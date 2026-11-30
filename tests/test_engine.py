@@ -218,3 +218,40 @@ def test_stream_off_uses_client(monkeypatch):
     cfg.general["netease_stream"] = False
     eng._cmd_play(cfg.moments["rift"])
     assert eng.current.external and played
+
+
+def test_default_never_opens_netease_client(monkeypatch):
+    """模拟一整局：大厅 → 峡谷 → 各种事件 → 胜利，歌有能后台放的、会员歌、地区限制、还没同步的歌单。
+    默认设置下一次都不能给网易云客户端发链接，也不能按媒体键。"""
+    import random as rnd
+    import sys
+    eng, cfg, played = make(monkeypatch)
+    pg = FakePygame(); monkeypatch.setitem(sys.modules, "pygame", pg)
+    eng.mixer_ok = True
+    eng.stream = FakeStream()
+    lib = eng.library
+    lib.tracks = {"lobby": ["11", "12", "13"], "rift": ["21", "22", "23", "24"], "baron": ["31"],
+                  "dragon": ["41", "42"], "first_blood": ["51"], "victory": ["61", "62"]}
+    lib.scene_fallback = lambda s: ("playlist", "999") if s == "matchmaking" else None   # 还没同步的歌单
+    fails = {"12", "23", "24", "31", "42", "62"}          # 会员 / 地区限制
+    rng = rnd.Random(1)
+    t = time.monotonic()
+    for scene in ["lobby", "matchmaking", "rift", "dragon", "rift", "baron", "first_blood", "rift", "victory"] * 3:
+        eng._cmd_play(cfg.moments[scene])
+        for _ in range(30):
+            for sid in list(eng.stream.st):
+                if eng.stream.st[sid] == "loading":
+                    eng.stream.st[sid] = "failed" if sid in fails else "ready"
+            if rng.random() < 0.2:
+                pg.music_busy = False                    # 一首放完
+                if eng.current:
+                    eng.current.started_at -= 5
+            t += 0.5
+            eng._tick(0.5, t)
+            pg.music_busy = True
+    eng._cmd_remote("rift", "playlist", "555", "")       # 组队领队放了整个歌单
+    eng._tick(0.03, t + 1)
+    assert played == []                                  # 从没唤起网易云客户端
+    assert eng.backend.plays == 0                        # 也没按过媒体键
+    assert any(f.startswith("/cache/") for f in pg.loaded)
+    assert not any(f"/cache/{x}.mp3" in pg.loaded for x in fails)

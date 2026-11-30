@@ -415,6 +415,10 @@ class AudioEngine(threading.Thread):
 
     def _netease_play(self, pb: Playback):
         from . import netease
+        if self._stream_only():
+            # 只后台播放：绝不唤起网易云客户端（它一收到链接就会弹窗口）
+            log.info("♫「%s」只能用网易云客户端放，已设置为只后台播放，这次不放", pb.label or pb.netease[1])
+            return
         self._arm_track_end(pb)
         netease.play(*pb.netease)
         self._notify_party("on_netease", pb)
@@ -617,6 +621,8 @@ class AudioEngine(threading.Thread):
 
     # ---------- 外部播放器 ----------
     def _start_external(self, pb: Playback):
+        if self._stream_only():
+            return                      # 只后台播放：不碰网易云客户端
         playing = self.backend.ext_prepare(mute=self._fade())
         self.ext_restore_at = None
         if pb.netease:
