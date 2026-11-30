@@ -23,7 +23,7 @@ from .riot import Watcher
 log = logging.getLogger("seamstress")
 
 APP_NAME = "Seamstress"
-APP_VERSION = "1.0.4"
+APP_VERSION = "1.0.5"
 PORT = 47231          # 固定端口：用来防止重复打开，也让 Pengu 插件能检测到程序是否在运行
 
 GROUPS = [
@@ -361,7 +361,11 @@ class App:
                 except Exception:
                     pass
                 if self.window_ok:
-                    self.shutdown()
+                    # 用户关掉了窗口 = 退出
+                    try:
+                        self.shutdown()
+                    except Exception:
+                        log.exception("退出时出错")
                     return
                 log.warning("窗口没能显示出来，改用浏览器显示界面")
             except Exception:

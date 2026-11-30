@@ -218,25 +218,25 @@ class Watcher(threading.Thread):
         self.live = requests.Session()
         self.live.trust_env = False
         self.live.verify = False
-        self._stop = threading.Event()
+        self._halt = threading.Event()
         self.phase = "None"
         self.detector: GameDetector | None = None
         self.result_seen = False
 
     def stop(self):
-        self._stop.set()
+        self._halt.set()
 
     def run(self):
         interval = float(self.cfg.general.get("poll_interval", 0.5))
         last_phase_poll = 0.0
-        while not self._stop.is_set():
+        while not self._halt.is_set():
             now = time.monotonic()
             if now - last_phase_poll >= 1.0:
                 last_phase_poll = now
                 self._poll_phase()
             if self.phase in IN_GAME_PHASES or self.phase == "None":
                 self._poll_live()
-            self._stop.wait(interval)
+            self._halt.wait(interval)
 
     def _poll_phase(self):
         try:
@@ -244,6 +244,8 @@ class Watcher(threading.Thread):
             lcu_ok = True
         except Exception:
             phase, lcu_ok = "None", False
+        if lcu_ok and phase in ("None", ""):
+            phase = "Home"          # 客户端已连接、停在主页（没进房间）
         if phase != self.phase:
             log.info("客户端阶段：%s -> %s", self.phase, phase)
             prev, self.phase = self.phase, phase

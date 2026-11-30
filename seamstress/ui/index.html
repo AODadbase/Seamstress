@@ -372,7 +372,7 @@ footer::before{content:"";position:absolute;left:0;right:0;top:-10px;height:10px
 const $ = s => document.querySelector(s);
 let target = null, kind = 'song', logSeq = 0, playing = null, waiting = '';
 const TYPE = {song:'歌曲', playlist:'歌单', album:'专辑'};
-const PHASE = {None:'未连接', Lobby:'大厅', Matchmaking:'匹配中', ReadyCheck:'找到对局', ChampSelect:'英雄选择',
+const PHASE = {None:'未连接', Home:'客户端主页', Lobby:'大厅', Matchmaking:'匹配中', ReadyCheck:'找到对局', ChampSelect:'英雄选择',
   GameStart:'载入中', InProgress:'对局中', WaitingForStats:'结算中', PreEndOfGame:'结算中', EndOfGame:'结算', Reconnect:'重连'};
 // 每个场景一种颜色
 const COLOR = {lobby:'#E8C77A', matchmaking:'#2FE0D0', champ_select:'#5B9DFF', rift:'#3DDC97',

@@ -164,6 +164,7 @@ class GameDetector:
 
 
 PHASE_TO_MOMENT = {
+    "Home": "lobby",                 # 客户端主页也放大厅音乐
     "Lobby": "lobby",
     "Matchmaking": "matchmaking",
     "ReadyCheck": "matchmaking",

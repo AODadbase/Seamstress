@@ -40,22 +40,22 @@ class Director:
         self.event_base: str | None = None  # 当前事件歌开始时的底色
         self.last_fired: dict[str, float] = {}
         self.manual_stop = False
-        self._stop = threading.Event()
+        self._halt = threading.Event()
 
     # ---------- 后台循环 ----------
     def start(self):
         threading.Thread(target=self._loop, daemon=True, name="director").start()
 
     def shutdown(self):
-        self._stop.set()
+        self._halt.set()
 
     def _loop(self):
-        while not self._stop.is_set():
+        while not self._halt.is_set():
             try:
                 self.tick()
             except Exception:
                 log.exception("调度出错")
-            self._stop.wait(0.2)
+            self._halt.wait(0.2)
 
     # ---------- 底色 ----------
     def base_scene(self) -> str | None:
@@ -174,7 +174,7 @@ class Director:
 
     def on_phase(self, phase: str):
         with self.lock:
-            if phase in ("Lobby", "Matchmaking", "ChampSelect", "None"):
+            if phase in ("Home", "Lobby", "Matchmaking", "ChampSelect", "None"):
                 self.result = None
                 self.loaded = False
             if phase != self.phase:

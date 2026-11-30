@@ -91,7 +91,7 @@ class AudioEngine(threading.Thread):
         self.backend = make_backend(cfg.general)
         self.ext_restore_at: float | None = None
         self._last_scan = 0.0
-        self._stop = threading.Event()
+        self._halt = threading.Event()
         self.mixer_ok = False
         self.tracker = BeatTracker()
         self.waiting: tuple | None = None   # (moment, deadline, drop_on_timeout)：等小节开头再切
