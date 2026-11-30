@@ -105,11 +105,11 @@ _TRACKS: dict = {}          # (kind, id) -> (取到的时间, [(song_id, 歌名,
 _TRACKS_TTL = 1800
 
 
-def tracks_of(kind: str, id_: str) -> list:
-    """歌单 / 专辑 / 单曲里的歌：[(song_id, 歌名, [歌手…])]，缓存半小时。"""
+def tracks_of(kind: str, id_: str, force: bool = False) -> list:
+    """歌单 / 专辑 / 单曲里的歌：[(song_id, 歌名, [歌手…], 时长秒)]，缓存半小时。"""
     key = (kind, str(id_))
     hit = _TRACKS.get(key)
-    if hit and time.time() - hit[0] < _TRACKS_TTL:
+    if hit and not force and time.time() - hit[0] < _TRACKS_TTL:
         return hit[1]
     out = []
     try:
@@ -129,20 +129,43 @@ def tracks_of(kind: str, id_: str) -> list:
                     names[t["id"]] = t
             for i in ids:
                 t = names.get(i) or {}
-                out.append((str(i), t.get("name", ""), [a.get("name", "") for a in (t.get("ar") or t.get("artists") or [])]))
+                out.append((str(i), t.get("name", ""), [a.get("name", "") for a in (t.get("ar") or t.get("artists") or [])],
+                            int((t.get("dt") or t.get("duration") or 0) / 1000)))
         elif kind == "album":
             d = requests.get(f"https://music.163.com/api/album/{id_}", headers=_H, timeout=6).json()
             for t in (d.get("album") or {}).get("songs") or d.get("songs") or []:
-                out.append((str(t["id"]), t.get("name", ""), [a.get("name", "") for a in t.get("artists") or t.get("ar") or []]))
+                out.append((str(t["id"]), t.get("name", ""), [a.get("name", "") for a in t.get("artists") or t.get("ar") or []],
+                            int((t.get("dt") or t.get("duration") or 0) / 1000)))
         else:
             d = requests.get("https://music.163.com/api/song/detail",
                              params={"ids": f"[{id_}]"}, headers=_H, timeout=6).json()
             for t in d.get("songs") or []:
-                out.append((str(t["id"]), t.get("name", ""), [a.get("name", "") for a in t.get("artists") or t.get("ar") or []]))
+                out.append((str(t["id"]), t.get("name", ""), [a.get("name", "") for a in t.get("artists") or t.get("ar") or []],
+                            int((t.get("dt") or t.get("duration") or 0) / 1000)))
     except Exception as e:
         log.debug("读取歌单曲目失败：%s", e)
         return hit[1] if hit else []
     _TRACKS[key] = (time.time(), out)
+    return out
+
+
+def songs_info(ids: list) -> dict:
+    """批量查歌曲信息：{id: (歌名, 歌手, 时长秒)}。"""
+    out = {}
+    try:
+        import requests
+        for i in range(0, len(ids), 300):
+            chunk = [int(x) for x in ids[i:i + 300] if str(x).isdigit()]
+            if not chunk:
+                continue
+            d = requests.get("https://music.163.com/api/song/detail",
+                             params={"ids": json.dumps(chunk)}, headers=_H, timeout=8).json()
+            for t in d.get("songs") or []:
+                out[str(t["id"])] = (t.get("name", ""),
+                                     " / ".join(a.get("name", "") for a in t.get("artists") or t.get("ar") or []),
+                                     int((t.get("duration") or t.get("dt") or 0) / 1000))
+    except Exception as e:
+        log.debug("查询歌曲信息失败：%s", e)
     return out
 
 
@@ -192,12 +215,12 @@ def now_playing_in(kind: str, id_: str, last_song: str | None = None) -> str | N
     title = now_playing_title()
     if title:
         nt = _norm(title)
-        for sid, name, artists in tracks:
+        for sid, name, artists, *_ in tracks:
             if name and (nt == _norm(f"{name} - {'/'.join(artists)}") or nt.startswith(_norm(name) + "-")):
                 return name
         return None
     if last_song:
-        for sid, name, _ in tracks:
+        for sid, name, *_ in tracks:
             if sid == str(last_song):
                 return name or sid
     return None
@@ -370,17 +393,13 @@ def search(q: str, kind: str = "song", limit: int = 20) -> list[dict]:
         for s in r.get("songs") or []:
             al = s.get("al") or {}
             out.append({"type": "song", "id": str(s["id"]), "name": s.get("name", ""),
+                        "artist": " / ".join(a.get("name", "") for a in s.get("ar") or []),
                         "sub": " / ".join(a.get("name", "") for a in s.get("ar") or []) + (f" · {al.get('name')}" if al.get("name") else ""),
                         "cover": _cover(al.get("picUrl")), "vip": s.get("fee") == 1,
                         "duration": int((s.get("dt") or 0) / 1000)})
-    elif kind == "album":
-        for a in r.get("albums") or []:
-            out.append({"type": "album", "id": str(a["id"]), "name": a.get("name", ""),
-                        "sub": f"{(a.get('artist') or {}).get('name', '')} · {a.get('size', 0)} 首",
-                        "cover": _cover(a.get("picUrl")), "vip": False, "duration": 0})
     else:
         for p in r.get("playlists") or []:
             out.append({"type": "playlist", "id": str(p["id"]), "name": p.get("name", ""),
-                        "sub": f"{(p.get('creator') or {}).get('nickname', '')} · {p.get('trackCount', 0)} 首 · 播放 {p.get('playCount', 0)}",
+                        "sub": (p.get('creator') or {}).get('nickname', ''), "count": p.get("trackCount", 0),
                         "cover": _cover(p.get("coverImgUrl")), "vip": False, "duration": 0})
     return out

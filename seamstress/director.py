@@ -187,6 +187,14 @@ class Director:
             if loaded:
                 log.info("已进入峡谷")
 
+    def resume_moment(self):
+        """事件歌放完时要回到的“底色”场景（没有就返回 None，音乐正常结束）。"""
+        with self.lock:
+            if self.manual_stop:
+                return None
+            base = self.base_scene()
+            return self.cfg.moments[base] if self._enabled(base) else None
+
     def on_finished(self, mid: str):
         """一段音乐放完了：下一次 tick 会按当时的阶段选歌。"""
 

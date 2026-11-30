@@ -277,6 +277,91 @@ footer::before{content:"";position:absolute;left:0;right:0;top:-10px;height:10px
 .drawer{background:linear-gradient(180deg,rgba(22,32,70,.96),rgba(13,20,48,.97))}
 .toast{background:rgba(26,36,74,.96)}
 #splash .half{background:#0D1430;background-image:repeating-linear-gradient(45deg,rgba(255,255,255,.03) 0 2px,transparent 2px 6px)}
+
+/* ================= v1.0.8：可点击卡片、歌曲库抽屉、设置、向导、更新提示 ================= */
+.card{cursor:pointer}
+.card .hint-pick{font-size:11px;color:var(--muted);letter-spacing:.08em;opacity:0;transition:.2s;margin-left:auto;align-self:center}
+.card:hover .hint-pick{opacity:1}
+.actions .btn.fill{flex:none;padding:7px 18px}
+.track .cnt{flex:none;font-size:11px;color:var(--muted)}
+.drawer.open{width:480px}
+.drawer-in{width:480px}
+.drawer .cur{font-size:12px;color:var(--muted);margin:-8px 0 14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.drawer .note{font-size:12px;color:#FFD9A8;background:rgba(255,200,120,.08);border:1px solid rgba(255,200,120,.25);border-radius:8px;padding:8px 10px;margin-bottom:12px;line-height:1.6}
+.pane{flex:1;min-height:0;display:none;flex-direction:column}
+.pane.on{display:flex}
+.row .acts{display:flex;gap:6px;flex:none}
+.row .acts .btn{padding:5px 10px;font-size:12px}
+.row .kb{font-size:10px;padding:1px 6px;border-radius:8px;margin-right:6px;border:1px solid rgba(255,255,255,.2);color:var(--muted)}
+.row.inuse{background:color-mix(in srgb,var(--dc,#E8C77A) 14%,transparent);box-shadow:inset 3px 0 0 var(--dc,#E8C77A)}
+.row .ic{width:40px;height:40px;flex:none;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:18px;
+  background:linear-gradient(135deg,color-mix(in srgb,var(--dc,#E8C77A) 35%,#1b2340),#2b1b40)}
+.row input[type=checkbox]{width:16px;height:16px;flex:none;accent-color:var(--dc,#E8C77A);cursor:pointer}
+.row .dur{flex:none;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.selbar{display:none;align-items:center;gap:8px;flex-wrap:wrap;padding:10px;margin-top:10px;border-radius:10px;
+  background:color-mix(in srgb,var(--dc,#E8C77A) 12%,rgba(0,0,0,.3));border:1px solid color-mix(in srgb,var(--dc,#E8C77A) 40%,transparent)}
+.selbar.on{display:flex}
+.selbar .n{font-size:13px;margin-right:auto}
+.selbar .btn,.selbar select{padding:6px 10px;font-size:12px}
+select.field{flex:none;padding:6px 8px;appearance:auto}
+select.field option{background:#16204a;color:#fff}
+.seg{display:flex;gap:4px;padding:3px;border-radius:8px;background:rgba(255,255,255,.05);flex:none}
+.seg button{padding:6px 12px;font-size:12px;border-radius:6px;color:var(--muted)}
+.seg button.on{background:rgba(255,255,255,.14);color:var(--text)}
+.subform{display:flex;gap:8px;margin-bottom:10px}
+.field{min-width:0}
+.scn input[type=checkbox]{accent-color:#9DB8FF;width:16px;height:16px}
+.editor{display:none;flex-direction:column;gap:10px;flex:1;min-height:0}
+.editor.on{display:flex}
+.editor h4{font-size:12px;color:var(--muted);letter-spacing:.2em;font-weight:400}
+
+.modal{display:none;position:fixed;inset:0;z-index:90;background:rgba(5,8,20,.72);align-items:center;justify-content:center;backdrop-filter:blur(4px)}
+.modal.on{display:flex}
+.modal .box{width:min(820px,92vw);max-height:86vh;display:flex;flex-direction:column;border-radius:16px;background:#121a3d;
+  border:1px solid rgba(160,200,255,.25);box-shadow:0 20px 60px rgba(0,0,0,.5);overflow:hidden;animation:rise .3s both}
+.modal .hd{display:flex;align-items:center;justify-content:space-between;padding:16px 22px;border-bottom:1px solid var(--line)}
+.modal .hd b{letter-spacing:.15em;font-size:16px}
+.modal .bd{flex:1;overflow:auto;padding:8px 22px 18px}
+.modal .ft{display:flex;justify-content:flex-end;gap:10px;padding:14px 22px;border-top:1px solid var(--line)}
+.set{display:flex;gap:0;min-height:0;flex:1}
+.set nav{width:170px;flex:none;padding:14px 10px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:4px}
+.set nav button{text-align:left;padding:9px 12px;border-radius:8px;color:var(--muted);font-size:13px;letter-spacing:.08em}
+.set nav button.on{background:rgba(157,184,255,.14);color:var(--text)}
+.set .bd{padding:18px 24px}
+.sec{display:none}.sec.on{display:block}
+.sec h3{font-size:15px;letter-spacing:.12em;margin:0 0 14px}
+.fr{display:flex;align-items:center;gap:14px;padding:11px 0;border-bottom:1px solid rgba(255,255,255,.05)}
+.fr label{flex:1;font-size:13.5px;color:#DCE3F7}
+.fr .unit{font-size:12px;color:var(--muted);width:28px}
+.fr input[type=number]{width:90px;flex:none;padding:7px 9px}
+.fr input[type=range]{width:180px;accent-color:#9DB8FF}
+.fr input[type=checkbox]{width:18px;height:18px;accent-color:#9DB8FF}
+.fr .val{width:46px;text-align:right;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.small{font-size:12px;color:var(--muted);line-height:1.7;margin:6px 0 10px}
+.players{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;margin:8px 0 14px}
+.pl{padding:14px;border-radius:12px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.03);text-align:left;transition:.15s}
+.pl:hover{border-color:rgba(157,184,255,.6)}
+.pl.on{border-color:#9DB8FF;background:rgba(157,184,255,.14);box-shadow:0 0 18px -4px #9DB8FF}
+.pl b{display:block;font-size:14px}
+.pl small{font-size:11px;color:var(--muted)}
+.testres{font-size:13px;line-height:1.7;padding:10px 12px;border-radius:8px;background:rgba(255,255,255,.04);margin-top:10px;display:none}
+.testres.on{display:block}
+.scn{width:100%;border-collapse:collapse;font-size:13px}
+.scn td,.scn th{padding:8px 6px;border-bottom:1px solid rgba(255,255,255,.05);text-align:left}
+.scn th{font-weight:400;color:var(--muted);font-size:12px}
+.scn select{padding:4px 6px;font-size:12px}
+.scn input[type=range]{width:110px;accent-color:#9DB8FF}
+.scn .gh td{color:var(--muted);font-size:11px;letter-spacing:.2em;padding-top:16px}
+.langs{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin:16px 0}
+.langs button{padding:16px 0;border-radius:12px;border:1px solid rgba(255,255,255,.14);font-size:15px}
+.langs button.on{border-color:#9DB8FF;background:rgba(157,184,255,.16)}
+.wz .bd{padding:26px 30px}
+.wz h2{font-size:22px;letter-spacing:.06em;margin-bottom:6px}
+.wz .step{font-size:11px;color:var(--muted);letter-spacing:.2em}
+#upd{display:none;position:relative;z-index:2;align-items:center;gap:12px;padding:8px 26px;font-size:13px;
+  background:linear-gradient(90deg,rgba(157,184,255,.22),rgba(255,179,207,.18));border-bottom:1px solid rgba(157,184,255,.35)}
+#upd.on{display:flex}
+#upd .m{flex:1}
 </style>
 </head>
 <body>
@@ -302,92 +387,157 @@ footer::before{content:"";position:absolute;left:0;right:0;top:-10px;height:10px
       <path class="sp" d="M78,14 l2,6 6,2 -6,2 -2,6 -2,-6 -6,-2 6,-2z"/>
       <path class="sp" d="M10,76 l1.5,4.5 4.5,1.5 -4.5,1.5 -1.5,4.5 -1.5,-4.5 -4.5,-1.5 4.5,-1.5z"/>
     </svg><img src="logo.png" alt="" class="logo"></div>
-    <div><h1>SEAMSTRESS</h1><small>英雄联盟 · 关键时刻配乐</small></div>
+    <div><h1>SEAMSTRESS</h1><small data-i18n="app_sub"></small></div>
   </div>
   <div class="chips">
-    <div class="chip" id="c-lcu"><span class="dot"></span><span>客户端</span></div>
-    <div class="chip" id="c-phase"><span class="dot"></span><span id="phase">未连接</span></div>
-    <div class="chip" id="c-game"><span class="dot"></span><span>对局</span></div>
+    <div class="chip" id="c-lcu"><span class="dot"></span><span data-i18n="chip_client"></span></div>
+    <div class="chip" id="c-phase"><span class="dot"></span><span id="phase"></span></div>
+    <div class="chip" id="c-game"><span class="dot"></span><span data-i18n="chip_game"></span></div>
   </div>
   <div class="np" id="np">
     <canvas id="npwave" width="240" height="72"></canvas>
-    <div class="np-text"><div class="k">正在播放 <b id="np-bpm"></b></div><div class="v" id="np-v">—</div></div>
-    <button class="btn" onclick="stopMusic(event)">停止</button>
+    <div class="np-text"><div class="k"><span data-i18n="now_playing"></span> <b id="np-bpm"></b></div><div class="v" id="np-v">—</div></div>
+    <button class="btn" onclick="stopMusic(event)" data-i18n="stop"></button>
   </div>
 </header>
+<div id="upd"><span class="m" id="upd-m"></span>
+  <button class="btn ghost" onclick="api('open_release')" data-i18n="open_release"></button>
+  <button class="btn fill" id="upd-go" onclick="installUpdate()" data-i18n="update_btn"></button>
+  <button class="btn ghost" onclick="dismissUpd()" data-i18n="later"></button></div>
 
 <main>
   <div class="content" id="groups"></div>
   <aside class="drawer" id="drawer"><div class="edge"></div>
     <div class="drawer-in">
       <div style="display:flex;justify-content:space-between;align-items:center">
-        <h3>选择音乐</h3><button class="btn ghost" onclick="closeDrawer()">关闭 ✕</button>
+        <h3 data-i18n="drawer_title"></h3><button class="btn ghost" onclick="closeDrawer()"><span data-i18n="close"></span> ✕</button>
       </div>
-      <div class="for">为 <span id="for-name">—</span> 选歌</div>
+      <div class="for" id="for"></div>
+      <div class="cur" id="cur"></div>
+      <div class="note" id="dnote" style="display:none"></div>
       <div class="tabs">
-        <button class="tab on" data-k="song">歌曲</button>
-        <button class="tab" data-k="playlist">歌单</button>
-        <button class="tab" data-k="album">专辑</button>
+        <button class="tab on" data-p="pls" data-i18n="tab_playlists"></button>
+        <button class="tab" data-p="lib" data-i18n="tab_library"></button>
+        <button class="tab" data-p="add" data-i18n="tab_add"></button>
       </div>
-      <form class="searchbar" onsubmit="doSearch();return false">
-        <input class="field" id="q" placeholder="输入歌名、歌手或专辑名">
-        <button class="btn fill" type="submit" style="--c:var(--dc,#E8C77A)">搜索</button>
-      </form>
-      <div class="results" id="results"><div class="hint">在网易云里搜索，点一下结果就设好了。<br>播放时由你电脑上的网易云客户端来放，VIP 歌曲也能完整播放。</div></div>
-      <div class="paste">
-        <div class="k">或者粘贴网易云分享链接</div>
-        <form class="searchbar" onsubmit="pasteLink();return false" style="margin:0">
-          <input class="field" id="url" placeholder="https://music.163.com/...">
-          <button class="btn" type="submit">使用</button>
+      <!-- 歌单 -->
+      <div class="pane on" id="p-pls">
+        <div class="subform">
+          <input class="field" id="syncurl" data-i18n-ph="sync_ph">
+          <button class="btn" onclick="syncPlaylist()" data-i18n="sync"></button>
+        </div>
+        <div class="results" id="pl-list"></div>
+        <div class="editor" id="pl-edit">
+          <input class="field" id="pe-name" data-i18n-ph="pl_name_ph" style="flex:none">
+          <h4 data-i18n="pl_songs"></h4>
+          <div class="results" id="pe-songs"></div>
+          <div style="display:flex;gap:8px;justify-content:flex-end">
+            <button class="btn ghost" onclick="closeEditor()" data-i18n="cancel"></button>
+            <button class="btn fill" id="pe-save" style="--c:var(--dc,#E8C77A)" onclick="saveEditor()" data-i18n="save"></button>
+          </div>
+        </div>
+      </div>
+      <!-- 歌曲库 -->
+      <div class="pane" id="p-lib">
+        <div class="subform"><input class="field" id="libq" data-i18n-ph="filter_ph" oninput="renderLib()"></div>
+        <div class="small" data-i18n="lib_hint" style="margin-top:0"></div>
+        <div class="results" id="lib-list"></div>
+        <div class="selbar" id="selbar">
+          <span class="n" id="seln"></span>
+          <button class="btn fill" style="--c:var(--dc,#E8C77A)" onclick="createFromSel()" data-i18n="create_from_sel"></button>
+          <select class="field" id="addto" onchange="addSelTo(this.value)"></select>
+          <button class="btn ghost" onclick="removeSel()" data-i18n="delete"></button>
+          <button class="btn ghost" onclick="clearSel()" data-i18n="clear_sel"></button>
+        </div>
+      </div>
+      <!-- 添加歌曲 -->
+      <div class="pane" id="p-add">
+        <form class="searchbar" onsubmit="doSearch();return false">
+          <div class="seg" id="kindseg"><button type="button" class="on" data-k="song" data-i18n="search_song"></button><button type="button" data-k="playlist" data-i18n="search_playlist"></button></div>
+          <input class="field" id="q" data-i18n-ph="search_ph">
+          <button class="btn fill" type="submit" style="--c:var(--dc,#E8C77A)" data-i18n="search"></button>
         </form>
+        <div class="results" id="results"><div class="hint" data-i18n="search_hint"></div></div>
+        <div class="paste">
+          <form class="searchbar" onsubmit="pasteLink();return false" style="margin:0">
+            <input class="field" id="url" data-i18n-ph="paste_ph">
+            <button class="btn" type="submit" data-i18n="add"></button>
+          </form>
+        </div>
       </div>
     </div>
   </aside>
 </main>
 
-<div id="diag" style="display:none;position:fixed;inset:0;z-index:90;background:rgba(5,8,20,.72);align-items:center;justify-content:center" onclick="if(event.target===this)this.style.display='none'">
-  <div style="width:min(760px,90vw);max-height:80vh;display:flex;flex-direction:column;gap:12px;padding:20px 22px;border-radius:16px;background:#121a3d;border:1px solid rgba(160,200,255,.25);box-shadow:0 20px 60px rgba(0,0,0,.5)">
-    <div style="display:flex;align-items:center;justify-content:space-between"><b style="letter-spacing:.1em">诊断信息</b>
-      <span><button class="btn ghost" id="diagcopy" onclick="copyDiag()">复制</button>
-      <button class="btn ghost" onclick="runDiag()">重新检查</button>
-      <button class="btn ghost" onclick="document.getElementById('diag').style.display='none'">关闭</button></span></div>
-    <pre id="diagtext" style="margin:0;overflow:auto;white-space:pre-wrap;font-size:12.5px;line-height:1.6;color:#d8e4ff;user-select:text"></pre>
+<!-- 诊断 -->
+<div class="modal" id="diag" onclick="if(event.target===this)this.classList.remove('on')">
+  <div class="box">
+    <div class="hd"><b data-i18n="diag_title"></b>
+      <span><button class="btn ghost" id="diagcopy" onclick="copyDiag()" data-i18n="copy"></button>
+      <button class="btn ghost" onclick="runDiag()" data-i18n="recheck"></button>
+      <button class="btn ghost" onclick="$('#diag').classList.remove('on')" data-i18n="close"></button></span></div>
+    <div class="bd"><pre id="diagtext" style="margin:0;white-space:pre-wrap;font-size:12.5px;line-height:1.6;color:#d8e4ff;user-select:text"></pre></div>
   </div>
 </div>
+
+<!-- 设置 -->
+<div class="modal" id="settings" onclick="if(event.target===this)closeSettings()">
+  <div class="box" style="height:min(680px,86vh)">
+    <div class="hd"><b data-i18n="set_title"></b><button class="btn ghost" onclick="closeSettings()">✕</button></div>
+    <div class="set">
+      <nav id="setnav"></nav>
+      <div class="bd" id="setbody"></div>
+    </div>
+    <div class="ft">
+      <span class="small" id="setver" style="margin:0 auto 0 0;align-self:center"></span>
+      <button class="btn ghost" onclick="closeSettings()" data-i18n="cancel"></button>
+      <button class="btn fill" onclick="saveSettings()" data-i18n="save"></button>
+    </div>
+  </div>
+</div>
+
+<!-- 首次打开向导 -->
+<div class="modal wz" id="wizard">
+  <div class="box" style="width:min(720px,92vw)">
+    <div class="bd" id="wzbody"></div>
+    <div class="ft" id="wzft"></div>
+  </div>
+</div>
+
 <footer id="footer">
   <div class="bar">
-    <button class="btn ghost" onclick="toggleLog()" id="logbtn">▲ 日志</button>
-    <button class="btn ghost" onclick="runDiag()">诊断</button>
-    <div class="last" id="last">启动中…</div>
-    <button class="btn ghost" onclick="snipAt(event,'#3DDC97');api('open_music')">音乐文件夹</button>
-    <button class="btn ghost" onclick="snipAt(event,'#E8C77A');api('open_config')">高级设置</button>
-    <button class="btn ghost" onclick="if(confirm('退出 Seamstress？'))api('quit')">退出</button>
-    <button class="btn" onclick="resetAll()">恢复赛事预设</button>
+    <button class="btn ghost" onclick="toggleLog()" id="logbtn"></button>
+    <button class="btn ghost" onclick="runDiag()" data-i18n="diag"></button>
+    <div class="last" id="last"></div>
+    <button class="btn ghost" onclick="snipAt(event,'#3DDC97');api('open_music')" data-i18n="music_folder"></button>
+    <button class="btn ghost" onclick="snipAt(event,'#E8C77A');openSettings()">⚙ <span data-i18n="settings"></span></button>
+    <button class="btn ghost" onclick="if(confirm(t('quit_confirm')))api('quit')" data-i18n="quit"></button>
+    <button class="btn" onclick="resetAll()" data-i18n="reset_presets"></button>
   </div>
   <div class="log" id="log"></div>
 </footer>
 <div class="toast" id="toast"></div>
 
+<script src="i18n.js"></script>
 <script>
 const $ = s => document.querySelector(s);
-let target = null, kind = 'song', logSeq = 0, playing = null, waiting = '';
-const TYPE = {song:'歌曲', playlist:'歌单', album:'专辑'};
-const PHASE = {None:'未连接', Home:'客户端主页', Lobby:'大厅', Matchmaking:'匹配中', ReadyCheck:'找到对局', ChampSelect:'英雄选择',
-  GameStart:'载入中', InProgress:'对局中', WaitingForStats:'结算中', PreEndOfGame:'结算中', EndOfGame:'结算', Reconnect:'重连'};
+let target = null, kind = 'song', logSeq = 0, playing = null, waiting = '', logOpen = false;
+let SET = null, LIB = {songs:{}, playlists:{}, scenes:{}}, moments = {}, GROUPS = [];
+const sel = new Set();
 // 每个场景一种颜色
 const COLOR = {lobby:'#E8C77A', matchmaking:'#2FE0D0', champ_select:'#5B9DFF', rift:'#3DDC97',
   first_blood:'#FF4D5E', dragon:'#FF8A3D', voidgrubs:'#B26BFF', baron:'#8F6BFF', elder_dragon:'#7FE3FF',
   last_alive:'#FFC94D', ally_wipe:'#FF6B8B', enemy_wipe:'#9BE15D', pentakill:'#FF3DA5',
   victory:'#FFD36A', defeat:'#7E96C8'};
-const GCOLOR = {'客户端':'#9DB8FF', '峡谷':'#9FE6C8', '资源争夺':'#C9B2FF', '团战时刻':'#FFB3CF', '对局结算':'#FFE3A3'};
+const GCOLOR = {client:'#9DB8FF', rift:'#9FE6C8', fight:'#FFB3CF', result:'#FFE3A3'};
+const ERR_KEYS = ['bad_link', 'not_custom'];
 
 async function api(name, args={}) {
   const r = await fetch('/api/' + name, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(args)});
   const j = await r.json();
-  if (!j.ok) throw new Error(j.error || '出错了');
+  if (!j.ok) throw new Error(ERR_KEYS.includes(j.error) ? t(j.error) : (j.error || 'error'));
   return j.data;
 }
-
 // ================= 裁缝主题动画 =================
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 setTimeout(() => { const sp = document.getElementById('splash'); if (sp) sp.remove(); }, REDUCED ? 0 : 2300);
@@ -493,17 +643,21 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
+
+function fmt(s) { return s ? Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') : ''; }
+function isNetease() { return !SET || (SET.general.player || 'netease') === 'netease'; }
+
 // ---------- 场景卡片 ----------
-let moments = {};
 async function loadMoments() {
   const groups = await api('moments');
+  GROUPS = groups;
   const box = $('#groups'); box.innerHTML = '';
   let delay = 0;
   for (const g of groups) {
     const sec = el('section', 'group'); sec.style.setProperty('--g', GCOLOR[g.group] || '#E8C77A');
     const h = el('h2');
     h.innerHTML = '<svg class="bow" viewBox="0 0 26 20"><path d="M13 10 C6 0 0 2 1 10 C0 18 6 20 13 10Z" fill="#FFB3CF"/><path d="M13 10 C20 0 26 2 25 10 C26 18 20 20 13 10Z" fill="#FFC9DD"/><path d="M13 10 l-4 9 3-1 1 2zM13 10 l4 9 -3-1 -1 2z" fill="#F08DB4"/><circle cx="13" cy="10" r="3" fill="#FFE3EE"/></svg>';
-    const rb = el('span', 'rb', g.group); h.append(rb); sec.append(h);
+    h.append(el('span', 'rb', t('grp_' + g.group))); sec.append(h);
     const cards = el('div', 'cards');
     for (const m of g.items) { moments[m.id] = m; const c = card(m); c.style.animationDelay = (delay += 0.03) + 's'; cards.append(c); }
     sec.append(cards); box.append(sec);
@@ -515,116 +669,485 @@ function card(m) {
   if (target === m.id) c.classList.add('target');
   c.append(el('div', 'glow'), el('div', 'lace'), el('div', 'seam'), el('i', 'xst a'), el('i', 'xst b'));
   const top = el('div', 'top');
-  const nm = el('div', 'name'); nm.append(el('i'), document.createTextNode(m.name)); top.append(nm);
+  const nm = el('div', 'name'); nm.append(el('i'), document.createTextNode(sceneName(m.id))); top.append(nm);
   const r = el('div');
-  const live = el('span', 'tag live'); const mini = el('span', 'mini'); mini.append(el('b'), el('b'), el('b')); live.append(mini, document.createTextNode('播放中'));
-  r.append(live, el('span', 'tag wait', '等待切换点…'));
-  if (!m.enabled) r.append(el('span', 'tag off', '已关闭'));
+  const live = el('span', 'tag live'); const mini = el('span', 'mini'); mini.append(el('b'), el('b'), el('b')); live.append(mini, document.createTextNode(t('playing')));
+  r.append(live, el('span', 'tag wait', t('waiting_cut')));
+  if (!m.enabled) r.append(el('span', 'tag off', t('disabled')));
   top.append(r); c.append(top);
   const tr = el('div', 'track');
-  if (m.local) { tr.append(el('span', 'badge', '本地')); tr.append(el('span', 't', '优先播放音乐文件夹里的歌')); }
-  else if (m.nid) { tr.append(el('span', 'badge', TYPE[m.type] || '')); tr.append(el('span', 't', m.track || ('ID ' + m.nid))); }
-  else { tr.append(el('span', 't none', '未设置 · 将唤起你的播放器')); }
+  if (m.local) { tr.append(el('span', 'badge', t('local')), el('span', 't', t('local_hint'))); }
+  else if (m.type) {
+    tr.append(el('span', 'badge', t('kind_' + m.type)), el('span', 't', m.label || '—'));
+    if (m.type === 'playlist' && m.count) tr.append(el('span', 'cnt', t('songs_n', {n: m.count})));
+  }
+  else { tr.append(el('span', 't none', t('none_set'))); }
   c.append(tr);
   const a = el('div', 'actions');
-  const play = el('button', 'btn fill', '▶ 试听'); play.onclick = ev => { snipAt(ev, COLOR[m.id]); api('test', {id:m.id}); };
-  const pick = el('button', 'btn', '换歌'); pick.onclick = () => openDrawer(m.id);
-  const clr = el('button', 'btn ghost', '✕'); clr.title = '清空';
-  clr.onclick = async ev => { snipAt(ev, COLOR[m.id]); await api('clear', {id:m.id}); setTimeout(loadMoments, 500); toast('已剪掉 ' + m.name + ' 的歌'); };
-  a.append(play, pick, clr); c.append(a);
+  const play = el('button', 'btn fill', t('preview'));
+  play.onclick = ev => { ev.stopPropagation(); snipAt(ev, COLOR[m.id]); api('test', {id:m.id}); };
+  a.append(play, el('span', 'hint-pick', t('click_to_pick'))); c.append(a);
+  c.onclick = () => openDrawer(m.id);
   return c;
 }
 function markActive() {
   document.querySelectorAll('.card').forEach(c => {
     c.classList.toggle('active', c.id === 'card-' + playing);
-    c.classList.toggle('waiting', !!waiting && c.querySelector('.name').textContent === waiting);
+    c.classList.toggle('waiting', !!waiting && c.id === 'card-' + waiting);
   });
 }
 
-// ---------- 选歌 ----------
-function openDrawer(id) {
-  target = id; $('#for-name').textContent = moments[id].name;
-  $('#drawer').style.setProperty('--dc', COLOR[id] || '#E8C77A');
-  $('#drawer').classList.add('open');
+// ---------- 选歌抽屉 ----------
+async function loadLib() { LIB = await api('library'); }
+async function openDrawer(id) {
+  target = id;
+  const d = $('#drawer');
+  $('#for').innerHTML = ''; const sp = el('span', null, sceneName(id));
+  $('#for').append(document.createTextNode(t('drawer_for', {x: '\u0000'}).split('\u0000')[0]), sp,
+                   document.createTextNode(t('drawer_for', {x: '\u0000'}).split('\u0000')[1] || ''));
+  d.style.setProperty('--dc', COLOR[id] || '#E8C77A');
+  d.classList.add('open');
   document.querySelectorAll('.card').forEach(c => c.classList.toggle('target', c.id === 'card-' + id));
-  setTimeout(() => $('#q').focus(), 300);
+  const note = $('#dnote');
+  if (!isNetease()) { note.style.display = ''; note.textContent = playerName(SET.general.player) + ' · ' + t('player_note_other'); }
+  else note.style.display = 'none';
+  await loadLib(); renderDrawer();
 }
 function closeDrawer() {
-  target = null; $('#drawer').classList.remove('open');
+  target = null; $('#drawer').classList.remove('open'); closeEditor();
   document.querySelectorAll('.card').forEach(c => c.classList.remove('target'));
 }
-document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
-  document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === t));
-  kind = t.dataset.k; if ($('#q').value.trim()) doSearch();
+function showPane(p) {
+  document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x.dataset.p === p));
+  document.querySelectorAll('.pane').forEach(x => x.classList.toggle('on', x.id === 'p-' + p));
+  if (p === 'add') setTimeout(() => $('#q').focus(), 50);
+}
+document.querySelectorAll('.tab').forEach(x => x.onclick = () => showPane(x.dataset.p));
+function renderDrawer() {
+  if (!target) return;
+  const sc = LIB.scenes[target] || {};
+  const label = sc.type === 'song' ? (LIB.songs[sc.ref] || {}).name : sc.type === 'playlist' ? (LIB.playlists[sc.ref] || {}).name : '';
+  $('#cur').textContent = t('current_pick', {x: label ? `${t('kind_' + sc.type)} · ${label}` : t('none_pick')});
+  renderPlaylists(); renderLib();
+}
+function scenesUsing(type, ref) {
+  return Object.entries(LIB.scenes).filter(([k, v]) => v.type === type && v.ref === ref && moments[k]).map(([k]) => sceneName(k));
+}
+function renderPlaylists() {
+  const box = $('#pl-list'); box.innerHTML = '';
+  const sc = LIB.scenes[target] || {};
+  const nb = el('button', 'btn', t('new_playlist')); nb.style.margin = '0 0 10px';
+  nb.onclick = () => openEditor(null); box.append(nb);
+  const order = {custom: 0, synced: 1, preset: 2};
+  const pls = Object.values(LIB.playlists).sort((a, b) => order[a.kind] - order[b.kind] || a.name.localeCompare(b.name));
+  pls.forEach((p, i) => {
+    const row = el('div', 'row'); row.style.animationDelay = (i * 0.02) + 's';
+    const inuse = sc.type === 'playlist' && sc.ref === p.id;
+    if (inuse) row.classList.add('inuse');
+    row.append(el('div', 'ic', p.kind === 'custom' ? '✂' : p.kind === 'preset' ? '★' : '☁'));
+    const info = el('div', 'info');
+    const n = el('div', 'n'); n.append(el('span', 'kb', t('kind_' + p.kind)), document.createTextNode(p.name)); info.append(n);
+    const used = scenesUsing('playlist', p.id);
+    const subs = [p.songs.length ? t('songs_n', {n: p.songs.length}) : (p.kind === 'custom' ? t('empty_pl') : t('not_synced'))];
+    if (used.length) subs.push(t('used_by', {x: used.join('、')}));
+    info.append(el('div', 's', subs.join(' · '))); row.append(info);
+    const acts = el('div', 'acts');
+    if (p.kind !== 'custom') { const b = el('button', 'btn ghost', '⟳'); b.title = t('refresh'); b.onclick = ev => { ev.stopPropagation(); refreshPl(p.id, b); }; acts.append(b); }
+    const e = el('button', 'btn ghost', '✎'); e.title = t('edit'); e.onclick = ev => { ev.stopPropagation(); openEditor(p.id); }; acts.append(e);
+    if (p.kind !== 'preset') { const d = el('button', 'btn ghost', '✕'); d.title = t('delete'); d.onclick = ev => { ev.stopPropagation(); delPl(p); }; acts.append(d); }
+    acts.append(inuse ? el('span', 'tag', t('in_use')) : el('button', 'btn fill use', t('use_this')));
+    row.append(acts);
+    row.onclick = () => setScene('playlist', p.id, p.name);
+    box.append(row);
+  });
+}
+async function setScene(type, ref, label) {
+  if (!target) return;
+  const id = target;
+  await api('scene_set', {scene: id, type, ref});
+  await Promise.all([loadMoments(), loadLib()]); renderDrawer();
+  stitch($('#card-' + id)); toast(t('set_ok', {s: sceneName(id), x: label}));
+}
+async function refreshPl(pid, btn) {
+  btn.textContent = '…';
+  try { const n = await api('pl_refresh', {id: pid}); toast(t('synced_ok', {x: LIB.playlists[pid].name, n})); }
+  catch (e) { toast(e.message, true); }
+  await loadLib(); renderDrawer(); loadMoments();
+}
+async function delPl(p) {
+  if (!confirm(t('confirm_delete', {x: p.name}))) return;
+  await api('pl_delete', {id: p.id}); await loadLib(); renderDrawer(); loadMoments();
+}
+async function syncPlaylist() {
+  const v = $('#syncurl').value.trim(); if (!v) return;
+  toast(t('syncing'));
+  try {
+    const p = await api('pl_sync', {url: v}); $('#syncurl').value = '';
+    toast(t('synced_ok', {x: p.name, n: p.songs.length}));
+  } catch (e) { toast(e.message, true); }
+  await loadLib(); renderDrawer();
+}
+// 歌单编辑
+let editing = null, editSongs = [];
+function openEditor(pid) {
+  editing = pid; const p = pid ? LIB.playlists[pid] : {name: '', songs: [...sel], kind: 'custom'};
+  editSongs = [...p.songs];
+  $('#pe-name').value = p.name; $('#pl-list').style.display = 'none'; $('#pl-edit').classList.add('on');
+  $('#p-pls .subform').style.display = 'none';
+  renderEditor(p.kind === 'custom');
+  if (!pid) setTimeout(() => $('#pe-name').focus(), 50);
+}
+function renderEditor(editable) {
+  const box = $('#pe-songs'); box.innerHTML = '';
+  if (!editSongs.length) box.append(el('div', 'hint', t('empty_pl')));
+  editSongs.forEach((sid, i) => {
+    const s = LIB.songs[sid] || {name: sid};
+    const row = el('div', 'row'); row.style.cursor = 'default';
+    const info = el('div', 'info'); info.append(el('div', 'n', s.name), el('div', 's', s.artist || ''));
+    row.append(el('div', 'ic', String(i + 1)), info, el('span', 'dur', fmt(s.dur)));
+    if (editable) {
+      const rm = el('button', 'btn ghost', t('remove_from_pl'));
+      rm.onclick = () => { editSongs.splice(i, 1); renderEditor(true); };
+      row.append(rm);
+    }
+    box.append(row);
+  });
+}
+function closeEditor() {
+  editing = null; $('#pl-edit').classList.remove('on'); $('#pl-list').style.display = '';
+  $('#p-pls .subform').style.display = '';
+}
+async function saveEditor() {
+  const name = $('#pe-name').value.trim();
+  try {
+    if (editing) {
+      const p = LIB.playlists[editing];
+      await api('pl_update', {id: editing, name, songs: p.kind === 'custom' ? editSongs : null});
+    } else {
+      await api('pl_create', {name: name || t('kind_custom'), songs: editSongs}); clearSel();
+    }
+    toast(t('pl_saved'));
+  } catch (e) { toast(e.message, true); }
+  closeEditor(); await loadLib(); renderDrawer(); loadMoments();
+}
+// 歌曲库
+function renderLib() {
+  const box = $('#lib-list'); if (!box) return; box.innerHTML = '';
+  const q = ($('#libq').value || '').trim().toLowerCase();
+  const sc = LIB.scenes[target] || {};
+  const songs = Object.values(LIB.songs).filter(s => !q || (s.name + ' ' + (s.artist || '')).toLowerCase().includes(q))
+    .sort((a, b) => (a.from_playlist ? 1 : 0) - (b.from_playlist ? 1 : 0) || a.name.localeCompare(b.name));
+  if (!Object.keys(LIB.songs).length) box.append(el('div', 'hint', t('lib_empty')));
+  songs.slice(0, 600).forEach(s => {
+    const row = el('div', 'row');
+    if (sc.type === 'song' && sc.ref === s.id) row.classList.add('inuse');
+    const cb = el('input'); cb.type = 'checkbox'; cb.checked = sel.has(s.id);
+    cb.onclick = ev => { ev.stopPropagation(); cb.checked ? sel.add(s.id) : sel.delete(s.id); renderSel(); };
+    const info = el('div', 'info');
+    const n = el('div', 'n'); if (s.preset) n.append(el('span', 'kb', t('kind_preset'))); n.append(document.createTextNode(s.name));
+    const used = scenesUsing('song', s.id);
+    info.append(n, el('div', 's', [s.artist, used.length ? t('used_by', {x: used.join('、')}) : ''].filter(Boolean).join(' · ')));
+    row.append(cb, info, el('span', 'dur', fmt(s.dur)));
+    row.append(sc.type === 'song' && sc.ref === s.id ? el('span', 'tag', t('in_use')) : el('button', 'btn fill use', t('use_this')));
+    row.onclick = () => setScene('song', s.id, s.name);
+    box.append(row);
+  });
+  renderSel();
+}
+function renderSel() {
+  for (const id of [...sel]) if (!LIB.songs[id]) sel.delete(id);
+  $('#selbar').classList.toggle('on', sel.size > 0);
+  $('#seln').textContent = t('selected_n', {n: sel.size});
+  const dd = $('#addto'); dd.innerHTML = '';
+  const o = el('option', null, t('add_to_pl')); o.value = ''; dd.append(o);
+  Object.values(LIB.playlists).filter(p => p.kind === 'custom').forEach(p => { const x = el('option', null, p.name); x.value = p.id; dd.append(x); });
+}
+function clearSel() { sel.clear(); renderLib(); }
+function createFromSel() { showPane('pls'); openEditor(null); }
+async function addSelTo(pid) {
+  if (!pid) return;
+  await api('pl_add', {id: pid, songs: [...sel]}); toast(t('pl_saved')); sel.clear();
+  await loadLib(); renderDrawer(); loadMoments();
+}
+async function removeSel() {
+  if (!confirm(t('confirm_remove_n', {n: sel.size}))) return;
+  await api('lib_remove_song', {ids: [...sel]}); sel.clear(); await loadLib(); renderDrawer(); loadMoments();
+}
+// 添加歌曲
+document.querySelectorAll('#kindseg button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#kindseg button').forEach(x => x.classList.toggle('on', x === b));
+  kind = b.dataset.k; if ($('#q').value.trim()) doSearch();
 });
-function fmt(s) { return s ? Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') : ''; }
 async function doSearch() {
   const q = $('#q').value.trim(); if (!q) return;
-  const box = $('#results'); box.innerHTML = '<div class="hint">搜索中…</div>';
+  const box = $('#results'); box.innerHTML = ''; box.append(el('div', 'hint', t('searching')));
   try {
     const list = await api('search', {q, kind});
     box.innerHTML = '';
-    if (!list.length) { box.append(el('div', 'hint', '没有找到结果，换个关键词试试')); return; }
+    if (!list.length) { box.append(el('div', 'hint', t('no_result'))); return; }
     list.forEach((it, i) => {
-      const row = el('div', 'row'); row.style.animationDelay = (i * 0.025) + 's';
+      const row = el('div', 'row'); row.style.animationDelay = (i * 0.02) + 's'; row.style.cursor = 'default';
       if (it.cover) { const img = el('img'); img.src = it.cover; img.loading = 'lazy'; row.append(img); } else row.append(el('div', 'ph'));
       const info = el('div', 'info');
       const n = el('div', 'n', it.name); if (it.vip) n.append(el('span', 'vip', 'VIP'));
-      info.append(n, el('div', 's', [it.sub, fmt(it.duration)].filter(Boolean).join(' · ')));
-      row.append(info, el('button', 'btn fill use', '选用'));
-      row.onclick = () => choose(it);
-      box.append(row);
+      const sub = it.type === 'song' ? [it.sub, fmt(it.duration)] : [it.sub, t('songs_n', {n: it.count || 0})];
+      info.append(n, el('div', 's', sub.filter(Boolean).join(' · ')));
+      const acts = el('div', 'acts');
+      if (it.type === 'song') {
+        const inLib = !!LIB.songs[it.id];
+        const add = el('button', 'btn', inLib ? '✓' : t('add')); add.disabled = inLib;
+        add.onclick = async () => { await addSong(it); add.textContent = '✓'; add.disabled = true; };
+        const use = el('button', 'btn fill', t('use_this')); use.style.setProperty('--c', 'var(--dc,#E8C77A)');
+        use.onclick = async () => { await addSong(it, true); await setScene('song', it.id, it.name); };
+        acts.append(add, use);
+      } else {
+        const sy = el('button', 'btn', t('sync'));
+        sy.onclick = async () => { sy.textContent = '…'; const p = await syncById(it); sy.textContent = p ? '✓' : t('sync'); };
+        const use = el('button', 'btn fill', t('sync_and_use')); use.style.setProperty('--c', 'var(--dc,#E8C77A)');
+        use.onclick = async () => { use.textContent = '…'; const p = await syncById(it); if (p) await setScene('playlist', p.id, p.name); };
+        acts.append(sy, use);
+      }
+      row.append(info, acts); box.append(row);
     });
   } catch (e) { box.innerHTML = ''; box.append(el('div', 'hint', e.message)); }
 }
-async function choose(it) {
-  if (!target) return;
-  const name = moments[target].name;
-  await api('set', {id:target, type:it.type, nid:it.id, track:it.name, dur:it.duration});
-  await loadMoments(); stitch($('#card-' + target)); toast(`【${name}】已缝上 ${it.name}`);
+async function addSong(it, quiet) {
+  await api('lib_add_song', {id: it.id, name: it.name, artist: it.artist || '', dur: it.duration || 0});
+  await loadLib(); renderLib(); if (!quiet) toast(t('added', {x: it.name}));
+}
+async function syncById(it) {
+  try { const p = await api('pl_sync', {id: it.id, name: it.name}); toast(t('synced_ok', {x: p.name, n: p.songs.length}));
+        await loadLib(); renderDrawer(); return p; }
+  catch (e) { toast(e.message, true); return null; }
 }
 async function pasteLink() {
-  if (!target) return;
+  const v = $('#url').value.trim(); if (!v) return;
   try {
-    await api('set_url', {id:target, url:$('#url').value});
-    $('#url').value = ''; await loadMoments(); stitch($('#card-' + target)); toast('已设置 ' + moments[target].name);
+    const r = await api('add_link', {url: v}); $('#url').value = '';
+    toast(r.type === 'song' ? t('added', {x: r.item.name}) : t('synced_ok', {x: r.item.name, n: r.item.songs.length}));
+    await loadLib(); renderDrawer();
   } catch (e) { toast(e.message, true); }
 }
-async function resetAll() { await api('reset'); await loadMoments(); toast('已恢复全部赛事预设曲目'); }
+async function resetAll() {
+  if (!confirm(t('reset_confirm'))) return;
+  await api('reset'); await Promise.all([loadMoments(), loadLib()]); renderDrawer(); toast(t('reset_done'));
+}
+
+// ---------- 设置 ----------
+const SECS = ['general', 'player', 'rules', 'sound', 'scenes', 'update', 'adv'];
+let draft = null, curSec = 'general';
+const TEAM_OPTS = {first_blood: ['any', 'ally', 'enemy', 'involved', 'self'], pentakill: ['any', 'ally', 'enemy', 'self'],
+  dragon: ['any', 'ally', 'enemy'], voidgrubs: ['any', 'ally', 'enemy'], baron: ['any', 'ally', 'enemy'], elder_dragon: ['any', 'ally', 'enemy']};
+async function openSettings(sec) {
+  SET = await api('settings_get');
+  draft = JSON.parse(JSON.stringify({general: SET.general, moments: SET.moments}));
+  curSec = sec || curSec; renderSettings(); $('#settings').classList.add('on');
+}
+function closeSettings() { $('#settings').classList.remove('on'); }
+function renderSettings() {
+  const nav = $('#setnav'); nav.innerHTML = '';
+  SECS.forEach(s => { const b = el('button', s === curSec ? 'on' : '', t('sec_' + s)); b.onclick = () => { curSec = s; renderSettings(); }; nav.append(b); });
+  $('#setver').textContent = t('current_version', {v: SET.version});
+  const body = $('#setbody'); body.innerHTML = '';
+  const sec = el('div', 'sec on'); sec.append(el('h3', null, t('sec_' + curSec))); body.append(sec);
+  const g = draft.general;
+  const row = (label, ctl, unit) => { const r = el('div', 'fr'); r.append(el('label', null, label), ctl); if (unit != null) r.append(el('span', 'unit', unit)); sec.append(r); return r; };
+  const num = (k, scale = 1) => { const i = el('input', 'field'); i.type = 'number'; i.min = 0; i.value = Math.round((g[k] || 0) / scale);
+                                  i.onchange = () => g[k] = Math.max(0, +i.value || 0) * scale; return i; };
+  const chk = k => { const i = el('input'); i.type = 'checkbox'; i.checked = !!g[k]; i.onchange = () => g[k] = i.checked; return i; };
+  if (curSec === 'general') {
+    const s = el('select', 'field');
+    for (const k in LANGS) { const o = el('option', null, LANGS[k]); o.value = k; o.selected = (g.language || LANG) === k; s.append(o); }
+    s.onchange = () => g.language = s.value;
+    row(t('language'), s);
+  } else if (curSec === 'player') {
+    sec.append(playerPicker(g, () => renderSettings()));
+  } else if (curSec === 'rules') {
+    row(t('min_play'), num('min_play_seconds'), t('sec_unit'));
+    row(t('event_delay'), num('event_max_delay'), t('sec_unit'));
+    row(t('phase_wait'), num('phase_cut_max_wait'), t('sec_unit'));
+    row(t('beat_sync'), chk('beat_sync'));
+  } else if (curSec === 'sound') {
+    row(t('fade_out'), num('fade_out_ms'), t('ms_unit'));
+    row(t('fade_in'), num('fade_in_ms'), t('ms_unit'));
+    const v = el('input'); v.type = 'range'; v.min = 0; v.max = 100; v.value = Math.round((g.music_volume ?? .8) * 100);
+    const r = row(t('music_vol'), v); const val = el('span', 'val', v.value + '%'); r.append(val);
+    v.oninput = () => { g.music_volume = v.value / 100; val.textContent = v.value + '%'; };
+    row(t('mute_game'), chk('mute_game_music'));
+  } else if (curSec === 'scenes') {
+    const tb = el('table', 'scn');
+    const hd = el('tr'); ['', t('scene_enabled'), t('team'), t('game_vol')].forEach(x => hd.append(el('th', null, x))); tb.append(hd);
+    for (const grp of SET.groups) {
+      const gh = el('tr', 'gh'); const td = el('td', null, t('grp_' + grp.group)); td.colSpan = 4; gh.append(td); tb.append(gh);
+      for (const id of grp.ids) {
+        const m = draft.moments[id]; const tr = el('tr');
+        tr.append(el('td', null, sceneName(id)));
+        const en = el('input'); en.type = 'checkbox'; en.checked = m.enabled; en.onchange = () => m.enabled = en.checked;
+        const c1 = el('td'); c1.append(en); tr.append(c1);
+        const c2 = el('td');
+        if (TEAM_OPTS[id]) {
+          const s = el('select', 'field');
+          TEAM_OPTS[id].forEach(k => { const o = el('option', null, t('team_' + k)); o.value = k; o.selected = m.team === k; s.append(o); });
+          s.onchange = () => m.team = s.value; c2.append(s);
+        } else c2.textContent = '—';
+        tr.append(c2);
+        const c3 = el('td'); const r = el('input'); r.type = 'range'; r.min = 0; r.max = 100; r.value = Math.round(m.game_volume * 100);
+        const val = el('span', 'val', r.value + '%'); r.oninput = () => { m.game_volume = r.value / 100; val.textContent = r.value + '%'; };
+        c3.append(r, val); tr.append(c3); tb.append(tr);
+      }
+    }
+    sec.append(tb);
+  } else if (curSec === 'update') {
+    row(t('auto_update'), chk('auto_update'));
+    const b = el('button', 'btn', t('check_now')); const res = el('div', 'small');
+    b.onclick = async () => {
+      res.textContent = t('checking');
+      const r = await api('update_check');
+      if (r.error) res.textContent = t('update_failed', {x: r.error});
+      else if (r.newer) { res.textContent = t('update_available', {v: r.latest}); showUpd(r); }
+      else res.textContent = t('up_to_date', {v: r.current});
+    };
+    const r = row(t('current_version', {v: SET.version}), b); sec.append(res);
+  } else if (curSec === 'adv') {
+    const i = el('input', 'field'); i.value = g.league_path || ''; i.style.flex = '2'; i.onchange = () => g.league_path = i.value;
+    row(t('league_path'), i);
+    const b = el('button', 'btn', t('open_config')); b.onclick = () => api('open_config');
+    row(SET.config_path, b);
+  }
+}
+function playerPicker(g, rerender, onTest) {
+  const wrap = el('div');
+  const grid = el('div', 'players');
+  for (const p of SET.players) {
+    if (p.id === 'applemusic' && SET.platform === 'win32') continue;
+    const b = el('button', 'pl' + ((g.player || 'netease') === p.id ? ' on' : ''));
+    b.append(el('b', null, playerName(p.id)), el('small', null, p.pick ? t('player_note_netease') : ''));
+    b.onclick = () => { g.player = p.id; rerender(); };
+    grid.append(b);
+  }
+  wrap.append(grid);
+  if ((g.player || 'netease') !== 'netease') wrap.append(el('div', 'small', t('player_note_other')));
+  const tb = el('button', 'btn fill', t('test_play')); const res = el('div', 'testres');
+  tb.onclick = async () => {
+    res.className = 'testres on'; res.textContent = t('testing'); tb.disabled = true;
+    try {
+      const r = await api('player_test', {player: g.player || 'netease'});
+      const p = playerName(g.player || 'netease');
+      res.textContent = t(r.code === 'playing' ? 'test_ok' : r.code === 'silent' ? 'test_running' : 'test_fail', {p});
+      if (onTest) onTest(r);
+    } catch (e) { res.textContent = e.message; }
+    tb.disabled = false;
+  };
+  wrap.append(tb, res);
+  return wrap;
+}
+async function saveSettings() {
+  const langChanged = (draft.general.language || LANG) !== LANG;
+  SET = await api('settings_save', draft);
+  closeSettings();
+  if (langChanged) setLang(SET.general.language);
+  toast(t('saved'));
+  loadMoments();
+}
+function setLang(l) {
+  LANG = l || 'en'; applyI18n(); toggleLog(true); loadMoments(); if (target) openDrawer(target);
+  $('#phase').textContent = phaseName(lastPhase);
+}
+
+// ---------- 首次打开向导 ----------
+let wzStep = 0, wzG = null;
+function guessLang() {
+  const n = (navigator.language || 'en').toLowerCase();
+  return n.startsWith('zh') ? 'zh' : n.startsWith('es') ? 'es' : n.startsWith('ja') ? 'ja' : n.startsWith('ko') ? 'ko' : 'en';
+}
+function openWizard() {
+  wzG = {language: SET.general.language || LANG, player: SET.general.player || 'netease'};
+  wzStep = SET.general.language ? 1 : 0; renderWizard(); $('#wizard').classList.add('on');
+}
+function renderWizard() {
+  const b = $('#wzbody'), f = $('#wzft'); b.innerHTML = ''; f.innerHTML = '';
+  b.append(el('div', 'step', t('wz_step', {a: wzStep + 1, b: 3})));
+  const btn = (txt, cls, fn) => { const x = el('button', 'btn ' + cls, txt); x.onclick = fn; f.append(x); return x; };
+  if (wzStep === 0) {
+    b.append(el('h2', null, t('wz_welcome')), el('div', 'small', t('wz_lang')));
+    const g = el('div', 'langs');
+    for (const k in LANGS) { const x = el('button', wzG.language === k ? 'on' : '', LANGS[k]);
+      x.onclick = () => { wzG.language = k; LANG = k; applyI18n(); renderWizard(); }; g.append(x); }
+    b.append(g);
+    btn(t('next'), 'fill', async () => { await api('settings_save', {general: {language: wzG.language}}); setLang(wzG.language); wzStep = 1; renderWizard(); });
+  } else if (wzStep === 1) {
+    b.append(el('h2', null, t('wz_player')), el('div', 'small', t('wz_player_hint')));
+    let tested = false;
+    const pick = playerPicker(wzG, () => renderWizard(), () => { tested = true; heard.disabled = false; });
+    b.append(pick);
+    btn(t('back'), 'ghost', () => { wzStep = 0; renderWizard(); });
+    btn(t('skip'), 'ghost', () => finishWizard(false));
+    btn(t('wz_not_heard'), '', () => { api('player_stop', {player: wzG.player}); toast(t('test_fail', {p: playerName(wzG.player)}), true); });
+    const heard = btn(t('wz_heard'), 'fill', () => finishWizard(true));
+  } else {
+    b.append(el('h2', null, '✂ ' + t('wz_done')));
+    btn(t('finish'), 'fill', () => $('#wizard').classList.remove('on'));
+  }
+}
+async function finishWizard(heard) {
+  api('player_stop', {player: wzG.player}).catch(() => {});
+  SET = await api('settings_save', {general: {player: wzG.player, player_confirmed: true, language: wzG.language}});
+  wzStep = 2; renderWizard(); loadMoments();
+}
+
+// ---------- 更新 ----------
+let updDismissed = '';
+function showUpd(u) {
+  if (!u || updDismissed === u.latest) return;
+  $('#upd').classList.add('on'); $('#upd-m').textContent = t('update_available', {v: u.latest});
+}
+function dismissUpd() { updDismissed = ($('#upd-m').textContent); $('#upd').classList.remove('on'); }
+async function installUpdate() { $('#upd-go').disabled = true; try { await api('update_install'); } catch (e) { toast(e.message, true); } }
+function showInstall(st) {
+  if (!st || st.stage === 'idle') return;
+  $('#upd').classList.add('on');
+  if (st.stage === 'downloading') $('#upd-m').textContent = t('downloading_pct', {n: st.total ? Math.round(st.done * 100 / st.total) : 0});
+  else if (st.stage === 'installing') $('#upd-m').textContent = t('installing');
+  else if (st.stage === 'error') { $('#upd-m').textContent = t('update_failed', {x: st.error}); $('#upd-go').disabled = false; }
+}
 
 // ---------- 诊断 ----------
 async function runDiag() {
-  const box = document.getElementById('diag'); const pre = document.getElementById('diagtext');
-  pre.textContent = '检查中…'; box.style.display = 'flex';
+  const pre = $('#diagtext'); pre.textContent = t('checking'); $('#diag').classList.add('on');
   try { pre.textContent = (await api('diag')).join('\n'); }
-  catch (e) { pre.textContent = '诊断失败：' + e.message; }
+  catch (e) { pre.textContent = e.message; }
 }
 function copyDiag() {
-  const t = document.getElementById('diagtext').textContent;
-  (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(
-    () => { document.getElementById('diagcopy').textContent = '已复制'; },
-    () => { const r = document.createRange(); r.selectNodeContents(document.getElementById('diagtext'));
-            const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); document.execCommand('copy');
-            document.getElementById('diagcopy').textContent = '已复制'; });
-  setTimeout(() => document.getElementById('diagcopy').textContent = '复制', 1500);
+  const txt = $('#diagtext').textContent;
+  const done = () => { $('#diagcopy').textContent = t('copied'); setTimeout(() => $('#diagcopy').textContent = t('copy'), 1500); };
+  (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(done, () => {
+    const r = document.createRange(); r.selectNodeContents($('#diagtext'));
+    const s = getSelection(); s.removeAllRanges(); s.addRange(r); document.execCommand('copy'); done(); });
 }
 
 // ---------- 状态与日志 ----------
-function toggleLog() { const f = $('#footer'); f.classList.toggle('open'); $('#logbtn').textContent = (f.classList.contains('open') ? '▼' : '▲') + ' 日志'; }
+let lastPhase = 'None', updShown = '';
+function toggleLog(keep) {
+  if (keep !== true) logOpen = !logOpen;
+  $('#footer').classList.toggle('open', logOpen);
+  $('#logbtn').textContent = (logOpen ? '▼ ' : '▲ ') + t('log');
+}
 async function poll() {
   try {
-    const s = await api('state', {since:logSeq});
+    const s = await api('state', {since: logSeq});
     $('#c-lcu').classList.toggle('on', s.lcu);
     $('#c-phase').classList.toggle('on', s.lcu && s.phase !== 'None');
-    $('#phase').textContent = PHASE[s.phase] || s.phase;
+    lastPhase = s.phase; $('#phase').textContent = phaseName(s.phase);
     $('#c-game').classList.toggle('on', s.game);
-    $('#np-v').textContent = s.playing ? (s.playing_name + (s.track ? ' · ' + s.track : '')) : '—';
+    $('#np-v').textContent = s.playing ? (sceneName(s.playing) + (s.track ? ' · ' + s.track : '')) : '—';
     $('#np-bpm').textContent = s.bpm ? s.bpm + ' BPM' : '';
     bpm = s.bpm || 0;
     targetEnergy = s.playing ? (s.level ? Math.min(1, Math.sqrt(s.level) * 1.2) : 0.55) : 0.15;
     const newAccent = COLOR[s.playing] || '#E8C77A';
     if (newAccent !== accent) { accent = newAccent; document.documentElement.style.setProperty('--accent', accent); }
     if (s.playing !== playing || s.waiting !== waiting) { playing = s.playing; waiting = s.waiting; markActive(); }
+    if (s.update && s.update.latest !== updShown && s.install.stage === 'idle') { updShown = s.update.latest; showUpd(s.update); }
+    showInstall(s.install);
     if (s.logs.length) {
       const log = $('#log');
       for (const l of s.logs) log.append(el('div', null, l));
@@ -636,8 +1159,21 @@ async function poll() {
   } catch (e) {}
   setTimeout(poll, 250);
 }
-document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer(); });
-loadMoments().then(poll);
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if ($('#settings').classList.contains('on')) closeSettings();
+  else if ($('#diag').classList.contains('on')) $('#diag').classList.remove('on');
+  else closeDrawer();
+});
+async function init() {
+  try { SET = await api('settings_get'); } catch (e) { SET = null; }
+  LANG = (SET && SET.general.language) || guessLang();
+  applyI18n(); toggleLog(true);
+  await loadMoments();
+  poll();
+  if (SET && (!SET.general.language || !SET.general.player_confirmed)) setTimeout(openWizard, REDUCED ? 0 : 2200);
+}
+init();
 </script>
 </body>
 </html>

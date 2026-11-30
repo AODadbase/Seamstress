@@ -15,7 +15,10 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import config as config_mod
+from . import library as library_mod
 from . import netease
+from . import players
+from . import updater
 from .audio import AudioEngine
 from .director import Director
 from .riot import Watcher
@@ -23,15 +26,14 @@ from .riot import Watcher
 log = logging.getLogger("seamstress")
 
 APP_NAME = "Seamstress"
-APP_VERSION = "1.0.7"
+APP_VERSION = "1.0.8"
 PORT = 47231          # 固定端口：用来防止重复打开，也让 Pengu 插件能检测到程序是否在运行
 
-GROUPS = [
-    ("客户端", ["lobby", "matchmaking", "champ_select"]),
-    ("峡谷", ["rift"]),
-    ("资源争夺", ["first_blood", "dragon", "voidgrubs", "baron", "elder_dragon"]),
-    ("团战时刻", ["last_alive", "ally_wipe", "enemy_wipe", "pentakill"]),
-    ("对局结算", ["victory", "defeat"]),
+GROUPS = [   # 组名是界面翻译用的 key
+    ("client", ["lobby", "matchmaking", "champ_select"]),
+    ("rift", ["rift", "first_blood", "dragon", "voidgrubs", "baron", "elder_dragon"]),
+    ("fight", ["last_alive", "ally_wipe", "enemy_wipe", "pentakill"]),
+    ("result", ["victory", "defeat"]),
 ]
 
 
@@ -72,7 +74,12 @@ class App:
         self.window_ok = False
         self._setup_logging()
         self.engine = AudioEngine(self.cfg, on_finished=lambda mid: self.director.on_finished(mid))
+        self.lib = library_mod.Library()
+        self.engine.library = self.lib
+        self.installer = updater.Installer()
+        self.update_info: dict = {}
         self.director = Director(self.cfg, self.engine)
+        self.engine.resume_target = self.director.resume_moment
         self.watcher = Watcher(self.cfg, self.director.on_phase, self.director.on_moment,
                                lambda d: self.status.update(d), self.director.on_loaded)
 
@@ -101,21 +108,44 @@ class App:
         path = self.cfg.resolve_path(m.music)
         local = bool(path and os.path.isdir(path) and any(
             os.path.splitext(f)[1].lower() in (".mp3", ".ogg", ".wav", ".flac") for f in os.listdir(path)))
-        return {"id": m.id, "name": m.name, "enabled": m.enabled, "local": local,
-                "type": m.netease_type, "nid": m.netease_id, "track": m.netease_name}
+        kind, label = self.lib.scene_label(m.id)
+        sc = self.lib.scenes.get(m.id) or {}
+        return {"id": m.id, "enabled": m.enabled, "local": local, "phase": m.phase,
+                "type": kind, "ref": sc.get("ref", "") if kind else "", "label": label,
+                "count": len(self.lib.scene_tracks(m.id)) if kind == "playlist" else 0}
+
+    def _set_backend_player(self, pid: str):
+        b = self.engine.backend
+        b.player = players.PLAYERS[pid]["mac"] if sys.platform == "darwin" else players.PLAYERS[pid]["win"].lower()
+
+    def _settings_json(self) -> dict:
+        g = self.cfg.general
+        keys = config_mod.SETTINGS_GENERAL_KEYS
+        return {"general": {k: g.get(k) for k in keys},
+                "moments": {mid: {"enabled": m.enabled, "team": m.team, "game_volume": m.game_volume,
+                                  "cooldown": m.cooldown, "phase": m.phase}
+                            for mid, m in self.cfg.moments.items()},
+                "groups": [{"group": gname, "ids": ids} for gname, ids in GROUPS],
+                "players": [{"id": k, "pick": v["pick"]} for k, v in players.PLAYERS.items()],
+                "platform": sys.platform, "version": APP_VERSION, "config_path": self.cfg.path}
 
     def api(self, name: str, a: dict):
         mom = self.cfg.moments
+        lib = self.lib
         if name == "state":
+            cur_pb = self.engine.current
             cur = self.engine.current_id
             seq, lines = self.logs.since(int(a.get("since", 0)))
             info = self.engine.tracker._cache or {}
             w = self.engine.waiting
-            return {**self.status, "playing": cur, "playing_name": mom[cur].name if cur in mom else "",
-                    "track": mom[cur].netease_name if cur in mom else "",
+            upd = self.update_info
+            return {**self.status, "playing": cur,
+                    "track": (cur_pb.label if cur_pb and not cur_pb.stopping else "") if cur else "",
                     "level": round(self.engine.level, 3) if cur else 0,
                     "bpm": round(60 / info["period"]) if info.get("period") and info.get("confidence", 0) >= 1.6 else 0,
-                    "waiting": mom[w[0].id].name if w else "",
+                    "waiting": w[0].id if w else "",
+                    "update": upd if upd.get("newer") else None,
+                    "install": self.installer.state,
                     "seq": seq, "logs": lines}
         if name == "moments":
             return [{"group": g, "items": [self._moment_json(mom[i]) for i in ids]} for g, ids in GROUPS]
@@ -125,44 +155,129 @@ class App:
         if name == "stop":
             self.director.stop()
             return True
+        # ---------- 歌曲库 / 歌单 ----------
+        if name == "library":
+            return lib.to_json()
         if name == "search":
-            return netease.search(a.get("q", ""), a.get("kind", "song"))
-        if name == "set":
-            m = mom[a["id"]]
-            m.netease_type, m.netease_id, m.netease_name = a["type"], str(a["nid"]), a.get("track", "")
-            m.netease_dur = int(a.get("dur") or 0)
-            config_mod.save_link(m)
-            log.info("【%s】换成 %s", m.name, m.netease_name or m.netease_id)
-            return self._moment_json(m)
-        if name == "set_url":
+            kind = a.get("kind", "song")
+            return netease.search(a.get("q", ""), kind if kind in ("song", "playlist") else "song")
+        if name == "add_link":
             parsed = netease.parse_link(a.get("url", ""))
-            if not parsed:
-                raise ValueError("看不懂这个链接，请在网易云里用“分享 > 复制链接”")
-            m = mom[a["id"]]
-            m.netease_type, m.netease_id = parsed
-            m.netease_name = netease.lookup_name(*parsed)
-            m.netease_dur = netease.song_duration(parsed[1]) if parsed[0] == "song" else 0
-            config_mod.save_link(m)
-            log.info("【%s】换成 %s", m.name, m.netease_name or m.netease_id)
-            return self._moment_json(m)
-        if name == "clear":
-            m = mom[a["id"]]
-            m.netease_type = m.netease_id = m.netease_name = ""
-            config_mod.save_link(m)
-            return self._moment_json(m)
-        if name == "reset":
-            try:
-                os.remove(config_mod.links_path())
-            except FileNotFoundError:
-                pass
-            config_mod.apply_links(mom)
-            threading.Thread(target=self._prefetch_durations, daemon=True).start()
-            log.info("已恢复全部赛事预设曲目")
+            if not parsed or parsed[0] == "album":
+                raise ValueError("bad_link")
+            kind, nid = parsed
+            if kind == "song":
+                info = netease.songs_info([nid]).get(nid) or (netease.lookup_name("song", nid), "", 0)
+                s = lib.add_song(nid, *info)
+                log.info("歌曲库：加入「%s」", s["name"])
+                return {"type": "song", "item": s}
+            p = lib.add_synced(nid, netease.lookup_name("playlist", nid))
+            return {"type": "playlist", "item": p}
+        if name == "lib_add_song":
+            s = lib.add_song(str(a["id"]), a.get("name", ""), a.get("artist", ""), int(a.get("dur") or 0))
+            log.info("歌曲库：加入「%s」", s["name"])
+            return s
+        if name == "lib_remove_song":
+            for sid in a.get("ids") or [a.get("id")]:
+                if sid:
+                    lib.remove_song(str(sid))
             return True
+        if name == "pl_create":
+            p = lib.create_playlist(a.get("name", ""), [str(x) for x in a.get("songs") or []])
+            log.info("新建歌单「%s」（%d 首）", p["name"], len(p["songs"]))
+            return p
+        if name == "pl_update":
+            songs = a.get("songs")
+            lib.update_playlist(a["id"], a.get("name"), [str(x) for x in songs] if songs is not None else None)
+            return lib.playlists[a["id"]]
+        if name == "pl_add":
+            p = lib.playlists[a["id"]]
+            if p["kind"] != "custom":
+                raise ValueError("not_custom")
+            lib.update_playlist(a["id"], None, p["songs"] + [str(x) for x in a.get("songs") or [] if str(x) not in p["songs"]])
+            return lib.playlists[a["id"]]
+        if name == "pl_delete":
+            lib.delete_playlist(a["id"])
+            return True
+        if name == "pl_refresh":
+            return lib.refresh(a["id"])
+        if name == "pl_sync":
+            nid = str(a.get("id") or "")
+            if not nid.isdigit():
+                parsed = netease.parse_link(a.get("url") or nid)
+                if not parsed or parsed[0] != "playlist":
+                    raise ValueError("bad_link")
+                nid = parsed[1]
+            return lib.add_synced(nid, a.get("name") or netease.lookup_name("playlist", nid))
+        if name == "scene_set":
+            sid = a["scene"]
+            if sid not in mom:
+                raise KeyError(sid)
+            lib.set_scene(sid, a.get("type", ""), str(a.get("ref", "")))
+            k, label = lib.scene_label(sid)
+            log.info("【%s】换成%s「%s」", mom[sid].name, "歌单" if k == "playlist" else "", label)
+            return self._moment_json(mom[sid])
+        if name == "reset":
+            lib.reset_presets()
+            log.info("已恢复全部赛事预设")
+            return True
+        # ---------- 设置 ----------
+        if name == "settings_get":
+            return self._settings_json()
+        if name == "settings_save":
+            old_player = players.current(self.cfg.general)
+            config_mod.save_settings(self.cfg, a.get("general"), a.get("moments"))
+            new_player = players.current(self.cfg.general)
+            if new_player != old_player:
+                self._set_backend_player(new_player)
+                log.info("播放器改为 %s", new_player)
+            return self._settings_json()
+        if name == "player_test":
+            pid = a.get("player", "netease")
+            if pid not in players.PLAYERS:
+                raise KeyError(pid)
+            self._set_backend_player(pid)
+            r = players.test(pid, self.engine.backend)
+            self._set_backend_player(players.current(self.cfg.general))
+            return r
+        if name == "player_stop":
+            pid = a.get("player", "netease")
+            if pid not in players.PLAYERS:
+                raise KeyError(pid)
+            self._set_backend_player(pid)
+            players.stop_test(pid, self.engine.backend)
+            self._set_backend_player(players.current(self.cfg.general))
+            return True
+        # ---------- 更新 ----------
+        if name == "update_check":
+            self.update_info = updater.check(APP_VERSION)
+            return self.update_info
+        if name == "update_install":
+            info = self.update_info or updater.check(APP_VERSION)
+            if not info.get("newer"):
+                return {"started": False}
+            if not info.get("asset"):
+                import webbrowser
+                webbrowser.open(info.get("url") or updater.PAGE)
+                return {"started": False, "opened": True}
+
+            def _ready():
+                log.info("正在安装新版本，Seamstress 会先退出")
+                threading.Timer(1.5, lambda: self.api("quit", {})).start()
+            self.installer.start(info["asset"], info.get("asset_name", ""), _ready)
+            return {"started": True}
+        if name == "open_release":
+            import webbrowser
+            webbrowser.open((self.update_info or {}).get("url") or updater.PAGE)
+            return True
+        # ---------- 其他 ----------
         if name == "open_music":
             d = os.path.join(config_mod.app_dir(), "music")
             os.makedirs(d, exist_ok=True)
             open_path(d)
+            return True
+        if name == "open_log":
+            open_path(self.log_path)
             return True
         if name == "show":
             w = getattr(self, "window", None)
@@ -182,8 +297,9 @@ class App:
             from . import riot
             lines = [f"Seamstress {APP_VERSION}  ({sys.platform}, Python {sys.version.split()[0]})",
                      f"程序位置：{sys.executable}",
-                     f"日志文件：{os.path.join(config_mod.app_dir(), 'seamstress.log')}",
-                     f"窗口：{'独立窗口' if self.window_ok else '浏览器/应用模式'}"]
+                     f"日志文件：{self.log_path}",
+                     f"窗口：{'独立窗口' if self.window_ok else '浏览器/应用模式'}",
+                     f"播放器：{players.current(self.cfg.general)}"]
             lines += riot.diagnose(self.cfg.general.get("league_path", ""))
             if sys.platform == "win32":
                 try:
@@ -267,11 +383,14 @@ class App:
         except OSError:
             return ThreadingHTTPServer(("127.0.0.1", 0), Handler)
 
-    def _prefetch_durations(self):
-        """事件歌要“放完整首”，所以先查好每首网易云歌曲的时长。"""
-        for m in self.cfg.moments.values():
-            if m.netease_type == "song" and m.netease_id and not m.netease_dur:
-                m.netease_dur = netease.song_duration(m.netease_id)
+    def _background_sync(self):
+        """启动后：同步歌单 / 补全歌曲时长，然后（如果开着）检查更新。"""
+        try:
+            self.lib.refresh_stale()
+        except Exception:
+            log.exception("同步歌单出错")
+        if self.cfg.general.get("auto_update", True):
+            self.update_info = updater.check(APP_VERSION)
 
     def shutdown(self):
         self.director.shutdown()
@@ -325,7 +444,7 @@ class App:
         self.engine.start()
         self.director.start()
         self.watcher.start()
-        threading.Thread(target=self._prefetch_durations, daemon=True).start()
+        threading.Thread(target=self._background_sync, daemon=True).start()
         server = self.make_server()
         threading.Thread(target=server.serve_forever, daemon=True).start()
         url = f"http://127.0.0.1:{server.server_address[1]}/"

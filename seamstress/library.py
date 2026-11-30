@@ -1,0 +1,263 @@
+"""歌曲库与歌单（保存在 library.json）。
+
+- songs：用户添加过的网易云歌曲（id、歌名、歌手、时长）
+- playlists：歌单。三种来源：
+    preset  赛事预设（同步自网易云歌单）
+    synced  用户同步的网易云歌单（可刷新）
+    custom  用户自己在软件里建的歌单
+  同一个歌单可以给多个场景用。
+- scenes：每个场景用的是一首歌（song）还是一个歌单（playlist）。
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import random
+import threading
+import time
+import uuid
+
+from . import config as config_mod
+
+log = logging.getLogger(__name__)
+_lock = threading.RLock()
+
+
+def path() -> str:
+    return os.path.join(config_mod.app_dir(), "library.json")
+
+
+class Library:
+    def __init__(self):
+        self.songs: dict[str, dict] = {}
+        self.playlists: dict[str, dict] = {}
+        self.scenes: dict[str, dict] = {}
+        self.load()
+
+    # ---------- 读写 ----------
+    def load(self):
+        data = {}
+        try:
+            with open(path(), encoding="utf-8") as f:
+                data = json.load(f)
+        except FileNotFoundError:
+            pass
+        except Exception as e:
+            log.warning("读取歌曲库失败：%s", e)
+        self.songs = data.get("songs", {})
+        self.playlists = data.get("playlists", {})
+        self.scenes = data.get("scenes", {})
+        changed = self._ensure_presets()
+        if not data:
+            changed |= self._migrate_links()
+        if changed:
+            self.save()
+
+    def save(self):
+        with _lock:
+            tmp = path() + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"songs": self.songs, "playlists": self.playlists, "scenes": self.scenes},
+                          f, ensure_ascii=False, indent=1)
+            os.replace(tmp, path())
+
+    def _ensure_presets(self) -> bool:
+        """赛事预设：预设歌单作为“预设”歌单出现，预设单曲加进歌曲库；没设置过的场景默认用预设。"""
+        from .netease import PRESETS
+        changed = False
+        for scene, (kind, nid, name) in PRESETS.items():
+            if kind == "playlist":
+                pid = f"preset-{nid}"
+                if pid not in self.playlists:
+                    self.playlists[pid] = {"id": pid, "name": name, "kind": "preset", "netease_id": nid,
+                                           "songs": [], "synced_at": 0}
+                    changed = True
+                if scene not in self.scenes:
+                    self.scenes[scene] = {"type": "playlist", "ref": pid}
+                    changed = True
+            else:
+                if nid not in self.songs:
+                    self.songs[nid] = {"id": nid, "name": name, "artist": "", "dur": 0, "preset": True}
+                    changed = True
+                if scene not in self.scenes:
+                    self.scenes[scene] = {"type": "song", "ref": nid}
+                    changed = True
+        return changed
+
+    def _migrate_links(self) -> bool:
+        """旧版 links.json（每个场景一个网易云链接）→ 歌曲库。"""
+        saved = config_mod.load_links()
+        changed = False
+        for scene, e in saved.items():
+            if not e or not e.get("id"):
+                self.scenes[scene] = {"type": "", "ref": ""}
+                changed = True
+                continue
+            kind, nid, name = e.get("type"), str(e["id"]), e.get("name", "")
+            if kind == "song":
+                self.songs.setdefault(nid, {"id": nid, "name": name, "artist": "", "dur": int(e.get("dur") or 0)})
+                self.scenes[scene] = {"type": "song", "ref": nid}
+            elif kind in ("playlist", "album"):
+                pid = f"synced-{nid}" if kind == "playlist" else f"album-{nid}"
+                self.playlists.setdefault(pid, {"id": pid, "name": name or nid, "kind": "synced",
+                                                "netease_id": nid, "netease_kind": kind, "songs": [], "synced_at": 0})
+                self.scenes[scene] = {"type": "playlist", "ref": pid}
+            changed = True
+        return changed
+
+    # ---------- 歌曲 ----------
+    def add_song(self, sid: str, name: str, artist: str = "", dur: int = 0) -> dict:
+        with _lock:
+            s = self.songs.get(sid) or {"id": sid}
+            s.update({"name": name or s.get("name", sid), "artist": artist or s.get("artist", ""),
+                      "dur": int(dur or s.get("dur") or 0)})
+            s.pop("preset", None) if s.get("preset") and artist else None
+            self.songs[sid] = s
+            self.save()
+            return s
+
+    def remove_song(self, sid: str):
+        with _lock:
+            self.songs.pop(sid, None)
+            for p in self.playlists.values():
+                if p["kind"] == "custom" and sid in p["songs"]:
+                    p["songs"].remove(sid)
+            for sc in self.scenes.values():
+                if sc.get("type") == "song" and sc.get("ref") == sid:
+                    sc.update(type="", ref="")
+            self.save()
+
+    # ---------- 歌单 ----------
+    def create_playlist(self, name: str, song_ids: list[str]) -> dict:
+        with _lock:
+            pid = "custom-" + uuid.uuid4().hex[:8]
+            p = {"id": pid, "name": name or "我的歌单", "kind": "custom",
+                 "songs": [s for s in song_ids if s in self.songs]}
+            self.playlists[pid] = p
+            self.save()
+            return p
+
+    def update_playlist(self, pid: str, name: str | None = None, song_ids: list[str] | None = None):
+        with _lock:
+            p = self.playlists[pid]
+            if name:
+                p["name"] = name
+            if song_ids is not None and p["kind"] == "custom":
+                p["songs"] = [s for s in song_ids if s in self.songs]
+            self.save()
+
+    def delete_playlist(self, pid: str):
+        with _lock:
+            self.playlists.pop(pid, None)
+            for sc in self.scenes.values():
+                if sc.get("type") == "playlist" and sc.get("ref") == pid:
+                    sc.update(type="", ref="")
+            self.save()
+
+    def add_synced(self, netease_id: str, name: str) -> dict:
+        with _lock:
+            pid = f"synced-{netease_id}"
+            p = self.playlists.get(pid) or {"id": pid, "kind": "synced", "netease_id": netease_id,
+                                            "songs": [], "synced_at": 0}
+            p["name"] = name or p.get("name") or netease_id
+            self.playlists[pid] = p
+            self.save()
+        self.refresh(pid)
+        return self.playlists[pid]
+
+    def refresh(self, pid: str) -> int:
+        """从网易云重新拉取同步歌单的曲目。返回歌曲数。"""
+        from . import netease
+        p = self.playlists.get(pid)
+        if not p or p["kind"] not in ("preset", "synced"):
+            return len(p["songs"]) if p else 0
+        kind = p.get("netease_kind", "playlist")
+        tracks = netease.tracks_of(kind, p["netease_id"], force=True)
+        if not tracks:
+            return len(p["songs"])
+        with _lock:
+            p["songs"] = []
+            for sid, name, artists, dur in tracks:
+                s = self.songs.get(sid) or {"id": sid}
+                s.update(name=name, artist=" / ".join(artists), dur=int(dur or s.get("dur") or 0))
+                s.setdefault("from_playlist", True)
+                self.songs[sid] = s
+                p["songs"].append(sid)
+            p["synced_at"] = int(time.time())
+            self.save()
+        log.info("歌单「%s」已同步：%d 首", p["name"], len(p["songs"]))
+        return len(p["songs"])
+
+    def refresh_stale(self, max_age: int = 6 * 3600):
+        """后台：补全还没同步过 / 太久没同步的歌单，以及没有时长信息的歌曲。"""
+        from . import netease
+        for pid, p in list(self.playlists.items()):
+            if p["kind"] in ("preset", "synced") and time.time() - p.get("synced_at", 0) > max_age:
+                try:
+                    self.refresh(pid)
+                except Exception as e:
+                    log.debug("同步歌单失败：%s", e)
+        missing = [sid for sid, s in self.songs.items() if not s.get("dur") or not s.get("artist")]
+        if missing:
+            info = netease.songs_info(missing)
+            with _lock:
+                for sid, (name, artist, dur) in info.items():
+                    if sid in self.songs:
+                        self.songs[sid].update(name=name or self.songs[sid].get("name"), artist=artist, dur=dur)
+                self.save()
+
+    # ---------- 场景 ----------
+    def set_scene(self, scene: str, kind: str, ref: str):
+        with _lock:
+            self.scenes[scene] = {"type": kind, "ref": ref}
+            self.save()
+
+    def reset_presets(self):
+        with _lock:
+            self.scenes = {}
+            self._ensure_presets()
+            self.save()
+
+    def scene_label(self, scene: str) -> tuple[str, str]:
+        """(类型, 显示名)：用于卡片。"""
+        sc = self.scenes.get(scene) or {}
+        if sc.get("type") == "song" and sc.get("ref") in self.songs:
+            return "song", self.songs[sc["ref"]].get("name", "")
+        if sc.get("type") == "playlist" and sc.get("ref") in self.playlists:
+            return "playlist", self.playlists[sc["ref"]].get("name", "")
+        return "", ""
+
+    def scene_tracks(self, scene: str) -> list[str]:
+        """这个场景可以放的歌（song id 列表）。歌单还没同步时为空。"""
+        sc = self.scenes.get(scene) or {}
+        if sc.get("type") == "song" and sc.get("ref"):
+            return [sc["ref"]]
+        if sc.get("type") == "playlist" and sc.get("ref") in self.playlists:
+            return list(self.playlists[sc["ref"]]["songs"])
+        return []
+
+    def scene_fallback(self, scene: str) -> tuple[str, str] | None:
+        """歌单还没同步下来时，直接让网易云放整个歌单。"""
+        sc = self.scenes.get(scene) or {}
+        p = self.playlists.get(sc.get("ref", "")) if sc.get("type") == "playlist" else None
+        if p and p.get("netease_id"):
+            return p.get("netease_kind", "playlist"), p["netease_id"]
+        return None
+
+    def pick(self, scene: str, avoid: str | None = None) -> str | None:
+        tracks = self.scene_tracks(scene)
+        if not tracks:
+            return None
+        choices = [t for t in tracks if t != avoid] or tracks
+        return random.choice(choices)
+
+    def dur(self, sid: str) -> int:
+        return int((self.songs.get(sid) or {}).get("dur") or 0)
+
+    def name(self, sid: str) -> str:
+        s = self.songs.get(sid) or {}
+        return s.get("name") or sid
+
+    def to_json(self) -> dict:
+        return {"songs": self.songs, "playlists": self.playlists, "scenes": self.scenes}

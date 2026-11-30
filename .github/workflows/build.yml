@@ -35,7 +35,8 @@ jobs:
         run: |
           $iscc = Get-ChildItem "C:\Program Files (x86)\Inno Setup 6\ISCC.exe","C:\Program Files\Inno Setup 6\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $iscc) { choco install innosetup -y --no-progress; $iscc = Get-Item "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" }
-          & $iscc.FullName /Q source\packaging\seamstress.iss
+          $ver = (Select-String -Path source\seamstress\app.py -Pattern 'APP_VERSION = "([^"]+)"').Matches[0].Groups[1].Value
+          & $iscc.FullName /Q "/DAppVer=$ver" source\packaging\seamstress.iss
           Compress-Archive -Path dist\Seamstress\* -DestinationPath dist\Seamstress-Windows-portable.zip
           Compress-Archive -Path source\pengu-plugin\seamstress -DestinationPath dist\Seamstress-Pengu-Plugin.zip
           Get-ChildItem dist

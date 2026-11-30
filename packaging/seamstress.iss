@@ -1,7 +1,10 @@
 ﻿; Inno Setup 脚本：生成 Seamstress-Setup.exe（无需管理员权限，安装到当前用户）
 [Setup]
 AppName=Seamstress
-AppVersion=1.0.0
+#ifndef AppVer
+#define AppVer "1.0.0"
+#endif
+AppVersion={#AppVer}
 AppPublisher=Seamstress
 DefaultDirName={localappdata}\Programs\Seamstress
 DefaultGroupName=Seamstress
@@ -32,3 +35,4 @@ Root: HKCU; Subkey: "Software\Classes\seamstress\shell\open\command"; ValueType:
 
 [Run]
 Filename: "{app}\Seamstress.exe"; Description: "Launch Seamstress"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\Seamstress.exe"; Flags: nowait; Check: WizardSilent

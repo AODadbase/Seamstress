@@ -21,7 +21,7 @@ MOMENTS: dict[str, dict] = {
     "voidgrubs":     {"name": "虚空巢虫",      "phase": False, "priority": 40},
     "baron":         {"name": "大龙",          "phase": False, "priority": 60},
     "elder_dragon":  {"name": "远古龙",        "phase": False, "priority": 60},
-    "last_alive":    {"name": "只剩自己没死",  "phase": False, "priority": 50},
+    "last_alive":    {"name": "Still here",    "phase": False, "priority": 50},
     "ally_wipe":     {"name": "己方团灭",      "phase": False, "priority": 70},
     "enemy_wipe":    {"name": "对方团灭",      "phase": False, "priority": 70},
     "pentakill":     {"name": "五杀",          "phase": False, "priority": 90},
@@ -48,7 +48,18 @@ DEFAULT_GENERAL = {
     "phase_cut_max_wait": 20,     # 阶段变化时最多等这么久找切换点，找不到也照样切
     "beat_sync": True,            # 实时分析正在播放的声音，在小节开头切换
     "mute_game_music": True,      # 运行期间关闭游戏自带音乐（保留技能音效），退出时恢复
+    # ---- 播放器与更新（在软件的“设置”里改，保存在 settings.json） ----
+    "player": "netease",          # netease / qqmusic / spotify / applemusic / kugou
+    "player_confirmed": False,    # 第一次打开时选好并试播成功后为 True
+    "auto_update": True,          # 启动时检查 GitHub 上有没有新版本
+    "language": "",               # zh / en；空 = 第一次打开时询问
 }
+
+# 设置页面里可以改的项目
+SETTINGS_GENERAL_KEYS = ("fade_out_ms", "fade_in_ms", "music_volume", "min_play_seconds", "event_max_delay",
+                         "phase_cut_max_wait", "beat_sync", "mute_game_music", "player", "player_confirmed",
+                         "auto_update", "league_path", "language")
+SETTINGS_MOMENT_KEYS = ("enabled", "team", "game_volume", "cooldown")
 
 DEFAULT_MOMENT = {
     "enabled": True,
@@ -179,7 +190,60 @@ def load(path: str | None = None) -> Config:
             cooldown=float(d["cooldown"]),
         )
     apply_links(moments)
-    return Config(general=general, moments=moments, path=path)
+    cfg = Config(general=general, moments=moments, path=path)
+    apply_settings(cfg, load_settings())
+    return cfg
+
+
+# ---------- 设置页面保存的内容（settings.json，优先于 config.toml） ----------
+def settings_path() -> str:
+    return os.path.join(app_dir(), "settings.json")
+
+
+def load_settings() -> dict:
+    import json
+    try:
+        with open(settings_path(), encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def apply_settings(cfg: "Config", data: dict) -> None:
+    for k, v in (data.get("general") or {}).items():
+        if k in SETTINGS_GENERAL_KEYS:
+            cfg.general[k] = v
+    for mid, d in (data.get("moments") or {}).items():
+        m = cfg.moments.get(mid)
+        if not m:
+            continue
+        for k, v in d.items():
+            if k == "enabled":
+                m.enabled = bool(v)
+            elif k == "team":
+                m.team = str(v)
+            elif k == "game_volume":
+                m.game_volume = max(0.0, min(1.0, float(v)))
+            elif k == "cooldown":
+                m.cooldown = float(v)
+    from .players import apply_to_general
+    apply_to_general(cfg.general)
+
+
+def save_settings(cfg: "Config", general: dict | None = None, moments: dict | None = None) -> None:
+    import json
+    data = load_settings()
+    g = data.setdefault("general", {})
+    for k, v in (general or {}).items():
+        if k in SETTINGS_GENERAL_KEYS:
+            g[k] = v
+    mm = data.setdefault("moments", {})
+    for mid, d in (moments or {}).items():
+        if mid in cfg.moments:
+            mm.setdefault(mid, {}).update({k: v for k, v in d.items() if k in SETTINGS_MOMENT_KEYS})
+    with open(settings_path(), "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    apply_settings(cfg, data)
 
 
 # ---------- 网易云链接（界面里粘贴的内容保存在 links.json） ----------

@@ -4,176 +4,243 @@
 
 <h1 align="center">Seamstress</h1>
 
-<p align="center">英雄联盟关键时刻配乐 —— 在对的时刻，自动换上你自己的歌</p>
+<p align="center">A key-moment soundtrack for League of Legends: the right song, at the right moment, automatically.</p>
 
 <p align="center">
-  <a href="../../releases/latest">下载最新版</a> ·
-  <a href="#快速开始">快速开始</a> ·
-  <a href="#功能一览">功能一览</a> ·
-  <a href="#配合-pengu-loader-使用">配合 Pengu</a> ·
-  <a href="#常见问题">常见问题</a>
+  <b>English</b> · <a href="README.zh-CN.md">简体中文</a>
+</p>
+
+<p align="center">
+  <a href="../../releases/latest">Download</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#picking-music">Picking music</a> ·
+  <a href="#settings">Settings</a> ·
+  <a href="#using-it-with-pengu-loader">Pengu Loader</a> ·
+  <a href="#faq">FAQ</a>
 </p>
 
 ---
 
-## 这是什么
+## What it does
 
-Seamstress 会在你玩英雄联盟时，盯着客户端和对局里发生的事。从大厅、匹配、选英雄，到拿下一血、抢到大龙、打出五杀、胜利结算，每到一个关键节点，它都会关掉游戏自带的音乐，并通过**网易云音乐**或本地文件播放你为这个时刻挑的歌。
+Seamstress follows what happens in your League client and in your game. Lobby, queue, champ select, first blood, Baron, a pentakill, victory: at each key moment it turns off the game's own music and plays the song you picked for that moment, through your music player or from local files.
 
-- 不修改游戏文件，不注入客户端。只读取 Riot 官方提供的本地接口（客户端 LCU 接口和对局 Live Client Data 接口）。
-- 自带一套赛事风格的预设曲目，装好就能用，也可以随时换成自己喜欢的歌。
-- 切歌会尽量踩在音乐的小节开头或停顿处，不会在几件事接连发生时来回乱切。
+- It never modifies game files and never injects into the client. It only reads Riot's official local APIs (the client LCU API and the in-game Live Client Data API).
+- It ships with an esports-style preset for every moment, so it works out of the box. You can swap in your own songs and playlists at any time.
+- It switches on a bar start or a pause in the music, and it won't flip songs back and forth when several things happen at once.
+- The interface is available in English, 简体中文, Español, 日本語 and 한국어.
 
-![主界面](docs/main.jpg)
+![Main window](docs/main.jpg)
 
 ---
 
-## 快速开始
+## Quick start
 
-### 1. 下载安装
+### 1. Install
 
-到 [Releases](../../releases/latest) 页面下载：
+Download from [Releases](../../releases/latest):
 
-| 系统 | 文件 | 安装方式 |
+| System | File | How |
 |---|---|---|
-| Windows 10 / 11 | `Seamstress-Setup.exe` | 双击安装，不需要管理员权限。开始菜单和桌面会出现 Seamstress。 |
-| Windows（免安装） | `Seamstress-Windows-portable.zip` | 解压后运行 `Seamstress.exe`。 |
-| macOS 14.2 及以上（Apple 芯片） | `Seamstress.dmg` | 打开后把 Seamstress 拖进“应用程序”。第一次打开如果被拦截，右键 → 打开。 |
+| Windows 10 / 11 | `Seamstress-Setup.exe` | Double-click to install. No admin rights needed. |
+| Windows (portable) | `Seamstress-Windows-portable.zip` | Unzip and run `Seamstress.exe`. |
+| macOS 14.2+ (Apple silicon) | `Seamstress.dmg` | Drag Seamstress into Applications. If macOS blocks the first launch, right-click → Open. |
 
-### 2. 准备网易云音乐
+### 2. First launch
 
-安装 [网易云音乐客户端](https://music.163.com/#/download) 并登录。会员歌曲需要你的账号本身能播放。Seamstress 只负责告诉客户端“放这首”，不下载任何歌曲。
+The first time you open Seamstress, a short setup asks you two things:
 
-### 3. 打开就能用
+1. **Language.** Pick one of the five languages. You can change it later in Settings.
+2. **Music player.** Pick the player you listen with and press **Test**. Seamstress opens it in the background and plays a song. If you can hear it, press **I hear it, use this**. Seamstress remembers the choice and uses that player from then on.
 
-1. 打开 Seamstress。在 Mac 上第一次运行时，请允许“录制系统音频”权限，用来调节音量和分析节拍。
-2. 照常打开英雄联盟客户端。顶部的“客户端”指示灯变绿，就表示已经连上了。
-3. 去匹配、排位，在客户端里进出各个阶段，音乐会自动跟着切换。
+![First-run setup](docs/wizard.jpg)
 
-> Seamstress 运行期间，会在英雄联盟设置里只关闭“音乐”一项（技能音效、语音、环境音都保留），退出时自动恢复。
+On a Mac, also allow the "system audio recording" permission when asked. Seamstress uses it to adjust volume and detect the beat.
+
+### 3. Play
+
+Open the League client as usual. When the **Client** light at the top turns green, Seamstress is connected. Go into a lobby, queue up and play; the music follows on its own.
+
+> While Seamstress runs it turns off only the **Music** slider in League's sound settings. Ability sounds, voice and ambience stay on, and the setting is restored when you quit.
 
 ---
 
-## 功能一览
+## Features
 
-### 能识别的时刻
+### Moments it recognizes
 
-| 分组 | 时刻 | 说明 |
+| Group | Moment | When |
 |---|---|---|
-| 客户端 | 大厅 | 客户端主页和组队房间 |
-| | 匹配中 | 排队中、找到对局 |
-| | BP / 载入 | 英雄选择，以及进入对局前的加载界面 |
-| 峡谷 | 峡谷常态 | 对局进行中的背景音乐，替代游戏自带的音乐 |
-| 资源争夺 | 第一滴血 | **只在你自己击杀或助攻时**触发，被拿一血不会触发 |
-| | 小龙 / 虚空巢虫 / 大龙 / 远古龙 | 分开设置，可以只在我方拿到时触发 |
-| 团战时刻 | 只剩自己 | 队友全部阵亡，只剩你还活着 |
-| | 己方团灭 / 对方团灭 | 一方五人全部阵亡 |
-| | 五杀 | 默认只算我方 |
-| 对局结算 | 胜利 / 战败 | 对局结束时立即切换 |
+| Client | Lobby | Client home screen and party lobby |
+| | Matchmaking | In queue and match found |
+| | Draft / Loading | Champion select and the loading screen |
+| The Rift | On the Rift | Background music during the game, replacing League's own |
+| | First Blood | By default only when **you** get the kill or an assist |
+| | Dragon / Voidgrubs / Baron / Elder Dragon | Each set separately; can be limited to your team |
+| Teamfights | Still here | All your teammates are dead and you are the last one standing |
+| | Team wiped / Enemy wiped | All five players on one side are dead |
+| | Pentakill | Your team by default |
+| Game end | Victory / Defeat | As soon as the game ends |
 
-### 切歌规则
+### Switching rules
 
-切歌规则的目标是“有存在感，但不吵”：
+The goal is music you notice, without the noise:
 
-- **至少放 60 秒**：一首歌开始后至少放满 60 秒才会被切走，避免“团灭 → 大龙 → 五杀 → 胜利”接连发生时疯狂换歌。
-- **找切换点**：程序会实时分析正在播放的声音，找出节拍和小节，在小节开头或音乐停顿处切换，听起来更自然。
-- **事件过期就放弃**：一个事件（比如拿下大龙）发生后，10 秒内没等到合适的切换点，这次就不换了，免得放出来时已经“过时”。
-- **阶段变化一定会换**：进大厅、进 BP、开局这类阶段变化，最多等 20 秒找切换点，找不到也照样换。
-- **同一首歌接着放**：如果新场景的歌单里正好有当前在放的这首，就不换，直接继续放下去。
-- **放完自动续上**：事件歌曲放完后，会按当时所处的阶段接着放对应的音乐，比如回到“峡谷常态”。
-- **不打扰游戏**：网易云在后台换歌，不会把你从游戏里切出去。
+- **Each song plays at least 60 seconds** before another moment can take over, so "ace → Baron → pentakill → victory" in quick succession won't cause a song storm.
+- **It waits for a cut point.** Seamstress analyses the music while it plays and switches on a bar start or a pause.
+- **Stale events are dropped.** If no good cut point comes within 10 seconds of an event (say, a Baron), that switch is skipped rather than played late.
+- **Phase changes always switch.** Lobby, champ select, game start: Seamstress waits at most 20 seconds for a cut point and then switches anyway.
+- **The same song keeps playing.** If the song that is playing is also in the next moment's playlist, it simply carries on.
+- **Back to the base music, smoothly.** When an event song ends, Seamstress goes straight back to the music for the current phase (for example On the Rift) without fading everything out first.
+- **It never steals focus.** The player switches songs in the background, so you are never pulled out of the game.
 
-以上时间都可以在“高级设置”里调整。
+All of these times can be changed under **Settings → Switching rules**.
 
-### 选歌：搜索、粘贴链接、预设
+### Music players
 
-![选歌面板](docs/search.jpg)
+| Player | What Seamstress can do |
+|---|---|
+| **NetEase Cloud Music** | Full control: a specific song or playlist for every moment, search, sync playlists. |
+| Spotify, QQ Music, Kugou, Apple Music (Mac) | Play / pause and volume. The player plays whatever is in its own queue. |
 
-每个时刻是一张卡片：
+Picking songs per moment needs NetEase Cloud Music. With other players Seamstress still mutes the game music, fades in and out at the right moments and pauses at the end.
 
-- **▶ 试听**：马上播放这个时刻的音乐。
-- **换歌**：打开右侧的选歌面板，可以按**歌曲 / 歌单 / 专辑**搜索，点一下结果就设好了。也可以直接粘贴网易云的分享链接，歌曲、歌单、专辑都可以。
-- **✕**：清除这个时刻的音乐，这个时刻就不会再换歌。
-- **恢复赛事预设**：一键恢复成内置的赛事风格曲目。
+When you quit Seamstress: if Seamstress opened the player, it closes it too; if the player was already open, it is only paused.
 
-如果你更想用本地文件：点“音乐文件夹”，把歌放进对应的子文件夹（大厅、BP、团战、胜利、战败已经建好），或者在“高级设置”里把某个时刻的 `music` 改成任意文件或文件夹路径。支持 mp3 / ogg / wav / flac，设置了本地文件的时刻会优先用本地文件。
+### Automatic updates
 
-### 和网易云的配合
+On startup Seamstress checks GitHub Releases for a newer version and shows a banner when one is available. Press **Download & install**:
 
-- 网易云在后台播放，切歌时不会弹到前台。
-- 退出 Seamstress 时：如果网易云是 Seamstress 帮你打开的，会一起关掉；如果你本来就开着网易云，只会暂停播放。
+- **Windows:** the installer is downloaded and runs silently, and Seamstress restarts on the new version.
+- **Mac:** the new `.dmg` is downloaded and opened; drag Seamstress into Applications to replace the old one.
 
-### 诊断、日志与设置
-
-界面底部提供：
-
-- **日志**：实时显示程序在做什么，比如识别到了哪个阶段、为什么换或不换歌。
-- **诊断**：一步步检查能不能找到客户端、能不能连上、网易云有没有装好，结果可以一键复制。
-- **音乐文件夹 / 高级设置**：打开本地音乐目录和配置文件 `config.toml`。
-- **退出**：完全关闭 Seamstress，同时恢复游戏内的音乐设置。
-
-用户数据都在 `音乐/Seamstress` 文件夹里（Windows：`%USERPROFILE%\Music\Seamstress`，Mac：`~/Music/Seamstress`），包括配置、选过的歌和日志 `seamstress.log`。
-
-### 卸载
-
-- **Windows**：设置 → 应用 → 已安装的应用 → Seamstress → 卸载。
-- **Mac**：退出 Seamstress，把它从“应用程序”拖进废纸篓。
-- 想连设置和本地音乐一起删掉，再删除 `音乐/Seamstress` 文件夹即可。
+You can turn the check off, or check by hand, under **Settings → Updates**.
 
 ---
 
-## 配合 Pengu Loader 使用
+## Picking music
 
-[Pengu Loader](https://pengu.lol) 是英雄联盟客户端的插件加载器，仅支持 Windows。Seamstress 附带一个很小的 Pengu 插件，**只做一件事：客户端启动时，如果 Seamstress 还没开，就自动把它打开。** 这样你只要打开英雄联盟，配乐就自动就位了。
+Click any moment card to open the music panel on the right. The ▶ **Preview** button on the card plays that moment right away.
 
-插件不会修改客户端界面，也不会读取或改动对局里的任何东西。不装插件，Seamstress 的所有功能照样完整可用。
+The panel has three tabs.
 
-**安装步骤**
+**Playlists.** Every playlist you can use, with which moments use it:
 
-1. 先安装 Seamstress，并至少打开过一次。这一步会注册 `seamstress://` 启动链接。
-2. 安装并激活 Pengu Loader。
-3. 从 Releases 下载 `Seamstress-Pengu-Plugin.zip` 并解压（或直接用仓库里的 [`pengu-plugin/seamstress`](pengu-plugin/seamstress)），把 `seamstress` 整个文件夹复制到 Pengu Loader 的 `plugins` 文件夹中。
-4. 重启英雄联盟客户端。之后每次打开客户端，Seamstress 都会自动启动。
+- **Preset**: the built-in esports playlists. They can be refreshed but not deleted.
+- **NetEase sync**: one of your NetEase playlists. Paste its link or ID at the top and press **Sync**; press ⟳ any time to pull its latest songs.
+- **Custom**: playlists you build inside Seamstress.
 
-> ⚠️ **风险提示**：Pengu Loader 的原理是向英雄联盟客户端注入代码，这严格来说违反 Riot 的服务条款。虽然目前很多人在用，但不能保证永远不会被检测或处罚。是否使用请自行判断；如果介意，就不要装插件，手动打开 Seamstress 即可。
+Click a playlist to use it for this moment. The same playlist can be used by as many moments as you like.
+
+![Playlists](docs/playlists.jpg)
+
+**Library.** Every song Seamstress knows about, including the preset songs and the songs of synced playlists. Filter by title or artist.
+
+- Click a song to use it on its own for this moment.
+- Tick several songs to **create a new playlist** from them, or **add them to** one of your playlists.
+- ✎ on a playlist lets you rename it and remove songs.
+
+![Library](docs/library.jpg)
+
+**Add songs.** Search NetEase by song title or artist, or search for playlists.
+
+- **Add** puts a song in your library; **Use** adds it and sets it for this moment at once.
+- For a playlist, **Sync** adds it to your playlists; **Sync & use** also sets it for this moment.
+- Or paste any NetEase song or playlist share link at the bottom.
+
+![Search](docs/search.jpg)
+
+**Restore presets** (bottom right) puts every moment back on the esports presets. Your library and your own playlists are kept.
+
+**Local files.** Click **Music folder** and drop songs into the subfolder for a moment (mp3 / ogg / wav / flac). A moment with local files plays those first.
 
 ---
 
-## 常见问题
+## Settings
 
-**顶部“客户端”一直是灰色？**
-先确认英雄联盟客户端已经打开并登录，然后点底部的“诊断”，把结果复制下来反馈。
+Open **⚙ Settings** at the bottom of the window.
 
-**网易云没有自动播放？**
-确认网易云音乐客户端已安装并登录过一次。“诊断”里会显示网易云的启动链接有没有注册好。
+| Section | What you can change |
+|---|---|
+| General | Interface language |
+| Player | Which music player to use, with a **Test** button |
+| Switching rules | Minimum play time, how long to wait for a cut point after an event or a phase change, whether to switch on the beat |
+| Sound | Game volume fade-out / fade-in times, local music volume, whether to turn off League's own music |
+| Scenes | Turn each moment on or off, who triggers it (either team / my team / enemy / me), and the game volume while it plays |
+| Updates | Automatic update check, **Check now** |
+| Advanced | League install folder (only needed if it isn't found automatically), open the raw config file |
 
-**游戏里还是能听到原来的背景音乐？**
-关闭游戏音乐的设置要到**下一局**才生效。
+![Settings](docs/settings.jpg)
 
-**想改切歌的时间规则？**
-点“高级设置”打开 `config.toml`，修改 `min_play_seconds`（最少播放秒数）、`event_max_delay`（事件等待秒数）、`phase_cut_max_wait`（阶段切换最长等待）等参数，保存后重启 Seamstress。
+The bottom bar also has:
+
+- **Log**: what Seamstress is doing right now, such as which phase it saw and why it did or didn't switch.
+- **Diagnostics**: a step-by-step check of the League client connection and the music player, with a copy button for bug reports.
+- **Quit**: closes Seamstress and restores League's music setting.
+
+Your data lives in the `Music/Seamstress` folder (Windows: `%USERPROFILE%\Music\Seamstress`, Mac: `~/Music/Seamstress`): `settings.json`, the song library `library.json`, the log `seamstress.log` and the local music folders.
+
+### Uninstall
+
+- **Windows:** Settings → Apps → Installed apps → Seamstress → Uninstall.
+- **Mac:** quit Seamstress and drag it from Applications to the Trash.
+- To remove your settings and local music as well, delete the `Music/Seamstress` folder.
 
 ---
 
-## 从源码构建
+## Using it with Pengu Loader
 
-需要 Python 3.11–3.13。
+[Pengu Loader](https://pengu.lol) is a plugin loader for the League client (Windows only). Seamstress comes with a tiny Pengu plugin that does **one thing: when the client starts and Seamstress isn't running, it opens Seamstress.** So opening League is enough to have your soundtrack ready.
+
+The plugin doesn't change the client's interface and doesn't read or touch anything in your games. Seamstress works fully without it.
+
+**Setup**
+
+1. Install Seamstress and open it at least once. This registers the `seamstress://` launch link.
+2. Install and activate Pengu Loader.
+3. Download `Seamstress-Pengu-Plugin.zip` from Releases and unzip it (or use [`pengu-plugin/seamstress`](pengu-plugin/seamstress) from this repo). Copy the whole `seamstress` folder into Pengu Loader's `plugins` folder.
+4. Restart the League client. From now on Seamstress starts with it.
+
+> ⚠️ **Risk:** Pengu Loader works by injecting code into the League client, which strictly speaking breaks Riot's Terms of Service. Many people use it, but there is no guarantee it will never be detected or penalized. Decide for yourself; if you'd rather not take the risk, skip the plugin and open Seamstress yourself.
+
+---
+
+## FAQ
+
+**The "Client" light stays grey.**
+Make sure the League client is open and you are signed in. Then press **Diagnostics** and copy the result into a bug report.
+
+**My player doesn't start playing.**
+Open **Settings → Player** and press **Test**. For NetEase, make sure the desktop app is installed and you have signed in once; Diagnostics shows whether its launch link is registered. For other players, open the player once and play any song so it has a queue.
+
+**I still hear League's own background music.**
+The music setting takes effect from your **next** game.
+
+**Can I pick songs per moment with Spotify?**
+Not yet. With players other than NetEase Cloud Music, Seamstress controls play / pause and volume, and the player plays its own queue.
+
+---
+
+## Building from source
+
+Python 3.11–3.13.
 
 ```bash
 pip install -r requirements.txt pywebview pytest
-python -m pytest tests          # 运行测试
-python main.py                  # 直接运行
+python -m pytest tests          # run the tests
+python main.py                  # run the app
 ```
 
-打包：
+Packaging:
 
-- Windows：`pyinstaller packaging/Seamstress_win.spec`，再用 Inno Setup 编译 `packaging/seamstress.iss`。
-- Mac：先 `swiftc mac/lolduck.swift -o mac/lolduck`，再 `pyinstaller packaging/Seamstress_mac.spec`。
+- Windows: `pyinstaller packaging/Seamstress_win.spec`, then compile `packaging/seamstress.iss` with Inno Setup.
+- Mac: `swiftc mac/lolduck.swift -o mac/lolduck`, then `pyinstaller packaging/Seamstress_mac.spec`.
 
-推送到 `main` 分支后，GitHub Actions 会自动在 Windows 和 Mac 上打包，并按 `seamstress/app.py` 里的 `APP_VERSION` 发布 Release。
+Every push to `main` builds Windows and Mac packages on GitHub Actions and publishes a Release named after `APP_VERSION` in `seamstress/app.py`.
 
 ---
 
-## 声明
+## Disclaimer
 
-Seamstress 是个人自用、非商业的粉丝项目，与 Riot Games 和网易云音乐没有任何关联。《英雄联盟》及相关名称是 Riot Games 的商标。软件不附带任何受版权保护的音乐，所有歌曲都由你自己的网易云账号或本地文件播放。
+Seamstress is a personal, non-commercial fan project. It is not affiliated with Riot Games, NetEase Cloud Music, Spotify or any other music service. League of Legends and related names are trademarks of Riot Games. Seamstress does not include any copyrighted music; every song is played by your own music player account or from your own files.
