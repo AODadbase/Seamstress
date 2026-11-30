@@ -23,7 +23,7 @@ from .riot import Watcher
 log = logging.getLogger("seamstress")
 
 APP_NAME = "Seamstress"
-APP_VERSION = "1.0.5"
+APP_VERSION = "1.0.6"
 PORT = 47231          # 固定端口：用来防止重复打开，也让 Pengu 插件能检测到程序是否在运行
 
 GROUPS = [

@@ -109,11 +109,101 @@ def play(kind: str, id_: str) -> None:
     log.info("让网易云客户端播放%s %s", TYPE_NAMES.get(kind, kind), id_)
     try:
         if sys.platform == "darwin":
-            subprocess.run(["open", url], timeout=5)
+            # -g：在后台打开，不把网易云切到前面
+            subprocess.run(["open", "-g", url], timeout=5)
         else:
-            os.startfile(url)  # type: ignore[attr-defined]
+            _play_windows_background(url)
     except Exception as e:
         log.warning("打开网易云客户端失败（是否已安装？）：%s", e)
+
+
+# ---------- Windows：让网易云在后台换歌，不抢游戏的焦点 ----------
+_STEALERS = ("cloudmusic.exe", "seamstress.exe")
+
+
+_U32 = None
+
+
+def _user32():
+    """带正确参数类型的 user32（64 位下窗口句柄不能当 int 传）。"""
+    global _U32
+    if _U32 is None:
+        import ctypes
+        from ctypes import wintypes
+        u = ctypes.WinDLL("user32", use_last_error=True)
+        u.GetForegroundWindow.restype = wintypes.HWND
+        u.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        u.GetWindowThreadProcessId.restype = wintypes.DWORD
+        for f in ("SetForegroundWindow", "BringWindowToTop", "IsIconic"):
+            getattr(u, f).argtypes = [wintypes.HWND]
+            getattr(u, f).restype = wintypes.BOOL
+        u.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+        u.ShowWindow.restype = wintypes.BOOL
+        u.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
+        u.AttachThreadInput.restype = wintypes.BOOL
+        _U32 = u
+    return _U32
+
+
+def _window_process_name(hwnd) -> str:
+    import ctypes
+    from ctypes import wintypes
+    pid = wintypes.DWORD()
+    _user32().GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    try:
+        import psutil
+        return psutil.Process(pid.value).name().lower()
+    except Exception:
+        return ""
+
+
+def _force_foreground(hwnd) -> None:
+    """把焦点还给原来的窗口（游戏 / 客户端）。借用当前前台线程的输入队列，绕过系统的抢焦点限制。"""
+    import ctypes
+    u = _user32()
+    k = ctypes.windll.kernel32
+    fg = u.GetForegroundWindow()
+    fg_thread = u.GetWindowThreadProcessId(fg, None)
+    me = k.GetCurrentThreadId()
+    attached = bool(fg_thread and fg_thread != me and u.AttachThreadInput(me, fg_thread, True))
+    try:
+        if u.IsIconic(hwnd):
+            u.ShowWindow(hwnd, 9)          # SW_RESTORE
+        u.SetForegroundWindow(hwnd)
+        u.BringWindowToTop(hwnd)
+    finally:
+        if attached:
+            u.AttachThreadInput(me, fg_thread, False)
+
+
+def _play_windows_background(url: str) -> None:
+    import ctypes
+    import threading
+    import time
+    u = _user32()
+    prev = u.GetForegroundWindow()
+    prev_name = _window_process_name(prev) if prev else ""
+    # SW_SHOWMINNOACTIVE(7)：如果需要新开网易云，就最小化且不激活地打开
+    ctypes.windll.shell32.ShellExecuteW(None, "open", url, None, None, 7)
+    if not prev or prev_name in _STEALERS:
+        return
+
+    def guard():
+        # 网易云收到链接后常会把自己的窗口弹到前面：2.5 秒内一旦发现，就把它收起来、把焦点还给游戏
+        deadline = time.monotonic() + 2.5
+        while time.monotonic() < deadline:
+            time.sleep(0.05)
+            fg = u.GetForegroundWindow()
+            if not fg or fg == prev:
+                continue
+            if _window_process_name(fg) in _STEALERS:
+                if _window_process_name(fg) == "cloudmusic.exe":
+                    u.ShowWindow(fg, 6)    # SW_MINIMIZE
+                _force_foreground(prev)
+                log.debug("网易云抢了焦点，已切回原窗口")
+            else:
+                return                     # 用户自己切到了别的程序，不干预
+    threading.Thread(target=guard, daemon=True).start()
 
 
 _H = {"Referer": "https://music.163.com/", "User-Agent": "Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/120 Safari/537.36"}
