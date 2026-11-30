@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+build/
+dist/
+mac/lolduck
+seamstress.log
+links.json
+.volume_backup.json
+.pytest_cache/

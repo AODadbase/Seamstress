@@ -1,0 +1,218 @@
+"""读取 config.toml，并补齐默认值。"""
+from __future__ import annotations
+
+import copy
+import os
+import sys
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python < 3.11
+    import tomli as tomllib
+from dataclasses import dataclass, field
+
+# 所有关键节点。phase=True 表示“状态型”节点：音乐会一直放到该阶段结束。
+MOMENTS: dict[str, dict] = {
+    "lobby":         {"name": "大厅",          "phase": True,  "priority": 10},
+    "matchmaking":   {"name": "匹配中",        "phase": True,  "priority": 10},
+    "champ_select":  {"name": "BP / 载入",     "phase": True,  "priority": 10},
+    "rift":          {"name": "峡谷常态",      "phase": True,  "priority": 5},
+    "first_blood":   {"name": "第一滴血",      "phase": False, "priority": 40},
+    "dragon":        {"name": "小龙",          "phase": False, "priority": 40},
+    "voidgrubs":     {"name": "虚空巢虫",      "phase": False, "priority": 40},
+    "baron":         {"name": "大龙",          "phase": False, "priority": 60},
+    "elder_dragon":  {"name": "远古龙",        "phase": False, "priority": 60},
+    "last_alive":    {"name": "只剩自己没死",  "phase": False, "priority": 50},
+    "ally_wipe":     {"name": "己方团灭",      "phase": False, "priority": 70},
+    "enemy_wipe":    {"name": "对方团灭",      "phase": False, "priority": 70},
+    "pentakill":     {"name": "五杀",          "phase": False, "priority": 90},
+    "victory":       {"name": "胜利结算",      "phase": False, "priority": 100},
+    "defeat":        {"name": "战败结算",      "phase": False, "priority": 100},
+}
+
+DEFAULT_GENERAL = {
+    "fade_out_ms": 1500,          # 游戏声音渐弱到目标音量的时间
+    "fade_in_ms": 2500,           # 音乐结束后游戏声音恢复的时间
+    "music_volume": 0.8,          # 内置播放器音量 0~1
+    "external_player_process": "cloudmusic.exe",
+    "game_processes": ["League of Legends.exe"],
+    "client_processes": ["LeagueClientUxRender.exe", "LeagueClientUx.exe", "LeagueClient.exe"],
+    "league_path": ("/Applications/League of Legends.app/Contents/LoL" if sys.platform == "darwin"
+                    else "C:/Riot Games/League of Legends"),
+    # macOS 专用
+    "mac_external_player": "NeteaseMusic",
+    "mac_game_processes": ["League of Legends", "LeagueClient"],
+    "poll_interval": 0.5,
+    # ---- 切歌规则 ----
+    "min_play_seconds": 60,       # 一首歌至少放这么久才允许切到别的场景
+    "event_max_delay": 10,        # 事件发生后超过这么多秒还没找到切换点，就放弃这次切歌
+    "phase_cut_max_wait": 20,     # 阶段变化时最多等这么久找切换点，找不到也照样切
+    "beat_sync": True,            # 实时分析正在播放的声音，在小节开头切换
+    "mute_game_music": True,      # 运行期间关闭游戏自带音乐（保留技能音效），退出时恢复
+}
+
+DEFAULT_MOMENT = {
+    "enabled": True,
+    "music": "",          # 文件或文件夹（相对路径基于程序目录）。留空则用 external 模式
+    "duration": 0,        # 秒；0 = 播完这一首为止（网易云歌单未知时长按 90 秒）。状态型节点忽略此项
+    "game_volume": 1.0,   # 音乐播放期间游戏音量。游戏自带音乐已关闭，所以默认不压低技能音效
+    "team": "any",        # any / ally / enemy（五杀还可以写 self）
+    "cooldown": 20,       # 同一节点两次触发的最短间隔（秒）
+}
+
+MOMENT_DEFAULT_OVERRIDES = {
+    # 客户端阶段：压低客户端自带的大厅/BP 音乐
+    "lobby": {"game_volume": 0.0},
+    "matchmaking": {"game_volume": 0.0},
+    "champ_select": {"game_volume": 0.0},
+    "pentakill": {"team": "ally"},
+    "first_blood": {"team": "involved"},
+    "victory": {"duration": 0, "game_volume": 0.0},
+    "defeat": {"duration": 0, "game_volume": 0.0},
+    "voidgrubs": {"cooldown": 60},
+
+}
+
+
+def resource_dir() -> str:
+    """程序自带文件（默认配置、lolduck）所在目录。"""
+    if getattr(sys, "frozen", False):
+        return getattr(sys, "_MEIPASS", os.path.dirname(sys.executable))
+    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+_seeded = False
+
+
+def app_dir() -> str:
+    """用户数据目录：config.toml、music、日志。
+
+    - 源码运行：项目文件夹
+    - Windows exe：exe 所在文件夹
+    - 打包后的 App（Mac / Windows）：~/Music/Seamstress（第一次启动时从包里复制默认配置）
+    """
+    global _seeded
+    if not getattr(sys, "frozen", False):
+        return resource_dir()
+    d = os.path.join(os.path.expanduser("~"), "Music", "Seamstress")
+    if not _seeded:
+        _seeded = True
+        old = os.path.join(os.path.expanduser("~"), "Music", "LOLMusic")   # 旧版名字，自动迁移
+        if os.path.isdir(old) and not os.path.exists(d):
+            try:
+                os.rename(old, d)
+            except OSError:
+                pass
+        _seed(d)
+    return d
+
+
+def _seed(d: str) -> None:
+    import shutil
+    src = resource_dir()
+    os.makedirs(d, exist_ok=True)
+    cfg = os.path.join(src, "config.toml")
+    if os.path.exists(cfg) and not os.path.exists(os.path.join(d, "config.toml")):
+        shutil.copy2(cfg, d)
+    music_src = os.path.join(src, "music")
+    if os.path.isdir(music_src):
+        for sub in os.listdir(music_src):
+            if os.path.isdir(os.path.join(music_src, sub)):
+                os.makedirs(os.path.join(d, "music", sub), exist_ok=True)
+
+
+@dataclass
+class MomentConfig:
+    id: str
+    name: str
+    phase: bool
+    priority: int
+    enabled: bool
+    music: str
+    duration: float
+    game_volume: float
+    team: str
+    cooldown: float
+    netease_type: str = ""   # song / playlist / album
+    netease_id: str = ""
+    netease_name: str = ""
+    netease_dur: int = 0     # 歌曲时长（秒），未知为 0
+
+
+@dataclass
+class Config:
+    general: dict = field(default_factory=dict)
+    moments: dict[str, MomentConfig] = field(default_factory=dict)
+    path: str = ""
+
+    def resolve_path(self, p: str) -> str:
+        if not p:
+            return ""
+        p = os.path.expandvars(os.path.expanduser(p))
+        return p if os.path.isabs(p) else os.path.join(app_dir(), p)
+
+
+def load(path: str | None = None) -> Config:
+    path = path or os.path.join(app_dir(), "config.toml")
+    raw: dict = {}
+    if os.path.exists(path):
+        with open(path, "rb") as f:
+            raw = tomllib.load(f)
+    general = copy.deepcopy(DEFAULT_GENERAL)
+    general.update(raw.get("general", {}))
+    general.update(raw.get("mac", {}) if sys.platform == "darwin" else {})
+    moments = {}
+    raw_m = raw.get("moments", {})
+    for mid, meta in MOMENTS.items():
+        d = dict(DEFAULT_MOMENT)
+        d.update(MOMENT_DEFAULT_OVERRIDES.get(mid, {}))
+        d.update(raw_m.get(mid, {}))
+        moments[mid] = MomentConfig(
+            id=mid,
+            name=meta["name"],
+            phase=meta["phase"],
+            priority=int(d.get("priority", meta["priority"])),
+            enabled=bool(d["enabled"]),
+            music=str(d["music"]),
+            duration=float(d["duration"]),
+            game_volume=max(0.0, min(1.0, float(d["game_volume"]))),
+            team=str(d["team"]).lower(),
+            cooldown=float(d["cooldown"]),
+        )
+    apply_links(moments)
+    return Config(general=general, moments=moments, path=path)
+
+
+# ---------- 网易云链接（界面里粘贴的内容保存在 links.json） ----------
+def links_path() -> str:
+    return os.path.join(app_dir(), "links.json")
+
+
+def load_links() -> dict:
+    import json
+    try:
+        with open(links_path(), encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def apply_links(moments: dict) -> None:
+    from .netease import PRESETS
+    saved = load_links()
+    for mid, m in moments.items():
+        if mid in saved:
+            e = saved[mid] or {}
+            m.netease_type, m.netease_id, m.netease_name = e.get("type", ""), e.get("id", ""), e.get("name", "")
+            m.netease_dur = int(e.get("dur", 0) or 0)
+        elif mid in PRESETS:
+            m.netease_type, m.netease_id, m.netease_name = PRESETS[mid]
+            m.netease_dur = 0
+
+
+def save_link(m: "MomentConfig") -> None:
+    import json
+    data = load_links()
+    data[m.id] = ({"type": m.netease_type, "id": m.netease_id, "name": m.netease_name, "dur": m.netease_dur}
+                  if m.netease_id else {})
+    with open(links_path(), "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)

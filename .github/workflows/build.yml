@@ -1,0 +1,95 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: source
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        working-directory: source
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller pywebview pytest
+      - name: Tests
+        working-directory: source
+        run: python -m pytest -q tests
+      - name: Build exe
+        working-directory: source
+        run: pyinstaller --noconfirm --clean --distpath ..\dist --workpath ..\build packaging\Seamstress_win.spec
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $iscc = Get-ChildItem "C:\Program Files (x86)\Inno Setup 6\ISCC.exe","C:\Program Files\Inno Setup 6\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $iscc) { choco install innosetup -y --no-progress; $iscc = Get-Item "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" }
+          & $iscc.FullName /Q source\packaging\seamstress.iss
+          Compress-Archive -Path dist\Seamstress\* -DestinationPath dist\Seamstress-Windows-portable.zip
+          Get-ChildItem dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Seamstress-Windows
+          path: |
+            dist/Seamstress-Setup.exe
+            dist/Seamstress-Windows-portable.zip
+
+  mac:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: source
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build lolduck
+        working-directory: source
+        run: swiftc -O mac/lolduck.swift -o mac/lolduck
+      - name: Install dependencies
+        working-directory: source
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller pywebview pytest
+      - name: Tests
+        working-directory: source
+        run: python -m pytest -q tests
+      - name: Build app and dmg
+        working-directory: source
+        run: |
+          pyinstaller --noconfirm --clean --distpath ../dist --workpath ../build packaging/Seamstress_mac.spec
+          cd ..
+          mkdir -p build/dmg
+          cp -R dist/Seamstress.app build/dmg/
+          ln -s /Applications build/dmg/Applications
+          hdiutil create -volname Seamstress -srcfolder build/dmg -ov -format UDZO dist/Seamstress.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Seamstress-Mac
+          path: dist/Seamstress.dmg
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            out/Seamstress-Windows/Seamstress-Setup.exe
+            out/Seamstress-Windows/Seamstress-Windows-portable.zip
+            out/Seamstress-Mac/Seamstress.dmg

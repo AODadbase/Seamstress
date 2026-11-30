@@ -1,0 +1,203 @@
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from seamstress import config
+from seamstress.detector import GameDetector, Moment
+from seamstress.director import Director
+
+ME = "Me#CN1"
+
+
+def players(dead=()):
+    names = ["Me", "A1", "A2", "A3", "A4", "E1", "E2", "E3", "E4", "E5"]
+    out = []
+    for n in names:
+        team = "ORDER" if not n.startswith("E") else "CHAOS"
+        out.append({"riotId": f"{n}#CN1", "riotIdGameName": n, "summonerName": f"{n}#CN1",
+                    "team": team, "isDead": n in dead})
+    return out
+
+
+def ev(i, name, **kw):
+    return {"EventID": i, "EventName": name, **kw}
+
+
+def ids(ms):
+    return [m.id for m in ms]
+
+
+def test_fresh_game_events():
+    d = GameDetector()
+    evs = [ev(0, "GameStart")]
+    assert d.update(evs, players(), ME) == []
+    evs += [ev(1, "FirstBlood", Recipient="E2"),
+            ev(2, "DragonKill", DragonType="Fire", KillerName="A1", Stolen="False"),
+            ev(3, "HordeKill", KillerName="E1"),
+            ev(4, "DragonKill", DragonType="Elder", KillerName="Me"),
+            ev(5, "BaronKill", KillerName="E3"),
+            ev(6, "Multikill", KillerName="Me", KillStreak=4),
+            ev(7, "Multikill", KillerName="Me", KillStreak=5)]
+    ms = d.update(evs, players(), ME)
+    assert ids(ms) == ["first_blood", "dragon", "voidgrubs", "elder_dragon", "baron", "pentakill"]
+    assert ms[0].team == "enemy"
+    assert ms[1].team == "ally" and ms[1].detail == "Fire"
+    assert ms[2].team == "enemy"
+    assert ms[3].is_self
+    assert ms[5].is_self and ms[5].team == "ally"
+    # 不重复
+    assert d.update(evs, players(), ME) == []
+
+
+def test_midgame_join_skips_history():
+    d = GameDetector()
+    evs = [ev(0, "GameStart"), ev(1, "FirstBlood", Recipient="A1"), ev(2, "BaronKill", KillerName="A1")]
+    assert d.update(evs, players(), ME) == []
+    evs.append(ev(3, "GameEnd", Result="Win"))
+    assert ids(d.update(evs, players(), ME)) == ["victory"]
+
+
+def test_game_end_lose():
+    d = GameDetector()
+    d.update([ev(0, "GameStart")], players(), ME)
+    assert ids(d.update([ev(0, "GameStart"), ev(1, "GameEnd", Result="Lose")], players(), ME)) == ["defeat"]
+
+
+def test_wipes_and_last_alive():
+    d = GameDetector()
+    base = [ev(0, "GameStart")]
+    assert d.update(base, players(), ME) == []
+    assert ids(d.update(base, players(dead=("A1", "A2", "A3")), ME)) == []
+    assert ids(d.update(base, players(dead=("A1", "A2", "A3", "A4")), ME)) == ["last_alive"]
+    assert ids(d.update(base, players(dead=("A1", "A2", "A3", "A4", "Me")), ME)) == ["ally_wipe"]
+    assert ids(d.update(base, players(dead=("E1", "E2", "E3", "E4", "E5")), ME)) == ["enemy_wipe"]
+    # 保持团灭状态不会重复触发
+    assert ids(d.update(base, players(dead=("E1", "E2", "E3", "E4", "E5")), ME)) == []
+
+
+def test_ace_event():
+    d = GameDetector()
+    base = [ev(0, "GameStart")]
+    d.update(base, players(), ME)
+    ms = d.update(base + [ev(1, "Ace", Acer="A1", AcingTeam="ORDER")], players(), ME)
+    assert "enemy_wipe" in ids(ms)
+    ms = d.update(base + [ev(1, "Ace", Acer="A1", AcingTeam="ORDER"), ev(2, "Ace", Acer="E1", AcingTeam="CHAOS")], players(), ME)
+    assert "ally_wipe" in ids(ms)
+
+
+def test_killer_name_without_tag():
+    d = GameDetector()
+    d.update([ev(0, "GameStart")], players(), "Me#CN1")
+    ms = d.update([ev(0, "GameStart"), ev(1, "BaronKill", KillerName="E1#CN1")], players(), "Me#CN1")
+    assert ms[0].team == "enemy"
+
+
+class FakeEngine:
+    def __init__(self, clock):
+        self.clock = clock
+        self.played, self.stopped, self.current_id, self.started_at, self.busy = [], 0, None, 0.0, False
+        self.modes = []
+
+    def play(self, m, at_cut=False, deadline=None, drop_on_timeout=False):
+        self.played.append(m.id)
+        self.modes.append("cut" if at_cut else "now")
+        self.current_id = m.id
+        self.started_at = self.clock()
+
+    def stop_music(self, notify=False):
+        self.stopped += 1
+        self.current_id = None
+
+
+class Clock:
+    def __init__(self):
+        self.t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+
+def make_director():
+    cfg = config.load(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config.toml"))
+    clk = Clock()
+    eng = FakeEngine(clk)
+    return Director(cfg, eng, clock=clk), eng, cfg, clk
+
+
+def test_min_play_blocks_fast_phase_switch():
+    d, eng, cfg, clk = make_director()
+    d.on_phase("Lobby"); d.tick()
+    assert eng.played == ["lobby"]
+    clk.t += 5; d.on_phase("Matchmaking"); d.tick()
+    clk.t += 5; d.on_phase("ChampSelect"); d.tick()
+    assert eng.played == ["lobby"]          # 不到 60 秒，不切
+    clk.t += 55; d.tick()
+    assert eng.played == ["lobby", "champ_select"] and eng.modes[-1] == "cut"
+    # 加载界面仍是 BP
+    clk.t += 70; d.on_phase("GameStart"); d.tick(); d.on_phase("InProgress"); d.tick()
+    assert eng.played[-1] == "champ_select"
+    d.on_loaded(True); d.tick()
+    assert eng.played[-1] == "rift"
+
+
+def test_event_expires_and_chain_does_not_thrash():
+    d, eng, cfg, clk = make_director()
+    d.phase = "InProgress"; d.loaded = True; d.tick()
+    assert eng.played == ["rift"]
+    clk.t += 20
+    d.on_moment(Moment("dragon", "ally")); d.tick()
+    assert eng.played == ["rift"]           # rift 才放 20 秒
+    clk.t += 11; d.tick()                   # 超过 10 秒，事件作废
+    assert d.event is None
+    clk.t += 40
+    d.on_moment(Moment("enemy_wipe", "ally")); d.tick()
+    assert eng.played[-1] == "enemy_wipe"
+    clk.t += 5
+    d.on_moment(Moment("baron", "ally")); d.tick()
+    d.on_moment(Moment("pentakill", "ally", True)); d.tick()
+    assert eng.played[-1] == "enemy_wipe"   # 不疯狂切歌
+    clk.t += 30; d.tick()
+    assert eng.played[-1] == "enemy_wipe"   # 事件歌放着，底色没变，不切回 rift
+    eng.current_id = None; d.tick()         # 事件歌放完，回到峡谷常态
+    assert eng.played[-1] == "rift"
+
+
+def test_victory_after_min_play():
+    d, eng, cfg, clk = make_director()
+    d.phase = "InProgress"; d.loaded = True; d.tick()
+    clk.t += 70
+    d.on_moment(Moment("victory")); d.tick()
+    assert eng.played[-1] == "victory"
+    d.on_phase("EndOfGame"); clk.t += 10; d.on_phase("Lobby"); d.tick()
+    assert eng.played[-1] == "victory"      # 胜利歌至少放 60 秒
+    clk.t += 60; d.tick()
+    assert eng.played[-1] == "lobby"
+
+
+def test_director_team_filter():
+    d, eng, cfg, clk = make_director()
+    d.on_moment(Moment("pentakill", "enemy"))      # 默认只要我方五杀
+    assert d.event is None
+    d.on_moment(Moment("first_blood", "ally", detail="A1"))
+    assert d.event is None
+    d.on_moment(Moment("first_blood", "enemy", involved=False, detail="我被杀"))
+    assert d.event is None
+    d.on_moment(Moment("first_blood", "ally", involved=True, detail="我助攻"))
+    assert d.event[0] == "first_blood"
+
+
+def test_first_blood_involvement():
+    from seamstress.director import Director
+    base = [ev(0, "GameStart")]
+    cases = [
+        (dict(KillerName="Me", VictimName="E1", Assisters=[]), "Me", True, "我击杀"),
+        (dict(KillerName="E1", VictimName="Me", Assisters=[]), "E1", False, "我被杀"),
+        (dict(KillerName="A1", VictimName="E1", Assisters=["Me"]), "A1", True, "我助攻"),
+        (dict(KillerName="A1", VictimName="E1", Assisters=["A2"]), "A1", False, "A1"),
+    ]
+    for kill, recip, involved, detail in cases:
+        d = GameDetector()
+        d.update(base, players(), ME)
+        # FirstBlood 排在 ChampionKill 前面也要能对上
+        ms = d.update(base + [ev(1, "FirstBlood", Recipient=recip), ev(2, "ChampionKill", **kill)], players(), ME)
+        fb = [m for m in ms if m.id == "first_blood"][0]
+        assert fb.involved == involved and fb.detail == detail

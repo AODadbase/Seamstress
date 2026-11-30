@@ -1,0 +1,92 @@
+# ============ Seamstress 配置 ============
+# 改完保存，重启程序生效。
+
+[general]
+fade_out_ms = 1500        # 游戏声音渐弱到 0 用多久（毫秒）
+fade_in_ms  = 2500        # 音乐结束后游戏声音恢复用多久（毫秒）
+music_volume = 0.8        # 内置播放器音量 0~1
+
+# ---- 切歌规则 ----
+min_play_seconds = 60     # 一首歌至少放这么久才允许切走（避免短时间内疯狂换歌）
+event_max_delay = 10      # 事件发生后这么多秒内没等到合适的切换点，就放弃这次切歌
+phase_cut_max_wait = 20   # 阶段变化时最多等这么久找切换点，找不到也照样切
+beat_sync = true          # 实时分析正在播放的声音，在小节开头/停顿处切换
+mute_game_music = true    # 运行期间关闭英雄联盟自带的游戏音乐（技能音效保留），退出时恢复
+
+# 节点的 music 留空时，会用媒体键唤起你自己的播放器（网易云 / QQ音乐 / Spotify 等），
+# 并对它的音量做渐入渐出。这里填播放器的进程名：
+#   网易云音乐 cloudmusic.exe   QQ音乐 QQMusic.exe   Spotify Spotify.exe   酷狗 KuGou.exe
+external_player_process = "cloudmusic.exe"
+
+# LOL 安装目录（一般不用改，程序会优先从运行中的客户端自动找）
+league_path = "C:/Riot Games/League of Legends"
+
+[mac]
+# 只在 Mac 上生效，会覆盖上面 [general] 里的同名设置
+# 你自己的播放器进程名：网易云音乐 NeteaseMusic   QQ音乐 QQMusic   Spotify Spotify   Apple Music Music
+mac_external_player = "NeteaseMusic"
+league_path = "/Applications/League of Legends.app/Contents/LoL"
+
+# ============ 每个关键节点 ============
+# enabled     是否启用
+# music       音乐文件或文件夹（文件夹会随机播放其中的 mp3/ogg/wav/flac）；留空 = 用你自己的播放器
+# duration    事件歌放多少秒；0 = 放完这一首（默认）。大厅/匹配/BP/峡谷常态会一直放到阶段变化
+# game_volume 播放期间游戏音量。游戏自带音乐已自动关闭，对局内默认 1（不压低技能音效）
+# team        any = 谁拿都触发；ally = 只在我方拿到时；enemy = 只在敌方拿到时
+#             五杀可设 self（只算自己）；一血可设 involved（自己击杀或助攻）或 self（只算自己拿一血）
+# cooldown    同一节点两次触发的最短间隔（秒）
+# priority    （可选）优先级，高的会打断低的；默认：阶段10 < 一血/小龙/巢虫40 < 残局50 < 大龙/远古龙60 < 团灭70 < 五杀90 < 胜负100
+
+[moments.lobby]
+music = "music/lobby"
+
+[moments.matchmaking]
+music = "music/lobby"
+
+[moments.champ_select]
+music = "music/champ_select"
+
+[moments.rift]
+# 峡谷常态：进入峡谷后一直播放的底色音乐
+music = ""
+
+[moments.first_blood]
+music = ""
+team = "involved"
+
+[moments.dragon]
+music = ""
+team = "any"
+
+[moments.voidgrubs]
+music = ""
+team = "any"
+
+[moments.baron]
+music = ""
+team = "any"
+
+[moments.elder_dragon]
+music = ""
+team = "any"
+
+[moments.last_alive]
+music = "music/teamfight"
+
+[moments.ally_wipe]
+music = ""
+
+[moments.enemy_wipe]
+music = "music/teamfight"
+
+[moments.pentakill]
+music = ""
+team = "ally"
+
+[moments.victory]
+music = "music/victory"
+duration = 0
+
+[moments.defeat]
+music = "music/defeat"
+duration = 0

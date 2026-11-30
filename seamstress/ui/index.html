@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Seamstress</title>
+<style>
+@property --ang { syntax:'<angle>'; inherits:false; initial-value:0deg; }
+:root{
+  --bg:#03060F; --panel:rgba(12,18,36,.72); --panel2:rgba(20,28,54,.78);
+  --gold:#E8C77A; --text:#F3ECDD; --muted:#8C93A8; --line:rgba(255,255,255,.08);
+  --accent:#E8C77A;  /* 当前播放场景的颜色，由脚本更新 */
+  --cut:14px;
+  --sans:"PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;
+  --display:"Cinzel","Trajan Pro","Times New Roman",serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{font-family:var(--sans);color:var(--text);background:var(--bg);overflow:hidden;display:flex;flex-direction:column;user-select:none}
+#flow{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
+  background:radial-gradient(1100px 700px at 50% 120%,transparent 40%,rgba(3,6,15,.85) 100%)}
+header,main,footer{position:relative;z-index:1}
+button{font:inherit;color:inherit;cursor:pointer;border:none;background:none}
+input{font:inherit}
+
+/* ---------- 顶栏 ---------- */
+header{display:flex;align-items:center;gap:22px;padding:14px 26px;background:linear-gradient(180deg,rgba(3,6,15,.92),rgba(3,6,15,.55));
+  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+header::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;
+  background:linear-gradient(90deg,transparent,#5B8CFF,#B26BFF,#FF4D8D,#FFB347,#3DDC97,transparent);background-size:200% 100%;
+  animation:slide 6s linear infinite;opacity:.8}
+@keyframes slide{to{background-position:-200% 0}}
+.brand{display:flex;align-items:center;gap:12px}
+.brand .logo{width:50px;height:50px;border-radius:50%;filter:drop-shadow(0 0 10px #4FD8FF);transition:filter .6s;position:relative;z-index:1}
+.aura{position:relative;width:50px;height:50px;flex:none}
+.aura svg{position:absolute;left:-20px;top:-20px;width:90px;height:90px;overflow:visible;pointer-events:none}
+.aura .w{fill:none;stroke-linecap:round;stroke:url(#auraG);filter:blur(.6px);transform-origin:45px 45px}
+.aura .w1{stroke-width:2.4;animation:auraSpin 7s linear infinite}
+.aura .w2{stroke-width:1.6;opacity:.75;animation:auraSpin 11s linear infinite reverse}
+.aura .w3{stroke-width:3.5;opacity:.35;filter:blur(3px);animation:auraSpin 9s linear infinite}
+.aura .sp{fill:#E6FEFF;animation:twinkle 2.6s ease-in-out infinite}
+.aura .sp:nth-of-type(2){animation-delay:1.3s}
+@keyframes auraSpin{to{transform:rotate(360deg)}}
+@keyframes twinkle{0%,100%{opacity:.2;transform:scale(.6)}50%{opacity:1;transform:scale(1)}}
+.aura .sp{transform-box:fill-box;transform-origin:center}
+@media (prefers-reduced-motion: reduce){.aura .w,.aura .sp{animation:none}}
+.brand h1{font-family:var(--display);font-size:22px;letter-spacing:.24em;font-weight:700;
+  background:linear-gradient(90deg,#FFE6A8,#E8C77A,#FF9AC1,#9FB8FF,#FFE6A8);background-size:300% 100%;
+  -webkit-background-clip:text;background-clip:text;color:transparent;animation:slide 10s linear infinite}
+.brand small{display:block;font-size:11px;letter-spacing:.35em;color:var(--muted);margin-top:2px}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{display:flex;align-items:center;gap:8px;padding:6px 12px;font-size:12px;border-radius:20px;
+  border:1px solid var(--line);background:rgba(255,255,255,.03);color:var(--muted);transition:.3s}
+.dot{width:7px;height:7px;border-radius:50%;background:#3a4356}
+.chip.on{color:var(--text);border-color:rgba(61,220,151,.35);background:rgba(61,220,151,.07)}
+.chip.on .dot{background:#3DDC97;box-shadow:0 0 10px #3DDC97;animation:pulse 1.6s infinite}
+@keyframes pulse{50%{opacity:.4}}
+.np{margin-left:auto;display:flex;align-items:center;gap:14px;padding:8px 10px 8px 14px;min-width:360px;border-radius:12px;position:relative;
+  background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 16%,transparent),rgba(12,18,36,.6));border:1px solid color-mix(in srgb,var(--accent) 45%,transparent);transition:.6s}
+#npwave{width:120px;height:36px;flex:none}
+.np-text{flex:1;min-width:0}
+.np-text .k{font-size:11px;color:var(--muted);letter-spacing:.15em;display:flex;gap:8px}
+.np-text .k b{font-weight:400;color:var(--accent)}
+.np-text .v{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ---------- 按钮 ---------- */
+.btn{position:relative;padding:8px 16px;font-size:13px;letter-spacing:.08em;border-radius:8px;
+  border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.04);transition:.18s}
+.btn:hover{border-color:var(--c,var(--gold));background:color-mix(in srgb,var(--c,var(--gold)) 14%,transparent);box-shadow:0 0 18px color-mix(in srgb,var(--c,var(--gold)) 30%,transparent)}
+.btn:active{transform:scale(.97)}
+.btn.fill{border-color:transparent;color:#0B0F1C;font-weight:600;
+  background:linear-gradient(135deg,var(--c,var(--gold)),color-mix(in srgb,var(--c,var(--gold)) 60%,#fff))}
+.btn.fill:hover{filter:brightness(1.1);box-shadow:0 0 22px color-mix(in srgb,var(--c,var(--gold)) 55%,transparent)}
+.btn.ghost{border-color:transparent;background:none;color:var(--muted)}
+.btn.ghost:hover{color:var(--text);box-shadow:none;background:rgba(255,255,255,.05)}
+
+/* ---------- 主区域 ---------- */
+main{flex:1;display:flex;min-height:0}
+.content{flex:1;overflow-y:auto;padding:22px 26px 40px}
+::-webkit-scrollbar{width:8px}::-webkit-scrollbar-thumb{background:rgba(255,255,255,.1);border-radius:4px}
+.group{margin-bottom:26px;animation:rise .5s both}
+@keyframes rise{from{opacity:0;transform:translateY(12px)}}
+.group h2{display:flex;align-items:center;gap:12px;font-size:13px;font-weight:600;letter-spacing:.4em;color:var(--g);margin-bottom:12px}
+.group h2 svg{width:60px;height:14px;flex:none}
+.group h2::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,var(--g),transparent)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+
+.card{--c:#E8C77A;position:relative;padding:16px 16px 14px;border-radius:14px;overflow:hidden;
+  background:linear-gradient(150deg,color-mix(in srgb,var(--c) 14%,var(--panel2)),var(--panel) 70%);
+  backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);transition:transform .2s,box-shadow .3s;animation:rise .45s both}
+.card::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;
+  background:conic-gradient(from var(--ang),color-mix(in srgb,var(--c) 15%,transparent),var(--c),color-mix(in srgb,var(--c) 15%,transparent) 40%,transparent 60%,color-mix(in srgb,var(--c) 40%,transparent));
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;
+  animation:spin 8s linear infinite;opacity:.55}
+@keyframes spin{to{--ang:360deg}}
+.card:hover{transform:translateY(-3px);box-shadow:0 10px 30px -10px color-mix(in srgb,var(--c) 50%,transparent)}
+.card:hover::before{opacity:1}
+.card.active{box-shadow:0 0 0 1px var(--c),0 0 40px -6px var(--c)}
+.card.active::before{opacity:1;animation-duration:2.2s}
+.card.waiting::before{opacity:1;animation-duration:1s}
+.card.target{box-shadow:0 0 0 2px #fff,0 0 30px -6px #fff}
+.card .glow{position:absolute;right:-40px;top:-40px;width:140px;height:140px;border-radius:50%;
+  background:radial-gradient(circle,color-mix(in srgb,var(--c) 35%,transparent),transparent 70%);pointer-events:none;transition:.4s}
+.card.active .glow{transform:scale(1.6)}
+.card .top{display:flex;align-items:center;justify-content:space-between;gap:8px;position:relative}
+.card .name{font-size:19px;font-weight:700;letter-spacing:.06em;display:flex;align-items:center;gap:10px}
+.card .name i{width:10px;height:10px;border-radius:3px;transform:rotate(45deg);background:var(--c);box-shadow:0 0 12px var(--c)}
+.tag{font-size:11px;letter-spacing:.12em}
+.tag.off{color:#FF6B7A}
+.tag.live{color:var(--c);display:none;align-items:center;gap:6px}
+.card.active .tag.live{display:flex}
+.tag.wait{color:var(--c);display:none}
+.card.waiting .tag.wait{display:inline}
+.mini{display:flex;gap:2px;align-items:flex-end;height:14px}
+.mini b{width:3px;background:var(--c);border-radius:2px;animation:bar .8s infinite ease-in-out}
+.mini b:nth-child(2){animation-delay:.2s}.mini b:nth-child(3){animation-delay:.4s}
+@keyframes bar{0%,100%{height:3px}50%{height:14px}}
+.track{display:flex;align-items:center;gap:8px;margin:12px 0 14px;min-height:22px;position:relative}
+.badge{flex:none;font-size:10px;letter-spacing:.1em;padding:2px 7px;border-radius:10px;
+  color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent);border:1px solid color-mix(in srgb,var(--c) 40%,transparent)}
+.track .t{font-size:13px;color:#D9D3C4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.track .t.none{color:var(--muted)}
+.actions{display:flex;gap:8px;position:relative}
+.actions .btn{flex:1;padding:7px 0}
+.actions .btn.ghost{flex:none;padding:7px 10px}
+
+/* ---------- 选歌抽屉 ---------- */
+.drawer{width:0;overflow:hidden;transition:width .3s cubic-bezier(.2,.8,.2,1);
+  background:linear-gradient(180deg,rgba(10,14,30,.92),rgba(3,6,15,.95));backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  border-left:1px solid color-mix(in srgb,var(--dc,#E8C77A) 50%,transparent)}
+.drawer.open{width:440px}
+.drawer-in{width:440px;height:100%;display:flex;flex-direction:column;padding:20px}
+.drawer h3{font-size:12px;letter-spacing:.35em;color:var(--muted)}
+.drawer .for{font-size:22px;font-weight:700;margin:6px 0 16px}
+.drawer .for span{color:var(--dc,#E8C77A);text-shadow:0 0 18px var(--dc,#E8C77A)}
+.tabs{display:flex;gap:6px;margin-bottom:12px;padding:4px;background:rgba(255,255,255,.04);border-radius:10px}
+.tab{flex:1;padding:8px 0;font-size:13px;letter-spacing:.15em;color:var(--muted);border-radius:7px;transition:.2s}
+.tab.on{color:#0B0F1C;background:var(--dc,#E8C77A);font-weight:600}
+.searchbar{display:flex;gap:8px;margin-bottom:12px}
+.field{flex:1;padding:10px 12px;color:var(--text);background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.14);border-radius:8px;outline:none;transition:.2s}
+.field:focus{border-color:var(--dc,#E8C77A);box-shadow:0 0 14px color-mix(in srgb,var(--dc,#E8C77A) 35%,transparent)}
+.field::placeholder{color:#5b6378}
+.results{flex:1;overflow-y:auto;margin:0 -6px;padding:0 6px}
+.row{display:flex;align-items:center;gap:12px;padding:8px;border-radius:10px;cursor:pointer;transition:.15s;animation:rise .3s both}
+.row:hover{background:color-mix(in srgb,var(--dc,#E8C77A) 10%,transparent)}
+.row img,.row .ph{width:48px;height:48px;flex:none;object-fit:cover;border-radius:8px;background:linear-gradient(135deg,#1b2340,#2b1b40)}
+.row .info{flex:1;min-width:0}
+.row .n{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .s{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:3px}
+.row .vip{font-size:10px;color:#FFD36A;border:1px solid #8a6d2e;padding:0 4px;margin-left:6px;border-radius:4px}
+.row .use{flex:none;opacity:0;transition:.15s;--c:var(--dc,#E8C77A)}
+.row:hover .use{opacity:1}
+.hint{color:var(--muted);font-size:13px;line-height:1.8;padding:18px 4px}
+.paste{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.paste .k{font-size:12px;color:var(--muted);margin-bottom:8px;letter-spacing:.1em}
+
+/* ---------- 底栏 ---------- */
+footer{background:rgba(3,6,15,.85);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-top:1px solid var(--line)}
+.bar{display:flex;align-items:center;gap:10px;padding:8px 20px}
+.bar .last{flex:1;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.log{height:0;overflow-y:auto;transition:height .25s;font:12px/1.7 ui-monospace,Menlo,Consolas,monospace;color:#9AA4BE;padding:0 20px}
+footer.open .log{height:180px;padding-bottom:10px}
+.toast{position:fixed;left:50%;bottom:70px;transform:translateX(-50%) translateY(20px);opacity:0;transition:.25s;pointer-events:none;z-index:9;
+  padding:10px 20px;border-radius:10px;background:rgba(12,18,36,.95);border:1px solid var(--accent);font-size:13px;box-shadow:0 0 30px -8px var(--accent)}
+.toast.show{opacity:1;transform:translateX(-50%)}
+.toast.err{border-color:#FF4D5E}
+
+/* ================= 裁缝主题动画（原创） ================= */
+/* 卡片：像拼布一样的内缝线 */
+.card .seam{position:absolute;inset:6px;border-radius:10px;border:1.5px dashed color-mix(in srgb,var(--c) 35%,transparent);pointer-events:none}
+.card .xst{position:absolute;width:10px;height:10px;opacity:.5;pointer-events:none}
+.card .xst::before,.card .xst::after{content:"";position:absolute;left:4px;top:-1px;width:2px;height:12px;background:var(--c);border-radius:1px}
+.card .xst::before{transform:rotate(45deg)}.card .xst::after{transform:rotate(-45deg)}
+.card .xst.a{left:12px;bottom:10px}.card .xst.b{right:12px;bottom:10px}
+/* 缝线绘制（设歌、换歌成功） */
+.stitch{position:absolute;inset:0;pointer-events:none;overflow:visible}
+.stitch rect{fill:none;stroke-width:2.5;stroke-linecap:round;stroke-dasharray:9 7}
+.stitch .draw{animation:sew 1.1s cubic-bezier(.6,.1,.3,1) both}
+@keyframes sew{from{stroke-dashoffset:var(--len)}to{stroke-dashoffset:0}}
+.stitch .needle{fill:#fff;filter:drop-shadow(0 0 6px #fff)}
+/* 剪刀（试听、清空、停止） */
+.snip{position:fixed;width:56px;height:56px;pointer-events:none;z-index:50;transform:translate(-50%,-50%);animation:snipfly .9s ease-out forwards}
+.snip .bl1{transform-origin:28px 28px;animation:bladeA .3s ease-in-out 3 alternate}
+.snip .bl2{transform-origin:28px 28px;animation:bladeB .3s ease-in-out 3 alternate}
+@keyframes bladeA{from{transform:rotate(-16deg)}to{transform:rotate(2deg)}}
+@keyframes bladeB{from{transform:rotate(16deg)}to{transform:rotate(-2deg)}}
+@keyframes snipfly{0%{opacity:0;transform:translate(-50%,-30%) scale(.6) rotate(-20deg)}15%{opacity:1}
+  80%{opacity:1;transform:translate(-50%,-90%) scale(1) rotate(8deg)}100%{opacity:0;transform:translate(-50%,-110%) scale(.9) rotate(12deg)}}
+.thread-bit{position:fixed;height:3px;border-radius:2px;pointer-events:none;z-index:49;animation:fall 1s ease-in forwards}
+@keyframes fall{to{transform:translate(var(--dx),70px) rotate(var(--r));opacity:0}}
+/* 停止：线被剪断 */
+.np .cutline{position:absolute;left:12px;right:12px;top:50%;height:2px;pointer-events:none;display:flex;gap:0}
+.np .cutline i{flex:1;background:linear-gradient(90deg,transparent,var(--accent));animation:cutL .8s ease-in forwards}
+.np .cutline i+i{background:linear-gradient(90deg,var(--accent),transparent);animation-name:cutR}
+@keyframes cutL{0%{transform:none;opacity:1}100%{transform:translate(-30px,18px) rotate(-12deg);opacity:0}}
+@keyframes cutR{0%{transform:none;opacity:1}100%{transform:translate(30px,18px) rotate(12deg);opacity:0}}
+/* 抽屉打开：左边缘一条缝线从上缝到下 */
+.drawer .edge{position:absolute;left:-1px;top:0;width:3px;height:100%;pointer-events:none;
+  background:repeating-linear-gradient(180deg,var(--dc,#E8C77A) 0 10px,transparent 10px 18px);transform-origin:top;transform:scaleY(0)}
+.drawer.open .edge{animation:edge .7s .1s cubic-bezier(.6,.1,.3,1) forwards}
+@keyframes edge{to{transform:scaleY(1)}}
+.drawer{position:relative}
+/* 启动画面：剪刀剪开幕布 + 缝出名字 */
+#splash{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;pointer-events:none}
+#splash .half{position:absolute;top:0;bottom:0;width:50.5%;background:#03060F}
+#splash .half.l{left:0;animation:openL .9s 1.25s cubic-bezier(.7,0,.3,1) forwards}
+#splash .half.r{right:0;animation:openR .9s 1.25s cubic-bezier(.7,0,.3,1) forwards}
+@keyframes openL{to{transform:translateX(-102%)}}
+@keyframes openR{to{transform:translateX(102%)}}
+#splash .cut{position:absolute;left:50%;top:0;width:2px;height:0;margin-left:-1px;
+  background:repeating-linear-gradient(180deg,#FF9AC1 0 12px,transparent 12px 20px);animation:cutdown .7s .45s ease-in forwards;z-index:2}
+@keyframes cutdown{to{height:100%}}
+#splash .sc{position:absolute;left:50%;top:-80px;width:90px;height:90px;margin-left:-45px;z-index:3;animation:scdown .75s .4s ease-in forwards}
+#splash .sc .bl1{transform-origin:45px 45px;animation:bladeA .18s ease-in-out 8 alternate .4s}
+#splash .sc .bl2{transform-origin:45px 45px;animation:bladeB .18s ease-in-out 8 alternate .4s}
+@keyframes scdown{to{top:calc(100% + 20px)}}
+#splash .word{position:relative;z-index:2;text-align:center;animation:wordout .5s 1.15s forwards}
+#splash .word svg{width:420px;height:90px;overflow:visible}
+#splash .word text{font-family:var(--display);font-size:54px;letter-spacing:.18em;fill:none;stroke:#FFE6A8;stroke-width:1.2;
+  stroke-dasharray:6 5;stroke-dashoffset:300;animation:wordsew 1s .05s ease-out forwards}
+@keyframes wordsew{to{stroke-dashoffset:0}}
+@keyframes wordout{to{opacity:0;transform:scale(1.05)}}
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation-duration:1ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition:none!important}
+  #splash{display:none}
+}
+
+/* ================= 裁缝主题：柔蓝 + 白 + 蕾丝 + 缎带 + 布纹（原创） ================= */
+:root{--bg:#0D1430;--panel:rgba(26,36,74,.70);--panel2:rgba(40,54,104,.72);--text:#F5F7FF;--muted:#9AA6CC;
+  --lace:#DCE6FF;--ribbon:#9DB8FF;--ribbon2:#FFB3CF}
+body{background:#0D1430;
+  background-image:
+    radial-gradient(1000px 600px at 80% -10%,rgba(157,184,255,.22),transparent 60%),
+    radial-gradient(900px 600px at -10% 110%,rgba(255,179,207,.14),transparent 60%),
+    linear-gradient(180deg,#121B3E,#0B1128)}
+/* 细布纹 */
+body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;opacity:.55;
+  background-image:
+    repeating-linear-gradient(45deg,rgba(255,255,255,.025) 0 2px,transparent 2px 6px),
+    repeating-linear-gradient(-45deg,rgba(255,255,255,.02) 0 2px,transparent 2px 6px)}
+/* 顶栏下缘的蕾丝花边 */
+header{background:linear-gradient(180deg,rgba(18,27,62,.95),rgba(18,27,62,.75))}
+header::after{height:14px;bottom:-14px;opacity:.9;animation:none;background:
+  radial-gradient(circle at 10px 0,var(--lace) 0 4px,transparent 4.5px) 0 0/20px 14px repeat-x,
+  radial-gradient(circle at 10px 0,transparent 0 7px,rgba(220,230,255,.55) 7.5px 8.5px,transparent 9px) 0 0/20px 14px repeat-x,
+  radial-gradient(circle at 10px 9px,rgba(220,230,255,.45) 0 1.6px,transparent 2px) 0 0/20px 14px repeat-x}
+footer{background:rgba(18,27,62,.92)}
+footer::before{content:"";position:absolute;left:0;right:0;top:-10px;height:10px;pointer-events:none;background:
+  radial-gradient(circle at 10px 10px,transparent 0 6px,rgba(220,230,255,.5) 6.5px 7.5px,transparent 8px) 0 0/20px 10px repeat-x}
+.brand h1{background:linear-gradient(90deg,#FFFFFF,#CFE0FF,#FFC9DD,#CFE0FF,#FFFFFF);background-size:300% 100%;
+  -webkit-background-clip:text;background-clip:text;color:transparent}
+/* 分组标题做成缎带 */
+.group h2{color:#1B2550;letter-spacing:.3em;gap:0}
+.group h2 svg{display:none}
+.group h2 .rb{position:relative;display:inline-flex;align-items:center;height:30px;padding:0 26px 0 18px;margin-left:10px;
+  background:linear-gradient(180deg,#F4F7FF,var(--g) 140%);color:#1B2550;font-weight:700;
+  clip-path:polygon(0 0,100% 0,calc(100% - 12px) 50%,100% 100%,0 100%,10px 50%);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.6)}
+.group h2 .rb::before{content:"";position:absolute;left:14px;right:22px;top:4px;bottom:4px;border-top:1px dashed rgba(27,37,80,.35);border-bottom:1px dashed rgba(27,37,80,.35)}
+.group h2 .bow{width:26px;height:20px;flex:none;margin-right:-6px;position:relative;z-index:1}
+.group h2::after{margin-left:14px;background:linear-gradient(90deg,color-mix(in srgb,var(--g) 70%,#fff),transparent);height:2px;
+  -webkit-mask:repeating-linear-gradient(90deg,#000 0 10px,transparent 10px 16px);mask:repeating-linear-gradient(90deg,#000 0 10px,transparent 10px 16px)}
+/* 卡片：布料质感 + 白色蕾丝角 */
+.card{background:
+    repeating-linear-gradient(0deg,rgba(255,255,255,.025) 0 1px,transparent 1px 4px),
+    repeating-linear-gradient(90deg,rgba(255,255,255,.02) 0 1px,transparent 1px 4px),
+    linear-gradient(150deg,color-mix(in srgb,var(--c) 18%,var(--panel2)),var(--panel) 70%)}
+.card .seam{border-color:rgba(220,230,255,.28)}
+.card .lace{position:absolute;right:0;top:0;width:46px;height:46px;pointer-events:none;opacity:.55;
+  background:radial-gradient(circle at 100% 0,transparent 0 24px,var(--lace) 24.5px 26px,transparent 26.5px),
+             radial-gradient(circle at 100% 0,transparent 0 32px,rgba(220,230,255,.5) 32.5px 33.5px,transparent 34px),
+             radial-gradient(circle at 100% 0,rgba(220,230,255,.18) 0 22px,transparent 22.5px)}
+.badge{background:rgba(255,255,255,.08)}
+.chip{background:rgba(255,255,255,.05)}
+.np{background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 18%,transparent),rgba(26,36,74,.7))}
+.drawer{background:linear-gradient(180deg,rgba(22,32,70,.96),rgba(13,20,48,.97))}
+.toast{background:rgba(26,36,74,.96)}
+#splash .half{background:#0D1430;background-image:repeating-linear-gradient(45deg,rgba(255,255,255,.03) 0 2px,transparent 2px 6px)}
+</style>
+</head>
+<body>
+<canvas id="flow"></canvas>
+<div id="splash" aria-hidden="true">
+  <div class="half l"></div><div class="half r"></div>
+  <div class="cut"></div>
+  <svg class="sc" viewBox="0 0 90 90">
+    <g class="bl1"><path d="M45 45 L84 30 L45 40 Z" fill="#DDE5FF"/><circle cx="22" cy="58" r="11" fill="none" stroke="#FF9AC1" stroke-width="5"/><path d="M45 45 L30 52" stroke="#9FB0E8" stroke-width="5"/></g>
+    <g class="bl2"><path d="M45 45 L84 60 L45 50 Z" fill="#B9C6F2"/><circle cx="22" cy="32" r="11" fill="none" stroke="#C79BFF" stroke-width="5"/><path d="M45 45 L30 38" stroke="#8796D6" stroke-width="5"/></g>
+    <circle cx="45" cy="45" r="5" fill="#FFE6A8"/>
+  </svg>
+  <div class="word"><svg viewBox="0 0 420 90"><text x="210" y="62" text-anchor="middle">SEAMSTRESS</text></svg></div>
+</div>
+
+<header>
+  <div class="brand">
+    <div class="aura"><svg viewBox="0 0 90 90" aria-hidden="true">
+      <defs><linearGradient id="auraG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5FF2FF" stop-opacity="0"/><stop offset=".5" stop-color="#9FF8FF"/><stop offset="1" stop-color="#7A6BFF" stop-opacity="0"/></linearGradient></defs>
+      <path class="w w3" d="M8,52 C4,22 34,4 58,10 C78,16 88,36 82,56"/>
+      <path class="w w1" d="M10,50 C6,24 34,6 58,12 C76,17 86,36 80,54"/>
+      <path class="w w2" d="M84,40 C88,66 60,88 34,82 C18,78 6,66 6,52"/>
+      <path class="sp" d="M78,14 l2,6 6,2 -6,2 -2,6 -2,-6 -6,-2 6,-2z"/>
+      <path class="sp" d="M10,76 l1.5,4.5 4.5,1.5 -4.5,1.5 -1.5,4.5 -1.5,-4.5 -4.5,-1.5 4.5,-1.5z"/>
+    </svg><img src="logo.png" alt="" class="logo"></div>
+    <div><h1>SEAMSTRESS</h1><small>英雄联盟 · 关键时刻配乐</small></div>
+  </div>
+  <div class="chips">
+    <div class="chip" id="c-lcu"><span class="dot"></span><span>客户端</span></div>
+    <div class="chip" id="c-phase"><span class="dot"></span><span id="phase">未连接</span></div>
+    <div class="chip" id="c-game"><span class="dot"></span><span>对局</span></div>
+  </div>
+  <div class="np" id="np">
+    <canvas id="npwave" width="240" height="72"></canvas>
+    <div class="np-text"><div class="k">正在播放 <b id="np-bpm"></b></div><div class="v" id="np-v">—</div></div>
+    <button class="btn" onclick="stopMusic(event)">停止</button>
+  </div>
+</header>
+
+<main>
+  <div class="content" id="groups"></div>
+  <aside class="drawer" id="drawer"><div class="edge"></div>
+    <div class="drawer-in">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <h3>选择音乐</h3><button class="btn ghost" onclick="closeDrawer()">关闭 ✕</button>
+      </div>
+      <div class="for">为 <span id="for-name">—</span> 选歌</div>
+      <div class="tabs">
+        <button class="tab on" data-k="song">歌曲</button>
+        <button class="tab" data-k="playlist">歌单</button>
+        <button class="tab" data-k="album">专辑</button>
+      </div>
+      <form class="searchbar" onsubmit="doSearch();return false">
+        <input class="field" id="q" placeholder="输入歌名、歌手或专辑名">
+        <button class="btn fill" type="submit" style="--c:var(--dc,#E8C77A)">搜索</button>
+      </form>
+      <div class="results" id="results"><div class="hint">在网易云里搜索，点一下结果就设好了。<br>播放时由你电脑上的网易云客户端来放，VIP 歌曲也能完整播放。</div></div>
+      <div class="paste">
+        <div class="k">或者粘贴网易云分享链接</div>
+        <form class="searchbar" onsubmit="pasteLink();return false" style="margin:0">
+          <input class="field" id="url" placeholder="https://music.163.com/...">
+          <button class="btn" type="submit">使用</button>
+        </form>
+      </div>
+    </div>
+  </aside>
+</main>
+
+<footer id="footer">
+  <div class="bar">
+    <button class="btn ghost" onclick="toggleLog()" id="logbtn">▲ 日志</button>
+    <div class="last" id="last">启动中…</div>
+    <button class="btn ghost" onclick="snipAt(event,'#3DDC97');api('open_music')">音乐文件夹</button>
+    <button class="btn ghost" onclick="snipAt(event,'#E8C77A');api('open_config')">高级设置</button>
+    <button class="btn ghost" onclick="if(confirm('退出 Seamstress？'))api('quit')">退出</button>
+    <button class="btn" onclick="resetAll()">恢复赛事预设</button>
+  </div>
+  <div class="log" id="log"></div>
+</footer>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+let target = null, kind = 'song', logSeq = 0, playing = null, waiting = '';
+const TYPE = {song:'歌曲', playlist:'歌单', album:'专辑'};
+const PHASE = {None:'未连接', Lobby:'大厅', Matchmaking:'匹配中', ReadyCheck:'找到对局', ChampSelect:'英雄选择',
+  GameStart:'载入中', InProgress:'对局中', WaitingForStats:'结算中', PreEndOfGame:'结算中', EndOfGame:'结算', Reconnect:'重连'};
+// 每个场景一种颜色
+const COLOR = {lobby:'#E8C77A', matchmaking:'#2FE0D0', champ_select:'#5B9DFF', rift:'#3DDC97',
+  first_blood:'#FF4D5E', dragon:'#FF8A3D', voidgrubs:'#B26BFF', baron:'#8F6BFF', elder_dragon:'#7FE3FF',
+  last_alive:'#FFC94D', ally_wipe:'#FF6B8B', enemy_wipe:'#9BE15D', pentakill:'#FF3DA5',
+  victory:'#FFD36A', defeat:'#7E96C8'};
+const GCOLOR = {'客户端':'#9DB8FF', '峡谷':'#9FE6C8', '资源争夺':'#C9B2FF', '团战时刻':'#FFB3CF', '对局结算':'#FFE3A3'};
+
+async function api(name, args={}) {
+  const r = await fetch('/api/' + name, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(args)});
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.error || '出错了');
+  return j.data;
+}
+
+// ================= 裁缝主题动画 =================
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+setTimeout(() => { const sp = document.getElementById('splash'); if (sp) sp.remove(); }, REDUCED ? 0 : 2300);
+const SCISSORS = c => `<svg viewBox="0 0 56 56"><g class="bl1"><path d="M28 28 L54 18 L28 25 Z" fill="#E6ECFF"/><circle cx="13" cy="37" r="7" fill="none" stroke="${c}" stroke-width="3.5"/><path d="M28 28 L18 33" stroke="#A9B6EA" stroke-width="3.5"/></g><g class="bl2"><path d="M28 28 L54 38 L28 31 Z" fill="#BFCBF5"/><circle cx="13" cy="19" r="7" fill="none" stroke="${c}" stroke-width="3.5"/><path d="M28 28 L18 23" stroke="#8F9DD8" stroke-width="3.5"/></g><circle cx="28" cy="28" r="3.2" fill="#FFE6A8"/></svg>`;
+function snip(x, y, color) {
+  if (REDUCED) return;
+  const s = el('div', 'snip'); s.innerHTML = SCISSORS(color || '#FF9AC1');
+  s.style.left = x + 'px'; s.style.top = y + 'px'; document.body.append(s);
+  setTimeout(() => s.remove(), 950);
+  for (let i = 0; i < 5; i++) {               // 剪下来的线头
+    const b = el('div', 'thread-bit');
+    b.style.left = (x - 10 + Math.random() * 20) + 'px'; b.style.top = (y - 6) + 'px';
+    b.style.width = (8 + Math.random() * 14) + 'px'; b.style.background = color || '#FF9AC1';
+    b.style.setProperty('--dx', (Math.random() * 60 - 30) + 'px'); b.style.setProperty('--r', (Math.random() * 160 - 80) + 'deg');
+    b.style.animationDelay = (0.25 + i * 0.05) + 's';
+    document.body.append(b); setTimeout(() => b.remove(), 1400);
+  }
+}
+function snipAt(ev, color) { const r = ev.currentTarget.getBoundingClientRect(); snip(r.left + r.width / 2, r.top, color); }
+function stitch(card) {                          // 沿卡片边缘缝一圈
+  if (REDUCED || !card) return;
+  const w = card.offsetWidth, h = card.offsetHeight, len = 2 * (w + h);
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg'); svg.setAttribute('class', 'stitch');
+  svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  const r = document.createElementNS(ns, 'rect');
+  Object.entries({x: 3, y: 3, width: w - 6, height: h - 6, rx: 12, class: 'draw'}).forEach(([k, v]) => r.setAttribute(k, v));
+  r.style.stroke = getComputedStyle(card).getPropertyValue('--c'); r.style.setProperty('--len', len);
+  r.style.strokeDashoffset = len;
+  const needle = document.createElementNS(ns, 'circle'); needle.setAttribute('r', 3); needle.setAttribute('class', 'needle');
+  const mot = document.createElementNS(ns, 'animateMotion');
+  mot.setAttribute('dur', '1.1s'); mot.setAttribute('fill', 'freeze');
+  mot.setAttribute('path', `M3 3 H${w - 3} V${h - 3} H3 Z`);
+  needle.append(mot); svg.append(r, needle); card.append(svg);
+  setTimeout(() => { needle.remove(); }, 1150);
+  setTimeout(() => svg.remove(), 2600);
+}
+function stopMusic(ev) {
+  snipAt(ev, getComputedStyle(document.documentElement).getPropertyValue('--accent'));
+  if (!REDUCED) {
+    const np = $('#np'); const c = el('div', 'cutline'); c.append(el('i'), el('i')); np.append(c);
+    setTimeout(() => c.remove(), 850);
+  }
+  api('stop');
+}
+
+function toast(msg, err) {
+  const t = $('#toast'); t.textContent = msg; t.className = 'toast show' + (err ? ' err' : '');
+  clearTimeout(t._h); t._h = setTimeout(() => t.className = 'toast', 2200);
+}
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+// ---------- 流动的音乐线条背景 ----------
+const flow = $('#flow'), fx = flow.getContext('2d');
+const npw = $('#npwave'), nx = npw.getContext('2d');
+let energy = .25, targetEnergy = .25, accent = '#E8C77A', bpm = 0, beatPhase = 0;
+const PALETTE = ['#5B8CFF', '#B26BFF', '#FF4D8D', '#FFB347', '#3DDC97', '#2FE0D0'];
+function resize() { flow.width = innerWidth * devicePixelRatio; flow.height = innerHeight * devicePixelRatio; }
+addEventListener('resize', resize); resize();
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  energy += (targetEnergy - energy) * Math.min(1, dt * 6);
+  const beatHz = (bpm || 96) / 60; beatPhase += dt * beatHz * Math.PI * 2;
+  const pulse = playing ? (0.5 + 0.5 * Math.pow(Math.max(0, Math.cos(beatPhase)), 8)) : 0;
+  const W = flow.width, H = flow.height, t = now / 1000;
+  fx.clearRect(0, 0, W, H);
+  fx.globalCompositeOperation = 'lighter';
+  const lines = 7;
+  for (let k = 0; k < lines; k++) {
+    const col = k === 0 ? accent : PALETTE[k % PALETTE.length];
+    const base = H * (0.55 + 0.05 * Math.sin(t * .2 + k));
+    const amp = H * (0.035 + 0.06 * energy + 0.03 * pulse) * (1 - k * 0.07);
+    const grad = fx.createLinearGradient(0, 0, W, 0);
+    grad.addColorStop(0, 'transparent'); grad.addColorStop(.25, col); grad.addColorStop(.75, col); grad.addColorStop(1, 'transparent');
+    fx.strokeStyle = grad; fx.lineWidth = (k === 0 ? 2.4 : 1.2) * devicePixelRatio;
+    fx.globalAlpha = (k === 0 ? 0.55 : 0.22) + 0.25 * energy;
+    fx.beginPath();
+    for (let x = 0; x <= W; x += 6 * devicePixelRatio) {
+      const u = x / W;
+      const y = base
+        + Math.sin(u * 9 + t * (0.9 + k * .13) + k * 1.7) * amp
+        + Math.sin(u * 23 - t * (1.7 + k * .2) + k) * amp * 0.35
+        + Math.sin(u * 3.1 + t * 0.4 + k * 2.3) * amp * 0.9;
+      x ? fx.lineTo(x, y) : fx.moveTo(x, y);
+    }
+    fx.stroke();
+  }
+  fx.globalAlpha = 1; fx.globalCompositeOperation = 'source-over';
+  // 顶栏小波形
+  const w = npw.width, h = npw.height;
+  nx.clearRect(0, 0, w, h);
+  const bars = 28;
+  for (let i = 0; i < bars; i++) {
+    const v = playing ? (0.25 + 0.75 * Math.abs(Math.sin(i * 0.7 + t * (3 + (i % 5)) )) * (0.35 + energy) * (0.6 + 0.4 * pulse)) : 0.06;
+    const bh = Math.max(3, Math.min(h, v * h));
+    const g = nx.createLinearGradient(0, h, 0, 0); g.addColorStop(0, accent); g.addColorStop(1, PALETTE[i % PALETTE.length]);
+    nx.fillStyle = g; nx.globalAlpha = playing ? .95 : .35;
+    nx.fillRect(i * (w / bars) + 1, (h - bh) / 2, w / bars - 3, bh);
+  }
+  nx.globalAlpha = 1;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// ---------- 场景卡片 ----------
+let moments = {};
+async function loadMoments() {
+  const groups = await api('moments');
+  const box = $('#groups'); box.innerHTML = '';
+  let delay = 0;
+  for (const g of groups) {
+    const sec = el('section', 'group'); sec.style.setProperty('--g', GCOLOR[g.group] || '#E8C77A');
+    const h = el('h2');
+    h.innerHTML = '<svg class="bow" viewBox="0 0 26 20"><path d="M13 10 C6 0 0 2 1 10 C0 18 6 20 13 10Z" fill="#FFB3CF"/><path d="M13 10 C20 0 26 2 25 10 C26 18 20 20 13 10Z" fill="#FFC9DD"/><path d="M13 10 l-4 9 3-1 1 2zM13 10 l4 9 -3-1 -1 2z" fill="#F08DB4"/><circle cx="13" cy="10" r="3" fill="#FFE3EE"/></svg>';
+    const rb = el('span', 'rb', g.group); h.append(rb); sec.append(h);
+    const cards = el('div', 'cards');
+    for (const m of g.items) { moments[m.id] = m; const c = card(m); c.style.animationDelay = (delay += 0.03) + 's'; cards.append(c); }
+    sec.append(cards); box.append(sec);
+  }
+  markActive();
+}
+function card(m) {
+  const c = el('div', 'card'); c.id = 'card-' + m.id; c.style.setProperty('--c', COLOR[m.id] || '#E8C77A');
+  if (target === m.id) c.classList.add('target');
+  c.append(el('div', 'glow'), el('div', 'lace'), el('div', 'seam'), el('i', 'xst a'), el('i', 'xst b'));
+  const top = el('div', 'top');
+  const nm = el('div', 'name'); nm.append(el('i'), document.createTextNode(m.name)); top.append(nm);
+  const r = el('div');
+  const live = el('span', 'tag live'); const mini = el('span', 'mini'); mini.append(el('b'), el('b'), el('b')); live.append(mini, document.createTextNode('播放中'));
+  r.append(live, el('span', 'tag wait', '等待切换点…'));
+  if (!m.enabled) r.append(el('span', 'tag off', '已关闭'));
+  top.append(r); c.append(top);
+  const tr = el('div', 'track');
+  if (m.local) { tr.append(el('span', 'badge', '本地')); tr.append(el('span', 't', '优先播放音乐文件夹里的歌')); }
+  else if (m.nid) { tr.append(el('span', 'badge', TYPE[m.type] || '')); tr.append(el('span', 't', m.track || ('ID ' + m.nid))); }
+  else { tr.append(el('span', 't none', '未设置 · 将唤起你的播放器')); }
+  c.append(tr);
+  const a = el('div', 'actions');
+  const play = el('button', 'btn fill', '▶ 试听'); play.onclick = ev => { snipAt(ev, COLOR[m.id]); api('test', {id:m.id}); };
+  const pick = el('button', 'btn', '换歌'); pick.onclick = () => openDrawer(m.id);
+  const clr = el('button', 'btn ghost', '✕'); clr.title = '清空';
+  clr.onclick = async ev => { snipAt(ev, COLOR[m.id]); await api('clear', {id:m.id}); setTimeout(loadMoments, 500); toast('已剪掉 ' + m.name + ' 的歌'); };
+  a.append(play, pick, clr); c.append(a);
+  return c;
+}
+function markActive() {
+  document.querySelectorAll('.card').forEach(c => {
+    c.classList.toggle('active', c.id === 'card-' + playing);
+    c.classList.toggle('waiting', !!waiting && c.querySelector('.name').textContent === waiting);
+  });
+}
+
+// ---------- 选歌 ----------
+function openDrawer(id) {
+  target = id; $('#for-name').textContent = moments[id].name;
+  $('#drawer').style.setProperty('--dc', COLOR[id] || '#E8C77A');
+  $('#drawer').classList.add('open');
+  document.querySelectorAll('.card').forEach(c => c.classList.toggle('target', c.id === 'card-' + id));
+  setTimeout(() => $('#q').focus(), 300);
+}
+function closeDrawer() {
+  target = null; $('#drawer').classList.remove('open');
+  document.querySelectorAll('.card').forEach(c => c.classList.remove('target'));
+}
+document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
+  document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === t));
+  kind = t.dataset.k; if ($('#q').value.trim()) doSearch();
+});
+function fmt(s) { return s ? Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') : ''; }
+async function doSearch() {
+  const q = $('#q').value.trim(); if (!q) return;
+  const box = $('#results'); box.innerHTML = '<div class="hint">搜索中…</div>';
+  try {
+    const list = await api('search', {q, kind});
+    box.innerHTML = '';
+    if (!list.length) { box.append(el('div', 'hint', '没有找到结果，换个关键词试试')); return; }
+    list.forEach((it, i) => {
+      const row = el('div', 'row'); row.style.animationDelay = (i * 0.025) + 's';
+      if (it.cover) { const img = el('img'); img.src = it.cover; img.loading = 'lazy'; row.append(img); } else row.append(el('div', 'ph'));
+      const info = el('div', 'info');
+      const n = el('div', 'n', it.name); if (it.vip) n.append(el('span', 'vip', 'VIP'));
+      info.append(n, el('div', 's', [it.sub, fmt(it.duration)].filter(Boolean).join(' · ')));
+      row.append(info, el('button', 'btn fill use', '选用'));
+      row.onclick = () => choose(it);
+      box.append(row);
+    });
+  } catch (e) { box.innerHTML = ''; box.append(el('div', 'hint', e.message)); }
+}
+async function choose(it) {
+  if (!target) return;
+  const name = moments[target].name;
+  await api('set', {id:target, type:it.type, nid:it.id, track:it.name, dur:it.duration});
+  await loadMoments(); stitch($('#card-' + target)); toast(`【${name}】已缝上 ${it.name}`);
+}
+async function pasteLink() {
+  if (!target) return;
+  try {
+    await api('set_url', {id:target, url:$('#url').value});
+    $('#url').value = ''; await loadMoments(); stitch($('#card-' + target)); toast('已设置 ' + moments[target].name);
+  } catch (e) { toast(e.message, true); }
+}
+async function resetAll() { await api('reset'); await loadMoments(); toast('已恢复全部赛事预设曲目'); }
+
+// ---------- 状态与日志 ----------
+function toggleLog() { const f = $('#footer'); f.classList.toggle('open'); $('#logbtn').textContent = (f.classList.contains('open') ? '▼' : '▲') + ' 日志'; }
+async function poll() {
+  try {
+    const s = await api('state', {since:logSeq});
+    $('#c-lcu').classList.toggle('on', s.lcu);
+    $('#c-phase').classList.toggle('on', s.lcu && s.phase !== 'None');
+    $('#phase').textContent = PHASE[s.phase] || s.phase;
+    $('#c-game').classList.toggle('on', s.game);
+    $('#np-v').textContent = s.playing ? (s.playing_name + (s.track ? ' · ' + s.track : '')) : '—';
+    $('#np-bpm').textContent = s.bpm ? s.bpm + ' BPM' : '';
+    bpm = s.bpm || 0;
+    targetEnergy = s.playing ? (s.level ? Math.min(1, Math.sqrt(s.level) * 1.2) : 0.55) : 0.15;
+    const newAccent = COLOR[s.playing] || '#E8C77A';
+    if (newAccent !== accent) { accent = newAccent; document.documentElement.style.setProperty('--accent', accent); }
+    if (s.playing !== playing || s.waiting !== waiting) { playing = s.playing; waiting = s.waiting; markActive(); }
+    if (s.logs.length) {
+      const log = $('#log');
+      for (const l of s.logs) log.append(el('div', null, l));
+      while (log.children.length > 300) log.firstChild.remove();
+      log.scrollTop = log.scrollHeight;
+      $('#last').textContent = s.logs[s.logs.length - 1];
+    }
+    logSeq = s.seq;
+  } catch (e) {}
+  setTimeout(poll, 250);
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer(); });
+loadMoments().then(poll);
+</script>
+</body>
+</html>
