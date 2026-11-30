@@ -274,6 +274,7 @@ function sceneName(id) { return (SCENE_NAMES[LANG] || SCENE_NAMES.zh)[id] || id;
 function phaseName(p) { return (PHASE_NAMES[LANG] || PHASE_NAMES.zh)[p] || p; }
 function playerName(p) { return (PLAYER_NAMES[p] || {})[LANG] || p; }
 function applyI18n(root) {
+  (root || document).querySelectorAll('[data-i18n-title]').forEach(e => e.title = t(e.dataset.i18nTitle));
   (root || document).querySelectorAll('[data-i18n]').forEach(e => e.textContent = t(e.dataset.i18n));
   (root || document).querySelectorAll('[data-i18n-ph]').forEach(e => e.placeholder = t(e.dataset.i18nPh));
   document.documentElement.lang = {zh: 'zh-CN', en: 'en', es: 'es', ja: 'ja', ko: 'ko'}[LANG] || 'zh-CN';
@@ -378,3 +379,13 @@ const I18N_110 = {
        music_fade: '전환할 때 플레이어 볼륨 페이드(기본 꺼짐. 켜면 볼륨이 커졌다 작아지는 것처럼 들릴 수 있음)'},
 };
 for (const k in I18N_110) Object.assign(I18N[k], I18N_110[k]);
+
+// v1.0.13：调试模式、窗口按钮
+const I18N_113 = {
+  zh: {debug_mode: '调试模式（在底栏显示日志和诊断）', win_min: '最小化', win_max: '最大化 / 还原', win_close: '关闭'},
+  en: {debug_mode: 'Debug mode (show the log and diagnostics in the bottom bar)', win_min: 'Minimize', win_max: 'Maximize / restore', win_close: 'Close'},
+  es: {debug_mode: 'Modo depuración (mostrar registro y diagnóstico abajo)', win_min: 'Minimizar', win_max: 'Maximizar / restaurar', win_close: 'Cerrar'},
+  ja: {debug_mode: 'デバッグモード（下のバーにログと診断を表示）', win_min: '最小化', win_max: '最大化 / 元に戻す', win_close: '閉じる'},
+  ko: {debug_mode: '디버그 모드(아래 막대에 로그와 진단 표시)', win_min: '최소화', win_max: '최대화 / 복원', win_close: '닫기'},
+};
+for (const k in I18N_113) Object.assign(I18N[k], I18N_113[k]);

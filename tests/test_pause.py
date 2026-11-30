@@ -24,10 +24,11 @@ def test_pause_presses_once(monkeypatch):
     assert len(presses) == 1
 
 
-def test_pause_retries_if_ignored(monkeypatch):
-    b, presses = make(monkeypatch, [True, True])
+def test_pause_never_presses_twice(monkeypatch):
+    # 按完后网易云还在渐弱：不能补按，否则会按回播放
+    b, presses = make(monkeypatch, [True, True, True])
     b.ext_pause()
-    assert len(presses) == 2
+    assert len(presses) == 1
 
 
 def test_play_when_already_playing_does_not_press(monkeypatch):

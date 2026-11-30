@@ -130,7 +130,7 @@ class WinBackend:
             time.sleep(0.03)
 
     def _press_until(self, want_sound: bool) -> None:
-        """播放/暂停是同一个切换键：先看现在的状态，需要才按；按完确认一下，没生效再按一次。"""
+        """播放/暂停是同一个切换键：先看现在的状态，需要才按，只按一次。"""
         state = self._ext_sounding()
         if state is None:                 # 读不到状态：只能按一次
             press_play_pause()
@@ -138,11 +138,8 @@ class WinBackend:
         if state == want_sound:
             log.info("播放器已经是%s状态，不用按键", "播放" if want_sound else "暂停")
             return
+        # 只按一次。不要“没生效再补按”：网易云暂停时声音会渐弱一小会儿，补按会把它又按成播放
         press_play_pause()
-        time.sleep(0.9)                   # 网易云暂停 / 开始时有一点淡出淡入
-        if self._ext_sounding(0.3) != want_sound:
-            log.info("播放器没反应，再按一次%s", "播放" if want_sound else "暂停")
-            press_play_pause()
 
     def ext_play(self):
         self._press_until(True)

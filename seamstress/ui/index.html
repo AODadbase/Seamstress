@@ -386,6 +386,25 @@ select.field option{background:#16204a;color:#fff}
 .tchip.off{--c:#8E2A35;color:#C99AA0;text-decoration:line-through}
 .rules .fr label b{display:block;font-weight:500}
 .rules .fr label small{display:block;font-size:12px;color:var(--muted);margin-top:3px;line-height:1.5}
+/* 无边框窗口：自己画的窗口按钮 */
+.wc{display:none;gap:8px;align-items:center;flex:none}
+body.native .wc.on{display:flex}
+.wc.mac{margin-right:4px}
+.wc.mac button{width:13px;height:13px;border-radius:50%;font-size:9px;line-height:13px;color:transparent;text-align:center;padding:0}
+.wc.mac button:nth-child(1){background:#FF5F57}.wc.mac button:nth-child(2){background:#FEBC2E}.wc.mac button:nth-child(3){background:#28C840}
+.wc.mac:hover button{color:rgba(0,0,0,.6)}
+.wc.win{margin-left:6px;gap:2px;align-self:flex-start;margin-top:-6px;margin-right:-14px}
+.wc.win button{width:40px;height:30px;font-size:14px;color:var(--muted);border-radius:6px}
+.wc.win button:hover{background:rgba(255,255,255,.08);color:var(--text)}
+.wc.win button.x:hover{background:#E81123;color:#fff}
+body.native header{cursor:default}
+/* 调试模式：日志和诊断默认隐藏 */
+body:not(.debug) .dbg{display:none!important}
+body:not(.debug) footer .bar .sp{flex:1}
+header{gap:16px}
+.brand small{white-space:nowrap}
+.chips{flex-wrap:nowrap;flex:none}
+.np{min-width:280px;flex:0 1 380px}
 #upd{display:none;position:relative;z-index:2;align-items:center;gap:12px;padding:8px 26px;font-size:13px;
   background:linear-gradient(90deg,rgba(157,184,255,.22),rgba(255,179,207,.18));border-bottom:1px solid rgba(157,184,255,.35)}
 #upd.on{display:flex}
@@ -405,7 +424,8 @@ select.field option{background:#16204a;color:#fff}
   <div class="word"><svg viewBox="0 0 420 90"><text x="210" y="62" text-anchor="middle">SEAMSTRESS</text></svg></div>
 </div>
 
-<header>
+<header class="pywebview-drag-region">
+  <div class="wc mac" id="wc-mac"><button onclick="winCtl('close')" data-i18n-title="win_close">×</button><button onclick="winCtl('min')" data-i18n-title="win_min">–</button><button onclick="winCtl('max')" data-i18n-title="win_max">+</button></div>
   <div class="brand">
     <div class="aura"><svg viewBox="0 0 90 90" aria-hidden="true">
       <defs><linearGradient id="auraG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5FF2FF" stop-opacity="0"/><stop offset=".5" stop-color="#9FF8FF"/><stop offset="1" stop-color="#7A6BFF" stop-opacity="0"/></linearGradient></defs>
@@ -427,6 +447,7 @@ select.field option{background:#16204a;color:#fff}
     <div class="np-text"><div class="k"><span data-i18n="now_playing"></span> <b id="np-bpm"></b></div><div class="v" id="np-v">—</div></div>
     <button class="btn" onclick="stopMusic(event)" data-i18n="stop"></button>
   </div>
+  <div class="wc win" id="wc-win"><button onclick="winCtl('min')" data-i18n-title="win_min">—</button><button onclick="winCtl('max')" data-i18n-title="win_max">▢</button><button class="x" onclick="winCtl('close')" data-i18n-title="win_close">✕</button></div>
 </header>
 <div id="upd"><span class="m" id="upd-m"></span>
   <button class="btn ghost" onclick="api('open_release')" data-i18n="open_release"></button>
@@ -535,15 +556,15 @@ select.field option{background:#16204a;color:#fff}
 
 <footer id="footer">
   <div class="bar">
-    <button class="btn ghost" onclick="toggleLog()" id="logbtn"></button>
-    <button class="btn ghost" onclick="runDiag()" data-i18n="diag"></button>
-    <div class="last" id="last"></div>
+    <button class="btn ghost dbg" onclick="toggleLog()" id="logbtn"></button>
+    <button class="btn ghost dbg" onclick="runDiag()" data-i18n="diag"></button>
+    <div class="last dbg" id="last"></div><span class="sp"></span>
     <button class="btn ghost" onclick="snipAt(event,'#3DDC97');api('open_music')" data-i18n="music_folder"></button>
     <button class="btn ghost" onclick="snipAt(event,'#E8C77A');openSettings()">⚙ <span data-i18n="settings"></span></button>
     <button class="btn ghost" onclick="if(confirm(t('quit_confirm')))api('quit')" data-i18n="quit"></button>
     <button class="btn" onclick="resetAll()" data-i18n="reset_presets"></button>
   </div>
-  <div class="log" id="log"></div>
+  <div class="log dbg" id="log"></div>
 </footer>
 <div class="toast" id="toast"></div>
 
@@ -1059,6 +1080,7 @@ function renderSettings() {
   } else if (curSec === 'adv') {
     const i = el('input', 'field'); i.value = g.league_path || ''; i.style.flex = '2'; i.onchange = () => g.league_path = i.value;
     row(t('league_path'), i);
+    row(t('debug_mode'), chk('debug_mode'));
     const b = el('button', 'btn', t('open_config')); b.onclick = () => api('open_config');
     row(SET.config_path, b);
   }
@@ -1092,6 +1114,7 @@ function playerPicker(g, rerender, onTest) {
 async function saveSettings() {
   const langChanged = (draft.general.language || LANG) !== LANG;
   SET = await api('settings_save', draft);
+  applyDebug();
   closeSettings();
   if (langChanged) setLang(SET.general.language);
   toast(t('saved'));
@@ -1267,10 +1290,27 @@ document.addEventListener('keydown', e => {
   else if ($('#diag').classList.contains('on')) $('#diag').classList.remove('on');
   else closeDrawer();
 });
+function applyDebug() {
+  const dbg = !!(SET && SET.general.debug_mode);
+  document.body.classList.toggle('debug', dbg);
+  if (!dbg && logOpen) { logOpen = false; toggleLog(true); }
+}
+// ---------- 无边框窗口 ----------
+function winCtl(a) { api('win', {action: a}).catch(() => {}); }
+function setupWindow() {
+  document.body.classList.add('native');
+  const mac = SET && SET.platform === 'darwin';
+  $('#wc-mac').classList.toggle('on', mac); $('#wc-win').classList.toggle('on', !mac);
+}
+// 顶栏是拖动窗口的区域；按钮、正在播放面板不能触发拖动
+document.querySelectorAll('header button, header .np').forEach(e => e.addEventListener('mousedown', ev => ev.stopPropagation()));
+document.querySelector('header').addEventListener('dblclick', ev => { if (ev.target.closest('button,.np')) return; if (window.pywebview) winCtl('max'); });
+
 async function init() {
   try { SET = await api('settings_get'); } catch (e) { SET = null; }
   LANG = (SET && SET.general.language) || 'en';
-  applyI18n(); toggleLog(true);
+  applyI18n(); toggleLog(true); applyDebug();
+  if (window.pywebview) setupWindow(); else window.addEventListener('pywebviewready', setupWindow);
   await loadMoments();
   poll();
   if (SET && (!SET.general.language || !SET.general.player_confirmed)) setTimeout(openWizard, REDUCED ? 0 : 2200);

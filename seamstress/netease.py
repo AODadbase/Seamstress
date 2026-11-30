@@ -276,7 +276,8 @@ _PLAY_LOCK = _threading.Lock()
 
 def play(kind: str, id_: str) -> None:
     global launched_by_us
-    if not is_running():
+    fresh = not is_running()
+    if fresh:
         launched_by_us = True          # 网易云现在没开：这次是 Seamstress 把它打开的，退出时一起关
     elif launched_by_us is None:
         launched_by_us = False         # 第一次换歌时网易云本来就开着：退出时只暂停
@@ -284,8 +285,8 @@ def play(kind: str, id_: str) -> None:
     log.info("让网易云客户端播放%s %s", TYPE_NAMES.get(kind, kind), id_)
     try:
         if sys.platform == "darwin":
-            # -g：在后台打开，不把网易云切到前面
-            subprocess.run(["open", "-g", url], timeout=5)
+            # -g：在后台打开，不把网易云切到前面；-j：这次是我们新开的网易云，就隐藏着打开
+            subprocess.run(["open", "-g", "-j", url] if fresh else ["open", "-g", url], timeout=5)
         else:
             # 放到后台线程：启动网易云 / 枚举窗口可能要几百毫秒，不能卡住音频线程
             import threading
@@ -293,7 +294,7 @@ def play(kind: str, id_: str) -> None:
             def _bg():
                 with _PLAY_LOCK:
                     try:
-                        _play_windows_background(url)
+                        _play_windows_background(url, fresh)
                     except Exception as e:
                         log.warning("打开网易云客户端失败（是否已安装？）：%s", e)
             threading.Thread(target=_bg, daemon=True, name="netease-play").start()
@@ -328,6 +329,8 @@ def _user32():
         u.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.UINT]
         u.SetWindowPos.restype = wintypes.BOOL
         u.EnumWindows.restype = wintypes.BOOL
+        u.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+        u.GetWindowTextLengthW.restype = ctypes.c_int
         _U32 = u
     return _U32
 
@@ -363,7 +366,41 @@ def _force_foreground(hwnd) -> None:
             u.AttachThreadInput(me, fg_thread, False)
 
 
-def _play_windows_background(url: str) -> None:
+def _minimize_when_shown(prev) -> None:
+    """网易云是 Seamstress 刚打开的：等它的主窗口出现，最小化一次，焦点还给原来的窗口。只做这一次。"""
+    import ctypes
+    import time
+    from ctypes import wintypes
+    u = _user32()
+    PROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        time.sleep(0.15)
+        try:
+            import psutil
+            pids = {p.pid for p in psutil.process_iter(["name"]) if (p.info.get("name") or "").lower() == "cloudmusic.exe"}
+        except Exception:
+            return
+        found = []
+
+        def cb(hwnd, _):
+            pid = wintypes.DWORD()
+            u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            if pid.value in pids and u.IsWindowVisible(hwnd) and not u.IsIconic(hwnd) \
+                    and u.GetWindowTextLengthW(hwnd) > 0:
+                found.append(hwnd)
+            return True
+        u.EnumWindows(PROC(cb), 0)
+        if found:
+            for h in found:
+                u.ShowWindow(h, 6)            # SW_MINIMIZE
+            if prev and _window_process_name(prev) not in _STEALERS:
+                _force_foreground(prev)
+            log.info("网易云是 Seamstress 打开的，已最小化")
+            return
+
+
+def _play_windows_background(url: str, fresh: bool = False) -> None:
     """让网易云换歌。不隐藏、不最小化网易云的任何窗口（用户自己要能随时打开它）；
     只有网易云在换歌后 3 秒内把焦点从游戏抢走时，把焦点还给游戏一次。"""
     import ctypes
@@ -374,6 +411,9 @@ def _play_windows_background(url: str) -> None:
     prev_name = _window_process_name(prev) if prev else ""
     # SW_SHOWMINNOACTIVE(7)：如果需要新开网易云，就最小化且不激活地打开
     ctypes.windll.shell32.ShellExecuteW(None, "open", url, None, None, 7)
+    if fresh:
+        threading.Thread(target=_minimize_when_shown, args=(prev,), daemon=True, name="netease-min").start()
+        return
     if not prev or prev_name in _STEALERS:
         return                            # 用户正在看网易云 / Seamstress：不干预
 

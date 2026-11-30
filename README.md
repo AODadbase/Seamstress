@@ -175,11 +175,11 @@ Open **⚙ Settings** at the bottom of the window.
 | Sound | Game volume fade-out / fade-in times, local music volume, whether to turn off League's own music |
 | Scenes | Turn each moment on or off (switched-off moments show as dark red cards), who triggers it (either team / my team / enemy / me), and the game volume while it plays |
 | Updates | Automatic update check, **Check now** |
-| Advanced | League install folder (only needed if it isn't found automatically), open the raw config file |
+| Advanced | League install folder (only needed if it isn't found automatically), **Debug mode** (shows the log and diagnostics in the bottom bar), open the raw config file |
 
 ![Settings](docs/settings.jpg)
 
-The bottom bar also has:
+With **Debug mode** on, the bottom bar also has:
 
 - **Log**: what Seamstress is doing right now, such as which phase it saw and why it did or didn't switch.
 - **Diagnostics**: a step-by-step check of the League client connection and the music player, with a copy button for bug reports.

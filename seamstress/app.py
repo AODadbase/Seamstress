@@ -26,7 +26,7 @@ from .riot import Watcher
 log = logging.getLogger("seamstress")
 
 APP_NAME = "Seamstress"
-APP_VERSION = "1.0.12"
+APP_VERSION = "1.0.13"
 PORT = 47231          # 固定端口：用来防止重复打开，也让 Pengu 插件能检测到程序是否在运行
 
 GROUPS = [   # 组名是界面翻译用的 key
@@ -361,6 +361,22 @@ class App:
                 except Exception:
                     pass
             return True
+        if name == "win":
+            w = getattr(self, "window", None)
+            act = a.get("action")
+            if not (w and self.window_ok):
+                return False
+            if act == "min":
+                w.minimize()
+            elif act == "max":
+                if getattr(self, "_maxed", False):
+                    w.restore()
+                else:
+                    w.maximize()
+                self._maxed = not getattr(self, "_maxed", False)
+            elif act == "close":
+                return self.api("quit", {})
+            return True
         if name == "open_config":
             open_path(self.cfg.path)
             return True
@@ -504,8 +520,10 @@ class App:
             webview = None
         if webview:
             try:
+                # 无边框窗口：不要系统的白色标题栏，顶栏由界面自己画（可拖动，带最小化 / 最大化 / 关闭按钮）
                 self.window = webview.create_window("Seamstress", url, width=1180, height=860,
-                                                    min_size=(960, 680), background_color="#0D1430")
+                                                    min_size=(960, 680), background_color="#0D1430",
+                                                    frameless=True, easy_drag=False)
                 def _shown():
                     self.window_ok = True
                 try:
