@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from . import config as config_mod
 from . import library as library_mod
 from . import netease
+from . import party as party_mod
 from . import players
 from . import updater
 from .audio import AudioEngine
@@ -26,7 +27,7 @@ from .riot import Watcher
 log = logging.getLogger("seamstress")
 
 APP_NAME = "Seamstress"
-APP_VERSION = "1.0.13"
+APP_VERSION = "1.0.14"
 PORT = 47231          # 固定端口：用来防止重复打开，也让 Pengu 插件能检测到程序是否在运行
 
 GROUPS = [   # 组名是界面翻译用的 key
@@ -84,6 +85,10 @@ class App:
         self.engine.resume_target = self.director.resume_moment
         self.watcher = Watcher(self.cfg, self.director.on_phase, self.director.on_moment,
                                lambda d: self.status.update(d), self.director.on_loaded)
+        from .riot import LcuClient
+        self.party = party_mod.PartySync(self.cfg, self.lib, self.engine, self.director,
+                                         lambda: LcuClient(self.cfg.general["league_path"]), APP_VERSION)
+        self.engine.party = self.party
 
     def _setup_logging(self):
         root = logging.getLogger()
@@ -182,7 +187,11 @@ class App:
                     "update": upd if upd.get("newer") else None,
                     "install": self.installer.state,
                     "sync": self.sync,
+                    "party": self.party.state(),
                     "seq": seq, "logs": lines}
+        if name == "party_choose":
+            self.party.choose(str(a.get("id") or ""))
+            return True
         if name == "moments":
             return [{"group": g, "items": [self._moment_json(mom[i]) for i in ids]} for g, ids in GROUPS]
         if name == "test":
@@ -455,6 +464,7 @@ class App:
         self._shut = True
         log.info("正在退出…")
         self.director.shutdown()
+        self.party.stop()
         # 先让音频线程收尾（暂停 / 关闭网易云），再恢复游戏设置；给足时间，别在关网易云的半路就退出了
         self.engine.shutdown()
         self.engine.join(timeout=8)
@@ -506,6 +516,7 @@ class App:
         self.engine.start()
         self.director.start()
         self.watcher.start()
+        self.party.start()
         threading.Thread(target=self._background_sync, daemon=True).start()
         server = self.make_server()
         threading.Thread(target=server.serve_forever, daemon=True).start()

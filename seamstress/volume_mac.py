@@ -103,6 +103,7 @@ class MacBackend:
         self.ext_tap: Tap | None = None
         self.ext_gain = 0.0
         self._warned = False
+        self._keep_muted = False   # 暂停没成功：先让 tap 一直静音，保证“停止”真的听不到
 
     def init(self):
         if not os.path.exists(helper_path()):
@@ -170,9 +171,12 @@ class MacBackend:
         return r.stdout.strip() == "1"
 
     def ext_prepare(self, mute: bool = True) -> bool:
+        self._keep_muted = False
         playing = self._is_playing()
         self.ext_gain = 0.0 if mute else 1.0
         self.ext_tap = self._check(self.ext_tap) or self._start_tap(find_pids([self.player]), self.ext_gain)
+        if self.ext_tap:
+            self.ext_tap.set(self.ext_gain)
         return playing
 
     def _media_key(self):
@@ -186,12 +190,65 @@ class MacBackend:
         else:
             self._media_key()
 
+    def _sounding(self, secs: float = 0.5) -> bool | None:
+        """播放器这会儿有没有在出声（看 lolduck 读到的原始峰值，不受静音倍率影响）。None = 没法判断。"""
+        tap = self._check(self.ext_tap)
+        if not tap:
+            pids = find_pids([self.player])
+            if not pids:
+                return False
+            if not os.path.exists(helper_path()):
+                return None
+            tap = self.ext_tap = self._start_tap(pids, self.ext_gain)
+            if not tap:
+                return None
+        t0 = time.monotonic()
+        end = t0 + secs
+        while time.monotonic() < end:
+            time.sleep(0.05)
+            if not tap.alive:
+                return False if tap.proc.returncode == 2 else None   # 2 = 进程没在出声
+        return any(lv > 0.003 for t, lv in list(tap.levels) if t >= t0)
+
+    def _menu_pause(self) -> bool:
+        """媒体键没送到网易云时：点它菜单栏里的“暂停”（需要“辅助功能”权限）。"""
+        script = (f'tell application "System Events" to tell process "{self.player}"\n'
+                  '  repeat with mb in menu bar items of menu bar 1\n'
+                  '    try\n'
+                  '      repeat with mi in menu items of menu 1 of mb\n'
+                  '        set n to name of mi\n'
+                  '        if n is not missing value and (n contains "暂停" or n contains "Pause") then\n'
+                  '          click mi\n'
+                  '          return "ok"\n'
+                  '        end if\n'
+                  '      end repeat\n'
+                  '    end try\n'
+                  '  end repeat\n'
+                  'end tell')
+        return self._osascript(script) == "ok"
+
     def ext_pause(self):
         app = self._apple_app()
         if app:
             self._osascript(f'tell application "{app}" to pause')
-        else:
-            self._media_key()
+            return
+        # 网易云等：媒体键是“播放/暂停”切换，按之前先确认它真的在出声，按完再确认停了，
+        # 否则会把已经暂停的又按成播放（停一秒又继续放的原因）。
+        before = self._sounding(0.4)
+        if before is False:
+            log.info("播放器已经没在出声，不用再按暂停")
+            return
+        self._media_key()
+        if before is None:
+            return
+        if self._sounding(0.8) is False:
+            return
+        log.info("媒体键没让网易云停下（可能被别的 App 接走了），改点网易云菜单里的“暂停”")
+        if self._menu_pause() and self._sounding(0.8) is False:
+            return
+        log.info("还是没停下：先把网易云静音，下次放歌时再恢复")
+        self._keep_muted = True
+        self.ext_set_gain(0.0)
 
     def ext_set_gain(self, gain: float):
         self.ext_gain = gain
@@ -203,6 +260,8 @@ class MacBackend:
             self.ext_tap.set(gain)
 
     def ext_restore(self):
+        if self._keep_muted and self._check(self.ext_tap):
+            return                  # 没暂停成功：保持静音（不然一放开 tap 声音就回来了）
         if self.ext_tap:
             self.ext_tap.close()
             self.ext_tap = None
@@ -215,5 +274,6 @@ class MacBackend:
         return []
 
     def shutdown(self):
+        self._keep_muted = False
         self.apply_duck(1.0, True)
         self.ext_restore()

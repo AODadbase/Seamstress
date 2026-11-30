@@ -83,3 +83,22 @@ def test_event_song_hands_back_to_phase_music(monkeypatch):
     eng.current.end_at = time.monotonic() - 1
     eng._tick(0.03, time.monotonic())
     assert eng.current.cfg.id == "rift" and not eng.current.stopping
+
+
+def test_remote_follow_and_leader_hook(monkeypatch):
+    eng, cfg, played = make(monkeypatch)
+    sent = []
+    eng.party = type("P", (), {"on_netease": lambda s, pb: sent.append(("play", pb.netease)),
+                               "on_stop": lambda s, pb: sent.append(("stop", None))})()
+    eng._cmd_play(cfg.moments["rift"])
+    assert sent and sent[-1][0] == "play"                 # 领队换歌会通知组队同步
+    eng._cmd_remote("baron", "song", "42", "x")
+    pb = eng.current
+    assert pb.remote and pb.netease == ("song", "42") and played[-1] == ("song", "42") and pb.end_at is None
+    n = len(played)
+    eng._cmd_remote("baron", "song", "42", "x")           # 同一首：不重复
+    pb.track_end = time.monotonic() - 1
+    eng._tick(0.03, time.monotonic())
+    assert len(played) == n                               # 跟随时不自己接下一首
+    eng._begin_stop(notify=False)
+    assert sent[-1][0] == "stop"

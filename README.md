@@ -110,7 +110,23 @@ All of these times can be changed under **Settings → Switching rules**.
 
 Picking songs per moment needs NetEase Cloud Music. With other players Seamstress still mutes the game music, fades in and out at the right moments and pauses at the end.
 
-When you quit Seamstress: if Seamstress opened the player, it closes it too; if the player was already open, it is only paused.
+When you quit Seamstress: if Seamstress opened the player, it closes it too; if the player was already open, it is only paused. When Seamstress opens NetEase (on Windows this includes NetEase sitting only in the tray), its window is minimized as soon as it appears.
+
+### Party sync
+
+If friends in your League party also run Seamstress, everyone hears the same song at the same moment.
+
+- When the party forms, Seamstress compares everyone's setup (scenes, playlists, player). If they match, it picks a leader automatically. If they differ, a window asks the party to pick **one person's setup**, and everyone plays by it. Click the **Party** chip in the header to change it later.
+- The leader's Seamstress picks songs as usual. When it switches or stops, everyone else switches or stops with it. If the leader leaves, the others go back to their own setup.
+- Following needs NetEase Cloud Music, because songs are matched by NetEase song ID. Friends on other players stay in the room but play their own music.
+
+Party sync goes through a tiny relay that you host for free on your own Cloudflare account. Only one person in the group needs to set it up:
+
+1. Install [Node.js](https://nodejs.org) (the Windows script installs it for you via winget) and make a free [Cloudflare](https://dash.cloudflare.com/sign-up) account.
+2. Run `relay/deploy_windows.bat` (Windows) or `relay/deploy_mac.command` (Mac). It opens a Cloudflare login page, then deploys and prints a URL like `https://seamstress-relay.<you>.workers.dev`.
+3. Paste that URL into **Settings → Party sync** and send it to your friends. They paste it in the same place.
+
+The relay only sees a hash of the party ID, a random per-launch ID, your in-game name and NetEase song IDs. It stores nothing once the room is empty. The free Cloudflare plan is far more than a party needs. If `workers.dev` is blocked where you are, attach your own domain to the Worker in the Cloudflare dashboard.
 
 ### Automatic updates
 
@@ -174,6 +190,7 @@ Open **⚙ Settings** at the bottom of the window.
 | Switching rules | Minimum play time, how long to wait for a cut point after an event or a phase change, whether to switch on the beat |
 | Sound | Game volume fade-out / fade-in times, local music volume, whether to turn off League's own music |
 | Scenes | Turn each moment on or off (switched-off moments show as dark red cards), who triggers it (either team / my team / enemy / me), and the game volume while it plays |
+| Party sync | Turn it on or off, and the relay URL |
 | Updates | Automatic update check, **Check now** |
 | Advanced | League install folder (only needed if it isn't found automatically), **Debug mode** (shows the log and diagnostics in the bottom bar), open the raw config file |
 

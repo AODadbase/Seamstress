@@ -44,6 +44,7 @@ class Director:
         self.event_base: str | None = None  # 当前事件歌开始时的底色
         self.last_fired: dict[str, float] = {}
         self.manual_stop = False
+        self.following = False          # 组队同步：跟随领队时自己不选歌
         self._halt = threading.Event()
 
     # ---------- 后台循环 ----------
@@ -83,7 +84,7 @@ class Director:
         with self.lock:
             g = self.cfg.general
             now = self.clock()
-            if self.manual_stop or self.engine.busy:
+            if self.manual_stop or self.following or self.engine.busy:
                 return
             cur = self.engine.current_id
             max_delay = float(g.get("event_max_delay", 8))
@@ -224,7 +225,7 @@ class Director:
     def resume_moment(self):
         """事件歌放完时要回到的“底色”场景（没有就返回 None，音乐正常结束）。"""
         with self.lock:
-            if self.manual_stop:
+            if self.manual_stop or self.following:
                 return None
             base = self.base_scene()
             return self.cfg.moments[base] if self._enabled(base) else None

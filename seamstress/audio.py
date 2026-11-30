@@ -82,6 +82,7 @@ class Playback:
     label: str = ""
     last_sound: float = 0.0                  # 最近一次听到网易云出声的时间（检测放不了的歌）
     skips: int = 0
+    remote: bool = False                     # 组队同步：跟着领队放的（不自己换下一首）
 
 
 class AudioEngine(threading.Thread):
@@ -107,6 +108,7 @@ class AudioEngine(threading.Thread):
         self.waiting: tuple | None = None   # (moment, deadline, drop_on_timeout)：等小节开头再切
         self.last_cut_info = ""
         self.level = 0.0
+        self.party = None                   # 由 App 设置：组队同步（领队换歌时通知它）
 
     # ---------- 对外接口（任意线程） ----------
     def play(self, m: MomentConfig, at_cut: bool = False, deadline: float | None = None,
@@ -114,6 +116,10 @@ class AudioEngine(threading.Thread):
         """at_cut=True：等到正在放的音乐的小节开头（或停顿处）再切换；
         到 deadline 还没等到：drop_on_timeout 为真就放弃，否则直接切。"""
         self.q.put(("play", (m, at_cut, deadline, drop_on_timeout)))
+
+    def play_remote(self, scene: str, kind: str, nid: str, label: str = ""):
+        """组队同步：跟着领队放这首（只在用网易云时有效）。"""
+        self.q.put(("remote", (scene, kind, nid, label)))
 
     def stop_music(self, notify: bool = False):
         self.q.put(("stop", notify))
@@ -164,6 +170,9 @@ class AudioEngine(threading.Thread):
                         else:
                             self.waiting = None
                             self._cmd_play(m)
+                    elif cmd == "remote":
+                        self.waiting = None
+                        self._cmd_remote(*arg)
                     elif cmd == "stop":
                         if self.waiting:
                             log.info("♪ 取消等待【%s】（停止播放）", self.waiting[0].name)
@@ -248,6 +257,30 @@ class AudioEngine(threading.Thread):
             self.pending = pb
             self.music.set(0.0, SWITCH_MS)
 
+    def _cmd_remote(self, scene: str, kind: str, nid: str, label: str):
+        if not self._use_netease():
+            return
+        cur = self.current
+        if cur and not cur.stopping and cur.netease == (kind, nid) and not self.pending:
+            return                          # 已经在放这首
+        moms = self.cfg.moments
+        m = moms.get(scene) or moms.get("lobby") or next(iter(moms.values()))
+        pb = Playback(cfg=m, external=True, remote=True, netease=(kind, nid),
+                      label=label or (self.library.name(nid) if self.library is not None and kind == "song" else nid))
+        self.duck.set(m.game_volume, self.cfg.general["fade_out_ms"])
+        self.pending = None
+        self._start(pb)
+        pb.end_at = None                    # 什么时候换歌由领队决定
+
+    def _notify_party(self, fn: str, pb: Playback):
+        party = self.party
+        if party is None:
+            return
+        try:
+            getattr(party, fn)(pb)
+        except Exception:
+            log.exception("组队同步回调出错")
+
     def _make_playback(self, m: MomentConfig) -> Playback:
         pb = Playback(cfg=m)
         path = self.cfg.resolve_path(m.music)
@@ -296,6 +329,7 @@ class AudioEngine(threading.Thread):
         from . import netease
         self._arm_track_end(pb)
         netease.play(*pb.netease)
+        self._notify_party("on_netease", pb)
 
     def _next_song(self, pb: Playback):
         """歌单场景：这首放完了，接着放同一个场景里的下一首（网易云直接切歌，不淡出）。"""
@@ -327,7 +361,7 @@ class AudioEngine(threading.Thread):
 
     def _check_silence(self, pb: Playback, now: float):
         """网易云收到链接后一直没出声：多半是这首在你的地区放不了（版权）或需要会员。换一首，别干等。"""
-        if not (self.levels_ok and pb.external and pb.netease and not pb.stopping and not self.pending):
+        if not (self.levels_ok and pb.external and pb.netease and not pb.stopping and not self.pending) or pb.remote:
             return
         if now - max(pb.last_sound, pb.started_at) < SILENCE_SKIP_SECS:
             return
@@ -408,6 +442,7 @@ class AudioEngine(threading.Thread):
         self.music.set(0.0, g["fade_in_ms"] if self._fade() else 0)
         self.duck.set(1.0, g["fade_in_ms"])
         log.info("■ %s 结束，恢复游戏声音", self.current.cfg.name)
+        self._notify_party("on_stop", self.current)
 
     # ---------- 外部播放器 ----------
     def _start_external(self, pb: Playback):
@@ -507,7 +542,7 @@ class AudioEngine(threading.Thread):
             self._start(self.pending)
             return
 
-        if pb.cfg.phase and pb.netease and pb.netease[0] == "song" and pb.track_end \
+        if pb.cfg.phase and pb.netease and pb.netease[0] == "song" and pb.track_end and not pb.remote \
                 and now >= pb.track_end - 0.3 and not pb.stopping and not self.pending:
             self._next_song(pb)
 

@@ -55,12 +55,16 @@ DEFAULT_GENERAL = {
     "player_confirmed": False,    # 第一次打开时选好并试播成功后为 True
     "auto_update": True,          # 启动时检查 GitHub 上有没有新版本
     "language": "",               # zh / en；空 = 第一次打开时询问
+    # ---- 组队同步 ----
+    "party_sync": True,           # 同一个 party 里都开着 Seamstress 时一起放同一首歌（需要填中转地址）
+    "party_relay": "",            # 你部署的中转地址，例如 https://seamstress-relay.xxx.workers.dev
 }
 
 # 设置页面里可以改的项目
 SETTINGS_GENERAL_KEYS = ("fade_out_ms", "fade_in_ms", "music_volume", "min_play_seconds", "event_max_delay",
                          "phase_cut_max_wait", "beat_sync", "mute_game_music", "player", "player_confirmed",
-                         "auto_update", "league_path", "language", "music_fade", "rules_v", "debug_mode")
+                         "auto_update", "league_path", "language", "music_fade", "rules_v", "debug_mode",
+                         "party_sync", "party_relay")
 SETTINGS_MOMENT_KEYS = ("enabled", "team", "game_volume", "cooldown")
 
 DEFAULT_MOMENT = {

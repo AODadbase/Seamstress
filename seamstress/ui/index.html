@@ -54,6 +54,13 @@ header::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;
   border:1px solid var(--line);background:rgba(255,255,255,.03);color:var(--muted);transition:.3s}
 .dot{width:7px;height:7px;border-radius:50%;background:#3a4356}
 .chip.on{color:var(--text);border-color:rgba(61,220,151,.35);background:rgba(61,220,151,.07)}
+.chip.party{display:none;cursor:pointer;font:inherit;font-size:12px}
+.chip.party.show{display:flex}
+.chip.party.warn{color:#FFD9A0;border-color:rgba(255,190,90,.4);background:rgba(255,190,90,.08)}
+.chip.party.warn .dot{background:#FFBE5A}
+.prow{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);margin-top:8px}
+.prow .nm{flex:1;min-width:0}.prow .nm b{display:block}.prow .nm small{color:var(--muted)}
+.prow.lead{border-color:rgba(232,199,122,.6);background:rgba(232,199,122,.07)}
 .chip.on .dot{background:#3DDC97;box-shadow:0 0 10px #3DDC97;animation:pulse 1.6s infinite}
 @keyframes pulse{50%{opacity:.4}}
 .np{margin-left:auto;display:flex;align-items:center;gap:14px;padding:8px 10px 8px 14px;min-width:360px;border-radius:12px;position:relative;
@@ -441,6 +448,7 @@ header{gap:16px}
     <div class="chip" id="c-lcu"><span class="dot"></span><span data-i18n="chip_client"></span></div>
     <div class="chip" id="c-phase"><span class="dot"></span><span id="phase"></span></div>
     <div class="chip" id="c-game"><span class="dot"></span><span data-i18n="chip_game"></span></div>
+    <button class="chip party" id="c-party" onclick="openParty()"><span class="dot"></span><span id="party-l"></span></button>
   </div>
   <div class="np" id="np">
     <canvas id="npwave" width="240" height="72"></canvas>
@@ -543,6 +551,14 @@ header{gap:16px}
       <button class="btn ghost" onclick="closeSettings()" data-i18n="cancel"></button>
       <button class="btn fill" onclick="saveSettings()" data-i18n="save"></button>
     </div>
+  </div>
+</div>
+
+<!-- 组队同步 -->
+<div class="modal" id="party" onclick="if(event.target===this)closeParty()">
+  <div class="box" style="width:min(560px,92vw)">
+    <div class="hd"><b data-i18n="party_title"></b><button class="btn ghost" onclick="closeParty()">✕</button></div>
+    <div class="bd"><p class="small" id="party-desc"></p><div id="party-list"></div></div>
   </div>
 </div>
 
@@ -1002,7 +1018,7 @@ async function resetAll() {
 }
 
 // ---------- 设置 ----------
-const SECS = ['general', 'player', 'rules', 'sound', 'scenes', 'update', 'adv'];
+const SECS = ['general', 'player', 'rules', 'sound', 'scenes', 'party', 'update', 'adv'];
 let draft = null, curSec = 'general';
 const TEAM_OPTS = {first_blood: ['any', 'ally', 'enemy', 'involved', 'self'], pentakill: ['any', 'ally', 'enemy', 'self'],
   dragon: ['any', 'ally', 'enemy'], voidgrubs: ['any', 'ally', 'enemy'], baron: ['any', 'ally', 'enemy'], elder_dragon: ['any', 'ally', 'enemy']};
@@ -1066,6 +1082,13 @@ function renderSettings() {
       }
     }
     sec.append(tb);
+  } else if (curSec === 'party') {
+    row(t('party_sync'), chk('party_sync'));
+    const i = el('input', 'field'); i.value = g.party_relay || ''; i.placeholder = t('party_relay_ph'); i.style.flex = '2';
+    i.onchange = () => g.party_relay = i.value.trim();
+    row(t('party_relay'), i);
+    sec.append(el('div', 'small', t('party_hint')));
+    sec.append(el('div', 'small', t('party_status', {x: partyText(PARTY)})));
   } else if (curSec === 'update') {
     row(t('auto_update'), chk('auto_update'));
     const b = el('button', 'btn', t('check_now')); const res = el('div', 'small');
@@ -1273,6 +1296,7 @@ async function poll() {
       if (!s.sync.active && s.sync.seq && s.sync.seq !== syncSeen && (was || syncSeen)) { syncSeen = s.sync.seq; onSyncDone(s.sync); }
       else if (!s.sync.active) syncSeen = s.sync.seq;
     }
+    PARTY = s.party || null; renderParty();
     if (s.logs.length) {
       const log = $('#log');
       for (const l of s.logs) log.append(el('div', null, l));
@@ -1288,6 +1312,7 @@ document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if ($('#settings').classList.contains('on')) closeSettings();
   else if ($('#diag').classList.contains('on')) $('#diag').classList.remove('on');
+  else if ($('#party').classList.contains('on')) closeParty();
   else closeDrawer();
 });
 function applyDebug() {
@@ -1295,6 +1320,45 @@ function applyDebug() {
   document.body.classList.toggle('debug', dbg);
   if (!dbg && logOpen) { logOpen = false; toggleLog(true); }
 }
+// ---------- 组队同步 ----------
+let PARTY = null, partyAsked = '';
+function partyText(p) {
+  if (!p || !p.enabled) return t('party_off');
+  if (p.error && !p.connected) return t('party_err') + ' (' + p.error + ')';
+  return {off: t('party_off'), solo: t('party_solo'), leader: t('party_leader'), choose: t('party_choose'),
+          unsupported: t('party_unsupported'), follower: t('party_follow', {n: p.leader_name || '?'})}[p.role] || p.role;
+}
+function renderParty() {
+  const p = PARTY, c = $('#c-party');
+  const show = !!(p && p.enabled && (p.connected || p.error));
+  c.classList.toggle('show', show);
+  if (!show) { if ($('#party').classList.contains('on')) closeParty(); return; }
+  c.classList.toggle('on', p.role === 'leader' || p.role === 'follower');
+  c.classList.toggle('warn', p.role === 'choose' || p.role === 'unsupported' || (!!p.error && !p.connected));
+  $('#party-l').textContent = t('party_chip') + ' · ' + partyText(p);
+  // 设置不一样、还没选：自动弹出来让大家选（同一批人只弹一次）
+  const key = p.peers.map(x => x.id).sort().join(',');
+  if (p.role === 'choose' && !p.same && partyAsked !== key) { partyAsked = key; openParty(); }
+  if ($('#party').classList.contains('on')) drawParty();
+}
+function drawParty() {
+  const p = PARTY; if (!p) return;
+  $('#party-desc').textContent = p.role === 'choose' ? t('party_desc_choose') : t('party_desc');
+  const list = $('#party-list'); list.innerHTML = '';
+  for (const x of p.peers) {
+    const r = el('div', 'prow' + (x.id === p.leader ? ' lead' : ''));
+    const nm = el('div', 'nm'); nm.append(el('b', null, x.name + (x.me ? ' (' + t('party_me') + ')' : '')));
+    nm.append(el('small', null, [x.id === p.leader ? t('party_is_leader') : '', x.me ? '' : (x.same ? t('party_same') : t('party_diff')),
+      playerName(x.player || 'netease')].filter(Boolean).join(' · ')));
+    r.append(nm);
+    if (x.player && x.player !== 'netease') r.append(el('span', 'small', t('party_need_netease')));
+    else if (x.id !== p.leader) { const b = el('button', 'btn fill', t('party_use')); b.style.setProperty('--c', '#E8C77A');
+      b.onclick = async () => { b.disabled = true; await api('party_choose', {id: x.id}).catch(() => {}); }; r.append(b); }
+    list.append(r);
+  }
+}
+function openParty() { if (!PARTY || !PARTY.enabled) { openSettings('party'); return; } drawParty(); $('#party').classList.add('on'); }
+function closeParty() { $('#party').classList.remove('on'); }
 // ---------- 无边框窗口 ----------
 function winCtl(a) { api('win', {action: a}).catch(() => {}); }
 function setupWindow() {

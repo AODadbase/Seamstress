@@ -255,17 +255,29 @@ def quit_player() -> None:
             subprocess.run(["osascript", "-e", 'tell application "NeteaseMusic" to quit'], timeout=5)
             return
         import psutil
-        procs = [p for p in psutil.process_iter(["name"]) if (p.info.get("name") or "").lower() == "cloudmusic.exe"]
-        for p in procs:
+
+        def procs():
+            return [p for p in psutil.process_iter(["name"])
+                    if (p.info.get("name") or "").lower().startswith("cloudmusic")]
+        ps = procs()
+        log.info("正在关闭网易云（%d 个进程）…", len(ps))
+        for p in ps:
             try:
                 p.terminate()
-            except Exception:
-                pass
-        gone, alive = psutil.wait_procs(procs, timeout=2)
-        if alive:
-            subprocess.run(["taskkill", "/F", "/T", "/IM", "cloudmusic.exe"], capture_output=True, timeout=5,
-                           creationflags=0x08000000)   # CREATE_NO_WINDOW
-        log.info("已关闭由 Seamstress 打开的网易云音乐（%d 个进程）", len(procs))
+            except Exception as e:
+                log.info("结束进程 %s 失败：%s", p.pid, e)
+        gone, alive = psutil.wait_procs(ps, timeout=2.5)
+        if alive or procs():
+            log.info("还有 %d 个网易云进程没退出，用 taskkill 强制结束", len(procs()))
+            r = subprocess.run(["taskkill", "/F", "/T", "/IM", "cloudmusic.exe"], capture_output=True, timeout=8,
+                               creationflags=0x08000000)   # CREATE_NO_WINDOW
+            log.info("taskkill 返回 %s", r.returncode)
+            time.sleep(0.5)
+        left = procs()
+        if left:
+            log.warning("网易云还有 %d 个进程没关掉（可能权限不够）", len(left))
+        else:
+            log.info("已关闭由 Seamstress 打开的网易云音乐")
     except Exception as e:
         log.warning("关闭网易云失败：%s", e)
 
@@ -276,11 +288,17 @@ _PLAY_LOCK = _threading.Lock()
 
 def play(kind: str, id_: str) -> None:
     global launched_by_us
-    fresh = not is_running()
-    if fresh:
-        launched_by_us = True          # 网易云现在没开：这次是 Seamstress 把它打开的，退出时一起关
-    elif launched_by_us is None:
+    running = is_running()
+    # Windows 上网易云关掉窗口后常常还留在托盘里（进程还在）：这时它的窗口是 Seamstress 叫出来的，也算我们打开的
+    shown = running and (sys.platform != "win32" or _netease_window_visible())
+    fresh = not shown
+    if fresh and launched_by_us is not True:
+        launched_by_us = True          # 网易云现在没开（或只在托盘里）：这次是 Seamstress 把它打开的，退出时一起关
+        log.info("网易云%s：由 Seamstress 打开，会最小化，退出时一起关掉", "只在托盘里" if running else "没在运行")
+    elif not fresh and launched_by_us is None:
         launched_by_us = False         # 第一次换歌时网易云本来就开着：退出时只暂停
+        log.info("网易云本来就开着：退出时只暂停，不关掉它")
+    fresh = fresh and launched_by_us is True
     url = orpheus_url(kind, id_)
     log.info("让网易云客户端播放%s %s", TYPE_NAMES.get(kind, kind), id_)
     try:
@@ -366,38 +384,66 @@ def _force_foreground(hwnd) -> None:
             u.AttachThreadInput(me, fg_thread, False)
 
 
-def _minimize_when_shown(prev) -> None:
-    """网易云是 Seamstress 刚打开的：等它的主窗口出现，最小化一次，焦点还给原来的窗口。只做这一次。"""
+def _netease_windows(include_iconic: bool = False) -> list:
+    """网易云（cloudmusic.exe）当前可见、有标题的顶层窗口。"""
     import ctypes
-    import time
     from ctypes import wintypes
     u = _user32()
     PROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-    deadline = time.monotonic() + 30
+    try:
+        import psutil
+        pids = {p.pid for p in psutil.process_iter(["name"]) if (p.info.get("name") or "").lower() == "cloudmusic.exe"}
+    except Exception:
+        return []
+    found = []
+
+    def cb(hwnd, _):
+        pid = wintypes.DWORD()
+        u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if pid.value in pids and u.IsWindowVisible(hwnd) and (include_iconic or not u.IsIconic(hwnd)) \
+                and u.GetWindowTextLengthW(hwnd) > 0:
+            found.append(hwnd)
+        return True
+    cbf = PROC(cb)
+    u.EnumWindows(cbf, 0)
+    return found
+
+
+def _netease_window_visible() -> bool:
+    try:
+        return bool(_netease_windows(include_iconic=True))
+    except Exception:
+        return True                     # 判断不了：按“本来就开着”处理，不去关用户的网易云
+
+
+def _minimize_when_shown(prev) -> None:
+    """网易云是 Seamstress 刚打开的：等它的窗口出现就最小化，焦点还给原来的窗口。
+    网易云启动时可能先出一个启动画面、再出主窗口，所以最小化后再盯 5 秒，把后出来的窗口也最小化。"""
+    import time
+    u = _user32()
+    start = time.monotonic()
+    deadline = start + 25
+    done_at = None
+    count = 0
     while time.monotonic() < deadline:
         time.sleep(0.15)
         try:
-            import psutil
-            pids = {p.pid for p in psutil.process_iter(["name"]) if (p.info.get("name") or "").lower() == "cloudmusic.exe"}
-        except Exception:
+            found = _netease_windows()
+        except Exception as e:
+            log.info("找网易云窗口失败：%s", e)
             return
-        found = []
-
-        def cb(hwnd, _):
-            pid = wintypes.DWORD()
-            u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-            if pid.value in pids and u.IsWindowVisible(hwnd) and not u.IsIconic(hwnd) \
-                    and u.GetWindowTextLengthW(hwnd) > 0:
-                found.append(hwnd)
-            return True
-        u.EnumWindows(PROC(cb), 0)
         if found:
             for h in found:
                 u.ShowWindow(h, 6)            # SW_MINIMIZE
+            count += len(found)
             if prev and _window_process_name(prev) not in _STEALERS:
                 _force_foreground(prev)
-            log.info("网易云是 Seamstress 打开的，已最小化")
-            return
+            log.info("网易云是 Seamstress 打开的：已最小化 %d 个窗口（%.1f 秒）", len(found), time.monotonic() - start)
+            if done_at is None:
+                done_at = time.monotonic()
+                deadline = min(deadline, done_at + 5)
+    if not count:
+        log.info("25 秒内没等到网易云的窗口出现，不再最小化")
 
 
 def _play_windows_background(url: str, fresh: bool = False) -> None:
