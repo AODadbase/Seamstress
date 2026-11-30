@@ -28,7 +28,7 @@ from .riot import Watcher
 log = logging.getLogger("seamstress")
 
 APP_NAME = "Seamstress"
-APP_VERSION = "1.0.19"
+APP_VERSION = "1.0.20"
 PORT = 47231          # 固定端口：用来防止重复打开，也让 Pengu 插件能检测到程序是否在运行
 
 GROUPS = [   # 组名是界面翻译用的 key
@@ -459,6 +459,8 @@ class App:
                 log.info("[诊断] %s", l)
             return lines
         if name == "quit":
+            if self.quit_event.is_set():
+                return True             # 已经在退出了：别再关一次窗口
             self.quit_event.set()
             proc = getattr(self, "app_proc", None)
             if proc is not None and proc.poll() is None:
@@ -663,6 +665,8 @@ class App:
                         self.browser_mode = True
                         self.open_app_window()
                 threading.Thread(target=_watchdog, daemon=True).start()
+                if sys.platform == "win32":
+                    harden_winforms_close()
                 webview.start()
                 try:
                     log.info("窗口组件：%s", getattr(webview, "renderer", "?") or "?")
@@ -688,6 +692,56 @@ class App:
             pass
         finally:
             self.shutdown()
+
+
+def harden_winforms_close():
+    """Windows：关窗口时别弹 .NET “未经处理的异常”对话框。
+
+    pywebview 的关闭回调有时会跑两次（比如点了“退出”后窗口又收到一次关闭），
+    第二次 del BrowserView.instances['master'] 就抛 KeyError('master')，.NET 会弹框。
+    这里让关闭回调只执行一次、出错也吞掉，并把 WinForms 里其余没处理的异常记到日志里。"""
+    try:
+        from webview.platforms import winforms as wf
+    except Exception as e:
+        log.debug("winforms 不可用：%s", e)
+        return
+    try:
+        class _Instances(dict):
+            def __delitem__(self, k):
+                self.pop(k, None)
+        if not isinstance(wf.BrowserView.instances, _Instances):
+            wf.BrowserView.instances = _Instances(wf.BrowserView.instances)
+    except Exception as e:
+        log.debug("替换 instances 失败：%s", e)
+    try:
+        form = wf.BrowserView.BrowserForm
+        orig = form.on_close
+        if not getattr(orig, "_seam_safe", False):
+            def on_close(self, *a):
+                if getattr(self, "_seam_closed", False):
+                    return
+                try:
+                    self._seam_closed = True
+                except Exception:
+                    pass
+                try:
+                    orig(self, *a)
+                except Exception:
+                    log.debug("关闭窗口时出错（已忽略）", exc_info=True)
+            on_close._seam_safe = True
+            form.on_close = on_close
+    except Exception as e:
+        log.debug("包装 on_close 失败：%s", e)
+    try:
+        from System.Windows.Forms import Application, UnhandledExceptionMode
+        from System.Threading import ThreadExceptionEventHandler
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException)
+
+        def _on_err(sender, e):
+            log.warning("窗口组件出错（已忽略）：%s", getattr(e, "Exception", e))
+        Application.ThreadException += ThreadExceptionEventHandler(_on_err)
+    except Exception as e:
+        log.debug("设置 WinForms 异常处理失败：%s", e)
 
 
 def already_running() -> bool:
