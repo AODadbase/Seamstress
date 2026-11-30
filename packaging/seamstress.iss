@@ -15,7 +15,7 @@ SolidCompression=yes
 WizardStyle=modern
 
 [Tasks]
-Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
+Name: "desktopicon"; Description: "Create a desktop shortcut"
 
 [Files]
 Source: "..\..\dist\Seamstress\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion

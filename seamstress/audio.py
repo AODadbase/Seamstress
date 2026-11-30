@@ -145,7 +145,7 @@ class AudioEngine(threading.Thread):
                     if cmd == "play":
                         m, at_cut, deadline, drop = arg
                         if at_cut and self.current and not self.current.stopping \
-                                and self.cfg.general.get("beat_sync", True):
+                                and self.cfg.general.get("beat_sync", True) and not self._would_continue(m):
                             self.waiting = (m, deadline or time.monotonic() + 10, drop)
                         else:
                             self.waiting = None
@@ -167,12 +167,35 @@ class AudioEngine(threading.Thread):
             time.sleep(TICK)
 
     # ---------- 播放控制 ----------
+    def _would_continue(self, m: MomentConfig) -> bool:
+        """新场景的歌单里正好有当前这首？是的话不用等切换点。"""
+        cur = self.current
+        if not (cur and cur.external and cur.netease and m.netease_id
+                and (m.netease_type, m.netease_id) != cur.netease):
+            return False
+        from . import netease
+        last_song = cur.netease[1] if cur.netease[0] == "song" else None
+        return bool(netease.now_playing_in(m.netease_type, m.netease_id, last_song))
+
     def _cmd_play(self, m: MomentConfig):
         g = self.cfg.general
         if self.current and not self.current.stopping and self.current.cfg.id == m.id and not self.pending:
             return
         pb = self._make_playback(m)
         self.duck.set(m.game_volume, g["fade_out_ms"])
+        cur = self.current
+        if cur and not cur.stopping and cur.external and cur.netease and pb.netease and pb.netease != cur.netease:
+            from . import netease
+            last_song = cur.netease[1] if cur.netease[0] == "song" else None
+            same = netease.now_playing_in(pb.netease[0], pb.netease[1], last_song)
+            if same:
+                # 正在放的这首就在新场景的歌单里：不换歌，接着放
+                pb.started_external = cur.started_external
+                pb.started_at = time.monotonic()
+                self.current, self.pending, self.waiting = pb, None, None
+                self.music.set(1.0, g["fade_out_ms"])
+                log.info("▶ %s：当前歌曲「%s」就在这个场景的歌单里，继续播放", m.name, same)
+                return
         if self.current is None:
             self._start(pb)
         else:
@@ -282,9 +305,12 @@ class AudioEngine(threading.Thread):
         self.backend.apply_duck(self.duck.value, settled)
 
     def _hard_restore(self):
+        from . import netease
         self._stop_local()
-        if self.current and self.current.external and self.current.started_external:
-            self.backend.ext_pause()
+        if netease.launched_by_us and netease.is_running():
+            netease.quit_player()          # 网易云是我们打开的：一起关掉
+        elif self.current and self.current.external and self.current.started_external:
+            self.backend.ext_pause()       # 本来就开着：只暂停
             time.sleep(0.3)
         self.backend.shutdown()
 

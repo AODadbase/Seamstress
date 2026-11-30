@@ -11,6 +11,7 @@ import logging
 import os
 import re
 import subprocess
+import time
 import sys
 
 log = logging.getLogger(__name__)
@@ -99,12 +100,146 @@ def song_duration(id_: str) -> int:
         return 0
 
 
+# ---------- “当前这首在不在新歌单里” ----------
+_TRACKS: dict = {}          # (kind, id) -> (取到的时间, [(song_id, 歌名, [歌手])])
+_TRACKS_TTL = 1800
+
+
+def tracks_of(kind: str, id_: str) -> list:
+    """歌单 / 专辑 / 单曲里的歌：[(song_id, 歌名, [歌手…])]，缓存半小时。"""
+    key = (kind, str(id_))
+    hit = _TRACKS.get(key)
+    if hit and time.time() - hit[0] < _TRACKS_TTL:
+        return hit[1]
+    out = []
+    try:
+        import requests
+        if kind == "playlist":
+            d = requests.get("https://music.163.com/api/v6/playlist/detail",
+                             params={"id": id_, "n": 1000}, headers=_H, timeout=6).json()
+            pl = d.get("playlist") or {}
+            names = {t["id"]: t for t in pl.get("tracks") or []}
+            ids = [t["id"] for t in pl.get("trackIds") or []] or list(names)
+            missing = [i for i in ids if i not in names]
+            for i in range(0, len(missing), 300):      # tracks 只带前一部分，剩下的补查
+                chunk = missing[i:i + 300]
+                dd = requests.get("https://music.163.com/api/song/detail",
+                                  params={"ids": json.dumps(chunk)}, headers=_H, timeout=8).json()
+                for t in dd.get("songs") or []:
+                    names[t["id"]] = t
+            for i in ids:
+                t = names.get(i) or {}
+                out.append((str(i), t.get("name", ""), [a.get("name", "") for a in (t.get("ar") or t.get("artists") or [])]))
+        elif kind == "album":
+            d = requests.get(f"https://music.163.com/api/album/{id_}", headers=_H, timeout=6).json()
+            for t in (d.get("album") or {}).get("songs") or d.get("songs") or []:
+                out.append((str(t["id"]), t.get("name", ""), [a.get("name", "") for a in t.get("artists") or t.get("ar") or []]))
+        else:
+            d = requests.get("https://music.163.com/api/song/detail",
+                             params={"ids": f"[{id_}]"}, headers=_H, timeout=6).json()
+            for t in d.get("songs") or []:
+                out.append((str(t["id"]), t.get("name", ""), [a.get("name", "") for a in t.get("artists") or t.get("ar") or []]))
+    except Exception as e:
+        log.debug("读取歌单曲目失败：%s", e)
+        return hit[1] if hit else []
+    _TRACKS[key] = (time.time(), out)
+    return out
+
+
+def _norm(t: str) -> str:
+    return "".join(t.lower().split())
+
+
+def now_playing_title() -> str | None:
+    """网易云当前在放的歌（窗口标题“歌名 - 歌手”）。拿不到返回 None。"""
+    if sys.platform != "win32":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+        import psutil
+        pids = {p.pid for p in psutil.process_iter(["name"]) if (p.info.get("name") or "").lower() == "cloudmusic.exe"}
+        if not pids:
+            return None
+        u = _user32()
+        titles = []
+        PROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+        def cb(hwnd, _):
+            pid = wintypes.DWORD()
+            u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            if pid.value in pids:
+                n = ctypes.windll.user32.GetWindowTextLengthW(hwnd)
+                if n:
+                    buf = ctypes.create_unicode_buffer(n + 1)
+                    ctypes.windll.user32.GetWindowTextW(hwnd, buf, n + 1)
+                    if " - " in buf.value:
+                        titles.append(buf.value)
+            return True
+        ctypes.windll.user32.EnumWindows(PROC(cb), 0)
+        return titles[0] if titles else None
+    except Exception as e:
+        log.debug("读取网易云窗口标题失败：%s", e)
+        return None
+
+
+def now_playing_in(kind: str, id_: str, last_song: str | None = None) -> str | None:
+    """当前在放的歌如果在 (kind, id_) 里，返回歌名；否则 None。
+    last_song：上一次让网易云放的单曲 id（拿不到窗口标题时用它判断）。"""
+    tracks = tracks_of(kind, id_)
+    if not tracks:
+        return None
+    title = now_playing_title()
+    if title:
+        nt = _norm(title)
+        for sid, name, artists in tracks:
+            if name and (nt == _norm(f"{name} - {'/'.join(artists)}") or nt.startswith(_norm(name) + "-")):
+                return name
+        return None
+    if last_song:
+        for sid, name, _ in tracks:
+            if sid == str(last_song):
+                return name or sid
+    return None
+
+
 def orpheus_url(kind: str, id_: str) -> str:
     payload = json.dumps({"type": kind, "id": str(id_), "cmd": "play"}, separators=(",", ":"))
     return "orpheus://" + base64.b64encode(payload.encode()).decode()
 
 
+PLAYER_PROCS = ("cloudmusic.exe", "neteasemusic")
+launched_by_us = None      # None：还没打开过；True：网易云是 Seamstress 打开的；False：本来就开着
+
+
+def is_running() -> bool:
+    try:
+        import psutil
+        return any((p.info.get("name") or "").lower() in PLAYER_PROCS for p in psutil.process_iter(["name"]))
+    except Exception:
+        return False
+
+
+def quit_player() -> None:
+    """关掉网易云（只在它是 Seamstress 打开的时候调用）。"""
+    try:
+        if sys.platform == "darwin":
+            subprocess.run(["osascript", "-e", 'tell application "NeteaseMusic" to quit'], timeout=5)
+            return
+        import psutil
+        procs = [p for p in psutil.process_iter(["name"]) if (p.info.get("name") or "").lower() == "cloudmusic.exe"]
+        for p in procs:
+            p.terminate()
+        psutil.wait_procs(procs, timeout=3)
+        log.info("已关闭由 Seamstress 打开的网易云音乐")
+    except Exception as e:
+        log.debug("关闭网易云失败：%s", e)
+
+
 def play(kind: str, id_: str) -> None:
+    global launched_by_us
+    if launched_by_us is None:
+        launched_by_us = not is_running()
     url = orpheus_url(kind, id_)
     log.info("让网易云客户端播放%s %s", TYPE_NAMES.get(kind, kind), id_)
     try:

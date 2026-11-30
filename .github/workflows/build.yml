@@ -37,6 +37,7 @@ jobs:
           if (-not $iscc) { choco install innosetup -y --no-progress; $iscc = Get-Item "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" }
           & $iscc.FullName /Q source\packaging\seamstress.iss
           Compress-Archive -Path dist\Seamstress\* -DestinationPath dist\Seamstress-Windows-portable.zip
+          Compress-Archive -Path source\pengu-plugin\seamstress -DestinationPath dist\Seamstress-Pengu-Plugin.zip
           Get-ChildItem dist
       - uses: actions/upload-artifact@v4
         with:
@@ -44,6 +45,7 @@ jobs:
           path: |
             dist/Seamstress-Setup.exe
             dist/Seamstress-Windows-portable.zip
+            dist/Seamstress-Pengu-Plugin.zip
 
   mac:
     runs-on: macos-latest
@@ -99,8 +101,9 @@ jobs:
           target_commitish: ${{ github.sha }}
           make_latest: true
           body: |
-            下载：Windows 用 Seamstress-Setup.exe，Mac 用 Seamstress.dmg。
+            下载：Windows 用 Seamstress-Setup.exe，Mac 用 Seamstress.dmg。可选的 Pengu 自动启动插件：Seamstress-Pengu-Plugin.zip（使用前请看 README 里的风险提示）。
           files: |
             out/Seamstress-Windows/Seamstress-Setup.exe
             out/Seamstress-Windows/Seamstress-Windows-portable.zip
+            out/Seamstress-Windows/Seamstress-Pengu-Plugin.zip
             out/Seamstress-Mac/Seamstress.dmg
