@@ -313,3 +313,43 @@ const I18N_EXTRA = {
        installing: '설치 중입니다. Seamstress가 다시 시작됩니다', wz_step: '{a} / {b} 단계', heard_q: '들리나요?'},
 };
 for (const k in I18N_EXTRA) Object.assign(I18N[k], I18N_EXTRA[k]);
+
+// v1.0.9 补充：同步进度、新手教程
+const I18N_109 = {
+  zh: {syncing_x: '正在同步「{x}」', syncing_bg: '正在同步歌单', sync_fetch: '正在获取歌单…', sync_n: '{a} / {b} 首',
+       sync_busy: '正在同步，请等这一次完成', sync_failed: '同步失败：请检查网络，或确认歌单是公开的',
+       tut_scenes_title: '这些时刻会自动换歌', tut_scenes_body: '每张卡片是一个时刻。之后点卡片就能给它选歌或歌单，点 ▶ 试听。不想要的时刻在下面点一下就能关掉，关掉的卡片会变成暗红色。',
+       tut_rules_title: '切歌规则', tut_rules_body: '这些规则让音乐有存在感但不吵。默认值适合大多数人，之后也可以在设置里改。',
+       rule_min_desc: '一首歌开始后至少放这么久，才会被别的时刻切走。', rule_event_desc: '事件发生后，在这段时间里等音乐的小节开头再切；等不到就这次不切。',
+       rule_phase_desc: '进大厅、BP、开局时最多等这么久找切换点，找不到也照样切。', rule_beat_desc: '实时分析节拍，在小节开头或停顿处切换，听起来更自然。',
+       skip_step: '跳过这一步', tut_off: '已关闭'},
+  en: {syncing_x: 'Syncing "{x}"', syncing_bg: 'Syncing playlists', sync_fetch: 'Fetching the playlist…', sync_n: '{a} / {b} songs',
+       sync_busy: 'A sync is already running; please wait for it to finish', sync_failed: 'Sync failed. Check your connection, or make sure the playlist is public.',
+       tut_scenes_title: 'These moments switch the music', tut_scenes_body: 'Each card is a moment. Later, click a card to pick its song or playlist, or ▶ to preview it. Click a moment below to turn it off; switched-off cards turn dark red.',
+       tut_rules_title: 'Switching rules', tut_rules_body: 'These rules keep the music noticeable without being noisy. The defaults suit most people, and you can change them in Settings later.',
+       rule_min_desc: 'A song plays at least this long before another moment can take over.', rule_event_desc: 'After an event, wait this long for a bar start; if none comes, skip this switch.',
+       rule_phase_desc: 'On lobby, champ select or game start, wait at most this long for a cut point, then switch anyway.', rule_beat_desc: 'Analyse the beat live and switch on a bar start or a pause, so it sounds natural.',
+       skip_step: 'Skip this step', tut_off: 'Off'},
+  es: {syncing_x: 'Sincronizando «{x}»', syncing_bg: 'Sincronizando listas', sync_fetch: 'Obteniendo la lista…', sync_n: '{a} / {b} canciones',
+       sync_busy: 'Ya hay una sincronización en curso; espera a que termine', sync_failed: 'Error al sincronizar. Revisa tu conexión o que la lista sea pública.',
+       tut_scenes_title: 'Estos momentos cambian la música', tut_scenes_body: 'Cada tarjeta es un momento. Luego, haz clic en una tarjeta para elegir su canción o lista, o en ▶ para escucharla. Haz clic abajo para desactivar un momento; las tarjetas desactivadas se ven en rojo oscuro.',
+       tut_rules_title: 'Reglas de cambio', tut_rules_body: 'Estas reglas hacen que la música se note sin molestar. Los valores por defecto sirven para casi todos y puedes cambiarlos luego en Ajustes.',
+       rule_min_desc: 'Una canción suena al menos este tiempo antes de que otro momento la reemplace.', rule_event_desc: 'Tras un evento, esperar este tiempo a un inicio de compás; si no llega, no se cambia.',
+       rule_phase_desc: 'En sala, selección o inicio de partida, esperar como mucho este tiempo y luego cambiar igualmente.', rule_beat_desc: 'Analizar el ritmo en directo y cambiar al inicio de un compás o en una pausa.',
+       skip_step: 'Omitir este paso', tut_off: 'Desactivado'},
+  ja: {syncing_x: '「{x}」を同期中', syncing_bg: 'プレイリストを同期中', sync_fetch: 'プレイリストを取得中…', sync_n: '{a} / {b} 曲',
+       sync_busy: '同期中です。完了までお待ちください', sync_failed: '同期に失敗しました。接続を確認するか、プレイリストが公開されているか確認してください。',
+       tut_scenes_title: 'この場面で音楽が切り替わります', tut_scenes_body: '各カードが一つの場面です。あとでカードをクリックして曲やプレイリストを選んだり、▶ で試聴できます。不要な場面は下でクリックしてオフに。オフのカードは暗い赤になります。',
+       tut_rules_title: '切り替えルール', tut_rules_body: '音楽を目立たせつつ、うるさくしないためのルールです。初期値でほとんどの人に合います。あとで設定から変更できます。',
+       rule_min_desc: '曲が始まってから最低この時間は、別の場面に切り替わりません。', rule_event_desc: 'イベント後、この時間内に小節の頭を待って切り替えます。来なければ今回は切り替えません。',
+       rule_phase_desc: 'ロビー・ピック・試合開始では最大この時間待ち、見つからなくても切り替えます。', rule_beat_desc: 'ビートをリアルタイムで解析し、小節の頭や間で切り替えます。',
+       skip_step: 'このステップをスキップ', tut_off: 'オフ'},
+  ko: {syncing_x: '"{x}" 동기화 중', syncing_bg: '플레이리스트 동기화 중', sync_fetch: '플레이리스트 가져오는 중…', sync_n: '{a} / {b}곡',
+       sync_busy: '이미 동기화 중입니다. 끝날 때까지 기다려 주세요', sync_failed: '동기화 실패. 연결을 확인하거나 플레이리스트가 공개인지 확인하세요.',
+       tut_scenes_title: '이 순간들에 음악이 바뀝니다', tut_scenes_body: '카드 하나가 한 순간입니다. 나중에 카드를 클릭해 곡이나 플레이리스트를 고르거나 ▶로 미리 들을 수 있습니다. 원하지 않는 순간은 아래에서 클릭해 끄세요. 꺼진 카드는 어두운 빨간색으로 표시됩니다.',
+       tut_rules_title: '전환 규칙', tut_rules_body: '음악이 존재감 있되 시끄럽지 않게 하는 규칙입니다. 기본값이 대부분에게 맞으며, 나중에 설정에서 바꿀 수 있습니다.',
+       rule_min_desc: '곡이 시작되면 최소 이 시간 동안은 다른 순간으로 바뀌지 않습니다.', rule_event_desc: '이벤트 후 이 시간 안에 마디 시작을 기다려 전환하고, 없으면 이번엔 바꾸지 않습니다.',
+       rule_phase_desc: '로비·밴픽·게임 시작 때 최대 이 시간 동안 전환점을 기다리고, 없으면 그냥 바꿉니다.', rule_beat_desc: '비트를 실시간으로 분석해 마디 시작이나 쉼표에서 전환합니다.',
+       skip_step: '이 단계 건너뛰기', tut_off: '꺼짐'},
+};
+for (const k in I18N_109) Object.assign(I18N[k], I18N_109[k]);

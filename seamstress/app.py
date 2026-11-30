@@ -26,7 +26,7 @@ from .riot import Watcher
 log = logging.getLogger("seamstress")
 
 APP_NAME = "Seamstress"
-APP_VERSION = "1.0.8"
+APP_VERSION = "1.0.9"
 PORT = 47231          # 固定端口：用来防止重复打开，也让 Pengu 插件能检测到程序是否在运行
 
 GROUPS = [   # 组名是界面翻译用的 key
@@ -78,6 +78,8 @@ class App:
         self.engine.library = self.lib
         self.installer = updater.Installer()
         self.update_info: dict = {}
+        self.sync_lock = threading.Lock()
+        self.sync = {"active": False, "seq": 0, "name": "", "done": 0, "total": 0, "error": "", "result": None}
         self.director = Director(self.cfg, self.engine)
         self.engine.resume_target = self.director.resume_moment
         self.watcher = Watcher(self.cfg, self.director.on_phase, self.director.on_moment,
@@ -129,6 +131,39 @@ class App:
                 "players": [{"id": k, "pick": v["pick"]} for k, v in players.PLAYERS.items()],
                 "platform": sys.platform, "version": APP_VERSION, "config_path": self.cfg.path}
 
+    # ---------- 同步歌单（后台进行，同一时间只允许一个） ----------
+    def _start_sync(self, label: str, fn):
+        with self.sync_lock:
+            if self.sync["active"]:
+                raise RuntimeError("sync_busy")
+            self.sync = {"active": True, "seq": self.sync["seq"] + 1, "name": label, "done": 0, "total": 0,
+                         "error": "", "result": None}
+            seq = self.sync["seq"]
+
+        def progress(done, total):
+            self.sync.update(done=int(done), total=int(total))
+
+        def run():
+            try:
+                self.sync["result"] = fn(progress)
+            except Exception as e:
+                log.info("同步失败（%s）：%s", label, e)
+                self.sync["error"] = str(e)
+            finally:
+                self.sync["active"] = False
+        threading.Thread(target=run, daemon=True, name="sync").start()
+        return {"started": True, "seq": seq}
+
+    def _sync_playlist_job(self, nid: str, name: str, scene: str = ""):
+        lib = self.lib
+
+        def job(progress):
+            p = lib.add_synced(nid, name or netease.lookup_name("playlist", nid), progress)
+            if scene and scene in self.cfg.moments:
+                lib.set_scene(scene, "playlist", p["id"])
+            return {"type": "playlist", "name": p["name"], "count": len(p["songs"]), "scene": scene}
+        return self._start_sync(name or nid, job)
+
     def api(self, name: str, a: dict):
         mom = self.cfg.moments
         lib = self.lib
@@ -146,6 +181,7 @@ class App:
                     "waiting": w[0].id if w else "",
                     "update": upd if upd.get("newer") else None,
                     "install": self.installer.state,
+                    "sync": self.sync,
                     "seq": seq, "logs": lines}
         if name == "moments":
             return [{"group": g, "items": [self._moment_json(mom[i]) for i in ids]} for g, ids in GROUPS]
@@ -171,8 +207,7 @@ class App:
                 s = lib.add_song(nid, *info)
                 log.info("歌曲库：加入「%s」", s["name"])
                 return {"type": "song", "item": s}
-            p = lib.add_synced(nid, netease.lookup_name("playlist", nid))
-            return {"type": "playlist", "item": p}
+            return {"type": "playlist", "job": self._sync_playlist_job(nid, "", a.get("scene", ""))}
         if name == "lib_add_song":
             s = lib.add_song(str(a["id"]), a.get("name", ""), a.get("artist", ""), int(a.get("dur") or 0))
             log.info("歌曲库：加入「%s」", s["name"])
@@ -200,7 +235,10 @@ class App:
             lib.delete_playlist(a["id"])
             return True
         if name == "pl_refresh":
-            return lib.refresh(a["id"])
+            pid = a["id"]
+            pname = lib.playlists[pid]["name"]
+            return self._start_sync(pname, lambda prog: {"type": "playlist", "name": pname,
+                                                         "count": lib.refresh(pid, prog)})
         if name == "pl_sync":
             nid = str(a.get("id") or "")
             if not nid.isdigit():
@@ -208,7 +246,7 @@ class App:
                 if not parsed or parsed[0] != "playlist":
                     raise ValueError("bad_link")
                 nid = parsed[1]
-            return lib.add_synced(nid, a.get("name") or netease.lookup_name("playlist", nid))
+            return self._sync_playlist_job(nid, a.get("name") or "", a.get("scene", ""))
         if name == "scene_set":
             sid = a["scene"]
             if sid not in mom:
@@ -386,7 +424,10 @@ class App:
     def _background_sync(self):
         """启动后：同步歌单 / 补全歌曲时长，然后（如果开着）检查更新。"""
         try:
-            self.lib.refresh_stale()
+            if self.lib.stale():
+                self._start_sync("", lambda prog: self.lib.refresh_stale(progress=prog))
+            else:
+                self.lib.refresh_stale()
         except Exception:
             log.exception("同步歌单出错")
         if self.cfg.general.get("auto_update", True):

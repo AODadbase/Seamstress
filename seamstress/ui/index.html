@@ -358,6 +358,34 @@ select.field option{background:#16204a;color:#fff}
 .wz .bd{padding:26px 30px}
 .wz h2{font-size:22px;letter-spacing:.06em;margin-bottom:6px}
 .wz .step{font-size:11px;color:var(--muted);letter-spacing:.2em}
+/* 同步进度条 */
+#syncbar{display:none;margin:0 0 12px;padding:10px 12px;border-radius:10px;background:rgba(0,0,0,.28);border:1px solid color-mix(in srgb,var(--dc,#9DB8FF) 40%,transparent)}
+#syncbar.on{display:block}
+#syncbar .l{display:flex;justify-content:space-between;gap:10px;font-size:12px;margin-bottom:8px}
+#syncbar .l span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#syncbar .l span:last-child{color:var(--muted);flex:none;font-variant-numeric:tabular-nums}
+.pbar{height:6px;border-radius:3px;background:rgba(255,255,255,.08);overflow:hidden;position:relative}
+.pbar i{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:3px;background:linear-gradient(90deg,var(--dc,#9DB8FF),#fff);transition:width .25s}
+.pbar.ind i{width:35%!important;animation:indet 1.1s ease-in-out infinite}
+@keyframes indet{from{left:-35%}to{left:100%}}
+.btn:disabled{opacity:.4;cursor:not-allowed;box-shadow:none!important}
+/* 已关闭的场景：暗红色 */
+.card.off{--c:#8E2A35!important;filter:saturate(.85);background:
+    repeating-linear-gradient(0deg,rgba(255,255,255,.02) 0 1px,transparent 1px 4px),
+    linear-gradient(150deg,rgba(110,24,36,.55),rgba(52,14,24,.75) 70%)}
+.card.off .name{color:#E6B3B9}
+.card.off .track .t{color:#C99AA0}
+.card.off .tag.off{color:#FF8A96;border:1px solid rgba(255,120,135,.45);padding:1px 8px;border-radius:9px;background:rgba(255,80,100,.12)}
+/* 新手教程 */
+.tgroups{display:flex;flex-direction:column;gap:14px;margin:16px 0 4px}
+.tgroups .gl{font-size:11px;letter-spacing:.25em;color:var(--muted);margin-bottom:6px}
+.tchips{display:flex;flex-wrap:wrap;gap:8px}
+.tchip{--c:#9DB8FF;display:flex;align-items:center;gap:8px;padding:7px 12px;border-radius:18px;font-size:13px;
+  border:1px solid color-mix(in srgb,var(--c) 55%,transparent);background:color-mix(in srgb,var(--c) 14%,transparent);transition:.15s}
+.tchip i{width:8px;height:8px;border-radius:2px;transform:rotate(45deg);background:var(--c)}
+.tchip.off{--c:#8E2A35;color:#C99AA0;text-decoration:line-through}
+.rules .fr label b{display:block;font-weight:500}
+.rules .fr label small{display:block;font-size:12px;color:var(--muted);margin-top:3px;line-height:1.5}
 #upd{display:none;position:relative;z-index:2;align-items:center;gap:12px;padding:8px 26px;font-size:13px;
   background:linear-gradient(90deg,rgba(157,184,255,.22),rgba(255,179,207,.18));border-bottom:1px solid rgba(157,184,255,.35)}
 #upd.on{display:flex}
@@ -420,11 +448,12 @@ select.field option{background:#16204a;color:#fff}
         <button class="tab" data-p="lib" data-i18n="tab_library"></button>
         <button class="tab" data-p="add" data-i18n="tab_add"></button>
       </div>
+      <div id="syncbar"><div class="l"><span id="sync-l"></span><span id="sync-n"></span></div><div class="pbar"><i id="sync-p"></i></div></div>
       <!-- 歌单 -->
       <div class="pane on" id="p-pls">
         <div class="subform">
           <input class="field" id="syncurl" data-i18n-ph="sync_ph">
-          <button class="btn" onclick="syncPlaylist()" data-i18n="sync"></button>
+          <button class="btn syncbtn" onclick="syncPlaylist()" data-i18n="sync"></button>
         </div>
         <div class="results" id="pl-list"></div>
         <div class="editor" id="pl-edit">
@@ -461,7 +490,7 @@ select.field option{background:#16204a;color:#fff}
         <div class="paste">
           <form class="searchbar" onsubmit="pasteLink();return false" style="margin:0">
             <input class="field" id="url" data-i18n-ph="paste_ph">
-            <button class="btn" type="submit" data-i18n="add"></button>
+            <button class="btn syncbtn" type="submit" data-i18n="add"></button>
           </form>
         </div>
       </div>
@@ -667,6 +696,7 @@ async function loadMoments() {
 function card(m) {
   const c = el('div', 'card'); c.id = 'card-' + m.id; c.style.setProperty('--c', COLOR[m.id] || '#E8C77A');
   if (target === m.id) c.classList.add('target');
+  if (!m.enabled) c.classList.add('off');
   c.append(el('div', 'glow'), el('div', 'lace'), el('div', 'seam'), el('i', 'xst a'), el('i', 'xst b'));
   const top = el('div', 'top');
   const nm = el('div', 'name'); nm.append(el('i'), document.createTextNode(sceneName(m.id))); top.append(nm);
@@ -752,7 +782,7 @@ function renderPlaylists() {
     if (used.length) subs.push(t('used_by', {x: used.join('、')}));
     info.append(el('div', 's', subs.join(' · '))); row.append(info);
     const acts = el('div', 'acts');
-    if (p.kind !== 'custom') { const b = el('button', 'btn ghost', '⟳'); b.title = t('refresh'); b.onclick = ev => { ev.stopPropagation(); refreshPl(p.id, b); }; acts.append(b); }
+    if (p.kind !== 'custom') { const b = el('button', 'btn ghost syncbtn', '⟳'); b.title = t('refresh'); b.disabled = !!(SYNC && SYNC.active); b.onclick = ev => { ev.stopPropagation(); refreshPl(p.id); }; acts.append(b); }
     const e = el('button', 'btn ghost', '✎'); e.title = t('edit'); e.onclick = ev => { ev.stopPropagation(); openEditor(p.id); }; acts.append(e);
     if (p.kind !== 'preset') { const d = el('button', 'btn ghost', '✕'); d.title = t('delete'); d.onclick = ev => { ev.stopPropagation(); delPl(p); }; acts.append(d); }
     acts.append(inuse ? el('span', 'tag', t('in_use')) : el('button', 'btn fill use', t('use_this')));
@@ -768,24 +798,44 @@ async function setScene(type, ref, label) {
   await Promise.all([loadMoments(), loadLib()]); renderDrawer();
   stitch($('#card-' + id)); toast(t('set_ok', {s: sceneName(id), x: label}));
 }
-async function refreshPl(pid, btn) {
-  btn.textContent = '…';
-  try { const n = await api('pl_refresh', {id: pid}); toast(t('synced_ok', {x: LIB.playlists[pid].name, n})); }
-  catch (e) { toast(e.message, true); }
-  await loadLib(); renderDrawer(); loadMoments();
+// ---------- 同步（后台进行，进度条；同一时间只允许一个） ----------
+let SYNC = null, syncSeen = 0;
+async function startSync(name, args) {
+  if (SYNC && SYNC.active) { toast(t('sync_busy'), true); return; }
+  try {
+    const r = await api(name, args);
+    const job = r.job || r;
+    if (job && job.seq) { SYNC = {active: true, seq: job.seq, name: args.name || '', done: 0, total: 0}; renderSync(); }
+  } catch (e) { toast(e.message === 'sync_busy' ? t('sync_busy') : e.message, true); }
 }
+function refreshPl(pid) { startSync('pl_refresh', {id: pid, name: LIB.playlists[pid].name}); }
 async function delPl(p) {
   if (!confirm(t('confirm_delete', {x: p.name}))) return;
   await api('pl_delete', {id: p.id}); await loadLib(); renderDrawer(); loadMoments();
 }
-async function syncPlaylist() {
+function syncPlaylist() {
   const v = $('#syncurl').value.trim(); if (!v) return;
-  toast(t('syncing'));
-  try {
-    const p = await api('pl_sync', {url: v}); $('#syncurl').value = '';
-    toast(t('synced_ok', {x: p.name, n: p.songs.length}));
-  } catch (e) { toast(e.message, true); }
-  await loadLib(); renderDrawer();
+  $('#syncurl').value = '';
+  startSync('pl_sync', {url: v});
+}
+function renderSync() {
+  const s = SYNC, on = !!(s && s.active);
+  $('#syncbar').classList.toggle('on', on);
+  document.querySelectorAll('.syncbtn').forEach(b => b.disabled = on);
+  if (!on) return;
+  $('#sync-l').textContent = s.name ? t('syncing_x', {x: s.name}) : t('syncing_bg');
+  const bar = $('#sync-p').parentElement;
+  if (s.total > 0) {
+    bar.classList.remove('ind'); $('#sync-p').style.width = Math.round(s.done * 100 / s.total) + '%';
+    $('#sync-n').textContent = s.name ? t('sync_n', {a: s.done, b: s.total}) : `${s.done} / ${s.total}`;
+  } else { bar.classList.add('ind'); $('#sync-n').textContent = t('sync_fetch'); }
+}
+async function onSyncDone(s) {
+  if (s.error) toast(s.error === 'sync_failed' ? t('sync_failed') : t('sync_failed') + ' (' + s.error + ')', true);
+  else if (s.result && s.result.name) toast(t('synced_ok', {x: s.result.name, n: s.result.count}));
+  await Promise.all([loadLib(), loadMoments()]);
+  if (target) renderDrawer();
+  if (s.result && s.result.scene && $('#card-' + s.result.scene)) stitch($('#card-' + s.result.scene));
 }
 // 歌单编辑
 let editing = null, editSongs = [];
@@ -901,10 +951,11 @@ async function doSearch() {
         use.onclick = async () => { await addSong(it, true); await setScene('song', it.id, it.name); };
         acts.append(add, use);
       } else {
-        const sy = el('button', 'btn', t('sync'));
-        sy.onclick = async () => { sy.textContent = '…'; const p = await syncById(it); sy.textContent = p ? '✓' : t('sync'); };
-        const use = el('button', 'btn fill', t('sync_and_use')); use.style.setProperty('--c', 'var(--dc,#E8C77A)');
-        use.onclick = async () => { use.textContent = '…'; const p = await syncById(it); if (p) await setScene('playlist', p.id, p.name); };
+        const sy = el('button', 'btn syncbtn', t('sync'));
+        sy.onclick = () => startSync('pl_sync', {id: it.id, name: it.name});
+        const use = el('button', 'btn fill syncbtn', t('sync_and_use')); use.style.setProperty('--c', 'var(--dc,#E8C77A)');
+        use.onclick = () => startSync('pl_sync', {id: it.id, name: it.name, scene: target});
+        sy.disabled = use.disabled = !!(SYNC && SYNC.active);
         acts.append(sy, use);
       }
       row.append(info, acts); box.append(row);
@@ -915,18 +966,14 @@ async function addSong(it, quiet) {
   await api('lib_add_song', {id: it.id, name: it.name, artist: it.artist || '', dur: it.duration || 0});
   await loadLib(); renderLib(); if (!quiet) toast(t('added', {x: it.name}));
 }
-async function syncById(it) {
-  try { const p = await api('pl_sync', {id: it.id, name: it.name}); toast(t('synced_ok', {x: p.name, n: p.songs.length}));
-        await loadLib(); renderDrawer(); return p; }
-  catch (e) { toast(e.message, true); return null; }
-}
 async function pasteLink() {
   const v = $('#url').value.trim(); if (!v) return;
+  if (SYNC && SYNC.active) { toast(t('sync_busy'), true); return; }
   try {
     const r = await api('add_link', {url: v}); $('#url').value = '';
-    toast(r.type === 'song' ? t('added', {x: r.item.name}) : t('synced_ok', {x: r.item.name, n: r.item.songs.length}));
-    await loadLib(); renderDrawer();
-  } catch (e) { toast(e.message, true); }
+    if (r.type === 'song') { toast(t('added', {x: r.item.name})); await loadLib(); renderDrawer(); }
+    else if (r.job) { SYNC = {active: true, seq: r.job.seq, name: '', done: 0, total: 0}; renderSync(); }
+  } catch (e) { toast(e.message === 'sync_busy' ? t('sync_busy') : e.message, true); }
 }
 async function resetAll() {
   if (!confirm(t('reset_confirm'))) return;
@@ -1061,38 +1108,86 @@ function guessLang() {
   return n.startsWith('zh') ? 'zh' : n.startsWith('es') ? 'es' : n.startsWith('ja') ? 'ja' : n.startsWith('ko') ? 'ko' : 'en';
 }
 function openWizard() {
-  wzG = {language: SET.general.language || LANG, player: SET.general.player || 'netease'};
+  wzG = {language: SET.general.language || 'en', player: SET.general.player || 'netease'};
+  wzM = {};
+  for (const id in SET.moments) wzM[id] = {enabled: SET.moments[id].enabled};
+  wzR = {min_play_seconds: SET.general.min_play_seconds, event_max_delay: SET.general.event_max_delay,
+         phase_cut_max_wait: SET.general.phase_cut_max_wait, beat_sync: SET.general.beat_sync};
+  if (!SET.general.language) { LANG = wzG.language; applyI18n(); toggleLog(true); loadMoments(); }
   wzStep = SET.general.language ? 1 : 0; renderWizard(); $('#wizard').classList.add('on');
 }
+let wzM = {}, wzR = {};
+const WZ_STEPS = 4;
 function renderWizard() {
   const b = $('#wzbody'), f = $('#wzft'); b.innerHTML = ''; f.innerHTML = '';
-  b.append(el('div', 'step', t('wz_step', {a: wzStep + 1, b: 3})));
+  if (wzStep < WZ_STEPS) b.append(el('div', 'step', t('wz_step', {a: wzStep + 1, b: WZ_STEPS})));
   const btn = (txt, cls, fn) => { const x = el('button', 'btn ' + cls, txt); x.onclick = fn; f.append(x); return x; };
+  const back = () => btn(t('back'), 'ghost', () => { wzStep--; renderWizard(); });
   if (wzStep === 0) {
     b.append(el('h2', null, t('wz_welcome')), el('div', 'small', t('wz_lang')));
     const g = el('div', 'langs');
     for (const k in LANGS) { const x = el('button', wzG.language === k ? 'on' : '', LANGS[k]);
-      x.onclick = () => { wzG.language = k; LANG = k; applyI18n(); renderWizard(); }; g.append(x); }
+      x.onclick = () => { wzG.language = k; LANG = k; applyI18n(); toggleLog(true); renderWizard(); }; g.append(x); }
     b.append(g);
     btn(t('next'), 'fill', async () => { await api('settings_save', {general: {language: wzG.language}}); setLang(wzG.language); wzStep = 1; renderWizard(); });
   } else if (wzStep === 1) {
     b.append(el('h2', null, t('wz_player')), el('div', 'small', t('wz_player_hint')));
-    let tested = false;
-    const pick = playerPicker(wzG, () => renderWizard(), () => { tested = true; heard.disabled = false; });
-    b.append(pick);
-    btn(t('back'), 'ghost', () => { wzStep = 0; renderWizard(); });
-    btn(t('skip'), 'ghost', () => finishWizard(false));
-    btn(t('wz_not_heard'), '', () => { api('player_stop', {player: wzG.player}); toast(t('test_fail', {p: playerName(wzG.player)}), true); });
-    const heard = btn(t('wz_heard'), 'fill', () => finishWizard(true));
+    b.append(playerPicker(wzG, () => renderWizard()));
+    back();
+    btn(t('wz_not_heard'), '', () => { api('player_stop', {player: wzG.player}).catch(() => {}); toast(t('test_fail', {p: playerName(wzG.player)}), true); });
+    btn(t('wz_heard'), 'fill', async () => {
+      api('player_stop', {player: wzG.player}).catch(() => {});
+      SET = await api('settings_save', {general: {player: wzG.player, player_confirmed: true}});
+      wzStep = 2; renderWizard();
+    });
+  } else if (wzStep === 2) {
+    b.append(el('h2', null, t('tut_scenes_title')), el('div', 'small', t('tut_scenes_body')));
+    const box = el('div', 'tgroups');
+    for (const grp of SET.groups) {
+      const g = el('div'); g.append(el('div', 'gl', t('grp_' + grp.group)));
+      const chips = el('div', 'tchips');
+      for (const id of grp.ids) {
+        const c = el('button', 'tchip' + (wzM[id].enabled ? '' : ' off'));
+        c.style.setProperty('--c', COLOR[id] || '#9DB8FF');
+        if (!wzM[id].enabled) c.style.removeProperty('--c');
+        c.append(el('i'), document.createTextNode(sceneName(id)));
+        c.onclick = () => { wzM[id].enabled = !wzM[id].enabled; renderWizard(); };
+        chips.append(c);
+      }
+      g.append(chips); box.append(g);
+    }
+    b.append(box);
+    back();
+    btn(t('skip_step'), 'ghost', () => { wzStep = 3; renderWizard(); });
+    btn(t('next'), 'fill', async () => {
+      SET = await api('settings_save', {moments: wzM}); loadMoments(); wzStep = 3; renderWizard();
+    });
+  } else if (wzStep === 3) {
+    b.append(el('h2', null, t('tut_rules_title')), el('div', 'small', t('tut_rules_body')));
+    const box = el('div', 'rules');
+    const row = (k, title, desc, unit) => {
+      const r = el('div', 'fr'); const l = el('label'); l.append(el('b', null, title), el('small', null, desc)); r.append(l);
+      if (unit === null) { const i = el('input'); i.type = 'checkbox'; i.checked = !!wzR[k]; i.onchange = () => wzR[k] = i.checked; r.append(i); }
+      else { const i = el('input', 'field'); i.type = 'number'; i.min = 0; i.value = wzR[k]; i.onchange = () => wzR[k] = Math.max(0, +i.value || 0);
+             r.append(i, el('span', 'unit', unit)); }
+      box.append(r);
+    };
+    row('min_play_seconds', t('min_play'), t('rule_min_desc'), t('sec_unit'));
+    row('event_max_delay', t('event_delay'), t('rule_event_desc'), t('sec_unit'));
+    row('phase_cut_max_wait', t('phase_wait'), t('rule_phase_desc'), t('sec_unit'));
+    row('beat_sync', t('beat_sync'), t('rule_beat_desc'), null);
+    b.append(box);
+    back();
+    btn(t('skip_step'), 'ghost', () => finishWizard());
+    btn(t('next'), 'fill', async () => { SET = await api('settings_save', {general: wzR}); finishWizard(); });
   } else {
     b.append(el('h2', null, '✂ ' + t('wz_done')));
     btn(t('finish'), 'fill', () => $('#wizard').classList.remove('on'));
   }
 }
-async function finishWizard(heard) {
-  api('player_stop', {player: wzG.player}).catch(() => {});
-  SET = await api('settings_save', {general: {player: wzG.player, player_confirmed: true, language: wzG.language}});
-  wzStep = 2; renderWizard(); loadMoments();
+async function finishWizard() {
+  SET = await api('settings_save', {general: {player_confirmed: true, language: wzG.language}});
+  wzStep = WZ_STEPS; renderWizard(); loadMoments();
 }
 
 // ---------- 更新 ----------
@@ -1148,6 +1243,12 @@ async function poll() {
     if (s.playing !== playing || s.waiting !== waiting) { playing = s.playing; waiting = s.waiting; markActive(); }
     if (s.update && s.update.latest !== updShown && s.install.stage === 'idle') { updShown = s.update.latest; showUpd(s.update); }
     showInstall(s.install);
+    if (s.sync) {
+      const was = SYNC && SYNC.active;
+      SYNC = s.sync; renderSync();
+      if (!s.sync.active && s.sync.seq && s.sync.seq !== syncSeen && (was || syncSeen)) { syncSeen = s.sync.seq; onSyncDone(s.sync); }
+      else if (!s.sync.active) syncSeen = s.sync.seq;
+    }
     if (s.logs.length) {
       const log = $('#log');
       for (const l of s.logs) log.append(el('div', null, l));
@@ -1167,7 +1268,7 @@ document.addEventListener('keydown', e => {
 });
 async function init() {
   try { SET = await api('settings_get'); } catch (e) { SET = null; }
-  LANG = (SET && SET.general.language) || guessLang();
+  LANG = (SET && SET.general.language) || 'en';
   applyI18n(); toggleLog(true);
   await loadMoments();
   poll();

@@ -49,10 +49,12 @@ Download from [Releases](../../releases/latest):
 
 ### 2. First launch
 
-The first time you open Seamstress, a short setup asks you two things:
+The first time you open Seamstress, a short tutorial walks you through four steps:
 
-1. **Language.** Pick one of the five languages. You can change it later in Settings.
+1. **Language.** English is selected by default; pick any of the five. You can change it later in Settings.
 2. **Music player.** Pick the player you listen with and press **Test**. Seamstress opens it in the background and plays a song. If you can hear it, press **I hear it, use this**. Seamstress remembers the choice and uses that player from then on.
+3. **Moments** (can be skipped). An overview of every moment that switches the music. Click a moment to turn it off.
+4. **Switching rules** (can be skipped). What each rule does, with the defaults ready to adjust.
 
 ![First-run setup](docs/wizard.jpg)
 
@@ -93,7 +95,7 @@ The goal is music you notice, without the noise:
 - **Phase changes always switch.** Lobby, champ select, game start: Seamstress waits at most 20 seconds for a cut point and then switches anyway.
 - **The same song keeps playing.** If the song that is playing is also in the next moment's playlist, it simply carries on.
 - **Back to the base music, smoothly.** When an event song ends, Seamstress goes straight back to the music for the current phase (for example On the Rift) without fading everything out first.
-- **It never steals focus.** The player switches songs in the background, so you are never pulled out of the game.
+- **It never steals focus.** The player switches songs in the background. If NetEase tries to bring its window up, Seamstress puts it straight back and returns focus to the game.
 
 All of these times can be changed under **Settings → Switching rules**.
 
@@ -133,6 +135,8 @@ The panel has three tabs.
 
 Click a playlist to use it for this moment. The same playlist can be used by as many moments as you like.
 
+Syncing runs in the background with a progress bar. While one sync is running, the sync buttons are disabled until it finishes.
+
 ![Playlists](docs/playlists.jpg)
 
 **Library.** Every song Seamstress knows about, including the preset songs and the songs of synced playlists. Filter by title or artist.
@@ -167,7 +171,7 @@ Open **⚙ Settings** at the bottom of the window.
 | Player | Which music player to use, with a **Test** button |
 | Switching rules | Minimum play time, how long to wait for a cut point after an event or a phase change, whether to switch on the beat |
 | Sound | Game volume fade-out / fade-in times, local music volume, whether to turn off League's own music |
-| Scenes | Turn each moment on or off, who triggers it (either team / my team / enemy / me), and the game volume while it plays |
+| Scenes | Turn each moment on or off (switched-off moments show as dark red cards), who triggers it (either team / my team / enemy / me), and the game volume while it plays |
 | Updates | Automatic update check, **Check now** |
 | Advanced | League install folder (only needed if it isn't found automatically), open the raw config file |
 

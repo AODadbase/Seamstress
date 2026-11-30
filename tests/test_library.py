@@ -8,7 +8,7 @@ from seamstress import netease
 @pytest.fixture
 def lib(tmp_path, monkeypatch):
     monkeypatch.setattr(config_mod, "app_dir", lambda: str(tmp_path))
-    monkeypatch.setattr(netease, "tracks_of", lambda kind, id_, force=False:
+    monkeypatch.setattr(netease, "tracks_of", lambda kind, id_, force=False, progress=None:
                         [("11", "Song A", ["X"], 200), ("12", "Song B", ["Y"], 180)])
     return library_mod.Library()
 
@@ -48,3 +48,10 @@ def test_reset_presets_keeps_library(lib):
     lib.reset_presets()
     assert lib.scenes["baron"]["type"] == "song"
     assert p["id"] in lib.playlists
+
+
+def test_refresh_failure_raises(lib, monkeypatch):
+    monkeypatch.setattr(netease, "tracks_of", lambda *a, **k: [])
+    pid = next(p for p in lib.playlists if p.startswith("preset-"))
+    with pytest.raises(RuntimeError):
+        lib.refresh(pid)

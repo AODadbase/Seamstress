@@ -155,7 +155,7 @@ class Library:
                     sc.update(type="", ref="")
             self.save()
 
-    def add_synced(self, netease_id: str, name: str) -> dict:
+    def add_synced(self, netease_id: str, name: str, progress=None) -> dict:
         with _lock:
             pid = f"synced-{netease_id}"
             p = self.playlists.get(pid) or {"id": pid, "kind": "synced", "netease_id": netease_id,
@@ -163,19 +163,19 @@ class Library:
             p["name"] = name or p.get("name") or netease_id
             self.playlists[pid] = p
             self.save()
-        self.refresh(pid)
+        self.refresh(pid, progress)
         return self.playlists[pid]
 
-    def refresh(self, pid: str) -> int:
-        """从网易云重新拉取同步歌单的曲目。返回歌曲数。"""
+    def refresh(self, pid: str, progress=None) -> int:
+        """从网易云重新拉取同步歌单的曲目。返回歌曲数；拉取失败抛 RuntimeError("sync_failed")。"""
         from . import netease
         p = self.playlists.get(pid)
         if not p or p["kind"] not in ("preset", "synced"):
             return len(p["songs"]) if p else 0
         kind = p.get("netease_kind", "playlist")
-        tracks = netease.tracks_of(kind, p["netease_id"], force=True)
+        tracks = netease.tracks_of(kind, p["netease_id"], force=True, progress=progress)
         if not tracks:
-            return len(p["songs"])
+            raise RuntimeError("sync_failed")
         with _lock:
             p["songs"] = []
             for sid, name, artists, dur in tracks:
@@ -189,15 +189,21 @@ class Library:
         log.info("歌单「%s」已同步：%d 首", p["name"], len(p["songs"]))
         return len(p["songs"])
 
-    def refresh_stale(self, max_age: int = 6 * 3600):
+    def stale(self, max_age: int = 6 * 3600) -> list[str]:
+        return [pid for pid, p in self.playlists.items()
+                if p["kind"] in ("preset", "synced") and time.time() - p.get("synced_at", 0) > max_age]
+
+    def refresh_stale(self, max_age: int = 6 * 3600, progress=None):
         """后台：补全还没同步过 / 太久没同步的歌单，以及没有时长信息的歌曲。"""
         from . import netease
-        for pid, p in list(self.playlists.items()):
-            if p["kind"] in ("preset", "synced") and time.time() - p.get("synced_at", 0) > max_age:
-                try:
-                    self.refresh(pid)
-                except Exception as e:
-                    log.debug("同步歌单失败：%s", e)
+        todo = self.stale(max_age)
+        for n, pid in enumerate(todo):
+            if progress:
+                progress(n, len(todo))
+            try:
+                self.refresh(pid)
+            except Exception as e:
+                log.debug("同步歌单失败：%s", e)
         missing = [sid for sid, s in self.songs.items() if not s.get("dur") or not s.get("artist")]
         if missing:
             info = netease.songs_info(missing)
