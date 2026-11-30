@@ -80,7 +80,9 @@ Open the League client as usual. When the **Client** light at the top turns gree
 | The Rift | On the Rift | Background music during the game, replacing League's own |
 | | First Blood | By default only when **you** get the kill or an assist |
 | | Dragon / Voidgrubs / Baron / Elder Dragon | Each set separately; can be limited to your team |
-| Teamfights | Still here | All your teammates are dead and you are the last one standing |
+| Teamfights | Solo kill | You get a kill with no assists |
+| | Double / Triple / Quadra kill | Only yours by default; can be your team, the enemy or anyone |
+| | Still here | All your teammates are dead and you are the last one standing |
 | | Team wiped / Enemy wiped | All five players on one side are dead |
 | | Pentakill | Your team by default |
 | Game end | Victory / Defeat | As soon as the game ends |

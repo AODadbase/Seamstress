@@ -228,19 +228,19 @@ ko: {
 const SCENE_NAMES = {
   zh: {lobby:'大厅', matchmaking:'匹配中', champ_select:'BP / 载入', rift:'峡谷常态', first_blood:'第一滴血', dragon:'小龙',
        voidgrubs:'虚空巢虫', baron:'大龙', elder_dragon:'远古龙', last_alive:'Still here', ally_wipe:'己方团灭',
-       enemy_wipe:'对方团灭', pentakill:'五杀', victory:'胜利结算', defeat:'战败结算'},
+       enemy_wipe:'对方团灭', solo_kill:'单杀', double_kill:'双杀', triple_kill:'三杀', quadra_kill:'四杀', pentakill:'五杀', victory:'胜利结算', defeat:'战败结算'},
   en: {lobby:'Lobby', matchmaking:'Matchmaking', champ_select:'Draft / Loading', rift:'On the Rift', first_blood:'First Blood',
        dragon:'Dragon', voidgrubs:'Voidgrubs', baron:'Baron', elder_dragon:'Elder Dragon', last_alive:'Still here',
-       ally_wipe:'Team wiped', enemy_wipe:'Enemy wiped', pentakill:'Pentakill', victory:'Victory', defeat:'Defeat'},
+       ally_wipe:'Team wiped', enemy_wipe:'Enemy wiped', solo_kill:'Solo kill', double_kill:'Double kill', triple_kill:'Triple kill', quadra_kill:'Quadra kill', pentakill:'Pentakill', victory:'Victory', defeat:'Defeat'},
   es: {lobby:'Sala', matchmaking:'Buscando partida', champ_select:'Selección / Carga', rift:'En la Grieta', first_blood:'Primera sangre',
        dragon:'Dragón', voidgrubs:'Larvas del Vacío', baron:'Barón', elder_dragon:'Dragón Ancestral', last_alive:'Still here',
-       ally_wipe:'Equipo aniquilado', enemy_wipe:'Enemigos aniquilados', pentakill:'Pentakill', victory:'Victoria', defeat:'Derrota'},
+       ally_wipe:'Equipo aniquilado', enemy_wipe:'Enemigos aniquilados', solo_kill:'Asesinato en solitario', double_kill:'Doble asesinato', triple_kill:'Triple asesinato', quadra_kill:'Cuádruple asesinato', pentakill:'Pentakill', victory:'Victoria', defeat:'Derrota'},
   ja: {lobby:'ロビー', matchmaking:'マッチング中', champ_select:'ピック / ロード', rift:'リフト', first_blood:'ファーストブラッド',
        dragon:'ドラゴン', voidgrubs:'ヴォイドグラブ', baron:'バロン', elder_dragon:'エルダードラゴン', last_alive:'Still here',
-       ally_wipe:'味方全滅', enemy_wipe:'敵全滅', pentakill:'ペンタキル', victory:'勝利', defeat:'敗北'},
+       ally_wipe:'味方全滅', enemy_wipe:'敵全滅', solo_kill:'ソロキル', double_kill:'ダブルキル', triple_kill:'トリプルキル', quadra_kill:'クアドラキル', pentakill:'ペンタキル', victory:'勝利', defeat:'敗北'},
   ko: {lobby:'로비', matchmaking:'매칭 중', champ_select:'밴픽 / 로딩', rift:'협곡', first_blood:'첫 번째 킬',
        dragon:'드래곤', voidgrubs:'공허 유충', baron:'바론', elder_dragon:'장로 드래곤', last_alive:'Still here',
-       ally_wipe:'아군 전멸', enemy_wipe:'적군 전멸', pentakill:'펜타킬', victory:'승리', defeat:'패배'},
+       ally_wipe:'아군 전멸', enemy_wipe:'적군 전멸', solo_kill:'솔로 킬', double_kill:'더블 킬', triple_kill:'트리플 킬', quadra_kill:'쿼드라 킬', pentakill:'펜타킬', victory:'승리', defeat:'패배'},
 };
 
 const PHASE_NAMES = {

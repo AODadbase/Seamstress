@@ -707,7 +707,7 @@ const sel = new Set();
 // 每个场景一种颜色
 const COLOR = {lobby:'#E8C77A', matchmaking:'#2FE0D0', champ_select:'#5B9DFF', rift:'#3DDC97',
   first_blood:'#FF4D5E', dragon:'#FF8A3D', voidgrubs:'#B26BFF', baron:'#8F6BFF', elder_dragon:'#7FE3FF',
-  last_alive:'#FFC94D', ally_wipe:'#FF6B8B', enemy_wipe:'#9BE15D', pentakill:'#FF3DA5',
+  last_alive:'#FFC94D', ally_wipe:'#FF6B8B', enemy_wipe:'#9BE15D', pentakill:'#FF3DA5', solo_kill:'#FF8A5B', double_kill:'#FFB347', triple_kill:'#FF7AD9', quadra_kill:'#C77DFF',
   victory:'#FFD36A', defeat:'#7E96C8'};
 const GCOLOR = {client:'#9DB8FF', rift:'#9FE6C8', fight:'#FFB3CF', result:'#FFE3A3'};
 const ERR_KEYS = ['bad_link', 'not_custom'];
@@ -1185,6 +1185,7 @@ async function resetAll() {
 const SECS = ['general', 'player', 'rules', 'sound', 'scenes', 'party', 'update', 'adv'];
 let draft = null, curSec = 'general';
 const TEAM_OPTS = {first_blood: ['any', 'ally', 'enemy', 'involved', 'self'], pentakill: ['any', 'ally', 'enemy', 'self'],
+  double_kill: ['any', 'ally', 'enemy', 'self'], triple_kill: ['any', 'ally', 'enemy', 'self'], quadra_kill: ['any', 'ally', 'enemy', 'self'],
   dragon: ['any', 'ally', 'enemy'], voidgrubs: ['any', 'ally', 'enemy'], baron: ['any', 'ally', 'enemy'], elder_dragon: ['any', 'ally', 'enemy']};
 async function openSettings(sec) {
   SET = await api('settings_get');

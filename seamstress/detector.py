@@ -113,8 +113,15 @@ class GameDetector:
         if name == "BaronKill":
             return Moment("baron", self._team_of(killer), self._is_me(killer))
         if name == "Multikill":
-            if int(e.get("KillStreak", 0)) >= 5:
-                return Moment("pentakill", self._team_of(killer), self._is_me(killer), str(killer or ""))
+            n = int(e.get("KillStreak", 0))
+            mid = {2: "double_kill", 3: "triple_kill", 4: "quadra_kill"}.get(n, "pentakill" if n >= 5 else None)
+            if mid:
+                return Moment(mid, self._team_of(killer), self._is_me(killer), str(killer or ""))
+            return None
+        if name == "ChampionKill":
+            # 单杀：自己击杀、没有任何人助攻
+            if self._is_me(killer) and not (e.get("Assisters") or []):
+                return Moment("solo_kill", self._team_of(killer), True, str(e.get("VictimName") or ""))
             return None
         if name == "Ace":
             acing = e.get("AcingTeam", "")

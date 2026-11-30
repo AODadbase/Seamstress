@@ -38,12 +38,12 @@ def test_fresh_game_events():
             ev(6, "Multikill", KillerName="Me", KillStreak=4),
             ev(7, "Multikill", KillerName="Me", KillStreak=5)]
     ms = d.update(evs, players(), ME)
-    assert ids(ms) == ["first_blood", "dragon", "voidgrubs", "elder_dragon", "baron", "pentakill"]
+    assert ids(ms) == ["first_blood", "dragon", "voidgrubs", "elder_dragon", "baron", "quadra_kill", "pentakill"]
     assert ms[0].team == "enemy"
     assert ms[1].team == "ally" and ms[1].detail == "Fire"
     assert ms[2].team == "enemy"
     assert ms[3].is_self
-    assert ms[5].is_self and ms[5].team == "ally"
+    assert ms[6].is_self and ms[6].team == "ally"
     # 不重复
     assert d.update(evs, players(), ME) == []
 
@@ -214,3 +214,22 @@ def test_event_without_music_is_ignored_and_requests_debounced():
     eng.play = lambda *a, **k: eng.played.append("x")
     d._play("lobby", "", now_mode=True); d._play("lobby", "", now_mode=True)
     assert eng.played.count("x") == 1       # 重复请求被合并
+
+
+def test_solo_and_multikills():
+    d = GameDetector()
+    evs = [ev(0, "GameStart")]
+    d.update(evs, players(), ME)
+    evs += [ev(1, "ChampionKill", KillerName="Me", VictimName="E1", Assisters=[]),        # 单杀
+            ev(2, "ChampionKill", KillerName="Me", VictimName="E2", Assisters=["A1"]),    # 有助攻：不算单杀
+            ev(3, "ChampionKill", KillerName="A2", VictimName="E3", Assisters=[]),        # 队友的：不算
+            ev(4, "Multikill", KillerName="Me", KillStreak=2),
+            ev(5, "Multikill", KillerName="A1", KillStreak=3),
+            ev(6, "Multikill", KillerName="E1", KillStreak=4)]
+    ms = d.update(evs, players(), ME)
+    assert ids(ms) == ["solo_kill", "double_kill", "triple_kill", "quadra_kill"]
+    assert ms[0].is_self and ms[1].is_self
+    assert ms[2].team == "ally" and not ms[2].is_self
+    assert ms[3].team == "enemy"
+    cfg = config.load(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config.toml"))
+    assert cfg.moments["solo_kill"].team == "self" and cfg.moments["double_kill"].team == "self"
