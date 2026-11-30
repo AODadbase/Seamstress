@@ -388,15 +388,15 @@ def _force_foreground(hwnd) -> None:
             u.AttachThreadInput(me, fg_thread, False)
 
 
-def _netease_windows(include_iconic: bool = False) -> list:
-    """网易云（cloudmusic.exe）当前可见、有标题的顶层窗口。"""
+def _netease_windows(include_iconic: bool = False, exe: str = "cloudmusic.exe") -> list:
+    """网易云（cloudmusic.exe，或别的播放器 exe）当前可见、有标题的顶层窗口。"""
     import ctypes
     from ctypes import wintypes
     u = _user32()
     PROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
     try:
         import psutil
-        pids = {p.pid for p in psutil.process_iter(["name"]) if (p.info.get("name") or "").lower() == "cloudmusic.exe"}
+        pids = {p.pid for p in psutil.process_iter(["name"]) if (p.info.get("name") or "").lower() == exe}
     except Exception:
         return []
     found = []
@@ -475,7 +475,24 @@ def _play_windows_background(url: str, fresh: bool = False) -> None:
 SUPPRESS_SECS = 6
 
 
-def _suppress_windows(prev, prev_name: str) -> None:
+def play_uri_quietly(url: str, exe: str) -> None:
+    """Windows：让别的播放器（比如 Spotify）打开一个链接并播放，同样不让它的窗口跳出来、不抢游戏焦点。"""
+    import ctypes
+    import threading
+    u = _user32()
+    prev = u.GetForegroundWindow()
+    prev_name = _window_process_name(prev) if prev else ""
+    try:
+        shown = bool(_netease_windows(exe=exe))
+    except Exception:
+        shown = True
+    ctypes.windll.shell32.ShellExecuteW(None, "open", url, None, None, 7)
+    if prev and not shown and prev_name not in (exe, "seamstress.exe"):
+        threading.Thread(target=_suppress_windows, args=(prev, prev_name, exe.rsplit(".", 1)[0]),
+                         daemon=True, name="player-suppress").start()
+
+
+def _suppress_windows(prev, prev_name: str, prefix: str = "cloudmusic") -> None:
     """Seamstress 刚让网易云换歌、而网易云原本没有开着窗口：接下来几秒里，网易云的窗口一要显示 / 抢前台，
     就立刻藏起来（SW_HIDE，回到托盘），并把焦点还给原来的窗口。
     用系统的窗口事件钩子，在窗口刚显示的那一刻就处理，尽量不让它画出来。只管这几秒，之后你自己打开网易云不受影响。"""
@@ -495,7 +512,7 @@ def _suppress_windows(prev, prev_name: str) -> None:
 
     def handle(hwnd):
         # 只管网易云的顶层窗口（子窗口藏了会把它的界面弄坏）
-        if not hwnd or u.GetAncestor(hwnd, 2) != hwnd or _window_process_name(hwnd)[:10] != "cloudmusic":
+        if not hwnd or u.GetAncestor(hwnd, 2) != hwnd or not _window_process_name(hwnd).startswith(prefix):
             return
         u.ShowWindow(hwnd, 0)                       # SW_HIDE
         if prev and u.GetForegroundWindow() != prev:
@@ -533,7 +550,7 @@ def _suppress_windows(prev, prev_name: str) -> None:
             if h:
                 u.UnhookWinEvent(h)
     if count[0]:
-        log.info("网易云换歌时想弹出窗口：已藏回托盘 %d 次，焦点留在%s", count[0],
+        log.info("%s 换歌时想弹出窗口：已藏回托盘 %d 次，焦点留在%s", prefix, count[0],
                  "游戏" if "league of legends" in prev_name else (prev_name or "原来的窗口"))
 
 

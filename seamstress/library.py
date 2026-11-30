@@ -31,8 +31,10 @@ _lock = threading.RLock()
 LOCAL_EXT = (".mp3", ".ogg", ".wav", ".flac")
 
 
-def path() -> str:
-    return os.path.join(config_mod.app_dir(), "library.json")
+def path(player: str = "netease") -> str:
+    """每个播放器一个独立的歌曲库：网易云是 library.json，其他是 library-<播放器>.json。"""
+    name = "library.json" if player == "netease" else f"library-{player}.json"
+    return os.path.join(config_mod.app_dir(), name)
 
 
 def imported_dir() -> str:
@@ -44,7 +46,8 @@ def is_local(sid: str) -> bool:
 
 
 class Library:
-    def __init__(self):
+    def __init__(self, player: str = "netease"):
+        self.player = player
         self.songs: dict[str, dict] = {}
         self.playlists: dict[str, dict] = {}
         self.scenes: dict[str, dict] = {}
@@ -54,7 +57,7 @@ class Library:
     def load(self):
         data = {}
         try:
-            with open(path(), encoding="utf-8") as f:
+            with open(path(self.player), encoding="utf-8") as f:
                 data = json.load(f)
         except FileNotFoundError:
             pass
@@ -63,19 +66,19 @@ class Library:
         self.songs = data.get("songs", {})
         self.playlists = data.get("playlists", {})
         self.scenes = data.get("scenes", {})
-        changed = self._ensure_presets()
-        if not data:
+        changed = self._ensure_presets() if self.player == "netease" else False
+        if not data and self.player == "netease":
             changed |= self._migrate_links()
         if changed:
             self.save()
 
     def save(self):
         with _lock:
-            tmp = path() + ".tmp"
+            tmp = path(self.player) + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump({"songs": self.songs, "playlists": self.playlists, "scenes": self.scenes},
                           f, ensure_ascii=False, indent=1)
-            os.replace(tmp, path())
+            os.replace(tmp, path(self.player))
 
     def _ensure_presets(self) -> bool:
         """赛事预设：预设歌单作为“预设”歌单出现，预设单曲加进歌曲库；没设置过的场景默认用预设。"""
@@ -219,11 +222,16 @@ class Library:
                     sc.update(type="", ref="")
             self.save()
 
-    def add_synced(self, netease_id: str, name: str, progress=None) -> dict:
+    def add_synced(self, netease_id: str, name: str, progress=None, source: str = "netease",
+                   source_kind: str = "playlist") -> dict:
+        """同步一个外部歌单（网易云 / Spotify 歌单或专辑 / Apple Music 歌单）。"""
         with _lock:
-            pid = f"synced-{netease_id}"
-            p = self.playlists.get(pid) or {"id": pid, "kind": "synced", "netease_id": netease_id,
-                                            "songs": [], "synced_at": 0}
+            pid = f"synced-{netease_id}" if source == "netease" else f"{source}-{netease_id}"
+            p = self.playlists.get(pid) or {"id": pid, "kind": "synced", "songs": [], "synced_at": 0}
+            if source == "netease":
+                p["netease_id"] = netease_id
+            else:
+                p.update(source=source, source_id=netease_id, source_kind=source_kind)
             p["name"] = name or p.get("name") or netease_id
             self.playlists[pid] = p
             self.save()
@@ -236,8 +244,23 @@ class Library:
         p = self.playlists.get(pid)
         if not p or p["kind"] not in ("preset", "synced"):
             return len(p["songs"]) if p else 0
-        kind = p.get("netease_kind", "playlist")
-        tracks = netease.tracks_of(kind, p["netease_id"], force=True, progress=progress)
+        src = p.get("source", "netease")
+        if src == "netease":
+            kind = p.get("netease_kind", "playlist")
+            tracks = netease.tracks_of(kind, p["netease_id"], force=True, progress=progress)
+        else:
+            from . import sources
+            if progress:
+                progress(0, 1)
+            try:
+                if src == "spotify":
+                    _, rows = sources.spotify_fetch(p.get("source_kind", "playlist"), p["source_id"])
+                else:
+                    _, rows = sources.am_playlist_tracks(p["source_id"])
+            except Exception as e:
+                log.info("同步歌单失败：%s", e)
+                rows = []
+            tracks = [(sid, name, [artist], dur) for sid, name, artist, dur in rows]
         if not tracks:
             raise RuntimeError("sync_failed")
         with _lock:
@@ -270,7 +293,7 @@ class Library:
             except Exception as e:
                 log.debug("同步歌单失败：%s", e)
         missing = [sid for sid, s in self.songs.items()
-                   if not s.get("local") and (not s.get("dur") or not s.get("artist") or not s.get("name"))]
+                   if sid.isdigit() and (not s.get("dur") or not s.get("artist") or not s.get("name"))]
         if missing:
             info = netease.songs_info(missing)
             with _lock:

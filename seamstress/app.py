@@ -19,6 +19,7 @@ from . import library as library_mod
 from . import netease
 from . import party as party_mod
 from . import players
+from . import sources
 from . import updater
 from .audio import AudioEngine
 from .director import Director
@@ -27,7 +28,7 @@ from .riot import Watcher
 log = logging.getLogger("seamstress")
 
 APP_NAME = "Seamstress"
-APP_VERSION = "1.0.18"
+APP_VERSION = "1.0.19"
 PORT = 47231          # 固定端口：用来防止重复打开，也让 Pengu 插件能检测到程序是否在运行
 
 GROUPS = [   # 组名是界面翻译用的 key
@@ -76,7 +77,7 @@ class App:
         self.window_ok = False
         self._setup_logging()
         self.engine = AudioEngine(self.cfg, on_finished=lambda mid: self.director.on_finished(mid))
-        self.lib = library_mod.Library()
+        self.libs: dict[str, library_mod.Library] = {}   # 每个播放器一个独立的歌曲库
         self.engine.library = self.lib
         self.installer = updater.Installer()
         self.update_info: dict = {}
@@ -92,6 +93,20 @@ class App:
         self.engine.party = self.party
         from .stream import Streamer
         self.engine.stream = Streamer()
+
+    @property
+    def lib(self) -> library_mod.Library:
+        """当前播放器的歌曲库（网易云、Spotify、Apple Music… 各自独立）。"""
+        pid = players.current(self.cfg.general)
+        if pid not in self.libs:
+            self.libs[pid] = library_mod.Library(pid)
+        return self.libs[pid]
+
+    def _activate_library(self):
+        lib = self.lib
+        self.engine.library = lib
+        if getattr(self, "party", None) is not None:
+            self.party.lib = lib
 
     def _setup_logging(self):
         root = logging.getLogger()
@@ -115,7 +130,7 @@ class App:
 
     # ---------- 界面调用的接口 ----------
     def _moment_json(self, m) -> dict:
-        path = self.cfg.resolve_path(m.music)
+        path = self.engine._music_path(m)
         local = bool(path and os.path.isdir(path) and any(
             os.path.splitext(f)[1].lower() in (".mp3", ".ogg", ".wav", ".flac") for f in os.listdir(path)))
         kind, label = self.lib.scene_label(m.id)
@@ -136,8 +151,9 @@ class App:
                                   "cooldown": m.cooldown, "phase": m.phase}
                             for mid, m in self.cfg.moments.items()},
                 "groups": [{"group": gname, "ids": ids} for gname, ids in GROUPS],
-                "players": [{"id": k, "pick": v["pick"]} for k, v in players.PLAYERS.items()],
-                "platform": sys.platform, "version": APP_VERSION, "config_path": self.cfg.path}
+                "players": [{"id": k, "pick": sources.caps(k)["specific"]} for k in players.PLAYERS],
+                "platform": sys.platform, "version": APP_VERSION, "config_path": self.cfg.path,
+                "caps": {pid: sources.caps(pid) for pid in players.PLAYERS}}
 
     # ---------- 同步歌单（后台进行，同一时间只允许一个） ----------
     def _start_sync(self, label: str, fn):
@@ -162,11 +178,16 @@ class App:
         threading.Thread(target=run, daemon=True, name="sync").start()
         return {"started": True, "seq": seq}
 
-    def _sync_playlist_job(self, nid: str, name: str, scene: str = ""):
+    def _sync_playlist_job(self, nid: str, name: str, scene: str = "", source: str = "netease", kind: str = "playlist"):
         lib = self.lib
 
         def job(progress):
-            p = lib.add_synced(nid, name or netease.lookup_name("playlist", nid), progress)
+            nm = name
+            if not nm and source == "netease":
+                nm = netease.lookup_name("playlist", nid)
+            elif not nm and source == "spotify":
+                nm = sources.spotify_fetch(kind, nid)[0]
+            p = lib.add_synced(nid, nm, progress, source=source, source_kind=kind)
             if scene and scene in self.cfg.moments:
                 lib.set_scene(scene, "playlist", p["id"])
             return {"type": "playlist", "name": p["name"], "count": len(p["songs"]), "scene": scene}
@@ -246,7 +267,29 @@ class App:
             return lib.to_json()
         if name == "search":
             kind = a.get("kind", "song")
+            pid = players.current(self.cfg.general)
+            if pid == "applemusic":
+                if kind == "playlist":
+                    q = a.get("q", "").strip().lower()
+                    return [p for p in sources.am_playlists() if q in p["name"].lower()]
+                return sources.am_search(a.get("q", ""))
+            if pid != "netease":
+                return []
             return netease.search(a.get("q", ""), kind if kind in ("song", "playlist") else "song")
+        if name == "add_link" and players.current(self.cfg.general) == "spotify":
+            parsed = sources.spotify_parse(a.get("url", ""))
+            if not parsed:
+                raise ValueError("bad_link")
+            kind, sid = parsed
+            if kind == "track":
+                nm, tracks = sources.spotify_fetch("track", sid)
+                _, title, artist, dur = tracks[0]
+                s = lib.add_song("sp:" + sid, title or nm, artist, dur)
+                log.info("Spotify 歌曲库：加入「%s」", s["name"])
+                return {"type": "song", "item": s}
+            return {"type": "playlist", "job": self._sync_playlist_job(sid, "", a.get("scene", ""), "spotify", kind)}
+        if name == "add_link" and players.current(self.cfg.general) != "netease":
+            raise ValueError("bad_link")
         if name == "add_link":
             parsed = netease.parse_link(a.get("url", ""))
             if not parsed or parsed[0] == "album":
@@ -292,6 +335,13 @@ class App:
             pname = lib.playlists[pid]["name"]
             return self._start_sync(pname, lambda prog: {"type": "playlist", "name": pname,
                                                          "count": lib.refresh(pid, prog)})
+        if name == "pl_sync" and players.current(self.cfg.general) == "applemusic":
+            return self._sync_playlist_job(str(a.get("id") or ""), a.get("name") or "", a.get("scene", ""), "applemusic")
+        if name == "pl_sync" and players.current(self.cfg.general) == "spotify":
+            parsed = sources.spotify_parse(a.get("url") or a.get("id") or "")
+            if not parsed or parsed[0] == "track":
+                raise ValueError("bad_link")
+            return self._sync_playlist_job(parsed[1], a.get("name") or "", a.get("scene", ""), "spotify", parsed[0])
         if name == "pl_sync":
             nid = str(a.get("id") or "")
             if not nid.isdigit():
@@ -321,7 +371,8 @@ class App:
             new_player = players.current(self.cfg.general)
             if new_player != old_player:
                 self._set_backend_player(new_player)
-                log.info("播放器改为 %s", new_player)
+                self._activate_library()
+                log.info("播放器改为 %s（换用它自己的歌曲库）", new_player)
             return self._settings_json()
         if name == "player_test":
             pid = a.get("player", "netease")
@@ -363,8 +414,13 @@ class App:
             return True
         # ---------- 其他 ----------
         if name == "open_music":
-            d = os.path.join(config_mod.app_dir(), "music")
+            pid = players.current(self.cfg.general)
+            d = os.path.join(config_mod.app_dir(), "music", *([] if pid == "netease" else [pid]))
             os.makedirs(d, exist_ok=True)
+            for m in self.cfg.moments.values():
+                mp = self.engine._music_path(m)
+                if mp and mp.startswith(d):
+                    os.makedirs(mp, exist_ok=True)
             open_path(d)
             return True
         if name == "open_log":

@@ -563,3 +563,21 @@ I18N_116.es = Object.assign({}, I18N_116.en, {stream: 'Reproducción en segundo 
 I18N_116.ja = Object.assign({}, I18N_116.en, {stream: 'バックグラウンド再生（NetEase のウィンドウを出さない）', stream_only: '再生できない曲はスキップ'});
 I18N_116.ko = Object.assign({}, I18N_116.en, {stream: '백그라운드 재생(NetEase 창 안 띄움)', stream_only: '재생할 수 없는 곡은 건너뛰기'});
 for (const k in I18N_116) Object.assign(I18N[k], I18N_116[k]);
+const I18N_119 = {
+  zh: {pnote_spotify: '每个播放器有自己独立的歌曲库和场景设置。Spotify 没有免登录的搜索，请在 Spotify 里右键歌曲 / 专辑 / 歌单 → 分享 → 复制链接，粘贴到“添加歌曲”或“歌单”里。',
+    pnote_applemusic: '每个播放器有自己独立的歌曲库和场景设置。可以搜索你 Apple Music 资料库里的歌、导入你的歌单（只在 Mac 上）。',
+    pnote_qqmusic: 'QQ音乐没有能让 Seamstress 放指定歌曲的接口，只能播放 / 暂停它当前的队列。想给场景指定歌，请在“添加歌曲”里导入本地文件，或改用网易云 / Spotify。',
+    pnote_kugou: '酷狗没有能让 Seamstress 放指定歌曲的接口，只能播放 / 暂停它当前的队列。想给场景指定歌，请在“添加歌曲”里导入本地文件，或改用网易云 / Spotify。',
+    search_am_ph: '搜索你资料库里的歌名或歌手', search_am_hint: '搜索你 Apple Music 资料库里的歌；切到“歌单”可以导入你的歌单。',
+    search_none_links: '这个播放器不能搜索：在下面粘贴链接，或导入本地文件。', search_none_local: '这个播放器不能放指定的歌：只能导入本地文件。',
+    paste_sp_ph: '粘贴 Spotify 歌曲 / 专辑 / 歌单链接', sync_sp_ph: '粘贴 Spotify 歌单或专辑链接'},
+  en: {pnote_spotify: 'Each player has its own library and scene setup. Spotify has no search without login: in Spotify, right-click a song / album / playlist → Share → Copy link, and paste it in "Add songs" or "Playlists".',
+    pnote_applemusic: 'Each player has its own library and scene setup. You can search songs in your Apple Music library and import your playlists (Mac only).',
+    pnote_qqmusic: "QQ Music has no way for Seamstress to play a specific song, only play / pause its current queue. To pick songs per scene, import local files in \"Add songs\", or use NetEase / Spotify.",
+    pnote_kugou: "Kugou has no way for Seamstress to play a specific song, only play / pause its current queue. To pick songs per scene, import local files in \"Add songs\", or use NetEase / Spotify.",
+    search_am_ph: 'Search your library by title or artist', search_am_hint: 'Search songs in your Apple Music library; switch to "Playlist" to import your playlists.',
+    search_none_links: "This player can't search: paste a link below, or import local files.", search_none_local: "This player can't play specific songs: import local files instead.",
+    paste_sp_ph: 'Paste a Spotify song / album / playlist link', sync_sp_ph: 'Paste a Spotify playlist or album link'},
+};
+I18N_119.es = I18N_119.en; I18N_119.ja = I18N_119.en; I18N_119.ko = I18N_119.en;
+for (const k in I18N_119) Object.assign(I18N[k], Object.assign({}, I18N_119[k], I18N[k].pnote_spotify ? {} : {}));

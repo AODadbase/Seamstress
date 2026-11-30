@@ -107,10 +107,12 @@ All of these times can be changed under **Settings → Switching rules**.
 
 | Player | What Seamstress can do |
 |---|---|
-| **NetEase Cloud Music** | Full control: a specific song or playlist for every moment, search, sync playlists. |
-| Spotify, QQ Music, Kugou, Apple Music (Mac) | Play / pause and volume. The player plays whatever is in its own queue. |
+| **NetEase Cloud Music** | Full control: search, paste links, sync playlists, a specific song or playlist for every moment, background playback. |
+| **Spotify** | Paste a song, album or playlist link (Spotify has no search without signing in). Seamstress tells Spotify to play that exact song: on Mac in the background, on Windows through a `spotify:` link with the window kept hidden. |
+| **Apple Music** (Mac only) | Search your Apple Music library and import your playlists. Seamstress plays that exact song in the background. |
+| QQ Music, Kugou | Play / pause and volume only. These apps have no way to be told which song to play, so they play their own queue. Import local files to pick songs per moment. |
 
-Picking songs per moment needs NetEase Cloud Music. With other players Seamstress still mutes the game music, fades in and out at the right moments and pauses at the end.
+Every player has its **own** song library, playlists, scene settings and music folder (`music/<player>/<moment>`; NetEase keeps `music/<moment>`). Switching players never mixes them. Local files you import work with every player.
 
 When you quit Seamstress: if Seamstress opened the player, it closes it too; if the player was already open, it is only paused. When Seamstress opens NetEase (on Windows this includes NetEase sitting only in the tray), its window is minimized as soon as it appears.
 
@@ -256,7 +258,7 @@ Some NetEase songs can't be played in every region (licensing) or need a VIP acc
 The music setting takes effect from your **next** game.
 
 **Can I pick songs per moment with Spotify?**
-Not yet. With players other than NetEase Cloud Music, Seamstress controls play / pause and volume, and the player plays its own queue.
+Yes. In Spotify, right-click a song, album or playlist → Share → Copy link, then paste it in **Add songs** or **Playlists**. Spotify must be installed and signed in; without Premium, Spotify itself may refuse to play a chosen song.
 
 ---
 

@@ -1,7 +1,8 @@
 """支持的音乐播放器：选择、启动、试播。
 
-- 网易云音乐：可以给每个场景指定具体的歌 / 歌单 / 专辑（orpheus:// 链接），也能搜索。
-- 其他播放器：Seamstress 控制播放 / 暂停和音量，放的是播放器里当前的队列。
+- 网易云音乐：可以给每个场景指定具体的歌 / 歌单 / 专辑，也能搜索。
+- Spotify：粘贴链接加歌，能放指定的歌；Apple Music（Mac）：搜你的资料库，能放指定的歌。
+- QQ音乐 / 酷狗：只能控制播放 / 暂停，放的是它当前的队列（或导入本地文件）。详见 sources.py。
 """
 from __future__ import annotations
 
@@ -19,7 +20,7 @@ PLAYERS: dict[str, dict] = {
     "qqmusic":    {"name": "QQ音乐",     "win": "QQMusic.exe",    "mac": "QQMusic",
                    "pick": False, "win_uri": "", "mac_app": "QQMusic"},
     "spotify":    {"name": "Spotify",    "win": "Spotify.exe",    "mac": "Spotify",
-                   "pick": False, "win_uri": "spotify:", "mac_app": "Spotify"},
+                   "pick": True,  "win_uri": "spotify:", "mac_app": "Spotify"},
     "applemusic": {"name": "Apple Music", "win": "AppleMusic.exe", "mac": "Music",
                    "pick": False, "win_uri": "", "mac_app": "Music"},
     "kugou":      {"name": "酷狗音乐",   "win": "KuGou.exe",      "mac": "KugouMusic",

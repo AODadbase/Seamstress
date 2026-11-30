@@ -585,7 +585,7 @@ header{gap:16px}
       <div id="syncbar"><div class="l"><span id="sync-l"></span><span id="sync-n"></span></div><div class="pbar"><i id="sync-p"></i></div></div>
       <!-- 歌单 -->
       <div class="pane on" id="p-pls">
-        <div class="subform">
+        <div class="subform" id="syncform">
           <input class="field" id="syncurl" data-i18n-ph="sync_ph">
           <button class="btn syncbtn" onclick="syncPlaylist()" data-i18n="sync"></button>
         </div>
@@ -615,13 +615,13 @@ header{gap:16px}
       </div>
       <!-- 添加歌曲 -->
       <div class="pane" id="p-add">
-        <form class="searchbar" onsubmit="doSearch();return false">
+        <form class="searchbar" id="searchform" onsubmit="doSearch();return false">
           <div class="seg" id="kindseg"><button type="button" class="on" data-k="song" data-i18n="search_song"></button><button type="button" data-k="playlist" data-i18n="search_playlist"></button></div>
           <input class="field" id="q" data-i18n-ph="search_ph">
           <button class="btn fill" type="submit" style="--c:var(--dc,#E8C77A)" data-i18n="search"></button>
         </form>
-        <div class="results" id="results"><div class="hint" data-i18n="search_hint"></div></div>
-        <div class="paste">
+        <div class="results" id="results"><div class="hint" id="search-hint" data-i18n="search_hint"></div></div>
+        <div class="paste" id="pastebox">
           <form class="searchbar" onsubmit="pasteLink();return false" style="margin:0">
             <input class="field" id="url" data-i18n-ph="paste_ph">
             <button class="btn syncbtn" type="submit" data-i18n="add"></button>
@@ -889,10 +889,23 @@ async function openDrawer(id) {
   d.style.setProperty('--dc', COLOR[id] || '#E8C77A');
   d.classList.add('open');
   document.querySelectorAll('.card').forEach(c => c.classList.toggle('target', c.id === 'card-' + id));
-  const note = $('#dnote');
-  if (!isNetease()) { note.style.display = ''; note.textContent = playerName(SET.general.player) + ' · ' + t('player_note_other'); }
-  else note.style.display = 'none';
+  applyPlayerUI();
   await loadLib(); renderDrawer();
+}
+// “添加歌曲”等面板跟着当前播放器变：每个播放器能做的不一样
+function curPlayer() { return (SET && SET.general.player) || 'netease'; }
+function applyPlayerUI() {
+  const pid = curPlayer(), caps = (SET && SET.caps && SET.caps[pid]) || {search: true, links: true, playlists: true, specific: true};
+  const note = $('#dnote');
+  const msg = pid === 'netease' ? '' : t('pnote_' + pid);
+  note.style.display = msg ? '' : 'none'; note.textContent = msg ? playerName(pid) + ' · ' + msg : '';
+  $('#searchform').style.display = caps.search ? '' : 'none';
+  $('#q').placeholder = t(pid === 'applemusic' ? 'search_am_ph' : 'search_ph');
+  $('#search-hint').textContent = t(pid === 'applemusic' ? 'search_am_hint' : pid === 'netease' ? 'search_hint' : 'search_none_' + (caps.links ? 'links' : 'local'));
+  $('#pastebox').style.display = caps.links ? '' : 'none';
+  $('#url').placeholder = t(pid === 'spotify' ? 'paste_sp_ph' : 'paste_ph');
+  $('#syncform').style.display = (pid === 'netease' || pid === 'spotify') ? '' : 'none';
+  $('#syncurl').placeholder = t(pid === 'spotify' ? 'sync_sp_ph' : 'sync_ph');
 }
 function closeDrawer() {
   target = null; $('#drawer').classList.remove('open'); closeEditor();
@@ -1351,7 +1364,7 @@ function playerPicker(g, rerender, onTest) {
     grid.append(b);
   }
   wrap.append(grid);
-  if ((g.player || 'netease') !== 'netease') wrap.append(el('div', 'small', t('player_note_other')));
+  if ((g.player || 'netease') !== 'netease') wrap.append(el('div', 'small', t('pnote_' + g.player)));
   const tb = el('button', 'btn fill', t('test_play')); const res = el('div', 'testres');
   tb.onclick = async () => {
     res.className = 'testres on'; res.textContent = t('testing'); tb.disabled = true;

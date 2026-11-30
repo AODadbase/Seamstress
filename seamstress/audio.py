@@ -86,7 +86,8 @@ class Playback:
     last_sound: float = 0.0                  # 最近一次听到网易云出声的时间（检测放不了的歌）
     skips: int = 0
     remote: bool = False                     # 组队同步：跟着领队放的（不自己换下一首）
-    song: str | None = None                  # 歌曲库里的歌（网易云 ID 或 local:xxx）
+    song: str | None = None                  # 歌曲库里的歌（网易云 ID / local:xxx / sp:xxx / am:xxx）
+    item: str | None = None                  # 让别的播放器（Spotify / Apple Music）放的这一首
     loading: str | None = None               # 后台播放：正在下载这首网易云的歌
     loading_since: float = 0.0
 
@@ -250,13 +251,14 @@ class AudioEngine(threading.Thread):
         same = self._continue_song(m)
         cur = self.current
         if not same and cur and not cur.stopping and cur.external and pb.external \
-                and not pb.netease and not cur.netease:
+                and not pb.netease and not cur.netease and not pb.item and not cur.item:
             # 非网易云播放器：放的都是播放器里当前的队列，换场景时没必要先淡出再淡入
             same = cur.label or "播放器当前歌曲"
         if same:
             # 正在放的这首就在新场景能放的歌里：不换歌，接着放
             cur = self.current
             pb.netease, pb.track_end, pb.label, pb.song = cur.netease, cur.track_end, cur.label, cur.song
+            pb.item = cur.item
             pb.loading, pb.loading_since = cur.loading, cur.loading_since
             pb.external, pb.files, pb.idx = cur.external, cur.files, cur.idx
             pb.started_external = cur.started_external
@@ -303,7 +305,7 @@ class AudioEngine(threading.Thread):
 
     def _make_playback(self, m: MomentConfig) -> Playback:
         pb = Playback(cfg=m)
-        path = self.cfg.resolve_path(m.music)
+        path = self._music_path(m)
         if path and os.path.isdir(path):
             pb.files = [os.path.join(path, f) for f in os.listdir(path)
                         if os.path.splitext(f)[1].lower() in AUDIO_EXT]
@@ -340,14 +342,28 @@ class AudioEngine(threading.Thread):
         return bool(self.stream is not None and self.mixer_ok and self._use_netease()
                     and self.cfg.general.get("netease_stream", True))
 
+    def _player(self) -> str:
+        return str(self.cfg.general.get("player") or "netease")
+
+    def _music_path(self, m: MomentConfig) -> str:
+        """场景的本地音乐文件夹。每个播放器各用各的：网易云是 music/<场景>，其他是 music/<播放器>/<场景>。"""
+        p = m.music
+        if p and self._player() != "netease" and not os.path.isabs(p) and p.replace("\\", "/").startswith("music/"):
+            p = "music/" + self._player() + "/" + p.replace("\\", "/")[6:]
+        return self.cfg.resolve_path(p)
+
     def _set_song(self, pb: Playback, sid: str):
         pb.song = sid
         pb.label = self.library.name(sid) if self.library is not None else sid
         pb.loading = None
+        pb.item = None
         path = self.library.local_path(sid) if self.library is not None else None
         if path:
             # 导入的本地 BGM：用内置播放器放
             pb.netease, pb.external, pb.files, pb.idx = None, False, [path], 0
+        elif not self._use_netease():
+            # Spotify / Apple Music：让播放器放这一首
+            pb.netease, pb.item, pb.external, pb.files = None, sid, True, []
         elif self._stream_ok() and self.stream.status(sid) != "failed":
             # 后台播放：Seamstress 自己放，不唤起网易云窗口
             pb.netease, pb.external, pb.idx = ("song", sid), False, 0
@@ -413,6 +429,15 @@ class AudioEngine(threading.Thread):
             pb.track_end = (time.monotonic() + d + pad) if d else None
         pb.last_sound = time.monotonic()
 
+    def _ext_play(self, pb: Playback):
+        """让外部播放器放 pb 指定的东西（网易云的歌 / 歌单，或 Spotify / Apple Music 的歌）。"""
+        if pb.netease:
+            self._netease_play(pb)
+        elif pb.item:
+            from . import sources
+            self._arm_track_end(pb)
+            sources.play_item(self._player(), pb.item)
+
     def _netease_play(self, pb: Playback):
         from . import netease
         if self._stream_only():
@@ -434,25 +459,28 @@ class AudioEngine(threading.Thread):
         nxt = Playback(cfg=pb.cfg)
         self._set_song(nxt, sid)
         if nxt.external and pb.external:
-            # 网易云 → 网易云：原地换歌
+            # 外部播放器 → 外部播放器：原地换歌
             self._set_song(pb, sid)
-            self._netease_play(pb)
+            self._ext_play(pb)
         else:
             nxt.started_external = pb.started_external
             self._start(nxt)
         log.info("♫ %s：下一首「%s」", pb.cfg.name, self.library.name(sid))
 
     def has_music(self, m: MomentConfig) -> bool:
-        """这个场景有没有能放的东西（本地文件 / 网易云的歌或歌单 / 其他播放器的队列）。"""
-        path = self.cfg.resolve_path(m.music)
-        if path and os.path.exists(path):
+        """这个场景有没有能放的东西（本地文件 / 歌曲库里的歌或歌单 / QQ音乐、酷狗当前的队列）。"""
+        path = self._music_path(m)
+        if path and os.path.isdir(path) and any(os.path.splitext(f)[1].lower() in AUDIO_EXT for f in os.listdir(path)):
+            return True
+        if path and os.path.isfile(path):
             return True
         if self.library is None:
             return True
         if any(t.startswith("local:") for t in self.library.scene_tracks(m.id)):
             return True
-        if not self._use_netease():
-            return True
+        from . import sources
+        if not sources.caps(self._player())["specific"]:
+            return True                 # QQ音乐 / 酷狗：只能放它当前的队列
         return self.library.has_music(m.id)
 
     def _playable(self, sid: str) -> bool:
@@ -463,7 +491,11 @@ class AudioEngine(threading.Thread):
             return self.mixer_ok and lib.local_path(sid) is not None
         if self._stream_only() and self.stream.status(sid) == "failed":
             return False                    # 只后台播放：放不了的歌跳过，不唤起网易云
-        return self._use_netease()
+        if self._use_netease():
+            return sid.isdigit()
+        from . import sources
+        pfx = {"spotify": "sp:", "applemusic": "am:"}.get(self._player())
+        return bool(pfx and sid.startswith(pfx) and sources.caps(self._player())["specific"])
 
     def _stream_only(self) -> bool:
         return self._stream_ok() and bool(self.cfg.general.get("stream_only", True))
@@ -573,8 +605,8 @@ class AudioEngine(threading.Thread):
                 self._stop_local()
             if prev and prev.external:
                 pb.started_external = prev.started_external  # 外部播放器继续放
-                if pb.netease and pb.netease != prev.netease:
-                    self._netease_play(pb)
+                if (pb.netease or pb.item) and (pb.netease, pb.item) != (prev.netease, prev.item):
+                    self._ext_play(pb)
                     pb.started_external = True
             else:
                 self._start_external(pb)
@@ -625,8 +657,8 @@ class AudioEngine(threading.Thread):
             return                      # 只后台播放：不碰网易云客户端
         playing = self.backend.ext_prepare(mute=self._fade())
         self.ext_restore_at = None
-        if pb.netease:
-            self._netease_play(pb)      # 指定歌曲/歌单，客户端会切过去并开始播放
+        if pb.netease or pb.item:
+            self._ext_play(pb)          # 指定歌曲/歌单，播放器会切过去并开始播放
             pb.started_external = True
         elif not playing:
             self.backend.ext_play()
