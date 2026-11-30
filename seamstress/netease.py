@@ -124,14 +124,14 @@ def tracks_of(kind: str, id_: str, force: bool = False, progress=None) -> list:
             missing = [i for i in ids if i not in names]
             if progress:
                 progress(len(ids) - len(missing), len(ids))
-            for i in range(0, len(missing), 200):      # tracks 只带前一部分，剩下的补查
-                chunk = missing[i:i + 200]
+            for i in range(0, len(missing), 100):      # tracks 只带前一部分，剩下的补查
+                chunk = missing[i:i + 100]
                 dd = requests.get("https://music.163.com/api/song/detail",
                                   params={"ids": json.dumps(chunk)}, headers=_H, timeout=8).json()
                 for t in dd.get("songs") or []:
                     names[t["id"]] = t
                 if progress:
-                    progress(len(ids) - len(missing) + min(len(missing), i + 200), len(ids))
+                    progress(len(ids) - len(missing) + min(len(missing), i + 100), len(ids))
             for i in ids:
                 t = names.get(i) or {}
                 out.append((str(i), t.get("name", ""), [a.get("name", "") for a in (t.get("ar") or t.get("artists") or [])],
@@ -159,8 +159,8 @@ def songs_info(ids: list) -> dict:
     out = {}
     try:
         import requests
-        for i in range(0, len(ids), 300):
-            chunk = [int(x) for x in ids[i:i + 300] if str(x).isdigit()]
+        for i in range(0, len(ids), 100):
+            chunk = [int(x) for x in ids[i:i + 100] if str(x).isdigit()]
             if not chunk:
                 continue
             d = requests.get("https://music.163.com/api/song/detail",

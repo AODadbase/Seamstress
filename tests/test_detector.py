@@ -204,3 +204,13 @@ def test_first_blood_involvement():
         ms = d.update(base + [ev(1, "FirstBlood", Recipient=recip), ev(2, "ChampionKill", **kill)], players(), ME)
         fb = [m for m in ms if m.id == "first_blood"][0]
         assert fb.involved == involved and fb.detail == detail
+
+
+def test_event_without_music_is_ignored_and_requests_debounced():
+    d, eng, cfg, clk = make_director()
+    eng.has_music = lambda m: m.id != "first_blood"
+    d.on_moment(Moment("first_blood", "ally", involved=True, detail="我助攻"))
+    assert d.event is None                  # 没设音乐的场景不占位置
+    eng.play = lambda *a, **k: eng.played.append("x")
+    d._play("lobby", "", now_mode=True); d._play("lobby", "", now_mode=True)
+    assert eng.played.count("x") == 1       # 重复请求被合并

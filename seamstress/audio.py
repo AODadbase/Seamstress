@@ -307,6 +307,15 @@ class AudioEngine(threading.Thread):
         self._netease_play(pb)
         log.info("♫ %s：下一首「%s」", pb.cfg.name, pb.label)
 
+    def has_music(self, m: MomentConfig) -> bool:
+        """这个场景有没有能放的东西（本地文件 / 网易云的歌或歌单 / 其他播放器的队列）。"""
+        path = self.cfg.resolve_path(m.music)
+        if path and os.path.exists(path):
+            return True
+        if not self._use_netease() or self.library is None:
+            return True
+        return self.library.has_music(m.id)
+
     def _pick(self, scene: str, avoid: str | None = None) -> str | None:
         lib = self.library
         if lib is None:

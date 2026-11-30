@@ -180,7 +180,8 @@ class Library:
             p["songs"] = []
             for sid, name, artists, dur in tracks:
                 s = self.songs.get(sid) or {"id": sid}
-                s.update(name=name, artist=" / ".join(artists), dur=int(dur or s.get("dur") or 0))
+                s.update(name=name or s.get("name") or "", artist=" / ".join(a for a in artists if a) or s.get("artist", ""),
+                         dur=int(dur or s.get("dur") or 0))
                 s.setdefault("from_playlist", True)
                 self.songs[sid] = s
                 p["songs"].append(sid)
@@ -204,13 +205,15 @@ class Library:
                 self.refresh(pid)
             except Exception as e:
                 log.debug("同步歌单失败：%s", e)
-        missing = [sid for sid, s in self.songs.items() if not s.get("dur") or not s.get("artist")]
+        missing = [sid for sid, s in self.songs.items() if not s.get("dur") or not s.get("artist") or not s.get("name")]
         if missing:
             info = netease.songs_info(missing)
             with _lock:
                 for sid, (name, artist, dur) in info.items():
                     if sid in self.songs:
-                        self.songs[sid].update(name=name or self.songs[sid].get("name"), artist=artist, dur=dur)
+                        old = self.songs[sid]
+                        old.update(name=name or old.get("name", ""), artist=artist or old.get("artist", ""),
+                                   dur=dur or old.get("dur", 0))
                 self.save()
 
     # ---------- 场景 ----------
@@ -250,6 +253,9 @@ class Library:
         if p and p.get("netease_id"):
             return p.get("netease_kind", "playlist"), p["netease_id"]
         return None
+
+    def has_music(self, scene: str) -> bool:
+        return bool(self.scene_tracks(scene) or self.scene_fallback(scene))
 
     def pick(self, scene: str, avoid: str | None = None) -> str | None:
         tracks = self.scene_tracks(scene)

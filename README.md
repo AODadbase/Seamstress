@@ -220,6 +220,9 @@ Make sure the League client is open and you are signed in. Then press **Diagnost
 **My player doesn't start playing.**
 Open **Settings → Player** and press **Test**. For NetEase, make sure the desktop app is installed and you have signed in once; Diagnostics shows whether its launch link is registered. For other players, open the player once and play any song so it has a queue.
 
+**A song never starts, or switches to another one by itself.**
+Some NetEase songs can't be played in every region (licensing) or need a VIP account. If NetEase stays silent for 8 seconds, Seamstress skips to another song in that moment's playlist and notes it in the log.
+
 **I still hear League's own background music.**
 The music setting takes effect from your **next** game.
 

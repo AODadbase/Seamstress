@@ -150,6 +150,11 @@ class Director:
             log.info("【%s】暂不切：%s", self.cfg.moments[mid].name, why)
 
     def _play(self, mid: str, why: str, now_mode: bool = False, deadline: float | None = None, drop: bool = False):
+        now = self.clock()
+        last = getattr(self, "_last_req", None)
+        if last and last[0] == mid and now - last[1] < 3:
+            return                      # 刚请求过，音频线程还没来得及处理：别重复请求
+        self._last_req = (mid, now)
         m = self.cfg.moments[mid]
         log.info("切换到【%s】%s%s", m.name, why, "" if now_mode else "，等待合适的切换点…")
         self.event_base = self.base_scene()
@@ -186,6 +191,10 @@ class Director:
                 return
             if not m.enabled:
                 log.info("识别到【%s】%s（已关闭）", m.name, why)
+                return
+            has = getattr(self.engine, "has_music", None)
+            if has and not has(m):
+                log.info("识别到【%s】%s，但这个场景没有设置音乐，不切歌", m.name, why)
                 return
             now = self.clock()
             if now - self.last_fired.get(mo.id, -1e9) < m.cooldown:
