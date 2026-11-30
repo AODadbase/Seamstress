@@ -27,7 +27,7 @@ from .riot import Watcher
 log = logging.getLogger("seamstress")
 
 APP_NAME = "Seamstress"
-APP_VERSION = "1.0.14"
+APP_VERSION = "1.0.15"
 PORT = 47231          # 固定端口：用来防止重复打开，也让 Pengu 插件能检测到程序是否在运行
 
 GROUPS = [   # 组名是界面翻译用的 key
@@ -169,6 +169,30 @@ class App:
             return {"type": "playlist", "name": p["name"], "count": len(p["songs"]), "scene": scene}
         return self._start_sync(name or nid, job)
 
+    relay_job: dict = {"active": False, "step": "", "error": "", "detail": "", "url": ""}
+
+    def _relay_deploy(self, token: str):
+        from . import relay_deploy
+        if self.relay_job.get("active"):
+            return {"started": False}
+        self.relay_job = {"active": True, "step": "account", "error": "", "detail": "", "url": ""}
+
+        def run():
+            try:
+                url = relay_deploy.deploy(token, progress=lambda k: self.relay_job.update(step=k))
+                config_mod.save_settings(self.cfg, {"party_relay": url, "party_sync": True}, None)
+                self.relay_job.update(url=url, step="done")
+            except relay_deploy.DeployError as e:
+                log.info("部署中转失败：%s", e)
+                self.relay_job.update(error=e.code, detail=e.detail)
+            except Exception as e:
+                log.exception("部署中转出错")
+                self.relay_job.update(error="api", detail=str(e)[:200])
+            finally:
+                self.relay_job["active"] = False
+        threading.Thread(target=run, daemon=True, name="relay-deploy").start()
+        return {"started": True}
+
     def api(self, name: str, a: dict):
         mom = self.cfg.moments
         lib = self.lib
@@ -189,6 +213,20 @@ class App:
                     "sync": self.sync,
                     "party": self.party.state(),
                     "seq": seq, "logs": lines}
+        if name == "relay_open":
+            import webbrowser
+            from . import relay_deploy
+            page = {"signup": relay_deploy.SIGNUP_PAGE, "token": relay_deploy.TOKEN_PAGE}.get(a.get("page"))
+            if page:
+                webbrowser.open(page)
+            return bool(page)
+        if name == "relay_deploy":
+            return self._relay_deploy(str(a.get("token") or ""))
+        if name == "relay_state":
+            return self.relay_job
+        if name == "relay_check":
+            from . import relay_deploy
+            return relay_deploy.check(str(a.get("url") or self.cfg.general.get("party_relay") or ""))
         if name == "party_choose":
             self.party.choose(str(a.get("id") or ""))
             return True
@@ -226,6 +264,9 @@ class App:
                 if sid:
                     lib.remove_song(str(sid))
             return True
+        if name == "lib_set_kind":
+            lib.set_kind(str(a["id"]), a.get("kind", "bgm"))
+            return lib.songs.get(str(a["id"]))
         if name == "pl_create":
             p = lib.create_playlist(a.get("name", ""), [str(x) for x in a.get("songs") or []])
             log.info("新建歌单「%s」（%d 首）", p["name"], len(p["songs"]))
@@ -434,6 +475,20 @@ class App:
                 if origin and origin != f"http://127.0.0.1:{self.server.server_address[1]}":
                     return self._send(403, b"", "text/plain")
                 n = int(self.headers.get("Content-Length") or 0)
+                if self.path.startswith("/api/upload"):
+                    # 导入本地音频：请求体就是文件本身，文件名 / 类型 / 时长放在网址参数里
+                    from urllib.parse import parse_qs, urlparse
+                    q = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
+                    try:
+                        if n <= 0 or n > 200 * 1024 * 1024:
+                            raise ValueError("bad_size")
+                        data = self.rfile.read(n)
+                        song = app.lib.import_local(data, q.get("name", ""), q.get("kind", "bgm"),
+                                                    float(q.get("dur") or 0))
+                        res = {"ok": True, "data": song}
+                    except Exception as e:
+                        res = {"ok": False, "error": str(e)}
+                    return self._send(200, json.dumps(res, ensure_ascii=False).encode(), "application/json; charset=utf-8")
                 try:
                     args = json.loads(self.rfile.read(n) or b"{}")
                     res = {"ok": True, "data": app.api(self.path[5:], args)}

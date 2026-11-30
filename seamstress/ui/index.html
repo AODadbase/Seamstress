@@ -160,6 +160,16 @@ main{flex:1;display:flex;min-height:0}
 .row:hover .use{opacity:1}
 .hint{color:var(--muted);font-size:13px;line-height:1.8;padding:18px 4px}
 .paste{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.impbtns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.impb{display:flex;flex-direction:column;gap:4px;text-align:left;padding:12px 14px;border-radius:12px;cursor:pointer;color:var(--text);
+  border:1px dashed rgba(157,184,255,.35);background:rgba(157,184,255,.06);font:inherit;transition:.2s}
+.impb:hover{border-style:solid;background:rgba(157,184,255,.12)}
+.impb.sfx{border-color:rgba(255,154,193,.35);background:rgba(255,154,193,.06)}
+.impb.sfx:hover{background:rgba(255,154,193,.12)}
+.impb b{font-size:13px}.impb small{font-size:11.5px;color:var(--muted);line-height:1.5}
+.imp.drag{outline:2px dashed var(--accent);outline-offset:4px;border-radius:12px}
+.row .kb.loc{cursor:pointer;color:#BFD0FF;border-color:rgba(157,184,255,.45)}
+.row .kb.loc.sfx{color:#FFC2DA;border-color:rgba(255,154,193,.5)}
 .paste .k{font-size:12px;color:var(--muted);margin-bottom:8px;letter-spacing:.1em}
 
 /* ---------- 底栏 ---------- */
@@ -416,6 +426,101 @@ header{gap:16px}
   background:linear-gradient(90deg,rgba(157,184,255,.22),rgba(255,179,207,.18));border-bottom:1px solid rgba(157,184,255,.35)}
 #upd.on{display:flex}
 #upd .m{flex:1}
+
+/* ---------- 设置（重新设计） ---------- */
+#settings .box{width:min(900px,94vw);background:linear-gradient(160deg,#141d45,#0f1636 60%,#141a3c);
+  box-shadow:0 30px 80px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.06)}
+#settings .hd b{font-family:var(--display);letter-spacing:.3em}
+.set nav{width:190px;padding:16px 12px;background:rgba(0,0,0,.14)}
+.set nav button{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;position:relative;transition:.18s}
+.set nav button span{white-space:nowrap;letter-spacing:.03em}
+.set nav button i{font-style:normal;width:22px;height:22px;display:grid;place-items:center;border-radius:7px;font-size:12px;
+  background:rgba(255,255,255,.05);color:var(--muted)}
+.set nav button:hover{background:rgba(255,255,255,.04);color:var(--text)}
+.set nav button.on{background:linear-gradient(90deg,rgba(232,199,122,.16),rgba(232,199,122,.03));color:var(--text)}
+.set nav button.on::before{content:'';position:absolute;left:-12px;top:9px;bottom:9px;width:3px;border-radius:2px;background:#E8C77A;box-shadow:0 0 10px #E8C77A}
+.set nav button.on i{background:#E8C77A;color:#1a1530}
+.set .bd{padding:22px 26px 28px}
+.sechd{display:flex;align-items:center;gap:14px;margin-bottom:18px}
+.sechd>i{font-style:normal;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-size:18px;color:#E8C77A;
+  background:radial-gradient(circle at 30% 30%,rgba(232,199,122,.3),rgba(232,199,122,.06));border:1px solid rgba(232,199,122,.3)}
+.sechd h3{margin:0;font-size:17px;letter-spacing:.14em}
+.sechd small{display:block;color:var(--muted);font-size:12.5px;margin-top:4px}
+.scard{border-radius:14px;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.07);padding:4px 18px;margin-bottom:14px}
+.scard .fr{padding:14px 0;border-bottom:1px solid rgba(255,255,255,.06);gap:18px}
+.scard .fr:last-child{border-bottom:0}
+.scard .fr.col{flex-direction:column;align-items:stretch;gap:10px}
+.fr .lb{flex:1;min-width:0}
+.fr .lb b{display:block;font-size:14px;font-weight:500;color:#E9EEFF}
+.fr .lb small{display:block;font-size:12px;color:var(--muted);margin-top:4px;line-height:1.55;overflow-wrap:anywhere}
+/* 开关 */
+.fr label.sw{flex:none;width:42px}
+.sw{position:relative;flex:none;width:42px;height:24px;cursor:pointer;display:inline-block}
+.sw input{position:absolute;opacity:0;width:0;height:0}
+.sw span{position:absolute;inset:0;border-radius:12px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.12);transition:.22s}
+.sw span::after{content:'';position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#C9D2EE;transition:.22s cubic-bezier(.5,1.6,.4,1)}
+.sw input:checked+span{background:linear-gradient(90deg,#3DDC97,#2FE0D0);border-color:transparent;box-shadow:0 0 12px rgba(61,220,151,.45)}
+.sw input:checked+span::after{left:21px;background:#fff}
+.sw input:focus-visible+span{outline:2px solid #9DB8FF;outline-offset:2px}
+/* 滑块 */
+.rng{--c:#9DB8FF;--p:50%;display:flex;align-items:center;gap:12px;flex:none}
+.rng input{-webkit-appearance:none;appearance:none;width:170px;height:6px;border-radius:3px;cursor:pointer;margin:0;
+  background:linear-gradient(90deg,var(--c) var(--p),rgba(255,255,255,.12) var(--p))}
+.rng input::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:#fff;border:3px solid var(--c);
+  box-shadow:0 0 10px color-mix(in srgb,var(--c) 60%,transparent);transition:transform .15s}
+.rng input::-webkit-slider-thumb:hover{transform:scale(1.15)}
+.rng input::-moz-range-thumb{width:12px;height:12px;border-radius:50%;background:#fff;border:3px solid var(--c)}
+.rng .pill{min-width:46px;text-align:center;font-size:11.5px;padding:3px 0;border-radius:10px;font-variant-numeric:tabular-nums;
+  color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent);border:1px solid color-mix(in srgb,var(--c) 30%,transparent)}
+/* 下拉 / 数字 */
+.selw{position:relative;flex:none}
+.selw select{-webkit-appearance:none;appearance:none;font:inherit;font-size:13px;color:var(--text);cursor:pointer;
+  padding:7px 32px 7px 12px;border-radius:9px;background:rgba(0,0,0,.3);border:1px solid rgba(255,255,255,.14);outline:none;min-width:120px}
+.selw select:focus{border-color:#9DB8FF}
+.selw::after{content:'';position:absolute;right:12px;top:50%;width:6px;height:6px;margin-top:-5px;border-right:2px solid var(--muted);
+  border-bottom:2px solid var(--muted);transform:rotate(45deg);pointer-events:none}
+.selw option{background:#16204a}
+.numg{display:flex;align-items:center;flex:none;border-radius:9px;background:rgba(0,0,0,.3);border:1px solid rgba(255,255,255,.14);overflow:hidden}
+.numg:focus-within{border-color:#9DB8FF}
+.numg input{width:70px;padding:7px 10px;background:none;border:0;color:var(--text);font:inherit;font-size:13px;outline:none;text-align:right}
+.numg span{padding:7px 10px;font-size:12px;color:var(--muted);background:rgba(255,255,255,.05);border-left:1px solid rgba(255,255,255,.08)}
+.scard .status{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted)}
+.scard .status.on{color:#3DDC97}.scard .status.on .dot{background:#3DDC97;box-shadow:0 0 8px #3DDC97}
+.guide{margin-top:6px;border-radius:14px;padding:18px 20px;border:1px solid rgba(232,199,122,.25);
+  background:linear-gradient(160deg,rgba(232,199,122,.08),rgba(255,255,255,.02))}
+.guide h4{margin:0;font-size:14.5px;color:#FFE6A8;letter-spacing:.06em}
+.guide>p{margin:6px 0 4px;font-size:12.5px;color:var(--muted);line-height:1.6}
+.gstep{display:flex;gap:14px;padding:14px 0;border-top:1px dashed rgba(255,255,255,.1)}
+.gstep:first-of-type{border-top:0}
+.gstep .num{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700;
+  color:#1a1530;background:#E8C77A;box-shadow:0 0 12px rgba(232,199,122,.45)}
+.gstep .gb{flex:1;min-width:0}
+.gstep .gb>b{display:block;font-size:13.5px;font-weight:600}
+.gstep .gd{font-size:12.5px;color:var(--muted);line-height:1.6;margin-top:4px}
+.gstep .gc{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.gstep .gc .field{flex:1;min-width:200px}
+.gl{margin:6px 0 0;padding-left:18px;font-size:12.5px;color:#C9D2EE;line-height:1.75}
+.gl b,.gl em{color:#FFE6A8;font-style:normal}
+.gmsg{font-size:12.5px;margin-top:8px;color:var(--muted);overflow-wrap:anywhere}
+.gmsg.err{color:#FF9AA8}.gmsg.ok{color:#3DDC97}
+.inl{display:flex;gap:8px}.inl .field{flex:1}
+/* 场景 */
+.ghd{font-size:11px;letter-spacing:.28em;color:var(--muted);margin:18px 2px 10px;display:flex;align-items:center;gap:10px}
+.ghd::after{content:'';flex:1;height:1px;background:linear-gradient(90deg,rgba(255,255,255,.12),transparent)}
+.sechd+.ghd{margin-top:0}
+.scgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:10px}
+.sc{--c:#9DB8FF;border-radius:12px;padding:12px 14px;background:linear-gradient(135deg,color-mix(in srgb,var(--c) 12%,transparent),rgba(255,255,255,.02));
+  border:1px solid color-mix(in srgb,var(--c) 28%,transparent);transition:.25s}
+.sc .top{display:flex;align-items:center;gap:10px}
+.sc .top i{width:9px;height:9px;transform:rotate(45deg);border-radius:2px;background:var(--c);box-shadow:0 0 10px var(--c);flex:none}
+.sc .top b{flex:1;font-size:14px;font-weight:500}
+.sc .ctl{display:flex;flex-direction:column;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,.06)}
+.sc .kv{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.sc .kv>span{font-size:12px;color:var(--muted)}
+.sc .rng input{width:120px}
+.sc.off{--c:#8E2A35;background:rgba(142,42,53,.10);border-color:rgba(142,42,53,.45)}
+.sc.off .top b{color:#C99AA0;text-decoration:line-through}
+.sc.off .ctl{opacity:.45;pointer-events:none}
 </style>
 </head>
 <body>
@@ -521,6 +626,15 @@ header{gap:16px}
             <input class="field" id="url" data-i18n-ph="paste_ph">
             <button class="btn syncbtn" type="submit" data-i18n="add"></button>
           </form>
+        </div>
+        <div class="paste imp" id="impzone">
+          <div class="k" data-i18n="import_title"></div>
+          <div class="impbtns">
+            <button class="impb" onclick="pickLocal('bgm')"><b data-i18n="import_bgm"></b><small data-i18n="import_bgm_d"></small></button>
+            <button class="impb sfx" onclick="pickLocal('sfx')"><b data-i18n="import_sfx"></b><small data-i18n="import_sfx_d"></small></button>
+          </div>
+          <div class="small" id="imp-st" data-i18n="import_hint"></div>
+          <input type="file" id="localfile" accept=".mp3,.ogg,.wav,.flac" multiple hidden>
         </div>
       </div>
     </div>
@@ -831,6 +945,10 @@ function renderPlaylists() {
 async function setScene(type, ref, label) {
   if (!target) return;
   const id = target;
+  const song = type === 'song' && LIB.songs[ref];
+  if (song && song.local && song.kind === 'sfx' && SET && SET.moments[id] && SET.moments[id].phase) {
+    toast(t('sfx_phase'), true); return;
+  }
   await api('scene_set', {scene: id, type, ref});
   await Promise.all([loadMoments(), loadLib()]); renderDrawer();
   stitch($('#card-' + id)); toast(t('set_ok', {s: sceneName(id), x: label}));
@@ -931,7 +1049,14 @@ function renderLib() {
     const cb = el('input'); cb.type = 'checkbox'; cb.checked = sel.has(s.id);
     cb.onclick = ev => { ev.stopPropagation(); cb.checked ? sel.add(s.id) : sel.delete(s.id); renderSel(); };
     const info = el('div', 'info');
-    const n = el('div', 'n'); if (s.preset) n.append(el('span', 'kb', t('kind_preset'))); n.append(document.createTextNode(s.name));
+    const n = el('div', 'n'); if (s.preset) n.append(el('span', 'kb', t('kind_preset')));
+    if (s.local) {
+      const k = el('span', 'kb loc' + (s.kind === 'sfx' ? ' sfx' : ''), t(s.kind === 'sfx' ? 'kind_sfx' : 'kind_bgm'));
+      k.title = t('kind_toggle');
+      k.onclick = async ev => { ev.stopPropagation(); await api('lib_set_kind', {id: s.id, kind: s.kind === 'sfx' ? 'bgm' : 'sfx'}); await loadLib(); renderLib(); };
+      n.append(k);
+    }
+    n.append(document.createTextNode(s.name));
     const used = scenesUsing('song', s.id);
     info.append(n, el('div', 's', [s.artist, used.length ? t('used_by', {x: used.join('、')}) : ''].filter(Boolean).join(' · ')));
     row.append(cb, info, el('span', 'dur', fmt(s.dur)));
@@ -1012,6 +1137,45 @@ async function pasteLink() {
     else if (r.job) { SYNC = {active: true, seq: r.job.seq, name: '', done: 0, total: 0}; renderSync(); }
   } catch (e) { toast(e.message === 'sync_busy' ? t('sync_busy') : e.message, true); }
 }
+// ---------- 导入本地文件 ----------
+let impKind = 'bgm';
+function pickLocal(kind) { impKind = kind; const f = $('#localfile'); f.value = ''; f.click(); }
+function fileDuration(file) {
+  return new Promise(res => {
+    const a = new Audio(); const u = URL.createObjectURL(file);
+    const done = d => { URL.revokeObjectURL(u); res(d && isFinite(d) ? d : 0); };
+    a.preload = 'metadata'; a.onloadedmetadata = () => done(a.duration); a.onerror = () => done(0);
+    setTimeout(() => done(0), 4000); a.src = u;
+  });
+}
+async function importFiles(files, kind) {
+  const list = [...files].filter(f => /\.(mp3|ogg|wav|flac)$/i.test(f.name));
+  if (!list.length) { toast(t('import_bad'), true); return; }
+  const st = $('#imp-st'); let ok = 0, last = null;
+  for (const [i, f] of list.entries()) {
+    st.textContent = t('importing', {n: i + 1, total: list.length, x: f.name});
+    try {
+      const dur = await fileDuration(f);
+      const r = await fetch('/api/upload?' + new URLSearchParams({name: f.name, kind, dur: dur.toFixed(1)}),
+                            {method: 'POST', body: f});
+      const j = await r.json(); if (!j.ok) throw new Error(j.error); ok++; last = j.data;
+    } catch (e) { toast(f.name + ': ' + e.message, true); }
+  }
+  st.textContent = t('import_hint');
+  if (ok) {
+    await loadLib(); renderDrawer();
+    toast(t('import_done', {n: ok}));
+    if (ok === 1 && last && target) setScene('song', last.id, last.name);
+    else showPane('lib');
+  }
+}
+$('#localfile').onchange = e => importFiles(e.target.files, impKind);
+(() => {
+  const z = $('#impzone');
+  ['dragenter', 'dragover'].forEach(ev => z.addEventListener(ev, e => { e.preventDefault(); z.classList.add('drag'); }));
+  ['dragleave', 'drop'].forEach(ev => z.addEventListener(ev, e => { e.preventDefault(); z.classList.remove('drag'); }));
+  z.addEventListener('drop', e => { const b = e.target.closest('.impb'); importFiles(e.dataTransfer.files, b && b.classList.contains('sfx') ? 'sfx' : 'bgm'); });
+})();
 async function resetAll() {
   if (!confirm(t('reset_confirm'))) return;
   await api('reset'); await Promise.all([loadMoments(), loadLib()]); renderDrawer(); toast(t('reset_done'));
@@ -1028,70 +1192,132 @@ async function openSettings(sec) {
   curSec = sec || curSec; renderSettings(); $('#settings').classList.add('on');
 }
 function closeSettings() { $('#settings').classList.remove('on'); }
+const SEC_ICON = {general: '◐', player: '♫', rules: '✂', sound: '♪', scenes: '✦', party: '⚑', update: '⟳', adv: '⚙'};
+function swCtl(get, set) {
+  const l = el('label', 'sw'); const i = el('input'); i.type = 'checkbox'; i.checked = !!get();
+  i.onchange = () => set(i.checked); l.append(i, el('span')); return l;
+}
+function rngCtl(val, set, color) {
+  const w = el('div', 'rng'); const r = el('input'); r.type = 'range'; r.min = 0; r.max = 100; r.value = Math.round(val * 100);
+  const pill = el('span', 'pill', r.value + '%');
+  const paint = () => { w.style.setProperty('--p', r.value + '%'); pill.textContent = r.value + '%'; };
+  if (color) w.style.setProperty('--c', color);
+  r.oninput = () => { paint(); set(r.value / 100); }; paint();
+  w.append(r, pill); return w;
+}
+function selCtl(opts, cur, set) {
+  const w = el('div', 'selw'); const s = el('select');
+  opts.forEach(([v, label]) => { const o = el('option', null, label); o.value = v; o.selected = cur === v; s.append(o); });
+  s.onchange = () => set(s.value); w.append(s); return w;
+}
 function renderSettings() {
   const nav = $('#setnav'); nav.innerHTML = '';
-  SECS.forEach(s => { const b = el('button', s === curSec ? 'on' : '', t('sec_' + s)); b.onclick = () => { curSec = s; renderSettings(); }; nav.append(b); });
+  SECS.forEach(s => { const b = el('button', s === curSec ? 'on' : ''); b.append(el('i', null, SEC_ICON[s]), el('span', null, t('sec_' + s)));
+                      b.onclick = () => { curSec = s; renderSettings(); }; nav.append(b); });
   $('#setver').textContent = t('current_version', {v: SET.version});
-  const body = $('#setbody'); body.innerHTML = '';
-  const sec = el('div', 'sec on'); sec.append(el('h3', null, t('sec_' + curSec))); body.append(sec);
+  const body = $('#setbody'); body.innerHTML = ''; body.scrollTop = 0;
+  const sec = el('div', 'sec on');
+  const hd = el('div', 'sechd'); hd.append(el('i', null, SEC_ICON[curSec]), el('div', null));
+  hd.lastChild.append(el('h3', null, t('sec_' + curSec)), el('small', null, t('secsub_' + curSec)));
+  sec.append(hd); body.append(sec);
   const g = draft.general;
-  const row = (label, ctl, unit) => { const r = el('div', 'fr'); r.append(el('label', null, label), ctl); if (unit != null) r.append(el('span', 'unit', unit)); sec.append(r); return r; };
-  const num = (k, scale = 1) => { const i = el('input', 'field'); i.type = 'number'; i.min = 0; i.value = Math.round((g[k] || 0) / scale);
-                                  i.onchange = () => g[k] = Math.max(0, +i.value || 0) * scale; return i; };
-  const chk = k => { const i = el('input'); i.type = 'checkbox'; i.checked = !!g[k]; i.onchange = () => g[k] = i.checked; return i; };
+  let box = null;
+  const card = () => { box = el('div', 'scard'); sec.append(box); return box; };
+  const row = (label, ctl, desc) => {
+    if (!box) card();
+    const r = el('div', 'fr'); const l = el('div', 'lb'); l.append(el('b', null, label)); if (desc) l.append(el('small', null, desc));
+    r.append(l); if (ctl) r.append(ctl); box.append(r); return r;
+  };
+  const num = (k, unit) => { const w = el('div', 'numg'); const i = el('input'); i.type = 'number'; i.min = 0; i.value = Math.round(g[k] || 0);
+                             i.onchange = () => g[k] = Math.max(0, +i.value || 0); w.append(i, el('span', null, unit)); return w; };
+  const sw = k => swCtl(() => g[k], v => g[k] = v);
   if (curSec === 'general') {
-    const s = el('select', 'field');
-    for (const k in LANGS) { const o = el('option', null, LANGS[k]); o.value = k; o.selected = (g.language || LANG) === k; s.append(o); }
-    s.onchange = () => g.language = s.value;
-    row(t('language'), s);
+    row(t('language'), selCtl(Object.entries(LANGS), g.language || LANG, v => g.language = v), t('lang_d'));
   } else if (curSec === 'player') {
-    sec.append(playerPicker(g, () => renderSettings()));
+    card().append(playerPicker(g, () => renderSettings()));
   } else if (curSec === 'rules') {
-    row(t('min_play'), num('min_play_seconds'), t('sec_unit'));
-    row(t('event_delay'), num('event_max_delay'), t('sec_unit'));
-    row(t('phase_wait'), num('phase_cut_max_wait'), t('sec_unit'));
-    row(t('beat_sync'), chk('beat_sync'));
+    row(t('min_play'), num('min_play_seconds', t('sec_unit')), t('rule_min_desc'));
+    row(t('event_delay'), num('event_max_delay', t('sec_unit')), t('rule_event_desc'));
+    row(t('phase_wait'), num('phase_cut_max_wait', t('sec_unit')), t('rule_phase_desc'));
+    row(t('beat_sync'), sw('beat_sync'), t('rule_beat_desc'));
   } else if (curSec === 'sound') {
-    row(t('fade_out'), num('fade_out_ms'), t('ms_unit'));
-    row(t('fade_in'), num('fade_in_ms'), t('ms_unit'));
-    const v = el('input'); v.type = 'range'; v.min = 0; v.max = 100; v.value = Math.round((g.music_volume ?? .8) * 100);
-    const r = row(t('music_vol'), v); const val = el('span', 'val', v.value + '%'); r.append(val);
-    v.oninput = () => { g.music_volume = v.value / 100; val.textContent = v.value + '%'; };
-    row(t('mute_game'), chk('mute_game_music'));
-    row(t('music_fade'), chk('music_fade'));
+    row(t('music_vol'), rngCtl(g.music_volume ?? .8, v => g.music_volume = v), t('music_vol_d'));
+    row(t('mute_game'), sw('mute_game_music'), t('mute_game_d'));
+    card();
+    row(t('fade_out'), num('fade_out_ms', t('ms_unit')), t('fade_out_d'));
+    row(t('fade_in'), num('fade_in_ms', t('ms_unit')), t('fade_in_d'));
+    row(t('music_fade'), sw('music_fade'), t('music_fade_d'));
   } else if (curSec === 'scenes') {
-    const tb = el('table', 'scn');
-    const hd = el('tr'); ['', t('scene_enabled'), t('team'), t('game_vol')].forEach(x => hd.append(el('th', null, x))); tb.append(hd);
     for (const grp of SET.groups) {
-      const gh = el('tr', 'gh'); const td = el('td', null, t('grp_' + grp.group)); td.colSpan = 4; gh.append(td); tb.append(gh);
+      sec.append(el('div', 'ghd', t('grp_' + grp.group)));
+      const list = el('div', 'scgrid'); sec.append(list);
       for (const id of grp.ids) {
-        const m = draft.moments[id]; const tr = el('tr');
-        tr.append(el('td', null, sceneName(id)));
-        const en = el('input'); en.type = 'checkbox'; en.checked = m.enabled; en.onchange = () => m.enabled = en.checked;
-        const c1 = el('td'); c1.append(en); tr.append(c1);
-        const c2 = el('td');
+        const m = draft.moments[id]; const c = el('div', 'sc' + (m.enabled ? '' : ' off'));
+        c.style.setProperty('--c', COLOR[id] || '#9DB8FF');
+        const top = el('div', 'top'); top.append(el('i'), el('b', null, sceneName(id)));
+        top.append(swCtl(() => m.enabled, v => { m.enabled = v; c.classList.toggle('off', !v); }));
+        c.append(top);
+        const ctl = el('div', 'ctl');
         if (TEAM_OPTS[id]) {
-          const s = el('select', 'field');
-          TEAM_OPTS[id].forEach(k => { const o = el('option', null, t('team_' + k)); o.value = k; o.selected = m.team === k; s.append(o); });
-          s.onchange = () => m.team = s.value; c2.append(s);
-        } else c2.textContent = '—';
-        tr.append(c2);
-        const c3 = el('td'); const r = el('input'); r.type = 'range'; r.min = 0; r.max = 100; r.value = Math.round(m.game_volume * 100);
-        const val = el('span', 'val', r.value + '%'); r.oninput = () => { m.game_volume = r.value / 100; val.textContent = r.value + '%'; };
-        c3.append(r, val); tr.append(c3); tb.append(tr);
+          const tl = el('div', 'kv'); tl.append(el('span', null, t('team')));
+          tl.append(selCtl(TEAM_OPTS[id].map(k => [k, t('team_' + k)]), m.team, v => m.team = v)); ctl.append(tl);
+        }
+        const vl = el('div', 'kv'); vl.append(el('span', null, t('game_vol')), rngCtl(m.game_volume, v => m.game_volume = v, COLOR[id]));
+        ctl.append(vl); c.append(ctl); list.append(c);
       }
     }
-    sec.append(tb);
   } else if (curSec === 'party') {
-    row(t('party_sync'), chk('party_sync'));
-    const i = el('input', 'field'); i.value = g.party_relay || ''; i.placeholder = t('party_relay_ph'); i.style.flex = '2';
-    i.onchange = () => g.party_relay = i.value.trim();
-    row(t('party_relay'), i);
-    sec.append(el('div', 'small', t('party_hint')));
-    sec.append(el('div', 'small', t('party_status', {x: partyText(PARTY)})));
+    row(t('party_sync'), sw('party_sync'), t('party_sync_d'));
+    const i = el('input', 'field'); i.value = g.party_relay || ''; i.placeholder = t('party_relay_ph');
+    i.oninput = () => g.party_relay = i.value.trim();
+    const r = row(t('party_relay'), null, t('party_relay_d')); r.classList.add('col');
+    const line = el('div', 'inl'); const cp = el('button', 'btn', t('relay_copy'));
+    cp.onclick = async () => {
+      if (!g.party_relay) { toast(t('relay_none'), true); return; }
+      const txt = t('relay_invite', {u: g.party_relay});
+      try { await navigator.clipboard.writeText(txt); } catch (e) { const ta = el('textarea'); ta.value = txt; document.body.append(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
+      toast(t('relay_copied'));
+    };
+    const tb = el('button', 'btn ghost', t('relay_test'));
+    tb.onclick = async () => { tb.disabled = true; const ok = await api('relay_check', {url: g.party_relay}).catch(() => false);
+      tb.disabled = false; toast(t(ok ? 'relay_ok' : 'relay_bad'), !ok); };
+    line.append(i, cp, tb); r.append(line);
+    const st = el('div', 'status'); st.append(el('span', 'dot'), el('span', null, partyText(PARTY)));
+    st.classList.toggle('on', !!(PARTY && (PARTY.role === 'leader' || PARTY.role === 'follower')));
+    row(t('party_status', {x: ''}).replace(/[:：]\s*$/, ''), st);
+    // ---- 宝宝教程：在软件里部署中转 ----
+    const gd = el('div', 'guide'); sec.append(gd);
+    gd.append(el('h4', null, t('relay_guide_title')), el('p', null, t('relay_guide_sub')));
+    const step = (n, title, desc, ...ctl) => { const d = el('div', 'gstep'); d.append(el('span', 'num', n));
+      const b = el('div', 'gb'); b.append(el('b', null, title)); if (desc) b.append(el('div', 'gd', desc));
+      if (ctl.length) { const c = el('div', 'gc'); c.append(...ctl); b.append(c); } d.append(b); gd.append(d); return d; };
+    const open = (pg, label) => { const x = el('button', 'btn', label + ' ↗'); x.onclick = () => api('relay_open', {page: pg}); return x; };
+    step('1', t('relay_s1'), t('relay_s1_d'), open('signup', t('relay_s1_btn')));
+    const ol = el('ol', 'gl'); [1, 2, 3, 4].forEach(k => { const li = el('li'); li.innerHTML = t('relay_s2_' + k); ol.append(li); });  // 文案是我们自己的，带 <b>
+    const s2 = step('2', t('relay_s2'), null, open('token', t('relay_s2_btn'))); s2.querySelector('.gb b').after(ol);
+    const tok = el('input', 'field'); tok.type = 'password'; tok.placeholder = t('relay_token_ph'); tok.autocomplete = 'off';
+    const go = el('button', 'btn fill', t('relay_deploy')); go.style.setProperty('--c', '#E8C77A');
+    const msg = el('div', 'gmsg');
+    go.onclick = async () => {
+      if (tok.value.trim().length < 20) { msg.className = 'gmsg err'; msg.textContent = t('relay_err_bad_token'); return; }
+      go.disabled = true; msg.className = 'gmsg'; msg.textContent = t('relay_step_account');
+      await api('relay_deploy', {token: tok.value.trim()});
+      const poll = async () => {
+        const j = await api('relay_state');
+        if (j.active) { msg.textContent = t('relay_step_' + (j.step || 'account')); setTimeout(poll, 600); return; }
+        go.disabled = false;
+        if (j.error) { msg.className = 'gmsg err'; msg.textContent = t('relay_err_' + j.error) + (j.detail && j.error === 'api' ? '（' + j.detail + '）' : ''); return; }
+        tok.value = ''; g.party_relay = j.url; g.party_sync = true; i.value = j.url;
+        SET = await api('settings_get');
+        msg.className = 'gmsg ok'; msg.textContent = t('relay_done', {u: j.url});
+      };
+      poll();
+    };
+    step('3', t('relay_s3'), t('relay_s3_d'), tok, go).querySelector('.gb').append(msg);
+    step('4', t('relay_s4'), t('relay_s4_d'));
   } else if (curSec === 'update') {
-    row(t('auto_update'), chk('auto_update'));
-    const b = el('button', 'btn', t('check_now')); const res = el('div', 'small');
+    row(t('auto_update'), sw('auto_update'), t('auto_update_d'));
+    const b = el('button', 'btn', t('check_now')); const res = el('small');
     b.onclick = async () => {
       res.textContent = t('checking');
       const r = await api('update_check');
@@ -1099,13 +1325,13 @@ function renderSettings() {
       else if (r.newer) { res.textContent = t('update_available', {v: r.latest}); showUpd(r); }
       else res.textContent = t('up_to_date', {v: r.current});
     };
-    const r = row(t('current_version', {v: SET.version}), b); sec.append(res);
+    const rr = row(t('current_version', {v: SET.version}), b); rr.querySelector('.lb').append(res);
   } else if (curSec === 'adv') {
-    const i = el('input', 'field'); i.value = g.league_path || ''; i.style.flex = '2'; i.onchange = () => g.league_path = i.value;
-    row(t('league_path'), i);
-    row(t('debug_mode'), chk('debug_mode'));
+    const i = el('input', 'field'); i.value = g.league_path || ''; i.onchange = () => g.league_path = i.value;
+    const r = row(t('league_path'), null, t('league_path_d')); r.classList.add('col'); r.append(i);
+    row(t('debug_mode'), sw('debug_mode'), t('debug_mode_d'));
     const b = el('button', 'btn', t('open_config')); b.onclick = () => api('open_config');
-    row(SET.config_path, b);
+    row(t('config_file'), b, SET.config_path);
   }
 }
 function playerPicker(g, rerender, onTest) {
@@ -1214,7 +1440,7 @@ function renderWizard() {
     const box = el('div', 'rules');
     const row = (k, title, desc, unit) => {
       const r = el('div', 'fr'); const l = el('label'); l.append(el('b', null, title), el('small', null, desc)); r.append(l);
-      if (unit === null) { const i = el('input'); i.type = 'checkbox'; i.checked = !!wzR[k]; i.onchange = () => wzR[k] = i.checked; r.append(i); }
+      if (unit === null) r.append(swCtl(() => wzR[k], v => wzR[k] = v));
       else { const i = el('input', 'field'); i.type = 'number'; i.min = 0; i.value = wzR[k]; i.onchange = () => wzR[k] = Math.max(0, +i.value || 0);
              r.append(i, el('span', 'unit', unit)); }
       box.append(r);

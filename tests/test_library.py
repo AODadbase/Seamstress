@@ -55,3 +55,24 @@ def test_refresh_failure_raises(lib, monkeypatch):
     pid = next(p for p in lib.playlists if p.startswith("preset-"))
     with pytest.raises(RuntimeError):
         lib.refresh(pid)
+
+
+def test_import_local(lib, tmp_path, monkeypatch):
+    asked = []
+    monkeypatch.setattr(netease, "songs_info", lambda ids: asked.extend(ids) or {})
+    s = lib.import_local(b"RIFFxxxx", "Victory Horn.wav", "sfx", 3.4)
+    assert s["id"].startswith("local:") and s["kind"] == "sfx" and s["dur"] == 3 and s["name"] == "Victory Horn"
+    assert lib.local_path(s["id"]) and lib.is_sfx(s["id"])
+    assert lib.import_local(b"RIFFxxxx", "again.wav", "sfx")["id"] == s["id"]     # 同一个文件只算一首
+    lib.set_kind(s["id"], "bgm")
+    assert not lib.is_sfx(s["id"])
+    for p in lib.playlists.values():
+        p["synced_at"] = 9e12
+    lib.refresh_stale()
+    assert not any(i.startswith("local:") for i in asked)    # 本地文件不去网易云查
+    with pytest.raises(ValueError):
+        lib.import_local(b"x", "doc.txt")
+    path = lib.local_path(s["id"])
+    lib.remove_song(s["id"])
+    import os
+    assert not os.path.exists(path)

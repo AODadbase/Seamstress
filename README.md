@@ -120,11 +120,14 @@ If friends in your League party also run Seamstress, everyone hears the same son
 - The leader's Seamstress picks songs as usual. When it switches or stops, everyone else switches or stops with it. If the leader leaves, the others go back to their own setup.
 - Following needs NetEase Cloud Music, because songs are matched by NetEase song ID. Friends on other players stay in the room but play their own music.
 
-Party sync goes through a tiny relay that you host for free on your own Cloudflare account. Only one person in the group needs to set it up:
+Party sync goes through a tiny relay that you host for free on your own Cloudflare account, with nothing to install. Only one person in the group does this, once, and **Settings → Party sync** walks you through it:
 
-1. Install [Node.js](https://nodejs.org) (the Windows script installs it for you via winget) and make a free [Cloudflare](https://dash.cloudflare.com/sign-up) account.
-2. Run `relay/deploy_windows.bat` (Windows) or `relay/deploy_mac.command` (Mac). It opens a Cloudflare login page, then deploys and prints a URL like `https://seamstress-relay.<you>.workers.dev`.
-3. Paste that URL into **Settings → Party sync** and send it to your friends. They paste it in the same place.
+1. Press **Open Cloudflare** and make a free account.
+2. Press **Open the token page**, create a token from the **Edit Cloudflare Workers** template, and copy it.
+3. Paste the token back into Seamstress and press **Deploy**. The address is filled in and saved for you (the token is used once and not stored).
+4. Press **Copy for friends** and send it. Friends paste the address in the same place and press Save.
+
+If you prefer the command line, `relay/deploy_windows.bat` and `relay/deploy_mac.command` still work (they need Node.js).
 
 The relay only sees a hash of the party ID, a random per-launch ID, your in-game name and NetEase song IDs. It stores nothing once the room is empty. The free Cloudflare plan is far more than a party needs. If `workers.dev` is blocked where you are, attach your own domain to the Worker in the Cloudflare dashboard.
 
@@ -165,6 +168,13 @@ Syncing runs in the background with a progress bar. While one sync is running, t
 
 ![Library](docs/library.jpg)
 
+**Add songs** can also **import local files** (mp3 / ogg / wav / flac, or drag them in). There are two kinds:
+
+- **BGM**: works like a NetEase song. Set it on a moment, or put it in a custom playlist where it mixes with NetEase songs and switches normally.
+- **Sound effect**: a horn, a voice line and so on. Only for event moments (First blood, Baron...). It plays right away without waiting for a bar; the current BGM dips and comes back when the effect ends. If an event's playlist has both BGM and effects, one is picked at random each time.
+
+Local files are tagged "Local BGM" or "Local SFX" in the library; click the tag to switch. Imported files are copied to `Music/Seamstress/music/imported`. With party sync on, local files the leader plays are not synced (friends don't have them).
+
 **Add songs.** Search NetEase by song title or artist, or search for playlists.
 
 - **Add** puts a song in your library; **Use** adds it and sets it for this moment at once.
@@ -190,7 +200,7 @@ Open **⚙ Settings** at the bottom of the window.
 | Switching rules | Minimum play time, how long to wait for a cut point after an event or a phase change, whether to switch on the beat |
 | Sound | Game volume fade-out / fade-in times, local music volume, whether to turn off League's own music |
 | Scenes | Turn each moment on or off (switched-off moments show as dark red cards), who triggers it (either team / my team / enemy / me), and the game volume while it plays |
-| Party sync | Turn it on or off, and the relay URL |
+| Party sync | On/off, relay URL, copy for friends, step-by-step relay setup |
 | Updates | Automatic update check, **Check now** |
 | Advanced | League install folder (only needed if it isn't found automatically), **Debug mode** (shows the log and diagnostics in the bottom bar), open the raw config file |
 

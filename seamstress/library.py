@@ -7,9 +7,13 @@
     custom  用户自己在软件里建的歌单
   同一个歌单可以给多个场景用。
 - scenes：每个场景用的是一首歌（song）还是一个歌单（playlist）。
+- 本地文件也是 songs 里的一首（id 以 local: 开头，文件复制在 音乐/Seamstress/music/imported 里），分两种：
+    bgm  和网易云的歌一样参与选歌、切换、进歌单
+    sfx  音效：触发时立刻放，压低正在放的 BGM，放完再恢复（只用于事件，不当阶段音乐）
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -24,8 +28,19 @@ log = logging.getLogger(__name__)
 _lock = threading.RLock()
 
 
+LOCAL_EXT = (".mp3", ".ogg", ".wav", ".flac")
+
+
 def path() -> str:
     return os.path.join(config_mod.app_dir(), "library.json")
+
+
+def imported_dir() -> str:
+    return os.path.join(config_mod.app_dir(), "music", "imported")
+
+
+def is_local(sid: str) -> bool:
+    return str(sid).startswith("local:")
 
 
 class Library:
@@ -117,9 +132,58 @@ class Library:
             self.save()
             return s
 
+    # ---------- 本地文件 ----------
+    def import_local(self, data: bytes, filename: str, kind: str = "bgm", dur: float = 0) -> dict:
+        """把一个本地音频文件复制进来，加进歌曲库。同一个文件导入两次只算一首。"""
+        base, ext = os.path.splitext(os.path.basename(filename or "audio"))
+        ext = ext.lower()
+        if ext not in LOCAL_EXT:
+            raise ValueError("bad_format")
+        if not data:
+            raise ValueError("empty_file")
+        h = hashlib.sha1(data).hexdigest()[:12]
+        sid = "local:" + h
+        os.makedirs(imported_dir(), exist_ok=True)
+        fname = h + ext
+        full = os.path.join(imported_dir(), fname)
+        if not os.path.exists(full):
+            with open(full, "wb") as f:
+                f.write(data)
+        with _lock:
+            s = self.songs.get(sid) or {"id": sid}
+            s.update(name=s.get("name") or base[:120] or fname, artist="", local=True, file=fname,
+                     kind="sfx" if kind == "sfx" else "bgm", dur=int(round(float(dur or 0))) or s.get("dur", 0))
+            self.songs[sid] = s
+            self.save()
+        log.info("导入本地%s「%s」（%d 秒）", "音效" if s["kind"] == "sfx" else " BGM", s["name"], s["dur"])
+        return s
+
+    def set_kind(self, sid: str, kind: str):
+        with _lock:
+            s = self.songs.get(sid)
+            if s and s.get("local"):
+                s["kind"] = "sfx" if kind == "sfx" else "bgm"
+                self.save()
+
+    def local_path(self, sid: str) -> str | None:
+        s = self.songs.get(sid) or {}
+        if not s.get("local"):
+            return None
+        full = os.path.join(imported_dir(), s.get("file", ""))
+        return full if os.path.isfile(full) else None
+
+    def is_sfx(self, sid: str) -> bool:
+        s = self.songs.get(sid) or {}
+        return bool(s.get("local")) and s.get("kind") == "sfx"
+
     def remove_song(self, sid: str):
         with _lock:
-            self.songs.pop(sid, None)
+            gone = self.songs.pop(sid, None)
+            if gone and gone.get("local") and gone.get("file"):
+                try:
+                    os.remove(os.path.join(imported_dir(), gone["file"]))   # 我们自己复制的那份
+                except OSError:
+                    pass
             for p in self.playlists.values():
                 if p["kind"] == "custom" and sid in p["songs"]:
                     p["songs"].remove(sid)
@@ -205,7 +269,8 @@ class Library:
                 self.refresh(pid)
             except Exception as e:
                 log.debug("同步歌单失败：%s", e)
-        missing = [sid for sid, s in self.songs.items() if not s.get("dur") or not s.get("artist") or not s.get("name")]
+        missing = [sid for sid, s in self.songs.items()
+                   if not s.get("local") and (not s.get("dur") or not s.get("artist") or not s.get("name"))]
         if missing:
             info = netease.songs_info(missing)
             with _lock:

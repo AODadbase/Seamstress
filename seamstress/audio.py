@@ -27,7 +27,10 @@ TICK = 0.03
 SWITCH_MS = 400
 NETEASE_LOAD_SECS = 1.5      # 网易云收到链接到真正出声大约要这么久
 SILENCE_SKIP_SECS = 8        # 网易云这么久没出声：这首多半放不了（地区版权 / 会员），换一首
-EXTERNAL_UNKNOWN_LENGTH = 90  # 外部播放器无法得知歌曲长度时，duration=0 按 90 秒处理
+EXTERNAL_UNKNOWN_LENGTH = 90
+SFX_DUCK = 0.3               # 放音效时，正在放的 BGM 压到这么大
+SFX_DUCK_MS = 250
+SFX_RESTORE_MS = 800  # 外部播放器无法得知歌曲长度时，duration=0 按 90 秒处理
 
 
 def make_backend(general: dict):
@@ -83,6 +86,7 @@ class Playback:
     last_sound: float = 0.0                  # 最近一次听到网易云出声的时间（检测放不了的歌）
     skips: int = 0
     remote: bool = False                     # 组队同步：跟着领队放的（不自己换下一首）
+    song: str | None = None                  # 歌曲库里的歌（网易云 ID 或 local:xxx）
 
 
 class AudioEngine(threading.Thread):
@@ -109,6 +113,9 @@ class AudioEngine(threading.Thread):
         self.last_cut_info = ""
         self.level = 0.0
         self.party = None                   # 由 App 设置：组队同步（领队换歌时通知它）
+        self.sfx_duck = Ramp(1.0)           # 放音效时压低 BGM 的倍率
+        self.sfx_chan = None
+        self.sfx_label = ""
 
     # ---------- 对外接口（任意线程） ----------
     def play(self, m: MomentConfig, at_cut: bool = False, deadline: float | None = None,
@@ -160,6 +167,8 @@ class AudioEngine(threading.Thread):
                     cmd, arg = self.q.get_nowait()
                     if cmd == "play":
                         m, at_cut, deadline, drop = arg
+                        if self._try_sfx(m):
+                            continue
                         if self.waiting and self.waiting[0].id != m.id:
                             log.info("♪ 取消等待【%s】，改为【%s】", self.waiting[0].name, m.name)
                         if at_cut and self.current and not self.current.stopping \
@@ -195,9 +204,12 @@ class AudioEngine(threading.Thread):
     def _continue_song(self, m: MomentConfig) -> str | None:
         """新场景能放的歌里正好有当前这首？返回歌名；否则 None。"""
         cur = self.current
+        lib = self.library
+        if cur and not cur.stopping and cur.song and lib is not None and cur.song in lib.scene_tracks(m.id) \
+                and not lib.is_sfx(cur.song):
+            return lib.name(cur.song)
         if not (cur and not cur.stopping and cur.external and cur.netease and self._use_netease()):
             return None
-        lib = self.library
         if cur.netease[0] == "song" and lib is not None and cur.netease[1] in lib.scene_tracks(m.id):
             return lib.name(cur.netease[1])
         fb = lib.scene_fallback(m.id) if lib is not None else None
@@ -240,8 +252,8 @@ class AudioEngine(threading.Thread):
         if same:
             # 正在放的这首就在新场景能放的歌里：不换歌，接着放
             cur = self.current
-            pb.netease, pb.track_end, pb.label = cur.netease, cur.track_end, cur.label
-            pb.external, pb.files = True, []
+            pb.netease, pb.track_end, pb.label, pb.song = cur.netease, cur.track_end, cur.label, cur.song
+            pb.external, pb.files, pb.idx = cur.external, cur.files, cur.idx
             pb.started_external = cur.started_external
             pb.started_at = time.monotonic()
             if not m.phase:
@@ -293,12 +305,13 @@ class AudioEngine(threading.Thread):
         elif path:
             log.warning("找不到音乐：%s，改用外部播放器", path)
         if not pb.files or not self.mixer_ok:
+            pb.files = []
             pb.external = True
-            if self._use_netease() and self.library is not None:
+            if self.library is not None:
                 sid = self._pick(m.id)
                 if sid:
                     self._set_song(pb, sid)
-                else:
+                elif self._use_netease():
                     fb = self.library.scene_fallback(m.id)
                     if fb:
                         pb.netease = fb
@@ -306,6 +319,8 @@ class AudioEngine(threading.Thread):
         if not m.phase:
             if m.duration > 0:
                 pb.end_at = time.monotonic() + m.duration
+            elif pb.song and pb.track_end:
+                pb.end_at = pb.track_end + 0.5
             elif pb.external:
                 known = (pb.track_end - time.monotonic()) if pb.track_end else 0
                 pb.end_at = time.monotonic() + (known + 1 if known > 0 else EXTERNAL_UNKNOWN_LENGTH)
@@ -314,15 +329,22 @@ class AudioEngine(threading.Thread):
         return pb
 
     def _set_song(self, pb: Playback, sid: str):
-        pb.netease = ("song", sid)
+        pb.song = sid
         pb.label = self.library.name(sid) if self.library is not None else sid
+        path = self.library.local_path(sid) if self.library is not None else None
+        if path:
+            # 导入的本地 BGM：用内置播放器放
+            pb.netease, pb.external, pb.files, pb.idx = None, False, [path], 0
+        else:
+            pb.netease, pb.external, pb.files = ("song", sid), True, []
         self._arm_track_end(pb)
 
     def _arm_track_end(self, pb: Playback):
-        """从真正让网易云开始放的这一刻算歌曲结束时间（多留 1.5 秒给网易云缓冲）。"""
-        if pb.netease and pb.netease[0] == "song" and self.library is not None:
-            d = self.library.dur(pb.netease[1])
-            pb.track_end = (time.monotonic() + d + NETEASE_LOAD_SECS) if d else None
+        """从真正开始放的这一刻算歌曲结束时间（网易云多留 1.5 秒缓冲）。"""
+        if pb.song and self.library is not None:
+            d = self.library.dur(pb.song)
+            pad = NETEASE_LOAD_SECS if pb.external else 0.2
+            pb.track_end = (time.monotonic() + d + pad) if d else None
         pb.last_sound = time.monotonic()
 
     def _netease_play(self, pb: Playback):
@@ -332,30 +354,52 @@ class AudioEngine(threading.Thread):
         self._notify_party("on_netease", pb)
 
     def _next_song(self, pb: Playback):
-        """歌单场景：这首放完了，接着放同一个场景里的下一首（网易云直接切歌，不淡出）。"""
-        sid = self._pick(pb.cfg.id, avoid=pb.netease[1] if pb.netease else None)
+        """歌单场景：这首放完了，接着放同一个场景里的下一首（直接切歌，不淡出）。"""
+        sid = self._pick(pb.cfg.id, avoid=pb.song)
         if not sid:
             pb.track_end = None
+            if not pb.external:
+                pb.song = None              # 本地这首放完了也没别的：从头再放
             return
-        self._set_song(pb, sid)
-        self._netease_play(pb)
-        log.info("♫ %s：下一首「%s」", pb.cfg.name, pb.label)
+        nxt = Playback(cfg=pb.cfg)
+        self._set_song(nxt, sid)
+        if nxt.external and pb.external:
+            # 网易云 → 网易云：原地换歌
+            self._set_song(pb, sid)
+            self._netease_play(pb)
+        else:
+            nxt.started_external = pb.started_external
+            self._start(nxt)
+        log.info("♫ %s：下一首「%s」", pb.cfg.name, self.library.name(sid))
 
     def has_music(self, m: MomentConfig) -> bool:
         """这个场景有没有能放的东西（本地文件 / 网易云的歌或歌单 / 其他播放器的队列）。"""
         path = self.cfg.resolve_path(m.music)
         if path and os.path.exists(path):
             return True
-        if not self._use_netease() or self.library is None:
+        if self.library is None:
+            return True
+        if any(t.startswith("local:") for t in self.library.scene_tracks(m.id)):
+            return True
+        if not self._use_netease():
             return True
         return self.library.has_music(m.id)
 
+    def _playable(self, sid: str) -> bool:
+        lib = self.library
+        if sid in self.bad_songs:
+            return False
+        if sid.startswith("local:"):
+            return self.mixer_ok and lib.local_path(sid) is not None
+        return self._use_netease()
+
     def _pick(self, scene: str, avoid: str | None = None) -> str | None:
+        """从场景能放的歌里随机挑一首 BGM（不挑音效；不用网易云时只挑本地文件）。"""
         lib = self.library
         if lib is None:
             return None
         tracks = lib.scene_tracks(scene)
-        good = [t for t in tracks if t not in self.bad_songs]
+        good = [t for t in tracks if self._playable(t) and not lib.is_sfx(t)]
         choices = [t for t in good if t != avoid] or good
         return random.choice(choices) if choices else None
 
@@ -383,6 +427,51 @@ class AudioEngine(threading.Thread):
         else:
             pb.last_sound = now + 60
 
+    # ---------- 音效（叠在 BGM 上放） ----------
+    def _try_sfx(self, m: MomentConfig) -> bool:
+        """事件场景里有导入的音效：随机挑到音效就立刻叠着放，不换 BGM。挑到 BGM 就照常切歌。"""
+        lib = self.library
+        if m.phase or lib is None or not self.mixer_ok:
+            return False
+        items = [t for t in lib.scene_tracks(m.id) if self._playable(t)]
+        if not any(lib.is_sfx(t) for t in items):
+            return False
+        sid = random.choice(items)
+        if not lib.is_sfx(sid):
+            return False
+        self._play_sfx(m, sid)
+        return True
+
+    def _play_sfx(self, m: MomentConfig, sid: str):
+        import pygame
+        path = self.library.local_path(sid)
+        try:
+            snd = pygame.mixer.Sound(path)
+            snd.set_volume(float(self.cfg.general.get("music_volume", 0.8)))
+            if self.sfx_chan is not None:
+                self.sfx_chan.stop()
+            self.sfx_chan = snd.play()
+        except Exception as e:
+            log.warning("音效播放失败 %s：%s", path, e)
+            return
+        self.sfx_label = self.library.name(sid)
+        if self.current and not self.current.stopping:
+            self.sfx_duck.set(SFX_DUCK, SFX_DUCK_MS)
+        log.info("🔔 %s：音效「%s」（BGM 先压低，放完恢复）", m.name, self.sfx_label)
+
+    def _tick_sfx(self, dt: float) -> bool:
+        ch = self.sfx_chan
+        if ch is not None:
+            try:
+                busy = ch.get_busy()
+            except Exception:
+                busy = False
+            if not busy:
+                self.sfx_chan, self.sfx_label = None, ""
+                if self.sfx_duck.target != 1.0:
+                    self.sfx_duck.set(1.0, SFX_RESTORE_MS)
+        return self.sfx_duck.tick(dt)
+
     def _start(self, pb: Playback):
         g = self.cfg.general
         prev = self.current
@@ -394,6 +483,8 @@ class AudioEngine(threading.Thread):
             if prev and prev.external:
                 self._stop_external(prev)
             self._play_file(pb)
+            if pb.song:
+                self._arm_track_end(pb)
         else:
             if prev and not prev.external:
                 self._stop_local()
@@ -404,7 +495,7 @@ class AudioEngine(threading.Thread):
                     pb.started_external = True
             else:
                 self._start_external(pb)
-        if not pb.cfg.phase and pb.cfg.duration <= 0 and pb.external and pb.track_end:
+        if not pb.cfg.phase and pb.cfg.duration <= 0 and (pb.external or pb.song) and pb.track_end:
             pb.end_at = pb.track_end + 0.5        # 事件歌：放完这一首
         if self._fade():
             self.music.value = 0.0
@@ -467,6 +558,11 @@ class AudioEngine(threading.Thread):
     def _hard_restore(self):
         from . import netease
         self._stop_local()
+        if self.sfx_chan is not None:
+            try:
+                self.sfx_chan.stop()
+            except Exception:
+                pass
         if netease.launched_by_us and netease.is_running():
             log.info("网易云是 Seamstress 打开的，一起关掉")
             netease.quit_player()          # 网易云是我们打开的：一起关掉
@@ -479,6 +575,7 @@ class AudioEngine(threading.Thread):
     def _tick(self, dt: float, now: float):
         duck_changed = self.duck.tick(dt)
         music_changed = self.music.tick(dt)
+        sfx_changed = self._tick_sfx(dt)
         scan = now - self._last_scan > 1.0
         if duck_changed or scan:
             self._last_scan = now
@@ -521,16 +618,22 @@ class AudioEngine(threading.Thread):
         vol = float(self.cfg.general["music_volume"])
         if pb.external:
             # 关掉淡入淡出时，Windows 上完全不碰播放器音量（Mac 还需要它来接管声音做节拍分析）
-            if (music_changed or scan) and (self._fade() or sys.platform == "darwin"):
-                self.backend.ext_set_gain(self.music.value)
+            if sfx_changed or ((music_changed or scan) and (self._fade() or sys.platform == "darwin"
+                                                             or self.sfx_duck.value < 1.0)):
+                self.backend.ext_set_gain(self.music.value * self.sfx_duck.value)
         else:
             try:
                 import pygame
-                pygame.mixer.music.set_volume(vol * self.music.value)
+                pygame.mixer.music.set_volume(vol * self.music.value * self.sfx_duck.value)
                 busy = pygame.mixer.music.get_busy()
             except Exception:
                 busy = False
-            if not busy and not pb.stopping and not self.pending:
+            if not busy and not pb.stopping and not self.pending and now - pb.started_at > 1.0:
+                if pb.song and pb.cfg.phase and not pb.remote:
+                    self._next_song(pb)
+                    if self.current is pb and not pb.song:
+                        self._play_file(pb)
+                    return
                 if pb.until_track_end:
                     self._begin_stop(notify=True)
                 else:
@@ -542,7 +645,7 @@ class AudioEngine(threading.Thread):
             self._start(self.pending)
             return
 
-        if pb.cfg.phase and pb.netease and pb.netease[0] == "song" and pb.track_end and not pb.remote \
+        if pb.cfg.phase and pb.external and pb.song and pb.track_end and not pb.remote \
                 and now >= pb.track_end - 0.3 and not pb.stopping and not self.pending:
             self._next_song(pb)
 

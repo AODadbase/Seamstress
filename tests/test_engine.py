@@ -34,6 +34,8 @@ class FakeLib:
     def scene_label(self, s): return ("playlist", s)
     def name(self, sid): return "song" + sid
     def dur(self, sid): return 200
+    def local_path(self, sid): return ("/music/" + sid[6:] + ".mp3") if sid.startswith("local:") else None
+    def is_sfx(self, sid): return sid.startswith("local:fx")
 
 
 def make(monkeypatch):
@@ -102,3 +104,66 @@ def test_remote_follow_and_leader_hook(monkeypatch):
     assert len(played) == n                               # 跟随时不自己接下一首
     eng._begin_stop(notify=False)
     assert sent[-1][0] == "stop"
+
+
+class FakePygame:
+    """只模拟用到的 pygame.mixer 部分。"""
+    def __init__(self):
+        self.loaded, self.music_busy, self.sounds = [], True, []
+        pg = self
+
+        class Music:
+            def load(self, f): pg.loaded.append(f)
+            def set_volume(self, v): pg.music_vol = v
+            def play(self): pg.music_busy = True
+            def stop(self): pg.music_busy = False
+            def get_busy(self): return pg.music_busy
+
+        class Chan:
+            busy = True
+            def get_busy(self): return Chan.busy
+            def stop(self): Chan.busy = False
+
+        class Sound:
+            def __init__(self, path): pg.sounds.append(path)
+            def set_volume(self, v): pass
+            def play(self): Chan.busy = True; return Chan()
+
+        self.Chan = Chan
+        self.mixer = type("M", (), {"music": Music(), "Sound": Sound})()
+
+
+def test_local_bgm_mixes_with_netease(monkeypatch):
+    import sys
+    eng, cfg, played = make(monkeypatch)
+    pg = FakePygame(); monkeypatch.setitem(sys.modules, "pygame", pg)
+    eng.mixer_ok = True
+    eng.library.tracks["rift"] = ["local:a"]
+    eng._cmd_play(cfg.moments["rift"])
+    pb = eng.current
+    assert not pb.external and pb.song == "local:a" and pg.loaded == ["/music/a.mp3"] and not played
+    eng.library.tracks["rift"] = ["local:a", "5"]
+    pg.music_busy = False                       # 本地这首放完：接下一首（网易云）
+    pb.started_at -= 5
+    eng._tick(0.03, time.monotonic())
+    assert eng.current.external and played[-1] == ("song", "5")
+
+
+def test_sfx_plays_over_bgm_and_restores(monkeypatch):
+    import sys
+    eng, cfg, played = make(monkeypatch)
+    pg = FakePygame(); monkeypatch.setitem(sys.modules, "pygame", pg)
+    eng.mixer_ok = True
+    eng._cmd_play(cfg.moments["rift"])
+    bgm = eng.current
+    eng.library.tracks["baron"] = ["local:fx1"]
+    assert eng._try_sfx(cfg.moments["baron"])
+    assert eng.current is bgm and pg.sounds == ["/music/fx1.mp3"] and eng.sfx_duck.target == audio.SFX_DUCK
+    for _ in range(20):
+        eng._tick(0.03, time.monotonic())
+    assert eng.sfx_duck.value == audio.SFX_DUCK and eng.backend.gains[-1] == audio.SFX_DUCK
+    pg.Chan.busy = False                         # 音效放完：BGM 回来
+    for _ in range(40):
+        eng._tick(0.03, time.monotonic())
+    assert eng.sfx_duck.value == 1.0 and eng.backend.gains[-1] == 1.0
+    assert not eng._try_sfx(cfg.moments["rift"])  # 阶段场景不放音效
