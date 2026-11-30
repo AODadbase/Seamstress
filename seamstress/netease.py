@@ -447,8 +447,8 @@ def _minimize_when_shown(prev) -> None:
 
 
 def _play_windows_background(url: str, fresh: bool = False) -> None:
-    """让网易云换歌。不隐藏、不最小化网易云的任何窗口（用户自己要能随时打开它）；
-    只有网易云在换歌后 3 秒内把焦点从游戏抢走时，把焦点还给游戏一次。"""
+    """让网易云换歌。网易云原本没开着窗口时，换歌后几秒内不让它的窗口出来（见 _suppress_windows）；
+    网易云窗口本来就开着（你自己打开的）就完全不动它。"""
     import ctypes
     import threading
     import time
@@ -462,19 +462,82 @@ def _play_windows_background(url: str, fresh: bool = False) -> None:
         return
     if not prev or prev_name in _STEALERS:
         return                            # 用户正在看网易云 / Seamstress：不干预
+    shown_before = _netease_window_visible_now()
+    if shown_before:
+        return                            # 网易云窗口本来就开着（用户自己打开的）：不去动它
+    threading.Thread(target=_suppress_windows, args=(prev, prev_name), daemon=True, name="netease-suppress").start()
 
-    def guard():
-        deadline = time.monotonic() + 3
-        while time.monotonic() < deadline:
-            time.sleep(0.05)
+
+SUPPRESS_SECS = 6
+
+
+def _suppress_windows(prev, prev_name: str) -> None:
+    """Seamstress 刚让网易云换歌、而网易云原本没有开着窗口：接下来几秒里，网易云的窗口一要显示 / 抢前台，
+    就立刻藏起来（SW_HIDE，回到托盘），并把焦点还给原来的窗口。
+    用系统的窗口事件钩子，在窗口刚显示的那一刻就处理，尽量不让它画出来。只管这几秒，之后你自己打开网易云不受影响。"""
+    import ctypes
+    import time
+    from ctypes import wintypes
+    u = _user32()
+    EVENT_SYSTEM_FOREGROUND, EVENT_OBJECT_SHOW = 0x0003, 0x8002
+    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS = 0x0000, 0x0002
+    OBJID_WINDOW = 0
+    Proc = ctypes.WINFUNCTYPE(None, wintypes.HANDLE, wintypes.DWORD, wintypes.HWND, wintypes.LONG, wintypes.LONG,
+                              wintypes.DWORD, wintypes.DWORD)
+    count = [0]
+
+    u.GetAncestor.restype = wintypes.HWND
+    u.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+
+    def handle(hwnd):
+        # 只管网易云的顶层窗口（子窗口藏了会把它的界面弄坏）
+        if not hwnd or u.GetAncestor(hwnd, 2) != hwnd or _window_process_name(hwnd)[:10] != "cloudmusic":
+            return
+        u.ShowWindow(hwnd, 0)                       # SW_HIDE
+        if prev and u.GetForegroundWindow() != prev:
+            _force_foreground(prev)
+        count[0] += 1
+
+    def cb(hook, event, hwnd, id_obj, id_child, thread, ms):
+        try:
+            if id_obj == OBJID_WINDOW and id_child == 0 and u.IsWindowVisible(hwnd) and u.GetWindowTextLengthW(hwnd) > 0:
+                handle(hwnd)
+            elif event == EVENT_SYSTEM_FOREGROUND:
+                handle(hwnd)
+        except Exception:
+            pass
+    proc = Proc(cb)
+    u.SetWinEventHook.restype = wintypes.HANDLE
+    u.SetWinEventHook.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.HMODULE, Proc, wintypes.DWORD,
+                                  wintypes.DWORD, wintypes.DWORD]
+    hooks = [u.SetWinEventHook(ev, ev, None, proc, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS)
+             for ev in (EVENT_SYSTEM_FOREGROUND, EVENT_OBJECT_SHOW)]
+    msg = wintypes.MSG()
+    end = time.monotonic() + SUPPRESS_SECS
+    try:
+        while time.monotonic() < end:
+            # 钩子的回调靠消息循环送进来；顺便每 20 毫秒兜底查一次前台
+            while u.PeekMessageW(ctypes.byref(msg), None, 0, 0, 1):
+                u.TranslateMessage(ctypes.byref(msg))
+                u.DispatchMessageW(ctypes.byref(msg))
             fg = u.GetForegroundWindow()
-            if not fg or fg == prev:
-                continue
-            if _window_process_name(fg) == "cloudmusic.exe":
-                _force_foreground(prev)
-                log.info("网易云换歌时抢了焦点，已切回原来的窗口")
-            return                        # 只处理一次；用户自己切到别的程序也不管
-    threading.Thread(target=guard, daemon=True, name="netease-guard").start()
+            if fg and fg != prev:
+                handle(fg)
+            time.sleep(0.02)
+    finally:
+        for h in hooks:
+            if h:
+                u.UnhookWinEvent(h)
+    if count[0]:
+        log.info("网易云换歌时想弹出窗口：已藏回托盘 %d 次，焦点留在%s", count[0],
+                 "游戏" if "league of legends" in prev_name else (prev_name or "原来的窗口"))
+
+
+def _netease_window_visible_now() -> bool:
+    try:
+        return bool(_netease_windows())
+    except Exception:
+        return True
 
 
 _H = {"Referer": "https://music.163.com/", "User-Agent": "Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/120 Safari/537.36"}

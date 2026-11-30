@@ -47,6 +47,8 @@ DEFAULT_GENERAL = {
     "event_max_delay": 8,         # 事件被更重要的歌挡住时，最多排队这么多秒，过了就作废
     "phase_cut_max_wait": 4,      # 阶段变化时最多等这么久找小节开头，找不到也照样切
     "debug_mode": False,          # 调试模式：界面底栏显示日志和诊断（日志文件始终会写）
+    "netease_stream": True,       # 网易云的歌由 Seamstress 后台播放，不唤起网易云窗口（不会把你从游戏里切出去）
+    "stream_only": True,          # 后台放不了的歌（会员 / 版权）直接换一首，不改用网易云客户端
     "music_fade": False,          # 换歌时对播放器音量做淡入淡出（默认关：直接切，不再忽大忽小）
     "beat_sync": True,            # 实时分析正在播放的声音，在小节开头切换
     "mute_game_music": True,      # 运行期间关闭游戏自带音乐（保留技能音效），退出时恢复
@@ -64,7 +66,7 @@ DEFAULT_GENERAL = {
 SETTINGS_GENERAL_KEYS = ("fade_out_ms", "fade_in_ms", "music_volume", "min_play_seconds", "event_max_delay",
                          "phase_cut_max_wait", "beat_sync", "mute_game_music", "player", "player_confirmed",
                          "auto_update", "league_path", "language", "music_fade", "rules_v", "debug_mode",
-                         "party_sync", "party_relay")
+                         "party_sync", "party_relay", "netease_stream", "stream_only")
 SETTINGS_MOMENT_KEYS = ("enabled", "team", "game_volume", "cooldown")
 
 DEFAULT_MOMENT = {

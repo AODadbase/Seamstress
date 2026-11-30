@@ -27,7 +27,7 @@ from .riot import Watcher
 log = logging.getLogger("seamstress")
 
 APP_NAME = "Seamstress"
-APP_VERSION = "1.0.15"
+APP_VERSION = "1.0.16"
 PORT = 47231          # 固定端口：用来防止重复打开，也让 Pengu 插件能检测到程序是否在运行
 
 GROUPS = [   # 组名是界面翻译用的 key
@@ -89,6 +89,8 @@ class App:
         self.party = party_mod.PartySync(self.cfg, self.lib, self.engine, self.director,
                                          lambda: LcuClient(self.cfg.general["league_path"]), APP_VERSION)
         self.engine.party = self.party
+        from .stream import Streamer
+        self.engine.stream = Streamer()
 
     def _setup_logging(self):
         root = logging.getLogger()

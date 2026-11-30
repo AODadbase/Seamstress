@@ -1235,6 +1235,11 @@ function renderSettings() {
     row(t('language'), selCtl(Object.entries(LANGS), g.language || LANG, v => g.language = v), t('lang_d'));
   } else if (curSec === 'player') {
     card().append(playerPicker(g, () => renderSettings()));
+    if ((g.player || 'netease') === 'netease') {
+      card();
+      row(t('stream'), sw('netease_stream'), t('stream_d'));
+      row(t('stream_only'), sw('stream_only'), t('stream_only_d'));
+    }
   } else if (curSec === 'rules') {
     row(t('min_play'), num('min_play_seconds', t('sec_unit')), t('rule_min_desc'));
     row(t('event_delay'), num('event_max_delay', t('sec_unit')), t('rule_event_desc'));

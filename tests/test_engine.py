@@ -167,3 +167,54 @@ def test_sfx_plays_over_bgm_and_restores(monkeypatch):
         eng._tick(0.03, time.monotonic())
     assert eng.sfx_duck.value == 1.0 and eng.backend.gains[-1] == 1.0
     assert not eng._try_sfx(cfg.moments["rift"])  # 阶段场景不放音效
+
+
+class FakeStream:
+    def __init__(self):
+        self.st, self.req = {}, []
+
+    def status(self, sid): return self.st.get(sid, "none")
+    def get(self, sid): return f"/cache/{sid}.mp3" if self.st.get(sid) == "ready" else None
+    def request(self, sid):
+        self.req.append(sid)
+        self.st.setdefault(sid, "loading")
+
+
+def test_background_playback_never_opens_netease(monkeypatch):
+    import sys
+    eng, cfg, played = make(monkeypatch)
+    pg = FakePygame(); monkeypatch.setitem(sys.modules, "pygame", pg)
+    eng.mixer_ok = True
+    eng.stream = FakeStream()
+    eng.library.tracks["rift"] = ["1"]
+    eng._cmd_play(cfg.moments["rift"])
+    pb = eng.current
+    assert pb.loading == "1" and not pb.external and not played          # 先下载，不唤起网易云
+    eng.stream.st["1"] = "ready"
+    eng._tick(0.03, time.monotonic())
+    assert pg.loaded == ["/cache/1.mp3"] and pb.loading is None and not played
+
+
+def test_unstreamable_song_is_skipped(monkeypatch):
+    import sys
+    eng, cfg, played = make(monkeypatch)
+    pg = FakePygame(); monkeypatch.setitem(sys.modules, "pygame", pg)
+    eng.mixer_ok = True
+    eng.stream = FakeStream()
+    eng.library.tracks["rift"] = ["1", "2"]
+    eng.stream.st["2"] = "ready"
+    eng.stream.st["1"] = "loading"
+    monkeypatch.setattr(eng, "_pick", lambda scene, avoid=None, use_prefetch=True: "2" if avoid == "1" else "1")
+    eng._cmd_play(cfg.moments["rift"])
+    eng.stream.st["1"] = "failed"                     # 会员歌：后台放不了
+    eng._tick(0.03, time.monotonic())
+    assert eng.current.song == "2" and pg.loaded[-1] == "/cache/2.mp3" and not played
+
+
+def test_stream_off_uses_client(monkeypatch):
+    eng, cfg, played = make(monkeypatch)
+    eng.mixer_ok = True
+    eng.stream = FakeStream()
+    cfg.general["netease_stream"] = False
+    eng._cmd_play(cfg.moments["rift"])
+    assert eng.current.external and played
