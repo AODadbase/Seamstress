@@ -413,6 +413,11 @@ def main():
     if sys.platform not in ("win32", "darwin"):
         print("本程序只支持 Windows 和 macOS。")
         return
+    # 无控制台的 exe 里 stdout/stderr 是 None，有些库往里写东西会直接崩
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
     try:
         import faulthandler
         d = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "Seamstress")

@@ -8,6 +8,7 @@ from __future__ import annotations
 import base64
 import logging
 import os
+import sys
 import re
 import threading
 import time
@@ -24,27 +25,91 @@ log = logging.getLogger(__name__)
 LIVE = "https://127.0.0.1:2999/liveclientdata"
 
 
+_CLIENT_NAMES = ("leagueclientux.exe", "leagueclientux", "leagueclient.exe", "leagueclient",
+                 "leagueclientuxrender.exe")
+_last_hint = {"msg": ""}
+
+
+def _hint(msg: str):
+    """同一条提示只记一次，避免刷屏。"""
+    if _last_hint["msg"] != msg:
+        _last_hint["msg"] = msg
+        log.info(msg)
+
+
+def _read_lockfile(path: str):
+    try:
+        with open(path, encoding="utf-8") as f:
+            parts = f.read().strip().split(":")
+        return int(parts[2]), parts[3]
+    except Exception as e:
+        log.debug("读取 lockfile 失败（%s）：%s", path, e)
+        return None
+
+
+def _candidate_dirs(league_path: str) -> list[str]:
+    dirs = [league_path]
+    if sys.platform == "win32":
+        for drive in "CDEFG":
+            root = f"{drive}:\\"
+            if not os.path.exists(root):
+                continue
+            for sub in (r"Riot Games\League of Legends", r"WeGameApps\英雄联盟\LeagueClient",
+                        r"WeGameApps\英雄联盟\Game\..\LeagueClient", r"英雄联盟\LeagueClient",
+                        r"Program Files\英雄联盟\LeagueClient", r"Program Files (x86)\英雄联盟\LeagueClient",
+                        r"Games\英雄联盟\LeagueClient", r"腾讯游戏\英雄联盟\LeagueClient"):
+                dirs.append(os.path.normpath(os.path.join(root, sub)))
+    return dirs
+
+
 def find_lcu_credentials(league_path: str) -> tuple[int, str] | None:
-    """返回 (port, password)。优先读进程命令行，其次读 lockfile。"""
+    """返回 (port, password)。
+
+    1. 读 LeagueClientUx 进程的命令行（客户端以管理员身份运行时会被系统拒绝）
+    2. 找到客户端进程所在文件夹，读里面的 lockfile（国服 / WeGame 装在任何位置都能找到）
+    3. 配置里的 league_path 和常见安装位置的 lockfile
+    """
+    exe_dirs = []
+    denied = False
     try:
         import psutil
-        for proc in psutil.process_iter(["name", "cmdline"]):
-            if (proc.info.get("name") or "").lower() in ("leagueclientux.exe", "leagueclientux"):
-                cmd = " ".join(proc.info.get("cmdline") or [])
+        for proc in psutil.process_iter(["name"]):
+            name = (proc.info.get("name") or "").lower()
+            if name not in _CLIENT_NAMES:
+                continue
+            try:
+                cmd = " ".join(proc.cmdline() or [])
                 port = re.search(r"--app-port=(\d+)", cmd)
                 token = re.search(r"--remoting-auth-token=([\w-]+)", cmd)
                 if port and token:
                     return int(port.group(1)), token.group(1)
-    except Exception as e:  # 权限不足等
-        log.debug("读取进程参数失败：%s", e)
-    lock = os.path.join(league_path, "lockfile")
-    if os.path.exists(lock):
-        try:
-            with open(lock, encoding="utf-8") as f:
-                parts = f.read().strip().split(":")
-            return int(parts[2]), parts[3]
-        except Exception as e:
-            log.debug("读取 lockfile 失败：%s", e)
+            except Exception:
+                denied = True
+            try:
+                exe_dirs.append(os.path.dirname(proc.exe()))
+            except Exception:
+                denied = True
+    except Exception as e:
+        log.debug("枚举进程失败：%s", e)
+    for d in exe_dirs:
+        for cand in (d, os.path.dirname(d), os.path.join(os.path.dirname(d), "LeagueClient")):
+            lock = os.path.join(cand, "lockfile")
+            if os.path.exists(lock):
+                cred = _read_lockfile(lock)
+                if cred:
+                    _hint(f"通过 lockfile 连接客户端：{cand}")
+                    return cred
+    for d in _candidate_dirs(league_path):
+        lock = os.path.join(d, "lockfile")
+        if os.path.exists(lock):
+            cred = _read_lockfile(lock)
+            if cred:
+                _hint(f"通过 lockfile 连接客户端：{d}")
+                return cred
+    if exe_dirs or denied:
+        _hint("发现英雄联盟客户端，但读不到连接信息。"
+              "如果客户端是以管理员身份运行的，请也以管理员身份运行 Seamstress，"
+              "或在“高级设置”里把 league_path 改成客户端里 lockfile 所在的文件夹。")
     return None
 
 

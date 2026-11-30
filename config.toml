@@ -18,7 +18,8 @@ mute_game_music = true    # 运行期间关闭英雄联盟自带的游戏音乐�
 #   网易云音乐 cloudmusic.exe   QQ音乐 QQMusic.exe   Spotify Spotify.exe   酷狗 KuGou.exe
 external_player_process = "cloudmusic.exe"
 
-# LOL 安装目录（一般不用改，程序会优先从运行中的客户端自动找）
+# LOL 客户端文件夹（里面有 lockfile 的那个；一般不用改，程序会自动从运行中的客户端找）
+# 国服示例：league_path = "D:/WeGameApps/英雄联盟/LeagueClient"
 league_path = "C:/Riot Games/League of Legends"
 
 [mac]
