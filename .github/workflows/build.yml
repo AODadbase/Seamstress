@@ -80,15 +80,26 @@ jobs:
           path: dist/Seamstress.dmg
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    # main 分支每次构建成功都会按 seamstress/app.py 里的 APP_VERSION 发布 / 更新对应的 Release
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     needs: [windows, mac]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+      - name: Read version
+        id: ver
+        run: echo "v=$(grep -oP 'APP_VERSION = "\K[^"]+' seamstress/app.py)" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
           path: out
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ steps.ver.outputs.v }}
+          name: Seamstress ${{ steps.ver.outputs.v }}
+          target_commitish: ${{ github.sha }}
+          make_latest: true
+          body: |
+            下载：Windows 用 Seamstress-Setup.exe，Mac 用 Seamstress.dmg。
           files: |
             out/Seamstress-Windows/Seamstress-Setup.exe
             out/Seamstress-Windows/Seamstress-Windows-portable.zip
