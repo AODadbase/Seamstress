@@ -23,6 +23,7 @@ from .riot import Watcher
 log = logging.getLogger("seamstress")
 
 APP_NAME = "Seamstress"
+APP_VERSION = "1.0.4"
 PORT = 47231          # 固定端口：用来防止重复打开，也让 Pengu 插件能检测到程序是否在运行
 
 GROUPS = [
@@ -50,15 +51,15 @@ class LogBuffer(logging.Handler):
         super().__init__()
         self.lines: collections.deque = collections.deque(maxlen=300)
         self.seq = 0
-        self.lock = threading.Lock()
+        self.buf_lock = threading.Lock()   # 注意：不能叫 self.lock，那是 logging 自己的锁，覆盖了会死锁
 
     def emit(self, record):
-        with self.lock:
+        with self.buf_lock:
             self.seq += 1
             self.lines.append((self.seq, self.format(record)))
 
     def since(self, n: int):
-        with self.lock:
+        with self.buf_lock:
             return self.seq, [t for s, t in self.lines if s > n]
 
 
@@ -80,9 +81,20 @@ class App:
         root.setLevel(logging.INFO)
         self.logs.setFormatter(logging.Formatter("%(asctime)s  %(message)s", "%H:%M:%S"))
         root.addHandler(self.logs)
-        fh = logging.FileHandler(os.path.join(config_mod.app_dir(), "seamstress.log"), encoding="utf-8")
+        path = os.path.join(config_mod.app_dir(), "seamstress.log")
+        try:
+            fh = logging.FileHandler(path, encoding="utf-8")
+        except OSError:
+            alt = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "Seamstress")
+            os.makedirs(alt, exist_ok=True)
+            path = os.path.join(alt, "seamstress.log")
+            fh = logging.FileHandler(path, encoding="utf-8")
         fh.setFormatter(logging.Formatter("%(asctime)s [%(name)s] %(message)s"))
+        fh.setLevel(logging.INFO)
         root.addHandler(fh)
+        self.log_path = path
+        log.info("===== Seamstress %s 启动（%s，%s）=====", APP_VERSION, sys.platform, sys.executable)
+        log.info("日志文件：%s", path)
 
     # ---------- 界面调用的接口 ----------
     def _moment_json(self, m) -> dict:
@@ -166,6 +178,23 @@ class App:
             if proc is None or proc.poll() is not None:
                 self.open_app_window()
             return True
+        if name == "diag":
+            from . import riot
+            lines = [f"Seamstress {APP_VERSION}  ({sys.platform}, Python {sys.version.split()[0]})",
+                     f"程序位置：{sys.executable}",
+                     f"日志文件：{os.path.join(config_mod.app_dir(), 'seamstress.log')}",
+                     f"窗口：{'独立窗口' if self.window_ok else '浏览器/应用模式'}"]
+            lines += riot.diagnose(self.cfg.general.get("league_path", ""))
+            if sys.platform == "win32":
+                try:
+                    import winreg
+                    winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, "orpheus").Close()
+                    lines.append("网易云 orpheus:// 链接：已注册")
+                except Exception:
+                    lines.append("网易云 orpheus:// 链接：没有注册（网易云音乐客户端可能没装）")
+            for l in lines:
+                log.info("[诊断] %s", l)
+            return lines
         if name == "quit":
             self.quit_event.set()
             proc = getattr(self, "app_proc", None)

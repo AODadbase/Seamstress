@@ -137,6 +137,7 @@ class LcuClient:
         self.base = ""
         self.s = requests.Session()
         self.s.verify = False
+        self.s.trust_env = False      # 本机连接不要走系统代理（开了 VPN / 加速器时会连不上）
 
     def connect(self) -> bool:
         cred = find_lcu_credentials(self.league_path)
@@ -215,6 +216,7 @@ class Watcher(threading.Thread):
         self.music_mute_before: bool | None = None
         self.lcu = LcuClient(cfg.general["league_path"])
         self.live = requests.Session()
+        self.live.trust_env = False
         self.live.verify = False
         self._stop = threading.Event()
         self.phase = "None"
@@ -302,3 +304,56 @@ class Watcher(threading.Thread):
                     continue
                 self.result_seen = True
             self.on_moment(m)
+
+
+def diagnose(league_path: str) -> list[str]:
+    """一步步检查能不能连上客户端，返回给“诊断”面板看的文字。"""
+    out = []
+    try:
+        import psutil
+        found = False
+        for proc in psutil.process_iter(["name", "pid"]):
+            name = (proc.info.get("name") or "").lower()
+            if name not in _CLIENT_NAMES:
+                continue
+            found = True
+            line = f"进程 {proc.info['name']} (pid {proc.info['pid']})"
+            try:
+                cmd = " ".join(proc.cmdline() or [])
+                line += "：命令行可读，" + ("含端口和令牌" if "--remoting-auth-token" in cmd else "但没有端口/令牌")
+            except Exception as e:
+                line += f"：命令行读取被拒绝（{type(e).__name__}）"
+            try:
+                line += f"；位置 {os.path.dirname(proc.exe())}"
+            except Exception as e:
+                line += f"；位置读取被拒绝（{type(e).__name__}）"
+            out.append(line)
+        if not found:
+            out.append("没有找到英雄联盟客户端进程（LeagueClientUx.exe）。请先打开客户端并登录。")
+    except Exception as e:
+        out.append(f"枚举进程失败：{e}")
+    for d in _candidate_dirs(league_path):
+        lock = os.path.join(d, "lockfile")
+        if os.path.exists(lock):
+            out.append(f"lockfile 存在：{lock}")
+    cred = find_lcu_credentials(league_path)
+    if not cred:
+        out.append("结果：拿不到客户端连接信息。")
+        return out
+    port, pw = cred
+    out.append(f"连接信息：端口 {port}")
+    try:
+        s = requests.Session(); s.verify = False; s.trust_env = False
+        tok = base64.b64encode(f"riot:{pw}".encode()).decode()
+        r = s.get(f"https://127.0.0.1:{port}/lol-gameflow/v1/gameflow-phase",
+                  headers={"Authorization": f"Basic {tok}"}, timeout=3)
+        out.append(f"客户端接口：HTTP {r.status_code}，当前阶段 {r.text.strip()}")
+    except Exception as e:
+        out.append(f"客户端接口连接失败：{type(e).__name__}: {e}")
+    try:
+        s = requests.Session(); s.verify = False; s.trust_env = False
+        r = s.get(LIVE + "/activeplayername", timeout=2)
+        out.append(f"对局接口（2999）：HTTP {r.status_code}")
+    except Exception:
+        out.append("对局接口（2999）：未开启（不在对局中时是正常的）")
+    return out

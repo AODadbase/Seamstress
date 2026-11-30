@@ -20,8 +20,7 @@ if not defined PY (
   echo [ERROR] Automatic Python install failed.
   goto :fail
 )
-echo [1/4] Using: %PY%
-%PY% --version
+echo [1/4] Python OK: %PY%
 
 rem ---- 2. Create a clean virtual environment ----
 if exist ".venv\Scripts\python.exe" (
@@ -35,13 +34,21 @@ if not exist ".venv\Scripts\python.exe" (
 )
 set "VPY=%CD%\.venv\Scripts\python.exe"
 
-rem ---- 3. Install dependencies (errors are shown, not hidden) ----
+rem ---- 3. Install dependencies (skipped when nothing changed since last time) ----
+set "STAMP=.venv\seamstress-deps.txt"
+(type requirements.txt & echo pyinstaller pywebview v2) > "%TEMP%\seamstress-deps-now.txt"
+fc /b "%TEMP%\seamstress-deps-now.txt" "%STAMP%" >nul 2>nul
+if not errorlevel 1 (
+  echo [3/4] Dependencies already installed - skipped
+  goto :build
+)
 echo [3/4] Installing dependencies, this can take a few minutes...
-"%VPY%" -m pip install --upgrade pip
 "%VPY%" -m pip install -r requirements.txt || "%VPY%" -m pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple || goto :pipfail
 "%VPY%" -m pip install pyinstaller || "%VPY%" -m pip install pyinstaller -i https://pypi.tuna.tsinghua.edu.cn/simple || goto :pipfail
-"%VPY%" -m pip install pywebview || echo [WARN] pywebview failed to install - the app will open its window in your browser instead.
+"%VPY%" -m pip install pywebview || echo [WARN] pywebview failed to install - the app will open in an Edge app window instead.
+copy /y "%TEMP%\seamstress-deps-now.txt" "%STAMP%" >nul
 
+:build
 rem ---- 4. Build ----
 echo [4/4] Building Seamstress.exe ...
 "%VPY%" -m PyInstaller --noconfirm --clean --distpath ..\dist --workpath ..\build packaging\Seamstress_win.spec || goto :fail

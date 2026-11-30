@@ -345,9 +345,19 @@ footer::before{content:"";position:absolute;left:0;right:0;top:-10px;height:10px
   </aside>
 </main>
 
+<div id="diag" style="display:none;position:fixed;inset:0;z-index:90;background:rgba(5,8,20,.72);align-items:center;justify-content:center" onclick="if(event.target===this)this.style.display='none'">
+  <div style="width:min(760px,90vw);max-height:80vh;display:flex;flex-direction:column;gap:12px;padding:20px 22px;border-radius:16px;background:#121a3d;border:1px solid rgba(160,200,255,.25);box-shadow:0 20px 60px rgba(0,0,0,.5)">
+    <div style="display:flex;align-items:center;justify-content:space-between"><b style="letter-spacing:.1em">诊断信息</b>
+      <span><button class="btn ghost" id="diagcopy" onclick="copyDiag()">复制</button>
+      <button class="btn ghost" onclick="runDiag()">重新检查</button>
+      <button class="btn ghost" onclick="document.getElementById('diag').style.display='none'">关闭</button></span></div>
+    <pre id="diagtext" style="margin:0;overflow:auto;white-space:pre-wrap;font-size:12.5px;line-height:1.6;color:#d8e4ff;user-select:text"></pre>
+  </div>
+</div>
 <footer id="footer">
   <div class="bar">
     <button class="btn ghost" onclick="toggleLog()" id="logbtn">▲ 日志</button>
+    <button class="btn ghost" onclick="runDiag()">诊断</button>
     <div class="last" id="last">启动中…</div>
     <button class="btn ghost" onclick="snipAt(event,'#3DDC97');api('open_music')">音乐文件夹</button>
     <button class="btn ghost" onclick="snipAt(event,'#E8C77A');api('open_config')">高级设置</button>
@@ -581,6 +591,23 @@ async function pasteLink() {
   } catch (e) { toast(e.message, true); }
 }
 async function resetAll() { await api('reset'); await loadMoments(); toast('已恢复全部赛事预设曲目'); }
+
+// ---------- 诊断 ----------
+async function runDiag() {
+  const box = document.getElementById('diag'); const pre = document.getElementById('diagtext');
+  pre.textContent = '检查中…'; box.style.display = 'flex';
+  try { pre.textContent = (await api('diag')).join('\n'); }
+  catch (e) { pre.textContent = '诊断失败：' + e.message; }
+}
+function copyDiag() {
+  const t = document.getElementById('diagtext').textContent;
+  (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(
+    () => { document.getElementById('diagcopy').textContent = '已复制'; },
+    () => { const r = document.createRange(); r.selectNodeContents(document.getElementById('diagtext'));
+            const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); document.execCommand('copy');
+            document.getElementById('diagcopy').textContent = '已复制'; });
+  setTimeout(() => document.getElementById('diagcopy').textContent = '复制', 1500);
+}
 
 // ---------- 状态与日志 ----------
 function toggleLog() { const f = $('#footer'); f.classList.toggle('open'); $('#logbtn').textContent = (f.classList.contains('open') ? '▼' : '▲') + ' 日志'; }
