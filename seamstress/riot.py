@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import base64
+import json
 import logging
 import os
 import sys
@@ -47,18 +48,35 @@ def _read_lockfile(path: str):
         return None
 
 
+def _riot_install_dirs() -> list[str]:
+    """从 Riot Client 自己的记录里读英雄联盟安装位置（装在非默认位置时也能找到）。"""
+    out = []
+    pd = os.environ.get("ProgramData", r"C:\ProgramData")
+    try:
+        with open(os.path.join(pd, "Riot Games", "RiotClientInstalls.json"), encoding="utf-8") as f:
+            data = json.load(f)
+        for k in (data.get("associated_client") or {}):
+            out.append(k)
+    except Exception:
+        pass
+    try:
+        y = os.path.join(pd, "Riot Games", "Metadata", "league_of_legends.live",
+                         "league_of_legends.live.product_settings.yaml")
+        with open(y, encoding="utf-8") as f:
+            for line in f:
+                if "product_install_full_path" in line:
+                    out.append(line.split(":", 1)[1].strip().strip('"'))
+    except Exception:
+        pass
+    return [os.path.normpath(p) for p in out if p]
+
+
 def _candidate_dirs(league_path: str) -> list[str]:
     dirs = [league_path]
     if sys.platform == "win32":
+        dirs += _riot_install_dirs()
         for drive in "CDEFG":
-            root = f"{drive}:\\"
-            if not os.path.exists(root):
-                continue
-            for sub in (r"Riot Games\League of Legends", r"WeGameApps\英雄联盟\LeagueClient",
-                        r"WeGameApps\英雄联盟\Game\..\LeagueClient", r"英雄联盟\LeagueClient",
-                        r"Program Files\英雄联盟\LeagueClient", r"Program Files (x86)\英雄联盟\LeagueClient",
-                        r"Games\英雄联盟\LeagueClient", r"腾讯游戏\英雄联盟\LeagueClient"):
-                dirs.append(os.path.normpath(os.path.join(root, sub)))
+            dirs.append(os.path.join(f"{drive}:\\", "Riot Games", "League of Legends"))
     return dirs
 
 
@@ -66,8 +84,8 @@ def find_lcu_credentials(league_path: str) -> tuple[int, str] | None:
     """返回 (port, password)。
 
     1. 读 LeagueClientUx 进程的命令行（客户端以管理员身份运行时会被系统拒绝）
-    2. 找到客户端进程所在文件夹，读里面的 lockfile（国服 / WeGame 装在任何位置都能找到）
-    3. 配置里的 league_path 和常见安装位置的 lockfile
+    2. 找到客户端进程所在文件夹，读里面的 lockfile
+    3. 配置里的 league_path、Riot Client 记录的安装位置、各盘的 Riot Games 文件夹
     """
     exe_dirs = []
     denied = False
