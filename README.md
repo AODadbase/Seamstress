@@ -97,7 +97,7 @@ Moments have a rank. Bigger moments cut in fast; smaller ones don't thrash:
 - **The same song keeps playing.** If the song that is playing is also in the next moment's playlist, it simply carries on.
 - **Back to the base music.** When an event song ends, Seamstress goes straight back to the music for the current phase (for example On the Rift).
 - **No volume fades by default.** Songs switch directly, without fading the player's volume in and out. You can turn fades back on under **Settings → Sound**.
-- **It never steals focus.** The player switches songs in the background. If NetEase tries to bring its window up, Seamstress puts it straight back and returns focus to the game.
+- **It never steals focus.** The player switches songs in the background. If NetEase grabs focus right after a song change, Seamstress hands focus back to the game. Seamstress never hides NetEase, so you can open it yourself at any time.
 
 All of these times can be changed under **Settings → Switching rules**.
 

@@ -433,10 +433,11 @@ class AudioEngine(threading.Thread):
         from . import netease
         self._stop_local()
         if netease.launched_by_us and netease.is_running():
+            log.info("网易云是 Seamstress 打开的，一起关掉")
             netease.quit_player()          # 网易云是我们打开的：一起关掉
-        elif self.current and self.current.external and self.current.started_external:
-            self.backend.ext_pause()       # 本来就开着：只暂停
-            time.sleep(0.3)
+        elif self.current and self.current.external:
+            log.info("暂停播放器（它本来就开着，不关掉）")
+            self.backend.ext_pause()       # 本来就开着：只暂停（会先确认它在放，避免按成播放）
         self.backend.shutdown()
 
     # ---------- 每帧 ----------

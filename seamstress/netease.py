@@ -249,7 +249,7 @@ def is_running() -> bool:
 
 
 def quit_player() -> None:
-    """关掉网易云（只在它是 Seamstress 打开的时候调用）。"""
+    """关掉网易云（只在它是 Seamstress 打开的时候调用）。网易云有好几个 cloudmusic.exe 进程，全部结束。"""
     try:
         if sys.platform == "darwin":
             subprocess.run(["osascript", "-e", 'tell application "NeteaseMusic" to quit'], timeout=5)
@@ -257,11 +257,17 @@ def quit_player() -> None:
         import psutil
         procs = [p for p in psutil.process_iter(["name"]) if (p.info.get("name") or "").lower() == "cloudmusic.exe"]
         for p in procs:
-            p.terminate()
-        psutil.wait_procs(procs, timeout=3)
-        log.info("已关闭由 Seamstress 打开的网易云音乐")
+            try:
+                p.terminate()
+            except Exception:
+                pass
+        gone, alive = psutil.wait_procs(procs, timeout=2)
+        if alive:
+            subprocess.run(["taskkill", "/F", "/T", "/IM", "cloudmusic.exe"], capture_output=True, timeout=5,
+                           creationflags=0x08000000)   # CREATE_NO_WINDOW
+        log.info("已关闭由 Seamstress 打开的网易云音乐（%d 个进程）", len(procs))
     except Exception as e:
-        log.debug("关闭网易云失败：%s", e)
+        log.warning("关闭网易云失败：%s", e)
 
 
 import threading as _threading
@@ -270,8 +276,10 @@ _PLAY_LOCK = _threading.Lock()
 
 def play(kind: str, id_: str) -> None:
     global launched_by_us
-    if launched_by_us is None:
-        launched_by_us = not is_running()
+    if not is_running():
+        launched_by_us = True          # 网易云现在没开：这次是 Seamstress 把它打开的，退出时一起关
+    elif launched_by_us is None:
+        launched_by_us = False         # 第一次换歌时网易云本来就开着：退出时只暂停
     url = orpheus_url(kind, id_)
     log.info("让网易云客户端播放%s %s", TYPE_NAMES.get(kind, kind), id_)
     try:
@@ -355,84 +363,31 @@ def _force_foreground(hwnd) -> None:
             u.AttachThreadInput(me, fg_thread, False)
 
 
-def _cm_pids() -> set:
-    try:
-        import psutil
-        return {p.pid for p in psutil.process_iter(["name"]) if (p.info.get("name") or "").lower() == "cloudmusic.exe"}
-    except Exception:
-        return set()
-
-
-def _cm_windows(pids: set) -> dict:
-    """网易云的所有顶层窗口：{hwnd: (可见, 最小化)}。"""
-    import ctypes
-    from ctypes import wintypes
-    u = _user32()
-    out = {}
-    if not pids:
-        return out
-    PROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-
-    def cb(hwnd, _):
-        pid = wintypes.DWORD()
-        u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-        if pid.value in pids:
-            out[hwnd] = (bool(u.IsWindowVisible(hwnd)), bool(u.IsIconic(hwnd)))
-        return True
-    u.EnumWindows(PROC(cb), 0)
-    return out
-
-
 def _play_windows_background(url: str) -> None:
-    """让网易云换歌但不出现在前面。
-
-    网易云收到 orpheus:// 链接后会把自己的主窗口显示 / 还原并激活。做法：
-    换歌前记下网易云每个窗口的状态，换歌后的几秒内高频检查，
-    凡是“本来隐藏 / 最小化、现在冒出来”的窗口立刻按原样收回去（隐藏没有动画，看不到闪），
-    焦点被抢了就还给原来的窗口（游戏 / 客户端）。"""
+    """让网易云换歌。不隐藏、不最小化网易云的任何窗口（用户自己要能随时打开它）；
+    只有网易云在换歌后 3 秒内把焦点从游戏抢走时，把焦点还给游戏一次。"""
     import ctypes
     import threading
     import time
     u = _user32()
     prev = u.GetForegroundWindow()
     prev_name = _window_process_name(prev) if prev else ""
-    pids = _cm_pids()
-    before = _cm_windows(pids) if pids else {}
-    fresh = not pids                      # 网易云还没开：这次是新启动，等久一点
     # SW_SHOWMINNOACTIVE(7)：如果需要新开网易云，就最小化且不激活地打开
     ctypes.windll.shell32.ShellExecuteW(None, "open", url, None, None, 7)
-    if prev_name == "cloudmusic.exe":
-        return                            # 用户正在用网易云，不干预
+    if not prev or prev_name in _STEALERS:
+        return                            # 用户正在看网易云 / Seamstress：不干预
 
     def guard():
-        deadline = time.monotonic() + (25 if fresh else 8)
-        cur_pids = pids
-        suppressed = 0
-        last_scan = 0.0
+        deadline = time.monotonic() + 3
         while time.monotonic() < deadline:
-            time.sleep(0.01)
-            if (not cur_pids or fresh) and time.monotonic() - last_scan > 0.4:
-                last_scan = time.monotonic()
-                cur_pids = _cm_pids() or cur_pids
-            now = _cm_windows(cur_pids)
-            for h, (vis, ico) in now.items():
-                was = before.get(h)
-                if vis and (was is None or not was[0]):
-                    u.ShowWindow(h, 0)                     # SW_HIDE：本来不可见的窗口冒出来了，收回托盘
-                    suppressed += 1
-                elif vis and was and was[1] and not ico:
-                    u.ShowWindow(h, 7)                     # SW_SHOWMINNOACTIVE：本来最小化的被还原了
-                    suppressed += 1
+            time.sleep(0.05)
             fg = u.GetForegroundWindow()
-            if prev and fg and fg != prev and fg in now:
-                if before.get(fg, (False, False))[0] and not before[fg][1]:
-                    # 本来就开着（在游戏后面）的窗口被激活：压到最底层
-                    u.SetWindowPos(fg, 1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)  # HWND_BOTTOM, NOSIZE|NOMOVE|NOACTIVATE
+            if not fg or fg == prev:
+                continue
+            if _window_process_name(fg) == "cloudmusic.exe":
                 _force_foreground(prev)
-                suppressed += 1
-        if suppressed:
-            log.info("网易云换歌时想弹到前面，已拦下 %d 次（焦点留在%s）", suppressed,
-                     "原窗口" if prev else "当前窗口")
+                log.info("网易云换歌时抢了焦点，已切回原来的窗口")
+            return                        # 只处理一次；用户自己切到别的程序也不管
     threading.Thread(target=guard, daemon=True, name="netease-guard").start()
 
 

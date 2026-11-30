@@ -109,8 +109,8 @@ class WinBackend:
             playing = playing or s.State == 1
         return playing
 
-    def _ext_sounding(self) -> bool | None:
-        """播放器现在有没有在出声（看 4 次音量表，约 0.12 秒）。读不到返回 None。"""
+    def _ext_sounding(self, secs: float = 0.4) -> bool | None:
+        """播放器现在有没有在出声（在 secs 秒内反复看音量表，躲开歌曲里很短的安静处）。读不到返回 None。"""
         try:
             from pycaw.pycaw import IAudioMeterInformation
             meters = [s._ctl.QueryInterface(IAudioMeterInformation) for s in self._ext()]
@@ -118,28 +118,37 @@ class WinBackend:
             return None
         if not meters:
             return False
-        for _ in range(4):
+        end = time.monotonic() + secs
+        while True:
             try:
                 if max(m.GetPeakValue() for m in meters) > 0.001:
                     return True
             except Exception:
                 return None
+            if time.monotonic() >= end:
+                return False
             time.sleep(0.03)
-        return False
+
+    def _press_until(self, want_sound: bool) -> None:
+        """播放/暂停是同一个切换键：先看现在的状态，需要才按；按完确认一下，没生效再按一次。"""
+        state = self._ext_sounding()
+        if state is None:                 # 读不到状态：只能按一次
+            press_play_pause()
+            return
+        if state == want_sound:
+            log.info("播放器已经是%s状态，不用按键", "播放" if want_sound else "暂停")
+            return
+        press_play_pause()
+        time.sleep(0.9)                   # 网易云暂停 / 开始时有一点淡出淡入
+        if self._ext_sounding(0.3) != want_sound:
+            log.info("播放器没反应，再按一次%s", "播放" if want_sound else "暂停")
+            press_play_pause()
 
     def ext_play(self):
-        # 播放/暂停是同一个媒体键：已经在放就别按，否则会被按成暂停
-        if self._ext_sounding() is True:
-            log.info("播放器已经在放了，不再按播放键")
-            return
-        press_play_pause()
+        self._press_until(True)
 
     def ext_pause(self):
-        # 已经没声音了就别按，否则会被按成播放
-        if self._ext_sounding() is False:
-            log.info("播放器已经停了，不再按暂停键")
-            return
-        press_play_pause()
+        self._press_until(False)
 
     def ext_set_gain(self, gain: float):
         sess = self._ext()

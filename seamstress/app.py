@@ -26,7 +26,7 @@ from .riot import Watcher
 log = logging.getLogger("seamstress")
 
 APP_NAME = "Seamstress"
-APP_VERSION = "1.0.11"
+APP_VERSION = "1.0.12"
 PORT = 47231          # 固定端口：用来防止重复打开，也让 Pengu 插件能检测到程序是否在运行
 
 GROUPS = [   # 组名是界面翻译用的 key
@@ -434,11 +434,16 @@ class App:
             self.update_info = updater.check(APP_VERSION)
 
     def shutdown(self):
+        if getattr(self, "_shut", False):
+            return
+        self._shut = True
+        log.info("正在退出…")
         self.director.shutdown()
+        # 先让音频线程收尾（暂停 / 关闭网易云），再恢复游戏设置；给足时间，别在关网易云的半路就退出了
+        self.engine.shutdown()
+        self.engine.join(timeout=8)
         self.watcher.restore_game_music()
         self.watcher.stop()
-        self.engine.shutdown()
-        self.engine.join(timeout=3)
 
     def _app_browser(self):
         """找一个支持 --app 独立窗口模式的浏览器（Edge 在 Windows 10/11 上自带）。"""
