@@ -123,15 +123,14 @@ def make_director():
     return Director(cfg, eng, clock=clk), eng, cfg, clk
 
 
-def test_min_play_blocks_fast_phase_switch():
+def test_phase_changes_switch_quickly():
     d, eng, cfg, clk = make_director()
     d.on_phase("Lobby"); d.tick()
     assert eng.played == ["lobby"]
     clk.t += 5; d.on_phase("Matchmaking"); d.tick()
+    assert eng.played[-1] == "matchmaking" and eng.modes[-1] == "cut"   # 阶段变化不受“至少播放”限制
     clk.t += 5; d.on_phase("ChampSelect"); d.tick()
-    assert eng.played == ["lobby"]          # 不到 60 秒，不切
-    clk.t += 55; d.tick()
-    assert eng.played == ["lobby", "champ_select"] and eng.modes[-1] == "cut"
+    assert eng.played[-1] == "champ_select"
     # 加载界面仍是 BP
     clk.t += 70; d.on_phase("GameStart"); d.tick(); d.on_phase("InProgress"); d.tick()
     assert eng.played[-1] == "champ_select"
@@ -139,37 +138,41 @@ def test_min_play_blocks_fast_phase_switch():
     assert eng.played[-1] == "rift"
 
 
-def test_event_expires_and_chain_does_not_thrash():
+def test_event_priorities():
     d, eng, cfg, clk = make_director()
     d.phase = "InProgress"; d.loaded = True; d.tick()
     assert eng.played == ["rift"]
-    clk.t += 20
+    clk.t += 3
     d.on_moment(Moment("dragon", "ally")); d.tick()
-    assert eng.played == ["rift"]           # rift 才放 20 秒
-    clk.t += 11; d.tick()                   # 超过 10 秒，事件作废
-    assert d.event is None
-    clk.t += 40
-    d.on_moment(Moment("enemy_wipe", "ally")); d.tick()
-    assert eng.played[-1] == "enemy_wipe"
+    assert eng.played[-1] == "dragon"       # 底色音乐时，事件马上切
     clk.t += 5
+    d.on_moment(Moment("voidgrubs", "ally")); d.tick()
+    assert eng.played[-1] == "dragon"       # 同级事件：小龙至少放 20 秒
+    clk.t += 9; d.tick()
+    assert d.event is None                  # 排队超过 8 秒，作废
+    clk.t += 2
+    d.on_moment(Moment("enemy_wipe", "ally")); d.tick()
+    assert eng.played[-1] == "enemy_wipe"   # 更重要的事件立刻打断
+    clk.t += 1
     d.on_moment(Moment("baron", "ally")); d.tick()
+    assert eng.played[-1] == "enemy_wipe"   # 不如团灭重要：等它放完
     d.on_moment(Moment("pentakill", "ally", True)); d.tick()
-    assert eng.played[-1] == "enemy_wipe"   # 不疯狂切歌
+    assert eng.played[-1] == "pentakill"    # 五杀更重要：立刻打断
     clk.t += 30; d.tick()
-    assert eng.played[-1] == "enemy_wipe"   # 事件歌放着，底色没变，不切回 rift
+    assert eng.played[-1] == "pentakill"    # 事件歌放着，底色没变，不切回 rift
     eng.current_id = None; d.tick()         # 事件歌放完，回到峡谷常态
     assert eng.played[-1] == "rift"
 
 
-def test_victory_after_min_play():
+def test_victory_immediate_and_held():
     d, eng, cfg, clk = make_director()
     d.phase = "InProgress"; d.loaded = True; d.tick()
-    clk.t += 70
+    clk.t += 5
     d.on_moment(Moment("victory")); d.tick()
-    assert eng.played[-1] == "victory"
+    assert eng.played[-1] == "victory" and eng.modes[-1] == "now"
     d.on_phase("EndOfGame"); clk.t += 10; d.on_phase("Lobby"); d.tick()
-    assert eng.played[-1] == "victory"      # 胜利歌至少放 60 秒
-    clk.t += 60; d.tick()
+    assert eng.played[-1] == "victory"      # 胜利歌至少放 20 秒
+    clk.t += 15; d.tick()
     assert eng.played[-1] == "lobby"
 
 

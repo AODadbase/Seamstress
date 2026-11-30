@@ -5,12 +5,13 @@
   由当前阶段决定，一直有效。
 - 事件场景：一血、小龙、大龙、团灭、五杀……只在事件发生后短时间内有效。
 
-切歌规则（都可在 config.toml 的 [general] 里调）：
-1. 一首歌至少放 min_play_seconds（默认 60 秒）才允许切走，避免短时间内疯狂换歌；
-   放完（或放满时长）后，再按当时所处的阶段选歌。
-2. 事件发生后，必须在 event_max_delay（默认 10 秒）内等到合适的切换点才切，否则这次不切。
-3. 切换点：实时分析正在播放的声音，在小节开头或停顿处切换（分析不出节奏时直接切）。
-4. 事件歌放完后回到当前阶段的“底色”音乐。
+切歌规则（数字都可以在设置里改）：
+1. 阶段变化（大厅 / 匹配 / BP / 进峡谷）马上换：最多等 phase_cut_max_wait（默认 4 秒）找小节开头。
+   胜负结算直接切；胜负歌至少放 min_play_seconds 再回大厅。
+2. 事件按优先级：比正在放的更重要 → 立刻打断；同级 → 当前这首至少放 min_play_seconds（默认 20 秒）；
+   更低 → 等当前事件歌放完。等了 event_max_delay（默认 8 秒）还轮不到就作废。
+3. 切换点：大事件（团灭 / 五杀，优先级 ≥ 70）最多等 1.5 秒找小节开头，其他事件最多 3 秒，等不到也照样切。
+4. 事件歌放完后直接接回当前阶段的“底色”音乐。
 """
 from __future__ import annotations
 
@@ -24,6 +25,9 @@ from .detector import IN_GAME_PHASES, PHASE_TO_MOMENT, Moment
 log = logging.getLogger(__name__)
 
 RESULTS = ("victory", "defeat")
+MAJOR_PRIORITY = 70      # 团灭、五杀、胜负：大事件，几乎马上切
+MAJOR_CUT_WAIT = 1.5     # 大事件最多等这么久找小节开头
+EVENT_CUT_WAIT = 3.0     # 其他事件最多等这么久找小节开头
 END_PHASES = ("WaitingForStats", "PreEndOfGame", "EndOfGame")
 
 
@@ -82,9 +86,9 @@ class Director:
             if self.manual_stop or self.engine.busy:
                 return
             cur = self.engine.current_id
-            max_delay = float(g.get("event_max_delay", 10))
+            max_delay = float(g.get("event_max_delay", 8))
             if self.event and now - self.event[1] > max_delay:
-                log.info("【%s】已经过去 %d 秒仍不能切歌，这次不切", self.cfg.moments[self.event[0]].name, int(max_delay))
+                log.info("【%s】排队 %d 秒还没轮到，这次不放了", self.cfg.moments[self.event[0]].name, int(max_delay))
                 self.event = None
             base = self.base_scene()
             if not self._enabled(base):
@@ -108,21 +112,42 @@ class Director:
             if cur is None:
                 self._play(cand, why, now_mode=True)
                 return
+            cur_m = self.cfg.moments[cur]
+            played = now - self.engine.started_at
+            min_play = float(g.get("min_play_seconds", 20))
 
             # 正在放事件歌：没有新事件、阶段也没变，就让它放完
             if self._is_event(cur) and not self.event and base == self.event_base:
                 return
-            # 新事件不如正在放的事件重要
-            if self.event and self._is_event(cur) and m.priority < self.cfg.moments[cur].priority:
-                return
-
-            if now - self.engine.started_at < float(g.get("min_play_seconds", 60)):
-                return  # 当前这首放得还不够久
 
             if t_ev is not None:
-                self._play(cand, why, deadline=t_ev + max_delay, drop=True)
-            else:
-                self._play(cand, "（阶段变化）", deadline=now + float(g.get("phase_cut_max_wait", 20)))
+                # ---- 事件 ----
+                if self._is_event(cur) or cur in RESULTS:
+                    if m.priority < cur_m.priority:
+                        self._note_block(cand, f"不如正在放的【{cur_m.name}】重要，排队等它放完")
+                        return                      # 不如正在放的重要：等它放完（事件过期就作废）
+                    if m.priority == cur_m.priority and played < min_play:
+                        self._note_block(cand, f"和【{cur_m.name}】同级，当前这首要先放够 {int(min_play)} 秒")
+                        return                      # 同级事件接连发生：至少放够 min_play 才换，避免来回切
+                major = m.priority >= MAJOR_PRIORITY
+                self._play(cand, why, deadline=now + (MAJOR_CUT_WAIT if major else EVENT_CUT_WAIT))
+                return
+
+            # ---- 阶段变化（大厅 / 匹配 / BP / 进峡谷 / 结算）----
+            if cand in RESULTS:
+                self._play(cand, why, now_mode=True)  # 胜负马上切
+                return
+            if cur in RESULTS and played < min_play:
+                self._note_block(cand, f"胜负歌先放够 {int(min_play)} 秒")
+                return                              # 胜负歌至少放够 min_play 再回大厅
+            self._play(cand, "（阶段变化）", deadline=now + float(g.get("phase_cut_max_wait", 4)))
+
+    def _note_block(self, mid: str, why: str):
+        """同一个被挡住的原因只记一次日志。"""
+        key = (mid, why)
+        if getattr(self, "_last_block", None) != key:
+            self._last_block = key
+            log.info("【%s】暂不切：%s", self.cfg.moments[mid].name, why)
 
     def _play(self, mid: str, why: str, now_mode: bool = False, deadline: float | None = None, drop: bool = False):
         m = self.cfg.moments[mid]

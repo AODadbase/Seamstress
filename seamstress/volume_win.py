@@ -97,21 +97,48 @@ class WinBackend:
     def _ext(self):
         return [s for s, name, _ in self._sessions() if name == self.player]
 
-    def ext_prepare(self) -> bool:
-        """把播放器音量先降到 0，返回它是否已经在播放。"""
+    def ext_prepare(self, mute: bool = True) -> bool:
+        """mute=True：把播放器音量先降到 0（用于淡入）。返回它是否已经在播放。"""
         playing = False
         for s in self._ext():
             vol = s.SimpleAudioVolume
             if self.ext_original is None:
                 self.ext_original = vol.GetMasterVolume()
-            vol.SetMasterVolume(0.0, None)
+            if mute:
+                vol.SetMasterVolume(0.0, None)
             playing = playing or s.State == 1
         return playing
 
+    def _ext_sounding(self) -> bool | None:
+        """播放器现在有没有在出声（看 4 次音量表，约 0.12 秒）。读不到返回 None。"""
+        try:
+            from pycaw.pycaw import IAudioMeterInformation
+            meters = [s._ctl.QueryInterface(IAudioMeterInformation) for s in self._ext()]
+        except Exception:
+            return None
+        if not meters:
+            return False
+        for _ in range(4):
+            try:
+                if max(m.GetPeakValue() for m in meters) > 0.001:
+                    return True
+            except Exception:
+                return None
+            time.sleep(0.03)
+        return False
+
     def ext_play(self):
+        # 播放/暂停是同一个媒体键：已经在放就别按，否则会被按成暂停
+        if self._ext_sounding() is True:
+            log.info("播放器已经在放了，不再按播放键")
+            return
         press_play_pause()
 
     def ext_pause(self):
+        # 已经没声音了就别按，否则会被按成播放
+        if self._ext_sounding() is False:
+            log.info("播放器已经停了，不再按暂停键")
+            return
         press_play_pause()
 
     def ext_set_gain(self, gain: float):

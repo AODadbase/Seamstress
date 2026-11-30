@@ -87,14 +87,16 @@ Open the League client as usual. When the **Client** light at the top turns gree
 
 ### Switching rules
 
-The goal is music you notice, without the noise:
+Moments have a rank. Bigger moments cut in fast; smaller ones don't thrash:
 
-- **Each song plays at least 60 seconds** before another moment can take over, so "ace → Baron → pentakill → victory" in quick succession won't cause a song storm.
-- **It waits for a cut point.** Seamstress analyses the music while it plays and switches on a bar start or a pause.
-- **Stale events are dropped.** If no good cut point comes within 10 seconds of an event (say, a Baron), that switch is skipped rather than played late.
-- **Phase changes always switch.** Lobby, champ select, game start: Seamstress waits at most 20 seconds for a cut point and then switches anyway.
+- **Phase changes switch right away.** Lobby, queue, champ select, entering the Rift: Seamstress waits at most 4 seconds for a bar start, then switches anyway.
+- **Victory / defeat switch instantly**, and their song plays at least 20 seconds before the lobby music comes back.
+- **A more important event always cuts in.** Rank, from low to high: dragon / voidgrubs / first blood → Still here → Baron / Elder → team wipes → pentakill → victory / defeat. A team wipe or pentakill waits at most 1.5 seconds for a bar start; other events at most 3 seconds.
+- **Events of the same rank don't thrash.** If a dragon song is playing and the voidgrubs fall, the current song plays at least 20 seconds first.
+- **Less important events wait their turn**, for at most 8 seconds; after that they are skipped.
 - **The same song keeps playing.** If the song that is playing is also in the next moment's playlist, it simply carries on.
-- **Back to the base music, smoothly.** When an event song ends, Seamstress goes straight back to the music for the current phase (for example On the Rift) without fading everything out first.
+- **Back to the base music.** When an event song ends, Seamstress goes straight back to the music for the current phase (for example On the Rift).
+- **No volume fades by default.** Songs switch directly, without fading the player's volume in and out. You can turn fades back on under **Settings → Sound**.
 - **It never steals focus.** The player switches songs in the background. If NetEase tries to bring its window up, Seamstress puts it straight back and returns focus to the game.
 
 All of these times can be changed under **Settings → Switching rules**.

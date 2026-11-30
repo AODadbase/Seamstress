@@ -353,3 +353,28 @@ const I18N_109 = {
        skip_step: '이 단계 건너뛰기', tut_off: '꺼짐'},
 };
 for (const k in I18N_109) Object.assign(I18N[k], I18N_109[k]);
+
+// v1.0.10：新的切歌规则、淡入淡出开关
+const I18N_110 = {
+  zh: {min_play: '同级事件接连发生时，每首至少放', event_delay: '事件被挡住时最多排队', phase_wait: '阶段变化最多等小节开头',
+       rule_min_desc: '更重要的事件（团灭、五杀、胜负）会立刻打断，不受这个限制；只有同级的事件才要等当前这首放够。胜负歌也会至少放这么久再回大厅。',
+       rule_event_desc: '事件被更重要的歌挡住时，最多等这么久，过了这次就不放了。', rule_phase_desc: '进大厅、BP、开局时马上换歌，最多等这么久找小节开头，找不到也照样切。',
+       music_fade: '换歌时对播放器音量淡入淡出（默认关；开着可能会感觉音量忽大忽小）'},
+  en: {min_play: 'When similar events pile up, play each song at least', event_delay: 'A blocked event can wait in line up to', phase_wait: 'On phase change, wait for a bar start up to',
+       rule_min_desc: 'Bigger events (team wipes, pentakill, victory / defeat) cut in right away and ignore this. Only events of the same rank wait for the current song. Victory / defeat songs also play at least this long before the lobby music returns.',
+       rule_event_desc: 'If a more important song is playing, an event waits at most this long and is then skipped.', rule_phase_desc: 'Lobby, champ select and game start switch right away, waiting at most this long for a bar start.',
+       music_fade: "Fade the player's volume in and out when switching (off by default; it can make the volume seem to swell and dip)"},
+  es: {min_play: 'Si se acumulan eventos del mismo nivel, cada canción suena al menos', event_delay: 'Un evento bloqueado espera como máximo', phase_wait: 'Al cambiar de fase, esperar un compás como máximo',
+       rule_min_desc: 'Los eventos más importantes (aniquilaciones, pentakill, victoria / derrota) interrumpen al momento. Solo los del mismo nivel esperan a la canción actual. Las canciones de victoria / derrota también suenan al menos este tiempo.',
+       rule_event_desc: 'Si suena algo más importante, el evento espera como máximo este tiempo y luego se descarta.', rule_phase_desc: 'Sala, selección e inicio de partida cambian enseguida, esperando como máximo este tiempo a un compás.',
+       music_fade: 'Fundido del volumen del reproductor al cambiar (desactivado por defecto; puede hacer que el volumen suba y baje)'},
+  ja: {min_play: '同じ重要度のイベントが続くとき、各曲の最低再生時間', event_delay: '待たされたイベントの最大待機時間', phase_wait: 'フェーズ変化時に小節の頭を待つ最大時間',
+       rule_min_desc: 'より重要なイベント（全滅・ペンタキル・勝敗）はすぐに割り込みます。同じ重要度のイベントだけが今の曲を待ちます。勝敗の曲もこの時間は流してからロビーに戻ります。',
+       rule_event_desc: 'より重要な曲が流れているとき、イベントは最大この時間待ち、過ぎたら今回は流しません。', rule_phase_desc: 'ロビー・ピック・試合開始はすぐ切り替え、小節の頭を最大この時間待ちます。',
+       music_fade: '切り替え時にプレイヤーの音量をフェード（初期はオフ。オンだと音量が上下して聞こえることがあります）'},
+  ko: {min_play: '같은 등급 이벤트가 이어질 때 곡당 최소 재생', event_delay: '막힌 이벤트의 최대 대기', phase_wait: '단계 변경 시 마디 시작 최대 대기',
+       rule_min_desc: '더 중요한 이벤트(전멸, 펜타킬, 승패)는 바로 끼어들며 이 제한을 받지 않습니다. 같은 등급의 이벤트만 현재 곡을 기다립니다. 승패 곡도 최소 이 시간은 재생한 뒤 로비로 돌아갑니다.',
+       rule_event_desc: '더 중요한 곡이 재생 중이면 이벤트는 최대 이 시간 기다리고, 지나면 이번엔 건너뜁니다.', rule_phase_desc: '로비·밴픽·게임 시작은 바로 바꾸며, 마디 시작을 최대 이 시간 기다립니다.',
+       music_fade: '전환할 때 플레이어 볼륨 페이드(기본 꺼짐. 켜면 볼륨이 커졌다 작아지는 것처럼 들릴 수 있음)'},
+};
+for (const k in I18N_110) Object.assign(I18N[k], I18N_110[k]);

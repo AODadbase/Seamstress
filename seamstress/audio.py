@@ -25,6 +25,8 @@ log = logging.getLogger(__name__)
 AUDIO_EXT = {".mp3", ".ogg", ".wav", ".flac"}
 TICK = 0.03
 SWITCH_MS = 400
+NETEASE_LOAD_SECS = 1.5      # 网易云收到链接到真正出声大约要这么久
+SILENCE_SKIP_SECS = 8        # 网易云这么久没出声：这首多半放不了（地区版权 / 会员），换一首
 EXTERNAL_UNKNOWN_LENGTH = 90  # 外部播放器无法得知歌曲长度时，duration=0 按 90 秒处理
 
 
@@ -78,6 +80,8 @@ class Playback:
     started_at: float = 0.0
     track_end: float | None = None           # 当前这首网易云单曲预计结束的时间（歌单场景用来接下一首）
     label: str = ""
+    last_sound: float = 0.0                  # 最近一次听到网易云出声的时间（检测放不了的歌）
+    skips: int = 0
 
 
 class AudioEngine(threading.Thread):
@@ -97,6 +101,8 @@ class AudioEngine(threading.Thread):
         self.mixer_ok = False
         self.tracker = BeatTracker()
         self.library = None                 # 由 App 设置：歌曲库 / 歌单
+        self.bad_songs: set[str] = set()    # 这次运行中发现放不了的歌
+        self.levels_ok = False              # 能读到播放器的音量表（读不到就不做“没声音”检测）
         self.resume_target = None           # 由 App 设置：事件歌放完后要回到的场景（返回 MomentConfig 或 None）
         self.waiting: tuple | None = None   # (moment, deadline, drop_on_timeout)：等小节开头再切
         self.last_cut_info = ""
@@ -148,13 +154,19 @@ class AudioEngine(threading.Thread):
                     cmd, arg = self.q.get_nowait()
                     if cmd == "play":
                         m, at_cut, deadline, drop = arg
+                        if self.waiting and self.waiting[0].id != m.id:
+                            log.info("♪ 取消等待【%s】，改为【%s】", self.waiting[0].name, m.name)
                         if at_cut and self.current and not self.current.stopping \
                                 and self.cfg.general.get("beat_sync", True) and not self._would_continue(m):
-                            self.waiting = (m, deadline or time.monotonic() + 10, drop)
+                            dl = deadline or time.monotonic() + 10
+                            self.waiting = (m, dl, drop)
+                            log.info("♪ 【%s】等音乐的小节开头再切（最多 %.1f 秒）", m.name, max(0.0, dl - time.monotonic()))
                         else:
                             self.waiting = None
                             self._cmd_play(m)
                     elif cmd == "stop":
+                        if self.waiting:
+                            log.info("♪ 取消等待【%s】（停止播放）", self.waiting[0].name)
                         self.waiting = None
                         self._begin_stop(notify=arg)
                     elif cmd == "shutdown":
@@ -182,14 +194,24 @@ class AudioEngine(threading.Thread):
         fb = lib.scene_fallback(m.id) if lib is not None else None
         if fb and tuple(fb) == tuple(cur.netease):
             return cur.label or "当前歌单"
-        if fb:
+        if cur.netease[0] != "song" and lib is not None:
+            # 当前放的是整个歌单：用网易云窗口标题对一下歌曲库里的歌名（只查本地，不联网，不卡音频线程）
             from . import netease
-            last_song = cur.netease[1] if cur.netease[0] == "song" else None
-            return netease.now_playing_in(fb[0], fb[1], last_song)
+            title = netease.now_playing_title()
+            if title:
+                nt = "".join(title.lower().split())
+                for sid in lib.scene_tracks(m.id):
+                    name = lib.name(sid)
+                    if name and nt.startswith("".join(name.lower().split()) + "-"):
+                        return name
         return None
 
     def _would_continue(self, m: MomentConfig) -> bool:
         return bool(self._continue_song(m))
+
+    def _fade(self) -> bool:
+        """换歌时要不要对播放器音量淡入淡出（默认关：直接切）。"""
+        return bool(self.cfg.general.get("music_fade", False))
 
     def _use_netease(self) -> bool:
         return str(self.cfg.general.get("player") or "netease") == "netease"
@@ -216,11 +238,11 @@ class AudioEngine(threading.Thread):
             if not m.phase:
                 pb.end_at = (cur.track_end + 0.5) if cur.track_end else pb.end_at
             self.current, self.pending, self.waiting = pb, None, None
-            self.music.set(1.0, g["fade_out_ms"])
+            self.music.set(1.0, g["fade_out_ms"] if self._fade() else 0)
             log.info("▶ %s：当前歌曲「%s」也在这个场景里，继续播放", m.name, same)
             return
-        if self.current is None:
-            self._start(pb)
+        if self.current is None or not self._fade():
+            self._start(pb)                 # 默认：直接切，不动播放器音量
         else:
             log.info("♪ 淡出切换：%s → %s", self.current.cfg.name, m.name)
             self.pending = pb
@@ -240,7 +262,7 @@ class AudioEngine(threading.Thread):
         if not pb.files or not self.mixer_ok:
             pb.external = True
             if self._use_netease() and self.library is not None:
-                sid = self.library.pick(m.id)
+                sid = self._pick(m.id)
                 if sid:
                     self._set_song(pb, sid)
                 else:
@@ -261,19 +283,62 @@ class AudioEngine(threading.Thread):
     def _set_song(self, pb: Playback, sid: str):
         pb.netease = ("song", sid)
         pb.label = self.library.name(sid) if self.library is not None else sid
-        d = self.library.dur(sid) if self.library is not None else 0
-        pb.track_end = (time.monotonic() + d) if d else None
+        self._arm_track_end(pb)
+
+    def _arm_track_end(self, pb: Playback):
+        """从真正让网易云开始放的这一刻算歌曲结束时间（多留 1.5 秒给网易云缓冲）。"""
+        if pb.netease and pb.netease[0] == "song" and self.library is not None:
+            d = self.library.dur(pb.netease[1])
+            pb.track_end = (time.monotonic() + d + NETEASE_LOAD_SECS) if d else None
+        pb.last_sound = time.monotonic()
+
+    def _netease_play(self, pb: Playback):
+        from . import netease
+        self._arm_track_end(pb)
+        netease.play(*pb.netease)
 
     def _next_song(self, pb: Playback):
         """歌单场景：这首放完了，接着放同一个场景里的下一首（网易云直接切歌，不淡出）。"""
-        sid = self.library.pick(pb.cfg.id, avoid=pb.netease[1] if pb.netease else None) if self.library else None
+        sid = self._pick(pb.cfg.id, avoid=pb.netease[1] if pb.netease else None)
         if not sid:
             pb.track_end = None
             return
         self._set_song(pb, sid)
-        from . import netease
-        netease.play(*pb.netease)
+        self._netease_play(pb)
         log.info("♫ %s：下一首「%s」", pb.cfg.name, pb.label)
+
+    def _pick(self, scene: str, avoid: str | None = None) -> str | None:
+        lib = self.library
+        if lib is None:
+            return None
+        tracks = lib.scene_tracks(scene)
+        good = [t for t in tracks if t not in self.bad_songs]
+        choices = [t for t in good if t != avoid] or good
+        return random.choice(choices) if choices else None
+
+    def _check_silence(self, pb: Playback, now: float):
+        """网易云收到链接后一直没出声：多半是这首在你的地区放不了（版权）或需要会员。换一首，别干等。"""
+        if not (self.levels_ok and pb.external and pb.netease and not pb.stopping and not self.pending):
+            return
+        if now - max(pb.last_sound, pb.started_at) < SILENCE_SKIP_SECS:
+            return
+        if pb.netease[0] == "song":
+            self.bad_songs.add(pb.netease[1])
+        pb.skips += 1
+        if pb.skips > 3:
+            pb.last_sound = now + 60        # 连续换了几首都没声音：可能是你暂停了网易云，先不管了
+            log.info("网易云连续几首都没有声音，可能是暂停了或没登录，先不再自动换歌")
+            return
+        nxt = self._pick(pb.cfg.id, avoid=pb.netease[1] if pb.netease[0] == "song" else None)
+        log.info("♫ 网易云 %d 秒没有声音：「%s」可能在你的地区放不了或需要会员，换一首%s", SILENCE_SKIP_SECS,
+                 pb.label, f"「{self.library.name(nxt)}」" if nxt else "（这个场景没有别的歌了）")
+        if nxt:
+            self._set_song(pb, nxt)
+            self._netease_play(pb)
+            if not pb.cfg.phase and pb.cfg.duration <= 0 and pb.track_end:
+                pb.end_at = pb.track_end + 0.5
+        else:
+            pb.last_sound = now + 60
 
     def _start(self, pb: Playback):
         g = self.cfg.general
@@ -292,13 +357,17 @@ class AudioEngine(threading.Thread):
             if prev and prev.external:
                 pb.started_external = prev.started_external  # 外部播放器继续放
                 if pb.netease and pb.netease != prev.netease:
-                    from . import netease
-                    netease.play(*pb.netease)
+                    self._netease_play(pb)
                     pb.started_external = True
             else:
                 self._start_external(pb)
-        self.music.value = 0.0
-        self.music.set(1.0, g["fade_out_ms"])
+        if not pb.cfg.phase and pb.cfg.duration <= 0 and pb.external and pb.track_end:
+            pb.end_at = pb.track_end + 0.5        # 事件歌：放完这一首
+        if self._fade():
+            self.music.value = 0.0
+            self.music.set(1.0, g["fade_out_ms"])
+        else:
+            self.music.value = self.music.target = 1.0
         src = (f"网易云：{pb.label or pb.netease[1]}" if pb.netease
                else "外部播放器" if pb.external else os.path.basename(pb.files[0]))
         log.info("▶ %s（%s）", pb.cfg.name, src)
@@ -327,17 +396,16 @@ class AudioEngine(threading.Thread):
         self.current.stopping = True
         self.current.notify = notify
         g = self.cfg.general
-        self.music.set(0.0, g["fade_in_ms"])
+        self.music.set(0.0, g["fade_in_ms"] if self._fade() else 0)
         self.duck.set(1.0, g["fade_in_ms"])
         log.info("■ %s 结束，恢复游戏声音", self.current.cfg.name)
 
     # ---------- 外部播放器 ----------
     def _start_external(self, pb: Playback):
-        playing = self.backend.ext_prepare()
+        playing = self.backend.ext_prepare(mute=self._fade())
         self.ext_restore_at = None
         if pb.netease:
-            from . import netease
-            netease.play(*pb.netease)   # 指定歌曲/歌单，客户端会切过去并开始播放
+            self._netease_play(pb)      # 指定歌曲/歌单，客户端会切过去并开始播放
             pb.started_external = True
         elif not playing:
             self.backend.ext_play()
@@ -377,6 +445,10 @@ class AudioEngine(threading.Thread):
             for t, lv in self.backend.music_levels(pb.external, now):
                 self.tracker.feed(t, lv)
                 self.level = lv
+                if lv > 0.003:
+                    pb.last_sound = now
+                    self.levels_ok = True
+            self._check_silence(pb, now)
         if self.waiting:
             m, deadline, drop = self.waiting
             cut = self.tracker.is_cut_point(now)
@@ -390,9 +462,9 @@ class AudioEngine(threading.Thread):
             elif now >= deadline:
                 self.waiting = None
                 if drop:
-                    log.info("【%s】%s 秒内没等到合适的切换点，这次不切歌", m.name,
-                             self.cfg.general.get("event_max_delay", 10))
+                    log.info("【%s】没等到合适的切换点，这次不切歌", m.name)
                 else:
+                    log.info("♪ 没等到小节开头，直接切到【%s】", m.name)
                     self._cmd_play(m)
         if self.ext_restore_at and now >= self.ext_restore_at:
             self.ext_restore_at = None
@@ -403,7 +475,8 @@ class AudioEngine(threading.Thread):
             return
         vol = float(self.cfg.general["music_volume"])
         if pb.external:
-            if music_changed or scan:
+            # 关掉淡入淡出时，Windows 上完全不碰播放器音量（Mac 还需要它来接管声音做节拍分析）
+            if (music_changed or scan) and (self._fade() or sys.platform == "darwin"):
                 self.backend.ext_set_gain(self.music.value)
         else:
             try:

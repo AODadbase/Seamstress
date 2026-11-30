@@ -264,6 +264,10 @@ def quit_player() -> None:
         log.debug("关闭网易云失败：%s", e)
 
 
+import threading as _threading
+_PLAY_LOCK = _threading.Lock()
+
+
 def play(kind: str, id_: str) -> None:
     global launched_by_us
     if launched_by_us is None:
@@ -275,7 +279,16 @@ def play(kind: str, id_: str) -> None:
             # -g：在后台打开，不把网易云切到前面
             subprocess.run(["open", "-g", url], timeout=5)
         else:
-            _play_windows_background(url)
+            # 放到后台线程：启动网易云 / 枚举窗口可能要几百毫秒，不能卡住音频线程
+            import threading
+
+            def _bg():
+                with _PLAY_LOCK:
+                    try:
+                        _play_windows_background(url)
+                    except Exception as e:
+                        log.warning("打开网易云客户端失败（是否已安装？）：%s", e)
+            threading.Thread(target=_bg, daemon=True, name="netease-play").start()
     except Exception as e:
         log.warning("打开网易云客户端失败（是否已安装？）：%s", e)
 

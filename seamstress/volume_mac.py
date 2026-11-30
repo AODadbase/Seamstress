@@ -169,10 +169,10 @@ class MacBackend:
         r = subprocess.run([helper_path(), "running", *map(str, pids)], capture_output=True, text=True)
         return r.stdout.strip() == "1"
 
-    def ext_prepare(self) -> bool:
+    def ext_prepare(self, mute: bool = True) -> bool:
         playing = self._is_playing()
-        self.ext_gain = 0.0
-        self.ext_tap = self._check(self.ext_tap) or self._start_tap(find_pids([self.player]), 0.0)
+        self.ext_gain = 0.0 if mute else 1.0
+        self.ext_tap = self._check(self.ext_tap) or self._start_tap(find_pids([self.player]), self.ext_gain)
         return playing
 
     def _media_key(self):

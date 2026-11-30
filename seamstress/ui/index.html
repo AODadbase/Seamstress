@@ -1021,6 +1021,7 @@ function renderSettings() {
     const r = row(t('music_vol'), v); const val = el('span', 'val', v.value + '%'); r.append(val);
     v.oninput = () => { g.music_volume = v.value / 100; val.textContent = v.value + '%'; };
     row(t('mute_game'), chk('mute_game_music'));
+    row(t('music_fade'), chk('music_fade'));
   } else if (curSec === 'scenes') {
     const tb = el('table', 'scn');
     const hd = el('tr'); ['', t('scene_enabled'), t('team'), t('game_vol')].forEach(x => hd.append(el('th', null, x))); tb.append(hd);
