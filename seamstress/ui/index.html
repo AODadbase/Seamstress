@@ -1069,6 +1069,8 @@ function renderLib() {
       k.onclick = async ev => { ev.stopPropagation(); await api('lib_set_kind', {id: s.id, kind: s.kind === 'sfx' ? 'bgm' : 'sfx'}); await loadLib(); renderLib(); };
       n.append(k);
     }
+    const nobg = LIB.nobg && LIB.nobg[s.id];
+    if (nobg) { const b = el('span', 'vip', t('nobg_' + (nobg === 'vip' ? 'vip' : 'other'))); b.title = t('nobg_tip'); n.append(b); }
     n.append(document.createTextNode(s.name));
     const used = scenesUsing('song', s.id);
     info.append(n, el('div', 's', [s.artist, used.length ? t('used_by', {x: used.join('、')}) : ''].filter(Boolean).join(' · ')));

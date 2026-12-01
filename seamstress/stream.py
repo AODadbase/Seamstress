@@ -74,7 +74,7 @@ class Streamer:
                 url, why = self._url(sid)
                 if not url:
                     self.failed[sid] = why
-                    log.info("后台播放：歌曲 %s 拿不到播放地址（%s），这首改用网易云客户端", sid, why)
+                    log.info("后台播放：歌曲 %s 拿不到播放地址（%s），这首后台放不了", sid, why)
                     return
                 tmp = self.path(sid) + ".part"
                 n = 0
@@ -93,13 +93,13 @@ class Streamer:
                 self._trim()
             except Exception as e:
                 self.failed[sid] = "error"
-                log.info("后台播放：下载歌曲 %s 失败（%s），这首改用网易云客户端", sid, e)
+                log.info("后台播放：下载歌曲 %s 失败（%s），这首后台放不了", sid, e)
             finally:
                 with self.lock:
                     self.loading.discard(sid)
 
     def _url(self, sid: str) -> tuple[str | None, str]:
-        r = self.s.get(API, params={"ids": f"[{sid}]", "br": 320000}, timeout=10)
+        r = self.s.get(API, params={"ids": f"[{sid}]", "br": 128000}, timeout=10)
         r.raise_for_status()
         data = (r.json().get("data") or [{}])[0]
         if data.get("freeTrialInfo"):

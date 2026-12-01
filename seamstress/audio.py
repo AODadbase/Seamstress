@@ -89,6 +89,7 @@ class Playback:
     song: str | None = None                  # 歌曲库里的歌（网易云 ID / local:xxx / sp:xxx / am:xxx）
     item: str | None = None                  # 让别的播放器（Spotify / Apple Music）放的这一首
     loading: str | None = None               # 后台播放：正在下载这首网易云的歌
+    client: bool = False                     # 场景里没有能后台放的歌：这次允许用网易云客户端（窗口会被藏起来）
     loading_since: float = 0.0
 
 
@@ -322,10 +323,17 @@ class AudioEngine(threading.Thread):
                 if sid:
                     self._set_song(pb, sid)
                 elif self._use_netease():
+                    csid = self._pick_client(m.id) if self._stream_only() else None
                     fb = self.library.scene_fallback(m.id)
-                    if fb:
+                    if csid:
+                        # 场景里的歌都放不了后台（会员 / 版权）：与其没声音，不如用客户端放（窗口会被藏起来）
+                        self._set_song(pb, csid)
+                        pb.client = True
+                        log.info("♫ %s：没有能后台播放的歌，用网易云客户端放「%s」", m.name, pb.label)
+                    elif fb:
                         pb.netease = fb
                         pb.label = self.library.scene_label(m.id)[1]
+                        pb.client = True
         if not m.phase:
             if m.duration > 0:
                 pb.end_at = time.monotonic() + m.duration
@@ -398,7 +406,7 @@ class AudioEngine(threading.Thread):
             self._notify_party("on_netease", pb)
             log.info("♫ 后台播放「%s」", pb.label)
             self._prefetch(pb.cfg.id, pb.song)
-        elif st == "failed" or now - pb.loading_since > 12:
+        elif st == "failed" or now - pb.loading_since > 30:
             if self._stream_only() and not pb.remote:
                 nxt = self._pick(pb.cfg.id, avoid=pb.song)
                 if nxt and nxt != pb.song:
@@ -413,6 +421,7 @@ class AudioEngine(threading.Thread):
                         self._start_external(pb)
                     return
                 log.info("♫ 这个场景没有能后台播放的歌了，只好用网易云客户端放「%s」", pb.label)
+                pb.client = True
             else:
                 log.info("♫「%s」不能后台播放，改用网易云客户端", pb.label)
             pb.loading, pb.external, pb.files = None, True, []
@@ -440,7 +449,7 @@ class AudioEngine(threading.Thread):
 
     def _netease_play(self, pb: Playback):
         from . import netease
-        if self._stream_only():
+        if self._stream_only() and not pb.client:
             # 只后台播放：绝不唤起网易云客户端（它一收到链接就会弹窗口）
             log.info("♫「%s」只能用网易云客户端放，已设置为只后台播放，这次不放", pb.label or pb.netease[1])
             return
@@ -510,6 +519,15 @@ class AudioEngine(threading.Thread):
         pre = self.prefetched.pop(scene, None) if use_prefetch else None
         if pre and pre in good and pre != avoid and self.stream is not None and self.stream.status(pre) == "ready":
             return pre
+        choices = [t for t in good if t != avoid] or good
+        return random.choice(choices) if choices else None
+
+    def _pick_client(self, scene: str, avoid: str | None = None) -> str | None:
+        """后台放不了时的退路：场景里网易云的歌（包括会员 / 版权受限的），交给客户端放。"""
+        lib = self.library
+        if lib is None:
+            return None
+        good = [t for t in lib.scene_tracks(scene) if t.isdigit() and t not in self.bad_songs and not lib.is_sfx(t)]
         choices = [t for t in good if t != avoid] or good
         return random.choice(choices) if choices else None
 
@@ -653,7 +671,7 @@ class AudioEngine(threading.Thread):
 
     # ---------- 外部播放器 ----------
     def _start_external(self, pb: Playback):
-        if self._stream_only():
+        if self._stream_only() and not pb.client:
             return                      # 只后台播放：不碰网易云客户端
         playing = self.backend.ext_prepare(mute=self._fade())
         self.ext_restore_at = None

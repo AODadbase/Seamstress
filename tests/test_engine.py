@@ -230,9 +230,8 @@ def test_default_never_opens_netease_client(monkeypatch):
     eng.mixer_ok = True
     eng.stream = FakeStream()
     lib = eng.library
-    lib.tracks = {"lobby": ["11", "12", "13"], "rift": ["21", "22", "23", "24"], "baron": ["31"],
+    lib.tracks = {"lobby": ["11", "12", "13"], "rift": ["21", "22", "23", "24"], "baron": ["31", "32"],
                   "dragon": ["41", "42"], "first_blood": ["51"], "victory": ["61", "62"]}
-    lib.scene_fallback = lambda s: ("playlist", "999") if s == "matchmaking" else None   # 还没同步的歌单
     fails = {"12", "23", "24", "31", "42", "62"}          # 会员 / 地区限制
     rng = rnd.Random(1)
     t = time.monotonic()
@@ -255,3 +254,34 @@ def test_default_never_opens_netease_client(monkeypatch):
     assert eng.backend.plays == 0                        # 也没按过媒体键
     assert any(f.startswith("/cache/") for f in pg.loaded)
     assert not any(f"/cache/{x}.mp3" in pg.loaded for x in fails)
+
+
+def test_scene_with_only_vip_songs_uses_hidden_client(monkeypatch):
+    """场景里的歌全都后台放不了：不能没声音，改用网易云客户端（窗口会被藏起来）。"""
+    import sys
+    eng, cfg, played = make(monkeypatch)
+    pg = FakePygame(); monkeypatch.setitem(sys.modules, "pygame", pg)
+    eng.mixer_ok = True
+    eng.stream = FakeStream()
+    eng.library.tracks["baron"] = ["31"]
+    eng._cmd_play(cfg.moments["baron"])
+    assert eng.current.loading == "31" and not played
+    eng.stream.st["31"] = "failed"
+    eng._tick(0.03, time.monotonic())
+    assert played == [("song", "31")] and eng.current.client
+    # 下次再进这个场景：已经知道放不了，直接用客户端
+    played.clear()
+    eng._cmd_play(cfg.moments["rift"]); eng._cmd_play(cfg.moments["baron"])
+    assert ("song", "31") in played
+
+
+def test_unsynced_playlist_uses_client(monkeypatch):
+    import sys
+    eng, cfg, played = make(monkeypatch)
+    pg = FakePygame(); monkeypatch.setitem(sys.modules, "pygame", pg)
+    eng.mixer_ok = True
+    eng.stream = FakeStream()
+    eng.library.tracks["baron"] = []
+    eng.library.scene_fallback = lambda s: ("playlist", "999") if s == "baron" else None
+    eng._cmd_play(cfg.moments["baron"])
+    assert played == [("playlist", "999")]

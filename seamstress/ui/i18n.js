@@ -555,9 +555,9 @@ I18N_115B.ko = Object.assign({}, I18N_115B.en, {relay_copy: '친구에게 복사
 for (const k in I18N_115B) Object.assign(I18N[k], I18N_115B[k]);
 const I18N_116 = {
   zh: {stream: '后台播放（不弹出网易云）', stream_d: 'Seamstress 自己播放网易云的歌，网易云窗口不会跳出来，也不会把你从游戏里切出去。第一次放某首歌要先下载几秒，之后有缓存。',
-    stream_only: '放不了的歌直接换一首', stream_only_d: '会员歌（不登录只能试听）或你所在地区没有版权的歌，后台放不了。开着：换一首能放的；关掉：改用网易云客户端放（它的窗口一出现就会被藏回托盘）。'},
+    stream_only: '放不了的歌直接换一首', stream_only_d: '会员歌（不登录只能试听）或你所在地区没有版权的歌，后台放不了。开着：换一首能后台放的，场景里一首都没有时才用网易云客户端（窗口会被藏回托盘）；关掉：这些歌都直接用客户端放。'},
   en: {stream: 'Background playback (no NetEase window)', stream_d: 'Seamstress plays NetEase songs itself, so the NetEase window never pops up and never pulls you out of the game. A song takes a few seconds to download the first time, then it is cached.',
-    stream_only: 'Skip songs that can\'t play in the background', stream_only_d: 'VIP songs (preview only without login) and songs not licensed in your region can\'t play in the background. On: pick another song. Off: use the NetEase app for them (its window is sent straight back to the tray).'},
+    stream_only: 'Skip songs that can\'t play in the background', stream_only_d: 'VIP songs (preview only without login) and songs not licensed in your region can\'t play in the background. On: pick another song that can, and use the NetEase app (window sent back to the tray) only when a moment has none. Off: always use the NetEase app for them.'},
 };
 I18N_116.es = Object.assign({}, I18N_116.en, {stream: 'Reproducción en segundo plano (sin ventana de NetEase)', stream_only: 'Saltar canciones que no se pueden reproducir'});
 I18N_116.ja = Object.assign({}, I18N_116.en, {stream: 'バックグラウンド再生（NetEase のウィンドウを出さない）', stream_only: '再生できない曲はスキップ'});
@@ -580,4 +580,11 @@ const I18N_119 = {
     paste_sp_ph: 'Paste a Spotify song / album / playlist link', sync_sp_ph: 'Paste a Spotify playlist or album link'},
 };
 I18N_119.es = I18N_119.en; I18N_119.ja = I18N_119.en; I18N_119.ko = I18N_119.en;
-for (const k in I18N_119) Object.assign(I18N[k], Object.assign({}, I18N_119[k], I18N[k].pnote_spotify ? {} : {}));
+for (const k in I18N_119) Object.assign(I18N[k], I18N_119[k]);
+
+const I18N_120 = {
+  zh: {nobg_vip: '会员', nobg_other: '后台放不了', nobg_tip: '这首不能在后台播放（会员歌不登录只能试听，或你所在地区没有版权）。场景里只剩这种歌时，会用网易云客户端放（窗口会被藏回去）。'},
+  en: {nobg_vip: 'VIP', nobg_other: 'No background', nobg_tip: "This song can't play in the background (VIP songs are preview-only without login, or it isn't licensed in your region). If a moment has only songs like this, the NetEase app plays it with its window hidden."},
+};
+I18N_120.es = I18N_120.ja = I18N_120.ko = I18N_120.en;
+for (const k in I18N_120) Object.assign(I18N[k], I18N_120[k]);

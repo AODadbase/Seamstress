@@ -28,7 +28,7 @@ from .riot import Watcher
 log = logging.getLogger("seamstress")
 
 APP_NAME = "Seamstress"
-APP_VERSION = "1.0.20"
+APP_VERSION = "1.0.21"
 PORT = 47231          # 固定端口：用来防止重复打开，也让 Pengu 插件能检测到程序是否在运行
 
 GROUPS = [   # 组名是界面翻译用的 key
@@ -129,6 +129,15 @@ class App:
         log.info("日志文件：%s", path)
 
     # ---------- 界面调用的接口 ----------
+    def _precheck(self, sid: str):
+        """刚加进来的网易云歌：先在后台下载，顺便知道它能不能后台播放（会员 / 版权）。"""
+        st = self.engine.stream
+        if st is not None and str(sid).isdigit() and self.cfg.general.get("netease_stream", True):
+            try:
+                st.request(str(sid))
+            except Exception:
+                log.debug("预下载失败", exc_info=True)
+
     def _moment_json(self, m) -> dict:
         path = self.engine._music_path(m)
         local = bool(path and os.path.isdir(path) and any(
@@ -264,7 +273,11 @@ class App:
             return True
         # ---------- 歌曲库 / 歌单 ----------
         if name == "library":
-            return lib.to_json()
+            d = lib.to_json()
+            st = self.engine.stream
+            if st is not None and players.current(self.cfg.general) == "netease":
+                d["nobg"] = {sid: why for sid, why in dict(st.failed).items() if sid in lib.songs}
+            return d
         if name == "search":
             kind = a.get("kind", "song")
             pid = players.current(self.cfg.general)
@@ -299,11 +312,13 @@ class App:
                 info = netease.songs_info([nid]).get(nid) or (netease.lookup_name("song", nid), "", 0)
                 s = lib.add_song(nid, *info)
                 log.info("歌曲库：加入「%s」", s["name"])
+                self._precheck(nid)
                 return {"type": "song", "item": s}
             return {"type": "playlist", "job": self._sync_playlist_job(nid, "", a.get("scene", ""))}
         if name == "lib_add_song":
             s = lib.add_song(str(a["id"]), a.get("name", ""), a.get("artist", ""), int(a.get("dur") or 0))
             log.info("歌曲库：加入「%s」", s["name"])
+            self._precheck(s["id"])
             return s
         if name == "lib_remove_song":
             for sid in a.get("ids") or [a.get("id")]:
