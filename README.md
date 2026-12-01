@@ -99,7 +99,7 @@ Moments have a rank. Bigger moments cut in fast; smaller ones don't thrash:
 - **The same song keeps playing.** If the song that is playing is also in the next moment's playlist, it simply carries on.
 - **Back to the base music.** When an event song ends, Seamstress goes straight back to the music for the current phase (for example On the Rift).
 - **No volume fades by default.** Songs switch directly, without fading the player's volume in and out. You can turn fades back on under **Settings → Sound**.
-- **It never pulls you out of the game.** NetEase songs are played by the NetEase app (VIP and licensed songs work), but its window is kept from popping up: if NetEase isn't open or sits in the tray, its window is sent back to the tray the moment it appears; a NetEase window you opened yourself isn't hidden, it just can't jump in front of the game. Focus stays on the game. Settings also has an experimental "Let Seamstress download and play songs itself" option that never uses the NetEase app, but VIP songs and songs not licensed in your region can't play that way.
+- **It never pulls you out of the game.** NetEase songs are played by the NetEase app (VIP and licensed songs work), but its window never appears: before each switch its windows are cloaked (invisible, off the taskbar, unable to take focus) while the audio keeps playing. Open NetEase yourself from its tray icon and the window comes back; it is also restored when Seamstress quits. Settings also has an experimental "Let Seamstress download and play songs itself" option that never uses the NetEase app, but VIP songs and songs not licensed in your region can't play that way.
 
 All of these times can be changed under **Settings → Switching rules**.
 

@@ -258,6 +258,7 @@ def quit_player() -> None:
         if sys.platform == "darwin":
             subprocess.run(["osascript", "-e", 'tell application "NeteaseMusic" to quit'], timeout=5)
             return
+        uncloak_all("退出")
         import psutil
 
         def procs():
@@ -450,26 +451,186 @@ def _minimize_when_shown(prev) -> None:
         log.info("25 秒内没等到网易云的窗口出现，不再最小化")
 
 
-def _play_windows_background(url: str, fresh: bool = False) -> None:
-    """让网易云换歌，但不让它的窗口跳出来抢焦点（你在游戏里就一直留在游戏里）。
+# ---------- Windows：把网易云的窗口“隐身”（还在运行、照样出声，但看不见、不抢焦点） ----------
+_CLOAKED: dict = {}          # 窗口句柄 -> 原来的扩展样式
+_CLOAK_LOCK = _threading.Lock()
+_SUPPRESSING = [0]           # 正在拦截的次数（拦截期间网易云抢到前台不算“你想看它”）
+_WATCHING = [False]
+GWL_EXSTYLE = -20
+WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_APPWINDOW, WS_EX_NOACTIVATE = 0x80000, 0x80, 0x40000, 0x08000000
 
-    - 网易云没开 / 只在托盘里：它的窗口一出现就藏回托盘（SW_HIDE），焦点还给原来的窗口。
-    - 网易云窗口本来就开着（你自己打开的）：不藏它，只要它抢前台就把它放回最底下，焦点还给原来的窗口。
-    - 你本来就在看网易云 / Seamstress：不干预（新开的网易云照旧最小化）。"""
+
+def _cloak_api():
+    import ctypes
+    from ctypes import wintypes
+    u = _user32()
+    if not getattr(u, "_cloak_ready", False):
+        get = getattr(u, "GetWindowLongPtrW", None) or u.GetWindowLongW
+        set_ = getattr(u, "SetWindowLongPtrW", None) or u.SetWindowLongW
+        get.argtypes = [wintypes.HWND, ctypes.c_int]
+        get.restype = ctypes.c_ssize_t
+        set_.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
+        set_.restype = ctypes.c_ssize_t
+        u.SetLayeredWindowAttributes.argtypes = [wintypes.HWND, wintypes.DWORD, ctypes.c_ubyte, wintypes.DWORD]
+        u.SetLayeredWindowAttributes.restype = wintypes.BOOL
+        u.SetWindowRgn.argtypes = [wintypes.HWND, wintypes.HANDLE, wintypes.BOOL]
+        u.IsWindow.argtypes = [wintypes.HWND]
+        ctypes.windll.gdi32.CreateRectRgn.restype = wintypes.HANDLE
+        u._get_ex, u._set_ex, u._cloak_ready = get, set_, True
+    return u
+
+
+def _cloak(hwnd) -> None:
+    """让这个窗口完全看不见：透明度 0、窗口区域为空、不在任务栏、不接受激活。进程照常运行、照常放歌。"""
+    import ctypes
+    try:
+        u = _cloak_api()
+        key = int(hwnd)
+        with _CLOAK_LOCK:
+            if key not in _CLOAKED:
+                ex = int(u._get_ex(hwnd, GWL_EXSTYLE))
+                _CLOAKED[key] = ex
+                u._set_ex(hwnd, GWL_EXSTYLE, (ex | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) & ~WS_EX_APPWINDOW)
+        u.SetLayeredWindowAttributes(hwnd, 0, 0, 2)                      # LWA_ALPHA = 0
+        u.SetWindowRgn(hwnd, ctypes.windll.gdi32.CreateRectRgn(0, 0, 0, 0), False)
+    except Exception as e:
+        log.debug("隐身网易云窗口失败：%s", e)
+    _start_cloak_watch()
+
+
+def uncloak_all(reason: str = "") -> None:
+    """把隐身的窗口恢复原样（你自己点开网易云 / 退出 Seamstress 时）。"""
+    if sys.platform != "win32":
+        return
+    with _CLOAK_LOCK:
+        items = list(_CLOAKED.items())
+        _CLOAKED.clear()
+    if not items:
+        return
+    try:
+        u = _cloak_api()
+        for h, ex in items:
+            if not u.IsWindow(h):
+                continue
+            u.SetWindowRgn(h, None, True)
+            if ex & WS_EX_LAYERED:
+                u.SetLayeredWindowAttributes(h, 0, 255, 2)
+            u._set_ex(h, GWL_EXSTYLE, ex)
+            u.SetWindowPos(h, None, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020)   # 刷新边框，不移动、不激活
+        log.info("网易云窗口恢复可见（%s）", reason or "恢复")
+    except Exception as e:
+        log.debug("恢复网易云窗口失败：%s", e)
+
+
+def _start_cloak_watch() -> None:
+    """你自己去点开网易云（托盘图标 / 任务栏）时，它会停在前台：停够 1.5 秒（且不是 Seamstress 换歌那几秒）就恢复可见。"""
+    import threading
+    import time
+    if _WATCHING[0]:
+        return
+    _WATCHING[0] = True
+
+    def run():
+        hits = 0
+        try:
+            while True:
+                time.sleep(0.5)
+                with _CLOAK_LOCK:
+                    any_cloaked = bool(_CLOAKED)
+                if not any_cloaked:
+                    hits = 0
+                    continue
+                if _SUPPRESSING[0]:
+                    hits = 0
+                    continue
+                fg = _user32().GetForegroundWindow()
+                if fg and _window_process_name(fg).startswith("cloudmusic"):
+                    hits += 1
+                    if hits >= 3:
+                        uncloak_all("你点开了网易云")
+                        hits = 0
+                else:
+                    hits = 0
+        finally:
+            _WATCHING[0] = False
+    threading.Thread(target=run, daemon=True, name="netease-cloak").start()
+
+
+def _all_top_windows(prefix: str = "cloudmusic") -> list:
+    """这个程序所有的顶层窗口（包括隐藏的）。"""
+    import ctypes
+    from ctypes import wintypes
+    u = _user32()
+    PROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    try:
+        import psutil
+        pids = {p.pid for p in psutil.process_iter(["name"]) if (p.info.get("name") or "").lower().startswith(prefix)}
+    except Exception:
+        return []
+    found = []
+
+    def cb(hwnd, _):
+        pid = wintypes.DWORD()
+        u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if pid.value in pids:
+            found.append(hwnd)
+        return True
+    u.EnumWindows(PROC(cb), 0)
+    return found
+
+
+def _lock_foreground(lock: bool) -> bool:
+    """借游戏的输入队列锁住前台：锁住期间别的程序（网易云）调用 SetForegroundWindow 会失败，抢不走焦点。
+    你自己按 Alt / 点鼠标会自动解锁，不影响正常切换。"""
+    import ctypes
+    try:
+        u = _user32()
+        k = ctypes.windll.kernel32
+        fg = u.GetForegroundWindow()
+        fg_thread = u.GetWindowThreadProcessId(fg, None) if fg else 0
+        me = k.GetCurrentThreadId()
+        attached = bool(fg_thread and fg_thread != me and u.AttachThreadInput(me, fg_thread, True))
+        try:
+            return bool(u.LockSetForegroundWindow(1 if lock else 2))
+        finally:
+            if attached:
+                u.AttachThreadInput(me, fg_thread, False)
+    except Exception:
+        return False
+
+
+
+def _play_windows_background(url: str, fresh: bool = False) -> None:
+    """让网易云换歌，但它的窗口完全不出现、也不抢焦点（照样出声，会员 / 版权歌也能放）。
+
+    你不在看网易云 / Seamstress 时（比如在游戏里）：
+    1. 先把网易云现有的窗口全部“隐身”（看不见、不在任务栏、不接受激活），
+    2. 锁住前台，让网易云抢不走焦点，
+    3. 再发换歌链接；接下来几秒里新冒出来的网易云窗口一创建就隐身，万一抢到前台就立刻还给游戏。
+    你自己点开网易云时窗口会恢复可见。"""
     import ctypes
     import threading
     u = _user32()
     prev = u.GetForegroundWindow()
     prev_name = _window_process_name(prev) if prev else ""
-    shown_before = False if fresh else _netease_window_visible_now()
-    # SW_SHOWMINNOACTIVE(7)：如果需要新开网易云，就最小化且不激活地打开
-    ctypes.windll.shell32.ShellExecuteW(None, "open", url, None, None, 7)
     if not prev or prev_name in _STEALERS:
+        ctypes.windll.shell32.ShellExecuteW(None, "open", url, None, None, 7)
         if fresh:
             threading.Thread(target=_minimize_when_shown, args=(prev,), daemon=True, name="netease-min").start()
         return
+    _SUPPRESSING[0] += 1
+    try:
+        for h in _all_top_windows():
+            _cloak(h)
+        locked = _lock_foreground(True)
+        # SW_SHOWMINNOACTIVE(7)：如果需要新开网易云，就最小化且不激活地打开
+        ctypes.windll.shell32.ShellExecuteW(None, "open", url, None, None, 7)
+    except Exception:
+        _SUPPRESSING[0] -= 1
+        raise
     threading.Thread(target=_suppress_windows, args=(prev, prev_name),
-                     kwargs={"hide": not shown_before, "secs": FRESH_SUPPRESS_SECS if fresh else SUPPRESS_SECS},
+                     kwargs={"secs": FRESH_SUPPRESS_SECS if fresh else SUPPRESS_SECS, "cloak": True, "locked": locked,
+                             "counted": True},
                      daemon=True, name="netease-suppress").start()
 
 
@@ -495,7 +656,8 @@ def play_uri_quietly(url: str, exe: str) -> None:
 
 
 def _suppress_windows(prev, prev_name: str, prefix: str = "cloudmusic", hide: bool = True,
-                      secs: float | None = None) -> None:
+                      secs: float | None = None, cloak: bool = False, locked: bool = False,
+                      counted: bool = False) -> None:
     """Seamstress 刚让网易云换歌、而网易云原本没有开着窗口：接下来几秒里，网易云的窗口一要显示 / 抢前台，
     就立刻藏起来（SW_HIDE，回到托盘），并把焦点还给原来的窗口。
     用系统的窗口事件钩子，在窗口刚显示的那一刻就处理，尽量不让它画出来。只管这几秒，之后你自己打开网易云不受影响。"""
@@ -503,7 +665,7 @@ def _suppress_windows(prev, prev_name: str, prefix: str = "cloudmusic", hide: bo
     import time
     from ctypes import wintypes
     u = _user32()
-    EVENT_SYSTEM_FOREGROUND, EVENT_OBJECT_SHOW = 0x0003, 0x8002
+    EVENT_SYSTEM_FOREGROUND, EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW = 0x0003, 0x8000, 0x8002
     WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS = 0x0000, 0x0002
     OBJID_WINDOW = 0
     Proc = ctypes.WINFUNCTYPE(None, wintypes.HANDLE, wintypes.DWORD, wintypes.HWND, wintypes.LONG, wintypes.LONG,
@@ -517,6 +679,8 @@ def _suppress_windows(prev, prev_name: str, prefix: str = "cloudmusic", hide: bo
         # 只管网易云的顶层窗口（子窗口藏了会把它的界面弄坏）
         if not hwnd or u.GetAncestor(hwnd, 2) != hwnd or not _window_process_name(hwnd).startswith(prefix):
             return
+        if cloak:
+            _cloak(hwnd)                            # 看不见、不接受激活
         if hide:
             u.ShowWindow(hwnd, 0)                   # SW_HIDE：藏回托盘
         else:
@@ -528,7 +692,12 @@ def _suppress_windows(prev, prev_name: str, prefix: str = "cloudmusic", hide: bo
 
     def cb(hook, event, hwnd, id_obj, id_child, thread, ms):
         try:
-            if hide and id_obj == OBJID_WINDOW and id_child == 0 and u.IsWindowVisible(hwnd) \
+            if event == EVENT_OBJECT_CREATE:
+                # 窗口刚创建、还没显示：先隐身，显示出来也看不见
+                if cloak and id_obj == OBJID_WINDOW and id_child == 0 and hwnd and u.GetAncestor(hwnd, 2) == hwnd \
+                        and _window_process_name(hwnd).startswith(prefix):
+                    _cloak(hwnd)
+            elif hide and id_obj == OBJID_WINDOW and id_child == 0 and u.IsWindowVisible(hwnd) \
                     and u.GetWindowTextLengthW(hwnd) > 0:
                 handle(hwnd)
             elif event == EVENT_SYSTEM_FOREGROUND:
@@ -540,7 +709,7 @@ def _suppress_windows(prev, prev_name: str, prefix: str = "cloudmusic", hide: bo
     u.SetWinEventHook.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.HMODULE, Proc, wintypes.DWORD,
                                   wintypes.DWORD, wintypes.DWORD]
     hooks = [u.SetWinEventHook(ev, ev, None, proc, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS)
-             for ev in (EVENT_SYSTEM_FOREGROUND, EVENT_OBJECT_SHOW)]
+             for ev in (EVENT_SYSTEM_FOREGROUND, EVENT_OBJECT_SHOW) + ((EVENT_OBJECT_CREATE,) if cloak else ())]
     msg = wintypes.MSG()
     end = time.monotonic() + (secs or SUPPRESS_SECS)
     try:
@@ -557,6 +726,10 @@ def _suppress_windows(prev, prev_name: str, prefix: str = "cloudmusic", hide: bo
         for h in hooks:
             if h:
                 u.UnhookWinEvent(h)
+        if locked:
+            _lock_foreground(False)
+        if counted:
+            _SUPPRESSING[0] = max(0, _SUPPRESSING[0] - 1)
     if count[0]:
         log.info("%s 换歌时想弹出窗口：已%s %d 次，焦点留在%s", prefix, "藏回托盘" if hide else "放回后面", count[0],
                  "游戏" if "league of legends" in prev_name else (prev_name or "原来的窗口"))

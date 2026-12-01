@@ -28,7 +28,7 @@ from .riot import Watcher
 log = logging.getLogger("seamstress")
 
 APP_NAME = "Seamstress"
-APP_VERSION = "1.0.22"
+APP_VERSION = "1.0.23"
 PORT = 47231          # 固定端口：用来防止重复打开，也让 Pengu 插件能检测到程序是否在运行
 
 GROUPS = [   # 组名是界面翻译用的 key
@@ -599,6 +599,10 @@ class App:
         # 先让音频线程收尾（暂停 / 关闭网易云），再恢复游戏设置；给足时间，别在关网易云的半路就退出了
         self.engine.shutdown()
         self.engine.join(timeout=8)
+        try:
+            netease.uncloak_all("退出 Seamstress")   # 网易云还开着（不是我们打开的）：把它的窗口恢复正常
+        except Exception:
+            pass
         self.watcher.restore_game_music()
         self.watcher.stop()
 

@@ -26,7 +26,7 @@ def test_presets_applied():
 
 
 def test_client_switch_never_steals_focus(monkeypatch):
-    """用网易云客户端换歌：你在游戏里时，一定启动窗口拦截；网易云本来开着就放回后面，没开就藏回托盘。"""
+    """用网易云客户端换歌、你在游戏里：先把网易云所有窗口隐身、锁住前台，再发链接，然后盯着新窗口。"""
     import ctypes
     import types
     from seamstress import netease as ne
@@ -35,7 +35,10 @@ def test_client_switch_never_steals_focus(monkeypatch):
     monkeypatch.setattr(ne, "_window_process_name", lambda h: "league of legends.exe")
     monkeypatch.setattr(ctypes, "windll", types.SimpleNamespace(
         shell32=types.SimpleNamespace(ShellExecuteW=lambda *a: calls.append("open"))), raising=False)
-    monkeypatch.setattr(ne, "_suppress_windows", lambda prev, name, hide=True, secs=None: calls.append((hide, secs)))
+    monkeypatch.setattr(ne, "_all_top_windows", lambda prefix="cloudmusic": [7, 8])
+    monkeypatch.setattr(ne, "_cloak", lambda h: calls.append(("cloak", h)))
+    monkeypatch.setattr(ne, "_lock_foreground", lambda lock: calls.append(("lock", lock)) or True)
+    monkeypatch.setattr(ne, "_suppress_windows", lambda prev, name, **kw: calls.append(("guard", kw["secs"], kw["cloak"])))
     monkeypatch.setattr(ne, "_minimize_when_shown", lambda prev: calls.append("min"))
 
     class SyncThread:
@@ -43,13 +46,14 @@ def test_client_switch_never_steals_focus(monkeypatch):
         def start(self): self.f(*self.a, **self.k)
     monkeypatch.setattr("threading.Thread", SyncThread)
 
-    monkeypatch.setattr(ne, "_netease_window_visible_now", lambda: True)
     ne._play_windows_background("orpheus://x", fresh=False)
-    assert calls == ["open", (False, ne.SUPPRESS_SECS)]          # 本来开着：不藏，但不让它抢焦点
-    calls.clear()
-    monkeypatch.setattr(ne, "_netease_window_visible_now", lambda: False)
-    ne._play_windows_background("orpheus://x", fresh=False)
-    assert calls == ["open", (True, ne.SUPPRESS_SECS)]           # 在托盘里：藏回去
+    assert calls == [("cloak", 7), ("cloak", 8), ("lock", True), "open", ("guard", ne.SUPPRESS_SECS, True)]
     calls.clear()
     ne._play_windows_background("orpheus://x", fresh=True)
-    assert calls == ["open", (True, ne.FRESH_SUPPRESS_SECS)]     # 新开：盯得更久
+    assert calls[-1] == ("guard", ne.FRESH_SUPPRESS_SECS, True)       # 新开：盯得更久
+    ne._SUPPRESSING[0] = 0
+
+
+def test_uncloak_noop_off_windows():
+    from seamstress import netease as ne
+    ne.uncloak_all()                                                   # 非 Windows / 没隐身过：什么都不做
