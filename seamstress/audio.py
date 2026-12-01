@@ -348,7 +348,7 @@ class AudioEngine(threading.Thread):
 
     def _stream_ok(self) -> bool:
         return bool(self.stream is not None and self.mixer_ok and self._use_netease()
-                    and self.cfg.general.get("netease_stream", True))
+                    and self.cfg.general.get("netease_bg", False))
 
     def _player(self) -> str:
         return str(self.cfg.general.get("player") or "netease")

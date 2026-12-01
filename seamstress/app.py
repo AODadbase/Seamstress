@@ -28,7 +28,7 @@ from .riot import Watcher
 log = logging.getLogger("seamstress")
 
 APP_NAME = "Seamstress"
-APP_VERSION = "1.0.21"
+APP_VERSION = "1.0.22"
 PORT = 47231          # 固定端口：用来防止重复打开，也让 Pengu 插件能检测到程序是否在运行
 
 GROUPS = [   # 组名是界面翻译用的 key
@@ -132,7 +132,7 @@ class App:
     def _precheck(self, sid: str):
         """刚加进来的网易云歌：先在后台下载，顺便知道它能不能后台播放（会员 / 版权）。"""
         st = self.engine.stream
-        if st is not None and str(sid).isdigit() and self.cfg.general.get("netease_stream", True):
+        if st is not None and str(sid).isdigit() and self.cfg.general.get("netease_bg", False):
             try:
                 st.request(str(sid))
             except Exception:

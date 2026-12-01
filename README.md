@@ -99,7 +99,7 @@ Moments have a rank. Bigger moments cut in fast; smaller ones don't thrash:
 - **The same song keeps playing.** If the song that is playing is also in the next moment's playlist, it simply carries on.
 - **Back to the base music.** When an event song ends, Seamstress goes straight back to the music for the current phase (for example On the Rift).
 - **No volume fades by default.** Songs switch directly, without fading the player's volume in and out. You can turn fades back on under **Settings → Sound**.
-- **It never pulls you out of the game.** **Background playback** is on by default: Seamstress downloads and plays NetEase songs itself, so the NetEase window never appears. A song takes a few seconds to download the first time, then it is cached (`Music/Seamstress/cache`, up to 600 MB). VIP songs (preview-only without login) and songs not licensed in your region can't play this way, so another song is picked. If you turn off "Skip songs that can't play in the background" in Settings → Player, those songs go to the NetEase app instead; for a few seconds after the switch its window is sent straight back to the tray and focus stays on the game. A NetEase window you opened yourself is never touched.
+- **It never pulls you out of the game.** NetEase songs are played by the NetEase app (VIP and licensed songs work), but its window is kept from popping up: if NetEase isn't open or sits in the tray, its window is sent back to the tray the moment it appears; a NetEase window you opened yourself isn't hidden, it just can't jump in front of the game. Focus stays on the game. Settings also has an experimental "Let Seamstress download and play songs itself" option that never uses the NetEase app, but VIP songs and songs not licensed in your region can't play that way.
 
 All of these times can be changed under **Settings → Switching rules**.
 
@@ -107,7 +107,7 @@ All of these times can be changed under **Settings → Switching rules**.
 
 | Player | What Seamstress can do |
 |---|---|
-| **NetEase Cloud Music** | Full control: search, paste links, sync playlists, a specific song or playlist for every moment, background playback. |
+| **NetEase Cloud Music** | Full control: search, paste links, sync playlists, a specific song or playlist for every moment. |
 | **Spotify** | Paste a song, album or playlist link (Spotify has no search without signing in). Seamstress tells Spotify to play that exact song: on Mac in the background, on Windows through a `spotify:` link with the window kept hidden. |
 | **Apple Music** (Mac only) | Search your Apple Music library and import your playlists. Seamstress plays that exact song in the background. |
 | QQ Music, Kugou | Play / pause and volume only. These apps have no way to be told which song to play, so they play their own queue. Import local files to pick songs per moment. |

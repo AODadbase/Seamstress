@@ -451,28 +451,30 @@ def _minimize_when_shown(prev) -> None:
 
 
 def _play_windows_background(url: str, fresh: bool = False) -> None:
-    """让网易云换歌。网易云原本没开着窗口时，换歌后几秒内不让它的窗口出来（见 _suppress_windows）；
-    网易云窗口本来就开着（你自己打开的）就完全不动它。"""
+    """让网易云换歌，但不让它的窗口跳出来抢焦点（你在游戏里就一直留在游戏里）。
+
+    - 网易云没开 / 只在托盘里：它的窗口一出现就藏回托盘（SW_HIDE），焦点还给原来的窗口。
+    - 网易云窗口本来就开着（你自己打开的）：不藏它，只要它抢前台就把它放回最底下，焦点还给原来的窗口。
+    - 你本来就在看网易云 / Seamstress：不干预（新开的网易云照旧最小化）。"""
     import ctypes
     import threading
-    import time
     u = _user32()
     prev = u.GetForegroundWindow()
     prev_name = _window_process_name(prev) if prev else ""
+    shown_before = False if fresh else _netease_window_visible_now()
     # SW_SHOWMINNOACTIVE(7)：如果需要新开网易云，就最小化且不激活地打开
     ctypes.windll.shell32.ShellExecuteW(None, "open", url, None, None, 7)
-    if fresh:
-        threading.Thread(target=_minimize_when_shown, args=(prev,), daemon=True, name="netease-min").start()
-        return
     if not prev or prev_name in _STEALERS:
-        return                            # 用户正在看网易云 / Seamstress：不干预
-    shown_before = _netease_window_visible_now()
-    if shown_before:
-        return                            # 网易云窗口本来就开着（用户自己打开的）：不去动它
-    threading.Thread(target=_suppress_windows, args=(prev, prev_name), daemon=True, name="netease-suppress").start()
+        if fresh:
+            threading.Thread(target=_minimize_when_shown, args=(prev,), daemon=True, name="netease-min").start()
+        return
+    threading.Thread(target=_suppress_windows, args=(prev, prev_name),
+                     kwargs={"hide": not shown_before, "secs": FRESH_SUPPRESS_SECS if fresh else SUPPRESS_SECS},
+                     daemon=True, name="netease-suppress").start()
 
 
 SUPPRESS_SECS = 6
+FRESH_SUPPRESS_SECS = 25      # 新开网易云：启动画面、主窗口可能要十几秒才陆续出来
 
 
 def play_uri_quietly(url: str, exe: str) -> None:
@@ -492,7 +494,8 @@ def play_uri_quietly(url: str, exe: str) -> None:
                          daemon=True, name="player-suppress").start()
 
 
-def _suppress_windows(prev, prev_name: str, prefix: str = "cloudmusic") -> None:
+def _suppress_windows(prev, prev_name: str, prefix: str = "cloudmusic", hide: bool = True,
+                      secs: float | None = None) -> None:
     """Seamstress 刚让网易云换歌、而网易云原本没有开着窗口：接下来几秒里，网易云的窗口一要显示 / 抢前台，
     就立刻藏起来（SW_HIDE，回到托盘），并把焦点还给原来的窗口。
     用系统的窗口事件钩子，在窗口刚显示的那一刻就处理，尽量不让它画出来。只管这几秒，之后你自己打开网易云不受影响。"""
@@ -514,14 +517,19 @@ def _suppress_windows(prev, prev_name: str, prefix: str = "cloudmusic") -> None:
         # 只管网易云的顶层窗口（子窗口藏了会把它的界面弄坏）
         if not hwnd or u.GetAncestor(hwnd, 2) != hwnd or not _window_process_name(hwnd).startswith(prefix):
             return
-        u.ShowWindow(hwnd, 0)                       # SW_HIDE
+        if hide:
+            u.ShowWindow(hwnd, 0)                   # SW_HIDE：藏回托盘
+        else:
+            # 你自己开着的窗口：不藏，放到最底下且不激活（SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE）
+            u.SetWindowPos(hwnd, 1, 0, 0, 0, 0, 0x0013)
         if prev and u.GetForegroundWindow() != prev:
             _force_foreground(prev)
         count[0] += 1
 
     def cb(hook, event, hwnd, id_obj, id_child, thread, ms):
         try:
-            if id_obj == OBJID_WINDOW and id_child == 0 and u.IsWindowVisible(hwnd) and u.GetWindowTextLengthW(hwnd) > 0:
+            if hide and id_obj == OBJID_WINDOW and id_child == 0 and u.IsWindowVisible(hwnd) \
+                    and u.GetWindowTextLengthW(hwnd) > 0:
                 handle(hwnd)
             elif event == EVENT_SYSTEM_FOREGROUND:
                 handle(hwnd)
@@ -534,7 +542,7 @@ def _suppress_windows(prev, prev_name: str, prefix: str = "cloudmusic") -> None:
     hooks = [u.SetWinEventHook(ev, ev, None, proc, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS)
              for ev in (EVENT_SYSTEM_FOREGROUND, EVENT_OBJECT_SHOW)]
     msg = wintypes.MSG()
-    end = time.monotonic() + SUPPRESS_SECS
+    end = time.monotonic() + (secs or SUPPRESS_SECS)
     try:
         while time.monotonic() < end:
             # 钩子的回调靠消息循环送进来；顺便每 20 毫秒兜底查一次前台
@@ -550,7 +558,7 @@ def _suppress_windows(prev, prev_name: str, prefix: str = "cloudmusic") -> None:
             if h:
                 u.UnhookWinEvent(h)
     if count[0]:
-        log.info("%s 换歌时想弹出窗口：已藏回托盘 %d 次，焦点留在%s", prefix, count[0],
+        log.info("%s 换歌时想弹出窗口：已%s %d 次，焦点留在%s", prefix, "藏回托盘" if hide else "放回后面", count[0],
                  "游戏" if "league of legends" in prev_name else (prev_name or "原来的窗口"))
 
 

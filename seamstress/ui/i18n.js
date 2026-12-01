@@ -588,3 +588,10 @@ const I18N_120 = {
 };
 I18N_120.es = I18N_120.ja = I18N_120.ko = I18N_120.en;
 for (const k in I18N_120) Object.assign(I18N[k], I18N_120[k]);
+
+const I18N_122 = {
+  zh: {stream: '由 Seamstress 自己下载播放（实验）', stream_d: '默认关：用网易云客户端放（会员、版权歌都能放），它的窗口不会弹出来抢游戏焦点。打开后由 Seamstress 自己下载播放，但会员歌和你所在地区没版权的歌放不了。'},
+  en: {stream: 'Let Seamstress download and play songs itself (experimental)', stream_d: "Off by default: the NetEase app plays the songs (VIP and licensed songs work) and its window is kept from popping up over the game. On: Seamstress downloads and plays songs itself, but VIP songs and songs not licensed in your region can't play."},
+};
+I18N_122.es = I18N_122.ja = I18N_122.ko = I18N_122.en;
+for (const k in I18N_122) Object.assign(I18N[k], I18N_122[k]);

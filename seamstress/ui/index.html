@@ -1253,7 +1253,7 @@ function renderSettings() {
     card().append(playerPicker(g, () => renderSettings()));
     if ((g.player || 'netease') === 'netease') {
       card();
-      row(t('stream'), sw('netease_stream'), t('stream_d'));
+      row(t('stream'), sw('netease_bg'), t('stream_d'));
       row(t('stream_only'), sw('stream_only'), t('stream_only_d'));
     }
   } else if (curSec === 'rules') {

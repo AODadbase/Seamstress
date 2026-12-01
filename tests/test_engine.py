@@ -186,6 +186,7 @@ def test_background_playback_never_opens_netease(monkeypatch):
     pg = FakePygame(); monkeypatch.setitem(sys.modules, "pygame", pg)
     eng.mixer_ok = True
     eng.stream = FakeStream()
+    cfg.general["netease_bg"] = True
     eng.library.tracks["rift"] = ["1"]
     eng._cmd_play(cfg.moments["rift"])
     pb = eng.current
@@ -201,6 +202,7 @@ def test_unstreamable_song_is_skipped(monkeypatch):
     pg = FakePygame(); monkeypatch.setitem(sys.modules, "pygame", pg)
     eng.mixer_ok = True
     eng.stream = FakeStream()
+    cfg.general["netease_bg"] = True
     eng.library.tracks["rift"] = ["1", "2"]
     eng.stream.st["2"] = "ready"
     eng.stream.st["1"] = "loading"
@@ -215,7 +217,8 @@ def test_stream_off_uses_client(monkeypatch):
     eng, cfg, played = make(monkeypatch)
     eng.mixer_ok = True
     eng.stream = FakeStream()
-    cfg.general["netease_stream"] = False
+    cfg.general["netease_bg"] = True
+    cfg.general["netease_bg"] = False
     eng._cmd_play(cfg.moments["rift"])
     assert eng.current.external and played
 
@@ -229,6 +232,7 @@ def test_default_never_opens_netease_client(monkeypatch):
     pg = FakePygame(); monkeypatch.setitem(sys.modules, "pygame", pg)
     eng.mixer_ok = True
     eng.stream = FakeStream()
+    cfg.general["netease_bg"] = True
     lib = eng.library
     lib.tracks = {"lobby": ["11", "12", "13"], "rift": ["21", "22", "23", "24"], "baron": ["31", "32"],
                   "dragon": ["41", "42"], "first_blood": ["51"], "victory": ["61", "62"]}
@@ -263,6 +267,7 @@ def test_scene_with_only_vip_songs_uses_hidden_client(monkeypatch):
     pg = FakePygame(); monkeypatch.setitem(sys.modules, "pygame", pg)
     eng.mixer_ok = True
     eng.stream = FakeStream()
+    cfg.general["netease_bg"] = True
     eng.library.tracks["baron"] = ["31"]
     eng._cmd_play(cfg.moments["baron"])
     assert eng.current.loading == "31" and not played
@@ -281,7 +286,18 @@ def test_unsynced_playlist_uses_client(monkeypatch):
     pg = FakePygame(); monkeypatch.setitem(sys.modules, "pygame", pg)
     eng.mixer_ok = True
     eng.stream = FakeStream()
+    cfg.general["netease_bg"] = True
     eng.library.tracks["baron"] = []
     eng.library.scene_fallback = lambda s: ("playlist", "999") if s == "baron" else None
     eng._cmd_play(cfg.moments["baron"])
     assert played == [("playlist", "999")]
+
+
+def test_default_uses_netease_client(monkeypatch):
+    """默认：网易云的歌（包括会员 / 版权歌）交给网易云客户端放，不自己下载。"""
+    eng, cfg, played = make(monkeypatch)
+    eng.mixer_ok = True
+    eng.stream = FakeStream()
+    cfg.general.pop("netease_bg", None)
+    eng._cmd_play(cfg.moments["baron"])
+    assert played == [("song", "9")] and not eng.stream.st
