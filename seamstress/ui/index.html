@@ -1246,7 +1246,7 @@ function cardEl(c, scene) {
   const back = el('div', 'face back'); back.innerHTML = `<svg viewBox="0 0 100 170">${tarotBack()}</svg>`;
   back.append(el('i', 'sheen'));
   tin.append(front, back); e.append(tin);
-  e.title = tarotMeaning(c.card) + '\n' + (c.song ? t('tarot_revealed_tip', {x: c.song.name}) : t('tarot_card_tip'));
+  e.title = tarotMeaning(c.card) + (c.song ? '\n' + t('tarot_revealed_tip', {x: c.song.name}) : '');
   return e;
 }
 async function loadTarot() {
