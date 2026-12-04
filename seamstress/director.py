@@ -238,7 +238,7 @@ class Director:
         with self.lock:
             log.info("试听【%s】", self.cfg.moments[mid].name)
             self.manual_stop = True     # 试听期间不自动切歌，直到阶段变化或新事件
-            self.engine.play(self.cfg.moments[mid])
+            self.engine.play(self.cfg.moments[mid], force=True)   # 再点一次试听 = 重新开始（用最新的音乐设置）
 
     def stop(self):
         with self.lock:

@@ -28,7 +28,7 @@ from .riot import Watcher
 log = logging.getLogger("seamstress")
 
 APP_NAME = "Seamstress"
-APP_VERSION = "1.0.23"
+APP_VERSION = "1.0.24"
 PORT = 47231          # 固定端口：用来防止重复打开，也让 Pengu 插件能检测到程序是否在运行
 
 GROUPS = [   # 组名是界面翻译用的 key
@@ -370,6 +370,9 @@ class App:
             if sid not in mom:
                 raise KeyError(sid)
             lib.set_scene(sid, a.get("type", ""), str(a.get("ref", "")))
+            if self.engine.current_id == sid:
+                # 正在放（或试听）这个场景：马上换成新选的音乐
+                self.engine.play(mom[sid], force=True)
             k, label = lib.scene_label(sid)
             log.info("【%s】换成%s「%s」", mom[sid].name, "歌单" if k == "playlist" else "", label)
             return self._moment_json(mom[sid])
@@ -594,6 +597,22 @@ class App:
             return
         self._shut = True
         log.info("正在退出…")
+        # 兜底：不管哪一步卡住，15 秒后强制结束进程，免得进程残留导致下次打不开
+        def _hard_exit():
+            log.warning("退出超时，强制结束进程")
+            for h in logging.getLogger().handlers:
+                try:
+                    h.flush()
+                except Exception:
+                    pass
+            os._exit(0)
+        t = threading.Timer(15, _hard_exit)
+        t.daemon = True
+        t.start()
+        try:
+            netease.uncloak_all("退出 Seamstress")   # 先恢复网易云窗口：后面万一卡住，网易云也不会一直看不见
+        except Exception:
+            pass
         self.director.shutdown()
         self.party.stop()
         # 先让音频线程收尾（暂停 / 关闭网易云），再恢复游戏设置；给足时间，别在关网易云的半路就退出了
@@ -843,7 +862,14 @@ def main():
         if already_running():
             return
         register_url_scheme()
+        try:
+            netease.restore_stale_cloak()
+        except Exception:
+            pass
         App().run()
+        # 正常退出：不等别的线程（窗口组件 / 网络等可能卡住），直接结束进程，避免残留
+        logging.shutdown()
+        os._exit(0)
     except SystemExit:
         raise
     except BaseException:

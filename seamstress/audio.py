@@ -125,10 +125,10 @@ class AudioEngine(threading.Thread):
 
     # ---------- 对外接口（任意线程） ----------
     def play(self, m: MomentConfig, at_cut: bool = False, deadline: float | None = None,
-             drop_on_timeout: bool = False):
+             drop_on_timeout: bool = False, force: bool = False):
         """at_cut=True：等到正在放的音乐的小节开头（或停顿处）再切换；
         到 deadline 还没等到：drop_on_timeout 为真就放弃，否则直接切。"""
-        self.q.put(("play", (m, at_cut, deadline, drop_on_timeout)))
+        self.q.put(("play", (m, at_cut, deadline, drop_on_timeout, force)))
 
     def play_remote(self, scene: str, kind: str, nid: str, label: str = ""):
         """组队同步：跟着领队放这首（只在用网易云时有效）。"""
@@ -172,19 +172,20 @@ class AudioEngine(threading.Thread):
                 while True:
                     cmd, arg = self.q.get_nowait()
                     if cmd == "play":
-                        m, at_cut, deadline, drop = arg
+                        m, at_cut, deadline, drop, *rest = arg
+                        force = bool(rest and rest[0])
                         if self._try_sfx(m):
                             continue
                         if self.waiting and self.waiting[0].id != m.id:
                             log.info("♪ 取消等待【%s】，改为【%s】", self.waiting[0].name, m.name)
-                        if at_cut and self.current and not self.current.stopping \
+                        if at_cut and not force and self.current and not self.current.stopping \
                                 and self.cfg.general.get("beat_sync", True) and not self._would_continue(m):
                             dl = deadline or time.monotonic() + 10
                             self.waiting = (m, dl, drop)
                             log.info("♪ 【%s】等音乐的小节开头再切（最多 %.1f 秒）", m.name, max(0.0, dl - time.monotonic()))
                         else:
                             self.waiting = None
-                            self._cmd_play(m)
+                            self._cmd_play(m, force=force)
                     elif cmd == "remote":
                         self.waiting = None
                         self._cmd_remote(*arg)
@@ -243,15 +244,16 @@ class AudioEngine(threading.Thread):
     def _use_netease(self) -> bool:
         return str(self.cfg.general.get("player") or "netease") == "netease"
 
-    def _cmd_play(self, m: MomentConfig):
+    def _cmd_play(self, m: MomentConfig, force: bool = False):
+        """force=True：同一个场景也重新开始（试听 / 刚换了这个场景的音乐），不沿用正在放的歌。"""
         g = self.cfg.general
-        if self.current and not self.current.stopping and self.current.cfg.id == m.id and not self.pending:
+        if not force and self.current and not self.current.stopping and self.current.cfg.id == m.id and not self.pending:
             return
         pb = self._make_playback(m)
         self.duck.set(m.game_volume, g["fade_out_ms"])
-        same = self._continue_song(m)
+        same = None if force else self._continue_song(m)
         cur = self.current
-        if not same and cur and not cur.stopping and cur.external and pb.external \
+        if not same and not force and cur and not cur.stopping and cur.external and pb.external \
                 and not pb.netease and not cur.netease and not pb.item and not cur.item:
             # 非网易云播放器：放的都是播放器里当前的队列，换场景时没必要先淡出再淡入
             same = cur.label or "播放器当前歌曲"

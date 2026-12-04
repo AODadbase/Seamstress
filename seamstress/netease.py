@@ -480,6 +480,42 @@ def _cloak_api():
     return u
 
 
+def _cloak_file() -> str:
+    from . import config as config_mod
+    return os.path.join(config_mod.app_dir(), "cloak.json")
+
+
+def _save_cloaked() -> None:
+    """记下隐身了哪些窗口：Seamstress 万一被强制结束，下次启动时把它们恢复，网易云不会一直看不见。"""
+    import json
+    try:
+        with _CLOAK_LOCK:
+            data = {str(k): v for k, v in _CLOAKED.items()}
+        if data:
+            with open(_cloak_file(), "w", encoding="utf-8") as f:
+                json.dump(data, f)
+        elif os.path.exists(_cloak_file()):
+            os.remove(_cloak_file())
+    except Exception:
+        pass
+
+
+def restore_stale_cloak() -> None:
+    """启动时：上次 Seamstress 没正常退出、网易云窗口还隐身着，就恢复它们。"""
+    import json
+    if sys.platform != "win32":
+        return
+    try:
+        with open(_cloak_file(), encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        return
+    with _CLOAK_LOCK:
+        for k, v in data.items():
+            _CLOAKED.setdefault(int(k), int(v))
+    uncloak_all("上次没正常退出")
+
+
 def _cloak(hwnd) -> None:
     """让这个窗口完全看不见：透明度 0、窗口区域为空、不在任务栏、不接受激活。进程照常运行、照常放歌。"""
     import ctypes
@@ -491,6 +527,11 @@ def _cloak(hwnd) -> None:
                 ex = int(u._get_ex(hwnd, GWL_EXSTYLE))
                 _CLOAKED[key] = ex
                 u._set_ex(hwnd, GWL_EXSTYLE, (ex | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) & ~WS_EX_APPWINDOW)
+                new = True
+            else:
+                new = False
+        if new:
+            _save_cloaked()
         u.SetLayeredWindowAttributes(hwnd, 0, 0, 2)                      # LWA_ALPHA = 0
         u.SetWindowRgn(hwnd, ctypes.windll.gdi32.CreateRectRgn(0, 0, 0, 0), False)
     except Exception as e:
@@ -505,6 +546,7 @@ def uncloak_all(reason: str = "") -> None:
     with _CLOAK_LOCK:
         items = list(_CLOAKED.items())
         _CLOAKED.clear()
+    _save_cloaked()
     if not items:
         return
     try:
@@ -530,16 +572,33 @@ def _start_cloak_watch() -> None:
         return
     _WATCHING[0] = True
 
+    def game_running() -> bool:
+        try:
+            import psutil
+            return any((p.info.get("name") or "").lower() == "league of legends.exe" for p in psutil.process_iter(["name"]))
+        except Exception:
+            return True
+
     def run():
         hits = 0
+        no_game = 0
+        n = 0
         try:
             while True:
                 time.sleep(0.5)
+                n += 1
                 with _CLOAK_LOCK:
                     any_cloaked = bool(_CLOAKED)
                 if not any_cloaked:
-                    hits = 0
+                    hits = no_game = 0
                     continue
+                if n % 10 == 0:
+                    # 对局结束（游戏进程没了）10 秒后：网易云窗口恢复正常，你随时能打开
+                    no_game = 0 if game_running() else no_game + 1
+                    if no_game >= 2 and not _SUPPRESSING[0]:
+                        uncloak_all("对局结束")
+                        no_game = 0
+                        continue
                 if _SUPPRESSING[0]:
                     hits = 0
                     continue

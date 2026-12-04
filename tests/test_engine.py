@@ -301,3 +301,23 @@ def test_default_uses_netease_client(monkeypatch):
     cfg.general.pop("netease_bg", None)
     eng._cmd_play(cfg.moments["baron"])
     assert played == [("song", "9")] and not eng.stream.st
+
+
+def test_preview_again_restarts_with_new_music(monkeypatch):
+    """正在试听某个场景时换了它的音乐：再放一次（force）要换成新选的歌，不能沿用旧的。"""
+    eng, cfg, played = make(monkeypatch)
+    eng.library.tracks["baron"] = ["9"]
+    eng._cmd_play(cfg.moments["baron"])
+    assert played[-1] == ("song", "9")
+    eng.library.tracks["baron"] = ["7"]                  # 用户把大龙改成歌单里的另一首
+    eng._cmd_play(cfg.moments["baron"])                  # 普通触发：同一场景不重放
+    assert played[-1] == ("song", "9")
+    eng._cmd_play(cfg.moments["baron"], force=True)      # 试听 / 改了音乐：重放
+    assert played[-1] == ("song", "7") and eng.current.song == "7"
+
+
+def test_play_command_accepts_force(monkeypatch):
+    eng, cfg, played = make(monkeypatch)
+    eng.play(cfg.moments["baron"], force=True)
+    cmd, arg = eng.q.get_nowait()
+    assert cmd == "play" and arg[-1] is True

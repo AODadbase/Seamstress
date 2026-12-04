@@ -157,7 +157,7 @@ main{flex:1;display:flex;min-height:0}
 .row .s{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:3px}
 .row .vip{font-size:10px;color:#FFD36A;border:1px solid #8a6d2e;padding:0 4px;margin-left:6px;border-radius:4px}
 .row .use{flex:none;opacity:0;transition:.15s;--c:var(--dc,#E8C77A)}
-.row:hover .use{opacity:1}
+.row:hover .use,#pe-songs .use{opacity:1}
 .hint{color:var(--muted);font-size:13px;line-height:1.8;padding:18px 4px}
 .paste{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
 .impbtns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -947,7 +947,7 @@ function renderPlaylists() {
     info.append(el('div', 's', subs.join(' · '))); row.append(info);
     const acts = el('div', 'acts');
     if (p.kind !== 'custom') { const b = el('button', 'btn ghost syncbtn', '⟳'); b.title = t('refresh'); b.disabled = !!(SYNC && SYNC.active); b.onclick = ev => { ev.stopPropagation(); refreshPl(p.id); }; acts.append(b); }
-    const e = el('button', 'btn ghost', '✎'); e.title = t('edit'); e.onclick = ev => { ev.stopPropagation(); openEditor(p.id); }; acts.append(e);
+    const e = el('button', 'btn ghost', p.kind === 'custom' ? '✎' : '☰'); e.title = p.kind === 'custom' ? t('edit') : t('pl_view'); e.onclick = ev => { ev.stopPropagation(); openEditor(p.id); }; acts.append(e);
     if (p.kind !== 'preset') { const d = el('button', 'btn ghost', '✕'); d.title = t('delete'); d.onclick = ev => { ev.stopPropagation(); delPl(p); }; acts.append(d); }
     acts.append(inuse ? el('span', 'tag', t('in_use')) : el('button', 'btn fill use', t('use_this')));
     row.append(acts);
@@ -1018,11 +1018,18 @@ function openEditor(pid) {
 function renderEditor(editable) {
   const box = $('#pe-songs'); box.innerHTML = '';
   if (!editSongs.length) box.append(el('div', 'hint', t('empty_pl')));
+  else if (target) box.append(el('div', 'hint', t('pl_pick_hint')));
   editSongs.forEach((sid, i) => {
     const s = LIB.songs[sid] || {name: sid};
     const row = el('div', 'row'); row.style.cursor = 'default';
     const info = el('div', 'info'); info.append(el('div', 'n', s.name), el('div', 's', s.artist || ''));
     row.append(el('div', 'ic', String(i + 1)), info, el('span', 'dur', fmt(s.dur)));
+    // 歌单里的任意一首都能单独给这个场景用
+    const cur = LIB.scenes[target] || {};
+    if (target && LIB.songs[sid]) {
+      if (cur.type === 'song' && cur.ref === sid) row.append(el('span', 'tag', t('in_use')));
+      else { const u = el('button', 'btn fill use', t('use_this')); u.onclick = async ev => { ev.stopPropagation(); await setScene('song', sid, s.name); closeEditor(); }; row.append(u); }
+    }
     if (editable) {
       const rm = el('button', 'btn ghost', t('remove_from_pl'));
       rm.onclick = () => { editSongs.splice(i, 1); renderEditor(true); };
