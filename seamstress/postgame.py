@@ -845,12 +845,34 @@ def valid_webhook(url: str) -> bool:
     return bool(WEBHOOK_RE.match(str(url or "").strip()))
 
 
-def post_discord(url: str, payload: dict, timeout: float = 8) -> tuple[bool, str]:
+def with_radar(rep: Report, payload: dict, lang: str = "zh") -> tuple[dict, bytes | None]:
+    """给战报配上六维雷达图（PNG 附件，显示在“我方阵容”下面）；画不出来就原样返回。"""
+    try:
+        from . import radar
+        png = radar.render(rep, lang)
+    except Exception as e:      # 画图失败不能影响战报本身
+        log.info("六维图生成失败：%s", e)
+        png = None
+    if png and len(payload.get("embeds") or []) > 1:
+        payload["embeds"][1]["image"] = {"url": "attachment://radar.png"}
+    return payload, png
+
+
+def post_discord(url: str, payload: dict, timeout: float = 8, png: bytes | None = None) -> tuple[bool, str]:
     url = str(url or "").strip()
     if not valid_webhook(url):
         return False, "bad_url"
     try:
-        r = requests.post(url, json=payload, timeout=timeout)
+        if png:
+            r = requests.post(url, data={"payload_json": json.dumps(payload, ensure_ascii=False)},
+                              files={"files[0]": ("radar.png", png, "image/png")}, timeout=max(timeout, 15))
+            if r.status_code not in (200, 204):      # 附件被拒（太大等）就退回纯文字
+                log.info("带图发送失败（HTTP %s），改发纯文字", r.status_code)
+                for e in payload.get("embeds") or []:
+                    e.pop("image", None)
+                r = requests.post(url, json=payload, timeout=timeout)
+        else:
+            r = requests.post(url, json=payload, timeout=timeout)
     except requests.RequestException as e:
         return False, f"network: {e.__class__.__name__}"
     if r.status_code in (200, 204):
@@ -931,8 +953,9 @@ class PostGame:
         g = self.cfg.general
         hook = target_hook(g)
         if g.get("discord_report") and hook and rep.mode not in ("PRACTICETOOL", "TUTORIAL"):
-            ok, err = post_discord(hook["url"],
-                                   discord_payload(rep, g.get("language", "zh"), g.get("discord_enemy", True), self.hof.found()))
+            lang = g.get("language", "zh")
+            pl, png = with_radar(rep, discord_payload(rep, lang, g.get("discord_enemy", True), self.hof.found()), lang)
+            ok, err = post_discord(hook["url"], pl, png=png)
             if ok:
                 log.info("战报已发到 Discord（%s）", hook["name"])
             else:
@@ -942,4 +965,6 @@ class PostGame:
     def send_test(self, url: str) -> tuple[bool, str]:
         rep = self.last or sample_report()
         g = self.cfg.general
-        return post_discord(url, discord_payload(rep, g.get("language", "zh"), g.get("discord_enemy", True), self.hof.found()))
+        lang = g.get("language", "zh")
+        pl, png = with_radar(rep, discord_payload(rep, lang, g.get("discord_enemy", True), self.hof.found()), lang)
+        return post_discord(url, pl, png=png)

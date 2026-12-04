@@ -19,7 +19,7 @@ a = Analysis(
            (os.path.join(ROOT, "seamstress", "ui"), "seamstress/ui"),
            (os.path.join(ROOT, "relay", "src"), "relay/src")] + extra_datas,
     binaries=extra_bins,
-    hiddenimports=["pygame", "webview", "websocket", "pycaw", "comtypes", "clr", "webview.platforms.edgechromium",
+    hiddenimports=["pygame", "PIL", "webview", "websocket", "pycaw", "comtypes", "clr", "webview.platforms.edgechromium",
                    "webview.platforms.winforms"] + extra_hidden,
 )
 pyz = PYZ(a.pure)

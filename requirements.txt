@@ -2,6 +2,7 @@ requests>=2.31
 psutil>=5.9
 websocket-client>=1.6
 pygame-ce>=2.5.8
+Pillow>=10.0
 pycaw>=20240210; sys_platform == "win32"
 comtypes>=1.2; sys_platform == "win32"
 tomli>=2.0; python_version < "3.11"

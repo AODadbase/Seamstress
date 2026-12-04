@@ -10,7 +10,7 @@ a = Analysis(
            (os.path.join(ROOT, "seamstress", "ui"), "seamstress/ui"),
            (os.path.join(ROOT, "relay", "src"), "relay/src")],
     binaries=[(os.path.join(ROOT, "mac", "lolduck"), "mac")],
-    hiddenimports=["pygame", "webview", "websocket"],
+    hiddenimports=["pygame", "PIL", "webview", "websocket"],
 )
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="Seamstress", console=False)
