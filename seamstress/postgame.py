@@ -104,6 +104,8 @@ class PlayerLine:
     hidden: list = field(default_factory=list)
     new_hidden: list = field(default_factory=list)   # 本局首次进名人堂的隐藏称号
     unlocked: list = field(default_factory=list)     # 本局解锁的成就（显示名）
+    six: dict = field(default_factory=dict)          # 六维数值（见 SIX）
+    ranks: dict = field(default_factory=dict)        # 六维在全场 10 人里的名次（1 = 第一）
 
     @property
     def tracked(self) -> bool:
@@ -339,10 +341,53 @@ def apply_timeline(rep: Report, events: list | None, live_players: list | None) 
 
 
 # ---------- 称号 ----------
+# ---------- 六维排名 ----------
+# KDA / 输出 / 承伤 / 发育 / 控制 / 视野（大乱斗、竞技场这类没有视野的模式改为存活时间）
+SIX = ("kda", "dmg", "tank", "farm", "cc", "vision")
+NO_VISION_MODES = ARAM_MODES + ("CHERRY",)
+SIX_NAMES = {
+    "zh": {"kda": "KDA", "dmg": "输出", "tank": "承伤", "farm": "发育", "cc": "控制", "vision": "视野", "survive": "存活"},
+    "en": {"kda": "KDA", "dmg": "Damage", "tank": "Tank", "farm": "Farm", "cc": "CC", "vision": "Vision", "survive": "Survival"},
+}
+KILL_GOLD, ASSIST_GOLD = 300, 150     # 估算人头钱：结算数据里没有单独的击杀金币
+
+
+def no_vision(mode: str) -> bool:
+    return mode in NO_VISION_MODES
+
+
+def six_values(p: PlayerLine, rep: Report) -> dict:
+    alive = max(0.0, rep.length - _stat(p.s, "TOTAL_TIME_SPENT_DEAD"))
+    return {
+        "kda": round((p.kills + p.assists) / max(1, p.deaths), 2),
+        "dmg": round(p.damage),
+        "tank": round(p.taken + p.mitigated),
+        # 发育：总金币减去估算的击杀 / 助攻金币，剩下的是兵线、野怪、塔、镀层等资源经济（加上大家都一样的被动收入）
+        "farm": round(max(0.0, p.gold - KILL_GOLD * p.kills - ASSIST_GOLD * p.assists)),
+        "cc": round(p.cc),
+        "vision": round(alive) if no_vision(rep.mode) else round(p.vision),
+    }
+
+
+def rank_six(rep: Report) -> None:
+    """给全场每个人算六维数值和名次（并列取同一名次）。"""
+    for p in rep.players:
+        p.six = six_values(p, rep)
+    for k in SIX:
+        vals = sorted((p.six[k] for p in rep.players), reverse=True)
+        for p in rep.players:
+            p.ranks[k] = vals.index(p.six[k]) + 1
+
+
+def six_label(k: str, mode: str, lang: str) -> str:
+    return SIX_NAMES[_lang(lang)]["survive" if k == "vision" and no_vision(mode) else k]
+
+
 def assign_titles(rep: Report) -> None:
-    """普通称号（同队不重复）、MVP、隐藏称号、组队称号。"""
+    """普通称号（同队不重复）、MVP、隐藏称号、组队称号，以及六维排名。"""
     g = rep.ctx or GameCtx(rep)
     rep.ctx = g
+    rank_six(rep)
     for team in g.teams.values():
         cand = []
         for p in team:
@@ -410,9 +455,11 @@ def game_detail(rep: Report) -> dict:
                                    "me": p.me, "party": p.party, "mvp": p.mvp, "title": p.title, "hidden": list(p.hidden),
                                    "k": p.kills, "d": p.deaths, "a": p.assists, "dmg": round(p.damage), "taken": round(p.taken),
                                    "heal": round(p.heal), "gold": round(p.gold), "cs": round(p.cs),
-                                   "level": int(_stat(p.s, "LEVEL", "CHAMP_LEVEL"))}
+                                   "level": int(_stat(p.s, "LEVEL", "CHAMP_LEVEL")),
+                                   "six": dict(p.six), "ranks": dict(p.ranks)}
                                   for p in sorted(ps, key=lambda p: -p.damage)]})
     return {"id": rep.game_id, "t": int(time.time()), "mode": rep.mode, "len": round(rep.length), "win": rep.win,
+            "no_vision": no_vision(rep.mode),
             "party_titles": list(rep.party_titles), "teams": teams}
 
 
@@ -606,11 +653,13 @@ DTEXT = {
     "zh": {"brand": "SEAMSTRESS · 赛后战报", "len": "时长", "kills": "人头", "gold": "经济", "mvp": "👑 本场 MVP",
            "top_dmg": "🔥 最高输出", "top_tank": "🛡️ 最能扛", "team": "我方阵容", "enemy": "对面阵容", "hl": "✨ 本局高光",
            "party": "👥 组队称号", "ach": "🎖️ 成就解锁", "hof": "名人堂 · 称号 {n}/100", "me": "（我）", "new": "`✦ 首次解锁`",
-           "sample": "这是一条测试消息，用的是示例数据。", "dmg": "伤害", "taken": "承伤", "heal": "治疗"},
+           "sample": "这是一条测试消息，用的是示例数据。", "dmg": "伤害", "taken": "承伤", "heal": "治疗",
+           "six": "六维", "best": "全场第一", "enemy_tag": "（对面）", "farm_note": "发育 = 总金币减去估算的人头钱"},
     "en": {"brand": "SEAMSTRESS · POST-GAME", "len": "Time", "kills": "Kills", "gold": "Gold", "mvp": "👑 MVP",
            "top_dmg": "🔥 Top damage", "top_tank": "🛡️ Top tank", "team": "Your team", "enemy": "Enemy team", "hl": "✨ Highlights",
            "party": "👥 Party titles", "ach": "🎖️ Achievements", "hof": "Hall of Fame · {n}/100 titles", "me": " (me)", "new": "`✦ NEW`",
-           "sample": "Test message with sample data.", "dmg": "dmg", "taken": "taken", "heal": "heal"},
+           "sample": "Test message with sample data.", "dmg": "dmg", "taken": "taken", "heal": "heal",
+           "six": "Ranks", "best": "Best in game", "enemy_tag": "(enemy)", "farm_note": "Farm = gold minus estimated kill gold"},
 }
 
 
@@ -640,6 +689,24 @@ def _ach_name(key: str, lang: str) -> str:
     return f"{a[1]} " + (a[2] if lang == "zh" else a[3]).format(champ=champ)
 
 
+def _medal(r: int) -> str:
+    return {1: "🥇", 2: "🥈", 3: "🥉"}.get(r, f"#{r}")
+
+
+def _six_line(p: PlayerLine, mode: str, lang: str) -> str:
+    if not p.ranks:
+        return ""
+    sep = " · "
+    return sep.join(f"{six_label(k, mode, lang)} {_medal(p.ranks[k])}" for k in SIX)
+
+
+SIX_ICON = {"kda": "🎯", "dmg": "🔥", "tank": "🛡️", "farm": "🌾", "cc": "⛓️", "vision": "👁️"}
+
+
+def _six_value(k: str, v) -> str:
+    return f"{v:.1f}" if k == "kda" else _k(v) if k in ("dmg", "tank", "farm") else str(v)
+
+
 def _icon(p: PlayerLine | None) -> dict | None:
     return {"url": ICON_URL.format(p.champion_id)} if p and p.champion_id > 0 else None
 
@@ -666,13 +733,18 @@ def discord_payload(rep: Report, lang: str = "zh", show_enemy: bool = True, hof_
     if _icon(mvp):
         head["thumbnail"] = _icon(mvp)
     if mine:
-        tdmg = max(mine, key=lambda p: p.damage)
-        ttank = max(mine, key=lambda p: p.taken + p.mitigated)
-        head["fields"] = [
-            {"name": tx["mvp"], "value": f"**{mvp.name}**\n{mvp.champion} · `{mvp.kills}/{mvp.deaths}/{mvp.assists}`", "inline": True},
-            {"name": tx["top_dmg"], "value": f"**{tdmg.name}**\n{tdmg.champion} · `{_k(tdmg.damage)}`", "inline": True},
-            {"name": tx["top_tank"], "value": f"**{ttank.name}**\n{ttank.champion} · `{_k(ttank.taken)}`", "inline": True},
-        ]
+        head["fields"] = [{"name": tx["mvp"], "value": f"**{mvp.name}**\n{mvp.champion} · `{mvp.kills}/{mvp.deaths}/{mvp.assists}`", "inline": False}]
+        allp = rep.players
+        nv = no_vision(rep.mode)
+        for k in SIX:
+            if not allp or not allp[0].six:
+                break
+            best = max(allp, key=lambda q: q.six[k])
+            v = best.six[k]
+            vs = f"{int(v) // 60}:{int(v) % 60:02d}" if k == "vision" and nv else _six_value(k, v)
+            side = "" if best.mine else ("　" + tx["enemy_tag"])
+            head["fields"].append({"name": f"{SIX_ICON[k]} {six_label(k, rep.mode, lang)} · {tx['best']}",
+                                   "value": f"**{best.name}**{side}\n{best.champion} · `{vs}`", "inline": True})
 
     # 2) 我方阵容
     top = max((p.damage for p in mine), default=0)
@@ -682,10 +754,14 @@ def discord_payload(rep: Report, lang: str = "zh", show_enemy: bool = True, hof_
         t = T.TITLE_BY_ID.get(p.title, T.TITLE_BY_ID["vibes"])
         line = (f"{t[1]} **{t[li]}**{' 👑' if p.mvp else ''}　{p.name}{tx['me'] if p.me else ''} · {p.champion}\n"
                 f"`{p.kills:>2}/{p.deaths:>2}/{p.assists:>2}`　⚔️ `{_k(p.damage):>6}` {_bar(p.damage, top)} `{round(p.damage / tot * 100):>2}%`"
-                f"　🛡️ `{_k(p.taken)}`　💚 `{_k(p.heal)}`")
+                f"　🛡️ `{_k(p.taken)}`　💚 `{_k(p.heal)}`"
+                f"\n-# {t[4] if lang == 'zh' else t[5]}")
+        if p.ranks:
+            line += f"\n-# {tx['six']}　{_six_line(p, rep.mode, lang)}"
         for h in p.hidden:
             ht = T.HIDDEN_BY_ID[h]
-            line += f"\n> {ht[1]} **{ht[li]}**　{RARITY_TAG[lang][T.rarity(h)]}" + (f"　{tx['new']}" if h in p.new_hidden else "")
+            line += (f"\n> {ht[1]} **{ht[li]}**　{RARITY_TAG[lang][T.rarity(h)]}" + (f"　{tx['new']}" if h in p.new_hidden else "")
+                     + f"\n> -# {ht[4] if lang == 'zh' else ht[5]}")
         blocks.append(line)
     team = {"title": tx["team"], "color": color, "description": "\n\n".join(blocks)[:4096]}
     embeds = [head, team]
@@ -708,20 +784,43 @@ def discord_payload(rep: Report, lang: str = "zh", show_enemy: bool = True, hof_
         if hl:
             hl.append("")
         hl.append(f"**{tx['ach']}**")
-        hl += [f"{_ach_name(a, lang)} — **{p.name}**" for p, a in unlocks]
+        for p, a in unlocks:
+            ad = T.ACH_BY_ID[a.partition("@")[0]]
+            hl.append(f"{_ach_name(a, lang)}　{RARITY_TAG[lang][T.rarity(ad[0])]} — **{p.name}**\n-# {ad[7] if lang == 'zh' else ad[8]}")
     if hl:
         embeds.append({"title": tx["hl"], "color": 0xE8C77A, "description": "\n".join(hl)[:4096]})
 
     # 4) 对面
     if show_enemy and others:
         lines = [f"{T.TITLE_BY_ID.get(p.title, T.TITLE_BY_ID['vibes'])[1]} {p.name} · {p.champion}　"
-                 f"`{p.kills:>2}/{p.deaths:>2}/{p.assists:>2}`　⚔️ `{_k(p.damage)}`" for p in others]
+                 f"`{p.kills:>2}/{p.deaths:>2}/{p.assists:>2}`　⚔️ `{_k(p.damage)}`"
+                 + (f"\n-# {_six_line(p, rep.mode, lang)}" if p.ranks else "") for p in others]
         embeds.append({"title": tx["enemy"], "color": 0x4F545C, "description": "\n".join(lines)[:4096]})
 
     last = embeds[-1]
-    last["footer"] = {"text": tx["hof"].format(n=hof_found) if hof_found is not None else TEXT[lang]["footer"]}
+    foot = tx["hof"].format(n=hof_found) if hof_found is not None else TEXT[lang]["footer"]
+    last["footer"] = {"text": foot + "　·　" + tx["farm_note"]}
+    _fit(embeds)
     last["timestamp"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     return {"username": "Seamstress", "embeds": embeds}
+
+
+def _embed_len(e: dict) -> int:
+    n = len(e.get("title", "")) + len(e.get("description", "")) + len((e.get("footer") or {}).get("text", ""))
+    n += len((e.get("author") or {}).get("name", ""))
+    return n + sum(len(f["name"]) + len(f["value"]) for f in e.get("fields", []))
+
+
+def _fit(embeds: list) -> None:
+    """Discord 一条消息所有 embed 加起来最多 6000 字：超了先去掉说明小字，再截断。"""
+    if sum(_embed_len(e) for e in embeds) <= 5900:
+        return
+    for e in embeds:
+        if "description" in e:
+            e["description"] = "\n".join(ln for ln in e["description"].split("\n") if not ln.startswith(("-# ", "> -# ")))
+    while sum(_embed_len(e) for e in embeds) > 5900:
+        e = max(embeds, key=lambda x: len(x.get("description", "")))
+        e["description"] = e["description"][: max(0, len(e["description"]) - 200)]
 
 
 def valid_webhook(url: str) -> bool:
@@ -748,7 +847,8 @@ def sample_report() -> Report:
                 "Sion": 14, "Zed": 238, "Brand": 63}
         return PlayerLine(key=name, name=name, champion=champ, champion_id=cids.get(champ, 0), team=team, mine=mine, me=me,
                           win=win, kills=k, deaths=d, assists=a, damage=dmg, taken=taken, mitigated=taken * 0.4,
-                          heal=heal, heal_team=heal_team, gold=gold, cc=cc, party=party)
+                          heal=heal, heal_team=heal_team, gold=gold, cc=cc, party=party,
+                          s={"TOTAL_TIME_SPENT_DEAD": d * 24 + (k * 3) % 17})
     ps = [
         pl("示例玩家", "Lux", 100, True, True, True, 14, 0, 22, 48210, 18400, 2100, cc=55, gold=14200, party=True),
         pl("队友A", "Sona", 100, True, False, True, 3, 4, 31, 21050, 16200, 9800, 14200, gold=9800, party=True),

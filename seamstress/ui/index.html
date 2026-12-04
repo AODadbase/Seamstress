@@ -690,6 +690,17 @@ header{gap:16px}
 .sbh .wl.w{color:#3DDC97;background:rgba(61,220,151,.12)}.sbh .wl.l{color:#FF6B7A;background:rgba(255,107,122,.12)}
 .sbr{display:grid;grid-template-columns:minmax(230px,2.4fr) 80px minmax(140px,1.4fr) 70px 70px 70px 50px;align-items:center;gap:10px;padding:10px 18px;
   border-top:1px solid rgba(255,255,255,.05);font-size:13px;font-variant-numeric:tabular-nums;color:#D8E0F7}
+.sbr .six{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;margin:-2px 0 2px 46px}
+.six .sc{font-size:11px;padding:2px 8px;border-radius:99px;background:rgba(255,255,255,.05);color:var(--muted)}
+.six .sc b{font-weight:700;margin-left:2px}.six .sc.r1{background:rgba(255,210,122,.16);color:#FFE6A8}
+.six .sc.r2{background:rgba(220,230,255,.12);color:#DCE6FF}.six .sc.r3{background:rgba(255,170,120,.12);color:#FFC9A8}
+.hd-six{display:flex;flex-wrap:wrap;gap:14px;margin:14px 0 6px}
+.sixc{flex:1 1 260px;max-width:340px;padding:14px 16px;border-radius:16px;background:rgba(255,255,255,.035);border:1px solid rgba(232,199,122,.25)}
+.sixc .h{display:flex;align-items:center;gap:8px}.sixc .h span{color:var(--muted);font-size:12px}
+.sixc svg{display:block;width:100%;max-width:230px;margin:4px auto}
+.sixc svg .g{fill:none;stroke:rgba(255,255,255,.12)}.sixc svg .v{fill:rgba(232,199,122,.28);stroke:#E8C77A;stroke-width:1.6}
+.sixc svg text{font-size:9.5px;fill:#AFC0E8}
+.sixc .six{justify-content:center}
 .sbr.head{font-size:11px;color:var(--muted);letter-spacing:.08em;padding:8px 18px}
 .sbr.hl{background:linear-gradient(90deg,rgba(232,199,122,.16),transparent 70%);box-shadow:inset 3px 0 0 #E8C77A}
 .sbr .who .tx span{display:flex;align-items:center;gap:4px;font-size:11.5px}
@@ -2588,6 +2599,27 @@ async function openHofDetail(o) {
   hofDetail = {o, game}; renderHof(); $('#hofbody').scrollTop = 0;
 }
 function closeHofDetail() { hofDetail = null; renderHof(); }
+const SIX_KEYS = ['kda', 'dmg', 'tank', 'farm', 'cc', 'vision'];
+function sixName(k, nv) { return t('six_' + (k === 'vision' && nv ? 'survive' : k)); }
+function sixChips(ranks, nv) {
+  const d = el('div', 'six');
+  SIX_KEYS.forEach(k => { const r = ranks[k]; const c = el('span', 'sc r' + Math.min(r, 4)); c.append(document.createTextNode(sixName(k, nv) + ' '), el('b', null, r <= 3 ? ['', '🥇', '🥈', '🥉'][r] : '#' + r)); d.append(c); });
+  return d;
+}
+function sixCard(p, nv, n) {
+  const c = el('div', 'sixc'); const W = 150, R = 54, cx = 75, cy = 82;
+  const pt = (i, f) => { const a = -Math.PI / 2 + i * Math.PI / 3; return [cx + Math.cos(a) * R * f, cy + Math.sin(a) * R * f]; };
+  const poly = f => SIX_KEYS.map((_, i) => pt(i, typeof f === 'function' ? f(i) : f).join(',')).join(' ');
+  const val = i => Math.max(0.08, (n + 1 - p.ranks[SIX_KEYS[i]]) / n);
+  let svg = `<svg viewBox="0 0 ${W} 162">`;
+  [1, .66, .33].forEach(f => svg += `<polygon points="${poly(f)}" class="g"/>`);
+  SIX_KEYS.forEach((k, i) => { const [x, y] = pt(i, 1); svg += `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" class="g"/>`;
+    const [lx, ly] = pt(i, 1.28); svg += `<text x="${lx}" y="${ly + 4}" text-anchor="middle">${sixName(k, nv)}</text>`; });
+  svg += `<polygon points="${poly(val)}" class="v"/></svg>`;
+  const h = el('div', 'h'); h.append(avatar(p.cid, p.name, 'sm'), el('b', null, p.name), el('span', null, p.champion));
+  c.append(h); c.insertAdjacentHTML('beforeend', svg); c.append(sixChips(p.ranks, nv));
+  return c;
+}
 function renderHofDetail(body) {
   const {o, game} = hofDetail;
   const top = el('div', 'hd-top'); const back = el('button', 'btn ghost', '‹ ' + t('hof_back')); back.onclick = closeHofDetail; top.append(back); body.append(top);
@@ -2623,6 +2655,14 @@ function renderHofDetail(body) {
              el('span', null, hofDate(game.t)), el('span', 'sc', game.teams.map(x => x.kills).join(' : ')));
   body.append(bar);
   const hl = new Set((o.first.members || [o.first]).map(r => r.name));
+  // 六维：这局获得者在全场 10 人里的名次（雷达图越大越好）
+  const allp = game.teams.flatMap(x => x.players);
+  const stars = allp.filter(p => hl.has(p.name) && p.ranks);
+  if (stars.length) {
+    const sx = el('div', 'hd-six');
+    stars.slice(0, 5).forEach(p => sx.append(sixCard(p, game.no_vision, allp.length)));
+    body.append(sx);
+  }
   const tnames = Object.fromEntries(HOF.titles.map(x => [x.id, x]));
   const hnames = Object.fromEntries(HOF.hidden.map(x => [x.id, x]));
   const topDmg = Math.max(1, ...game.teams.flatMap(x => x.players.map(p => p.dmg)));
@@ -2644,6 +2684,7 @@ function renderHofDetail(body) {
       const dm = el('div', 'dm'); const bb = el('i'); bb.style.width = (p.dmg / topDmg * 100) + '%'; const bw = el('div', 'bw'); bw.append(bb);
       dm.append(el('b', null, kfmt(p.dmg)), bw);
       r.append(who, el('span', 'kda', `${p.k}/${p.d}/${p.a}`), dm, el('span', null, kfmt(p.taken)), el('span', null, kfmt(p.heal)), el('span', null, kfmt(p.gold)), el('span', null, p.cs));
+      if (p.ranks) r.append(sixChips(p.ranks, game.no_vision));
       box.append(r);
     });
     body.append(box);

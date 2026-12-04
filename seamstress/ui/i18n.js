@@ -866,3 +866,9 @@ const TAROT_MEANING = {
   },
 };
 for (const l of ['zh', 'en']) { const m = TAROT_MEANING[l]; m.minor = [...m.minor, ...m._cups, ...m._swords, ...m._pentacles]; }
+const I18N_140 = {
+  zh: {six_kda: 'KDA', six_dmg: '输出', six_tank: '承伤', six_farm: '发育', six_cc: '控制', six_vision: '视野', six_survive: '存活'},
+  en: {six_kda: 'KDA', six_dmg: 'Damage', six_tank: 'Tank', six_farm: 'Farm', six_cc: 'CC', six_vision: 'Vision', six_survive: 'Survival'},
+};
+I18N_140.es = I18N_140.ja = I18N_140.ko = I18N_140.en;
+for (const k in I18N_140) Object.assign(I18N[k], I18N_140[k]);

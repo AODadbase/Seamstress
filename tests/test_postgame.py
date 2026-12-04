@@ -185,3 +185,18 @@ def test_hof_achievements_have_rarity_and_hidden(tmp_path):
     assert a["deaths_500"]["hidden"] and not a["deaths_500"]["unlocked"]
     assert a["champs_20"]["count"] == 1
     assert j["party_total"] >= 100
+
+
+def test_six_ranks_and_report_text():
+    rep = postgame.parse(eog(mode="ARAM"), {99: "格温"})
+    postgame.assign_titles(rep)
+    me = next(p for p in rep.players if p.me)
+    assert set(me.ranks) == set(postgame.SIX) and me.ranks["dmg"] == 1
+    assert all(1 <= r <= 10 for p in rep.players for r in p.ranks.values())
+    pl = postgame.discord_payload(rep, "zh")
+    txt = json.dumps(pl, ensure_ascii=False)
+    assert "六维" in txt and "存活" in txt and "视野 " not in txt       # 大乱斗用存活代替视野
+    assert sum(postgame._embed_len(e) for e in pl["embeds"]) <= 6000
+    rep2 = postgame.parse(eog(mode="CLASSIC"))
+    postgame.assign_titles(rep2)
+    assert "视野" in json.dumps(postgame.discord_payload(rep2, "zh"), ensure_ascii=False)
