@@ -673,3 +673,33 @@ const I18N_133 = {
 };
 I18N_133.es = I18N_133.ja = I18N_133.ko = I18N_133.en;
 for (const k in I18N_133) Object.assign(I18N[k], I18N_133[k]);
+// ---------- 每日塔罗 ----------
+const TAROT_NAMES = {
+  zh: ['愚者', '魔术师', '女祭司', '皇后', '皇帝', '教皇', '恋人', '战车', '力量', '隐士', '命运之轮', '正义', '倒吊人', '死神', '节制', '恶魔', '高塔', '星星', '月亮', '太阳', '审判', '世界'],
+  en: ['The Fool', 'The Magician', 'The High Priestess', 'The Empress', 'The Emperor', 'The Hierophant', 'The Lovers', 'The Chariot', 'Strength', 'The Hermit', 'Wheel of Fortune', 'Justice', 'The Hanged Man', 'Death', 'Temperance', 'The Devil', 'The Tower', 'The Star', 'The Moon', 'The Sun', 'Judgement', 'The World'],
+  es: ['El Loco', 'El Mago', 'La Sacerdotisa', 'La Emperatriz', 'El Emperador', 'El Sumo Sacerdote', 'Los Enamorados', 'El Carro', 'La Fuerza', 'El Ermitaño', 'La Rueda', 'La Justicia', 'El Colgado', 'La Muerte', 'La Templanza', 'El Diablo', 'La Torre', 'La Estrella', 'La Luna', 'El Sol', 'El Juicio', 'El Mundo'],
+  ja: ['愚者', '魔術師', '女教皇', '女帝', '皇帝', '教皇', '恋人', '戦車', '力', '隠者', '運命の輪', '正義', '吊された男', '死神', '節制', '悪魔', '塔', '星', '月', '太陽', '審判', '世界'],
+  ko: ['바보', '마법사', '여사제', '여황제', '황제', '교황', '연인', '전차', '힘', '은둔자', '운명의 수레바퀴', '정의', '매달린 사람', '죽음', '절제', '악마', '탑', '별', '달', '태양', '심판', '세계'],
+};
+const I18N_TAROT = {
+  zh: {tarot_title: '今日塔罗', tarot_bind: '专属歌单', tarot_none: '— 不绑定 —', tarot_unsynced: '还没同步',
+    tarot_intro: '选一个歌单绑定为你的专属歌单。每天会从里面抽最多 22 首歌，各自藏在一张大阿卡纳牌背后。你只看得到牌，看不到歌。',
+    tarot_empty_pl: '「{x}」里还没有歌。先在选歌抽屉里刷新或往里加歌，牌就会出现。',
+    tarot_today: '今天从「{x}」抽了 {n} 张牌', tarot_howto: '把喜欢的牌拖到下面的场景上，今天这个场景就放牌背后的歌（也可以点一下牌，再点场景）。是哪首歌，放出来才知道。每天早上 7 点重新抽牌。',
+    tarot_howto_flip: '今天的牌背面朝上发好了：点一下翻开一张，或者点右边“全部翻开”。翻开后把喜欢的牌拖到下面的场景上，今天这个场景就放牌背后的歌。是哪首歌，放出来才知道。', tarot_flip_all: '全部翻开',
+    tarot_scenes: '放到哪个场景', tarot_drop: '把牌拖到这里', tarot_remove: '拿下这张牌', tarot_set: '【{s}】今天由「{x}」决定',
+    tarot_badge: '塔罗', tarot_today_only: '仅今天', tarot_drawer: '今天由塔罗牌「{x}」决定；在“今日塔罗”里拿下这张牌后，这里的选择才生效',
+    tarot_card_tip: '背后藏着一首歌。拖到场景上，放出来才知道是哪首', tarot_revealed_tip: '已揭晓：{x}'},
+  en: {tarot_title: 'Daily Tarot', tarot_bind: 'Tarot playlist', tarot_none: '— none —', tarot_unsynced: 'not synced',
+    tarot_intro: 'Bind one playlist as your tarot playlist. Every day up to 22 of its songs are drawn, each hidden behind a Major Arcana card. You see the cards, not the songs.',
+    tarot_empty_pl: '"{x}" has no songs yet. Refresh it or add songs in the music drawer and the cards will appear.',
+    tarot_today: 'Today: {n} cards drawn from "{x}"', tarot_howto: 'Drag a card onto a moment below and that moment plays the hidden song today (or click a card, then a moment). You find out which song when it plays. New cards every day at 7 AM.',
+    tarot_howto_flip: "Today's cards are dealt face down: click one to turn it over, or press Turn all over. Then drag a card onto a moment and that moment plays the hidden song today. You find out which song when it plays.", tarot_flip_all: 'Turn all over',
+    tarot_scenes: 'Place on a moment', tarot_drop: 'Drop a card here', tarot_remove: 'Take this card off', tarot_set: '[{s}] is decided by {x} today',
+    tarot_badge: 'Tarot', tarot_today_only: 'today', tarot_drawer: 'Today this moment follows the tarot card {x}. Take the card off in Daily Tarot for your pick here to apply.',
+    tarot_card_tip: 'A song hides behind this card. Drop it on a moment to find out', tarot_revealed_tip: 'Revealed: {x}'},
+};
+I18N_TAROT.es = Object.assign({}, I18N_TAROT.en, {tarot_title: 'Tarot del día'});
+I18N_TAROT.ja = Object.assign({}, I18N_TAROT.en, {tarot_title: '今日のタロット'});
+I18N_TAROT.ko = Object.assign({}, I18N_TAROT.en, {tarot_title: '오늘의 타로'});
+for (const k in I18N_TAROT) Object.assign(I18N[k], I18N_TAROT[k]);

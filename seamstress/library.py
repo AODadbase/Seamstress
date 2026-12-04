@@ -21,6 +21,7 @@ import random
 import threading
 import time
 import uuid
+from datetime import datetime, timedelta
 
 from . import config as config_mod
 
@@ -51,6 +52,7 @@ class Library:
         self.songs: dict[str, dict] = {}
         self.playlists: dict[str, dict] = {}
         self.scenes: dict[str, dict] = {}
+        self.tarot: dict = {}
         self.load()
 
     # ---------- 读写 ----------
@@ -66,6 +68,7 @@ class Library:
         self.songs = data.get("songs", {})
         self.playlists = data.get("playlists", {})
         self.scenes = data.get("scenes", {})
+        self.tarot = data.get("tarot", {}) or {}
         changed = self._ensure_presets() if self.player == "netease" else False
         if not data and self.player == "netease":
             changed |= self._migrate_links()
@@ -76,7 +79,8 @@ class Library:
         with _lock:
             tmp = path(self.player) + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
-                json.dump({"songs": self.songs, "playlists": self.playlists, "scenes": self.scenes},
+                json.dump({"songs": self.songs, "playlists": self.playlists, "scenes": self.scenes,
+                           "tarot": self.tarot},
                           f, ensure_ascii=False, indent=1)
             os.replace(tmp, path(self.player))
 
@@ -217,6 +221,8 @@ class Library:
     def delete_playlist(self, pid: str):
         with _lock:
             self.playlists.pop(pid, None)
+            if self.tarot.get("playlist") == pid:
+                self.tarot = {}
             for sc in self.scenes.values():
                 if sc.get("type") == "playlist" and sc.get("ref") == pid:
                     sc.update(type="", ref="")
@@ -326,7 +332,10 @@ class Library:
         return "", ""
 
     def scene_tracks(self, scene: str) -> list[str]:
-        """这个场景可以放的歌（song id 列表）。歌单还没同步时为空。"""
+        """这个场景可以放的歌（song id 列表）。歌单还没同步时为空。今天抽到的塔罗牌优先。"""
+        ts = self.tarot_song(scene)
+        if ts:
+            return [ts]
         sc = self.scenes.get(scene) or {}
         if sc.get("type") == "song" and sc.get("ref"):
             return [sc["ref"]]
@@ -349,6 +358,8 @@ class Library:
         tracks = self.scene_tracks(scene)
         if not tracks:
             return None
+        if self.tarot_song(scene):
+            self.tarot_reveal(scene)
         choices = [t for t in tracks if t != avoid] or tracks
         return random.choice(choices)
 
@@ -358,6 +369,110 @@ class Library:
     def name(self, sid: str) -> str:
         s = self.songs.get(sid) or {}
         return s.get("name") or sid
+
+    # ---------- 每日塔罗 ----------
+    # 用户把一个歌单绑定为“专属歌单”。每天从里面抽 min(22, 歌数) 首，每首藏在一张大阿卡纳牌背后；
+    # 用户只看得到牌名，把喜欢的牌拖到场景上，当天这个场景就放那张牌背后的歌。
+    # 一天从早上 7 点算起（打到半夜不会突然换牌）。
+    ARCANA = 22
+    DAY_START_HOUR = 7
+
+    @classmethod
+    def tarot_day(cls, now: datetime | None = None) -> str:
+        now = now or datetime.now()
+        return (now - timedelta(hours=cls.DAY_START_HOUR)).strftime("%Y-%m-%d")
+
+    def tarot_bind(self, pid: str):
+        with _lock:
+            if pid and pid not in self.playlists:
+                raise KeyError(pid)
+            self.tarot = {"playlist": pid} if pid else {}
+            self.save()
+
+    def _tarot_draw(self, day: str, pid: str) -> list[dict]:
+        songs = [s for s in dict.fromkeys(self.playlists[pid]["songs"]) if not self.is_sfx(s)]
+        rng = random.Random(f"{day}|{pid}")
+        n = min(self.ARCANA, len(songs))
+        picked = rng.sample(songs, n)
+        cards = sorted(rng.sample(range(self.ARCANA), n))
+        rng.shuffle(picked)
+        return [{"card": c, "song": s} for c, s in zip(cards, picked)]
+
+    def tarot_today(self, day: str | None = None) -> dict:
+        """今天的牌（必要时重新抽）。没绑定歌单或歌单是空的就返回没有牌。"""
+        day = day or self.tarot_day()
+        with _lock:
+            t = self.tarot
+            pid = t.get("playlist", "")
+            if not pid or pid not in self.playlists:
+                return t
+            if t.get("day") != day or not t.get("draw"):
+                draw = self._tarot_draw(day, pid)
+                if draw or t.get("day"):
+                    self.tarot = t = {"playlist": pid, "day": day, "draw": draw, "assign": {}, "revealed": []}
+                    self.save()
+            return t
+
+    def _tarot_entry(self, card: int) -> dict | None:
+        for e in self.tarot.get("draw") or []:
+            if e["card"] == card:
+                return e
+        return None
+
+    def tarot_assign(self, scene: str, card: int | None):
+        """把一张牌放到场景上（card=None 拿下来）。一张牌只能在一个场景上。"""
+        with _lock:
+            t = self.tarot_today()
+            if not t.get("draw"):
+                raise ValueError("tarot_empty")
+            assign = t.setdefault("assign", {})
+            if card is None:
+                assign.pop(scene, None)
+            else:
+                if self._tarot_entry(card) is None:
+                    raise KeyError(card)
+                for k in [k for k, v in assign.items() if v == card]:
+                    del assign[k]
+                assign[scene] = card
+            self.save()
+
+    def tarot_card(self, scene: str) -> int | None:
+        t = self.tarot
+        if t.get("day") != self.tarot_day():
+            return None
+        c = (t.get("assign") or {}).get(scene)
+        return c if c is not None and self._tarot_entry(c) else None
+
+    def tarot_song(self, scene: str) -> str | None:
+        c = self.tarot_card(scene)
+        e = self._tarot_entry(c) if c is not None else None
+        return e["song"] if e else None
+
+    def tarot_reveal(self, scene: str):
+        """牌背后的歌第一次放出来以后，牌就“翻开”了。"""
+        c = self.tarot_card(scene)
+        with _lock:
+            rev = self.tarot.setdefault("revealed", [])
+            if c is not None and c not in rev:
+                rev.append(c)
+                self.save()
+
+    def tarot_json(self) -> dict:
+        """给界面：只给牌号和已经翻开的歌，没翻开的歌不告诉界面。"""
+        t = self.tarot_today()
+        pid = t.get("playlist", "")
+        p = self.playlists.get(pid) or {}
+        rev = set(t.get("revealed") or [])
+        cards = []
+        for e in t.get("draw") or []:
+            c = {"card": e["card"]}
+            if e["card"] in rev:
+                s = self.songs.get(e["song"]) or {}
+                c["song"] = {"name": s.get("name") or e["song"], "artist": s.get("artist", "")}
+            cards.append(c)
+        return {"playlist": pid if p else "", "playlist_name": p.get("name", ""),
+                "playlist_count": len(p.get("songs") or []), "day": t.get("day", ""),
+                "cards": cards, "assign": dict(t.get("assign") or {})}
 
     def to_json(self) -> dict:
         return {"songs": self.songs, "playlists": self.playlists, "scenes": self.scenes}

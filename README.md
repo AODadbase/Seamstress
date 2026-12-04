@@ -191,6 +191,17 @@ Local files are tagged "Local BGM" or "Local SFX" in the library; click the tag 
 
 **Local files.** Click **Music folder** and drop songs into the subfolder for a moment (mp3 / ogg / wav / flac). A moment with local files plays those first.
 
+### Daily Tarot
+
+**☾ Daily Tarot** in the bottom bar: bind one playlist as your tarot playlist. Every day at 7 AM up to 22 of its songs are drawn, each hidden behind a Major Arcana card. You see The Fool, The Sun and so on, never the song.
+
+- The first open of the day shuffles and deals the cards face down; click one to turn it over (or **Turn all over**).
+- Drag a card onto a moment (or click a card, then a moment) and that moment plays the hidden song today. Drag it off or click ✕ to go back to your usual pick.
+- Once its song has played, the card shows the song name.
+- Moments switched off in Settings don't appear here.
+
+The card art is the Rider–Waite–Smith tarot (1909, illustrated by Pamela Colman Smith, public domain).
+
 ---
 
 ## Settings

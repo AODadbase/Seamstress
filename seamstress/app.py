@@ -30,7 +30,7 @@ from .riot import Watcher
 log = logging.getLogger("seamstress")
 
 APP_NAME = "Seamstress"
-APP_VERSION = "1.0.24"
+APP_VERSION = "1.0.26"
 PORT = 47231          # 固定端口：用来防止重复打开，也让 Pengu 插件能检测到程序是否在运行
 
 GROUPS = [   # 组名是界面翻译用的 key
@@ -150,7 +150,8 @@ class App:
         sc = self.lib.scenes.get(m.id) or {}
         return {"id": m.id, "enabled": m.enabled, "local": local, "phase": m.phase,
                 "type": kind, "ref": sc.get("ref", "") if kind else "", "label": label,
-                "count": len(self.lib.scene_tracks(m.id)) if kind == "playlist" else 0}
+                "count": len(self.lib.scene_tracks(m.id)) if kind == "playlist" else 0,
+                "tarot": self.lib.tarot_card(m.id)}
 
     def _set_backend_player(self, pid: str):
         b = self.engine.backend
@@ -387,6 +388,23 @@ class App:
             k, label = lib.scene_label(sid)
             log.info("【%s】换成%s「%s」", mom[sid].name, "歌单" if k == "playlist" else "", label)
             return self._moment_json(mom[sid])
+        # ---------- 每日塔罗 ----------
+        if name == "tarot":
+            return lib.tarot_json()
+        if name == "tarot_bind":
+            lib.tarot_bind(str(a.get("playlist") or ""))
+            t = lib.tarot_json()
+            log.info("🔮 专属歌单：%s（今天抽了 %d 张牌）", t["playlist_name"] or "无", len(t["cards"]))
+            return t
+        if name == "tarot_assign":
+            sid = a["scene"]
+            if sid not in mom:
+                raise KeyError(sid)
+            card = a.get("card")
+            lib.tarot_assign(sid, None if card is None else int(card))
+            if self.engine.current_id == sid:
+                self.engine.play(mom[sid], force=True)
+            return lib.tarot_json()
         if name == "reset":
             lib.reset_presets()
             log.info("已恢复全部赛事预设")
@@ -593,7 +611,7 @@ class App:
                 if not full.startswith(root) or not os.path.isfile(full):
                     return self._send(404, b"not found", "text/plain")
                 ctype = {"html": "text/html; charset=utf-8", "css": "text/css", "js": "application/javascript",
-                         "svg": "image/svg+xml", "png": "image/png"}.get(full.rsplit(".", 1)[-1],
+                         "svg": "image/svg+xml", "png": "image/png", "jpg": "image/jpeg"}.get(full.rsplit(".", 1)[-1],
                                                                           "application/octet-stream")
                 with open(full, "rb") as f:
                     self._send(200, f.read(), ctype)

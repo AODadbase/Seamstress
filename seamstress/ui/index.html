@@ -584,7 +584,7 @@ header{gap:16px}
   background:conic-gradient(from var(--ang),transparent 70%,#FFD27A 85%,transparent);animation:hofspin 4s linear infinite;
   -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
 .tc .hd2{display:flex;align-items:center;gap:12px}
-.badge{width:48px;height:48px;flex:none;border-radius:50%;display:grid;place-items:center;font-size:24px;position:relative;
+.hbadge{width:48px;height:48px;flex:none;border-radius:50%;display:grid;place-items:center;font-size:24px;position:relative;
   background:radial-gradient(circle at 35% 30%,color-mix(in srgb,var(--r2) 45%,transparent),color-mix(in srgb,var(--r1) 25%,#0B1130) 70%);
   box-shadow:0 0 0 2px color-mix(in srgb,var(--r1) 70%,transparent),0 0 18px color-mix(in srgb,var(--r1) 45%,transparent)}
 .tc .nm{min-width:0;flex:1}.tc .nm b{display:block;font-size:16px;letter-spacing:.04em}
@@ -606,7 +606,7 @@ header{gap:16px}
 .tc.lock{background:repeating-linear-gradient(135deg,rgba(255,255,255,.018) 0 10px,transparent 10px 20px),#0D1330;
   border:1px dashed color-mix(in srgb,var(--r1) 30%,rgba(255,255,255,.1))}
 .tc.lock::before{opacity:.25}.tc.lock::after{display:none}
-.tc.lock .badge{filter:grayscale(1) brightness(.6);font-size:20px}
+.tc.lock .hbadge{filter:grayscale(1) brightness(.6);font-size:20px}
 .tc.lock .nm b{color:#59627d;letter-spacing:.3em}
 .tc.lock .cond{color:#59627d}
 .mem{display:grid;grid-template-columns:1fr auto auto;gap:4px 12px;align-items:center;font-size:12.5px}
@@ -642,7 +642,7 @@ header{gap:16px}
   background:radial-gradient(500px 220px at 0% 0%,color-mix(in srgb,var(--r1) 35%,transparent),transparent 70%),linear-gradient(160deg,color-mix(in srgb,var(--r1) 14%,#121a40),#0E1534);
   border:1px solid color-mix(in srgb,var(--r1) 50%,transparent);box-shadow:0 20px 60px color-mix(in srgb,var(--r1) 18%,transparent)}
 .hd-hero::before{content:"";position:absolute;inset:0 0 auto 0;height:3px;background:linear-gradient(90deg,var(--r1),var(--r2),var(--r1))}
-.badge.xl{width:104px;height:104px}.badge.xl .gi{width:60px;height:60px}
+.hbadge.xl{width:104px;height:104px}.hbadge.xl .gi{width:60px;height:60px}
 .hd-hero .mid{flex:1;min-width:0}.hd-hero .tags{display:flex;gap:6px}
 .pill.ghost{color:#C9D2EE;background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.12)}
 .hd-hero h3{font-size:30px;letter-spacing:.08em;margin:8px 0 6px}
@@ -676,8 +676,8 @@ header{gap:16px}
 .dm .bw i{display:block;height:100%;background:linear-gradient(90deg,#FF8A65,#FFD27A)}
 .gi{display:inline-block;flex:none;width:26px;height:26px;font-style:normal;-webkit-mask:var(--m) center/contain no-repeat;mask:var(--m) center/contain no-repeat;
   background:linear-gradient(160deg,#FFFFFF 0%,var(--gc,#E8C77A) 65%,color-mix(in srgb,var(--gc,#E8C77A) 60%,#000) 100%)}
-.badge .gi{width:27px;height:27px;--gc:var(--r2)}
-.tc.lock .badge .gi{background:#7C86A6}
+.hbadge .gi{width:27px;height:27px;--gc:var(--r2)}
+.tc.lock .hbadge .gi{background:#7C86A6}
 .stx span{display:inline-flex;align-items:center;gap:5px}.stx .gi,.mem .d .gi{width:13px;height:13px}
 .mem .d{display:inline-flex;align-items:center;gap:5px}
 .who b .gi.mvp{width:15px;height:15px;margin-left:5px;vertical-align:-2px;--gc:#FFD27A}
@@ -690,6 +690,133 @@ header{gap:16px}
 .hrc .ib .gi{width:28px;height:28px;--gc:var(--r2)}
 .ring .in .gi{width:28px;height:28px;--gc:#8FA6FF}
 .ac.got .ring .in .gi{--gc:#FFD27A}
+/* ================= 每日塔罗 ================= */
+#tarot .box{width:min(1180px,95vw);max-height:92vh;background:
+  radial-gradient(700px 300px at 50% -10%,rgba(232,199,122,.16),transparent 70%),
+  radial-gradient(600px 400px at 100% 100%,rgba(255,179,207,.10),transparent 70%),
+  linear-gradient(160deg,#141d45,#0f1636 60%,#141a3c)}
+#tarot .hd{gap:14px;flex-wrap:wrap}
+#tarot .hd b{display:flex;align-items:center;gap:10px}
+#tarot .hd b .moon{width:22px;height:22px}
+.tbind{display:flex;align-items:center;gap:10px;margin-left:auto;font-size:12px;color:var(--muted)}
+.tbind select{min-width:220px}
+.tday{font-size:12px;color:var(--muted);letter-spacing:.1em;margin:10px 0 4px;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.tday b{color:#E8C77A;font-weight:600;letter-spacing:.15em}
+.tflipall{margin-left:auto;color:#FFE6A8!important;padding:5px 12px;font-size:12px}
+.tnote{font-size:12px;color:var(--muted);margin:0 0 6px}
+.tspread{position:relative;display:grid;grid-template-columns:repeat(11,minmax(0,1fr));gap:14px 10px;padding:14px 2px 20px}
+@media (max-width:1050px){.tspread{grid-template-columns:repeat(6,minmax(0,1fr))}}
+/* 一张牌：外层负责倾斜 / 抬起，内层 .tin 负责翻面 */
+.tcard{position:relative;aspect-ratio:100/170;cursor:grab;user-select:none;touch-action:none;perspective:700px;
+  transform:translateY(var(--ty,0)) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg)) scale(var(--s,1));
+  transition:transform .25s cubic-bezier(.3,1.4,.5,1),filter .3s,opacity .2s;transform-style:preserve-3d}
+.tcard:hover{--ty:-8px;--s:1.04;z-index:2}
+.tcard .tin{position:absolute;inset:0;transform-style:preserve-3d;transition:transform .75s cubic-bezier(.3,1.35,.45,1)}
+.tcard.down .tin{transform:rotateY(180deg)}
+.tcard.flipping .tin{transition-duration:.75s}
+.tcard .face{position:absolute;inset:0;border-radius:9px;overflow:hidden;backface-visibility:hidden;-webkit-backface-visibility:hidden;
+  box-shadow:0 8px 20px rgba(0,0,0,.5),0 0 0 1px rgba(232,199,122,.6)}
+.tcard .back{transform:rotateY(180deg)}
+.tcard .back svg{width:100%;height:100%;display:block}
+.tcard.down{cursor:pointer}
+.tcard.down:hover .back{box-shadow:0 12px 26px rgba(0,0,0,.55),0 0 24px rgba(232,199,122,.35),0 0 0 1px #E8C77A}
+.tcard .front{background:#141c45}
+.tcard .front img{position:absolute;inset:4%;width:92%;height:92%;object-fit:cover;object-position:top;border-radius:5px;
+  filter:saturate(.88) contrast(1.03) brightness(.97)}
+.tcard .front::after{content:"";position:absolute;inset:0;pointer-events:none;border-radius:9px;
+  background:linear-gradient(180deg,rgba(13,20,48,.15),transparent 18%,transparent 62%,rgba(13,20,48,.75)),
+             radial-gradient(120% 80% at 50% 40%,transparent 60%,rgba(13,20,48,.45))}
+.tcard .frame{position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none}
+.tcard .sheen{position:absolute;inset:0;z-index:2;pointer-events:none;opacity:0;transition:opacity .3s;mix-blend-mode:color-dodge;
+  background:radial-gradient(circle at var(--mx,50%) var(--my,30%),rgba(255,236,190,.55),transparent 45%),
+             linear-gradient(115deg,transparent 35%,rgba(157,184,255,.25) 48%,rgba(255,179,207,.25) 55%,transparent 68%)}
+.tcard:hover .sheen{opacity:1}
+.tcard .nm{position:absolute;z-index:3;left:6%;right:6%;bottom:5%;height:11%;display:flex;align-items:center;justify-content:center;
+  font-size:11px;letter-spacing:.06em;color:#1B2550;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  background:linear-gradient(90deg,#DCE6FF,#fff,#FFC9DD);clip-path:polygon(0 0,100% 0,calc(100% - 6px) 50%,100% 100%,0 100%,6px 50%)}
+.tcard .rv{position:absolute;z-index:3;left:8%;right:8%;bottom:17.5%;display:flex;gap:4px;align-items:center;justify-content:center;font-size:10px;color:#FFE6A8;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:3px 4px;border-radius:4px;background:rgba(13,20,48,.78);box-shadow:0 0 0 1px rgba(232,199,122,.5);
+  transform-origin:center}
+.tcard .rv b{color:#FFB3CF}
+.tcard.revealing .rv{animation:unfurl 1s cubic-bezier(.3,1.3,.5,1) 1.1s both}
+.tcard.revealing .face{box-shadow:0 0 0 2px #FFE6A8,0 0 36px rgba(255,230,168,.7)}
+@keyframes unfurl{from{transform:scaleX(0);opacity:0}to{transform:none;opacity:1}}
+.tcard .on{position:absolute;z-index:4;left:-6%;right:-6%;top:28%;transform:rotate(-8deg);text-align:center;font-size:11px;font-weight:700;letter-spacing:.08em;
+  padding:3px 0;color:#0B0F1C;background:var(--sc,#E8C77A);box-shadow:0 2px 8px rgba(0,0,0,.4);
+  clip-path:polygon(0 0,100% 0,calc(100% - 6px) 50%,100% 100%,0 100%,6px 50%)}
+.tcard.pinned .on{animation:pin .55s cubic-bezier(.3,1.6,.5,1) both}
+@keyframes pin{from{transform:rotate(-30deg) scale(1.8);opacity:0}to{transform:rotate(-8deg);opacity:1}}
+.tcard.used{filter:saturate(.6) brightness(.78)}
+.tcard.used:hover{filter:none}
+.tcard.sel{--ty:-14px;--s:1.07;z-index:3;translate:0 0;animation:bob 1.8s ease-in-out infinite}
+.tcard.sel .face{box-shadow:0 18px 34px rgba(0,0,0,.55),0 0 0 2px #FFE6A8,0 0 30px rgba(255,230,168,.5)}
+@keyframes bob{50%{translate:0 -5px}}
+.torbit{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:5}
+.torbit .thr{fill:none;stroke:#FFE6A8;stroke-width:1.3;stroke-dasharray:5 4;vector-effect:non-scaling-stroke;animation:march 1s linear infinite}
+.torbit .ndl{stroke:#F5F7FF;stroke-width:1.6;stroke-linecap:round;vector-effect:non-scaling-stroke;filter:drop-shadow(0 0 3px #fff)}
+.torbit .eye{fill:none;stroke:#FFB3CF;stroke-width:1;vector-effect:non-scaling-stroke}
+@keyframes march{to{stroke-dashoffset:-18}}
+.tcard.lift{opacity:.18!important}
+.tcard.ghost{position:fixed;z-index:120;pointer-events:none;width:96px;transition:transform .12s;animation:none;cursor:grabbing}
+.tcard.ghost .face{box-shadow:0 26px 44px rgba(0,0,0,.6),0 0 34px rgba(232,199,122,.5),0 0 0 1px #E8C77A}
+.tthread{position:fixed;inset:0;width:100vw;height:100vh;z-index:119;pointer-events:none}
+.tthread path{fill:none;stroke-linecap:round}
+.tthread .a{stroke:rgba(232,199,122,.25);stroke-width:5}
+.tthread .b{stroke:#FFE6A8;stroke-width:1.6;stroke-dasharray:7 5;animation:march .6s linear infinite;filter:drop-shadow(0 0 4px rgba(255,230,168,.8))}
+/* 洗牌 */
+.tdeck{position:absolute;width:96px;height:163px;margin:-82px 0 0 -48px;z-index:6;transition:opacity .3s,transform .3s}
+.tdeck.gone{opacity:0;transform:scale(.8)}
+.tback{position:absolute;inset:0;border-radius:9px;overflow:hidden;box-shadow:0 6px 16px rgba(0,0,0,.5),0 0 0 1px rgba(232,199,122,.6);
+  transform:translate(calc(var(--i) * -.6px),calc(var(--i) * -.8px));animation:riffle .5s cubic-bezier(.4,0,.2,1) calc(var(--i) * 25ms) 3}
+.tback svg{width:100%;height:100%;display:block}
+@keyframes riffle{0%{transform:translate(0,0)}35%{transform:translate(calc(var(--side) * 62px),-8px) rotate(calc(var(--side) * 9deg))}
+  70%{transform:translate(calc(var(--side) * -10px),2px) rotate(calc(var(--side) * -2deg))}100%{transform:translate(calc(var(--i) * -.6px),calc(var(--i) * -.8px))}}
+/* 星屑 */
+.tsp{position:fixed;z-index:130;width:9px;height:9px;margin:-4.5px;pointer-events:none;background:#FFE6A8;
+  clip-path:polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%);filter:drop-shadow(0 0 4px #FFE6A8);
+  animation:spk 1s cubic-bezier(.2,.7,.3,1) both}
+.tsp.pk{background:#FFB3CF;width:6px;height:6px}
+@keyframes spk{from{transform:translate(0,0) scale(.2) rotate(0)}30%{opacity:1}to{transform:translate(var(--dx),var(--dy)) scale(1) rotate(180deg);opacity:0}}
+/* 场景槽 */
+.tslots h4{margin:6px 0 10px;font-size:12px;letter-spacing:.2em;color:var(--muted);font-weight:500}
+.tslotg{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px}
+.tslot{--c:#9DB8FF;position:relative;display:flex;align-items:center;gap:10px;min-width:140px;flex:1 1 140px;max-width:220px;height:58px;padding:6px 10px 6px 8px;border-radius:10px;
+  border:1.5px dashed color-mix(in srgb,var(--c) 55%,transparent);background:color-mix(in srgb,var(--c) 8%,rgba(255,255,255,.02));
+  transition:transform .2s cubic-bezier(.3,1.5,.5,1),box-shadow .2s,border-color .2s;cursor:pointer}
+.tslot .mini{flex:none;width:28px;height:46px;border-radius:4px;border:1px dashed rgba(255,255,255,.2);position:relative;overflow:hidden}
+.tslot .mini img{width:100%;height:100%;object-fit:cover;object-position:top;display:block}
+.tslot .tx{min-width:0;flex:1}
+.tslot .sn{font-size:13px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tslot .sn i{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--c);margin-right:6px;vertical-align:1px}
+.tslot .cn{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:3px}
+.tslot.has{border-style:solid;background:linear-gradient(135deg,color-mix(in srgb,var(--c) 22%,transparent),rgba(255,255,255,.03))}
+.tslot.has .cn{color:#FFE6A8}
+.tslot.has .mini{border:none;box-shadow:0 0 0 1px rgba(232,199,122,.7),0 3px 8px rgba(0,0,0,.4)}
+.tslot.landed .mini{animation:land .5s cubic-bezier(.3,1.6,.5,1) both}
+@keyframes land{from{transform:scale(1.6) rotate(-12deg)}to{transform:none}}
+.tslot .x{position:absolute;right:4px;top:2px;font-size:12px;color:var(--muted);opacity:0;padding:2px 5px;border-radius:6px}
+.tslot.has:hover .x{opacity:1}.tslot .x:hover{color:#fff;background:rgba(255,255,255,.1)}
+.tslot.pick{animation:invite 1.4s ease-in-out infinite}
+@keyframes invite{50%{border-color:var(--c);box-shadow:0 0 14px color-mix(in srgb,var(--c) 35%,transparent)}}
+.tslot.hot{animation:none;transform:scale(1.06);border-color:var(--c);border-style:solid;
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--c) 30%,transparent),0 0 26px color-mix(in srgb,var(--c) 50%,transparent)}
+.tslot.hot .mini{border-color:var(--c);animation:breathe .6s ease-in-out infinite}
+@keyframes breathe{50%{transform:scale(1.12)}}
+.tempty{text-align:center;padding:40px 10px 30px;color:var(--muted);font-size:13px;line-height:1.8}
+.tempty svg{width:120px;height:204px;display:block;margin:0 auto 14px;border-radius:9px;box-shadow:0 10px 30px rgba(0,0,0,.5);animation:floaty 3s ease-in-out infinite}
+@keyframes floaty{50%{transform:translateY(-8px) rotate(-2deg)}}
+.tcard svg .st,.tempty svg .st,.tback svg .st{fill:none;stroke:#E8C77A;stroke-width:1.2;stroke-dasharray:3.5 2.5;opacity:.8}
+.tcard .frame .st{stroke-width:1;vector-effect:non-scaling-stroke}
+.tcard svg .st2,.tempty svg .st2,.tback svg .st2{fill:none;stroke:#DCE6FF;stroke-width:.6;opacity:.35}
+.tcard svg .l,.tempty svg .l,.tback svg .l{fill:none;stroke:#E8C77A;stroke-width:2.2;stroke-linecap:round}
+.tcard svg .l2,.tempty svg .l2,.tback svg .l2{fill:none;stroke:#DCE6FF;stroke-width:1.4;opacity:.85}
+.tcard svg .lb,.tempty svg .lb,.tback svg .lb{fill:none;stroke:#9DB8FF;stroke-width:1.8;stroke-linecap:round}
+.tcard svg .fg,.tempty svg .fg,.tback svg .fg{fill:#E8C77A}
+.badge.tarot{color:#1B2550;background:linear-gradient(90deg,#FFE6A8,#E8C77A);border-color:transparent}
+#tarot-btn{position:relative;color:#FFE6A8}
+#tarot-btn.new::after{content:"";position:absolute;right:6px;top:6px;width:7px;height:7px;border-radius:50%;background:#FFB3CF;box-shadow:0 0 8px #FFB3CF;animation:pulse 1.6s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.35}}
+@media (prefers-reduced-motion: reduce){.tcard,.tcard .tin{transition:none}.tcard.sel,.tslot.pick,.tempty svg{animation:none}}
 </style>
 </head>
 <body>
@@ -861,11 +988,26 @@ header{gap:16px}
   </div>
 </div>
 
+<!-- 每日塔罗 -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <linearGradient id="tgBg" x1="0" y1="0" x2=".4" y2="1"><stop offset="0" stop-color="#22306c"/><stop offset=".55" stop-color="#141c45"/><stop offset="1" stop-color="#1e1a40"/></linearGradient>
+  <linearGradient id="tgRib" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#DCE6FF"/><stop offset=".5" stop-color="#FFFFFF"/><stop offset="1" stop-color="#FFC9DD"/></linearGradient>
+</defs></svg>
+<div class="modal" id="tarot" onclick="if(event.target===this&&!tJustDragged)closeTarot()">
+  <div class="box">
+    <div class="hd"><b><svg class="moon" viewBox="0 0 24 24"><path d="M15 3A9 9 0 1 0 21 15A7 7 0 1 1 15 3Z" fill="#E8C77A"/><path d="M3 21L20 4" stroke="#DCE6FF" stroke-width="1.4" stroke-linecap="round"/><circle cx="20.5" cy="3.5" r="1.4" fill="none" stroke="#DCE6FF"/></svg><span data-i18n="tarot_title"></span></b>
+      <label class="tbind"><span data-i18n="tarot_bind"></span><select class="field" id="tbind-sel" onchange="tarotBind(this.value)"></select></label>
+      <button class="btn ghost" onclick="closeTarot()">✕</button></div>
+    <div class="bd" id="tbody"></div>
+  </div>
+</div>
+
 <footer id="footer">
   <div class="bar">
     <button class="btn ghost dbg" onclick="toggleLog()" id="logbtn"></button>
     <button class="btn ghost dbg" onclick="runDiag()" data-i18n="diag"></button>
     <div class="last dbg" id="last"></div><span class="sp"></span>
+    <button class="btn ghost" id="tarot-btn" onclick="snipAt(event,'#FFE6A8');openTarot()">☾ <span data-i18n="tarot_title"></span></button>
     <button class="btn ghost" onclick="snipAt(event,'#3DDC97');api('open_music')" data-i18n="music_folder"></button>
     <button class="btn ghost" onclick="snipAt(event,'#E8C77A');openHof()">♛ <span data-i18n="hof_title"></span></button>
     <button class="btn ghost" onclick="snipAt(event,'#E8C77A');openSettings()">⚙ <span data-i18n="settings"></span></button>
@@ -1006,6 +1148,306 @@ requestAnimationFrame(frame);
 function fmt(s) { return s ? Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') : ''; }
 function isNetease() { return !SET || (SET.general.player || 'netease') === 'netease'; }
 
+// ================= 每日塔罗：专属歌单里每天抽最多 22 首，藏在大阿卡纳牌背后 =================
+// 牌面：Rider–Waite–Smith（1909，Pamela Colman Smith 绘，公有领域），见 ui/tarot/README.txt
+let TAROT = null, tSel = null, tJustDragged = false, tScroll = 0, tNewScene = null;
+const ROMAN = ['0','I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII','XIII','XIV','XV','XVI','XVII','XVIII','XIX','XX','XXI'];
+function tarotName(i) { return ((TAROT_NAMES[LANG] || TAROT_NAMES.en)[i]) || ''; }
+function tarotImg(i) { return 'tarot/' + String(i).padStart(2, '0') + '.jpg'; }
+function _spark(x, y, s, cls) { return `<path class="${cls || 'fg'}" d="M${x} ${y - s}L${x + s * .3} ${y - s * .3}L${x + s} ${y}L${x + s * .3} ${y + s * .3}L${x} ${y + s}L${x - s * .3} ${y + s * .3}L${x - s} ${y}L${x - s * .3} ${y - s * .3}Z"/>`; }
+// 牌背：Seamstress 自己的图案（月亮、针、绕线）
+function tarotBack() {
+  return `<rect x="1" y="1" width="98" height="168" rx="9" fill="url(#tgBg)"/><rect class="st" x="5" y="5" width="90" height="160" rx="6"/>
+    <rect class="st2" x="10" y="10" width="80" height="150" rx="4"/>
+    <g transform="translate(50 85)"><circle class="l2" r="30"/><circle class="l2" r="22" stroke-dasharray="3 3"/>
+    <path class="fg" d="M-14 -12A18 18 0 1 0 -14 12A13 13 0 1 1 -14 -12Z" transform="rotate(-30)"/>
+    <path class="l" d="M-40 40L34 -34"/><ellipse class="l2" cx="36" cy="-36" rx="2.2" ry="5" transform="rotate(45 36 -36)"/>
+    <path class="lb" d="M36 -38C50 -50 46 -12 20 -10S-10 30 -36 20"/></g>
+    ${[[18, 22], [82, 22], [18, 148], [82, 148]].map(([x, y]) => _spark(x, y, 4)).join('')}`;
+}
+// ---- 今天翻过哪些牌、看过哪些揭晓：存在本机 ----
+function tKey(k) { return `tarot-${k}:${TAROT.day}:${TAROT.playlist}`; }
+function tGet(k) { try { return new Set(JSON.parse(localStorage.getItem(tKey(k)) || '[]')); } catch (e) { return new Set(); } }
+function tPut(k, set) { try { localStorage.setItem(tKey(k), JSON.stringify([...set])); } catch (e) {} }
+
+function cardEl(c, scene) {
+  const e = el('div', 'tcard'); e.dataset.card = c.card;
+  const tin = el('div', 'tin');
+  const front = el('div', 'face front');
+  const img = el('img'); img.src = tarotImg(c.card); img.alt = ''; img.draggable = false;
+  front.append(img);
+  front.insertAdjacentHTML('beforeend', '<svg class="frame" viewBox="0 0 100 170" preserveAspectRatio="none"><rect class="st" x="3.5" y="3.5" width="93" height="163" rx="7"/></svg>');
+  front.append(el('i', 'sheen'), el('div', 'nm', tarotName(c.card)));
+  if (c.song) { const r = el('div', 'rv'); r.append(el('b', null, '♪'), document.createTextNode(c.song.name)); front.append(r); }
+  if (scene) { e.classList.add('used'); const o = el('div', 'on', sceneName(scene)); o.style.setProperty('--sc', COLOR[scene] || '#E8C77A'); front.append(o); }
+  const back = el('div', 'face back'); back.innerHTML = `<svg viewBox="0 0 100 170">${tarotBack()}</svg>`;
+  back.append(el('i', 'sheen'));
+  tin.append(front, back); e.append(tin);
+  e.title = c.song ? t('tarot_revealed_tip', {x: c.song.name}) : t('tarot_card_tip');
+  return e;
+}
+async function loadTarot() {
+  try { TAROT = await api('tarot'); } catch (e) { TAROT = null; }
+  const b = $('#tarot-btn');
+  if (b) b.classList.toggle('new', !!(TAROT && TAROT.cards.length && !Object.keys(TAROT.assign).length));
+  return TAROT;
+}
+async function openTarot() {
+  $('#tarot').classList.add('on');
+  await Promise.all([loadLib(), loadTarot()]);
+  tSel = null; renderTarot(true);
+}
+function closeTarot() { $('#tarot').classList.remove('on'); tSel = null; }
+// 只显示启用的场景（设置里关掉的场景不出现）
+function enabledScenes() { return GROUPS.map(g => g.items.filter(m => m.enabled).map(m => m.id)); }
+function liveAssign() {
+  const on = new Set(enabledScenes().flat()), a = {};
+  for (const [sc, c] of Object.entries((TAROT && TAROT.assign) || {})) if (on.has(sc)) a[sc] = c;
+  return a;
+}
+function renderTarot(opening) {
+  const T = TAROT || {cards: [], assign: {}, playlist: ''};
+  const s = $('#tbind-sel'); s.innerHTML = '';
+  s.append(new Option(t('tarot_none'), ''));
+  Object.values(LIB.playlists).sort((a, b) => a.name.localeCompare(b.name)).forEach(p =>
+    s.append(new Option(`${p.name}（${p.songs.length ? t('songs_n', {n: p.songs.length}) : t('tarot_unsynced')}）`, p.id)));
+  s.value = T.playlist || '';
+  const body = $('#tbody'); const keep = body.scrollTop; body.innerHTML = '';
+  if (!T.playlist || !T.cards.length) {
+    const e = el('div', 'tempty');
+    e.innerHTML = `<svg viewBox="0 0 100 170">${tarotBack()}</svg>`;
+    e.append(document.createTextNode(T.playlist ? t('tarot_empty_pl', {x: T.playlist_name}) : t('tarot_intro')));
+    body.append(e); return;
+  }
+  const assign = liveAssign();
+  const byCard = {}; for (const [sc, c] of Object.entries(assign)) byCard[c] = sc;
+  const flipped = tGet('flip'); Object.values(assign).forEach(c => flipped.add(c)); T.cards.forEach(c => c.song && flipped.add(c.card));
+  const ritual = opening && !REDUCED && !localStorage.getItem(tKey('dealt'));
+  const day = el('div', 'tday');
+  day.innerHTML = `<b>${T.day}</b>`;
+  day.append(el('span', null, t('tarot_today', {n: T.cards.length, x: T.playlist_name})));
+  const down = T.cards.filter(c => !flipped.has(c.card)).length;
+  if (down) { const fa = el('button', 'btn ghost tflipall', '✦ ' + t('tarot_flip_all')); fa.onclick = flipAll; day.append(fa); }
+  body.append(day, el('p', 'tnote', t(down ? 'tarot_howto_flip' : 'tarot_howto')));
+  const spread = el('div', 'tspread');
+  T.cards.forEach(c => {
+    const e = cardEl(c, byCard[c.card]);
+    if (!flipped.has(c.card) || ritual) e.classList.add('down');
+    if (tSel === c.card) { e.classList.add('sel'); orbit(e); }
+    if (tNewScene && byCard[c.card] === tNewScene) e.classList.add('pinned');
+    e.addEventListener('pointerdown', ev => tDragStart(ev, c.card, null, e));
+    e.addEventListener('pointermove', tilt); e.addEventListener('pointerleave', untilt);
+    spread.append(e);
+  });
+  body.append(spread);
+  const slots = el('div', 'tslots');
+  slots.append(el('h4', null, t('tarot_scenes')));
+  for (const ids of enabledScenes()) {
+    if (!ids.length) continue;
+    const row = el('div', 'tslotg');
+    for (const id of ids) row.append(slotEl(id, assign[id]));
+    slots.append(row);
+  }
+  body.append(slots);
+  body.scrollTop = opening ? 0 : keep;
+  tNewScene = null;
+  if (ritual) shuffleAndDeal(spread, flipped);
+  else requestAnimationFrame(() => revealNew(spread));
+}
+// ---- 每天第一次打开：洗牌 → 发牌（背面朝上）----
+function shuffleAndDeal(spread, flipped) {
+  const cards = [...spread.children];
+  const box = spread.getBoundingClientRect();
+  const cx = box.left + box.width / 2, cy = box.top + Math.min(box.height / 2, 200);
+  cards.forEach(c => c.style.opacity = '0');
+  const deck = el('div', 'tdeck'); deck.style.left = (cx - spread.getBoundingClientRect().left) + 'px'; deck.style.top = (cy - box.top) + 'px';
+  for (let i = 0; i < 8; i++) {
+    const b = el('div', 'tback'); b.innerHTML = `<svg viewBox="0 0 100 170">${tarotBack()}</svg>`;
+    b.style.setProperty('--i', i); b.style.setProperty('--side', i % 2 ? 1 : -1); deck.append(b);
+  }
+  spread.append(deck);
+  setTimeout(() => {
+    deck.classList.add('gone'); setTimeout(() => deck.remove(), 300);
+    cards.forEach((c, i) => {
+      const r = c.getBoundingClientRect();
+      const dx = cx - (r.left + r.width / 2), dy = cy - (r.top + r.height / 2);
+      c.style.opacity = '';
+      c.animate([{transform: `translate(${dx}px,${dy}px) rotate(${(i % 2 ? 1 : -1) * (6 + i % 4 * 3)}deg) scale(.85)`, opacity: 0},
+                 {transform: `translate(${dx * .1}px,${dy * .1 - 30}px) rotate(${(i % 2 ? -1 : 1) * 4}deg) scale(1.04)`, opacity: 1, offset: .7},
+                 {transform: 'none', opacity: 1}],
+                {duration: 620, delay: i * 55, easing: 'cubic-bezier(.2,.8,.3,1)', fill: 'backwards'});
+    });
+    // 发完以后，之前翻过 / 已放到场景上的牌自己翻过来
+    setTimeout(() => {
+      cards.forEach((c, i) => { if (flipped.has(+c.dataset.card)) setTimeout(() => flipCard(c, true), i * 40); });
+      localStorage.setItem(tKey('dealt'), '1');
+    }, cards.length * 55 + 650);
+  }, 1500);
+}
+// ---- 翻牌 ----
+function flipCard(e, quiet) {
+  if (!e.classList.contains('down')) return;
+  e.classList.remove('down'); e.classList.add('flipping');
+  setTimeout(() => e.classList.remove('flipping'), 800);
+  const f = tGet('flip'); f.add(+e.dataset.card); tPut('flip', f);
+  if (!quiet && !REDUCED) {
+    const r = e.getBoundingClientRect();
+    setTimeout(() => burst(r.left + r.width / 2, r.top + r.height / 2, 14), 280);
+  }
+  if (!document.querySelector('.tspread .tcard.down')) { const b = document.querySelector('.tflipall'); b && b.remove(); const n = document.querySelector('#tbody .tnote'); if (n) n.textContent = t('tarot_howto'); }
+}
+function flipAll() {
+  [...document.querySelectorAll('.tspread .tcard.down')].forEach((c, i) => setTimeout(() => flipCard(c, i % 3 !== 0), i * 70));
+}
+// 歌第一次放出来后：牌转一圈，底下展开歌名
+function revealNew(spread) {
+  const seen = tGet('seen');
+  [...spread.children].forEach((c, i) => {
+    const card = TAROT.cards.find(x => x.card === +c.dataset.card);
+    if (!card || !card.song || seen.has(card.card)) return;
+    seen.add(card.card);
+    if (REDUCED) return;
+    c.classList.add('revealing');
+    setTimeout(() => {
+      c.querySelector('.tin').animate([{transform: 'rotateY(0)'}, {transform: 'rotateY(360deg)'}], {duration: 1100, easing: 'cubic-bezier(.5,0,.2,1)'});
+      const r = c.getBoundingClientRect(); setTimeout(() => burst(r.left + r.width / 2, r.top + r.height * .8, 18), 700);
+      setTimeout(() => c.classList.remove('revealing'), 2600);
+    }, 400 + i * 30);
+  });
+  tPut('seen', seen);
+}
+// 金色星屑
+function burst(x, y, n) {
+  if (REDUCED) return;
+  for (let i = 0; i < n; i++) {
+    const p = el('i', 'tsp' + (i % 3 ? '' : ' pk'));
+    const a = Math.random() * Math.PI * 2, d = 30 + Math.random() * 60;
+    p.style.left = x + 'px'; p.style.top = y + 'px';
+    p.style.setProperty('--dx', Math.cos(a) * d + 'px'); p.style.setProperty('--dy', Math.sin(a) * d - 20 + 'px');
+    p.style.animationDelay = (Math.random() * .12) + 's';
+    document.body.append(p); setTimeout(() => p.remove(), 1100);
+  }
+}
+// 选中的牌：一根针绕着牌边一圈圈地缝
+function orbit(card) {
+  if (REDUCED) return;
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg'); svg.setAttribute('class', 'torbit'); svg.setAttribute('viewBox', '0 0 100 170'); svg.setAttribute('preserveAspectRatio', 'none');
+  svg.innerHTML = `<rect class="thr" x="-3" y="-3" width="106" height="176" rx="11"/><g><path class="ndl" d="M-7 0H7"/><circle class="eye" cx="-6" cy="0" r="1.6"/>
+    <animateMotion dur="2.4s" repeatCount="indefinite" rotate="auto" path="M8 -3H92Q103 -3 103 8V162Q103 173 92 173H8Q-3 173 -3 162V8Q-3 -3 8 -3Z"/></g>`;
+  card.append(svg);
+}
+// 鼠标在牌上：跟着鼠标微微倾斜，有一道光扫过
+function tilt(ev) {
+  const e = ev.currentTarget; if (REDUCED || e.classList.contains('lift')) return;
+  const r = e.getBoundingClientRect(), x = (ev.clientX - r.left) / r.width, y = (ev.clientY - r.top) / r.height;
+  e.style.setProperty('--ry', ((x - .5) * 16).toFixed(1) + 'deg'); e.style.setProperty('--rx', ((.5 - y) * 14).toFixed(1) + 'deg');
+  e.style.setProperty('--mx', (x * 100).toFixed(0) + '%'); e.style.setProperty('--my', (y * 100).toFixed(0) + '%');
+}
+function untilt(ev) { const e = ev.currentTarget; e.style.removeProperty('--rx'); e.style.removeProperty('--ry'); }
+
+function slotEl(scene, card) {
+  const s = el('div', 'tslot'); s.dataset.scene = scene; s.style.setProperty('--c', COLOR[scene] || '#9DB8FF');
+  const mini = el('div', 'mini');
+  if (card != null) { s.classList.add('has'); const im = el('img'); im.src = tarotImg(card); im.draggable = false; mini.append(im); }
+  const tx = el('div', 'tx');
+  const sn = el('div', 'sn'); sn.append(el('i'), document.createTextNode(sceneName(scene)));
+  tx.append(sn, el('div', 'cn', card != null ? ROMAN[card] + ' · ' + tarotName(card) : t('tarot_drop')));
+  s.append(mini, tx);
+  if (card != null) {
+    if (scene === tNewScene) s.classList.add('landed');
+    const x = el('span', 'x', '✕'); x.title = t('tarot_remove');
+    x.addEventListener('pointerdown', ev => ev.stopPropagation());
+    x.onclick = ev => { ev.stopPropagation(); snipAt(ev, COLOR[scene]); tarotAssign(scene, null); };
+    s.append(x);
+    s.addEventListener('pointerdown', ev => tDragStart(ev, card, scene, s));
+  }
+  s.addEventListener('click', () => { if (tSel != null && !s._dragged) tarotAssign(scene, tSel); s._dragged = false; });
+  if (tSel != null) s.classList.add('pick');
+  return s;
+}
+async function tarotAssign(scene, card) {
+  try { TAROT = await api('tarot_assign', {scene, card}); } catch (e) { toast(e.message, true); return; }
+  tSel = null; tNewScene = card != null ? scene : null;
+  renderTarot(); loadMoments(); loadTarot();
+  if (card != null) {
+    const s = document.querySelector(`.tslot[data-scene="${scene}"]`);
+    if (s) { stitch(s); const r = s.getBoundingClientRect(); burst(r.left + 24, r.top + r.height / 2, 12); }
+    toast(t('tarot_set', {s: sceneName(scene), x: tarotName(card)}));
+  }
+}
+async function tarotBind(pid) {
+  try { TAROT = await api('tarot_bind', {playlist: pid}); } catch (e) { toast(e.message, true); return; }
+  tSel = null; renderTarot(true); loadMoments(); loadTarot();
+}
+// ---- 拖牌：一根金线从牌原来的位置牵到手上；放到场景上牌会飞进去，放空了线被剪断、牌飞回去 ----
+function threadPath(x1, y1, x2, y2) {
+  const d = Math.hypot(x2 - x1, y2 - y1);
+  return `M${x1} ${y1}Q${(x1 + x2) / 2} ${(y1 + y2) / 2 + Math.min(160, d * .3)} ${x2} ${y2}`;
+}
+function tDragStart(ev, card, fromScene, src) {
+  if (ev.button !== 0) return;
+  const x0 = ev.clientX, y0 = ev.clientY;
+  const r0 = src.getBoundingClientRect(), ox = r0.left + r0.width / 2, oy = r0.top + r0.height / 2;
+  let ghost = null, hot = null, lastX = x0, line = null, gx = x0, gy = y0;
+  const move = e => {
+    if (!ghost) {
+      if (Math.hypot(e.clientX - x0, e.clientY - y0) < 6) return;
+      if (src.classList.contains('down')) flipCard(src, true);
+      ghost = cardEl({card}); ghost.classList.add('ghost'); ghost.querySelector('.on')?.remove();
+      document.body.append(ghost);
+      if (!fromScene) src.classList.add('lift'); else src._dragged = true;
+      if (!REDUCED) {
+        line = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); line.setAttribute('class', 'tthread');
+        line.innerHTML = '<path class="a"/><path class="b"/>'; document.body.append(line);
+      }
+      document.querySelectorAll('.tslot').forEach(s => s.classList.add('pick'));
+    }
+    gx = e.clientX; gy = e.clientY;
+    const tl = Math.max(-16, Math.min(16, (e.clientX - lastX) * 1.6)); lastX = e.clientX;
+    ghost.style.left = (gx - 48) + 'px'; ghost.style.top = (gy - 80) + 'px';
+    ghost.style.transform = `rotate(${tl}deg) scale(${hot ? .9 : 1.06})`;
+    if (line) { const d = threadPath(ox, oy, gx, gy - 70); line.querySelector('.a').setAttribute('d', d); line.querySelector('.b').setAttribute('d', d); }
+    const bd = $('#tbody').getBoundingClientRect();     // 拖到边上自动滚动，够得着下面的场景
+    tScroll = e.clientY > bd.bottom - 60 ? 14 : e.clientY < bd.top + 50 ? -14 : 0;
+    if (tScroll && !move._t) move._t = setInterval(() => { $('#tbody').scrollTop += tScroll; if (!tScroll) { clearInterval(move._t); move._t = 0; } }, 16);
+    const over = document.elementFromPoint(e.clientX, e.clientY);
+    const s = over && over.closest('.tslot');
+    if (s !== hot) { hot && hot.classList.remove('hot'); hot = s; hot && hot.classList.add('hot'); }
+  };
+  const up = () => {
+    removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
+    tScroll = 0; clearInterval(move._t);
+    if (!ghost) {                                   // 只是点了一下：背面的牌翻过来；正面的牌选中 / 取消选中
+      if (fromScene) return;
+      if (src.classList.contains('down')) { flipCard(src); return; }
+      tSel = tSel === card ? null : card; renderTarot();
+      return;
+    }
+    tJustDragged = true; setTimeout(() => tJustDragged = false, 0);
+    document.querySelectorAll('.tslot').forEach(s => s.classList.remove('pick'));
+    hot && hot.classList.remove('hot');
+    const done = () => { ghost.remove(); line && line.remove(); src.classList.remove('lift'); };
+    if (hot && hot.dataset.scene !== fromScene) {
+      const m = hot.querySelector('.mini').getBoundingClientRect(), scene = hot.dataset.scene;
+      const a = ghost.animate([{transform: ghost.style.transform}, {transform: `translate(${m.left + m.width / 2 - gx}px,${m.top + m.height / 2 - gy + 80 - 80 * .32}px) scale(.32) rotate(0deg)`, opacity: .6}],
+                              {duration: REDUCED ? 1 : 260, easing: 'cubic-bezier(.5,0,.8,.4)', fill: 'forwards'});
+      a.onfinish = () => { done(); tarotAssign(scene, card); };
+    } else if (!hot && fromScene) {                 // 从场景上拖出来扔掉：剪断
+      snip(gx, gy - 70, COLOR[fromScene]);
+      ghost.animate([{transform: ghost.style.transform, opacity: 1}, {transform: 'translateY(60px) rotate(25deg) scale(.7)', opacity: 0}], {duration: 450, easing: 'ease-in', fill: 'forwards'}).onfinish = done;
+      line && line.remove();
+      tarotAssign(fromScene, null);
+    } else {                                        // 没放到场景上：线剪断，牌飞回原位
+      if (line && !REDUCED) snip((ox + gx) / 2, (oy + gy) / 2 - 20, '#E8C77A');
+      line && line.remove(); line = null;
+      ghost.animate([{transform: ghost.style.transform}, {transform: `translate(${r0.left - gx + 48}px,${r0.top - gy + 80}px) scale(${r0.width / 96})`}],
+                    {duration: REDUCED ? 1 : 380, easing: 'cubic-bezier(.3,1.3,.5,1)', fill: 'forwards'}).onfinish = done;
+    }
+  };
+  addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+}
+
 // ---------- 场景卡片 ----------
 async function loadMoments() {
   const groups = await api('moments');
@@ -1036,7 +1478,8 @@ function card(m) {
   if (!m.enabled) r.append(el('span', 'tag off', t('disabled')));
   top.append(r); c.append(top);
   const tr = el('div', 'track');
-  if (m.local) { tr.append(el('span', 'badge', t('local')), el('span', 't', t('local_hint'))); }
+  if (m.tarot != null) { tr.append(el('span', 'badge tarot', '☾ ' + t('tarot_badge')), el('span', 't', ROMAN[m.tarot] + ' · ' + tarotName(m.tarot)), el('span', 'cnt', t('tarot_today_only'))); }
+  else if (m.local) { tr.append(el('span', 'badge', t('local')), el('span', 't', t('local_hint'))); }
   else if (m.type) {
     tr.append(el('span', 'badge', t('kind_' + m.type)), el('span', 't', m.label || '—'));
     if (m.type === 'playlist' && m.count) tr.append(el('span', 'cnt', t('songs_n', {n: m.count})));
@@ -1101,6 +1544,8 @@ function renderDrawer() {
   const sc = LIB.scenes[target] || {};
   const label = sc.type === 'song' ? (LIB.songs[sc.ref] || {}).name : sc.type === 'playlist' ? (LIB.playlists[sc.ref] || {}).name : '';
   $('#cur').textContent = t('current_pick', {x: label ? `${t('kind_' + sc.type)} · ${label}` : t('none_pick')});
+  const tm = moments[target] && moments[target].tarot;
+  if (tm != null) $('#cur').textContent += '　☾ ' + t('tarot_drawer', {x: tarotName(tm)});
   renderPlaylists(); renderLib();
 }
 function scenesUsing(type, ref) {
@@ -1114,7 +1559,7 @@ function renderPlaylists() {
   const order = {custom: 0, synced: 1, preset: 2};
   const pls = Object.values(LIB.playlists).sort((a, b) => order[a.kind] - order[b.kind] || a.name.localeCompare(b.name));
   pls.forEach((p, i) => {
-    const row = el('div', 'row'); row.style.animationDelay = (i * 0.02) + 's';
+    const row = el('div', 'row'); row.style.animationDelay = (i * 0.02) + 's'; row.dataset.pid = p.id;
     const inuse = sc.type === 'playlist' && sc.ref === p.id;
     if (inuse) row.classList.add('inuse');
     row.append(el('div', 'ic', p.kind === 'custom' ? '✂' : p.kind === 'preset' ? '★' : '☁'));
@@ -1243,7 +1688,7 @@ function renderLib() {
     .sort((a, b) => (a.from_playlist ? 1 : 0) - (b.from_playlist ? 1 : 0) || a.name.localeCompare(b.name));
   if (!Object.keys(LIB.songs).length) box.append(el('div', 'hint', t('lib_empty')));
   songs.slice(0, 600).forEach(s => {
-    const row = el('div', 'row');
+    const row = el('div', 'row'); row.dataset.sid = s.id;
     if (sc.type === 'song' && sc.ref === s.id) row.classList.add('inuse');
     const cb = el('input'); cb.type = 'checkbox'; cb.checked = sel.has(s.id);
     cb.onclick = ev => { ev.stopPropagation(); cb.checked ? sel.add(s.id) : sel.delete(s.id); renderSel(); };
@@ -1866,11 +2311,11 @@ function titleCard(o) {
   const c = el('div', 'tc r-' + o.rarity + (o.unlocked ? '' : ' lock'));
   const hd = el('div', 'hd2'); const nm = el('div', 'nm');
   if (!o.unlocked) {
-    const lb = el('div', 'badge'); lb.append(gi('_lock')); hd.append(lb); nm.append(el('b', null, '？？？'), el('span', 'pill', rarityName(o.rarity))); hd.append(nm);
+    const lb = el('div', 'hbadge'); lb.append(gi('_lock')); hd.append(lb); nm.append(el('b', null, '？？？'), el('span', 'pill', rarityName(o.rarity))); hd.append(nm);
     c.append(hd, el('div', 'cond', o.kind === 'party' ? t('hof_hint_party') : t('hof_hint', {c: zhL() ? o.catzh : o.caten})));
     return c;
   }
-  const bd = el('div', 'badge'); bd.append(gi(o.id)); hd.append(bd);
+  const bd = el('div', 'hbadge'); bd.append(gi(o.id)); hd.append(bd);
   nm.append(el('b', null, hofName(o)), el('span', 'pill', rarityName(o.rarity)));
   hd.append(nm, el('span', 'cnt', '×' + o.count)); c.append(hd, el('div', 'cond', hofDesc(o)));
   c.append(firstFoot(o.first.members ? o.first.members : [o.first], o.first.t));
@@ -1980,7 +2425,7 @@ function renderHofDetail(body) {
   const top = el('div', 'hd-top'); const back = el('button', 'btn ghost', '‹ ' + t('hof_back')); back.onclick = closeHofDetail; top.append(back); body.append(top);
   // 称号大卡
   const hero = el('div', 'hd-hero r-' + (o.rarity || 'epic'));
-  const bd = el('div', 'badge xl'); bd.append(gi(o.id)); hero.append(bd);
+  const bd = el('div', 'hbadge xl'); bd.append(gi(o.id)); hero.append(bd);
   const mid = el('div', 'mid'); const kind = {hidden: t('hof_kind_hidden'), party: t('hof_kind_party'), ach: t('hof_kind_ach')}[o.kind] || '';
   const tags = el('div', 'tags'); tags.append(el('span', 'pill', o.kind === 'ach' ? kind : rarityName(o.rarity)));
   if (o.kind !== 'ach') tags.append(el('span', 'pill ghost', kind));
@@ -2056,10 +2501,12 @@ async function init() {
   applyI18n(); toggleLog(true); applyDebug();
   if (window.pywebview) setupWindow(); else window.addEventListener('pywebviewready', setupWindow);
   await loadMoments();
+  loadTarot();
   poll();
   if (SET && (!SET.general.language || !SET.general.player_confirmed)) setTimeout(openWizard, REDUCED ? 0 : 2200);
 }
 init();
 </script>
+<script src="motion.js"></script>
 </body>
 </html>
