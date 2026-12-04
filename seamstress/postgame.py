@@ -375,7 +375,7 @@ def discord_payload(rep: Report, lang: str = "zh", show_enemy: bool = True) -> d
     fields = []
     mine = sorted(rep.mine, key=lambda p: (-p.mvp, -p.damage))
     for p in mine:
-        name = f"{_title_text(p, lang)} — {p.name}{tx['you'] if p.me else ''} ({p.champion})"
+        name = f"{_title_text(p, lang)} — {p.name}{tx['you'] if p.me else ''} · {p.champion}"
         val = (f"**{p.kills}/{p.deaths}/{p.assists}** · ⚔️ {_fmt(p.damage)} {tx['dmg']} · "
                f"🛡️ {_fmt(p.taken)} {tx['taken']} · 💚 {_fmt(p.heal)} {tx['heal']}")
         if p.hidden:
