@@ -373,9 +373,9 @@ class Library:
     # ---------- 每日塔罗 ----------
     # 用户把一个歌单绑定为“专属歌单”。每天从里面抽 min(22, 歌数) 首，每首藏在一张大阿卡纳牌背后；
     # 用户只看得到牌名，把喜欢的牌拖到场景上，当天这个场景就放那张牌背后的歌。
-    # 一天从早上 5 点算起（打到半夜不会突然换牌）。
+    # 一天从早上 7 点算起（打到半夜不会突然换牌）。
     ARCANA = 22
-    DAY_START_HOUR = 5
+    DAY_START_HOUR = 7
 
     @classmethod
     def tarot_day(cls, now: datetime | None = None) -> str:

@@ -559,7 +559,7 @@ class App:
                 if not full.startswith(root) or not os.path.isfile(full):
                     return self._send(404, b"not found", "text/plain")
                 ctype = {"html": "text/html; charset=utf-8", "css": "text/css", "js": "application/javascript",
-                         "svg": "image/svg+xml", "png": "image/png"}.get(full.rsplit(".", 1)[-1],
+                         "svg": "image/svg+xml", "png": "image/png", "jpg": "image/jpeg"}.get(full.rsplit(".", 1)[-1],
                                                                           "application/octet-stream")
                 with open(full, "rb") as f:
                     self._send(200, f.read(), ctype)

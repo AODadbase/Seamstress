@@ -17,10 +17,10 @@ def lib(tmp_path, monkeypatch):
     return lib
 
 
-def test_day_starts_at_5am():
+def test_day_starts_at_7am():
     D = library_mod.Library.tarot_day
-    assert D(datetime(2026, 12, 4, 4, 59)) == "2026-12-03"
-    assert D(datetime(2026, 12, 4, 5, 0)) == "2026-12-04"
+    assert D(datetime(2026, 12, 4, 6, 59)) == "2026-12-03"
+    assert D(datetime(2026, 12, 4, 7, 0)) == "2026-12-04"
 
 
 def test_draw_is_daily_and_hidden(lib, tmp_path):
