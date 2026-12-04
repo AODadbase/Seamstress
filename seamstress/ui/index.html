@@ -521,6 +521,27 @@ header{gap:16px}
 .sc.off{--c:#8E2A35;background:rgba(142,42,53,.10);border-color:rgba(142,42,53,.45)}
 .sc.off .top b{color:#C99AA0;text-decoration:line-through}
 .sc.off .ctl{opacity:.45;pointer-events:none}
+/* 名人堂 */
+#hof .box{width:min(980px,94vw);height:min(720px,88vh)}
+.hoftabs{display:flex;gap:8px;padding:12px 22px 0}
+.hoftabs button{background:none;border:1px solid var(--line);color:var(--muted);border-radius:999px;padding:6px 14px;cursor:pointer;font:inherit;font-size:13px}
+.hoftabs button.on{color:#1a1530;background:var(--gold);border-color:var(--gold)}
+.hofh{margin:18px 0 10px;font-size:13px;letter-spacing:.12em;color:#FFE6A8}
+.hofh small{color:var(--muted);letter-spacing:0;margin-left:8px}
+.hofgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.hc{border-radius:12px;padding:12px 14px;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.07);font-size:12.5px;line-height:1.55}
+.hc.got{border-color:rgba(232,199,122,.4);background:linear-gradient(160deg,rgba(232,199,122,.10),rgba(255,255,255,.02))}
+.hc.lock{opacity:.5}
+.hc .t{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600}
+.hc .t i{font-style:normal;font-size:18px}
+.hc .t .n{margin-left:auto;font-size:12px;color:var(--gold);font-weight:600}
+.hc .d{color:var(--muted);margin-top:2px}
+.hc .f{margin-top:8px;padding-top:8px;border-top:1px dashed rgba(255,255,255,.1);color:#d8e4ff}
+.hc .f div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hc .pb{height:5px;border-radius:3px;background:rgba(255,255,255,.08);margin-top:8px;overflow:hidden}
+.hc .pb i{display:block;height:100%;background:var(--gold)}
+.hofppl{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.hofempty{color:var(--muted);font-size:13px;padding:30px 0;text-align:center}
 </style>
 </head>
 <body>
@@ -652,6 +673,15 @@ header{gap:16px}
   </div>
 </div>
 
+<!-- 名人堂 -->
+<div class="modal" id="hof" onclick="if(event.target===this)this.classList.remove('on')">
+  <div class="box">
+    <div class="hd"><b data-i18n="hof_title"></b><button class="btn ghost" onclick="$('#hof').classList.remove('on')">✕</button></div>
+    <div class="hoftabs" id="hoftabs"></div>
+    <div class="bd" id="hofbody"></div>
+  </div>
+</div>
+
 <!-- 设置 -->
 <div class="modal" id="settings" onclick="if(event.target===this)closeSettings()">
   <div class="box" style="height:min(680px,86vh)">
@@ -690,6 +720,7 @@ header{gap:16px}
     <button class="btn ghost dbg" onclick="runDiag()" data-i18n="diag"></button>
     <div class="last dbg" id="last"></div><span class="sp"></span>
     <button class="btn ghost" onclick="snipAt(event,'#3DDC97');api('open_music')" data-i18n="music_folder"></button>
+    <button class="btn ghost" onclick="snipAt(event,'#E8C77A');openHof()">♛ <span data-i18n="hof_title"></span></button>
     <button class="btn ghost" onclick="snipAt(event,'#E8C77A');openSettings()">⚙ <span data-i18n="settings"></span></button>
     <button class="btn ghost" onclick="if(confirm(t('quit_confirm')))api('quit')" data-i18n="quit"></button>
     <button class="btn" onclick="resetAll()" data-i18n="reset_presets"></button>
@@ -1629,6 +1660,75 @@ function drawParty() {
     else if (x.id !== p.leader) { const b = el('button', 'btn fill', t('party_use')); b.style.setProperty('--c', '#E8C77A');
       b.onclick = async () => { b.disabled = true; await api('party_choose', {id: x.id}).catch(() => {}); }; r.append(b); }
     list.append(r);
+  }
+}
+
+// ---------- 名人堂 ----------
+let HOF = null, hofTab = 'titles', hofPlayer = '';
+async function openHof() {
+  HOF = await api('hall_of_fame').catch(() => null);
+  if (!HOF) { toast(t('hof_err'), true); return; }
+  if (!hofPlayer || !HOF.players.some(p => p.key === hofPlayer)) hofPlayer = (HOF.players[0] || {}).key || '';
+  renderHof(); $('#hof').classList.add('on');
+}
+function hofName(o) { return LANG === 'zh' ? o.zh : o.en; }
+function hofDesc(o) { return LANG === 'zh' ? o.dzh : o.den; }
+function hofDate(ts) { return ts ? new Date(ts * 1000).toLocaleDateString() : ''; }
+function hofLine(r) {
+  const f = n => Math.round(n || 0).toLocaleString();
+  const w = el('div'); w.style.whiteSpace = 'normal';
+  w.append(el('div', null, `${r.name} · ${r.champion} · ${r.k}/${r.d}/${r.a}`), el('div', null, `⚔️ ${f(r.dmg)}  🛡️ ${f(r.taken)}  💚 ${f(r.heal)}`));
+  return w;
+}
+function hofCard(o, opts = {}) {
+  const c = el('div', 'hc' + (o.unlocked === false ? ' lock' : opts.got ? ' got' : ''));
+  const tt = el('div', 't');
+  if (o.unlocked === false) { tt.append(el('i', null, '？'), el('span', null, '???')); c.append(tt, el('div', 'd', t('hof_locked'))); return c; }
+  tt.append(el('i', null, o.icon), el('span', null, hofName(o)));
+  if (opts.count != null) tt.append(el('span', 'n', opts.count));
+  c.append(tt, el('div', 'd', hofDesc(o)));
+  return c;
+}
+function renderHof() {
+  const tabs = $('#hoftabs'); tabs.innerHTML = '';
+  const found = HOF.hidden_found, pf = HOF.party_found;
+  [['titles', t('hof_tab_titles') + ` ${18 + found}/100`], ['party', t('hof_tab_party') + ` ${pf}/${HOF.party_total}`], ['ach', t('hof_tab_ach')]]
+    .forEach(([k, label]) => { const b = el('button', k === hofTab ? 'on' : '', label); b.onclick = () => { hofTab = k; renderHof(); }; tabs.append(b); });
+  const body = $('#hofbody'); body.innerHTML = ''; body.scrollTop = 0;
+  if (hofTab === 'titles') {
+    body.append(el('div', 'hofh', t('hof_normal')));
+    const g1 = el('div', 'hofgrid'); body.append(g1);
+    HOF.titles.forEach(o => g1.append(hofCard(o, {count: o.count ? '×' + o.count : ''})));
+    const h = el('div', 'hofh', t('hof_hidden')); h.append(el('small', null, `${found} / ${HOF.hidden_total}`)); body.append(h);
+    const g2 = el('div', 'hofgrid'); body.append(g2);
+    [...HOF.hidden].sort((a, b) => b.unlocked - a.unlocked).forEach(o => {
+      const c = hofCard(o, {got: true, count: o.unlocked ? '×' + o.count : null});
+      if (o.unlocked) { const f = el('div', 'f'); f.append(el('div', null, t('hof_first', {d: hofDate(o.first.t)})), hofLine(o.first)); c.append(f); }
+      g2.append(c);
+    });
+  } else if (hofTab === 'party') {
+    const h = el('div', 'hofh', t('hof_party')); h.append(el('small', null, t('hof_party_d'))); body.append(h);
+    const g = el('div', 'hofgrid'); body.append(g);
+    [...HOF.party].sort((a, b) => b.unlocked - a.unlocked).forEach(o => {
+      const c = hofCard(o, {got: true, count: o.unlocked ? '×' + o.count : null});
+      if (o.unlocked) { const f = el('div', 'f'); f.append(el('div', null, t('hof_first', {d: hofDate(o.first.t)})));
+        o.first.members.forEach(m => f.append(hofLine(m))); c.append(f); }
+      g.append(c);
+    });
+  } else {
+    if (!HOF.players.length) { body.append(el('div', 'hofempty', t('hof_empty'))); return; }
+    const ppl = el('div', 'hofppl'); body.append(ppl);
+    HOF.players.forEach(p => { const b = el('button', 'btn' + (p.key === hofPlayer ? ' fill' : ' ghost'), p.name + (p.me ? t('hof_me') : ''));
+      b.onclick = () => { hofPlayer = p.key; renderHof(); }; ppl.append(b); });
+    const pl = HOF.players.find(p => p.key === hofPlayer) || HOF.players[0];
+    body.append(el('div', 'hofh', t('hof_stats', {g: pl.games, w: pl.wins})));
+    const g = el('div', 'hofgrid'); body.append(g);
+    [...pl.achievements].sort((a, b) => b.unlocked - a.unlocked || b.count / b.need - a.count / a.need).forEach(o => {
+      const c = hofCard({...o, unlocked: true}, {got: o.unlocked, count: `${Math.round(o.count).toLocaleString()} / ${o.need.toLocaleString()}${o.unlocked ? ' ✓' : ''}`});
+      const pb = el('div', 'pb'); const i = el('i'); i.style.width = Math.min(100, o.count / o.need * 100) + '%'; pb.append(i); c.append(pb);
+      if (o.unlocked && o.first) { const f = el('div', 'f'); f.append(el('div', null, t('hof_unlocked', {d: hofDate(o.t)})), hofLine(o.first)); c.append(f); }
+      g.append(c);
+    });
   }
 }
 function openParty() { if (!PARTY || !PARTY.enabled) { openSettings('party'); return; } drawParty(); $('#party').classList.add('on'); }

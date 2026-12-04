@@ -49,28 +49,84 @@ def test_hidden_tragic_hero():
     assert "tragic" in me.hidden          # 输了但全场伤害最高
 
 
-def test_history_achievements_and_dedupe(tmp_path):
+def test_hall_of_fame_and_dedupe(tmp_path):
     path = str(tmp_path / "h.json")
     cfg = types.SimpleNamespace(general={"language": "zh"})
     pg = postgame.PostGame(cfg, path)
-    rep = pg.handle(eog(game_id=1))
+    rep = pg.handle(eog(game_id=1), {99: "格温"})
     me = next(p for p in rep.players if p.me)
-    assert "debut" in me.unlocked and "penta" in me.unlocked
-    assert pg.handle(eog(game_id=1)) is None           # 同一局不重复处理
-    for gid in range(2, 6):
-        rep = pg.handle(eog(game_id=gid))
+    assert "penta" in me.hidden and "penta" in me.new_hidden
+    assert pg.handle(eog(game_id=1)) is None            # 同一局不重复处理
+    for gid in range(2, 14):                             # 一共 13 局，每局一次格温五杀
+        rep = pg.handle(eog(game_id=gid), {99: "格温"})
+        me = next(p for p in rep.players if p.me)
+        assert "penta" not in me.new_hidden              # 只有第一次算“首次解锁”
+        if gid == 10:
+            assert "champ_pentas@格温" in me.unlocked and "pentas_10" in me.unlocked
+    hof = postgame.PostGame(cfg, path).hof.to_json()      # 重启后还在
+    assert hof["hidden_total"] == 82 and len(hof["titles"]) == 18
+    h = next(x for x in hof["hidden"] if x["id"] == "penta")
+    assert h["unlocked"] and h["count"] == 13 and h["first"]["champion"] == "格温" and h["first"]["dmg"] == 45000
+    assert not next(x for x in hof["hidden"] if x["id"] == "baron_thief")["unlocked"]
+    meh = next(p for p in hof["players"] if p["me"])
+    a = next(x for x in meh["achievements"] if x["id"] == "champ_pentas@格温")
+    assert a["unlocked"] and a["count"] == 13 and a["need"] == 10    # 解锁后继续计数
+    # 单排：随机队友不进名人堂
+    assert all(p["me"] for p in hof["players"])
+
+
+def _ev(i, name, t, **kw):
+    return {"EventID": i, "EventName": name, "EventTime": t, **kw}
+
+
+def test_timeline_and_party_titles(tmp_path):
+    cfg = types.SimpleNamespace(general={"language": "zh"})
+    pg = postgame.PostGame(cfg, str(tmp_path / "h.json"))
+    evs = [_ev(0, "GameStart", 0)]
+    i = 1
+    for n in range(10):            # 开局被对面连杀 10 个
+        evs.append(_ev(i, "ChampionKill", 60 + n, KillerName="e0", VictimName="garen" if n else "me")); i += 1
+    evs.insert(1, _ev(99, "FirstBlood", 60, Recipient="e0"))
+    evs.append(_ev(i, "ChampionKill", 400, KillerName="Turret_T2_L_03_A", VictimName="malph")); i += 1
+    evs.append(_ev(i, "ChampionKill", 401, KillerName="Turret_T2_L_03_A", VictimName="malph")); i += 1
+    evs.append(_ev(i, "BaronKill", 900, KillerName="me", Stolen="True")); i += 1
+    for n in range(3):
+        evs.append(_ev(i, "Ace", 1000 + n, Acer="jinx", AcingTeam="ORDER")); i += 1
+    live = {"events": evs, "players": [{"riotIdGameName": n, "team": "ORDER"} for n in ("me", "sona", "malph", "jinx", "garen")]
+            + [{"riotIdGameName": f"e{n}", "team": "CHAOS"} for n in range(5)],
+            "party": {"puuids": ["pu-sona"], "names": ["jinx"]}}
+    rep = pg.handle(eog(game_id=77), None, live)
     me = next(p for p in rep.players if p.me)
-    assert "streak_5" in me.unlocked
-    saved = json.load(open(path, encoding="utf-8"))
-    assert saved["players"]["pu-me"]["games"] == 5
-    pg2 = postgame.PostGame(cfg, path)                  # 重启后记录还在
-    assert pg2.history.seen(3)
+    assert {p.name for p in rep.party} == {"me", "sona", "jinx"}
+    assert me.tl["fb_victim"] and "fb_victim" in me.hidden
+    assert "baron_thief" in me.hidden
+    assert "iron_head" in next(p for p in rep.players if p.name == "malph").hidden
+    assert "comeback" in rep.party_titles and "ace_squad" in rep.party_titles and "penta_escort" in rep.party_titles
+    assert "comeback" in rep.new_party
+    hof = pg.hof.to_json()
+    c = next(x for x in hof["party"] if x["id"] == "comeback")
+    assert c["unlocked"] and {m["name"] for m in c["first"]["members"]} == {"me", "sona", "jinx"}
+    assert {p["name"] for p in hof["players"]} == {"me", "sona", "jinx"}
+    payload = postgame.discord_payload(rep, "zh")
+    txt = json.dumps(payload, ensure_ascii=False)
+    assert "大翻盘" in txt and "名人堂首次解锁" in txt
+
+
+def test_all_title_conditions_run():
+    """每个隐藏称号的条件都能在各种数据上跑，不报错。"""
+    from seamstress import titles
+    for e in (eog(), eog(win=False, length=500, mode="CLASSIC"), eog(length=3000)):
+        rep = postgame.parse(e)
+        postgame.assign_titles(rep)
+        for p in rep.players:
+            for tid, *_r, cond in titles.HIDDEN:
+                cond(p, rep.ctx)
 
 
 def test_discord_payload_limits():
     rep = postgame.parse(eog())
     postgame.assign_titles(rep)
-    rep.players[0].unlocked = ["debut", "penta"]
+    rep.players[0].unlocked = ["games_100", "champ_pentas@Gwen"]
     for lang in ("zh", "en", "ja"):
         p = postgame.discord_payload(rep, lang)
         e = p["embeds"][0]

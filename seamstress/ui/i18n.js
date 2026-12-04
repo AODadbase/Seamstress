@@ -611,7 +611,7 @@ const I18N_130 = {
     dc_guide_1: '在 Discord 里右键要发战报的频道 → 编辑频道 → 整合 → Webhook。',
     dc_guide_2: '点“新 Webhook”，起个名字，然后点“复制 Webhook URL”。',
     dc_guide_3: '粘贴到上面，点“发送测试”，再点右下角保存。',
-    dc_titles_d: '称号按队内表现分配，每人一个不重复（输出机器、人肉沙包、奶妈本妈、助攻之王……），队内综合最好的标为 MVP。隐藏称号和隐藏成就要满足特殊条件才会出现，解锁记录保存在本机。'},
+    dc_titles_d: '100 个称号：18 个按队内表现分配（每人一个不重复，综合最好的标 MVP），82 个隐藏称号要满足特殊条件才出现。另有 16 个组队称号和 18 个累计成就。第一次触发会记进名人堂（底栏“名人堂”），保存在本机。'},
   en: {sec_report: 'Post-game report', secsub_report: 'Post each game to Discord and give teammates titles',
     dc_report: 'Post a report to Discord after every game', dc_report_d: "Damage, damage taken, healing and KDA for everyone on your team, with auto-assigned titles, hidden titles and newly unlocked achievements. Data comes from the end-of-game screen.",
     dc_webhook: 'Discord webhook URL', dc_webhook_d: "Reports go to this webhook's channel. Anyone with this URL can post there, so keep it private.",
@@ -622,7 +622,22 @@ const I18N_130 = {
     dc_guide_1: 'In Discord, right-click the channel → Edit Channel → Integrations → Webhooks.',
     dc_guide_2: 'Click "New Webhook", name it, then "Copy Webhook URL".',
     dc_guide_3: 'Paste it above, click "Send test", then Save.',
-    dc_titles_d: 'Titles are based on how each player did compared to their team, one unique title each (Damage Machine, Punching Bag, Team Mom, Assist King…), and the best all-round player is marked MVP. Hidden titles and hidden achievements only appear when special conditions are met. Unlocks are saved on this computer.'},
+    dc_titles_d: '100 titles: 18 are given by team ranking (one unique title each, best all-round player is MVP) and 82 are hidden until someone meets their condition. There are also 16 party titles and 18 achievements. First unlocks go into the Hall of Fame (bottom bar), saved on this computer.'},
 };
 I18N_130.es = I18N_130.ja = I18N_130.ko = I18N_130.en;
 for (const k in I18N_130) Object.assign(I18N[k], I18N_130[k]);
+
+const I18N_131 = {
+  zh: {hof_title: '名人堂', hof_err: '读取名人堂失败', hof_tab_titles: '称号图鉴', hof_tab_party: '组队称号', hof_tab_ach: '累计成就',
+    hof_normal: '普通称号（按队内表现分配）', hof_hidden: '隐藏称号', hof_locked: '还没有人触发过', hof_first: '首次触发 {d}',
+    hof_party: '组队称号', hof_party_d: '和开黑队友一起达成，记录首次达成时的队友和数据',
+    hof_empty: '还没有记录。打完一局后这里会出现你和开黑队友的成就。', hof_me: '（我）',
+    hof_stats: '共 {g} 局 · 胜 {w} 局', hof_unlocked: '解锁于 {d}，首次达成：'},
+  en: {hof_title: 'Hall of Fame', hof_err: 'Could not load the Hall of Fame', hof_tab_titles: 'Titles', hof_tab_party: 'Party titles', hof_tab_ach: 'Achievements',
+    hof_normal: 'Titles (given by team ranking)', hof_hidden: 'Hidden titles', hof_locked: 'Nobody has earned this yet', hof_first: 'First earned {d}',
+    hof_party: 'Party titles', hof_party_d: 'Earned together with your party. The first time is recorded with everyone\'s stats.',
+    hof_empty: 'Nothing yet. After your next game, achievements for you and your party show up here.', hof_me: ' (me)',
+    hof_stats: '{g} games · {w} wins', hof_unlocked: 'Unlocked {d}, first time:'},
+};
+I18N_131.es = I18N_131.ja = I18N_131.ko = I18N_131.en;
+for (const k in I18N_131) Object.assign(I18N[k], I18N_131[k]);

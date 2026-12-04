@@ -86,7 +86,7 @@ class App:
         self.sync = {"active": False, "seq": 0, "name": "", "done": 0, "total": 0, "error": "", "result": None}
         self.director = Director(self.cfg, self.engine)
         self.engine.resume_target = self.director.resume_moment
-        self.postgame = postgame_mod.PostGame(self.cfg, os.path.join(config_mod.app_dir(), "postgame_history.json"))
+        self.postgame = postgame_mod.PostGame(self.cfg, os.path.join(config_mod.app_dir(), "hall_of_fame.json"))
         self.watcher = Watcher(self.cfg, self.director.on_phase, self.director.on_moment,
                                lambda d: self.status.update(d), self.director.on_loaded,
                                on_postgame=self.postgame.handle)
@@ -263,6 +263,8 @@ class App:
         if name == "relay_check":
             from . import relay_deploy
             return relay_deploy.check(str(a.get("url") or self.cfg.general.get("party_relay") or ""))
+        if name == "hall_of_fame":
+            return self.postgame.hof.to_json()
         if name == "discord_test":
             ok, err = self.postgame.send_test(str(a.get("url") or self.cfg.general.get("discord_webhook") or ""))
             return {"ok": ok, "error": err}

@@ -205,7 +205,7 @@ class Watcher(threading.Thread):
 
     def __init__(self, cfg, on_phase: Callable[[str], None], on_moment: Callable[[Moment], None],
                  on_status: Callable[[dict], None], on_loaded: Callable[[bool], None] = lambda b: None,
-                 on_postgame: Callable[[dict, dict], None] | None = None):
+                 on_postgame: Callable[[dict, dict, dict], None] | None = None):
         super().__init__(daemon=True, name="watcher")
         self.cfg = cfg
         self.on_phase = on_phase
@@ -215,6 +215,11 @@ class Watcher(threading.Thread):
         self.on_postgame = on_postgame
         self.postgame_busy = False
         self.champ_names: dict[int, str] = {}
+        self.live_events: list = []           # 本局官方接口给出的全部事件（赛后战报用）
+        self.live_players: list = []
+        self.lobby_party: dict = {}           # 房间里的开黑成员
+        self.game_party: dict = {}            # 开局时冻结的开黑成员
+        self._last_lobby_poll = 0.0
         self.loaded = False
         self.music_muted_port = None       # 已对哪次客户端连接关闭过游戏音乐
         self.music_mute_before: bool | None = None
@@ -256,6 +261,8 @@ class Watcher(threading.Thread):
             if phase in IN_GAME_PHASES and prev not in IN_GAME_PHASES:
                 self.detector = GameDetector()
                 self.result_seen = False
+                self.game_party = dict(self.lobby_party)
+                self.live_events, self.live_players = [], []
             if phase not in IN_GAME_PHASES and self.loaded:
                 self.loaded = False
                 self.on_loaded(False)
@@ -268,6 +275,10 @@ class Watcher(threading.Thread):
                 self.postgame_busy = True
                 threading.Thread(target=self._fetch_postgame, daemon=True, name="postgame").start()
             self.on_phase(phase)
+        if lcu_ok and phase in ("Lobby", "Matchmaking", "ReadyCheck", "ChampSelect") \
+                and time.monotonic() - self._last_lobby_poll >= 3:
+            self._last_lobby_poll = time.monotonic()
+            self._poll_lobby()
         self.on_status({"lcu": lcu_ok, "phase": phase})
         if lcu_ok and self.cfg.general.get("mute_game_music", True) and self.music_muted_port != self.lcu.base:
             self.music_muted_port = self.lcu.base
@@ -279,6 +290,19 @@ class Watcher(threading.Thread):
                     log.info("已关闭英雄联盟自带的游戏音乐（技能音效不受影响，下一局生效）")
             except Exception as e:
                 log.warning("关闭游戏音乐失败：%s", e)
+
+    def _poll_lobby(self):
+        """记下房间里的开黑成员（组队称号要用）。"""
+        try:
+            lobby = self.lcu.get("/lol-lobby/v2/lobby")
+        except Exception:
+            return
+        members = (lobby or {}).get("members") or [] if isinstance(lobby, dict) else []
+        self.lobby_party = {
+            "puuids": [m.get("puuid") for m in members if m.get("puuid")],
+            "names": [m.get("gameName") or m.get("summonerName") for m in members
+                      if m.get("gameName") or m.get("summonerName")],
+        }
 
     def _fetch_postgame(self):
         """结算界面出来后读完整结算数据（有时要过几秒才齐），交给战报模块。"""
@@ -297,7 +321,9 @@ class Watcher(threading.Thread):
                 except Exception:
                     data = None
                 if isinstance(data, dict) and data.get("teams") and any(t.get("players") for t in data["teams"]):
-                    self.on_postgame(data, self.champ_names)
+                    self.on_postgame(data, self.champ_names, {"events": list(self.live_events),
+                                                              "players": list(self.live_players),
+                                                              "party": dict(self.game_party)})
                     return
                 self._halt.wait(2)
             log.info("没读到本局结算数据，跳过战报")
@@ -326,10 +352,15 @@ class Watcher(threading.Thread):
         if not isinstance(players, list):  # 加载界面时会返回错误对象
             return
         self.on_status({"game": True})
+        if events:
+            self.live_events = events
+        if players:
+            self.live_players = players
         max_id = max((int(e.get("EventID", -1)) for e in events), default=-1)
         if self.detector is None or max_id < self.detector.last_event_id:  # 新的一局
             self.detector = GameDetector()
             self.result_seen = False
+            self.live_events = events
         if not self.loaded and any(e.get("EventName") == "GameStart" for e in events):
             self.loaded = True        # 真正进入峡谷（加载界面结束）
             self.on_loaded(True)

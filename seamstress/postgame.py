@@ -1,7 +1,8 @@
-"""赛后战报：读客户端结算数据（eog-stats-block），给队友安排称号 / 隐藏称号 / 成就，发到 Discord。
+"""赛后战报：读客户端结算数据（eog-stats-block）+ 对局中记下的事件，
+给每个人分配称号 / 隐藏称号，判断组队称号和累计成就，写进名人堂，并发到 Discord。
 
-数据全部来自英雄联盟客户端自己的结算界面（LCU，只读），和结算页上大家都能看到的内容一样，
-不读内存、不碰游戏进程。
+数据全部来自英雄联盟客户端的结算界面（LCU）和官方对局接口（Live Client Data，127.0.0.1:2999），
+只读，不读内存、不碰游戏进程。
 """
 from __future__ import annotations
 
@@ -11,13 +12,17 @@ import os
 import re
 import threading
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 
 import requests
 
+from . import titles as T
+
 log = logging.getLogger(__name__)
 
 WEBHOOK_RE = re.compile(r"^https://(?:ptb\.|canary\.)?discord(?:app)?\.com/api/webhooks/\d+/[\w-]+/?$")
+ARAM_MODES = ("ARAM", "KIWI")
 
 MODE_NAMES = {
     "zh": {"CLASSIC": "召唤师峡谷", "ARAM": "极地大乱斗", "KIWI": "海克斯大乱斗", "CHERRY": "斗魂竞技场",
@@ -30,11 +35,13 @@ MODE_NAMES = {
 
 TEXT = {
     "zh": {"victory": "胜利", "defeat": "失败", "dmg": "伤害", "taken": "承伤", "heal": "治疗",
-           "hidden": "隐藏称号", "ach": "成就解锁", "enemy": "对面", "footer": "Seamstress 赛后战报",
-           "you": "（我）", "sample": "（测试消息，这是一局示例数据）"},
+           "hidden": "隐藏称号", "new": "🆕 名人堂首次解锁", "party": "组队称号", "ach": "成就解锁",
+           "enemy": "对面", "footer": "Seamstress 赛后战报", "you": "（我）",
+           "sample": "（测试消息，这是一局示例数据）", "colon": "：", "sep": "、"},
     "en": {"victory": "Victory", "defeat": "Defeat", "dmg": "dmg", "taken": "taken", "heal": "heal",
-           "hidden": "Hidden title", "ach": "Achievements unlocked", "enemy": "Enemy team",
-           "footer": "Seamstress post-game report", "you": " (me)", "sample": "(Test message with sample data)"},
+           "hidden": "Hidden title", "new": "🆕 first time in the Hall of Fame", "party": "Party titles",
+           "ach": "Achievements unlocked", "enemy": "Enemy team", "footer": "Seamstress post-game report",
+           "you": " (me)", "sample": "(Test message with sample data)", "colon": ": ", "sep": ", "},
 }
 
 
@@ -42,7 +49,11 @@ def _lang(lang: str) -> str:
     return "zh" if str(lang or "").startswith("zh") else "en"
 
 
-# ---------- 解析结算数据 ----------
+def _norm(name) -> str:
+    return str(name or "").strip().lower().split("#")[0]
+
+
+# ---------- 数据结构 ----------
 def _stat(s: dict, *keys, default=0.0) -> float:
     for k in keys:
         v = s.get(k)
@@ -51,9 +62,15 @@ def _stat(s: dict, *keys, default=0.0) -> float:
     return float(default)
 
 
+def _new_tl() -> dict:
+    return {"fb": False, "fb_victim": False, "by_turret": 0, "by_minion": 0, "by_monster": 0,
+            "killed_by": Counter(), "kills_on": Counter(), "barons": 0, "baron_steals": 0,
+            "dragon_steals": 0, "elders": 0, "aces": 0, "first_death": None, "early_multi": False}
+
+
 @dataclass
 class PlayerLine:
-    key: str                  # puuid（没有时用名字），成就按它记
+    key: str                  # puuid（没有时用名字），名人堂按它记
     name: str
     champion: str
     champion_id: int
@@ -69,6 +86,7 @@ class PlayerLine:
     mitigated: float = 0      # 自我减免
     heal: float = 0           # 总治疗（含自己）
     heal_team: float = 0      # 给队友的治疗 + 护盾
+    shield_team: float = 0    # 给队友的护盾
     gold: float = 0
     cs: float = 0
     cc: float = 0             # 控制时长（秒）
@@ -76,11 +94,21 @@ class PlayerLine:
     vision: float = 0
     pentas: int = 0
     quadras: int = 0
+    triples: int = 0
     spree: int = 0
+    s: dict = field(default_factory=dict)     # 原始统计
+    tl: dict = field(default_factory=_new_tl)  # 对局事件里整理出的数据
+    party: bool = False       # 我的开黑队友（含我）
     title: str = ""           # 普通称号 id
     mvp: bool = False
     hidden: list = field(default_factory=list)
-    unlocked: list = field(default_factory=list)
+    new_hidden: list = field(default_factory=list)   # 本局首次进名人堂的隐藏称号
+    unlocked: list = field(default_factory=list)     # 本局解锁的成就（显示名）
+
+    @property
+    def tracked(self) -> bool:
+        """名人堂只记录我和开黑队友。"""
+        return self.me or self.party
 
 
 @dataclass
@@ -91,6 +119,9 @@ class Report:
     win: bool
     players: list
     sample: bool = False
+    party_titles: list = field(default_factory=list)
+    new_party: list = field(default_factory=list)
+    ctx: "GameCtx | None" = None
 
     @property
     def mine(self) -> list:
@@ -100,7 +131,42 @@ class Report:
     def others(self) -> list:
         return [p for p in self.players if not p.mine]
 
+    @property
+    def party(self) -> list:
+        return [p for p in self.players if p.party]
 
+
+class GameCtx:
+    """给称号条件用的整局信息。"""
+
+    def __init__(self, rep: Report):
+        self.length = rep.length
+        self.mode = rep.mode
+        self.rift = rep.mode in ("CLASSIC", "SWIFTPLAY", "")
+        self.aram = rep.mode in ARAM_MODES
+        self.all = rep.players
+        self.teams: dict[int, list] = {}
+        for p in rep.players:
+            self.teams.setdefault(p.team, []).append(p)
+        me = next((p for p in rep.players if p.me), None) or next((p for p in rep.players if p.mine), None)
+        self.my_team = me.team if me else 100
+        self.my_win = rep.win
+        self.lead: dict[int, int] = {}       # 某队最多领先多少人头
+        self.deficit: dict[int, int] = {}    # 某队最多落后多少人头
+        self.aces: dict[int, int] = {}
+        kills = {t: sum(p.kills for p in ps) for t, ps in self.teams.items()}
+        others = [k for t, k in kills.items() if t != self.my_team]
+        self.kill_diff = kills.get(self.my_team, 0) - (max(others) if others else 0)
+
+    def team_kills(self, team: int) -> int:
+        return sum(p.kills for p in self.teams.get(team, []))
+
+    def kp(self, p) -> float:
+        tk = self.team_kills(p.team)
+        return (p.kills + p.assists) / tk if tk else 0.0
+
+
+# ---------- 解析 ----------
 def parse(eog: dict, champ_names: dict | None = None) -> Report | None:
     """把 /lol-end-of-game/v1/eog-stats-block 整理成 Report；数据不完整返回 None。"""
     if not isinstance(eog, dict):
@@ -124,10 +190,11 @@ def parse(eog: dict, champ_names: dict | None = None) -> Report | None:
             puuid = p.get("puuid") or ""
             gname = p.get("riotIdGameName") or p.get("gameName") or p.get("summonerName") or "?"
             cid = int(p.get("championId") or 0)
-            champ = p.get("championName") or champ_names.get(cid) or (f"#{cid}" if cid else "?")
+            champ = champ_names.get(cid) or p.get("championName") or (f"#{cid}" if cid else "?")
             me = bool((me_puuid and puuid == me_puuid) or (me_sid and p.get("summonerId") == me_sid))
+            shield = _stat(s, "TOTAL_DAMAGE_SHIELDED_ON_TEAMMATES", "totalDamageShieldedOnTeammates")
             players.append(PlayerLine(
-                key=puuid or gname, name=str(gname), champion=str(champ), champion_id=cid,
+                key=puuid or str(gname), name=str(gname), champion=str(champ), champion_id=cid,
                 team=int(t.get("teamId") or p.get("teamId") or 0), mine=mine, me=me, win=twin,
                 kills=int(_stat(s, "CHAMPIONS_KILLED", "kills")),
                 deaths=int(_stat(s, "NUM_DEATHS", "deaths")),
@@ -136,8 +203,8 @@ def parse(eog: dict, champ_names: dict | None = None) -> Report | None:
                 taken=_stat(s, "TOTAL_DAMAGE_TAKEN", "totalDamageTaken"),
                 mitigated=_stat(s, "TOTAL_DAMAGE_SELF_MITIGATED", "damageSelfMitigated"),
                 heal=_stat(s, "TOTAL_HEAL", "totalHeal"),
-                heal_team=_stat(s, "TOTAL_HEAL_ON_TEAMMATES", "totalHealsOnTeammates")
-                          + _stat(s, "TOTAL_DAMAGE_SHIELDED_ON_TEAMMATES", "totalDamageShieldedOnTeammates"),
+                heal_team=_stat(s, "TOTAL_HEAL_ON_TEAMMATES", "totalHealsOnTeammates") + shield,
+                shield_team=shield,
                 gold=_stat(s, "GOLD_EARNED", "goldEarned"),
                 cs=_stat(s, "MINIONS_KILLED", "totalMinionsKilled") + _stat(s, "NEUTRAL_MINIONS_KILLED", "neutralMinionsKilled"),
                 cc=_stat(s, "TIME_CCING_OTHERS", "timeCCingOthers"),
@@ -145,13 +212,14 @@ def parse(eog: dict, champ_names: dict | None = None) -> Report | None:
                 vision=_stat(s, "VISION_SCORE", "visionScore"),
                 pentas=int(_stat(s, "PENTA_KILLS", "pentaKills")),
                 quadras=int(_stat(s, "QUADRA_KILLS", "quadraKills")),
+                triples=int(_stat(s, "TRIPLE_KILLS", "tripleKills")),
                 spree=int(_stat(s, "LARGEST_KILLING_SPREE", "largestKillingSpree")),
+                s=s,
             ))
     if not players:
         return None
     if my_win is None:
-        st = (local.get("stats") or {})
-        my_win = bool(st.get("WIN"))
+        my_win = bool((local.get("stats") or {}).get("WIN"))
         for p in players:          # 找不到“我方”标记时，按自己所在队伍算
             if p.me:
                 for q in players:
@@ -163,87 +231,122 @@ def parse(eog: dict, champ_names: dict | None = None) -> Report | None:
                   length=length, win=bool(my_win), players=players)
 
 
-# ---------- 称号 ----------
-# 每局按队内表现排名，每人一个不重复的称号。score 越接近 1 越贴切；need 是最低门槛。
-TITLES = {
-    "carry":    {"zh": "输出机器", "en": "Damage Machine", "icon": "🔥"},
-    "tank":     {"zh": "人肉沙包", "en": "Punching Bag", "icon": "🛡️"},
-    "healer":   {"zh": "奶妈本妈", "en": "Team Mom", "icon": "💚"},
-    "slayer":   {"zh": "人头收割者", "en": "Head Collector", "icon": "🗡️"},
-    "helper":   {"zh": "助攻之王", "en": "Assist King", "icon": "🤝"},
-    "rich":     {"zh": "峡谷富哥", "en": "Big Spender", "icon": "💰"},
-    "cc":       {"zh": "控制狂魔", "en": "Control Freak", "icon": "🧊"},
-    "wrecker":  {"zh": "拆迁办主任", "en": "Demolition Crew", "icon": "🏗️"},
-    "eyes":     {"zh": "真眼大师", "en": "All-Seeing Eye", "icon": "👁️"},
-    "survivor": {"zh": "苟命专家", "en": "Survivor", "icon": "🐢"},
-    "courier":  {"zh": "峡谷快递员", "en": "Delivery Service", "icon": "📦"},
-    "vibes":    {"zh": "气氛组", "en": "Vibe Check", "icon": "🎉"},
-}
-
-HIDDEN = {
-    "penta":      {"zh": "五杀传说", "en": "Pentakill Legend", "icon": "🌟"},
-    "deathless":  {"zh": "不死之身", "en": "Untouchable", "icon": "😇"},
-    "one_man":    {"zh": "一个人的战争", "en": "One-Man Army", "icon": "⚔️"},
-    "tragic":     {"zh": "虽败犹荣", "en": "Tragic Hero", "icon": "🥀"},
-    "pacifist":   {"zh": "和平主义者", "en": "Pacifist", "icon": "🕊️"},
-    "wall":       {"zh": "叹息之墙", "en": "The Wall", "icon": "🧱"},
-    "fountain":   {"zh": "生命之泉", "en": "Fountain of Life", "icon": "⛲"},
-    "godlike":    {"zh": "超神", "en": "Godlike", "icon": "⚡"},
-    "respawn":    {"zh": "复活币用光了", "en": "Out of Extra Lives", "icon": "💀"},
-    "tourist":    {"zh": "峡谷观光客", "en": "Sightseer", "icon": "📸"},
-}
-
-ACHIEVEMENTS = {
-    "debut":       {"zh": "初次登场", "en": "Debut", "icon": "🎬", "hidden": False},
-    "regular":     {"zh": "老面孔（50 局）", "en": "Regular (50 games)", "icon": "🎟️", "hidden": False},
-    "aram_20":     {"zh": "大乱斗常客（20 局）", "en": "ARAM Regular (20 games)", "icon": "❄️", "hidden": False},
-    "streak_5":    {"zh": "五连胜", "en": "5 Wins in a Row", "icon": "🔥", "hidden": False},
-    "million":     {"zh": "累计百万伤害", "en": "Million Damage Club", "icon": "💥", "hidden": False},
-    "big_hit":     {"zh": "单局八万伤害", "en": "80k Damage Game", "icon": "🎯", "hidden": False},
-    "big_heal":    {"zh": "单局为队友治疗三万", "en": "30k Team Healing", "icon": "🩹", "hidden": False},
-    "penta":       {"zh": "五杀！", "en": "Pentakill!", "icon": "🌟", "hidden": True},
-    "flawless":    {"zh": "零死亡胜利", "en": "Flawless Victory", "icon": "💎", "hidden": True},
-    "tilt":        {"zh": "心态崩了（五连败）", "en": "Tilted (5 Losses in a Row)", "icon": "🌀", "hidden": True},
-    "speedrun":    {"zh": "速通（15 分钟内获胜）", "en": "Speedrun (win under 15 min)", "icon": "⏱️", "hidden": True},
-    "marathon":    {"zh": "马拉松（超过 45 分钟）", "en": "Marathon (over 45 min)", "icon": "🏃", "hidden": True},
-}
+def mark_party(rep: Report, party: dict | None) -> None:
+    """party: {"puuids": [...], "names": [...]}，开局前从房间里记下的成员。"""
+    party = party or {}
+    puuids = set(party.get("puuids") or [])
+    names = {_norm(n) for n in party.get("names") or [] if n}
+    for p in rep.mine:
+        p.party = p.me or (p.key in puuids) or (_norm(p.name) in names)
+    if len(rep.party) < 2:            # 单排：没有开黑队友
+        for p in rep.players:
+            p.party = False
 
 
-def _share(v: float, top: float) -> float:
-    return v / top if top > 0 else 0.0
-
-
-def assign_titles(rep: Report) -> None:
-    """给每个队伍的成员分配称号（同队不重复），并标出 MVP 和隐藏称号。"""
-    by_team: dict[int, list] = {}
+def apply_timeline(rep: Report, events: list | None, live_players: list | None) -> None:
+    """用对局中官方接口的事件（击杀、一血、大龙、团灭……）补充每个人的数据。"""
+    ctx = rep.ctx or GameCtx(rep)
+    rep.ctx = ctx
+    if not events:
+        return
+    by_name: dict[str, PlayerLine] = {}
     for p in rep.players:
-        by_team.setdefault(p.team, []).append(p)
-    rift = rep.mode in ("CLASSIC", "SWIFTPLAY", "")
-    all_top_dmg = max((p.damage for p in rep.players), default=0)
-    for team in by_team.values():
-        mx = lambda f: max((f(p) for p in team), default=0)  # noqa: E731
-        top = {k: mx(f) for k, f in {
-            "dmg": lambda p: p.damage, "taken": lambda p: p.taken + p.mitigated, "heal": lambda p: p.heal_team,
-            "kills": lambda p: p.kills, "assists": lambda p: p.assists, "gold": lambda p: p.gold,
-            "cc": lambda p: p.cc, "turrets": lambda p: p.turrets, "vision": lambda p: p.vision,
-            "deaths": lambda p: p.deaths}.items()}
+        by_name[_norm(p.name)] = p
+    live_team: dict[str, int] = {}
+    for lp in live_players or []:
+        t = 100 if lp.get("team") == "ORDER" else 200 if lp.get("team") == "CHAOS" else 0
+        for k in ("riotId", "riotIdGameName", "summonerName"):
+            n = _norm(lp.get(k))
+            if n:
+                live_team[n] = t
+                if n not in by_name:
+                    # 结算里的名字和对局里的对不上时，按英雄匹配
+                    champ = str(lp.get("championName") or "")
+                    hit = next((p for p in rep.players if p.champion == champ), None)
+                    if hit:
+                        by_name[n] = hit
+
+    def who(name):
+        return by_name.get(_norm(name))
+
+    def team_of(name):
+        p = who(name)
+        return p.team if p else live_team.get(_norm(name), 0)
+
+    diff = 0                     # 100 队人头 - 200 队人头
+    first_kill = True
+    evs = sorted((e for e in events if isinstance(e, dict)), key=lambda e: float(e.get("EventTime") or 0))
+    for e in evs:
+        name = e.get("EventName")
+        t = float(e.get("EventTime") or 0)
+        killer = str(e.get("KillerName") or "")
+        if name == "ChampionKill":
+            victim = who(e.get("VictimName"))
+            vteam = victim.team if victim else team_of(e.get("VictimName"))
+            if victim:
+                if first_kill:
+                    victim.tl["fb_victim"] = True
+                if victim.tl["first_death"] is None:
+                    victim.tl["first_death"] = t
+                kl = killer.lower()
+                if kl.startswith("turret"):
+                    victim.tl["by_turret"] += 1
+                elif kl.startswith("minion"):
+                    victim.tl["by_minion"] += 1
+                elif kl.startswith("sru_") or "dragon" in kl or "baron" in kl or "herald" in kl:
+                    victim.tl["by_monster"] += 1
+                else:
+                    k = who(killer)
+                    if k:
+                        victim.tl["killed_by"][k.key] += 1
+                        k.tl["kills_on"][victim.key] += 1
+            first_kill = False
+            if vteam == 100:
+                diff -= 1
+            elif vteam == 200:
+                diff += 1
+            ctx.lead[100] = max(ctx.lead.get(100, 0), diff)
+            ctx.deficit[100] = max(ctx.deficit.get(100, 0), -diff)
+            ctx.lead[200] = max(ctx.lead.get(200, 0), -diff)
+            ctx.deficit[200] = max(ctx.deficit.get(200, 0), diff)
+        elif name == "FirstBlood":
+            p = who(e.get("Recipient"))
+            if p:
+                p.tl["fb"] = True
+        elif name == "Multikill":
+            p = who(killer)
+            if p and t < 300 and int(e.get("KillStreak") or 0) >= 2:
+                p.tl["early_multi"] = True
+        elif name == "Ace":
+            p = who(e.get("Acer"))
+            if p:
+                p.tl["aces"] += 1
+            at = 100 if e.get("AcingTeam") == "ORDER" else 200 if e.get("AcingTeam") == "CHAOS" else 0
+            if at:
+                ctx.aces[at] = ctx.aces.get(at, 0) + 1
+        elif name in ("BaronKill", "DragonKill"):
+            p = who(killer)
+            if not p:
+                continue
+            stolen = str(e.get("Stolen", "")).lower() == "true"
+            if name == "BaronKill":
+                p.tl["barons"] += 1
+                p.tl["baron_steals"] += int(stolen)
+            else:
+                p.tl["dragon_steals"] += int(stolen)
+                if str(e.get("DragonType", "")).lower() == "elder":
+                    p.tl["elders"] += 1
+
+
+# ---------- 称号 ----------
+def assign_titles(rep: Report) -> None:
+    """普通称号（同队不重复）、MVP、隐藏称号、组队称号。"""
+    g = rep.ctx or GameCtx(rep)
+    rep.ctx = g
+    for team in g.teams.values():
         cand = []
         for p in team:
-            kda = (p.kills + p.assists) / max(1, p.deaths)
-            rules = {
-                "carry": (_share(p.damage, top["dmg"]), p.damage > 0),
-                "tank": (_share(p.taken + p.mitigated, top["taken"]), p.taken > 0),
-                "healer": (_share(p.heal_team, top["heal"]), p.heal_team >= 3000),
-                "slayer": (_share(p.kills, top["kills"]), p.kills >= 5),
-                "helper": (_share(p.assists, top["assists"]), p.assists >= 8),
-                "rich": (_share(p.gold, top["gold"]) * 0.95, p.gold > 0),
-                "cc": (_share(p.cc, top["cc"]), p.cc >= 20),
-                "wrecker": (_share(p.turrets, top["turrets"]), rift and p.turrets >= 3000),
-                "eyes": (_share(p.vision, top["vision"]), rift and p.vision >= 20),
-                "survivor": (min(1.0, kda / 6) if p.deaths <= 2 else 0, p.deaths <= 2),
-                "courier": (_share(p.deaths, top["deaths"]), p.deaths >= 7),
-            }
-            for tid, (score, ok) in rules.items():
+            for tid, (score, ok) in T.title_scores(p, g).items():
                 if ok and score > 0:
                     cand.append((score, tid, p))
         cand.sort(key=lambda c: -c[0])
@@ -255,45 +358,44 @@ def assign_titles(rep: Report) -> None:
             used_t.add(tid)
             done.add(id(p))
         for p in team:
-            if not p.title:
-                p.title = "vibes"
-        # MVP：输出、承伤、治疗、参团的综合分
+            p.title = p.title or "vibes"
         team_k = max(1, sum(p.kills for p in team))
+        top = lambda f: max((f(q) for q in team), default=0) or 1  # noqa: E731
+        td, tt, th = top(lambda q: q.damage), top(lambda q: q.taken + q.mitigated), top(lambda q: q.heal_team)
 
         def perf(p):
-            return (0.4 * _share(p.damage, top["dmg"]) + 0.2 * _share(p.taken + p.mitigated, top["taken"])
-                    + 0.15 * _share(p.heal_team, top["heal"]) + 0.25 * (p.kills + p.assists) / team_k
-                    - 0.03 * p.deaths)
+            return (0.4 * p.damage / td + 0.2 * (p.taken + p.mitigated) / tt + 0.15 * p.heal_team / th
+                    + 0.25 * (p.kills + p.assists) / team_k - 0.03 * p.deaths)
         if len(team) > 1:
             max(team, key=perf).mvp = True
-        team_dmg = sum(p.damage for p in team) or 1
-        for p in team:
-            h = []
-            if p.pentas:
-                h.append("penta")
-            if p.deaths == 0 and p.kills + p.assists >= 10:
-                h.append("deathless")
-            if len(team) >= 4 and p.damage / team_dmg >= 0.40:
-                h.append("one_man")
-            if not p.win and p.damage > 0 and p.damage == all_top_dmg:
-                h.append("tragic")
-            if p.kills == 0 and p.assists >= 15:
-                h.append("pacifist")
-            if p.taken + p.mitigated >= 100000:
-                h.append("wall")
-            if p.heal_team >= 20000:
-                h.append("fountain")
-            if p.spree >= 8:
-                h.append("godlike")
-            if p.deaths >= 15:
-                h.append("respawn")
-            if len(team) >= 4 and rep.length >= 600 and p.damage / team_dmg < 0.08:
-                h.append("tourist")
-            p.hidden = h
+    for p in rep.players:
+        out = []
+        for tid, *_rest, cond in T.HIDDEN:
+            try:
+                if cond(p, g):
+                    out.append(tid)
+            except Exception:
+                log.debug("隐藏称号 %s 判断出错", tid, exc_info=True)
+        p.hidden = out
+    pt = rep.party
+    rep.party_titles = []
+    if len(pt) >= 2:
+        for tid, *_rest, cond in T.PARTY:
+            try:
+                if cond(pt, g):
+                    rep.party_titles.append(tid)
+            except Exception:
+                log.debug("组队称号 %s 判断出错", tid, exc_info=True)
 
 
-# ---------- 成就（按玩家累计，存在本地） ----------
-class History:
+# ---------- 名人堂（存本机） ----------
+def _record(p: PlayerLine, rep: Report) -> dict:
+    return {"t": int(time.time()), "game": rep.game_id, "mode": rep.mode, "win": p.win, "len": round(rep.length),
+            "name": p.name, "champion": p.champion, "k": p.kills, "d": p.deaths, "a": p.assists,
+            "dmg": round(p.damage), "taken": round(p.taken), "heal": round(p.heal), "gold": round(p.gold)}
+
+
+class HallOfFame:
     def __init__(self, path: str):
         self.path = path
         self.lock = threading.Lock()
@@ -302,48 +404,87 @@ class History:
                 self.data = json.load(f)
         except Exception:
             self.data = {}
-        self.data.setdefault("games", [])
-        self.data.setdefault("players", {})
+        for k in ("games", "hidden", "party", "players", "titles"):
+            self.data.setdefault(k, [] if k == "games" else {})
 
     def seen(self, game_id: int) -> bool:
-        return bool(game_id) and any(g.get("id") == game_id for g in self.data["games"])
+        return bool(game_id) and game_id in self.data["games"]
 
     def record(self, rep: Report) -> None:
-        """记下这一局，给我方每个人更新累计数据并解锁成就（写进 p.unlocked）。"""
+        """更新名人堂：隐藏称号 / 组队称号的首次记录和次数，玩家累计数据和成就。"""
+        if rep.sample:
+            return
         with self.lock:
-            if rep.sample or self.seen(rep.game_id):
+            if self.seen(rep.game_id):
                 return
-            self.data["games"].append({"id": rep.game_id, "mode": rep.mode, "win": rep.win,
-                                       "len": round(rep.length), "t": int(time.time())})
-            self.data["games"] = self.data["games"][-500:]
-            for p in rep.mine:
-                st = self.data["players"].setdefault(p.key, {"unlocked": {}})
-                st["name"] = p.name
-                st["games"] = st.get("games", 0) + 1
-                st["wins"] = st.get("wins", 0) + (1 if p.win else 0)
-                st["streak"] = (max(0, st.get("streak", 0)) + 1) if p.win else (min(0, st.get("streak", 0)) - 1)
-                st["damage"] = st.get("damage", 0) + p.damage
-                if rep.mode in ("ARAM", "KIWI"):
-                    st["aram"] = st.get("aram", 0) + 1
-                checks = {
-                    "debut": st["games"] >= 1,
-                    "regular": st["games"] >= 50,
-                    "aram_20": st.get("aram", 0) >= 20,
-                    "streak_5": st["streak"] >= 5,
-                    "million": st["damage"] >= 1_000_000,
-                    "big_hit": p.damage >= 80000,
-                    "big_heal": p.heal_team >= 30000,
-                    "penta": p.pentas > 0,
-                    "flawless": p.win and p.deaths == 0,
-                    "tilt": st["streak"] <= -5,
-                    "speedrun": p.win and 0 < rep.length < 900,
-                    "marathon": rep.length > 2700,
-                }
-                for aid, ok in checks.items():
-                    if ok and aid not in st["unlocked"]:
-                        st["unlocked"][aid] = int(time.time())
-                        p.unlocked.append(aid)
+            if rep.game_id:
+                self.data["games"] = (self.data["games"] + [rep.game_id])[-1000:]
+            d = self.data
+            for p in rep.players:
+                if not p.tracked:
+                    continue
+                d["titles"][p.title] = d["titles"].get(p.title, 0) + 1
+                for h in p.hidden:
+                    e = d["hidden"].get(h)
+                    if not e:
+                        d["hidden"][h] = {"first": {**_record(p, rep), "key": p.key}, "count": 1}
+                        p.new_hidden.append(h)
+                    else:
+                        e["count"] = e.get("count", 0) + 1
+            for tid in rep.party_titles:
+                e = d["party"].get(tid)
+                if not e:
+                    d["party"][tid] = {"first": {"t": int(time.time()), "game": rep.game_id, "mode": rep.mode,
+                                                 "win": rep.win, "len": round(rep.length),
+                                                 "members": [_record(p, rep) for p in rep.party]}, "count": 1}
+                    rep.new_party.append(tid)
+                else:
+                    e["count"] = e.get("count", 0) + 1
+            for p in rep.players:
+                if p.tracked:
+                    self._player(p, rep)
             self._save()
+
+    def _player(self, p: PlayerLine, rep: Report) -> None:
+        st = self.data["players"].setdefault(p.key, {})
+        st["name"], st["me"] = p.name, bool(st.get("me") or p.me)
+        c = st.setdefault("counters", {})
+        champ = st.setdefault("champ", {}).setdefault(p.champion, {})
+        g = rep.ctx
+
+        def add(k, v, per_champ=False):
+            c[k] = c.get(k, 0) + v
+            if per_champ:
+                champ[k] = champ.get(k, 0) + v
+        add("games", 1, True)
+        add("wins", int(p.win), True)
+        add("pentas", p.pentas, True)
+        add("quadras", p.quadras)
+        add("triples", p.triples)
+        add("first_bloods", int(p.tl["fb"]))
+        add("deathless", int(p.deaths == 0))
+        add("mvps", int(p.mvp))
+        add("damage", round(p.damage))
+        add("taken", round(p.taken))
+        add("heal", round(p.heal))
+        add("aram", int(rep.mode in ARAM_MODES))
+        add("party_games", int(p.party))
+        add("comebacks", int(p.win and g is not None and g.deficit.get(p.team, 0) >= 8))
+        seen = set(st.get("hidden_seen") or []) | set(p.hidden)
+        st["hidden_seen"] = sorted(seen)
+        c["hidden_titles"] = len(seen)
+        ach = st.setdefault("ach", {})
+        for aid, icon, zh, en, counter, need, per_champ, *_ in T.ACHIEVEMENTS:
+            if per_champ:
+                for ch, cc in st["champ"].items():
+                    key = f"{aid}@{ch}"
+                    if cc.get(counter, 0) >= need and key not in ach:
+                        ach[key] = {"t": int(time.time()), "first": _record(p, rep)}
+                        if ch == p.champion:
+                            p.unlocked.append(key)
+            elif c.get(counter, 0) >= need and aid not in ach:
+                ach[aid] = {"t": int(time.time()), "first": _record(p, rep)}
+                p.unlocked.append(aid)
 
     def _save(self):
         tmp = self.path + ".tmp"
@@ -352,7 +493,46 @@ class History:
                 json.dump(self.data, f, ensure_ascii=False, indent=1)
             os.replace(tmp, self.path)
         except OSError:
-            log.warning("保存战报记录失败", exc_info=True)
+            log.warning("保存名人堂失败", exc_info=True)
+
+    # ---- 给界面用 ----
+    def to_json(self) -> dict:
+        d = self.data
+        titles = [{"id": t[0], "icon": t[1], "zh": t[2], "en": t[3], "dzh": t[4], "den": t[5],
+                   "count": d["titles"].get(t[0], 0)} for t in T.TITLES]
+        hidden = []
+        for tid, icon, zh, en, dzh, den, _c in T.HIDDEN:
+            e = d["hidden"].get(tid)
+            hidden.append({"id": tid, "unlocked": bool(e), "count": e.get("count", 0) if e else 0,
+                           **({"icon": icon, "zh": zh, "en": en, "dzh": dzh, "den": den, "first": e["first"]} if e else {})})
+        party = []
+        for tid, icon, zh, en, dzh, den, _c in T.PARTY:
+            e = d["party"].get(tid)
+            party.append({"id": tid, "unlocked": bool(e), "count": e.get("count", 0) if e else 0,
+                          **({"icon": icon, "zh": zh, "en": en, "dzh": dzh, "den": den, "first": e["first"]} if e else {})})
+        players = []
+        for key, st in d["players"].items():
+            c = st.get("counters", {})
+            achs = []
+            for aid, icon, zh, en, counter, need, per_champ, dzh, den in T.ACHIEVEMENTS:
+                if per_champ:
+                    rows = sorted(((ch, cc.get(counter, 0)) for ch, cc in st.get("champ", {}).items()), key=lambda r: -r[1])
+                    for ch, n in rows[:max(1, sum(1 for _, n2 in rows if n2 >= need))]:
+                        a = st.get("ach", {}).get(f"{aid}@{ch}")
+                        achs.append({"id": f"{aid}@{ch}", "icon": icon, "zh": zh.format(champ=ch), "en": en.format(champ=ch),
+                                     "dzh": dzh, "den": den, "count": n, "need": need, "unlocked": bool(a),
+                                     "t": a["t"] if a else 0, "first": a.get("first") if a else None})
+                else:
+                    a = st.get("ach", {}).get(aid)
+                    achs.append({"id": aid, "icon": icon, "zh": zh, "en": en, "dzh": dzh, "den": den,
+                                 "count": c.get(counter, 0), "need": need, "unlocked": bool(a),
+                                 "t": a["t"] if a else 0, "first": a.get("first") if a else None})
+            players.append({"key": key, "name": st.get("name", "?"), "me": bool(st.get("me")),
+                            "games": c.get("games", 0), "wins": c.get("wins", 0), "achievements": achs})
+        players.sort(key=lambda p: (not p["me"], -p["games"]))
+        return {"titles": titles, "hidden": hidden, "party": party, "players": players,
+                "hidden_total": len(T.HIDDEN), "hidden_found": sum(1 for h in hidden if h["unlocked"]),
+                "party_total": len(T.PARTY), "party_found": sum(1 for h in party if h["unlocked"])}
 
 
 # ---------- Discord ----------
@@ -361,14 +541,21 @@ def _fmt(n: float) -> str:
 
 
 def _title_text(p: PlayerLine, lang: str) -> str:
-    t = TITLES.get(p.title, TITLES["vibes"])
-    s = f"{t['icon']} {t[lang]}"
+    t = T.TITLE_BY_ID.get(p.title, T.TITLE_BY_ID["vibes"])
+    s = f"{t[1]} {t[2] if lang == 'zh' else t[3]}"
     return ("👑 MVP · " + s) if p.mvp else s
+
+
+def _ach_name(key: str, lang: str) -> str:
+    aid, _, champ = key.partition("@")
+    a = T.ACH_BY_ID[aid]
+    return f"{a[1]} " + (a[2] if lang == "zh" else a[3]).format(champ=champ)
 
 
 def discord_payload(rep: Report, lang: str = "zh", show_enemy: bool = True) -> dict:
     lang = _lang(lang)
     tx = TEXT[lang]
+    li = 2 if lang == "zh" else 3
     mode = MODE_NAMES[lang].get(rep.mode, rep.mode or "?")
     mins, secs = divmod(int(rep.length), 60)
     head = f"{'🏆' if rep.win else '💔'} {tx['victory'] if rep.win else tx['defeat']} · {mode} · {mins}:{secs:02d}"
@@ -378,14 +565,21 @@ def discord_payload(rep: Report, lang: str = "zh", show_enemy: bool = True) -> d
         name = f"{_title_text(p, lang)} — {p.name}{tx['you'] if p.me else ''} · {p.champion}"
         val = (f"**{p.kills}/{p.deaths}/{p.assists}** · ⚔️ {_fmt(p.damage)} {tx['dmg']} · "
                f"🛡️ {_fmt(p.taken)} {tx['taken']} · 💚 {_fmt(p.heal)} {tx['heal']}")
-        if p.hidden:
-            colon, sep = ("：", "、") if lang == "zh" else (": ", ", ")
-            val += "\n✨ " + tx["hidden"] + colon + sep.join(f"{HIDDEN[h]['icon']} {HIDDEN[h][lang]}" for h in p.hidden)
+        for h in p.hidden:
+            t = T.HIDDEN_BY_ID[h]
+            val += f"\n✨ {tx['hidden']}{tx['colon']}{t[1]} **{t[li]}**" + (f" · {tx['new']}" if h in p.new_hidden else "")
         fields.append({"name": name[:256], "value": val[:1024], "inline": False})
+    if rep.party_titles:
+        lines = []
+        for tid in rep.party_titles:
+            t = T.PARTY_BY_ID[tid]
+            lines.append(f"{t[1]} **{t[li]}** — {t[4] if lang == 'zh' else t[5]}" + (f" · {tx['new']}" if tid in rep.new_party else ""))
+        fields.append({"name": "👥 " + tx["party"] + f"（{tx['sep'].join(p.name for p in rep.party)}）"
+                       if lang == "zh" else "👥 " + tx["party"] + f" ({tx['sep'].join(p.name for p in rep.party)})",
+                       "value": "\n".join(lines)[:1024], "inline": False})
     unlocks = [(p, a) for p in mine for a in p.unlocked]
     if unlocks:
-        lines = [f"{ACHIEVEMENTS[a]['icon']} **{p.name}** · {ACHIEVEMENTS[a][lang]}" + (" 🔓" if ACHIEVEMENTS[a]["hidden"] else "")
-                 for p, a in unlocks]
+        lines = [f"**{p.name}** · {_ach_name(a, lang)}" for p, a in unlocks]
         fields.append({"name": "🎖️ " + tx["ach"], "value": "\n".join(lines)[:1024], "inline": False})
     if show_enemy and rep.others:
         lines = [f"{_title_text(p, lang)} · {p.champion} · {p.kills}/{p.deaths}/{p.assists} · ⚔️ {_fmt(p.damage)}"
@@ -417,13 +611,13 @@ def post_discord(url: str, payload: dict, timeout: float = 8) -> tuple[bool, str
 
 # ---------- 示例数据（设置页“发送测试”用） ----------
 def sample_report() -> Report:
-    def pl(name, champ, team, mine, me, win, k, d, a, dmg, taken, heal, heal_team=0, cc=0, gold=12000):
+    def pl(name, champ, team, mine, me, win, k, d, a, dmg, taken, heal, heal_team=0, cc=0, gold=12000, party=False):
         return PlayerLine(key=name, name=name, champion=champ, champion_id=0, team=team, mine=mine, me=me,
                           win=win, kills=k, deaths=d, assists=a, damage=dmg, taken=taken, mitigated=taken * 0.4,
-                          heal=heal, heal_team=heal_team, gold=gold, cc=cc)
+                          heal=heal, heal_team=heal_team, gold=gold, cc=cc, party=party)
     ps = [
-        pl("示例玩家", "Lux", 100, True, True, True, 14, 3, 22, 48210, 18400, 2100, cc=55),
-        pl("队友A", "Sona", 100, True, False, True, 3, 4, 31, 21050, 16200, 9800, 14200),
+        pl("示例玩家", "Lux", 100, True, True, True, 14, 0, 22, 48210, 18400, 2100, cc=55, party=True),
+        pl("队友A", "Sona", 100, True, False, True, 3, 4, 31, 21050, 16200, 9800, 14200, party=True),
         pl("队友B", "Malphite", 100, True, False, True, 6, 5, 25, 26700, 52300, 4100, cc=60),
         pl("队友C", "Jinx", 100, True, False, True, 15, 6, 12, 39900, 21800, 3100, gold=15500),
         pl("队友D", "Garen", 100, True, False, True, 7, 9, 14, 24500, 41800, 8800),
@@ -435,36 +629,42 @@ def sample_report() -> Report:
     ]
     rep = Report(game_id=0, mode="ARAM", length=1234, win=True, players=ps, sample=True)
     assign_titles(rep)
-    ps[0].unlocked = ["debut"]
+    ps[0].new_hidden = list(ps[0].hidden[:1])
+    ps[0].unlocked = ["games_100"]
     return rep
 
 
 class PostGame:
     """App 用：每局结束时处理一次结算数据。"""
 
-    def __init__(self, cfg, history_path: str):
+    def __init__(self, cfg, path: str):
         self.cfg = cfg
-        self.history = History(history_path)
+        self.hof = HallOfFame(path)
         self.last: Report | None = None
 
-    def handle(self, eog: dict, champ_names: dict | None = None) -> Report | None:
+    def handle(self, eog: dict, champ_names: dict | None = None, live: dict | None = None) -> Report | None:
         rep = parse(eog, champ_names)
-        if not rep:
+        if not rep or self.hof.seen(rep.game_id):
             return None
-        if self.history.seen(rep.game_id):
-            return None
+        live = live or {}
+        mark_party(rep, live.get("party"))
+        apply_timeline(rep, live.get("events"), live.get("players"))
         assign_titles(rep)
-        self.history.record(rep)
+        if rep.mode not in ("PRACTICETOOL", "TUTORIAL"):
+            self.hof.record(rep)
         self.last = rep
         me = next((p for p in rep.players if p.me), None)
         if me:
-            log.info("本局战报：%s %d/%d/%d，伤害 %s，承伤 %s，治疗 %s", me.champion, me.kills, me.deaths, me.assists,
-                     _fmt(me.damage), _fmt(me.taken), _fmt(me.heal))
+            log.info("本局战报：%s %d/%d/%d，伤害 %s，承伤 %s，治疗 %s，称号 %s %s", me.champion, me.kills, me.deaths,
+                     me.assists, _fmt(me.damage), _fmt(me.taken), _fmt(me.heal), me.title, ",".join(me.hidden))
         g = self.cfg.general
         if g.get("discord_report") and g.get("discord_webhook") and rep.mode not in ("PRACTICETOOL", "TUTORIAL"):
             ok, err = post_discord(g["discord_webhook"],
                                    discord_payload(rep, g.get("language", "zh"), g.get("discord_enemy", True)))
-            log.info("战报已发到 Discord" if ok else "发送 Discord 战报失败：%s", err)
+            if ok:
+                log.info("战报已发到 Discord")
+            else:
+                log.info("发送 Discord 战报失败：%s", err)
         return rep
 
     def send_test(self, url: str) -> tuple[bool, str]:
