@@ -1042,7 +1042,6 @@ header{gap:16px}
     <button class="btn ghost dbg" onclick="runDiag()" data-i18n="diag"></button>
     <div class="last dbg" id="last"></div><span class="sp"></span>
     <button class="btn ghost" id="tarot-btn" onclick="snipAt(event,'#FFE6A8');openTarot()">☾ <span data-i18n="tarot_title"></span></button>
-    <button class="btn ghost" onclick="snipAt(event,'#3DDC97');api('open_music')" data-i18n="music_folder"></button>
     <button class="btn ghost" onclick="snipAt(event,'#E8C77A');openHof()">♛ <span data-i18n="hof_title"></span></button>
     <button class="btn ghost" onclick="snipAt(event,'#E8C77A');openSettings()">⚙ <span data-i18n="settings"></span></button>
     <button class="btn ghost" onclick="if(confirm(t('quit_confirm')))api('quit')" data-i18n="quit"></button>
@@ -2115,6 +2114,8 @@ function renderSettings() {
     const i = el('input', 'field'); i.value = g.league_path || ''; i.onchange = () => g.league_path = i.value;
     const r = row(t('league_path'), null, t('league_path_d')); r.classList.add('col'); r.append(i);
     row(t('debug_mode'), sw('debug_mode'), t('debug_mode_d'));
+    const mf = el('button', 'btn', t('music_folder')); mf.onclick = () => api('open_music');
+    row(t('music_folder'), mf, t('music_folder_d'));
     const b = el('button', 'btn', t('open_config')); b.onclick = () => api('open_config');
     row(t('config_file'), b, SET.config_path);
   }
