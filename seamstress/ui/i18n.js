@@ -654,3 +654,22 @@ const I18N_132 = {
 };
 I18N_132.es = I18N_132.ja = I18N_132.ko = I18N_132.en;
 for (const k in I18N_132) Object.assign(I18N[k], I18N_132[k]);
+
+const I18N_133 = {
+  zh: {hof_view: '查看对局', hof_back: '返回名人堂', hof_kind_hidden: '隐藏称号', hof_kind_party: '组队称号', hof_kind_ach: '累计成就',
+    hof_k_times: '累计触发', hof_k_first: '首次触发', hof_k_unlocked: '解锁日期', hof_k_progress: '目标 {n}',
+    hof_sec_holder: '首次获得者', hof_sec_squad: '首次达成的队伍', hof_sec_unlocker: '解锁那一局', hof_sec_game: '那一局',
+    hof_no_game: '这条记录早于对局详情功能，只保存了获得者的数据。', hof_win: '胜利', hof_lose: '失败',
+    hof_team_mine: '我方', hof_team_enemy: '对方', hof_team_k: '{k} 击杀', hof_team_g: '经济 {g}',
+    hof_c_player: '玩家', hof_c_dmg: '伤害', hof_c_taken: '承伤', hof_c_heal: '治疗', hof_c_gold: '经济', hof_c_cs: '补刀',
+    hof_tag_me: '我', hof_tag_party: '开黑'},
+  en: {hof_view: 'View game', hof_back: 'Back to Hall of Fame', hof_kind_hidden: 'Hidden title', hof_kind_party: 'Party title', hof_kind_ach: 'Achievement',
+    hof_k_times: 'Times earned', hof_k_first: 'First earned', hof_k_unlocked: 'Unlocked', hof_k_progress: 'Goal {n}',
+    hof_sec_holder: 'First earned by', hof_sec_squad: 'First squad', hof_sec_unlocker: 'Unlocking game', hof_sec_game: 'The game',
+    hof_no_game: 'This record is older than game details, so only the player\'s stats were saved.', hof_win: 'Victory', hof_lose: 'Defeat',
+    hof_team_mine: 'Your team', hof_team_enemy: 'Enemy team', hof_team_k: '{k} kills', hof_team_g: '{g} gold',
+    hof_c_player: 'Player', hof_c_dmg: 'Damage', hof_c_taken: 'Taken', hof_c_heal: 'Healing', hof_c_gold: 'Gold', hof_c_cs: 'CS',
+    hof_tag_me: 'Me', hof_tag_party: 'Party'},
+};
+I18N_133.es = I18N_133.ja = I18N_133.ko = I18N_133.en;
+for (const k in I18N_133) Object.assign(I18N[k], I18N_133[k]);

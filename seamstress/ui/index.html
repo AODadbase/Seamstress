@@ -526,7 +526,7 @@ header{gap:16px}
   background:radial-gradient(900px 380px at 50% -120px,rgba(232,199,122,.20),transparent 70%),
              radial-gradient(700px 500px at 110% 110%,rgba(178,107,255,.12),transparent 70%),#0B1130;
   border:1px solid rgba(232,199,122,.28);box-shadow:0 30px 90px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,230,168,.12)}
-#hof .hof-x{position:absolute;right:16px;top:14px;z-index:3}
+#hof .hof-x{position:absolute;right:16px;top:14px;z-index:3;background:rgba(11,17,48,.85);border-radius:50%;width:34px;height:34px;padding:0}
 #hof .bd{padding:0 30px 30px}
 .hof-hero{display:flex;align-items:center;gap:26px;padding:30px 0 22px}
 .hof-crest{position:relative;width:92px;height:92px;flex:none;display:grid;place-items:center}
@@ -629,6 +629,51 @@ header{gap:16px}
 .ac.got .num{color:#FFE6A8}
 .ac .when{margin-top:2px}
 .hofempty{color:var(--muted);font-size:13px;padding:40px 0;text-align:center}
+.click{cursor:pointer}
+.ff{margin-top:auto;padding-top:12px;border-top:1px solid rgba(255,255,255,.08);display:flex;align-items:center;gap:10px;min-width:0}
+.ff .avs{display:flex}.ff .avs .av{margin-left:-8px;box-shadow:0 0 0 2px #0E1534}.ff .avs .av:first-child{margin-left:0}
+.ff .tx{min-width:0;flex:1}.ff .tx b{display:block;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ff .tx span{font-size:11px;color:var(--muted)}
+.ff .go{font-size:12px;color:var(--r2);opacity:0;transform:translateX(-4px);transition:.2s;white-space:nowrap}
+.tc:hover .ff .go{opacity:1;transform:none}
+.ac.click:hover{border-color:rgba(232,199,122,.7);transform:translateY(-2px)}.ac{transition:.2s}
+.hd-top{padding:22px 0 6px}
+.hd-hero{display:flex;align-items:center;gap:26px;padding:28px 30px;border-radius:20px;position:relative;overflow:hidden;
+  background:radial-gradient(500px 220px at 0% 0%,color-mix(in srgb,var(--r1) 35%,transparent),transparent 70%),linear-gradient(160deg,color-mix(in srgb,var(--r1) 14%,#121a40),#0E1534);
+  border:1px solid color-mix(in srgb,var(--r1) 50%,transparent);box-shadow:0 20px 60px color-mix(in srgb,var(--r1) 18%,transparent)}
+.hd-hero::before{content:"";position:absolute;inset:0 0 auto 0;height:3px;background:linear-gradient(90deg,var(--r1),var(--r2),var(--r1))}
+.badge.xl{width:104px;height:104px}.badge.xl .gi{width:60px;height:60px}
+.hd-hero .mid{flex:1;min-width:0}.hd-hero .tags{display:flex;gap:6px}
+.pill.ghost{color:#C9D2EE;background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.12)}
+.hd-hero h3{font-size:30px;letter-spacing:.08em;margin:8px 0 6px}
+.hd-hero p{color:#C3CBE6;font-size:14px}
+.hd-hero .side{display:flex;gap:12px}
+.kv2{min-width:110px;padding:12px 16px;border-radius:14px;background:rgba(0,0,0,.25);border:1px solid rgba(255,255,255,.08);text-align:center}
+.kv2 b{display:block;font-size:22px;font-variant-numeric:tabular-nums}.kv2 span{font-size:11.5px;color:var(--muted)}
+.hd-spot{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.spc{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:16px 18px;border-radius:16px;background:linear-gradient(160deg,rgba(232,199,122,.10),rgba(255,255,255,.02));border:1px solid rgba(232,199,122,.3)}
+.av.xl{width:64px;height:64px;font-size:22px;box-shadow:0 0 0 2px #E8C77A,0 0 18px rgba(232,199,122,.4)}
+.spc .tx{flex:1;min-width:120px}.spc .tx b{font-size:17px;display:flex;align-items:center}.spc .tx span{font-size:12.5px;color:var(--muted)}
+.spc .kda{font-size:22px;font-weight:700;letter-spacing:.04em;margin-top:2px;font-variant-numeric:tabular-nums}
+.spc .stx{width:100%}
+.hd-bar{display:flex;align-items:center;gap:18px;padding:12px 18px;border-radius:14px;background:rgba(255,255,255,.04);border:1px solid var(--line);font-size:13px;color:#C9D2EE}
+.hd-bar .res{font-weight:700;font-size:15px;letter-spacing:.1em}.hd-bar.win .res{color:#3DDC97}.hd-bar.lose .res{color:#FF6B7A}
+.hd-bar .sc{margin-left:auto;font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;color:#fff}
+.sb{margin-top:14px;border-radius:16px;overflow:hidden;border:1px solid var(--line);background:rgba(255,255,255,.02)}
+.sb.mine{border-color:rgba(91,140,255,.35)}
+.sbh{display:flex;align-items:center;gap:14px;padding:12px 18px;font-size:12.5px;color:var(--muted);background:rgba(255,255,255,.03)}
+.sbh b{color:#fff;font-size:14px;letter-spacing:.1em}.sbh .wl{font-weight:700;padding:2px 8px;border-radius:6px}
+.sbh .wl.w{color:#3DDC97;background:rgba(61,220,151,.12)}.sbh .wl.l{color:#FF6B7A;background:rgba(255,107,122,.12)}
+.sbr{display:grid;grid-template-columns:minmax(230px,2.4fr) 80px minmax(140px,1.4fr) 70px 70px 70px 50px;align-items:center;gap:10px;padding:10px 18px;
+  border-top:1px solid rgba(255,255,255,.05);font-size:13px;font-variant-numeric:tabular-nums;color:#D8E0F7}
+.sbr.head{font-size:11px;color:var(--muted);letter-spacing:.08em;padding:8px 18px}
+.sbr.hl{background:linear-gradient(90deg,rgba(232,199,122,.16),transparent 70%);box-shadow:inset 3px 0 0 #E8C77A}
+.sbr .who .tx span{display:flex;align-items:center;gap:4px;font-size:11.5px}
+.sbr .who .gi{width:14px;height:14px}.sbr .who .gi.hid{--gc:#C9A7FF}
+.sbr .tag{font-size:10.5px;padding:2px 6px;border-radius:6px;background:rgba(91,140,255,.18);color:#AFC4FF;margin-left:auto}
+.sbr .kda{font-weight:600;color:#fff}
+.dm b{font-size:13px}.dm .bw{height:5px;border-radius:3px;background:rgba(255,255,255,.07);margin-top:4px;overflow:hidden}
+.dm .bw i{display:block;height:100%;background:linear-gradient(90deg,#FF8A65,#FFD27A)}
 .gi{display:inline-block;flex:none;width:26px;height:26px;font-style:normal;-webkit-mask:var(--m) center/contain no-repeat;mask:var(--m) center/contain no-repeat;
   background:linear-gradient(160deg,#FFFFFF 0%,var(--gc,#E8C77A) 65%,color-mix(in srgb,var(--gc,#E8C77A) 60%,#000) 100%)}
 .badge .gi{width:27px;height:27px;--gc:var(--r2)}
@@ -1773,7 +1818,7 @@ async function openHof() {
   HOF = await api('hall_of_fame').catch(() => null);
   if (!HOF) { toast(t('hof_err'), true); return; }
   if (!hofPlayer || !HOF.players.some(p => p.key === hofPlayer)) hofPlayer = (HOF.players[0] || {}).key || '';
-  renderHof(); $('#hof').classList.add('on');
+  hofDetail = null; hofKeep = 0; renderHof(); $('#hof').classList.add('on');
 }
 const zhL = () => LANG === 'zh';
 const hofName = o => zhL() ? o.zh : o.en;
@@ -1825,17 +1870,19 @@ function titleCard(o) {
     c.append(hd, el('div', 'cond', o.kind === 'party' ? t('hof_hint_party') : t('hof_hint', {c: zhL() ? o.catzh : o.caten})));
     return c;
   }
-  const bd = el('div', 'badge'); bd.append(gi(o.id)); hd.append(bd); nm.append(el('b', null, hofName(o)), el('span', 'pill', rarityName(o.rarity)));
+  const bd = el('div', 'badge'); bd.append(gi(o.id)); hd.append(bd);
+  nm.append(el('b', null, hofName(o)), el('span', 'pill', rarityName(o.rarity)));
   hd.append(nm, el('span', 'cnt', '×' + o.count)); c.append(hd, el('div', 'cond', hofDesc(o)));
-  const rec = el('div', 'rec');
-  if (o.kind === 'party') {
-    const m = el('div', 'mem');
-    o.first.members.forEach(r => { const dd = el('span', 'd'); const i = gi('_dmg'); i.style.setProperty('--gc', '#FF8A65'); dd.append(i, document.createTextNode(kfmt(r.dmg)));
-      m.append(whoLine(r, r.champion), el('span', 'k', `${r.k}/${r.d}/${r.a}`), dd); });
-    rec.append(m);
-  } else rec.append(whoLine(o.first), statChips(o.first));
-  rec.append(el('div', 'when', t('hof_first', {d: hofDate(o.first.t)})));
-  c.append(rec); return c;
+  c.append(firstFoot(o.first.members ? o.first.members : [o.first], o.first.t));
+  c.classList.add('click'); c.onclick = () => openHofDetail(o);
+  return c;
+}
+function firstFoot(ppl, ts) {
+  const f = el('div', 'ff'); const avs = el('div', 'avs');
+  ppl.slice(0, 5).forEach(r => avs.append(avatar(r.cid, r.name, 'sm')));
+  const who = ppl.length > 1 ? ppl.map(r => r.name).join('、') : `${ppl[0].name} · ${ppl[0].champion}`;
+  const tx = el('div', 'tx'); tx.append(el('b', null, who), el('span', null, t('hof_first', {d: hofDate(ts)})));
+  f.append(avs, tx, el('span', 'go', t('hof_view') + ' ›')); return f;
 }
 function achCard(o) {
   const c = el('div', 'ac' + (o.unlocked ? ' got' : ''));
@@ -1846,10 +1893,14 @@ function achCard(o) {
   const tx = el('div', 'tx'); tx.append(el('b', null, hofName(o)), el('small', null, hofDesc(o)));
   const num = el('div', 'num', Math.round(o.count).toLocaleString()); num.append(el('em', null, ' / ' + o.need.toLocaleString() + (o.unlocked ? '  ✓' : '')));
   tx.append(num); if (o.unlocked) tx.append(el('div', 'when', t('hof_unlocked2', {d: hofDate(o.t)})));
-  c.append(tx); return c;
+  c.append(tx);
+  if (o.unlocked && o.first) { c.classList.add('click'); c.onclick = () => openHofDetail({...o, kind: 'ach', rarity: 'epic'}); }
+  return c;
 }
 function renderHof() {
-  const body = $('#hofbody'); const keep = body.scrollTop; body.innerHTML = '';
+  const body = $('#hofbody'); body.innerHTML = '';
+  if (hofDetail) return renderHofDetail(body);
+  const keep = hofKeep; 
   const hero = el('div', 'hof-hero'); const crest = el('div', 'hof-crest'); crest.append(gi('_crest'));
   const nm = el('div', 'hof-name'); nm.append(el('h2', null, 'HALL OF FAME'), el('p', null, t('hof_sub')));
   const st = el('div', 'hof-stats');
@@ -1868,7 +1919,7 @@ function renderHof() {
         el('span', null, `${o.first.members ? o.first.members.map(m => m.name).join(' · ') : (o.owner || f.name) + ' · ' + f.champion}`),
         el('span', null, hofDate(o.first.t)));
       const w = el('div', 'who'); w.style.marginLeft = 'auto'; w.append(avatar(o.cid || f.cid, o.owner || f.name, 'sm'));
-      c.append(tx, w); rr.append(c); });
+      c.append(tx, w); c.classList.add('click'); c.onclick = () => openHofDetail(o); rr.append(c); });
     body.append(rr);
   }
   const tabs = el('div', 'hof-tabs');
@@ -1916,6 +1967,76 @@ function renderHof() {
   const cr = el('div', 'hofempty', t('hof_credit')); cr.style.padding = '28px 0 0'; cr.style.fontSize = '11px'; body.append(cr);
   body.scrollTop = keep;
 }
+let hofDetail = null, hofKeep = 0;
+async function openHofDetail(o) {
+  hofKeep = $('#hofbody').scrollTop;
+  const gid = o.first && (o.first.game ?? (o.first.members ? null : null));
+  const game = gid ? await api('hof_game', {id: gid}).catch(() => null) : null;
+  hofDetail = {o, game}; renderHof(); $('#hofbody').scrollTop = 0;
+}
+function closeHofDetail() { hofDetail = null; renderHof(); }
+function renderHofDetail(body) {
+  const {o, game} = hofDetail;
+  const top = el('div', 'hd-top'); const back = el('button', 'btn ghost', '‹ ' + t('hof_back')); back.onclick = closeHofDetail; top.append(back); body.append(top);
+  // 称号大卡
+  const hero = el('div', 'hd-hero r-' + (o.rarity || 'epic'));
+  const bd = el('div', 'badge xl'); bd.append(gi(o.id)); hero.append(bd);
+  const mid = el('div', 'mid'); const kind = {hidden: t('hof_kind_hidden'), party: t('hof_kind_party'), ach: t('hof_kind_ach')}[o.kind] || '';
+  const tags = el('div', 'tags'); tags.append(el('span', 'pill', o.kind === 'ach' ? kind : rarityName(o.rarity)));
+  if (o.kind !== 'ach') tags.append(el('span', 'pill ghost', kind));
+  mid.append(tags, el('h3', null, hofName(o)), el('p', null, hofDesc(o))); hero.append(mid);
+  const side = el('div', 'side');
+  const kv = (v, k) => { const d = el('div', 'kv2'); d.append(el('b', null, v), el('span', null, k)); return d; };
+  side.append(o.kind === 'ach' ? kv(`${Math.round(o.count).toLocaleString()}`, t('hof_k_progress', {n: o.need.toLocaleString()})) : kv('×' + o.count, t('hof_k_times')),
+              kv(hofDate(o.kind === 'ach' ? o.t : o.first.t), o.kind === 'ach' ? t('hof_k_unlocked') : t('hof_k_first')));
+  hero.append(side); body.append(hero);
+  // 获得者
+  body.append(sec(o.kind === 'party' ? t('hof_sec_squad') : o.kind === 'ach' ? t('hof_sec_unlocker') : t('hof_sec_holder')));
+  const sp = el('div', 'hd-spot');
+  (o.first.members || [o.first]).forEach(r => {
+    const c = el('div', 'spc'); c.append(avatar(r.cid, r.name, 'xl'));
+    const tx = el('div', 'tx'); const nb = el('b', null, r.name + (o.owner && !o.first.members ? '' : '')); if (r.mvp) nb.append(gi('_mvp', 'mvp'));
+    tx.append(nb, el('span', null, r.champion), el('div', 'kda', `${r.k} / ${r.d} / ${r.a}`));
+    c.append(tx, statChips(r)); sp.append(c);
+  });
+  body.append(sp);
+  // 那一局
+  body.append(sec(t('hof_sec_game')));
+  if (!game) { body.append(el('div', 'hofempty', t('hof_no_game'))); return; }
+  const mode = ((HOF.modes || {})[zhL() ? 'zh' : 'en'] || {})[game.mode] || game.mode;
+  const mm = Math.floor(game.len / 60), ss = String(game.len % 60).padStart(2, '0');
+  const bar = el('div', 'hd-bar' + (game.win ? ' win' : ' lose'));
+  bar.append(el('span', 'res', game.win ? t('hof_win') : t('hof_lose')), el('span', null, mode), el('span', null, `${mm}:${ss}`),
+             el('span', null, hofDate(game.t)), el('span', 'sc', game.teams.map(x => x.kills).join(' : ')));
+  body.append(bar);
+  const hl = new Set((o.first.members || [o.first]).map(r => r.name));
+  const tnames = Object.fromEntries(HOF.titles.map(x => [x.id, x]));
+  const hnames = Object.fromEntries(HOF.hidden.map(x => [x.id, x]));
+  const topDmg = Math.max(1, ...game.teams.flatMap(x => x.players.map(p => p.dmg)));
+  game.teams.forEach(tm => {
+    const box = el('div', 'sb' + (tm.mine ? ' mine' : ''));
+    const h = el('div', 'sbh'); h.append(el('b', null, tm.mine ? t('hof_team_mine') : t('hof_team_enemy')), el('span', 'wl ' + (tm.win ? 'w' : 'l'), tm.win ? t('hof_win') : t('hof_lose')),
+      el('span', null, t('hof_team_k', {k: tm.kills})), el('span', null, t('hof_team_g', {g: kfmt(tm.gold)})));
+    box.append(h);
+    const head = el('div', 'sbr head'); [t('hof_c_player'), 'KDA', t('hof_c_dmg'), t('hof_c_taken'), t('hof_c_heal'), t('hof_c_gold'), t('hof_c_cs')].forEach(x => head.append(el('span', null, x))); box.append(head);
+    tm.players.forEach(p => {
+      const r = el('div', 'sbr' + (hl.has(p.name) ? ' hl' : '') + (p.me ? ' me' : ''));
+      const who = el('div', 'who'); who.append(avatar(p.cid, p.name));
+      const tx = el('div', 'tx'); const nb = el('b', null, p.name); if (p.mvp) nb.append(gi('_mvp', 'mvp'));
+      const sub = el('span'); const ti = tnames[p.title];
+      if (ti) { const g = gi(p.title); sub.append(g, document.createTextNode(hofName(ti))); }
+      (p.hidden || []).forEach(h => { const hn = hnames[h]; const g = gi(hn && hn.unlocked ? h : '_lock', 'hid'); g.title = hn && hn.unlocked ? hofName(hn) : '???'; sub.append(g); });
+      tx.append(nb, sub); who.append(tx);
+      if (p.me) who.append(el('span', 'tag', t('hof_tag_me'))); else if (p.party) who.append(el('span', 'tag', t('hof_tag_party')));
+      const dm = el('div', 'dm'); const bb = el('i'); bb.style.width = (p.dmg / topDmg * 100) + '%'; const bw = el('div', 'bw'); bw.append(bb);
+      dm.append(el('b', null, kfmt(p.dmg)), bw);
+      r.append(who, el('span', 'kda', `${p.k}/${p.d}/${p.a}`), dm, el('span', null, kfmt(p.taken)), el('span', null, kfmt(p.heal)), el('span', null, kfmt(p.gold)), el('span', null, p.cs));
+      box.append(r);
+    });
+    body.append(box);
+  });
+}
+
 function openParty() { if (!PARTY || !PARTY.enabled) { openSettings('party'); return; } drawParty(); $('#party').classList.add('on'); }
 function closeParty() { $('#party').classList.remove('on'); }
 // ---------- 无边框窗口 ----------

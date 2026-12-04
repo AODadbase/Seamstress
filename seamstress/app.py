@@ -266,6 +266,8 @@ class App:
             return relay_deploy.check(str(a.get("url") or self.cfg.general.get("party_relay") or ""))
         if name == "hall_of_fame":
             return self.postgame.hof.to_json()
+        if name == "hof_game":
+            return self.postgame.hof.game(a.get("id"))
         if name == "discord_test":
             ok, err = self.postgame.send_test(str(a.get("url") or self.cfg.general.get("discord_webhook") or ""))
             return {"ok": ok, "error": err}

@@ -398,6 +398,24 @@ def _record(p: PlayerLine, rep: Report) -> dict:
             "dmg": round(p.damage), "taken": round(p.taken), "heal": round(p.heal), "gold": round(p.gold)}
 
 
+def game_detail(rep: Report) -> dict:
+    """一局的完整记录（双方所有人），名人堂的对局详情页用。"""
+    g = rep.ctx
+    teams = []
+    for tid in sorted({p.team for p in rep.players}, key=lambda t: (t != (g.my_team if g else 100), t)):
+        ps = [p for p in rep.players if p.team == tid]
+        teams.append({"team": tid, "mine": any(p.mine for p in ps), "win": any(p.win for p in ps),
+                      "kills": sum(p.kills for p in ps), "gold": round(sum(p.gold for p in ps)),
+                      "players": [{"key": p.key, "name": p.name, "champion": p.champion, "cid": p.champion_id,
+                                   "me": p.me, "party": p.party, "mvp": p.mvp, "title": p.title, "hidden": list(p.hidden),
+                                   "k": p.kills, "d": p.deaths, "a": p.assists, "dmg": round(p.damage), "taken": round(p.taken),
+                                   "heal": round(p.heal), "gold": round(p.gold), "cs": round(p.cs),
+                                   "level": int(_stat(p.s, "LEVEL", "CHAMP_LEVEL"))}
+                                  for p in sorted(ps, key=lambda p: -p.damage)]})
+    return {"id": rep.game_id, "t": int(time.time()), "mode": rep.mode, "len": round(rep.length), "win": rep.win,
+            "party_titles": list(rep.party_titles), "teams": teams}
+
+
 class HallOfFame:
     def __init__(self, path: str):
         self.path = path
@@ -407,7 +425,7 @@ class HallOfFame:
                 self.data = json.load(f)
         except Exception:
             self.data = {}
-        for k in ("games", "hidden", "party", "players", "titles"):
+        for k in ("games", "hidden", "party", "players", "titles", "detail"):
             self.data.setdefault(k, [] if k == "games" else {})
 
     def seen(self, game_id: int) -> bool:
@@ -446,7 +464,27 @@ class HallOfFame:
             for p in rep.players:
                 if p.tracked:
                     self._player(p, rep)
+            if rep.game_id:
+                d["detail"][str(rep.game_id)] = game_detail(rep)
+                self._prune()
             self._save()
+
+    def _prune(self, keep: int = 300) -> None:
+        """整局数据最多留 300 局；名人堂引用到的（首次触发 / 解锁）永远保留。"""
+        det = self.data["detail"]
+        if len(det) <= keep:
+            return
+        used = {str(e["first"].get("game")) for e in list(self.data["hidden"].values()) + list(self.data["party"].values())}
+        for st in self.data["players"].values():
+            used |= {str((a.get("first") or {}).get("game")) for a in st.get("ach", {}).values()}
+        for gid in sorted(det, key=lambda g: det[g].get("t", 0)):
+            if len(det) <= keep:
+                break
+            if gid not in used:
+                del det[gid]
+
+    def game(self, game_id) -> dict | None:
+        return self.data["detail"].get(str(game_id))
 
     def _player(self, p: PlayerLine, rep: Report) -> None:
         st = self.data["players"].setdefault(p.key, {})
@@ -546,7 +584,7 @@ class HallOfFame:
                     recent.append({**a, "kind": "ach", "rarity": "epic", "first": {**a["first"], "t": a["t"]}, "owner": p["name"]})
         recent.sort(key=lambda h: -h["first"]["t"])
         me = next((p for p in players if p["me"]), None)
-        return {"titles": titles, "hidden": hidden, "party": party, "players": players, "recent": recent[:6],
+        return {"titles": titles, "hidden": hidden, "party": party, "players": players, "recent": recent[:6], "modes": MODE_NAMES,
                 "games": me["games"] if me else 0, "wins": me["wins"] if me else 0,
                 "ach_found": sum(1 for a in (me or {}).get("achievements", []) if a["unlocked"]),
                 "ach_total": len((me or {}).get("achievements", [])),
