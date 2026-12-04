@@ -21,6 +21,7 @@ body{font-family:var(--sans);color:var(--text);background:var(--bg);overflow:hid
 body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
   background:radial-gradient(1100px 700px at 50% 120%,transparent 40%,rgba(3,6,15,.85) 100%)}
 header,main,footer{position:relative;z-index:1}
+header{z-index:5}            /* 顶栏的弹出菜单（战报频道）要盖在场景卡片上面 */
 button{font:inherit;color:inherit;cursor:pointer;border:none;background:none}
 input{font:inherit}
 
