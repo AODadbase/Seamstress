@@ -24,6 +24,20 @@ SIX = ("kda", "dmg", "tank", "farm", "cc", "vision")
 SIX_LABELS = {"zh": ["KDA", "输出", "承伤", "发育", "控制", "视野"], "en": ["KDA", "Damage", "Tank", "Farm", "CC", "Vision"]}
 SIX_LABELS_NV = {"zh": ["KDA", "输出", "承伤", "发育", "控制", "存活"], "en": ["KDA", "Damage", "Tank", "Farm", "CC", "Survival"]}
 KILL_GOLD, ASSIST_GOLD = 300, 150
+WR_ME = 0.566                   # 夹具里"我"的总胜率（使 86 局 / 53 胜 → 场次 57 + 默契 25 = 82，A.4 #6 例子）
+
+
+def aff(games, wins, wr_me=WR_ME):
+    """E.5 亲和度（Amendment 7 / gate P1）：两部分各自 half-up 取整，总分 = 两部分之和。夹具独立实现，不 import 代码。"""
+    import math
+    g = math.floor(60 * (1 - math.exp(-games / 30)) + 0.5)
+    syn = 20 if games < 5 else math.floor(40 * min(1.0, max(0.0, 0.5 + 2.5 * (wins / games - wr_me))) + 0.5)
+    return g + syn, {"games": g, "synergy": syn}
+
+
+def fr(games, wins):
+    """party_view.members[].friend：{games, wins, affinity}。"""
+    return {"games": games, "wins": wins, "affinity": aff(games, wins)[0]}
 
 # ---------------------------------------------------------------- 外壳
 
@@ -71,8 +85,8 @@ def stranger(name="路人甲", role="TOP"):
 
 def members_full():
     return [member(P_ME, me=True, fame={"id": "hf_shears", "state": "active"}),
-            member(P_SONA, friend={"games": 86, "wins": 53, "affinity": 82}, fame={"id": "hf_shears", "state": "contested"}),
-            member(P_JINX, friend={"games": 41, "wins": 22, "affinity": 64}, fame={"id": "hf_velvet", "state": "active"}),
+            member(P_SONA, friend=fr(86, 53), fame={"id": "hf_shears", "state": "contested"}),
+            member(P_JINX, friend=fr(41, 22), fame={"id": "hf_velvet", "state": "active"}),
             member(P_MU, version="2.0.1", old=True),
             stranger()]
 
@@ -169,7 +183,7 @@ def duel_view(state, result=None, rematch=False, holder=None, cost=60):
 def party_view_states():
     open_markets = [market_view(m, s) for m, s in STAKES.items()]
     me_only = [member(P_ME, me=True)]
-    lit = [member(P_ME, me=True), member(P_SONA, friend={"games": 86, "wins": 53, "affinity": 82}),
+    lit = [member(P_ME, me=True), member(P_SONA, friend=fr(86, 53)),
            member(P_MU, version="2.0.1", old=True), stranger()]
     no_relay_members = [member(P_ME, me=True)] + [dict(stranger(nm(p), PEOPLE[p]["role"]), level=PEOPLE[p]["level"],
                                                        tag=PEOPLE[p]["tag"]) for p in (P_SONA, P_JINX)]
@@ -217,7 +231,7 @@ def party_view_states():
         "duel_void": party_view("EndOfGame", bt=bets("settled", markets=open_markets), last=last_block(),
                                 duels=[duel_view("void")]),
         "long_names": party_view(mem=[dict(member(P_ME, me=True), name=LONG20),
-                                      dict(member(P_SONA, friend={"games": 3, "wins": 1, "affinity": 14}), name=LONG60),
+                                      dict(member(P_SONA, friend=fr(3, 1)), name=LONG60),
                                       stranger(LONG20)]),
     }
 
@@ -252,16 +266,17 @@ def coins(balance=1240, earned=(10, 0, 6, 16, 12), ln=None, log=None):
 
 # ---------------------------------------------------------------- friends
 
-def friend_row(pid, online, games, wins, aff, parts, role, pt, last_t, ver="2.0.2"):
+def friend_row(pid, online, games, wins, role, pt, last_t, ver="2.0.2"):
     p = PEOPLE[pid]
+    total, parts = aff(games, wins)
     return {"pid": pid, "name": p["name"], "tag": p["tag"], "online": online, "games": games, "wins": wins,
-            "wr": round(wins / games, 3) if games else 0, "affinity": aff, "aff_parts": parts, "main_role": role,
+            "wr": round(wins / games, 3) if games else 0, "affinity": total, "aff_parts": parts, "main_role": role,
             "party_titles": pt, "last_t": last_t, "ver": ver}
 
 
-FRIENDS = [friend_row(P_SONA, True, 86, 53, 82, {"games": 56, "synergy": 26}, "UTILITY", 23, T0),
-           friend_row(P_JINX, True, 41, 22, 64, {"games": 44, "synergy": 20}, "BOTTOM", 9, T0 - 86400),
-           friend_row(P_MU, False, 4, 1, 26, {"games": 6, "synergy": 20}, "", 0, T0 - 3 * 86400, "2.0.1")]
+FRIENDS = [friend_row(P_SONA, True, 86, 53, "UTILITY", 23, T0),
+           friend_row(P_JINX, True, 41, 22, "BOTTOM", 9, T0 - 86400),
+           friend_row(P_MU, False, 4, 1, "", 0, T0 - 3 * 86400, "2.0.1")]
 
 
 def profile(pid):
@@ -275,8 +290,8 @@ def profile(pid):
 
 
 def duo(games=86, wins=53, recent=True):
-    return {"games": games, "wins": wins, "wr": round(wins / games, 3) if games else 0, "affinity": 82,
-            "aff_parts": {"games": 56, "synergy": 26}, "roles_me": {"MIDDLE": 40, "TOP": 6}, "roles_them": {"UTILITY": 70},
+    return {"games": games, "wins": wins, "wr": round(wins / games, 3) if games else 0, "affinity": aff(games, wins)[0],
+            "aff_parts": aff(games, wins)[1], "roles_me": {"MIDDLE": 40, "TOP": 6}, "roles_them": {"UTILITY": 70},
             "modes": {"CLASSIC": 36, "ARAM": 50}, "party_titles": ["comeback", "stomp"],
             "bet_net": 120, "bet_won": 300, "bet_lost": 180, "bet_today": {"won": 30, "lost": 0},
             "recent": [{"game": int(ROUND), "t": T0, "win": True, "mode": "CLASSIC",
@@ -545,8 +560,8 @@ def debrief(variant="full5"):
         n_ach = {"ach12": 14, "ach0": 0}.get(variant, {P_SONA: 2, P_JINX: 12, P_MU: 1}[pid])
         d = None
         if pid in (P_SONA, P_JINX):
-            d = {"before": {"games": 85, "wins": 52, "wr": 0.612, "affinity": 81, "streak": 2},
-                 "after": {"games": 86, "wins": 53, "wr": 0.616, "affinity": 82, "streak": 3}}
+            d = {"before": {"games": 85, "wins": 52, "wr": 0.612, "affinity": aff(85, 52)[0], "streak": 2},
+                 "after": {"games": 86, "wins": 53, "wr": 0.616, "affinity": aff(86, 53)[0], "streak": 3}}
         fame = {"before": {"id": "hf_shears", "state": "contested"}, "after": {"id": "hf_shears", "state": "lost", "hold": False}} \
             if pid == P_SONA and state == "ok" else None
         net = 0 if no_bets else coin["delta"] if coin else 0

@@ -217,20 +217,27 @@ def migrate_ach_ids(ach: dict, champ_cids: dict) -> tuple[dict, int]:
     """2.0.1 的 `<基础 id>@<英雄名>` → `<基础 id>@<cid>`（B.14.0 / B.14.1，v6 m1）。
 
     champ_cids：{英雄名: cid}（来自 st["champ"][name]["cid"]）。找不到 cid 的保留原样；值（got / first）不变。
-    已是 @数字 的不动；迁移后撞上已有 @cid 键时保留更早解锁的那条。返回 (新字典, 迁移条数)。"""
-    out: dict = {}
+    已是 @数字 的不动。迁移后撞键时保留 `t` 更小（更早解锁）的那条；`t` 相同时保留原来就是 @cid 的那条
+    （gate P1 条件 3：结果与输入顺序无关）。返回 (新字典, 迁移条数)。"""
+    best: dict = {}            # 新键 -> (t, 0=原本就是 @cid / 1=迁移来的, 原键, 值)
     moved = 0
+
+    def _t(v) -> float:
+        try:
+            return float((v or {}).get("t", 0) or 0)
+        except (TypeError, ValueError, AttributeError):
+            return 0.0
+
     for key, val in (ach or {}).items():
+        nk, origin = key, 0
         base, sep, who = key.partition("@")
         if sep and who and not who.isdigit():
             cid = int((champ_cids or {}).get(who) or 0)
             if cid > 0:
-                nk = f"{base}@{cid}"
-                old = out.get(nk)
-                if old is None or (val or {}).get("t", 0) < (old or {}).get("t", 0):
-                    out[nk] = val
+                nk, origin = f"{base}@{cid}", 1
                 moved += 1
-                continue
-        if key not in out:
-            out[key] = val
-    return out, moved
+        cand = (_t(val), origin, key, val)
+        old = best.get(nk)
+        if old is None or cand[:3] < old[:3]:
+            best[nk] = cand
+    return {k: v[3] for k, v in best.items()}, moved

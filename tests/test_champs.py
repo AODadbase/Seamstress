@@ -131,5 +131,20 @@ def test_migrate_at_name_to_cid():
     assert out2 == {"champ_games@266": {"t": 5}}
 
 
+@pytest.mark.parametrize("items,want", [
+    # 撞键时保留 t 更小的那条：两种输入顺序结果相同（gate P1 条件 3）
+    ([("champ_games@Aatrox", {"t": 50}), ("champ_games@266", {"t": 5})], {"t": 5}),
+    ([("champ_games@266", {"t": 5}), ("champ_games@Aatrox", {"t": 50})], {"t": 5}),
+    ([("champ_games@Aatrox", {"t": 5}), ("champ_games@266", {"t": 50})], {"t": 5}),
+    ([("champ_games@266", {"t": 50}), ("champ_games@Aatrox", {"t": 5})], {"t": 5}),
+    # t 相同时保留原来就是 @cid 的那条
+    ([("champ_games@Aatrox", {"t": 7, "src": "name"}), ("champ_games@266", {"t": 7, "src": "cid"})], {"t": 7, "src": "cid"}),
+    ([("champ_games@266", {"t": 7, "src": "cid"}), ("champ_games@Aatrox", {"t": 7, "src": "name"})], {"t": 7, "src": "cid"}),
+])
+def test_migrate_collision_order_independent(items, want):
+    out, moved = champs.migrate_ach_ids(dict(items), {"Aatrox": 266})
+    assert out == {"champ_games@266": want} and moved == 1
+
+
 def test_champ_counters_15():
     assert len(champs.CHAMP_COUNTERS) == 15 and len(set(champs.CHAMP_COUNTERS)) == 15

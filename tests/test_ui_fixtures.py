@@ -310,3 +310,39 @@ def test_fixture_player_order_matches_d3():
             n = len(flat(d["game"]))
             for ev in th:
                 assert all(-1 <= i < n for i in [ev[3], ev[5]] + ev[4]), (st, ev)
+
+
+def _walk(o):
+    if isinstance(o, dict):
+        yield o
+        for v in o.values():
+            yield from _walk(v)
+    elif isinstance(o, list):
+        for v in o:
+            yield from _walk(v)
+
+
+def test_affinity_fixtures_match_e5():
+    # gate P1 条件 2（E.5 Amendment 7）：带 aff_parts 的行：场次分 = floor(60(1−e^(−g/30)) + 0.5)，
+    # g < 5 时默契分 == 20，两部分之和 == affinity。只有 affinity 的 friend / duo 也必须落在同一公式的可能范围内。
+    import math
+    with_parts = only_total = 0
+    for f in FILES:
+        for d in _walk(load(f)):
+            if "affinity" not in d or "games" not in d:
+                continue
+            g = d["games"]
+            gp = math.floor(60 * (1 - math.exp(-g / 30)) + 0.5)
+            if "aff_parts" in d:
+                with_parts += 1
+                p = d["aff_parts"]
+                assert p["games"] == gp, f
+                if g < 5:
+                    assert p["synergy"] == 20, f
+                assert 0 <= p["synergy"] <= 40 and p["games"] + p["synergy"] == d["affinity"], f
+            else:
+                only_total += 1
+                if g < 5:
+                    assert d["affinity"] == gp + 20, f
+                assert gp <= d["affinity"] <= gp + 40, f
+    assert with_parts >= 6 and only_total >= 10

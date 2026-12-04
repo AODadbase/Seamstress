@@ -15,6 +15,7 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from . import coins as coins_mod
 from . import config as config_mod
 from . import library as library_mod
 from . import netease
@@ -57,7 +58,7 @@ def envelope(fn, *args, **kw) -> dict:
     其他异常 → {ok:false,error:str(e)}。"""
     try:
         return {"ok": True, "data": fn(*args, **kw)}
-    except ApiError as e:
+    except (ApiError, coins_mod.CoinError) as e:      # coins.CoinError 与 ApiError 同形（P2）
         out = {"ok": False, "error": e.code}
         if e.extra:
             out["extra"] = e.extra

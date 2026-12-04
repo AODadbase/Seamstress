@@ -50,10 +50,10 @@
    "games": 4,
    "wins": 1,
    "wr": 0.25,
-   "affinity": 82,
+   "affinity": 27,
    "aff_parts": {
-    "games": 56,
-    "synergy": 26
+    "games": 7,
+    "synergy": 20
    },
    "roles_me": {
     "MIDDLE": 40,

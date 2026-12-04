@@ -34,6 +34,56 @@ def test_affinity_formula():
     assert friends.affinity(1000, 1000, 0.0) == (100, {"games": 60, "synergy": 40})   # clamp 上限，封顶 100
 
 
+def test_affinity_parts_sum_to_total():
+    # Amendment 7 / gate P1 条件 1：总分 = 两个取整后的部分之和；5–200 局 × 全部胜场
+    assert friends.affinity(7, 4, 0.5) == (39, {"games": 12, "synergy": 27})     # 旧实现给 40，部分和是 39
+    for g in range(5, 201):
+        for w in range(g + 1):
+            for wr_me in (0.0, 0.37, 0.5, 0.61, 1.0):
+                total, parts = friends.affinity(g, w, wr_me)
+                assert parts["games"] + parts["synergy"] == total and 0 <= total <= 100
+
+
+def test_reads_are_safe_during_concurrent_writes(tmp_path):
+    # gate P1 条件 4：读接口在锁内拷贝；并发写的同时读不能抛异常
+    import threading
+    fr = friends.Friends(str(tmp_path / "friends.json"))
+    fr._save = lambda: None                     # 只测内存并发，不测磁盘
+    errors, stop = [], threading.Event()
+
+    def writer():
+        i = 0
+        try:
+            while not stop.is_set():
+                i += 1
+                with fr.lock:                  # 字典大小保持在 ~40 以内，反复增删
+                    fr.data["friends"][f"p{i % 40:015d}"] = friends._new_friend()
+                    fr.data["friends"].pop(f"p{(i + 20) % 40:015d}", None)
+                time.sleep(0)
+        except Exception as e:                 # pragma: no cover
+            errors.append(e)
+
+    def reader():
+        try:
+            for _ in range(200):
+                fr.list_view()
+                fr.profile_view("p000000000000001")
+                fr.get("p000000000000002")
+        except Exception as e:
+            errors.append(e)
+
+    w = threading.Thread(target=writer)
+    rs = [threading.Thread(target=reader) for _ in range(3)]
+    w.start()
+    for r in rs:
+        r.start()
+    for r in rs:
+        r.join()
+    stop.set()
+    w.join()
+    assert errors == []
+
+
 def _game(gid, win=True, mode="CLASSIC", party=("pu-sona", "pu-jinx"), pos=True):
     e = eog(game_id=gid, win=win, mode=mode)
     if pos:

@@ -45,7 +45,8 @@ def affinity(games: int, wins: int, wr_me: float) -> tuple[int, dict]:
     """E.5 亲和度（0–100）= 场次分 + 默契分；返回 (总分, {"games": 场次分, "synergy": 默契分})。
 
     场次分 = 60 × (1 − e^(−games/30))；默契分 = 40 × clamp(0.5 + 2.5 × (wr_duo − wr_me), 0, 1)，games < 5 时固定 20。
-    总分对两部分之和四舍五入；分项各自四舍五入给 tooltip（例 86 局 → 56.6 + 30 = 87，显示"场次 57 + 默契 30"）。"""
+    Amendment 7 / gate P1：两部分各自四舍五入（half-up），总分 = 两个取整后的部分之和，
+    所以 tooltip 两数相加永远等于总分（例 86 局 → 56.6 → 57 + 30 = 87）。"""
     games = max(0, int(games or 0))
     g = 60 * (1 - math.exp(-games / 30))
     if games < 5:
@@ -53,8 +54,8 @@ def affinity(games: int, wins: int, wr_me: float) -> tuple[int, dict]:
     else:
         wr_duo = (wins or 0) / games
         syn = 40 * min(1.0, max(0.0, 0.5 + 2.5 * (wr_duo - float(wr_me or 0))))
-    total = int(math.floor(g + syn + 0.5))
-    return max(0, min(100, total)), {"games": int(math.floor(g + 0.5)), "synergy": int(math.floor(syn + 0.5))}
+    gi, si = int(math.floor(g + 0.5)), int(math.floor(syn + 0.5))
+    return gi + si, {"games": gi, "synergy": si}
 
 
 def main_role(roles: dict) -> str:
@@ -136,8 +137,14 @@ class Friends:
         return me
 
     def get(self, fpid: str) -> dict | None:
-        f = self.data["friends"].get(fpid)
-        return copy.deepcopy(f) if f else None
+        with self.lock:
+            f = self.data["friends"].get(fpid)
+            return copy.deepcopy(f) if f else None
+
+    def _snapshot(self) -> dict:
+        """在锁内深拷贝 friends（读接口用，避免 API 线程读时赛后线程在写；gate P1 条件 4）。"""
+        with self.lock:
+            return copy.deepcopy(self.data["friends"])
 
     # ---- 对局后 ----
     def record_game(self, rep, peers, wr_me: float = 0.5, t: float | None = None, ver: dict | None = None) -> list[str]:
@@ -226,7 +233,7 @@ class Friends:
     def list_view(self, online=(), wr_me: float = 0.5) -> dict:
         online = set(online or ())
         rows = []
-        for fp, f in self.data["friends"].items():
+        for fp, f in self._snapshot().items():
             d = f["duo"]
             aff, parts = affinity(d["games"], d["wins"], wr_me)
             rows.append({"pid": fp, "name": f["name"], "tag": f["tag"], "online": fp in online,
@@ -238,7 +245,7 @@ class Friends:
 
     def profile_view(self, fpid: str, online=(), wr_me: float = 0.5, day: str | None = None) -> dict | None:
         """好友资料抽屉；不认识的 pid 返回 None（app 抛 ApiError("unknown")）。离线时 profile 是缓存，看 cached_t。"""
-        f = self.data["friends"].get(fpid)
+        f = self.get(fpid)
         if not f:
             return None
         d = f["duo"]

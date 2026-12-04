@@ -12,8 +12,8 @@
     "wr": 0.616,
     "affinity": 82,
     "aff_parts": {
-     "games": 56,
-     "synergy": 26
+     "games": 57,
+     "synergy": 25
     },
     "main_role": "UTILITY",
     "party_titles": 23,
@@ -28,10 +28,10 @@
     "games": 41,
     "wins": 22,
     "wr": 0.537,
-    "affinity": 64,
+    "affinity": 62,
     "aff_parts": {
-     "games": 44,
-     "synergy": 20
+     "games": 45,
+     "synergy": 17
     },
     "main_role": "BOTTOM",
     "party_titles": 9,
@@ -46,9 +46,9 @@
     "games": 4,
     "wins": 1,
     "wr": 0.25,
-    "affinity": 26,
+    "affinity": 27,
     "aff_parts": {
-     "games": 6,
+     "games": 7,
      "synergy": 20
     },
     "main_role": "",
