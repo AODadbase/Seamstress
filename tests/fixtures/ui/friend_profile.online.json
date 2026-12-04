@@ -1,0 +1,104 @@
+{
+ "ok": true,
+ "data": {
+  "pid": "5b0a7e11c2d3f405",
+  "name": "Sona酱",
+  "tag": "0001",
+  "online": true,
+  "cached_t": 1733300000,
+  "profile": {
+   "type": "profile",
+   "pid": "5b0a7e11c2d3f405",
+   "name": "Sona酱",
+   "tag": "0001",
+   "ver": "2.0.2",
+   "level": 88,
+   "games": 540,
+   "wins": 290,
+   "main_role": "UTILITY",
+   "roles": {
+    "UTILITY": 300
+   },
+   "top_champs": [
+    {
+     "cid": 37,
+     "name": "娑娜",
+     "games": 120,
+     "wins": 70
+    },
+    {
+     "cid": 117,
+     "name": "璐璐",
+     "games": 60,
+     "wins": 31
+    }
+   ],
+   "ach_found": 180,
+   "ach_total": 1617,
+   "titles_found": 61,
+   "showcase": [
+    "pentas_10",
+    "sp_hexagon",
+    "streak_10",
+    "fr_games_100",
+    "coin_both_1",
+    "champ_pentas@887"
+   ],
+   "t": 1733299400
+  },
+  "duo": {
+   "games": 86,
+   "wins": 53,
+   "wr": 0.616,
+   "affinity": 82,
+   "aff_parts": {
+    "games": 56,
+    "synergy": 26
+   },
+   "roles_me": {
+    "MIDDLE": 40,
+    "TOP": 6
+   },
+   "roles_them": {
+    "UTILITY": 70
+   },
+   "modes": {
+    "CLASSIC": 36,
+    "ARAM": 50
+   },
+   "party_titles": [
+    "comeback",
+    "stomp"
+   ],
+   "bet_net": 120,
+   "bet_won": 300,
+   "bet_lost": 180,
+   "bet_today": {
+    "won": 30,
+    "lost": 0
+   },
+   "recent": [
+    {
+     "game": 7302948811,
+     "t": 1733300000,
+     "win": true,
+     "mode": "CLASSIC",
+     "me": {
+      "champion": "格温",
+      "cid": 887,
+      "k": 12,
+      "d": 2,
+      "a": 20
+     },
+     "them": {
+      "champion": "娑娜",
+      "cid": 37,
+      "k": 1,
+      "d": 5,
+      "a": 27
+     }
+    }
+   ]
+  }
+ }
+}

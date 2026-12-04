@@ -1,0 +1,218 @@
+{
+ "ok": true,
+ "data": {
+  "titles": [
+   {
+    "id": "carry",
+    "icon": "",
+    "zh": "输出机器",
+    "en": "Damage Machine",
+    "dzh": "",
+    "den": "",
+    "count": 0
+   },
+   {
+    "id": "tank",
+    "icon": "",
+    "zh": "人肉沙包",
+    "en": "Meat Shield",
+    "dzh": "",
+    "den": "",
+    "count": 0
+   },
+   {
+    "id": "healer",
+    "icon": "",
+    "zh": "奶妈",
+    "en": "Healer",
+    "dzh": "",
+    "den": "",
+    "count": 0
+   },
+   {
+    "id": "slayer",
+    "icon": "",
+    "zh": "屠夫",
+    "en": "Slayer",
+    "dzh": "",
+    "den": "",
+    "count": 0
+   },
+   {
+    "id": "helper",
+    "icon": "",
+    "zh": "僚机",
+    "en": "Wingman",
+    "dzh": "",
+    "den": "",
+    "count": 0
+   },
+   {
+    "id": "rich",
+    "icon": "",
+    "zh": "富翁",
+    "en": "Moneybags",
+    "dzh": "",
+    "den": "",
+    "count": 0
+   },
+   {
+    "id": "cc",
+    "icon": "",
+    "zh": "控制狂",
+    "en": "Control Freak",
+    "dzh": "",
+    "den": "",
+    "count": 0
+   },
+   {
+    "id": "wrecker",
+    "icon": "",
+    "zh": "拆迁队",
+    "en": "Wrecker",
+    "dzh": "",
+    "den": "",
+    "count": 0
+   },
+   {
+    "id": "eyes",
+    "icon": "",
+    "zh": "千里眼",
+    "en": "All-Seeing",
+    "dzh": "",
+    "den": "",
+    "count": 0
+   },
+   {
+    "id": "farmer",
+    "icon": "",
+    "zh": "农场主",
+    "en": "Farmer",
+    "dzh": "",
+    "den": "",
+    "count": 0
+   },
+   {
+    "id": "jungle",
+    "icon": "",
+    "zh": "野区之王",
+    "en": "Jungle King",
+    "dzh": "",
+    "den": "",
+    "count": 0
+   },
+   {
+    "id": "shield",
+    "icon": "",
+    "zh": "护盾",
+    "en": "Shield",
+    "dzh": "",
+    "den": "",
+    "count": 0
+   },
+   {
+    "id": "crit",
+    "icon": "",
+    "zh": "暴击",
+    "en": "Crit",
+    "dzh": "",
+    "den": "",
+    "count": 0
+   },
+   {
+    "id": "spammer",
+    "icon": "",
+    "zh": "技能狂",
+    "en": "Spammer",
+    "dzh": "",
+    "den": "",
+    "count": 0
+   },
+   {
+    "id": "survivor",
+    "icon": "",
+    "zh": "不死鸟",
+    "en": "Survivor",
+    "dzh": "",
+    "den": "",
+    "count": 0
+   },
+   {
+    "id": "courier",
+    "icon": "",
+    "zh": "快递",
+    "en": "Courier",
+    "dzh": "",
+    "den": "",
+    "count": 0
+   },
+   {
+    "id": "spectator",
+    "icon": "",
+    "zh": "观众",
+    "en": "Spectator",
+    "dzh": "",
+    "den": "",
+    "count": 0
+   },
+   {
+    "id": "vibes",
+    "icon": "",
+    "zh": "气氛组",
+    "en": "Vibes",
+    "dzh": "",
+    "den": "",
+    "count": 0
+   }
+  ],
+  "hidden": [],
+  "hidden_found": 0,
+  "party": [],
+  "players": [],
+  "recent": [],
+  "ach": {
+   "kinds": [
+    {
+     "id": "personal",
+     "found": 0,
+     "total": 438
+    },
+    {
+     "id": "team",
+     "found": 0,
+     "total": 1156
+    },
+    {
+     "id": "champion",
+     "found": 0,
+     "total": 23
+    }
+   ],
+   "hidden_found": 0,
+   "tiers": {
+    "silver": {
+     "found": 0,
+     "total": 800
+    },
+    "gold": {
+     "found": 0,
+     "total": 500
+    },
+    "prism": {
+     "found": 0,
+     "total": 317
+    }
+   },
+   "cats": [
+    {
+     "id": "a_kill",
+     "kind": "personal",
+     "zh": "击杀",
+     "en": "Kills",
+     "found": 0,
+     "total": 61
+    }
+   ]
+  }
+ }
+}

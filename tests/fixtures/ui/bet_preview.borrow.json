@@ -1,0 +1,26 @@
+{
+ "ok": true,
+ "data": {
+  "stake": 60,
+  "gross_if_right": 90,
+  "fee_if_right": 4,
+  "win_if_right": 86,
+  "net_if_right": 86,
+  "delta": 10,
+  "lose_max": 60,
+  "borrow": 40,
+  "loan_room": 420,
+  "from": [
+   {
+    "pid": "5b0a7e11c2d3f405",
+    "name": "Sona酱",
+    "amount": 30
+   },
+   {
+    "pid": "9c8d7e6f5a4b3c21",
+    "name": "金克斯大王",
+    "amount": 60
+   }
+  ]
+ }
+}

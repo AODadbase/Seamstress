@@ -1,0 +1,87 @@
+{
+ "ok": true,
+ "data": {
+  "balance": 1200,
+  "day": "2026-12-04",
+  "reset_hour": 7,
+  "rules": [
+   {
+    "id": "launch",
+    "amount": 10,
+    "cap": 10,
+    "earned": 10
+   },
+   {
+    "id": "tarot",
+    "amount": 5,
+    "cap": 5,
+    "earned": 0
+   },
+   {
+    "id": "music",
+    "amount": 2,
+    "per_min": 10,
+    "cap": 10,
+    "earned": 0
+   },
+   {
+    "id": "party_game",
+    "amount": 8,
+    "cap": 40,
+    "earned": 0
+   },
+   {
+    "id": "unlock",
+    "amounts": {
+     "personal": {
+      "silver": 2,
+      "gold": 6,
+      "prism": 30
+     },
+     "team": {
+      "silver": 1,
+      "gold": 4,
+      "prism": 20
+     },
+     "champion": {
+      "silver": 0,
+      "gold": 2,
+      "prism": 12
+     },
+     "hidden": {
+      "silver": 5,
+      "gold": 15,
+      "prism": 60
+     },
+     "flagship": 100
+    },
+    "earned": 0
+   }
+  ],
+  "loan": {
+   "limit": 620,
+   "debt": 0,
+   "principal": 0,
+   "interest": 0,
+   "interest_cap": 0,
+   "rate": 0.1,
+   "next_charge_t": 0,
+   "pending": null,
+   "parts": {
+    "base": 200,
+    "titles": 180,
+    "achievements": 240
+   }
+  },
+  "log": [
+   {
+    "t": 1733300000,
+    "kind": "start",
+    "amount": 1200,
+    "bal": 1200,
+    "zh": "开张礼",
+    "en": "Welcome gift"
+   }
+  ]
+ }
+}

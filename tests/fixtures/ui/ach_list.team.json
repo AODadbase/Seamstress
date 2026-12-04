@@ -1,0 +1,48 @@
+{
+ "ok": true,
+ "data": {
+  "total": 1156,
+  "offset": 0,
+  "items": [
+   {
+    "id": "fr_games_100",
+    "family": "fr_games",
+    "kind": "team",
+    "cat": "a_friend",
+    "rarity": "gold",
+    "tier": 2,
+    "tiers": 4,
+    "zh": "百局之交",
+    "en": "Hundred-Game Friends",
+    "dzh": "和同一个好友开黑 100 局",
+    "den": "100 games with one friend",
+    "have": 86,
+    "need": 100,
+    "got": false,
+    "t": 0,
+    "hidden": false,
+    "special": false,
+    "reward": 4,
+    "cid": 0,
+    "ladder": []
+   }
+  ],
+  "facets": {
+   "cat": {
+    "a_kill": 61,
+    "a_team": 40,
+    "a_special": 9
+   },
+   "rarity": {
+    "silver": 200,
+    "gold": 90,
+    "prism": 22
+   },
+   "status": {
+    "got": 180,
+    "progress": 120,
+    "locked": 12
+   }
+  }
+ }
+}

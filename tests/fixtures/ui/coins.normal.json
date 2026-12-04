@@ -1,0 +1,111 @@
+{
+ "ok": true,
+ "data": {
+  "balance": 1240,
+  "day": "2026-12-04",
+  "reset_hour": 7,
+  "rules": [
+   {
+    "id": "launch",
+    "amount": 10,
+    "cap": 10,
+    "earned": 10
+   },
+   {
+    "id": "tarot",
+    "amount": 5,
+    "cap": 5,
+    "earned": 0
+   },
+   {
+    "id": "music",
+    "amount": 2,
+    "per_min": 10,
+    "cap": 10,
+    "earned": 6
+   },
+   {
+    "id": "party_game",
+    "amount": 8,
+    "cap": 40,
+    "earned": 16
+   },
+   {
+    "id": "unlock",
+    "amounts": {
+     "personal": {
+      "silver": 2,
+      "gold": 6,
+      "prism": 30
+     },
+     "team": {
+      "silver": 1,
+      "gold": 4,
+      "prism": 20
+     },
+     "champion": {
+      "silver": 0,
+      "gold": 2,
+      "prism": 12
+     },
+     "hidden": {
+      "silver": 5,
+      "gold": 15,
+      "prism": 60
+     },
+     "flagship": 100
+    },
+    "earned": 12
+   }
+  ],
+  "loan": {
+   "limit": 620,
+   "debt": 0,
+   "principal": 0,
+   "interest": 0,
+   "interest_cap": 0,
+   "rate": 0.1,
+   "next_charge_t": 0,
+   "pending": null,
+   "parts": {
+    "base": 200,
+    "titles": 180,
+    "achievements": 240
+   }
+  },
+  "log": [
+   {
+    "t": 1733300000,
+    "kind": "bet_settle",
+    "amount": 80,
+    "bal": 1240,
+    "zh": "输出最高压中",
+    "en": "Top damage bet won"
+   },
+   {
+    "t": 1733300000,
+    "kind": "bet_fee",
+    "amount": -4,
+    "bal": 1236,
+    "zh": "压注手续费",
+    "en": "Bet fee"
+   },
+   {
+    "t": 1733296400,
+    "kind": "launch",
+    "amount": 10,
+    "bal": 1160,
+    "zh": "今日开张",
+    "en": "Daily launch"
+   },
+   {
+    "t": 1733292800,
+    "kind": "unlock",
+    "amount": 12,
+    "bal": 1150,
+    "zh": "解锁 3 个成就",
+    "en": "3 achievements unlocked"
+   }
+  ]
+ }
+}

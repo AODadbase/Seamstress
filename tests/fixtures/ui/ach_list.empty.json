@@ -1,0 +1,21 @@
+{
+ "ok": true,
+ "data": {
+  "total": 0,
+  "offset": 0,
+  "items": [],
+  "facets": {
+   "cat": {},
+   "rarity": {
+    "silver": 0,
+    "gold": 0,
+    "prism": 0
+   },
+   "status": {
+    "got": 0,
+    "progress": 0,
+    "locked": 0
+   }
+  }
+ }
+}

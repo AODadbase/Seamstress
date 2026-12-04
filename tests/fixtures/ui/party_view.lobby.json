@@ -1,0 +1,87 @@
+{
+ "ok": true,
+ "data": {
+  "relay": {
+   "configured": true,
+   "connected": true,
+   "proto": 2,
+   "error": "",
+   "sync": false
+  },
+  "phase": "Lobby",
+  "me_pid": "a1b2c3d4e5f60718",
+  "board_rev": 5,
+  "members": [
+   {
+    "pid": "a1b2c3d4e5f60718",
+    "name": "George",
+    "tag": "CN1",
+    "level": 212,
+    "role": "MIDDLE",
+    "me": true,
+    "seamstress": true,
+    "version": "2.0.2",
+    "old": false,
+    "friend": null,
+    "fame": null
+   },
+   {
+    "pid": "5b0a7e11c2d3f405",
+    "name": "Sona酱",
+    "tag": "0001",
+    "level": 88,
+    "role": "UTILITY",
+    "me": false,
+    "seamstress": true,
+    "version": "2.0.2",
+    "old": false,
+    "friend": {
+     "games": 86,
+     "wins": 53,
+     "affinity": 82
+    },
+    "fame": null
+   },
+   {
+    "pid": "0f1e2d3c4b5a6978",
+    "name": "阿木",
+    "tag": "MU",
+    "level": 57,
+    "role": "JUNGLE",
+    "me": false,
+    "seamstress": true,
+    "version": "2.0.1",
+    "old": true,
+    "friend": null,
+    "fame": null
+   },
+   {
+    "pid": "",
+    "name": "路人甲",
+    "tag": "",
+    "level": 0,
+    "role": "TOP",
+    "me": false,
+    "seamstress": false,
+    "version": "",
+    "old": false,
+    "friend": null,
+    "fame": null
+   }
+  ],
+  "bets": {
+   "state": "closed",
+   "reason": "",
+   "round": "",
+   "timer": null,
+   "max_stake": 300,
+   "min_stake": 10,
+   "loan_room": 420,
+   "markets": []
+  },
+  "last": null,
+  "balance": 1240,
+  "duels": [],
+  "fame_day": "2026-12-04"
+ }
+}

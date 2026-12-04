@@ -1,0 +1,21 @@
+{
+ "ok": true,
+ "data": {
+  "balance": 868,
+  "loan": {
+   "limit": 620,
+   "debt": 0,
+   "principal": 0,
+   "interest": 0,
+   "interest_cap": 0,
+   "rate": 0.1,
+   "next_charge_t": 0,
+   "pending": null,
+   "parts": {
+    "base": 200,
+    "titles": 180,
+    "achievements": 240
+   }
+  }
+ }
+}

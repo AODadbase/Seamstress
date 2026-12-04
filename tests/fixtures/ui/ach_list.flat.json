@@ -1,0 +1,110 @@
+{
+ "ok": true,
+ "data": {
+  "total": 438,
+  "offset": 0,
+  "items": [
+   {
+    "id": "kills_1000",
+    "family": "kills",
+    "kind": "personal",
+    "cat": "a_kill",
+    "rarity": "gold",
+    "tier": 3,
+    "tiers": 7,
+    "zh": "千人斩",
+    "en": "A Thousand Cuts",
+    "dzh": "击杀 1,000 名英雄",
+    "den": "Kill 1,000 champions",
+    "have": 812,
+    "need": 1000,
+    "got": false,
+    "t": 0,
+    "hidden": false,
+    "special": false,
+    "reward": 6,
+    "cid": 0
+   },
+   {
+    "id": "pentas_10",
+    "family": "pentas",
+    "kind": "personal",
+    "cat": "a_kill",
+    "rarity": "prism",
+    "tier": 4,
+    "tiers": 5,
+    "zh": "五杀十连",
+    "en": "Ten Pentas",
+    "dzh": "拿下 10 次五杀",
+    "den": "Get 10 pentakills",
+    "have": 10,
+    "need": 10,
+    "got": true,
+    "t": 1733213600,
+    "hidden": false,
+    "special": false,
+    "reward": 30,
+    "cid": 0
+   },
+   {
+    "id": "hx_needle",
+    "family": "hx_needle",
+    "kind": "personal",
+    "cat": "a_special",
+    "rarity": "gold",
+    "tier": 1,
+    "tiers": 1,
+    "zh": "针尖对麦芒",
+    "en": "Needle Point",
+    "dzh": "对线期单杀同一个对手 3 次",
+    "den": "Solo-kill the same laner 3 times",
+    "have": 1,
+    "need": 1,
+    "got": true,
+    "t": 1733299400,
+    "hidden": true,
+    "special": true,
+    "reward": 15,
+    "cid": 0
+   },
+   {
+    "id": "assists_500",
+    "family": "assists",
+    "kind": "personal",
+    "cat": "a_team",
+    "rarity": "silver",
+    "tier": 2,
+    "tiers": 6,
+    "zh": "穿针引线",
+    "en": "Threading the Needle",
+    "dzh": "累计 500 次助攻",
+    "den": "500 assists",
+    "have": 0,
+    "need": 500,
+    "got": false,
+    "t": 0,
+    "hidden": false,
+    "special": false,
+    "reward": 2,
+    "cid": 0
+   }
+  ],
+  "facets": {
+   "cat": {
+    "a_kill": 61,
+    "a_team": 40,
+    "a_special": 9
+   },
+   "rarity": {
+    "silver": 200,
+    "gold": 90,
+    "prism": 22
+   },
+   "status": {
+    "got": 180,
+    "progress": 120,
+    "locked": 12
+   }
+  }
+ }
+}

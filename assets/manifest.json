@@ -1,0 +1,944 @@
+{
+ "v": 1,
+ "assets": [
+  {
+   "file": "assets/icon-source.jpg",
+   "source_url": "",
+   "author": "unknown",
+   "license": "LicenseRef-User-Supplied-Unknown",
+   "sha256": "0ed7c8decdb36eefbd7c3fa0386de26790561d50ddb71e4bf4c4eec777e69d2d",
+   "modified": false,
+   "c2pa": true,
+   "notes": "supplied by user 2026-12-04; anime-style Gwen portrait, original author unknown; not bundled"
+  },
+  {
+   "file": "assets/icon-1024.png",
+   "source_url": "",
+   "author": "unknown",
+   "license": "LicenseRef-User-Supplied-Unknown",
+   "sha256": "db2a1522bdeee3aa688df4a98c3412a19041cdd7c4e1a494a3b82f17f317968b",
+   "modified": true,
+   "c2pa": true,
+   "notes": "circular crop, 1024px; not bundled",
+   "derived_from": "assets/icon-source.jpg"
+  },
+  {
+   "file": "assets/icon-256.png",
+   "source_url": "",
+   "author": "unknown",
+   "license": "LicenseRef-User-Supplied-Unknown",
+   "sha256": "8656af9a24fa2228d2630190d54bba3164c33cc639bcd4580783720c1862b4ff",
+   "modified": true,
+   "c2pa": true,
+   "notes": "circular crop, 256px; not bundled",
+   "derived_from": "assets/icon-source.jpg"
+  },
+  {
+   "file": "assets/icon-128.png",
+   "source_url": "",
+   "author": "unknown",
+   "license": "LicenseRef-User-Supplied-Unknown",
+   "sha256": "af48fae8c84fa44e6d529d9e7f2ae9332b1e1fb6f51bd9ecee30c4a74858e49b",
+   "modified": true,
+   "c2pa": true,
+   "notes": "circular crop, 128px; not bundled",
+   "derived_from": "assets/icon-source.jpg"
+  },
+  {
+   "file": "assets/Seamstress.ico",
+   "source_url": "",
+   "author": "unknown",
+   "license": "LicenseRef-User-Supplied-Unknown",
+   "sha256": "fe88fa07c5e6fdc32be35b688e0637c3598ac7d4c0da14f92f80405afcb64c62",
+   "modified": true,
+   "c2pa": false,
+   "notes": "Windows app icon (256px); bundled via both specs and seamstress.iss",
+   "derived_from": "assets/icon-source.jpg"
+  },
+  {
+   "file": "assets/Seamstress.icns",
+   "source_url": "",
+   "author": "unknown",
+   "license": "LicenseRef-User-Supplied-Unknown",
+   "sha256": "b7359a162abddfa69b02432aa91465b06ec93e2ea414061fa132510b85b00e13",
+   "modified": true,
+   "c2pa": false,
+   "notes": "macOS app icon (1024px); bundled via Seamstress_mac.spec",
+   "derived_from": "assets/icon-source.jpg"
+  },
+  {
+   "file": "seamstress/ui/logo.png",
+   "source_url": "",
+   "author": "unknown",
+   "license": "LicenseRef-User-Supplied-Unknown",
+   "sha256": "33f01f6ec8d0281af146788586583fcc4068320650f7cdd8678900cf649fdfcc",
+   "modified": true,
+   "c2pa": true,
+   "notes": "top-bar logo (160px); bundled (index.html)",
+   "derived_from": "assets/icon-source.jpg"
+  },
+  {
+   "file": "assets/icon-doll.svg",
+   "source_url": "",
+   "author": "Seamstress",
+   "license": "LicenseRef-Seamstress-Original",
+   "sha256": "df59405c709229be456a7bac83b5cb89c60dc615fb32994ee61702940c080d86",
+   "modified": false,
+   "c2pa": true,
+   "notes": "hand-written vector doll icon (alternate icon); not bundled",
+   "ai_generated": true,
+   "provenance": "c2pa:anthropic-claude"
+  },
+  {
+   "file": "assets/icon-scissors.svg",
+   "source_url": "",
+   "author": "Seamstress",
+   "license": "LicenseRef-Seamstress-Original",
+   "sha256": "1dad54e32b901e4c2c095f2356cf05778d63e87524b2a371fc324728487edcd8",
+   "modified": false,
+   "c2pa": true,
+   "notes": "hand-written vector scissors icon (alternate icon); not bundled",
+   "ai_generated": true,
+   "provenance": "c2pa:anthropic-claude"
+  },
+  {
+   "file": "assets/icon.svg",
+   "source_url": "",
+   "author": "Seamstress",
+   "license": "LicenseRef-Seamstress-Original",
+   "sha256": "787b771aec49238f305700cc39af5bfd23a0baa0033235f7714ef6ddaa8f84ec",
+   "modified": false,
+   "c2pa": true,
+   "notes": "byte-identical to icon-scissors.svg except the C2PA block; not bundled",
+   "ai_generated": true,
+   "provenance": "c2pa:anthropic-claude",
+   "duplicate_of": "assets/icon-scissors.svg"
+  },
+  {
+   "file": "assets/icon-doll-1024.png",
+   "source_url": "",
+   "author": "Seamstress",
+   "license": "LicenseRef-Seamstress-Original",
+   "sha256": "96aef2504585e18b5a6d71bc6f1474390939b04618d85057ca95e5b0d90c5c33",
+   "modified": true,
+   "c2pa": true,
+   "notes": "1024px raster export of the SVG; not bundled",
+   "ai_generated": true,
+   "provenance": "c2pa:anthropic-claude",
+   "derived_from": "assets/icon-doll.svg"
+  },
+  {
+   "file": "assets/icon-scissors-1024.png",
+   "source_url": "",
+   "author": "Seamstress",
+   "license": "LicenseRef-Seamstress-Original",
+   "sha256": "390c240f8e4db1bb746c871301e6687c77a2a5636699681d0ac82aa36648de3b",
+   "modified": true,
+   "c2pa": true,
+   "notes": "1024px raster export of the SVG; not bundled",
+   "ai_generated": true,
+   "provenance": "c2pa:anthropic-claude",
+   "derived_from": "assets/icon-scissors.svg"
+  },
+  {
+   "file": "seamstress/ui/hof_icons.js",
+   "source_url": "https://game-icons.net",
+   "author": "Lorc, Delapouite and contributors",
+   "license": "CC-BY-3.0",
+   "sha256": "9580b16ca3c8ec070907d42c505a1bbdd5e159d03bf7fd9278e032bcdcf93bee",
+   "modified": true,
+   "c2pa": false,
+   "notes": "generated by tools/gen_hof_icons.py from @iconify-json/game-icons"
+  },
+  {
+   "file": "seamstress/ui/tarot/00.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "563a67e033f1620390392a847bcdda998c462e3b1405032aa7d7193df24f60dc",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/01.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "fcd886e0648cd0d84040e10ff84c4e7b3543d5890221657a19b99d40e70aeb8c",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/02.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "bbdfbea7c170cdccee0f009781f5e0a4497aedc06c3b43f76e58dea6e4df4daf",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/03.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "635eac86cba9c95f2a6b9da8996c7635c935f5c0afd3f26307eb67cc123ceffb",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/04.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "8b64418dde5eedd89813dff0be7bce6d604f3eae37fde13f716689165d0c13fe",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/05.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "46c5d4faafdd1937f96fb05fa1ce8e55d96aee7f34b72dde5089ce6fb8ebb749",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/06.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "212989c74327793c14917704487aef5bf39f89ac3e98ed0b9cc2d9e8bc6d646e",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/07.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "abb77e23442898c283a287becd09a336ed524e38b62a9d171f9a8de27893fd28",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/08.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "a6b4dbfc9630fb0c18d29c50479612641170c1229e30a9af848d957b40b61b69",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/09.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "99b7422863c16111a7dbfa2d74d5905cc892cc9b7f3d9f1bec128682acfac4c1",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/10.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "e0afca92e9e929bdf5caf043ef3c3020a33c5b3a16994b1662c23250dcaa2022",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/11.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "685757348d90c6d5501e059b819254ffde6f97ed9f27acd217d3c5aedcc9b3e7",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/12.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "fbbade85d70dbcc53a4d9b3f52c2c8163756a3ce919eea2dc46a32a08aab0b5b",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/13.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "1a2d23b287aff15c87d3e99bd6fda4014930c47e5a5822d60d81968823c1b862",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/14.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "d9ba89800253ab6eb2786692aca011dab734363be33963f532b3f52b55020e67",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/15.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "090cba94198d8702e5ee02668ba3eb62be30b4f3c4e7478f774222df182ab784",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/16.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "e8d16bacaaff213ac1a449e3702ed1729a4657bab0692e4d564fa44b36fe7c02",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/17.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "aa0fdfe8ac238b0ca74c6f48ec5bc405f3fa749b9bf1a03280111f6da9118cc7",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/18.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "d753aa85e5de0757746c58557e5749d84998b4458a6789d0439b33c44d801864",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/19.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "dbfc825527c70b92d893063df503b776ac4939324c31b5ce49ce606f1e7099f2",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/20.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "6a3bfb9ab9ca2433a54b280275ece7138666e233b63ea57bd08edb6f3904634e",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/21.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "22b907c4b6e27c38ed507d56dd5f6ba6bd8d3d93ebd640aee4cbfb3592bd57bc",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/22.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "98c2d93c5573c8f81b9ca0de985f57cf6a5a799cf7406423f737516ae6ff3113",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/23.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "7243c644522bb39b9a159cb9d1b91d332eb0458cb73e1078e2784765e9c73a20",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/24.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "1c885a6e7645d6b3e26ef176bfd7b3848dba70dcf7b8e058b1d20d638134c9b3",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/25.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "c7ba24d84d813a4945d34986f6d077e4acdad837bd6f74e5756b40256fe65a9d",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/26.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "139f24dcf3ed44e203ec1e1bfc4987f68873227b9ef4910b3e0061d99e7e982d",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/27.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "c85d1c2f11538bfe79c0fd0706e3d1a067658d6495a8e097202daba0a5bc62d9",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/28.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "1aafd10e992045a31df3d9e99278b7defa9699c730b9d094349fa81230d2621c",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/29.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "61dc878c5018597b50af6f3a2485b016bf9e1779504144dc22ebf2c8e05d255d",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/30.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "2f32bf949829ee5eaca780a851849aa39a7cbfdb1600dff4a7ec00f368ea2a33",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/31.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "e9b91b0ee3bf7e86829470c94b860123462550b62d7ca1acfb21afc55608b40d",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/32.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "24f3c0d63edfdd36527adbc54b4f3646991ea6099775924a0e958b832dd4cedf",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/33.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "04be287f3aeb4c87065effc8a0273af7b8cbeb4743a3ad001e194784b46d0402",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/34.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "15252aebbf1d42eb1f4b93168ebb7a58f6754860928adfe6438d53b671b31e11",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/35.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "8aeba44a7297d04bd4611a94b4cc60f77f944fe509b14d05f7eb74adbe64d9fc",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/36.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "6b94241d35a35839950a53497525a6c5c6590750728eed7a311c4762d4a798da",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/37.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "ea20d3248304ed326fee1e7b4dc7dc53664bb62bd027f251536f58e7d42f4742",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/38.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "4e4f6c7d8a268f5638ae818ba494d7f951f7463bf32a9db6dbbfe6b4a562a68b",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/39.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "08f7ed78432ad474508dd5c79b9432b8d4c2b4a3525079ceb707b455ccfe6b00",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/40.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "fd52f59427d6e2cadeaf0bfcb65de967ee760a3adebaf290edf3f6b59106b617",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/41.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "b35206272a5456a32e5d68b8448d5c06da5d7065686f2723337e1cee722600f4",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/42.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "30427c9e77c612e46e927bdfacf0eaf9f34afdd195a532d2f74ed71172785885",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/43.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "b67ab38a8faa75bf961157763e222861b371879fadee02f1e0d300e37adaa476",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/44.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "117ac63c1d9739076fdf0b0a69dd45dece687c6c5318a48513ba7d18b9e6a542",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/45.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "bb1ffd8a6fbffcf2a670103b56623268535681e7df937c7e3240fe784bd668da",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/46.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "c751b29b7949c908259be85a35efb0ac0f6d0b8e3973c9f4f424ce660096bce4",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/47.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "bcc2bbb7bc3901dd588ec34708202c20d8b3ea1f449ddd1f2fe8dc2be369af9e",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/48.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "139fe259fbaf1288f776f07aa32a964b7101e5d3e6926adeaf8dcbf3e9c0d8b8",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/49.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "07cba3450dc2f759b52caa6b27ca90877b341687926aac8e57b4ababb2d4ec3c",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/50.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "e3faa646ec3126c0c9aee8d67519846bb48bec726275e3bf265e6e07f5e9d6b4",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/51.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "f91c5d8e35a17f48d39d5681429091ff28cdf876e1ba31858604986b7834ae64",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/52.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "b462f91f5970f5f567e684372dd833469f0eb5ad1c153239d0f9f21396a96b29",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/53.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "76155a32586f5ad73e252202f61c8dfa6d41ea11e529f85f21018798d1db2a79",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/54.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "82f963ce146008ec700fc3ecaf94c63e60f719ad92f132ab6a80dbec88e1405b",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/55.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "e950419347d7d2c1b36a6fb0df8cc7be53951dbb5ad8a736eb5e1eddbed8806f",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/56.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "637e6f114044eb4e11df5af62ccc4d347ba29ab64536be77b5e0d5eb2181ac52",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/57.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "f0e4ee91fca64d7c2286f488d993e760d6861927b14b53c7276814e020f7fc10",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/58.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "bf3dd586b329b3694a3539c8379e6b4d94c0fbe45d9300787749b23424bdd87e",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/59.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "eec3236e5777368ed04d9e5a9a92d1393c39584b7131da0849020351801c265d",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/60.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "29a15e8c867cfb3e084cc90b609c99a6702debc62fbb5af8a982fca71b6cbf2e",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/61.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "876fa08b015909312800da4888d5f20cabc42474d51e079e6d71cf8641feef75",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/62.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "4429ee7a53e2c5ee861a7158c5d126396d3c5d6e6cbd9a373b159df73867122b",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/63.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "72881abc9e4fde982da0a4471c691f80d9497d98b1429f313958b0f70c51c4d2",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/64.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "f0fc07be955d92f932e24623b92d2fc3ea1214868c808c64fa6f4c83e10717b2",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/65.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "4c4a86df5b4284e53ea296d3b15c842cb16f12fddf6ed6e693a89903f9e6df51",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/66.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "9e0c406de5d1f036ef33bb62cbc319c56d5aa05e16e3fc37c5d9c5a5cc307840",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/67.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "93bd3538c38c5e52e18d4f2215441204ef49bb3001495cb8eac8c5d7c1e53b81",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/68.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "0049e949c26c68ce73cb3466d26a944d61c78eca836058a087866a71946e97ae",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/69.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "5c19777eb736ed51215e03125985f675818ec1840bdf1fed2fcfaf10c70d305f",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/70.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "2de9798f58138a527ab70f9786e88853bb5d80bc66faf8c90ac8a82043d0d77b",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/71.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "a560b37246a297a9604d90b3b0dd0a44dd5826b712dfbb37dc816dffe430d3b0",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/72.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "df43e44702656e03e4ea95f3a72ebdcfa2a82217da20bb0b15f2f5382c9c810f",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/73.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "be359cefdb67a8c838d504f4a86c8053814c3e7028b0cd0c8f5fc3d617a8cd83",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/74.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "7ee40551c96788de7a3595326f01ac9674fdb9793508d039f9972ab6bf58971e",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/75.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "51ecaa42a83dffc66bfa8a1cc0c7dbfda7d40251cb33333389e8ff51fb19744b",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/76.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "8874431a8d5387816fb9a1797fd316ff0c0663934fdfa2e9ffa98d0445d05599",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/77.jpg",
+   "source_url": "https://www.npmjs.com/package/@cometpisces/tarot-kit-images",
+   "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
+   "license": "LicenseRef-PublicDomain",
+   "sha256": "53a9ba8cc02ef598c3dafcb1202d0c041f87b1bc2e66d21ff6cd505e729efd4b",
+   "modified": true,
+   "c2pa": false,
+   "notes": "scan from @cometpisces/tarot-kit-images 0.2.0; cropped to remove the printed title"
+  },
+  {
+   "file": "seamstress/ui/tarot/README.txt",
+   "source_url": "",
+   "author": "Seamstress",
+   "license": "LicenseRef-Seamstress-Original",
+   "sha256": "0e0aef67c24fc413fe7666168dfaa0fb65aa37a7f9df9228c6ddd406da1a15d8",
+   "modified": false,
+   "c2pa": false,
+   "notes": "provenance note for the tarot scans"
+  }
+ ]
+}

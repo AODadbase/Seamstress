@@ -1,0 +1,74 @@
+{
+ "ok": true,
+ "data": {
+  "day": "2026-12-04",
+  "items": [
+   {
+    "round": "7302948811",
+    "t": 1733300000,
+    "mode": "CLASSIC",
+    "len": 1500,
+    "win": true,
+    "score": [
+     39,
+     25
+    ],
+    "me": {
+     "champion": "格温",
+     "cid": 887,
+     "k": 12,
+     "d": 2,
+     "a": 20
+    },
+    "mates": 3,
+    "my_delta": -29,
+    "ready": false,
+    "unread": true
+   },
+   {
+    "round": "7302947811",
+    "t": 1733297600,
+    "mode": "CLASSIC",
+    "len": 1537,
+    "win": false,
+    "score": [
+     18,
+     31
+    ],
+    "me": {
+     "champion": "阿狸",
+     "cid": 103,
+     "k": 11,
+     "d": 3,
+     "a": 19
+    },
+    "mates": 1,
+    "my_delta": 76,
+    "ready": true,
+    "unread": false
+   },
+   {
+    "round": "7302946811",
+    "t": 1733295200,
+    "mode": "CLASSIC",
+    "len": 1574,
+    "win": true,
+    "score": [
+     37,
+     27
+    ],
+    "me": {
+     "champion": "娑娜",
+     "cid": 37,
+     "k": 10,
+     "d": 4,
+     "a": 18
+    },
+    "mates": 3,
+    "my_delta": 0,
+    "ready": true,
+    "unread": false
+   }
+  ]
+ }
+}

@@ -1,0 +1,61 @@
+{
+ "ok": true,
+ "data": {
+  "friends": [
+   {
+    "pid": "5b0a7e11c2d3f405",
+    "name": "Sona酱",
+    "tag": "0001",
+    "online": true,
+    "games": 86,
+    "wins": 53,
+    "wr": 0.616,
+    "affinity": 82,
+    "aff_parts": {
+     "games": 56,
+     "synergy": 26
+    },
+    "main_role": "UTILITY",
+    "party_titles": 23,
+    "last_t": 1733300000,
+    "ver": "2.0.2"
+   },
+   {
+    "pid": "9c8d7e6f5a4b3c21",
+    "name": "金克斯大王",
+    "tag": "JINX",
+    "online": true,
+    "games": 41,
+    "wins": 22,
+    "wr": 0.537,
+    "affinity": 64,
+    "aff_parts": {
+     "games": 44,
+     "synergy": 20
+    },
+    "main_role": "BOTTOM",
+    "party_titles": 9,
+    "last_t": 1733213600,
+    "ver": "2.0.2"
+   },
+   {
+    "pid": "0f1e2d3c4b5a6978",
+    "name": "阿木",
+    "tag": "MU",
+    "online": false,
+    "games": 4,
+    "wins": 1,
+    "wr": 0.25,
+    "affinity": 26,
+    "aff_parts": {
+     "games": 6,
+     "synergy": 20
+    },
+    "main_role": "",
+    "party_titles": 0,
+    "last_t": 1733040800,
+    "ver": "2.0.1"
+   }
+  ]
+ }
+}

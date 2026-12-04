@@ -298,4 +298,12 @@ Seamstress is a personal, non-commercial fan project. It is not affiliated with 
 
 ## Credits
 
-Hall of Fame title and achievement icons are from [game-icons.net](https://game-icons.net) by Lorc, Delapouite and other contributors, licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+<!-- credits:start -->
+
+Third-party artwork bundled with Seamstress (generated from `assets/manifest.json` by `tools/gen_credits.py`):
+
+- Lorc, Delapouite and contributors: [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) — <https://game-icons.net> (`seamstress/ui/hof_icons.js`)
+- Pamela Colman Smith (Rider–Waite–Smith tarot, 1909): public domain — <https://www.npmjs.com/package/@cometpisces/tarot-kit-images> (`seamstress/ui/tarot/*.jpg` ×78)
+- Gwen illustration (app icon and logo): supplied by the user, author unknown (`assets/Seamstress.icns`, `assets/Seamstress.ico`, `assets/icon-source.jpg`, `assets/icon-1024.png`, `assets/icon-128.png`, `assets/icon-256.png`, `seamstress/ui/logo.png`)
+
+<!-- credits:end -->

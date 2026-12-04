@@ -1,0 +1,160 @@
+"""从 assets/manifest.json 生成致谢（C.0）。
+
+输出两处：
+- README.md / README.zh-CN.md 里 `<!-- credits:start -->` 与 `<!-- credits:end -->` 之间的段落（不要手改）；
+- seamstress/ui/credits.json（设置 › 关于 页读取）。
+
+用法：
+    python3 tools/gen_credits.py           # 重写上面三个文件
+    python3 tools/gen_credits.py --check   # 只检查是否同步，不同步时退出码 1
+"""
+from __future__ import annotations
+
+import json
+import os
+import posixpath
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MANIFEST = os.path.join(ROOT, "assets", "manifest.json")
+CREDITS_JSON = os.path.join(ROOT, "seamstress", "ui", "credits.json")
+READMES = {"en": os.path.join(ROOT, "README.md"), "zh": os.path.join(ROOT, "README.zh-CN.md")}
+START, END = "<!-- credits:start -->", "<!-- credits:end -->"
+
+# 我们自己的文件不进致谢
+SKIP_LICENSES = {"LicenseRef-Seamstress-Original"}
+
+LICENSES = {
+    "CC0-1.0": ("CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/"),
+    "CC-BY-3.0": ("CC BY 3.0", "https://creativecommons.org/licenses/by/3.0/"),
+    "CC-BY-4.0": ("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"),
+    "OFL-1.1": ("SIL Open Font License 1.1", "https://openfontlicense.org/"),
+    "MIT": ("MIT", "https://opensource.org/license/mit"),
+    "ISC": ("ISC", "https://opensource.org/license/isc-license-txt"),
+    "Apache-2.0": ("Apache 2.0", "https://www.apache.org/licenses/LICENSE-2.0"),
+    "LicenseRef-PublicDomain": ("public domain", ""),
+    "LicenseRef-User-Supplied-Unknown": ("supplied by the user, author unknown", ""),
+}
+LICENSES_ZH = {
+    "LicenseRef-PublicDomain": "公有领域",
+    "LicenseRef-User-Supplied-Unknown": "用户提供，作者未知",
+}
+
+UNKNOWN_AUTHOR = {"en": "Gwen illustration (app icon and logo)", "zh": "格温插画（应用图标与 logo）"}
+
+INTRO = {
+    "en": "Third-party artwork bundled with Seamstress (generated from `assets/manifest.json` by `tools/gen_credits.py`):",
+    "zh": "Seamstress 附带的第三方素材（由 `tools/gen_credits.py` 从 `assets/manifest.json` 生成）：",
+}
+
+
+def load_manifest(path: str = MANIFEST) -> dict:
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def _files_label(files: list[str]) -> str:
+    """同一目录、同一扩展名超过 6 个文件时合并成 `dir/*.ext ×N`。"""
+    groups: dict[tuple[str, str], list[str]] = {}
+    for f in files:
+        d, name = posixpath.split(f)
+        groups.setdefault((d, posixpath.splitext(name)[1]), []).append(f)
+    out = []
+    for (d, ext), fs in sorted(groups.items()):
+        if len(fs) > 6:
+            out.append(f"`{d}/*{ext}` ×{len(fs)}")
+        else:
+            out += [f"`{x}`" for x in fs]
+    return ", ".join(out)
+
+
+def groups(manifest: dict) -> list[dict]:
+    """按 (author, license, source_url) 分组，顺序确定。"""
+    g: dict[tuple[str, str, str], list[str]] = {}
+    for e in manifest.get("assets", []):
+        if e.get("license") in SKIP_LICENSES:
+            continue
+        key = (e.get("author", ""), e.get("license", ""), e.get("source_url", ""))
+        g.setdefault(key, []).append(e["file"])
+    return [{"author": a, "license": lic, "source_url": url, "files": sorted(set(fs))}
+            for (a, lic, url), fs in sorted(g.items(), key=lambda kv: (kv[0][1], kv[0][0], kv[0][2]))]
+
+
+def _license_md(lic: str, lang: str) -> str:
+    name, url = LICENSES.get(lic, (lic, ""))
+    if lang == "zh":
+        name = LICENSES_ZH.get(lic, name)
+    return f"[{name}]({url})" if url else name
+
+
+def render_readme(manifest: dict, lang: str) -> str:
+    """README 里两个标记之间的内容（含标记）。"""
+    lines = [START, "", INTRO[lang], ""]
+    for g in groups(manifest):
+        author = g["author"] or "unknown"
+        if author == "unknown":
+            author = UNKNOWN_AUTHOR[lang]
+        src = f" — <{g['source_url']}>" if g["source_url"] else ""
+        if lang == "zh":
+            src = f"，来源 <{g['source_url']}>" if g["source_url"] else ""
+            lines.append(f"- {author}：{_license_md(g['license'], lang)}{src}（{_files_label(g['files'])}）")
+        else:
+            lines.append(f"- {author}: {_license_md(g['license'], lang)}{src} ({_files_label(g['files'])})")
+    lines += ["", END]
+    return "\n".join(lines)
+
+
+def credits_json(manifest: dict) -> str:
+    items = []
+    for g in groups(manifest):
+        name, url = LICENSES.get(g["license"], (g["license"], ""))
+        items.append({"author": g["author"], "license": g["license"], "license_name": name,
+                      "license_zh": LICENSES_ZH.get(g["license"], name), "license_url": url,
+                      "source_url": g["source_url"], "files": g["files"]})
+    return json.dumps({"v": 1, "credits": items}, ensure_ascii=False, indent=1) + "\n"
+
+
+def splice(text: str, block: str) -> str:
+    """把 README 里的标记段换成 block；没有标记时报错（标记由 README 维护者放好）。"""
+    i, j = text.find(START), text.find(END)
+    if i < 0 or j < i:
+        raise ValueError("README 缺少 credits 标记")
+    return text[:i] + block + text[j + len(END):]
+
+
+def extract(text: str) -> str | None:
+    i, j = text.find(START), text.find(END)
+    return text[i:j + len(END)] if i >= 0 and j > i else None
+
+
+def main(argv: list[str]) -> int:
+    check = "--check" in argv
+    m = load_manifest()
+    stale = []
+    for lang, path in READMES.items():
+        with open(path, encoding="utf-8") as f:
+            old = f.read()
+        new = splice(old, render_readme(m, lang))
+        if new != old:
+            stale.append(path)
+            if not check:
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(new)
+    cj = credits_json(m)
+    try:
+        with open(CREDITS_JSON, encoding="utf-8") as f:
+            old_cj = f.read()
+    except FileNotFoundError:
+        old_cj = None
+    if old_cj != cj:
+        stale.append(CREDITS_JSON)
+        if not check:
+            with open(CREDITS_JSON, "w", encoding="utf-8") as f:
+                f.write(cj)
+    for p in stale:
+        print(("out of date: " if check else "wrote: ") + os.path.relpath(p, ROOT))
+    return 1 if (check and stale) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

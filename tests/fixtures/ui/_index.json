@@ -1,0 +1,230 @@
+{
+ "v": 1,
+ "note": "A.4 contract fixtures; file = <api>.<state>.json; full {ok,data}/{ok,error,extra} envelope",
+ "apis": {
+  "ach_champ": [
+   "open",
+   "open_no_secret",
+   "sealed",
+   "unknown"
+  ],
+  "ach_champs": [
+   "all",
+   "twelve",
+   "zero"
+  ],
+  "ach_get": [
+   "got",
+   "hidden_found",
+   "ladder",
+   "pruned",
+   "unknown"
+  ],
+  "ach_list": [
+   "champion",
+   "empty",
+   "flat",
+   "page_past_end",
+   "personal",
+   "search_hit",
+   "search_none",
+   "team"
+  ],
+  "bet_place": [
+   "bad_amount",
+   "borrowed",
+   "closed",
+   "in_debt",
+   "insufficient",
+   "loan_limit",
+   "locked",
+   "max_stake",
+   "offline",
+   "ok",
+   "old_relay"
+  ],
+  "bet_preview": [
+   "alone",
+   "borrow",
+   "ok"
+  ],
+  "coin_board": [
+   "all_loss",
+   "hidden",
+   "long_names",
+   "me_hidden",
+   "offline",
+   "old_relay",
+   "only_me",
+   "three",
+   "ties"
+  ],
+  "coins": [
+   "all_done",
+   "debt",
+   "loan_pending",
+   "new_user",
+   "none_done",
+   "normal"
+  ],
+  "debrief": [
+   "ach0",
+   "ach12",
+   "aram",
+   "arena",
+   "error",
+   "full2",
+   "full5",
+   "long_names",
+   "missing",
+   "no_app",
+   "no_bets",
+   "no_timeline",
+   "none",
+   "offline",
+   "old",
+   "only_duel",
+   "penta",
+   "refund_all",
+   "share_hidden",
+   "unknown",
+   "void",
+   "waiting"
+  ],
+  "debrief_list": [
+   "empty",
+   "five",
+   "one",
+   "twenty",
+   "waiting"
+  ],
+  "fame_buy": [
+   "in_debt",
+   "insufficient",
+   "locked",
+   "ok",
+   "owned",
+   "unknown"
+  ],
+  "fame_equip": [
+   "not_owned",
+   "ok",
+   "unequip"
+  ],
+  "fame_rematch": [
+   "closed",
+   "in_debt",
+   "insufficient",
+   "loan_limit",
+   "locked",
+   "no_duel",
+   "ok"
+  ],
+  "fame_view": [
+   "all_owned",
+   "contested",
+   "debt",
+   "lost",
+   "none_owned",
+   "partial",
+   "poor"
+  ],
+  "friend_profile": [
+   "cached_offline",
+   "no_data",
+   "online",
+   "unknown"
+  ],
+  "friend_view_log": [
+   "ok"
+  ],
+  "friends": [
+   "empty",
+   "list"
+  ],
+  "hall_of_fame": [
+   "empty",
+   "normal"
+  ],
+  "hof_game": [
+   "aram",
+   "arena",
+   "long_names",
+   "v1",
+   "v2",
+   "v2_no_bets"
+  ],
+  "loan_repay": [
+   "bad_amount",
+   "full",
+   "insufficient",
+   "nothing_owed",
+   "partial"
+  ],
+  "party_view": [
+   "cancelled",
+   "closed_disabled",
+   "closed_mode",
+   "closed_not_party",
+   "duel_locked",
+   "duel_lost",
+   "duel_pending",
+   "duel_rematch",
+   "duel_void",
+   "duel_won",
+   "error",
+   "fame_ribbons",
+   "in_debt",
+   "lobby",
+   "locked",
+   "long_names",
+   "no_relay",
+   "old_relay",
+   "open",
+   "open_empty",
+   "open_unsynced",
+   "reconnecting",
+   "settled",
+   "settling",
+   "solo",
+   "temp_round"
+  ],
+  "preset_apply": [
+   "ok",
+   "unknown"
+  ],
+  "preset_delete": [
+   "ok",
+   "unknown"
+  ],
+  "preset_diff": [
+   "ok",
+   "unknown"
+  ],
+  "preset_list": [
+   "empty",
+   "full",
+   "one"
+  ],
+  "preset_save": [
+   "bad_name",
+   "full",
+   "ok"
+  ],
+  "preset_undo": [
+   "ok",
+   "unknown"
+  ],
+  "reset": [
+   "ok"
+  ],
+  "state": [
+   "coin_event",
+   "coin_spend",
+   "debrief_new",
+   "debt",
+   "idle",
+   "in_game"
+  ]
+ }
+}

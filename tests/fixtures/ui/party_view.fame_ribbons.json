@@ -1,0 +1,224 @@
+{
+ "ok": true,
+ "data": {
+  "relay": {
+   "configured": true,
+   "connected": true,
+   "proto": 2,
+   "error": "",
+   "sync": false
+  },
+  "phase": "ChampSelect",
+  "me_pid": "a1b2c3d4e5f60718",
+  "board_rev": 5,
+  "members": [
+   {
+    "pid": "a1b2c3d4e5f60718",
+    "name": "George",
+    "tag": "CN1",
+    "level": 212,
+    "role": "MIDDLE",
+    "me": true,
+    "seamstress": true,
+    "version": "2.0.2",
+    "old": false,
+    "friend": null,
+    "fame": {
+     "id": "hf_shears",
+     "state": "challenging"
+    }
+   },
+   {
+    "pid": "5b0a7e11c2d3f405",
+    "name": "Sona酱",
+    "tag": "0001",
+    "level": 88,
+    "role": "UTILITY",
+    "me": false,
+    "seamstress": true,
+    "version": "2.0.2",
+    "old": false,
+    "friend": {
+     "games": 86,
+     "wins": 53,
+     "affinity": 82
+    },
+    "fame": {
+     "id": "hf_shears",
+     "state": "lost"
+    }
+   },
+   {
+    "pid": "9c8d7e6f5a4b3c21",
+    "name": "金克斯大王",
+    "tag": "JINX",
+    "level": 340,
+    "role": "BOTTOM",
+    "me": false,
+    "seamstress": true,
+    "version": "2.0.2",
+    "old": false,
+    "friend": {
+     "games": 41,
+     "wins": 22,
+     "affinity": 64
+    },
+    "fame": {
+     "id": "hf_prism_crown",
+     "state": "active"
+    }
+   },
+   {
+    "pid": "0f1e2d3c4b5a6978",
+    "name": "阿木",
+    "tag": "MU",
+    "level": 57,
+    "role": "JUNGLE",
+    "me": false,
+    "seamstress": true,
+    "version": "2.0.1",
+    "old": true,
+    "friend": null,
+    "fame": {
+     "id": "hf_velvet",
+     "state": "none"
+    }
+   },
+   {
+    "pid": "",
+    "name": "路人甲",
+    "tag": "",
+    "level": 0,
+    "role": "TOP",
+    "me": false,
+    "seamstress": false,
+    "version": "",
+    "old": false,
+    "friend": null,
+    "fame": null
+   }
+  ],
+  "bets": {
+   "state": "open",
+   "reason": "",
+   "round": "7302948811",
+   "timer": 72,
+   "max_stake": 300,
+   "min_stake": 10,
+   "loan_room": 420,
+   "markets": [
+    {
+     "id": "dmg",
+     "pool": 180,
+     "mine": 50,
+     "stakes": [
+      {
+       "pid": "a1b2c3d4e5f60718",
+       "name": "George",
+       "amount": 50,
+       "me": true,
+       "synced": true,
+       "win_if_right": 76,
+       "lose_max": 50
+      },
+      {
+       "pid": "5b0a7e11c2d3f405",
+       "name": "Sona酱",
+       "amount": 30,
+       "me": false,
+       "synced": true,
+       "win_if_right": 57,
+       "lose_max": 30
+      },
+      {
+       "pid": "9c8d7e6f5a4b3c21",
+       "name": "金克斯大王",
+       "amount": 100,
+       "me": false,
+       "synced": true,
+       "win_if_right": 76,
+       "lose_max": 80
+      }
+     ],
+     "win_if_right": 76,
+     "gross_if_right": 80,
+     "fee_if_right": 4,
+     "from": [
+      {
+       "pid": "5b0a7e11c2d3f405",
+       "name": "Sona酱",
+       "amount": 30
+      },
+      {
+       "pid": "9c8d7e6f5a4b3c21",
+       "name": "金克斯大王",
+       "amount": 50
+      }
+     ],
+     "lose_max": 50
+    },
+    {
+     "id": "tank",
+     "pool": 60,
+     "mine": 20,
+     "stakes": [
+      {
+       "pid": "a1b2c3d4e5f60718",
+       "name": "George",
+       "amount": 20,
+       "me": true,
+       "synced": true,
+       "win_if_right": 19,
+       "lose_max": 20
+      },
+      {
+       "pid": "0f1e2d3c4b5a6978",
+       "name": "阿木",
+       "amount": 40,
+       "me": false,
+       "synced": true,
+       "win_if_right": 19,
+       "lose_max": 20
+      }
+     ],
+     "win_if_right": 19,
+     "gross_if_right": 20,
+     "fee_if_right": 1,
+     "from": [
+      {
+       "pid": "0f1e2d3c4b5a6978",
+       "name": "阿木",
+       "amount": 20
+      }
+     ],
+     "lose_max": 20
+    },
+    {
+     "id": "both",
+     "pool": 30,
+     "mine": 0,
+     "stakes": [
+      {
+       "pid": "9c8d7e6f5a4b3c21",
+       "name": "金克斯大王",
+       "amount": 30,
+       "me": false,
+       "synced": true,
+       "win_if_right": 0,
+       "lose_max": 0
+      }
+     ],
+     "win_if_right": 0,
+     "gross_if_right": 0,
+     "fee_if_right": 0,
+     "from": [],
+     "lose_max": 0
+    }
+   ]
+  },
+  "last": null,
+  "balance": 1240,
+  "duels": [],
+  "fame_day": "2026-12-04"
+ }
+}

@@ -1,0 +1,8 @@
+{
+ "ok": false,
+ "error": "insufficient",
+ "extra": {
+  "need": 40,
+  "loan_room": 420
+ }
+}

@@ -1,0 +1,44 @@
+{
+ "ok": true,
+ "data": {
+  "relay": {
+   "configured": true,
+   "connected": true,
+   "proto": 2,
+   "error": "",
+   "sync": false
+  },
+  "phase": "Lobby",
+  "me_pid": "a1b2c3d4e5f60718",
+  "board_rev": 5,
+  "members": [
+   {
+    "pid": "a1b2c3d4e5f60718",
+    "name": "George",
+    "tag": "CN1",
+    "level": 212,
+    "role": "MIDDLE",
+    "me": true,
+    "seamstress": true,
+    "version": "2.0.2",
+    "old": false,
+    "friend": null,
+    "fame": null
+   }
+  ],
+  "bets": {
+   "state": "closed",
+   "reason": "solo",
+   "round": "",
+   "timer": null,
+   "max_stake": 300,
+   "min_stake": 10,
+   "loan_room": 420,
+   "markets": []
+  },
+  "last": null,
+  "balance": 1240,
+  "duels": [],
+  "fame_day": "2026-12-04"
+ }
+}

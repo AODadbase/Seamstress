@@ -1,0 +1,79 @@
+{
+ "ok": true,
+ "data": {
+  "total": 1,
+  "offset": 0,
+  "items": [
+   {
+    "id": "pentas_10",
+    "family": "pentas",
+    "kind": "personal",
+    "cat": "a_kill",
+    "rarity": "prism",
+    "tier": 4,
+    "tiers": 5,
+    "zh": "五杀十连",
+    "en": "Ten Pentas",
+    "dzh": "拿下 10 次五杀",
+    "den": "Get 10 pentakills",
+    "have": 10,
+    "need": 10,
+    "got": true,
+    "t": 1733213600,
+    "hidden": false,
+    "special": false,
+    "reward": 30,
+    "cid": 0,
+    "ladder": [
+     {
+      "id": "pentas_1",
+      "need": 1,
+      "rarity": "silver",
+      "got": true
+     },
+     {
+      "id": "pentas_3",
+      "need": 3,
+      "rarity": "gold",
+      "got": true
+     },
+     {
+      "id": "pentas_5",
+      "need": 5,
+      "rarity": "gold",
+      "got": true
+     },
+     {
+      "id": "pentas_10",
+      "need": 10,
+      "rarity": "prism",
+      "got": true
+     },
+     {
+      "id": "pentas_25",
+      "need": 25,
+      "rarity": "prism",
+      "got": false
+     }
+    ]
+   }
+  ],
+  "facets": {
+   "cat": {
+    "a_kill": 61,
+    "a_team": 40,
+    "a_special": 9
+   },
+   "rarity": {
+    "silver": 200,
+    "gold": 90,
+    "prism": 22
+   },
+   "status": {
+    "got": 180,
+    "progress": 120,
+    "locked": 12
+   }
+  }
+ }
+}

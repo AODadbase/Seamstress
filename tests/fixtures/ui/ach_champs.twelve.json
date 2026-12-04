@@ -1,0 +1,234 @@
+{
+ "ok": true,
+ "data": {
+  "total": 12,
+  "items": [
+   {
+    "cid": 266,
+    "alias": "Aatrox",
+    "name": "亚托克斯",
+    "tags": [
+     "fighter",
+     "tank"
+    ],
+    "games": 60,
+    "found": 20,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 60,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 103,
+    "alias": "Ahri",
+    "name": "阿狸",
+    "tags": [
+     "mage",
+     "assassin"
+    ],
+    "games": 59,
+    "found": 19,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 59,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 887,
+    "alias": "Gwen",
+    "name": "格温",
+    "tags": [
+     "fighter"
+    ],
+    "games": 58,
+    "found": 19,
+    "visible": 24,
+    "gate": {
+     "need": 5,
+     "have": 58,
+     "open": true
+    },
+    "sig": true,
+    "secrets": 1
+   },
+   {
+    "cid": 222,
+    "alias": "Jinx",
+    "name": "金克斯",
+    "tags": [
+     "marksman"
+    ],
+    "games": 57,
+    "found": 19,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 57,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 64,
+    "alias": "LeeSin",
+    "name": "李青",
+    "tags": [
+     "fighter",
+     "assassin"
+    ],
+    "games": 56,
+    "found": 18,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 56,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 37,
+    "alias": "Sona",
+    "name": "娑娜",
+    "tags": [
+     "support",
+     "mage"
+    ],
+    "games": 55,
+    "found": 18,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 55,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 86,
+    "alias": "Garen",
+    "name": "盖伦",
+    "tags": [
+     "fighter",
+     "tank"
+    ],
+    "games": 54,
+    "found": 18,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 54,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 157,
+    "alias": "Yasuo",
+    "name": "亚索",
+    "tags": [
+     "fighter",
+     "assassin"
+    ],
+    "games": 53,
+    "found": 17,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 53,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 17,
+    "alias": "Teemo",
+    "name": "提莫",
+    "tags": [
+     "marksman",
+     "assassin"
+    ],
+    "games": 52,
+    "found": 17,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 52,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 5,
+    "alias": "XinZhao",
+    "name": "赵信",
+    "tags": [
+     "fighter",
+     "assassin"
+    ],
+    "games": 51,
+    "found": 17,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 51,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 412,
+    "alias": "Thresh",
+    "name": "锤石",
+    "tags": [
+     "support",
+     "fighter"
+    ],
+    "games": 50,
+    "found": 16,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 50,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 777,
+    "alias": "Yone",
+    "name": "永恩",
+    "tags": [
+     "assassin",
+     "fighter"
+    ],
+    "games": 49,
+    "found": 16,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 49,
+     "open": true
+    },
+    "sig": true,
+    "secrets": 0
+   }
+  ]
+ }
+}

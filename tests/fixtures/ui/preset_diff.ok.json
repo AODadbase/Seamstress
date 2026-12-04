@@ -1,0 +1,50 @@
+{
+ "ok": true,
+ "data": {
+  "changes": [
+   {
+    "area": "general",
+    "key": "music_volume",
+    "now": 0.6,
+    "preset": 0.8
+   },
+   {
+    "area": "general",
+    "key": "duck_level",
+    "now": 0.3,
+    "preset": 0.2
+   },
+   {
+    "area": "general",
+    "key": "motion_level",
+    "now": "full",
+    "preset": "lite"
+   },
+   {
+    "area": "moments",
+    "key": "pentakill",
+    "now": "song:812",
+    "preset": "playlist:3"
+   },
+   {
+    "area": "moments",
+    "key": "first_blood",
+    "now": "",
+    "preset": "song:77"
+   },
+   {
+    "area": "scenes",
+    "key": "victory",
+    "now": "playlist:1",
+    "preset": "playlist:4"
+   },
+   {
+    "area": "scenes",
+    "key": "lobby",
+    "now": "song:5",
+    "preset": "song:6"
+   }
+  ],
+  "count": 7
+ }
+}

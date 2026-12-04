@@ -1,0 +1,448 @@
+{
+ "ok": true,
+ "data": {
+  "day": "2026-12-04",
+  "items": [
+   {
+    "round": "7302948811",
+    "t": 1733300000,
+    "mode": "CLASSIC",
+    "len": 1500,
+    "win": true,
+    "score": [
+     39,
+     25
+    ],
+    "me": {
+     "champion": "格温",
+     "cid": 887,
+     "k": 12,
+     "d": 2,
+     "a": 20
+    },
+    "mates": 3,
+    "my_delta": -29,
+    "ready": true,
+    "unread": true
+   },
+   {
+    "round": "7302947811",
+    "t": 1733297600,
+    "mode": "CLASSIC",
+    "len": 1537,
+    "win": false,
+    "score": [
+     18,
+     31
+    ],
+    "me": {
+     "champion": "阿狸",
+     "cid": 103,
+     "k": 11,
+     "d": 3,
+     "a": 19
+    },
+    "mates": 1,
+    "my_delta": 76,
+    "ready": true,
+    "unread": false
+   },
+   {
+    "round": "7302946811",
+    "t": 1733295200,
+    "mode": "CLASSIC",
+    "len": 1574,
+    "win": true,
+    "score": [
+     37,
+     27
+    ],
+    "me": {
+     "champion": "娑娜",
+     "cid": 37,
+     "k": 10,
+     "d": 4,
+     "a": 18
+    },
+    "mates": 3,
+    "my_delta": 0,
+    "ready": true,
+    "unread": false
+   },
+   {
+    "round": "7302945811",
+    "t": 1733292800,
+    "mode": "ARAM",
+    "len": 1611,
+    "win": true,
+    "score": [
+     36,
+     28
+    ],
+    "me": {
+     "champion": "金克斯",
+     "cid": 222,
+     "k": 9,
+     "d": 5,
+     "a": 17
+    },
+    "mates": 1,
+    "my_delta": -50,
+    "ready": true,
+    "unread": false
+   },
+   {
+    "round": "7302944811",
+    "t": 1733290400,
+    "mode": "CLASSIC",
+    "len": 1648,
+    "win": false,
+    "score": [
+     18,
+     31
+    ],
+    "me": {
+     "champion": "李青",
+     "cid": 64,
+     "k": 8,
+     "d": 6,
+     "a": 16
+    },
+    "mates": 3,
+    "my_delta": 12,
+    "ready": true,
+    "unread": false
+   },
+   {
+    "round": "7302943811",
+    "t": 1733288000,
+    "mode": "CLASSIC",
+    "len": 1685,
+    "win": true,
+    "score": [
+     34,
+     30
+    ],
+    "me": {
+     "champion": "格温",
+     "cid": 887,
+     "k": 7,
+     "d": 2,
+     "a": 15
+    },
+    "mates": 1,
+    "my_delta": -29,
+    "ready": true,
+    "unread": false
+   },
+   {
+    "round": "7302942811",
+    "t": 1733285600,
+    "mode": "CLASSIC",
+    "len": 1722,
+    "win": true,
+    "score": [
+     33,
+     31
+    ],
+    "me": {
+     "champion": "阿狸",
+     "cid": 103,
+     "k": 6,
+     "d": 3,
+     "a": 14
+    },
+    "mates": 3,
+    "my_delta": 76,
+    "ready": true,
+    "unread": false
+   },
+   {
+    "round": "7302941811",
+    "t": 1733283200,
+    "mode": "ARAM",
+    "len": 1759,
+    "win": false,
+    "score": [
+     18,
+     31
+    ],
+    "me": {
+     "champion": "娑娜",
+     "cid": 37,
+     "k": 12,
+     "d": 4,
+     "a": 13
+    },
+    "mates": 1,
+    "my_delta": 0,
+    "ready": true,
+    "unread": false
+   },
+   {
+    "round": "7302940811",
+    "t": 1733280800,
+    "mode": "CLASSIC",
+    "len": 1796,
+    "win": true,
+    "score": [
+     31,
+     33
+    ],
+    "me": {
+     "champion": "金克斯",
+     "cid": 222,
+     "k": 11,
+     "d": 5,
+     "a": 12
+    },
+    "mates": 3,
+    "my_delta": -50,
+    "ready": true,
+    "unread": false
+   },
+   {
+    "round": "7302939811",
+    "t": 1733278400,
+    "mode": "CLASSIC",
+    "len": 1833,
+    "win": true,
+    "score": [
+     30,
+     34
+    ],
+    "me": {
+     "champion": "李青",
+     "cid": 64,
+     "k": 10,
+     "d": 6,
+     "a": 20
+    },
+    "mates": 1,
+    "my_delta": 12,
+    "ready": true,
+    "unread": false
+   },
+   {
+    "round": "7302938811",
+    "t": 1733276000,
+    "mode": "CLASSIC",
+    "len": 1870,
+    "win": false,
+    "score": [
+     18,
+     31
+    ],
+    "me": {
+     "champion": "格温",
+     "cid": 887,
+     "k": 9,
+     "d": 2,
+     "a": 19
+    },
+    "mates": 3,
+    "my_delta": -29,
+    "ready": true,
+    "unread": false
+   },
+   {
+    "round": "7302937811",
+    "t": 1733273600,
+    "mode": "ARAM",
+    "len": 1907,
+    "win": true,
+    "score": [
+     28,
+     36
+    ],
+    "me": {
+     "champion": "阿狸",
+     "cid": 103,
+     "k": 8,
+     "d": 3,
+     "a": 18
+    },
+    "mates": 1,
+    "my_delta": 76,
+    "ready": true,
+    "unread": false
+   },
+   {
+    "round": "7302936811",
+    "t": 1733271200,
+    "mode": "CLASSIC",
+    "len": 1944,
+    "win": true,
+    "score": [
+     27,
+     37
+    ],
+    "me": {
+     "champion": "娑娜",
+     "cid": 37,
+     "k": 7,
+     "d": 4,
+     "a": 17
+    },
+    "mates": 3,
+    "my_delta": 0,
+    "ready": true,
+    "unread": false
+   },
+   {
+    "round": "7302935811",
+    "t": 1733268800,
+    "mode": "CLASSIC",
+    "len": 1981,
+    "win": false,
+    "score": [
+     18,
+     31
+    ],
+    "me": {
+     "champion": "金克斯",
+     "cid": 222,
+     "k": 6,
+     "d": 5,
+     "a": 16
+    },
+    "mates": 1,
+    "my_delta": -50,
+    "ready": true,
+    "unread": false
+   },
+   {
+    "round": "7302934811",
+    "t": 1733266400,
+    "mode": "CLASSIC",
+    "len": 2018,
+    "win": true,
+    "score": [
+     25,
+     39
+    ],
+    "me": {
+     "champion": "李青",
+     "cid": 64,
+     "k": 12,
+     "d": 6,
+     "a": 15
+    },
+    "mates": 3,
+    "my_delta": 12,
+    "ready": true,
+    "unread": false
+   },
+   {
+    "round": "7302933811",
+    "t": 1733264000,
+    "mode": "ARAM",
+    "len": 2055,
+    "win": true,
+    "score": [
+     24,
+     40
+    ],
+    "me": {
+     "champion": "格温",
+     "cid": 887,
+     "k": 11,
+     "d": 2,
+     "a": 14
+    },
+    "mates": 1,
+    "my_delta": -29,
+    "ready": true,
+    "unread": false
+   },
+   {
+    "round": "7302932811",
+    "t": 1733261600,
+    "mode": "CLASSIC",
+    "len": 2092,
+    "win": false,
+    "score": [
+     18,
+     31
+    ],
+    "me": {
+     "champion": "阿狸",
+     "cid": 103,
+     "k": 10,
+     "d": 3,
+     "a": 13
+    },
+    "mates": 3,
+    "my_delta": 76,
+    "ready": true,
+    "unread": false
+   },
+   {
+    "round": "7302931811",
+    "t": 1733259200,
+    "mode": "CLASSIC",
+    "len": 2129,
+    "win": true,
+    "score": [
+     22,
+     42
+    ],
+    "me": {
+     "champion": "娑娜",
+     "cid": 37,
+     "k": 9,
+     "d": 4,
+     "a": 12
+    },
+    "mates": 1,
+    "my_delta": 0,
+    "ready": true,
+    "unread": false
+   },
+   {
+    "round": "7302930811",
+    "t": 1733256800,
+    "mode": "CLASSIC",
+    "len": 2166,
+    "win": true,
+    "score": [
+     21,
+     43
+    ],
+    "me": {
+     "champion": "金克斯",
+     "cid": 222,
+     "k": 8,
+     "d": 5,
+     "a": 20
+    },
+    "mates": 3,
+    "my_delta": -50,
+    "ready": true,
+    "unread": false
+   },
+   {
+    "round": "7302929811",
+    "t": 1733254400,
+    "mode": "ARAM",
+    "len": 2203,
+    "win": false,
+    "score": [
+     18,
+     31
+    ],
+    "me": {
+     "champion": "李青",
+     "cid": 64,
+     "k": 7,
+     "d": 6,
+     "a": 19
+    },
+    "mates": 1,
+    "my_delta": 12,
+    "ready": true,
+    "unread": false
+   }
+  ]
+ }
+}

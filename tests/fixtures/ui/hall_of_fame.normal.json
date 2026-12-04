@@ -1,0 +1,312 @@
+{
+ "ok": true,
+ "data": {
+  "titles": [
+   {
+    "id": "carry",
+    "icon": "",
+    "zh": "输出机器",
+    "en": "Damage Machine",
+    "dzh": "",
+    "den": "",
+    "count": 41
+   },
+   {
+    "id": "tank",
+    "icon": "",
+    "zh": "人肉沙包",
+    "en": "Meat Shield",
+    "dzh": "",
+    "den": "",
+    "count": 22
+   },
+   {
+    "id": "healer",
+    "icon": "",
+    "zh": "奶妈",
+    "en": "Healer",
+    "dzh": "",
+    "den": "",
+    "count": 9
+   },
+   {
+    "id": "slayer",
+    "icon": "",
+    "zh": "屠夫",
+    "en": "Slayer",
+    "dzh": "",
+    "den": "",
+    "count": 30
+   },
+   {
+    "id": "helper",
+    "icon": "",
+    "zh": "僚机",
+    "en": "Wingman",
+    "dzh": "",
+    "den": "",
+    "count": 51
+   },
+   {
+    "id": "rich",
+    "icon": "",
+    "zh": "富翁",
+    "en": "Moneybags",
+    "dzh": "",
+    "den": "",
+    "count": 17
+   },
+   {
+    "id": "cc",
+    "icon": "",
+    "zh": "控制狂",
+    "en": "Control Freak",
+    "dzh": "",
+    "den": "",
+    "count": 26
+   },
+   {
+    "id": "wrecker",
+    "icon": "",
+    "zh": "拆迁队",
+    "en": "Wrecker",
+    "dzh": "",
+    "den": "",
+    "count": 14
+   },
+   {
+    "id": "eyes",
+    "icon": "",
+    "zh": "千里眼",
+    "en": "All-Seeing",
+    "dzh": "",
+    "den": "",
+    "count": 19
+   },
+   {
+    "id": "farmer",
+    "icon": "",
+    "zh": "农场主",
+    "en": "Farmer",
+    "dzh": "",
+    "den": "",
+    "count": 23
+   },
+   {
+    "id": "jungle",
+    "icon": "",
+    "zh": "野区之王",
+    "en": "Jungle King",
+    "dzh": "",
+    "den": "",
+    "count": 8
+   },
+   {
+    "id": "shield",
+    "icon": "",
+    "zh": "护盾",
+    "en": "Shield",
+    "dzh": "",
+    "den": "",
+    "count": 5
+   },
+   {
+    "id": "crit",
+    "icon": "",
+    "zh": "暴击",
+    "en": "Crit",
+    "dzh": "",
+    "den": "",
+    "count": 11
+   },
+   {
+    "id": "spammer",
+    "icon": "",
+    "zh": "技能狂",
+    "en": "Spammer",
+    "dzh": "",
+    "den": "",
+    "count": 13
+   },
+   {
+    "id": "survivor",
+    "icon": "",
+    "zh": "不死鸟",
+    "en": "Survivor",
+    "dzh": "",
+    "den": "",
+    "count": 20
+   },
+   {
+    "id": "courier",
+    "icon": "",
+    "zh": "快递",
+    "en": "Courier",
+    "dzh": "",
+    "den": "",
+    "count": 3
+   },
+   {
+    "id": "spectator",
+    "icon": "",
+    "zh": "观众",
+    "en": "Spectator",
+    "dzh": "",
+    "den": "",
+    "count": 2
+   },
+   {
+    "id": "vibes",
+    "icon": "",
+    "zh": "气氛组",
+    "en": "Vibes",
+    "dzh": "",
+    "den": "",
+    "count": 7
+   }
+  ],
+  "hidden": [
+   {
+    "id": "penta",
+    "kind": "hidden",
+    "rarity": "prism",
+    "cat": "h_kill",
+    "catzh": "击杀",
+    "caten": "Kills",
+    "unlocked": true,
+    "count": 2,
+    "icon": "",
+    "zh": "五杀传说",
+    "en": "Pentakill Legend",
+    "dzh": "拿下五杀",
+    "den": "Get a pentakill",
+    "first": {
+     "t": 1733213600,
+     "game": 7302943811
+    }
+   }
+  ],
+  "hidden_found": 1,
+  "party": [
+   {
+    "id": "comeback",
+    "kind": "party",
+    "rarity": "gold",
+    "cat": "p_game",
+    "catzh": "对局",
+    "caten": "Game",
+    "unlocked": true,
+    "count": 4,
+    "icon": "",
+    "zh": "大翻盘",
+    "en": "The Comeback",
+    "dzh": "落后 8 个人头以上后翻盘获胜",
+    "den": "Won after being 8+ kills behind",
+    "first": {
+     "t": 1733040800,
+     "game": 7302939811
+    }
+   }
+  ],
+  "players": [
+   {
+    "key": "a1b2c3d4e5f60718",
+    "name": "George",
+    "me": true,
+    "games": 212,
+    "wins": 118
+   },
+   {
+    "key": "5b0a7e11c2d3f405",
+    "name": "Sona酱",
+    "me": false,
+    "games": 86,
+    "wins": 53
+   }
+  ],
+  "recent": [
+   {
+    "id": "penta",
+    "kind": "hidden",
+    "rarity": "prism",
+    "cat": "h_kill",
+    "catzh": "击杀",
+    "caten": "Kills",
+    "unlocked": true,
+    "count": 2,
+    "icon": "",
+    "zh": "五杀传说",
+    "en": "Pentakill Legend",
+    "dzh": "拿下五杀",
+    "den": "Get a pentakill",
+    "first": {
+     "t": 1733213600,
+     "game": 7302943811
+    }
+   },
+   {
+    "id": "comeback",
+    "kind": "party",
+    "rarity": "gold",
+    "cat": "p_game",
+    "catzh": "对局",
+    "caten": "Game",
+    "unlocked": true,
+    "count": 4,
+    "icon": "",
+    "zh": "大翻盘",
+    "en": "The Comeback",
+    "dzh": "落后 8 个人头以上后翻盘获胜",
+    "den": "Won after being 8+ kills behind",
+    "first": {
+     "t": 1733040800,
+     "game": 7302939811
+    }
+   }
+  ],
+  "ach": {
+   "kinds": [
+    {
+     "id": "personal",
+     "found": 180,
+     "total": 438
+    },
+    {
+     "id": "team",
+     "found": 95,
+     "total": 1156
+    },
+    {
+     "id": "champion",
+     "found": 260,
+     "total": 1205
+    }
+   ],
+   "hidden_found": 9,
+   "tiers": {
+    "silver": {
+     "found": 400,
+     "total": 1390
+    },
+    "gold": {
+     "found": 120,
+     "total": 1010
+    },
+    "prism": {
+     "found": 24,
+     "total": 399
+    }
+   },
+   "cats": [
+    {
+     "id": "a_kill",
+     "kind": "personal",
+     "zh": "击杀",
+     "en": "Kills",
+     "found": 30,
+     "total": 61
+    }
+   ]
+  }
+ }
+}

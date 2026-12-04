@@ -38,6 +38,35 @@ def _hint(msg: str):
         log.info(msg)
 
 
+_keys_logged: set[str] = set()
+
+
+def log_keys_once(tag: str, obj) -> bool:
+    """M0 调试：每个来源只记一次对象的**键名**（不记值），用来核对真实客户端的字段名。
+
+    obj 是 dict 时记它的键；是 list 时记所有元素键名的并集（例：eog 的全部玩家对象）。
+    返回本次是否写了日志。"""
+    if tag in _keys_logged:
+        return False
+    items = obj if isinstance(obj, list) else [obj]
+    keys = sorted({str(k) for it in items if isinstance(it, dict) for k in it})
+    if not keys:
+        return False
+    _keys_logged.add(tag)
+    log.info("[keys] %s: %s", tag, ", ".join(keys))
+    return True
+
+
+def log_eog_keys(eog) -> None:
+    """记下 eog 玩家对象与其 stats 的键名（各一次）。"""
+    if not isinstance(eog, dict):
+        return
+    players = [p for t in (eog.get("teams") or []) if isinstance(t, dict)
+               for p in (t.get("players") or []) if isinstance(p, dict)]
+    log_keys_once("eog.player", players)
+    log_keys_once("eog.player.stats", [p.get("stats") for p in players])
+
+
 def _read_lockfile(path: str):
     try:
         with open(path, encoding="utf-8") as f:
@@ -263,6 +292,13 @@ class Watcher(threading.Thread):
                 self.result_seen = False
                 self.game_party = dict(self.lobby_party)
                 self.live_events, self.live_players = [], []
+            if phase in ("ChampSelect",) + tuple(IN_GAME_PHASES) and "gameflow.session.gameData" not in _keys_logged:
+                try:
+                    sess = self.lcu.get("/lol-gameflow/v1/session")
+                    if isinstance(sess, dict):
+                        log_keys_once("gameflow.session.gameData", sess.get("gameData"))
+                except Exception:
+                    log.debug("读取 gameflow session 失败", exc_info=True)
             if phase not in IN_GAME_PHASES and self.loaded:
                 self.loaded = False
                 self.on_loaded(False)
@@ -321,6 +357,10 @@ class Watcher(threading.Thread):
                 except Exception:
                     data = None
                 if isinstance(data, dict) and data.get("teams") and any(t.get("players") for t in data["teams"]):
+                    try:
+                        log_eog_keys(data)
+                    except Exception:
+                        log.debug("记录 eog 键名失败", exc_info=True)
                     self.on_postgame(data, self.champ_names, {"events": list(self.live_events),
                                                               "players": list(self.live_players),
                                                               "party": dict(self.game_party)})

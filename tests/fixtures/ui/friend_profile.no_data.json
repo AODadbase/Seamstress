@@ -1,0 +1,44 @@
+{
+ "ok": true,
+ "data": {
+  "pid": "9c8d7e6f5a4b3c21",
+  "name": "金克斯大王",
+  "tag": "JINX",
+  "online": false,
+  "cached_t": 0,
+  "profile": null,
+  "duo": {
+   "games": 1,
+   "wins": 1,
+   "wr": 1.0,
+   "affinity": 82,
+   "aff_parts": {
+    "games": 56,
+    "synergy": 26
+   },
+   "roles_me": {
+    "MIDDLE": 40,
+    "TOP": 6
+   },
+   "roles_them": {
+    "UTILITY": 70
+   },
+   "modes": {
+    "CLASSIC": 36,
+    "ARAM": 50
+   },
+   "party_titles": [
+    "comeback",
+    "stomp"
+   ],
+   "bet_net": 120,
+   "bet_won": 300,
+   "bet_lost": 180,
+   "bet_today": {
+    "won": 30,
+    "lost": 0
+   },
+   "recent": []
+  }
+ }
+}

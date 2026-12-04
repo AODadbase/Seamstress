@@ -1,0 +1,63 @@
+{
+ "ok": true,
+ "data": {
+  "presets": [
+   {
+    "id": "p1",
+    "name": "我的预设",
+    "t": 1733296400,
+    "ver": "2.0.2",
+    "sizes": {
+     "general": 14,
+     "moments": 24,
+     "scenes": 24
+    }
+   },
+   {
+    "id": "p2",
+    "name": "预设 2",
+    "t": 1733292800,
+    "ver": "2.0.2",
+    "sizes": {
+     "general": 14,
+     "moments": 24,
+     "scenes": 24
+    }
+   },
+   {
+    "id": "p3",
+    "name": "预设 3",
+    "t": 1733289200,
+    "ver": "2.0.2",
+    "sizes": {
+     "general": 14,
+     "moments": 24,
+     "scenes": 24
+    }
+   },
+   {
+    "id": "p4",
+    "name": "预设 4",
+    "t": 1733285600,
+    "ver": "2.0.2",
+    "sizes": {
+     "general": 14,
+     "moments": 24,
+     "scenes": 24
+    }
+   },
+   {
+    "id": "p5",
+    "name": "预设 5",
+    "t": 1733282000,
+    "ver": "2.0.2",
+    "sizes": {
+     "general": 14,
+     "moments": 24,
+     "scenes": 24
+    }
+   }
+  ],
+  "max": 5
+ }
+}

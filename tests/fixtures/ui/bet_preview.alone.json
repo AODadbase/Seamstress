@@ -1,0 +1,15 @@
+{
+ "ok": true,
+ "data": {
+  "stake": 10,
+  "gross_if_right": 0,
+  "fee_if_right": 0,
+  "win_if_right": 0,
+  "net_if_right": 0,
+  "delta": 0,
+  "lose_max": 0,
+  "borrow": 0,
+  "loan_room": 420,
+  "from": []
+ }
+}

@@ -1,0 +1,19 @@
+{
+ "ok": true,
+ "data": {
+  "presets": [
+   {
+    "id": "p1",
+    "name": "我的预设",
+    "t": 1733296400,
+    "ver": "2.0.2",
+    "sizes": {
+     "general": 14,
+     "moments": 24,
+     "scenes": 24
+    }
+   }
+  ],
+  "max": 5
+ }
+}

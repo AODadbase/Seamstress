@@ -1,0 +1,69 @@
+{
+ "ok": true,
+ "data": {
+  "id": "kills_1000",
+  "family": "kills",
+  "kind": "personal",
+  "cat": "a_kill",
+  "rarity": "gold",
+  "tier": 3,
+  "tiers": 7,
+  "zh": "千人斩",
+  "en": "A Thousand Cuts",
+  "dzh": "击杀 1,000 名英雄",
+  "den": "Kill 1,000 champions",
+  "have": 812,
+  "need": 1000,
+  "got": false,
+  "t": 0,
+  "hidden": false,
+  "special": false,
+  "reward": 6,
+  "cid": 0,
+  "ladder": [
+   {
+    "id": "kills_100",
+    "need": 100,
+    "rarity": "silver",
+    "got": true
+   },
+   {
+    "id": "kills_500",
+    "need": 500,
+    "rarity": "silver",
+    "got": true
+   },
+   {
+    "id": "kills_1000",
+    "need": 1000,
+    "rarity": "gold",
+    "got": false
+   },
+   {
+    "id": "kills_2500",
+    "need": 2500,
+    "rarity": "gold",
+    "got": false
+   },
+   {
+    "id": "kills_5000",
+    "need": 5000,
+    "rarity": "gold",
+    "got": false
+   },
+   {
+    "id": "kills_10000",
+    "need": 10000,
+    "rarity": "prism",
+    "got": false
+   },
+   {
+    "id": "kills_25000",
+    "need": 25000,
+    "rarity": "prism",
+    "got": false
+   }
+  ],
+  "first": null
+ }
+}

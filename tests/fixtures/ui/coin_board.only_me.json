@@ -1,0 +1,19 @@
+{
+ "ok": true,
+ "data": {
+  "day": "2026-12-04",
+  "share": true,
+  "rows": [
+   {
+    "pid": "a1b2c3d4e5f60718",
+    "name": "George",
+    "bal": 1240,
+    "today": -50,
+    "me": true,
+    "mark": ""
+   }
+  ],
+  "vs": [],
+  "fees_today": 7
+ }
+}

@@ -1,0 +1,50 @@
+{
+ "ok": true,
+ "data": {
+  "lcu": true,
+  "phase": "ChampSelect",
+  "game": false,
+  "playing": "",
+  "paused": false,
+  "track": "",
+  "level": 0,
+  "bpm": 0,
+  "waiting": "",
+  "update": null,
+  "install": {
+   "stage": "idle",
+   "done": 0,
+   "total": 0,
+   "error": ""
+  },
+  "sync": {
+   "active": false,
+   "seq": 0,
+   "name": "",
+   "done": 0,
+   "total": 0,
+   "error": "",
+   "result": null
+  },
+  "party": {
+   "enabled": true,
+   "connected": true,
+   "role": "follower",
+   "me": "c1",
+   "leader": "",
+   "leader_name": "",
+   "same": true,
+   "peers": [],
+   "error": ""
+  },
+  "seq": 0,
+  "logs": [],
+  "coins": 0,
+  "debt": 132,
+  "party_rev": 37,
+  "coin_seq": 12,
+  "coin_events": [],
+  "debrief_rev": 3,
+  "debrief_new": ""
+ }
+}

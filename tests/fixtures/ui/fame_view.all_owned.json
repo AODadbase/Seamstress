@@ -1,0 +1,121 @@
+{
+ "ok": true,
+ "data": {
+  "balance": 1240,
+  "day": "2026-12-04",
+  "equipped": "hf_shears",
+  "blocked": "",
+  "counts": {
+   "owned": 5,
+   "unlocked": 31,
+   "total": 104
+  },
+  "catalog": [
+   {
+    "id": "hf_shears",
+    "zh": "金剪刀",
+    "en": "Golden Shears",
+    "rarity": "silver",
+    "price": 300,
+    "flavor_zh": "裁缝铺里最亮的那把。",
+    "flavor_en": "The brightest pair in the shop.",
+    "owned": true,
+    "unlocked": true,
+    "req": []
+   },
+   {
+    "id": "hf_velvet",
+    "zh": "天鹅绒",
+    "en": "Velvet Touch",
+    "rarity": "silver",
+    "price": 300,
+    "flavor_zh": "裁缝铺里最亮的那把。",
+    "flavor_en": "The brightest pair in the shop.",
+    "owned": true,
+    "unlocked": true,
+    "req": []
+   },
+   {
+    "id": "hf_first_stitch",
+    "zh": "第一针",
+    "en": "First-Stitch Blood",
+    "rarity": "gold",
+    "price": 800,
+    "flavor_zh": "裁缝铺里最亮的那把。",
+    "flavor_en": "The brightest pair in the shop.",
+    "owned": true,
+    "unlocked": true,
+    "req": [
+     {
+      "kind": "family",
+      "family": "kills",
+      "tier": "gold",
+      "id": "kills_1000",
+      "zh": "千人斩",
+      "en": "A Thousand Cuts",
+      "got": true,
+      "have": 1000,
+      "need": 1000
+     }
+    ]
+   },
+   {
+    "id": "hf_throne_week",
+    "zh": "王座一周",
+    "en": "A Week on the Throne",
+    "rarity": "gold",
+    "price": 800,
+    "flavor_zh": "裁缝铺里最亮的那把。",
+    "flavor_en": "The brightest pair in the shop.",
+    "owned": true,
+    "unlocked": true,
+    "req": [
+     {
+      "kind": "family",
+      "family": "kills",
+      "tier": "gold",
+      "id": "kills_1000",
+      "zh": "千人斩",
+      "en": "A Thousand Cuts",
+      "got": true,
+      "have": 1000,
+      "need": 1000
+     }
+    ]
+   },
+   {
+    "id": "hf_prism_crown",
+    "zh": "棱彩冠冕",
+    "en": "Prismatic Crown",
+    "rarity": "prism",
+    "price": 2400,
+    "flavor_zh": "裁缝铺里最亮的那把。",
+    "flavor_en": "The brightest pair in the shop.",
+    "owned": true,
+    "unlocked": true,
+    "req": [
+     {
+      "kind": "family",
+      "family": "kills",
+      "tier": "gold",
+      "id": "kills_1000",
+      "zh": "千人斩",
+      "en": "A Thousand Cuts",
+      "got": true,
+      "have": 1000,
+      "need": 1000
+     },
+     {
+      "kind": "hidden",
+      "zh": "？？？",
+      "en": "???",
+      "got": true,
+      "have": 1,
+      "need": 1
+     }
+    ]
+   }
+  ],
+  "status": null
+ }
+}

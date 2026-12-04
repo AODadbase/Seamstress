@@ -1,0 +1,3078 @@
+{
+ "ok": true,
+ "data": {
+  "total": 170,
+  "items": [
+   {
+    "cid": 266,
+    "alias": "Aatrox",
+    "name": "亚托克斯",
+    "tags": [
+     "fighter",
+     "tank"
+    ],
+    "games": 60,
+    "found": 20,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 60,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 103,
+    "alias": "Ahri",
+    "name": "阿狸",
+    "tags": [
+     "mage",
+     "assassin"
+    ],
+    "games": 59,
+    "found": 19,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 59,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 887,
+    "alias": "Gwen",
+    "name": "格温",
+    "tags": [
+     "fighter"
+    ],
+    "games": 58,
+    "found": 19,
+    "visible": 24,
+    "gate": {
+     "need": 5,
+     "have": 58,
+     "open": true
+    },
+    "sig": true,
+    "secrets": 1
+   },
+   {
+    "cid": 222,
+    "alias": "Jinx",
+    "name": "金克斯",
+    "tags": [
+     "marksman"
+    ],
+    "games": 57,
+    "found": 19,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 57,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 64,
+    "alias": "LeeSin",
+    "name": "李青",
+    "tags": [
+     "fighter",
+     "assassin"
+    ],
+    "games": 56,
+    "found": 18,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 56,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 37,
+    "alias": "Sona",
+    "name": "娑娜",
+    "tags": [
+     "support",
+     "mage"
+    ],
+    "games": 55,
+    "found": 18,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 55,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 86,
+    "alias": "Garen",
+    "name": "盖伦",
+    "tags": [
+     "fighter",
+     "tank"
+    ],
+    "games": 54,
+    "found": 18,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 54,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 157,
+    "alias": "Yasuo",
+    "name": "亚索",
+    "tags": [
+     "fighter",
+     "assassin"
+    ],
+    "games": 53,
+    "found": 17,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 53,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 17,
+    "alias": "Teemo",
+    "name": "提莫",
+    "tags": [
+     "marksman",
+     "assassin"
+    ],
+    "games": 52,
+    "found": 17,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 52,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 5,
+    "alias": "XinZhao",
+    "name": "赵信",
+    "tags": [
+     "fighter",
+     "assassin"
+    ],
+    "games": 51,
+    "found": 17,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 51,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 412,
+    "alias": "Thresh",
+    "name": "锤石",
+    "tags": [
+     "support",
+     "fighter"
+    ],
+    "games": 50,
+    "found": 16,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 50,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 777,
+    "alias": "Yone",
+    "name": "永恩",
+    "tags": [
+     "assassin",
+     "fighter"
+    ],
+    "games": 49,
+    "found": 16,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 49,
+     "open": true
+    },
+    "sig": true,
+    "secrets": 0
+   },
+   {
+    "cid": 1012,
+    "alias": "Champ012",
+    "name": "英雄012",
+    "tags": [
+     "fighter"
+    ],
+    "games": 48,
+    "found": 16,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 48,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1013,
+    "alias": "Champ013",
+    "name": "英雄013",
+    "tags": [
+     "fighter"
+    ],
+    "games": 47,
+    "found": 15,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 47,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1014,
+    "alias": "Champ014",
+    "name": "英雄014",
+    "tags": [
+     "fighter"
+    ],
+    "games": 46,
+    "found": 15,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 46,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1015,
+    "alias": "Champ015",
+    "name": "英雄015",
+    "tags": [
+     "fighter"
+    ],
+    "games": 45,
+    "found": 15,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 45,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1016,
+    "alias": "Champ016",
+    "name": "英雄016",
+    "tags": [
+     "fighter"
+    ],
+    "games": 44,
+    "found": 14,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 44,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1017,
+    "alias": "Champ017",
+    "name": "英雄017",
+    "tags": [
+     "fighter"
+    ],
+    "games": 43,
+    "found": 14,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 43,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1018,
+    "alias": "Champ018",
+    "name": "英雄018",
+    "tags": [
+     "fighter"
+    ],
+    "games": 42,
+    "found": 14,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 42,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1019,
+    "alias": "Champ019",
+    "name": "英雄019",
+    "tags": [
+     "fighter"
+    ],
+    "games": 41,
+    "found": 13,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 41,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1020,
+    "alias": "Champ020",
+    "name": "英雄020",
+    "tags": [
+     "fighter"
+    ],
+    "games": 40,
+    "found": 13,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 40,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1021,
+    "alias": "Champ021",
+    "name": "英雄021",
+    "tags": [
+     "fighter"
+    ],
+    "games": 39,
+    "found": 13,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 39,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1022,
+    "alias": "Champ022",
+    "name": "英雄022",
+    "tags": [
+     "fighter"
+    ],
+    "games": 38,
+    "found": 12,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 38,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1023,
+    "alias": "Champ023",
+    "name": "英雄023",
+    "tags": [
+     "fighter"
+    ],
+    "games": 37,
+    "found": 12,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 37,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1024,
+    "alias": "Champ024",
+    "name": "英雄024",
+    "tags": [
+     "fighter"
+    ],
+    "games": 36,
+    "found": 12,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 36,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1025,
+    "alias": "Champ025",
+    "name": "英雄025",
+    "tags": [
+     "fighter"
+    ],
+    "games": 35,
+    "found": 11,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 35,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1026,
+    "alias": "Champ026",
+    "name": "英雄026",
+    "tags": [
+     "fighter"
+    ],
+    "games": 34,
+    "found": 11,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 34,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1027,
+    "alias": "Champ027",
+    "name": "英雄027",
+    "tags": [
+     "fighter"
+    ],
+    "games": 33,
+    "found": 11,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 33,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1028,
+    "alias": "Champ028",
+    "name": "英雄028",
+    "tags": [
+     "fighter"
+    ],
+    "games": 32,
+    "found": 10,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 32,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1029,
+    "alias": "Champ029",
+    "name": "英雄029",
+    "tags": [
+     "fighter"
+    ],
+    "games": 31,
+    "found": 10,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 31,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1030,
+    "alias": "Champ030",
+    "name": "英雄030",
+    "tags": [
+     "fighter"
+    ],
+    "games": 30,
+    "found": 10,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 30,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1031,
+    "alias": "Champ031",
+    "name": "英雄031",
+    "tags": [
+     "fighter"
+    ],
+    "games": 29,
+    "found": 9,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 29,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1032,
+    "alias": "Champ032",
+    "name": "英雄032",
+    "tags": [
+     "fighter"
+    ],
+    "games": 28,
+    "found": 9,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 28,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1033,
+    "alias": "Champ033",
+    "name": "英雄033",
+    "tags": [
+     "fighter"
+    ],
+    "games": 27,
+    "found": 9,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 27,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1034,
+    "alias": "Champ034",
+    "name": "英雄034",
+    "tags": [
+     "fighter"
+    ],
+    "games": 26,
+    "found": 8,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 26,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1035,
+    "alias": "Champ035",
+    "name": "英雄035",
+    "tags": [
+     "fighter"
+    ],
+    "games": 25,
+    "found": 8,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 25,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1036,
+    "alias": "Champ036",
+    "name": "英雄036",
+    "tags": [
+     "fighter"
+    ],
+    "games": 24,
+    "found": 8,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 24,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1037,
+    "alias": "Champ037",
+    "name": "英雄037",
+    "tags": [
+     "fighter"
+    ],
+    "games": 23,
+    "found": 7,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 23,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1038,
+    "alias": "Champ038",
+    "name": "英雄038",
+    "tags": [
+     "fighter"
+    ],
+    "games": 22,
+    "found": 7,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 22,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1039,
+    "alias": "Champ039",
+    "name": "英雄039",
+    "tags": [
+     "fighter"
+    ],
+    "games": 21,
+    "found": 7,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 21,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1040,
+    "alias": "Champ040",
+    "name": "英雄040",
+    "tags": [
+     "fighter"
+    ],
+    "games": 20,
+    "found": 6,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 20,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1041,
+    "alias": "Champ041",
+    "name": "英雄041",
+    "tags": [
+     "fighter"
+    ],
+    "games": 19,
+    "found": 6,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 19,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1042,
+    "alias": "Champ042",
+    "name": "英雄042",
+    "tags": [
+     "fighter"
+    ],
+    "games": 18,
+    "found": 6,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 18,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1043,
+    "alias": "Champ043",
+    "name": "英雄043",
+    "tags": [
+     "fighter"
+    ],
+    "games": 17,
+    "found": 5,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 17,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1044,
+    "alias": "Champ044",
+    "name": "英雄044",
+    "tags": [
+     "fighter"
+    ],
+    "games": 16,
+    "found": 5,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 16,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1045,
+    "alias": "Champ045",
+    "name": "英雄045",
+    "tags": [
+     "fighter"
+    ],
+    "games": 15,
+    "found": 5,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 15,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1046,
+    "alias": "Champ046",
+    "name": "英雄046",
+    "tags": [
+     "fighter"
+    ],
+    "games": 14,
+    "found": 4,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 14,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1047,
+    "alias": "Champ047",
+    "name": "英雄047",
+    "tags": [
+     "fighter"
+    ],
+    "games": 13,
+    "found": 4,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 13,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1048,
+    "alias": "Champ048",
+    "name": "英雄048",
+    "tags": [
+     "fighter"
+    ],
+    "games": 12,
+    "found": 4,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 12,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1049,
+    "alias": "Champ049",
+    "name": "英雄049",
+    "tags": [
+     "fighter"
+    ],
+    "games": 11,
+    "found": 3,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 11,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1050,
+    "alias": "Champ050",
+    "name": "英雄050",
+    "tags": [
+     "fighter"
+    ],
+    "games": 10,
+    "found": 3,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 10,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1051,
+    "alias": "Champ051",
+    "name": "英雄051",
+    "tags": [
+     "fighter"
+    ],
+    "games": 9,
+    "found": 3,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 9,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1052,
+    "alias": "Champ052",
+    "name": "英雄052",
+    "tags": [
+     "fighter"
+    ],
+    "games": 8,
+    "found": 2,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 8,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1053,
+    "alias": "Champ053",
+    "name": "英雄053",
+    "tags": [
+     "fighter"
+    ],
+    "games": 7,
+    "found": 2,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 7,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1054,
+    "alias": "Champ054",
+    "name": "英雄054",
+    "tags": [
+     "fighter"
+    ],
+    "games": 6,
+    "found": 2,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 6,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1055,
+    "alias": "Champ055",
+    "name": "英雄055",
+    "tags": [
+     "fighter"
+    ],
+    "games": 5,
+    "found": 1,
+    "visible": 23,
+    "gate": {
+     "need": 5,
+     "have": 5,
+     "open": true
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1056,
+    "alias": "Champ056",
+    "name": "英雄056",
+    "tags": [
+     "fighter"
+    ],
+    "games": 4,
+    "found": 1,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 4,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1057,
+    "alias": "Champ057",
+    "name": "英雄057",
+    "tags": [
+     "fighter"
+    ],
+    "games": 3,
+    "found": 1,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 3,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1058,
+    "alias": "Champ058",
+    "name": "英雄058",
+    "tags": [
+     "fighter"
+    ],
+    "games": 2,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 2,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1059,
+    "alias": "Champ059",
+    "name": "英雄059",
+    "tags": [
+     "fighter"
+    ],
+    "games": 1,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 1,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1060,
+    "alias": "Champ060",
+    "name": "英雄060",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1061,
+    "alias": "Champ061",
+    "name": "英雄061",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1062,
+    "alias": "Champ062",
+    "name": "英雄062",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1063,
+    "alias": "Champ063",
+    "name": "英雄063",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1064,
+    "alias": "Champ064",
+    "name": "英雄064",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1065,
+    "alias": "Champ065",
+    "name": "英雄065",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1066,
+    "alias": "Champ066",
+    "name": "英雄066",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1067,
+    "alias": "Champ067",
+    "name": "英雄067",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1068,
+    "alias": "Champ068",
+    "name": "英雄068",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1069,
+    "alias": "Champ069",
+    "name": "英雄069",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1070,
+    "alias": "Champ070",
+    "name": "英雄070",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1071,
+    "alias": "Champ071",
+    "name": "英雄071",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1072,
+    "alias": "Champ072",
+    "name": "英雄072",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1073,
+    "alias": "Champ073",
+    "name": "英雄073",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1074,
+    "alias": "Champ074",
+    "name": "英雄074",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1075,
+    "alias": "Champ075",
+    "name": "英雄075",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1076,
+    "alias": "Champ076",
+    "name": "英雄076",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1077,
+    "alias": "Champ077",
+    "name": "英雄077",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1078,
+    "alias": "Champ078",
+    "name": "英雄078",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1079,
+    "alias": "Champ079",
+    "name": "英雄079",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1080,
+    "alias": "Champ080",
+    "name": "英雄080",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1081,
+    "alias": "Champ081",
+    "name": "英雄081",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1082,
+    "alias": "Champ082",
+    "name": "英雄082",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1083,
+    "alias": "Champ083",
+    "name": "英雄083",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1084,
+    "alias": "Champ084",
+    "name": "英雄084",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1085,
+    "alias": "Champ085",
+    "name": "英雄085",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1086,
+    "alias": "Champ086",
+    "name": "英雄086",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1087,
+    "alias": "Champ087",
+    "name": "英雄087",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1088,
+    "alias": "Champ088",
+    "name": "英雄088",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1089,
+    "alias": "Champ089",
+    "name": "英雄089",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1090,
+    "alias": "Champ090",
+    "name": "英雄090",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1091,
+    "alias": "Champ091",
+    "name": "英雄091",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1092,
+    "alias": "Champ092",
+    "name": "英雄092",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1093,
+    "alias": "Champ093",
+    "name": "英雄093",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1094,
+    "alias": "Champ094",
+    "name": "英雄094",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1095,
+    "alias": "Champ095",
+    "name": "英雄095",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1096,
+    "alias": "Champ096",
+    "name": "英雄096",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1097,
+    "alias": "Champ097",
+    "name": "英雄097",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1098,
+    "alias": "Champ098",
+    "name": "英雄098",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1099,
+    "alias": "Champ099",
+    "name": "英雄099",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1100,
+    "alias": "Champ100",
+    "name": "英雄100",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1101,
+    "alias": "Champ101",
+    "name": "英雄101",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1102,
+    "alias": "Champ102",
+    "name": "英雄102",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1103,
+    "alias": "Champ103",
+    "name": "英雄103",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1104,
+    "alias": "Champ104",
+    "name": "英雄104",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1105,
+    "alias": "Champ105",
+    "name": "英雄105",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1106,
+    "alias": "Champ106",
+    "name": "英雄106",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1107,
+    "alias": "Champ107",
+    "name": "英雄107",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1108,
+    "alias": "Champ108",
+    "name": "英雄108",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1109,
+    "alias": "Champ109",
+    "name": "英雄109",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1110,
+    "alias": "Champ110",
+    "name": "英雄110",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1111,
+    "alias": "Champ111",
+    "name": "英雄111",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1112,
+    "alias": "Champ112",
+    "name": "英雄112",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1113,
+    "alias": "Champ113",
+    "name": "英雄113",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1114,
+    "alias": "Champ114",
+    "name": "英雄114",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1115,
+    "alias": "Champ115",
+    "name": "英雄115",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1116,
+    "alias": "Champ116",
+    "name": "英雄116",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1117,
+    "alias": "Champ117",
+    "name": "英雄117",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1118,
+    "alias": "Champ118",
+    "name": "英雄118",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1119,
+    "alias": "Champ119",
+    "name": "英雄119",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1120,
+    "alias": "Champ120",
+    "name": "英雄120",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1121,
+    "alias": "Champ121",
+    "name": "英雄121",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1122,
+    "alias": "Champ122",
+    "name": "英雄122",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1123,
+    "alias": "Champ123",
+    "name": "英雄123",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1124,
+    "alias": "Champ124",
+    "name": "英雄124",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1125,
+    "alias": "Champ125",
+    "name": "英雄125",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1126,
+    "alias": "Champ126",
+    "name": "英雄126",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1127,
+    "alias": "Champ127",
+    "name": "英雄127",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1128,
+    "alias": "Champ128",
+    "name": "英雄128",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1129,
+    "alias": "Champ129",
+    "name": "英雄129",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1130,
+    "alias": "Champ130",
+    "name": "英雄130",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1131,
+    "alias": "Champ131",
+    "name": "英雄131",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1132,
+    "alias": "Champ132",
+    "name": "英雄132",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1133,
+    "alias": "Champ133",
+    "name": "英雄133",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1134,
+    "alias": "Champ134",
+    "name": "英雄134",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1135,
+    "alias": "Champ135",
+    "name": "英雄135",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1136,
+    "alias": "Champ136",
+    "name": "英雄136",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1137,
+    "alias": "Champ137",
+    "name": "英雄137",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1138,
+    "alias": "Champ138",
+    "name": "英雄138",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1139,
+    "alias": "Champ139",
+    "name": "英雄139",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1140,
+    "alias": "Champ140",
+    "name": "英雄140",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1141,
+    "alias": "Champ141",
+    "name": "英雄141",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1142,
+    "alias": "Champ142",
+    "name": "英雄142",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1143,
+    "alias": "Champ143",
+    "name": "英雄143",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1144,
+    "alias": "Champ144",
+    "name": "英雄144",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1145,
+    "alias": "Champ145",
+    "name": "英雄145",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1146,
+    "alias": "Champ146",
+    "name": "英雄146",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1147,
+    "alias": "Champ147",
+    "name": "英雄147",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1148,
+    "alias": "Champ148",
+    "name": "英雄148",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1149,
+    "alias": "Champ149",
+    "name": "英雄149",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1150,
+    "alias": "Champ150",
+    "name": "英雄150",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1151,
+    "alias": "Champ151",
+    "name": "英雄151",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1152,
+    "alias": "Champ152",
+    "name": "英雄152",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1153,
+    "alias": "Champ153",
+    "name": "英雄153",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1154,
+    "alias": "Champ154",
+    "name": "英雄154",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1155,
+    "alias": "Champ155",
+    "name": "英雄155",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1156,
+    "alias": "Champ156",
+    "name": "英雄156",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1157,
+    "alias": "Champ157",
+    "name": "英雄157",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1158,
+    "alias": "Champ158",
+    "name": "英雄158",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1159,
+    "alias": "Champ159",
+    "name": "英雄159",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1160,
+    "alias": "Champ160",
+    "name": "英雄160",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1161,
+    "alias": "Champ161",
+    "name": "英雄161",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1162,
+    "alias": "Champ162",
+    "name": "英雄162",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1163,
+    "alias": "Champ163",
+    "name": "英雄163",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1164,
+    "alias": "Champ164",
+    "name": "英雄164",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1165,
+    "alias": "Champ165",
+    "name": "英雄165",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1166,
+    "alias": "Champ166",
+    "name": "英雄166",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1167,
+    "alias": "Champ167",
+    "name": "英雄167",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1168,
+    "alias": "Champ168",
+    "name": "英雄168",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   },
+   {
+    "cid": 1169,
+    "alias": "Champ169",
+    "name": "英雄169",
+    "tags": [
+     "fighter"
+    ],
+    "games": 0,
+    "found": 0,
+    "visible": 21,
+    "gate": {
+     "need": 5,
+     "have": 0,
+     "open": false
+    },
+    "sig": false,
+    "secrets": 0
+   }
+  ]
+ }
+}
