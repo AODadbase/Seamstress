@@ -333,9 +333,9 @@ class Library:
 
     def scene_tracks(self, scene: str) -> list[str]:
         """这个场景可以放的歌（song id 列表）。歌单还没同步时为空。今天抽到的塔罗牌优先。"""
-        ts = self.tarot_song(scene)
+        ts = self.tarot_tracks(scene)
         if ts:
-            return [ts]
+            return ts
         sc = self.scenes.get(scene) or {}
         if sc.get("type") == "song" and sc.get("ref"):
             return [sc["ref"]]
@@ -345,7 +345,7 @@ class Library:
 
     def scene_fallback(self, scene: str) -> tuple[str, str] | None:
         """歌单还没同步下来时，直接让网易云放整个歌单。今天放了塔罗牌的场景只放牌背后那首，不退回原来的歌单。"""
-        if self.tarot_song(scene):
+        if self.tarot_card(scene) is not None:
             return None
         sc = self.scenes.get(scene) or {}
         p = self.playlists.get(sc.get("ref", "")) if sc.get("type") == "playlist" else None
@@ -360,10 +360,10 @@ class Library:
         tracks = self.scene_tracks(scene)
         if not tracks:
             return None
-        if self.tarot_song(scene):
-            self.tarot_reveal(scene)
         choices = [t for t in tracks if t != avoid] or tracks
-        return random.choice(choices)
+        sid = random.choice(choices)
+        self.tarot_reveal(scene, sid)
+        return sid
 
     def dur(self, sid: str) -> int:
         return int((self.songs.get(sid) or {}).get("dur") or 0)
@@ -374,6 +374,7 @@ class Library:
 
     # ---------- 每日塔罗 ----------
     # 用户把一个歌单绑定为“专属歌单”。每天从里面抽 min(22, 歌数) 首，每首藏在一张大阿卡纳牌背后；
+    # 歌够多时再每 14 首加一组小阿卡纳花色（最多四组，56 张），整组可以当临时歌单放到场景上；
     # 用户只看得到牌名，把喜欢的牌拖到场景上，当天这个场景就放那张牌背后的歌。
     # 一天从早上 7 点算起（打到半夜不会突然换牌）。
     ARCANA = 22
@@ -398,7 +399,19 @@ class Library:
         picked = rng.sample(songs, n)
         cards = sorted(rng.sample(range(self.ARCANA), n))
         rng.shuffle(picked)
-        return [{"card": c, "song": s} for c, s in zip(cards, picked)]
+        draw = [{"card": c, "song": s} for c, s in zip(cards, picked)]
+        return draw + self._tarot_minor(day, pid, draw)
+
+    def _tarot_minor(self, day: str, pid: str, draw: list[dict]) -> list[dict]:
+        """小阿卡纳：大阿卡纳发完后歌单里还剩的歌，每够 14 首就多一组花色（权杖、圣杯、宝剑、星币的顺序），每组 14 张。"""
+        used = {e["song"] for e in draw}
+        rest = [s for s in dict.fromkeys(self.playlists[pid]["songs"]) if not self.is_sfx(s) and s not in used]
+        k = min(self.SUITS, len(rest) // self.SUIT_SIZE)
+        if not k:
+            return []
+        rng = random.Random(f"{day}|{pid}|minor")
+        picked = rng.sample(rest, k * self.SUIT_SIZE)
+        return [{"card": self.ARCANA + i, "song": sid} for i, sid in enumerate(picked)]
 
     def tarot_today(self, day: str | None = None) -> dict:
         """今天的牌（必要时重新抽）。没绑定歌单或歌单是空的就返回没有牌。"""
@@ -411,9 +424,29 @@ class Library:
             if t.get("day") != day or not t.get("draw"):
                 draw = self._tarot_draw(day, pid)
                 if draw or t.get("day"):
-                    self.tarot = t = {"playlist": pid, "day": day, "draw": draw, "assign": {}, "revealed": []}
+                    self.tarot = t = {"playlist": pid, "day": day, "draw": draw, "assign": {}, "revealed": [], "v": 2}
                     self.save()
+            elif t.get("v") != 2:
+                # 旧版本今天抽的只有大阿卡纳：保留今天的牌和摆放，补上小阿卡纳
+                majors = [e for e in t["draw"] if e["card"] < self.ARCANA]
+                t["draw"] = majors + self._tarot_minor(day, pid, majors)
+                t["v"] = 2
+                self.save()
             return t
+
+    # 牌号：0–21 大阿卡纳；22–77 小阿卡纳（22 + 花色×14 + 点数，点数 0=王牌 … 9=十，10 侍从，11 骑士，12 王后，13 国王）；
+    # 100–103 一整组花色（当临时歌单放到场景上）。
+    SUITS = 4
+    SUIT_SIZE = 14
+    SUIT_BASE = 100
+
+    @classmethod
+    def tarot_suit_of(cls, card: int) -> int | None:
+        if card >= cls.SUIT_BASE:
+            return card - cls.SUIT_BASE
+        if card >= cls.ARCANA:
+            return (card - cls.ARCANA) // cls.SUIT_SIZE
+        return None
 
     def _tarot_entry(self, card: int) -> dict | None:
         for e in self.tarot.get("draw") or []:
@@ -421,8 +454,19 @@ class Library:
                 return e
         return None
 
+    def tarot_suits(self) -> list[int]:
+        """今天有哪些完整的花色。"""
+        have = {e["card"] for e in self.tarot.get("draw") or [] if e["card"] >= self.ARCANA}
+        return [s for s in range(self.SUITS)
+                if all(self.ARCANA + s * self.SUIT_SIZE + r in have for r in range(self.SUIT_SIZE))]
+
+    def _tarot_valid(self, card: int) -> bool:
+        if card >= self.SUIT_BASE:
+            return card - self.SUIT_BASE in self.tarot_suits()
+        return self._tarot_entry(card) is not None
+
     def tarot_assign(self, scene: str, card: int | None):
-        """把一张牌放到场景上（card=None 拿下来）。一张牌只能在一个场景上。"""
+        """把一张牌（或一整组花色）放到场景上（card=None 拿下来）。一张牌只能在一个场景上。"""
         with _lock:
             t = self.tarot_today()
             if not t.get("draw"):
@@ -431,7 +475,7 @@ class Library:
             if card is None:
                 assign.pop(scene, None)
             else:
-                if self._tarot_entry(card) is None:
+                if not self._tarot_valid(card):
                     raise KeyError(card)
                 for k in [k for k, v in assign.items() if v == card]:
                     del assign[k]
@@ -439,14 +483,16 @@ class Library:
             self.save()
 
     def tarot_deal(self, scenes: list[str]) -> list[str]:
-        """一键分配：把还没用的牌随机发给还没放牌的场景。牌不够就发到没牌为止。返回分到牌的场景。"""
+        """一键分配：把还没用的单张牌随机发给还没放牌的场景（整组花色不发；已经整组放出去的花色里的牌也不发）。
+        牌不够就发到没牌为止。返回分到牌的场景。"""
         with _lock:
             t = self.tarot_today()
             if not t.get("draw"):
                 raise ValueError("tarot_empty")
             assign = t.setdefault("assign", {})
             used = set(assign.values())
-            free = [e["card"] for e in t["draw"] if e["card"] not in used]
+            suits_out = {v - self.SUIT_BASE for v in used if v >= self.SUIT_BASE}
+            free = [e["card"] for e in t["draw"] if e["card"] not in used and self.tarot_suit_of(e["card"]) not in suits_out]
             random.shuffle(free)
             todo = [s for s in dict.fromkeys(scenes) if s not in assign]
             dealt = []
@@ -470,19 +516,42 @@ class Library:
         if t.get("day") != self.tarot_day():
             return None
         c = (t.get("assign") or {}).get(scene)
-        return c if c is not None and self._tarot_entry(c) else None
+        return c if c is not None and self._tarot_valid(c) else None
 
     def tarot_song(self, scene: str) -> str | None:
+        """场景上放的是单张牌：牌背后那首（一整天单曲循环）。整组花色返回 None。"""
         c = self.tarot_card(scene)
-        e = self._tarot_entry(c) if c is not None else None
+        e = self._tarot_entry(c) if c is not None and c < self.SUIT_BASE else None
         return e["song"] if e else None
 
-    def tarot_reveal(self, scene: str):
+    def tarot_tracks(self, scene: str) -> list[str]:
+        """场景上的塔罗能放的歌：单张牌就是那一首；整组花色是这组 14 张牌背后的歌（被单独抽出去放到别的场景的牌除外）。"""
+        c = self.tarot_card(scene)
+        if c is None:
+            return []
+        if c < self.SUIT_BASE:
+            e = self._tarot_entry(c)
+            return [e["song"]] if e else []
+        s = c - self.SUIT_BASE
+        out = {v for k, v in (self.tarot.get("assign") or {}).items() if k != scene}
+        cards = [self.ARCANA + s * self.SUIT_SIZE + r for r in range(self.SUIT_SIZE)]
+        songs = [self._tarot_entry(x)["song"] for x in cards if x not in out and self._tarot_entry(x)]
+        return songs or [self._tarot_entry(x)["song"] for x in cards if self._tarot_entry(x)]
+
+    def tarot_reveal(self, scene: str, sid: str | None = None):
         """牌背后的歌第一次放出来以后，牌就“翻开”了。"""
         c = self.tarot_card(scene)
+        if c is None:
+            return
+        if c >= self.SUIT_BASE:
+            e = next((e for e in self.tarot.get("draw") or [] if e["song"] == sid
+                      and self.tarot_suit_of(e["card"]) == c - self.SUIT_BASE), None) if sid else None
+            if e is None:
+                return
+            c = e["card"]
         with _lock:
             rev = self.tarot.setdefault("revealed", [])
-            if c is not None and c not in rev:
+            if c not in rev:
                 rev.append(c)
                 self.save()
 
@@ -501,7 +570,7 @@ class Library:
             cards.append(c)
         return {"playlist": pid if p else "", "playlist_name": p.get("name", ""),
                 "playlist_count": len(p.get("songs") or []), "day": t.get("day", ""),
-                "cards": cards, "assign": dict(t.get("assign") or {})}
+                "cards": cards, "suits": self.tarot_suits(), "assign": dict(t.get("assign") or {})}
 
     def to_json(self) -> dict:
         return {"songs": self.songs, "playlists": self.playlists, "scenes": self.scenes}

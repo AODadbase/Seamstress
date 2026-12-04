@@ -727,6 +727,13 @@ header{gap:16px}
 .tspread{position:relative;display:grid;grid-template-columns:repeat(11,minmax(0,1fr));gap:14px 10px;padding:14px 2px 20px}
 @media (max-width:1050px){.tspread{grid-template-columns:repeat(6,minmax(0,1fr))}}
 /* 一张牌：外层负责倾斜 / 抬起，内层 .tin 负责翻面 */
+.tsuith{margin:14px 2px 0;font-size:13px;letter-spacing:.18em;color:#E8C77A;font-weight:600;display:flex;gap:12px;align-items:baseline}
+.tsuith span{font-size:11px;letter-spacing:.05em;color:var(--muted);font-weight:400}
+.tspread.minor{grid-template-columns:repeat(15,minmax(0,1fr));gap:10px 7px;padding:10px 2px 8px}
+@media (max-width:1050px){.tspread.minor{grid-template-columns:repeat(8,minmax(0,1fr))}}
+.tspread.minor .tcard .nm{font-size:8.5px}
+.tcard.suit .face{box-shadow:3px 3px 0 -1px #2a3470,3px 3px 0 0 #E8C77A,6px 6px 0 -1px #2a3470,6px 6px 0 0 rgba(232,199,122,.6)}
+.tcard.suit .nm{color:#1B2550;font-weight:700;background:linear-gradient(90deg,#FFE6A8,#E8C77A)}
 .tcard{position:relative;aspect-ratio:100/170;cursor:grab;user-select:none;touch-action:none;perspective:700px;
   transform:translateY(var(--ty,0)) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg)) scale(var(--s,1));
   transition:transform .25s cubic-bezier(.3,1.4,.5,1),filter .3s,opacity .2s;transform-style:preserve-3d}
@@ -1176,8 +1183,14 @@ function isNetease() { return !SET || (SET.general.player || 'netease') === 'net
 // 牌面：Rider–Waite–Smith（1909，Pamela Colman Smith 绘，公有领域），见 ui/tarot/README.txt
 let TAROT = null, tSel = null, tJustDragged = false, tScroll = 0, tNewScene = null;
 const ROMAN = ['0','I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII','XIII','XIV','XV','XVI','XVII','XVIII','XIX','XX','XXI'];
-function tarotName(i) { return ((TAROT_NAMES[LANG] || TAROT_NAMES.en)[i]) || ''; }
-function tarotImg(i) { return 'tarot/' + String(i).padStart(2, '0') + '.jpg'; }
+// 牌号：0–21 大阿卡纳；22–77 小阿卡纳（22 + 花色×14 + 点数）；100–103 整组花色（当临时歌单）
+function tarotName(i) {
+  if (i >= 100) return t('tarot_suit_all', {x: (TAROT_MINOR[LANG] || TAROT_MINOR.en).suits[i - 100]});
+  if (i >= 22) return (TAROT_MINOR[LANG] || TAROT_MINOR.en).name(Math.floor((i - 22) / 14), (i - 22) % 14);
+  return ((TAROT_NAMES[LANG] || TAROT_NAMES.en)[i]) || '';
+}
+function tarotLabel(i) { return i < 22 ? ROMAN[i] + ' · ' + tarotName(i) : tarotName(i); }
+function tarotImg(i) { return 'tarot/' + String(i >= 100 ? 22 + (i - 100) * 14 : i).padStart(2, '0') + '.jpg'; }
 function _spark(x, y, s, cls) { return `<path class="${cls || 'fg'}" d="M${x} ${y - s}L${x + s * .3} ${y - s * .3}L${x + s} ${y}L${x + s * .3} ${y + s * .3}L${x} ${y + s}L${x - s * .3} ${y + s * .3}L${x - s} ${y}L${x - s * .3} ${y - s * .3}Z"/>`; }
 // 牌背：Seamstress 自己的图案（月亮、针、绕线）
 function tarotBack() {
@@ -1253,17 +1266,33 @@ function renderTarot(opening) {
   const down = T.cards.filter(c => !flipped.has(c.card)).length;
   if (down) { const fa = el('button', 'btn ghost tflipall', '✦ ' + t('tarot_flip_all')); fa.onclick = flipAll; day.append(fa); }
   body.append(day, el('p', 'tnote', t(down ? 'tarot_howto_flip' : 'tarot_howto')));
-  const spread = el('div', 'tspread');
-  T.cards.forEach(c => {
-    const e = cardEl(c, byCard[c.card]);
-    if (!flipped.has(c.card) || ritual) e.classList.add('down');
+  const hook = (e, c, down) => {
+    if (down) e.classList.add('down');
     if (tSel === c.card) { e.classList.add('sel'); orbit(e); }
     if (tNewScene && byCard[c.card] === tNewScene) e.classList.add('pinned');
     e.addEventListener('pointerdown', ev => tDragStart(ev, c.card, null, e));
     e.addEventListener('pointermove', tilt); e.addEventListener('pointerleave', untilt);
-    spread.append(e);
-  });
+    return e;
+  };
+  const majors = T.cards.filter(c => c.card < 22), suits = T.suits || [];
+  if (suits.length) body.append(el('h4', 'tsuith', t('tarot_major')));
+  const spread = el('div', 'tspread');
+  majors.forEach(c => spread.append(hook(cardEl(c, byCard[c.card]), c, !flipped.has(c.card) || ritual)));
   body.append(spread);
+  // 小阿卡纳：每组花色一行。最前面是整组（当临时歌单拖到场景上），后面 14 张可以单独抽出来放
+  for (const su of suits) {
+    const hd = el('h4', 'tsuith');
+    hd.append(document.createTextNode((TAROT_MINOR[LANG] || TAROT_MINOR.en).suits[su]), el('span', null, t('tarot_suit_hint')));
+    const row = el('div', 'tspread minor');
+    const deck = {card: 100 + su};
+    const de = hook(cardEl(deck, byCard[deck.card]), deck, false); de.classList.add('suit');
+    de.querySelector('.nm').textContent = t('tarot_suit_short');
+    de.title = t('tarot_suit_tip');
+    row.append(de);
+    T.cards.filter(c => c.card >= 22 + su * 14 && c.card < 36 + su * 14)
+      .forEach(c => row.append(hook(cardEl(c, byCard[c.card] || byCard[100 + su]), c, !flipped.has(c.card))));
+    body.append(hd, row);
+  }
   const slots = el('div', 'tslots');
   const sh = el('div', 'tslotshd'); sh.append(el('h4', null, t('tarot_scenes')));
   const on = enabledScenes().flat(), freeN = T.cards.length - Object.keys(assign).length;
@@ -1380,7 +1409,7 @@ function slotEl(scene, card) {
   if (card != null) { s.classList.add('has'); const im = el('img'); im.src = tarotImg(card); im.draggable = false; mini.append(im); }
   const tx = el('div', 'tx');
   const sn = el('div', 'sn'); sn.append(el('i'), document.createTextNode(sceneName(scene)));
-  tx.append(sn, el('div', 'cn', card != null ? ROMAN[card] + ' · ' + tarotName(card) : t('tarot_drop')));
+  tx.append(sn, el('div', 'cn', card != null ? tarotLabel(card) : t('tarot_drop')));
   s.append(mini, tx);
   if (card != null) {
     if (scene === tNewScene) s.classList.add('landed');
@@ -1520,7 +1549,7 @@ function card(m) {
   if (!m.enabled) r.append(el('span', 'tag off', t('disabled')));
   top.append(r); c.append(top);
   const tr = el('div', 'track');
-  if (m.tarot != null) { tr.append(el('span', 'badge tarot', '☾ ' + t('tarot_badge')), el('span', 't', ROMAN[m.tarot] + ' · ' + tarotName(m.tarot)), el('span', 'cnt', t('tarot_today_only'))); }
+  if (m.tarot != null) { tr.append(el('span', 'badge tarot', '☾ ' + t('tarot_badge')), el('span', 't', tarotLabel(m.tarot)), el('span', 'cnt', t('tarot_today_only'))); }
   else if (m.local) { tr.append(el('span', 'badge', t('local')), el('span', 't', t('local_hint'))); }
   else if (m.type) {
     tr.append(el('span', 'badge', t('kind_' + m.type)), el('span', 't', m.label || '—'));

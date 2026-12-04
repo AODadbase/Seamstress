@@ -681,6 +681,18 @@ const TAROT_NAMES = {
   ja: ['愚者', '魔術師', '女教皇', '女帝', '皇帝', '教皇', '恋人', '戦車', '力', '隠者', '運命の輪', '正義', '吊された男', '死神', '節制', '悪魔', '塔', '星', '月', '太陽', '審判', '世界'],
   ko: ['바보', '마법사', '여사제', '여황제', '황제', '교황', '연인', '전차', '힘', '은둔자', '운명의 수레바퀴', '정의', '매달린 사람', '죽음', '절제', '악마', '탑', '별', '달', '태양', '심판', '세계'],
 };
+// 小阿卡纳：四组花色 × 14 张（王牌、二…十、侍从、骑士、王后、国王）
+const TAROT_MINOR = {
+  zh: {suits: ['权杖', '圣杯', '宝剑', '星币'], name(s, r) { return this.suits[s] + ['王牌', '二', '三', '四', '五', '六', '七', '八', '九', '十', '侍从', '骑士', '王后', '国王'][r]; }},
+  en: {suits: ['Wands', 'Cups', 'Swords', 'Pentacles'],
+    name(s, r) { return ['Ace', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Page', 'Knight', 'Queen', 'King'][r] + ' of ' + this.suits[s]; }},
+  es: {suits: ['Bastos', 'Copas', 'Espadas', 'Oros'],
+    name(s, r) { return ['As', 'Dos', 'Tres', 'Cuatro', 'Cinco', 'Seis', 'Siete', 'Ocho', 'Nueve', 'Diez', 'Sota', 'Caballero', 'Reina', 'Rey'][r] + ' de ' + this.suits[s]; }},
+  ja: {suits: ['ワンド', 'カップ', 'ソード', 'ペンタクル'],
+    name(s, r) { return this.suits[s] + 'の' + ['エース', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'ペイジ', 'ナイト', 'クイーン', 'キング'][r]; }},
+  ko: {suits: ['완드', '컵', '소드', '펜타클'],
+    name(s, r) { return this.suits[s] + ' ' + ['에이스', '2', '3', '4', '5', '6', '7', '8', '9', '10', '시종', '기사', '여왕', '왕'][r]; }},
+};
 const I18N_TAROT = {
   zh: {tarot_title: '今日塔罗', tarot_bind: '专属歌单', tarot_none: '— 不绑定 —', tarot_unsynced: '还没同步',
     tarot_intro: '选一个歌单绑定为你的专属歌单。每天会从里面抽最多 22 首歌，各自藏在一张大阿卡纳牌背后。你只看得到牌，看不到歌。',
@@ -756,3 +768,13 @@ const I18N_137 = {
 };
 I18N_137.es = I18N_137.ja = I18N_137.ko = I18N_137.en;
 for (const k in I18N_137) Object.assign(I18N[k], I18N_137[k]);
+const I18N_138 = {
+  zh: {tarot_intro: '选一个歌单绑定为你的专属歌单。每天会从里面抽最多 22 首歌，各自藏在一张大阿卡纳牌背后；歌单够大时，每多 14 首再加一组小阿卡纳花色（权杖、圣杯、宝剑、星币，最多 56 张）。你只看得到牌，看不到歌。',
+    tarot_major: '大阿卡纳', tarot_suit_short: '整组 ×14', tarot_suit_all: '{x} · 整组', tarot_suit_hint: '最前面的整组可以当临时歌单放到场景上（14 首随机放），也可以单独抽一张放到别的场景',
+    tarot_suit_tip: '整组花色：拖到场景上，这个场景今天就在这 14 首里随机放（被单独抽走的牌除外）'},
+  en: {tarot_intro: 'Pick a playlist as your own. Each day up to 22 songs are drawn from it, each hidden behind a Major Arcana card. Bigger playlists also get Minor Arcana suits, one for every 14 extra songs (Wands, Cups, Swords, Pentacles, up to 56 cards). You see the cards, not the songs.',
+    tarot_major: 'Major Arcana', tarot_suit_short: 'Whole suit', tarot_suit_all: 'All {x}', tarot_suit_hint: 'Drag the whole suit onto a moment as a temporary playlist of 14 songs, or pull out a single card for another moment',
+    tarot_suit_tip: 'Whole suit: drop it on a moment and it shuffles these 14 songs today (except cards you pulled out for other moments)'},
+};
+I18N_138.es = I18N_138.ja = I18N_138.ko = I18N_138.en;
+for (const k in I18N_138) Object.assign(I18N[k], I18N_138[k]);

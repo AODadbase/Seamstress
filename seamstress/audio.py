@@ -367,6 +367,12 @@ class AudioEngine(threading.Thread):
         return self.cfg.resolve_path(p)
 
     def _set_song(self, pb: Playback, sid: str):
+        rev = getattr(self.library, "tarot_reveal", None)
+        if rev and not pb.remote:
+            try:
+                rev(pb.cfg.id, sid)         # 塔罗牌背后的歌放出来了：牌就翻开（界面上能看到是哪首）
+            except Exception:
+                log.exception("翻开塔罗牌出错")
         pb.song = sid
         pb.label = self.library.name(sid) if self.library is not None else sid
         pb.loading = None
