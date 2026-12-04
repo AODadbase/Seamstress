@@ -91,6 +91,7 @@ class Playback:
     loading: str | None = None               # 后台播放：正在下载这首网易云的歌
     client: bool = False                     # 场景里没有能后台放的歌：这次允许用网易云客户端（窗口会被藏起来）
     loading_since: float = 0.0
+    guard_at: float = 0.0                    # 塔罗单曲循环：下次检查网易云是不是自己跳到别的歌的时间
 
 
 class AudioEngine(threading.Thread):
@@ -325,7 +326,10 @@ class AudioEngine(threading.Thread):
                 if sid:
                     self._set_song(pb, sid)
                 elif self._use_netease():
-                    csid = self._pick_client(m.id) if self._stream_only() else None
+                    tarot = self._tarot(m.id)
+                    csid = self._pick_client(m.id) if (self._stream_only() or tarot) else None
+                    if not csid and tarot and tarot.isdigit():
+                        csid = tarot          # 塔罗那首之前被判成放不了：还是放它，绝不退回原来的歌单
                     fb = self.library.scene_fallback(m.id)
                     if csid:
                         # 场景里的歌都放不了后台（会员 / 版权）：与其没声音，不如用客户端放（窗口会被藏起来）
@@ -462,6 +466,9 @@ class AudioEngine(threading.Thread):
     def _next_song(self, pb: Playback):
         """歌单场景：这首放完了，接着放同一个场景里的下一首（直接切歌，不淡出）。"""
         sid = self._pick(pb.cfg.id, avoid=pb.song)
+        tarot = self._tarot(pb.cfg.id)
+        if not sid and tarot and pb.external and self._use_netease() and tarot.isdigit():
+            sid = tarot                     # 塔罗那首：就算之前被判成放不了也接着循环，不让网易云自己跳回原歌单
         if not sid:
             pb.track_end = None
             if not pb.external:
@@ -523,6 +530,31 @@ class AudioEngine(threading.Thread):
             return pre
         choices = [t for t in good if t != avoid] or good
         return random.choice(choices) if choices else None
+
+    def _tarot(self, scene: str) -> str | None:
+        """今天这个场景放了塔罗牌：牌背后那首歌（一整天单曲循环）。"""
+        fn = getattr(self.library, "tarot_song", None)
+        try:
+            return fn(scene) if fn else None
+        except Exception:
+            return None
+
+    def _tarot_guard(self, pb: Playback, now: float):
+        """塔罗单曲循环：网易云客户端一首放完会自己接着放它队列里的歌（往往是原来的歌单），发现了就拉回塔罗那首。"""
+        if not (pb.external and pb.netease and pb.netease[0] == "song" and not pb.remote and not pb.stopping
+                and not self.pending and now >= pb.guard_at and now - pb.started_at > 5):
+            return
+        pb.guard_at = now + 4
+        if pb.netease[1] != self._tarot(pb.cfg.id):
+            return
+        from . import netease
+        title = netease.now_playing_title()
+        name = self.library.name(pb.song or pb.netease[1])
+        if not title or not name:
+            return
+        if not "".join(title.lower().split()).startswith("".join(name.lower().split()) + "-"):
+            log.info("♫ 网易云自己换到了「%s」，拉回塔罗歌「%s」", title, name)
+            self._netease_play(pb)
 
     def _pick_client(self, scene: str, avoid: str | None = None) -> str | None:
         """后台放不了时的退路：场景里网易云的歌（包括会员 / 版权受限的），交给客户端放。"""
@@ -792,9 +824,14 @@ class AudioEngine(threading.Thread):
             self._start(self.pending)
             return
 
-        if pb.cfg.phase and pb.external and pb.song and pb.track_end and not pb.remote \
-                and now >= pb.track_end - 0.3 and not pb.stopping and not self.pending:
-            self._next_song(pb)
+        if pb.cfg.phase and pb.external and pb.song and pb.track_end and not pb.remote and not pb.stopping \
+                and not self.pending:
+            # 塔罗单曲循环：同一首再发一次给网易云，它在这首还没放完时会忽略，所以等它放完再发
+            lag = 0.5 if pb.song == self._tarot(pb.cfg.id) else -0.3
+            if now >= pb.track_end + lag:
+                self._next_song(pb)
+        if pb.cfg.phase:
+            self._tarot_guard(pb, now)
 
         if pb.end_at and now >= pb.end_at and not pb.stopping and not self.pending:
             nxt = None

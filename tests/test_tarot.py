@@ -84,3 +84,17 @@ def test_empty_playlist_draws_later(lib):
         lib.tarot_assign("lobby", 0)
     lib.update_playlist(p["id"], song_ids=["100", "101"])
     assert len(lib.tarot_json()["cards"]) == 2
+
+
+def test_tarot_scene_never_falls_back_to_playlist(lib):
+    orig = lib.create_playlist("Orig", ["120", "121"])
+    lib.playlists[orig["id"]]["netease_id"] = "999"
+    lib.set_scene("ingame", "playlist", orig["id"])
+    assert lib.scene_fallback("ingame") is not None
+    p = lib.create_playlist("Mine", [str(100 + i) for i in range(10)])
+    lib.tarot_bind(p["id"])
+    lib.tarot_assign("ingame", lib.tarot_today()["draw"][0]["card"])
+    # 放了塔罗：只放牌背后那首，不再整张歌单交给网易云（否则一首放完就跳回原歌单）
+    assert lib.scene_fallback("ingame") is None
+    lib.tarot_assign("ingame", None)
+    assert lib.scene_fallback("ingame") is not None

@@ -321,3 +321,21 @@ def test_play_command_accepts_force(monkeypatch):
     eng.play(cfg.moments["baron"], force=True)
     cmd, arg = eng.q.get_nowait()
     assert cmd == "play" and arg[-1] is True
+
+
+def test_tarot_song_is_pulled_back_when_netease_wanders(monkeypatch):
+    eng, cfg, played = make(monkeypatch)
+    eng.library.tarot_song = lambda s: "2" if s == "rift" else None
+    eng.library.tracks["rift"] = ["2"]
+    eng._cmd_play(cfg.moments["rift"])
+    pb = eng.current
+    assert pb.netease == ("song", "2") and played[-1] == ("song", "2")
+    n = len(played)
+    pb.started_at -= 10
+    monkeypatch.setattr(netease, "now_playing_title", lambda: "song2 - 歌手")
+    eng._tarot_guard(pb, time.monotonic())
+    assert len(played) == n                      # 还在放塔罗歌：不动
+    pb.guard_at = 0
+    monkeypatch.setattr(netease, "now_playing_title", lambda: "原歌单的歌 - 别人")
+    eng._tarot_guard(pb, time.monotonic())
+    assert played[-1] == ("song", "2") and len(played) == n + 1

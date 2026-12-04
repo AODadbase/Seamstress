@@ -344,7 +344,9 @@ class Library:
         return []
 
     def scene_fallback(self, scene: str) -> tuple[str, str] | None:
-        """歌单还没同步下来时，直接让网易云放整个歌单。"""
+        """歌单还没同步下来时，直接让网易云放整个歌单。今天放了塔罗牌的场景只放牌背后那首，不退回原来的歌单。"""
+        if self.tarot_song(scene):
+            return None
         sc = self.scenes.get(scene) or {}
         p = self.playlists.get(sc.get("ref", "")) if sc.get("type") == "playlist" else None
         if p and p.get("netease_id"):
