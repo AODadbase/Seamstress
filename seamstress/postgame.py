@@ -356,8 +356,25 @@ def no_vision(mode: str) -> bool:
     return mode in NO_VISION_MODES
 
 
+# 基础复活时间（秒，按等级 1–18）：结算数据里没有死亡时长时用它估算
+_RESPAWN = (6, 6, 8, 8, 10, 12, 16, 21, 26, 32.5, 35, 37.5, 40, 42.5, 45, 47.5, 50, 52.5)
+
+
+def dead_time(p: PlayerLine, rep: Report) -> float:
+    """阵亡总时长。客户端给了就用；没给（很多模式的结算里没有这一项）就按死亡次数 × 等级复活时间估算，
+    否则所有人存活时间都等于整局时长，存活名次会全部并列第一。"""
+    v = _stat(p.s, "TOTAL_TIME_SPENT_DEAD", "TIME_SPENT_DEAD", "totalTimeSpentDead", default=-1)
+    if v > 0 or (v == 0 and p.deaths == 0):
+        return v
+    lvl = int(_stat(p.s, "LEVEL", "CHAMP_LEVEL", "champLevel", default=0))
+    if lvl <= 0:      # 没有等级就按整局时长粗估：大约每 1.3 分钟升 1 级
+        lvl = int(rep.length / 78) + 1
+    per = _RESPAWN[min(18, max(1, lvl)) - 1] * 0.75     # 死亡分散在整局里，平均按满级复活的 3/4 算
+    return min(rep.length, p.deaths * per)
+
+
 def six_values(p: PlayerLine, rep: Report) -> dict:
-    alive = max(0.0, rep.length - _stat(p.s, "TOTAL_TIME_SPENT_DEAD"))
+    alive = max(0.0, rep.length - dead_time(p, rep))
     return {
         "kda": round((p.kills + p.assists) / max(1, p.deaths), 2),
         "dmg": round(p.damage),
@@ -652,12 +669,12 @@ RARITY_TAG = {"zh": {"legendary": "🟧 传说", "epic": "🟪 史诗", "rare": 
 DTEXT = {
     "zh": {"brand": "SEAMSTRESS · 赛后战报", "len": "时长", "kills": "人头", "gold": "经济", "mvp": "👑 本场 MVP",
            "top_dmg": "🔥 最高输出", "top_tank": "🛡️ 最能扛", "team": "我方阵容", "enemy": "对面阵容", "hl": "✨ 本局高光",
-           "party": "👥 组队称号", "ach": "🎖️ 成就解锁", "hof": "名人堂 · 称号 {n}/100", "me": "（我）", "new": "`✦ 首次解锁`",
+           "party": "👥 组队称号", "ach": "🎖️ 成就解锁", "ach_sum": "本局 {n} 个 · 点开黑条查看", "hof": "名人堂 · 称号 {n}/100", "me": "（我）", "new": "`✦ 首次解锁`",
            "sample": "这是一条测试消息，用的是示例数据。", "dmg": "伤害", "taken": "承伤", "heal": "治疗",
            "six": "六维", "best": "全场第一", "enemy_tag": "（对面）", "farm_note": "发育 = 总金币减去估算的人头钱"},
     "en": {"brand": "SEAMSTRESS · POST-GAME", "len": "Time", "kills": "Kills", "gold": "Gold", "mvp": "👑 MVP",
            "top_dmg": "🔥 Top damage", "top_tank": "🛡️ Top tank", "team": "Your team", "enemy": "Enemy team", "hl": "✨ Highlights",
-           "party": "👥 Party titles", "ach": "🎖️ Achievements", "hof": "Hall of Fame · {n}/100 titles", "me": " (me)", "new": "`✦ NEW`",
+           "party": "👥 Party titles", "ach": "🎖️ Achievements", "ach_sum": "{n} this game · tap the bars to reveal", "hof": "Hall of Fame · {n}/100 titles", "me": " (me)", "new": "`✦ NEW`",
            "sample": "Test message with sample data.", "dmg": "dmg", "taken": "taken", "heal": "heal",
            "six": "Ranks", "best": "Best in game", "enemy_tag": "(enemy)", "farm_note": "Farm = gold minus estimated kill gold"},
 }
@@ -752,16 +769,17 @@ def discord_payload(rep: Report, lang: str = "zh", show_enemy: bool = True, hof_
     blocks = []
     for p in mine:
         t = T.TITLE_BY_ID.get(p.title, T.TITLE_BY_ID["vibes"])
-        line = (f"{t[1]} **{t[li]}**{' 👑' if p.mvp else ''}　{p.name}{tx['me'] if p.me else ''} · {p.champion}\n"
+        line = (f"### {p.name}{tx['me'] if p.me else ''}{' 👑' if p.mvp else ''}\n"
+                f"{p.champion}　·　{t[1]} **{t[li]}**\n"
                 f"`{p.kills:>2}/{p.deaths:>2}/{p.assists:>2}`　⚔️ `{_k(p.damage):>6}` {_bar(p.damage, top)} `{round(p.damage / tot * 100):>2}%`"
                 f"　🛡️ `{_k(p.taken)}`　💚 `{_k(p.heal)}`"
-                f"\n-# {t[4] if lang == 'zh' else t[5]}")
+                f"\n-# ||{t[4] if lang == 'zh' else t[5]}||")
         if p.ranks:
             line += f"\n-# {tx['six']}　{_six_line(p, rep.mode, lang)}"
         for h in p.hidden:
             ht = T.HIDDEN_BY_ID[h]
             line += (f"\n> {ht[1]} **{ht[li]}**　{RARITY_TAG[lang][T.rarity(h)]}" + (f"　{tx['new']}" if h in p.new_hidden else "")
-                     + f"\n> -# {ht[4] if lang == 'zh' else ht[5]}")
+                     + f"\n> -# ||{ht[4] if lang == 'zh' else ht[5]}||")
         blocks.append(line)
     team = {"title": tx["team"], "color": color, "description": "\n\n".join(blocks)[:4096]}
     embeds = [head, team]
@@ -776,23 +794,23 @@ def discord_payload(rep: Report, lang: str = "zh", show_enemy: bool = True, hof_
         for tid in pts[:6]:
             t = T.PARTY_BY_ID[tid]
             hl.append(f"{t[1]} **{t[li]}**　{RARITY_TAG[lang][T.rarity(tid)]}" + (f"　{tx['new']}" if tid in rep.new_party else "")
-                      + f"\n-# {t[4] if lang == 'zh' else t[5]}")
+                      + f"\n-# ||{t[4] if lang == 'zh' else t[5]}||")
         if len(pts) > 6:
             hl.append(TEXT[lang]["sep"].join(f"{T.PARTY_BY_ID[tid][1]} {T.PARTY_BY_ID[tid][li]}" for tid in pts[6:]))
     unlocks = [(p, a) for p in mine for a in p.unlocked]
     if unlocks:
         if hl:
             hl.append("")
-        hl.append(f"**{tx['ach']}**")
+        hl.append(f"**{tx['ach']}**　" + tx["ach_sum"].format(n=len(unlocks)))
         for p, a in unlocks:
             ad = T.ACH_BY_ID[a.partition("@")[0]]
-            hl.append(f"{_ach_name(a, lang)}　{RARITY_TAG[lang][T.rarity(ad[0])]} — **{p.name}**\n-# {ad[7] if lang == 'zh' else ad[8]}")
+            hl.append(f"||{_ach_name(a, lang)}　{RARITY_TAG[lang][T.rarity(ad[0])]} — **{p.name}**||\n-# ||{ad[7] if lang == 'zh' else ad[8]}||")
     if hl:
         embeds.append({"title": tx["hl"], "color": 0xE8C77A, "description": "\n".join(hl)[:4096]})
 
     # 4) 对面
     if show_enemy and others:
-        lines = [f"{T.TITLE_BY_ID.get(p.title, T.TITLE_BY_ID['vibes'])[1]} {p.name} · {p.champion}　"
+        lines = [f"{T.TITLE_BY_ID.get(p.title, T.TITLE_BY_ID['vibes'])[1]} **{p.name}** · {p.champion}　"
                  f"`{p.kills:>2}/{p.deaths:>2}/{p.assists:>2}`　⚔️ `{_k(p.damage)}`"
                  + (f"\n-# {_six_line(p, rep.mode, lang)}" if p.ranks else "") for p in others]
         embeds.append({"title": tx["enemy"], "color": 0x4F545C, "description": "\n".join(lines)[:4096]})
@@ -817,7 +835,7 @@ def _fit(embeds: list) -> None:
         return
     for e in embeds:
         if "description" in e:
-            e["description"] = "\n".join(ln for ln in e["description"].split("\n") if not ln.startswith(("-# ", "> -# ")))
+            e["description"] = "\n".join(ln for ln in e["description"].split("\n") if not ln.startswith(("-# ||", "> -# ||")))
     while sum(_embed_len(e) for e in embeds) > 5900:
         e = max(embeds, key=lambda x: len(x.get("description", "")))
         e["description"] = e["description"][: max(0, len(e["description"]) - 200)]

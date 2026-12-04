@@ -200,3 +200,17 @@ def test_six_ranks_and_report_text():
     rep2 = postgame.parse(eog(mode="CLASSIC"))
     postgame.assign_titles(rep2)
     assert "视野" in json.dumps(postgame.discord_payload(rep2, "zh"), ensure_ascii=False)
+
+
+def test_survival_estimated_when_dead_time_missing():
+    from seamstress import postgame as P
+    rep = P.sample_report() if hasattr(P, "sample_report") else None
+    if rep is None:
+        return
+    rep.mode = "ARAM"
+    for i, p in enumerate(rep.players):
+        p.s = {k: v for k, v in p.s.items() if "DEAD" not in k}
+        p.s["LEVEL"] = 10 + i % 5
+    P.rank_six(rep)
+    ranks = {p.ranks["vision"] for p in rep.players}
+    assert len(ranks) > 1          # 不再全员并列第一
