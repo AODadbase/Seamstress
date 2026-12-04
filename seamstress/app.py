@@ -19,6 +19,7 @@ from . import library as library_mod
 from . import netease
 from . import party as party_mod
 from . import players
+from . import postgame as postgame_mod
 from . import sources
 from . import updater
 from .audio import AudioEngine
@@ -85,8 +86,10 @@ class App:
         self.sync = {"active": False, "seq": 0, "name": "", "done": 0, "total": 0, "error": "", "result": None}
         self.director = Director(self.cfg, self.engine)
         self.engine.resume_target = self.director.resume_moment
+        self.postgame = postgame_mod.PostGame(self.cfg, os.path.join(config_mod.app_dir(), "postgame_history.json"))
         self.watcher = Watcher(self.cfg, self.director.on_phase, self.director.on_moment,
-                               lambda d: self.status.update(d), self.director.on_loaded)
+                               lambda d: self.status.update(d), self.director.on_loaded,
+                               on_postgame=self.postgame.handle)
         from .riot import LcuClient
         self.party = party_mod.PartySync(self.cfg, self.lib, self.engine, self.director,
                                          lambda: LcuClient(self.cfg.general["league_path"]), APP_VERSION)
@@ -260,6 +263,9 @@ class App:
         if name == "relay_check":
             from . import relay_deploy
             return relay_deploy.check(str(a.get("url") or self.cfg.general.get("party_relay") or ""))
+        if name == "discord_test":
+            ok, err = self.postgame.send_test(str(a.get("url") or self.cfg.general.get("discord_webhook") or ""))
+            return {"ok": ok, "error": err}
         if name == "party_choose":
             self.party.choose(str(a.get("id") or ""))
             return True

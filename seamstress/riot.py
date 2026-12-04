@@ -204,13 +204,17 @@ class Watcher(threading.Thread):
     """后台线程：轮询客户端阶段 + 对局数据，回调给 Director。"""
 
     def __init__(self, cfg, on_phase: Callable[[str], None], on_moment: Callable[[Moment], None],
-                 on_status: Callable[[dict], None], on_loaded: Callable[[bool], None] = lambda b: None):
+                 on_status: Callable[[dict], None], on_loaded: Callable[[bool], None] = lambda b: None,
+                 on_postgame: Callable[[dict, dict], None] | None = None):
         super().__init__(daemon=True, name="watcher")
         self.cfg = cfg
         self.on_phase = on_phase
         self.on_moment = on_moment
         self.on_status = on_status
         self.on_loaded = on_loaded
+        self.on_postgame = on_postgame
+        self.postgame_busy = False
+        self.champ_names: dict[int, str] = {}
         self.loaded = False
         self.music_muted_port = None       # 已对哪次客户端连接关闭过游戏音乐
         self.music_mute_before: bool | None = None
@@ -260,6 +264,9 @@ class Watcher(threading.Thread):
                 if res:
                     self.result_seen = True
                     self.on_moment(Moment(res, detail="LCU 结算"))
+            if phase == "EndOfGame" and self.on_postgame and not self.postgame_busy:
+                self.postgame_busy = True
+                threading.Thread(target=self._fetch_postgame, daemon=True, name="postgame").start()
             self.on_phase(phase)
         self.on_status({"lcu": lcu_ok, "phase": phase})
         if lcu_ok and self.cfg.general.get("mute_game_music", True) and self.music_muted_port != self.lcu.base:
@@ -272,6 +279,32 @@ class Watcher(threading.Thread):
                     log.info("已关闭英雄联盟自带的游戏音乐（技能音效不受影响，下一局生效）")
             except Exception as e:
                 log.warning("关闭游戏音乐失败：%s", e)
+
+    def _fetch_postgame(self):
+        """结算界面出来后读完整结算数据（有时要过几秒才齐），交给战报模块。"""
+        try:
+            if not self.champ_names:
+                try:
+                    summary = self.lcu.get("/lol-game-data/assets/v1/champion-summary.json")
+                    self.champ_names = {int(c["id"]): c["name"] for c in summary if int(c.get("id", -1)) > 0}
+                except Exception:
+                    log.debug("读取英雄名失败", exc_info=True)
+            for _ in range(15):
+                if self._halt.is_set():
+                    return
+                try:
+                    data = self.lcu.get("/lol-end-of-game/v1/eog-stats-block")
+                except Exception:
+                    data = None
+                if isinstance(data, dict) and data.get("teams") and any(t.get("players") for t in data["teams"]):
+                    self.on_postgame(data, self.champ_names)
+                    return
+                self._halt.wait(2)
+            log.info("没读到本局结算数据，跳过战报")
+        except Exception:
+            log.warning("处理赛后战报出错", exc_info=True)
+        finally:
+            self.postgame_busy = False
 
     def restore_game_music(self):
         """退出时把游戏音乐设置还原（客户端还开着的话）。"""

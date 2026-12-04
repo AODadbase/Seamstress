@@ -599,3 +599,30 @@ for (const k in I18N_122) Object.assign(I18N[k], I18N_122[k]);
 const I18N_124 = {zh: {pl_view: '查看歌曲（可以单独选一首）', pl_pick_hint: '点某首歌右边的“使用”，这个场景就只放这一首。'}, en: {pl_view: 'Show songs (pick a single one)', pl_pick_hint: 'Click "Use" next to a song to play only that song for this moment.'}};
 I18N_124.es = I18N_124.ja = I18N_124.ko = I18N_124.en;
 for (const k in I18N_124) Object.assign(I18N[k], I18N_124[k]);
+
+const I18N_130 = {
+  zh: {sec_report: '赛后战报', secsub_report: '每局结束自动发到 Discord，给队友安排称号',
+    dc_report: '每局结束后发战报到 Discord', dc_report_d: '包含我方每个人的伤害、承伤、治疗、KDA，自动分配称号、隐藏称号，以及新解锁的成就。数据来自结算界面。',
+    dc_webhook: 'Discord Webhook 地址', dc_webhook_d: '战报会发到这个 Webhook 所在的频道。这个地址相当于频道的发帖密码，不要公开。',
+    dc_test: '发送测试', dc_none: '还没有填 Webhook 地址', dc_ok: '已发送，去 Discord 看看', dc_bad: '发送失败：{x}',
+    dc_bad_url: '地址格式不对，应该以 https://discord.com/api/webhooks/ 开头',
+    dc_enemy: '也列出对面的数据', dc_enemy_d: '关掉后战报里只有我方。',
+    dc_guide_title: '怎么拿到 Webhook 地址',
+    dc_guide_1: '在 Discord 里右键要发战报的频道 → 编辑频道 → 整合 → Webhook。',
+    dc_guide_2: '点“新 Webhook”，起个名字，然后点“复制 Webhook URL”。',
+    dc_guide_3: '粘贴到上面，点“发送测试”，再点右下角保存。',
+    dc_titles_d: '称号按队内表现分配，每人一个不重复（输出机器、人肉沙包、奶妈本妈、助攻之王……），队内综合最好的标为 MVP。隐藏称号和隐藏成就要满足特殊条件才会出现，解锁记录保存在本机。'},
+  en: {sec_report: 'Post-game report', secsub_report: 'Post each game to Discord and give teammates titles',
+    dc_report: 'Post a report to Discord after every game', dc_report_d: "Damage, damage taken, healing and KDA for everyone on your team, with auto-assigned titles, hidden titles and newly unlocked achievements. Data comes from the end-of-game screen.",
+    dc_webhook: 'Discord webhook URL', dc_webhook_d: "Reports go to this webhook's channel. Anyone with this URL can post there, so keep it private.",
+    dc_test: 'Send test', dc_none: 'No webhook URL yet', dc_ok: 'Sent. Check Discord.', dc_bad: 'Could not send: {x}',
+    dc_bad_url: 'That is not a webhook URL. It should start with https://discord.com/api/webhooks/',
+    dc_enemy: 'Include the enemy team', dc_enemy_d: 'Turn off to post only your team.',
+    dc_guide_title: 'How to get a webhook URL',
+    dc_guide_1: 'In Discord, right-click the channel → Edit Channel → Integrations → Webhooks.',
+    dc_guide_2: 'Click "New Webhook", name it, then "Copy Webhook URL".',
+    dc_guide_3: 'Paste it above, click "Send test", then Save.',
+    dc_titles_d: 'Titles are based on how each player did compared to their team, one unique title each (Damage Machine, Punching Bag, Team Mom, Assist King…), and the best all-round player is marked MVP. Hidden titles and hidden achievements only appear when special conditions are met. Unlocks are saved on this computer.'},
+};
+I18N_130.es = I18N_130.ja = I18N_130.ko = I18N_130.en;
+for (const k in I18N_130) Object.assign(I18N[k], I18N_130[k]);

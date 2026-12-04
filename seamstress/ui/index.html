@@ -1204,7 +1204,7 @@ async function resetAll() {
 }
 
 // ---------- 设置 ----------
-const SECS = ['general', 'player', 'rules', 'sound', 'scenes', 'party', 'update', 'adv'];
+const SECS = ['general', 'player', 'rules', 'sound', 'scenes', 'party', 'report', 'update', 'adv'];
 let draft = null, curSec = 'general';
 const TEAM_OPTS = {first_blood: ['any', 'ally', 'enemy', 'involved', 'self'], pentakill: ['any', 'ally', 'enemy', 'self'],
   double_kill: ['any', 'ally', 'enemy', 'self'], triple_kill: ['any', 'ally', 'enemy', 'self'], quadra_kill: ['any', 'ally', 'enemy', 'self'],
@@ -1215,7 +1215,7 @@ async function openSettings(sec) {
   curSec = sec || curSec; renderSettings(); $('#settings').classList.add('on');
 }
 function closeSettings() { $('#settings').classList.remove('on'); }
-const SEC_ICON = {general: '◐', player: '♫', rules: '✂', sound: '♪', scenes: '✦', party: '⚑', update: '⟳', adv: '⚙'};
+const SEC_ICON = {general: '◐', player: '♫', rules: '✂', sound: '♪', scenes: '✦', party: '⚑', report: '♛', update: '⟳', adv: '⚙'};
 function swCtl(get, set) {
   const l = el('label', 'sw'); const i = el('input'); i.type = 'checkbox'; i.checked = !!get();
   i.onchange = () => set(i.checked); l.append(i, el('span')); return l;
@@ -1343,6 +1343,26 @@ function renderSettings() {
     };
     step('3', t('relay_s3'), t('relay_s3_d'), tok, go).querySelector('.gb').append(msg);
     step('4', t('relay_s4'), t('relay_s4_d'));
+  } else if (curSec === 'report') {
+    row(t('dc_report'), sw('discord_report'), t('dc_report_d'));
+    const i = el('input', 'field'); i.value = g.discord_webhook || ''; i.placeholder = 'https://discord.com/api/webhooks/…';
+    i.type = 'password'; i.autocomplete = 'off';
+    i.oninput = () => g.discord_webhook = i.value.trim();
+    const r = row(t('dc_webhook'), null, t('dc_webhook_d')); r.classList.add('col');
+    const line = el('div', 'inl'); const tb = el('button', 'btn ghost', t('dc_test'));
+    tb.onclick = async () => {
+      if (!g.discord_webhook) { toast(t('dc_none'), true); return; }
+      tb.disabled = true;
+      const res = await api('discord_test', {url: g.discord_webhook}).catch(e => ({ok: false, error: e.message}));
+      tb.disabled = false;
+      toast(res.ok ? t('dc_ok') : t('dc_bad', {x: res.error === 'bad_url' ? t('dc_bad_url') : res.error}), !res.ok);
+    };
+    line.append(i, tb); r.append(line);
+    row(t('dc_enemy'), sw('discord_enemy'), t('dc_enemy_d'));
+    const gd = el('div', 'guide'); sec.append(gd);
+    gd.append(el('h4', null, t('dc_guide_title')));
+    const ol = el('ol', 'gl'); [1, 2, 3].forEach(k => ol.append(el('li', null, t('dc_guide_' + k)))); gd.append(ol);
+    gd.append(el('p', null, t('dc_titles_d')));
   } else if (curSec === 'update') {
     row(t('auto_update'), sw('auto_update'), t('auto_update_d'));
     const b = el('button', 'btn', t('check_now')); const res = el('small');
