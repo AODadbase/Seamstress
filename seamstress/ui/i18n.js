@@ -748,3 +748,11 @@ const I18N_136 = {
 };
 I18N_136.es = I18N_136.ja = I18N_136.ko = I18N_136.en;
 for (const k in I18N_136) Object.assign(I18N[k], I18N_136[k]);
+const I18N_137 = {
+  zh: {tarot_deal: '一键分配', tarot_clear: '全部卸下', tarot_dealt: '给 {n} 个场景随机发了牌',
+    tarot_dealt_short: '给 {n} 个场景发了牌，牌不够了，还有 {m} 个场景照旧放原来的音乐', tarot_cleared: '已卸下全部塔罗牌，各场景恢复原来的音乐'},
+  en: {tarot_deal: 'Deal to the rest', tarot_clear: 'Take all off', tarot_dealt: 'Dealt cards to {n} moments',
+    tarot_dealt_short: 'Dealt cards to {n} moments. Out of cards: {m} moments keep their usual music', tarot_cleared: 'All cards taken off. Moments play their usual music again'},
+};
+I18N_137.es = I18N_137.ja = I18N_137.ko = I18N_137.en;
+for (const k in I18N_137) Object.assign(I18N[k], I18N_137[k]);

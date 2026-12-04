@@ -98,3 +98,17 @@ def test_tarot_scene_never_falls_back_to_playlist(lib):
     assert lib.scene_fallback("ingame") is None
     lib.tarot_assign("ingame", None)
     assert lib.scene_fallback("ingame") is not None
+
+
+def test_deal_and_clear(lib):
+    p = lib.create_playlist("Few", ["100", "101", "102"])
+    lib.tarot_bind(p["id"])
+    c0 = lib.tarot_today()["draw"][0]["card"]
+    lib.tarot_assign("lobby", c0)
+    dealt = lib.tarot_deal(["lobby", "a", "b", "c", "d"])
+    assert len(dealt) == 2 and "lobby" not in dealt          # 只剩 2 张牌，已有牌的场景不动
+    a = lib.tarot["assign"]
+    assert a["lobby"] == c0 and len(set(a.values())) == 3
+    keys = sorted(a)
+    assert sorted(lib.tarot_clear()) == keys
+    assert lib.tarot["assign"] == {} and lib.tarot_card("lobby") is None

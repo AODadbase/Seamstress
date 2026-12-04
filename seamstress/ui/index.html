@@ -798,6 +798,9 @@ header{gap:16px}
 .tsp.pk{background:#FFB3CF;width:6px;height:6px}
 @keyframes spk{from{transform:translate(0,0) scale(.2) rotate(0)}30%{opacity:1}to{transform:translate(var(--dx),var(--dy)) scale(1) rotate(180deg);opacity:0}}
 /* 场景槽 */
+.tslotshd{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tslotshd h4{flex:1}
+.tslotshd .btn{padding:5px 12px;font-size:12px}
 .tslots h4{margin:6px 0 10px;font-size:12px;letter-spacing:.2em;color:var(--muted);font-weight:500}
 .tslotg{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px}
 .tslot{--c:#9DB8FF;position:relative;display:flex;align-items:center;gap:10px;min-width:140px;flex:1 1 140px;max-width:220px;height:58px;padding:6px 10px 6px 8px;border-radius:10px;
@@ -1262,7 +1265,11 @@ function renderTarot(opening) {
   });
   body.append(spread);
   const slots = el('div', 'tslots');
-  slots.append(el('h4', null, t('tarot_scenes')));
+  const sh = el('div', 'tslotshd'); sh.append(el('h4', null, t('tarot_scenes')));
+  const on = enabledScenes().flat(), freeN = T.cards.length - Object.keys(assign).length;
+  if (on.some(id => assign[id] == null) && freeN > 0) { const b = el('button', 'btn ghost', '✦ ' + t('tarot_deal')); b.onclick = tarotDeal; sh.append(b); }
+  if (Object.keys(assign).length) { const b = el('button', 'btn ghost', t('tarot_clear')); b.onclick = tarotClear; sh.append(b); }
+  slots.append(sh);
   for (const ids of enabledScenes()) {
     if (!ids.length) continue;
     const row = el('div', 'tslotg');
@@ -1396,6 +1403,19 @@ async function tarotAssign(scene, card) {
     if (s) { stitch(s); const r = s.getBoundingClientRect(); burst(r.left + 24, r.top + r.height / 2, 12); }
     toast(t('tarot_set', {s: sceneName(scene), x: tarotName(card)}));
   }
+}
+async function tarotDeal() {
+  const scenes = enabledScenes().flat();
+  const left = scenes.filter(id => liveAssign()[id] == null).length;
+  try { TAROT = await api('tarot_deal', {scenes}); } catch (e) { toast(e.message, true); return; }
+  const n = TAROT.changed || 0;
+  tSel = null; renderTarot(); loadMoments(); loadTarot();
+  toast(n < left ? t('tarot_dealt_short', {n, m: left - n}) : t('tarot_dealt', {n}));
+}
+async function tarotClear() {
+  try { TAROT = await api('tarot_clear'); } catch (e) { toast(e.message, true); return; }
+  tSel = null; renderTarot(); loadMoments(); loadTarot();
+  toast(t('tarot_cleared'));
 }
 async function tarotBind(pid) {
   try { TAROT = await api('tarot_bind', {playlist: pid}); } catch (e) { toast(e.message, true); return; }

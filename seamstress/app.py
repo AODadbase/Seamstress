@@ -30,7 +30,7 @@ from .riot import Watcher
 log = logging.getLogger("seamstress")
 
 APP_NAME = "Seamstress"
-APP_VERSION = "1.0.28"
+APP_VERSION = "1.0.29"
 PORT = 47231          # 固定端口：用来防止重复打开，也让 Pengu 插件能检测到程序是否在运行
 
 GROUPS = [   # 组名是界面翻译用的 key
@@ -434,6 +434,20 @@ class App:
             if self.engine.current_id == sid:
                 self.engine.play(mom[sid], force=True)
             return lib.tarot_json()
+        if name in ("tarot_deal", "tarot_clear"):
+            if name == "tarot_deal":
+                scenes = [str(x) for x in (a.get("scenes") or []) if str(x) in mom]
+                changed = lib.tarot_deal(scenes)
+                log.info("🔮 一键分配：%d 个场景分到了牌", len(changed))
+            else:
+                changed = lib.tarot_clear()
+                log.info("🔮 卸下了全部塔罗牌")
+            cur = self.engine.current_id
+            if cur in changed and cur in mom:
+                self.engine.play(mom[cur], force=True)
+            t = lib.tarot_json()
+            t["changed"] = len(changed)
+            return t
         if name == "reset":
             lib.reset_presets()
             log.info("已恢复全部赛事预设")

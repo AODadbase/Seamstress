@@ -438,6 +438,33 @@ class Library:
                 assign[scene] = card
             self.save()
 
+    def tarot_deal(self, scenes: list[str]) -> list[str]:
+        """一键分配：把还没用的牌随机发给还没放牌的场景。牌不够就发到没牌为止。返回分到牌的场景。"""
+        with _lock:
+            t = self.tarot_today()
+            if not t.get("draw"):
+                raise ValueError("tarot_empty")
+            assign = t.setdefault("assign", {})
+            used = set(assign.values())
+            free = [e["card"] for e in t["draw"] if e["card"] not in used]
+            random.shuffle(free)
+            todo = [s for s in dict.fromkeys(scenes) if s not in assign]
+            dealt = []
+            for sc, c in zip(todo, free):
+                assign[sc] = c
+                dealt.append(sc)
+            self.save()
+            return dealt
+
+    def tarot_clear(self) -> list[str]:
+        """一键卸下所有已经放上的牌。返回原来有牌的场景。"""
+        with _lock:
+            assign = self.tarot.get("assign") or {}
+            had = list(assign)
+            assign.clear()
+            self.save()
+            return had
+
     def tarot_card(self, scene: str) -> int | None:
         t = self.tarot
         if t.get("day") != self.tarot_day():
