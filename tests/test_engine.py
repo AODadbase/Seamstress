@@ -339,3 +339,19 @@ def test_tarot_song_is_pulled_back_when_netease_wanders(monkeypatch):
     monkeypatch.setattr(netease, "now_playing_title", lambda: "原歌单的歌 - 别人")
     eng._tarot_guard(pb, time.monotonic())
     assert played[-1] == ("song", "2") and len(played) == n + 1
+
+
+def test_pause_keeps_song_and_resume_continues(monkeypatch):
+    eng, cfg, played = make(monkeypatch)
+    eng._cmd_play(cfg.moments["rift"])
+    pb = eng.current
+    song, n_played, end = pb.netease, len(played), pb.track_end
+    eng._pause()
+    assert eng.paused and eng.backend.pauses == 1 and eng.current is pb
+    t0 = time.monotonic()
+    eng._tick(0.05, t0 + 999)                    # 暂停期间时间过去很久也不换歌
+    assert eng.current is pb and len(played) == n_played
+    eng.paused_at -= 30                          # 假装暂停了 30 秒
+    eng._resume()
+    assert not eng.paused and eng.backend.plays >= 1 and pb.netease == song and len(played) == n_played
+    assert pb.track_end >= end + 29              # 歌曲结束时间往后挪了

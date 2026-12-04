@@ -244,3 +244,15 @@ class Director:
         with self.lock:
             self.manual_stop = True
             self.engine.stop_music(notify=False)
+
+    def pause(self):
+        """界面上的“停止”：只是暂停，歌留在原处；暂停期间不自动换歌（阶段变化或新事件除外）。"""
+        with self.lock:
+            self._was_manual = self.manual_stop
+            self.manual_stop = True
+            self.engine.pause_music()
+
+    def resume(self):
+        with self.lock:
+            self.manual_stop = getattr(self, "_was_manual", False)
+            self.engine.resume_music()

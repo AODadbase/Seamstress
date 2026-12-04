@@ -782,3 +782,87 @@ const I18N_138 = {
 };
 I18N_138.es = I18N_138.ja = I18N_138.ko = I18N_138.en;
 for (const k in I18N_138) Object.assign(I18N[k], I18N_138[k]);
+const I18N_139 = {
+  zh: {resume_play: '继续', tarot_card_tip: '背后藏着一首歌，拖到场景上，放出来才知道是哪首'},
+  en: {resume_play: 'Resume'}, es: {resume_play: 'Reanudar'}, ja: {resume_play: '再開'}, ko: {resume_play: '계속'},
+};
+for (const k in I18N_139) Object.assign(I18N[k], I18N_139[k]);
+// ---------- 塔罗牌义（正位，一句话；悬停时显示） ----------
+const TAROT_MEANING = {
+  zh: {
+    major: [
+      '新的开始，带着好奇与勇气踏出第一步，不怕未知。', '意志与创造力，手里的资源足够，把想法变成现实。', '直觉与内在智慧，安静下来，答案已经在心里。',
+      '丰盛与滋养，创造力和生活都在开花结果。', '秩序与掌控，用规则和决断建立稳固的局面。', '传统与指引，向经验和信念寻求方向。',
+      '爱与抉择，心意相通，也意味着要做出真心的选择。', '意志与胜利，驾驭相反的力量，一往无前。', '温柔的力量，以耐心和勇气驯服内心的野兽。',
+      '独处与内省，提灯独行，在沉静中找到真相。', '命运的转折，好运来临，顺势而为。', '公正与因果，诚实面对，得到应有的结果。',
+      '换个角度，暂停与臣服，牺牲带来新的领悟。', '结束与蜕变，旧的落幕，新的才能开始。', '平衡与节制，调和两端，耐心找到中道。',
+      '欲望与束缚，看清让你上瘾的东西，锁链其实可以解开。', '突变与觉醒，旧结构崩塌，真相猛然显现。', '希望与疗愈，乌云散去，星光指路。',
+      '幻象与不安，看不清的路要靠直觉慢慢走。', '成功与喜悦，阳光普照，一切明朗温暖。', '觉醒与重生，听见召唤，为过去做个了结。',
+      '圆满与完成，一个循环漂亮地画上句号。'],
+    minor: [
+      // 权杖：行动、热情、灵感
+      '新的灵感与冲劲，点燃一件事的开始。', '规划与远眺，握着世界，决定下一步往哪走。', '展望与扩张，船已出航，静待回报。',
+      '庆祝与安定，值得欢聚的阶段性成功。', '竞争与摩擦，各执一词的混战，也是切磋。', '凯旋与认可，众人簇拥的胜利时刻。',
+      '坚守立场，以一敌多也不退让。', '迅速推进，消息与行动飞快到来。', '坚韧与戒备，伤痕累累仍守住最后一道防线。',
+      '重担在身，责任太多，需要学会放下。', '热情的探索者，带来好消息与新点子。', '冒险与冲动，骑上马就出发。',
+      '自信与魅力，热情而有感染力。', '远见与领导，用热情带领众人。'],
+    _cups: [
+      '情感涌现，新的爱、友谊或灵感满溢。', '彼此吸引，心意相通的结合。', '友谊与庆祝，和伙伴一起举杯。',
+      '倦怠与沉思，眼前的好意被忽略了。', '失落与遗憾，别只盯着打翻的杯子，还有两杯立着。', '怀旧与纯真，美好的回忆与童心。',
+      '幻想与选择，诱惑很多，要分清哪个是真的。', '离开与寻找，放下不再满足你的东西。', '心愿达成，满足与自在。',
+      '家庭和谐，情感上的圆满与幸福。', '温柔的讯息，敏感、好奇、充满想象。', '浪漫与追求，带着心意前来的骑士。',
+      '同理与关怀，温柔而直觉敏锐。', '情绪成熟，平静地掌控内心的波澜。'],
+    _swords: [
+      '清晰与突破，一刀斩断迷雾，看见真相。', '僵持与回避，蒙着眼不愿做决定。', '心碎与悲伤，痛苦但真实的领悟。',
+      '休息与恢复，暂停一下，养精蓄锐。', '赢了却失去，争执过后的空虚。', '过渡与离开，驶向更平静的水域。',
+      '策略与隐秘，聪明的行动，也要小心算计。', '受困与自我限制，束缚其实没有看上去那么紧。', '焦虑与失眠，担心往往比现实更可怕。',
+      '谷底与终结，最糟的已经过去，天亮了。', '好奇与警觉，求知欲旺盛的观察者。', '果断与冲锋，快速而直接的行动。',
+      '独立与清醒，理性、直率、看得透。', '权威与理智，以公正和逻辑做判断。'],
+    _pentacles: [
+      '新的机会，一份实在的礼物或财运的开端。', '平衡与变通，同时抛着两个球也能稳住。', '合作与技艺，用专业和团队把事情做好。',
+      '守护与保守，抓得太紧也会失去流动。', '困难与匮乏，寒冬里别忘了身旁亮着灯的门。', '慷慨与分享，给予与接受达成平衡。',
+      '耐心与等待，播下的种子需要时间成长。', '专注与精进，一锤一锤磨练手艺。', '独立与富足，靠自己赢来的安逸。',
+      '传承与稳固，家族、财富与长久的根基。', '踏实的学习者，带着新机会出现。', '勤勉与可靠，稳扎稳打地前进。',
+      '务实与照顾，把生活打理得温暖富足。', '成功与稳定，事业与财富的掌控者。'],
+    suits: ['权杖：火元素，代表行动、热情与灵感。', '圣杯：水元素，代表情感、关系与直觉。',
+            '宝剑：风元素，代表思想、冲突与真相。', '星币：土元素，代表物质、工作与成长。'],
+  },
+  en: {
+    major: [
+      'New beginnings; a leap of faith into the unknown.', 'Willpower and skill; you have what you need to make it real.', 'Intuition and inner knowing; the answer is already within.',
+      'Abundance and nurture; creativity in full bloom.', 'Structure and authority; build something solid.', 'Tradition and guidance; lean on wisdom and belief.',
+      'Love and choice; a true connection, and a choice from the heart.', 'Willpower and victory; drive forward with focus.', 'Gentle strength; courage and patience tame the beast.',
+      'Solitude and reflection; carry your own light.', 'A turn of fate; luck changes, go with it.', 'Fairness and truth; what you sow, you reap.',
+      'A new perspective; pause, surrender and see things differently.', 'Endings and transformation; one door closes so another opens.', 'Balance and moderation; find the middle way.',
+      'Temptation and bondage; the chains are looser than they seem.', 'Sudden upheaval; old structures fall and truth is revealed.', 'Hope and healing; the stars light the way.',
+      'Illusion and uncertainty; trust your instincts in the dark.', 'Joy and success; everything is bright and warm.', 'Awakening and renewal; answer the call.',
+      'Completion; a cycle beautifully closed.'],
+    minor: [
+      'A spark of inspiration; something new begins.', 'Planning ahead; choosing which way to go.', 'Expansion; your ships are out, results are coming.',
+      'Celebration and stability; a milestone worth sharing.', 'Competition and friction; a scrappy contest.', 'Victory and recognition; the crowd cheers.',
+      'Standing your ground against the odds.', 'Swift action; things move fast.', 'Resilience; wounded but holding the line.',
+      'Burden; too much to carry, learn to let go.', 'An eager explorer bringing good news.', 'Adventure and impulse; off you go.',
+      'Confidence and warmth; magnetic energy.', 'Vision and leadership; lead with passion.'],
+    _cups: [
+      'Overflowing emotion; new love or inspiration.', 'Mutual attraction; a true partnership.', 'Friendship and celebration; raise a glass.',
+      'Apathy; an offer is being overlooked.', 'Loss and regret; two cups still stand.', 'Nostalgia and innocence; sweet memories.',
+      'Fantasy and choices; tell dreams from reality.', 'Walking away to seek something deeper.', 'Wishes fulfilled; contentment.',
+      'Harmony and family; emotional fulfilment.', 'A gentle message; sensitive and imaginative.', 'Romance; a knight bearing heartfelt offers.',
+      'Compassion and intuition.', 'Emotional mastery; calm amid the waves.'],
+    _swords: [
+      'Clarity and breakthrough; cut through the fog.', 'Stalemate; avoiding a hard decision.', 'Heartbreak; painful but honest truth.',
+      'Rest and recovery; recharge before the next battle.', 'A hollow victory after conflict.', 'Transition; moving toward calmer waters.',
+      'Strategy and stealth; clever, but careful.', 'Feeling trapped; the bonds are self-imposed.', 'Anxiety; worry is worse than reality.',
+      'Rock bottom; the worst is over, dawn is coming.', 'Curiosity and vigilance.', 'Decisive charge; fast and direct.',
+      'Independence and clear thinking.', 'Authority and reason; judge fairly.'],
+    _pentacles: [
+      'A new opportunity; a tangible gift.', 'Balance and adaptability; juggling it all.', 'Teamwork and craft; skilled collaboration.',
+      'Holding on; security, or holding too tight.', 'Hardship; help is closer than it seems.', 'Generosity; giving and receiving.',
+      'Patience; seeds take time to grow.', 'Diligence; mastering a craft.', 'Self-made comfort and independence.',
+      'Legacy and lasting wealth.', 'A grounded student with a new opportunity.', 'Hard work and reliability.',
+      'Practical care; a warm, abundant home.', 'Success and stability; master of the material world.'],
+    suits: ['Wands: fire; action, passion, inspiration.', 'Cups: water; emotion, relationships, intuition.',
+            'Swords: air; thought, conflict, truth.', 'Pentacles: earth; work, money, growth.'],
+  },
+};
+for (const l of ['zh', 'en']) { const m = TAROT_MEANING[l]; m.minor = [...m.minor, ...m._cups, ...m._swords, ...m._pentacles]; }

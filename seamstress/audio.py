@@ -123,6 +123,7 @@ class AudioEngine(threading.Thread):
         self.sfx_label = ""
         self.stream = None                  # 由 App 设置：后台播放网易云的歌（Streamer）
         self.prefetched: dict[str, str] = {}   # 场景 -> 提前下载好的下一首
+        self.paused_at: float | None = None    # 用户按了“停止”（暂停）：这首停在原处，按“继续”从这里接着放
 
     # ---------- 对外接口（任意线程） ----------
     def play(self, m: MomentConfig, at_cut: bool = False, deadline: float | None = None,
@@ -137,6 +138,16 @@ class AudioEngine(threading.Thread):
 
     def stop_music(self, notify: bool = False):
         self.q.put(("stop", notify))
+
+    def pause_music(self):
+        self.q.put(("pause", None))
+
+    def resume_music(self):
+        self.q.put(("resume", None))
+
+    @property
+    def paused(self) -> bool:
+        return self.paused_at is not None and self.current is not None and not self.current.stopping
 
     def shutdown(self):
         self.q.put(("shutdown", None))
@@ -195,6 +206,10 @@ class AudioEngine(threading.Thread):
                             log.info("♪ 取消等待【%s】（停止播放）", self.waiting[0].name)
                         self.waiting = None
                         self._begin_stop(notify=arg)
+                    elif cmd == "pause":
+                        self._pause()
+                    elif cmd == "resume":
+                        self._resume()
                     elif cmd == "shutdown":
                         self._hard_restore()
                         return
@@ -643,6 +658,14 @@ class AudioEngine(threading.Thread):
     def _start(self, pb: Playback):
         g = self.cfg.general
         prev = self.current
+        if self.paused_at is not None:
+            self.paused_at = None           # 暂停时来了新的音乐：直接放新的
+            if not pb.external:
+                try:
+                    import pygame
+                    pygame.mixer.music.unpause()
+                except Exception:
+                    pass
         self.current = pb
         self.pending = None
         pb.started_at = time.monotonic()
@@ -697,7 +720,53 @@ class AudioEngine(threading.Thread):
         except Exception:
             pass
 
+    def _pause(self):
+        pb = self.current
+        if not pb or pb.stopping or self.paused_at is not None:
+            return
+        self.waiting = None
+        self.pending = None
+        self.paused_at = time.monotonic()
+        if pb.external:
+            if self._stream_only() and not pb.client:
+                pass
+            else:
+                self.backend.ext_pause()
+        else:
+            try:
+                import pygame
+                pygame.mixer.music.pause()
+            except Exception:
+                pass
+        self.duck.set(1.0, self.cfg.general["fade_in_ms"])       # 暂停期间游戏声音恢复
+        log.info("⏸ 暂停【%s】%s", pb.cfg.name, f"「{pb.label}」" if pb.label else "")
+
+    def _resume(self):
+        pb = self.current
+        if self.paused_at is None or not pb or pb.stopping:
+            self.paused_at = None
+            return
+        gap = time.monotonic() - self.paused_at
+        self.paused_at = None
+        # 暂停的这段时间不算：歌曲结束 / 场景结束的时间都往后挪
+        for f in ("started_at", "end_at", "track_end", "last_sound", "loading_since", "guard_at"):
+            v = getattr(pb, f)
+            if v:
+                setattr(pb, f, v + gap)
+        if pb.external:
+            if not (self._stream_only() and not pb.client):
+                self.backend.ext_play()
+        else:
+            try:
+                import pygame
+                pygame.mixer.music.unpause()
+            except Exception:
+                pass
+        self.duck.set(pb.cfg.game_volume, self.cfg.general["fade_out_ms"])
+        log.info("▶ 继续【%s】%s", pb.cfg.name, f"「{pb.label}」" if pb.label else "")
+
     def _begin_stop(self, notify: bool):
+        self.paused_at = None
         if not self.current:
             return
         self.pending = None
@@ -764,6 +833,8 @@ class AudioEngine(threading.Thread):
             self._apply_duck()
 
         pb = self.current
+        if self.paused_at is not None and pb and not pb.stopping:
+            return                          # 暂停中：不换歌、不检测没声音、不结束场景
         # 实时节拍分析：喂入正在播放的音乐的音量
         if pb and not pb.stopping:
             for t, lv in self.backend.music_levels(pb.external, now):

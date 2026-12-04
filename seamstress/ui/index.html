@@ -58,6 +58,7 @@ header::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;
 .chip.dc{cursor:pointer;font:inherit;font-size:12px}
 .chip.dc.on{color:#C9D0FF;border-color:rgba(88,101,242,.55);background:rgba(88,101,242,.16)}
 .chip.dc.on .dot{background:#7B86FF;box-shadow:0 0 8px #7B86FF}
+#np-btn.paused{background:linear-gradient(135deg,#3DDC97,#2BB37A);color:#06231A;border-color:transparent}
 .dcwrap{position:relative}
 .dcpop{display:none;position:absolute;top:calc(100% + 8px);left:0;z-index:60;min-width:230px;padding:6px;border-radius:12px;
   background:#121a3d;border:1px solid rgba(255,255,255,.12);box-shadow:0 18px 40px rgba(0,0,0,.5)}
@@ -888,7 +889,7 @@ header{gap:16px}
   <div class="np" id="np">
     <canvas id="npwave" width="240" height="72"></canvas>
     <div class="np-text"><div class="k"><span data-i18n="now_playing"></span> <b id="np-bpm"></b></div><div class="v" id="np-v">—</div></div>
-    <button class="btn" onclick="stopMusic(event)" data-i18n="stop"></button>
+    <button class="btn" id="np-btn" onclick="stopMusic(event)" data-i18n="stop"></button>
   </div>
   <div class="wc win" id="wc-win"><button onclick="winCtl('min')" data-i18n-title="win_min">—</button><button onclick="winCtl('max')" data-i18n-title="win_max">▢</button><button class="x" onclick="winCtl('close')" data-i18n-title="win_close">✕</button></div>
 </header>
@@ -1109,13 +1110,19 @@ function stitch(card) {                          // 沿卡片边缘缝一圈
   setTimeout(() => { needle.remove(); }, 1150);
   setTimeout(() => svg.remove(), 2600);
 }
+// “停止”只是暂停：歌停在原处，按钮变成“继续”，按“继续”从停下的地方接着放
+let PAUSED = false;
+function renderNpBtn() { const b = $('#np-btn'); if (b) { b.textContent = t(PAUSED ? 'resume_play' : 'stop'); b.classList.toggle('paused', PAUSED); } }
 function stopMusic(ev) {
+  if (PAUSED) { PAUSED = false; renderNpBtn(); api('resume'); return; }
+  if (!playing) return;
+  PAUSED = true; renderNpBtn();
   snipAt(ev, getComputedStyle(document.documentElement).getPropertyValue('--accent'));
   if (!REDUCED) {
     const np = $('#np'); const c = el('div', 'cutline'); c.append(el('i'), el('i')); np.append(c);
     setTimeout(() => c.remove(), 850);
   }
-  api('stop');
+  api('pause');
 }
 
 function toast(msg, err) {
@@ -1191,6 +1198,12 @@ function tarotName(i) {
   if (i >= 22) return (TAROT_MINOR[LANG] || TAROT_MINOR.en).name(Math.floor((i - 22) / 14), (i - 22) % 14);
   return ((TAROT_NAMES[LANG] || TAROT_NAMES.en)[i]) || '';
 }
+// 悬停时显示的牌义（正位，一句话）
+function tarotMeaning(i) {
+  const M = TAROT_MEANING[LANG === 'zh' ? 'zh' : 'en'];
+  const m = i >= 100 ? M.suits[i - 100] : i >= 22 ? M.minor[i - 22] : M.major[i];
+  return m ? tarotLabel(i) + (LANG === 'zh' ? '：' : ': ') + m : '';
+}
 function tarotLabel(i) { return i < 22 ? ROMAN[i] + ' · ' + tarotName(i) : tarotName(i); }
 function tarotImg(i) { return 'tarot/' + String(i >= 100 ? 22 + (i - 100) * 14 : i).padStart(2, '0') + '.jpg'; }
 function _spark(x, y, s, cls) { return `<path class="${cls || 'fg'}" d="M${x} ${y - s}L${x + s * .3} ${y - s * .3}L${x + s} ${y}L${x + s * .3} ${y + s * .3}L${x} ${y + s}L${x - s * .3} ${y + s * .3}L${x - s} ${y}L${x - s * .3} ${y - s * .3}Z"/>`; }
@@ -1222,7 +1235,7 @@ function cardEl(c, scene) {
   const back = el('div', 'face back'); back.innerHTML = `<svg viewBox="0 0 100 170">${tarotBack()}</svg>`;
   back.append(el('i', 'sheen'));
   tin.append(front, back); e.append(tin);
-  e.title = c.song ? t('tarot_revealed_tip', {x: c.song.name}) : t('tarot_card_tip');
+  e.title = tarotMeaning(c.card) + '\n' + (c.song ? t('tarot_revealed_tip', {x: c.song.name}) : t('tarot_card_tip'));
   return e;
 }
 async function loadTarot() {
@@ -1289,7 +1302,7 @@ function renderTarot(opening) {
     const deck = {card: 100 + su};
     const de = hook(cardEl(deck, byCard[deck.card]), deck, false); de.classList.add('suit');
     de.querySelector('.nm').textContent = t('tarot_suit_short');
-    de.title = t('tarot_suit_tip');
+    de.title = tarotMeaning(deck.card) + '\n' + t('tarot_suit_tip');
     row.append(de);
     T.cards.filter(c => c.card >= 22 + su * 14 && c.card < 36 + su * 14)
       .forEach(c => row.append(hook(cardEl(c, byCard[c.card] || byCard[100 + su]), c, !flipped.has(c.card))));
@@ -2156,7 +2169,7 @@ async function saveSettings() {
   loadMoments();
 }
 function setLang(l) {
-  LANG = l || 'en'; applyI18n(); renderDc(); toggleLog(true); loadMoments(); if (target) openDrawer(target);
+  LANG = l || 'en'; applyI18n(); renderNpBtn(); renderDc(); toggleLog(true); loadMoments(); if (target) openDrawer(target);
   $('#phase').textContent = phaseName(lastPhase);
 }
 
@@ -2294,6 +2307,7 @@ async function poll() {
     lastPhase = s.phase; $('#phase').textContent = phaseName(s.phase);
     $('#c-game').classList.toggle('on', s.game);
     $('#np-v').textContent = s.playing ? (sceneName(s.playing) + (s.track ? ' · ' + s.track : '')) : '—';
+    if (!!s.paused !== PAUSED) { PAUSED = !!s.paused; renderNpBtn(); }
     $('#np-bpm').textContent = s.bpm ? s.bpm + ' BPM' : '';
     bpm = s.bpm || 0;
     targetEnergy = s.playing ? (s.level ? Math.min(1, Math.sqrt(s.level) * 1.2) : 0.55) : 0.15;

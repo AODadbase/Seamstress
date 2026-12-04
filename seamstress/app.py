@@ -30,7 +30,7 @@ from .riot import Watcher
 log = logging.getLogger("seamstress")
 
 APP_NAME = "Seamstress"
-APP_VERSION = "1.0.33"
+APP_VERSION = "1.0.34"
 PORT = 47231          # 固定端口：用来防止重复打开，也让 Pengu 插件能检测到程序是否在运行
 
 GROUPS = [   # 组名是界面翻译用的 key
@@ -256,7 +256,7 @@ class App:
             info = self.engine.tracker._cache or {}
             w = self.engine.waiting
             upd = self.update_info
-            return {**self.status, "playing": cur,
+            return {**self.status, "playing": cur, "paused": self.engine.paused,
                     "track": (cur_pb.label if cur_pb and not cur_pb.stopping else "") if cur else "",
                     "level": round(self.engine.level, 3) if cur else 0,
                     "bpm": round(60 / info["period"]) if info.get("period") and info.get("confidence", 0) >= 1.6 else 0,
@@ -308,6 +308,12 @@ class App:
             return [{"group": g, "items": [self._moment_json(mom[i]) for i in ids]} for g, ids in GROUPS]
         if name == "test":
             self.director.test(a["id"])
+            return True
+        if name == "pause":
+            self.director.pause()
+            return True
+        if name == "resume":
+            self.director.resume()
             return True
         if name == "stop":
             self.director.stop()
