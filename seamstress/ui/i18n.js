@@ -644,11 +644,11 @@ for (const k in I18N_131) Object.assign(I18N[k], I18N_131[k]);
 
 const I18N_132 = {
   zh: {hof_sub: '名 人 堂 · 每 一 次 高 光 都 被 记 住', hof_k_titles: '称号收集', hof_k_party: '组队称号', hof_k_ach: '成就解锁', hof_k_games: '胜率 · {n} 局',
-    hof_recent: '最近荣誉', hof_hint: '隐藏称号 · {c}类。达成条件后才会揭晓。', hof_unlocked2: '解锁于 {d}', hof_hint_party: '组队称号。和开黑队友一起达成后揭晓。', hof_credit: '图标来自 game-icons.net（Lorc、Delapouite 等，CC BY 3.0）',
+    hof_recent: '最近荣誉', hof_hint: '隐藏称号 · {c}类。达成条件后才会揭晓。', hof_unlocked2: '解锁于 {d}', hof_hint_party: '组队称号 · {c}类。和开黑队友一起达成后揭晓。', hof_hint_ach: '隐藏成就 · {c}类。达成后才会揭晓条件和进度。', hof_credit: '图标来自 game-icons.net（Lorc、Delapouite 等，CC BY 3.0）',
     hof_f_all: '全部', hof_f_got: '已解锁', hof_f_lock: '未解锁', hof_none: '这里还是空的', hof_normal_d: '每局按队内排名分配，总共获得次数',
     hof_ach_got: '已解锁', hof_ach_next: '进行中', rar_legendary: '传说', rar_epic: '史诗', rar_rare: '稀有'},
   en: {hof_sub: 'EVERY HIGHLIGHT, REMEMBERED', hof_k_titles: 'Titles', hof_k_party: 'Party titles', hof_k_ach: 'Achievements', hof_k_games: 'Win rate · {n} games',
-    hof_recent: 'Recent honors', hof_hint: 'Hidden title · {c}. Revealed once someone earns it.', hof_unlocked2: 'Unlocked {d}', hof_hint_party: 'Party title. Revealed once you earn it with your party.', hof_credit: 'Icons by game-icons.net (Lorc, Delapouite and others, CC BY 3.0)',
+    hof_recent: 'Recent honors', hof_hint: 'Hidden title · {c}. Revealed once someone earns it.', hof_unlocked2: 'Unlocked {d}', hof_hint_party: 'Party title · {c}. Revealed once you earn it with your party.', hof_hint_ach: 'Hidden achievement · {c}. The goal and progress show once you earn it.', hof_credit: 'Icons by game-icons.net (Lorc, Delapouite and others, CC BY 3.0)',
     hof_f_all: 'All', hof_f_got: 'Unlocked', hof_f_lock: 'Locked', hof_none: 'Nothing here yet', hof_normal_d: 'Given every game by team ranking, total times earned',
     hof_ach_got: 'Unlocked', hof_ach_next: 'In progress', rar_legendary: 'Legendary', rar_epic: 'Epic', rar_rare: 'Rare'},
 };
@@ -769,10 +769,14 @@ const I18N_137 = {
 I18N_137.es = I18N_137.ja = I18N_137.ko = I18N_137.en;
 for (const k in I18N_137) Object.assign(I18N[k], I18N_137[k]);
 const I18N_138 = {
-  zh: {tarot_intro: '选一个歌单绑定为你的专属歌单。每天会从里面抽最多 22 首歌，各自藏在一张大阿卡纳牌背后；歌单够大时，每多 14 首再加一组小阿卡纳花色（权杖、圣杯、宝剑、星币，最多 56 张）。你只看得到牌，看不到歌。',
+  zh: {sec_update: '更新 / 关于', about_title: '关于 Seamstress', about_d: 'Seamstress {v}：给英雄联盟的关键时刻配乐，附带赛后战报、名人堂和每日塔罗。',
+    about_tarot: '塔罗牌面：Rider–Waite–Smith 塔罗（1909，Pamela Colman Smith 绘），公有领域。',
+    tarot_intro: '选一个歌单绑定为你的专属歌单。每天会从里面抽最多 22 首歌，各自藏在一张大阿卡纳牌背后；歌单够大时，每多 14 首再加一组小阿卡纳花色（权杖、圣杯、宝剑、星币，最多 56 张）。你只看得到牌，看不到歌。',
     tarot_major: '大阿卡纳', tarot_suit_short: '整组 ×14', tarot_suit_all: '{x} · 整组', tarot_suit_hint: '最前面的整组可以当临时歌单放到场景上（14 首随机放），也可以单独抽一张放到别的场景',
     tarot_suit_tip: '整组花色：拖到场景上，这个场景今天就在这 14 首里随机放（被单独抽走的牌除外）'},
-  en: {tarot_intro: 'Pick a playlist as your own. Each day up to 22 songs are drawn from it, each hidden behind a Major Arcana card. Bigger playlists also get Minor Arcana suits, one for every 14 extra songs (Wands, Cups, Swords, Pentacles, up to 56 cards). You see the cards, not the songs.',
+  en: {sec_update: 'Updates / About', about_title: 'About Seamstress', about_d: 'Seamstress {v}: music for the big moments in League of Legends, with post-game reports, a Hall of Fame and a daily tarot.',
+    about_tarot: 'Tarot art: the Rider–Waite–Smith deck (1909, illustrated by Pamela Colman Smith), public domain.',
+    tarot_intro: 'Pick a playlist as your own. Each day up to 22 songs are drawn from it, each hidden behind a Major Arcana card. Bigger playlists also get Minor Arcana suits, one for every 14 extra songs (Wands, Cups, Swords, Pentacles, up to 56 cards). You see the cards, not the songs.',
     tarot_major: 'Major Arcana', tarot_suit_short: 'Whole suit', tarot_suit_all: 'All {x}', tarot_suit_hint: 'Drag the whole suit onto a moment as a temporary playlist of 14 songs, or pull out a single card for another moment',
     tarot_suit_tip: 'Whole suit: drop it on a moment and it shuffles these 14 songs today (except cards you pulled out for other moments)'},
 };

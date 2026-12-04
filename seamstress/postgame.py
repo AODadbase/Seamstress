@@ -495,27 +495,30 @@ class HallOfFame:
             champ["cid"] = p.champion_id
         g = rep.ctx
 
-        def add(k, v, per_champ=False):
-            c[k] = c.get(k, 0) + v
-            if per_champ:
+        for k, fn in T.COUNTERS.items():
+            try:
+                v = fn(p, g)
+            except Exception:
+                log.debug("成就计数 %s 出错", k, exc_info=True)
+                continue
+            if v:
+                c[k] = c.get(k, 0) + v
                 champ[k] = champ.get(k, 0) + v
-        add("games", 1, True)
-        add("wins", int(p.win), True)
-        add("pentas", p.pentas, True)
-        add("quadras", p.quadras)
-        add("triples", p.triples)
-        add("first_bloods", int(p.tl["fb"]))
-        add("deathless", int(p.deaths == 0))
-        add("mvps", int(p.mvp))
-        add("damage", round(p.damage))
-        add("taken", round(p.taken))
-        add("heal", round(p.heal))
-        add("aram", int(rep.mode in ARAM_MODES))
-        add("party_games", int(p.party))
-        add("comebacks", int(p.win and g is not None and g.deficit.get(p.team, 0) >= 8))
+        # 连胜 / 连败
+        if p.win:
+            c["cur_win_streak"], c["cur_lose_streak"] = c.get("cur_win_streak", 0) + 1, 0
+        else:
+            c["cur_win_streak"], c["cur_lose_streak"] = 0, c.get("cur_lose_streak", 0) + 1
+        c["best_win_streak"] = max(c.get("best_win_streak", 0), c["cur_win_streak"])
+        c["best_lose_streak"] = max(c.get("best_lose_streak", 0), c["cur_lose_streak"])
         seen = set(st.get("hidden_seen") or []) | set(p.hidden)
         st["hidden_seen"] = sorted(seen)
         c["hidden_titles"] = len(seen)
+        if p.party:
+            pseen = set(st.get("party_seen") or []) | set(rep.party_titles)
+            st["party_seen"] = sorted(pseen)
+            c["party_titles"] = len(pseen)
+        c["champs"] = len(st["champ"])
         ach = st.setdefault("ach", {})
         for aid, icon, zh, en, counter, need, per_champ, *_ in T.ACHIEVEMENTS:
             if per_champ:
@@ -562,16 +565,19 @@ class HallOfFame:
             c = st.get("counters", {})
             achs = []
             for aid, icon, zh, en, counter, need, per_champ, dzh, den in T.ACHIEVEMENTS:
+                meta = {"rarity": T.rarity(aid), "hidden": aid in T.ACH_HIDDEN, "cat": T.ACH_CAT.get(aid, ""),
+                        "catzh": T.ACH_CAT_NAMES.get(T.ACH_CAT.get(aid, ""), ("", ""))[0],
+                        "caten": T.ACH_CAT_NAMES.get(T.ACH_CAT.get(aid, ""), ("", ""))[1]}
                 if per_champ:
                     rows = sorted(((ch, cc.get(counter, 0)) for ch, cc in st.get("champ", {}).items()), key=lambda r: -r[1])
                     for ch, n in rows[:max(1, sum(1 for _, n2 in rows if n2 >= need))]:
                         a = st.get("ach", {}).get(f"{aid}@{ch}")
-                        achs.append({"id": f"{aid}@{ch}", "icon": icon, "cid": st["champ"][ch].get("cid", 0), "champ": ch, "zh": zh.format(champ=ch), "en": en.format(champ=ch),
+                        achs.append({**meta, "id": f"{aid}@{ch}", "icon": icon, "cid": st["champ"][ch].get("cid", 0), "champ": ch, "zh": zh.format(champ=ch), "en": en.format(champ=ch),
                                      "dzh": dzh, "den": den, "count": n, "need": need, "unlocked": bool(a),
                                      "t": a["t"] if a else 0, "first": a.get("first") if a else None})
                 else:
                     a = st.get("ach", {}).get(aid)
-                    achs.append({"id": aid, "icon": icon, "zh": zh, "en": en, "dzh": dzh, "den": den,
+                    achs.append({**meta, "id": aid, "icon": icon, "zh": zh, "en": en, "dzh": dzh, "den": den,
                                  "count": c.get(counter, 0), "need": need, "unlocked": bool(a),
                                  "t": a["t"] if a else 0, "first": a.get("first") if a else None})
             players.append({"key": key, "name": st.get("name", "?"), "me": bool(st.get("me")),
@@ -581,7 +587,7 @@ class HallOfFame:
         for p in players:
             for a in p["achievements"]:
                 if a["unlocked"] and a.get("first"):
-                    recent.append({**a, "kind": "ach", "rarity": "epic", "first": {**a["first"], "t": a["t"]}, "owner": p["name"]})
+                    recent.append({**a, "kind": "ach", "first": {**a["first"], "t": a["t"]}, "owner": p["name"]})
         recent.sort(key=lambda h: -h["first"]["t"])
         me = next((p for p in players if p["me"]), None)
         return {"titles": titles, "hidden": hidden, "party": party, "players": players, "recent": recent[:6], "modes": MODE_NAMES,
@@ -689,10 +695,14 @@ def discord_payload(rep: Report, lang: str = "zh", show_enemy: bool = True, hof_
     if rep.party_titles:
         names = TEXT[lang]["sep"].join(p.name for p in rep.party)
         hl.append(f"**{tx['party']}** · {names}")
-        for tid in rep.party_titles:
+        order = {"legendary": 0, "epic": 1, "rare": 2}
+        pts = sorted(rep.party_titles, key=lambda tid: (tid not in rep.new_party, order[T.rarity(tid)]))
+        for tid in pts[:6]:
             t = T.PARTY_BY_ID[tid]
             hl.append(f"{t[1]} **{t[li]}**　{RARITY_TAG[lang][T.rarity(tid)]}" + (f"　{tx['new']}" if tid in rep.new_party else "")
                       + f"\n-# {t[4] if lang == 'zh' else t[5]}")
+        if len(pts) > 6:
+            hl.append(TEXT[lang]["sep"].join(f"{T.PARTY_BY_ID[tid][1]} {T.PARTY_BY_ID[tid][li]}" for tid in pts[6:]))
     unlocks = [(p, a) for p in mine for a in p.unlocked]
     if unlocks:
         if hl:

@@ -635,6 +635,8 @@ header{gap:16px}
 .hof-ppl button{display:flex;align-items:center;gap:8px;padding:5px 14px 5px 5px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.03);color:var(--muted);font-size:13px}
 .hof-ppl button.on{color:#fff;border-color:#E8C77A;background:rgba(232,199,122,.12);box-shadow:0 0 14px rgba(232,199,122,.25)}
 .ac{display:flex;gap:14px;align-items:center;padding:14px 16px;border-radius:16px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.07)}
+.ac .tx b .pill{margin-left:8px;font-size:10px;font-weight:600;padding:1px 7px;border-radius:99px;vertical-align:2px;color:var(--r1);border:1px solid var(--r1)}
+.ac.lock{opacity:.75}.ac.lock .tx b{letter-spacing:.2em}
 .ac.got{background:linear-gradient(160deg,rgba(232,199,122,.14),rgba(255,255,255,.02));border-color:rgba(232,199,122,.45)}
 .ring{position:relative;width:62px;height:62px;flex:none}
 .ring svg{width:62px;height:62px;transform:rotate(-90deg)}
@@ -2105,6 +2107,9 @@ function renderSettings() {
       else res.textContent = t('up_to_date', {v: r.current});
     };
     const rr = row(t('current_version', {v: SET.version}), b); rr.querySelector('.lb').append(res);
+    const ab = el('div', 'guide'); sec.append(ab);
+    ab.append(el('h4', null, t('about_title')), el('p', null, t('about_d', {v: SET.version})),
+              el('p', null, t('hof_credit')), el('p', null, t('about_tarot')));
   } else if (curSec === 'adv') {
     const i = el('input', 'field'); i.value = g.league_path || ''; i.onchange = () => g.league_path = i.value;
     const r = row(t('league_path'), null, t('league_path_d')); r.classList.add('col'); r.append(i);
@@ -2409,7 +2414,8 @@ const hofDesc = o => zhL() ? o.dzh : o.den;
 const hofDate = ts => ts ? new Date(ts * 1000).toLocaleDateString() : '';
 const kfmt = n => { n = +n || 0; return n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(Math.round(n)); };
 function gi(id, cls) {
-  const e = el('i', 'gi' + (cls ? ' ' + cls : '')); const body = (typeof HOF_ICONS !== 'undefined') && HOF_ICONS[String(id).split('@')[0]];
+  const k = String(id).split('@')[0];   // 分档成就（kills_500）没有单独的图标时用同一组的（kills）
+  const e = el('i', 'gi' + (cls ? ' ' + cls : '')); const body = (typeof HOF_ICONS !== 'undefined') && (HOF_ICONS[k] || HOF_ICONS[k.replace(/_[0-9]+[mk]?$/, '')]);
   if (body) e.style.setProperty('--m', `url("data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">' + body + '</svg>')}")`);
   return e;
 }
@@ -2450,7 +2456,7 @@ function titleCard(o) {
   const hd = el('div', 'hd2'); const nm = el('div', 'nm');
   if (!o.unlocked) {
     const lb = el('div', 'hbadge'); lb.append(gi('_lock')); hd.append(lb); nm.append(el('b', null, '？？？'), el('span', 'pill', rarityName(o.rarity))); hd.append(nm);
-    c.append(hd, el('div', 'cond', o.kind === 'party' ? t('hof_hint_party') : t('hof_hint', {c: zhL() ? o.catzh : o.caten})));
+    c.append(hd, el('div', 'cond', t(o.kind === 'party' ? 'hof_hint_party' : 'hof_hint', {c: zhL() ? o.catzh : o.caten})));
     return c;
   }
   const bd = el('div', 'hbadge'); bd.append(gi(o.id)); hd.append(bd);
@@ -2468,16 +2474,24 @@ function firstFoot(ppl, ts) {
   f.append(avs, tx, el('span', 'go', t('hof_view') + ' ›')); return f;
 }
 function achCard(o) {
-  const c = el('div', 'ac' + (o.unlocked ? ' got' : ''));
+  if (o.hidden && !o.unlocked) {
+    const c = el('div', 'ac lock r-' + o.rarity);
+    const rg = el('div', 'ring'); rg.append(ring(0, null, 62, 27)); const inn = el('div', 'in'); inn.append(gi('_lock')); rg.append(inn); c.append(rg);
+    const tx = el('div', 'tx'); const b = el('b', null, '？？？'); b.append(el('span', 'pill', rarityName(o.rarity)));
+    tx.append(b, el('small', null, t('hof_hint_ach', {c: zhL() ? o.catzh : o.caten}))); c.append(tx);
+    return c;
+  }
+  const c = el('div', 'ac r-' + (o.rarity || 'rare') + (o.unlocked ? ' got' : ''));
   const rg = el('div', 'ring'); rg.append(ring(o.count / o.need, null, 62, 27));
   const inn = el('div', 'in'); inn.append(gi(o.id));
   if (o.cid > 0) { const im = el('img'); im.src = CHAMP_ICON(o.cid); im.onload = () => { inn.textContent = ''; inn.append(im); }; }
   rg.append(inn); c.append(rg);
-  const tx = el('div', 'tx'); tx.append(el('b', null, hofName(o)), el('small', null, hofDesc(o)));
+  const nb = el('b', null, hofName(o)); nb.append(el('span', 'pill', rarityName(o.rarity || 'rare')));
+  const tx = el('div', 'tx'); tx.append(nb, el('small', null, hofDesc(o)));
   const num = el('div', 'num', Math.round(o.count).toLocaleString()); num.append(el('em', null, ' / ' + o.need.toLocaleString() + (o.unlocked ? '  ✓' : '')));
   tx.append(num); if (o.unlocked) tx.append(el('div', 'when', t('hof_unlocked2', {d: hofDate(o.t)})));
   c.append(tx);
-  if (o.unlocked && o.first) { c.classList.add('click'); c.onclick = () => openHofDetail({...o, kind: 'ach', rarity: 'epic'}); }
+  if (o.unlocked && o.first) { c.classList.add('click'); c.onclick = () => openHofDetail({...o, kind: 'ach', rarity: o.rarity || 'epic'}); }
   return c;
 }
 function renderHof() {
@@ -2540,14 +2554,14 @@ function renderHof() {
       b.onclick = () => { hofPlayer = p.key; renderHof(); }; ppl.append(b); });
     body.append(ppl);
     const pl = HOF.players.find(p => p.key === hofPlayer) || HOF.players[0];
-    const got = pl.achievements.filter(a => a.unlocked), rest = pl.achievements.filter(a => !a.unlocked).sort((a, b) => b.count / b.need - a.count / a.need);
+    const list = filt(pl.achievements);
+    const got = list.filter(a => a.unlocked), rest = list.filter(a => !a.unlocked).sort((a, b) => a.hidden - b.hidden || b.count / b.need - a.count / a.need);
     body.append(sec(t('hof_ach_got'), t('hof_stats', {g: pl.games, w: pl.wins})));
     const g = el('div', 'hof-grid'); got.forEach(o => g.append(achCard(o))); body.append(g);
     if (!got.length) body.append(el('div', 'hofempty', t('hof_none')));
     body.append(sec(t('hof_ach_next')));
     const g2 = el('div', 'hof-grid'); rest.forEach(o => g2.append(achCard(o))); body.append(g2);
   }
-  const cr = el('div', 'hofempty', t('hof_credit')); cr.style.padding = '28px 0 0'; cr.style.fontSize = '11px'; body.append(cr);
   body.scrollTop = keep;
 }
 let hofDetail = null, hofKeep = 0;

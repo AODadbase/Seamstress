@@ -155,3 +155,33 @@ def test_webhook_validation_and_sample():
 def test_incomplete_data():
     assert postgame.parse({}) is None
     assert postgame.parse({"teams": []}) is None
+
+
+def test_all_party_titles_and_counters_evaluate():
+    from seamstress import titles as T
+    for win in (True, False):
+        rep = postgame.parse(eog(win=win), {99: "格温"})
+        postgame.mark_party(rep, {"puuids": ["pu-sona", "pu-jinx"]})
+        postgame.assign_titles(rep)
+        g = rep.ctx
+        for tid, *_r, cond in T.PARTY:
+            assert isinstance(bool(cond(rep.party, g)), bool), tid      # 不报错
+        for k, fn in T.COUNTERS.items():
+            for p in rep.players:
+                assert fn(p, g) >= 0, k
+    assert len(T.PARTY) >= 100 and len(T.ACHIEVEMENTS) >= 100
+
+
+def test_hof_achievements_have_rarity_and_hidden(tmp_path):
+    cfg = types.SimpleNamespace(general={"language": "zh"})
+    pg = postgame.PostGame(cfg, str(tmp_path / "h.json"))
+    for gid in range(1, 12):
+        pg.handle(eog(game_id=gid), {99: "格温"}, {"party": {"puuids": ["pu-sona"]}})
+    j = pg.hof.to_json()
+    me = next(p for p in j["players"] if p["me"])
+    a = {x["id"]: x for x in me["achievements"]}
+    assert a["games_10"]["unlocked"] and a["games_10"]["rarity"] == "rare"
+    assert a["streak_10"]["unlocked"] and a["streak_10"]["rarity"] == "legendary"
+    assert a["deaths_500"]["hidden"] and not a["deaths_500"]["unlocked"]
+    assert a["champs_20"]["count"] == 1
+    assert j["party_total"] >= 100
