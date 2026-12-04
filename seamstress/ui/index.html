@@ -1380,7 +1380,7 @@ function renderPlaylists() {
   const order = {custom: 0, synced: 1, preset: 2};
   const pls = Object.values(LIB.playlists).sort((a, b) => order[a.kind] - order[b.kind] || a.name.localeCompare(b.name));
   pls.forEach((p, i) => {
-    const row = el('div', 'row'); row.style.animationDelay = (i * 0.02) + 's';
+    const row = el('div', 'row'); row.style.animationDelay = (i * 0.02) + 's'; row.dataset.pid = p.id;
     const inuse = sc.type === 'playlist' && sc.ref === p.id;
     if (inuse) row.classList.add('inuse');
     row.append(el('div', 'ic', p.kind === 'custom' ? '✂' : p.kind === 'preset' ? '★' : '☁'));
@@ -1509,7 +1509,7 @@ function renderLib() {
     .sort((a, b) => (a.from_playlist ? 1 : 0) - (b.from_playlist ? 1 : 0) || a.name.localeCompare(b.name));
   if (!Object.keys(LIB.songs).length) box.append(el('div', 'hint', t('lib_empty')));
   songs.slice(0, 600).forEach(s => {
-    const row = el('div', 'row');
+    const row = el('div', 'row'); row.dataset.sid = s.id;
     if (sc.type === 'song' && sc.ref === s.id) row.classList.add('inuse');
     const cb = el('input'); cb.type = 'checkbox'; cb.checked = sel.has(s.id);
     cb.onclick = ev => { ev.stopPropagation(); cb.checked ? sel.add(s.id) : sel.delete(s.id); renderSel(); };
@@ -2081,5 +2081,6 @@ async function init() {
 }
 init();
 </script>
+<script src="motion.js"></script>
 </body>
 </html>

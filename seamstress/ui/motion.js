@@ -1,0 +1,511 @@
+// 裁缝主题动效（v2 预览里确认过的那几种）：按下扎针、悬停缝一圈、卡片缝边、同步进度缝线、
+// 纽扣开关、提示布片、删除剪线、换歌剪开再缝上。全部自绘 SVG，不用任何游戏素材。
+// 放在单独文件里，用块作用域，不和 index.html 里的全局名字冲突。
+{
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const NS = 'http://www.w3.org/2000/svg';
+const sv = (n, a = {}, p) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); if (p) p.append(e); return e; };
+const q = s => document.querySelector(s);
+
+// ---------- 共用时钟 ----------
+let vt = 0, lastT = performance.now();
+const tasks = new Set();
+function loop(t) {
+  const dt = Math.min(50, t - lastT); lastT = t;
+  if (window.__moManual) { requestAnimationFrame(loop); return; }
+  vt += dt;
+  for (const f of [...tasks]) { try { if (f(vt, dt) === false) tasks.delete(f); } catch (e) { tasks.delete(f); console.error(e); } }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+// 测试用：手动推进时钟
+window.__moAdv = async (ms, step = 16) => { for (let i = 0; i < ms; i += step) { vt += step; for (const an of document.getAnimations()) { an.pause(); an.currentTime = (an.currentTime || 0) + step; } for (const f of [...tasks]) { try { if (f(vt, step) === false) tasks.delete(f); } catch (e) { tasks.delete(f); } } await new Promise(r => setTimeout(r, 0)); } };
+const run = f => (tasks.add(f), f);
+const E = {
+  lin: k => k, oc: k => 1 - (1 - k) ** 3, ic: k => k ** 3, ioc: k => k < .5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2,
+  ios: k => -(Math.cos(Math.PI * k) - 1) / 2,
+};
+const tween = (dur, fn, ease = E.ioc) => new Promise(res => { const t0 = vt; run(t => { const k = Math.min(1, (t - t0) / dur); fn(ease(k), k); if (k >= 1) { res(); return false; } }); });
+const wait = ms => tween(ms, () => {}, E.lin);
+const lerp = (a, b, k) => a + (b - a) * k;
+
+// ---------- 渐变、图案 ----------
+const defs = sv('svg', {width: 0, height: 0, style: 'position:absolute', 'aria-hidden': 'true'});
+defs.innerHTML = `<defs>
+<linearGradient id="mo-steel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".45" stop-color="#c3cad8"/><stop offset="1" stop-color="#5b6478"/></linearGradient>
+<linearGradient id="mo-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff6d8"/><stop offset=".4" stop-color="#e8c77a"/><stop offset="1" stop-color="#8a6420"/></linearGradient>
+<linearGradient id="mo-gem" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d8f6ff"/><stop offset="1" stop-color="#3a8fd8"/></linearGradient>
+<radialGradient id="mo-btn" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#fff3d6"/><stop offset=".55" stop-color="#e8c77a"/><stop offset="1" stop-color="#9c7b37"/></radialGradient>
+<pattern id="mo-weave" width="6" height="6" patternUnits="userSpaceOnUse"><rect width="6" height="6" fill="#1f2a4c"/><path d="M0 1.5h6M0 4.5h6" stroke="#2a375f" stroke-width="1.2"/><path d="M1.5 0v6M4.5 0v6" stroke="#18213d" stroke-width=".8"/></pattern>
+<pattern id="mo-weaveG" width="6" height="6" patternUnits="userSpaceOnUse"><rect width="6" height="6" fill="#123a2c"/><path d="M0 1.5h6M0 4.5h6" stroke="#1b5440" stroke-width="1.2"/><path d="M1.5 0v6M4.5 0v6" stroke="#0d2a20" stroke-width=".8"/></pattern>
+</defs>`;
+document.body.append(defs);
+// 全窗口的透明层：针、剪刀、线头都画在这上面
+const layer = sv('svg', {class: 'mo-layer'});
+document.body.append(layer);
+const fitLayer = () => layer.setAttribute('viewBox', `0 0 ${innerWidth} ${innerHeight}`);
+addEventListener('resize', fitLayer); fitLayer();
+
+const css = document.createElement('style');
+css.textContent = `
+.mo-layer{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:95;overflow:visible}
+.mo-ov{position:absolute;pointer-events:none;overflow:visible}
+.mo-dimple{position:absolute;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;pointer-events:none;opacity:0;
+  background:radial-gradient(circle,rgba(0,0,0,.45),rgba(0,0,0,.15) 35%,rgba(0,0,0,0) 68%)}
+#syncbar .pbar.mo{height:34px;background:none;overflow:visible;border-radius:0}
+#syncbar .pbar.mo i{display:none}
+#syncbar .pbar.mo svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+label.sw.mo-sw,.fr label.sw.mo-sw{width:58px;height:30px}
+.sw.mo-sw span{display:none}
+.sw.mo-sw svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.sw.mo-sw input:focus-visible~svg{outline:2px solid #9DB8FF;outline-offset:2px;border-radius:15px}
+.toast.mo{transition:none;opacity:0;display:flex;align-items:center;gap:10px;padding:10px 20px 10px 14px;overflow:visible;
+  background-image:repeating-linear-gradient(0deg,rgba(255,255,255,.035) 0 1px,transparent 1px 3px),repeating-linear-gradient(90deg,rgba(255,255,255,.03) 0 1px,transparent 1px 3px)}
+.toast.mo .ic{width:16px;height:16px;flex:none}
+.toast.mo .sh{position:absolute;left:8%;right:8%;bottom:-10px;height:12px;border-radius:50%;background:rgba(0,0,0,.45);filter:blur(5px);z-index:-1}
+.np .mo-old{position:absolute;white-space:nowrap;pointer-events:none;font-size:15px}
+.np .mo-old span{display:inline-block}
+.np .mo-old.cut .l{animation:moDropL .5s .32s ease-in forwards}
+.np .mo-old.cut .r{animation:moDropR .5s .32s ease-in forwards}
+@keyframes moDropL{to{transform:translate(-26px,30px) rotate(-14deg);opacity:0}}
+@keyframes moDropR{to{transform:translate(26px,30px) rotate(14deg);opacity:0}}
+.np .mo-sc{position:absolute;width:44px;height:32px;margin-top:-16px;pointer-events:none;animation:moAcross .62s ease-in-out forwards}
+.np .mo-sc .a{transform-origin:16px 16px;animation:moSnip .13s ease-in-out infinite alternate}
+.np .mo-sc .b{transform-origin:16px 16px;animation:moSnip2 .13s ease-in-out infinite alternate}
+@keyframes moAcross{0%{opacity:1}75%{opacity:1}100%{transform:translateX(var(--w));opacity:0}}
+@keyframes moSnip{from{transform:rotate(-14deg)}to{transform:rotate(2deg)}}
+@keyframes moSnip2{from{transform:rotate(14deg)}to{transform:rotate(-2deg)}}
+#np-v.mo-in{position:relative;animation:moSewIn .6s ease-out both}
+@keyframes moSewIn{from{opacity:0;transform:translateY(-12px) rotate(-2deg)}to{opacity:1;transform:none}}
+`;
+document.head.append(css);
+
+// ---------- 金针：针尖在原点，朝 +x ----------
+function needle(parent, s = 1) {
+  const g = sv('g', {}, parent);
+  const shape = `M0 0 L${-8 * s} ${-1.4 * s} L${-30 * s} ${-1.6 * s} Q${-33 * s} ${-1.6 * s} ${-33 * s} 0 Q${-33 * s} ${1.6 * s} ${-30 * s} ${1.6 * s} L${-8 * s} ${1.4 * s}Z`;
+  const sh = sv('g', {opacity: .35}, g);
+  sv('path', {d: shape, fill: '#000'}, sh);
+  const body = sv('g', {}, g);
+  sv('path', {d: shape, fill: 'url(#mo-gold)', stroke: '#6b4a14', 'stroke-width': .3 * s}, body);
+  sv('ellipse', {cx: -26.5 * s, cy: 0, rx: 3 * s, ry: .55 * s, fill: '#0b1020'}, body);
+  sv('path', {d: `M${-33 * s} 0 l${-2.4 * s} ${-2 * s} l${-2.4 * s} ${2 * s} l${2.4 * s} ${2 * s}Z`, fill: 'url(#mo-gem)', stroke: '#e8c77a', 'stroke-width': .4 * s}, body);
+  sv('path', {d: `M${-5 * s} ${-.7 * s} L${-23 * s} ${-.8 * s}`, stroke: '#fff', 'stroke-opacity': .85, 'stroke-width': .5 * s}, body);
+  return {g, sh, body, eye: 26.5 * s};
+}
+
+// ---------- 缝纫：沿路径一上一下地走 ----------
+function sew(svg, d, o) {
+  o = Object.assign({dur: 1600, dash: 8, gap: 5, color: '#E8C77A', w: 1.8, ns: 1, ease: E.ios}, o);
+  const g = sv('g', {}, svg);
+  const P = sv('path', {d, fill: 'none'}, g);
+  const L = P.getTotalLength(), per = o.dash + o.gap;
+  const st = sv('g', {}, g);
+  const th = sv('path', {fill: 'none', stroke: o.color, 'stroke-width': o.w * .7, 'stroke-linecap': 'round'}, g);
+  const nd = needle(g, o.ns);
+  let idx = -1, cur = null, lastEnd = null, stop = false;
+  const pt = s => P.getPointAtLength(Math.max(0, Math.min(L, s)));
+  const place = (s, depth) => {
+    const a = pt(s - 1), b = pt(s + 1), p = pt(s);
+    const ang = Math.atan2(b.y - a.y, b.x - a.x);
+    nd.g.setAttribute('transform', `translate(${p.x} ${p.y}) rotate(${ang * 180 / Math.PI}) scale(${1 - .5 * depth} ${1 - .08 * depth})`);
+    nd.body.setAttribute('opacity', 1 - .35 * depth);
+    nd.sh.setAttribute('transform', `translate(${(1 - depth) * 2.5} ${(1 - depth) * 3.5})`);
+    return {p, ang};
+  };
+  const draw = s => {
+    if (stop) return;
+    const i = Math.floor(s / per), ph = s - i * per;
+    if (i !== idx && i * per < L) {
+      if (cur) { const f = pt(Math.min(idx * per + o.dash, L)); cur.setAttribute('x2', f.x); cur.setAttribute('y2', f.y); }
+      for (let j = idx + 1; j <= i && j * per < L; j++) {
+        const a = pt(j * per), f = pt(Math.min(j * per + o.dash, L));
+        cur = sv('line', {x1: a.x, y1: a.y, x2: j < i ? f.x : a.x, y2: j < i ? f.y : a.y, stroke: o.color, 'stroke-width': o.w, 'stroke-linecap': 'round'}, st);
+      }
+      idx = i;
+    }
+    const up = ph <= o.dash, end = Math.min(i * per + Math.min(ph, o.dash), L);
+    const e = pt(end); cur.setAttribute('x2', e.x); cur.setAttribute('y2', e.y); lastEnd = e;
+    const depth = up ? 0 : Math.sin(Math.PI * (ph - o.dash) / o.gap);
+    const {p, ang} = place(s, depth);
+    const ex = p.x - Math.cos(ang) * nd.eye, ey = p.y - Math.sin(ang) * nd.eye;
+    const mx = (ex + e.x) / 2 - Math.sin(ang) * 5, my = (ey + e.y) / 2 + Math.cos(ang) * 5;
+    const ca = Math.cos(ang), sa = Math.sin(ang), wob = Math.sin(vt / 120) * 2;
+    th.setAttribute('d', `M${e.x} ${e.y} Q${mx} ${my} ${ex} ${ey} Q${ex - ca * 10 - sa * (6 + wob)} ${ey - sa * 10 + ca * (6 + wob)} ${ex - ca * 22 - sa * (3 - wob)} ${ey - sa * 22 + ca * (11 + wob)}`);
+  };
+  draw(0);
+  const done = tween(o.dur, k => draw(k * L), o.ease).then(async () => {
+    if (stop) return;
+    const {p, ang} = place(L, 0);
+    sv('circle', {cx: lastEnd.x, cy: lastEnd.y, r: o.w * 1.1, fill: o.color}, st);
+    await tween(280, k => {
+      nd.g.setAttribute('transform', `translate(${p.x + Math.cos(ang) * 18 * k} ${p.y + Math.sin(ang) * 18 * k - 14 * k}) rotate(${ang * 180 / Math.PI - 30 * k})`);
+      nd.g.setAttribute('opacity', 1 - k); th.setAttribute('opacity', .9 * (1 - k));
+    }, E.oc);
+    nd.g.remove(); th.remove();
+  });
+  return {g, st, done, L, kill() { stop = true; g.remove(); }};
+}
+async function unpick(h, dur = 300) {
+  const ls = [...h.st.querySelectorAll('line')];
+  h.st.querySelectorAll('circle').forEach(d => d.remove());
+  await tween(dur, k => {
+    const n = ls.length, cut = n * (1 - k);
+    ls.forEach((l, i) => {
+      if (i >= cut) { l.setAttribute('opacity', 0); return; }
+      const f = Math.min(1, cut - i);
+      if (l._x2 == null) { l._x2 = +l.getAttribute('x2'); l._y2 = +l.getAttribute('y2'); }
+      const x1 = +l.getAttribute('x1'), y1 = +l.getAttribute('y1');
+      l.setAttribute('x2', lerp(x1, l._x2, f)); l.setAttribute('y2', lerp(y1, l._y2, f));
+    });
+  }, E.ic);
+  h.g.remove();
+}
+const rr = (x, y, w, h, r) => { r = Math.max(0, Math.min(r, w / 2, h / 2)); return `M${x + r} ${y} H${x + w - r} Q${x + w} ${y} ${x + w} ${y + r} V${y + h - r} Q${x + w} ${y + h} ${x + w - r} ${y + h} H${x + r} Q${x} ${y + h} ${x} ${y + h - r} V${y + r} Q${x} ${y} ${x + r} ${y}`; };
+const radius = e => parseFloat(getComputedStyle(e).borderTopLeftRadius) || 8;
+const colorOf = (e, fb) => (getComputedStyle(e).getPropertyValue('--c') || '').trim() || fb;
+
+// ---------- 1 按下：针扎一针 ----------
+let pid = 0;
+async function press(b, e) {
+  const x = e.clientX, y = e.clientY, id = 'mo-c' + (pid++);
+  const A = 118 * Math.PI / 180, ux = Math.cos(A), uy = Math.sin(A), NL = 1.1, EYE = 26.5 * NL;
+  const col = colorOf(b, '#E8C77A');
+  const g = sv('g', {}, layer);
+  const cp = sv('clipPath', {id}, g); const cr = sv('rect', {x: -60, y: -10, width: 60, height: 20}, cp);
+  const holder = sv('g', {}, g); const nd = needle(holder, NL); nd.g.setAttribute('clip-path', `url(#${id})`);
+  const thread = sv('path', {fill: 'none', stroke: col, 'stroke-width': 1.4, 'stroke-linecap': 'round', opacity: 0}, g);
+  const setN = (dist, depth) => {
+    const tx = x + ux * (depth - dist), ty = y + uy * (depth - dist);
+    holder.setAttribute('transform', `translate(${tx} ${ty}) rotate(${A * 180 / Math.PI})`);
+    cr.setAttribute('width', 60 - depth);
+    return [tx - ux * EYE, ty - uy * EYE];
+  };
+  setN(60, 0);
+  await tween(160, k => setN(lerp(60, 0, k), 0), E.oc);
+  // 按钮在扎的那一点陷下去再弹回
+  if (b.isConnected) {
+    const br = b.getBoundingClientRect(), lx = x - br.left, ly = y - br.top;
+    const dim = document.createElement('span'); dim.className = 'mo-dimple'; dim.style.left = lx + 'px'; dim.style.top = ly + 'px'; b.append(dim);
+    b.style.transformOrigin = `${lx}px ${ly}px`;
+    b.animate([{transform: 'none'}, {transform: 'scale(.95) translateY(1px)', offset: .3}, {transform: 'scale(1.012)', offset: .65}, {transform: 'none'}], {duration: 520, easing: 'cubic-bezier(.3,.7,.4,1)'});
+    dim.animate([{opacity: 0, transform: 'scale(.4)'}, {opacity: 1, transform: 'scale(1)', offset: .3}, {opacity: 0, transform: 'scale(1.3)'}], {duration: 600}).onfinish = () => dim.remove();
+  }
+  await tween(90, k => setN(0, 10 * k), E.ic);
+  await wait(50);
+  thread.setAttribute('opacity', 1);
+  let ex = x, ey = y;
+  await tween(220, k => {
+    [ex, ey] = setN(lerp(0, 40, k), lerp(10, 0, Math.min(1, k * 2.5)));
+    thread.setAttribute('d', `M${x} ${y} Q${(x + ex) / 2 + 8} ${(y + ey) / 2 + 3} ${ex} ${ey}`);
+  }, E.oc);
+  holder.animate([{opacity: 1}, {opacity: 0}], {duration: 200, fill: 'forwards'});
+  const cross = sv('g', {stroke: col, 'stroke-width': 2, 'stroke-linecap': 'round'}, g);
+  const l1 = sv('line', {x1: x - 4, y1: y - 4, x2: x - 4, y2: y - 4}, cross), l2 = sv('line', {x1: x + 4, y1: y - 4, x2: x + 4, y2: y - 4}, cross);
+  const sx = ex, sy = ey;
+  await tween(150, k => thread.setAttribute('d', `M${x} ${y} Q${lerp((x + sx) / 2 + 8, x, k)} ${lerp((y + sy) / 2 + 3, y, k)} ${lerp(sx, x, k)} ${lerp(sy, y, k)}`), E.ic);
+  thread.remove();
+  await tween(100, k => { l1.setAttribute('x2', x - 4 + 8 * k); l1.setAttribute('y2', y - 4 + 8 * k); }, E.oc);
+  await tween(100, k => { l2.setAttribute('x2', x + 4 - 8 * k); l2.setAttribute('y2', y - 4 + 8 * k); }, E.oc);
+  await wait(400);
+  await tween(700, k => cross.setAttribute('opacity', 1 - k), E.ios);
+  g.remove();
+}
+
+// ---------- 2 悬停：飞快缝一圈（主要按钮） ----------
+function hoverIn(b) {
+  if (b._mo) return;
+  const W = b.offsetWidth + 12, H = b.offsetHeight + 12;
+  if (W < 20 || H < 20) return;
+  const o = sv('svg', {class: 'mo-ov', viewBox: `0 0 ${W} ${H}`, style: `left:-6px;top:-6px;width:${W}px;height:${H}px`}, b);
+  const h = sew(o, rr(3, 3, W - 6, H - 6, radius(b) + 3), {dur: 560, color: colorOf(b, '#E8C77A'), dash: 5, gap: 4, ns: .5, w: 1.4, ease: E.ioc});
+  b._mo = {o, h};
+}
+async function hoverOut(b) {
+  const m = b._mo; if (!m) return; b._mo = null;
+  await m.h.done; await unpick(m.h, 220); m.o.remove();
+}
+
+// ---------- 3 卡片：沿边缝一圈 ----------
+function stitchCard(card) {
+  if (!card) return;
+  card.querySelectorAll(':scope > .mo-ov').forEach(x => x.remove());
+  const W = card.offsetWidth, H = card.offsetHeight;
+  const o = sv('svg', {class: 'mo-ov', viewBox: `0 0 ${W} ${H}`, style: `left:0;top:0;width:${W}px;height:${H}px;z-index:3`}, card);
+  const col = colorOf(card, '#E8C77A');
+  const h = sew(o, rr(6, 6, W - 12, H - 12, Math.max(4, radius(card) - 4)), {dur: 1700, color: col, dash: 8, gap: 5, ns: 1.15, w: 2});
+  h.done.then(async () => {
+    card.animate([{boxShadow: `0 0 0 1px ${col},0 0 0 ${col}`}, {boxShadow: `0 0 0 1px ${col},0 0 34px -4px ${col}`, offset: .35}, {boxShadow: '0 0 0 0 transparent'}], {duration: 1100, easing: 'ease-out'});
+    await wait(1600);
+    o.animate([{opacity: 1}, {opacity: 0}], {duration: 600, fill: 'forwards'}).onfinish = () => o.remove();
+  });
+}
+
+// ---------- 4 同步进度：针的位置就是进度 ----------
+function setupProgress() {
+  const bar = q('#sync-p') && q('#sync-p').parentElement, box = q('#syncbar');
+  if (!bar || !box) return;
+  bar.classList.add('mo');
+  const s = sv('svg', {}, bar);
+  let W = 0, st = null, sts, th, nd, idx, cur, lastX, shown, vel, target, on = false, wasOn = false;
+  const y0 = 12, bh = 14, sy = y0 + bh / 2, per = 12, dash = 6;
+  const build = () => {
+    W = bar.clientWidth; s.setAttribute('viewBox', `0 0 ${W} 34`); s.innerHTML = '';
+    sv('rect', {x: 0, y: y0 + 2, width: W, height: bh, rx: 4, fill: '#000', opacity: .3}, s);
+    sv('rect', {x: 0, y: y0, width: W, height: bh, rx: 4, fill: 'url(#mo-weave)'}, s);
+    sv('path', {d: `M3 ${y0 + 2.2} H${W - 3} M3 ${y0 + bh - 2.2} H${W - 3}`, stroke: '#33416d', 'stroke-width': 1, 'stroke-dasharray': '3 3'}, s);
+    sts = sv('g', {}, s); th = sv('path', {fill: 'none', stroke: 'var(--dc,#3DDC97)', 'stroke-width': 1.2, 'stroke-linecap': 'round'}, s);
+    nd = needle(sv('g', {}, s), 1.15);
+    idx = -1; cur = null; lastX = 8;
+  };
+  const read = () => { const w = parseFloat(q('#sync-p').style.width); return isFinite(w) ? w : 0; };
+  run((t, dt) => {
+    on = box.classList.contains('on');
+    if (!on) { wasOn = false; return; }
+    if (!wasOn || bar.clientWidth !== W) { build(); shown = wasOn ? shown : 0; vel = 0; wasOn = true;
+      // 宽度变了就把已缝好的针脚直接补上
+      const x = 8 + (W - 16) * shown / 100; for (let j = 0; 8 + j * per < x; j++) { const a0 = 8 + j * per; cur = sv('line', {x1: a0, y1: sy, x2: Math.min(a0 + dash, x), y2: sy, stroke: 'var(--dc,#3DDC97)', 'stroke-width': 2, 'stroke-linecap': 'round'}, sts); idx = j; } }
+    const ind = bar.classList.contains('ind');
+    target = ind ? shown : read();
+    if (target < shown - 5) { build(); shown = 0; vel = 0; }
+    const a = (target - shown) * 0.00012 - vel * 0.022; vel += a * dt; shown += vel * dt;
+    if (Math.abs(target - shown) < .05 && Math.abs(vel) < .0005) { shown = target; vel = 0; }
+    const sx = 8 + (W - 16) * Math.min(100, Math.max(0, shown)) / 100;
+    const i = Math.floor((sx - 8) / per), ph = (sx - 8) - i * per;
+    if (i > idx) { if (cur) cur.setAttribute('x2', 8 + idx * per + dash); for (let j = idx + 1; j <= i; j++) { const a0 = 8 + j * per; cur = sv('line', {x1: a0, y1: sy, x2: a0, y2: sy, stroke: 'var(--dc,#3DDC97)', 'stroke-width': 2, 'stroke-linecap': 'round'}, sts); if (j < i) cur.setAttribute('x2', a0 + dash); } idx = i; }
+    const up = ph <= dash;
+    if (cur) { const e = 8 + i * per + Math.min(ph, dash); cur.setAttribute('x2', e); lastX = e; }
+    const depth = up ? 0 : Math.sin(Math.PI * (ph - dash) / (per - dash));
+    // 还在取歌单信息、或者网速卡住时：针停在半空轻轻晃
+    const idle = (ind || Math.abs(vel) < .0008) ? Math.sin(t / 260) * 1.6 : 0;
+    const tipY = y0 - 5 + depth * 13 + idle, ang = -12 + depth * 50;
+    nd.g.setAttribute('transform', `translate(${sx} ${tipY}) rotate(${ang})`);
+    const r = ang * Math.PI / 180, ex = sx - Math.cos(r) * nd.eye, ey = tipY - Math.sin(r) * nd.eye;
+    th.setAttribute('d', `M${lastX} ${sy} Q${(lastX + ex) / 2} ${Math.min(sy, ey) - 4} ${ex} ${ey}`);
+  });
+}
+
+// ---------- 5 开关：滚动的纽扣 ----------
+function buttonSwitch(get, set) {
+  const l = document.createElement('label'); l.className = 'sw mo-sw';
+  const inp = document.createElement('input'); inp.type = 'checkbox'; inp.checked = !!get();
+  const s = sv('svg', {viewBox: '0 0 58 30'});
+  l.append(inp, document.createElement('span'), s);
+  sv('rect', {x: 1, y: 5, width: 56, height: 20, rx: 10, fill: '#000', opacity: .3, transform: 'translate(0 1.5)'}, s);
+  sv('rect', {x: 1, y: 5, width: 56, height: 20, rx: 10, fill: 'url(#mo-weave)'}, s);
+  const trOn = sv('rect', {x: 1, y: 5, width: 56, height: 20, rx: 10, fill: 'url(#mo-weaveG)', opacity: 0}, s);
+  sv('rect', {x: 1.5, y: 5.5, width: 55, height: 19, rx: 9.5, fill: 'none', stroke: 'rgba(255,255,255,.1)'}, s);
+  const seam = sv('line', {x1: 12, y1: 15, x2: 12, y2: 15, stroke: '#E8C77A', 'stroke-width': 1.3, 'stroke-dasharray': '3 2.4', 'stroke-linecap': 'round'}, s);
+  const K = sv('g', {}, s);
+  sv('circle', {cx: 1, cy: 2, r: 10, fill: '#000', opacity: .35}, K);
+  const rot = sv('g', {}, K);
+  sv('circle', {r: 10, fill: 'url(#mo-btn)'}, rot);
+  sv('circle', {r: 7.6, fill: 'none', stroke: '#9c7b37', 'stroke-width': .8}, rot);
+  [[-2.5, -2.5], [2.5, -2.5], [-2.5, 2.5], [2.5, 2.5]].forEach(([x, y]) => sv('circle', {cx: x, cy: y, r: 1.2, fill: '#5d4518'}, rot));
+  const x1 = sv('line', {x1: -2.5, y1: -2.5, x2: -2.5, y2: -2.5, stroke: '#7a1f3c', 'stroke-width': 1.2, 'stroke-linecap': 'round'}, rot);
+  const x2 = sv('line', {x1: 2.5, y1: -2.5, x2: 2.5, y2: -2.5, stroke: '#7a1f3c', 'stroke-width': 1.2, 'stroke-linecap': 'round'}, rot);
+  const L = 12, R = 46;
+  let x = inp.checked ? R : L, v = 0, tg = x, sq = 1, gen = 0;
+  const cross = k => { const a = Math.min(1, k * 2), b = Math.max(0, k * 2 - 1);
+    x1.setAttribute('x2', -2.5 + 5 * a); x1.setAttribute('y2', -2.5 + 5 * a); x2.setAttribute('x2', 2.5 - 5 * b); x2.setAttribute('y2', -2.5 + 5 * b); };
+  cross(inp.checked ? 1 : 0);
+  const upd = (t, dt) => {
+    if (!l.isConnected && t > 0) return false;
+    const a = (tg - x) * 0.00042 - v * 0.036; v += a * dt; x += v * dt;
+    if (Math.abs(tg - x) < .02 && Math.abs(v) < .0005) { x = tg; v = 0; }
+    const k = (x - L) / (R - L);
+    K.setAttribute('transform', `translate(${x} 15) scale(${sq})`);
+    rot.setAttribute('transform', `rotate(${(x - L) / 10 * 57.3})`);
+    seam.setAttribute('x2', Math.max(L, x - 8)); seam.setAttribute('opacity', Math.min(1, k * 3));
+    trOn.setAttribute('opacity', k);
+  };
+  upd(0, 0);
+  // 等它挂到页面上再开始跑
+  requestAnimationFrame(() => run(upd));
+  inp.onchange = async () => {
+    set(inp.checked); const my = ++gen;
+    if (RM) { tg = x = inp.checked ? R : L; cross(inp.checked ? 1 : 0); return; }
+    if (inp.checked) {
+      cross(0); tg = R;
+      await wait(240); if (my !== gen) return;
+      await tween(260, k => cross(k), E.oc); if (my !== gen) return;
+      await tween(240, k => sq = 1 - .07 * Math.sin(Math.PI * k), E.ios);
+    } else {
+      await tween(140, k => cross(1 - k), E.ic); if (my !== gen) return;
+      tg = L;
+    }
+  };
+  return l;
+}
+
+// ---------- 6 提示：一块布缝上去 ----------
+let toastGen = 0;
+async function clothToast(msg, err) {
+  const t = q('#toast'); const my = ++toastGen;
+  clearTimeout(t._h);
+  t.getAnimations().forEach(a => a.cancel());
+  t.className = 'toast mo' + (err ? ' err' : '');
+  t.innerHTML = '';
+  const col = err ? '#FF8A96' : '#8fd3ff';
+  const ic = sv('svg', {class: 'ic', viewBox: '0 0 16 16'});
+  ic.innerHTML = err ? `<path d="M8 3v6.2M8 12.2v.6" stroke="${col}" stroke-width="2" stroke-linecap="round"/>` : `<path d="M3 8.5l3.2 3L13 4.5" fill="none" stroke="${col}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const sh = document.createElement('span'); sh.className = 'sh';
+  const tx = document.createElement('span'); tx.textContent = msg;
+  t.append(sh, ic, tx);
+  const B = 'translateX(-50%)';
+  t.animate([
+    {transform: `${B} translateY(-40px) rotate(-3deg)`, opacity: 0},
+    {transform: `${B} translateY(0) rotate(1deg) scaleY(.92) scaleX(1.03)`, opacity: 1, offset: .55, easing: 'cubic-bezier(.3,0,.6,1)'},
+    {transform: `${B} translateY(-3px) rotate(-.4deg) scaleY(1.02) scaleX(.99)`, offset: .78},
+    {transform: B, opacity: 1}], {duration: 560, easing: 'cubic-bezier(.5,0,.75,0)', fill: 'forwards'});
+  sh.animate([{opacity: 0, transform: 'scaleX(.5)'}, {opacity: 1, transform: 'scaleX(1.05)', offset: .6}, {opacity: 1, transform: 'none'}], {duration: 560, fill: 'forwards'});
+  await wait(500); if (my !== toastGen) return;
+  const W = t.offsetWidth, H = t.offsetHeight;
+  const o = sv('svg', {class: 'mo-ov', viewBox: `0 0 ${W} ${H}`, style: `left:0;top:0;width:${W}px;height:${H}px`}, t);
+  const h = sew(o, rr(4, 4, W - 8, H - 8, 7), {dur: Math.min(1400, 500 + W * 1.6), color: col, dash: 6, gap: 4, ns: .65, w: 1.3});
+  await h.done; await wait(err ? 2400 : 1500); if (my !== toastGen) return;
+  unpick(h, 240);
+  await wait(180); if (my !== toastGen) return;
+  t.animate([{transform: B, opacity: 1}, {transform: `${B} translateY(-12px) rotate(1.5deg)`, opacity: 0}], {duration: 360, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards'});
+}
+
+// ---------- 7 删除：剪断两头的线 ----------
+function scissors(parent, s = .8) {
+  const g = sv('g', {}, parent), inner = sv('g', {transform: `scale(${s})`}, g);
+  const mk = sgn => {
+    const b = sv('g', {}, inner);
+    sv('path', {d: `M-2 ${sgn * -1} L40 ${sgn * -3.2} Q44 ${sgn * -1} 40 ${sgn * 1.2} L-2 ${sgn * 2.4}Z`, fill: 'url(#mo-steel)', stroke: '#e8c77a', 'stroke-width': .7}, b);
+    sv('path', {d: `M0 0 L-7 ${sgn * 6}`, stroke: '#e8c77a', 'stroke-width': 3.4, 'stroke-linecap': 'round'}, b);
+    sv('ellipse', {cx: -13, cy: sgn * 10.5, rx: 7.5, ry: 5.8, fill: 'none', stroke: '#e8c77a', 'stroke-width': 4.4}, b);
+    sv('ellipse', {cx: -13, cy: sgn * 10.5, rx: 7.5, ry: 5.8, fill: 'none', stroke: '#4f9ae0', 'stroke-width': 2.2}, b);
+    return b;
+  };
+  const a = mk(1), b = mk(-1);
+  sv('circle', {r: 2.6, fill: 'url(#mo-gem)', stroke: '#e8c77a', 'stroke-width': .9}, inner);
+  return {g, open: k => { a.setAttribute('transform', `rotate(${-k})`); b.setAttribute('transform', `rotate(${k})`); }};
+}
+function knot(parent, x, y) {
+  const g = sv('g', {transform: `translate(${x} ${y})`}, parent);
+  sv('path', {d: 'M-3.5 -3.5 L3.5 3.5 M3.5 -3.5 L-3.5 3.5', stroke: '#E8C77A', 'stroke-width': 1.6, 'stroke-linecap': 'round'}, g);
+  sv('circle', {r: 1.2, fill: '#fff3d6'}, g);
+  return g;
+}
+function fallBits(x, y) {
+  const bits = [-1, 1].map(() => sv('path', {fill: 'none', stroke: '#E8C77A', 'stroke-width': 1.4, 'stroke-linecap': 'round'}, layer));
+  tween(650, k => bits.forEach((b, i) => {
+    const sd = i ? 1 : -1, dx = sd * (6 + 16 * k), dy = 60 * k * k - 10 * k, c = sd * 6 * (1 + k);
+    b.setAttribute('d', `M${x + dx} ${y + dy} q${c} -3 ${c * .4} ${6 + 4 * k}`); b.setAttribute('opacity', 1 - k);
+  }), E.lin).then(() => bits.forEach(b => b.remove()));
+}
+const collapse = row => row.animate([{height: row.offsetHeight + 'px', marginTop: getComputedStyle(row).marginTop, paddingTop: getComputedStyle(row).paddingTop, paddingBottom: getComputedStyle(row).paddingBottom},
+  {height: '0px', marginTop: '0px', paddingTop: '0px', paddingBottom: '0px'}], {duration: 320, easing: 'cubic-bezier(.3,.7,.3,1)', fill: 'forwards'}).finished;
+// 带剪刀的完整版：先剪右边、这一行绕左边荡下来，再剪左边、掉下去
+async function cutRow(row) {
+  if (!row || !row.isConnected) return;
+  const r = row.getBoundingClientRect(), ky = r.top + r.height / 2, xl = r.left - 5, xr = r.right + 5;
+  const g = sv('g', {}, layer);
+  const kL = knot(g, xl, ky), kR = knot(g, xr, ky);
+  const sc = scissors(g); sc.g.setAttribute('transform', 'translate(-200 -200)');
+  const at = (x, y, op, ang) => { sc.g.setAttribute('transform', `translate(${x} ${y}) rotate(${ang})`); sc.open(op); };
+  row.style.transformOrigin = '6px 50%'; row.style.pointerEvents = 'none';
+  await wait(120);
+  await tween(340, k => at(lerp(xr + 60, xr - 13, k), lerp(ky - 34, ky, k), 22, 180), E.oc);
+  await tween(90, k => at(xr - 13, ky, lerp(22, 0, k), 180), E.ic);
+  kR.remove(); fallBits(xr, ky);
+  let ang = 0, om = 0;
+  const swing = run((t, dt) => { om += ((6 - ang) * .0004 - om * .011) * dt; ang += om * dt; row.style.transform = `rotate(${ang}deg)`; });
+  await tween(130, k => at(xr - 13, ky, lerp(0, 22, k), 180), E.oc);
+  await tween(Math.min(420, 180 + r.width * .5), k => at(lerp(xr - 13, xl + 17, k), lerp(ky, ky - 5, k), 22, lerp(180, 200, k)), E.ioc);
+  await tween(90, k => at(xl + 17, ky - 5, lerp(22, 0, k), 200), E.ic);
+  kL.remove(); fallBits(xl, ky); tasks.delete(swing);
+  const a0 = ang;
+  tween(220, k => at(lerp(xl + 17, xl - 60, k), lerp(ky - 5, ky - 40, k), lerp(0, 22, k), 200), E.ic).then(() => g.remove());
+  await tween(480, k => { row.style.transform = `translateY(${110 * k * k}px) translateX(${10 * k}px) rotate(${a0 + 26 * k}deg)`; row.style.opacity = 1 - k * k; }, E.lin);
+  row.style.visibility = 'hidden';
+  await collapse(row);
+}
+// 很多行一起删：剪掉第一行，其余的跟着一节节掉下去
+async function cutRows(rows) {
+  rows = rows.filter(r => r && r.isConnected);
+  if (!rows.length) return;
+  const [first, ...rest] = rows;
+  const p = cutRow(first);
+  await wait(500);
+  await Promise.all(rest.slice(0, 40).map(async (row, i) => {
+    await wait(i * 45);
+    row.style.transformOrigin = '6px 50%';
+    await tween(420, k => { row.style.transform = `translateY(${90 * k * k}px) rotate(${18 * k}deg)`; row.style.opacity = 1 - k; }, E.lin);
+    row.style.visibility = 'hidden'; await collapse(row);
+  }));
+  await p;
+}
+
+// ---------- 8 换歌：剪开，再缝上 ----------
+function setupSongCut() {
+  const v = q('#np-v'), np = q('#np');
+  if (!v || !np) return;
+  let prev = v.textContent, busy = false;
+  new MutationObserver(() => {
+    const now = v.textContent;
+    if (now === prev) return;
+    const old = prev; prev = now;
+    if (RM || busy || !old || old === '—' || !now || now === '—') return;
+    busy = true;
+    const nr = np.getBoundingClientRect(), vr = v.getBoundingClientRect();
+    const o = document.createElement('div'); o.className = 'mo-old';
+    const h = Math.ceil(old.length / 2), l = document.createElement('span'), r = document.createElement('span');
+    l.className = 'l'; r.className = 'r'; l.textContent = old.slice(0, h); r.textContent = old.slice(h);
+    o.append(l, r); o.style.left = (vr.left - nr.left) + 'px'; o.style.top = (vr.top - nr.top) + 'px';
+    o.style.maxWidth = vr.width + 'px';
+    np.append(o);
+    const sc = document.createElement('div'); sc.className = 'mo-sc';
+    sc.innerHTML = '<svg viewBox="0 0 44 32"><g class="a"><path d="M16 16 L43 13" stroke="#e8ecf4" stroke-width="2.6" stroke-linecap="round"/><circle cx="8" cy="9.5" r="5" fill="none" stroke="var(--accent)" stroke-width="2.2"/></g><g class="b"><path d="M16 16 L43 19" stroke="#c9ced8" stroke-width="2.6" stroke-linecap="round"/><circle cx="8" cy="22.5" r="5" fill="none" stroke="var(--accent)" stroke-width="2.2"/></g></svg>';
+    sc.style.left = (vr.left - nr.left - 30) + 'px'; sc.style.top = (vr.top - nr.top + vr.height / 2) + 'px';
+    sc.style.setProperty('--w', (Math.min(vr.width, o.offsetWidth) + 40) + 'px');
+    np.append(sc);
+    v.style.visibility = 'hidden';
+    requestAnimationFrame(() => o.classList.add('cut'));
+    setTimeout(() => {
+      v.style.visibility = ''; v.classList.remove('mo-in'); void v.offsetWidth; v.classList.add('mo-in');
+    }, 760);
+    setTimeout(() => { o.remove(); sc.remove(); busy = false; }, 1000);
+  }).observe(v, {childList: true, characterData: true, subtree: true});
+}
+
+// ---------- 接到软件上 ----------
+if (!RM) {
+  document.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    const b = e.target.closest('.btn');
+    if (b && !b.disabled) press(b, e);
+  }, true);
+  document.addEventListener('pointerover', e => {
+    const b = e.target.closest('.btn.fill');
+    if (b && !b.disabled && !(e.relatedTarget && b.contains(e.relatedTarget)) && getComputedStyle(b).opacity > .5) hoverIn(b);
+  });
+  document.addEventListener('pointerout', e => {
+    const b = e.target.closest('.btn.fill');
+    if (b && !(e.relatedTarget && b.contains(e.relatedTarget))) hoverOut(b);
+  });
+  window.stitch = stitchCard;
+  window.toast = clothToast;
+  window.swCtl = buttonSwitch;
+  // 原来按钮上方飞过的小剪刀只留给“停止”；其他按钮已经有扎针了
+  const origSnipAt = window.snipAt;
+  window.snipAt = (ev, color) => { const b = ev && ev.currentTarget; if (b && /stopMusic/.test(b.getAttribute('onclick') || '')) origSnipAt(ev, color); };
+  // 删歌单 / 删选中的歌：先确认，再剪线，再真的删
+  window.delPl = async p => {
+    if (!confirm(t('confirm_delete', {x: p.name}))) return;
+    await cutRow(document.querySelector(`#pl-list .row[data-pid="${CSS.escape(p.id)}"]`));
+    await api('pl_delete', {id: p.id}); await loadLib(); renderDrawer(); loadMoments();
+  };
+  window.removeSel = async () => {
+    if (!confirm(t('confirm_remove_n', {n: sel.size}))) return;
+    await cutRows([...sel].map(id => document.querySelector(`#lib-list .row[data-sid="${CSS.escape(id)}"]`)));
+    await api('lib_remove_song', {ids: [...sel]}); sel.clear(); await loadLib(); renderDrawer(); loadMoments();
+  };
+  setupProgress();
+  setupSongCut();
+}
+window.__mo = {cutRow, stitchCard, clothToast, buttonSwitch, hoverIn, hoverOut};
+}
