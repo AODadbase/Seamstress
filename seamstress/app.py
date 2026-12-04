@@ -30,7 +30,7 @@ from .riot import Watcher
 log = logging.getLogger("seamstress")
 
 APP_NAME = "Seamstress"
-APP_VERSION = "1.0.27"
+APP_VERSION = "1.0.28"
 PORT = 47231          # 固定端口：用来防止重复打开，也让 Pengu 插件能检测到程序是否在运行
 
 GROUPS = [   # 组名是界面翻译用的 key
@@ -88,9 +88,21 @@ class App:
         self.director = Director(self.cfg, self.engine)
         self.engine.resume_target = self.director.resume_moment
         self.postgame = postgame_mod.PostGame(self.cfg, os.path.join(config_mod.app_dir(), "hall_of_fame.json"))
+        from .livestats import LiveStats, LiveSampler
+        from .overlay import Overlay
+        self.live = LiveStats()
+        self.overlay = Overlay(self)
+
+        def on_loaded(b):
+            self.director.on_loaded(b)
+            try:
+                self.overlay.set_game(b)
+            except Exception:
+                log.exception("对局小窗出错")
         self.watcher = Watcher(self.cfg, self.director.on_phase, self.director.on_moment,
-                               lambda d: self.status.update(d), self.director.on_loaded,
+                               lambda d: self.status.update(d), on_loaded,
                                on_postgame=self.postgame.handle)
+        self.sampler = LiveSampler(self.live, lambda: self.watcher.loaded)
         from .riot import LcuClient
         self.party = party_mod.PartySync(self.cfg, self.lib, self.engine, self.director,
                                          lambda: LcuClient(self.cfg.general["league_path"]), APP_VERSION)
@@ -276,6 +288,13 @@ class App:
             h = postgame_mod.target_hook(self.cfg.general)
             ok, err = self.postgame.send_test(str(a.get("url") or (h or {}).get("url") or ""))
             return {"ok": ok, "error": err}
+        if name == "live":
+            g = self.cfg.general
+            return {**self.live.to_json(), "opacity": float(g.get("overlay_opacity", 0.85) or 0.85),
+                    "clickthrough": bool(g.get("overlay_clickthrough")), "in_game": bool(self.watcher.loaded),
+                    "lang": g.get("language") or "zh"}
+        if name == "overlay_preview":
+            return self.overlay.preview()
         if name == "discord_toggle":
             config_mod.save_settings(self.cfg, {"discord_report": bool(a.get("on"))}, None)
             return self._settings_json()
@@ -425,6 +444,12 @@ class App:
         if name == "settings_save":
             old_player = players.current(self.cfg.general)
             config_mod.save_settings(self.cfg, a.get("general"), a.get("moments"))
+            try:
+                if self.overlay.in_game:
+                    (self.overlay.show if self.cfg.general.get("overlay", True) else self.overlay.hide)()
+                self.overlay.apply_clickthrough()
+            except Exception:
+                log.debug("更新对局小窗失败", exc_info=True)
             new_player = players.current(self.cfg.general)
             if new_player != old_player:
                 self._set_backend_player(new_player)
@@ -704,6 +729,8 @@ class App:
             pass
         self.watcher.restore_game_music()
         self.watcher.stop()
+        self.sampler.stop()
+        self.overlay.hide()
 
     def _app_browser(self):
         """找一个支持 --app 独立窗口模式的浏览器（Edge 在 Windows 10/11 上自带）。"""
@@ -750,6 +777,7 @@ class App:
         self.engine.start()
         self.director.start()
         self.watcher.start()
+        self.sampler.start()
         self.party.start()
         threading.Thread(target=self._background_sync, daemon=True).start()
         server = self.make_server()

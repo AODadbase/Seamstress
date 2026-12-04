@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Seamstress Live</title>
+<style>
+:root{--gold:#E8C77A;--sans:"PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:transparent;overflow:hidden;height:100%;user-select:none;cursor:move}
+body{font-family:var(--sans);color:#F3ECDD;padding:6px}
+.card{height:100%;border-radius:14px;padding:10px 14px 9px;position:relative;overflow:hidden;
+  background:linear-gradient(160deg,rgba(20,28,64,var(--a)),rgba(8,12,30,var(--a)));
+  border:1px solid rgba(232,199,122,.35);box-shadow:0 6px 22px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,230,168,.12)}
+.card::before{content:"";position:absolute;inset:0 0 auto 0;height:2px;background:linear-gradient(90deg,transparent,#E8C77A,#FF9AC1,#9FB8FF,transparent)}
+.top{display:flex;align-items:center;gap:8px;font-size:10.5px;letter-spacing:.18em;color:#B9C2DE}
+.top b{font-family:"Cinzel","Times New Roman",serif;color:var(--gold);letter-spacing:.22em;font-size:11px}
+.top .tm{margin-left:auto;font-variant-numeric:tabular-nums;letter-spacing:.05em;color:#fff;font-size:12px}
+.top .tag{font-size:9.5px;letter-spacing:.05em;padding:1px 6px;border-radius:6px;background:rgba(232,199,122,.2);color:#FFE6A8}
+.dead .top .tm{color:#FF8A8A}
+.big{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.st{display:flex;align-items:center;gap:9px;padding:6px 8px;border-radius:10px;background:rgba(255,255,255,.05)}
+.gi{width:24px;height:24px;flex:none;-webkit-mask:var(--m) center/contain no-repeat;mask:var(--m) center/contain no-repeat;
+  background:linear-gradient(160deg,#fff,var(--gc) 65%)}
+.st .v{font-size:20px;font-weight:700;line-height:1.05;font-variant-numeric:tabular-nums;text-shadow:0 1px 6px rgba(0,0,0,.6)}
+.st .k{font-size:10px;color:#9AA6CC;letter-spacing:.06em}
+.st.tk .v{color:#FFC4A8}.st.hl .v{color:#9CF2C2}
+.row{display:flex;gap:12px;margin-top:8px;font-size:12px;color:#C9D2EE;font-variant-numeric:tabular-nums}
+.row b{color:#fff;font-weight:600}
+.row .note{margin-left:auto;font-size:9.5px;color:#6F7AA0;align-self:center}
+.hp{position:absolute;left:0;bottom:0;height:2px;background:linear-gradient(90deg,#3DDC97,#9CF2C2);transition:width .2s}
+</style>
+</head>
+<body>
+<div class="card" id="card">
+  <div class="top"><b>SEAMSTRESS</b><span class="tag" id="tag" style="display:none"></span><span class="tm" id="tm">0:00</span></div>
+  <div class="big">
+    <div class="st tk"><i class="gi" id="i-tk"></i><div><div class="v" id="tk">0</div><div class="k" id="tk-k"></div></div></div>
+    <div class="st hl"><i class="gi" id="i-hl"></i><div><div class="v" id="hl">0</div><div class="k" id="hl-k"></div></div></div>
+  </div>
+  <div class="row"><span><b id="kda">0/0/0</b></span><span id="kp"></span><span id="cs"></span><span class="note" id="note"></span></div>
+  <div class="hp" id="hp"></div>
+</div>
+<script src="hof_icons.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+const T = {
+  zh: {taken: '承伤', healed: '治疗', pm: '/分', kp: '参团', cs: '补刀', note: '估算·不含护盾', preview: '预览', dead: '阵亡'},
+  en: {taken: 'Taken', healed: 'Healed', pm: '/min', kp: 'KP', cs: 'CS', note: 'Estimate · no shields', preview: 'Preview', dead: 'Dead'},
+};
+function icon(el, id, c) {
+  const b = (typeof HOF_ICONS !== 'undefined') && HOF_ICONS[id];
+  if (b) el.style.setProperty('--m', `url("data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">' + b + '</svg>')}")`);
+  el.style.setProperty('--gc', c);
+}
+icon($('#i-tk'), '_taken', '#FF9F7A'); icon($('#i-hl'), '_heal', '#5BE39B');
+const k = n => n >= 10000 ? (n / 1000).toFixed(1) + 'k' : n.toLocaleString();
+const SAMPLE = {active: true, taken: 18420, healed: 6230, taken_pm: 920, healed_pm: 311, hp: 1450, max_hp: 2100, k: 7, d: 2, a: 11, cs: 64, kp: 72, time: 1203};
+async function tick() {
+  let j;
+  try {
+    const r = await fetch('/api/live', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
+    j = (await r.json()).data;
+  } catch (e) { return; }
+  const L = T[(j.lang || 'zh').startsWith('zh') ? 'zh' : 'en'];
+  const demo = !j.in_game && !j.active;
+  const d = demo ? {...SAMPLE, lang: j.lang, opacity: j.opacity} : j;
+  document.documentElement.style.setProperty('--a', Math.max(.3, Math.min(1, d.opacity || .85)));
+  document.body.style.cursor = j.clickthrough ? 'default' : 'move';
+  $('#tag').style.display = demo || d.dead ? '' : 'none';
+  $('#tag').textContent = demo ? L.preview : L.dead;
+  $('#card').classList.toggle('dead', !!d.dead);
+  $('#tm').textContent = `${Math.floor(d.time / 60)}:${String(d.time % 60).padStart(2, '0')}`;
+  $('#tk').textContent = k(d.taken); $('#hl').textContent = k(d.healed);
+  $('#tk-k').textContent = `${L.taken} · ${d.taken_pm}${L.pm}`; $('#hl-k').textContent = `${L.healed} · ${d.healed_pm}${L.pm}`;
+  $('#kda').textContent = `${d.k}/${d.d}/${d.a}`; $('#kp').textContent = `${L.kp} ${d.kp}%`; $('#cs').textContent = `${L.cs} ${d.cs}`;
+  $('#note').textContent = L.note;
+  $('#hp').style.width = (d.max_hp ? d.hp / d.max_hp * 100 : 0) + '%';
+}
+tick(); setInterval(tick, 500);
+</script>
+</body>
+</html>

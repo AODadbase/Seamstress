@@ -731,3 +731,20 @@ const I18N_135 = {
 };
 I18N_135.es = I18N_135.ja = I18N_135.ko = I18N_135.en;
 for (const k in I18N_135) Object.assign(I18N[k], I18N_135[k]);
+
+const I18N_136 = {
+  zh: {sec_report: '战报 / 小窗', secsub_report: '对局中的透明小窗，赛后战报发到 Discord',
+    ov_on: '对局中显示透明小窗', ov_on_d: '进入对局后自动出现，实时估算你自己的承伤和治疗，还有 KDA、参团率、补刀。官方接口在对局中不提供伤害数据，所以小窗不显示输出，精确的三项数据看赛后战报。',
+    ov_click: '鼠标穿透', ov_click_d: '打开后点到小窗上的操作会直接给游戏，小窗就拖不动了；想挪位置时先关掉。',
+    ov_opacity: '小窗不透明度', ov_opacity_d: '越往左越透明。',
+    ov_pos: '调整位置', ov_pos_d: '先显示 20 秒小窗，用鼠标拖到想要的位置，会自动记住。Windows 上游戏要设成“无边框”或“窗口”模式，小窗才能盖在游戏上面。',
+    ov_preview: '显示小窗', ov_preview_ok: '小窗已显示 20 秒，拖到合适的位置就行', ov_preview_bad: '小窗打不开（需要 Seamstress 自己的窗口，不支持浏览器模式）'},
+  en: {sec_report: 'Report / Overlay', secsub_report: 'In-game overlay and post-game reports to Discord',
+    ov_on: 'Show the overlay in game', ov_on_d: "Appears when the game starts with live estimates of your damage taken and healing, plus KDA, kill participation and CS. Riot's in-game API has no damage numbers, so the overlay can't show damage dealt; the post-game report has the exact numbers.",
+    ov_click: 'Click-through', ov_click_d: 'Clicks on the overlay go to the game, and the overlay can no longer be dragged. Turn this off to move it.',
+    ov_opacity: 'Overlay opacity', ov_opacity_d: 'Further left is more transparent.',
+    ov_pos: 'Position', ov_pos_d: 'Shows the overlay for 20 seconds so you can drag it into place; the position is remembered. On Windows the game must use Borderless or Windowed mode for the overlay to appear on top.',
+    ov_preview: 'Show overlay', ov_preview_ok: 'Overlay shown for 20 seconds. Drag it where you want it.', ov_preview_bad: "Couldn't open the overlay (needs Seamstress's own window, not browser mode)"},
+};
+I18N_136.es = I18N_136.ja = I18N_136.ko = I18N_136.en;
+for (const k in I18N_136) Object.assign(I18N[k], I18N_136[k]);

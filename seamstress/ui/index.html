@@ -1996,6 +1996,14 @@ function renderSettings() {
     step('3', t('relay_s3'), t('relay_s3_d'), tok, go).querySelector('.gb').append(msg);
     step('4', t('relay_s4'), t('relay_s4_d'));
   } else if (curSec === 'report') {
+    // ---- 对局中的透明小窗 ----
+    row(t('ov_on'), sw('overlay'), t('ov_on_d'));
+    row(t('ov_click'), sw('overlay_clickthrough'), t('ov_click_d'));
+    row(t('ov_opacity'), rngCtl(g.overlay_opacity ?? .85, v => g.overlay_opacity = Math.max(.3, v)), t('ov_opacity_d'));
+    const pv = el('button', 'btn', t('ov_preview'));
+    pv.onclick = async () => { const ok = await api('overlay_preview').catch(() => false); toast(t(ok ? 'ov_preview_ok' : 'ov_preview_bad'), !ok); };
+    row(t('ov_pos'), pv, t('ov_pos_d'));
+    card();
     row(t('dc_report'), sw('discord_report'), t('dc_report_d'));
     row(t('dc_enemy'), sw('discord_enemy'), t('dc_enemy_d'));
     // ---- 多个 Discord 频道 ----

@@ -69,6 +69,12 @@ DEFAULT_GENERAL = {
     "discord_webhook": "",        # 旧版：只有一个 Webhook（会自动迁移到 discord_hooks）
     "discord_hooks": [],          # 多个 Discord 频道：[{"name": "开黑群", "url": "https://discord.com/api/webhooks/..."}]
     "discord_target": "",         # 战报发到哪一个（名字）；空 = 第一个
+    # ---- 对局中的透明小窗 ----
+    "overlay": True,              # 对局中显示透明小窗（实时估算自己的承伤 / 治疗）
+    "overlay_clickthrough": False,  # 鼠标穿透：点到小窗上的操作直接给游戏（打开后要在设置里关掉才能再拖动）
+    "overlay_opacity": 0.85,      # 小窗不透明度 0.3~1
+    "overlay_x": None,
+    "overlay_y": None,
     "discord_enemy": True,        # 战报里也列出对面的数据
 }
 
@@ -77,7 +83,8 @@ SETTINGS_GENERAL_KEYS = ("fade_out_ms", "fade_in_ms", "music_volume", "min_play_
                          "phase_cut_max_wait", "beat_sync", "mute_game_music", "player", "player_confirmed",
                          "auto_update", "league_path", "language", "music_fade", "rules_v", "debug_mode",
                          "party_sync", "party_relay", "netease_bg", "stream_only",
-                         "discord_report", "discord_webhook", "discord_enemy", "discord_hooks", "discord_target")
+                         "discord_report", "discord_webhook", "discord_enemy", "discord_hooks", "discord_target",
+                         "overlay", "overlay_clickthrough", "overlay_opacity", "overlay_x", "overlay_y")
 SETTINGS_MOMENT_KEYS = ("enabled", "team", "game_volume", "cooldown")
 
 DEFAULT_MOMENT = {
