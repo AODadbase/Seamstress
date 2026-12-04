@@ -320,6 +320,35 @@ ACHIEVEMENTS = [
     ("hidden_30", "🗝️", "称号收藏家", "Title Collector", "hidden_titles", 30, False, "触发 30 种不同的隐藏称号", "Earn 30 different hidden titles"),
 ]
 
+# 隐藏称号分类（未解锁时只显示分类和稀有度）
+CATEGORY = {'penta': 'kill', 'double_penta': 'kill', 'so_close': 'kill', 'godlike': 'kill', 'legendary': 'kill', 'kills_25': 'kill', 'lone_wolf': 'kill', 'kill_stealer': 'kill', 'bully': 'kill', 'nemesis': 'kill', 'first_blood': 'kill', 'fb_victim': 'kill', 'early_multi': 'kill', 'ace_finisher': 'kill', 'deathless': 'life', 'immortal': 'life', 'saint': 'life', 'pacifist': 'life', 'respawn': 'life', 'kda_monster': 'life', 'grey_screen': 'life', 'long_life': 'life', 'steady': 'life', 'iron_head': 'life', 'minion_food': 'life', 'monster_snack': 'life', 'never_give_up': 'life', 'one_man': 'dmg', 'tragic': 'dmg', 'lone_hero': 'dmg', 'dmg_50k': 'dmg', 'dmg_100k': 'dmg', 'true_dmg': 'dmg', 'pure_magic': 'dmg', 'pure_physical': 'dmg', 'one_shot': 'dmg', 'carried': 'dmg', 'tourist': 'dmg', 'value': 'dmg', 'gold_sink': 'dmg', 'glass_cannon': 'dmg', 'objective': 'dmg', 'wall': 'tank', 'sponge': 'tank', 'tumbler': 'tank', 'paper': 'tank', 'fountain': 'tank', 'vampire': 'tank', 'bubble': 'tank', 'time_stop': 'cc', 'tycoon': 'farm', 'broke': 'farm', 'cs_300': 'farm', 'cs_10': 'farm', 'jungle_thief': 'farm', 'vegan': 'farm', 'speed_18': 'farm', 'level_gap': 'farm', 'ward_40': 'vision', 'ward_hunter': 'vision', 'vision_100': 'vision', 'blind': 'vision', 'tower_10k': 'obj', 'tower_4': 'obj', 'inhib_2': 'obj', 'baron_slayer': 'obj', 'baron_thief': 'obj', 'dragon_thief': 'obj', 'elder': 'obj', 'keyboard': 'skill', 'ult_40': 'skill', 'no_ult': 'skill', 'flash_25': 'skill', 'lucky_7': 'fun', 'ocd': 'fun', 'zero': 'fun', 'everywhere': 'fun', 'invisible': 'fun', 'blitz': 'flow', 'marathon': 'flow', 'comeback_mvp': 'flow', 'no_surrender': 'flow'}
+CATEGORY_NAMES = {
+    "kill": ("击杀", "Kills"), "life": ("生存", "Survival"), "dmg": ("伤害", "Damage"), "tank": ("坦度 / 治疗", "Tank / Heal"),
+    "cc": ("控制", "Control"), "farm": ("发育", "Economy"), "vision": ("视野", "Vision"), "obj": ("推塔 / 目标", "Objectives"),
+    "skill": ("技能", "Abilities"), "fun": ("趣味", "Just for fun"), "flow": ("对局走势", "Game flow"),
+}
+
+# 稀有度：rare 稀有 / epic 史诗 / legendary 传说（没列出的都是 rare）
+LEGENDARY = {"penta", "double_penta", "legendary", "immortal", "saint", "kills_25", "dmg_100k", "baron_thief", "comeback_mvp",
+             "wall", "one_shot", "lucky_7", "time_stop", "speed_18", "vision_100", "inhib_2",
+             "comeback", "five_stack", "dmg_sweep", "penta_escort"}
+EPIC = {"godlike", "lone_wolf", "kill_stealer", "bully", "early_multi", "ace_finisher", "deathless", "kda_monster", "long_life",
+        "steady", "monster_snack", "one_man", "lone_hero", "true_dmg", "objective", "tumbler",
+        "tycoon", "broke", "cs_10", "jungle_thief", "ward_hunter",
+        "tower_4", "dragon_thief", "elder", "zero", "no_surrender",
+        "pure_physical",
+        "thrown", "stomp", "ace_squad", "iron_squad", "heist", "twin_stars", "party_speedrun"}
+
+
+# 同一类的高阶称号会盖掉低阶的（例如拿了“神仙下凡”就不再同时显示“不死之身”）
+SUPERSEDES = {"double_penta": "penta", "immortal": "deathless", "legendary": "godlike", "dmg_100k": "dmg_50k",
+              "wall": "sponge", "saint": "pacifist", "lucky_7": "ocd", "tragic": "lone_hero"}
+
+
+def rarity(tid: str) -> str:
+    return "legendary" if tid in LEGENDARY else "epic" if tid in EPIC else "rare"
+
+
 TITLE_BY_ID = {t[0]: t for t in TITLES}
 HIDDEN_BY_ID = {t[0]: t for t in HIDDEN}
 PARTY_BY_ID = {t[0]: t for t in PARTY}

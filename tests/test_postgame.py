@@ -109,7 +109,7 @@ def test_timeline_and_party_titles(tmp_path):
     assert {p["name"] for p in hof["players"]} == {"me", "sona", "jinx"}
     payload = postgame.discord_payload(rep, "zh")
     txt = json.dumps(payload, ensure_ascii=False)
-    assert "大翻盘" in txt and "名人堂首次解锁" in txt
+    assert "大翻盘" in txt and "首次解锁" in txt
 
 
 def test_all_title_conditions_run():
@@ -128,14 +128,18 @@ def test_discord_payload_limits():
     postgame.assign_titles(rep)
     rep.players[0].unlocked = ["games_100", "champ_pentas@Gwen"]
     for lang in ("zh", "en", "ja"):
-        p = postgame.discord_payload(rep, lang)
-        e = p["embeds"][0]
-        assert len(e["fields"]) <= 25
-        assert all(len(f["value"]) <= 1024 and len(f["name"]) <= 256 for f in e["fields"])
-        assert len(json.dumps(e, ensure_ascii=False)) < 6000
-    zh = postgame.discord_payload(rep, "zh", show_enemy=False)["embeds"][0]
-    assert "胜利" in zh["title"] and "极地大乱斗" in zh["title"]
-    assert len(zh["fields"]) == 6                       # 5 人 + 成就
+        es = postgame.discord_payload(rep, lang, hof_found=27)["embeds"]
+        assert len(es) <= 10
+        total = sum(len(e.get("title", "")) + len(e.get("description", "")) + len(e.get("footer", {}).get("text", ""))
+                    + sum(len(f["name"]) + len(f["value"]) for f in e.get("fields", [])) for e in es)
+        assert total < 6000
+        assert all(len(e.get("description", "")) <= 4096 for e in es)
+    zh = postgame.discord_payload(rep, "zh", show_enemy=False, hof_found=27)["embeds"]
+    assert "胜利" in zh[0]["title"] and "极地大乱斗" in zh[0]["title"]
+    assert zh[0]["thumbnail"]["url"].endswith("/99.png")
+    assert "27/100" in zh[-1]["footer"]["text"]
+    assert len(zh) == 3                                   # 总览 + 我方 + 高光（成就），没有对面
+    assert "五杀传说" in zh[1]["description"]
 
 
 def test_webhook_validation_and_sample():
@@ -145,7 +149,7 @@ def test_webhook_validation_and_sample():
     assert not ok and err == "bad_url"
     rep = postgame.sample_report()
     assert len({p.title for p in rep.mine}) == 5
-    assert postgame.discord_payload(rep)["embeds"][0]["description"]
+    assert "测试" in postgame.discord_payload(rep)["embeds"][0]["description"]
 
 
 def test_incomplete_data():

@@ -9,6 +9,7 @@ import collections
 import json
 import logging
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -520,6 +521,41 @@ class App:
         raise KeyError(name)
 
     # ---------- 本地网页服务器 ----------
+    def champion_icon(self, cid: int) -> bytes | None:
+        """英雄头像：先看本地缓存，再向英雄联盟客户端要，最后从 CommunityDragon 下载。"""
+        d = os.path.join(config_mod.app_dir(), "cache", "champ")
+        path = os.path.join(d, f"{cid}.png")
+        try:
+            with open(path, "rb") as f:
+                return f.read()
+        except OSError:
+            pass
+        data = None
+        try:
+            lcu = self.watcher.lcu
+            if lcu.base or lcu.connect():
+                r = lcu.s.get(f"{lcu.base}/lol-game-data/assets/v1/champion-icons/{cid}.png", timeout=3)
+                if r.ok and r.content[:4] == b"\x89PNG":
+                    data = r.content
+        except Exception:
+            pass
+        if data is None:
+            try:
+                import requests
+                r = requests.get(postgame_mod.ICON_URL.format(cid), timeout=5)
+                if r.ok and r.content[:4] == b"\x89PNG":
+                    data = r.content
+            except Exception:
+                pass
+        if data:
+            try:
+                os.makedirs(d, exist_ok=True)
+                with open(path, "wb") as f:
+                    f.write(data)
+            except OSError:
+                pass
+        return data
+
     def make_server(self) -> ThreadingHTTPServer:
         app = self
 
@@ -543,6 +579,12 @@ class App:
                     self.end_headers()
                     self.wfile.write(json.dumps({"app": APP_NAME}).encode())
                     return
+                m = re.match(r"^/champ/(\d{1,5})\.png$", self.path.split("?")[0])
+                if m:
+                    data = app.champion_icon(int(m.group(1)))
+                    if data:
+                        return self._send(200, data, "image/png")
+                    return self._send(404, b"", "text/plain")
                 rel = self.path.split("?")[0].lstrip("/") or "index.html"
                 root = ui_dir()
                 full = os.path.normpath(os.path.join(root, rel))
