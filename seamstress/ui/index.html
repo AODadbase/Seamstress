@@ -54,6 +54,25 @@ header::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;
   border:1px solid var(--line);background:rgba(255,255,255,.03);color:var(--muted);transition:.3s}
 .dot{width:7px;height:7px;border-radius:50%;background:#3a4356}
 .chip.on{color:var(--text);border-color:rgba(61,220,151,.35);background:rgba(61,220,151,.07)}
+.chip.dc{cursor:pointer;font:inherit;font-size:12px}
+.chip.dc.on{color:#C9D0FF;border-color:rgba(88,101,242,.55);background:rgba(88,101,242,.16)}
+.chip.dc.on .dot{background:#7B86FF;box-shadow:0 0 8px #7B86FF}
+.dcwrap{position:relative}
+.dcpop{display:none;position:absolute;top:calc(100% + 8px);left:0;z-index:60;min-width:230px;padding:6px;border-radius:12px;
+  background:#121a3d;border:1px solid rgba(255,255,255,.12);box-shadow:0 18px 40px rgba(0,0,0,.5)}
+.dcpop.on{display:block}
+.dcpop .h{font-size:11px;color:var(--muted);padding:6px 10px 4px;letter-spacing:.08em}
+.dcpop button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:8px 10px;border-radius:8px;font-size:13px;color:var(--text)}
+.dcpop button:hover{background:rgba(255,255,255,.06)}
+.dcpop button.on{color:#C9D0FF;background:rgba(88,101,242,.18)}
+.dcpop button i{font-style:normal;width:14px;color:#7B86FF}
+.dcpop .sep{height:1px;background:var(--line);margin:4px 6px}
+.hooklist{display:flex;flex-direction:column;gap:8px}
+.hookrow{display:flex;align-items:center;gap:8px}
+.hookrow .field.nm{flex:0 0 130px}.hookrow .field{flex:1;min-width:0}
+.hookstar{font-size:16px;color:#4A5372;width:22px}.hookrow.on .hookstar{color:#E8C77A;text-shadow:0 0 8px rgba(232,199,122,.6)}
+.hookempty{font-size:12.5px;color:var(--muted);padding:4px 0}
+.hooklist>.btn{align-self:flex-start}
 .chip.party{display:none;cursor:pointer;font:inherit;font-size:12px}
 .chip.party.show{display:flex}
 .chip.party.warn{color:#FFD9A0;border-color:rgba(255,190,90,.4);background:rgba(255,190,90,.08)}
@@ -304,6 +323,7 @@ footer::before{content:"";position:absolute;left:0;right:0;top:-10px;height:10px
 .drawer.open{width:480px}
 .drawer-in{width:480px}
 .drawer .cur{font-size:12px;color:var(--muted);margin:-8px 0 14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.drawer .cur .own{font-size:11.5px;opacity:.75;margin-top:2px;overflow:hidden;text-overflow:ellipsis}
 .drawer .note{font-size:12px;color:#FFD9A8;background:rgba(255,200,120,.08);border:1px solid rgba(255,200,120,.25);border-radius:8px;padding:8px 10px;margin-bottom:12px;line-height:1.6}
 .pane{flex:1;min-height:0;display:none;flex-direction:column}
 .pane.on{display:flex}
@@ -850,6 +870,7 @@ header{gap:16px}
     <div class="chip" id="c-phase"><span class="dot"></span><span id="phase"></span></div>
     <div class="chip" id="c-game"><span class="dot"></span><span data-i18n="chip_game"></span></div>
     <button class="chip party" id="c-party" onclick="openParty()"><span class="dot"></span><span id="party-l"></span></button>
+    <div class="dcwrap"><button class="chip dc" id="c-dc"><span class="dot"></span><span id="dc-l"></span></button><div class="dcpop" id="dcpop"></div></div>
   </div>
   <div class="np" id="np">
     <canvas id="npwave" width="240" height="72"></canvas>
@@ -1464,6 +1485,7 @@ async function loadMoments() {
     sec.append(cards); box.append(sec);
   }
   markActive();
+  if (target) renderDrawer();     // 抽屉开着时（比如刚放了塔罗）同步“当前”那一行
 }
 function card(m) {
   const c = el('div', 'card'); c.id = 'card-' + m.id; c.style.setProperty('--c', COLOR[m.id] || '#E8C77A');
@@ -1543,9 +1565,15 @@ function renderDrawer() {
   if (!target) return;
   const sc = LIB.scenes[target] || {};
   const label = sc.type === 'song' ? (LIB.songs[sc.ref] || {}).name : sc.type === 'playlist' ? (LIB.playlists[sc.ref] || {}).name : '';
-  $('#cur').textContent = t('current_pick', {x: label ? `${t('kind_' + sc.type)} · ${label}` : t('none_pick')});
+  const own = label ? `${t('kind_' + sc.type)} · ${label}` : t('none_pick');
   const tm = moments[target] && moments[target].tarot;
-  if (tm != null) $('#cur').textContent += '　☾ ' + t('tarot_drawer', {x: tarotName(tm)});
+  const cur = $('#cur');
+  if (tm != null) {
+    // 今天这个场景由塔罗牌决定：“当前”显示塔罗牌，自己的选择明天恢复（完整说明放在悬停提示里）
+    cur.textContent = t('current_pick', {x: '☾ ' + t('tarot_cur', {x: tarotName(tm)})});
+    cur.append(el('div', 'own', t('tarot_own', {x: own})));
+    cur.title = t('tarot_drawer', {x: tarotName(tm)});
+  } else { cur.textContent = t('current_pick', {x: own}); cur.title = ''; }
   renderPlaylists(); renderLib();
 }
 function scenesUsing(type, ref) {
@@ -1969,23 +1997,45 @@ function renderSettings() {
     step('4', t('relay_s4'), t('relay_s4_d'));
   } else if (curSec === 'report') {
     row(t('dc_report'), sw('discord_report'), t('dc_report_d'));
-    const i = el('input', 'field'); i.value = g.discord_webhook || ''; i.placeholder = 'https://discord.com/api/webhooks/…';
-    i.type = 'password'; i.autocomplete = 'off';
-    i.oninput = () => g.discord_webhook = i.value.trim();
-    const r = row(t('dc_webhook'), null, t('dc_webhook_d')); r.classList.add('col');
-    const line = el('div', 'inl'); const tb = el('button', 'btn ghost', t('dc_test'));
-    tb.onclick = async () => {
-      if (!g.discord_webhook) { toast(t('dc_none'), true); return; }
-      tb.disabled = true;
-      const res = await api('discord_test', {url: g.discord_webhook}).catch(e => ({ok: false, error: e.message}));
-      tb.disabled = false;
-      toast(res.ok ? t('dc_ok') : t('dc_bad', {x: res.error === 'bad_url' ? t('dc_bad_url') : res.error}), !res.ok);
-    };
-    line.append(i, tb); r.append(line);
     row(t('dc_enemy'), sw('discord_enemy'), t('dc_enemy_d'));
+    // ---- 多个 Discord 频道 ----
+    g.discord_hooks = (g.discord_hooks || []).map(h => ({...h}));
+    const hb = card(); hb.classList.add('hooks');
+    const hh = el('div', 'fr col'); const hl = el('div', 'lb'); hl.append(el('b', null, t('dc_hooks')), el('small', null, t('dc_hooks_d'))); hh.append(hl); hb.append(hh);
+    const list = el('div', 'hooklist'); hh.append(list);
+    const drawHooks = () => {
+      list.innerHTML = '';
+      if (!g.discord_hooks.length) list.append(el('div', 'hookempty', t('dc_hooks_none')));
+      g.discord_hooks.forEach((h, idx) => {
+        const r = el('div', 'hookrow' + ((g.discord_target || (g.discord_hooks[0] || {}).name) === h.name ? ' on' : ''));
+        const star = el('button', 'hookstar', '★'); star.title = t('dc_hook_default');
+        star.onclick = () => { g.discord_target = h.name; drawHooks(); };
+        const nm = el('input', 'field nm'); nm.value = h.name || ''; nm.placeholder = t('dc_hook_name');
+        nm.oninput = () => { const was = h.name; h.name = nm.value.trim(); if (g.discord_target === was) g.discord_target = h.name; };
+        const u = el('input', 'field'); u.type = 'password'; u.autocomplete = 'off'; u.value = h.url || ''; u.placeholder = 'https://discord.com/api/webhooks/…';
+        u.oninput = () => h.url = u.value.trim();
+        const tb = el('button', 'btn ghost', t('dc_test'));
+        tb.onclick = async () => {
+          if (!h.url) { toast(t('dc_none'), true); return; }
+          tb.disabled = true;
+          const res = await api('discord_test', {url: h.url}).catch(e => ({ok: false, error: e.message}));
+          tb.disabled = false;
+          toast(res.ok ? t('dc_ok') : t('dc_bad', {x: res.error === 'bad_url' ? t('dc_bad_url') : res.error}), !res.ok);
+        };
+        const del = el('button', 'btn ghost', '✕'); del.title = t('delete');
+        del.onclick = () => { g.discord_hooks.splice(idx, 1); if (g.discord_target === h.name) g.discord_target = ''; drawHooks(); };
+        r.append(star, nm, u, tb, del); list.append(r);
+      });
+      const add = el('button', 'btn', '＋ ' + t('dc_hook_add'));
+      add.onclick = () => { g.discord_hooks.push({name: t('dc_hook_new', {n: g.discord_hooks.length + 1}), url: ''}); drawHooks();
+        const ins = list.querySelectorAll('.hookrow input[type=password]'); if (ins.length) ins[ins.length - 1].focus(); };
+      list.append(add);
+    };
+    drawHooks();
     const gd = el('div', 'guide'); sec.append(gd);
     gd.append(el('h4', null, t('dc_guide_title')));
-    const ol = el('ol', 'gl'); [1, 2, 3].forEach(k => ol.append(el('li', null, t('dc_guide_' + k)))); gd.append(ol);
+    const ol = el('ol', 'gl'); [1, 2, 3, 4].forEach(k => ol.append(el('li', null, t('dc_guide_' + k)))); gd.append(ol);
+    gd.append(el('p', null, t('dc_perm')));
     gd.append(el('p', null, t('dc_titles_d')));
   } else if (curSec === 'update') {
     row(t('auto_update'), sw('auto_update'), t('auto_update_d'));
@@ -2034,7 +2084,7 @@ function playerPicker(g, rerender, onTest) {
 }
 async function saveSettings() {
   const langChanged = (draft.general.language || LANG) !== LANG;
-  SET = await api('settings_save', draft);
+  SET = await api('settings_save', draft); renderDc();
   applyDebug();
   closeSettings();
   if (langChanged) setLang(SET.general.language);
@@ -2042,7 +2092,7 @@ async function saveSettings() {
   loadMoments();
 }
 function setLang(l) {
-  LANG = l || 'en'; applyI18n(); toggleLog(true); loadMoments(); if (target) openDrawer(target);
+  LANG = l || 'en'; applyI18n(); renderDc(); toggleLog(true); loadMoments(); if (target) openDrawer(target);
   $('#phase').textContent = phaseName(lastPhase);
 }
 
@@ -2256,6 +2306,37 @@ function drawParty() {
   }
 }
 
+
+// ---------- 顶栏的 Discord 战报开关：单击开 / 关，双击选发到哪个频道 ----------
+function dcHooks() { return (SET && SET.general.discord_hooks) || []; }
+function renderDc() {
+  const c = $('#c-dc'); if (!c || !SET) return;
+  const g = SET.general, hs = dcHooks(), on = !!g.discord_report && hs.length > 0;
+  const tg = hs.find(h => h.name === g.discord_target) || hs[0];
+  c.classList.toggle('on', on);
+  $('#dc-l').textContent = on ? t('dc_chip_on', {x: tg.name}) : t('dc_chip_off');
+  c.title = t('dc_chip_tip');
+}
+let dcClick = null;
+function dcSingle() {
+  if (!dcHooks().length) { openSettings('report'); toast(t('dc_need_hook')); return; }
+  api('discord_toggle', {on: !SET.general.discord_report}).then(j => { SET = j; renderDc(); toast(t(SET.general.discord_report ? 'dc_toggled_on' : 'dc_toggled_off')); });
+}
+function dcPicker() {
+  const pop = $('#dcpop'); pop.innerHTML = '';
+  pop.append(el('div', 'h', t('dc_pick')));
+  const g = SET.general, hs = dcHooks(), cur = (hs.find(h => h.name === g.discord_target) || hs[0] || {}).name;
+  hs.forEach(h => { const b = el('button', h.name === cur && g.discord_report ? 'on' : ''); b.append(el('i', null, h.name === cur ? '●' : ''), document.createTextNode(h.name));
+    b.onclick = async () => { SET = await api('discord_target', {name: h.name}); renderDc(); pop.classList.remove('on'); toast(t('dc_target_set', {x: h.name})); }; pop.append(b); });
+  pop.append(el('div', 'sep'));
+  const off = el('button', g.discord_report ? '' : 'on'); off.append(el('i', null, ''), document.createTextNode(t('dc_pick_off')));
+  off.onclick = async () => { SET = await api('discord_toggle', {on: false}); renderDc(); pop.classList.remove('on'); }; pop.append(off);
+  const mg = el('button'); mg.append(el('i', null, '⚙'), document.createTextNode(t('dc_pick_manage'))); mg.onclick = () => { pop.classList.remove('on'); openSettings('report'); }; pop.append(mg);
+  pop.classList.add('on');
+}
+document.addEventListener('click', e => { const p = $('#dcpop'); if (p && p.classList.contains('on') && !e.target.closest('.dcwrap')) p.classList.remove('on'); });
+$('#c-dc').addEventListener('click', () => { clearTimeout(dcClick); dcClick = setTimeout(dcSingle, 260); });
+$('#c-dc').addEventListener('dblclick', e => { clearTimeout(dcClick); e.preventDefault(); if (!dcHooks().length) { openSettings('report'); return; } dcPicker(); });
 // ---------- 名人堂 ----------
 let HOF = null, hofTab = 'titles', hofPlayer = '', hofFilter = 'all';
 const CHAMP_ICON = id => `/champ/${id}.png`;   // 本地服务：客户端 / 缓存 / CommunityDragon
@@ -2497,6 +2578,7 @@ document.querySelector('header').addEventListener('dblclick', ev => { if (ev.tar
 
 async function init() {
   try { SET = await api('settings_get'); } catch (e) { SET = null; }
+  try { renderDc(); } catch (e) {}
   LANG = (SET && SET.general.language) || 'en';
   applyI18n(); toggleLog(true); applyDebug();
   if (window.pywebview) setupWindow(); else window.addEventListener('pywebviewready', setupWindow);

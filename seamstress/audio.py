@@ -701,11 +701,17 @@ class AudioEngine(threading.Thread):
                 self.sfx_chan.stop()
             except Exception:
                 pass
-        if netease.launched_by_us and netease.is_running():
+        if netease.launched_by_us:
             log.info("网易云是 Seamstress 打开的，一起关掉")
-            netease.quit_player()          # 网易云是我们打开的：一起关掉
-        elif self.current and self.current.external:
+            netease.quit_player()          # 网易云是我们打开的：一起关掉（没在运行时什么也不做）
+        elif netease.launched_by_us is False or (self.current and self.current.external):
             log.info("暂停播放器（它本来就开着，不关掉）")
+            # 先把播放器音量还原：压低 / 淡出到 0 时音量表读不到声音，会误以为已经暂停，退出后它又出声
+            try:
+                self.backend.ext_restore()
+                time.sleep(0.15)
+            except Exception:
+                pass
             self.backend.ext_pause()       # 本来就开着：只暂停（会先确认它在放，避免按成播放）
         self.backend.shutdown()
 

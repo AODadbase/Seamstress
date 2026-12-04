@@ -160,7 +160,10 @@ class App:
     def _settings_json(self) -> dict:
         g = self.cfg.general
         keys = config_mod.SETTINGS_GENERAL_KEYS
-        return {"general": {k: g.get(k) for k in keys},
+        gen = {k: g.get(k) for k in keys}
+        gen["discord_hooks"] = postgame_mod.hooks(g)      # 旧版单个 Webhook 也算进来
+        gen["discord_webhook"] = ""
+        return {"general": gen,
                 "moments": {mid: {"enabled": m.enabled, "team": m.team, "game_volume": m.game_volume,
                                   "cooldown": m.cooldown, "phase": m.phase}
                             for mid, m in self.cfg.moments.items()},
@@ -270,8 +273,15 @@ class App:
         if name == "hof_game":
             return self.postgame.hof.game(a.get("id"))
         if name == "discord_test":
-            ok, err = self.postgame.send_test(str(a.get("url") or self.cfg.general.get("discord_webhook") or ""))
+            h = postgame_mod.target_hook(self.cfg.general)
+            ok, err = self.postgame.send_test(str(a.get("url") or (h or {}).get("url") or ""))
             return {"ok": ok, "error": err}
+        if name == "discord_toggle":
+            config_mod.save_settings(self.cfg, {"discord_report": bool(a.get("on"))}, None)
+            return self._settings_json()
+        if name == "discord_target":
+            config_mod.save_settings(self.cfg, {"discord_target": str(a.get("name") or ""), "discord_report": True}, None)
+            return self._settings_json()
         if name == "party_choose":
             self.party.choose(str(a.get("id") or ""))
             return True

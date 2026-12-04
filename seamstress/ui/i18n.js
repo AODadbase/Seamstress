@@ -703,3 +703,31 @@ I18N_TAROT.es = Object.assign({}, I18N_TAROT.en, {tarot_title: 'Tarot del día'}
 I18N_TAROT.ja = Object.assign({}, I18N_TAROT.en, {tarot_title: '今日のタロット'});
 I18N_TAROT.ko = Object.assign({}, I18N_TAROT.en, {tarot_title: '오늘의 타로'});
 for (const k in I18N_TAROT) Object.assign(I18N[k], I18N_TAROT[k]);
+
+const I18N_134 = {
+  zh: {tarot_cur: '塔罗「{x}」（今天）', tarot_own: '你自己的选择：{x}，明天恢复'},
+  en: {tarot_cur: 'Tarot {x} (today)', tarot_own: 'Your own pick: {x}, back tomorrow'},
+};
+I18N_134.es = I18N_134.ja = I18N_134.ko = I18N_134.en;
+for (const k in I18N_134) Object.assign(I18N[k], I18N_134[k]);
+
+const I18N_135 = {
+  zh: {dc_chip_on: '战报 · {x}', dc_chip_off: '战报 关', dc_chip_tip: '单击：开 / 关 Discord 战报　双击：选择发到哪个频道',
+    dc_need_hook: '先在这里添加一个 Discord 频道的 Webhook', dc_toggled_on: 'Discord 战报已开启', dc_toggled_off: 'Discord 战报已关闭',
+    dc_pick: '战报发到', dc_pick_off: '不发送', dc_pick_manage: '管理频道…', dc_target_set: '战报会发到「{x}」',
+    dc_hooks: 'Discord 频道', dc_hooks_d: '可以加多个，★ 是默认发送的频道。平时在顶栏“战报”上双击就能切换。',
+    dc_hooks_none: '还没有添加频道', dc_hook_add: '添加频道', dc_hook_new: '频道 {n}', dc_hook_name: '名字', dc_hook_default: '设为默认',
+    dc_report: '每局结束后发战报到 Discord（顶栏“战报”可以随时开关）',
+    dc_guide_4: '可以重复上面几步，给不同的服务器各加一个，起好名字方便区分。',
+    dc_perm: '右键频道看不到“编辑频道”？说明你在这个服务器没有“管理 Webhook”权限。请服务器管理员按上面步骤建一个 Webhook，把链接发给你就行。Discord 只允许通过 Webhook 或机器人往频道发消息，所以必须有一个 Webhook。'},
+  en: {dc_chip_on: 'Report · {x}', dc_chip_off: 'Report off', dc_chip_tip: 'Click: turn Discord reports on / off   Double-click: choose the channel',
+    dc_need_hook: 'Add a Discord channel webhook here first', dc_toggled_on: 'Discord reports on', dc_toggled_off: 'Discord reports off',
+    dc_pick: 'Send reports to', dc_pick_off: "Don't send", dc_pick_manage: 'Manage channels…', dc_target_set: 'Reports will go to "{x}"',
+    dc_hooks: 'Discord channels', dc_hooks_d: 'Add as many as you like. ★ marks the default. Double-click "Report" in the top bar to switch.',
+    dc_hooks_none: 'No channels yet', dc_hook_add: 'Add channel', dc_hook_new: 'Channel {n}', dc_hook_name: 'Name', dc_hook_default: 'Make default',
+    dc_report: 'Post a report to Discord after every game (toggle any time with "Report" in the top bar)',
+    dc_guide_4: 'Repeat for each server you play with and give each one a name.',
+    dc_perm: "No \"Edit Channel\" when you right-click? You don't have the Manage Webhooks permission on that server. Ask a server admin to create a webhook and send you the URL. Discord only lets apps post through a webhook or a bot, so a webhook is required."},
+};
+I18N_135.es = I18N_135.ja = I18N_135.ko = I18N_135.en;
+for (const k in I18N_135) Object.assign(I18N[k], I18N_135[k]);

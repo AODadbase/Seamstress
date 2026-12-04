@@ -759,6 +759,24 @@ def sample_report() -> Report:
     return rep
 
 
+def hooks(general: dict) -> list[dict]:
+    """设置里的 Discord Webhook 列表（兼容旧版只有一个 discord_webhook 的写法）。"""
+    out = []
+    for h in general.get("discord_hooks") or []:
+        if isinstance(h, dict) and valid_webhook(h.get("url", "")):
+            out.append({"name": str(h.get("name") or "Discord")[:40], "url": h["url"].strip()})
+    old = str(general.get("discord_webhook") or "").strip()
+    if old and valid_webhook(old) and not any(h["url"] == old for h in out):
+        out.insert(0, {"name": "Discord", "url": old})
+    return out
+
+
+def target_hook(general: dict) -> dict | None:
+    hs = hooks(general)
+    want = general.get("discord_target") or ""
+    return next((h for h in hs if h["name"] == want), hs[0] if hs else None)
+
+
 class PostGame:
     """App 用：每局结束时处理一次结算数据。"""
 
@@ -783,11 +801,12 @@ class PostGame:
             log.info("本局战报：%s %d/%d/%d，伤害 %s，承伤 %s，治疗 %s，称号 %s %s", me.champion, me.kills, me.deaths,
                      me.assists, _fmt(me.damage), _fmt(me.taken), _fmt(me.heal), me.title, ",".join(me.hidden))
         g = self.cfg.general
-        if g.get("discord_report") and g.get("discord_webhook") and rep.mode not in ("PRACTICETOOL", "TUTORIAL"):
-            ok, err = post_discord(g["discord_webhook"],
+        hook = target_hook(g)
+        if g.get("discord_report") and hook and rep.mode not in ("PRACTICETOOL", "TUTORIAL"):
+            ok, err = post_discord(hook["url"],
                                    discord_payload(rep, g.get("language", "zh"), g.get("discord_enemy", True), self.hof.found()))
             if ok:
-                log.info("战报已发到 Discord")
+                log.info("战报已发到 Discord（%s）", hook["name"])
             else:
                 log.info("发送 Discord 战报失败：%s", err)
         return rep
