@@ -874,3 +874,12 @@ assert len({t[0] for t in TITLES + HIDDEN}) == 100
 assert len(PARTY) >= 100 and len({t[0] for t in PARTY}) == len(PARTY), len(PARTY)
 assert not {t[0] for t in PARTY} & {t[0] for t in TITLES + HIDDEN}
 assert len(ACHIEVEMENTS) >= 100 and len({a[0] for a in ACHIEVEMENTS}) == len(ACHIEVEMENTS), len(ACHIEVEMENTS)
+
+
+# 2.0.3 预留 id（B.0.5 / B.13.7 / B.13.8）：现在不生成，但参与跨命名空间唯一性检查。
+# P1 先在这里登记；P4a 的 achgen.RESERVED 以它为准（re-export），不另抄一份。
+RESERVED_TX = ("tx_full_house", "tx_full_table", "tx_clean_sweep", "tx_first_clash", "tx_rematch_won", "tx_announcer",
+               "tx_all_wrong", "tx_crown_tie", "tx_dead_heat", "tx_collective_debt", "tx_five_way_clash")
+RESERVED_PF = ("pf_games_10", "pf_games_50", "pf_games_100", "pf_games_300", "pf_games_1000",
+               "pf_wins_10", "pf_wins_50", "pf_wins_200", "pf_days_7", "pf_days_30", "pf_days_100", "pf_ptitles_25")
+RESERVED = frozenset(RESERVED_TX + RESERVED_PF)

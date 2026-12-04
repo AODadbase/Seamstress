@@ -71,7 +71,7 @@
   ],
   "bets": {
    "state": "closed",
-   "reason": "",
+   "reason": "phase",
    "round": "",
    "timer": null,
    "max_stake": 300,

@@ -67,6 +67,26 @@ def log_eog_keys(eog) -> None:
     log_keys_once("eog.player.stats", [p.get("stats") for p in players])
 
 
+GAMEID_TAG = "champselect.gameId>0"
+
+
+def _game_id_of(obj, *path) -> int:
+    for k in path:
+        obj = obj.get(k) if isinstance(obj, dict) else None
+    return int(obj) if isinstance(obj, (int, float)) and not isinstance(obj, bool) else 0
+
+
+def log_gameid_once(gameflow_session, champ_select_session) -> bool:
+    """G 风险 1 / E.7 v6：第一次进选人时记一次"选人阶段 gameId 是否非 0"（只记是 / 否，不记 gameId 本身）。"""
+    if GAMEID_TAG in _keys_logged:
+        return False
+    _keys_logged.add(GAMEID_TAG)
+    gf = _game_id_of(gameflow_session, "gameData", "gameId") > 0
+    cs = _game_id_of(champ_select_session, "gameId") > 0
+    log.info("[keys] %s: gameflow=%s, champ_select=%s", GAMEID_TAG, "yes" if gf else "no", "yes" if cs else "no")
+    return True
+
+
 def _read_lockfile(path: str):
     try:
         with open(path, encoding="utf-8") as f:
@@ -292,13 +312,22 @@ class Watcher(threading.Thread):
                 self.result_seen = False
                 self.game_party = dict(self.lobby_party)
                 self.live_events, self.live_players = [], []
-            if phase in ("ChampSelect",) + tuple(IN_GAME_PHASES) and "gameflow.session.gameData" not in _keys_logged:
+            sess = None
+            if phase in ("ChampSelect",) + tuple(IN_GAME_PHASES) and (
+                    "gameflow.session.gameData" not in _keys_logged
+                    or (phase == "ChampSelect" and GAMEID_TAG not in _keys_logged)):
                 try:
                     sess = self.lcu.get("/lol-gameflow/v1/session")
                     if isinstance(sess, dict):
                         log_keys_once("gameflow.session.gameData", sess.get("gameData"))
                 except Exception:
                     log.debug("读取 gameflow session 失败", exc_info=True)
+            if phase == "ChampSelect" and GAMEID_TAG not in _keys_logged:
+                try:
+                    cs = self.lcu.get("/lol-champ-select/v1/session")
+                except Exception:
+                    cs = None
+                log_gameid_once(sess, cs)
             if phase not in IN_GAME_PHASES and self.loaded:
                 self.loaded = False
                 self.on_loaded(False)

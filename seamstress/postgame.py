@@ -49,6 +49,87 @@ def _lang(lang: str) -> str:
     return "zh" if str(lang or "").startswith("zh") else "en"
 
 
+# ---------- 位置（E.3 v2）：字段名未知时的容错，riot.py 复用 ----------
+class positions:
+    """所有位置读取都走 `positions.pick(obj, source)`；拿不到就是 ""，不报错。"""
+
+    VALID = ("TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY")
+    KEYS = {
+        "eog": ("detectedTeamPosition", "selectedPosition", "teamPosition", "individualPosition", "position",
+                "lane", "role", "assignedPosition"),
+        "champ_select": ("assignedPosition", "position", "selectedPosition"),
+        "liveclient": ("position",),
+    }
+    ALIASES = {
+        "TOP": "TOP", "TOPLANE": "TOP",
+        "JUNGLE": "JUNGLE", "JUNGLER": "JUNGLE", "JG": "JUNGLE",
+        "MID": "MIDDLE", "MIDDLE": "MIDDLE", "MIDLANE": "MIDDLE",
+        "BOT": "BOTTOM", "BOTTOM": "BOTTOM", "ADC": "BOTTOM", "CARRY": "BOTTOM", "DUO_CARRY": "BOTTOM",
+        "SUPPORT": "UTILITY", "UTILITY": "UTILITY", "SUP": "UTILITY", "DUO_SUPPORT": "UTILITY",
+    }
+    NESTS = ("stats", "player")
+    probed: dict = {}                # 来源 -> 探针日志那一行（diag 输出用）
+
+    @classmethod
+    def norm(cls, v) -> str:
+        if not isinstance(v, str):
+            return ""
+        return cls.ALIASES.get(v.strip().upper(), "")
+
+    @classmethod
+    def _lookup(cls, obj: dict) -> dict:
+        """键名大小写不敏感；顶层优先，再看一层 stats.* / player.*。"""
+        out: dict = {}
+        if not isinstance(obj, dict):
+            return out
+        for nest in cls.NESTS:
+            sub = next((v for k, v in obj.items() if str(k).lower() == nest), None)
+            if isinstance(sub, dict):
+                for k, v in sub.items():
+                    out.setdefault(str(k).lower(), v)
+        for k, v in obj.items():
+            out[str(k).lower()] = v
+        return out
+
+    @classmethod
+    def pick(cls, obj, source: str = "eog") -> str:
+        flat = cls._lookup(obj)
+        if not flat:
+            return ""
+        cls._probe(source, obj, flat)
+        keys = [k.lower() for k in cls.KEYS.get(source, cls.KEYS["eog"])]
+        if "lane" in keys and "role" in keys and "lane" in flat and "role" in flat:
+            keys.remove("role")                       # 老 API：lane + role 组合先看 role 再看 lane
+            keys.insert(keys.index("lane"), "role")
+        for k in keys:
+            v = cls.norm(flat.get(k))
+            if v:
+                return v
+        return ""
+
+    @classmethod
+    def chain(cls, eog_player, cs_pos: str = "", live_pos: str = "") -> str:
+        """E.3 的三级来源：eog 玩家对象 → 选人会话 assignedPosition → Live Client playerlist；都没有 → ""。"""
+        return cls.pick(eog_player, "eog") or cls.norm(cs_pos) or cls.norm(live_pos)
+
+    @classmethod
+    def _probe(cls, source: str, obj: dict, flat: dict) -> None:
+        """每个来源每次启动只记一次：键名 + 看起来像位置的值（不记名字 / puuid）。"""
+        if source in cls.probed:
+            return
+        keys = sorted({str(k) for k in obj} | {f"{n}.{k}" for n in cls.NESTS
+                                                for k in (obj.get(n) if isinstance(obj.get(n), dict) else {})})
+        vals = {}
+        for k, v in flat.items():
+            if any(s in k for s in ("name", "puuid", "riotid", "tag")):
+                continue                              # 名字 / puuid 一律不记，哪怕碰巧全大写
+            if isinstance(v, str) and (cls.norm(v) or (v.isupper() and len(v) <= 12 and v.replace("_", "").isalpha())):
+                vals[k] = v
+        line = f"位置探针[{source}] 键={keys} 位置类值={vals}"
+        cls.probed[source] = line
+        log.info(line)
+
+
 def _norm(name) -> str:
     return str(name or "").strip().lower().split("#")[0]
 
@@ -106,6 +187,13 @@ class PlayerLine:
     unlocked: list = field(default_factory=list)     # 本局解锁的成就（显示名）
     six: dict = field(default_factory=dict)          # 六维数值（见 SIX）
     ranks: dict = field(default_factory=dict)        # 六维在全场 10 人里的名次（1 = 第一）
+    # v2（D.3 / E.3）：玩家对象上原来丢掉的字段
+    pos: str = ""             # TOP / JUNGLE / MIDDLE / BOTTOM / UTILITY / ""
+    tag: str = ""             # riotIdTagLine
+    puuid: str = ""
+    sub: int = 0              # 斗魂竞技场的小队 id（playerSubteamId / subteamId），没有为 0
+    items: list = field(default_factory=list)        # 7 个物品 id
+    spells: list = field(default_factory=list)       # [spell1Id, spell2Id]（闪现 = 4）
 
     @property
     def tracked(self) -> bool:
@@ -124,6 +212,14 @@ class Report:
     party_titles: list = field(default_factory=list)
     new_party: list = field(default_factory=list)
     ctx: "GameCtx | None" = None
+    # v2（D.3）：apply_timeline 产出；没有 Live Client 事件时 thread 为 None
+    thread: "list | None" = None     # [(t, kind, team, actor, [assist], victim, flags)]，actor 等是 PlayerLine 或 None
+    kill_tl: list = field(default_factory=list)
+    tl_events: list = field(default_factory=list)
+    obj_tl: dict = field(default_factory=dict)
+    bets: "dict | None" = None       # E.7 结算输出（P3 填）
+    fame: dict = field(default_factory=dict)          # {pid: 本局生效称号 id}（P5 填）
+    duels: "list | None" = None      # E.11 duel_settle 输出（P5 填）
 
     @property
     def mine(self) -> list:
@@ -169,14 +265,35 @@ class GameCtx:
 
 
 # ---------- 解析 ----------
-def parse(eog: dict, champ_names: dict | None = None) -> Report | None:
-    """把 /lol-end-of-game/v1/eog-stats-block 整理成 Report；数据不完整返回 None。"""
+def _items(p: dict, s: dict) -> list:
+    raw = p.get("items")
+    if not isinstance(raw, list):
+        raw = [s.get(f"ITEM{i}", 0) for i in range(7)]
+    out = [int(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else 0 for x in raw[:7]]
+    return out + [0] * (7 - len(out))
+
+
+def _subteam(p: dict) -> int:
+    for k in ("playerSubteamId", "subteamId", "subteam"):
+        for src in (p, p.get("stats") or {}):
+            v = src.get(k)
+            if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0:
+                return int(v)
+    return 0
+
+
+def parse(eog: dict, champ_names: dict | None = None, pos_hint: dict | None = None) -> Report | None:
+    """把 /lol-end-of-game/v1/eog-stats-block 整理成 Report；数据不完整返回 None。
+
+    pos_hint（可选，E.3 第 2、3 级位置来源）：{"cs": {puuid: 位置}, "live": {"名字#tag"（小写）: 位置}}。"""
     if not isinstance(eog, dict):
         return None
     teams = eog.get("teams") or []
     if not teams:
         return None
     champ_names = champ_names or {}
+    pos_hint = pos_hint or {}
+    cs_pos, live_pos = pos_hint.get("cs") or {}, pos_hint.get("live") or {}
     local = eog.get("localPlayer") or {}
     me_puuid = local.get("puuid") or ""
     me_sid = local.get("summonerId")
@@ -195,6 +312,9 @@ def parse(eog: dict, champ_names: dict | None = None) -> Report | None:
             champ = champ_names.get(cid) or p.get("championName") or (f"#{cid}" if cid else "?")
             me = bool((me_puuid and puuid == me_puuid) or (me_sid and p.get("summonerId") == me_sid))
             shield = _stat(s, "TOTAL_DAMAGE_SHIELDED_ON_TEAMMATES", "totalDamageShieldedOnTeammates")
+            tag = str(p.get("riotIdTagLine") or p.get("tagLine") or "")
+            rid = f"{gname}#{tag}".lower() if tag else str(gname).lower()
+            pos = positions.chain(p, cs_pos.get(puuid, "") if puuid else "", live_pos.get(rid, ""))
             players.append(PlayerLine(
                 key=puuid or str(gname), name=str(gname), champion=str(champ), champion_id=cid,
                 team=int(t.get("teamId") or p.get("teamId") or 0), mine=mine, me=me, win=twin,
@@ -216,7 +336,8 @@ def parse(eog: dict, champ_names: dict | None = None) -> Report | None:
                 quadras=int(_stat(s, "QUADRA_KILLS", "quadraKills")),
                 triples=int(_stat(s, "TRIPLE_KILLS", "tripleKills")),
                 spree=int(_stat(s, "LARGEST_KILLING_SPREE", "largestKillingSpree")),
-                s=s,
+                s=s, pos=pos, tag=tag, puuid=str(puuid), sub=_subteam(p), items=_items(p, s),
+                spells=[int(p.get("spell1Id") or 0), int(p.get("spell2Id") or 0)],
             ))
     if not players:
         return None
@@ -245,8 +366,21 @@ def mark_party(rep: Report, party: dict | None) -> None:
             p.party = False
 
 
+THREAD_MAX, KILL_TL_MAX, EVENTS_MAX = 300, 200, 80
+_EVENT_KINDS = ("drake", "elder", "baron", "herald", "tower", "inhib", "ace")   # D.3 events 只收这几种
+
+
+def _structure_team(name: str) -> int:
+    """建筑名 → 推掉它的一方：Turret_T1_* / Barracks_T1_* 属于 100 队（ORDER），所以是 200 推的。"""
+    m = re.search(r"_T([12])_", str(name or ""))
+    return {"1": 200, "2": 100}.get(m.group(1), 0) if m else 0
+
+
 def apply_timeline(rep: Report, events: list | None, live_players: list | None) -> None:
-    """用对局中官方接口的事件（击杀、一血、大龙、团灭……）补充每个人的数据。"""
+    """用对局中官方接口的事件（击杀、一血、大龙、团灭……）补充每个人的数据。
+
+    v2（D.3）：同一次遍历顺手产出 `rep.thread`（缝线时间轴，参与者是 PlayerLine）、`rep.kill_tl`、
+    `rep.tl_events`、`rep.obj_tl`；没有事件时 thread 保持 None。"""
     ctx = rep.ctx or GameCtx(rep)
     rep.ctx = ctx
     if not events:
@@ -275,13 +409,33 @@ def apply_timeline(rep: Report, events: list | None, live_players: list | None) 
         p = who(name)
         return p.team if p else live_team.get(_norm(name), 0)
 
+    two = sorted(ctx.teams) == [100, 200]
+
+    def other(team):
+        return {100: 200, 200: 100}.get(team, 0) if two else 0
+
+    thread: list = []
+    kill_tl: list = []
+    obj: dict = {}
+
+    def ob(team) -> dict:
+        return obj.setdefault(team, {"towers": 0, "inhibs": 0, "drakes": 0, "barons": 0, "heralds": 0,
+                                     "first_blood": False, "first_tower": False})
+
     diff = 0                     # 100 队人头 - 200 队人头
     first_kill = True
+    last_victim = None
+    any_tower = False
     evs = sorted((e for e in events if isinstance(e, dict)), key=lambda e: float(e.get("EventTime") or 0))
     for e in evs:
         name = e.get("EventName")
-        t = float(e.get("EventTime") or 0)
+        traw = float(e.get("EventTime") or 0)       # 称号用原值（与 2.0.1 一致）
+        t = round(traw, 1)                           # thread / kill_tl 存 1 位小数
         killer = str(e.get("KillerName") or "")
+        kl = killer.lower()
+        kp_ = who(killer)
+        by = "" if kp_ else ("turret" if kl.startswith("turret") else "minion" if kl.startswith("minion")
+              else "monster" if (kl.startswith("sru_") or "dragon" in kl or "baron" in kl or "herald" in kl) else "")
         if name == "ChampionKill":
             victim = who(e.get("VictimName"))
             vteam = victim.team if victim else team_of(e.get("VictimName"))
@@ -289,20 +443,19 @@ def apply_timeline(rep: Report, events: list | None, live_players: list | None) 
                 if first_kill:
                     victim.tl["fb_victim"] = True
                 if victim.tl["first_death"] is None:
-                    victim.tl["first_death"] = t
-                kl = killer.lower()
+                    victim.tl["first_death"] = traw
                 if kl.startswith("turret"):
                     victim.tl["by_turret"] += 1
                 elif kl.startswith("minion"):
                     victim.tl["by_minion"] += 1
-                elif kl.startswith("sru_") or "dragon" in kl or "baron" in kl or "herald" in kl:
+                elif by == "monster":
                     victim.tl["by_monster"] += 1
                 else:
-                    k = who(killer)
-                    if k:
-                        victim.tl["killed_by"][k.key] += 1
-                        k.tl["kills_on"][victim.key] += 1
+                    if kp_:
+                        victim.tl["killed_by"][kp_.key] += 1
+                        kp_.tl["kills_on"][victim.key] += 1
             first_kill = False
+            last_victim = victim
             if vteam == 100:
                 diff -= 1
             elif vteam == 200:
@@ -311,14 +464,23 @@ def apply_timeline(rep: Report, events: list | None, live_players: list | None) 
             ctx.deficit[100] = max(ctx.deficit.get(100, 0), -diff)
             ctx.lead[200] = max(ctx.lead.get(200, 0), -diff)
             ctx.deficit[200] = max(ctx.deficit.get(200, 0), diff)
+            actor = kp_ if (kp_ and not by) else None
+            team = actor.team if actor else other(vteam)
+            assists = [q for q in (who(n) for n in (e.get("Assisters") or [])) if q]
+            thread.append((t, "kill", team, actor, assists, victim, {"by": by} if by else {}))
+            kill_tl.append([t, team])
         elif name == "FirstBlood":
             p = who(e.get("Recipient"))
             if p:
                 p.tl["fb"] = True
+                ob(p.team)["first_blood"] = True
+            thread.append((t, "fb", p.team if p else 0, p, [], last_victim, {}))
         elif name == "Multikill":
-            p = who(killer)
-            if p and t < 300 and int(e.get("KillStreak") or 0) >= 2:
+            p = kp_
+            n = int(e.get("KillStreak") or 0)
+            if p and traw < 300 and n >= 2:
                 p.tl["early_multi"] = True
+            thread.append((t, "multi", p.team if p else 0, p, [], None, {"n": n}))
         elif name == "Ace":
             p = who(e.get("Acer"))
             if p:
@@ -326,18 +488,62 @@ def apply_timeline(rep: Report, events: list | None, live_players: list | None) 
             at = 100 if e.get("AcingTeam") == "ORDER" else 200 if e.get("AcingTeam") == "CHAOS" else 0
             if at:
                 ctx.aces[at] = ctx.aces.get(at, 0) + 1
-        elif name in ("BaronKill", "DragonKill"):
-            p = who(killer)
+            thread.append((t, "ace", at or (p.team if p else 0), p, [], None, {}))
+        elif name in ("BaronKill", "DragonKill", "HeraldKill", "HordeKill"):
+            p = kp_
+            stolen = str(e.get("Stolen", "")).lower() == "true"
+            dtype = str(e.get("DragonType", "")).lower()
+            kind = {"BaronKill": "baron", "HeraldKill": "herald", "HordeKill": "horde"}.get(name) or \
+                ("elder" if dtype == "elder" else "drake")
+            fl = {"type": dtype} if kind == "drake" and dtype else {}
+            if stolen and kind in ("drake", "elder", "baron", "herald"):
+                fl["steal"] = True
+            team = p.team if p else 0
+            thread.append((t, kind, team, p, [], None, fl))
+            if team:
+                k_ = {"baron": "barons", "herald": "heralds", "drake": "drakes"}.get(kind)
+                if k_:
+                    ob(team)[k_] += 1
             if not p:
                 continue
-            stolen = str(e.get("Stolen", "")).lower() == "true"
             if name == "BaronKill":
                 p.tl["barons"] += 1
                 p.tl["baron_steals"] += int(stolen)
-            else:
+            elif name == "DragonKill":
                 p.tl["dragon_steals"] += int(stolen)
-                if str(e.get("DragonType", "")).lower() == "elder":
+                if dtype == "elder":
                     p.tl["elders"] += 1
+        elif name in ("TurretKilled", "InhibKilled"):
+            tower = name == "TurretKilled"
+            target = e.get("TurretKilled") if tower else e.get("InhibKilled")
+            actor = kp_ if (kp_ and not by) else None
+            team = actor.team if actor else _structure_team(target)
+            thread.append((t, "tower" if tower else "inhib", team, actor, [], None, {"by": by} if by and not actor else {}))
+            if team:
+                ob(team)["towers" if tower else "inhibs"] += 1
+                if tower and not any_tower:
+                    ob(team)["first_tower"] = True
+            any_tower = any_tower or tower
+    rep.kill_tl = kill_tl[:KILL_TL_MAX]
+    rep.tl_events = [[t, k, team] for t, k, team, *_r in thread if k in _EVENT_KINDS][:EVENTS_MAX]
+    rep.obj_tl = obj
+    rep.thread = _cap_thread(thread, ctx.my_team)
+
+
+def _cap_thread(thread: list, my_team: int) -> list:
+    """≤ 300 条：先丢"非我方、不是推塔"的小事件（最新的先丢），还超就截尾。"""
+    if len(thread) <= THREAD_MAX:
+        return thread
+    big = ("baron", "elder", "ace", "tower")
+    extra = len(thread) - THREAD_MAX
+    drop = set()
+    for i in range(len(thread) - 1, -1, -1):
+        if len(drop) >= extra:
+            break
+        ev = thread[i]
+        if ev[2] != my_team and ev[1] not in big:
+            drop.add(i)
+    return [ev for i, ev in enumerate(thread) if i not in drop][:THREAD_MAX]
 
 
 # ---------- 称号 ----------
@@ -460,24 +666,111 @@ def _record(p: PlayerLine, rep: Report) -> dict:
             "dmg": round(p.damage), "taken": round(p.taken), "heal": round(p.heal), "gold": round(p.gold)}
 
 
-def game_detail(rep: Report) -> dict:
-    """一局的完整记录（双方所有人），名人堂的对局详情页用。"""
-    g = rep.ctx
+def dead_estimated(p: PlayerLine) -> bool:
+    """dead_time() 用的是估算值（客户端没给死亡时长）时为 True。"""
+    v = _stat(p.s, "TOTAL_TIME_SPENT_DEAD", "TIME_SPENT_DEAD", "totalTimeSpentDead", default=-1)
+    return not (v > 0 or (v == 0 and p.deaths == 0))
+
+
+def _group(p: PlayerLine, arena: bool) -> int:
+    return p.sub if (arena and p.sub) else p.team
+
+
+def detail_teams(rep: Report) -> list:
+    """`game_detail` 的 teams 顺序（D.3 Amendment 7）：[(team, [PlayerLine…]), …]。
+
+    ① 我方在前，其余按 team 升序；② 队内按对英雄伤害原值降序，相同保持 eog 顺序（稳定排序）；
+    ③ 斗魂竞技场按小队分组（eog 只给两大队时用 playerSubteamId / subteamId 拆开），我的小队在前。
+    `game.players` 下标 = 这里依次展开的下标；thread / mates.idx / six 行都按它。"""
+    arena = rep.mode == "CHERRY"
+    me = next((p for p in rep.players if p.me), None) or next((p for p in rep.players if p.mine), None)
+    my_g = _group(me, arena) if me else (rep.ctx.my_team if rep.ctx else 100)
+    groups = sorted({_group(p, arena) for p in rep.players}, key=lambda g: (g != my_g, g))
+    return [(g, sorted((p for p in rep.players if _group(p, arena) == g), key=lambda p: -p.damage)) for g in groups]
+
+
+def detail_players(game: dict) -> list:
+    """`game.players`：teams[].players 依次展开（v1 / v2 记录都成立）。"""
+    return [p for t in (game or {}).get("teams") or [] for p in t.get("players") or []]
+
+
+def _detail_player(p: PlayerLine, rep: Report, team_k: int, team_dmg: float) -> dict:
+    s = p.s
+    mins = rep.length / 60 if rep.length > 0 else 0
+    d = {"key": p.key, "name": p.name, "champion": p.champion, "cid": p.champion_id,
+         "me": p.me, "party": p.party, "mvp": p.mvp, "title": p.title, "hidden": list(p.hidden),
+         "k": p.kills, "d": p.deaths, "a": p.assists, "dmg": round(p.damage), "taken": round(p.taken),
+         "heal": round(p.heal), "gold": round(p.gold), "cs": round(p.cs),
+         "level": int(_stat(s, "LEVEL", "CHAMP_LEVEL")),
+         "six": dict(p.six), "ranks": dict(p.ranks),
+         # v2
+         "pos": p.pos, "tag": p.tag,
+         "kp": round(min(1.0, (p.kills + p.assists) / team_k), 2) if team_k else 0.0,
+         "share": round(p.damage / team_dmg, 2) if team_dmg else 0.0,
+         "vision": round(p.vision),
+         "wards": int(_stat(s, "WARD_PLACED", "wardsPlaced")),
+         "wkills": int(_stat(s, "WARD_KILLED", "wardsKilled")),
+         "cs_min": round(p.cs / mins, 1) if mins else 0.0,
+         "turrets": int(_stat(s, "TURRETS_KILLED", "turretsKilled", "turretKills")),
+         "magic": round(_stat(s, "MAGIC_DAMAGE_DEALT_TO_CHAMPIONS", "magicDamageDealtToChampions")),
+         "phys": round(_stat(s, "PHYSICAL_DAMAGE_DEALT_TO_CHAMPIONS", "physicalDamageDealtToChampions")),
+         "true": round(_stat(s, "TRUE_DAMAGE_DEALT_TO_CHAMPIONS", "trueDamageDealtToChampions")),
+         "heal_team": round(max(0.0, p.heal_team - p.shield_team)), "shield": round(p.shield_team),
+         "cc": round(p.cc), "dead": round(dead_time(p, rep)), "dead_est": dead_estimated(p),
+         "crit": round(_stat(s, "LARGEST_CRITICAL_STRIKE", "largestCriticalStrike")),
+         "multi": [int(_stat(s, "DOUBLE_KILLS", "doubleKills")), p.triples, p.quadras, p.pentas],
+         "mitigated": round(p.mitigated),
+         "items": list(p.items or [0] * 7),
+         "casts": [int(_stat(s, f"SPELL{i}_CAST", f"spell{i}Casts")) for i in (1, 2, 3, 4)],
+         "summ": [[int(sid), int(_stat(s, f"SUMMON_SPELL{i + 1}_CAST", f"summoner{i + 1}Casts"))]
+                  for i, sid in enumerate((list(p.spells) + [0, 0])[:2])]}
+    if p.puuid:
+        from .friends import pid as _pid
+        d["pid"] = _pid(p.puuid)
+    return d
+
+
+def game_detail(rep: Report, with_thread: bool = False) -> dict:
+    """一局的完整记录（双方所有人），回顾页 / 组队战报用（D.3 v2）。
+
+    with_thread=False（默认，hall_of_fame.json 的 detail）不带 `thread`；debrief.py 传 True（v6 MJ3）。"""
+    groups = detail_teams(rep)
     teams = []
-    for tid in sorted({p.team for p in rep.players}, key=lambda t: (t != (g.my_team if g else 100), t)):
-        ps = [p for p in rep.players if p.team == tid]
-        teams.append({"team": tid, "mine": any(p.mine for p in ps), "win": any(p.win for p in ps),
-                      "kills": sum(p.kills for p in ps), "gold": round(sum(p.gold for p in ps)),
-                      "players": [{"key": p.key, "name": p.name, "champion": p.champion, "cid": p.champion_id,
-                                   "me": p.me, "party": p.party, "mvp": p.mvp, "title": p.title, "hidden": list(p.hidden),
-                                   "k": p.kills, "d": p.deaths, "a": p.assists, "dmg": round(p.damage), "taken": round(p.taken),
-                                   "heal": round(p.heal), "gold": round(p.gold), "cs": round(p.cs),
-                                   "level": int(_stat(p.s, "LEVEL", "CHAMP_LEVEL")),
-                                   "six": dict(p.six), "ranks": dict(p.ranks)}
-                                  for p in sorted(ps, key=lambda p: -p.damage)]})
-    return {"id": rep.game_id, "t": int(time.time()), "mode": rep.mode, "len": round(rep.length), "win": rep.win,
-            "no_vision": no_vision(rep.mode),
-            "party_titles": list(rep.party_titles), "teams": teams}
+    for tid, ps in groups:
+        tk = sum(p.kills for p in ps)
+        td = sum(p.damage for p in ps)
+        teams.append({"team": tid, "mine": tid == groups[0][0] and any(p.mine for p in ps), "win": any(p.win for p in ps),
+                      "kills": tk, "gold": round(sum(p.gold for p in ps)),
+                      "players": [_detail_player(p, rep, tk, td) for p in ps]})
+    flat = [p for _t, ps in groups for p in ps]
+    index = {id(p): i for i, p in enumerate(flat)}
+
+    def ix(p) -> int:
+        return index.get(id(p), -1) if p is not None else -1
+
+    others = [t["kills"] for t in teams[1:]]
+    obj = {}
+    for t in teams:
+        o = dict(rep.obj_tl.get(t["team"]) or {"towers": 0, "inhibs": 0, "drakes": 0, "barons": 0, "heralds": 0,
+                                                "first_blood": False, "first_tower": False})
+        ps = groups[[g for g, _ in groups].index(t["team"])][1]
+        if not o["towers"]:           # timeline 没有 TurretKilled：用结算的 TURRETS_KILLED 之和
+            o["towers"] = int(sum(_stat(p.s, "TURRETS_KILLED", "turretsKilled", "turretKills") for p in ps))
+        if not o["inhibs"]:
+            o["inhibs"] = int(sum(_stat(p.s, "BARRACKS_KILLED", "inhibitorKills") for p in ps))
+        obj[str(t["team"])] = o
+    g = {"id": rep.game_id, "t": int(time.time()), "mode": rep.mode, "len": round(rep.length), "win": rep.win,
+         "no_vision": no_vision(rep.mode),
+         "party_titles": list(rep.party_titles), "teams": teams,
+         # v2
+         "v": 2, "score": [teams[0]["kills"] if teams else 0, max(others) if others else 0],
+         "obj": obj, "kill_tl": [list(k) for k in rep.kill_tl], "events": [list(e) for e in rep.tl_events],
+         "bets": rep.bets, "fame": dict(rep.fame), "duels": rep.duels}
+    if with_thread:
+        g["thread"] = None if rep.thread is None else [
+            [t, kind, team, ix(actor), [ix(a) for a in assists], ix(victim), dict(fl)]
+            for t, kind, team, actor, assists, victim, fl in rep.thread]
+    return g
 
 
 class HallOfFame:
@@ -936,10 +1229,10 @@ class PostGame:
         self.last: Report | None = None
 
     def handle(self, eog: dict, champ_names: dict | None = None, live: dict | None = None) -> Report | None:
-        rep = parse(eog, champ_names)
+        live = live or {}
+        rep = parse(eog, champ_names, live.get("positions"))
         if not rep or self.hof.seen(rep.game_id):
             return None
-        live = live or {}
         mark_party(rep, live.get("party"))
         apply_timeline(rep, live.get("events"), live.get("players"))
         assign_titles(rep)

@@ -3,6 +3,7 @@
  "data": {
   "day": "2026-12-04",
   "share": true,
+  "relay": "ok",
   "rows": [
    {
     "pid": "5b0a7e11c2d3f405",

@@ -23,6 +23,7 @@
   "ach_list": [
    "champion",
    "empty",
+   "error",
    "flat",
    "page_past_end",
    "personal",
@@ -53,6 +54,7 @@
    "hidden",
    "long_names",
    "me_hidden",
+   "no_relay",
    "offline",
    "old_relay",
    "only_me",
@@ -144,6 +146,7 @@
   ],
   "hall_of_fame": [
    "empty",
+   "error",
    "normal"
   ],
   "hof_game": [
@@ -209,7 +212,8 @@
   "preset_save": [
    "bad_name",
    "full",
-   "ok"
+   "ok",
+   "unknown"
   ],
   "preset_undo": [
    "ok",

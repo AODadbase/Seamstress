@@ -42,6 +42,30 @@ GROUPS = [   # 组名是界面翻译用的 key
 ]
 
 
+class ApiError(Exception):
+    """业务错误（A.4 v4 外壳）：`raise ApiError("insufficient", need=40, loan_room=420)`
+    → `{"ok": false, "error": "insufficient", "extra": {"need": 40, "loan_room": 420}}`。业务函数一律不返回 {"ok": false}。"""
+
+    def __init__(self, code: str, **extra):
+        super().__init__(code)
+        self.code = str(code)
+        self.extra = extra
+
+
+def envelope(fn, *args, **kw) -> dict:
+    """调用接口函数并包成 A.4 外壳：成功 {ok:true,data}；ApiError → {ok:false,error:code,extra?}；
+    其他异常 → {ok:false,error:str(e)}。"""
+    try:
+        return {"ok": True, "data": fn(*args, **kw)}
+    except ApiError as e:
+        out = {"ok": False, "error": e.code}
+        if e.extra:
+            out["extra"] = e.extra
+        return out
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+
 def ui_dir() -> str:
     return os.path.join(config_mod.resource_dir(), "seamstress", "ui")
 
@@ -550,6 +574,7 @@ class App:
                      f"窗口：{'独立窗口' if self.window_ok else '浏览器/应用模式'}",
                      f"播放器：{players.current(self.cfg.general)}"]
             lines += riot.diagnose(self.cfg.general.get("league_path", ""))
+            lines += list(postgame_mod.positions.probed.values())      # E.3 位置探针（只有键名与位置类值）
             if sys.platform == "win32":
                 try:
                     import winreg
@@ -683,21 +708,16 @@ class App:
                     # 导入本地音频：请求体就是文件本身，文件名 / 类型 / 时长放在网址参数里
                     from urllib.parse import parse_qs, urlparse
                     q = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
-                    try:
+                    def _upload():
                         if n <= 0 or n > 200 * 1024 * 1024:
                             raise ValueError("bad_size")
                         data = self.rfile.read(n)
-                        song = app.lib.import_local(data, q.get("name", ""), q.get("kind", "bgm"),
+                        return app.lib.import_local(data, q.get("name", ""), q.get("kind", "bgm"),
                                                     float(q.get("dur") or 0))
-                        res = {"ok": True, "data": song}
-                    except Exception as e:
-                        res = {"ok": False, "error": str(e)}
+                    res = envelope(_upload)
                     return self._send(200, json.dumps(res, ensure_ascii=False).encode(), "application/json; charset=utf-8")
-                try:
-                    args = json.loads(self.rfile.read(n) or b"{}")
-                    res = {"ok": True, "data": app.api(self.path[5:], args)}
-                except Exception as e:
-                    res = {"ok": False, "error": str(e)}
+                body = self.rfile.read(n)
+                res = envelope(lambda: app.api(self.path[5:], json.loads(body or b"{}")))
                 self._send(200, json.dumps(res, ensure_ascii=False).encode(), "application/json; charset=utf-8")
 
         try:

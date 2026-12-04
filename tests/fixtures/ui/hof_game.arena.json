@@ -15,8 +15,8 @@
     "team": 100,
     "mine": true,
     "win": true,
-    "kills": 53,
-    "gold": 84980,
+    "kills": 26,
+    "gold": 34070,
     "players": [
      {
       "key": "9c8d7e6f5a4b3c21",
@@ -55,8 +55,8 @@
       },
       "pos": "",
       "tag": "JINX",
-      "kp": 0.43,
-      "share": 0.25,
+      "kp": 0.88,
+      "share": 0.52,
       "vision": 22,
       "wards": 7,
       "wkills": 2,
@@ -142,8 +142,8 @@
       },
       "pos": "",
       "tag": "CN1",
-      "kp": 0.6,
-      "share": 0.22,
+      "kp": 1.0,
+      "share": 0.48,
       "vision": 31,
       "wards": 10,
       "wkills": 3,
@@ -191,7 +191,16 @@
         2
        ]
       ]
-     },
+     }
+    ]
+   },
+   {
+    "team": 200,
+    "mine": false,
+    "win": false,
+    "kills": 15,
+    "gold": 26910,
+    "players": [
      {
       "key": "name:亚索不快乐",
       "name": "亚索不快乐",
@@ -199,7 +208,7 @@
       "cid": 157,
       "me": false,
       "party": false,
-      "mvp": false,
+      "mvp": true,
       "title": "helper",
       "hidden": [],
       "k": 9,
@@ -229,8 +238,8 @@
       },
       "pos": "",
       "tag": "",
-      "kp": 0.28,
-      "share": 0.17,
+      "kp": 1.0,
+      "share": 0.53,
       "vision": 19,
       "wards": 6,
       "wkills": 2,
@@ -316,8 +325,8 @@
       },
       "pos": "",
       "tag": "",
-      "kp": 0.25,
-      "share": 0.15,
+      "kp": 0.87,
+      "share": 0.47,
       "vision": 25,
       "wards": 8,
       "wkills": 3,
@@ -365,181 +374,16 @@
         2
        ]
       ]
-     },
-     {
-      "key": "name:斗魂3",
-      "name": "斗魂3",
-      "champion": "安妮",
-      "cid": 1,
-      "me": false,
-      "party": false,
-      "mvp": false,
-      "title": "helper",
-      "hidden": [],
-      "k": 3,
-      "d": 4,
-      "a": 2,
-      "dmg": 10500,
-      "taken": 8000,
-      "heal": 500,
-      "gold": 6000,
-      "cs": 0,
-      "level": 12,
-      "six": {
-       "kda": 1.25,
-       "dmg": 10500,
-       "tank": 10000,
-       "farm": 4800,
-       "cc": 5,
-       "vision": 1772
-      },
-      "ranks": {
-       "kda": 5,
-       "dmg": 13,
-       "tank": 5,
-       "farm": 5,
-       "cc": 5,
-       "vision": 2
-      },
-      "pos": "",
-      "tag": "",
-      "kp": 0.09,
-      "share": 0.06,
-      "vision": 0,
-      "wards": 0,
-      "wkills": 0,
-      "cs_min": 0.0,
-      "turrets": 0,
-      "magic": 4725,
-      "phys": 4725,
-      "true": 1050,
-      "heal_team": 125,
-      "shield": 100,
-      "cc": 5,
-      "dead": 82,
-      "dead_est": true,
-      "crit": 1039,
-      "multi": [
-       1,
-       0,
-       0,
-       0
-      ],
-      "mitigated": 2000,
-      "pid": "",
-      "items": [
-       3078,
-       3053,
-       6333,
-       3047,
-       3065,
-       3742,
-       3364
-      ],
-      "casts": [
-       212,
-       88,
-       140,
-       9
-      ],
-      "summ": [
-       [
-        4,
-        3
-       ],
-       [
-        14,
-        2
-       ]
-      ]
-     },
-     {
-      "key": "name:斗魂2",
-      "name": "斗魂2",
-      "champion": "安妮",
-      "cid": 1,
-      "me": false,
-      "party": false,
-      "mvp": false,
-      "title": "helper",
-      "hidden": [],
-      "k": 3,
-      "d": 4,
-      "a": 2,
-      "dmg": 10000,
-      "taken": 8000,
-      "heal": 500,
-      "gold": 6000,
-      "cs": 0,
-      "level": 12,
-      "six": {
-       "kda": 1.25,
-       "dmg": 10000,
-       "tank": 10000,
-       "farm": 4800,
-       "cc": 5,
-       "vision": 1772
-      },
-      "ranks": {
-       "kda": 5,
-       "dmg": 14,
-       "tank": 5,
-       "farm": 5,
-       "cc": 5,
-       "vision": 2
-      },
-      "pos": "",
-      "tag": "",
-      "kp": 0.09,
-      "share": 0.05,
-      "vision": 0,
-      "wards": 0,
-      "wkills": 0,
-      "cs_min": 0.0,
-      "turrets": 1,
-      "magic": 4500,
-      "phys": 4500,
-      "true": 1000,
-      "heal_team": 125,
-      "shield": 100,
-      "cc": 5,
-      "dead": 82,
-      "dead_est": true,
-      "crit": 76,
-      "multi": [
-       1,
-       0,
-       0,
-       0
-      ],
-      "mitigated": 2000,
-      "pid": "",
-      "items": [
-       3078,
-       3053,
-       6333,
-       3047,
-       3065,
-       3742,
-       3364
-      ],
-      "casts": [
-       212,
-       88,
-       140,
-       9
-      ],
-      "summ": [
-       [
-        4,
-        3
-       ],
-       [
-        14,
-        2
-       ]
-      ]
-     },
+     }
+    ]
+   },
+   {
+    "team": 300,
+    "mine": false,
+    "win": false,
+    "kills": 6,
+    "gold": 12000,
+    "players": [
      {
       "key": "name:斗魂1",
       "name": "斗魂1",
@@ -547,7 +391,7 @@
       "cid": 1,
       "me": false,
       "party": false,
-      "mvp": false,
+      "mvp": true,
       "title": "helper",
       "hidden": [],
       "k": 3,
@@ -577,8 +421,8 @@
       },
       "pos": "",
       "tag": "",
-      "kp": 0.09,
-      "share": 0.05,
+      "kp": 0.83,
+      "share": 0.51,
       "vision": 0,
       "wards": 0,
       "wkills": 0,
@@ -592,7 +436,7 @@
       "cc": 5,
       "dead": 82,
       "dead_est": true,
-      "crit": 888,
+      "crit": 1039,
       "multi": [
        1,
        0,
@@ -664,16 +508,199 @@
       },
       "pos": "",
       "tag": "",
-      "kp": 0.09,
-      "share": 0.05,
+      "kp": 0.83,
+      "share": 0.49,
+      "vision": 0,
+      "wards": 0,
+      "wkills": 0,
+      "cs_min": 0.0,
+      "turrets": 1,
+      "magic": 4050,
+      "phys": 4050,
+      "true": 900,
+      "heal_team": 125,
+      "shield": 100,
+      "cc": 5,
+      "dead": 82,
+      "dead_est": true,
+      "crit": 76,
+      "multi": [
+       1,
+       0,
+       0,
+       0
+      ],
+      "mitigated": 2000,
+      "pid": "",
+      "items": [
+       3078,
+       3053,
+       6333,
+       3047,
+       3065,
+       3742,
+       3364
+      ],
+      "casts": [
+       212,
+       88,
+       140,
+       9
+      ],
+      "summ": [
+       [
+        4,
+        3
+       ],
+       [
+        14,
+        2
+       ]
+      ]
+     }
+    ]
+   },
+   {
+    "team": 400,
+    "mine": false,
+    "win": false,
+    "kills": 6,
+    "gold": 12000,
+    "players": [
+     {
+      "key": "name:斗魂3",
+      "name": "斗魂3",
+      "champion": "安妮",
+      "cid": 1,
+      "me": false,
+      "party": false,
+      "mvp": true,
+      "title": "helper",
+      "hidden": [],
+      "k": 3,
+      "d": 4,
+      "a": 2,
+      "dmg": 10500,
+      "taken": 8000,
+      "heal": 500,
+      "gold": 6000,
+      "cs": 0,
+      "level": 12,
+      "six": {
+       "kda": 1.25,
+       "dmg": 10500,
+       "tank": 10000,
+       "farm": 4800,
+       "cc": 5,
+       "vision": 1772
+      },
+      "ranks": {
+       "kda": 5,
+       "dmg": 13,
+       "tank": 5,
+       "farm": 5,
+       "cc": 5,
+       "vision": 2
+      },
+      "pos": "",
+      "tag": "",
+      "kp": 0.83,
+      "share": 0.51,
+      "vision": 0,
+      "wards": 0,
+      "wkills": 0,
+      "cs_min": 0.0,
+      "turrets": 0,
+      "magic": 4725,
+      "phys": 4725,
+      "true": 1050,
+      "heal_team": 125,
+      "shield": 100,
+      "cc": 5,
+      "dead": 82,
+      "dead_est": true,
+      "crit": 888,
+      "multi": [
+       1,
+       0,
+       0,
+       0
+      ],
+      "mitigated": 2000,
+      "pid": "",
+      "items": [
+       3078,
+       3053,
+       6333,
+       3047,
+       3065,
+       3742,
+       3364
+      ],
+      "casts": [
+       212,
+       88,
+       140,
+       9
+      ],
+      "summ": [
+       [
+        4,
+        3
+       ],
+       [
+        14,
+        2
+       ]
+      ]
+     },
+     {
+      "key": "name:斗魂2",
+      "name": "斗魂2",
+      "champion": "安妮",
+      "cid": 1,
+      "me": false,
+      "party": false,
+      "mvp": false,
+      "title": "helper",
+      "hidden": [],
+      "k": 3,
+      "d": 4,
+      "a": 2,
+      "dmg": 10000,
+      "taken": 8000,
+      "heal": 500,
+      "gold": 6000,
+      "cs": 0,
+      "level": 12,
+      "six": {
+       "kda": 1.25,
+       "dmg": 10000,
+       "tank": 10000,
+       "farm": 4800,
+       "cc": 5,
+       "vision": 1772
+      },
+      "ranks": {
+       "kda": 5,
+       "dmg": 14,
+       "tank": 5,
+       "farm": 5,
+       "cc": 5,
+       "vision": 2
+      },
+      "pos": "",
+      "tag": "",
+      "kp": 0.83,
+      "share": 0.49,
       "vision": 0,
       "wards": 0,
       "wkills": 0,
       "cs_min": 0.0,
       "turrets": 3,
-      "magic": 4050,
-      "phys": 4050,
-      "true": 900,
+      "magic": 4500,
+      "phys": 4500,
+      "true": 1000,
       "heal_team": 125,
       "shield": 100,
       "cc": 5,
@@ -717,534 +744,12 @@
     ]
    },
    {
-    "team": 200,
+    "team": 500,
     "mine": false,
     "win": false,
-    "kills": 24,
-    "gold": 48000,
+    "kills": 6,
+    "gold": 12000,
     "players": [
-     {
-      "key": "name:斗魂11",
-      "name": "斗魂11",
-      "champion": "安妮",
-      "cid": 1,
-      "me": false,
-      "party": false,
-      "mvp": true,
-      "title": "helper",
-      "hidden": [],
-      "k": 3,
-      "d": 4,
-      "a": 2,
-      "dmg": 14500,
-      "taken": 8000,
-      "heal": 500,
-      "gold": 6000,
-      "cs": 0,
-      "level": 12,
-      "six": {
-       "kda": 1.25,
-       "dmg": 14500,
-       "tank": 10000,
-       "farm": 4800,
-       "cc": 5,
-       "vision": 1772
-      },
-      "ranks": {
-       "kda": 5,
-       "dmg": 5,
-       "tank": 5,
-       "farm": 5,
-       "cc": 5,
-       "vision": 2
-      },
-      "pos": "",
-      "tag": "",
-      "kp": 0.21,
-      "share": 0.14,
-      "vision": 0,
-      "wards": 0,
-      "wkills": 0,
-      "cs_min": 0.0,
-      "turrets": 1,
-      "magic": 6525,
-      "phys": 6525,
-      "true": 1450,
-      "heal_team": 125,
-      "shield": 100,
-      "cc": 5,
-      "dead": 82,
-      "dead_est": true,
-      "crit": 185,
-      "multi": [
-       1,
-       0,
-       0,
-       0
-      ],
-      "mitigated": 2000,
-      "pid": "",
-      "items": [
-       3078,
-       3053,
-       6333,
-       3047,
-       3065,
-       3742,
-       3364
-      ],
-      "casts": [
-       212,
-       88,
-       140,
-       9
-      ],
-      "summ": [
-       [
-        4,
-        3
-       ],
-       [
-        14,
-        2
-       ]
-      ]
-     },
-     {
-      "key": "name:斗魂10",
-      "name": "斗魂10",
-      "champion": "安妮",
-      "cid": 1,
-      "me": false,
-      "party": false,
-      "mvp": false,
-      "title": "helper",
-      "hidden": [],
-      "k": 3,
-      "d": 4,
-      "a": 2,
-      "dmg": 14000,
-      "taken": 8000,
-      "heal": 500,
-      "gold": 6000,
-      "cs": 0,
-      "level": 12,
-      "six": {
-       "kda": 1.25,
-       "dmg": 14000,
-       "tank": 10000,
-       "farm": 4800,
-       "cc": 5,
-       "vision": 1772
-      },
-      "ranks": {
-       "kda": 5,
-       "dmg": 6,
-       "tank": 5,
-       "farm": 5,
-       "cc": 5,
-       "vision": 2
-      },
-      "pos": "",
-      "tag": "",
-      "kp": 0.21,
-      "share": 0.14,
-      "vision": 0,
-      "wards": 0,
-      "wkills": 0,
-      "cs_min": 0.0,
-      "turrets": 3,
-      "magic": 6300,
-      "phys": 6300,
-      "true": 1400,
-      "heal_team": 125,
-      "shield": 100,
-      "cc": 5,
-      "dead": 82,
-      "dead_est": true,
-      "crit": 121,
-      "multi": [
-       1,
-       0,
-       0,
-       0
-      ],
-      "mitigated": 2000,
-      "pid": "",
-      "items": [
-       3078,
-       3053,
-       6333,
-       3047,
-       3065,
-       3742,
-       3364
-      ],
-      "casts": [
-       212,
-       88,
-       140,
-       9
-      ],
-      "summ": [
-       [
-        4,
-        3
-       ],
-       [
-        14,
-        2
-       ]
-      ]
-     },
-     {
-      "key": "name:斗魂9",
-      "name": "斗魂9",
-      "champion": "安妮",
-      "cid": 1,
-      "me": false,
-      "party": false,
-      "mvp": false,
-      "title": "helper",
-      "hidden": [],
-      "k": 3,
-      "d": 4,
-      "a": 2,
-      "dmg": 13500,
-      "taken": 8000,
-      "heal": 500,
-      "gold": 6000,
-      "cs": 0,
-      "level": 12,
-      "six": {
-       "kda": 1.25,
-       "dmg": 13500,
-       "tank": 10000,
-       "farm": 4800,
-       "cc": 5,
-       "vision": 1772
-      },
-      "ranks": {
-       "kda": 5,
-       "dmg": 7,
-       "tank": 5,
-       "farm": 5,
-       "cc": 5,
-       "vision": 2
-      },
-      "pos": "",
-      "tag": "",
-      "kp": 0.21,
-      "share": 0.13,
-      "vision": 0,
-      "wards": 0,
-      "wkills": 0,
-      "cs_min": 0.0,
-      "turrets": 0,
-      "magic": 6075,
-      "phys": 6075,
-      "true": 1350,
-      "heal_team": 125,
-      "shield": 100,
-      "cc": 5,
-      "dead": 82,
-      "dead_est": true,
-      "crit": 457,
-      "multi": [
-       1,
-       0,
-       0,
-       0
-      ],
-      "mitigated": 2000,
-      "pid": "",
-      "items": [
-       3078,
-       3053,
-       6333,
-       3047,
-       3065,
-       3742,
-       3364
-      ],
-      "casts": [
-       212,
-       88,
-       140,
-       9
-      ],
-      "summ": [
-       [
-        4,
-        3
-       ],
-       [
-        14,
-        2
-       ]
-      ]
-     },
-     {
-      "key": "name:斗魂8",
-      "name": "斗魂8",
-      "champion": "安妮",
-      "cid": 1,
-      "me": false,
-      "party": false,
-      "mvp": false,
-      "title": "helper",
-      "hidden": [],
-      "k": 3,
-      "d": 4,
-      "a": 2,
-      "dmg": 13000,
-      "taken": 8000,
-      "heal": 500,
-      "gold": 6000,
-      "cs": 0,
-      "level": 12,
-      "six": {
-       "kda": 1.25,
-       "dmg": 13000,
-       "tank": 10000,
-       "farm": 4800,
-       "cc": 5,
-       "vision": 1772
-      },
-      "ranks": {
-       "kda": 5,
-       "dmg": 8,
-       "tank": 5,
-       "farm": 5,
-       "cc": 5,
-       "vision": 2
-      },
-      "pos": "",
-      "tag": "",
-      "kp": 0.21,
-      "share": 0.13,
-      "vision": 0,
-      "wards": 0,
-      "wkills": 0,
-      "cs_min": 0.0,
-      "turrets": 0,
-      "magic": 5850,
-      "phys": 5850,
-      "true": 1300,
-      "heal_team": 125,
-      "shield": 100,
-      "cc": 5,
-      "dead": 82,
-      "dead_est": true,
-      "crit": 1181,
-      "multi": [
-       1,
-       0,
-       0,
-       0
-      ],
-      "mitigated": 2000,
-      "pid": "",
-      "items": [
-       3078,
-       3053,
-       6333,
-       3047,
-       3065,
-       3742,
-       3364
-      ],
-      "casts": [
-       212,
-       88,
-       140,
-       9
-      ],
-      "summ": [
-       [
-        4,
-        3
-       ],
-       [
-        14,
-        2
-       ]
-      ]
-     },
-     {
-      "key": "name:斗魂7",
-      "name": "斗魂7",
-      "champion": "安妮",
-      "cid": 1,
-      "me": false,
-      "party": false,
-      "mvp": false,
-      "title": "helper",
-      "hidden": [],
-      "k": 3,
-      "d": 4,
-      "a": 2,
-      "dmg": 12500,
-      "taken": 8000,
-      "heal": 500,
-      "gold": 6000,
-      "cs": 0,
-      "level": 12,
-      "six": {
-       "kda": 1.25,
-       "dmg": 12500,
-       "tank": 10000,
-       "farm": 4800,
-       "cc": 5,
-       "vision": 1772
-      },
-      "ranks": {
-       "kda": 5,
-       "dmg": 9,
-       "tank": 5,
-       "farm": 5,
-       "cc": 5,
-       "vision": 2
-      },
-      "pos": "",
-      "tag": "",
-      "kp": 0.21,
-      "share": 0.12,
-      "vision": 0,
-      "wards": 0,
-      "wkills": 0,
-      "cs_min": 0.0,
-      "turrets": 3,
-      "magic": 5625,
-      "phys": 5625,
-      "true": 1250,
-      "heal_team": 125,
-      "shield": 100,
-      "cc": 5,
-      "dead": 82,
-      "dead_est": true,
-      "crit": 101,
-      "multi": [
-       1,
-       0,
-       0,
-       0
-      ],
-      "mitigated": 2000,
-      "pid": "",
-      "items": [
-       3078,
-       3053,
-       6333,
-       3047,
-       3065,
-       3742,
-       3364
-      ],
-      "casts": [
-       212,
-       88,
-       140,
-       9
-      ],
-      "summ": [
-       [
-        4,
-        3
-       ],
-       [
-        14,
-        2
-       ]
-      ]
-     },
-     {
-      "key": "name:斗魂6",
-      "name": "斗魂6",
-      "champion": "安妮",
-      "cid": 1,
-      "me": false,
-      "party": false,
-      "mvp": false,
-      "title": "helper",
-      "hidden": [],
-      "k": 3,
-      "d": 4,
-      "a": 2,
-      "dmg": 12000,
-      "taken": 8000,
-      "heal": 500,
-      "gold": 6000,
-      "cs": 0,
-      "level": 12,
-      "six": {
-       "kda": 1.25,
-       "dmg": 12000,
-       "tank": 10000,
-       "farm": 4800,
-       "cc": 5,
-       "vision": 1772
-      },
-      "ranks": {
-       "kda": 5,
-       "dmg": 10,
-       "tank": 5,
-       "farm": 5,
-       "cc": 5,
-       "vision": 2
-      },
-      "pos": "",
-      "tag": "",
-      "kp": 0.21,
-      "share": 0.12,
-      "vision": 0,
-      "wards": 0,
-      "wkills": 0,
-      "cs_min": 0.0,
-      "turrets": 1,
-      "magic": 5400,
-      "phys": 5400,
-      "true": 1200,
-      "heal_team": 125,
-      "shield": 100,
-      "cc": 5,
-      "dead": 82,
-      "dead_est": true,
-      "crit": 95,
-      "multi": [
-       1,
-       0,
-       0,
-       0
-      ],
-      "mitigated": 2000,
-      "pid": "",
-      "items": [
-       3078,
-       3053,
-       6333,
-       3047,
-       3065,
-       3742,
-       3364
-      ],
-      "casts": [
-       212,
-       88,
-       140,
-       9
-      ],
-      "summ": [
-       [
-        4,
-        3
-       ],
-       [
-        14,
-        2
-       ]
-      ]
-     },
      {
       "key": "name:斗魂5",
       "name": "斗魂5",
@@ -1252,7 +757,7 @@
       "cid": 1,
       "me": false,
       "party": false,
-      "mvp": false,
+      "mvp": true,
       "title": "helper",
       "hidden": [],
       "k": 3,
@@ -1282,8 +787,8 @@
       },
       "pos": "",
       "tag": "",
-      "kp": 0.21,
-      "share": 0.11,
+      "kp": 0.83,
+      "share": 0.51,
       "vision": 0,
       "wards": 0,
       "wkills": 0,
@@ -1297,7 +802,7 @@
       "cc": 5,
       "dead": 82,
       "dead_est": true,
-      "crit": 593,
+      "crit": 185,
       "multi": [
        1,
        0,
@@ -1369,8 +874,8 @@
       },
       "pos": "",
       "tag": "",
-      "kp": 0.21,
-      "share": 0.11,
+      "kp": 0.83,
+      "share": 0.49,
       "vision": 0,
       "wards": 0,
       "wkills": 0,
@@ -1379,6 +884,555 @@
       "magic": 4950,
       "phys": 4950,
       "true": 1100,
+      "heal_team": 125,
+      "shield": 100,
+      "cc": 5,
+      "dead": 82,
+      "dead_est": true,
+      "crit": 121,
+      "multi": [
+       1,
+       0,
+       0,
+       0
+      ],
+      "mitigated": 2000,
+      "pid": "",
+      "items": [
+       3078,
+       3053,
+       6333,
+       3047,
+       3065,
+       3742,
+       3364
+      ],
+      "casts": [
+       212,
+       88,
+       140,
+       9
+      ],
+      "summ": [
+       [
+        4,
+        3
+       ],
+       [
+        14,
+        2
+       ]
+      ]
+     }
+    ]
+   },
+   {
+    "team": 600,
+    "mine": false,
+    "win": false,
+    "kills": 6,
+    "gold": 12000,
+    "players": [
+     {
+      "key": "name:斗魂7",
+      "name": "斗魂7",
+      "champion": "安妮",
+      "cid": 1,
+      "me": false,
+      "party": false,
+      "mvp": true,
+      "title": "helper",
+      "hidden": [],
+      "k": 3,
+      "d": 4,
+      "a": 2,
+      "dmg": 12500,
+      "taken": 8000,
+      "heal": 500,
+      "gold": 6000,
+      "cs": 0,
+      "level": 12,
+      "six": {
+       "kda": 1.25,
+       "dmg": 12500,
+       "tank": 10000,
+       "farm": 4800,
+       "cc": 5,
+       "vision": 1772
+      },
+      "ranks": {
+       "kda": 5,
+       "dmg": 9,
+       "tank": 5,
+       "farm": 5,
+       "cc": 5,
+       "vision": 2
+      },
+      "pos": "",
+      "tag": "",
+      "kp": 0.83,
+      "share": 0.51,
+      "vision": 0,
+      "wards": 0,
+      "wkills": 0,
+      "cs_min": 0.0,
+      "turrets": 0,
+      "magic": 5625,
+      "phys": 5625,
+      "true": 1250,
+      "heal_team": 125,
+      "shield": 100,
+      "cc": 5,
+      "dead": 82,
+      "dead_est": true,
+      "crit": 457,
+      "multi": [
+       1,
+       0,
+       0,
+       0
+      ],
+      "mitigated": 2000,
+      "pid": "",
+      "items": [
+       3078,
+       3053,
+       6333,
+       3047,
+       3065,
+       3742,
+       3364
+      ],
+      "casts": [
+       212,
+       88,
+       140,
+       9
+      ],
+      "summ": [
+       [
+        4,
+        3
+       ],
+       [
+        14,
+        2
+       ]
+      ]
+     },
+     {
+      "key": "name:斗魂6",
+      "name": "斗魂6",
+      "champion": "安妮",
+      "cid": 1,
+      "me": false,
+      "party": false,
+      "mvp": false,
+      "title": "helper",
+      "hidden": [],
+      "k": 3,
+      "d": 4,
+      "a": 2,
+      "dmg": 12000,
+      "taken": 8000,
+      "heal": 500,
+      "gold": 6000,
+      "cs": 0,
+      "level": 12,
+      "six": {
+       "kda": 1.25,
+       "dmg": 12000,
+       "tank": 10000,
+       "farm": 4800,
+       "cc": 5,
+       "vision": 1772
+      },
+      "ranks": {
+       "kda": 5,
+       "dmg": 10,
+       "tank": 5,
+       "farm": 5,
+       "cc": 5,
+       "vision": 2
+      },
+      "pos": "",
+      "tag": "",
+      "kp": 0.83,
+      "share": 0.49,
+      "vision": 0,
+      "wards": 0,
+      "wkills": 0,
+      "cs_min": 0.0,
+      "turrets": 0,
+      "magic": 5400,
+      "phys": 5400,
+      "true": 1200,
+      "heal_team": 125,
+      "shield": 100,
+      "cc": 5,
+      "dead": 82,
+      "dead_est": true,
+      "crit": 1181,
+      "multi": [
+       1,
+       0,
+       0,
+       0
+      ],
+      "mitigated": 2000,
+      "pid": "",
+      "items": [
+       3078,
+       3053,
+       6333,
+       3047,
+       3065,
+       3742,
+       3364
+      ],
+      "casts": [
+       212,
+       88,
+       140,
+       9
+      ],
+      "summ": [
+       [
+        4,
+        3
+       ],
+       [
+        14,
+        2
+       ]
+      ]
+     }
+    ]
+   },
+   {
+    "team": 700,
+    "mine": false,
+    "win": false,
+    "kills": 6,
+    "gold": 12000,
+    "players": [
+     {
+      "key": "name:斗魂9",
+      "name": "斗魂9",
+      "champion": "安妮",
+      "cid": 1,
+      "me": false,
+      "party": false,
+      "mvp": true,
+      "title": "helper",
+      "hidden": [],
+      "k": 3,
+      "d": 4,
+      "a": 2,
+      "dmg": 13500,
+      "taken": 8000,
+      "heal": 500,
+      "gold": 6000,
+      "cs": 0,
+      "level": 12,
+      "six": {
+       "kda": 1.25,
+       "dmg": 13500,
+       "tank": 10000,
+       "farm": 4800,
+       "cc": 5,
+       "vision": 1772
+      },
+      "ranks": {
+       "kda": 5,
+       "dmg": 7,
+       "tank": 5,
+       "farm": 5,
+       "cc": 5,
+       "vision": 2
+      },
+      "pos": "",
+      "tag": "",
+      "kp": 0.83,
+      "share": 0.51,
+      "vision": 0,
+      "wards": 0,
+      "wkills": 0,
+      "cs_min": 0.0,
+      "turrets": 3,
+      "magic": 6075,
+      "phys": 6075,
+      "true": 1350,
+      "heal_team": 125,
+      "shield": 100,
+      "cc": 5,
+      "dead": 82,
+      "dead_est": true,
+      "crit": 101,
+      "multi": [
+       1,
+       0,
+       0,
+       0
+      ],
+      "mitigated": 2000,
+      "pid": "",
+      "items": [
+       3078,
+       3053,
+       6333,
+       3047,
+       3065,
+       3742,
+       3364
+      ],
+      "casts": [
+       212,
+       88,
+       140,
+       9
+      ],
+      "summ": [
+       [
+        4,
+        3
+       ],
+       [
+        14,
+        2
+       ]
+      ]
+     },
+     {
+      "key": "name:斗魂8",
+      "name": "斗魂8",
+      "champion": "安妮",
+      "cid": 1,
+      "me": false,
+      "party": false,
+      "mvp": false,
+      "title": "helper",
+      "hidden": [],
+      "k": 3,
+      "d": 4,
+      "a": 2,
+      "dmg": 13000,
+      "taken": 8000,
+      "heal": 500,
+      "gold": 6000,
+      "cs": 0,
+      "level": 12,
+      "six": {
+       "kda": 1.25,
+       "dmg": 13000,
+       "tank": 10000,
+       "farm": 4800,
+       "cc": 5,
+       "vision": 1772
+      },
+      "ranks": {
+       "kda": 5,
+       "dmg": 8,
+       "tank": 5,
+       "farm": 5,
+       "cc": 5,
+       "vision": 2
+      },
+      "pos": "",
+      "tag": "",
+      "kp": 0.83,
+      "share": 0.49,
+      "vision": 0,
+      "wards": 0,
+      "wkills": 0,
+      "cs_min": 0.0,
+      "turrets": 1,
+      "magic": 5850,
+      "phys": 5850,
+      "true": 1300,
+      "heal_team": 125,
+      "shield": 100,
+      "cc": 5,
+      "dead": 82,
+      "dead_est": true,
+      "crit": 95,
+      "multi": [
+       1,
+       0,
+       0,
+       0
+      ],
+      "mitigated": 2000,
+      "pid": "",
+      "items": [
+       3078,
+       3053,
+       6333,
+       3047,
+       3065,
+       3742,
+       3364
+      ],
+      "casts": [
+       212,
+       88,
+       140,
+       9
+      ],
+      "summ": [
+       [
+        4,
+        3
+       ],
+       [
+        14,
+        2
+       ]
+      ]
+     }
+    ]
+   },
+   {
+    "team": 800,
+    "mine": false,
+    "win": false,
+    "kills": 6,
+    "gold": 12000,
+    "players": [
+     {
+      "key": "name:斗魂11",
+      "name": "斗魂11",
+      "champion": "安妮",
+      "cid": 1,
+      "me": false,
+      "party": false,
+      "mvp": true,
+      "title": "helper",
+      "hidden": [],
+      "k": 3,
+      "d": 4,
+      "a": 2,
+      "dmg": 14500,
+      "taken": 8000,
+      "heal": 500,
+      "gold": 6000,
+      "cs": 0,
+      "level": 12,
+      "six": {
+       "kda": 1.25,
+       "dmg": 14500,
+       "tank": 10000,
+       "farm": 4800,
+       "cc": 5,
+       "vision": 1772
+      },
+      "ranks": {
+       "kda": 5,
+       "dmg": 5,
+       "tank": 5,
+       "farm": 5,
+       "cc": 5,
+       "vision": 2
+      },
+      "pos": "",
+      "tag": "",
+      "kp": 0.83,
+      "share": 0.51,
+      "vision": 0,
+      "wards": 0,
+      "wkills": 0,
+      "cs_min": 0.0,
+      "turrets": 1,
+      "magic": 6525,
+      "phys": 6525,
+      "true": 1450,
+      "heal_team": 125,
+      "shield": 100,
+      "cc": 5,
+      "dead": 82,
+      "dead_est": true,
+      "crit": 593,
+      "multi": [
+       1,
+       0,
+       0,
+       0
+      ],
+      "mitigated": 2000,
+      "pid": "",
+      "items": [
+       3078,
+       3053,
+       6333,
+       3047,
+       3065,
+       3742,
+       3364
+      ],
+      "casts": [
+       212,
+       88,
+       140,
+       9
+      ],
+      "summ": [
+       [
+        4,
+        3
+       ],
+       [
+        14,
+        2
+       ]
+      ]
+     },
+     {
+      "key": "name:斗魂10",
+      "name": "斗魂10",
+      "champion": "安妮",
+      "cid": 1,
+      "me": false,
+      "party": false,
+      "mvp": false,
+      "title": "helper",
+      "hidden": [],
+      "k": 3,
+      "d": 4,
+      "a": 2,
+      "dmg": 14000,
+      "taken": 8000,
+      "heal": 500,
+      "gold": 6000,
+      "cs": 0,
+      "level": 12,
+      "six": {
+       "kda": 1.25,
+       "dmg": 14000,
+       "tank": 10000,
+       "farm": 4800,
+       "cc": 5,
+       "vision": 1772
+      },
+      "ranks": {
+       "kda": 5,
+       "dmg": 6,
+       "tank": 5,
+       "farm": 5,
+       "cc": 5,
+       "vision": 2
+      },
+      "pos": "",
+      "tag": "",
+      "kp": 0.83,
+      "share": 0.49,
+      "vision": 0,
+      "wards": 0,
+      "wkills": 0,
+      "cs_min": 0.0,
+      "turrets": 3,
+      "magic": 6300,
+      "phys": 6300,
+      "true": 1400,
       "heal_team": 125,
       "shield": 100,
       "cc": 5,
@@ -1424,8 +1478,8 @@
   ],
   "v": 2,
   "score": [
-   53,
-   24
+   26,
+   15
   ],
   "obj": {
    "100": {
@@ -1434,7 +1488,7 @@
     "drakes": 3,
     "barons": 1,
     "heralds": 1,
-    "first_blood": true,
+    "first_blood": false,
     "first_tower": true
    },
    "200": {
@@ -1449,51 +1503,99 @@
   },
   "kill_tl": [
    [
-    267.7,
+    176.9,
+    800
+   ],
+   [
+    181.5,
     100
    ],
    [
-    302.4,
+    220.1,
+    500
+   ],
+   [
+    228.3,
     100
    ],
    [
-    321.4,
+    235.0,
+    500
+   ],
+   [
+    267.4,
+    500
+   ],
+   [
+    278.5,
     100
    ],
    [
-    343.1,
+    290.4,
+    100
+   ],
+   [
+    291.4,
+    400
+   ],
+   [
+    292.4,
+    100
+   ],
+   [
+    302.1,
     200
    ],
    [
-    391.3,
+    303.9,
+    300
+   ],
+   [
+    390.8,
+    400
+   ],
+   [
+    392.3,
+    300
+   ],
+   [
+    409.9,
     100
    ],
    [
-    474.2,
+    481.9,
     100
    ],
    [
-    476.7,
-    100
+    536.3,
+    300
    ],
    [
-    484.7,
-    100
+    543.0,
+    300
    ],
    [
-    493.5,
-    100
-   ],
-   [
-    498.1,
-    100
-   ],
-   [
-    523.0,
+    559.4,
     200
    ],
    [
-    550.7,
+    565.5,
+    200
+   ],
+   [
+    591.6,
+    100
+   ],
+   [
+    616.9,
+    100
+   ],
+   [
+    625.7,
+    700
+   ],
+   [
+    631.0,
     100
    ],
    [
@@ -1501,180 +1603,216 @@
     200
    ],
    [
-    649.0,
+    651.6,
     200
    ],
    [
-    672.0,
+    705.4,
     100
    ],
    [
-    745.4,
+    711.3,
+    500
+   ],
+   [
+    780.5,
+    400
+   ],
+   [
+    809.5,
+    400
+   ],
+   [
+    868.6,
     100
    ],
    [
-    755.6,
-    200
+    905.6,
+    700
    ],
    [
-    779.8,
+    914.9,
+    600
+   ],
+   [
+    920.6,
+    600
+   ],
+   [
+    943.2,
+    300
+   ],
+   [
+    977.3,
+    400
+   ],
+   [
+    996.3,
     100
    ],
    [
-    820.7,
+    1008.7,
     100
    ],
    [
-    940.5,
+    1030.5,
     100
    ],
    [
-    943.7,
+    1039.6,
     200
    ],
    [
-    951.2,
-    200
-   ],
-   [
-    954.2,
-    200
-   ],
-   [
-    967.0,
-    200
-   ],
-   [
-    974.9,
-    200
-   ],
-   [
-    991.5,
+    1101.6,
     100
    ],
    [
-    1014.3,
+    1132.3,
+    500
+   ],
+   [
+    1148.6,
+    700
+   ],
+   [
+    1153.9,
+    600
+   ],
+   [
+    1185.7,
+    300
+   ],
+   [
+    1204.1,
     100
    ],
    [
-    1017.8,
+    1209.3,
     100
    ],
    [
-    1048.3,
-    100
-   ],
-   [
-    1056.6,
-    200
-   ],
-   [
-    1098.8,
-    200
-   ],
-   [
-    1155.6,
-    200
-   ],
-   [
-    1158.2,
-    200
-   ],
-   [
-    1163.0,
-    200
-   ],
-   [
-    1176.5,
-    100
-   ],
-   [
-    1177.4,
-    100
-   ],
-   [
-    1212.0,
-    200
-   ],
-   [
-    1215.4,
-    200
+    1216.5,
+    800
    ],
    [
     1226.2,
     200
    ],
    [
-    1305.2,
-    100
-   ],
-   [
-    1308.5,
+    1238.0,
     200
    ],
    [
-    1373.7,
+    1248.2,
+    100
+   ],
+   [
+    1299.2,
+    800
+   ],
+   [
+    1323.6,
+    100
+   ],
+   [
+    1340.5,
+    800
+   ],
+   [
+    1346.9,
     200
    ],
    [
-    1389.3,
+    1356.4,
+    100
+   ],
+   [
+    1398.3,
+    100
+   ],
+   [
+    1410.3,
+    700
+   ],
+   [
+    1416.3,
     200
    ],
    [
-    1405.0,
-    100
+    1429.5,
+    500
    ],
    [
-    1419.1,
-    100
+    1449.4,
+    800
    ],
    [
-    1419.4,
-    100
+    1462.5,
+    400
    ],
    [
-    1469.8,
-    100
+    1485.8,
+    700
    ],
    [
-    1472.7,
+    1504.6,
     200
    ],
    [
-    1494.8,
-    100
+    1510.8,
+    600
    ],
    [
-    1565.3,
-    100
-   ],
-   [
-    1670.4,
-    100
-   ],
-   [
-    1680.3,
-    100
-   ],
-   [
-    1738.5,
+    1517.7,
     200
    ],
    [
-    1743.7,
+    1530.8,
     200
    ],
    [
-    1749.5,
+    1565.4,
+    700
+   ],
+   [
+    1566.4,
     200
    ],
    [
-    1786.9,
+    1578.3,
     100
    ],
    [
-    1806.6,
+    1644.5,
+    200
+   ],
+   [
+    1653.0,
+    600
+   ],
+   [
+    1673.2,
     100
+   ],
+   [
+    1674.1,
+    600
+   ],
+   [
+    1711.0,
+    100
+   ],
+   [
+    1750.5,
+    100
+   ],
+   [
+    1753.1,
+    800
+   ],
+   [
+    1756.2,
+    200
    ]
   ],
   "events": [

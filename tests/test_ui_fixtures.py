@@ -10,6 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 UI = os.path.join(HERE, "fixtures", "ui")
 sys.path.insert(0, HERE)
 import make_ui_fixtures as gen  # noqa: E402
+from detail_order import flat, order_problems  # noqa: E402
 
 FILES = sorted(f for f in glob.glob(os.path.join(UI, "*.json")) if not os.path.basename(f).startswith("_"))
 
@@ -26,7 +27,7 @@ ERRORS = {
     "fame_buy": {"owned", "insufficient", "locked", "in_debt", "unknown"},
     "fame_equip": {"not_owned"},
     "fame_rematch": {"no_duel", "insufficient", "in_debt", "loan_limit", "closed", "locked"},
-    "preset_save": {"full", "bad_name"},
+    "preset_save": {"full", "bad_name", "unknown"},
     "preset_diff": {"unknown"},
     "ach_champ": {"unknown"},
     "ach_get": {"unknown"},
@@ -176,7 +177,7 @@ def test_debrief_contract_fields():
         assert len(d["six"]["values"]) == len(ps) == len(d["six"]["norm"]) == len(d["six"]["ranks"])
         assert set(d["six"]) >= {"axes", "labels", "values", "norm", "ranks", "first", "mvp", "mvp_enemy", "est"}
         for m in d["mates"]:
-            assert 0 <= m["idx"] < len(ps) and ps[m["idx"]]["name"] == m["name"] or st == "long_names"
+            assert 0 <= m["idx"] < len(ps) and ps[m["idx"]]["name"] == m["name"], (st, m["name"])
             assert set(m["summary"]) == {"kda", "kp", "rank_sum", "alive", "alive_est", "net", "ach_n", "title_n"}
             assert len(m["ach"]) <= 12
         th = d["game"].get("thread")
@@ -198,3 +199,114 @@ def test_state_light_fields():
         for k in ("coins", "debt", "party_rev", "coin_seq", "coin_events", "debrief_rev", "debrief_new"):
             assert k in d
         assert isinstance(d["coins"], int) and d["coins"] >= 0
+
+
+# ---------------------------------------------------------------- P1：关闭 P0 的条件 1–5、7
+
+WINDOW = {"ChampSelect", "GameStart", "InProgress"}
+POST = {"WaitingForStats", "PreEndOfGame", "EndOfGame"}
+
+
+def _closed_reason(d):
+    """A.4 #2 Amendment 7 的判定顺序里，从夹具能观察到的条件（disabled / mode 看不到，单独处理）。"""
+    r, mem = d["relay"], d["members"]
+    peers2 = [m for m in mem if m["seamstress"] and not m["old"] and m["pid"]]
+    order = [("no_relay", not r["configured"]),
+             ("offline", r["configured"] and not r["connected"]),
+             ("old_relay", r["connected"] and r["proto"] == 1),
+             ("solo", len(mem) <= 1),
+             ("not_party", len(peers2) < 2),
+             ("phase", d["phase"] not in WINDOW)]
+    return next((code for code, hit in order if hit), "mode")
+
+
+def test_party_view_state_reason_order():
+    """条件 1：每个 party_view 夹具的 phase / state / reason 都满足 Amendment 7 的判定顺序。"""
+    pv = by_api()["party_view"]
+    assert pv["lobby"]["data"]["bets"]["reason"] == "phase"
+    assert pv["duel_void"]["data"]["bets"]["state"] == "settled"
+    for st, e in pv.items():
+        if not e["ok"]:
+            continue
+        d, b = e["data"], e["data"]["bets"]
+        if b["state"] in ("settled", "settling"):
+            assert d["phase"] in POST, st
+        elif b["state"] in ("locked", "cancelled"):
+            assert d["phase"] not in POST, st
+        elif b["state"] == "open":
+            assert d["phase"] in WINDOW and b["reason"] == "" and d["relay"]["connected"] and d["relay"]["proto"] == 2, st
+            assert _closed_reason(d) == "mode", st          # 能观察到的关闭条件一个都不成立
+        else:
+            assert b["state"] == "closed", st
+            assert b["round"] == "" and b["timer"] is None and b["markets"] == [], st
+            if b["reason"] != "disabled":
+                assert b["reason"] == _closed_reason(d), (st, b["reason"], _closed_reason(d))
+        if b["state"] != "closed":
+            assert b["reason"] == "", st
+    assert {e["data"]["bets"]["reason"] for e in pv.values() if e["ok"]} >= {"phase", "disabled", "mode"}
+
+
+def test_coin_board_relay_states():
+    """条件 2：coin_board 都带 relay；old / none 只有我一行、vs 空；offline 保留最后一份榜 + stale_t。"""
+    cb = by_api()["coin_board"]
+    assert {"old_relay", "no_relay", "offline"} <= set(cb)
+    for st, e in cb.items():
+        d = e["data"]
+        assert d["relay"] in ("ok", "old", "offline", "none"), st
+        assert ("stale_t" in d) == (d["relay"] == "offline"), st
+        if d["relay"] in ("old", "none"):
+            assert len(d["rows"]) == 1 and d["rows"][0]["me"] and d["rows"][0]["mark"] == "" and d["vs"] == [], st
+    assert cb["old_relay"]["data"]["relay"] == "old" and cb["no_relay"]["data"]["relay"] == "none"
+    off = cb["offline"]["data"]
+    assert len(off["rows"]) >= 3 and any(not r["me"] for r in off["rows"]) and off["stale_t"] > 0
+    assert {r["mark"] for r in off["rows"]} >= {"most", "least"}
+
+
+def test_debrief_kp_range_and_keys():
+    """条件 3：0 ≤ kp ≤ 1，键都是我方下标。"""
+    for st, e in by_api()["debrief"].items():
+        if not e["ok"]:
+            continue
+        d = e["data"]
+        mine = set(range(len(d["game"]["teams"][0]["players"])))
+        assert d["kp"], st
+        for k, v in d["kp"].items():
+            assert int(k) in mine and 0 <= v <= 1, (st, k, v)
+        for p in flat(d["game"]):
+            assert 0 <= p["kp"] <= 1, (st, p["name"])
+
+
+def test_long_names_consistent():
+    """条件 4：long_names 的 mates 名字与 game.players[idx] 一致，而且真的长。"""
+    d = by_api()["debrief"]["long_names"]["data"]
+    ps = flat(d["game"])
+    names = {m["name"] for m in d["mates"]}
+    assert gen.LONG20 in names and gen.LONG60 in names
+    for m in d["mates"]:
+        assert ps[m["idx"]]["name"] == m["name"]
+
+
+def test_other_exception_fixtures():
+    """条件 5：preset_save.unknown、ach_list / hall_of_fame 的"其他异常"外壳（error 是消息、没有 extra）。"""
+    apis = by_api()
+    assert apis["preset_save"]["unknown"] == {"ok": False, "error": "unknown"}
+    for api in ("ach_list", "hall_of_fame"):
+        e = apis[api]["error"]
+        assert e["ok"] is False and "extra" not in e and ":" in e["error"], api
+
+
+def test_fixture_player_order_matches_d3():
+    """条件 7：夹具里每一局都按 D.3 Amendment 7 的顺序排（与真实 game_detail 同一个检查，见 test_postgame）。"""
+    games = [("hof_game." + st, e["data"]) for st, e in by_api()["hof_game"].items() if e["ok"]]
+    games += [("debrief." + st, e["data"]["game"]) for st, e in by_api()["debrief"].items() if e["ok"]]
+    for name, g in games:
+        assert order_problems(g) == [], name
+    for st, e in by_api()["debrief"].items():
+        if e["ok"]:
+            d = e["data"]
+            n_mine = len(d["game"]["teams"][0]["players"])
+            assert d["six"]["mvp"] < n_mine and (d["six"]["mvp_enemy"] == -1 or d["six"]["mvp_enemy"] >= n_mine), st
+            th = d["game"].get("thread") or []
+            n = len(flat(d["game"]))
+            for ev in th:
+                assert all(-1 <= i < n for i in [ev[3], ev[5]] + ev[4]), (st, ev)

@@ -76,7 +76,22 @@ DEFAULT_GENERAL = {
     "overlay_x": None,
     "overlay_y": None,
     "discord_enemy": True,        # 战报里也列出对面的数据
+    # ---- 2.0.2 新键（A.4 末；全部在设置页可改） ----
+    "bets_enabled": True,         # 组排压注（E.7）
+    "discord_coins": True,        # 战报里写 SS币段落（E.8）
+    "loan_confirm": True,         # 每次借款弹确认；关掉后余额不够时自动借（仍有上限，E.6b）
+    "share_balance": True,        # 设置 › 组排"向队友公开我的 SS币余额"（E.7b）
+    "discord_radar": True,        # 设置 › Discord"战报附六维雷达图"（E.8b）
+    "fame_announce": True,        # 战报里写名人堂称号（E.10）
+    "onboard_v": 0,               # 看过的新手教程版本（H.2）
+    "nav_page": "music",          # 上次停留的主屏：music / party（E.13）
+    "motion_level": "full",       # full / lite / off（SKILL §7；E.13）
+    "debrief_auto": True,         # 设置 › 组排"赛后自动展开组队战报"（E.9b）
 }
+
+# 2.0.2 新增的设置键（A.4 末）；预设白名单（H.1）按需从这里取
+NEW_GENERAL_KEYS_2_0_2 = ("bets_enabled", "discord_coins", "loan_confirm", "share_balance", "discord_radar",
+                          "fame_announce", "onboard_v", "nav_page", "motion_level", "debrief_auto")
 
 # 设置页面里可以改的项目
 SETTINGS_GENERAL_KEYS = ("fade_out_ms", "fade_in_ms", "music_volume", "min_play_seconds", "event_max_delay",
@@ -84,7 +99,8 @@ SETTINGS_GENERAL_KEYS = ("fade_out_ms", "fade_in_ms", "music_volume", "min_play_
                          "auto_update", "league_path", "language", "music_fade", "rules_v", "debug_mode",
                          "party_sync", "party_relay", "netease_bg", "stream_only",
                          "discord_report", "discord_webhook", "discord_enemy", "discord_hooks", "discord_target",
-                         "overlay", "overlay_clickthrough", "overlay_opacity", "overlay_x", "overlay_y")
+                         "overlay", "overlay_clickthrough", "overlay_opacity", "overlay_x", "overlay_y") \
+    + NEW_GENERAL_KEYS_2_0_2
 SETTINGS_MOMENT_KEYS = ("enabled", "team", "game_volume", "cooldown")
 
 DEFAULT_MOMENT = {

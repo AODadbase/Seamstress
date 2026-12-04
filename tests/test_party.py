@@ -116,3 +116,64 @@ def test_room_code_and_url():
     assert party.room_code("x") == party.room_code("x") and len(party.room_code("x")) == 32
     assert party.relay_ws_url("https://r.example.workers.dev/", "ab") == "wss://r.example.workers.dev/room/ab"
     assert party.relay_ws_url("r.example.dev", "ab") == "wss://r.example.dev/room/ab"
+
+
+# ---------------------------------------------------------------- P1：ApiError 外壳（A.4 v4，M1）
+
+def test_api_error_envelope():
+    from seamstress import app as app_mod
+    E = app_mod.ApiError
+
+    def ok():
+        return {"balance": 1230}
+
+    def biz():
+        raise E("insufficient", need=40, loan_room=420)
+
+    def bare():
+        raise E("closed")
+
+    def boom():
+        raise ValueError("boom")
+
+    assert app_mod.envelope(ok) == {"ok": True, "data": {"balance": 1230}}
+    assert app_mod.envelope(biz) == {"ok": False, "error": "insufficient", "extra": {"need": 40, "loan_room": 420}}
+    assert app_mod.envelope(bare) == {"ok": False, "error": "closed"}            # 没有 extra 就省略
+    assert app_mod.envelope(boom) == {"ok": False, "error": "boom"}
+    assert app_mod.envelope(lambda: None) == {"ok": True, "data": None}
+    assert isinstance(E("x"), Exception) and E("x").code == "x" and E("x").extra == {}
+
+
+def test_api_error_over_http():
+    """do_POST 真的输出这个外壳（起一个本机服务器，不开窗口）。"""
+    import json as _json
+    import threading as _th
+    import urllib.request
+    from seamstress import app as app_mod
+
+    class Fake:
+        def api(self, name, a):
+            if name == "boom":
+                raise RuntimeError("kaput")
+            if name == "biz":
+                raise app_mod.ApiError("unknown")
+            return {"echo": a}
+
+    fake = Fake()
+    srv = app_mod.App.make_server(fake)
+    t = _th.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        port = srv.server_address[1]
+
+        def post(name, body):
+            req = urllib.request.Request(f"http://127.0.0.1:{port}/api/{name}", data=body, method="POST")
+            with urllib.request.urlopen(req, timeout=5) as r:
+                return _json.loads(r.read())
+        assert post("x", b'{"a":1}') == {"ok": True, "data": {"echo": {"a": 1}}}
+        assert post("biz", b"{}") == {"ok": False, "error": "unknown"}
+        assert post("boom", b"{}") == {"ok": False, "error": "kaput"}
+        assert post("x", b"not json")["ok"] is False
+    finally:
+        srv.shutdown()
+        srv.server_close()

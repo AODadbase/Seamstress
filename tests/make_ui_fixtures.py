@@ -187,7 +187,7 @@ def party_view_states():
         "old_relay": party_view("ChampSelect", relay(proto=1), [member(P_ME, me=True), member(P_SONA, version="2.0.1", old=True)],
                                 bets("closed", "old_relay")),
         "solo": party_view("Lobby", mem=me_only, bt=bets("closed", "solo")),
-        "lobby": party_view("Lobby", mem=lit, bt=bets("closed")),
+        "lobby": party_view("Lobby", mem=lit, bt=bets("closed", "phase")),     # Amendment 7：阶段不在窗口内
         "open": party_view(),
         "open_unsynced": party_view(bt=bets("open", timer=41, markets=[market_view("dmg", STAKES["dmg"], unsynced=(P_ME,)),
                                                                         market_view("tank", STAKES["tank"]),
@@ -214,7 +214,8 @@ def party_view_states():
         "duel_lost": party_view("EndOfGame", bt=bets("settled", markets=open_markets), last=last_block(),
                                 duels=[duel_view("settled", lost, holder={"pid": P_SONA, "name": nm(P_SONA)}, cost=60)]),
         "duel_rematch": party_view(duels=[duel_view("pending", rematch=True, holder={"pid": P_SONA, "name": nm(P_SONA)}, cost=120)]),
-        "duel_void": party_view("EndOfGame", duels=[duel_view("void")]),
+        "duel_void": party_view("EndOfGame", bt=bets("settled", markets=open_markets), last=last_block(),
+                                duels=[duel_view("void")]),
         "long_names": party_view(mem=[dict(member(P_ME, me=True), name=LONG20),
                                       dict(member(P_SONA, friend={"games": 3, "wins": 1, "affinity": 14}), name=LONG60),
                                       stranger(LONG20)]),
@@ -346,7 +347,7 @@ def build_game(*, mode="CLASSIC", length=1854, with_thread=True, v=2, arena=Fals
             "gold": p["gold"], "cs": p["cs"], "level": p["level"],
             "six": six_vals[i], "ranks": {k: ranks[k][i] for k in SIX},
             # v2
-            "pos": p["pos"], "tag": PEOPLE.get(p["pid"], {}).get("tag", ""), "kp": round((p["k"] + p["a"]) / team_k, 2),
+            "pos": p["pos"], "tag": PEOPLE.get(p["pid"], {}).get("tag", ""), "kp": round(min(1.0, (p["k"] + p["a"]) / team_k), 2),
             "share": round(p["dmg"] / tdmg[p["team"]], 2), "vision": p["vision"], "wards": p["vision"] // 3,
             "wkills": p["vision"] // 8, "cs_min": round(p["cs"] / (length / 60), 1), "turrets": rng.randint(0, 3),
             "magic": round(p["dmg"] * 0.45), "phys": round(p["dmg"] * 0.45), "true": p["dmg"] - 2 * round(p["dmg"] * 0.45),
@@ -509,6 +510,8 @@ def debrief(variant="full5"):
     if arena:
         roster = ROSTER[:2] + ROSTER[5:7] + [(f"斗魂{i}", "", "安妮", 1, "", False, False, 3, 4, 2, 9000 + i * 500, 8000, 2000,
                                               500, 6000, 0, 12, 5, 0) for i in range(12)]
+    if variant == "long_names":               # 名字长的是 George（20 字）与 Sona酱（60 字），game 与 mates 一致
+        roster = [tuple([{P_ME: LONG20, P_SONA: LONG60}.get(r[1], r[0])] + list(r[1:])) for r in roster]
     game = build_game(mode=mode, timeline=timeline, arena=arena, penta=(variant == "penta"), roster=roster,
                       bets_out=None if no_bets else SETTLE, duels_out=None if no_bets else [DUEL])
     ps = flat_players(game)
@@ -516,7 +519,7 @@ def debrief(variant="full5"):
     me_i = idx[P_ME]
     my_net = {"offline": 0, "refund_all": 0, "void": 0, "no_bets": 0, "only_duel": 29}.get(variant, -21)   # dmg −50 + 单挑 +29
     coin_me = {"before": 1290, "after": 1290 + my_net, "delta": my_net, "fee": 1 if my_net else 0, "hidden": False}
-    mates = [mate(me_i, P_ME, "George", me=True, slot=0, source="local", ach=6 if variant != "ach0" else 0, coin=coin_me,
+    mates = [mate(me_i, P_ME, ps[me_i]["name"], me=True, slot=0, source="local", ach=6 if variant != "ach0" else 0, coin=coin_me,
                   fame={"before": {"id": "hf_shears", "state": "contested"}, "after": {"id": "hf_shears", "state": "active", "hold": True}},
                   summary=summary_of(game, me_i, my_net, 0 if variant == "ach0" else 6, 1))]
     others = [(P_SONA, "Sona酱", 1), (P_JINX, "金克斯大王", 2), (P_MU, "阿木", 3)]
@@ -547,7 +550,7 @@ def debrief(variant="full5"):
         fame = {"before": {"id": "hf_shears", "state": "contested"}, "after": {"id": "hf_shears", "state": "lost", "hold": False}} \
             if pid == P_SONA and state == "ok" else None
         net = 0 if no_bets else coin["delta"] if coin else 0
-        mates.append(mate(i, pid, name, slot=slot, state=state, source="relay" if state == "ok" else "none", ach=n_ach,
+        mates.append(mate(i, pid, ps[i]["name"], slot=slot, state=state, source="relay" if state == "ok" else "none", ach=n_ach,
                           coin=coin, fame=fame, duo_=d, summary=summary_of(game, i, net, n_ach if state == "ok" else 0,
                                                                             1 if state == "ok" else 0)))
     if variant in ("full5", "no_app", "old", "offline", "waiting", "missing", "share_hidden", "no_bets", "no_timeline",
@@ -555,9 +558,6 @@ def debrief(variant="full5"):
         i = next(i for i, p in enumerate(ps) if p["name"] == "路人甲")
         mates.append(mate(i, "", "路人甲", slot=4, state="no_app", source="none", ach=0, coin=None,
                           summary=summary_of(game, i, 0, 0, 0)))
-    if variant == "long_names":
-        mates[0]["name"] = LONG20
-        mates[1]["name"] = LONG60
     missing = []
     if not timeline:
         missing.append("timeline")
@@ -791,8 +791,12 @@ VS = [{"pid": P_SONA, "name": "Sona酱", "today_won": 30, "today_lost": 0, "toda
        "all_net": -90, "games": 41}]
 
 
-def coin_board(rows, vs=(), share=True, fees=7):
-    return {"day": DAY, "share": share, "rows": rows, "vs": list(vs), "fees_today": fees}
+def coin_board(rows, vs=(), share=True, fees=7, relay_="ok", stale_t=None):
+    """relay_（Amendment 7）：ok | old | offline | none；stale_t 只在 offline 时出现。"""
+    d = {"day": DAY, "share": share, "relay": relay_, "rows": rows, "vs": list(vs), "fees_today": fees}
+    if relay_ == "offline":
+        d["stale_t"] = stale_t or 0
+    return d
 
 
 # ---------------------------------------------------------------- state（#1、#1′）
@@ -872,12 +876,13 @@ def build() -> dict[str, dict]:
     put("hof_game", "aram", ok(build_game(mode="ARAM", with_thread=False)))
     arena_roster = ROSTER[:2] + ROSTER[5:7] + [(f"斗魂{i}", "", "安妮", 1, "", False, False, 3, 4, 2, 9000 + i * 500, 8000,
                                                   2000, 500, 6000, 0, 12, 5, 0) for i in range(12)]
-    put("hof_game", "arena", ok(build_game(mode="CHERRY", with_thread=False, roster=arena_roster)))
+    put("hof_game", "arena", ok(build_game(mode="CHERRY", with_thread=False, arena=True, roster=arena_roster)))
     long_roster = [tuple([LONG20 if i == 1 else LONG60 if i == 4 else r[0]] + list(r[1:])) for i, r in enumerate(ROSTER)]
     put("hof_game", "long_names", ok(build_game(with_thread=False, roster=long_roster)))
     # 10 hall_of_fame
     put("hall_of_fame", "normal", ok(hall_of_fame()))
     put("hall_of_fame", "empty", ok(hall_of_fame(empty=True)))
+    put("hall_of_fame", "error", err("hall_of_fame: failed to read hall_of_fame.json"))
     # 11 friend_view_log
     put("friend_view_log", "ok", ok({}))
     # 12–15 名人堂
@@ -909,6 +914,7 @@ def build() -> dict[str, dict]:
     put("preset_save", "ok", ok({"id": "p2"}))
     put("preset_save", "full", err("full"))
     put("preset_save", "bad_name", err("bad_name"))
+    put("preset_save", "unknown", err("unknown"))
     put("preset_diff", "ok", ok({"changes": [
         {"area": "general", "key": "music_volume", "now": 0.6, "preset": 0.8},
         {"area": "general", "key": "duck_level", "now": 0.3, "preset": 0.2},
@@ -937,6 +943,7 @@ def build() -> dict[str, dict]:
     put("ach_list", "search_none", ok(ach_list([], total=0)))
     put("ach_list", "empty", ok(ach_list([], total=0)))
     put("ach_list", "page_past_end", ok(ach_list([], total=312, offset=360)))
+    put("ach_list", "error", err("ach_list: failed to read hall_of_fame.json"))
     put("ach_champs", "zero", ok(ach_champs(0)))
     put("ach_champs", "twelve", ok(ach_champs(12)))
     put("ach_champs", "all", ok(ach_champs(170)))
@@ -967,8 +974,12 @@ def build() -> dict[str, dict]:
                                              board_row(P_MU, 80, 0, mark="least"), board_row(P_JINX, 80, 0, mark="least")], VS, fees=0)))
     put("coin_board", "me_hidden", ok(coin_board([board_row(P_SONA, 2310, 120), board_row(P_ME, 0, 0, me=True, hidden=True)],
                                                  VS[:1], share=False)))
-    put("coin_board", "old_relay", ok(coin_board([me_row], fees=0)))
-    put("coin_board", "offline", ok(coin_board([me_row], VS, fees=7)))
+    put("coin_board", "old_relay", ok(coin_board([me_row], fees=0, relay_="old")))
+    put("coin_board", "no_relay", ok(coin_board([me_row], fees=0, relay_="none")))
+    # 断线：保留断线前最后一份榜（E.7b"显示最后数据 + 离线"），vs 照常来自本机好友库
+    put("coin_board", "offline", ok(coin_board([board_row(P_SONA, 2310, 120, mark="most"), me_row,
+                                                board_row(P_MU, 80, -140, mark="least")], VS, fees=7,
+                                               relay_="offline", stale_t=T0 - 600)))
     put("coin_board", "long_names", ok(coin_board([board_row(P_SONA, 2310, 120, mark="most", name=LONG60),
                                                    board_row(P_ME, 1240, -50, me=True, name=LONG20),
                                                    board_row(P_MU, 80, -140, mark="least")], VS)))

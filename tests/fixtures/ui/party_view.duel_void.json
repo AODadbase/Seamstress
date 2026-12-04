@@ -96,10 +96,10 @@
    }
   ],
   "bets": {
-   "state": "open",
+   "state": "settled",
    "reason": "",
    "round": "7302948811",
-   "timer": 72,
+   "timer": null,
    "max_stake": 300,
    "min_stake": 10,
    "loan_room": 420,
@@ -213,7 +213,72 @@
     }
    ]
   },
-  "last": null,
+  "last": {
+   "round": "7302948000",
+   "t": 1733297600,
+   "my_delta": -50,
+   "markets": [
+    {
+     "id": "dmg",
+     "winners": [
+      "9c8d7e6f5a4b3c21"
+     ],
+     "refund": false,
+     "lines": [
+      {
+       "pid": "9c8d7e6f5a4b3c21",
+       "name": "金克斯大王",
+       "delta": 76,
+       "fee": 4
+      },
+      {
+       "pid": "a1b2c3d4e5f60718",
+       "name": "George",
+       "delta": -50,
+       "fee": 0
+      },
+      {
+       "pid": "5b0a7e11c2d3f405",
+       "name": "Sona酱",
+       "delta": -30,
+       "fee": 0
+      }
+     ]
+    },
+    {
+     "id": "tank",
+     "winners": [],
+     "refund": true,
+     "lines": [
+      {
+       "pid": "a1b2c3d4e5f60718",
+       "name": "George",
+       "delta": 0,
+       "fee": 0
+      },
+      {
+       "pid": "0f1e2d3c4b5a6978",
+       "name": "阿木",
+       "delta": 0,
+       "fee": 0
+      }
+     ]
+    },
+    {
+     "id": "both",
+     "winners": [],
+     "refund": true,
+     "lines": [
+      {
+       "pid": "9c8d7e6f5a4b3c21",
+       "name": "金克斯大王",
+       "delta": 0,
+       "fee": 0
+      }
+     ]
+    }
+   ]
+  },
   "balance": 1240,
   "duels": [
    {
