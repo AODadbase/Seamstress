@@ -596,6 +596,6 @@ const I18N_122 = {
 I18N_122.es = I18N_122.ja = I18N_122.ko = I18N_122.en;
 for (const k in I18N_122) Object.assign(I18N[k], I18N_122[k]);
 
-const I18N_124 = {zh: {pl_view: '查看歌曲（可以单独选一首）', pl_pick_hint: '点某首歌右边的“使用”，这个场景就只放这一首。'}, en: {pl_view: 'Show songs (pick a single one)', pl_pick_hint: 'Click "Use this" next to a song to play only that song for this moment.'}};
+const I18N_124 = {zh: {pl_view: '查看歌曲（可以单独选一首）', pl_pick_hint: '点某首歌右边的“使用”，这个场景就只放这一首。'}, en: {pl_view: 'Show songs (pick a single one)', pl_pick_hint: 'Click "Use" next to a song to play only that song for this moment.'}};
 I18N_124.es = I18N_124.ja = I18N_124.ko = I18N_124.en;
 for (const k in I18N_124) Object.assign(I18N[k], I18N_124[k]);
