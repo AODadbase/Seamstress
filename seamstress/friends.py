@@ -14,11 +14,13 @@ import os
 import threading
 import time
 
+from . import coins as _coins
+
 log = logging.getLogger(__name__)
 
 DAYS_MAX = 400          # duo.days 最多存 400 个
 RECENT_MAX = 20         # duo.recent 最多 20 局
-BET_DAYS = 7            # duo.bet_day 只留最近 7 个 day 键（P3 用）
+BET_DAYS = 7            # duo.bet_day 只留最近 7 个 day 键（07:00 界）
 RESET_HOUR = 7          # 一天以本地 07:00 为界（与 SS币同一条线）
 
 
@@ -35,10 +37,9 @@ def js_len(s: str) -> int:
     return len(str(s).encode("utf-16-le")) // 2
 
 
-def day_key(t: float | None = None, reset_hour: int = RESET_HOUR) -> str:
-    """本地 07:00 为界的日期键（06:59 还算前一天）。"""
-    t = time.time() if t is None else t
-    return time.strftime("%Y-%m-%d", time.localtime(t - reset_hour * 3600))
+def day_key(t: float | None = None) -> str:
+    """本地 07:00 为界的日期键（06:59 还算前一天）；就是 coins.day_key（本地墙钟相减，gate P2 条件 5）。"""
+    return _coins.day_key(t)
 
 
 def affinity(games: int, wins: int, wr_me: float) -> tuple[int, dict]:
@@ -206,6 +207,44 @@ class Friends:
         d["ptitles"] = sorted(set(d["ptitles"]) | set(rep.party_titles or []))
         d["recent"] = ([{"game": rep.game_id, "t": int(t), "win": win, "mode": rep.mode,
                          "me": _line(me), "them": _line(them)}] + d["recent"])[:RECENT_MAX]
+
+    # ---- 压注两两净额（E.7 第 6 步 / E.7b） ----
+    def record_pairs(self, me: str, pairs, t: float | None = None) -> dict:
+        """一局结算输出的 `pairs`（[from, to, amount]，压注与单挑都可以）里与我有关的条目，按对方 pid 累加进
+        duo.bet_won（我从他那赢）/ bet_lost（输给他）/ bet_net / bet_day[07:00 日]（只留最近 7 个 day 键）。
+        手续费不算在两两净额里。只累加已经是好友的人（record_game 先于本函数调用）。返回 {pid: 本次净额}。"""
+        day = day_key(t)
+        flow: dict = {}                                     # 对方 pid -> [赢, 输]
+        for x in pairs or ():
+            try:
+                f, to, a = str(x[0]), str(x[1]), int(x[2])
+            except (TypeError, ValueError, IndexError):
+                continue
+            if a <= 0 or f == to or not me or me not in (f, to):
+                continue
+            if to == me:
+                flow.setdefault(f, [0, 0])[0] += a
+            else:
+                flow.setdefault(to, [0, 0])[1] += a
+        done = {}
+        with self.lock:
+            for other, (w, lo) in sorted(flow.items()):
+                fr = self.data["friends"].get(other)
+                if not fr:
+                    continue
+                d = fr["duo"]
+                d["bet_won"] += w
+                d["bet_lost"] += lo
+                d["bet_net"] = d["bet_won"] - d["bet_lost"]
+                bd = d["bet_day"].setdefault(day, {"won": 0, "lost": 0})
+                bd["won"] += w
+                bd["lost"] += lo
+                for k in sorted(d["bet_day"])[:-BET_DAYS]:
+                    del d["bet_day"][k]
+                done[other] = w - lo
+            if done:
+                self._save()
+        return done
 
     # ---- 资料缓存（E.4） ----
     def set_profile(self, fpid: str, profile: dict, t: float | None = None) -> bool:

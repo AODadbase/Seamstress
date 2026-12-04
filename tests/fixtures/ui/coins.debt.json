@@ -63,6 +63,7 @@
    "debt": 132,
    "principal": 120,
    "interest": 12,
+   "interest_total": 12,
    "interest_cap": 60,
    "rate": 0.1,
    "next_charge_t": 1733318000,
@@ -78,17 +79,11 @@
     "t": 1733300000,
     "kind": "bet_settle",
     "amount": 80,
+    "fee": 4,
+    "round": "7302948000",
     "bal": 1240,
-    "zh": "输出最高压中",
-    "en": "Top damage bet won"
-   },
-   {
-    "t": 1733300000,
-    "kind": "bet_fee",
-    "amount": -4,
-    "bal": 1236,
-    "zh": "压注手续费",
-    "en": "Bet fee"
+    "zh": "压注结算",
+    "en": "Bets settled"
    },
    {
     "t": 1733296400,

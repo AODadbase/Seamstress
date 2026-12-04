@@ -284,7 +284,11 @@ def test_view_matches_coins_fixture_shape(tmp_path):
         assert set(a) == set(b)
         assert {k: a[k] for k in a if k != "earned"} == {k: b[k] for k in b if k != "earned"}   # 数额 / 上限 == 夹具 == E.6
     assert set(v["loan"]) == set(fx["loan"]) and set(v["loan"]["parts"]) == set(fx["loan"]["parts"])
-    assert set(v["log"][0]) == set(fx["log"][0])
+    fx_keys = {r["kind"]: set(r) for r in fx["log"]}
+    for r in v["log"]:                                          # 同 kind 的显示行与夹具同键
+        if r["kind"] in fx_keys:
+            assert set(r) == fx_keys[r["kind"]], r["kind"]
+    assert "bet_fee" not in fx_keys and fx_keys["bet_settle"] >= {"fee", "round"}
     assert v["day"] == "2026-12-04" and v["reset_hour"] == 7 and v["rules"][0]["earned"] == 10
 
 

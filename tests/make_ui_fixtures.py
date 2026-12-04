@@ -20,6 +20,7 @@ OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "ui")
 T0 = 1733300000                 # 示例时间戳（与 plan 示例一致）
 DAY = "2026-12-04"
 ROUND = "7302948811"
+LAST_ROUND = "7302948000"           # 上一局（已结算）
 SIX = ("kda", "dmg", "tank", "farm", "cc", "vision")
 SIX_LABELS = {"zh": ["KDA", "输出", "承伤", "发育", "控制", "视野"], "en": ["KDA", "Damage", "Tank", "Farm", "CC", "Vision"]}
 SIX_LABELS_NV = {"zh": ["KDA", "输出", "承伤", "发育", "控制", "存活"], "en": ["KDA", "Damage", "Tank", "Farm", "CC", "Survival"]}
@@ -238,8 +239,10 @@ def party_view_states():
 
 # ---------------------------------------------------------------- coins / loan
 
-def loan(debt=0, principal=0, interest=0, cap=0, pending=None, nxt=0):
-    return {"limit": 620, "debt": debt, "principal": principal, "interest": interest, "interest_cap": cap, "rate": 0.10,
+def loan(debt=0, principal=0, interest=0, cap=0, pending=None, nxt=0, total=None):
+    # Amendment 7 / gate P2：interest_total = 这笔欠款累计计过的利息（还掉利息不减），"最多再加" = cap − total
+    return {"limit": 620, "debt": debt, "principal": principal, "interest": interest,
+            "interest_total": interest if total is None else total, "interest_cap": cap, "rate": 0.10,
             "next_charge_t": nxt, "pending": pending, "parts": {"base": 200, "titles": 180, "achievements": 240}}
 
 
@@ -258,8 +261,9 @@ def coins(balance=1240, earned=(10, 0, 6, 16, 12), ln=None, log=None):
                       {"id": "unlock", "amounts": UNLOCK_AMOUNTS, "earned": e[4]}],
             "loan": ln or loan(),
             "log": log if log is not None else [
-                {"t": T0, "kind": "bet_settle", "amount": 80, "bal": 1240, "zh": "输出最高压中", "en": "Top damage bet won"},
-                {"t": T0, "kind": "bet_fee", "amount": -4, "bal": 1236, "zh": "压注手续费", "en": "Bet fee"},
+                # 显示行（E.6 Amendment 7 / gate P2 第 2 条）：一个 round 一行，amount = 净输赢（毛赢 80），fee 另给
+                {"t": T0, "kind": "bet_settle", "amount": 80, "fee": 4, "round": LAST_ROUND, "bal": 1240,
+                 "zh": "压注结算", "en": "Bets settled"},
                 {"t": T0 - 3600, "kind": "launch", "amount": 10, "bal": 1160, "zh": "今日开张", "en": "Daily launch"},
                 {"t": T0 - 7200, "kind": "unlock", "amount": 12, "bal": 1150, "zh": "解锁 3 个成就", "en": "3 achievements unlocked"}]}
 

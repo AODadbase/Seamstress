@@ -3,11 +3,12 @@
 - 一天以本地 07:00 为界：`day = (now − 7h).date()`，每次读写前检查换日（换日时清零今日计数、补算利息、
   运行中跨过 07:00 补发当天启动币）。
 - 余额是整数、永不为负；欠款单独记在 `loan`。无账本、无签名（用户确认不需要防作弊）。
-- 流水 `log` 最多 200 条；会改余额的条目满足 `bal == 上一条 bal + amount`；`loan_interest` / `loan_debt`
-  只改欠款，`bal` 不变（`DEBT_ONLY_KINDS`）。
+- 内部流水 `log` 最多 200 条；会改余额的条目满足 `bal == 上一条 bal + amount`；`loan_interest` / `loan_debt`
+  只改欠款，`bal` 不变（`DEBT_ONLY_KINDS`）；压注 / 借款条目带 `round`。界面用的是 `display_rows()` 生成的
+  显示行（净输赢，E.6 Amendment 7 / gate P2 第 2 条），`coin_events` 同一口径。
 - 业务错误抛 `CoinError(code, **extra)`，`app.envelope` 与 `ApiError` 一样包成 `{ok:false,error,extra}`。
 
-压注结算算法（bets.py，P3）、名人堂目录与单挑（fame.py，P5）、接口接线（app.py）不在本文件；
+压注结算算法（bets.py）、名人堂目录与单挑（fame.py，P5）、接口接线（app.py，P4d）不在本文件；
 本文件给它们提供：`take_stake` / `settle_round`（escrow + 借款）、`bet_fee`、`buy_title`、`meta_view`。
 """
 from __future__ import annotations
@@ -85,15 +86,16 @@ class CoinError(Exception):
 # ---------------------------------------------------------------- 纯函数
 
 def day_key(t: float | None = None) -> str:
-    """本地 07:00 为界的日期键（06:59 还算前一天）。与 friends.day_key 同一条线。"""
+    """本地 07:00 为界的日期键（06:59 还算前一天）。按本地**墙钟**相减（E.6 Amendment 7 / gate P2 第 8 条）：
+    `datetime.fromtimestamp(t) − 7 小时` 的日期，夏令时切换那天也在本地 07:00 换日。friends.day_key 复用本函数。"""
     t = time.time() if t is None else t
-    return time.strftime("%Y-%m-%d", time.localtime(t - RESET_HOUR * 3600))
+    return (_dt.datetime.fromtimestamp(t) - _dt.timedelta(hours=RESET_HOUR)).date().isoformat()
 
 
 def boundary_t(day: str) -> float:
-    """`day` 这一天开始的时刻（本地 day 07:00）的 unix 秒。"""
+    """`day` 这一天开始的时刻（本地墙钟 day 07:00）的 unix 秒，与 day_key 同口径。"""
     y, m, d = (int(x) for x in day.split("-"))
-    return time.mktime((y, m, d, RESET_HOUR, 0, 0, 0, 0, -1))
+    return _dt.datetime(y, m, d, RESET_HOUR).timestamp()
 
 
 def next_boundary_t(t: float) -> float:
@@ -135,13 +137,18 @@ def loan_limit(titles=(0, 0, 0), achs=(0, 0, 0)) -> tuple[int, dict]:
     return min(LOAN_CAP, LOAN_BASE + pt + pa), {"base": LOAN_BASE, "titles": pt, "achievements": pa}
 
 
-def interest_charge(principal: int, interest: int, orig: int) -> int:
-    """一次 07:00 计息：剩余本金的 10% 向上取整，受"已计利息 ≤ 原始本金 × 50%"封顶。"""
+def interest_cap(orig: int) -> int:
+    """这笔欠款最多计多少利息：floor(原始本金 × 50%)。"""
+    return int(orig * LOAN_INTEREST_CAP)
+
+
+def interest_charge(principal: int, interest_total: int, orig: int) -> int:
+    """一次 07:00 计息：剩余本金的 10% 向上取整，受"这笔欠款**累计计过的利息** interest_total ≤ 原始本金 × 50%"
+    封顶（E.6b Amendment 7 / gate P2 第 1 条；还掉利息不减 interest_total，所以自动还款不会让封顶失效）。"""
     if principal <= 0:
         return 0
-    cap = int(orig * LOAN_INTEREST_CAP)
     add = -(-principal * _RATE_PCT // 100)
-    return max(0, min(add, cap - interest))
+    return max(0, min(add, interest_cap(orig) - interest_total))
 
 
 def loan_settle(pending: int, back: int, net: int, void: bool = False) -> dict:
@@ -166,6 +173,58 @@ def loan_settle(pending: int, back: int, net: int, void: bool = False) -> dict:
     return {"kind": "loan_debt" if rest else "loan_repay", "repay": r, "fee": 0, "debt": rest, "to_bal": back - r}
 
 
+# ---------------------------------------------------------------- 显示行（E.6 Amendment 7 / gate P2 第 2 条）
+
+_ROW_KEYS = ("t", "kind", "amount", "bal", "zh", "en")
+_HIDDEN_IN_ROUND = ("bet", "bet_fee", "bet_unsynced", "loan_take", "loan_void", "loan_repay")
+
+
+def _row(e: dict, **over) -> dict:
+    r = {k: e[k] for k in _ROW_KEYS if k in e}
+    if e.get("round"):
+        r["round"] = e["round"]
+    r.update(over)
+    return r
+
+
+def display_rows(log: list) -> list:
+    """内部流水（旧 → 新）→ 界面 / Discord 用的显示行（旧 → 新）。界面一律显示净输赢，不把退回的本金算成收入：
+    - 已结算的 round 合成一行 `bet_settle`：amount = 本局各盘 Σ(delta + fee)（押 50 毛赢 80 → +80；全输 → −50），
+      `fee` = Σ手续费，`bal` = 这个 round 最后一条内部流水之后的余额，带 `round`；不单独显示 `bet_fee`。
+    - 整局退还 / 作废 → 一行 `bet_refund`，amount 0（数字只在文案里）。
+    - 还没结算的 round：`bet` 行照常 −本金，加 `pending: true`。
+    - 同 round 的 `loan_take` / `loan_void` / 还本金的 `loan_repay` 不显示；`loan_clean` 只显示手续费 −1；
+      `loan_debt` 照常显示为欠款行（不改余额）。"""
+    last_of, close_of = {}, {}
+    for i, e in enumerate(log):
+        r = e.get("round")
+        if r:
+            last_of[r] = i
+            if e["kind"] in ("bet_settle", "bet_refund"):
+                close_of[r] = i
+    out = []
+    for i, e in enumerate(log):
+        r, k = e.get("round"), e["kind"]
+        if not r:
+            out.append(_row(e))
+        elif r in close_of and i <= last_of[r]:
+            if i == close_of[r]:
+                bal = log[last_of[r]]["bal"]
+                if k == "bet_settle":
+                    out.append(_row(e, amount=int(e.get("gross", e["amount"])), fee=int(e.get("fee", 0)), bal=bal))
+                else:
+                    out.append(_row(e, amount=0, bal=bal))
+            elif k == "loan_clean":
+                out.append(_row(e, amount=-int(e.get("fee", LOAN_FEE))))
+            elif k not in _HIDDEN_IN_ROUND:
+                out.append(_row(e))
+        elif k == "bet":
+            out.append(_row(e, pending=True))
+        elif k not in ("loan_take",):
+            out.append(_row(e))
+    return out
+
+
 # ---------------------------------------------------------------- 存储结构
 
 def _empty_escrow() -> dict:
@@ -173,7 +232,7 @@ def _empty_escrow() -> dict:
 
 
 def _empty_loan() -> dict:
-    return {"pending": None, "principal": 0, "interest": 0, "orig": 0, "since": 0, "last_charge_day": "",
+    return {"pending": None, "principal": 0, "interest": 0, "interest_total": 0, "orig": 0, "since": 0, "last_charge_day": "",
             "stats": {"loans": 0, "clean": 0, "max_hits": 0, "capped": 0}}
 
 
@@ -220,6 +279,8 @@ class Coins:
         self.seq = 0                      # 币事件序号（state.coin_seq，只在内存）
         self.events: list[dict] = []
         self._launched = False            # 本进程调用过 launch()：运行中跨 07:00 自动补发
+        self._music_dirty = 0             # 上次落盘以来只在内存里累加的听歌秒数
+        self._saved_t = clock()           # 上次落盘的时刻（music_tick 满 60 秒落盘）
         self.fresh = not os.path.exists(path)
         with self.lock:
             self.data = self._load()
@@ -246,6 +307,8 @@ class Coins:
         return _fill(d, _empty(d.get("day") or now_day))
 
     def _save(self) -> None:
+        self._music_dirty = 0
+        self._saved_t = self.clock()
         tmp = self.path + ".tmp"
         try:
             with open(tmp, "w", encoding="utf-8") as f:
@@ -257,17 +320,29 @@ class Coins:
             log.warning("保存 SS币失败", exc_info=True)
 
     # ---- 流水与余额 ----
-    def _log(self, kind: str, amount: int, zh: str, en: str, t: float | None = None) -> None:
+    def _log(self, kind: str, amount: int, zh: str, en: str, t: float | None = None, *, rnd: str = "",
+             extra: dict | None = None, event: bool = True) -> None:
+        """内部流水（E.6 Amendment 7 / gate P2 第 1 条）：amount = 余额变化；压注 / 借款相关条目带 `round`。
+        event=False：不发 coin_events（同局借款、注销、还本金、结算的内部条目，结算另发一条合并事件）。"""
         d = self.data
-        d["log"].append({"t": int(self.clock() if t is None else t), "kind": kind, "amount": int(amount),
-                         "bal": d["balance"], "zh": zh, "en": en})
+        e = {"t": int(self.clock() if t is None else t), "kind": kind, "amount": int(amount),
+             "bal": d["balance"], "zh": zh, "en": en}
+        if rnd:
+            e["round"] = rnd
+        if extra:
+            e.update(extra)
+        d["log"].append(e)
         if len(d["log"]) > LOG_MAX:
             d["log"] = d["log"][-LOG_MAX:]
-        if kind not in DEBT_ONLY_KINDS and amount:
-            self.seq += 1
-            self.events = (self.events + [{"seq": self.seq, "amount": int(amount), "kind": kind}])[-EVENTS_MAX:]
+        if event and kind not in DEBT_ONLY_KINDS and amount:
+            self._event(kind, int(amount))
 
-    def _move(self, amount: int, kind: str, zh: str, en: str) -> None:
+    def _event(self, kind: str, amount: int, **extra) -> None:
+        self.seq += 1
+        self.events = (self.events + [{"seq": self.seq, "amount": int(amount), "kind": kind, **extra}])[-EVENTS_MAX:]
+
+    def _move(self, amount: int, kind: str, zh: str, en: str, *, rnd: str = "", extra: dict | None = None,
+              event: bool = True) -> None:
         """改余额并写一条流水。调用方保证余额不会变负。"""
         d = self.data
         nb = d["balance"] + int(amount)
@@ -275,14 +350,14 @@ class Coins:
             raise CoinError("insufficient", need=-nb)
         d["balance"] = nb
         d["peak"] = max(d.get("peak", 0), nb)
-        self._log(kind, amount, zh, en)
+        self._log(kind, amount, zh, en, rnd=rnd, extra=extra, event=event)
 
     def _debt(self) -> int:
         ln = self.data["loan"]
         return ln["principal"] + ln["interest"]
 
     def _repay(self, r: int, kind: str, zh: str, en: str) -> int:
-        """从余额还欠款 r：先利息后本金。还清后清空 orig / since。返回实还数。"""
+        """从余额还欠款 r：先利息后本金（interest_total 不减）。还清后清空 orig / since / interest_total。返回实还数。"""
         ln = self.data["loan"]
         r = max(0, min(int(r), self._debt(), self.data["balance"]))
         if r <= 0:
@@ -292,7 +367,7 @@ class Coins:
         ln["principal"] -= r - ri
         self._move(-r, kind, zh, en)
         if self._debt() <= 0:
-            ln.update(principal=0, interest=0, orig=0, since=0, last_charge_day="")
+            ln.update(principal=0, interest=0, interest_total=0, orig=0, since=0, last_charge_day="")
         return r
 
     def _income(self, amount: int, kind: str, zh: str, en: str) -> int:
@@ -334,18 +409,20 @@ class Coins:
         if end <= last:
             return False
         total, days, hit_cap = 0, 0, False
+        cap = interest_cap(ln["orig"])
         day = last
         while day < end:
             day += _dt.timedelta(days=1)
             b = boundary_t(day.isoformat())
             if b - ln["since"] < LOAN_GRACE_SEC:          # 欠款形成不足 1 小时的那次换日不计（只可能是第一次）
                 continue
-            add = interest_charge(ln["principal"], ln["interest"], ln["orig"])
+            add = interest_charge(ln["principal"], ln.get("interest_total", 0), ln["orig"])
             if add > 0:
                 ln["interest"] += add
+                ln["interest_total"] = ln.get("interest_total", 0) + add
                 total += add
                 days += 1
-                if ln["interest"] >= int(ln["orig"] * LOAN_INTEREST_CAP):
+                if ln["interest_total"] >= cap:            # 从未到顶 → 到顶：每笔欠款最多一次
                     hit_cap = True
         ln["last_charge_day"] = today
         if total:
@@ -407,18 +484,28 @@ class Coins:
             return got
 
     def music_tick(self, seconds: float) -> int:
-        """真正在播放的秒数（App 每秒调用一次，暂停时不调）。今日每满 600 秒 +2，上限 10；按秒累加不重复发。"""
+        """真正在播放的秒数（App 每秒调用一次，暂停时不调）。今日每满 600 秒 +2，上限 10；按秒累加不重复发。
+
+        只改内存（E.6 Amendment 7 / gate P2 第 9 条）：发币时、距上次落盘满 60 秒时、换日时（_begin）、
+        `flush()`（退出时）才落盘，崩溃最多丢 59 秒听歌时长。"""
         with self.lock:
             self._begin()
             sec = max(0, int(seconds))
             t = self.data["today"]
             t["music_sec"] += sec
             self.data["music_total_sec"] = self.data.get("music_total_sec", 0) + sec
+            self._music_dirty += sec
             due = min(MUSIC_CAP, (t["music_sec"] // MUSIC_SEC) * MUSIC) - t["music"]
             got = self._earn_daily("music", due // MUSIC) if due > 0 else 0
-            if got or sec:
+            if got or self._music_dirty >= 60 or (self._music_dirty and self.clock() - self._saved_t >= 60):
                 self._save()
             return got
+
+    def flush(self) -> None:
+        """退出时调用（P4d）：把内存里还没落盘的听歌秒数写盘。"""
+        with self.lock:
+            if self._music_dirty:
+                self._save()
 
     def party_game(self, party_size: int, early_surrender: bool = False) -> int:
         """开黑（≥ 2 人）打完一局：+8，上限 40；提前投降重开（GAME_ENDED_IN_EARLY_SURRENDER）不算。"""
@@ -524,8 +611,8 @@ class Coins:
             if p["amount"] >= self.limit()[0]:
                 ln["stats"]["max_hits"] += 1
             borrowed = short
-            self._move(short, "loan_take", f"借款 {short}", f"Borrowed {short}")
-        self._move(-amount, kind, zh, en)
+            self._move(short, "loan_take", f"借款 {short}", f"Borrowed {short}", rnd=rnd, event=False)
+        self._move(-amount, kind, zh, en, rnd=rnd)          # 下注照常发负数事件（余额确实减少了）
         return borrowed
 
     def take_stake(self, rnd: str, market: str, add: int, borrow: bool = False) -> dict:
@@ -598,35 +685,48 @@ class Coins:
                     st["both_won"] += 1
             st["fees"] += fe
         void = void or (back > 0 and refunded == sum(1 for m in MARKETS if int(esc.get(m, 0) or 0) > 0))
+        gross = net + fee_sum                      # 从输家那里赢到的毛利 / 输掉的本金（显示行的 amount）
         if void:                                   # 整局退还（各盘都无人押中 / 都退）= 作废
-            if back:
-                self._move(back, "bet_refund", "压注退还", "Bets refunded")
-        else:
-            if back + fee_sum:
-                zh, en = ("压注结算", "Bets settled")
-                self._move(back + fee_sum, "bet_settle", zh, en)
+            fee_sum = gross = 0
+            self._move(back, "bet_refund", f"压注退还 {back}", f"Bets refunded {back}", rnd=rnd,
+                       extra={"refund": back}, event=False)
+        else:                                      # 结算行总是写（全输时 amount 0），显示行由它合成
+            self._move(back + fee_sum, "bet_settle", "压注结算", "Bets settled", rnd=rnd,
+                       extra={"gross": gross, "fee": fee_sum}, event=False)
             if fee_sum:
-                self._move(-fee_sum, "bet_fee", f"压注手续费 −{fee_sum}", f"Bet fee −{fee_sum}")
+                self._move(-fee_sum, "bet_fee", f"压注手续费 −{fee_sum}", f"Bet fee −{fee_sum}", rnd=rnd, event=False)
+        if void:                                   # 每个 round 一条合并事件（A.4 #1 Amendment 7）
+            self._event("bet_refund", 0)
+        else:
+            self._event("bet_settle", gross, fee=fee_sum)
         L = self._pending_for(rnd)
         if L:
             res = loan_settle(L, back, net, void=void)
             ln = d["loan"]
             pay = res["repay"] + res["fee"]
             if res["kind"] == "loan_void":
-                self._move(-pay, "loan_void", f"借款注销 {res['repay']}", f"Loan voided {res['repay']}")
+                self._move(-pay, "loan_void", f"借款注销 {res['repay']}", f"Loan voided {res['repay']}", rnd=rnd,
+                           event=False)
             elif res["kind"] == "loan_clean":
                 ln["stats"]["clean"] += 1
                 self._move(-pay, "loan_clean", f"借款当局赢回，还本金 {res['repay']} + 手续费 {res['fee']}",
-                           f"Loan repaid on the spot: {res['repay']} + {res['fee']} fee")
+                           f"Loan repaid on the spot: {res['repay']} + {res['fee']} fee", rnd=rnd,
+                           extra={"fee": res["fee"]}, event=False)
+                if res["fee"]:
+                    self._event("loan_clean", -res["fee"])
             elif pay:
-                self._move(-pay, "loan_repay", f"还借款 {res['repay']}", f"Loan repaid {res['repay']}")
+                self._move(-pay, "loan_repay", f"还借款 {res['repay']}", f"Loan repaid {res['repay']}", rnd=rnd,
+                           event=False)
             if res["debt"]:
                 now = self.clock()
+                if self._debt() <= 0:              # 新的一笔欠款：累计利息从 0 起
+                    ln["interest_total"] = 0
                 ln["principal"] += res["debt"]
                 ln["orig"] = ln["principal"]
                 ln["since"] = int(now)
                 ln["last_charge_day"] = day_key(now)
-                self._log("loan_debt", res["debt"], f"借款 {res['debt']} 转为欠款", f"{res['debt']} of the loan became debt")
+                self._log("loan_debt", res["debt"], f"借款 {res['debt']} 转为欠款", f"{res['debt']} of the loan became debt",
+                          rnd=rnd)
             ln["pending"] = None
             out["loan"] = res
         if net > 0 and self._debt() > 0 and not (out["loan"] and out["loan"]["debt"]):
@@ -693,13 +793,25 @@ class Coins:
             self._begin()
             return dict(self.data["today_net"])
 
+    def _next_charge_t(self) -> int:
+        """下一个**真的会计息**的 07:00（E.6b Amendment 7 / gate P2 第 3 条）：落在 1 小时宽限内的那次跳过；
+        没有本金、或这笔欠款的累计利息已到顶时为 0。"""
+        ln = self.data["loan"]
+        if ln["principal"] <= 0 or ln.get("interest_total", 0) >= interest_cap(ln["orig"]):
+            return 0
+        b = next_boundary_t(self.clock())
+        while b - ln["since"] < LOAN_GRACE_SEC:
+            b = next_boundary_t(b + 1)
+        return int(b)
+
     def _loan_view(self) -> dict:
         ln = self.data["loan"]
         lim, parts = self.limit()
         debt = self._debt()
         return {"limit": lim, "debt": debt, "principal": ln["principal"], "interest": ln["interest"],
-                "interest_cap": int(ln["orig"] * LOAN_INTEREST_CAP) if debt else 0, "rate": LOAN_RATE,
-                "next_charge_t": int(next_boundary_t(self.clock())) if debt else 0,
+                "interest_total": ln.get("interest_total", 0) if debt else 0,
+                "interest_cap": interest_cap(ln["orig"]) if debt else 0, "rate": LOAN_RATE,
+                "next_charge_t": self._next_charge_t() if debt else 0,
                 "pending": copy.deepcopy(ln.get("pending")), "parts": parts}
 
     def loan_view(self) -> dict:
@@ -721,7 +833,7 @@ class Coins:
                               {"id": "unlock", "amounts": {**{k: dict(UNLOCK[k]) for k in ("personal", "team", "champion", "hidden")},
                                                            "flagship": FLAGSHIP}, "earned": t["unlock"]}],
                     "loan": self._loan_view(),
-                    "log": copy.deepcopy(self.data["log"][::-1])}
+                    "log": display_rows(self.data["log"])[::-1]}
 
     def state_view(self, cseq: int | None = None) -> dict:
         """A.4 #1 `state` 的轻量字段：coins / debt / coin_seq / coin_events（> cseq 的事件）。"""

@@ -198,3 +198,65 @@ def test_bad_json_backed_up_and_rebuilt(tmp_path):
     assert any(f.name.startswith("friends.json.bad-") for f in tmp_path.iterdir())
     fr.record_game(_game(1), PEERS)
     assert json.loads(p.read_text(encoding="utf-8"))["friends"]
+
+
+# ---------------------------------------------------------------- 结算 pairs → bet_won / bet_lost / bet_day（P3，E.7b）
+
+def _fr_with(tmp_path, name, others):
+    fr = friends.Friends(str(tmp_path / f"{name}.json"))
+    from seamstress.friends import _new_friend
+    for o in others:
+        fr.data["friends"][o] = _new_friend()
+    return fr
+
+
+def test_pairs_accumulate_won_lost_net_and_today(tmp_path):
+    me, a, b, c = "a" * 16, "b" * 16, "c" * 16, "d" * 16
+    fr = _fr_with(tmp_path, "me", [a, b])                      # c 不是好友 → 不记
+    t = time.mktime((2026, 12, 4, 12, 0, 0, 0, 0, -1))
+    got = fr.record_pairs(me, [[a, me, 50], [b, me, 30], [me, b, 20], [c, me, 9], [a, b, 70]], t=t)
+    assert got == {a: 50, b: 10}
+    da, db = fr.get(a)["duo"], fr.get(b)["duo"]
+    assert (da["bet_won"], da["bet_lost"], da["bet_net"]) == (50, 0, 50)
+    assert (db["bet_won"], db["bet_lost"], db["bet_net"]) == (30, 20, 10)
+    assert db["bet_day"] == {"2026-12-04": {"won": 30, "lost": 20}}
+    fr.record_pairs(me, [[me, a, 15]], t=t + 3600)
+    assert fr.get(a)["duo"]["bet_net"] == 35
+    assert fr.profile_view(a, day="2026-12-04")["duo"]["bet_today"] == {"won": 50, "lost": 15}
+    assert json.loads((tmp_path / "me.json").read_text(encoding="utf-8"))["friends"][a]["duo"]["bet_won"] == 50
+
+
+def test_bet_day_keeps_only_7_days_and_uses_0700_line(tmp_path):
+    me, a = "a" * 16, "b" * 16
+    fr = _fr_with(tmp_path, "me", [a])
+    t0 = time.mktime((2026, 12, 1, 6, 59, 0, 0, 0, -1))        # 06:59 还算 11-30
+    for i in range(10):
+        fr.record_pairs(me, [[a, me, 10 + i]], t=t0 + i * 86400)
+    bd = fr.get(a)["duo"]["bet_day"]
+    assert len(bd) == 7 and min(bd) == "2026-12-03" and max(bd) == "2026-12-09"
+    assert fr.get(a)["duo"]["bet_won"] == sum(10 + i for i in range(10))     # 累计不受 7 天裁剪影响
+
+
+def test_two_clients_reconcile_as_opposites(tmp_path):
+    """同一份结算输出，两个客户端各自累加：我对 Sona 的净额 = −(Sona 对我的净额)。"""
+    import random
+    from seamstress import bets
+    me, sona, jinx = "a1b2c3d4e5f60718", "5b0a7e11c2d3f405", "9c8d7e6f5a4b3c21"
+    A = _fr_with(tmp_path, "A", [sona, jinx])
+    B = _fr_with(tmp_path, "B", [me, jinx])
+    rng = random.Random(9)
+    for _ in range(50):
+        for m in ("dmg", "tank", "both"):
+            st = {p: rng.choice([0, 10, 30, 50, 100]) for p in (me, sona, jinx)}
+            _, _, pairs = bets.settle_market(st, {rng.choice([me, sona, jinx])}, bets.CLAIM[m])
+            A.record_pairs(me, pairs)
+            B.record_pairs(sona, pairs)
+    assert A.get(sona)["duo"]["bet_net"] == -B.get(me)["duo"]["bet_net"]
+    assert A.get(sona)["duo"]["bet_won"] == B.get(me)["duo"]["bet_lost"]
+
+
+def test_record_pairs_ignores_garbage(tmp_path):
+    me, a = "a" * 16, "b" * 16
+    fr = _fr_with(tmp_path, "me", [a])
+    assert fr.record_pairs(me, [[a, me, 0], [a, me, -5], [me, me, 9], ["x"], None and [], [a, me, "z"]]) == {}
+    assert fr.record_pairs("", [[a, me, 5]]) == {}

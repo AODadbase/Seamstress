@@ -6,6 +6,10 @@ v4 (Amendment 4, review-1): adds the 5% bet fee (min 1 coin, sink), the zero-sum
 duels (forced duel on collision, daily holds, doubling rematches), per-pair transfers (largest-remainder
 pro-rata), interest cap on the ORIGINAL principal, and a self-test for the settlement invariants.
 
+Amendment 7 / gate P2 (copied into the repo by P3): the interest cap counts the interest CHARGED on the
+current debt so far (`debt_interest_total`, not reduced by repayments), so auto-repay can no longer keep
+"unpaid interest" below the cap forever. Flag `interest_cap_total`, on in "final" and every set derived from it.
+
 Simulates groups of 5 friends for N days with:
   - daily earn rules (launch / tarot / music / party_game), sparing amounts
   - achievement unlock rewards by kind (personal / team / champion) and tier (silver / gold / prismatic)
@@ -50,6 +54,7 @@ BASE = dict(
     duels=False,                      # model Hall-of-Fame title collisions / forced duels (E.11)
     duel_base=(30, 80, 150), rematch_cap=300,
     interest_cap_on_orig=False,       # v3 sim capped on remaining principal; plan says original principal
+    interest_cap_total=False,         # Amendment 7 / gate P2: cap on interest charged so far (not on unpaid interest)
     lr_round=False,                   # v4: largest-remainder pro-rata rounding (v3: +1 in pid order)
     farm_both=False,                  # stress: everyone stakes max on "both" every party game
 )
@@ -99,7 +104,9 @@ SETS["v4a"] = dict(SETS["final_v3"], fee_rate=0.05, fee_min=1, both_bonus_needs_
 #           on the original principal. Tried party_game 10/50 (review-1 B1 suggestion) and 9/45: both pushed
 #           p90 d200 above the v3 1,713 bar while the median barely moved without them -> party_game stays 8/40.
 SETS["final"] = dict(SETS["final_v3"], fee_rate=0.05, fee_min=1, both_bonus=0.0, both_claim=2, duels=True,
-                     interest_cap_on_orig=True, lr_round=True)
+                     interest_cap_on_orig=True, lr_round=True, interest_cap_total=True)
+# the v4 "final" exactly as published before Amendment 7 (cap on unpaid interest), for before/after comparison
+SETS["final_v4_unpaid_cap"] = dict(SETS["final"], interest_cap_total=False)
 SETS["final_pg10"] = dict(SETS["final"], party_game=10, party_cap=50)
 SETS["stress_gamblers"] = dict(SETS["final"], gambler_share=0.6)
 SETS["stress_casual"] = dict(SETS["final"], bet_prob=0.4, gambler_share=0.0)
@@ -222,6 +229,7 @@ class Player:
     last_loss: int = 0
     collector: bool = False
     debt_orig: int = 0       # original principal of the current debt (interest cap base, E.6b)
+    debt_interest_total: int = 0   # interest charged on the current debt so far (Amendment 7 / gate P2 cap)
     owned: dict = field(default_factory=lambda: {0: set(), 1: set(), 2: set()})   # owned title indices per tier
     equip: tuple | None = None    # (tier, idx) of equipped Hall-of-Fame title
     duels: int = 0
@@ -261,7 +269,7 @@ class Player:
         self.interest_paid += ri
         SRC["-interest"] = SRC.get("-interest", 0) + ri
         if self.debt <= 0:
-            self.debt = self.debt_principal = self.debt_interest = self.debt_orig = 0
+            self.debt = self.debt_principal = self.debt_interest = self.debt_orig = self.debt_interest_total = 0
 
 
 def make_group(rng, p, gid):
@@ -460,10 +468,12 @@ def daily_interest(pl: Player, p, orig_cap: dict):
         return
     base = pl.debt_orig if p.get("interest_cap_on_orig") else pl.debt_principal
     cap = int(base * p["interest_cap"])
-    if pl.debt_interest >= cap:
+    so_far = pl.debt_interest_total if p.get("interest_cap_total") else pl.debt_interest
+    if so_far >= cap:
         return
-    add = min(int(math.ceil(pl.debt_principal * p["interest"])), cap - pl.debt_interest)
+    add = min(int(math.ceil(pl.debt_principal * p["interest"])), cap - so_far)
     pl.debt_interest += add
+    pl.debt_interest_total += add
     pl.debt += add
 
 

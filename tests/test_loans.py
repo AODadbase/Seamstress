@@ -193,7 +193,8 @@ def test_interest_cap_50pct_of_original_principal(tmp_path):
     for day in range(6, 30):
         clk.set(at(2026, 12, day, 8))
         c.balance
-    assert ln["interest"] == 50 and ln["principal"] == 50        # 5/天 × 10 天到顶后不再涨（不是 25）
+    # 累计计过的利息 10 + 5 × 8 = 50 到顶后不再涨（封顶按原始本金，不是 25）；还掉的 10 不让封顶"回血"
+    assert ln["interest_total"] == 50 and ln["interest"] == 40 and ln["principal"] == 50
     assert ln["stats"]["capped"] == 1
     assert [e["kind"] for e in c.data["log"]].count("loan_capped") == 1
 
