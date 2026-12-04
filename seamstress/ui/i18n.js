@@ -644,11 +644,11 @@ for (const k in I18N_131) Object.assign(I18N[k], I18N_131[k]);
 
 const I18N_132 = {
   zh: {hof_sub: '名 人 堂 · 每 一 次 高 光 都 被 记 住', hof_k_titles: '称号收集', hof_k_party: '组队称号', hof_k_ach: '成就解锁', hof_k_games: '胜率 · {n} 局',
-    hof_recent: '最近荣誉', hof_hint: '隐藏称号 · {c}类。达成条件后才会揭晓。', hof_unlocked2: '解锁于 {d}', hof_hint_party: '组队称号。和开黑队友一起达成后揭晓。',
+    hof_recent: '最近荣誉', hof_hint: '隐藏称号 · {c}类。达成条件后才会揭晓。', hof_unlocked2: '解锁于 {d}', hof_hint_party: '组队称号。和开黑队友一起达成后揭晓。', hof_credit: '图标来自 game-icons.net（Lorc、Delapouite 等，CC BY 3.0）',
     hof_f_all: '全部', hof_f_got: '已解锁', hof_f_lock: '未解锁', hof_none: '这里还是空的', hof_normal_d: '每局按队内排名分配，总共获得次数',
     hof_ach_got: '已解锁', hof_ach_next: '进行中', rar_legendary: '传说', rar_epic: '史诗', rar_rare: '稀有'},
   en: {hof_sub: 'EVERY HIGHLIGHT, REMEMBERED', hof_k_titles: 'Titles', hof_k_party: 'Party titles', hof_k_ach: 'Achievements', hof_k_games: 'Win rate · {n} games',
-    hof_recent: 'Recent honors', hof_hint: 'Hidden title · {c}. Revealed once someone earns it.', hof_unlocked2: 'Unlocked {d}', hof_hint_party: 'Party title. Revealed once you earn it with your party.',
+    hof_recent: 'Recent honors', hof_hint: 'Hidden title · {c}. Revealed once someone earns it.', hof_unlocked2: 'Unlocked {d}', hof_hint_party: 'Party title. Revealed once you earn it with your party.', hof_credit: 'Icons by game-icons.net (Lorc, Delapouite and others, CC BY 3.0)',
     hof_f_all: 'All', hof_f_got: 'Unlocked', hof_f_lock: 'Locked', hof_none: 'Nothing here yet', hof_normal_d: 'Given every game by team ranking, total times earned',
     hof_ach_got: 'Unlocked', hof_ach_next: 'In progress', rar_legendary: 'Legendary', rar_epic: 'Epic', rar_rare: 'Rare'},
 };

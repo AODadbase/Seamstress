@@ -284,3 +284,7 @@ Every push to `main` builds Windows and Mac packages on GitHub Actions and publi
 ## Disclaimer
 
 Seamstress is a personal, non-commercial fan project. It is not affiliated with Riot Games, NetEase Cloud Music, Spotify or any other music service. League of Legends and related names are trademarks of Riot Games. Seamstress does not include any copyrighted music; every song is played by your own music player account or from your own files.
+
+## Credits
+
+Hall of Fame title and achievement icons are from [game-icons.net](https://game-icons.net) by Lorc, Delapouite and other contributors, licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).

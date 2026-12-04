@@ -284,3 +284,7 @@ python main.py                  # 直接运行
 ## 声明
 
 Seamstress 是个人自用、非商业的粉丝项目，与 Riot Games、网易云音乐、Spotify 及其他音乐服务都没有任何关联。《英雄联盟》及相关名称是 Riot Games 的商标。软件不附带任何受版权保护的音乐，所有歌曲都由你自己的播放器账号或本地文件播放。
+
+## 致谢
+
+名人堂的称号和成就图标来自 [game-icons.net](https://game-icons.net)，作者 Lorc、Delapouite 等，使用 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) 许可。

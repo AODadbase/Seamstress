@@ -629,6 +629,22 @@ header{gap:16px}
 .ac.got .num{color:#FFE6A8}
 .ac .when{margin-top:2px}
 .hofempty{color:var(--muted);font-size:13px;padding:40px 0;text-align:center}
+.gi{display:inline-block;flex:none;width:26px;height:26px;font-style:normal;-webkit-mask:var(--m) center/contain no-repeat;mask:var(--m) center/contain no-repeat;
+  background:linear-gradient(160deg,#FFFFFF 0%,var(--gc,#E8C77A) 65%,color-mix(in srgb,var(--gc,#E8C77A) 60%,#000) 100%)}
+.badge .gi{width:27px;height:27px;--gc:var(--r2)}
+.tc.lock .badge .gi{background:#7C86A6}
+.stx span{display:inline-flex;align-items:center;gap:5px}.stx .gi,.mem .d .gi{width:13px;height:13px}
+.mem .d{display:inline-flex;align-items:center;gap:5px}
+.who b .gi.mvp{width:15px;height:15px;margin-left:5px;vertical-align:-2px;--gc:#FFD27A}
+.hof-crest .gi{position:relative;z-index:1;width:44px;height:44px;--gc:#FFB36B;filter:drop-shadow(0 0 10px rgba(255,210,122,.7))}
+.hb .gi{width:24px;height:24px;--gc:#E8C77A}
+.hrc .gi.wm{position:absolute;right:10px;top:50%;transform:translateY(-50%);width:54px;height:54px;opacity:.16;--gc:var(--r2)}
+.hrc .ib{width:46px;height:46px;flex:none;border-radius:12px;display:grid;place-items:center;
+  background:radial-gradient(circle at 35% 30%,color-mix(in srgb,var(--r2) 40%,transparent),color-mix(in srgb,var(--r1) 22%,#0B1130) 75%);
+  box-shadow:0 0 0 1px color-mix(in srgb,var(--r1) 60%,transparent)}
+.hrc .ib .gi{width:28px;height:28px;--gc:var(--r2)}
+.ring .in .gi{width:28px;height:28px;--gc:#8FA6FF}
+.ac.got .ring .in .gi{--gc:#FFD27A}
 </style>
 </head>
 <body>
@@ -816,6 +832,7 @@ header{gap:16px}
 <div class="toast" id="toast"></div>
 
 <script src="i18n.js"></script>
+<script src="hof_icons.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 let target = null, kind = 'song', logSeq = 0, playing = null, waiting = '', logOpen = false;
@@ -1763,6 +1780,11 @@ const hofName = o => zhL() ? o.zh : o.en;
 const hofDesc = o => zhL() ? o.dzh : o.den;
 const hofDate = ts => ts ? new Date(ts * 1000).toLocaleDateString() : '';
 const kfmt = n => { n = +n || 0; return n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(Math.round(n)); };
+function gi(id, cls) {
+  const e = el('i', 'gi' + (cls ? ' ' + cls : '')); const body = (typeof HOF_ICONS !== 'undefined') && HOF_ICONS[String(id).split('@')[0]];
+  if (body) e.style.setProperty('--m', `url("data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">' + body + '</svg>')}")`);
+  return e;
+}
 function avatar(cid, name, cls = '') {
   const a = el('div', 'av' + (cls ? ' ' + cls : ''), (name || '?').slice(0, 1).toUpperCase());
   if (cid > 0) { const im = el('img'); im.src = CHAMP_ICON(cid); im.alt = ''; im.onload = () => { a.textContent = ''; a.append(im); }; }
@@ -1785,24 +1807,31 @@ function sec(title, sub) { const d = el('div', 'hof-sec'); d.append(el('h4', nul
 function rarityName(r) { return t('rar_' + r); }
 function whoLine(r, sub) {
   const w = el('div', 'who'); w.append(avatar(r.cid, r.name));
-  const tx = el('div', 'tx'); tx.append(el('b', null, r.name + (r.mvp ? ' 👑' : '')), el('span', null, sub ?? `${r.champion} · ${r.k}/${r.d}/${r.a}`));
+  const tx = el('div', 'tx'); const nb = el('b', null, r.name); if (r.mvp) { const cr = gi('_mvp', 'mvp'); nb.append(cr); }
+  tx.append(nb, el('span', null, sub ?? `${r.champion} · ${r.k}/${r.d}/${r.a}`));
   w.append(tx); return w;
 }
-function statChips(r) { const d = el('div', 'stx'); d.append(el('span', null, '⚔️ ' + kfmt(r.dmg)), el('span', null, '🛡️ ' + kfmt(r.taken)), el('span', null, '💚 ' + kfmt(r.heal))); return d; }
+function statChips(r) {
+  const d = el('div', 'stx');
+  [['_dmg', r.dmg, '#FF8A65'], ['_taken', r.taken, '#8FB4FF'], ['_heal', r.heal, '#5BE39B']].forEach(([k, v, c]) => {
+    const s = el('span'); const i = gi(k); i.style.setProperty('--gc', c); s.append(i, document.createTextNode(kfmt(v))); d.append(s); });
+  return d;
+}
 function titleCard(o) {
   const c = el('div', 'tc r-' + o.rarity + (o.unlocked ? '' : ' lock'));
   const hd = el('div', 'hd2'); const nm = el('div', 'nm');
   if (!o.unlocked) {
-    hd.append(el('div', 'badge', '🔒')); nm.append(el('b', null, '？？？'), el('span', 'pill', rarityName(o.rarity))); hd.append(nm);
+    const lb = el('div', 'badge'); lb.append(gi('_lock')); hd.append(lb); nm.append(el('b', null, '？？？'), el('span', 'pill', rarityName(o.rarity))); hd.append(nm);
     c.append(hd, el('div', 'cond', o.kind === 'party' ? t('hof_hint_party') : t('hof_hint', {c: zhL() ? o.catzh : o.caten})));
     return c;
   }
-  hd.append(el('div', 'badge', o.icon)); nm.append(el('b', null, hofName(o)), el('span', 'pill', rarityName(o.rarity)));
+  const bd = el('div', 'badge'); bd.append(gi(o.id)); hd.append(bd); nm.append(el('b', null, hofName(o)), el('span', 'pill', rarityName(o.rarity)));
   hd.append(nm, el('span', 'cnt', '×' + o.count)); c.append(hd, el('div', 'cond', hofDesc(o)));
   const rec = el('div', 'rec');
   if (o.kind === 'party') {
     const m = el('div', 'mem');
-    o.first.members.forEach(r => m.append(whoLine(r, r.champion), el('span', 'k', `${r.k}/${r.d}/${r.a}`), el('span', 'd', '⚔️ ' + kfmt(r.dmg))));
+    o.first.members.forEach(r => { const dd = el('span', 'd'); const i = gi('_dmg'); i.style.setProperty('--gc', '#FF8A65'); dd.append(i, document.createTextNode(kfmt(r.dmg)));
+      m.append(whoLine(r, r.champion), el('span', 'k', `${r.k}/${r.d}/${r.a}`), dd); });
     rec.append(m);
   } else rec.append(whoLine(o.first), statChips(o.first));
   rec.append(el('div', 'when', t('hof_first', {d: hofDate(o.first.t)})));
@@ -1811,7 +1840,7 @@ function titleCard(o) {
 function achCard(o) {
   const c = el('div', 'ac' + (o.unlocked ? ' got' : ''));
   const rg = el('div', 'ring'); rg.append(ring(o.count / o.need, null, 62, 27));
-  const inn = el('div', 'in', o.icon);
+  const inn = el('div', 'in'); inn.append(gi(o.id));
   if (o.cid > 0) { const im = el('img'); im.src = CHAMP_ICON(o.cid); im.onload = () => { inn.textContent = ''; inn.append(im); }; }
   rg.append(inn); c.append(rg);
   const tx = el('div', 'tx'); tx.append(el('b', null, hofName(o)), el('small', null, hofDesc(o)));
@@ -1821,7 +1850,7 @@ function achCard(o) {
 }
 function renderHof() {
   const body = $('#hofbody'); const keep = body.scrollTop; body.innerHTML = '';
-  const hero = el('div', 'hof-hero'); const crest = el('div', 'hof-crest'); crest.append(el('b', null, '♛'));
+  const hero = el('div', 'hof-hero'); const crest = el('div', 'hof-crest'); crest.append(gi('_crest'));
   const nm = el('div', 'hof-name'); nm.append(el('h2', null, 'HALL OF FAME'), el('p', null, t('hof_sub')));
   const st = el('div', 'hof-stats');
   st.append(statTile(18 + HOF.hidden_found, 100, t('hof_k_titles'), '#E8C77A'),
@@ -1834,11 +1863,12 @@ function renderHof() {
     body.append(sec(t('hof_recent')));
     const rr = el('div', 'hof-recent');
     HOF.recent.forEach(o => { const c = el('div', 'hrc r-' + (o.rarity || 'epic')); const f = o.first.members ? o.first.members[0] : o.first;
-      c.append(avatar(o.cid || f.cid, o.owner || f.name, 'lg'));
-      const tx = el('div', 'tx'); tx.append(el('b', null, (o.icon ? o.icon + ' ' : '') + hofName(o)),
+      const ib = el('div', 'ib'); ib.append(gi(o.id)); c.append(ib);
+      const tx = el('div', 'tx'); tx.append(el('b', null, hofName(o)),
         el('span', null, `${o.first.members ? o.first.members.map(m => m.name).join(' · ') : (o.owner || f.name) + ' · ' + f.champion}`),
         el('span', null, hofDate(o.first.t)));
-      c.append(tx, el('span', 'em', o.icon || '★')); rr.append(c); });
+      const w = el('div', 'who'); w.style.marginLeft = 'auto'; w.append(avatar(o.cid || f.cid, o.owner || f.name, 'sm'));
+      c.append(tx, w); rr.append(c); });
     body.append(rr);
   }
   const tabs = el('div', 'hof-tabs');
@@ -1862,7 +1892,7 @@ function renderHof() {
     body.append(sec(t('hof_normal'), t('hof_normal_d')));
     const g1 = el('div', 'hof-basic');
     HOF.titles.forEach(o => { const c = el('div', 'hb'); c.title = hofDesc(o); const tx = el('div'); tx.append(el('b', null, hofName(o)), el('small', null, hofDesc(o)));
-      c.append(el('i', null, o.icon), tx, el('span', 'n', o.count ? '×' + o.count : '')); g1.append(c); });
+      c.append(gi(o.id), tx, el('span', 'n', o.count ? '×' + o.count : '')); g1.append(c); });
     body.append(g1);
   } else if (hofTab === 'party') {
     const items = filt(HOF.party);
@@ -1883,6 +1913,7 @@ function renderHof() {
     body.append(sec(t('hof_ach_next')));
     const g2 = el('div', 'hof-grid'); rest.forEach(o => g2.append(achCard(o))); body.append(g2);
   }
+  const cr = el('div', 'hofempty', t('hof_credit')); cr.style.padding = '28px 0 0'; cr.style.fontSize = '11px'; body.append(cr);
   body.scrollTop = keep;
 }
 function openParty() { if (!PARTY || !PARTY.enabled) { openSettings('party'); return; } drawParty(); $('#party').classList.add('on'); }
