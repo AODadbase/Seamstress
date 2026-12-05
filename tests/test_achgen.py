@@ -234,8 +234,8 @@ def test_every_counter_has_a_source(cat170):
                 assert e["also"]["counter"] in C.CHAMP_COUNTERS
         else:
             assert e["counter"] in src, e["id"]
-    pending = {e["counter"] for e in cat170.entries if src.get(e["counter"]) == "P4b"}
-    assert pending == set(H.IDS) and len(pending) == 84                                     # 只有手写判定留给 P4b
+    assert "P4b" not in set(src.values())                                                  # gate P4a 条件 1：待做集合为空
+    assert {src[i] for i in H.IDS} == {"SPECIAL", "META"} and len(H.IDS) == 84
 
 
 def test_flagship_ids_exist_and_are_prism(cat170):

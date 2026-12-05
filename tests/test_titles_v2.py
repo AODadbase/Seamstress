@@ -470,9 +470,10 @@ def test_per_game_and_meta_helpers():
     p, g, rep = game(party=2, me={"s": {"MAGIC_DAMAGE_DEALT_TO_CHAMPIONS": 100}, "ranks": SIX1}, t=NOW)
     out = A.per_game(p, g, {"days": {}})
     assert out["magic_dmg"] == 100 and out["sp_hexagon"] == 1 and out["pg_duo"] == 1 and out["pg_days"] == 1
-    assert not set(out) & set(H.IDS)                                                 # P4b 之前手写的不会触发
+    assert out["hx_zero_dmg_win"] == 1 and out["tx_first_collab"] == 1                # P4b：手写判定也走 per_game
+    assert set(out) & set(H.IDS) <= set(H.SPECIAL)
     m = A.meta({}, {})
-    assert set(m) == set(T.META) | set(A.META) and set(m.values()) == {0}
+    assert set(m) == set(T.META) | set(A.META) | set(H.META) and set(m.values()) == {0}
 
 
 # ---------------------------------------------------------------- 数据与三档稀有度

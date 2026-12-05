@@ -148,7 +148,9 @@ def _new_tl() -> dict:
             "killed_by": Counter(), "kills_on": Counter(), "barons": 0, "baron_steals": 0,
             "dragon_steals": 0, "elders": 0, "aces": 0, "first_death": None, "early_multi": False,
             # P4a（B.2）：亲手击杀的元素龙（非远古）/ 峡谷先锋，FirstBrick 是不是我（及时间）
-            "drakes": 0, "heralds": 0, "first_tower": False, "first_tower_t": None}
+            "drakes": 0, "heralds": 0, "first_tower": False, "first_tower_t": None,
+            # P4b（B.12.4 手写隐藏）：偷到的远古龙、无助攻的大龙、前 10 分钟阵亡数、是不是本局第二个击杀事件的受害者
+            "elder_steals": 0, "solo_barons": 0, "early_deaths": 0, "second_victim": False}
 
 
 @dataclass
@@ -224,6 +226,10 @@ class Report:
     duels: "list | None" = None      # E.11 duel_settle 输出（P5 填）
     peers: "set | None" = None       # 本局房间里装了 Seamstress 的 pid（锁定快照 ∪ 赛后在线者；P6 填，B.8 用）
     t: float = 0.0                   # 对局结束时间（epoch 秒）；0 = 记录时的当前时间（B.7 / B.13 的日期类条件用）
+    # P4b（B.12.4 / B.13.7 手写判定用，只在内存里，不写盘）：完整击杀 / 多杀事件（apply_timeline 填，不受 thread 截断影响）
+    kills_ev: list = field(default_factory=list)     # [(EventTime, 击杀者 PlayerLine|None, 受害者 PlayerLine|None)]
+    multi_ev: list = field(default_factory=list)     # [(EventTime, PlayerLine, 连杀数)]
+    music_sec: float = 0.0           # 本局期间 Seamstress 实际放歌秒数（P4d 填；B.14.4 彩蛋 music_90pct）
 
     @property
     def mine(self) -> list:
@@ -446,6 +452,9 @@ def apply_timeline(rep: Report, events: list | None, live_players: list | None) 
 
     diff = 0                     # 100 队人头 - 200 队人头
     first_kill = True
+    n_kills = 0
+    kills_ev: list = []
+    multi_ev: list = []
     last_victim = None
     any_tower = False
     evs = sorted((e for e in events if isinstance(e, dict)), key=lambda e: float(e.get("EventTime") or 0))
@@ -461,7 +470,12 @@ def apply_timeline(rep: Report, events: list | None, live_players: list | None) 
         if name == "ChampionKill":
             victim = who(e.get("VictimName"))
             vteam = victim.team if victim else team_of(e.get("VictimName"))
+            n_kills += 1
             if victim:
+                if n_kills == 2:
+                    victim.tl["second_victim"] = True
+                if traw <= 600:
+                    victim.tl["early_deaths"] += 1
                 if first_kill:
                     victim.tl["fb_victim"] = True
                 if victim.tl["first_death"] is None:
@@ -487,6 +501,7 @@ def apply_timeline(rep: Report, events: list | None, live_players: list | None) 
             ctx.lead[200] = max(ctx.lead.get(200, 0), -diff)
             ctx.deficit[200] = max(ctx.deficit.get(200, 0), diff)
             actor = kp_ if (kp_ and not by) else None
+            kills_ev.append((traw, actor, victim))
             team = actor.team if actor else other(vteam)
             assists = [q for q in (who(n) for n in (e.get("Assisters") or [])) if q]
             thread.append((t, "kill", team, actor, assists, victim, {"by": by} if by else {}))
@@ -502,6 +517,8 @@ def apply_timeline(rep: Report, events: list | None, live_players: list | None) 
             n = int(e.get("KillStreak") or 0)
             if p and traw < 300 and n >= 2:
                 p.tl["early_multi"] = True
+            if p:
+                multi_ev.append((traw, p, n))
             thread.append((t, "multi", p.team if p else 0, p, [], None, {"n": n}))
         elif name == "Ace":
             p = who(e.get("Acer"))
@@ -531,10 +548,12 @@ def apply_timeline(rep: Report, events: list | None, live_players: list | None) 
             if name == "BaronKill":
                 p.tl["barons"] += 1
                 p.tl["baron_steals"] += int(stolen)
+                p.tl["solo_barons"] += int(not e.get("Assisters"))
             elif name == "DragonKill":
                 p.tl["dragon_steals"] += int(stolen)
                 if dtype == "elder":
                     p.tl["elders"] += 1
+                    p.tl["elder_steals"] += int(stolen)
                 else:
                     p.tl["drakes"] += 1
             elif name == "HeraldKill":
@@ -554,6 +573,7 @@ def apply_timeline(rep: Report, events: list | None, live_players: list | None) 
                     ob(team)["first_tower"] = True
             any_tower = any_tower or tower
     rep.kill_tl = kill_tl[:KILL_TL_MAX]
+    rep.kills_ev, rep.multi_ev = kills_ev, multi_ev
     rep.tl_events = [[t, k, team] for t, k, team, *_r in thread if k in _EVENT_KINDS][:EVENTS_MAX]
     rep.obj_tl = obj
     rep.thread = _cap_thread(thread, ctx.my_team)

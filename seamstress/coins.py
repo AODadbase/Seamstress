@@ -36,6 +36,8 @@ MUSIC_SEC = 600
 MUSIC_CAP = 10
 PARTY_GAME = 8                    # 开黑打完一局
 PARTY_GAME_CAP = 40
+TAROT_MAJORS = 22                 # 牌号 0–21 = 大阿卡纳（library.ARCANA）
+RAGS_LOW, RAGS_HIGH = 10, 2000    # B.12.4 hx_rags_riches
 DAILY = {"launch": (LAUNCH, LAUNCH), "tarot": (TAROT, TAROT), "music": (MUSIC, MUSIC_CAP),
          "party_game": (PARTY_GAME, PARTY_GAME_CAP)}          # id -> (每次数额, 每日上限)
 TIERS = ("silver", "gold", "prism")
@@ -243,7 +245,10 @@ def _empty_today() -> dict:
 def _empty(day: str) -> dict:
     return {"v": 1, "balance": 0, "peak": 0, "day": day,
             "today": _empty_today(),
-            "streaks": {"launch_last": "", "launch_run": 0, "tarot_last": "", "tarot_run": 0, "tarot_days": 0},
+            "streaks": {"launch_last": "", "launch_run": 0, "tarot_last": "", "tarot_run": 0, "tarot_days": 0,
+                        # P4b（B.12.4 hx_fated / hx_midnight_tarot）：最近 3 天发到的大阿卡纳、00:00–04:00 发牌次数
+                        "tarot_cards": {}, "tarot_midnight": 0},
+            "rags": {"low": False, "done": False},      # P4b（hx_rags_riches）：余额被花到 ≤ 10 过 / 之后无欠款回到 ≥ 2000
             "music_total_sec": 0,
             "escrow": _empty_escrow(),
             "stats": {"bets": 0, "won": 0, "gain": 0, "both_won": 0, "refunds": 0, "fees": 0},
@@ -350,7 +355,15 @@ class Coins:
             raise CoinError("insufficient", need=-nb)
         d["balance"] = nb
         d["peak"] = max(d.get("peak", 0), nb)
+        if amount < 0 and nb <= RAGS_LOW:       # 只认"花掉 / 输掉"到 ≤ 10；新安装开张礼之前的 0 不算
+            d["rags"]["low"] = True
         self._log(kind, amount, zh, en, rnd=rnd, extra=extra, event=event)
+        self._rags_check()
+
+    def _rags_check(self) -> None:
+        r = self.data["rags"]
+        if r["low"] and not r["done"] and self.data["balance"] >= RAGS_HIGH and self._debt() == 0:
+            r["done"] = True
 
     def _debt(self) -> int:
         ln = self.data["loan"]
@@ -474,10 +487,21 @@ class Coins:
             self._save()
             return got
 
-    def tarot(self) -> int:
-        """`tarot_deal` 成功发牌：+5，每日上限 5。"""
+    def tarot(self, cards=None) -> int:
+        """`tarot_deal` 成功发牌：+5，每日上限 5。
+
+        cards（P4b，可选）= 这次发出的牌号；只记大阿卡纳（0–21），每天一组，保留最近 3 天（hx_fated）。
+        本地 00:00–04:00 发牌记一次 `tarot_midnight`（hx_midnight_tarot）。"""
         with self.lock:
             self._begin()
+            sk = self.data["streaks"]
+            majors = sorted({int(c) for c in (cards or ()) if isinstance(c, int) and 0 <= c < TAROT_MAJORS})
+            if majors:
+                tc = dict(sk.get("tarot_cards") or {})
+                tc[self.data["day"]] = sorted(set(tc.get(self.data["day"]) or []) | set(majors))
+                sk["tarot_cards"] = {k: tc[k] for k in sorted(tc)[-3:]}
+            if time.localtime(self.clock()).tm_hour < 4:
+                sk["tarot_midnight"] = int(sk.get("tarot_midnight", 0) or 0) + 1
             self._streak("tarot")
             got = self._earn_daily("tarot")
             self._save()
@@ -848,6 +872,7 @@ class Coins:
         """META 成就（P4a，B.9）用的只读接口：余额、loan.stats、已购名人堂称号数。"""
         with self.lock:
             self._begin()
+            self._rags_check()
             f, sk = self.data["fame"], self.data.get("streaks", {})
             return {"balance": self.data["balance"], "peak": self.data.get("peak", 0),
                     "loan": dict(self.data["loan"]["stats"]),
@@ -856,4 +881,15 @@ class Coins:
                     "fame_won": int(f["stats"].get("won", 0)), "fame_hold_days": len(f["stats"].get("hold_days") or []),
                     "music_sec": int(self.data.get("music_total_sec", 0)),
                     "tarot_days": int(sk.get("tarot_days", 0)), "tarot_run": int(sk.get("tarot_run", 0)),
-                    "launch_run": int(sk.get("launch_run", 0))}
+                    "launch_run": int(sk.get("launch_run", 0)),
+                    # P4b（B.12.4 手写隐藏的 META）
+                    "music_today_sec": int(self.data["today"].get("music_sec", 0)),
+                    "tarot_fated": int(self._fated()), "tarot_midnight": int(sk.get("tarot_midnight", 0) or 0),
+                    "rags": int(bool(self.data["rags"]["done"]))}
+
+    def _fated(self) -> bool:
+        """连续 3 天（07:00 界，截至今天）都发到过同一张大阿卡纳。"""
+        tc = self.data["streaks"].get("tarot_cards") or {}
+        d = _dt.date.fromisoformat(self.data["day"])
+        sets = [set(tc.get((d - _dt.timedelta(days=i)).isoformat()) or ()) for i in range(3)]
+        return bool(sets[0] & sets[1] & sets[2])

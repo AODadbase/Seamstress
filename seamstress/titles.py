@@ -846,11 +846,11 @@ CATEGORY = {'penta': 'kill', 'double_penta': 'kill', 'so_close': 'kill', 'godlik
 CATEGORY_NAMES = {
     "kill": ("击杀", "Kills"), "life": ("生存", "Survival"), "dmg": ("伤害", "Damage"), "tank": ("坦度 / 治疗", "Tank / Heal"),
     "cc": ("控制", "Control"), "farm": ("发育", "Economy"), "vision": ("视野", "Vision"), "obj": ("推塔 / 目标", "Objectives"),
-    "skill": ("技能", "Abilities"), "fun": ("趣味", "Just for fun"), "flow": ("对局走势", "Game flow"),
+    "skill": ("技能", "Abilities"), "fun": ("趣味", "Just for Fun"), "flow": ("对局走势", "Game Flow"),
     # 组队称号
-    "pflow": ("对局走势", "Game flow"), "pkill": ("击杀", "Kills"), "plife": ("生存", "Survival"),
+    "pflow": ("对局走势", "Game Flow"), "pkill": ("击杀", "Kills"), "plife": ("生存", "Survival"),
     "pdmg": ("输出 / 坦度 / 治疗", "Damage / Tank / Heal"), "pobj": ("推塔 / 目标", "Objectives"),
-    "pfarm": ("发育 / 视野", "Economy / Vision"), "pmode": ("阵容 / 模式", "Lineup / Mode"), "pfun": ("趣味", "Just for fun"),
+    "pfarm": ("发育 / 视野", "Economy / Vision"), "pmode": ("阵容 / 模式", "Lineup / Mode"), "pfun": ("趣味", "Just for Fun"),
 }
 CATEGORY.update(PARTY_CAT)
 CATEGORY_NAMES.update(ACH_CAT_NAMES)

@@ -3,7 +3,7 @@
 完整目录 = 2.0.1 的 149 个（titles.ACHIEVEMENTS，其中 8 个 per_champ 按英雄展开）
          + titles.ACH_V2（B.1 / B.2 / B.3 / B.4 / B.5 / B.7 / B.8 / B.9 / B.10）
          + 本文件生成：B.12 个人补充、B.13 组队、B.14 英雄
-         + ach_hidden（B.12.4 的 65 个 hx_*、B.13.7 的 19 个 tx_*；P4a 只有数据，判定在 P4b）。
+         + ach_hidden（B.12.4 的 65 个 hx_*、B.13.7 的 19 个 tx_*；判定在 ach_hidden.SPECIAL / META，P4b）。
 英雄数 N 运行时来自 champs.Catalog；`counts(n)` 用 n 个合成英雄算 B.11 计数表。
 
 每个条目是 dict：id family kind cat rarity hidden zh en dzh den counter need cid scope tier tiers glyph src（+ also）。
@@ -87,7 +87,7 @@ def _b12() -> list:
          "借款那一局净赢不少于借款额的 5 倍", "Net at least five times the loan in the game you borrowed for"),
     ):
         out.append(_e(aid, fam, "a_coin", rar, zh, en, dz, de, counter, need, hidden=hid, src="B.12.3"))
-    # B.12.4 手写隐藏 hx_*（65，判定在 P4b）
+    # B.12.4 手写隐藏 hx_*（65，判定在 ach_hidden）
     for aid, rar, zh, en, dz, de in H.HX:
         out.append(_e(aid, aid, HX_CAT, rar, zh, en, dz, de, aid, 1, hidden=True, src="B.12.4"))
     return out
@@ -219,7 +219,7 @@ def _b13() -> list:
                 out.append(_e(f"pm_{mk}_{size}_{need}", f"pm_{mk}_{size}", "a_party", rar, f"{mz}{sz}胜 · {need}",
                               f"{me} {se} Wins · {need}", f"{mz}{sz}赢 {need} 局", f"Win {need} {me} games as a {se.lower()}",
                               f"pm:{mk}:{size}", need, src="B.13.6"))
-    for aid, rar, hid, zh, en, dz, de in H.TX:               # B.13.7（判定在 P4b）
+    for aid, rar, hid, zh, en, dz, de in H.TX:               # B.13.7（判定在 ach_hidden）
         out.append(_e(aid, aid, TX_CAT, rar, zh, en, dz, de, aid, 1, hidden=hid, src="B.13.7"))
     return out
 
@@ -274,7 +274,7 @@ TAG_RULES = {
                  "20+ assists with a vision score of 50+ (vision not needed in ARAM)"),
                 ("{champ}·圣盾", "{champ}: Aegis", "助攻 30 以上且 0 死", "30+ assists with no deaths")),
 }
-SECRET_RULE_TEXT = {   # B.14.4 覆盖表里改写彩蛋条件时的说明（rule 名见 champs.OVERRIDES；判定在 P4b）
+SECRET_RULE_TEXT = {   # B.14.4 覆盖表里改写彩蛋条件时的说明（rule 名见 champs.OVERRIDES；判定在 ach_hidden.SECRET_RULES）
     "penta": ("拿到五杀", "Get a pentakill"),
     "deaths_10_win": ("死亡 10 次以上并获胜", "Die 10+ times and still win"),
     "blind_20min_vision5_win": ("20 分钟以上的对局视野得分不超过 5 并获胜", "Win a 20+ minute game with a vision score of 5 or less"),
@@ -652,7 +652,7 @@ def _feat(tag: str, p, g) -> bool:
 
 def champ_counts(p, g, st, cat: C.Catalog, secret_rule=None) -> dict:
     """B.14 一局在本英雄上的增量 {计数项: 值}（champs.CHAMP_COUNTERS 里的 15 个）。
-    secret_rule(p, g, cid) -> bool 由 P4b 提供；彩蛋只在该英雄开启后才计（B.14.3）。"""
+    secret_rule(p, g, cid) -> bool = ach_hidden.secret_rule(cat)（P4b）；彩蛋只在该英雄开启后才计（B.14.3）。"""
     cid = int(p.champion_id or 0)
     out = {"games": 1, "wins": int(p.win), "kills": p.kills, "dmg": round(p.damage), "mvps": int(p.mvp),
            "deathless": int(p.deaths == 0 and p.kills + p.assists >= 10), "quadras": p.quadras, "pentas": p.pentas,
@@ -717,10 +717,10 @@ def counter_sources() -> dict:
         src[k] = "party_counts"
     for k in list(T.SPECIAL) + list(SPECIAL):
         src[k] = "SPECIAL"
-    for k in list(T.META) + list(META):
+    for k in list(T.META) + list(META) + list(H.META):
         src[k] = "META"
-    for k in H.IDS:
-        src.setdefault(k, "P4b" if k not in H.SPECIAL else "SPECIAL")
+    for k in H.SPECIAL:
+        src[k] = "SPECIAL"
     return src
 
 
@@ -744,7 +744,7 @@ def per_game(p, g, st) -> dict:
 
 def meta(st, ctx) -> dict:
     """全部 META 的当前值（counters[k] = max(old, value) 由调用方做）。"""
-    return {k: int(fn(st, ctx)) for table in (T.META, META) for k, fn in table.items()}
+    return {k: int(fn(st, ctx)) for table in (T.META, META, H.META) for k, fn in table.items()}
 
 
 # =====================================================================================================
