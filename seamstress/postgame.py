@@ -146,7 +146,9 @@ def _stat(s: dict, *keys, default=0.0) -> float:
 def _new_tl() -> dict:
     return {"fb": False, "fb_victim": False, "by_turret": 0, "by_minion": 0, "by_monster": 0,
             "killed_by": Counter(), "kills_on": Counter(), "barons": 0, "baron_steals": 0,
-            "dragon_steals": 0, "elders": 0, "aces": 0, "first_death": None, "early_multi": False}
+            "dragon_steals": 0, "elders": 0, "aces": 0, "first_death": None, "early_multi": False,
+            # P4a（B.2）：亲手击杀的元素龙（非远古）/ 峡谷先锋，FirstBrick 是不是我（及时间）
+            "drakes": 0, "heralds": 0, "first_tower": False, "first_tower_t": None}
 
 
 @dataclass
@@ -220,6 +222,8 @@ class Report:
     bets: "dict | None" = None       # E.7 结算输出（P3 填）
     fame: dict = field(default_factory=dict)          # {pid: 本局生效称号 id}（P5 填）
     duels: "list | None" = None      # E.11 duel_settle 输出（P5 填）
+    peers: "set | None" = None       # 本局房间里装了 Seamstress 的 pid（锁定快照 ∪ 赛后在线者；P6 填，B.8 用）
+    t: float = 0.0                   # 对局结束时间（epoch 秒）；0 = 记录时的当前时间（B.7 / B.13 的日期类条件用）
 
     @property
     def mine(self) -> list:
@@ -255,6 +259,24 @@ class GameCtx:
         kills = {t: sum(p.kills for p in ps) for t, ps in self.teams.items()}
         others = [k for t, k in kills.items() if t != self.my_team]
         self.kill_diff = kills.get(self.my_team, 0) - (max(others) if others else 0)
+        self._rep = rep
+
+    # P4a：2.0.2 的成就计数要看结算输出 / 房间成员 / 本局组队称号 / 结束时间（读的时候再取，P6 可以后填）
+    @property
+    def bets(self):
+        return getattr(self._rep, "bets", None)
+
+    @property
+    def peers(self):
+        return getattr(self._rep, "peers", None)
+
+    @property
+    def party_titles(self) -> list:
+        return list(getattr(self._rep, "party_titles", None) or [])
+
+    @property
+    def t(self) -> float:
+        return float(getattr(self._rep, "t", 0) or 0)
 
     def team_kills(self, team: int) -> int:
         return sum(p.kills for p in self.teams.get(team, []))
@@ -513,6 +535,13 @@ def apply_timeline(rep: Report, events: list | None, live_players: list | None) 
                 p.tl["dragon_steals"] += int(stolen)
                 if dtype == "elder":
                     p.tl["elders"] += 1
+                else:
+                    p.tl["drakes"] += 1
+            elif name == "HeraldKill":
+                p.tl["heralds"] += 1
+        elif name == "FirstBrick":                  # 一塔只有一次（B.2 ftower / hx_early_brick）
+            if kp_ and not by and not any(q.tl.get("first_tower") for q in rep.players):
+                kp_.tl["first_tower"], kp_.tl["first_tower_t"] = True, traw
         elif name in ("TurretKilled", "InhibKilled"):
             tower = name == "TurretKilled"
             target = e.get("TurretKilled") if tower else e.get("InhibKilled")
@@ -957,8 +986,8 @@ class HallOfFame:
 
 # ---------- Discord ----------
 ICON_URL = "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/v1/champion-icons/{}.png"
-RARITY_TAG = {"zh": {"legendary": "🟧 传说", "epic": "🟪 史诗", "rare": "🟦 稀有"},
-              "en": {"legendary": "🟧 Legendary", "epic": "🟪 Epic", "rare": "🟦 Rare"}}
+RARITY_TAG = {"zh": {"prism": "🌈 棱彩", "gold": "🥇 黄金", "silver": "🥈 白银"},       # v3（E.8 / B.0.12）三档
+              "en": {"prism": "🌈 Prismatic", "gold": "🥇 Gold", "silver": "🥈 Silver"}}
 DTEXT = {
     "zh": {"brand": "SEAMSTRESS · 赛后战报", "len": "时长", "kills": "人头", "gold": "经济", "mvp": "👑 本场 MVP",
            "top_dmg": "🔥 最高输出", "top_tank": "🛡️ 最能扛", "team": "我方阵容", "enemy": "对面阵容", "hl": "✨ 本局高光",
@@ -1082,7 +1111,7 @@ def discord_payload(rep: Report, lang: str = "zh", show_enemy: bool = True, hof_
     if rep.party_titles:
         names = TEXT[lang]["sep"].join(p.name for p in rep.party)
         hl.append(f"**{tx['party']}** · {names}")
-        order = {"legendary": 0, "epic": 1, "rare": 2}
+        order = {"prism": 0, "gold": 1, "silver": 2}
         pts = sorted(rep.party_titles, key=lambda tid: (tid not in rep.new_party, order[T.rarity(tid)]))
         for tid in pts[:6]:
             t = T.PARTY_BY_ID[tid]

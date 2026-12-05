@@ -112,35 +112,13 @@ def test_econ_sim_selftest(sim, capsys):
 
 # 设计目录里 Amendment 7 之前（按未还利息封顶）那一版的 sha256。P3 按 gate P2 条件 1 先在仓库副本里改了口径；
 # Planner 更新设计目录原稿之前，原稿仍是这一版，此时跳过逐字节比对（gates/P3.md 偏离 1）。
-DESIGN_PRE_A7 = "a63927e73ea3d4c5e9ee9724b24bdfc4d4340ae19b66136f876e7c8ddb61ce71"
-
-
 def test_tools_copy_is_verbatim():
-    import hashlib
+    """仓库副本与设计目录原稿逐字节相同（gate P3 条件 2：只保留逐字节比对）。"""
     design = "/mnt/project-files/seamstress-design/v2-party/econ_sim.py"
     if not os.path.exists(design):
         pytest.skip("设计目录不在本机")
     with open(design, "rb") as a, open(SIM_PATH, "rb") as b:
-        da, db = a.read(), b.read()
-    if hashlib.sha256(da).hexdigest() != DESIGN_PRE_A7:
-        assert da == db                                  # Planner 已更新原稿：仓库副本必须逐字节相同
-        return
-    # 原稿还是旧版：仓库副本的 final_v4_unpaid_cap 必须就是原稿的 final（只多了 interest_cap_total 开关）
-    spec = importlib.util.spec_from_file_location("econ_sim_design", design)
-    old = importlib.util.module_from_spec(spec)
-    sys.modules["econ_sim_design"] = old
-    spec.loader.exec_module(old)
-    spec2 = importlib.util.spec_from_file_location("econ_sim_repo", SIM_PATH)
-    new = importlib.util.module_from_spec(spec2)
-    sys.modules["econ_sim_repo"] = new
-    spec2.loader.exec_module(new)
-    want = dict(old.SETS["final"], interest_cap_total=False)
-    assert new.SETS["final_v4_unpaid_cap"] == want
-    assert new.SETS["final"] == dict(want, interest_cap_total=True)
-    assert set(new.SETS) == set(old.SETS) | {"final_v4_unpaid_cap"}
-    for nm in old.SETS:
-        if nm not in ("final", "final_pg10") and not nm.startswith("stress_") or nm == "stress_both_farm_v4a":
-            assert new.SETS[nm] == dict(old.SETS[nm], interest_cap_total=False), nm     # v3 / r1–r3 / v4a 不变
+        assert a.read() == b.read()
 
 
 def test_final_smoke_20_groups_100_days(sim):

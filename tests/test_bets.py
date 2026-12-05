@@ -284,13 +284,16 @@ def test_matches_p0_settle_fixture():
     st = {gen.P_ME: {"dmg": 50, "tank": 20}, gen.P_SONA: {"dmg": 30}, gen.P_JINX: {"dmg": 100, "both": 30},
           gen.P_MU: {"tank": 40}}
     out = bets.settle(snap(st), report(ps), pid_of)
-    for want in S["markets"]:
-        got = market(out, want["id"])
-        assert {k: got[k] for k in ("winners", "refund", "void")} == \
-               {k: want[k] for k in ("winners", "refund", "void")}, want["id"]
-        assert got["pairs"] == sorted(want["pairs"])                       # 夹具没排序；结算输出按 (from, to)
-        strip = lambda ls: sorted((l["pid"], l["stake"], l["delta"], l["fee"]) for l in ls)
-        assert strip(got["lines"]) == strip(want["lines"])
+    # gate P3 条件 1：夹具就是真实输出——整份逐字段相等（含顺序与 digest；名字按夹具的 nm()）
+    names = {l["pid"]: l["name"] for m in S["markets"] for l in m["lines"]}
+    for m in out["markets"]:
+        for l in m["lines"]:
+            l["name"] = names[l["pid"]]
+    assert out == S
+    assert gen.settle_digest(out) == bets.digest(out) == S["digest"]          # 夹具的独立 digest 实现与 bets 一致
+    for variant in ("refund_all", "void"):                                     # 整局退还的派生夹具也是真 digest
+        f = json.load(open(os.path.join(gen.OUT, f"debrief.{variant}.json"), encoding="utf-8"))["data"]["game"]["bets"]
+        assert f["digest"] == bets.digest(f) and all(m["refund"] and m["void"] for m in f["markets"])
 
 
 def test_mine_feeds_coins_settle_round(tmp_path):

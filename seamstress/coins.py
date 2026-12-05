@@ -233,7 +233,7 @@ def _empty_escrow() -> dict:
 
 def _empty_loan() -> dict:
     return {"pending": None, "principal": 0, "interest": 0, "interest_total": 0, "orig": 0, "since": 0, "last_charge_day": "",
-            "stats": {"loans": 0, "clean": 0, "max_hits": 0, "capped": 0}}
+            "stats": {"loans": 0, "clean": 0, "max_hits": 0, "capped": 0, "comeback": 0}}
 
 
 def _empty_today() -> dict:
@@ -703,6 +703,8 @@ class Coins:
         if L:
             res = loan_settle(L, back, net, void=void)
             ln = d["loan"]
+            if not void and net >= 5 * L:          # B.12.3 loan_comeback：借款那一局净赢 ≥ 5 × 借款额（P4a）
+                ln["stats"]["comeback"] = ln["stats"].get("comeback", 0) + 1
             pay = res["repay"] + res["fee"]
             if res["kind"] == "loan_void":
                 self._move(-pay, "loan_void", f"借款注销 {res['repay']}", f"Loan voided {res['repay']}", rnd=rnd,
@@ -846,6 +848,12 @@ class Coins:
         """META 成就（P4a，B.9）用的只读接口：余额、loan.stats、已购名人堂称号数。"""
         with self.lock:
             self._begin()
+            f, sk = self.data["fame"], self.data.get("streaks", {})
             return {"balance": self.data["balance"], "peak": self.data.get("peak", 0),
                     "loan": dict(self.data["loan"]["stats"]),
-                    "fame_bought": len(self.data["fame"]["owned"])}
+                    "fame_bought": len(f["owned"]),
+                    # P4a（B.9 / B.12.3 META）：单挑胜场、占有天数、陪伴类计数
+                    "fame_won": int(f["stats"].get("won", 0)), "fame_hold_days": len(f["stats"].get("hold_days") or []),
+                    "music_sec": int(self.data.get("music_total_sec", 0)),
+                    "tarot_days": int(sk.get("tarot_days", 0)), "tarot_run": int(sk.get("tarot_run", 0)),
+                    "launch_run": int(sk.get("launch_run", 0))}

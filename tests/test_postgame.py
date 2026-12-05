@@ -180,9 +180,9 @@ def test_hof_achievements_have_rarity_and_hidden(tmp_path):
     j = pg.hof.to_json()
     me = next(p for p in j["players"] if p["me"])
     a = {x["id"]: x for x in me["achievements"]}
-    assert a["games_10"]["unlocked"] and a["games_10"]["rarity"] == "rare"
-    assert a["streak_10"]["unlocked"] and a["streak_10"]["rarity"] == "legendary"
-    assert a["deaths_500"]["hidden"] and not a["deaths_500"]["unlocked"]
+    assert a["games_10"]["unlocked"] and a["games_10"]["rarity"] == "silver"      # B.0.12：稀有 → 白银
+    assert a["streak_10"]["unlocked"] and a["streak_10"]["rarity"] == "prism"     # 传说 → 棱彩
+    assert not a["deaths_500"]["hidden"] and not a["deaths_500"]["unlocked"]     # B.0.9：阶梯族一律可见
     assert a["champs_20"]["count"] == 1
     assert j["party_total"] >= 100
 

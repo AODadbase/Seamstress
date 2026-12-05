@@ -126,20 +126,51 @@ def market_view(market, stakes, me_pid=P_ME, unsynced=()):
 
 STAKES = {"dmg": {P_ME: 50, P_SONA: 30, P_JINX: 100}, "tank": {P_ME: 20, P_MU: 40}, "both": {P_JINX: 30}}
 
-# 本局（ROUND）结算：dmg 金克斯第一；tank 第一是没装 Seamstress 的路人 → 全退；both 只有一人押 → 不动币
-SETTLE = {"round": ROUND, "markets": [
+def settle_digest(result: dict) -> str:
+    """E.7 第 5 步 digest 的独立实现（不 import bets；gate P3 条件 1）：去掉全部 name / digest，
+    json.dumps(sort_keys, 紧凑分隔, ensure_ascii=False)，sha1 前 12 位。"""
+    import hashlib
+
+    def strip(o):
+        if isinstance(o, dict):
+            return {k: strip(v) for k, v in o.items() if k not in ("name", "digest")}
+        if isinstance(o, list):
+            return [strip(v) for v in o]
+        return o
+    s = json.dumps(strip(result), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha1(s.encode("utf-8")).hexdigest()[:12]
+
+
+def with_digest(result: dict) -> dict:
+    result["digest"] = settle_digest(result)
+    return result
+
+
+def refunded(result: dict) -> dict:
+    """整局退还（没有锁定快照 / 中转离线）：每个有注的盘口 refund + void、winners / pairs 空、delta / fee 全 0
+    （E.7 Amendment 7 / gate P3 第 2 条），digest 重算。"""
+    out = copy.deepcopy(result)
+    for m in out["markets"]:
+        m.update({"winners": [], "refund": True, "void": True, "pairs": []})
+        for l in m["lines"]:
+            l.update({"delta": 0, "fee": 0})
+    return with_digest(out)
+
+
+# 本局（ROUND）结算：dmg 金克斯第一；tank 第一是没装 Seamstress 的路人 → 全退；both 只有一人押 → 不动币。
+# 与 bets.settle 的真实输出逐字段相同（gate P3 条件 1）：lines 按 pid、pairs 按 (from, to) 排好，digest 是真值。
+SETTLE = with_digest({"round": ROUND, "markets": [
     {"id": "dmg", "winners": [P_JINX], "refund": False, "void": False,
-     "lines": [{"pid": P_JINX, "name": nm(P_JINX), "stake": 100, "delta": 76, "fee": 4},
-               {"pid": P_ME, "name": nm(P_ME), "stake": 50, "delta": -50, "fee": 0},
-               {"pid": P_SONA, "name": nm(P_SONA), "stake": 30, "delta": -30, "fee": 0}],
-     "pairs": [[P_ME, P_JINX, 50], [P_SONA, P_JINX, 30]]},
+     "lines": sorted([{"pid": P_JINX, "name": nm(P_JINX), "stake": 100, "delta": 76, "fee": 4},
+                      {"pid": P_ME, "name": nm(P_ME), "stake": 50, "delta": -50, "fee": 0},
+                      {"pid": P_SONA, "name": nm(P_SONA), "stake": 30, "delta": -30, "fee": 0}], key=lambda l: l["pid"]),
+     "pairs": sorted([[P_ME, P_JINX, 50], [P_SONA, P_JINX, 30]])},
     {"id": "tank", "winners": [], "refund": True, "void": False,
-     "lines": [{"pid": P_ME, "name": nm(P_ME), "stake": 20, "delta": 0, "fee": 0},
-               {"pid": P_MU, "name": nm(P_MU), "stake": 40, "delta": 0, "fee": 0}],
+     "lines": sorted([{"pid": P_ME, "name": nm(P_ME), "stake": 20, "delta": 0, "fee": 0},
+                      {"pid": P_MU, "name": nm(P_MU), "stake": 40, "delta": 0, "fee": 0}], key=lambda l: l["pid"]),
      "pairs": []},
     {"id": "both", "winners": [], "refund": True, "void": False,
-     "lines": [{"pid": P_JINX, "name": nm(P_JINX), "stake": 30, "delta": 0, "fee": 0}], "pairs": []}],
-    "digest": "3f9c1a7be210"}
+     "lines": [{"pid": P_JINX, "name": nm(P_JINX), "stake": 30, "delta": 0, "fee": 0}], "pairs": []}]})
 
 DUEL = {"title": "hf_shears", "round": ROUND, "winner": P_ME,
         "scores": {P_ME: [18, 41200, 0.71, 2], P_SONA: [31, 9800, 0.66, 5]},
@@ -583,18 +614,8 @@ def debrief(variant="full5"):
     if variant == "offline":
         missing += ["relay", "board"]
     bets_ = game["bets"]
-    if variant in ("refund_all", "offline"):      # 中转离线：没有锁定快照 → 全部退还（E.9b §7）
-        bets_ = copy.deepcopy(SETTLE)
-        for m in bets_["markets"]:
-            m.update({"winners": [], "refund": True, "pairs": []})
-            for l in m["lines"]:
-                l.update({"delta": 0, "fee": 0})
-    if variant == "void":
-        bets_ = copy.deepcopy(SETTLE)
-        for m in bets_["markets"]:
-            m.update({"winners": [], "refund": True, "void": True, "pairs": []})
-            for l in m["lines"]:
-                l.update({"delta": 0, "fee": 0})
+    if variant in ("refund_all", "offline", "void"):    # 中转离线 / 没有锁定快照 → 整局退还（E.9b §7、E.7 A7/P3 第 2 条）
+        bets_ = refunded(SETTLE)
     if variant == "only_duel":
         bets_ = None
     game["bets"] = bets_
