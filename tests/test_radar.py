@@ -17,6 +17,7 @@ from PIL import Image                             # noqa: E402
 
 URL = "https://discord.com/api/webhooks/1/abc"
 PANEL = (radar.RADAR_STYLE["panel_w"] * radar.OUT_SCALE, radar.RADAR_STYLE["panel_h"] * radar.OUT_SCALE)
+HEAD = radar.RADAR_STYLE["head_h"] * radar.OUT_SCALE
 
 
 def _rep():
@@ -27,19 +28,21 @@ def _size(png):
     return Image.open(io.BytesIO(png)).size
 
 
-# ① PNG 签名；1 / 2 / 4 / 5 人的尺寸（逻辑 300×320 / 600×320 / 600×640 / 900×640，输出 × OUT_SCALE）
-@pytest.mark.parametrize("n,cols,rows", [(1, 1, 1), (2, 2, 1), (4, 2, 2), (5, 3, 2)])
-def test_1_png_and_sizes(n, cols, rows):
+# ① PNG 签名；1 / 2 / 4 / 5 人的尺寸（gate P7 条件 1③：逻辑 300×360 / 600×360 / 600×680 / 900×680，
+#    含顶部 40 的标题带；输出 × OUT_SCALE）
+@pytest.mark.parametrize("n,lw,lh", [(1, 300, 360), (2, 600, 360), (4, 600, 680), (5, 900, 680)])
+def test_1_png_and_sizes(n, lw, lh):
     rep = _rep()
     png = radar.render(rep, radar.members_for(rep)[:n], "zh")
     assert png[:8] == b"\x89PNG\r\n\x1a\n"
-    assert _size(png) == (PANEL[0] * cols, PANEL[1] * rows)
-    assert (cols * 300, rows * 320) == (radar.layout(n)[0] * 300, radar.layout(n)[1] * 320)
+    assert _size(png) == (lw * radar.OUT_SCALE, lh * radar.OUT_SCALE)
+    cols, rows, _ = radar.layout(n)
+    assert (cols * 300, 40 + rows * 320) == (lw, lh)
 
 
 def test_1_layout_second_row_centered():
     cols, rows, pos = radar.layout(5)
-    assert (cols, rows) == (3, 2) and pos[3] == (150.0, 320) and pos[4] == (450.0, 320)
+    assert (cols, rows) == (3, 2) and pos[0] == (0.0, 40) and pos[3] == (150.0, 360) and pos[4] == (450.0, 360)
 
 
 # ② 确定性
@@ -234,7 +237,7 @@ def test_8_embed_length_same_with_image():
 # 过渡样式表（gate P6 条件 6）：radar.py 的颜色 / 线宽 / 虚线只从 RADAR_STYLE 取
 def test_style_table_is_single_source():
     S = radar.RADAR_STYLE
-    assert S["fill_alpha"] == 0.20 and S["stroke"] == 2.5 and S["stroke_dash"] == (7, 4) and S["eye_r"] == 3
+    assert S["fill_alpha"] == 0.20 and S["stroke"] == 2.5 and S["eye_r"] == 3
     assert S["threads"] == ("#FFE6A8", "#FFB3CF", "#9DB8FF", "#7FD1C7", "#DCE6FF")      # --gold-hi，--prism-1/2/3，--lace
     src = open(radar.__file__, encoding="utf-8").read()
     i, j = src.index("RADAR_STYLE = {"), src.index("\n}\n", src.index("RADAR_STYLE = {"))
@@ -270,3 +273,61 @@ def test_fonts_via_ui_dir_frozen(tmp_path, monkeypatch):
     f, chars = radar.bundled_font()
     assert f == str(d / "wenkai-subset.ttf") and "输" in chars
     assert radar.render(_rep(), None, "zh")[:4] == b"\x89PNG"
+
+
+# gate P7 条件 1（PM 的四条雷达修改）：实线、格温蓝边框、标题带 + "（我）"、更弱的网格
+def test_p8_style_four_changes():
+    S = radar.RADAR_STYLE
+    assert "stroke_dash" not in S                                       # ① 数据多边形实线
+    gold = {S["gold"].upper(), S["gold_hi"].upper(), "#8A6420"}         # --gold / --gold-hi / --gold-lo
+    assert "gold_lo" not in S
+    assert S["gwen"] == "#7BA4F0" and S["gwen_lo"] == "#3E5FAE"         # ② 我 --gwen，其他人 --gwen-lo
+    assert S["gwen"].upper() not in gold and S["gwen_lo"].upper() not in gold
+    assert S["border_dash"] == (6, 4) and S["border_w"] == 1.25 and S["border_inset"] == 8
+    assert S["head_h"] == 40                                            # ③ 标题带
+    assert S["grid_w"] <= 0.4 * S["stroke"] and S["grid_alpha"] <= 0.30 and S["grid_dash"] == (2, 4)   # ④
+    assert S["spoke_w"] == 0.75
+    src = open(radar.__file__, encoding="utf-8").read()
+    assert "gold_lo" not in src and "NOTE[lang], S[\"font_note\"]" not in src.split("def _title_band")[0]
+
+
+def _region(png, box):
+    """裁出输出像素区域（box 用逻辑坐标），返回与纯底色不同的像素个数。"""
+    im = Image.open(io.BytesIO(png)).convert("RGB")
+    k = radar.OUT_SCALE
+    crop = im.crop(tuple(int(v * k) for v in box))
+    bg = radar._rgb(radar.RADAR_STYLE["bg"])
+    panel = radar._rgb(radar.RADAR_STYLE["panel"])
+    raw = crop.tobytes()
+    pxs = (raw[i:i + 3] for i in range(0, len(raw), 3))
+    return sum(1 for px in pxs if max(abs(px[i] - bg[i]) for i in range(3)) > 24
+               and max(abs(px[i] - panel[i]) for i in range(3)) > 24)
+
+
+def test_p8_title_band_and_me_marker_drawn():
+    rep = _rep()
+    ms = radar.members_for(rep)[:2]
+    assert ms[0].me
+    ms[0].name, ms[1].name = "Gw", "Gw"                                 # 两个面板名字一样长，只差"（我）"
+    ms[0].mvp = ms[1].mvp = False
+    png = radar.render(rep, ms, "zh")
+    assert _region(png, (10, 6, 200, 36)) > 50                          # 标题带画了字
+    # "（我）"紧跟在名字后面：我的面板这块有像素，同一位置在队友面板上是空的
+    W = radar.RADAR_STYLE["panel_w"]
+    me_box = (22 + 18 + 8 + 20, 40 + 22, 22 + 18 + 8 + 70, 40 + 22 + 18)
+    other_box = (W + me_box[0], me_box[1], W + me_box[2], me_box[3])
+    assert _region(png, me_box) > 20 and _region(png, other_box) < 5
+    png_en = radar.render(rep, ms, "en")
+    assert _region(png_en, me_box) > 20
+
+
+def test_p8_arena_note_and_no_bottom_note():
+    rep = _rep()
+    assert radar.NOTE_ARENA["zh"] == "（16 人）" and radar.NOTE_ARENA["en"] == " (16 players)"
+    assert radar.TITLE == {"zh": "六维图", "en": "Six stats"}
+    assert radar.NOTE == {"zh": "按本局全场最高值归一", "en": "normalized to this game's best"}
+    assert radar.ME_MARK == {"zh": "（我）", "en": " (me)"}
+    a = radar.render(rep, None, "zh")
+    rep.mode = "CHERRY"
+    b = radar.render(rep, None, "zh")
+    assert a != b
