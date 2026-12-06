@@ -233,6 +233,16 @@ def _champ_c(st, cid) -> dict:
     return cc.get(str(int(cid or 0))) or cc.get(int(cid or 0)) or {}
 
 
+def _champ_rec(st, p) -> dict:
+    """本局之前在这个英雄上的记录。gate P4b 条件 2：champ_c 里没有（2.0.1 的记录找不到 cid、还留在 st["champ"][名字]）
+    → 按名字回退到 2.0.1 的记录，有记录就当作已经打过。"""
+    c = _champ_c(st, p.champion_id)
+    if c:
+        return c
+    legacy = (st or {}).get("champ") or {}
+    return legacy.get(p.champion) or {}
+
+
 def _early_surrender(g) -> bool:
     rep = _rep(g)
     if rep is None:
@@ -305,11 +315,11 @@ def _barefoot(p, g, st):
 
 
 def _debut_penta(p, g, st):
-    return p.pentas >= 1 and int(_champ_c(st, p.champion_id).get("games", 0) or 0) == 0
+    return p.pentas >= 1 and int(_champ_rec(st, p).get("games", 0) or 0) == 0
 
 
 def _beginners_luck(p, g, st):
-    c = _champ_c(st, p.champion_id)
+    c = _champ_rec(st, p)
     return p.win and int(c.get("games", 0) or 0) == 2 and int(c.get("wins", 0) or 0) == 2
 
 
@@ -554,12 +564,15 @@ def _avengers(p, g, st):
         return False
     ms = {id(q) for q in _members(p, g)}
     ev = list(rep.kills_ev or [])
+    by_victim: dict = {}                     # 被开黑成员击杀的人 → [(时间, 击杀者)]（P4c：避免逐对比较）
+    for t2, k2, v2 in ev:
+        if k2 is not None and v2 is not None and id(k2) in ms:
+            by_victim.setdefault(id(v2), []).append((t2, k2))
     n = 0
     for t, killer, victim in ev:
         if victim is None or id(victim) not in ms or killer is None or killer.team == p.team:
             continue
-        if any(k2 is not None and id(k2) in ms and k2 is not victim and v2 is killer and 0 <= t2 - t <= 10
-               for t2, k2, v2 in ev):
+        if any(k2 is not victim and 0 <= t2 - t <= 10 for t2, k2 in by_victim.get(id(killer), ())):
             n += 1
     return n >= 5
 

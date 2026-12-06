@@ -241,3 +241,44 @@ def migrate_ach_ids(ach: dict, champ_cids: dict) -> tuple[dict, int]:
         if old is None or cand[:3] < old[:3]:
             best[nk] = cand
     return {k: v[3] for k, v in best.items()}, moved
+
+
+# ---------------------------------------------------------------- items.json（P4c：ach_hidden 的"鞋"判断）
+ITEMS_PATH = "/lol-game-data/assets/v1/items.json"
+
+
+def _clean_items(rows) -> list:
+    out = []
+    for r in rows or []:
+        if isinstance(r, dict) and isinstance(r.get("id"), int) and not isinstance(r.get("id"), bool):
+            cats = [str(c) for c in (r.get("categories") or []) if isinstance(c, str)]
+            out.append({"id": int(r["id"]), "categories": cats})
+    return out
+
+
+def load_items(lcu=None, path: str | None = None) -> list | None:
+    """同 load()：先问 LCU（成功写缓存 app_dir/items.json，只存 id / categories），不可用用缓存，都没有 → None。"""
+    if lcu is not None:
+        try:
+            rows = _clean_items(lcu.get(ITEMS_PATH))
+            if rows:
+                if path:
+                    tmp = path + ".tmp"
+                    with _lock:
+                        try:
+                            with open(tmp, "w", encoding="utf-8") as f:
+                                json.dump({"v": 1, "items": rows}, f, separators=(",", ":"))
+                            os.replace(tmp, path)
+                        except OSError:
+                            log.warning("保存物品缓存失败", exc_info=True)
+                return rows
+        except Exception as e:
+            log.debug("读取物品目录失败：%s", e)
+    if path:
+        try:
+            with open(path, encoding="utf-8") as f:
+                rows = _clean_items((json.load(f) or {}).get("items"))
+            return rows or None
+        except Exception:
+            return None
+    return None

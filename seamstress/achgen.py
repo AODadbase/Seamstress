@@ -777,3 +777,295 @@ def check_unique(extra: dict | None = None) -> None:
 
 
 check_unique()
+
+
+# =====================================================================================================
+# P4c：针织成就接口（A.4 #10 ach 摘要、#18 ach_list、#19 ach_champs、#20 ach_champ、#21 ach_get）
+# 纯函数：cat = Catalog，st = players[me]（可为 {}），detail = hall_of_fame.json 的 detail（ach_get 用）。
+# 可见性与 B.0.9 的 status() / visible() 同一规则（test_visibility 断言两者一致），这里为 p95 < 60ms 做了一次性预算。
+# =====================================================================================================
+SORTS = ("near", "recent", "tier", "name")
+LIST_LIMIT, LIST_MAX = 60, 120
+_RANK = {SIL: 0, GLD: 1, PRM: 2}
+GENERIC_BY_BASE = {g[0]: g for g in GENERIC}
+SPECIAL_SRC = ("B.7", "B.12.4", "B.13.7", "B.14.2", "B.14.3")     # 一次性的"名场面"类（非阶梯）
+
+
+def is_special(e: dict) -> bool:
+    return e.get("src") in SPECIAL_SRC
+
+
+def reward(e: dict) -> int:
+    """解锁奖励（E.6 表，coins.unlock_reward）：手写隐藏 = B.0.10 名单（98）；旗舰棱彩 100。"""
+    from .coins import unlock_reward
+    return unlock_reward(e["kind"], e["rarity"], handwritten=e["id"] in HIDDEN_LIST, ach_id=e["id"])
+
+
+def unlock_item(e: dict) -> dict:
+    """coins.unlocks() / welcome() 的条目格式。"""
+    return {"id": e["id"], "kind": e["kind"], "rarity": e["rarity"], "handwritten": e["id"] in HIDDEN_LIST}
+
+
+def got_of(st) -> dict:
+    return (st or {}).get("ach") or {}
+
+
+def champ_c_of(st) -> dict:
+    return (st or {}).get("champ_c") or {}
+
+
+def appeared_of(st) -> set:
+    """出现过的英雄：champ_c 里有记录的 cid ∪ 已解锁成就里的 cid。"""
+    out = set()
+    for k in champ_c_of(st):
+        try:
+            out.add(int(k))
+        except (TypeError, ValueError):
+            pass
+    for a in got_of(st):
+        c = _cid(a)
+        if c:
+            out.add(c)
+    return out
+
+
+def have_of(e: dict, st) -> int:
+    if e["scope"] == "champ":
+        return int((champ_c_of(st).get(str(e["cid"])) or {}).get(e["counter"], 0) or 0)
+    return int((((st or {}).get("counters") or {}).get(e["counter"], 0)) or 0)
+
+
+def visible_fast(cat: Catalog, got, appeared=None, *, kind=None, cid=None) -> list:
+    """与 visible() 同一规则（未触发的隐藏不出现、未拆封的专属不出现、英雄通用只列出现过的英雄），一次算完 opened。"""
+    opened = opened_champs(got)
+    out = []
+    for e in cat.entries:
+        if kind and e["kind"] != kind:
+            continue
+        if cid is not None and e["cid"] != cid:
+            continue
+        if e["id"] not in got:
+            if e["hidden"]:
+                continue
+            c = e["cid"]
+            if c and e["id"].partition("@")[0] in SEALED_BASES and c not in opened:
+                continue
+            if appeared is not None and c and c not in appeared:
+                continue
+        out.append(e)
+    return out
+
+
+def item(e: dict, st, got=None) -> dict:
+    got = got_of(st) if got is None else got
+    rec = got.get(e["id"])
+    return {"id": e["id"], "family": e["family"], "kind": e["kind"], "cat": e["cat"], "rarity": e["rarity"],
+            "tier": e["tier"], "tiers": e["tiers"], "zh": e["zh"], "en": e["en"], "dzh": e["dzh"], "den": e["den"],
+            "have": have_of(e, st), "need": e["need"], "got": rec is not None,
+            "t": int((rec or {}).get("t", 0) or 0), "hidden": e["hidden"], "special": is_special(e),
+            "reward": reward(e), "cid": e["cid"]}
+
+
+def _ladder(group: list, got) -> list:
+    return [{"id": x["id"], "need": x["need"], "rarity": x["rarity"], "got": x["id"] in got} for x in group]
+
+
+def _rep_of(group: list, got) -> dict:
+    """同族折叠时的代表：第一个没解锁的档；全解锁了取最高档。"""
+    return next((x for x in group if x["id"] not in got), group[-1])
+
+
+def _status(e, st, got) -> str:
+    if e["id"] in got:
+        return "got"
+    return "progress" if have_of(e, st) > 0 else "locked"
+
+
+def query_list(cat: Catalog, st, a: dict | None = None) -> dict:
+    """A.4 #18。规则：tiers 空 = 不筛；status got / progress（0 < have < need）/ locked（have == 0）；
+    q 对 zh/en 名称与说明做大小写不敏感子串匹配（折叠时同族任一档命中即可）；near = have/need 降序、已解锁排最后；
+    facets 按 kind / q / cid / tag 筛完、cat / tiers / status 之前的结果计数（筛选栏要显示别的选项有多少）。"""
+    a = a or {}
+    got = got_of(st)
+    kind = a.get("kind") or "all"
+    kind = None if kind == "all" else kind
+    cid = a.get("cid")
+    cid = int(cid) if cid not in (None, "") else None
+    tag = a.get("tag") or None
+    q = str(a.get("q") or "").strip().lower()
+    tiers = [t for t in (a.get("tiers") or []) if t in _RANK]
+    status = a.get("status") or "all"
+    sort = a.get("sort") if a.get("sort") in SORTS else "near"
+    collapse = bool(a.get("collapse", True))
+    lang = "en" if a.get("lang") == "en" else "zh"
+    try:
+        offset = max(0, int(a.get("offset") or 0))
+        limit = int(a.get("limit") or LIST_LIMIT)
+    except (TypeError, ValueError):
+        offset, limit = 0, LIST_LIMIT
+    limit = max(1, min(LIST_MAX, limit))
+    appeared = None if cid is not None else appeared_of(st)
+    rows = visible_fast(cat, got, appeared, kind=kind, cid=cid)
+    if tag:
+        rows = [e for e in rows if e["cid"] and tag in cat.champs.tags(e["cid"])]
+    if collapse:
+        groups: dict = {}
+        for e in rows:
+            groups.setdefault((e["family"], e["cid"]), []).append(e)
+        units = []
+        for g in groups.values():
+            g.sort(key=lambda x: (x["need"], x["id"]))
+            units.append((_rep_of(g, got), g))
+    else:
+        units = [(e, None) for e in rows]
+    if q:
+        def hit(x):
+            return any(q in str(x[k]).lower() for k in ("zh", "en", "dzh", "den"))
+        units = [u for u in units if any(hit(x) for x in (u[1] or [u[0]]))]
+    facets = {"cat": {}, "rarity": {s: 0 for s in TIERS}, "status": {"got": 0, "progress": 0, "locked": 0}}
+    stat = {}
+    for e, _g in units:
+        s = stat[e["id"]] = _status(e, st, got)
+        facets["cat"][e["cat"]] = facets["cat"].get(e["cat"], 0) + 1
+        facets["rarity"][e["rarity"]] += 1
+        facets["status"][s] += 1
+    if a.get("cat"):
+        units = [u for u in units if u[0]["cat"] == a["cat"]]
+    if tiers:
+        units = [u for u in units if u[0]["rarity"] in tiers]
+    if status in ("got", "progress", "locked"):
+        units = [u for u in units if stat[u[0]["id"]] == status]
+
+    def t_of(e):
+        return int((got.get(e["id"]) or {}).get("t", 0) or 0)
+
+    if sort == "near":
+        units.sort(key=lambda u: (u[0]["id"] in got, -(have_of(u[0], st) / u[0]["need"] if u[0]["need"] else 0), u[0]["id"]))
+    elif sort == "recent":
+        units.sort(key=lambda u: (-t_of(u[0]), u[0]["id"]))
+    elif sort == "tier":
+        units.sort(key=lambda u: (-_RANK[u[0]["rarity"]], u[0]["id"] in got, u[0]["id"]))
+    else:
+        units.sort(key=lambda u: (str(u[0][lang]).lower(), u[0]["id"]))
+    page = units[offset:offset + limit]
+    items = []
+    for e, g in page:
+        it = item(e, st, got)
+        if g is not None:
+            it["ladder"] = _ladder(g, got)
+        items.append(it)
+    return {"total": len(units), "offset": offset, "items": items, "facets": facets}
+
+
+def query_champs(cat: Catalog, st, a: dict | None = None) -> dict:
+    """A.4 #19：英雄索引（目录里的全部英雄）。"""
+    a = a or {}
+    got = got_of(st)
+    cc = champ_c_of(st)
+    q = str(a.get("q") or "").strip().lower()
+    tag = a.get("tag") or None
+    by: dict = {}
+    for k in got:
+        c = _cid(k)
+        if c:
+            by.setdefault(c, []).append(k)
+    items = []
+    for row in cat.champs.rows:
+        c = row["id"]
+        if q and q not in str(row["name"]).lower() and q not in str(row["alias"]).lower():
+            continue
+        if tag and tag not in (row["roles"] or [C.DEFAULT_TAG]):
+            continue
+        mine = by.get(c, [])
+        gen = generic_unlocked(mine, c)
+        is_open = gen >= OPEN_NEED
+        eggs = int(f"{EGG}@{c}" in got)
+        items.append({"cid": c, "alias": row["alias"], "name": cat.champs.name(c), "tags": cat.champs.tags(c),
+                      "games": int((cc.get(str(c)) or {}).get("games", 0) or 0), "found": len(mine),
+                      "visible": len(C.GENERIC_IDS) + (2 if is_open else 0) + eggs,
+                      "gate": {"need": OPEN_NEED, "have": gen, "open": is_open},
+                      "sig": f"cs_sig@{c}" in got, "secrets": eggs})
+    sort = a.get("sort") or "games"
+    if sort == "progress":
+        items.sort(key=lambda r: (-r["found"] / r["visible"], r["name"]))
+    elif sort == "name":
+        items.sort(key=lambda r: str(r["name"]).lower())
+    else:
+        items.sort(key=lambda r: (-r["games"], str(r["name"]).lower()))
+    return {"total": len(items), "items": items}
+
+
+
+def query_champ(cat: Catalog, st, cid) -> dict | None:
+    """A.4 #20；cid 不在英雄目录 → None（接口报 unknown）。"""
+    try:
+        cid = int(cid)
+    except (TypeError, ValueError):
+        return None
+    row = cat.champs.by_id.get(cid)
+    if row is None:
+        return None
+    got = got_of(st)
+    gen = [cat.get(f"{b}@{cid}") for b in C.GENERIC_IDS]
+    is_open = opened(got, cid)
+    if is_open:
+        special = [item(cat.get(f"cs_sig@{cid}"), st, got), item(cat.get(f"cs_feat@{cid}"), st, got)]
+    else:
+        special = [{"sealed": True, "need": OPEN_NEED, "have": generic_unlocked(got, cid)}]
+    egg = f"{EGG}@{cid}"
+    return {"cid": cid, "name": cat.champs.name(cid), "tags": cat.champs.tags(cid), "override": row["alias"] in C.OVERRIDES,
+            "generic": [item(e, st, got) for e in gen], "special": special,
+            "secret": item(cat.get(egg), st, got) if egg in got else None}
+
+
+def query_get(cat: Catalog, st, aid: str, detail: dict | None = None) -> dict | None:
+    """A.4 #21；不存在、或未触发的隐藏 → None（接口报 unknown，不泄露存在）。
+    first = {t, game, pruned[, detail]}：game 0 = 非对局解锁（META / 迁移补解锁）；整局已被清理 → pruned:true。"""
+    e = cat.get(str(aid or ""))
+    got = got_of(st)
+    if e is None or (e["hidden"] and e["id"] not in got):
+        return None
+    group = [x for x in visible_fast(cat, got, None, cid=e["cid"]) if x["family"] == e["family"]]
+    group.sort(key=lambda x: (x["need"], x["id"]))
+    out = item(e, st, got)
+    out["ladder"] = _ladder(group or [e], got)
+    rec = got.get(e["id"])
+    if rec is None:
+        out["first"] = None
+    else:
+        gid = int(rec.get("game", 0) or 0)
+        d = (detail or {}).get(str(gid)) if gid else None
+        out["first"] = {"t": int(rec.get("t", 0) or 0), "game": gid, "pruned": bool(gid) and d is None}
+        if d is not None:
+            out["first"]["detail"] = d
+    return out
+
+
+def summary(cat: Catalog, st) -> dict:
+    """A.4 #10 的 ach 摘要：total 只数可见的（不含未触发的隐藏、未拆封的专属，英雄只算出现过的）。"""
+    got = got_of(st)
+    rows = visible_fast(cat, got, appeared_of(st))
+    kinds = {k: {"id": k, "found": 0, "total": 0} for k in ("personal", "team", "champion")}
+    tiers = {t: {"found": 0, "total": 0} for t in TIERS}
+    cats: dict = {}
+    for e in rows:
+        g = int(e["id"] in got)
+        for bucket in (kinds[e["kind"]], tiers[e["rarity"]]):
+            bucket["found"] += g
+            bucket["total"] += 1
+        c = cats.get(e["cat"])
+        if c is None:
+            zh, en = T.ACH_CAT_NAMES.get(e["cat"], (e["cat"], e["cat"]))
+            c = cats[e["cat"]] = {"id": e["cat"], "kind": e["kind"], "zh": zh, "en": en, "found": 0, "total": 0}
+        c["found"] += g
+        c["total"] += 1
+    return {"kinds": list(kinds.values()), "hidden_found": hidden_found(got), "tiers": tiers, "cats": list(cats.values())}
+
+
+def showcase(cat: Catalog, st, n: int = 6) -> list:
+    """E.4 好友展柜：已解锁里最稀有 + 最新的 n 个（未触发的隐藏本来就不在已解锁里）。"""
+    got = got_of(st)
+    rows = [(cat.get(a), v) for a, v in got.items()]
+    rows = [(e, v) for e, v in rows if e is not None]
+    rows.sort(key=lambda r: (-_RANK[r[0]["rarity"]], -int((r[1] or {}).get("t", 0) or 0), r[0]["id"]))
+    return [e["id"] for e, _v in rows[:n]]

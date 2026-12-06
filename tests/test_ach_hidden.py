@@ -601,3 +601,19 @@ def test_secret_rule_through_champ_counts_respects_gating():
     opened = {f"{b}@{cid}": {} for b in C.GENERIC_IDS[:5]}
     assert A.champ_counts(p, g, {"ach": opened}, cat, secret_rule=H.secret_rule(cat))["secret"] == 1
     assert "secret" not in A.champ_counts(p, g, {"ach": {}}, cat, secret_rule=H.secret_rule(cat))
+
+
+# ---------------------------------------------------------------- gate P4b 条件 6（P4c 补）：阈值反例
+def test_auto_only_threshold_negative():
+    """Q/W/E 合计 10 次触发、11 次不触发（不只是"读不到统计项"）。"""
+    ok = G(S(SPELL1_CAST=4, SPELL2_CAST=3, SPELL3_CAST=3), length=900)
+    assert H.SPECIAL["hx_auto_only"](*ok)
+    for s in (dict(SPELL1_CAST=5, SPELL2_CAST=3, SPELL3_CAST=3), dict(SPELL1_CAST=0, SPELL2_CAST=0, SPELL3_CAST=11)):
+        assert not H.SPECIAL["hx_auto_only"](*G(S(**s), length=900))
+
+
+def test_summ_none_threshold_negative():
+    """召唤师技能 0 次触发；任何一格用了 1 次 → 不触发。"""
+    assert H.SPECIAL["hx_summ_none"](*G(S(SUMMON_SPELL1_CAST=0, SUMMON_SPELL2_CAST=0), length=1200))
+    assert not H.SPECIAL["hx_summ_none"](*G(S(SUMMON_SPELL1_CAST=1, SUMMON_SPELL2_CAST=0), length=1200))
+    assert not H.SPECIAL["hx_summ_none"](*G(S(SUMMON_SPELL1_CAST=0, SUMMON_SPELL2_CAST=1), length=1200))

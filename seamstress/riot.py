@@ -254,8 +254,11 @@ class Watcher(threading.Thread):
 
     def __init__(self, cfg, on_phase: Callable[[str], None], on_moment: Callable[[Moment], None],
                  on_status: Callable[[dict], None], on_loaded: Callable[[bool], None] = lambda b: None,
-                 on_postgame: Callable[[dict, dict, dict], None] | None = None):
+                 on_postgame: Callable[[dict, dict, dict], None] | None = None,
+                 on_lcu: Callable[["LcuClient"], None] | None = None):
         super().__init__(daemon=True, name="watcher")
+        self.on_lcu = on_lcu                  # P4c：每次连上客户端调用一次（后台线程），加载英雄目录 / items.json
+        self._lcu_seen_port = None
         self.cfg = cfg
         self.on_phase = on_phase
         self.on_moment = on_moment
@@ -345,6 +348,15 @@ class Watcher(threading.Thread):
             self._last_lobby_poll = time.monotonic()
             self._poll_lobby()
         self.on_status({"lcu": lcu_ok, "phase": phase})
+        if lcu_ok and self.on_lcu and self._lcu_seen_port != self.lcu.base:
+            self._lcu_seen_port = self.lcu.base
+
+            def _run(cb=self.on_lcu, lcu=self.lcu):
+                try:
+                    cb(lcu)
+                except Exception:
+                    log.warning("加载英雄目录出错", exc_info=True)
+            threading.Thread(target=_run, daemon=True, name="catalog").start()
         if lcu_ok and self.cfg.general.get("mute_game_music", True) and self.music_muted_port != self.lcu.base:
             self.music_muted_port = self.lcu.base
             try:

@@ -822,18 +822,313 @@ def game_detail(rep: Report, with_thread: bool = False) -> dict:
     return g
 
 
+# ---------- 针织成就存档 hall_of_fame.json（v2：P4c，B.0.2 / B.0.13 / B.14.0 / Amendment 7 gate P4b）----------
+HOF_V = 2
+DETAIL_KEEP = 100                 # 普通局（完整 game_detail）只留最近 100 局：v6 MJ3 定 120，P4c 实测满额单局 12.5 KB > 12 KB → 按 B.0.13 降到 100
+KEPT_MAX = 400                    # 被首次记录引用、超出 120 局窗口的瘦身保留局硬上限
+HIST_MAX, DAYS_KEEP, PARTY_DAYS_KEEP = 12, 21, 7
+LEGACY_TURRETS = ("turrets_50", "turrets_200", "turrets_500")      # 2.0.1 按塔伤害解锁 → 迁移时撤销（B.0.2 M13）
+# 瘦身保留局（v6 MJ3）：只留比分、10 人 KDA、六维名次与称号（约 2 KB）
+SLIM_GAME_KEEP = ("id", "t", "mode", "len", "win", "no_vision", "party_titles", "teams", "v", "score")
+SLIM_TEAM_KEEP = ("team", "mine", "win", "kills", "players")
+SLIM_PLAYER_KEEP = ("name", "champion", "cid", "me", "party", "mvp", "title", "hidden", "k", "d", "a", "ranks")
+# 2.0.1 的 st["champ"][名字] 里语义与 B.14 相同的键（B.14 的 deathless 条件不同，不带过来）；damage → dmg
+LEGACY_CHAMP = {"games": "games", "wins": "wins", "kills": "kills", "mvps": "mvps", "quadras": "quadras",
+                "pentas": "pentas", "damage": "dmg", "dmg": "dmg"}
+MATE_CHAMP = ("games", "wins", "kills", "dmg", "mvps", "pentas")    # 队友：只够 2.0.1 的 8 个 per_champ 用
+BAK_NAME = "hall_of_fame.2_0_1.bak.json"
+
+
+def _ach_rec(t, game) -> dict:
+    """B.0.13：成就首次记录只存 {t, game}（game 0 = 非对局解锁）。"""
+    return {"t": int(t or 0), "game": int(game or 0)}
+
+
+def _slim_rec(v) -> dict:
+    v = v if isinstance(v, dict) else {}
+    first = v.get("first") if isinstance(v.get("first"), dict) else {}
+    return _ach_rec(v.get("t", 0), v.get("game", first.get("game", 0)))
+
+
+def _is_name_key(key: str, st: dict) -> bool:
+    """2.0.1 的 players 键是 puuid，没有 puuid 时是名字。"""
+    return str(key) == str(st.get("name", ""))
+
+
+def _hx_pid(key: str, st: dict) -> str:
+    """与 ach_hidden._pid 同一写法：有 puuid → friends.pid(puuid)；否则 "k:" + 名字。puuid 不写进 hx。"""
+    from .friends import pid as _pid
+    return f"k:{key}" if _is_name_key(key, st) else _pid(key)
+
+
+def champ_rules(champs, cid: int) -> list:
+    """我在某个英雄上的 24 条：(id, 计数项, 门槛, 第二条件 (计数项, 门槛) | None, 需要拆封)。不依赖英雄目录里有没有这个 cid。"""
+    from . import achgen as A
+    out = [(f"{b}@{cid}", g[2], g[3], None, False) for b, g in A.GENERIC_BY_BASE.items()]
+    sig = champs.signature(cid)
+    out.append((f"cs_sig@{cid}", A.SLOT_COUNTER[sig["slot"]], int(sig["need"]),
+                ("flash", int(sig["flash"])) if sig.get("flash") else None, True))
+    out.append((f"cs_feat@{cid}", "feat", 5, None, True))
+    out.append((f"cs_secret@{cid}", "secret", 1, None, True))
+    return out
+
+
 class HallOfFame:
-    def __init__(self, path: str):
+    """hall_of_fame.json。"我"跑 2.0.2 全部成就与计数；队友（tracked 但非 me）只跑 2.0.1 的 149 个与旧 COUNTERS（B.0.13）。"""
+
+    def __init__(self, path: str, champs=None, friends_path: str | None = None):
+        from . import champs as C
         self.path = path
+        self.friends_path = friends_path or os.path.join(os.path.dirname(os.path.abspath(path)), "friends.json")
         self.lock = threading.Lock()
+        self.meta_ctx = lambda: {}          # P4d：返回 {"coins": Coins.meta_view(), "friends": …, "friend_views": …}
+        self.backfill: list = []            # 2.0.1 迁移时补解锁的条目（coins.welcome 的格式，P4d）
+        self.upgraded = False               # 这次加载是不是 2.0.1 存档升级（且至少 1 局）
+        self._set_cat(champs if champs is not None else C.Catalog(()))
+        exists = os.path.exists(path)
         try:
             with open(path, encoding="utf-8") as f:
                 self.data = json.load(f)
+            if not isinstance(self.data, dict):
+                raise ValueError("bad hall_of_fame.json")
         except Exception:
             self.data = {}
         for k in ("games", "hidden", "party", "players", "titles", "detail"):
             self.data.setdefault(k, [] if k == "games" else {})
+        dirty = False
+        if int(self.data.get("v", 1) or 1) < HOF_V:
+            if exists and self.data["players"]:
+                self._backup()
+                self._migrate()
+            self.data["v"] = HOF_V
+            dirty = exists
+        me = self._me()
+        if me is not None and "hx" not in me:
+            self._prefill_hx(me)
+            dirty = True
+        if dirty:
+            self._save()
 
+    # ---------------------------------------------------------------- 英雄目录
+    def _set_cat(self, champs) -> None:
+        from . import ach_hidden as H
+        from . import achgen as A
+        self.cat = A.build(champs)
+        self._lvl: dict = {}                # 成就 id → 保留级别（_protected 的缓存）
+        self._plain = [(e["id"], e["counter"], e["need"]) for e in self.cat.entries if e["scope"] != "champ"]
+        self._secret = H.secret_rule(champs)
+        _ACH["cat"] = self.cat
+
+    def set_champs(self, champs) -> int:
+        """连上 LCU 拿到英雄目录后调用（P4c 接线）：重建目录；把之前找不到 cid 的 2.0.1 英雄记录 / @名字 成就迁移成 @cid。
+        返回这次迁移的条数。"""
+        with self.lock:
+            self._set_cat(champs)
+            n = 0
+            for st in self.data["players"].values():
+                n += self._resolve_names(st)
+            if n:
+                self._save()
+            return n
+
+    def _cid_map(self, st: dict) -> dict:
+        out = {}
+        for name, rec in (st.get("champ") or {}).items():
+            cid = int((rec or {}).get("cid", 0) or 0) or self.cat.champs.cid_of(name)
+            if cid > 0:
+                out[name] = cid
+        return out
+
+    def _resolve_names(self, st: dict) -> int:
+        """@名字 → @cid（champs.migrate_ach_ids）；"我"的 2.0.1 英雄记录能找到 cid 的并进 champ_c。"""
+        from . import champs as C
+        names = self._cid_map(st)
+        moved = 0
+        if st.get("ach"):
+            st["ach"], moved = C.migrate_ach_ids(st["ach"], names)
+        if st.get("me"):
+            legacy = st.get("champ") or {}
+            cc = st.setdefault("champ_c", {})
+            for name in [n for n in legacy if n in names]:
+                dst = cc.setdefault(str(names[name]), {})
+                for k, v in legacy.pop(name).items():
+                    if k in LEGACY_CHAMP and isinstance(v, (int, float)):
+                        dst[LEGACY_CHAMP[k]] = dst.get(LEGACY_CHAMP[k], 0) + int(v)
+                moved += 1
+        return moved
+
+    # ---------------------------------------------------------------- 2.0.1 → v2 迁移（只在首次加载时）
+    def _backup(self) -> None:
+        dst = os.path.join(os.path.dirname(os.path.abspath(self.path)), BAK_NAME)
+        if os.path.exists(dst):
+            return
+        try:
+            import shutil
+            shutil.copyfile(self.path, dst)
+        except OSError:
+            log.warning("备份 2.0.1 名人堂失败", exc_info=True)
+
+    def _migrate(self) -> None:
+        """B.0.2 turrets 撤销、B.0.13 瘦身（first 只留 {t, game}、英雄只留 15 键）、B.14.0 @名字 → @cid；
+        然后对"我"补一次解锁（backfill，给 P4d 的老裁缝礼包），再预填 hx.met（gate P4b 条件 1）。"""
+        d = self.data
+        for gid, g in list(d["detail"].items()):
+            if isinstance(g, dict):
+                g.pop("thread", None)
+        for key, st in list(d["players"].items()):
+            if not isinstance(st, dict):
+                del d["players"][key]
+                continue
+            ach = {k: _slim_rec(v) for k, v in (st.get("ach") or {}).items()}
+            bad = {k: ach.pop(k) for k in LEGACY_TURRETS if k in ach}
+            if bad:
+                st.setdefault("legacy_invalid", {}).update(bad)
+            st["ach"] = ach
+            champ = {}
+            for name, rec in (st.get("champ") or {}).items():
+                rec = rec if isinstance(rec, dict) else {}
+                keep = {LEGACY_CHAMP[k]: int(v) for k, v in rec.items() if k in LEGACY_CHAMP and isinstance(v, (int, float))}
+                if int(rec.get("cid", 0) or 0) > 0:
+                    keep["cid"] = int(rec["cid"])
+                champ[name] = keep
+            st["champ"] = champ
+            if not st.get("me"):
+                for k in ("hx", "hist", "champ_c", "days"):
+                    st.pop(k, None)
+                for name, rec in champ.items():
+                    champ[name] = {k: v for k, v in rec.items() if k in MATE_CHAMP or k == "cid"}
+            self._resolve_names(st)
+        me = self._me()
+        if me is None:
+            return
+        self.upgraded = int((me.get("counters") or {}).get("games", 0) or 0) >= 1
+        now = int(time.time())
+        new = self._unlock_me(me, now, 0, cids=[int(c) for c in (me.get("champ_c") or {})])
+        self._apply_meta(me)
+        new += self._unlock_plain(me, now, 0)
+        self.backfill = [self.unlock_item(a) for a in new]
+
+    def _me(self) -> dict | None:
+        return next((st for st in self.data["players"].values() if isinstance(st, dict) and st.get("me")), None)
+
+    def _prefill_hx(self, me: dict) -> None:
+        """gate P4b 条件 1：met = friends.json 的 pid ∪ 2.0.1 players 里所有非"我"的条目（puuid 只在内存里哈希）。
+        超过 1000 个按 games 从多到少留；advance() 从列表头部丢旧的，所以 games 多的放后面。"""
+        from . import ach_hidden as H
+        score: dict = {}
+        try:
+            with open(self.friends_path, encoding="utf-8") as f:
+                fr = (json.load(f) or {}).get("friends") or {}
+            for pid_, row in (fr.items() if isinstance(fr, dict) else []):
+                if pid_:
+                    g = int((((row or {}).get("duo") or {}).get("games", 0)) or 0) if isinstance(row, dict) else 0
+                    score[str(pid_)] = max(score.get(str(pid_), 0), g)
+        except Exception:
+            pass
+        for key, st in self.data["players"].items():
+            if not isinstance(st, dict) or st.get("me"):
+                continue
+            x = _hx_pid(key, st)
+            if x:
+                score[x] = max(score.get(x, 0), int((st.get("counters") or {}).get("games", 0) or 0))
+        met = sorted(score, key=lambda k: (score[k], k))[-H.HX_MET_MAX:]
+        me["hx"] = {"met": met}
+
+    # ---------------------------------------------------------------- 解锁
+    def _entry(self, aid: str) -> dict:
+        """成就元数据（kind / rarity / hidden）；目录里没有的 @cid 实例按模板，2.0.1 @名字按旧表。"""
+        from . import achgen as A
+        e = self.cat.get(aid)
+        if e is not None:
+            return e
+        base, _sep, _who = aid.partition("@")
+        g = A.GENERIC_BY_BASE.get(base)
+        if g is not None:
+            return {"id": aid, "kind": "champion", "rarity": g[1], "hidden": False}
+        if base in ("cs_sig", "cs_feat", A.EGG):
+            return {"id": aid, "kind": "champion", "rarity": A.PRM if base == A.EGG else A.GLD, "hidden": base == A.EGG}
+        return {"id": aid, "kind": A.kind_of(T.ACH_CAT.get(base, "")), "rarity": T.rarity(base), "hidden": False}
+
+    def unlock_item(self, aid: str) -> dict:
+        from . import achgen as A
+        return A.unlock_item(self._entry(aid))
+
+    def _unlock_plain(self, st: dict, t: int, game: int) -> list:
+        got = st.setdefault("ach", {})
+        c = st.get("counters") or {}
+        new = []
+        for aid, counter, need in self._plain:
+            if aid not in got and c.get(counter, 0) >= need:
+                got[aid] = _ach_rec(t, game)
+                new.append(aid)
+        return new
+
+    def _unlock_champ(self, st: dict, cid: int, t: int, game: int) -> list:
+        from . import achgen as A
+        got = st.setdefault("ach", {})
+        cc = (st.get("champ_c") or {}).get(str(cid)) or {}
+        new = []
+        for aid, counter, need, also, gated in champ_rules(self.cat.champs, cid):
+            if aid in got or cc.get(counter, 0) < need:
+                continue
+            if also and cc.get(also[0], 0) < also[1]:
+                continue
+            if gated and not A.opened(got, cid):
+                continue
+            got[aid] = _ach_rec(t, game)
+            new.append(aid)
+        return new
+
+    def _unlock_me(self, st: dict, t: int, game: int, cids=()) -> list:
+        new = self._unlock_plain(st, t, game)
+        for cid in cids:
+            if cid > 0:
+                new += self._unlock_champ(st, cid, t, game)
+        return new
+
+    def _apply_meta(self, st: dict, ctx: dict | None = None) -> None:
+        from . import achgen as A
+        ctx = dict(ctx or {})
+        ctx.setdefault("champs", self.cat.champs)
+        c = st.setdefault("counters", {})
+        try:
+            vals = A.meta(st, ctx)
+        except Exception:
+            log.debug("META 计数出错", exc_info=True)
+            return
+        for k, v in vals.items():
+            if v > c.get(k, 0):
+                c[k] = v
+
+    def check_meta(self, ctx: dict | None = None, game: int = 0) -> list:
+        """B.0.3：对局后、币事件后都要跑（P4d 接线）。返回新解锁的 id（first.game = 0 → 非对局解锁）。"""
+        with self.lock:
+            me = self._me()
+            if me is None:
+                return []
+            new = self._meta_pass(me, ctx if ctx is not None else self._ctx(), int(time.time()), game)
+            if new:
+                self._save()
+            return new
+
+    def _ctx(self) -> dict:
+        try:
+            return dict(self.meta_ctx() or {})
+        except Exception:
+            log.debug("meta_ctx 出错", exc_info=True)
+            return {}
+
+    def _meta_pass(self, st: dict, ctx: dict, t: int, game: int) -> list:
+        new = []
+        for _ in range(3):                  # ach_found 依赖已解锁数：解锁后再算一次
+            self._apply_meta(st, ctx)
+            more = self._unlock_plain(st, t, game)
+            new += more
+            if not more:
+                break
+        return new
+
+    # ---------------------------------------------------------------- 记一局
     def seen(self, game_id: int) -> bool:
         return bool(game_id) and game_id in self.data["games"]
 
@@ -869,38 +1164,20 @@ class HallOfFame:
                     e["count"] = e.get("count", 0) + 1
             for p in rep.players:
                 if p.tracked:
-                    self._player(p, rep)
+                    if p.me:
+                        self._player_me(p, rep)
+                    else:
+                        self._player_mate(p, rep)
             if rep.game_id:
                 d["detail"][str(rep.game_id)] = game_detail(rep)
                 self._prune()
             self._save()
 
-    def _prune(self, keep: int = 300) -> None:
-        """整局数据最多留 300 局；名人堂引用到的（首次触发 / 解锁）永远保留。"""
-        det = self.data["detail"]
-        if len(det) <= keep:
-            return
-        used = {str(e["first"].get("game")) for e in list(self.data["hidden"].values()) + list(self.data["party"].values())}
-        for st in self.data["players"].values():
-            used |= {str((a.get("first") or {}).get("game")) for a in st.get("ach", {}).values()}
-        for gid in sorted(det, key=lambda g: det[g].get("t", 0)):
-            if len(det) <= keep:
-                break
-            if gid not in used:
-                del det[gid]
-
-    def game(self, game_id) -> dict | None:
-        return self.data["detail"].get(str(game_id))
-
-    def _player(self, p: PlayerLine, rep: Report) -> None:
-        st = self.data["players"].setdefault(p.key, {})
+    def _player_base(self, p: PlayerLine, rep: Report, st: dict) -> dict:
+        """所有被记录的玩家都跑：2.0.1 的 COUNTERS、连胜连败、隐藏 / 组队称号收集。"""
         st["name"], st["me"] = p.name, bool(st.get("me") or p.me)
         c = st.setdefault("counters", {})
-        champ = st.setdefault("champ", {}).setdefault(p.champion, {})
-        if p.champion_id > 0:
-            champ["cid"] = p.champion_id
         g = rep.ctx
-
         for k, fn in T.COUNTERS.items():
             try:
                 v = fn(p, g)
@@ -909,8 +1186,6 @@ class HallOfFame:
                 continue
             if v:
                 c[k] = c.get(k, 0) + v
-                champ[k] = champ.get(k, 0) + v
-        # 连胜 / 连败
         if p.win:
             c["cur_win_streak"], c["cur_lose_streak"] = c.get("cur_win_streak", 0) + 1, 0
         else:
@@ -924,25 +1199,184 @@ class HallOfFame:
             pseen = set(st.get("party_seen") or []) | set(rep.party_titles)
             st["party_seen"] = sorted(pseen)
             c["party_titles"] = len(pseen)
+        return c
+
+    def _player_mate(self, p: PlayerLine, rep: Report) -> None:
+        """队友：只有 2.0.1 的 149 个成就（per_champ 按英雄名存、id 用 @cid）。不存 hx / hist / champ_c。"""
+        st = self.data["players"].setdefault(p.key, {})
+        c = self._player_base(p, rep, st)
+        champ = st.setdefault("champ", {}).setdefault(p.champion, {})
+        if p.champion_id > 0:
+            champ["cid"] = p.champion_id
+        for k, v in (("games", 1), ("wins", int(p.win)), ("kills", p.kills), ("dmg", round(p.damage)),
+                     ("mvps", int(p.mvp)), ("pentas", p.pentas)):
+            if v:
+                champ[k] = champ.get(k, 0) + v
         c["champs"] = len(st["champ"])
         ach = st.setdefault("ach", {})
-        for aid, icon, zh, en, counter, need, per_champ, *_ in T.ACHIEVEMENTS:
+        t = int(time.time())
+        for aid, _icon, _zh, _en, counter, need, per_champ, *_ in T.ACHIEVEMENTS:
             if per_champ:
+                ck = LEGACY_CHAMP.get(counter, counter)
                 for ch, cc in st["champ"].items():
-                    key = f"{aid}@{ch}"
-                    if cc.get(counter, 0) >= need and key not in ach:
-                        ach[key] = {"t": int(time.time()), "first": _record(p, rep)}
+                    who = cc.get("cid") or ch
+                    key = f"{aid}@{who}"
+                    if cc.get(ck, 0) >= need and key not in ach:
+                        ach[key] = _ach_rec(t, rep.game_id)
                         if ch == p.champion:
                             p.unlocked.append(key)
             elif c.get(counter, 0) >= need and aid not in ach:
-                ach[aid] = {"t": int(time.time()), "first": _record(p, rep)}
+                ach[aid] = _ach_rec(t, rep.game_id)
                 p.unlocked.append(aid)
+
+    def _player_me(self, p: PlayerLine, rep: Report) -> None:
+        """"我"：gate P4b 条件 3 的顺序——先用本局之前的 st 跑 per_game / champ_counts（连胜连败、champ_c、hist、hx 都还没动），
+        再写回计数、hist 追加 B.0.4 字段 + hist_fields()，最后 hx = advance()；然后 META 与解锁。"""
+        from . import ach_hidden as H
+        from . import achgen as A
+        st = self.data["players"].setdefault(p.key, {})
+        st["me"] = True
+        if "hx" not in st:
+            self._prefill_hx(st)
+        g = rep.ctx
+        cid = int(p.champion_id or 0)
+        legacy = st.get("champ") or {}
+        if cid > 0 and p.champion in legacy:          # 2.0.1 记录找不到 cid、这局看到了 → 先并进 champ_c（gate P4b 条件 2）
+            from . import champs as C
+            dst = st.setdefault("champ_c", {}).setdefault(str(cid), {})
+            for k, v in legacy.pop(p.champion).items():
+                if k in LEGACY_CHAMP and isinstance(v, (int, float)):
+                    dst[LEGACY_CHAMP[k]] = dst.get(LEGACY_CHAMP[k], 0) + int(v)
+            st["ach"], _n = C.migrate_ach_ids(st.get("ach") or {}, {p.champion: cid})
+        try:
+            inc = A.per_game(p, g, st)
+        except Exception:
+            log.warning("2.0.2 成就计数出错", exc_info=True)
+            inc = {}
+        cc_inc = {}
+        if cid > 0:
+            try:
+                cc_inc = A.champ_counts(p, g, st, self.cat.champs, secret_rule=self._secret)
+            except Exception:
+                log.warning("英雄成就计数出错", exc_info=True)
+        try:
+            hist_x = H.hist_fields(p, g)
+        except Exception:
+            hist_x = {}
+        # ---- 写回
+        c = self._player_base(p, rep, st)
+        for k, v in inc.items():
+            c[k] = c.get(k, 0) + v
+        champ_c = st.setdefault("champ_c", {})
+        if cid > 0:
+            cc = champ_c.setdefault(str(cid), {})
+            for k, v in cc_inc.items():
+                cc[k] = cc.get(k, 0) + v
+        c["champs"] = len(champ_c) + len(st.get("champ") or {})
+        end = T.end_t(g)
+        day = T.day_of(end)
+        hist = list(st.get("hist") or [])
+        hist.append({"t": int(end), "day": day, "champ": p.champion, "cid": cid, "win": bool(p.win), "d": p.deaths,
+                     "pentas": p.pentas, "mvp": bool(p.mvp), "role": p.pos, **hist_x})
+        st["hist"] = hist[-HIST_MAX:]
+        days = dict(st.get("days") or {})
+        days[day] = int(days.get(day, 0) or 0) + 1
+        st["days"] = {k: days[k] for k in sorted(days)[-DAYS_KEEP:]}
+        st.setdefault("since", int(end))
+        if p.win:
+            if p.pos:
+                rw = st.setdefault("role_wins", {})
+                rw[p.pos] = rw.get(p.pos, 0) + 1
+            cw = set(st.get("champ_wins_set") or [])
+            cw.add(cid if cid > 0 else p.champion)
+            st["champ_wins_set"] = sorted(cw, key=str)
+        if rep.mode:
+            st["modes_seen"] = sorted(set(st.get("modes_seen") or []) | {rep.mode})
+        if T.party_size(p, g):
+            pd = set(st.get("party_days") or []) | {day}
+            st["party_days"] = sorted(pd)[-PARTY_DAYS_KEEP:]
+        try:
+            st["hx"] = H.advance(st, p, g)
+        except Exception:
+            log.warning("hx 状态更新出错", exc_info=True)
+        # ---- 解锁（本局的 first = {t, game}）
+        t = int(time.time())
+        new = self._unlock_me(st, t, rep.game_id, cids=[cid])
+        new += self._meta_pass(st, self._ctx(), t, rep.game_id)
+        p.unlocked.extend(new)
+
+    # ---------------------------------------------------------------- 存储预算（B.0.13）
+    def _protected(self) -> dict:
+        """被首次记录引用的局 → 2 = 永不丢（棱彩 / 隐藏成就、隐藏称号、棱彩组队称号），1 = 超上限时可丢（黄金成就、其他组队称号）。
+        白银成就不保留引用局。"""
+        from . import achgen as A
+        out: dict = {}
+
+        def mark(gid, lvl):
+            gid = str(gid or "")
+            if gid and gid != "0" and out.get(gid, 0) < lvl:
+                out[gid] = lvl
+        for e in self.data["hidden"].values():
+            mark((e.get("first") or {}).get("game"), 2)
+        for tid, e in self.data["party"].items():
+            mark((e.get("first") or {}).get("game"), 2 if T.PARTY_RARITY.get(tid) == A.PRM else 1)
+        lvl = self._lvl
+        for st in self.data["players"].values():
+            for aid, v in (st.get("ach") or {}).items():
+                x = lvl.get(aid)
+                if x is None:
+                    e = self._entry(aid)
+                    x = lvl[aid] = 2 if (e["hidden"] or e["rarity"] == A.PRM) else 1 if e["rarity"] == A.GLD else 0
+                if x:
+                    mark((v or {}).get("game"), x)
+        return out
+
+    @staticmethod
+    def _slim(g: dict) -> None:
+        """原地瘦身：去掉 kill_tl / events / thread / obj / bets 等，每人只留 KDA、名次、称号（v6 MJ3）。"""
+        if g.get("slim"):
+            return
+        for k in [k for k in g if k not in SLIM_GAME_KEEP]:
+            del g[k]
+        for t in g.get("teams") or []:
+            for k in [k for k in t if k not in SLIM_TEAM_KEEP]:
+                del t[k]
+            t["players"] = [{k: q[k] for k in SLIM_PLAYER_KEEP if k in q} for q in t.get("players") or []]
+        g["slim"] = True
+
+    def _prune(self, keep: int = DETAIL_KEEP, kept_max: int = KEPT_MAX) -> None:
+        """最近 keep 局保留完整 game_detail；更早的只留被首次记录引用的局，并瘦身（去掉 kill_tl / events / items / casts / summ）；
+        瘦身保留局超过 kept_max 时，按时间先丢可丢的（黄金 / 非棱彩组队称号），棱彩与隐藏永不丢。"""
+        det = self.data["detail"]
+        order = sorted(det, key=lambda gid: (det[gid].get("t", 0) if isinstance(det[gid], dict) else 0, gid), reverse=True)
+        if len(order) <= keep:
+            return
+        prot = self._protected()
+        old = []
+        for gid in order[keep:]:
+            if gid not in prot:
+                del det[gid]
+            else:
+                self._slim(det[gid])
+                old.append(gid)
+        extra = len(old) - kept_max
+        if extra > 0:
+            for gid in reversed(old):           # 最旧的先丢
+                if extra <= 0:
+                    break
+                if prot[gid] < 2:
+                    del det[gid]
+                    extra -= 1
+
+    def game(self, game_id) -> dict | None:
+        return self.data["detail"].get(str(game_id))
 
     def _save(self):
         tmp = self.path + ".tmp"
         try:
+            text = json.dumps(self.data, ensure_ascii=False, separators=(",", ":"))     # 去缩进（B.0.13）；dumps 走 C 编码器
             with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(self.data, f, ensure_ascii=False, indent=1)
+                f.write(text)
             os.replace(tmp, self.path)
         except OSError:
             log.warning("保存名人堂失败", exc_info=True)
@@ -951,11 +1385,82 @@ class HallOfFame:
         """名人堂里已收集的称号数（普通 18 个一开始就算）。"""
         return len(T.TITLES) + len(self.data["hidden"])
 
-    # ---- 给界面用 ----
+    # ---- 接口（A.4 #18–#21；app.ach_api 包外壳）----
+    def _me_view(self) -> dict:
+        return self._me() or {}
+
+    def ach_list(self, a: dict | None = None) -> dict:
+        from . import achgen as A
+        with self.lock:
+            return A.query_list(self.cat, self._me_view(), a)
+
+    def ach_champs(self, a: dict | None = None) -> dict:
+        from . import achgen as A
+        with self.lock:
+            return A.query_champs(self.cat, self._me_view(), a)
+
+    def ach_champ(self, cid) -> dict | None:
+        from . import achgen as A
+        with self.lock:
+            return A.query_champ(self.cat, self._me_view(), cid)
+
+    def ach_get(self, aid) -> dict | None:
+        from . import achgen as A
+        with self.lock:
+            return A.query_get(self.cat, self._me_view(), aid, self.data["detail"])
+
+    # ---- 给界面用（A.4 #10 v3 瘦身）----
+    def _legacy_achs(self, st: dict) -> list:
+        """旧针织成就模态框（U4 换成 ach_list 之前）用的 2.0.1 形状：149 个（per_champ 按英雄展开，id 用 @cid）。"""
+        c = st.get("counters", {})
+        got = st.get("ach", {})
+        champ_rows = []          # (显示名, cid, {计数})
+        names = self.cat.champs
+        for cid_s, cc in (st.get("champ_c") or {}).items():
+            champ_rows.append((names.name(int(cid_s)) if int(cid_s) in names.by_id else f"#{cid_s}", int(cid_s), cc))
+        for ch, cc in (st.get("champ") or {}).items():
+            champ_rows.append((ch, int(cc.get("cid", 0) or 0), cc))
+        achs = []
+        for aid, icon, zh, en, counter, need, per_champ, dzh, den in T.ACHIEVEMENTS:
+            meta = {"rarity": T.rarity(aid), "hidden": False, "cat": T.ACH_CAT.get(aid, ""),
+                    "catzh": T.ACH_CAT_NAMES.get(T.ACH_CAT.get(aid, ""), ("", ""))[0],
+                    "caten": T.ACH_CAT_NAMES.get(T.ACH_CAT.get(aid, ""), ("", ""))[1]}
+            if per_champ:
+                ck = LEGACY_CHAMP.get(counter, counter)
+                rows = sorted(((ch, cid, cc.get(ck, 0)) for ch, cid, cc in champ_rows), key=lambda r: -r[2])
+                for ch, cid, n in rows[:max(1, sum(1 for *_x, n2 in rows if n2 >= need))]:
+                    key = f"{aid}@{cid or ch}"
+                    a = got.get(key)
+                    achs.append({**meta, "id": key, "icon": icon, "cid": cid, "champ": ch, "zh": zh.format(champ=ch),
+                                 "en": en.format(champ=ch), "dzh": dzh, "den": den, "count": n, "need": need,
+                                 "unlocked": bool(a), "t": a["t"] if a else 0, "first": a if a else None})
+            else:
+                a = got.get(aid)
+                achs.append({**meta, "id": aid, "icon": icon, "zh": zh, "en": en, "dzh": dzh, "den": den,
+                             "count": c.get(counter, 0), "need": need, "unlocked": bool(a),
+                             "t": a["t"] if a else 0, "first": a if a else None})
+        return achs
+
+    def _first_view(self, rec: dict, owner: str) -> dict:
+        """recent 里成就的 first：{t, game} 加上能从整局记录里找到的名字 / 英雄（旧模态框显示用）。"""
+        out = {"t": rec.get("t", 0), "game": rec.get("game", 0), "name": owner}
+        g = self.data["detail"].get(str(rec.get("game", 0)))
+        if g:
+            q = next((x for x in detail_players(g) if x.get("name") == owner), None)
+            if q:
+                out.update(champion=q.get("champion"), cid=q.get("cid"))
+        return out
+
     def to_json(self) -> dict:
+        from . import achgen as A
+        with self.lock:
+            return self._to_json(A)
+
+    def _to_json(self, A) -> dict:
         d = self.data
         titles = [{"id": t[0], "icon": t[1], "zh": t[2], "en": t[3], "dzh": t[4], "den": t[5],
                    "count": d["titles"].get(t[0], 0)} for t in T.TITLES]
+
         def entry(tid, icon, zh, en, dzh, den, e, kind):
             cat = T.CATEGORY.get(tid, "")
             base = {"id": tid, "kind": kind, "rarity": T.rarity(tid), "cat": cat,
@@ -964,44 +1469,43 @@ class HallOfFame:
             if e:
                 base.update({"icon": icon, "zh": zh, "en": en, "dzh": dzh, "den": den, "first": e["first"]})
             return base
-        hidden = [entry(*t[:6], d["hidden"].get(t[0]), "hidden") for t in T.HIDDEN]
+        # B.0.9：隐藏称号没触发过的不返回（也没有 hidden_total）
+        hidden = [entry(*t[:6], d["hidden"][t[0]], "hidden") for t in T.HIDDEN if t[0] in d["hidden"]]
         party = [entry(*t[:6], d["party"].get(t[0]), "party") for t in T.PARTY]
         players = []
+        me_st = None
         for key, st in d["players"].items():
             c = st.get("counters", {})
-            achs = []
-            for aid, icon, zh, en, counter, need, per_champ, dzh, den in T.ACHIEVEMENTS:
-                meta = {"rarity": T.rarity(aid), "hidden": aid in T.ACH_HIDDEN, "cat": T.ACH_CAT.get(aid, ""),
-                        "catzh": T.ACH_CAT_NAMES.get(T.ACH_CAT.get(aid, ""), ("", ""))[0],
-                        "caten": T.ACH_CAT_NAMES.get(T.ACH_CAT.get(aid, ""), ("", ""))[1]}
-                if per_champ:
-                    rows = sorted(((ch, cc.get(counter, 0)) for ch, cc in st.get("champ", {}).items()), key=lambda r: -r[1])
-                    for ch, n in rows[:max(1, sum(1 for _, n2 in rows if n2 >= need))]:
-                        a = st.get("ach", {}).get(f"{aid}@{ch}")
-                        achs.append({**meta, "id": f"{aid}@{ch}", "icon": icon, "cid": st["champ"][ch].get("cid", 0), "champ": ch, "zh": zh.format(champ=ch), "en": en.format(champ=ch),
-                                     "dzh": dzh, "den": den, "count": n, "need": need, "unlocked": bool(a),
-                                     "t": a["t"] if a else 0, "first": a.get("first") if a else None})
-                else:
-                    a = st.get("ach", {}).get(aid)
-                    achs.append({**meta, "id": aid, "icon": icon, "zh": zh, "en": en, "dzh": dzh, "den": den,
-                                 "count": c.get(counter, 0), "need": need, "unlocked": bool(a),
-                                 "t": a["t"] if a else 0, "first": a.get("first") if a else None})
-            players.append({"key": key, "name": st.get("name", "?"), "me": bool(st.get("me")),
-                            "games": c.get("games", 0), "wins": c.get("wins", 0), "achievements": achs})
+            row = {"key": _hx_pid(key, st) if not str(key).startswith("k:") else key, "name": st.get("name", "?"),
+                   "me": bool(st.get("me")), "games": c.get("games", 0), "wins": c.get("wins", 0),
+                   "achievements": self._legacy_achs(st)}
+            if st.get("me"):
+                me_st = st
+            players.append(row)
         players.sort(key=lambda p: (not p["me"], -p["games"]))
         recent = [h for h in hidden + party if h["unlocked"]]
-        for p in players:
-            for a in p["achievements"]:
-                if a["unlocked"] and a.get("first"):
-                    recent.append({**a, "kind": "ach", "first": {**a["first"], "t": a["t"]}, "owner": p["name"]})
-        recent.sort(key=lambda h: -h["first"]["t"])
+        if me_st is not None:
+            for aid, rec in (me_st.get("ach") or {}).items():
+                e = self.cat.get(aid)
+                if e is None:
+                    continue
+                recent.append({"id": aid, "kind": "ach", "family": e["family"], "rarity": e["rarity"], "cat": e["cat"],
+                               "hidden": e["hidden"], "zh": e["zh"], "en": e["en"], "dzh": e["dzh"], "den": e["den"],
+                               "unlocked": True, "t": rec.get("t", 0), "owner": me_st.get("name", ""),
+                               "first": self._first_view(rec, me_st.get("name", ""))})
+        recent.sort(key=lambda h: -(h["first"].get("t") or 0))
+        summ = A.summary(self.cat, me_st or {})
+        found = sum(k["found"] for k in summ["kinds"])
+        total = sum(k["total"] for k in summ["kinds"])
         me = next((p for p in players if p["me"]), None)
-        return {"titles": titles, "hidden": hidden, "party": party, "players": players, "recent": recent[:6], "modes": MODE_NAMES,
+        return {"titles": titles, "hidden": hidden, "hidden_found": len(hidden), "party": party, "players": players,
+                "recent": recent[:12], "ach": summ, "modes": MODE_NAMES,
                 "games": me["games"] if me else 0, "wins": me["wins"] if me else 0,
-                "ach_found": sum(1 for a in (me or {}).get("achievements", []) if a["unlocked"]),
-                "ach_total": len((me or {}).get("achievements", [])),
-                "hidden_total": len(T.HIDDEN), "hidden_found": sum(1 for h in hidden if h["unlocked"]),
+                "ach_found": found, "ach_total": total,
                 "party_total": len(T.PARTY), "party_found": sum(1 for h in party if h["unlocked"])}
+
+
+_ACH: dict = {"cat": None}            # 当前英雄目录对应的成就目录（Discord 成就行取名字用；HallOfFame 设置）
 
 
 # ---------- Discord ----------
@@ -1042,10 +1546,35 @@ def _title_text(p: PlayerLine, lang: str) -> str:
     return ("👑 MVP · " + s) if p.mvp else s
 
 
-def _ach_name(key: str, lang: str) -> str:
-    aid, _, champ = key.partition("@")
-    a = T.ACH_BY_ID[aid]
-    return f"{a[1]} " + (a[2] if lang == "zh" else a[3]).format(champ=champ)
+def _ach_info(key: str, champ_name: str = "") -> dict:
+    """Discord 成就行：zh / en 名字、说明、档位。`基础@cid` 用当前英雄目录里的本地化英雄名（B.14.1 / gate P1）；
+    目录里没有这个 cid 时用本局里这个英雄的名字；2.0.1 的 `@名字` 照旧。"""
+    from . import achgen as A
+    cat = _ACH.get("cat")
+    e = cat.get(key) if cat is not None else None
+    if e is not None:
+        return {"zh": e["zh"], "en": e["en"], "dzh": e["dzh"], "den": e["den"], "rarity": e["rarity"]}
+    base, _sep, who = key.partition("@")
+    champ = champ_name or (f"#{who}" if who.isdigit() else who)
+    if cat is None:
+        cat = A.build()
+    e = cat.get(base)
+    if e is not None:
+        return {"zh": e["zh"], "en": e["en"], "dzh": e["dzh"], "den": e["den"], "rarity": e["rarity"]}
+    g = A.GENERIC_BY_BASE.get(base)
+    if g is not None and g[4] is not None:
+        f = lambda s: s.replace("{champ}", champ)        # noqa: E731
+        return {"zh": f(g[4]), "en": f(g[5]), "dzh": f(g[6]), "den": f(g[7]), "rarity": g[1]}
+    a = T.ACH_BY_ID.get(base)
+    if a is not None:
+        return {"zh": a[2].format(champ=champ), "en": a[3].format(champ=champ), "dzh": a[7], "den": a[8],
+                "rarity": T.rarity(base)}
+    return {"zh": key, "en": key, "dzh": "", "den": "", "rarity": "silver"}
+
+
+def _ach_name(key: str, lang: str, champ_name: str = "") -> str:
+    a = _ach_info(key, champ_name)
+    return a["zh"] if lang == "zh" else a["en"]
 
 
 def _medal(r: int) -> str:
@@ -1145,8 +1674,9 @@ def discord_payload(rep: Report, lang: str = "zh", show_enemy: bool = True, hof_
             hl.append("")
         hl.append(f"**{tx['ach']}**　" + tx["ach_sum"].format(n=len(unlocks)))
         for p, a in unlocks:
-            ad = T.ACH_BY_ID[a.partition("@")[0]]
-            hl.append(f"||{_ach_name(a, lang)}　{RARITY_TAG[lang][T.rarity(ad[0])]} — **{p.name}**||\n-# ||{ad[7] if lang == 'zh' else ad[8]}||")
+            ad = _ach_info(a, p.champion)
+            hl.append(f"||{ad['zh'] if lang == 'zh' else ad['en']}　{RARITY_TAG[lang][ad['rarity']]} — **{p.name}**||"
+                      f"\n-# ||{ad['dzh'] if lang == 'zh' else ad['den']}||")
     if hl:
         embeds.append({"title": tx["hl"], "color": 0xE8C77A, "description": "\n".join(hl)[:4096]})
 

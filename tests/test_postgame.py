@@ -62,14 +62,14 @@ def test_hall_of_fame_and_dedupe(tmp_path):
         me = next(p for p in rep.players if p.me)
         assert "penta" not in me.new_hidden              # 只有第一次算“首次解锁”
         if gid == 10:
-            assert "champ_pentas@格温" in me.unlocked and "pentas_10" in me.unlocked
+            assert "champ_pentas@99" in me.unlocked and "pentas_10" in me.unlocked     # B.14.0：@cid
     hof = postgame.PostGame(cfg, path).hof.to_json()      # 重启后还在
-    assert hof["hidden_total"] == 82 and len(hof["titles"]) == 18
+    assert "hidden_total" not in hof and len(hof["titles"]) == 18          # B.0.9：没有隐藏称号总数
     h = next(x for x in hof["hidden"] if x["id"] == "penta")
     assert h["unlocked"] and h["count"] == 13 and h["first"]["champion"] == "格温" and h["first"]["dmg"] == 45000
-    assert not next(x for x in hof["hidden"] if x["id"] == "baron_thief")["unlocked"]
+    assert not any(x["id"] == "baron_thief" for x in hof["hidden"])        # 没触发过的隐藏称号不返回
     meh = next(p for p in hof["players"] if p["me"])
-    a = next(x for x in meh["achievements"] if x["id"] == "champ_pentas@格温")
+    a = next(x for x in meh["achievements"] if x["id"] == "champ_pentas@99")
     assert a["unlocked"] and a["count"] == 13 and a["need"] == 10    # 解锁后继续计数
     # 单排：随机队友不进名人堂
     assert all(p["me"] for p in hof["players"])

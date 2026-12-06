@@ -67,6 +67,44 @@ def envelope(fn, *args, **kw) -> dict:
         return {"ok": False, "error": str(e)}
 
 
+ACH_APIS = ("ach_list", "ach_champs", "ach_champ", "ach_get")
+
+
+def ach_api(hof, name: str, a: dict):
+    """A.4 #18–#21（P4c）。cid 不在英雄目录 / 成就不存在或是未触发的隐藏 → ApiError("unknown")。"""
+    a = a or {}
+    if name == "ach_list":
+        return hof.ach_list(a)
+    if name == "ach_champs":
+        return hof.ach_champs(a)
+    if name == "ach_champ":
+        out = hof.ach_champ(a.get("cid"))
+    elif name == "ach_get":
+        out = hof.ach_get(a.get("id"))
+    else:
+        raise ApiError("unknown")
+    if out is None:
+        raise ApiError("unknown")
+    return out
+
+
+def wire_catalog(postgame, lcu=None, app_dir: str | None = None, watcher=None):
+    """英雄目录与 items.json（P4c，Amendment 7 / gate P1 + gate P4b 条件 5）：先问 LCU（成功写缓存），否则用缓存。
+    目录 → HallOfFame（成就目录、@名字 → @cid）、ach_hidden.configure（五辅助 / 五射手）、赛后 parse 的英雄名；
+    items → ach_hidden 的鞋表。lcu=None = 启动时只读缓存。"""
+    from . import ach_hidden
+    from . import champs as champs_mod
+    d = app_dir or config_mod.app_dir()
+    cat = champs_mod.load(lcu, os.path.join(d, "champions.json"))
+    items = champs_mod.load_items(lcu, os.path.join(d, "items.json"))
+    ach_hidden.configure(champs=cat if len(cat) else None, items=items)
+    if len(cat):
+        postgame.hof.set_champs(cat)
+        if watcher is not None:
+            watcher.champ_names = {cid: cat.name(cid) for cid in cat.ids()}
+    return cat, items
+
+
 def ui_dir() -> str:
     return os.path.join(config_mod.resource_dir(), "seamstress", "ui")
 
@@ -113,6 +151,10 @@ class App:
         self.director = Director(self.cfg, self.engine)
         self.engine.resume_target = self.director.resume_moment
         self.postgame = postgame_mod.PostGame(self.cfg, os.path.join(config_mod.app_dir(), "hall_of_fame.json"))
+        try:
+            wire_catalog(self.postgame)           # 启动时用缓存的 champions.json / items.json
+        except Exception:
+            log.warning("读取英雄目录缓存失败", exc_info=True)
         from .livestats import LiveStats, LiveSampler
         from .overlay import Overlay
         self.live = LiveStats()
@@ -126,7 +168,8 @@ class App:
                 log.exception("对局小窗出错")
         self.watcher = Watcher(self.cfg, self.director.on_phase, self.director.on_moment,
                                lambda d: self.status.update(d), on_loaded,
-                               on_postgame=self.postgame.handle)
+                               on_postgame=self.postgame.handle,
+                               on_lcu=lambda lcu: wire_catalog(self.postgame, lcu, watcher=self.watcher))
         self.sampler = LiveSampler(self.live, lambda: self.watcher.loaded)
         from .riot import LcuClient
         self.party = party_mod.PartySync(self.cfg, self.lib, self.engine, self.director,
@@ -307,6 +350,8 @@ class App:
             return relay_deploy.check(str(a.get("url") or self.cfg.general.get("party_relay") or ""))
         if name == "hall_of_fame":
             return self.postgame.hof.to_json()
+        if name in ACH_APIS:
+            return ach_api(self.postgame.hof, name, a)
         if name == "hof_game":
             return self.postgame.hof.game(a.get("id"))
         if name == "discord_test":

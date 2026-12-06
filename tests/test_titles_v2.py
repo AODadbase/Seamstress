@@ -520,7 +520,7 @@ def test_old_hof_loads_keeps_unlocks_and_no_mass_unlock(tmp_path):
     me = next(p for p in j["players"] if p["me"])
     a = {x["id"]: x for x in me["achievements"]}
     assert a["games_10"]["unlocked"] and a["games_50"]["unlocked"] and a["kills_100"]["unlocked"]
-    assert a["champ_games@Gwen"]["unlocked"]
+    assert a["champ_games@887"]["unlocked"]                                            # B.14.0：@名字 → @cid
     assert not a["turrets_50"]["unlocked"] and a["turrets_50"]["count"] == 0          # 塔伤害不再算推塔
     before = {k for k, v in a.items() if v["unlocked"]}
     p, g, rep = game(me={"s": {"TURRETS_KILLED": 1}, "turrets": 9000}, t=NOW)
