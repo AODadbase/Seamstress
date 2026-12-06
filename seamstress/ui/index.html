@@ -52,6 +52,7 @@
   --d-ring-sm:360ms; --d-mist:360ms; --d-track:360ms; --d-cloth:380ms; --d-enter:420ms; --d-flight:var(--d-enter);
   --d-ring:480ms; --d-seam:600ms; --d-edge:700ms; --d-hero:900ms; --d-tfx-prism:1200ms; --d-tfx-stagger:240ms;
   --stagger:40ms; --d-hold:1600ms; --d-toast:2400ms; --d-toast-act:5000ms; --idle-after:3000ms;
+  --weave-veil:82%;                    /* 经纬布叠在卡片 / 顶栏 / 币胶囊上：同色面纱盖住 82%，织纹只透出约 3–4%（Improver §3） */
   --d-coin-merge:1000ms;               /* 1 秒内连赚合并成一个 "+N"（COIN.earn） */
   --d-splash:2300ms; --d-wizard-at:2200ms;   /* 启动画面移除；首次向导在画面收起前 100ms 打开 */
   /* 缓动（SKILL §2.2；MO.E 一一对应） */
@@ -335,7 +336,8 @@ body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;opa
     repeating-linear-gradient(45deg,rgba(255,255,255,.025) 0 2px,transparent 2px 6px),
     repeating-linear-gradient(-45deg,rgba(255,255,255,.02) 0 2px,transparent 2px 6px)}
 /* 顶栏下缘的蕾丝花边 */
-header{background:url(assets/tex/weave.png) 0 0/128px,linear-gradient(180deg,rgba(18,27,62,.95),rgba(18,27,62,.75));background-blend-mode:soft-light,normal}
+header{background:linear-gradient(180deg,color-mix(in srgb,rgba(18,27,62,.95) var(--weave-veil),transparent),color-mix(in srgb,rgba(18,27,62,.75) var(--weave-veil),transparent)),
+  url(assets/tex/weave.png) 0 0/128px,linear-gradient(180deg,rgba(18,27,62,.95),rgba(18,27,62,.75));background-blend-mode:normal,soft-light,normal}
 header::after{height:14px;bottom:-14px;opacity:.9;animation:none;background:
   radial-gradient(circle at 10px 0,var(--lace) 0 4px,transparent 4.5px) 0 0/20px 14px repeat-x,
   radial-gradient(circle at 10px 0,transparent 0 7px,rgba(220,230,255,.55) 7.5px 8.5px,transparent 9px) 0 0/20px 14px repeat-x,
@@ -358,9 +360,10 @@ footer::before{content:"";position:absolute;left:0;right:0;top:-10px;height:10px
   -webkit-mask:repeating-linear-gradient(90deg,#000 0 10px,transparent 10px 16px);mask:repeating-linear-gradient(90deg,#000 0 10px,transparent 10px 16px)}
 /* 卡片：布料质感 + 白色蕾丝角 */
 .card{background:
+    linear-gradient(150deg,color-mix(in srgb,color-mix(in srgb,var(--c) 18%,var(--panel2)) var(--weave-veil),transparent),color-mix(in srgb,var(--panel) var(--weave-veil),transparent) 70%),
     url(assets/tex/weave.png) 0 0/128px,
     linear-gradient(150deg,color-mix(in srgb,var(--c) 18%,var(--panel2)),var(--panel) 70%);
-  background-blend-mode:soft-light,normal}       /* U1-fix（Improver §3）：和徽章布芯同一块经纬布，soft-light 静止叠加（均值 128 → 不偏色，约 3–4%） */
+  background-blend-mode:normal,soft-light,normal}       /* U1-fix（Improver §3）：和徽章布芯同一块经纬布，soft-light 静止叠加，上面盖一层同色面纱（--weave-veil）只透出约 3–4% */
 .card .seam{border-color:rgba(220,230,255,.28)}
 .card .lace{position:absolute;right:0;top:0;width:46px;height:46px;pointer-events:none;opacity:.55;
   background:radial-gradient(circle at 100% 0,transparent 0 24px,var(--lace) 24.5px 26px,transparent 26.5px),

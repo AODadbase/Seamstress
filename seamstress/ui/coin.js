@@ -32,7 +32,7 @@ const TILT = -18 * Math.PI / 180;
 function svg(size = 18, o = {}) {
   ensureDefs();
   const px = 64 / size, r = 30, c = 32, h = r * .28;
-  const hr = Math.max(r * .13, 1.1 * px), rim = Math.max(.75 * px, .6);
+  const hr = Math.max(r * (size >= 28 ? .115 : .13), 1.1 * px), rim = Math.max(.75 * px, .6);
   const lines = size >= 18 && o.lines !== false, pearl = size >= 28;
   const lw = Math.max(r * .07, .9 * px);
   const rot = (dx, dy) => [f2(c + dx * Math.cos(TILT) - dy * Math.sin(TILT)), f2(c + dx * Math.sin(TILT) + dy * Math.cos(TILT))];
@@ -217,7 +217,7 @@ css.textContent = `
 .coin-cap{position:relative;isolation:isolate;display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 18px 0 8px;color:var(--text);
   font:600 13px/1 var(--sans);font-variant-numeric:tabular-nums}
 /* 燕尾剪口只裁底布（::before），"+N / −N" 文字在胶囊下方不被裁掉（U1 联系表 F3-coin-spend r1） */
-.coin-cap::before{content:"";position:absolute;inset:0;z-index:-1;background:url(assets/tex/weave.png) 0 0/128px,var(--surface-3);background-blend-mode:soft-light,normal;
+.coin-cap::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(color-mix(in srgb,var(--surface-3) var(--weave-veil,82%),transparent) 0 0),url(assets/tex/weave.png) 0 0/128px,var(--surface-3);background-blend-mode:normal,soft-light,normal;
   box-shadow:inset 0 0 0 1px var(--line-strong);border-radius:var(--r-sm) 0 0 var(--r-sm);
   clip-path:polygon(0 0,100% 0,calc(100% - 8px) 50%,100% 100%,0 100%)}
 .coin-cap .coin-svg{flex:none}

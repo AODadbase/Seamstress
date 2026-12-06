@@ -203,7 +203,9 @@ function svg(o) {
     s += '</g>';
     // 4 布芯：分类色 22% + CC0 织物纹理（灰度 mask，只用 token 上色）+ 分类图案
     const cv = CAT_VAR(o.cat);
-    s += `<g class="bdg-core"><circle cx="48" cy="48" r="27" style="fill:color-mix(in srgb,var(${cv},var(--cat-games)) 22%,var(--surface-3))"/>`;
+    // 黄金档布芯 = --surface-3 + --gwen-lo 12%（Improver §5-1：分类色 22% 混金边读成"巧克力"；格温蓝三档都在场，金只留在边上）
+    const coreFill = tier === 'gold' ? 'color-mix(in srgb,var(--gwen-lo) 12%,var(--surface-3))' : `color-mix(in srgb,var(${cv},var(--cat-games)) 22%,var(--surface-3))`;
+    s += `<g class="bdg-core"><circle cx="48" cy="48" r="27" style="fill:${coreFill}"/>`;
     if (lod === 'l' || lod === 'xl') {
       const tex = TEX[o.cat] || 'weave';
       s += `<g clip-path="url(#bdg-c-core)"><rect width="96" height="96" fill="var(--lace)" mask="url(#bdg-k-${tex})" opacity=".10"/>`
