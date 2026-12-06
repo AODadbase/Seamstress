@@ -28,6 +28,7 @@ USER_SUPPLIED_DERIVED = {"assets/icon-1024.png", "assets/icon-256.png", "assets/
                          "assets/Seamstress.ico", "assets/Seamstress.icns", "seamstress/ui/logo.png"}
 RIOT_HOSTS = ("riotgames.com", "leagueoflegends.com", "communitydragon.org", "ddragon.leagueoflegends.com")
 BANNED_SOURCE = ("communitydragon", "ddragon.leagueoflegends.com")
+BANNED_SOURCE_CI = ("communitydragon", "ddragon")          # test_10 用：小写后做子串匹配
 BUDGET = 1_500_000          # ⑦ 新增素材合计（字节）
 SOURCE_EXT = (".html", ".js", ".css")
 
@@ -198,7 +199,8 @@ def test_10_no_riot_cdn_in_source():
             p = os.path.join(d, f)
             with open(p, encoding="utf-8", errors="ignore") as fh:
                 text = fh.read()
-            hits += [(os.path.relpath(p, ROOT), w) for w in BANNED_SOURCE if w in text]
+            low = text.lower()             # gate P7 条件 7：不区分大小写（P7 漏掉了注释里的 "CommunityDragon"）
+            hits += [(os.path.relpath(p, ROOT), w) for w in BANNED_SOURCE_CI if w in low]
     # v6（MJ2）：CommunityDragon 回退已在 P7 删除（app.py champion_icon、postgame ICON_URL）：放行集合清空。
     known: set = set()
     assert set(hits) <= known, f"源码出现 Riot CDN：{sorted(set(hits) - known)}"

@@ -2428,7 +2428,7 @@ $('#c-dc').addEventListener('click', () => { clearTimeout(dcClick); dcClick = se
 $('#c-dc').addEventListener('dblclick', e => { clearTimeout(dcClick); e.preventDefault(); if (!dcHooks().length) { openSettings('report'); return; } dcPicker(); });
 // ---------- 名人堂 ----------
 let HOF = null, hofTab = 'titles', hofPlayer = '', hofFilter = 'all';
-const CHAMP_ICON = id => `/champ/${id}.png`;   // 本地服务：客户端 / 缓存 / CommunityDragon
+const CHAMP_ICON = id => `/champ/${id}.png`;   // 本地服务：缓存 / 客户端（LCU）
 async function openHof() {
   HOF = await api('hall_of_fame').catch(() => null);
   if (!HOF) { toast(t('hof_err'), true); return; }
