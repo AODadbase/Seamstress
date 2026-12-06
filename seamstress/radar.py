@@ -27,15 +27,15 @@ from . import postgame as P
 
 log = logging.getLogger(__name__)
 
-# ---------------------------------------------------------------- 过渡样式表（gate P6 条件 6）
-# U1 还没有合入：数值按 E.8b，线色按 E.8b 的 token 顺序；hex 取自当前 `ui/index.html` 的 `:root`
-# （`--bg` `--text` `--muted` `--lace` `--gold`），`:root` 里还没有的 `--bg-deep` `--gold-hi` `--gold-lo`
-# `--prism-1/2/3` 取 C.2 / U0 色板定稿值。U1 合入后整张表换成 U1 的 `RADAR_STYLE`，其余代码不动。
+# ---------------------------------------------------------------- 样式表（U1 定稿；gate P6 条件 6 / P8 四条规则）
+# 每个颜色都是 `ui/index.html` 唯一 `:root` 里某个 token 的值，对应关系写在 "tok" 里（测试逐个比对）。
+# 我的线 = `--gwen`（U0 G.6："你的"那条线；不再用 --gold-hi），队友依次 `--thread-2..5`（与 :root 同值）。
+# P8：线不带虚线；面板缝线边框 我 --gwen / 他人 --gwen-lo；标题带高 40；网格线宽 ≤ 0.4 × stroke。
 RADAR_STYLE = {
     "panel_w": 300, "panel_h": 320,                 # 逻辑像素
     "head_h": 40,                                   # 顶部标题带（逻辑高 40，横跨全宽）
     "bg": "#0D1430",                                # --bg：底布（没有纹理时纯色）
-    "panel": "#161F42",                             # --panel rgba(26,36,74,.70) 叠在 --bg 上
+    "panel": "#141D45",                             # --surface-3：面板布
     "bg_deep": "#070B1C",                           # --bg-deep：针眼的芯
     "text": "#F5F7FF",                              # --text
     "muted": "#9AA6CC",                             # --muted
@@ -44,7 +44,7 @@ RADAR_STYLE = {
     "gold_hi": "#FFE6A8",                           # --gold-hi：王冠
     "gwen": "#7BA4F0",                              # --gwen：我的面板缝线边框（"你的"那条缝线，U0 G.1）
     "gwen_lo": "#3E5FAE",                           # --gwen-lo：其他人的面板缝线边框（只作描边）
-    "threads": ("#FFE6A8", "#FFB3CF", "#9DB8FF", "#7FD1C7", "#DCE6FF"),   # 我 --gold-hi，--prism-1/2/3，--lace
+    "threads": ("#7BA4F0", "#C7CFDF", "#7FD1C7", "#F2B48A", "#A6D98C"),   # 我 --thread-me(=--gwen)，--thread-2..5
     "fill_alpha": 0.20,                             # 数据面填充 = 线色 20%
     "stroke": 2.5,                                  # 数据多边形：实线 2.5，圆角连接（gate P7 条件 1①）
     "eye_r": 3,                                     # 顶点针眼 r 3（--bg-deep 填、线色描边）
@@ -58,6 +58,9 @@ RADAR_STYLE = {
     "button": 18,                                   # 面板头纽扣直径
     "font_name": 15, "font_me": 11, "font_champ": 11, "font_axis": 10, "font_val": 10.5, "font_btn": 10,
     "font_title": 15, "font_note": 10.5,
+    "tok": {"bg": "--bg", "panel": "--surface-3", "bg_deep": "--bg-deep", "text": "--text", "muted": "--muted",
+            "gold": "--gold", "gold_hi": "--gold-hi", "gwen": "--gwen", "gwen_lo": "--gwen-lo",
+            "threads": ("--gwen", "--silver", "--thread-3", "--thread-4", "--thread-5")},
 }
 OUT_SCALE = 2                   # 输出像素 = 逻辑像素 × 2
 DRAW_SCALE = 3                  # 绘制像素 = 逻辑像素 × 3（E.8b 的 3× 超采样；相对 2× 输出是 1.5×）

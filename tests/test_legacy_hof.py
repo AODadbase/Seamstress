@@ -32,7 +32,8 @@ NAMES = {887: "格温", 37: "娑娜", 222: "金克斯", 64: "李青", 86: "盖�
 def hof_keys() -> set:
     src = open(INDEX, encoding="utf-8").read()
     keys = set(re.findall(r"\bHOF\??\.([A-Za-z_]\w*)", src))
-    assert {"hidden_total", "recent", "players", "hidden", "party", "titles"} <= keys     # 正则确实取到了旧窗口的读点
+    assert {"recent", "players", "hidden", "party", "titles"} <= keys     # 正则确实取到了旧窗口的读点
+    assert "hidden_total" not in keys                                    # U1（B.0.9）：旧窗口不再显示分母，只写"已发现 N 个"
     return keys
 
 

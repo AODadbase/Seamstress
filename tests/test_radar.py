@@ -238,15 +238,22 @@ def test_8_embed_length_same_with_image():
 def test_style_table_is_single_source():
     S = radar.RADAR_STYLE
     assert S["fill_alpha"] == 0.20 and S["stroke"] == 2.5 and S["eye_r"] == 3
-    assert S["threads"] == ("#FFE6A8", "#FFB3CF", "#9DB8FF", "#7FD1C7", "#DCE6FF")      # --gold-hi，--prism-1/2/3，--lace
+    assert S["threads"][0] == "#7BA4F0" and len(set(S["threads"])) == 5      # 我的线 = --gwen（U1，G.6）
     src = open(radar.__file__, encoding="utf-8").read()
     i, j = src.index("RADAR_STYLE = {"), src.index("\n}\n", src.index("RADAR_STYLE = {"))
     outside = src[:i] + src[j:]
     assert not re.findall(r"#[0-9A-Fa-f]{6}\b", outside), "颜色只能写在 RADAR_STYLE 里"
     assert not re.findall(r"\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)", outside), "不要在表外写 RGB 元组"
     root = open(os.path.join(os.path.dirname(radar.__file__), "ui", "index.html"), encoding="utf-8").read()
-    for tok in ("--bg:#0D1430", "--muted:#9AA6CC", "--lace:#DCE6FF", "--gold:#E8C77A"):          # 取自当前 :root
-        assert tok in root.replace(" ", "")
+    root = root.replace(" ", "")
+    for key, tok in S["tok"].items():                                       # U1：每个颜色 = 唯一 :root 里那个 token 的值
+        for hexv, name in zip(*((S[key], tok) if isinstance(tok, tuple) else ((S[key],), (tok,)))):
+            m = re.search(re.escape(name) + r":(#[0-9A-Fa-f]{6})\b", root) or re.search(re.escape(name) + r":var\((--[a-z0-9-]+)\)", root)
+            assert m, name
+            v = m.group(1)
+            if v.startswith("--"):
+                v = re.search(re.escape(v) + r":(#[0-9A-Fa-f]{6})\b", root).group(1)
+            assert v.upper() == hexv.upper(), (key, name, v, hexv)
     assert S["bg"] == "#0D1430" and S["muted"] == "#9AA6CC" and S["gold"] == "#E8C77A"
 
 
@@ -314,7 +321,7 @@ def test_p8_title_band_and_me_marker_drawn():
     assert _region(png, (10, 6, 200, 36)) > 50                          # 标题带画了字
     # "（我）"紧跟在名字后面：我的面板这块有像素，同一位置在队友面板上是空的
     W = radar.RADAR_STYLE["panel_w"]
-    me_box = (22 + 18 + 8 + 20, 40 + 22, 22 + 18 + 8 + 70, 40 + 22 + 18)
+    me_box = (22 + 18 + 8 + 24, 40 + 22, 22 + 18 + 8 + 74, 40 + 22 + 18)     # U1：打包的文楷子集比系统字略宽，"Gw" 约 22px
     other_box = (W + me_box[0], me_box[1], W + me_box[2], me_box[3])
     assert _region(png, me_box) > 20 and _region(png, other_box) < 5
     png_en = radar.render(rep, ms, "en")

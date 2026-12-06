@@ -140,6 +140,12 @@ def test_2_files_exist_and_sha256_match(entries):
 def test_3_license_whitelist(entries):
     bad = [(e["file"], e["license"]) for e in entries if e["license"] not in ALLOWED]
     assert not bad
+    # gate P9 C.0 复核（U1 第一个 OFL 字体入库时加）：清单里有 OFL-1.1 条目 → 许可全文必须随包
+    if any(e["license"] == "OFL-1.1" for e in entries):
+        ofl = os.path.join(ROOT, "seamstress", "ui", "assets", "licenses", "OFL-1.1.txt")
+        assert os.path.isfile(ofl), "OFL 字体入库时要附 seamstress/ui/assets/licenses/OFL-1.1.txt"
+        with open(ofl, encoding="utf-8") as f:
+            assert "SIL OPEN FONT LICENSE VERSION 1.1" in f.read().upper()
 
 
 def test_4_cc_by_needs_author_and_source(entries):

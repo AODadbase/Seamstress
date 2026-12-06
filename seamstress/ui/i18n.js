@@ -900,3 +900,37 @@ const I18N_P9 = {
        preset_full: 'You can keep up to 5 presets. Delete one first.', preset_bad_name: 'The name must be 1 to 20 characters', preset_unknown: 'That preset is gone, or the undo has expired'},
 };
 for (const k in I18N_P9) Object.assign(I18N[k], I18N_P9[k]);
+// 2.0.2 U1：动效强度（分镜 0.1）、徽章状态 / 粉笔批注、SS币（coin.js）、旧针织成就窗口"已发现 N 个"（B.0.9：不给分母）
+const I18N_U1 = {
+  zh: {motion_level: '动效强度', motion_full: '完整', motion_lite: '简化', motion_off: '关闭',
+       motion_level_d: '系统开启「减弱动态效果」时，完整会自动降为简化；关闭只由这里决定。',
+       hof_found_n: '已发现 {n} 个',
+       badge_st_unlocked: '已解锁', badge_st_locked: '未解锁', badge_st_sealed: '封口', badge_st_hidden: '已发现的隐藏成就', badge_st_new: '新',
+       chalk_sealed: '封口 · 再解锁 {n} 个', chalk_hidden_tag: '隐',
+       coin_balance: 'SS币余额', coin_name: 'SS币'},
+  en: {motion_level: 'Motion', motion_full: 'Full', motion_lite: 'Reduced', motion_off: 'Off',
+       motion_level_d: 'When your system’s “Reduce motion” is on, Full drops to Reduced automatically. Off is only set here.',
+       hof_found_n: '{n} found',
+       badge_st_unlocked: 'Unlocked', badge_st_locked: 'Locked', badge_st_sealed: 'Sealed', badge_st_hidden: 'Hidden achievement found', badge_st_new: 'New',
+       chalk_sealed: 'Sealed · unlock {n} more', chalk_hidden_tag: '?',
+       coin_balance: 'SS coin balance', coin_name: 'SS coins'},
+  es: {motion_level: 'Animaciones', motion_full: 'Completas', motion_lite: 'Reducidas', motion_off: 'Desactivadas',
+       motion_level_d: 'Si el sistema tiene activado «Reducir movimiento», Completas pasa a Reducidas. Desactivadas solo se elige aquí.',
+       hof_found_n: '{n} encontrados',
+       badge_st_unlocked: 'Desbloqueado', badge_st_locked: 'Bloqueado', badge_st_sealed: 'Sellado', badge_st_hidden: 'Logro oculto encontrado', badge_st_new: 'Nuevo',
+       chalk_sealed: 'Sellado · desbloquea {n} más', chalk_hidden_tag: '?',
+       coin_balance: 'Saldo de monedas SS', coin_name: 'Monedas SS'},
+  ja: {motion_level: 'アニメーション', motion_full: 'フル', motion_lite: '控えめ', motion_off: 'オフ',
+       motion_level_d: 'システムの「視差効果を減らす」がオンのとき、フルは自動で控えめになります。オフはここでだけ設定できます。',
+       hof_found_n: '{n} 個発見',
+       badge_st_unlocked: '解除済み', badge_st_locked: '未解除', badge_st_sealed: '封印中', badge_st_hidden: '発見した隠し実績', badge_st_new: '新着',
+       chalk_sealed: '封印中 · あと {n} 個解除', chalk_hidden_tag: '?',
+       coin_balance: 'SSコイン残高', coin_name: 'SSコイン'},
+  ko: {motion_level: '애니메이션', motion_full: '전체', motion_lite: '줄임', motion_off: '끔',
+       motion_level_d: '시스템의 ‘동작 줄이기’가 켜져 있으면 전체가 자동으로 줄임이 됩니다. 끔은 여기서만 설정합니다.',
+       hof_found_n: '{n}개 발견',
+       badge_st_unlocked: '해제됨', badge_st_locked: '잠김', badge_st_sealed: '봉인됨', badge_st_hidden: '찾은 숨겨진 업적', badge_st_new: '새 항목',
+       chalk_sealed: '봉인됨 · {n}개 더 해제', chalk_hidden_tag: '?',
+       coin_balance: 'SS 코인 잔액', coin_name: 'SS 코인'},
+};
+for (const k in I18N_U1) Object.assign(I18N[k], I18N_U1[k]);

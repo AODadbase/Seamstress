@@ -17,5 +17,6 @@ def test_motion_hooks_into_existing_functions():
         assert f"function {name}(" in html
     # 删除动画靠这两个属性找到要剪的那一行
     assert "row.dataset.pid = p.id" in html and "row.dataset.sid = s.id" in html
-    # 系统开了“减少动态效果”时不挂任何动画
-    assert "if (!RM) {" in js
+    # 档位只问 MO.level()（U1）：每次调用时求值，不在加载时把“减少动态效果”冻结成常量；非 full 不播这里的动效
+    assert "const full = () => MO.level() === 'full'" in js and "MO.level = () =>" in html
+    assert "const RM" not in js and "const REDUCED" not in html

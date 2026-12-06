@@ -7,13 +7,67 @@
 <style>
 @property --ang { syntax:'<angle>'; inherits:false; initial-value:0deg; }
 :root{
-  --bg:#03060F; --panel:rgba(12,18,36,.72); --panel2:rgba(20,28,54,.78);
-  --gold:#E8C77A; --text:#F3ECDD; --muted:#8C93A8; --line:rgba(255,255,255,.08);
-  --accent:#E8C77A;  /* 当前播放场景的颜色，由脚本更新 */
-  --cut:14px;
-  --sans:"PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;
+  /* ===== U1 唯一的 token 表（SKILL §2；格温色板 = 分镜 G.1 r3.1，George 2026-12-06 确认）。新值只加在这里。 ===== */
+  /* 底色：布料 */
+  --bg:#0D1430; --bg-deep:#070B1C;
+  --surface-1:rgba(26,36,74,.70); --surface-2:rgba(40,54,104,.72); --surface-3:#141D45;
+  --line:rgba(255,255,255,.08); --line-strong:rgba(255,255,255,.16);
+  /* 文字 */
+  --text:#F5F7FF; --text-2:#C9D2EE; --muted:#9AA6CC; --faint:#5B6378;
+  --chalk:var(--muted);                 /* 粉笔：未拥有 / 离线 / 空位 / 争夺中 */
+  /* 格温：线不是布（G.1） */
+  --gwen:#7BA4F0;                       /* 只给"我的 / 我已装备 / 正在生效"的平针 */
+  --gwen-hi:#B4CCFF;                    /* 焦点环、选中下划线、我的名字 */
+  --gwen-lo:#3E5FAE;                    /* 缎带阳面、纽扣芯（只作面） */
+  --bow:#22377A;                        /* 缎带阴面；币上的线 */
+  --mist:#EEF3FF;                       /* 圣雾白：雾环内缘、针尖 */
+  --lace:#D6E4FF;                       /* 蕾丝 + 雾环外晕（并入原 --mist-2） */
+  --lavender:#C9B8F0;                   /* 第二色相：只标"我"；棱彩薄膜 */
+  --silver:#C7CFDF; --silver-lo:#7D879C;
+  --stitch-pink:#F4A9C8;                /* 只表示"新 / 未读" */
+  --gold:#E8C77A; --gold-hi:#FFE6A8; --gold-lo:#8A6420;   /* 降级：黄金档、币细边、第 1 名 / MVP */
+  /* 语义 */
+  --ok:#3DDC97; --warn:#FFBE5A; --danger:#FF5C6E; --off:#8E2A35;
+  /* 金属（C.2；白银 = 银、黄金 = 金、棱彩 = 棱彩金属） */
+  --metal-silver:var(--silver); --metal-silver-hi:var(--text); --metal-silver-lo:var(--silver-lo);
+  --metal-gold:var(--gold); --metal-gold-hi:var(--gold-hi); --metal-gold-lo:var(--gold-lo);
+  --metal-prism:#E4E8FF; --metal-prism-hi:#FFFFFF; --metal-prism-lo:#7E7AC0;
+  /* 棱彩薄膜色带（G.1：格温色带，不是彩虹；只在徽章 / 缎带内部） */
+  --prism-1:var(--gwen); --prism-2:var(--lavender); --prism-3:var(--mist); --prism-4:var(--stitch-pink); --prism-5:var(--gold);
+  /* 分类布芯色（C.2；只染布芯 22%） */
+  --cat-kill:#FF8A65; --cat-fight:#E39BB8; --cat-obj:#E8C77A; --cat-flow:#9DB8FF; --cat-games:#7FD1C7;
+  --cat-collect:#C7A6FF; --cat-champ:#FFD27A; --cat-fun:#A0E57A; --cat-role:#8FB4FF; --cat-special:#FFE6A8;
+  --cat-friend:#FF9EC0; --cat-coin:#E8C77A; --cat-app:#B8C6FF; --cat-party:#86C5E8;
+  /* 玩家线色（雷达 / 时间轴；RADAR_STYLE 读同名 token）：我 = --gwen，队友依次 */
+  --thread-me:var(--gwen); --thread-2:var(--silver); --thread-3:#7FD1C7; --thread-4:#F2B48A; --thread-5:#A6D98C;
+  /* 运行时 */
+  --accent:var(--gold);                 /* 当前播放场景色，脚本更新 */
+  --beat:0; --energy:0;                 /* SKILL §3.6：只有这两个变量每帧写 */
+  /* 兼容旧名（U2–U8 逐步换成上面的名字，不再新用） */
+  --panel:var(--surface-1); --panel2:var(--surface-2); --ribbon:#9DB8FF; --ribbon2:#FFB3CF;
+
+  /* 时长（分镜 0.3；motion.js 的 MO.D 与此一一对应） */
+  --d-anticip:60ms; --d-snip:60ms; --d-instant:80ms; --d-fold:120ms; --d-fast:140ms; --d-lite:150ms;
+  --d-base:220ms; --d-shake:240ms; --d-cut:260ms; --d-pop:260ms; --d-slow:320ms; --d-roll:var(--d-slow);
+  --d-ring-sm:360ms; --d-mist:360ms; --d-track:360ms; --d-cloth:380ms; --d-enter:420ms; --d-flight:var(--d-enter);
+  --d-ring:480ms; --d-seam:600ms; --d-edge:700ms; --d-hero:900ms; --d-tfx-prism:1200ms; --d-tfx-stagger:240ms;
+  --stagger:40ms; --d-hold:1600ms; --d-toast:2400ms; --d-toast-act:5000ms; --idle-after:3000ms;
+  /* 缓动（SKILL §2.2；MO.E 一一对应） */
+  --ease-out:cubic-bezier(.23,1,.32,1); --ease-in-out:cubic-bezier(.77,0,.175,1); --ease-drawer:cubic-bezier(.32,.72,0,1);
+  --ease-emph:cubic-bezier(.05,.7,.1,1); --ease-exit:cubic-bezier(.3,0,.8,.15); --ease-sew:cubic-bezier(.6,.1,.3,1);
+  --ease-pop:cubic-bezier(.3,1.5,.5,1); --ease-spring:var(--ease-pop);
+  /* 间距、圆角 */
+  --r-sm:6px; --r-md:10px; --r-lg:14px; --r-xl:18px; --cut:14px;
+  --seam-peek:clamp(40px,4.4vh,62px); --shears-h:clamp(72px,15vh,128px); --seam-hit:24px;
+  /* 字体：--sans 正文与玩家名字（22px 600）；--display 只给品牌字与标题；--chalk-font 只给"粉笔批注"（雷达轴、封口提示、空状态说明） */
+  --sans:"PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Noto Sans SC","Noto Sans CJK SC","Hiragino Sans","Malgun Gothic",system-ui,sans-serif;
   --display:"Cinzel","Trajan Pro","Times New Roman",serif;
+  --chalk-font:"Seamstress Chalk",var(--sans);
 }
+@supports (transition-timing-function:linear(0,1)){
+  :root{--ease-spring:linear(0,.067,.228,.428,.63,.807,.945,1.042,1.099,1.124,1.124,1.109,1.085,1.059,1.035,1.015,1,.991,.985,.984,.985,.988,.991,.994,1)}
+}
+@font-face{font-family:"Seamstress Chalk";src:url("assets/fonts/wenkai-subset.ttf") format("truetype");font-display:swap}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%}
 body{font-family:var(--sans);color:var(--text);background:var(--bg);overflow:hidden;display:flex;flex-direction:column;user-select:none}
@@ -45,7 +99,7 @@ header::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;
 @keyframes auraSpin{to{transform:rotate(360deg)}}
 @keyframes twinkle{0%,100%{opacity:.2;transform:scale(.6)}50%{opacity:1;transform:scale(1)}}
 .aura .sp{transform-box:fill-box;transform-origin:center}
-@media (prefers-reduced-motion: reduce){.aura .w,.aura .sp{animation:none}}
+html:not([data-motion=full]) .aura :is(.w,.sp){animation:none}
 .brand h1{font-family:var(--display);font-size:22px;letter-spacing:.24em;font-weight:700;
   background:linear-gradient(90deg,#FFE6A8,#E8C77A,#FF9AC1,#9FB8FF,#FFE6A8);background-size:300% 100%;
   -webkit-background-clip:text;background-clip:text;color:transparent;animation:slide 10s linear infinite}
@@ -259,14 +313,15 @@ footer.open .log{height:180px;padding-bottom:10px}
   stroke-dasharray:6 5;stroke-dashoffset:300;animation:wordsew 1s .05s ease-out forwards}
 @keyframes wordsew{to{stroke-dashoffset:0}}
 @keyframes wordout{to{opacity:0;transform:scale(1.05)}}
-@media (prefers-reduced-motion: reduce){
-  *,*::before,*::after{animation-duration:1ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition:none!important}
-  #splash{display:none}
-}
+/* 动效档位只读 <html data-motion>（MO.level() 写入；分镜 0.1）。lite = 减弱：循环停、过渡压到 --d-lite；off = 瞬时 */
+html[data-motion=lite] *,html[data-motion=lite] *::before,html[data-motion=lite] *::after{animation-duration:1ms!important;animation-delay:0s!important;
+  animation-iteration-count:1!important;transition-duration:min(var(--d-lite),.15s)!important;transition-delay:0s!important}
+html[data-motion=off] *,html[data-motion=off] *::before,html[data-motion=off] *::after{animation-duration:1ms!important;animation-delay:0s!important;
+  animation-iteration-count:1!important;transition:none!important}
+html:not([data-motion=full]) #splash{display:none}
 
 /* ================= 裁缝主题：柔蓝 + 白 + 蕾丝 + 缎带 + 布纹（原创） ================= */
-:root{--bg:#0D1430;--panel:rgba(26,36,74,.70);--panel2:rgba(40,54,104,.72);--text:#F5F7FF;--muted:#9AA6CC;
-  --lace:#DCE6FF;--ribbon:#9DB8FF;--ribbon2:#FFB3CF}
+/* 原第二个 :root（柔蓝蕾丝调）已并入文件顶部唯一的 :root（U1） */
 body{background:#0D1430;
   background-image:
     radial-gradient(1000px 600px at 80% -10%,rgba(157,184,255,.22),transparent 60%),
@@ -553,14 +608,14 @@ header{gap:16px}
 .hof-hero{display:flex;align-items:center;gap:26px;padding:30px 0 22px}
 .hof-crest{position:relative;width:92px;height:92px;flex:none;display:grid;place-items:center}
 .hof-crest::before{content:"";position:absolute;inset:0;border-radius:50%;
-  background:conic-gradient(from var(--ang),#E8C77A,#FF9F43,#B26BFF,#4FA8FF,#3DDC97,#E8C77A);animation:hofspin 8s linear infinite;
+  background:conic-gradient(from 200deg,var(--prism-1),var(--prism-2),var(--prism-3),var(--prism-4),var(--prism-5),var(--prism-1));
   -webkit-mask:radial-gradient(circle,transparent 40px,#000 41px);mask:radial-gradient(circle,transparent 40px,#000 41px);filter:blur(.3px)}
 .hof-crest::after{content:"";position:absolute;inset:-14px;border-radius:50%;background:radial-gradient(circle,rgba(232,199,122,.35),transparent 65%)}
 .hof-crest b{position:relative;z-index:1;font-size:40px;color:#FFE6A8;text-shadow:0 0 18px rgba(255,210,122,.8)}
-@keyframes hofspin{to{--ang:360deg}}
+/* 空闲 = 零装饰循环（分镜 0.2）：原 hofspin / slide 无限循环已去掉，改静态 */
 .hof-name h2{font-family:var(--display);font-size:32px;letter-spacing:.2em;white-space:nowrap;font-weight:700;
   background:linear-gradient(90deg,#FFF1C9,#E8C77A 40%,#FFB36B 70%,#FFF1C9);background-size:200% 100%;
-  -webkit-background-clip:text;background-clip:text;color:transparent;animation:slide 8s linear infinite}
+  -webkit-background-clip:text;background-clip:text;color:transparent}
 .hof-name p{margin-top:4px;color:var(--muted);font-size:13px;letter-spacing:.3em}
 .hof-stats{margin-left:auto;display:flex;gap:12px}
 .hst{display:flex;align-items:center;gap:12px;padding:12px 16px 12px 12px;border-radius:14px;min-width:150px;
@@ -597,13 +652,14 @@ header{gap:16px}
 .hb .n{margin-left:auto;font-size:12px;color:#E8C77A;font-variant-numeric:tabular-nums}
 .hof-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(258px,1fr));gap:14px}
 .hof-grid.wide{grid-template-columns:repeat(auto-fill,minmax(360px,1fr))}
-.r-prism{--r1:#FF9F43;--r2:#FFD27A}.r-gold{--r1:#B26BFF;--r2:#E3B3FF}.r-silver{--r1:#4FA8FF;--r2:#9AD6FF}
+/* 三档 = 金属 token（U1：白银 / 黄金 / 棱彩；不再用橙紫蓝） */
+.r-prism{--r1:var(--lavender);--r2:var(--metal-prism)}.r-gold{--r1:var(--metal-gold);--r2:var(--metal-gold-hi)}.r-silver{--r1:var(--metal-silver);--r2:var(--metal-silver-hi)}
 .tc{position:relative;border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:10px;overflow:hidden;transition:transform .2s,box-shadow .2s;
   background:linear-gradient(165deg,color-mix(in srgb,var(--r1) 16%,#121a40),#0E1534 60%);border:1px solid color-mix(in srgb,var(--r1) 45%,transparent)}
 .tc::before{content:"";position:absolute;inset:0 0 auto 0;height:3px;background:linear-gradient(90deg,var(--r1),var(--r2),var(--r1))}
 .tc:hover{transform:translateY(-3px);box-shadow:0 14px 34px color-mix(in srgb,var(--r1) 30%,transparent)}
 .tc.r-prism::after{content:"";position:absolute;inset:-1px;border-radius:16px;pointer-events:none;padding:1px;
-  background:conic-gradient(from var(--ang),transparent 70%,#FFD27A 85%,transparent);animation:hofspin 4s linear infinite;
+  background:linear-gradient(120deg,var(--prism-1),var(--prism-2),var(--prism-3),var(--prism-4),var(--prism-5));opacity:.7;
   -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
 .tc .hd2{display:flex;align-items:center;gap:12px}
 .hbadge{width:48px;height:48px;flex:none;border-radius:50%;display:grid;place-items:center;font-size:24px;position:relative;
@@ -861,7 +917,7 @@ header{gap:16px}
 #tarot-btn{position:relative;color:#FFE6A8}
 #tarot-btn.new::after{content:"";position:absolute;right:6px;top:6px;width:7px;height:7px;border-radius:50%;background:#FFB3CF;box-shadow:0 0 8px #FFB3CF;animation:pulse 1.6s ease-in-out infinite}
 @keyframes pulse{50%{opacity:.35}}
-@media (prefers-reduced-motion: reduce){.tcard,.tcard .tin{transition:none}.tcard.sel,.tslot.pick,.tempty svg{animation:none}}
+html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([data-motion=full]) :is(.tcard.sel,.tslot.pick,.tempty svg){animation:none}
 </style>
 </head>
 <body>
@@ -1064,6 +1120,8 @@ header{gap:16px}
 
 <script src="i18n.js"></script>
 <script src="hof_icons.js"></script>
+<script src="badge.js"></script>
+<script src="coin.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 let target = null, kind = 'song', logSeq = 0, playing = null, waiting = '', logOpen = false;
@@ -1084,11 +1142,24 @@ async function api(name, args={}) {
   return j.data;
 }
 // ================= 裁缝主题动画 =================
-const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
-setTimeout(() => { const sp = document.getElementById('splash'); if (sp) sp.remove(); }, REDUCED ? 0 : 2300);
+// 动效档位：全应用唯一的判定入口（分镜 0.1，gate U0 条件 3）。每次调用都重新求值，取代只在加载时读一次的 RM / REDUCED。
+// lite = 设置为 lite，或设置为 full 且系统开了"减弱动态效果"；off 只能来自设置。motion.js 在 window.MO 上补齐时钟等。
+const MO = window.MO = window.MO || {};
+MO.mqReduce = matchMedia('(prefers-reduced-motion: reduce)');
+MO.level = () => {
+  const s = (typeof SET !== 'undefined' && SET && SET.general && SET.general.motion_level) || 'full';
+  if (s === 'off') return 'off';
+  if (s === 'lite' || MO.mqReduce.matches) return 'lite';
+  return 'full';
+};
+MO.reduced = () => MO.level() !== 'full';
+MO.sync = () => { document.documentElement.dataset.motion = MO.level(); };
+MO.mqReduce.addEventListener ? MO.mqReduce.addEventListener('change', MO.sync) : MO.mqReduce.addListener(MO.sync);
+MO.sync();
+setTimeout(() => { const sp = document.getElementById('splash'); if (sp) sp.remove(); }, MO.reduced() ? 0 : 2300);
 const SCISSORS = c => `<svg viewBox="0 0 56 56"><g class="bl1"><path d="M28 28 L54 18 L28 25 Z" fill="#E6ECFF"/><circle cx="13" cy="37" r="7" fill="none" stroke="${c}" stroke-width="3.5"/><path d="M28 28 L18 33" stroke="#A9B6EA" stroke-width="3.5"/></g><g class="bl2"><path d="M28 28 L54 38 L28 31 Z" fill="#BFCBF5"/><circle cx="13" cy="19" r="7" fill="none" stroke="${c}" stroke-width="3.5"/><path d="M28 28 L18 23" stroke="#8F9DD8" stroke-width="3.5"/></g><circle cx="28" cy="28" r="3.2" fill="#FFE6A8"/></svg>`;
 function snip(x, y, color) {
-  if (REDUCED) return;
+  if (MO.reduced()) return;
   const s = el('div', 'snip'); s.innerHTML = SCISSORS(color || '#FF9AC1');
   s.style.left = x + 'px'; s.style.top = y + 'px'; document.body.append(s);
   setTimeout(() => s.remove(), 950);
@@ -1103,7 +1174,7 @@ function snip(x, y, color) {
 }
 function snipAt(ev, color) { const r = ev.currentTarget.getBoundingClientRect(); snip(r.left + r.width / 2, r.top, color); }
 function stitch(card) {                          // 沿卡片边缘缝一圈
-  if (REDUCED || !card) return;
+  if (MO.reduced() || !card) return;
   const w = card.offsetWidth, h = card.offsetHeight, len = 2 * (w + h);
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg'); svg.setAttribute('class', 'stitch');
@@ -1128,7 +1199,7 @@ function stopMusic(ev) {
   if (!playing) return;
   PAUSED = true; renderNpBtn();
   snipAt(ev, getComputedStyle(document.documentElement).getPropertyValue('--accent'));
-  if (!REDUCED) {
+  if (!MO.reduced()) {
     const np = $('#np'); const c = el('div', 'cutline'); c.append(el('i'), el('i')); np.append(c);
     setTimeout(() => c.remove(), 850);
   }
@@ -1284,7 +1355,7 @@ function renderTarot(opening) {
   const assign = liveAssign();
   const byCard = {}; for (const [sc, c] of Object.entries(assign)) byCard[c] = sc;
   const flipped = tGet('flip'); Object.values(assign).forEach(c => flipped.add(c)); T.cards.forEach(c => c.song && flipped.add(c.card));
-  const ritual = opening && !REDUCED && !localStorage.getItem(tKey('dealt'));
+  const ritual = opening && !MO.reduced() && !localStorage.getItem(tKey('dealt'));
   const day = el('div', 'tday');
   day.innerHTML = `<b>${T.day}</b>`;
   day.append(el('span', null, t('tarot_today', {n: T.cards.length, x: T.playlist_name})));
@@ -1372,7 +1443,7 @@ function flipCard(e, quiet) {
   e.classList.remove('down'); e.classList.add('flipping');
   setTimeout(() => e.classList.remove('flipping'), 800);
   const f = tGet('flip'); f.add(+e.dataset.card); tPut('flip', f);
-  if (!quiet && !REDUCED) {
+  if (!quiet && !MO.reduced()) {
     const r = e.getBoundingClientRect();
     setTimeout(() => burst(r.left + r.width / 2, r.top + r.height / 2, 14), 280);
   }
@@ -1388,7 +1459,7 @@ function revealNew(spread) {
     const card = TAROT.cards.find(x => x.card === +c.dataset.card);
     if (!card || !card.song || seen.has(card.card)) return;
     seen.add(card.card);
-    if (REDUCED) return;
+    if (MO.reduced()) return;
     c.classList.add('revealing');
     setTimeout(() => {
       c.querySelector('.tin').animate([{transform: 'rotateY(0)'}, {transform: 'rotateY(360deg)'}], {duration: 1100, easing: 'cubic-bezier(.5,0,.2,1)'});
@@ -1400,7 +1471,7 @@ function revealNew(spread) {
 }
 // 金色星屑
 function burst(x, y, n) {
-  if (REDUCED) return;
+  if (MO.reduced()) return;
   for (let i = 0; i < n; i++) {
     const p = el('i', 'tsp' + (i % 3 ? '' : ' pk'));
     const a = Math.random() * Math.PI * 2, d = 30 + Math.random() * 60;
@@ -1412,7 +1483,7 @@ function burst(x, y, n) {
 }
 // 选中的牌：一根针绕着牌边一圈圈地缝
 function orbit(card) {
-  if (REDUCED) return;
+  if (MO.reduced()) return;
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg'); svg.setAttribute('class', 'torbit'); svg.setAttribute('viewBox', '0 0 100 170'); svg.setAttribute('preserveAspectRatio', 'none');
   svg.innerHTML = `<rect class="thr" x="-3" y="-3" width="106" height="176" rx="11"/><g><path class="ndl" d="M-7 0H7"/><circle class="eye" cx="-6" cy="0" r="1.6"/>
@@ -1421,7 +1492,7 @@ function orbit(card) {
 }
 // 鼠标在牌上：跟着鼠标微微倾斜，有一道光扫过
 function tilt(ev) {
-  const e = ev.currentTarget; if (REDUCED || e.classList.contains('lift')) return;
+  const e = ev.currentTarget; if (MO.reduced() || e.classList.contains('lift')) return;
   const r = e.getBoundingClientRect(), x = (ev.clientX - r.left) / r.width, y = (ev.clientY - r.top) / r.height;
   e.style.setProperty('--ry', ((x - .5) * 16).toFixed(1) + 'deg'); e.style.setProperty('--rx', ((.5 - y) * 14).toFixed(1) + 'deg');
   e.style.setProperty('--mx', (x * 100).toFixed(0) + '%'); e.style.setProperty('--my', (y * 100).toFixed(0) + '%');
@@ -1492,7 +1563,7 @@ function tDragStart(ev, card, fromScene, src) {
       ghost = cardEl({card}); ghost.classList.add('ghost'); ghost.querySelector('.on')?.remove();
       document.body.append(ghost);
       if (!fromScene) src.classList.add('lift'); else src._dragged = true;
-      if (!REDUCED) {
+      if (!MO.reduced()) {
         line = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); line.setAttribute('class', 'tthread');
         line.innerHTML = '<path class="a"/><path class="b"/>'; document.body.append(line);
       }
@@ -1526,7 +1597,7 @@ function tDragStart(ev, card, fromScene, src) {
     if (hot && hot.dataset.scene !== fromScene) {
       const m = hot.querySelector('.mini').getBoundingClientRect(), scene = hot.dataset.scene;
       const a = ghost.animate([{transform: ghost.style.transform}, {transform: `translate(${m.left + m.width / 2 - gx}px,${m.top + m.height / 2 - gy + 80 - 80 * .32}px) scale(.32) rotate(0deg)`, opacity: .6}],
-                              {duration: REDUCED ? 1 : 260, easing: 'cubic-bezier(.5,0,.8,.4)', fill: 'forwards'});
+                              {duration: MO.reduced() ? 1 : 260, easing: 'cubic-bezier(.5,0,.8,.4)', fill: 'forwards'});
       a.onfinish = () => { done(); tarotAssign(scene, card); };
     } else if (!hot && fromScene) {                 // 从场景上拖出来扔掉：剪断
       snip(gx, gy - 70, COLOR[fromScene]);
@@ -1534,10 +1605,10 @@ function tDragStart(ev, card, fromScene, src) {
       line && line.remove();
       tarotAssign(fromScene, null);
     } else {                                        // 没放到场景上：线剪断，牌飞回原位
-      if (line && !REDUCED) snip((ox + gx) / 2, (oy + gy) / 2 - 20, '#E8C77A');
+      if (line && !MO.reduced()) snip((ox + gx) / 2, (oy + gy) / 2 - 20, '#E8C77A');
       line && line.remove(); line = null;
       ghost.animate([{transform: ghost.style.transform}, {transform: `translate(${r0.left - gx + 48}px,${r0.top - gy + 80}px) scale(${r0.width / 96})`}],
-                    {duration: REDUCED ? 1 : 380, easing: 'cubic-bezier(.3,1.3,.5,1)', fill: 'forwards'}).onfinish = done;
+                    {duration: MO.reduced() ? 1 : 380, easing: 'cubic-bezier(.3,1.3,.5,1)', fill: 'forwards'}).onfinish = done;
     }
   };
   addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
@@ -1937,7 +2008,7 @@ async function presetCall(name, args) {
   catch (e) { toast(PRESET_ERR[e.message] ? t(PRESET_ERR[e.message]) : e.message, true); throw e; }
 }
 async function presetReload() {
-  SET = await api('settings_get');
+  SET = await api('settings_get'); MO.sync();
   draft = JSON.parse(JSON.stringify({general: SET.general, moments: SET.moments}));
   renderSettings(); loadMoments(); loadLib();
 }
@@ -2049,6 +2120,7 @@ function renderSettings() {
   const sw = k => swCtl(() => g[k], v => g[k] = v);
   if (curSec === 'general') {
     row(t('language'), selCtl(Object.entries(LANGS), g.language || LANG, v => g.language = v), t('lang_d'));
+    row(t('motion_level'), selCtl([['full', t('motion_full')], ['lite', t('motion_lite')], ['off', t('motion_off')]], g.motion_level || 'full', v => g.motion_level = v), t('motion_level_d'));
     presetCard(card()); box = null;
   } else if (curSec === 'player') {
     card().append(playerPicker(g, () => renderSettings()));
@@ -2240,7 +2312,7 @@ function playerPicker(g, rerender, onTest) {
 async function saveSettings() {
   const langChanged = (draft.general.language || LANG) !== LANG;
   SET = await api('settings_save', draft); renderDc();
-  applyDebug();
+  applyDebug(); MO.sync();
   closeSettings();
   if (langChanged) setLang(SET.general.language);
   toast(t('saved'));
@@ -2595,7 +2667,7 @@ function renderHof() {
   const hero = el('div', 'hof-hero'); const crest = el('div', 'hof-crest'); crest.append(gi('_crest'));
   const nm = el('div', 'hof-name'); nm.append(el('h2', null, 'HALL OF FAME'), el('p', null, t('hof_sub')));
   const st = el('div', 'hof-stats');
-  st.append(statTile(18 + HOF.hidden_found, 100, t('hof_k_titles'), '#E8C77A'),
+  st.append(statTile(t('hof_found_n', {n: 18 + HOF.hidden_found}), null, t('hof_k_titles'), 'var(--gold)'),
             statTile(HOF.party_found, HOF.party_total, t('hof_k_party'), '#B26BFF'),
             statTile(HOF.ach_found, HOF.ach_total, t('hof_k_ach'), '#3DDC97'),
             statTile(HOF.games ? Math.round(HOF.wins / HOF.games * 100) + '%' : '—', null, t('hof_k_games', {n: HOF.games}), '#4FA8FF'));
@@ -2614,7 +2686,7 @@ function renderHof() {
     body.append(rr);
   }
   const tabs = el('div', 'hof-tabs');
-  [['titles', t('hof_tab_titles'), `${18 + HOF.hidden_found}/100`], ['party', t('hof_tab_party'), `${HOF.party_found}/${HOF.party_total}`], ['ach', t('hof_tab_ach'), `${HOF.ach_found}/${HOF.ach_total}`]]
+  [['titles', t('hof_tab_titles'), t('hof_found_n', {n: 18 + HOF.hidden_found})], ['party', t('hof_tab_party'), `${HOF.party_found}/${HOF.party_total}`], ['ach', t('hof_tab_ach'), `${HOF.ach_found}/${HOF.ach_total}`]]
     .forEach(([k, label, n]) => { const b = el('button', k === hofTab ? 'on' : '', label); b.append(el('b', null, n)); b.onclick = () => { hofTab = k; renderHof(); }; tabs.append(b); });
   body.append(tabs);
   const filt = list => {
@@ -2628,7 +2700,7 @@ function renderHof() {
   };
   if (hofTab === 'titles') {
     const items = filt(HOF.hidden);
-    body.append(sec(t('hof_hidden'), `${HOF.hidden_found} / ${HOF.hidden_total}`));
+    body.append(sec(t('hof_hidden'), t('hof_found_n', {n: HOF.hidden_found})));
     const g = el('div', 'hof-grid'); items.forEach(o => g.append(titleCard(o))); body.append(g);
     if (!items.length) body.append(el('div', 'hofempty', t('hof_none')));
     body.append(sec(t('hof_normal'), t('hof_normal_d')));
@@ -2775,12 +2847,12 @@ async function init() {
   try { SET = await api('settings_get'); } catch (e) { SET = null; }
   try { renderDc(); } catch (e) {}
   LANG = (SET && SET.general.language) || 'en';
-  applyI18n(); toggleLog(true); applyDebug();
+  applyI18n(); toggleLog(true); applyDebug(); MO.sync();
   if (window.pywebview) setupWindow(); else window.addEventListener('pywebviewready', setupWindow);
   await loadMoments();
   loadTarot();
   poll();
-  if (SET && (!SET.general.language || !SET.general.player_confirmed)) setTimeout(openWizard, REDUCED ? 0 : 2200);
+  if (SET && (!SET.general.language || !SET.general.player_confirmed)) setTimeout(openWizard, MO.reduced() ? 0 : 2200);
 }
 init();
 </script>

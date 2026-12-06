@@ -303,7 +303,9 @@ Seamstress 是个人自用、非商业的粉丝项目，与 Riot Games、网易�
 Seamstress 附带的第三方素材（由 `tools/gen_credits.py` 从 `assets/manifest.json` 生成）：
 
 - Lorc, Delapouite and contributors：[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)，来源 <https://game-icons.net>（`seamstress/ui/hof_icons.js`）
+- Eric Chadwick / Wayfair LLC (Khronos glTF-Sample-Assets: SheenChair)：[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)，来源 <https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/SheenChair>（`seamstress/ui/assets/tex/felt.png`, `seamstress/ui/assets/tex/grain.png`）
 - Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)：公有领域，来源 <https://www.npmjs.com/package/@cometpisces/tarot-kit-images>（`seamstress/ui/tarot/*.jpg` ×78）
 - 格温插画（应用图标与 logo）：用户提供，作者未知（`assets/Seamstress.icns`, `assets/Seamstress.ico`, `assets/icon-source.jpg`, `assets/icon-1024.png`, `assets/icon-128.png`, `assets/icon-256.png`, `seamstress/ui/logo.png`）
+- LXGW; The Klee Project Authors：[SIL Open Font License 1.1](https://openfontlicense.org/)，来源 <https://github.com/lxgw/LxgwWenKai>（`seamstress/ui/assets/fonts/wenkai-subset.ttf`）
 
 <!-- credits:end -->

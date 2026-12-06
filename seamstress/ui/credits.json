@@ -13,6 +13,18 @@
    ]
   },
   {
+   "author": "Eric Chadwick / Wayfair LLC (Khronos glTF-Sample-Assets: SheenChair)",
+   "license": "CC0-1.0",
+   "license_name": "CC0 1.0",
+   "license_zh": "CC0 1.0",
+   "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "source_url": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/SheenChair",
+   "files": [
+    "seamstress/ui/assets/tex/felt.png",
+    "seamstress/ui/assets/tex/grain.png"
+   ]
+  },
+  {
    "author": "Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)",
    "license": "LicenseRef-PublicDomain",
    "license_name": "public domain",
@@ -115,6 +127,17 @@
     "assets/icon-256.png",
     "assets/icon-source.jpg",
     "seamstress/ui/logo.png"
+   ]
+  },
+  {
+   "author": "LXGW; The Klee Project Authors",
+   "license": "OFL-1.1",
+   "license_name": "SIL Open Font License 1.1",
+   "license_zh": "SIL Open Font License 1.1",
+   "license_url": "https://openfontlicense.org/",
+   "source_url": "https://github.com/lxgw/LxgwWenKai",
+   "files": [
+    "seamstress/ui/assets/fonts/wenkai-subset.ttf"
    ]
   }
  ]

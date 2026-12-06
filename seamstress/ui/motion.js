@@ -2,7 +2,10 @@
 // 纽扣开关、提示布片、删除剪线、换歌剪开再缝上。全部自绘 SVG，不用任何游戏素材。
 // 放在单独文件里，用块作用域，不和 index.html 里的全局名字冲突。
 {
-const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// 档位：只问 MO.level()（index.html 里定义，全应用唯一入口；每次调用重新求值）。full 才播这里的动效。
+const MO = window.MO = window.MO || {};
+if (!MO.level) MO.level = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'lite' : 'full');
+const full = () => MO.level() === 'full';
 const NS = 'http://www.w3.org/2000/svg';
 const sv = (n, a = {}, p) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); if (p) p.append(e); return e; };
 const q = s => document.querySelector(s);
@@ -19,15 +22,74 @@ function loop(t) {
 }
 requestAnimationFrame(loop);
 // 测试用：手动推进时钟
-window.__moAdv = async (ms, step = 16) => { for (let i = 0; i < ms; i += step) { vt += step; for (const an of document.getAnimations()) { an.pause(); an.currentTime = (an.currentTime || 0) + step; } for (const f of [...tasks]) { try { if (f(vt, step) === false) tasks.delete(f); } catch (e) { tasks.delete(f); } } await new Promise(r => setTimeout(r, 0)); } };
+window.__moAdv = async (ms, step = 16) => { for (let i = 0; i < ms; i += step) { vt += step; for (const an of document.getAnimations()) { an.pause(); an.currentTime = (an.currentTime || 0) + step; } for (const f of [...tasks]) { try { if (f(vt, step) === false) tasks.delete(f); } catch (e) { tasks.delete(f); } } for (const an of document.getAnimations()) an.pause(); await new Promise(r => setTimeout(r, 0)); } };
 const run = f => (tasks.add(f), f);
+MO.activeCount = () => tasks.size;          // F.3：空闲时应为 0（gate U0 / 分镜 0.2）
+// cubic-bezier(x1,y1,x2,y2) → k ↦ 进度（与 CSS 同一条曲线；二分求 t）
+const bez = (x1, y1, x2, y2) => k => {
+  if (k <= 0) return 0; if (k >= 1) return 1;
+  let lo = 0, hi = 1, m = .5;
+  for (let i = 0; i < 40; i++) { m = (lo + hi) / 2; const x = 3 * (1 - m) ** 2 * m * x1 + 3 * (1 - m) * m * m * x2 + m ** 3; if (x < k) lo = m; else hi = m; }
+  return 3 * (1 - m) ** 2 * m * y1 + 3 * (1 - m) * m * m * y2 + m ** 3;
+};
 const E = {
   lin: k => k, oc: k => 1 - (1 - k) ** 3, ic: k => k ** 3, ioc: k => k < .5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2,
   ios: k => -(Math.cos(Math.PI * k) - 1) / 2,
+  // 与 :root 的 --ease-* 一一对应（SKILL §2.2；新代码只用这些名字）
+  out: bez(.23, 1, .32, 1), inOut: bez(.77, 0, .175, 1), drawer: bez(.32, .72, 0, 1), emph: bez(.05, .7, .1, 1),
+  exit: bez(.3, 0, .8, .15), sew: bez(.6, .1, .3, 1), pop: bez(.3, 1.5, .5, 1),
 };
+E.spring = E.pop;
+// 时长：读 :root 的 --d-* token（分镜 0.3），JS 里不写字面毫秒。MO.D.fast === 140 等。
+const D_NAMES = ['anticip', 'snip', 'instant', 'fold', 'fast', 'lite', 'base', 'shake', 'cut', 'pop', 'slow', 'roll', 'ring-sm', 'mist',
+  'track', 'cloth', 'enter', 'flight', 'ring', 'seam', 'edge', 'hero', 'tfx-prism', 'tfx-stagger', 'hold', 'toast', 'toast-act'];
+const D = {};
+const readD = () => {
+  const cs = getComputedStyle(document.documentElement);
+  const ms = v => { v = (v || '').trim(); const m = /^var\(--d-([a-z-]+)\)$/.exec(v); if (m) return ms(cs.getPropertyValue('--d-' + m[1]));
+    return v.endsWith('ms') ? parseFloat(v) : v.endsWith('s') ? parseFloat(v) * 1000 : NaN; };
+  for (const n of D_NAMES) D[n.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = ms(cs.getPropertyValue('--d-' + n));
+  D.stagger = ms(cs.getPropertyValue('--stagger')); D.idleAfter = ms(cs.getPropertyValue('--idle-after'));
+};
+readD();
+Object.assign(MO, {E, D, readD, bez});
 const tween = (dur, fn, ease = E.ioc) => new Promise(res => { const t0 = vt; run(t => { const k = Math.min(1, (t - t0) / dur); fn(ease(k), k); if (k >= 1) { res(); return false; } }); });
 const wait = ms => tween(ms, () => {}, E.lin);
 const lerp = (a, b, k) => a + (b - a) * k;
+Object.assign(MO, {tween, wait, run});
+// 雾环（分镜 G.2）：环带径向渐变，半径 1.42×宿主；full 带 4–6 粒上飘薄雾点，lite 只有环且更淡。
+// 用 WAAPI（__moAdv 能逐帧推进），结束即移除节点，不留循环。
+MO.mistRing = (host, o = {}) => new Promise(res => {
+  if (!host || MO.level() === 'off') return res();
+  const lite = o.lite || MO.level() === 'lite';
+  const r = host.getBoundingClientRect(), side = Math.max(r.width, r.height) * 1.42;   // 半径 = 1.42 × 宿主半径
+  const ring = document.createElement('i');
+  ring.className = 'mo-mist';
+  ring.setAttribute('aria-hidden', 'true');
+  ring.style.cssText = `position:absolute;pointer-events:none;left:50%;top:50%;width:${side}px;height:${side}px;margin:${-side / 2}px 0 0 ${-side / 2}px;border-radius:50%;opacity:0;` +
+    'background:radial-gradient(circle closest-side,transparent 0 70%,var(--mist) 70.5%,color-mix(in srgb,var(--lace) 55%,transparent) 76%,color-mix(in srgb,var(--gwen) 16%,transparent) 88%,transparent 100%)';
+  if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+  host.append(ring);
+  const dur = lite ? D.lite : D.mist, peak = lite ? .3 : .55;
+  // 整体 linear，缓动放在每段关键帧上（整体用 ease-out 会让 40% 的峰值提前到 ~5% 的时刻；U1 联系表 F3-mist-full r1 #01）
+  const eo = 'cubic-bezier(.23,1,.32,1)';
+  const kf = lite ? [{opacity: 0, easing: eo}, {opacity: peak, offset: .4, easing: eo}, {opacity: 0}]
+    : [{opacity: 0, transform: 'scale(.96)', easing: eo}, {opacity: peak, offset: .4, transform: 'scale(1)', easing: eo}, {opacity: 0, transform: 'scale(1.04)'}];
+  const anims = [ring.animate(kf, {duration: dur, easing: 'linear', fill: 'forwards'})];
+  const nodes = [ring];
+  if (!lite) {
+    const n = 4 + Math.round(Math.random() * 2);
+    for (let i = 0; i < n; i++) {
+      const m = document.createElement('i'), a = (i / n) * Math.PI * 2 + .4, rr = side * .36;
+      m.setAttribute('aria-hidden', 'true');
+      m.style.cssText = `position:absolute;pointer-events:none;left:calc(50% + ${Math.cos(a) * rr}px);top:calc(50% + ${Math.sin(a) * rr}px);width:3px;height:3px;margin:-1.5px;border-radius:50%;background:var(--mist);opacity:0`;
+      host.append(m); nodes.push(m);
+      anims.push(m.animate([{opacity: 0, transform: 'translateY(0)', easing: eo}, {opacity: .7, offset: .35, easing: eo}, {opacity: 0, transform: `translateY(${-4 - (i % 3) * 2}px)`}],
+        {duration: dur, delay: i * D.stagger * .5, easing: 'linear', fill: 'forwards'}));
+    }
+  }
+  Promise.all(anims.map(a => a.finished.catch(() => {}))).then(() => { nodes.forEach(n => n.remove()); res(); });
+});
 
 // ---------- 渐变、图案 ----------
 const defs = sv('svg', {width: 0, height: 0, style: 'position:absolute', 'aria-hidden': 'true'});
@@ -259,9 +321,13 @@ function setupProgress() {
     idx = -1; cur = null; lastX = 8;
   };
   const read = () => { const w = parseFloat(q('#sync-p').style.width); return isFinite(w) ? w : 0; };
-  run((t, dt) => {
+  // 只在同步条显示时订阅时钟（空闲 MO.activeCount() === 0，分镜 0.2）
+  let live = false;
+  const wake = () => { if (live || !box.classList.contains('on')) return; live = true; run(tick); };
+  new MutationObserver(wake).observe(box, {attributes: true, attributeFilter: ['class']});
+  const tick = (t, dt) => {
     on = box.classList.contains('on');
-    if (!on) { wasOn = false; return; }
+    if (!on) { wasOn = false; live = false; return false; }
     if (!wasOn || bar.clientWidth !== W) { build(); shown = wasOn ? shown : 0; vel = 0; wasOn = true;
       // 宽度变了就把已缝好的针脚直接补上
       const x = 8 + (W - 16) * shown / 100; for (let j = 0; 8 + j * per < x; j++) { const a0 = 8 + j * per; cur = sv('line', {x1: a0, y1: sy, x2: Math.min(a0 + dash, x), y2: sy, stroke: 'var(--dc,#3DDC97)', 'stroke-width': 2, 'stroke-linecap': 'round'}, sts); idx = j; } }
@@ -282,7 +348,8 @@ function setupProgress() {
     nd.g.setAttribute('transform', `translate(${sx} ${tipY}) rotate(${ang})`);
     const r = ang * Math.PI / 180, ex = sx - Math.cos(r) * nd.eye, ey = tipY - Math.sin(r) * nd.eye;
     th.setAttribute('d', `M${lastX} ${sy} Q${(lastX + ex) / 2} ${Math.min(sy, ey) - 4} ${ex} ${ey}`);
-  });
+  };
+  wake();
 }
 
 // ---------- 5 开关：滚动的纽扣 ----------
@@ -309,8 +376,9 @@ function buttonSwitch(get, set) {
   const cross = k => { const a = Math.min(1, k * 2), b = Math.max(0, k * 2 - 1);
     x1.setAttribute('x2', -2.5 + 5 * a); x1.setAttribute('y2', -2.5 + 5 * a); x2.setAttribute('x2', 2.5 - 5 * b); x2.setAttribute('y2', -2.5 + 5 * b); };
   cross(inp.checked ? 1 : 0);
+  let live = false;
   const upd = (t, dt) => {
-    if (!l.isConnected && t > 0) return false;
+    if (!l.isConnected && t > 0) { live = false; return false; }
     const a = (tg - x) * 0.00042 - v * 0.036; v += a * dt; x += v * dt;
     if (Math.abs(tg - x) < .02 && Math.abs(v) < .0005) { x = tg; v = 0; }
     const k = (x - L) / (R - L);
@@ -318,18 +386,18 @@ function buttonSwitch(get, set) {
     rot.setAttribute('transform', `rotate(${(x - L) / 10 * 57.3})`);
     seam.setAttribute('x2', Math.max(L, x - 8)); seam.setAttribute('opacity', Math.min(1, k * 3));
     trOn.setAttribute('opacity', k);
+    if (x === tg && v === 0 && sq === 1) { live = false; return false; }   // 停稳就退订（空闲零订阅）
   };
+  const wake = () => { if (!live) { live = true; run(upd); } };
   upd(0, 0);
-  // 等它挂到页面上再开始跑
-  requestAnimationFrame(() => run(upd));
   inp.onchange = async () => {
-    set(inp.checked); const my = ++gen;
-    if (RM) { tg = x = inp.checked ? R : L; cross(inp.checked ? 1 : 0); return; }
+    set(inp.checked); const my = ++gen; wake();
+    if (!full()) { tg = x = inp.checked ? R : L; cross(inp.checked ? 1 : 0); return; }
     if (inp.checked) {
       cross(0); tg = R;
       await wait(240); if (my !== gen) return;
       await tween(260, k => cross(k), E.oc); if (my !== gen) return;
-      await tween(240, k => sq = 1 - .07 * Math.sin(Math.PI * k), E.ios);
+      await tween(240, k => { sq = 1 - .07 * Math.sin(Math.PI * k); wake(); }, E.ios); sq = 1;
     } else {
       await tween(140, k => cross(1 - k), E.ic); if (my !== gen) return;
       tg = L;
@@ -449,7 +517,7 @@ function setupSongCut() {
     const now = v.textContent;
     if (now === prev) return;
     const old = prev; prev = now;
-    if (RM || busy || !old || old === '—' || !now || now === '—') return;
+    if (!full() || busy || !old || old === '—' || !now || now === '—') return;
     busy = true;
     const nr = np.getBoundingClientRect(), vr = v.getBoundingClientRect();
     const o = document.createElement('div'); o.className = 'mo-old';
@@ -473,22 +541,25 @@ function setupSongCut() {
 }
 
 // ---------- 接到软件上 ----------
-if (!RM) {
+// 钩子一律挂上，每次触发时再问 MO.level()（设置页改档位后立即生效，不用重启）
+{
   document.addEventListener('pointerdown', e => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || !full()) return;
     const b = e.target.closest('.btn');
     if (b && !b.disabled) press(b, e);
   }, true);
   document.addEventListener('pointerover', e => {
     const b = e.target.closest('.btn.fill');
-    if (b && !b.disabled && !(e.relatedTarget && b.contains(e.relatedTarget)) && getComputedStyle(b).opacity > .5) hoverIn(b);
+    if (b && full() && !b.disabled && !(e.relatedTarget && b.contains(e.relatedTarget)) && getComputedStyle(b).opacity > .5) hoverIn(b);
   });
   document.addEventListener('pointerout', e => {
     const b = e.target.closest('.btn.fill');
     if (b && !(e.relatedTarget && b.contains(e.relatedTarget))) hoverOut(b);
   });
-  window.stitch = stitchCard;
-  window.toast = clothToast;
+  // 换成裁缝版；不是 full 档时退回 index.html 里的原函数（简化 / 关闭）
+  const orig = {stitch: window.stitch, toast: window.toast};
+  window.stitch = c => full() ? stitchCard(c) : orig.stitch && orig.stitch(c);
+  window.toast = (m, e) => full() ? clothToast(m, e) : orig.toast(m, e);
   window.swCtl = buttonSwitch;
   // 原来按钮上方飞过的小剪刀只留给“停止”；其他按钮已经有扎针了
   const origSnipAt = window.snipAt;
@@ -496,12 +567,12 @@ if (!RM) {
   // 删歌单 / 删选中的歌：先确认，再剪线，再真的删
   window.delPl = async p => {
     if (!confirm(t('confirm_delete', {x: p.name}))) return;
-    await cutRow(document.querySelector(`#pl-list .row[data-pid="${CSS.escape(p.id)}"]`));
+    if (full()) await cutRow(document.querySelector(`#pl-list .row[data-pid="${CSS.escape(p.id)}"]`));
     await api('pl_delete', {id: p.id}); await loadLib(); renderDrawer(); loadMoments();
   };
   window.removeSel = async () => {
     if (!confirm(t('confirm_remove_n', {n: sel.size}))) return;
-    await cutRows([...sel].map(id => document.querySelector(`#lib-list .row[data-sid="${CSS.escape(id)}"]`)));
+    if (full()) await cutRows([...sel].map(id => document.querySelector(`#lib-list .row[data-sid="${CSS.escape(id)}"]`)));
     await api('lib_remove_song', {ids: [...sel]}); sel.clear(); await loadLib(); renderDrawer(); loadMoments();
   };
   setupProgress();

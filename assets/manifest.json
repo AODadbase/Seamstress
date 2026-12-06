@@ -939,6 +939,46 @@
    "modified": false,
    "c2pa": false,
    "notes": "provenance note for the tarot scans"
+  },
+  {
+   "file": "seamstress/ui/assets/tex/grain.png",
+   "source_url": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/SheenChair",
+   "author": "Eric Chadwick / Wayfair LLC (Khronos glTF-Sample-Assets: SheenChair)",
+   "license": "CC0-1.0",
+   "modified": true,
+   "c2pa": false,
+   "notes": "from chair_fabric_albedo.png: grayscale, autocontrast, mean 128, 512->256 seamless tile, 16 levels; tinted only by tokens via SVG mask (badge cloth core); U1",
+   "sha256": "74fd1c37d274363b1e52754b9949117b9c27ac2221edbc00db36fe1f1c47dc68"
+  },
+  {
+   "file": "seamstress/ui/assets/tex/felt.png",
+   "source_url": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/SheenChair",
+   "author": "Eric Chadwick / Wayfair LLC (Khronos glTF-Sample-Assets: SheenChair)",
+   "license": "CC0-1.0",
+   "modified": true,
+   "c2pa": false,
+   "notes": "from chair_fabric_normal.png: lit top-left into a relief map, blur 2.2, 1024->256 seamless tile, 16 levels; tinted only by tokens via SVG mask; U1",
+   "sha256": "fb90281ef18edff9ac535944cc0aa7fd4a3aa89e1269eba6a9f1133f8ecb7d39"
+  },
+  {
+   "file": "seamstress/ui/assets/fonts/wenkai-subset.ttf",
+   "source_url": "https://github.com/lxgw/LxgwWenKai",
+   "author": "LXGW; The Klee Project Authors",
+   "license": "OFL-1.1",
+   "modified": true,
+   "c2pa": false,
+   "notes": "subset of LXGW WenKai v1.530 by tools/subset_font.py; renamed 'Seamstress Chalk' (OFL Reserved Font Names: 霞鹜 / 霞鶩 / 落霞孤鹜 / 落霞孤鶩 / LXGW); OFL text shipped as seamstress/ui/assets/licenses/OFL-1.1.txt",
+   "sha256": "32c842191f12339ac5e6d9bb775236b41fc7be5285b49fce2a4e087d890f1bd8"
+  },
+  {
+   "file": "seamstress/ui/assets/fonts/wenkai-subset.chars.txt",
+   "source_url": "",
+   "author": "Seamstress",
+   "license": "LicenseRef-Seamstress-Original",
+   "modified": false,
+   "c2pa": false,
+   "notes": "character list of wenkai-subset.ttf, written by tools/subset_font.py (read by radar.py)",
+   "sha256": "d47dcbf916430ddaa000276cda6854b2d7a3c7cd5076d1b88b0f22b55ba9c811"
   }
  ]
 }
