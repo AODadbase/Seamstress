@@ -60,7 +60,7 @@ RADAR_STYLE = {
     "font_title": 15, "font_note": 10.5,
     "tok": {"bg": "--bg", "panel": "--surface-3", "bg_deep": "--bg-deep", "text": "--text", "muted": "--muted",
             "gold": "--gold", "gold_hi": "--gold-hi", "gwen": "--gwen", "gwen_lo": "--gwen-lo",
-            "threads": ("--gwen", "--silver", "--thread-3", "--thread-4", "--thread-5")},
+            "threads": ("--thread-me", "--thread-2", "--thread-3", "--thread-4", "--thread-5")},
 }
 OUT_SCALE = 2                   # 输出像素 = 逻辑像素 × 2
 DRAW_SCALE = 3                  # 绘制像素 = 逻辑像素 × 3（E.8b 的 3× 超采样；相对 2× 输出是 1.5×）

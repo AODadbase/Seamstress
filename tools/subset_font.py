@@ -51,22 +51,33 @@ def radar_phrases() -> list[str]:
     return out
 
 
-def ui_phrases() -> list[str]:
-    """i18n.js 里 chalk_* 键（"粉笔批注"角色）的 zh / en 文案（去掉 {占位}）。没有 node 时返回空。"""
+LANGS = ("zh", "en", "es", "ja", "ko")   # i18n.js 的 5 种语言；--check 要求 i18n.js 里正好是这些（Tester U1 重要 1）
+
+
+def i18n_chalk() -> dict[str, list[str]]:
+    """i18n.js 里每种语言的 chalk_* 键（"粉笔批注"角色）文案（去掉 {占位}）。需要 node（--check 没有 node 时直接报错，不再静默通过）。"""
     import json
     import re
     import shutil
     import subprocess
     node = shutil.which("node")
     if not node:
-        return []
+        raise RuntimeError("需要 node 读取 i18n.js")
     js = os.path.join(ROOT, "seamstress", "ui", "i18n.js")
     prog = ("const fs=require('fs'),vm=require('vm');const c={};vm.createContext(c);"
-            "vm.runInContext(fs.readFileSync(process.argv[1],'utf8')+';globalThis.o=[\"zh\",\"en\"].flatMap(l=>"
-            "Object.entries(I18N[l]).filter(([k])=>k.startsWith(\"chalk_\")).map(([k,v])=>v))',c);"
+            "vm.runInContext(fs.readFileSync(process.argv[1],'utf8')+';globalThis.o=Object.fromEntries(Object.keys(I18N).map(l=>[l,"
+            "Object.entries(I18N[l]).filter(([k])=>k.startsWith(\"chalk_\")).map(([k,v])=>v)]))',c);"
             "process.stdout.write(JSON.stringify(c.o))")
-    vals = json.loads(subprocess.run([node, "-e", prog, js], capture_output=True, text=True, check=True).stdout)
-    return [re.sub(r"\{[a-z]+\}", "", v) for v in vals]
+    out = json.loads(subprocess.run([node, "-e", prog, js], capture_output=True, text=True, check=True).stdout)
+    return {lang: [re.sub(r"\{[a-z]+\}", "", v) for v in vals] for lang, vals in out.items()}
+
+
+def ui_phrases() -> list[str]:
+    """全部语言的 chalk_* 文案（r1 只收 zh / en，es / ja / ko 的字会回退到 --sans，一行两种字体）。"""
+    try:
+        return [v for vals in i18n_chalk().values() for v in vals]
+    except RuntimeError:
+        return []
 
 
 def charset() -> str:
@@ -133,10 +144,22 @@ def check() -> list[str]:
         errs.append("家族名不是 " + FAMILY)
     with open(CHARS, encoding="utf-8") as f:
         listed = set(f.read()) - {"\n", "\r"}
+    cmap = font.getBestCmap()
+    try:
+        chalk = i18n_chalk()
+    except RuntimeError as e:
+        return errs + [str(e)]
+    if tuple(sorted(chalk)) != tuple(sorted(LANGS)):
+        errs.append(f"i18n.js 的语言 {sorted(chalk)} ≠ {sorted(LANGS)}")
+    # 逐语言（= 逐文字系统：汉字、拉丁扩展、假名、谚文）核对：每个用到的字都要在字符表里，并且字体里真有这个字形
+    for lang, vals in sorted(chalk.items()):
+        used = set("".join(vals)) - {"\n", "\r", "\t", " "}
+        miss = sorted(c for c in used if c not in listed or ord(c) not in cmap)
+        if miss:
+            errs.append(f"{lang} 的 chalk_* 缺字：" + "".join(miss))
     need = set(charset())
     if need - listed:
         errs.append("字符表缺：" + "".join(sorted(need - listed)))
-    cmap = font.getBestCmap()
     absent = sorted(c for c in listed if ord(c) not in cmap and not c.isspace())
     if absent:
         errs.append("字体里没有这些字：" + "".join(absent))

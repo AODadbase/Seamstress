@@ -248,12 +248,15 @@ def test_style_table_is_single_source():
     root = root.replace(" ", "")
     for key, tok in S["tok"].items():                                       # U1：每个颜色 = 唯一 :root 里那个 token 的值
         for hexv, name in zip(*((S[key], tok) if isinstance(tok, tuple) else ((S[key],), (tok,)))):
-            m = re.search(re.escape(name) + r":(#[0-9A-Fa-f]{6})\b", root) or re.search(re.escape(name) + r":var\((--[a-z0-9-]+)\)", root)
-            assert m, name
-            v = m.group(1)
-            if v.startswith("--"):
-                v = re.search(re.escape(v) + r":(#[0-9A-Fa-f]{6})\b", root).group(1)
-            assert v.upper() == hexv.upper(), (key, name, v, hexv)
+            v, seen = name, []                                              # 递归解析 var()（gate U1 Planner 条件 1e）
+            while v.startswith("--"):
+                assert v not in seen and len(seen) < 8, ("var() 循环", seen)
+                seen.append(v)
+                m = re.search(r"(?:^|[;{\s])" + re.escape(v) + r":(#[0-9A-Fa-f]{6}\b|var\((--[a-z0-9-]+)\))", root)
+                assert m, v
+                v = m.group(2) or m.group(1)
+            assert v.upper() == hexv.upper(), (key, name, seen, v, hexv)
+    assert S["tok"]["threads"] == ("--thread-me", "--thread-2", "--thread-3", "--thread-4", "--thread-5")
     assert S["bg"] == "#0D1430" and S["muted"] == "#9AA6CC" and S["gold"] == "#E8C77A"
 
 

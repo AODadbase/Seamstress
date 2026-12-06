@@ -924,13 +924,13 @@ const I18N_U1 = {
        motion_level_d: 'システムの「視差効果を減らす」がオンのとき、フルは自動で控えめになります。オフはここでだけ設定できます。',
        hof_found_n: '{n} 個発見',
        badge_st_unlocked: '解除済み', badge_st_locked: '未解除', badge_st_sealed: '封印中', badge_st_hidden: '発見した隠し実績', badge_st_new: '新着',
-       chalk_sealed: '封印中 · あと {n} 個解除', chalk_hidden_tag: '?',
+       chalk_sealed: '封印中 · あと {n} 個解除', chalk_hidden_tag: '隠',
        coin_balance: 'SSコイン残高', coin_name: 'SSコイン'},
   ko: {motion_level: '애니메이션', motion_full: '전체', motion_lite: '줄임', motion_off: '끔',
        motion_level_d: '시스템의 ‘동작 줄이기’가 켜져 있으면 전체가 자동으로 줄임이 됩니다. 끔은 여기서만 설정합니다.',
        hof_found_n: '{n}개 발견',
        badge_st_unlocked: '해제됨', badge_st_locked: '잠김', badge_st_sealed: '봉인됨', badge_st_hidden: '찾은 숨겨진 업적', badge_st_new: '새 항목',
-       chalk_sealed: '봉인됨 · {n}개 더 해제', chalk_hidden_tag: '?',
+       chalk_sealed: '봉인됨 · {n}개 더 해제', chalk_hidden_tag: '숨김',
        coin_balance: 'SS 코인 잔액', coin_name: 'SS 코인'},
 };
 for (const k in I18N_U1) Object.assign(I18N[k], I18N_U1[k]);
