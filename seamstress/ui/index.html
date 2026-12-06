@@ -1140,10 +1140,15 @@ const COLOR = {lobby:'#E8C77A', matchmaking:'#2FE0D0', champ_select:'#5B9DFF', r
 const GCOLOR = {client:'#9DB8FF', rift:'#9FE6C8', fight:'#FFB3CF', result:'#FFE3A3'};
 const ERR_KEYS = ['bad_link', 'not_custom'];
 
+// A.4 v4 外壳 {ok:false, error, extra}：抛出的错误带 code / extra（gate U1 条件 6）。message 与以前完全一样，现有调用方（toast(e.message)、
+// e.message === 'sync_busy'、PRESET_ERR[e.message]）行为不变；新代码读 e.code / e.extra（例如 insufficient 的 need / loan_room）。
+class ApiError extends Error {
+  constructor(code, extra, message) { super(message); this.name = 'ApiError'; this.code = code; this.extra = extra || {}; }
+}
 async function api(name, args={}) {
   const r = await fetch('/api/' + name, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(args)});
   const j = await r.json();
-  if (!j.ok) throw new Error(ERR_KEYS.includes(j.error) ? t(j.error) : (j.error || 'error'));
+  if (!j.ok) { const code = j.error || 'error'; throw new ApiError(code, j.extra, ERR_KEYS.includes(code) ? t(code) : code); }
   return j.data;
 }
 // ================= 裁缝主题动画 =================
