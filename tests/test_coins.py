@@ -314,7 +314,7 @@ def test_meta_view_and_fame_total(tmp_path):
         c.buy_title("hf_pin", 300)
     assert e.value.code == "owned"
     m = c.meta_view()
-    assert m == {"balance": 900, "peak": 1200, "loan": {"loans": 0, "clean": 0, "max_hits": 0, "capped": 0, "comeback": 0},
+    assert m == {"balance": 900, "peak": 1200, "peak_earned": 0, "loan": {"loans": 0, "clean": 0, "max_hits": 0, "capped": 0, "comeback": 0},
                  "fame_bought": 1, "fame_won": 0, "fame_hold_days": 0, "music_sec": 0,      # P4a：META 用的字段
                  "tarot_days": 0, "tarot_run": 0, "launch_run": 0,
                  "music_today_sec": 0, "tarot_fated": 0, "tarot_midnight": 0, "rags": 0}    # P4b：手写隐藏的 META

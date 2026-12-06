@@ -82,7 +82,7 @@ def test_coins_and_loan_repay_shapes(tmp_path):
     assert r["ok"] is True and set(r) == {"ok", "data"}
     keys_like(r["data"], fx("coins.normal")["data"])
     keys_like(r["data"], fx("coins.new_user")["data"])
-    assert r["data"]["log"][-1]["kind"] == "start" and r["data"]["balance"] == 1212     # 1200 + 10 + coin_peak_1000（META）
+    assert r["data"]["log"][-1]["kind"] == "start" and r["data"]["balance"] == 1210     # 1200 + 10（开张礼不算"赚到"，gate P4d）
     # loan_repay：没欠款 / 金额不对 / 余额不够 / 部分 / 全部（省略 amount）
     assert call(hub, "loan_repay") == fx("loan_repay.nothing_owed")
     put_debt(hub, 100)
@@ -90,7 +90,7 @@ def test_coins_and_loan_repay_shapes(tmp_path):
     assert call(hub, "loan_repay", {"amount": "10"}) == fx("loan_repay.bad_amount")
     part = call(hub, "loan_repay", {"amount": 30})
     keys_like(part["data"], fx("loan_repay.partial")["data"])
-    assert part["data"]["loan"]["debt"] == 70 and part["data"]["balance"] == 1182
+    assert part["data"]["loan"]["debt"] == 70 and part["data"]["balance"] == 1180
     bal = hub.coins.data["balance"]
     hub.coins.data["balance"] = 5
     bad = call(hub, "loan_repay", {"amount": 50})
@@ -98,7 +98,7 @@ def test_coins_and_loan_repay_shapes(tmp_path):
     hub.coins.data["balance"] = bal
     full = call(hub, "loan_repay")
     keys_like(full["data"], fx("loan_repay.full")["data"])
-    assert full["data"]["loan"]["debt"] == 0 and hub.coins.data["balance"] == 1112
+    assert full["data"]["loan"]["debt"] == 0 and hub.coins.data["balance"] == 1110
     assert call(hub, "nope") == {"ok": False, "error": "unknown"}
 
 
@@ -111,8 +111,8 @@ def test_state_coin_fields(tmp_path):
     seq = s0["coin_seq"]
     hub.start()
     s = hub.state_view(seq)
-    assert s["coins"] == 1212 and s["debt"] == 0 and s["coin_seq"] > seq
-    assert [e["kind"] for e in s["coin_events"]] == ["start", "launch", "unlock"]                # unlock = coin_peak_1000
+    assert s["coins"] == 1210 and s["debt"] == 0 and s["coin_seq"] > seq
+    assert [e["kind"] for e in s["coin_events"]] == ["start", "launch"]                # 开张礼不触发 coin_peak_1000（gate P4d）
     assert all(set(e) == set(want["coin_events"][0]) for e in s["coin_events"])
     assert hub.state_view(s["coin_seq"])["coin_events"] == [] and hub.state_view("x")["coin_events"] == []
 
@@ -156,11 +156,11 @@ def test_app_api_branches(tmp_path):
     hub.start()
     a = _stub_app(hub)
     st = envelope(a.api, "state", {"cseq": 0})["data"]
-    assert {"coins", "debt", "coin_seq", "coin_events"} <= set(st) and st["coins"] == 1212
-    assert envelope(a.api, "coins", {})["data"]["balance"] == 1212
+    assert {"coins", "debt", "coin_seq", "coin_events"} <= set(st) and st["coins"] == 1210
+    assert envelope(a.api, "coins", {})["data"]["balance"] == 1210
     assert envelope(a.api, "loan_repay", {}) == {"ok": False, "error": "nothing_owed"}
     t = envelope(a.api, "tarot_deal", {"scenes": ["victory", "defeat", "nope"]})["data"]
-    assert t["changed"] == 2 and hub.coins.data["balance"] == 1217
+    assert t["changed"] == 2 and hub.coins.data["balance"] == 1215
     assert hub.coins.data["streaks"]["tarot_cards"] == {hub.coins.data["day"]: [3]}      # 只记大阿卡纳
     assert envelope(a.api, "tarot_deal", {"scenes": ["victory"]})["data"]["changed"] == 0
     assert hub.coins.data["today"]["tarot"] == 5
@@ -170,10 +170,11 @@ def test_app_api_branches(tmp_path):
 def test_start_fresh_install_welcome_1200(tmp_path):
     hub, clk = mk(tmp_path)
     assert hub.start() == 1210
-    assert kinds(hub) == ["start", "launch", "unlock"] and hub.coins.data["welcome"] == "start"
-    assert hub.coins.data["log"][-1]["amount"] == 2 and "coin_peak_1000" in hub.hof._me()["ach"]   # META 发币（条件 4）
+    assert kinds(hub) == ["start", "launch"] and hub.coins.data["welcome"] == "start"
+    assert hub.coins.data["gift"] == 1200 and hub.coins.data["peak_earned"] == 10
+    assert "coin_peak_1000" not in ((hub.hof._me() or {}).get("ach") or {})           # gate P4d 条件 2：开张礼不算"赚到"
     again = reopen(tmp_path, clk)                         # 已领过：同一天重启什么都不发
-    assert again.start() == 0 and again.coins.data["balance"] == 1212 and kinds(again) == kinds(hub)
+    assert again.start() == 0 and again.coins.data["balance"] == 1210 and kinds(again) == kinds(hub)
 
 
 def test_start_upgrade_veteran_gift_without_per_unlock_coins(tmp_path):
@@ -378,5 +379,5 @@ def test_meta_unlock_pays_and_reruns(tmp_path, monkeypatch):
     hub.coins.music_tick(60)                              # 落盘 = 该跑 META
     hub.settle()
     rows = [e for e in hub.coins.data["log"][n0:] if e["kind"] == "unlock"]
-    assert len(rows) >= 3 and all(r["zh"].startswith("本局解锁 1 个") for r in rows[:3])
+    assert len(rows) >= 3 and all(r["zh"].startswith("解锁 1 个") and "本局" not in r["zh"] for r in rows[:3])   # META 行不写"本局"
     assert len(calls) <= 3 + 3                            # 每次 settle 最多 3 轮

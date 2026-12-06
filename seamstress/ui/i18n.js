@@ -655,6 +655,14 @@ const I18N_132 = {
 I18N_132.es = I18N_132.ja = I18N_132.ko = I18N_132.en;
 for (const k in I18N_132) Object.assign(I18N[k], I18N_132[k]);
 
+// 2.0.2 三档稀有度（Amendment 7 / gate P4d：旧针织成就窗口的 rarityName('silver'|'gold'|'prism')）
+const I18N_202R = {
+  zh: {rar_silver: '白银', rar_gold: '黄金', rar_prism: '棱彩'},
+  en: {rar_silver: 'Silver', rar_gold: 'Gold', rar_prism: 'Prismatic'},
+};
+I18N_202R.es = I18N_202R.ja = I18N_202R.ko = I18N_202R.en;
+for (const k in I18N_202R) Object.assign(I18N[k], I18N_202R[k]);
+
 const I18N_133 = {
   zh: {hof_view: '查看对局', hof_back: '返回名人堂', hof_kind_hidden: '隐藏称号', hof_kind_party: '组队称号', hof_kind_ach: '累计成就',
     hof_k_times: '累计触发', hof_k_first: '首次触发', hof_k_unlocked: '解锁日期', hof_k_progress: '目标 {n}',

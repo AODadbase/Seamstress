@@ -597,12 +597,12 @@ header{gap:16px}
 .hb .n{margin-left:auto;font-size:12px;color:#E8C77A;font-variant-numeric:tabular-nums}
 .hof-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(258px,1fr));gap:14px}
 .hof-grid.wide{grid-template-columns:repeat(auto-fill,minmax(360px,1fr))}
-.r-legendary{--r1:#FF9F43;--r2:#FFD27A}.r-epic{--r1:#B26BFF;--r2:#E3B3FF}.r-rare{--r1:#4FA8FF;--r2:#9AD6FF}
+.r-prism{--r1:#FF9F43;--r2:#FFD27A}.r-gold{--r1:#B26BFF;--r2:#E3B3FF}.r-silver{--r1:#4FA8FF;--r2:#9AD6FF}
 .tc{position:relative;border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:10px;overflow:hidden;transition:transform .2s,box-shadow .2s;
   background:linear-gradient(165deg,color-mix(in srgb,var(--r1) 16%,#121a40),#0E1534 60%);border:1px solid color-mix(in srgb,var(--r1) 45%,transparent)}
 .tc::before{content:"";position:absolute;inset:0 0 auto 0;height:3px;background:linear-gradient(90deg,var(--r1),var(--r2),var(--r1))}
 .tc:hover{transform:translateY(-3px);box-shadow:0 14px 34px color-mix(in srgb,var(--r1) 30%,transparent)}
-.tc.r-legendary::after{content:"";position:absolute;inset:-1px;border-radius:16px;pointer-events:none;padding:1px;
+.tc.r-prism::after{content:"";position:absolute;inset:-1px;border-radius:16px;pointer-events:none;padding:1px;
   background:conic-gradient(from var(--ang),transparent 70%,#FFD27A 85%,transparent);animation:hofspin 4s linear infinite;
   -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
 .tc .hd2{display:flex;align-items:center;gap:12px}
@@ -2508,17 +2508,17 @@ function achCard(o) {
     tx.append(b, el('small', null, t('hof_hint_ach', {c: zhL() ? o.catzh : o.caten}))); c.append(tx);
     return c;
   }
-  const c = el('div', 'ac r-' + (o.rarity || 'rare') + (o.unlocked ? ' got' : ''));
+  const c = el('div', 'ac r-' + (o.rarity || 'silver') + (o.unlocked ? ' got' : ''));
   const rg = el('div', 'ring'); rg.append(ring(o.count / o.need, null, 62, 27));
   const inn = el('div', 'in'); inn.append(gi(o.id));
   if (o.cid > 0) { const im = el('img'); im.src = CHAMP_ICON(o.cid); im.onload = () => { inn.textContent = ''; inn.append(im); }; }
   rg.append(inn); c.append(rg);
-  const nb = el('b', null, hofName(o)); nb.append(el('span', 'pill', rarityName(o.rarity || 'rare')));
+  const nb = el('b', null, hofName(o)); nb.append(el('span', 'pill', rarityName(o.rarity || 'silver')));
   const tx = el('div', 'tx'); tx.append(nb, el('small', null, hofDesc(o)));
   const num = el('div', 'num', Math.round(o.count).toLocaleString()); num.append(el('em', null, ' / ' + o.need.toLocaleString() + (o.unlocked ? '  ✓' : '')));
   tx.append(num); if (o.unlocked) tx.append(el('div', 'when', t('hof_unlocked2', {d: hofDate(o.t)})));
   c.append(tx);
-  if (o.unlocked && o.first) { c.classList.add('click'); c.onclick = () => openHofDetail({...o, kind: 'ach', rarity: o.rarity || 'epic'}); }
+  if (o.unlocked && o.first) { c.classList.add('click'); c.onclick = () => openHofDetail({...o, kind: 'ach', rarity: o.rarity || 'gold'}); }
   return c;
 }
 function renderHof() {
@@ -2537,7 +2537,7 @@ function renderHof() {
   if (HOF.recent.length) {
     body.append(sec(t('hof_recent')));
     const rr = el('div', 'hof-recent');
-    HOF.recent.forEach(o => { const c = el('div', 'hrc r-' + (o.rarity || 'epic')); const f = o.first.members ? o.first.members[0] : o.first;
+    HOF.recent.forEach(o => { const c = el('div', 'hrc r-' + (o.rarity || 'gold')); const f = o.first.members ? o.first.members[0] : o.first;
       const ib = el('div', 'ib'); ib.append(gi(o.id)); c.append(ib);
       const tx = el('div', 'tx'); tx.append(el('b', null, hofName(o)),
         el('span', null, `${o.first.members ? o.first.members.map(m => m.name).join(' · ') : (o.owner || f.name) + ' · ' + f.champion}`),
@@ -2552,10 +2552,10 @@ function renderHof() {
   body.append(tabs);
   const filt = list => {
     const f = el('div', 'hof-filter');
-    [['all', t('hof_f_all')], ['got', t('hof_f_got')], ['lock', t('hof_f_lock')], [null], ['legendary', rarityName('legendary')], ['epic', rarityName('epic')], ['rare', rarityName('rare')]]
+    [['all', t('hof_f_all')], ['got', t('hof_f_got')], ['lock', t('hof_f_lock')], [null], ['prism', rarityName('prism')], ['gold', rarityName('gold')], ['silver', rarityName('silver')]]
       .forEach(([k, label]) => { if (!k) { f.append(el('span', 'sp')); return; } const b = el('button', hofFilter === k ? 'on' : '', label); b.onclick = () => { hofFilter = k; renderHof(); }; f.append(b); });
     body.append(f);
-    const order = {legendary: 0, epic: 1, rare: 2};
+    const order = {prism: 0, gold: 1, silver: 2};
     return list.filter(o => hofFilter === 'all' || (hofFilter === 'got' ? o.unlocked : hofFilter === 'lock' ? !o.unlocked : o.rarity === hofFilter))
                .sort((a, b) => b.unlocked - a.unlocked || order[a.rarity] - order[b.rarity]);
   };
@@ -2624,7 +2624,7 @@ function renderHofDetail(body) {
   const {o, game} = hofDetail;
   const top = el('div', 'hd-top'); const back = el('button', 'btn ghost', '‹ ' + t('hof_back')); back.onclick = closeHofDetail; top.append(back); body.append(top);
   // 称号大卡
-  const hero = el('div', 'hd-hero r-' + (o.rarity || 'epic'));
+  const hero = el('div', 'hd-hero r-' + (o.rarity || 'gold'));
   const bd = el('div', 'hbadge xl'); bd.append(gi(o.id)); hero.append(bd);
   const mid = el('div', 'mid'); const kind = {hidden: t('hof_kind_hidden'), party: t('hof_kind_party'), ach: t('hof_kind_ach')}[o.kind] || '';
   const tags = el('div', 'tags'); tags.append(el('span', 'pill', o.kind === 'ach' ? kind : rarityName(o.rarity)));

@@ -289,7 +289,7 @@ def fr(*duos):
     return {"friends": {f"p{i}": d for i, d in enumerate(duos)}, "wr_me": 0.5}
 
 
-COINS = {"peak": 1000, "music_sec": 36000, "tarot_days": 7, "tarot_run": 7, "launch_run": 7, "fame_bought": 1, "fame_won": 1,
+COINS = {"peak": 1000, "peak_earned": 1000, "music_sec": 36000, "tarot_days": 7, "tarot_run": 7, "launch_run": 7, "fame_bought": 1, "fame_won": 1,
          "fame_hold_days": 7, "loan": {"loans": 1, "clean": 1, "max_hits": 1, "capped": 1, "comeback": 1}}
 ROLES = {f"role_{p}": 20 for p in POS}
 
@@ -356,7 +356,7 @@ def test_meta_reads_real_coins_meta_view(tmp_path):
     c.welcome()
     c.launch()
     m = A.meta({}, {"coins": c.meta_view()})
-    assert m["coin_peak"] == 1210 and m["app_launch_run"] == 1 and m["fame_owned"] == 0 and m["loan_comeback"] == 0
+    assert m["coin_peak"] == 10 and m["app_launch_run"] == 1 and m["fame_owned"] == 0 and m["loan_comeback"] == 0
 
 
 def test_loan_comeback_stat_counted_by_coins(tmp_path):

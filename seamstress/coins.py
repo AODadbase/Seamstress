@@ -178,7 +178,7 @@ def loan_settle(pending: int, back: int, net: int, void: bool = False) -> dict:
 # ---------------------------------------------------------------- 显示行（E.6 Amendment 7 / gate P2 第 2 条）
 
 _ROW_KEYS = ("t", "kind", "amount", "bal", "zh", "en")
-_HIDDEN_IN_ROUND = ("bet", "bet_fee", "bet_unsynced", "loan_take", "loan_void", "loan_repay")
+_CLOSE = {"bet": ("bet_settle", "bet_refund"), "duel": ("duel_settle", "duel_refund")}
 
 
 def _row(e: dict, **over) -> dict:
@@ -189,6 +189,14 @@ def _row(e: dict, **over) -> dict:
     return r
 
 
+def _grp(kind: str) -> str:
+    if kind.startswith("duel_"):
+        return "duel"
+    if kind.startswith("loan_"):
+        return "loan"
+    return "bet"
+
+
 def display_rows(log: list) -> list:
     """内部流水（旧 → 新）→ 界面 / Discord 用的显示行（旧 → 新）。界面一律显示净输赢，不把退回的本金算成收入：
     - 已结算的 round 合成一行 `bet_settle`：amount = 本局各盘 Σ(delta + fee)（押 50 毛赢 80 → +80；全输 → −50），
@@ -196,33 +204,46 @@ def display_rows(log: list) -> list:
     - 整局退还 / 作废 → 一行 `bet_refund`，amount 0（数字只在文案里）。
     - 还没结算的 round：`bet` 行照常 −本金，加 `pending: true`。
     - 同 round 的 `loan_take` / `loan_void` / 还本金的 `loan_repay` 不显示；`loan_clean` 只显示手续费 −1；
-      `loan_debt` 照常显示为欠款行（不改余额）。"""
-    last_of, close_of = {}, {}
+      `loan_debt` 照常显示为欠款行（不改余额）。
+    - 单挑（P5）同理：一行 `duel_settle`（毛利或输掉的注，`fee` = `duel_fee`）/ `duel_refund`（amount 0）；
+      没结算的 `duel_stake` 带 `pending: true`。同一 round 里压注与单挑各自一行，round 最后一行的 `bal` 是收尾后的余额。"""
+    last_of, close_of, last_r = {}, {}, {}
     for i, e in enumerate(log):
         r = e.get("round")
-        if r:
-            last_of[r] = i
-            if e["kind"] in ("bet_settle", "bet_refund"):
-                close_of[r] = i
+        if not r:
+            continue
+        g = _grp(e["kind"])
+        last_of[(r, g)] = i
+        last_r[r] = i
+        if g != "loan" and e["kind"] in _CLOSE[g]:
+            close_of[(r, g)] = i
+    closed_r: dict = {}
+    for (r, _g), i in close_of.items():
+        closed_r[r] = max(closed_r.get(r, -1), i)
     out = []
     for i, e in enumerate(log):
         r, k = e.get("round"), e["kind"]
         if not r:
             out.append(_row(e))
-        elif r in close_of and i <= last_of[r]:
-            if i == close_of[r]:
-                bal = log[last_of[r]]["bal"]
-                if k == "bet_settle":
+            continue
+        g = _grp(k)
+        if g == "loan":
+            closed = r in closed_r
+            if k == "loan_take" or (closed and k in ("loan_void", "loan_repay")):
+                continue
+            out.append(_row(e, amount=-int(e.get("fee", LOAN_FEE))) if closed and k == "loan_clean" else _row(e))
+            continue
+        key = (r, g)
+        if key in close_of and i <= last_of[key]:
+            if i == close_of[key]:
+                bal = log[last_r[r]]["bal"] if i == closed_r[r] else log[last_of[key]]["bal"]
+                if k in ("bet_settle", "duel_settle"):
                     out.append(_row(e, amount=int(e.get("gross", e["amount"])), fee=int(e.get("fee", 0)), bal=bal))
                 else:
                     out.append(_row(e, amount=0, bal=bal))
-            elif k == "loan_clean":
-                out.append(_row(e, amount=-int(e.get("fee", LOAN_FEE))))
-            elif k not in _HIDDEN_IN_ROUND:
-                out.append(_row(e))
-        elif k == "bet":
+        elif k in ("bet", "duel_stake"):
             out.append(_row(e, pending=True))
-        elif k not in ("loan_take",):
+        else:
             out.append(_row(e))
     return out
 
@@ -244,6 +265,8 @@ def _empty_today() -> dict:
 
 def _empty(day: str) -> dict:
     return {"v": 1, "balance": 0, "peak": 0, "day": day,
+            "gift": 0,                 # P5（Amendment 7 / gate P4d）：welcome() 实际发的礼包金额
+            "peak_earned": 0,          # P5：历史最高的（余额 − 当前欠款 − gift），下限 0（coin_peak_* 用）
             "today": _empty_today(),
             "streaks": {"launch_last": "", "launch_run": 0, "tarot_last": "", "tarot_run": 0, "tarot_days": 0,
                         # P4b（B.12.4 hx_fated / hx_midnight_tarot）：最近 3 天发到的大阿卡纳、00:00–04:00 发牌次数
@@ -268,6 +291,14 @@ def _fill(d: dict, base: dict) -> dict:
         elif isinstance(v, dict) and isinstance(d[k], dict) and k not in ("holds", "pending"):
             _fill(d[k], v)
     return d
+
+
+def _gift_from(d: dict) -> int:
+    """缺 gift 字段时：流水里 start / legacy 行的金额；流水已被截掉但记着发过开张礼 → START；都没有 → 0。"""
+    for e in d.get("log") or ():
+        if isinstance(e, dict) and e.get("kind") in ("start", "legacy"):
+            return max(0, int(e.get("amount", 0) or 0))
+    return START if d.get("welcome") == "start" else 0
 
 
 class Coins:
@@ -311,9 +342,24 @@ class Coins:
             except OSError:
                 pass
             return _empty(now_day)
-        return _fill(d, _empty(d.get("day") or now_day))
+        no_gift = "gift" not in d
+        d = _fill(d, _empty(d.get("day") or now_day))
+        if no_gift:                    # 2.0.2 早期的 coins.json 没有 gift：从流水的 start / legacy 行补（P5）
+            d["gift"] = _gift_from(d)
+        return d
+
+    def _peak(self) -> None:
+        """peak_earned = max(peak_earned, 余额 − 当前欠款 − gift)，下限 0（Amendment 7 / gate P4d）。
+        在每次落盘时取：同一操作里的借款与下注都已算完，借来的币没有被算成"赚到"。round 级收尾（P5）把一局拆成
+        压注 / 单挑两次落盘，中间那次本局借款（pending）已回到余额却还不是欠款，所以也一并减掉。"""
+        d = self.data
+        p = d["loan"].get("pending") or {}
+        lent = int(p.get("amount", 0) or 0)       # 还没收尾的本局借款（压注已结算、单挑未结算时它在余额里）
+        d["peak_earned"] = max(0, int(d.get("peak_earned", 0) or 0),
+                               d["balance"] - self._debt() - lent - int(d.get("gift", 0) or 0))
 
     def _save(self) -> None:
+        self._peak()
         self._music_dirty = 0
         self.meta_due = True
         self._saved_t = self.clock()
@@ -548,8 +594,9 @@ class Coins:
             return got
 
     # ---- 解锁奖励 ----
-    def unlocks(self, items) -> int:
+    def unlocks(self, items, source: str = "game") -> int:
         """一局内"我"的全部首次解锁，合并成一条流水"本局解锁 N 个成就 +X"（不限额）。
+        source="meta"（Amendment 7 / gate P4d）：非对局解锁，文案"解锁 N 个成就 +X"，不写"本局"。
 
         items：[{"id", "kind": personal|team|champion|friend, "rarity", "handwritten": bool}]；
         首次隐藏称号 / 首次组队称号按 personal 传入。迁移时补解锁的不走这里（见 welcome）。"""
@@ -561,7 +608,9 @@ class Coins:
             if total > 0:
                 self.data["today"]["unlock"] += total
                 n = len(items)
-                self._income(total, "unlock", f"本局解锁 {n} 个成就 +{total}", f"{n} achievements unlocked +{total}")
+                zh = f"解锁 {n} 个成就 +{total}" if source == "meta" else f"本局解锁 {n} 个成就 +{total}"
+                en = f"{n} achievements unlocked +{total}"
+                self._income(total, "unlock", zh, en)
                 self._save()
             return total
 
@@ -586,6 +635,7 @@ class Coins:
                 zh, en = "老裁缝礼包", "Veteran tailor gift"
             self.data["legacy_done"] = True
             self.data["welcome"] = kind
+            self.data["gift"] = amount
             self._income(amount, kind, zh, en)
             self._save()
             return amount
@@ -656,9 +706,10 @@ class Coins:
         with self.lock:
             self._begin()
             esc = self.data["escrow"]
-            if esc.get("round") and esc["round"] != rnd:
-                self._settle(esc["round"], None, None, void=True)
-                esc = self.data["escrow"]
+            fe = self.data["fame"].get("escrow") or {}
+            for old in {x for x in (esc.get("round"), fe.get("round")) if x and x != rnd}:
+                self._void_round(old)
+            esc = self.data["escrow"]
             p = self.data["loan"].get("pending")
             if p and p.get("round") != rnd:            # 孤儿借款（对应的注已不在 escrow）：注销
                 self.data["loan"]["pending"] = None
@@ -673,13 +724,20 @@ class Coins:
             return {"balance": self.data["balance"], "borrowed": borrowed,
                     "loan": {"round": rnd, "amount": self._pending_for(rnd)}}
 
-    def settle_round(self, rnd: str, deltas: dict | None, fees: dict | None = None, *, void: bool = False) -> dict:
-        """结算本机 escrow（bets.settle 的输出 → 余额 + 借款）：deltas = {market: delta（已扣手续费）}，
+    def settle_round(self, rnd: str, deltas: dict | None, fees: dict | None = None, *, void: bool = False,
+                     finish: bool = True) -> dict:
+        """结算本机压注 escrow（bets.settle 的输出 → 余额）：deltas = {market: delta（已扣手续费）}，
         fees = {market: fee}；void=True 或 deltas=None → 整局退还。escrow 里有、deltas 里没有的盘口按退还。
-        之后立刻做 loan_settle；净赢再按 50% 自动还旧欠款。"""
+
+        借款按 round 收尾（P5，A.2b Amendment 7 / gate P2）：本局的压注和单挑（含重赛）都结算完以后才做一次
+        loan_settle，back / net 取两者之和。finish=True（默认，没有单挑的局）= 结算完立刻收尾；
+        有单挑时传 finish=False，再由 settle_duel(…, finish=True) 或 finish_round() 收尾。"""
         with self.lock:
             self._begin()
             out = self._settle(str(rnd or ""), deltas, fees, void=void)
+            if finish:
+                out["loan"] = self._finish(str(rnd or ""))
+                out["balance"] = self.data["balance"]
             self._save()
             return out
 
@@ -728,44 +786,169 @@ class Coins:
             self._event("bet_refund", 0)
         else:
             self._event("bet_settle", gross, fee=fee_sum)
-        L = self._pending_for(rnd)
-        if L:
-            res = loan_settle(L, back, net, void=void)
-            ln = d["loan"]
-            if not void and net >= 5 * L:          # B.12.3 loan_comeback：借款那一局净赢 ≥ 5 × 借款额（P4a）
-                ln["stats"]["comeback"] = ln["stats"].get("comeback", 0) + 1
-            pay = res["repay"] + res["fee"]
-            if res["kind"] == "loan_void":
-                self._move(-pay, "loan_void", f"借款注销 {res['repay']}", f"Loan voided {res['repay']}", rnd=rnd,
-                           event=False)
-            elif res["kind"] == "loan_clean":
-                ln["stats"]["clean"] += 1
-                self._move(-pay, "loan_clean", f"借款当局赢回，还本金 {res['repay']} + 手续费 {res['fee']}",
-                           f"Loan repaid on the spot: {res['repay']} + {res['fee']} fee", rnd=rnd,
-                           extra={"fee": res["fee"]}, event=False)
-                if res["fee"]:
-                    self._event("loan_clean", -res["fee"])
-            elif pay:
-                self._move(-pay, "loan_repay", f"还借款 {res['repay']}", f"Loan repaid {res['repay']}", rnd=rnd,
-                           event=False)
-            if res["debt"]:
-                now = self.clock()
-                if self._debt() <= 0:              # 新的一笔欠款：累计利息从 0 起
-                    ln["interest_total"] = 0
-                ln["principal"] += res["debt"]
-                ln["orig"] = ln["principal"]
-                ln["since"] = int(now)
-                ln["last_charge_day"] = day_key(now)
-                self._log("loan_debt", res["debt"], f"借款 {res['debt']} 转为欠款", f"{res['debt']} of the loan became debt",
-                          rnd=rnd)
-            ln["pending"] = None
-            out["loan"] = res
-        if net > 0 and self._debt() > 0 and not (out["loan"] and out["loan"]["debt"]):
-            self._auto_repay(net)
+        self._acc(rnd, back, net, void)
         d["today_net"]["bets"] += net
         d["escrow"] = _empty_escrow()
         out.update(back=back, net=net, fee=fee_sum, balance=d["balance"])
         return out
+
+    # ---- round 级借款收尾（P5）----
+    def _acc(self, rnd: str, back: int, net: int, void: bool) -> None:
+        """本 round 的一部分（压注 / 单挑）结算完：有借款时累加 back / net，等 _finish 一次收尾；
+        没有借款时，净赢照常按 50% 自动还旧欠款（有欠款就不可能有本局借款，ONE_LOAN）。"""
+        if self._pending_for(rnd):
+            a = self.data.get("round_acc")
+            if not isinstance(a, dict) or a.get("round") != rnd:
+                a = {"round": rnd, "back": 0, "net": 0, "void": True}
+            a["back"] += int(back)
+            a["net"] += int(net)
+            a["void"] = bool(a["void"] and void)
+            self.data["round_acc"] = a
+        elif net > 0 and self._debt() > 0:
+            self._auto_repay(net)
+
+    def finish_round(self, rnd: str) -> dict | None:
+        """round 级收尾（压注与单挑都结算完以后调用；没有借款时什么都不做）。返回 loan_settle 的结果或 None。"""
+        with self.lock:
+            self._begin()
+            res = self._finish(str(rnd or ""))
+            self._save()
+            return res
+
+    def _finish(self, rnd: str) -> dict | None:
+        d = self.data
+        a = d.get("round_acc")
+        L = self._pending_for(rnd)
+        if not L or not isinstance(a, dict) or a.get("round") != rnd:
+            return None
+        d.pop("round_acc", None)
+        back, net, void = int(a["back"]), int(a["net"]), bool(a["void"])
+        res = loan_settle(L, back, net, void=void)
+        ln = d["loan"]
+        if not void and net >= 5 * L:              # B.12.3 loan_comeback：借款那一局（压注 + 单挑）净赢 ≥ 5 × 借款额
+            ln["stats"]["comeback"] = ln["stats"].get("comeback", 0) + 1
+        pay = res["repay"] + res["fee"]
+        if res["kind"] == "loan_void":
+            self._move(-pay, "loan_void", f"借款注销 {res['repay']}", f"Loan voided {res['repay']}", rnd=rnd,
+                       event=False)
+        elif res["kind"] == "loan_clean":
+            ln["stats"]["clean"] += 1
+            self._move(-pay, "loan_clean", f"借款当局赢回，还本金 {res['repay']} + 手续费 {res['fee']}",
+                       f"Loan repaid on the spot: {res['repay']} + {res['fee']} fee", rnd=rnd,
+                       extra={"fee": res["fee"]}, event=False)
+            if res["fee"]:
+                self._event("loan_clean", -res["fee"])
+        elif pay:
+            self._move(-pay, "loan_repay", f"还借款 {res['repay']}", f"Loan repaid {res['repay']}", rnd=rnd,
+                       event=False)
+        if res["debt"]:
+            now = self.clock()
+            if self._debt() <= 0:                  # 新的一笔欠款：累计利息从 0 起
+                ln["interest_total"] = 0
+            ln["principal"] += res["debt"]
+            ln["orig"] = ln["principal"]
+            ln["since"] = int(now)
+            ln["last_charge_day"] = day_key(now)
+            self._log("loan_debt", res["debt"], f"借款 {res['debt']} 转为欠款", f"{res['debt']} of the loan became debt",
+                      rnd=rnd)
+        ln["pending"] = None
+        return res
+
+    def _void_round(self, rnd: str) -> None:
+        """兜底：换 round 时旧 round 还有没结算的注（压注 / 单挑）→ 整笔退还并收尾（借款注销）。"""
+        if self.data["escrow"].get("round") == rnd:
+            self._settle(rnd, None, None, void=True)
+        fe = self.data["fame"].get("escrow")
+        if isinstance(fe, dict) and fe.get("round") == rnd:
+            self._settle_duel(rnd, 0, 0, void=True)
+        self._finish(rnd)
+
+    # ---- 单挑（E.11；P5：与压注同一条扣款 / 借款路径，escrow 在 fame.escrow）----
+    def duel_stake(self, rnd: str, title: str, amount: int, *, borrow: bool = False, rematch: bool = False) -> dict:
+        """把单挑注扣进 fame.escrow（本 round 的总注 = amount，只能加不能减）。强制单挑的自动注由调用方按
+        min(基础注, 余额) 算好、borrow=False；重赛注 = rematch_cost，可以借（E.6b，同 take_stake）。
+        amount = 0 = 参加争夺但不押币。escrow 里还留着别的 round 的注 → 先整笔退还（兜底，同 take_stake）。"""
+        if isinstance(amount, bool) or not isinstance(amount, int) or amount < 0:
+            raise CoinError("bad_amount")
+        if amount > MAX_STAKE:
+            raise CoinError("max_stake")
+        rnd = str(rnd or "")
+        if not rnd:
+            raise CoinError("closed")
+        with self.lock:
+            self._begin()
+            f = self.data["fame"]
+            fe = f.get("escrow")
+            for old in {x for x in (self.data["escrow"].get("round"), (fe or {}).get("round")) if x and x != rnd}:
+                self._void_round(old)
+            fe = f.get("escrow")
+            have = int(fe["amount"]) if isinstance(fe, dict) and fe.get("round") == rnd else 0
+            if isinstance(fe, dict) and fe.get("round") == rnd and fe.get("title") != title:
+                raise CoinError("locked")
+            add = amount - have
+            borrowed = 0
+            if add > 0:
+                borrowed = self._debit(rnd, add, borrow, "duel_stake", f"单挑押注 −{add}", f"Duel stake −{add}")
+            f["escrow"] = {"round": rnd, "title": str(title), "amount": max(have, amount),
+                           "rematch": bool(rematch or (fe or {}).get("rematch") and have)}
+            self._save()
+            return {"balance": self.data["balance"], "borrowed": borrowed, "amount": f["escrow"]["amount"],
+                    "loan": {"round": rnd, "amount": self._pending_for(rnd)}}
+
+    def settle_duel(self, rnd: str, delta: int = 0, fee: int = 0, *, void: bool = False, finish: bool = True) -> dict:
+        """单挑结算（fame.duel_settle 里我这一行的 delta / fee → 余额）。void = 作废 / 我弃权：整笔退还。
+        finish=True：之后做 round 级借款收尾（压注已先以 finish=False 结算过）。"""
+        with self.lock:
+            self._begin()
+            out = self._settle_duel(str(rnd or ""), delta, fee, void=void)
+            if finish:
+                out["loan"] = self._finish(str(rnd or ""))
+                out["balance"] = self.data["balance"]
+            self._save()
+            return out
+
+    def _settle_duel(self, rnd: str, delta: int, fee: int, *, void: bool) -> dict:
+        d = self.data
+        f = d["fame"]
+        fe = f.get("escrow")
+        out = {"round": rnd, "back": 0, "net": 0, "fee": 0, "loan": None, "balance": d["balance"]}
+        if not rnd or not isinstance(fe, dict) or fe.get("round") != rnd:
+            return out
+        s = int(fe.get("amount", 0) or 0)
+        dl = 0 if void else max(-s, int(delta or 0))
+        fe_ = 0 if void else max(0, int(fee or 0))
+        back = s + dl
+        if s > 0 or dl > 0:
+            if void or (dl == 0 and fe_ == 0):
+                void = True
+                self._move(back, "duel_refund", f"单挑退还 {back}", f"Duel stake refunded {back}", rnd=rnd,
+                           extra={"refund": back}, event=False)
+                self._event("duel_refund", 0)
+            else:
+                gross = dl + fe_
+                self._move(back + fe_, "duel_settle", "单挑结算", "Duel settled", rnd=rnd,
+                           extra={"gross": gross, "fee": fe_}, event=False)
+                if fe_:
+                    self._move(-fe_, "duel_fee", f"单挑手续费 −{fe_}", f"Duel fee −{fe_}", rnd=rnd, event=False)
+                self._event("duel_settle", gross, fee=fe_)
+            self._acc(rnd, back, dl, void)
+        d["today_net"]["duels"] += dl
+        f["escrow"] = None
+        out.update(back=back, net=dl, fee=fe_, balance=d["balance"])
+        return out
+
+    def fame_tx(self, fn):
+        """在币的锁里改 coins.json.fame（装备 / 占有记录 / 单挑统计）并落盘；fn(fame_dict) 的返回值原样返回。"""
+        with self.lock:
+            self._begin()
+            out = fn(self.data["fame"])
+            self._save()
+            return out
+
+    def fame_state(self) -> dict:
+        with self.lock:
+            self._begin()
+            return copy.deepcopy(self.data["fame"])
 
     # ---- 手动还款 / 购买 ----
     def repay(self, amount=None) -> dict:
@@ -812,6 +995,12 @@ class Coins:
         with self.lock:
             self._begin()
             return self.data["balance"]
+
+    def day(self) -> str:
+        """当前的 07:00 日（fame holds 的 day 键）。"""
+        with self.lock:
+            self._begin()
+            return self.data["day"]
 
     def debt(self) -> int:
         with self.lock:
@@ -892,6 +1081,7 @@ class Coins:
         self._rags_check()
         f, sk = self.data["fame"], self.data.get("streaks", {})
         return {"balance": self.data["balance"], "peak": self.data.get("peak", 0),
+                "peak_earned": int(self.data.get("peak_earned", 0) or 0),
                 "loan": dict(self.data["loan"]["stats"]),
                 "fame_bought": len(f["owned"]),
                 # P4a（B.9 / B.12.3 META）：单挑胜场、占有天数、陪伴类计数

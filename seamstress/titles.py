@@ -1215,9 +1215,9 @@ B9 = [
     ("coin_gain_500", "coin_gain", "a_coin", SIL, False, "小赚一笔", "Pocket Money", "coin_gain", 500, "压注累计净赢 500", "Net 500 from bets in total"),
     ("coin_gain_5k", "coin_gain", "a_coin", GLD, False, "赢麻了", "On a Roll", "coin_gain", 5000, "压注累计净赢 5,000", "Net 5,000 from bets in total"),
     ("coin_gain_50k", "coin_gain", "a_coin", PRM, False, "金线满仓", "Golden Thread Vault", "coin_gain", 50000, "压注累计净赢 50,000", "Net 50,000 from bets in total"),
-    ("coin_peak_1000", "coin_peak", "a_coin", SIL, False, "小金库", "Nest Egg", "coin_peak", 1000, "余额最高到过 1,000", "Reach a balance of 1,000"),
-    ("coin_peak_10k", "coin_peak", "a_coin", GLD, False, "金纽扣", "Golden Button", "coin_peak", 10000, "余额最高到过 10,000", "Reach a balance of 10,000"),
-    ("coin_peak_100k", "coin_peak", "a_coin", PRM, False, "金线王", "Lord of Gold Thread", "coin_peak", 100000, "余额最高到过 100,000", "Reach a balance of 100,000"),
+    ("coin_peak_1000", "coin_peak", "a_coin", SIL, False, "小金库", "Nest Egg", "coin_peak", 1000, "除开张礼外，靠自己把余额攒高 1,000", "Grow your balance 1,000 above your welcome gift"),
+    ("coin_peak_10k", "coin_peak", "a_coin", GLD, False, "金纽扣", "Golden Button", "coin_peak", 10000, "除开张礼外，靠自己把余额攒高 10,000", "Grow your balance 10,000 above your welcome gift"),
+    ("coin_peak_100k", "coin_peak", "a_coin", PRM, False, "金线王", "Lord of Gold Thread", "coin_peak", 100000, "除开张礼外，靠自己把余额攒高 100,000", "Grow your balance 100,000 above your welcome gift"),
     ("coin_both_1", "coin_both", "a_coin", GLD, False, "双冠押中", "Double Called", "coin_both", 1, "“双冠”盘压中 1 次", "Win a Double Crown bet"),
     ("coin_both_10", "coin_both", "a_coin", PRM, False, "双冠专家", "Crown Expert", "coin_both", 10, "“双冠”盘压中 10 次", "Win 10 Double Crown bets"),
     ("coin_perfect", "coin_perfect", "a_coin", PRM, False, "全押全中", "Perfect Read", "coin_perfect", 1, "一局三个盘口都压，而且都压中", "Bet on all three markets in one game and win all three"),
@@ -1577,7 +1577,7 @@ META = {
     "fr_visit": lambda st, ctx: int((ctx or {}).get("friend_views", 0) or 0),
     "fr_days": lambda st, ctx: _duo_max(ctx, lambda d: len(d.get("days") or [])),
     # B.9（ctx["coins"] = Coins.meta_view()）
-    "coin_peak": lambda st, ctx: _coin(ctx, "peak"),
+    "coin_peak": lambda st, ctx: _coin(ctx, "peak_earned"),     # Amendment 7 / gate P4d："赚到"口径
     "app_music_h": lambda st, ctx: _coin(ctx, "music_sec") // 3600,
     "app_tarot_days": lambda st, ctx: _coin(ctx, "tarot_days"),
     "app_tarot_run": lambda st, ctx: _coin(ctx, "tarot_run"),

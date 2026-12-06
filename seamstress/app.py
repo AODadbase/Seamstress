@@ -106,6 +106,7 @@ def wire_catalog(postgame, lcu=None, app_dir: str | None = None, watcher=None):
 
 
 COIN_APIS = ("coins", "loan_repay")
+FAME_APIS = ("fame_view", "fame_buy", "fame_equip", "fame_rematch")      # A.4 #12–#15（P5）
 META_ROUNDS = 3                   # META 解锁发币 → 又是币事件 → 再跑 META，最多 3 轮（同 HallOfFame._meta_pass）
 
 
@@ -127,8 +128,10 @@ class CoinHub:
 
     # ---- 额度 / META 上下文 ----
     def limit_source(self):
-        """E.6b 额度来源：称号部分在 P5 之前为 (0, 0, 0)；成就部分 = 我已解锁成就按档计数（含隐藏，不含每好友里程碑）。"""
-        return (0, 0, 0), self.hof.ach_tiers()
+        """E.6b 额度来源：称号部分 = 拥有的名人堂称号按档（P5）；成就部分 = 我已解锁成就按档计数（含隐藏，不含每好友里程碑）。
+        由 Coins.limit() 在币的锁里调用，所以直接读 coins.data（RLock，同一线程）。"""
+        from . import fame
+        return fame.owned_tiers(self.coins.data["fame"].get("owned") or ()), self.hof.ach_tiers()
 
     def _friends(self) -> tuple[dict, int]:
         if not self.friends_path:
@@ -155,7 +158,7 @@ class CoinHub:
             if not new:
                 break
             got += new
-            self.coins.unlocks([self.hof.unlock_item(a) for a in new])
+            self.coins.unlocks([self.hof.unlock_item(a) for a in new], source="meta")   # 非对局解锁：不写"本局"
             ctx = None                    # 之后用发完币的最新值
         return got
 
@@ -231,8 +234,59 @@ class CoinHub:
             return got
 
     # ---- 接口 ----
+    # ---- 名人堂称号（P5，A.4 #12–#15）----
+    party = None   # P6 接上：() -> {"round", "state": open|locked|closed, "me": pid, "view": party_view, "status": fame_view.status}
+
+    def _party(self) -> dict:
+        try:
+            return dict(self.party() or {}) if self.party else {}
+        except Exception:
+            log.warning("party 状态出错", exc_info=True)
+            return {}
+
+    def fame_view(self) -> dict:
+        from . import fame
+        ctx = fame.AchCtx.of(self.hof)
+        st = self.coins.fame_state()
+        return fame.view(st, self.coins.balance, self.coins.debt(), self.coins.day(), ctx, self._party().get("status"))
+
+    def fame_api(self, name: str, a: dict):
+        from . import fame
+        from . import fame_catalog as FC
+        if name == "fame_view":
+            return self.fame_view()
+        if name == "fame_buy":
+            with self.lock:
+                fame.buy(self.coins, fame.AchCtx.of(self.hof), str(a.get("id") or ""))
+                self.settle()                          # 购买是币事件：fame_buy_* 等 META（可能再发解锁币）
+                return {"balance": self.coins.balance, "view": self.fame_view()}
+        if name == "fame_equip":
+            fame.equip(self.coins, str(a.get("id") or ""))
+            return {"view": self.fame_view()}
+        if name == "fame_rematch":
+            title = str(a.get("title") or "")
+            st = self.coins.fame_state()
+            hold = fame.holds_today(st.get("holds") or {}, self.coins.day()).get(title)
+            if FC.get(title) is None or not hold or st.get("equipped") != title:
+                raise ApiError("no_duel")
+            p = self._party()
+            if p.get("state") == "locked":
+                raise ApiError("locked")
+            if p.get("state") != "open" or not p.get("round"):
+                raise ApiError("closed")
+            if hold.get("pid") == p.get("me"):
+                raise ApiError("no_duel")                 # 占有者自己不重赛（自动跟注在 P6）
+            with self.lock:
+                self.coins.duel_stake(str(p["round"]), title, fame.rematch_cost(title, hold),
+                                            borrow=bool(a.get("borrow")), rematch=True)
+                self.settle()
+            return {"balance": self.coins.balance, "view": self._party().get("view") or {}}
+        raise ApiError("unknown")
+
     def api(self, name: str, a: dict):
         a = a or {}
+        if name in FAME_APIS:
+            return self.fame_api(name, a)
         if name == "coins":
             return self.coins.view()
         if name == "loan_repay":
@@ -506,7 +560,7 @@ class App:
             return self.postgame.hof.to_json()
         if name in ACH_APIS:
             return ach_api(self.postgame.hof, name, a)
-        if name in COIN_APIS:
+        if name in COIN_APIS or name in FAME_APIS:
             return self.coinhub.api(name, a)
         if name == "hof_game":
             return self.postgame.hof.game(a.get("id"))

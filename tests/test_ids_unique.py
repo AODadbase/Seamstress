@@ -109,3 +109,14 @@ def test_2_0_1_ids_still_present():
     assert len(old) == 149 and len(set(old)) == 149
     assert set(old) <= {a[0] for a in T.ACHIEVEMENTS}
     assert Counter(old).most_common(1)[0][1] == 1
+
+
+def test_fame_ids_registered_with_check_unique():
+    """P5（Amendment 7 / gate P4a）：fame_catalog 在 import 时调用 check_unique(extra={"fame": hf_*})；
+    名人堂这一组与成就 / 称号 / 预留 id 都不相交。"""
+    from seamstress import fame_catalog as FC
+    ns = A.namespaces(extra={"fame": list(FC.IDS)})
+    assert ns["fame"] == list(FC.IDS) and collisions(ns) == []
+    ids = set(full_ids()) | {t[0] for t in T.TITLES + T.HIDDEN + T.PARTY} | set(T.RESERVED)
+    assert not (set(FC.IDS) & ids) and all(i.startswith("hf_") for i in FC.IDS)
+    assert not any(i.startswith("hf_") for i in ids)

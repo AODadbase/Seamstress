@@ -1549,6 +1549,8 @@ class HallOfFame:
         players = []
         me_st, me_key = None, ""
         for key, st in d["players"].items():
+            if key == ME_PENDING:          # 第一局之前的 META 占位条目不输出（gate P4d 条件 3：旧窗口的空名字"（我）"按钮）
+                continue
             c = st.get("counters", {})
             row = {"key": _hx_pid(key, st) if not str(key).startswith("k:") else key, "name": st.get("name", "?"),
                    "me": bool(st.get("me")), "games": c.get("games", 0), "wins": c.get("wins", 0),

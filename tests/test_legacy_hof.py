@@ -109,6 +109,26 @@ def test_fresh_install():
         assert j["players"] == [] and j["recent"] == [] and j["hidden"] == []
 
 
+def test_fresh_install_after_startup_no_placeholder_player(tmp_path):
+    """gate P4d 条件 3：新安装先跑完启动（礼包、launch、META），再有 META 解锁挂在占位键 "k:" 下，
+    #10 的 players[] 里也没有空名字的"（我）"条目；新接口照常显示这些解锁；第一局后并进"我"。"""
+    from coin_clock import Clock, at
+    from seamstress import coins
+    from seamstress.app import CoinHub
+    hof = HallOfFame(str(tmp_path / "hall_of_fame.json"))
+    hub = CoinHub(coins.Coins(str(tmp_path / "coins.json"), clock=Clock(at(2026, 12, 4, 12))), hof,
+                  str(tmp_path / "friends.json"))
+    hub.start()
+    j = check(hof)
+    assert j["players"] == [] and all(p["name"] for p in j["players"])
+    # 再来一个非对局解锁（听歌满 10 小时 → app_music_10），确实挂在占位键下
+    new = hof.check_meta({"coins": dict(hub.coins.meta_view(), music_sec=36000)})
+    assert "app_music_10" in new and postgame.ME_PENDING in hof.data["players"]
+    j = check(hof)
+    assert j["players"] == [] and j["games"] == 0
+    assert any(x["id"] == "app_music_10" for x in hof.ach_list({"status": "got", "collapse": False})["items"])
+
+
 def test_upgrade_201(tmp_path):
     """2.0.1 升级后第一次打开：补解锁全是 game:0 → 成就卡 first = null、recent 里不放（以前 12 条全是 "George · undefined"）。"""
     path = str(tmp_path / "hall_of_fame.json")
