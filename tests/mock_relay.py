@@ -1,32 +1,371 @@
-"""本地测试用：和 relay/src/index.js 一样的协议（hello / peers / leader / play / stop）。"""
+"""本地测试用中转：与 relay/src/index.js 同一协议（proto 2），逐条对照见 tests/relay_parity.md。
+
+`RoomCore` 是一个房间的纯逻辑（无网络）：`hello / msg / close` 返回要发出的 [(连接, 消息 dict)]，
+`tests/test_relay_parity.py` 用同一份脚本分别喂给它和 node 里的 index.js，逐条比较输出。
+`MockRelay` 用 websockets 把它包成真的中转；`MockRelay(proto=1)` 模拟 2.0.1 的旧中转（只认 hello/leader/play/stop）。
+"""
 import asyncio
 import json
+import os
 import re
 import threading
+import time
 
 import websockets
 
+PROTO = 2
+MAX_PEERS = 8
+MAX_MSG = 8192
+ROUND_RE = re.compile(r"^(\d{1,24}|cs-[0-9a-f]{12})$")
+GAME_RE = re.compile(r"^\d{1,24}$")
+PID_RE = re.compile(r"^[0-9a-f]{16}$")
+WH_RE = re.compile(r"^[0-9a-f]{12}$")
+TITLE_RE = re.compile(r"^hf_[a-z0-9_]{1,21}$")
+DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+MARKETS = ("dmg", "tank", "both")
+AMOUNT_MAX = 1000000
+LOCK_STALE_MS = 30 * 60 * 1000
+OPEN_STALE_MS = 2 * 60 * 60 * 1000
+KEEP_ROUNDS = 2
+KEEP_DAYS = 2
+HOLDS_MAX = 16
+FORWARD = ("profile", "settle", "bal", "debrief")
+
+
+def js_len(s: str) -> int:
+    return len(s.encode("utf-16-le")) // 2
+
+
+def jsstr(v) -> str:
+    """JS `String(v)`（数字 / 布尔 / null 按 JS 的写法）。"""
+    if v is None:
+        return "null"
+    if v is True or v is False:
+        return "true" if v else "false"
+    if isinstance(v, float) and v.is_integer():
+        return str(int(v))
+    if isinstance(v, dict):
+        return "[object Object]"
+    if isinstance(v, list):
+        return ",".join("" if x is None else jsstr(x) for x in v)
+    return str(v)
+
+
+def s64(v) -> str:
+    """JS `String(v == null ? "" : v).slice(0, 64)`（按 UTF-16 码元截断）。"""
+    s = "" if v is None else jsstr(v)
+    return s.encode("utf-16-le")[:128].decode("utf-16-le", errors="ignore")
+
+
+def _str(v) -> str:
+    """JS `String(v || "")`。"""
+    return jsstr(v) if v else ""
+
+
+def _int(v) -> bool:
+    """JS `Number.isInteger(v)`（JSON 里的 5.0 也算）。"""
+    return (isinstance(v, int) and not isinstance(v, bool)) or (isinstance(v, float) and v.is_integer())
+
+
+def amount_of(v) -> int:
+    return int(v) if _int(v) and 0 <= v <= AMOUNT_MAX else -1
+
+
+class RoomCore:
+    """一个房间（Durable Object）的状态与消息处理。conn 可以是任何可哈希对象。"""
+
+    def __init__(self, clock=None, rand=None):
+        self.clock = clock or (lambda: int(time.time() * 1000))
+        self.rand = rand or (lambda n: os.urandom(n).hex()[:n])
+        self.socks = {}           # conn -> attachment（hello 之前为 None），按接入顺序
+        self.storage = {}
+
+    # ---- 工具 ----
+    def peers(self, except_=None):
+        return [a for w, a in self.socks.items() if w is not except_ and a and a.get("id")]
+
+    def _bcast(self, obj, except_=None):
+        return [(w, obj) for w in list(self.socks) if w is not except_]
+
+    def _peers_msg(self, closing=None):
+        peers = self.peers(closing)
+        leader = self.storage.get("leader")
+        if leader and not any(p["id"] == leader for p in peers):
+            leader = None
+            self.storage.pop("leader", None)
+        if not peers:
+            self.storage.clear()
+        return self._bcast({"type": "peers", "proto": PROTO, "peers": [dict(p) for p in peers],
+                            "leader": leader, "ts": self.clock()}, closing)
+
+    def _rounds(self):
+        return self.storage.get("rounds") or {"cur": "", "rounds": {}}
+
+    def _save_rounds(self, st):
+        keys = sorted(st["rounds"], key=lambda k: -st["rounds"][k]["opened_ts"])
+        for k in keys[KEEP_ROUNDS:]:
+            if k != st["cur"]:
+                del st["rounds"][k]
+        self.storage["rounds"] = st
+
+    def _live_equip(self, except_=None):
+        return {p["pid"]: p["hof"] for p in self.peers(except_) if p.get("pid") and p.get("hof")}
+
+    def _snapshot(self, st, extra=None):
+        r = st["rounds"].get(st["cur"]) if st["cur"] else None
+        snap = {"type": "bet_snapshot", "round": st["cur"] or "", "locked": bool(r and r["locked"]),
+                "lock_ts": r["lock_ts"] if r else 0, "bets": json.loads(json.dumps(r["bets"])) if r else {},
+                "duels": json.loads(json.dumps(r["duels"])) if r else {},
+                "equip": dict(r["equip"]) if r and r["locked"] else self._live_equip(), "ts": self.clock()}
+        snap.update(extra or {})
+        return snap
+
+    def _merge_holds(self, day, lst):
+        allh = self.storage.get("holds") or {}
+        cur = allh.get(day) or []
+        for h in lst:
+            i = next((j for j, x in enumerate(cur) if x["title"] == h["title"]), -1)
+            if i < 0:
+                cur.append(h)
+            elif int(h["round"]) > int(cur[i]["round"]):
+                cur[i] = h
+        allh[day] = cur[:HOLDS_MAX]
+        for k in sorted(allh, reverse=True)[KEEP_DAYS:]:
+            del allh[k]
+        self.storage["holds"] = allh
+
+    # ---- 连接事件 ----
+    def connect(self, conn) -> bool:
+        if len(self.socks) >= MAX_PEERS:
+            return False
+        self.socks[conn] = None
+        return True
+
+    def close(self, conn):
+        if conn not in self.socks:
+            return []
+        out = self._peers_msg(conn)
+        self.socks.pop(conn, None)
+        return [(w, m) for w, m in out if w is not conn]
+
+    def msg(self, ws, text):
+        """一条文本消息 → [(conn, dict)]；("close", conn) 表示关闭该连接（hello_err 之后）。"""
+        if not isinstance(text, str) or js_len(text) > MAX_MSG:
+            return []
+        try:
+            d = json.loads(text)
+        except ValueError:
+            return []
+        if not isinstance(d, dict):
+            return []
+        now = self.clock()
+        t = d.get("type")
+        if t == "hello":
+            pid = _str(d.get("pid"))
+            pid = pid if PID_RE.match(pid) else ""
+            if pid and any(p.get("pid") == pid for p in self.peers(ws)):
+                return [(ws, {"type": "hello_err", "reason": "dup_pid"}), ("close", ws)]
+            proto = max(0, min(99, int(d["proto"]))) if _int(d.get("proto")) else 0
+            hof = _str(d.get("hof"))
+            lv = d.get("level")
+            wh = _str(d.get("wh"))
+            self.socks[ws] = {"id": s64(d.get("id")), "name": s64(d.get("name")), "setup": s64(d.get("setup")),
+                              "player": s64(d.get("player")), "version": s64(d.get("version")), "pid": pid,
+                              "tag": s64(d.get("tag")), "level": max(0, min(1000000, int(lv))) if _int(lv) else 0,
+                              "proto": proto, "hof": hof if TITLE_RE.match(hof) else "",
+                              "wh": wh if WH_RE.match(wh) else ""}
+            out = self._peers_msg()
+            st = self._rounds()
+            if st["cur"]:
+                out.append((ws, self._snapshot(st)))
+            holds = self.storage.get("holds") or {}
+            for day in sorted(holds):
+                out.append((ws, {"type": "hof_sync", "day": day, "holds": holds[day], "from": ""}))
+            return out
+        me = self.socks.get(ws) or {}
+        if not me.get("id"):
+            return []
+        if t == "leader":
+            lid = s64(d.get("id"))
+            if not any(p["id"] == lid for p in self.peers()):
+                return []
+            self.storage["leader"] = lid
+            return self._bcast({"type": "leader", "id": lid, "by": me["id"], "ts": now})
+        if t in ("play", "stop"):
+            if self.storage.get("leader") != me["id"]:
+                return []
+            d["from"], d["ts"] = me["id"], now
+            return self._bcast(d, ws)
+        if t == "hof_equip":
+            hof = _str(d.get("hof"))
+            self.socks[ws] = dict(me, hof=hof if TITLE_RE.match(hof) else "")
+            out = self._peers_msg()
+            st = self._rounds()
+            if st["cur"] and not st["rounds"][st["cur"]]["locked"]:
+                out += self._bcast(self._snapshot(st))
+            return out
+        if not me.get("pid"):
+            return []
+        if t in FORWARD:
+            d["from"] = me["pid"]
+            return self._bcast(d, ws)
+        if t == "round_open":
+            st = self._rounds()
+            hint, prev = _str(d.get("hint")), _str(d.get("prev"))
+            r = st["rounds"].get(st["cur"]) if st["cur"] else None
+            opn = (not st["cur"] or not r or st["cur"] == prev or (r["locked"] and now - r["lock_ts"] > LOCK_STALE_MS)
+                   or (not r["locked"] and now - r["opened_ts"] > OPEN_STALE_MS))
+            if opn:
+                rid = hint if GAME_RE.match(hint) else "cs-" + self.rand(12)
+                if rid in st["rounds"] and rid != st["cur"]:
+                    rid = "cs-" + self.rand(12)
+                st["cur"] = rid
+                st["rounds"][rid] = {"opened_ts": now, "locked": False, "lock_ts": 0, "bets": {}, "duels": {}, "equip": {}}
+                self._save_rounds(st)
+                return self._bcast(self._snapshot(st))
+            return [(ws, self._snapshot(st))]
+        if t in ("bet", "duel"):
+            rnd = _str(d.get("round"))
+            amount = amount_of(d.get("amount"))
+            if not ROUND_RE.match(rnd) or amount < 0:
+                return []
+            if t == "bet":
+                if d.get("market") not in MARKETS:
+                    return []
+                key = d["market"]
+            else:
+                key = _str(d.get("title"))
+                if not TITLE_RE.match(key):
+                    return []
+            st = self._rounds()
+            r = st["rounds"].get(rnd)
+            if amount == 0:
+                if not r or r["locked"]:
+                    return []
+                hit = False
+                if t == "bet":
+                    b = r["bets"].get(me["pid"])
+                    if b and b.get(key):
+                        del b[key]
+                        hit = True
+                    if b is not None and not any(b.get(m) for m in MARKETS):
+                        del r["bets"][me["pid"]]
+                elif me["pid"] in (r["duels"].get(key) or {}):
+                    del r["duels"][key][me["pid"]]
+                    if not r["duels"][key]:
+                        del r["duels"][key]
+                    hit = True
+                if not hit:
+                    return []
+                self._save_rounds(st)
+                return self._bcast(self._snapshot(st)) if rnd == st["cur"] else []
+            if rnd != st["cur"]:
+                return [(ws, {"type": "bet_err", "reason": "round", "cur": st["cur"] or ""})]
+            if r["locked"]:
+                return [(ws, {"type": "bet_err", "reason": "locked", "cur": st["cur"]})]
+            if t == "bet":
+                b = r["bets"].get(me["pid"]) or {"name": me["name"], "dmg": 0, "tank": 0, "both": 0, "ts": 0}
+                if amount < (b.get(key) or 0):
+                    return []
+                b[key], b["name"], b["ts"] = amount, me["name"], now
+                r["bets"][me["pid"]] = b
+            else:
+                tt = r["duels"].get(key) or {}
+                old = tt.get(me["pid"])
+                if old and amount < old["amount"]:
+                    return []
+                tt[me["pid"]] = {"name": me["name"], "amount": amount,
+                                 "rematch": bool(d.get("rematch")) or bool(old and old["rematch"]), "ts": now}
+                r["duels"][key] = tt
+            self._save_rounds(st)
+            return self._bcast(self._snapshot(st))
+        if t == "lock":
+            st = self._rounds()
+            r = st["rounds"].get(st["cur"]) if st["cur"] else None
+            if not r or _str(d.get("round")) != st["cur"] or r["locked"]:
+                return []
+            r["locked"], r["lock_ts"], r["equip"] = True, now, self._live_equip()
+            self._save_rounds(st)
+            return self._bcast(self._snapshot(st))
+        if t == "bet_rebind":
+            st = self._rounds()
+            old, new = _str(d.get("old")), _str(d.get("new"))
+            r = st["rounds"].get(old)
+            if st["cur"] != old or not old.startswith("cs-") or not GAME_RE.match(new) or not r or r["locked"]:
+                return []
+            del st["rounds"][old]
+            st["rounds"][new] = r
+            st["cur"] = new
+            self._save_rounds(st)
+            return self._bcast(self._snapshot(st, {"rebind": old}))
+        if t == "hof_sync":
+            day = _str(d.get("day"))
+            hl = d.get("holds")
+            if not DAY_RE.match(day) or not isinstance(hl, list):
+                return []
+            holds = []
+            for h in hl[:HOLDS_MAX]:
+                if not isinstance(h, dict):
+                    continue
+                stake = h.get("stake")
+                if (TITLE_RE.match(_str(h.get("title"))) and PID_RE.match(_str(h.get("pid")))
+                        and GAME_RE.match(jsstr(h.get("round")) if "round" in h else "undefined") and _int(stake) and 0 <= stake <= AMOUNT_MAX):
+                    holds.append({"title": str(h["title"]), "pid": str(h["pid"]), "round": int(jsstr(h["round"])),
+                                  "stake": int(stake)})
+            if not holds:
+                return []
+            self._merge_holds(day, holds)
+            return self._bcast({"type": "hof_sync", "day": day, "holds": holds, "from": me["pid"]}, ws)
+        return []
+
+
+class LegacyCore(RoomCore):
+    """2.0.1 的中转：只认 hello / leader / play / stop，hello 附件只存 5 项，peers 不带 proto。"""
+
+    def _peers_msg(self, closing=None):
+        out = super()._peers_msg(closing)
+        for _w, m in out:
+            m.pop("proto", None)
+        return out
+
+    def msg(self, ws, text):
+        try:
+            d = json.loads(text) if isinstance(text, str) and len(text) <= MAX_MSG else None
+        except ValueError:
+            return []
+        if not isinstance(d, dict):
+            return []
+        if d.get("type") == "hello":
+            self.socks[ws] = {k: s64(d.get(k)) for k in ("id", "name", "setup", "player", "version")}
+            return self._peers_msg()
+        if d.get("type") in ("leader", "play", "stop"):
+            return super().msg(ws, text)
+        return []
+
 
 class MockRelay:
-    def __init__(self):
-        self.rooms = {}          # code -> {"socks": {ws: attach}, "leader": None}
+    def __init__(self, proto: int = 2):
+        self.proto = proto
+        self.rooms = {}          # code -> RoomCore
         self.port = None
         self.loop = None
+        self.received = []       # 收到的每条消息（type, room）——测试用来断言"没发 play"等
 
-    async def _peers(self, room, closing=None):
-        peers = [a for w, a in room["socks"].items() if w is not closing and a]
-        if room["leader"] and not any(p["id"] == room["leader"] for p in peers):
-            room["leader"] = None
-        await self._bcast(room, {"type": "peers", "peers": peers, "leader": room["leader"]}, closing)
+    def room(self, code):
+        return self.rooms.setdefault(code, (RoomCore if self.proto >= 2 else LegacyCore)())
 
-    async def _bcast(self, room, obj, except_=None):
-        out = json.dumps(obj)
-        for w in list(room["socks"]):
-            if w is not except_:
+    async def _deliver(self, out):
+        for w, m in out:
+            if w == "close":
                 try:
-                    await w.send(out)
+                    await m.close()
                 except Exception:
                     pass
+                continue
+            try:
+                await w.send(json.dumps(m, ensure_ascii=False))
+            except Exception:
+                pass
 
     async def handler(self, ws):
         path = ws.request.path
@@ -34,28 +373,19 @@ class MockRelay:
         if not m:
             await ws.close()
             return
-        room = self.rooms.setdefault(m.group(1), {"socks": {}, "leader": None})
-        room["socks"][ws] = None
+        core = self.room(m.group(1))
+        if not core.connect(ws):
+            await ws.close()
+            return
         try:
             async for msg in ws:
-                d = json.loads(msg)
-                if d.get("type") == "hello":
-                    room["socks"][ws] = {k: str(d.get(k, ""))[:64] for k in ("id", "name", "setup", "player", "version")}
-                    await self._peers(room)
-                    continue
-                me = room["socks"].get(ws) or {}
-                if not me.get("id"):
-                    continue
-                if d.get("type") == "leader":
-                    if any(a and a["id"] == d.get("id") for a in room["socks"].values()):
-                        room["leader"] = d["id"]
-                        await self._bcast(room, {"type": "leader", "id": d["id"], "by": me["id"]})
-                elif d.get("type") in ("play", "stop") and room["leader"] == me["id"]:
-                    d["from"] = me["id"]
-                    await self._bcast(room, d, ws)
+                try:
+                    self.received.append((json.loads(msg).get("type"), m.group(1)))
+                except Exception:
+                    pass
+                await self._deliver(core.msg(ws, msg))
         finally:
-            room["socks"].pop(ws, None)
-            await self._peers(room, ws)
+            await self._deliver(core.close(ws))
 
     def start(self):
         ready = threading.Event()

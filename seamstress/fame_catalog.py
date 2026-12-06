@@ -10,7 +10,7 @@
 - `cs:<alias>`                   某英雄的彩蛋（`cs_secret@<cid>`，按 alias 找 cid；没有英雄目录时不满足）。
 
 位置族按 Amendment 7 / gate P4a 第 3 条用小写（`role_top` 等；E.10 表里写的是 `role_TOP`）。
-`hf_bookmaker` 中文名暂定"大庄家"：E.10 原文"庄家"与 B.9 成就 `coin_bets_200` 重名（E.10 要求不重名，gate P5 偏离，待 Reviewer 定名）。
+`hf_bookmaker` 定名"开盘人 / The Bookmaker"（Amendment 7 / gate P5 偏离 2）。
 import 时：数量 == `coins.FAME_TOTAL`、id 稳定且以 `hf_` 开头、条件逐条能解析、`achgen.check_unique(extra={"fame": …})`。
 """
 from __future__ import annotations
@@ -25,8 +25,7 @@ DUEL_BASE = {SIL: 30, GLD: 80, PRM: 150}         # 强制单挑的基础注
 REMATCH_CAP = MAX_STAKE                          # 重赛注封顶 300 = 单盘上限
 COUNT_KINDS = ("personal", "team", "champion", "hidden", "prism", "all")
 
-# (id, zh, en, rarity, (条件…))；一句话文案（flavor）：v2 的 22 个沿用 v2 原表、新称号由 UI/UX 在 M1 写，
-# 目录里先留空字符串（FLAVOR 表填上即可，接口字段已在）。
+# (id, zh, en, rarity, (条件…))；一句话文案（flavor）在 fame_flavor.py（Planner 定稿，gate P5 条件 1）。
 TITLES = (
     # ---- 白银 · 起步 12 个（无条件）
     ("hf_thimble", "顶针侠", "Thimble Knight", SIL, ()),
@@ -105,7 +104,7 @@ TITLES = (
     ("hf_war_kilt", "战裙", "War Kilt", GLD, ("a:cm_tag_fighter_5",)),
     ("hf_plate_lining", "板甲衬", "Plate Lining", GLD, ("a:cm_tag_tank_5",)),
     ("hf_heartguard", "护心镜", "Heartguard", GLD, ("a:cm_tag_support_5",)),
-    ("hf_bookmaker", "大庄家", "The Bookmaker", GLD, ("f:coin_won:gold", "f:coin_gain:gold")),
+    ("hf_bookmaker", "开盘人", "The Bookmaker", GLD, ("f:coin_won:gold", "f:coin_gain:gold")),
     ("hf_iou", "欠条", "The IOU", GLD, ("a:loan_clean_10",)),
     ("hf_dueling_glove", "决斗手套", "Dueling Glove", GLD, ("a:fame_duel_10",)),
     ("hf_night_owl", "夜猫裁缝", "Night Owl Tailor", GLD, ("f:night:gold",)),
@@ -137,7 +136,7 @@ TITLES = (
     ("hf_sharkskin", "鲨鱼皮", "Sharkskin", PRM, ("a:loan_comeback",)),
     ("hf_little_seamstress", "小裁缝", "Little Seamstress", PRM, ("cs:Gwen",)),
 )
-FLAVOR: dict = {}          # {id: (zh, en)}；UI/UX 在 M1 填（E.10）
+from .fame_flavor import FLAVOR  # noqa: E402  {id: (zh, en)}，104 个都有（P6 起）
 
 IDS = tuple(t[0] for t in TITLES)
 BY_ID = {t[0]: {"id": t[0], "zh": t[1], "en": t[2], "rarity": t[3], "req": tuple(t[4]), "price": PRICE[t[3]],

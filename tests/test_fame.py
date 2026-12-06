@@ -597,3 +597,55 @@ def test_round_level_void_both_parts(tmp_path):
     c.take_stake("r7", "dmg", 10)
     assert c.data["fame"]["escrow"] is None and c.data["loan"]["pending"] is None and c.data["balance"] == 10
     assert balance_log_ok(c.data)
+
+
+# ---------------------------------------------------------------- gate P5 的 P6 条件 1–4
+def test_flavor_wired_for_every_title(tmp_path):
+    from seamstress import fame_flavor
+    assert set(FC.FLAVOR) == set(FC.IDS) and FC.FLAVOR is fame_flavor.FLAVOR
+    for tid in FC.IDS:
+        zh, en = FC.flavor(tid)
+        assert isinstance(zh, str) and isinstance(en, str) and zh.strip() and en.strip(), tid
+        assert len(zh) <= 24 and len(en) <= 60, tid
+    # 与 Planner 定稿逐字一致（设计目录在时）
+    src = "/mnt/project-files/seamstress-design/v2-party/fame_flavor.json"
+    if os.path.exists(src):
+        with open(src, encoding="utf-8") as f:
+            want = json.load(f)
+        assert {k: (v["zh"], v["en"]) for k, v in want.items()} == FC.FLAVOR
+    hub, _ = mk(tmp_path)
+    cards = hub.fame_view()["catalog"]
+    assert len(cards) == 104 and all(c["flavor_zh"].strip() and c["flavor_en"].strip() for c in cards)
+
+
+def test_bookmaker_named_kaipanren():
+    assert FC.get("hf_bookmaker")["zh"] == "开盘人" and FC.get("hf_bookmaker")["en"] == "The Bookmaker"
+    assert "暂定" not in (FC.__doc__ or "") and "大庄家" not in (FC.__doc__ or "")
+
+
+def test_duel_kp_uses_d3_rounding_and_cap():
+    from seamstress import postgame
+    # 队伍 300 杀：a 参团 201/300 = 0.6700，b 200/300 = 0.6667；2 位小数都是 0.67 → 比到死亡这一级，b 死得少赢
+    # （旧实现保留 4 位，会在参团率这一级判 a 赢）
+    a = pl("a", ranks=3, dmg=20000.0, k=0, a=201, d=5, me=True)
+    b = pl("b", ranks=3, dmg=20000.0, k=0, a=200, d=4)
+    filler = pl("t", ranks=9, k=300, a=0)
+    assert postgame.kp_of(a, 300) == postgame.kp_of(b, 300) == 0.67
+    res = fame.duel_settle(D({"a": 30, "b": 30}), rep(a, b, filler), PID)
+    assert res["scores"]["a"][2] == res["scores"]["b"][2] == 0.67 and res["winner"] == "b"
+    # kp 封顶 1（击杀 + 助攻超过队伍击杀）
+    c, d = pl("c", ranks=1, k=1, a=9, me=True), pl("d", ranks=9, k=1, a=0)
+    res = fame.duel_settle(D({"c": 30, "d": 30}), rep(c, d), PID)
+    assert res["scores"]["c"][2] == 1.0
+
+
+def test_hold_stake_only_counts_present_duelists(tmp_path):
+    hub, _ = mk(tmp_path)
+    hub.start()
+    r = rep(pl("me", ranks=3, me=True), pl("b", ranks=5))
+    res = fame.duel_settle(D({"me": 30, "b": 30, "gone": 240}, rnd="901"), r, PID)
+    assert "gone" not in res["scores"]
+    day = hub.coins.day()
+    fame.apply_result(hub.coins, res, "me", day)
+    h = fame.holds_today(hub.coins.fame_state()["holds"], day)["hf_shears"]
+    assert h["stake"] == 30 and fame.rematch_cost("hf_shears", h) == 60

@@ -177,3 +177,745 @@ def test_api_error_over_http():
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+# ================================================================ P6：proto 2（E.7 / E.7b / E.11）
+import copy as _copy
+import json
+import json as _json
+import logging as _logging
+
+from seamstress import coins as C, fame, friends as F, postgame  # noqa: E402
+from mock_relay import RoomCore                                  # noqa: E402
+from test_postgame import eog as _eog                            # noqa: E402
+
+PARTY_ID = "party-p6"
+CODE = party.room_code(PARTY_ID)
+PU = {"Ann": "pu-me", "Bob": "pu-sona", "Cat": "pu-jinx", "Dan": "pu-malph"}
+PID = {n: F.pid(p) for n, p in PU.items()}
+
+
+class Lcu2:
+    """LCU 假客户端：lobby 成员（puuid / 名字）、当前召唤师、gameflow（gameId / 队列）、选人会话。"""
+
+    def __init__(self, me, world):
+        self.me, self.w = me, world
+
+    def get(self, path):
+        if path == "/lol-lobby/v2/lobby":
+            return {"partyId": PARTY_ID, "members": [{"puuid": PU[n], "gameName": n, "gameTag": "T" + n,
+                                                       "summonerLevel": 30} for n in self.w["members"]]}
+        if path == "/lol-summoner/v1/current-summoner":
+            return {"gameName": self.me, "tagLine": "T" + self.me, "summonerLevel": 30, "puuid": PU[self.me]}
+        if path == "/lol-gameflow/v1/session":
+            return {"gameData": {"gameId": self.w.get("gid", 0),
+                                 "queue": {"type": self.w.get("qtype", "NORMAL"), "id": 430,
+                                           "gameMode": self.w.get("mode", "CLASSIC")}}}
+        if path == "/lol-champ-select/v1/session":
+            return {"timer": {"adjustedTimeLeftInPhase": 61000}, "myTeam": []}
+        raise KeyError(path)
+
+
+def fast_connect(url):
+    import websocket
+    ws = websocket.create_connection(url, timeout=6, enable_multithread=True)
+    ws.settimeout(0.05)                      # 测试：收消息的空等短一点
+    return ws
+
+
+class Cli:
+    def __init__(self, relay_url, name, tmp, world, sync=False, start=True, bal=None, **gen):
+        self.name, self.dir = name, tmp / name
+        self.dir.mkdir(exist_ok=True)
+        cfg = config.load(os.path.join(ROOT, "config.toml"))
+        cfg.general.update(party_sync=sync, party_relay=relay_url, player="netease", **gen)
+        self.director = types.SimpleNamespace(phase="Lobby", following=False)
+        self.coins = C.Coins(str(self.dir / "coins.json"))
+        self.coins.welcome(None)
+        if bal is not None:
+            self.coins.data["balance"] = bal
+            self.coins._save()
+        self.friends = F.Friends(str(self.dir / "friends.json"))
+        self.eng = FakeEngine()
+        self.p = party.PartySync(cfg, FakeLib(["1"]), self.eng, self.director, lambda: Lcu2(name, world), "2.0.2",
+                                 coins=self.coins, friends=self.friends, connect=fast_connect)
+        self.p.poll_secs = 0.1
+        self.cfg = cfg
+        if start:
+            self.p.start()
+
+    @property
+    def pid(self):
+        return PID[self.name]
+
+    def stop(self):
+        self.p.stop()
+
+
+def room(relay):
+    return relay.rooms.get(CODE)
+
+
+def all_phase(clis, ph):
+    for c in clis:
+        c.director.phase = ph
+
+
+def p2_ready(clis, n=None):
+    n = n or len(clis)
+    return wait(lambda: all(len(c.p.proto2_peers()) == n for c in clis))
+
+
+def open_round(clis):
+    all_phase(clis, "ChampSelect")
+    assert wait(lambda: all(c.p.round for c in clis) and len({c.p.round for c in clis}) == 1)
+    return clis[0].p.round
+
+
+def raw_sent(relay):
+    return relay.received
+
+
+def make_rep(me_name, gid, party_names=("Ann", "Bob", "Cat"), early=False):
+    e = _eog(game_id=gid, mode="CLASSIC")
+    e["localPlayer"] = {"puuid": PU[me_name]}
+    rep = postgame.parse(e)
+    postgame.mark_party(rep, {"puuids": [PU[n] for n in party_names]})
+    postgame.assign_titles(rep)
+    if early:
+        rep.early_surrender = True
+    return rep
+
+
+@pytest.fixture
+def relay():
+    return MockRelay()
+
+
+def test_p6_three_clients_snapshot_consistent_lock_and_bet_err(tmp_path, relay):
+    url = relay.start()
+    w = {"members": ["Ann", "Bob", "Cat"]}
+    a, b, c = (Cli(url, n, tmp_path, w) for n in ("Ann", "Bob", "Cat"))
+    try:
+        assert p2_ready([a, b, c])
+        v = a.p.party_view()
+        assert v["bets"]["state"] == "closed" and v["bets"]["reason"] == "phase"
+        rnd = open_round([a, b, c])
+        assert rnd.startswith("cs-") and a.p.bet_state() == ("open", "")
+        a.p.bet_place("dmg", 50)
+        b.p.bet_place("dmg", 30)
+        c.p.bet_place("tank", 20)
+        want = {a.pid: 50, b.pid: 30}
+        assert wait(lambda: all({p: x.get("dmg") for p, x in (cl.p.snap or {}).get("bets", {}).items() if x.get("dmg")}
+                                == want for cl in (a, b, c)))
+        assert a.coins.balance == 1150 and a.coins.escrow_view()["dmg"] == 50
+        m = {mk["id"]: mk for mk in a.p.party_view()["bets"]["markets"]}
+        assert m["dmg"]["pool"] == 80 and m["dmg"]["mine"] == 50 and all(s["synced"] for s in m["dmg"]["stakes"])
+        a.p.loaded = lambda: True                       # Live Client GameStart → 发 lock
+        all_phase([a, b, c], "InProgress")
+        assert wait(lambda: all(cl.p.bet_state()[0] == "locked" for cl in (a, b, c)))
+        with pytest.raises(C.CoinError) as e:
+            b.p.bet_place("dmg", 10)
+        assert e.value.code == "locked" and b.coins.balance == 1170       # 锁后不扣款
+        # 绕过本机检查直接发：中转回 bet_err{locked}
+        b.p._send({"type": "bet", "round": rnd, "market": "dmg", "amount": 99})
+        assert wait(lambda: ("bet", CODE) in relay.received)
+        assert room(relay).storage["rounds"]["rounds"][rnd]["bets"][b.pid]["dmg"] == 30
+    finally:
+        for x in (a, b, c):
+            x.stop()
+
+
+def test_p6_new_peer_gets_snapshot_and_reconnect_restores(tmp_path, relay):
+    url = relay.start()
+    w = {"members": ["Ann", "Bob"]}
+    a, b = Cli(url, "Ann", tmp_path, w), Cli(url, "Bob", tmp_path, w)
+    try:
+        assert p2_ready([a, b])
+        rnd = open_round([a, b])
+        a.p.bet_place("both", 40)
+        assert wait(lambda: (b.p.snap or {}).get("bets", {}).get(a.pid, {}).get("both") == 40)
+        w["members"].append("Cat")
+        c = Cli(url, "Cat", tmp_path, w)
+        c.director.phase = "ChampSelect"
+        assert wait(lambda: c.p.round == rnd and (c.p.snap or {}).get("bets", {}).get(a.pid, {}).get("both") == 40)
+        # 断线重连：hello 后收到快照，本机注仍在
+        a.p._close()
+        assert wait(lambda: a.p.connected and a.p.round == rnd and a.p._snap_mine()["both"] == 40)
+        assert a.coins.escrow_view()["both"] == 40
+        c.stop()
+    finally:
+        a.stop(); b.stop()
+
+
+def test_p6_old_relay_closed_old_relay(tmp_path):
+    relay = MockRelay(proto=1)
+    url = relay.start()
+    w = {"members": ["Ann", "Bob"]}
+    a, b = Cli(url, "Ann", tmp_path, w), Cli(url, "Bob", tmp_path, w)
+    try:
+        assert wait(lambda: len(a.p.peers) == 2 and a.p.proto == 1)
+        all_phase([a, b], "ChampSelect")
+        time.sleep(0.4)
+        v = a.p.party_view()
+        assert v["bets"]["state"] == "closed" and v["bets"]["reason"] == "old_relay" and v["relay"]["proto"] == 1
+        with pytest.raises(C.CoinError) as e:
+            a.p.bet_place("dmg", 10)
+        assert e.value.code == "old_relay" and a.coins.balance == 1200
+        assert a.p.coin_board()["relay"] == "old" and [r["me"] for r in a.p.coin_board()["rows"]] == [True]
+        # 旧中转丢弃 debrief / bal 等新消息：不报错
+        assert a.p.send_debrief({"round": "1", "ach": []})
+        time.sleep(0.3)
+        assert b.p.debriefs == {}
+    finally:
+        a.stop(); b.stop()
+
+
+def test_p6_old_client_not_counted(tmp_path, relay):
+    url = relay.start()
+    w = {"members": ["Ann", "Bob"]}
+    a = Cli(url, "Ann", tmp_path, w)
+    cfg = config.load(os.path.join(ROOT, "config.toml"))
+    cfg.general.update(party_sync=True, party_relay=url, player="netease")
+    old = party.PartySync(cfg, FakeLib(["1"]), FakeEngine(), types.SimpleNamespace(phase="ChampSelect", following=False),
+                          lambda: FakeLcu("Bob", PARTY_ID), "2.0.1")
+
+    def hello_201():                                   # 2.0.1 客户端：hello 只有 5 项，没有 pid / proto
+        old._send({"type": "hello", "id": old.me, "name": "Bob", "setup": old.fingerprint(), "player": "netease",
+                   "version": "2.0.1"})
+        old._sent_fp = old.fingerprint()
+    old._hello = hello_201
+    old.start()
+    try:
+        assert wait(lambda: len(a.p.peers) == 2)
+        a.director.phase = "ChampSelect"
+        time.sleep(0.3)
+        v = a.p.party_view()
+        assert v["bets"]["reason"] == "not_party"
+        bob = next(m for m in v["members"] if m["name"] == "Bob")
+        assert bob["seamstress"] and bob["old"] and bob["fame"] is None
+    finally:
+        a.stop(); old.stop()
+
+
+def test_p6_sync_off_still_bets_no_play(tmp_path, relay):
+    url = relay.start()
+    w = {"members": ["Ann", "Bob"]}
+    a, b = Cli(url, "Ann", tmp_path, w, sync=False), Cli(url, "Bob", tmp_path, w, sync=False)
+    try:
+        assert a.p.relay_enabled and not a.p.sync_enabled and a.p.role == "off"
+        assert p2_ready([a, b])
+        open_round([a, b])
+        a.p.bet_place("dmg", 10)
+        assert wait(lambda: (b.p.snap or {}).get("bets", {}).get(a.pid, {}).get("dmg") == 10)
+        a.p.on_netease(pb("rift", "1"))
+        time.sleep(0.3)
+        assert not any(t in ("play", "leader") for t, _ in relay.received)
+        assert a.p.party_view()["relay"] == {"configured": True, "connected": True, "proto": 2, "error": "",
+                                              "sync": False}
+    finally:
+        a.stop(); b.stop()
+
+
+def test_p6_cancel_path_champselect_matchmaking_champselect(tmp_path, relay):
+    url = relay.start()
+    w = {"members": ["Ann", "Bob"]}
+    a, b = Cli(url, "Ann", tmp_path, w), Cli(url, "Bob", tmp_path, w)
+    fallback = []
+    for x in (a, b):
+        orig = x.coins._void_round
+        x.coins._void_round = lambda r, orig=orig: (fallback.append(r), orig(r))
+    try:
+        assert p2_ready([a, b])
+        old = open_round([a, b])
+        a.p.bet_place("dmg", 50)
+        b.p.bet_place("tank", 30)
+        a.coins.data["fame"]["owned"] = ["hf_thimble"]
+        assert wait(lambda: len((a.p.snap or {}).get("bets", {})) == 2)
+        all_phase([a, b], "Matchmaking")                    # 秒退后重新排队
+        assert wait(lambda: a.p.cancelled and b.p.cancelled)
+        assert a.coins.balance == 1200 and b.coins.balance == 1200
+        assert a.p.party_view()["bets"]["state"] == "cancelled"
+        assert wait(lambda: room(relay).storage["rounds"]["rounds"][old]["bets"] == {})   # amount:0 删掉了旧记录
+        new = open_round([a, b])
+        assert new != old and a.p.party_view()["bets"]["markets"] == []
+        a.p.bet_place("dmg", 20)
+        assert wait(lambda: (b.p.snap or {}).get("bets", {}).get(a.pid, {}).get("dmg") == 20)
+        assert fallback == []                               # 正常取消路径不走 take_stake 的换 round 兜底
+        kinds = [e["kind"] for e in a.coins.data["log"]]
+        assert "bet_refund" in kinds
+    finally:
+        a.stop(); b.stop()
+
+
+def test_p6_offline_bet_does_not_debit(tmp_path):
+    w = {"members": ["Ann", "Bob"]}
+    a = Cli("http://127.0.0.1:9", "Ann", tmp_path, w, start=False)
+    a.p.director.phase = "ChampSelect"
+    with pytest.raises(C.CoinError) as e:
+        a.p.bet_place("dmg", 10)
+    assert e.value.code == "offline" and a.coins.balance == 1200
+    assert a.p.party_view()["bets"]["reason"] == "offline"
+    a.cfg.general["party_relay"] = ""
+    assert a.p.party_view()["bets"]["reason"] == "no_relay"
+    a.cfg.general["bets_enabled"] = False
+    assert a.p.party_view()["bets"]["reason"] == "disabled"
+
+
+class DropBets(RoomCore):
+    """丢掉某个 pid 的 bet（模拟中转没收到）。"""
+    drop = ""
+
+    def msg(self, ws, text):
+        d = _json.loads(text)
+        me = self.socks.get(ws) or {}
+        if d.get("type") == "bet" and me.get("pid") == self.drop and d.get("amount", 0) > 0:
+            return []
+        return super().msg(ws, text)
+
+
+def test_p6_unsynced_2s_refund(tmp_path, relay):
+    url = relay.start()
+    core = relay.rooms[CODE] = DropBets()
+    core.drop = PID["Ann"]
+    w = {"members": ["Ann", "Bob"]}
+    a, b = Cli(url, "Ann", tmp_path, w), Cli(url, "Bob", tmp_path, w)
+    try:
+        assert p2_ready([a, b])
+        open_round([a, b])
+        a.p.bet_place("dmg", 40)
+        st = a.p.party_view()["bets"]["markets"][0]["stakes"]
+        assert [s["synced"] for s in st if s["me"]] == [False]          # 发送中
+        assert a.coins.balance == 1160
+        assert wait(lambda: a.coins.balance == 1200, 5)                  # 2 秒无回显 → 退回差额
+        assert any(e["kind"] == "bet_unsynced" for e in a.coins.data["log"])
+        assert a.coins.escrow_view()["dmg"] == 0
+    finally:
+        a.stop(); b.stop()
+
+
+def _lock_both(clis):
+    for c in clis:
+        c.p.loaded = lambda: True
+    all_phase(clis, "InProgress")
+    assert wait(lambda: all(c.p.bet_state()[0] == "locked" for c in clis))
+
+
+def test_p6_settle_end_to_end_zero_sum_pairs_and_excess_refund(tmp_path, relay):
+    url = relay.start()
+    w = {"members": ["Ann", "Bob", "Cat"], "gid": 0}
+    a, b, c = (Cli(url, n, tmp_path, w) for n in ("Ann", "Bob", "Cat"))
+    try:
+        assert p2_ready([a, b, c])
+        rnd = open_round([a, b, c])
+        a.p.bet_place("dmg", 50)                              # Ann 伤害第一（45000）
+        b.p.bet_place("dmg", 30)
+        c.p.bet_place("dmg", 100)
+        assert wait(lambda: len((a.p.snap or {}).get("bets", {})) == 3)
+        # 本机比快照多出来的 10（中转没收到）：结算时退回
+        a.coins.take_stake(rnd, "tank", 10)
+        _lock_both([a, b, c])
+        gid = 7302948811
+        all_phase([a, b, c], "EndOfGame")
+        res = {}
+        for cl in (a, b, c):
+            rep = make_rep(cl.name, gid)
+            # 先让他们成为好友（record_game 在 settle 前）：好友 = 锁定快照 ∪ 在线者
+            res[cl.name] = cl.p.settle_game(rep)
+            assert rep.peers == {a.pid, b.pid, c.pid} and rep.bets is not None
+        digests = {r["bets"]["digest"] for r in res.values()}
+        assert len(digests) == 1                                         # 各端结果一致
+        bals = {cl.name: cl.coins.balance for cl in (a, b, c)}
+        assert bals["Ann"] == 1200 + 76 and bals["Bob"] == 1200 - 30 and bals["Cat"] == 1200 - 50
+        assert sum(bals.values()) == 3600 + 76 - 80                      # Σdelta = −Σfee
+        assert any(e["kind"] == "bet_unsynced" for e in a.coins.data["log"])
+        fa = a.friends.get(b.pid)["duo"]
+        assert fa["bet_won"] == 30 and fa["bet_lost"] == 0 and fa["games"] == 1
+        assert b.friends.get(a.pid)["duo"]["bet_lost"] == 30
+        assert a.p.party_view()["bets"]["state"] == "settled"
+        last = a.p.party_view()["last"]
+        assert last["round"] == str(gid) and last["my_delta"] == 76
+        # 同一局再结算一次（重复 eog）：不再动币、不重复累加
+        a.p.settle_game(make_rep("Ann", gid))
+        assert a.coins.balance == 1276 and a.friends.get(b.pid)["duo"]["bet_won"] == 30
+        # 回到大厅：放下这一 round，下一次 round_open 的 prev = 它
+        all_phase([a, b, c], "Lobby")
+        assert wait(lambda: a.p.round == "" and a.p.prev_round == rnd)
+    finally:
+        for x in (a, b, c):
+            x.stop()
+
+
+def test_p6_temp_round_rebind_and_alias(tmp_path, relay):
+    url = relay.start()
+    w = {"members": ["Ann", "Bob"], "gid": 0}
+    a, b = Cli(url, "Ann", tmp_path, w), Cli(url, "Bob", tmp_path, w)
+    try:
+        assert p2_ready([a, b])
+        tmp = open_round([a, b])
+        assert tmp.startswith("cs-")
+        a.p.bet_place("dmg", 20)
+        b.p.bet_place("dmg", 20)
+        assert wait(lambda: len((b.p.snap or {}).get("bets", {})) == 2)
+        w["gid"] = 555000111                                       # 拿到真实 gameId → bet_rebind
+        assert wait(lambda: a.p.round == "555000111" and b.p.round == "555000111")
+        assert not a.p.cancelled and a.coins.escrow_view()["round"] == "555000111"     # 不是取消
+        assert a.coins.balance == 1180
+    finally:
+        a.stop(); b.stop()
+
+
+def test_p6_rebind_lost_alias_still_settles(tmp_path):
+    """bet_rebind 丢了：锁定快照还是 cs-…，round_alias 让它仍能和 eog gameId 对上。"""
+    w = {"members": ["Ann", "Bob"]}
+    a = Cli("http://x", "Ann", tmp_path, w, start=False)
+    a.p._set_puuid(PU["Ann"])
+    tmp = "cs-0123456789ab"
+    a.coins.take_stake(tmp, "dmg", 30)
+    snap = {"type": "bet_snapshot", "round": tmp, "locked": True, "lock_ts": 1, "ts": 1, "equip": {}, "duels": {},
+            "bets": {a.pid: {"name": "Ann", "dmg": 30, "tank": 0, "both": 0, "ts": 1},
+                     PID["Bob"]: {"name": "Bob", "dmg": 30, "tank": 0, "both": 0, "ts": 1}}}
+    a.p.round, a.p.locked_snaps[tmp] = tmp, snap
+    a.p.round_alias[tmp] = "99887766"
+    rep = make_rep("Ann", 99887766, ("Ann", "Bob"))
+    out = a.p.settle_game(rep)
+    assert out["bets"]["round"] == "99887766" and a.coins.balance == 1200 + 29
+    assert a.coins.escrow_view()["round"] == ""
+
+
+def test_p6_no_locked_snapshot_refunds(tmp_path):
+    w = {"members": ["Ann", "Bob"]}
+    a = Cli("http://x", "Ann", tmp_path, w, start=False)
+    a.p._set_puuid(PU["Ann"])
+    a.coins.take_stake("4242", "dmg", 30, borrow=False)
+    rep = make_rep("Ann", 4242, ("Ann", "Bob"))
+    out = a.p.settle_game(rep)
+    assert a.coins.balance == 1200 and out["bets"]["markets"][0]["refund"] and out["bets"]["markets"][0]["void"]
+
+
+def test_p6_bal_forward_hidden_crossday_and_no_debt(tmp_path, relay):
+    url = relay.start()
+    w = {"members": ["Ann", "Bob"]}
+    a = Cli(url, "Ann", tmp_path, w)
+    b = Cli(url, "Bob", tmp_path, w, share_balance=False)
+    try:
+        assert p2_ready([a, b])
+        assert wait(lambda: b.pid in a.p.board and a.pid in b.p.board)      # 进房立即收到彼此的 bal
+        assert a.p.board[b.pid]["hidden"] and not b.p.board[a.pid]["hidden"]
+        assert b.p.board[a.pid]["bal"] == 1200
+        # 新人进房：马上收到所有人的 bal
+        w["members"].append("Cat")
+        c = Cli(url, "Cat", tmp_path, w)
+        assert wait(lambda: {a.pid, b.pid} <= set(c.p.board))
+        # 跨日：对方 day 与本机不同 → today 视为 0
+        a.p._on_bal({"type": "bal", "bal": 900, "today": -300, "day": "1999-01-01", "from": c.pid})
+        assert a.p.board[c.pid]["today"] == 0 and a.p.board[c.pid]["bal"] == 900
+        # bal 不带欠款：只有 bal / today / day
+        a.coins.data["loan"]["principal"] = 300
+        msg = {"type": "bal", **a.p._my_bal()}
+        assert set(msg) == {"type", "bal", "today", "day"} and msg["bal"] == a.coins.balance
+        c.stop()
+        assert wait(lambda: c.pid not in a.p.board)                      # 离开房间的人从榜上移除
+    finally:
+        a.stop(); b.stop()
+
+
+def test_p6_profile_forwarded_and_cached_for_friends(tmp_path, relay):
+    url = relay.start()
+    w = {"members": ["Ann", "Bob"]}
+    a, b = Cli(url, "Ann", tmp_path, w), Cli(url, "Bob", tmp_path, w)
+    try:
+        b.friends.data["friends"][a.pid] = F._new_friend()               # Ann 已是 Bob 的好友
+        a.p.hof = types.SimpleNamespace(profile=lambda: {"games": 3, "wins": 2, "main_role": "", "roles": {},
+                                                           "top_champs": [], "ach_found": 1, "ach_total": 10,
+                                                           "titles_found": 18, "showcase": []},
+                                        cat=None, win_rate=lambda: 0.5)
+        assert p2_ready([a, b])
+        assert wait(lambda: b.friends.get(a.pid)["profile"].get("games") == 3)
+        prof = b.friends.get(a.pid)["profile"]
+        assert prof["pid"] == a.pid and "puuid" not in _json.dumps(prof)
+    finally:
+        a.stop(); b.stop()
+
+
+def test_p6_debrief_forward_from_not_stored(tmp_path, relay):
+    url = relay.start()
+    w = {"members": ["Ann", "Bob"]}
+    a, b = Cli(url, "Ann", tmp_path, w), Cli(url, "Bob", tmp_path, w)
+    got = []
+    b.p.on_debrief = got.append
+    try:
+        assert p2_ready([a, b])
+        assert a.p.send_debrief({"round": "123", "ach": [], "coin": {"hidden": True, "delta": 0, "fee": 0}})
+        assert wait(lambda: got)
+        assert got[0]["from"] == a.pid and got[0]["round"] == "123" and ("123", a.pid) in b.p.debriefs
+        assert "debrief" not in _json.dumps(room(relay).storage)
+        assert not a.p.send_debrief({"round": "1", "ach": ["x" * 7000]})   # > 6000 不发
+    finally:
+        a.stop(); b.stop()
+
+
+def test_p6_dup_pid_hello_rejected(tmp_path, relay):
+    url = relay.start()
+    w = {"members": ["Ann", "Bob"]}
+    a = Cli(url, "Ann", tmp_path, w)
+    try:
+        b = Cli(url, "Bob", tmp_path, w)
+        assert p2_ready([a, b])
+        dup = Cli(url, "Ann", tmp_path / "Bob", w)                       # 同一个账号的第二个 Seamstress
+        assert wait(lambda: dup.p.error == "dup_pid")
+        assert len([p for p in a.p.peers if p.get("pid") == a.pid]) == 1
+        dup.stop(); b.stop()
+    finally:
+        a.stop()
+
+
+def test_p6_hof_equip_duel_auto_stake_snapshot_and_hof_sync(tmp_path, relay):
+    url = relay.start()
+    w = {"members": ["Ann", "Bob"]}
+    a, b = Cli(url, "Ann", tmp_path, w), Cli(url, "Bob", tmp_path, w)
+    for x in (a, b):
+        x.coins.data["fame"]["owned"] = ["hf_thimble"]
+        x.coins.data["fame"]["equipped"] = "hf_thimble"
+        x.coins._save()
+    try:
+        assert p2_ready([a, b])
+        assert wait(lambda: all(p.get("hof") == "hf_thimble" for p in a.p.proto2_peers()))   # peers 带 hof
+        rnd = open_round([a, b])
+        # 今天第一次撞 → 全员 contested，开窗自动押 min(基础注 30, 余额)
+        assert wait(lambda: all(x.coins.escrow_view()["duel"] and x.coins.escrow_view()["duel"]["amount"] == 30
+                                for x in (a, b)))
+        assert wait(lambda: set(((a.p.snap or {}).get("duels") or {}).get("hf_thimble", {})) == {a.pid, b.pid})
+        v = a.p.party_view()
+        assert v["duels"][0]["title"] == "hf_thimble" and v["duels"][0]["state"] == "pending"
+        assert {m["pid"]: m["fame"]["state"] for m in v["members"]} == {a.pid: "contested", b.pid: "contested"}
+        assert a.coins.balance == 1170
+        _lock_both([a, b])
+        snap = a.p.locked_snaps[rnd]
+        assert snap["equip"] == {a.pid: "hf_thimble", b.pid: "hf_thimble"}
+        # 锁后单挑被拒（中转 bet_err locked；本机 fame_rematch 走 CoinHub 的 locked）
+        a.p._send({"type": "duel", "round": rnd, "title": "hf_thimble", "amount": 60})
+        time.sleep(0.3)
+        assert room(relay).storage["rounds"]["rounds"][rnd]["duels"]["hf_thimble"][a.pid]["amount"] == 30
+        # 锁后换装：快照里的 equip 冻结
+        a.coins.data["fame"]["owned"].append("hf_pin")
+        a.coins.data["fame"]["equipped"] = "hf_pin"
+        assert wait(lambda: any(p.get("hof") == "hf_pin" for p in b.p.proto2_peers()))
+        assert b.p.locked_snaps[rnd]["equip"][a.pid] == "hf_thimble"
+        a.coins.data["fame"]["equipped"] = "hf_thimble"
+        all_phase([a, b], "EndOfGame")
+        gid = 31337
+        reps = {}
+        for x in (a, b):
+            rep = reps[x.name] = make_rep(x.name, gid, ("Ann", "Bob"))
+            x.p.settle_game(rep)
+            assert rep.duels and rep.duels[0]["title"] == "hf_thimble" and not rep.duels[0]["void"]
+            if x is a:
+                # 先结算的赢家会发 hof_sync：模拟它在 Bob 结算之前就到了。Bob 的 resolve 必须仍用锁定时的占有记录，
+                # 否则本局赢家被当成占有者，Bob 那边单挑消失（两端结果不一致）
+                r0 = rep.duels[0]
+                b.coins.fame_tx(lambda f: fame.merge_hold(f.setdefault("holds", {}), b.coins.day(), "hf_thimble",
+                                                          {"pid": r0["winner"], "round": gid, "stake": 30}))
+        win = rep.duels[0]["winner"]
+        assert reps["Ann"].duels[0]["winner"] == win
+        # 没有锁定时的记录（重启）：去掉本局及以后的 gameId
+        assert "hf_thimble" not in b.p._holds_at_lock("cs-000000000000", str(gid))
+        assert "hf_thimble" in b.p._holds_at_lock("cs-000000000000", str(gid + 1))
+        assert win in (a.pid, b.pid)
+        assert a.coins.balance + b.coins.balance == 2400 - 1                  # 输家付 30，赢家手续费 1
+        for x in (a, b):
+            h = fame.holds_today(x.coins.fame_state()["holds"], x.coins.day())["hf_thimble"]
+            assert h == {"pid": win, "round": gid, "stake": 30}
+        assert a.friends.get(b.pid)["duo"]["bet_won"] + a.friends.get(b.pid)["duo"]["bet_lost"] == 30
+        # 新人进房：中转下发 hof_sync
+        w["members"].append("Cat")
+        c = Cli(url, "Cat", tmp_path, w)
+        assert wait(lambda: "hf_thimble" in fame.holds_today(c.coins.fame_state()["holds"], c.coins.day()))
+        # 中转清房（deleteAll 清掉 holds）后，占有者重新连上时重发 hof_sync（minor 9）
+        c.stop()
+        room(relay).storage.pop("holds", None)
+        (a if win == a.pid else b).p._close()
+        assert wait(lambda: "hf_thimble" in str(room(relay).storage.get("holds")))
+    finally:
+        a.stop(); b.stop()
+
+
+def test_p6_holder_auto_follows_rematch(tmp_path, relay):
+    url = relay.start()
+    w = {"members": ["Ann", "Bob"]}
+    a, b = Cli(url, "Ann", tmp_path, w), Cli(url, "Bob", tmp_path, w)
+    day = a.coins.day()
+    for x in (a, b):
+        x.coins.data["fame"]["owned"] = ["hf_thimble"]
+        x.coins.data["fame"]["equipped"] = "hf_thimble"
+        x.coins._save()
+        x.coins.fame_tx(lambda f: fame.merge_hold(f["holds"], day, "hf_thimble", {"pid": PID["Ann"], "round": 5, "stake": 30}))
+    try:
+        assert p2_ready([a, b])
+        rnd = open_round([a, b])
+        time.sleep(0.4)
+        # 占有者在场、没人押重赛：Ann active，Bob lost，没有单挑注
+        st = {m["pid"]: m["fame"]["state"] for m in b.p.party_view()["members"]}
+        assert st == {a.pid: "active", b.pid: "lost"} and b.coins.escrow_view()["duel"] is None
+        assert b.p.fame_status()["state"] == "lost" and b.p.fame_status()["rematch_cost"] == 60
+        # Bob 押 60 重赛（CoinHub.fame_rematch 的同一条路径：duel_stake + send_duel）
+        b.coins.duel_stake(rnd, "hf_thimble", 60, rematch=True)
+        b.p.send_duel(rnd, "hf_thimble", 60, True)
+        assert wait(lambda: (a.coins.escrow_view()["duel"] or {}).get("amount") == 60)    # 占有者自动跟注 min(X, 余额)
+        assert wait(lambda: {m["pid"]: m["fame"]["state"] for m in a.p.party_view()["members"]}
+                    == {a.pid: "contested", b.pid: "challenging"})
+    finally:
+        a.stop(); b.stop()
+
+
+def test_p6_bets_disabled_duel_zero_stake_still_contested(tmp_path, relay):
+    url = relay.start()
+    w = {"members": ["Ann", "Bob"]}
+    a = Cli(url, "Ann", tmp_path, w, bets_enabled=False)
+    b = Cli(url, "Bob", tmp_path, w)
+    for x in (a, b):
+        x.coins.data["fame"]["owned"] = ["hf_thimble"]
+        x.coins.data["fame"]["equipped"] = "hf_thimble"
+        x.coins._save()
+    try:
+        assert p2_ready([a, b])
+        open_round([a, b])
+        assert wait(lambda: a.coins.escrow_view()["duel"] is not None and b.coins.escrow_view()["duel"] is not None)
+        assert a.coins.escrow_view()["duel"]["amount"] == 0 and a.coins.balance == 1200
+        assert a.p.party_view()["bets"]["reason"] == "disabled"
+    finally:
+        a.stop(); b.stop()
+
+
+def test_p6_puuid_never_leaves_and_size_limits(tmp_path, relay, caplog):
+    url = relay.start()
+    w = {"members": ["Ann", "Bob"]}
+    sent = []
+    a, b = Cli(url, "Ann", tmp_path, w), Cli(url, "Bob", tmp_path, w)
+    try:
+        with caplog.at_level(_logging.DEBUG):
+            assert p2_ready([a, b])
+            open_round([a, b])
+            a.p.bet_place("dmg", 10)
+            assert wait(lambda: (b.p.snap or {}).get("bets", {}).get(a.pid))
+        core = room(relay)
+        blob = _json.dumps(core.storage, ensure_ascii=False) + _json.dumps(list(core.socks.values()), ensure_ascii=False)
+        for pu in PU.values():
+            assert pu not in blob and pu not in caplog.text
+        assert a.pid in blob
+        # 发送前自查 8192
+        assert not a.p._send({"type": "profile", "x": "y" * 9000})
+        big = {"type": "profile", "pid": a.pid, "showcase": [f"a{i}" * 40 for i in range(200)],
+               "top_champs": [{"cid": i, "name": "n" * 200} for i in range(5)]}
+        fit = party.fit_profile(big)
+        assert party.js_len(party.dumps(fit)) <= party.PROFILE_MAX
+    finally:
+        a.stop(); b.stop()
+
+
+def test_p6_window_mode_and_custom_closed(tmp_path, relay):
+    url = relay.start()
+    w = {"members": ["Ann", "Bob"], "mode": "STRAWBERRY"}
+    a, b = Cli(url, "Ann", tmp_path, w), Cli(url, "Bob", tmp_path, w)
+    try:
+        assert p2_ready([a, b])
+        all_phase([a, b], "ChampSelect")
+        assert wait(lambda: a.p.party_view()["bets"]["reason"] == "mode")
+        w["mode"], w["qtype"] = "CLASSIC", "CUSTOM"
+        time.sleep(0.4)
+        assert a.p.party_view()["bets"]["reason"] == "mode"
+        w["qtype"] = "NORMAL"
+        assert wait(lambda: a.p.party_view()["bets"]["state"] == "open")
+    finally:
+        a.stop(); b.stop()
+
+
+def test_p6_different_hints_adopt_relay_round(tmp_path, relay):
+    url = relay.start()
+    wa, wb = {"members": ["Ann", "Bob"], "gid": 111}, {"members": ["Ann", "Bob"], "gid": 222}
+    a, b = Cli(url, "Ann", tmp_path, wa), Cli(url, "Bob", tmp_path, wb)
+    try:
+        assert p2_ready([a, b])
+        rnd = open_round([a, b])
+        assert rnd in ("111", "222") and a.p.round == b.p.round == rnd
+    finally:
+        a.stop(); b.stop()
+
+
+def test_p6_bet_preview_validates_like_bet_place(tmp_path, relay):
+    url = relay.start()
+    w = {"members": ["Ann", "Bob"]}
+    a, b = Cli(url, "Ann", tmp_path, w), Cli(url, "Bob", tmp_path, w, bal=20)
+    try:
+        assert p2_ready([a, b])
+        open_round([a, b])
+        for add, code in ((5, "bad_amount"), (301, "max_stake"), ("x", "bad_amount"), (0, "bad_amount")):
+            for fn in (a.p.bet_preview, lambda m, x: a.p.bet_place(m, x)):
+                with pytest.raises(C.CoinError) as e:
+                    fn("dmg", add)
+                assert e.value.code == code
+        b.p.bet_place("dmg", 20)
+        assert wait(lambda: (a.p.snap or {}).get("bets", {}).get(b.pid))
+        pv = a.p.bet_preview("dmg", 50)
+        assert pv["stake"] == 50 and pv["gross_if_right"] == 20 and pv["fee_if_right"] == 1 and pv["borrow"] == 0
+        with pytest.raises(C.CoinError) as e:
+            b.p.bet_place("dmg", 30)                                 # 余额 0，不借 → insufficient
+        assert e.value.code == "insufficient" and e.value.extra["need"] == 30
+        assert b.p.bet_preview("dmg", 30)["borrow"] == 30
+    finally:
+        a.stop(); b.stop()
+
+
+def test_p6_postgame_settles_before_record_and_game_detail(tmp_path):
+    """PostGame.handle：before_record（压注 / 单挑结算、Report.peers、好友）在 HallOfFame.record 之前，
+    结果进 game_detail.bets / duels（D.3）；赛后顺序 record_game → settle → settle_round → record_pairs。"""
+    from seamstress.app import CoinHub
+    w = {"members": ["Ann", "Bob"]}
+    a = Cli("http://x", "Ann", tmp_path, w, start=False)
+    a.p._set_puuid(PU["Ann"])
+    pg = postgame.PostGame(types.SimpleNamespace(general={}), str(tmp_path / "hof.json"))
+    hub = CoinHub(a.coins, pg.hof, friends=a.friends)
+    a.p.hub, a.p.hof = hub, pg.hof
+    order = []
+    rf, rp = a.friends.record_game, a.friends.record_pairs
+    a.friends.record_game = lambda *x, **k: (order.append("record_game"), rf(*x, **k))[1]
+    a.friends.record_pairs = lambda *x, **k: (order.append("record_pairs"), rp(*x, **k))[1]
+    sr = a.coins.settle_round
+    a.coins.settle_round = lambda *x, **k: (order.append("settle_round"), sr(*x, **k))[1]
+    rec = pg.hof.record
+    pg.hof.record = lambda rep: (order.append("hof.record"), rec(rep))[1]
+    pg.before_record = a.p.settle_game
+    gid = 424242
+    a.coins.take_stake(str(gid), "dmg", 30)
+    a.coins.data["fame"]["owned"] = ["hf_thimble"]
+    a.p.round = str(gid)
+    a.p.locked_snaps[str(gid)] = {"round": str(gid), "locked": True, "lock_ts": 1, "ts": 1,
+                                  "equip": {PID["Ann"]: "hf_thimble", PID["Bob"]: "hf_thimble"},
+                                  "duels": {"hf_thimble": {PID["Ann"]: {"name": "Ann", "amount": 0, "rematch": False}}},
+                                  "bets": {PID["Ann"]: {"name": "Ann", "dmg": 30}, PID["Bob"]: {"name": "Bob", "dmg": 30}}}
+    e = _eog(game_id=gid, mode="CLASSIC")
+    rep = pg.handle(e, None, {"party": {"puuids": [PU["Ann"], PU["Bob"]]}})
+    assert order == ["record_game", "settle_round", "record_pairs", "hof.record"]
+    assert rep.peers == {PID["Ann"], PID["Bob"]}
+    g = pg.hof.game(gid)
+    assert g["bets"]["digest"] == rep.bets["digest"] and g["duels"][0]["title"] == "hf_thimble"
+    assert a.coins.data["today_net"]["bets"] == 29 and a.friends.get(PID["Bob"])["duo"]["bet_won"] == 30
+    assert "pu-" not in json.dumps(g.get("bets")) and "pu-" not in json.dumps(g.get("duels"))
+
+
+def test_p6_fame_rematch_sends_duel_via_hub(tmp_path):
+    from seamstress.app import CoinHub, envelope
+    w = {"members": ["Ann", "Bob"]}
+    a = Cli("http://x", "Ann", tmp_path, w, start=False)
+    a.p._set_puuid(PU["Ann"])
+    pg = postgame.PostGame(types.SimpleNamespace(general={}), str(tmp_path / "hof.json"))
+    hub = CoinHub(a.coins, pg.hof, friends=a.friends)
+    sent = []
+    a.p._send = lambda o: sent.append(o) or True
+    hub.on_duel = a.p.send_duel
+    hub.party = lambda: {"round": "77", "state": "open", "me": a.pid, "view": {}, "status": None}
+    a.coins.data["fame"]["owned"], a.coins.data["fame"]["equipped"] = ["hf_pin"], "hf_pin"
+    day = a.coins.day()
+    a.coins.fame_tx(lambda f: fame.merge_hold(f["holds"], day, "hf_pin", {"pid": PID["Bob"], "round": 9, "stake": 30}))
+    r = envelope(hub.api, "fame_rematch", {"title": "hf_pin"})
+    assert r["ok"] and sent == [{"type": "duel", "round": "77", "title": "hf_pin", "amount": 60, "rematch": True}]

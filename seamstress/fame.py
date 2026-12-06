@@ -269,8 +269,9 @@ def duelists(states: dict, equip: dict) -> dict:
 
 # ---------------------------------------------------------------- 单挑结算（E.11 duel_settle）
 def _kp(p, ours) -> float:
-    tk = sum(q.kills for q in ours if q.team == p.team and q.sub == p.sub)
-    return round((p.kills + p.assists) / tk, 4) if tk > 0 else 0.0
+    """D.3 口径（postgame.kp_of：封顶 1、2 位小数；Amendment 7 / gate P5）。"""
+    from .postgame import kp_of
+    return kp_of(p, sum(q.kills for q in ours if q.team == p.team and q.sub == p.sub))
 
 
 def _void(title: str, rnd: str, stakes: dict) -> dict:
@@ -351,7 +352,8 @@ def apply_result(coins, result: dict, me: str, day: str, *, finish: bool = True)
     def fn(f):
         if void or not winner or not title:
             return
-        top = max([int(x.get("stake") or 0) for x in result.get("lines") or ()] + [0])
+        here = result.get("scores") or {}            # 只算在场的单挑者，弃权者的注不算（gate P5 条件 4）
+        top = max([int(x.get("stake") or 0) for x in result.get("lines") or () if x.get("pid") in here] + [0])
         merge_hold(f.setdefault("holds", {}), day, title, {"pid": winner, "round": rnd, "stake": top})
         f["holds"] = prune_holds(f["holds"], day)
         st = f.setdefault("stats", {"won": 0, "lost": 0, "hold_days": [], "bought": 0})

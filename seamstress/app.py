@@ -106,6 +106,39 @@ def wire_catalog(postgame, lcu=None, app_dir: str | None = None, watcher=None):
 
 
 COIN_APIS = ("coins", "loan_repay")
+PARTY_APIS = ("party_view", "bet_place", "bet_preview", "coin_board",            # A.4 #2–#4 #23（P6）
+              "friends", "friend_profile", "friend_view_log")                   # A.4 #6 #7 #11（P6，gate P1 ④）
+
+
+def party_api(party, hub, name: str, a: dict):
+    """组排接口（P6）。party = PartySync（带 coins / friends / hof），hub = CoinHub（META）。"""
+    a = a or {}
+    if name == "party_view":
+        return party.party_view()
+    if name == "bet_preview":
+        return party.bet_preview(a.get("market"), a.get("add"))
+    if name == "bet_place":
+        return party.bet_place(a.get("market"), a.get("add"), bool(a.get("borrow")))
+    if name == "coin_board":
+        return party.coin_board()
+    fr = party.friends
+    if fr is None:
+        raise ApiError("unknown")
+    online = party.online_pids()
+    wr = party._wr_me()
+    if name == "friends":
+        return fr.list_view(online, wr)
+    if name == "friend_profile":
+        out = fr.profile_view(str(a.get("pid") or ""), online, wr, party.coins.day() if party.coins else None)
+        if out is None:
+            raise ApiError("unknown")
+        return out
+    if name == "friend_view_log":
+        fr.log_view()
+        if hub is not None:
+            hub.settle()                  # "串门"类 META（friend_views）
+        return {}
+    raise ApiError("unknown")
 FAME_APIS = ("fame_view", "fame_buy", "fame_equip", "fame_rematch")      # A.4 #12–#15（P5）
 META_ROUNDS = 3                   # META 解锁发币 → 又是币事件 → 再跑 META，最多 3 轮（同 HallOfFame._meta_pass）
 
@@ -116,10 +149,13 @@ class CoinHub:
 
     coins = coins.Coins；hof = postgame.HallOfFame；friends_path = friends.json（META 的好友类计数）。"""
 
-    def __init__(self, coins, hof, friends_path: str | None = None):
+    def __init__(self, coins, hof, friends_path: str | None = None, friends=None):
         self.coins = coins
         self.hof = hof
         self.friends_path = friends_path
+        self.friends = friends            # P6（gate P4d）：与 PartySync 共享的 friends.Friends 实例
+        self.general: dict = {}           # App 接上 cfg.general（loan_confirm）
+        self.on_duel = None               # P6：fame_rematch 扣款后把重赛注发到中转 on_duel(round, title, amount, rematch)
         self.lock = threading.RLock()
         self.game_music = 0.0             # 本局期间实际放歌的秒数（Report.music_sec）
         self._in_game = False
@@ -134,6 +170,10 @@ class CoinHub:
         return fame.owned_tiers(self.coins.data["fame"].get("owned") or ()), self.hof.ach_tiers()
 
     def _friends(self) -> tuple[dict, int]:
+        if self.friends is not None:
+            with self.friends.lock:
+                import copy as _copy
+                return _copy.deepcopy(self.friends.data["friends"]), int(self.friends.data.get("views", 0) or 0)
         if not self.friends_path:
             return {}, 0
         try:
@@ -277,11 +317,25 @@ class CoinHub:
             if hold.get("pid") == p.get("me"):
                 raise ApiError("no_duel")                 # 占有者自己不重赛（自动跟注在 P6）
             with self.lock:
-                self.coins.duel_stake(str(p["round"]), title, fame.rematch_cost(title, hold),
-                                            borrow=bool(a.get("borrow")), rematch=True)
+                cost = fame.rematch_cost(title, hold)
+                borrow = bool(a.get("borrow"))
+                if not self.general.get("loan_confirm", True):    # 关掉借款确认：与下注同一规则，自动借
+                    borrow = True
+                out = self.coins.duel_stake(str(p["round"]), title, cost, borrow=borrow, rematch=True)
                 self.settle()
+            if self.on_duel is not None:
+                self.on_duel(str(p["round"]), title, int(out.get("amount", cost)), True)
             return {"balance": self.coins.balance, "view": self._party().get("view") or {}}
         raise ApiError("unknown")
+
+    def allin(self) -> list:
+        """coin_allin（titles.EXTERNAL）：下注后余额正好为 0（下注前 ≥ 100）→ 计数 +1，解锁按 META 发币（P6）。"""
+        with self.lock:
+            new = self.hof.bump_external("coin_allin")
+            if new:
+                self.coins.unlocks([self.hof.unlock_item(x) for x in new], source="meta")
+            self.settle()
+            return new
 
     def api(self, name: str, a: dict):
         a = a or {}
@@ -355,8 +409,11 @@ class App:
         except Exception:
             log.warning("读取英雄目录缓存失败", exc_info=True)
         d = config_mod.app_dir()
+        from . import friends as friends_mod
+        self.friends = friends_mod.Friends(os.path.join(d, "friends.json"))      # 与 PartySync 共享（gate P4d）
         self.coinhub = CoinHub(coins_mod.Coins(os.path.join(d, "coins.json")), self.postgame.hof,
-                               os.path.join(d, "friends.json"))
+                               os.path.join(d, "friends.json"), friends=self.friends)
+        self.coinhub.general = self.cfg.general
         self.postgame.music_sec = lambda: self.coinhub.game_music
         self.postgame.on_recorded = self.coinhub.after_game
         try:
@@ -381,7 +438,14 @@ class App:
         self.sampler = LiveSampler(self.live, lambda: self.watcher.loaded)
         from .riot import LcuClient
         self.party = party_mod.PartySync(self.cfg, self.lib, self.engine, self.director,
-                                         lambda: LcuClient(self.cfg.general["league_path"]), APP_VERSION)
+                                         lambda: LcuClient(self.cfg.general["league_path"]), APP_VERSION,
+                                         coins=self.coinhub.coins, friends=self.friends, hof=self.postgame.hof)
+        self.party.hub = self.coinhub
+        self.party.loaded = lambda: bool(self.watcher.loaded)
+        self.party.live_ok = lambda: bool(self.status.get("game"))
+        self.coinhub.party = self.party.fame_party
+        self.coinhub.on_duel = self.party.send_duel
+        self.postgame.before_record = self.party.settle_game
         self.engine.party = self.party
         from .stream import Streamer
         self.engine.stream = Streamer()
@@ -540,7 +604,7 @@ class App:
                     "update": upd if upd.get("newer") else None,
                     "install": self.installer.state,
                     "sync": self.sync,
-                    "party": self.party.state(),
+                    "party": self.party.state(), "party_rev": getattr(self.party, "party_rev", 0),
                     "seq": seq, "logs": lines, **self.coinhub.state_view(a.get("cseq"))}
         if name == "relay_open":
             import webbrowser
@@ -556,12 +620,17 @@ class App:
         if name == "relay_check":
             from . import relay_deploy
             return relay_deploy.check(str(a.get("url") or self.cfg.general.get("party_relay") or ""))
+        if name == "relay_proto":           # P6：0 连不上 / 1 旧中转（需要重新部署）/ 2 新中转
+            from . import relay_deploy
+            return {"proto": relay_deploy.proto(str(a.get("url") or self.cfg.general.get("party_relay") or ""))}
         if name == "hall_of_fame":
             return self.postgame.hof.to_json()
         if name in ACH_APIS:
             return ach_api(self.postgame.hof, name, a)
         if name in COIN_APIS or name in FAME_APIS:
             return self.coinhub.api(name, a)
+        if name in PARTY_APIS:
+            return party_api(self.party, self.coinhub, name, a)
         if name == "hof_game":
             return self.postgame.hof.game(a.get("id"))
         if name == "discord_test":

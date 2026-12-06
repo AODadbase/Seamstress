@@ -68,6 +68,56 @@ def log_eog_keys(eog) -> None:
 
 
 GAMEID_TAG = "champselect.gameId>0"
+CS_POLL_SECS = 3.0           # 选人会话位置采集（E.3）
+LIVE_POS_SECS = 30.0         # 对局中 Live Client playerlist 位置缓存（E.3）
+
+
+def champ_select_positions(cs, pos: dict | None = None, spells: dict | None = None) -> tuple[dict, dict]:
+    """/lol-champ-select/v1/session → ({puuid: 位置}, {puuid: [spell1Id, spell2Id]})。位置经 positions.pick(…,
+    "champ_select")（同时写一次该来源的探针日志）；拿不到的人不覆盖已有值。"""
+    from .postgame import positions
+    pos, spells = dict(pos or {}), dict(spells or {})
+    if not isinstance(cs, dict):
+        return pos, spells
+    for m in cs.get("myTeam") or []:
+        if not isinstance(m, dict) or not m.get("puuid"):
+            continue
+        v = positions.pick(m, "champ_select")
+        if v:
+            pos[m["puuid"]] = v
+        sp = [m.get("spell1Id"), m.get("spell2Id")]
+        if all(isinstance(x, int) and not isinstance(x, bool) for x in sp):
+            spells[m["puuid"]] = sp
+    return pos, spells
+
+
+def live_positions(players) -> dict:
+    """Live Client /playerlist → {"riotIdGameName#riotIdTagLine"（小写）: 位置}（positions.pick(…, "liveclient")）。"""
+    from .postgame import positions
+    out = {}
+    for p in players or []:
+        if not isinstance(p, dict):
+            continue
+        name, tag = p.get("riotIdGameName") or "", p.get("riotIdTagLine") or ""
+        if not name:
+            rid = str(p.get("riotId") or "")
+            name, _, tag = rid.partition("#")
+        if not name:
+            continue
+        v = positions.pick(p, "liveclient")
+        if v:
+            out[f"{name}#{tag}".lower()] = v
+    return out
+
+
+def log_cherry_keys(eog) -> None:
+    """E.7 Amendment 7 / gate P3 第 6 条：斗魂竞技场的 eog 小队键名探针（只记一次，只有键名）。"""
+    if not isinstance(eog, dict) or str(eog.get("gameMode") or "").upper() != "CHERRY":
+        return
+    players = [p for t in (eog.get("teams") or []) if isinstance(t, dict)
+               for p in (t.get("players") or []) if isinstance(p, dict)]
+    log_keys_once("eog.cherry.player", players)
+    log_keys_once("eog.cherry.team", [t for t in eog.get("teams") or [] if isinstance(t, dict)])
 
 
 def _game_id_of(obj, *path) -> int:
@@ -272,6 +322,13 @@ class Watcher(threading.Thread):
         self.lobby_party: dict = {}           # 房间里的开黑成员
         self.game_party: dict = {}            # 开局时冻结的开黑成员
         self._last_lobby_poll = 0.0
+        # P6（E.3 第 2、3 级位置来源，Amendment 7 / gate P1）：选人会话每 3 秒按 puuid 存位置与召唤师技能；
+        # 对局中每 30 秒缓存 Live Client playerlist 的位置（按 "名字#tag" 小写）。赛后经 live["positions"] 交给 parse。
+        self.cs_positions: dict = {}          # puuid -> 归一化位置
+        self.cs_spells: dict = {}             # puuid -> [spell1Id, spell2Id]
+        self.live_positions: dict = {}        # "riotIdGameName#riotIdTagLine"（小写）-> 归一化位置
+        self._last_cs_poll = 0.0
+        self._last_live_pos = 0.0
         self.loaded = False
         self.music_muted_port = None       # 已对哪次客户端连接关闭过游戏音乐
         self.music_mute_before: bool | None = None
@@ -310,7 +367,11 @@ class Watcher(threading.Thread):
         if phase != self.phase:
             log.info("客户端阶段：%s -> %s", self.phase, phase)
             prev, self.phase = self.phase, phase
+            if phase == "ChampSelect" and prev != "ChampSelect":
+                self.cs_positions, self.cs_spells, self.live_positions = {}, {}, {}
+                self._last_cs_poll = 0.0
             if phase in IN_GAME_PHASES and prev not in IN_GAME_PHASES:
+                self._last_live_pos = 0.0
                 self.detector = GameDetector()
                 self.result_seen = False
                 self.game_party = dict(self.lobby_party)
@@ -347,6 +408,9 @@ class Watcher(threading.Thread):
                 and time.monotonic() - self._last_lobby_poll >= 3:
             self._last_lobby_poll = time.monotonic()
             self._poll_lobby()
+        if lcu_ok and phase == "ChampSelect" and time.monotonic() - self._last_cs_poll >= CS_POLL_SECS:
+            self._last_cs_poll = time.monotonic()
+            self._poll_champ_select()
         self.on_status({"lcu": lcu_ok, "phase": phase})
         if lcu_ok and self.on_lcu and self._lcu_seen_port != self.lcu.base:
             self._lcu_seen_port = self.lcu.base
@@ -381,6 +445,28 @@ class Watcher(threading.Thread):
                       if m.get("gameName") or m.get("summonerName")],
         }
 
+    def _poll_champ_select(self):
+        """E.3 第 2 级：选人会话 myTeam[] 的 assignedPosition 与召唤师技能，按 puuid 存（puuid 只在本机内存）。"""
+        try:
+            cs = self.lcu.get("/lol-champ-select/v1/session")
+        except Exception:
+            return
+        self.cs_positions, self.cs_spells = champ_select_positions(cs, self.cs_positions, self.cs_spells)
+
+    def _cache_live_positions(self, players) -> None:
+        """E.3 第 3 级：对局中每 30 秒缓存一次 Live Client playerlist 的位置。"""
+        now = time.monotonic()
+        if now - self._last_live_pos < LIVE_POS_SECS:
+            return
+        self._last_live_pos = now
+        got = live_positions(players)
+        if got:
+            self.live_positions.update(got)
+
+    def positions_hint(self) -> dict:
+        """postgame.parse 的 pos_hint：{"cs": {puuid: 位置}, "live": {"名字#tag": 位置}}（Amendment 7 / gate P1）。"""
+        return {"cs": dict(self.cs_positions), "live": dict(self.live_positions)}
+
     def _fetch_postgame(self):
         """结算界面出来后读完整结算数据（有时要过几秒才齐），交给战报模块。"""
         try:
@@ -400,11 +486,14 @@ class Watcher(threading.Thread):
                 if isinstance(data, dict) and data.get("teams") and any(t.get("players") for t in data["teams"]):
                     try:
                         log_eog_keys(data)
+                        log_cherry_keys(data)
                     except Exception:
                         log.debug("记录 eog 键名失败", exc_info=True)
                     self.on_postgame(data, self.champ_names, {"events": list(self.live_events),
                                                               "players": list(self.live_players),
-                                                              "party": dict(self.game_party)})
+                                                              "party": dict(self.game_party),
+                                                              "positions": self.positions_hint(),
+                                                              "spells": dict(self.cs_spells)})
                     return
                 self._halt.wait(2)
             log.info("没读到本局结算数据，跳过战报")
@@ -437,6 +526,7 @@ class Watcher(threading.Thread):
             self.live_events = events
         if players:
             self.live_players = players
+            self._cache_live_positions(players)
         max_id = max((int(e.get("EventID", -1)) for e in events), default=-1)
         if self.detector is None or max_id < self.detector.last_event_id:  # 新的一局
             self.detector = GameDetector()

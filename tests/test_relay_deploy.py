@@ -67,3 +67,21 @@ def test_bad_token():
     assert e.value.code == "bad_token"
     with pytest.raises(relay_deploy.DeployError):
         relay_deploy.deploy("short")
+
+
+def test_ping_proto_versions():
+    """P6：/ping 的 proto → 0 连不上 / 1 旧中转 / 2 新中转（设置页"中转需要更新"）。"""
+    import types as _t
+    from seamstress import relay_deploy as rd
+
+    def sess(payload, ok=True, boom=False):
+        def get(url, timeout=0):
+            if boom:
+                raise OSError("down")
+            return _t.SimpleNamespace(ok=ok, json=lambda: payload)
+        return _t.SimpleNamespace(get=get)
+    assert rd.proto("https://r", sess({"app": "seamstress-relay", "ok": True, "proto": 2})) == 2
+    assert rd.proto("https://r", sess({"app": "seamstress-relay", "ok": True})) == 1
+    assert rd.proto("https://r", sess({"app": "other"})) == 0
+    assert rd.proto("https://r", sess({}, boom=True)) == 0
+    assert rd.check("https://r", sess({"app": "seamstress-relay", "ok": True, "proto": 2}))

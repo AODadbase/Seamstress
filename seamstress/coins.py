@@ -863,6 +863,108 @@ class Coins:
             self._settle_duel(rnd, 0, 0, void=True)
         self._finish(rnd)
 
+    # ---- P6：取消 / 对账 / rebind（E.7 取消规则、M5 对账、B1 round_alias）----
+    def escrow_view(self) -> dict:
+        """本机 escrow 的只读拷贝：{"round", "dmg", "tank", "both", "duel": {"round","title","amount","rematch"} | None}。"""
+        with self.lock:
+            self._begin()
+            e = dict(self.data["escrow"])
+            fe = self.data["fame"].get("escrow")
+            e["duel"] = dict(fe) if isinstance(fe, dict) else None
+            return e
+
+    def cancel_round(self, rnd: str) -> dict:
+        """E.7 取消（锁定前阶段离开窗口 / 中转快照换了 round）：退还该 round 的压注 + 单挑注，借款 pending 注销。
+        这是正常取消路径（中转那边由调用方发 amount:0），不经过 take_stake 的换 round 兜底 `_void_round`。
+        返回 {"round","bets":{market: 本金},"duel": {"title","amount"} | None}（调用方据此发 amount:0）。"""
+        rnd = str(rnd or "")
+        with self.lock:
+            self._begin()
+            esc = self.data["escrow"]
+            fe = self.data["fame"].get("escrow")
+            out = {"round": rnd, "bets": {}, "duel": None}
+            if not rnd:
+                return out
+            if esc.get("round") == rnd:
+                out["bets"] = {m: int(esc.get(m, 0) or 0) for m in MARKETS if int(esc.get(m, 0) or 0) > 0}
+                self._settle(rnd, None, None, void=True)
+            if isinstance(fe, dict) and fe.get("round") == rnd:
+                out["duel"] = {"title": fe.get("title", ""), "amount": int(fe.get("amount", 0) or 0)}
+                self._settle_duel(rnd, 0, 0, void=True)
+            self._finish(rnd)
+            p = self.data["loan"].get("pending")
+            if p and p.get("round") == rnd:            # 没有注、只剩借款（不该发生）：直接注销
+                self.data["loan"]["pending"] = None
+            self._save()
+            return out
+
+    def unstake(self, rnd: str, market: str, amount: int) -> int:
+        """`bet_unsynced`（M5）：本机已扣、中转没有回显（2 秒）或锁定快照里比本机少 → 把差额从 escrow 退回。
+        本局有借款时先注销借款（退回的币先抵 pending），余下回到余额。返回实际退回的本金。"""
+        rnd = str(rnd or "")
+        with self.lock:
+            self._begin()
+            esc = self.data["escrow"]
+            if not rnd or esc.get("round") != rnd or market not in MARKETS:
+                return 0
+            amount = max(0, min(int(amount or 0), int(esc.get(market, 0) or 0)))
+            if amount <= 0:
+                return 0
+            esc[market] -= amount
+            self._move(amount, "bet_unsynced", f"压注未送达，已退回 {amount}", f"Bet not delivered, {amount} returned",
+                       rnd=rnd)
+            p = self.data["loan"].get("pending")
+            if p and p.get("round") == rnd and p.get("amount", 0) > 0:
+                r = min(int(p["amount"]), amount, self.data["balance"])
+                if r > 0:
+                    p["amount"] -= r
+                    self._move(-r, "loan_void", f"借款注销 {r}", f"Loan voided {r}", rnd=rnd, event=False)
+                if p["amount"] <= 0:
+                    self.data["loan"]["pending"] = None
+            if not any(int(esc.get(m, 0) or 0) > 0 for m in MARKETS):
+                fe = self.data["fame"].get("escrow")
+                if not (isinstance(fe, dict) and fe.get("round") == rnd):
+                    self._finish(rnd)
+                self.data["escrow"] = _empty_escrow()
+            self._save()
+            return amount
+
+    def rebind(self, old: str, new: str) -> bool:
+        """临时 round `cs-…` 换成真实 gameId（中转 bet_rebind / 本机 round_alias，E.7 v6）：escrow、单挑 escrow、
+        本局借款 pending、round 级收尾累加器、流水里的 round 一并改名。"""
+        old, new = str(old or ""), str(new or "")
+        if not old or not new or old == new:
+            return False
+        with self.lock:
+            self._begin()
+            hit = False
+            esc = self.data["escrow"]
+            if esc.get("round") == old:
+                esc["round"], hit = new, True
+            fe = self.data["fame"].get("escrow")
+            if isinstance(fe, dict) and fe.get("round") == old:
+                fe["round"], hit = new, True
+            p = self.data["loan"].get("pending")
+            if p and p.get("round") == old:
+                p["round"], hit = new, True
+            a = self.data.get("round_acc")
+            if isinstance(a, dict) and a.get("round") == old:
+                a["round"], hit = new, True
+            for e in self.data["log"]:
+                if e.get("round") == old:
+                    e["round"] = new
+            if hit:
+                self._save()
+            return hit
+
+    def fees_today(self) -> int:
+        """今天（07:00 界）付掉的压注 + 单挑手续费（币榜卡底"今日手续费"，E.7b）。"""
+        with self.lock:
+            self._begin()
+            t0 = boundary_t(self.data["day"])
+            return sum(-int(e.get("amount", 0)) for e in self.data["log"]
+                       if e.get("kind") in ("bet_fee", "duel_fee") and float(e.get("t", 0)) >= t0)
+
     # ---- 单挑（E.11；P5：与压注同一条扣款 / 借款路径，escrow 在 fame.escrow）----
     def duel_stake(self, rnd: str, title: str, amount: int, *, borrow: bool = False, rematch: bool = False) -> dict:
         """把单挑注扣进 fame.escrow（本 round 的总注 = amount，只能加不能减）。强制单挑的自动注由调用方按

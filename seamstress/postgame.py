@@ -743,6 +743,12 @@ def detail_players(game: dict) -> list:
     return [p for t in (game or {}).get("teams") or [] for p in t.get("players") or []]
 
 
+def kp_of(p, team_k: int) -> float:
+    """D.3 `game_detail.kp` = min(1, (k + a) / 队伍击杀)，保留 2 位；队伍 0 杀为 0。单挑平局链（E.11
+    Amendment 7 / gate P5）用同一个函数，单挑卡显示的数和判定用的数是同一个。"""
+    return round(min(1.0, (p.kills + p.assists) / team_k), 2) if team_k else 0.0
+
+
 def _detail_player(p: PlayerLine, rep: Report, team_k: int, team_dmg: float) -> dict:
     s = p.s
     mins = rep.length / 60 if rep.length > 0 else 0
@@ -754,7 +760,7 @@ def _detail_player(p: PlayerLine, rep: Report, team_k: int, team_dmg: float) -> 
          "six": dict(p.six), "ranks": dict(p.ranks),
          # v2
          "pos": p.pos, "tag": p.tag,
-         "kp": round(min(1.0, (p.kills + p.assists) / team_k), 2) if team_k else 0.0,
+         "kp": kp_of(p, team_k),
          "share": round(p.damage / team_dmg, 2) if team_dmg else 0.0,
          "vision": round(p.vision),
          "wards": int(_stat(s, "WARD_PLACED", "wardsPlaced")),
@@ -1430,6 +1436,52 @@ class HallOfFame:
         """名人堂里已收集的称号数（普通 18 个一开始就算）。"""
         return len(T.TITLES) + len(self.data["hidden"])
 
+    # ---- P6：组排用（E.4 好友资料、我的总胜率、外部计数项）----
+    def win_rate(self) -> float:
+        """我的总胜率（亲和度的 wr_me，E.5）；没打过对局按 0.5。"""
+        with self.lock:
+            c = (self._me() or {}).get("counters") or {}
+            g = int(c.get("games", 0) or 0)
+            return (int(c.get("wins", 0) or 0) / g) if g else 0.5
+
+    def profile(self) -> dict:
+        """E.4 `profile` 消息的成就 / 战绩部分（name / tag / ver / level / t 由 party.py 补）。只有"我"的数据，
+        不含 puuid、欠款、Discord、文件路径。"""
+        from . import achgen as A
+        with self.lock:
+            st = self._me_view()
+            c = st.get("counters") or {}
+            roles = {r: int(c.get(f"role_{r}", 0) or 0) for r in positions.VALID if int(c.get(f"role_{r}", 0) or 0) > 0}
+            champs = []
+            for cid, cc in (st.get("champ_c") or {}).items():
+                if not isinstance(cc, dict) or not str(cid).lstrip("-").isdigit():
+                    continue
+                champs.append({"cid": int(cid), "name": self.cat.champs.name(int(cid)) if self.cat.champs else "",
+                               "games": int(cc.get("games", 0) or 0), "wins": int(cc.get("wins", 0) or 0)})
+            champs.sort(key=lambda x: (-x["games"], x["cid"]))
+            summ = A.summary(self.cat, st)
+            found = sum(k["found"] for k in summ["kinds"])
+            total = sum(k["total"] for k in summ["kinds"])
+            return {"games": int(c.get("games", 0) or 0), "wins": int(c.get("wins", 0) or 0),
+                    "main_role": max(roles, key=lambda r: (roles[r], r)) if roles else "", "roles": roles,
+                    "top_champs": champs[:5], "ach_found": found, "ach_total": total,
+                    "titles_found": self.found(), "showcase": A.showcase(self.cat, st, 6)}
+
+    def bump_external(self, key: str, n: int = 1) -> list:
+        """外部计数项（titles.EXTERNAL，例 coin_allin：P6 在 take_stake 之后判定）+n，并解锁达到门槛的成就。
+        返回新解锁的 id（调用方按 META 那样发币，first.game = 0）。"""
+        if key not in T.EXTERNAL:
+            raise KeyError(key)
+        with self.lock:
+            me = self._me()
+            st = me if me is not None else self.data["players"].setdefault(
+                ME_PENDING, {"name": "", "me": True, "counters": {}, "ach": {}})
+            c = st.setdefault("counters", {})
+            c[key] = int(c.get(key, 0) or 0) + int(n)
+            new = self._unlock_plain(st, int(time.time()), 0)
+            self._save()
+            return new
+
     # ---- 接口（A.4 #18–#21；app.ach_api 包外壳）----
     def _me_view(self) -> dict:
         return self._me() or {}
@@ -1898,6 +1950,7 @@ class PostGame:
         self.last: Report | None = None
         self.music_sec = lambda: 0.0       # P4d：本局期间实际放歌的秒数（App 的计时器；Report.music_sec，gate P4b）
         self.on_recorded = None            # P4d：记完成就之后调用 on_recorded(rep)（party_game / unlocks）
+        self.before_record = None          # P6：记成就之前调用 before_record(rep)（压注 / 单挑结算、Report.peers、好友）
 
     def handle(self, eog: dict, champ_names: dict | None = None, live: dict | None = None) -> Report | None:
         live = live or {}
@@ -1912,6 +1965,11 @@ class PostGame:
         except Exception:
             log.debug("读取本局放歌秒数失败", exc_info=True)
         if rep.mode not in ("PRACTICETOOL", "TUTORIAL"):
+            if self.before_record is not None:
+                try:
+                    self.before_record(rep)
+                except Exception:
+                    log.warning("赛后压注 / 单挑结算出错", exc_info=True)
             self.hof.record(rep)
             if self.on_recorded is not None:
                 try:

@@ -115,3 +115,17 @@ def check(url: str, session=None) -> bool:
         return r.ok and r.json().get("app") == "seamstress-relay"
     except Exception:
         return False
+
+
+def proto(url: str, session=None) -> int:
+    """中转的协议版本（GET /ping 的 proto）：0 = 连不上 / 不是 Seamstress 中转，1 = 2.0.1 旧中转（没有 proto 字段），
+    2 = 2.0.2。设置页据此提示"中转需要更新（重新部署一次）"（E.7 中转表 /ping 行）。"""
+    try:
+        r = (session or requests).get(url.rstrip("/") + "/ping", timeout=8)
+        d = r.json() if r.ok else {}
+    except Exception:
+        return 0
+    if not isinstance(d, dict) or d.get("app") != "seamstress-relay":
+        return 0
+    v = d.get("proto")
+    return int(v) if isinstance(v, int) and not isinstance(v, bool) and v > 0 else 1
