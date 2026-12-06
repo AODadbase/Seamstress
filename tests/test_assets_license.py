@@ -199,9 +199,8 @@ def test_10_no_riot_cdn_in_source():
             with open(p, encoding="utf-8", errors="ignore") as fh:
                 text = fh.read()
             hits += [(os.path.relpath(p, ROOT), w) for w in BANNED_SOURCE if w in text]
-    # v6（MJ2）：CommunityDragon 回退由 P7 删除（app.py champion_icon、postgame ICON_URL）。
-    # 在那之前只允许 postgame.ICON_URL 这一处已知引用，其他地方一律判红。
-    known = {("seamstress/postgame.py", "communitydragon")}
+    # v6（MJ2）：CommunityDragon 回退已在 P7 删除（app.py champion_icon、postgame ICON_URL）：放行集合清空。
+    known: set = set()
     assert set(hits) <= known, f"源码出现 Riot CDN：{sorted(set(hits) - known)}"
 
 

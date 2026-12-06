@@ -1,7 +1,16 @@
-"""赛后六维雷达图：我方每人一张六边形雷达，拼成一张 PNG，随 Discord 战报作为附件上传。
+"""赛后六维雷达图（E.8b）：我方每人一个六边形雷达，拼成一张 PNG，随 Discord 战报作为附件上传。
 
-数值按本局全场 10 人里的最高值归一（最高 = 满格）。用 Pillow 画；Pillow 或中文字体缺失时返回 None，
-战报自动退回纯文字。
+- 接口：`render(rep, members, lang) -> bytes | None`，纯函数（除了读字体文件）；不联网、不读英雄头像（C.0）。
+- 每局归一化：每个轴按本局**全场**（斗魂 16 人）最高值归一；最小画到 0.06；全场为 0 的轴画 0、标签变灰
+  （`postgame.six_top` / `six_norm`，回顾页 / 组队战报的 `six.norm` 用同一个函数）。
+- 布局：每个面板逻辑尺寸 300 × 320，列数 1（1 人）/ 2（2–4 人）/ 3（5 人，3 + 2，第二行居中）。
+  输出按 `OUT_SCALE` = 2 倍像素（每个面板 600 × 640，与 George 认可的 5c161fd 同一清晰度）；先按 `DRAW_SCALE`
+  超采样绘制，再用 LANCZOS 缩小。> 400 KB 转 256 色调色板；仍 > 1 MB 返回 None（战报退回纯文字）。
+- 顶点旁：轴名 + 本局数值 + 全场名次（第 1 名金色）。
+- 所有颜色 / 线宽 / 虚线 / 尺寸只从 `RADAR_STYLE` 一张表取（U1 合入后在同一处换成 U1 的表）。
+- 字体：① 打包的霞鹜文楷子集（`ui/assets/fonts/wenkai-subset.ttf`，U1 交付；字符表 `wenkai-subset.chars.txt`）；
+  ② 系统 CJK 字体（只读取渲染，不打包）；③ Pillow 自带字体。名字里所选字体没有的字替换成 "·"。
+- Pillow 缺失 → None。
 """
 from __future__ import annotations
 
@@ -15,35 +24,201 @@ from . import postgame as P
 
 log = logging.getLogger(__name__)
 
-SS = 2                      # 先按 2 倍画，再缩小，边缘更平滑
-CELL_W, CELL_H = 600, 640   # 每张雷达（1 倍尺寸）
-HEAD_H = 92                 # 整张图顶部标题栏
-COLS = 3
-BG = (30, 31, 34)
-PANEL = (43, 45, 49)
-GRID = (78, 82, 90)
-TEXT = (219, 222, 225)
-MUTED = (148, 155, 164)
-GOLD = (232, 199, 122)
-THREADS = [(232, 199, 122), (122, 167, 255), (255, 122, 156), (122, 223, 181), (180, 140, 255)]
-# 轴顺序：从正上方顺时针
-AXES = ("kda", "dmg", "tank", "farm", "cc", "vision")
+# ---------------------------------------------------------------- 过渡样式表（gate P6 条件 6）
+# U1 还没有合入：数值按 E.8b，线色按 E.8b 的 token 顺序；hex 取自当前 `ui/index.html` 的 `:root`
+# （`--bg` `--text` `--muted` `--lace` `--gold`），`:root` 里还没有的 `--bg-deep` `--gold-hi` `--gold-lo`
+# `--prism-1/2/3` 取 C.2 / U0 色板定稿值。U1 合入后整张表换成 U1 的 `RADAR_STYLE`，其余代码不动。
+RADAR_STYLE = {
+    "panel_w": 300, "panel_h": 320,                 # 逻辑像素
+    "bg": "#0D1430",                                # --bg：底布（没有纹理时纯色）
+    "panel": "#161F42",                             # --panel rgba(26,36,74,.70) 叠在 --bg 上
+    "bg_deep": "#070B1C",                           # --bg-deep：针眼的芯
+    "text": "#F5F7FF",                              # --text
+    "muted": "#9AA6CC",                             # --muted
+    "dim": "#5A6488",                               # --muted 60%：全场为 0 的轴标签
+    "gold": "#E8C77A",                              # --gold：第 1 名
+    "gold_hi": "#FFE6A8",                           # --gold-hi：王冠
+    "gold_lo": "#8A6420",                           # --gold-lo：面板缝线边框
+    "threads": ("#FFE6A8", "#FFB3CF", "#9DB8FF", "#7FD1C7", "#DCE6FF"),   # 我 --gold-hi，--prism-1/2/3，--lace
+    "fill_alpha": 0.20,                             # 数据面填充 = 线色 20%
+    "stroke": 2.5, "stroke_dash": (7, 4),           # running stitch：线宽 2.5，虚线 7/4，圆头
+    "eye_r": 3,                                     # 顶点针眼 r 3（--bg-deep 填、线色描边）
+    "grid_alpha": 0.40, "grid_dash": (2, 4),        # 粉笔网格：--muted 40%，虚线 2/4
+    "spoke_w": 0.75,
+    "border_inset": 8, "border_dash": (6, 4), "border_w": 1.25, "border_r": 12,
+    "min_r": 0.06,                                  # 最小半径（全场为 0 的轴画 0）
+    "radius": 76,                                   # 雷达半径（逻辑像素）
+    "center_y": 176,
+    "button": 18,                                   # 面板头纽扣直径
+    "font_name": 15, "font_champ": 11, "font_axis": 10, "font_val": 10.5, "font_btn": 10, "font_note": 8.5,
+}
+OUT_SCALE = 2                   # 输出像素 = 逻辑像素 × 2
+DRAW_SCALE = 3                  # 绘制像素 = 逻辑像素 × 3（E.8b 的 3× 超采样；相对 2× 输出是 1.5×）
+PALETTE_OVER = 400 * 1024       # 超过就转 256 色
+MAX_BYTES = 1024 * 1024         # 超过就不附图
+MEMBERS = "team"                # 画谁："team" = 我方全队（5c161fd 的样子，George 认可）；"party" = 只画开黑成员（E.8b 原文）
+AXES = P.SIX                    # 从正上方顺时针
 
-_FONT_CANDIDATES = {
-    "win32": [r"C:\Windows\Fonts\msyhbd.ttc", r"C:\Windows\Fonts\msyh.ttc", r"C:\Windows\Fonts\simhei.ttf"],
-    "darwin": ["/System/Library/Fonts/PingFang.ttc", "/System/Library/Fonts/STHeiti Medium.ttc",
-               "/System/Library/Fonts/Hiragino Sans GB.ttc", "/Library/Fonts/Arial Unicode.ttf"],
-    "linux": ["/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+NOTE = {"zh": "Seamstress · 六维按本局全场最高值归一", "en": "Seamstress · normalized to this game's best"}
+
+_FONT_DIRS = ("assets", "fonts")
+_SYSTEM_FONTS = {
+    "win32": [r"C:\Windows\Fonts\msyh.ttc", r"C:\Windows\Fonts\msyhbd.ttc", r"C:\Windows\Fonts\simhei.ttf"],
+    "darwin": ["/System/Library/Fonts/Hiragino Sans GB.ttc", "/System/Library/Fonts/PingFang.ttc",
+               "/System/Library/Fonts/STHeiti Medium.ttc"],
+    "linux": ["/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
               "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc", "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc"],
 }
 
 
-def _font_path() -> str | None:
+def _rgb(h: str) -> tuple:
+    return tuple(bytes.fromhex(h.lstrip("#")))
+
+
+def ui_dir() -> str:
+    """与 app.ui_dir() 相同（打包后走 _MEIPASS）；这里不 import app，避免把整个应用拉进来。"""
+    from . import config
+    return os.path.join(config.resource_dir(), "seamstress", "ui")
+
+
+def bundled_font() -> tuple[str | None, frozenset]:
+    """① 打包字体与它的字符表（没有就 (None, 空)）。"""
+    d = os.path.join(ui_dir(), *_FONT_DIRS)
+    f = os.path.join(d, "wenkai-subset.ttf")
+    if not os.path.exists(f):
+        return None, frozenset()
+    try:
+        with open(os.path.join(d, "wenkai-subset.chars.txt"), encoding="utf-8") as fh:
+            chars = frozenset(fh.read()) - {"\n", "\r"}
+    except OSError:
+        chars = frozenset()
+    return f, chars
+
+
+def system_font() -> str | None:
+    """② 系统 CJK 字体（只读取渲染，不打包、不再分发）。"""
     plat = "win32" if sys.platform == "win32" else "darwin" if sys.platform == "darwin" else "linux"
-    for f in _FONT_CANDIDATES[plat]:
-        if os.path.exists(f):
-            return f
-    return None
+    return next((f for f in _SYSTEM_FONTS[plat] if os.path.exists(f)), None)
+
+
+def members_for(rep) -> list:
+    """要画的人：我在最前，然后开黑队友，再其他队友（按伤害）。MEMBERS="party" 时只留开黑成员（单排只有我）。"""
+    ps = sorted(rep.mine, key=lambda p: (not p.me, not p.party, -p.damage))
+    if MEMBERS == "party":
+        ps = [p for p in ps if p.me or p.party]
+    return ps[:5]
+
+
+def layout(n: int) -> tuple[int, int, list]:
+    """(列数, 行数, 每个面板左上角的逻辑坐标)：1 人 1 列，2–4 人 2 列，5 人 3 列（3 + 2，第二行居中）。"""
+    S = RADAR_STYLE
+    w, h = S["panel_w"], S["panel_h"]
+    cols = 1 if n <= 1 else 2 if n <= 4 else 3
+    rows = max(1, math.ceil(n / cols))
+    pos = []
+    for i in range(n):
+        r, c = divmod(i, cols)
+        in_row = min(cols, n - r * cols)
+        x0 = (cols - in_row) * w / 2
+        pos.append((x0 + c * w, r * h))
+    return cols, rows, pos
+
+
+class _Fonts:
+    """按 ① ② ③ 取字体；名字按字符覆盖选 ① 或 ②，缺的字换成 "·"。"""
+
+    def __init__(self, ImageFont, scale: float):
+        self.IF, self.k = ImageFont, scale
+        self.f1, self.chars1 = bundled_font()
+        self.f2 = system_font()
+        self._cache: dict = {}
+        self._miss: dict = {}
+
+    def get(self, path, px: float):
+        key = (path, px)
+        if key not in self._cache:
+            size = max(1, round(px * self.k))
+            if path:
+                self._cache[key] = self.IF.truetype(path, size)
+            else:
+                try:
+                    self._cache[key] = self.IF.load_default(size)
+                except TypeError:                       # Pillow < 10.1
+                    self._cache[key] = self.IF.load_default()
+        return self._cache[key]
+
+    def label_font(self, px):
+        return self.get(self.f1 or self.f2, px)
+
+    @staticmethod
+    def _glyph(font, ch: str) -> bytes:
+        from PIL import Image, ImageDraw
+        im = Image.new("L", (48, 48))
+        ImageDraw.Draw(im).text((4, 4), ch, font=font, fill=255)
+        return im.tobytes()
+
+    def _missing(self, path, ch: str) -> bool:
+        """这个字体画不出 ch（画出来和"没有的字"的方框一样，或者什么都没画）。"""
+        if ch.isspace():
+            return False
+        key = (path, ch)
+        if key not in self._miss:
+            try:
+                small = self.get(path, 24 / self.k)
+                g = self._glyph(small, ch)
+                self._miss[key] = g == self._glyph(small, "\U0010FFFD") or not any(g)
+            except Exception:
+                self._miss[key] = True
+        return self._miss[key]
+
+    def text(self, s: str, px: float):
+        """(字体, 能画出来的文字)。"""
+        s = str(s or "")
+        if self.f1 and all(c in self.chars1 for c in s):
+            return self.get(self.f1, px), s
+        path = self.f2 or self.f1
+        return self.get(path, px), "".join("·" if self._missing(path, c) else c for c in s)
+
+
+def _dash_path(d, pts, color, width, dash, gap, closed=True):
+    """沿折线画虚线（相位跨顶点连续），每段两端画圆头。"""
+    if closed:
+        pts = list(pts) + [pts[0]]
+    period = dash + gap
+    t0 = 0.0
+    r = width / 2
+    for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
+        L = math.hypot(x2 - x1, y2 - y1)
+        if L <= 0:
+            continue
+        ux, uy = (x2 - x1) / L, (y2 - y1) / L
+        s = 0.0
+        while s < L:
+            ph = (t0 + s) % period
+            if ph < dash:
+                e = min(L, s + dash - ph)
+                a, b = (x1 + ux * s, y1 + uy * s), (x1 + ux * e, y1 + uy * e)
+                d.line([a, b], fill=color, width=max(1, round(width)))
+                for (cx, cy) in (a, b):
+                    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=color)
+                s = e
+            else:
+                s += period - ph
+        t0 += L
+
+
+def _rrect_path(x1, y1, x2, y2, rad, steps=6):
+    """圆角矩形的折线（给虚线边框用）。"""
+    pts = []
+    for cx, cy, a0 in ((x2 - rad, y1 + rad, -90), (x2 - rad, y2 - rad, 0), (x1 + rad, y2 - rad, 90), (x1 + rad, y1 + rad, 180)):
+        for i in range(steps + 1):
+            a = math.radians(a0 + 90 * i / steps)
+            pts.append((cx + rad * math.cos(a), cy + rad * math.sin(a)))
+    return pts
+
+
+def _blend(c, a, base):
+    return tuple(round(base[i] * (1 - a) + c[i] * a) for i in range(3))
 
 
 def _value_text(k: str, v, mode: str) -> str:
@@ -52,113 +227,113 @@ def _value_text(k: str, v, mode: str) -> str:
     return P._six_value(k, v)
 
 
-def _dashed(d, a, b, fill, width, dash, gap):
-    (x1, y1), (x2, y2) = a, b
-    L = math.hypot(x2 - x1, y2 - y1)
-    if L <= 0:
-        return
-    ux, uy = (x2 - x1) / L, (y2 - y1) / L
-    t = 0.0
-    while t < L:
-        e = min(L, t + dash)
-        d.line([(x1 + ux * t, y1 + uy * t), (x1 + ux * e, y1 + uy * e)], fill=fill, width=max(1, round(width)))
-        t = e + gap
+def _crown(d, x, y, h, color, w):
+    """名字后的小王冠（金线折线自绘）。"""
+    pts = [(x, y + h), (x, y + h * 0.25), (x + h * 0.33, y + h * 0.6), (x + h * 0.6, y),
+           (x + h * 0.87, y + h * 0.6), (x + h * 1.2, y + h * 0.25), (x + h * 1.2, y + h), (x, y + h)]
+    d.line(pts, fill=color, width=max(1, round(w)), joint="curve")
 
 
-def _blend(c, a, base=PANEL):
-    return tuple(round(base[i] * (1 - a) + c[i] * a) for i in range(3))
+def _panel(img, d, fonts, rep, p, i, ox, oy, k, lang, top, last):
+    from PIL import Image, ImageDraw
+    S = RADAR_STYLE
+    s = lambda v: v * k                 # noqa: E731  逻辑 → 绘制像素
+    bg, panel, deep = _rgb(S["bg"]), _rgb(S["panel"]), _rgb(S["bg_deep"])
+    text, muted, dim, gold = _rgb(S["text"]), _rgb(S["muted"]), _rgb(S["dim"]), _rgb(S["gold"])
+    col = _rgb(S["threads"][i % len(S["threads"])])
+    W, H, inset = S["panel_w"], S["panel_h"], S["border_inset"]
+    # 布面板 + 一圈缝线边框
+    d.rounded_rectangle([s(ox + 4), s(oy + 4), s(ox + W - 4), s(oy + H - 4)], radius=s(S["border_r"] + 2), fill=panel)
+    _dash_path(d, _rrect_path(s(ox + inset), s(oy + inset), s(ox + W - inset), s(oy + H - inset), s(S["border_r"])),
+               _rgb(S["gold_lo"]), s(S["border_w"]), s(S["border_dash"][0]), s(S["border_dash"][1]))
+    # 面板头：纽扣（四个扣眼 + 序号）+ 玩家名（最醒目）+ 王冠；下一行英雄名
+    b = S["button"]
+    bx, by = ox + 22, oy + 22
+    d.ellipse([s(bx), s(by), s(bx + b), s(by + b)], fill=deep, outline=col, width=max(1, round(s(1.4))))
+    for hx, hy in ((0.24, 0.24), (0.76, 0.24), (0.24, 0.76), (0.76, 0.76)):
+        cx, cy, hr = bx + b * hx, by + b * hy, 0.8
+        d.ellipse([s(cx - hr), s(cy - hr), s(cx + hr), s(cy + hr)], fill=_blend(col, 0.55, deep))
+    fb, num = fonts.text(str(i + 1), S["font_btn"])
+    d.text((s(bx + b / 2), s(by + b / 2)), num, font=fb, fill=text, anchor="mm")
+    name = (p.name or "?")[:14]
+    fn, name = fonts.text(name, S["font_name"])
+    nx = bx + b + 8
+    d.text((s(nx), s(by + b / 2)), name, font=fn, fill=text, anchor="lm")
+    if p.mvp:
+        _crown(d, s(nx) + d.textlength(name, font=fn) + s(5), s(by + 3), s(11), _rgb(S["gold_hi"]), s(1.4))
+    fc, champ = fonts.text(p.champion or "", S["font_champ"])
+    d.text((s(nx), s(by + b + 6)), champ, font=fc, fill=col, anchor="lm")
+    # 雷达：4 圈粉笔网格 + 6 条辐条
+    R, cx, cy = S["radius"], ox + W / 2, oy + S["center_y"]
+    ang = [-math.pi / 2 + j * math.pi / 3 for j in range(6)]
+    pt = lambda r, j: (s(cx + r * math.cos(ang[j])), s(cy + r * math.sin(ang[j])))  # noqa: E731
+    grid = _blend(muted, S["grid_alpha"], panel)
+    for ring in (0.25, 0.5, 0.75, 1.0):
+        _dash_path(d, [pt(R * ring, j) for j in range(6)], grid, s(1), s(S["grid_dash"][0]), s(S["grid_dash"][1]))
+    for j in range(6):
+        d.line([pt(0, j), pt(R, j)], fill=grid, width=max(1, round(s(S["spoke_w"]))))
+    norm = P.six_norm(p, top, S["min_r"])
+    shape = [pt(R * v, j) for j, v in enumerate(norm)]
+    x0, y0 = int(s(ox)), int(s(oy))                     # 填充只在本面板大小的图层上画，再贴回去
+    layer = Image.new("RGBA", (int(s(W)), int(s(H))), (0, 0, 0, 0))
+    ImageDraw.Draw(layer).polygon([(x - x0, y - y0) for x, y in shape], fill=col + (round(255 * S["fill_alpha"]),))
+    img.paste(layer, (x0, y0), layer)
+    _dash_path(d, shape, col, s(S["stroke"]), s(S["stroke_dash"][0]), s(S["stroke_dash"][1]))
+    er = S["eye_r"]
+    for (x, y) in shape:
+        d.ellipse([x - s(er), y - s(er), x + s(er), y + s(er)], fill=deep, outline=col, width=max(1, round(s(1.2))))
+    # 轴标签：轴名 / 数值 · 名次（第 1 名金色）
+    fv = fonts.label_font(S["font_val"])
+    for j, key in enumerate(AXES):
+        lx, ly = pt(R + 20, j)
+        zero = top.get(key, 0) <= 0
+        rank = p.ranks.get(key, 0)
+        lab = P.six_label(key, rep.mode, lang)
+        val = _value_text(key, p.six.get(key, 0), rep.mode)
+        rk = f"#{rank}" if rank else ""
+        anchor = "m" if j in (0, 3) else ("l" if j in (1, 2) else "r")
+        dx = 0 if j in (0, 3) else (s(-4) if j in (1, 2) else s(4))
+        dy = s(-8) if j == 0 else s(8) if j == 3 else 0
+        ft_l, lab = fonts.text(lab, S["font_axis"])
+        y1, y2 = ly + dy - s(7), ly + dy + s(6)
+        d.text((lx + dx, y1), lab, font=ft_l, fill=dim if zero else muted, anchor=anchor + "m")
+        val_col = dim if zero else gold if rank == 1 else text
+        d.text((lx + dx, y2), f"{val} {rk}".strip(), font=fv, fill=val_col, anchor=anchor + "m")
+    if last:
+        fnote, note = fonts.text(NOTE[lang], S["font_note"])
+        d.text((s(ox + W / 2), s(oy + H - inset - 7)), note, font=fnote, fill=_blend(muted, 0.8, panel), anchor="mm")
 
 
-def players_for(rep) -> list:
-    """我方阵容：我在最前，然后开黑队友，再其他人。"""
-    return sorted(rep.mine, key=lambda p: (not p.me, not p.party, -p.damage))
-
-
-def render(rep, lang: str = "zh") -> bytes | None:
+def render(rep, members=None, lang: str = "zh") -> bytes | None:
+    """`members` = 要画的我方成员（我在前）；None = `members_for(rep)`。画不出来 / 太大 → None。"""
     try:
         from PIL import Image, ImageDraw, ImageFont
-    except Exception:
+    except ImportError:
         log.info("没有 Pillow，战报不带六维图")
         return None
-    fp = _font_path()
-    if not fp:
-        log.info("找不到中文字体，战报不带六维图")
-        return None
-    ps = players_for(rep)
-    if not ps or not ps[0].six:
+    ps = list(members if members is not None else members_for(rep))[:5]
+    if not ps or not all(p.six for p in ps):
         return None
     lang = P._lang(lang)
-
-    def font(px):
-        return ImageFont.truetype(fp, int(px * SS))
-
-    f_title, f_sub, f_name, f_champ, f_axis, f_val = font(30), font(17), font(30), font(17), font(19), font(18)
-    top = {k: max((q.six.get(k, 0) for q in rep.players), default=0) or 1 for k in AXES}
-    rows = math.ceil(len(ps) / COLS)
-    W, H = CELL_W * COLS, HEAD_H + CELL_H * rows
-    img = Image.new("RGB", (W * SS, H * SS), BG)
+    S = RADAR_STYLE
+    cols, rows, pos = layout(len(ps))
+    k = DRAW_SCALE
+    W, H = cols * S["panel_w"], rows * S["panel_h"]
+    img = Image.new("RGB", (W * k, H * k), _rgb(S["bg"]))
     d = ImageDraw.Draw(img)
-    s = lambda v: v * SS  # noqa: E731
-
-    title = "六维图" if lang == "zh" else "Six-stat radar"
-    note = "满格 = 本局全场最高 · 名次为全场 10 人" if lang == "zh" else "Full = best of all 10 players · ranks out of 10"
-    d.text((s(28), s(20)), "SEAMSTRESS", font=font(15), fill=GOLD)
-    d.text((s(28), s(40)), title, font=f_title, fill=TEXT)
-    tw = d.textlength(title, font=f_title)
-    d.text((s(28) + tw + s(16), s(52)), note, font=f_sub, fill=MUTED)
-
-    for i, p in enumerate(ps):
-        cx0, cy0 = (i % COLS) * CELL_W, HEAD_H + (i // COLS) * CELL_H
-        col = THREADS[i % len(THREADS)]
-        # 布面板 + 一圈缝线
-        box = [s(cx0 + 14), s(cy0 + 6), s(cx0 + CELL_W - 14), s(cy0 + CELL_H - 14)]
-        d.rounded_rectangle(box, radius=s(14), fill=PANEL)
-        x1, y1, x2, y2 = [v + s(9) * sg for v, sg in zip(box, (1, 1, -1, -1))]
-        for a, b in (((x1, y1), (x2, y1)), ((x2, y1), (x2, y2)), ((x2, y2), (x1, y2)), ((x1, y2), (x1, y1))):
-            _dashed(d, a, b, _blend(col, 0.45), s(1.5), s(9), s(6))
-        # 名字（主标题）+ 英雄 · 称号
-        name = p.name + (("（我）" if lang == "zh" else " (me)") if p.me else "")
-        d.text((s(cx0 + 40), s(cy0 + 30)), name, font=f_name, fill=TEXT)
-        t = P.T.TITLE_BY_ID.get(p.title)
-        sub = p.champion + (f"  ·  {t[2] if lang == 'zh' else t[3]}" if t else "") + (" · MVP" if p.mvp else "")
-        d.text((s(cx0 + 40), s(cy0 + 70)), sub, font=f_champ, fill=col)
-        # 雷达
-        cx, cy, R = cx0 + CELL_W / 2, cy0 + 120 + (CELL_H - 160) / 2, 158
-        ang = [-math.pi / 2 + j * math.pi / 3 for j in range(6)]
-        pt = lambda r, j: (s(cx + r * math.cos(ang[j])), s(cy + r * math.sin(ang[j])))  # noqa: E731
-        for ring in range(1, 6):
-            poly = [pt(R * ring / 5, j) for j in range(6)]
-            if ring == 5:
-                for j in range(6):
-                    _dashed(d, poly[j], poly[(j + 1) % 6], _blend(col, 0.7), s(2), s(8), s(5))
-            else:
-                d.line(poly + [poly[0]], fill=GRID, width=s(1))
-        for j in range(6):
-            d.line([pt(0, j), pt(R, j)], fill=GRID, width=s(1))
-        vals = [max(0.06, min(1.0, p.six.get(k, 0) / top[k])) for k in AXES]
-        shape = [pt(R * v, j) for j, v in enumerate(vals)]
-        layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
-        ImageDraw.Draw(layer).polygon(shape, fill=col + (82,))
-        img.paste(layer, (0, 0), layer)
-        d = ImageDraw.Draw(img)
-        d.line(shape + [shape[0]], fill=col, width=s(3), joint="curve")
-        for (x, y) in shape:
-            d.ellipse([x - s(5), y - s(5), x + s(5), y + s(5)], fill=col, outline=PANEL, width=s(2))
-        # 轴标签：名称 + 数值 · 名次
-        for j, k in enumerate(AXES):
-            lx, ly = pt(R + 46, j)
-            rank = p.ranks.get(k, 0)
-            lab = P.six_label(k, rep.mode, lang)
-            val = _value_text(k, p.six.get(k, 0), rep.mode)
-            rk = (f"第{rank}" if lang == "zh" else f"#{rank}") if rank else ""
-            line2 = f"{val}  {rk}"
-            wl, wv = d.textlength(lab, font=f_axis), d.textlength(line2, font=f_val)
-            anchor_x = 0.5 if j in (0, 3) else (0.0 if j in (1, 2) else 1.0)
-            off_x = s(-12) if j in (1, 2) else s(12) if j in (4, 5) else 0
-            for txt, f, w, dy, fill in ((lab, f_axis, wl, -s(24), MUTED),
-                                        (line2, f_val, wv, s(2), GOLD if rank == 1 else TEXT)):
-                d.text((lx - w * anchor_x + off_x, ly + dy), txt, font=f, fill=fill)
-    out = img.resize((W, H), Image.LANCZOS)
+    fonts = _Fonts(ImageFont, k)
+    top = P.six_top(rep)
+    for i, (p, (ox, oy)) in enumerate(zip(ps, pos)):
+        _panel(img, d, fonts, rep, p, i, ox, oy, k, lang, top, last=i == len(ps) - 1)
+    out = img.resize((W * OUT_SCALE, H * OUT_SCALE), Image.LANCZOS)
     buf = io.BytesIO()
-    out.save(buf, "PNG", optimize=True)
-    return buf.getvalue()
+    out.save(buf, "PNG", compress_level=6)              # optimize=True 只小 1%，却慢 2.5 倍（P7 实测）
+    data = buf.getvalue()
+    if len(data) > PALETTE_OVER:
+        buf = io.BytesIO()
+        out.quantize(256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE).save(buf, "PNG", optimize=True)
+        data = buf.getvalue()
+    if len(data) > MAX_BYTES:
+        log.info("六维图 %d 字节，超过 1 MB，不附图", len(data))
+        return None
+    return data

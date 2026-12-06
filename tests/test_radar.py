@@ -1,40 +1,272 @@
+"""E.8b Discord 六维雷达图（radar.py）与 multipart 上传 / 回退（post_discord）：测试 ①–⑧ + 过渡样式表。"""
+import builtins
+import io
+import json
+import os
+import re
+import sys
 from unittest import mock
 
-from seamstress import postgame as P, radar
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from seamstress import postgame as P, radar     # noqa: E402
+
+PIL = pytest.importorskip("PIL")
+from PIL import Image                             # noqa: E402
+
+URL = "https://discord.com/api/webhooks/1/abc"
+PANEL = (radar.RADAR_STYLE["panel_w"] * radar.OUT_SCALE, radar.RADAR_STYLE["panel_h"] * radar.OUT_SCALE)
 
 
 def _rep():
-    rep = P.sample_report()
-    P.assign_titles(rep)
-    return rep
+    return P.sample_report()
 
 
-def test_render_png():
-    if not radar._font_path():
-        return
-    png = radar.render(_rep(), "zh")
-    assert png and png[:8] == b"\x89PNG\r\n\x1a\n"
-    assert len(png) < 8 * 1024 * 1024
+def _size(png):
+    return Image.open(io.BytesIO(png)).size
 
 
-def test_with_radar_sets_attachment_and_falls_back():
+# ① PNG 签名；1 / 2 / 4 / 5 人的尺寸（逻辑 300×320 / 600×320 / 600×640 / 900×640，输出 × OUT_SCALE）
+@pytest.mark.parametrize("n,cols,rows", [(1, 1, 1), (2, 2, 1), (4, 2, 2), (5, 3, 2)])
+def test_1_png_and_sizes(n, cols, rows):
     rep = _rep()
-    pl, png = P.with_radar(rep, P.discord_payload(rep, "zh"), "zh")
-    if png:
-        assert pl["embeds"][1]["image"]["url"] == "attachment://radar.png"
-    with mock.patch.object(P.radar if hasattr(P, "radar") else radar, "render", side_effect=RuntimeError("x")):
-        pl2, png2 = P.with_radar(rep, P.discord_payload(rep, "zh"), "zh")
-    assert png2 is None and "image" not in pl2["embeds"][1]
+    png = radar.render(rep, radar.members_for(rep)[:n], "zh")
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    assert _size(png) == (PANEL[0] * cols, PANEL[1] * rows)
+    assert (cols * 300, rows * 320) == (radar.layout(n)[0] * 300, radar.layout(n)[1] * 320)
 
 
-def test_post_multipart_then_text_fallback():
-    url = "https://discord.com/api/webhooks/1/abc"
-    calls = []
+def test_1_layout_second_row_centered():
+    cols, rows, pos = radar.layout(5)
+    assert (cols, rows) == (3, 2) and pos[3] == (150.0, 320) and pos[4] == (450.0, 320)
 
-    def fake_post(u, **kw):
-        calls.append(kw)
-        return mock.Mock(status_code=413 if "files" in kw else 204)
-    pl = {"embeds": [{}, {"image": {"url": "attachment://radar.png"}}]}
-    with mock.patch.object(P.requests, "post", side_effect=fake_post):
-        ok, _ = P.post_discord(url, pl, png=b"\x89PNG")
-    assert ok and "files" in calls[0] and "json" in calls[1] and "image" not in calls[1]["json"]["embeds"][1]
+
+# ② 确定性
+def test_2_deterministic():
+    rep = _rep()
+    assert radar.render(rep, None, "zh") == radar.render(rep, None, "zh")
+
+
+# ③ 归一化：最大者 = 1.0；全场为 0 的轴画 0、不报错；无视野模式第 6 轴叫"存活 / Survival"
+def test_3_normalization_zero_axis_and_survival_label():
+    rep = _rep()
+    top = P.six_top(rep)
+    for k_i, k in enumerate(P.SIX):
+        best = max(rep.players, key=lambda q: q.six[k])
+        assert P.six_norm(best, top)[k_i] == 1.0
+    for p in rep.players:
+        p.six["cc"] = 0
+    top = P.six_top(rep)
+    assert top["cc"] == 0 and all(P.six_norm(p, top)[P.SIX.index("cc")] == 0.0 for p in rep.players)
+    low = min(rep.players, key=lambda q: q.six["dmg"])
+    low.six["dmg"] = 0
+    assert P.six_norm(low, P.six_top(rep))[P.SIX.index("dmg")] == radar.RADAR_STYLE["min_r"] == 0.06
+    assert radar.render(rep, None, "zh")[:4] == b"\x89PNG"
+    assert P.six_label("vision", "ARAM", "zh") == "存活" and P.six_label("vision", "ARAM", "en") == "Survival"
+    assert P.six_label("vision", "CLASSIC", "zh") == "视野"
+
+
+# ④ 中文 / 日文 / 韩文 / emoji 名字
+def test_4_cjk_and_emoji_names():
+    rep = _rep()
+    for p, n in zip(rep.mine, ("缝纫大师的剪刀手名字很长很长", "ソナちゃん", "소나짱", "🧵✂️Gwen🎀", "Ünïcødé")):
+        p.name = n
+    for lang in ("zh", "en"):
+        assert radar.render(rep, None, lang)[:4] == b"\x89PNG"
+
+
+def test_4_missing_chars_become_dot():
+    from PIL import ImageFont
+    f = radar._Fonts(ImageFont, 1)
+    f.f1, f.chars1, f.f2 = None, frozenset(), None                   # 只剩 ③ Pillow 自带字体
+    _font, txt = f.text("A缝🧵", 12)
+    assert txt.startswith("A") and "缝" not in txt and "·" in txt
+
+
+# ⑤ 没有 Pillow → None（战报纯文字）
+def test_5_import_error_returns_none():
+    real = builtins.__import__
+
+    def fake(name, *a, **kw):
+        if name == "PIL" or name.startswith("PIL."):
+            raise ImportError("no PIL")
+        return real(name, *a, **kw)
+    with mock.patch.object(builtins, "__import__", side_effect=fake):
+        assert radar.render(_rep(), None, "zh") is None
+
+
+# ⑥ 5 人最坏情况 ≤ 1 MB；> 400 KB 转调色板；> 1 MB → None
+def test_6_size_limits():
+    rep = _rep()
+    for p, n in zip(rep.mine, ("缝纫大师的剪刀手名字很长很长", "ソナちゃんソナちゃん", "소나짱소나짱소나짱", "🧵✂️Gwen🎀🎀🎀", "W" * 16)):
+        p.name = n
+    png = radar.render(rep, None, "zh")
+    assert len(png) <= 1024 * 1024
+    with mock.patch.object(radar, "PALETTE_OVER", 10 ** 9):
+        rgb = radar.render(rep, None, "zh")
+        assert Image.open(io.BytesIO(rgb)).mode == "RGB"
+    with mock.patch.object(radar, "PALETTE_OVER", 1):
+        pal = radar.render(rep, None, "zh")
+        assert Image.open(io.BytesIO(pal)).mode == "P" and len(pal) < len(rgb)
+    with mock.patch.object(radar, "MAX_BYTES", 1000):
+        assert radar.render(rep, None, "zh") is None
+
+
+def test_6_render_time_budget():
+    import time
+    rep = _rep()
+    radar.render(rep, None, "zh")
+    t = time.perf_counter()
+    radar.render(rep, None, "zh")
+    assert time.perf_counter() - t < 1.5            # 规格 < 300 ms（CI）；这里只防数量级退化
+
+
+# ⑦ post_discord：multipart、attachments、embeds[1].image；渲染异常 → 纯 JSON；400 → 恰好再发一次纯文字；
+#    ConnectionError / 5xx → 不重发
+class _Post:
+    def __init__(self, codes=(204,), exc=None):
+        self.codes, self.exc, self.calls = list(codes), exc, []
+
+    def __call__(self, url, **kw):
+        self.calls.append(kw)
+        if self.exc is not None:
+            raise self.exc
+        return mock.Mock(status_code=self.codes.pop(0) if self.codes else 204)
+
+
+def _payload_png():
+    rep = _rep()
+    return P.with_radar(rep, P.discord_payload(rep, "zh"), "zh")
+
+
+def test_7_multipart_attachment_and_image():
+    pl, png = _payload_png()
+    assert png and pl["attachments"] == [{"id": 0, "filename": "radar.png"}]
+    assert pl["embeds"][1]["image"] == {"url": "attachment://radar.png"} and len(pl["embeds"]) == len(P.discord_payload(_rep(), "zh")["embeds"])
+    fp = _Post()
+    with mock.patch.object(P.requests, "post", fp):
+        ok, _ = P.post_discord(URL, pl, png=png)
+    assert ok and len(fp.calls) == 1
+    kw = fp.calls[0]
+    assert kw["files"]["files[0]"][0] == "radar.png" and kw["files"]["files[0]"][2] == "image/png"
+    sent = json.loads(kw["data"]["payload_json"])
+    assert sent["attachments"][0]["filename"] == "radar.png" and sent["embeds"][1]["image"]["url"] == "attachment://radar.png"
+
+
+def test_7_render_error_and_switch_off_send_plain_json():
+    rep = _rep()
+    with mock.patch.object(radar, "render", side_effect=RuntimeError("x")):
+        pl, png = P.with_radar(rep, P.discord_payload(rep, "zh"), "zh")
+    assert png is None and "attachments" not in pl and "image" not in pl["embeds"][1]
+    pl2, png2 = P.with_radar(rep, P.discord_payload(rep, "zh"), "zh", enabled=False)       # discord_radar 关
+    assert png2 is None and "attachments" not in pl2
+    with mock.patch.object(radar, "render", return_value=b"\x89PNG" + b"0" * (1024 * 1024 + 1)):
+        pl3, png3 = P.with_radar(rep, P.discord_payload(rep, "zh"), "zh")
+    assert png3 is None and "image" not in pl3["embeds"][1]
+    fp = _Post()
+    with mock.patch.object(P.requests, "post", fp):
+        assert P.post_discord(URL, pl, png=png)[0]
+    assert "json" in fp.calls[0] and "files" not in fp.calls[0]
+
+
+@pytest.mark.parametrize("code", [400, 413, 415])
+def test_7_rejected_retries_plain_exactly_once(code, caplog):
+    pl, png = _payload_png()
+    fp = _Post(codes=(code, 204))
+    caplog.set_level("INFO", logger="seamstress.postgame")
+    with mock.patch.object(P.requests, "post", fp):
+        ok, _ = P.post_discord(URL, pl, png=png)
+    assert ok and len(fp.calls) == 2
+    plain = fp.calls[1]["json"]
+    assert "files" not in fp.calls[1] and "attachments" not in plain and "image" not in plain["embeds"][1]
+    assert any(f"HTTP {code}" in r.getMessage() and "纯文字" in r.getMessage() for r in caplog.records)
+    fp = _Post(codes=(code, code))
+    with mock.patch.object(P.requests, "post", fp):
+        ok, err = P.post_discord(URL, pl, png=png)
+    assert not ok and err == f"HTTP {code}" and len(fp.calls) == 2          # 只重发一次
+
+
+@pytest.mark.parametrize("code", [500, 502, 429, 401])
+def test_7_server_errors_not_retried(code):
+    pl, png = _payload_png()
+    fp = _Post(codes=(code,))
+    with mock.patch.object(P.requests, "post", fp):
+        ok, err = P.post_discord(URL, pl, png=png)
+    assert not ok and err == f"HTTP {code}" and len(fp.calls) == 1
+
+
+@pytest.mark.parametrize("exc", [P.requests.ConnectionError("x"), P.requests.Timeout("t")])
+def test_7_network_error_not_retried(exc):
+    pl, png = _payload_png()
+    fp = _Post(exc=exc)
+    with mock.patch.object(P.requests, "post", fp):
+        ok, err = P.post_discord(URL, pl, png=png)
+    assert not ok and err.startswith("network") and len(fp.calls) == 1
+
+
+def test_7_send_test_carries_image(tmp_path):
+    import types
+    cfg = types.SimpleNamespace(general={"language": "zh", "discord_radar": True})
+    pg = P.PostGame(cfg, str(tmp_path / "h.json"))
+    fp = _Post()
+    with mock.patch.object(P.requests, "post", fp):
+        assert pg.send_test(URL)[0]
+    assert "files" in fp.calls[0]
+    cfg.general["discord_radar"] = False
+    fp = _Post()
+    with mock.patch.object(P.requests, "post", fp):
+        assert pg.send_test(URL)[0]
+    assert "json" in fp.calls[0] and "files" not in fp.calls[0]
+
+
+# ⑧ 最坏情况 embed 总长 ≤ 5900，有图时与无图时相同（image.url 不计入）
+def test_8_embed_length_same_with_image():
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import test_postgame as TP
+    for kind in ("bets", "fame"):
+        rep, pl = TP._worst(kind, "zh")
+        n = sum(P._embed_len(e) for e in pl["embeds"])
+        pl2, png = P.with_radar(rep, json.loads(json.dumps(pl)), "zh")
+        assert png and sum(P._embed_len(e) for e in pl2["embeds"]) == n <= 5900
+
+
+# 过渡样式表（gate P6 条件 6）：radar.py 的颜色 / 线宽 / 虚线只从 RADAR_STYLE 取
+def test_style_table_is_single_source():
+    S = radar.RADAR_STYLE
+    assert S["fill_alpha"] == 0.20 and S["stroke"] == 2.5 and S["stroke_dash"] == (7, 4) and S["eye_r"] == 3
+    assert S["threads"] == ("#FFE6A8", "#FFB3CF", "#9DB8FF", "#7FD1C7", "#DCE6FF")      # --gold-hi，--prism-1/2/3，--lace
+    src = open(radar.__file__, encoding="utf-8").read()
+    i, j = src.index("RADAR_STYLE = {"), src.index("\n}\n", src.index("RADAR_STYLE = {"))
+    outside = src[:i] + src[j:]
+    assert not re.findall(r"#[0-9A-Fa-f]{6}\b", outside), "颜色只能写在 RADAR_STYLE 里"
+    assert not re.findall(r"\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)", outside), "不要在表外写 RGB 元组"
+    root = open(os.path.join(os.path.dirname(radar.__file__), "ui", "index.html"), encoding="utf-8").read()
+    for tok in ("--bg:#0D1430", "--muted:#9AA6CC", "--lace:#DCE6FF", "--gold:#E8C77A"):          # 取自当前 :root
+        assert tok in root.replace(" ", "")
+    assert S["bg"] == "#0D1430" and S["muted"] == "#9AA6CC" and S["gold"] == "#E8C77A"
+
+
+def test_no_network_no_champion_art():
+    src = open(radar.__file__, encoding="utf-8").read()
+    assert "requests" not in src and "http" not in src.lower().replace("https://", "") and "champion_id" not in src
+    with mock.patch.object(P.requests, "get", side_effect=AssertionError("no network")), \
+            mock.patch.object(P.requests, "post", side_effect=AssertionError("no network")):
+        assert radar.render(_rep(), None, "zh")[:4] == b"\x89PNG"
+
+
+def test_fonts_via_ui_dir_frozen(tmp_path, monkeypatch):
+    """字体路径走 ui_dir()（打包后 _MEIPASS）：① 存在时用它和它的字符表。"""
+    d = tmp_path / "seamstress" / "ui" / "assets" / "fonts"
+    d.mkdir(parents=True)
+    sysf = radar.system_font()
+    if not sysf:
+        pytest.skip("no system CJK font")
+    import shutil
+    shutil.copy(sysf, d / "wenkai-subset.ttf")
+    (d / "wenkai-subset.chars.txt").write_text("输出承伤ABC", encoding="utf-8")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
+    f, chars = radar.bundled_font()
+    assert f == str(d / "wenkai-subset.ttf") and "输" in chars
+    assert radar.render(_rep(), None, "zh")[:4] == b"\x89PNG"

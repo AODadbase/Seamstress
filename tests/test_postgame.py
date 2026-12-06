@@ -136,8 +136,8 @@ def test_discord_payload_limits():
         assert all(len(e.get("description", "")) <= 4096 for e in es)
     zh = postgame.discord_payload(rep, "zh", show_enemy=False, hof_found=27)["embeds"]
     assert "胜利" in zh[0]["title"] and "极地大乱斗" in zh[0]["title"]
-    assert zh[0]["thumbnail"]["url"].endswith("/99.png")
-    assert "27/100" in zh[-1]["footer"]["text"]
+    assert "thumbnail" not in zh[0]                       # C.0 / P7：整条战报不嵌任何 Riot 素材
+    assert "针织成就 · 已解锁 27" in zh[-1]["footer"]["text"] and "/100" not in zh[-1]["footer"]["text"]   # A.5
     assert len(zh) == 3                                   # 总览 + 我方 + 高光（成就），没有对面
     assert "五杀传说" in zh[1]["description"]
 
@@ -428,3 +428,215 @@ def test_parse_positions_and_hints():
     rep = postgame.parse(e, pos_hint={"cs": {"pu-sona": "SUPPORT"}, "live": {"malph#cn1": "TOP"}})
     pos = {p.name: p.pos for p in rep.players}
     assert pos["me"] == "MIDDLE" and pos["sona"] == "UTILITY" and pos["malph"] == "TOP" and pos["jinx"] == ""
+
+
+# ================================================================ P7：Discord 币 / 手续费 / 名人堂 / 单挑段落（E.8）
+from seamstress import bets as _bets, fame_catalog as _FC     # noqa: E402
+
+PRISMS = [t for t in _FC.IDS if _FC.rarity(t) == _FC.PRM]
+
+
+def _pid(rep, name):
+    return _bets.default_pid_of(next(p for p in rep.players if p.name == name))
+
+
+def _p7_rep(names=("me", "sona", "malph", "jinx", "garen"), long=False):
+    e = eog(mode="CLASSIC")
+    if long:
+        for i, pl in enumerate(e["teams"][0]["players"]):
+            pl["riotIdGameName"] = "缝纫大师的剪刀手" + "长名字测试玩家"[: 1 + i]       # 最长 16 个字符级别
+    rep = postgame.parse(e)
+    postgame.mark_party(rep, {"puuids": [p.puuid for p in rep.mine]})
+    postgame.assign_titles(rep)
+    return rep
+
+
+def _market(rep, mid, stakes, winners, fee_each=1):
+    lines = []
+    W = [p for p in stakes if p in winners]
+    L = [p for p in stakes if p not in winners]
+    pot = sum(stakes[p] for p in L)
+    for p, s in stakes.items():
+        if p in W:
+            g = pot // max(1, len(W))
+            lines.append({"pid": p, "name": "", "stake": s, "delta": g - fee_each, "fee": fee_each})
+        else:
+            lines.append({"pid": p, "name": "", "stake": s, "delta": -s, "fee": 0})
+    return {"id": mid, "winners": sorted(W), "refund": False, "void": False, "lines": lines, "pairs": []}
+
+
+def _all_bets(rep):
+    pids = [_bets.default_pid_of(p) for p in rep.mine]
+    st = {p: 300 for p in pids}
+    return {"round": "1", "markets": [_market(rep, m, st, pids[:2]) for m in _bets.MARKETS], "digest": "x"}
+
+
+def _duel(rep, title, who, winner, fee=5):
+    pids = [_pid(rep, n) for n in who]
+    w = _pid(rep, winner)
+    lines = [{"pid": p, "stake": 100, "delta": (95 * (len(pids) - 1) if p == w else -100), "fee": fee if p == w else 0}
+             for p in pids]
+    return {"title": title, "round": "1", "winner": w, "void": False, "pairs": [],
+            "scores": {p: [18 + i * 9, 30000, 0.5, 3] for i, p in enumerate(pids)}, "lines": lines}
+
+
+def _desc(pl):
+    return "\n".join(e.get("description", "") for e in pl["embeds"])
+
+
+def test_p7_coin_section_net_after_fee_and_fee_line():
+    rep = _p7_rep()
+    me, sona, malph = _pid(rep, "me"), _pid(rep, "sona"), _pid(rep, "malph")
+    rep.bets = {"round": "1", "digest": "d", "markets": [
+        {"id": "dmg", "winners": [me], "refund": False, "void": False, "pairs": [],
+         "lines": [{"pid": me, "name": "x", "stake": 50, "delta": 76, "fee": 4},
+                   {"pid": sona, "name": "y", "stake": 50, "delta": -50, "fee": 0},
+                   {"pid": malph, "name": "z", "stake": 30, "delta": -30, "fee": 0}]},
+        {"id": "tank", "winners": [], "refund": True, "void": False, "pairs": [],
+         "lines": [{"pid": me, "name": "x", "stake": 20, "delta": 0, "fee": 0}]}]}
+    pl = postgame.discord_payload(rep, "zh")
+    ce = next(e for e in pl["embeds"] if e.get("title") == "💰 SS币压注")
+    assert ce["color"] == 0xE8C77A
+    lines = ce["description"].split("\n")
+    assert lines[0] == "🔥 输出最高 · me ✓ +76"                       # 赢家 = 扣完手续费的到手数
+    assert lines[1] == "-# sona −50 · malph −30"
+    assert lines[2] == "🛡️ 承伤最高 · 无人压中，全部退还"
+    assert lines[3] == "👑 双冠 · 无人下注"
+    assert lines[-1] == "-# 手续费回收 4 🪙"
+    # 位置：高光之后、对面之前
+    titles = [e.get("title") for e in pl["embeds"]]
+    assert titles.index("💰 SS币压注") == len(titles) - 2 and titles[-1] == "对面阵容"
+    en = postgame.discord_payload(rep, "en")
+    assert "-# 4 🪙 fee burned" in _desc(en) and "🔥 Top damage · me ✓ +76" in _desc(en)
+    # discord_coins 关：没有币段落
+    assert "SS币压注" not in json.dumps(postgame.discord_payload(rep, "zh", coins=False), ensure_ascii=False)
+    # 没有人下注：没有币段落
+    rep.bets = None
+    assert "SS币压注" not in json.dumps(postgame.discord_payload(rep, "zh"), ensure_ascii=False)
+
+
+def test_p7_coin_void_texts_and_zero_fee():
+    rep = _p7_rep()
+    me = _pid(rep, "me")
+    rep.bets = {"round": "1", "digest": "d", "markets": [
+        {"id": "tank", "winners": [], "refund": True, "void": True, "pairs": [],
+         "lines": [{"pid": me, "name": "x", "stake": 20, "delta": 0, "fee": 0}]}]}
+    for p in rep.players:
+        p.taken = p.mitigated = 0
+    d = _desc(postgame.discord_payload(rep, "zh"))
+    assert "🛡️ 承伤最高 · 第一为 0，作废退还" in d and "手续费回收" not in d      # 手续费 0 不写
+    rep2 = _p7_rep()
+    rep2.early_surrender = True
+    rep2.bets = {"round": "1", "digest": "d", "markets": [
+        {"id": "dmg", "winners": [], "refund": True, "void": True, "pairs": [],
+         "lines": [{"pid": _pid(rep2, "me"), "name": "x", "stake": 20, "delta": 0, "fee": 0}]}]}
+    assert "🔥 输出最高 · 本局不结算，全部退还" in _desc(postgame.discord_payload(rep2, "zh"))
+
+
+def test_p7_fame_names_callout_and_duel_embed():
+    rep = _p7_rep()
+    me, sona, jinx = _pid(rep, "me"), _pid(rep, "sona"), _pid(rep, "jinx")
+    rep.fame = {me: "hf_shears", sona: PRISMS[0]}                     # 只有锁定快照里 active 的称号
+    rep.duels = [_duel(rep, "hf_thimble", ("jinx", "garen"), "jinx")]
+    rep.bets = {"round": "1", "digest": "d", "markets": [
+        {"id": "dmg", "winners": [me], "refund": False, "void": False, "pairs": [],
+         "lines": [{"pid": me, "name": "x", "stake": 50, "delta": 47, "fee": 3},
+                   {"pid": sona, "name": "y", "stake": 50, "delta": -50, "fee": 0}]}]}
+    pl = postgame.discord_payload(rep, "zh")
+    es = pl["embeds"]
+    head = es[0]["description"].split("\n")
+    pn = _FC.get(PRISMS[0])["zh"]
+    assert head[0] == f"🎖️ 名人堂：me「金剪刀」 · sona✨「{pn}」"            # 标题下第一行，棱彩前加 ✨
+    team = es[1]["description"]
+    assert "### me「金剪刀」（我）" in team and f"### sona「{pn}」" in team and "### jinx\n" in team
+    de = next(e for e in es if e.get("color") == 0xFFB3CF)
+    dl = de["description"].split("\n")
+    assert dl[0] == "**⚔️ 名人堂单挑「顶针侠」**"
+    assert dl[1] == "jinx 胜 · 六维名次和 18 vs 27 · +95 🪙（手续费 −5）"
+    assert dl[2] == "-# 今日「顶针侠」归 jinx；garen 可换称号或押 200 🪙 重赛"
+    titles = [e.get("title") for e in es]
+    assert es.index(de) == titles.index("💰 SS币压注") - 1                   # 单挑在币段落前
+    assert "-# 手续费回收 8 🪙" in _desc(pl)                                 # 压注 3 + 单挑 5
+    en = postgame.discord_payload(rep, "en")
+    assert 'me "Golden Shears"' in _desc(en) and '⚔️ Hall of Fame duel "Thimble Knight"' in _desc(en)
+    # fame_announce 关：没有称号、点名、单挑
+    off = _desc(postgame.discord_payload(rep, "zh", fame=False))
+    assert "名人堂" not in off and "「金剪刀」" not in off
+    # 作废的单挑
+    rep.early_surrender = True
+    rep.duels = [{"title": "hf_thimble", "round": "1", "winner": "", "void": True, "scores": {}, "pairs": [],
+                  "lines": [{"pid": jinx, "stake": 30, "delta": 0, "fee": 0}]}]
+    assert "⚔️ 名人堂单挑「顶针侠」作废（提前投降）· 押注已退还" in _desc(postgame.discord_payload(rep, "zh"))
+
+
+def _worst(kind, lang):
+    rep = _p7_rep(long=True)
+    ach = [a[0] for a in postgame.T.ACHIEVEMENTS][:40]
+    for p in rep.mine:
+        p.unlocked = list(ach[:8])
+        p.hidden = [h[0] for h in postgame.T.HIDDEN[:3]]
+        p.new_hidden = list(p.hidden)
+    rep.party_titles = [t[0] for t in postgame.T.PARTY[:10]]
+    rep.new_party = list(rep.party_titles)
+    rep.bets = _all_bets(rep)
+    if kind == "fame":
+        names = [p.name for p in rep.mine]
+        rep.fame = {_bets.default_pid_of(p): PRISMS[i] for i, p in enumerate(rep.mine)}
+        rep.duels = [_duel(rep, PRISMS[5], names[:3], names[0]), _duel(rep, PRISMS[6], names[3:], names[4])]
+    return rep, postgame.discord_payload(rep, lang, hof_found=5795)
+
+
+def test_p7_worst_cases_fit_and_keep_first_result_lines():
+    for kind in ("bets", "fame"):
+        for lang in ("zh", "en"):
+            rep, pl = _worst(kind, lang)
+            es = pl["embeds"]
+            assert sum(postgame._embed_len(e) for e in es) <= 5900, (kind, lang)
+            assert len(es) <= 10 and all(len(e.get("description", "")) <= 4096 for e in es)
+            tx = postgame.DTEXT[lang]
+            ce = next(e for e in es if e.get("title") == tx["coins"])
+            for m in _bets.MARKETS:                                       # 每盘第一行结果都在
+                assert any(ln.startswith(tx["mk"][m] + " · ") and "✓" in ln for ln in ce["description"].split("\n"))
+            if kind == "fame":
+                de = next(e for e in es if e.get("color") == 0xFFB3CF)
+                assert de["description"].count("**⚔️") == 2               # 两场单挑的标题行都在
+            assert "###" in es[1]["description"]                            # adadef1：名字仍是 ### 标题
+
+
+def test_p7_fit_order():
+    """_fit 删减顺序：手续费小字 → 单挑小字 → 顶部点名 → （说明小字 → 压注明细）→ 名字后的称号。"""
+    rep, _ = _worst("fame", "zh")
+    for p in rep.mine:
+        p.unlocked = []
+        p.hidden = []
+    rep.party_titles = []
+    full = postgame.discord_payload(rep, "zh")
+    n = sum(postgame._embed_len(e) for e in full["embeds"])
+    seen = []
+    for cap in range(n, n - 1200, -10):
+        old = postgame.FIT_MAX
+        postgame.FIT_MAX = cap
+        try:
+            d = _desc(postgame.discord_payload(rep, "zh"))
+        finally:
+            postgame.FIT_MAX = old
+        st = ("手续费回收" in d, "-# 今日" in d, "🎖️ 名人堂：" in d, "-# ||" in d, "「" in d.split("###", 1)[1].split("\n")[0])
+        if not seen or seen[-1] != st:
+            seen.append(st)
+    # 依次消失：先手续费、再单挑小字、再点名、再说明小字，名字后的称号最后
+    assert seen[0] == (True, True, True, True, True)
+    order = []
+    for a, b in zip(seen, seen[1:]):
+        order += [i for i in range(5) if a[i] and not b[i]]
+    assert order == [0, 1, 2, 3, 4], seen
+
+
+def test_p7_spoilers_and_name_headings_kept_and_no_riot_assets():
+    rep = _p7_rep()
+    pl = postgame.discord_payload(rep, "zh")
+    d = _desc(pl)
+    assert "### me（我）" in d and "-# ||" in d                             # adadef1
+    assert "thumbnail" not in json.dumps(pl) and "communitydragon" not in json.dumps(pl)
+    assert not hasattr(postgame, "ICON_URL") and not hasattr(postgame, "_icon")
+    assert postgame.TEXT["zh"]["new"] == "🆕 针织成就首次解锁" and postgame.TEXT["en"]["new"] == "🆕 first time in Stitchwork"
+    assert postgame.DTEXT["en"]["hof"].format(n=3) == "Stitchwork · 3 unlocked"

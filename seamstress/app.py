@@ -953,7 +953,8 @@ class App:
 
     # ---------- 本地网页服务器 ----------
     def champion_icon(self, cid: int) -> bytes | None:
-        """英雄头像：先看本地缓存，再向英雄联盟客户端要，最后从 CommunityDragon 下载。"""
+        """英雄头像：先看本地缓存，再向本机英雄联盟客户端要（C.0：不再从网上下载，都拿不到返回 None → 404，
+        界面显示首字母布标）。"""
         d = os.path.join(config_mod.app_dir(), "cache", "champ")
         path = os.path.join(d, f"{cid}.png")
         try:
@@ -970,14 +971,6 @@ class App:
                     data = r.content
         except Exception:
             pass
-        if data is None:
-            try:
-                import requests
-                r = requests.get(postgame_mod.ICON_URL.format(cid), timeout=5)
-                if r.ok and r.content[:4] == b"\x89PNG":
-                    data = r.content
-            except Exception:
-                pass
         if data:
             try:
                 os.makedirs(d, exist_ok=True)

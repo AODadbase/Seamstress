@@ -35,11 +35,11 @@ MODE_NAMES = {
 
 TEXT = {
     "zh": {"victory": "胜利", "defeat": "失败", "dmg": "伤害", "taken": "承伤", "heal": "治疗",
-           "hidden": "隐藏称号", "new": "🆕 名人堂首次解锁", "party": "组队称号", "ach": "成就解锁",
+           "hidden": "隐藏称号", "new": "🆕 针织成就首次解锁", "party": "组队称号", "ach": "成就解锁",
            "enemy": "对面", "footer": "Seamstress 赛后战报", "you": "（我）",
            "sample": "（测试消息，这是一局示例数据）", "colon": "：", "sep": "、"},
     "en": {"victory": "Victory", "defeat": "Defeat", "dmg": "dmg", "taken": "taken", "heal": "heal",
-           "hidden": "Hidden title", "new": "🆕 first time in the Hall of Fame", "party": "Party titles",
+           "hidden": "Hidden title", "new": "🆕 first time in Stitchwork", "party": "Party titles",
            "ach": "Achievements unlocked", "enemy": "Enemy team", "footer": "Seamstress post-game report",
            "you": " (me)", "sample": "(Test message with sample data)", "colon": ": ", "sep": ", "},
 }
@@ -649,6 +649,20 @@ def rank_six(rep: Report) -> None:
         vals = sorted((p.six[k] for p in rep.players), reverse=True)
         for p in rep.players:
             p.ranks[k] = vals.index(p.six[k]) + 1
+
+
+def six_top(rep: Report) -> dict:
+    """每个轴本局全场（斗魂 16 人）的最高值（E.8b 归一化的分母）。"""
+    return {k: max((float((q.six or {}).get(k, 0) or 0) for q in rep.players), default=0.0) for k in SIX}
+
+
+def six_norm(p: PlayerLine, top: dict, min_r: float = 0.06) -> list:
+    """六维归一化（E.8b / D.7 同一口径）：`six[k] / 全场最大`，最小 min_r；全场为 0 的轴一律 0。"""
+    out = []
+    for k in SIX:
+        t = float(top.get(k, 0) or 0)
+        out.append(0.0 if t <= 0 else max(min_r, min(1.0, float((p.six or {}).get(k, 0) or 0) / t)))
+    return out
 
 
 def six_label(k: str, mode: str, lang: str) -> str:
@@ -1651,20 +1665,42 @@ _ACH: dict = {"cat": None}            # 当前英雄目录对应的成就目录�
 
 
 # ---------- Discord ----------
-ICON_URL = "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/v1/champion-icons/{}.png"
 RARITY_TAG = {"zh": {"prism": "🌈 棱彩", "gold": "🥇 黄金", "silver": "🥈 白银"},       # v3（E.8 / B.0.12）三档
               "en": {"prism": "🌈 Prismatic", "gold": "🥇 Gold", "silver": "🥈 Silver"}}
 DTEXT = {
     "zh": {"brand": "SEAMSTRESS · 赛后战报", "len": "时长", "kills": "人头", "gold": "经济", "mvp": "👑 本场 MVP",
            "top_dmg": "🔥 最高输出", "top_tank": "🛡️ 最能扛", "team": "我方阵容", "enemy": "对面阵容", "hl": "✨ 本局高光",
-           "party": "👥 组队称号", "ach": "🎖️ 成就解锁", "ach_sum": "本局 {n} 个 · 点开黑条查看", "hof": "名人堂 · 称号 {n}/100", "me": "（我）", "new": "`✦ 首次解锁`",
+           "party": "👥 组队称号", "ach": "🎖️ 成就解锁", "ach_sum": "本局 {n} 个 · 点开黑条查看", "hof": "针织成就 · 已解锁 {n}", "me": "（我）", "new": "`✦ 首次解锁`",
            "sample": "这是一条测试消息，用的是示例数据。", "dmg": "伤害", "taken": "承伤", "heal": "治疗",
-           "six": "六维", "best": "全场第一", "enemy_tag": "（对面）", "farm_note": "发育 = 总金币减去估算的人头钱"},
+           "six": "六维", "best": "全场第一", "enemy_tag": "（对面）", "farm_note": "发育 = 总金币减去估算的人头钱",
+           # E.8：SS币 / 名人堂 / 单挑
+           "coins": "💰 SS币压注", "mk": {"dmg": "🔥 输出最高", "tank": "🛡️ 承伤最高", "both": "👑 双冠"},
+           "no_bets": "无人下注", "no_winner": "无人压中，全部退还", "all_right": "全员压中，全部退还",
+           "void0": "第一为 0，作废退还", "void_all": "本局不结算，全部退还", "fee": "手续费回收 {n} 🪙",
+           "fame": "🎖️ 名人堂：", "q": "「{t}」", "duel": "⚔️ 名人堂单挑「{t}」",
+           "duel_win": "{w} 胜 · 六维名次和 {a} vs {b}", "duel_coin": " · +{n} 🪙", "duel_fee": "（手续费 −{f}）",
+           "duel_solo": "{w} 占有 · 对手不在本局，不转币",
+           "duel_note": "今日「{t}」归 {w}；{l} 可换称号或押 {x} 🪙 重赛",
+           "duel_note0": "今日「{t}」归 {w}；{l} 可换称号或重赛（不押币）",
+           "duel_void": "⚔️ 名人堂单挑「{t}」作废（{why}）· 押注已退还",
+           "why": {"early": "提前投降", "mode": "本模式不开盘", "absent": "单挑者都不在本局", "": "没有锁定"}},
     "en": {"brand": "SEAMSTRESS · POST-GAME", "len": "Time", "kills": "Kills", "gold": "Gold", "mvp": "👑 MVP",
            "top_dmg": "🔥 Top damage", "top_tank": "🛡️ Top tank", "team": "Your team", "enemy": "Enemy team", "hl": "✨ Highlights",
-           "party": "👥 Party titles", "ach": "🎖️ Achievements", "ach_sum": "{n} this game · tap the bars to reveal", "hof": "Hall of Fame · {n}/100 titles", "me": " (me)", "new": "`✦ NEW`",
+           "party": "👥 Party titles", "ach": "🎖️ Achievements", "ach_sum": "{n} this game · tap the bars to reveal", "hof": "Stitchwork · {n} unlocked", "me": " (me)", "new": "`✦ NEW`",
            "sample": "Test message with sample data.", "dmg": "dmg", "taken": "taken", "heal": "heal",
-           "six": "Ranks", "best": "Best in game", "enemy_tag": "(enemy)", "farm_note": "Farm = gold minus estimated kill gold"},
+           "six": "Ranks", "best": "Best in game", "enemy_tag": "(enemy)", "farm_note": "Farm = gold minus estimated kill gold",
+           "coins": "💰 SS coin bets", "mk": {"dmg": "🔥 Top damage", "tank": "🛡️ Top tank", "both": "👑 Double crown"},
+           "no_bets": "no bets", "no_winner": "nobody called it, all refunded", "all_right": "everyone called it, all refunded",
+           "void0": "top value was 0, void and refunded", "void_all": "no contest this game, all refunded",
+           "fee": "{n} 🪙 fee burned",
+           "fame": "🎖️ Hall of Fame: ", "q": " \"{t}\"", "duel": "⚔️ Hall of Fame duel \"{t}\"",
+           "duel_win": "{w} wins · six-stat rank sum {a} vs {b}", "duel_coin": " · +{n} 🪙", "duel_fee": " (fee −{f})",
+           "duel_solo": "{w} holds it · opponent not in this game, no coins moved",
+           "duel_note": "Today \"{t}\" belongs to {w}; {l} can switch titles or stake {x} 🪙 for a rematch",
+           "duel_note0": "Today \"{t}\" belongs to {w}; {l} can switch titles or rematch (no coins)",
+           "duel_void": "⚔️ Hall of Fame duel \"{t}\" void ({why}) · stakes refunded",
+           "why": {"early": "early surrender", "mode": "mode not eligible", "absent": "no duelist in this game",
+                   "": "never locked"}},
 }
 
 
@@ -1737,11 +1773,100 @@ def _six_value(k: str, v) -> str:
     return f"{v:.1f}" if k == "kda" else _k(v) if k in ("dmg", "tank", "farm") else str(v)
 
 
-def _icon(p: PlayerLine | None) -> dict | None:
-    return {"url": ICON_URL.format(p.champion_id)} if p and p.champion_id > 0 else None
+def _pid_names(rep: Report) -> tuple[dict, dict]:
+    """(pid → PlayerLine, pid → 名字)：本局所有人（pid 由 puuid 算，与压注 / 单挑同口径）。"""
+    from . import bets
+    by = {}
+    for p in rep.players:
+        k = bets.default_pid_of(p)
+        if k:
+            by[k] = p
+    return by, {k: p.name for k, p in by.items()}
 
 
-def discord_payload(rep: Report, lang: str = "zh", show_enemy: bool = True, hof_found: int | None = None) -> dict:
+def _fame_name(tid: str, lang: str) -> str:
+    from . import fame_catalog as FC
+    t = FC.get(tid)
+    return (t["zh"] if lang == "zh" else t["en"]) if t else tid
+
+
+def _signed(n: int) -> str:
+    return f"+{n}" if n > 0 else f"−{-n}" if n < 0 else "0"
+
+
+def _coin_lines(rep: Report, lang: str, names: dict) -> list:
+    """E.8 SS币段落：[(结果行, 明细行 | None)]，每盘一组；赢家数字是扣完手续费的到手数。"""
+    from . import bets
+    tx = DTEXT[lang]
+    res = rep.bets or {}
+    by_m = {m["id"]: m for m in res.get("markets") or []}
+    whole = bets.early_surrender(rep) or bool(bets.mode_reason(rep.mode)) or bets.cherry_split(rep)
+    party = [p for p in rep.mine if p.party] or rep.mine
+    tops = {"dmg": max((p.damage for p in party), default=0),
+            "tank": max((p.taken + p.mitigated for p in party), default=0)}
+    tops["both"] = min(tops["dmg"], tops["tank"])
+    out = []
+    for m in bets.MARKETS:
+        head = tx["mk"][m]
+        mk = by_m.get(m)
+        nm = lambda ln: names.get(ln["pid"]) or ln.get("name") or "?"     # noqa: E731
+        if mk is None:
+            out.append((f"{head} · {tx['no_bets']}", None))
+            continue
+        if mk.get("void"):
+            why = tx["void0"] if (not whole and tops[m] <= 0) else tx["void_all"]
+            out.append((f"{head} · {why}", None))
+            continue
+        if mk.get("refund"):
+            out.append((f"{head} · {tx['no_winner'] if not mk.get('winners') else tx['all_right']}", None))
+            continue
+        win = set(mk.get("winners") or ())
+        ws = [ln for ln in mk["lines"] if ln["pid"] in win]
+        ls = [ln for ln in mk["lines"] if ln["pid"] not in win]
+        first = f"{head} · " + " · ".join(f"{nm(ln)} ✓ {_signed(int(ln['delta']))}" for ln in ws)
+        detail = "-# " + " · ".join(f"{nm(ln)} {_signed(int(ln['delta']))}" for ln in ls) if ls else None
+        out.append((first, detail))
+    return out
+
+
+def _duel_blocks(rep: Report, lang: str, names: dict) -> list:
+    """E.8 单挑：[(标题行, 结果行 | None, 小字行 | None)]；作废时只有一行。"""
+    from . import bets, fame
+    tx = DTEXT[lang]
+    out = []
+    for r in rep.duels or []:
+        t = _fame_name(r.get("title", ""), lang)
+        nm = lambda pid: names.get(pid, "?")                              # noqa: E731
+        if r.get("void") or not r.get("winner"):
+            why = ("early" if bets.early_surrender(rep) else "mode" if bets.mode_reason(rep.mode)
+                   else "absent" if r.get("lines") else "")
+            out.append((tx["duel_void"].format(t=t, why=tx["why"][why]), None, None))
+            continue
+        w = r["winner"]
+        sc = r.get("scores") or {}
+        line = next((ln for ln in r.get("lines") or [] if ln["pid"] == w), {"delta": 0, "fee": 0})
+        if len(sc) < 2:
+            out.append((f"**{tx['duel'].format(t=t)}**", tx["duel_solo"].format(w=nm(w)), None))
+            continue
+        losers = sorted((p for p in sc if p != w), key=lambda p: (sc[p][0], p))
+        res = tx["duel_win"].format(w=nm(w), a=sc[w][0], b=" / ".join(str(sc[p][0]) for p in losers))
+        if int(line.get("delta") or 0) > 0:
+            res += tx["duel_coin"].format(n=int(line["delta"]))
+            if int(line.get("fee") or 0):
+                res += tx["duel_fee"].format(f=int(line["fee"]))
+        top = max([int(x.get("stake") or 0) for x in r.get("lines") or [] if x["pid"] in sc] + [0])
+        x = fame.rematch_cost(r.get("title", ""), {"pid": w, "stake": top})
+        sep = TEXT[lang]["sep"]
+        note = tx["duel_note" if x > 0 else "duel_note0"].format(t=t, w=nm(w), l=sep.join(nm(p) for p in losers), x=x)
+        out.append((f"**{tx['duel'].format(t=t)}**", res, "-# " + note))
+    return out
+
+
+def discord_payload(rep: Report, lang: str = "zh", show_enemy: bool = True, hof_found: int | None = None,
+                    coins: bool = True, fame: bool = True) -> dict:
+    """赛后战报（Discord embeds）。coins = 设置 `discord_coins`（E.8 SS币段落）；fame = `fame_announce`
+    （名字后的称号、顶部点名行、单挑段落）。整条战报不含任何 Riot 素材（C.0：不再嵌英雄头像缩略图）。"""
+    from . import fame_catalog as FC
     lang = _lang(lang)
     tx = DTEXT[lang]
     li = 2 if lang == "zh" else 3
@@ -1754,14 +1879,22 @@ def discord_payload(rep: Report, lang: str = "zh", show_enemy: bool = True, hof_
     ka, kb = sum(p.kills for p in mine), sum(p.kills for p in others)
     ga, gb = sum(p.gold for p in mine), sum(p.gold for p in others)
     result = ("🏆 " + TEXT[lang]["victory"]) if rep.win else ("💔 " + TEXT[lang]["defeat"])
+    by_pid, names = _pid_names(rep)
+    pid_of = {id(p): k for k, p in by_pid.items()}
+    active = {k: t for k, t in (rep.fame or {}).items() if t and FC.get(t)} if fame else {}
+    cuts = {"fee": [], "duel_note": [], "callout": [], "explain": None, "coin_detail": [], "name_title": []}
 
-    # 1) 总览
-    head = {"author": {"name": tx["brand"]}, "title": f"{result}  ·  {mode}", "color": color,
-            "description": f"⏱️ {tx['len']} `{mins}:{secs:02d}`　⚔️ {tx['kills']} `{ka} : {kb}`　💰 {tx['gold']} `{_k(ga)} : {_k(gb)}`"}
+    # 1) 总览（v2：标题下第一行 = 名人堂点名，棱彩称号前加 ✨）
+    desc = f"⏱️ {tx['len']} `{mins}:{secs:02d}`　⚔️ {tx['kills']} `{ka} : {kb}`　💰 {tx['gold']} `{_k(ga)} : {_k(gb)}`"
+    head = {"author": {"name": tx["brand"]}, "title": f"{result}  ·  {mode}", "color": color, "description": desc}
+    called = [(p, active[pid_of[id(p)]]) for p in mine if pid_of.get(id(p)) in active]
+    if called:
+        call = tx["fame"] + " · ".join(
+            f"{p.name}{'✨' if FC.rarity(t) == FC.PRM else ''}{tx['q'].format(t=_fame_name(t, lang))}" for p, t in called)
+        head["description"] = call + "\n" + desc
+        cuts["callout"].append((head, call, None))
     if rep.sample:
         head["description"] += "\n-# " + tx["sample"]
-    if _icon(mvp):
-        head["thumbnail"] = _icon(mvp)
     if mine:
         head["fields"] = [{"name": tx["mvp"], "value": f"**{mvp.name}**\n{mvp.champion} · `{mvp.kills}/{mvp.deaths}/{mvp.assists}`", "inline": False}]
         allp = rep.players
@@ -1776,32 +1909,39 @@ def discord_payload(rep: Report, lang: str = "zh", show_enemy: bool = True, hof_
             head["fields"].append({"name": f"{SIX_ICON[k]} {six_label(k, rep.mode, lang)} · {tx['best']}",
                                    "value": f"**{best.name}**{side}\n{best.champion} · `{vs}`", "inline": True})
 
-    # 2) 我方阵容
+    # 2) 我方阵容（adadef1：名字是 ### 标题；说明折进 ||剧透||）
     top = max((p.damage for p in mine), default=0)
     tot = sum(p.damage for p in mine) or 1
     blocks = []
+    team = {"title": tx["team"], "color": color}
     for p in mine:
         t = T.TITLE_BY_ID.get(p.title, T.TITLE_BY_ID["vibes"])
-        line = (f"### {p.name}{tx['me'] if p.me else ''}{' 👑' if p.mvp else ''}\n"
+        tail = f"{tx['me'] if p.me else ''}{' 👑' if p.mvp else ''}"
+        h_plain = f"### {p.name}{tail}"
+        ft = active.get(pid_of.get(id(p), ""))
+        h = f"### {p.name}{tx['q'].format(t=_fame_name(ft, lang))}{tail}" if ft else h_plain
+        if ft:
+            cuts["name_title"].append((team, h, h_plain))
+        line = (f"{h}\n"
                 f"{p.champion}　·　{t[1]} **{t[li]}**\n"
                 f"`{p.kills:>2}/{p.deaths:>2}/{p.assists:>2}`　⚔️ `{_k(p.damage):>6}` {_bar(p.damage, top)} `{round(p.damage / tot * 100):>2}%`"
                 f"　🛡️ `{_k(p.taken)}`　💚 `{_k(p.heal)}`"
                 f"\n-# ||{t[4] if lang == 'zh' else t[5]}||")
         if p.ranks:
             line += f"\n-# {tx['six']}　{_six_line(p, rep.mode, lang)}"
-        for h in p.hidden:
-            ht = T.HIDDEN_BY_ID[h]
-            line += (f"\n> {ht[1]} **{ht[li]}**　{RARITY_TAG[lang][T.rarity(h)]}" + (f"　{tx['new']}" if h in p.new_hidden else "")
+        for hid in p.hidden:
+            ht = T.HIDDEN_BY_ID[hid]
+            line += (f"\n> {ht[1]} **{ht[li]}**　{RARITY_TAG[lang][T.rarity(hid)]}" + (f"　{tx['new']}" if hid in p.new_hidden else "")
                      + f"\n> -# ||{ht[4] if lang == 'zh' else ht[5]}||")
         blocks.append(line)
-    team = {"title": tx["team"], "color": color, "description": "\n\n".join(blocks)[:4096]}
+    team["description"] = "\n\n".join(blocks)[:4096]
     embeds = [head, team]
 
     # 3) 高光：组队称号 + 成就
     hl = []
     if rep.party_titles:
-        names = TEXT[lang]["sep"].join(p.name for p in rep.party)
-        hl.append(f"**{tx['party']}** · {names}")
+        pnames = TEXT[lang]["sep"].join(p.name for p in rep.party)
+        hl.append(f"**{tx['party']}** · {pnames}")
         order = {"prism": 0, "gold": 1, "silver": 2}
         pts = sorted(rep.party_titles, key=lambda tid: (tid not in rep.new_party, order[T.rarity(tid)]))
         for tid in pts[:6]:
@@ -1822,7 +1962,41 @@ def discord_payload(rep: Report, lang: str = "zh", show_enemy: bool = True, hof_
     if hl:
         embeds.append({"title": tx["hl"], "color": 0xE8C77A, "description": "\n".join(hl)[:4096]})
 
-    # 4) 对面
+    # 4) 名人堂单挑（E.8：在币段落前，色 0xFFB3CF）
+    fee_total = 0
+    if fame and rep.duels:
+        de = {"color": 0xFFB3CF}
+        rows = []
+        for head_ln, res_ln, note in _duel_blocks(rep, lang, names):
+            rows.append(head_ln)
+            if res_ln:
+                rows.append(res_ln)
+            if note:
+                rows.append(note)
+                cuts["duel_note"].append((de, note, None))
+        de["description"] = "\n".join(rows)[:4096]
+        embeds.append(de)
+    if coins or fame:
+        fee_total += sum(int(x.get("fee") or 0) for r in rep.duels or [] if not r.get("void") for x in r.get("lines") or [])
+
+    # 5) SS币压注（E.8：有任何人下注时）
+    if coins and rep.bets and rep.bets.get("markets"):
+        ce = {"title": tx["coins"], "color": 0xE8C77A}
+        rows = []
+        for first, detail in _coin_lines(rep, lang, names):
+            rows.append(first)
+            if detail:
+                rows.append(detail)
+                cuts["coin_detail"].append((ce, detail, None))
+        fee_total += sum(int(ln.get("fee") or 0) for m in rep.bets["markets"] for ln in m.get("lines") or [])
+        if fee_total > 0:
+            fl = "-# " + tx["fee"].format(n=fee_total)
+            rows.append(fl)
+            cuts["fee"].append((ce, fl, None))
+        ce["description"] = "\n".join(rows)[:4096]
+        embeds.append(ce)
+
+    # 6) 对面
     if show_enemy and others:
         lines = [f"{T.TITLE_BY_ID.get(p.title, T.TITLE_BY_ID['vibes'])[1]} **{p.name}** · {p.champion}　"
                  f"`{p.kills:>2}/{p.deaths:>2}/{p.assists:>2}`　⚔️ `{_k(p.damage)}`"
@@ -1832,9 +2006,14 @@ def discord_payload(rep: Report, lang: str = "zh", show_enemy: bool = True, hof_
     last = embeds[-1]
     foot = tx["hof"].format(n=hof_found) if hof_found is not None else TEXT[lang]["footer"]
     last["footer"] = {"text": foot + "　·　" + tx["farm_note"]}
-    _fit(embeds)
+    _fit(embeds, cuts)
     last["timestamp"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     return {"username": "Seamstress", "embeds": embeds}
+
+
+FIT_MAX = 5900       # Discord 一条消息所有 embed 合计 6000 字，留 100 余量
+# _fit 的删减顺序（E.8）：手续费小字 → 单挑小字 → 顶部点名 → 说明小字（||剧透||）→ 压注明细 → 名字后的称号 → 截断
+FIT_ORDER = ("fee", "duel_note", "callout", "explain", "coin_detail", "name_title")
 
 
 def _embed_len(e: dict) -> int:
@@ -1843,36 +2022,90 @@ def _embed_len(e: dict) -> int:
     return n + sum(len(f["name"]) + len(f["value"]) for f in e.get("fields", []))
 
 
-def _fit(embeds: list) -> None:
-    """Discord 一条消息所有 embed 加起来最多 6000 字：超了先去掉说明小字，再截断。"""
-    if sum(_embed_len(e) for e in embeds) <= 5900:
+def _total(embeds: list) -> int:
+    return sum(_embed_len(e) for e in embeds)
+
+
+def _swap_line(e: dict, old: str, new: str | None) -> None:
+    lines = e.get("description", "").split("\n")
+    if old in lines:
+        i = lines.index(old)
+        if new is None:
+            del lines[i]
+        else:
+            lines[i] = new
+        e["description"] = "\n".join(lines)
+
+
+def _fit(embeds: list, cuts: dict | None = None) -> None:
+    """合计超过 FIT_MAX 时按 FIT_ORDER 一类一类删，删完一类还超才删下一类；最后才按行截断最长的说明
+    （币 / 单挑段落不截：每盘的第一行结果永远保留）。cuts = {类: [(embed, 原行, 新行 | None)]}。"""
+    if _total(embeds) <= FIT_MAX:
         return
-    for e in embeds:
-        if "description" in e:
-            e["description"] = "\n".join(ln for ln in e["description"].split("\n") if not ln.startswith(("-# ||", "> -# ||")))
-    while sum(_embed_len(e) for e in embeds) > 5900:
-        e = max(embeds, key=lambda x: len(x.get("description", "")))
-        e["description"] = e["description"][: max(0, len(e["description"]) - 200)]
+    cuts = cuts or {}
+    for stage in FIT_ORDER:
+        if stage == "explain":
+            for e in embeds:
+                if "description" in e:
+                    e["description"] = "\n".join(ln for ln in e["description"].split("\n")
+                                                 if not ln.startswith(("-# ||", "> -# ||")))
+        else:
+            for e, old, new in cuts.get(stage) or ():
+                _swap_line(e, old, new)
+        if _total(embeds) <= FIT_MAX:
+            return
+    keep = {id(e) for st in ("fee", "duel_note", "coin_detail") for e, _o, _n in cuts.get(st) or ()}
+    while _total(embeds) > FIT_MAX:
+        cands = [e for e in embeds if id(e) not in keep and e.get("description")] or [e for e in embeds if e.get("description")]
+        if not cands:
+            break
+        e = max(cands, key=lambda x: len(x["description"]))
+        lines = e["description"].split("\n")
+        over = _total(embeds) - FIT_MAX
+        if len(lines) > 1:
+            e["description"] = "\n".join(lines[:-1]).rstrip()
+        else:
+            e["description"] = e["description"][: max(0, len(e["description"]) - max(over, 1))]
 
 
 def valid_webhook(url: str) -> bool:
     return bool(WEBHOOK_RE.match(str(url or "").strip()))
 
 
-def with_radar(rep: Report, payload: dict, lang: str = "zh") -> tuple[dict, bytes | None]:
-    """给战报配上六维雷达图（PNG 附件，显示在“我方阵容”下面）；画不出来就原样返回。"""
-    try:
-        from . import radar
-        png = radar.render(rep, lang)
-    except Exception as e:      # 画图失败不能影响战报本身
-        log.info("六维图生成失败：%s", e)
+RADAR_RETRY = (400, 413, 415)     # 附件被拒（消息没发出去）→ 立即改发纯文字一次；网络错误 / 超时 / 5xx 不重发
+
+
+def with_radar(rep: Report, payload: dict, lang: str = "zh", enabled: bool = True) -> tuple[dict, bytes | None]:
+    """E.8b：给战报配上六维雷达图（`radar.png` 附件，挂在我方阵容 `embeds[1].image`，不新增 embed）。
+    关掉（`discord_radar`）/ 渲染抛异常 / 返回 None / 超过 1 MB → 原样返回（纯文字）。"""
+    png = None
+    if enabled:
+        try:
+            from . import radar
+            png = radar.render(rep, radar.members_for(rep), lang)
+        except Exception as e:      # 画图失败不能影响战报本身
+            log.info("六维图生成失败：%s", e)
+            png = None
+    if png and len(png) > 1024 * 1024:
         png = None
     if png and len(payload.get("embeds") or []) > 1:
+        payload["attachments"] = [{"id": 0, "filename": "radar.png"}]
         payload["embeds"][1]["image"] = {"url": "attachment://radar.png"}
+    else:
+        png = None
     return payload, png
 
 
+def _strip_radar(payload: dict) -> dict:
+    out = dict(payload)
+    out.pop("attachments", None)
+    out["embeds"] = [{k: v for k, v in e.items() if k != "image"} for e in payload.get("embeds") or []]
+    return out
+
+
 def post_discord(url: str, payload: dict, timeout: float = 8, png: bytes | None = None) -> tuple[bool, str]:
+    """有图：multipart（`payload_json` + `files[0]`）；只有 400 / 413 / 415 时去掉图、用纯文字**恰好**重发一次。
+    网络错误、超时、5xx 不重发（可能已经发出去了，避免重复战报）；429 与其他状态照常返回失败。"""
     url = str(url or "").strip()
     if not valid_webhook(url):
         return False, "bad_url"
@@ -1880,13 +2113,11 @@ def post_discord(url: str, payload: dict, timeout: float = 8, png: bytes | None 
         if png:
             r = requests.post(url, data={"payload_json": json.dumps(payload, ensure_ascii=False)},
                               files={"files[0]": ("radar.png", png, "image/png")}, timeout=max(timeout, 15))
-            if r.status_code not in (200, 204):      # 附件被拒（太大等）就退回纯文字
-                log.info("带图发送失败（HTTP %s），改发纯文字", r.status_code)
-                for e in payload.get("embeds") or []:
-                    e.pop("image", None)
-                r = requests.post(url, json=payload, timeout=timeout)
+            if r.status_code in RADAR_RETRY:
+                log.info("雷达图发送失败，已改发纯文字（HTTP %s）", r.status_code)
+                r = requests.post(url, json=_strip_radar(payload), timeout=timeout)
         else:
-            r = requests.post(url, json=payload, timeout=timeout)
+            r = requests.post(url, json=_strip_radar(payload) if "attachments" in payload else payload, timeout=timeout)
     except requests.RequestException as e:
         return False, f"network: {e.__class__.__name__}"
     if r.status_code in (200, 204):
@@ -1985,7 +2216,7 @@ class PostGame:
         hook = target_hook(g)
         if g.get("discord_report") and hook and rep.mode not in ("PRACTICETOOL", "TUTORIAL"):
             lang = g.get("language", "zh")
-            pl, png = with_radar(rep, discord_payload(rep, lang, g.get("discord_enemy", True), self.hof.found()), lang)
+            pl, png = with_radar(rep, self._payload(rep, lang), lang, bool(g.get("discord_radar", True)))
             ok, err = post_discord(hook["url"], pl, png=png)
             if ok:
                 log.info("战报已发到 Discord（%s）", hook["name"])
@@ -1993,9 +2224,15 @@ class PostGame:
                 log.info("发送 Discord 战报失败：%s", err)
         return rep
 
+    def _payload(self, rep: Report, lang: str) -> dict:
+        g = self.cfg.general
+        return discord_payload(rep, lang, g.get("discord_enemy", True), self.hof.found(),
+                               coins=bool(g.get("discord_coins", True)), fame=bool(g.get("fame_announce", True)))
+
     def send_test(self, url: str) -> tuple[bool, str]:
+        """设置页"发送测试"：上一局（没有就用示例数据），同样带雷达图（E.8b）。"""
         rep = self.last or sample_report()
         g = self.cfg.general
         lang = g.get("language", "zh")
-        pl, png = with_radar(rep, discord_payload(rep, lang, g.get("discord_enemy", True), self.hof.found()), lang)
+        pl, png = with_radar(rep, self._payload(rep, lang), lang, bool(g.get("discord_radar", True)))
         return post_discord(url, pl, png=png)
