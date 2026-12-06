@@ -199,7 +199,8 @@ export class Room {
         || (!r.locked && now - r.opened_ts > OPEN_STALE_MS);
       if (open) {
         let id = GAME_RE.test(hint) ? hint : "cs-" + randHex(12);
-        if (st.rounds[id] && id !== st.cur) id = "cs-" + randHex(12);      // 不复用旧 round 的记录
+        // B1（gate P6 条件 1 ②）：hint 等于 prev / cur 或已在 rounds 里 → 一律换 cs-（不复用、不覆盖旧 round）
+        if (id === prev || id === st.cur || st.rounds[id]) id = "cs-" + randHex(12);
         this.newRound(st, id, now);
         await this.saveRounds(st);
         await this.broadcast(this.snapshot(st));
@@ -283,7 +284,7 @@ export class Room {
       if (!DAY_RE.test(day) || !Array.isArray(d.holds)) return;
       const holds = d.holds.slice(0, HOLDS_MAX)
         .filter(h => h && TITLE_RE.test(String(h.title || "")) && PID_RE.test(String(h.pid || ""))
-          && GAME_RE.test(String(h.round)) && Number.isInteger(h.stake) && h.stake >= 0 && h.stake <= AMOUNT_MAX)
+          && GAME_RE.test(String(h.round)) && Number(h.round) <= Number.MAX_SAFE_INTEGER && Number.isInteger(h.stake) && h.stake >= 0 && h.stake <= AMOUNT_MAX)
         .map(h => ({title: String(h.title), pid: String(h.pid), round: Number(h.round), stake: h.stake}));
       if (!holds.length) return;
       await this.mergeHolds(day, holds);

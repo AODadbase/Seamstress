@@ -17,6 +17,7 @@ PROTO = 2
 MAX_PEERS = 8
 MAX_MSG = 8192
 ROUND_RE = re.compile(r"^(\d{1,24}|cs-[0-9a-f]{12})$")
+MAX_SAFE_INTEGER = 2 ** 53 - 1     # JS Number.MAX_SAFE_INTEGER（hof_sync.round，B1 ④）
 GAME_RE = re.compile(r"^\d{1,24}$")
 PID_RE = re.compile(r"^[0-9a-f]{16}$")
 WH_RE = re.compile(r"^[0-9a-f]{12}$")
@@ -217,7 +218,7 @@ class RoomCore:
                    or (not r["locked"] and now - r["opened_ts"] > OPEN_STALE_MS))
             if opn:
                 rid = hint if GAME_RE.match(hint) else "cs-" + self.rand(12)
-                if rid in st["rounds"] and rid != st["cur"]:
+                if rid == prev or rid == st["cur"] or rid in st["rounds"]:      # B1 ②
                     rid = "cs-" + self.rand(12)
                 st["cur"] = rid
                 st["rounds"][rid] = {"opened_ts": now, "locked": False, "lock_ts": 0, "bets": {}, "duels": {}, "equip": {}}
@@ -309,7 +310,8 @@ class RoomCore:
                     continue
                 stake = h.get("stake")
                 if (TITLE_RE.match(_str(h.get("title"))) and PID_RE.match(_str(h.get("pid")))
-                        and GAME_RE.match(jsstr(h.get("round")) if "round" in h else "undefined") and _int(stake) and 0 <= stake <= AMOUNT_MAX):
+                        and GAME_RE.match(jsstr(h.get("round")) if "round" in h else "undefined")
+                        and int(jsstr(h["round"])) <= MAX_SAFE_INTEGER and _int(stake) and 0 <= stake <= AMOUNT_MAX):
                     holds.append({"title": str(h["title"]), "pid": str(h["pid"]), "round": int(jsstr(h["round"])),
                                   "stake": int(stake)})
             if not holds:
@@ -350,6 +352,7 @@ class MockRelay:
         self.port = None
         self.loop = None
         self.received = []       # 收到的每条消息（type, room）——测试用来断言"没发 play"等
+        self.raw = []            # 收到的每条消息原文（解析后的 dict；P7 B1 回归用）
 
     def room(self, code):
         return self.rooms.setdefault(code, (RoomCore if self.proto >= 2 else LegacyCore)())
@@ -380,7 +383,9 @@ class MockRelay:
         try:
             async for msg in ws:
                 try:
-                    self.received.append((json.loads(msg).get("type"), m.group(1)))
+                    d = json.loads(msg)
+                    self.received.append((d.get("type"), m.group(1)))
+                    self.raw.append(d)
                 except Exception:
                     pass
                 await self._deliver(core.msg(ws, msg))

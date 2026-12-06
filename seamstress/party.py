@@ -176,6 +176,8 @@ class PartySync(threading.Thread):
         self.round_alias: dict = {}           # "cs-…" -> gameId（字符串）
         self.cancelled = False
         self._opened = False                  # 本次窗口已发过 round_open
+        self._flow_fresh = False              # 本次窗口已完成一次 _poll_flow（B1：先读本阶段的 gameId 再开盘）
+        self._reopen_sent = False             # 本次窗口已用过一次"收到 prev 的快照 → 重发 round_open"兜底
         self._unsynced: dict = {}             # market -> (本机绝对值, 下注时刻)
         self._auto_done: set = set()          # 已自动押过的 (round, title, amount)
         self._sent_hof = None
@@ -309,6 +311,7 @@ class PartySync(threading.Thread):
                                "board": copy.deepcopy(self.board)}
             self.peers, self.leader = [], None
             self._opened = False
+            self._reopen_sent = False
             self._profile_sent = set()
         if was_following:
             self._release_follow()
@@ -415,6 +418,8 @@ class PartySync(threading.Thread):
                              queue_type=str(q.get("type") or ""), queue_id=q.get("id"),
                              mode=str(q.get("gameMode") or (sess.get("map") or {}).get("gameMode") or ""))
         timer = None
+        if phase in WINDOW_PHASES:
+            self._flow_fresh = True
         if phase == "ChampSelect":
             try:
                 cs = lcu.get("/lol-champ-select/v1/session")
@@ -426,6 +431,19 @@ class PartySync(threading.Thread):
             except Exception:
                 pass
         self.flow["timer"] = timer
+
+    def _clear_flow(self):
+        """B1（gate P6 条件 1 ①）：阶段离开 窗口 ∪ 赛后 时清空 gameflow 的读数，下一局进选人后重新读。"""
+        self.flow.update(game_id=0, queue_type="", queue_id=None, mode="", timer=None)
+        self._flow_fresh = False
+
+    def _old_gid(self, gid) -> bool:
+        """这个 gameId 是不是已经用过的旧 round（上一局 / 已锁定 / 已结算 / 已改名）：不能拿来开盘或 rebind。"""
+        g = str(gid or "")
+        if not g:
+            return True
+        return (g in (self.prev_round, self.settled_round) or g in self.locked_snaps
+                or g in self.round_alias.values() and self.round_alias.get(self.round) != g)
 
     def _ensure_connection(self, now: float):
         want = ""
@@ -663,9 +681,12 @@ class PartySync(threading.Thread):
     def tick(self):
         """party 线程每次循环调一次（测试可以直接调）。"""
         now = self.clock()
+        ph = self.phase
+        if ph not in WINDOW_PHASES and ph not in POST_PHASES and ph != "Reconnect":
+            if self.flow.get("game_id") or self._flow_fresh:
+                self._clear_flow()
         if self.coins is None:
             return
-        ph = self.phase
         try:
             # 阶段离开窗口（锁定前）→ 取消；结算完 / 回到大厅 → 放下这一 round
             if ph not in WINDOW_PHASES and ph not in POST_PHASES and ph != "Reconnect":
@@ -675,14 +696,17 @@ class PartySync(threading.Thread):
                     with self._plock:
                         self.prev_round, self.round, self.snap = self.round, "", None
                 self._opened = False
+                self._reopen_sent = False
                 self._inprog_since = 0.0
                 if ph in ("Lobby", "Home", "None") and self.cancelled:
                     self.cancelled = False
                     self.party_rev += 1
             if ph in WINDOW_PHASES and not self.window_reason(ignore_disabled=True):
-                if not self._opened:
+                if not self._opened and self._flow_fresh:       # B1 ①：先完成本阶段的一次 _poll_flow
                     self._opened = True
                     hint = str(self.flow.get("game_id") or "") if self.flow.get("game_id") else ""
+                    if hint == self.prev_round or self._old_gid(hint):
+                        hint = ""                                 # hint == prev（陈旧 gameId）→ 让中转发 cs-
                     self._send({"type": "round_open", "hint": hint, "prev": self.prev_round})
                 self._maybe_rebind()
                 self._maybe_lock(now)
@@ -697,6 +721,8 @@ class PartySync(threading.Thread):
 
     def _maybe_rebind(self):
         r, gid = self.round, self.flow.get("game_id") or 0
+        if not self._flow_fresh or self._old_gid(gid):    # B1 ①：只用本阶段读到的、不是旧 round 的 gameId
+            return
         if r.startswith("cs-") and gid:
             self.round_alias[r] = str(gid)
             if r not in self._rebind_sent:
@@ -800,6 +826,11 @@ class PartySync(threading.Thread):
                 else:
                     self.round, self.snap, self.cancelled = rnd, d, False
             else:
+                # B1 ③：开了窗还没有 round，中转却回了上一局（prev）→ 重发一次 round_open{hint:"", prev}
+                if (self._opened and not self.round and rnd == self.prev_round and not self._reopen_sent
+                        and self.phase in WINDOW_PHASES):
+                    self._reopen_sent = True
+                    self._send({"type": "round_open", "hint": "", "prev": self.prev_round})
                 return
             self.party_rev += 1
         if cancel:

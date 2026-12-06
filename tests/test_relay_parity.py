@@ -144,6 +144,19 @@ SCRIPTS = {
         {"op": "connect", "c": "F"},
         hello("F", "f" * 16, "Fay"),
     ],
+    "b1_hint_equals_cur_and_prev": BASE + [                                      # P7 条件 1 ②④
+        M("A", type="round_open", hint="111", prev=""),
+        M("A", type="lock", round="111"),
+        M("A", type="round_open", hint="111", prev="111"),                      # hint == cur == prev → cs-
+        M("B", type="round_open", hint="111", prev="111"),                      # 已有新 cur：只回发送者
+        M("B", type="bet", round="cs-000102030405", market="dmg", amount=20),
+        M("C", type="round_open", hint="111", prev="cs-000102030405"),          # hint 已在 rounds 里 → cs-
+        M("A", type="round_open", hint="222", prev="cs-060708090a0b"),          # 新 gameId → 照用
+        M("A", type="hof_sync", day="2026-12-06", holds=[
+            {"title": "hf_shears", "pid": PA, "round": 9007199254740991, "stake": 30},
+            {"title": "hf_velvet", "pid": PA, "round": 9007199254740992, "stake": 30},
+            {"title": "hf_thimble", "pid": PA, "round": "99999999999999999999", "stake": 30}]),
+    ],
     "old_client_and_music": [
         {"op": "connect", "c": "A"}, {"op": "connect", "c": "O"},
         hello("A", PA, "Ann"),
@@ -190,3 +203,8 @@ def test_mock_scripts_behave():
     assert [e["reason"] for e in errs] == ["round", "locked"]
     dup = run_py(SCRIPTS["forward_hold_dup"])
     assert any(m == {"type": "hello_err", "reason": "dup_pid"} for step in dup for _w, m in step)
+    b1 = run_py(SCRIPTS["b1_hint_equals_cur_and_prev"])
+    rounds = [m["round"] for step in b1 for _w, m in step if m.get("type") == "bet_snapshot"]
+    assert "111" in rounds and rounds[-1] == "222" and "cs-000102030405" in rounds and "cs-060708090a0b" in rounds
+    hs = [m for step in b1 for _w, m in step if m.get("type") == "hof_sync"]
+    assert [h["title"] for h in hs[-1]["holds"]] == ["hf_shears"]          # > MAX_SAFE_INTEGER 的 round 不收

@@ -919,3 +919,85 @@ def test_p6_fame_rematch_sends_duel_via_hub(tmp_path):
     a.coins.fame_tx(lambda f: fame.merge_hold(f["holds"], day, "hf_pin", {"pid": PID["Bob"], "round": 9, "stake": 30}))
     r = envelope(hub.api, "fame_rematch", {"title": "hf_pin"})
     assert r["ok"] and sent == [{"type": "duel", "round": "77", "title": "hf_pin", "amount": 60, "rematch": True}]
+
+
+# ================================================================ P7 条件 1：B1（连续两局，gameflow 仍报上一局的 gameId）
+
+def test_p7_b1_back_to_back_games_stale_gameid_opens_new_round(tmp_path, relay):
+    """第一局 gameId 111 结算完回大厅；第二局进选人时 gameflow 还报 111。修复前：两端发
+    round_open{hint:111, prev:111}，中转把 111 重开一遍，两端都当成旧 round 忽略 → 永远"正在开盘…"。"""
+    url = relay.start()
+    w = {"members": ["Ann", "Bob"], "gid": 111}
+    a, b = Cli(url, "Ann", tmp_path, w), Cli(url, "Bob", tmp_path, w)
+    try:
+        assert p2_ready([a, b])
+        first = open_round([a, b])
+        assert first == "111"
+        a.p.bet_place("dmg", 20)
+        b.p.bet_place("dmg", 20)
+        assert wait(lambda: len((b.p.snap or {}).get("bets", {})) == 2)
+        _lock_both([a, b])
+        all_phase([a, b], "EndOfGame")
+        for cl in (a, b):
+            cl.p.settle_game(make_rep(cl.name, 111, ("Ann", "Bob")))
+        all_phase([a, b], "Lobby")
+        assert wait(lambda: a.p.round == "" and b.p.round == "" and a.p.prev_round == "111" == b.p.prev_round)
+        sent_before = len(relay.raw)
+        for cl in (a, b):
+            cl.p.loaded = lambda: False                       # 新一局还没进游戏
+        all_phase([a, b], "ChampSelect")                     # gameflow 仍报 111（陈旧）
+        assert wait(lambda: a.p.round and b.p.round and a.p.round == b.p.round, secs=6), \
+            (a.p.round, b.p.round, a.p.party_view()["bets"])
+        second = a.p.round
+        assert second != "111" and second.startswith("cs-")
+        assert a.p.party_view()["bets"]["state"] == "open"
+        a.p.bet_place("dmg", 30)
+        assert wait(lambda: (b.p.snap or {}).get("bets", {}).get(a.pid, {}).get("dmg") == 30)
+        time.sleep(0.4)
+        # 不会拿陈旧的 111 去 bet_rebind，也不会发 hint == prev 的 round_open
+        later = relay.raw[sent_before:]
+        assert not [m for m in later if m.get("type") == "bet_rebind" and m.get("new") == "111"]
+        assert not [m for m in later if m.get("type") == "round_open" and m.get("hint") and m.get("hint") == m.get("prev")]
+        assert a.p.round == second and not a.p.cancelled
+    finally:
+        a.stop(); b.stop()
+
+
+def test_p7_b1_snapshot_of_prev_triggers_one_reopen(tmp_path):
+    """B1 ③：开了窗、round 还是空，收到 round == prev 的快照 → 重发一次 round_open{hint:"", prev}（每窗最多一次）。"""
+    w = {"members": ["Ann", "Bob"]}
+    a = Cli("http://x", "Ann", tmp_path, w, start=False)
+    a.p._set_puuid(PU["Ann"])
+    a.director.phase = "ChampSelect"
+    a.p.prev_round, a.p._opened = "111", True
+    snap = {"type": "bet_snapshot", "round": "111", "locked": False, "ts": 1, "equip": {}, "duels": {}, "bets": {}}
+    for _ in range(3):
+        a.p._on_snapshot(dict(snap))
+    sent = []
+    while not a.p.out.empty():
+        sent.append(json.loads(a.p.out.get_nowait()))
+    assert [m for m in sent if m["type"] == "round_open"] == [{"type": "round_open", "hint": "", "prev": "111"}]
+    assert a.p.round == ""
+
+
+def test_p7_b1_flow_cleared_and_hint_waits_for_poll(tmp_path):
+    """B1 ①：离开 窗口 ∪ 赛后 时清空 flow；进选人后先完成一次 _poll_flow 才发 round_open；hint == prev → ""。"""
+    w = {"members": ["Ann", "Bob"], "gid": 111}
+    a = Cli("http://x", "Ann", tmp_path, w, start=False)
+    a.p._set_puuid(PU["Ann"])
+    a.p.flow.update(game_id=111, mode="CLASSIC")
+    a.p.window_reason = lambda ignore_disabled=False: ""
+    a.director.phase = "Lobby"
+    a.p.tick()
+    assert a.p.flow["game_id"] == 0 and a.p.flow["mode"] == "" and not a.p._flow_fresh
+    a.p.prev_round = "111"
+    a.director.phase = "ChampSelect"
+    a.p.tick()                                                # 还没读本阶段的 gameflow：不开盘
+    assert not a.p._opened and a.p.out.empty()
+    a.p._poll_flow(Lcu2("Ann", w), "ChampSelect")
+    a.p.tick()
+    m = json.loads(a.p.out.get_nowait())
+    assert m == {"type": "round_open", "hint": "", "prev": "111"}
+    a.p.round = "cs-0123456789ab"                              # 陈旧的 111 不拿来 rebind
+    a.p._maybe_rebind()
+    assert a.p.out.empty() and "cs-0123456789ab" not in a.p.round_alias
