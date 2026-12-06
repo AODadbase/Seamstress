@@ -372,3 +372,20 @@ def test_p9_diag_line(monkeypatch):
     src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "seamstress", "app.py"),
                encoding="utf-8").read()
     assert "lines.append(radar.diag())" in src
+
+
+def test_recap_radar_parity():
+    """gate U1 条件 3：ui/recap.js 的雷达与 radar.RADAR_STYLE 同一份数值（线宽 / 填充 / 针眼 / 网格 / 最小半径 / token）。"""
+    src = open(os.path.join(os.path.dirname(radar.__file__), "ui", "recap.js"), encoding="utf-8").read()
+    m = re.search(r"= /\*parity\*/(.*?)/\*end\*/", src, re.S)
+    assert m, "recap.js 缺少 /*parity*/ … /*end*/ 块"
+    js = json.loads(m.group(1))
+    S = radar.RADAR_STYLE
+    for k in ("stroke", "fill_alpha", "eye_r", "grid_alpha", "grid_w", "spoke_w", "min_r"):
+        assert js[k] == pytest.approx(S[k]), k
+    assert tuple(js["grid_dash"]) == tuple(S["grid_dash"])
+    assert tuple(js["tok"]["threads"]) == tuple(S["tok"]["threads"])
+    for k in ("muted", "bg_deep", "text", "gold"):
+        assert js["tok"][k] == S["tok"][k], k
+    assert "dash" not in {k for k in js if k != "grid_dash"}
+    assert js["min_r"] == P.six_norm.__defaults__[0]

@@ -40,6 +40,8 @@
   --cat-friend:#FF9EC0; --cat-coin:#E8C77A; --cat-app:#B8C6FF; --cat-party:#86C5E8;
   /* 玩家线色（雷达 / 时间轴；RADAR_STYLE 读同名 token）：我 = --gwen，队友依次 */
   --thread-me:var(--gwen); --thread-2:var(--silver); --thread-3:#7FD1C7; --thread-4:#F2B48A; --thread-5:#A6D98C;
+  /* 我方 / 敌方队伍色（U2 关口定：不用 --gwen / --gold；我方 = 银（队友 = 银的同一语言），敌方 = --danger；大面积时 70%，填充 18%） */
+  --team-us:var(--silver); --team-them:var(--danger);
   /* 运行时 */
   --accent:var(--gold);                 /* 当前播放场景色，脚本更新 */
   --beat:0; --energy:0;                 /* SKILL §3.6：只有这两个变量每帧写 */
@@ -741,35 +743,8 @@ header{gap:16px}
 .spc .tx{flex:1;min-width:120px}.spc .tx b{font-size:17px;display:flex;align-items:center}.spc .tx span{font-size:12.5px;color:var(--muted)}
 .spc .kda{font-size:22px;font-weight:700;letter-spacing:.04em;margin-top:2px;font-variant-numeric:tabular-nums}
 .spc .stx{width:100%}
-.hd-bar{display:flex;align-items:center;gap:18px;padding:12px 18px;border-radius:14px;background:rgba(255,255,255,.04);border:1px solid var(--line);font-size:13px;color:#C9D2EE}
-.hd-bar .res{font-weight:700;font-size:15px;letter-spacing:.1em}.hd-bar.win .res{color:#3DDC97}.hd-bar.lose .res{color:#FF6B7A}
-.hd-bar .sc{margin-left:auto;font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;color:#fff}
-.sb{margin-top:14px;border-radius:16px;overflow:hidden;border:1px solid var(--line);background:rgba(255,255,255,.02)}
-.sb.mine{border-color:rgba(91,140,255,.35)}
-.sbh{display:flex;align-items:center;gap:14px;padding:12px 18px;font-size:12.5px;color:var(--muted);background:rgba(255,255,255,.03)}
-.sbh b{color:#fff;font-size:14px;letter-spacing:.1em}.sbh .wl{font-weight:700;padding:2px 8px;border-radius:6px}
-.sbh .wl.w{color:#3DDC97;background:rgba(61,220,151,.12)}.sbh .wl.l{color:#FF6B7A;background:rgba(255,107,122,.12)}
-.sbr{display:grid;grid-template-columns:minmax(230px,2.4fr) 80px minmax(140px,1.4fr) 70px 70px 70px 50px;align-items:center;gap:10px;padding:10px 18px;
-  border-top:1px solid rgba(255,255,255,.05);font-size:13px;font-variant-numeric:tabular-nums;color:#D8E0F7}
-.sbr .six{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;margin:-2px 0 2px 46px}
-.six .sc{font-size:11px;padding:2px 8px;border-radius:99px;background:rgba(255,255,255,.05);color:var(--muted)}
-.six .sc b{font-weight:700;margin-left:2px}.six .sc.r1{background:rgba(255,210,122,.16);color:#FFE6A8}
-.six .sc.r2{background:rgba(220,230,255,.12);color:#DCE6FF}.six .sc.r3{background:rgba(255,170,120,.12);color:#FFC9A8}
-.hd-six{display:flex;flex-wrap:wrap;gap:14px;margin:14px 0 6px}
-.sixc{flex:1 1 260px;max-width:340px;padding:14px 16px;border-radius:16px;background:rgba(255,255,255,.035);border:1px solid rgba(232,199,122,.25)}
-.sixc .h{display:flex;align-items:center;gap:8px}.sixc .h span{color:var(--muted);font-size:12px}
-.sixc svg{display:block;width:100%;max-width:230px;margin:4px auto}
-.sixc svg .g{fill:none;stroke:rgba(255,255,255,.12)}.sixc svg .v{fill:rgba(232,199,122,.28);stroke:#E8C77A;stroke-width:1.6}
-.sixc svg text{font-size:9.5px;fill:#AFC0E8}
-.sixc .six{justify-content:center}
-.sbr.head{font-size:11px;color:var(--muted);letter-spacing:.08em;padding:8px 18px}
-.sbr.hl{background:linear-gradient(90deg,rgba(232,199,122,.16),transparent 70%);box-shadow:inset 3px 0 0 #E8C77A}
-.sbr .who .tx span{display:flex;align-items:center;gap:4px;font-size:11.5px}
-.sbr .who .gi{width:14px;height:14px}.sbr .who .gi.hid{--gc:#C9A7FF}
-.sbr .tag{font-size:10.5px;padding:2px 6px;border-radius:6px;background:rgba(91,140,255,.18);color:#AFC4FF;margin-left:auto}
-.sbr .kda{font-weight:600;color:#fff}
-.dm b{font-size:13px}.dm .bw{height:5px;border-radius:3px;background:rgba(255,255,255,.07);margin-top:4px;overflow:hidden}
-.dm .bw i{display:block;height:100%;background:linear-gradient(90deg,#FF8A65,#FFD27A)}
+/* 对局回顾的样式在 recap.js（U2，plan D.7）；旧计分板 .hd-bar / .sb / .sbr / .six / .sixc 已删 */
+.hd-recap{margin-top:4px}
 .gi{display:inline-block;flex:none;width:26px;height:26px;font-style:normal;-webkit-mask:var(--m) center/contain no-repeat;mask:var(--m) center/contain no-repeat;
   background:linear-gradient(160deg,#FFFFFF 0%,var(--gc,#E8C77A) 65%,color-mix(in srgb,var(--gc,#E8C77A) 60%,#000) 100%)}
 .hbadge .gi{width:27px;height:27px;--gc:var(--r2)}
@@ -1127,6 +1102,7 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
 <script src="hof_icons_seam.js"></script><script src="hof_icons.js"></script>
 <script src="badge.js"></script>
 <script src="coin.js"></script>
+<script src="recap.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 let target = null, kind = 'song', logSeq = 0, playing = null, waiting = '', logOpen = false;
@@ -2744,34 +2720,20 @@ function renderHof() {
   body.scrollTop = keep;
 }
 let hofDetail = null, hofKeep = 0;
+let FAME_CAT = null;          // 名人堂称号名（fame_view 的 catalog）：回顾页页脚"本局生效的称号 / 单挑"用
 async function openHofDetail(o) {
   hofKeep = $('#hofbody').scrollTop;
   const gid = o.first && (o.first.game ?? (o.first.members ? null : null));
-  const game = gid ? await api('hof_game', {id: gid}).catch(() => null) : null;
+  const [game, fv] = await Promise.all([gid ? api('hof_game', {id: gid}).catch(() => null) : null,
+    gid && !FAME_CAT ? api('fame_view').catch(() => null) : null]);
+  if (fv && fv.catalog) FAME_CAT = Object.fromEntries(fv.catalog.map(x => [x.id, x]));
   hofDetail = {o, game}; renderHof(); $('#hofbody').scrollTop = 0;
 }
+if (window.RECAP) {           // 回顾页的名字查询与"组队称号"文字链（D.2 第 6 项：点开针织成就）
+  RECAP.names.fame = id => { const x = FAME_CAT && FAME_CAT[id]; return x ? hofName(x) : ''; };
+  RECAP.onTitle = id => { const x = HOF && (HOF.party || []).find(p => p.id === id); if (x && x.unlocked && x.first) openHofDetail(x); };
+}
 function closeHofDetail() { hofDetail = null; renderHof(); }
-const SIX_KEYS = ['kda', 'dmg', 'tank', 'farm', 'cc', 'vision'];
-function sixName(k, nv) { return t('six_' + (k === 'vision' && nv ? 'survive' : k)); }
-function sixChips(ranks, nv) {
-  const d = el('div', 'six');
-  SIX_KEYS.forEach(k => { const r = ranks[k]; const c = el('span', 'sc r' + Math.min(r, 4)); c.append(document.createTextNode(sixName(k, nv) + ' '), el('b', null, r <= 3 ? ['', '🥇', '🥈', '🥉'][r] : '#' + r)); d.append(c); });
-  return d;
-}
-function sixCard(p, nv, n) {
-  const c = el('div', 'sixc'); const W = 150, R = 54, cx = 75, cy = 82;
-  const pt = (i, f) => { const a = -Math.PI / 2 + i * Math.PI / 3; return [cx + Math.cos(a) * R * f, cy + Math.sin(a) * R * f]; };
-  const poly = f => SIX_KEYS.map((_, i) => pt(i, typeof f === 'function' ? f(i) : f).join(',')).join(' ');
-  const val = i => Math.max(0.08, (n + 1 - p.ranks[SIX_KEYS[i]]) / n);
-  let svg = `<svg viewBox="0 0 ${W} 162">`;
-  [1, .66, .33].forEach(f => svg += `<polygon points="${poly(f)}" class="g"/>`);
-  SIX_KEYS.forEach((k, i) => { const [x, y] = pt(i, 1); svg += `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" class="g"/>`;
-    const [lx, ly] = pt(i, 1.28); svg += `<text x="${lx}" y="${ly + 4}" text-anchor="middle">${sixName(k, nv)}</text>`; });
-  svg += `<polygon points="${poly(val)}" class="v"/></svg>`;
-  const h = el('div', 'h'); h.append(avatar(p.cid, p.name, 'sm'), el('b', null, p.name), el('span', null, p.champion));
-  c.append(h); c.insertAdjacentHTML('beforeend', svg); c.append(sixChips(p.ranks, nv));
-  return c;
-}
 function renderHofDetail(body) {
   const {o, game} = hofDetail;
   const top = el('div', 'hd-top'); const back = el('button', 'btn ghost', '‹ ' + t('hof_back')); back.onclick = closeHofDetail; top.append(back); body.append(top);
@@ -2800,47 +2762,9 @@ function renderHofDetail(body) {
   // 那一局
   body.append(sec(t('hof_sec_game')));
   if (!game) { body.append(el('div', 'hofempty', t('hof_no_game'))); return; }
-  const mode = ((HOF.modes || {})[zhL() ? 'zh' : 'en'] || {})[game.mode] || game.mode;
-  const mm = Math.floor(game.len / 60), ss = String(game.len % 60).padStart(2, '0');
-  const bar = el('div', 'hd-bar' + (game.win ? ' win' : ' lose'));
-  bar.append(el('span', 'res', game.win ? t('hof_win') : t('hof_lose')), el('span', null, mode), el('span', null, `${mm}:${ss}`),
-             el('span', null, hofDate(game.t)), el('span', 'sc', game.teams.map(x => x.kills).join(' : ')));
-  body.append(bar);
+  // 对局回顾 = recap.js 的构件组合（D.7）；highlight = 这条称号的获得者
   const hl = new Set((o.first.members || [o.first]).map(r => r.name));
-  // 六维：这局获得者在全场 10 人里的名次（雷达图越大越好）
-  const allp = game.teams.flatMap(x => x.players);
-  const stars = allp.filter(p => hl.has(p.name) && p.ranks);
-  if (stars.length) {
-    const sx = el('div', 'hd-six');
-    stars.slice(0, 5).forEach(p => sx.append(sixCard(p, game.no_vision, allp.length)));
-    body.append(sx);
-  }
-  const tnames = Object.fromEntries(HOF.titles.map(x => [x.id, x]));
-  const hnames = Object.fromEntries(HOF.hidden.map(x => [x.id, x]));
-  const topDmg = Math.max(1, ...game.teams.flatMap(x => x.players.map(p => p.dmg)));
-  game.teams.forEach(tm => {
-    const box = el('div', 'sb' + (tm.mine ? ' mine' : ''));
-    const h = el('div', 'sbh'); h.append(el('b', null, tm.mine ? t('hof_team_mine') : t('hof_team_enemy')), el('span', 'wl ' + (tm.win ? 'w' : 'l'), tm.win ? t('hof_win') : t('hof_lose')),
-      el('span', null, t('hof_team_k', {k: tm.kills})), el('span', null, t('hof_team_g', {g: kfmt(tm.gold)})));
-    box.append(h);
-    const head = el('div', 'sbr head'); [t('hof_c_player'), 'KDA', t('hof_c_dmg'), t('hof_c_taken'), t('hof_c_heal'), t('hof_c_gold'), t('hof_c_cs')].forEach(x => head.append(el('span', null, x))); box.append(head);
-    tm.players.forEach(p => {
-      const r = el('div', 'sbr' + (hl.has(p.name) ? ' hl' : '') + (p.me ? ' me' : ''));
-      const who = el('div', 'who'); who.append(avatar(p.cid, p.name));
-      const tx = el('div', 'tx'); const nb = el('b', null, p.name); if (p.mvp) nb.append(gi('_mvp', 'mvp'));
-      const sub = el('span'); const ti = tnames[p.title];
-      if (ti) { const g = gi(p.title); sub.append(g, document.createTextNode(hofName(ti))); }
-      (p.hidden || []).forEach(h => { const hn = hnames[h]; const g = gi(hn && hn.unlocked ? h : '_lock', 'hid'); g.title = hn && hn.unlocked ? hofName(hn) : '???'; sub.append(g); });
-      tx.append(nb, sub); who.append(tx);
-      if (p.me) who.append(el('span', 'tag', t('hof_tag_me'))); else if (p.party) who.append(el('span', 'tag', t('hof_tag_party')));
-      const dm = el('div', 'dm'); const bb = el('i'); bb.style.width = (p.dmg / topDmg * 100) + '%'; const bw = el('div', 'bw'); bw.append(bb);
-      dm.append(el('b', null, kfmt(p.dmg)), bw);
-      r.append(who, el('span', 'kda', `${p.k}/${p.d}/${p.a}`), dm, el('span', null, kfmt(p.taken)), el('span', null, kfmt(p.heal)), el('span', null, kfmt(p.gold)), el('span', null, p.cs));
-      if (p.ranks) r.append(sixChips(p.ranks, game.no_vision));
-      box.append(r);
-    });
-    body.append(box);
-  });
+  renderRecap(body.appendChild(el('div', 'hd-recap')), game, {highlight: hl});
 }
 
 function openParty() { if (!PARTY || !PARTY.enabled) { openSettings('party'); return; } drawParty(); $('#party').classList.add('on'); }

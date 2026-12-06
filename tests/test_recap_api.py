@@ -1,0 +1,147 @@
+"""U2 回顾页构件（ui/recap.js，D.7）+ index.html api() 的 {code, extra}：gate U1 条件 2 / 3 / 5 / 6 / 7。
+
+recap.js 加载时不碰 DOM，所以用 node 在 vm 沙箱里载入它，直接取导出与纯函数（norm / sixTop / fmt）。"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from seamstress import postgame as P     # noqa: E402
+from tests import i18n_util as IU         # noqa: E402
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+UI = os.path.join(ROOT, "seamstress", "ui")
+RECAP_JS = os.path.join(UI, "recap.js")
+INDEX = os.path.join(UI, "index.html")
+NODE = shutil.which("node")
+need_node = pytest.mark.skipif(not NODE, reason="node 不可用")
+
+COMPONENTS = ["fmt", "resultBar", "teamCompare", "trend", "sixCells", "posIcon", "radar", "scoreboard"]
+# D.7 签名：(容器, 数据, 选项)；radar(svg, series, opts)；posIcon(pos)；sixCells(el, ranks, opts)
+ARITY = {"resultBar": 2, "teamCompare": 2, "trend": 2, "sixCells": 2, "posIcon": 1, "radar": 2, "scoreboard": 2,
+         "renderRecap": 2}
+
+
+def _src(p):
+    with open(p, encoding="utf-8") as f:
+        return f.read()
+
+
+def _node(script, *args):
+    out = subprocess.run([NODE, "-e", script, *args], capture_output=True, text=True, timeout=30, check=True).stdout
+    return json.loads(out)
+
+
+_LOAD = r"""
+const fs = require('fs'), vm = require('vm');
+const ctx = {window: {}}; vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(process.argv[1], 'utf8'), ctx);
+const R = ctx.window.RECAP, input = JSON.parse(process.argv[2] || 'null');
+"""
+
+
+@need_node
+def test_recap_exports_and_signatures():
+    out = _node(_LOAD + r"""
+process.stdout.write(JSON.stringify({
+  keys: Object.keys(R), arity: Object.fromEntries(Object.entries(R).filter(([k, v]) => typeof v === 'function').map(([k, v]) => [k, v.length])),
+  fmt: Object.keys(R.fmt), same: ctx.window.renderRecap === R.renderRecap}));""", RECAP_JS)
+    for k in COMPONENTS + ["renderRecap", "RADAR_STYLE", "norm", "names"]:
+        assert k in out["keys"], k
+    assert out["same"], "window.renderRecap 必须就是 RECAP.renderRecap"
+    for k, n in ARITY.items():
+        assert out["arity"][k] >= n, (k, out["arity"][k])
+    for k in ("num", "big", "pct", "dur"):
+        assert k in out["fmt"], k
+
+
+def test_index_calls_only_render_recap():
+    s = _src(INDEX)
+    assert '<script src="recap.js"></script>' in s
+    assert "renderRecap(" in s
+    used = set(re.findall(r"\bRECAP\.([A-Za-z_]+)", s))
+    assert used <= {"names", "onTitle"}, f"index.html 只能经 renderRecap 渲染（只允许设钩子）：{used}"
+    for old in ("sixCard", "sixChips", "SIX_KEYS", "function sixName"):
+        assert old not in s, old
+
+
+def test_recap_js_rules():
+    s = _src(RECAP_JS)
+    assert "infinite" not in s
+    assert "setInterval" not in s
+    for tok in ("--ribbon", "--panel"):
+        assert tok not in s, tok
+    assert "dash" not in s.split("= /*parity*/")[1].split("/*end*/")[0].replace("grid_dash", "")
+
+
+@need_node
+def test_recap_i18n_keys_in_all_languages():
+    s = _src(RECAP_JS)
+    keys = set(re.findall(r"['\"]((?:rc|bet_mkt)_[a-z0-9_]+)['\"]", s))
+    assert len(keys) > 20
+    langs = IU.load_keys()
+    for lang in ("zh", "en", "es", "ja", "ko"):
+        missing = keys - langs[lang]
+        assert not missing, (lang, sorted(missing))
+
+
+@need_node
+def test_recap_norm_matches_postgame():
+    rep = P.sample_report()
+    top = P.six_top(rep)
+    ps = [{"six": dict(p.six or {})} for p in rep.players]
+    js = _node(_LOAD + r"""
+const top = R.sixTop(input);
+process.stdout.write(JSON.stringify({top, n: input.map(p => R.norm(p, top))}));""", RECAP_JS, json.dumps(ps))
+    for k in P.SIX:
+        assert js["top"][k] == pytest.approx(float(top.get(k, 0) or 0)), k
+    for p, n in zip(rep.players, js["n"]):
+        assert n == pytest.approx(P.six_norm(p, top)), p.name
+    # 全场为 0 的轴画 0；最小半径 0.06
+    zero = _node(_LOAD + r"""
+const list = [{six: {kda: 10, dmg: 0}}, {six: {kda: 0, dmg: 0}}];
+process.stdout.write(JSON.stringify(list.map(p => R.norm(p, R.sixTop(list)))));""", RECAP_JS)
+    assert zero[0][:2] == [1, 0] and zero[1][0] == pytest.approx(0.06)
+
+
+@need_node
+def test_recap_fmt():
+    out = _node(_LOAD + r"""
+process.stdout.write(JSON.stringify([R.fmt.num(45012), R.fmt.big(45012), R.fmt.big(980)]));""", RECAP_JS)
+    assert out == ["45,012", "45.0k", "980"]
+
+
+_API = r"""
+const fs = require('fs'), vm = require('vm');
+const html = fs.readFileSync(process.argv[1], 'utf8');
+const m = html.match(/const ERR_KEYS[^\n]*\n/), a = html.match(/class ApiError[\s\S]*?\nasync function api[\s\S]*?\n}\n/);
+const ctx = {LANG: 'en', t: k => 'T:' + k, out: [], done: o => process.stdout.write(JSON.stringify(o))}; vm.createContext(ctx);
+ctx.fetch = async (url, o) => ({json: async () => JSON.parse(process.argv[2])[url.slice(5)]});
+vm.runInContext(m[0] + a[0] + `
+(async () => {
+  for (const n of ['ok', 'bad', 'plain', 'bare']) {
+    try { out.push({n, data: await api(n)}); }
+    catch (e) { out.push({n, msg: e.message, code: e.code, extra: e.extra, isErr: e instanceof Error, name: e.name}); }
+  }
+})().then(() => done(out));`, ctx);
+"""
+
+
+@need_node
+def test_api_throws_code_extra():
+    resp = {"ok": {"ok": True, "data": {"x": 1}},
+            "bad": {"ok": False, "error": "bad_link", "extra": {"url": "u"}},
+            "plain": {"ok": False, "error": "insufficient_coins", "extra": {"need": 5}},
+            "bare": {"ok": False}}
+    out = {r["n"]: r for r in _node(_API, INDEX, json.dumps(resp))}
+    assert out["ok"]["data"] == {"x": 1}
+    # 调用方行为不变：message 与旧实现一样（ERR_KEYS 里的翻译，其余原样，没有就是 'error'）
+    assert out["bad"]["msg"] == "T:bad_link" and out["bad"]["code"] == "bad_link" and out["bad"]["extra"] == {"url": "u"}
+    assert out["plain"]["msg"] == "insufficient_coins" and out["plain"]["extra"] == {"need": 5}
+    assert out["bare"]["msg"] == "error" and out["bare"]["code"] == "error" and out["bare"]["extra"] == {}
+    assert all(out[k]["isErr"] for k in ("bad", "plain", "bare"))
