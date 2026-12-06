@@ -953,9 +953,51 @@ class Coins:
             for e in self.data["log"]:
                 if e.get("round") == old:
                     e["round"] = new
+            lh = self.data["fame"].get("lock_holds")
+            if isinstance(lh, dict) and old in lh:      # P7 条件 2：锁定时的占有记录随 round 改名
+                lh[new] = lh.pop(old)
+                hit = True
             if hit:
                 self._save()
             return hit
+
+    # ---- P7 条件 2（E.11 裁定 3）：锁定那一刻的今日占有记录落盘，重启后单挑判定仍用它 ----
+    LOCK_HOLDS_KEEP = 2
+
+    def lock_holds_put(self, rnd: str, holds: dict) -> bool:
+        """第一次看到 round 的锁定快照时写 `fame.lock_holds[round]`（已有就不覆盖；最多 2 个 round）。"""
+        rnd = str(rnd or "")
+        if not rnd:
+            return False
+        with self.lock:
+            self._begin()
+            lh = self.data["fame"].setdefault("lock_holds", {})
+            if rnd in lh:
+                return False
+            lh[rnd] = copy.deepcopy(dict(holds or {}))
+            while len(lh) > self.LOCK_HOLDS_KEEP:
+                lh.pop(next(iter(lh)))
+            self._save()
+            return True
+
+    def lock_holds_get(self, rnd: str) -> dict | None:
+        with self.lock:
+            self._begin()
+            h = (self.data["fame"].get("lock_holds") or {}).get(str(rnd or ""))
+            return copy.deepcopy(h) if isinstance(h, dict) else None
+
+    def lock_holds_drop(self, *rnds) -> None:
+        """结算或退还以后删掉（rebind / eog gameId 的两个名字都可以传）。"""
+        with self.lock:
+            self._begin()
+            lh = self.data["fame"].get("lock_holds")
+            if not isinstance(lh, dict):
+                return
+            hit = [r for r in rnds if r and r in lh]
+            for r in hit:
+                lh.pop(r, None)
+            if hit:
+                self._save()
 
     def fees_today(self) -> int:
         """今天（07:00 界）付掉的压注 + 单挑手续费（币榜卡底"今日手续费"，E.7b）。"""

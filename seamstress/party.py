@@ -147,6 +147,7 @@ class PartySync(threading.Thread):
         self.tag = ""
         self.level = 0
         self._puuid = ""                     # 只在内存；对外一律用 pid
+        self._puuids: set = set()            # 本进程见过的 puuid（我、lobby、本局 eog；只在内存）：_send 的守卫
         self.me_pid = ""
         self.party_id = ""
         self.party_size = 0
@@ -284,6 +285,10 @@ class PartySync(threading.Thread):
     def _send(self, obj: dict) -> bool:
         """排队发一条消息；超过 8192 码元的不发（E.7 v4 minor 8：发送前自查）。"""
         s = dumps(obj)
+        if any(pu and pu in s for pu in (self._puuid, *self._puuids)):
+            # gate P6 条件 4：puuid 永远不出本机（P8 debrief 去掉 key 之外的兜底）；日志只写消息类型
+            log.warning("组排：消息 %s 含有 puuid，没有发送", obj.get("type"))
+            return False
         if js_len(s) > MSG_MAX:
             log.warning("组排：消息 %s 超过 %d 字符，没有发送", obj.get("type"), MSG_MAX)
             return False
@@ -382,6 +387,7 @@ class PartySync(threading.Thread):
         if not puuid or puuid == self._puuid:
             return
         self._puuid = puuid
+        self._puuids.add(puuid)
         self.me_pid = _pid(puuid)
         if self.friends is not None:
             try:
@@ -395,6 +401,8 @@ class PartySync(threading.Thread):
         rows = []
         for m in members:
             pu = str(m.get("puuid") or "")
+            if pu:
+                self._puuids.add(pu)
             role = positions.norm(m.get("firstPositionPreference")) or positions.norm(m.get("assignedPosition"))
             lv = m.get("summonerLevel")
             rows.append({"pid": _pid(pu) if pu else "", "name": str(m.get("gameName") or m.get("summonerName") or "")[:32],
@@ -402,6 +410,31 @@ class PartySync(threading.Thread):
                          "level": int(lv) if isinstance(lv, int) and not isinstance(lv, bool) else 0, "role": role})
         with self._plock:
             self.lobby = rows
+        self._remember_tags("lobby", {r["pid"]: r["tag"] for r in rows if r["pid"] and r["tag"]})
+
+    def _peer_tags(self) -> dict:
+        """好友 tag 的回退来源（gate P6 裁定 2）：{pid: {"hello": 房间 hello 的 tag, "lobby": lobby gameTag}}。"""
+        out: dict = {}
+        with self._plock:
+            for p in self.proto2_peers():
+                if p.get("tag"):
+                    out.setdefault(p["pid"], {})["hello"] = str(p["tag"])
+            for r in self.lobby:
+                if r.get("pid") and r.get("tag"):
+                    out.setdefault(r["pid"], {})["lobby"] = str(r["tag"])
+        out.pop(self.me_pid, None)
+        return out
+
+    def _remember_tags(self, src: str, tags: dict):
+        if self.friends is None:
+            return
+        for p, tg in tags.items():
+            if p and p != self.me_pid:
+                try:
+                    if self.friends.set_tag(p, tg, src):
+                        self.party_rev += 1
+                except Exception:
+                    log.debug("写好友 tag 失败", exc_info=True)
 
     def _poll_flow(self, lcu, phase: str):
         """gameflow：gameId（round_open.hint / round_alias）、queue.type / queueId / gameMode（窗口的模式边界，
@@ -572,6 +605,7 @@ class PartySync(threading.Thread):
             if gone or new_peer:
                 self.board_rev += 1
             self.party_rev += 1
+        self._remember_tags("hello", {p["pid"]: p["tag"] for p in self.proto2_peers() if p.get("tag")})
         names = "、".join(p.get("name") or "?" for p in self.peers)
         log.info("组队同步：房间里 %d 人（%s）", len(self.peers), names)
         self._after_change(new_peer=new_peer)
@@ -782,6 +816,7 @@ class PartySync(threading.Thread):
             if t and now - t > STALE_ESCROW_SECS:
                 log.info("组排：round %s 超过 24 小时没有结算，退还本金", r)
                 self.coins.cancel_round(r)
+                self.coins.lock_holds_drop(r)
                 self._hub_settle()
 
     def _hub_settle(self):
@@ -798,6 +833,8 @@ class PartySync(threading.Thread):
             return
         cancel = ""
         first_lock = bool(d.get("locked")) and rnd not in self.locked_snaps and rnd not in self.lock_holds
+        if first_lock and self.coins is not None and self.coins.lock_holds_get(rnd) is not None:
+            first_lock = False                  # 重启前已经落盘：以落盘的那一份为准，不用现在的记录覆盖
         holds_now = self._holds_today() if first_lock and self.coins is not None else None
         with self._plock:
             if d.get("locked"):
@@ -810,12 +847,17 @@ class PartySync(threading.Thread):
                     self.lock_holds[rnd] = holds_now
                     while len(self.lock_holds) > LOCKED_KEEP:
                         self.lock_holds.pop(next(iter(self.lock_holds)))
+        if holds_now is not None:
+            self.coins.lock_holds_put(rnd, holds_now)        # P7 条件 2：落盘，重启后 resolve 仍用这一份
+        with self._plock:
             if rnd == self.round:
                 self.snap = d
             elif self.round and (d.get("rebind") == self.round or self.round_alias.get(self.round) == rnd):
                 old = self.round                                         # bet_rebind：不是取消
                 self.round_alias[old] = rnd
                 self.coins.rebind(old, rnd)
+                if old in self.lock_holds:
+                    self.lock_holds[rnd] = self.lock_holds.pop(old)
                 self._unsynced = {}
                 self.round, self.snap = rnd, d
                 log.info("组排：临时 round 换成 gameId")
@@ -860,6 +902,7 @@ class PartySync(threading.Thread):
         snap_mine = self._snap_mine() if self.snap and self.snap.get("round") == rnd else {}
         snap_duels = {t for t, v in ((self.snap or {}).get("duels") or {}).items() if self.me_pid in (v or {})}
         res = self.coins.cancel_round(rnd)
+        self.coins.lock_holds_drop(rnd)
         markets = set(res["bets"]) | {m for m, v in snap_mine.items() if v > 0}
         for m in MARKETS:
             if m in markets:
@@ -953,11 +996,17 @@ class PartySync(threading.Thread):
         return fame.holds_today(self.coins.fame_state().get("holds") or {}, self.coins.day())
 
     def _holds_at_lock(self, rnd: str, gid: str) -> dict:
-        """结算用的占有记录：锁定那一刻的快照；没有（重启后）就用当前记录，但去掉本局及以后的 gameId。"""
+        """结算用的占有记录：锁定那一刻的快照（内存 → coins.json `fame.lock_holds`，P7 条件 2）；
+        都没有才用当前记录，但去掉本局及以后的 gameId。"""
         with self._plock:
-            h = self.lock_holds.get(rnd)
+            h = self.lock_holds.get(rnd, self.lock_holds.get(gid))
         if h is not None:
             return dict(h)
+        if self.coins is not None:
+            for r in (rnd, gid):
+                h = self.coins.lock_holds_get(r) if r else None
+                if h is not None:
+                    return h
         try:
             g = int(gid)
         except (TypeError, ValueError):
@@ -1101,6 +1150,10 @@ class PartySync(threading.Thread):
         if self.coins is None:
             return out
         gid = str(getattr(rep, "game_id", "") or "")
+        cur = {str(getattr(p, "puuid", "") or "") for p in rep.players} - {""}
+        if len(self._puuids) > 200:                    # 长时间运行：只留我和本局 eog 的
+            self._puuids = {self._puuid} - {""}
+        self._puuids |= cur
         me_line = next((p for p in rep.players if p.me), None)
         me = self.me_pid or (bets.default_pid_of(me_line) if me_line is not None else "")
         if not gid or not me:
@@ -1120,7 +1173,7 @@ class PartySync(threading.Thread):
         if self.friends is not None:
             try:
                 ver = {p["pid"]: p.get("version", "") for p in self.proto2_peers()}
-                self.friends.record_game(rep, peers, self._wr_me(), ver=ver)
+                self.friends.record_game(rep, peers, self._wr_me(), ver=ver, tags=self._peer_tags())
             except Exception:
                 log.warning("记录好友出错", exc_info=True)
         if rnd and rnd != gid:
@@ -1174,6 +1227,7 @@ class PartySync(threading.Thread):
         elif have_duel:                             # 押了但本局没有我的单挑（换装 / 不在场 / 没有锁定快照）：退还
             self.coins.settle_duel(gid, void=True, finish=True)
         self.coins.finish_round(gid)
+        self.coins.lock_holds_drop(rnd, gid)              # P7 条件 2：结算完就删
         for r in duels_out:                         # 别人的单挑：占有记录同样写（所有客户端结果一致）
             if r is mine_duel or r.get("void") or not r.get("winner"):
                 continue

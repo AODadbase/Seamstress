@@ -1001,3 +1001,118 @@ def test_p7_b1_flow_cleared_and_hint_waits_for_poll(tmp_path):
     a.p.round = "cs-0123456789ab"                              # 陈旧的 111 不拿来 rebind
     a.p._maybe_rebind()
     assert a.p.out.empty() and "cs-0123456789ab" not in a.p.round_alias
+
+
+# ================================================================ P7 条件 2：锁定时的占有记录落盘
+
+def test_p7_lock_holds_persisted_restart_same_duel_result(tmp_path):
+    """3 人装同一称号，占有者 Ann 在场；Bob 押了重赛、Cat 没押（规则 2：Ann vs Bob，Cat lost）。
+    Ann 先结算，她的 hof_sync 在 Bob / Cat 结算之前就到了；Cat 在锁定后、结算前重启 → 判出的单挑与没重启的 Bob 相同。"""
+    import hashlib
+    names = ("Ann", "Bob", "Cat")
+    w = {"members": list(names)}
+    title, gid = "hf_thimble", 777000123
+    cl = {n: Cli("http://x", n, tmp_path, w, start=False) for n in names}
+    day = cl["Ann"].coins.day()
+    for n, x in cl.items():
+        x.p._set_puuid(PU[n])
+        x.coins.data["fame"]["owned"] = [title]
+        x.coins.data["fame"]["equipped"] = title
+        x.coins._save()
+        x.coins.fame_tx(lambda f: fame.merge_hold(f["holds"], day, title, {"pid": PID["Ann"], "round": 5, "stake": 30}))
+    rnd = str(gid)
+    cl["Ann"].coins.duel_stake(rnd, title, 60)
+    cl["Bob"].coins.duel_stake(rnd, title, 60, rematch=True)
+    snap = {"type": "bet_snapshot", "round": rnd, "locked": True, "lock_ts": 1, "ts": 1, "bets": {},
+            "equip": {PID[n]: title for n in names},
+            "duels": {title: {PID["Ann"]: {"name": "Ann", "amount": 60, "rematch": False, "ts": 1},
+                              PID["Bob"]: {"name": "Bob", "amount": 60, "rematch": True, "ts": 1}}}}
+    for x in cl.values():
+        x.p.round = rnd
+        x.p._on_snapshot(_copy.deepcopy(snap))
+        assert x.coins.lock_holds_get(rnd)[title]["pid"] == PID["Ann"]          # 落盘了
+    all_phase(cl.values(), "EndOfGame")
+    reps = {n: make_rep(n, gid, names) for n in names}
+    cl["Ann"].p.settle_game(reps["Ann"])
+    r0 = reps["Ann"].duels[0]
+    assert sorted(r0["scores"]) == sorted([PID["Ann"], PID["Bob"]])            # Cat 不在单挑里（规则 2）
+    for n in ("Bob", "Cat"):                                                  # 赢家的 hof_sync 先到
+        c = cl[n].coins
+        c.fame_tx(lambda f, c=c: fame.merge_hold(f["holds"], c.day(), title, {"pid": r0["winner"], "round": gid, "stake": 60}))
+    cl["Bob"].p.settle_game(reps["Bob"])
+    # Cat 重启：内存里的锁定快照、lock_holds 都没了；中转在重连时把锁定快照再发一次
+    cl["Cat"].stop()
+    cat2 = Cli("http://x", "Cat", tmp_path, w, start=False)
+    cat2.p._set_puuid(PU["Cat"])
+    cat2.director.phase = "EndOfGame"
+    assert cat2.p.lock_holds == {} and cat2.coins.lock_holds_get(rnd)[title]["pid"] == PID["Ann"]
+    cat2.p._on_snapshot(_copy.deepcopy(snap))
+    assert cat2.coins.lock_holds_get(rnd)[title]["pid"] == PID["Ann"]          # 没被现在的记录覆盖
+    cat2.p.settle_game(reps["Cat"])
+
+    def dg(r):
+        return hashlib.sha256(json.dumps(r.duels, sort_keys=True).encode()).hexdigest()
+    assert len(reps["Cat"].duels) == len(reps["Bob"].duels) == len(reps["Ann"].duels) == 1
+    assert reps["Cat"].duels[0]["winner"] == reps["Bob"].duels[0]["winner"] == r0["winner"]
+    assert dg(reps["Cat"]) == dg(reps["Bob"]) == dg(reps["Ann"])
+    assert cat2.coins.lock_holds_get(rnd) is None                              # 结算完删掉
+    # 对照：没有落盘时的旧兜底会把 Ann 的占有记录一起丢掉 → 规则 3，三人都进单挑（判出的人数不同）
+    assert fame.resolve(snap["equip"], {}, snap["duels"])[PID["Cat"]] == "contested"
+
+
+def test_p7_lock_holds_keep_two_rename_and_drop(tmp_path):
+    c = C.Coins(str(tmp_path / "coins.json"))
+    c.welcome(None)
+    for r in ("cs-000000000001", "2", "3"):
+        assert c.lock_holds_put(r, {"hf_pin": {"pid": "a" * 16, "round": 1, "stake": 0}})
+    assert c.lock_holds_get("cs-000000000001") is None and c.lock_holds_get("3") is not None    # 最多 2 个
+    assert not c.lock_holds_put("3", {})                                                       # 已有不覆盖
+    c.lock_holds_put("cs-00000000000a", {"x": {}})
+    c.rebind("cs-00000000000a", "99")
+    assert c.lock_holds_get("99") == {"x": {}} and c.lock_holds_get("cs-00000000000a") is None
+    c2 = C.Coins(str(tmp_path / "coins.json"))
+    assert c2.lock_holds_get("99") == {"x": {}}                                                # 在磁盘上
+    c2.lock_holds_drop("99", "nope")
+    assert c2.lock_holds_get("99") is None
+
+
+# ================================================================ P7 条件 3：好友 tag（hello / lobby 接线）
+
+def test_p7_friend_tag_from_hello_when_eog_has_none(tmp_path):
+    w = {"members": ["Ann", "Bob"]}
+    a = Cli("http://x", "Ann", tmp_path, w, start=False)
+    a.p._set_puuid(PU["Ann"])
+    a.p.peers = [{"id": "x1", "pid": a.pid, "tag": "TAnn", "proto": 2}, {"id": "x2", "pid": PID["Bob"], "tag": "HB", "proto": 2}]
+    a.p.lobby = [{"pid": PID["Bob"], "name": "Bob", "tag": "LB", "level": 30, "role": ""}]
+    assert a.p._peer_tags() == {PID["Bob"]: {"hello": "HB", "lobby": "LB"}}
+    rep = make_rep("Ann", 4243, ("Ann", "Bob"))
+    for p in rep.players:
+        p.tag = ""
+    a.p.settle_game(rep)
+    assert a.friends.get(PID["Bob"])["tag"] == "HB"
+    a.p._on_profile({"type": "profile", "from": PID["Bob"], "pid": PID["Bob"], "name": "Bob", "tag": "PB"})
+    assert a.friends.get(PID["Bob"])["tag"] == "PB"
+    a.p._set_lobby([{"puuid": PU["Bob"], "gameName": "Bob", "gameTag": "LB2"}])
+    assert a.friends.get(PID["Bob"])["tag"] == "PB"
+
+
+# ================================================================ P7 条件 4：puuid 发送守卫
+
+def test_p7_send_guard_rejects_puuid(tmp_path, caplog):
+    w = {"members": ["Ann", "Bob"]}
+    a = Cli("http://x", "Ann", tmp_path, w, start=False)
+    a.p._set_puuid(PU["Ann"])
+    a.p._set_lobby([{"puuid": PU["Bob"], "gameName": "Bob"}])
+    rep = make_rep("Ann", 5151, ("Ann", "Bob"))
+    a.p.settle_game(rep)
+    while not a.p.out.empty():
+        a.p.out.get_nowait()
+    eog_pu = next(p.puuid for p in rep.players if not p.mine)
+    caplog.set_level(_logging.WARNING, logger="seamstress.party")
+    assert not a.p.send_debrief({"round": "5151", "players": [{"pid": PID["Bob"], "key": PU["Bob"]}]})
+    assert not a.p._send({"type": "profile", "pid": a.pid, "key": PU["Ann"]})
+    assert not a.p._send({"type": "debrief", "round": "1", "x": [eog_pu]})
+    assert a.p.out.empty()
+    assert all(PU["Ann"] not in r.getMessage() and PU["Bob"] not in r.getMessage() for r in caplog.records)
+    assert any("debrief" in r.getMessage() for r in caplog.records)
+    assert a.p._send({"type": "debrief", "round": "1", "players": [{"pid": PID["Bob"]}]})   # 只有 pid：照发

@@ -77,6 +77,26 @@ def _new_friend() -> dict:
             "duo": _new_duo()}
 
 
+# 好友 tag 的来源，按优先级（gate P6 裁定 2）：profile.tag → eog riotIdTagLine → 房间 hello 的 tag → lobby gameTag。
+TAG_SOURCES = ("profile", "eog", "hello", "lobby")
+
+
+def _put_tag(f: dict, tag, src: str) -> bool:
+    """按来源优先级写 `tag`：空值不覆盖已有值；低优先级的来源不覆盖高优先级来源写的值。`tag_src` 记来源。"""
+    tag = str(tag or "").strip()[:16]
+    if not tag or src not in TAG_SOURCES:
+        return False
+    rank = TAG_SOURCES.index(src)
+    cur = f.get("tag_src")
+    cur_rank = TAG_SOURCES.index(cur) if cur in TAG_SOURCES else (len(TAG_SOURCES) if not f.get("tag") else 1)
+    if rank > cur_rank and f.get("tag"):
+        return False
+    if f.get("tag") == tag and f.get("tag_src") == src:
+        return False
+    f["tag"], f["tag_src"] = tag, src
+    return True
+
+
 def _line(p) -> dict:
     return {"champion": p.champion, "cid": p.champion_id, "k": p.kills, "d": p.deaths, "a": p.assists,
             "pos": getattr(p, "pos", "")}
@@ -148,11 +168,13 @@ class Friends:
             return copy.deepcopy(self.data["friends"])
 
     # ---- 对局后 ----
-    def record_game(self, rep, peers, wr_me: float = 0.5, t: float | None = None, ver: dict | None = None) -> list[str]:
+    def record_game(self, rep, peers, wr_me: float = 0.5, t: float | None = None, ver: dict | None = None,
+                    tags: dict | None = None) -> list[str]:
         """一局结束：我方开黑成员里 pid 出现在本局房间 peers（锁定快照 + 赛后在线者）里的人 → 写入 / 更新好友（E.1）。
 
         rep 是 postgame.Report（已 mark_party / assign_titles）；peers 是 pid 集合；wr_me 是我的总胜率；
-        ver 可选 {pid: 版本号}。返回本局更新到的好友 pid 列表。"""
+        ver 可选 {pid: 版本号}；tags 可选 {pid: {"hello": tag, "lobby": tag}}（eog 没有 tag 时的回退，裁定 2）。
+        返回本局更新到的好友 pid 列表。"""
         t = time.time() if t is None else t
         day = day_key(t)
         peers = {p for p in (peers or ()) if p}
@@ -171,7 +193,10 @@ class Friends:
                 if not fp or fp == my_pid or fp not in peers:
                     continue
                 f = self.data["friends"].setdefault(fp, _new_friend())
-                f["name"], f["tag"] = p.name, getattr(p, "tag", "") or f.get("tag", "")
+                f["name"] = p.name
+                _put_tag(f, getattr(p, "tag", ""), "eog")
+                for src, tg in ((tags or {}).get(fp) or {}).items():
+                    _put_tag(f, tg, src)
                 if ver and ver.get(fp):
                     f["ver"] = str(ver[fp])
                 f["first_t"] = f.get("first_t") or int(t)
@@ -255,11 +280,21 @@ class Friends:
         with self.lock:
             f = self.data["friends"][fpid]
             f["profile"], f["profile_t"] = prof, int(time.time() if t is None else t)
-            for k in ("name", "tag", "ver"):
+            for k in ("name", "ver"):
                 if prof.get(k):
                     f[k] = str(prof[k])
+            _put_tag(f, prof.get("tag"), "profile")
             self._save()
         return True
+
+    def set_tag(self, fpid: str, tag, src: str) -> bool:
+        """房间 hello 的 tag / lobby 的 gameTag（只更新已经是好友的人；按 TAG_SOURCES 的优先级）。"""
+        with self.lock:
+            f = self.data["friends"].get(fpid)
+            if not f or not _put_tag(f, tag, src):
+                return False
+            self._save()
+            return True
 
     def log_view(self) -> int:
         """打开好友资料（friend_view_log，"串门"成就用）。"""

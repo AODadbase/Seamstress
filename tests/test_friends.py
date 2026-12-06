@@ -260,3 +260,35 @@ def test_record_pairs_ignores_garbage(tmp_path):
     fr = _fr_with(tmp_path, "me", [a])
     assert fr.record_pairs(me, [[a, me, 0], [a, me, -5], [me, me, 9], ["x"], None and [], [a, me, "z"]]) == {}
     assert fr.record_pairs("", [[a, me, 5]]) == {}
+
+
+def test_p7_friend_tag_sources_priority(tmp_path):
+    """gate P6 裁定 2：profile.tag → eog riotIdTagLine → hello tag → lobby gameTag；空值不覆盖已有 tag。"""
+    fr = friends.Friends(str(tmp_path / "friends.json"))
+    sona = friends.pid("pu-sona")
+    rep = _game(1)
+    for p in rep.players:
+        p.tag = ""                                         # eog 没有 riotIdTagLine
+    fr.record_game(rep, PEERS, tags={sona: {"hello": "HELLO", "lobby": "LOBBY"}})
+    assert fr.get(sona)["tag"] == "HELLO"                  # 没有 profile、eog 为空 → hello
+    fr.set_tag(sona, "LOBBY2", "lobby")
+    assert fr.get(sona)["tag"] == "HELLO"                  # 低优先级不覆盖
+    rep2 = _game(2)
+    for p in rep2.players:
+        p.tag = "EOG" if p.puuid == "pu-sona" else ""
+    fr.record_game(rep2, PEERS)
+    assert fr.get(sona)["tag"] == "EOG"
+    fr.set_profile(sona, {"pid": sona, "name": "Sona", "tag": "PROF"})
+    assert fr.get(sona)["tag"] == "PROF"                   # 收到 profile → 改用 profile 的 tag
+    fr.set_profile(sona, {"pid": sona, "name": "Sona", "tag": ""})
+    fr.set_tag(sona, "", "hello")
+    rep3 = _game(3)
+    for p in rep3.players:
+        p.tag = ""
+    fr.record_game(rep3, PEERS)
+    assert fr.get(sona)["tag"] == "PROF"                   # 空值不覆盖
+    fr.record_game(_game(4), PEERS)                        # eog 有 tag，但 profile 优先
+    assert fr.get(sona)["tag"] == "PROF"
+    assert fr.list_view()["friends"][0]["tag"] in ("PROF", "")
+    assert fr.profile_view(sona)["tag"] == "PROF"
+    assert friends.Friends(str(tmp_path / "friends.json")).get(sona)["tag"] == "PROF"     # 落盘
