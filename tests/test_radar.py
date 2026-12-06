@@ -346,3 +346,19 @@ def test_p8_estimated_survival_marked():
     assert any(P.dead_estimated(p) for p in rep.mine)
     b = radar.render(rep, None, "zh")
     assert a != b and b[:4] == b"\x89PNG"
+
+
+def test_p9_diag_line(monkeypatch):
+    """F.1 v6：诊断输出 `radar: ok | <错误>`（P9，gate P8 条件 10），并且接进了 app 的 diag。"""
+    from seamstress import radar as R
+    assert R.diag() == "radar: ok"
+
+    def boom(*a, **k):
+        raise RuntimeError("font broke")
+    monkeypatch.setattr(R, "render", boom)
+    assert R.diag() == "radar: RuntimeError: font broke"
+    monkeypatch.setattr(R, "render", lambda *a, **k: None)
+    assert R.diag().startswith("radar: ") and R.diag() != "radar: ok"
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "seamstress", "app.py"),
+               encoding="utf-8").read()
+    assert "lines.append(radar.diag())" in src

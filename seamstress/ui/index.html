@@ -1057,7 +1057,6 @@ header{gap:16px}
     <button class="btn ghost" onclick="snipAt(event,'#E8C77A');openHof()">♛ <span data-i18n="hof_title"></span></button>
     <button class="btn ghost" onclick="snipAt(event,'#E8C77A');openSettings()">⚙ <span data-i18n="settings"></span></button>
     <button class="btn ghost" onclick="if(confirm(t('quit_confirm')))api('quit')" data-i18n="quit"></button>
-    <button class="btn" onclick="resetAll()" data-i18n="reset_presets"></button>
   </div>
   <div class="log dbg" id="log"></div>
 </footer>
@@ -1930,6 +1929,73 @@ async function resetAll() {
   await api('reset'); await Promise.all([loadMoments(), loadLib()]); renderDrawer(); toast(t('reset_done'));
 }
 
+// ---------- 我的预设（H.1，A.4 #16；P9 的临时控件，正式设计归 U8） ----------
+let presetUndo = null;
+const PRESET_ERR = {full: 'preset_full', bad_name: 'preset_bad_name', unknown: 'preset_unknown'};
+async function presetCall(name, args) {
+  try { return await api(name, args); }
+  catch (e) { toast(PRESET_ERR[e.message] ? t(PRESET_ERR[e.message]) : e.message, true); throw e; }
+}
+async function presetReload() {
+  SET = await api('settings_get');
+  draft = JSON.parse(JSON.stringify({general: SET.general, moments: SET.moments}));
+  renderSettings(); loadMoments(); loadLib();
+}
+async function presetCard(box) {
+  box.innerHTML = '';
+  const hd = el('div', 'fr'), l = el('div', 'lb');
+  l.append(el('b', null, t('preset_title')), el('small', null, t('preset_d')));
+  const save = el('button', 'btn', t('preset_save'));
+  save.onclick = () => presetSave(box);
+  hd.append(l, save); box.append(hd);
+  let d;
+  try { d = await api('preset_list'); } catch (e) { toast(e.message, true); return; }
+  box._list = d.presets;
+  for (const p of d.presets) {
+    const r = el('div', 'fr'), pl = el('div', 'lb'), info = el('small', null, new Date(p.t * 1000).toLocaleString());
+    pl.append(el('b', null, p.name), info);
+    api('preset_diff', {id: p.id}).then(x => info.textContent += ' · ' + (x.count ? t('preset_diff_n', {n: x.count}) : t('preset_same'))).catch(() => {});
+    const go = el('button', 'btn', t('preset_apply'));
+    go.onclick = () => presetApply(p);
+    const ow = el('button', 'btn ghost', t('preset_overwrite'));
+    ow.onclick = async () => {
+      if (!confirm(t('preset_overwrite_q', {x: p.name}))) return;
+      await presetCall('preset_save', {id: p.id}); toast(t('preset_saved')); presetCard(box);
+    };
+    const del = el('button', 'btn ghost', t('delete'));
+    del.onclick = async () => {
+      if (!confirm(t('preset_delete_q', {x: p.name}))) return;
+      await presetCall('preset_delete', {id: p.id}); presetCard(box);
+    };
+    r.append(pl, go, ow, del); box.append(r);
+  }
+  if (presetUndo && Date.now() < presetUndo.until) {
+    const r = el('div', 'fr'), u = el('button', 'btn ghost', t('preset_undo'));
+    u.onclick = async () => {
+      const tok = presetUndo.token; presetUndo = null;
+      await presetCall('preset_undo', {undo: tok}); toast(t('preset_undone')); presetReload();
+    };
+    r.append(el('div', 'lb'), u); box.append(r);
+  }
+}
+async function presetSave(box) {
+  const name = prompt(t('preset_name_q'), t('preset_default'));
+  if (name == null) return;
+  const same = (box._list || []).find(p => p.name === name.trim());
+  if (same && !confirm(t('preset_same_q', {x: same.name}))) return;
+  SET = await api('settings_save', draft);              // 先存下正在改的设置：预设存的就是眼前这一份
+  await presetCall('preset_save', same ? {id: same.id, name: name} : {name: name});
+  toast(t('preset_saved')); presetReload();
+}
+async function presetApply(p) {
+  const d = await presetCall('preset_diff', {id: p.id});
+  if (!confirm(t('preset_apply_q', {x: p.name, n: d.count}))) return;
+  const r = await presetCall('preset_apply', {id: p.id});
+  presetUndo = {token: r.undo, until: Date.now() + 5 * 60 * 1000};
+  toast(r.skipped ? t('preset_applied_skip', {n: r.skipped}) : t('preset_applied'));
+  presetReload();
+}
+
 // ---------- 设置 ----------
 const SECS = ['general', 'player', 'rules', 'sound', 'scenes', 'party', 'report', 'update', 'adv'];
 let draft = null, curSec = 'general';
@@ -1983,6 +2049,7 @@ function renderSettings() {
   const sw = k => swCtl(() => g[k], v => g[k] = v);
   if (curSec === 'general') {
     row(t('language'), selCtl(Object.entries(LANGS), g.language || LANG, v => g.language = v), t('lang_d'));
+    presetCard(card()); box = null;
   } else if (curSec === 'player') {
     card().append(playerPicker(g, () => renderSettings()));
     if ((g.player || 'netease') === 'netease') {

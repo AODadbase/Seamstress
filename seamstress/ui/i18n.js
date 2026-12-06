@@ -266,7 +266,7 @@ const PLAYER_NAMES = {
 
 let LANG = 'zh';
 function t(key, vars) {
-  let s = (I18N[LANG] && I18N[LANG][key]) || I18N.zh[key] || key;
+  let s = (I18N[LANG] && I18N[LANG][key]) || (LANG === 'zh' ? '' : I18N.en[key]) || I18N.zh[key] || key;   // es / ja / ko 缺键回退英文（F.1）
   if (vars) for (const k in vars) s = s.split('{' + k + '}').join(vars[k]);
   return s;
 }
@@ -880,3 +880,23 @@ const I18N_140 = {
 };
 I18N_140.es = I18N_140.ja = I18N_140.ko = I18N_140.en;
 for (const k in I18N_140) Object.assign(I18N[k], I18N_140[k]);
+// 2.0.2 我的预设（H.1）：P9 的临时设置控件（Programmer，gate P9 偏离）；U8 换成正式设计时可改文案
+const I18N_P9 = {
+  zh: {preset_title: '我的预设', preset_d: '把现在的配乐与规则设置存下来，之后一键回退。不包含语言、播放器、Discord Webhook、中转地址。',
+       preset_save: '保存为我的预设', preset_name_q: '预设名字（最多 20 字）', preset_default: '我的预设',
+       preset_same_q: '已经有叫「{x}」的预设了，用现在的设置覆盖它？', preset_saved: '已保存为我的预设',
+       preset_apply: '回退到此预设', preset_apply_q: '回退到「{x}」？与现在不同的有 {n} 项。（5 分钟内可以撤销）',
+       preset_applied: '已回退到预设', preset_applied_skip: '已回退，{n} 首歌 / 歌单已不在歌曲库，保留现在的选择',
+       preset_overwrite: '用当前设置覆盖', preset_overwrite_q: '用现在的设置覆盖「{x}」？', preset_delete_q: '删除预设「{x}」？',
+       preset_undo: '撤销回退', preset_undone: '已撤销', preset_diff_n: '与当前不同 {n} 项', preset_same: '与当前相同',
+       preset_full: '最多 5 个预设，先删掉一个吧', preset_bad_name: '名字不能为空，也不能超过 20 字', preset_unknown: '这个预设已经不在了，或撤销已过期'},
+  en: {preset_title: 'My presets', preset_d: 'Save your current music and rule settings, then roll back to them in one click. Language, player, Discord webhooks and the relay URL are not included.',
+       preset_save: 'Save as my preset', preset_name_q: 'Preset name (up to 20 characters)', preset_default: 'My preset',
+       preset_same_q: 'A preset called "{x}" already exists. Overwrite it with your current settings?', preset_saved: 'Saved as a preset',
+       preset_apply: 'Roll back to this preset', preset_apply_q: 'Roll back to "{x}"? {n} settings differ from now. (You can undo within 5 minutes.)',
+       preset_applied: 'Rolled back to the preset', preset_applied_skip: 'Rolled back. {n} songs / playlists are no longer in your library, so those keep their current choice',
+       preset_overwrite: 'Overwrite with current', preset_overwrite_q: 'Overwrite "{x}" with your current settings?', preset_delete_q: 'Delete the preset "{x}"?',
+       preset_undo: 'Undo roll back', preset_undone: 'Undone', preset_diff_n: '{n} differences from now', preset_same: 'Same as now',
+       preset_full: 'You can keep up to 5 presets. Delete one first.', preset_bad_name: 'The name must be 1 to 20 characters', preset_unknown: 'That preset is gone, or the undo has expired'},
+};
+for (const k in I18N_P9) Object.assign(I18N[k], I18N_P9[k]);

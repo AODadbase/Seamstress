@@ -1,58 +1,34 @@
 """界面不出现原始键名（Amendment 7 / gate P4d，PM 硬性条件 1；P5 交，只读 `ui/`）。
 
 (a) 后端会输出的每个档位值（`titles` 的 SIL / GLD / PRM）在 I18N.zh 与 I18N.en 里都有 `rar_<值>`；
-(b) `ui/**/*.html|js` 里所有字面量 `t('键')` / `data-i18n*="键"` 在 zh、en 两种语言里都存在（P9 test_i18n_keys 的这部分提前）；
+(b) 字面量键在 zh、en 里都存在——P9 起移到 `test_i18n_keys.py`（解析函数共用 `tests/i18n_util.py`）；
 (c) 所有动态前缀 `t('<前缀>' + …)` 都在 DYNAMIC 里登记了取值集合，每个取值在 zh、en 都有键；新出现、没登记的前缀直接失败。
 
 i18n.js 是普通脚本（多段 Object.assign 合并），用 node 在沙箱里执行后取 `I18N.zh / I18N.en` 的键。"""
-import glob
-import json
 import os
 import re
-import shutil
-import subprocess
+import sys
 
 import pytest
 
-from seamstress import achgen as A
-from seamstress import app as app_mod
-from seamstress import players
-from seamstress import postgame
-from seamstress import titles as T
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from i18n_util import NODE, ROOT, UI, dynamic_prefixes, load_keys, ui_sources  # noqa: E402
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-UI = os.path.join(ROOT, "seamstress", "ui")
+from seamstress import achgen as A  # noqa: E402
+from seamstress import app as app_mod  # noqa: E402
+from seamstress import players  # noqa: E402
+from seamstress import postgame  # noqa: E402
+from seamstress import titles as T  # noqa: E402
+
 INDEX = os.path.join(UI, "index.html")
-NODE = shutil.which("node")
 RAW = re.compile(r"\b(rar|hof|fame|coin|hx|tx|hf)_[a-z0-9_]+\b")   # F.3 文字验收的同一个正则
-
-DUMP = r"""
-const fs = require('fs'), vm = require('vm');
-const ctx = {}; vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(process.argv[1], 'utf8') +
-  '\n;globalThis.__out = {zh: Object.keys(I18N.zh), en: Object.keys(I18N.en)};', ctx);
-process.stdout.write(JSON.stringify(ctx.__out));
-"""
 
 
 @pytest.fixture(scope="module")
 def keys():
     if not NODE:
         pytest.skip("node not installed")
-    out = subprocess.run([NODE, "-e", DUMP, os.path.join(UI, "i18n.js")], capture_output=True, text=True, timeout=30,
-                         check=True).stdout
-    d = json.loads(out)
-    return {"zh": set(d["zh"]), "en": set(d["en"])}
-
-
-def ui_sources() -> dict:
-    out = {}
-    for p in sorted(glob.glob(os.path.join(UI, "**", "*.html"), recursive=True)
-                    + glob.glob(os.path.join(UI, "**", "*.js"), recursive=True)):
-        if os.path.basename(p) in ("hof_icons.js",):          # 生成的图标数据，没有界面文字
-            continue
-        out[os.path.relpath(p, UI)] = open(p, encoding="utf-8").read()
-    return out
+    return load_keys()
 
 
 def _index_array(name: str) -> list:
@@ -107,23 +83,9 @@ def test_a_rarity_values_have_labels(keys):
     assert {T.rarity(t[0]) for t in T.TITLES + T.HIDDEN + T.PARTY} <= vals | {""}
 
 
-def test_b_literal_keys_exist(keys):
-    lit = set()
-    for _f, s in ui_sources().items():
-        lit |= set(re.findall(r"\bt\(\s*'([A-Za-z0-9_]+)'\s*[,)]", s))
-        lit |= set(re.findall(r'\bt\(\s*"([A-Za-z0-9_]+)"\s*[,)]', s))
-        lit |= set(re.findall(r'data-i18n(?:-[a-z]+)?="([^"]+)"', s))
-    assert len(lit) > 300                                          # 正则确实取到了
-    for lang in ("zh", "en"):
-        missing = sorted(lit - keys[lang])
-        assert not missing, (lang, missing)
-
-
 def test_c_dynamic_prefixes_registered_and_covered(keys):
-    found = set()
+    found = dynamic_prefixes()
     for _f, s in ui_sources().items():
-        found |= set(re.findall(r"\bt\(\s*'([A-Za-z0-9_]+)'\s*\+", s))
-        found |= set(re.findall(r'\bt\(\s*"([A-Za-z0-9_]+)"\s*\+', s))
         assert not re.search(r"\bt\(\s*`[^`]*\$\{", s), "t(`…${}`) 模板键：请改成 t('前缀' + 值) 并在 DYNAMIC 登记"
     unregistered = sorted(found - set(DYNAMIC))
     assert not unregistered, f"新的动态 i18n 前缀没有登记取值集合: {unregistered}"

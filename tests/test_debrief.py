@@ -78,8 +78,9 @@ def test_1_build_six_first_mvp_and_fixture_keys(tmp_path):
         assert six["first"][k] == (ones[0] if len(ones) == 1 else ones)
     assert isinstance(six["first"]["farm"], list) and len(six["first"]["farm"]) > 1          # 并列 → 数组
     n_mine = len(v["game"]["teams"][0]["players"])
-    key = lambda i: (sum(ps[i]["ranks"].values()), -ps[i]["dmg"], -ps[i]["kp"], ps[i]["d"], i)   # noqa: E731
-    assert six["mvp"] == min(range(n_mine), key=key) and six["mvp_enemy"] == min(range(n_mine, 10), key=key)
+    # 裁定 2（gate P8 / P9 条件 1）：王冠 = 对局记录里的 MVP（game.players[].mvp），不再用 rank_sum 链
+    assert six["mvp"] == next(i for i in range(n_mine) if ps[i]["mvp"])
+    assert six["mvp_enemy"] == next(i for i in range(n_mine, 10) if ps[i]["mvp"])
     top = [max(r[j] for r in six["values"]) for j in range(6)]
     for r, nr in zip(six["values"], six["norm"]):
         for j in range(6):
@@ -188,7 +189,7 @@ def test_3_arena_my_subteam(tmp_path):
     v = e.d.view(None)
     assert [m["name"] for m in v["mates"]] == ["me", "a4"]                              # 只算我的小队
     assert len(v["game"]["teams"][0]["players"]) == 2 and set(v["kp"]) == {"0", "1"}
-    assert v["six"]["mvp"] in (0, 1) and v["six"]["mvp_enemy"] >= 2
+    assert v["six"]["mvp"] in (0, 1) and v["six"]["mvp_enemy"] == -1                  # 斗魂没有"敌方 MVP"（裁定 2）
     assert v["six"]["labels"]["zh"][5] == "存活"
     same_keys(v, fx("debrief.arena"))
 
@@ -458,3 +459,108 @@ def test_void_reason_same_source_as_settle(case):
     for (first, _d), m in zip(lines, B.MARKETS):
         if by.get(m, {}).get("void"):
             assert first.endswith(tx["void0"] if B.void_reason(rep, m) == "zero" else tx["void_all"])
+
+
+# ---------------------------------------------------------------- gate P8 → P9 条件 1–3
+def _capture(e):
+    reps = []
+    orig = e.pg.on_recorded
+
+    def hook(rep):
+        reps.append(rep)
+        orig(rep)
+    e.pg.on_recorded = hook
+    return reps
+
+
+def test_p9_crown_is_record_mvp_everywhere(tmp_path, monkeypatch):
+    """P9 条件 1：真实夹具里 rank_sum 链与记录 MVP 选出的人不同；#25 six.mvp、game_detail mvp:true、
+    雷达王冠、Discord 👑 是同一个人；敌方 MVP 是对方记录里的 MVP。"""
+    from seamstress import radar
+    e = Env(tmp_path)
+    reps = _capture(e)
+    e.play()
+    rep = reps[0]
+    v = e.d.view(None)
+    ps = D.flat(v["game"])
+    n_mine = len(v["game"]["teams"][0]["players"])
+    rank_sum = min(range(n_mine), key=lambda i: (sum(ps[i]["ranks"].values()), -ps[i]["dmg"], -ps[i]["kp"], ps[i]["d"], i))
+    mvp = v["six"]["mvp"]
+    assert ps[mvp]["mvp"] is True and [i for i in range(n_mine) if ps[i]["mvp"]] == [mvp]
+    assert rank_sum != mvp                                          # 夹具确实能区分两种算法
+    assert ps[v["six"]["mvp_enemy"]]["mvp"] and v["six"]["mvp_enemy"] >= n_mine
+    assert not hasattr(D, "_mvp")
+    name = ps[mvp]["name"]
+    # 雷达：画王冠的面板 = 记录 MVP
+    crowned, cur = [], {}
+    real_panel, real_crown = radar._panel, radar._crown
+
+    def panel(img, d, fonts, rep_, p, *a):
+        cur["p"] = p
+        return real_panel(img, d, fonts, rep_, p, *a)
+
+    def crown(*a):
+        crowned.append(cur["p"].name)
+        return real_crown(*a)
+    monkeypatch.setattr(radar, "_panel", panel)
+    monkeypatch.setattr(radar, "_crown", crown)
+    assert radar.render(rep, [p for p in rep.mine][:5], "zh")
+    assert crowned == [name]
+    # Discord：带 👑 的名字标题 = 记录 MVP
+    def strings(o):
+        if isinstance(o, str):
+            yield o
+        elif isinstance(o, dict):
+            for x in o.values():
+                yield from strings(x)
+        elif isinstance(o, list):
+            for x in o:
+                yield from strings(x)
+    lines = [ln for s_ in strings(P.discord_payload(rep, "zh")) for ln in s_.split("\n")]
+    heads = [ln for ln in lines if ln.startswith("### ") and "👑" in ln]
+    assert len(heads) == 1 and heads[0].startswith("### " + name)
+
+
+def test_p9_no_app_narrowed_by_friends_ver(tmp_path):
+    """P9 条件 2：不在房间、但 friends.json 有 ver（装过、只是掉线）→ 先 waiting 再 missing；从没装过 → no_app。"""
+    clk = Clock()
+    e = Env(tmp_path, clock=clk, party_names=("me", "sona", "jinx", "malph", "garen"))
+    e.friends.data["friends"][PID["malph"]] = dict(F._new_friend(), name="malph", ver="2.0.2")
+    e.friends.data["friends"][PID["garen"]] = dict(F._new_friend(), name="garen", ver="")
+    e.play()
+    v = e.d.view(None)
+    assert {m["name"] for m in v["mates"]} >= {"malph", "garen"}
+    assert mate(v, "malph")["state"] == "waiting" and mate(v, "garen")["state"] == "no_app"
+    clk.t += 91
+    v = e.d.view(None)
+    assert mate(v, "malph")["state"] == "missing" and mate(v, "garen")["state"] == "no_app"
+    e.msg("malph")
+    assert mate(e.d.view(None), "malph")["state"] == "ok"
+
+
+def test_p9_no_app_rule_unchanged_when_relay_old_or_offline(tmp_path):
+    for relay, want in (("old", "old"), ("offline", "offline")):
+        (tmp_path / relay).mkdir()
+        e = Env(tmp_path / relay, relay=relay)
+        e.friends.data["friends"][PID["malph"]] = dict(F._new_friend(), name="malph", ver="2.0.2")
+        e.play()
+        assert mate(e.d.view(None), "malph")["state"] == want
+
+
+def test_p9_message_caps_symmetric():
+    """P9 条件 3：30 个称号 + 12 个棱彩成就 → ≤ 6000，发出的 == 对方 clean_msg 之后的。"""
+    rows = [{"id": f"p{i}", "family": "f", "zh": "长" * 80, "en": "L" * 80, "kind": "personal", "hidden": False,
+             "tier": 1, "tiers": 1, "rarity": "prism"} for i in range(12)]
+    titles = {"hidden": [f"h{i:02d}" + "x" * 30 for i in range(30)], "party": [f"t{i:02d}" + "y" * 30 for i in range(30)]}
+    coin = {"before": 100, "after": 120, "delta": 20, "fee": 1}
+    fame = {"before": {"id": "hf_shears", "state": "active"}, "after": {"id": "hf_shears", "state": "active", "hold": True}}
+    out = D.make_msg("42", rows, 3, titles, fame, coin, ["a", "b"])
+    assert D.js_len(D.dumps(dict(out, type="debrief"))) <= 6000
+    assert len(out["titles"]["hidden"]) <= 20 and len(out["titles"]["party"]) <= 20
+    assert out["ach_more"] == 3 + (12 - len(out["ach"]))
+    assert D.clean_msg(dict(out, type="debrief", **{"from": "x"})) == out
+    # fit_msg 删光成就后仍超长 → 再从末尾删称号（先组队）
+    big = D.fit_msg({"round": "1", "ach": [], "ach_more": 0, "titles": {"hidden": ["h" * 40] * 20, "party": ["p" * 40] * 20},
+                     "fame": None, "coin": coin, "duo_seen": []}, limit=900)
+    assert D.js_len(D.dumps(dict(big, type="debrief"))) <= 900
+    assert not big["titles"]["party"] and 0 < len(big["titles"]["hidden"]) < 20

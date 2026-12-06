@@ -364,3 +364,19 @@ def render(rep, members=None, lang: str = "zh") -> bytes | None:
         log.info("六维图 %d 字节，超过 1 MB，不附图", len(data))
         return None
     return data
+
+
+def diag() -> str:
+    """诊断行（F.1 v6）：用示例对局画一次，`radar: ok` 或 `radar: <错误>`。"""
+    try:
+        from PIL import Image  # noqa: F401
+    except ImportError:
+        return "radar: no Pillow"
+    try:
+        rep = P.sample_report()
+        data = render(rep, lang="en")
+        if not data:
+            return "radar: render returned nothing"
+        return "radar: ok"
+    except Exception as e:                # 诊断只报告，不抛
+        return f"radar: {type(e).__name__}: {e}"[:200]

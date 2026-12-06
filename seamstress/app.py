@@ -22,6 +22,7 @@ from . import netease
 from . import party as party_mod
 from . import players
 from . import postgame as postgame_mod
+from . import presets as presets_mod
 from . import sources
 from . import updater
 from .audio import AudioEngine
@@ -31,7 +32,7 @@ from .riot import Watcher
 log = logging.getLogger("seamstress")
 
 APP_NAME = "Seamstress"
-APP_VERSION = "2.0.1"
+from .version import APP_VERSION  # noqa: E402,F401  P9：版本号只在 version.py 一处（app.APP_VERSION 照旧可用）
 PORT = 47231          # 固定端口：用来防止重复打开，也让 Pengu 插件能检测到程序是否在运行
 
 GROUPS = [   # 组名是界面翻译用的 key
@@ -463,6 +464,7 @@ class App:
         self.debrief = debrief_mod.Debriefs(os.path.join(d, "debriefs.json"), party=self.party,
                                             hof=self.postgame.hof, coins=self.coinhub.coins, cfg=self.cfg)
         self.party.on_debrief = self.debrief.on_msg
+        self.presets = presets_mod.Presets(os.path.join(d, "my_presets.json"))     # H.1 我的预设（P9）
         self.postgame.on_recorded = self._on_recorded
         self.engine.party = self.party
         from .stream import Streamer
@@ -482,6 +484,41 @@ class App:
                 self.debrief.on_game(rep)
             except Exception:
                 log.warning("生成组队战报出错", exc_info=True)
+
+    def _lib_for(self, pid: str):
+        if pid not in players.PLAYERS:
+            return None
+        if pid not in self.libs:
+            self.libs[pid] = library_mod.Library(pid)
+        return self.libs[pid]
+
+    def _replay_current(self):
+        """场景绑定被整体改过（出厂恢复 / 回退到预设 / 撤销）：正在放的场景马上换成新选的音乐。"""
+        cur = self.engine.current_id
+        if cur and cur in self.cfg.moments:
+            try:
+                self.engine.play(self.cfg.moments[cur], force=True)
+            except Exception:
+                log.debug("换成新绑定的音乐失败", exc_info=True)
+
+    def _after_settings(self):
+        """设置改了以后的副作用（与 settings_save 同一份）：对局小窗显示 / 穿透。"""
+        try:
+            if self.overlay.in_game:
+                (self.overlay.show if self.cfg.general.get("overlay", True) else self.overlay.hide)()
+            self.overlay.apply_clickthrough()
+        except Exception:
+            log.debug("更新对局小窗失败", exc_info=True)
+
+    def _preset_api(self, name: str, a: dict):
+        try:
+            out = presets_mod.api(self.presets, self.cfg, self.lib, self._lib_for, name, a)
+        except presets_mod.PresetError as e:
+            raise ApiError(e.code, **e.extra) from None
+        if name in ("preset_apply", "preset_undo"):
+            self._after_settings()
+            self._replay_current()
+        return out
 
     @property
     def lib(self) -> library_mod.Library:
@@ -845,22 +882,21 @@ class App:
             t = lib.tarot_json()
             t["changed"] = len(changed)
             return t
-        if name == "reset":
+        if name == "reset":                 # A.4 #17：出厂恢复前自动快照，返回 undo（preset_undo 可撤销）
+            token = self.presets.before_reset(self.cfg, lib)
             lib.reset_presets()
+            self._replay_current()
             log.info("已恢复全部赛事预设")
-            return True
+            return {"undo": token}
+        if name in presets_mod.PRESET_APIS:   # A.4 #16（H.1）
+            return self._preset_api(name, a)
         # ---------- 设置 ----------
         if name == "settings_get":
             return self._settings_json()
         if name == "settings_save":
             old_player = players.current(self.cfg.general)
             config_mod.save_settings(self.cfg, a.get("general"), a.get("moments"))
-            try:
-                if self.overlay.in_game:
-                    (self.overlay.show if self.cfg.general.get("overlay", True) else self.overlay.hide)()
-                self.overlay.apply_clickthrough()
-            except Exception:
-                log.debug("更新对局小窗失败", exc_info=True)
+            self._after_settings()
             new_player = players.current(self.cfg.general)
             if new_player != old_player:
                 self._set_backend_player(new_player)
@@ -942,6 +978,8 @@ class App:
                      f"播放器：{players.current(self.cfg.general)}"]
             lines += riot.diagnose(self.cfg.general.get("league_path", ""))
             lines += list(postgame_mod.positions.probed.values())      # E.3 位置探针（只有键名与位置类值）
+            from . import radar
+            lines.append(radar.diag())                                   # F.1 v6：radar: ok | <错误>
             if sys.platform == "win32":
                 try:
                     import winreg

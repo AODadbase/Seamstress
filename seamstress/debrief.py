@@ -32,6 +32,9 @@ WAIT_SECS = 90              # 等队友消息的时限（E.9b §7）
 KEEP = 20                   # 今日最多存 20 局
 MSG_MAX = 6000              # 本机 debrief 消息 ≤ 6000 码元（E.7 中转表）
 ACH_MAX = 12                # 消息 / 模型里的成就最多 12 个，其余计入 ach_more
+TITLES_MAX = 20             # titles.hidden / party 各最多 20 个（发、收两边一样）
+TITLE_LEN = 40
+DUO_MAX = 8
 RARITY_ORDER = ("prism", "gold", "silver")
 DROP_ORDER = ("silver", "gold", "prism")          # 超长时先删白银、再删黄金
 MSG_KEYS = ("round", "ach", "ach_more", "titles", "fame", "coin", "duo_seen")     # 发出的 debrief 消息字段白名单
@@ -82,17 +85,39 @@ def cap_ach(rows: list, more: int = 0) -> tuple[list, int]:
     return rows[:ACH_MAX], int(more) + max(0, len(rows) - ACH_MAX)
 
 
+def cap_titles(titles: dict) -> dict:
+    """发出的 titles.hidden / party 各 ≤ 20 个、每个 ≤ 40 字（与收到时的 clean_msg 一样，gate P8 条件 3）。"""
+    t = titles if isinstance(titles, dict) else {}
+    return {k: [str(x)[:TITLE_LEN] for x in (t.get(k) or []) if isinstance(x, str)][:TITLES_MAX]
+            for k in ("hidden", "party")}
+
+
 def fit_msg(msg: dict, limit: int = MSG_MAX) -> dict:
-    """消息超过 limit 码元：先从末尾删白银，再删黄金（最后才删棱彩），删掉的计入 ach_more。"""
+    """消息超过 limit 码元：先从末尾删白银，再删黄金（最后才删棱彩），删掉的计入 ach_more；
+    成就删光后仍超长 → 再从末尾删称号（先组队、再隐藏；gate P8 条件 3，只为保证上限）。"""
     m = copy.deepcopy(msg)
+    too_long = lambda: js_len(dumps(dict(m, type="debrief"))) > limit      # noqa: E731
     for rar in DROP_ORDER:
-        while js_len(dumps(dict(m, type="debrief"))) > limit:
+        while too_long():
             idx = [i for i, a in enumerate(m["ach"]) if a.get("rarity") == rar]
             if not idx:
                 break
             m["ach"].pop(idx[-1])
             m["ach_more"] += 1
+    for k in ("party", "hidden"):
+        while too_long() and (m.get("titles") or {}).get(k):
+            m["titles"][k].pop()
     return m
+
+
+def make_msg(rnd, rows, more, titles, fame, coin, duo_seen) -> dict:
+    """本机要发的 debrief 消息：只有白名单字段，上限与 clean_msg 一样（成就 ≤ 12、称号各 ≤ 20、duo_seen ≤ 8），
+    再按 fit_msg 压到 ≤ 6000（gate P8 条件 3：发出去的 == 对方清洗后的）。"""
+    rows, more = cap_ach(rows, more)
+    msg = {"round": str(rnd), "ach": [{k: a.get(k) for k in ACH_KEYS} for a in rows], "ach_more": int(more),
+           "titles": cap_titles(titles), "fame": fame, "coin": coin,
+           "duo_seen": [str(x) for x in (duo_seen or []) if isinstance(x, str)][:DUO_MAX]}
+    return fit_msg({k: msg[k] for k in MSG_KEYS})
 
 
 def _int(v, default=0):
@@ -127,7 +152,7 @@ def clean_msg(d: dict) -> dict:
         r["tier"], r["tiers"] = max(1, _int(r["tier"], 1)), max(1, _int(r["tiers"], 1))
         ach.append(r)
     t = d.get("titles") if isinstance(d.get("titles"), dict) else {}
-    titles = {k: [str(x)[:40] for x in (t.get(k) or [])[:20] if isinstance(x, str)] for k in ("hidden", "party")}
+    titles = cap_titles(t)
     fm = d.get("fame") if isinstance(d.get("fame"), dict) else None
     fame = {"before": _clean_fame_side(fm.get("before")), "after": _clean_fame_side(fm.get("after"))} if fm else None
     c = d.get("coin") if isinstance(d.get("coin"), dict) else {}
@@ -138,7 +163,7 @@ def clean_msg(d: dict) -> dict:
                 "delta": _int(c.get("delta")), "fee": _int(c.get("fee"))}
     return {"round": str(d.get("round") or ""), "ach": ach, "ach_more": max(0, _int(d.get("ach_more"))),
             "titles": titles, "fame": fame, "coin": coin,
-            "duo_seen": [str(x) for x in (d.get("duo_seen") or [])[:8] if isinstance(x, str)]}
+            "duo_seen": [str(x) for x in (d.get("duo_seen") or []) if isinstance(x, str)][:DUO_MAX]}
 
 
 # ---------------------------------------------------------------- game_detail 上的派生块（与 D.3 同一下标）
@@ -146,13 +171,16 @@ def flat(game: dict) -> list:
     return [p for t in game.get("teams") or [] for p in t.get("players") or []]
 
 
-def _mvp(ps: list, idxs) -> int:
-    """rank_sum 最小；平局链同 E.11：伤害高 → 参团率高 → 死亡少 → 下标小。"""
-    idxs = list(idxs)
-    if not idxs:
-        return -1
-    return min(idxs, key=lambda i: (sum((ps[i].get("ranks") or {}).values()), -int(ps[i].get("dmg") or 0),
-                                     -float(ps[i].get("kp") or 0), int(ps[i].get("d") or 0), i))
+def _record_mvp(game: dict, team: int) -> int:
+    """对局记录里的 MVP（`game.players[].mvp`，postgame.assign_titles 按表现分选出的人；裁定 2）在 game.players
+    里的下标；这一队没有 MVP → -1。回顾页、Discord 👑、雷达王冠看的是同一个人。"""
+    off = 0
+    for ti, t in enumerate(game.get("teams") or []):
+        ps = t.get("players") or []
+        if ti == team:
+            return next((off + i for i, p in enumerate(ps) if p.get("mvp")), -1)
+        off += len(ps)
+    return -1
 
 
 def six_block(game: dict) -> dict:
@@ -172,7 +200,9 @@ def six_block(game: dict) -> dict:
     mode = game.get("mode", "")
     return {"axes": axes, "labels": {lg: [P.six_label(k, mode, lg) for k in axes] for lg in ("zh", "en")},
             "values": vals, "norm": norm, "ranks": ranks, "first": first,
-            "mvp": _mvp(ps, range(n_mine)), "mvp_enemy": _mvp(ps, range(n_mine, len(ps))),
+            "mvp": _record_mvp(game, 0),
+            # 斗魂有 7 支对手队，写哪一个都没有意义 → -1（裁定 2）
+            "mvp_enemy": -1 if mode == "CHERRY" or len(game.get("teams") or []) != 2 else _record_mvp(game, 1),
             "est": [i for i, p in enumerate(ps) if p.get("dead_est")]}
 
 
@@ -341,12 +371,14 @@ class Debriefs:
                 app = "app"
             elif x and x in room:
                 app = "old"
+            elif x and self._known_app(x):
+                app = "app"          # 装过 Seamstress（friends.json 有 ver）、只是结算前掉线了 → 等他（gate P8 条件 2）
             else:
                 app = "no_app"
             mates.append({"idx": index.get(id(p), -1), "pid": x, "name": p.name, "me": p.me, "slot": slot, "app": app})
         # 我自己的内容
         rows, more = cap_ach(ach_rows(self.hof, me_line.unlocked))
-        titles = {"hidden": list(me_line.new_hidden), "party": list(rep.new_party) if me_line.party else []}
+        titles = cap_titles({"hidden": list(me_line.new_hidden), "party": list(rep.new_party) if me_line.party else []})
         cc = ctx.get("coin") or {}
         delta, fee = pid_net(game, me_pid)
         after = int(self.coins.balance) if self.coins is not None else None
@@ -369,10 +401,15 @@ class Debriefs:
                "board_before": ctx.get("board_before") or [], "deadline": t + WAIT_SECS, "expired": False}
         coin_msg = {"before": before, "after": after, "delta": delta, "fee": fee} if share else \
             {"hidden": True, "delta": delta, "fee": fee}
-        msg = {"round": str(rep.game_id), "ach": [{k: a[k] for k in ACH_KEYS} for a in rows], "ach_more": more,
-               "titles": titles, "fame": ctx.get("fame"), "coin": coin_msg,
-               "duo_seen": list(ctx.get("duo_seen") or [])}
-        return rec, fit_msg({k: msg[k] for k in MSG_KEYS})
+        return rec, make_msg(rep.game_id, rows, more, titles, ctx.get("fame"), coin_msg, ctx.get("duo_seen"))
+
+    def _known_app(self, fpid: str) -> bool:
+        fr = getattr(self.party, "friends", None) if self.party is not None else None
+        try:
+            f = fr.get(fpid) if fr is not None else None
+        except Exception:
+            f = None
+        return bool((f or {}).get("ver"))
 
     def send(self, msg: dict) -> bool:
         """发本机 debrief：只在连上 proto 2 中转时发（每局一次）。"""

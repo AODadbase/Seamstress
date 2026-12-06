@@ -316,6 +316,13 @@ class Library:
             self.scenes[scene] = {"type": kind, "ref": ref}
             self.save()
 
+    def replace_scenes(self, scenes: dict):
+        """整份换回场景绑定（P9：preset_undo 恢复到应用 / 出厂恢复之前，多出来的场景也去掉）。"""
+        with _lock:
+            self.scenes = {str(k): {"type": str((v or {}).get("type") or ""), "ref": str((v or {}).get("ref") or "")}
+                           for k, v in (scenes or {}).items()}
+            self.save()
+
     def reset_presets(self):
         with _lock:
             self.scenes = {}
