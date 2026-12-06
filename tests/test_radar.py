@@ -381,11 +381,21 @@ def test_recap_radar_parity():
     assert m, "recap.js 缺少 /*parity*/ … /*end*/ 块"
     js = json.loads(m.group(1))
     S = radar.RADAR_STYLE
-    for k in ("stroke", "fill_alpha", "eye_r", "grid_alpha", "grid_w", "spoke_w", "min_r"):
+    for k in ("stroke", "fill_alpha", "eye_r", "eye_w", "grid_alpha", "grid_w", "spoke_w", "min_r"):
         assert js[k] == pytest.approx(S[k]), k
     assert tuple(js["grid_dash"]) == tuple(S["grid_dash"])
+    assert tuple(js["rings"]) == pytest.approx(tuple(S["rings"]))      # Amendment 7 / gate U2 第 6 条
     assert tuple(js["tok"]["threads"]) == tuple(S["tok"]["threads"])
     for k in ("muted", "bg_deep", "text", "gold"):
         assert js["tok"][k] == S["tok"][k], k
     assert "dash" not in {k for k in js if k != "grid_dash"}
     assert js["min_r"] == P.six_norm.__defaults__[0]
+
+
+def test_radar_rings_and_eye_w_come_from_table():
+    """Amendment 7 / gate U2 第 6 条：radar.py 读 RADAR_STYLE 的 rings / eye_w，不再写死。"""
+    src = open(radar.__file__, encoding="utf-8").read()
+    assert 'for ring in S["rings"]' in src
+    assert "(0.25, 0.5, 0.75, 1.0):" not in src.split("RADAR_STYLE = {")[1].split("\n}\n", 1)[1]
+    assert 'S["eye_w"]' in src and "round(s(1.2))" not in src
+    assert len(radar.RADAR_STYLE["rings"]) == 4 and radar.RADAR_STYLE["rings"][-1] == 1.0

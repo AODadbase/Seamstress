@@ -48,6 +48,8 @@ RADAR_STYLE = {
     "fill_alpha": 0.20,                             # 数据面填充 = 线色 20%
     "stroke": 2.5,                                  # 数据多边形：实线 2.5，圆角连接（gate P7 条件 1①）
     "eye_r": 3,                                     # 顶点针眼 r 3（--bg-deep 填、线色描边）
+    "eye_w": 1.2,                                   # 针眼描边线宽（Amendment 7 / gate U2 第 6 条：与 recap.js 同表比对）
+    "rings": (0.25, 0.5, 0.75, 1.0),                # 粉笔网格的 4 圈（同上；不再写死在 _panel 里）
     "grid_alpha": 0.30, "grid_dash": (2, 4),        # 粉笔网格：--muted 30%，虚线 2/4，线宽 1（≤ 0.4 × stroke）
     "grid_w": 1,
     "spoke_w": 0.75,
@@ -288,7 +290,7 @@ def _panel(img, d, fonts, rep, p, i, ox, oy, k, lang, top):
     ang = [-math.pi / 2 + j * math.pi / 3 for j in range(6)]
     pt = lambda r, j: (s(cx + r * math.cos(ang[j])), s(cy + r * math.sin(ang[j])))  # noqa: E731
     grid = _blend(muted, S["grid_alpha"], panel)
-    for ring in (0.25, 0.5, 0.75, 1.0):
+    for ring in S["rings"]:
         _dash_path(d, [pt(R * ring, j) for j in range(6)], grid, s(S["grid_w"]), s(S["grid_dash"][0]), s(S["grid_dash"][1]))
     for j in range(6):
         d.line([pt(0, j), pt(R, j)], fill=grid, width=max(1, round(s(S["spoke_w"]))))
@@ -301,7 +303,7 @@ def _panel(img, d, fonts, rep, p, i, ox, oy, k, lang, top):
     d.line(shape + shape[:2], fill=col, width=max(1, round(s(S["stroke"]))), joint="curve")    # 实线，圆角连接
     er = S["eye_r"]
     for (x, y) in shape:
-        d.ellipse([x - s(er), y - s(er), x + s(er), y + s(er)], fill=deep, outline=col, width=max(1, round(s(1.2))))
+        d.ellipse([x - s(er), y - s(er), x + s(er), y + s(er)], fill=deep, outline=col, width=max(1, round(s(S["eye_w"]))))
     # 轴标签：轴名 / 数值 · 名次（第 1 名金色）
     fv = fonts.label_font(S["font_val"])
     for j, key in enumerate(AXES):

@@ -198,8 +198,8 @@ function spend(cap, amount) {
     an.push(ln.animate([
       {strokeDashoffset: 0, easing: ec.exit}, {strokeDashoffset: -1, offset: (dl + out) / tot},
       // 抽空段停在 −1，到 back 才跳到 +1（同为"抽空"），再缝回 0。dasharray 周期是 2，−1 → +1 直接插值会经过 0（缝满），
-      // 读成线闪回一次（gate U1 复审条件 1）。JUMP 是一帧的偏移量，两帧之间不跨过 0。
-      {strokeDashoffset: -1, offset: back / tot - JUMP}, {strokeDashoffset: 1, offset: back / tot, easing: ec.sew},
+      // 读成线闪回一次（gate U1 复审条件 1）。JUMP 是一帧的偏移量，两帧之间不跨过 0；这一段用 steps(1, end) 精确跳变（Amendment 7 / gate U2 第 9 条）。
+      {strokeDashoffset: -1, offset: back / tot - JUMP, easing: 'steps(1, end)'}, {strokeDashoffset: 1, offset: back / tot, easing: ec.sew},
       {strokeDashoffset: 0}], {duration: tot, easing: 'linear'}));
     // 捻纹和投影跟着底股一起被抽走、缝回（只改 opacity）
     g.querySelectorAll('.coin-tw,.coin-sh').forEach(x => an.push(x.animate([

@@ -68,3 +68,5 @@ process.stdout.write(JSON.stringify(res));""" % (json.dumps(tok), jump, kf)
         for a, b, oa, ob in zip(frames, frames[1:], offs, offs[1:]):
             if a["strokeDashoffset"] * b["strokeDashoffset"] < 0:
                 assert ob - oa <= jump + 1e-9, (frames, oa, ob)
+                # Amendment 7 / gate U2 第 9 条：跨 0 的这一段是精确跳变，不留插值窗口
+                assert a.get("easing") == "steps(1, end)", a
