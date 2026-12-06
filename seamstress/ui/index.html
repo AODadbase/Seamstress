@@ -41,7 +41,7 @@
   /* 玩家线色（雷达 / 时间轴；RADAR_STYLE 读同名 token）：我 = --gwen，队友依次 */
   --thread-me:var(--gwen); --thread-2:var(--silver); --thread-3:#7FD1C7; --thread-4:#F2B48A; --thread-5:#A6D98C;
   /* 我方 / 敌方队伍色（U2 关口定：不用 --gwen / --gold；我方 = 银（队友 = 银的同一语言），敌方 = --danger；大面积时 70%，填充 18%） */
-  --team-us:var(--silver); --team-them:var(--danger);
+  --team-us:color-mix(in srgb,var(--gwen) 70%,var(--bg)); --team-them:color-mix(in srgb,var(--danger) 70%,var(--bg));   /* Amendment 7 / gate U2 第 2 条：我方 = 格温蓝 70% 实线（虚线平针只给"我"） */
   /* 运行时 */
   --accent:var(--gold);                 /* 当前播放场景色，脚本更新 */
   --beat:0; --energy:0;                 /* SKILL §3.6：只有这两个变量每帧写 */
@@ -2566,7 +2566,7 @@ async function openHof() {
 const zhL = () => LANG === 'zh';
 const hofName = o => zhL() ? o.zh : o.en;
 const hofDesc = o => zhL() ? o.dzh : o.den;
-const hofDate = ts => ts ? new Date(ts * 1000).toLocaleDateString() : '';
+const hofDate = ts => ts ? new Date(ts * 1000).toLocaleDateString({zh: 'zh-CN', en: 'en-US', es: 'es', ja: 'ja', ko: 'ko'}[LANG] || 'en-US') : '';   // 与回顾页同一种日期（Tester L5）
 const kfmt = n => { n = +n || 0; return n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(Math.round(n)); };
 function gi(id, cls) {
   const k = String(id).split('@')[0];   // 分档成就（kills_500）没有单独的图标时用同一组的（kills）

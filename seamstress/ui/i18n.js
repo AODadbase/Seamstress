@@ -1053,3 +1053,27 @@ const I18N_U2 = {
        bet_mkt_dmg: '최다 피해량', bet_mkt_tank: '최다 받은 피해', bet_mkt_both: '더블 크라운'},
 };
 for (const k in I18N_U2) Object.assign(I18N[k], I18N_U2[k]);
+// U2 r2（Amendment 7 / gate U2）：位置文字标签、六维表头与图例、折页"展开 / 收起"、王冠、未发现的隐藏称号、获得者、单挑
+const I18N_U2R2 = {
+  zh: {rc_pos_s_top: '上', rc_pos_s_jg: '野', rc_pos_s_mid: '中', rc_pos_s_bot: '下', rc_pos_s_sup: '辅',
+       rc_six_cap: '六维名次', rc_six_legend: '六维名次：{axes}。每格是这一项在全场 {n} 人里的名次，1 = 全场第一',
+       rc_expand: '展开', rc_collapse: '收起', rc_mvp: 'MVP', rc_mvp_lose: '败方最佳', rc_hidden_unknown: '未发现的隐藏称号',
+       rc_holder: '获得者', rc_duel_word: '单挑', rc_duel_void2: '作废，注已退回'},
+  en: {rc_pos_s_top: 'TOP', rc_pos_s_jg: 'JG', rc_pos_s_mid: 'MID', rc_pos_s_bot: 'BOT', rc_pos_s_sup: 'SUP',
+       rc_six_cap: 'Ranks', rc_six_legend: 'Six-stat ranks: {axes}. Each cell is the rank among all {n} players; 1 = best in the game',
+       rc_expand: 'Show', rc_collapse: 'Hide', rc_mvp: 'MVP', rc_mvp_lose: 'Best on losing team', rc_hidden_unknown: 'Undiscovered hidden title',
+       rc_holder: 'Holder', rc_duel_word: 'Duel', rc_duel_void2: 'void; stakes returned'},
+  es: {rc_pos_s_top: 'SUP', rc_pos_s_jg: 'JUN', rc_pos_s_mid: 'MED', rc_pos_s_bot: 'INF', rc_pos_s_sup: 'APO',
+       rc_six_cap: 'Rangos', rc_six_legend: 'Rangos de seis stats: {axes}. Cada casilla es el puesto entre los {n} jugadores; 1 = el mejor de la partida',
+       rc_expand: 'Mostrar', rc_collapse: 'Ocultar', rc_mvp: 'MVP', rc_mvp_lose: 'Mejor del equipo perdedor', rc_hidden_unknown: 'Título oculto sin descubrir',
+       rc_holder: 'Titular', rc_duel_word: 'Duelo', rc_duel_void2: 'anulado; apuestas devueltas'},
+  ja: {rc_pos_s_top: 'TOP', rc_pos_s_jg: 'JG', rc_pos_s_mid: 'MID', rc_pos_s_bot: 'BOT', rc_pos_s_sup: 'SUP',
+       rc_six_cap: '6項目順位', rc_six_legend: '6項目の順位：{axes}。各マスは全 {n} 人中の順位、1 = 試合で1位',
+       rc_expand: '開く', rc_collapse: '閉じる', rc_mvp: 'MVP', rc_mvp_lose: '敗北チームのベスト', rc_hidden_unknown: '未発見の隠し称号',
+       rc_holder: '獲得者', rc_duel_word: '一騎打ち', rc_duel_void2: '無効、賭け金は返却'},
+  ko: {rc_pos_s_top: '탑', rc_pos_s_jg: '정글', rc_pos_s_mid: '미드', rc_pos_s_bot: '원딜', rc_pos_s_sup: '서폿',
+       rc_six_cap: '6항목 순위', rc_six_legend: '6항목 순위: {axes}. 각 칸은 전체 {n}명 중 순위이며 1 = 경기 1위',
+       rc_expand: '펼치기', rc_collapse: '접기', rc_mvp: 'MVP', rc_mvp_lose: '패배 팀 최고', rc_hidden_unknown: '발견하지 못한 숨겨진 칭호',
+       rc_holder: '획득자', rc_duel_word: '1:1 대결', rc_duel_void2: '무효, 판돈 반환됨'},
+};
+for (const k in I18N_U2R2) Object.assign(I18N[k], I18N_U2R2[k]);
