@@ -17,7 +17,7 @@ FILES = sorted(f for f in glob.glob(os.path.join(UI, "*.json")) if not os.path.b
 # A.4 接口（#8 hof_games 推迟到 2.0.3，不做夹具）
 APIS = {"state", "party_view", "bet_preview", "bet_place", "coins", "friends", "friend_profile", "hof_game",
         "hall_of_fame", "friend_view_log", "fame_view", "fame_buy", "fame_equip", "fame_rematch",
-        "preset_list", "preset_save", "preset_diff", "preset_apply", "preset_undo", "preset_delete", "reset",
+        "preset_list", "preset_save", "preset_diff", "preset_apply", "preset_undo", "preset_delete", "preset_rename", "reset",
         "ach_list", "ach_champs", "ach_champ", "ach_get", "loan_repay", "coin_board", "debrief_list", "debrief"}
 
 # A.4 写明的错误码
@@ -29,6 +29,7 @@ ERRORS = {
     "fame_rematch": {"no_duel", "insufficient", "in_debt", "loan_limit", "closed", "locked"},
     "preset_save": {"full", "bad_name", "unknown"},
     "preset_diff": {"unknown"},
+    "preset_rename": {"unknown", "bad_name"},
     "ach_champ": {"unknown"},
     "ach_get": {"unknown"},
     "loan_repay": {"nothing_owed", "insufficient", "bad_amount"},

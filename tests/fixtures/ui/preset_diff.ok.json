@@ -10,9 +10,9 @@
    },
    {
     "area": "general",
-    "key": "duck_level",
-    "now": 0.3,
-    "preset": 0.2
+    "key": "fade_in_ms",
+    "now": 2500,
+    "preset": 1500
    },
    {
     "area": "general",
@@ -22,15 +22,15 @@
    },
    {
     "area": "moments",
-    "key": "pentakill",
-    "now": "song:812",
-    "preset": "playlist:3"
+    "key": "pentakill.enabled",
+    "now": false,
+    "preset": true
    },
    {
     "area": "moments",
-    "key": "first_blood",
-    "now": "",
-    "preset": "song:77"
+    "key": "first_blood.cooldown",
+    "now": 30,
+    "preset": 60
    },
    {
     "area": "scenes",

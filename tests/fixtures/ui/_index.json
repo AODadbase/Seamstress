@@ -209,6 +209,11 @@
    "full",
    "one"
   ],
+  "preset_rename": [
+   "bad_name",
+   "ok",
+   "unknown"
+  ],
   "preset_save": [
    "bad_name",
    "full",

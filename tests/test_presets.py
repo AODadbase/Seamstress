@@ -1,5 +1,5 @@
 """H.1 我的预设 + A.4 #16 #17（P9，gate P8 条件 4–7）：白名单、保存 / 回退 / 撤销、出厂恢复可撤销、上限与错误码、
-坏 JSON 备份重建、不同播放器的场景绑定分开存、15 个 preset_* 夹具 + reset.ok 逐层同键、版本号三处一致、
+坏 JSON 备份重建、不同播放器的场景绑定分开存、preset_rename（gate P9 裁定 4）、18 个 preset_* 夹具 + reset.ok 逐层同键、版本号三处一致、
 主屏没有"恢复赛事预设"按钮。"""
 import json
 import os
@@ -24,7 +24,7 @@ UI = os.path.join(ROOT, "seamstress", "ui")
 H1_GENERAL = ("fade_out_ms fade_in_ms music_volume music_fade min_play_seconds event_max_delay phase_cut_max_wait "
               "beat_sync mute_game_music netease_bg stream_only overlay overlay_clickthrough overlay_opacity "
               "discord_report discord_enemy discord_target party_sync bets_enabled discord_coins fame_announce "
-              "motion_level discord_radar loan_confirm").split()
+              "motion_level discord_radar loan_confirm debrief_auto").split()          # gate P9 裁定 1：25 个
 H1_EXCLUDE = ("language player player_confirmed league_path discord_hooks discord_webhook party_relay overlay_x overlay_y "
               "auto_update debug_mode rules_v onboard_v nav_page share_balance").split()
 SECRET_HOOK = "https://discord.com/api/webhooks/123/SECRET-TOKEN"
@@ -86,13 +86,13 @@ def err(r, code):
 
 # ---------------------------------------------------------------- 白名单
 def test_include_equals_h1_table():
-    assert list(PR.INCLUDE["general"]) == H1_GENERAL and len(H1_GENERAL) == 24
+    assert list(PR.INCLUDE["general"]) == H1_GENERAL and len(H1_GENERAL) == 25
     assert set(PR.INCLUDE["moments"]) == {"enabled", "team", "game_volume", "cooldown"}
     assert set(PR.INCLUDE["scenes"]) == {"type", "ref"}
     assert set(PR.EXCLUDE) == set(H1_EXCLUDE) and not set(PR.EXCLUDE) & set(PR.GENERAL)
-    # 设置页能改的键：要么进预设，要么在"不包含"列；只有 H.1 没列到的 debrief_auto 例外（gates/P9.md 待定 1）
+    # 设置页能改的键：要么进预设，要么在"不包含"列，没有例外（gate P9 裁定 1）
     rest = set(config_mod.SETTINGS_GENERAL_KEYS) - set(PR.GENERAL) - set(PR.EXCLUDE)
-    assert rest == {"debrief_auto"}
+    assert rest == set()
     assert set(PR.GENERAL) <= set(config_mod.SETTINGS_GENERAL_KEYS)     # 每个白名单键都能走 save_settings
 
 
@@ -249,7 +249,7 @@ def test_max_five_and_error_codes(env):
     assert ok(env.call("preset_list"))["presets"][2]["name"] == "覆盖"
     ok(env.call("preset_delete", {"id": "p2"}))
     assert ok(env.call("preset_save", {"name": "新"}))["id"] == "p2"     # 空出来的编号再用
-    for name in ("preset_diff", "preset_apply", "preset_delete"):
+    for name in ("preset_diff", "preset_apply", "preset_delete", "preset_rename"):
         err(env.call(name, {"id": "p9"}), "unknown")
         err(env.call(name, {}), "unknown")
     err(env.call("preset_save", {"id": "p9", "name": "x"}), "unknown")  # 带了不存在的 id
@@ -264,6 +264,23 @@ def test_bad_names(env):
     assert ok(env.call("preset_list"))["presets"][1]["name"] == "a b"
     assert ok(env.call("preset_save", {}))["id"] == "p3"                  # 不给名字 → 默认"我的预设"
     assert ok(env.call("preset_list"))["presets"][2]["name"] == PR.DEFAULT_NAME
+
+
+def test_rename_changes_only_the_name(env):
+    """gate P9 裁定 4：preset_rename 只改名，设置、t、ver 都不变；名字规则与 preset_save 相同。"""
+    ok(env.call("preset_save", {"name": "A"}))
+    before = json.loads((env.tmp / "my_presets.json").read_text(encoding="utf-8"))["presets"][0]
+    _change_everything(env)                                           # 当前设置已变，重命名也不能覆盖进去
+    env.clk.t += 60
+    assert ok(env.call("preset_rename", {"id": "p1", "name": "  夜里  听的 "})) == {}
+    after = json.loads((env.tmp / "my_presets.json").read_text(encoding="utf-8"))["presets"][0]
+    assert after == dict(before, name="夜里 听的")
+    assert ok(env.call("preset_list"))["presets"][0]["name"] == "夜里 听的"
+    for bad in ("", "   ", "字" * 21, None):
+        err(env.call("preset_rename", {"id": "p1", "name": bad}), "bad_name")
+    err(env.call("preset_rename", {"id": "p9", "name": "x"}), "unknown")
+    err(env.call("preset_rename", {"name": "x"}), "unknown")
+    assert ok(env.call("preset_list"))["presets"][0]["name"] == "夜里 听的"
 
 
 # ---------------------------------------------------------------- 存储
@@ -312,10 +329,10 @@ def test_scenes_kept_per_player(env):
     assert lib_n.scenes["victory"] == {"type": "", "ref": ""}
 
 
-# ---------------------------------------------------------------- 夹具同键（15 个 preset_* + reset.ok）
+# ---------------------------------------------------------------- 夹具同键（18 个 preset_* + reset.ok）
 def test_fixture_shapes(env):
     names = sorted(f[:-5] for f in os.listdir(FX) if f.startswith("preset_") and f.endswith(".json"))
-    assert len(names) == 15
+    assert len(names) == 18
     same_keys(env.call("preset_list"), fx("preset_list.empty"))
     for k in range(5):
         r = env.call("preset_save", {"name": f"预设 {k + 1}"})
@@ -333,12 +350,43 @@ def test_fixture_shapes(env):
     same_keys(env.call("preset_apply", {"id": "nope"}), fx("preset_apply.unknown"))
     same_keys(env.call("preset_undo", {"undo": r["data"]["undo"]}), fx("preset_undo.ok"))
     same_keys(env.call("preset_undo", {"undo": r["data"]["undo"]}), fx("preset_undo.unknown"))
+    same_keys(env.call("preset_rename", {"id": "p5", "name": "改名"}), fx("preset_rename.ok"))
+    same_keys(env.call("preset_rename", {"id": "nope", "name": "x"}), fx("preset_rename.unknown"))
+    same_keys(env.call("preset_rename", {"id": "p5", "name": ""}), fx("preset_rename.bad_name"))
     same_keys(env.call("preset_delete", {"id": "p5"}), fx("preset_delete.ok"))
     same_keys(env.call("preset_delete", {"id": "p5"}), fx("preset_delete.unknown"))
     for k in (4, 3, 2, 1):
         ok(env.call("preset_delete", {"id": f"p{k}"}))
     ok(env.call("preset_save", {"name": "我的预设"}))
     same_keys(env.call("preset_list"), fx("preset_list.one"))
+
+
+def test_diff_fixture_rows_match_real_shape(env):
+    """gate P9 偏离 3：preset_diff.ok 的每一行都是真实 diff 能产生的形状（general 键在白名单里，
+    moments 行 = `<场景>.<字段>` 且值类型对得上，scenes 行 = 场景、值是 "type:ref" 或 ""）。"""
+    rows = fx("preset_diff.ok")["data"]["changes"]
+    assert fx("preset_diff.ok")["data"]["count"] == len(rows)
+    assert {r["area"] for r in rows} == {"general", "moments", "scenes"}
+    snap = PR.snapshot(env.cfg, env.lib())
+    for r in rows:
+        if r["area"] == "general":
+            assert r["key"] in PR.GENERAL, r
+            assert type(r["now"]) is type(r["preset"]), r
+        elif r["area"] == "moments":
+            mid, f = r["key"].split(".")
+            assert mid in env.cfg.moments and f in PR.MOMENT, r
+            want = type(snap["moments"][mid][f])
+            for v in (r["now"], r["preset"]):
+                assert isinstance(v, want) or (want is float and type(v) is int), r
+        else:
+            assert r["key"] in env.cfg.moments, r
+            for v in (r["now"], r["preset"]):
+                assert v == "" or re.fullmatch(r"(song|playlist):\S+", v), r
+    # 真实 diff 的 moments 行也是这个形状
+    ok(env.call("preset_save", {"name": "A"}))
+    _change_everything(env)
+    real = ok(env.call("preset_diff", {"id": "p1"}))["changes"]
+    assert {r["key"] for r in real if r["area"] == "moments"} == {"pentakill.enabled", "pentakill.cooldown"}
 
 
 # ---------------------------------------------------------------- 版本号（gate P8 条件 7）

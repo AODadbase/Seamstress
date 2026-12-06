@@ -1,6 +1,6 @@
 """我的预设（H.1，A.4 #16 #17；P9）：把当前设置存成命名预设、回退到某个预设、5 分钟内撤销。
 
-- 白名单 `INCLUDE`：general 24 个键；moments 每个场景 `enabled team game_volume cooldown`；scenes = **当前播放器**
+- 白名单 `INCLUDE`：general 25 个键（gate P9 裁定 1 加 `debrief_auto`）；moments 每个场景 `enabled team game_volume cooldown`；scenes = **当前播放器**
   歌曲库的场景绑定 `{scene: {type, ref}}`，按 `player` 分开存，应用时只应用当前播放器那一份。
   不含语言、播放器、路径、Webhook、中转地址、窗口坐标、自动更新、调试、`rules_v / onboard_v / nav_page`、
   `share_balance`（`EXCLUDE`，test_presets 断言两表不相交、并起来覆盖设置页的全部键）。
@@ -10,7 +10,8 @@
   旧 token、超过 5 分钟的 token、用过的 token → `unknown`。
 - 存储：`config.app_dir()/my_presets.json`，`{"v":1,"presets":[…],"undo":{token,t,snapshot}|null}`；
   `.tmp` + `os.replace` 原子写；坏文件改名 `.bak` 后重建。`ver` = `version.APP_VERSION`。
-- 错误码（A.4 v4 外壳）：`unknown`（含 `preset_save` 带了不存在的 id）/ `full`（已 5 个）/ `bad_name`。
+- `preset_rename {id,name}` → `{}`：只改名（gate P9 裁定 4）。
+- 错误码（A.4 v4 外壳）：`unknown`（含 `preset_save` / `preset_rename` 带了不存在的 id）/ `full`（已 5 个）/ `bad_name`。
 """
 from __future__ import annotations
 
@@ -37,7 +38,7 @@ DEFAULT_NAME = "我的预设"
 GENERAL = ("fade_out_ms", "fade_in_ms", "music_volume", "music_fade", "min_play_seconds", "event_max_delay",
            "phase_cut_max_wait", "beat_sync", "mute_game_music", "netease_bg", "stream_only", "overlay",
            "overlay_clickthrough", "overlay_opacity", "discord_report", "discord_enemy", "discord_target", "party_sync",
-           "bets_enabled", "discord_coins", "fame_announce", "motion_level", "discord_radar", "loan_confirm")
+           "bets_enabled", "discord_coins", "fame_announce", "motion_level", "discord_radar", "loan_confirm", "debrief_auto")
 MOMENT = tuple(config_mod.SETTINGS_MOMENT_KEYS)          # enabled team game_volume cooldown
 INCLUDE = {"general": GENERAL, "moments": MOMENT, "scenes": ("type", "ref")}
 # 设置页能改、但不进预设的键（H.1 "不包含"列；理由见那张表）
@@ -272,6 +273,14 @@ class Presets:
         log.info("已撤销上一次回退 / 恢复")
         return {}
 
+    def rename(self, pid, name) -> dict:
+        """只改名、不改设置，也不动 `t` / `ver`（gate P9 裁定 4）。"""
+        with self.lock:
+            p = self._get(pid)
+            p["name"] = clean_name(name)
+            self._save()
+            return {}
+
     def delete(self, pid) -> dict:
         with self.lock:
             p = self._get(pid)
@@ -280,7 +289,8 @@ class Presets:
             return {}
 
 
-PRESET_APIS = ("preset_list", "preset_save", "preset_diff", "preset_apply", "preset_undo", "preset_delete")
+PRESET_APIS = ("preset_list", "preset_save", "preset_diff", "preset_apply", "preset_undo", "preset_delete",
+               "preset_rename")
 
 
 def api(store: Presets, cfg, lib, lib_for, name: str, a: dict):
@@ -298,4 +308,6 @@ def api(store: Presets, cfg, lib, lib_for, name: str, a: dict):
         return store.undo(cfg, lib_for, a.get("undo"))
     if name == "preset_delete":
         return store.delete(a.get("id"))
+    if name == "preset_rename":
+        return store.rename(a.get("id"), a.get("name"))
     raise PresetError("unknown")

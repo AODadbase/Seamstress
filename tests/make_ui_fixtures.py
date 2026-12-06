@@ -957,10 +957,10 @@ def build() -> dict[str, dict]:
     put("preset_save", "unknown", err("unknown"))
     put("preset_diff", "ok", ok({"changes": [
         {"area": "general", "key": "music_volume", "now": 0.6, "preset": 0.8},
-        {"area": "general", "key": "duck_level", "now": 0.3, "preset": 0.2},
+        {"area": "general", "key": "fade_in_ms", "now": 2500, "preset": 1500},
         {"area": "general", "key": "motion_level", "now": "full", "preset": "lite"},
-        {"area": "moments", "key": "pentakill", "now": "song:812", "preset": "playlist:3"},
-        {"area": "moments", "key": "first_blood", "now": "", "preset": "song:77"},
+        {"area": "moments", "key": "pentakill.enabled", "now": False, "preset": True},       # gate P9 偏离 3：<场景>.<字段>
+        {"area": "moments", "key": "first_blood.cooldown", "now": 30, "preset": 60},
         {"area": "scenes", "key": "victory", "now": "playlist:1", "preset": "playlist:4"},
         {"area": "scenes", "key": "lobby", "now": "song:5", "preset": "song:6"}], "count": 7}))
     put("preset_diff", "unknown", err("unknown"))
@@ -970,6 +970,9 @@ def build() -> dict[str, dict]:
     put("preset_undo", "unknown", err("unknown"))
     put("preset_delete", "ok", ok({}))
     put("preset_delete", "unknown", err("unknown"))
+    put("preset_rename", "ok", ok({}))                     # gate P9 裁定 4
+    put("preset_rename", "unknown", err("unknown"))
+    put("preset_rename", "bad_name", err("bad_name"))
     put("reset", "ok", ok({"undo": f"u_{T0 + 1}"}))
     # 18–21 针织成就
     items = ach_items_list()
