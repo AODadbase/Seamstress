@@ -825,7 +825,7 @@ def game_detail(rep: Report, with_thread: bool = False) -> dict:
 # ---------- 针织成就存档 hall_of_fame.json（v2：P4c，B.0.2 / B.0.13 / B.14.0 / Amendment 7 gate P4b）----------
 HOF_V = 2
 DETAIL_KEEP = 100                 # 普通局（完整 game_detail）只留最近 100 局：v6 MJ3 定 120，P4c 实测满额单局 12.5 KB > 12 KB → 按 B.0.13 降到 100
-KEPT_MAX = 400                    # 被首次记录引用、超出 120 局窗口的瘦身保留局硬上限
+KEPT_MAX = 400                    # 被首次记录引用、超出 DETAIL_KEEP 窗口的瘦身保留局：真正的硬上限（Amendment 7 / gate P4c 条件 2）
 HIST_MAX, DAYS_KEEP, PARTY_DAYS_KEEP = 12, 21, 7
 LEGACY_TURRETS = ("turrets_50", "turrets_200", "turrets_500")      # 2.0.1 按塔伤害解锁 → 迁移时撤销（B.0.2 M13）
 # 瘦身保留局（v6 MJ3）：只留比分、10 人 KDA、六维名次与称号（约 2 KB）
@@ -837,6 +837,9 @@ LEGACY_CHAMP = {"games": "games", "wins": "wins", "kills": "kills", "mvps": "mvp
                 "pentas": "pentas", "damage": "dmg", "dmg": "dmg"}
 MATE_CHAMP = ("games", "wins", "kills", "dmg", "mvps", "pentas")    # 队友：只够 2.0.1 的 8 个 per_champ 用
 BAK_NAME = "hall_of_fame.2_0_1.bak.json"
+ME_PENDING = "k:"                 # 第一局之前就有 META 解锁时"我"的占位键（第一局并进真正的键；P4d）
+# 旧窗口（U4 之前）成就首次记录的 2.0.1 形状（Amendment 7 / gate P4c 条件 1；另有 t game mode win len）
+LEGACY_FIRST = ("name", "champion", "cid", "mvp", "k", "d", "a", "dmg", "taken", "heal", "gold")
 
 
 def _ach_rec(t, game) -> dict:
@@ -1007,6 +1010,40 @@ class HallOfFame:
         self._apply_meta(me)
         new += self._unlock_plain(me, now, 0)
         self.backfill = [self.unlock_item(a) for a in new]
+        if self.upgraded:                   # gate P4c 条件 3：补解锁列表落盘，welcome() 之前退出也不丢老裁缝礼包
+            d["legacy"] = {"from": "2.0.1", "games": int((me.get("counters") or {}).get("games", 0) or 0),
+                           "backfill": [dict(b) for b in self.backfill], "claimed": False}
+
+    # ---------------------------------------------------------------- 老裁缝礼包（P4d，gate P4c 条件 3）
+    def legacy_pending(self) -> list | None:
+        """2.0.1 升级（≥ 1 局）且礼包还没领 → 补解锁条目列表（coins.welcome 的格式）；否则 None。"""
+        with self.lock:
+            lg = self.data.get("legacy")
+            if not isinstance(lg, dict) or lg.get("claimed"):
+                return None
+            return [dict(b) for b in lg.get("backfill") or [] if isinstance(b, dict) and b.get("id")]
+
+    def claim_legacy(self) -> None:
+        """welcome() 成功以后（或 coins.json 已经领过）标记已领。"""
+        with self.lock:
+            lg = self.data.get("legacy")
+            if isinstance(lg, dict) and not lg.get("claimed"):
+                lg["claimed"] = True
+                self._save()
+
+    def ach_tiers(self) -> tuple[int, int, int]:
+        """贷款额度的成就部分（E.6b，P4d）：我已解锁的成就按档 (白银, 黄金, 棱彩)，含隐藏，不含每好友里程碑。"""
+        from . import achgen as A
+        out = {A.SIL: 0, A.GLD: 0, A.PRM: 0}
+        with self.lock:
+            me = self._me() or {}
+            for aid in me.get("ach") or {}:
+                e = self._entry(aid)
+                if e.get("kind") == "friend":
+                    continue
+                if e.get("rarity") in out:
+                    out[e["rarity"]] += 1
+        return out[A.SIL], out[A.GLD], out[A.PRM]
 
     def _me(self) -> dict | None:
         return next((st for st in self.data["players"].values() if isinstance(st, dict) and st.get("me")), None)
@@ -1104,10 +1141,11 @@ class HallOfFame:
         """B.0.3：对局后、币事件后都要跑（P4d 接线）。返回新解锁的 id（first.game = 0 → 非对局解锁）。"""
         with self.lock:
             me = self._me()
-            if me is None:
-                return []
-            new = self._meta_pass(me, ctx if ctx is not None else self._ctx(), int(time.time()), game)
+            st = me if me is not None else {"name": "", "me": True, "counters": {}, "ach": {}}
+            new = self._meta_pass(st, ctx if ctx is not None else self._ctx(), int(time.time()), game)
             if new:
+                if me is None:              # 还没打过对局（新安装）：先挂在占位键下，第一局时并进"我"的条目（P4d）
+                    self.data["players"][ME_PENDING] = st
                 self._save()
             return new
 
@@ -1234,7 +1272,10 @@ class HallOfFame:
         再写回计数、hist 追加 B.0.4 字段 + hist_fields()，最后 hx = advance()；然后 META 与解锁。"""
         from . import ach_hidden as H
         from . import achgen as A
-        st = self.data["players"].setdefault(p.key, {})
+        players = self.data["players"]
+        if p.key not in players and ME_PENDING in players:      # 第一局之前的 META 解锁（P4d）并进"我"
+            players[p.key] = players.pop(ME_PENDING)
+        st = players.setdefault(p.key, {})
         st["me"] = True
         if "hx" not in st:
             self._prefill_hx(st)
@@ -1346,7 +1387,8 @@ class HallOfFame:
 
     def _prune(self, keep: int = DETAIL_KEEP, kept_max: int = KEPT_MAX) -> None:
         """最近 keep 局保留完整 game_detail；更早的只留被首次记录引用的局，并瘦身（去掉 kill_tl / events / items / casts / summ）；
-        瘦身保留局超过 kept_max 时，按时间先丢可丢的（黄金 / 非棱彩组队称号），棱彩与隐藏永不丢。"""
+        瘦身保留局超过 kept_max 时（真正的硬上限，Amendment 7 / gate P4c 条件 2）：先按时间丢最旧的可丢引用
+        （黄金成就 / 非棱彩组队称号），仍超过时再按时间丢最旧的棱彩 / 隐藏引用（ach_get 显示 pruned:true）。"""
         det = self.data["detail"]
         order = sorted(det, key=lambda gid: (det[gid].get("t", 0) if isinstance(det[gid], dict) else 0, gid), reverse=True)
         if len(order) <= keep:
@@ -1360,16 +1402,19 @@ class HallOfFame:
                 self._slim(det[gid])
                 old.append(gid)
         extra = len(old) - kept_max
-        if extra > 0:
-            for gid in reversed(old):           # 最旧的先丢
+        for lvl in (1, 2):                      # 先丢可丢的，再丢棱彩 / 隐藏；同一级里最旧的先丢
+            for gid in reversed(old):
                 if extra <= 0:
-                    break
-                if prot[gid] < 2:
+                    return
+                if prot[gid] == lvl and gid in det:
                     del det[gid]
                     extra -= 1
 
     def game(self, game_id) -> dict | None:
-        return self.data["detail"].get(str(game_id))
+        """`hof_game`（旧窗口计分板）：瘦身局返回 None（没有补刀 / 经济等列，旧窗口显示"没有这局的记录"；
+        Amendment 7 / gate P4c 条件 1，P9 随旧窗口删除）。"""
+        g = self.data["detail"].get(str(game_id))
+        return None if isinstance(g, dict) and g.get("slim") else g
 
     def _save(self):
         tmp = self.path + ".tmp"
@@ -1410,7 +1455,7 @@ class HallOfFame:
             return A.query_get(self.cat, self._me_view(), aid, self.data["detail"])
 
     # ---- 给界面用（A.4 #10 v3 瘦身）----
-    def _legacy_achs(self, st: dict) -> list:
+    def _legacy_achs(self, st: dict, key: str = "") -> list:
         """旧针织成就模态框（U4 换成 ach_list 之前）用的 2.0.1 形状：149 个（per_champ 按英雄展开，id 用 @cid）。"""
         c = st.get("counters", {})
         got = st.get("ach", {})
@@ -1433,22 +1478,50 @@ class HallOfFame:
                     a = got.get(key)
                     achs.append({**meta, "id": key, "icon": icon, "cid": cid, "champ": ch, "zh": zh.format(champ=ch),
                                  "en": en.format(champ=ch), "dzh": dzh, "den": den, "count": n, "need": need,
-                                 "unlocked": bool(a), "t": a["t"] if a else 0, "first": a if a else None})
+                                 "unlocked": bool(a), "t": a["t"] if a else 0,
+                                 "first": self._old_first(a, key, st) if a else None})
             else:
                 a = got.get(aid)
                 achs.append({**meta, "id": aid, "icon": icon, "zh": zh, "en": en, "dzh": dzh, "den": den,
                              "count": c.get(counter, 0), "need": need, "unlocked": bool(a),
-                             "t": a["t"] if a else 0, "first": a if a else None})
+                             "t": a["t"] if a else 0, "first": self._old_first(a, key, st) if a else None})
         return achs
 
-    def _first_view(self, rec: dict, owner: str) -> dict:
-        """recent 里成就的 first：{t, game} 加上能从整局记录里找到的名字 / 英雄（旧模态框显示用）。"""
-        out = {"t": rec.get("t", 0), "game": rec.get("game", 0), "name": owner}
-        g = self.data["detail"].get(str(rec.get("game", 0)))
-        if g:
-            q = next((x for x in detail_players(g) if x.get("name") == owner), None)
-            if q:
-                out.update(champion=q.get("champion"), cid=q.get("cid"))
+    def _old_first(self, rec: dict, key: str, st: dict) -> dict | None:
+        """旧窗口兼容（Amendment 7 / gate P4c 条件 1，P9 删）：成就首次记录 {t, game} → 2.0.1 形状
+        {t game mode win len name champion cid mvp k d a dmg taken heal gold}，从引用局的**完整** detail 拼出，每个键都有值。
+        game 0（非对局解锁）/ 引用局已瘦身 / 已清理 / 找不到这个人 → None。"""
+        gid = int((rec or {}).get("game", 0) or 0)
+        g = self.data["detail"].get(str(gid)) if gid else None
+        if not isinstance(g, dict) or g.get("slim"):
+            return None
+        rows = [(tm, q) for tm in g.get("teams") or [] for q in tm.get("players") or []]
+        hit = None
+        if st.get("me"):
+            hit = next((r for r in rows if r[1].get("me")), None)
+        if hit is None and key:
+            hit = next((r for r in rows if r[1].get("key") == key), None)
+        if hit is None:
+            hit = next((r for r in rows if r[1].get("name") == st.get("name")), None)
+        if hit is None:
+            return None
+        tm, q = hit
+        out = {"t": int(rec.get("t", 0) or 0), "game": gid, "mode": g.get("mode") or "", "win": bool(tm.get("win")),
+               "len": int(g.get("len", 0) or 0)}
+        for k in LEGACY_FIRST:
+            if q.get(k) is None:
+                return None
+            out[k] = q[k]
+        return out
+
+    @staticmethod
+    def _title_first(first: dict) -> dict:
+        """hidden[].first 输出时 key（puuid）→ pid（名字键 → "k:名字"）；只改输出，存储不改。"""
+        out = dict(first or {})
+        k = out.get("key")
+        if k:
+            from .friends import pid as _pid
+            out["key"] = k if str(k).startswith("k:") else f"k:{k}" if k == out.get("name") else _pid(k)
         return out
 
     def to_json(self) -> dict:
@@ -1467,38 +1540,53 @@ class HallOfFame:
                     "catzh": T.CATEGORY_NAMES.get(cat, ("", ""))[0], "caten": T.CATEGORY_NAMES.get(cat, ("", ""))[1],
                     "unlocked": bool(e), "count": e.get("count", 0) if e else 0}
             if e:
-                base.update({"icon": icon, "zh": zh, "en": en, "dzh": dzh, "den": den, "first": e["first"]})
+                base.update({"icon": icon, "zh": zh, "en": en, "dzh": dzh, "den": den,
+                             "first": self._title_first(e["first"]) if kind == "hidden" else e["first"]})
             return base
         # B.0.9：隐藏称号没触发过的不返回（也没有 hidden_total）
         hidden = [entry(*t[:6], d["hidden"][t[0]], "hidden") for t in T.HIDDEN if t[0] in d["hidden"]]
         party = [entry(*t[:6], d["party"].get(t[0]), "party") for t in T.PARTY]
         players = []
-        me_st = None
+        me_st, me_key = None, ""
         for key, st in d["players"].items():
             c = st.get("counters", {})
             row = {"key": _hx_pid(key, st) if not str(key).startswith("k:") else key, "name": st.get("name", "?"),
                    "me": bool(st.get("me")), "games": c.get("games", 0), "wins": c.get("wins", 0),
-                   "achievements": self._legacy_achs(st)}
+                   "achievements": self._legacy_achs(st, key)}
             if st.get("me"):
-                me_st = st
+                me_st, me_key = st, key
             players.append(row)
         players.sort(key=lambda p: (not p["me"], -p["games"]))
         recent = [h for h in hidden + party if h["unlocked"]]
         if me_st is not None:
-            for aid, rec in (me_st.get("ach") or {}).items():
+            c = me_st.get("counters") or {}
+            # 旧窗口兼容（gate P4c 条件 1）：只放能拼出 2.0.1 形状 first 的成就（非对局解锁 / 瘦身 / 已清理的不放），
+            # 先按时间取最新的一批，再逐个拼 first（不必为几千个已解锁成就都查一遍 detail）
+            for aid, rec in sorted((me_st.get("ach") or {}).items(), key=lambda kv: -int((kv[1] or {}).get("t", 0) or 0)):
+                if sum(1 for h in recent if h.get("kind") == "ach") >= 12:
+                    break
                 e = self.cat.get(aid)
                 if e is None:
                     continue
+                first = self._old_first(rec, me_key, me_st)
+                if first is None:
+                    continue
+                if e.get("scope") == "champ":
+                    n = ((me_st.get("champ_c") or {}).get(str(e.get("cid", 0))) or {}).get(e["counter"], 0)
+                else:
+                    n = c.get(e["counter"], 0)
                 recent.append({"id": aid, "kind": "ach", "family": e["family"], "rarity": e["rarity"], "cat": e["cat"],
                                "hidden": e["hidden"], "zh": e["zh"], "en": e["en"], "dzh": e["dzh"], "den": e["den"],
-                               "unlocked": True, "t": rec.get("t", 0), "owner": me_st.get("name", ""),
-                               "first": self._first_view(rec, me_st.get("name", ""))})
+                               "cid": int(first.get("cid") or 0), "count": max(int(n or 0), e["need"]), "need": e["need"],
+                               "unlocked": True, "t": rec.get("t", 0), "owner": me_st.get("name", ""), "first": first})
         recent.sort(key=lambda h: -(h["first"].get("t") or 0))
         summ = A.summary(self.cat, me_st or {})
         found = sum(k["found"] for k in summ["kinds"])
         total = sum(k["total"] for k in summ["kinds"])
         me = next((p for p in players if p["me"]), None)
-        return {"titles": titles, "hidden": hidden, "hidden_found": len(hidden), "party": party, "players": players,
+        # hidden_total：旧窗口兼容字段，固定为字符串 "?"（B.0.9 不给隐藏称号分母；Amendment 7 / gate P4c 第 4 条，P9 删）
+        return {"titles": titles, "hidden": hidden, "hidden_found": len(hidden), "hidden_total": "?",
+                "party": party, "players": players,
                 "recent": recent[:12], "ach": summ, "modes": MODE_NAMES,
                 "games": me["games"] if me else 0, "wins": me["wins"] if me else 0,
                 "ach_found": found, "ach_total": total,
@@ -1806,6 +1894,8 @@ class PostGame:
         self.cfg = cfg
         self.hof = HallOfFame(path)
         self.last: Report | None = None
+        self.music_sec = lambda: 0.0       # P4d：本局期间实际放歌的秒数（App 的计时器；Report.music_sec，gate P4b）
+        self.on_recorded = None            # P4d：记完成就之后调用 on_recorded(rep)（party_game / unlocks）
 
     def handle(self, eog: dict, champ_names: dict | None = None, live: dict | None = None) -> Report | None:
         live = live or {}
@@ -1815,8 +1905,17 @@ class PostGame:
         mark_party(rep, live.get("party"))
         apply_timeline(rep, live.get("events"), live.get("players"))
         assign_titles(rep)
+        try:
+            rep.music_sec = float(self.music_sec() or 0)
+        except Exception:
+            log.debug("读取本局放歌秒数失败", exc_info=True)
         if rep.mode not in ("PRACTICETOOL", "TUTORIAL"):
             self.hof.record(rep)
+            if self.on_recorded is not None:
+                try:
+                    self.on_recorded(rep)
+                except Exception:
+                    log.warning("赛后 SS币结算出错", exc_info=True)
         self.last = rep
         me = next((p for p in rep.players if p.me), None)
         if me:

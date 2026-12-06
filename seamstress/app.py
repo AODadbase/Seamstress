@@ -105,6 +105,151 @@ def wire_catalog(postgame, lcu=None, app_dir: str | None = None, watcher=None):
     return cat, items
 
 
+COIN_APIS = ("coins", "loan_repay")
+META_ROUNDS = 3                   # META 解锁发币 → 又是币事件 → 再跑 META，最多 3 轮（同 HallOfFame._meta_pass）
+
+
+class CoinHub:
+    """SS币接线（P4d，Amendment 7 / gate P2 + gate P3 / P4b / P4c）：启动礼包、每日规则调用点、赛后结算、
+    META 的触发时机、接口 coins / loan_repay / state 的币字段。App 只调用这里，测试不必起整个 App。
+
+    coins = coins.Coins；hof = postgame.HallOfFame；friends_path = friends.json（META 的好友类计数）。"""
+
+    def __init__(self, coins, hof, friends_path: str | None = None):
+        self.coins = coins
+        self.hof = hof
+        self.friends_path = friends_path
+        self.lock = threading.RLock()
+        self.game_music = 0.0             # 本局期间实际放歌的秒数（Report.music_sec）
+        self._in_game = False
+        coins.limit_source = self.limit_source
+        hof.meta_ctx = self.meta_ctx
+
+    # ---- 额度 / META 上下文 ----
+    def limit_source(self):
+        """E.6b 额度来源：称号部分在 P5 之前为 (0, 0, 0)；成就部分 = 我已解锁成就按档计数（含隐藏，不含每好友里程碑）。"""
+        return (0, 0, 0), self.hof.ach_tiers()
+
+    def _friends(self) -> tuple[dict, int]:
+        if not self.friends_path:
+            return {}, 0
+        try:
+            with open(self.friends_path, encoding="utf-8") as f:
+                d = json.load(f)
+            fr = d.get("friends") if isinstance(d, dict) else None
+            return (fr if isinstance(fr, dict) else {}), int((d or {}).get("views", 0) or 0)
+        except Exception:
+            return {}, 0
+
+    def meta_ctx(self, coins_view: dict | None = None) -> dict:
+        fr, views = self._friends()
+        return {"coins": coins_view if coins_view is not None else self.coins.meta_view(),
+                "friends": fr, "friend_views": views}
+
+    # ---- META：币事件 / 发牌 / 听歌落盘 / 换日之前 ----
+    def _pay_meta(self, ctx: dict | None) -> list:
+        """跑一次 META；新解锁走 unlocks()（一批一条流水），发了币就再跑，直到没有新解锁（最多 3 轮；gate P4c 条件 4）。"""
+        got = []
+        for _ in range(META_ROUNDS):
+            new = self.hof.check_meta(ctx if ctx is not None else self.meta_ctx())
+            if not new:
+                break
+            got += new
+            self.coins.unlocks([self.hof.unlock_item(a) for a in new])
+            ctx = None                    # 之后用发完币的最新值
+        return got
+
+    def settle(self) -> list:
+        """币有改动（落盘过）→ 跑 META；07:00 换日清零之前留的快照 → 先用旧一天的值跑一次（gate P4b）。"""
+        with self.lock:
+            got = []
+            for _ in range(META_ROUNDS + 1):
+                snaps, due = self.coins.take_meta()
+                if not snaps and not due:
+                    break
+                for snap in snaps:
+                    got += self._pay_meta(self.meta_ctx(snap))
+                if due:
+                    got += self._pay_meta(None)
+            return got
+
+    # ---- 启动 / 退出 ----
+    def start(self) -> int:
+        """启动：legacy_done 为假时发一次礼包（2.0.1 升级且礼包没领 → 老裁缝礼包；否则开张礼），然后 launch()。"""
+        with self.lock:
+            got = 0
+            backfill = self.hof.legacy_pending()
+            got += self.coins.welcome(backfill)            # 已领过（legacy_done）→ 0；backfill None → 开张礼 1200；补解锁不逐个发币
+            if backfill is not None:
+                self.hof.claim_legacy()                    # welcome 成功以后（或 coins.json 早已领过）才标记
+            got += self.coins.launch()
+            self.settle()
+            return got
+
+    def flush(self) -> None:
+        with self.lock:
+            self.coins.flush()
+
+    # ---- 每日规则的调用点 ----
+    def tarot(self, cards) -> int:
+        with self.lock:
+            got = self.coins.tarot(cards=list(cards or ()))
+            self.settle()                  # 每次 tarot() 之后都跑 META（同一天第二次发牌不发币，hx_fated 仍要判）
+            return got
+
+    def tick(self, playing: bool, in_game: bool = False, seconds: float = 1.0) -> int:
+        """App 每秒调一次：真正在播放时 music_tick；对局中放歌的秒数记进 game_music（新一局开始时清零）。"""
+        with self.lock:
+            if in_game and not self._in_game:
+                self.game_music = 0.0
+            self._in_game = bool(in_game)
+            if not playing:
+                return 0
+            if in_game:
+                self.game_music += seconds
+            got = self.coins.music_tick(seconds)
+            self.settle()                  # 只在落盘过（发币 / 满 60 秒）时真的跑 META
+            return got
+
+    def after_game(self, rep) -> int:
+        """赛后（HallOfFame.record 之后）：party_game（提前投降只看 bets.early_surrender）+ 本局"我"的首次解锁一条流水。"""
+        from . import bets
+        from . import titles as T
+        me = next((p for p in rep.players if p.me), None)
+        if me is None:
+            return 0
+        with self.lock:
+            n = len(rep.party) if me.party else 1
+            got = self.coins.party_game(n, bets.early_surrender(rep))
+            items = [self.hof.unlock_item(a) for a in me.unlocked]
+            items += [{"id": h, "kind": "personal", "rarity": T.rarity(h), "handwritten": False} for h in me.new_hidden]
+            if me.party:
+                items += [{"id": t, "kind": "personal", "rarity": T.rarity(t), "handwritten": False} for t in rep.new_party]
+            if items:
+                got += self.coins.unlocks(items)
+            self.settle()
+            return got
+
+    # ---- 接口 ----
+    def api(self, name: str, a: dict):
+        a = a or {}
+        if name == "coins":
+            return self.coins.view()
+        if name == "loan_repay":
+            out = self.coins.repay(a.get("amount"))
+            self.settle()
+            return out
+        raise ApiError("unknown")
+
+    def state_view(self, cseq=None) -> dict:
+        self.settle()                      # 运行中跨 07:00 的补发启动币也是币事件
+        try:
+            cseq = None if cseq is None else int(cseq)
+        except (TypeError, ValueError):
+            cseq = None
+        return self.coins.state_view(cseq)
+
+
 def ui_dir() -> str:
     return os.path.join(config_mod.resource_dir(), "seamstress", "ui")
 
@@ -155,6 +300,15 @@ class App:
             wire_catalog(self.postgame)           # 启动时用缓存的 champions.json / items.json
         except Exception:
             log.warning("读取英雄目录缓存失败", exc_info=True)
+        d = config_mod.app_dir()
+        self.coinhub = CoinHub(coins_mod.Coins(os.path.join(d, "coins.json")), self.postgame.hof,
+                               os.path.join(d, "friends.json"))
+        self.postgame.music_sec = lambda: self.coinhub.game_music
+        self.postgame.on_recorded = self.coinhub.after_game
+        try:
+            self.coinhub.start()                  # 开张礼 / 老裁缝礼包（只一次）+ 今日开张
+        except Exception:
+            log.warning("SS币启动出错", exc_info=True)
         from .livestats import LiveStats, LiveSampler
         from .overlay import Overlay
         self.live = LiveStats()
@@ -333,7 +487,7 @@ class App:
                     "install": self.installer.state,
                     "sync": self.sync,
                     "party": self.party.state(),
-                    "seq": seq, "logs": lines}
+                    "seq": seq, "logs": lines, **self.coinhub.state_view(a.get("cseq"))}
         if name == "relay_open":
             import webbrowser
             from . import relay_deploy
@@ -352,6 +506,8 @@ class App:
             return self.postgame.hof.to_json()
         if name in ACH_APIS:
             return ach_api(self.postgame.hof, name, a)
+        if name in COIN_APIS:
+            return self.coinhub.api(name, a)
         if name == "hof_game":
             return self.postgame.hof.game(a.get("id"))
         if name == "discord_test":
@@ -515,6 +671,12 @@ class App:
                 scenes = [str(x) for x in (a.get("scenes") or []) if str(x) in mom]
                 changed = lib.tarot_deal(scenes)
                 log.info("🔮 一键分配：%d 个场景分到了牌", len(changed))
+                if changed:
+                    assign = lib.tarot_json().get("assign") or {}
+                    try:
+                        self.coinhub.tarot([assign[sc] for sc in changed if sc in assign])
+                    except Exception:
+                        log.warning("塔罗发牌的 SS币出错", exc_info=True)
             else:
                 changed = lib.tarot_clear()
                 log.info("🔮 卸下了全部塔罗牌")
@@ -783,6 +945,16 @@ class App:
         if self.cfg.general.get("auto_update", True):
             self.update_info = updater.check(APP_VERSION)
 
+    def _coin_ticker(self):
+        """每秒一次：播放器真正在播放（不是暂停 / 停止 / 淡出中）→ music_tick(1)；对局中放歌的秒数给 Report.music_sec。"""
+        while not self.quit_event.wait(1.0):
+            try:
+                c = self.engine.current
+                playing = c is not None and not c.stopping and not self.engine.paused
+                self.coinhub.tick(playing, in_game=bool(self.watcher.loaded))
+            except Exception:
+                log.debug("听歌计时出错", exc_info=True)
+
     def shutdown(self):
         if getattr(self, "_shut", False):
             return
@@ -813,6 +985,10 @@ class App:
             netease.uncloak_all("退出 Seamstress")   # 网易云还开着（不是我们打开的）：把它的窗口恢复正常
         except Exception:
             pass
+        try:
+            self.coinhub.flush()                  # 听歌秒数落盘（E.6 Amendment 7 / gate P2 第 9 条）
+        except Exception:
+            log.debug("保存 SS币失败", exc_info=True)
         self.watcher.restore_game_music()
         self.watcher.stop()
         self.sampler.stop()
@@ -865,6 +1041,7 @@ class App:
         self.watcher.start()
         self.sampler.start()
         self.party.start()
+        threading.Thread(target=self._coin_ticker, daemon=True, name="coins").start()
         threading.Thread(target=self._background_sync, daemon=True).start()
         server = self.make_server()
         threading.Thread(target=server.serve_forever, daemon=True).start()

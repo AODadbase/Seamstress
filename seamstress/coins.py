@@ -286,6 +286,8 @@ class Coins:
         self._launched = False            # 本进程调用过 launch()：运行中跨 07:00 自动补发
         self._music_dirty = 0             # 上次落盘以来只在内存里累加的听歌秒数
         self._saved_t = clock()           # 上次落盘的时刻（music_tick 满 60 秒落盘）
+        self.meta_due = False             # P4d：落盘过（币事件 / 发牌 / 听歌秒数落盘）→ App 要跑一次 META（take_meta）
+        self.roll_snaps: list[dict] = []  # P4d：07:00 换日清零 today 之前的 meta_view（用旧一天的值跑 META，gate P4b）
         self.fresh = not os.path.exists(path)
         with self.lock:
             self.data = self._load()
@@ -313,6 +315,7 @@ class Coins:
 
     def _save(self) -> None:
         self._music_dirty = 0
+        self.meta_due = True
         self._saved_t = self.clock()
         tmp = self.path + ".tmp"
         try:
@@ -405,6 +408,8 @@ class Coins:
         today = day_key(now)
         changed = self._charge_interest(today)
         if d.get("day") != today:
+            if d.get("day"):
+                self.roll_snaps = (self.roll_snaps + [self._meta_view()])[-8:]
             d["day"] = today
             d["today"] = _empty_today()
             d["today_net"] = {"day": today, "bets": 0, "duels": 0}
@@ -869,23 +874,35 @@ class Coins:
             return {"coins": self.data["balance"], "debt": self._debt(), "coin_seq": self.seq, "coin_events": ev}
 
     def meta_view(self) -> dict:
-        """META 成就（P4a，B.9）用的只读接口：余额、loan.stats、已购名人堂称号数。"""
+        """META 成就（P4a，B.9）用的只读接口：余额、loan.stats、已购称号数。"""
         with self.lock:
             self._begin()
-            self._rags_check()
-            f, sk = self.data["fame"], self.data.get("streaks", {})
-            return {"balance": self.data["balance"], "peak": self.data.get("peak", 0),
-                    "loan": dict(self.data["loan"]["stats"]),
-                    "fame_bought": len(f["owned"]),
-                    # P4a（B.9 / B.12.3 META）：单挑胜场、占有天数、陪伴类计数
-                    "fame_won": int(f["stats"].get("won", 0)), "fame_hold_days": len(f["stats"].get("hold_days") or []),
-                    "music_sec": int(self.data.get("music_total_sec", 0)),
-                    "tarot_days": int(sk.get("tarot_days", 0)), "tarot_run": int(sk.get("tarot_run", 0)),
-                    "launch_run": int(sk.get("launch_run", 0)),
-                    # P4b（B.12.4 手写隐藏的 META）
-                    "music_today_sec": int(self.data["today"].get("music_sec", 0)),
-                    "tarot_fated": int(self._fated()), "tarot_midnight": int(sk.get("tarot_midnight", 0) or 0),
-                    "rags": int(bool(self.data["rags"]["done"]))}
+            return self._meta_view()
+
+    def take_meta(self) -> tuple[list, bool]:
+        """P4d：取走"换日前的快照"列表和"落盘过、该跑 META 了"标记（取走即清空）。"""
+        with self.lock:
+            self._begin()
+            snaps, due = self.roll_snaps, self.meta_due
+            self.roll_snaps, self.meta_due = [], False
+            return snaps, due
+
+    def _meta_view(self) -> dict:
+        """meta_view 的锁内版本（不做换日检查）：_roll 在清零 today 之前用它留快照。"""
+        self._rags_check()
+        f, sk = self.data["fame"], self.data.get("streaks", {})
+        return {"balance": self.data["balance"], "peak": self.data.get("peak", 0),
+                "loan": dict(self.data["loan"]["stats"]),
+                "fame_bought": len(f["owned"]),
+                # P4a（B.9 / B.12.3 META）：单挑胜场、占有天数、陪伴类计数
+                "fame_won": int(f["stats"].get("won", 0)), "fame_hold_days": len(f["stats"].get("hold_days") or []),
+                "music_sec": int(self.data.get("music_total_sec", 0)),
+                "tarot_days": int(sk.get("tarot_days", 0)), "tarot_run": int(sk.get("tarot_run", 0)),
+                "launch_run": int(sk.get("launch_run", 0)),
+                # P4b（B.12.4 手写隐藏的 META）
+                "music_today_sec": int(self.data["today"].get("music_sec", 0)),
+                "tarot_fated": int(self._fated()), "tarot_midnight": int(sk.get("tarot_midnight", 0) or 0),
+                "rags": int(bool(self.data["rags"]["done"]))}
 
     def _fated(self) -> bool:
         """连续 3 天（07:00 界，截至今天）都发到过同一张大阿卡纳。"""

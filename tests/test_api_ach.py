@@ -97,7 +97,7 @@ def test_envelope_and_fixture_shapes(hof):
 def test_hall_of_fame_v3_summary(hof):
     j = hof.to_json()
     want = fx("hall_of_fame.normal")["data"]
-    assert set(want) <= set(j) and "hidden_total" not in j
+    assert set(want) <= set(j) and j["hidden_total"] == "?"          # 旧窗口兼容字段：字符串，不是总数（gate P4c 条件 1）
     keys_match(j["ach"], want["ach"])
     assert len(j["recent"]) <= 12
     assert {k["id"] for k in j["ach"]["kinds"]} == {"personal", "team", "champion"}

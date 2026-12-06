@@ -64,7 +64,7 @@ def test_hall_of_fame_and_dedupe(tmp_path):
         if gid == 10:
             assert "champ_pentas@99" in me.unlocked and "pentas_10" in me.unlocked     # B.14.0：@cid
     hof = postgame.PostGame(cfg, path).hof.to_json()      # 重启后还在
-    assert "hidden_total" not in hof and len(hof["titles"]) == 18          # B.0.9：没有隐藏称号总数
+    assert hof["hidden_total"] == "?" and len(hof["titles"]) == 18          # B.0.9：不给隐藏称号总数（旧窗口兼容字段只是 "?"）
     h = next(x for x in hof["hidden"] if x["id"] == "penta")
     assert h["unlocked"] and h["count"] == 13 and h["first"]["champion"] == "格温" and h["first"]["dmg"] == 45000
     assert not any(x["id"] == "baron_thief" for x in hof["hidden"])        # 没触发过的隐藏称号不返回

@@ -130,3 +130,67 @@ def test_two_thousand_games_under_3mb(tmp_path):
     print(f"record() 中位数 {med * 1000:.1f} ms（含写盘）")
     assert med < 0.150
     assert os.path.getsize(path) < LIMIT
+
+
+# ---------------------------------------------------------------- Amendment 7 / gate P4c 条件 2：保留局 400 是真正的硬上限
+def _cap_hof(tmp_path):
+    cat = A.synthetic_champs(170)
+    hof = HallOfFame(str(tmp_path / "hall_of_fame.json"), champs=cat)
+    hof._save = lambda: None
+    me = {"name": "me", "me": True, "counters": {}, "ach": {}}
+    hof.data["players"]["pu-me"] = me
+    return hof, me
+
+
+def _old_game(gid, t):
+    return {"id": gid, "t": t, "mode": "CLASSIC", "len": 1800, "win": True,
+            "teams": [{"team": 100, "mine": True, "win": True, "kills": 1,
+                       "players": [{"name": "me", "champion": "x", "cid": 1, "me": True, "k": 1, "d": 0, "a": 0}]}]}
+
+
+def test_kept_hard_cap_400_drops_oldest_prism_hidden(tmp_path):
+    """450 个旧局各自只被一个棱彩 / 隐藏成就引用 → 留 400 个，丢掉的是最旧的 50 个，它们的 ach_get → pruned:true。"""
+    hof, me = _cap_hof(tmp_path)
+    keep = [e["id"] for e in hof.cat.entries if e["scope"] != "champ" and (e["rarity"] == A.PRM or e["hidden"])]
+    keep += [e["id"] for e in hof.cat.entries if e["scope"] == "champ" and e["rarity"] == A.PRM]
+    ids = keep[:450]
+    assert len(ids) == 450
+    for i, aid in enumerate(ids):                     # i 越小越旧
+        gid = 1000 + i
+        hof.data["detail"][str(gid)] = _old_game(gid, T0 + i * 60)
+        me["ach"][aid] = {"t": T0 + i * 60, "game": gid}
+    for i in range(DETAIL_KEEP):                      # 最近 100 局：不被引用的普通局
+        gid = 9000 + i
+        hof.data["detail"][str(gid)] = _old_game(gid, T0 + 10 ** 6 + i)
+    hof._prune()
+    det = hof.data["detail"]
+    kept = [g for g in det.values() if g.get("slim")]
+    assert len(kept) == KEPT_MAX == 400
+    assert all(str(1000 + i) not in det for i in range(50)) and all(str(1000 + i) in det for i in range(50, 450))
+    assert sum(1 for g in det.values() if not g.get("slim")) == DETAIL_KEEP
+    plain = [(i, a) for i, a in enumerate(ids[:50]) if hof.cat.get(a)["scope"] != "champ"]
+    assert plain
+    for i, aid in plain:                                # 成就本身还在，引用局显示"记录已清理"
+        g = hof.ach_get(aid)
+        assert g["got"] is True and g["first"]["pruned"] is True and "detail" not in g["first"]
+    g = hof.ach_get(ids[60])
+    assert g["first"]["pruned"] is False and g["first"]["detail"]["slim"] is True
+
+
+def test_kept_hard_cap_droppable_first(tmp_path):
+    """可丢引用（黄金成就）和棱彩 / 隐藏引用同时存在：超出 400 时先丢可丢的，哪怕棱彩局更旧。"""
+    hof, me = _cap_hof(tmp_path)
+    prism = [e["id"] for e in hof.cat.entries if e["scope"] != "champ" and e["rarity"] == A.PRM and not e["hidden"]][:300]
+    gold = [e["id"] for e in hof.cat.entries if e["scope"] != "champ" and e["rarity"] == A.GLD and not e["hidden"]][:150]
+    assert len(prism) == 300 and len(gold) == 150
+    for i, aid in enumerate(prism + gold):            # 棱彩局更旧，黄金局更新
+        gid = 1000 + i
+        hof.data["detail"][str(gid)] = _old_game(gid, T0 + i * 60)
+        me["ach"][aid] = {"t": T0 + i * 60, "game": gid}
+    for i in range(DETAIL_KEEP):
+        hof.data["detail"][str(9000 + i)] = _old_game(9000 + i, T0 + 10 ** 6 + i)
+    hof._prune()
+    det = hof.data["detail"]
+    assert sum(1 for g in det.values() if g.get("slim")) == 400
+    assert all(str(1000 + i) in det for i in range(300))                           # 棱彩一个没丢
+    assert [i for i in range(300, 450) if str(1000 + i) not in det] == list(range(300, 350))   # 最旧的 50 个黄金局
