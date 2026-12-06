@@ -179,6 +179,7 @@ function earn(cap, amount) {
 // 花币 / 下注：线被抽走再缝回。0 两道线依次抽走（--d-fold --ease-exit，第二道晚 --d-anticip）→ 120 币 translateY(2px) + opacity .7（--d-fast）
 // → 数字向下滚（--d-roll，--danger 70%）→ back 两道线重新缝上（--d-base --ease-sew），币回位。
 // back = --d-fold + --d-fast + --stagger = 300（U1-fix，Tester 一般 7：r1 的 360 让数字滚完后有 ~200ms 什么都不动）；总长 300 + 220 = 520 ≤ 620。
+const JUMP = .001;
 function spend(cap, amount) {
   const lv = lvl(), d = D(), from = cap._bal;
   settle(cap);
@@ -196,7 +197,10 @@ function spend(cap, amount) {
   if (p.a) for (const [ln, g, dl] of [[p.a, p.ga, 0], [p.b, p.gb, d.anticip]]) {
     an.push(ln.animate([
       {strokeDashoffset: 0, easing: ec.exit}, {strokeDashoffset: -1, offset: (dl + out) / tot},
-      {strokeDashoffset: 1, offset: back / tot, easing: ec.sew}, {strokeDashoffset: 0}], {duration: tot, easing: 'linear'}));
+      // 抽空段停在 −1，到 back 才跳到 +1（同为"抽空"），再缝回 0。dasharray 周期是 2，−1 → +1 直接插值会经过 0（缝满），
+      // 读成线闪回一次（gate U1 复审条件 1）。JUMP 是一帧的偏移量，两帧之间不跨过 0。
+      {strokeDashoffset: -1, offset: back / tot - JUMP}, {strokeDashoffset: 1, offset: back / tot, easing: ec.sew},
+      {strokeDashoffset: 0}], {duration: tot, easing: 'linear'}));
     // 捻纹和投影跟着底股一起被抽走、缝回（只改 opacity）
     g.querySelectorAll('.coin-tw,.coin-sh').forEach(x => an.push(x.animate([
       {opacity: 1, easing: ec.exit}, {opacity: 0, offset: (dl + out) / tot}, {opacity: 0, offset: back / tot, easing: ec.sew}, {opacity: 1}], {duration: tot, easing: 'linear'})));
