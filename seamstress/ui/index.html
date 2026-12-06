@@ -52,6 +52,8 @@
   --d-ring-sm:360ms; --d-mist:360ms; --d-track:360ms; --d-cloth:380ms; --d-enter:420ms; --d-flight:var(--d-enter);
   --d-ring:480ms; --d-seam:600ms; --d-edge:700ms; --d-hero:900ms; --d-tfx-prism:1200ms; --d-tfx-stagger:240ms;
   --stagger:40ms; --d-hold:1600ms; --d-toast:2400ms; --d-toast-act:5000ms; --idle-after:3000ms;
+  --d-coin-merge:1000ms;               /* 1 秒内连赚合并成一个 "+N"（COIN.earn） */
+  --d-splash:2300ms; --d-wizard-at:2200ms;   /* 启动画面移除；首次向导在画面收起前 100ms 打开 */
   /* 缓动（SKILL §2.2；MO.E 一一对应） */
   --ease-out:cubic-bezier(.23,1,.32,1); --ease-in-out:cubic-bezier(.77,0,.175,1); --ease-drawer:cubic-bezier(.32,.72,0,1);
   --ease-emph:cubic-bezier(.05,.7,.1,1); --ease-exit:cubic-bezier(.3,0,.8,.15); --ease-sew:cubic-bezier(.6,.1,.3,1);
@@ -333,7 +335,7 @@ body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;opa
     repeating-linear-gradient(45deg,rgba(255,255,255,.025) 0 2px,transparent 2px 6px),
     repeating-linear-gradient(-45deg,rgba(255,255,255,.02) 0 2px,transparent 2px 6px)}
 /* 顶栏下缘的蕾丝花边 */
-header{background:linear-gradient(180deg,rgba(18,27,62,.95),rgba(18,27,62,.75))}
+header{background:url(assets/tex/weave.png) 0 0/128px,linear-gradient(180deg,rgba(18,27,62,.95),rgba(18,27,62,.75));background-blend-mode:soft-light,normal}
 header::after{height:14px;bottom:-14px;opacity:.9;animation:none;background:
   radial-gradient(circle at 10px 0,var(--lace) 0 4px,transparent 4.5px) 0 0/20px 14px repeat-x,
   radial-gradient(circle at 10px 0,transparent 0 7px,rgba(220,230,255,.55) 7.5px 8.5px,transparent 9px) 0 0/20px 14px repeat-x,
@@ -356,9 +358,9 @@ footer::before{content:"";position:absolute;left:0;right:0;top:-10px;height:10px
   -webkit-mask:repeating-linear-gradient(90deg,#000 0 10px,transparent 10px 16px);mask:repeating-linear-gradient(90deg,#000 0 10px,transparent 10px 16px)}
 /* 卡片：布料质感 + 白色蕾丝角 */
 .card{background:
-    repeating-linear-gradient(0deg,rgba(255,255,255,.025) 0 1px,transparent 1px 4px),
-    repeating-linear-gradient(90deg,rgba(255,255,255,.02) 0 1px,transparent 1px 4px),
-    linear-gradient(150deg,color-mix(in srgb,var(--c) 18%,var(--panel2)),var(--panel) 70%)}
+    url(assets/tex/weave.png) 0 0/128px,
+    linear-gradient(150deg,color-mix(in srgb,var(--c) 18%,var(--panel2)),var(--panel) 70%);
+  background-blend-mode:soft-light,normal}       /* U1-fix（Improver §3）：和徽章布芯同一块经纬布，soft-light 静止叠加（均值 128 → 不偏色，约 3–4%） */
 .card .seam{border-color:rgba(220,230,255,.28)}
 .card .lace{position:absolute;right:0;top:0;width:46px;height:46px;pointer-events:none;opacity:.55;
   background:radial-gradient(circle at 100% 0,transparent 0 24px,var(--lace) 24.5px 26px,transparent 26.5px),
@@ -1119,7 +1121,7 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
 <div class="toast" id="toast"></div>
 
 <script src="i18n.js"></script>
-<script src="hof_icons.js"></script>
+<script src="hof_icons_seam.js"></script><script src="hof_icons.js"></script>
 <script src="badge.js"></script>
 <script src="coin.js"></script>
 <script>
@@ -1153,10 +1155,13 @@ MO.level = () => {
   return 'full';
 };
 MO.reduced = () => MO.level() !== 'full';
+// 读 :root 的 token 值（给只认字面色的 SVG 属性用，例如 snip 的剪刀描边）
+const tok = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const tokMs = n => parseFloat(tok(n)) || 0;      // motion.js（MO.D）在页面末尾才加载；加载前用到的时长从这里读
 MO.sync = () => { document.documentElement.dataset.motion = MO.level(); };
 MO.mqReduce.addEventListener ? MO.mqReduce.addEventListener('change', MO.sync) : MO.mqReduce.addListener(MO.sync);
 MO.sync();
-setTimeout(() => { const sp = document.getElementById('splash'); if (sp) sp.remove(); }, MO.reduced() ? 0 : 2300);
+setTimeout(() => { const sp = document.getElementById('splash'); if (sp) sp.remove(); }, MO.reduced() ? 0 : tokMs('--d-splash'));
 const SCISSORS = c => `<svg viewBox="0 0 56 56"><g class="bl1"><path d="M28 28 L54 18 L28 25 Z" fill="#E6ECFF"/><circle cx="13" cy="37" r="7" fill="none" stroke="${c}" stroke-width="3.5"/><path d="M28 28 L18 33" stroke="#A9B6EA" stroke-width="3.5"/></g><g class="bl2"><path d="M28 28 L54 38 L28 31 Z" fill="#BFCBF5"/><circle cx="13" cy="19" r="7" fill="none" stroke="${c}" stroke-width="3.5"/><path d="M28 28 L18 23" stroke="#8F9DD8" stroke-width="3.5"/></g><circle cx="28" cy="28" r="3.2" fill="#FFE6A8"/></svg>`;
 function snip(x, y, color) {
   if (MO.reduced()) return;
@@ -1597,7 +1602,7 @@ function tDragStart(ev, card, fromScene, src) {
     if (hot && hot.dataset.scene !== fromScene) {
       const m = hot.querySelector('.mini').getBoundingClientRect(), scene = hot.dataset.scene;
       const a = ghost.animate([{transform: ghost.style.transform}, {transform: `translate(${m.left + m.width / 2 - gx}px,${m.top + m.height / 2 - gy + 80 - 80 * .32}px) scale(.32) rotate(0deg)`, opacity: .6}],
-                              {duration: MO.reduced() ? 1 : 260, easing: 'cubic-bezier(.5,0,.8,.4)', fill: 'forwards'});
+                              {duration: MO.reduced() ? 0 : MO.D.cut, easing: MO.EC.exit, fill: 'forwards'});
       a.onfinish = () => { done(); tarotAssign(scene, card); };
     } else if (!hot && fromScene) {                 // 从场景上拖出来扔掉：剪断
       snip(gx, gy - 70, COLOR[fromScene]);
@@ -1605,10 +1610,10 @@ function tDragStart(ev, card, fromScene, src) {
       line && line.remove();
       tarotAssign(fromScene, null);
     } else {                                        // 没放到场景上：线剪断，牌飞回原位
-      if (line && !MO.reduced()) snip((ox + gx) / 2, (oy + gy) / 2 - 20, '#E8C77A');
+      if (line && !MO.reduced()) snip((ox + gx) / 2, (oy + gy) / 2 - 20, tok('--gold'));
       line && line.remove(); line = null;
       ghost.animate([{transform: ghost.style.transform}, {transform: `translate(${r0.left - gx + 48}px,${r0.top - gy + 80}px) scale(${r0.width / 96})`}],
-                    {duration: MO.reduced() ? 1 : 380, easing: 'cubic-bezier(.3,1.3,.5,1)', fill: 'forwards'}).onfinish = done;
+                    {duration: MO.reduced() ? 0 : MO.D.cloth, easing: MO.EC.pop, fill: 'forwards'}).onfinish = done;
     }
   };
   addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
@@ -2852,7 +2857,7 @@ async function init() {
   await loadMoments();
   loadTarot();
   poll();
-  if (SET && (!SET.general.language || !SET.general.player_confirmed)) setTimeout(openWizard, MO.reduced() ? 0 : 2200);
+  if (SET && (!SET.general.language || !SET.general.player_confirmed)) setTimeout(openWizard, MO.reduced() ? 0 : tokMs('--d-wizard-at'));
 }
 init();
 </script>

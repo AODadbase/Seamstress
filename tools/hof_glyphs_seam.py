@@ -1,0 +1,243 @@
+"""Seamstress 自绘的纹章字形（gate U1 Improver §1 A / B 替换表；LicenseRef-Seamstress-Original）。
+
+每个字形是 viewBox 0 0 512 512 的 SVG 片段，黑色 = 布片，白色 = 挖空（交叉处的"压线"、孔）。
+线一律 52 宽（= 徽章 viewBox 96 下的 3.05，见 SKILL §5 纹章处理规则），圆头圆角；最小孔 / 间隙 ≥ 41（2.4）。
+母题只用 Improver 允许表：针、线、线轴、剪刀、顶针、大头针、针插、纽扣、缎带、蕾丝、补丁、雾、花、茶杯……
+这些片段只是 tools/gen_hof_icons.py 的输入：生成器把它们和保留的 game-icons 字形走同一条管线（栅格化 → 开 / 闭运算 → 描摹）。
+"""
+from __future__ import annotations
+
+W = 52                      # 线宽（512 坐标）
+INK, PAPER = "#000", "#fff"
+
+
+def ln(d, w=W, c=INK, extra=""):
+    return f'<path d="{d}" fill="none" stroke="{c}" stroke-width="{w}" stroke-linecap="round" stroke-linejoin="round"{extra}/>'
+
+
+def fill(d, c=INK):
+    return f'<path d="{d}" fill="{c}"/>'
+
+
+def circ(x, y, r, c=INK):
+    return f'<circle cx="{x}" cy="{y}" r="{r}" fill="{c}"/>'
+
+
+def ring(x, y, r, w=W, c=INK):
+    return f'<circle cx="{x}" cy="{y}" r="{r}" fill="none" stroke="{c}" stroke-width="{w}"/>'
+
+
+def g(body, t=""):
+    return f'<g transform="{t}">{body}</g>' if t else body
+
+
+def gap(d, w=W + 44):
+    """压线：先画一道纸色宽线，再画墨线，读成"从下面穿过"。"""
+    return ln(d, w, PAPER)
+
+
+# ---------- 部件 ----------
+def needle(x0, y0, x1, y1, head=46, eye=True):
+    """针：从针尖 (x0,y0) 到针鼻 (x1,y1)，针鼻宽 head，针眼挖空。"""
+    import math
+    dx, dy = x1 - x0, y1 - y0
+    L = math.hypot(dx, dy)
+    ux, uy = dx / L, dy / L
+    nx, ny = -uy, ux
+    h = head / 2
+    p = lambda a, b: f"{x0 + ux * a + nx * b:.0f} {y0 + uy * a + ny * b:.0f}"
+    d = (f"M{p(0, 0)}L{p(L * .55, h * .78)}L{p(L - h, h)}A{h:.0f} {h:.0f} 0 0 0 {p(L - h, -h)}L{p(L * .55, -h * .78)}Z")
+    s = fill(d)
+    if eye:
+        ex, ey = x0 + ux * (L - h * 2.3), y0 + uy * (L - h * 2.3)
+        ang = math.degrees(math.atan2(uy, ux))
+        s += f'<ellipse cx="{ex:.0f}" cy="{ey:.0f}" rx="{h * 1.25:.0f}" ry="{max(h * .45, 10):.0f}" transform="rotate({ang:.0f} {ex:.0f} {ey:.0f})" fill="{PAPER}"/>'
+    return s
+
+
+def pin(x0, y0, x1, y1, r=40, w=30):
+    """珠头大头针：针身 (x0,y0)→(x1,y1)，珠头在 (x1,y1)。"""
+    return ln(f"M{x0} {y0}L{x1} {y1}", w) + circ(x1, y1, r)
+
+
+def spool(cx, cy, s=1.0, wraps=True):
+    """线轴：上下两片轴盘 + 绕满线的芯（线 = 纸色细缝隔开的几道）。"""
+    w, h = 150 * s, 220 * s
+    f = lambda x, y, ww, hh, rr: f'<rect x="{cx + x:.0f}" y="{cy + y:.0f}" width="{ww:.0f}" height="{hh:.0f}" rx="{rr:.0f}" fill="{INK}"/>'
+    out = f(-w / 2 - 18 * s, -h / 2, w + 36 * s, 46 * s, 20 * s) + f(-w / 2 - 18 * s, h / 2 - 46 * s, w + 36 * s, 46 * s, 20 * s)
+    out += f(-w / 2 + 12 * s, -h / 2 + 46 * s, w - 24 * s, h - 92 * s, 6)
+    if wraps:
+        for k in (-1, 1):
+            y = cy + k * 30 * s
+            out += ln(f"M{cx - w / 2 + 30 * s:.0f} {y - 10 * s:.0f}L{cx + w / 2 - 30 * s:.0f} {y + 10 * s:.0f}", 12 * s, PAPER)
+    return out
+
+
+def shears(open_deg=24, cx=256, cy=256, s=1.0, rot=0, hs=0):
+    """剪刀（圣洁剪的简化剪影）：两片长刃 + 铆钉 + 一圆一长两个把手环。open_deg = 张角；
+    hs = 把手环向两侧分开的距离（合拢的剪刀刃贴在一起，把手仍分开，否则两个环叠成一团读不出剪刀）。"""
+    a = open_deg / 2
+
+    def half(sign):
+        blade = "M0 -22L250 -6Q262 0 250 6L0 22Z"
+        hy = sign * hs
+        handle = ring(-120, hy, 54, 40) if sign > 0 else f'<ellipse cx="-128" cy="{hy}" rx="70" ry="46" fill="none" stroke="{INK}" stroke-width="40"/>'
+        neck = ln(f"M{-70 if not hs else -84} {hy * .8:.0f}L0 0", 44)
+        return f'<g transform="rotate({sign * a})">{fill(blade)}{neck}{handle}</g>'
+    body = half(1) + half(-1) + circ(0, 0, 22, PAPER) + circ(0, 0, 12)
+    return f'<g transform="translate({cx} {cy}) rotate({rot}) scale({s})">{body}</g>'
+
+
+def heart(cx, cy, s=1.0):
+    return f'<path transform="translate({cx} {cy}) scale({s})" d="M0 150C-40 110 -190 30 -190 -60C-190 -140 -100 -180 0 -100C100 -180 190 -140 190 -60C190 30 40 110 0 150Z" fill="{INK}"/>'
+
+
+def sparkle(x, y, r):
+    return fill(f"M{x} {y - r}Q{x + r * .18} {y - r * .18} {x + r} {y}Q{x + r * .18} {y + r * .18} {x} {y + r}"
+                f"Q{x - r * .18} {y + r * .18} {x - r} {y}Q{x - r * .18} {y - r * .18} {x} {y - r}Z")
+
+
+# ---------- 36 个替换字形（键 → 名字见 SEAM_KEYS） ----------
+def _pin_crown(rows=1):
+    """珠头针排成的冠：一条缝了平针的冠带 + 呈扇形插着的珠头针（双层 = 前排 5 枚 + 后排 4 枚更高的）。"""
+    import math
+    s = '<path d="M70 392Q256 330 442 392L428 452Q256 400 84 452Z" fill="#000"/>' + ln("M108 410Q256 364 404 410", 12, PAPER, ' stroke-dasharray="24 20"')
+    def fan(angles, length, r, w, y0=380):
+        out = ""
+        for a in angles:
+            x1 = 256 + length * math.sin(math.radians(a)); y1 = y0 - length * math.cos(math.radians(a))
+            out += pin(256 + (y0 - 330) * math.tan(math.radians(a)) * 2.2, y0, round(x1), round(y1), r, w)
+        return out
+    if rows == 1:
+        s += fan((-44, -22, 0, 22, 44), 300, 40, 34)
+    else:
+        s += fan((-33, -11, 11, 33), 330, 32, 28) + fan((-48, -24, 0, 24, 48), 220, 36, 30)
+    return s
+
+SEAM = {
+    "seam-pin-crown": _pin_crown(1),
+    "seam-pin-crown-double": _pin_crown(2),
+    "seam-thread-broken": ln("M36 330C80 250 140 400 196 300", 56) + ln("M196 300L210 236M196 300L248 272M196 300L238 340", 28)
+    + ln("M476 190C432 270 372 120 316 220", 56) + ln("M316 220L302 284M316 220L264 248M316 220L274 180", 28),
+    "seam-covered-basket": ln("M156 168C156 70 356 70 356 168", 40)
+    + fill("M92 236H420L392 440Q388 456 372 456H140Q124 456 120 440Z")
+    + ln("M136 300H376M140 360H372M146 418H366", 16, PAPER)
+    + fill("M70 176H442Q456 176 452 190L440 236Q416 270 384 236Q352 270 320 236Q288 270 256 236Q224 270 192 236Q160 270 128 236Q96 270 72 236L60 190Q56 176 70 176Z")
+    + ln("M100 208H412", 10, PAPER, ' stroke-dasharray="18 16"'),
+    "seam-thread-rewind": spool(352, 260, 1.0) + ln("M262 210C150 160 66 230 86 330C108 438 260 428 258 336C256 270 176 262 160 316", 40)
+    + fill("M226 168L300 204L232 258Z"),
+    "seam-mist-veil": ln("M70 170C150 120 210 220 290 170S410 130 442 170", 46) + ln("M110 262C190 212 250 312 330 262S430 228 452 256", 46)
+    + ln("M150 354C220 310 280 394 350 352", 46) + sparkle(110, 420, 46) + sparkle(420, 380, 36),
+    "seam-pincushion-full": f'<ellipse cx="256" cy="340" rx="196" ry="124" fill="#000"/>'
+    + ln("M256 230C226 300 226 390 256 456M150 246C120 300 128 400 168 446M362 246C392 300 384 400 344 446", 16, PAPER)
+    + fill("M256 226C230 196 206 196 196 216C222 214 236 222 256 238C276 222 290 214 316 216C306 196 282 196 256 226Z")
+    + pin(160, 260, 98, 120, 38, 26) + pin(256, 228, 256, 78, 38, 26) + pin(352, 260, 414, 120, 38, 26) + pin(206, 236, 176, 150, 30, 22)
+    + pin(306, 236, 336, 150, 30, 22),
+    "seam-knotted-threads": ln("M40 380C140 380 170 320 186 262", 40) + ring(256, 214, 84, 40)
+    + gap("M186 262C214 318 298 318 326 262", 84) + ln("M186 262C214 318 298 318 326 262", 40) + ln("M326 262C342 320 372 380 472 380", 40)
+    + gap("M40 452C150 452 200 360 256 330C312 360 362 452 472 452", 84) + ln("M40 452C150 452 200 360 256 330C312 360 362 452 472 452", 40),
+    "seam-thread-sucked": needle(436, 76, 156, 356, 66) + ln("M60 460C120 470 120 380 170 380C210 380 196 342 182 348", 36)
+    + ln("M300 440H364M330 476H392M266 404H318", 26),
+    "seam-holed-pocket": fill("M112 70H400V286C400 372 334 410 256 410C178 410 112 372 112 286Z")
+    + ln("M150 110H362V282C362 340 316 372 256 372C196 372 150 340 150 282Z", 12, PAPER, ' stroke-dasharray="22 18"')
+    + fill("M112 70H400V150Q256 196 112 150Z", PAPER) + ln("M112 70H400V150Q256 196 112 150Z", 30)
+    + fill("M216 330Q256 300 300 334Q286 378 256 372Q226 380 216 330Z", PAPER)
+    + circ(262, 456, 38) + circ(250, 456, 9, PAPER) + circ(276, 456, 9, PAPER),
+    "seam-first-stitch": '<rect x="36" y="340" width="440" height="84" rx="20" fill="#000"/>'
+    + ln("M150 382H250", 22, PAPER) + circ(104, 382, 34, PAPER) + circ(104, 382, 16)
+    + ln("M250 382C262 250 330 210 380 170", 26) + needle(318, 392, 460, 60, 58),
+    "seam-yarn-tangle": ''.join(gap(d, 84) + ln(d, 40) for d in (
+        "M120 250C120 120 330 90 390 200S300 430 190 380S170 180 300 170",
+        "M300 170C400 170 430 330 330 380S110 360 110 270",
+        "M110 270C110 200 200 140 260 220S330 360 250 400",
+        "M250 400C220 430 160 460 80 446")),
+    "seam-scissors-thread": shears(30, 190, 210, .95, 18) + ln("M330 330H468", 34) + ln("M44 330H120", 34) + ln("M380 300L404 270M410 300L446 280", 18),
+    "seam-scissors-open": shears(46, 230, 256, 1.05, -14),
+    "seam-pin-center": circ(256, 300, 172) + ''.join(ln(f"M256 300L{256 + 172 * c:.0f} {300 + 172 * s:.0f}", 16, PAPER) for c, s in (
+        (1, 0), (.5, .866), (-.5, .866), (-1, 0), (-.5, -.866), (.5, -.866))) + circ(256, 300, 62, PAPER)
+    + pin(256, 300, 256, 78, 48, 34),
+    "seam-needle-through": needle(60, 456, 452, 60, 64)
+    + '<path d="M80 190Q170 160 256 190T432 190V330Q342 360 256 330T80 330Z" fill="#000" stroke="#fff" stroke-width="40" stroke-linejoin="round"/>'
+    + ln("M104 222Q176 198 256 222T408 222", 12, PAPER, ' stroke-dasharray="20 16"'),
+    "seam-burst-seam": circ(256, 286, 176)                               # 一块圆布片从中间崩开：锯齿裂口 + 两根卷曲的线头 + 布边平针
+    + ln("M262 96L226 170L286 226L222 290L284 350L232 420L262 476", 56, PAPER)
+    + ln("M96 300C150 380 200 420 236 432", 14, PAPER, ' stroke-dasharray="18 14"')
+    + ln("M244 112C226 70 270 60 250 22", 24) + ln("M282 120C318 92 300 60 340 44", 24),
+    "seam-button-eye": fill("M40 256Q256 60 472 256Q256 452 40 256Z") + fill("M98 256Q256 112 414 256Q256 400 98 256Z", PAPER)
+    + circ(256, 256, 104) + ring(256, 256, 70, 14, PAPER) + circ(232, 256, 16, PAPER) + circ(280, 256, 16, PAPER)
+    + ln("M120 142L92 96M190 104L178 54M256 92V42M322 104L334 54M392 142L420 96", 28),
+    "seam-hooked-spool": spool(176, 300, .9) + ln("M246 240C330 210 360 150 344 112", 34) + ln("M420 470L372 140", 40)
+    + ln("M372 140C364 84 300 82 310 132", 40),
+    "seam-cut-ribbon": fill("M40 300L66 260L40 220H220L236 300Z") + fill("M40 300H236L220 340H40L66 300Z")
+    + f'<g transform="rotate(-24 330 260)">{fill("M276 220H470L444 260L470 300H276Z")}</g>'
+    + ln("M244 204L260 330", 14, extra=' stroke-dasharray="18 18"'),
+    "seam-lace-mask": fill("M40 196Q140 130 256 196Q372 130 472 196Q470 300 372 316Q300 320 256 268Q212 320 140 316Q42 300 40 196Z")
+    + f'<ellipse cx="160" cy="230" rx="54" ry="34" fill="{PAPER}"/><ellipse cx="352" cy="230" rx="54" ry="34" fill="{PAPER}"/>'
+    + ''.join(circ(x, 330 - abs(256 - x) * .12, 22) for x in range(96, 440, 40))
+    + ln("M40 196C18 220 10 260 28 300M472 196C494 220 502 260 484 300", 24),
+    "seam-teacup": fill("M100 200H384V270C384 350 330 392 242 392C154 392 100 350 100 270Z") + ring(398, 268, 46, 32)
+    + f'<ellipse cx="242" cy="420" rx="196" ry="34" fill="#000"/>' + ln("M120 232H364", 12, PAPER, ' stroke-dasharray="20 16"')
+    + ln("M190 150C160 120 220 96 190 60M282 150C252 120 312 96 282 60", 26),
+    "seam-button-jar": ln("M126 120H386V420Q386 460 346 460H166Q126 460 126 420Z", 38)
+    + '<rect x="110" y="54" width="292" height="62" rx="18" fill="#000"/>'
+    + ''.join(circ(x, y, r) + circ(x - r * .3, y, r * .2, PAPER) + circ(x + r * .3, y, r * .2, PAPER)
+              for x, y, r in ((200, 390, 46), (300, 384, 48), (250, 300, 46), (190, 228, 34), (310, 236, 40))),
+    "seam-pinned-pennant": fill("M118 120L430 196L118 300Z") + ln("M150 160L360 196L150 252", 12, PAPER, ' stroke-dasharray="20 14"')
+    + ln("M118 100V470", 44) + pin(118, 150, 70, 64, 40, 28),
+    "seam-poking-pin": pin(326, 330, 86, 90, 62, 40) + circ(372, 380, 86) + circ(346, 372, 14, PAPER) + circ(398, 388, 14, PAPER)
+    + ln("M276 434L242 466M440 268L470 236M468 368H500", 24),
+    "seam-mist-halo": f'<ellipse cx="256" cy="230" rx="196" ry="86" fill="none" stroke="#000" stroke-width="52"/>'
+    + sparkle(256, 410, 70) + sparkle(110, 380, 40) + sparkle(404, 380, 40) + sparkle(256, 76, 34),
+    "seam-long-needle": needle(60, 452, 452, 60, 72) + ln("M420 92C470 150 450 250 400 300", 30),
+    "seam-scissors-closed": shears(3, 250, 262, 1.0, -40, hs=62),
+    "seam-yarn-loose": circ(220, 236, 168) + ln("M100 180C170 150 230 200 300 120M90 260C190 220 300 290 380 200M120 340C200 300 290 360 360 300",
+                                                   16, PAPER) + ln("M330 360C360 420 420 380 460 456", 34),
+    "seam-thread-star": circ(256, 256, 58) + ''.join(
+        ln(f"M{256 + 108 * c:.0f} {256 + 108 * s:.0f}L{256 + (210 if i % 2 == 0 else 160) * c:.0f} {256 + (210 if i % 2 == 0 else 160) * s:.0f}", 40)
+        for i, (c, s) in enumerate([(__import__('math').cos(k * 3.14159 / 4), __import__('math').sin(k * 3.14159 / 4)) for k in range(8)])),
+    "seam-ribbon-rosette": fill("M176 300L120 476L176 440L206 490L246 330Z") + fill("M336 300L392 476L336 440L306 490L266 330Z")
+    + f'<g>{"".join(circ(256 + 150 * __import__("math").cos(k * 3.14159 / 6), 210 + 150 * __import__("math").sin(k * 3.14159 / 6), 44) for k in range(12))}</g>'
+    + circ(256, 210, 156) + ring(256, 210, 96, 14, PAPER) + circ(256, 210, 54, PAPER),
+    "seam-patched-heart": heart(256, 270, 1.1) + '<rect x="196" y="150" width="150" height="150" rx="18" fill="#fff" transform="rotate(12 271 225)"/>'
+    + '<rect x="220" y="174" width="102" height="102" rx="8" fill="#000" transform="rotate(12 271 225)"/>',
+    "seam-leaping-doll": circ(300, 104, 66) + fill("M240 190Q300 170 352 196L330 330Q296 350 262 330Z")
+    + ln("M250 214L120 150M340 214L450 130", 50) + ln("M270 324L170 450M320 330L420 420", 52)
+    + ln("M262 250L344 262", 12, PAPER, ' stroke-dasharray="16 14"'),
+}
+# 被收走的线：三个变体按线轴大小区分（Improver A："三者再用大小或颜色区分"）
+for nm, s in (("seam-taken-thread-l", 1.0), ("seam-taken-thread-m", .84), ("seam-taken-thread-s", .68)):
+    SEAM[nm] = (spool(370, 256, s) + ln(f"M{370 - 75 * s:.0f} 256C250 256 220 330 160 330", 32) + ln("M48 330H104", 32)
+                + ln("M118 290L138 360M146 290L126 360", 14))
+
+# 键 → 新字形（53 个键，35 个原字形；gate U1 Improver §1 A + B）
+SEAM_KEYS = {
+    "penta": "seam-pin-crown", "pentas_10": "seam-pin-crown", "pentas": "seam-pin-crown",
+    "double_penta": "seam-pin-crown-double", "deaths": "seam-thread-broken",
+    "grey_screen": "seam-covered-basket", "grey_party": "seam-covered-basket",
+    "respawn": "seam-thread-rewind", "spectator": "seam-mist-veil", "tspec": "seam-mist-veil",
+    "minion_food": "seam-pincushion-full", "mdeath": "seam-pincushion-full",
+    "shared_nemesis": "seam-knotted-threads", "nemesis": "seam-knotted-threads",
+    "vampire": "seam-thread-sucked", "gold_sink": "seam-holed-pocket",
+    "fb": "seam-first-stitch", "fb_20": "seam-first-stitch", "first_blood": "seam-first-stitch", "fb_party": "seam-first-stitch",
+    "bloodbath": "seam-yarn-tangle", "champ_kills": "seam-scissors-thread", "kills_25": "seam-scissors-open",
+    "one_shot": "seam-pin-center", "dmg_each_30k": "seam-needle-through",
+    "dmg_100k": "seam-burst-seam", "dmg_200k": "seam-burst-seam", "ace_6": "seam-burst-seam",
+    "eyes": "seam-button-eye", "teyes": "seam-button-eye",
+    "jungle_thief": "seam-hooked-spool", "dragon_thief": "seam-cut-ribbon", "grand_heist": "seam-lace-mask",
+    "baron_thief": "seam-taken-thread-l", "bsteal": "seam-taken-thread-m", "dsteal": "seam-taken-thread-s",
+    "party": "seam-teacup", "party_50": "seam-teacup", "same_kills": "seam-button-jar",
+    "no_surrender": "seam-pinned-pennant", "bully": "seam-poking-pin", "immortal": "seam-mist-halo",
+    # B 语气不符
+    "slayer": "seam-long-needle", "tcarry": "seam-long-needle", "pure_physical": "seam-scissors-closed",
+    "feed_squad": "seam-yarn-loose", "greedy_squad": "seam-yarn-loose", "feeds": "seam-yarn-loose",
+    "top_dmg_party": "seam-thread-star", "champ_dmg": "seam-thread-star", "ace_squad": "seam-ribbon-rosette",
+    "five_stack_loss": "seam-patched-heart", "carried_by_random": "seam-leaping-doll",
+}
+# 被替换掉的 game-icons 字形（35 个）：生成器断言它们不再被任何键引用
+BANNED = (
+    "crowned-skull", "skull-crossed-bones", "coffin", "tombstone", "ghost", "imp", "devil-mask", "duality-mask", "vampire-dracula",
+    "swallower", "blood", "bleeding-wound", "bloody-sword", "meat-cleaver", "headshot", "knife-thrust", "nuclear", "mushroom-cloud",
+    "all-seeing-eye", "robber", "robber-hand", "robber-mask", "ninja-mask", "beer-stein", "slot-machine", "black-flag",
+    "bully-minion", "spiked-halo",
+    "broad-dagger", "battle-axe", "meat", "explosion-rays", "crowned-explosion", "chained-heart", "ninja-heroic-stance",
+)

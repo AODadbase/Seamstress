@@ -4,7 +4,8 @@
 {
 // 档位：只问 MO.level()（index.html 里定义，全应用唯一入口；每次调用重新求值）。full 才播这里的动效。
 const MO = window.MO = window.MO || {};
-if (!MO.level) MO.level = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'lite' : 'full');
+// 回退统一（Tester 一般 13）：没有 index.html 的入口时一律当 off，和 badge.js / coin.js 一致（原来这里回退成 full / lite）
+if (!MO.level) MO.level = () => 'off';
 const full = () => MO.level() === 'full';
 const NS = 'http://www.w3.org/2000/svg';
 const sv = (n, a = {}, p) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); if (p) p.append(e); return e; };
@@ -24,6 +25,7 @@ requestAnimationFrame(loop);
 // 测试用：手动推进时钟
 window.__moAdv = async (ms, step = 16) => { for (let i = 0; i < ms; i += step) { vt += step; for (const an of document.getAnimations()) { an.pause(); an.currentTime = (an.currentTime || 0) + step; } for (const f of [...tasks]) { try { if (f(vt, step) === false) tasks.delete(f); } catch (e) { tasks.delete(f); } } for (const an of document.getAnimations()) an.pause(); await new Promise(r => setTimeout(r, 0)); } };
 const run = f => (tasks.add(f), f);
+MO.now = () => vt;                          // 共享时钟的虚拟时间（__moAdv 推进；合并窗口等计时用它，不用 performance.now）
 MO.activeCount = () => tasks.size;          // F.3：空闲时应为 0（gate U0 / 分镜 0.2）
 // cubic-bezier(x1,y1,x2,y2) → k ↦ 进度（与 CSS 同一条曲线；二分求 t）
 const bez = (x1, y1, x2, y2) => k => {
@@ -42,7 +44,8 @@ const E = {
 E.spring = E.pop;
 // 时长：读 :root 的 --d-* token（分镜 0.3），JS 里不写字面毫秒。MO.D.fast === 140 等。
 const D_NAMES = ['anticip', 'snip', 'instant', 'fold', 'fast', 'lite', 'base', 'shake', 'cut', 'pop', 'slow', 'roll', 'ring-sm', 'mist',
-  'track', 'cloth', 'enter', 'flight', 'ring', 'seam', 'edge', 'hero', 'tfx-prism', 'tfx-stagger', 'hold', 'toast', 'toast-act'];
+  'track', 'cloth', 'enter', 'flight', 'ring', 'seam', 'edge', 'hero', 'tfx-prism', 'tfx-stagger', 'hold', 'toast', 'toast-act',
+  'coin-merge', 'splash', 'wizard-at'];
 const D = {};
 const readD = () => {
   const cs = getComputedStyle(document.documentElement);
@@ -50,9 +53,13 @@ const readD = () => {
     return v.endsWith('ms') ? parseFloat(v) : v.endsWith('s') ? parseFloat(v) * 1000 : NaN; };
   for (const n of D_NAMES) D[n.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = ms(cs.getPropertyValue('--d-' + n));
   D.stagger = ms(cs.getPropertyValue('--stagger')); D.idleAfter = ms(cs.getPropertyValue('--idle-after'));
+  // WAAPI / CSS 用的缓动字符串，直接取 :root 的 --ease-*（Tester 重要 2：JS 里不再重写 cubic-bezier）
+  for (const n of ['out', 'in-out', 'drawer', 'emph', 'exit', 'sew', 'pop', 'spring'])
+    EC[n.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = (cs.getPropertyValue('--ease-' + n) || '').trim() || 'ease';
 };
+const EC = {};
 readD();
-Object.assign(MO, {E, D, readD, bez});
+Object.assign(MO, {E, D, EC, readD, bez});
 const tween = (dur, fn, ease = E.ioc) => new Promise(res => { const t0 = vt; run(t => { const k = Math.min(1, (t - t0) / dur); fn(ease(k), k); if (k >= 1) { res(); return false; } }); });
 const wait = ms => tween(ms, () => {}, E.lin);
 const lerp = (a, b, k) => a + (b - a) * k;
@@ -67,14 +74,17 @@ MO.mistRing = (host, o = {}) => new Promise(res => {
   ring.className = 'mo-mist';
   ring.setAttribute('aria-hidden', 'true');
   ring.style.cssText = `position:absolute;pointer-events:none;left:50%;top:50%;width:${side}px;height:${side}px;margin:${-side / 2}px 0 0 ${-side / 2}px;border-radius:50%;opacity:0;` +
-    'background:radial-gradient(circle closest-side,transparent 0 70%,var(--mist) 70.5%,color-mix(in srgb,var(--lace) 55%,transparent) 76%,color-mix(in srgb,var(--gwen) 16%,transparent) 88%,transparent 100%)';
+    // U1-fix（Improver §4）：环内完全透明、没有硬边——内缘 --mist 0 → 外晕 --lace .5 → 0 的径向衰减，外缘羽化 ≥ 6px。
+    //   r1 在 70% 处从透明直接跳到 --mist，环内露出的底色读成一块深色圆盘（F3-reveal-full #24–#30）。
+    'background:radial-gradient(circle closest-side,transparent 0 58%,color-mix(in srgb,var(--mist) 0%,transparent) 62%,color-mix(in srgb,var(--mist) 45%,transparent) 71%,color-mix(in srgb,var(--lace) 50%,transparent) 76%,color-mix(in srgb,var(--lace) 18%,transparent) 87%,transparent 100%)';
   if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
   host.append(ring);
   const dur = lite ? D.lite : D.mist, peak = lite ? .3 : .55;
-  // 整体 linear，缓动放在每段关键帧上（整体用 ease-out 会让 40% 的峰值提前到 ~5% 的时刻；U1 联系表 F3-mist-full r1 #01）
-  const eo = 'cubic-bezier(.23,1,.32,1)';
-  const kf = lite ? [{opacity: 0, easing: eo}, {opacity: peak, offset: .4, easing: eo}, {opacity: 0}]
-    : [{opacity: 0, transform: 'scale(.96)', easing: eo}, {opacity: peak, offset: .4, transform: 'scale(1)', easing: eo}, {opacity: 0, transform: 'scale(1.04)'}];
+  // 整体 linear，缓动放在每段关键帧上（整体用 ease-out 会让 40% 的峰值提前到 ~5% 的时刻；U1 联系表 F3-mist-full r1 #01）。
+  // 退场段用 --ease-in-out（Tester 一般 6：ease-out 退场 80ms 就掉到 .05，后面 136ms 看不见，像被掐断）。
+  const eo = EC.out, eio = EC.inOut;
+  const kf = lite ? [{opacity: 0, easing: eo}, {opacity: peak, offset: .4, easing: eio}, {opacity: 0}]
+    : [{opacity: 0, transform: 'scale(.96)', easing: eo}, {opacity: peak, offset: .4, transform: 'scale(1)', easing: eio}, {opacity: 0, transform: 'scale(1.04)'}];
   const anims = [ring.animate(kf, {duration: dur, easing: 'linear', fill: 'forwards'})];
   const nodes = [ring];
   if (!lite) {
