@@ -145,3 +145,95 @@ def test_api_throws_code_extra():
     assert out["plain"]["msg"] == "insufficient_coins" and out["plain"]["extra"] == {"need": 5}
     assert out["bare"]["msg"] == "error" and out["bare"]["code"] == "error" and out["bare"]["extra"] == {}
     assert all(out[k]["isErr"] for k in ("bad", "plain", "bare"))
+
+
+# ---------------------------------------------------------------- U2 r2（Amendment 7 / gate U2）：用一个极小的假 DOM 在 node 里跑构件
+_FAKE_DOM = r"""
+const fs = require('fs'), vm = require('vm');
+class N {
+  constructor(tag) { this.tagName = tag; this.children = []; this.attrs = {}; this.style = {setProperty() {}}; this._cls = new Set(); this.textContent = ''; this.hidden = false; }
+  set className(v) { this._cls = new Set(String(v).split(/\s+/).filter(Boolean)); } get className() { return [...this._cls].join(' '); }
+  get classList() { const c = this._cls; return {add: (...x) => x.forEach(y => c.add(y)), contains: x => c.has(x), remove: x => c.delete(x)}; }
+  setAttribute(k, v) { this.attrs[k] = String(v); if (k === 'class') this.className = v; } getAttribute(k) { return this.attrs[k] ?? null; } removeAttribute(k) { delete this.attrs[k]; }
+  append(...xs) { for (const x of xs) this.children.push(typeof x === 'string' ? Object.assign(new N('#text'), {textContent: x}) : x); }
+  appendChild(x) { this.append(x); return x; } addEventListener() {} replaceChildren() { this.children = []; }
+  get firstChild() { return this.children[0] || null; }
+  all() { return [this, ...this.children.flatMap(c => c.all ? c.all() : [])]; }
+  text() { return this.textContent + this.children.map(c => c.text ? c.text() : '').join(''); }
+}
+const document = {createElement: t => new N(t), createElementNS: (ns, t) => new N(t), createTextNode: t => Object.assign(new N('#text'), {textContent: t})};
+const badges = [];
+const ctx = {window: {BADGE: {el: o => { badges.push(o); return new N('span'); }}}, document, LANG: 'en', t: (k, v) => k + (v ? JSON.stringify(v) : '')};
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(process.argv[1], 'utf8'), ctx);
+const R = ctx.window.RECAP, input = JSON.parse(process.argv[2] || 'null');
+const byCls = (root, c) => root.all().filter(n => n._cls && n._cls.has(c));
+"""
+
+
+@need_node
+def test_r2_pos_icon_is_text_label():
+    out = _node(_FAKE_DOM + r"""
+const r = ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY', ''].map(p => { const e = R.posIcon(p); return [e.tagName, e.textContent, e.title || '']; });
+process.stdout.write(JSON.stringify(r));""", RECAP_JS)
+    assert [x[0] for x in out] == ["span"] * 6                                   # 不再是 SVG（Amendment 7 / gate U2 第 6 条）
+    assert [x[1] for x in out[:5]] == ["rc_pos_s_top", "rc_pos_s_jg", "rc_pos_s_mid", "rc_pos_s_bot", "rc_pos_s_sup"]
+    assert out[0][2] == "rc_pos_top" and out[5][1] == ""
+
+
+@need_node
+def test_r2_fmt_clock():
+    out = _node(_LOAD + r"""process.stdout.write(JSON.stringify([Object.keys(R.fmt), R.fmt.clock(65), R.fmt.clock(1394)]));""", RECAP_JS)
+    assert "clock" in out[0] and out[1:] == ["1:05", "23:14"]
+
+
+@need_node
+def test_r2_undiscovered_hidden_title_is_locked_without_crest():
+    """Tester M1 / Amendment 7 / gate U2 第 8 条：我没发现的隐藏称号 = locked、family null，tooltip"未发现的隐藏称号"。"""
+    out = _node(_FAKE_DOM + r"""
+ctx.HOF = {hidden: [{id: 'vampire', en: 'Night Owl', zh: '夜猫', rarity: 'gold'}]};
+vm.runInContext('var HOF = ' + JSON.stringify(ctx.HOF), ctx);
+const a = R.hiddenBadge('vampire', {me: false}), b = R.hiddenBadge('never_seen', {me: false});
+process.stdout.write(JSON.stringify({badges, la: a.lab, lb: b.lab}));""", RECAP_JS)
+    known, unknown = out["badges"]
+    assert known["state"] == "unlocked" and known["family"] == "vampire" and out["la"] == "Night Owl"
+    assert unknown["state"] == "locked" and unknown["family"] is None and not unknown.get("hidden")
+    assert out["lb"] == "rc_hidden_unknown"
+
+
+def _game(arena):
+    mk = lambda n, mvp=False, me=False: {"name": n, "pid": n, "mvp": mvp, "me": me, "k": 1, "d": 1, "a": 1, "dmg": 100,
+                                       "six": {}, "ranks": {"kda": 2, "dmg": 1, "tank": 3, "farm": 5, "cc": 9, "vision": 10}}
+    if arena:
+        teams = [{"team": 100 * (i + 1), "mine": i == 0, "win": i == 0, "players": [mk(f"p{i}a", True, i == 0), mk(f"p{i}b")]} for i in range(8)]
+        return {"mode": "CHERRY", "teams": teams}
+    return {"mode": "CLASSIC", "teams": [{"team": 100, "mine": True, "win": True, "players": [mk("a", True, True), mk("b")]},
+                                         {"team": 200, "mine": False, "win": False, "players": [mk("c", True), mk("d")]}]}
+
+
+@need_node
+@pytest.mark.parametrize("arena", [False, True])
+def test_r2_crowns(arena):
+    """Tester M5：普通对局 = 胜方金冠 + 败方银冠；斗魂竞技场只有我的小队 MVP 一顶金冠（记录没给 six.mvp_enemy）。"""
+    out = _node(_FAKE_DOM + r"""
+const sb = R.scoreboard(null, input, {});
+const crowns = sb.all().filter(n => n._cls.has('rc-crown')).map(n => n.className);
+const six = sb.all().filter(n => n._cls.has('c') && n._cls.has('r2')).length;
+process.stdout.write(JSON.stringify({crowns, six}));""", RECAP_JS, json.dumps(_game(arena)))
+    if arena:
+        assert out["crowns"] == ["rc-crown mvp"]
+    else:
+        assert sorted(out["crowns"]) == ["rc-crown lose", "rc-crown mvp"]
+
+
+def test_r2_team_tokens_and_rank_colours():
+    """Amendment 7 / gate U2 第 2 条：我方 = 格温蓝 70% 实线；六维 2–3 名不用金。"""
+    s = _src(INDEX)
+    assert "--team-us:color-mix(in srgb,var(--gwen) 70%,var(--bg))" in s
+    assert "--team-them:color-mix(in srgb,var(--danger) 70%,var(--bg))" in s
+    js = _src(RECAP_JS)
+    r2 = re.search(r"\.rc-six \.c\.r2\{([^}]*)\}", js).group(1)
+    assert "gold" not in r2 and "var(--silver)" in r2
+    assert "rc-stitch" in js and "pin" not in re.findall(r"class: '([a-z-]+)'", js)       # 折页不再用别针（别针 = 欠款）
+    for rule in re.findall(r"\{[^{}]*--team-us[^{}]*\}", js):
+        assert "dasharray" not in rule and "dashed" not in rule, rule                  # 我方只用实线

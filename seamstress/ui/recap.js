@@ -50,6 +50,7 @@ const names = {
     return o ? {name: nm(o), desc: lang() === 'zh' ? o.dzh : o.den, rarity: o.rarity || 'gold'} : null; },
   party: id => nm(((HOFv() || {}).party || []).find(x => x.id === id)),
   fame: () => '',                                         // index.html 用 fame_view 的 catalog 填（U6 之前只有回顾页用）
+  fameRarity: id => { const c = typeof FAME_CAT !== 'undefined' && FAME_CAT; return (c && c[id] && c[id].rarity) || ''; },   // 缎带的静态家族样式
 };
 
 // ---------------------------------------------------------------- 六维：归一化（= postgame.six_norm）与原值文字（= radar._value_text）
@@ -75,7 +76,7 @@ function sixValue(k, v, nv, est) {
 // ---------------------------------------------------------------- 自绘字形（12px；不用 emoji、不用 Riot 图标）
 const AXIS_GLYPH = {                                       // 记分板六维表头
   kda: 'M6 1.2 7.3 4.7 10.8 6 7.3 7.3 6 10.8 4.7 7.3 1.2 6 4.7 4.7Z',                          // 星
-  dmg: 'M2.2 9.8 10 2M2.2 9.8l.9-2.6M10 2 8.2 2.6',                                             // 针（斜）
+  dmg: 'M7.2 1.2 2.8 6.6h3l-1 4.2 4.4-5.4h-3Z',                                                // 闪电（针形只留给针头，Amendment 7 / gate U2 第 3 条）
   tank: 'M6 1.4 10 3v3.1c0 2.4-1.8 4-4 4.8C3.8 10.1 2 8.5 2 6.1V3Z',                            // 盾
   farm: 'M3 1.8h6M3 10.2h6M4.2 1.8v8.4M7.8 1.8v8.4M4.2 4.4h3.6M4.2 6h3.6M4.2 7.6h3.6',          // 线轴
   cc: 'M3 9C1.4 5.6 4.6 1.4 8 3.2c2.6 1.4 1.2 6-2 5-1.8-.6-1.4-3 .4-3',                         // 线圈
@@ -97,27 +98,76 @@ function glyph(d, solid, cls) {
   sv('path', solid ? {d, fill: 'currentColor'} : {d, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.3, 'stroke-linecap': 'round', 'stroke-linejoin': 'round'}, s);
   return s;
 }
-function crown() {                                         // MVP：12px 金线王冠（D.2；金色只给 MVP 与第 1 名）
-  const s = sv('svg', {viewBox: '0 0 12 12', width: 12, height: 12, class: 'rc-crown', role: 'img', 'aria-label': 'MVP'});
-  sv('path', {d: 'M1.6 9.6V4l2.6 2.6L6 2.2l1.8 4.4L10.4 4v5.6Z', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.3, 'stroke-linejoin': 'round'}, s);
+// 王冠（Amendment 7 / gate U2 第 3 条第 4 项）：胜方 MVP = --gold 实冠；败方最佳 = --silver 描边冠（tooltip "败方最佳"，不写 ACE）
+function crown(kind = 'mvp') {
+  const lab = tr(kind === 'mvp' ? 'rc_mvp' : 'rc_mvp_lose');
+  const s = sv('svg', {viewBox: '0 0 12 12', width: 12, height: 12, class: 'rc-crown ' + kind, role: 'img', 'aria-label': lab});
+  sv('title', {}, s).textContent = lab;
+  sv('path', {d: 'M1.6 9.6V4l2.6 2.6L6 2.2l1.8 4.4L10.4 4v5.6Z', class: 'cr'}, s);
   return s;
 }
-
-// ---------------------------------------------------------------- posIcon(pos) → SVGElement（D.5：自绘，不得用 Riot 位置图标）
-const LANES = {top: 'M3 11V3h8', mid: 'M3 11 11 3', bot: 'M3 11h8V3'};
-function posIcon(pos) {
-  const p = String(pos || '').toUpperCase();
-  const on = {TOP: 'top', MIDDLE: 'mid', MID: 'mid', BOTTOM: 'bot', BOT: 'bot', UTILITY: 'bot', SUPPORT: 'bot'}[p] || '';
-  const s = sv('svg', {viewBox: '0 0 14 14', width: 14, height: 14, class: 'rc-pos', 'aria-hidden': 'true', focusable: 'false'});
-  if (!p || !(on || p === 'JUNGLE')) return s;                                             // 无位置：空
-  s.setAttribute('role', 'img'); s.removeAttribute('aria-hidden');
-  s.setAttribute('aria-label', tr({TOP: 'rc_pos_top', JUNGLE: 'rc_pos_jg', MIDDLE: 'rc_pos_mid', MID: 'rc_pos_mid', BOTTOM: 'rc_pos_bot', BOT: 'rc_pos_bot',
-    UTILITY: 'rc_pos_sup', SUPPORT: 'rc_pos_sup'}[p]));
-  sv('rect', {x: .75, y: .75, width: 12.5, height: 12.5, rx: 3, class: 'rc-pf'}, s);
-  for (const k in LANES) sv('path', {d: LANES[k], class: k === on ? 'on' : 'off'}, s);
-  if (p === 'JUNGLE') sv('path', {d: 'M7 4.6 9.4 7 7 9.4 4.6 7Z', class: 'on fill'}, s);
-  if (p === 'UTILITY' || p === 'SUPPORT') sv('circle', {cx: 7, cy: 7, r: 1.6, class: 'on fill'}, s);   // 下路 + 小盾点
+// 针形针头（Amendment 7 / gate U2 第 3 条；分镜 gwen32.needle_head）：全应用唯一的"针头"字形。
+// 原点 = 针尾（线从针眼出来的地方），针尖朝 +x，长 11：--silver 针身、长针眼（--bg-deep）、针尖一粒 --mist。
+function needleHead(parent, x, y, s = 1, ang = 0) {
+  const g = sv('g', {class: 'rc-needle', transform: `translate(${(+x).toFixed(1)} ${(+y).toFixed(1)}) rotate(${ang}) scale(${s})`}, parent);
+  sv('path', {d: 'M1.2 -1.2 7.4 -.95 11 0 7.4 .95 1.2 1.2Q0 1.2 0 0Q0 -1.2 1.2 -1.2Z', class: 'nb'}, g);
+  sv('ellipse', {cx: 2.9, cy: 0, rx: 1.75, ry: .45, class: 'ne'}, g);
+  sv('circle', {cx: 10.1, cy: 0, r: .95, class: 'nt'}, g);
+  return g;
+}
+const moveNeedle = (g, x, y, s = 1) => g.setAttribute('transform', `translate(${(+x).toFixed(1)} ${(+y).toFixed(1)}) scale(${s})`);
+// 两根针针尖相对（G.5：名人堂单挑；14px 高）
+function duelGlyph() {
+  const s = sv('svg', {viewBox: '0 0 28 14', width: 28, height: 14, class: 'rc-duelg', 'aria-hidden': 'true', focusable: 'false'});
+  needleHead(s, 1, 10, 1.15, -18); needleHead(s, 27, 10, 1.15, 198);                           // 浅 V：针尖在中线相对，不交叉（交叉针像 X，作废）
   return s;
+}
+// 蕾丝（G.5 / Improver §2）：1px 直线头边 + 下垂的半圆扇贝（r 3，周期 8，扇贝之间留 2px），--lace；1x 不打孔，≥ 2x 才打孔
+let LACE_N = 0;
+function laceEdge(cls) {
+  const s = sv('svg', {class: 'rc-lace' + (cls ? ' ' + cls : ''), height: 6, 'aria-hidden': 'true', focusable: 'false'});
+  const id = 'rcl' + (++LACE_N);
+  const p = sv('pattern', {id, width: 8, height: 6, patternUnits: 'userSpaceOnUse'}, sv('defs', {}, s));
+  sv('path', {d: 'M1 .5A3 3 0 0 0 7 .5Z', class: 'rc-sc'}, p);
+  sv('circle', {cx: 4, cy: 1.9, r: .7, class: 'hole'}, p);
+  sv('rect', {x: 0, y: 0, width: '100%', height: 6, fill: `url(#${id})`}, s);
+  sv('rect', {x: 0, y: 0, width: '100%', height: 1, class: 'rc-hd'}, s);
+  return s;
+}
+// 蝴蝶结（G.5 R3：同一条缎带折出来；< 32px 用亮一档 --gwen / --gwen-lo；源 = 分镜 gwen32.bow）
+function bow(s = .5) {
+  const e = sv('svg', {viewBox: '-14 -10 28 25', width: Math.round(28 * s), height: Math.round(25 * s), class: 'rc-bow', 'aria-hidden': 'true', focusable: 'false'});
+  const loop = m => { const g = sv('g', {transform: `scale(${m},1)`}, e);
+    sv('path', {d: 'M0 0C-3 -7 -11 -9 -13 -4C-14.5 0 -10 4 0 0Z', class: 'f'}, g);
+    sv('path', {d: 'M0 0C-4 -3 -8 -3.6 -10.5 -2.2C-8 .2 -4 1 0 0Z', class: 'b'}, g); };
+  sv('path', {d: 'M-1.2 1.5-6 13-4.2 11.4-3.4 14.2 1 2.4Z', class: 'f'}, e);
+  sv('path', {d: 'M1.2 1.5 5.4 12.6 3.4 11.2 2.2 13.8-.6 2.4Z', class: 'b o'}, e);
+  loop(1); loop(-1);
+  sv('rect', {x: -2.6, y: -3, width: 5.2, height: 5.6, rx: 1.8, class: 'f'}, e);
+  return e;
+}
+// 称号缎带（G.5；Amendment 7 / gate U2 第 3 条第 6 项）：阳面 --gwen-lo，折回的阴面 --bow，燕尾剪口，--silver-lo 描边，
+// 靠里一道 --mist 60% 缝线（页脚 22px 版；表格里 16px 版不缝，1x 下会压字）；我的那条左端打蝴蝶结；静态家族样式（金档金描边、棱彩档静止薄膜）。回顾页不播启动特效。
+function ribbon(text, o = {}) {
+  const e = h(o.button ? 'button' : 'span', 'rc-rib' + (o.small ? ' sm' : '') + (o.mine ? ' mine' : '') + (o.rarity ? ' r-' + o.rarity : ''));
+  if (o.button) e.type = 'button';
+  if (o.mine) e.append(bow(o.small ? .64 : .76));
+  e.append(h('span', 'f', text));
+  e.title = text;
+  return e;
+}
+
+// ---------------------------------------------------------------- posIcon(pos) → Element（Amendment 7 / gate U2 第 6 条：11px 文字标签，不再是 SVG）
+const POS_KEY = {TOP: 'top', JUNGLE: 'jg', MIDDLE: 'mid', MID: 'mid', BOTTOM: 'bot', BOT: 'bot', UTILITY: 'sup', SUPPORT: 'sup'};
+const POS_SHORT = {top: 'rc_pos_s_top', jg: 'rc_pos_s_jg', mid: 'rc_pos_s_mid', bot: 'rc_pos_s_bot', sup: 'rc_pos_s_sup'};   // 键名写全，i18n 测试才扫得到
+const POS_LONG = {top: 'rc_pos_top', jg: 'rc_pos_jg', mid: 'rc_pos_mid', bot: 'rc_pos_bot', sup: 'rc_pos_sup'};
+function posIcon(pos) {
+  const k = POS_KEY[String(pos || '').toUpperCase()];
+  const e = h('span', 'rc-pos');
+  if (!k) { e.setAttribute('aria-hidden', 'true'); return e; }                             // 无位置：空
+  e.textContent = tr(POS_SHORT[k]);
+  e.title = tr(POS_LONG[k]); e.setAttribute('aria-label', e.title);
+  return e;
 }
 
 // ---------------------------------------------------------------- sixCells(el, ranks, {size, n, nv})
@@ -127,7 +177,7 @@ function sixCells(el, ranks, o = {}) {
   box.setAttribute('role', 'list');
   for (const k of SIX) {
     const r = +((ranks || {})[k]) || 0;
-    const tier = !r ? 'na' : r === 1 ? 'r1' : r <= 3 ? 'r2' : r <= Math.max(3, n - 3) ? 'r4' : 'r8';   // 1 金底；2–3 金 35%；中段布面；末 3 名 --off 40%
+    const tier = !r ? 'na' : r === 1 ? 'r1' : r <= 3 ? 'r2' : r <= Math.max(3, n - 3) ? 'r4' : 'r8';   // 1 金底；2–3 --silver 1px 描边无底色；中段布面；末 3 名 --off 40%
     const c = h('span', 'c ' + tier, r ? String(r) : '–');
     c.setAttribute('role', 'listitem');
     c.title = tr('rc_rank', {axis: axisName(k, o.nv), r: r || '–', n});
@@ -244,9 +294,12 @@ function resultBar(el, game, o = {}) {
 }
 
 // ---------------------------------------------------------------- teamCompare(el, game, {rows})
-const CMP_ROWS = ['kills', 'gold', 'dmg', 'towers', 'drakes', 'barons', 'heralds'];
+// Amendment 7 / gate U2 第 3 条第 2 项：每项一根拔河条（我方 --team-us 从左、敌方 --team-them 从右，在 a / (a + b) 处对接，
+// 接口留 1px --bg-deep 缝口；a + b = 0 只画 --line 轨道）。只有击杀 / 经济 / 伤害画条；推塔 / 小龙 / 大龙 / 先锋合成一行小字。
+const CMP_ROWS = ['kills', 'gold', 'dmg'];
+const OBJ_ROWS = ['towers', 'drakes', 'barons', 'heralds'];
 const CMP_KEY = {kills: 'rc_cmp_kills', gold: 'rc_cmp_gold', dmg: 'rc_cmp_dmg', towers: 'rc_cmp_towers', drakes: 'rc_cmp_drakes', barons: 'rc_cmp_barons', heralds: 'rc_cmp_heralds'};
-function compareRows(game, rows = CMP_ROWS) {
+function compareRows(game, rows = CMP_ROWS.concat(OBJ_ROWS)) {
   const T = game.teams || []; if (T.length !== 2) return [];
   const [a, b] = T, oa = (game.obj || {})[a.team], ob = (game.obj || {})[b.team];
   const dmg = t => (t.players || []).reduce((s, p) => s + (+p.dmg || 0), 0);
@@ -255,26 +308,45 @@ function compareRows(game, rows = CMP_ROWS) {
     gold: a.gold != null && b.gold != null ? [a.gold, b.gold] : null,
     dmg: [dmg(a), dmg(b)],
   };
-  for (const k of ['towers', 'drakes', 'barons', 'heralds']) v[k] = oa && ob && oa[k] != null && ob[k] != null ? [oa[k], ob[k]] : null;   // 旧记录缺数据的行不显示
+  for (const k of OBJ_ROWS) v[k] = oa && ob && oa[k] != null && ob[k] != null ? [oa[k], ob[k]] : null;   // 旧记录缺数据的项不显示
   return rows.filter(k => v[k]).map(k => ({k, us: +v[k][0] || 0, them: +v[k][1] || 0}));
 }
 function teamCompare(el, game, o = {}) {
-  const rows = compareRows(game, o.rows);
+  const want = o.rows || CMP_ROWS.concat(OBJ_ROWS);
+  const all = compareRows(game, want);
+  const rows = all.filter(r => CMP_ROWS.includes(r.k)), objs = all.filter(r => OBJ_ROWS.includes(r.k));
+  if (!all.length) return null;
   const box = h('div', 'rc-cmp');
   box.setAttribute('role', 'table'); box.setAttribute('aria-label', tr('rc_cmp_title'));
   for (const r of rows) {
-    const mx = Math.max(r.us, r.them, 1), f = r.k === 'kills' || r.k === 'towers' || r.k === 'drakes' || r.k === 'barons' || r.k === 'heralds' ? String : fmt.big;
+    const f = r.k === 'kills' ? String : fmt.big, tot = r.us + r.them;
     const row = h('div', 'cr'); row.setAttribute('role', 'row');
-    const vu = h('span', 'v us' + (r.us > r.them ? ' lead' : ''), f(r.us)), vt = h('span', 'v them' + (r.them > r.us ? ' lead' : ''), f(r.them));
-    const bu = h('span', 'b us'), bt = h('span', 'b them'), iu = h('i'), it = h('i');
-    iu.style.width = (r.us / mx * 100).toFixed(1) + '%'; it.style.width = (r.them / mx * 100).toFixed(1) + '%';
-    bu.append(iu); bt.append(it);
     const lab = h('span', 'l', tr(CMP_KEY[r.k]));
-    [vu, bu, lab, bt, vt].forEach(c => c.setAttribute('role', 'cell'));
-    row.append(vu, bu, lab, bt, vt); box.append(row);
+    const vu = h('span', 'v us' + (r.us > r.them ? ' lead' : ''), f(r.us)), vt = h('span', 'v them' + (r.them > r.us ? ' lead' : ''), f(r.them));
+    const tw = h('span', 'tw' + (tot ? '' : ' empty'));
+    if (tot) {
+      const p = r.us / tot * 100;
+      const iu = h('i', 'u'), it = h('i', 't');
+      iu.style.width = `calc(${p.toFixed(2)}% - .5px)`; it.style.width = `calc(${(100 - p).toFixed(2)}% - .5px)`;
+      tw.append(iu, it);
+      tw.title = `${tr('rc_us')} ${(p).toFixed(0)}% · ${tr('rc_them')} ${(100 - p).toFixed(0)}%`;
+    }
+    tw.append(h('b', 'mid'));                                                                 // 50% 处一道粉笔刻度
+    [lab, vu, tw, vt].forEach(c => c.setAttribute('role', 'cell'));
+    row.append(lab, vu, tw, vt); box.append(row);
   }
-  if (el && rows.length) el.append(box);
-  return rows.length ? box : null;
+  if (objs.length) {
+    const ln = h('div', 'obj'); ln.setAttribute('role', 'row');
+    const c = h('span', null); c.setAttribute('role', 'cell');
+    objs.forEach((r, i) => {
+      if (i) c.append(h('i', 'rc-dot', '·'));
+      const it = h('span', 'o'); it.append(h('span', 'k', tr(CMP_KEY[r.k])), h('b', r.us > r.them ? 'lead' : '', String(r.us)), h('span', 'dash', '–'), h('b', r.them > r.us ? 'lead' : '', String(r.them)));
+      c.append(it);
+    });
+    ln.append(c); box.append(ln);
+  }
+  if (el) el.append(box);
+  return box;
 }
 
 // ---------------------------------------------------------------- trend(el, game) → {svg, draw, finish}
@@ -289,19 +361,54 @@ function trendModel(game) {
   }
   return {steps, len, hi, lo, hiT, loT, end: d, us, events: (game.events || []).filter(e => EV_GLYPH[e[1]])};
 }
+// 纵轴：只覆盖真正到过的范围（Tester L8：全程未落后时下半区不留空），至少 3 格
+function trendDomain(m) {
+  let hi = Math.max(0, m.hi), lo = Math.min(0, m.lo);
+  if (hi - lo < 3) { if (m.end < 0 || (hi === 0 && lo < 0)) lo = hi - 3; else hi = lo + 3; }
+  return [lo, hi];
+}
+function stepPath(m, x, y) {
+  let d = `M${x(0).toFixed(1)} ${y(0).toFixed(1)}`;
+  for (let i = 1; i < m.steps.length; i++) d += `H${x(m.steps[i][0]).toFixed(1)}V${y(m.steps[i][1]).toFixed(1)}`;
+  return d + `H${x(m.len).toFixed(1)}`;
+}
+// 0 线以上 --team-us、以下 --team-them（Amendment 7 / gate U2 第 3 条第 3 项）：同一条路径画两次，分别裁在 0 线上下
+function twoTone(svg, defs, uid, d, area, Wd, y0, H, cls) {
+  // 0 线上的那一段（持平）算我方色：上半裁到 y0 + 1，下半从 y0 + 1 开始
+  sv('rect', {x: -20, y: -20, width: Wd + 40, height: y0 + 21}, sv('clipPath', {id: uid + 'a'}, defs));
+  sv('rect', {x: -20, y: y0 + 1, width: Wd + 40, height: H + 20}, sv('clipPath', {id: uid + 'b'}, defs));
+  const fill = sv('g', {class: 'fill'}, svg);
+  if (area) { sv('path', {d: area, class: 'rc-fu', 'clip-path': `url(#${uid}a)`}, fill); sv('path', {d: area, class: 'rc-ft', 'clip-path': `url(#${uid}b)`}, fill); }
+  const lu = sv('path', {d, class: cls + ' us', 'clip-path': `url(#${uid}a)`}, svg);
+  const lt = sv('path', {d, class: cls + ' them', 'clip-path': `url(#${uid}b)`}, svg);
+  return {fill, lines: [lu, lt]};
+}
+let UID = 0;
+// 折页头里常驻的迷你走势（Amendment 7 / gate U2 第 3 条第 3 项；签名 ② 在默认态可见）：≤ 120×16 静态折线，终点停针
+function miniTrend(game) {
+  const m = trendModel(game); if (!m) return null;
+  const Wd = 120, Hh = 16, PAD = 1, NW = 12;
+  const [lo, hi] = trendDomain(m);
+  const x = t => PAD + (Wd - PAD) * Math.min(1, t / m.len), y = d => PAD + (hi - d) / (hi - lo) * (Hh - 2 * PAD);
+  const svg = sv('svg', {viewBox: `0 0 ${Wd + NW} ${Hh}`, width: Wd + NW, height: Hh, class: 'rc-mini', 'aria-hidden': 'true', focusable: 'false'});
+  const uid = 'rcm' + (++UID), defs = sv('defs', {}, svg), y0 = y(0);
+  sv('line', {x1: PAD, x2: Wd, y1: y0, y2: y0, class: 'zero'}, svg);
+  const d = stepPath(m, x, y);
+  twoTone(svg, defs, uid, d, d + `V${y0.toFixed(1)}H${x(0).toFixed(1)}Z`, Wd + NW, y0, Hh, 'ln');
+  needleHead(svg, x(m.len), y(m.end), .95);
+  return svg;
+}
 function trend(el, game) {
   const m = trendModel(game); if (!m) return null;
   const wrap = h('div', 'rc-trend');
   const Wd = Math.max(320, Math.round((el && el.clientWidth) || 800));
-  const PL = 32, PR = 12, PT = 8, PH = 100, LANE = 14, XL = 16, Hh = PT + PH + 4 + LANE + XL;
+  const PL = 32, PR = 16, PT = 8, PH = 100, LANE = 14, XL = 16, Hh = PT + PH + 4 + LANE + XL;
   const x = t => PL + (Wd - PL - PR) * Math.min(1, t / m.len);
-  const span = Math.max(3, m.hi, -m.lo), y0 = PT + PH / 2, y = d => y0 - d / span * (PH / 2);
+  const [lo, hi] = trendDomain(m), y = d => PT + (hi - d) / (hi - lo) * PH, y0 = y(0);
   const svg = sv('svg', {viewBox: `0 0 ${Wd} ${Hh}`, width: '100%', height: Hh, class: 'rc-tsvg', role: 'img'});
   svg.setAttribute('aria-label', tr('rc_trend_aria', {a: '+' + m.hi, at: fmt.clock(m.hiT), b: m.lo < 0 ? '−' + (-m.lo) : '0', bt: fmt.clock(m.loT)}));
-  const uid = 'rct' + Math.random().toString(36).slice(2, 8);
+  const uid = 'rct' + (++UID);
   const defs = sv('defs', {}, svg);
-  sv('rect', {x: 0, y: 0, width: Wd, height: y0}, sv('clipPath', {id: uid + 'a'}, defs));
-  sv('rect', {x: 0, y: y0, width: Wd, height: PH}, sv('clipPath', {id: uid + 'b'}, defs));
   // 刻度：每 5 分钟一条粉笔竖线 + 分钟数；0 线
   const grid = sv('g', {class: 'grid'}, svg);
   for (let mm = 5; mm * 60 < m.len; mm += 5) {
@@ -309,20 +416,13 @@ function trend(el, game) {
     sv('text', {x: x(mm * 60), y: Hh - 3, 'text-anchor': 'middle', class: 'tl'}, grid).textContent = String(mm);
   }
   sv('line', {x1: PL, x2: Wd - PR, y1: y0, y2: y0, class: 'zero'}, grid);
-  sv('text', {x: PL - 6, y: y(span) + 4, 'text-anchor': 'end', class: 'tl'}, grid).textContent = '+' + span;
-  sv('text', {x: PL - 6, y: y0 + 4, 'text-anchor': 'end', class: 'tl'}, grid).textContent = '0';
-  sv('text', {x: PL - 6, y: y(-span) + 4, 'text-anchor': 'end', class: 'tl'}, grid).textContent = '−' + span;
-  // 阶梯折线 + 上下两色填充（我方 18% / 敌方 18%）
-  let d = `M${x(0).toFixed(1)} ${y(0).toFixed(1)}`;
-  for (let i = 1; i < m.steps.length; i++) d += `H${x(m.steps[i][0]).toFixed(1)}V${y(m.steps[i][1]).toFixed(1)}`;
-  d += `H${x(m.len).toFixed(1)}`;
-  const area = d + `V${y0}H${x(0).toFixed(1)}Z`;
-  const fill = sv('g', {class: 'fill'}, svg);
-  sv('path', {d: area, class: 'rc-fu', 'clip-path': `url(#${uid}a)`}, fill);
-  sv('path', {d: area, class: 'rc-ft', 'clip-path': `url(#${uid}b)`}, fill);
-  const line = sv('path', {d, class: 'ln'}, svg);
+  const yl = (v, txt) => { sv('text', {x: PL - 6, y: y(v) + 4, 'text-anchor': 'end', class: 'tl'}, grid).textContent = txt; };
+  yl(0, '0'); if (hi > 0) yl(hi, '+' + hi); if (lo < 0) yl(lo, '−' + (-lo));
+  // 阶梯折线（0 线以上 --team-us / 以下 --team-them，实线）+ 填充 10%
+  const d = stepPath(m, x, y);
+  const {fill, lines} = twoTone(svg, defs, uid, d, d + `V${y0.toFixed(1)}H${x(0).toFixed(1)}Z`, Wd, y0, Hh, 'ln');
   const endX = x(m.len), endY = y(m.end);
-  const head = sv('circle', {cx: endX.toFixed(1), cy: endY.toFixed(1), r: 3, class: 'head'}, svg);   // 签名 ②：终点停着的针头
+  const head = needleHead(svg, endX, endY, 1.1);                                              // 签名 ②：终点停着的针（针尾接线）
   // 事件道
   const lane = sv('g', {class: 'lane'}, svg);
   const ly = PT + PH + 4;
@@ -336,24 +436,24 @@ function trend(el, game) {
   }
   wrap.append(svg);
   if (el) el.append(wrap);
-  // 走线：针头领路（dashoffset），终点留下针头；填充随后淡入。接共享时钟 MO.run（__moAdv 可逐帧推进），可打断（finish 直接跳终态）
-  let done = true;
-  const finish = () => { if (done) return; done = true; line.style.strokeDasharray = line.style.strokeDashoffset = ''; fill.style.opacity = '';
-    head.setAttribute('cx', endX.toFixed(1)); head.setAttribute('cy', endY.toFixed(1)); if (resolve) { resolve(); resolve = null; } };
-  let resolve = null;
+  // 走线：针领路（dashoffset），终点留下针；填充随后淡入。接共享时钟 MO.run（__moAdv 可逐帧推进），可打断（finish 直接跳终态）
+  // Tester L9：--ease-out（起步就走），不再用 --ease-sew（前 160ms 针几乎不动，读成延迟）
+  let done = true, resolve = null;
+  const finish = () => { if (done) return; done = true; lines.forEach(l => { l.style.strokeDasharray = l.style.strokeDashoffset = ''; }); fill.style.opacity = '';
+    moveNeedle(head, endX, endY, 1.1); if (resolve) { resolve(); resolve = null; } };
   const draw = (delay = 0) => new Promise(res => {
     if (lvl() !== 'full' || !(W.MO && W.MO.run && W.MO.now)) return res();
-    const L = line.getTotalLength(); if (!L) return res();
+    const L = lines[0].getTotalLength(); if (!L) return res();
     resolve = res;
-    const dur = D('seam'), fd = D('fold'), t0 = W.MO.now() + delay, ease = W.MO.E.sew, eo = W.MO.E.out;
+    const dur = D('seam'), fd = D('fold'), t0 = W.MO.now() + delay, ease = W.MO.E.out, eo = W.MO.E.out;
     done = false;
-    line.style.strokeDasharray = `${L} ${L}`; line.style.strokeDashoffset = L; fill.style.opacity = 0;
-    const p0 = line.getPointAtLength(0); head.setAttribute('cx', p0.x.toFixed(1)); head.setAttribute('cy', p0.y.toFixed(1));
+    lines.forEach(l => { l.style.strokeDasharray = `${L} ${L}`; l.style.strokeDashoffset = L; }); fill.style.opacity = 0;
+    const p0 = lines[0].getPointAtLength(0); moveNeedle(head, p0.x, p0.y, 1.1);
     W.MO.run(vt => {
       if (done) return false;
       const k = Math.max(0, Math.min(1, (vt - t0) / dur)), e = ease(k);
-      line.style.strokeDashoffset = L * (1 - e);
-      const p = line.getPointAtLength(L * e); head.setAttribute('cx', p.x.toFixed(1)); head.setAttribute('cy', p.y.toFixed(1));
+      lines.forEach(l => { l.style.strokeDashoffset = L * (1 - e); });
+      const p = lines[0].getPointAtLength(L * e); moveNeedle(head, p.x, p.y, 1.1);
       if (k >= 1) {
         const kf = Math.min(1, (vt - t0 - dur) / fd); fill.style.opacity = eo(Math.max(0, kf));
         if (kf >= 1) { finish(); return false; }
@@ -393,19 +493,30 @@ function avatar(p) {
   if (p.level) { const lv = h('span', 'lv', String(p.level)); lv.title = tr('rc_level', {n: p.level}); a.append(lv); }
   return a;
 }
+// 隐藏称号的徽章。我还没发现的（names.hidden(id) == null）= "未拥有"粉笔裁片：state 'locked'、family null，
+// 任何尺寸都不画纹章，tooltip 写"未发现的隐藏称号"（Tester M1 / Amendment 7 / gate U2 第 8 条：恢复旧版的锁态，防剧透）
+function hiddenBadge(id, p, size = 20) {
+  const info = names.hidden(id);
+  const lab = info ? info.name : tr('rc_hidden_unknown');
+  const o = info ? {rarity: info.rarity || 'gold', state: 'unlocked', hidden: true, family: id}
+    : {rarity: 'gold', state: 'locked', hidden: false, family: null};
+  let b;
+  if (W.BADGE && W.BADGE.el) b = W.BADGE.el({...o, cat: 'a_special', size, owner: p.me ? 'me' : 'other'});
+  else b = h('span', 'bdg-fallback');
+  b.title = lab; b.setAttribute('aria-label', lab);
+  b.classList.add(info ? 'rc-hid-known' : 'rc-hid-unknown');
+  return {el: b, info, lab};
+}
 function hiddenBadges(p, max = 3) {
   const box = h('span', 'hids');
   const ids = p.hidden || [];
-  ids.slice(0, max).forEach(id => {
-    const info = names.hidden(id);
-    const lab = info ? info.name : tr('rc_hidden_one');
-    let b;
-    if (W.BADGE && W.BADGE.el) b = W.BADGE.el({rarity: (info && info.rarity) || 'gold', state: 'unlocked', hidden: true, family: id, cat: 'a_special', size: 20, owner: p.me ? 'me' : 'other'});
-    else b = h('span', 'bdg-fallback');
-    b.title = lab; b.setAttribute('aria-label', lab);
-    box.append(b);
-  });
-  if (ids.length > max) box.append(h('span', 'more', tr('rc_more', {n: ids.length - max})));
+  ids.slice(0, max).forEach(id => box.append(hiddenBadge(id, p).el));
+  if (ids.length > max) {
+    const rest = ids.slice(max).map(id => { const i = names.hidden(id); return i ? i.name : tr('rc_hidden_unknown'); });
+    const more = h('span', 'more', tr('rc_more', {n: ids.length - max}));
+    more.title = rest.join(' · '); more.setAttribute('aria-label', more.title);           // Tester L7：+N 列出剩下的称号
+    box.append(more);
+  }
   return box;
 }
 function cell(cls, text) { const c = h('span', 'cl ' + cls, text); c.setAttribute('role', 'cell'); return c; }
@@ -460,9 +571,9 @@ function expandPanel(p, game, ctx) {
     const hs = h('div', 'hl');
     hs.append(h('span', 'k', tr('rc_x_hidden')));
     p.hidden.forEach(id => {
-      const info = names.hidden(id); const row = h('div', 'hrow');
-      if (W.BADGE && W.BADGE.el) row.append(W.BADGE.el({rarity: (info && info.rarity) || 'gold', state: 'unlocked', hidden: true, family: id, cat: 'a_special', size: 20, owner: p.me ? 'me' : 'other'}));
-      const tx = h('span', 'tx'); tx.append(h('b', null, info ? info.name : tr('rc_hidden_one')));
+      const row = h('div', 'hrow'), hb = hiddenBadge(id, p), info = hb.info;
+      row.append(hb.el);
+      const tx = h('span', 'tx'); tx.append(h('b', null, hb.lab));
       if (info && info.desc) tx.append(h('small', null, info.desc));
       row.append(tx); hs.append(row);
     });
@@ -472,6 +583,10 @@ function expandPanel(p, game, ctx) {
 }
 function scoreboard(el, game, o = {}) {
   const hs = hlSet(o.highlight), nv = noVision(game), all = players(game), arena = isArena(game);
+  // 王冠（Tester M5 / Amendment 7 / gate U2 第 3 条第 4 项）：胜方 MVP 金冠、败方最佳银冠；斗魂竞技场只给我的小队 MVP（金）
+  // 和 six.mvp_enemy（银，记录给了才有），全场最多两顶
+  const mvpEnemy = arena && game.six && +game.six.mvp_enemy >= 0 ? all[+game.six.mvp_enemy] : null;
+  const crownOf = (p, tm) => !p.mvp && p !== mvpEnemy ? null : arena ? (tm.mine && p.mvp ? 'mvp' : p === mvpEnemy ? 'lose' : null) : tm.win ? 'mvp' : 'lose';
   const ctx = {top: sixTop(all), n: all.length || 10};
   const hasCol = {kp: all.some(p => p.kp != null), vis: all.some(p => (nv ? p.dead : p.vision) != null)};   // 旧记录：整列都没有数据就不显示
   const cols = (o.cols || COLS).filter(c => COLS.includes(c) && hasCol[c] !== false);
@@ -484,8 +599,11 @@ function scoreboard(el, game, o = {}) {
   for (const c of cols) {
     const hc = h('span', 'cl c-' + c); hc.setAttribute('role', 'columnheader');
     if (c === 'six') {
-      const six = h('span', 'six-h');
-      SIX.forEach(k => { const key = k === 'vision' && nv ? 'survive' : k; const g = glyph(AXIS_GLYPH[key]); const w = h('span', 'gh'); w.title = axisName(k, nv); w.setAttribute('aria-label', w.title); w.append(g); six.append(w); });
+      // Tester M3：字形上方一行 11px"六维名次 / RANKS"，整块 tooltip = 图例（六个轴名 + "1 = 全场第一"）
+      const six = h('span', 'six-h'), gl = h('span', 'rc-gls');
+      six.append(h('span', 'cap', tr('rc_six_cap')), gl);
+      SIX.forEach(k => { const key = k === 'vision' && nv ? 'survive' : k; const g = glyph(AXIS_GLYPH[key]); const w = h('span', 'gh'); w.title = axisName(k, nv); w.setAttribute('aria-label', w.title); w.append(g); gl.append(w); });
+      six.title = tr('rc_six_legend', {axes: SIX.map(k => axisName(k, nv)).join(' · '), n: ctx.n});
       hc.append(six);
     } else if (c !== 'pos' && c !== 'champ') hc.textContent = tr(c === 'vis' && nv ? 'rc_c_alive' : COL_KEY[c]);
     else hc.setAttribute('aria-label', tr(COL_KEY[c]));
@@ -513,11 +631,13 @@ function scoreboard(el, game, o = {}) {
           const top = h('span', 'nm'); const nb = h('b', 'name', p.name || '?'); nb.title = p.name || '';
           top.append(nb);
           if (p.me) top.append(h('span', 'you', tr('rc_you')));
-          if (p.mvp) top.append(crown());
+          const ck = crownOf(p, tm); if (ck) top.append(crown(ck));
           if (p.party && !p.me) top.append(h('span', 'party', tr('rc_party')));
+          if (isHl(p, hs)) { const hb = h('span', 'holder', tr('rc_holder')); top.append(hb); }   // Tester L2：说明为什么高亮
           const sub = h('span', 'sub');
           const tn = names.title(p.title);
-          sub.append(h('span', 'ch', [p.champion, tn].filter(Boolean).join(' · ')));
+          sub.append(h('span', 'ch', p.champion || ''));
+          if (tn) sub.append(ribbon(tn, {small: true, mine: !!p.me}));                             // 称号 = 缎带（G.5），我的打蝴蝶结
           if ((p.hidden || []).length) sub.append(hiddenBadges(p));
           x.append(top, sub); r.append(x);
         } else if (c === 'kda') {
@@ -528,11 +648,12 @@ function scoreboard(el, game, o = {}) {
         else if (c === 'dmg') {
           const x = cell('c-dmg num');
           const share = p.share != null ? p.share : (tm.players || []).reduce((s, q) => s + (+q.dmg || 0), 0) ? (+p.dmg || 0) / (tm.players || []).reduce((s, q) => s + (+q.dmg || 0), 0) : 0;
-          const bar = h('span', 'db'); const i = h('i'); i.style.width = ((+p.dmg || 0) / topDmg * 100).toFixed(1) + '%'; bar.append(i);
-          if (p.me) {                                                                             // 签名 ①："我"那一行的对比条 --gwen 平针描边
-            const s = sv('svg', {class: 'rc-stitch', viewBox: '0 0 70 12', width: 70, height: 12, 'aria-hidden': 'true'}, bar);
-            sv('rect', {x: .75, y: .75, width: 68.5, height: 10.5}, s);
-          }
+          const bar = h('span', 'db'), wv = ((+p.dmg || 0) / topDmg * 100).toFixed(1) + '%';
+          if (p.me) {                                                                             // 签名 ①："我"那一行的伤害条本身就是 --gwen 平针（--line 轨道上）
+            const s = sv('svg', {class: 'rc-stitch', width: '100%', height: 6, 'aria-hidden': 'true', focusable: 'false'}, bar);
+            sv('line', {x1: 0, x2: wv, y1: 3, y2: 3}, s);
+            bar.classList.add('me');
+          } else { const i = h('i'); i.style.width = wv; bar.append(i); }
           x.append(h('span', 'v', fmt.big(p.dmg)), bar, h('small', null, fmt.pct(share)));
           r.append(x);
         } else if (c === 'taken') r.append(cell('c-taken num', fmt.big(p.taken)));
@@ -559,6 +680,7 @@ function scoreboard(el, game, o = {}) {
         if (on) {
           if (!x.firstChild) { const c = h('div', 'cl'); c.setAttribute('role', 'cell'); c.append(expandPanel(p, game, ctx)); x.append(c); }
           fadeIn(x.firstChild);                                                                 // 直接占位 + 内容 opacity（不做高度动画）
+          if (x.scrollIntoView) x.scrollIntoView({block: 'nearest', behavior: lvl() === 'full' ? 'smooth' : 'auto'});   // Tester L1
           open = {r, close: () => { r.setAttribute('aria-expanded', 'false'); x.hidden = true; }};
         } else if (open && open.r === r) open = null;
       };
@@ -574,34 +696,43 @@ function scoreboard(el, game, o = {}) {
 
 // ---------------------------------------------------------------- 页脚：组队称号 · 名人堂称号与单挑 · SS币结算（D.2 第 6 项）
 const MKT = {dmg: 'bet_mkt_dmg', tank: 'bet_mkt_tank', both: 'bet_mkt_both'};
+const listSep = () => (lang() === 'zh' || lang() === 'ja' ? '、' : ', ');                 // Tester L4：en 不用中文顿号
+// SS币金额：14px 四孔币（C.7：< 20px 只画四孔）+ 带符号的数
+function coinAmt(n, cls) {
+  const s = h('span', 'amt num ' + (cls || (n > 0 ? 'pos' : n < 0 ? 'neg' : 'zero')));
+  if (W.COIN && W.COIN.el) s.append(W.COIN.el(14));
+  s.append(h('span', null, signed(n)));
+  return s;
+}
 function footer(game) {
-  const byPid = {}; players(game).forEach(p => { if (p.pid) byPid[p.pid] = p.name; });
+  const byPid = {}, mine = new Set(); players(game).forEach(p => { if (p.pid) { byPid[p.pid] = p.name; if (p.me) mine.add(p.pid); } });
   const pn = pid => byPid[pid] || '';
   const parts = [], sum = [];
   const pt = (game.party_titles || []).map(id => [id, names.party(id)]).filter(x => x[1]);
   if (pt.length) {
     const d = h('div', 'rc-fs'); d.append(h('span', 'k', tr('rc_party_titles')));
     const v = h('span', 'v');
-    pt.forEach(([id, n], i) => {
-      if (i) v.append(h('i', 'rc-dot', '·'));
-      if (typeof RECAP.onTitle === 'function') { const b = h('button', 'lnk', n); b.type = 'button'; b.onclick = () => RECAP.onTitle(id); v.append(b); }
-      else v.append(h('span', null, n));
+    pt.forEach(([id, n]) => {                                                                // 组队称号属于整队（含我）→ 缎带 + 蝴蝶结
+      if (typeof RECAP.onTitle === 'function') { const b = ribbon(n, {mine: true, button: true}); b.onclick = () => RECAP.onTitle(id); v.append(b); }
+      else v.append(ribbon(n, {mine: true}));
     });
     d.append(v); parts.push(d); sum.push(tr('rc_sum_party', {n: pt.length}));
   }
-  const fame = Object.entries(game.fame || {}).map(([pid, id]) => [pn(pid), names.fame(id)]).filter(x => x[0] && x[1]);
+  const fame = Object.entries(game.fame || {}).map(([pid, id]) => [pid, id, names.fame(id)]).filter(x => pn(x[0]) && x[2]);
   const duels = (game.duels || []).filter(x => x && names.fame(x.title));
   if (fame.length || duels.length) {
     const d = h('div', 'rc-fs'); d.append(h('span', 'k', tr('rc_fame')));
     const v = h('div', 'v col');
-    fame.forEach(([who, tn]) => { const l = h('div', 'ln'); l.append(h('b', 'name', who), h('span', null, tr('rc_fame_line', {title: tn}))); v.append(l); });
+    const rib = (id, mineP) => ribbon(names.fame(id), {mine: mineP, rarity: names.fameRarity(id)});
+    fame.forEach(([pid, id]) => { const l = h('div', 'ln'); l.append(h('b', 'name', pn(pid)), rib(id, mine.has(pid))); v.append(l); });
     duels.forEach(du => {
-      const l = h('div', 'ln'); const tn = names.fame(du.title);
-      if (du.void) { l.append(h('span', null, tr('rc_duel_void', {title: tn}))); v.append(l); return; }
+      const l = h('div', 'ln duel'); l.append(duelGlyph(), h('span', 'muted', tr('rc_duel_word')));
+      const inDuel = Object.keys(du.scores || {}).some(k => mine.has(k));
+      if (du.void) { l.append(rib(du.title, inDuel), h('span', 'muted', tr('rc_duel_void2'))); v.append(l); return; }
       const loser = Object.keys(du.scores || {}).find(k => k !== du.winner);
       const wl = (du.lines || []).find(x => x.pid === du.winner);
-      l.append(h('span', null, tr('rc_duel', {title: tn})), h('b', 'name', pn(du.winner)), h('span', null, tr('rc_duel_beat')), h('b', 'name', pn(loser)));
-      if (wl) l.append(h('span', 'num ' + (wl.delta >= 0 ? 'pos' : 'neg'), signed(wl.delta)), h('small', null, tr('rc_fee', {n: wl.fee || 0})));
+      l.append(rib(du.title, inDuel), h('b', 'name', pn(du.winner)), h('span', 'muted', tr('rc_duel_beat')), h('b', 'name', pn(loser)));
+      if (wl) l.append(coinAmt(wl.delta, wl.delta >= 0 ? 'pos' : 'neg'), h('small', null, tr('rc_fee', {n: wl.fee || 0})));
       v.append(l);
     });
     d.append(v); parts.push(d); sum.push(tr('rc_sum_fame', {n: fame.length + duels.length}));
@@ -612,9 +743,9 @@ function footer(game) {
     const tb = h('div', 'v bets'); tb.setAttribute('role', 'table');
     mk.forEach(m => {
       const row = h('div', 'br'); row.setAttribute('role', 'row');
-      const res = m.void ? tr('rc_bet_void') : m.refund ? tr('rc_bet_refund') : (m.winners || []).length ? tr('rc_bet_won', {w: m.winners.map(pn).filter(Boolean).join('、')}) : tr('rc_bet_nowin');
+      const res = m.void ? tr('rc_bet_void') : m.refund ? tr('rc_bet_refund') : (m.winners || []).length ? tr('rc_bet_won', {w: m.winners.map(pn).filter(Boolean).join(listSep())}) : tr('rc_bet_nowin');
       const c1 = h('span', 'mk', tr(MKT[m.id] || 'rc_bets')), c2 = h('span', 'res', res), c3 = h('span', 'rc-who');
-      (m.lines || []).forEach(x => { const s = h('span', 'p'); s.append(h('b', 'name', x.name || pn(x.pid)), h('span', 'num ' + (x.delta > 0 ? 'pos' : x.delta < 0 ? 'neg' : 'zero'), signed(x.delta))); c3.append(s); });
+      (m.lines || []).forEach(x => { const s = h('span', 'p'); s.append(h('b', 'name', x.name || pn(x.pid)), coinAmt(x.delta)); c3.append(s); });
       [c1, c2, c3].forEach(c => c.setAttribute('role', 'cell'));
       row.append(c1, c2, c3); tb.append(row);
     });
@@ -625,17 +756,23 @@ function footer(game) {
 
 // ---------------------------------------------------------------- 折页（用户反馈：概要常开，细节折叠且默认收起；同 E.9b §3a）
 const OPEN = new Set();                                    // 本次运行内记住哪些折页开着（跨局保持）
-function fold(key, title, summary, build, onFirst) {
-  const box = h('section', 'rc-fold');
+// 折页开关（Amendment 7 / gate U2 第 4 条；Tester M4）：别针作废（别针只表示欠款）。右端一个"展开 / 收起"布标 + 12px chevron
+// （--silver-lo，展开时转 180°，--d-fast），整行可点；hover 时布标描边变亮、摘要加下划线。
+function fold(key, title, summary, build, onFirst, extra) {
+  const box = h('section', 'rc-fold rc-fold-' + key);
   const id = 'rcf-' + key + '-' + Math.random().toString(36).slice(2, 7);
   const btn = h('button', 'fh'); btn.type = 'button'; btn.setAttribute('aria-controls', id);
-  const pin = sv('svg', {viewBox: '0 0 12 12', width: 12, height: 12, class: 'pin', 'aria-hidden': 'true'});
-  sv('path', {d: 'M6 4.4V11', class: 'shaft'}, pin); sv('circle', {cx: 6, cy: 3, r: 2.2}, pin);   // 珠头别针：收起时斜躺，展开时竖起
-  btn.append(h('span', 't', title), h('span', 's', summary || ''), pin);
+  const chev = sv('svg', {viewBox: '0 0 12 12', width: 12, height: 12, class: 'chev', 'aria-hidden': 'true', focusable: 'false'});
+  sv('path', {d: 'M2.5 4.5 6 8l3.5-3.5'}, chev);
+  const tg = h('span', 'tg'); const tgt = h('span', 'tgt'); tg.append(tgt, chev);
+  btn.append(h('span', 't', title));
+  if (extra) btn.append(extra);
+  btn.append(h('span', 's', summary || ''), tg);
   const body = h('div', 'fb'); body.id = id;
   let built = false;
   const set = (on, animate) => {
     btn.setAttribute('aria-expanded', String(on)); body.hidden = !on;
+    tgt.textContent = tr(on ? 'rc_collapse' : 'rc_expand');
     if (on) OPEN.add(key); else OPEN.delete(key);
     if (on && !built) { built = true; build(body); if (!(onFirst && onFirst(animate)) && animate) fadeIn(body); }
     else if (on && animate) fadeIn(body);
@@ -668,16 +805,19 @@ function renderRecap(container, game, opts = {}) {
     root.append(h('div', 'rc-empty', tr('rc_empty')));
     return root;
   }
-  const bar = resultBar(root, game);
-  const lace = h('div', 'rc-lace'); lace.setAttribute('aria-hidden', 'true'); root.append(lace);   // 签名 ③：结果条与对比区之间的蕾丝分隔
-  const cmp = teamCompare(root, game);
-  // 走势（折页）
+  // 结果区 = 一块 --surface-1 布（结果条 + 队伍对比），下摆是蕾丝（签名 ③；Amendment 7 / gate U2 第 3 条第 1 项）
+  const cloth = h('div', 'rc-cloth'); root.append(cloth);
+  const bar = resultBar(cloth, game);
+  const cmp = isArena(game) ? null : teamCompare(cloth, game);
+  const lace = laceEdge('rc-hem'); root.append(lace);
+  // 走势（折页；默认收起，折页头常驻迷你走势 + 针 = 签名 ② 在默认态可见）
   let tr0 = null;
   const m = trendModel(game);
   if (m) {
     const f = fold('trend', tr('rc_trend'), m.lo < 0 ? tr('rc_trend_sum', {a: '+' + m.hi, at: fmt.clock(m.hiT), b: '−' + (-m.lo)}) : tr('rc_trend_sum_lead', {a: '+' + m.hi, at: fmt.clock(m.hiT)}),
       body => { tr0 = trend(body, game); },
-      animate => { if (animate && tr0 && lvl() === 'full') { tr0.draw(0); return true; } return false; });                                        // 第一次展开才走线（E.9b §3a 同一做法）
+      animate => { if (animate && tr0 && lvl() === 'full') { tr0.draw(0); return true; } return false; },                                        // 第一次展开才走线（E.9b §3a 同一做法）
+      miniTrend(game));
     root.append(f.el);
     if (f.open()) f.set(true, false);
     else f.set(false);
@@ -701,8 +841,9 @@ function renderRecap(container, game, opts = {}) {
   } else {
     ani(bar, [{opacity: 0, transform: 'translateY(6px)'}, {opacity: 1, transform: 'none'}], {duration: D('base'), easing: EC('out')});
     ani(lace, [{opacity: 0}, {opacity: 1}], {duration: D('base'), easing: EC('out')});
-    if (cmp) [...cmp.children].slice(0, 7).forEach((row, i) =>
-      row.querySelectorAll('.b i').forEach(b => ani(b, [{transform: 'scaleX(0)'}, {transform: 'scaleX(1)'}],
+    // 拔河条：两段从两端同时长到接缝（"两块布缝在一起"），逐行 --stagger；我方 origin left、敌方 origin right
+    if (cmp) [...cmp.querySelectorAll('.cr')].forEach((row, i) =>
+      row.querySelectorAll('.tw i').forEach(b => ani(b, [{transform: 'scaleX(0)'}, {transform: 'scaleX(1)'}],
         {duration: D('slow'), delay: D('anticip') + i * D('stagger'), easing: EC('out')})));   // 60ms = --d-anticip（分镜 §4 的偏移）
     if (tr0 && !tr0.running()) waits.push(tr0.draw(D('anticip') + D('fast')));            // 200ms = 60 + 140
   }
@@ -718,12 +859,13 @@ function ensureCss() {
   if (cssDone || typeof document === 'undefined') return; cssDone = true;
   const css = document.createElement('style'); css.id = 'recap-css';
   css.textContent = `
-.rc{container:rc/inline-size;--team-us-a:color-mix(in srgb,var(--team-us) 70%,transparent);--team-them-a:color-mix(in srgb,var(--team-them) 70%,transparent);
-  color:var(--text);font:13px/1.25 var(--sans);font-variant-numeric:tabular-nums;display:flex;flex-direction:column;gap:0}
+.rc{container:rc/inline-size;color:var(--text);font:13px/1.25 var(--sans);font-variant-numeric:tabular-nums;display:flex;flex-direction:column;gap:0}
 .rc .num,.rc .v,.rc .score{font-variant-numeric:tabular-nums}
+.rc .muted{color:var(--muted)}
 .rc-empty{color:var(--muted);font:13px var(--chalk-font);padding:40px 0;text-align:center}
-/* 1 结果条（高 56） */
-.rc-res{height:56px;display:flex;align-items:center;gap:16px;padding:0 8px}
+/* 1 结果区 = 一块布（--surface-1，--r-lg 上圆角），下摆蕾丝 */
+.rc-cloth{background:var(--surface-1);border-radius:var(--r-lg) var(--r-lg) 0 0;box-shadow:inset 0 1px 0 var(--line);padding:4px 16px 16px}
+.rc-res{height:56px;display:flex;align-items:center;gap:16px}
 .rc-res .wl{font-size:22px;font-weight:600}
 .rc-res.win .wl{color:var(--ok)} .rc-res.lose .wl{color:var(--danger)}
 .rc-res .meta{display:flex;align-items:center;gap:8px;color:var(--text-2);min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -732,77 +874,105 @@ function ensureCss() {
 .rc-res .score .tb{width:3px;height:28px;display:block}
 .rc-res .score .tb.us{background:var(--team-us)} .rc-res .score .tb.them{background:var(--team-them)}
 .rc-res.compact{height:48px}.rc-res.compact .wl{font-size:16px}.rc-res.compact .score{font-size:22px}.rc-res.compact .score .tb{height:22px}
-/* 签名 ③：蕾丝头边（1px 直线 + 一侧扇贝，1x 不打孔） */
-.rc-lace{height:6px;margin:0 8px 16px;background:var(--lace);opacity:.55;
-  -webkit-mask:linear-gradient(#000 0 0) top/100% 1px no-repeat,radial-gradient(circle at 4px 1px,#000 2.4px,transparent 2.9px) 0 0/8px 6px repeat-x;
-  mask:linear-gradient(#000 0 0) top/100% 1px no-repeat,radial-gradient(circle at 4px 1px,#000 2.4px,transparent 2.9px) 0 0/8px 6px repeat-x}
-/* 2 队伍对比：行高 20，中间对称发散条 */
-.rc-cmp{display:grid;gap:4px;padding:0 8px 24px}
-.rc-cmp .cr{display:grid;grid-template-columns:64px 1fr 96px 1fr 64px;align-items:center;height:20px;column-gap:8px}
+/* 签名 ③：蕾丝下摆（1px 头边 + 下垂半圆扇贝 r3 / 周期 8 / 间隔 2；1x 不打孔，≥ 2x 打孔） */
+.rc-lace{display:block;width:100%;height:6px;overflow:visible}
+.rc-lace .rc-hd{fill:color-mix(in srgb,var(--lace) 80%,transparent)}
+.rc-lace .rc-sc{fill:color-mix(in srgb,var(--lace) 30%,transparent);stroke:color-mix(in srgb,var(--lace) 75%,transparent);stroke-width:.8}
+.rc-lace .hole{display:none;fill:var(--bg-deep)}
+@media (min-resolution:2dppx){.rc-lace .hole{display:inline}}
+.rc-hem{margin-bottom:16px}
+/* 2 队伍对比：拔河条（行高 20、条高 6），右栏；左栏是物件小字 */
+.rc-cmp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,min(560px,60%));column-gap:32px;row-gap:4px;padding-top:4px}
+.rc-cmp .cr{grid-column:2;display:grid;grid-template-columns:56px 56px minmax(0,1fr) 56px;align-items:center;height:20px;column-gap:8px}
+.rc-cmp .l{font-size:11px;color:var(--muted)}
+:lang(en) .rc-cmp .l,:lang(es) .rc-cmp .l{text-transform:uppercase;letter-spacing:.06em}
 .rc-cmp .v{color:var(--text-2)} .rc-cmp .v.lead{color:var(--text)}
 .rc-cmp .v.us{text-align:right} .rc-cmp .v.them{text-align:left}
-.rc-cmp .l{text-align:center;font-size:11px;color:var(--muted)}
-:lang(en) .rc-cmp .l,:lang(es) .rc-cmp .l{text-transform:uppercase;letter-spacing:.06em}
-.rc-cmp .b{height:6px;display:flex}
-.rc-cmp .b.us{justify-content:flex-end} .rc-cmp .b i{display:block;height:100%}
-.rc-cmp .b.us i{background:var(--team-us-a);transform-origin:right center}
-.rc-cmp .b.them i{background:var(--team-them-a);transform-origin:left center}
-/* 折页（E.9b §3a 同一种）：整行可点，标题 14/600，右侧摘要，别针展开时竖起 */
+.rc-cmp .tw{position:relative;height:6px;display:flex;justify-content:space-between;background:var(--bg-deep)}
+.rc-cmp .tw.empty{background:var(--line)}
+.rc-cmp .tw i{display:block;height:100%}
+.rc-cmp .tw i.u{background:var(--team-us);transform-origin:left center}
+.rc-cmp .tw i.t{background:var(--team-them);transform-origin:right center}
+.rc-cmp .tw .mid{position:absolute;left:50%;top:-3px;width:1px;height:12px;margin-left:-.5px;background:color-mix(in srgb,var(--text) 35%,transparent)}
+.rc-cmp .obj{grid-column:1;grid-row:1/span 3;align-self:start;padding-top:2px;color:var(--text-2);font-size:13px;line-height:20px}
+.rc-cmp .obj>span{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px}
+.rc-cmp .obj .o{display:inline-flex;align-items:baseline;gap:4px;white-space:nowrap}
+.rc-cmp .obj .k{font-size:11px;color:var(--muted)}
+:lang(en) .rc-cmp .obj .k,:lang(es) .rc-cmp .obj .k{text-transform:uppercase;letter-spacing:.06em}
+.rc-cmp .obj b{font-weight:400;color:var(--text-2)} .rc-cmp .obj b.lead{color:var(--text)} .rc-cmp .obj .dash{color:var(--muted)}
+/* 针形针头（全应用唯一的针头字形） */
+.rc-needle .nb{fill:var(--silver);stroke:var(--silver-lo);stroke-width:.4}
+.rc-needle .ne{fill:var(--bg-deep)} .rc-needle .nt{fill:var(--mist)}
+/* 折页：整行可点，标题 14/600，迷你走势，右侧摘要，"展开 / 收起"布标 + chevron */
 .rc-fold{border-top:1px solid var(--line)}
-.rc-fold .fh{all:unset;box-sizing:border-box;width:100%;height:36px;display:flex;align-items:center;gap:12px;padding:0 8px;cursor:pointer;color:var(--text);
+.rc-fold .fh{all:unset;box-sizing:border-box;width:100%;height:40px;display:flex;align-items:center;gap:16px;padding:0 8px;cursor:pointer;color:var(--text);
   transition:background-color var(--d-fast) var(--ease-out)}
 .rc-fold .fh .t{font-size:14px;font-weight:600;flex:none}
-.rc-fold .fh .s{color:var(--muted);font-size:13px;margin-left:auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.rc-fold .fh .pin{flex:none;fill:none;stroke:var(--silver-lo);stroke-width:1.3;stroke-linecap:round;transform:rotate(-45deg);transition:transform var(--d-fast) var(--ease-out)}
-.rc-fold .fh .pin circle{fill:var(--silver-lo);stroke:none}
-.rc-fold .fh[aria-expanded=true] .pin{transform:none;stroke:var(--silver)}
-.rc-fold .fh[aria-expanded=true] .pin circle{fill:var(--silver)}
-@media (hover:hover) and (pointer:fine){.rc-fold .fh:hover{background:var(--surface-1)}}
-.rc-fold .fh:active .pin{transform:rotate(-45deg) scale(.97)}
+.rc-fold .fh .s{color:var(--muted);font-size:13px;margin-left:auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  text-decoration:underline transparent;text-underline-offset:3px;transition:text-decoration-color var(--d-fast) var(--ease-out)}
+.rc-fold .fh .tg{flex:none;display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 6px 0 8px;border:1px solid var(--line-strong);border-radius:var(--r-sm);
+  font-size:11px;color:var(--text-2);transition:border-color var(--d-fast) var(--ease-out),color var(--d-fast) var(--ease-out)}
+:lang(en) .rc-fold .fh .tg,:lang(es) .rc-fold .fh .tg{text-transform:uppercase;letter-spacing:.06em}
+.rc-fold .fh .chev{display:block;transition:transform var(--d-fast) var(--ease-out)}
+.rc-fold .fh .chev path{fill:none;stroke:var(--silver-lo);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;transition:stroke var(--d-fast) var(--ease-out)}
+.rc-fold .fh[aria-expanded=true] .chev{transform:rotate(180deg)}
+@media (hover:hover) and (pointer:fine){
+  .rc-fold .fh:hover{background:var(--surface-1)}
+  .rc-fold .fh:hover .tg{border-color:var(--silver-lo);color:var(--text)}
+  .rc-fold .fh:hover .chev path{stroke:var(--silver)}
+  .rc-fold .fh:hover .s{text-decoration-color:var(--line-strong)}
+}
+.rc-fold .fh:active .tg{transform:scale(.97)}
 .rc-fold .fh:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:-2px}
 .rc-fold .fb{padding:4px 8px 24px}
+.rc-mini{flex:none;display:block;overflow:visible}
+.rc-mini .zero{stroke:var(--line-strong);stroke-width:1;stroke-dasharray:2 2}
+.rc-mini .ln{fill:none;stroke-width:1.5;stroke-linejoin:round}
+.rc-mini .ln.us,.rc-tsvg .ln.us{stroke:var(--team-us)} .rc-mini .ln.them,.rc-tsvg .ln.them{stroke:var(--team-them)}
+.rc-mini .rc-fu,.rc-tsvg .rc-fu{fill:var(--team-us);fill-opacity:.10} .rc-mini .rc-ft,.rc-tsvg .rc-ft{fill:var(--team-them);fill-opacity:.10}
 /* 3 走势图 */
 .rc-trend{width:100%}
 .rc-tsvg{display:block;overflow:visible}
 .rc-tsvg .tick{stroke:var(--line-strong);stroke-width:1;stroke-dasharray:2 4}
 .rc-tsvg .zero{stroke:var(--line-strong);stroke-width:1}
 .rc-tsvg .tl{font-size:11px;fill:var(--muted);font-family:var(--sans)}
-.rc-tsvg .ln{fill:none;stroke:var(--silver);stroke-width:1.5;stroke-linejoin:round}
-.rc-tsvg .rc-fu{fill:var(--team-us);fill-opacity:.18}.rc-tsvg .rc-ft{fill:var(--team-them);fill-opacity:.18}
-.rc-tsvg .head{fill:var(--mist);stroke:var(--bg-deep);stroke-width:1}
-.rc-tsvg .ev.us{color:var(--team-us)} .rc-tsvg .ev.them{color:var(--team-them-a)}
+.rc-tsvg .ln{fill:none;stroke-width:1.5;stroke-linejoin:round}
+.rc-tsvg .ev.us{color:var(--team-us)} .rc-tsvg .ev.them{color:var(--team-them)}
 .rc-tsvg .ev .gs{fill:currentColor}.rc-tsvg .ev .go{fill:none;stroke:currentColor;stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round}
 .rc-tsvg .ev{cursor:default;transition:opacity var(--d-fast) var(--ease-out)}
 .rc-tsvg .lane:hover .ev:not(:hover){opacity:.4}
 /* 4 记分板：一张表；行高 44，行间 1px --line；无斑马纹、无卡片、无阴影 */
-.rc-sb{--w-pos:20px;--w-champ:36px;--w-player:minmax(0,1fr);--w-kda:96px;--w-kp:48px;--w-dmg:132px;--w-taken:64px;--w-gold:64px;--w-cs:64px;--w-vis:48px;--w-six:118px;
-  margin-top:8px;border-top:1px solid var(--line)}
+.rc-sb{--w-pos:28px;--w-champ:36px;--w-player:minmax(0,1fr);--w-kda:96px;--w-kp:48px;--w-dmg:132px;--w-taken:64px;--w-gold:64px;--w-cs:64px;--w-vis:48px;--w-six:118px;
+  border-top:1px solid var(--line)}
 .rc-sb.nv{--w-vis:56px}
 .rc-sb .rc-h,.rc-sb .rc-r{display:grid;grid-template-columns:var(--cols);column-gap:8px;align-items:center;padding:0 8px}
-.rc-sb .rc-h{height:32px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--line)}
+.rc-sb .rc-h{height:36px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--line)}
 :lang(en) .rc-sb .rc-h,:lang(es) .rc-sb .rc-h{text-transform:uppercase;letter-spacing:.06em}
 .rc-sb .rc-h .num,.rc-sb .rc-h .c-kda,.rc-sb .rc-h .c-kp,.rc-sb .rc-h .c-dmg,.rc-sb .rc-h .c-taken,.rc-sb .rc-h .c-gold,.rc-sb .rc-h .c-cs,.rc-sb .rc-h .c-vis{text-align:right}
 .rc-sb .rc-h .c-dmg{display:block;text-align:left}
-.rc-sb .six-h{display:inline-grid;grid-template-columns:repeat(6,18px);gap:2px;justify-items:center;color:var(--muted)}
+.rc-sb .six-h{display:inline-flex;flex-direction:column;align-items:center;gap:2px;color:var(--muted);cursor:help}
+.rc-sb .six-h .cap{font-size:11px;line-height:13px;color:var(--text-2)}
+.rc-sb .six-h .rc-gls{display:inline-grid;grid-template-columns:repeat(6,18px);gap:2px;justify-items:center}
 .rc-sb .rc-th{height:32px;display:flex;align-items:center;padding:0 8px;gap:8px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--line);margin-top:8px}
 .rc-sb .rc-th .cl{display:flex;align-items:center;gap:8px;padding-left:8px;border-left:3px solid var(--team-them)}
 .rc-sb .rc-tg.us .rc-th .cl{border-left-color:var(--team-us)}
 .rc-sb .rc-th b{color:var(--text-2);font-weight:600;font-size:11px}
 :lang(en) .rc-sb .rc-th b,:lang(es) .rc-sb .rc-th b{text-transform:uppercase;letter-spacing:.06em}
 .rc-sb .rc-r{height:44px;border-bottom:1px solid var(--line);cursor:pointer;position:relative;outline:none;
-  transition:background-color var(--d-fast) var(--ease-out)}
-@media (hover:hover) and (pointer:fine){.rc-sb .rc-r:hover{background:var(--surface-1)}}
-.rc-sb .rc-r:active{background:var(--surface-2)}
-.rc-sb .rc-r:focus-visible{box-shadow:inset 0 0 0 2px var(--gwen-hi)}
-.rc-sb .rc-r[aria-expanded=true]{background:var(--surface-1);border-bottom-color:transparent}
+  transition:background-color var(--d-fast) var(--ease-out),box-shadow var(--d-fast) var(--ease-out)}
 .rc-sb .rc-r.hl{background:var(--surface-2)}
+@media (hover:hover) and (pointer:fine){.rc-sb .rc-r:hover{background:var(--surface-1)} .rc-sb .rc-r.hl:hover{box-shadow:inset 0 0 0 1px var(--line-strong)}}
+.rc-sb .rc-r:active{background:var(--surface-2)}
+.rc-sb .rc-r[aria-expanded=true]{background:var(--surface-1);border-bottom-color:transparent}
+.rc-sb .rc-r.hl[aria-expanded=true]{background:var(--surface-1);box-shadow:inset 0 0 0 1px var(--line-strong)}
+.rc-sb .rc-r:focus-visible{box-shadow:inset 0 0 0 2px var(--gwen-hi)}
 .rc-sb .rc-r.me::before{content:"";position:absolute;left:0;top:6px;bottom:6px;width:3px;background:var(--lavender)}   /* "我"：--lavender 3px 标记条 */
+.rc-sb .rc-r.me::after{content:"";position:absolute;left:8px;right:8px;bottom:3px;height:1.5px;pointer-events:none;
+  background:repeating-linear-gradient(90deg,var(--gwen) 0 3px,transparent 3px 5.4px)}                       /* 签名 ①：这一行缝在表上（--gwen 平针 3 2.4） */
 .rc-sb .cl{min-width:0}
 .rc-sb .num{text-align:right;display:flex;flex-direction:column;align-items:flex-end;justify-content:center;gap:2px;color:var(--text)}
 .rc-sb small{font-size:11px;color:var(--muted)} .rc-sb small.hi{color:var(--text-2)}
-.rc-pos{display:block}.rc-pos .rc-pf{fill:none;stroke:var(--line-strong);stroke-width:1}
-.rc-pos path,.rc-pos circle{fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
-.rc-pos .off{stroke:var(--line-strong)} .rc-pos .on{stroke:var(--text-2)} .rc-pos .fill{fill:var(--text-2);stroke:none}
+.rc-pos{display:block;font-size:11px;font-weight:600;line-height:14px;color:var(--muted);text-align:center;white-space:nowrap}
 .rc-av{position:relative;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--surface-3);box-shadow:inset 0 0 0 1px var(--line-strong)}
 .rc-av .ini{font-size:12px;font-weight:600;color:var(--text-2)}
 .rc-av img{position:absolute;inset:0;width:100%;height:100%;border-radius:50%;object-fit:cover;opacity:0}
@@ -811,31 +981,62 @@ function ensureCss() {
 .rc-av .rc-ring circle{stroke:var(--gwen);stroke-width:1.5;stroke-dasharray:3 2.4;fill:none}
 .rc-av .lv{position:absolute;right:-4px;bottom:-3px;min-width:14px;height:12px;padding:0 2px;border-radius:3px;background:var(--bg-deep);color:var(--text-2);
   font-size:10px;line-height:12px;text-align:center;box-shadow:0 0 0 1px var(--line-strong)}
-.rc-sb .c-player{display:flex;flex-direction:column;justify-content:center;gap:2px}
+.rc-sb .c-player{display:flex;flex-direction:column;justify-content:center;gap:4px}
 .rc-sb .nm{display:flex;align-items:center;gap:6px;min-width:0}
 .rc-sb .nm .name{font-size:14px;font-weight:600;color:var(--text);min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rc-sb .rc-r.me .nm .name{color:var(--gwen-hi)}
 .rc-sb .you{flex:none;font-size:10px;font-weight:600;line-height:14px;padding:0 7px 0 5px;background:var(--lavender);color:var(--bg-deep);
   clip-path:polygon(0 0,100% 0,calc(100% - 4px) 50%,100% 100%,0 100%)}                     /* "你"布标（燕尾剪口） */
-.rc-sb .party{flex:none;font-size:10px;line-height:12px;padding:0 4px;border:1px solid var(--line-strong);border-radius:3px;color:var(--muted)}
-.rc-crown{flex:none;color:var(--gold)}
-.rc-sb .sub{display:flex;align-items:center;gap:6px;min-width:0;font-size:11px;color:var(--muted)}
-.rc-sb .sub .ch{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rc-sb .party,.rc-sb .holder{flex:none;font-size:10px;line-height:12px;padding:0 4px;border:1px solid var(--line-strong);border-radius:3px;color:var(--muted)}
+.rc-sb .holder{border-color:var(--silver-lo);color:var(--text-2)}
+.rc-crown{flex:none;display:block}
+.rc-crown .cr{stroke-width:1.3;stroke-linejoin:round}
+.rc-crown.mvp .cr{fill:var(--gold);stroke:var(--gold)}
+.rc-crown.lose .cr{fill:none;stroke:var(--silver)}
+.rc-sb .sub{display:flex;align-items:center;gap:8px;min-width:0;font-size:11px;color:var(--muted)}
+.rc-sb .sub .ch{flex:none;max-width:40%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rc-sb .sub .rc-rib{min-width:0;flex:0 1 auto}
 .rc-sb .hids{display:inline-flex;align-items:center;gap:2px;flex:none}
-.rc-sb .hids .more{font-size:11px;color:var(--muted);margin-left:2px}
+.rc-sb .hids .more{font-size:11px;color:var(--muted);margin-left:2px;cursor:help}
 .rc-sb .c-dmg{display:grid;grid-template-columns:40px 64px 28px;column-gap:4px;align-items:center;text-align:right}
 .rc-sb .c-dmg small{text-align:right}
 .rc-sb .db{position:relative;height:6px;background:var(--line)}
-.rc-sb .db i{display:block;height:100%;background:var(--team-them-a)}
-.rc-sb .rc-tg.us .db i{background:var(--team-us-a)}
-.rc-sb .db .rc-stitch{position:absolute;left:-3px;top:-3px;width:70px;height:12px;overflow:visible}
-.rc-sb .db .rc-stitch rect{fill:none;stroke:var(--gwen);stroke-width:1.5;stroke-dasharray:3 2.4}
+.rc-sb .db i{display:block;height:100%;background:var(--team-them)}
+.rc-sb .rc-tg.us .db i{background:var(--team-us)}
+.rc-sb .db .rc-stitch{position:absolute;left:0;top:0;width:100%;height:6px;overflow:visible}
+.rc-sb .db .rc-stitch line{stroke:var(--gwen);stroke-width:1.5;stroke-dasharray:3 2.4}
 .rc-six{display:inline-grid;grid-template-columns:repeat(6,var(--cell));gap:2px}
 .rc-six .c{width:var(--cell);height:var(--cell);display:grid;place-items:center;font-size:10px;font-weight:600;color:var(--text-2);background:var(--surface-2)}
 .rc-six .c.r1{background:var(--gold);color:var(--bg-deep)}
-.rc-six .c.r2{background:color-mix(in srgb,var(--gold) 35%,transparent);color:var(--text)}
+.rc-six .c.r2{background:none;box-shadow:inset 0 0 0 1px var(--silver);color:var(--text)}
 .rc-six .c.r8{background:color-mix(in srgb,var(--off) 40%,transparent);color:var(--text-2)}
 .rc-six .c.na{background:none;color:var(--muted)}
+/* 称号缎带（G.5）：阳面 --gwen-lo + --silver-lo 描边；折回的阴面 --bow 带燕尾剪口；≥ 20px 靠里一道 --mist 60% 缝线；我的左端蝴蝶结 */
+.rc-rib{--rh:22px;position:relative;isolation:isolate;display:inline-flex;align-items:flex-start;height:var(--rh);padding:0 12px 0 0;margin:0;border:0;background:none;
+  font:11px/1 var(--sans);color:var(--text);vertical-align:middle;flex:none;max-width:100%;box-sizing:border-box;letter-spacing:0;text-transform:none}
+.rc-rib::before{content:"";position:absolute;z-index:-1;right:0;top:3px;bottom:0;width:20px;background:var(--bow);
+  clip-path:polygon(0 0,100% 0,calc(100% - 6px) 50%,100% 100%,0 100%)}
+.rc-rib .f{display:block;min-width:0;height:calc(var(--rh) - 3px);line-height:calc(var(--rh) - 3px);padding:0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  background-color:var(--gwen-lo);box-shadow:inset 0 0 0 1px var(--silver-lo),inset -2px 0 0 color-mix(in srgb,var(--gwen) 40%,transparent);
+  background-image:repeating-linear-gradient(90deg,color-mix(in srgb,var(--mist) 60%,transparent) 0 2px,transparent 2px 4px);
+  background-size:calc(100% - 8px) 1px;background-position:4px 2px;background-repeat:no-repeat}
+.rc-rib.sm{--rh:16px;padding-right:9px}.rc-rib.sm::before{width:15px;clip-path:polygon(0 0,100% 0,calc(100% - 5px) 50%,100% 100%,0 100%)}
+.rc-rib.sm .f{padding:0 6px;background-image:none}
+.rc-rib.mine{padding-left:11px}.rc-rib.sm.mine{padding-left:9px}
+.rc-rib .rc-bow{position:absolute;z-index:1;left:-2px;top:calc((var(--rh) - 3px) / 2);transform:translateY(-42%);overflow:visible}
+.rc-bow .f{fill:var(--gwen);stroke:var(--silver-lo);stroke-width:.6}.rc-bow .b{fill:var(--gwen-lo)}.rc-bow .b.o{stroke:var(--silver-lo);stroke-width:.6}
+.rc-rib.r-gold .f{box-shadow:inset 0 0 0 1px var(--gold),inset -2px 0 0 color-mix(in srgb,var(--gold-hi) 40%,transparent)}
+.rc-rib.r-prism .f{background-image:repeating-linear-gradient(90deg,color-mix(in srgb,var(--mist) 60%,transparent) 0 2px,transparent 2px 4px),
+  linear-gradient(100deg,color-mix(in srgb,var(--prism-1) 38%,transparent),color-mix(in srgb,var(--prism-2) 38%,transparent),color-mix(in srgb,var(--prism-3) 38%,transparent),
+  color-mix(in srgb,var(--prism-4) 38%,transparent),color-mix(in srgb,var(--prism-5) 38%,transparent));
+  background-size:calc(100% - 8px) 1px,100% 100%;background-position:4px 2px,0 0}
+.rc-rib.r-prism.sm .f{background-image:linear-gradient(100deg,color-mix(in srgb,var(--prism-1) 38%,transparent),color-mix(in srgb,var(--prism-2) 38%,transparent),
+  color-mix(in srgb,var(--prism-3) 38%,transparent),color-mix(in srgb,var(--prism-4) 38%,transparent),color-mix(in srgb,var(--prism-5) 38%,transparent));background-size:100% 100%;background-position:0 0}
+button.rc-rib{cursor:pointer}
+button.rc-rib .f{transition:box-shadow var(--d-fast) var(--ease-out)}
+@media (hover:hover) and (pointer:fine){button.rc-rib:hover .f{box-shadow:inset 0 0 0 1px var(--gwen-hi),inset -2px 0 0 color-mix(in srgb,var(--gwen) 40%,transparent)}}
+button.rc-rib:active{transform:scale(.97)}
+button.rc-rib:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
 /* 5 展开行：直接占位（不做高度动画），底纹样板纸 */
 .rc-xw{border-bottom:1px solid var(--line);background:var(--surface-1)}
 .rc-x{display:grid;grid-template-columns:184px 1fr;gap:16px;padding:12px 16px 16px;
@@ -869,38 +1070,42 @@ function ensureCss() {
 .rc-fs+.rc-fs{border-top:1px solid var(--line)}
 .rc-fs .k{font-size:11px;color:var(--muted);line-height:20px}
 :lang(en) .rc-fs .k{text-transform:uppercase;letter-spacing:.06em}
-.rc-fs .v{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;line-height:20px}
+.rc-fs .v{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;line-height:20px}
 .rc-fs .v.col{flex-direction:column;align-items:flex-start}
-.rc-fs .ln{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px}
+.rc-fs .ln{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
 .rc-fs .name{font-weight:600;color:var(--text)}
-.rc-fs .lnk{all:unset;cursor:pointer;color:var(--text);text-decoration:underline;text-decoration-color:var(--line-strong);text-underline-offset:3px;
-  transition:text-decoration-color var(--d-fast) var(--ease-out)}
-@media (hover:hover) and (pointer:fine){.rc-fs .lnk:hover{text-decoration-color:var(--text-2)}}
-.rc-fs .lnk:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
+.rc-duelg{flex:none;display:block}
+.rc .amt{display:inline-flex;align-items:center;gap:4px}
+.rc .amt .coin{display:inline-flex}
 .rc-fs .bets{display:grid;grid-template-columns:auto auto 1fr;column-gap:16px;row-gap:4px}
 .rc-fs .bets .br{display:contents}
 .rc-fs .bets .mk{color:var(--text-2)}.rc-fs .bets .res{color:var(--muted)}
 .rc-fs .bets .rc-who{display:flex;flex-wrap:wrap;gap:4px 16px}
-.rc-fs .bets .p{display:inline-flex;gap:6px}
+.rc-fs .bets .p{display:inline-flex;align-items:center;gap:6px}
 .rc .pos{color:var(--ok)} .rc .neg{color:var(--danger)} .rc .zero{color:var(--muted)}
 .rc-fs small{color:var(--muted);font-size:11px}
-/* 960：隐藏"承伤""视野"列（移入展开面板）；1440 全显示 */
+/* 960：隐藏"承伤""视野"列（移入展开面板）；1440 全显示；对比区窄时物件小字移到条下面 */
 @container rc (max-width:999px){
   .rc-sb .rc-h,.rc-sb .rc-r{grid-template-columns:var(--cols-n)}
   .rc-sb .c-taken,.rc-sb .c-vis{display:none}
+  .rc-cmp{grid-template-columns:minmax(0,1fr) minmax(0,62%);column-gap:24px}
 }
 @container rc (min-width:1000px){ .rc-x .kv.narrow-only{display:none} }
 /* lite：只有 opacity，≤ --d-lite；off：瞬时（gate U1 条件 5：逐组件写） */
-html[data-motion=lite] .rc-fold .fh,html[data-motion=lite] .rc-sb .rc-r,html[data-motion=lite] .rc-tsvg .ev,html[data-motion=lite] .rc-fs .lnk{transition-duration:var(--d-lite)}
-html[data-motion=lite] .rc-fold .fh .pin{transition:none}
-html[data-motion=off] .rc-fold .fh,html[data-motion=off] .rc-fold .fh .pin,html[data-motion=off] .rc-sb .rc-r,html[data-motion=off] .rc-tsvg .ev,
-html[data-motion=off] .rc-radar .sr,html[data-motion=off] .rc-fs .lnk{transition:none}
+html[data-motion=lite] .rc-fold .fh,html[data-motion=lite] .rc-fold .fh .tg,html[data-motion=lite] .rc-fold .fh .s,html[data-motion=lite] .rc-sb .rc-r,
+html[data-motion=lite] .rc-tsvg .ev,html[data-motion=lite] button.rc-rib .f{transition-duration:var(--d-lite)}
+html[data-motion=lite] .rc-fold .fh .chev{transition:none}
+html[data-motion=off] .rc-fold .fh,html[data-motion=off] .rc-fold .fh .tg,html[data-motion=off] .rc-fold .fh .s,html[data-motion=off] .rc-fold .fh .chev,
+html[data-motion=off] .rc-fold .fh .chev path,html[data-motion=off] .rc-sb .rc-r,html[data-motion=off] .rc-tsvg .ev,
+html[data-motion=off] .rc-radar .sr,html[data-motion=off] button.rc-rib .f{transition:none}
 `;
   document.head.append(css);
 }
 
-const RECAP = {fmt, resultBar, teamCompare, trend, sixCells, posIcon, radar, scoreboard,
-  RADAR_STYLE, SIX, norm, sixTop, sixValue, names, onTitle: null, renderRecap};
+// 公开 API（D.7；Amendment 7 / gate U2 第 6 条：names / onTitle 两个钩子登记为公开 API；
+// miniTrend / needleHead / ribbon / lace 供组队战报（E.9b，U7）复用同一个针头、缎带和蕾丝）
+const RECAP = {fmt, resultBar, teamCompare, trend, miniTrend, sixCells, posIcon, radar, scoreboard,
+  needleHead, ribbon, lace: laceEdge, hiddenBadge, RADAR_STYLE, SIX, norm, sixTop, sixValue, names, onTitle: null, renderRecap};
 W.RECAP = RECAP;
 W.renderRecap = renderRecap;
 }
