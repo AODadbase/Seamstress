@@ -331,3 +331,18 @@ def test_p8_arena_note_and_no_bottom_note():
     rep.mode = "CHERRY"
     b = radar.render(rep, None, "zh")
     assert a != b
+
+
+# gate P7 条件 4：存活为估算值时顶点写 "≈23:14"（与 E.9b 名次表 / 雷达 tooltip 一致）
+def test_p8_estimated_survival_marked():
+    assert radar._value_text("vision", 1394, "ARAM", True) == "≈23:14"
+    assert radar._value_text("vision", 1394, "ARAM", False) == "23:14"
+    assert radar._value_text("vision", 31, "CLASSIC", True) == P._six_value("vision", 31)
+    rep = _rep()
+    rep.mode = "ARAM"
+    a = radar.render(rep, None, "zh")
+    for p in rep.players:
+        p.s.pop("TOTAL_TIME_SPENT_DEAD", None)
+    assert any(P.dead_estimated(p) for p in rep.mine)
+    b = radar.render(rep, None, "zh")
+    assert a != b and b[:4] == b"\x89PNG"

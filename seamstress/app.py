@@ -106,8 +106,21 @@ def wire_catalog(postgame, lcu=None, app_dir: str | None = None, watcher=None):
 
 
 COIN_APIS = ("coins", "loan_repay")
+DEBRIEF_APIS = ("debrief_list", "debrief")                                     # A.4 #24 #25（P8，E.9b）
 PARTY_APIS = ("party_view", "bet_place", "bet_preview", "coin_board",            # A.4 #2–#4 #23（P6）
               "friends", "friend_profile", "friend_view_log")                   # A.4 #6 #7 #11（P6，gate P1 ④）
+
+
+def debrief_api(hub, name: str, a: dict):
+    """组队战报接口（P8）。今日没有组排对局 → none；round 不在今日列表 → unknown（走 v4 外壳）。"""
+    from .debrief import DebriefError
+    a = a or {}
+    if name == "debrief_list":
+        return hub.list_view()
+    try:
+        return hub.view(a.get("round"))
+    except DebriefError as e:
+        raise ApiError(e.code) from None
 
 
 def party_api(party, hub, name: str, a: dict):
@@ -446,9 +459,29 @@ class App:
         self.coinhub.party = self.party.fame_party
         self.coinhub.on_duel = self.party.send_duel
         self.postgame.before_record = self.party.settle_game
+        from . import debrief as debrief_mod
+        self.debrief = debrief_mod.Debriefs(os.path.join(d, "debriefs.json"), party=self.party,
+                                            hof=self.postgame.hof, coins=self.coinhub.coins, cfg=self.cfg)
+        self.party.on_debrief = self.debrief.on_msg
+        self.postgame.on_recorded = self._on_recorded
         self.engine.party = self.party
         from .stream import Streamer
         self.engine.stream = Streamer()
+
+    def _debrief_state(self) -> dict:
+        """A.4 #1′：debrief_rev / debrief_new（还没接上 Debriefs 时为 0 / ""）。"""
+        d = getattr(self, "debrief", None)
+        return d.state_view() if d is not None else {"debrief_rev": 0, "debrief_new": ""}
+
+    def _on_recorded(self, rep):
+        """赛后（HallOfFame.record 之后）：先发币（party_game / 本局解锁），再生成组队战报并发本机 debrief 消息。"""
+        try:
+            self.coinhub.after_game(rep)
+        finally:
+            try:
+                self.debrief.on_game(rep)
+            except Exception:
+                log.warning("生成组队战报出错", exc_info=True)
 
     @property
     def lib(self) -> library_mod.Library:
@@ -605,7 +638,8 @@ class App:
                     "install": self.installer.state,
                     "sync": self.sync,
                     "party": self.party.state(), "party_rev": getattr(self.party, "party_rev", 0),
-                    "seq": seq, "logs": lines, **self.coinhub.state_view(a.get("cseq"))}
+                    "seq": seq, "logs": lines, **self.coinhub.state_view(a.get("cseq")),
+                    **self._debrief_state()}
         if name == "relay_open":
             import webbrowser
             from . import relay_deploy
@@ -631,6 +665,8 @@ class App:
             return self.coinhub.api(name, a)
         if name in PARTY_APIS:
             return party_api(self.party, self.coinhub, name, a)
+        if name in DEBRIEF_APIS:
+            return debrief_api(self.debrief, name, a)
         if name == "hof_game":
             return self.postgame.hof.game(a.get("id"))
         if name == "discord_test":

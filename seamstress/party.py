@@ -199,6 +199,9 @@ class PartySync(threading.Thread):
         self._bal_t = 0.0
         self._profile_sent: set = set()
         self.debriefs: dict = {}              # (round, pid) -> 消息
+        self.bal_pre: dict = {}               # pid -> 他下注前最后一条 bal（m13：战报币榜的 before）
+        self._my_pre: int | None = None       # 我第一次扣 escrow 之前的余额
+        self.settle_ctx: dict = {}            # gameId -> 结算时给组队战报留的上下文（debrief.py 读，最多 4 局）
         self._last_tick = 0.0
 
     # ---------- 对外：开关 ----------
@@ -721,6 +724,7 @@ class PartySync(threading.Thread):
                 self._clear_flow()
         if self.coins is None:
             return
+        self._note_pre()
         try:
             # 阶段离开窗口（锁定前）→ 取消；结算完 / 回到大厅 → 放下这一 round
             if ph not in WINDOW_PHASES and ph not in POST_PHASES and ph != "Reconnect":
@@ -975,6 +979,7 @@ class PartySync(threading.Thread):
         if not self.cfg.general.get("loan_confirm", True):
             borrow = True                       # 关掉借款确认：余额不够时自动借（仍有上限）
         before = self.coins.balance
+        self._note_pre()                         # m13：第一次扣 escrow 之前的余额
         rnd = self.round
         res = self.coins.take_stake(rnd, market, int(add), borrow=bool(borrow))
         total = int(self.coins.escrow_view().get(market, 0) or 0)
@@ -1123,6 +1128,37 @@ class PartySync(threading.Thread):
             self._send({"type": "hof_sync", "day": day, "holds": mine[:16]})
 
     # ---------- 赛后结算（E.7 第 6 步 / E.11 / Amendment 7 gate P3 / P5）----------
+    # ---------- 组队战报的币榜 before（E.9b §7，m13）----------
+    def _note_pre(self):
+        """我身上没有任何注时，记下当前余额（= 下一次扣 escrow 之前的余额）。"""
+        if self.coins is None:
+            return
+        esc = self.coins.escrow_view()
+        if not any(int(esc.get(m, 0) or 0) > 0 for m in MARKETS) and not esc.get("duel"):
+            self._my_pre = int(self.coins.balance)
+
+    def _staked(self, pid: str) -> bool:
+        """这个人在当前 round 的快照里有注（压注或单挑）。"""
+        snap = self.snap or {}
+        b = (snap.get("bets") or {}).get(pid) or {}
+        if any(int((b or {}).get(m, 0) or 0) > 0 for m in MARKETS if isinstance(b, dict)):
+            return True
+        return any(int(((v or {}).get(pid) or {}).get("amount", 0) or 0) > 0
+                   for v in (snap.get("duels") or {}).values() if isinstance(v, dict))
+
+    def _duo_now(self, pids) -> dict:
+        """{pid: {"games","wins","wr","affinity","streak"}}，读 friends.json 当前值（不是好友 → 0）。"""
+        from .friends import affinity
+        out = {}
+        wr = self._wr_me()
+        for fp in pids:
+            f = self.friends.get(fp) if self.friends is not None and fp else None
+            d = (f or {}).get("duo") or {}
+            g, w = int(d.get("games", 0) or 0), int(d.get("wins", 0) or 0)
+            out[fp] = {"games": g, "wins": w, "wr": round(w / g, 3) if g else 0.0,
+                       "affinity": affinity(g, w, wr)[0], "streak": int(d.get("cur_streak", 0) or 0)}
+        return out
+
     def _match_round(self, gid: str) -> str:
         """锁定快照的 round 只要等于 eog gameId，或等于它在 round_alias 里对应的 cs-…，就算匹配。"""
         cands = [self.round] + list(self.locked_snaps)
@@ -1158,6 +1194,15 @@ class PartySync(threading.Thread):
         me = self.me_pid or (bets.default_pid_of(me_line) if me_line is not None else "")
         if not gid or not me:
             return out
+        self._note_pre()
+        if self._my_pre is None:                 # 本进程还没在无注时看过余额：余额 + escrow 里的本金
+            esc = self.coins.escrow_view()
+            self._my_pre = int(self.coins.balance) + sum(int(esc.get(m, 0) or 0) for m in MARKETS) + \
+                int((esc.get("duel") or {}).get("amount", 0) or 0)
+        mate_pids = [bets.default_pid_of(p) for p in bets.side(rep) if p.party and not p.me]
+        mate_pids = [x for x in mate_pids if x]
+        duo_before = self._duo_now(mate_pids)
+        duo_seen: list = []
         with self._plock:
             rnd = self._match_round(gid)
             snap = self.locked_snaps.get(rnd) if rnd else None
@@ -1173,7 +1218,7 @@ class PartySync(threading.Thread):
         if self.friends is not None:
             try:
                 ver = {p["pid"]: p.get("version", "") for p in self.proto2_peers()}
-                self.friends.record_game(rep, peers, self._wr_me(), ver=ver, tags=self._peer_tags())
+                duo_seen = self.friends.record_game(rep, peers, self._wr_me(), ver=ver, tags=self._peer_tags()) or []
             except Exception:
                 log.warning("记录好友出错", exc_info=True)
         if rnd and rnd != gid:
@@ -1242,6 +1287,7 @@ class PartySync(threading.Thread):
                 log.warning("好友两两净额出错", exc_info=True)
         rep.duels = duels_out or None
         rep.fame = {p: equip[p] for p, st in states.items() if st == "active" and equip.get(p)}
+        self._keep_ctx(gid, me, snap, online, res, mine_duel, equip, states, mate_pids, duo_before, duo_seen)
         # ---- 本机记录 / 广播 ----
         with self._plock:
             if rnd:
@@ -1261,6 +1307,55 @@ class PartySync(threading.Thread):
         self._send_bal(force=True)
         out.update(round=gid, bets=res, duels=duels_out)
         return out
+
+    def _keep_ctx(self, gid, me, snap, online, res, mine_duel, equip, states, mate_pids, duo_before, duo_seen):
+        """给组队战报（debrief.py）留的结算上下文：房间里谁装了 / 什么版本、币榜 before、双人统计前后、我的称号前后。
+        只有 pid，不含 puuid / 欠款。"""
+        room = {}
+        for p in self.peers:
+            if p.get("pid"):
+                room[p["pid"]] = int(p.get("proto") or 1)
+        for x in set((snap or {}).get("bets") or {}) | set((snap or {}).get("equip") or {}):
+            room.setdefault(x, PROTO)
+        room.pop(me, None)
+        share = bool(self.cfg.general.get("share_balance", True))
+        names = self._names()
+        rows = [{"pid": me, "name": self.name or names.get(me, ""), "bal": self._my_pre if share else None,
+                 "hidden": not share}]
+        for x in sorted(x for x, pr in room.items() if pr == PROTO and (x in online or x in ((snap or {}).get("bets") or {}))):
+            b = self.bal_pre.get(x) or self.board.get(x) or {}
+            hid = bool(b.get("hidden")) or not b
+            rows.append({"pid": x, "name": names.get(x, ""), "bal": None if hid else b.get("bal"), "hidden": hid})
+        my_delta, my_fee = 0, 0
+        for m in (res or {}).get("markets") or []:
+            for ln in m["lines"]:
+                if ln["pid"] == me:
+                    my_delta += int(ln["delta"])
+                    my_fee += int(ln["fee"])
+        if mine_duel is not None:
+            ln = next((x for x in mine_duel.get("lines") or [] if x["pid"] == me), None) or {}
+            my_delta += int(ln.get("delta", 0) or 0)
+            my_fee += int(ln.get("fee", 0) or 0)
+        tid = equip.get(me) or ""
+        fame_b = {"id": tid, "state": states.get(me, "none")} if tid else None
+        fame_a = None
+        if tid:
+            if mine_duel is not None and mine_duel.get("winner"):
+                won = mine_duel["winner"] == me
+                fame_a = {"id": tid, "state": "active" if won else "lost", "hold": won}
+            else:
+                st = states.get(me, "none")
+                fame_a = {"id": tid, "state": st, "hold": st == "active"}
+        ctx = {"t": int(self.clock()), "me": me, "relay": {"connected": self.ws is not None, "proto": int(self.proto)},
+               "rstate": self.relay_status(), "room": room, "lobby": [m.get("pid") for m in self.lobby if m.get("pid")],
+               "board_before": rows, "share": share,
+               "coin": {"before": self._my_pre, "delta": my_delta, "fee": my_fee},
+               "fame": {"before": fame_b, "after": fame_a} if tid else None,
+               "duo_before": duo_before, "duo_after": self._duo_now(mate_pids), "duo_seen": sorted(duo_seen)}
+        with self._plock:
+            self.settle_ctx[gid] = ctx
+            while len(self.settle_ctx) > 4:
+                self.settle_ctx.pop(next(iter(self.settle_ctx)))
 
     def _last_view(self, res: dict, gid: str, me: str) -> dict:
         mk = []
@@ -1326,6 +1421,8 @@ class PartySync(threading.Thread):
                     today = 0                    # 跨日 / 跨时区：today 视为 0
                 row = {"hidden": False, "bal": bal, "today": today, "day": day, "t": int(self.clock())}
             self.board[frm] = row
+            if not self._staked(frm):            # m13：下注前最后一条 bal（他有注以后的 bal 不再覆盖）
+                self.bal_pre[frm] = dict(row)
             self.board_rev += 1
             self.party_rev += 1
 

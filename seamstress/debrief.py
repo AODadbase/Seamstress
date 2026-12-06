@@ -1,0 +1,548 @@
+"""组队战报 / Party Debrief 的后端（E.9b，P8）。
+
+- `Debriefs`：今日（07:00 界）组排局的战报存储 `debriefs.json`（≤ 20 局，原子写，换日清空，坏 JSON 备份后重建）。
+  每局存：`game_detail(rep, with_thread=True)` 副本（**`thread` 只存在这里**，v6 MJ3）、我方开黑成员表、
+  我自己的战报内容、队友发来的 `debrief` 消息、币榜 before、双人统计前后。
+- 只对开黑 ≥ 2 人的对局生成（单排局只有回顾页）。
+- 等待队友：本机结算完就生成；装了 Seamstress 的队友 `waiting`，`WAIT_SECS`（90 秒）后仍没收到 → `missing`；
+  之后再收到 → `ok`。生成 / 收到消息 / 等待超时 → `debrief_rev` +1（超时在 `state_view()` 里判定）。
+- 降级：`no_app`（房间里没有他）、`old`（旧版本 / 旧中转）、`offline`（中转没配 / 没连上），概要块（summary）
+  在任何状态下都来自本机 eog。
+- 本机 `debrief` 消息按字段白名单生成（不带 puuid、欠款、路径、整局记录），≤ 6000 码元，超长先删白银再删黄金。
+- 接口：`list_view()`（A.4 #24）、`view(round)`（#25，错误码 `none` / `unknown` → `DebriefError`），
+  `state_view()`（#1′ 的 `debrief_rev` / `debrief_new`）。
+"""
+from __future__ import annotations
+
+import copy
+import json
+import logging
+import os
+import threading
+import time
+from types import SimpleNamespace
+
+from . import bets as B
+from . import postgame as P
+from .coins import day_key
+
+log = logging.getLogger(__name__)
+
+WAIT_SECS = 90              # 等队友消息的时限（E.9b §7）
+KEEP = 20                   # 今日最多存 20 局
+MSG_MAX = 6000              # 本机 debrief 消息 ≤ 6000 码元（E.7 中转表）
+ACH_MAX = 12                # 消息 / 模型里的成就最多 12 个，其余计入 ach_more
+RARITY_ORDER = ("prism", "gold", "silver")
+DROP_ORDER = ("silver", "gold", "prism")          # 超长时先删白银、再删黄金
+MSG_KEYS = ("round", "ach", "ach_more", "titles", "fame", "coin", "duo_seen")     # 发出的 debrief 消息字段白名单
+ACH_KEYS = ("id", "family", "zh", "en", "rarity", "kind", "hidden", "tier", "tiers")
+COIN_KEYS = ("before", "after", "delta", "fee")
+FAME_KEYS = ("id", "state", "hold")
+STATES = ("ok", "waiting", "missing", "no_app", "old", "offline")
+V = 1
+
+
+class DebriefError(LookupError):
+    """接口错误码：none（今日没有组排对局）/ unknown（round 不在今日列表里）。"""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+def js_len(s: str) -> int:
+    return len(str(s).encode("utf-16-le")) // 2
+
+
+def dumps(o) -> str:
+    return json.dumps(o, ensure_ascii=False, separators=(",", ":"))
+
+
+# ---------------------------------------------------------------- 成就条目 / 消息
+def ach_rows(hof, ids) -> list:
+    """本局解锁的成就 id → 消息 / 模型里的条目（棱彩 → 黄金 → 白银，同档保持解锁顺序）。"""
+    out = []
+    for aid in ids or ():
+        try:
+            e = hof._entry(aid) if hof is not None else {}
+        except Exception:
+            e = {}
+        out.append({"id": str(aid), "family": str(e.get("family") or str(aid).partition("@")[0]),
+                    "zh": str(e.get("zh") or aid), "en": str(e.get("en") or aid),
+                    "rarity": e.get("rarity") if e.get("rarity") in RARITY_ORDER else "silver",
+                    "kind": str(e.get("kind") or "personal"), "hidden": bool(e.get("hidden")),
+                    "tier": int(e.get("tier") or 1), "tiers": int(e.get("tiers") or 1)})
+    out.sort(key=lambda a: RARITY_ORDER.index(a["rarity"]))
+    return out
+
+
+def cap_ach(rows: list, more: int = 0) -> tuple[list, int]:
+    """≤ 12 个，剩下的计入 ach_more。"""
+    rows = list(rows)
+    return rows[:ACH_MAX], int(more) + max(0, len(rows) - ACH_MAX)
+
+
+def fit_msg(msg: dict, limit: int = MSG_MAX) -> dict:
+    """消息超过 limit 码元：先从末尾删白银，再删黄金（最后才删棱彩），删掉的计入 ach_more。"""
+    m = copy.deepcopy(msg)
+    for rar in DROP_ORDER:
+        while js_len(dumps(dict(m, type="debrief"))) > limit:
+            idx = [i for i, a in enumerate(m["ach"]) if a.get("rarity") == rar]
+            if not idx:
+                break
+            m["ach"].pop(idx[-1])
+            m["ach_more"] += 1
+    return m
+
+
+def _int(v, default=0):
+    try:
+        if isinstance(v, bool):
+            return default
+        return int(v)
+    except (TypeError, ValueError):
+        return default
+
+
+def _clean_fame_side(v):
+    if not isinstance(v, dict):
+        return None
+    out = {"id": str(v.get("id") or "")[:40], "state": str(v.get("state") or "none")[:16]}
+    if "hold" in v:
+        out["hold"] = bool(v.get("hold"))
+    return out
+
+
+def clean_msg(d: dict) -> dict:
+    """收到的队友消息只留白名单字段（防止别人塞进任何东西）。"""
+    ach = []
+    for a in (d.get("ach") or [])[:ACH_MAX]:
+        if not isinstance(a, dict):
+            continue
+        r = {k: a.get(k) for k in ACH_KEYS}
+        r["id"], r["family"] = str(r["id"] or "")[:80], str(r["family"] or "")[:80]
+        r["zh"], r["en"] = str(r["zh"] or "")[:80], str(r["en"] or "")[:80]
+        r["rarity"] = r["rarity"] if r["rarity"] in RARITY_ORDER else "silver"
+        r["kind"], r["hidden"] = str(r["kind"] or "personal")[:16], bool(r["hidden"])
+        r["tier"], r["tiers"] = max(1, _int(r["tier"], 1)), max(1, _int(r["tiers"], 1))
+        ach.append(r)
+    t = d.get("titles") if isinstance(d.get("titles"), dict) else {}
+    titles = {k: [str(x)[:40] for x in (t.get(k) or [])[:20] if isinstance(x, str)] for k in ("hidden", "party")}
+    fm = d.get("fame") if isinstance(d.get("fame"), dict) else None
+    fame = {"before": _clean_fame_side(fm.get("before")), "after": _clean_fame_side(fm.get("after"))} if fm else None
+    c = d.get("coin") if isinstance(d.get("coin"), dict) else {}
+    if c.get("hidden"):
+        coin = {"hidden": True, "delta": _int(c.get("delta")), "fee": _int(c.get("fee"))}
+    else:
+        coin = {"before": _int(c.get("before"), None), "after": _int(c.get("after"), None),
+                "delta": _int(c.get("delta")), "fee": _int(c.get("fee"))}
+    return {"round": str(d.get("round") or ""), "ach": ach, "ach_more": max(0, _int(d.get("ach_more"))),
+            "titles": titles, "fame": fame, "coin": coin,
+            "duo_seen": [str(x) for x in (d.get("duo_seen") or [])[:8] if isinstance(x, str)]}
+
+
+# ---------------------------------------------------------------- game_detail 上的派生块（与 D.3 同一下标）
+def flat(game: dict) -> list:
+    return [p for t in game.get("teams") or [] for p in t.get("players") or []]
+
+
+def _mvp(ps: list, idxs) -> int:
+    """rank_sum 最小；平局链同 E.11：伤害高 → 参团率高 → 死亡少 → 下标小。"""
+    idxs = list(idxs)
+    if not idxs:
+        return -1
+    return min(idxs, key=lambda i: (sum((ps[i].get("ranks") or {}).values()), -int(ps[i].get("dmg") or 0),
+                                     -float(ps[i].get("kp") or 0), int(ps[i].get("d") or 0), i))
+
+
+def six_block(game: dict) -> dict:
+    """A.4 #25 的 six：values / norm（postgame.six_norm，与 radar.py 同一函数，最小 0.06）/ ranks / first / mvp / est。"""
+    ps = flat(game)
+    axes = list(P.SIX)
+    vals = [[(p.get("six") or {}).get(k, 0) for k in axes] for p in ps]
+    shells = [SimpleNamespace(six=dict(p.get("six") or {})) for p in ps]
+    top = {k: max((float(s.six.get(k, 0) or 0) for s in shells), default=0.0) for k in axes}
+    norm = [[round(x, 3) for x in P.six_norm(s, top)] for s in shells]
+    ranks = [[int((p.get("ranks") or {}).get(k, 0) or 0) for k in axes] for p in ps]
+    first = {}
+    for j, k in enumerate(axes):
+        best = [i for i, r in enumerate(ranks) if r[j] == 1]
+        first[k] = best[0] if len(best) == 1 else best
+    n_mine = len((game.get("teams") or [{}])[0].get("players") or [])
+    mode = game.get("mode", "")
+    return {"axes": axes, "labels": {lg: [P.six_label(k, mode, lg) for k in axes] for lg in ("zh", "en")},
+            "values": vals, "norm": norm, "ranks": ranks, "first": first,
+            "mvp": _mvp(ps, range(n_mine)), "mvp_enemy": _mvp(ps, range(n_mine, len(ps))),
+            "est": [i for i, p in enumerate(ps) if p.get("dead_est")]}
+
+
+def pid_net(game: dict, pid: str) -> tuple[int, int]:
+    """这个人本局压注 + 单挑的净额与手续费（来自本机结算结果，人人可见）。"""
+    d = f = 0
+    for m in ((game.get("bets") or {}).get("markets") or []):
+        for ln in m.get("lines") or []:
+            if ln.get("pid") == pid:
+                d += int(ln.get("delta") or 0)
+                f += int(ln.get("fee") or 0)
+    for r in game.get("duels") or []:
+        for ln in r.get("lines") or []:
+            if ln.get("pid") == pid:
+                d += int(ln.get("delta") or 0)
+                f += int(ln.get("fee") or 0)
+    return d, f
+
+
+def all_fees(game: dict) -> int:
+    n = 0
+    for m in ((game.get("bets") or {}).get("markets") or []):
+        n += sum(int(ln.get("fee") or 0) for ln in m.get("lines") or [])
+    for r in game.get("duels") or []:
+        n += sum(int(ln.get("fee") or 0) for ln in r.get("lines") or [])
+    return n
+
+
+def summary(game: dict, idx: int, net: int, ach_n: int, title_n: int) -> dict:
+    """E.9b §3a 概要块：任何降级状态下都有（来自本机 eog）。"""
+    p = flat(game)[idx]
+    return {"kda": f"{p.get('k', 0)}/{p.get('d', 0)}/{p.get('a', 0)}", "kp": p.get("kp", 0.0),
+            "rank_sum": int(sum((p.get("ranks") or {}).values())),
+            "alive": max(0, int(round(game.get("len") or 0)) - int(p.get("dead") or 0)),
+            "alive_est": bool(p.get("dead_est")), "net": int(net), "ach_n": int(ach_n), "title_n": int(title_n)}
+
+
+def _ranked(rows: list) -> list:
+    pub = sorted([r for r in rows if r["bal"] is not None], key=lambda r: -r["bal"])
+    rest = [r for r in rows if r["bal"] is None]
+    return [{"pid": r["pid"], "name": r["name"], "bal": r["bal"], "rank": i + 1} for i, r in enumerate(pub + rest)]
+
+
+# ---------------------------------------------------------------- 存储 + 接口
+class Debriefs:
+    """`debriefs.json`（config.app_dir()）；party / hof / coins / cfg 都可以为 None（测试）。"""
+
+    def __init__(self, path: str, party=None, hof=None, coins=None, cfg=None, clock=time.time):
+        self.path = path
+        self.party, self.hof, self.coins, self.cfg = party, hof, coins, cfg
+        self.clock = clock
+        self.lock = threading.RLock()
+        self.data = self._load()
+
+    # ---- 存储 ----
+    def _empty(self) -> dict:
+        return {"v": V, "day": day_key(self.clock()), "rev": 0, "new": "", "games": {}}
+
+    def _load(self) -> dict:
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                d = json.load(f)
+            if not isinstance(d, dict) or not isinstance(d.get("games"), dict):
+                raise ValueError("bad debriefs.json")
+        except FileNotFoundError:
+            return self._empty()
+        except Exception:
+            log.warning("debriefs.json 读不了，备份后重建", exc_info=True)
+            try:
+                os.replace(self.path, self.path + f".bad-{int(self.clock())}")
+            except OSError:
+                pass
+            return self._empty()
+        base = self._empty()
+        base.update(d)
+        base["rev"] = int(base.get("rev") or 0)
+        return base
+
+    def _save(self) -> None:
+        tmp = self.path + ".tmp"
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(self.data, f, ensure_ascii=False, separators=(",", ":"))
+            os.replace(tmp, self.path)
+        except OSError:
+            log.warning("保存组队战报失败", exc_info=True)
+
+    def _roll(self) -> None:
+        """换日（07:00）整份清空。"""
+        today = day_key(self.clock())
+        if self.data.get("day") != today:
+            had = bool(self.data["games"])
+            self.data.update(day=today, games={}, new="")
+            if had:
+                self.data["rev"] += 1
+            self._save()
+
+    def _bump(self) -> None:
+        self.data["rev"] += 1
+
+    def _order(self) -> list:
+        """今日的局，旧 → 新。"""
+        return sorted(self.data["games"], key=lambda r: (self.data["games"][r]["t"], r))
+
+    # ---- 生成 ----
+    def on_game(self, rep) -> dict | None:
+        """赛后（HallOfFame.record 与 CoinHub.after_game 之后）调用：开黑 ≥ 2 人才生成；生成后发本机 debrief 消息。"""
+        me = next((p for p in rep.players if p.me), None)
+        if me is None or not me.party or len(rep.party) < 2 or not rep.game_id or getattr(rep, "sample", False):
+            return None
+        if rep.mode in ("PRACTICETOOL", "TUTORIAL"):
+            return None
+        gid = str(rep.game_id)
+        ctx = {}
+        if self.party is not None:
+            ctx = dict((getattr(self.party, "settle_ctx", {}) or {}).get(gid) or {})
+        rec, msg = self.build(rep, ctx)
+        with self.lock:
+            self._roll()
+            if gid in self.data["games"]:
+                return self.data["games"][gid]
+            pend = {}
+            if self.party is not None:
+                for (rnd, frm), d in list((getattr(self.party, "debriefs", {}) or {}).items()):
+                    if rnd == gid:
+                        pend[frm] = d
+            for frm, d in pend.items():
+                self._put_msg(rec, frm, d)
+            self.data["games"][gid] = rec
+            for r in self._order()[:-KEEP]:
+                del self.data["games"][r]
+            self.data["new"] = gid
+            self._bump()
+            self._save()
+        self.send(msg)
+        return rec
+
+    def build(self, rep, ctx: dict) -> tuple[dict, dict]:
+        """(存储记录, 本机要发的 debrief 消息)。"""
+        game = P.game_detail(rep, with_thread=True)
+        groups = P.detail_teams(rep)
+        lines = [p for _t, ps in groups for p in ps]
+        index = {id(p): i for i, p in enumerate(lines)}
+        ours = [p for p in B.side(rep) if p.party]
+        me_line = next(p for p in rep.players if p.me)
+        me_pid = ctx.get("me") or B.default_pid_of(me_line)
+        rstate = ctx.get("rstate") or "none"
+        room = ctx.get("room") or {}
+        lobby = list(ctx.get("lobby") or [])
+
+        def order(p):
+            if p.me:
+                return (0, 0)
+            x = B.default_pid_of(p)
+            return (1, lobby.index(x)) if x in lobby else (2, index.get(id(p), 99))
+        mates = []
+        for slot, p in enumerate(sorted(ours, key=order)):
+            x = B.default_pid_of(p)
+            if p.me:
+                app = "local"
+            elif rstate in ("none", "offline"):
+                app = "offline"
+            elif rstate == "old":
+                app = "old"
+            elif x and room.get(x) == 2:
+                app = "app"
+            elif x and x in room:
+                app = "old"
+            else:
+                app = "no_app"
+            mates.append({"idx": index.get(id(p), -1), "pid": x, "name": p.name, "me": p.me, "slot": slot, "app": app})
+        # 我自己的内容
+        rows, more = cap_ach(ach_rows(self.hof, me_line.unlocked))
+        titles = {"hidden": list(me_line.new_hidden), "party": list(rep.new_party) if me_line.party else []}
+        cc = ctx.get("coin") or {}
+        delta, fee = pid_net(game, me_pid)
+        after = int(self.coins.balance) if self.coins is not None else None
+        before = cc.get("before")
+        if before is None and after is not None:
+            before = after - delta
+        share = bool(ctx.get("share", True))
+        mine = {"ach": rows, "ach_more": more, "titles": titles, "fame": ctx.get("fame"),
+                "coin": {"before": before, "after": after, "delta": delta, "fee": fee, "hidden": False}}
+        duo = {}
+        db, da = ctx.get("duo_before") or {}, ctx.get("duo_after") or {}
+        for m in mates:
+            x = m["pid"]
+            if not m["me"] and x in da and da[x]["games"] > 0:
+                duo[x] = {"before": db.get(x), "after": da[x]}
+        t = int(ctx.get("t") or self.clock())
+        rec = {"round": str(rep.game_id), "t": t, "game": game, "me_pid": me_pid,
+               "relay": dict(ctx.get("relay") or {"connected": False, "proto": 0}), "rstate": rstate,
+               "mates": mates, "mine": mine, "msgs": {}, "duo": duo,
+               "board_before": ctx.get("board_before") or [], "deadline": t + WAIT_SECS, "expired": False}
+        coin_msg = {"before": before, "after": after, "delta": delta, "fee": fee} if share else \
+            {"hidden": True, "delta": delta, "fee": fee}
+        msg = {"round": str(rep.game_id), "ach": [{k: a[k] for k in ACH_KEYS} for a in rows], "ach_more": more,
+               "titles": titles, "fame": ctx.get("fame"), "coin": coin_msg,
+               "duo_seen": list(ctx.get("duo_seen") or [])}
+        return rec, fit_msg({k: msg[k] for k in MSG_KEYS})
+
+    def send(self, msg: dict) -> bool:
+        """发本机 debrief：只在连上 proto 2 中转时发（每局一次）。"""
+        pt = self.party
+        if pt is None or getattr(pt, "ws", None) is None or getattr(pt, "proto", 0) != 2:
+            return False
+        try:
+            return bool(pt.send_debrief(msg))
+        except Exception:
+            log.warning("发送组队战报失败", exc_info=True)
+            return False
+
+    # ---- 队友消息 ----
+    def _put_msg(self, rec: dict, frm: str, d: dict) -> bool:
+        if not any(m["pid"] == frm and not m["me"] for m in rec["mates"]):
+            return False
+        rec["msgs"][frm] = clean_msg(d)
+        return True
+
+    def on_msg(self, d: dict) -> None:
+        """party 线程：收到队友的 debrief（已带 from）。本局还没生成时 party.debriefs 里有缓存，生成时补上。"""
+        frm, rnd = str(d.get("from") or ""), str(d.get("round") or "")
+        with self.lock:
+            self._roll()
+            rec = self.data["games"].get(rnd)
+            if rec is None or not self._put_msg(rec, frm, d):
+                return
+            self._bump()
+            self._save()
+
+    # ---- 状态 / 接口 ----
+    def poll(self) -> None:
+        """等待超时（90 秒）→ debrief_rev +1（每局一次）；换日清空。"""
+        with self.lock:
+            self._roll()
+            now = self.clock()
+            changed = False
+            for rec in self.data["games"].values():
+                if rec.get("expired") or now < rec["deadline"]:
+                    continue
+                rec["expired"] = True
+                if any(m["app"] == "app" and m["pid"] not in rec["msgs"] for m in rec["mates"]):
+                    self._bump()
+                changed = True
+            if changed:
+                self._save()
+
+    def state_view(self) -> dict:
+        self.poll()
+        with self.lock:
+            return {"debrief_rev": int(self.data["rev"]), "debrief_new": str(self.data.get("new") or "")}
+
+    def _mate_state(self, rec: dict, m: dict, now: float) -> str:
+        if m["me"]:
+            return "ok"
+        if m["app"] == "app":
+            if m["pid"] in rec["msgs"]:
+                return "ok"
+            return "waiting" if now < rec["deadline"] else "missing"
+        if m["pid"] in rec["msgs"]:            # 判成 old / no_app 的人也发来了：照样用
+            return "ok"
+        return m["app"]
+
+    def list_view(self) -> dict:
+        """A.4 #24：今日组排局，新到旧，≤ 20。"""
+        self.poll()
+        with self.lock:
+            now = self.clock()
+            items = []
+            for r in reversed(self._order()):
+                rec = self.data["games"][r]
+                g = rec["game"]
+                ps = flat(g)
+                me = next((m for m in rec["mates"] if m["me"]), None)
+                mp = ps[me["idx"]] if me and 0 <= me["idx"] < len(ps) else {}
+                states = [self._mate_state(rec, m, now) for m in rec["mates"]]
+                items.append({"round": r, "t": rec["t"], "mode": g.get("mode", ""), "len": g.get("len", 0),
+                              "win": bool(g.get("win")), "score": list(g.get("score") or [0, 0]),
+                              "me": {"champion": mp.get("champion", ""), "cid": mp.get("cid", 0), "k": mp.get("k", 0),
+                                     "d": mp.get("d", 0), "a": mp.get("a", 0)},
+                              "mates": sum(1 for m in rec["mates"] if not m["me"]),
+                              "my_delta": pid_net(g, rec["me_pid"])[0],
+                              "ready": "waiting" not in states, "unread": r == self.data.get("new")})
+            return {"day": self.data["day"], "items": items}
+
+    def view(self, rnd=None) -> dict:
+        """A.4 #25。round=None → 最新一局。打开即已读（debrief_new 清空）。"""
+        self.poll()
+        with self.lock:
+            order = self._order()
+            if not order:
+                raise DebriefError("none")
+            rnd = str(rnd) if rnd not in (None, "") else order[-1]
+            rec = self.data["games"].get(rnd)
+            if rec is None:
+                raise DebriefError("unknown")
+            if self.data.get("new") == rnd:
+                self.data["new"] = ""
+                self._save()
+            return self._model(rec, order.index(rnd) + 1, len(order))
+
+    def _model(self, rec: dict, index: int, of: int) -> dict:
+        now = self.clock()
+        game = copy.deepcopy(rec["game"])
+        ps = flat(game)
+        mates = []
+        for m in rec["mates"]:
+            st = self._mate_state(rec, m, now)
+            delta, fee = pid_net(game, m["pid"]) if m["pid"] else (0, 0)
+            if m["me"]:
+                src, body = "local", copy.deepcopy(rec["mine"])
+            elif st == "ok":
+                msg = rec["msgs"][m["pid"]]
+                c = msg["coin"]
+                coin = {"before": None, "after": None, "delta": c["delta"], "fee": c["fee"], "hidden": True} \
+                    if c.get("hidden") else {"before": c.get("before"), "after": c.get("after"), "delta": c["delta"],
+                                             "fee": c["fee"], "hidden": False}
+                src, body = "relay", {"ach": msg["ach"], "ach_more": msg["ach_more"], "titles": msg["titles"],
+                                      "fame": msg["fame"], "coin": coin}
+            else:
+                coin = {"before": None, "after": None, "delta": delta, "fee": fee, "hidden": False} \
+                    if st in ("waiting", "missing") else None
+                src, body = "none", {"ach": [], "ach_more": 0, "titles": {"hidden": [], "party": []},
+                                     "fame": None, "coin": coin}
+            if st == "ok":
+                ach_n = len(body["ach"]) + int(body["ach_more"])
+                title_n = len(body["titles"].get("hidden") or []) + len(body["titles"].get("party") or [])
+            else:
+                ach_n = title_n = 0
+            net = body["coin"]["delta"] if body.get("coin") else delta
+            row = {"idx": m["idx"], "pid": m["pid"], "name": m["name"], "me": m["me"], "slot": m["slot"],
+                   "state": st, "source": src, **body,
+                   "duo": None if m["me"] else copy.deepcopy(rec["duo"].get(m["pid"])),
+                   "summary": summary(game, m["idx"], net, ach_n, title_n) if 0 <= m["idx"] < len(ps) else None}
+            mates.append(row)
+        rstate = rec.get("rstate") or "none"
+        missing = []
+        if game.get("thread") is None:
+            missing.append("timeline")
+        board = None
+        if rstate == "ok":
+            board = self._board(rec, mates)
+        else:
+            missing += ["relay", "board"]
+        n_mine = len((game.get("teams") or [{}])[0].get("players") or [])
+        return {"round": rec["round"], "rev": int(self.data["rev"]), "t": rec["t"], "index": index, "of": of,
+                "game": game, "me_pid": rec["me_pid"], "relay": dict(rec["relay"]), "mates": mates,
+                "six": six_block(game), "kp": {str(i): ps[i].get("kp", 0.0) for i in range(n_mine)},
+                "bets": game.get("bets"), "duels": game.get("duels"), "board": board, "missing": missing,
+                # gate P7 条件 6：凡提到玩家的结构都能拿到名字——pairs / 单挑 lines 只有 pid，用这张表查（名字不拼英雄名）
+                "names": {p["pid"]: p.get("name", "") for p in ps if p.get("pid")}}
+
+    def _board(self, rec: dict, mates: list) -> dict:
+        """币榜两份：before = 每人下注前最后一条 bal（m13）；after = 队友战报的 coin.after，没有就用结算后收到的 bal。"""
+        by = {m["pid"]: m for m in mates}
+        live = dict(getattr(self.party, "board", {}) or {}) if self.party is not None else {}
+        before, after = [], []
+        for r in rec.get("board_before") or []:
+            x = r["pid"]
+            before.append({"pid": x, "name": r.get("name") or (by.get(x) or {}).get("name", ""),
+                           "bal": None if r.get("hidden") else r.get("bal")})
+            m = by.get(x)
+            if r.get("hidden"):
+                bal = None
+            elif m is not None and m["me"]:
+                bal = (m.get("coin") or {}).get("after")
+            elif m is not None and m["state"] == "ok" and not (m.get("coin") or {}).get("hidden"):
+                bal = (m.get("coin") or {}).get("after")
+            else:
+                b = live.get(x) or {}
+                bal = b.get("bal") if not b.get("hidden") and int(b.get("t") or 0) >= rec["t"] else None
+            after.append({"pid": x, "name": before[-1]["name"], "bal": bal})
+        return {"before": _ranked(before), "after": _ranked(after), "fees": all_fees(rec["game"])}

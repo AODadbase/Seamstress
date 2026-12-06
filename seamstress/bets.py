@@ -151,6 +151,28 @@ def _tops(players, value) -> tuple[set, int]:
     return {id(p) for p, v in vals if v == top}, top
 
 
+def _party_tops(rep):
+    """第 3 步的"第一"：我方（side）开黑成员里伤害 / 承伤最高的人（id 集合）与最高值。settle 与 void_reason 共用。"""
+    party = [p for p in side(rep) if p.party]
+    top_d, vd = _tops(party, lambda q: q.damage)
+    top_t, vt = _tops(party, lambda q: q.taken + q.mitigated)
+    return top_d, vd, top_t, vt
+
+
+def whole_refund(rep) -> bool:
+    """整局退还（与快照无关的部分）：提前投降 / 模式关闭 / 斗魂开黑不同小队。没有锁定快照另由 settle 判定。"""
+    return rep is None or early_surrender(rep) or bool(mode_reason(rep.mode)) or cherry_split(rep)
+
+
+def void_reason(rep, market: str) -> str:
+    """一个盘口为什么作废（gate P7 条件 8：Discord 币段落与 settle 同一来源）：
+    "whole" = 整局退还（提前投降 / 模式关闭 / 斗魂分队）；"zero" = 第一为 0（单盘作废）；"" = 不作废。"""
+    if whole_refund(rep):
+        return "whole"
+    _d, vd, _t, vt = _party_tops(rep)
+    return "zero" if {"dmg": vd <= 0, "tank": vt <= 0, "both": vd <= 0 or vt <= 0}[market] else ""
+
+
 def digest(result: dict) -> str:
     """sha1(规范 JSON)[:12]：去掉所有 `name` 与 `digest` 字段，sort_keys、紧凑分隔、ensure_ascii=False（v6 m10）。"""
     def strip(o):
@@ -190,14 +212,11 @@ def settle(snapshot: dict | None, rep, pid_of=None) -> dict:
     ours = side(rep) if rep is not None else []
     our_pids = {pid_of(p) for p in ours} - {""}
     bets = {str(p): b for p, b in raw.items() if str(p) in our_pids and isinstance(b, dict)}     # 第 1 步
-    if (not snapshot.get("locked") or rep is None or early_surrender(rep)                          # 第 2 步 / 无锁定快照
-            or mode_reason(rep.mode) or cherry_split(rep)):
+    if not snapshot.get("locked") or whole_refund(rep):                                             # 第 2 步 / 无锁定快照
         return _refund_all(rnd, bets)
-    party = [p for p in ours if p.party]                                                           # 第 3 步
-    by_pid = {pid_of(p): p for p in ours}
-    top_d, vd = _tops(party, lambda q: q.damage)
-    top_t, vt = _tops(party, lambda q: q.taken + q.mitigated)
-    void = {"dmg": vd <= 0, "tank": vt <= 0, "both": vd <= 0 or vt <= 0}
+    by_pid = {pid_of(p): p for p in ours}                                                          # 第 3 步
+    top_d, _vd, top_t, _vt = _party_tops(rep)
+    void = {m: void_reason(rep, m) == "zero" for m in MARKETS}
     top_both = top_d & top_t
 
     def is_top(m, p):

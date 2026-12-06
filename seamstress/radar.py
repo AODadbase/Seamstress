@@ -232,9 +232,10 @@ def _blend(c, a, base):
     return tuple(round(base[i] * (1 - a) + c[i] * a) for i in range(3))
 
 
-def _value_text(k: str, v, mode: str) -> str:
+def _value_text(k: str, v, mode: str, est: bool = False) -> str:
+    """顶点数值；无视野模式第 6 轴是存活 m:ss，客户端没给阵亡时长、用估算值时前面加 "≈"（gate P7 条件 4）。"""
     if k == "vision" and P.no_vision(mode):
-        return f"{int(v) // 60}:{int(v) % 60:02d}"
+        return ("≈" if est else "") + f"{int(v) // 60}:{int(v) % 60:02d}"
     return P._six_value(k, v)
 
 
@@ -305,7 +306,7 @@ def _panel(img, d, fonts, rep, p, i, ox, oy, k, lang, top):
         zero = top.get(key, 0) <= 0
         rank = p.ranks.get(key, 0)
         lab = P.six_label(key, rep.mode, lang)
-        val = _value_text(key, p.six.get(key, 0), rep.mode)
+        val = _value_text(key, p.six.get(key, 0), rep.mode, P.dead_estimated(p))
         rk = f"#{rank}" if rank else ""
         anchor = "m" if j in (0, 3) else ("l" if j in (1, 2) else "r")
         dx = 0 if j in (0, 3) else (s(-4) if j in (1, 2) else s(4))
@@ -317,7 +318,7 @@ def _panel(img, d, fonts, rep, p, i, ox, oy, k, lang, top):
         d.text((lx + dx, y2), f"{val} {rk}".strip(), font=fv, fill=val_col, anchor=anchor + "m")
 
 
-def _title_band(d, fonts, rep, k, lang, width):
+def _title_band(d, fonts, rep, k, lang):
     """顶部标题带（逻辑高 40，横跨全宽）："六维图" + 说明；斗魂另注"（16 人）"。"""
     S = RADAR_STYLE
     s = lambda v: v * k                 # noqa: E731
@@ -348,7 +349,7 @@ def render(rep, members=None, lang: str = "zh") -> bytes | None:
     d = ImageDraw.Draw(img)
     fonts = _Fonts(ImageFont, k)
     top = P.six_top(rep)
-    _title_band(d, fonts, rep, k, lang, W)
+    _title_band(d, fonts, rep, k, lang)
     for i, (p, (ox, oy)) in enumerate(zip(ps, pos)):
         _panel(img, d, fonts, rep, p, i, ox, oy, k, lang, top)
     out = img.resize((W * OUT_SCALE, H * OUT_SCALE), Image.LANCZOS)

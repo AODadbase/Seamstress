@@ -1800,11 +1800,6 @@ def _coin_lines(rep: Report, lang: str, names: dict) -> list:
     tx = DTEXT[lang]
     res = rep.bets or {}
     by_m = {m["id"]: m for m in res.get("markets") or []}
-    whole = bets.early_surrender(rep) or bool(bets.mode_reason(rep.mode)) or bets.cherry_split(rep)
-    party = [p for p in rep.mine if p.party] or rep.mine
-    tops = {"dmg": max((p.damage for p in party), default=0),
-            "tank": max((p.taken + p.mitigated for p in party), default=0)}
-    tops["both"] = min(tops["dmg"], tops["tank"])
     out = []
     for m in bets.MARKETS:
         head = tx["mk"][m]
@@ -1814,7 +1809,7 @@ def _coin_lines(rep: Report, lang: str, names: dict) -> list:
             out.append((f"{head} · {tx['no_bets']}", None))
             continue
         if mk.get("void"):
-            why = tx["void0"] if (not whole and tops[m] <= 0) else tx["void_all"]
+            why = tx["void0"] if bets.void_reason(rep, m) == "zero" else tx["void_all"]     # 与 bets.settle 同一判定
             out.append((f"{head} · {why}", None))
             continue
         if mk.get("refund"):
