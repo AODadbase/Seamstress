@@ -71,6 +71,7 @@ html:not([data-motion=full]) .sw-tabs .patch{transition:none}
   padding:0 12px;font:inherit;font-size:13px;user-select:text;transition:border-color var(--d-fast) var(--ease-out)}
 .sw-q input:focus{border-color:var(--gwen-hi);outline:none}
 .sw-bar select{height:32px;border-radius:var(--r-md);border:1px solid var(--line-strong);background:var(--surface-1);color:var(--text);font:inherit;font-size:13px;padding:0 8px;max-width:180px}
+@media (max-width:1100px){.sw-q{flex:1 1 140px;min-width:120px}.sw-bar select{max-width:136px;min-width:0}}
 .sw-tb{display:flex;gap:4px}
 .sw-tb button{height:32px;padding:0 10px;border-radius:var(--r-md);border:1px solid var(--line);font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;
   transition:color var(--d-fast) var(--ease-out),border-color var(--d-fast) var(--ease-out),background-color var(--d-fast) var(--ease-out)}

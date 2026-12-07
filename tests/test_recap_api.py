@@ -63,8 +63,10 @@ process.stdout.write(JSON.stringify({
 def test_index_calls_only_render_recap():
     s = _src(INDEX)
     assert '<script src="recap.js"></script>' in s
-    assert "renderRecap(" in s
-    used = set(re.findall(r"\bRECAP\.([A-Za-z_]+)", s))
+    # 2.0.2 起名人堂那一局由 stitchwork.js（U4 针织成就页）渲染；两处合起来仍只经 renderRecap
+    sw = _src(os.path.join(UI, "stitchwork.js"))
+    assert "renderRecap(" in s + sw
+    used = set(re.findall(r"\bRECAP\.([A-Za-z_]+)", s + sw))
     assert used <= {"names", "onTitle"}, f"index.html 只能经 renderRecap 渲染（只允许设钩子）：{used}"
     for old in ("sixCard", "sixChips", "SIX_KEYS", "function sixName"):
         assert old not in s, old
