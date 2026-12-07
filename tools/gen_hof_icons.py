@@ -28,9 +28,13 @@ import sys
 import cairosvg
 import cv2
 import numpy as np
-import potrace
 from PIL import Image
-from scipy import ndimage as ndi
+
+try:                                  # 生成才需要；--check 只用 cairosvg / opencv / numpy
+    import potrace
+    from scipy import ndimage as ndi
+except ImportError:                   # pragma: no cover
+    potrace = ndi = None
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -131,9 +135,22 @@ def glyph(body: str) -> dict:
     return {"d": d, "s": s, "o": o, "nodes": nd, "nodes_s": ns, "r_s": r_s, "src_nodes": src_nodes, "ink": int(full.sum()), "ink_src": int(m.sum())}
 
 
+def family_aliases(km: dict) -> dict:
+    """U4：生成族（ptx_* / pts_* / 档位族……）的键按 achgen 的 glyph 字段指到已有字形（同一族共享字形，C.3）。
+    badge.js 只拿到 family，所以 family 本身要在 HOF_ICON_NAMES 里。"""
+    sys.path.insert(0, os.path.dirname(HERE))
+    from seamstress import achgen
+    out = {}
+    for f in achgen.families(include_hidden=True):
+        if ui_glyph_name(km, f["family"]) is None and ui_glyph_name(km, f["glyph"]):
+            out[f["family"]] = ui_glyph_name(km, f["glyph"])
+    return out
+
+
 def keymap() -> dict:
     km = dict(M)
     km.update(SEAM_KEYS)
+    km.update(family_aliases(km))
     bad = sorted({v for v in km.values() if v in BANNED})
     if bad:
         raise SystemExit(f"禁用字形仍被引用：{bad}")
@@ -173,6 +190,104 @@ def main(path: str, stats: bool = False) -> None:
         json.dump(st, open(stats, "w"), indent=0)
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# --check（gate U3 → U4 条件 5、7.4；M4 把它包成 pytest）
+#   1. 图标齐全：achgen.families(include_hidden=True) 的每个族，按 badge.js glyphName() 的同一规则
+#      （去掉 @cid，再试去掉 _数字[mk] 后缀）在 HOF_ICON_NAMES 里有键，并且对应的字形在 HOF_GLYPHS 里。缺一个 → 退出码 1。
+#   2. 简化版 -s 的最小特征（口径）：把 s 按 512 网格栅格化，取最大的 w（徽章单位，步长 0.2；1 单位 = 512/30 网格），
+#      使以 w 为直径的圆盘做开运算削掉的墨、做闭运算填上的空白各 ≤ 墨量的 2%（线、孔、间隙同一个尺）。目标 ≥ MIN_FEATURE。
+#      没达到的逐个列出；--strict 时它们也让退出码为 1。
+#   3. 节点比（口径）：s 的路径段数 ÷ 源字形的路径段数（seg_count，game-icons 省略的命令字母按参数个数补齐）。
+#      自绘字形的源 = tools/hof_glyphs_seam.py 里的 SVG。需要 game-icons 的 icons.json（--icons 路径）才算得出保留字形的比；
+#      > 60% 的列出来（要逐个出 40px DPR1 灰度格）。40% 只是参考值。
+MIN_FEATURE, NODE_FLAG = 4.0, .60
+
+
+def _ui_glyphs() -> tuple[dict, dict]:
+    glyphs = {}
+    for f in ("hof_icons_seam.js", "hof_icons.js"):
+        src = open(os.path.join(UI, f), encoding="utf-8").read()
+        m = re.search(r"Object\.assign\(\(typeof HOF_GLYPHS[^)]*\) \|\| \{\}, (\{.*?\})\);\n", src, re.S)
+        glyphs.update(json.loads(m.group(1)))
+    src = open(os.path.join(UI, "hof_icons.js"), encoding="utf-8").read()
+    names = json.loads(re.search(r"const HOF_ICON_NAMES = (\{.*?\});\n", src, re.S).group(1))
+    return glyphs, names
+
+
+def ui_glyph_name(names: dict, family: str):
+    k = str(family or "").split("@")[0]
+    return names.get(k) or names.get(re.sub(r"_[0-9]+[mk]?$", "", k))
+
+
+def _ras_path(d: str) -> np.ndarray:
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {N} {N}" width="{N}" height="{N}">'
+           f'<rect width="{N}" height="{N}" fill="#fff"/><path fill-rule="evenodd" d="{d}"/></svg>')
+    return np.asarray(Image.open(io.BytesIO(cairosvg.svg2png(bytestring=svg.encode()))).convert("L")) < 128
+
+
+def min_feature(d: str, tol: float = .02) -> float:
+    m = _ras_path(d)
+    ink, u, best = max(1, int(m.sum())), m.astype(np.uint8), 0.0
+    for w10 in range(2, 81, 2):
+        r = max(1, int(round(w10 / 10 * N / 30 / 2)))
+        op = cv2.morphologyEx(u, cv2.MORPH_OPEN, _disk(r)) > 0
+        cl = cv2.morphologyEx(u, cv2.MORPH_CLOSE, _disk(r)) > 0
+        if (m & ~op).sum() / ink > tol or (cl & ~m).sum() / ink > tol:
+            break
+        best = w10 / 10
+    return best
+
+
+def check(icons: str | None = None, strict: bool = False, out: str | None = None) -> int:
+    sys.path.insert(0, os.path.dirname(HERE))
+    from seamstress import achgen
+    glyphs, names = _ui_glyphs()
+    fams = achgen.families(include_hidden=True)
+    missing = [f["family"] for f in fams if (ui_glyph_name(names, f["family"]) or "") not in glyphs]
+    src = {}
+    if icons:
+        d = json.load(open(icons, encoding="utf-8"))
+        ic, al = d["icons"], d.get("aliases", {})
+        src = {n: (ic[n] if n in ic else ic[al[n]["parent"]])["body"] for n in glyphs if n not in SEAM and (n in ic or n in al)}
+    src.update({n: SEAM[n] for n in glyphs if n in SEAM})
+    rows = {}
+    for n in sorted(glyphs):
+        s = glyphs[n][1]
+        ns = len(re.findall(r"[lc]", s))
+        rows[n] = {"min_feature": min_feature(s), "nodes_s": ns, "src_nodes": seg_count(src[n]) if n in src else None}
+        rows[n]["node_ratio"] = round(ns / rows[n]["src_nodes"], 3) if rows[n]["src_nodes"] else None
+    thin = sorted(n for n, r in rows.items() if r["min_feature"] < MIN_FEATURE)
+    heavy = sorted(n for n, r in rows.items() if r["node_ratio"] is not None and r["node_ratio"] > NODE_FLAG)
+    mf = sorted(r["min_feature"] for r in rows.values())
+    print(f"families: {len(fams)} (include_hidden=True); keys {len(names)}; glyphs {len(glyphs)}; missing icons: {len(missing)}")
+    for f in missing:
+        print("  MISSING", f)
+    print(f"-s min feature (badge units, 2% open/close): min {mf[0]} median {mf[len(mf) // 2]} max {mf[-1]}; "
+          f">= {MIN_FEATURE}: {len(mf) - len(thin)}/{len(mf)}")
+    print(f"node ratio > {NODE_FLAG:.0%}: {len(heavy)}" + ("" if icons else " (no --icons: game-icons ratios not computed)"))
+    if out:
+        json.dump({"families": len(fams), "missing": missing, "thin": thin, "heavy": heavy, "glyphs": rows},
+                  open(out, "w", encoding="utf-8"), ensure_ascii=False, indent=0)
+    return 1 if missing or (strict and thin) else 0
+
+
+def write_names() -> None:
+    """只重写 hof_icons.js 的 HOF_ICON_NAMES 一行（字形不变，不需要 game-icons 源包）。"""
+    p = os.path.join(UI, "hof_icons.js")
+    src = open(p, encoding="utf-8").read()
+    km = keymap()
+    line = "const HOF_ICON_NAMES = " + json.dumps(km, ensure_ascii=False, separators=(",", ":")) + ";\n"
+    src = re.sub(r"const HOF_ICON_NAMES = \{.*?\};\n", lambda _: line, src, count=1, flags=re.S)
+    open(p, "w", encoding="utf-8").write(src)
+    print(f"{len(km)} keys")
+
+
 if __name__ == "__main__":
     a = sys.argv[1:]
+    if a and a[0] == "--names":
+        write_names()
+        sys.exit(0)
+    if a and a[0] == "--check":
+        opt = dict(zip(a[1::2], a[2::2])) if "--strict" not in a else dict(zip([x for x in a[1:] if x != "--strict"][::2], [x for x in a[1:] if x != "--strict"][1::2]))
+        sys.exit(check(opt.get("--icons"), "--strict" in a, opt.get("--json")))
     main(a[0], a[2] if len(a) > 2 and a[1] == "--stats" else False)
