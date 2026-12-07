@@ -508,7 +508,8 @@ function fullCut(from, to, dr, opts) {
 const NOSWIPE = 'button:not(.seam-handle), a, input, select, textarea, label, [contenteditable]:not([contenteditable=false]), ' +
                 '[draggable=true], [role=slider], .tcard, .tslot, .imp, .drawer, header, [data-noswipe]';
 NAV.NOSWIPE = NOSWIPE;
-const anyOverlay = () => !!document.querySelector('.modal.on, .drawer.open');
+// U4：针织成就整页（#sw.on）打开时，拖动和横扫整体禁用（gate U3 → U4 条件 10）
+const anyOverlay = () => !!document.querySelector('.modal.on, .drawer.open, #sw.on');
 function selectable(el) {                 // Tester 12：可选文字（user-select:text / all）上横拖是选字，不是切屏；不用等 U5 补 data-noswipe
   for (; el && el !== screens && el instanceof Element; el = el.parentElement) {
     const u = getComputedStyle(el).userSelect || getComputedStyle(el).webkitUserSelect;
@@ -725,11 +726,14 @@ document.addEventListener('keydown', e => {
   if (!mod || e.altKey || e.shiftKey || inField(e.target)) return;
   if (document.querySelector('.modal.on')) return;
   let to = null;
+  const swOpen = !!(window.SW && SW.isOpen());
   if (e.key === 'ArrowLeft' || e.key === '1') to = 'music';
   else if (e.key === 'ArrowRight' || e.key === '2') to = 'party';
-  else if (e.key === '3') { e.preventDefault(); if (typeof openHof === 'function') openHof(); return; }
+  else if (e.key === '3') { e.preventDefault(); if (window.SW && !swOpen) SW.open(); return; }   // U4：Ctrl/⌘+3 打开针织成就整页（取代 openHof）
   if (!to) return;
+  if (swOpen && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return;   // 页面里的方向键属于网格（带修饰键也不切屏）
   e.preventDefault();
+  if (swOpen) SW.close({instant: true});          // 页面打开时按 Ctrl/⌘+1/2：先关页面，再按键盘档切到对应的屏
   NAV.go(to, 'key');
 });
 // 切换器：role=tablist，方向键在两段之间移动焦点，Enter / Space 切换（键盘触发 = 'key' 档）

@@ -29,11 +29,20 @@ BOARD = ("name", "cid", "k", "d", "a", "dmg", "taken", "heal", "gold", "cs", "ti
 NAMES = {887: "格温", 37: "娑娜", 222: "金克斯", 64: "李青", 86: "盖伦", 901: "Smolder", 1: "安妮"}
 
 
+LEGACY = {"players", "recent", "ach_found", "ach_total", "party_found", "party_total", "hidden_total", "games", "wins"}
+
+
 def hof_keys() -> set:
-    src = open(INDEX, encoding="utf-8").read()
-    keys = set(re.findall(r"\bHOF\??\.([A-Za-z_]\w*)", src))
-    assert {"recent", "players", "hidden", "party", "titles"} <= keys     # 正则确实取到了旧窗口的读点
-    assert "hidden_total" not in keys                                    # U1（B.0.9）：旧窗口不再显示分母，只写"已发现 N 个"
+    """U4 起旧窗口删除；#10 的读者 = 针织成就整页（stitchwork.js 的 S.hof / H）与 recap.js 的名字查询（HOFv()）。
+    它们读的键都必须在输出里、不是 null；#10 的旧字段（M4 删除）一个都不读（gate U3 → U4 条件 7.1 / 7.3）。"""
+    sw = open(os.path.join(os.path.dirname(INDEX), "stitchwork.js"), encoding="utf-8").read()
+    rc = open(os.path.join(os.path.dirname(INDEX), "recap.js"), encoding="utf-8").read()
+    keys = set(re.findall(r"\bS\.hof\.([A-Za-z_]\w*)", sw)) | set(re.findall(r"\bH\.([A-Za-z_]\w*)", sw))
+    keys |= set(re.findall(r"\(HOFv\(\) \|\| \{\}\)\.([A-Za-z_]\w*)", rc))
+    assert {"ach", "hidden", "party", "titles"} <= keys                  # 正则确实取到了读点
+    assert not (keys & (LEGACY - {"games", "wins"})), keys & LEGACY       # 新页面不读旧字段
+    assert "hof_game" not in re.findall(r"api\('(\w+)'", open(INDEX, encoding="utf-8").read())
+    assert not re.search(r"\bopenHof\s*\(|id=\"hof\"", open(INDEX, encoding="utf-8").read())   # 旧模态框的调用方已删
     return keys
 
 

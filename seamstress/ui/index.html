@@ -600,156 +600,7 @@ header{gap:16px}
 .sc.off{--c:#8E2A35;background:rgba(142,42,53,.10);border-color:rgba(142,42,53,.45)}
 .sc.off .top b{color:#C99AA0;text-decoration:line-through}
 .sc.off .ctl{opacity:.45;pointer-events:none}
-/* ================= 名人堂 ================= */
-#hof .box{width:min(1180px,96vw);height:min(860px,92vh);max-height:none;position:relative;overflow:hidden;
-  background:radial-gradient(900px 380px at 50% -120px,rgba(232,199,122,.20),transparent 70%),
-             radial-gradient(700px 500px at 110% 110%,rgba(178,107,255,.12),transparent 70%),#0B1130;
-  border:1px solid rgba(232,199,122,.28);box-shadow:0 30px 90px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,230,168,.12)}
-#hof .hof-x{position:absolute;right:16px;top:14px;z-index:3;background:rgba(11,17,48,.85);border-radius:50%;width:34px;height:34px;padding:0}
-#hof .bd{padding:0 30px 30px}
-.hof-hero{display:flex;align-items:center;gap:26px;padding:30px 0 22px}
-.hof-crest{position:relative;width:92px;height:92px;flex:none;display:grid;place-items:center}
-.hof-crest::before{content:"";position:absolute;inset:0;border-radius:50%;
-  background:conic-gradient(from 200deg,var(--prism-1),var(--prism-2),var(--prism-3),var(--prism-4),var(--prism-5),var(--prism-1));
-  -webkit-mask:radial-gradient(circle,transparent 40px,#000 41px);mask:radial-gradient(circle,transparent 40px,#000 41px);filter:blur(.3px)}
-.hof-crest::after{content:"";position:absolute;inset:-14px;border-radius:50%;background:radial-gradient(circle,rgba(232,199,122,.35),transparent 65%)}
-.hof-crest b{position:relative;z-index:1;font-size:40px;color:#FFE6A8;text-shadow:0 0 18px rgba(255,210,122,.8)}
-/* 空闲 = 零装饰循环（分镜 0.2）：原 hofspin / slide 无限循环已去掉，改静态 */
-.hof-name h2{font-family:var(--display);font-size:32px;letter-spacing:.2em;white-space:nowrap;font-weight:700;
-  background:linear-gradient(90deg,#FFF1C9,#E8C77A 40%,#FFB36B 70%,#FFF1C9);background-size:200% 100%;
-  -webkit-background-clip:text;background-clip:text;color:transparent}
-.hof-name p{margin-top:4px;color:var(--muted);font-size:13px;letter-spacing:.3em}
-.hof-stats{margin-left:auto;display:flex;gap:12px}
-.hst{display:flex;align-items:center;gap:12px;padding:12px 16px 12px 12px;border-radius:14px;min-width:150px;
-  background:linear-gradient(160deg,rgba(255,255,255,.06),rgba(255,255,255,.015));border:1px solid rgba(255,255,255,.08)}
-.hst svg{width:46px;height:46px;transform:rotate(-90deg);flex:none}
-.hst svg circle{fill:none;stroke-width:5}
-.hst svg .bg{stroke:rgba(255,255,255,.08)}
-.hst svg .fg{stroke:var(--c,#E8C77A);stroke-linecap:round;filter:drop-shadow(0 0 4px var(--c,#E8C77A))}
-.hst .v{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;color:#fff}
-.hst .v small{font-size:12px;color:var(--muted);font-weight:500}
-.hst .k{font-size:11.5px;color:var(--muted);letter-spacing:.08em;margin-top:1px}
-.hof-sec{display:flex;align-items:baseline;gap:10px;margin:26px 0 12px}
-.hof-sec h4{font-size:13px;letter-spacing:.28em;color:#FFE6A8;font-weight:600}
-.hof-sec small{color:var(--muted);font-size:12px}
-.hof-sec::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,rgba(232,199,122,.35),transparent);align-self:center}
-.hof-recent{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
-.hrc{display:flex;gap:12px;align-items:center;padding:12px 14px;border-radius:14px;position:relative;overflow:hidden;
-  background:linear-gradient(110deg,color-mix(in srgb,var(--r1) 22%,transparent),rgba(255,255,255,.02) 70%);border:1px solid color-mix(in srgb,var(--r1) 40%,transparent)}
-.hrc .tx{min-width:0}.hrc .tx b{display:block;font-size:14px}
-.hrc .tx span{display:block;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.hrc .em{position:absolute;right:10px;top:6px;font-size:30px;opacity:.22}
-.hof-tabs{position:sticky;top:0;z-index:2;display:flex;gap:4px;margin:8px -30px 0;padding:0 30px;
-  background:linear-gradient(180deg,#0B1130 75%,rgba(11,17,48,0));border-bottom:1px solid var(--line)}
-.hof-tabs button{padding:14px 18px 12px;color:var(--muted);font-size:14px;letter-spacing:.08em;border-bottom:2px solid transparent;margin-bottom:-1px;transition:.2s}
-.hof-tabs button b{margin-left:6px;font-size:12px;color:#E8C77A;font-weight:600}
-.hof-tabs button.on{color:#fff;border-color:#E8C77A;text-shadow:0 0 12px rgba(232,199,122,.6)}
-.hof-filter{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
-.hof-filter button{padding:5px 13px;border-radius:999px;font-size:12.5px;color:var(--muted);border:1px solid var(--line);background:rgba(255,255,255,.02)}
-.hof-filter button.on{color:#1a1530;background:#E8C77A;border-color:#E8C77A;font-weight:600}
-.hof-filter .sp{flex:1}
-.hof-basic{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:8px}
-.hb{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:12px;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.06)}
-.hb i{font-style:normal;font-size:20px}.hb b{font-size:13px;display:block}.hb small{font-size:11px;color:var(--muted)}
-.hb .n{margin-left:auto;font-size:12px;color:#E8C77A;font-variant-numeric:tabular-nums}
-.hof-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(258px,1fr));gap:14px}
-.hof-grid.wide{grid-template-columns:repeat(auto-fill,minmax(360px,1fr))}
-/* 三档 = 金属 token（U1：白银 / 黄金 / 棱彩；不再用橙紫蓝） */
-.r-prism{--r1:var(--lavender);--r2:var(--metal-prism)}.r-gold{--r1:var(--metal-gold);--r2:var(--metal-gold-hi)}.r-silver{--r1:var(--metal-silver);--r2:var(--metal-silver-hi)}
-.tc{position:relative;border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:10px;overflow:hidden;transition:transform .2s,box-shadow .2s;
-  background:linear-gradient(165deg,color-mix(in srgb,var(--r1) 16%,#121a40),#0E1534 60%);border:1px solid color-mix(in srgb,var(--r1) 45%,transparent)}
-.tc::before{content:"";position:absolute;inset:0 0 auto 0;height:3px;background:linear-gradient(90deg,var(--r1),var(--r2),var(--r1))}
-.tc:hover{transform:translateY(-3px);box-shadow:0 14px 34px color-mix(in srgb,var(--r1) 30%,transparent)}
-.tc.r-prism::after{content:"";position:absolute;inset:-1px;border-radius:16px;pointer-events:none;padding:1px;
-  background:linear-gradient(120deg,var(--prism-1),var(--prism-2),var(--prism-3),var(--prism-4),var(--prism-5));opacity:.7;
-  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
-.tc .hd2{display:flex;align-items:center;gap:12px}
-.hbadge{width:48px;height:48px;flex:none;border-radius:50%;display:grid;place-items:center;font-size:24px;position:relative;
-  background:radial-gradient(circle at 35% 30%,color-mix(in srgb,var(--r2) 45%,transparent),color-mix(in srgb,var(--r1) 25%,#0B1130) 70%);
-  box-shadow:0 0 0 2px color-mix(in srgb,var(--r1) 70%,transparent),0 0 18px color-mix(in srgb,var(--r1) 45%,transparent)}
-.tc .nm{min-width:0;flex:1}.tc .nm b{display:block;font-size:16px;letter-spacing:.04em}
-.pill{display:inline-block;font-size:10.5px;letter-spacing:.1em;padding:2px 8px;border-radius:999px;margin-top:4px;
-  color:var(--r2);background:color-mix(in srgb,var(--r1) 18%,transparent);border:1px solid color-mix(in srgb,var(--r1) 40%,transparent)}
-.cnt{align-self:flex-start;font-size:13px;font-weight:700;color:#fff;padding:3px 9px;border-radius:8px;background:rgba(0,0,0,.3);font-variant-numeric:tabular-nums}
-.tc .cond{font-size:12.5px;color:#B9C2DE;line-height:1.55}
-.rec{margin-top:auto;padding-top:12px;border-top:1px solid rgba(255,255,255,.08);display:flex;flex-direction:column;gap:8px}
-.who{display:flex;align-items:center;gap:10px;min-width:0}
-.who .tx{min-width:0}.who b{font-size:13.5px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.who span{font-size:12px;color:var(--muted)}
-.av{width:36px;height:36px;border-radius:50%;flex:none;overflow:hidden;display:grid;place-items:center;font-weight:700;font-size:14px;color:#1a1530;
-  background:linear-gradient(135deg,#E8C77A,#FF9AC1);box-shadow:0 0 0 2px rgba(255,255,255,.12)}
-.av img{width:100%;height:100%;object-fit:cover;transform:scale(1.12)}
-.av.sm{width:28px;height:28px;font-size:12px}.av.lg{width:46px;height:46px}
-.stx{display:flex;gap:6px;flex-wrap:wrap}
-.stx span{font-size:11.5px;padding:3px 8px;border-radius:7px;background:rgba(255,255,255,.05);color:#D8E0F7;font-variant-numeric:tabular-nums}
-.when{font-size:11px;color:var(--muted);letter-spacing:.05em}
-.tc.lock{background:repeating-linear-gradient(135deg,rgba(255,255,255,.018) 0 10px,transparent 10px 20px),#0D1330;
-  border:1px dashed color-mix(in srgb,var(--r1) 30%,rgba(255,255,255,.1))}
-.tc.lock::before{opacity:.25}.tc.lock::after{display:none}
-.tc.lock .hbadge{filter:grayscale(1) brightness(.6);font-size:20px}
-.tc.lock .nm b{color:#59627d;letter-spacing:.3em}
-.tc.lock .cond{color:#59627d}
-.mem{display:grid;grid-template-columns:1fr auto auto;gap:4px 12px;align-items:center;font-size:12.5px}
-.mem .who b{font-size:13px}.mem .k{font-variant-numeric:tabular-nums;color:#D8E0F7}.mem .d{font-variant-numeric:tabular-nums;color:#FFB36B}
-.hof-ppl{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
-.hof-ppl button{display:flex;align-items:center;gap:8px;padding:5px 14px 5px 5px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.03);color:var(--muted);font-size:13px}
-.hof-ppl button.on{color:#fff;border-color:#E8C77A;background:rgba(232,199,122,.12);box-shadow:0 0 14px rgba(232,199,122,.25)}
-.ac{display:flex;gap:14px;align-items:center;padding:14px 16px;border-radius:16px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.07)}
-.ac .tx b .pill{margin-left:8px;font-size:10px;font-weight:600;padding:1px 7px;border-radius:99px;vertical-align:2px;color:var(--r1);border:1px solid var(--r1)}
-.ac.lock{opacity:.75}.ac.lock .tx b{letter-spacing:.2em}
-.ac.got{background:linear-gradient(160deg,rgba(232,199,122,.14),rgba(255,255,255,.02));border-color:rgba(232,199,122,.45)}
-.ring{position:relative;width:62px;height:62px;flex:none}
-.ring svg{width:62px;height:62px;transform:rotate(-90deg)}
-.ring circle{fill:none;stroke-width:5}.ring .bg{stroke:rgba(255,255,255,.08)}
-.ring .fg{stroke:#6B8BFF;stroke-linecap:round}.ac.got .ring .fg{stroke:#E8C77A;filter:drop-shadow(0 0 5px #E8C77A)}
-.ring .in{position:absolute;inset:8px;border-radius:50%;display:grid;place-items:center;font-size:22px;overflow:hidden}
-.ring .in img{width:100%;height:100%;object-fit:cover;transform:scale(1.12)}
-.ac .tx{flex:1;min-width:0}.ac .tx b{display:block;font-size:14.5px}
-.ac .tx small{display:block;font-size:12px;color:var(--muted);margin-top:2px}
-.ac .num{font-size:13px;font-weight:700;margin-top:6px;font-variant-numeric:tabular-nums}
-.ac .num em{font-style:normal;color:var(--muted);font-weight:500}
-.ac.got .num{color:#FFE6A8}
-.ac .when{margin-top:2px}
-.hofempty{color:var(--muted);font-size:13px;padding:40px 0;text-align:center}
-.click{cursor:pointer}
-.ff{margin-top:auto;padding-top:12px;border-top:1px solid rgba(255,255,255,.08);display:flex;align-items:center;gap:10px;min-width:0}
-.ff .avs{display:flex}.ff .avs .av{margin-left:-8px;box-shadow:0 0 0 2px #0E1534}.ff .avs .av:first-child{margin-left:0}
-.ff .tx{min-width:0;flex:1}.ff .tx b{display:block;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ff .tx span{font-size:11px;color:var(--muted)}
-.ff .go{font-size:12px;color:var(--r2);opacity:0;transform:translateX(-4px);transition:.2s;white-space:nowrap}
-.tc:hover .ff .go{opacity:1;transform:none}
-.ac.click:hover{border-color:rgba(232,199,122,.7);transform:translateY(-2px)}.ac{transition:.2s}
-.hd-top{padding:22px 0 6px}
-.hd-hero{display:flex;align-items:center;gap:26px;padding:28px 30px;border-radius:20px;position:relative;overflow:hidden;
-  background:radial-gradient(500px 220px at 0% 0%,color-mix(in srgb,var(--r1) 35%,transparent),transparent 70%),linear-gradient(160deg,color-mix(in srgb,var(--r1) 14%,#121a40),#0E1534);
-  border:1px solid color-mix(in srgb,var(--r1) 50%,transparent);box-shadow:0 20px 60px color-mix(in srgb,var(--r1) 18%,transparent)}
-.hd-hero::before{content:"";position:absolute;inset:0 0 auto 0;height:3px;background:linear-gradient(90deg,var(--r1),var(--r2),var(--r1))}
-.hbadge.xl{width:104px;height:104px}.hbadge.xl .gi{width:60px;height:60px}
-.hd-hero .mid{flex:1;min-width:0}.hd-hero .tags{display:flex;gap:6px}
-.pill.ghost{color:#C9D2EE;background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.12)}
-.hd-hero h3{font-size:30px;letter-spacing:.08em;margin:8px 0 6px}
-.hd-hero p{color:#C3CBE6;font-size:14px}
-.hd-hero .side{display:flex;gap:12px}
-.kv2{min-width:110px;padding:12px 16px;border-radius:14px;background:rgba(0,0,0,.25);border:1px solid rgba(255,255,255,.08);text-align:center}
-.kv2 b{display:block;font-size:22px;font-variant-numeric:tabular-nums}.kv2 span{font-size:11.5px;color:var(--muted)}
-.hd-spot{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
-.spc{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:16px 18px;border-radius:16px;background:linear-gradient(160deg,rgba(232,199,122,.10),rgba(255,255,255,.02));border:1px solid rgba(232,199,122,.3)}
-.av.xl{width:64px;height:64px;font-size:22px;box-shadow:0 0 0 2px #E8C77A,0 0 18px rgba(232,199,122,.4)}
-.spc .tx{flex:1;min-width:120px}.spc .tx b{font-size:17px;display:flex;align-items:center}.spc .tx span{font-size:12.5px;color:var(--muted)}
-.spc .kda{font-size:22px;font-weight:700;letter-spacing:.04em;margin-top:2px;font-variant-numeric:tabular-nums}
-.spc .stx{width:100%}
-/* 对局回顾的样式在 recap.js（U2，plan D.7）；旧计分板 .hd-bar / .sb / .sbr / .six / .sixc 已删 */
-.hd-recap{margin-top:4px}
-.gi{display:inline-block;flex:none;width:26px;height:26px;font-style:normal;-webkit-mask:var(--m) center/contain no-repeat;mask:var(--m) center/contain no-repeat;
-  background:linear-gradient(160deg,#FFFFFF 0%,var(--gc,#E8C77A) 65%,color-mix(in srgb,var(--gc,#E8C77A) 60%,#000) 100%)}
-.hbadge .gi{width:27px;height:27px;--gc:var(--r2)}
-.tc.lock .hbadge .gi{background:#7C86A6}
-.stx span{display:inline-flex;align-items:center;gap:5px}.stx .gi,.mem .d .gi{width:13px;height:13px}
-.mem .d{display:inline-flex;align-items:center;gap:5px}
-.who b .gi.mvp{width:15px;height:15px;margin-left:5px;vertical-align:-2px;--gc:#FFD27A}
-.hof-crest .gi{position:relative;z-index:1;width:44px;height:44px;--gc:#FFB36B;filter:drop-shadow(0 0 10px rgba(255,210,122,.7))}
-.hb .gi{width:24px;height:24px;--gc:#E8C77A}
-.hrc .gi.wm{position:absolute;right:10px;top:50%;transform:translateY(-50%);width:54px;height:54px;opacity:.16;--gc:var(--r2)}
+/* 针织成就整页的样式在 stitchwork.js（U4，plan C.8）；旧名人堂模态框（.hof-* / .tc / .ac / .hd-* / .gi）已删 */
 .hrc .ib{width:46px;height:46px;flex:none;border-radius:12px;display:grid;place-items:center;
   background:radial-gradient(circle at 35% 30%,color-mix(in srgb,var(--r2) 40%,transparent),color-mix(in srgb,var(--r1) 22%,#0B1130) 75%);
   box-shadow:0 0 0 1px color-mix(in srgb,var(--r1) 60%,transparent)}
@@ -1106,14 +957,6 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
   </div>
 </div>
 
-<!-- 名人堂 -->
-<div class="modal" id="hof" onclick="if(event.target===this)this.classList.remove('on')">
-  <div class="box">
-    <button class="btn ghost hof-x" onclick="$('#hof').classList.remove('on')">✕</button>
-    <div class="bd" id="hofbody"></div>
-  </div>
-</div>
-
 <!-- 设置 -->
 <div class="modal" id="settings" onclick="if(event.target===this)closeSettings()">
   <div class="box" style="height:min(680px,86vh)">
@@ -1166,7 +1009,7 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
     <button class="btn ghost dbg" onclick="runDiag()" data-i18n="diag"></button>
     <div class="last dbg" id="last"></div><span class="sp"></span>
     <button class="btn ghost" id="tarot-btn" onclick="snipAt(event,'#FFE6A8');openTarot()">☾ <span data-i18n="tarot_title"></span></button>
-    <button class="btn ghost" onclick="snipAt(event,'#E8C77A');openHof()">♛ <span data-i18n="hof_title"></span></button>
+    <button class="btn ghost" id="sw-btn" onclick="SW.open()" data-i18n-title="sw_sub"><span data-i18n="sw_title"></span></button>
     <button class="btn ghost" onclick="snipAt(event,'#E8C77A');openSettings()">⚙ <span data-i18n="settings"></span></button>
     <button class="btn ghost" onclick="if(confirm(t('quit_confirm')))api('quit')" data-i18n="quit"></button>
   </div>
@@ -1179,6 +1022,7 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
 <script src="badge.js"></script>
 <script src="coin.js"></script>
 <script src="recap.js"></script>
+<script src="stitchwork.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 let target = null, kind = 'song', logSeq = 0, playing = null, waiting = '', logOpen = false;
@@ -1218,7 +1062,7 @@ MO.reduced = () => MO.level() !== 'full';
 // 读 :root 的 token 值（给只认字面色的 SVG 属性用，例如 snip 的剪刀描边）
 const tok = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const tokMs = n => parseFloat(tok(n)) || 0;      // motion.js（MO.D）在页面末尾才加载；加载前用到的时长从这里读
-MO.sync = () => { document.documentElement.dataset.motion = MO.level(); };
+MO.sync = () => { document.documentElement.dataset.motion = MO.level(); if (window.flowReady) flowKick(true); };   // flowReady：#flow 的变量初始化之后才有（函数声明会提前）
 MO.mqReduce.addEventListener ? MO.mqReduce.addEventListener('change', MO.sync) : MO.mqReduce.addListener(MO.sync);
 MO.sync();
 setTimeout(() => { const sp = document.getElementById('splash'); if (sp) sp.remove(); }, MO.reduced() ? 0 : tokMs('--d-splash'));
@@ -1260,9 +1104,9 @@ function stitch(card) {                          // 沿卡片边缘缝一圈
 let PAUSED = false;
 function renderNpBtn() { const b = $('#np-btn'); if (b) { b.textContent = t(PAUSED ? 'resume_play' : 'stop'); b.classList.toggle('paused', PAUSED); } }
 function stopMusic(ev) {
-  if (PAUSED) { PAUSED = false; renderNpBtn(); api('resume'); return; }
+  if (PAUSED) { PAUSED = false; renderNpBtn(); flowKick(); api('resume'); return; }
   if (!playing) return;
-  PAUSED = true; renderNpBtn();
+  PAUSED = true; renderNpBtn(); flowKick(true);
   snipAt(ev, getComputedStyle(document.documentElement).getPropertyValue('--accent'));
   if (!MO.reduced()) {
     const np = $('#np'); const c = el('div', 'cutline'); c.append(el('i'), el('i')); np.append(c);
@@ -1284,10 +1128,28 @@ let energy = .25, targetEnergy = .25, accent = '#E8C77A', bpm = 0, beatPhase = 0
 const PALETTE = ['#5B8CFF', '#B26BFF', '#FF4D8D', '#FFB347', '#3DDC97', '#2FE0D0'];
 function resize() { flow.width = innerWidth * devicePixelRatio; flow.height = innerHeight * devicePixelRatio; }
 addEventListener('resize', resize); resize();
-let last = performance.now();
-function frame(now) {
-  // E.13 / 分镜 0.2：#flow 只在配乐屏可见时动；切到组排（或转场中）就停在最后一帧，不清空
-  if (window.NAV && (NAV.page !== 'music' || NAV.busy())) { last = now; requestAnimationFrame(frame); return; }
+let last = performance.now(), flowRaf = 0;
+// gate U3 → U4 条件 11（分镜 0.2）：#flow 只在"配乐屏可见 + 正在放歌 + MO.level() == 'full'"时排 rAF；其余时候一帧也不排，
+// 画面停在最后一帧（不清空）。主屏转场中（NAV.busy，≤ --d-seam）只跳过绘制、等转场结束；状态变化由 flowKick() 重新排。
+const flowGate = () => {
+  if (document.hidden || !playing || PAUSED || MO.level() !== 'full' || (window.SW && SW.isOpen())) return 'off';
+  if (window.NAV && NAV.page !== 'music') return 'off';
+  return window.NAV && NAV.busy() ? 'wait' : 'on';
+};
+function flowKick(settle) {
+  if (flowRaf) return;
+  if (flowGate() !== 'off') { last = performance.now(); flowRaf = requestAnimationFrame(frame); }
+  else if (settle) frame(performance.now(), true);          // 停下的那一刻补画一帧静态（顶栏小波形回到安静的空线轴）
+}
+window.flowKick = flowKick;
+document.addEventListener('visibilitychange', () => flowKick());
+document.addEventListener('nav:change', () => flowKick());
+document.addEventListener('sw:change', () => flowKick());
+function frame(now, once) {
+  if (!once) flowRaf = 0;
+  const gate = once ? 'on' : flowGate();
+  if (gate === 'off') return;
+  if (gate === 'wait') { last = now; flowRaf = requestAnimationFrame(frame); return; }
   const dt = Math.min(.05, (now - last) / 1000); last = now;
   energy += (targetEnergy - energy) * Math.min(1, dt * 6);
   const beatHz = (bpm || 96) / 60; beatPhase += dt * beatHz * Math.PI * 2;
@@ -1328,9 +1190,10 @@ function frame(now) {
     nx.fillRect(i * (w / bars) + 1, (h - bh) / 2, w / bars - 3, bh);
   }
   nx.globalAlpha = 1;
-  requestAnimationFrame(frame);
+  if (!once && flowGate() !== 'off') flowRaf = requestAnimationFrame(frame);
 }
-requestAnimationFrame(frame);
+frame(performance.now(), true);                 // 启动时画一帧静态背景
+window.flowReady = true;
 
 
 function fmt(s) { return s ? Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') : ''; }
@@ -2528,13 +2391,13 @@ async function poll() {
     lastPhase = s.phase; $('#phase').textContent = phaseName(s.phase);
     $('#c-game').classList.toggle('on', s.game);
     $('#np-v').textContent = s.playing ? (sceneName(s.playing) + (s.track ? ' · ' + s.track : '')) : '—';
-    if (!!s.paused !== PAUSED) { PAUSED = !!s.paused; renderNpBtn(); }
+    if (!!s.paused !== PAUSED) { PAUSED = !!s.paused; renderNpBtn(); flowKick(true); }
     $('#np-bpm').textContent = s.bpm ? s.bpm + ' BPM' : '';
     bpm = s.bpm || 0;
     targetEnergy = s.playing ? (s.level ? Math.min(1, Math.sqrt(s.level) * 1.2) : 0.55) : 0.15;
     const newAccent = COLOR[s.playing] || '#E8C77A';
     if (newAccent !== accent) { accent = newAccent; document.documentElement.style.setProperty('--accent', accent); }
-    if (s.playing !== playing || s.waiting !== waiting) { playing = s.playing; waiting = s.waiting; markActive(); }
+    if (s.playing !== playing || s.waiting !== waiting) { playing = s.playing; waiting = s.waiting; markActive(); flowKick(true); }
     if (s.update && s.update.latest !== updShown && s.install.stage === 'idle') { updShown = s.update.latest; showUpd(s.update); }
     showInstall(s.install);
     if (s.sync) {
@@ -2636,217 +2499,14 @@ function dcPicker() {
 document.addEventListener('click', e => { const p = $('#dcpop'); if (p && p.classList.contains('on') && !e.target.closest('.dcwrap')) p.classList.remove('on'); });
 $('#c-dc').addEventListener('click', () => { clearTimeout(dcClick); dcClick = setTimeout(dcSingle, 260); });
 $('#c-dc').addEventListener('dblclick', e => { clearTimeout(dcClick); e.preventDefault(); if (!dcHooks().length) { openSettings('report'); return; } dcPicker(); });
-// ---------- 名人堂 ----------
-let HOF = null, hofTab = 'titles', hofPlayer = '', hofFilter = 'all';
-const CHAMP_ICON = id => `/champ/${id}.png`;   // 本地服务：缓存 / 客户端（LCU）
-async function openHof() {
-  HOF = await api('hall_of_fame').catch(() => null);
-  if (!HOF) { toast(t('hof_err'), true); return; }
-  if (!hofPlayer || !HOF.players.some(p => p.key === hofPlayer)) hofPlayer = (HOF.players[0] || {}).key || '';
-  hofDetail = null; hofKeep = 0; renderHof(); $('#hof').classList.add('on');
-}
-const zhL = () => LANG === 'zh';
-const hofName = o => zhL() ? o.zh : o.en;
-const hofDesc = o => zhL() ? o.dzh : o.den;
-const hofDate = ts => ts ? new Date(ts * 1000).toLocaleDateString({zh: 'zh-CN', en: 'en-US', es: 'es', ja: 'ja', ko: 'ko'}[LANG] || 'en-US') : '';   // 与回顾页同一种日期（Tester L5）
-const kfmt = n => { n = +n || 0; return n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(Math.round(n)); };
-function gi(id, cls) {
-  const k = String(id).split('@')[0];   // 分档成就（kills_500）没有单独的图标时用同一组的（kills）
-  const e = el('i', 'gi' + (cls ? ' ' + cls : '')); const body = (typeof HOF_ICONS !== 'undefined') && (HOF_ICONS[k] || HOF_ICONS[k.replace(/_[0-9]+[mk]?$/, '')]);
-  if (body) e.style.setProperty('--m', `url("data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">' + body + '</svg>')}")`);
-  return e;
-}
-function avatar(cid, name, cls = '') {
-  const a = el('div', 'av' + (cls ? ' ' + cls : ''), (name || '?').slice(0, 1).toUpperCase());
-  if (cid > 0) { const im = el('img'); im.src = CHAMP_ICON(cid); im.alt = ''; im.onload = () => { a.textContent = ''; a.append(im); }; }
-  return a;
-}
-function ring(pct, c, size = 46, r = 19) {
-  const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'); svg.setAttribute('viewBox', `0 0 ${size} ${size}`);
-  const C = 2 * Math.PI * r;
-  for (const k of ['bg', 'fg']) { const ci = document.createElementNS(ns, 'circle'); ci.setAttribute('class', k);
-    ci.setAttribute('cx', size / 2); ci.setAttribute('cy', size / 2); ci.setAttribute('r', r);
-    if (k === 'fg') { ci.setAttribute('stroke-dasharray', `${C * Math.min(1, pct)} ${C}`); if (c) ci.style.stroke = c; } svg.append(ci); }
-  return svg;
-}
-function statTile(v, total, label, c) {
-  const d = el('div', 'hst'); d.style.setProperty('--c', c); d.append(ring(total ? v / total : 0));
-  const tx = el('div'); const vv = el('div', 'v', String(v)); if (total != null) vv.append(el('small', null, ' / ' + total));
-  tx.append(vv, el('div', 'k', label)); d.append(tx); return d;
-}
-function sec(title, sub) { const d = el('div', 'hof-sec'); d.append(el('h4', null, title)); if (sub) d.append(el('small', null, sub)); return d; }
-function rarityName(r) { return t('rar_' + r); }
-function whoLine(r, sub) {
-  const w = el('div', 'who'); w.append(avatar(r.cid, r.name));
-  const tx = el('div', 'tx'); const nb = el('b', null, r.name); if (r.mvp) { const cr = gi('_mvp', 'mvp'); nb.append(cr); }
-  tx.append(nb, el('span', null, sub ?? `${r.champion} · ${r.k}/${r.d}/${r.a}`));
-  w.append(tx); return w;
-}
-function statChips(r) {
-  const d = el('div', 'stx');
-  [['_dmg', r.dmg, '#FF8A65'], ['_taken', r.taken, '#8FB4FF'], ['_heal', r.heal, '#5BE39B']].forEach(([k, v, c]) => {
-    const s = el('span'); const i = gi(k); i.style.setProperty('--gc', c); s.append(i, document.createTextNode(kfmt(v))); d.append(s); });
-  return d;
-}
-function titleCard(o) {
-  const c = el('div', 'tc r-' + o.rarity + (o.unlocked ? '' : ' lock'));
-  const hd = el('div', 'hd2'); const nm = el('div', 'nm');
-  if (!o.unlocked) {
-    const lb = el('div', 'hbadge'); lb.append(gi('_lock')); hd.append(lb); nm.append(el('b', null, '？？？'), el('span', 'pill', rarityName(o.rarity))); hd.append(nm);
-    c.append(hd, el('div', 'cond', t(o.kind === 'party' ? 'hof_hint_party' : 'hof_hint', {c: zhL() ? o.catzh : o.caten})));
-    return c;
-  }
-  const bd = el('div', 'hbadge'); bd.append(gi(o.id)); hd.append(bd);
-  nm.append(el('b', null, hofName(o)), el('span', 'pill', rarityName(o.rarity)));
-  hd.append(nm, el('span', 'cnt', '×' + o.count)); c.append(hd, el('div', 'cond', hofDesc(o)));
-  c.append(firstFoot(o.first.members ? o.first.members : [o.first], o.first.t));
-  c.classList.add('click'); c.onclick = () => openHofDetail(o);
-  return c;
-}
-function firstFoot(ppl, ts) {
-  const f = el('div', 'ff'); const avs = el('div', 'avs');
-  ppl.slice(0, 5).forEach(r => avs.append(avatar(r.cid, r.name, 'sm')));
-  const who = ppl.length > 1 ? ppl.map(r => r.name).join('、') : `${ppl[0].name} · ${ppl[0].champion}`;
-  const tx = el('div', 'tx'); tx.append(el('b', null, who), el('span', null, t('hof_first', {d: hofDate(ts)})));
-  f.append(avs, tx, el('span', 'go', t('hof_view') + ' ›')); return f;
-}
-function achCard(o) {
-  if (o.hidden && !o.unlocked) {
-    const c = el('div', 'ac lock r-' + o.rarity);
-    const rg = el('div', 'ring'); rg.append(ring(0, null, 62, 27)); const inn = el('div', 'in'); inn.append(gi('_lock')); rg.append(inn); c.append(rg);
-    const tx = el('div', 'tx'); const b = el('b', null, '？？？'); b.append(el('span', 'pill', rarityName(o.rarity)));
-    tx.append(b, el('small', null, t('hof_hint_ach', {c: zhL() ? o.catzh : o.caten}))); c.append(tx);
-    return c;
-  }
-  const c = el('div', 'ac r-' + (o.rarity || 'silver') + (o.unlocked ? ' got' : ''));
-  const rg = el('div', 'ring'); rg.append(ring(o.count / o.need, null, 62, 27));
-  const inn = el('div', 'in'); inn.append(gi(o.id));
-  if (o.cid > 0) { const im = el('img'); im.src = CHAMP_ICON(o.cid); im.onload = () => { inn.textContent = ''; inn.append(im); }; }
-  rg.append(inn); c.append(rg);
-  const nb = el('b', null, hofName(o)); nb.append(el('span', 'pill', rarityName(o.rarity || 'silver')));
-  const tx = el('div', 'tx'); tx.append(nb, el('small', null, hofDesc(o)));
-  const num = el('div', 'num', Math.round(o.count).toLocaleString()); num.append(el('em', null, ' / ' + o.need.toLocaleString() + (o.unlocked ? '  ✓' : '')));
-  tx.append(num); if (o.unlocked) tx.append(el('div', 'when', t('hof_unlocked2', {d: hofDate(o.t)})));
-  c.append(tx);
-  if (o.unlocked && o.first) { c.classList.add('click'); c.onclick = () => openHofDetail({...o, kind: 'ach', rarity: o.rarity || 'gold'}); }
-  return c;
-}
-function renderHof() {
-  const body = $('#hofbody'); body.innerHTML = '';
-  if (hofDetail) return renderHofDetail(body);
-  const keep = hofKeep; 
-  const hero = el('div', 'hof-hero'); const crest = el('div', 'hof-crest'); crest.append(gi('_crest'));
-  const nm = el('div', 'hof-name'); nm.append(el('h2', null, 'HALL OF FAME'), el('p', null, t('hof_sub')));
-  const st = el('div', 'hof-stats');
-  st.append(statTile(t('hof_found_n', {n: 18 + HOF.hidden_found}), null, t('hof_k_titles'), 'var(--gold)'),
-            statTile(HOF.party_found, HOF.party_total, t('hof_k_party'), '#B26BFF'),
-            statTile(HOF.ach_found, HOF.ach_total, t('hof_k_ach'), '#3DDC97'),
-            statTile(HOF.games ? Math.round(HOF.wins / HOF.games * 100) + '%' : '—', null, t('hof_k_games', {n: HOF.games}), '#4FA8FF'));
-  st.lastChild.querySelector('svg').remove();
-  hero.append(crest, nm, st); body.append(hero);
-  if (HOF.recent.length) {
-    body.append(sec(t('hof_recent')));
-    const rr = el('div', 'hof-recent');
-    HOF.recent.forEach(o => { const c = el('div', 'hrc r-' + (o.rarity || 'gold')); const f = o.first.members ? o.first.members[0] : o.first;
-      const ib = el('div', 'ib'); ib.append(gi(o.id)); c.append(ib);
-      const tx = el('div', 'tx'); tx.append(el('b', null, hofName(o)),
-        el('span', null, `${o.first.members ? o.first.members.map(m => m.name).join(' · ') : (o.owner || f.name) + ' · ' + f.champion}`),
-        el('span', null, hofDate(o.first.t)));
-      const w = el('div', 'who'); w.style.marginLeft = 'auto'; w.append(avatar(o.cid || f.cid, o.owner || f.name, 'sm'));
-      c.append(tx, w); c.classList.add('click'); c.onclick = () => openHofDetail(o); rr.append(c); });
-    body.append(rr);
-  }
-  const tabs = el('div', 'hof-tabs');
-  [['titles', t('hof_tab_titles'), t('hof_found_n', {n: 18 + HOF.hidden_found})], ['party', t('hof_tab_party'), `${HOF.party_found}/${HOF.party_total}`], ['ach', t('hof_tab_ach'), `${HOF.ach_found}/${HOF.ach_total}`]]
-    .forEach(([k, label, n]) => { const b = el('button', k === hofTab ? 'on' : '', label); b.append(el('b', null, n)); b.onclick = () => { hofTab = k; renderHof(); }; tabs.append(b); });
-  body.append(tabs);
-  const filt = list => {
-    const f = el('div', 'hof-filter');
-    [['all', t('hof_f_all')], ['got', t('hof_f_got')], ['lock', t('hof_f_lock')], [null], ['prism', rarityName('prism')], ['gold', rarityName('gold')], ['silver', rarityName('silver')]]
-      .forEach(([k, label]) => { if (!k) { f.append(el('span', 'sp')); return; } const b = el('button', hofFilter === k ? 'on' : '', label); b.onclick = () => { hofFilter = k; renderHof(); }; f.append(b); });
-    body.append(f);
-    const order = {prism: 0, gold: 1, silver: 2};
-    return list.filter(o => hofFilter === 'all' || (hofFilter === 'got' ? o.unlocked : hofFilter === 'lock' ? !o.unlocked : o.rarity === hofFilter))
-               .sort((a, b) => b.unlocked - a.unlocked || order[a.rarity] - order[b.rarity]);
-  };
-  if (hofTab === 'titles') {
-    const items = filt(HOF.hidden);
-    body.append(sec(t('hof_hidden'), t('hof_found_n', {n: HOF.hidden_found})));
-    const g = el('div', 'hof-grid'); items.forEach(o => g.append(titleCard(o))); body.append(g);
-    if (!items.length) body.append(el('div', 'hofempty', t('hof_none')));
-    body.append(sec(t('hof_normal'), t('hof_normal_d')));
-    const g1 = el('div', 'hof-basic');
-    HOF.titles.forEach(o => { const c = el('div', 'hb'); c.title = hofDesc(o); const tx = el('div'); tx.append(el('b', null, hofName(o)), el('small', null, hofDesc(o)));
-      c.append(gi(o.id), tx, el('span', 'n', o.count ? '×' + o.count : '')); g1.append(c); });
-    body.append(g1);
-  } else if (hofTab === 'party') {
-    const items = filt(HOF.party);
-    body.append(sec(t('hof_party'), t('hof_party_d')));
-    const g = el('div', 'hof-grid wide'); items.forEach(o => g.append(titleCard(o))); body.append(g);
-    if (!items.length) body.append(el('div', 'hofempty', t('hof_none')));
-  } else {
-    if (!HOF.players.length) { body.append(el('div', 'hofempty', t('hof_empty'))); return; }
-    const ppl = el('div', 'hof-ppl');
-    HOF.players.forEach(p => { const b = el('button', p.key === hofPlayer ? 'on' : ''); b.append(avatar(0, p.name, 'sm'), el('span', null, p.name + (p.me ? t('hof_me') : '')));
-      b.onclick = () => { hofPlayer = p.key; renderHof(); }; ppl.append(b); });
-    body.append(ppl);
-    const pl = HOF.players.find(p => p.key === hofPlayer) || HOF.players[0];
-    const list = filt(pl.achievements);
-    const got = list.filter(a => a.unlocked), rest = list.filter(a => !a.unlocked).sort((a, b) => a.hidden - b.hidden || b.count / b.need - a.count / a.need);
-    body.append(sec(t('hof_ach_got'), t('hof_stats', {g: pl.games, w: pl.wins})));
-    const g = el('div', 'hof-grid'); got.forEach(o => g.append(achCard(o))); body.append(g);
-    if (!got.length) body.append(el('div', 'hofempty', t('hof_none')));
-    body.append(sec(t('hof_ach_next')));
-    const g2 = el('div', 'hof-grid'); rest.forEach(o => g2.append(achCard(o))); body.append(g2);
-  }
-  body.scrollTop = keep;
-}
-let hofDetail = null, hofKeep = 0;
+// ---------- 针织成就（U4：整页在 stitchwork.js；旧名人堂模态框 openHof / renderHof / renderHofDetail 已删） ----------
+let HOF = null;               // hall_of_fame（stitchwork.js 载入后经 setHof 填入）：recap.js 的称号 / 模式名字查询读它
+window.setHof = h => { HOF = h; };
 let FAME_CAT = null;          // 名人堂称号名（fame_view 的 catalog）：回顾页页脚"本局生效的称号 / 单挑"用
-async function openHofDetail(o) {
-  hofKeep = $('#hofbody').scrollTop;
-  const gid = o.first && (o.first.game ?? (o.first.members ? null : null));
-  const [game, fv] = await Promise.all([gid ? api('hof_game', {id: gid}).catch(() => null) : null,
-    gid && !FAME_CAT ? api('fame_view').catch(() => null) : null]);
-  if (fv && fv.catalog) FAME_CAT = Object.fromEntries(fv.catalog.map(x => [x.id, x]));
-  hofDetail = {o, game}; renderHof(); $('#hofbody').scrollTop = 0;
-}
+window.setFameCat = list => { FAME_CAT = Object.fromEntries((list || []).map(x => [x.id, x])); };
 if (window.RECAP) {           // 回顾页的名字查询与"组队称号"文字链（D.2 第 6 项：点开针织成就）
-  RECAP.names.fame = id => { const x = FAME_CAT && FAME_CAT[id]; return x ? hofName(x) : ''; };
-  RECAP.onTitle = id => { const x = HOF && (HOF.party || []).find(p => p.id === id); if (x && x.unlocked && x.first) openHofDetail(x); };
-}
-function closeHofDetail() { hofDetail = null; renderHof(); }
-function renderHofDetail(body) {
-  const {o, game} = hofDetail;
-  const top = el('div', 'hd-top'); const back = el('button', 'btn ghost', '‹ ' + t('hof_back')); back.onclick = closeHofDetail; top.append(back); body.append(top);
-  // 称号大卡
-  const hero = el('div', 'hd-hero r-' + (o.rarity || 'gold'));
-  const bd = el('div', 'hbadge xl'); bd.append(gi(o.id)); hero.append(bd);
-  const mid = el('div', 'mid'); const kind = {hidden: t('hof_kind_hidden'), party: t('hof_kind_party'), ach: t('hof_kind_ach')}[o.kind] || '';
-  const tags = el('div', 'tags'); tags.append(el('span', 'pill', o.kind === 'ach' ? kind : rarityName(o.rarity)));
-  if (o.kind !== 'ach') tags.append(el('span', 'pill ghost', kind));
-  mid.append(tags, el('h3', null, hofName(o)), el('p', null, hofDesc(o))); hero.append(mid);
-  const side = el('div', 'side');
-  const kv = (v, k) => { const d = el('div', 'kv2'); d.append(el('b', null, v), el('span', null, k)); return d; };
-  side.append(o.kind === 'ach' ? kv(`${Math.round(o.count).toLocaleString()}`, t('hof_k_progress', {n: o.need.toLocaleString()})) : kv('×' + o.count, t('hof_k_times')),
-              kv(hofDate(o.kind === 'ach' ? o.t : o.first.t), o.kind === 'ach' ? t('hof_k_unlocked') : t('hof_k_first')));
-  hero.append(side); body.append(hero);
-  // 获得者
-  body.append(sec(o.kind === 'party' ? t('hof_sec_squad') : o.kind === 'ach' ? t('hof_sec_unlocker') : t('hof_sec_holder')));
-  const sp = el('div', 'hd-spot');
-  (o.first.members || [o.first]).forEach(r => {
-    const c = el('div', 'spc'); c.append(avatar(r.cid, r.name, 'xl'));
-    const tx = el('div', 'tx'); const nb = el('b', null, r.name + (o.owner && !o.first.members ? '' : '')); if (r.mvp) nb.append(gi('_mvp', 'mvp'));
-    tx.append(nb, el('span', null, r.champion), el('div', 'kda', `${r.k} / ${r.d} / ${r.a}`));
-    c.append(tx, statChips(r)); sp.append(c);
-  });
-  body.append(sp);
-  // 那一局
-  body.append(sec(t('hof_sec_game')));
-  if (!game) { body.append(el('div', 'hofempty', t('hof_no_game'))); return; }
-  // 对局回顾 = recap.js 的构件组合（D.7）；highlight = 这条称号的获得者
-  const hl = new Set((o.first.members || [o.first]).map(r => r.name));
-  renderRecap(body.appendChild(el('div', 'hd-recap')), game, {highlight: hl});
+  RECAP.names.fame = id => { const x = FAME_CAT && FAME_CAT[id]; return x ? (LANG === 'zh' ? x.zh : x.en) : ''; };
+  RECAP.onTitle = id => { if (window.SW) SW.openTitle(id); };
 }
 
 function openParty() { if (!PARTY || !PARTY.enabled) { openSettings('party'); return; } drawParty(); $('#party').classList.add('on'); }

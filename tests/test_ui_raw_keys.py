@@ -99,13 +99,14 @@ def test_c_dynamic_prefixes_registered_and_covered(keys):
 
 
 def test_old_window_filters_use_three_tiers():
-    """旧针织成就窗口的档位筛选按钮与 r-* 样式是三档（gate P4a 分给 U1 的"旧模态框三档"，P5 提前交）。"""
-    src = open(INDEX, encoding="utf-8").read()
-    assert "rarityName('prism')" in src and "rarityName('gold')" in src and "rarityName('silver')" in src
-    for old in ("legendary", "'epic'", "r-epic", "r-rare", "rarityName('rare')"):
-        assert old not in src, old
-    for cls in ("r-prism", "r-gold", "r-silver"):
-        assert "." + cls + "{" in src, cls
+    """档位筛选是三档（gate P4a 分给 U1 的"旧模态框三档"，P5 提前交）。U4 起旧模态框删除，同一条检查落在针织成就整页
+    （ui/stitchwork.js）：档位按钮只有 silver / gold / prism，名字走 rar_<档>；旧的 legendary / epic / rare 不再出现在 ui/。"""
+    sw = open(os.path.join(UI, "stitchwork.js"), encoding="utf-8").read()
+    assert "const TIERS = ['silver', 'gold', 'prism']" in sw and "t('rar_' +" in sw
+    for f in ("index.html", "stitchwork.js"):
+        src = open(os.path.join(UI, f), encoding="utf-8").read()
+        for old in ("legendary", "'epic'", "r-epic", "r-rare", "rarityName('rare')"):
+            assert old not in src, (f, old)
 
 
 def test_raw_key_regex_matches_examples():
