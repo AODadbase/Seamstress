@@ -78,8 +78,9 @@ function laceArc(lod, size, px) {
     + (ho ? `<g fill="var(--bg-deep)" opacity=".55">${ho}</g>` : '');
 }
 // 新 / 未读 = 法式线结（Improver §4）：--stitch-pink 小圆 + 两根交叉的短线尾（像打完结剪下的线头，长 ≤ 1.2 × 结直径）
-function pinkKnot(x, y, r) {
-  const L = r * 2 * 1.1, w = f2(Math.max(1, r * .34));
+// fine（≥ 96px，gate U1 遗留 4）：结更小、线尾更细更短，向真正的法式线结靠（160px 下 r1 读成带两根尾巴的粉色小纽扣）
+function pinkKnot(x, y, r, fine = false) {
+  const L = r * 2 * (fine ? .7 : 1.1), w = f2(Math.max(fine ? .7 : 1, r * (fine ? .22 : .34)));
   const tail = (dx, dy) => `<path d="M${f2(x)} ${f2(y + r * .4)}l${f2(dx * L)} ${f2(dy * L)}" fill="none" stroke="var(--stitch-pink)" stroke-width="${w}" stroke-linecap="round"/>`;
   return `<g class="bdg-new">${tail(.42, .9)}${tail(-.12, .99)}`
     + `<circle cx="${x}" cy="${y}" r="${r}" fill="var(--stitch-pink)" stroke="var(--bg-deep)" stroke-width="${f2(r * .22)}"/>`
@@ -171,7 +172,7 @@ function svg(o) {
     // 粉笔裁片：样板纸网格 + 粉笔虚线外形（没有金属）
     const shape = state === 'sealed' ? CHALK_SHAPE.gold : CHALK_SHAPE[tier];
     s += `<g class="bdg-chalk"><path d="${shape}" fill="url(#bdg-grid)"/>`
-      + `<path d="${shape}" fill="none" stroke="var(--chalk)" stroke-width="${f2(Math.max(1.6, 1.25 * px))}" stroke-dasharray="${small ? '7 5' : '6 4'}" stroke-linecap="round"/></g>`;
+      + `<path d="${shape}" fill="none" stroke="var(--chalk)" stroke-width="${f2(Math.max(1.6, 1.25 * px))}" stroke-dasharray="${small ? `${f2(2 * px)} ${f2(1.5 * px)}` : '6 4'}" stroke-linecap="${small ? 'butt' : 'round'}"/></g>`;   // ≤ 24px：2 / 1.5 屏幕像素的虚线（gate U1 遗留 4：7 5 在 20px 下读成实线）
     if (state === 'locked' && !small) {
       const g = glyphId(o.family);
       s += g ? `<use href="#${g}${mid ? '-s' : ''}" x="33" y="33" width="30" height="30" style="color:var(--chalk)" opacity=".75"/>` : '';
@@ -245,7 +246,7 @@ function svg(o) {
     s += `<g class="bdg-lace">${laceArc(lod, size, px)}</g>`;
     if (lod === 'xl') s += hiddenTag(px);
   }
-  if (o.isNew && state === 'unlocked') s += pinkKnot(80, 13, small ? 11 : mid ? 9 : 6);   // ≤ 24px 结直径 ≥ 4px（Tester 一般 9）
+  if (o.isNew && state === 'unlocked') s += lod === 'xl' ? pinkKnot(80, 13, 4.6, true) : pinkKnot(80, 13, small ? 11 : mid ? 9 : 6);   // ≤ 24px 结直径 ≥ 4px（Tester 一般 9）
   return `<svg class="bdg-svg" viewBox="0 0 96 96" width="${size}" height="${size}" aria-hidden="true" focusable="false">${s}</svg>`;
 }
 function label(o) {
