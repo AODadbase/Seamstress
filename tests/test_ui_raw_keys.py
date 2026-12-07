@@ -69,6 +69,7 @@ DYNAMIC = {
     "dc_guide_": lambda: {"1", "2", "3", "4"},
     "relay_s2_": lambda: {"1", "2", "3", "4"},
     "six_": lambda: set(postgame.SIX) | {"survive"},
+    "sw_size_": lambda: {str(n) for n in A.SIZES.values()},             # 组队称号卡第二行的人数（2 / 3 / 5）
 }
 
 

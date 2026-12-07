@@ -98,6 +98,9 @@ html:not([data-motion=full]) .sw-tabs .patch{transition:none}
 .sw-card b u{text-decoration:none;box-shadow:inset 0 -2px 0 var(--gwen)}
 .sw-card .dots{height:12px;flex:none;margin-top:auto;margin-bottom:8px;display:flex;align-items:center;gap:2px;font-size:11px;color:var(--muted)}
 .sw-card .dots svg{display:block}
+.sw-card.two b{-webkit-line-clamp:1}
+.sw-card.two .dots{height:26px;flex-direction:column;justify-content:center;gap:2px;margin-bottom:6px}
+.sw-card.two .dots .r{display:flex;align-items:center;gap:2px;height:12px}
 .sw-card.sk{cursor:default;background:var(--surface-1);background-image:repeating-linear-gradient(90deg,color-mix(in srgb,var(--lace) 4%,transparent) 0 1px,transparent 1px 4px),
   repeating-linear-gradient(0deg,color-mix(in srgb,var(--lace) 4%,transparent) 0 1px,transparent 1px 4px)}
 .sw-card.sk::before{content:"";width:64px;height:64px;border-radius:50%;border:1.5px dashed var(--line-strong)}
@@ -202,6 +205,18 @@ function dotsSvg(ladder) {
     x += 12;
   });
   return s + '</svg>' + (more > 0 ? `<span>+${more}</span>` : '');
+}
+// 人数针脚（组队称号卡的第二行，plan C.8）：每个人数一格 = 数字 + 针脚点（实心 = 已解锁，粉笔空针眼 = 没有）
+function sizesSvg(sizes) {
+  const w = sizes.length * 22;
+  let s = `<svg width="${w}" height="10" viewBox="0 0 ${w} 10" aria-hidden="true">`;
+  sizes.forEach((r, i) => {
+    const x = i * 22;
+    s += `<text x="${x + 5}" y="8.5" text-anchor="middle" font-size="9" font-weight="600" fill="var(--muted)">${r.size}</text>`
+      + (r.got ? `<circle cx="${x + 15}" cy="5" r="2.6" fill="var(--gwen)"/>`
+        : `<circle cx="${x + 15}" cy="5" r="2.3" fill="none" stroke="var(--chalk)" stroke-width="1" stroke-dasharray="1.6 1.2"/>`);
+  });
+  return s + '</svg>';
 }
 // 进度（静止）：已完成 = --gwen 实线，未完成 = 粉笔虚线，当前位置停一个针头（词汇表"进度"）
 function progSvg(k, w = 120) {
@@ -350,6 +365,15 @@ function build() {
   els.scroll.addEventListener('scroll', () => { if (S.mode === 'grid') vrender(); }, {passive: true});
   els.grid.addEventListener('keydown', gridKey);
   els.grid.addEventListener('click', e => { const c = e.target.closest('.sw-card[data-i]'); if (c) openCell(+c.dataset.i, c); });
+  // 卡片悬停光膜（U0 分镜 §2.1 棱彩行）：指针在卡片上横移时，棱彩徽章的薄膜色带跟着 x 偏移 ≤ 1 个色带宽（--d-fast 过渡在 badge.js）；
+  // 离开后停在原处，不回弹、不循环。只在 MO.level() == 'full' 且是鼠标时；一个委托监听，不给每张卡绑。
+  els.grid.addEventListener('pointermove', e => {
+    if (e.pointerType !== 'mouse' || !(W.MO && MO.level && MO.level() === 'full')) return;
+    const c = e.target.closest('.sw-card[data-i]');
+    if (!c || !c._b || !c._b.classList.contains('t-prism') || !c._b.classList.contains('st-unlocked')) return;
+    const r = c.getBoundingClientRect();
+    c._b.style.setProperty('--film-x', (((e.clientX - r.left) / r.width - .5) * 24).toFixed(1) + 'px');
+  });
   els.grid.addEventListener('focusin', e => { const c = e.target.closest('.sw-card[data-i]'); if (c) S.focus = +c.dataset.i; });
   addEventListener('resize', () => { if (S.open && S.mode === 'grid') { layout(); vrender(); } });
   document.addEventListener('keydown', onKey, true);
@@ -591,7 +615,11 @@ const isNew = o => o.got && o.t && (Date.now() / 1000 - o.t) < NEW_S;
 function cellLabel(o, i) {
   const st = o.got ? t('sw_unlocked') : t('sw_progress', {a: num(Math.min(o.have || 0, o.need || 0)), b: num(o.need || 0)});
   return t('sw_cell', {name: nm(o) || t('sw_t_locked'), tier: tierName(o.rarity), state: st, n: num(i + 1), m: num(S.total)})
-    + (o.hidden ? ' · ' + t('badge_st_hidden') : '') + (isNew(o) ? ' · ' + t('badge_st_new') : '');
+    + (o.hidden ? ' · ' + t('badge_st_hidden') : '') + (isNew(o) ? ' · ' + t('badge_st_new') : '')
+    + (o.sizes && o.sizes.length ? ' · ' + sizesText(o.sizes) : '');
+}
+function sizesText(sizes) {
+  return t('sw_sizes', {list: sizes.map(x => t('sw_size_' + x.size) + (x.got ? ' ✓' : '')).join('、')});
 }
 function highlight(el, text) {
   el.textContent = '';
@@ -608,7 +636,7 @@ function fillCell(c, i) {
     if (c._key !== 'sk') { if (c._b._rv) c._b._rv(); c._key = 'sk'; c.className = 'sw-card sk'; c._b.innerHTML = ''; c._n.textContent = ''; c._d.innerHTML = ''; c.setAttribute('aria-label', t('sw_loading')); }
     return;
   }
-  const key = o.id + '|' + o.got + '|' + o.have + '|' + S.q + '|' + lang();
+  const key = o.id + '|' + o.got + '|' + o.have + '|' + (o.sizes ? o.sizes.map(x => +x.got).join('') : '') + '|' + S.q + '|' + lang();
   if (c._key === key) return;
   if (c._b._rv) c._b._rv();                                       // 节点复用：上一张的亮相直接跳到终态
   c._key = key;
@@ -616,10 +644,16 @@ function fillCell(c, i) {
   c.className = 'sw-card' + (state === 'unlocked' ? '' : ' lock');
   const b = {rarity: o.rarity, state, hidden: !!o.hidden, isNew: isNew(o), family: o.family, cat: o.cat, cid: o.cid, size: 64};
   c._b.className = `bdg t-${TIERS.includes(o.rarity) ? o.rarity : 'silver'} st-${state}` + (o.hidden ? ' hid' : '') + (b.isNew ? ' new' : '');
-  c._b.replaceChildren(badgeNode(b)); c._bo = b;
+  c._b.replaceChildren(badgeNode(b)); c._bo = b; c._b.style.removeProperty('--film-x');      // 复用节点：光膜回到原位
   highlight(c._n, nm(o) || t('sw_t_locked'));
   const lad = o.ladder || [];
-  if (lad.length > 1) c._d.replaceChildren(...dotsNode(lad));
+  c.classList.toggle('two', !!(o.sizes && o.sizes.length));
+  if (o.sizes && o.sizes.length) {                                // 组队称号：×次数一行 + 人数一行
+    const r1 = h('span', 'r'), r2 = h('span', 'r');
+    if (lad.length > 1) r1.replaceChildren(...dotsNode(lad)); else r1.textContent = t('sw_times', {n: num(o.need || 1)});
+    r2.innerHTML = sizesSvg(o.sizes);
+    c._d.replaceChildren(r1, r2);
+  } else if (lad.length > 1) c._d.replaceChildren(...dotsNode(lad));
   else if (!o.got && o.need && o.have > 0) c._d.innerHTML = progSvg(o.have / o.need, 72);
   else if (o.count) c._d.textContent = t('sw_times', {n: num(o.count)});
   else c._d.innerHTML = '';
@@ -891,6 +925,10 @@ async function openAchDetail(o) {
       L.append(r);
     });
     f.append(L); els.dbd.append(f);
+  }
+  if (d.sizes && d.sizes.length) {                                // 组队称号的人数变体（与卡片第二行同一套针脚）
+    const r = h('span', 'sw-sizes'); r.innerHTML = sizesSvg(d.sizes); r.setAttribute('aria-label', sizesText(d.sizes));
+    els.dbd.append(kv(t('sw_k_sizes'), r));
   }
   fameFor(d).then(list => {
     if (detailFor !== my || !list.length) return;

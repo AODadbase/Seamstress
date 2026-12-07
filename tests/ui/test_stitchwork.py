@@ -393,3 +393,38 @@ def test_scroll_thousands_no_long_tasks(browser, server, big):
         print("wheel", r)
     finally:
         pg.close()
+
+
+# ------------------------------------------------------------------ U4 遗留：组队称号两行针脚、卡片悬停光膜
+def test_team_title_card_two_rows(page, hof):
+    d = hof.ach_list({"kind": "team", "collapse": True, "limit": 2000})
+    two = [i for i in d["items"] if i.get("sizes")]
+    assert two and all(i["family"].startswith("ptx_") and [s["size"] for s in i["sizes"]] == sorted(s["size"] for s in i["sizes"]) for i in two)
+    fams = {i["family"] for i in d["items"]}
+    assert not any(f.startswith("pts_") and "ptx_" + f[4:] in fams for f in fams)       # ×N 与 2/3/5 合成一张卡
+    pg = page()
+    pg.js("q => history.replaceState(null, '', '#ach?kind=team&q=' + encodeURIComponent(q))", two[0]["zh"].split(" ×")[0])
+    open_sw(pg)
+    pg.p.wait_for_selector(".sw-card.two")
+    rows = pg.js("""() => { const c = document.querySelector('.sw-card.two'); const r = c.querySelectorAll('.dots > .r');
+        return [r.length, r[1].querySelectorAll('text').length, getComputedStyle(c.querySelector('b')).webkitLineClamp,
+                c.getAttribute('aria-label'), c.scrollHeight <= c.clientHeight + 1]; }""")
+    assert rows[0] == 2 and rows[1] >= 2 and rows[2] == "1" and "人数" in rows[3] and rows[4], rows
+
+
+def test_card_hover_light_film(page):
+    def film(motion):
+        pg = page(motion=motion)
+        pg.js("() => { history.replaceState(null, '', '#ach?kind=personal&tier=prism&status=got'); }")
+        open_sw(pg)
+        pg.p.wait_for_selector(".sw-card .bdg.t-prism.st-unlocked")
+        box = pg.p.locator(".sw-card:has(.bdg.t-prism.st-unlocked)").first.bounding_box()
+        pg.p.mouse.move(box["x"] + 2, box["y"] + box["height"] / 2)
+        pg.p.mouse.move(box["x"] + box["width"] - 2, box["y"] + box["height"] / 2, steps=4)
+        right = pg.js("() => document.querySelector('.sw-card .bdg.t-prism.st-unlocked').style.getPropertyValue('--film-x')")
+        pg.p.mouse.move(box["x"] - 40, box["y"] - 40)                       # 离开：停在原处
+        after = pg.js("() => document.querySelector('.sw-card .bdg.t-prism.st-unlocked').style.getPropertyValue('--film-x')")
+        return right, after
+    right, after = film("full")
+    assert right and 0 < float(right[:-2]) <= 12 and after == right
+    assert film("lite")[0] == ""

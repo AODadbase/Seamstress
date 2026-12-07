@@ -870,6 +870,17 @@ def _ladder(group: list, got) -> list:
     return [{"id": x["id"], "need": x["need"], "rarity": x["rarity"], "got": x["id"] in got} for x in group]
 
 
+def _card_key(family: str) -> str:
+    """折叠成一张卡的键：组队称号的 ptx_X（×次数）和 pts_X（人数）是同一张卡。"""
+    return "pt:" + family[4:] if family.startswith(("ptx_", "pts_")) else family
+
+
+def _sizes(group: list, got) -> list:
+    """人数变体：[{id, size: 2 / 3 / 5, rarity, got}]，按人数排。"""
+    return sorted(({"id": x["id"], "size": SIZES[x["id"].rsplit("_", 1)[1]], "rarity": x["rarity"], "got": x["id"] in got}
+                   for x in group), key=lambda r: r["size"])
+
+
 def _rep_of(group: list, got) -> dict:
     """同族折叠时的代表：第一个没解锁的档；全解锁了取最高档。"""
     return next((x for x in group if x["id"] not in got), group[-1])
@@ -908,20 +919,27 @@ def query_list(cat: Catalog, st, a: dict | None = None) -> dict:
     rows = visible_fast(cat, got, appeared, kind=kind, cid=cid)
     if tag:
         rows = [e for e in rows if e["cid"] and tag in cat.champs.tags(e["cid"])]
+    sizes: dict = {}                     # 代表 id → 同称号的人数变体（pts_*），卡片第二行针脚
     if collapse:
         groups: dict = {}
         for e in rows:
-            groups.setdefault((e["family"], e["cid"]), []).append(e)
+            groups.setdefault((_card_key(e["family"]), e["cid"]), []).append(e)
         units = []
         for g in groups.values():
             g.sort(key=lambda x: (x["need"], x["id"]))
-            units.append((_rep_of(g, got), g))
+            xs = [x for x in g if not x["family"].startswith("pts_")]
+            if xs and len(xs) < len(g):      # 组队称号：×次数（ptx_）一行 + 人数（pts_）一行合成一张卡（plan C.8 族折叠）
+                rep = _rep_of(xs, got)
+                sizes[rep["id"]] = [x for x in g if x["family"].startswith("pts_")]
+                units.append((rep, xs))
+            else:
+                units.append((_rep_of(g, got), g))
     else:
         units = [(e, None) for e in rows]
     if q:
         def hit(x):
             return any(q in str(x[k]).lower() for k in ("zh", "en", "dzh", "den"))
-        units = [u for u in units if any(hit(x) for x in (u[1] or [u[0]]))]
+        units = [u for u in units if any(hit(x) for x in (u[1] or [u[0]]) + sizes.get(u[0]["id"], []))]
     facets = {"cat": {}, "rarity": {s: 0 for s in TIERS}, "status": {"got": 0, "progress": 0, "locked": 0}}
     stat = {}
     for e, _g in units:
@@ -953,6 +971,8 @@ def query_list(cat: Catalog, st, a: dict | None = None) -> dict:
         it = item(e, st, got)
         if g is not None:
             it["ladder"] = _ladder(g, got)
+        if e["id"] in sizes:
+            it["sizes"] = _sizes(sizes[e["id"]], got)
         items.append(it)
     return {"total": len(units), "offset": offset, "items": items, "facets": facets}
 
@@ -1029,6 +1049,10 @@ def query_get(cat: Catalog, st, aid: str, detail: dict | None = None) -> dict | 
     group.sort(key=lambda x: (x["need"], x["id"]))
     out = item(e, st, got)
     out["ladder"] = _ladder(group or [e], got)
+    if e["family"].startswith("ptx_"):
+        pts = [x for x in visible_fast(cat, got, None, cid=e["cid"]) if x["family"] == "pts_" + e["family"][4:]]
+        if pts:
+            out["sizes"] = _sizes(pts, got)
     rec = got.get(e["id"])
     if rec is None:
         out["first"] = None
