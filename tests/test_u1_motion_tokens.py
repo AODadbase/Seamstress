@@ -96,8 +96,6 @@ def test_whole_motion_js_and_nav_js_use_tokens():
     例外只能是由 token 推出、写了注释的编排偏移（这些写成 D.x 的表达式，本扫描不会命中）。"""
     for name in ("motion.js", "nav.js"):
         path = os.path.join(UI, name)
-        if name == "nav.js" and not os.path.isfile(path):
-            continue                    # nav.js 在 U3 的第 3 个提交里加入，那时去掉这一行
         assert os.path.isfile(path), name
         hits = strict_hits(open(path, encoding="utf-8").read())
         assert not hits, (name, hits)

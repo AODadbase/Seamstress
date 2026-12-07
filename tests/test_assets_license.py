@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import struct
 import sys
 from urllib.parse import urlparse
@@ -271,3 +272,8 @@ def test_shears_fallback_is_one_switch():
         for part in ("lod1", "lod0", "small"):
             assert f'-{part}"' in svg, (f, part)
         assert 'class="pivot"' in svg and 'class="rot"' in svg or 'rot"' in svg
+    nav = open(os.path.join(ROOT, "seamstress", "ui", "nav.js"), encoding="utf-8").read()
+    sw = re.findall(r"^const NAV_SHEARS = '([^']+)';", nav, re.M)
+    assert sw == ["assets/shears/gwen-scissors-r35.svg"], sw          # 唯一一个开关，当前指向 r3.5
+    assert "//   const NAV_SHEARS = 'assets/shears/hallowed-shears-r33.svg';" in nav
+    assert nav.count("gwen-scissors-r35") == 1 and "NAV_SHEARS" in nav.split("fetch(", 1)[1][:20]

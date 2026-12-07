@@ -146,6 +146,18 @@ You can turn the check off, or check by hand, under **Settings → Updates**.
 
 ---
 
+### Music and Party screens
+
+The window has two screens: **Music** (the moment cards) and **Party** (bets, the coin board and friends; still being stitched). Switch between them with the `Music | Party` switch at the top, the stitched handle on the screen edge, a sideways drag with the mouse, or a two-finger swipe on the trackpad. Shortcuts (ignored while you are typing in a text field):
+
+| Keys | Action |
+| --- | --- |
+| `Ctrl+1` / `Ctrl+←` (macOS `⌘1` / `⌘←`) | Music |
+| `Ctrl+2` / `Ctrl+→` (macOS `⌘2` / `⌘→`) | Party |
+| `Ctrl+3` (macOS `⌘3`) | Hall of Fame |
+
+Seamstress remembers the screen you were on. Switching follows **Settings → General → Motion**: at Reduced it is a short fade, at Off it is instant.
+
 ## Picking music
 
 Click any moment card to open the music panel on the right. The ▶ **Preview** button on the card plays that moment right away.

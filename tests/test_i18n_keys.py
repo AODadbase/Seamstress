@@ -21,6 +21,8 @@ OTHER = ("es", "ja", "ko")
 # 组排页各块标题、币 / 贷款 / 下注 / 名人堂按钮、设置页 2.0.2 新开关
 SHELL_KEYS = (
     "nav_music", "nav_party",
+    # U3（E.13）新增的外壳键（Amendment 7 / gate P9 裁定 3：用 SHELL_KEYS 的名字，或在同一提交里改这个常量）
+    "nav_switcher", "nav_handle_to_party", "nav_handle_to_music", "nav_switched", "nav_tab_tip", "nav_party_wip",
     "bets_state_closed", "bets_state_open", "bets_state_locked", "bets_state_settling", "bets_state_settled",
     "bets_state_cancelled",
     "bets_reason_no_relay", "bets_reason_old_relay", "bets_reason_solo", "bets_reason_not_party", "bets_reason_phase",

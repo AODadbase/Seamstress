@@ -59,7 +59,7 @@ E.spring = E.pop;
 // 时长：读 :root 的 --d-* token（分镜 0.3），JS 里不写字面毫秒。MO.D.fast === 140 等。
 const D_NAMES = ['anticip', 'snip', 'instant', 'fold', 'fast', 'lite', 'base', 'shake', 'cut', 'pop', 'slow', 'roll', 'ring-sm', 'mist',
   'track', 'cloth', 'enter', 'flight', 'ring', 'seam', 'edge', 'hero', 'tfx-prism', 'tfx-stagger', 'hold', 'toast', 'toast-act',
-  'coin-merge', 'splash', 'wizard-at'];
+  'coin-merge', 'splash', 'wizard-at', 'wheel-gap', 'wheel-cool', 'flick', 'nav-burst'];
 const D = {};
 const readD = () => {
   const cs = getComputedStyle(document.documentElement);
@@ -156,7 +156,7 @@ label.sw.mo-sw,.fr label.sw.mo-sw{width:58px;height:30px}
 @keyframes moDropL{to{transform:translate(-26px,30px) rotate(-14deg);opacity:0}}
 @keyframes moDropR{to{transform:translate(26px,30px) rotate(14deg);opacity:0}}
 .np .mo-sc{position:absolute;width:44px;height:32px;margin-top:-16px;pointer-events:none;animation:moAcross var(--d-cut) var(--ease-in-out) forwards}
-/* gate U1 第 8 条（U3）：moSnip 不再 infinite。剪刀横过的 --d-cut 里开合 4 次（8 个半程 = --d-cut / 8），剪完就停 */
+/* gate U1 第 8 条（U3）：moSnip 不再无限循环。剪刀横过的 --d-cut 里开合 4 次（8 个半程 = --d-cut / 8），剪完就停 */
 .np .mo-sc .a{transform-origin:16px 16px;animation:moSnip calc(var(--d-cut) / 8) var(--ease-in-out) 8 alternate}
 .np .mo-sc .b{transform-origin:16px 16px;animation:moSnip2 calc(var(--d-cut) / 8) var(--ease-in-out) 8 alternate}
 @keyframes moAcross{0%{opacity:1}75%{opacity:1}100%{transform:translateX(var(--w));opacity:0}}
