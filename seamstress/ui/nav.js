@@ -123,7 +123,8 @@ const closing = (t, T) => (t >= T.desc0 && t < T.snipEnd && (t - T.desc0) % D.sn
 // 下剪（Improver 淘汰 ① + Amendment 7 / gate U3 第 4 条）：载波 × "合拢时向前咬"调制，0.5ms 积分。
 // 载波：起步 --d-snip × .4 的加速段，之后匀速（峰值 = 平均 × ≤ 1.10）；末剪合拢时不减速，刃尖带着速度到底、300ms 停住（"咔"）。
 // 调制：合拢 ×(1 + b)、张开 ×(1 − .6b)（b = .25 时即 1.25 / .85）、末剪蓄力 ×.5。b 从 BITE 往下找，取单帧位移 ≤ 身长 STEP_MAX 的最大值：
-// 硬线 .40 和蓄力段的 ×.5 一起，把实际的 b 压到约 .15（实测写进 NAV.lastPy.bite，gate U3 r2 交付表里有数）
+// 实测（NAV.lastPy.bite，gate U3 r2 交付表）：300ms 到底的平均速度本身已贴近硬线 .40，加上蓄力段 ×.5，b 被压到 0–.01——
+// 下剪的速度几乎是匀速的，"咬"的节奏由张角（短剪合到 0°、末剪 42°）承担；硬线优先，不为调制放宽
 function descent(g, T) {
   const dt = .5, n = Math.round((T.desc1 - T.desc0) / dt), dist = g.YEND - g.Y0, cap = STEP_MAX * g.sh / FRAME;
   const prof = b => {
@@ -200,7 +201,10 @@ function stage(g, dr, kind) {
   // 切口下方仍是整块布（N2）：旧布的缝份盖住新屏 + 完整的 --silver 平针。拖动提交后它变成"松布"：缝份片随旧布离开、线松成弧线
   const allow = sv('g', {}, body);
   const a1 = sv('rect', {style: 'fill:var(--bg)'}, allow), a2 = sv('rect', {style: 'fill:var(--bg-deep)', opacity: .18}, allow);
-  const hem = sv('line', {style: 'stroke:var(--silver-lo)', 'stroke-width': 1, opacity: 0}, allow);           // 松布片的布边（齐边，不是切口）
+  // 松布片：从接缝往外由实到虚（frame review r2：齐边的布片收窄时读成第二道"擦除"的竖边，Planner 也要求崩线不能是齐边）
+  const fid = 'nav-flap-' + clipN, fg = sv('linearGradient', {id: fid, x1: dr > 0 ? 0 : 1, x2: dr > 0 ? 1 : 0, y1: 0, y2: 0}, root);
+  sv('stop', {offset: 0, style: 'stop-color:var(--bg)', 'stop-opacity': 1}, fg); sv('stop', {offset: .35, style: 'stop-color:var(--bg)', 'stop-opacity': .85}, fg);
+  sv('stop', {offset: 1, style: 'stop-color:var(--bg)', 'stop-opacity': 0}, fg);
   const st = sv('line', {style: 'stroke:var(--silver)', 'stroke-width': 1.5, 'stroke-dasharray': '3 2.4', 'stroke-linecap': 'round'}, allow);
   const loose = sv('path', {style: 'stroke:var(--silver);fill:none', 'stroke-width': 1.1, 'stroke-dasharray': '3 2.4', 'stroke-linecap': 'round', opacity: 0}, allow);
   const slit = sv('rect', {width: 2, style: 'fill:var(--bg-deep)'}, body);
@@ -239,12 +243,10 @@ function stage(g, dr, kind) {
           let d = `M${x.toFixed(2)} ${y0.toFixed(2)}`;
           for (let y = y0; y < g.B; y += 6) { const y2 = Math.min(y + 6, g.B); d += ` Q${(x - dr * A).toFixed(2)} ${((y + y2) / 2).toFixed(2)} ${x.toFixed(2)} ${y2.toFixed(2)}`; }
           loose.setAttribute('d', d); loose.setAttribute('opacity', (1 - seg(s.loose, .45, 1, E.out)).toFixed(3)); st.setAttribute('opacity', 0);
-          const hx = dr === 1 ? x1 : x0;
-          hem.setAttribute('x1', hx); hem.setAttribute('x2', hx); hem.setAttribute('y1', y1); hem.setAttribute('y2', g.B);
-          hem.setAttribute('opacity', aw > 1 ? .6 : 0);
+          a1.style.fill = `url(#${fid})`; a2.setAttribute('opacity', 0);
         } else {
           st.setAttribute('x1', x); st.setAttribute('x2', x); st.setAttribute('y1', y1); st.setAttribute('y2', g.B);
-          st.setAttribute('opacity', 1); loose.setAttribute('opacity', 0); hem.setAttribute('opacity', 0);
+          st.setAttribute('opacity', 1); loose.setAttribute('opacity', 0); a1.style.fill = 'var(--bg)'; a2.setAttribute('opacity', .18);
         }
         allow.setAttribute('opacity', 1);
       } else allow.setAttribute('opacity', 0);
@@ -622,7 +624,7 @@ screens.addEventListener('pointercancel', e => { if (gest && e.pointerId === ges
 // - 剪刀：在松手处原地末剪（蓄力 --stagger 张到 42° → --stagger 合拢到 0°），不再往下走；铆钉"咔嚓"，晚 --stagger 叠雾环；
 //   然后 --d-fold 淡出。剪刀一直钉在接缝上，跟着接缝走，不会停在已经离开的布上；
 // - 切口：只到末剪的刃交点（刃尖），之后一毫米也不再长（N2 覆盖全部可见切口）；
-// - 切口下面剩下的布：线已断开，"松布"——缝份片跟着旧布离开、越收越窄（布边是齐边，不是切口），平针松成弧线淡掉。不出现新的切口
+// - 切口下面剩下的布：线已断开，"松布"——缝份片跟着旧布离开、越收越窄、外缘由实到虚（没有齐边，不是切口），平针松成弧线淡掉。不出现新的切口
 function dragCommit(G, to, v) {
   const g = G.g, dr = G.dr, from = G.from, st = G.st, T = TL();
   const d0 = Math.abs(G.prog * g.W), rem = g.W - d0;

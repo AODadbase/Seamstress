@@ -911,12 +911,12 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 /* 切换器：布片的位置 = 轨道位移 / W（nav.js patchAt，共享时钟逐帧写；U3 r2 淘汰 ④），选中文字 --text，未选 --muted */
 .navsw{position:relative;display:flex;flex:none;padding:3px;border-radius:var(--r-md);background:var(--bg-deep);border:1px solid var(--line)}
-.navsw button{position:relative;z-index:1;padding:6px 16px;font-size:14px;color:var(--muted);border-radius:var(--r-sm);transition:color var(--d-fast) var(--ease-out)}
+.navsw button{position:relative;z-index:1;padding:6px 20px 6px 16px;font-size:14px;color:var(--muted);border-radius:var(--r-sm);transition:color var(--d-fast) var(--ease-out)}
 :lang(zh) .navsw button{letter-spacing:.15em}
 .navsw button[aria-selected=true]{color:var(--text)}
 .navsw button:hover{color:var(--text-2)}
 .navsw button:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
-/* U3 r2（Improver"让它更好"第 3 条）：选中 = 一小块布（经纬布 + 同色面纱，和顶栏同一块布），下缘挂迷你蕾丝（顶栏蕾丝的 1/3），
+/* 右内边距多 4px：给布片右端的针眼留位，不压字（r2 逐帧审片）。U3 r2（Improver"让它更好"第 3 条）：选中 = 一小块布（经纬布 + 同色面纱，和顶栏同一块布），下缘挂迷你蕾丝（顶栏蕾丝的 1/3），
    右端一个针眼（= 接缝把手的抓点：顶栏这块布就是下面那条接缝的缩影；G.5 白名单已登记）。不用 --gwen 平针（N11）。
    位置 / 宽度由 nav.js 的 patchAt() 逐帧写（transform-origin 在左缘：translateX = 左缘，scaleX = 宽 / 基准宽；点击档绕竖轴翻页） */
 .navsw .patch{position:absolute;left:0;top:3px;bottom:3px;width:0;border-radius:var(--r-sm) var(--r-sm) 2px 2px;pointer-events:none;transform-origin:0 50%;
@@ -927,7 +927,7 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
   radial-gradient(circle at 3.5px 0,transparent 0 2.4px,color-mix(in srgb,var(--lace) 55%,transparent) 2.6px 2.9px,transparent 3.1px) 0 0/7px 5px repeat-x}
 .navsw .patch::before{content:"";position:absolute;right:5px;top:50%;width:3.2px;height:7px;margin-top:-3.5px;border-radius:50%;
   background:radial-gradient(ellipse closest-side,var(--bg-deep) 0 45%,var(--silver) 60%);box-shadow:0 0 0 .6px var(--silver-lo)}
-@media (max-width:1040px){#npwave{width:44px}header{padding:14px 16px}.chips{gap:6px}.chip{padding:6px 9px}.np{min-width:140px}.navsw button{padding:6px 11px}:lang(zh) .navsw button{letter-spacing:.05em}}
+@media (max-width:1040px){#npwave{width:44px}header{padding:14px 16px}.chips{gap:6px}.chip{padding:6px 9px}.np{min-width:140px}.navsw button{padding:6px 15px 6px 11px}:lang(zh) .navsw button{letter-spacing:.05em}}
 /* 接缝把手（分镜 8.0）：96px --silver-lo 平针 + 正中针眼；热区 --seam-hit × 120；配乐屏在右缘、组排屏在左缘，距边 8px */
 .seam-handle{position:absolute;top:50%;width:var(--seam-hit);height:120px;margin-top:-60px;z-index:4;cursor:grab;padding:0;border-radius:var(--r-sm)}
 /* Tester 13：热区整块落在视口内（r1 在 960 下有 4px 出界）；平针仍在离边 8px 处——热区贴边，svg 往边上挪 --seam-hit / 2 − 8px */
