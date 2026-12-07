@@ -5,13 +5,16 @@
     python3 tools/gen_hof_icons.py path/to/package/icons.json
 
 键 → 字形：tools/hof_icon_map.py（id → game-icons 名字），再被 tools/hof_glyphs_seam.py 的 SEAM_KEYS 覆盖
-（35 个禁用 / 语气不符的字形、53 个键，换成 Seamstress 自绘字形）。
+（35 个禁用 / 语气不符的字形、53 个键，换成 Seamstress 自绘字形）。U4-icons：名字可以是 "基底+标记"（tools/hof_compose.py，
+系列标记 / 角标）；有任何 game-icons 部件的合成字形算 CC-BY 派生，写进 hof_icons.js，全自绘的写进 hof_icons_seam.js。
 
 管线（每个字形都走同一条，保留的 game-icons 字形和自绘字形一样）：
   1. 栅格化到 512²（四周留 48 的边，好放缝线描边），白底黑墨，阈值 50%。
   2. 完整版 d：开运算（圆盘半径 OPEN = 8）去掉细刻线、阴影线、碎齿，再闭运算（CLOSE = 8）补回、磨圆内角；
      描摹用 potrace alphamax 1.3（尖角全部磨成曲线 = "尖刺磨圆"）。
-  3. 简化版 s（≤ 40px 用）：开 / 闭半径 24 → 10 里取保住 ≥ 80% 墨量的最大值，降到 64 网格再描摹（40px 下字形只有 12.5px，64 网格仍是显示分辨率的 5 倍）（节点数见 --stats）。
+  3. 简化版 s（≤ 40px 用）：开 / 闭半径 24 → 15 里取保住 ≥ 80% 墨量的最大值，降到 128 网格再描摹（节点数见 --stats）。
+     半径下限 15（直径 31；--check 的最小特征门槛 1.5 = 25.6，多留的是 128 网格描摹的误差）（gate U4 PM 裁定 2）。一个半径都保不住 80% 墨量的字形
+     说明它的细节比门槛还细：生成器报错，必须换字形或重画，不许再往下压（U4 之前的 10 → 0 回退已删除）。
   4. 缝线描边 o（≥ 64px 用）：填满孔洞后外扩 OFFSET = 27（= 徽章 viewBox 96 里的 1.6），只描外轮廓。
 输出：坐标为 512 网格整数的相对路径。HOF_GLYPHS[name] = [d, s, o]；HOF_ICON_NAMES[key] = name；
 HOF_ICONS[key]（旧窗口的 mask 图标用）由 hof_icons.js 在加载时从 HOF_GLYPHS 拼出来。
@@ -38,13 +41,14 @@ except ImportError:                   # pragma: no cover
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+from hof_compose import compose, parts  # noqa: E402
 from hof_glyphs_seam import BANNED, SEAM, SEAM_KEYS  # noqa: E402
 from hof_icon_map import M  # noqa: E402
 
 UI = os.path.join(os.path.dirname(HERE), "seamstress", "ui")
 PAD, N = 48, 512
 OPEN, CLOSE, OFFSET = 8, 8, 27
-OPEN_S, CLOSE_S = (24, 20, 16, 12, 10), 10          # 简化版的候选开 / 闭半径（大 → 小）
+OPEN_S, CLOSE_S, F_S = (24, 20, 16, 15), 15, 4      # 简化版的候选开 / 闭半径（大 → 小）、描摹网格 = 512 / F_S
 
 
 def raster(body: str) -> np.ndarray:
@@ -121,18 +125,28 @@ def glyph(body: str) -> dict:
     full = treat(m, OPEN, CLOSE)
     # 简化版：开 / 闭半径从 OPEN_S 往下试，取能保住完整版 ≥ 80% 墨量的最大半径（最小特征 ≥ 4.0 = 512 网格 68；
     # 半径越大节点越少）；一个都保不住时退回完整版的形态，只靠低分辨率描摹合并节点。
-    small, r_s = full, 0
+    small, r_s = None, 0
     for r in OPEN_S:
         cand = treat(m, r, min(r, CLOSE_S))       # 闭运算半径封顶：大半径闭运算会把孔和间隙糊平（砖墙 → 方块、纽扣罐 → 方块）
         if cand.sum() >= .8 * full.sum():
             small, r_s = cand, r
             break
+    if small is None:
+        raise ValueError("细节比 -s 门槛还细（任何半径 ≥ 15 都保不住 80% 墨量）：换字形或重画")
     ring = morph(ndi.binary_fill_holes(full), cv2.MORPH_DILATE, OFFSET)
     d, nd = trace(full)
-    s, ns = trace(small, opt=1.2, turd=12, f=8)
+    s, ns = trace(small, opt=1.2, turd=12, f=F_S)
     o, _ = trace(ring, opt=1.2, turd=900, outer_only=True)
     src_nodes = seg_count(body)
     return {"d": d, "s": s, "o": o, "nodes": nd, "nodes_s": ns, "r_s": r_s, "src_nodes": src_nodes, "ink": int(full.sum()), "ink_src": int(m.sum())}
+
+
+def _glyph_or_err(a):
+    n, body = a
+    try:
+        return n, glyph(body)
+    except ValueError as e:
+        return n, str(e)
 
 
 def family_aliases(km: dict) -> dict:
@@ -147,11 +161,31 @@ def family_aliases(km: dict) -> dict:
     return out
 
 
+def components(name: str) -> list[str]:
+    """合成字形的部件名（基底 + gi: / seam: 角标）；普通字形就是它自己。"""
+    b, ms = parts(name)
+    return [b] + [x.split(":", 1)[1] for x in ms if ":" in x]
+
+
+def is_seam(name: str) -> bool:
+    return all(c in SEAM for c in components(name))
+
+
+def source(name: str, ic: dict, al: dict) -> str:
+    """字形的 SVG 源（512 网格）：自绘 / game-icons / 合成。"""
+    def one(n):
+        if n in SEAM:
+            return SEAM[n]
+        return (ic[n] if n in ic else ic[al[n]["parent"]])["body"]
+    b, ms = parts(name)
+    return compose(one(b), "+".join(ms), one) if ms else one(b)
+
+
 def keymap() -> dict:
     km = dict(M)
     km.update(SEAM_KEYS)
     km.update(family_aliases(km))
-    bad = sorted({v for v in km.values() if v in BANNED})
+    bad = sorted({c for v in km.values() for c in components(v) if c in BANNED})
     if bad:
         raise SystemExit(f"禁用字形仍被引用：{bad}")
     return km
@@ -163,13 +197,14 @@ def main(path: str, stats: bool = False) -> None:
     km = keymap()
     names = sorted(set(km.values()))
     out_gi, out_seam, st = {}, {}, {}
-    for n in names:
-        if n in SEAM:
-            body = SEAM[n]
-        else:
-            body = (ic[n] if n in ic else ic[al[n]["parent"]])["body"]
-        r = glyph(body)
-        (out_seam if n in SEAM else out_gi)[n] = [r["d"], r["s"], r["o"]]
+    from multiprocessing import Pool
+    with Pool() as p:
+        res = p.map(_glyph_or_err, [(n, source(n, ic, al)) for n in names])
+    errs = [f"  {n}: {r}" for n, r in res if isinstance(r, str)]
+    if errs:
+        raise SystemExit("这些字形过不了 -s 门槛：\n" + "\n".join(errs))
+    for n, r in res:
+        (out_seam if is_seam(n) else out_gi)[n] = [r["d"], r["s"], r["o"]]
         st[n] = {k: r[k] for k in ("nodes", "nodes_s", "r_s", "src_nodes", "ink", "ink_src")}
     dump = lambda o: json.dumps(o, ensure_ascii=False, separators=(",", ":"))
     with open(os.path.join(UI, "hof_icons_seam.js"), "w", encoding="utf-8") as f:
@@ -194,13 +229,14 @@ def main(path: str, stats: bool = False) -> None:
 # --check（gate U3 → U4 条件 5、7.4；M4 把它包成 pytest）
 #   1. 图标齐全：achgen.families(include_hidden=True) 的每个族，按 badge.js glyphName() 的同一规则
 #      （去掉 @cid，再试去掉 _数字[mk] 后缀）在 HOF_ICON_NAMES 里有键，并且对应的字形在 HOF_GLYPHS 里。缺一个 → 退出码 1。
-#   2. 简化版 -s 的最小特征（口径）：把 s 按 512 网格栅格化，取最大的 w（徽章单位，步长 0.2；1 单位 = 512/30 网格），
-#      使以 w 为直径的圆盘做开运算削掉的墨、做闭运算填上的空白各 ≤ 墨量的 2%（线、孔、间隙同一个尺）。目标 ≥ MIN_FEATURE。
-#      没达到的逐个列出；--strict 时它们也让退出码为 1。
+#   2. 简化版 -s 的最小特征（口径）：把 s 按 512 网格栅格化，取最大的 w（徽章单位，步长 0.1；1 单位 = 512/30 网格），
+#      使以 w 为直径的圆盘做开运算削掉的墨、做闭运算填上的空白各 ≤ 墨量的 2%（线、孔、间隙同一个尺）。
+#      门槛 MIN_FEATURE = 1.5（gate U4 PM 裁定 2：≤ 40px 分级门槛，4.0 只是盲测的代理，以盲测为准）；没达到的逐个列出，退出码 1。
+#   4. 合成字形的部件不得是 BANNED；同一字形被不相干的族引用由人工审（u4/icons-overview.png），这里不判。
 #   3. 节点比（口径）：s 的路径段数 ÷ 源字形的路径段数（seg_count，game-icons 省略的命令字母按参数个数补齐）。
 #      自绘字形的源 = tools/hof_glyphs_seam.py 里的 SVG。需要 game-icons 的 icons.json（--icons 路径）才算得出保留字形的比；
 #      > 60% 的列出来（要逐个出 40px DPR1 灰度格）。40% 只是参考值。
-MIN_FEATURE, NODE_FLAG = 4.0, .60
+MIN_FEATURE, NODE_FLAG = 1.5, .60
 
 
 def _ui_glyphs() -> tuple[dict, dict]:
@@ -228,7 +264,7 @@ def _ras_path(d: str) -> np.ndarray:
 def min_feature(d: str, tol: float = .02) -> float:
     m = _ras_path(d)
     ink, u, best = max(1, int(m.sum())), m.astype(np.uint8), 0.0
-    for w10 in range(2, 81, 2):
+    for w10 in range(2, 81):
         r = max(1, int(round(w10 / 10 * N / 30 / 2)))
         op = cv2.morphologyEx(u, cv2.MORPH_OPEN, _disk(r)) > 0
         cl = cv2.morphologyEx(u, cv2.MORPH_CLOSE, _disk(r)) > 0
@@ -238,7 +274,7 @@ def min_feature(d: str, tol: float = .02) -> float:
     return best
 
 
-def check(icons: str | None = None, strict: bool = False, out: str | None = None) -> int:
+def check(icons: str | None = None, out: str | None = None) -> int:
     sys.path.insert(0, os.path.dirname(HERE))
     from seamstress import achgen
     glyphs, names = _ui_glyphs()
@@ -248,13 +284,17 @@ def check(icons: str | None = None, strict: bool = False, out: str | None = None
     if icons:
         d = json.load(open(icons, encoding="utf-8"))
         ic, al = d["icons"], d.get("aliases", {})
-        src = {n: (ic[n] if n in ic else ic[al[n]["parent"]])["body"] for n in glyphs if n not in SEAM and (n in ic or n in al)}
-    src.update({n: SEAM[n] for n in glyphs if n in SEAM})
+        src = {n: source(n, ic, al) for n in glyphs}
+    else:
+        src = {n: source(n, {}, {}) for n in glyphs if is_seam(n)}
     rows = {}
+    from multiprocessing import Pool
+    with Pool() as p:
+        mfs = dict(zip(sorted(glyphs), p.map(min_feature, [glyphs[n][1] for n in sorted(glyphs)], chunksize=8)))
     for n in sorted(glyphs):
         s = glyphs[n][1]
         ns = len(re.findall(r"[lc]", s))
-        rows[n] = {"min_feature": min_feature(s), "nodes_s": ns, "src_nodes": seg_count(src[n]) if n in src else None}
+        rows[n] = {"min_feature": mfs[n], "nodes_s": ns, "src_nodes": seg_count(src[n]) if n in src else None}
         rows[n]["node_ratio"] = round(ns / rows[n]["src_nodes"], 3) if rows[n]["src_nodes"] else None
     thin = sorted(n for n, r in rows.items() if r["min_feature"] < MIN_FEATURE)
     heavy = sorted(n for n, r in rows.items() if r["node_ratio"] is not None and r["node_ratio"] > NODE_FLAG)
@@ -268,7 +308,7 @@ def check(icons: str | None = None, strict: bool = False, out: str | None = None
     if out:
         json.dump({"families": len(fams), "missing": missing, "thin": thin, "heavy": heavy, "glyphs": rows},
                   open(out, "w", encoding="utf-8"), ensure_ascii=False, indent=0)
-    return 1 if missing or (strict and thin) else 0
+    return 1 if missing or thin else 0
 
 
 def write_names() -> None:
@@ -288,6 +328,6 @@ if __name__ == "__main__":
         write_names()
         sys.exit(0)
     if a and a[0] == "--check":
-        opt = dict(zip(a[1::2], a[2::2])) if "--strict" not in a else dict(zip([x for x in a[1:] if x != "--strict"][::2], [x for x in a[1:] if x != "--strict"][1::2]))
-        sys.exit(check(opt.get("--icons"), "--strict" in a, opt.get("--json")))
+        opt = dict(zip(a[1::2], a[2::2]))
+        sys.exit(check(opt.get("--icons"), opt.get("--json")))
     main(a[0], a[2] if len(a) > 2 and a[1] == "--stats" else False)
