@@ -391,7 +391,7 @@ screens.addEventListener('pointermove', e => {
   if (!gest || e.pointerId !== gest.id) return;
   const dx = e.clientX - gest.x0, dy = e.clientY - gest.y0;
   gest.samples.push([MO.now(), e.clientX]);
-  while (gest.samples.length > 2 && MO.now() - gest.samples[0][0] > D.flick) gest.samples.shift();
+  while (gest.samples.length > 1 && MO.now() - gest.samples[0][0] > D.flick) gest.samples.shift();
   if (!gest.claimed) {
     if (Math.abs(dy) >= 10 && Math.abs(dy) * 1.5 > Math.abs(dx)) { gest = null; return; }    // 先出现纵向 ≥ 10px：交给滚动
     if (Math.hypot(dx, dy) >= 12 && Math.abs(dx) >= 1.5 * Math.abs(dy)) claim(e); else return;
@@ -402,10 +402,14 @@ screens.addEventListener('pointermove', e => {
   if (to !== gest.from && Math.abs(dx) >= threshold()) { const g0 = gest; endGesture(); NAV.go(to, 'drag'); g0.done = true; }
 });
 const threshold = () => Math.min(240, .25 * screens.getBoundingClientRect().width);
-function velocity() {
-  const s = gest.samples; if (s.length < 2) return 0;
-  const [t0, x0] = s[0], [t1, x1] = s[s.length - 1];
-  return t1 > t0 ? Math.abs(x1 - x0) / (t1 - t0) : 0;
+// 松手速度（E.13 / Amendment 7 / gate U3 第 3 条，U3 r2 R4）：按松手时刻往前 --d-flick 的窗口算。
+// 松手时先补一个样本（松手时刻、松手位置），再丢掉窗口外的样本；手指停住 ≥ --d-flick 后窗口里只剩这一个样本，速度 = 0
+function velocity(G, now, x) {
+  const s = G.samples; s.push([now, x]);
+  const w = s.filter(p => now - p[0] <= D.flick);
+  if (w.length < 2) return 0;
+  const [t0, x0] = w[0];
+  return now > t0 ? Math.abs(x - x0) / (now - t0) : 0;
 }
 function endGesture() {
   if (!gest) return;
@@ -420,7 +424,7 @@ function endGesture() {
 }
 function release(e) {
   if (!gest || e.pointerId !== gest.id) return;
-  const G = gest, dx = e.clientX - G.x0, v = velocity();
+  const G = gest, dx = e.clientX - G.x0, v = velocity(G, MO.now(), e.clientX);
   endGesture();
   if (!G.claimed || !G.follow) return;
   const to = G.from === 'music' ? 'party' : 'music', valid = Math.sign(dx) === -G.dr;
@@ -514,7 +518,7 @@ screens.addEventListener('wheel', e => {
 }, {passive: true});
 
 // ---------- 键盘 ----------
-const inField = el => !!(el && el.closest && el.closest('input, textarea, select, [contenteditable]:not([contenteditable=false])'));
+const inField = el => !!(el && el.closest && el.closest('input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox]'));   // 分镜 0.6 T23（U3 r2 R7）
 document.addEventListener('keydown', e => {
   const mod = isMac() ? e.metaKey : e.ctrlKey;
   if (!mod || e.altKey || e.shiftKey || inField(e.target)) return;

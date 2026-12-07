@@ -510,3 +510,59 @@ def test_idle_after_switch_is_zero(app):
     # U3 份内的循环（顶栏彩虹 / 品牌字 slide、.aura、.chip pulse、moSnip）：顶栏里一个运行中的动画都没有
     assert a.js("() => document.getAnimations().filter(x => x.playState === 'running' && x.effect.target && x.effect.target.closest && x.effect.target.closest('header')).length") == 0
     assert a.state()["cut"] == 0
+
+
+# ---------------- U3 r2 R4 / R7 ----------------
+def test_flick_then_stop_springs_back(app):
+    """Planner 问题 1：快拖 64px / 64ms 后停住 ≥ --d-flick 再松手 = 回弹（速度按松手时刻往前 80ms 算，此时为 0）。"""
+    a = app()
+    x, y = a.free_point()
+    m = a.p.mouse
+    m.move(x, y)
+    m.down()
+    for i in range(1, 5):
+        m.move(x - 16 * i, y)
+        a.adv(16, 16)
+    a.adv(400, 16)                                  # 停住
+    m.up()
+    assert a.state()["tier"] == "drag-back"
+    a.adv(240)
+    assert a.state()["page"] == "music"
+
+
+def test_flick_window_edge(app):
+    """停住短于 --d-flick 时仍算轻扫：松手时刻往前 80ms 的窗口里还有 64px 的移动（64 / 80 = .8px/ms ≥ .55）。"""
+    a = app()
+    x, y = a.free_point()
+    m = a.p.mouse
+    m.move(x, y)
+    m.down()
+    for i in range(1, 5):
+        m.move(x - 16 * i, y)
+        a.adv(16, 16)
+    a.adv(16, 16)
+    m.up()
+    assert a.state()["tier"] == "drag-commit"
+    a.adv(640)
+    assert a.state()["page"] == "party"
+
+
+def test_shortcut_ignored_in_role_textbox(app):
+    a = app()
+    a.js("() => { const d = document.createElement('div'); d.setAttribute('role', 'textbox'); d.tabIndex = 0; d.id = 'rtb'; document.querySelector('#scr-music').append(d); d.focus(); }")
+    a.p.keyboard.press("Control+2")
+    assert a.state()["page"] == "music"
+
+
+def test_handle_enter_and_space_are_keyboard_tier(app):
+    a = app()
+    a.js("() => document.querySelector('#scr-music .seam-handle').focus()")
+    a.p.keyboard.press("Enter")
+    s = a.state()
+    assert s["page"] == "party" and s["tier"] == "fade" and s["cut"] == 0 and s["rots"] == 0
+    a.adv(160)
+    a.js("() => document.querySelector('#scr-party .seam-handle').focus()")
+    a.p.keyboard.press(" ")
+    s = a.state()
+    assert s["page"] == "music" and s["tier"] == "fade" and s["cut"] == 0 and s["rots"] == 0
+    a.adv(160)

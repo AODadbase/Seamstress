@@ -93,7 +93,8 @@ MO.mistRing = (host, o = {}) => new Promise(res => {
     'background:radial-gradient(circle closest-side,transparent 0 58%,color-mix(in srgb,var(--mist) 0%,transparent) 62%,color-mix(in srgb,var(--mist) 45%,transparent) 71%,color-mix(in srgb,var(--lace) 50%,transparent) 76%,color-mix(in srgb,var(--lace) 18%,transparent) 87%,transparent 100%)';
   if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
   host.append(ring);
-  const dur = lite ? D.lite : D.mist, peak = lite ? .3 : .55;
+  // o.dur（U3 r2）：调用方要求整段（含薄雾点的错开）在这个时长内结束，例如剪刀转场的末剪要在 --d-seam 之内收尾
+  const dur = o.dur || (lite ? D.lite : D.mist), peak = lite ? .3 : .55, dk = o.dur ? o.dur / D.mist : 1;
   // 整体 linear，缓动放在每段关键帧上（整体用 ease-out 会让 40% 的峰值提前到 ~5% 的时刻；U1 联系表 F3-mist-full r1 #01）。
   // 退场段用 --ease-in-out（Tester 一般 6：ease-out 退场 80ms 就掉到 .05，后面 136ms 看不见，像被掐断）。
   const eo = EC.out, eio = EC.inOut;
@@ -109,7 +110,7 @@ MO.mistRing = (host, o = {}) => new Promise(res => {
       m.style.cssText = `position:absolute;pointer-events:none;left:calc(50% + ${Math.cos(a) * rr}px);top:calc(50% + ${Math.sin(a) * rr}px);width:3px;height:3px;margin:-1.5px;border-radius:50%;background:var(--mist);opacity:0`;
       host.append(m); nodes.push(m);
       anims.push(m.animate([{opacity: 0, transform: 'translateY(0)', easing: eo}, {opacity: .7, offset: .35, easing: eo}, {opacity: 0, transform: `translateY(${-4 - (i % 3) * 2}px)`}],
-        {duration: dur, delay: i * D.stagger * .5, easing: 'linear', fill: 'forwards'}));
+        {duration: dur - i * D.stagger * .5 * (o.dur ? dk : 0), delay: i * D.stagger * .5 * dk, easing: 'linear', fill: 'forwards'}));
     }
   }
   Promise.all(anims.map(a => a.finished.catch(() => {}))).then(() => { nodes.forEach(n => n.remove()); res(); });

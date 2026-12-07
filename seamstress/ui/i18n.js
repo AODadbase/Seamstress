@@ -1080,11 +1080,11 @@ const I18N_U2R2 = {
        rc_holder: '획득자', rc_duel_word: '1:1 대결', rc_duel_void2: '무효, 판돈 반환됨'},
 };
 for (const k in I18N_U2R2) Object.assign(I18N[k], I18N_U2R2[k]);
-// U3（Amendment 8d）："关于"页的 Riot 粉丝作品声明：英文原文逐字（tools/gen_credits.py RIOT_NOTICE），中文译文只作参考；es / ja / ko 回退英文原文
-const I18N_U3 = {
-  zh: {about_riot: 'Seamstress was created under Riot Games\' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.\n（译文，仅供参考：Seamstress 根据 Riot Games 的 "Legal Jibber Jabber" 政策、使用 Riot Games 拥有的素材创作。Riot Games 不认可也不赞助本项目。）'},
-  en: {about_riot: 'Seamstress was created under Riot Games\' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.'},
-};
+// riot-notice:start（tools/gen_credits.py 按 assets/manifest.json 生成，不要手改）
+// Amendment 8d："关于"页的 Riot 粉丝作品声明。英文原文逐字；中文译文只作参考；es / ja / ko 用英文原文
+const RIOT_FAN_NOTICE = {zh: 'Seamstress was created under Riot Games\' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.\n（译文，仅供参考：Seamstress 根据 Riot Games 的 "Legal Jibber Jabber" 政策、使用 Riot Games 拥有的素材创作。Riot Games 不认可也不赞助本项目。）',
+  en: 'Seamstress was created under Riot Games\' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.'};
+// riot-notice:end
 // U3（E.13）：主屏切换器、接缝把手、读屏播报、组排页占位（U5 之前）。五种语言都有（SHELL_KEYS）
 const I18N_U3_NAV = {
   zh: {nav_music: '配乐', nav_party: '组排', nav_switcher: '主屏', nav_handle_to_party: '拖动或点击：切到组排', nav_handle_to_music: '拖动或点击：切到配乐',
@@ -1098,5 +1098,4 @@ const I18N_U3_NAV = {
   ko: {nav_music: '음악', nav_party: '파티', nav_switcher: '메인 화면', nav_handle_to_party: '드래그 또는 클릭: 파티로 전환', nav_handle_to_music: '드래그 또는 클릭: 음악으로 전환',
        nav_switched: '{x}(으)로 전환됨', nav_tab_tip: '{x} ({k})', party_tab_title: '파티', nav_party_wip: '파티 화면은 아직 바느질 중입니다. 베팅, 코인 순위, 친구가 여기에 표시됩니다.'},
 };
-for (const k in I18N_U3) Object.assign(I18N[k], I18N_U3[k]);
 for (const k in I18N_U3_NAV) Object.assign(I18N[k], I18N_U3_NAV[k]);

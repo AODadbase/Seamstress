@@ -244,36 +244,64 @@ def test_scope_rules():
     assert is_asset("seamstress/ui/logo.png") and is_asset("seamstress/ui/tarot/00.jpg")
 
 
-def test_riot_fan_content_only_for_the_shears(entries):
-    """Amendment 8d：LicenseRef-Riot-Fan-Content-Policy 只给 RIOT_FAN_ALLOW 里的剪刀；登记了就必须带 Riot 要求的声明原文。"""
+SHEARS_DIR = os.path.join(ROOT, "seamstress", "ui", "assets", "shears")
+SHEARS_R35 = "seamstress/ui/assets/shears/gwen-scissors-r35.svg"
+SHEARS_R33 = "seamstress/ui/assets/shears/hallowed-shears-r33.svg"
+
+
+def nav_shears() -> list[str]:
+    """nav.js 里生效的 NAV_SHEARS（注释行不算）。"""
+    with open(os.path.join(ROOT, "seamstress", "ui", "nav.js"), encoding="utf-8") as f:
+        return re.findall(r"^const NAV_SHEARS = '([^']+)';", f.read(), re.M)
+
+
+def test_riot_fan_content_only_for_the_shears(entries, manifest):
+    """Amendment 8d / U3 r2 R5：LicenseRef-Riot-Fan-Content-Policy 只能给 RIOT_FAN_ALLOW 里的剪刀（登记集合 ⊆ 放行集合，可以为空 = 许可已撤销）；
+    清单里有这个 id 时，README 中英文、credits.json、i18n.js 必须带声明原文；没有时一处都不能有。"""
     got = {e["file"] for e in entries if e["license"] == RIOT_FAN}
-    assert got == RIOT_FAN_ALLOW
+    assert got <= RIOT_FAN_ALLOW, got - RIOT_FAN_ALLOW
     assert RIOT_FAN not in ALLOWED                                  # 不是一般白名单，只按文件放行
     for e in entries:
         if e["license"] == RIOT_FAN:
             assert e["source_url"] == "" and not e["modified"], e["file"]   # 手绘重绘，没有可下载的原件
-    with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
-        assert gen_credits.RIOT_NOTICE in f.read()
-    with open(os.path.join(ROOT, "README.zh-CN.md"), encoding="utf-8") as f:
-        assert gen_credits.RIOT_NOTICE in f.read()
+    has = bool(got)
+    assert gen_credits.has_riot_fan(manifest) == has
+    for name in ("README.md", "README.zh-CN.md"):
+        with open(os.path.join(ROOT, name), encoding="utf-8") as f:
+            assert (gen_credits.RIOT_NOTICE in f.read()) == has, name
     with open(gen_credits.CREDITS_JSON, encoding="utf-8") as f:
-        assert json.load(f)["notice"] == gen_credits.RIOT_NOTICE
-    with open(os.path.join(ROOT, "seamstress", "ui", "i18n.js"), encoding="utf-8") as f:
-        assert gen_credits.RIOT_NOTICE.replace("'", "\\'") in f.read()
+        assert json.load(f).get("notice") == (gen_credits.RIOT_NOTICE if has else None)
+    with open(gen_credits.I18N_JS, encoding="utf-8") as f:
+        js = f.read()
+    assert (gen_credits.RIOT_NOTICE.replace("'", "\\'") in js) == has
+    assert gen_credits.extract_js(js) == gen_credits.render_i18n(manifest), "i18n.js 的 riot-notice 段不同步：运行 tools/gen_credits.py"
 
 
-def test_shears_fallback_is_one_switch():
-    """r3.3 后备一直在包里；nav.js 只有一个开关 NAV_SHEARS 决定用哪一把。"""
-    d = os.path.join(ROOT, "seamstress", "ui", "assets", "shears")
-    assert os.path.isfile(os.path.join(d, "gwen-scissors-r35.svg")) and os.path.isfile(os.path.join(d, "hallowed-shears-r33.svg"))
-    for f in ("gwen-scissors-r35.svg", "hallowed-shears-r33.svg"):
-        with open(os.path.join(d, f), encoding="utf-8") as fh:
+def test_shears_fallback_is_one_switch(entries):
+    """nav.js 只有一个开关 NAV_SHEARS 决定用哪一把（U3 r2 R5）：两个值都合法，但它指向的文件必须存在并且登记在清单里；
+    r3.3 原创后备一直在包里。测试跟着清单里当前的剪刀走：换回 r3.3、或撤下 r3.5（删文件 + 删清单条目）都应该是绿的。"""
+    sw = nav_shears()
+    assert len(sw) == 1, sw                                         # 唯一一个开关
+    cur = "seamstress/ui/" + sw[0]
+    assert cur in (SHEARS_R35, SHEARS_R33), cur
+    assert os.path.isfile(os.path.join(ROOT, cur)), cur
+    registered = {e["file"]: e["license"] for e in entries}
+    assert cur in registered, f"{cur} 没有登记在 assets/manifest.json"
+    assert SHEARS_R33 in registered and registered[SHEARS_R33] == "LicenseRef-Seamstress-Original"
+    if cur == SHEARS_R35:
+        assert registered[SHEARS_R35] == RIOT_FAN
+    for rel in (SHEARS_R35, SHEARS_R33):
+        path = os.path.join(ROOT, rel)
+        if not os.path.isfile(path):
+            assert rel == SHEARS_R35 and rel not in registered        # 只有 r3.5 可以撤下，而且要连清单条目一起删
+            continue
+        with open(path, encoding="utf-8") as fh:
             svg = fh.read()
         for part in ("lod1", "lod0", "small"):
-            assert f'-{part}"' in svg, (f, part)
-        assert 'class="pivot"' in svg and 'class="rot"' in svg or 'rot"' in svg
-    nav = open(os.path.join(ROOT, "seamstress", "ui", "nav.js"), encoding="utf-8").read()
-    sw = re.findall(r"^const NAV_SHEARS = '([^']+)';", nav, re.M)
-    assert sw == ["assets/shears/gwen-scissors-r35.svg"], sw          # 唯一一个开关，当前指向 r3.5
-    assert "//   const NAV_SHEARS = 'assets/shears/hallowed-shears-r33.svg';" in nav
-    assert nav.count("gwen-scissors-r35") == 1 and "NAV_SHEARS" in nav.split("fetch(", 1)[1][:20]
+            assert f'-{part}"' in svg, (rel, part)
+        assert 'class="pivot"' in svg, rel                            # 支点（铆钉）
+        assert re.search(r'class="(?:[^"]* )?rot(?: [^"]*)?"', svg), rel   # 绕支点转的两半（nav.js 取 .rot）
+    with open(os.path.join(ROOT, "seamstress", "ui", "nav.js"), encoding="utf-8") as f:
+        nav = f.read()
+    assert "NAV_SHEARS" in nav.split("fetch(", 1)[1][:20]             # 素材只从这一个开关取
+    assert nav.count("assets/shears/") <= 2                           # 开关一行 + 注释里的另一把

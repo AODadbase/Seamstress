@@ -2,7 +2,9 @@
 
 输出两处：
 - README.md / README.zh-CN.md 里 `<!-- credits:start -->` 与 `<!-- credits:end -->` 之间的段落（不要手改）；
-- seamstress/ui/credits.json（设置 › 关于 页读取）。
+- seamstress/ui/credits.json（设置 › 关于 页读取）；
+- seamstress/ui/i18n.js 里 `// riot-notice:start` 与 `// riot-notice:end` 之间的 `RIOT_FAN_NOTICE`（"关于"页的 Riot 声明；
+  清单里没有 LicenseRef-Riot-Fan-Content-Policy 时写成 null，声明随之从关于页消失。U3 r2 R5）。
 
 用法：
     python3 tools/gen_credits.py           # 重写上面三个文件
@@ -18,6 +20,8 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MANIFEST = os.path.join(ROOT, "assets", "manifest.json")
 CREDITS_JSON = os.path.join(ROOT, "seamstress", "ui", "credits.json")
+I18N_JS = os.path.join(ROOT, "seamstress", "ui", "i18n.js")
+JS_START, JS_END = "// riot-notice:start", "// riot-notice:end"
 READMES = {"en": os.path.join(ROOT, "README.md"), "zh": os.path.join(ROOT, "README.zh-CN.md")}
 START, END = "<!-- credits:start -->", "<!-- credits:end -->"
 
@@ -134,6 +138,33 @@ def credits_json(manifest: dict) -> str:
     return json.dumps(out, ensure_ascii=False, indent=1) + "\n"
 
 
+def _js_str(v: str) -> str:
+    return "'" + v.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n") + "'"
+
+
+def render_i18n(manifest: dict) -> str:
+    """i18n.js 里两个标记之间的内容（含标记）：有 Riot 粉丝素材时是声明原文（中文界面另附译文），否则 null。"""
+    if has_riot_fan(manifest):
+        val = "{zh: %s,\n  en: %s}" % (_js_str(RIOT_NOTICE + "\n" + RIOT_NOTICE_ZH), _js_str(RIOT_NOTICE))
+    else:
+        val = "null"
+    return (JS_START + "（tools/gen_credits.py 按 assets/manifest.json 生成，不要手改）\n"
+            "// Amendment 8d：\"关于\"页的 Riot 粉丝作品声明。英文原文逐字；中文译文只作参考；es / ja / ko 用英文原文\n"
+            "const RIOT_FAN_NOTICE = " + val + ";\n" + JS_END)
+
+
+def splice_js(text: str, block: str) -> str:
+    i, j = text.find(JS_START), text.find(JS_END)
+    if i < 0 or j < i:
+        raise ValueError("i18n.js 缺少 riot-notice 标记")
+    return text[:i] + block + text[j + len(JS_END):]
+
+
+def extract_js(text: str) -> str | None:
+    i, j = text.find(JS_START), text.find(JS_END)
+    return text[i:j + len(JS_END)] if i >= 0 and j > i else None
+
+
 def splice(text: str, block: str) -> str:
     """把 README 里的标记段换成 block；没有标记时报错（标记由 README 维护者放好）。"""
     i, j = text.find(START), text.find(END)
@@ -171,6 +202,14 @@ def main(argv: list[str]) -> int:
         if not check:
             with open(CREDITS_JSON, "w", encoding="utf-8") as f:
                 f.write(cj)
+    with open(I18N_JS, encoding="utf-8") as f:
+        old_js = f.read()
+    new_js = splice_js(old_js, render_i18n(m))
+    if new_js != old_js:
+        stale.append(I18N_JS)
+        if not check:
+            with open(I18N_JS, "w", encoding="utf-8") as f:
+                f.write(new_js)
     for p in stale:
         print(("out of date: " if check else "wrote: ") + os.path.relpath(p, ROOT))
     return 1 if (check and stale) else 0

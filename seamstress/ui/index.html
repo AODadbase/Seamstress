@@ -2320,7 +2320,8 @@ function renderSettings() {
     const ab = el('div', 'guide'); sec.append(ab);
     ab.append(el('h4', null, t('about_title')), el('p', null, t('about_d', {v: SET.version})),
               el('p', null, t('hof_credit')), el('p', null, t('about_tarot')),
-              el('p', 'riot-note', t('about_riot')));          // Amendment 8d：Riot 粉丝作品声明（版本号下方，不折叠）
+              ...(typeof RIOT_FAN_NOTICE !== 'undefined' && RIOT_FAN_NOTICE        // Amendment 8d：Riot 粉丝作品声明（版本号下方，不折叠）；
+                  ? [el('p', 'riot-note', LANG === 'zh' ? RIOT_FAN_NOTICE.zh : RIOT_FAN_NOTICE.en)] : []));   // 许可撤销时 gen_credits 写 null（U3 r2 R5）
   } else if (curSec === 'adv') {
     const i = el('input', 'field'); i.value = g.league_path || ''; i.onchange = () => g.league_path = i.value;
     const r = row(t('league_path'), null, t('league_path_d')); r.classList.add('col'); r.append(i);
