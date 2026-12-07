@@ -898,6 +898,7 @@ header{gap:16px}
 #tarot-btn.new::after{content:"";position:absolute;right:6px;top:6px;width:7px;height:7px;border-radius:50%;background:#FFB3CF;box-shadow:0 0 8px #FFB3CF;animation:pulse 1.6s ease-in-out infinite}
 @keyframes pulse{50%{opacity:.35}}
 html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([data-motion=full]) :is(.tcard.sel,.tslot.pick,.tempty svg){animation:none}
+.guide .riot-note{color:var(--muted);white-space:pre-line}
 </style>
 </head>
 <body>
@@ -2261,7 +2262,8 @@ function renderSettings() {
     const rr = row(t('current_version', {v: SET.version}), b); rr.querySelector('.lb').append(res);
     const ab = el('div', 'guide'); sec.append(ab);
     ab.append(el('h4', null, t('about_title')), el('p', null, t('about_d', {v: SET.version})),
-              el('p', null, t('hof_credit')), el('p', null, t('about_tarot')));
+              el('p', null, t('hof_credit')), el('p', null, t('about_tarot')),
+              el('p', 'riot-note', t('about_riot')));          // Amendment 8d：Riot 粉丝作品声明（版本号下方，不折叠）
   } else if (curSec === 'adv') {
     const i = el('input', 'field'); i.value = g.league_path || ''; i.onchange = () => g.league_path = i.value;
     const r = row(t('league_path'), null, t('league_path_d')); r.classList.add('col'); r.append(i);

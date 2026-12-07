@@ -305,7 +305,14 @@ Seamstress 附带的第三方素材（由 `tools/gen_credits.py` 从 `assets/man
 - Lorc, Delapouite and contributors：[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)，来源 <https://game-icons.net>（`seamstress/ui/hof_icons.js`）
 - Eric Chadwick / Wayfair LLC (Khronos glTF-Sample-Assets: SheenChair)：[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)，来源 <https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/SheenChair>（`seamstress/ui/assets/tex/nap.png`, `seamstress/ui/assets/tex/weave.png`）
 - Pamela Colman Smith (Rider–Waite–Smith tarot, 1909)：公有领域，来源 <https://www.npmjs.com/package/@cometpisces/tarot-kit-images>（`seamstress/ui/tarot/*.jpg` ×78）
+- Seamstress (hand redraw of Riot Games' design of Gwen's scissors)：[Riot Games「Legal Jibber Jabber」粉丝作品政策](https://www.riotgames.com/en/legal)（`seamstress/ui/assets/shears/gwen-scissors-r35.svg`）
 - 格温插画（应用图标与 logo）：用户提供，作者未知（`assets/Seamstress.icns`, `assets/Seamstress.ico`, `assets/icon-source.jpg`, `assets/icon-1024.png`, `assets/icon-128.png`, `assets/icon-256.png`, `seamstress/ui/logo.png`）
 - LXGW; The Klee Project Authors：[SIL Open Font License 1.1](https://openfontlicense.org/)，来源 <https://github.com/lxgw/LxgwWenKai>（`seamstress/ui/assets/fonts/wenkai-subset.ttf`）
+
+**Legal / 法律声明**
+
+Seamstress was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.
+
+（译文，仅供参考：Seamstress 根据 Riot Games 的 "Legal Jibber Jabber" 政策、使用 Riot Games 拥有的素材创作。Riot Games 不认可也不赞助本项目。）
 
 <!-- credits:end -->

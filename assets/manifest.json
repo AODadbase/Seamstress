@@ -989,6 +989,28 @@
    "c2pa": false,
    "notes": "character list of wenkai-subset.ttf, written by tools/subset_font.py (read by radar.py)",
    "sha256": "10e91bbee15a98d8eb46739b768a0c82277592387b2bf5f9d01825cea09925cd"
+  },
+  {
+   "file": "seamstress/ui/assets/shears/gwen-scissors-r35.svg",
+   "source_url": "",
+   "author": "Seamstress (hand redraw of Riot Games' design of Gwen's scissors)",
+   "license": "LicenseRef-Riot-Fan-Content-Policy",
+   "sha256": "53052737867902d8d35459ae0ad8f11e1ed979589f24761e007a7080426af6d9",
+   "modified": false,
+   "c2pa": false,
+   "notes": "Amendment 8d + PM ruling 2026-12-07: faithful vector redraw by eye from reference pictures (no game files extracted, nothing auto-traced); path data = design u0/src/r3.5/gwen35.py output (lod1 / <=100px lod0 / 24px); used by the E.13 screen-switch transition (nav.js). Fallback r3.3 is one switch away (NAV_SHEARS in nav.js)",
+   "ai_generated": true
+  },
+  {
+   "file": "seamstress/ui/assets/shears/hallowed-shears-r33.svg",
+   "source_url": "",
+   "author": "Seamstress",
+   "license": "LicenseRef-Seamstress-Original",
+   "sha256": "66f458b5809ba1565bf3dd4b5157ac93e0a721e3f61656ecf096e81fabffe1ca",
+   "modified": false,
+   "c2pa": false,
+   "notes": "original Hallowed shears r3.3 (design u0/src/r3.3/gwen33.py output); kept as the one-switch fallback if the Riot fan-content licence is withdrawn (Amendment 8d PM ruling)",
+   "ai_generated": true
   }
  ]
 }

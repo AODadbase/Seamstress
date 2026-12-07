@@ -1077,3 +1077,9 @@ const I18N_U2R2 = {
        rc_holder: '획득자', rc_duel_word: '1:1 대결', rc_duel_void2: '무효, 판돈 반환됨'},
 };
 for (const k in I18N_U2R2) Object.assign(I18N[k], I18N_U2R2[k]);
+// U3（Amendment 8d）："关于"页的 Riot 粉丝作品声明：英文原文逐字（tools/gen_credits.py RIOT_NOTICE），中文译文只作参考；es / ja / ko 回退英文原文
+const I18N_U3 = {
+  zh: {about_riot: 'Seamstress was created under Riot Games\' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.\n（译文，仅供参考：Seamstress 根据 Riot Games 的 "Legal Jibber Jabber" 政策、使用 Riot Games 拥有的素材创作。Riot Games 不认可也不赞助本项目。）'},
+  en: {about_riot: 'Seamstress was created under Riot Games\' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.'},
+};
+for (const k in I18N_U3) Object.assign(I18N[k], I18N_U3[k]);

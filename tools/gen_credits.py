@@ -34,11 +34,20 @@ LICENSES = {
     "Apache-2.0": ("Apache 2.0", "https://www.apache.org/licenses/LICENSE-2.0"),
     "LicenseRef-PublicDomain": ("public domain", ""),
     "LicenseRef-User-Supplied-Unknown": ("supplied by the user, author unknown", ""),
+    "LicenseRef-Riot-Fan-Content-Policy": ("Riot Games \"Legal Jibber Jabber\" fan content policy", "https://www.riotgames.com/en/legal"),
 }
 LICENSES_ZH = {
     "LicenseRef-PublicDomain": "公有领域",
     "LicenseRef-User-Supplied-Unknown": "用户提供，作者未知",
+    "LicenseRef-Riot-Fan-Content-Policy": "Riot Games「Legal Jibber Jabber」粉丝作品政策",
 }
+
+# Amendment 8d：清单里有按 Riot 粉丝作品政策登记的素材（格温剪刀 r3.5）时，README 与"关于"页必须带 Riot 要求的声明原文。
+# 英文原文逐字取自 https://www.riotgames.com/en/legal（"Last Updated: August 2018"，2026-12-07 核对；设计稿 u0/riot-notice.md）。
+RIOT_FAN = "LicenseRef-Riot-Fan-Content-Policy"
+RIOT_NOTICE = ("Seamstress was created under Riot Games' \"Legal Jibber Jabber\" policy using assets owned by Riot Games. "
+               "Riot Games does not endorse or sponsor this project.")
+RIOT_NOTICE_ZH = "（译文，仅供参考：Seamstress 根据 Riot Games 的 \"Legal Jibber Jabber\" 政策、使用 Riot Games 拥有的素材创作。Riot Games 不认可也不赞助本项目。）"
 
 UNKNOWN_AUTHOR = {"en": "Gwen illustration (app icon and logo)", "zh": "格温插画（应用图标与 logo）"}
 
@@ -87,6 +96,10 @@ def _license_md(lic: str, lang: str) -> str:
     return f"[{name}]({url})" if url else name
 
 
+def has_riot_fan(manifest: dict) -> bool:
+    return any(e.get("license") == RIOT_FAN for e in manifest.get("assets", []))
+
+
 def render_readme(manifest: dict, lang: str) -> str:
     """README 里两个标记之间的内容（含标记）。"""
     lines = [START, "", INTRO[lang], ""]
@@ -100,6 +113,10 @@ def render_readme(manifest: dict, lang: str) -> str:
             lines.append(f"- {author}：{_license_md(g['license'], lang)}{src}（{_files_label(g['files'])}）")
         else:
             lines.append(f"- {author}: {_license_md(g['license'], lang)}{src} ({_files_label(g['files'])})")
+    if has_riot_fan(manifest):
+        lines += ["", "**Legal / 法律声明**" if lang == "zh" else "**Legal**", "", RIOT_NOTICE]
+        if lang == "zh":
+            lines += ["", RIOT_NOTICE_ZH]
     lines += ["", END]
     return "\n".join(lines)
 
@@ -111,7 +128,10 @@ def credits_json(manifest: dict) -> str:
         items.append({"author": g["author"], "license": g["license"], "license_name": name,
                       "license_zh": LICENSES_ZH.get(g["license"], name), "license_url": url,
                       "source_url": g["source_url"], "files": g["files"]})
-    return json.dumps({"v": 1, "credits": items}, ensure_ascii=False, indent=1) + "\n"
+    out = {"v": 1, "credits": items}
+    if has_riot_fan(manifest):
+        out["notice"] = RIOT_NOTICE
+    return json.dumps(out, ensure_ascii=False, indent=1) + "\n"
 
 
 def splice(text: str, block: str) -> str:

@@ -26,6 +26,10 @@ USER_SUPPLIED = "LicenseRef-User-Supplied-Unknown"
 USER_SUPPLIED_ALLOW = {"assets/icon-source.jpg"}
 USER_SUPPLIED_DERIVED = {"assets/icon-1024.png", "assets/icon-256.png", "assets/icon-128.png",
                          "assets/Seamstress.ico", "assets/Seamstress.icns", "seamstress/ui/logo.png"}
+# Amendment 8d（PM 裁定 2026-12-07）：格温剪刀 r3.5 是按 Riot 粉丝作品政策登记的手绘重绘，只放行这一个文件。
+# r3.3 原创剪刀（LicenseRef-Seamstress-Original）是一键换回的后备。
+RIOT_FAN = "LicenseRef-Riot-Fan-Content-Policy"
+RIOT_FAN_ALLOW = {"seamstress/ui/assets/shears/gwen-scissors-r35.svg"}
 RIOT_HOSTS = ("riotgames.com", "leagueoflegends.com", "communitydragon.org", "ddragon.leagueoflegends.com")
 BANNED_SOURCE = ("communitydragon", "ddragon.leagueoflegends.com")
 BANNED_SOURCE_CI = ("communitydragon", "ddragon")          # test_10 用：小写后做子串匹配
@@ -138,7 +142,8 @@ def test_2_files_exist_and_sha256_match(entries):
 
 
 def test_3_license_whitelist(entries):
-    bad = [(e["file"], e["license"]) for e in entries if e["license"] not in ALLOWED]
+    bad = [(e["file"], e["license"]) for e in entries
+           if e["license"] not in ALLOWED and not (e["license"] == RIOT_FAN and e["file"] in RIOT_FAN_ALLOW)]
     assert not bad
     # gate P9 C.0 复核（U1 第一个 OFL 字体入库时加）：清单里有 OFL-1.1 条目 → 许可全文必须随包
     if any(e["license"] == "OFL-1.1" for e in entries):
@@ -236,3 +241,33 @@ def test_scope_rules():
     assert is_asset("seamstress/ui/assets/glyphs/x.js") and is_asset("seamstress/ui/assets/tex/a.webp")
     assert not is_asset("seamstress/ui/assets/licenses/OFL.txt") and not is_asset("seamstress/ui/credits.json")
     assert is_asset("seamstress/ui/logo.png") and is_asset("seamstress/ui/tarot/00.jpg")
+
+
+def test_riot_fan_content_only_for_the_shears(entries):
+    """Amendment 8d：LicenseRef-Riot-Fan-Content-Policy 只给 RIOT_FAN_ALLOW 里的剪刀；登记了就必须带 Riot 要求的声明原文。"""
+    got = {e["file"] for e in entries if e["license"] == RIOT_FAN}
+    assert got == RIOT_FAN_ALLOW
+    assert RIOT_FAN not in ALLOWED                                  # 不是一般白名单，只按文件放行
+    for e in entries:
+        if e["license"] == RIOT_FAN:
+            assert e["source_url"] == "" and not e["modified"], e["file"]   # 手绘重绘，没有可下载的原件
+    with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
+        assert gen_credits.RIOT_NOTICE in f.read()
+    with open(os.path.join(ROOT, "README.zh-CN.md"), encoding="utf-8") as f:
+        assert gen_credits.RIOT_NOTICE in f.read()
+    with open(gen_credits.CREDITS_JSON, encoding="utf-8") as f:
+        assert json.load(f)["notice"] == gen_credits.RIOT_NOTICE
+    with open(os.path.join(ROOT, "seamstress", "ui", "i18n.js"), encoding="utf-8") as f:
+        assert gen_credits.RIOT_NOTICE.replace("'", "\\'") in f.read()
+
+
+def test_shears_fallback_is_one_switch():
+    """r3.3 后备一直在包里；nav.js 只有一个开关 NAV_SHEARS 决定用哪一把。"""
+    d = os.path.join(ROOT, "seamstress", "ui", "assets", "shears")
+    assert os.path.isfile(os.path.join(d, "gwen-scissors-r35.svg")) and os.path.isfile(os.path.join(d, "hallowed-shears-r33.svg"))
+    for f in ("gwen-scissors-r35.svg", "hallowed-shears-r33.svg"):
+        with open(os.path.join(d, f), encoding="utf-8") as fh:
+            svg = fh.read()
+        for part in ("lod1", "lod0", "small"):
+            assert f'-{part}"' in svg, (f, part)
+        assert 'class="pivot"' in svg and 'class="rot"' in svg or 'rot"' in svg

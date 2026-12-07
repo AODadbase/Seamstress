@@ -113,6 +113,17 @@
    ]
   },
   {
+   "author": "Seamstress (hand redraw of Riot Games' design of Gwen's scissors)",
+   "license": "LicenseRef-Riot-Fan-Content-Policy",
+   "license_name": "Riot Games \"Legal Jibber Jabber\" fan content policy",
+   "license_zh": "Riot Games「Legal Jibber Jabber」粉丝作品政策",
+   "license_url": "https://www.riotgames.com/en/legal",
+   "source_url": "",
+   "files": [
+    "seamstress/ui/assets/shears/gwen-scissors-r35.svg"
+   ]
+  },
+  {
    "author": "unknown",
    "license": "LicenseRef-User-Supplied-Unknown",
    "license_name": "supplied by the user, author unknown",
@@ -140,5 +151,6 @@
     "seamstress/ui/assets/fonts/wenkai-subset.ttf"
    ]
   }
- ]
+ ],
+ "notice": "Seamstress was created under Riot Games' \"Legal Jibber Jabber\" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project."
 }
