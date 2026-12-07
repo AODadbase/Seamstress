@@ -4,29 +4,44 @@
 {
 // 档位：只问 MO.level()（index.html 里定义，全应用唯一入口；每次调用重新求值）。full 才播这里的动效。
 const MO = window.MO = window.MO || {};
-// 回退统一（Tester 一般 13）：没有 index.html 的入口时一律当 off，和 badge.js / coin.js 一致（原来这里回退成 full / lite）
-if (!MO.level) MO.level = () => 'off';
-const full = () => MO.level() === 'full';
+// Tester 一般 13（gate U2 → U3 第 1 条）：这里不再定义回退的 MO.level。没有 index.html 的入口 = 没有档位 = 当 off，
+// 和 badge.js / coin.js 的 lvl() 同一写法。
+const level = () => (MO.level ? MO.level() : 'off');
+const full = () => level() === 'full';
 const NS = 'http://www.w3.org/2000/svg';
 const sv = (n, a = {}, p) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); if (p) p.append(e); return e; };
 const q = s => document.querySelector(s);
 
 // ---------- 共用时钟 ----------
-let vt = 0, lastT = performance.now();
+// Tester 一般 14（gate U2 → U3 第 1 条）：任务表为空或窗口不可见（document.hidden）时不排 rAF，空闲 CPU 为 0。
+// 停着的时候 vt 仍按真实时间走（MO.now() 补上停顿的时长），合并窗口之类的计时不受影响；__moManual 时只由 __moAdv 推进。
+let vt = 0, lastT = performance.now(), rafId = 0, idleAt = performance.now();
 const tasks = new Set();
+const tick = (dt) => { for (const f of [...tasks]) { try { if (f(vt, dt) === false) tasks.delete(f); } catch (e) { tasks.delete(f); console.error(e); } } };
 function loop(t) {
+  rafId = 0;
   const dt = Math.min(50, t - lastT); lastT = t;
-  if (window.__moManual) { requestAnimationFrame(loop); return; }
-  vt += dt;
-  for (const f of [...tasks]) { try { if (f(vt, dt) === false) tasks.delete(f); } catch (e) { tasks.delete(f); console.error(e); } }
-  requestAnimationFrame(loop);
+  if (!window.__moManual) { vt += dt; tick(dt); }
+  schedule();
 }
-requestAnimationFrame(loop);
+function schedule() {
+  if (rafId) return;
+  if (!tasks.size || document.hidden) { idleAt = performance.now(); return; }
+  rafId = requestAnimationFrame(loop);
+}
+function wake() {
+  if (rafId || !tasks.size || document.hidden) return;
+  const n = performance.now();
+  if (!window.__moManual) vt += n - idleAt;     // 停着的这段真实时间
+  lastT = n; schedule();
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden && rafId) { cancelAnimationFrame(rafId); rafId = 0; idleAt = performance.now(); } else wake(); });
 // 测试用：手动推进时钟
-window.__moAdv = async (ms, step = 16) => { for (let i = 0; i < ms; i += step) { vt += step; for (const an of document.getAnimations()) { an.pause(); an.currentTime = (an.currentTime || 0) + step; } for (const f of [...tasks]) { try { if (f(vt, step) === false) tasks.delete(f); } catch (e) { tasks.delete(f); } } for (const an of document.getAnimations()) an.pause(); await new Promise(r => setTimeout(r, 0)); } };
-const run = f => (tasks.add(f), f);
-MO.now = () => vt;                          // 共享时钟的虚拟时间（__moAdv 推进；合并窗口等计时用它，不用 performance.now）
+window.__moAdv = async (ms, step = 16) => { for (let i = 0; i < ms; i += step) { vt += step; for (const an of document.getAnimations()) { an.pause(); an.currentTime = (an.currentTime || 0) + step; } tick(step); for (const an of document.getAnimations()) an.pause(); await new Promise(r => setTimeout(r, 0)); } };
+const run = f => (tasks.add(f), wake(), f);
+MO.now = () => vt + (!rafId && !window.__moManual ? performance.now() - idleAt : 0);   // 共享时钟的虚拟时间（__moAdv 推进）
 MO.activeCount = () => tasks.size;          // F.3：空闲时应为 0（gate U0 / 分镜 0.2）
+MO.rafLive = () => !!rafId;                 // Tester 一般 14：空闲时为 false
 // cubic-bezier(x1,y1,x2,y2) → k ↦ 进度（与 CSS 同一条曲线；二分求 t）
 const bez = (x1, y1, x2, y2) => k => {
   if (k <= 0) return 0; if (k >= 1) return 1;
@@ -35,9 +50,8 @@ const bez = (x1, y1, x2, y2) => k => {
   return 3 * (1 - m) ** 2 * m * y1 + 3 * (1 - m) * m * m * y2 + m ** 3;
 };
 const E = {
-  lin: k => k, oc: k => 1 - (1 - k) ** 3, ic: k => k ** 3, ioc: k => k < .5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2,
-  ios: k => -(Math.cos(Math.PI * k) - 1) / 2,
-  // 与 :root 的 --ease-* 一一对应（SKILL §2.2；新代码只用这些名字）
+  lin: k => k,                              // 只给匀速段与物理下落（SKILL §3.2）
+  // 与 :root 的 --ease-* 一一对应（SKILL §2.2）。U3 起旧动效 #1–#8 也只用这些名字（原来的 oc / ic / ioc / ios 已删除）
   out: bez(.23, 1, .32, 1), inOut: bez(.77, 0, .175, 1), drawer: bez(.32, .72, 0, 1), emph: bez(.05, .7, .1, 1),
   exit: bez(.3, 0, .8, .15), sew: bez(.6, .1, .3, 1), pop: bez(.3, 1.5, .5, 1),
 };
@@ -55,12 +69,12 @@ const readD = () => {
   D.stagger = ms(cs.getPropertyValue('--stagger')); D.idleAfter = ms(cs.getPropertyValue('--idle-after'));
   // WAAPI / CSS 用的缓动字符串，直接取 :root 的 --ease-*（Tester 重要 2：JS 里不再重写 cubic-bezier）
   for (const n of ['out', 'in-out', 'drawer', 'emph', 'exit', 'sew', 'pop', 'spring'])
-    EC[n.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = (cs.getPropertyValue('--ease-' + n) || '').trim() || 'ease';
+    EC[n.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = (cs.getPropertyValue('--ease-' + n) || '').trim() || 'linear';
 };
 const EC = {};
 readD();
 Object.assign(MO, {E, D, EC, readD, bez});
-const tween = (dur, fn, ease = E.ioc) => new Promise(res => { const t0 = vt; run(t => { const k = Math.min(1, (t - t0) / dur); fn(ease(k), k); if (k >= 1) { res(); return false; } }); });
+const tween = (dur, fn, ease = E.inOut) => new Promise(res => { const t0 = MO.now(); run(t => { const k = Math.min(1, (t - t0) / dur); fn(ease(k), k); if (k >= 1) { res(); return false; } }); });
 const wait = ms => tween(ms, () => {}, E.lin);
 const lerp = (a, b, k) => a + (b - a) * k;
 Object.assign(MO, {tween, wait, run});
@@ -130,24 +144,25 @@ css.textContent = `
 label.sw.mo-sw,.fr label.sw.mo-sw{width:58px;height:30px}
 .sw.mo-sw span{display:none}
 .sw.mo-sw svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
-.sw.mo-sw input:focus-visible~svg{outline:2px solid #9DB8FF;outline-offset:2px;border-radius:15px}
+.sw.mo-sw input:focus-visible~svg{outline:2px solid var(--gwen-hi);outline-offset:2px;border-radius:15px}
 .toast.mo{transition:none;opacity:0;display:flex;align-items:center;gap:10px;padding:10px 20px 10px 14px;overflow:visible;
   background-image:repeating-linear-gradient(0deg,rgba(255,255,255,.035) 0 1px,transparent 1px 3px),repeating-linear-gradient(90deg,rgba(255,255,255,.03) 0 1px,transparent 1px 3px)}
 .toast.mo .ic{width:16px;height:16px;flex:none}
 .toast.mo .sh{position:absolute;left:8%;right:8%;bottom:-10px;height:12px;border-radius:50%;background:rgba(0,0,0,.45);filter:blur(5px);z-index:-1}
 .np .mo-old{position:absolute;white-space:nowrap;pointer-events:none;font-size:15px}
 .np .mo-old span{display:inline-block}
-.np .mo-old.cut .l{animation:moDropL .5s .32s ease-in forwards}
-.np .mo-old.cut .r{animation:moDropR .5s .32s ease-in forwards}
+.np .mo-old.cut .l{animation:moDropL var(--d-base) var(--d-fold) var(--ease-exit) forwards}
+.np .mo-old.cut .r{animation:moDropR var(--d-base) var(--d-fold) var(--ease-exit) forwards}
 @keyframes moDropL{to{transform:translate(-26px,30px) rotate(-14deg);opacity:0}}
 @keyframes moDropR{to{transform:translate(26px,30px) rotate(14deg);opacity:0}}
-.np .mo-sc{position:absolute;width:44px;height:32px;margin-top:-16px;pointer-events:none;animation:moAcross .62s ease-in-out forwards}
-.np .mo-sc .a{transform-origin:16px 16px;animation:moSnip .13s ease-in-out infinite alternate}
-.np .mo-sc .b{transform-origin:16px 16px;animation:moSnip2 .13s ease-in-out infinite alternate}
+.np .mo-sc{position:absolute;width:44px;height:32px;margin-top:-16px;pointer-events:none;animation:moAcross var(--d-cut) var(--ease-in-out) forwards}
+/* gate U1 第 8 条（U3）：moSnip 不再 infinite。剪刀横过的 --d-cut 里开合 4 次（8 个半程 = --d-cut / 8），剪完就停 */
+.np .mo-sc .a{transform-origin:16px 16px;animation:moSnip calc(var(--d-cut) / 8) var(--ease-in-out) 8 alternate}
+.np .mo-sc .b{transform-origin:16px 16px;animation:moSnip2 calc(var(--d-cut) / 8) var(--ease-in-out) 8 alternate}
 @keyframes moAcross{0%{opacity:1}75%{opacity:1}100%{transform:translateX(var(--w));opacity:0}}
 @keyframes moSnip{from{transform:rotate(-14deg)}to{transform:rotate(2deg)}}
 @keyframes moSnip2{from{transform:rotate(14deg)}to{transform:rotate(-2deg)}}
-#np-v.mo-in{position:relative;animation:moSewIn .6s ease-out both}
+#np-v.mo-in{position:relative;animation:moSewIn var(--d-enter) var(--ease-out) both}
 @keyframes moSewIn{from{opacity:0;transform:translateY(-12px) rotate(-2deg)}to{opacity:1;transform:none}}
 `;
 document.head.append(css);
@@ -168,7 +183,7 @@ function needle(parent, s = 1) {
 
 // ---------- 缝纫：沿路径一上一下地走 ----------
 function sew(svg, d, o) {
-  o = Object.assign({dur: 1600, dash: 8, gap: 5, color: '#E8C77A', w: 1.8, ns: 1, ease: E.ios}, o);
+  o = Object.assign({dur: D.seam, dash: 8, gap: 5, color: '#E8C77A', w: 1.8, ns: 1, ease: E.sew}, o);
   const g = sv('g', {}, svg);
   const P = sv('path', {d, fill: 'none'}, g);
   const L = P.getTotalLength(), per = o.dash + o.gap;
@@ -210,15 +225,15 @@ function sew(svg, d, o) {
     if (stop) return;
     const {p, ang} = place(L, 0);
     sv('circle', {cx: lastEnd.x, cy: lastEnd.y, r: o.w * 1.1, fill: o.color}, st);
-    await tween(280, k => {
+    await tween(D.base, k => {      // 针抽出、线头淡出
       nd.g.setAttribute('transform', `translate(${p.x + Math.cos(ang) * 18 * k} ${p.y + Math.sin(ang) * 18 * k - 14 * k}) rotate(${ang * 180 / Math.PI - 30 * k})`);
       nd.g.setAttribute('opacity', 1 - k); th.setAttribute('opacity', .9 * (1 - k));
-    }, E.oc);
+    }, E.out);
     nd.g.remove(); th.remove();
   });
   return {g, st, done, L, kill() { stop = true; g.remove(); }};
 }
-async function unpick(h, dur = 300) {
+async function unpick(h, dur = D.base) {
   const ls = [...h.st.querySelectorAll('line')];
   h.st.querySelectorAll('circle').forEach(d => d.remove());
   await tween(dur, k => {
@@ -230,7 +245,7 @@ async function unpick(h, dur = 300) {
       const x1 = +l.getAttribute('x1'), y1 = +l.getAttribute('y1');
       l.setAttribute('x2', lerp(x1, l._x2, f)); l.setAttribute('y2', lerp(y1, l._y2, f));
     });
-  }, E.ic);
+  }, E.exit);
   h.g.remove();
 }
 const rr = (x, y, w, h, r) => { r = Math.max(0, Math.min(r, w / 2, h / 2)); return `M${x + r} ${y} H${x + w - r} Q${x + w} ${y} ${x + w} ${y + r} V${y + h - r} Q${x + w} ${y + h} ${x + w - r} ${y + h} H${x + r} Q${x} ${y + h} ${x} ${y + h - r} V${y + r} Q${x} ${y} ${x + r} ${y}`; };
@@ -254,33 +269,33 @@ async function press(b, e) {
     return [tx - ux * EYE, ty - uy * EYE];
   };
   setN(60, 0);
-  await tween(160, k => setN(lerp(60, 0, k), 0), E.oc);
+  await tween(D.fast, k => setN(lerp(60, 0, k), 0), E.out);
   // 按钮在扎的那一点陷下去再弹回
   if (b.isConnected) {
     const br = b.getBoundingClientRect(), lx = x - br.left, ly = y - br.top;
     const dim = document.createElement('span'); dim.className = 'mo-dimple'; dim.style.left = lx + 'px'; dim.style.top = ly + 'px'; b.append(dim);
     b.style.transformOrigin = `${lx}px ${ly}px`;
-    b.animate([{transform: 'none'}, {transform: 'scale(.95) translateY(1px)', offset: .3}, {transform: 'scale(1.012)', offset: .65}, {transform: 'none'}], {duration: 520, easing: 'cubic-bezier(.3,.7,.4,1)'});
-    dim.animate([{opacity: 0, transform: 'scale(.4)'}, {opacity: 1, transform: 'scale(1)', offset: .3}, {opacity: 0, transform: 'scale(1.3)'}], {duration: 600}).onfinish = () => dim.remove();
+    b.animate([{transform: 'none'}, {transform: 'scale(.95) translateY(1px)', offset: .3}, {transform: 'scale(1.012)', offset: .65}, {transform: 'none'}], {duration: D.ring, easing: EC.out});
+    dim.animate([{opacity: 0, transform: 'scale(.4)'}, {opacity: 1, transform: 'scale(1)', offset: .3}, {opacity: 0, transform: 'scale(1.3)'}], {duration: D.seam, easing: EC.out}).onfinish = () => dim.remove();
   }
-  await tween(90, k => setN(0, 10 * k), E.ic);
-  await wait(50);
+  await tween(D.instant, k => setN(0, 10 * k), E.exit);
+  await wait(D.anticip);
   thread.setAttribute('opacity', 1);
   let ex = x, ey = y;
-  await tween(220, k => {
+  await tween(D.base, k => {
     [ex, ey] = setN(lerp(0, 40, k), lerp(10, 0, Math.min(1, k * 2.5)));
     thread.setAttribute('d', `M${x} ${y} Q${(x + ex) / 2 + 8} ${(y + ey) / 2 + 3} ${ex} ${ey}`);
-  }, E.oc);
-  holder.animate([{opacity: 1}, {opacity: 0}], {duration: 200, fill: 'forwards'});
+  }, E.out);
+  holder.animate([{opacity: 1}, {opacity: 0}], {duration: D.base, easing: EC.out, fill: 'forwards'});
   const cross = sv('g', {stroke: col, 'stroke-width': 2, 'stroke-linecap': 'round'}, g);
   const l1 = sv('line', {x1: x - 4, y1: y - 4, x2: x - 4, y2: y - 4}, cross), l2 = sv('line', {x1: x + 4, y1: y - 4, x2: x + 4, y2: y - 4}, cross);
   const sx = ex, sy = ey;
-  await tween(150, k => thread.setAttribute('d', `M${x} ${y} Q${lerp((x + sx) / 2 + 8, x, k)} ${lerp((y + sy) / 2 + 3, y, k)} ${lerp(sx, x, k)} ${lerp(sy, y, k)}`), E.ic);
+  await tween(D.fast, k => thread.setAttribute('d', `M${x} ${y} Q${lerp((x + sx) / 2 + 8, x, k)} ${lerp((y + sy) / 2 + 3, y, k)} ${lerp(sx, x, k)} ${lerp(sy, y, k)}`), E.exit);
   thread.remove();
-  await tween(100, k => { l1.setAttribute('x2', x - 4 + 8 * k); l1.setAttribute('y2', y - 4 + 8 * k); }, E.oc);
-  await tween(100, k => { l2.setAttribute('x2', x + 4 - 8 * k); l2.setAttribute('y2', y - 4 + 8 * k); }, E.oc);
-  await wait(400);
-  await tween(700, k => cross.setAttribute('opacity', 1 - k), E.ios);
+  await tween(D.instant, k => { l1.setAttribute('x2', x - 4 + 8 * k); l1.setAttribute('y2', y - 4 + 8 * k); }, E.out);
+  await tween(D.instant, k => { l2.setAttribute('x2', x + 4 - 8 * k); l2.setAttribute('y2', y - 4 + 8 * k); }, E.out);
+  await wait(D.enter);
+  await tween(D.edge, k => cross.setAttribute('opacity', 1 - k), E.inOut);
   g.remove();
 }
 
@@ -290,12 +305,12 @@ function hoverIn(b) {
   const W = b.offsetWidth + 12, H = b.offsetHeight + 12;
   if (W < 20 || H < 20) return;
   const o = sv('svg', {class: 'mo-ov', viewBox: `0 0 ${W} ${H}`, style: `left:-6px;top:-6px;width:${W}px;height:${H}px`}, b);
-  const h = sew(o, rr(3, 3, W - 6, H - 6, radius(b) + 3), {dur: 560, color: colorOf(b, '#E8C77A'), dash: 5, gap: 4, ns: .5, w: 1.4, ease: E.ioc});
+  const h = sew(o, rr(3, 3, W - 6, H - 6, radius(b) + 3), {dur: D.ringSm, color: colorOf(b, '#E8C77A'), dash: 5, gap: 4, ns: .5, w: 1.4, ease: E.sew});   // SKILL §4 #2
   b._mo = {o, h};
 }
 async function hoverOut(b) {
   const m = b._mo; if (!m) return; b._mo = null;
-  await m.h.done; await unpick(m.h, 220); m.o.remove();
+  await m.h.done; await unpick(m.h, D.base); m.o.remove();
 }
 
 // ---------- 3 卡片：沿边缝一圈 ----------
@@ -305,11 +320,11 @@ function stitchCard(card) {
   const W = card.offsetWidth, H = card.offsetHeight;
   const o = sv('svg', {class: 'mo-ov', viewBox: `0 0 ${W} ${H}`, style: `left:0;top:0;width:${W}px;height:${H}px;z-index:3`}, card);
   const col = colorOf(card, '#E8C77A');
-  const h = sew(o, rr(6, 6, W - 12, H - 12, Math.max(4, radius(card) - 4)), {dur: 1700, color: col, dash: 8, gap: 5, ns: 1.15, w: 2});
+  const h = sew(o, rr(6, 6, W - 12, H - 12, Math.max(4, radius(card) - 4)), {dur: D.seam, color: col, dash: 8, gap: 5, ns: 1.15, w: 2});   // SKILL §4 #3：--d-seam --ease-sew
   h.done.then(async () => {
-    card.animate([{boxShadow: `0 0 0 1px ${col},0 0 0 ${col}`}, {boxShadow: `0 0 0 1px ${col},0 0 34px -4px ${col}`, offset: .35}, {boxShadow: '0 0 0 0 transparent'}], {duration: 1100, easing: 'ease-out'});
-    await wait(1600);
-    o.animate([{opacity: 1}, {opacity: 0}], {duration: 600, fill: 'forwards'}).onfinish = () => o.remove();
+    card.animate([{boxShadow: `0 0 0 1px ${col},0 0 0 ${col}`}, {boxShadow: `0 0 0 1px ${col},0 0 34px -4px ${col}`, offset: .35}, {boxShadow: '0 0 0 0 transparent'}], {duration: D.edge, easing: EC.out});
+    await wait(D.hold);
+    o.animate([{opacity: 1}, {opacity: 0}], {duration: D.seam, easing: EC.out, fill: 'forwards'}).onfinish = () => o.remove();
   });
 }
 
@@ -353,7 +368,7 @@ function setupProgress() {
     if (cur) { const e = 8 + i * per + Math.min(ph, dash); cur.setAttribute('x2', e); lastX = e; }
     const depth = up ? 0 : Math.sin(Math.PI * (ph - dash) / (per - dash));
     // 还在取歌单信息、或者网速卡住时：针停在半空轻轻晃
-    const idle = (ind || Math.abs(vel) < .0008) ? Math.sin(t / 260) * 1.6 : 0;
+    const idle = (ind || Math.abs(vel) < .0008) ? Math.sin(t / D.cut) * 1.6 : 0;   // 周期取 --d-cut（加载动画，§3.5 豁免；同步条收起即退订）
     const tipY = y0 - 5 + depth * 13 + idle, ang = -12 + depth * 50;
     nd.g.setAttribute('transform', `translate(${sx} ${tipY}) rotate(${ang})`);
     const r = ang * Math.PI / 180, ex = sx - Math.cos(r) * nd.eye, ey = tipY - Math.sin(r) * nd.eye;
@@ -405,11 +420,11 @@ function buttonSwitch(get, set) {
     if (!full()) { tg = x = inp.checked ? R : L; cross(inp.checked ? 1 : 0); return; }
     if (inp.checked) {
       cross(0); tg = R;
-      await wait(240); if (my !== gen) return;
-      await tween(260, k => cross(k), E.oc); if (my !== gen) return;
-      await tween(240, k => { sq = 1 - .07 * Math.sin(Math.PI * k); wake(); }, E.ios); sq = 1;
+      await wait(D.base); if (my !== gen) return;          // 纽扣先滚到位（弹簧约 --d-base）
+      await tween(D.pop, k => cross(k), E.out); if (my !== gen) return;      // SKILL §4 #5：--d-pop
+      await tween(D.base, k => { sq = 1 - .07 * Math.sin(Math.PI * k); wake(); }, E.inOut); sq = 1;
     } else {
-      await tween(140, k => cross(1 - k), E.ic); if (my !== gen) return;
+      await tween(D.fast, k => cross(1 - k), E.exit); if (my !== gen) return;
       tg = L;
     }
   };
@@ -432,19 +447,19 @@ async function clothToast(msg, err) {
   t.append(sh, ic, tx);
   const B = 'translateX(-50%)';
   t.animate([
-    {transform: `${B} translateY(-40px) rotate(-3deg)`, opacity: 0},
-    {transform: `${B} translateY(0) rotate(1deg) scaleY(.92) scaleX(1.03)`, opacity: 1, offset: .55, easing: 'cubic-bezier(.3,0,.6,1)'},
-    {transform: `${B} translateY(-3px) rotate(-.4deg) scaleY(1.02) scaleX(.99)`, offset: .78},
-    {transform: B, opacity: 1}], {duration: 560, easing: 'cubic-bezier(.5,0,.75,0)', fill: 'forwards'});
-  sh.animate([{opacity: 0, transform: 'scaleX(.5)'}, {opacity: 1, transform: 'scaleX(1.05)', offset: .6}, {opacity: 1, transform: 'none'}], {duration: 560, fill: 'forwards'});
-  await wait(500); if (my !== toastGen) return;
+    {transform: `${B} translateY(-40px) rotate(-3deg)`, opacity: 0, easing: EC.inOut},
+    {transform: `${B} translateY(0) rotate(1deg) scaleY(.92) scaleX(1.03)`, opacity: 1, offset: .55, easing: EC.out},
+    {transform: `${B} translateY(-3px) rotate(-.4deg) scaleY(1.02) scaleX(.99)`, offset: .78, easing: EC.out},
+    {transform: B, opacity: 1}], {duration: D.cloth, easing: 'linear', fill: 'forwards'});   // SKILL §4 #6：进 --d-cloth（缓动写在每段上，§2.2）
+  sh.animate([{opacity: 0, transform: 'scaleX(.5)'}, {opacity: 1, transform: 'scaleX(1.05)', offset: .6}, {opacity: 1, transform: 'none'}], {duration: D.cloth, easing: EC.out, fill: 'forwards'});
+  await wait(D.cloth); if (my !== toastGen) return;
   const W = t.offsetWidth, H = t.offsetHeight;
   const o = sv('svg', {class: 'mo-ov', viewBox: `0 0 ${W} ${H}`, style: `left:0;top:0;width:${W}px;height:${H}px`}, t);
-  const h = sew(o, rr(4, 4, W - 8, H - 8, 7), {dur: Math.min(1400, 500 + W * 1.6), color: col, dash: 6, gap: 4, ns: .65, w: 1.3});
-  await h.done; await wait(err ? 2400 : 1500); if (my !== toastGen) return;
-  unpick(h, 240);
-  await wait(180); if (my !== toastGen) return;
-  t.animate([{transform: B, opacity: 1}, {transform: `${B} translateY(-12px) rotate(1.5deg)`, opacity: 0}], {duration: 360, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards'});
+  const h = sew(o, rr(4, 4, W - 8, H - 8, 7), {dur: D.seam, color: col, dash: 6, gap: 4, ns: .65, w: 1.3});
+  await h.done; await wait(D.toast); if (my !== toastGen) return;      // 停 --d-toast
+  unpick(h, D.base);
+  await wait(D.fold); if (my !== toastGen) return;
+  t.animate([{transform: B, opacity: 1}, {transform: `${B} translateY(-12px) rotate(1.5deg)`, opacity: 0}], {duration: D.base, easing: EC.exit, fill: 'forwards'});   // 出 --d-base
 }
 
 // ---------- 7 删除：剪断两头的线 ----------
@@ -470,13 +485,13 @@ function knot(parent, x, y) {
 }
 function fallBits(x, y) {
   const bits = [-1, 1].map(() => sv('path', {fill: 'none', stroke: '#E8C77A', 'stroke-width': 1.4, 'stroke-linecap': 'round'}, layer));
-  tween(650, k => bits.forEach((b, i) => {
+  tween(D.seam, k => bits.forEach((b, i) => {
     const sd = i ? 1 : -1, dx = sd * (6 + 16 * k), dy = 60 * k * k - 10 * k, c = sd * 6 * (1 + k);
     b.setAttribute('d', `M${x + dx} ${y + dy} q${c} -3 ${c * .4} ${6 + 4 * k}`); b.setAttribute('opacity', 1 - k);
   }), E.lin).then(() => bits.forEach(b => b.remove()));
 }
 const collapse = row => row.animate([{height: row.offsetHeight + 'px', marginTop: getComputedStyle(row).marginTop, paddingTop: getComputedStyle(row).paddingTop, paddingBottom: getComputedStyle(row).paddingBottom},
-  {height: '0px', marginTop: '0px', paddingTop: '0px', paddingBottom: '0px'}], {duration: 320, easing: 'cubic-bezier(.3,.7,.3,1)', fill: 'forwards'}).finished;
+  {height: '0px', marginTop: '0px', paddingTop: '0px', paddingBottom: '0px'}], {duration: D.slow, easing: EC.out, fill: 'forwards'}).finished;
 // 带剪刀的完整版：先剪右边、这一行绕左边荡下来，再剪左边、掉下去
 async function cutRow(row) {
   if (!row || !row.isConnected) return;
@@ -486,19 +501,19 @@ async function cutRow(row) {
   const sc = scissors(g); sc.g.setAttribute('transform', 'translate(-200 -200)');
   const at = (x, y, op, ang) => { sc.g.setAttribute('transform', `translate(${x} ${y}) rotate(${ang})`); sc.open(op); };
   row.style.transformOrigin = '6px 50%'; row.style.pointerEvents = 'none';
-  await wait(120);
-  await tween(340, k => at(lerp(xr + 60, xr - 13, k), lerp(ky - 34, ky, k), 22, 180), E.oc);
-  await tween(90, k => at(xr - 13, ky, lerp(22, 0, k), 180), E.ic);
+  await wait(D.fold);
+  await tween(D.slow, k => at(lerp(xr + 60, xr - 13, k), lerp(ky - 34, ky, k), 22, 180), E.out);
+  await tween(D.instant, k => at(xr - 13, ky, lerp(22, 0, k), 180), E.exit);
   kR.remove(); fallBits(xr, ky);
   let ang = 0, om = 0;
   const swing = run((t, dt) => { om += ((6 - ang) * .0004 - om * .011) * dt; ang += om * dt; row.style.transform = `rotate(${ang}deg)`; });
-  await tween(130, k => at(xr - 13, ky, lerp(0, 22, k), 180), E.oc);
-  await tween(Math.min(420, 180 + r.width * .5), k => at(lerp(xr - 13, xl + 17, k), lerp(ky, ky - 5, k), 22, lerp(180, 200, k)), E.ioc);
-  await tween(90, k => at(xl + 17, ky - 5, lerp(22, 0, k), 200), E.ic);
+  await tween(D.fold, k => at(xr - 13, ky, lerp(0, 22, k), 180), E.out);
+  await tween(D.enter, k => at(lerp(xr - 13, xl + 17, k), lerp(ky, ky - 5, k), 22, lerp(180, 200, k)), E.inOut);
+  await tween(D.instant, k => at(xl + 17, ky - 5, lerp(22, 0, k), 200), E.exit);
   kL.remove(); fallBits(xl, ky); tasks.delete(swing);
   const a0 = ang;
-  tween(220, k => at(lerp(xl + 17, xl - 60, k), lerp(ky - 5, ky - 40, k), lerp(0, 22, k), 200), E.ic).then(() => g.remove());
-  await tween(480, k => { row.style.transform = `translateY(${110 * k * k}px) translateX(${10 * k}px) rotate(${a0 + 26 * k}deg)`; row.style.opacity = 1 - k * k; }, E.lin);
+  tween(D.base, k => at(lerp(xl + 17, xl - 60, k), lerp(ky - 5, ky - 40, k), lerp(0, 22, k), 200), E.exit).then(() => g.remove());
+  await tween(D.ring, k => { row.style.transform = `translateY(${110 * k * k}px) translateX(${10 * k}px) rotate(${a0 + 26 * k}deg)`; row.style.opacity = 1 - k * k; }, E.lin);
   row.style.visibility = 'hidden';
   await collapse(row);
 }
@@ -508,11 +523,11 @@ async function cutRows(rows) {
   if (!rows.length) return;
   const [first, ...rest] = rows;
   const p = cutRow(first);
-  await wait(500);
+  await wait(D.enter);
   await Promise.all(rest.slice(0, 40).map(async (row, i) => {
-    await wait(i * 45);
+    await wait(Math.min(i, 8) * D.stagger);        // SKILL §5.6：每项 --stagger，最多 8 项后封顶
     row.style.transformOrigin = '6px 50%';
-    await tween(420, k => { row.style.transform = `translateY(${90 * k * k}px) rotate(${18 * k}deg)`; row.style.opacity = 1 - k; }, E.lin);
+    await tween(D.enter, k => { row.style.transform = `translateY(${90 * k * k}px) rotate(${18 * k}deg)`; row.style.opacity = 1 - k; }, E.lin);
     row.style.visibility = 'hidden'; await collapse(row);
   }));
   await p;
@@ -543,10 +558,11 @@ function setupSongCut() {
     np.append(sc);
     v.style.visibility = 'hidden';
     requestAnimationFrame(() => o.classList.add('cut'));
-    setTimeout(() => {
+    // SKILL §4 #8：剪 --d-cut + 缝 --d-enter。走共享时钟（__moAdv 可逐帧推进），不用 setTimeout
+    wait(D.cut).then(() => {
       v.style.visibility = ''; v.classList.remove('mo-in'); void v.offsetWidth; v.classList.add('mo-in');
-    }, 760);
-    setTimeout(() => { o.remove(); sc.remove(); busy = false; }, 1000);
+      return wait(D.enter);
+    }).then(() => { o.remove(); sc.remove(); v.classList.remove('mo-in'); busy = false; });
   }).observe(v, {childList: true, characterData: true, subtree: true});
 }
 

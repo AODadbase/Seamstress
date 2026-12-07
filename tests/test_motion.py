@@ -18,5 +18,7 @@ def test_motion_hooks_into_existing_functions():
     # 删除动画靠这两个属性找到要剪的那一行
     assert "row.dataset.pid = p.id" in html and "row.dataset.sid = s.id" in html
     # 档位只问 MO.level()（U1）：每次调用时求值，不在加载时把“减少动态效果”冻结成常量；非 full 不播这里的动效
-    assert "const full = () => MO.level() === 'full'" in js and "MO.level = () =>" in html
+    assert "const full = () => level() === 'full'" in js and "MO.level = () =>" in html
+    # Tester 一般 13（gate U2 → U3）：motion.js 不再定义回退的 MO.level；没有入口 = off
+    assert "MO.level = " not in js and "const level = () => (MO.level ? MO.level() : 'off')" in js
     assert "const RM" not in js and "const REDUCED" not in html
