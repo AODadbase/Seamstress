@@ -688,15 +688,17 @@ function queueReveal() {
   vis.forEach(v => S0.add(v.o.id));
   try { localStorage.setItem('sw_seen', JSON.stringify([...S0].slice(-2000))); } catch (e) {}
   const play = vis.slice(0, REVEAL_MAX);
-  SW.lastReveal = play.map((v, k) => ({id: v.o.id, mode: k === 0 ? 'full' : 'ring', delay: k === 0 ? 0 : (k - 1) * D('stagger')}));
-  const go = async () => {
-    if (!S.open) return;
+  SW.lastReveal = play.map((v, k) => ({id: v.o.id, mode: k === 0 ? 'full' : 'ring', delay: k * D('stagger')}));
+  if (lvl() === 'off' || !W.MO || !MO.wait) return;              // off：直接是终态（网格里本来就画的已解锁）
+  // 帧检查 r1：等进入动画的这段时间里它们先画成已解锁、亮相第 0 帧又跳回粉笔（闪一下）。现在一开始就画成粉笔裁片
+  const mine = v => v.c._bo && v.c._key && v.c._key.startsWith(v.o.id + '|');
+  play.forEach(v => { if (mine(v)) v.c._b.innerHTML = BADGE.svg({...v.c._bo, state: 'locked', hidden: false, isNew: false}); });
+  const go = () => {
     play.forEach((v, k) => {
-      const run = () => { if (v.c._bo && v.c._key && v.c._key.startsWith(v.o.id + '|')) BADGE.reveal(v.c._b, v.c._bo, {ringOnly: k > 0}); };
-      if (k <= 1) run(); else MO.wait((k - 1) * D('stagger')).then(run);
+      const run = () => { if (S.open && mine(v)) BADGE.reveal(v.c._b, v.c._bo, {ringOnly: k > 0}); else if (mine(v)) v.c._b.innerHTML = BADGE.svg(v.c._bo); };
+      if (k === 0) run(); else MO.wait(k * D('stagger')).then(run);
     });
   };
-  if (lvl() === 'off' || !W.MO || !MO.wait) return;              // off：直接是终态（网格里本来就画的已解锁）
   MO.wait(lvl() === 'full' ? D('slow') : 0).then(go);
 }
 
