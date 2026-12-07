@@ -293,14 +293,16 @@ def test_lite_is_fade_out_then_in_150ms(app):
     a = app(motion="lite")
     a.js("() => NAV.go('party', 'wheel')")
     assert a.state()["tier"] == "lite" and a.state()["cut"] == 0
+    seen = []
     for _ in range(9):
         a.adv(16)
         o = a.js("""() => { const m = document.querySelector('#scr-music'), p = document.querySelector('#scr-party');
-            return [+getComputedStyle(m).opacity, +getComputedStyle(p).opacity, document.querySelector('#track').style.transform]; }""")
-        # 任何一帧都不叠印：旧屏还看得见时轨道没动（新屏在视口外）
-        if o[0] > 0 and o[2] in ("", "none"):
-            continue
-        assert "-50%" in o[2]
+            return [+getComputedStyle(m).opacity, +getComputedStyle(p).opacity, new DOMMatrix(getComputedStyle(document.querySelector('#track')).transform).m41]; }""")
+        # 没有位移（含 lite 全局 transition-duration 带出的 CSS 滑动）：轨道只在 0 和 −一屏宽 之间瞬间换
+        assert o[2] in (0, -960), o
+        # 任何一帧都不叠印：轨道没换时只看得见旧屏（新屏在视口外），换过之后只看得见新屏
+        seen.append(o)
+    assert any(o[2] == 0 and o[0] < .9 for o in seen) and any(o[2] == -960 and 0 < o[1] < 1 for o in seen)    # 先出后进
     a.adv(16)
     assert not a.state()["busy"]
 

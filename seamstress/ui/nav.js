@@ -35,6 +35,16 @@ fetch(NAV_SHEARS).then(r => r.ok ? r.text() : Promise.reject(r.status)).then(txt
   const pre = root.dataset.ver === 'r33' ? 'sh33-' : 'sh35-';
   SH = {ver: root.dataset.ver, bl: +root.dataset.bl, bowtop: +root.dataset.bowtop,
         lod1: holder.querySelector('#' + pre + 'lod1'), lod0: holder.querySelector('#' + pre + 'lod0'), small: holder.querySelector('#' + pre + 'small')};
+  // 量一次真实轮廓（支点为原点，素材单位）：左右最宽、刃尖最低、蝴蝶结最高，覆盖 0–30° 张角。几何验收"包围盒离视口边 ≥ 12px""刃尖 ≤ 底 − 2"按它算
+  const m = sv('svg', {width: 10, height: 10, style: 'position:absolute;left:-9999px;top:0;visibility:hidden'}, document.body);
+  const n = shearsNode('big', 200); m.append(n.g);
+  const ext = {l: 0, r: 0, t: SH.bowtop, b: SH.bl};
+  for (const th of [0, 10, 20, 30]) {
+    setOpen(n, th); const b = n.g.getBBox();
+    ext.l = Math.max(ext.l, -b.x); ext.r = Math.max(ext.r, b.x + b.width); ext.t = Math.max(ext.t, -b.y);
+    if (th === 0) ext.b = Math.max(ext.b, b.y + b.height);        // 到底时是合拢的：只看 0° 的刃尖
+  }
+  m.remove(); SH.ext = ext;
 }).catch(() => { SH = null; });                    // 素材读不到：转场照常（切口、蕾丝、轨道），只是没有剪刀
 const shearsNode = (kind, px) => {
   const src = kind === 'small' ? SH.small : (px <= 100 ? SH.lod0 : SH.lod1);   // gate U1 第 9 条：≤ 100px 用简化版
@@ -67,13 +77,26 @@ const TL = () => ({
 const TRAP = .4 * D.snip / D.cut;         // 梯形速度的加 / 减速段占比（24 / 260）：峰值 = 平均 × 1.10（N1）
 const trap = u => { const r = TRAP, vm = 1 / (1 - r); if (u <= 0) return 0; if (u >= 1) return 1;
   return u < r ? vm * u * u / (2 * r) : u > 1 - r ? 1 - vm * (1 - u) ** 2 / (2 * r) : vm * (r / 2 + (u - r)); };
+const hdr = document.querySelector('header'), ftr = document.querySelector('footer');
+// 顶栏下缘、底栏上缘的蕾丝花边（header::after 挂出 14px、footer::before 挂出 10px）属于栏，不属于布：剪刀和切口都在两道花边之间
+function laceBottom() {
+  if (!hdr) return 0;
+  const a = getComputedStyle(hdr, '::after'), b = hdr.getBoundingClientRect().bottom;
+  return a.position === 'absolute' && a.content !== 'none' ? b - (parseFloat(a.bottom) || 0) : b;
+}
+function laceTop() {
+  if (!ftr) return Infinity;
+  const a = getComputedStyle(ftr, '::before'), t = ftr.getBoundingClientRect().top;
+  return a.position === 'absolute' && a.content !== 'none' ? t + (parseFloat(a.top) || 0) : t;
+}
 function geo() {
   const r = screens.getBoundingClientRect(), pr = probe.getBoundingClientRect();
-  const sh = pr.height, peek = pr.width, bl = SH ? SH.bl : 26.47, bt = SH ? SH.bowtop : 31.81;
-  const SC = sh / (bl + bt);
-  return {L: r.left, T: r.top, W: r.width, H: r.height, B: r.bottom, sh, SC, peek, creep: peek + 12, bl, bt,
-          Y0: r.top + bt * SC + 2, YEND: r.bottom - 2 - bl * SC,
-          vmax: 2.45 * r.height / 556};   // 切口前沿限速（px/ms）：600 高时 2.45，单帧 ≤ 身长 50%（N1 / N6）
+  const sh = pr.height, bl = SH ? SH.bl : 26.47, bt = SH ? SH.bowtop : 31.81, ext = SH && SH.ext ? SH.ext : {l: 0, r: 0, t: bt, b: bl};
+  const SC = sh / (bl + bt), T = Math.max(r.top, laceBottom()), B = Math.min(r.bottom, laceTop()), H = B - T;
+  const peek = Math.max(pr.width, Math.max(ext.l, ext.r) * SC + 12.5);   // --seam-peek，但保证剪刀包围盒离视口边 ≥ 12px（右手剪不镜像，反向更紧）
+  return {L: r.left, T0: r.top, B0: r.bottom, T, W: r.width, H, B, sh, SC, peek, creep: peek + 12, bl, bt,
+          Y0: T + ext.t * SC + 2, YEND: B - 2 - ext.b * SC,
+          vmax: 2.45 * H / 556};          // 切口前沿限速（px/ms）：556 高的布 2.45，单帧 ≤ 身长 50%（N1 / N6）
 }
 const dcross = (g, th) => 4 + (g.bl * g.SC - 4) * (1 - th / 30);        // 刃交点在支点下方多远（张角 30° → 4px，合拢 → 刃尖）
 function theta(t, T) {                    // 张角（度）：0–40 预备 4→30；3 短剪 30→10→30；末剪 30→0
@@ -92,9 +115,13 @@ function cutTable(g, T, py) {
   const tab = []; let mx = g.T, c = g.T;
   for (let tau = 0; tau <= T.end + D.fold; tau += .5) {
     if (closing(tau, T)) mx = Math.max(mx, py(tau) + dcross(g, theta(tau, T)));
-    c = Math.min(mx, c + g.vmax * .5); tab.push(c);
+    c = Math.min(mx, c + g.vmax * .5); tab.push(c, mx);
   }
-  return t => { const c = tab[Math.min(tab.length - 1, Math.max(0, Math.round(t * 2)))]; return t >= T.desc1 && c >= g.B - 2.5 ? g.B : Math.min(c, g.B); };
+  const at = (t, k) => tab[2 * Math.min(tab.length / 2 - 1, Math.max(0, Math.round(t * 2))) + k];
+  const end = tab[tab.length - 1];         // 末剪合拢时刃尖到的地方（离底 ≥ 2px）：切口追上它，剩下藏在底栏花边后的一线一起剪断
+  const f = t => { const c = at(t, 0); return t >= T.desc1 && c >= Math.min(end, g.B) - 2.5 ? g.B : Math.min(c, g.B); };
+  f.raw = t => at(t, 1);                  // 合拢时刃交点到过的最低处（切口最多能到哪；验收量"切口落后"用）
+  return f;
 }
 
 // ---------- 画面（.mo-layer 上的一组节点；结束即删） ----------
@@ -106,7 +133,7 @@ function lacePath(H, side) {              // 蕾丝：切口上一条头边直�
 let clipN = 0;
 function stage(g, dr, kind) {
   const L = layer(), root = sv('g', {class: 'nav-cut'}, L), id = 'nav-clip-' + (++clipN);
-  const cp = sv('clipPath', {id}, root); sv('rect', {x: g.L, y: g.T, width: g.W, height: g.H}, cp);
+  const cp = sv('clipPath', {id}, root); sv('rect', {x: g.L, y: g.T0, width: g.W, height: g.B0 - g.T0}, cp);
   const body = sv('g', {'clip-path': `url(#${id})`}, root);
   const allow = sv('g', {}, body);         // 切口下方仍是整块布：旧布的缝份 + 完整的 --silver 平针（N2）
   const a1 = sv('rect', {style: 'fill:var(--bg)'}, allow), a2 = sv('rect', {style: 'fill:var(--bg-deep)', opacity: .18}, allow);
@@ -128,7 +155,8 @@ function stage(g, dr, kind) {
       const x = g.L + s.bx;
       if (s.allow && s.cut < g.B) {
         const x0 = dr === 1 ? x : g.L, x1 = dr === 1 ? g.L + g.W : x;
-        for (const r of [a1, a2]) { r.setAttribute('x', x0.toFixed(2)); r.setAttribute('y', s.cut.toFixed(2)); r.setAttribute('width', Math.max(0, x1 - x0).toFixed(2)); r.setAttribute('height', (g.B - s.cut).toFixed(2)); }
+        const ay = s.cut > g.T + .5 ? s.cut : g.T0;      // 还没下剪：缝份连蕾丝后面那一条也盖住
+        for (const r of [a1, a2]) { r.setAttribute('x', x0.toFixed(2)); r.setAttribute('y', ay.toFixed(2)); r.setAttribute('width', Math.max(0, x1 - x0).toFixed(2)); r.setAttribute('height', (g.B0 - ay).toFixed(2)); }
         st.setAttribute('x1', x); st.setAttribute('x2', x); st.setAttribute('y1', (Math.max(s.cut, g.T) + 1.5).toFixed(2)); st.setAttribute('y2', g.B);
         allow.setAttribute('opacity', 1);
       } else allow.setAttribute('opacity', 0);
@@ -185,7 +213,7 @@ function handleSew(p, k) {                // k：0 → 1
   const y = 12 + 96 * E.sew(Math.min(1, k));
   st.setAttribute('y2', y.toFixed(2));
   n.setAttribute('transform', `translate(12 ${(y + 23).toFixed(2)}) rotate(180)`);   // 针尖朝下领路
-  n.setAttribute('opacity', k < 1 ? 1 : 0);
+  n.setAttribute('opacity', k > 0 && k < 1 ? 1 : 0);      // 缝入开始前、缝完之后都不露针
   const eo = clamp((k - (1 - D.instant / D.fold)) / (D.instant / D.fold), 0, 1);    // 最后 --d-instant 针眼出现
   h.querySelectorAll('.eye,.eyeh').forEach(e => e.style.opacity = eo);
 }
@@ -303,7 +331,7 @@ function fullCut(from, to, dr, opts) {
               rs: 1 + .08 * Math.sin(Math.PI * seg(tt, T.desc1, T.desc1 + D.anticip, E.out))});   // 末剪的"咔嚓"落在铆钉上
     handleOf(from).style.opacity = (1 - seg(tt, 0, D.anticip, E.out)).toFixed(3);
     handleSew(to, seg(tt, T.laceOut, T.end));
-    NAV.lastFrame = {t: tt, bx, cut: c, py: y, th, op, track: sh / g.W * 100, sx: bx};
+    NAV.lastFrame = {t: tt, bx, cut: c, mx: cut.raw(tt), py: y, th, op, track: sh / g.W * 100, sx: bx};
   }, () => { st.remove(); settleTrack(); handleReset(from); handleReset(to); focusAfter(to, opts); });
 }
 
@@ -347,7 +375,7 @@ function follow(dx, y) {
   if (!valid) {                                        // 尽头方向：橡皮筋 × 0.25，最多 48px，不出剪刀
     const rb = Math.sign(dx) * Math.min(48, Math.abs(dx) * .25);
     trackAt(gest.base - rb); gest.st.paint({bx: dr === 1 ? g.W : 0, cut: g.T, allow: false, slitTo: g.T, lace: 0, op: 0, th: 4});
-    gest.prog = 0; return;
+    gest.prog = 0; gest.op = 0; return;
   }
   const d = Math.min(Math.abs(dx), g.W), bx = dr === 1 ? g.W - d : d;
   trackAt(gest.base + dr * d);
@@ -355,7 +383,7 @@ function follow(dx, y) {
   const now = MO.now(), dt = Math.max(1, now - gest.tPrev); gest.tPrev = now;
   if (th < gest.th) gest.mx = Math.max(gest.mx, py + dcross(g, th));
   gest.th = th; gest.cut = Math.min(gest.mx, gest.cut + g.vmax * dt);
-  gest.py = py; gest.prog = d / g.W;
+  gest.py = py; gest.prog = d / g.W; gest.op = 1;
   patchAt(gest.from === 'music' ? gest.prog : 1 - gest.prog);
   gest.st.paint({bx, cut: gest.cut, allow: true, slitTo: gest.cut, lace: gest.cut > g.T + .5 ? 1 : 0, sx: clamp(bx, 12, g.W - 12), py, th, op: 1});
 }
@@ -429,7 +457,7 @@ function dragCommit(G, to, v) {
     const y = lerp(y0, g.YEND, Math.min(1, tt / Math.max(1, desc))), th = thAt(tt);
     if (closingAt(tt)) mx = Math.max(mx, y + dcross(g, th));
     c = Math.min(mx, c + g.vmax * (tt - prevT)); prevT = tt;
-    const done = tt >= fin && c >= g.B - 2.5;
+    const done = tt >= fin && c >= Math.min(mx, g.B) - 2.5;
     const op = 1 - seg(tt, fin, fadeEnd, E.exit);
     const lace = 1 - seg(tt, total - D.fold, total, E.out);
     st.paint({bx, cut: done ? g.B : c, allow: !done, slitTo: done ? g.B : c, lace, sx: clamp(bx, 12, g.W - 12), py: y, th, op,
@@ -451,7 +479,7 @@ function dragBack(G) {
     patchAt(from === 'music' ? d / g.W : 1 - d / g.W);
     const c = lerp(c0, g.T, E.sew(tt / D.base));
     st.paint({bx, cut: c, allow: true, slitTo: c, lace: (c > g.T + .5 ? 1 : 0) * (1 - seg(tt, D.base - D.fold, D.base, E.out)),
-              sx: clamp(bx, 12, g.W - 12), py, th: th0, op: 1 - seg(tt, 0, D.fold, E.exit), needle: c > g.T + 1});
+              sx: clamp(bx, 12, g.W - 12), py, th: th0, op: (G.op || 0) * (1 - seg(tt, 0, D.fold, E.exit)), needle: c > g.T + 1});   // 橡皮筋时本来就没出剪刀
   }, () => { st.remove(); settleTrack(); handleReset(from); });
 }
 

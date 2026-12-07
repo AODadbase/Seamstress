@@ -499,8 +499,8 @@ header{gap:16px}
 .brand small{white-space:nowrap}
 .chips{flex-wrap:nowrap;flex:none}
 .np{min-width:280px;flex:0 1 380px}
-/* U3：顶栏多了配乐/组排切换，窄窗口收起副标题、让正在播放让位（960 宽三语都不溢出） */
-@media (max-width:1180px){.brand small{display:none}.np{min-width:200px}header{gap:12px}}
+/* U3：顶栏多了配乐/组排切换，≤ 1360 宽收起副标题、正在播放让位（960–1440 × 五种语言都不溢出、不变高） */
+@media (max-width:1360px){.brand small{display:none}.np{min-width:200px;gap:10px}header{gap:12px}#npwave{width:64px}.np-text .k{white-space:nowrap;overflow:hidden;letter-spacing:.04em}}
 #upd{display:none;position:relative;z-index:2;align-items:center;gap:12px;padding:8px 26px;font-size:13px;
   background:linear-gradient(90deg,rgba(157,184,255,.22),rgba(255,179,207,.18));border-bottom:1px solid rgba(157,184,255,.35)}
 #upd.on{display:flex}
@@ -898,6 +898,8 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
 /* ================= E.13 主屏切换（U3，nav.js）================= */
 #screens{flex:1;min-height:0;position:relative;overflow:hidden;z-index:1;container-type:size}
 #track{display:flex;width:200%;height:100%}
+/* 轨道、两屏、布片、把手的位移 / 透明度全由 nav.js 在共享时钟上逐帧写：不能再叠一层 CSS 过渡（lite 档的全局 transition-duration 会让它们自己滑） */
+#track,.screen,#navsw .patch,.seam-handle{transition:none!important}
 .screen{width:50%;height:100%;display:flex;min-width:0;position:relative;outline:none}
 .screen>main{flex:1;min-width:0}
 .screen[aria-hidden=true] *{animation-play-state:paused!important}   /* 不可见的那屏暂停环境动效 */
@@ -916,7 +918,7 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
 .navsw button:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
 .navsw .patch{position:absolute;left:0;top:3px;bottom:3px;width:0;border-radius:var(--r-sm);background:var(--surface-2);pointer-events:none}
 .navsw .patch::after{content:"";position:absolute;left:30%;right:30%;bottom:2px;height:2px;border-radius:1px;background:var(--gwen-hi)}
-@media (max-width:1040px){header{padding:14px 16px}.chips{gap:6px}.chip{padding:6px 9px}.np{min-width:140px}.navsw button{padding:6px 11px}:lang(zh) .navsw button{letter-spacing:.05em}}
+@media (max-width:1040px){#npwave{width:44px}header{padding:14px 16px}.chips{gap:6px}.chip{padding:6px 9px}.np{min-width:140px}.navsw button{padding:6px 11px}:lang(zh) .navsw button{letter-spacing:.05em}}
 /* 接缝把手（分镜 8.0）：96px --silver-lo 平针 + 正中针眼；热区 --seam-hit × 120；配乐屏在右缘、组排屏在左缘，距边 8px */
 .seam-handle{position:absolute;top:50%;width:var(--seam-hit);height:120px;margin-top:-60px;z-index:4;cursor:grab;padding:0;border-radius:var(--r-sm)}
 .seam-handle[data-side=right]{right:calc(8px - var(--seam-hit) / 2)}
