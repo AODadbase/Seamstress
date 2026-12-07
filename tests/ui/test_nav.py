@@ -697,3 +697,17 @@ def test_handle_click_focuses_new_handle(app):
     a.p.keyboard.press("Enter")
     a.adv(200)
     assert a.js("() => document.activeElement === document.querySelector('#scr-party .seam-handle')")
+
+
+def test_drag_commit_loose_flap_has_no_straight_edge(app):
+    """r2 逐帧审片：线断后的松布由实到虚（渐变填充），没有齐边的布边线（Planner：崩线不能画成齐边切口）。"""
+    a = app()
+    a.drag(-.35 * 960)
+    a.adv(160)
+    r = a.js("""() => { const c = document.querySelector('.mo-layer .nav-cut'); if (!c) return null;
+        const rect = c.querySelector('g[clip-path] > g > rect');
+        return {fill: rect.style.fill, lines: c.querySelectorAll('g[clip-path] > g > line').length}; }""")
+    assert r and r["fill"].startswith("url(") and "nav-flap-" in r["fill"], r
+    assert r["lines"] == 1                          # 只剩平针那一条（已淡出），没有布边线
+    a.adv(640)
+    assert a.state()["cut"] == 0
