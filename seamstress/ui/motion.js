@@ -473,7 +473,12 @@ async function clothToast(msg, err, act) {
   const W = t.offsetWidth, H = t.offsetHeight;
   const o = sv('svg', {class: 'mo-ov', viewBox: `0 0 ${W} ${H}`, style: `left:0;top:0;width:${W}px;height:${H}px`}, t);
   const h = sew(o, rr(4, 4, W - 8, H - 8, 7), {dur: D.seam, color: col, dash: 6, gap: 4, ns: .65, w: 1.3});
-  await h.done; await wait(act ? D.toastAct : D.toast); if (my !== toastGen) return;      // 停 --d-toast（带动作按钮：--d-toast-act）
+  await h.done;
+  if (act && act.countdown) {                          // 撤销布片（U8）：底边一根 --gwen 线随剩余时间收短，到 0 时布片拆下（进度，不是装饰）
+    const ln = document.createElement('i'); ln.className = 'ttl'; t.append(ln);
+    ln.animate([{transform: 'scaleX(1)'}, {transform: 'scaleX(0)'}], {duration: D.toastAct, easing: 'linear', fill: 'forwards'});
+  }
+  await wait(act ? D.toastAct : D.toast); if (my !== toastGen) return;      // 停 --d-toast（带动作按钮：--d-toast-act）
   unpick(h, D.base);
   await wait(D.fold); if (my !== toastGen) return;
   t.animate([{transform: B, opacity: 1}, {transform: `${B} translateY(-12px) rotate(1.5deg)`, opacity: 0}], {duration: D.base, easing: EC.exit, fill: 'forwards'});   // 出 --d-base
@@ -609,12 +614,12 @@ function setupSongCut() {
   window.snipAt = (ev, color) => { const b = ev && ev.currentTarget; if (b && /stopMusic/.test(b.getAttribute('onclick') || '')) origSnipAt(ev, color); };
   // 删歌单 / 删选中的歌：先确认，再剪线，再真的删
   window.delPl = async p => {
-    if (!confirm(t('confirm_delete', {x: p.name}))) return;
+    if (!await ASK({title: t('delete'), text: t('confirm_delete', {x: p.name}), go: t('delete'), danger: true})) return;
     if (full()) await cutRow(document.querySelector(`#pl-list .row[data-pid="${CSS.escape(p.id)}"]`));
     await api('pl_delete', {id: p.id}); await loadLib(); renderDrawer(); loadMoments();
   };
   window.removeSel = async () => {
-    if (!confirm(t('confirm_remove_n', {n: sel.size}))) return;
+    if (!await ASK({title: t('delete'), text: t('confirm_remove_n', {n: sel.size}), go: t('delete'), danger: true})) return;
     if (full()) await cutRows([...sel].map(id => document.querySelector(`#lib-list .row[data-sid="${CSS.escape(id)}"]`)));
     await api('lib_remove_song', {ids: [...sel]}); sel.clear(); await loadLib(); renderDrawer(); loadMoments();
   };

@@ -64,6 +64,7 @@ DYNAMIC = {
     "sec_": lambda: set(_index_array("SECS")),
     "secsub_": lambda: set(_index_array("SECS")),
     "team_": _team_opts,
+    "motion_": lambda: {"full", "lite", "off"},                          # U8 预设差异行：motion_level 的取值（shell.js val()）
     "relay_step_": _relay_steps,
     "relay_err_": _relay_errors,
     "dc_guide_": lambda: {"1", "2", "3", "4"},

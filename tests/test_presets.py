@@ -415,7 +415,9 @@ def test_version_is_2_0_2_everywhere(env):
 def test_main_screen_reset_button_removed():
     src = open(os.path.join(UI, "index.html"), encoding="utf-8").read()
     assert not re.search(r"<button[^>]*onclick=\"resetAll\(\)\"", src)
-    assert "async function resetAll()" in src                     # 函数留给 U8（设置 › 高级 › 危险操作）
+    # U8：出厂恢复只在 设置 › 高级 › 危险操作（shell.js dangerZone / factoryReset，gate P9 裁定 2）
+    shell = open(os.path.join(UI, "shell.js"), encoding="utf-8").read()
+    assert "async function factoryReset(" in shell and "api('reset')" in shell and "dangerZone(sec)" in src
     i18n = open(os.path.join(UI, "i18n.js"), encoding="utf-8").read()
     for k in ("reset_presets", "reset_confirm", "reset_done"):
         assert k + ":" in i18n

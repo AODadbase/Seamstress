@@ -1,0 +1,308 @@
+"""U8 外壳的浏览器测试：设置 › 我的预设（H.1）、设置 › 高级 › 危险操作（gate P9 裁定 2，发布阻塞）、确认框、顶栏逐级收起。
+
+真实 seamstress/ui/index.html；/api/** 用 tests/fixtures/ui 的夹具（preset_* / reset 由 P9-fix 交付）。
+"""
+import copy
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sw_env as E  # noqa: E402
+import test_party_page as T  # noqa: E402
+
+pw_api = pytest.importorskip("playwright.sync_api")
+
+DIFF9 = copy.deepcopy(T.fx("preset_diff.ok"))
+DIFF9["data"]["changes"] += [{"area": "general", "key": "beat_sync", "now": True, "preset": False},
+                             {"area": "general", "key": "overlay_opacity", "now": 0.85, "preset": 0.6}]
+DIFF9["data"]["count"] = 9
+SAME = {"ok": True, "data": {"changes": [], "count": 0}}
+# 顶栏压力：客户端 / 阶段 / 对局都亮、组队芯片、战报频道名、很长的歌名
+STRESS = """() => {
+  for (const id of ['#c-lcu', '#c-phase', '#c-game']) document.querySelector(id).classList.add('on');
+  document.querySelector('#phase').textContent = phaseName('ChampSelect');
+  document.querySelector('#c-party').classList.add('show'); document.querySelector('#party-l').textContent = t('party_chip') + ' · Leader · 4';
+  document.querySelector('#c-dc').classList.add('on'); document.querySelector('#dc-l').textContent = t('dc_chip_on', {x: 'Friday squad'});
+  document.querySelector('#np-v').textContent = 'Legends Never Die (Worlds 2017 Orchestral) — Against The Current';
+}"""
+
+
+@pytest.fixture(scope="module")
+def env():
+    srv, port = E.serve()
+    with pw_api.sync_playwright() as pw:
+        b = E.launch(pw)
+        yield b, port
+        b.close()
+    srv.terminate()
+
+
+def page(env, w=1440, h=900, lang="zh", motion="full", **stub):
+    b, port = env
+    st = {"preset_list": T.fx("preset_list.one"), "preset_diff": T.fx("preset_diff.ok"), "preset_apply": T.fx("preset_apply.ok"),
+          "preset_undo": T.fx("preset_undo.ok"), "preset_save": T.fx("preset_save.ok"), "preset_rename": T.fx("preset_rename.ok"),
+          "preset_delete": T.fx("preset_delete.ok"), "reset": T.fx("reset.ok"), "library": {"ok": True, "data": {"songs": {}, "playlists": {}, "scenes": {}}}}
+    st.update(stub)
+    P = E.Page(b, port, None, w=w, h=h, lang=lang, motion=motion, stub=st)
+    P.dialogs = []
+    P.p.on("dialog", lambda d: (P.dialogs.append(d.message), d.dismiss()))      # 原生 confirm / prompt 一个都不许出现
+    return P
+
+
+def names(P):
+    return [c[0] for c in P.calls]
+
+
+def open_sec(P, sec):
+    P.js(f"() => openSettings('{sec}')")
+    P.p.wait_for_selector("#settings.on")
+    if sec == "general":
+        P.p.wait_for_function("() => document.querySelector('#setbody .pset .pset-list') && SHELL.PRESET.ready")
+        P.js("() => SHELL.PRESET.ready")
+
+
+def ask(P):
+    P.p.wait_for_selector(".modal.ask.on")
+    return P.js("""() => { const m = document.querySelector('.modal.ask'); return {role: m.getAttribute('role'), title: m.querySelector('#ask-h').textContent,
+        text: (m.querySelector('#ask-p') || {}).textContent || '', go: m.querySelector('.ft .btn:last-child').textContent,
+        goCls: m.querySelector('.ft .btn:last-child').className, focus: document.activeElement.textContent,
+        lines: [...m.querySelectorAll('.ask-diff li')].map(li => li.innerText.replace(/\\s+/g, ' ').trim())}; }""")
+
+
+def toast_text(P):
+    return P.js("() => document.querySelector('#toast').innerText")
+
+
+# ---------------- 危险操作：恢复出厂（发布阻塞） ----------------
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_factory_reset_lives_at_bottom_of_advanced(env, lang):
+    P = page(env, lang=lang)
+    # 主屏 / 页脚没有"恢复赛事预设"
+    assert P.js("() => document.querySelectorAll('[onclick*=resetAll], [data-i18n=reset_presets]').length") == 0
+    open_sec(P, "adv")
+    r = P.js("""() => { const z = document.querySelector('#setbody .dz'), sec = z.parentElement;
+        return {last: sec.lastElementChild === z, cls: z.querySelector('#dz-reset').className, label: z.querySelector('.lb b').textContent,
+                head: z.querySelector('h4').textContent}; }""")
+    assert r["last"] and "danger" in r["cls"] and "fill" not in r["cls"]
+    assert r["label"] == {"zh": "恢复出厂配乐预设", "en": "Restore factory music presets"}[lang]
+    P.close()
+
+
+def test_factory_reset_confirm_esc_cancels_then_reset_and_undo(env):
+    P = page(env)
+    open_sec(P, "adv")
+    P.p.click("#dz-reset")
+    a = ask(P)
+    assert a["role"] == "alertdialog" and a["go"] == "恢复出厂" and a["focus"] == "取消"
+    assert "歌曲库和自建歌单保留" in a["text"] and "danger" in a["goCls"]
+    P.p.keyboard.press("Escape")                                   # Esc = 取消，设置页还开着
+    P.p.wait_for_selector(".modal.ask", state="detached")
+    assert "reset" not in names(P) and P.js("() => document.querySelector('#settings').classList.contains('on')")
+    P.p.click("#dz-reset")
+    ask(P)
+    n_mom = names(P).count("moments")
+    P.p.click(".modal.ask .ft .btn:last-child")
+    P.p.wait_for_selector("#toast .toast-act")
+    assert "reset" in names(P) and names(P).count("moments") > n_mom      # 恢复后重新读取场景
+    assert "已恢复出厂配乐预设" in toast_text(P)
+    n_mom = names(P).count("moments")
+    P.p.click("#toast .toast-act")
+    P.p.wait_for_function("() => document.querySelector('#toast').innerText.includes('已撤销')")
+    undo = [a for n, a in P.calls if n == "preset_undo"]
+    assert undo == [{"undo": "u_1733300001"}] and names(P).count("moments") > n_mom
+    assert P.dialogs == []
+    P.close()
+
+
+def test_factory_reset_undo_expired_is_not_an_error(env):
+    P = page(env, preset_undo=T.fx("preset_undo.unknown"))
+    open_sec(P, "adv")
+    P.p.click("#dz-reset"); ask(P)
+    P.p.click(".modal.ask .ft .btn:last-child")
+    P.p.wait_for_selector("#toast .toast-act")
+    P.p.click("#toast .toast-act")
+    P.p.wait_for_function("() => document.querySelector('#toast').innerText.includes('撤销已失效')")
+    assert not P.js("() => document.querySelector('#toast').classList.contains('err')")
+    P.close()
+
+
+def test_undo_cloth_stays_five_seconds_with_a_shrinking_thread(env):
+    P = page(env)
+    open_sec(P, "adv")
+    P.p.click("#dz-reset"); ask(P)
+    P.p.click(".modal.ask .ft .btn:last-child")
+    P.p.wait_for_selector("#toast .ttl")                            # 布片缝上（--d-cloth）+ 四周缝线（--d-seam）之后才出现
+    sx = "() => new DOMMatrix(getComputedStyle(document.querySelector('#toast .ttl')).transform).a"
+    a = P.js(sx); P.p.wait_for_timeout(2500); b = P.js(sx)
+    assert 0.9 < a <= 1 and 0.35 < b < 0.65, (a, b)                 # 剩余时间 = 线长（--d-toast-act 5s，线性）
+    P.p.wait_for_timeout(2200)
+    assert P.js("() => !!document.querySelector('#toast .toast-act') && document.querySelector('#toast').getBoundingClientRect().height > 0")
+    P.close()
+
+
+# ---------------- 我的预设（H.1） ----------------
+@pytest.mark.parametrize("which,rows,save_ok", [("preset_list.empty", 0, True), ("preset_list.one", 1, True), ("preset_list.full", 5, False)])
+def test_preset_card_states(env, which, rows, save_ok):
+    P = page(env, preset_list=T.fx(which))
+    open_sec(P, "general")
+    r = P.js("""() => { const c = document.querySelector('#setbody .pset');
+        return {rows: c.querySelectorAll('.pset-row').length, empty: !!c.querySelector('.pset-empty'), n: c.querySelector('.pset-n').textContent,
+                save: !c.querySelector('.pset-hd .btn').disabled}; }""")
+    assert r["rows"] == rows and r["empty"] == (rows == 0) and r["n"] == f"{rows} / 5" and r["save"] == save_ok
+    P.close()
+
+
+def test_preset_same_as_now_is_marked_in_use(env):
+    P = page(env, preset_diff=SAME)
+    open_sec(P, "general")
+    r = P.js("""() => { const row = document.querySelector('.pset-row'), b = getComputedStyle(row.querySelector('.lb b'));
+        return [row.classList.contains('cur'), row.querySelector('.btn').disabled, b.backgroundImage, b.backgroundSize]; }""")
+    assert r[0] and r[1] and "123, 164, 240" in r[2] and "3px" in r[2] and r[3] == "5.4px 1.4px"     # --gwen 平针 3 / 2.4 = 正在生效（G.5）
+    P.close()
+
+
+def test_apply_lists_at_most_seven_changes_in_plain_words_then_undo(env):
+    P = page(env, preset_diff=DIFF9)
+    open_sec(P, "general")
+    P.p.click(".pset-row .btn")
+    a = ask(P)
+    assert a["title"] == "回退到「我的预设」？" and a["go"] == "回退" and a["focus"] == "取消" and a["role"] == "dialog"
+    assert len(a["lines"]) == 8 and a["lines"][-1] == "等 2 项"
+    assert a["lines"][0] == "本地音乐音量 60% → 80%"
+    assert "五杀 · 启用 关 → 开" in a["lines"] and "第一滴血 · 冷却 30 秒 → 60 秒" in a["lines"]
+    P.p.click(".modal.ask .ft .btn:last-child")
+    P.p.wait_for_selector("#toast .toast-act")
+    assert ("preset_apply", {"id": "p1"}) in P.calls
+    assert "2 首歌 / 歌单已不在歌曲库" in toast_text(P)
+    P.p.click("#toast .toast-act")
+    P.p.wait_for_function("() => document.querySelector('#toast').innerText.includes('已撤销')")
+    assert ("preset_undo", {"undo": "u_1733300000"}) in P.calls and P.dialogs == []
+    P.close()
+
+
+def test_unsaved_changes_are_saved_first(env):
+    P = page(env)
+    open_sec(P, "general")
+    P.js("() => { draft.general.motion_level = 'lite'; }")          # 改了还没按"保存"
+    P.p.click(".pset-hd .btn")
+    a = ask(P)
+    assert a["title"] == "有没保存的修改" and a["go"] == "保存修改并继续"
+    P.p.click(".modal.ask .ft .btn:last-child")
+    P.p.wait_for_selector(".modal.ask .ask-in")
+    assert P.js("() => document.activeElement.classList.contains('ask-in')")
+    assert P.js("() => document.querySelector('.ask-in').value") == "我的预设 2"     # 默认名不和已有的重名
+    P.p.fill(".ask-in", "")
+    P.p.keyboard.press("Enter")
+    assert P.js("() => document.querySelector('.ask-err').textContent") == "名字不能为空，也不能超过 20 字"
+    P.p.fill(".ask-in", "排位")
+    P.p.keyboard.press("Enter")
+    P.p.wait_for_function("() => document.querySelector('#toast').innerText.includes('已保存为我的预设')")
+    order = [n for n in names(P) if n in ("settings_save", "preset_save")]
+    assert order == ["settings_save", "preset_save"] and ("preset_save", {"name": "排位"}) in P.calls
+    P.close()
+
+
+def test_more_menu_rename_and_delete(env):
+    P = page(env)
+    open_sec(P, "general")
+    P.p.click(".pset-more")
+    assert P.js("() => [...document.querySelectorAll('.pset-menu [role=menuitem]')].map(b => b.textContent)") == ["重命名", "用当前设置覆盖", "删除"]
+    assert P.js("() => document.activeElement.textContent") == "重命名"
+    P.p.keyboard.press("Escape")                                    # Esc 先关菜单，不关设置页
+    assert P.js("() => [!!document.querySelector('.pset-menu'), document.querySelector('#settings').classList.contains('on'), document.activeElement.className]") == [False, True, "pset-more"]
+    P.p.click(".pset-more"); P.p.click(".pset-menu [role=menuitem]:nth-child(1)")
+    ask(P)
+    P.p.fill(".ask-in", "大乱斗")
+    P.p.click(".modal.ask .ft .btn:last-child")
+    P.p.wait_for_function("() => window.__calls_done || true")
+    P.p.wait_for_timeout(300)
+    assert ("preset_rename", {"id": "p1", "name": "大乱斗"}) in P.calls
+    P.p.click(".pset-more"); P.p.click(".pset-menu [role=menuitem]:nth-child(3)")
+    a = ask(P)
+    assert a["role"] == "alertdialog" and a["go"] == "删除" and a["focus"] == "取消"
+    P.p.click(".modal.ask .ft .btn:last-child")
+    P.p.wait_for_timeout(900)
+    assert ("preset_delete", {"id": "p1"}) in P.calls and P.dialogs == []
+    P.close()
+
+
+def test_ask_traps_focus(env):
+    P = page(env)
+    P.js("() => { ASK({title: 'x', text: 'y', go: 'go'}); }")
+    ask(P)
+    seen = []
+    for _ in range(4):
+        P.p.keyboard.press("Tab"); seen.append(P.js("() => document.activeElement.textContent"))
+    assert seen == ["go", "取消", "go", "取消"]
+    P.close()
+
+
+@pytest.mark.parametrize("motion", ["lite", "off"])
+def test_ask_lite_is_opacity_only_and_off_is_instant(env, motion):
+    P = page(env, motion=motion)
+    P.js("() => { window.__moManual = true; ASK({title: 'x', text: 'y', go: 'go'}); }")
+    props = set(P.js("() => [...new Set(document.querySelector('.modal.ask').getAnimations({subtree: true}).flatMap(a => a.effect.getKeyframes().flatMap(k => Object.keys(k).filter(x => !['offset', 'easing', 'composite', 'computedOffset'].includes(x)))))]"))
+    if motion == "lite":                                            # 只有透明度（加上焦点环这类颜色过渡），没有位移 / 缩放
+        assert "opacity" in props and props <= {"opacity", "outlineColor", "color", "backgroundColor", "borderColor"}, props
+    else:
+        assert props == set(), props
+    P.close()
+
+
+def test_no_native_dialogs_left_in_ui():
+    root = os.path.join(E.UI)
+    src = "".join(open(os.path.join(root, f), encoding="utf-8").read() for f in os.listdir(root) if f.endswith((".js", ".html")))
+    import re
+    assert not re.search(r"(?<![\w.])(confirm|prompt|alert)\(", src)
+
+
+# ---------------- 新设置开关（SHELL_KEYS set_*） ----------------
+def test_new_202_switches_are_in_settings(env):
+    P = page(env)
+    open_sec(P, "party")
+    txt = P.js("() => document.querySelector('#setbody').innerText")
+    for k in ("组排时开启压注", "借款前先问我", "向队友公开我的 SS币余额", "赛后自动展开组队战报"):
+        assert k in txt
+    open_sec(P, "report")
+    txt = P.js("() => document.querySelector('#setbody').innerText")
+    for k in ("战报附六维雷达图", "战报写 SS币段落", "战报写名人堂称号"):
+        assert k in txt
+    P.close()
+
+
+# ---------------- 顶栏（960 溢出，U3 起；N11；英文"战报 关"） ----------------
+@pytest.mark.parametrize("w,lang", [(960, "zh"), (960, "en"), (1440, "zh"), (1440, "en"), (1100, "en")])
+def test_header_never_overflows(env, w, lang):
+    P = page(env, w=w, h=640 if w == 960 else 900, lang=lang)
+    for stress in (False, True):
+        if stress:
+            P.js(STRESS)
+        P.p.wait_for_timeout(150)
+        r = P.js("""() => { const hd = document.querySelector('header'), v = document.querySelector('#np-v').getBoundingClientRect();
+            return {sw: document.documentElement.scrollWidth, hsw: hd.scrollWidth, hcw: hd.clientWidth, title: v.width, right: v.right,
+                    sw_label: document.querySelector('#hdr-sw').getAttribute('aria-label')}; }""")
+        assert r["sw"] == w and r["hsw"] <= r["hcw"] + 1, (stress, r)
+        assert r["right"] <= w and (not stress or r["title"] >= 150), (stress, r)     # 歌名至少看得见 150px
+        assert r["sw_label"] == {"zh": "针织成就", "en": "Stitchwork"}[lang]
+    if lang == "en":
+        assert "战报" not in P.js("() => document.querySelector('header').innerText")
+    P.close()
+
+
+def test_header_wide_keeps_everything(env):
+    P = page(env, w=1440, lang="zh")
+    assert P.js("() => document.querySelector('header').dataset.fit") == "0"
+    P.close()
+
+
+def test_switcher_needle_eye_is_off_the_text_line(env):
+    """N11：布片上的针眼挪到右上角（原来竖在字的右侧正中、和字并排，读成"0"角标）：针眼整个在文字竖直中线之上，且在字的右边。"""
+    P = page(env)
+    r = P.js("""() => { const b = document.querySelector('#tab-music span').getBoundingClientRect(), p = document.querySelector('#navsw .patch');
+        const cs = getComputedStyle(p, '::before'), pr = p.getBoundingClientRect();
+        return {eyeBottom: pr.top + parseFloat(cs.top) + parseFloat(cs.height), eyeLeft: pr.right - parseFloat(cs.right) - parseFloat(cs.width),
+                textMid: b.top + b.height / 2, textRight: b.right}; }""")
+    assert r["eyeBottom"] <= r["textMid"] - 4 and r["eyeLeft"] >= r["textRight"] + 4, r
+    P.close()
