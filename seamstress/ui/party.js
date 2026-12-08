@@ -248,7 +248,21 @@ function renderMembers(v) {
     const e = h('div', 'pt-mem slot'); e.setAttribute('role', 'listitem');
     e.append(avatar('', 'none'), h('div', 'pt-mtx', t(v && v.bets && v.bets.reason === 'solo' ? 'pt_empty_slot' : 'pt_no_lobby'))); frag.push(e);
   }
-  els.mems.replaceChildren(...frag);
+  // U6：行键序不变时原地换内容——挂着 ID 横幅（.tfx-l）的行保留横幅层，播放中的轮询刷新不会把动画切断
+  const olds = [...els.mems.children];
+  if (olds.length === frag.length && olds.every((o, i) => o.dataset.key && o.dataset.key === frag[i].dataset.key)) {
+    frag.forEach((n, i) => {
+      const o = olds[i];
+      if (!o._tfx) { o.replaceWith(n); return; }
+      [...o.children].forEach(c => { if (!c.classList.contains('tfx-l')) c.remove(); });
+      o.append(...n.childNodes);
+      const keep = [...o.classList].filter(c => c === 'fm-has' || c === 'tfx' || c.startsWith('tfx-'));
+      o.className = n.className; keep.forEach(c => o.classList.add(c));
+      for (const a of n.attributes) if (a.name !== 'class' && a.name !== 'style') o.setAttribute(a.name, a.value);
+      if (n._light) o._light = true;
+      frag[i] = o;
+    });
+  } else els.mems.replaceChildren(...frag);
   S.members = next;
   frag.filter(r => r._light).forEach((r, i) => lightUp(r, i * D().stagger));
   if (W.PARTYUI && PARTYUI.onMembers) try { PARTYUI.onMembers(els.mems, v); } catch (e) { console.error(e); }
@@ -989,7 +1003,7 @@ function onFocusIn(e) {
 }
 // nav.js 的 anyOverlay() 也认这两个（抽屉 / 借款框开着时不切屏）
 build();
-W.PARTYUI = Object.assign(W.PARTYUI || {}, {onState, cseq, load, render, openDrawer, closeDrawer, isOpen: () => !!(S.dlg || (drawer && !drawer.hidden)), _S: S});
+W.PARTYUI = Object.assign(W.PARTYUI || {}, {onState, cseq, load, render, openDrawer, closeDrawer, expectSpend: n => { S.expect += n; }, isOpen: () => !!(S.dlg || (drawer && !drawer.hidden)), _S: S});
 
 const css = document.createElement('style');
 css.textContent = `
