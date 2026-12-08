@@ -58,150 +58,131 @@ FAMILIES = {
 }
 
 TIERS = {
-  "silver": dict(zh="白银", dur_token="--d-seam", dur=600, alpha=.30, stops=2, particles=6, tex_op=.10,
+  "silver": dict(zh="白银", dur_token="--d-seam", dur=600, alpha=.30, stops=2, particles=4, tex_op=.30,
                  edge_tier="1px 线色连续细边（line_colour：不用 --gwen、不用浅中性色、与 --gold 的 OKLCH 色相差 ≥ 25°，金系改铜 #B87A4B）；边没有可见间隙", actors="1 个主动作（家族母题），无次要动作"),
-  "gold":   dict(zh="黄金", dur_token="--d-hero", dur=900, alpha=.38, stops=3, particles=12, tex_op=.14,
+  "gold":   dict(zh="黄金", dur_token="--d-hero", dur=900, alpha=.38, stops=3, particles=6, tex_op=.32,
                  edge_tier="1px --gold 细边（tier 标记）+ 题色纹理", actors="主动作 + 1 个次要动作（晚 40–80ms）"),
-  "prism":  dict(zh="棱彩", dur_token="--d-tfx-prism", dur=1200, alpha=.46, stops=4, particles=18, tex_op=.18,
+  "prism":  dict(zh="棱彩", dur_token="--d-tfx-prism", dur=1200, alpha=.46, stops=4, particles=8, tex_op=.34,
                  edge_tier="1.5px 棱彩膜细边（G.1 格温色带，静止）", actors="主动作 + 次要动作 + 末段一次膜光扫过"),
 }
 
 # id: (family, palette, texture, edge, particle, light, note)   palette: 2 (silver) / 3 (gold) / 4-5 (prism) stops
+# U6 r2（gate U6 合并复审"横幅重做清单" + PM 终审）：每个称号 = 家族（底布显现方式 + 边）+ 档位（边的形状、时长）+
+# 自己的色板（色相在 104 个里拉开，暖橙只留给龙 / 火 / 铜剪）+ 自己的底布版式（layout）+ 看得见的纹理 + 一个专属"绣章"（tfx.js EMB[id]：
+# 静态是一枚贴布绣 / 线迹小图，动作按称号含义设计）。
+# id: (family, palette, texture, edge, particle, light, layout, note)
+# layout：wash 斜向整染 / hem 下摆一道 / yoke 上缘一道 / pool 缎带端一汪 / split 斜裁两片 / panel 右侧一幅 / stripes 竖条 / frame 四周一圈 /
+#   band 中间一条横带（绶带 / 五线谱 / 旗绳）/ corner 右上角一汪（月 / 灯）/ bias 一道斜裁布条（箭 / 剪影 / 针）/ twin 两幅并排的布（双生 / 两道省）
 T = {
  # ---- silver · starters
- "hf_thimble":   ("stitch", "#C7CFDF #7BA4F0", "dimple", "backstitch", "mote", "none", "顶针的点阵；针绕横幅一圈"),
- "hf_basting":   ("stitch", "#9AA6CC #D6E4FF", "chalkgrid", "baste", "thread", "none", "长而疏的疏缝针脚（8 / 6），故意不整齐"),
- "hf_spool":     ("stitch", "#E39A6B #F4C9A0", "wound", "backstitch", "thread", "none", "线轴绕线纹：细横线"),
- "hf_patch":     ("weave", "#7FB685 #C9B8F0", "patch", "whip", "none", "none", "右端缝上一块补丁布，锁边针缝住"),
- "hf_pin":       ("stitch", "#E86A6A #C7CFDF", "pinstripe", "backstitch", "glint", "none", "细条纹 + 针头红；针先别住再缝"),
- "hf_hem":       ("weave", "#6FA3C9 #B4CCFF", "hemfold", "overcast", "none", "none", "下缘折边一道"),
- "hf_button":    ("weave", "#D9A066 #F2D3A8", "polka", "backstitch", "sequin", "none", "圆点布（不画孔：孔 = 币 / 白银徽章）"),
- "hf_tape":      ("stitch", "#E8C77A #F5F7FF", "ruler", "backstitch", "none", "none", "下缘软尺刻度；针走到哪刻度亮到哪"),
- "hf_chalk":     ("stitch", "#B9C3E3 #EEF3FF", "chalkmark", "backstitch", "dust", "none", "粉笔记号只在布面上，外缘是实线回针（粉笔虚线 = 未拥有 / 争夺中，禁用）"),
- "hf_knot":      ("bond", "#7BA4F0 #C9B8F0", "knots", "backstitch", "none", "none", "两线打一个平结"),
- "hf_lint":      ("stitch", "#A3B4D6 #D6E4FF", "none", "backstitch", "lint", "none", "线头被扫向右端，扫完布面干净"),
- "hf_apron":     ("weave", "#C96F5B #F1D0B5", "gingham", "backstitch", "none", "none", "围裙格子布"),
+ "hf_thimble":   ("stitch", "#6C8EBF #C7CFDF", "dimple", "backstitch", "none", "none", "pool", "顶针落到指尖，点阵一排排按下去"),
+ "hf_basting":   ("stitch", "#9A8CCF #D6E4FF", "chalkgrid", "baste", "none", "none", "hem", "疏缝：长短不一的针脚一针针落下，有点歪"),
+ "hf_spool":     ("stitch", "#3FA796 #A8E0D2", "wound", "backstitch", "none", "none", "panel", "线轴转动，线一圈圈绕满"),
+ "hf_patch":     ("weave", "#7FB685 #C9B8F0", "patch", "whip", "none", "none", "split", "补丁落下，锁边针绕一圈缝住"),
+ "hf_pin":       ("stitch", "#E86A6A #C7CFDF", "pinstripe", "backstitch", "none", "none", "wash", "大头针斜着别进两层布，针头一顿"),
+ "hf_hem":       ("weave", "#4FB3D9 #B4CCFF", "hemfold", "overcast", "none", "none", "hem", "下摆折上来，锁边针从左走到右"),
+ "hf_button":    ("weave", "#B0628F #E7B8D0", "polka", "backstitch", "none", "none", "stripes", "三颗纽扣（无孔包扣）依次落进纽扣盒"),
+ "hf_tape":      ("stitch", "#B9C94A #EEF3C8", "ruler", "backstitch", "none", "none", "frame", "软尺从左展开，刻度一格格亮"),
+ "hf_chalk":     ("stitch", "#8FB08A #E6EEDD", "chalkmark", "backstitch", "dust", "none", "split", "划粉沿直线走一遍，留下一道实线和三角记号"),
+ "hf_knot":      ("bond", "#5AB0B0 #C9B8F0", "knots", "backstitch", "none", "none", "twin", "两根线头从两边拉紧，打成一个平结"),
+ "hf_lint":      ("stitch", "#A07AB8 #E0D0EC", "none", "backstitch", "lint", "none", "wash", "小刷子扫过，线头被扫走，布面干净"),
+ "hf_apron":     ("weave", "#D0607A #F1C8D2", "gingham", "backstitch", "none", "none", "panel", "围裙系带拉上，口袋里插好别针"),
  # ---- silver · conditional
- "hf_tailor":    ("rally", "#4FB08A #2E6E8E", "twill", "piped", "spark", "none", "峡谷绿：斜纹"),
- "hf_shears":    ("blade", "#E8C77A #C7CFDF", "none", "piped", "clipping", "slit", "一道剪口（金剪刀；白银档的线和边用铜色，金只给黄金档）"),
- "hf_silk":      ("blade", "#C25A7C #E9B3C8", "satin", "piped", "none", "sweep", "丝缎光泽一扫"),
- "hf_denim":     ("ward", "#3E5FAE #6C86C4", "denim", "topstitch", "none", "quilt-close", "牛仔斜纹 + 双明线（铜色连续双轨；白银档不用金）"),
- "hf_velvet":    ("arcane", "#7A3E8E #B07CC6", "velvet", "piped", "mote", "none", "天鹅绒绒毛方向"),
- "hf_needle":    ("blade", "#D9465A #F0B0B8", "none", "piped", "spark", "slit", "一针见血：极细红剪痕"),
- "hf_seam":      ("stitch", "#5BB5B0 #B8E6E1", "none", "invisible", "none", "none", "缝完线隐进布里，只剩一道合缝"),
- "hf_loom":      ("weave", "#8C7AE6 #C9B8F0", "basket", "piped", "none", "none", "织机：方平纹"),
- "hf_lace":      ("ward", "#D6E4FF #7BA4F0", "lacefield", "piped", "mote", "beam", "蕾丝只作底纹（蕾丝边 = 剪开的布边，禁止作横幅外缘）"),
- "hf_bobbin":    ("rally", "#F2C94C #7BA4F0", "none", "piped", "streak", "sweep", "梭芯疾风：一道快光"),
- "hf_seam_ripper": ("blade", "#B85C38 #E8B796", "none", "piped", "clipping", "slit", "拆线刀挑断几针"),
- "hf_pincushion": ("ward", "#C4566B #7FB685", "tuft", "piped", "glint", "quilt-close", "番茄针插"),
- "hf_overlock":  ("stitch", "#7FB685 #D4E7C5", "none", "overlock", "none", "none", "包缝 Z 字边"),
- "hf_buttonhole": ("ward", "#5A7BD8 #EEF3FF", "none", "piped", "none", "beam", "扣眼哨兵：一束视野光扫过"),
- "hf_dart":      ("blade", "#6C8EBF #C7CFDF", "dartlines", "piped", "clipping", "slit", "省道：两道剪口收拢（双杀）"),
- "hf_selvage":   ("ward", "#8A9A5B #D0D8A8", "selvedge", "selvedge", "none", "quilt-close", "布边：一侧织边"),
- "hf_weft":      ("weave", "#3F8F5A #9ED3A5", "weft", "piped", "none", "none", "纬线横走（野区绿）"),
- "hf_warp":      ("weave", "#C79A3A #F0D69A", "warp", "piped", "none", "none", "经线竖走"),
- "hf_lining":    ("ward", "#9DB8FF #E6D9FF", "satin", "piped", "none", "quilt-close", "内衬：绗缝护边从里面合拢"),
- "hf_snow_stitch": ("arcane", "#BFE3F5 #EEF3FF", "snow", "backstitch", "snow", "none", "雪点落下 6 粒，停在下缘"),
- "hf_hexknit":   ("arcane", "#2BB3B1 #E8C77A", "hex", "piped", "glint", "none", "海克斯六边形针织"),
- "hf_arena_cuff": ("rally", "#D9653B #F2C94C", "chevron", "piped", "spark", "none", "袖口 V 纹"),
- "hf_dragon_thread": ("epic", "#E0693A #F4B860", "scales", "piped", "ember", "none", "龙鳞线：鳞纹"),
- "hf_baron_hem": ("epic", "#7B4FB5 #B794E0", "mantle", "piped", "voidmote", "none", "男爵紫：斗篷褶"),
- "hf_purse":     ("fortune", "#C9A24A #F3DFA2", "drawstring", "piped", "sequin", "none", "钱袋抽绳纹"),
- "hf_bandage":   ("ward", "#F1E3D3 #9DD3C4", "gauze", "piped", "none", "quilt-close", "纱布交叉纹"),
- "hf_bubble":    ("ward", "#8FD3F4 #C9B8F0", "tulle", "piped", "bubble", "quilt-close", "气泡纱：空心小泡上浮后破"),
- "hf_mender":    ("stitch", "#E39A6B #7BA4F0", "darn", "darn", "none", "none", "织补：横竖交织补洞"),
- "hf_quickstitch": ("stitch", "#F2C94C #FFE6A8", "none", "backstitch", "streak", "none", "快针：针走一圈只用一半时长，其余时间静"),
- "hf_long_thread": ("stitch", "#6FA3C9 #A3C9E8", "none", "longloop", "none", "none", "一根长线绕两圈不断"),
- "hf_friend_knot": ("bond", "#E86A6A #F4C9A0", "none", "backstitch", "none", "none", "同心结"),
- "hf_dice":      ("fortune", "#5BB5B0 #F5F7FF", "pips", "piped", "pip", "none", "骰点纹（点，不画孔）"),
- "hf_metronome": ("arcane", "#7BA4F0 #B4CCFF", "staff", "piped", "none", "beats", "节拍器：4 下滴答（一次）"),
- "hf_tarot_pin": ("arcane", "#4B3C8C #E8C77A", "tarot", "piped", "star", "none", "塔罗：星点连线"),
+ "hf_tailor":    ("rally", "#4FB08A #2E6E8E", "twill", "piped", "none", "none", "wash", "峡谷河道：一条蜿蜒的线从左流到右"),
+ "hf_shears":    ("blade", "#C98A55 #C7CFDF", "none", "piped", "clipping", "none", "split", "金剪刀合拢一次，剪口沿线走开（白银档用铜色）"),
+ "hf_silk":      ("blade", "#C25A9C #E9B3D8", "satin", "piped", "none", "none", "wash", "丝带顺着 S 形滑过，连着两道小剪口"),
+ "hf_denim":     ("ward", "#3E5FAE #6C86C4", "denim", "topstitch", "none", "none", "panel", "牛仔口袋挨了三下，布纹一震，还是没破"),
+ "hf_velvet":    ("arcane", "#8E2E52 #C07090", "velvet", "piped", "none", "none", "yoke", "绒毛被抚顺，一颗软软的重物落下"),
+ "hf_needle":    ("blade", "#D9465A #F0B0B8", "none", "piped", "none", "none", "split", "针抢先扎进来，针尖冒一颗血珠"),
+ "hf_seam":      ("stitch", "#5BB5B0 #B8E6E1", "ladder", "invisible", "none", "none", "frame", "藏针缝：梯子针一拉，两片布合成一道看不见的缝"),
+ "hf_loom":      ("weave", "#8C7AE6 #C9B8F0", "basket", "piped", "none", "none", "stripes", "织机：梭子往返，两道纬线织进经线"),
+ "hf_lace":      ("ward", "#A8B8F0 #EEF3FF", "lacefield", "piped", "none", "none", "yoke", "蕾丝上的小孔一个个亮起来（守望的小灯）"),
+ "hf_bobbin":    ("rally", "#7FCB4A #D9F0B0", "none", "piped", "streak", "none", "wash", "梭芯一转，带着一道风闪到右边"),
+ "hf_seam_ripper": ("blade", "#5E9AA8 #BFE0E6", "none", "piped", "clipping", "none", "split", "拆线刀挑过一道缝，三针线头弹开"),
+ "hf_pincushion": ("ward", "#D9553F #7FB685", "tuft", "piped", "none", "none", "pool", "番茄针插弹起来，针一根根插回去"),
+ "hf_overlock":  ("stitch", "#5FB86A #CDE8C0", "looper", "overlock", "none", "none", "hem", "包缝压脚沿下缘走，Z 字针整整齐齐"),
+ "hf_buttonhole": ("ward", "#4E6FE0 #B4CCFF", "none", "piped", "none", "beam", "pool", "扣眼锁好边，从扣眼里透出一束视野光"),
+ "hf_dart":      ("blade", "#7088B8 #C7CFDF", "dartlines", "piped", "none", "none", "twin", "省道：两道剪口一起向尖端收拢（双杀）"),
+ "hf_selvage":   ("ward", "#9AA04A #D0D8A8", "selvedge", "selvedge", "none", "none", "yoke", "上缘布边从卷着压平，一寸不卷"),
+ "hf_weft":      ("weave", "#3F8F5A #9ED3A5", "weft", "piped", "none", "none", "stripes", "纬线在林子（经线）里来回穿"),
+ "hf_warp":      ("weave", "#3D9BE0 #A8D4F5", "warp", "piped", "none", "none", "stripes", "经线绷直，一根线像箭一样笔直射出"),
+ "hf_lining":    ("ward", "#B49CE8 #E6D9FF", "satin", "piped", "none", "none", "frame", "布角翻起，露出里面暖暖的衬里"),
+ "hf_snow_stitch": ("arcane", "#A9D8F0 #EEF3FF", "snow", "backstitch", "snow", "none", "yoke", "雪地上一条针脚往前走，雪花落定"),
+ "hf_hexknit":   ("arcane", "#2BB3B1 #E8C77A", "hex", "piped", "none", "none", "pool", "六边形织片一格格织出，海克斯火花沿边跑一圈"),
+ "hf_arena_cuff": ("rally", "#D04FB0 #F0B8E0", "chevron", "piped", "none", "none", "hem", "袖口一圈又一圈卷上去"),
+ "hf_dragon_thread": ("epic", "#E0693A #F4B860", "scales", "piped", "ember", "none", "wash", "三片龙鳞捻成一根亮线"),
+ "hf_baron_hem": ("epic", "#7B4FB5 #B794E0", "mantle", "piped", "voidmote", "none", "hem", "男爵紫滚边沿下摆滚过去"),
+ "hf_purse":     ("fortune", "#8C4E8A #D8B6D6", "drawstring", "piped", "none", "none", "pool", "钱袋鼓起来，抽绳一拉收口"),
+ "hf_bandage":   ("ward", "#8FCBB8 #E3F2EC", "gauze", "piped", "none", "none", "frame", "绷带一圈一圈斜着缠好"),
+ "hf_bubble":    ("ward", "#6FD0F0 #C9B8F0", "tulle", "piped", "bubble", "none", "hem", "气泡纱：三个空心泡慢慢浮上来，罩住"),
+ "hf_mender":    ("stitch", "#2E8C8C #E39A6B", "darn", "darn", "none", "none", "wash", "织补：先横后竖，一针一针把洞补回来"),
+ "hf_quickstitch": ("stitch", "#9DBA5A #E0ECC0", "none", "backstitch", "none", "none", "twin", "快针半圈就收工，茶杯冒一缕热气"),
+ "hf_long_thread": ("stitch", "#6FA3E0 #B4D0F5", "meander", "longloop", "none", "none", "wash", "一根长线从头陪到底，走满整段时长"),
+ "hf_friend_knot": ("bond", "#E05A78 #F4C0CC", "lattice", "backstitch", "none", "none", "frame", "同心结的菱格一格格编出，流苏一摆"),
+ "hf_dice":      ("fortune", "#3CB88A #E3F5EC", "pips", "piped", "none", "none", "panel", "骰子扣翻个身落下，两针缝牢"),
+ "hf_metronome": ("arcane", "#86BC3E #D6E4FF", "staff", "piped", "none", "none", "yoke", "节拍器的摆摆一个来回，四个音符依次落在线谱上"),
+ "hf_tarot_pin": ("arcane", "#4B3C8C #E8C77A", "tarot", "piped", "none", "none", "frame", "塔罗牌翻过来，大头针把它别在胸口"),
  # ---- gold
- "hf_couture":   ("weave", "#E8C77A #1E2A5A #F5F7FF", "brocade", "gilt", "none", "sweep", "高定：织锦 + 一道光"),
- "hf_brocade":   ("weave", "#B8463F #E8C77A #5E2A4F", "damask", "gilt", "none", "none", "织锦将军：大马士革纹"),
- "hf_embroider": ("fortune", "#E8C77A #FFE6A8 #8A6420", "satinstitch", "gilt", "sequin", "none", "金线刺绣：缎面绣"),
- "hf_cape":      ("rally", "#9B2C3B #E8C77A #4A1A2A", "capefold", "gilt", "none", "sweep", "披风展开"),
- "hf_runway":    ("rally", "#C9B8F0 #F5F7FF #7BA4F0", "none", "gilt", "glint", "spot", "T 台：追光一扫"),
- "hf_tapestry":  ("weave", "#8E5A2E #D8B07A #3E5FAE", "tapestry", "gilt", "none", "none", "挂毯：粗经纬"),
- "hf_scissor_dance": ("blade", "#C7CFDF #7BA4F0 #E8C77A", "none", "gilt", "clipping", "slit5", "剪刀舞：5 下连剪（五杀；Q 的节奏）"),
- "hf_quilt_wall": ("ward", "#6C86C4 #C96F5B #E8C77A", "quilt", "gilt", "none", "quilt-close", "百衲：菱形绗缝"),
- "hf_archweaver": ("arcane", "#5B4FD8 #9DB8FF #E6D9FF", "rune", "gilt", "mote", "none", "织法：符纹"),
- "hf_steel_needle": ("blade", "#AEB8C8 #5E6A80 #EEF3FF", "brushed", "gilt", "spark", "slit", "钢：拉丝纹"),
- "hf_lighthouse": ("ward", "#F2C94C #1E2A5A #FFE6A8", "none", "gilt", "none", "beam", "灯塔：光束扫过一次"),
- "hf_harvest":   ("fortune", "#D9A441 #8DB05A #F3DFA2", "wheat", "gilt", "seed", "none", "丰收：麦穗斜纹"),
- "hf_iron_thimble": ("ward", "#7D879C #C7CFDF #4A5468", "dimple", "gilt", "none", "quilt-close", "铁顶针：点阵 + 绗缝护边"),
- "hf_red_thread": ("bond", "#D9465A #F4A0A8 #7A1F33", "none", "gilt", "none", "none", "红线：从你这端牵出"),
- "hf_convoy":    ("bond", "#3E8E7E #E8C77A #B4CCFF", "pennant", "gilt", "none", "none", "车队：2–3 根线并行"),
- "hf_five_spools": ("bond", "#7BA4F0 #E8C77A #7FB685", "none", "gilt", "none", "none", "五线轴：5 根线汇成一个结"),
- "hf_dragon_robe": ("epic", "#D9653B #E8C77A #7A2E1F", "scales", "gilt", "ember", "none", "龙袍：金鳞"),
- "hf_baron_mantle": ("epic", "#6A3FA0 #B794E0 #2A1846", "mantle", "gilt", "voidmote", "none", "男爵斗篷：深紫褶"),
- "hf_vanguard":  ("rally", "#4C7ED9 #E8C77A #1E2A5A", "chevron", "gilt", "spark", "none", "先锋臂章 V 纹"),
- "hf_all_rounder": ("rally", "#7BA4F0 #7FB685 #E8C77A", "segments5", "gilt", "none", "sweep", "五条分路色段"),
- "hf_one_trick": ("blade", "#E86A6A #F5F7FF #7A1F33", "none", "gilt", "none", "slit", "一招鲜：一剪定"),
- "hf_hundred_faces": ("arcane", "#C9B8F0 #7BA4F0 #F4C9A0", "mosaic", "gilt", "none", "none", "百面：拼布马赛克依次翻亮"),
- "hf_sharpshooter": ("blade", "#E8C77A #B85C38 #F5F7FF", "none", "gilt", "streak", "slitH", "神射：水平一道"),
- "hf_magister":  ("arcane", "#3E4FB0 #9DB8FF #E8C77A", "rune", "gilt", "star", "none", "法袍：符纹 + 星点"),
- "hf_hidden_sleeve": ("blade", "#2A2F4A #6C5A9E #C7CFDF", "velvet", "gilt", "none", "slit", "暗袖：剪口从暗处出"),
- "hf_war_kilt":  ("rally", "#7A3B2E #C79A3A #2E4A3A", "tartan", "gilt", "none", "none", "战裙格纹"),
- "hf_plate_lining": ("ward", "#8C96A8 #D0D6E2 #4A5468", "plate", "gilt", "none", "quilt-close", "板甲：铆点格"),
- "hf_heartguard": ("ward", "#E07A8A #F5F7FF #7BA4F0", "none", "gilt", "none", "ripple", "护心镜：一圈涟漪从缎带一侧外扩一次"),
- "hf_bookmaker": ("fortune", "#3E8E7E #E8C77A #0F3B33", "ledger", "gilt", "none", "none", "开盘：账本横线"),
- "hf_iou":       ("fortune", "#E8D9B5 #9AA6CC #8A6420", "paper", "gilt", "none", "none", "欠条纸纹（不画别针：别针 + 欠条布标 = 欠款）"),
- "hf_dueling_glove": ("rally", "#9B2C3B #C7CFDF #E8C77A", "none", "gilt", "spark", "sweep", "决斗手套"),
- "hf_night_owl": ("arcane", "#1E2A5A #C9B8F0 #FFE6A8", "stars", "gilt", "star", "applique-moon", "夜猫：星点连线，最后一针把一弯贴布月缝上（布片 α ≤ .25 + --lavender 0.75px 锁边，不填亮黄）"),
- "hf_streak_ribbon": ("rally", "#7BA4F0 #E8C77A #B4CCFF", "wave", "gilt", "none", "sweep", "连胜：缎带波纹"),
- "hf_spark":     ("rally", "#F2994A #FFE6A8 #D9465A", "none", "gilt", "spark", "none", "火花：末端一簇"),
- "hf_secret_keeper": ("arcane", "#2A2F4A #7D879C #C9B8F0", "veil", "gilt", "none", "none", "守秘：一层纱揭开"),
- "hf_collector": ("arcane", "#8A6420 #E8C77A #C7CFDF", "specimen", "gilt", "none", "none", "收藏柜格"),
+ "hf_couture":   ("weave", "#16705A #E8C77A #F5F7FF", "brocade", "gilt", "none", "none", "wash", "人台披上金线绶带，针把高定标签缝上"),
+ "hf_brocade":   ("weave", "#9B2C4F #E8C77A #5E2A4F", "damask", "gilt", "none", "none", "stripes", "五根彩线织到一起，大马士革纹浮出来"),
+ "hf_embroider": ("fortune", "#1F7A72 #E8C77A #8A6420", "satinstitch", "gilt", "none", "none", "pool", "金线一瓣瓣绣出小花"),
+ "hf_cape":      ("rally", "#7A3AA0 #E8C77A #2A1A4A", "capefold", "gilt", "none", "none", "split", "披风从左扬起再落定，一粒灰被吹走"),
+ "hf_runway":    ("rally", "#D0508E #F5F7FF #7BA4F0", "none", "gilt", "none", "spot", "yoke", "T 台中线，追光一步一步往前走"),
+ "hf_tapestry":  ("weave", "#8E5A2E #D8B07A #3E5FAE", "tapestry", "gilt", "none", "none", "frame", "挂毯从横杆上放下来，新绣上一格画"),
+ "hf_scissor_dance": ("blade", "#E0508A #C7CFDF #E8C77A", "none", "gilt", "none", "none", "bias", "剪刀转一整圈，沿圈留下五道剪口，然后安静"),
+ "hf_quilt_wall": ("ward", "#6C86C4 #C96F5B #E8C77A", "quilt", "gilt", "none", "none", "stripes", "百衲墙：布块一块块从下往上砌起来"),
+ "hf_archweaver": ("arcane", "#5B4FD8 #9DB8FF #E6D9FF", "rune", "gilt", "none", "none", "wash", "魔法线和真线拧成一股麻花"),
+ "hf_steel_needle": ("blade", "#7AB0D0 #5E6A80 #EEF3FF", "brushed", "gilt", "none", "none", "bias", "钢针一扎，针尖开出一朵暴击花"),
+ "hf_lighthouse": ("ward", "#F2C94C #1E2A5A #FFE6A8", "none", "gilt", "none", "beam", "corner", "灯塔点灯，一束光扫过海面一次"),
+ "hf_harvest":   ("fortune", "#C9A441 #8DB05A #F3DFA2", "wheat", "gilt", "none", "none", "hem", "十根麦穗整整齐齐一根根长出来"),
+ "hf_iron_thimble": ("ward", "#4A8C8C #C7CFDF #2F5A60", "dimple", "gilt", "none", "none", "hem", "铁顶针重重落下，下缘震出一道波"),
+ "hf_red_thread": ("bond", "#C8404F #F4A0A8 #7A1F33", "none", "gilt", "none", "none", "wash", "红线从你的名字这端牵出，在缎带那头结住"),
+ "hf_convoy":    ("bond", "#C8B03A #E8C77A #B4CCFF", "pennant", "gilt", "none", "none", "band", "一串小旗沿绳一面面滑进来，飘一下"),
+ "hf_five_spools": ("bond", "#7BA4F0 #E8C77A #7FB685 #E39A6B #C9B8F0", "none", "gilt", "none", "none", "stripes", "五个线轴依次立起来，五根线汇成一股"),
+ "hf_dragon_robe": ("epic", "#D9653B #E8C77A #7A2E1F", "scales", "gilt", "ember", "none", "hem", "一条龙身沿下摆游过，金鳞随之亮起"),
+ "hf_baron_mantle": ("epic", "#6A3FA0 #B794E0 #2A1846", "mantle", "gilt", "voidmote", "none", "yoke", "男爵斗篷从上缘垂下来，扣上领扣"),
+ "hf_vanguard":  ("rally", "#5FA82E #E8C77A #2E5A2A", "chevron", "gilt", "none", "none", "split", "臂章套上来，V 纹一针缝好"),
+ "hf_all_rounder": ("rally", "#7BA4F0 #7FB685 #E8C77A #E39A6B #C9B8F0", "segments5", "gilt", "none", "none", "hem", "五个分路色段沿边依次接上"),
+ "hf_one_trick": ("blade", "#C84AA8 #F5F7FF #7A1F5A", "none", "gilt", "none", "none", "pool", "封口的小布包沿缝拆开，露出一颗星"),
+ "hf_hundred_faces": ("arcane", "#B9A0F0 #7BA4F0 #F4C9A0", "mosaic", "gilt", "none", "none", "stripes", "一格格小布偶脸依次翻过来"),
+ "hf_sharpshooter": ("blade", "#8A9A2A #E8C77A #F5F7FF", "none", "gilt", "none", "none", "bias", "一支系缎带的箭笔直射进靶心"),
+ "hf_magister":  ("arcane", "#7A50E0 #9DB8FF #E8C77A", "rune", "gilt", "star", "none", "band", "软尺绕法袍量一圈，符文亮起"),
+ "hf_hidden_sleeve": ("blade", "#8A4AA0 #7A6AB0 #C7CFDF", "velvet", "gilt", "none", "none", "panel", "袖口里滑出一截剪刀尖"),
+ "hf_war_kilt":  ("rally", "#2E5A42 #C0643A #C79A3A", "tartan", "gilt", "none", "none", "stripes", "战裙的褶子像旗一样一片片扬开"),
+ "hf_plate_lining": ("ward", "#8C96A8 #A03040 #4A5468", "plate", "gilt", "none", "none", "hem", "板甲片一片片叠下来，里面缝着红衬"),
+ "hf_heartguard": ("ward", "#E07A8A #F5F7FF #7BA4F0", "none", "gilt", "none", "ripple", "pool", "心形护镜一针缝好，从缎带一侧外扩一圈"),
+ "hf_bookmaker": ("fortune", "#2E9E6A #E8C77A #0F3B33", "ledger", "gilt", "none", "none", "frame", "账本横线一行行划好，笔尖在最后一行点一下"),
+ "hf_iou":       ("fortune", "#D8C49A #9AA6CC #8A6420", "paper", "gilt", "none", "none", "yoke", "欠条展开，一根线织过去，又缝了回来"),
+ "hf_dueling_glove": ("rally", "#A02848 #C7CFDF #E8C77A", "none", "gilt", "none", "none", "panel", "手套被丢到布上，转半圈落定"),
+ "hf_night_owl": ("arcane", "#3560D8 #C9B8F0 #FFE6A8", "stars", "gilt", "star", "applique-moon", "corner", "星点连成线，最后一针把贴布月缝上"),
+ "hf_streak_ribbon": ("rally", "#D04A7A #E8C77A #B4CCFF", "wave", "gilt", "none", "none", "band", "五条小缎带一条条挂上去"),
+ "hf_spark":     ("rally", "#F2785A #FFE6A8 #D9465A", "none", "gilt", "spark", "none", "frame", "五朵火花一朵朵绽在布上"),
+ "hf_secret_keeper": ("arcane", "#3A9AB8 #7D879C #C9B8F0", "veil", "gilt", "none", "none", "pool", "一层纱揭开，衬里缝着的小秘密露出来"),
+ "hf_collector": ("arcane", "#8A6420 #E8C77A #C7CFDF", "specimen", "gilt", "none", "none", "stripes", "收藏柜的格子一格格填满"),
  # ---- prism
- "hf_spindle":   ("arcane", "#4B3C8C #C9B8F0 #E8C77A #EEF3FF", "spiral", "film", "star", "none", "命运纺锤：螺旋线"),
- "hf_fleece":    ("fortune", "#E8C77A #FFE6A8 #F5F7FF #C79A3A", "fleece", "film", "sequin", "sweep", "金羊毛：卷毛纹"),
- "hf_crowned":   ("hallowed", "#E8C77A #7BA4F0 #C9B8F0 #EEF3FF", "lacefield", "film", "mote", "ring", "加冕：上缘冠齿"),
- "hf_seamstress": ("hallowed", "#7BA4F0 #C9B8F0 #EEF3FF #F4A9C8", "lacefield", "film", "mote", "ring", "首席裁缝：格温整套"),
- "hf_prism_thread": ("stitch", "#7BA4F0 #C9B8F0 #EEF3FF #E8C77A", "none", "film", "mote", "sweep", "棱彩丝线：针拖着色带线绕一圈"),
- "hf_hexweave":  ("weave", "#2BB3B1 #7BA4F0 #E8C77A #C9B8F0", "hex", "film", "none", "sweep", "六边形织物"),
- "hf_midnight":  ("blade", "#070B1C #3E5FAE #C9B8F0 #EEF3FF", "stars", "film", "star", "slit", "午夜剪影：夜里一剪，剪口透出月白"),
- "hf_mind_reader": ("arcane", "#5B4FD8 #F4A9C8 #EEF3FF #2BB3B1", "rune", "film", "none", "ripple", "读心：涟漪"),
- "hf_twin_souls": ("bond", "#7BA4F0 #F4A0A8 #EEF3FF #C9B8F0", "none", "film", "mote", "none", "双生：两线相缠"),
- "hf_round_table": ("bond", "#E8C77A #7BA4F0 #7FB685 #C9B8F0 #E39A6B", "none", "film", "none", "none", "圆桌：五线成环"),
- "hf_thousand_threads": ("bond", "#B4CCFF #C9B8F0 #E8C77A #EEF3FF", "weft", "film", "thread", "none", "千丝：多线汇聚"),
- "hf_grandmaster": ("rally", "#E8C77A #3E5FAE #EEF3FF #8A6420", "laurel", "film", "glint", "sweep", "宗师：月桂纹"),
- "hf_pantheon":  ("arcane", "#E8C77A #EEF3FF #9DB8FF #C9B8F0", "columns", "film", "mote", "rays", "万神殿：柱纹 + 光束"),
- "hf_dragon_cloak": ("epic", "#E0693A #2BB3B1 #7FB685 #9DB8FF", "scales", "film", "ember", "sweep", "龙魂：四元素色"),
- "hf_baron_crown": ("epic", "#7B4FB5 #E8C77A #B794E0 #2A1846", "mantle", "film", "voidmote", "sweep", "男爵之冠"),
- "hf_tower_tailor": ("rally", "#4C7ED9 #E8C77A #C7CFDF #EEF3FF", "crenel", "film", "spark", "none", "千塔：塔垛上缘"),
- "hf_eternal":   ("arcane", "#9DB8FF #EEF3FF #E8C77A #C9B8F0", "spiral", "film", "mote", "sweep", "永恒：∞ 线"),
- "hf_quartet":   ("arcane", "#7BA4F0 #E8C77A #C9B8F0 #7FB685", "staff", "film", "none", "beats", "四重奏：4 拍四色"),
- "hf_vestments": ("ward", "#F5F7FF #E8C77A #9DB8FF #C9B8F0", "satin", "film", "mote", "quilt-close", "圣衣：绗缝护边"),
- "hf_unbroken":  ("stitch", "#7BA4F0 #EEF3FF #C9B8F0 #E8C77A", "none", "film", "none", "sweep", "不断之线：一线两圈不断"),
- "hf_sharkskin": ("weave", "#5E7A96 #B8D4E8 #2BB3B1 #EEF3FF", "sharkskin", "film", "none", "sweep", "鲨鱼皮：双色织"),
- "hf_little_seamstress": ("hallowed", "#7BA4F0 #EEF3FF #C9B8F0 #22377A", "lacefield", "film", "mote", "ring", "小裁缝：蝴蝶结 + 雾"),
+ "hf_spindle":   ("arcane", "#9C2F45 #C9B8F0 #E8C77A #EEF3FF", "spiral", "film", "star", "none", "pool", "命运纺锤转起来，线一圈圈纺出"),
+ "hf_fleece":    ("fortune", "#E8C77A #FFE6A8 #F5F7FF #C79A3A", "fleece", "film", "none", "sweep", "wash", "金羊毛的卷一圈圈长出，剪下一绺"),
+ "hf_crowned":   ("hallowed", "#B0476A #E8C77A #7BA4F0 #C9B8F0", "lacefield", "film", "none", "ring", "yoke", "金包扣一颗颗缀成冠"),
+ "hf_seamstress": ("hallowed", "#7BA4F0 #3FC4D8 #C9B8F0 #EEF3FF #F4A9C8", "lacefield", "film", "none", "ring", "frame", "格温的剪刀合拢一次，针绕横幅缝一圈"),
+ "hf_prism_thread": ("stitch", "#D97ACF #3FB0C8 #C9B8F0 #E8C77A", "none", "film", "none", "sweep", "wash", "针拖着一根拧成股的棱彩丝线绕一圈"),
+ "hf_hexweave":  ("weave", "#2B9FB8 #7BA4F0 #E8C77A #C9B8F0", "hex", "film", "none", "sweep", "stripes", "六边形一格格从中心往外织开"),
+ "hf_midnight":  ("blade", "#070B1C #2E4A9E #C9B8F0 #EEF3FF", "stars", "film", "none", "none", "frame", "时针走到十二点，一道剪影穿过圣雾"),
+ "hf_mind_reader": ("arcane", "#8A4FD8 #F4A9C8 #EEF3FF #2BB3B1", "rune", "film", "none", "ripple", "hem", "薄纱上三圈涟漪一圈圈荡开"),
+ "hf_twin_souls": ("bond", "#5AC0D0 #E07AA0 #EEF3FF #C9B8F0", "none", "film", "none", "none", "twin", "两根线绕着彼此转，合成一颗心"),
+ "hf_round_table": ("bond", "#E8C77A #7BA4F0 #7FB685 #C9B8F0 #E39A6B", "none", "film", "none", "none", "frame", "五根线从五个方向来，围成一张圆桌"),
+ "hf_thousand_threads": ("bond", "#3FB0A0 #C9B8F0 #D97ACF #EEF3FF", "weft", "film", "none", "none", "wash", "九根线从左边一齐汇向一点"),
+ "hf_grandmaster": ("rally", "#E8C77A #3E5FAE #EEF3FF #8A6420", "laurel", "film", "none", "sweep", "yoke", "月桂叶从两边一片片向上长，合成环"),
+ "hf_pantheon":  ("arcane", "#D8B860 #EEF3FF #9DB8FF #C9B8F0", "columns", "film", "none", "rays", "stripes", "神殿的柱子一根根立起来，山花盖上"),
+ "hf_dragon_cloak": ("epic", "#C8603A #2BB3B1 #7FB685 #9DB8FF", "scales", "film", "ember", "sweep", "hem", "四元素的鳞片一起呼吸一次"),
+ "hf_baron_crown": ("epic", "#7B4FB5 #E8C77A #B794E0 #2A1846", "mantle", "film", "voidmote", "sweep", "yoke", "紫冠的尖一根根升起"),
+ "hf_tower_tailor": ("rally", "#5A9AB8 #E8C77A #8A7FD0 #EEF3FF", "crenel", "film", "none", "none", "panel", "一排塔楼从左画到右，每座记上一针"),
+ "hf_eternal":   ("arcane", "#B57BE0 #9DB8FF #EEF3FF #E8C77A", "spiral", "film", "none", "sweep", "pool", "∞ 线一笔画完，针跟着走，不断"),
+ "hf_quartet":   ("arcane", "#7FB685 #E8C77A #C9B8F0 #7BA4F0", "staff", "film", "none", "none", "band", "四个音符同时落在线谱上（一个和弦）"),
+ "hf_vestments": ("ward", "#F5F7FF #E8C77A #9DB8FF #C9B8F0", "satin", "film", "none", "none", "frame", "圣雾垂成衣褶，绗缝护边合拢"),
+ "hf_unbroken":  ("stitch", "#3FA85A #7BA4F0 #EEF3FF #C9B8F0", "none", "film", "none", "sweep", "wash", "一根线绕两圈，从头到尾不断"),
+ "hf_sharkskin": ("weave", "#4E7088 #A8C4D8 #2B9F9F #EEF3FF", "sharkskin", "film", "none", "none", "hem", "水线一点点退下去，鲨鱼皮露出来"),
+ "hf_little_seamstress": ("hallowed", "#9CCB6B #7BA4F0 #EEF3FF #C9B8F0 #22377A", "lacefield", "film", "none", "ring", "pool", "小剪刀剪一下，一颗勇气小星亮起"),
 }
-
-# ---- U6 overrides (gate U0 r3.2 review §3; see module docstring) ----
-U6 = {
- # §3.1 one exclusive dye per clustered prism title (placed where it becomes a visible band of the gradient)
- "hf_crowned":   dict(palette="#B0476A #E8C77A #7BA4F0 #C9B8F0"),                  # crown velvet (raspberry)
- "hf_seamstress": dict(palette="#7BA4F0 #3FC4D8 #C9B8F0 #EEF3FF #F4A9C8"),          # Gwen's own shears cyan
- "hf_prism_thread": dict(palette="#D97ACF #7BA4F0 #C9B8F0 #E8C77A"),               # orchid thread
- "hf_unbroken":  dict(palette="#4FC1A6 #7BA4F0 #EEF3FF #C9B8F0"),                   # jade: the thread that never breaks
- "hf_little_seamstress": dict(palette="#9CCB6B #7BA4F0 #EEF3FF #C9B8F0 #22377A"),   # a new sprout
- "hf_eternal":   dict(palette="#B57BE0 #9DB8FF #EEF3FF #E8C77A"),                   # amethyst
- # §3.2 every title keeps one non-colour signature (grey-scale distinguishable)
- "hf_seam":      dict(tex="ladder"),          # invisible seam = ladder stitch rungs
- "hf_overlock":  dict(tex="looper"),          # overlock looper loops
- "hf_long_thread": dict(tex="meander"),       # one long meandering thread
- "hf_friend_knot": dict(tex="lattice"),       # 同心结 lattice
- "hf_red_thread": dict(part="thread"),
- "hf_five_spools": dict(part="thread"),
- "hf_round_table": dict(part="mote"),
-}
-for _k, _o in U6.items():
-    _f = list(T[_k])
-    if "palette" in _o: _f[1] = _o["palette"]
-    if "tex" in _o: _f[2] = _o["tex"]
-    if "part" in _o: _f[4] = _o["part"]
-    T[_k] = tuple(_f)
 
 # per-stop alpha = tier alpha x (1 - .5 x relative luminance): light stops (mist, silver, white) would otherwise
 # grey-wash the navy into a dirty haze (SKILL 9.3 "脏色"); dark / saturated stops keep their full tier alpha.
@@ -234,11 +215,18 @@ def hue_diff(a, b): d = abs(a-b) % 360; return min(d, 360-d)
 GOLD_H = oklch(C['gold'])[2]
 COPPER = "#B87A4B"                                       # Tester T4: silver-tier gold titles take copper
 NEUTRAL_C = .045
-TIER_L = dict(silver=(.33, .085), gold=(.355, .10), prism=(.375, .11))    # (lightness band, chroma cap) of the deep tints
+TIER_L = dict(silver=(.345, .10), gold=(.365, .115), prism=(.385, .125))    # (lightness band, chroma cap) of the deep tints
 
-def deep_stops(pal, tier):
+# U6 r2 体系问题 (e)：--gold 一族（金 / 金高光 / 金暗）是档位和线迹的颜色（金边、金线绣章），不进底布 ——
+# 以前黄金 / 棱彩档几乎每个色板都带 --gold，压暗后全变成右侧琥珀色。只有"本身就是金"的称号把金染进布里。
+GOLD_ACCENT = {"#E8C77A", "#FFE6A8", "#8A6420"}
+GOLD_CLOTH = {"hf_embroider", "hf_harvest", "hf_fleece", "hf_dragon_robe", "hf_lighthouse", "hf_grandmaster"}
+
+
+def deep_stops(pal, tier, tid=None):
     Lb, Cmax = TIER_L[tier]; base = []
     for c in pal:
+        if c.upper() in GOLD_ACCENT and tid not in GOLD_CLOTH and any(x.upper() not in GOLD_ACCENT and oklch(x)[1] >= NEUTRAL_C for x in pal): continue
         L, Cc, H = oklch(c)
         if Cc < NEUTRAL_C: continue
         if 72 < H < 118 and L > Lb: H = max(66, H-24)    # yellow / gold dyes in shadow shift to bronze, never olive (painter's rule)
@@ -297,20 +285,58 @@ def knot_colour(pal):
 def seed(tid):
     return int(hashlib.md5(tid.encode()).hexdigest()[:8], 16)
 
+LAYOUTS = ("wash", "hem", "yoke", "pool", "split", "panel", "stripes", "frame", "band", "corner", "bias", "twin")
+
+
+def layout_css(layout, stops, ang):
+    """U6 r2：底布版式（体系问题 e / 静态可分）。全部是不透明深染（OKLCH 预采样，见 deep_stops）按版式铺在布上，
+    名字区仍由 tfx.js 的名字遮罩压到 45% + scrim；所以名字区的对比度验算（最浅一档）与版式无关。"""
+    A, M, B = stops[0], stops[len(stops) // 2], stops[-1]
+    a = lambda c, x: c + f"{round(x * 255):02X}"                     # 8 位 hex：同色相的半透明（不经过灰）
+    wash = lambda x: f"linear-gradient({ang}deg, " + ", ".join(f"{a(c, x)} {round(i / (len(stops) - 1) * 100, 1)}%" for i, c in enumerate(stops)) + ")"
+    if layout == "wash":
+        return f"linear-gradient({ang}deg, " + ", ".join(f"{c} {round(i / (len(stops) - 1) * 100, 1)}%" for i, c in enumerate(stops)) + ")"
+    if layout == "hem":
+        return f"linear-gradient(0deg, {B} 0%, {M} 30%, {a(A, 0)} 74%), {wash(.32)}"
+    if layout == "yoke":
+        return f"linear-gradient(180deg, {B} 0%, {M} 30%, {a(A, 0)} 74%), {wash(.32)}"
+    if layout == "pool":
+        return f"radial-gradient(ellipse 58% 135% at 100% 60%, {B} 0%, {M} 42%, {a(A, 0)} 100%), {wash(.28)}"
+    if layout == "split":
+        return f"linear-gradient(112deg, {a(A, 0)} 0% 52%, {A} 56%, {M} 76%, {B} 100%), {wash(.22)}"
+    if layout == "panel":
+        return f"linear-gradient(90deg, {a(A, 0)} 0% 60%, {A} 66%, {B} 100%), {wash(.3)}"
+    if layout == "stripes":
+        return f"repeating-linear-gradient(90deg, {A} 0 12px, {a(A, .25)} 12px 18px, {B} 18px 26px, {a(B, .25)} 26px 34px), {wash(.2)}"
+    if layout == "frame":      # 包边：四周一圈 7px 不透明的滚边布（不是内发光：边是实的，向内没有渐隐）
+        return (f"linear-gradient({A}, {A}) 0 0 / 100% 7px no-repeat, linear-gradient({B}, {B}) 0 100% / 100% 7px no-repeat, "
+                f"linear-gradient({M}, {M}) 0 0 / 7px 100% no-repeat, linear-gradient({M}, {M}) 100% 0 / 7px 100% no-repeat, {wash(.42)}")
+    if layout == "band":
+        return f"linear-gradient(180deg, {a(A, 0)} 0% 24%, {A} 40%, {B} 60%, {a(B, 0)} 76% 100%), {wash(.24)}"
+    if layout == "corner":
+        return f"radial-gradient(ellipse 52% 150% at 100% 0%, {B} 0%, {M} 40%, {a(A, 0)} 100%), {wash(.26)}"
+    if layout == "bias":
+        return f"linear-gradient(118deg, {a(A, 0)} 0% 46%, {A} 54%, {B} 66%, {a(B, 0)} 74% 100%), {wash(.24)}"
+    if layout == "twin":
+        return f"linear-gradient(90deg, {a(A, 0)} 0% 50%, {A} 53% 72%, {a(A, .18)} 74% 77%, {B} 79% 100%), {wash(.2)}"
+    raise ValueError(layout)
+
+
 def build(repo):
     sys.path.insert(0, repo)
     from seamstress import fame_catalog as F
     tier_of = {F.SIL: "silver", F.GLD: "gold", F.PRM: "prism"}
     out = []
     for tid, zh, en, rar, req in F.TITLES:
-        fam, pal, tex, edge, part, light, note = T[tid]
+        fam, pal, tex, edge, part, light, layout, note = T[tid]
         tier = tier_of[rar]; tp = TIERS[tier]; pal = pal.split()
         ang = 100 + seed(tid) % 50                        # 100-149deg: always leaning the same way (left-top -> right-bottom)
-        stops = deep_stops(pal, tier); lc = line_colour(pal, tier)
+        stops = deep_stops(pal, tier, tid)[::-1]; lc = line_colour(pal, tier)
         if edge == 'baste': L_, C_, H_ = oklch(lc); lc = from_oklch(min(L_, .56), C_, H_)   # T3: basting in the theme's DEEP tone, never a pale dash
-        css = f"linear-gradient({ang}deg, " + ", ".join(f"{c} {round(i/(len(stops)-1)*100, 1)}%" for i, c in enumerate(stops)) + ")"
+        # U6 r2：色板第一个 = 称号的主染料，铺在看得见的右侧（以前在名字区下面，被 45% 遮罩压掉，右侧只剩最后一个色 —— 棱彩档全是淡紫）
+        css = layout_css(layout, stops, ang)
         pcount = (2 if tier == 'silver' else 3) if part == 'clipping' else tp['particles']
-        e = dict(id=tid, zh=zh, en=en, tier=tier, family=fam,
+        e = dict(id=tid, zh=zh, en=en, tier=tier, family=fam, layout=layout,
                  palette=pal, gradient=dict(type="linear", angle=ang, space="oklch, pre-sampled to sRGB (3 extra stops per segment)",
                     tier_band=dict(L=TIER_L[tier][0], C_max=TIER_L[tier][1]), excluded=[c for c in pal if oklch(c)[1] < NEUTRAL_C],
                     stops=stops, css=css,
@@ -363,13 +389,13 @@ def validate(rows):
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 OUT_JS = os.path.join(ROOT, "seamstress", "ui", "tfx_map.js")
-FIELDS = ("family", "tier", "palette", "grad", "tex", "tex_op", "edge", "line", "part", "part_n", "seed", "light", "knot")
+FIELDS = ("family", "tier", "palette", "grad", "tex", "tex_op", "edge", "line", "part", "part_n", "seed", "light", "knot", "layout")
 
 
 def compact(r):
     return [r["family"], r["tier"], r["palette"], r["gradient"]["css"], r["texture"]["kind"], r["texture"]["opacity"],
             r["edge"]["kind"], r["edge"]["color"], r["particles"]["kind"], r["particles"]["count"], r["particles"]["seed"],
-            r["light"]["kind"], r["knot"]]
+            r["light"]["kind"], r["knot"], r["layout"]]
 
 
 def render_js(rows):
@@ -389,11 +415,13 @@ def check(rows, rep):
     for k in ("dup_signature", "dup_primary_tex", "contrast_fail", "grey_stop", "silver_gold_edge"):
         if rep.get(k): errs.append(f"{k}: {rep[k]}")
     for tid in ("hf_crowned", "hf_seamstress", "hf_prism_thread", "hf_unbroken", "hf_little_seamstress", "hf_eternal"):
-        excl = [c for c in U6[tid]["palette"].split() if sum(c in r["palette"] for r in rows) == 1]
+        excl = [c for c in T[tid][1].split() if sum(c in r["palette"] for r in rows) == 1]
         if not excl: errs.append(f"{tid}: no exclusive dye")
     for r in rows:
-        if r["texture"]["kind"] == "none" and r["particles"]["kind"] == "none" and r["light"]["kind"] == "none":
-            errs.append(f"{r['id']}: colour-only signature")
+        if r["layout"] not in LAYOUTS: errs.append(f"{r['id']}: layout {r['layout']}")
+    lay = {}
+    for r in rows: lay[r["layout"]] = lay.get(r["layout"], 0) + 1
+    if max(lay.values()) > 20: errs.append(f"layout too clustered: {lay}")
     return errs
 
 

@@ -252,6 +252,71 @@ def test_every_title_mounts_a_banner(env):
     P.close()
 
 
+LF_PLAY = """(trig) => { const r = document.querySelector('#pt .pt-mem.me'); TFX.play(r, trig);
+    return Math.max(0, ...r.getAnimations({subtree: true}).filter(a => /^tfx-/.test(a.animationName || '')).map(a => a.effect.getComputedTiming().endTime)); }"""
+
+
+@pytest.mark.parametrize("motion,trig", [("full", "first"), ("full", "equip"), ("lite", "first")])
+def test_last_frame_equals_static_all_titles(env, motion, trig):
+    """gate U6 阻断 1：走真实的 TFX.play()，104 个称号的最后一帧（所有动画都到终点、.tfx-play 还在）= 静态标志样式，
+    播完去掉 .tfx-play 之后也 = 静态（逐像素，容差 2/255：只允许渐变抖动）。lite 只动透明度，底布不被遮住。"""
+    from PIL import Image, ImageChops
+    import io
+    P = open_page(env, motion=motion)
+    P.js("() => { const s = document.createElement('style'); s.textContent = '#pt .pt-mem.me .pt-av{visibility:hidden!important;transition:none!important;animation:none!important}'; document.head.append(s); }")  # 头像有自己的在线动效，不属于横幅
+    settle(P)
+
+    def shot():
+        b = P.js("() => { const r = document.querySelector('#pt .pt-mem.me').getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }")
+        return Image.open(io.BytesIO(P.p.screenshot(clip=dict(x=b[0] - 6, y=b[1] - 6, width=b[2] + 12, height=b[3] + 12)))).convert("RGB")
+
+    def dmax(a, b):
+        return max(hi for lo, hi in ImageChops.difference(a, b).getextrema())
+    bad = []
+    for tid in FC.IDS:
+        P.js("(id) => TFX.mount(document.querySelector('#pt .pt-mem.me'), id, {})", tid)
+        P.adv(20, 20)
+        st = shot()
+        end = P.js(LF_PLAY, trig)
+        t = int(-(-end // 10) * 10)                     # 到终点（≤ end + 9ms；play() 在 end + 20ms 才去掉 .tfx-play）
+        P.adv(t, t)
+        playing = P.js("() => document.querySelector('#pt .pt-mem.me').classList.contains('tfx-play')")
+        last = shot()
+        P.adv(60, 30)
+        after = shot()
+        if not playing or dmax(last, st) > 2 or dmax(after, st) > 2:
+            bad.append((tid, playing, dmax(last, st), dmax(after, st)))
+    assert not bad, bad
+    assert P.js(TFX_ANIMS) == 0
+    P.close()
+
+
+FLASH = ["tfx-mv", "tfx-mv-r", "tfx-dr", "tfx-p", "tfx-trace", "tfx-steps", "tfx-glow", "tfx-cone", "tfx-cone-r", "tfx-sweep", "tfx-sweep-r", "tfx-ripple", "tfx-needle-op"]
+
+
+def test_banner_flashes_at_most_three_per_second(env):
+    """SKILL §472 / gate U6：104 个称号（首次出现 + 装备）里"出现又消失"的演员按起播时刻聚类（100ms 内算一次闪），任意 1 秒内 ≤ 3 次。
+    （画出来就留下的线 / 弹出来就留下的绣章不算闪。）"""
+    P = open_page(env, motion="full")
+    settle(P)
+    over = []
+    for trig in ("first", "equip"):
+        for tid in FC.IDS:
+            ds = sorted(set(P.js("""([id, trig, T]) => { const r = document.querySelector('#pt .pt-mem.me'); TFX.mount(r, id, {}); TFX.play(r, trig);
+                return r.getAnimations({subtree: true}).filter(a => T.includes(a.animationName)).map(a => Math.round(a.effect.getComputedTiming().delay || 0)); }""",
+                                 [tid, trig, FLASH])))
+            fl = []
+            for d in ds:
+                if not fl or d - fl[-1] > 100:
+                    fl.append(d)
+            n = max((sum(1 for y in fl if x <= y < x + 1000) for x in fl), default=0)
+            if n > 3:
+                over.append((tid, trig, fl))
+    assert not over, over
+    P.js("() => TFX.stop(document.querySelector('#pt .pt-mem.me'))")
+    P.close()
+
+
 def test_equip_plays_from_ribbon_with_mist_ring(env):
     box = {}
 

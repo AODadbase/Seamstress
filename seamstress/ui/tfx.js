@@ -175,20 +175,288 @@ function particle(kind, c, x, y, r) {
 }
 const DRIFT = {snow: [0, 1], ember: [0, -1], voidmote: [0, -1], mote: [0, -1], bubble: [0, -1], lint: [1, 0], spark: [1, -.6], streak: [1, 0], clipping: [0, 1], thread: [.4, 1]};
 
-// 量名字区：整个名字组（头像 + 名字 + "你" / 离线布标 + 角色行）的文字右沿 + 12px（T12：按整组 bbox，含布标）；夹在 30%–60%
+// ---------------------------------------------------------------- 绣章（U6 r2：George 的原话"每个称号一个专属横幅特效"）
+// 每个称号一枚：静态 = 一枚贴布绣 / 线迹小图（布片 α ≤ .28 + 线色 0.9px 锁边，不画实心亮色剪贴画），放在名字区和缎带之间的空列；
+// 有的再在下摆 / 上缘 / 右侧布面上画一段（绝对坐标）。动作按称号的意思设计（顶针按点阵、线轴绕线、补丁落下锁边……），
+// 全部是一次性的；每个动作的最后一帧 = 静态（关键帧终点都是恒等变换 / 不透明 / 画满）。
+// 动作词（CSS 见下面 .v-*）：draw 画线 · fade 显现 · pop 轻弹 · drop 落下 · rise 浮起 · sl / sr 从左 / 右滑入 · sd 斜着扎入 · spin 转入 ·
+// swing 摆一个来回 · press 按下去 · tilt 歪着落定 · gy / gyt 从下 / 上长出 · gx 从左展开 · flip 翻面 · shake 震一下 · breathe 呼吸一次 ·
+// billow 鼓起 · rot 绕支点转（支点 = 组的几何中心，用透明圆 K.pv 把中心放到支点上）。演员（.a，静态不可见）：mv 走一段、dr 漂走。
+// 一形一义：不画四孔 / 两孔纽扣（纽扣一律无孔包扣）、不画别针（大头针可以）、不画蝴蝶结、不画十字 X、不画粉色线结、不画 --gwen 平针虚线、不画雾环。
+const f2 = n => (Math.round(n * 1000) / 1000).toString();
+function kit(G, t, T, rnd) {
+  const p = t.palette, LC = t.line;
+  const K = {G, w: G.W, h: G.H, LC, pal: p, T, rnd, tier: t.tier, knot: t.knot,
+    d0: p[0], d1: p[1] || p[0], d2: p[2] || p[1] || p[0], d3: p[3] || p[2] || p[1] || p[0], d4: p[4] || p[0],
+    silver: T.silver, mist: T.mist, lav: T.lav, deep: T.deep, gold: t.tier === 'silver' ? T.copper : T.gold};
+  const ex = (k, len, x) => `--k:${f2(k)};--len:${f2(len)};--kr:${f2(Math.max(0, .9 - k - len))}${x ? ';' + x : ''}`;
+  const sty = (verb, k, len, x) => verb ? ` class="v v-${verb}" style="${ex(k, len, x)}"` : '';
+  K.p = (d, verb, k, len, o = {}) => `<path d="${d}"${sty(verb, k, len, o.ex)} fill="${o.fill || 'none'}"${o.fo != null ? ` fill-opacity="${o.fo}"` : ''} stroke="${o.st || LC}" stroke-width="${o.sw || 1}"${o.so != null ? ` stroke-opacity="${o.so}"` : ''}${verb === 'draw' ? ' pathLength="1" stroke-dasharray="1 1"' : ''} vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/>`;
+  K.a = (d, verb, k, len, o = {}) => K.p(d, verb, k, len, {fill: o.fill || K.d0, fo: o.fo != null ? o.fo : .28, st: o.st || LC, sw: o.sw || .9, ex: o.ex, so: o.so});
+  K.f = (d, verb, k, len, fill, fo = 1, x) => `<path d="${d}"${sty(verb, k, len, x)} fill="${fill}" fill-opacity="${fo}"/>`;
+  K.c = (x, y, r, verb, k, len, o = {}) => `<circle cx="${f1(x)}" cy="${f1(y)}" r="${r}"${sty(verb, k, len, o.ex)} fill="${o.fill || (o.st ? 'none' : LC)}"${o.fo != null ? ` fill-opacity="${o.fo}"` : ''}${o.st ? ` stroke="${o.st}" stroke-width="${o.sw || .9}" vector-effect="non-scaling-stroke"` : ''}/>`;
+  K.g = (inner, verb, k, len, x) => `<g${sty(verb, k, len, x)}>${inner}</g>`;
+  K.at = (x, y, inner, rot = 0, sc = 1) => `<g transform="translate(${f1(x)} ${f1(y)})${rot ? ` rotate(${rot})` : ''}${sc !== 1 ? ` scale(${sc})` : ''}">${inner}</g>`;
+  K.pv = r => `<circle r="${r}" fill="none"/>`;                                  // 透明圆：让组的几何中心落在支点上（rot / swing 绕它转）
+  K.mv = (inner, ax, ay, bx, by, k, len) => `<g class="a a-mv" style="${ex(k, len, `--ax:${f1(ax)}px;--ay:${f1(ay)}px;--bx:${f1(bx)}px;--by:${f1(by)}px`)}">${inner}</g>`;
+  K.dr = (inner, dx, dy, k, len) => `<g class="a a-dr" style="${ex(k, len, `--dx:${f1(dx)}px;--dy:${f1(dy)}px`)}">${inner}</g>`;
+  K.needle = () => `<path d="M-9 0 L5 -.9 L9 0 L5 .9Z" fill="${T.silver}"/><ellipse cx="-6.2" cy="0" rx="1.7" ry=".45" fill="${T.deep}"/><circle cx="8.4" cy="0" r=".7" fill="${T.mist}"/>`;
+  K.star4 = (x, y, r, fill) => `<path d="M${f1(x)} ${f1(y - r)} L${f1(x + r * .28)} ${f1(y)} L${f1(x)} ${f1(y + r)} L${f1(x - r * .28)} ${f1(y)}Z M${f1(x - r)} ${f1(y)} L${f1(x)} ${f1(y + r * .28)} L${f1(x + r)} ${f1(y)} L${f1(x)} ${f1(y - r * .28)}Z" fill="${fill}"/>`;
+  K.btn = (x, y, r, fill) => `<circle cx="${f1(x)}" cy="${f1(y)}" r="${r}" fill="${fill}" fill-opacity=".55" stroke="${LC}" stroke-width=".8" vector-effect="non-scaling-stroke"/><circle cx="${f1(x - r * .25)}" cy="${f1(y - r * .25)}" r="${f2(r * .45)}" fill="none" stroke="${T.mist}" stroke-opacity=".55" stroke-width=".6" vector-effect="non-scaling-stroke"/>`;   // 包扣：无孔（孔 = 币 / 白银徽章）
+  K.spool = (x, y, s, fill) => `<g transform="translate(${f1(x)} ${f1(y)}) scale(${s})"><rect x="-2.6" y="-4" width="5.2" height="8" fill="${fill}" fill-opacity=".7"/><path d="M-3.6 -4.4 H3.6 M-3.6 4.4 H3.6" stroke="${LC}" stroke-width="1.4" vector-effect="non-scaling-stroke"/></g>`;
+  // 几何：空列（名字区右沿 → 缎带 / 默契块左沿）中心 + 缩放，下摆一道的 y，布面右段的起止
+  const c0 = G.col[0], c1 = G.col[1];
+  K.cx = (c0 + c1) / 2; K.cy = G.H / 2; K.s = Math.max(.72, Math.min(1.15, (c1 - c0) / 20, (G.H - 14) / 20));
+  K.x0 = Math.max(10, G.nz - 24); K.x1 = G.W - 10; K.bot = Math.min(G.H - 4, Math.max(G.tb + 5, G.H - 7)); K.top = 4;
+  K.r0 = Math.min(G.W - 40, Math.max(G.nz + 4, K.cx - 10 * K.s));
+  K.bx = x => K.cx + (x - 10) * K.s; K.by = y => K.cy + (y - 10) * K.s;          // 绣章框坐标 → 卡片坐标
+  return K;
+}
+const zig = (x0, x1, y, a, step) => { let d = `M${f1(x0)} ${f1(y)}`; for (let x = x0 + step, i = 1; x <= x1; x += step, i++) d += ` L${f1(x)} ${f1(y + (i % 2 ? -a : a))}`; return d; };
+const wave = (x0, x1, y, a, per) => { let d = `M${f1(x0)} ${f1(y)}`; for (let x = x0; x < x1; x += per) d += ` q${f1(per / 4)} ${-a} ${f1(per / 2)} 0 q${f1(per / 4)} ${a} ${f1(per / 2)} 0`; return d; };
+const HEART = 'M10 17 C3 12 3 6 7 5 C9 4.5 10 6 10 7 C10 6 11 4.5 13 5 C17 6 17 12 10 17Z';
+const HEX = (x, y, r) => `M${f1(x)} ${f1(y - r)} L${f1(x + r * .866)} ${f1(y - r / 2)} L${f1(x + r * .866)} ${f1(y + r / 2)} L${f1(x)} ${f1(y + r)} L${f1(x - r * .866)} ${f1(y + r / 2)} L${f1(x - r * .866)} ${f1(y - r / 2)}Z`;
+const SHEARS = (K, sc, col) => {            // 小剪刀：两片刃 + 两个指环，支点在 (0,0)；返回 [上刃, 下刃]
+  const blade = sg => `<path d="M0 0 L${9 * sc} ${-1.4 * sg * sc} Q${10 * sc} 0 ${9 * sc} ${.4 * sg * sc} L0 ${1.2 * sg * sc}Z" fill="${K.silver}"/><circle cx="${-4 * sc}" cy="${3.4 * sg * sc}" r="${2.3 * sc}" fill="none" stroke="${col}" stroke-width="1.2" vector-effect="non-scaling-stroke"/><path d="M0 0 L${-2.6 * sc} ${2 * sg * sc}" stroke="${col}" stroke-width="1.2" vector-effect="non-scaling-stroke"/>`;
+  return [blade(-1) + K.pv(10 * sc), blade(1) + K.pv(10 * sc)];
+};
+const EMB = {
+  // ---------------- 白银 · 起步
+  hf_thimble: K => [K.a('M5 18 V9 Q5 3 10 3 Q15 3 15 9 V18 Z', 'drop', .08, .3) + K.p('M4.5 18 H15.5', 'draw', .3, .15, {sw: 1.4})
+    + [7.5, 10.5, 13.5].map((y, r) => K.g([6.5, 10, 13.5].map(x => K.c(x + (r % 2) * 1.2 - .6, y, .75)).join(''), 'press', .42 + r * .12, .2)).join(''), ''],
+  hf_basting: K => { let a = '', x = K.x0 + 4, i = 0; const r = rng(7);
+    while (x < K.x1 - 8) { const l = 7 + r() * 8, y = K.bot + (r() - .5) * 2; a += K.p(`M${f1(x)} ${f1(y)} L${f1(x + l)} ${f1(y + (r() - .5) * 1.6)}`, 'sl', .18 + Math.min(i, 9) * .06, .18, {sw: 1.3, ex: '--dx:-5px'}); x += l + 5 + r() * 6; i++; }
+    return [K.p('M3 16 L17 4', 'draw', .05, .25, {st: K.silver, sw: 1.2}) + K.p('M17 4 C20 11 9 19 4 12 C2 9 6 7 8 10', 'draw', .25, .35, {sw: .9}), a]; },
+  hf_spool: K => [K.a('M6 4 H14 V16 H6Z', 'fade', .05, .2, {fill: K.d1, fo: .22}) + K.p('M4 3.5 H16 M4 16.5 H16', 'pop', .05, .2, {sw: 1.8})
+    + [6, 8, 10, 12, 14].map((y, i) => K.p(`M6.4 ${y} H13.6`, 'draw', .22 + i * .1, .14, {st: K.d1, sw: 1.1})).join(''),
+    K.p(`M${f1(K.bx(14))} ${f1(K.by(12))} C${f1(K.bx(22))} ${f1(K.by(14))} ${f1(K.bx(20))} ${f1(K.h - 6)} ${f1(K.x1)} ${f1(K.bot)}`, 'draw', .15, .5, {st: K.d1, sw: .9})],
+  hf_patch: K => [K.at(10, 10, K.a('M-7 -6 H7 V6 H-7Z', 'drop', .08, .28, {fill: K.d1, fo: .32}) + K.p('M-6 -7.4 l1 1.6 M-3 -7.4 l1 1.6 M0 -7.4 l1 1.6 M3 -7.4 l1 1.6 M6 -7.4 l1 1.6 M8.4 -5 l-1.6 1 M8.4 -2 l-1.6 1 M8.4 1 l-1.6 1 M8.4 4 l-1.6 1 M6 7.4 l-1 -1.6 M3 7.4 l-1 -1.6 M0 7.4 l-1 -1.6 M-3 7.4 l-1 -1.6 M-6 7.4 l-1 -1.6 M-8.4 5 l1.6 -1 M-8.4 2 l1.6 -1 M-8.4 -1 l1.6 -1 M-8.4 -4 l1.6 -1', 'draw', .38, .48, {sw: .9}), 4), ''],
+  hf_pin: K => [K.g(K.p('M3 17 L7.4 12.6', '', 0, 0, {st: K.silver, sw: 1.3}) + K.p('M10.4 9.6 L15 5', '', 0, 0, {st: K.silver, sw: 1.3}) + K.p('M7.4 12.6 L10.4 9.6', '', 0, 0, {st: K.silver, sw: 1.3, so: .35}), 'sd', .1, .3, '--dx:-6px;--dy:6px')
+    + K.c(16, 4, 2.2, 'pop', .4, .2, {fill: K.d0}), ''],
+  hf_hem: K => [K.a('M3 15 H17 L17 8 Z', 'fade', .1, .2, {fill: K.d1}) + K.p('M3 15 L17 8', 'draw', .2, .2),
+    K.f(`M${f1(K.x0)} ${f1(K.h - 11)} H${f1(K.x1)} V${f1(K.h - 3)} H${f1(K.x0)}Z`, 'gy', .05, .3, K.d1, .18) + K.p(`M${f1(K.x0)} ${f1(K.h - 11)} H${f1(K.x1)}`, 'draw', .2, .3, {sw: .9})
+    + K.p(Array.from({length: Math.floor((K.x1 - K.x0) / 7)}, (_, i) => `M${f1(K.x0 + 3 + i * 7)} ${f1(K.h - 4)} l2.4 -6`).join(' '), 'draw', .42, .48, {sw: .9})],
+  hf_button: K => [K.p('M1 18.5 H19', 'draw', .05, .2, {sw: 1}) + K.g(K.btn(5.5, 6, 3.2, K.d0), 'drop', .15, .22) + K.g(K.btn(14, 8.5, 3.6, K.d1), 'drop', .3, .22) + K.g(K.btn(8.5, 14.5, 3, K.LC), 'drop', .45, .22), ''],
+  hf_tape: K => { const y = K.h - 9, ticks = Array.from({length: Math.floor((K.x1 - K.x0) / 6)}, (_, i) => `M${f1(K.x0 + 3 + i * 6)} ${f1(y)} v${i % 5 === 4 ? 4 : 2.2}`).join(' ');
+    return [K.a('M4 5 H16 V15 H4Z', 'pop', .05, .2, {fill: K.d0, fo: .35}) + K.p('M7 8 V12 M10 8 V12 M13 8 V12', 'fade', .2, .15, {sw: .8}),
+      K.g(K.f(`M${f1(K.x0)} ${f1(y)} H${f1(K.x1)} V${f1(y + 5)} H${f1(K.x0)}Z`, '', 0, 0, K.d0, .3), 'gx', .05, .4) + K.p(ticks, 'draw', .2, .6, {sw: .8})]; },
+  hf_chalk: K => { const y = Math.min(K.h - 10, K.cy + 8);
+    return [K.a('M4 15 L16 15 L10 5Z', 'tilt', .05, .25, {fill: K.d1, fo: .45}),
+      K.p(`M${f1(K.r0)} ${f1(y)} H${f1(K.x1)}`, 'draw', .2, .55, {st: K.d1, sw: 1.5, so: .75}) + K.mv(K.f('M-3 -2 L3 -2 L0 3Z', '', 0, 0, K.d1, .9), K.r0, y, K.x1, y, .2, .55)]; },
+  hf_knot: K => [K.g(K.p('M0 12 C4 12 6 6 10 7 C14 8 13 13 9.5 12.4', 'draw', .08, .42, {st: K.d0, sw: 1.5}) + K.p('M20 8 C16 8 14 14 10 13 C6 12 7 7 10.5 7.6', 'draw', .14, .42, {st: K.d1, sw: 1.5}), 'tight', .58, .22, '--sx:1.18'), ''],
+  hf_lint: K => [K.g(K.p('M3 15 L10 8', '', 0, 0, {sw: 1.6}) + K.a('M9 5 L16 12 L13 15 L6 8Z', '', 0, 0, {fill: K.d0, fo: .5}) + K.p('M10 14 l1 2 M12 12.5 l1.6 1.6 M13.6 11 l2 1', '', 0, 0, {sw: .7}), 'sl', .08, .45, '--dx:-10px'),
+    [0, 1, 2, 3].map(i => K.dr(K.p(`M${f1(K.bx(15) + i * 7)} ${f1(K.by(4 + i * 4))} q2 -2.5 4.5 -.6`, '', 0, 0, {st: K.d1, sw: 1}), 16, 0, .15 + i * .05, .45)).join('')],
+  hf_apron: K => [K.a('M6 3 H14 V7 L17 9 V18 H3 V9 L6 7Z', 'drop', .05, .28, {fill: K.d0}) + K.p('M7 12 H13 V16 H7Z', 'draw', .3, .2, {sw: .8})
+    + K.g(K.p('M8.5 12 V8.5 M11.5 12 V9', '', 0, 0, {st: K.silver, sw: .8}) + K.c(8.5, 8.2, .9, '', 0, 0, {fill: K.d1}) + K.c(11.5, 8.7, .9, '', 0, 0, {fill: K.d1}), 'rise', .5, .2)
+    + K.p('M3 9 C0 9 0 13 1.5 15', 'draw', .55, .2, {sw: .8}) + K.p('M17 9 C20 9 20 13 18.5 15', 'draw', .6, .2, {sw: .8}), ''],
+  // ---------------- 白银 · 条件
+  hf_tailor: K => [K.p('M3 3 C8 7 5 13 3 17', 'draw', .05, .3, {sw: 1}) + K.p('M17 3 C12 7 15 13 17 17', 'draw', .1, .3, {sw: 1}) + K.f('M5 3 C10 7 7 13 5 17 H15 C13 13 10 7 15 3Z', 'fade', .3, .25, K.d0, .35),
+    K.p(wave(K.r0, K.x1, K.bot - 1, 2.2, 22), 'draw', .2, .6, {st: K.d0, sw: 1.4})],
+  hf_shears: K => { const [a, b] = SHEARS(K, 1.2, K.gold);
+    return [K.at(6, 10, K.g(a, 'rot', .08, .26, '--r:-22deg') + K.g(b, 'rot', .08, .26, '--r:22deg')),
+      K.p(`M${f1(K.bx(17))} ${f1(K.by(10))} L${f1(K.x1)} ${f1(K.by(10) + 4)}`, 'draw', .34, .4, {sw: 1})]; },
+  hf_silk: K => { const y = K.cy + 6;
+    return [K.a('M3 16 C6 6 12 14 17 4 L18 6 C13 16 7 9 4.6 17Z', 'sl', .05, .3, {fill: K.d1, fo: .4, ex: '--dx:-8px'}),
+      K.p(`M${f1(K.r0)} ${f1(y)} C${f1(K.r0 + 30)} ${f1(y - 12)} ${f1(K.x1 - 40)} ${f1(K.h - 2)} ${f1(K.x1)} ${f1(y - 6)}`, 'draw', .15, .45, {st: K.d1, sw: 2.6, so: .45})
+      + K.p(`M${f1(K.r0 + 26)} ${f1(y - 9)} l3 4`, 'pop', .55, .15, {sw: 1.2}) + K.p(`M${f1(K.r0 + 42)} ${f1(y - 5)} l3 4`, 'pop', .68, .15, {sw: 1.2})]; },
+  hf_denim: K => [K.g(K.a('M4 3 H16 V13 L10 17 L4 13Z', '', 0, 0, {fill: K.d1, fo: .35}) + K.p('M5.5 4.5 H14.5 V12.4 L10 15.4 L5.5 12.4Z', 'draw', .15, .35, {st: K.gold, sw: .8}) + K.p('M7 4.5 V11.6 L10 13.6 L13 11.6 V4.5', 'draw', .25, .35, {st: K.gold, sw: .8}), 'shake', .62, .25), ''],
+  hf_velvet: K => [K.a('M10 3 C14 9 16 12 16 14 A6 6 0 0 1 4 14 C4 12 6 9 10 3Z', 'drop', .38, .34, {fill: K.d1, fo: .4, ex: '--dy:-9px'}),
+    K.mv(`<rect x="-12" y="-30" width="18" height="60" fill="${K.d1}" fill-opacity=".22" transform="skewX(-18)"/>`, K.r0 - 10, K.cy, K.x1, K.cy, .02, .38)],
+  hf_needle: K => [K.g(K.at(8, 10, K.needle()), 'sl', .04, .14, '--dx:-14px') + K.c(18.2, 10, 1.7, 'pop', .2, .2, {fill: K.d0}), ''],
+  hf_seam: K => [K.p('M10 2 V18', 'fade', .62, .2, {sw: .8, so: .8}),
+    K.g(K.p(`M${f1(K.cx - .8)} 4 V${f1(K.h - 4)}`, '', 0, 0, {st: K.d1, sw: 1.2}), 'sl', .1, .6, '--dx:-5px') + K.g(K.p(`M${f1(K.cx + .8)} 4 V${f1(K.h - 4)}`, '', 0, 0, {st: K.d1, sw: 1.2}), 'sr', .1, .6, '--dx:5px')
+    + K.dr(K.p(Array.from({length: 7}, (_, i) => `M${f1(K.cx - 5)} ${f1(8 + i * (K.h - 16) / 6)} H${f1(K.cx + 5)}`).join(' '), '', 0, 0, {sw: .8}), 0, 0, .05, .6)],
+  hf_loom: K => [K.p('M3 3 H17 V17 H3Z', 'draw', .05, .25, {sw: 1}) + K.p('M6.5 3 V17 M10 3 V17 M13.5 3 V17', 'fade', .1, .2, {sw: .6, so: .7})
+    + K.p('M3 8 H17', 'draw', .4, .2, {st: K.d1, sw: 1.4}) + K.p('M17 12 H3', 'draw', .62, .2, {st: K.d1, sw: 1.4})
+    + K.mv(K.f('M-3 -1.2 H3 L4.5 0 L3 1.2 H-3 L-4.5 0Z', '', 0, 0, K.d0, .9), 3, 8, 17, 8, .38, .24) + K.mv(K.f('M-3 -1.2 H3 L4.5 0 L3 1.2 H-3 L-4.5 0Z', '', 0, 0, K.d0, .9), 17, 12, 3, 12, .6, .24), ''],
+  hf_lace: K => { const r = rng(21); let a = '';
+    for (let i = 0; i < 7; i++) { const x = K.r0 + 6 + r() * (K.x1 - K.r0 - 12), y = 7 + r() * (K.h - 14); a += K.g(K.c(x, y, 1.8, '', 0, 0, {st: K.LC, sw: .8}) + K.c(x, y, .6, '', 0, 0, {fill: K.mist, fo: .7}), 'pop', .12 + i * .09, .2); }
+    return [[0, 60, 120, 180, 240, 300].map((d, i) => K.c(10 + 4.5 * Math.cos(d * Math.PI / 180), 10 + 4.5 * Math.sin(d * Math.PI / 180), 2.2, 'draw', .05 + i * .03, .25, {st: K.LC, sw: .8})).join('') + K.c(10, 10, 1, 'pop', .3, .2, {fill: K.d0}), a]; },
+  hf_bobbin: K => [K.g(K.a('M5 6 H15 V14 H5Z', '', 0, 0, {fill: K.d0, fo: .4}) + K.p('M5 8 H15 M5 10 H15 M5 12 H15', '', 0, 0, {st: K.d1, sw: .7}) + K.p('M4 5 V15 M16 5 V15', '', 0, 0, {sw: 1.5}), 'spin', .05, .35),
+    K.mv(K.p('M-14 0 H0', '', 0, 0, {st: K.d1, sw: 1.4}), K.bx(18), K.cy, K.x1, K.cy - 4, .3, .3)],
+  hf_seam_ripper: K => { const y = Math.min(K.h - 9, K.cy + 9), x = K.r0 + 4;
+    return [K.g(K.p('M2 18 L9 11', '', 0, 0, {st: K.d0, sw: 2.2}) + K.p('M9 11 L15 5 L17 6.4 M15 5 L16.4 3', '', 0, 0, {st: K.silver, sw: 1}) + K.c(17, 6.4, 1, '', 0, 0, {fill: K.d1}), 'sd', .05, .3, '--dx:-6px;--dy:6px'),
+      K.p(`M${f1(x)} ${f1(y)} H${f1(x + 12)} M${f1(x + 30)} ${f1(y)} H${f1(K.x1)}`, 'fade', .05, .2, {st: K.d1, sw: 1})
+      + [0, 1, 2].map(i => K.dr(K.p(`M${f1(x + 14 + i * 5.5)} ${f1(y - 1.5)} l3 3`, '', 0, 0, {st: K.d1, sw: 1}), (i - 1) * 3, 7, .35 + i * .08, .35)).join('')]; },
+  hf_pincushion: K => [K.g(K.a('M3 13 C3 7 17 7 17 13 C17 17 3 17 3 13Z', '', 0, 0, {fill: K.d0, fo: .45}) + K.p('M7 8 L10 5.5 L13 8', '', 0, 0, {st: K.d1, sw: 1.2}), 'rise', .05, .28, '--dy:5px')
+    + [[6, 9, -30], [10, 7.5, 0], [14, 9, 30]].map(([x, y, r], i) => K.at(x, y, K.g(K.p('M0 0 V-6', '', 0, 0, {st: K.silver, sw: .9}) + K.c(0, -6.6, 1, '', 0, 0, {fill: K.d1}), 'sd', .38 + i * .1, .18, '--dx:0px;--dy:-5px'), r)).join(''), ''],
+  hf_overlock: K => [K.p('M3 10 C3 4 9 4 9 10 C9 16 15 16 15 10 C15 4 19 6 19 10', 'draw', .05, .35, {sw: 1}),
+    K.p(zig(K.x0, K.x1, K.bot - 1, 2.2, 4), 'draw', .1, .7, {st: K.d1, sw: .9}) + K.mv(K.f('M-3 -3 H3 V3 H-3Z', '', 0, 0, K.silver, .8), K.x0, K.bot - 1, K.x1, K.bot - 1, .1, .7)],
+  hf_buttonhole: K => [K.p('M5 8.6 H15 M5 11.4 H15', 'draw', .05, .3, {sw: 1}) + K.p('M6 8.6 v-1 M8 8.6 v-1 M10 8.6 v-1 M12 8.6 v-1 M14 8.6 v-1 M6 11.4 v1 M8 11.4 v1 M10 11.4 v1 M12 11.4 v1 M14 11.4 v1', 'draw', .2, .25, {sw: .7})
+    + K.p('M4.6 7.4 V12.6 M15.4 7.4 V12.6', 'pop', .45, .15, {sw: 1.4}) + K.f('M5.5 9.4 H14.5 V10.6 H5.5Z', 'fade', .5, .2, K.mist, .6), ''],
+  hf_dart: K => { const P = (x0, k) => { const tip = [x0 + 3, K.cy + 9]; return K.p(`M${f1(x0 - 6)} 3 L${f1(tip[0])} ${f1(tip[1])}`, 'draw', k, .32, {sw: 1.1}) + K.p(`M${f1(x0 + 8)} 3 L${f1(tip[0])} ${f1(tip[1])}`, 'draw', k, .32, {sw: 1.1}) + K.c(tip[0], tip[1], .9, 'pop', k + .3, .15); };
+    return ['', P(K.cx - 6, .08) + P(K.cx + 10, .26)]; },
+  hf_selvage: K => [K.a('M4 4 H16 V16 H4Z', 'pop', .05, .2, {fill: K.d0, fo: .3}) + K.p('M6.5 6 V14', 'fade', .2, .2, {st: K.d1, sw: 1.6}) + K.c(6.5, 6, .8, 'fade', .25, .2, {fill: K.mist}) + K.c(6.5, 10, .8, 'fade', .3, .2, {fill: K.mist}) + K.c(6.5, 14, .8, 'fade', .35, .2, {fill: K.mist}),
+    K.g(K.f(`M${f1(K.r0)} 2 H${f1(K.x1)} V8 H${f1(K.r0)}Z`, '', 0, 0, K.d1, .3) + Array.from({length: Math.floor((K.x1 - K.r0) / 8)}, (_, i) => K.c(K.r0 + 4 + i * 8, 5, .7, '', 0, 0, {fill: K.d0})).join(''), 'gyt', .1, .4)],
+  hf_weft: K => [K.p('M5 2 V18 M10 2 V18 M15 2 V18', 'draw', .05, .22, {st: K.d1, sw: .9}) + K.p('M2 5 H18 V9 H2 V13 H18 V17 H2', 'draw', .28, .55, {st: K.d0, sw: 1.2}), ''],
+  hf_warp: K => [K.p('M4 4 L10 10 L4 16 M8 4 L14 10 L8 16', 'pop', .5, .2, {st: K.d1, sw: 1}),
+    K.p([-6, -2, 2, 6].map(d => `M${f1(K.cx + d)} 3 V${f1(K.h - 3)}`).join(' '), 'draw', .05, .22, {st: K.d1, sw: .8, so: .8})
+    + K.p(`M${f1(K.cx + 8)} ${f1(K.cy)} H${f1(K.x1 - 4)} M${f1(K.x1 - 9)} ${f1(K.cy - 3.5)} L${f1(K.x1 - 4)} ${f1(K.cy)} L${f1(K.x1 - 9)} ${f1(K.cy + 3.5)}`, 'draw', .36, .16, {st: K.d0, sw: 1.3})],
+  hf_lining: K => [K.a('M3 3 H17 V17 H3Z', 'fade', .05, .15, {fill: K.d0, fo: .18}) + K.g(K.a('M17 5 L17 17 L5 17Z', '', 0, 0, {fill: K.d1, fo: .55}) + K.p('M16 8 L8 16 M16 12 L12 16', '', 0, 0, {st: K.mist, sw: .6, so: .6}), 'flip', .2, .35, '--o:100% 100%'), ''],
+  hf_snow_stitch: K => { let a = '', x = K.r0, i = 0; while (x < K.x1 - 6) { a += K.p(`M${f1(x)} ${f1(K.bot)} h5`, 'sl', .1 + i * .07, .16, {sw: 1.3, ex: '--dx:-4px'}); x += 9; i++; }
+    return [K.p('M10 3 V17 M4 6.5 L16 13.5 M4 13.5 L16 6.5', 'draw', .05, .3, {st: K.d1, sw: .9}) + K.c(10, 10, 1.2, 'pop', .3, .15, {fill: K.mist}), a]; },
+  hf_hexknit: K => [K.p(HEX(10, 10, 8), 'draw', .05, .4, {sw: 1}) + K.f(HEX(10, 10, 4.5), 'fade', .45, .2, K.d0, .5) + K.p(HEX(10, 10, 4.5), 'draw', .4, .2, {st: K.d1, sw: .8})
+    + `<path class="a a-trace" style="--k:.5;--len:.4;--kr:0" d="${HEX(10, 10, 8)}" pathLength="1" stroke-dasharray=".1 .9" fill="none" stroke="${K.d1}" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linecap="round"/>`, ''],
+  hf_arena_cuff: K => [K.p('M4 8 L10 4 L16 8 M4 13 L10 9 L16 13', 'draw', .4, .3, {sw: 1.1}) + K.a('M3 15 H17 V18 H3Z', 'rise', .05, .25, {fill: K.d0, fo: .45}),
+    K.g(K.f(`M${f1(K.x0)} ${f1(K.h - 12)} H${f1(K.x1)} V${f1(K.h - 8)} H${f1(K.x0)}Z`, '', 0, 0, K.d1, .22), 'rise', .1, .25) + K.g(K.f(`M${f1(K.x0)} ${f1(K.h - 7)} H${f1(K.x1)} V${f1(K.h - 3)} H${f1(K.x0)}Z`, '', 0, 0, K.d0, .3), 'rise', .32, .25)],
+  hf_dragon_thread: K => [[3, 8, 13].map((x, i) => K.a(`M${x} 13 a3 3 0 0 1 6 0 Z`, 'pop', .05 + i * .1, .2, {fill: K.d0, fo: .45})).join(''),
+    K.p(`M${f1(K.bx(17))} ${f1(K.by(12))} c6 -8 10 6 16 -2 s10 8 ${f1(Math.max(8, K.x1 - K.bx(17) - 32))} 2`, 'draw', .4, .45, {st: K.d1, sw: 1.3})],
+  hf_baron_hem: K => [K.a('M4 16 C4 9 7 5 10 4 C13 5 16 9 16 16 Z', 'rise', .05, .3, {fill: K.d0, fo: .35}) + K.c(10, 10.5, 1.5, 'pop', .35, .2, {fill: K.d1}),
+    K.p(`M${f1(K.x0)} ${f1(K.h - 4)} H${f1(K.x1)}`, 'draw', .1, .55, {st: K.d0, sw: 2.4}) + K.p(`M${f1(K.x0)} ${f1(K.h - 4.6)} H${f1(K.x1)}`, 'draw', .15, .55, {st: K.d1, sw: .7})],
+  hf_purse: K => [K.g(K.a('M5 7 C2 12 3 18 10 18 C17 18 18 12 15 7Z', '', 0, 0, {fill: K.d0, fo: .45}), 'pop', .05, .3, '--sc:.84') + K.p('M5 7 Q10 9.5 15 7', 'draw', .4, .2, {st: K.d1, sw: 1.1}) + K.p('M10 8.4 L8 3 M10 8.4 L12.4 3.4', 'draw', .55, .2, {st: K.d1, sw: .9}), ''],
+  hf_bandage: K => [K.p('M10 2 V18', 'fade', .02, .15, {st: K.d1, sw: 6, so: .25}) + [4, 9, 14].map((y, i) => K.p(`M4 ${y} L16 ${y + 3}`, 'draw', .1 + i * .16, .18, {st: K.d1, sw: 2.2, so: .85})).join('') + K.p('M16 6 L4 11', 'draw', .6, .16, {st: K.d1, sw: 1.6, so: .6}), ''],
+  hf_bubble: K => [K.c(13, 6, 3, 'rise', .05, .35, {st: K.LC, sw: .9, ex: '--dy:8px'}) + K.c(6.5, 9.5, 2.3, 'rise', .2, .35, {st: K.LC, sw: .9, ex: '--dy:8px'}) + K.c(11, 14.5, 1.7, 'rise', .35, .35, {st: K.LC, sw: .9, ex: '--dy:6px'}) + K.c(12.2, 5, .7, 'fade', .4, .2, {fill: K.mist, fo: .7}), ''],
+  hf_mender: K => [K.p('M4 4 H16 V16 H4Z', 'fade', .02, .15, {sw: .7, so: .6}) + [6.5, 9, 11.5, 14].map((y, i) => K.p(`M4 ${y} H16`, 'draw', .08 + i * .08, .14, {st: K.d0, sw: 1.1})).join('') + [6.5, 9, 11.5, 14].map((x, i) => K.p(`M${x} 4 V16`, 'draw', .44 + i * .08, .14, {st: K.d1, sw: 1.1})).join(''), ''],
+  hf_quickstitch: K => [K.a('M4 9 H14 V12 C14 16 4 16 4 12Z', 'pop', .05, .2, {fill: K.d0, fo: .4}) + K.p('M14 10 C17 10 17 13 14 13', 'draw', .15, .15, {sw: .9}) + K.p('M2.5 17 H15.5', 'fade', .05, .15, {sw: .8})
+    + K.dr(K.p('M8 7 C6 5 10 4 8 1.5', '', 0, 0, {st: K.mist, sw: .8, so: .8}), 0, -4, .5, .4), ''],
+  hf_long_thread: K => [K.p('M3 17 L14 6', 'draw', .02, .12, {st: K.silver, sw: 1.2}) + K.p('M14 6 C20 2 20 12 12 12 C4 12 6 3 11 4', 'draw', .12, .3, {sw: .9}),
+    K.p(`M${f1(K.r0)} ${f1(K.h - 5)} H${f1(K.x1 - 4)} Q${f1(K.w - 5)} ${f1(K.h - 5)} ${f1(K.w - 5)} ${f1(K.h - 12)} V12 Q${f1(K.w - 5)} 5 ${f1(K.x1 - 6)} 5 H${f1(K.cx + 14)}`, 'draw', .05, .88, {st: K.d1, sw: 1})],
+  hf_friend_knot: K => [K.p('M10 1.5 L16 7.5 L10 13.5 L4 7.5Z M10 4.5 L13 7.5 L10 10.5 L7 7.5Z M7 4.5 L13 10.5 M13 4.5 L7 10.5', 'draw', .05, .45, {st: K.d0, sw: 1.1})
+    + K.g(K.p('M10 13.5 V16 M8.6 16 L8 19.5 M10 16 V19.8 M11.4 16 L12 19.5', '', 0, 0, {st: K.d0, sw: .9}) + K.pv(.1), 'swing', .52, .4, '--o:50% 0%'), ''],
+  hf_dice: K => [K.g(K.a('M4.5 4.5 H15.5 V15.5 H4.5Z', '', 0, 0, {fill: K.d1, fo: .5}) + K.c(7.3, 7.3, 1.1, '', 0, 0, {fill: K.d0}) + K.c(10, 10, 1.1, '', 0, 0, {fill: K.d0}) + K.c(12.7, 12.7, 1.1, '', 0, 0, {fill: K.d0}), 'spin', .08, .32)
+    + K.p('M10 4.5 C8 1.4 12 1.4 10 4.5', 'draw', .45, .2, {sw: .9}), ''],
+  hf_metronome: K => { const xs = [0, 1, 2, 3].map(i => K.r0 + 6 + i * Math.min(16, (K.x1 - K.r0 - 12) / 4)), y = K.bot - 3;
+    return [K.a('M6 18 L8 3 H12 L14 18Z', 'fade', .02, .15, {fill: K.d0, fo: .3}) + K.g(K.p('M10 16 V5', '', 0, 0, {sw: 1.1}) + K.f('M8.8 8 H11.2 V10 H8.8Z', '', 0, 0, K.d1) + K.pv(11), 'swing', .1, .62, '--o:50% 50%'),
+      xs.map((x, i) => K.g(K.c(x, y, 1.8, '', 0, 0, {fill: K.pal[i % K.pal.length]}) + K.p(`M${f1(x + 1.7)} ${f1(y)} V${f1(y - 7)}`, '', 0, 0, {sw: .8}), 'drop', .25 + i * .14, .2)).join('')]; },
+  hf_tarot_pin: K => [K.g(K.a('M5 2 H15 V18 H5Z', '', 0, 0, {fill: K.d0, fo: .45}) + K.star4(10, 10, 3.6, K.d1), 'flip', .08, .35)
+    + K.g(K.p('M2 6.5 L16 3', '', 0, 0, {st: K.silver, sw: .9}) + K.c(2, 6.5, 1.2, '', 0, 0, {fill: K.d1}), 'sd', .5, .2, '--dx:5px;--dy:-1px'), ''],
+  // ---------------- 黄金
+  hf_couture: K => [K.a('M7 2 C5 5 6 8 8 9.5 C6 12 5 15 5 17.5 H15 C15 15 14 12 12 9.5 C14 8 15 5 13 2 Z', 'fade', .02, .2, {fill: K.d1, fo: .18}) + K.p('M10 17.5 V20', 'fade', .02, .2)
+    + K.p('M7 3 L14 15', 'draw', .25, .3, {st: K.gold, sw: 1.8}) + K.f('M11.5 11 H14.5 V13 H11.5Z', 'pop', .62, .18, K.gold) + K.mv(K.needle(), 4, 6, 13, 12, .5, .2), ''],
+  hf_brocade: K => [K.p('M10 2 C15 6 15 14 10 18 C5 14 5 6 10 2Z M10 6 C12.5 8 12.5 12 10 14 C7.5 12 7.5 8 10 6Z', 'fade', .58, .3, {st: K.gold, sw: .9}),
+    [-8, -4, 0, 4, 8].map((d, i) => K.p(`M${f1(K.cx + d)} 3 V${f1(K.h - 3)}`, 'draw', .04 + i * .06, .3, {st: [K.d0, K.gold, K.d2, K.d1, K.LC][i], sw: 1.1, so: .75})).join('')],
+  hf_embroider: K => { const fl = (x, y, r, k0) => [0, 72, 144, 216, 288].map((a, i) => { const t = (a - 90) * Math.PI / 180; return K.p(`M${f1(x)} ${f1(y)} Q${f1(x + Math.cos(t - .5) * r * 1.2)} ${f1(y + Math.sin(t - .5) * r * 1.2)} ${f1(x + Math.cos(t) * r)} ${f1(y + Math.sin(t) * r)} Q${f1(x + Math.cos(t + .5) * r * 1.2)} ${f1(y + Math.sin(t + .5) * r * 1.2)} ${f1(x)} ${f1(y)}`, 'draw', k0 + i * .07, .14, {st: K.gold, sw: .9, fill: K.gold, fo: .25}); }).join('') + K.c(x, y, r * .2, 'pop', k0 + .38, .12, {fill: K.d1});
+    return [fl(10, 10, 6.5, .08), fl(K.x1 - 14, K.bot - 2, 3.6, .5) + fl(K.x1 - 30, K.bot - 1, 3, .58)]; },
+  hf_cape: K => [K.g(K.a('M6 3 H14 L18 18 Q10 15 2 18Z', '', 0, 0, {fill: K.d0, fo: .45}) + K.p('M8 4 L6 16 M12 4 L14 16', '', 0, 0, {st: K.d2, sw: .7}) + K.p('M6 3 H14', '', 0, 0, {st: K.gold, sw: 1.4}), 'billow', .05, .45, '--o:50% 0%')
+    + K.dr(K.c(17, 6, .8, '', 0, 0, {fill: K.silver}), 9, -3, .45, .4), ''],
+  hf_runway: K => { const y = K.bot - 1, x0 = K.r0, x1 = K.x1;
+    return [K.a('M3 4 H17 V7.5 H12 V18 H8 V7.5 H3Z', 'fade', .05, .25, {fill: K.d0, fo: .35}),
+      K.p(`M${f1(x0)} ${f1(y - 2)} H${f1(x1)} M${f1(x0)} ${f1(y + 2)} H${f1(x1)}`, 'draw', .05, .3, {st: K.gold, sw: .8})
+      + `<g class="a a-steps" style="--k:.3;--len:.62;--kr:.05;--s0:${f1(x0 + 8)}px;--s1:${f1(x0 + (x1 - x0) * .38)}px;--s2:${f1(x0 + (x1 - x0) * .66)}px;--s3:${f1(x1 - 8)}px;--sy:${f1(y)}px"><ellipse rx="9" ry="5" fill="${K.mist}" fill-opacity=".28"/></g>`]; },
+  hf_tapestry: K => [K.p('M2 3 H18', 'pop', .02, .15, {st: K.gold, sw: 1.6}) + K.g(K.a('M4 3 H16 V15 L13 17 L10 15 L7 17 L4 15Z', '', 0, 0, {fill: K.d0, fo: .4}) + K.p('M5.5 5 H14.5 V13 H5.5Z', '', 0, 0, {st: K.d1, sw: .6}), 'gyt', .08, .35)
+    + K.p('M7.5 7 H12.5 V11 H7.5Z M7.5 11 L10 8.5 L12.5 11', 'draw', .55, .25, {st: K.d2, sw: .9}), ''],
+  hf_scissor_dance: K => { const [a, b] = SHEARS(K, .8, K.gold);
+    return [K.at(10, 10, K.g(K.at(-2, 0, a + b) + K.pv(9), 'rot', .06, .6, '--r:-360deg') + [0, 72, 144, 216, 288].map((d, i) => { const t = (d - 90) * Math.PI / 180; return K.p(`M${f1(Math.cos(t) * 8.4)} ${f1(Math.sin(t) * 8.4)} l${f1(Math.cos(t) * 1.8)} ${f1(Math.sin(t) * 1.8)}`, 'pop', .14 + i * .11, .12, {sw: 1.3}); }).join('')), '']; },
+  hf_quilt_wall: K => [[[3, 13], [9, 13], [15, 13], [6, 8], [12, 8], [9, 3]].map(([x, y], i) => K.g(`<rect x="${x - 2.8}" y="${y}" width="5.6" height="4.6" fill="${[K.d0, K.d1, K.d2][i % 3]}" fill-opacity=".5" stroke="${K.LC}" stroke-width=".7" vector-effect="non-scaling-stroke"/>`, 'rise', .05 + i * .09, .2)).join(''), ''],
+  hf_archweaver: K => [K.p('M3 17 L14 6', 'draw', .02, .2, {st: K.d1, sw: 1.3}) + `<g${''}>${K.star4(15, 5, 3.2, K.mist)}</g>`.replace('<g>', `<g class="v v-pop" style="--k:.22;--len:.2;--kr:.48">`),
+    K.p(wave(K.r0, K.x1, K.bot - 3, 3, 24), 'draw', .1, .6, {st: K.d1, sw: 1.1}) + K.p(wave(K.r0, K.x1, K.bot - 3, -3, 24), 'draw', .16, .6, {st: K.lav, sw: 1.1})],
+  hf_steel_needle: K => [K.g(K.p('M2 18 L13.5 6.5', '', 0, 0, {st: K.d0, sw: 1.5}) + K.p('M3.4 15.4 L5 13.8', '', 0, 0, {st: K.deep, sw: .7}), 'sd', .04, .18, '--dx:-6px;--dy:6px')
+    + [0, 72, 144, 216, 288].map((a, i) => { const t = (a - 45) * Math.PI / 180; return K.p(`M15.5 4.5 l${f1(Math.cos(t) * 3.6)} ${f1(Math.sin(t) * 3.6)}`, 'draw', .26 + i * .04, .14, {st: K.gold, sw: 1.1}); }).join('') + K.c(15.5, 4.5, 1, 'pop', .28, .15, {fill: K.mist}), ''],
+  hf_lighthouse: K => [K.a('M8 18 L9 7 H11 L12 18Z', 'gy', .02, .25, {fill: K.d2, fo: .3}) + K.p('M8.4 14 H11.6 M8.7 10.5 H11.3', 'fade', .2, .15, {st: K.d0, sw: 1}) + K.p('M8.5 7 H11.5 V4.5 H8.5Z M8 4.5 L10 2.5 L12 4.5', 'draw', .15, .2, {sw: .9}) + K.c(10, 5.7, .9, 'fade', .3, .15, {fill: '#FFE6A8'}), ''],
+  hf_harvest: K => { const n = 10, xs = Array.from({length: n}, (_, i) => K.r0 + 2 + i * (K.x1 - K.r0 - 4) / (n - 1));
+    return [K.p('M7 18 L10 5 M10 18 V4 M13 18 L10 5 M8 11 H12', 'fade', .02, .2, {st: K.d0, sw: 1}),
+      xs.map((x, i) => K.g(K.p(`M${f1(x)} ${f1(K.h - 3)} V${f1(K.h - 11)}`, '', 0, 0, {st: K.d1, sw: .8}) + `<ellipse cx="${f1(x)}" cy="${f1(K.h - 12.5)}" rx="1.2" ry="2.4" fill="${K.d0}" fill-opacity=".8"/>`, 'gy', .08 + i * .05, .22)).join('')]; },
+  hf_iron_thimble: K => [K.g(K.a('M3.5 18 V9 Q3.5 2.5 10 2.5 Q16.5 2.5 16.5 9 V18 Z', '', 0, 0, {fill: K.d0, fo: .5}) + K.p('M3 15.5 H17 M3 18 H17', '', 0, 0, {sw: 1.6}) + [6, 10, 14].map(x => K.c(x, 7, .8) + K.c(x, 11, .8)).join(''), 'drop', .06, .22, '--dy:-10px'),
+    K.p(`M${f1(K.cx)} ${f1(K.h - 4)} H${f1(K.x1)}`, 'draw', .3, .35, {st: K.d1, sw: 1}) + K.p(`M${f1(K.cx)} ${f1(K.h - 4)} H${f1(K.r0)}`, 'draw', .3, .35, {st: K.d1, sw: 1})],
+  hf_red_thread: K => { const y = K.h - 6, kx = K.G.rx - 6, ky = Math.min(K.h - 8, K.cy + 6);
+    return ['', K.p(`M${f1(K.x0)} ${f1(y)} C${f1(K.x0 + 50)} ${f1(y + 3)} ${f1(kx - 40)} ${f1(y + 2)} ${f1(kx)} ${f1(ky)}`, 'draw', .08, .5, {st: K.d0, sw: 1.3})
+      + K.g(K.p(`M${f1(kx - 5)} ${f1(ky + 1)} C${f1(kx - 2)} ${f1(ky - 5)} ${f1(kx + 3)} ${f1(ky - 5)} ${f1(kx + 2)} ${f1(ky)} C${f1(kx + 1)} ${f1(ky + 4)} ${f1(kx - 2)} ${f1(ky + 3)} ${f1(kx - 1)} ${f1(ky)}`, '', 0, 0, {st: K.knot, sw: 1.7}), 'press', .6, .22)]; },
+  hf_convoy: K => { const y = 9, xs = [0, 1, 2].map(i => K.r0 + 8 + i * Math.min(22, (K.x1 - K.r0 - 16) / 3));
+    return [K.p('M5 3 V18', 'fade', .02, .15, {st: K.silver, sw: 1}) + K.a('M5.5 3.5 L16 6.5 L5.5 9.5Z', 'billow', .1, .35, {fill: K.d0, fo: .45, ex: '--o:0% 50%'}),
+      K.p(`M${f1(K.r0)} ${f1(y - 4)} Q${f1((K.r0 + K.x1) / 2)} ${f1(y)} ${f1(K.x1)} ${f1(y - 4)}`, 'draw', .05, .28, {sw: .8}) + xs.map((x, i) => K.g(K.a(`M${f1(x - 4)} ${f1(y - 3)} H${f1(x + 4)} L${f1(x)} ${f1(y + 5)}Z`, '', 0, 0, {fill: [K.d0, K.d1, K.d2][i], fo: .5}), 'sl', .3 + i * .12, .22, '--dx:-12px')).join('')]; },
+  hf_five_spools: K => { const n = 5, xs = Array.from({length: n}, (_, i) => K.r0 + 6 + i * Math.min(13, (K.x1 - K.r0 - 30) / (n - 1))), y = K.bot - 4, px = K.x1 - 4, py = y - 2;
+    return ['', xs.map((x, i) => K.g(K.spool(x, y, .8, K.pal[i % K.pal.length]), 'rise', .06 + i * .08, .2)).join('') + xs.map((x, i) => K.p(`M${f1(x)} ${f1(y - 3.6)} Q${f1((x + px) / 2)} ${f1(y - 10)} ${f1(px)} ${f1(py)}`, 'draw', .5 + i * .03, .3, {st: K.pal[i % K.pal.length], sw: .8})).join('')]; },
+  hf_dragon_robe: K => { const y = K.bot - 2, d = `M${f1(K.x0)} ${f1(y)} C${f1(K.x0 + 40)} ${f1(y - 9)} ${f1(K.x0 + 70)} ${f1(y + 5)} ${f1((K.x0 + K.x1) / 2 + 20)} ${f1(y - 3)} S${f1(K.x1 - 20)} ${f1(y - 8)} ${f1(K.x1)} ${f1(y - 4)}`;
+    return [K.a('M3 4 L10 13 L17 4 V18 H3Z', 'fade', .02, .2, {fill: K.d0, fo: .3}) + K.p('M3 4 L10 13 L17 4', 'draw', .1, .3, {st: K.gold, sw: 1.3}),
+      K.p(d, 'draw', .05, .5, {st: K.d0, sw: 2.6, so: .9}) + K.p(d, 'draw', .1, .5, {st: K.gold, sw: .8, ex: ''}) + K.p(`M${f1(K.x1)} ${f1(y - 4)} l-5 -3 l1 3 l-1 3Z`, 'pop', .52, .15, {st: K.gold, sw: .9, fill: K.d0, fo: .8})]; },
+  hf_baron_mantle: K => [K.g(K.a('M4 3 H16 L18 18 Q14 16 10 18 Q6 16 2 18Z', '', 0, 0, {fill: K.d0, fo: .5}) + K.p('M7 4 Q6 11 5.5 17 M10 4 V17.4 M13 4 Q14 11 14.5 17', '', 0, 0, {st: K.d1, sw: .7}), 'gyt', .06, .42)
+    + K.c(10, 3.2, 1.8, 'pop', .52, .18, {fill: K.gold}) + K.p('M3 3 H17', 'draw', .45, .15, {st: K.gold, sw: 1.2}), ''],
+  hf_vanguard: K => [K.g(K.a('M3 6.5 Q10 5 17 6.5 V13.5 Q10 12 3 13.5Z', '', 0, 0, {fill: K.d0, fo: .45}), 'sr', .06, .3, '--dx:9px') + K.p('M6 12 L10 8 L14 12', 'draw', .45, .22, {st: K.gold, sw: 1.4}), ''],
+  hf_all_rounder: K => { const n = 5, step = (K.x1 - K.r0) / n;
+    return [[0, 72, 144, 216, 288].map((a, i) => { const t = (a - 90) * Math.PI / 180; return K.c(10 + Math.cos(t) * 6.5, 10 + Math.sin(t) * 6.5, 1.8, 'pop', .1 + i * .1, .18, {fill: K.pal[i % K.pal.length]}); }).join('') + K.p('M10 3.5 L16.2 8 L13.8 15.3 H6.2 L3.8 8Z', 'draw', .6, .25, {sw: .7}),
+      Array.from({length: n}, (_, i) => K.f(`M${f1(K.r0 + i * step + 1)} ${f1(K.h - 5)} h${f1(step - 2)} v3 h${f1(2 - step)}Z`, 'fade', .1 + i * .1, .18, K.pal[i % K.pal.length], .9)).join('')]; },
+  hf_one_trick: K => [K.a('M3 9 H17 V17 H3Z', 'fade', .02, .15, {fill: K.d0, fo: .4}) + K.g(K.a('M3 9 L10 3 L17 9Z', '', 0, 0, {fill: K.d0, fo: .55}) + K.pv(.1), 'rot', .25, .3, '--r:28deg;--o:0% 100%')
+    + K.p('M3 9 H17', 'fade', .02, .15, {st: K.d1, sw: 1}) + K.g(K.star4(10, 9.5, 3.2, K.gold), 'rise', .52, .25, '--dy:4px'), ''],
+  hf_hundred_faces: K => [[0, 1, 2].flatMap(r => [0, 1, 2].map(c => { const x = 4.5 + c * 5.5, y = 4.5 + r * 5.5;
+    return K.g(K.c(x, y, 2.4, '', 0, 0, {fill: K.pal[(r + c) % 3], fo: .55}) + K.c(x - .8, y - .4, .35, '', 0, 0, {fill: K.deep}) + K.c(x + .8, y - .4, .35, '', 0, 0, {fill: K.deep}), 'flip', .08 + (r + c) * .1, .2); })).join(''), ''],
+  hf_sharpshooter: K => [K.c(15, 10, 4.6, 'fade', .02, .2, {st: K.d1, sw: 1}) + K.c(15, 10, 2.2, 'fade', .05, .2, {st: K.gold, sw: 1}) + K.c(15, 10, .7, 'fade', .08, .2, {fill: K.gold})
+    + K.g(K.p('M1 10 H14.5 M12 8.4 L14.5 10 L12 11.6', '', 0, 0, {st: K.silver, sw: 1.1}) + K.p('M2 10 L0 8 M2 10 L0 12 M4 10 L2 8 M4 10 L2 12', '', 0, 0, {st: K.d0, sw: .9}), 'sl', .3, .16, '--dx:-12px')
+    + K.g(K.p('M3 10 C4 13 2 15 3.5 17', '', 0, 0, {st: K.gold, sw: 1}) + K.pv(.1), 'swing', .44, .35, '--o:50% 0%'), ''],
+  hf_magister: K => [K.a('M7 3 H13 L16 18 H4Z', 'fade', .02, .2, {fill: K.d0, fo: .45}) + K.p('M4.5 10.5 Q10 13 15.5 10.5', 'draw', .28, .3, {st: K.gold, sw: 1.3}) + K.p('M6 10.9 v1.2 M8 11.5 v1.2 M10 11.7 v1.2 M12 11.5 v1.2 M14 10.9 v1.2', 'draw', .45, .2, {st: K.deep, sw: .6})
+    + `<g class="v v-pop" style="--k:.6;--len:.18;--kr:.12">${K.star4(8, 6.5, 1.6, K.mist)}</g><g class="v v-pop" style="--k:.68;--len:.18;--kr:.04">${K.star4(12.5, 15, 1.6, K.mist)}</g>`, ''],
+  hf_hidden_sleeve: K => [K.a('M1 5 H12 V15 H1Z', 'fade', .02, .2, {fill: K.d0, fo: .55}) + K.p('M12 5 V15', 'fade', .02, .2, {st: K.d1, sw: 1.6})
+    + K.g(K.f('M12 8.8 L19 10 L12 11.2Z', '', 0, 0, K.silver, .95), 'sl', .3, .3, '--dx:-6px'), ''],
+  hf_war_kilt: K => [K.p('M3 4 H17', 'draw', .02, .15, {st: K.gold, sw: 1.6}) + [0, 1, 2, 3, 4].map(i => K.g(`<path d="M${3 + i * 2.8} 4.4 H${5.8 + i * 2.8} L${6.6 + i * 3.1} 17 H${2.4 + i * 3.1}Z" fill="${[K.d0, K.d1][i % 2]}" fill-opacity=".45" stroke="${K.LC}" stroke-width=".6" vector-effect="non-scaling-stroke"/>`, 'billow', .1 + i * .07, .28, '--o:50% 0%')).join(''), ''],
+  hf_plate_lining: K => [K.p('M4 5 Q10 2 16 5 V16 Q10 19 4 16Z', 'draw', .5, .3, {st: K.d1, sw: 1.6}) + [5, 9, 13].map((y, i) => K.g(K.a(`M4 ${y} Q10 ${y - 3} 16 ${y} V${y + 3.6} Q10 ${y + .6} 4 ${y + 3.6}Z`, '', 0, 0, {fill: K.d0, fo: .55}) + K.c(5.5, y + 1.6, .6, '', 0, 0, {fill: K.mist}) + K.c(14.5, y + 1.6, .6, '', 0, 0, {fill: K.mist}), 'drop', .06 + i * .12, .2)).join(''), ''],
+  hf_heartguard: K => [K.p(HEART, 'draw', .06, .42, {st: K.d0, sw: 1.2}) + K.f(HEART, 'fade', .5, .2, K.d0, .3) + K.c(12.6, 8.2, .9, 'pop', .62, .15, {fill: K.mist}), ''],
+  hf_bookmaker: K => [K.a('M4 2 H16 V18 H4Z', 'fade', .02, .15, {fill: K.d0, fo: .3}) + [5.5, 8.5, 11.5, 14.5].map((y, i) => K.p(`M5.5 ${y} H14.5`, 'draw', .1 + i * .09, .14, {st: K.d1, sw: .8})).join('') + K.p('M11 3 V17', 'draw', .45, .15, {st: K.gold, sw: .7})
+    + K.mv(K.p('M0 0 L5 -5', '', 0, 0, {st: K.gold, sw: 1.2}), 8, 15, 13, 14.5, .55, .2) + K.c(13, 14.5, .8, 'pop', .72, .12, {fill: K.gold}), ''],
+  hf_iou: K => [K.g(K.a('M3 4 H14 L17 7 V16 H3Z', '', 0, 0, {fill: K.d0, fo: .55}) + K.p('M14 4 V7 H17', '', 0, 0, {sw: .8}), 'flip', .04, .28)
+    + K.p('M1 10 H19', 'draw', .36, .25, {st: K.d1, sw: 1.1}) + K.p('M19 12.6 H1', 'draw', .62, .22, {st: K.gold, sw: 1.1}), ''],
+  hf_dueling_glove: K => [K.g(K.a('M6 18 V9 L4.4 5 L6 4.4 L7.6 8 V3 H9.2 V8 V2.4 H10.8 V8 V3 H12.4 V8.6 L14.6 6 L15.8 7 L13 12 V18Z', '', 0, 0, {fill: K.d0, fo: .5}) + K.p('M6 15.5 H13', '', 0, 0, {st: K.gold, sw: 1.2}) + K.pv(12), 'toss', .06, .42), ''],
+  hf_night_owl: K => { const ps = [[3, 4], [7, 2.5], [12, 3.5], [16, 2]], tip = [15.2, 8.2];
+    return [ps.map((q, i) => K.g(K.star4(q[0], q[1], 1.6, K.mist), 'pop', .08 + i * .09, .15)).join('') + K.p('M' + ps.map(q => q.join(' ')).join(' L') + ` L${tip.join(' ')}`, 'draw', .2, .4, {st: K.lav, sw: .6, so: .8})
+      + K.f('M15.2 8.2 A6.4 6.4 0 1 0 15.6 17.4 A5 5 0 0 1 15.2 8.2Z', 'fade', .66, .2, K.lav, .25) + K.p('M15.2 8.2 A6.4 6.4 0 1 0 15.6 17.4 A5 5 0 0 1 15.2 8.2Z', 'draw', .55, .25, {st: K.lav, sw: .75}), '']; },
+  hf_streak_ribbon: K => { const xs = Array.from({length: 5}, (_, i) => K.r0 + 6 + i * Math.min(13, (K.x1 - K.r0 - 12) / 5)), y = 4;
+    return [K.a('M7 3 H13 V17 L10 14.5 L7 17Z', 'gyt', .02, .25, {fill: K.d0, fo: .45}) + K.p('M10 3 V14', 'fade', .2, .15, {st: K.gold, sw: .8}),
+      K.p(`M${f1(K.r0)} ${y} H${f1(K.x1)}`, 'draw', .02, .2, {st: K.gold, sw: .8}) + xs.map((x, i) => K.g(K.a(`M${f1(x - 2.2)} ${y} h4.4 v9 l-2.2 -2 l-2.2 2Z`, '', 0, 0, {fill: [K.d0, K.d1, K.d2][i % 3], fo: .55}), 'drop', .15 + i * .12, .2)).join('')]; },
+  hf_spark: K => { const r = rng(80), pts = Array.from({length: 5}, (_, i) => [K.r0 + 6 + r() * (K.x1 - K.r0 - 12), i % 2 ? K.bot - 1 : 6 + r() * (K.h - 18)]);
+    return [K.g(K.star4(10, 10, 6, K.d1), 'pop', .05, .2) + K.c(10, 10, 1.2, 'pop', .1, .15, {fill: K.mist}), pts.map((q, i) => K.g(K.star4(q[0], q[1], 2.6, [K.d0, K.d1, K.d2][i % 3]), 'pop', .18 + i * .13, .16)).join('')]; },
+  hf_secret_keeper: K => [K.a('M3 4 H17 V16 Q10 19 3 16Z', 'fade', .02, .15, {fill: K.d0, fo: .45}) + [6, 10, 14].map((x, i) => K.c(x, 11, .9, 'pop', .45 + i * .08, .14, {fill: K.lav})).join('') + K.p('M3 7 H17', 'fade', .02, .15, {st: K.d2, sw: .8})
+    + K.dr(K.f('M1 1 H19 V19 H1Z', '', 0, 0, K.d2, .5), 0, -10, .08, .45), ''],
+  hf_collector: K => [K.p('M2 2 H18 V18 H2Z M2 7.3 H18 M2 12.6 H18 M7.3 2 V18 M12.6 2 V18', 'draw', .04, .3, {sw: .7}) + [0, 1, 2].flatMap(r => [0, 1, 2].map(c => K.c(4.7 + c * 5.3, 4.7 + r * 5.3, 1.5, 'pop', .36 + (r * 3 + c) * .05, .12, {fill: [K.gold, K.d2, K.d0][(r + c) % 3]}))).join(''), ''],
+  // ---------------- 棱彩
+  hf_spindle: K => [K.p('M10 1 V19', 'fade', .02, .15, {st: K.silver, sw: 1}) + K.g(`<ellipse cx="10" cy="13" rx="6" ry="2.2" fill="${K.d0}" fill-opacity=".5" stroke="${K.LC}" stroke-width=".8" vector-effect="non-scaling-stroke"/>`, 'twirl', .05, .5),
+    K.p(`M${f1(K.bx(10))} ${f1(K.by(1))} C${f1(K.bx(18))} ${f1(K.by(-4))} ${f1(K.bx(26))} ${f1(K.by(14))} ${f1(K.bx(22))} ${f1(K.by(8))} S${f1(K.x1 - 10)} ${f1(K.bot)} ${f1(K.x1)} ${f1(K.bot - 6)}`, 'draw', .3, .55, {st: K.gold, sw: .9})],
+  hf_fleece: K => { const r = rng(84), cs = Array.from({length: 8}, (_, i) => [K.r0 + 6 + (i % 4) * Math.min(14, (K.x1 - K.r0 - 12) / 4) + r() * 3, K.bot - 3 - Math.floor(i / 4) * 8]);
+    return [K.p('M3 12 a3 3 0 1 1 5 -2 a3 3 0 1 1 5 0 a3 3 0 1 1 4 3', 'draw', .04, .3, {st: K.gold, sw: 1.2}) + K.f('M3 12 a3 3 0 1 1 5 -2 a3 3 0 1 1 5 0 a3 3 0 1 1 4 3 V16 H3Z', 'fade', .3, .2, K.d0, .3),
+      cs.map((q, i) => K.p(`M${f1(q[0])} ${f1(q[1])} a2.6 2.6 0 1 1 4 -1.4`, 'draw', .1 + i * .06, .2, {st: [K.d0, K.d1][i % 2], sw: 1})).join('') + K.dr(K.p(`M${f1(K.x1 - 8)} ${f1(K.bot - 3)} a2.6 2.6 0 1 1 4 -1.4`, '', 0, 0, {st: K.d0, sw: 1}), 6, -6, .66, .3)]; },
+  hf_crowned: K => { const n = 5, xs = Array.from({length: n}, (_, i) => K.r0 + 8 + i * Math.min(12, (K.x1 - K.r0 - 16) / (n - 1)));
+    return [K.a('M3 16 L4 6 L7.5 10 L10 4 L12.5 10 L16 6 L17 16Z', 'gyt', .05, .3, {fill: K.d0, fo: .45}) + K.p('M3 16 H17', 'draw', .3, .15, {st: K.gold, sw: 1.4}),
+      K.p(zig(xs[0], xs[n - 1], 8, 2.6, (xs[n - 1] - xs[0]) / (n - 1) / 2), 'draw', .55, .3, {st: K.gold, sw: .8}) + xs.map((x, i) => K.g(K.btn(x, i % 2 ? 9 : 6, 2.1, K.gold), 'drop', .1 + i * .08, .2)).join('')]; },
+  hf_seamstress: K => { const [a, b] = SHEARS(K, 1.25, '#3FC4D8');
+    return [K.at(6, 10, K.g(a, 'rot', .06, .25, '--r:-24deg') + K.g(b, 'rot', .06, .25, '--r:24deg')) + K.c(6, 10, .9, 'pop', .3, .12, {fill: K.mist}), '']; },
+  hf_prism_thread: K => [K.at(10, 10, K.needle(), -35) + K.p('M14 6 C20 9 18 16 11 15 C5 14 4 7 9 6', 'draw', .1, .4, {st: K.d0, sw: 1.3}) + K.p('M14 6 C20 9 18 16 11 15 C5 14 4 7 9 6', 'draw', .16, .4, {st: K.d1, sw: .7}), ''],
+  hf_hexweave: K => { const R = 4.4, ord = [[0, 0], [1, 0], [.5, .866], [-.5, .866], [-1, 0], [-.5, -.866], [.5, -.866]];
+    return ['', ord.map(([u, v], i) => { const x = K.cx + 4 + u * R * 1.8, y = K.cy + v * R * 1.8; return K.g(`<path d="${HEX(x, y, R)}" fill="${K.pal[i % 4]}" fill-opacity=".38" stroke="${K.LC}" stroke-width=".8" vector-effect="non-scaling-stroke"/>`, 'pop', .08 + i * .07, .2); }).join('')]; },
+  hf_midnight: K => [K.c(10, 10, 7.5, 'fade', .02, .2, {st: K.d2, sw: 1}) + K.p('M10 10 L13 12', 'fade', .02, .2, {st: K.mist, sw: 1.2}) + K.g(K.p('M10 10 V3.6', '', 0, 0, {st: K.mist, sw: 1}) + K.pv(6.4), 'rot', .1, .4, '--r:-150deg'),
+    K.p(`M${f1(K.r0 + 10)} 3 C${f1(K.r0 + 30)} ${f1(K.h * .4)} ${f1(K.x1 - 30)} ${f1(K.h * .3)} ${f1(K.x1 - 6)} ${f1(K.h - 4)}`, 'draw', .55, .28, {st: K.mist, sw: .8, so: .7})],
+  hf_mind_reader: K => ['', [5, 9, 13].map((r, i) => K.c(K.cx + 2, K.cy, r, 'ring', .1 + i * .22, .3, {st: [K.d0, K.d1, K.mist][i], sw: .9})).join('')],
+  hf_twin_souls: K => [K.p('M10 17 C3 12 3 6 7 5 C9 4.5 10 6 10 7', 'draw', .2, .45, {st: K.d0, sw: 1.3}) + K.p('M10 17 C17 12 17 6 13 5 C11 4.5 10 6 10 7', 'draw', .2, .45, {st: K.d1, sw: 1.3}),
+    K.p(wave(K.r0 - 30, K.bx(10), K.h - 5, 2.4, 14), 'draw', .02, .3, {st: K.d0, sw: .9}) + K.p(wave(K.r0 - 30, K.bx(10), K.h - 5, -2.4, 14), 'draw', .02, .3, {st: K.d1, sw: .9})],
+  hf_round_table: K => [[0, 1, 2, 3, 4].map(i => { const a0 = (i * 72 - 90) * Math.PI / 180, a1 = a0 + 72 * Math.PI / 180, r = 7;
+    return K.p(`M${f1(10 + Math.cos(a0) * r)} ${f1(10 + Math.sin(a0) * r)} A${r} ${r} 0 0 1 ${f1(10 + Math.cos(a1) * r)} ${f1(10 + Math.sin(a1) * r)}`, 'draw', .08 + i * .05, .35, {st: K.pal[i], sw: 1.4}) + K.c(10 + Math.cos(a0) * r, 10 + Math.sin(a0) * r, 1.1, 'pop', .55 + i * .03, .15, {fill: K.pal[i]}); }).join(''), ''],
+  hf_thousand_threads: K => { const P = [K.cx + 4, K.cy], src = Array.from({length: 9}, (_, i) => i < 4 ? [K.r0 + 10 + i * 18, 2] : i < 8 ? [K.r0 + 10 + (i - 4) * 18, K.h - 2] : [K.w - 3, K.cy]);
+    return ['', src.map((q, i) => K.p(`M${f1(q[0])} ${f1(q[1])} Q${f1((q[0] + P[0]) / 2)} ${f1(P[1])} ${f1(P[0])} ${f1(P[1])}`, 'draw', .04 + i * .045, .32, {st: K.pal[i % 4], sw: .8})).join('') + K.c(P[0], P[1], 1.4, 'pop', .62, .15, {fill: K.mist})]; },
+  hf_grandmaster: K => { const L = (sg, k) => K.p(`M10 18 C${10 - 8 * sg} 15 ${10 - 8 * sg} 6 ${10 - 2 * sg} 2`, 'draw', k, .4, {st: K.d0, sw: 1}) + [15, 11.5, 8, 4.5].map((y, i) => `<ellipse class="v v-pop" style="--k:${f2(k + .1 + i * .07)};--len:.14;--kr:.1" cx="${f1(10 - sg * (6.2 - Math.abs(y - 10) * .25))}" cy="${y}" rx="2" ry="1" transform="rotate(${-40 * sg} ${f1(10 - sg * (6.2 - Math.abs(y - 10) * .25))} ${y})" fill="${K.d0}" fill-opacity=".75"/>`).join('');
+    return [L(1, .08) + L(-1, .08) + K.c(10, 10, 1.4, 'pop', .6, .15, {fill: K.gold}), '']; },
+  hf_pantheon: K => [K.a('M2 7 L10 2 L18 7Z', 'drop', .45, .2, {fill: K.d0, fo: .5}) + [3.5, 7.5, 11.5, 15.5].map((x, i) => K.f(`M${x - 1} 7.5 H${x + 1} V17 H${x - 1}Z`, 'gy', .08 + i * .07, .22, K.d1, .7)).join('') + K.p('M2 17.6 H18', 'draw', .02, .15, {sw: 1.1}), ''],
+  hf_dragon_cloak: K => { const xs = [0, 1, 2, 3].map(i => K.r0 + 6 + i * Math.min(18, (K.x1 - K.r0 - 12) / 4)), y = K.bot;
+    return [K.a('M5 3 H15 L18 18 H2Z', 'fade', .02, .2, {fill: K.d0, fo: .3}) + K.p('M5 3 Q10 7 15 3', 'draw', .1, .2, {st: K.gold, sw: 1}),
+      K.g(xs.map((x, i) => K.a(`M${f1(x)} ${f1(y)} a6 6 0 0 1 12 0Z`, '', 0, 0, {fill: K.pal[i], fo: .4, st: K.pal[i]})).join('') + K.pv(.1), 'breathe', .2, .55, '--o:50% 100%')]; },
+  hf_baron_crown: K => [K.a('M3 13 H17 V17 H3Z', 'fade', .02, .2, {fill: K.d0, fo: .5}) + [4, 7, 10, 13, 16].map((x, i) => K.f(`M${x - 1.4} 13 L${x} ${i === 2 ? 2 : i % 2 ? 6 : 4} L${x + 1.4} 13Z`, 'gy', .1 + i * .07, .2, i === 2 ? K.gold : K.d2, .8)).join('') + K.c(10, 15, 1, 'pop', .55, .15, {fill: K.gold}), ''],
+  hf_tower_tailor: K => { const n = 6, step = Math.min(16, (K.x1 - K.r0 - 8) / n), y = K.h - 3;
+    return [K.a('M5 18 V7 H6.5 V4.5 H8.5 V7 H11.5 V4.5 H13.5 V7 H15 V18Z', 'gy', .02, .25, {fill: K.d0, fo: .4}) + K.p('M9 18 V13 Q10 11.5 11 13 V18', 'fade', .2, .15, {sw: .8}),
+      Array.from({length: n}, (_, i) => { const x = K.r0 + 4 + i * step; return K.p(`M${f1(x)} ${f1(y)} V${f1(y - 9)} h2 v-2 h2 v2 h2 v-2 h2 v2 h${f1(Math.max(0, step - 10))} V${f1(y)}`, 'draw', .05 + i * .07, .18, {sw: .9}) + K.c(x + step / 2 - 1, y - 4, .9, 'pop', .5 + i * .05, .12, {fill: K.gold}); }).join('')]; },
+  hf_eternal: K => [K.p('M10 10 C13 5 18.5 5 18.5 10 C18.5 15 13 15 10 10 C7 5 1.5 5 1.5 10 C1.5 15 7 15 10 10', 'draw', .04, .82, {st: K.d0, sw: 1.4}) + K.p('M10 10 C13 5 18.5 5 18.5 10 C18.5 15 13 15 10 10 C7 5 1.5 5 1.5 10 C1.5 15 7 15 10 10', 'draw', .1, .8, {st: K.mist, sw: .5, so: .7}), ''],
+  hf_quartet: K => { const y0 = K.cy - 6, xs = [0, 1, 2, 3].map(i => K.r0 + 8 + i * Math.min(13, (K.x1 - K.r0 - 16) / 4));
+    return ['', K.p([0, 1, 2, 3, 4].map(i => `M${f1(K.r0)} ${f1(y0 + i * 3)} H${f1(K.x1)}`).join(' '), 'draw', .04, .32, {sw: .6, so: .8}) + K.g(xs.map((x, i) => { const y = y0 + [9, 6, 3, 7.5][i]; return `<ellipse cx="${f1(x)}" cy="${f1(y)}" rx="2.1" ry="1.5" transform="rotate(-20 ${f1(x)} ${f1(y)})" fill="${K.pal[i]}"/>` + K.p(`M${f1(x + 2)} ${f1(y)} V${f1(y - 8)}`, '', 0, 0, {st: K.pal[i], sw: .9}); }).join(''), 'drop', .45, .25)]; },
+  hf_vestments: K => [K.a('M6 2 H14 L17 18 H3Z', 'fade', .02, .2, {fill: K.mist, fo: .18, st: K.d1}) + K.p('M8 3 Q7 11 6 17 M10 3 V17.5 M12 3 Q13 11 14 17', 'draw', .25, .35, {st: K.mist, sw: .7, so: .7}) + K.p('M6 2 Q10 5 14 2', 'draw', .1, .2, {st: K.gold, sw: 1.1}), ''],
+  hf_unbroken: K => [K.p('M10 3 A7 7 0 1 1 9.9 3 A5 5 0 1 0 10.1 5', 'draw', .04, .7, {st: K.d0, sw: 1.3}), ''],
+  hf_sharkskin: K => [K.a('M4 16 C8 14 12 8 14 3 C15 9 16 13 17 16Z', 'rise', .3, .3, {fill: K.d1, fo: .45, ex: '--dy:7px'}),
+    K.g(K.p(wave(K.r0 - 20, K.x1 + 10, K.h - 5, 1.6, 16), '', 0, 0, {st: K.d1, sw: 1.1}) + K.f(`M${f1(K.r0 - 20)} ${f1(K.h - 5)} H${f1(K.x1 + 10)} V${f1(K.h)} H${f1(K.r0 - 20)}Z`, '', 0, 0, K.d2, .18), 'drain', .05, .55, `--dy:${f1(-(K.h * .45))}px`)],
+  hf_little_seamstress: K => { const [a, b] = SHEARS(K, .8, '#3FC4D8');
+    return [K.at(7, 12, K.g(a, 'rot', .06, .22, '--r:-24deg') + K.g(b, 'rot', .06, .22, '--r:24deg')) + K.g(K.star4(15, 5, 3, K.mist), 'pop', .38, .2) + K.p('M15 18 V13 M15 15 C13 15 12 13.5 12.6 12.6 C14 12.6 15 13.6 15 15 M15 14 C17 14 18 12.5 17.4 11.6 C16 11.6 15 12.6 15 14', 'gy', .25, .3, {st: K.d0, sw: .9}), '']; },
+};
+
+// 量名字区：整个名字组（头像 + 名字 + "你" / 离线布标 + 角色行）的文字右沿 + 12px（T12：按整组 bbox，含布标）；夹在 30%–60%。
+// U6 r2：另量缎带 / 默契块的左沿（rx）、文字底沿（tb）和两者之间的空列（col，绣章放在这里）。
 function measure(host, opt) {
   const w = host.clientWidth || 300, h = host.clientHeight || 60, hr = host.getBoundingClientRect();
   const R = parseFloat(getComputedStyle(host).borderTopLeftRadius) || 10;
-  if (opt.swatch) return {W: w, H: h, R, nz: 0, nzRaw: 0, rx: w, gx0: Math.round(w * .3), gx1: w - 8};
-  let right = 0;
-  const textRight = el => { const rg = document.createRange(); rg.selectNodeContents(el); const r = rg.getBoundingClientRect(); return r.width ? r.right : el.getBoundingClientRect().right; };
-  host.querySelectorAll(opt.nameSel || '.pt-av, .pt-mname > *, .pt-msub').forEach(e => { right = Math.max(right, e.matches('.pt-msub') ? textRight(e) : e.getBoundingClientRect().right); });
-  const mr = host.querySelector(opt.rightSel || '.pt-mright');
-  const rx = mr && mr.getBoundingClientRect().width ? mr.getBoundingClientRect().left - hr.left : w - 12;
+  if (opt.swatch) { const c0 = Math.round(w * .6), c1 = w - 10; return {W: w, H: h, R, nz: 0, nzRaw: 0, rx: w, gx0: Math.round(w * .3), gx1: w - 8, col: [c0, c1], tb: h - 8}; }
+  let right = 0, tb = 0;
+  const textRect = el => { const rg = document.createRange(); rg.selectNodeContents(el); const r = rg.getBoundingClientRect(); return r.width ? r : el.getBoundingClientRect(); };
+  host.querySelectorAll(opt.nameSel || '.pt-av, .pt-mname > *, .pt-msub').forEach(e => { const r = e.matches('.pt-msub') ? textRect(e) : e.getBoundingClientRect(); right = Math.max(right, r.right); tb = Math.max(tb, r.bottom); });
+  // 右侧内容块：缎带 + 默契块里最靠左的那个（缎带换行到名字下面时只看默契块）
+  let rl = Infinity;
+  host.querySelectorAll(opt.rightSel || '.pt-mright > *').forEach(e => { const b = e.getBoundingClientRect(); if (b.width && b.top - hr.top < h * .62) rl = Math.min(rl, b.left); });
+  const rx = rl < Infinity ? rl - hr.left : w - 12;
   const nzRaw = right ? right - hr.left + 12 : w * .34;
   const nz = Math.min(w * .6, Math.max(w * .3, nzRaw));
   const gx0 = Math.min(nz + 2, rx - 20), gx1 = Math.max(gx0 + 18, rx - 4);
-  return {W: w, H: h, R, nz, nzRaw, rx, gx0, gx1};
+  const c0 = Math.max(nzRaw - 6, nz - 8), c1 = Math.max(c0 + 18, rx - 4);
+  return {W: w, H: h, R, nz, nzRaw, rx, gx0, gx1, col: [c0, c1], tb: tb ? tb - hr.top : h * .7};
 }
 
 // ---------------------------------------------------------------- mount
@@ -199,29 +467,33 @@ const RO = W.ResizeObserver ? new ResizeObserver(es => es.forEach(e => {
   if (host._tfxPlaying) host._tfxStale = true; else mount(host, host._tfx.id, host._tfx.opt);
 })) : null;
 function watch(host) { if (RO && !host._tfxRO) { host._tfxRO = true; RO.observe(host); } }
+const VARS = ['--tfx-grad', '--tfx-nz', '--tfx-w', '--tfx-gx', '--tfx-gc', '--tfx-dur', '--tfx-cy'];
 function mount(host, id, opt = {}) {
   const t = entry(id);
   stop(host);
   host.querySelectorAll(':scope > .tfx-l').forEach(e => e.remove());
-  if (!t) { ['--tfx-grad', '--tfx-nz', '--tfx-w', '--tfx-gx', '--tfx-gc', '--tfx-dur'].forEach(k => host.style.removeProperty(k)); host.classList.remove('tfx'); delete host.dataset.family; delete host.dataset.tier; host._tfx = null; return null; }
+  host.classList.remove('tfx-wait');
+  if (!t) { VARS.forEach(k => host.style.removeProperty(k)); host.classList.remove('tfx'); delete host.dataset.family; delete host.dataset.tier; delete host.dataset.tfxId; host._tfx = null; return null; }
   watch(host);
   host._tfxStale = false;
   const T = tok(), G = measure(host, opt), uid = 'tfx' + (++UID), p = t.palette, fam = t.family, tier = t.tier, LC = t.line;
   const ids = {tex: uid + 't', film: uid + 'f', draw: uid + 'd', drawR: uid + 'r', clip: uid + 'c', tz: uid + 'z'};
-  host.classList.add('tfx'); host.dataset.family = fam; host.dataset.tier = tier;
+  host.classList.add('tfx'); host.dataset.family = fam; host.dataset.tier = tier; host.dataset.tfxId = id;
   host.style.setProperty('--tfx-grad', t.grad);
   host.style.setProperty('--tfx-nz', f1(G.nz) + 'px');
   host.style.setProperty('--tfx-w', G.W + 'px');
   host.style.setProperty('--tfx-gx', f1(G.gx0) + 'px');
-  host.style.setProperty('--tfx-gc', f1((G.gx0 + G.gx1) / 2) + 'px');
+  host.style.setProperty('--tfx-gc', f1((G.col[0] + G.col[1]) / 2) + 'px');
+  host.style.setProperty('--tfx-cy', f1(G.H / 2) + 'px');
   const EK = fam === 'ward' ? (tier === 'gold' ? 'gilt-hair' : tier === 'prism' ? 'film' : 'selvedge') : t.edge;
   const QC = t.edge === 'topstitch' ? T.copper : LC;
-  const rnd = rng(t.seed), w = G.W, h = G.H, gc = (G.gx0 + G.gx1) / 2;
+  const rnd = rng(t.seed), w = G.W, h = G.H;
   let defs = `<linearGradient id="${ids.film}" x1="0" x2="1">${T.film.map((c, i) => `<stop offset="${i / 4}" stop-color="${c}"/>`).join('')}</linearGradient>`
     + `<clipPath id="${ids.clip}"><path d="${rrect(G, 0)}"/></clipPath>`
-    + `<linearGradient id="${ids.tz}g" gradientUnits="userSpaceOnUse" x1="0" x2="${w}" y1="0" y2="0"><stop offset="${f1(G.nz / w)}" stop-color="#fff" stop-opacity="0"/><stop offset="${f1(Math.min(1, (G.nz + w * .18) / w))}" stop-color="#fff"/></linearGradient>`
+    + `<linearGradient id="${ids.tz}g" gradientUnits="userSpaceOnUse" x1="0" x2="${w}" y1="0" y2="0"><stop offset="${f2(G.nz / w)}" stop-color="#fff" stop-opacity="0"/><stop offset="${f2(Math.min(1, (G.nz + w * .18) / w))}" stop-color="#fff"/></linearGradient>`
     + `<mask id="${ids.tz}" maskUnits="userSpaceOnUse" x="-12" y="-12" width="${w + 24}" height="${h + 24}"><rect x="-12" y="-12" width="${w + 24}" height="${h + 24}" fill="url(#${ids.tz}g)"/></mask>`;
   let g = '';
+  // 纹理（U6 r2 体系问题 a：白银档 .30 起，看得见；名字区由 tz 遮罩从 0 渐到 1）
   if (t.tex !== 'none') { defs += texture(t.tex, p, ids.tex, G, LC); g += `<g class="tfx-tex" style="opacity:${t.tex_op}" clip-path="url(#${ids.clip})" mask="url(#${ids.tz})"><rect width="${w}" height="${h}" fill="url(#${ids.tex})"/></g>`; }
   // 边：针线 / 圣洁两族由针缝出来（遮罩路径 pathLength 1）；装备时用从缎带那一端起针的路径
   const drawn = fam === 'stitch' || fam === 'hallowed';
@@ -242,113 +514,45 @@ function mount(host, id, opt = {}) {
     g += `<g>` + halves.map(d => `<path class="tfx-quilt" d="${d}" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="0" fill="none" stroke="${QC}" stroke-width="1"/>`).join('')
       + `<g class="tfx-tack">` + [[x0, y0, 1, 1], [x1, y0, -1, 1], [x1, y1, -1, -1], [x0, y1, 1, -1]].map(([x, y, sx, sy]) => `<path d="M${f1(x - sx * 1.5)} ${f1(y - sy * 1.5)} l${sx * 5} ${sy * 5}" stroke="${QC}" stroke-width="1.2" stroke-linecap="round"/>`).join('') + `</g></g>`;
   }
-  // 布纹 / 战旗 / 龙：前沿竖线（梭子 / 旗边 / 吐息线）
-  if (fam === 'weave' || fam === 'rally' || fam === 'epic') {
-    const fc = fam === 'weave' ? p[1] : p[0];
-    g += `<g clip-path="url(#${ids.clip})"><g class="tfx-front"><rect x="-2" y="0" width="3" height="${h}" fill="${fc}"/><rect x="-1" y="0" width="1" height="${h}" fill="${T.mist}" opacity="${fam === 'weave' ? 1 : .7}"/></g></g>`;
-  }
-  if (fam === 'rally') g += `<g class="tfx-run" style="--run:${w - 50}px"><rect x="10" y="${h - 3}" width="40" height="2" rx="1" fill="${T.mist}"/><rect x="40" y="${h - 3.5}" width="10" height="3" rx="1.5" fill="${p[0]}"/></g>`;
-  if (fam === 'fortune') {
-    const gl = tier === 'silver' ? LC : T.gold;     // r3.3 T4：白银档不用金
-    for (let i = 0; i < 3; i++) { const x = G.nz - 20 + i * 20, run = Math.max(40, w - 16 - x - 20);
-      g += `<g class="tfx-glint" style="--k:${(.1 + i * .14).toFixed(2)};--run:${f1(run)}px"><path d="M${f1(x)} -3 L${f1(x + 1)} 0 L${f1(x)} 3 L${f1(x - 1)} 0Z M${f1(x - 3)} 0 L${f1(x)} 1 L${f1(x + 3)} 0 L${f1(x)} -1Z" fill="${gl}"/><rect x="${f1(x - 20)}" y="-.5" width="20" height="1" fill="${gl}" opacity=".6"/></g>`; }
-  }
-  // 剪锋：静态剪痕 = 两端收尖的透镜形，裁在横幅以内（T1）；闪光只在 --d-snip 里允许溢出到晕带；黄金 / 棱彩加两片剪口唇边（T14）
-  if (fam === 'blade') {
-    const L = t.light, hw = Math.max(8, Math.min(21, (G.gx1 - G.gx0) / 2));
-    const slits = L === 'slit5' ? [0, 1, 2, 3, 4].map(i => { const x = G.gx0 + 4 + i * Math.min(10, (G.gx1 - G.gx0) / 5); return [x + 4, -6, x - 4, h + 6, (.04 + i * .067).toFixed(3)]; })
-      : L === 'slitH' ? [[G.gx0, h - 6, w - 12, h - 6, .04]] : [[gc + hw, -8, gc - hw, h + 8, .04]];
-    const clampY = (x1, y1, x2, y2) => { const f = y => x1 + (x2 - x1) * (y - y1) / (y2 - y1); return y1 === y2 ? [x1, y1, x2, y2] : [f(2), 2, f(h - 2), h - 2]; };
-    const lens = (ax, ay, bx, by, lw, off = 0) => { const n = 14, dx = bx - ax, dy = by - ay, l = Math.hypot(dx, dy), nx = -dy / l, ny = dx / l, A = [], B = [];
-      for (let i = 0; i <= n; i++) { const u = i / n, hh = lw / 2 * Math.sin(Math.PI * u) ** .7; A.push(`${f1(ax + dx * u + nx * (hh + off))} ${f1(ay + dy * u + ny * (hh + off))}`); B.push(`${f1(ax + dx * u - nx * (hh - off))} ${f1(ay + dy * u - ny * (hh - off))}`); }
-      return `M${A.join(' L')} L${B.reverse().join(' L')}Z`; };
-    slits.forEach(([x1, y1, x2, y2, k], j) => {
-      const [ax, ay, bx, by] = clampY(x1, y1, x2, y2), mid = `${uid}s${j}`;
-      // 闪光溢出只到卡片外 4px（成员卡网格间距 8px，不碰到邻卡）
-      const fx = y => (y1 === y2 ? (y < 0 ? x1 : x2) : x1 + (x2 - x1) * (y - y1) / (y2 - y1));
-      defs += `<mask id="${mid}" maskUnits="userSpaceOnUse" x="-12" y="-12" width="${w + 24}" height="${h + 24}"><path class="tfx-slit" style="--k:${k};--len:${L === 'slit5' ? .07 : .18}" d="M${f1(ax)} ${f1(ay)} L${f1(bx)} ${f1(by)}" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="0" stroke="#fff" stroke-width="6" fill="none"/></mask>`;
-      g += `<g mask="url(#${mid})"><path class="tfx-cut" d="${lens(ax, ay, bx, by, 1.6)}" fill="${LC}" fill-opacity=".85"/></g>`
-        + `<path class="tfx-flash" style="--k:${k}" d="M${f1(fx(-4))} ${f1(y1 === y2 ? y1 : -4)} L${f1(fx(h + 4))} ${f1(y1 === y2 ? y2 : h + 4)}" stroke="${T.mist}" stroke-width="2.4" stroke-linecap="round"/>`;
-      if (tier !== 'silver' && j === 0) {
-        const nx = -(by - ay), ny = bx - ax, nl = Math.hypot(nx, ny), ux = nx / nl, uy = ny / nl;
-        [1, -1].forEach(sd => { g += `<g class="tfx-lip" style="--k:${k};--lx:${f1(ux * sd * 2)}px;--ly:${f1(uy * sd * 2)}px"><path d="${lens(ax, ay, bx, by, 2, sd * 1.2)}" transform="translate(.6 .9)" fill="${T.deep}" fill-opacity=".5"/><path d="${lens(ax, ay, bx, by, 2, sd * 1.2)}" fill="${p[1] || LC}"/></g>`; });
-      }
-    });
-  }
-  // 羁绊：2 / 3 / 5 根线从两端沿下缘进来（下缘以内 5px，裁进圆角；T13），在空列下方打一个平结（两段交错的弧，深色，不是圆点）
-  if (fam === 'bond') {
-    const n = /five|round_table/.test(id) ? 5 : /thousand|convoy/.test(id) ? 3 : 2, kx = gc, ky = h - 9;
-    let th = '';
-    for (let i = 0; i < n; i++) {
-      const left = i % 2 === 0, sy = h - 6 - Math.abs(i - (n - 1) / 2) * 1.6;
-      const d = left ? `M0 ${f1(sy)} C${f1(kx * .4)} ${f1(sy + 1)} ${f1(kx * .8)} ${f1(ky + 2)} ${f1(kx)} ${f1(ky)}` : `M${w} ${f1(sy)} C${f1(w - (w - kx) * .4)} ${f1(sy + 1)} ${f1(kx + (w - kx) * .2)} ${f1(ky + 2)} ${f1(kx)} ${f1(ky)}`;
-      th += `<path class="tfx-thread" style="--k:${(i * .04).toFixed(2)}" d="${d}" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="0" fill="none" stroke="${p[i % p.length]}" stroke-width="1.3"/>`;
-    }
-    g += `<g clip-path="url(#${ids.clip})">${th}</g>`;
-    g += `<g class="tfx-knot"><path d="M${f1(kx - 6)} ${f1(ky + 1)} C${f1(kx - 3)} ${f1(ky - 5)} ${f1(kx + 2)} ${f1(ky - 5)} ${f1(kx + 1)} ${f1(ky)} C${f1(kx)} ${f1(ky + 4)} ${f1(kx - 3)} ${f1(ky + 3)} ${f1(kx - 2)} ${f1(ky)}" fill="none" stroke="${t.knot}" stroke-width="1.8" stroke-linecap="round"/>`
-      + `<path d="M${f1(kx + 6)} ${f1(ky - 1)} C${f1(kx + 3)} ${f1(ky + 5)} ${f1(kx - 2)} ${f1(ky + 5)} ${f1(kx - 1)} ${f1(ky)} C${f1(kx)} ${f1(ky - 4)} ${f1(kx + 3)} ${f1(ky - 3)} ${f1(kx + 2)} ${f1(ky)}" fill="none" stroke="${t.knot}" stroke-width="1.8" stroke-linecap="round"/></g>`;
-  }
-  // 秘织：光点沿上方晕带的一条弧依次亮起并连线；夜猫 = 最后一针落到贴布月的月尖上（T5）
-  let moon = null;
-  if (t.light === 'applique-moon') {
-    const r = Math.max(6, Math.min(11, (G.gx1 - G.gx0) / 2 - 2, h * .17)), cx = gc, cy = h / 2 + 2, r2 = r * .84, bx = cx + r * .5, by = cy - r * .41;
-    // 两圆交点（外圆 r @ c，内咬 r2 @ b）
-    const dx = bx - cx, dy = by - cy, d = Math.hypot(dx, dy), a = (r * r - r2 * r2 + d * d) / (2 * d), hh = Math.sqrt(Math.max(0, r * r - a * a));
-    const mx = cx + a * dx / d, my = cy + a * dy / d, P1 = [mx - hh * dy / d, my + hh * dx / d], P2 = [mx + hh * dy / d, my - hh * dx / d];
-    const tip = P1[1] < P2[1] ? P1 : P2, oth = tip === P1 ? P2 : P1;
-    moon = {tip, d: `M${f1(tip[0])} ${f1(tip[1])} A${f1(r)} ${f1(r)} 0 1 0 ${f1(oth[0])} ${f1(oth[1])} A${f1(r2)} ${f1(r2)} 0 0 1 ${f1(tip[0])} ${f1(tip[1])}Z`, cx, cy, r};
-  }
-  if (fam === 'arcane' || (fam === 'blade' && t.part === 'star')) {
-    const ns = tier === 'silver' ? 4 : tier === 'gold' ? 6 : 8, x0 = Math.max(G.gx0, 12), span = w - 8 - x0;
-    const pts = Array.from({length: ns}, (_, i) => { const u = i / (ns - 1); return [x0 + u * span, -3 - 7 * Math.sin(Math.PI * u) - rnd() * 1.5]; });
-    const path = moon ? [...pts].reverse().concat([moon.tip]) : pts;
-    if (fam === 'arcane') g += `<path class="tfx-cline${moon ? ' keep' : ''}" d="M${path.map(q => f1(q[0]) + ' ' + f1(q[1])).join(' L')}" pathLength="1" stroke-dasharray="1 1" fill="none" stroke="${p[1]}" stroke-width=".8"/>`;
-    pts.forEach((q, i) => { g += `<circle class="tfx-star" style="--k:${(.1 + (moon ? ns - 1 - i : i) * .06).toFixed(2)};--kr:${(.1 + (ns - 1 - i) * .06).toFixed(2)}" cx="${f1(q[0])}" cy="${f1(q[1])}" r="1.8" fill="${T.mist}"/>`; });
-  }
-  // 光
-  const Lk = t.light;
-  if (Lk === 'sweep' || Lk === 'ring') {
-    const film = tier === 'prism', gid = uid + 'w';
-    defs += `<linearGradient id="${gid}" x1="0" x2="1"><stop offset="0" stop-color="${film ? T.film[0] : T.mist}" stop-opacity="0"/>${film ? T.film.map((c, i) => `<stop offset="${(.2 + i * .15).toFixed(2)}" stop-color="${c}" stop-opacity=".55"/>`).join('') : `<stop offset=".5" stop-color="${T.mist}" stop-opacity=".5"/>`}<stop offset="1" stop-color="${T.mist}" stop-opacity="0"/></linearGradient>`;
-    g += `<g clip-path="url(#${ids.clip})" mask="url(#${ids.tz})"><g class="tfx-sweep" style="--k:.5"><rect x="0" y="-20" width="${f1(Math.min(90, w * .28))}" height="${h + 40}" fill="url(#${gid})" transform="skewX(-20)"/></g></g>`;
-  }
-  if (Lk === 'beam') {     // r3.3 T6：视野 = --mist 窄锥（峰值 .35），没有黄色模糊带
-    const gid = uid + 'n';
-    defs += `<linearGradient id="${gid}" x1="0" x2="1"><stop offset="0" stop-color="${T.mist}" stop-opacity="0"/><stop offset=".5" stop-color="${T.mist}" stop-opacity=".35"/><stop offset="1" stop-color="${T.mist}" stop-opacity="0"/></linearGradient>`;
-    g += `<g clip-path="url(#${ids.clip})" mask="url(#${ids.tz})"><g class="tfx-cone"><path d="M40 ${h + 16} L26 -16 L54 -16Z" fill="url(#${gid})"/></g></g>`;
-  }
-  if (Lk === 'spot' || Lk === 'rays') {
-    const gid = uid + 'b';
-    defs += `<radialGradient id="${gid}"><stop offset="0" stop-color="${T.mist}" stop-opacity=".55"/><stop offset="1" stop-color="${p[0]}" stop-opacity="0"/></radialGradient>`;
-    g += `<g clip-path="url(#${ids.clip})" mask="url(#${ids.tz})"><g class="tfx-beam"><ellipse cx="40" cy="${f1(h / 2)}" rx="${Lk === 'spot' ? 40 : 26}" ry="${f1(Lk === 'spot' ? h * .38 : h * .9)}" fill="url(#${gid})"/></g></g>`;
-  }
-  if (Lk === 'ripple') g += `<circle class="tfx-ripple" cx="${f1(Math.min(w - 20, G.rx + 20))}" cy="${f1(h / 2)}" r="${f1(w * .3)}" fill="none" stroke="${p[0]}" stroke-width="1.4" clip-path="url(#${ids.clip})"/>`;
-  if (moon) {
-    const tacks = [150, 195, 240].map(a => { const r = a * Math.PI / 180, x = moon.cx + moon.r * Math.cos(r), y = moon.cy + moon.r * Math.sin(r); return `M${f1(x - 1.2 * Math.cos(r))} ${f1(y - 1.2 * Math.sin(r))} l${f1(2.6 * Math.cos(r))} ${f1(2.6 * Math.sin(r))}`; }).join(' ');
-    g += `<g><path class="tfx-moonfill" d="${moon.d}" fill="${T.lav}" fill-opacity=".25"/><path class="tfx-moonline" d="${moon.d}" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="0" fill="none" stroke="${T.lav}" stroke-width=".75" stroke-linejoin="round"/>`
-      + `<path class="tfx-moontack" d="${tacks}" stroke="${T.lav}" stroke-width=".75" stroke-linecap="round"/></g>`;
-  }
-  if (Lk === 'beats') for (let i = 0; i < 4; i++) g += `<rect class="tfx-beat" style="--k:${(.1 + i * .2).toFixed(2)}" x="${f1(G.gx0 + 2 + i * 7)}" y="${h - 18}" width="3" height="10" rx="1.5" fill="${p[i % p.length]}"/>`;
   // 圣洁：下缘以内 6px 的蕾丝嵌条（两条头边夹扇贝，整条裁进圆角；T7）
   if (fam === 'hallowed') {
     const y1 = h - 6, y0 = h - 13, x0 = Math.max(0, G.gx0 - 8), n = Math.ceil((w - x0) / 10);
     g += `<g class="tfx-static" clip-path="url(#${ids.clip})" mask="url(#${ids.tz})"><path d="M${f1(x0 + 4)} ${y1 - .5} ${Array.from({length: n}, () => 'q5 -5.5 10 0').join(' ')}" fill="${T.lace}" fill-opacity=".10" stroke="${T.lace}" stroke-width=".9"/>`
       + `<path d="M${f1(x0)} ${y0} H${w} M${f1(x0)} ${y1} H${w}" stroke="${T.lace}" stroke-width=".8"/>` + Array.from({length: n}, (_, i) => `<circle cx="${f1(x0 + 9 + i * 10)}" cy="${y1 - 3}" r=".7" fill="${T.lace}"/>`).join('') + `</g>`;
   }
-  // 粒子
-  const n = t.part_n, kind = t.part;
-  for (let i = 0; i < n; i++) {
-    const halo = i % 2 === 1, top = rnd() < .5;
-    const x = halo ? G.gx0 + 8 + rnd() * Math.max(10, w - G.gx0 - 16) : G.gx0 + rnd() * Math.max(6, G.gx1 - G.gx0);
-    const y = halo ? (top ? -3 - rnd() * 5 : h + 3 + rnd() * 5) : (kind === 'snow' ? 6 + rnd() * 8 : 10 + rnd() * (h - 20));
-    let dv = DRIFT[kind] || [rnd() - .5, -1]; if (halo && !DRIFT[kind]) dv = [rnd() - .5, top ? -1 : 1];
-    const dist = kind === 'clipping' ? 4 : halo ? 5 + rnd() * 5 : 6 + rnd() * 8;
-    const col = p[1 + (i % Math.max(1, p.length - 1))] || p[0];
-    g += `<g class="tfx-p" style="--k:${(.15 + (i / n) * .4).toFixed(3)};--dx:${f1(dv[0] * dist + (rnd() - .5) * 4)}px;--dy:${f1(dv[1] * dist)}px">${particle(kind, col, x, y, rnd())}</g>`;
+  // 绣章（每个称号一枚）：静态 = 末帧；全部裁进卡片
+  const K = kit(G, t, T, rnd), E = EMB[id] ? EMB[id](K) : ['', ''];
+  g += `<g class="tfx-emb" clip-path="url(#${ids.clip})"><g transform="translate(${f1(K.cx - 10 * K.s)} ${f1(K.cy - 10 * K.s)}) scale(${f2(K.s)})">${E[0]}</g>${E[1]}</g>`;
+  // 光（一次性，都在卡片里）：视野锥、涟漪、神殿光、棱彩档的膜光扫一次（G.1：膜色带，不是 --mist 白条）
+  const Lk = t.light, gc = (G.col[0] + G.col[1]) / 2;
+  if (Lk === 'beam') {
+    const gid = uid + 'n';
+    defs += `<linearGradient id="${gid}" x1="0" x2="1"><stop offset="0" stop-color="${T.mist}" stop-opacity="0"/><stop offset=".5" stop-color="${T.mist}" stop-opacity=".32"/><stop offset="1" stop-color="${T.mist}" stop-opacity="0"/></linearGradient>`;
+    g += `<g clip-path="url(#${ids.clip})" mask="url(#${ids.tz})"><g class="tfx-cone"><path d="M40 ${h + 16} L26 -16 L54 -16Z" fill="url(#${gid})"/></g></g>`;
   }
+  if (Lk === 'rays') {
+    const gid = uid + 'b';
+    defs += `<radialGradient id="${gid}"><stop offset="0" stop-color="${T.mist}" stop-opacity=".45"/><stop offset="1" stop-color="${p[0]}" stop-opacity="0"/></radialGradient>`;
+    g += `<g clip-path="url(#${ids.clip})" mask="url(#${ids.tz})"><ellipse class="tfx-beam" cx="${f1(gc)}" cy="${f1(h * .35)}" rx="34" ry="${f1(h * .7)}" fill="url(#${gid})"/></g>`;
+  }
+  if (Lk === 'ripple') g += `<g clip-path="url(#${ids.clip})"><circle class="tfx-ripple" cx="${f1(Math.min(w - 20, G.rx + 20))}" cy="${f1(h / 2)}" r="${f1(w * .3)}" fill="none" stroke="${p[0]}" stroke-width="1.4"/></g>`;
+  if (Lk === 'sweep' && tier === 'prism') {
+    const gid = uid + 'w';
+    defs += `<linearGradient id="${gid}" x1="0" x2="1"><stop offset="0" stop-color="${T.film[0]}" stop-opacity="0"/>${T.film.map((c, i) => `<stop offset="${f2(.2 + i * .15)}" stop-color="${c}" stop-opacity=".4"/>`).join('')}<stop offset="1" stop-color="${T.film[4]}" stop-opacity="0"/></linearGradient>`;
+    g += `<g clip-path="url(#${ids.clip})" mask="url(#${ids.tz})"><g class="tfx-sweep"><rect x="0" y="-20" width="${f1(Math.min(80, w * .26))}" height="${h + 40}" fill="url(#${gid})" transform="skewX(-20)"/></g></g>`;
+  }
+  // 粒子（演员，静态不可见）：只在名字区外、卡片以内生成，漂移 ≤ 8px，裁进卡片；分两拨出（gate U6：闪烁 ≤ 3 次/秒，以前一颗一拍）
+  const n = t.part_n, kind = t.part;
+  let pg = '';
+  for (let i = 0; i < n; i++) {
+    const x = Math.max(G.gx0, G.nz) + 6 + rnd() * Math.max(10, w - Math.max(G.gx0, G.nz) - 16), y = kind === 'snow' ? 5 + rnd() * 8 : 8 + rnd() * (h - 16);
+    const dv = DRIFT[kind] || [rnd() - .5, -1], dist = 5 + rnd() * 3;
+    pg += `<g class="tfx-p" style="--k:${i % 2 ? '.44' : '.22'};--dx:${f1(dv[0] * dist)}px;--dy:${f1(dv[1] * dist)}px">${particle(kind, p[1 + (i % Math.max(1, p.length - 1))] || p[0], x, y, rnd())}</g>`;
+  }
+  if (pg) g += `<g clip-path="url(#${ids.clip})">${pg}</g>`;
   const fr = document.createDocumentFragment();
   const clip = document.createElement('div'); clip.className = 'tfx-l tfx-clip'; clip.setAttribute('aria-hidden', 'true');
-  clip.innerHTML = '<div class="tfx-bg"></div><div class="tfx-scrim"></div>';
+  clip.innerHTML = '<div class="tfx-bgw"><div class="tfx-bg"></div></div><div class="tfx-scrim"></div>';
   const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('class', 'tfx-l tfx-svg'); svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('focusable', 'false');
   svg.setAttribute('viewBox', `-12 -12 ${w + 24} ${h + 24}`); svg.setAttribute('width', w + 24); svg.setAttribute('height', h + 24);
   svg.innerHTML = `<defs>${defs}</defs>${g}`;
@@ -362,6 +566,8 @@ function mount(host, id, opt = {}) {
     });
   }
   host.prepend(fr);
+  // 快针：针只走半圈的时长（"茶还没凉就收工"）；长线 / 不断之线：针走满整段
+  host.style.setProperty('--tfx-sew', id === 'hf_quickstitch' ? '.4' : (id === 'hf_long_thread' || id === 'hf_unbroken') ? '.92' : '.8');
   host._tfx = {id, G, tier, fam, opt};
   return host._tfx;
 }
@@ -370,17 +576,18 @@ function mount(host, id, opt = {}) {
 function stop(host) {
   if (!host) return;
   host.getAnimations({subtree: true}).forEach(an => { if (an.animationName && /^tfx-/.test(an.animationName)) an.finish(); });
-  host.classList.remove('tfx-play', 'tfx-equip', 'tfx-fadeonly');
+  host.classList.remove('tfx-play', 'tfx-equip', 'tfx-fadeonly', 'tfx-wait');
   host._tfxPlaying = false;
 }
 function play(host, trigger = 'first') {
   if (!host || !host._tfx) return Promise.resolve();
+  host.classList.remove('tfx-wait');
   const lv = lvl();
   if (lv === 'off') return Promise.resolve();
   if (host._tfxPlaying) { if (trigger !== 'equip') return Promise.resolve(); stop(host); }   // 播放中不重入；装备打断首次出现
   if (lv === 'lite' && trigger === 'hover') return Promise.resolve();
   host._tfxPlaying = true;
-  host.classList.remove('tfx-play', 'tfx-equip');
+  host.classList.remove('tfx-play', 'tfx-equip', 'tfx-fadeonly');
   void host.offsetWidth;                                     // 同一帧里重加类：先让样式落到静态
   host.classList.add('tfx-play'); if (trigger === 'equip' && lv === 'full') host.classList.add('tfx-equip');
   if (trigger === 'fade') host.classList.add('tfx-fadeonly');
@@ -415,12 +622,14 @@ function bindHover(host) {
 function resetHover(root) { (root || document).querySelectorAll('.tfx').forEach(e => { if (e._tfxHover) e._tfxHover.n = 0; }); }
 // 舞台（§6a.1 第 3 条 + PM 裁定 2）：多条横幅同时首次出现 → 按顺序错开 --stagger，棱彩排在最后；整段（最后一条播完）≤ --d-tfx-prism（1.2s）：
 // 起播时刻 = min(i × --stagger, 1.2s − 本条时长)，所以棱彩从 0 起播、最后收尾。超过 5 条只淡入（trigger 'fade'）。走 MO 共享时钟。
+// 等着起播的横幅先藏住（.tfx-wait），不会先露出静态再跳回第 0 帧。
 function stagger(hosts, trigger = 'first') {
   const list = hosts.filter(x => x && x._tfx), D = MO.D;
   const order = [...list.filter(x => x.dataset.tier !== 'prism'), ...list.filter(x => x.dataset.tier === 'prism')];
   const trig = order.length > 5 ? 'fade' : trigger, budget = D.tfxPrism;
+  if (lvl() !== 'off') order.forEach(x => { if (!x._tfxPlaying) x.classList.add('tfx-wait'); });
   return Promise.all(order.map((x, i) => { const at = Math.max(0, Math.min(i * D.stagger, budget - (trig === 'fade' ? D.lite : durOf(x))));
-    return (at ? MO.wait(at) : Promise.resolve()).then(() => x.isConnected && x._tfx ? play(x, trig) : 0); }));
+    return (at ? MO.wait(at) : Promise.resolve()).then(() => { if (x.isConnected && x._tfx) return play(x, trig); x.classList.remove('tfx-wait'); return 0; }); }));
 }
 
 const css = document.createElement('style');
@@ -433,6 +642,9 @@ css.textContent = `
 .tfx > :not(.tfx-l){position:relative;z-index:2}
 .tfx-l{pointer-events:none}
 .tfx-clip{position:absolute;inset:0;border-radius:inherit;overflow:hidden;z-index:0}
+/* 底布 = .tfx-bgw（播放时的显现遮罩只挂在这一层）> .tfx-bg（名字区 45% 遮罩，永远不变）：显现遮罩的终点是全不透明，
+   所以最后一帧 = 静态（gate U6 阻断 1：以前播放时把名字区遮罩换掉了，末帧名字区是 100% 题色）。lite / off 不挂显现遮罩。 */
+.tfx-bgw{position:absolute;inset:0}
 .tfx-bg{position:absolute;inset:0;background:var(--tfx-grad);
   -webkit-mask-image:linear-gradient(90deg,rgb(0 0 0/.45) 0 var(--tfx-nz),#000 calc(var(--tfx-nz) + 18%));mask-image:linear-gradient(90deg,rgb(0 0 0/.45) 0 var(--tfx-nz),#000 calc(var(--tfx-nz) + 18%))}
 /* 名字区 scrim：--surface-1 55%（逐色验算见 tools/gen_tfx_map.py：名字 ≥ 7:1、角色行 ≥ 4.5:1） */
@@ -442,97 +654,132 @@ css.textContent = `
 .tfx-edgeR,.tfx-needle-rb{display:none}
 .tfx-equip .tfx-edgeR,.tfx-equip .tfx-needle-rb{display:inline}
 .tfx-equip .tfx-edgeL,.tfx-equip .tfx-needle-tl{display:none}
+/* 错开起播：还没轮到的横幅先藏住，不先露静态再跳回第 0 帧 */
+.tfx-wait > .tfx-l{opacity:0}
 /* 播放中才出现的演员：静止时不可见 */
-.tfx-needle,.tfx-front,.tfx-run,.tfx-glint,.tfx-flash,.tfx-star,.tfx-cline,.tfx-beat,.tfx-sweep,.tfx-beam,.tfx-cone,.tfx-ripple,.tfx-p,.tfx-lip{opacity:0}
-.tfx-p,.tfx-ripple,.tfx-knot{transform-box:fill-box;transform-origin:center}
-.tfx-sweep,.tfx-beam,.tfx-cone,.tfx-front,.tfx-run,.tfx-glint{transform-box:view-box}
+.tfx-needle,.tfx-sweep,.tfx-beam,.tfx-cone,.tfx-ripple,.tfx-p,.tfx .a{opacity:0}
+.tfx .v,.tfx .a,.tfx-p,.tfx-ripple{transform-box:fill-box;transform-origin:var(--o,50% 50%)}
+.tfx .v-gy{--o:50% 100%}.tfx .v-gyt{--o:50% 0%}.tfx .v-gx{--o:0% 50%}
+.tfx-sweep,.tfx-cone{transform-box:view-box}
 
 /* ---------- 播放（一次；首次出现 = 从名字区边缘往外；装备 = 从缎带那一端走向名字） ---------- */
-.tfx-play .tfx-bg{animation:tfx-fade calc(var(--tfx-dur)*.6) var(--ease-out) calc(var(--tfx-dur)*.25) both}
-.tfx-play[data-family=weave] .tfx-bg,.tfx-play[data-family=rally] .tfx-bg{-webkit-mask-image:linear-gradient(90deg,#000 calc(var(--tfx-m) - 28px),transparent var(--tfx-m));mask-image:linear-gradient(90deg,#000 calc(var(--tfx-m) - 28px),transparent var(--tfx-m));animation:tfx-mw-l calc(var(--tfx-dur)*.7) var(--tfx-ease,var(--ease-sew)) 0ms both,tfx-fade calc(var(--tfx-dur)*.2) var(--ease-out) 0ms both}
-.tfx-play[data-family=rally]{--tfx-ease:var(--ease-drawer)}
-.tfx-play[data-family=epic] .tfx-bg,.tfx-equip[data-family=weave] .tfx-bg,.tfx-equip[data-family=rally] .tfx-bg{-webkit-mask-image:linear-gradient(270deg,#000 calc(var(--tfx-m) - 28px),transparent var(--tfx-m));mask-image:linear-gradient(270deg,#000 calc(var(--tfx-m) - 28px),transparent var(--tfx-m));animation:tfx-mw-r calc(var(--tfx-dur)*.65) var(--ease-out) calc(var(--tfx-dur)*.05) both,tfx-fade calc(var(--tfx-dur)*.2) var(--ease-out) calc(var(--tfx-dur)*.05) both}
-.tfx-play[data-family=blade] .tfx-bg{animation:tfx-open calc(var(--tfx-dur)*.55) var(--ease-out) calc(var(--tfx-dur)*.2) both}
-.tfx-play[data-family=bond] .tfx-bg{-webkit-mask-image:radial-gradient(circle at var(--tfx-gc) 100%,#000 calc(var(--tfx-m) - 32px),transparent var(--tfx-m));mask-image:radial-gradient(circle at var(--tfx-gc) 100%,#000 calc(var(--tfx-m) - 32px),transparent var(--tfx-m));animation:tfx-mknot calc(var(--tfx-dur)*.5) var(--ease-out) calc(var(--tfx-dur)*.45) both}
-.tfx-play .tfx-tex{animation:tfx-fade calc(var(--tfx-dur)*.45) var(--ease-out) calc(var(--tfx-dur)*.4) both}
-.tfx-play[data-family=weave] .tfx-tex,.tfx-play[data-family=rally] .tfx-tex{animation:tfx-wipe-l calc(var(--tfx-dur)*.7) var(--tfx-ease,var(--ease-sew)) 0ms both}
-.tfx-play[data-family=epic] .tfx-tex,.tfx-equip[data-family=weave] .tfx-tex,.tfx-equip[data-family=rally] .tfx-tex{animation:tfx-wipe-r calc(var(--tfx-dur)*.65) var(--ease-out) calc(var(--tfx-dur)*.05) both}
-.tfx-play .tfx-edge{animation:tfx-fade calc(var(--tfx-dur)*.35) var(--ease-out) calc(var(--tfx-dur)*.3) both}
-.tfx-play .tfx-tier{animation:tfx-fade calc(var(--tfx-dur)*.3) var(--ease-out) calc(var(--tfx-dur)*.6) both}
-.tfx-play .tfx-quilt{animation:tfx-draw calc(var(--tfx-dur)*.55) var(--ease-sew) calc(var(--tfx-dur)*.1) both}
-.tfx-play .tfx-tack{animation:tfx-fade calc(var(--tfx-dur)*.15) var(--ease-out) calc(var(--tfx-dur)*.62) both}
-.tfx-play .tfx-cone{animation:tfx-cone calc(var(--tfx-dur)*.65) var(--ease-sew) calc(var(--tfx-dur)*.1) both}
-.tfx-equip .tfx-cone{animation-name:tfx-cone-r}
-.tfx-play .tfx-moonline{animation:tfx-draw calc(var(--tfx-dur)*.25) var(--ease-sew) calc(var(--tfx-dur)*.5) both}
-.tfx-play .tfx-moonfill,.tfx-play .tfx-moontack{animation:tfx-fade calc(var(--tfx-dur)*.18) var(--ease-out) calc(var(--tfx-dur)*.78) both}
-.tfx-play .tfx-static{animation:tfx-fade calc(var(--tfx-dur)*.3) var(--ease-out) calc(var(--tfx-dur)*.55) both}
-/* 针线 / 圣洁：边由针缝出来 */
-.tfx-play .tfx-draw{animation:tfx-draw calc(var(--tfx-dur)*.8) var(--ease-sew) 0ms both}
-.tfx-play .tfx-needle{animation:tfx-needle calc(var(--tfx-dur)*.8) var(--ease-sew) 0ms both,tfx-needle-op calc(var(--tfx-dur)*.88) linear 0ms both}
-/* 梭子 / 旗边 / 吐息线 */
-.tfx-play .tfx-front{animation:tfx-front-l calc(var(--tfx-dur)*.7) var(--tfx-ease,var(--ease-sew)) 0ms both}
-.tfx-play[data-family=epic] .tfx-front,.tfx-equip .tfx-front{animation:tfx-front-r calc(var(--tfx-dur)*.65) var(--ease-out) calc(var(--tfx-dur)*.05) both}
-.tfx-play .tfx-run{animation:tfx-run calc(var(--tfx-dur)*.55) var(--ease-drawer) calc(var(--tfx-dur)*.12) both}
-.tfx-play .tfx-glint{animation:tfx-run calc(var(--tfx-dur)*.4) var(--ease-out) calc(var(--tfx-dur)*var(--k)) both}
-/* 剪锋 */
-.tfx-play .tfx-slit{animation:tfx-draw calc(var(--tfx-dur)*var(--len,.18)) var(--ease-out) calc(var(--tfx-dur)*var(--k,.04)) both}
-.tfx-play .tfx-flash{animation:tfx-flash var(--d-snip) var(--ease-out) calc(var(--tfx-dur)*var(--k,.04)) both}
-.tfx-play .tfx-lip{animation:tfx-lip var(--d-fold) var(--ease-out) calc(var(--tfx-dur)*var(--k,.04) + var(--d-snip)) both}
-/* 羁绊 */
-.tfx-play .tfx-thread{animation:tfx-draw calc(var(--tfx-dur)*.45) var(--ease-sew) calc(var(--tfx-dur)*var(--k,0)) both}
-.tfx-play .tfx-knot{animation:tfx-pop calc(var(--tfx-dur)*.3) var(--ease-pop) calc(var(--tfx-dur)*.45) both}
-/* 秘织 */
-.tfx-play .tfx-star{animation:tfx-star calc(var(--tfx-dur)*.5) var(--ease-out) calc(var(--tfx-dur)*var(--k)) both}
-.tfx-equip .tfx-star{animation-delay:calc(var(--tfx-dur)*var(--kr))}
-.tfx-play .tfx-cline{animation:tfx-cline calc(var(--tfx-dur)*.6) var(--ease-out) calc(var(--tfx-dur)*.25) both}
-.tfx-play .tfx-cline.keep{animation-delay:calc(var(--tfx-dur)*.2)}
-.tfx-play .tfx-beat{animation:tfx-beat calc(var(--tfx-dur)*.2) var(--ease-out) calc(var(--tfx-dur)*var(--k)) both}
+/* 底布显现（只在 full；羽化遮罩 28–32px 软边，终点全显） */
+@property --tfx-m{syntax:'<length-percentage>';inherits:false;initial-value:100000px}
+html[data-motion=full] .tfx-play .tfx-bgw{animation:tfx-fade calc(var(--tfx-dur)*.55) var(--ease-out) calc(var(--tfx-dur)*.12) backwards}
+html[data-motion=full] .tfx-play:is([data-family=weave],[data-family=rally]) .tfx-bgw{-webkit-mask-image:linear-gradient(90deg,#000 calc(var(--tfx-m) - 28px),transparent var(--tfx-m));mask-image:linear-gradient(90deg,#000 calc(var(--tfx-m) - 28px),transparent var(--tfx-m));animation:tfx-mw calc(var(--tfx-dur)*.7) var(--tfx-ease,var(--ease-sew)) 0ms backwards}
+html[data-motion=full] .tfx-play[data-family=rally]{--tfx-ease:var(--ease-drawer)}
+html[data-motion=full] .tfx-equip:is([data-family=weave],[data-family=rally]) .tfx-bgw{-webkit-mask-image:linear-gradient(270deg,#000 calc(var(--tfx-m) - 28px),transparent var(--tfx-m));mask-image:linear-gradient(270deg,#000 calc(var(--tfx-m) - 28px),transparent var(--tfx-m))}
+html[data-motion=full] .tfx-play:is([data-family=epic],[data-family=bond]) .tfx-bgw,html[data-motion=full] .tfx-equip .tfx-bgw{-webkit-mask-image:radial-gradient(circle at var(--tfx-mo,100% 50%),#000 calc(var(--tfx-m) - 32px),transparent var(--tfx-m));mask-image:radial-gradient(circle at var(--tfx-mo,100% 50%),#000 calc(var(--tfx-m) - 32px),transparent var(--tfx-m));animation:tfx-mr calc(var(--tfx-dur)*.6) var(--ease-out) calc(var(--tfx-dur)*.05) backwards}
+html[data-motion=full] .tfx-play[data-family=bond]:not(.tfx-equip){--tfx-mo:var(--tfx-gc) 100%}
+/* 剪锋：布从空列那道剪口的两侧翻开（gate U6 非阻断 1：以前 60ms 从无到满） */
+html[data-motion=full] .tfx-play[data-family=blade]:not(.tfx-equip) .tfx-bgw{-webkit-mask-image:linear-gradient(90deg,transparent calc(var(--tfx-gc) - var(--tfx-m)),#000 calc(var(--tfx-gc) - var(--tfx-m) + 24px),#000 calc(var(--tfx-gc) + var(--tfx-m) - 24px),transparent calc(var(--tfx-gc) + var(--tfx-m)));mask-image:linear-gradient(90deg,transparent calc(var(--tfx-gc) - var(--tfx-m)),#000 calc(var(--tfx-gc) - var(--tfx-m) + 24px),#000 calc(var(--tfx-gc) + var(--tfx-m) - 24px),transparent calc(var(--tfx-gc) + var(--tfx-m)));animation:tfx-mo calc(var(--tfx-dur)*.55) var(--ease-out) calc(var(--tfx-dur)*.12) backwards}
+/* 金线：从上缘往下染 */
+html[data-motion=full] .tfx-play[data-family=fortune]:not(.tfx-equip) .tfx-bgw{-webkit-mask-image:linear-gradient(180deg,#000 calc(var(--tfx-m) - 20px),transparent var(--tfx-m));mask-image:linear-gradient(180deg,#000 calc(var(--tfx-m) - 20px),transparent var(--tfx-m));animation:tfx-mt calc(var(--tfx-dur)*.6) var(--ease-sew) calc(var(--tfx-dur)*.05) backwards}
+.tfx-play .tfx-tex{animation:tfx-fade calc(var(--tfx-dur)*.45) var(--ease-out) calc(var(--tfx-dur)*.3) backwards}
+.tfx-play:is([data-family=weave],[data-family=rally]) .tfx-tex{animation:tfx-wipe-l calc(var(--tfx-dur)*.7) var(--tfx-ease,var(--ease-sew)) 0ms backwards}
+.tfx-equip:is([data-family=weave],[data-family=rally]) .tfx-tex{animation-name:tfx-wipe-r}
+.tfx-play .tfx-edge{animation:tfx-fade calc(var(--tfx-dur)*.35) var(--ease-out) calc(var(--tfx-dur)*.3) backwards}
+.tfx-play .tfx-tier{animation:tfx-fade calc(var(--tfx-dur)*.3) var(--ease-out) calc(var(--tfx-dur)*.6) backwards}
+.tfx-play .tfx-quilt{animation:tfx-draw calc(var(--tfx-dur)*.55) var(--ease-sew) calc(var(--tfx-dur)*.1) backwards}
+.tfx-play .tfx-tack{animation:tfx-fade calc(var(--tfx-dur)*.15) var(--ease-out) calc(var(--tfx-dur)*.62) backwards}
+.tfx-play .tfx-static{animation:tfx-fade calc(var(--tfx-dur)*.3) var(--ease-out) calc(var(--tfx-dur)*.55) backwards}
+/* 针线 / 圣洁：边由针缝出来（快针半程、长线 / 不断之线全程：--tfx-sew） */
+.tfx-play .tfx-draw{animation:tfx-draw calc(var(--tfx-dur)*var(--tfx-sew,.8)) var(--ease-sew) 0ms backwards}
+.tfx-play .tfx-needle{animation:tfx-needle calc(var(--tfx-dur)*var(--tfx-sew,.8)) var(--ease-sew) 0ms backwards,tfx-needle-op calc(var(--tfx-dur)*var(--tfx-sew,.8) * 1.1) linear 0ms backwards}
+/* 绣章的动作词（每个元素自带 --k 起点 / --len 时长，按档位时长缩放；装备时用 --kr，顺序反过来，画线从另一端画） */
+.tfx-play .v,.tfx-play .a{animation-duration:calc(var(--tfx-dur)*var(--len,.3));animation-delay:calc(var(--tfx-dur)*var(--k,0));animation-fill-mode:backwards;animation-timing-function:var(--ease-out)}
+.tfx-equip .v,.tfx-equip .a{animation-delay:calc(var(--tfx-dur)*var(--kr,0))}
+.tfx-play .v-draw{animation-name:tfx-draw;animation-timing-function:var(--ease-sew)}
+.tfx-equip .v-draw{animation-name:tfx-draw-r}
+.tfx-play .v-fade{animation-name:tfx-fade}
+.tfx-play .v-pop{animation-name:tfx-pop}
+.tfx-play .v-drop{animation-name:tfx-drop}
+.tfx-play .v-rise{animation-name:tfx-rise}
+.tfx-play .v-sl{animation-name:tfx-sl}
+.tfx-play .v-sr{animation-name:tfx-sr}
+.tfx-play .v-sd{animation-name:tfx-sd}
+.tfx-play .v-spin{animation-name:tfx-spin}
+.tfx-play .v-rot{animation-name:tfx-rot;animation-timing-function:var(--ease-in-out)}
+.tfx-play .v-swing{animation-name:tfx-swing;animation-timing-function:linear}
+.tfx-play .v-press{animation-name:tfx-press}
+.tfx-play .v-tight{animation-name:tfx-tight}
+.tfx-play .v-tilt{animation-name:tfx-tilt}
+.tfx-play .v-gy,.tfx-play .v-gyt{animation-name:tfx-gy}
+.tfx-play .v-gx{animation-name:tfx-gx}
+.tfx-play .v-flip{animation-name:tfx-flip}
+.tfx-play .v-shake{animation-name:tfx-shake;animation-timing-function:linear}
+.tfx-play .v-breathe{animation-name:tfx-breathe;animation-timing-function:var(--ease-in-out)}
+.tfx-play .v-billow{animation-name:tfx-billow}
+.tfx-play .v-toss{animation-name:tfx-toss}
+.tfx-play .v-twirl{animation-name:tfx-twirl;animation-timing-function:var(--ease-in-out)}
+.tfx-play .v-ring{animation-name:tfx-ring}
+.tfx-play .v-drain{animation-name:tfx-drain;animation-timing-function:var(--ease-in-out)}
+.tfx-play .a-mv{animation-name:tfx-mv;animation-timing-function:var(--ease-sew)}
+.tfx-equip .a-mv{animation-name:tfx-mv-r}
+.tfx-play .a-dr{animation-name:tfx-dr}
+.tfx-play .a-steps{animation-name:tfx-steps;animation-timing-function:var(--ease-in-out)}
+.tfx-play .a-trace{animation-name:tfx-trace;animation-timing-function:linear}
 /* 光 */
-.tfx-play .tfx-sweep{animation:tfx-sweep calc(var(--tfx-dur)*.45) var(--ease-in-out) calc(var(--tfx-dur)*var(--k,.5)) both}
+.tfx-play .tfx-cone{animation:tfx-cone calc(var(--tfx-dur)*.65) var(--ease-sew) calc(var(--tfx-dur)*.25) backwards}
+.tfx-equip .tfx-cone{animation-name:tfx-cone-r}
+.tfx-play .tfx-sweep{animation:tfx-sweep calc(var(--tfx-dur)*.4) var(--ease-in-out) calc(var(--tfx-dur)*.55) backwards}
 .tfx-equip .tfx-sweep{animation-name:tfx-sweep-r}
-.tfx-play .tfx-beam{animation:tfx-beam calc(var(--tfx-dur)*.65) var(--ease-sew) calc(var(--tfx-dur)*.1) both}
-.tfx-play .tfx-ripple{animation:tfx-ripple calc(var(--tfx-dur)*.6) var(--ease-out) calc(var(--tfx-dur)*.2) both}
-.tfx-play .tfx-p{animation:tfx-p calc(var(--tfx-dur)*.5) var(--ease-out) calc(var(--tfx-dur)*var(--k)) both}
+.tfx-play .tfx-beam{animation:tfx-glow calc(var(--tfx-dur)*.55) var(--ease-out) calc(var(--tfx-dur)*.4) backwards}
+.tfx-play .tfx-ripple{animation:tfx-ripple calc(var(--tfx-dur)*.6) var(--ease-out) calc(var(--tfx-dur)*.3) backwards}
+.tfx-play .tfx-p{animation:tfx-p calc(var(--tfx-dur)*.5) var(--ease-out) calc(var(--tfx-dur)*var(--k)) backwards}
 
 @keyframes tfx-fade{from{opacity:0}}
+@keyframes tfx-mw{from{--tfx-m:var(--tfx-nz)}to{--tfx-m:calc(100% + 28px)}}
+@keyframes tfx-mr{from{--tfx-m:0px}to{--tfx-m:calc(var(--tfx-w) + 120px)}}
+@keyframes tfx-mo{from{--tfx-m:12px}to{--tfx-m:calc(var(--tfx-w) + 40px)}}
+@keyframes tfx-mt{from{--tfx-m:0%}to{--tfx-m:calc(100% + 20px)}}
 @keyframes tfx-wipe-l{from{clip-path:inset(0 calc(100% - var(--tfx-nz)) 0 0)}to{clip-path:inset(0 0 0 0)}}
 @keyframes tfx-wipe-r{0%{clip-path:inset(0 0 0 100%)}85%{clip-path:inset(0 0 0 var(--tfx-nz))}100%{clip-path:inset(0 0 0 0)}}
-@keyframes tfx-open{from{clip-path:polygon(65% 0,65% 0,57% 100%,57% 100%)}to{clip-path:polygon(-40% 0,140% 0,140% 100%,-40% 100%)}}
-/* 底布显现用羽化的遮罩边（28–32px 软边），不用 clip-path 的硬边；--tfx-m 注册成长度才能插值 */
-@property --tfx-m{syntax:'<length-percentage>';inherits:false;initial-value:0px}
-@keyframes tfx-mw-l{from{--tfx-m:var(--tfx-nz)}to{--tfx-m:calc(100% + 28px)}}
-@keyframes tfx-mw-r{0%{--tfx-m:0px}85%{--tfx-m:calc(100% - var(--tfx-nz))}100%{--tfx-m:calc(100% + 28px)}}
-@keyframes tfx-mknot{from{--tfx-m:0px}to{--tfx-m:calc(100% + 32px)}}
-@keyframes tfx-cone{0%{transform:translateX(-60px);opacity:0}20%{opacity:1}80%{opacity:1}100%{transform:translateX(calc(var(--tfx-w) - 20px));opacity:0}}
-@keyframes tfx-cone-r{0%{transform:translateX(calc(var(--tfx-w) - 20px));opacity:0}20%{opacity:1}80%{opacity:1}100%{transform:translateX(-60px);opacity:0}}
 @keyframes tfx-draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+@keyframes tfx-draw-r{from{stroke-dashoffset:-1}to{stroke-dashoffset:0}}
 @keyframes tfx-needle{from{offset-distance:0%}to{offset-distance:100%}}
 @keyframes tfx-needle-op{0%{opacity:0}6%{opacity:1}88%{opacity:1}100%{opacity:0}}
-@keyframes tfx-front-l{0%{transform:translateX(var(--tfx-nz));opacity:0}8%{opacity:1}85%{opacity:1}100%{transform:translateX(calc(var(--tfx-w) + 1px));opacity:0}}
-@keyframes tfx-front-r{0%{transform:translateX(var(--tfx-w));opacity:0}8%{opacity:1}85%{opacity:1}100%{transform:translateX(calc(var(--tfx-nz) + 12px));opacity:0}}
-@keyframes tfx-run{0%{transform:translateX(0);opacity:0}15%{opacity:1}80%{opacity:1}100%{transform:translateX(var(--run,300px));opacity:0}}
-@keyframes tfx-flash{0%{opacity:0}25%{opacity:1}100%{opacity:0}}
-@keyframes tfx-lip{0%{opacity:0;transform:none}35%{opacity:1;transform:translate(var(--lx),var(--ly))}100%{opacity:0;transform:none}}
-@keyframes tfx-pop{from{opacity:0;transform:scale(.94)}}
-@keyframes tfx-star{0%{opacity:0;transform:scale(.94)}30%{opacity:1;transform:scale(1)}100%{opacity:0}}
-@keyframes tfx-cline{0%{opacity:0;stroke-dashoffset:1}50%{opacity:.8;stroke-dashoffset:0}100%{opacity:0;stroke-dashoffset:0}}
-@keyframes tfx-beat{0%{opacity:0}30%{opacity:1}100%{opacity:0}}
-@keyframes tfx-sweep{0%{transform:translateX(-160px);opacity:0}20%{opacity:1}80%{opacity:1}100%{transform:translateX(calc(var(--tfx-w) + 80px));opacity:0}}
-@keyframes tfx-sweep-r{0%{transform:translateX(calc(var(--tfx-w) + 80px));opacity:0}20%{opacity:1}80%{opacity:1}100%{transform:translateX(-160px);opacity:0}}
-@keyframes tfx-beam{0%{transform:translateX(-120px) skewX(-24deg);opacity:0}25%{opacity:.9}75%{opacity:.9}100%{transform:translateX(calc(var(--tfx-w) + 40px)) skewX(-24deg);opacity:0}}
+@keyframes tfx-pop{0%{opacity:0;transform:scale(var(--sc,.86))}45%{opacity:1}100%{opacity:1;transform:none}}
+@keyframes tfx-drop{0%{opacity:0;transform:translateY(var(--dy,-6px))}35%{opacity:1}100%{opacity:1;transform:none}}
+@keyframes tfx-rise{0%{opacity:0;transform:translateY(var(--dy,6px))}35%{opacity:1}100%{opacity:1;transform:none}}
+@keyframes tfx-sl{0%{opacity:0;transform:translateX(var(--dx,-8px))}35%{opacity:1}100%{opacity:1;transform:none}}
+@keyframes tfx-sr{0%{opacity:0;transform:translateX(var(--dx,8px))}35%{opacity:1}100%{opacity:1;transform:none}}
+@keyframes tfx-sd{0%{opacity:0;transform:translate(var(--dx,-6px),var(--dy,6px))}35%{opacity:1}100%{opacity:1;transform:none}}
+@keyframes tfx-spin{0%{opacity:0;transform:rotate(-120deg) scale(.9)}35%{opacity:1}100%{opacity:1;transform:none}}
+@keyframes tfx-rot{from{transform:rotate(var(--r,-30deg))}to{transform:none}}
+@keyframes tfx-swing{0%{transform:rotate(-18deg)}30%{transform:rotate(14deg)}55%{transform:rotate(-8deg)}78%{transform:rotate(3deg)}100%{transform:none}}
+@keyframes tfx-press{0%{opacity:0;transform:scale(1.6)}45%{opacity:1}100%{opacity:1;transform:none}}
+@keyframes tfx-tight{from{transform:scaleX(var(--sx,1.15))}to{transform:none}}
+@keyframes tfx-tilt{0%{opacity:0;transform:rotate(14deg) translateY(-3px)}40%{opacity:1}100%{opacity:1;transform:none}}
+@keyframes tfx-gy{0%{opacity:0;transform:scaleY(.3)}40%{opacity:1}100%{opacity:1;transform:none}}
+@keyframes tfx-gx{0%{opacity:0;transform:scaleX(.2)}30%{opacity:1}100%{opacity:1;transform:none}}
+@keyframes tfx-flip{0%{opacity:0;transform:scaleX(.12)}40%{opacity:1}100%{opacity:1;transform:none}}
+@keyframes tfx-shake{0%,100%{transform:none}20%{transform:translateX(-1.6px)}45%{transform:translateX(1.4px)}70%{transform:translateX(-.8px)}}
+@keyframes tfx-breathe{0%,100%{transform:none}50%{transform:scale(1.07)}}
+@keyframes tfx-billow{0%{opacity:0;transform:skewX(-16deg) scaleX(.8)}40%{opacity:1;transform:skewX(6deg)}100%{opacity:1;transform:none}}
+@keyframes tfx-toss{0%{opacity:0;transform:translate(-8px,-10px) rotate(-150deg)}35%{opacity:1}100%{opacity:1;transform:none}}
+@keyframes tfx-twirl{0%,50%,100%{transform:none}25%,75%{transform:scaleX(.35)}}
+@keyframes tfx-ring{0%{opacity:0;transform:scale(.55)}40%{opacity:1}100%{opacity:1;transform:none}}
+@keyframes tfx-drain{from{transform:translateY(var(--dy,-20px))}to{transform:none}}
+@keyframes tfx-mv{0%{opacity:0;transform:translate(var(--ax),var(--ay))}15%{opacity:1}85%{opacity:1}100%{opacity:0;transform:translate(var(--bx),var(--by))}}
+@keyframes tfx-mv-r{0%{opacity:0;transform:translate(var(--bx),var(--by))}15%{opacity:1}85%{opacity:1}100%{opacity:0;transform:translate(var(--ax),var(--ay))}}
+@keyframes tfx-dr{0%{opacity:0;transform:none}20%{opacity:1}100%{opacity:0;transform:translate(var(--dx),var(--dy))}}
+@keyframes tfx-steps{0%{opacity:0;transform:translate(var(--s0),var(--sy))}10%{opacity:1;transform:translate(var(--s0),var(--sy))}30%,40%{transform:translate(var(--s1),var(--sy))}62%,72%{transform:translate(var(--s2),var(--sy))}90%{opacity:1;transform:translate(var(--s3),var(--sy))}100%{opacity:0;transform:translate(var(--s3),var(--sy))}}
+@keyframes tfx-trace{0%{opacity:0;stroke-dashoffset:1}15%{opacity:1}85%{opacity:1}100%{opacity:0;stroke-dashoffset:0}}
+@keyframes tfx-cone{0%{transform:translateX(-60px);opacity:0}20%{opacity:1}80%{opacity:1}100%{transform:translateX(calc(var(--tfx-w) - 20px));opacity:0}}
+@keyframes tfx-cone-r{0%{transform:translateX(calc(var(--tfx-w) - 20px));opacity:0}20%{opacity:1}80%{opacity:1}100%{transform:translateX(-60px);opacity:0}}
+@keyframes tfx-sweep{0%{transform:translateX(-120px);opacity:0}20%{opacity:1}80%{opacity:1}100%{transform:translateX(calc(var(--tfx-w) + 40px));opacity:0}}
+@keyframes tfx-sweep-r{0%{transform:translateX(calc(var(--tfx-w) + 40px));opacity:0}20%{opacity:1}80%{opacity:1}100%{transform:translateX(-120px);opacity:0}}
+@keyframes tfx-glow{0%{opacity:0}40%{opacity:.9}100%{opacity:0}}
 @keyframes tfx-ripple{0%{transform:scale(.3);opacity:0}20%{opacity:.7}100%{transform:scale(1);opacity:0}}
 @keyframes tfx-p{0%{transform:translate(0,0);opacity:0}20%{opacity:1}100%{transform:translate(var(--dx),var(--dy));opacity:0}}
 
-/* ---------- 档位（只问 MO.level()，写在 <html data-motion>） ---------- */
-html[data-motion=lite] .tfx-play *{animation:none!important}
-html[data-motion=lite] .tfx-play .tfx-bg,html[data-motion=lite] .tfx-play .tfx-tex,html[data-motion=lite] .tfx-play .tfx-edge,html[data-motion=lite] .tfx-play .tfx-edgeL,
-html[data-motion=lite] .tfx-play .tfx-tier,html[data-motion=lite] .tfx-play .tfx-static,html[data-motion=lite] .tfx-play .tfx-knot,html[data-motion=lite] .tfx-play .tfx-svg > g:not(.tfx-p){animation:tfx-fade var(--d-lite) linear both!important}
-/* 超过 5 条同时出现（PM 裁定 2）：只淡入，同 lite */
-.tfx-fadeonly *{animation:none!important}
-.tfx-fadeonly .tfx-bg,.tfx-fadeonly .tfx-tex,.tfx-fadeonly .tfx-edge,.tfx-fadeonly .tfx-edgeL,.tfx-fadeonly .tfx-tier,.tfx-fadeonly .tfx-static,.tfx-fadeonly .tfx-knot,.tfx-fadeonly .tfx-svg > g:not(.tfx-p){animation:tfx-fade var(--d-lite) linear both!important}
+/* ---------- 档位（只问 MO.level()，写在 <html data-motion>）：lite = 整层静态标志 opacity 0→1（不动遮罩、不动位置）；off = 静态 ---------- */
+html[data-motion=lite] .tfx-play *,.tfx-fadeonly *{animation:none!important}
+html[data-motion=lite] .tfx-play > .tfx-clip,html[data-motion=lite] .tfx-play > .tfx-svg,.tfx-fadeonly > .tfx-clip,.tfx-fadeonly > .tfx-svg{animation:tfx-fade var(--d-lite) linear backwards!important}
 html[data-motion=off] .tfx-play *{animation:none!important}
 `;
 document.head.append(css);
 
-W.TFX = {mount, play, stop, bindHover, resetHover, stagger, entry, measure};
+W.TFX = {mount, play, stop, bindHover, resetHover, stagger, entry, measure, EMB};
 }
