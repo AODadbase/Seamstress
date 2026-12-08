@@ -1033,6 +1033,7 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
 <script src="tfx_map.js"></script>
 <script src="tfx.js"></script>
 <script src="fame.js"></script>
+<script src="debrief.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 let target = null, kind = 'song', logSeq = 0, playing = null, waiting = '', logOpen = false;
@@ -2421,6 +2422,7 @@ async function poll() {
     }
     PARTY = s.party || null; renderParty();
     if (window.PARTYUI) try { PARTYUI.onState(s); } catch (e) { console.error(e); }   // U5：组排页、币胶囊、粉色线结
+    if (window.DEBRIEF) try { DEBRIEF.onState(s); } catch (e) { console.error(e); }   // U7：组队战报（自动展开 / 未读线结 / 选人时收起）
     if (s.logs.length) {
       const log = $('#log');
       for (const l of s.logs) log.append(el('div', null, l));
