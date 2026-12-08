@@ -25,7 +25,7 @@ _CALL_T = r"""
 const fs = require('fs'), vm = require('vm');
 const ctx = {document: {documentElement: {}, querySelectorAll: () => []}}; vm.createContext(ctx);
 const args = JSON.parse(process.argv[2]);
-vm.runInContext(fs.readFileSync(process.argv[1], 'utf8') +
+vm.runInContext(fs.readFileSync(process.argv[1], 'utf8') + '\n;' + (process.argv[3] || '') +
   '\n;globalThis.__out = ' + JSON.stringify(args) + '.map(([l, k]) => { LANG = l; return t(k); });', ctx);
 process.stdout.write(JSON.stringify(ctx.__out));
 """
@@ -37,9 +37,10 @@ def load_keys() -> dict:
     return {k: set(v) for k, v in json.loads(out).items()}
 
 
-def call_t(pairs) -> list:
-    """在 node 里按 [(lang, key), …] 逐个调用 i18n.js 的 t()，返回结果列表（抛错则 CalledProcessError）。"""
-    out = subprocess.run([NODE, "-e", _CALL_T, I18N_JS, json.dumps([list(p) for p in pairs])], capture_output=True,
+def call_t(pairs, prelude: str = "") -> list:
+    """在 node 里按 [(lang, key), …] 逐个调用 i18n.js 的 t()，返回结果列表（抛错则 CalledProcessError）。
+    prelude：加载 i18n.js 之后、调用之前先执行的一段 JS（测试里临时注入键用）。"""
+    out = subprocess.run([NODE, "-e", _CALL_T, I18N_JS, json.dumps([list(p) for p in pairs]), prelude], capture_output=True,
                          text=True, timeout=30, check=True).stdout
     return json.loads(out)
 

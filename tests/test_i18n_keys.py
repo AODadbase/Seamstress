@@ -1,9 +1,8 @@
 """F.1 `test_i18n_keys`（P9，gate P8 条件 9）：解析 `ui/i18n.js`（共用 `tests/i18n_util.py`，与 test_ui_raw_keys 不重复）。
 
 1. `ui/**` 用到的每个字面量键（`data-i18n*`、`t('…')`）在 zh、en 里都有；zh 与 en 的键集合相同。
-2. 组排 / 导航外壳约 60 个键在 es / ja / ko 里也有（`SHELL_KEYS`）。U8 交翻译之前标 `xfail(strict=True)`：
-   U8 补齐后会 XPASS 变红，逼着去掉标记。键名是 P9 按 A.4 / E.7 / E.9 / E.9b / E.13 的状态值拟的清单，
-   U 轨道落地时如果起了别的名字，在 U8 里连同本清单一起改。
+2. 组排 / 导航外壳约 60 个键在 es / ja / ko 里也有（`SHELL_KEYS`）。U8 已补齐翻译并去掉 xfail；
+   键名是 P9 按 A.4 / E.7 / E.9 / E.9b / E.13 的状态值拟的清单，以后改名连同本清单一起改。
 3. 其余 es / ja / ko 缺的键回退到英文（不是中文），不报错；哪种语言都没有的键原样返回键名、不抛错。"""
 import os
 import sys
@@ -68,7 +67,6 @@ def test_shell_list_is_about_60_and_unique():
     assert len(SHELL_KEYS) == len(set(SHELL_KEYS)) and 55 <= len(SHELL_KEYS) <= 70
 
 
-@pytest.mark.xfail(strict=True, reason="U8：组排 / 导航外壳的 es / ja / ko 翻译")
 def test_shell_keys_in_every_language(keys):
     for lang in ("zh", "en") + OTHER:
         missing = sorted(set(SHELL_KEYS) - keys[lang])
@@ -76,13 +74,13 @@ def test_shell_keys_in_every_language(keys):
 
 
 def test_other_languages_fall_back_to_english(keys):
-    gaps = sorted(k for k in keys["en"] if any(k not in keys[l] for l in OTHER))
-    assert gaps, "es / ja / ko 已经没有缺键：本条可以只留下面两个兜底断言"
-    pairs = [(l, k) for k in gaps[:10] for l in OTHER if k not in keys[l]]
-    got = call_t(pairs)
-    want = call_t([("en", k) for _l, k in pairs])
-    zh = call_t([("zh", k) for _l, k in pairs])
-    assert got == want
-    assert any(a != b for a, b in zip(want, zh))                # 确实回退到英文，不是中文
+    # U8 之后 es / ja / ko 已无缺键：临时往 zh / en 注入一个键，验证回退的是英文而不是中文
+    prelude = "I18N.zh.__fb_u8 = '中文'; I18N.en.__fb_u8 = 'English';"
+    assert call_t([(l, "__fb_u8") for l in OTHER], prelude) == ["English"] * len(OTHER)
     # 哪种语言都没有的键：原样返回键名，不抛错
     assert call_t([(l, "no_such_key_p9") for l in ("zh", "en") + OTHER]) == ["no_such_key_p9"] * 5
+
+
+def test_other_languages_have_no_gaps(keys):
+    for lang in OTHER:
+        assert not sorted(keys["en"] - keys[lang]), lang
