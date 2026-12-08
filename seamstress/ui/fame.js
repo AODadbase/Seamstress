@@ -305,7 +305,13 @@ function playDuelSettle(c, d, v) {
   if (lrb && wrb) MO.wait(T0 + dd.ringSm + 0).then(() => thread(lrb, wrb, dd.flight - 60));
   if (wrb) MO.wait(T0 + dd.ringSm + dd.flight - 60 + 0).then(() => { sewRing(wrb.querySelector('.rc-rib'), {dur: dd.ringSm, color: wrb.classList.contains('mine') ? 'var(--gwen)' : 'var(--silver)', keep: false}); const bow = wrb.querySelector('.rc-bow'); if (bow) MO.mistRing(bow); });
   const potEl = c.querySelector('.fm-pot .coin'), av = win && win.querySelector('.pt-av');
-  if (potEl && av && W.COIN) MO.wait(dd.tfxPrism).then(() => COIN.fly(potEl, av, {size: 28, lift: 36})).then(() => sewRing(av, {dur: dd.ringSm, color: 'var(--gold)', round: true}));
+  // "已发放"等币飞到赢家之后再淡进来（gate U6 小瑕疵 ③：0ms 就写着"已发放"，飞币要到 ~1.2s）
+  const paid = c.querySelector('.fm-pot.paid small');
+  const paidIn = () => paid && MO.tween(dd.base, q => { paid.style.opacity = q.toFixed(3); }, MO.E.out).then(() => { paid.style.opacity = ''; });
+  if (potEl && av && W.COIN) {
+    if (paid) paid.style.opacity = '0';
+    MO.wait(dd.tfxPrism).then(() => COIN.fly(potEl, av, {size: 28, lift: 36})).then(() => { paidIn(); return sewRing(av, {dur: dd.ringSm, color: 'var(--gold)', round: true}); });
+  }
 }
 // 24px 圣洁剪剪线（词汇表"删除 / 停止 / 失去"）：剪刀从缎带上方落到中点，张 → 合（--d-snip），线断开处两端掉两截线头
 function snip(target) {

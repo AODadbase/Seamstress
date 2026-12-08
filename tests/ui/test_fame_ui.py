@@ -546,12 +546,18 @@ def test_duel_settlement_cut_sew_coin_then_idle(env):
     settle(P)
     T.bump(P, party_view=T.fx("party_view.duel_won"))
     P.p.wait_for_function("() => PARTYUI._S.rev === 2 && !PARTYUI._S.loading && document.querySelector('#pt-duels .fm-duel[data-state=settled]')")
-    seen = set()
+    seen, paid = set(), []
+    PAID = "() => { const e = document.querySelector('#pt-duels .fm-pot.paid small'); return e ? +getComputedStyle(e).opacity : -1; }"
     for _ in range(40):
         P.adv(64, 16)
         seen |= set(P.js("() => ['.fm-snip', '.fm-thread', '.fm-sew', '.coin-fly', '.mo-mist'].filter(s => document.querySelector(s))"))
+        paid.append((bool(P.js("() => !!document.querySelector('.coin-fly')")), P.js(PAID)))
     assert {".fm-snip", ".fm-thread", ".coin-fly", ".mo-mist"} <= seen, seen
+    # U8（gate U6 小瑕疵 ③）："已发放"在飞币落地之前不可见，之后淡进来
+    first_fly = next(i for i, (f, _o) in enumerate(paid) if f)
+    assert all(o == 0 for _f, o in paid[:first_fly + 1]), paid
     settle(P)
+    assert P.js(PAID) == 1
     assert P.js("() => document.querySelectorAll('.fm-snip, .fm-thread, .fm-sew, .coin-fly, .mo-mist').length") == 0
     assert P.js("() => document.getAnimations().filter(a => a.effect && a.effect.target && a.effect.target.closest && a.effect.target.closest('#pt, .mo-layer')).length") == 0
     P.close()

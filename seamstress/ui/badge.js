@@ -88,7 +88,7 @@ function pinkKnot(x, y, r, fine = false) {
     + [[-.38, -.2], [.32, -.28], [0, .34]].map(([dx, dy]) => `<circle cx="${f2(x + dx * r)}" cy="${f2(y + dy * r)}" r="${f2(r * .17)}" fill="var(--bg-deep)" opacity=".35"/>`).join('')   // 绕线留下的小窝（不用弧线：r1 读成 Wi-Fi 符号）
     + '</g>';
 }
-// 隐藏角标 = 缝在外形左上边缘的燕尾布标（和币胶囊的剪口同一种语言），只在 ≥ 96px；CJK 写线迹字，拉丁语种只缝一段小蕾丝（不用 "?"）
+// 隐藏角标 = 缝在外形左上边缘的燕尾布标（和币胶囊的剪口同一种语言），只在 ≥ 96px；CJK 写线迹字，拉丁语种只缝一段小蕾丝（en / es 的词 Hidden / Oculto 不上图，只用来判断语种）
 function hiddenTag(px) {
   const tag = typeof t === 'function' ? t('chalk_hidden_tag') : '隐';
   const cjk = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(tag);

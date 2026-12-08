@@ -176,7 +176,7 @@ T = {
  "hf_dragon_cloak": ("epic", "#C8603A #2BB3B1 #7FB685 #9DB8FF", "scales", "film", "ember", "sweep", "hem", "四元素的鳞片一起呼吸一次"),
  "hf_baron_crown": ("epic", "#7B4FB5 #E8C77A #B794E0 #2A1846", "mantle", "film", "voidmote", "sweep", "yoke", "紫冠的尖一根根升起"),
  "hf_tower_tailor": ("rally", "#5A9AB8 #E8C77A #8A7FD0 #EEF3FF", "crenel", "film", "none", "none", "panel", "一排塔楼从左画到右，每座记上一针"),
- "hf_eternal":   ("arcane", "#B57BE0 #9DB8FF #EEF3FF #E8C77A", "spiral", "film", "none", "sweep", "pool", "∞ 线一笔画完，针跟着走，不断"),
+ "hf_eternal":   ("arcane", "#B57BE0 #9DB8FF #EEF3FF #E8C77A", "spiral", "film", "none", "sweep", "band", "∞ 线一笔画完，针跟着走，不断"),
  "hf_quartet":   ("arcane", "#7FB685 #E8C77A #C9B8F0 #7BA4F0", "staff", "film", "none", "none", "band", "四个音符同时落在线谱上（一个和弦）"),
  "hf_vestments": ("ward", "#F5F7FF #E8C77A #9DB8FF #C9B8F0", "satin", "film", "none", "none", "frame", "圣雾垂成衣褶，绗缝护边合拢"),
  "hf_unbroken":  ("stitch", "#3FA85A #7BA4F0 #EEF3FF #C9B8F0", "none", "film", "none", "sweep", "wash", "一根线绕两圈，从头到尾不断"),

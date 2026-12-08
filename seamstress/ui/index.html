@@ -810,6 +810,8 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
 #screens.nav-drag .seam-handle .peek,#screens.nav-drag .seam-handle .pk-gap{opacity:0}
 /* Tester 5：收起的抽屉宽 0，但 1px 的金色左边框留在配乐屏右缘、正好落在接缝上。收起时不要边框 */
 .drawer:not(.open){border-left-width:0}
+/* U3 备注 3：关闭时边框等宽度过渡走完再收（border 延迟一个过渡时长、0 时长切换），打开时照旧立即出现 */
+.drawer:not(.open){transition:width .3s cubic-bezier(.2,.8,.2,1),border-left-width 0s .3s}
 .seam-handle .st{stroke:var(--silver-lo);stroke-width:1.5;stroke-dasharray:3 2.4;stroke-linecap:round;opacity:.7;transition:opacity var(--d-fast) var(--ease-out)}
 .seam-handle .eye{fill:var(--silver);stroke:var(--silver-lo);stroke-width:.6;transform-box:fill-box;transform-origin:center;transition:transform var(--d-fast) var(--ease-out)}
 .seam-handle .eyeh{fill:var(--bg-deep);pointer-events:none}
