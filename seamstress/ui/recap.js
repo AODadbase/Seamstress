@@ -1105,7 +1105,7 @@ html[data-motion=off] .rc-radar .sr,html[data-motion=off] button.rc-rib .f{trans
 // 公开 API（D.7；Amendment 7 / gate U2 第 6 条：names / onTitle 两个钩子登记为公开 API；
 // miniTrend / needleHead / ribbon / lace 供组队战报（E.9b，U7）复用同一个针头、缎带和蕾丝）
 const RECAP = {fmt, resultBar, teamCompare, trend, miniTrend, sixCells, posIcon, radar, scoreboard,
-  needleHead, ribbon, lace: laceEdge, hiddenBadge, RADAR_STYLE, SIX, norm, sixTop, sixValue, names, onTitle: null, renderRecap};
-W.RECAP = RECAP;
+  needleHead, ribbon, lace: laceEdge, hiddenBadge, ensureCss, RADAR_STYLE, SIX, norm, sixTop, sixValue, names, onTitle: null, renderRecap};
+W.RECAP = RECAP;   // ensureCss：构件单独用在别的页（U5 组排页的蕾丝 / 针头）时先注入样式
 W.renderRecap = renderRecap;
 }

@@ -749,6 +749,8 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
 /* ================= E.13 主屏切换（U3，nav.js）================= */
 #screens{flex:1;min-height:0;position:relative;overflow:hidden;z-index:1;container-type:size}
 #track{display:flex;width:200%;height:100%}
+/* U5：看不见的那屏（inert）上的 CSS 循环停在当前帧（SKILL §3.5：切屏就停；例：配乐屏正在播放卡片的 spin 在组排屏时仍在跑） */
+.screen[inert] *,.screen[inert] *::before,.screen[inert] *::after{animation-play-state:paused!important}
 /* 轨道、两屏、布片、把手的位移 / 透明度全由 nav.js 在共享时钟上逐帧写：不能再叠一层 CSS 过渡（lite 档的全局 transition-duration 会让它们自己滑） */
 #track,.screen,#navsw .patch,.seam-handle{transition:none!important}
 .screen{width:50%;height:100%;display:flex;min-width:0;position:relative;outline:none}
@@ -937,7 +939,7 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
   <button class="seam-handle" data-to="party" data-side="right" data-i18n-aria="nav_handle_to_party" data-i18n-title="nav_handle_to_party"><svg viewBox="0 0 24 120" aria-hidden="true"><line class="st" x1="12" y1="12" x2="12" y2="108"/><path class="eye" d="M12 51 C15.2 55 15.2 65 12 69 C8.8 65 8.8 55 12 51Z"/><path class="eyeh" d="M12 55 C13 57 13 63 12 65 C11 63 11 57 12 55Z"/></svg></button>
 </section>
 <section class="screen" data-page="party" id="scr-party" role="tabpanel" aria-labelledby="tab-party" tabindex="-1" inert aria-hidden="true">
-  <!-- U5 填组排页主体；U3 只放标题和一句空状态 -->
+  <!-- U5：party.js 用组排页主体替换这块占位（脚本没加载时才看得到） -->
   <div class="content party-ph"><h2 data-i18n="party_tab_title"></h2><p class="small" data-i18n="nav_party_wip"></p></div>
   <button class="seam-handle" data-to="music" data-side="left" data-i18n-aria="nav_handle_to_music" data-i18n-title="nav_handle_to_music"><svg viewBox="0 0 24 120" aria-hidden="true"><line class="st" x1="12" y1="12" x2="12" y2="108"/><path class="eye" d="M12 51 C15.2 55 15.2 65 12 69 C8.8 65 8.8 55 12 51Z"/><path class="eyeh" d="M12 55 C13 57 13 63 12 65 C11 63 11 57 12 55Z"/></svg></button>
 </section>
@@ -1023,6 +1025,7 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
 <script src="coin.js"></script>
 <script src="recap.js"></script>
 <script src="stitchwork.js"></script>
+<script src="party.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 let target = null, kind = 'song', logSeq = 0, playing = null, waiting = '', logOpen = false;
@@ -2385,7 +2388,7 @@ function toggleLog(keep) {
 }
 async function poll() {
   try {
-    const s = await api('state', {since: logSeq});
+    const s = await api('state', {since: logSeq, cseq: window.PARTYUI ? PARTYUI.cseq() : undefined});
     $('#c-lcu').classList.toggle('on', s.lcu);
     $('#c-phase').classList.toggle('on', s.lcu && s.phase !== 'None');
     lastPhase = s.phase; $('#phase').textContent = phaseName(s.phase);
@@ -2407,6 +2410,7 @@ async function poll() {
       else if (!s.sync.active) syncSeen = s.sync.seq;
     }
     PARTY = s.party || null; renderParty();
+    if (window.PARTYUI) try { PARTYUI.onState(s); } catch (e) { console.error(e); }   // U5：组排页、币胶囊、粉色线结
     if (s.logs.length) {
       const log = $('#log');
       for (const l of s.logs) log.append(el('div', null, l));

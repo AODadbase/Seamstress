@@ -509,7 +509,7 @@ const NOSWIPE = 'button:not(.seam-handle), a, input, select, textarea, label, [c
                 '[draggable=true], [role=slider], .tcard, .tslot, .imp, .drawer, header, [data-noswipe]';
 NAV.NOSWIPE = NOSWIPE;
 // U4：针织成就整页（#sw.on）打开时，拖动和横扫整体禁用（gate U3 → U4 条件 10）
-const anyOverlay = () => !!document.querySelector('.modal.on, .drawer.open, #sw.on');
+const anyOverlay = () => !!document.querySelector('.modal.on, .drawer.open, #sw.on, .pt-dw:not([hidden])');   // U5：组排页的抽屉
 function selectable(el) {                 // Tester 12：可选文字（user-select:text / all）上横拖是选字，不是切屏；不用等 U5 补 data-noswipe
   for (; el && el !== screens && el instanceof Element; el = el.parentElement) {
     const u = getComputedStyle(el).userSelect || getComputedStyle(el).webkitUserSelect;
