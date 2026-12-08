@@ -255,11 +255,25 @@ const colorOf = (e, fb) => (getComputedStyle(e).getPropertyValue('--c') || '').t
 
 // ---------- 1 按下：针扎一针 ----------
 let pid = 0;
+// 针、线、十字针都画在按下点的坐标系里（x, y），整组每帧按按钮的当前位置平移：按钮在扎针期间被排版挤动（组排页第一注插入新行、
+// 按钮下移 42px）时针跟着按钮走，不会穿过别的内容，也不会落在空白处（gate U5 B3）。按钮被更高的弹窗盖住、被隐藏或移出文档时，
+// 针当场收掉（N6：借款确认框弹出时针不能画在遮罩上面）。
+const coveredBy = b => [...document.querySelectorAll('.modal.on')].some(m => !m.contains(b));
 async function press(b, e) {
   const x = e.clientX, y = e.clientY, id = 'mo-c' + (pid++);
   const A = 118 * Math.PI / 180, ux = Math.cos(A), uy = Math.sin(A), NL = 1.1, EYE = 26.5 * NL;
   const col = colorOf(b, '#E8C77A');
   const g = sv('g', {}, layer);
+  const r0 = b.getBoundingClientRect(), ox = x - r0.left, oy = y - r0.top;
+  const follow = () => {
+    if (!g.isConnected) return false;
+    const r = b.isConnected ? b.getBoundingClientRect() : null;
+    if (!r || !r.width || !r.height || coveredBy(b)) { g.remove(); return false; }
+    const dx = r.left + ox - x, dy = r.top + oy - y;
+    g.setAttribute('transform', dx || dy ? `translate(${dx.toFixed(1)} ${dy.toFixed(1)})` : '');
+  };
+  // 每帧先于下面的 tween 跑（同一个 tick 里按加入顺序执行）：这一帧画出来的针已经在按钮的新位置上
+  run(follow);
   const cp = sv('clipPath', {id}, g); const cr = sv('rect', {x: -60, y: -10, width: 60, height: 20}, cp);
   const holder = sv('g', {}, g); const nd = needle(holder, NL); nd.g.setAttribute('clip-path', `url(#${id})`);
   const thread = sv('path', {fill: 'none', stroke: col, 'stroke-width': 1.4, 'stroke-linecap': 'round', opacity: 0}, g);
@@ -273,7 +287,7 @@ async function press(b, e) {
   await tween(D.fast, k => setN(lerp(60, 0, k), 0), E.out);
   // 按钮在扎的那一点陷下去再弹回
   if (b.isConnected) {
-    const br = b.getBoundingClientRect(), lx = x - br.left, ly = y - br.top;
+    const lx = ox, ly = oy;                       // 相对按钮的扎针点（按钮此刻可能已被挤动）
     const dim = document.createElement('span'); dim.className = 'mo-dimple'; dim.style.left = lx + 'px'; dim.style.top = ly + 'px'; b.append(dim);
     b.style.transformOrigin = `${lx}px ${ly}px`;
     b.animate([{transform: 'none'}, {transform: 'scale(.95) translateY(1px)', offset: .3}, {transform: 'scale(1.012)', offset: .65}, {transform: 'none'}], {duration: D.ring, easing: EC.out});
