@@ -398,7 +398,7 @@ function labels() {
   els.tabs.querySelectorAll('button').forEach(b => { b.textContent = TAB[b.dataset.kind]; });
   const ci = S.kind === 'champion' && !S.champ;
   els.qin.setAttribute('aria-label', t(ci ? 'sw_champ_search' : 'sw_search_ph'));
-  fitPh();
+  if (!phRaf) phRaf = requestAnimationFrame(() => { phRaf = 0; fitPh(); });   // 下一帧再量（量输入框宽度会在打开那一刻强制布局；U4 r3）
   els.tb.setAttribute('aria-label', t('sw_tier_filter'));
   els.cat.setAttribute('aria-label', t('sw_cat_all')); els.st.setAttribute('aria-label', t('sw_status_all')); els.so.setAttribute('aria-label', t('sw_sort'));
   els.gback.textContent = '‹ ' + t('sw_back');
@@ -407,12 +407,18 @@ function labels() {
 
 // ---------------------------------------------------------------- 页头计数（hall_of_fame 的 ach 摘要；不读旧字段）
 // 占位文字放不下就换短版（gate U4 复审非阻塞：英文 "Search champions (name or English nai"）；完整说明留在 aria-label / title
-let phCtx = null;
+let phCtx = null, phRaf = 0;
+const phMemo = new Map();                       // "文字 | 字体 | 宽度" → 是否放得下：切页签不再每次设 canvas 字体、量字（gate U4 r2：3–5ms）
 function fitPh() {
   const q = els.qin, full = q.getAttribute('aria-label') || '', ci = S.kind === 'champion' && !S.champ;
   const cs = getComputedStyle(q), room = q.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 4;
-  phCtx = phCtx || document.createElement('canvas').getContext('2d'); phCtx.font = `${cs.fontSize} ${cs.fontFamily}`;
-  q.placeholder = room > 0 && phCtx.measureText(full).width > room ? t(ci ? 'sw_champ_search_s' : 'sw_search_ph_s') : full;
+  const font = `${cs.fontSize} ${cs.fontFamily}`, key = full + '|' + font + '|' + room;
+  let over = phMemo.get(key);
+  if (over === undefined) {
+    phCtx = phCtx || document.createElement('canvas').getContext('2d'); phCtx.font = font;
+    over = room > 0 && phCtx.measureText(full).width > room; phMemo.set(key, over);
+  }
+  q.placeholder = over ? t(ci ? 'sw_champ_search_s' : 'sw_search_ph_s') : full;
   q.title = full;
 }
 function renderHead() {
@@ -568,8 +574,13 @@ function setMode(m) {
 
 // ---------------------------------------------------------------- 虚拟网格
 const rows = new Map(), free = [], cells = [];
+// 网格在滚动容器里的起点（banner 在它上面）：layout() 里量一次（那时已经为宽度刷过布局），banner 显隐时作废；
+// rAF 里补缓冲行不再读 scrollTop / offsetTop（gate U4 r2 长任务诊断：强制同步布局）
+let baseTop = null;
+const gridBase = () => (baseTop === null ? (baseTop = els.sizer.offsetTop) : baseTop);
 function layout() {
   const w = els.sizer.clientWidth || (els.scroll.clientWidth - GUTTER);
+  baseTop = els.sizer.offsetTop;
   S.cols = Math.max(1, Math.floor((els.scroll.clientWidth - GUTTER) / COLW));
   S.cellW = Math.floor(w / S.cols);
   const nrows = Math.ceil(S.total / S.cols);
@@ -588,8 +599,9 @@ function newCell() {
 }
 function vrender() {
   if (S.mode !== 'grid') return;
-  const cols = S.cols, nrows = Math.ceil(S.total / cols), st = Math.max(0, els.scroll.scrollTop - els.sizer.offsetTop), vh = els.scroll.clientHeight;
+  const cols = S.cols, nrows = Math.ceil(S.total / cols), st = Math.max(0, els.scroll.scrollTop - gridBase()), vh = els.scroll.clientHeight;
   const top = Math.max(0, Math.floor(st / ROW) - 2), bot = Math.min(nrows - 1, Math.ceil((st + vh) / ROW) + 2);
+  win = {top, bot, gen: S.gen, cols};
   const keep = new Set();
   for (let r = top; r <= bot; r++) keep.add(r);
   const fr = Math.floor(S.focus / cols);
@@ -610,12 +622,15 @@ function vrender() {
     if (!S.items[p] && S.kind !== 'titles' && !S.pending.has(p)) loadPage(p);
   }
 }
-let bufRaf = 0;
+let bufRaf = 0, win = null;
+// 缓冲行用上一次 vrender 量好的窗口（不读布局），每帧只补一行，补完为止（gate U4 r2：同一帧补 4 行 ≈ 20 个徽章 SVG）
 function fillBuffer() {
-  if (S.mode !== 'grid' || !S.open) return;
-  const cols = S.cols, nrows = Math.ceil(S.total / cols), st = Math.max(0, els.scroll.scrollTop - els.sizer.offsetTop), vh = els.scroll.clientHeight;
-  const top = Math.max(0, Math.floor(st / ROW) - 2), bot = Math.min(nrows - 1, Math.ceil((st + vh) / ROW) + 2);
-  for (let r = top; r <= bot; r++) if (!rows.has(r)) placeRow(r);
+  if (S.mode !== 'grid' || !S.open || !win || win.gen !== S.gen || win.cols !== S.cols) return;
+  let r = win.top;
+  while (r <= win.bot && rows.has(r)) r++;
+  if (r > win.bot) return;
+  placeRow(r);
+  bufRaf = requestAnimationFrame(() => { bufRaf = 0; fillBuffer(); });
 }
 function placeRow(r) {
   const cols = S.cols;
@@ -700,12 +715,15 @@ function dotsNode(lad) {
   return [...n.cloneNode(true).childNodes];
 }
 function cellEl(i) { return els.grid.querySelector(`.sw-card[data-i="${i}"]`); }
-function focusCell(i) {
+function focusCell(i, atTop) {
   if (!S.total || S.mode !== 'grid') return;
   i = Math.max(0, Math.min(S.total - 1, i));
   const prev = cellEl(S.focus); if (prev) prev.tabIndex = -1;
   S.focus = i;
-  const r = Math.floor(i / S.cols), base = els.sizer.offsetTop, st = els.scroll.scrollTop - base, vh = els.scroll.clientHeight;
+  // 刚打开：网格已在顶部渲染好，第一张卡一定在可视区里，不读滚动几何（打开那一刻读 = 强制布局，并进长任务；U4 r3）
+  // focus() 也要布局：放到下一帧（和那一帧本来就要做的布局合并），不进 hall_of_fame 回来的那个任务
+  if (atTop) { const c = cellEl(i); if (c) { c.tabIndex = 0; requestAnimationFrame(() => { if (S.open && c.isConnected && !root.contains(document.activeElement)) c.focus({preventScroll: true}); }); return; } }
+  const r = Math.floor(i / S.cols), base = gridBase(), st = els.scroll.scrollTop - base, vh = els.scroll.clientHeight;
   if (r * ROW < st) els.scroll.scrollTop = base + r * ROW;
   else if ((r + 1) * ROW > st + vh) els.scroll.scrollTop = base + (r + 1) * ROW - vh + 8;
   vrender();
@@ -733,7 +751,7 @@ function openCell(i, el) {
 function seen() { try { return new Set(JSON.parse(localStorage.getItem('sw_seen') || '[]')); } catch (e) { return new Set(); } }
 function queueReveal() {
   revealDone = true;
-  const S0 = seen(), st = els.scroll.scrollTop - els.sizer.offsetTop, vh = els.scroll.clientHeight;
+  const S0 = seen(), st = els.scroll.scrollTop - gridBase(), vh = els.scroll.clientHeight;
   const vis = [];
   els.grid.querySelectorAll('.sw-card[data-i]').forEach(c => {
     const i = +c.dataset.i, o = S.items[i], r = Math.floor(i / S.cols);
@@ -855,7 +873,7 @@ async function loadHof1() {
   renderHead();
   if (S.hof && S.hof.ach) {
     const k = S.hof.ach.kinds || [], found = k.reduce((a, x) => a + (x.found || 0), 0);
-    els.banner.hidden = found > 0;
+    els.banner.hidden = found > 0; baseTop = null;
     if (!found) {
       els.banner.innerHTML = EMPTY_ART.replace('viewBox', 'width="48" height="48" viewBox');
       const p = h('p', null, t('sw_empty_all')), b = h('button', 'sw-btn', t('sw_easiest')); b.type = 'button';
@@ -1086,7 +1104,7 @@ async function open(opts = {}) {
   await refilter();
   if (S.mode === 'grid') cardsIn();
   SW.tti = performance.now() - firstOpenAt;
-  if (!root.contains(document.activeElement)) (S.mode === 'grid' && S.total ? focusCell(0) : els.tabs.querySelector('[aria-selected=true]').focus());
+  if (!root.contains(document.activeElement)) (S.mode === 'grid' && S.total ? focusCell(0, true) : els.tabs.querySelector('[aria-selected=true]').focus());
   document.dispatchEvent(new CustomEvent('sw:change', {detail: {open: true}}));
 }
 function close(opts = {}) {
