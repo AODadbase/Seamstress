@@ -374,7 +374,7 @@ def test_buy_flow_confirm_then_buy(env):
     assert P.js("() => document.activeElement.textContent") == "取消"                     # 默认焦点在取消
     assert "300" in P.js("() => document.querySelector('.fm-dlg').innerText")
     P.p.keyboard.press("Escape")                                                       # Esc 只关确认框，抽屉还在
-    P.p.wait_for_timeout(400)
+    P.p.wait_for_function("() => !document.querySelector('.fm-dlg')", timeout=3000)     # 真实时钟：全量并发时退场动画会慢一点
     assert not P.js("() => !!document.querySelector('.fm-dlg')") and P.js("() => !document.querySelector('.fm-dw').hidden")
     P.js("(id) => document.querySelector('.fm-dw .fm-card[data-id=' + id + '] .fm-buy .btn.fill').click()", tid)
     P.p.wait_for_selector(".fm-dlg.on")

@@ -731,7 +731,7 @@ html[data-motion=full] .tfx-play[data-family=fortune]:not(.tfx-equip) .tfx-bgw{-
 @keyframes tfx-fade{from{opacity:0}}
 @keyframes tfx-mw{from{--tfx-m:var(--tfx-nz)}to{--tfx-m:calc(100% + 28px)}}
 @keyframes tfx-mr{from{--tfx-m:0px}to{--tfx-m:calc(var(--tfx-w) + 120px)}}
-@keyframes tfx-mo{from{--tfx-m:12px}to{--tfx-m:calc(var(--tfx-w) + 40px)}}
+@keyframes tfx-mo{from{--tfx-m:24px}to{--tfx-m:calc(var(--tfx-w) + 40px)}}
 @keyframes tfx-mt{from{--tfx-m:0%}to{--tfx-m:calc(100% + 20px)}}
 @keyframes tfx-wipe-l{from{clip-path:inset(0 calc(100% - var(--tfx-nz)) 0 0)}to{clip-path:inset(0 0 0 0)}}
 @keyframes tfx-wipe-r{0%{clip-path:inset(0 0 0 100%)}85%{clip-path:inset(0 0 0 var(--tfx-nz))}100%{clip-path:inset(0 0 0 0)}}
