@@ -383,6 +383,8 @@ function build() {
   addEventListener('resize', () => { if (S.open) fitPh(); if (S.open && S.mode === 'grid') { layout(); vrender(); } });
   document.addEventListener('keydown', onKey, true);
   document.addEventListener('focusin', onFocusIn, true);
+  const mo = new MutationObserver(onModalClass);
+  document.querySelectorAll('.modal').forEach(m => mo.observe(m, {attributes: true, attributeFilter: ['class']}));
   document.addEventListener('i18n:applied', () => { if (S.open) { labels(); renderHead(); if (S.mode === 'grid') { cells.forEach(c => (c._key = '')); vrender(); } } });
   (document.getElementById('screens') || document.body).append(root);
 }
@@ -1111,8 +1113,8 @@ function tabbables(layer) {
   return [...layer.querySelectorAll(FOCUSABLE)].filter(el => el.getClientRects().length && !el.closest('[inert],[hidden]')
     && (layer !== root || (!els.det.contains(el) && !els.game.contains(el))));
 }
-function trapTab(e) {
-  const layer = topLayer(), list = tabbables(layer);
+function trapTab(e, layer = topLayer()) {
+  const list = tabbables(layer);
   if (!list.length) { e.preventDefault(); return; }
   const i = list.indexOf(document.activeElement), last = list.length - 1;
   if (i < 0 || (e.shiftKey && i === 0) || (!e.shiftKey && i === last)) {
@@ -1120,15 +1122,36 @@ function trapTab(e) {
     (e.shiftKey ? list[last] : list[0]).focus();
   }
 }
+// 更高的应用弹窗（设置等 .modal.on）盖在整页上面时，陷阱让位给它：焦点移进弹窗、Tab 在弹窗里循环；弹窗关了再接管（gate U4 r2 阻塞 1）
+const topModal = () => { const m = document.querySelectorAll('.modal.on'); return m.length ? m[m.length - 1] : null; };
+let preModal = null;
+function onModalClass() {
+  if (!S.open) return;
+  const m = topModal();
+  if (m) {
+    if (m.contains(document.activeElement)) return;
+    if (root.contains(document.activeElement)) preModal = document.activeElement;
+    const list = tabbables(m); (list[0] || m).focus({preventScroll: true});
+  } else {
+    const back = preModal; preModal = null;
+    if (root.contains(document.activeElement)) return;
+    if (back && back.isConnected && topLayer().contains(back) && back.getClientRects().length) back.focus({preventScroll: true});
+    else { const list = tabbables(topLayer()); if (list.length) list[0].focus({preventScroll: true}); }
+  }
+}
 function onFocusIn(e) {
-  if (!S.open || document.querySelector('.modal.on')) return;
+  if (!S.open) return;
+  const m = topModal();
+  if (m) { if (!m.contains(e.target) && root.contains(e.target)) { const l = tabbables(m); if (l.length) l[0].focus({preventScroll: true}); } return; }
   const layer = topLayer();
   if (layer.contains(e.target)) return;
   const list = tabbables(layer);
   if (list.length) list[0].focus({preventScroll: true});
 }
 function onKey(e) {
-  if (!S.open || document.querySelector('.modal.on')) return;
+  if (!S.open) return;
+  const m = topModal();
+  if (m) { if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) trapTab(e, m); return; }
   if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) return trapTab(e);
   if (e.key === 'Escape') {                                          // Esc 只关最上层（T24）
     e.preventDefault(); e.stopImmediatePropagation();

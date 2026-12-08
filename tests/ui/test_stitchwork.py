@@ -262,6 +262,25 @@ def test_focus_trap_page_and_drawer(page):
     assert pg.js("() => document.activeElement.id") == "u4-opener"         # 整页关闭 → 焦点回到打开页面前的位置
 
 
+def test_focus_trap_yields_to_settings_modal(page):
+    """gate U4 r2 阻塞 1：整页 + 详情打开时鼠标点底栏"设置"，焦点要进 #settings 并在里面循环；关掉设置后回到整页。"""
+    pg = page(w=1440, h=900)
+    open_sw(pg)
+    pg.js("() => document.querySelector('.sw-card[data-i=\"0\"]').focus()")
+    pg.p.keyboard.press("Enter")
+    pg.p.wait_for_selector(".sw-detail.on")
+    pg.p.locator("button:has-text('⚙')").first.click()
+    pg.p.wait_for_selector("#settings.on")
+    inside = "sel => { const a = document.activeElement; return !!(a && a.closest(sel)); }"
+    pg.p.wait_for_function("() => !!document.activeElement.closest('#settings')")
+    for key in ["Tab"] * 40 + ["Shift+Tab"] * 40:
+        pg.p.keyboard.press(key)
+        assert pg.js(inside, "#settings"), (key, pg.js("() => document.activeElement.outerHTML.slice(0, 80)"))
+    pg.js("() => closeSettings()")
+    pg.p.wait_for_function("() => !!document.activeElement.closest('.sw-detail')")
+    assert pg.js("() => SW.isOpen()")
+
+
 @pytest.mark.parametrize("lang", ["zh", "en"])
 def test_narrow_header_keeps_hidden_count_and_placeholders_fit(page, lang):
     """gate U4 复审非阻塞：960 宽页头"已发现隐藏成就"换短标签而不是消失；搜索占位文字放不下就换短版（不截断）；页头不溢出。"""
