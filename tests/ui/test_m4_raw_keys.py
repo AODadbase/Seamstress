@@ -19,6 +19,8 @@ pw_api = pytest.importorskip("playwright.sync_api")
 FX = os.path.join(E.ROOT, "tests", "fixtures", "ui")
 RAW = re.compile(r"\b(rar|hof|fame|coin|hx|tx|hf)_[a-z0-9_]+\b")       # F.3 文字验收的同一个正则
 LANGS = ("zh", "en", "es", "ja", "ko")
+RIOT = ('Seamstress was created under Riot Games\' "Legal Jibber Jabber" policy using assets owned by Riot Games. '
+        'Riot Games does not endorse or sponsor this project.')
 SECS = ("general", "player", "rules", "sound", "scenes", "party", "report", "update", "adv")
 
 
@@ -107,6 +109,9 @@ def test_every_main_screen_has_no_raw_keys(env, lang):
             P.js(f"() => openSettings('{sec}')")
             P.p.wait_for_selector("#settings.on")
             P.p.wait_for_timeout(250)
-            clean(f"settings {sec}", P.js("() => document.querySelector('#settings').innerText"))
+            txt = P.js("() => document.querySelector('#settings').innerText")
+            clean(f"settings {sec}", txt)
+            if sec == "update":                       # "关于"页：Riot 粉丝作品声明（英文原文逐字，任何语言都在）
+                assert RIOT in txt, lang
     finally:
         P.close()
