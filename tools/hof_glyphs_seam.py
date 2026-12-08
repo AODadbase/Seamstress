@@ -448,8 +448,8 @@ SEAM.update({
 def _pin_crown_n(n):
     import math
     s = '<path d="M70 392Q256 330 442 392L428 452Q256 400 84 452Z" fill="#000"/>' + ln("M108 410Q256 364 404 410", 26, PAPER, ' stroke-dasharray="34 40"')
-    for i in range(n):
-        a = -40 + 80 * i / (n - 1)
+    # U4 r3：四杀的针左右各两枚、正中空出（五杀正中有一枚），22px 下靠"中间缺一枚"和五杀分开（盲测 22 ↔ 02 互换）
+    for a in ((-48, -24, 24, 48) if n == 4 else [-40 + 80 * i / (n - 1) for i in range(n)]):
         x1, y1 = 256 + 300 * math.sin(math.radians(a)), 380 - 300 * math.cos(math.radians(a))
         s += pin(256 + 50 * math.tan(math.radians(a)) * 2.2, 380, round(x1), round(y1), 54, 46)
     return s
@@ -481,8 +481,14 @@ for _i, _a in enumerate(ROLES):
         SEAM[f"seam-lane-{_a}-{_b}-w"] = _lane_r2([_a, _b], True)
 SEAM["seam-lane-all"] = _lane_r2(ROLES)
 SEAM["seam-lane-all-w"] = _lane_r2(ROLES, True)
-# 五路齐全（组队一局五个位置各不相同）：五颗针头钉满地图，不加人头标记（22px 下标记会压住下路针头）
-SEAM["seam-five-lanes"] = _lane_r2(ROLES, all_dots=True)
+# 五路齐全（组队一局五个位置各不相同）：U4 r3 改成"三条线路的地图"——两角基地 + 上 / 中 / 下三条路，不再用针头
+# （r2 的五颗针头在 22px 下读成珠头针冠，和四杀互换误读）
+SEAM["seam-five-lanes"] = (circ(104, 408, 78) + circ(408, 104, 78)
+                           + ln("M74 290V74H290") + ln("M222 438H438V222") + ln("M190 322L322 190"))
+# 连杀接力（ptx_spree_relay）：接力棒 + 闪电（连杀 = spree 的闪电母题）；不再借 streak（连胜）的火焰（U4 r2 阻塞 2）
+_BOLT = "M318 26L178 250H262L206 410L384 172H296L360 26Z"
+SEAM["seam-relay-baton"] = (ln("M92 420L236 276", 118) + ln("M128 384L148 364M200 312L220 292", 26, PAPER)
+                            + f'<path d="{_BOLT}" fill="{PAPER}" stroke="{PAPER}" stroke-width="60" stroke-linejoin="round"/>' + fill(_BOLT))
 
 # 旧部件 → 新字形：所有用到旧部件的键一起换（系列标记保留）
 REDRAW = {
@@ -498,5 +504,6 @@ R2_KEYS = {
     "tjungle": "seam-pine+rise", "hx_five_roles_day": "seam-lane-all+gi:sun",   # 角标太小放不下日历，保留太阳
     "ptx_one_sided": "seam-seesaw", "ptc_plife": "seam-roly-poly+stack",
     "sp_champs_won50": "seam-roster-star", "tx_every_lane": "seam-five-lanes",
+    "ptx_spree_relay": "seam-relay-baton",
     "ptx_greedy_squad": "seam-hook-star", "ptx_ace_6": "seam-broom", "ptx_double_penta_party": "seam-pin-crown-double",
 }

@@ -73,3 +73,11 @@ def test_r2_redraws_are_seamstress_drawn():
     kept = {c for v in R2_KEYS.values() for c in G.components(v)}           # R2_KEYS 显式保留的旧部件（hx_five_roles_day 的太阳角标）
     assert not (set(REDRAW) & used) - kept, (set(REDRAW) & used) - kept
     assert all(G.is_seam(v) or "gi:" in v for v in R2_KEYS.values())
+
+
+def test_r3_spree_relay_own_glyph_and_quadra_vs_lanes():
+    """U4 r3：连杀接力不借连胜的火焰（白名单里不再有这对）；盲测互换的 02 五路齐全 / 22 四杀 用不同母题（地图 vs 针冠）。"""
+    _, names = G._ui_glyphs()
+    assert not any("ptx_spree_relay" in grp for grp in G.SHARED_OK)
+    assert names["ptx_spree_relay"] == "seam-relay-baton" != G.ui_glyph_name(names, "streak")
+    assert names["tx_every_lane"] == "seam-five-lanes" and G.ui_glyph_name(names, "quadras") == "seam-pin-crown-4"

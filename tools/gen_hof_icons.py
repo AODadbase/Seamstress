@@ -258,7 +258,7 @@ MIN_FEATURE, NODE_FLAG = 1.5, .60
 SHARED_OK = (
     ("deathless", "ptx_immortal_duo"), ("night", "ptx_night_owls"), ("wards", "ptx_ward_party"), ("comebacks", "ptx_comeback"),
     ("kills", "ptx_party_kills_50"), ("mvp", "ptx_triple_crown"), ("inhib", "ptx_inhib_party"), ("elders", "ptx_elder_party"),
-    ("zero", "ptx_zero_hero"), ("surrl", "ptx_early_ff"), ("thrown", "ptx_thrown"), ("urf", "ptx_urf_party"), ("streak", "ptx_spree_relay"),
+    ("zero", "ptx_zero_hero"), ("surrl", "ptx_early_ff"), ("thrown", "ptx_thrown"), ("urf", "ptx_urf_party"),
     ("wkill", "ptx_sweepers"), ("stomp", "ptx_stomp"), ("lvl18", "ptx_max_level"), ("kda", "ptx_kda_party"), ("cc", "ptx_cc_chain"),
     ("spree", "ptx_godlike_escort"), ("hteam", "ptx_nurses"), ("invade", "ptx_invaders"), ("losses", "ptx_all_in_lost"),
     ("quick", "ptx_party_speedrun"), ("aces", "ptx_ace_6"), ("arena", "ptx_arena_duo"), ("grey", "ptx_grey_party"), ("ofa", "ptx_clones"),
