@@ -516,24 +516,23 @@ def old_hof(tmp_path):
 
 def test_old_hof_loads_keeps_unlocks_and_no_mass_unlock(tmp_path):
     hof = HallOfFame(old_hof(tmp_path))
-    j = hof.to_json()
-    me = next(p for p in j["players"] if p["me"])
-    a = {x["id"]: x for x in me["achievements"]}
-    assert a["games_10"]["unlocked"] and a["games_50"]["unlocked"] and a["kills_100"]["unlocked"]
-    assert a["champ_games@887"]["unlocked"]                                            # B.14.0：@名字 → @cid
-    assert not a["turrets_50"]["unlocked"] and a["turrets_50"]["count"] == 0          # 塔伤害不再算推塔
-    before = {k for k, v in a.items() if v["unlocked"]}
+    st = lambda: next(v for v in hof.data["players"].values() if v.get("me"))         # noqa: E731
+    a = {i: hof.ach_get(i) for i in ("games_10", "games_50", "kills_100", "turrets_50")}
+    assert a["games_10"]["got"] and a["games_50"]["got"] and a["kills_100"]["got"]
+    assert "champ_games@887" in st()["ach"]                                            # B.14.0：@名字 → @cid
+    assert not a["turrets_50"]["got"] and a["turrets_50"]["have"] == 0                # 塔伤害不再算推塔
+    before = set(st()["ach"])
     p, g, rep = game(me={"s": {"TURRETS_KILLED": 1}, "turrets": 9000}, t=NOW)
     for q in rep.players:
         q.key = q.puuid
     rep.game_id = 999
     hof.record(rep)
-    me = next(p for p in hof.to_json()["players"] if p["me"])
-    after = {x["id"] for x in me["achievements"] if x["unlocked"]}
+    after = set(st()["ach"])
     assert before <= after                                                             # 旧解锁不丢
     assert not [x for x in after - before if x.startswith("turrets_")]                 # 不批量误解锁
-    assert {x["id"]: x for x in me["achievements"]}["turrets_50"]["count"] == 1
-    assert not [x for x in me["achievements"] if x["hidden"]]                          # 2.0.1 的隐藏阶梯现在可见
+    assert hof.ach_get("turrets_50")["have"] == 1
+    old = [t[0] for t in T.ACHIEVEMENTS if hof.cat.get(t[0])]
+    assert old and not [i for i in old if hof.cat.get(i)["hidden"]]                    # 2.0.1 的隐藏阶梯现在可见
 
 
 def test_apply_timeline_fills_drakes_heralds_first_tower():

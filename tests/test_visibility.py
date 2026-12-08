@@ -117,11 +117,10 @@ def test_old_hidden_ladders_now_visible_with_progress(cat):
 
 
 def test_legacy_hall_of_fame_json_never_lists_new_hidden(tmp_path):
-    """现在的 hall_of_fame 接口（2.0.1 形状，P4c 之前）只列 2.0.1 的 149 个，2.0.2 的隐藏成就一个都不会出现。"""
+    """hall_of_fame 接口（#10 v3）里 2.0.2 的未触发隐藏成就一个都不会出现。"""
     hof = HallOfFame(str(tmp_path / "h.json"))
     hof.data["players"]["pu-me"] = {"name": "me", "me": True, "counters": {"games": 3}, "champ": {}, "ach": {}}
     text = json.dumps(hof.to_json(), ensure_ascii=False)
     leaked = [i for i in A.HIDDEN_LIST if f'"{i}"' in text] + [i for i in ("cs_secret", "hx_", "tx_") if i in text]
     assert leaked == []
-    me = hof.to_json()["players"][0]
-    assert not [a for a in me["achievements"] if a["hidden"]]
+    assert "achievements" not in hof.to_json()["players"][0]                    # M4：#10 不再带 2.0.1 成就全表

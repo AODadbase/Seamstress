@@ -64,13 +64,12 @@ def test_hall_of_fame_and_dedupe(tmp_path):
         if gid == 10:
             assert "champ_pentas@99" in me.unlocked and "pentas_10" in me.unlocked     # B.14.0：@cid
     hof = postgame.PostGame(cfg, path).hof.to_json()      # 重启后还在
-    assert hof["hidden_total"] == "?" and len(hof["titles"]) == 18          # B.0.9：不给隐藏称号总数（旧窗口兼容字段只是 "?"）
+    assert "hidden_total" not in hof and len(hof["titles"]) == 18          # B.0.9：不给隐藏称号总数（M4 删了兼容字段）
     h = next(x for x in hof["hidden"] if x["id"] == "penta")
     assert h["unlocked"] and h["count"] == 13 and h["first"]["champion"] == "格温" and h["first"]["dmg"] == 45000
     assert not any(x["id"] == "baron_thief" for x in hof["hidden"])        # 没触发过的隐藏称号不返回
-    meh = next(p for p in hof["players"] if p["me"])
-    a = next(x for x in meh["achievements"] if x["id"] == "champ_pentas@99")
-    assert a["unlocked"] and a["count"] == 13 and a["need"] == 10    # 解锁后继续计数
+    meh = next(v for v in postgame.PostGame(cfg, path).hof.data["players"].values() if v.get("me"))
+    assert "champ_pentas@99" in meh["ach"] and meh["champ_c"]["99"]["pentas"] == 13    # 解锁后继续计数
     # 单排：随机队友不进名人堂
     assert all(p["me"] for p in hof["players"])
 
@@ -178,13 +177,12 @@ def test_hof_achievements_have_rarity_and_hidden(tmp_path):
     for gid in range(1, 12):
         pg.handle(eog(game_id=gid), {99: "格温"}, {"party": {"puuids": ["pu-sona"]}})
     j = pg.hof.to_json()
-    me = next(p for p in j["players"] if p["me"])
-    a = {x["id"]: x for x in me["achievements"]}
-    assert a["games_10"]["unlocked"] and a["games_10"]["rarity"] == "silver"      # B.0.12：稀有 → 白银
-    assert a["streak_10"]["unlocked"] and a["streak_10"]["rarity"] == "prism"     # 传说 → 棱彩
-    assert not a["deaths_500"]["hidden"] and not a["deaths_500"]["unlocked"]     # B.0.9：阶梯族一律可见
-    assert a["champs_20"]["count"] == 1
-    assert j["party_total"] >= 100
+    a = {i: pg.hof.ach_get(i) for i in ("games_10", "streak_10", "deaths_500", "champs_20")}
+    assert a["games_10"]["got"] and a["games_10"]["rarity"] == "silver"          # B.0.12：稀有 → 白银
+    assert a["streak_10"]["got"] and a["streak_10"]["rarity"] == "prism"         # 传说 → 棱彩
+    assert not a["deaths_500"]["hidden"] and not a["deaths_500"]["got"]         # B.0.9：阶梯族一律可见
+    assert a["champs_20"]["have"] == 1
+    assert len(j["party"]) >= 100
 
 
 def test_six_ranks_and_report_text():

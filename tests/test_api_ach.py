@@ -97,7 +97,7 @@ def test_envelope_and_fixture_shapes(hof):
 def test_hall_of_fame_v3_summary(hof):
     j = hof.to_json()
     want = fx("hall_of_fame.normal")["data"]
-    assert set(want) <= set(j) and j["hidden_total"] == "?"          # 旧窗口兼容字段：字符串，不是总数（gate P4c 条件 1）
+    assert set(want) <= set(j) and not (set(j) & LEGACY_10)          # M4：旧窗口兼容字段已删
     keys_match(j["ach"], want["ach"])
     assert len(j["recent"]) <= 12
     assert {k["id"] for k in j["ach"]["kinds"]} == {"personal", "team", "champion"}
@@ -106,6 +106,62 @@ def test_hall_of_fame_v3_summary(hof):
     assert sum(t["total"] for t in j["ach"]["tiers"].values()) == sum(k["total"] for k in j["ach"]["kinds"])
     assert j["ach"]["hidden_found"] == A.hidden_found(st["ach"]) >= 2
     assert all(h["unlocked"] for h in j["hidden"]) and j["hidden_found"] == len(j["hidden"])
+
+
+# M4（gate P4c / P4d / P9）：U4 换掉旧窗口以后删掉的 #10 旧字段；test_legacy_hof.py 随之删除，留下的约束在下面
+LEGACY_10 = {"ach_found", "ach_total", "party_found", "party_total", "hidden_total", "games", "wins"}
+UI_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "seamstress", "ui")
+
+
+def ui_reads_10() -> set:
+    """#10 的读者 = 针织成就整页（stitchwork.js 的 S.hof / H）与 recap.js 的名字查询（HOFv()）。"""
+    import re
+    sw = open(os.path.join(UI_DIR, "stitchwork.js"), encoding="utf-8").read()
+    rc = open(os.path.join(UI_DIR, "recap.js"), encoding="utf-8").read()
+    keys = set(re.findall(r"\bS\.hof\.([A-Za-z_]\w*)", sw)) | set(re.findall(r"\bH\.([A-Za-z_]\w*)", sw))
+    keys |= set(re.findall(r"\(HOFv\(\) \|\| \{\}\)\.([A-Za-z_]\w*)", rc)) | set(re.findall(r"\bH\.([A-Za-z_]\w*)", rc))
+    assert {"ach", "hidden", "party", "titles", "modes"} <= keys
+    return keys
+
+
+def test_hall_of_fame_no_legacy_fields_and_ui_reads_present(hof, tmp_path):
+    """#10 只剩 v3 字段：UI 读的键都在、不是 null，旧字段与 players[].achievements 一个都没有；
+    输出里没有 null / NaN / undefined；"我"的占位键 k: 不输出；hidden[].first.key 不是 puuid。"""
+    import math
+    from seamstress import postgame
+    reads = ui_reads_10()
+    fresh = HallOfFame(str(tmp_path / "h.json"))
+    fresh.data["players"][postgame.ME_PENDING] = {"name": "", "me": True, "counters": {}, "ach": {}}
+    for h in (hof, fresh):
+        j = envelope(h.to_json)["data"]
+        assert not (reads & LEGACY_10) and not (set(j) & LEGACY_10)
+        assert all(k in j and j[k] is not None for k in reads), reads - set(j)
+        assert all("achievements" not in p for p in j["players"]) and all(p["name"] for p in j["players"])
+        text = json.dumps(j, ensure_ascii=False)
+        assert "undefined" not in text and "NaN" not in text and "pu-" not in text
+
+        def walk(o, path="HOF"):
+            if isinstance(o, dict):
+                for k, v in o.items():
+                    walk(v, f"{path}.{k}")
+            elif isinstance(o, list):
+                for i, v in enumerate(o):
+                    walk(v, f"{path}[{i}]")
+            else:
+                assert o is not None and not (isinstance(o, float) and math.isnan(o)), path
+        walk(j)
+        assert len(j["recent"]) <= 12 and all(isinstance(r["first"].get("t"), int) for r in j["recent"])
+    assert envelope(fresh.to_json)["data"]["players"] == []
+
+
+def test_hof_game_returns_slim_detail(hof):
+    """M4：hof_game 不再把瘦身局变成 null（旧窗口规则）；stitchwork.js 按 g.slim 画瘦身计分板，null 只表示已清理。"""
+    det = hof.data["detail"]
+    gid, g = next((k, v) for k, v in det.items() if v.get("slim"))
+    assert hof.game(gid) is g and hof.game(int(gid))["slim"] is True
+    full = next(k for k, v in det.items() if not v.get("slim"))
+    assert hof.game(full)["teams"] and hof.game(1) is None
+    assert "g.slim" in open(os.path.join(UI_DIR, "stitchwork.js"), encoding="utf-8").read()
 
 
 # ---------------------------------------------------------------- B.0.9：隐藏不泄露（接口部分）

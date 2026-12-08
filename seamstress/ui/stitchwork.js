@@ -1,7 +1,7 @@
 // 针织成就整页（plan C.8；分镜 r3.1 §2.3 / §2.4；gate U3 → U4 条件 8–13）。
 // 导出 window.SW = {open, close, isOpen, openTitle, openAch, state}。
 // 数据只读新接口：ach_list / ach_get / ach_champs / ach_champ（#18–#21）、fame_view（反查称号）、hall_of_fame 的
-//   ach 摘要与 titles / hidden / party（称号页；不读 #10 的旧字段 players / recent / ach_found / hidden_total，M4 删除）、
+//   ach 摘要与 titles / hidden / party（称号页；#10 的旧兼容字段已在 M4 删除）、
 //   hof_game（称号的"那一局"）。
 // 规则：颜色、时长、缓动只走 token（:root 的 --*、MO.D、MO.EC）；只动 transform / opacity / stroke-dashoffset；
 //   网格内无任何循环动画；动效接 WAAPI 或 MO 共享时钟（__moAdv 可冻结逐帧推进）；页面静止后 MO.activeCount() == 0。
