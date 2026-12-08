@@ -989,7 +989,7 @@ class HallOfFame:
             import shutil
             shutil.copyfile(self.path, dst)
         except OSError:
-            log.warning("备份 2.0.1 名人堂失败", exc_info=True)
+            log.warning("备份 2.0.1 针织成就记录失败", exc_info=True)
 
     def _migrate(self) -> None:
         """B.0.2 turrets 撤销、B.0.13 瘦身（first 只留 {t, game}、英雄只留 15 键）、B.14.0 @名字 → @cid；
@@ -1444,7 +1444,7 @@ class HallOfFame:
                 f.write(text)
             os.replace(tmp, self.path)
         except OSError:
-            log.warning("保存名人堂失败", exc_info=True)
+            log.warning("保存针织成就记录失败", exc_info=True)
 
     def found(self) -> int:
         """名人堂里已收集的称号数（普通 18 个一开始就算）。"""

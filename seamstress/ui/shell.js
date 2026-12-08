@@ -343,7 +343,7 @@ function fitHeader() {
   const sw = document.querySelector('#hdr-sw span'); if (sw) sw.parentElement.setAttribute('aria-label', sw.textContent);
   let f = 0;
   hd.dataset.fit = 0;
-  while (f < FIT_MAX && hd.scrollWidth > hd.clientWidth + 1) hd.dataset.fit = ++f;
+  while (f < FIT_MAX && hd.scrollWidth > hd.clientWidth) hd.dataset.fit = ++f;
   fitting = false;
 }
 function watchHeader() {
@@ -419,6 +419,8 @@ header[data-fit] .np{min-width:var(--np-min)}
 header[data-fit] .np-text .k{white-space:nowrap;overflow:hidden}
 header:not([data-fit="0"]) .brand small{display:none}
 header[data-fit]:not([data-fit="0"]):not([data-fit="1"]) #npwave{display:none}
+header[data-fit]:not([data-fit="0"]):not([data-fit="1"]){gap:10px}     /* 960 空闲时差 1px 就要藏品牌字：先把间距收 2px */
+header:is([data-fit="3"],[data-fit="4"]) .brand h1{font-size:20px;letter-spacing:.14em}   /* 藏品牌字之前先收字距（960 英文空闲态不必掉到 5 档） */
 header:is([data-fit="3"],[data-fit="4"],[data-fit="5"],[data-fit="6"]) :is(#c-lcu,#c-game){padding:6px 9px;gap:0}
 header:is([data-fit="3"],[data-fit="4"],[data-fit="5"],[data-fit="6"]) .hdr-sw{padding:0 8px;gap:0}
 header:is([data-fit="3"],[data-fit="4"],[data-fit="5"],[data-fit="6"]) :is(#c-lcu,#c-game,.hdr-sw) span:not(.dot),
