@@ -71,7 +71,8 @@ def scan() -> list[str]:
 
 
 def has_c2pa(path: str) -> bool:
-    """⑨ 按格式找 C2PA：SVG 的 xmlns:c2pa、PNG 的 caBX 块、JPEG 的 APP11 JUMBF（c2pa）。"""
+    """⑨ 按格式找 C2PA：SVG 的 xmlns:c2pa、PNG 的 caBX 块、JPEG 的 APP11 JUMBF（c2pa）、
+    sfnt（ttf / otf，含 WOFF 1）的 `C2PA` 表、RIFF（webp）的 `C2PA` 块（M4，gate U1 C.0）。"""
     with open(path, "rb") as f:
         b = f.read()
     low = path.lower()
@@ -99,7 +100,51 @@ def has_c2pa(path: str) -> bool:
                 return True
             i += 2 + n
         return False
+    if b[:4] in (b"\x00\x01\x00\x00", b"OTTO", b"true", b"wOFF") and len(b) >= 12:
+        woff = b[:4] == b"wOFF"
+        n = struct.unpack(">H", b[12:14] if woff else b[4:6])[0]
+        start, size = (44, 20) if woff else (12, 16)
+        tags = [b[start + k * size:start + k * size + 4] for k in range(n)]
+        return b"C2PA" in tags
+    if b[:4] == b"RIFF" and len(b) >= 12:
+        end = min(len(b), 8 + struct.unpack("<I", b[4:8])[0])
+        i = 12                                  # RIFF 头 + 形式类型（WEBP）
+        while i + 8 <= end:
+            typ, n = b[i:i + 4], struct.unpack("<I", b[i + 4:i + 8])[0]
+            if typ == b"C2PA":
+                return True
+            i += 8 + n + (n & 1)                # 块按偶数字节对齐
+        return False
+    if b[:4] == b"wOF2":
+        raise AssertionError(f"⑨ 不识别 WOFF2 的 C2PA：{path} 请改用 ttf / otf / woff")
     return False
+
+
+def _sfnt(tags, woff=False):
+    """⑨ 自测用：只有表目录的 sfnt / WOFF 1（表内容为空）。"""
+    if woff:
+        head = b"wOFF" + b"\x00\x01\x00\x00" + struct.pack(">IHH", 0, len(tags), 0) + bytes(44 - 16)
+        return head + b"".join(t + bytes(16) for t in tags)
+    return b"\x00\x01\x00\x00" + struct.pack(">HHHH", len(tags), 0, 0, 0) + b"".join(t + bytes(12) for t in tags)
+
+
+def _riff(chunks):
+    body = b"WEBP" + b"".join(t + struct.pack("<I", len(d)) + d + (b"\x00" if len(d) & 1 else b"") for t, d in chunks)
+    return b"RIFF" + struct.pack("<I", len(body)) + body
+
+
+def test_9b_c2pa_detection_sfnt_and_riff(tmp_path):
+    """⑨ 补 sfnt `C2PA` 表与 RIFF `C2PA` 块（M4）：有 → True，没有 → False；奇数长度块的对齐也算对。"""
+    cases = {"a.ttf": (_sfnt([b"cmap", b"C2PA", b"glyf"]), True), "b.otf": (_sfnt([b"CFF ", b"cmap"]), False),
+             "c.woff": (_sfnt([b"C2PA"], woff=True), True), "d.woff": (_sfnt([b"head"], woff=True), False),
+             "e.webp": (_riff([(b"VP8X", bytes(10)), (b"EXIF", b"x"), (b"C2PA", b"jumb")]), True),
+             "f.webp": (_riff([(b"VP8L", b"abc"), (b"XMP ", bytes(4))]), False)}
+    for name, (data, want) in cases.items():
+        (tmp_path / name).write_bytes(data)
+        assert has_c2pa(str(tmp_path / name)) is want, name
+    (tmp_path / "g.woff2").write_bytes(b"wOF2" + bytes(44))
+    with pytest.raises(AssertionError):
+        has_c2pa(str(tmp_path / "g.woff2"))
 
 
 def sha256(path: str) -> str:
