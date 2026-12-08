@@ -11,6 +11,7 @@
   /* 底色：布料 */
   --bg:#0D1430; --bg-deep:#070B1C;
   --surface-1:rgba(26,36,74,.70); --surface-2:rgba(40,54,104,.72); --surface-3:#141D45;
+  --surface-1-solid:#161F42;           /* = --surface-1 压在 --bg 上（U6 称号横幅的底布与名字区 scrim；对比度按它验算） */
   --line:rgba(255,255,255,.08); --line-strong:rgba(255,255,255,.16);
   /* 文字 */
   --text:#F5F7FF; --text-2:#C9D2EE; --muted:#9AA6CC; --faint:#5B6378;
@@ -26,6 +27,7 @@
   --silver:#C7CFDF; --silver-lo:#7D879C;
   --stitch-pink:#F4A9C8;                /* 只表示"新 / 未读" */
   --gold:#E8C77A; --gold-hi:#FFE6A8; --gold-lo:#8A6420;   /* 降级：黄金档、币细边、第 1 名 / MVP */
+  --tfx-copper:#B87A4B;                /* U6 称号横幅：白银档金系称号的线色（r3.3 T4：金只给黄金档） */
   /* 语义 */
   --ok:#3DDC97; --warn:#FFBE5A; --danger:#FF5C6E; --off:#8E2A35;
   /* 金属（C.2；白银 = 银、黄金 = 金、棱彩 = 棱彩金属） */
@@ -1026,6 +1028,9 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
 <script src="recap.js"></script>
 <script src="stitchwork.js"></script>
 <script src="party.js"></script>
+<script src="tfx_map.js"></script>
+<script src="tfx.js"></script>
+<script src="fame.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 let target = null, kind = 'song', logSeq = 0, playing = null, waiting = '', logOpen = false;
@@ -2506,7 +2511,7 @@ $('#c-dc').addEventListener('dblclick', e => { clearTimeout(dcClick); e.preventD
 // ---------- 针织成就（U4：整页在 stitchwork.js；旧名人堂模态框 openHof / renderHof / renderHofDetail 已删） ----------
 let HOF = null;               // hall_of_fame（stitchwork.js 载入后经 setHof 填入）：recap.js 的称号 / 模式名字查询读它
 window.setHof = h => { HOF = h; };
-let FAME_CAT = null;          // 名人堂称号名（fame_view 的 catalog）：回顾页页脚"本局生效的称号 / 单挑"用
+let FAME_CAT = null;          // 名人堂称号名（fame_view 的 catalog）：回顾页页脚"本局生效的称号 / 单挑"用；U6 起 fame.js 在启动时就填（不必等针织成就页）
 window.setFameCat = list => { FAME_CAT = Object.fromEntries((list || []).map(x => [x.id, x])); };
 if (window.RECAP) {           // 回顾页的名字查询与"组队称号"文字链（D.2 第 6 项：点开针织成就）
   RECAP.names.fame = id => { const x = FAME_CAT && FAME_CAT[id]; return x ? (LANG === 'zh' ? x.zh : x.en) : ''; };

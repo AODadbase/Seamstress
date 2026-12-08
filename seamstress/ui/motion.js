@@ -113,7 +113,8 @@ MO.mistRing = (host, o = {}) => new Promise(res => {
         {duration: dur - i * D.stagger * .5 * (o.dur ? dk : 0), delay: i * D.stagger * .5 * dk, easing: 'linear', fill: 'forwards'}));
     }
   }
-  Promise.all(anims.map(a => a.finished.catch(() => {}))).then(() => { nodes.forEach(n => n.remove()); res(); });
+  // 结束按共享时钟等（U6：__moAdv 冻结推进时 paused 的 WAAPI 不会 resolve finished，节点会留下）
+  MO.wait(Math.max(...anims.map(a => a.effect.getComputedTiming().endTime))).then(() => { nodes.forEach(n => n.remove()); res(); });
 });
 
 // ---------- 渐变、图案 ----------

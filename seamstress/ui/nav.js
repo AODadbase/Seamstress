@@ -66,6 +66,8 @@ const setOpen = (sh, th, rs = 1) => {      // 两半各绕支点转（r3.5：大
 
 // ---------- 状态 ----------
 const NAV = window.NAV = {page: 'music', block: false};
+// U6：名人堂单挑结算的"剪线"复用同一把圣洁剪（24px small 档）；素材还没读到时返回 null（剪线照常，只是没有剪刀）
+NAV.shears = px => (SH ? Object.assign(shearsNode('small', px), {open: (n, th) => setOpen(n, th), scale: px / ((SH.bowtop || 0) + (SH.bl || 1))}) : null);
 let job = null, switchedOnce = false, gest = null;
 const recent = [];                                  // 最近几次切换的时刻（MO.now），"10 秒内第 3 次起降档"
 NAV.busy = () => !!job;
@@ -509,7 +511,7 @@ const NOSWIPE = 'button:not(.seam-handle), a, input, select, textarea, label, [c
                 '[draggable=true], [role=slider], .tcard, .tslot, .imp, .drawer, header, [data-noswipe]';
 NAV.NOSWIPE = NOSWIPE;
 // U4：针织成就整页（#sw.on）打开时，拖动和横扫整体禁用（gate U3 → U4 条件 10）
-const anyOverlay = () => !!document.querySelector('.modal.on, .drawer.open, #sw.on, .pt-dw:not([hidden])');   // U5：组排页的抽屉
+const anyOverlay = () => !!document.querySelector('.modal.on, .drawer.open, #sw.on, .pt-dw:not([hidden]), .fm-dw:not([hidden])');   // U5：组排页的抽屉；U6：名人堂抽屉
 function selectable(el) {                 // Tester 12：可选文字（user-select:text / all）上横拖是选字，不是切屏；不用等 U5 补 data-noswipe
   for (; el && el !== screens && el instanceof Element; el = el.parentElement) {
     const u = getComputedStyle(el).userSelect || getComputedStyle(el).webkitUserSelect;

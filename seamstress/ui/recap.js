@@ -116,10 +116,17 @@ function needleHead(parent, x, y, s = 1, ang = 0) {
   return g;
 }
 const moveNeedle = (g, x, y, s = 1) => g.setAttribute('transform', `translate(${(+x).toFixed(1)} ${(+y).toFixed(1)}) scale(${s})`);
-// 两根针针尖相对（G.5：名人堂单挑；14px 高）
-function duelGlyph() {
-  const s = sv('svg', {viewBox: '0 0 28 14', width: 28, height: 14, class: 'rc-duelg', 'aria-hidden': 'true', focusable: 'false'});
-  needleHead(s, 1, 10, 1.15, -18); needleHead(s, 27, 10, 1.15, 198);                           // 浅 V：针尖在中线相对，不交叉（交叉针像 X，作废）
+// 两根针针尖相对（G.5：名人堂单挑）。U6（gate U2 N4）：r2 的浅 V 在 1x 下读成"一 ╲"，改为两根水平的针，针尖在中线相对、留 0.8 的缝，
+// 针身从针尾 2.2 收到针尖，长针眼 ≥ 2px（--bg-deep），针眼里各引出一小段线（--silver-lo）——1x 下也读得出"针"。回顾页和名人堂单挑卡共用。
+function duelGlyph(hgt = 14) {
+  const s = sv('svg', {viewBox: '0 0 28 14', width: Math.round(hgt * 2), height: hgt, class: 'rc-duelg', 'aria-hidden': 'true', focusable: 'false'});
+  const one = g => {
+    sv('path', {d: 'M3.6 7Q2 7.2 1.4 9.2Q1 10.8 2.6 11.6', class: 'th'}, g);
+    sv('path', {d: 'M2.4 5.9 12.6 6.55 13.6 7 12.6 7.45 2.4 8.1Q1.1 8.1 1.1 7Q1.1 5.9 2.4 5.9Z', class: 'nb'}, g);
+    sv('ellipse', {cx: 3.9, cy: 7, rx: 1.6, ry: .42, class: 'ne'}, g);
+    sv('circle', {cx: 12.9, cy: 7, r: .55, class: 'nt'}, g);
+  };
+  one(sv('g', {}, s)); one(sv('g', {transform: 'translate(28 0) scale(-1 1)'}, s));
   return s;
 }
 // 蕾丝（G.5 / Improver §2）：1px 直线头边 + 下垂的半圆扇贝（r 3，周期 8，扇贝之间留 2px），--lace；1x 不打孔，≥ 2x 才打孔
@@ -1024,14 +1031,20 @@ function ensureCss() {
 .rc-rib.sm .f{padding:0 6px;background-image:none}
 .rc-rib.mine{padding-left:11px}.rc-rib.sm.mine{padding-left:9px}
 .rc-rib .rc-bow{position:absolute;z-index:1;left:-2px;top:calc((var(--rh) - 3px) / 2);transform:translateY(-42%);overflow:visible}
-.rc-bow .f{fill:var(--gwen);stroke:var(--silver-lo);stroke-width:.6}.rc-bow .b{fill:var(--gwen-lo)}.rc-bow .b.o{stroke:var(--silver-lo);stroke-width:.6}
-.rc-rib.r-gold .f{box-shadow:inset 0 0 0 1px var(--gold),inset -2px 0 0 color-mix(in srgb,var(--gold-hi) 40%,transparent)}
-.rc-rib.r-prism .f{background-image:repeating-linear-gradient(90deg,color-mix(in srgb,var(--mist) 60%,transparent) 0 2px,transparent 2px 4px),
-  linear-gradient(100deg,color-mix(in srgb,var(--prism-1) 38%,transparent),color-mix(in srgb,var(--prism-2) 38%,transparent),color-mix(in srgb,var(--prism-3) 38%,transparent),
-  color-mix(in srgb,var(--prism-4) 38%,transparent),color-mix(in srgb,var(--prism-5) 38%,transparent));
-  background-size:calc(100% - 8px) 1px,100% 100%;background-position:4px 2px,0 0}
-.rc-rib.r-prism.sm .f{background-image:linear-gradient(100deg,color-mix(in srgb,var(--prism-1) 38%,transparent),color-mix(in srgb,var(--prism-2) 38%,transparent),
-  color-mix(in srgb,var(--prism-3) 38%,transparent),color-mix(in srgb,var(--prism-4) 38%,transparent),color-mix(in srgb,var(--prism-5) 38%,transparent));background-size:100% 100%;background-position:0 0}
+/* U6（plan 594 / gate U0 O5：George 的缎带蝴蝶结配色）：结环 --gwen-hi、折回的里子 --gwen、外轮廓 --bow —— 压在 --gwen-lo 缎带上 ≥ 3.5 : 1，1x 下一眼认出"左端打结 = 我的" */
+.rc-bow .f{fill:var(--gwen-hi);stroke:var(--bow);stroke-width:.7}.rc-bow .b{fill:var(--gwen)}.rc-bow .b.o{stroke:var(--bow);stroke-width:.7}
+/* 档位靠形状（gate U0 r3.2 Improver 改进 2）：白银 = 单轨 --silver-lo 细边；黄金 = 双轨（--gold 外边 + 一道 --gold-hi 40% 内线）；
+   棱彩 = 不透明 --gwen-lo + 上下两道 1px 棱彩膜线 + 燕尾膜线（r3.3 T8：不再是渐变缎带压在渐变横幅上） */
+.rc-rib.r-gold .f{box-shadow:inset 0 0 0 1px var(--gold),inset 0 0 0 2px var(--gwen-lo),inset 0 0 0 3px color-mix(in srgb,var(--gold-hi) 40%,transparent)}
+.rc-rib.r-prism .f{box-shadow:inset 1px 0 0 var(--silver-lo),inset -2px 0 0 color-mix(in srgb,var(--gwen) 40%,transparent);
+  background-image:repeating-linear-gradient(90deg,color-mix(in srgb,var(--mist) 60%,transparent) 0 2px,transparent 2px 4px),
+  linear-gradient(90deg,var(--prism-1),var(--prism-2),var(--prism-3),var(--prism-4),var(--prism-5)),linear-gradient(90deg,var(--prism-1),var(--prism-2),var(--prism-3),var(--prism-4),var(--prism-5));
+  background-size:calc(100% - 8px) 1px,100% 1px,100% 1px;background-position:4px 3px,0 0,0 100%;background-repeat:no-repeat}
+.rc-rib.r-prism.sm .f{background-image:linear-gradient(90deg,var(--prism-1),var(--prism-2),var(--prism-3),var(--prism-4),var(--prism-5)),linear-gradient(90deg,var(--prism-1),var(--prism-2),var(--prism-3),var(--prism-4),var(--prism-5));
+  background-size:100% 1px,100% 1px;background-position:0 0,0 100%}
+.rc-rib.r-prism::before{background:linear-gradient(180deg,var(--prism-1),var(--prism-2),var(--prism-3),var(--prism-4),var(--prism-5))}
+.rc-rib.r-prism::after{content:"";position:absolute;z-index:-1;right:1.4px;top:4px;bottom:1px;width:18px;background:var(--bow);clip-path:polygon(0 0,100% 0,calc(100% - 5.4px) 50%,100% 100%,0 100%)}
+.rc-rib.r-prism.sm::after{width:13px;right:1.2px;clip-path:polygon(0 0,100% 0,calc(100% - 4.5px) 50%,100% 100%,0 100%)}
 button.rc-rib{cursor:pointer}
 button.rc-rib .f{transition:box-shadow var(--d-fast) var(--ease-out)}
 @media (hover:hover) and (pointer:fine){button.rc-rib:hover .f{box-shadow:inset 0 0 0 1px var(--gwen-hi),inset -2px 0 0 color-mix(in srgb,var(--gwen) 40%,transparent)}}
@@ -1074,7 +1087,9 @@ button.rc-rib:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
 .rc-fs .v.col{flex-direction:column;align-items:flex-start}
 .rc-fs .ln{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
 .rc-fs .name{font-weight:600;color:var(--text)}
-.rc-duelg{flex:none;display:block}
+.rc-duelg{flex:none;display:block;overflow:visible}
+.rc-duelg .nb{fill:var(--silver);stroke:var(--silver-lo);stroke-width:.35}.rc-duelg .ne{fill:var(--bg-deep)}.rc-duelg .nt{fill:var(--mist)}
+.rc-duelg .th{fill:none;stroke:var(--silver-lo);stroke-width:.8;stroke-linecap:round}
 .rc .amt{display:inline-flex;align-items:center;gap:4px}
 .rc .amt .coin{display:inline-flex}
 .rc-fs .bets{display:grid;grid-template-columns:auto auto 1fr;column-gap:16px;row-gap:4px}
@@ -1105,7 +1120,7 @@ html[data-motion=off] .rc-radar .sr,html[data-motion=off] button.rc-rib .f{trans
 // 公开 API（D.7；Amendment 7 / gate U2 第 6 条：names / onTitle 两个钩子登记为公开 API；
 // miniTrend / needleHead / ribbon / lace 供组队战报（E.9b，U7）复用同一个针头、缎带和蕾丝）
 const RECAP = {fmt, resultBar, teamCompare, trend, miniTrend, sixCells, posIcon, radar, scoreboard,
-  needleHead, ribbon, lace: laceEdge, hiddenBadge, ensureCss, RADAR_STYLE, SIX, norm, sixTop, sixValue, names, onTitle: null, renderRecap};
+  needleHead, ribbon, duelGlyph, bow, lace: laceEdge, hiddenBadge, ensureCss, RADAR_STYLE, SIX, norm, sixTop, sixValue, names, onTitle: null, renderRecap};
 W.RECAP = RECAP;   // ensureCss：构件单独用在别的页（U5 组排页的蕾丝 / 针头）时先注入样式
 W.renderRecap = renderRecap;
 }

@@ -213,6 +213,25 @@ function spend(cap, amount) {
   return roll(cap, from, cap._bal, d.roll, 'color-mix(in srgb,var(--danger) 70%,var(--text))').then(() => MO.wait(tot - d.roll)).then(() => { if (!cap._roll) p.num.style.color = ''; });
 }
 
+// 价值流动的币版（plan C.7"购买名人堂称号 / 单挑赢币"；词汇表"价值流动"）：一枚 size px 币从 from 沿二次贝塞尔弧线
+// （控制点在两点上方 lift px）飞到 to，--d-flight --ease-in-out；落点 scale(1→.6) + 淡出 --d-fast。走共享时钟（__moAdv 可推进），
+// 结束即移除节点。只在 full 档；lite / off 不飞（数字变化照常由胶囊负责）。
+function fly(from, to, o = {}) {
+  if (lvl() !== 'full' || !from || !to || !window.MO) return Promise.resolve();
+  const c = r => { const b = r.getBoundingClientRect ? r.getBoundingClientRect() : r; return {x: b.left + b.width / 2, y: b.top + b.height / 2}; };
+  const a = c(from), b = c(to), size = o.size || 28, d = D(), ec = EC();
+  if (!(a.x || a.y) || !(b.x || b.y)) return Promise.resolve();
+  const e = el(size); e.classList.add('coin-fly');
+  e.style.cssText = `position:fixed;left:0;top:0;z-index:96;pointer-events:none;margin:${-size / 2}px 0 0 ${-size / 2}px;transform:translate(${a.x}px,${a.y}px)`;
+  document.body.append(e);
+  const cx = (a.x + b.x) / 2, cy = Math.min(a.y, b.y) - (o.lift == null ? 80 : o.lift);
+  const at = k => [(1 - k) * (1 - k) * a.x + 2 * (1 - k) * k * cx + k * k * b.x, (1 - k) * (1 - k) * a.y + 2 * (1 - k) * k * cy + k * k * b.y];
+  return MO.tween(d.flight, k => { const [x, y] = at(k); e.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; }, MO.E.inOut)
+    .then(() => { e.animate([{transform: `translate(${b.x}px,${b.y}px) scale(1)`, opacity: 1}, {transform: `translate(${b.x}px,${b.y}px) scale(.6)`, opacity: 0}],
+      {duration: d.fast, easing: ec.out || 'linear', fill: 'forwards'}); return MO.wait(d.fast); })      // 结束按共享时钟等（__moAdv 可推进）
+    .then(() => e.remove());
+}
+
 const css = document.createElement('style');
 css.textContent = `
 .coin{display:inline-block;flex:none;line-height:0;vertical-align:-.15em}
@@ -233,5 +252,5 @@ css.textContent = `
 `;
 document.head.append(css);
 
-window.COIN = {svg, el, capsule, earn, spend, settle, SIZES, ensureDefs};
+window.COIN = {svg, el, capsule, earn, spend, settle, fly, SIZES, ensureDefs};
 }
