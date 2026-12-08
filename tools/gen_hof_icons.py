@@ -12,7 +12,9 @@
   1. 栅格化到 512²（四周留 48 的边，好放缝线描边），白底黑墨，阈值 50%。
   2. 完整版 d：开运算（圆盘半径 OPEN = 8）去掉细刻线、阴影线、碎齿，再闭运算（CLOSE = 8）补回、磨圆内角；
      描摹用 potrace alphamax 1.3（尖角全部磨成曲线 = "尖刺磨圆"）。
-  3. 简化版 s（≤ 40px 用）：开 / 闭半径 24 → 15 里取保住 ≥ 80% 墨量的最大值，降到 128 网格再描摹（节点数见 --stats）。
+  3. 简化版 s（≤ 40px 用）：开 / 闭半径从下限 15 往上试（15 / 16 / 18 / 20），取第一个描摹后最小特征 ≥ 门槛的，降到 128 网格描摹
+     （节点数见 --stats）。U4 r2：小尺寸纹章框从 30 放大到 54 / 96（PM 终审 U4 r1 §1），字形在 40px 下有 22px，
+     不再需要先取大半径去细节；从下限取，细节留得最多。
      半径下限 15（直径 31；--check 的最小特征门槛 1.5 = 25.6，多留的是 128 网格描摹的误差）（gate U4 PM 裁定 2）。一个半径都保不住 80% 墨量的字形
      说明它的细节比门槛还细：生成器报错，必须换字形或重画，不许再往下压（U4 之前的 10 → 0 回退已删除）。
   4. 缝线描边 o（≥ 64px 用）：填满孔洞后外扩 OFFSET = 27（= 徽章 viewBox 96 里的 1.6），只描外轮廓。
@@ -42,13 +44,13 @@ except ImportError:                   # pragma: no cover
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from hof_compose import compose, parts  # noqa: E402
-from hof_glyphs_seam import BANNED, SEAM, SEAM_KEYS  # noqa: E402
+from hof_glyphs_seam import BANNED, R2_KEYS, REDRAW, SEAM, SEAM_KEYS  # noqa: E402
 from hof_icon_map import M  # noqa: E402
 
 UI = os.path.join(os.path.dirname(HERE), "seamstress", "ui")
 PAD, N = 48, 512
 OPEN, CLOSE, OFFSET = 8, 8, 27
-OPEN_S, CLOSE_S, F_S = (24, 20, 16, 15), 15, 4      # 简化版的候选开 / 闭半径（大 → 小）、描摹网格 = 512 / F_S
+OPEN_S, CLOSE_S, F_S = (15, 16, 18, 20), 15, 4     # 简化版的开 / 闭半径（小 → 大，U4 r2）、描摹网格 = 512 / F_S
 
 
 def raster(body: str) -> np.ndarray:
@@ -125,17 +127,19 @@ def glyph(body: str) -> dict:
     full = treat(m, OPEN, CLOSE)
     # 简化版：开 / 闭半径从 OPEN_S 往下试，取能保住完整版 ≥ 80% 墨量的最大半径（最小特征 ≥ 4.0 = 512 网格 68；
     # 半径越大节点越少）；一个都保不住时退回完整版的形态，只靠低分辨率描摹合并节点。
-    small, r_s = None, 0
-    for r in OPEN_S:
+    small, r_s, s, ns = None, 0, "", 0
+    for r in OPEN_S:                              # 从下限 15 往上试：保住 ≥ 80% 墨量、描摹后最小特征 ≥ 门槛的第一个半径
         cand = treat(m, r, min(r, CLOSE_S))       # 闭运算半径封顶：大半径闭运算会把孔和间隙糊平（砖墙 → 方块、纽扣罐 → 方块）
-        if cand.sum() >= .8 * full.sum():
-            small, r_s = cand, r
+        if cand.sum() < .8 * full.sum():
+            break
+        small, r_s = cand, r
+        s, ns = trace(small, opt=1.2, turd=12, f=F_S)
+        if min_feature(s) >= MIN_FEATURE:
             break
     if small is None:
         raise ValueError("细节比 -s 门槛还细（任何半径 ≥ 15 都保不住 80% 墨量）：换字形或重画")
     ring = morph(ndi.binary_fill_holes(full), cv2.MORPH_DILATE, OFFSET)
     d, nd = trace(full)
-    s, ns = trace(small, opt=1.2, turd=12, f=F_S)
     o, _ = trace(ring, opt=1.2, turd=900, outer_only=True)
     src_nodes = seg_count(body)
     return {"d": d, "s": s, "o": o, "nodes": nd, "nodes_s": ns, "r_s": r_s, "src_nodes": src_nodes, "ink": int(full.sum()), "ink_src": int(m.sum())}
@@ -181,9 +185,19 @@ def source(name: str, ic: dict, al: dict) -> str:
     return compose(one(b), "+".join(ms), one) if ms else one(b)
 
 
+def redraw(name: str) -> str:
+    """U4 r2：把名字里的旧部件（基底和 gi: 角标）换成重画的自绘字形（hof_glyphs_seam.REDRAW）。"""
+    b, ms = parts(name)
+    ms = [("seam:" + REDRAW[m[3:]]) if m.startswith("gi:") and m[3:] in REDRAW else m for m in ms]
+    return "+".join([REDRAW.get(b, b)] + ms)
+
+
 def keymap() -> dict:
     km = dict(M)
     km.update(SEAM_KEYS)
+    km = {k: redraw(v) for k, v in km.items()}
+    km.update(R2_KEYS)
+    km.update({"pts_" + k[4:]: v for k, v in R2_KEYS.items() if k.startswith("ptx_")})   # ptx_X / pts_X 是同一张卡（U4 8/n 折叠）
     km.update(family_aliases(km))
     bad = sorted({c for v in km.values() for c in components(v) if c in BANNED})
     if bad:
@@ -232,11 +246,36 @@ def main(path: str, stats: bool = False) -> None:
 #   2. 简化版 -s 的最小特征（口径）：把 s 按 512 网格栅格化，取最大的 w（徽章单位，步长 0.1；1 单位 = 512/30 网格），
 #      使以 w 为直径的圆盘做开运算削掉的墨、做闭运算填上的空白各 ≤ 墨量的 2%（线、孔、间隙同一个尺）。
 #      门槛 MIN_FEATURE = 1.5（gate U4 PM 裁定 2：≤ 40px 分级门槛，4.0 只是盲测的代理，以盲测为准）；没达到的逐个列出，退出码 1。
-#   4. 合成字形的部件不得是 BANNED；同一字形被不相干的族引用由人工审（u4/icons-overview.png），这里不判。
+#   4. 合成字形的部件不得是 BANNED（keymap() 里断言）。
+#   5. 无关族不同字形（U4 r2，PM 终审 U4 r1 §3）：同一个字形只能给 SHARED_OK 里同一组的族用；ptx_X / pts_X 是同一张卡
+#      （U4 8/n 折叠），先合并再比。不在白名单里的共用 → 列进 shared，退出码 1。
 #   3. 节点比（口径）：s 的路径段数 ÷ 源字形的路径段数（seg_count，game-icons 省略的命令字母按参数个数补齐）。
 #      自绘字形的源 = tools/hof_glyphs_seam.py 里的 SVG。需要 game-icons 的 icons.json（--icons 路径）才算得出保留字形的比；
 #      > 60% 的列出来（要逐个出 40px DPR1 灰度格）。40% 只是参考值。
 MIN_FEATURE, NODE_FLAG = 1.5, .60
+# 同义族白名单：个人成就 ↔ 同一件事的组队称号（"做到 X" ↔ "开黑时一起做到 X"），以及两处显式的同义：
+# 组排合计"双排 / 三排胜"↔ 组队称号"双排 / 三排胜利"，个人"周末战士"↔ 组队"周末战士"。新加共用必须先进这张表。
+SHARED_OK = (
+    ("deathless", "ptx_immortal_duo"), ("night", "ptx_night_owls"), ("wards", "ptx_ward_party"), ("comebacks", "ptx_comeback"),
+    ("kills", "ptx_party_kills_50"), ("mvp", "ptx_triple_crown"), ("inhib", "ptx_inhib_party"), ("elders", "ptx_elder_party"),
+    ("zero", "ptx_zero_hero"), ("surrl", "ptx_early_ff"), ("thrown", "ptx_thrown"), ("urf", "ptx_urf_party"), ("streak", "ptx_spree_relay"),
+    ("wkill", "ptx_sweepers"), ("stomp", "ptx_stomp"), ("lvl18", "ptx_max_level"), ("kda", "ptx_kda_party"), ("cc", "ptx_cc_chain"),
+    ("spree", "ptx_godlike_escort"), ("hteam", "ptx_nurses"), ("invade", "ptx_invaders"), ("losses", "ptx_all_in_lost"),
+    ("quick", "ptx_party_speedrun"), ("aces", "ptx_ace_6"), ("arena", "ptx_arena_duo"), ("grey", "ptx_grey_party"), ("ofa", "ptx_clones"),
+    ("fb", "ptx_fb_party"), ("assists", "ptx_assist_kings"), ("cs", "ptx_farmers"), ("surrw", "ptx_enemy_ff"), ("feeds", "ptx_feed_squad"),
+    ("aram", "ptx_snowball_fight"), ("barons", "ptx_baron_party"), ("vision", "ptx_vision_party"), ("ults", "ptx_ult_barrage"),
+    ("long", "ptx_party_marathon"), ("rift", "ptx_rift_squad"),
+    ("pg_duo_w", "ptx_duo_win"), ("pg_trio_w", "ptx_trio_win"), ("sp_weekend15", "ptx_weekend_warriors"),
+)
+
+
+def shared_unrelated(names: dict, fams: list) -> list:
+    """共用同一字形、又不在同一个 SHARED_OK 组里的族（ptx_X / pts_X 先合并）。返回 [(字形, [族…])]。"""
+    by = {}
+    for f in fams:
+        by.setdefault(ui_glyph_name(names, f), set()).add(re.sub(r"^pts_", "ptx_", f))
+    ok = [set(g) for g in SHARED_OK]
+    return sorted((g, sorted(v)) for g, v in by.items() if g and len(v) > 1 and not any(v <= o for o in ok))
 
 
 def _ui_glyphs() -> tuple[dict, dict]:
@@ -280,6 +319,7 @@ def check(icons: str | None = None, out: str | None = None) -> int:
     glyphs, names = _ui_glyphs()
     fams = achgen.families(include_hidden=True)
     missing = [f["family"] for f in fams if (ui_glyph_name(names, f["family"]) or "") not in glyphs]
+    shared = shared_unrelated(names, [f["family"] for f in fams])
     src = {}
     if icons:
         d = json.load(open(icons, encoding="utf-8"))
@@ -304,11 +344,14 @@ def check(icons: str | None = None, out: str | None = None) -> int:
         print("  MISSING", f)
     print(f"-s min feature (badge units, 2% open/close): min {mf[0]} median {mf[len(mf) // 2]} max {mf[-1]}; "
           f">= {MIN_FEATURE}: {len(mf) - len(thin)}/{len(mf)}")
+    print(f"unrelated families sharing a glyph: {len(shared)} (whitelist: {len(SHARED_OK)} synonym groups)")
+    for g, v in shared:
+        print("  SHARED", g, " ".join(v))
     print(f"node ratio > {NODE_FLAG:.0%}: {len(heavy)}" + ("" if icons else " (no --icons: game-icons ratios not computed)"))
     if out:
-        json.dump({"families": len(fams), "missing": missing, "thin": thin, "heavy": heavy, "glyphs": rows},
+        json.dump({"families": len(fams), "missing": missing, "thin": thin, "shared": shared, "heavy": heavy, "glyphs": rows},
                   open(out, "w", encoding="utf-8"), ensure_ascii=False, indent=0)
-    return 1 if missing or thin else 0
+    return 1 if missing or thin or shared else 0
 
 
 def write_names() -> None:

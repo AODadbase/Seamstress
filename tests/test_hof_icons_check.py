@@ -1,7 +1,7 @@
 """gen_hof_icons.py --check 的 pytest 包装（P9 遗留；gate U4 PM 裁定 1、2）。
 
 608 个族（achgen.families(include_hidden=True)）都有字形；每个 -s 简化字形最小特征 ≥ 1.5 徽章单位；
-生成物的键表与 tools/ 里的映射同步；许可分文件正确（全自绘 → hof_icons_seam.js，含 game-icons 部件 → hof_icons.js）。
+无关族不共用字形（同义族白名单 SHARED_OK，U4 r2）；生成物的键表与 tools/ 里的映射同步；许可分文件正确（全自绘 → hof_icons_seam.js，含 game-icons 部件 → hof_icons.js）。
 不需要 game-icons 源包（节点比要 --icons 才算，这里不查）。
 """
 import json
@@ -27,6 +27,7 @@ def test_check_exits_zero(tmp_path, capsys):
     d = json.load(open(out, encoding="utf-8"))
     assert not d["missing"], f"缺字形的族：{d['missing'][:20]}"
     assert not d["thin"], f"-s 最小特征 < {G.MIN_FEATURE}：{d['thin']}"
+    assert not d["shared"], f"无关族共用字形（不在 SHARED_OK 白名单）：{d['shared']}"
     assert rc == 0 and d["families"] >= 608
     assert G.MIN_FEATURE == 1.5
 
@@ -48,3 +49,27 @@ def test_licence_split_and_banned():
         for m in G.parts(n)[1]:
             m = m.removesuffix("@tl")
             assert m in MARKS or re.fullmatch(r"pips[2-5]", m) or m.startswith(("gi:", "seam:")), (n, m)
+
+
+def test_unrelated_families_must_not_share_a_glyph():
+    """U4 r2（PM 终审 U4 r1 §3）：--check 的"无关族不同字形"规则本身——白名单外的共用被抓到，ptx_X / pts_X 合并，白名单内放行。"""
+    names = {"feeds": "yarn", "ptx_feed_squad": "yarn", "pts_feed_squad": "yarn", "ptx_greedy_squad": "yarn", "cs": "wheat", "ptx_farmers": "wheat"}
+    bad = G.shared_unrelated(names, list(names))
+    assert bad == [("yarn", ["feeds", "ptx_feed_squad", "ptx_greedy_squad"])]
+    del names["ptx_greedy_squad"]
+    assert G.shared_unrelated(names, list(names)) == []
+    # 白名单只放同义族：每组都是真实存在的族，且每组至多一个个人成就（不是"顺手放行"的大杂烩）
+    from seamstress import achgen
+    fams = {re.sub(r"^pts_", "ptx_", f["family"]) for f in achgen.families(include_hidden=True)}
+    for grp in G.SHARED_OK:
+        assert set(grp) <= fams and len(grp) == 2, grp
+
+
+def test_r2_redraws_are_seamstress_drawn():
+    """U4 r2：盲测误读的部件全部换成自绘字形，旧部件不再出现在任何键里（只换某键的除外，见 R2_KEYS）。"""
+    from hof_glyphs_seam import REDRAW, R2_KEYS
+    km = G.keymap()
+    used = {c for v in km.values() for c in G.components(v)}
+    kept = {c for v in R2_KEYS.values() for c in G.components(v)}           # R2_KEYS 显式保留的旧部件（hx_five_roles_day 的太阳角标）
+    assert not (set(REDRAW) & used) - kept, (set(REDRAW) & used) - kept
+    assert all(G.is_seam(v) or "gi:" in v for v in R2_KEYS.values())

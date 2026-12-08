@@ -348,3 +348,155 @@ BANNED = (
     "bully-minion", "spiked-halo",
     "broad-dagger", "battle-axe", "meat", "explosion-rays", "crowned-explosion", "chained-heart", "ninja-heroic-stance",
 )
+
+
+# ---------- U4 r2：盲测误读的 26 个字形重画剪影（PM 终审 U4 r1 §2）----------
+# 小尺寸徽章的纹章框放大到 54 / 96（40px 下 22.5px）后，字形按 22px 剪影来画：一个主体、粗线 ≥ 44、间隙 ≥ 40，
+# 不靠内部细节分辨。REDRAW = 旧部件 → 新字形（同一个旧部件在所有系列里一起换，系列标记不变，同族保持成组）；
+# R2_KEYS = 只换某个键（旧部件还被别的、意思不同的族用着）。
+def _doll(x, y, s=1.0):
+    """姜饼人式的布娃娃：头 + 身 + 张开的手 + 两条腿（克隆大作战）。"""
+    t = f"translate({x} {y}) scale({s})"
+    body = (circ(0, -132, 58) + '<rect x="-52" y="-76" width="104" height="138" rx="40" fill="#000"/>'
+            + ln("M-104 -40L104 -40", 50) + ln("M-30 40L-66 150M30 40L66 150", 52))
+    halo = body.replace('fill="#000"', 'fill="#fff" stroke="#fff" stroke-width="56"').replace(
+        'stroke="#000" stroke-width="50"', 'stroke="#fff" stroke-width="106"').replace('stroke="#000" stroke-width="52"', 'stroke="#fff" stroke-width="108"')
+    return g(halo + body, t)
+
+
+def _star4(x, y, r, k=.42):
+    return fill(f"M{x} {y - r}Q{x + r * k:.0f} {y - r * k:.0f} {x + r} {y}Q{x + r * k:.0f} {y + r * k:.0f} {x} {y + r}"
+                f"Q{x - r * k:.0f} {y + r * k:.0f} {x - r} {y}Q{x - r * k:.0f} {y - r * k:.0f} {x} {y - r}Z")
+
+
+def _halo_star(x, y, r):
+    return _star4(x, y, r + 36).replace(f'fill="{INK}"', f'fill="{PAPER}"') + _star4(x, y, r)
+
+
+SEAM.update({
+    # 六个一样：两行三格的装备栏，每格挖同一个圆
+    "seam-six-slots": ''.join(f'<rect x="{x}" y="{y}" width="128" height="128" rx="24" fill="#000"/>' + circ(x + 64, y + 64, 34, PAPER)
+                              for x in (24, 192, 360) for y in (88, 296)),
+    # 快递：系着十字绳、顶上打蝴蝶结的包裹
+    "seam-parcel": '<rect x="76" y="196" width="360" height="270" rx="30" fill="#000"/>' + ln("M256 196V466M76 318H436", 44, PAPER)
+    + ring(176, 112, 64, 42) + ring(336, 112, 64, 42) + circ(256, 160, 44),
+    # 压注：抛起来的四孔纽扣（币）+ 一道抛物线
+    "seam-coin-toss": circ(320, 170, 128) + ''.join(circ(320 + dx * 44, 170 + dy * 44, 22, PAPER) for dx, dy in ((-1, -1), (1, -1), (-1, 1), (1, 1)))
+    + ln("M70 470Q70 330 196 286", 52) + ln("M150 470H250", 52),
+    # 用很多英雄赢：一圈八颗纽扣围着一颗星
+    "seam-roster-star": ''.join(circ(256 + 186 * __import__('math').cos(a * .7854), 256 + 186 * __import__('math').sin(a * .7854), 48) for a in range(8))
+    + _star4(256, 256, 112),
+    # 拆封：信封里抽出半张信
+    "seam-envelope-open": '<rect x="140" y="52" width="232" height="250" rx="18" fill="#000"/>' + ln("M196 124H316M196 196H290", 40, PAPER)
+    + '<rect x="40" y="214" width="432" height="250" rx="30" fill="#fff"/>' + '<rect x="60" y="234" width="392" height="210" rx="22" fill="#000"/>'
+    + ln("M72 250L256 372L440 250", 40, PAPER),
+    # 助攻：托起一颗星的手
+    "seam-helping-hand": fill("M44 372Q44 316 104 316H352Q470 316 470 360Q470 404 384 404H336Q300 462 214 462H104Q44 462 44 412Z")
+    + fill("M104 320Q92 236 156 228Q204 224 214 320Z") + _star4(300, 150, 118),
+    # 极限闪击：水晶（Nexus）里一道闪电
+    "seam-nexus-bolt": fill("M256 36L410 150V362L256 476L102 362V150Z") + ln("M292 116L206 262L306 250L220 404", 44, PAPER),
+    # 对面投了：空心的白旗
+    "seam-white-flag": ln("M126 476V52", 48) + f'<path d="M150 84Q240 40 318 92Q392 140 446 100V300Q392 342 318 292Q240 240 150 286Z" fill="#fff" stroke="#000" stroke-width="48" stroke-linejoin="round"/>',
+    # 摸黑：闭着的眼（下弧 + 四根睫毛）
+    "seam-eye-closed": ln("M52 216Q256 412 460 216", 56) + ln("M128 300L84 380M210 340L190 436M302 340L322 436M384 300L428 380", 46),
+    # 补刀：一穗麦子
+    "seam-wheat": ln("M256 476V196", 40) + ''.join(
+        f'<ellipse cx="{256 + sx * 92}" cy="{y}" rx="44" ry="70" transform="rotate({sx * 40} {256 + sx * 92} {y})" fill="#000"/>'
+        for sx in (-1, 1) for y in (366, 222)) + '<ellipse cx="256" cy="92" rx="48" ry="76" fill="#000"/>',
+    # 野区：一棵三层松树
+    "seam-pine": fill("M256 30L384 176H128Z") + fill("M256 120L424 296H88Z") + fill("M256 224L460 414H52Z") + '<rect x="222" y="396" width="68" height="86" rx="10" fill="#000"/>',
+    # 竞技场：斗兽场（圆顶 + 两层拱门）
+    "seam-colosseum": fill("M44 448V236Q44 108 256 108Q468 108 468 236V448Z") + ln("M44 262H468", 36, PAPER)
+    + ''.join(fill(f"M{x - 40} 448V364Q{x - 40} 318 {x} 318Q{x + 40} 318 {x + 40} 364V448Z", PAPER) for x in (128, 256, 384))
+    + ''.join(f'<rect x="{x - 26}" y="168" width="52" height="62" rx="24" fill="#fff"/>' for x in (148, 256, 364)),
+    # 单方面压制：一头重、一头翘起的跷跷板
+    "seam-seesaw": fill("M256 318L346 472H166Z") + ln("M44 196L468 372", 48) + circ(392, 268, 82) + circ(96, 138, 40),
+    # 零封：折角的纸 + 一个大勾
+    "seam-sheet-check": fill("M100 36H326L424 134V476H100Z") + fill("M326 36V134H424Z", PAPER) + ln("M326 60V134H400", 30)
+    + ln("M168 296L238 366L362 214", 56, PAPER),
+    # 开黑日：一页日历（两个吊环 + 格子）
+    "seam-calendar": '<rect x="44" y="96" width="424" height="370" rx="40" fill="#000"/>' + '<rect x="88" y="196" width="336" height="228" rx="12" fill="#fff"/>'
+    + ''.join(f'<rect x="{x}" y="{y}" width="64" height="64" rx="10" fill="#000"/>' for x in (120, 224, 328) for y in (226, 328))
+    + ln("M150 52V140M362 52V140", 48),
+    # 周末：手柄（加粗，只留十字键和两颗键）
+    "seam-gamepad": fill("M130 140H382Q460 140 478 240L498 360Q508 436 444 436Q404 436 378 388L352 342H160L134 388Q108 436 68 436Q4 436 14 360L34 240Q52 140 130 140Z")
+    + ln("M150 200V296M102 248H198", 40, PAPER) + circ(352, 216, 28, PAPER) + circ(410, 276, 28, PAPER),
+    # 克隆大作战：三个一样的布娃娃
+    "seam-doll-clones": ''.join(circ(x, 150, 54) + fill(f"M{x - 34} 214H{x + 34}L{x + 74} 420Q{x} 444 {x - 74} 420Z") for x in (96, 256, 416)),
+    # 平 A 大师：被划掉的 Q 键（不放技能）
+    "seam-keys-crossed": '<rect x="56" y="56" width="400" height="400" rx="72" fill="#000"/>'
+    + ln("M256 120C346 120 380 184 380 240C380 306 336 352 256 352C176 352 132 306 132 240C132 184 166 120 256 120ZM310 296L384 380", 54, PAPER)
+    + ln("M96 416L416 96", 96, PAPER) + ln("M96 416L416 96", 44),
+    # 随队医生：急救箱（提手 + 白十字）
+    "seam-medkit": '<rect x="176" y="56" width="160" height="110" rx="30" fill="none" stroke="#000" stroke-width="44"/>'
+    + '<rect x="36" y="140" width="440" height="316" rx="50" fill="#000"/>' + ln("M256 214V382M172 298H340", 68, PAPER),
+    # 四杀：插四枚珠头针的冠（五杀是五枚，同一套画法）
+    "seam-pin-crown-4": None,
+    # 气氛组：派对帽（锥 + 绒球 + 两道条纹）+ 两点彩纸
+    "seam-party-hat": fill("M256 70L432 430Q256 486 80 430Z") + circ(256, 70, 62)
+    + circ(214, 340, 34, PAPER) + circ(318, 300, 30, PAPER) + _star4(70, 150, 60) + _star4(446, 170, 60),
+    # 闪电战受害者：秒表里一道闪电
+    "seam-stopwatch-bolt": ring(256, 300, 160, 52) + '<rect x="214" y="50" width="84" height="60" rx="16" fill="#000"/>'
+    + fill("M330 150L150 340H246L190 462L372 254H282L350 150Z"),
+    # 团灭：扫帚（把对面一扫而空）
+    "seam-broom": ln("M440 48L250 270", 52) + fill("M232 214L318 296L250 470Q170 470 104 420Q54 360 54 300Z") + ln("M130 330L232 420M176 290L272 376", 30, PAPER),
+    # 抢人头：钩子钩住一颗星
+    "seam-hook-star": ln("M330 40V318Q330 456 206 456Q92 456 92 352", 52) + fill("M92 300L40 386L138 376Z") + _halo_star(190, 190, 116),
+})
+
+
+def _pin_crown_n(n):
+    import math
+    s = '<path d="M70 392Q256 330 442 392L428 452Q256 400 84 452Z" fill="#000"/>' + ln("M108 410Q256 364 404 410", 26, PAPER, ' stroke-dasharray="34 40"')
+    for i in range(n):
+        a = -40 + 80 * i / (n - 1)
+        x1, y1 = 256 + 300 * math.sin(math.radians(a)), 380 - 300 * math.cos(math.radians(a))
+        s += pin(256 + 50 * math.tan(math.radians(a)) * 2.2, 380, round(x1), round(y1), 54, 46)
+    return s
+
+
+SEAM["seam-pin-crown-4"] = _pin_crown_n(4)
+
+
+# 位置布样重画：地图边框 + 中路对角线不变，针头加大（r 60 → 72，赢 = 星 r 104），位置拉开，22px 下两枚针头各自成块
+def _lane_r2(roles, win=False, all_dots=False):
+    pos = {"top": (118, 118), "jungle": (136, 344), "middle": (262, 250), "bottom": (394, 394), "utility": (394, 168)}
+    out = '<rect x="58" y="58" width="396" height="396" rx="48" fill="none" stroke="#000" stroke-width="48"/>' + ln("M150 362L362 150", 36)
+    for r in roles:
+        x, y = pos[r]
+        if win and not all_dots:
+            out += _halo_star(x, y, 100)
+        elif r == "utility":
+            out += heart(x, y + 8, .5).replace(f'fill="{INK}"', f'fill="{PAPER}" stroke="{PAPER}" stroke-width="140" stroke-linejoin="round"') + heart(x, y + 8, .5)
+        else:
+            out += circ(x, y, 106, PAPER) + circ(x, y, 72)
+    return out
+
+
+for _r in ROLES:
+    SEAM[f"seam-lane-{_r}"] = _lane_r2([_r])
+for _i, _a in enumerate(ROLES):
+    for _b in ROLES[_i + 1:]:
+        SEAM[f"seam-lane-{_a}-{_b}"] = _lane_r2([_a, _b])
+        SEAM[f"seam-lane-{_a}-{_b}-w"] = _lane_r2([_a, _b], True)
+SEAM["seam-lane-all"] = _lane_r2(ROLES)
+SEAM["seam-lane-all-w"] = _lane_r2(ROLES, True)
+# 五路齐全（组队一局五个位置各不相同）：五颗针头钉满地图，不加人头标记（22px 下标记会压住下路针头）
+SEAM["seam-five-lanes"] = _lane_r2(ROLES, all_dots=True)
+
+# 旧部件 → 新字形：所有用到旧部件的键一起换（系列标记保留）
+REDRAW = {
+    "cubes": "seam-six-slots", "cardboard-box": "seam-parcel", "coinflip": "seam-coin-toss", "padlock-open": "seam-envelope-open",
+    "hand": "seam-helping-hand", "lightning-trio": "seam-nexus-bolt", "flying-flag": "seam-white-flag", "blindfold": "seam-eye-closed",
+    "grain": "seam-wheat", "battle-gear": "seam-colosseum", "coliseum": "seam-colosseum", "soap": "seam-sheet-check", "broom": "seam-broom", "sun": "seam-calendar",
+    "shadow-follower": "seam-doll-clones", "punch": "seam-keys-crossed", "sticking-plaster": "seam-medkit", "level-four": "seam-pin-crown-4",
+    "party-hat": "seam-party-hat", "console-controller": "seam-gamepad", "gamepad": "seam-gamepad", "lightning-storm": "seam-stopwatch-bolt",
+}
+# 只换某些键：旧部件还被意思不同的族用着（boar = 野怪零食、stone-wall = 承伤、heart-wings = 形影不离）；
+# 以及阻塞 2 的拆分：无关族不共用字形
+R2_KEYS = {
+    "tjungle": "seam-pine+rise", "hx_five_roles_day": "seam-lane-all+gi:sun",   # 角标太小放不下日历，保留太阳
+    "ptx_one_sided": "seam-seesaw", "ptc_plife": "seam-roly-poly+stack",
+    "sp_champs_won50": "seam-roster-star", "tx_every_lane": "seam-five-lanes",
+    "ptx_greedy_squad": "seam-hook-star", "ptx_ace_6": "seam-broom", "ptx_double_penta_party": "seam-pin-crown-double",
+}
