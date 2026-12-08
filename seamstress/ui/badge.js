@@ -62,9 +62,10 @@ const arc = (r, a0, a1) => { const p = a => [48 + r * Math.cos(a * Math.PI / 180
 const LACE_A = [28, 152];
 function laceArc(lod, size, px) {
   if (lod === 's' || lod === 'm') {
-    const w = lod === 's' ? 12 : 7.2;
-    return `<path d="${arc(27, ...LACE_A)}" fill="none" stroke="var(--lace)" stroke-width="${w}" stroke-linecap="round"/>`
-      + `<path d="${arc(27 - w / 2, LACE_A[0] + 4, LACE_A[1] - 4)}" fill="none" stroke="var(--bg-deep)" stroke-opacity=".5" stroke-width="${f2(Math.max(.8, .6 * px))}"/>`;
+    // r2：小尺寸没有布芯，蕾丝改沿外缘下弧（压在金属边上，不挡放大后的纹章），--bg-deep 衬底和金属面分开
+    const w = lod === 's' ? 11 : 7.2, r = 40, a = [36, 144];
+    return `<path d="${arc(r, ...a)}" fill="none" stroke="var(--bg-deep)" stroke-width="${f2(w + 2 * Math.max(.8, .6 * px))}" stroke-linecap="round"/>`
+      + `<path d="${arc(r, ...a)}" fill="none" stroke="var(--lace)" stroke-width="${w}" stroke-linecap="round"/>`;
   }
   const n = 7, [a0, a1] = LACE_A, P = (r, a) => [f2(48 + r * Math.cos(a * Math.PI / 180)), f2(48 + r * Math.sin(a * Math.PI / 180))];
   let sc = '', ho = '';
@@ -127,6 +128,7 @@ function ensureDefs() {
 <clipPath id="bdg-c-silver"><path d="${SHAPE.silver}"/></clipPath>
 <clipPath id="bdg-c-gold"><path d="${SHAPE.gold}"/></clipPath>
 <clipPath id="bdg-c-prism"><path d="${SHAPE.prism}"/></clipPath>
+<clipPath id="bdg-c-prism8"><path d="${SHAPE.prism8}"/></clipPath>
 ${pats}</defs>`;
   document.body.append(defs);
   return defs;
@@ -158,6 +160,29 @@ function glyphId(family) {
 }
 const GLYPH_TONE = {silver: ['--metal-silver-hi', '--metal-silver-lo'], gold: ['--metal-gold-hi', '--metal-gold-lo'], prism: ['--metal-prism-hi', '--metal-prism-lo']};
 
+// ---------- 小尺寸（≤ 40px）徽章：PM 终审 U4 r1 §1 ----------
+// 去掉布芯、内圈虚线和金属环：整枚外形 = 本档金属面（档位色），只留一道沿外缘的缝线；纹章框放大到 54 / 96（40px 下 22.5px，≥ 55%），
+// 字形用 --bg-deep 剪影压在金属面上（金属上的深色剪影比深布芯上的浅字形多一倍可读面积）。档位在小尺寸下靠外形 + 金属色一眼分开：
+// 白银 = 浅灰圆、黄金 = 金色六边形、棱彩 = 扇贝 + 燕尾 + 彩膜。≤ 24px 仍是一点（SKILL §5.12）。≥ 41px 不变（U1 完整款）。
+const SM_G = [21, 54];                                   // 小尺寸纹章框：x = y = 21，边长 54（viewBox 96）
+const SM_STITCH = {silver: 'M13 48A35 35 0 1 0 83 48A35 35 0 1 0 13 48Z', gold: hexPath(37, 6), prism: 'M15 48A33 33 0 1 0 81 48A33 33 0 1 0 15 48Z'};
+function flatFace(o, tier, size, px) {
+  const small = size <= 24, other = o.owner === 'other';
+  const shape = tier === 'prism' && small ? SHAPE.prism8 : SHAPE[tier];
+  const outline = tier === 'gold' ? 'var(--metal-gold-lo)' : 'var(--silver-lo)';
+  let s = `<g class="bdg-metal"><path d="${shape}" fill="url(#bdg-m-${tier})" stroke="${outline}" stroke-width="${f2(Math.max(1.3, .9 * px))}"/>`;
+  if (tier === 'prism') s += `<g clip-path="url(#bdg-c-prism${small ? '8' : ''})"><rect class="bdg-film" x="-96" y="-96" width="288" height="288" fill="url(#bdg-film)" opacity=".38"/></g>`;
+  s += '</g>';
+  // 唯一一道缝线：我的 = --gwen 平针（下垫 --bg-deep 阴影针），队友 = --silver 实线；≤ 24px 实线
+  const rw = small ? 2.4 : Math.max(1.6, .9 * px), st = SM_STITCH[tier];
+  s += `<path class="bdg-ring-bed" d="${st}" fill="none" stroke="var(--bg-deep)" stroke-opacity=".9" stroke-width="${f2(rw + Math.max(1.4, 1.2 * px))}"/>`
+    + `<path class="bdg-ring${other ? ' other' : ''}" d="${st}" fill="none" stroke="var(${other ? '--silver' : '--gwen'})" stroke-width="${f2(rw)}"${small || other ? '' : ' stroke-dasharray="3 2.4"'}/>`;
+  const g = small ? null : glyphId(o.family);
+  s += g ? `<g class="bdg-glyph"><use href="#${g}-s" x="${SM_G[0]}" y="${SM_G[0]}" width="${SM_G[1]}" height="${SM_G[1]}" style="color:var(--bg-deep)"/></g>`
+    : `<circle class="bdg-glyph" cx="48" cy="48" r="${small ? 11 : 9}" fill="var(--bg-deep)"/>`;
+  return s;
+}
+
 // ---------- 一枚徽章 ----------
 // o = {rarity, state, hidden, isNew, family, cat, cid, size, lang, owner: 'me' | 'other'（默认 'me'）}
 function lodOf(size) { return size <= 24 ? 's' : size <= 40 ? 'm' : size < 96 ? 'l' : 'xl'; }
@@ -175,7 +200,8 @@ function svg(o) {
       + `<path d="${shape}" fill="none" stroke="var(--chalk)" stroke-width="${f2(Math.max(1.6, 1.25 * px))}" stroke-dasharray="${small ? `${f2(2 * px)} ${f2(1.5 * px)}` : '6 4'}" stroke-linecap="${small ? 'butt' : 'round'}"/></g>`;   // ≤ 24px：2 / 1.5 屏幕像素的虚线（gate U1 遗留 4：7 5 在 20px 下读成实线）
     if (state === 'locked' && !small) {
       const g = glyphId(o.family);
-      s += g ? `<use href="#${g}${mid ? '-s' : ''}" x="33" y="33" width="30" height="30" style="color:var(--chalk)" opacity=".75"/>` : '';
+      const [gx, gw] = mid ? SM_G : [33, 30];
+      s += g ? `<use href="#${g}${mid ? '-s' : ''}" x="${gx}" y="${gx}" width="${gw}" height="${gw}" style="color:var(--chalk)" opacity=".75"/>` : '';
     }
     if (state === 'sealed') {
       // 横向缝死线：--silver 100%（对 --bg 11.57:1），两端线结；没有挂锁（I23 / T14）
@@ -191,51 +217,54 @@ function svg(o) {
         + `<path d="M60 74L68 95L63 91L60 96L52 78Z" fill="var(--bow)" stroke="var(--silver-lo)" stroke-width="${f2(Math.max(.8, .6 * px))}"/>`
         + (small ? '' : `<line x1="38" y1="78" x2="58" y2="78" stroke="var(--mist)" stroke-opacity=".6" stroke-dasharray="2 1.6"/>`) + '</g>';
     }
-    const shape = tier === 'prism' && small ? SHAPE.prism8 : SHAPE[tier];
-    const outline = tier === 'gold' ? 'var(--metal-gold-lo)' : 'var(--silver-lo)';
-    // 2 + 3 外形 + 金属底（+ 棱彩薄膜：静止；hover 时随指针偏移，见 bindFilm）
-    s += `<g class="bdg-metal"><path d="${shape}" fill="url(#bdg-m-${tier})" stroke="${outline}" stroke-width="${f2(Math.max(1.3, .9 * px))}"/>`;
-    if (tier === 'prism') s += `<g clip-path="url(#bdg-c-prism)"><rect class="bdg-film" x="-96" y="-96" width="288" height="288" fill="url(#bdg-film)" opacity=".38"/></g>`;
-    if (!small) {
-      const [rh, rd] = BEVEL[tier];
-      s += `<g clip-path="url(#bdg-c-${tier})"><path d="${arc(rh, 190, 260)}" fill="none" stroke="var(--mist)" stroke-opacity=".6" stroke-width="1.5" stroke-linecap="round"/>`
-        + `<path d="${arc(rd, 10, 80)}" fill="none" stroke="var(--bg-deep)" stroke-opacity=".35" stroke-width="1.5" stroke-linecap="round"/></g>`;
+    if (small || mid) s += flatFace(o, tier, size, px);
+    else {
+      const shape = tier === 'prism' && small ? SHAPE.prism8 : SHAPE[tier];
+      const outline = tier === 'gold' ? 'var(--metal-gold-lo)' : 'var(--silver-lo)';
+      // 2 + 3 外形 + 金属底（+ 棱彩薄膜：静止；hover 时随指针偏移，见 bindFilm）
+      s += `<g class="bdg-metal"><path d="${shape}" fill="url(#bdg-m-${tier})" stroke="${outline}" stroke-width="${f2(Math.max(1.3, .9 * px))}"/>`;
+      if (tier === 'prism') s += `<g clip-path="url(#bdg-c-prism)"><rect class="bdg-film" x="-96" y="-96" width="288" height="288" fill="url(#bdg-film)" opacity=".38"/></g>`;
+      if (!small) {
+        const [rh, rd] = BEVEL[tier];
+        s += `<g clip-path="url(#bdg-c-${tier})"><path d="${arc(rh, 190, 260)}" fill="none" stroke="var(--mist)" stroke-opacity=".6" stroke-width="1.5" stroke-linecap="round"/>`
+          + `<path d="${arc(rd, 10, 80)}" fill="none" stroke="var(--bg-deep)" stroke-opacity=".35" stroke-width="1.5" stroke-linecap="round"/></g>`;
+      }
+      s += '</g>';
+      // 4 布芯：分类色 22% + CC0 织物纹理（灰度 mask，只用 token 上色）+ 分类图案
+      const cv = CAT_VAR(o.cat);
+      // 黄金档布芯 = --surface-3 + --gwen-lo 12%（Improver §5-1：分类色 22% 混金边读成"巧克力"；格温蓝三档都在场，金只留在边上）
+      const coreFill = tier === 'gold' ? 'color-mix(in srgb,var(--gwen-lo) 12%,var(--surface-3))' : `color-mix(in srgb,var(${cv},var(--cat-games)) 22%,var(--surface-3))`;
+      s += `<g class="bdg-core"><circle cx="48" cy="48" r="27" style="fill:${coreFill}"/>`;
+      if (lod === 'l' || lod === 'xl') {
+        const tex = TEX[o.cat] || 'weave';
+        s += `<g clip-path="url(#bdg-c-core)"><rect width="96" height="96" fill="var(--lace)" mask="url(#bdg-k-${tex})" opacity=".10"/>`
+          + (PAT[o.cat] ? `<rect width="96" height="96" fill="url(#bdg-p-${o.cat})" opacity=".14"/>` : '') + '</g>';
+      }
+      // 白银 = 两孔纽扣：孔在布面上（Improver r3.1 §4-4），和币的四孔同一种画法
+      if (tier === 'silver' && !small) s += `<circle cx="27" cy="48" r="2.6" fill="var(--bg-deep)"/><circle cx="69" cy="48" r="2.6" fill="var(--bg-deep)"/>`;
+      s += '</g>';
+      // 5 缝线圈：我的 → --gwen 平针；队友（owner:'other'）→ --silver 实线（G.1 白名单）；≤ 24px 改实线。
+      //   线下垫一道 --bg-deep 阴影针（Tester 重要 3）：圈落在金属环带上，--gwen 对银 / 金 / 棱彩只有 1.5–2.1 : 1，垫底后 ≥ 7 : 1。
+      const rw = small ? 2.4 : Math.max(1.6, .9 * px), other = o.owner === 'other';
+      s += `<circle class="bdg-ring-bed" cx="48" cy="48" r="30" fill="none" stroke="var(--bg-deep)" stroke-opacity=".9" stroke-width="${f2(rw + Math.max(1.4, 1.2 * px))}"/>`
+        + `<circle class="bdg-ring${other ? ' other' : ''}" cx="48" cy="48" r="30" fill="none" stroke="var(${other ? '--silver' : '--gwen'})" stroke-width="${f2(rw)}"${small || other ? '' : ' stroke-dasharray="3 2.4"'}/>`;
+      // 6 纹章（gate U1 Improver §1 处理规则）：字形缩进内切圆（30 × 30）。两种色调：面 = 本档 metal-hi，织纹 = 本档 metal-lo；
+      //   ≥ 41px：1px --bg-deep 压印 + 外偏 1.6 的平针描边（银 / 棱彩 --mist .70，金 --gold-hi .80）+ 与布芯垂直的织纹（weave 转 90°）
+      //            + 棱彩薄膜 .25（静止）；≤ 40px：简化字形 + 0.8 的 --bg-deep .5 实线晕边；≤ 24px 换成一点。
+      const g = small ? null : glyphId(o.family);
+      const [hi, lo] = GLYPH_TONE[tier];
+      if (g && mid) {
+        s += `<g class="bdg-glyph"><use href="#${g}-s" x="33" y="33" width="30" height="30" style="color:var(--bg-deep);stroke:var(--bg-deep);stroke-width:27px;stroke-linejoin:round" opacity=".5"/>`
+          + `<use href="#${g}-s" x="33" y="33" width="30" height="30" style="color:var(${hi})"/></g>`;
+      } else if (g) {
+        const st = tier === 'gold' ? ['--gold-hi', .8] : ['--mist', .7];
+        s += `<g class="bdg-glyph"><use href="#${g}-o" x="33" y="33" width="30" height="30" style="color:var(${st[0]})" opacity="${st[1]}"/>`
+          + `<use href="#${g}" x="${f2(33 + px)}" y="${f2(33 + px)}" width="30" height="30" style="color:var(--bg-deep)" opacity=".5"/>`
+          + `<use href="#${g}" x="33" y="33" width="30" height="30" style="color:var(${hi})"/>`
+          + `<g mask="url(#${g}-m)"><rect x="30" y="30" width="36" height="36" fill="var(${lo})" mask="url(#bdg-k-weave90)" opacity=".55"/>`
+          + (tier === 'prism' ? `<rect x="30" y="30" width="36" height="36" fill="url(#bdg-film)" opacity=".25"/>` : '') + '</g></g>';
+      } else s += `<circle class="bdg-glyph" cx="48" cy="48" r="5" fill="var(${hi})"/>`;
     }
-    s += '</g>';
-    // 4 布芯：分类色 22% + CC0 织物纹理（灰度 mask，只用 token 上色）+ 分类图案
-    const cv = CAT_VAR(o.cat);
-    // 黄金档布芯 = --surface-3 + --gwen-lo 12%（Improver §5-1：分类色 22% 混金边读成"巧克力"；格温蓝三档都在场，金只留在边上）
-    const coreFill = tier === 'gold' ? 'color-mix(in srgb,var(--gwen-lo) 12%,var(--surface-3))' : `color-mix(in srgb,var(${cv},var(--cat-games)) 22%,var(--surface-3))`;
-    s += `<g class="bdg-core"><circle cx="48" cy="48" r="27" style="fill:${coreFill}"/>`;
-    if (lod === 'l' || lod === 'xl') {
-      const tex = TEX[o.cat] || 'weave';
-      s += `<g clip-path="url(#bdg-c-core)"><rect width="96" height="96" fill="var(--lace)" mask="url(#bdg-k-${tex})" opacity=".10"/>`
-        + (PAT[o.cat] ? `<rect width="96" height="96" fill="url(#bdg-p-${o.cat})" opacity=".14"/>` : '') + '</g>';
-    }
-    // 白银 = 两孔纽扣：孔在布面上（Improver r3.1 §4-4），和币的四孔同一种画法
-    if (tier === 'silver' && !small) s += `<circle cx="27" cy="48" r="2.6" fill="var(--bg-deep)"/><circle cx="69" cy="48" r="2.6" fill="var(--bg-deep)"/>`;
-    s += '</g>';
-    // 5 缝线圈：我的 → --gwen 平针；队友（owner:'other'）→ --silver 实线（G.1 白名单）；≤ 24px 改实线。
-    //   线下垫一道 --bg-deep 阴影针（Tester 重要 3）：圈落在金属环带上，--gwen 对银 / 金 / 棱彩只有 1.5–2.1 : 1，垫底后 ≥ 7 : 1。
-    const rw = small ? 2.4 : Math.max(1.6, .9 * px), other = o.owner === 'other';
-    s += `<circle class="bdg-ring-bed" cx="48" cy="48" r="30" fill="none" stroke="var(--bg-deep)" stroke-opacity=".9" stroke-width="${f2(rw + Math.max(1.4, 1.2 * px))}"/>`
-      + `<circle class="bdg-ring${other ? ' other' : ''}" cx="48" cy="48" r="30" fill="none" stroke="var(${other ? '--silver' : '--gwen'})" stroke-width="${f2(rw)}"${small || other ? '' : ' stroke-dasharray="3 2.4"'}/>`;
-    // 6 纹章（gate U1 Improver §1 处理规则）：字形缩进内切圆（30 × 30）。两种色调：面 = 本档 metal-hi，织纹 = 本档 metal-lo；
-    //   ≥ 41px：1px --bg-deep 压印 + 外偏 1.6 的平针描边（银 / 棱彩 --mist .70，金 --gold-hi .80）+ 与布芯垂直的织纹（weave 转 90°）
-    //            + 棱彩薄膜 .25（静止）；≤ 40px：简化字形 + 0.8 的 --bg-deep .5 实线晕边；≤ 24px 换成一点。
-    const g = small ? null : glyphId(o.family);
-    const [hi, lo] = GLYPH_TONE[tier];
-    if (g && mid) {
-      s += `<g class="bdg-glyph"><use href="#${g}-s" x="33" y="33" width="30" height="30" style="color:var(--bg-deep);stroke:var(--bg-deep);stroke-width:27px;stroke-linejoin:round" opacity=".5"/>`
-        + `<use href="#${g}-s" x="33" y="33" width="30" height="30" style="color:var(${hi})"/></g>`;
-    } else if (g) {
-      const st = tier === 'gold' ? ['--gold-hi', .8] : ['--mist', .7];
-      s += `<g class="bdg-glyph"><use href="#${g}-o" x="33" y="33" width="30" height="30" style="color:var(${st[0]})" opacity="${st[1]}"/>`
-        + `<use href="#${g}" x="${f2(33 + px)}" y="${f2(33 + px)}" width="30" height="30" style="color:var(--bg-deep)" opacity=".5"/>`
-        + `<use href="#${g}" x="33" y="33" width="30" height="30" style="color:var(${hi})"/>`
-        + `<g mask="url(#${g}-m)"><rect x="30" y="30" width="36" height="36" fill="var(${lo})" mask="url(#bdg-k-weave90)" opacity=".55"/>`
-        + (tier === 'prism' ? `<rect x="30" y="30" width="36" height="36" fill="url(#bdg-film)" opacity=".25"/>` : '') + '</g></g>';
-    } else s += `<circle class="bdg-glyph" cx="48" cy="48" r="5" fill="var(${hi})"/>`;
     // 附件：按英雄成就右下的英雄补丁（本机 /champ/<id>.png，只作数据标识；≥ 64px）
     if (o.cid > 0 && (lod === 'l' || lod === 'xl'))
       s += `<g class="bdg-champ"><circle cx="76" cy="76" r="13" fill="var(--surface-3)" stroke="var(--silver-lo)" stroke-width="1.2"/>`
