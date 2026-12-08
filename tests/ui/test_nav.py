@@ -11,7 +11,7 @@ import sys
 import time
 
 import pytest
-from playwright.sync_api import sync_playwright
+sync_playwright = pytest.importorskip("playwright.sync_api").sync_playwright
 
 UI = os.path.join(os.path.dirname(__file__), "..", "..", "seamstress", "ui")
 CHROME = "/opt/pw-browsers/chromium-1243/chrome-linux64/chrome"
