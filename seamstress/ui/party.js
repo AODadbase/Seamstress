@@ -13,6 +13,7 @@ const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : (Number.isFi
 const fmt = v => { const n = num(v); return n == null ? '—' : Math.round(n).toLocaleString(); };
 const sgn = v => { const n = num(v); return n == null ? '—' : (n > 0 ? '+' : n < 0 ? '−' : '') + fmt(Math.abs(n)); };
 const tone = v => { const n = num(v); return n > 0 ? 'up' : n < 0 ? 'down' : 'zero'; };
+const champ = p => (W.RECAP && RECAP.names.champ ? RECAP.names.champ(p) : p && p.champion) || '—';   // U7（gate U2 L4）：英雄名按 cid 本地化
 const ini = s => (String(s || '?').trim()[0] || '?').toUpperCase();
 const visible = () => !W.NAV || NAV.page === 'party';
 const MKTS = ['dmg', 'tank', 'both'];
@@ -880,7 +881,7 @@ function fillFriend(bd, p) {
     const ul = h('ul', 'pt-rec');
     rec.forEach(g => { const li = h('li', g.win ? 'w' : 'l'); const me = g.me || {}, th = g.them || {};
       li.append(h('span', 'res', t(g.win ? 'sw_win' : 'sw_loss')), h('span', 'md', modeName(g.mode)),
-        h('span', 'ch', `${me.champion || '—'} ${fmt(me.k)}/${fmt(me.d)}/${fmt(me.a)}`), h('span', 'ch th', `${th.champion || '—'} ${fmt(th.k)}/${fmt(th.d)}/${fmt(th.a)}`), h('span', 'tm', ago(g.t)));
+        h('span', 'ch', `${champ(me)} ${fmt(me.k)}/${fmt(me.d)}/${fmt(me.a)}`), h('span', 'ch th', `${champ(th)} ${fmt(th.k)}/${fmt(th.d)}/${fmt(th.a)}`), h('span', 'tm', ago(g.t)));
       ul.append(li); });
     out.push(sec(t('pt_profile_recent'), ul));
   } else out.push(sec(t('pt_profile_recent'), h('p', 'pt-sub', t('pt_no_recent'))));
@@ -1003,7 +1004,7 @@ function onFocusIn(e) {
 }
 // nav.js 的 anyOverlay() 也认这两个（抽屉 / 借款框开着时不切屏）
 build();
-W.PARTYUI = Object.assign(W.PARTYUI || {}, {onState, cseq, load, render, openDrawer, closeDrawer, expectSpend: n => { S.expect += n; }, isOpen: () => !!(S.dlg || (drawer && !drawer.hidden)), _S: S});
+W.PARTYUI = Object.assign(W.PARTYUI || {}, {onState, cseq, load, render, openDrawer, closeDrawer, glyphs: {spool, looseEnd}, expectSpend: n => { S.expect += n; }, isOpen: () => !!(S.dlg || (drawer && !drawer.hidden)), _S: S});
 
 const css = document.createElement('style');
 css.textContent = `

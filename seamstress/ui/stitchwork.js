@@ -1015,7 +1015,7 @@ function slimBoard(g) {
     for (const p of tm.players || []) {
       const av = h('div', 'ph');
       if (p.cid > 0) { const im = new Image(); im.alt = ''; im.onload = () => av.replaceWith(im); im.src = `/champ/${p.cid}.png`; }
-      const n = h('div', p.me ? 'me' : '', p.name + (p.champion ? ' · ' + p.champion : ''));
+      const n = h('div', p.me ? 'me' : '', p.name + (p.champion ? ' · ' + (W.RECAP && RECAP.names.champ ? RECAP.names.champ(p) : p.champion) : ''));
       b.append(av, n, h('span', null, `${p.k} / ${p.d} / ${p.a}`));
     }
   }

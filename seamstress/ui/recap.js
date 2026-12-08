@@ -36,9 +36,33 @@ const fmt = {
   dur: s => { s = Math.max(0, Math.round(+s || 0)); const hh = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), ss = String(s % 60).padStart(2, '0');
     return hh ? `${hh}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`; },
   clock: t => { t = Math.max(0, Math.floor(+t || 0)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; },
+  pct1: x => (x == null || isNaN(+x) ? '—' : (Math.round(+x * 1000) / 10).toFixed(1) + '%'),           // U7：双人胜率 61.2% → 61.6%
+  sgn: n => (n > 0 ? '+' : n < 0 ? '−' : '') + fmt.num(Math.abs(+n || 0)),                          // 带符号（0 不带号；负号用 U+2212）
+  dec: (v, d = 1) => (+v || 0).toFixed(d),                                                         // KDA 比值等定点小数
 };
-const signed = n => (n > 0 ? '+' : n < 0 ? '−' : '') + fmt.num(Math.abs(n));
+const signed = n => fmt.sgn(n);
 const dateOf = ts => (ts ? new Date(ts * 1000).toLocaleDateString({zh: 'zh-CN', en: 'en-US', es: 'es', ja: 'ja', ko: 'ko'}[lang()] || 'en-US') : '');
+
+// ---------------------------------------------------------------- 英雄英文名（gate U2 L4 余项）：结算数据里的 champion 是客户端语言，
+// 中文客户端 + 英文界面会显示中文英雄名。英文名是文字（不是 Riot 美术），按 cid 查；表里没有的新英雄回退到客户端给的名字。
+const CHAMP_EN = {1: 'Annie', 2: 'Olaf', 3: 'Galio', 4: 'Twisted Fate', 5: 'Xin Zhao', 6: 'Urgot', 7: 'LeBlanc', 8: 'Vladimir', 9: 'Fiddlesticks', 10: 'Kayle',
+  11: 'Master Yi', 12: 'Alistar', 13: 'Ryze', 14: 'Sion', 15: 'Sivir', 16: 'Soraka', 17: 'Teemo', 18: 'Tristana', 19: 'Warwick', 20: 'Nunu & Willump',
+  21: 'Miss Fortune', 22: 'Ashe', 23: 'Tryndamere', 24: 'Jax', 25: 'Morgana', 26: 'Zilean', 27: 'Singed', 28: 'Evelynn', 29: 'Twitch', 30: 'Karthus',
+  31: "Cho'Gath", 32: 'Amumu', 33: 'Rammus', 34: 'Anivia', 35: 'Shaco', 36: 'Dr. Mundo', 37: 'Sona', 38: 'Kassadin', 39: 'Irelia', 40: 'Janna',
+  41: 'Gangplank', 42: 'Corki', 43: 'Karma', 44: 'Taric', 45: 'Veigar', 48: 'Trundle', 50: 'Swain', 51: 'Caitlyn', 53: 'Blitzcrank', 54: 'Malphite',
+  55: 'Katarina', 56: 'Nocturne', 57: 'Maokai', 58: 'Renekton', 59: 'Jarvan IV', 60: 'Elise', 61: 'Orianna', 62: 'Wukong', 63: 'Brand', 64: 'Lee Sin',
+  67: 'Vayne', 68: 'Rumble', 69: 'Cassiopeia', 72: 'Skarner', 74: 'Heimerdinger', 75: 'Nasus', 76: 'Nidalee', 77: 'Udyr', 78: 'Poppy', 79: 'Gragas',
+  80: 'Pantheon', 81: 'Ezreal', 82: 'Mordekaiser', 83: 'Yorick', 84: 'Akali', 85: 'Kennen', 86: 'Garen', 89: 'Leona', 90: 'Malzahar', 91: 'Talon',
+  92: 'Riven', 96: "Kog'Maw", 98: 'Shen', 99: 'Lux', 101: 'Xerath', 102: 'Shyvana', 103: 'Ahri', 104: 'Graves', 105: 'Fizz', 106: 'Volibear',
+  107: 'Rengar', 110: 'Varus', 111: 'Nautilus', 112: 'Viktor', 113: 'Sejuani', 114: 'Fiora', 115: 'Ziggs', 117: 'Lulu', 119: 'Draven', 120: 'Hecarim',
+  121: "Kha'Zix", 122: 'Darius', 126: 'Jayce', 127: 'Lissandra', 131: 'Diana', 133: 'Quinn', 134: 'Syndra', 136: 'Aurelion Sol', 141: 'Kayn', 142: 'Zoe',
+  143: 'Zyra', 145: "Kai'Sa", 147: 'Seraphine', 150: 'Gnar', 154: 'Zac', 157: 'Yasuo', 161: "Vel'Koz", 163: 'Taliyah', 164: 'Camille', 166: 'Akshan',
+  200: "Bel'Veth", 201: 'Braum', 202: 'Jhin', 203: 'Kindred', 221: 'Zeri', 222: 'Jinx', 223: 'Tahm Kench', 233: 'Briar', 234: 'Viego', 235: 'Senna',
+  236: 'Lucian', 238: 'Zed', 240: 'Kled', 245: 'Ekko', 246: 'Qiyana', 254: 'Vi', 266: 'Aatrox', 267: 'Nami', 268: 'Azir', 350: 'Yuumi',
+  360: 'Samira', 412: 'Thresh', 420: 'Illaoi', 421: "Rek'Sai", 427: 'Ivern', 429: 'Kalista', 432: 'Bard', 497: 'Rakan', 498: 'Xayah', 516: 'Ornn',
+  517: 'Sylas', 518: 'Neeko', 523: 'Aphelios', 526: 'Rell', 555: 'Pyke', 711: 'Vex', 777: 'Yone', 799: 'Ambessa', 800: 'Mel', 804: 'Yunara',
+  875: 'Sett', 876: 'Lillia', 887: 'Gwen', 888: 'Renata Glasc', 893: 'Aurora', 895: 'Nilah', 897: "K'Sante", 901: 'Smolder', 902: 'Milio', 910: 'Hwei',
+  950: 'Naafiri'};
 
 // ---------------------------------------------------------------- 名字查询（index.html 可以换成自己的；默认读旧窗口的 HOF）
 const HOFv = () => (typeof HOF !== 'undefined' && HOF) || null;
@@ -50,6 +74,7 @@ const names = {
     return o ? {name: nm(o), desc: lang() === 'zh' ? o.dzh : o.den, rarity: o.rarity || 'gold'} : null; },
   party: id => nm(((HOFv() || {}).party || []).find(x => x.id === id)),
   fame: () => '',                                         // index.html 用 fame_view 的 catalog 填（U6 之前只有回顾页用）
+  champ: p => { if (!p) return ''; const en = lang() !== 'zh' && CHAMP_EN[+p.cid]; return en || p.champion || ''; },   // U7（gate U2 L4）：英雄名按 cid 本地化
   fameRarity: id => { const c = typeof FAME_CAT !== 'undefined' && FAME_CAT; return (c && c[id] && c[id].rarity) || ''; },   // 缎带的静态家族样式
 };
 
@@ -110,8 +135,9 @@ function crown(kind = 'mvp') {
 // 原点 = 针尾（线从针眼出来的地方），针尖朝 +x，长 11：--silver 针身、长针眼（--bg-deep）、针尖一粒 --mist。
 function needleHead(parent, x, y, s = 1, ang = 0) {
   const g = sv('g', {class: 'rc-needle', transform: `translate(${(+x).toFixed(1)} ${(+y).toFixed(1)}) rotate(${ang}) scale(${s})`}, parent);
-  sv('path', {d: 'M1.2 -1.2 7.4 -.95 11 0 7.4 .95 1.2 1.2Q0 1.2 0 0Q0 -1.2 1.2 -1.2Z', class: 'nb'}, g);
-  sv('ellipse', {cx: 2.9, cy: 0, rx: 1.75, ry: .45, class: 'ne'}, g);
+  // U7（gate U2 N3）：1x 下针眼 ≥ 2px（ry 1.25 → 2.5px；party 进度 .8 倍时 2px），针身尾部相应加粗到 3.8，读得出"针"而不是白色短横
+  sv('path', {d: 'M1.7 -1.9 7.2 -1.25 11 0 7.2 1.25 1.7 1.9Q0 1.9 0 0Q0 -1.9 1.7 -1.9Z', class: 'nb'}, g);
+  sv('ellipse', {cx: 3.3, cy: 0, rx: 1.8, ry: 1.25, class: 'ne'}, g);
   sv('circle', {cx: 10.1, cy: 0, r: .95, class: 'nt'}, g);
   return g;
 }
@@ -121,10 +147,11 @@ const moveNeedle = (g, x, y, s = 1) => g.setAttribute('transform', `translate(${
 function duelGlyph(hgt = 14) {
   const s = sv('svg', {viewBox: '0 0 28 14', width: Math.round(hgt * 2), height: hgt, class: 'rc-duelg', 'aria-hidden': 'true', focusable: 'false'});
   const one = g => {
-    sv('path', {d: 'M3.6 7Q2 7.2 1.4 9.2Q1 10.8 2.6 11.6', class: 'th'}, g);
-    sv('path', {d: 'M2.4 5.9 12.6 6.55 13.6 7 12.6 7.45 2.4 8.1Q1.1 8.1 1.1 7Q1.1 5.9 2.4 5.9Z', class: 'nb'}, g);
-    sv('ellipse', {cx: 3.9, cy: 7, rx: 1.6, ry: .42, class: 'ne'}, g);
-    sv('circle', {cx: 12.9, cy: 7, r: .55, class: 'nt'}, g);
+    // N4 r2：针身 3.8 单位高、针眼 rx1.5/ry1.15 → 12px 高时针眼 ≈ 2.6×2px，1x 仍读得出“针”而不是一根横杠
+    sv('path', {d: 'M2.3 7.7Q1 8.6 1.2 10.1Q1.5 11.6 3.2 11.7', class: 'th'}, g);
+    sv('path', {d: 'M3.1 5.1 10.6 5.9 13.6 7 10.6 8.1 3.1 8.9Q1.2 8.9 1.2 7Q1.2 5.1 3.1 5.1Z', class: 'nb'}, g);
+    sv('ellipse', {cx: 3.5, cy: 7, rx: 1.5, ry: 1.15, class: 'ne'}, g);
+    sv('circle', {cx: 12.4, cy: 7, r: .5, class: 'nt'}, g);
   };
   one(sv('g', {}, s)); one(sv('g', {transform: 'translate(28 0) scale(-1 1)'}, s));
   return s;
@@ -155,10 +182,14 @@ function bow(s = .5) {
 }
 // 称号缎带（G.5；Amendment 7 / gate U2 第 3 条第 6 项）：阳面 --gwen-lo，折回的阴面 --bow，燕尾剪口，--silver-lo 描边，
 // 靠里一道 --mist 60% 缝线（页脚 22px 版；表格里 16px 版不缝，1x 下会压字）；我的那条左端打蝴蝶结；静态家族样式（金档金描边、棱彩档静止薄膜）。回顾页不播启动特效。
+// U7（gate U2 N2）：蝴蝶结整体挂在缎带面左侧外面、留 2px 缝，不再压字；.mine 的左内距 = 蝴蝶结宽 + 2。o.h = 自定高度（组队战报 20px 小缎带）。
+const BOW_S = rh => +(rh * .0345).toFixed(3);                     // 22px → .76，20px → .69，16px → .55
 function ribbon(text, o = {}) {
+  const rh = o.h || (o.small ? 16 : 22);
   const e = h(o.button ? 'button' : 'span', 'rc-rib' + (o.small ? ' sm' : '') + (o.mine ? ' mine' : '') + (o.rarity ? ' r-' + o.rarity : ''));
+  if (o.h) e.style.setProperty('--rh', o.h + 'px');
   if (o.button) e.type = 'button';
-  if (o.mine) e.append(bow(o.small ? .64 : .76));
+  if (o.mine) { const b = bow(BOW_S(rh)); e.style.setProperty('--bw', b.getAttribute('width') + 'px'); e.append(b); }
   e.append(h('span', 'f', text));
   e.title = text;
   return e;
@@ -643,7 +674,7 @@ function scoreboard(el, game, o = {}) {
           if (isHl(p, hs)) { const hb = h('span', 'holder', tr('rc_holder')); top.append(hb); }   // Tester L2：说明为什么高亮
           const sub = h('span', 'sub');
           const tn = names.title(p.title);
-          sub.append(h('span', 'ch', p.champion || ''));
+          sub.append(h('span', 'ch', names.champ(p)));
           if (tn) sub.append(ribbon(tn, {small: true, mine: !!p.me}));                             // 称号 = 缎带（G.5），我的打蝴蝶结
           if ((p.hidden || []).length) sub.append(hiddenBadges(p));
           x.append(top, sub); r.append(x);
@@ -656,11 +687,12 @@ function scoreboard(el, game, o = {}) {
           const x = cell('c-dmg num');
           const share = p.share != null ? p.share : (tm.players || []).reduce((s, q) => s + (+q.dmg || 0), 0) ? (+p.dmg || 0) / (tm.players || []).reduce((s, q) => s + (+q.dmg || 0), 0) : 0;
           const bar = h('span', 'db'), wv = ((+p.dmg || 0) / topDmg * 100).toFixed(1) + '%';
-          if (p.me) {                                                                             // 签名 ①："我"那一行的伤害条本身就是 --gwen 平针（--line 轨道上）
+          const i = h('i'); i.style.width = wv; bar.append(i);                                    // U7（gate U2 N1）：长度就是数据，我的条也是实心
+          if (p.me) {                                                                             // 签名 ①：我的条 = 实心 --gwen，条中线压一道 --mist 平针
             const s = sv('svg', {class: 'rc-stitch', width: '100%', height: 6, 'aria-hidden': 'true', focusable: 'false'}, bar);
-            sv('line', {x1: 0, x2: wv, y1: 3, y2: 3}, s);
+            sv('line', {x1: 1, x2: wv, y1: 3, y2: 3}, s);
             bar.classList.add('me');
-          } else { const i = h('i'); i.style.width = wv; bar.append(i); }
+          }
           x.append(h('span', 'v', fmt.big(p.dmg)), bar, h('small', null, fmt.pct(share)));
           r.append(x);
         } else if (c === 'taken') r.append(cell('c-taken num', fmt.big(p.taken)));
@@ -765,14 +797,14 @@ function footer(game) {
 const OPEN = new Set();                                    // 本次运行内记住哪些折页开着（跨局保持）
 // 折页开关（Amendment 7 / gate U2 第 4 条；Tester M4）：别针作废（别针只表示欠款）。右端一个"展开 / 收起"布标 + 12px chevron
 // （--silver-lo，展开时转 180°，--d-fast），整行可点；hover 时布标描边变亮、摘要加下划线。
-function fold(key, title, summary, build, onFirst, extra) {
-  const box = h('section', 'rc-fold rc-fold-' + key);
+function fold(key, title, summary, build, onFirst, extra, store = OPEN) {   // U7：title 可以是元素；store = {has, add, delete}（战报用 localStorage）
+  const box = h('section', 'rc-fold rc-fold-' + String(key).replace(/[^a-z0-9_-]/gi, '_'));
   const id = 'rcf-' + key + '-' + Math.random().toString(36).slice(2, 7);
   const btn = h('button', 'fh'); btn.type = 'button'; btn.setAttribute('aria-controls', id);
   const chev = sv('svg', {viewBox: '0 0 12 12', width: 12, height: 12, class: 'chev', 'aria-hidden': 'true', focusable: 'false'});
   sv('path', {d: 'M2.5 4.5 6 8l3.5-3.5'}, chev);
   const tg = h('span', 'tg'); const tgt = h('span', 'tgt'); tg.append(tgt, chev);
-  btn.append(h('span', 't', title));
+  const tt = h('span', 't'); if (title && title.nodeType) tt.append(title); else tt.textContent = title; btn.append(tt);
   if (extra) btn.append(extra);
   btn.append(h('span', 's', summary || ''), tg);
   const body = h('div', 'fb'); body.id = id;
@@ -780,13 +812,13 @@ function fold(key, title, summary, build, onFirst, extra) {
   const set = (on, animate) => {
     btn.setAttribute('aria-expanded', String(on)); body.hidden = !on;
     tgt.textContent = tr(on ? 'rc_collapse' : 'rc_expand');
-    if (on) OPEN.add(key); else OPEN.delete(key);
+    if (on) store.add(key); else store.delete(key);
     if (on && !built) { built = true; build(body); if (!(onFirst && onFirst(animate)) && animate) fadeIn(body); }
     else if (on && animate) fadeIn(body);
   };
   btn.onclick = () => set(btn.getAttribute('aria-expanded') !== 'true', true);
   box.append(btn, body);
-  return {el: box, set, open: () => OPEN.has(key)};
+  return {el: box, btn, body, set, open: () => store.has(key), isOpen: () => btn.getAttribute('aria-expanded') === 'true', setSummary: x => { btn.querySelector('.s').textContent = x || ''; }};
 }
 function fadeIn(node) {                                    // 展开内容：opacity --d-fold（lite 同样只有 opacity；off 瞬时）
   if (!node || lvl() === 'off' || !node.animate) return null;
@@ -932,7 +964,8 @@ function ensureCss() {
 .rc-fold .fh:active .tg{transform:scale(.97)}
 .rc-fold .fh:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:-2px}
 .rc-fold .fb{padding:4px 8px 24px}
-.rc-mini{flex:none;display:block;overflow:visible}
+.rc-mini{flex:none;display:block;overflow:visible;transition:opacity var(--d-fast) var(--ease-out)}
+.rc-fold .fh[aria-expanded=true] .rc-mini{opacity:.4}  /* gate U2 N3：展开后迷你走势减弱，不和大图抢 */
 .rc-mini .zero{stroke:var(--line-strong);stroke-width:1;stroke-dasharray:2 2}
 .rc-mini .ln{fill:none;stroke-width:1.5;stroke-linejoin:round}
 .rc-mini .ln.us,.rc-tsvg .ln.us{stroke:var(--team-us)} .rc-mini .ln.them,.rc-tsvg .ln.them{stroke:var(--team-them)}
@@ -1011,7 +1044,8 @@ function ensureCss() {
 .rc-sb .db i{display:block;height:100%;background:var(--team-them)}
 .rc-sb .rc-tg.us .db i{background:var(--team-us)}
 .rc-sb .db .rc-stitch{position:absolute;left:0;top:0;width:100%;height:6px;overflow:visible}
-.rc-sb .db .rc-stitch line{stroke:var(--gwen);stroke-width:1.5;stroke-dasharray:3 2.4}
+.rc-sb .db.me i{background:var(--gwen)}
+.rc-sb .db .rc-stitch line{stroke:var(--mist);stroke-width:1;stroke-dasharray:3 2.4;stroke-opacity:.9}
 .rc-six{display:inline-grid;grid-template-columns:repeat(6,var(--cell));gap:2px}
 .rc-six .c{width:var(--cell);height:var(--cell);display:grid;place-items:center;font-size:10px;font-weight:600;color:var(--text-2);background:var(--surface-2)}
 .rc-six .c.r1{background:var(--gold);color:var(--bg-deep)}
@@ -1029,8 +1063,9 @@ function ensureCss() {
   background-size:calc(100% - 8px) 1px;background-position:4px 2px;background-repeat:no-repeat}
 .rc-rib.sm{--rh:16px;padding-right:9px}.rc-rib.sm::before{width:15px;clip-path:polygon(0 0,100% 0,calc(100% - 5px) 50%,100% 100%,0 100%)}
 .rc-rib.sm .f{padding:0 6px;background-image:none}
-.rc-rib.mine{padding-left:11px}.rc-rib.sm.mine{padding-left:9px}
-.rc-rib .rc-bow{position:absolute;z-index:1;left:-2px;top:calc((var(--rh) - 3px) / 2);transform:translateY(-42%);overflow:visible}
+.rc-rib.mine{padding-left:calc(var(--bw) + 2px)}
+.rc-rib .rc-bow{position:absolute;z-index:1;left:0;top:calc((var(--rh) - 3px) / 2);transform:translateY(-42%);overflow:visible}
+.rc-fs .v .rc-rib.mine{margin-left:calc(-2px - var(--bw))}  /* 页脚：缎带面对齐左线，蝴蝶结挂在线外（gate U2 N2） */
 /* U6（plan 594 / gate U0 O5：George 的缎带蝴蝶结配色）：结环 --gwen-hi、折回的里子 --gwen、外轮廓 --bow —— 压在 --gwen-lo 缎带上 ≥ 3.5 : 1，1x 下一眼认出"左端打结 = 我的" */
 .rc-bow .f{fill:var(--gwen-hi);stroke:var(--bow);stroke-width:.7}.rc-bow .b{fill:var(--gwen)}.rc-bow .b.o{stroke:var(--bow);stroke-width:.7}
 /* 档位靠形状（gate U0 r3.2 Improver 改进 2）：白银 = 单轨 --silver-lo 细边；黄金 = 双轨（--gold 外边 + 一道 --gold-hi 40% 内线）；
@@ -1120,7 +1155,10 @@ html[data-motion=off] .rc-radar .sr,html[data-motion=off] button.rc-rib .f{trans
 // 公开 API（D.7；Amendment 7 / gate U2 第 6 条：names / onTitle 两个钩子登记为公开 API；
 // miniTrend / needleHead / ribbon / lace 供组队战报（E.9b，U7）复用同一个针头、缎带和蕾丝）
 const RECAP = {fmt, resultBar, teamCompare, trend, miniTrend, sixCells, posIcon, radar, scoreboard,
-  needleHead, ribbon, duelGlyph, bow, lace: laceEdge, hiddenBadge, ensureCss, RADAR_STYLE, SIX, norm, sixTop, sixValue, names, onTitle: null, renderRecap};
+  needleHead, ribbon, duelGlyph, bow, lace: laceEdge, hiddenBadge, ensureCss, RADAR_STYLE, SIX, norm, sixTop, sixValue, names, onTitle: null, renderRecap,
+  // U7（E.9b §2）：组队战报复用的构件——折页、王冠、轴字形、事件字形、原值文字、轴名、带币的金额、头像；不在 debrief.js 里另写一份
+  fold, fadeIn, crown, axisGlyph: (k, nv) => glyph(AXIS_GLYPH[k === 'vision' && nv ? 'survive' : k]), evGlyph: k => (EV_GLYPH[k] ? glyph(EV_GLYPH[k][0], EV_GLYPH[k][1]) : null),
+  rawValue, axisName, coinAmt, avatar, isArena, players, MKT};
 W.RECAP = RECAP;   // ensureCss：构件单独用在别的页（U5 组排页的蕾丝 / 针头）时先注入样式
 W.renderRecap = renderRecap;
 }
