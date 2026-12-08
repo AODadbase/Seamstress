@@ -841,7 +841,11 @@ function renderRecap(container, game, opts = {}) {
   container.replaceChildren();
   const root = h('div', 'rc'); container.append(root);
   if (!game || !Array.isArray(game.teams) || !game.teams.length) {
-    root.append(h('div', 'rc-empty', tr('rc_empty')));
+    // L6（gate U2）：空状态 = 粉笔虚线画的一块空记分布（粉笔虚线 = 空，G.5）+ 一行字；没有可做的下一步，所以不放按钮
+    const e = h('div', 'rc-empty');
+    e.innerHTML = '<svg viewBox="0 0 120 64" aria-hidden="true"><rect x="6" y="6" width="108" height="52" rx="8"/><path d="M20 24h34M20 36h52M20 48h24"/><circle cx="89" cy="32" r="9"/></svg>';
+    e.append(h('p', null, tr('rc_empty')));
+    root.append(e);
     return root;
   }
   // 结果区 = 一块 --surface-1 布（结果条 + 队伍对比），下摆是蕾丝（签名 ③；Amendment 7 / gate U2 第 3 条第 1 项）
@@ -901,7 +905,9 @@ function ensureCss() {
 .rc{container:rc/inline-size;color:var(--text);font:13px/1.25 var(--sans);font-variant-numeric:tabular-nums;display:flex;flex-direction:column;gap:0}
 .rc .num,.rc .v,.rc .score{font-variant-numeric:tabular-nums}
 .rc .muted{color:var(--muted)}
-.rc-empty{color:var(--muted);font:13px var(--chalk-font);padding:40px 0;text-align:center}
+.rc-empty{color:var(--muted);font:13px var(--chalk-font);padding:40px 0;text-align:center;display:flex;flex-direction:column;align-items:center;gap:12px}
+.rc-empty svg{width:120px;height:64px;fill:none;stroke:var(--chalk);stroke-width:1.4;stroke-dasharray:4 3.2;stroke-linecap:round;opacity:.8}
+.rc-empty p{margin:0}
 /* 1 结果区 = 一块布（--surface-1，--r-lg 上圆角），下摆蕾丝 */
 .rc-cloth{background:var(--surface-1);border-radius:var(--r-lg) var(--r-lg) 0 0;box-shadow:inset 0 1px 0 var(--line);padding:4px 16px 16px}
 .rc-res{height:56px;display:flex;align-items:center;gap:16px}

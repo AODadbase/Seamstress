@@ -121,9 +121,9 @@ MO.mistRing = (host, o = {}) => new Promise(res => {
 const defs = sv('svg', {width: 0, height: 0, style: 'position:absolute', 'aria-hidden': 'true'});
 defs.innerHTML = `<defs>
 <linearGradient id="mo-steel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".45" stop-color="#c3cad8"/><stop offset="1" stop-color="#5b6478"/></linearGradient>
-<linearGradient id="mo-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff6d8"/><stop offset=".4" stop-color="#e8c77a"/><stop offset="1" stop-color="#8a6420"/></linearGradient>
+<linearGradient id="mo-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff6d8"/><stop offset=".4" style="stop-color:var(--gold)"/><stop offset="1" style="stop-color:var(--gold-lo)"/></linearGradient>
 <linearGradient id="mo-gem" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d8f6ff"/><stop offset="1" stop-color="#3a8fd8"/></linearGradient>
-<radialGradient id="mo-btn" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#fff3d6"/><stop offset=".55" stop-color="#e8c77a"/><stop offset="1" stop-color="#9c7b37"/></radialGradient>
+<radialGradient id="mo-btn" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#fff3d6"/><stop offset=".55" style="stop-color:var(--gold)"/><stop offset="1" stop-color="#9c7b37"/></radialGradient>
 <pattern id="mo-weave" width="6" height="6" patternUnits="userSpaceOnUse"><rect width="6" height="6" fill="#1f2a4c"/><path d="M0 1.5h6M0 4.5h6" stroke="#2a375f" stroke-width="1.2"/><path d="M1.5 0v6M4.5 0v6" stroke="#18213d" stroke-width=".8"/></pattern>
 <pattern id="mo-weaveG" width="6" height="6" patternUnits="userSpaceOnUse"><rect width="6" height="6" fill="#123a2c"/><path d="M0 1.5h6M0 4.5h6" stroke="#1b5440" stroke-width="1.2"/><path d="M1.5 0v6M4.5 0v6" stroke="#0d2a20" stroke-width=".8"/></pattern>
 </defs>`;
@@ -178,14 +178,14 @@ function needle(parent, s = 1) {
   const body = sv('g', {}, g);
   sv('path', {d: shape, fill: 'url(#mo-gold)', stroke: '#6b4a14', 'stroke-width': .3 * s}, body);
   sv('ellipse', {cx: -26.5 * s, cy: 0, rx: 3 * s, ry: .55 * s, fill: '#0b1020'}, body);
-  sv('path', {d: `M${-33 * s} 0 l${-2.4 * s} ${-2 * s} l${-2.4 * s} ${2 * s} l${2.4 * s} ${2 * s}Z`, fill: 'url(#mo-gem)', stroke: '#e8c77a', 'stroke-width': .4 * s}, body);
+  sv('path', {d: `M${-33 * s} 0 l${-2.4 * s} ${-2 * s} l${-2.4 * s} ${2 * s} l${2.4 * s} ${2 * s}Z`, fill: 'url(#mo-gem)', stroke: 'var(--gold)', 'stroke-width': .4 * s}, body);
   sv('path', {d: `M${-5 * s} ${-.7 * s} L${-23 * s} ${-.8 * s}`, stroke: '#fff', 'stroke-opacity': .85, 'stroke-width': .5 * s}, body);
   return {g, sh, body, eye: 26.5 * s};
 }
 
 // ---------- 缝纫：沿路径一上一下地走 ----------
 function sew(svg, d, o) {
-  o = Object.assign({dur: D.seam, dash: 8, gap: 5, color: '#E8C77A', w: 1.8, ns: 1, ease: E.sew}, o);
+  o = Object.assign({dur: D.seam, dash: 8, gap: 5, color: 'var(--gold)', w: 1.8, ns: 1, ease: E.sew}, o);
   const g = sv('g', {}, svg);
   const P = sv('path', {d, fill: 'none'}, g);
   const L = P.getTotalLength(), per = o.dash + o.gap;
@@ -253,6 +253,8 @@ async function unpick(h, dur = D.base) {
 const rr = (x, y, w, h, r) => { r = Math.max(0, Math.min(r, w / 2, h / 2)); return `M${x + r} ${y} H${x + w - r} Q${x + w} ${y} ${x + w} ${y + r} V${y + h - r} Q${x + w} ${y + h} ${x + w - r} ${y + h} H${x + r} Q${x} ${y + h} ${x} ${y + h - r} V${y + r} Q${x} ${y} ${x + r} ${y}`; };
 const radius = e => parseFloat(getComputedStyle(e).borderTopLeftRadius) || 8;
 const colorOf = (e, fb) => (getComputedStyle(e).getPropertyValue('--c') || '').trim() || fb;
+// U8：颜色走 token（解析成实际值，WAAPI 的 boxShadow 关键帧也能用）
+const tok = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
 // ---------- 1 按下：针扎一针 ----------
 let pid = 0;
@@ -263,7 +265,7 @@ const coveredBy = b => [...document.querySelectorAll('.modal.on')].some(m => !m.
 async function press(b, e) {
   const x = e.clientX, y = e.clientY, id = 'mo-c' + (pid++);
   const A = 118 * Math.PI / 180, ux = Math.cos(A), uy = Math.sin(A), NL = 1.1, EYE = 26.5 * NL;
-  const col = colorOf(b, '#E8C77A');
+  const col = colorOf(b, tok('--gold'));
   const g = sv('g', {}, layer);
   const r0 = b.getBoundingClientRect(), ox = x - r0.left, oy = y - r0.top;
   const follow = () => {
@@ -321,7 +323,7 @@ function hoverIn(b) {
   const W = b.offsetWidth + 12, H = b.offsetHeight + 12;
   if (W < 20 || H < 20) return;
   const o = sv('svg', {class: 'mo-ov', viewBox: `0 0 ${W} ${H}`, style: `left:-6px;top:-6px;width:${W}px;height:${H}px`}, b);
-  const h = sew(o, rr(3, 3, W - 6, H - 6, radius(b) + 3), {dur: D.ringSm, color: colorOf(b, '#E8C77A'), dash: 5, gap: 4, ns: .5, w: 1.4, ease: E.sew});   // SKILL §4 #2
+  const h = sew(o, rr(3, 3, W - 6, H - 6, radius(b) + 3), {dur: D.ringSm, color: colorOf(b, tok('--gold')), dash: 5, gap: 4, ns: .5, w: 1.4, ease: E.sew});   // SKILL §4 #2
   b._mo = {o, h};
 }
 async function hoverOut(b) {
@@ -335,7 +337,7 @@ function stitchCard(card) {
   card.querySelectorAll(':scope > .mo-ov').forEach(x => x.remove());
   const W = card.offsetWidth, H = card.offsetHeight;
   const o = sv('svg', {class: 'mo-ov', viewBox: `0 0 ${W} ${H}`, style: `left:0;top:0;width:${W}px;height:${H}px;z-index:3`}, card);
-  const col = colorOf(card, '#E8C77A');
+  const col = colorOf(card, tok('--gold'));
   const h = sew(o, rr(6, 6, W - 12, H - 12, Math.max(4, radius(card) - 4)), {dur: D.seam, color: col, dash: 8, gap: 5, ns: 1.15, w: 2});   // SKILL §4 #3：--d-seam --ease-sew
   h.done.then(async () => {
     card.animate([{boxShadow: `0 0 0 1px ${col},0 0 0 ${col}`}, {boxShadow: `0 0 0 1px ${col},0 0 34px -4px ${col}`, offset: .35}, {boxShadow: '0 0 0 0 transparent'}], {duration: D.edge, easing: EC.out});
@@ -403,7 +405,7 @@ function buttonSwitch(get, set) {
   sv('rect', {x: 1, y: 5, width: 56, height: 20, rx: 10, fill: 'url(#mo-weave)'}, s);
   const trOn = sv('rect', {x: 1, y: 5, width: 56, height: 20, rx: 10, fill: 'url(#mo-weaveG)', opacity: 0}, s);
   sv('rect', {x: 1.5, y: 5.5, width: 55, height: 19, rx: 9.5, fill: 'none', stroke: 'rgba(255,255,255,.1)'}, s);
-  const seam = sv('line', {x1: 12, y1: 15, x2: 12, y2: 15, stroke: '#E8C77A', 'stroke-width': 1.3, 'stroke-dasharray': '3 2.4', 'stroke-linecap': 'round'}, s);
+  const seam = sv('line', {x1: 12, y1: 15, x2: 12, y2: 15, stroke: 'var(--gold)', 'stroke-width': 1.3, 'stroke-dasharray': '3 2.4', 'stroke-linecap': 'round'}, s);
   const K = sv('g', {}, s);
   sv('circle', {cx: 1, cy: 2, r: 10, fill: '#000', opacity: .35}, K);
   const rot = sv('g', {}, K);
@@ -455,7 +457,7 @@ async function clothToast(msg, err, act) {
   t.getAnimations().forEach(a => a.cancel());
   t.className = 'toast mo' + (err ? ' err' : '');
   t.innerHTML = '';
-  const col = err ? '#FF8A96' : '#8fd3ff';
+  const col = err ? tok('--danger') : tok('--gwen-hi');
   const ic = sv('svg', {class: 'ic', viewBox: '0 0 16 16'});
   ic.innerHTML = err ? `<path d="M8 3v6.2M8 12.2v.6" stroke="${col}" stroke-width="2" stroke-linecap="round"/>` : `<path d="M3 8.5l3.2 3L13 4.5" fill="none" stroke="${col}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`;
   const sh = document.createElement('span'); sh.className = 'sh';
@@ -485,28 +487,38 @@ async function clothToast(msg, err, act) {
 }
 
 // ---------- 7 删除：剪断两头的线 ----------
+// U3 补充 / U8：和导航转场、单挑剪线用同一把圣洁剪（nav.js NAV_SHEARS 素材的 small 档）。
+// 素材的支点在原点、刃尖朝 +y；这里转成刃尖朝 +x，和下面的旧画法同一坐标约定（open(k) = 每半张角 k°）。素材没读到时退回旧画法
 function scissors(parent, s = .8) {
+  const sh = window.NAV && NAV.shears ? NAV.shears(44) : null;
+  if (sh) {
+    const g = sv('g', {}, parent), inner = sv('g', {}, g);
+    inner.append(sh.g);
+    const bb = sh.g.getBBox(), k = 44 / Math.max(bb.height, 1);       // 和 fame.js snip() 同样按实际轮廓量长度：整把 44px（旧画法 ≈ 51px）
+    inner.setAttribute('transform', `rotate(-90) scale(${k.toFixed(3)})`);
+    return {g, open: k => sh.open(sh, Math.min(42, k * 1.9))};
+  }
   const g = sv('g', {}, parent), inner = sv('g', {transform: `scale(${s})`}, g);
   const mk = sgn => {
     const b = sv('g', {}, inner);
-    sv('path', {d: `M-2 ${sgn * -1} L40 ${sgn * -3.2} Q44 ${sgn * -1} 40 ${sgn * 1.2} L-2 ${sgn * 2.4}Z`, fill: 'url(#mo-steel)', stroke: '#e8c77a', 'stroke-width': .7}, b);
-    sv('path', {d: `M0 0 L-7 ${sgn * 6}`, stroke: '#e8c77a', 'stroke-width': 3.4, 'stroke-linecap': 'round'}, b);
-    sv('ellipse', {cx: -13, cy: sgn * 10.5, rx: 7.5, ry: 5.8, fill: 'none', stroke: '#e8c77a', 'stroke-width': 4.4}, b);
-    sv('ellipse', {cx: -13, cy: sgn * 10.5, rx: 7.5, ry: 5.8, fill: 'none', stroke: '#4f9ae0', 'stroke-width': 2.2}, b);
+    sv('path', {d: `M-2 ${sgn * -1} L40 ${sgn * -3.2} Q44 ${sgn * -1} 40 ${sgn * 1.2} L-2 ${sgn * 2.4}Z`, fill: 'url(#mo-steel)', stroke: 'var(--gold)', 'stroke-width': .7}, b);
+    sv('path', {d: `M0 0 L-7 ${sgn * 6}`, stroke: 'var(--gold)', 'stroke-width': 3.4, 'stroke-linecap': 'round'}, b);
+    sv('ellipse', {cx: -13, cy: sgn * 10.5, rx: 7.5, ry: 5.8, fill: 'none', stroke: 'var(--gold)', 'stroke-width': 4.4}, b);
+    sv('ellipse', {cx: -13, cy: sgn * 10.5, rx: 7.5, ry: 5.8, fill: 'none', stroke: 'var(--gwen)', 'stroke-width': 2.2}, b);
     return b;
   };
   const a = mk(1), b = mk(-1);
-  sv('circle', {r: 2.6, fill: 'url(#mo-gem)', stroke: '#e8c77a', 'stroke-width': .9}, inner);
+  sv('circle', {r: 2.6, fill: 'url(#mo-gem)', stroke: 'var(--gold)', 'stroke-width': .9}, inner);
   return {g, open: k => { a.setAttribute('transform', `rotate(${-k})`); b.setAttribute('transform', `rotate(${k})`); }};
 }
 function knot(parent, x, y) {
   const g = sv('g', {transform: `translate(${x} ${y})`}, parent);
-  sv('path', {d: 'M-3.5 -3.5 L3.5 3.5 M3.5 -3.5 L-3.5 3.5', stroke: '#E8C77A', 'stroke-width': 1.6, 'stroke-linecap': 'round'}, g);
-  sv('circle', {r: 1.2, fill: '#fff3d6'}, g);
+  sv('path', {d: 'M-3.5 -3.5 L3.5 3.5 M3.5 -3.5 L-3.5 3.5', stroke: 'var(--gold)', 'stroke-width': 1.6, 'stroke-linecap': 'round'}, g);
+  sv('circle', {r: 1.2, fill: 'var(--gold-hi)'}, g);
   return g;
 }
 function fallBits(x, y) {
-  const bits = [-1, 1].map(() => sv('path', {fill: 'none', stroke: '#E8C77A', 'stroke-width': 1.4, 'stroke-linecap': 'round'}, layer));
+  const bits = [-1, 1].map(() => sv('path', {fill: 'none', stroke: 'var(--gold)', 'stroke-width': 1.4, 'stroke-linecap': 'round'}, layer));
   tween(D.seam, k => bits.forEach((b, i) => {
     const sd = i ? 1 : -1, dx = sd * (6 + 16 * k), dy = 60 * k * k - 10 * k, c = sd * 6 * (1 + k);
     b.setAttribute('d', `M${x + dx} ${y + dy} q${c} -3 ${c * .4} ${6 + 4 * k}`); b.setAttribute('opacity', 1 - k);
