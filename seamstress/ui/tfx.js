@@ -370,7 +370,7 @@ function mount(host, id, opt = {}) {
 function stop(host) {
   if (!host) return;
   host.getAnimations({subtree: true}).forEach(an => { if (an.animationName && /^tfx-/.test(an.animationName)) an.finish(); });
-  host.classList.remove('tfx-play', 'tfx-equip');
+  host.classList.remove('tfx-play', 'tfx-equip', 'tfx-fadeonly');
   host._tfxPlaying = false;
 }
 function play(host, trigger = 'first') {
@@ -383,6 +383,7 @@ function play(host, trigger = 'first') {
   host.classList.remove('tfx-play', 'tfx-equip');
   void host.offsetWidth;                                     // 同一帧里重加类：先让样式落到静态
   host.classList.add('tfx-play'); if (trigger === 'equip' && lv === 'full') host.classList.add('tfx-equip');
+  if (trigger === 'fade') host.classList.add('tfx-fadeonly');
   const anims = host.getAnimations({subtree: true}).filter(an => an.animationName && /^tfx-/.test(an.animationName));
   if (trigger === 'equip' && lv === 'full' && W.MO && MO.mistRing && host._tfx.opt.bow) {
     // 雾环 = 生效：只在装备那一刻，套在缎带左端的蝴蝶结上（三档都有，§6a.1 第 6 条），在主动作 62% 处
@@ -394,7 +395,7 @@ function play(host, trigger = 'first') {
   const end = Math.max(0, ...anims.map(an => { const ct = an.effect && an.effect.getComputedTiming(); return ct ? ct.endTime : 0; }));
   return MO.wait(end + 20).then(() => {
     if (!host._tfxPlaying || host._tfxTok !== tk) return;
-    host.classList.remove('tfx-play', 'tfx-equip'); host._tfxPlaying = false;
+    host.classList.remove('tfx-play', 'tfx-equip', 'tfx-fadeonly'); host._tfxPlaying = false;
     if (host._tfxStale && host._tfx) mount(host, host._tfx.id, host._tfx.opt);      // 播放中卡片尺寸变了：播完按新尺寸重建静态
   });
 }
@@ -412,11 +413,14 @@ function bindHover(host) {
   host.addEventListener('pointerleave', () => { host._tfxHover.tok++; });
 }
 function resetHover(root) { (root || document).querySelectorAll('.tfx').forEach(e => { if (e._tfxHover) e._tfxHover.n = 0; }); }
-// 舞台（§6a.1 第 3 条）：多条横幅同时首次出现 → 按顺序错开 --d-tfx-stagger，棱彩排在最后；走 MO 共享时钟（__moAdv 可推进）
+// 舞台（§6a.1 第 3 条 + PM 裁定 2）：多条横幅同时首次出现 → 按顺序错开 --stagger，棱彩排在最后；整段（最后一条播完）≤ --d-tfx-prism（1.2s）：
+// 起播时刻 = min(i × --stagger, 1.2s − 本条时长)，所以棱彩从 0 起播、最后收尾。超过 5 条只淡入（trigger 'fade'）。走 MO 共享时钟。
 function stagger(hosts, trigger = 'first') {
-  const list = hosts.filter(x => x && x._tfx);
+  const list = hosts.filter(x => x && x._tfx), D = MO.D;
   const order = [...list.filter(x => x.dataset.tier !== 'prism'), ...list.filter(x => x.dataset.tier === 'prism')];
-  return Promise.all(order.map((x, i) => (i ? MO.wait(i * MO.D.tfxStagger) : Promise.resolve()).then(() => x.isConnected && x._tfx ? play(x, trigger) : 0)));
+  const trig = order.length > 5 ? 'fade' : trigger, budget = D.tfxPrism;
+  return Promise.all(order.map((x, i) => { const at = Math.max(0, Math.min(i * D.stagger, budget - (trig === 'fade' ? D.lite : durOf(x))));
+    return (at ? MO.wait(at) : Promise.resolve()).then(() => x.isConnected && x._tfx ? play(x, trig) : 0); }));
 }
 
 const css = document.createElement('style');
@@ -523,6 +527,9 @@ css.textContent = `
 html[data-motion=lite] .tfx-play *{animation:none!important}
 html[data-motion=lite] .tfx-play .tfx-bg,html[data-motion=lite] .tfx-play .tfx-tex,html[data-motion=lite] .tfx-play .tfx-edge,html[data-motion=lite] .tfx-play .tfx-edgeL,
 html[data-motion=lite] .tfx-play .tfx-tier,html[data-motion=lite] .tfx-play .tfx-static,html[data-motion=lite] .tfx-play .tfx-knot,html[data-motion=lite] .tfx-play .tfx-svg > g:not(.tfx-p){animation:tfx-fade var(--d-lite) linear both!important}
+/* 超过 5 条同时出现（PM 裁定 2）：只淡入，同 lite */
+.tfx-fadeonly *{animation:none!important}
+.tfx-fadeonly .tfx-bg,.tfx-fadeonly .tfx-tex,.tfx-fadeonly .tfx-edge,.tfx-fadeonly .tfx-edgeL,.tfx-fadeonly .tfx-tier,.tfx-fadeonly .tfx-static,.tfx-fadeonly .tfx-knot,.tfx-fadeonly .tfx-svg > g:not(.tfx-p){animation:tfx-fade var(--d-lite) linear both!important}
 html[data-motion=off] .tfx-play *{animation:none!important}
 `;
 document.head.append(css);

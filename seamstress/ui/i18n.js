@@ -1256,7 +1256,9 @@ const I18N_U6 = {
        fm_owned_equip: '已拥有 · 装备', fm_debt_block: '先还清欠款', fm_short: '还差 {x}', fm_buy: '买',
        fm_req_hidden: '隐藏条件', fm_req_open: '在图鉴里查看', fm_req_done: '已达成', fm_req_todo: '未达成',
        fm_confirm_title: '买下这个称号？', fm_confirm_q: '花 {p} SS 币买「{t}」，买完剩 {b}。', fm_confirm_go: '花 {p} 买下',
-       fm_bought: '「{t}」是你的了', fm_equipped_toast: '已装备「{t}」', fm_unequipped: '已取下称号', fm_borrow_go: '借 {need} 并重赛'},
+       fm_bought: '「{t}」是你的了', fm_equipped_toast: '已装备「{t}」', fm_unequipped: '已取下称号', fm_borrow_go: '借 {need} 并重赛',
+       fm_err_short_plain: '余额不够。', fm_err_loan_plain: '超过可借额度。', fm_err_debt_buy: '有欠款时不能买称号，先还清欠款。',
+       fm_err_debt_rematch: '有欠款时不能借币重赛，先还款。', fm_pot_paid: '已发放', fm_view: '查看 →'},
   en: {fame_shop_title: 'Hall of Fame', fame_equip_btn: 'Equip', fm_entry_sub: 'Buy titles with SS coins and wear them on your ID', fm_knot_label: 'New titles to buy',
        fm_unlocked_toast: '“{t}” can be bought now: take a look in the Hall of Fame',
        err_no_duel: 'That duel is already over', err_owned: 'You already own this title', err_not_owned: 'You don’t own this title yet',
@@ -1282,6 +1284,8 @@ const I18N_U6 = {
        fm_owned_equip: 'Owned · Equip', fm_debt_block: 'Repay your debt first', fm_short: '{x} short', fm_buy: 'Buy',
        fm_req_hidden: 'Hidden goal', fm_req_open: 'View in the collection', fm_req_done: 'done', fm_req_todo: 'not yet',
        fm_confirm_title: 'Buy this title?', fm_confirm_q: 'Spend {p} SS coins on “{t}”? You’ll have {b} left.', fm_confirm_go: 'Spend {p}',
-       fm_bought: '“{t}” is yours', fm_equipped_toast: 'Now wearing “{t}”', fm_unequipped: 'Title taken off', fm_borrow_go: 'Borrow {need} and rematch'},
+       fm_bought: '“{t}” is yours', fm_equipped_toast: 'Now wearing “{t}”', fm_unequipped: 'Title taken off', fm_borrow_go: 'Borrow {need} and rematch',
+       fm_err_short_plain: 'Not enough coins.', fm_err_loan_plain: 'Over your loan limit.', fm_err_debt_buy: 'You can’t buy titles while you owe coins. Repay first.',
+       fm_err_debt_rematch: 'You can’t borrow for a rematch while you owe coins. Repay first.', fm_pot_paid: 'paid out', fm_view: 'View →'},
 };
 for (const k in I18N_U6) Object.assign(I18N[k], I18N_U6[k]);

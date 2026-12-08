@@ -440,7 +440,8 @@ def test_scroll_thousands_no_long_tasks(browser, server, big):
         open_sw(pg)
         assert pg.js("() => SW.state.total") == total
         # 两种滚法：滚轮（每步 3 行 = 432px）与 PageDown / 拖滚动条（每步 0.9 屏）。量每一步同步工作（滚动处理 + 填卡）和下一帧的缓冲行
-        r = pg.js("""async (stepRows) => { const s = document.querySelector('.sw-scroll'), H = s.scrollHeight;
+        # PM 裁定 6（gate U6）：同一页连跑 3 遍取各指标的中位数（偶发的 GC / 调度抖动只会落在一遍里），门槛不放宽
+        RUN = """async (stepRows) => { const s = document.querySelector('.sw-scroll'), H = s.scrollHeight; window.__lt = [];
             const step = stepRows ? 144 * stepRows : s.clientHeight * .9, ts = []; let maxB = 0;
             const raf = window.requestAnimationFrame; let rafMax = 0;
             window.requestAnimationFrame = f => raf(t => { const t0 = performance.now(); f(t); rafMax = Math.max(rafMax, performance.now() - t0); });
@@ -450,12 +451,18 @@ def test_scroll_thousands_no_long_tasks(browser, server, big):
               await new Promise(r => raf(() => raf(() => setTimeout(r, 0))));
             }
             window.requestAnimationFrame = raf;
+            s.scrollTop = 0; s.dispatchEvent(new Event('scroll')); await new Promise(r => raf(() => raf(() => setTimeout(r, 0))));
             ts.sort((a, b) => a - b);
-            return {n: ts.length, p50: ts[ts.length >> 1], p95: ts[Math.floor(ts.length * .95)], worst: ts[ts.length - 1], rafMax, maxB, lt: window.__lt.slice()}; }""", 3)
+            return {n: ts.length, p50: ts[ts.length >> 1], p95: ts[Math.floor(ts.length * .95)], worst: ts[ts.length - 1], rafMax, maxB, lt: window.__lt.slice()}; }"""
+        runs = [pg.js(RUN, 3) for _ in range(3)]
+        med = lambda k: sorted(x[k] for x in runs)[1]
+        r = {k: med(k) for k in ("p95", "worst", "rafMax", "maxB")}
+        r["lt"] = sorted((x["lt"] for x in runs), key=len)[1]                    # 长任务：中位那一遍
+        r["runs"] = runs
         # p95 必须在一帧预算内；单次最坏值偶尔被 GC 抬到 20~30ms（8 次跑里 1 次），硬门槛取长任务定义 50ms
         assert r["p95"] < 8 and r["worst"] < 50 and r["rafMax"] < 50, r
         assert r["maxB"] <= 120, r
-        assert not r["lt"], r                                                   # Long Tasks API（≥ 50ms）：一个都没有
+        assert not r["lt"], r                                                   # Long Tasks API（≥ 50ms）：中位那一遍一个都没有
         print("wheel", r)
     finally:
         pg.close()

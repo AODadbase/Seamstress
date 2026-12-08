@@ -102,7 +102,20 @@ function renderEntry() {
   e.setAttribute('aria-label', t('fame_shop_title') + '，' + t('fm_entry_sub') + (on ? '，' + t('fm_knot_label') : ''));
 }
 
-// 成员卡：缎带进 .pt-rb，active 的成员整张卡挂 ID 横幅（TFX）；首次出现按顺序错开播放一次，装备那一刻从缎带端播
+// 成员卡：缎带进 .pt-rb，active 的成员整张卡挂 ID 横幅（TFX）；首次出现按顺序错开播放一次，装备那一刻从缎带端播。
+// PM 裁定 1（gate U6）：每个会话每位玩家每个称号只播一次（F.played 不随进出组排页清空）；换装备 = 新的 pid:称号，再播。
+const SM_W = 300;                                   // 卡宽 < 300（960 宽两列）用小缎带
+const rowRO = W.ResizeObserver ? new ResizeObserver(es => es.forEach(e => { const r = e.target, w = Math.round(r.clientWidth); if (r._fmW !== w) { r._fmW = w; layoutRow(r); } })) : null;
+// 缎带尺寸跟卡宽走（PM 裁定 5：窗口一变立即切换，不等刷新）；缎带上的字放不下（被截）就把缎带换到名字下面一整行（gate U6 非阻断 4）
+function layoutRow(row) {
+  const f = row._fm, rb = row.querySelector('.pt-rb'); if (!f || !rb || !row.isConnected) return;
+  const sm = row.clientWidth < SM_W, cur = rb.querySelector(':scope > .fm-rb');
+  if (!cur || cur.classList.contains('sm') !== sm || cur.dataset.id !== f.id) { const n = ribbon(f.id, {mine: f.mine, state: f.state, sm}); n.dataset.id = f.id; rb.replaceChildren(n); }
+  row.classList.remove('rb-wrap');
+  const tx = rb.querySelector('.rc-rib > .f');
+  if (tx && tx.scrollWidth > tx.clientWidth + 1) row.classList.add('rb-wrap');
+  fit(row);
+}
 function onMembers(mems, v) {
   renderEntry();
   if (!F.view && !F.err) load().then(() => { if (PARTYUI._S.view) onMembers(mems, PARTYUI._S.view); });
@@ -111,12 +124,14 @@ function onMembers(mems, v) {
   rows.forEach((row, i) => {
     const m = list[i]; if (!m) return;
     const rb = row.querySelector('.pt-rb'), fm = m.fame;
-    if (!fm || !fm.id || !rb || !cat(fm.id)) { if (rb) rb.replaceChildren(); if (row._tfx) TFX.mount(row, null); row.classList.remove('fm-has'); return; }
-    rb.replaceChildren(ribbon(fm.id, {mine: m.me, state: fm.state === 'none' ? 'active' : fm.state, sm: row.clientWidth < 300}));   // 窄卡（960 宽两列）用小缎带，名字优先
+    if (!fm || !fm.id || !rb || !cat(fm.id)) { if (rb) rb.replaceChildren(); if (row._tfx) TFX.mount(row, null); row.classList.remove('fm-has', 'rb-wrap'); row._fm = null; return; }
+    row._fm = {id: fm.id, mine: !!m.me, state: fm.state === 'none' ? 'active' : fm.state};
+    rb.replaceChildren();
     row.classList.add('fm-has');
+    layoutRow(row);
+    if (rowRO && !row._fmRO) { row._fmRO = true; row._fmW = Math.round(row.clientWidth); rowRO.observe(row); }
     if (ACTIVE.has(fm.state) && W.TFX) hang.push([row, m, fm]); else if (row._tfx) TFX.mount(row, null);
   });
-  fit(mems);
   hang.forEach(([row, m, fm]) => {
     const opt = {bow: () => row.querySelector('.pt-rb .rc-bow')};
     if ((!row._tfx || row._tfx.id !== fm.id) && !row._tfxPlaying) { TFX.mount(row, fm.id, opt); TFX.bindHover(row); }
@@ -130,15 +145,15 @@ function onMembers(mems, v) {
   if (queue.length) TFX.stagger(queue, 'first');
   renderDuels(v);
 }
-function replay() {                    // 每次进入组排页：全部横幅"首次出现"各播一次（错开 --d-tfx-stagger，棱彩最后）
-  F.played.clear();
+function replay() {                    // 进入组排页：只播本会话还没播过的（PM 裁定 1）；悬停重播的"每次进页 1 次"重新计
   const mems = document.querySelector('#pt .pt-mems'); if (!mems) return;
   TFX.resetHover(mems);
   const v = PARTYUI._S.view, list = (v && v.members) || [], rows = [...mems.querySelectorAll('.pt-mem[data-key]')], queue = [];
-  rows.forEach((row, i) => { const m = list[i]; if (row._tfx && m && m.fame) { F.played.add((m.pid || row.dataset.key) + ':' + m.fame.id); queue.push(row); } });
+  rows.forEach((row, i) => { const m = list[i]; if (!row._tfx || !m || !m.fame) return; const key = (m.pid || row.dataset.key) + ':' + m.fame.id;
+    if (!F.played.has(key)) { F.played.add(key); queue.push(row); } });
   if (queue.length) TFX.stagger(queue, 'first');
 }
-function leave() { document.querySelectorAll('#pt .pt-mem.tfx').forEach(r => TFX.stop(r)); F.played.clear(); }
+function leave() { document.querySelectorAll('#pt .pt-mem.tfx').forEach(r => TFX.stop(r)); }
 
 // ---------------------------------------------------------------- 单挑卡（E.11；分镜 §5.2）
 function avatar(name, me) {
@@ -203,7 +218,8 @@ function duelCard(d, v) {
   sv('line', {x1: 0, y1: 7, x2: 100, y2: 7}, ms);
   const nd = h('span', 'fm-nd'); if (W.RECAP) nd.append(RECAP.duelGlyph(22)); mid.append(nd);
   const pot = (d.members || []).reduce((a, x) => a + (num(x.stake) || 0), 0);
-  if (pot > 0) { const p = h('span', 'fm-pot'); if (W.COIN) p.append(COIN.el(14)); p.append(h('b', null, fmt(pot))); p.title = t('fm_pot'); mid.append(p); }
+  // 结算后奖池已经飞给赢家：数字留作记录，淡成"已发放"（gate U6 非阻断 6）
+  if (pot > 0) { const paid = !!res && !d.void, p = h('span', 'fm-pot' + (paid ? ' paid' : '')); if (W.COIN) p.append(COIN.el(14)); p.append(h('b', null, fmt(pot))); if (paid) p.append(h('small', null, t('fm_pot_paid'))); p.title = t('fm_pot'); mid.append(p); }
   const ms2 = d.members || [];
   vs.append(side(ms2[0] || {}, 0), mid, side(ms2[1] || {}, 1));
   c.append(vs);
@@ -354,12 +370,22 @@ async function rematch(d, btn, borrow) {
     btn.disabled = false; btn.removeAttribute('aria-busy');
     const code = e && e.code;
     if (code === 'insufficient' && e.extra && num(e.extra.loan_room) >= num(e.extra.need)) { confirmBorrow(e.extra.need, btn, () => rematch(d, btn, true)); return; }
-    if (msg) msg.textContent = errText(code);
+    if (msg) msg.textContent = errText(code, e && e.extra, 'rematch');
     shake(btn);
   }
 }
-function errText(code) {
-  const k = {insufficient: 'err_insufficient', in_debt: 'err_in_debt', loan_limit: 'err_loan_limit', closed: 'err_closed', locked: 'fm_err_locked_round', no_duel: 'err_no_duel',
+// 错误文案：占位符一律带值（gate U6 阻断 2）；后端没给数时用不带数的句子，绝不露出 {need} / {room}
+function errText(code, extra, ctx) {
+  const x = extra || {}, need = num(x.need), pv = W.PARTYUI && PARTYUI._S && PARTYUI._S.view, bets = (pv && pv.bets) || {};
+  const room = num(x.loan_room != null ? x.loan_room : bets.loan_room);
+  if (code === 'insufficient') {
+    let s = need != null && need > 0 ? t('err_insufficient', {need: fmt(need)}) : t('fm_err_short_plain');
+    if (ctx === 'rematch' && need != null && room != null && need > room) s += ' ' + (room > 0 ? t('pt_err_room', {room: fmt(room)}) : t('pt_loan_blocked'));
+    return s;
+  }
+  if (code === 'loan_limit') return room != null ? t('err_loan_limit', {room: fmt(room)}) : t('fm_err_loan_plain');
+  if (code === 'in_debt') return t(ctx === 'buy' ? 'fm_err_debt_buy' : 'fm_err_debt_rematch');
+  const k = {closed: 'err_closed', locked: ctx === 'buy' ? 'fm_err_locked' : 'fm_err_locked_round', no_duel: 'err_no_duel',
     owned: 'err_owned', not_owned: 'err_not_owned', unknown: 'fm_err_unknown'}[code];
   return k ? t(k) : t('pt_err_try');
 }
@@ -664,6 +690,7 @@ function dialog(o) {
   return st;
 }
 function confirmBuy(c, btn) {
+  if (F.dlg || btn.disabled) return;          // 防重入：同一帧连点两下只开一个确认框（gate U6 非阻断 3）
   const bal = F.view.balance || 0, prev = h('div', 'fm-dlgrb'); prev.append(ribbon(c.id, {mine: false, state: 'active'}));
   dialog({title: t('fm_confirm_title'), body: prev, text: t('fm_confirm_q', {p: fmt(c.price), t: nameOf(c.id), b: fmt(bal - c.price)}), go: t('fm_confirm_go', {p: fmt(c.price)}), opener: btn,
     onOk: () => buy(c, btn)});
@@ -686,14 +713,20 @@ async function buy(c, btn) {
       const eqb = nc.querySelector('.fm-buy .btn'); if (eqb) eqb.animate([{opacity: 0}, {opacity: 0, offset: .6}, {opacity: 1}], {duration: D().flight + D().ringSm, easing: 'linear'});
     }
     const eqb = nc && nc.querySelector('.fm-buy .btn'); if (eqb) eqb.focus({preventScroll: true});
-    if (W.toast) toast(t('fm_bought', {t: nameOf(c.id)}));
+    if (W.toast) toast(t('fm_bought', {t: nameOf(c.id)}), false, {label: t('fm_view'), run: () => viewOwned(c.id)});   // PM 裁定 4："查看 →"
   } catch (e) {
     btn.disabled = false; btn.removeAttribute('aria-busy');
     const code = e && e.code;
     if (code && code !== 'insufficient' && code !== 'in_debt') load();
     shake(btn);
-    if (W.toast) toast(code === 'insufficient' && e.extra && num(e.extra.need) ? t('fm_short', {x: fmt(e.extra.need)}) : code === 'locked' ? t('fm_err_locked') : errText(code), true);
+    if (W.toast) toast(errText(code, e && e.extra, 'buy'), true);
   }
+}
+// "查看 →"：打开（或切到）"已拥有"分段，滚到并聚焦这张卡
+function viewOwned(id) {
+  if (!F.dw || F.dw.hidden || !F.dw.classList.contains('on')) openDrawer('owned', ensureEntry()); else setSeg('owned');
+  const c = F.dw.querySelector(`.fm-card[data-id="${CSS.escape(id)}"]`); if (!c) return;
+  c.scrollIntoView({block: 'nearest'}); const b = c.querySelector('.fm-buy .btn') || c; if (b.tabIndex < 0 && b === c) c.tabIndex = -1; b.focus({preventScroll: true});
 }
 async function equip(id, btn) {
   const prevEq = F.view && F.view.equipped;
@@ -720,7 +753,7 @@ async function equip(id, btn) {
     PARTYUI.load();                              // 成员卡上的缎带 / 横幅随后更新；我的那张从缎带端播一次"装备"特效
   } catch (e) {
     if (btn && btn.isConnected) { btn.disabled = false; btn.removeAttribute('aria-busy'); shake(btn); }
-    if (W.toast) toast(errText(e && e.code), true);
+    if (W.toast) toast(errText(e && e.code, e && e.extra, 'equip'), true);
   }
 }
 function confirmBorrow(need, opener, go) {
@@ -780,6 +813,12 @@ css.textContent = `
 .pt-mem.fm-has .pt-rb{order:-1;max-width:100%;display:flex;justify-content:flex-end}
 /* 成员卡里状态布标（争夺中 / 挑战中）落在缎带下面，不和名字抢宽度 */
 .pt-mem .pt-rb .fm-rb{flex-direction:column;align-items:flex-end;gap:5px}
+/* 缎带上的字放不下：缎带换到名字下面一整行（右对齐），卡片长高一行，名字和缎带都完整 */
+.pt-mem.fm-has.rb-wrap{flex-wrap:wrap;row-gap:4px}
+.pt-mem.fm-has.rb-wrap .pt-mright{display:contents}
+.pt-mem.fm-has.rb-wrap .pt-rb{order:9;flex:1 0 100%;max-width:100%;justify-content:flex-end}
+.pt-mem.fm-has.rb-wrap .pt-aff{margin-left:auto}
+.pt-mem.fm-has.rb-wrap .pt-mright > *{position:relative;z-index:2}
 .pt-mem.tfx::before{z-index:3}
 /* 默契行落在特效区里：垫一块 --surface-1 60% 的缝布标，字改 --text-2（≥ 4.5 : 1），--gwen 进度线 ≥ 3 : 1 */
 .pt-mem.tfx .pt-aff{padding:2px 6px;border-radius:var(--r-sm);background:color-mix(in srgb,var(--surface-1-solid) 60%,transparent);color:var(--text-2)}
@@ -821,6 +860,7 @@ css.textContent = `
 .fm-line line{stroke:var(--silver);stroke-width:1.2;vector-effect:non-scaling-stroke}
 .fm-nd{position:relative;display:grid;place-items:center;padding:0 2px}
 .fm-pot{position:absolute;top:30px;left:50%;transform:translateX(-50%);display:inline-flex;align-items:center;gap:4px;font:600 12px/1 var(--sans);color:var(--text-2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.fm-pot.paid{color:var(--muted)}.fm-pot.paid .coin{opacity:.55}.fm-pot.paid small{font:500 11px/1 var(--sans);color:var(--muted)}
 .fm-dmore{font-size:12px;color:var(--muted);margin:8px 0 0}
 .fm-dft{margin-top:20px;display:flex;flex-direction:column;gap:6px}
 .fm-lock,.fm-note{font-size:12px;color:var(--muted);margin:0;font-variant-numeric:tabular-nums}

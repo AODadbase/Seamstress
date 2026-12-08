@@ -103,6 +103,31 @@ def test_ribbon_states_render_clean(env, w, lang):
     # 名字那一行不被缎带挤掉（名字完整可见）
     assert P.js("() => [...document.querySelectorAll('#pt .pt-mem.fm-has .pt-mname b')].every(b => b.scrollWidth <= b.clientWidth + 1)")
     assert not P.js("() => document.querySelector('#pt').scrollWidth > document.querySelector('#pt').clientWidth + 1")
+    # 缎带上的称号名不被截断（窄卡放不下就换到名字下面一整行；gate U6 非阻断 4）
+    cut = P.js("() => [...document.querySelectorAll('#pt .pt-mem .rc-rib > .f')].filter(f => f.scrollWidth > f.clientWidth + 1).map(f => f.textContent)")
+    assert not cut, cut
+    P.close()
+
+
+def test_ribbon_size_follows_window_immediately(env):
+    """PM 裁定 5：窗口 1440 → 960 → 1440，缎带大小（窄卡小缎带）由 ResizeObserver 立即切换，不等下一次刷新；名字不被截。"""
+    mf = [{"id": "hf_couture", "state": "active"}, {"id": "hf_dragon_thread", "state": "active"}, {"id": "hf_thousand_threads", "state": "active"},
+          {"id": "hf_sharpshooter", "state": "active"}, {"id": "hf_little_seamstress", "state": "active"}]
+    P = open_page(env, stubs(party(mf)), lang="en", manual=False)
+    P.p.wait_for_timeout(300)
+    sm = "() => [...document.querySelectorAll('#pt .pt-mem .fm-rb')].map(r => r.classList.contains('sm'))"
+    cut = "() => [...document.querySelectorAll('#pt .pt-mem .rc-rib > .f')].filter(f => f.scrollWidth > f.clientWidth + 1).length"
+    assert not any(P.js(sm)) and P.js(cut) == 0
+    n = len(P.calls)
+    P.p.set_viewport_size({"width": 960, "height": 900})
+    P.p.wait_for_timeout(300)
+    assert all(P.js(sm)) and P.js(cut) == 0
+    assert not [c for c in P.calls[n:] if c[0] == "party_view"]                           # 不是等刷新换的
+    P.p.set_viewport_size({"width": 1440, "height": 900})
+    P.p.wait_for_timeout(300)
+    assert not any(P.js(sm)) and P.js(cut) == 0
+    assert P.js("() => [...document.querySelectorAll('#pt .pt-mem.tfx')].every(r => Math.abs(r._tfx.G.W - r.clientWidth) < 1)")   # 横幅也按新尺寸
+    assert not P.errs
     P.close()
 
 
@@ -119,16 +144,17 @@ def test_banners_play_once_staggered_then_idle(env):
     P = open_page(env)
     P.adv(100)
     assert P.js("() => document.querySelectorAll('#pt .pt-mem.tfx').length") == 4
-    order = []
+    order, ended, prev = [], [], set()
     for _ in range(60):
         P.adv(48, 16)
-        for k in P.js("() => [...document.querySelectorAll('#pt .pt-mem.tfx-play')].map(r => r.dataset.key)"):
-            if k not in order:
-                order.append(k)
+        now = set(P.js("() => [...document.querySelectorAll('#pt .pt-mem.tfx-play')].map(r => r.dataset.key)"))
+        order += [k for k in now if k not in order]
+        ended += [k for k in prev - now]
+        prev = now
     keys = P.js("() => [...document.querySelectorAll('#pt .pt-mem.tfx')].map(r => [r.dataset.key, r.dataset.tier])")
     tiers = dict(keys)
     assert set(order) == set(tiers)
-    assert tiers[order[-1]] == "prism"
+    assert tiers[ended[-1]] == "prism"                                                 # 棱彩最后收尾（PM 裁定 2：从 0 起播）
     settle(P)
     assert P.js("() => document.querySelectorAll('.tfx-play').length") == 0
     assert P.js(TFX_ANIMS) == 0
@@ -139,6 +165,48 @@ def test_banners_play_once_staggered_then_idle(env):
     P.p.wait_for_function("() => PARTYUI._S.rev === 2 && !PARTYUI._S.loading")
     P.adv(200)
     assert P.js("() => document.querySelectorAll('.tfx-play').length") == 0
+    P.close()
+
+
+def test_banners_once_per_session_per_player(env):
+    """PM 裁定 1：离开组排页再回来不重播；换了称号（新的 pid:称号）才再播一次。"""
+    P = open_page(env)
+    settle(P)
+    P.js("() => { document.dispatchEvent(new CustomEvent('nav:change', {detail: {page: 'music'}})); document.dispatchEvent(new CustomEvent('nav:change', {detail: {page: 'party'}})); }")
+    P.adv(120)
+    assert P.js("() => document.querySelectorAll('.tfx-play').length") == 0
+    settle(P)
+    T.bump(P, party_view=party([{"id": "hf_spool", "state": "active"}] + MF[1:]))
+    P.p.wait_for_function("() => PARTYUI._S.rev === 2 && !PARTYUI._S.loading")
+    P.adv(60)
+    assert P.js("() => [...document.querySelectorAll('.tfx-play')].map(r => r._tfx.id)") == ["hf_spool"]
+    settle(P)
+    assert P.js(TFX_ANIMS) == 0
+    P.close()
+
+
+def test_stagger_total_within_budget_and_many_fade_only(env):
+    """PM 裁定 2：多条横幅错开用 --stagger，整段 ≤ 1.2s（棱彩最后收尾）；超过 5 条只淡入。"""
+    mf = [{"id": "hf_spool", "state": "active"}, {"id": "hf_couture", "state": "active"}, {"id": "hf_crowned", "state": "active"},
+          {"id": "hf_eternal", "state": "active"}, {"id": "hf_dice", "state": "active"}]
+    P = open_page(env, stubs(party(mf)))
+    seen, t = {}, 0
+    while t < 2000:
+        P.adv(16, 16); t += 16
+        for k in P.js("() => [...document.querySelectorAll('#pt .pt-mem.tfx-play')].map(r => r.dataset.key)"):
+            seen.setdefault(k, [t, t])[1] = t
+    assert len(seen) == 5
+    assert max(e for _, e in seen.values()) <= P.js("() => MO.D.tfxPrism") + 20 + 2 * 16, seen       # .tfx-play 在末帧后 20ms 摘掉；采样步长 16ms
+    last = max(seen, key=lambda k: seen[k][1])
+    assert P.js("(k) => document.querySelector('#pt .pt-mem[data-key=\"' + k + '\"]').dataset.tier", last) == "prism"
+    names = P.js("""() => { const ids = ['hf_spool', 'hf_couture', 'hf_crowned', 'hf_eternal', 'hf_dice', 'hf_red_thread'];
+        const hs = ids.map(id => { const d = document.createElement('div'); d.className = 'pt-mem'; d.style.cssText = 'width:300px;height:70px;position:relative'; document.body.append(d); TFX.mount(d, id, {swatch: true}); return d; });
+        window.__hs = hs; TFX.stagger(hs, 'first'); return 0; }""")
+    P.adv(40)
+    names = P.js("() => [...new Set(document.getAnimations().filter(a => a.animationName && /^tfx-/.test(a.animationName) && window.__hs.some(h => h.contains(a.effect.target))).map(a => a.animationName))]")
+    assert names == ["tfx-fade"], names
+    settle(P)
+    assert P.js(TFX_ANIMS) == 0
     P.close()
 
 
@@ -250,6 +318,75 @@ def test_buy_flow_confirm_then_buy(env):
     assert bought == {"id": tid}
     P.p.wait_for_timeout(2500)
     assert P.js("() => document.querySelectorAll('.coin-fly, .fm-sew').length") == 0     # 飞币 / 缝圈播完即清
+    P.close()
+
+
+def test_buy_double_click_opens_one_dialog_and_toast_has_view(env):
+    """非阻断 3：同一帧连点两次"买"只开一个确认框；买完 toast 带"查看 →"（PM 裁定 4），点了切到"已拥有"并聚焦这张卡。"""
+    def buy(a):
+        return {"ok": True, "data": {"balance": 940, "view": fame_view(owned=("hf_shears", "hf_couture", "hf_crowned", a["id"]), balance=940)["data"]}}
+    P = open_page(env, stubs(fame_buy=buy), manual=False)
+    P.js("() => FAME.openDrawer('buy')")
+    P.p.wait_for_timeout(700)
+    tid = P.js("() => { const c = document.querySelector('.fm-dw .fm-card.s-buy'); const b = c.querySelector('.fm-buy .btn.fill'); b.click(); b.click(); return c.dataset.id; }")
+    P.p.wait_for_selector(".fm-dlg.on")
+    assert P.js("() => document.querySelectorAll('.fm-dlg').length") == 1
+    P.js("() => { const b = document.querySelector('.fm-dlg .ft .btn.fill'); b.click(); b.click(); }")
+    P.p.wait_for_selector("#toast .toast-act")
+    assert P.js("() => document.querySelector('#toast .toast-act').textContent") == "查看 →"
+    P.p.wait_for_timeout(600)
+    assert P.js("() => document.querySelectorAll('.fm-dlg').length") == 0
+    assert [c for c in P.calls if c[0] == "fame_buy"] == [("fame_buy", {"id": tid})]
+    P.js("() => document.querySelector('#toast .toast-act').click()")
+    P.p.wait_for_timeout(400)
+    assert P.js("() => document.querySelector('.fm-dw [data-seg=owned]').getAttribute('aria-selected')") == "true"
+    assert P.js("(id) => document.activeElement.closest('.fm-card') && document.activeElement.closest('.fm-card').dataset.id", tid) == tid
+    P.close()
+
+
+ERRS = [("insufficient", {"need": 60, "loan_room": 10}), ("insufficient", None), ("loan_limit", None), ("loan_limit", {"loan_room": 40}),
+        ("in_debt", None), ("closed", None), ("locked", None), ("no_duel", None), ("owned", None), ("not_owned", None), ("unknown", None), ("weird", None)]
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_error_texts_never_leak_placeholders(env, lang):
+    """阻断 2：重赛 / 购买 / 装备的每个错误码都换成人话，不露出 {need} / {room}；购买欠款用购买的句子（非阻断 5）。"""
+    out = {}
+    for code, extra in ERRS:
+        body = {"ok": False, "error": code, **({"extra": extra} if extra else {})}
+        P = open_page(env, stubs(T.fx("party_view.duel_lost"), fame_rematch=body, fame_buy=body), manual=False, lang=lang)
+        P.p.wait_for_timeout(300)
+        P.js("() => document.querySelectorAll('#pt-duels .fm-btns .btn')[1].click()")
+        P.p.wait_for_timeout(500)
+        if P.js("() => !!document.querySelector('.fm-dlg.on')"):            # 差额在可借额度内 → 借款确认框（不是错误）
+            msg = P.js("() => document.querySelector('.fm-dlg').innerText")
+            P.js("() => document.querySelector('.fm-dlg .ft .btn.ghost').click()")
+        else:
+            msg = P.js("() => document.querySelector('#pt-duels .fm-merr').innerText")
+        P.js("() => FAME.openDrawer('buy')")
+        P.p.wait_for_timeout(600)
+        P.js("() => document.querySelector('.fm-dw .fm-card.s-buy .fm-buy .btn.fill').click()")
+        P.p.wait_for_selector(".fm-dlg.on")
+        P.js("() => document.querySelector('.fm-dlg .ft .btn.fill').click()")
+        P.p.wait_for_timeout(600)
+        tst = P.js("() => document.querySelector('#toast').innerText")
+        for txt in (msg, tst):
+            assert txt.strip() and not RAW.search(txt), (code, extra, txt)
+        out[(code, bool(extra))] = (msg, tst)
+        assert not P.errs
+        P.close()
+    zh = lang == "zh"
+    assert ("60" in out[("insufficient", True)][0]) and ("10" in out[("insufficient", True)][0])
+    assert "40" in out[("loan_limit", True)][0]
+    assert ("买称号" if zh else "buy titles") in out[("in_debt", False)][1]
+    assert ("压" if zh else "stake") not in out[("in_debt", False)][1]
+
+
+def test_settled_pot_reads_paid_out(env):
+    """非阻断 6：结算后奖池的数字留作记录，标"已发放"。"""
+    P = open_page(env, stubs(T.fx("party_view.duel_won")))
+    settle(P)
+    assert P.js("() => { const p = document.querySelector('#pt-duels .fm-pot'); return p && p.classList.contains('paid') && /已发放/.test(p.innerText); }")
     P.close()
 
 

@@ -258,6 +258,8 @@ footer.open .log{height:180px;padding-bottom:10px}
   padding:10px 20px;border-radius:10px;background:rgba(12,18,36,.95);border:1px solid var(--accent);font-size:13px;box-shadow:0 0 30px -8px var(--accent)}
 .toast.show{opacity:1;transform:translateX(-50%)}
 .toast.err{border-color:#FF4D5E}
+.toast-act{pointer-events:auto;background:none;border:0;padding:2px 4px;margin-left:6px;font:600 13px/1.2 var(--sans);color:var(--gwen-hi);cursor:pointer;border-radius:var(--r-sm)}
+.toast-act:hover{text-decoration:underline}.toast-act:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
 
 /* ================= 裁缝主题动画（原创） ================= */
 /* 卡片：像拼布一样的内缝线 */
@@ -1123,9 +1125,12 @@ function stopMusic(ev) {
   api('pause');
 }
 
-function toast(msg, err) {
+// act = {label, run}：带一个动作按钮的 toast（如"查看 →"），停留 --d-toast-act
+function toastActBtn(act, t) { const b = el('button', 'toast-act', act.label); b.type = 'button'; b.onclick = () => { t.className = t.className.replace(/\bshow\b/, ''); act.run(); }; return b; }
+function toast(msg, err, act) {
   const t = $('#toast'); t.textContent = msg; t.className = 'toast show' + (err ? ' err' : '');
-  clearTimeout(t._h); t._h = setTimeout(() => t.className = 'toast', 2200);
+  if (act) t.append(' ', toastActBtn(act, t));
+  clearTimeout(t._h); t._h = setTimeout(() => t.className = 'toast', act && window.MO ? MO.D.toastAct : 2200);
 }
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
