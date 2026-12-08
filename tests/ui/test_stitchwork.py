@@ -188,6 +188,7 @@ def test_detail_first_game_cases(page, case):
     pg.p.wait_for_selector(".sw-first")
     pg.p.wait_for_timeout(200)
     txt = pg.js("() => document.querySelector('.sw-detail').innerText")
+    assert "分钟" not in txt and "小时" not in txt                             # 进度单位跟 ach_get 的 unit，不跟列表里点开的那张卡
     if case == "meta":
         assert "非对局解锁" in txt and "查看那一局" not in txt
     elif case == "pruned":

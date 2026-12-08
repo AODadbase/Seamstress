@@ -931,7 +931,8 @@ async function openAchDetail(o) {
   if (itemState(d) !== itemState(o) || d.hidden !== o.hidden) top.replaceWith(dTop(d, itemState(d)).top);   // 列表里的状态可能已经过时：以 ach_get 为准
   const body = h('div', 'sw-dl');
   if (d.need) {
-    body.append(kv(t('sw_k_progress'), `${qty(Math.min(d.have, d.need), d.unit || o.unit)} / ${qty(d.need, d.unit || o.unit)}`));
+    const u = d.unit ?? o.unit;                     // ach_get 为准（列表项可能是另一族：hash / 外部打开）
+    body.append(kv(t('sw_k_progress'), `${qty(Math.min(d.have, d.need), u)} / ${qty(d.need, u)}`));
     if (!d.got) { const p = h('div', 'sw-prog'); p.innerHTML = progSvg(d.need ? d.have / d.need : 0, 432); body.append(p); }
   }
   if (d.reward) { const c = h('span'); if (W.COIN) c.append(COIN.el(14)); c.append(document.createTextNode(num(d.reward))); body.append(kv(t('sw_reward'), c)); }
