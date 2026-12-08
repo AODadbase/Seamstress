@@ -256,3 +256,217 @@ def test_board_still_loads_when_party_view_fails(env):
     P = open_page(env, stubs("party_view.error"))
     P.p.wait_for_function("() => document.querySelector('.pt-brow')")
     P.close()
+
+
+# ---------- U5 r2（gate U5 合并复审 B1–B4、N1–N10、PM 终审） ----------
+
+def test_settled_rows_drop_if_right(env):
+    """B1：结算后注码行不再挂"压对 +X"（无论是刚结算还是直接打开已结算的页面）。"""
+    P = open_page(env, stubs("party_view.locked"))
+    assert P.js("() => document.querySelectorAll('.pt-st .ifr').length") > 0
+    bump(P, party_view=fx("party_view.settled"))
+    P.p.wait_for_function("() => document.querySelector('.pt-bets').dataset.state === 'settled'")
+    assert P.js("() => document.querySelectorAll('.pt-st .ifr').length") == 0
+    assert "压对" not in P.js("() => document.querySelector('.pt-mkts').innerText")
+    assert "压对" not in P.js("() => [...document.querySelectorAll('.pt-st')].map(e => e.getAttribute('aria-label')).join()")
+    P.close()
+    P = open_page(env, stubs("party_view.settled"))
+    assert P.js("() => document.querySelectorAll('.pt-st').length") > 0
+    assert P.js("() => document.querySelectorAll('.pt-st .ifr').length") == 0
+    P.close()
+
+
+@pytest.mark.parametrize("view", ["lobby", "locked", "settled"])
+def test_knot_not_lit_on_startup(env, view):
+    """B2：在配乐页启动，已在线的队友不算"新上线"；之后真有队友上线才亮。"""
+    P = open_page(env, stubs("party_view." + view), page="music")
+    assert P.js("() => document.querySelector('.pt-knot').hidden"), view
+    v = fx("party_view." + view)
+    v["data"]["members"].append({"pid": "p-new", "name": "新来的", "seamstress": True, "old": False, "me": False})
+    bump(P, party_view=v)
+    P.p.wait_for_function("() => !document.querySelector('.pt-knot').hidden")
+    P.close()
+
+
+def _bet_first_stake():
+    r = fx("bet_place.ok")
+    m = r["data"]["view"]["bets"]["markets"][2]
+    m["stakes"].insert(0, {"pid": "me", "name": "George", "me": True, "amount": 30, "synced": True, "win_if_right": 28, "fee_if_right": 2, "lose_max": 60})
+    m.update(pool=60, mine=30, win_if_right=28, fee_if_right=2, **{"from": [{"name": "金克斯大王", "amount": 30}]})
+    r["data"]["balance"] = 1210
+    return r
+
+
+NEEDLE = """() => { const c = [...document.querySelectorAll('.mo-layer clipPath')].find(e => /^mo-c/.test(e.id)); if (!c) return null;
+  const g = c.parentNode, m = /translate\\(([-\\d.]+) ([-\\d.]+)\\)/.exec(g.getAttribute('transform') || ''), b = document.querySelector('.pt-mkt[data-m=both] .pt-form button').getBoundingClientRect();
+  const cross = g.querySelector('g[stroke]'), cb = cross && cross.getBoundingClientRect();
+  return {dy: m ? +m[2] : 0, by: b.top, cross: cb && cb.width ? [cb.left + cb.width / 2, cb.top + cb.height / 2] : null, b: [b.left, b.top, b.right, b.bottom]}; }"""
+
+
+def test_press_needle_follows_the_button(env):
+    """B3：第一注插入新行、按钮下移时，扎针整组每帧跟着按钮平移；收尾的十字针落在按钮上。"""
+    P = open_page(env, stubs(bet_place=_bet_first_stake()))
+    P.p.fill("#pt-in-both", "30")
+    P.p.wait_for_function("() => !document.querySelector('[data-m=both] .pt-prev').hidden")
+    P.js("() => { window.__moManual = true; }")
+    y0 = P.js("() => document.querySelector('.pt-mkt[data-m=both] .pt-form button').getBoundingClientRect().top")
+    P.p.click(".pt-mkt[data-m=both] .pt-form button")
+    P.p.wait_for_function("() => document.querySelectorAll('[data-m=both] .pt-st').length === 2")
+    moved, crossed = False, []
+    for _ in range(40):
+        P.adv(16)
+        n = P.js(NEEDLE)
+        if n is None:
+            break
+        assert abs(n["dy"] - (n["by"] - y0)) < 1, n          # 整组平移 = 按钮的位移
+        moved = moved or n["by"] - y0 > 20
+        if n["cross"]:
+            crossed.append(n)
+    assert moved and crossed
+    x, y = crossed[-1]["cross"]
+    l, t_, r, b = crossed[-1]["b"]
+    assert l - 6 <= x <= r + 6 and t_ - 6 <= y <= b + 6, crossed[-1]      # 十字针落在按钮上（不再在上方 24px 的空白处）
+    P.close()
+
+
+def test_press_needle_goes_away_under_loan_modal(env):
+    """N6：借款确认框弹出时，扎针不画在遮罩上面。"""
+    P = open_page(env, stubs(bet_place=fx("bet_place.insufficient")))
+    P.p.fill("#pt-in-both", "60")
+    P.js("() => { window.__moManual = true; }")
+    P.p.click(".pt-mkt[data-m=both] .pt-form button")
+    P.p.wait_for_selector(".pt-dlg.on")
+    P.adv(32)
+    assert P.js(NEEDLE) is None
+    assert P.js("() => document.querySelectorAll('.mo-layer clipPath[id^=mo-c]').length") == 0
+    P.close()
+
+
+def test_lite_lock_is_opacity_only(env):
+    """B4：lite 锁定时封口线不滑动（位置第 0 帧就是终点），盘口区只有 opacity 动画 / 过渡。"""
+    P = open_page(env, stubs(), motion="lite", manual=True)
+    bump(P, party_view=fx("party_view.locked"))
+    P.p.wait_for_function("() => document.querySelector('.pt-lockseam')")
+    tops = []
+    for _ in range(12):
+        tops.append(P.js("() => document.querySelector('.pt-lockseam').getBoundingClientRect().top"))
+        props = P.js("""() => document.querySelector('.pt-mkts').getAnimations({subtree: true}).flatMap(a =>
+          a.transitionProperty ? [a.transitionProperty] : a.effect.getKeyframes().flatMap(k => Object.keys(k).filter(x => !['offset', 'computedOffset', 'easing', 'composite'].includes(x))))""")
+        assert set(props) <= {"opacity", "color", "background-color", "border-top-color", "border-right-color", "border-bottom-color", "border-left-color",
+                              "outline-color", "caret-color", "column-rule-color", "text-decoration-color", "text-emphasis-color", "fill", "stroke"}, props
+        P.adv(16)
+    assert max(tops) - min(tops) < 1, tops
+    P.close()
+
+
+def test_friends_above_the_fold_1440(env):
+    """N7 / PM：1440×900 下好友卡整张在底栏以上（含有欠款、清单更长时）。"""
+    for view, coins in [("party_view.open", "coins.normal"), ("party_view.in_debt", "coins.debt")]:
+        P = open_page(env, stubs(view, coins=coins))
+        P.p.wait_for_function("() => document.querySelector('.pt-fr')")
+        assert P.js("() => document.querySelector('.pt-friends').getBoundingClientRect().bottom <= document.querySelector('footer').getBoundingClientRect().top"), view
+        P.close()
+
+
+def test_ledger_available_loan_subtracts_debt(env):
+    """N1 / PM：明细抽屉写"借款额度 620"+"现在可借"（有欠款 = 0 + 还清前不能再借；本局已借 40 → 580）。"""
+    def ledger(coins):
+        P = open_page(env, stubs(coins=coins))
+        P.p.click(".pt-earn [data-act=ledger]")
+        P.p.wait_for_function("() => document.querySelector('.pt-dwbd .pt-ltop')")
+        kv = P.js("() => Object.fromEntries([...document.querySelectorAll('.pt-dwbd .pt-kv')].map(e => [e.querySelector('.k').textContent, e.lastChild.textContent]))")
+        txt = P.js("() => document.querySelector('.pt-dwbd').innerText")
+        P.close()
+        return kv, txt
+    kv, txt = ledger("coins.debt")
+    assert kv["借款额度"] == "620" and kv["现在可借"] == "0" and "还清前不能再借" in txt, kv
+    assert "可借额度" not in txt
+    kv, _ = ledger("coins.loan_pending")
+    assert kv["现在可借"] == "580", kv
+    kv, txt = ledger("coins.normal")
+    assert kv["现在可借"] == kv["借款额度"] and "还清前" not in txt
+
+
+def test_ledger_repay_disabled_reads_disabled_and_focus_lands(env):
+    """N2：余额 0 时"全部还清"不再是实心按钮；N9：还款后焦点落在抽屉里（余额），不丢。"""
+    P = open_page(env, stubs("party_view.in_debt", coins="coins.debt", state="state.debt"))
+    P.p.click(".pt-earn [data-act=ledger]")
+    P.p.wait_for_function("() => document.querySelector('.pt-repay')")
+    st = P.js("() => { const b = document.querySelector('.pt-repay .btn.fill'); const c = getComputedStyle(b); return [b.disabled, c.backgroundImage, c.borderStyle]; }")
+    assert st == [True, "none", "dashed"], st
+    P.close()
+    co = fx("coins.debt")
+    co["data"]["balance"] = 1000
+    st = stubs("party_view.in_debt", coins="coins.debt", state="state.debt", loan_repay=fx("loan_repay.full"))
+    st["coins"] = co
+    P = open_page(env, st)
+    P.p.click(".pt-earn [data-act=ledger]")
+    P.p.wait_for_function("() => document.querySelector('.pt-repay')")
+    P.stub["coins"] = fx("coins.normal")
+    P.p.click(".pt-repay .btn.fill")
+    P.p.wait_for_function("() => !document.querySelector('.pt-repay')")
+    P.p.wait_for_timeout(100)
+    assert P.js("() => document.activeElement && document.activeElement.classList.contains('pt-ltop') && document.querySelector('.pt-panel').contains(document.activeElement)")
+    P.close()
+
+
+def test_stake_input_takes_whole_numbers_only(env):
+    """N3："1.5" 不再变成 15、"−5e3.7" 不再变成 537：原样留着并提示；0 提交有提示；全角数字照常。"""
+    P = open_page(env, stubs())
+    for bad in ["1.5", "-5e3.7", "12a"]:
+        P.p.fill("#pt-in-dmg", bad)
+        assert P.js("() => document.querySelector('#pt-in-dmg').value") == bad
+        assert "只能填整数" in P.js("() => document.querySelector('[data-m=dmg] .pt-merr').textContent")
+        assert P.js("() => document.querySelector('#pt-in-dmg').getAttribute('aria-invalid')") == "true"
+        P.p.click(".pt-mkt[data-m=dmg] .pt-form button")
+    P.p.wait_for_timeout(300)
+    assert not [a for n, a in P.calls if n in ("bet_preview", "bet_place")]
+    P.p.fill("#pt-in-dmg", "0")
+    P.p.click(".pt-mkt[data-m=dmg] .pt-form button")
+    assert "至少压" in P.js("() => document.querySelector('[data-m=dmg] .pt-merr').textContent")
+    assert not [a for n, a in P.calls if n == "bet_place"]
+    P.p.fill("#pt-in-dmg", "５０")
+    P.p.wait_for_function("() => !document.querySelector('.pt-mkt[data-m=dmg] .pt-prev').hidden")
+    assert [a for n, a in P.calls if n == "bet_preview"][-1] == {"market": "dmg", "add": 50}
+    assert P.js("() => document.querySelector('[data-m=dmg] .pt-merr').textContent") == ""
+    P.close()
+
+
+def test_insufficient_beyond_loan_room_says_how_much(env):
+    """N4：差额超过能借的数时补一句"最多能借 420"。"""
+    r = fx("bet_place.insufficient")
+    r["extra"].update(need=500, loan_room=420)
+    P = open_page(env, stubs(bet_place=r))
+    P.p.fill("#pt-in-both", "900")
+    P.p.click(".pt-mkt[data-m=both] .pt-form button")
+    P.p.wait_for_function("() => document.querySelector('[data-m=both] .pt-merr').textContent")
+    msg = P.js("() => document.querySelector('[data-m=both] .pt-merr').textContent")
+    assert "还差 500" in msg and "最多能借 420" in msg, msg
+    assert not P.js("() => !!document.querySelector('.pt-dlg')")
+    P.close()
+
+
+def test_settle_numbers_roll_with_the_cloth(env):
+    """N5：结算横幅的数字和布片同时开始滚，不在"−0"上停 --d-cloth。"""
+    P = open_page(env, stubs("party_view.locked"), manual=True)
+    bump(P, party_view=fx("party_view.settled"))
+    P.p.wait_for_function("() => !document.querySelector('.pt-banner').hidden")
+    P.adv(96)
+    assert P.js("() => document.querySelector('.pt-my b').textContent") not in ("−0", "0", "+0")
+    P.adv(1200)
+    assert P.js("() => document.querySelector('.pt-my b').textContent") == "−50"
+    P.close()
+
+
+def test_fee_paren_does_not_wrap_and_locked_said_once(env):
+    """N8：en "(fee −4)" 用不换行空格、横幅里的手续费不折行；N10：锁定态计时位不再重复"已锁定"。"""
+    P = open_page(env, stubs(), w=960, lang="en")
+    assert "(fee −4)" in P.js("() => document.querySelector('.pt-mkt[data-m=dmg] .pt-mine').textContent")
+    P.close()
+    P = open_page(env, stubs("party_view.settled"), w=960, lang="en")
+    assert P.js("() => [...document.querySelectorAll('.pt-bnl small')].every(e => getComputedStyle(e).whiteSpace === 'nowrap' && e.textContent.includes(' '))")
+    P.close()
+    P = open_page(env, stubs("party_view.locked"))
+    assert P.js("() => document.querySelector('.pt-timer').textContent") == ""
+    assert P.js("() => document.querySelector('.pt-pill').textContent") == "已锁定"
+    P.close()
