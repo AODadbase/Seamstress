@@ -330,7 +330,8 @@ function renderReopen() {
 function renderLoading() { els.body.replaceChildren(h('p', 'db-note', t('pt_loading'))); }
 function renderError() {
   const box = h('div', 'db-err');
-  const reason = S.err === 'none' ? t('db_none') : S.err === 'unknown' ? t('db_unknown') : t('db_err_generic');
+  if (S.err === 'none') { box.append(h('p', 'db-note', t('db_none_note'))); els.body.replaceChildren(box); return; }  // 没有对局不是错误：中性说明，不给重试
+  const reason = S.err === 'unknown' ? t('db_unknown') : t('db_err_generic');
   box.append(h('p', null, t('db_err', {r: reason})));
   const b = btn('btn sm', t('pt_retry')); b.onclick = async () => { if (await load(S.round)) render({}); }; box.append(b);
   els.body.replaceChildren(box);
@@ -587,7 +588,7 @@ function buildRadar(b, M) {
   const svg = document.createElementNS(NS, 'svg');
   const series = M.mates.filter(m => (M.six.norm || [])[m.idx]).map(m => ({key: String(m.idx), label: m.name, thread: m.slot,
     values: M.six.values[m.idx], norm: M.six.norm[m.idx], ranks: M.six.ranks[m.idx]}));
-  const api = R().radar(svg, series, {interactive: true, size: 340, nv: M.nv, n: M.n, est: M.est});
+  const api = R().radar(svg, series, {interactive: true, size: 400, nv: M.nv, n: M.n, est: M.est});
   svg.classList.add('db-rsvg');
   // 顶点说明：把 <title> 换成同一个浮动说明（悬停 = tooltip，键盘 = 读屏）
   svg.querySelectorAll('.eye').forEach((e, i) => { const tt = e.querySelector('title'); e.dataset.tip = tt ? tt.textContent : ''; if (tt) tt.remove(); e.dataset.j = i % 6; });
@@ -1109,6 +1110,7 @@ function duo(m) {
 
 // ---- 完整记分板（RECAP.scoreboard）+ 打开完整回顾（renderRecap，同一份 game）
 function buildScoreboard(b, M) {
+  b.classList.add('db-sbhost');  // recap 窄屏规则写在 @container rc 里：这里给记分板宿主起同名容器
   R().scoreboard(b, M.g, {highlight: new Set(M.ps.filter(p => p.me).map(p => p.name))});
   const go = btn('btn sm db-full', t('db_open_recap')); go.onclick = () => showRecap(true);
   b.append(go);
@@ -1167,6 +1169,8 @@ css.textContent = `
 .db-reopen:active{transform:scale(.97)}
 .db-stage{position:relative}
 .db-ghost{position:absolute;left:0;right:0;top:0;pointer-events:none}
+.db-body{display:flow-root}
+.db-sbhost{container:rc/inline-size}
 /* 概要块（常开）：每人一行，名字 22px 600 = 全面板最大的字 */
 .db-sum{margin-top:16px}
 .db-rows{display:flex;flex-direction:column}
@@ -1241,7 +1245,7 @@ css.textContent = `
 .db-radar{display:grid;grid-template-columns:minmax(0,1fr);row-gap:8px}
 .db-radar .db-hint{margin:0}
 @container db (max-width:1000px){.db-radar{grid-template-columns:340px minmax(0,1fr);column-gap:24px;align-items:center}.db-radar .db-hint{grid-column:1/-1}.db-radar .db-rtable{grid-column:1/-1}.db-spools{flex-direction:column;align-items:flex-start}}
-.db-rsvg{width:340px;max-width:100%;height:auto;overflow:visible}
+.db-rsvg{width:400px;max-width:100%;height:auto;overflow:visible}
 .db-rsvg .sr{transition:opacity var(--d-fast) var(--ease-out)}
 .db-rsvg .eye{cursor:help}
 .db-spools{display:flex;flex-wrap:wrap;gap:4px 8px;margin-top:8px}
