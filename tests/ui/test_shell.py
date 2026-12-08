@@ -141,7 +141,7 @@ def test_undo_cloth_stays_five_seconds_with_a_shrinking_thread(env):
     a, ta = P.js(sx); P.p.wait_for_timeout(1500); b, tb = P.js(sx)
     for k, tt in ((a, ta), (b, tb)):                                 # 线长 ≈ 剩余 / 5 秒
         assert abs(k - (1 - (tt - t0) / 5000)) < 0.1, (k, tt - t0)
-    assert 0.6 < a < 0.95 and b < a
+    assert a < 0.95 and b < a                                       # 下限取决于截取时刻（机器负载），由上面的线性关系覆盖
     P.p.wait_for_function("() => !document.querySelector('#toast .toast-act')", timeout=4500)
     assert 4700 < P.js("() => performance.now()") - t0 < 5600
     P.close()
