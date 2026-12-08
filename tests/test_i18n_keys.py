@@ -3,14 +3,16 @@
 1. `ui/**` 用到的每个字面量键（`data-i18n*`、`t('…')`）在 zh、en 里都有；zh 与 en 的键集合相同。
 2. 组排 / 导航外壳约 60 个键在 es / ja / ko 里也有（`SHELL_KEYS`）。U8 已补齐翻译并去掉 xfail；
    键名是 P9 按 A.4 / E.7 / E.9 / E.9b / E.13 的状态值拟的清单，以后改名连同本清单一起改。
-3. 其余 es / ja / ko 缺的键回退到英文（不是中文），不报错；哪种语言都没有的键原样返回键名、不抛错。"""
+3. 其余 es / ja / ko 缺的键回退到英文（不是中文），不报错；哪种语言都没有的键原样返回键名、不抛错。
+4. M4（gate U8 PM 裁定 1）：es / ja / ko 不留英文原文——与 en 完全相同的值只允许 SAME_OK 里的专有名词、缩写和纯格式串；
+   每个翻译的 `{占位符}` 集合与 en 相同。"""
 import os
 import sys
 
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from i18n_util import NODE, call_t, literal_keys, load_keys  # noqa: E402
+from i18n_util import NODE, call_t, literal_keys, load_keys, load_values  # noqa: E402
 
 pytestmark = pytest.mark.skipif(not NODE, reason="node not installed")
 
@@ -84,3 +86,50 @@ def test_other_languages_fall_back_to_english(keys):
 def test_other_languages_have_no_gaps(keys):
     for lang in OTHER:
         assert not sorted(keys["en"] - keys[lang]), lang
+
+
+# M4：es / ja / ko 里允许与 en 一字不差的值（专有名词、游戏通用缩写、纯格式串；es 另有同形词）
+SAME_OK = {
+    "*": {"db_ev_killed_by", "db_ev_multi", "rc_ev_tip", "pt_ph", "rc_more", "sw_champ_count", "sw_times", "vol_pct",
+          "nav_tab_tip",                                                   # 纯格式串（只有占位符和符号）
+          "db_kda", "rc_c_kda", "six_kda", "rc_kda_ratio", "hof_c_cs", "rc_c_cs", "rc_mvp", "six_cc", "nobg_vip",
+          "pt_lv", "pt_mode_aram", "pt_mode_urf", "ms_unit",                # 游戏 / 通用缩写（KDA、CS、MVP、CC、VIP、Lv、ARAM、URF、ms）
+          "party_relay_ph"},                                               # 示例 URL
+    "es": {"local", "pt_mode_arena", "rc_cs_min", "rc_m3", "sec_general", "sec_unit", "sw_dur_h", "sw_dur_m", "tarot_badge"},
+    "ja": {"rc_pos_s_top", "rc_pos_s_jg", "rc_pos_s_mid", "rc_pos_s_bot", "rc_pos_s_sup"},   # 日服通用 TOP / JG / MID / BOT / SUP
+    "ko": set(),
+}
+
+
+@pytest.fixture(scope="module")
+def values():
+    return load_values()
+
+
+def test_other_languages_have_no_english_copies(values):
+    en = values["en"]
+    for lang in OTHER:
+        same = sorted(k for k, v in en.items() if isinstance(v, str) and values[lang].get(k) == v)
+        extra = sorted(set(same) - SAME_OK["*"] - SAME_OK[lang])
+        assert not extra, (lang, len(extra), extra[:20])
+
+
+def test_same_ok_is_not_stale(values):
+    """白名单里的键都存在；已经译成别的文字的键要从白名单里删掉，白名单只增不烂。"""
+    en = values["en"]
+    for lang in OTHER:
+        for k in SAME_OK["*"] | SAME_OK[lang]:
+            assert k in en, k
+        stale = sorted(k for k in SAME_OK[lang] if values[lang].get(k) != en[k])
+        assert not stale, (lang, stale)
+    assert any(all(values[lang].get(k) == en[k] for lang in OTHER) for k in SAME_OK["*"])
+
+
+def test_placeholders_match_english(values):
+    import re
+    ph = re.compile(r"\{\w+\}")
+    en = values["en"]
+    for lang in ("zh",) + OTHER:
+        bad = [k for k, v in en.items() if isinstance(v, str) and isinstance(values[lang].get(k), str)
+               and set(ph.findall(v)) != set(ph.findall(values[lang][k]))]
+        assert not bad, (lang, bad[:20])

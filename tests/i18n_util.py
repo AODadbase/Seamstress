@@ -31,6 +31,20 @@ process.stdout.write(JSON.stringify(ctx.__out));
 """
 
 
+_DUMP_VALUES = r"""
+const fs = require('fs'), vm = require('vm');
+const ctx = {}; vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(process.argv[1], 'utf8') + '\n;globalThis.__out = I18N;', ctx);
+process.stdout.write(JSON.stringify(ctx.__out));
+"""
+
+
+def load_values() -> dict:
+    """{lang: {键: 文字}}，含 zh / en / es / ja / ko。"""
+    out = subprocess.run([NODE, "-e", _DUMP_VALUES, I18N_JS], capture_output=True, text=True, timeout=30, check=True).stdout
+    return json.loads(out)
+
+
 def load_keys() -> dict:
     """{lang: set(键)}，含 zh / en / es / ja / ko。"""
     out = subprocess.run([NODE, "-e", _DUMP, I18N_JS], capture_output=True, text=True, timeout=30, check=True).stdout
