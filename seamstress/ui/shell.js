@@ -441,6 +441,11 @@ header[data-fit="6"] :is(#c-party,#c-dc){padding:6px 9px;gap:0}
 header:is([data-fit="4"],[data-fit="5"]) :is(#c-party,#c-dc) span:not(.dot){max-width:7.5em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 header:is([data-fit="4"],[data-fit="5"],[data-fit="6"]) .np-text .k{display:none}
 header:is([data-fit="5"],[data-fit="6"]) .brand h1{display:none}
+/* 发布备注 1：全新安装 960 空闲（币胶囊 + "未连接"）也要停在 3 / 4 档、留住品牌字。先收冗余的：客户端没连上时阶段芯片只写"未连接"，
+   和客户端灯重复（客户端芯片的提示 / aria-label 已是"客户端 · 关"）→ 3 档起不显示；战报关着时 4 档起只留灯（提示里是"战报 关"） */
+header:is([data-fit="3"],[data-fit="4"],[data-fit="5"],[data-fit="6"]) #c-lcu:not(.on) ~ #c-phase{display:none}
+header:is([data-fit="4"],[data-fit="5"]) #c-dc:not(.on) span:not(.dot){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;max-width:none}
+header:is([data-fit="4"],[data-fit="5"]) #c-dc:not(.on){padding:6px 9px;gap:0}
 /* B2：收起后的芯片在悬停和键盘聚焦时显示全文（原生 title 在键盘聚焦时不出现） */
 header :is(.chip,.hdr-sw){position:relative}
 header:is([data-fit="3"],[data-fit="4"],[data-fit="5"],[data-fit="6"]) :is(#c-lcu,#c-game,.hdr-sw)[data-tip]:is(:hover,:focus-visible)::after,

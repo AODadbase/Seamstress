@@ -153,6 +153,16 @@ def test_coin_board_marks_and_hidden(env):
     P.close()
 
 
+@pytest.mark.parametrize("lang", ["es", "en", "zh"])
+def test_vs_names_keep_priority_at_960(env, lang):
+    """发布备注 5：es 960"我对每个队友"一栏名字只剩 1 个字。名字和今日净额不截，先截"今日赢 / 输"说明（title 里有全文）。"""
+    P = open_page(env, stubs(), w=960, lang=lang)
+    rows = P.js("""() => [...document.querySelectorAll('.pt-vsr .l1')].map(l => { const n = l.querySelector('.nm'), b = l.querySelector('.td b'), x = l.querySelector('.td .tx');
+        return {nm: n.textContent, cut: n.scrollWidth - n.clientWidth, net: b.scrollWidth - b.clientWidth, over: l.scrollWidth - l.clientWidth, tip: x.title === x.textContent}; })""")
+    assert rows and all(r["cut"] <= 0 and r["net"] <= 0 and r["over"] <= 0 and r["tip"] for r in rows), rows
+    P.close()
+
+
 def test_knot_marks_party_tab_until_visited(env):
     P = open_page(env, stubs(), page="music")
     assert P.js("() => !document.querySelector('.pt-knot').hidden")          # 压注开放，不在组排页

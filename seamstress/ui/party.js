@@ -672,7 +672,10 @@ function renderBoard() {
       vs.forEach(x => {
         const r = h('div', 'pt-vsr'), a = h('div', 'l1');
         a.append(h('span', 'nm', x.name || '—'));
-        const td = h('span', 'td'); td.append(document.createTextNode(t('pt_vs_today', {w: sgn(x.today_won), l: sgn(-(num(x.today_lost) || 0))}) + ' '), h('b', tone(x.today_net), sgn(x.today_net)));
+        // 窄栏先截"今日赢 / 输"这段说明（悬停看全文），名字和今日净额不截（发布备注 5：es 960 名字只剩 1 个字）
+        const tdx = t('pt_vs_today', {w: sgn(x.today_won), l: sgn(-(num(x.today_lost) || 0))}), tx = h('span', 'tx', tdx);
+        tx.title = tdx;
+        const td = h('span', 'td'); td.append(tx, h('b', tone(x.today_net), sgn(x.today_net)));
         a.append(td);
         r.append(a, h('div', 'l2', t('pt_vs_all', {n: sgn(x.all_net), w: fmt(x.all_won), l: fmt(x.all_lost), g: fmt(x.games)})));
         sec.append(r);
@@ -1162,8 +1165,10 @@ css.textContent = `
 .pt-today b{font-variant-numeric:tabular-nums}
 .pt-vs{margin-top:12px;display:flex;flex-direction:column;gap:8px}
 .pt-vsr .l1{display:flex;justify-content:space-between;gap:8px;font-size:13px}
-.pt-vsr .nm{color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.pt-vsr .td{flex:none;color:var(--text-2);font-variant-numeric:tabular-nums}
+.pt-vsr .nm{flex:0 0 auto;max-width:62%;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.pt-vsr .td{flex:0 1 auto;min-width:0;display:flex;justify-content:flex-end;gap:4px;color:var(--text-2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.pt-vsr .td .tx{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.pt-vsr .td b{flex:none}
 .pt-vsr .l2{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
 .pt-fees{margin-top:12px;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
 /* 今日赚币 */
