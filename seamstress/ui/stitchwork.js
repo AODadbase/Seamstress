@@ -844,7 +844,10 @@ async function loadTitles() {
   S.items = list; S.total = list.length; S.facets = F;
   renderBar(); announce(); layout(); vrender(); emptyCheck();
 }
-async function loadHof() {
+// 同一时刻只取一次（称号页打开时 open() 和 loadTitles() 都会要；gate U4 复审：取两次 = 两次解析 + 两次页头，叠成一个长任务）
+let hofP = null;
+function loadHof() { return hofP || (hofP = loadHof1().finally(() => { hofP = null; })); }
+async function loadHof1() {
   try { S.hof = await callApi('hall_of_fame'); } catch (e) { S.hof = null; }
   if (S.hof && W.setHof) W.setHof(S.hof);
   renderHead();
