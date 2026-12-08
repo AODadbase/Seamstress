@@ -1240,7 +1240,7 @@ const I18N_U6 = {
        fm_duel_head: '单挑 · 「{t}」', fm_duel_how_l: '怎么比', fm_duel_how: '两个人装备同一个称号，下一局比六维队内名次之和，小的赢；赢家今天独占这个称号。押了币的话，输家付给赢家双方押注中较小的那一份。',
        fm_void_tag: '已作废', fm_duel_rule_me: '你和 {o} 都装备了「{t}」：下一局队内名次更好的人留下它。', fm_duel_rule_3p: '{a} 都装备了「{t}」：下一局队内名次更好的人留下它。',
        fm_duel_you_auto: '你押 {x}（开盘时自动带上）', fm_duel_you: '你押 {x}', fm_duel_no_stake: '不押币', fm_duel_other: '押 {x}',
-       fm_pot: '这场单挑的押注合计', fm_duel_more: '还有 {n} 人', fm_rematch_on: '重赛：{n} 押 {x}',
+       fm_pot: '这场单挑的押注合计', fm_duel_more: '还有 {n} 人', fm_rematch_on: '重赛：{n}押 {x}',
        fm_duel_lock: '压注锁定时一起锁定', fm_duel_lock_in: '{t} 后锁定',
        fm_duel_if_lose: '输了可以换称号，或花 {x} 重赛', fm_duel_if_lose0: '输了可换称号或重赛（不押币）',
        fm_duel_void: '这场单挑作废了：押注全部退还，称号归属不变。', fm_duel_won_me: '你赢了，今天「{t}」归你。', fm_duel_lost_me: '{w} 赢了，今天「{t}」归 TA。', fm_duel_won_3p: '{w} 赢了「{t}」。',
