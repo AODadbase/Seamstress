@@ -2454,7 +2454,7 @@ function renderDc() {
   const tg = hs.find(h => h.name === g.discord_target) || hs[0];
   c.classList.toggle('on', on);
   $('#dc-l').textContent = on ? t('dc_chip_on', {x: tg.name}) : t('dc_chip_off');
-  c.title = t('dc_chip_tip');
+  c.title = $('#dc-l').textContent + '\n' + t('dc_chip_tip');      // B2：悬停看得到开 / 关和频道名（fitHeader 同样写 aria-label / data-tip）
 }
 let dcClick = null;
 function dcSingle() {

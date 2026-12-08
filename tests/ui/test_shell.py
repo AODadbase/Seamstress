@@ -333,6 +333,53 @@ def test_header_never_overflows(env, w, lang):
     P.close()
 
 
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_lights_only_chips_show_full_text_on_hover_and_focus(env, lang):
+    """发布阻塞 B2：960 宽四个芯片全亮 → 只剩灯（fit 6）。每个芯片的全文和开 / 关状态：aria-label、title（悬停）、
+    悬停和键盘聚焦时可见的提示（data-tip）；战报芯片 = 状态 + 频道名（title 再换行接用法）；纯状态芯片有 role、能 Tab 到。"""
+    P = page(env, w=960, h=640, lang=lang)
+    P.js(STRESS)
+    P.p.wait_for_timeout(200)
+    assert P.js("() => document.querySelector('header').dataset.fit") == "6"
+    want = {"zh": {"c-lcu": "客户端 · 开", "c-game": "对局 · 开", "c-party": "组队 · Leader · 4", "c-dc": "战报 · Friday squad"},
+            "en": {"c-lcu": "Client · On", "c-game": "Match · On", "c-party": "Party · Leader · 4", "c-dc": "Report · Friday squad"}}[lang]
+    tip = P.js("() => t('dc_chip_tip')")
+    info = P.js("""ids => Object.fromEntries(ids.map(id => { const c = document.getElementById(id), s = c.querySelector('span:not(.dot)');
+        return [id, {aria: c.getAttribute('aria-label'), title: c.title, tip: c.dataset.tip, role: c.getAttribute('role') || c.tagName,
+                     tab: c.tabIndex, textW: s.getBoundingClientRect().width}]; }))""", list(want))
+    for cid, txt in want.items():
+        i = info[cid]
+        assert i["aria"] == txt and i["tip"] == txt and i["tab"] == 0 and i["textW"] <= 1, (cid, i)     # 文字确实收起了
+        assert i["title"] == (txt + "\n" + tip if cid == "c-dc" else txt), (cid, i)
+        assert i["role"] in ("img", "BUTTON"), (cid, i)
+    after = "id => { const c = getComputedStyle(document.getElementById(id), '::after'); return [c.content, c.display, c.opacity]; }"
+    for cid, txt in want.items():                                     # 悬停：提示里是全文
+        P.p.hover("#" + cid)
+        assert P.js(after, cid)[0] == '"' + txt + '"', cid
+    P.p.mouse.move(5, 600)
+    assert P.js(after, "c-dc")[0] == "none"
+    P.js("() => document.activeElement && document.activeElement.blur()")
+    seen = {}
+    for _ in range(30):                                               # 键盘：Tab 到每个芯片，聚焦时提示可见
+        P.p.keyboard.press("Tab")
+        cid = P.js("() => document.activeElement.id")
+        if cid in want:
+            seen[cid] = P.js(after, cid)[0]
+    assert seen == {cid: '"' + txt + '"' for cid, txt in want.items()}, seen
+    # 关掉战报：状态跟着变
+    P.js("() => { document.querySelector('#c-dc').classList.remove('on'); document.querySelector('#dc-l').textContent = t('dc_chip_off'); }")
+    P.p.wait_for_timeout(100)
+    off = P.js("() => t('dc_chip_off')")
+    assert P.js("() => [document.querySelector('#c-dc').getAttribute('aria-label'), document.querySelector('#c-dc').title]") == [off, off + "\n" + tip]
+    P.close()
+
+
+def test_wide_header_status_chips_are_not_tab_stops(env):
+    P = page(env, w=1440, lang="zh")
+    assert P.js("() => ['c-lcu', 'c-game'].map(id => document.getElementById(id).hasAttribute('tabindex'))") == [False, False]
+    P.close()
+
+
 def test_header_wide_keeps_everything(env):
     P = page(env, w=1440, lang="zh")
     assert P.js("() => document.querySelector('header').dataset.fit") == "0"

@@ -336,15 +336,27 @@ let fitting = false;
 function fitHeader() {
   const hd = document.querySelector('header'); if (!hd || fitting) return;
   fitting = true;
-  document.querySelectorAll('header .chip').forEach(c => {          // 只留灯的时候，名字仍然在 title / aria-label 里
-    const s = c.querySelector('span:not(.dot)'), txt = s ? s.textContent.trim() : '';
-    if (txt) { c.setAttribute('aria-label', txt); if (!c.classList.contains('dc')) c.title = txt; }
+  // 只留灯 / 截短的时候，全文（含开 / 关状态）仍然在：aria-label（读屏）、title（悬停）、data-tip（悬停和键盘聚焦时的 CSS 提示，发布阻塞 B2）
+  document.querySelectorAll('header .chip').forEach(c => {
+    const txt = chipText(c);
+    if (!txt) return;
+    c.setAttribute('aria-label', txt); c.dataset.tip = txt;
+    c.title = c.classList.contains('dc') ? txt + '\n' + t('dc_chip_tip') : txt;     // 战报：状态全文 + 换行 + 用法
+    if (c.tagName === 'DIV') c.setAttribute('role', 'img');                         // 纯状态芯片：没有 role 的 div 上 aria-label 不一定被读
   });
-  const sw = document.querySelector('#hdr-sw span'); if (sw) sw.parentElement.setAttribute('aria-label', sw.textContent);
+  const sw = document.querySelector('#hdr-sw span'); if (sw) { sw.parentElement.setAttribute('aria-label', sw.textContent); sw.parentElement.dataset.tip = sw.textContent; }
   let f = 0;
   hd.dataset.fit = 0;
   while (f < FIT_MAX && hd.scrollWidth > hd.clientWidth) hd.dataset.fit = ++f;
+  // 文字被收起的状态芯片（客户端 / 对局，3 档起）要能用 Tab 聚焦，聚焦时显示 data-tip；文字还在时不占 Tab 位
+  for (const id of ['c-lcu', 'c-game']) { const c = document.getElementById(id); if (c) { if (f >= 3) c.tabIndex = 0; else c.removeAttribute('tabindex'); } }
   fitting = false;
+}
+// 芯片全文：字面文字；客户端 / 对局只靠灯色表示连没连上，所以补上"· 开 / 关"
+function chipText(c) {
+  const s = c.querySelector('span:not(.dot)'); let txt = s ? s.textContent.trim() : '';
+  if (txt && (c.id === 'c-lcu' || c.id === 'c-game')) txt += ' · ' + t(c.classList.contains('on') ? 'val_on' : 'val_off');
+  return txt;
 }
 function watchHeader() {
   const hd = document.querySelector('header'); if (!hd) return;
@@ -429,6 +441,14 @@ header[data-fit="6"] :is(#c-party,#c-dc){padding:6px 9px;gap:0}
 header:is([data-fit="4"],[data-fit="5"]) :is(#c-party,#c-dc) span:not(.dot){max-width:7.5em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 header:is([data-fit="4"],[data-fit="5"],[data-fit="6"]) .np-text .k{display:none}
 header:is([data-fit="5"],[data-fit="6"]) .brand h1{display:none}
+/* B2：收起后的芯片在悬停和键盘聚焦时显示全文（原生 title 在键盘聚焦时不出现） */
+header :is(.chip,.hdr-sw){position:relative}
+header:is([data-fit="3"],[data-fit="4"],[data-fit="5"],[data-fit="6"]) :is(#c-lcu,#c-game,.hdr-sw)[data-tip]:is(:hover,:focus-visible)::after,
+header:is([data-fit="4"],[data-fit="5"],[data-fit="6"]) :is(#c-party,#c-dc)[data-tip]:is(:hover,:focus-visible)::after{
+  content:attr(data-tip);position:absolute;left:0;top:calc(100% + 6px);z-index:61;padding:5px 9px;border-radius:var(--r-sm);white-space:nowrap;
+  font:500 12px/1.3 var(--sans);color:var(--text);background:rgba(10,16,34,.97);border:1px solid var(--line-strong);pointer-events:none}
+header .dcwrap:has(.dcpop.on) .chip::after{display:none}
+header :is(#c-lcu,#c-game):focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
 `;
 document.head.append(css);
 
