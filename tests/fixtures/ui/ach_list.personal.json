@@ -24,6 +24,7 @@
     "special": false,
     "reward": 6,
     "cid": 0,
+    "unit": "",
     "ladder": [
      {
       "id": "kills_100",
@@ -89,6 +90,7 @@
     "special": false,
     "reward": 30,
     "cid": 0,
+    "unit": "",
     "ladder": [
      {
       "id": "pentas_1",
@@ -142,6 +144,7 @@
     "special": true,
     "reward": 15,
     "cid": 0,
+    "unit": "",
     "ladder": []
    },
    {
@@ -164,6 +167,7 @@
     "special": false,
     "reward": 2,
     "cid": 0,
+    "unit": "",
     "ladder": []
    }
   ],

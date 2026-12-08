@@ -17,6 +17,9 @@ const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) 
 const nm = o => (o ? (zh() ? o.zh : o.en) || o.zh || o.en || '' : '');
 const ds = o => (o ? (zh() ? o.dzh : o.den) || '' : '');
 const NF = {};                       // Intl 格式器只建一次（toLocaleString 每次都新建，滚动时是热点）
+// 以秒计的计数项（unit 's'，灰屏 / 控制时长）：进度写成小时（< 1 小时写分钟），和说明同一个单位（gate U4 复审非阻塞）
+const qty = (v, unit) => unit !== 's' ? num(v) : v >= 3600 || !v ? t('sw_dur_h', {n: (Math.floor(v / 360) / 10).toLocaleString(lang() === 'zh' ? 'zh-CN' : 'en-US')})
+  : t('sw_dur_m', {n: num(Math.floor(v / 60))});
 const num = n => { const l = lang() === 'zh' ? 'zh-CN' : 'en-US'; return (NF[l] || (NF[l] = new Intl.NumberFormat(l))).format(Math.round(+n || 0)); };
 const date = ts => (ts ? new Date(ts * 1000).toLocaleDateString({zh: 'zh-CN', en: 'en-US', es: 'es', ja: 'ja', ko: 'ko'}[lang()] || 'en-US') : '');
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
@@ -186,7 +189,9 @@ html:not([data-motion=full]) .sw-tabs .patch{transition:none}
 .sw-game.on{display:flex}
 .sw-game .hd{display:flex;align-items:center;gap:12px;padding:12px 24px}
 .sw-game .bd{flex:1;overflow-y:auto;padding:0 24px 24px}
-@media (max-width:1100px){.sw-hid{display:none}.sw-counts{gap:12px}.sw-cnt{min-width:80px}}
+.sw-hid .s{display:none}
+@media (max-width:1100px){.sw-hid .f{display:none}.sw-hid .s{display:inline}.sw-hid{gap:6px}.sw-counts{gap:12px}.sw-cnt{min-width:72px}
+  .sw-tiers{gap:4px}.sw-tier{padding:0 8px}.sw-head{gap:16px}}
 `;
 
 // ---------------------------------------------------------------- 小图形
@@ -375,7 +380,7 @@ function build() {
     c._b.style.setProperty('--film-x', (((e.clientX - r.left) / r.width - .5) * 24).toFixed(1) + 'px');
   });
   els.grid.addEventListener('focusin', e => { const c = e.target.closest('.sw-card[data-i]'); if (c) S.focus = +c.dataset.i; });
-  addEventListener('resize', () => { if (S.open && S.mode === 'grid') { layout(); vrender(); } });
+  addEventListener('resize', () => { if (S.open) fitPh(); if (S.open && S.mode === 'grid') { layout(); vrender(); } });
   document.addEventListener('keydown', onKey, true);
   document.addEventListener('focusin', onFocusIn, true);
   document.addEventListener('i18n:applied', () => { if (S.open) { labels(); renderHead(); if (S.mode === 'grid') { cells.forEach(c => (c._key = '')); vrender(); } } });
@@ -389,8 +394,9 @@ function labels() {
   els.tabs.setAttribute('aria-label', t('sw_title'));
   const TAB = {personal: t('sw_k_personal'), team: t('sw_k_team'), champion: t('sw_k_champion'), titles: t('sw_k_titles')};
   els.tabs.querySelectorAll('button').forEach(b => { b.textContent = TAB[b.dataset.kind]; });
-  els.qin.placeholder = S.kind === 'champion' && !S.champ ? t('sw_champ_search') : t('sw_search_ph');
-  els.qin.setAttribute('aria-label', els.qin.placeholder);
+  const ci = S.kind === 'champion' && !S.champ;
+  els.qin.setAttribute('aria-label', t(ci ? 'sw_champ_search' : 'sw_search_ph'));
+  fitPh();
   els.tb.setAttribute('aria-label', t('sw_tier_filter'));
   els.cat.setAttribute('aria-label', t('sw_cat_all')); els.st.setAttribute('aria-label', t('sw_status_all')); els.so.setAttribute('aria-label', t('sw_sort'));
   els.gback.textContent = '‹ ' + t('sw_back');
@@ -398,6 +404,15 @@ function labels() {
 }
 
 // ---------------------------------------------------------------- 页头计数（hall_of_fame 的 ach 摘要；不读旧字段）
+// 占位文字放不下就换短版（gate U4 复审非阻塞：英文 "Search champions (name or English nai"）；完整说明留在 aria-label / title
+let phCtx = null;
+function fitPh() {
+  const q = els.qin, full = q.getAttribute('aria-label') || '', ci = S.kind === 'champion' && !S.champ;
+  const cs = getComputedStyle(q), room = q.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 4;
+  phCtx = phCtx || document.createElement('canvas').getContext('2d'); phCtx.font = `${cs.fontSize} ${cs.fontFamily}`;
+  q.placeholder = room > 0 && phCtx.measureText(full).width > room ? t(ci ? 'sw_champ_search_s' : 'sw_search_ph_s') : full;
+  q.title = full;
+}
 function renderHead() {
   const a = S.hof && S.hof.ach;
   els.counts.textContent = ''; els.tiers.textContent = ''; els.hid.textContent = '';
@@ -409,7 +424,10 @@ function renderHead() {
     const bar = h('i'); bar.style.setProperty('--k', (k.total ? 100 * k.found / k.total : 0).toFixed(1) + '%');
     c.append(b, bar, h('span', null, KN[k.id] || '')); els.counts.append(c);
   }
-  els.hid.innerHTML = LACE_ICON; els.hid.append(document.createTextNode(t('sw_hidden_found', {n: num(a.hidden_found || 0)})));
+  // ≤ 1100px 换短标签"隐藏 n"（C.8 页头元素不能删，gate U4 复审非阻塞）
+  const hf = t('sw_hidden_found', {n: num(a.hidden_found || 0)});
+  els.hid.innerHTML = LACE_ICON; els.hid.append(h('span', 'f', hf), h('span', 's', t('sw_hidden_short', {n: num(a.hidden_found || 0)})));
+  els.hid.title = hf; els.hid.setAttribute('aria-label', hf);
   for (const r of TIERS) {
     const x = (a.tiers || {})[r] || {found: 0}, c = h('span', 'sw-tier t-' + r);
     c.append(h('i'), document.createTextNode(`${tierName(r)} ${num(x.found)}`)); els.tiers.append(c);
@@ -614,7 +632,7 @@ function itemState(o) {
 }
 const isNew = o => o.got && o.t && (Date.now() / 1000 - o.t) < NEW_S;
 function cellLabel(o, i) {
-  const st = o.got ? t('sw_unlocked') : t('sw_progress', {a: num(Math.min(o.have || 0, o.need || 0)), b: num(o.need || 0)});
+  const st = o.got ? t('sw_unlocked') : t('sw_progress', {a: qty(Math.min(o.have || 0, o.need || 0), o.unit), b: qty(o.need || 0, o.unit)});
   return t('sw_cell', {name: nm(o) || t('sw_t_locked'), tier: tierName(o.rarity), state: st, n: num(i + 1), m: num(S.total)})
     + (o.hidden ? ' · ' + t('badge_st_hidden') : '') + (isNew(o) ? ' · ' + t('badge_st_new') : '')
     + (o.sizes && o.sizes.length ? ' · ' + sizesText(o.sizes) : '');
@@ -910,7 +928,7 @@ async function openAchDetail(o) {
   if (itemState(d) !== itemState(o) || d.hidden !== o.hidden) top.replaceWith(dTop(d, itemState(d)).top);   // 列表里的状态可能已经过时：以 ach_get 为准
   const body = h('div', 'sw-dl');
   if (d.need) {
-    body.append(kv(t('sw_k_progress'), `${num(Math.min(d.have, d.need))} / ${num(d.need)}`));
+    body.append(kv(t('sw_k_progress'), `${qty(Math.min(d.have, d.need), d.unit || o.unit)} / ${qty(d.need, d.unit || o.unit)}`));
     if (!d.got) { const p = h('div', 'sw-prog'); p.innerHTML = progSvg(d.need ? d.have / d.need : 0, 432); body.append(p); }
   }
   if (d.reward) { const c = h('span'); if (W.COIN) c.append(COIN.el(14)); c.append(document.createTextNode(num(d.reward))); body.append(kv(t('sw_reward'), c)); }

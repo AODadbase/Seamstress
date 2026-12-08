@@ -863,7 +863,7 @@ def item(e: dict, st, got=None) -> dict:
             "tier": e["tier"], "tiers": e["tiers"], "zh": e["zh"], "en": e["en"], "dzh": e["dzh"], "den": e["den"],
             "have": have_of(e, st), "need": e["need"], "got": rec is not None,
             "t": int((rec or {}).get("t", 0) or 0), "hidden": e["hidden"], "special": is_special(e),
-            "reward": reward(e), "cid": e["cid"]}
+            "reward": reward(e), "cid": e["cid"], "unit": "s" if e["counter"] in T.SECONDS_COUNTERS else ""}
 
 
 def _ladder(group: list, got) -> list:

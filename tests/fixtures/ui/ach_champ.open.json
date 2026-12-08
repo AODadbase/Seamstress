@@ -27,7 +27,8 @@
     "hidden": false,
     "special": false,
     "reward": 0,
-    "cid": 887
+    "cid": 887,
+    "unit": ""
    },
    {
     "id": "champ_g01@887",
@@ -48,7 +49,8 @@
     "hidden": false,
     "special": false,
     "reward": 0,
-    "cid": 887
+    "cid": 887,
+    "unit": ""
    },
    {
     "id": "champ_g02@887",
@@ -69,7 +71,8 @@
     "hidden": false,
     "special": false,
     "reward": 0,
-    "cid": 887
+    "cid": 887,
+    "unit": ""
    },
    {
     "id": "champ_g03@887",
@@ -90,7 +93,8 @@
     "hidden": false,
     "special": false,
     "reward": 0,
-    "cid": 887
+    "cid": 887,
+    "unit": ""
    },
    {
     "id": "champ_g04@887",
@@ -111,7 +115,8 @@
     "hidden": false,
     "special": false,
     "reward": 0,
-    "cid": 887
+    "cid": 887,
+    "unit": ""
    },
    {
     "id": "champ_g05@887",
@@ -132,7 +137,8 @@
     "hidden": false,
     "special": false,
     "reward": 2,
-    "cid": 887
+    "cid": 887,
+    "unit": ""
    },
    {
     "id": "champ_g06@887",
@@ -153,7 +159,8 @@
     "hidden": false,
     "special": false,
     "reward": 2,
-    "cid": 887
+    "cid": 887,
+    "unit": ""
    },
    {
     "id": "champ_g07@887",
@@ -174,7 +181,8 @@
     "hidden": false,
     "special": false,
     "reward": 2,
-    "cid": 887
+    "cid": 887,
+    "unit": ""
    },
    {
     "id": "champ_g08@887",
@@ -195,7 +203,8 @@
     "hidden": false,
     "special": false,
     "reward": 2,
-    "cid": 887
+    "cid": 887,
+    "unit": ""
    },
    {
     "id": "champ_g09@887",
@@ -216,7 +225,8 @@
     "hidden": false,
     "special": false,
     "reward": 2,
-    "cid": 887
+    "cid": 887,
+    "unit": ""
    },
    {
     "id": "champ_g10@887",
@@ -237,7 +247,8 @@
     "hidden": false,
     "special": false,
     "reward": 2,
-    "cid": 887
+    "cid": 887,
+    "unit": ""
    },
    {
     "id": "champ_g11@887",
@@ -258,7 +269,8 @@
     "hidden": false,
     "special": false,
     "reward": 2,
-    "cid": 887
+    "cid": 887,
+    "unit": ""
    },
    {
     "id": "champ_g12@887",
@@ -279,7 +291,8 @@
     "hidden": false,
     "special": false,
     "reward": 2,
-    "cid": 887
+    "cid": 887,
+    "unit": ""
    },
    {
     "id": "champ_g13@887",
@@ -300,7 +313,8 @@
     "hidden": false,
     "special": false,
     "reward": 2,
-    "cid": 887
+    "cid": 887,
+    "unit": ""
    },
    {
     "id": "champ_g14@887",
@@ -321,7 +335,8 @@
     "hidden": false,
     "special": false,
     "reward": 2,
-    "cid": 887
+    "cid": 887,
+    "unit": ""
    },
    {
     "id": "champ_g15@887",
@@ -342,7 +357,8 @@
     "hidden": false,
     "special": false,
     "reward": 2,
-    "cid": 887
+    "cid": 887,
+    "unit": ""
    },
    {
     "id": "champ_g16@887",
@@ -363,7 +379,8 @@
     "hidden": false,
     "special": false,
     "reward": 2,
-    "cid": 887
+    "cid": 887,
+    "unit": ""
    },
    {
     "id": "champ_g17@887",
@@ -384,7 +401,8 @@
     "hidden": false,
     "special": false,
     "reward": 2,
-    "cid": 887
+    "cid": 887,
+    "unit": ""
    },
    {
     "id": "champ_g18@887",
@@ -405,7 +423,8 @@
     "hidden": false,
     "special": false,
     "reward": 2,
-    "cid": 887
+    "cid": 887,
+    "unit": ""
    },
    {
     "id": "champ_g19@887",
@@ -426,7 +445,8 @@
     "hidden": false,
     "special": false,
     "reward": 2,
-    "cid": 887
+    "cid": 887,
+    "unit": ""
    },
    {
     "id": "champ_g20@887",
@@ -447,7 +467,8 @@
     "hidden": false,
     "special": false,
     "reward": 2,
-    "cid": 887
+    "cid": 887,
+    "unit": ""
    }
   ],
   "special": [
@@ -470,7 +491,8 @@
     "hidden": false,
     "special": true,
     "reward": 6,
-    "cid": 887
+    "cid": 887,
+    "unit": ""
    },
    {
     "id": "cs_gwen_mist@887",
@@ -491,7 +513,8 @@
     "hidden": false,
     "special": true,
     "reward": 6,
-    "cid": 887
+    "cid": 887,
+    "unit": ""
    }
   ],
   "secret": {
@@ -513,7 +536,8 @@
    "hidden": true,
    "special": true,
    "reward": 60,
-   "cid": 887
+   "cid": 887,
+   "unit": ""
   }
  }
 }

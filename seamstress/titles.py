@@ -687,13 +687,28 @@ def tier_id(base: str, need: int) -> str:
     return f"{base}_{short}"
 
 
+# 以秒计的计数项：说明里的门槛写成时长（gate U4 复审非阻塞："灰屏十小时"的说明写 36,000 秒）；
+# 进度条的单位由 achgen.item() 的 unit 字段带给界面（stitchwork.js qty()）
+SECONDS_COUNTERS = {"dead_sec", "cc"}
+
+
+def need_text(counter: str, need: int, lang: str) -> str:
+    if counter not in SECONDS_COUNTERS:
+        return f"{need:,}"
+    if need < 3600:
+        m = round(need / 60)
+        return f"{m} 分钟" if lang == "zh" else f"{m} min"
+    h = f"{need / 3600:.1f}".rstrip("0").rstrip(".")
+    return f"{h} 小时" if lang == "zh" else f"{h} hour" + ("" if h == "1" else "s")
+
+
 def _tiers(cat, base, icon, counter, tiers, zh_desc, en_desc, hidden=False):
     """同一个计数项的几档成就。tiers: [(门槛, 中文名, English, 稀有度), ...]；说明里的 {n} 换成门槛。"""
     FAMILY_META.setdefault(base, (cat, icon, counter, zh_desc, en_desc))
     out = []
     for need, zh, en, rar in tiers:
         out.append(_A(cat, rar, tier_id(base, need), icon, zh, en, counter, need,
-                      zh_desc.format(n=f"{need:,}"), en_desc.format(n=f"{need:,}"), hidden=hidden, family=base))
+                      zh_desc.format(n=need_text(counter, need, "zh")), en_desc.format(n=need_text(counter, need, "en")), hidden=hidden, family=base))
     return out
 
 
@@ -766,7 +781,7 @@ ACHIEVEMENTS = [
     *_tiers("a_fight", "hteam", "🩹", "heal_team", [(200_000, "队友的依靠", "Team Medic", SIL), (1_000_000, "白衣天使", "Angel in White", GLD)],
             "累计给队友的治疗和护盾 {n}", "{n} healing and shielding on allies in total"),
     *_tiers("a_fight", "cc", "⛓️", "cc", [(3600, "控制一小时", "An Hour of CC", SIL), (36000, "时间管理大师", "Time Lord", GLD)],
-            "累计控制敌人 {n} 秒", "{n} seconds of crowd control in total"),
+            "累计控制敌人 {n}", "{n} of crowd control in total"),
     # —— 资源 / 视野 ——
     *_tiers("a_obj", "gold", "💰", "gold", [(1_000_000, "百万富翁", "Millionaire", SIL), (5_000_000, "大富豪", "Tycoon", GLD)],
             "累计赚到 {n} 金币", "Earn {n} gold in total"),
@@ -943,14 +958,15 @@ def _vt(cat, base, counter, tiers, zh_desc, en_desc, src):
     FAMILY_META.setdefault(base, (cat, "", counter, zh_desc, en_desc))
     for need, zh, en, rar in tiers:
         _v(cat, rar, tier_id(base, need), base, zh, en, counter, need,
-           zh_desc.format(n=f"{need:,}"), en_desc.format(n=f"{need:,}"), src=src)
+           zh_desc.format(n=need_text(counter, need, "zh")), en_desc.format(n=need_text(counter, need, "en")), src=src)
 
 
 def _vx(base, tiers, src="B.1"):
     """已有族加新档：分类 / 计数项 / 说明沿用该族（B.1）。"""
     cat, _icon, counter, zd, ed = FAMILY_META[base]
     for need, zh, en, rar in tiers:
-        _v(cat, rar, tier_id(base, need), base, zh, en, counter, need, zd.format(n=f"{need:,}"), ed.format(n=f"{need:,}"), src=src)
+        _v(cat, rar, tier_id(base, need), base, zh, en, counter, need, zd.format(n=need_text(counter, need, "zh")),
+           ed.format(n=need_text(counter, need, "en")), src=src)
 
 
 # ---------- B.1 现有阶梯加档（66） ----------
@@ -1022,7 +1038,7 @@ for _cat, _b, _c, _t, _zd, _ed in [
     ("a_obj", "objdmg", "objdmg", [(1_000_000, "资源工", "Objective Worker", SIL), (10_000_000, "资源控", "Objective Control", GLD)],
      "累计对史诗目标伤害 {n}", "{n} damage to objectives in total"),
     ("a_fun", "grey", "dead_sec", [(3600, "灰屏一小时", "An Hour of Grey", SIL), (36000, "灰屏十小时", "Ten Grey Hours", GLD)],
-     "累计阵亡等待 {n} 秒", "{n} seconds spent dead in total"),
+     "累计阵亡等待 {n}", "{n} spent dead in total"),
     ("a_flow", "alive", "alive20", [(5, "长命", "Long-Lived", SIL), (25, "常青", "Evergreen", GLD)],
      "{n} 局连续存活 20 分钟以上", "Stay alive for 20+ minutes in a row in {n} games"),
     ("a_fight", "spells", "spells", [(10_000, "技能连发", "Spell Slinger", SIL), (100_000, "手速担当", "Fast Fingers", GLD),

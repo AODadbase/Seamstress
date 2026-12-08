@@ -261,6 +261,25 @@ def test_focus_trap_page_and_drawer(page):
     assert pg.js("() => document.activeElement.id") == "u4-opener"         # 整页关闭 → 焦点回到打开页面前的位置
 
 
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_narrow_header_keeps_hidden_count_and_placeholders_fit(page, lang):
+    """gate U4 复审非阻塞：960 宽页头"已发现隐藏成就"换短标签而不是消失；搜索占位文字放不下就换短版（不截断）；页头不溢出。"""
+    for w, h in ((960, 640), (1440, 900)):
+        pg = page(w=w, h=h, lang=lang)
+        open_sw(pg)
+        for kind in ("personal", "champion"):
+            pg.js("k => document.querySelector(`.sw-tabs [data-kind=${k}]`).click()", kind)
+            pg.p.wait_for_timeout(200)
+            r = pg.js("""() => { const q = document.querySelector('.sw-q input'), cs = getComputedStyle(q), c = document.createElement('canvas').getContext('2d');
+                c.font = cs.fontSize + ' ' + cs.fontFamily; const hid = document.querySelector('.sw-hid');
+                return {ph: c.measureText(q.placeholder).width, room: q.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight),
+                        hid: hid.getClientRects().length ? hid.innerText : '', x: document.querySelector('.sw-head .sw-x').getBoundingClientRect().right}; }""")
+            assert r["ph"] <= r["room"], (w, kind, r)
+            assert re.search(r"\d", r["hid"]), (w, kind, r)
+            assert r["x"] <= w, (w, kind, r)
+        pg.close()
+
+
 def test_nav_handoff(page):
     pg = page()
     assert pg.js("() => !document.querySelector('#hof') && typeof openHof === 'undefined'")   # 旧模态框已删

@@ -24,6 +24,7 @@
     "special": false,
     "reward": 4,
     "cid": 0,
+    "unit": "",
     "ladder": []
    }
   ],

@@ -278,3 +278,13 @@ def test_fame_all_uses_coins_constant(monkeypatch):
     assert T.META["fame_all"]({}, {"coins": {"fame_bought": 50}}) == 1                     # 只认 coins.FAME_TOTAL
     src = open(T.__file__, encoding="utf-8").read() + open(A.__file__, encoding="utf-8").read()
     assert "104" not in src
+
+
+def test_seconds_counters_read_as_hours():
+    """gate U4 复审非阻塞："灰屏十小时"的说明 / 进度不再用秒：说明写时长，条目带 unit 's'（界面把进度写成小时）。"""
+    from seamstress import achgen as A
+    e = {x["id"]: x for x in A.Catalog().entries}
+    assert e["grey_36k"]["dzh"] == "累计阵亡等待 10 小时" and e["grey_36k"]["den"] == "10 hours spent dead in total"
+    assert e["grey_3600"]["den"] == "1 hour spent dead in total" and e["cc_600"]["dzh"] == "累计控制敌人 10 分钟"
+    assert A.item(e["grey_36k"], {})["unit"] == "s"
+    assert {A.item(x, {})["unit"] for x in e.values() if x["counter"] not in ("dead_sec", "cc")} == {""}

@@ -23,7 +23,8 @@
     "hidden": false,
     "special": false,
     "reward": 6,
-    "cid": 0
+    "cid": 0,
+    "unit": ""
    },
    {
     "id": "pentas_10",
@@ -44,7 +45,8 @@
     "hidden": false,
     "special": false,
     "reward": 30,
-    "cid": 0
+    "cid": 0,
+    "unit": ""
    },
    {
     "id": "hx_needle",
@@ -65,7 +67,8 @@
     "hidden": true,
     "special": true,
     "reward": 15,
-    "cid": 0
+    "cid": 0,
+    "unit": ""
    },
    {
     "id": "assists_500",
@@ -86,7 +89,8 @@
     "hidden": false,
     "special": false,
     "reward": 2,
-    "cid": 0
+    "cid": 0,
+    "unit": ""
    }
   ],
   "facets": {

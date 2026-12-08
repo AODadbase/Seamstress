@@ -24,6 +24,7 @@
     "special": false,
     "reward": 30,
     "cid": 0,
+    "unit": "",
     "ladder": [
      {
       "id": "pentas_1",

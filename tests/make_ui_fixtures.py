@@ -647,10 +647,10 @@ def debrief_list(n=5, waiting=False):
 # ---------------------------------------------------------------- 针织成就（#10、#18–#21）
 
 def ach_entry(id_, family, kind, cat, rarity, tier, tiers, zh, en, dzh, den, have, need, got, t=0, hidden=False,
-              special=False, reward=6, cid=0, ladder=None):
+              special=False, reward=6, cid=0, ladder=None, unit=""):
     e = {"id": id_, "family": family, "kind": kind, "cat": cat, "rarity": rarity, "tier": tier, "tiers": tiers,
          "zh": zh, "en": en, "dzh": dzh, "den": den, "have": have, "need": need, "got": got, "t": t,
-         "hidden": hidden, "special": special, "reward": reward, "cid": cid}
+         "hidden": hidden, "special": special, "reward": reward, "cid": cid, "unit": unit}   # unit "s" = 以秒计（界面写成小时，U4 r2）
     if ladder is not None:
         e["ladder"] = ladder
     return e

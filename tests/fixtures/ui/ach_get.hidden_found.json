@@ -20,6 +20,7 @@
   "special": true,
   "reward": 15,
   "cid": 0,
+  "unit": "",
   "ladder": [],
   "first": {
    "t": 1733299400,

@@ -23,7 +23,8 @@
     "hidden": false,
     "special": false,
     "reward": 0,
-    "cid": 887
+    "cid": 887,
+    "unit": ""
    },
    {
     "id": "champ_g01@887",
@@ -44,7 +45,8 @@
     "hidden": false,
     "special": false,
     "reward": 0,
-    "cid": 887
+    "cid": 887,
+    "unit": ""
    },
    {
     "id": "champ_g02@887",
@@ -65,7 +67,8 @@
     "hidden": false,
     "special": false,
     "reward": 0,
-    "cid": 887
+    "cid": 887,
+    "unit": ""
    },
    {
     "id": "champ_g03@887",
@@ -86,7 +89,8 @@
     "hidden": false,
     "special": false,
     "reward": 0,
-    "cid": 887
+    "cid": 887,
+    "unit": ""
    },
    {
     "id": "champ_g04@887",
@@ -107,7 +111,8 @@
     "hidden": false,
     "special": false,
     "reward": 0,
-    "cid": 887
+    "cid": 887,
+    "unit": ""
    },
    {
     "id": "champ_g05@887",
@@ -128,7 +133,8 @@
     "hidden": false,
     "special": false,
     "reward": 2,
-    "cid": 887
+    "cid": 887,
+    "unit": ""
    }
   ],
   "facets": {
