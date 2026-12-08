@@ -1,0 +1,3 @@
+# Check out every file byte-for-byte as committed (no CRLF conversion on Windows):
+# asset sha256 checks and the JS sources read by tests depend on exact bytes; .bat files are already committed with CRLF.
+* -text

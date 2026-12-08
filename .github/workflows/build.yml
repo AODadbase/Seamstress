@@ -26,6 +26,8 @@ jobs:
           pip install -r requirements.txt pyinstaller pywebview pytest websockets fonttools
       - name: Tests
         working-directory: source
+        env:
+          PYTHONUTF8: "1"
         run: python -m pytest -q tests
       - name: Build exe
         working-directory: source
