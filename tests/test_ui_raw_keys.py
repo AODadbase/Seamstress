@@ -70,6 +70,14 @@ DYNAMIC = {
     "relay_s2_": lambda: {"1", "2", "3", "4"},
     "six_": lambda: set(postgame.SIX) | {"survive"},
     "sw_size_": lambda: {str(n) for n in A.SIZES.values()},             # 组队称号卡第二行的人数（2 / 3 / 5）
+    # U5 组排页（party.js）：A.4 #2 bets.state / reason、盘口 id、币榜 relay、位置
+    "bets_state_": lambda: {"closed", "open", "locked", "settling", "settled", "cancelled"},
+    "bets_reason_": lambda: {"disabled", "no_relay", "offline", "old_relay", "solo", "not_party", "phase", "mode"},
+    "pt_line_": lambda: {"open", "locked", "settling", "settled", "cancelled"},
+    "bet_mkt_": lambda: {"dmg", "tank", "both"},
+    "pt_mkt_": lambda: {"dmg_d", "tank_d", "both_d"},
+    "board_relay_": lambda: {"ok", "old", "offline", "none"},
+    "rc_pos_": lambda: {"top", "jg", "mid", "bot", "sup"},
 }
 
 
