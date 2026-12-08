@@ -24,7 +24,7 @@ const ERR = {insufficient: 'err_insufficient', closed: 'err_closed', locked: 'er
 
 const S = {view: null, err: '', board: null, coins: null, friends: null, rev: null, brev: null, cseq: null, csq: null, debt: 0, first: true,
   members: new Map(), seen: new Set(), timer: null, timerT: 0, tid: 0, prevState: '', prevRound: '', settledRound: '', inputs: {}, pv: {}, pvT: {},
-  expect: 0, holdUntil: 0, pendEarn: 0, loading: false, again: false, drawer: null, dlg: null};
+  bad: {}, expect: 0, holdUntil: 0, pendEarn: 0, loading: false, again: false, drawer: null, dlg: null};
 
 // ---------- 小字形（全部自绘，只用 token） ----------
 function glyph(m) {
@@ -104,9 +104,10 @@ function build() {
       </section>
     </div>
     <aside class="pt-side">
+      <!-- 币榜仍在最上（E.7b）；好友紧跟其后，1440×900 不沉到折线以下（gate U5 N7 / PM 终审）；今日赚币放最后（设计稿同样是好友在上、赚币在下） -->
       <section class="pt-card pt-board" aria-labelledby="pt-bd-h"></section>
-      <section class="pt-card pt-earn" aria-labelledby="pt-er-h"></section>
       <section class="pt-card pt-friends" aria-labelledby="pt-fr-h"></section>
+      <section class="pt-card pt-earn" aria-labelledby="pt-er-h"></section>
     </aside>
   </div>`;
   host.replaceWith(root);
@@ -327,7 +328,7 @@ function renderClosed(reason) {
 function renderTimer(v, st) {
   clearTimeout(S.tid);
   const b = v && v.bets;
-  if (st !== 'open' || S.err) { els.timer.textContent = st === 'locked' ? t('pt_locked_tag') : ''; return; }
+  if (st !== 'open' || S.err) { els.timer.textContent = ''; return; }          // 锁定态不再在计时位重复"已锁定"（胶囊 + 布标已经写了，gate U5 N10）
   if (b.timer == null || num(b.timer) == null) { els.timer.textContent = t('pt_lock_at'); return; }
   if (S.timerRound !== b.round || S.timerBase !== b.timer) { S.timerRound = b.round; S.timerBase = b.timer; S.timerT = Date.now(); }
   const step = () => {
@@ -346,12 +347,20 @@ function mktCard(id) {
   const hd = h('div', 'pt-mhd'), tt = h('b'); tt.id = 'pt-mk-' + id;
   hd.append(glyph(id), tt, h('span', 'pt-ltag'));
   const form = h('form', 'pt-form'); form.noValidate = true;
-  const lab = h('label'); const inp = h('input', 'field'); inp.type = 'text'; inp.inputMode = 'numeric'; inp.autocomplete = 'off'; inp.id = 'pt-in-' + id; lab.htmlFor = inp.id;
+  const lab = h('label'); const inp = h('input', 'field'); inp.type = 'text'; inp.inputMode = 'numeric'; inp.autocomplete = 'off'; inp.maxLength = 7; inp.id = 'pt-in-' + id; lab.htmlFor = inp.id;
   const btn = h('button', 'btn fill'); btn.type = 'submit';
   form.append(lab, inp, btn);
   c.append(hd, h('p', 'pt-mdesc'), h('ul', 'pt-stakes'), h('div', 'pt-pool'), h('p', 'pt-mine'), form, h('p', 'pt-prev'), h('p', 'pt-merr'));
   c.querySelector('.pt-merr').setAttribute('role', 'alert');
-  inp.addEventListener('input', () => { inp.value = inp.value.replace(/[^\d]/g, '').slice(0, 5); S.inputs[id] = inp.value; previewSoon(id); });
+  // 只收整数：不再把非数字删掉后拼起来（"1.5" 曾变成 15、"−5e3.7" 变成 537，gate U5 N3）。原样留着让人看到哪里不对，直接提示
+  inp.addEventListener('input', () => {
+    const raw = amtOf(inp.value);
+    S.bad[id] = raw == null;
+    inp.setAttribute('aria-invalid', String(S.bad[id]));
+    S.inputs[id] = raw || '';
+    if (S.bad[id]) { clearTimeout(S.pvT[id]); const pv = c.querySelector('.pt-prev'); pv.hidden = true; c.querySelector('.pt-merr').textContent = t('pt_int_only'); return; }
+    previewSoon(id);
+  });
   form.addEventListener('submit', e => { e.preventDefault(); place(id); });
   els.mkts.append(c);
   return c;
@@ -371,10 +380,13 @@ function renderMarkets(v, st) {
       const li = h('li', 'pt-st' + (s.me ? ' me' : '') + (s.synced === false ? ' unsynced' : '')); li.dataset.pid = s.pid || s.name;
       const am = h('span', 'amt', fmt(s.amount)); am.dataset.v = num(s.amount) || 0;
       li.append(h('span', 'pt-dot', ini(s.name)), h('span', 'nm', s.name || '—'), am);
-      const ifr = h('span', 'ifr', s.synced === false ? t('pt_sending') : t('pt_if_right', {x: fmt(s.win_if_right)}));
-      ifr.title = t('bet_lose_max', {x: fmt(s.lose_max)});
-      li.append(ifr);
-      li.setAttribute('aria-label', `${s.name} ${fmt(s.amount)}，${ifr.textContent}`);
+      // 结算后不留"压对 +X"预估（真实结果看横幅，gate U5 B1）；结算前每行写压对能赢多少
+      if (st !== 'settled') {
+        const ifr = h('span', 'ifr', s.synced === false ? t('pt_sending') : t('pt_if_right', {x: fmt(s.win_if_right)}));
+        ifr.title = t('bet_lose_max', {x: fmt(s.lose_max)});
+        li.append(ifr);
+      }
+      li.setAttribute('aria-label', [`${s.name} ${fmt(s.amount)}`, li.querySelector('.ifr')?.textContent].filter(Boolean).join('，'));
       const o = old.get(li.dataset.pid);
       li._from = o ? num(o.querySelector('.amt').dataset.v) : null; li._new = !o;
       return li;
@@ -398,7 +410,7 @@ function renderMarkets(v, st) {
     btn.textContent = t('bet_place_btn');
     inp.placeholder = t('pt_ph', {min: fmt(b && b.min_stake), max: fmt(b && b.max_stake)});
     form.hidden = !open && !locked; form.classList.toggle('gone', locked); inp.disabled = btn.disabled = !open || !!S.busyM;
-    if (!open) { S.inputs[id] = ''; inp.value = ''; c.querySelector('.pt-prev').hidden = true; c.querySelector('.pt-merr').textContent = ''; }
+    if (!open) { S.inputs[id] = ''; S.bad[id] = false; inp.value = ''; inp.removeAttribute('aria-invalid'); c.querySelector('.pt-prev').hidden = true; c.querySelector('.pt-merr').textContent = ''; }
     else if (S.inputs[id] && document.activeElement !== inp) inp.value = S.inputs[id];
     // 动效：注码行缝入、数字滚动（只在可见、full）
     if (visible() && lvl() !== 'off' && S._animBets) {
@@ -433,15 +445,16 @@ function playLock() {
   const lv = lvl(), d = D(), ec = EC();
   const seamEl = els.mkts.querySelector('.pt-lockseam'), tags = [...els.mkts.querySelectorAll('.pt-ltag')];
   if (lv === 'off' || !seamEl) return;
-  if (lv === 'lite') { [seamEl, ...tags].forEach(x => x.animate([{opacity: 0}, {opacity: 1}], {duration: d.lite, easing: 'linear'})); return; }
-  // 输入框此时已经 hidden：用一份快照在原位淡出
+  // 输入框此时已经 hidden：用一份快照在原位淡出（lite：同时淡出、--d-lite，只动 opacity）
   const ghosts = [...els.mkts.querySelectorAll('.pt-mkt')].map(c => {
     const f = c.querySelector('.pt-form'); f.classList.remove('gone'); f.classList.add('ghost');
-    const a = f.animate([{opacity: 1}, {opacity: 1, offset: d.anticip / (d.anticip + d.base), easing: ec.out}, {opacity: 0}], {duration: d.anticip + d.base, easing: 'linear', fill: 'forwards'});
+    const a = lv === 'lite' ? f.animate([{opacity: 1}, {opacity: 0}], {duration: d.lite, easing: 'linear', fill: 'forwards'})
+      : f.animate([{opacity: 1}, {opacity: 1, offset: d.anticip / (d.anticip + d.base), easing: ec.out}, {opacity: 0}], {duration: d.anticip + d.base, easing: 'linear', fill: 'forwards'});
     const end = () => { a.cancel(); f.classList.add('gone'); f.classList.remove('ghost'); };
     a.finished.then(end, end);
     return a;
   });
+  if (lv === 'lite') { [seamEl, ...tags].forEach(x => x.animate([{opacity: 0}, {opacity: 1}], {duration: d.lite, easing: 'linear'})); return ghosts; }
   const ln = seamEl.querySelector('.ln'), kb = seamEl.querySelector('.kn.b');
   const W0 = seamEl.getBoundingClientRect().width || 600;
   const clip = k => { ln.style.clipPath = `inset(-4px ${(100 - 100 * k).toFixed(2)}% -4px 0)`; };   // 平针本身是虚线：用裁切从左往右"缝出来"
@@ -510,7 +523,8 @@ function playSettle(b, my) {
   b.animate([{opacity: 0, transform: 'translateY(6px)', easing: ec.out}, {opacity: 1, transform: 'none'}], {duration: d.cloth, easing: 'linear'});
   const lace = b.querySelector('.rc-lace');
   if (lace) lace.animate([{clipPath: 'inset(0 100% 0 0)'}, {clipPath: 'inset(0 100% 0 0)', offset: d.fold / (d.fold + d.cloth), easing: ec.sew}, {clipPath: 'inset(0 0 0 0)'}], {duration: d.fold + d.cloth, easing: 'linear'});
-  b.querySelectorAll('b.n').forEach(n => { const to = num(n.dataset.v != null ? n.dataset.v : my); if (to != null) rollSigned(n, to, d.cloth); });
+  // 数字和布片同时开始滚（不在"−0"上停 --d-cloth，gate U5 N5）
+  b.querySelectorAll('b.n').forEach(n => { const to = num(n.dataset.v != null ? n.dataset.v : my); if (to != null) rollSigned(n, to, 0); });
 }
 function rollSigned(el, to, delay) {
   const sg = to > 0 ? '+' : to < 0 ? '−' : '', f = k => sg + fmt(Math.abs(to) * k);       // 滚动中保留终值的符号（不在 0 处丢掉 +/−）
@@ -523,7 +537,7 @@ function previewSoon(id) {
   clearTimeout(S.pvT[id]);
   const c = mktCard(id), pv = c.querySelector('.pt-prev'), add = S.inputs[id];
   c.querySelector('.pt-merr').textContent = '';
-  if (!add) { pv.hidden = true; pv.replaceChildren(); return; }
+  if (!+add) { pv.hidden = true; pv.replaceChildren(); return; }          // 空着或 0：不预览（0 在提交时提示"至少压"）
   S.pvT[id] = setTimeout(async () => {
     const want = S.inputs[id];
     try {
@@ -541,15 +555,22 @@ function previewSoon(id) {
     }
   }, D().fold);   // 输入防抖 120ms = --d-fold（E.9；高频，不做动画）
 }
+// 输入框里的数额：全角数字按半角算；空 = ''；不是整数（小数、负号、e、其他字符）= null
+function amtOf(v) { const s = String(v || '').replace(/[０-９]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0)).replace(/[\s,，]/g, ''); return /^\d*$/.test(s) ? s.replace(/^0+(?=\d)/, '') : null; }
 function mktMine(id) { const b = S.view && S.view.bets; const m = b && (b.markets || []).find(x => x.id === id); return m ? m.mine : 0; }
 function errText(e) {
   const code = (e && (e.code || e.message)) || 'error', x = (e && e.extra) || {}, b = (S.view && S.view.bets) || {};
-  const k = ERR[code];
-  return k ? t(k, {need: fmt(x.need), room: fmt(x.loan_room != null ? x.loan_room : b.loan_room), min: fmt(b.min_stake), max: fmt(b.max_stake)}) : t('pt_err_try');
+  const k = ERR[code], room = num(x.loan_room != null ? x.loan_room : b.loan_room);
+  let s = k ? t(k, {need: fmt(x.need), room: fmt(room), min: fmt(b.min_stake), max: fmt(b.max_stake)}) : t('pt_err_try');
+  // 差额超过能借的（或有欠款不能借）：补一句最多能借多少（gate U5 N4；差额在额度内时走借款确认框，不到这里）
+  if (code === 'insufficient' && room != null && num(x.need) > room) s += ' ' + (room > 0 ? t('pt_err_room', {room: fmt(room)}) : (num(S.debt) > 0 ? t('pt_loan_blocked') : ''));
+  return s.trim();
 }
 async function place(id, borrow = false) {
   const c = mktCard(id), inp = c.querySelector('input'), btn = c.querySelector('.pt-form button'), err = c.querySelector('.pt-merr');
   const add = +(S.inputs[id] || 0);
+  // 空着提交 = 只把焦点放回输入框；非整数 / 0 要说清楚为什么没提交（gate U5 N3）
+  if (S.bad[id] || (S.inputs[id] && !add)) { err.textContent = S.bad[id] ? t('pt_int_only') : errText({code: 'bad_amount'}); inp.focus(); return; }
   if (!add) { inp.focus(); return; }
   if (S.busyM) return;
   clearTimeout(S.pvT[id]);
@@ -751,7 +772,8 @@ function keys(v) {
 }
 function renderKnot(v) {
   if (!els.knot) return;
-  if (S.seen.size === 0 && !S.knotInit) { S.knotInit = true; (v ? keys(v) : []).filter(k => k.startsWith('on:')).forEach(k => S.seen.add(k)); }   // 启动时已在线的队友不算"新"
+  // 启动时已在线的队友不算"新"：要等第一份 party_view 到了才记（gate U5 B2：第一次 render 时 v 还是 null，不能先把 knotInit 置真）
+  if (v && !S.knotInit) { S.knotInit = true; keys(v).filter(k => k.startsWith('on:')).forEach(k => S.seen.add(k)); }
   const on = !visible() && keys(v).some(k => !S.seen.has(k));
   if (on === !els.knot.hidden) return;
   els.knot.hidden = !on;
@@ -852,9 +874,12 @@ function fillFriend(bd, p) {
 }
 function fillLedger(bd, co) {
   const out = [], ln = co.loan || {};
-  const top = h('div', 'pt-ltop'); const big = W.COIN ? COIN.el(28) : h('span'); top.append(big, h('b', 'n', fmt(co.balance)), h('span', 'sb', t('coin_balance'))); out.push(top);
+  const top = h('div', 'pt-ltop'); top.tabIndex = -1; const big = W.COIN ? COIN.el(28) : h('span'); top.append(big, h('b', 'n', fmt(co.balance)), h('span', 'sb', t('coin_balance'))); out.push(top);
   const loan = h('section', 'pt-psec'); loan.append(h('h4', null, t('pt_loan_title')));
-  loan.append(kv(t('pt_loan_limit'), fmt(ln.limit)));
+  // 借款额度是上限；"现在可借"按后端 _room 的规则扣掉现有欠款（ONE_LOAN：有欠款 = 0）和本局已借（gate U5 N1 / PM 终审）
+  const pend = ln.pending && num(ln.pending.amount) > 0 ? num(ln.pending.amount) : 0, avail = num(ln.debt) > 0 ? 0 : Math.max(0, (num(ln.limit) || 0) - pend);
+  loan.append(kv(t('pt_loan_limit'), fmt(ln.limit)), kv(t('pt_loan_avail'), fmt(avail)));
+  if (num(ln.debt) > 0) loan.append(h('p', 'pt-sub', t('pt_loan_blocked')));
   if (num(ln.debt) > 0) {
     const dv = h('span', 'pt-debtv'); dv.append(pinTag(), h('b', null, fmt(ln.debt)));
     loan.append(kv(t('loan_debt_label'), dv), h('p', 'pt-sub', t('pt_loan_parts', {p: fmt(ln.principal), i: fmt(ln.interest), m: fmt(Math.max(0, (ln.interest_cap || 0) - (ln.interest_total || 0)))})),
@@ -863,16 +888,18 @@ function fillLedger(bd, co) {
     const lab = h('label', null, t('pt_repay_amt')), inp = h('input', 'field'); inp.id = 'pt-repay-in'; lab.htmlFor = inp.id; inp.inputMode = 'numeric'; inp.placeholder = fmt(Math.min(ln.debt, co.balance));
     const b1 = h('button', 'btn', t('loan_repay_btn')), b2 = h('button', 'btn fill', t('pt_repay_all')); b1.type = 'submit'; b2.type = 'button';
     const msg = h('p', 'pt-merr'); msg.setAttribute('role', 'alert');
-    inp.oninput = () => { inp.value = inp.value.replace(/[^\d]/g, '').slice(0, 6); };
+    inp.maxLength = 7;
+    inp.oninput = () => { const bad = amtOf(inp.value) == null; inp.setAttribute('aria-invalid', String(bad)); msg.textContent = bad ? t('pt_int_only') : ''; };
     const go = async amt => {
       b1.disabled = b2.disabled = true; msg.textContent = '';
       try { const r = await api('loan_repay', amt == null ? {} : {amount: amt}); const paid = (num(ln.debt) || 0) - (num(r.loan && r.loan.debt) || 0);
         if (els.cap && num(r.balance) != null && r.balance < els.cap._bal) { S.expect += els.cap._bal - r.balance; COIN.spend(els.cap, els.cap._bal - r.balance); }
         S.debt = num(r.loan && r.loan.debt) || 0; renderDebt(); if (W.toast) toast(t('pt_repaid', {x: fmt(paid)}));
-        const co2 = await api('coins'); S.coins = co2; renderEarn(); fillLedger(bd, co2); bd.querySelector('.pt-ltop').focus?.();
+        const co2 = await api('coins'); S.coins = co2; renderEarn(); fillLedger(bd, co2); bd.querySelector('.pt-ltop').focus({preventScroll: true});   // 还款表单可能随欠款清零消失：焦点落到余额上（可聚焦，gate U5 N9）
       } catch (e) { msg.textContent = errText(e); b1.disabled = b2.disabled = false; }
     };
-    f.onsubmit = e => { e.preventDefault(); if (inp.value) go(+inp.value); else inp.focus(); };
+    f.onsubmit = e => { e.preventDefault(); const a = amtOf(inp.value);
+      if (a == null || (a && !+a)) { msg.textContent = a == null ? t('pt_int_only') : t('pt_repay_min'); inp.focus(); } else if (a) go(+a); else inp.focus(); };
     b2.onclick = () => go(null);
     b2.disabled = !(num(co.balance) > 0); b1.disabled = !(num(co.balance) > 0);
     const row = h('div', 'pt-repayrow'); row.append(inp, b1, b2);
@@ -1077,8 +1104,10 @@ css.textContent = `
 .pt-prev.bad{outline-color:color-mix(in srgb,var(--danger) 55%,transparent);color:color-mix(in srgb,var(--danger) 86%,var(--text))}
 .pt-merr{font-size:12px;color:color-mix(in srgb,var(--danger) 86%,var(--text))}
 .pt-merr:empty{display:none}
-.pt-lockseam{position:absolute;left:0;right:0;top:0;width:100%;height:8px;overflow:visible;pointer-events:none}
-.pt-form.gone{visibility:hidden}
+/* 封口线的位置只是排版，不是动效：不许被 lite 的全局 transition-duration 过渡（gate U5 B4，lite 只留 opacity） */
+.pt-lockseam{position:absolute;left:0;right:0;top:0;width:100%;height:8px;overflow:visible;pointer-events:none;transition:none}
+.pt-form.gone,.pt-form.gone *{visibility:hidden}
+.pt-form:is(.gone,.ghost),.pt-form:is(.gone,.ghost) *{transition:none}   /* 锁定时输入框只走 WAAPI 的 opacity 淡出：不许 lite 的全局 150ms 把 visibility 也过渡一遍 */
 .pt-lockseam .ln{stroke:var(--silver);stroke-width:1.6;stroke-linecap:round;stroke-dasharray:6 4}   /* 封口平针（--silver，SKILL §2.1） */
 .pt-lockseam .kn{fill:var(--silver);transform-box:fill-box;transform-origin:center}
 .pt-rules{margin-top:12px;font-size:12px;line-height:1.7;color:var(--muted)}
@@ -1093,7 +1122,7 @@ css.textContent = `
 .pt-bnl li{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}
 .pt-bnl .mk{color:var(--muted);min-width:64px}
 .pt-bnl .pt-bp b{font-variant-numeric:tabular-nums}
-.pt-bnl small{font-size:11px;color:var(--muted);margin-left:2px}
+.pt-bnl small{font-size:11px;color:var(--muted);margin-left:2px;white-space:nowrap}
 /* 币榜 */
 .pt-more{width:28px;height:24px;display:grid;place-items:center;border-radius:var(--r-sm);color:var(--muted)}
 .pt-more svg{width:16px;height:4px;fill:currentColor}
@@ -1139,10 +1168,11 @@ css.textContent = `
 .pt-pin .pin{fill:none;stroke:var(--silver);stroke-width:1.1;stroke-linecap:round}
 .pt-pin .head{fill:var(--silver-lo);stroke:var(--silver);stroke-width:.6}
 /* 好友 */
-.pt-frl{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column}
+.pt-frl{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;max-height:340px;overflow-y:auto;overscroll-behavior:contain}   /* 约 5 行；好友多时在卡内滚，今日赚币不被压到很远 */
 .pt-frl li+li{border-top:1px solid var(--line)}
 .pt-fr{display:grid;grid-template-columns:40px minmax(0,1fr) auto;grid-template-rows:auto auto;column-gap:12px;row-gap:4px;align-items:center;width:100%;padding:8px 4px;text-align:left;border-radius:var(--r-sm)}
 .pt-fr:hover{background:var(--surface-2)}
+.pt-frl .pt-fr:focus-visible{outline-offset:-2px}   /* 列表会在卡内滚动：焦点环画在里面，不被裁掉 */
 .pt-fr .pt-av{grid-row:1/3}
 .pt-fr .tx{display:flex;flex-direction:column;min-width:0}
 .pt-fr .nm{display:flex;align-items:center;gap:6px;min-width:0}
@@ -1198,6 +1228,9 @@ css.textContent = `
 .pt-dlg .hd b{letter-spacing:.04em}
 .pt-dlgp{font-size:14px;line-height:1.7;color:var(--text);padding:12px 0}
 .pt-dlg .btn{--c:var(--gwen)}
+/* 禁用的实心按钮退成粉笔描边（"全部还清"余额 0 时不再像能点，gate U5 N2）；忙着提交时（aria-busy）不变 */
+.pt-dw .btn.fill:disabled:not([aria-busy]){background:transparent;color:var(--muted);font-weight:400;border:1px dashed color-mix(in srgb,var(--chalk) 70%,transparent);filter:none;opacity:1}
+.pt-ltop:focus{outline:none}
 /* 顶栏币胶囊 */
 .pt-capbtn{flex:none;display:inline-flex;align-items:center;gap:6px;padding:0;border-radius:var(--r-sm);background:none}
 .pt-capbtn:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
