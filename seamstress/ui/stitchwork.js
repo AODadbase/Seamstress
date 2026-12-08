@@ -377,6 +377,7 @@ function build() {
   els.grid.addEventListener('focusin', e => { const c = e.target.closest('.sw-card[data-i]'); if (c) S.focus = +c.dataset.i; });
   addEventListener('resize', () => { if (S.open && S.mode === 'grid') { layout(); vrender(); } });
   document.addEventListener('keydown', onKey, true);
+  document.addEventListener('focusin', onFocusIn, true);
   document.addEventListener('i18n:applied', () => { if (S.open) { labels(); renderHead(); if (S.mode === 'grid') { cells.forEach(c => (c._key = '')); vrender(); } } });
   (document.getElementById('screens') || document.body).append(root);
 }
@@ -843,7 +844,7 @@ async function loadHof() {
 }
 
 // ---------------------------------------------------------------- 详情抽屉
-let detailFor = null, detOpen = false;               // detOpen = 逻辑上打开（退出动画期间 .on 还在）
+let detailFor = null, detOpen = false, detTrigger = null;   // detOpen = 逻辑上打开（退出动画期间 .on 还在）；detTrigger = 打开详情前的焦点（Esc 关闭后还给它）
 function openDrawer() {
   const d = els.det, on = d.classList.contains('on') && detOpen;
   detOpen = true;
@@ -876,7 +877,9 @@ function closeDetail() {
   const lv = lvl();
   if (lv === 'off') fin();
   else d.animate([{opacity: 1}, {opacity: 0}], {duration: lv === 'lite' ? D('lite') : D('base'), easing: EC('exit'), fill: 'forwards'}).finished.then(fin, fin);
-  if (lastCardFocus && lastCardFocus.isConnected) lastCardFocus.focus({preventScroll: true});
+  const back = [detTrigger, lastCardFocus].find(x => x && x.isConnected && root.contains(x) && !els.det.contains(x));
+  detTrigger = null;
+  if (back) back.focus({preventScroll: true});
   else if (S.mode === 'grid') focusCell(S.focus);
   writeHash();
 }
@@ -892,6 +895,7 @@ function dTop(o, state) {
   return {top, badge: b};
 }
 async function openAchDetail(o) {
+  if (!detOpen) detTrigger = document.activeElement;
   detailFor = o.id; const my = o.id;
   els.dbd.textContent = '';
   const {top} = dTop(o, itemState(o));
@@ -976,6 +980,7 @@ function slimBoard(g) {
   return b;
 }
 function openTitleDetail(o) {
+  if (!detOpen) detTrigger = document.activeElement;
   detailFor = o.id; const my = o.id;
   els.dbd.textContent = '';
   const {top, badge} = dTop(o, o.got ? 'unlocked' : 'locked');
@@ -1076,8 +1081,33 @@ function close(opts = {}) {
   if (!opts.instant && opener && opener.isConnected) opener.focus({preventScroll: true});
   document.dispatchEvent(new CustomEvent('sw:change', {detail: {open: false}}));
 }
+// 焦点陷阱（gate U4 阻塞 3 / PM 终审 §4）：整页与详情抽屉都是 aria-modal；Tab / Shift+Tab 只在最上层里循环，
+// 焦点被点到 / 程序移到最上层之外（底栏、整页下面的歌单）时拉回来。最上层 = "那一局" > 详情抽屉 > 整页。
+const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),summary,[tabindex]:not([tabindex="-1"])';
+function topLayer() { return els.game.classList.contains('on') ? els.game : detOpen ? els.det : root; }
+function tabbables(layer) {
+  return [...layer.querySelectorAll(FOCUSABLE)].filter(el => el.getClientRects().length && !el.closest('[inert],[hidden]')
+    && (layer !== root || (!els.det.contains(el) && !els.game.contains(el))));
+}
+function trapTab(e) {
+  const layer = topLayer(), list = tabbables(layer);
+  if (!list.length) { e.preventDefault(); return; }
+  const i = list.indexOf(document.activeElement), last = list.length - 1;
+  if (i < 0 || (e.shiftKey && i === 0) || (!e.shiftKey && i === last)) {
+    e.preventDefault();
+    (e.shiftKey ? list[last] : list[0]).focus();
+  }
+}
+function onFocusIn(e) {
+  if (!S.open || document.querySelector('.modal.on')) return;
+  const layer = topLayer();
+  if (layer.contains(e.target)) return;
+  const list = tabbables(layer);
+  if (list.length) list[0].focus({preventScroll: true});
+}
 function onKey(e) {
   if (!S.open || document.querySelector('.modal.on')) return;
+  if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) return trapTab(e);
   if (e.key === 'Escape') {                                          // Esc 只关最上层（T24）
     e.preventDefault(); e.stopImmediatePropagation();
     if (closeGame()) return;

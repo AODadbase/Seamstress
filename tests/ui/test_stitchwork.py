@@ -234,6 +234,33 @@ def test_batch_reveal_one_full_five_rings_rest_static(page, hof):
 
 
 # ------------------------------------------------------------------ nav.js 衔接（gate U3 → U4 条件 10）
+def test_focus_trap_page_and_drawer(page):
+    """gate U4 阻塞 3 / PM 终审 §4：整页和详情抽屉都困住焦点（Tab / Shift+Tab 循环，外面的焦点拉回），Esc 把焦点还给触发处。"""
+    pg = page(w=1440, h=900)
+    opener = "() => { const b = [...document.querySelectorAll('button')].find(x => !x.closest('#sw') && x.getClientRects().length); b.id = 'u4-opener'; b.focus(); return !!b; }"
+    assert pg.js(opener)
+    open_sw(pg)
+    inside = "sel => { const a = document.activeElement; return !!(a && a.closest(sel)); }"
+    pg.js("() => document.querySelector('.sw-card[data-i=\"0\"]').focus()")
+    pg.p.keyboard.press("Enter")
+    pg.p.wait_for_selector(".sw-detail.on")
+    pg.p.wait_for_timeout(100)
+    for key in ["Tab"] * 12 + ["Shift+Tab"] * 12:                            # 复审复现：Tab 两次就到了底栏
+        pg.p.keyboard.press(key)
+        assert pg.js(inside, ".sw-detail"), (key, pg.js("() => document.activeElement.outerHTML.slice(0, 80)"))
+    pg.js("() => document.getElementById('u4-opener').focus()")             # 程序 / 鼠标把焦点挪出去 → 拉回最上层
+    assert pg.js(inside, ".sw-detail")
+    pg.p.keyboard.press("Escape")
+    pg.p.wait_for_function("() => !document.querySelector('.sw-detail.on')")
+    assert pg.js("() => document.activeElement.matches('.sw-card[data-i=\"0\"]')")   # Esc → 焦点回到打开它的卡
+    for key in ["Tab"] * 15 + ["Shift+Tab"] * 15:
+        pg.p.keyboard.press(key)
+        assert pg.js(inside, "#sw") and not pg.js(inside, ".sw-detail"), key
+    pg.p.keyboard.press("Escape")
+    pg.p.wait_for_function("() => !SW.isOpen()")
+    assert pg.js("() => document.activeElement.id") == "u4-opener"         # 整页关闭 → 焦点回到打开页面前的位置
+
+
 def test_nav_handoff(page):
     pg = page()
     assert pg.js("() => !document.querySelector('#hof') && typeof openHof === 'undefined'")   # 旧模态框已删
