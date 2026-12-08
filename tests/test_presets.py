@@ -173,18 +173,23 @@ def test_undo_restores_to_before_apply(env):
     mid = PR.snapshot(env.cfg, env.lib())
     tok = ok(env.call("preset_apply", {"id": "p1"}))["undo"]
     assert PR.snapshot(env.cfg, env.lib()) != mid
-    env.clk.t += 299
+    env.clk.t += 4.9
     assert ok(env.call("preset_undo", {"undo": tok})) == {}
     assert PR.snapshot(env.cfg, env.lib()) == mid
     err(env.call("preset_undo", {"undo": tok}), "unknown")        # 用过即作废
 
 
-def test_undo_expires_after_5_minutes(env):
+def test_undo_expires_after_5_seconds(env):
+    """发布阻塞 B1：后端撤销窗口和界面一致是 5 秒（+0.5 秒在途余量），布条消失后迟到的 preset_undo 一律拒绝。"""
+    assert PR.UNDO_SECS == 5 and PR.UNDO_GRACE <= 0.5
     ok(env.call("preset_save", {"name": "A"}))
     tok = ok(env.call("preset_apply", {"id": "p1"}))["undo"]
-    env.clk.t += 301
+    env.clk.t += 5.6
     err(env.call("preset_undo", {"undo": tok}), "unknown")
     err(env.call("preset_undo", {}), "unknown")
+    tok = ok(env.call("preset_apply", {"id": "p1"}))["undo"]
+    env.clk.t += 120                                                # 以前 5 分钟内都能悄悄撤销
+    err(env.call("preset_undo", {"undo": tok}), "unknown")
 
 
 def test_single_undo_slot_newer_overwrites_older(env):
@@ -228,12 +233,38 @@ def test_reset_and_apply_share_one_undo_slot(env):
     t_apply = ok(envelope(a.api, "preset_apply", {"id": "p1"}))["undo"]
     t_reset = ok(envelope(a.api, "reset", {}))["undo"]
     err(envelope(a.api, "preset_undo", {"undo": t_apply}), "unknown")       # reset 覆盖了 apply 的撤销位
-    env.clk.t += 301
+    env.clk.t += 6
     err(envelope(a.api, "preset_undo", {"undo": t_reset}), "unknown")       # 过期
     t_reset2 = ok(envelope(a.api, "reset", {}))["undo"]
     t_apply2 = ok(envelope(a.api, "preset_apply", {"id": "p1"}))["undo"]
     err(envelope(a.api, "preset_undo", {"undo": t_reset2}), "unknown")      # apply 覆盖了 reset 的撤销位
     ok(envelope(a.api, "preset_undo", {"undo": t_apply2}))
+
+
+def test_two_resets_inside_the_window_undo_to_the_original(env):
+    """发布备注 2：5 秒内连做两次恢复出厂，撤销回到第一次之前的原配置（保留第一份快照），旧 token 作废。"""
+    a = _app(env)
+    lib = a.lib
+    lib.add_song("9001", "Another", "X", 100)
+    lib.set_scene("lobby", "song", "9001")
+    before = dict(lib.scenes)
+    t1 = ok(envelope(a.api, "reset", {}))["undo"]
+    env.clk.t += 3
+    t2 = ok(envelope(a.api, "reset", {}))["undo"]
+    err(envelope(a.api, "preset_undo", {"undo": t1}), "unknown")
+    env.clk.t += 4                                                  # 离第一次已 7 秒，离第二次 4 秒：第二个布条还在
+    ok(envelope(a.api, "preset_undo", {"undo": t2}))
+    assert a.lib.scenes == before
+    # 窗口过了再恢复：重新拍快照（不会拿过期的旧快照）
+    t3 = ok(envelope(a.api, "reset", {}))["undo"]
+    env.clk.t += 6
+    lib2 = a.lib
+    lib2.set_scene("lobby", "", "")
+    mid = dict(lib2.scenes)
+    t4 = ok(envelope(a.api, "reset", {}))["undo"]
+    err(envelope(a.api, "preset_undo", {"undo": t3}), "unknown")
+    ok(envelope(a.api, "preset_undo", {"undo": t4}))
+    assert a.lib.scenes == mid
 
 
 # ---------------------------------------------------------------- 上限 / 名字 / 错误码 / 覆盖

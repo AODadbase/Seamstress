@@ -32,7 +32,8 @@ log = logging.getLogger(__name__)
 V = 1
 MAX = 5
 NAME_MAX = 20
-UNDO_SECS = 300
+UNDO_SECS = 5            # 发布阻塞 B1：和界面"5 秒内可撤销"一致（以前 300 秒，布条消失后还能悄悄撤销）
+UNDO_GRACE = 0.5         # 只补请求在路上的时间（前端按钮从收到响应起活 5 秒）；过了 5.5 秒一律拒绝
 DEFAULT_NAME = "我的预设"
 
 GENERAL = ("fade_out_ms", "fade_in_ms", "music_volume", "music_fade", "min_play_seconds", "event_max_delay",
@@ -220,9 +221,16 @@ class Presets:
         rows = diff(p, cfg, lib)
         return {"changes": rows, "count": len(rows)}
 
+    def _live(self, u) -> bool:
+        return bool(u) and self.clock() - float(u.get("t") or 0) <= UNDO_SECS + UNDO_GRACE
+
     def _remember(self, snap: dict) -> str:
-        """写入唯一的撤销位（覆盖前一次）。"""
+        """写入唯一的撤销位（旧 token 作废）。上一次的撤销窗口还没过时（如 5 秒内连按两次恢复出厂），
+        保留那份更早的快照（只补上它没拍到的区域）：撤销回到连串操作之前，而不是第一次操作之后（发布备注 2）。"""
         t = self.clock()
+        old = self.data.get("undo")
+        if self._live(old):
+            snap = {**snap, **copy.deepcopy(old.get("snapshot") or {})}
         token = f"u_{int(t)}_{secrets.token_hex(3)}"
         self.data["undo"] = {"token": token, "t": t, "snapshot": snap}
         self._save()
@@ -256,10 +264,10 @@ class Presets:
             return self._remember(snapshot(cfg, lib, areas=("moments", "scenes")))
 
     def undo(self, cfg, lib_for, token) -> dict:
-        """5 分钟内、且是最近一次的 token 才有效；用过即作废。lib_for(player) → 那个播放器的歌曲库。"""
+        """5 秒内（UNDO_SECS + 在途余量）、且是最近一次的 token 才有效；用过即作废。lib_for(player) → 那个播放器的歌曲库。"""
         with self.lock:
             u = self.data.get("undo") or {}
-            if not token or u.get("token") != str(token) or self.clock() - float(u.get("t") or 0) > UNDO_SECS:
+            if not token or u.get("token") != str(token) or not self._live(u):
                 raise PresetError("unknown")
             snap = copy.deepcopy(u.get("snapshot") or {})
             self.data["undo"] = None

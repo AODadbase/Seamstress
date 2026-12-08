@@ -129,16 +129,58 @@ def test_factory_reset_undo_expired_is_not_an_error(env):
 
 
 def test_undo_cloth_stays_five_seconds_with_a_shrinking_thread(env):
+    """撤销布片从按钮出现起一共 5 秒（缝上去的时间也算在内，和后端 5 秒窗口对齐，发布阻塞 B1）；线长 = 剩余时间。"""
     P = page(env)
     open_sec(P, "adv")
     P.p.click("#dz-reset"); ask(P)
     P.p.click(".modal.ask .ft .btn:last-child")
+    P.p.wait_for_selector("#toast .toast-act")
+    t0 = P.js("() => performance.now()")
     P.p.wait_for_selector("#toast .ttl")                            # 布片缝上（--d-cloth）+ 四周缝线（--d-seam）之后才出现
-    sx = "() => new DOMMatrix(getComputedStyle(document.querySelector('#toast .ttl')).transform).a"
-    a = P.js(sx); P.p.wait_for_timeout(2500); b = P.js(sx)
-    assert 0.9 < a <= 1 and 0.35 < b < 0.65, (a, b)                 # 剩余时间 = 线长（--d-toast-act 5s，线性）
-    P.p.wait_for_timeout(2200)
-    assert P.js("() => !!document.querySelector('#toast .toast-act') && document.querySelector('#toast').getBoundingClientRect().height > 0")
+    sx = "() => [new DOMMatrix(getComputedStyle(document.querySelector('#toast .ttl')).transform).a, performance.now()]"
+    a, ta = P.js(sx); P.p.wait_for_timeout(1500); b, tb = P.js(sx)
+    for k, tt in ((a, ta), (b, tb)):                                 # 线长 ≈ 剩余 / 5 秒
+        assert abs(k - (1 - (tt - t0) / 5000)) < 0.1, (k, tt - t0)
+    assert 0.6 < a < 0.95 and b < a
+    P.p.wait_for_function("() => !document.querySelector('#toast .toast-act')", timeout=4500)
+    assert 4700 < P.js("() => performance.now()") - t0 < 5600
+    P.close()
+
+
+@pytest.mark.parametrize("motion", ["full", "lite", "off"])
+def test_expired_undo_button_is_gone_not_just_invisible(env, motion):
+    """发布阻塞 B1：布条过期后"撤销"按钮从 DOM 拆掉——原位置点不到、Tab 到不了、点下去也不会发 preset_undo。"""
+    P = page(env, w=960, h=680, lang="en", motion=motion)
+    open_sec(P, "adv")
+    P.p.click("#dz-reset"); ask(P)
+    P.p.click(".modal.ask .ft .btn:last-child")
+    P.p.wait_for_selector("#toast .toast-act")
+    P.p.keyboard.press("Escape")
+    P.p.wait_for_timeout(600)
+    r = P.js("() => { const r = document.querySelector('#toast .toast-act').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }")
+    P.p.wait_for_timeout(5600)
+    st = P.js("""([x, y]) => { const e = document.elementFromPoint(x, y);
+        return {btn: document.querySelectorAll('.toast-act').length, hit: !!(e && e.closest('.toast-act'))}; }""", r)
+    assert st == {"btn": 0, "hit": False}, st
+    P.js("() => document.activeElement && document.activeElement.blur()")
+    for _ in range(40):
+        P.p.keyboard.press("Tab")
+        assert not P.js("() => !!document.activeElement.closest('#toast')")
+    P.p.mouse.click(*r)
+    P.p.wait_for_timeout(400)
+    assert "preset_undo" not in names(P)
+    P.close()
+
+
+def test_undo_button_is_removed_once_clicked(env):
+    P = page(env, motion="off")
+    open_sec(P, "adv")
+    P.p.click("#dz-reset"); ask(P)
+    P.p.click(".modal.ask .ft .btn:last-child")
+    P.p.wait_for_selector("#toast .toast-act")
+    P.js("() => { const b = document.querySelector('#toast .toast-act'); b.click(); b.click(); }")
+    P.p.wait_for_function("() => document.querySelector('#toast').innerText.includes('已撤销')")
+    assert names(P).count("preset_undo") == 1
     P.close()
 
 

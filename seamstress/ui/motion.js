@@ -463,7 +463,8 @@ async function clothToast(msg, err, act) {
   const sh = document.createElement('span'); sh.className = 'sh';
   const tx = document.createElement('span'); tx.textContent = msg;
   t.append(sh, ic, tx);
-  if (act && window.toastActBtn) t.append(toastActBtn(act, t));
+  const ab = act && window.toastActBtn ? toastActBtn(act, t, D.toastAct) : null;   // 按钮到点自己拆掉（index.html，发布阻塞 B1）
+  if (ab) t.append(ab);
   const B = 'translateX(-50%)';
   t.animate([
     {transform: `${B} translateY(-40px) rotate(-3deg)`, opacity: 0, easing: EC.inOut},
@@ -476,11 +477,14 @@ async function clothToast(msg, err, act) {
   const o = sv('svg', {class: 'mo-ov', viewBox: `0 0 ${W} ${H}`, style: `left:0;top:0;width:${W}px;height:${H}px`}, t);
   const h = sew(o, rr(4, 4, W - 8, H - 8, 7), {dur: D.seam, color: col, dash: 6, gap: 4, ns: .65, w: 1.3});
   await h.done;
-  if (act && act.countdown) {                          // 撤销布片（U8）：底边一根 --gwen 线随剩余时间收短，到 0 时布片拆下（进度，不是装饰）
+  // 带动作按钮：从按钮创建起共 --d-toast-act（缝上去的时间也算在内），和后端 5 秒撤销窗口对齐（B1）
+  const left = ab ? Math.max(0, ab._end - performance.now()) : 0;
+  if (act && act.countdown && left > 0) {             // 撤销布片（U8）：底边一根 --gwen 线随剩余时间收短，到 0 时布片拆下（进度，不是装饰）
     const ln = document.createElement('i'); ln.className = 'ttl'; t.append(ln);
-    ln.animate([{transform: 'scaleX(1)'}, {transform: 'scaleX(0)'}], {duration: D.toastAct, easing: 'linear', fill: 'forwards'});
+    const k0 = Math.min(1, left / D.toastAct);
+    ln.animate([{transform: `scaleX(${k0})`}, {transform: 'scaleX(0)'}], {duration: left, easing: 'linear', fill: 'forwards'});
   }
-  await wait(act ? D.toastAct : D.toast); if (my !== toastGen) return;      // 停 --d-toast（带动作按钮：--d-toast-act）
+  await wait(ab ? left : act ? D.toastAct : D.toast); if (my !== toastGen) return;      // 停 --d-toast（带动作按钮：到按钮拆下为止）
   unpick(h, D.base);
   await wait(D.fold); if (my !== toastGen) return;
   t.animate([{transform: B, opacity: 1}, {transform: `${B} translateY(-12px) rotate(1.5deg)`, opacity: 0}], {duration: D.base, easing: EC.exit, fill: 'forwards'});   // 出 --d-base

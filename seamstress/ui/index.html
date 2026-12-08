@@ -1122,11 +1122,21 @@ function stopMusic(ev) {
 }
 
 // act = {label, run}：带一个动作按钮的 toast（如"查看 →"），停留 --d-toast-act
-function toastActBtn(act, t) { const b = el('button', 'toast-act', act.label); b.type = 'button'; b.onclick = () => { t.className = t.className.replace(/\bshow\b/, ''); act.run(); }; return b; }
+// 发布阻塞 B1：按钮的寿命从创建起算 ms（默认 --d-toast-act），到点就从 DOM 拆掉——布条淡出后不能留一个看不见、却能点 / 能 Tab 到的按钮。
+// 点过一次也立即拆掉（不会连点两次）。b._end = 到期的 performance.now()，布片的倒计时线按它算剩余时间。
+function toastActMs() { return window.MO && MO.D && MO.D.toastAct > 0 ? MO.D.toastAct : 5000; }
+function toastActBtn(act, t, ms = toastActMs()) {
+  const b = el('button', 'toast-act', act.label); b.type = 'button'; b._end = performance.now() + ms;
+  const drop = () => { clearTimeout(b._h); b.disabled = true; b.remove(); };
+  b.onclick = () => { if (b.disabled) return; drop(); t.className = t.className.replace(/\bshow\b/, ''); act.run(); };
+  b._h = setTimeout(drop, ms);
+  return b;
+}
 function toast(msg, err, act) {
   const t = $('#toast'); t.textContent = msg; t.className = 'toast show' + (err ? ' err' : '');
-  if (act) t.append(' ', toastActBtn(act, t));
-  clearTimeout(t._h); t._h = setTimeout(() => t.className = 'toast', act && window.MO ? MO.D.toastAct : 2200);
+  const ms = act ? toastActMs() : 2200;
+  if (act) t.append(' ', toastActBtn(act, t, ms));
+  clearTimeout(t._h); t._h = setTimeout(() => { t.className = 'toast'; t.querySelectorAll('.toast-act').forEach(b => b.remove()); }, ms);
 }
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
