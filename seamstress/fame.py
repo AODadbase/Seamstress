@@ -139,9 +139,8 @@ def view(fame: dict, balance: int, debt: int, day: str, ctx: AchCtx, status: dic
         req = req_rows(tid, ctx, owned)
         unlocked = all(r["got"] for r in req)
         n_unlocked += unlocked
-        fz, fe = FC.flavor(tid)
         catalog.append({"id": tid, "zh": t["zh"], "en": t["en"], "rarity": t["rarity"], "price": t["price"],
-                        "flavor_zh": fz, "flavor_en": fe, "owned": tid in own, "unlocked": unlocked, "req": req})
+                        "owned": tid in own, "unlocked": unlocked, "req": req})
     return {"balance": int(balance), "day": day, "equipped": str(fame.get("equipped") or ""),
             "blocked": "debt" if debt > 0 else "",
             "counts": {"owned": len(own), "unlocked": n_unlocked, "total": len(FC.IDS)},

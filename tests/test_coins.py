@@ -309,7 +309,7 @@ def test_meta_view_and_fame_total(tmp_path):
     assert coins.FAME_TOTAL == 104
     c, _ = mk(tmp_path)
     c.welcome()
-    c.buy_title("hf_pin", 300, "别针", "Pin")
+    c.buy_title("hf_pin", 300, "斥候", "The Scout")
     with pytest.raises(coins.CoinError) as e:
         c.buy_title("hf_pin", 300)
     assert e.value.code == "owned"
@@ -321,7 +321,7 @@ def test_meta_view_and_fame_total(tmp_path):
     m["loan"]["loans"] = 99                                     # 只读：返回的是拷贝
     assert c.meta_view()["loan"]["loans"] == 0
     e = c.data["log"][-1]
-    assert e["kind"] == "fame_buy" and e["amount"] == -300 and "别针" in e["zh"] and "Pin" in e["en"]
+    assert e["kind"] == "fame_buy" and e["amount"] == -300 and "斥候" in e["zh"] and "The Scout" in e["en"]
 
 
 def test_coin_error_goes_through_api_envelope():

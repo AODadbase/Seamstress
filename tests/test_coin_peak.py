@@ -72,7 +72,7 @@ def test_spending_then_reearning_keeps_peak(tmp_path):
         c._income(600, "test", "t", "t")
         c._save()
     assert c.data["peak_earned"] == 600
-    c.buy_title("hf_pin", 300, "大头针", "The Pin")
+    c.buy_title("hf_pin", 300, "斥候", "The Scout")
     assert c.data["peak_earned"] == 600 and c.meta_view()["peak_earned"] == 600
 
 

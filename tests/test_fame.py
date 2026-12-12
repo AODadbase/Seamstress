@@ -219,7 +219,7 @@ def test_buy_errors_and_atomic_write(tmp_path):
     disk = json.load(open(tmp_path / "coins.json", encoding="utf-8"))
     assert "hf_pin" in disk["fame"]["owned"] and disk["fame"]["stats"]["bought"] == 1
     buy = [e for e in disk["log"] if e["kind"] == "fame_buy"]
-    assert len(buy) == 1 and buy[0]["amount"] == -300 and "大头针" in buy[0]["zh"] and "The Pin" in buy[0]["en"]
+    assert len(buy) == 1 and buy[0]["amount"] == -300 and "斥候" in buy[0]["zh"] and "The Scout" in buy[0]["en"]
     assert balance_log_ok(disk)
     assert "fame_buy_1" in hub.hof._me()["ach"]               # 购买是币事件 → META（fame_buy_1）
     # 余额不够：不能借
@@ -600,27 +600,20 @@ def test_round_level_void_both_parts(tmp_path):
 
 
 # ---------------------------------------------------------------- gate P5 的 P6 条件 1–4
-def test_flavor_wired_for_every_title(tmp_path):
-    from seamstress import fame_flavor
-    assert set(FC.FLAVOR) == set(FC.IDS) and FC.FLAVOR is fame_flavor.FLAVOR
-    for tid in FC.IDS:
-        zh, en = FC.flavor(tid)
-        assert isinstance(zh, str) and isinstance(en, str) and zh.strip() and en.strip(), tid
-        assert len(zh) <= 24 and len(en) <= 60, tid
-    # 与 Planner 定稿逐字一致（设计目录在时）
-    src = "/mnt/project-files/seamstress-design/v2-party/fame_flavor.json"
-    if os.path.exists(src):
-        with open(src, encoding="utf-8") as f:
-            want = json.load(f)
-        assert {k: (v["zh"], v["en"]) for k, v in want.items()} == FC.FLAVOR
+def test_titles_have_names_only(tmp_path):
+    """WS4：称号只有名字（中 / 英），一句话描述已整体删除；名字两种语言各自不重复。"""
+    assert not hasattr(FC, "FLAVOR") and not hasattr(FC, "flavor")
+    zh = [FC.get(t)["zh"] for t in FC.IDS]
+    en = [FC.get(t)["en"] for t in FC.IDS]
+    assert len(set(zh)) == len(set(en)) == 104
+    assert all(z.strip() and len(z) <= 6 for z in zh) and all(e.strip() and len(e) <= 22 for e in en)
     hub, _ = mk(tmp_path)
     cards = hub.fame_view()["catalog"]
-    assert len(cards) == 104 and all(c["flavor_zh"].strip() and c["flavor_en"].strip() for c in cards)
+    assert len(cards) == 104 and not any(k.startswith("flavor") for c in cards for k in c)
 
 
-def test_bookmaker_named_kaipanren():
-    assert FC.get("hf_bookmaker")["zh"] == "开盘人" and FC.get("hf_bookmaker")["en"] == "The Bookmaker"
-    assert "暂定" not in (FC.__doc__ or "") and "大庄家" not in (FC.__doc__ or "")
+def test_bookmaker_named_the_house():
+    assert FC.get("hf_bookmaker")["zh"] == "庄家" and FC.get("hf_bookmaker")["en"] == "The House"
 
 
 def test_duel_kp_uses_d3_rounding_and_cap():

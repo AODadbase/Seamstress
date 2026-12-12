@@ -544,27 +544,27 @@ def test_p7_fame_names_callout_and_duel_embed():
     es = pl["embeds"]
     head = es[0]["description"].split("\n")
     pn = _FC.get(PRISMS[0])["zh"]
-    assert head[0] == f"🎖️ 名人堂：me「金剪刀」 · sona✨「{pn}」"            # 标题下第一行，棱彩前加 ✨
+    assert head[0] == f"🎖️ 名人堂：me「行刑者」 · sona✨「{pn}」"            # 标题下第一行，棱彩前加 ✨
     team = es[1]["description"]
-    assert "### me「金剪刀」（我）" in team and f"### sona「{pn}」" in team and "### jinx\n" in team
+    assert "### me「行刑者」（我）" in team and f"### sona「{pn}」" in team and "### jinx\n" in team
     de = next(e for e in es if e.get("color") == 0xFFB3CF)
     dl = de["description"].split("\n")
-    assert dl[0] == "**⚔️ 名人堂单挑「顶针侠」**"
+    assert dl[0] == "**⚔️ 名人堂单挑「峡谷新兵」**"
     assert dl[1] == "jinx 胜 · 六维名次和 18 vs 27 · +95 🪙（手续费 −5）"
-    assert dl[2] == "-# 今日「顶针侠」归 jinx；garen 可换称号或押 200 🪙 重赛"
+    assert dl[2] == "-# 今日「峡谷新兵」归 jinx；garen 可换称号或押 200 🪙 重赛"
     titles = [e.get("title") for e in es]
     assert es.index(de) == titles.index("💰 SS币压注") - 1                   # 单挑在币段落前
     assert "-# 手续费回收 8 🪙" in _desc(pl)                                 # 压注 3 + 单挑 5
     en = postgame.discord_payload(rep, "en")
-    assert 'me "Golden Shears"' in _desc(en) and '⚔️ Hall of Fame duel "Thimble Knight"' in _desc(en)
+    assert 'me "Executioner"' in _desc(en) and '⚔️ Hall of Fame duel "Rift Recruit"' in _desc(en)
     # fame_announce 关：没有称号、点名、单挑
     off = _desc(postgame.discord_payload(rep, "zh", fame=False))
-    assert "名人堂" not in off and "「金剪刀」" not in off
+    assert "名人堂" not in off and "「行刑者」" not in off
     # 作废的单挑
     rep.early_surrender = True
     rep.duels = [{"title": "hf_thimble", "round": "1", "winner": "", "void": True, "scores": {}, "pairs": [],
                   "lines": [{"pid": jinx, "stake": 30, "delta": 0, "fee": 0}]}]
-    assert "⚔️ 名人堂单挑「顶针侠」作废（提前投降）· 押注已退还" in _desc(postgame.discord_payload(rep, "zh"))
+    assert "⚔️ 名人堂单挑「峡谷新兵」作废（提前投降）· 押注已退还" in _desc(postgame.discord_payload(rep, "zh"))
 
 
 def _worst(kind, lang):

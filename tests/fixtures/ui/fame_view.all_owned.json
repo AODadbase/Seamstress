@@ -13,36 +13,30 @@
   "catalog": [
    {
     "id": "hf_shears",
-    "zh": "金剪刀",
-    "en": "Golden Shears",
+    "zh": "行刑者",
+    "en": "Executioner",
     "rarity": "silver",
     "price": 300,
-    "flavor_zh": "裁缝铺里最亮的那把。",
-    "flavor_en": "The brightest pair in the shop.",
     "owned": true,
     "unlocked": true,
     "req": []
    },
    {
     "id": "hf_velvet",
-    "zh": "天鹅绒",
-    "en": "Velvet Touch",
+    "zh": "奥术之手",
+    "en": "Arcane Hand",
     "rarity": "silver",
     "price": 300,
-    "flavor_zh": "裁缝铺里最亮的那把。",
-    "flavor_en": "The brightest pair in the shop.",
     "owned": true,
     "unlocked": true,
     "req": []
    },
    {
     "id": "hf_first_stitch",
-    "zh": "第一针",
-    "en": "First-Stitch Blood",
+    "zh": "嗜血者",
+    "en": "Bloodletter",
     "rarity": "gold",
     "price": 800,
-    "flavor_zh": "裁缝铺里最亮的那把。",
-    "flavor_en": "The brightest pair in the shop.",
     "owned": true,
     "unlocked": true,
     "req": [
@@ -61,12 +55,10 @@
    },
    {
     "id": "hf_throne_week",
-    "zh": "王座一周",
-    "en": "A Week on the Throne",
+    "zh": "加冕者",
+    "en": "The Crowned",
     "rarity": "gold",
     "price": 800,
-    "flavor_zh": "裁缝铺里最亮的那把。",
-    "flavor_en": "The brightest pair in the shop.",
     "owned": true,
     "unlocked": true,
     "req": [
@@ -85,12 +77,10 @@
    },
    {
     "id": "hf_prism_crown",
-    "zh": "棱彩冠冕",
-    "en": "Prismatic Crown",
+    "zh": "虚空之冠",
+    "en": "Crown of the Void",
     "rarity": "prism",
     "price": 2400,
-    "flavor_zh": "裁缝铺里最亮的那把。",
-    "flavor_en": "The brightest pair in the shop.",
     "owned": true,
     "unlocked": true,
     "req": [

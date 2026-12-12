@@ -16,8 +16,8 @@ import test_party_page as T  # noqa: E402
 pw_api = pytest.importorskip("playwright.sync_api")
 
 RAW = re.compile(r"\b(db|rc|hof|fame|pt|debrief)_[a-z0-9_]+\b|undefined|NaN|\{[a-z]+\}")
-FAME = {"ok": True, "data": {"catalog": [{"id": "hf_shears", "zh": "金剪刀", "en": "Golden Shears", "rarity": "gold"},
-                                         {"id": "hf_velvet", "zh": "天鹅绒", "en": "Velvet", "rarity": "silver"}],
+FAME = {"ok": True, "data": {"catalog": [{"id": "hf_shears", "zh": "行刑者", "en": "Executioner", "rarity": "gold"},
+                                         {"id": "hf_velvet", "zh": "奥术之手", "en": "Arcane Hand", "rarity": "silver"}],
                              "counts": {"owned": 0, "unlocked": 0, "total": 104}}}
 SRC = os.path.join(E.ROOT, "seamstress", "ui", "debrief.js")
 

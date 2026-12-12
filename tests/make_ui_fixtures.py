@@ -810,18 +810,17 @@ def hall_of_fame(empty=False):
 
 def fame_catalog(owned=(), unlocked_all=False):
     rows = []
-    specs = [("hf_shears", "金剪刀", "Golden Shears", "silver", 300, True),
-             ("hf_velvet", "天鹅绒", "Velvet Touch", "silver", 300, True),
-             ("hf_first_stitch", "第一针", "First-Stitch Blood", "gold", 800, False),
-             ("hf_throne_week", "王座一周", "A Week on the Throne", "gold", 800, False),
-             ("hf_prism_crown", "棱彩冠冕", "Prismatic Crown", "prism", 2400, False)]
+    specs = [("hf_shears", "行刑者", "Executioner", "silver", 300, True),
+             ("hf_velvet", "奥术之手", "Arcane Hand", "silver", 300, True),
+             ("hf_first_stitch", "嗜血者", "Bloodletter", "gold", 800, False),
+             ("hf_throne_week", "加冕者", "The Crowned", "gold", 800, False),
+             ("hf_prism_crown", "虚空之冠", "Crown of the Void", "prism", 2400, False)]
     for id_, zh, en, rar, price, start in specs:
         req = [] if start else [{"kind": "family", "family": "kills", "tier": "gold", "id": "kills_1000", "zh": "千人斩",
                                  "en": "A Thousand Cuts", "got": unlocked_all, "have": 1000 if unlocked_all else 812, "need": 1000}]
         if id_ == "hf_prism_crown":
             req.append({"kind": "hidden", "zh": "？？？", "en": "???", "got": unlocked_all, "have": 1 if unlocked_all else 0, "need": 1})
-        rows.append({"id": id_, "zh": zh, "en": en, "rarity": rar, "price": price, "flavor_zh": "裁缝铺里最亮的那把。",
-                     "flavor_en": "The brightest pair in the shop.", "owned": id_ in owned,
+        rows.append({"id": id_, "zh": zh, "en": en, "rarity": rar, "price": price, "owned": id_ in owned,
                      "unlocked": start or unlocked_all, "req": req})
     return rows
 

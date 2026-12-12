@@ -24,7 +24,6 @@ const F = {view: null, by: {}, loading: null, err: '', seg: 'buy', dw: null, dlg
   pendingEquip: '', duelPrev: new Map(), timer: null, swIO: null, condOpen: new Set(), stayOwned: new Set(), under: false};
 const cat = id => F.by[id] || (typeof FAME_CAT !== 'undefined' && FAME_CAT && FAME_CAT[id]) || null;
 const nameOf = id => { const c = cat(id); return c ? (zh() ? c.zh : c.en) || c.en || c.zh : ''; };
-const flavorOf = c => (zh() ? c.flavor_zh : c.flavor_en) || c.flavor_en || c.flavor_zh || '';
 const memName = (v, pid) => { const m = ((v && v.members) || []).find(x => x.pid === pid); return m ? m.name : ''; };
 
 // ---------------------------------------------------------------- 数据
@@ -589,7 +588,6 @@ function card(c, v) {
   if (F.fresh.has(c.id) && s === 'buy') sw.append(h('i', 'fm-new', ''));
   el.append(sw);
   el.append(h('h5', 'fm-nm', nameOf(c.id)));      // 卡片标题 = 称号名（缎带上的字太小，不能只靠它认）
-  el.append(h('p', 'fm-fl', flavorOf(c)));          // 一句话：允许换行，不截断（Amendment 7 / gate P5）
   if (s === 'locked') {
     const req = c.req || [], ul = h('ul', 'fm-req'), open = F.condOpen.has(c.id) || req.length <= 3;
     const hd = h('p', 'fm-reqh', t('fm_conds')); el.append(hd);
@@ -923,8 +921,6 @@ css.textContent = `
 .fm-swr{position:relative;z-index:2;min-width:0;max-width:100%;display:flex}
 .fm-new{position:absolute;right:6px;top:6px;width:8px;height:8px;border-radius:50%;background:var(--stitch-pink);z-index:3}
 .fm-nm{font-size:15px;line-height:1.35;font-weight:600;color:var(--text);margin:2px 2px 0;overflow-wrap:anywhere}
-.fm-nm + .fm-fl{margin-top:-4px}
-.fm-fl{font-size:12px;line-height:1.6;color:var(--text-2);margin:0 2px;overflow-wrap:anywhere}
 .fm-buy{margin-top:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:0 2px}
 .fm-buy .btn{margin-left:auto;padding:5px 12px;font-size:12px}
 .fm-buy .btn.on{box-shadow:inset 0 0 0 1px var(--gwen)}
