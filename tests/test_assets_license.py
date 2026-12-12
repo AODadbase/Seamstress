@@ -295,8 +295,8 @@ SHEARS_R33 = "seamstress/ui/assets/shears/hallowed-shears-r33.svg"
 
 
 def nav_shears() -> list[str]:
-    """nav.js 里生效的 NAV_SHEARS（注释行不算）。"""
-    with open(os.path.join(ROOT, "seamstress", "ui", "nav.js"), encoding="utf-8") as f:
+    """shears.js 里生效的 NAV_SHEARS（注释行不算）。WS1：开关从 nav.js 挪到 shears.js——启动画面也要用同一把剪刀，必须在其它脚本之前读到。"""
+    with open(os.path.join(ROOT, "seamstress", "ui", "shears.js"), encoding="utf-8") as f:
         return re.findall(r"^const NAV_SHEARS = '([^']+)';", f.read(), re.M)
 
 
@@ -323,7 +323,7 @@ def test_riot_fan_content_only_for_the_shears(entries, manifest):
 
 
 def test_shears_fallback_is_one_switch(entries):
-    """nav.js 只有一个开关 NAV_SHEARS 决定用哪一把（U3 r2 R5）：两个值都合法，但它指向的文件必须存在并且登记在清单里；
+    """shears.js 只有一个开关 NAV_SHEARS 决定用哪一把（U3 r2 R5；WS1 起导航、单挑剪线、启动画面都从 shears.js 的 SHEARS 取）：两个值都合法，但它指向的文件必须存在并且登记在清单里；
     r3.3 原创后备一直在包里。测试跟着清单里当前的剪刀走：换回 r3.3、或撤下 r3.5（删文件 + 删清单条目）都应该是绿的。"""
     sw = nav_shears()
     assert len(sw) == 1, sw                                         # 唯一一个开关
@@ -346,7 +346,12 @@ def test_shears_fallback_is_one_switch(entries):
             assert f'-{part}"' in svg, (rel, part)
         assert 'class="pivot"' in svg, rel                            # 支点（铆钉）
         assert re.search(r'class="(?:[^"]* )?rot(?: [^"]*)?"', svg), rel   # 绕支点转的两半（nav.js 取 .rot）
-    with open(os.path.join(ROOT, "seamstress", "ui", "nav.js"), encoding="utf-8") as f:
-        nav = f.read()
-    assert "NAV_SHEARS" in nav.split("fetch(", 1)[1][:20]             # 素材只从这一个开关取
-    assert nav.count("assets/shears/") <= 2                           # 开关一行 + 注释里的另一把
+    with open(os.path.join(ROOT, "seamstress", "ui", "shears.js"), encoding="utf-8") as f:
+        src = f.read()
+    assert "NAV_SHEARS" in src.split("fetch(", 1)[1][:20]             # 素材只从这一个开关取
+    assert src.count("assets/shears/") <= 2                           # 开关一行 + 注释里的另一把
+    ui = os.path.join(ROOT, "seamstress", "ui")
+    for name in os.listdir(ui):                                       # 别的脚本 / 页面都不直接写剪刀素材的路径
+        if name.endswith((".js", ".html")) and name != "shears.js":
+            with open(os.path.join(ui, name), encoding="utf-8") as f:
+                assert "assets/shears/" not in f.read(), name

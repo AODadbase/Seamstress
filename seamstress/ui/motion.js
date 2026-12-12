@@ -491,7 +491,7 @@ async function clothToast(msg, err, act) {
 }
 
 // ---------- 7 删除：剪断两头的线 ----------
-// U3 补充 / U8：和导航转场、单挑剪线用同一把圣洁剪（nav.js NAV_SHEARS 素材的 small 档）。
+// U3 补充 / U8：和导航转场、单挑剪线用同一把圣洁剪（shears.js NAV_SHEARS 素材的 small 档，经 NAV.shears）。
 // 素材的支点在原点、刃尖朝 +y；这里转成刃尖朝 +x，和下面的旧画法同一坐标约定（open(k) = 每半张角 k°）。素材没读到时退回旧画法
 function scissors(parent, s = .8) {
   const sh = window.NAV && NAV.shears ? NAV.shears(44) : null;
