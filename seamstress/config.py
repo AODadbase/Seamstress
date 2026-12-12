@@ -87,11 +87,16 @@ DEFAULT_GENERAL = {
     "nav_page": "music",          # 上次停留的主屏：music / party（E.13）
     "motion_level": "full",       # full / lite / off（SKILL §7；E.13）
     "debrief_auto": True,         # 设置 › 组排"赛后自动展开组队战报"（E.9b）
+    # ---- 2.0.3 ----
+    "nav_hint_v": 0,              # N1：看过的"从左往右滑"一次性提示布片版本（0 = 还没看过；首次启动 / 首次升级到 2.0.3 后出现一次）
 }
 
 # 2.0.2 新增的设置键（A.4 末）；预设白名单（H.1）按需从这里取
 NEW_GENERAL_KEYS_2_0_2 = ("bets_enabled", "discord_coins", "loan_confirm", "share_balance", "discord_radar",
                           "fame_announce", "onboard_v", "nav_page", "motion_level", "debrief_auto")
+
+# 2.0.3 新增的设置键（N1）
+NEW_GENERAL_KEYS_2_0_3 = ("nav_hint_v",)
 
 # 设置页面里可以改的项目
 SETTINGS_GENERAL_KEYS = ("fade_out_ms", "fade_in_ms", "music_volume", "min_play_seconds", "event_max_delay",
@@ -100,7 +105,7 @@ SETTINGS_GENERAL_KEYS = ("fade_out_ms", "fade_in_ms", "music_volume", "min_play_
                          "party_sync", "party_relay", "netease_bg", "stream_only",
                          "discord_report", "discord_webhook", "discord_enemy", "discord_hooks", "discord_target",
                          "overlay", "overlay_clickthrough", "overlay_opacity", "overlay_x", "overlay_y") \
-    + NEW_GENERAL_KEYS_2_0_2
+    + NEW_GENERAL_KEYS_2_0_2 + NEW_GENERAL_KEYS_2_0_3
 SETTINGS_MOMENT_KEYS = ("enabled", "team", "game_volume", "cooldown")
 
 DEFAULT_MOMENT = {

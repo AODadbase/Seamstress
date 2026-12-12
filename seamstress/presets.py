@@ -2,7 +2,7 @@
 
 - 白名单 `INCLUDE`：general 25 个键（gate P9 裁定 1 加 `debrief_auto`）；moments 每个场景 `enabled team game_volume cooldown`；scenes = **当前播放器**
   歌曲库的场景绑定 `{scene: {type, ref}}`，按 `player` 分开存，应用时只应用当前播放器那一份。
-  不含语言、播放器、路径、Webhook、中转地址、窗口坐标、自动更新、调试、`rules_v / onboard_v / nav_page`、
+  不含语言、播放器、路径、Webhook、中转地址、窗口坐标、自动更新、调试、`rules_v / onboard_v / nav_page / nav_hint_v`、
   `share_balance`（`EXCLUDE`，test_presets 断言两表不相交、并起来覆盖设置页的全部键）。
 - 应用走 `config.save_settings` + `Library.set_scene`（与手动修改同一路径）；预设里引用的歌 / 歌单在歌曲库里
   已经没有 → 跳过，计入 `skipped`，保留现在的选择。
@@ -44,7 +44,8 @@ MOMENT = tuple(config_mod.SETTINGS_MOMENT_KEYS)          # enabled team game_vol
 INCLUDE = {"general": GENERAL, "moments": MOMENT, "scenes": ("type", "ref")}
 # 设置页能改、但不进预设的键（H.1 "不包含"列；理由见那张表）
 EXCLUDE = ("language", "player", "player_confirmed", "league_path", "discord_hooks", "discord_webhook", "party_relay",
-           "overlay_x", "overlay_y", "auto_update", "debug_mode", "rules_v", "onboard_v", "nav_page", "share_balance")
+           "overlay_x", "overlay_y", "auto_update", "debug_mode", "rules_v", "onboard_v", "nav_page", "share_balance",
+           "nav_hint_v")
 
 
 class PresetError(LookupError):
