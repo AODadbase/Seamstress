@@ -105,9 +105,11 @@ def test_music_playing_has_no_infinite_loops_and_follows_beat(env):
     P.p.wait_for_timeout(600)
     r = P.js(IDLE)
     assert r["inf"] == 0 and r["smil"] == 0, r
-    beats = P.js("""async () => { const out = new Set(); for (let i = 0; i < 40; i++) { out.add(getComputedStyle(document.documentElement).getPropertyValue('--beat').trim());
+    beats = P.js("""async () => { const out = new Set(); for (let i = 0; i < 40; i++) { out.add(getComputedStyle(document.querySelector('.card.active')).getPropertyValue('--beat').trim());
                                    await new Promise(r => requestAnimationFrame(r)); } return out.size; }""")
     assert beats > 3                                       # --beat 在走（由 #flow 的那一个 rAF 写）
+    # WS2：只写在正在播放的卡上，:root 上不每帧变（否则整棵树每帧重算样式）
+    assert P.js("() => document.documentElement.style.getPropertyValue('--beat')") == ""
     assert P.js("() => getComputedStyle(document.querySelector('.card.active::before') || document.querySelector('.card.active'), '::before').animationName") == "none"
     st["data"].update(paused=True)
     P.p.wait_for_timeout(700)

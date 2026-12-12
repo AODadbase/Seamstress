@@ -174,7 +174,9 @@ main{flex:1;display:flex;min-height:0}
 
 .card{--c:#E8C77A;position:relative;padding:16px 16px 14px;border-radius:14px;overflow:hidden;
   background:linear-gradient(150deg,color-mix(in srgb,var(--c) 14%,var(--panel2)),var(--panel) 70%);
-  backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);transition:transform .2s,box-shadow .3s;animation:rise .45s both}
+  transition:transform .2s,box-shadow .3s;animation:rise .45s both}
+/* WS2：卡片上不叠 backdrop-filter（SKILL §2.3）。放歌时 #flow 每帧都变，十几张卡每帧各模糊一次背景 = 全应用掉帧；改成不透明一点的底 */
+.card{background:linear-gradient(150deg,color-mix(in srgb,var(--c) 14%,var(--panel2)),var(--panel) 70%),rgba(10,15,36,.5)}
 .card::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;
   background:conic-gradient(from var(--ang),color-mix(in srgb,var(--c) 15%,transparent),var(--c),color-mix(in srgb,var(--c) 15%,transparent) 40%,transparent 60%,color-mix(in srgb,var(--c) 40%,transparent));
   -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;
@@ -201,8 +203,8 @@ main{flex:1;display:flex;min-height:0}
 .tag.wait{color:var(--c);display:none}
 .card.waiting .tag.wait{display:inline}
 .mini{display:flex;gap:2px;align-items:flex-end;height:14px}
-.mini b{width:3px;background:var(--c);border-radius:2px;height:calc(5px + 9px * var(--beat))}   /* U8：均衡条只由 --beat 驱动（放歌例外，SKILL §3.5）；不放歌 / lite = 静止 */
-.mini b:nth-child(2){height:calc(9px + 5px * var(--beat))}.mini b:nth-child(3){height:calc(4px + 7px * var(--beat))}
+.mini b{width:3px;height:14px;background:var(--c);border-radius:2px;transform-origin:50% 100%;transform:scaleY(calc((5 + 9 * var(--beat)) / 14))}   /* U8：均衡条只由 --beat 驱动（放歌例外，SKILL §3.5）；不放歌 / lite = 静止 */
+.mini b:nth-child(2){transform:scaleY(calc((9 + 5 * var(--beat)) / 14))}.mini b:nth-child(3){transform:scaleY(calc((4 + 7 * var(--beat)) / 14))}   /* WS2：缩放代替改高度（不触发布局） */
 .track{display:flex;align-items:center;gap:8px;margin:12px 0 14px;min-height:22px;position:relative}
 .badge{flex:none;font-size:10px;letter-spacing:.1em;padding:2px 7px;border-radius:10px;
   color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent);border:1px solid color-mix(in srgb,var(--c) 40%,transparent)}
@@ -413,7 +415,8 @@ select.field option{background:#16204a;color:#fff}
 .editor.on{display:flex}
 .editor h4{font-size:12px;color:var(--muted);letter-spacing:.2em;font-weight:400}
 
-.modal{display:none;position:fixed;inset:0;z-index:90;background:rgba(5,8,20,.72);align-items:center;justify-content:center;backdrop-filter:blur(4px)}
+/* WS2：遮罩不再 backdrop-filter——全窗口模糊在模态框里每滚一帧都要重算一次（塔罗 78 张牌滚动掉帧的主因）；加深底色代替 */
+.modal{display:none;position:fixed;inset:0;z-index:90;background:rgba(5,8,20,.82);align-items:center;justify-content:center}
 .modal.on{display:flex}
 .modal .box{width:min(820px,92vw);max-height:86vh;display:flex;flex-direction:column;border-radius:16px;background:#121a3d;
   border:1px solid rgba(160,200,255,.25);box-shadow:0 20px 60px rgba(0,0,0,.5);overflow:hidden;animation:rise .3s both}
@@ -635,16 +638,21 @@ header{gap:16px}
 .tspread.minor .tcard .nm{font-size:8.5px}
 .tcard.suit .face{box-shadow:3px 3px 0 -1px #2a3470,3px 3px 0 0 #E8C77A,6px 6px 0 -1px #2a3470,6px 6px 0 0 rgba(232,199,122,.6)}
 .tcard.suit .nm{color:#1B2550;font-weight:700;background:linear-gradient(90deg,#FFE6A8,#E8C77A)}
-.tcard{position:relative;aspect-ratio:100/170;cursor:grab;user-select:none;touch-action:none;perspective:700px;
-  transform:translateY(var(--ty,0)) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg)) scale(var(--s,1));
-  transition:transform .25s cubic-bezier(.3,1.4,.5,1),filter .3s,opacity .2s;transform-style:preserve-3d}
+.tcard{position:relative;aspect-ratio:100/170;cursor:grab;user-select:none;touch-action:none;
+  transition:transform .25s cubic-bezier(.3,1.4,.5,1),filter .3s,opacity .2s}
+/* WS2：静止的牌是平的。原来每张牌常驻 3D 变换 + preserve-3d + 两面 backface-visibility：78 张 = 两三百个合成层，打开 / 滚动塔罗时整窗卡顿。
+   现在只有悬停 / 选中的那张带变换；翻面（.flipping）和揭晓转圈（.revealing）期间才进 3D，结束回到平面（正反面用 visibility 切） */
+.tcard:is(:hover,.sel){transform:translateY(var(--ty,0)) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg)) scale(var(--s,1))}
 .tcard:hover{--ty:-8px;--s:1.04;z-index:2}
-.tcard .tin{position:absolute;inset:0;transform-style:preserve-3d;transition:transform .75s cubic-bezier(.3,1.35,.45,1)}
-.tcard.down .tin{transform:rotateY(180deg)}
-.tcard.flipping .tin{transition-duration:.75s}
-.tcard .face{position:absolute;inset:0;border-radius:9px;overflow:hidden;backface-visibility:hidden;-webkit-backface-visibility:hidden;
+.tcard .tin{position:absolute;inset:0}
+.tcard .face{position:absolute;inset:0;border-radius:9px;overflow:hidden;
   box-shadow:0 8px 20px rgba(0,0,0,.5),0 0 0 1px rgba(232,199,122,.6)}
-.tcard .back{transform:rotateY(180deg)}
+.tcard.down:not(.flipping,.revealing) .front,.tcard:not(.down,.flipping,.revealing) .back{visibility:hidden}
+.tcard:is(.flipping,.revealing){perspective:700px;transform-style:preserve-3d}
+.tcard:is(.flipping,.revealing) .tin{transform-style:preserve-3d}
+.tcard:is(.flipping,.revealing) .face{backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.tcard:is(.flipping,.revealing) .back{transform:rotateY(180deg)}
+.tspread.minor{content-visibility:auto;contain-intrinsic-size:auto 150px}   /* WS2：滚到才排版 / 绘制小阿卡纳（56 张） */
 .tcard .back svg{width:100%;height:100%;display:block}
 .tcard.down{cursor:pointer}
 .tcard.down:hover .back{box-shadow:0 12px 26px rgba(0,0,0,.55),0 0 24px rgba(232,199,122,.35),0 0 0 1px #E8C77A}
@@ -1125,6 +1133,8 @@ function toast(msg, err, act) {
   if (act) t.append(' ', toastActBtn(act, t, ms));
   clearTimeout(t._h); t._h = setTimeout(() => { t.className = 'toast'; t.querySelectorAll('.toast-act').forEach(b => b.remove()); }, ms);
 }
+// WS2：250ms 一次的状态轮询只在文字真的变了时才写 DOM（原来每次都写 → 顶栏 MutationObserver → fitHeader 逐档强制布局，空闲 CPU 常驻）
+function setText(e, v) { if (e && e.textContent !== v) e.textContent = v; }
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
 // ---------- 流动的音乐线条背景 ----------
@@ -1132,14 +1142,18 @@ const flow = $('#flow'), fx = flow.getContext('2d');
 const npw = $('#npwave'), nx = npw.getContext('2d');
 let energy = .25, targetEnergy = .25, accent = '#E8C77A', bpm = 0, beatPhase = 0;
 const PALETTE = ['#5B8CFF', '#B26BFF', '#FF4D8D', '#FFB347', '#3DDC97', '#2FE0D0'];
-function resize() { flow.width = innerWidth * devicePixelRatio; flow.height = innerHeight * devicePixelRatio; }
+// SKILL §8：Canvas 的 DPR 上限 2。WS2：背景线是柔和的光带，按半分辨率画、CSS 拉满窗口——每帧清屏 + 重画的像素少 4 倍，看上去几乎一样
+const flowDpr = () => Math.min(2, devicePixelRatio || 1) * .5;
+function resize() { flow.width = innerWidth * flowDpr(); flow.height = innerHeight * flowDpr(); }
 addEventListener('resize', resize); resize();
 let last = performance.now(), flowRaf = 0;
-const rootStyle = document.documentElement.style;
+let beatEls = [];
+function beatVars(b, e) { for (const c of beatEls) { c.style.setProperty('--beat', b); c.style.setProperty('--energy', e); } }
 // gate U3 → U4 条件 11（分镜 0.2）：#flow 只在"配乐屏可见 + 正在放歌 + MO.level() == 'full'"时排 rAF；其余时候一帧也不排，
 // 画面停在最后一帧（不清空）。主屏转场中（NAV.busy，≤ --d-seam）只跳过绘制、等转场结束；状态变化由 flowKick() 重新排。
 const flowGate = () => {
   if (document.hidden || !playing || PAUSED || MO.level() !== 'full' || (window.SW && SW.isOpen())) return 'off';
+  if (document.querySelector('.modal.on')) return 'off';        // WS2：模态框（塔罗、设置…）盖住了背景，背景线不画
   if (window.NAV && NAV.page !== 'music') return 'off';
   return window.NAV && NAV.busy() ? 'wait' : 'on';
 };
@@ -1162,9 +1176,9 @@ function frame(now, once) {
   const beatHz = (bpm || 96) / 60; beatPhase += dt * beatHz * Math.PI * 2;
   const pulse = playing ? (0.5 + 0.5 * Math.pow(Math.max(0, Math.cos(beatPhase)), 8)) : 0;
   // SKILL §3.6：--beat / --energy 只在这里写（每帧两次 setProperty）。BPM > 150 每两拍一次（§3.5）
+  // WS2：只写在读它们的元素（正在播放的卡）上。写在 :root 上，继承的自定义属性会让整棵树每帧重算样式（放歌时全应用掉帧的主因）
   const bp = (bpm || 96) > 150 ? beatPhase / 2 : beatPhase;
-  rootStyle.setProperty('--beat', playing ? Math.pow(Math.max(0, Math.cos(bp)), 8).toFixed(3) : '0');
-  rootStyle.setProperty('--energy', energy.toFixed(3));
+  beatVars(playing ? Math.pow(Math.max(0, Math.cos(bp)), 8).toFixed(3) : '0', energy.toFixed(3));
   const W = flow.width, H = flow.height, t = now / 1000;
   fx.clearRect(0, 0, W, H);
   fx.globalCompositeOperation = 'lighter';
@@ -1175,10 +1189,10 @@ function frame(now, once) {
     const amp = H * (0.035 + 0.06 * energy + 0.03 * pulse) * (1 - k * 0.07);
     const grad = fx.createLinearGradient(0, 0, W, 0);
     grad.addColorStop(0, 'transparent'); grad.addColorStop(.25, col); grad.addColorStop(.75, col); grad.addColorStop(1, 'transparent');
-    fx.strokeStyle = grad; fx.lineWidth = (k === 0 ? 2.4 : 1.2) * devicePixelRatio;
+    fx.strokeStyle = grad; fx.lineWidth = (k === 0 ? 2.4 : 1.2) * flowDpr();
     fx.globalAlpha = (k === 0 ? 0.55 : 0.22) + 0.25 * energy;
     fx.beginPath();
-    for (let x = 0; x <= W; x += 6 * devicePixelRatio) {
+    for (let x = 0; x <= W; x += 6 * flowDpr()) {
       const u = x / W;
       const y = base
         + Math.sin(u * 9 + t * (0.9 + k * .13) + k * 1.7) * amp
@@ -1239,6 +1253,12 @@ function tarotBack() {
     <path class="lb" d="M36 -38C50 -50 46 -12 20 -10S-10 30 -36 20"/></g>
     ${[[18, 22], [82, 22], [18, 148], [82, 148]].map(([x, y]) => _spark(x, y, 4)).join('')}`;
 }
+// WS2：牌背 SVG 只解析一次，之后每张牌克隆（打开塔罗时 78 次 innerHTML 解析 → 1 次）
+let _tBack = null;
+function tarotBackSvg() {
+  if (!_tBack) { const d = document.createElement('div'); d.innerHTML = `<svg viewBox="0 0 100 170">${tarotBack()}</svg>`; _tBack = d.firstChild; }
+  return _tBack.cloneNode(true);
+}
 // ---- 今天翻过哪些牌、看过哪些揭晓：存在本机 ----
 function tKey(k) { return `tarot-${k}:${TAROT.day}:${TAROT.playlist}`; }
 function tGet(k) { try { return new Set(JSON.parse(localStorage.getItem(tKey(k)) || '[]')); } catch (e) { return new Set(); } }
@@ -1248,13 +1268,13 @@ function cardEl(c, scene) {
   const e = el('div', 'tcard'); e.dataset.card = c.card;
   const tin = el('div', 'tin');
   const front = el('div', 'face front');
-  const img = el('img'); img.src = tarotImg(c.card); img.alt = ''; img.draggable = false;
+  const img = el('img'); img.decoding = 'async'; img.loading = 'lazy'; img.src = tarotImg(c.card); img.alt = ''; img.draggable = false;   // WS2：解码不占主线程，屏外的牌滚到再取
   front.append(img);
   front.insertAdjacentHTML('beforeend', '<svg class="frame" viewBox="0 0 100 170" preserveAspectRatio="none"><rect class="st" x="3.5" y="3.5" width="93" height="163" rx="7"/></svg>');
   front.append(el('i', 'sheen'), el('div', 'nm', tarotName(c.card)));
   if (c.song) { const r = el('div', 'rv'); r.append(el('b', null, '♪'), document.createTextNode(c.song.name)); front.append(r); }
   if (scene) { e.classList.add('used'); const o = el('div', 'on', sceneName(scene)); o.style.setProperty('--sc', COLOR[scene] || '#E8C77A'); front.append(o); }
-  const back = el('div', 'face back'); back.innerHTML = `<svg viewBox="0 0 100 170">${tarotBack()}</svg>`;
+  const back = el('div', 'face back'); back.append(tarotBackSvg());
   back.append(el('i', 'sheen'));
   tin.append(front, back); e.append(tin);
   e.title = tarotMeaning(c.card) + (c.song ? '\n' + t('tarot_revealed_tip', {x: c.song.name}) : '');
@@ -1381,8 +1401,12 @@ function shuffleAndDeal(spread, flipped) {
 // ---- 翻牌 ----
 function flipCard(e, quiet) {
   if (!e.classList.contains('down')) return;
-  e.classList.remove('down'); e.classList.add('flipping');
-  setTimeout(() => e.classList.remove('flipping'), 800);
+  e.classList.remove('down');
+  if (MO.level() === 'full') {     // WS2：翻面期间才进 3D（CSS .flipping）；转动由 WAAPI 做，结束回到平面
+    e.classList.add('flipping');
+    e.querySelector('.tin').animate([{transform: 'rotateY(180deg)'}, {transform: 'rotateY(0deg)'}], {duration: 750, easing: 'cubic-bezier(.3,1.35,.45,1)'});
+    setTimeout(() => e.classList.remove('flipping'), 800);
+  }
   const f = tGet('flip'); f.add(+e.dataset.card); tPut('flip', f);
   if (!quiet && !MO.reduced()) {
     const r = e.getBoundingClientRect();
@@ -1619,6 +1643,9 @@ function markActive() {
     c.classList.toggle('active', c.id === 'card-' + playing);
     c.classList.toggle('waiting', !!waiting && c.id === 'card-' + waiting);
   });
+  // 节拍变量只挂在正在播放的卡上（WS2）；不再播放的卡去掉，回到 :root 的静态 0
+  beatEls.forEach(c => { if (!c.classList.contains('active') || !c.isConnected) { c.style.removeProperty('--beat'); c.style.removeProperty('--energy'); } });
+  beatEls = [...document.querySelectorAll('.card.active')];
 }
 
 // ---------- 选歌抽屉 ----------
@@ -2350,16 +2377,17 @@ async function poll() {
     const s = await api('state', {since: logSeq, cseq: window.PARTYUI ? PARTYUI.cseq() : undefined});
     $('#c-lcu').classList.toggle('on', s.lcu);
     $('#c-phase').classList.toggle('on', s.lcu && s.phase !== 'None');
-    lastPhase = s.phase; $('#phase').textContent = phaseName(s.phase);
+    lastPhase = s.phase; setText($('#phase'), phaseName(s.phase));
     $('#c-game').classList.toggle('on', s.game);
-    $('#np-v').textContent = s.playing ? (sceneName(s.playing) + (s.track ? ' · ' + s.track : '')) : '—';
+    setText($('#np-v'), s.playing ? (sceneName(s.playing) + (s.track ? ' · ' + s.track : '')) : '—');
     if (!!s.paused !== PAUSED) { PAUSED = !!s.paused; renderNpBtn(); flowKick(true); }
-    $('#np-bpm').textContent = s.bpm ? s.bpm + ' BPM' : '';
+    setText($('#np-bpm'), s.bpm ? s.bpm + ' BPM' : '');
     bpm = s.bpm || 0;
     targetEnergy = s.playing ? (s.level ? Math.min(1, Math.sqrt(s.level) * 1.2) : 0.55) : 0.15;
     const newAccent = COLOR[s.playing] || '#E8C77A';
     if (newAccent !== accent) { accent = newAccent; document.documentElement.style.setProperty('--accent', accent); }
     if (s.playing !== playing || s.waiting !== waiting) { playing = s.playing; waiting = s.waiting; markActive(); flowKick(true); }
+    else if (playing && !flowRaf) flowKick();            // WS2：模态框关上以后接着画（门在模态框打开时关掉了背景线）
     if (s.update && s.update.latest !== updShown && s.install.stage === 'idle') { updShown = s.update.latest; showUpd(s.update); }
     showInstall(s.install);
     if (s.sync) {
@@ -2409,7 +2437,7 @@ function renderParty() {
   if (!show) { if ($('#party').classList.contains('on')) closeParty(); return; }
   c.classList.toggle('on', p.role === 'leader' || p.role === 'follower');
   c.classList.toggle('warn', p.role === 'choose' || p.role === 'unsupported' || (!!p.error && !p.connected));
-  $('#party-l').textContent = t('party_chip') + ' · ' + partyText(p);
+  setText($('#party-l'), t('party_chip') + ' · ' + partyText(p));
   // 设置不一样、还没选：自动弹出来让大家选（同一批人只弹一次）
   const key = p.peers.map(x => x.id).sort().join(',');
   if (p.role === 'choose' && !p.same && partyAsked !== key) { partyAsked = key; openParty(); }
