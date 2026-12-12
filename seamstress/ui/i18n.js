@@ -1193,16 +1193,22 @@ const RIOT_FAN_NOTICE = {zh: 'Seamstress was created under Riot Games\' "Legal J
 // riot-notice:end
 // U3（E.13）：主屏切换器、接缝把手、读屏播报、组排页占位（U5 之前）。五种语言都有（SHELL_KEYS）
 const I18N_U3_NAV = {
-  zh: {nav_music: '配乐', nav_party: '组排', nav_switcher: '主屏', nav_handle_to_party: '拖动或点击：切到组排', nav_handle_to_music: '拖动或点击：切到配乐',
-       nav_switched: '已切到{x}', nav_tab_tip: '{x}（{k}）', party_tab_title: '组排', nav_party_wip: '组排页还在缝制中：压注、币榜和好友会出现在这里。'},
-  en: {nav_music: 'Music', nav_party: 'Party', nav_switcher: 'Main screens', nav_handle_to_party: 'Drag or click: switch to Party', nav_handle_to_music: 'Drag or click: switch to Music',
-       nav_switched: 'Switched to {x}', nav_tab_tip: '{x} ({k})', party_tab_title: 'Party', nav_party_wip: 'The party screen is still being sewn: bets, the coin board and friends will appear here.'},
-  es: {nav_music: 'Música', nav_party: 'Grupo', nav_switcher: 'Pantallas principales', nav_handle_to_party: 'Arrastra o haz clic: cambiar a Grupo', nav_handle_to_music: 'Arrastra o haz clic: cambiar a Música',
-       nav_switched: 'Cambiado a {x}', nav_tab_tip: '{x} ({k})', party_tab_title: 'Grupo', nav_party_wip: 'La pantalla de grupo aún se está cosiendo: aquí aparecerán las apuestas, el marcador de monedas y los amigos.'},
-  ja: {nav_music: '音楽', nav_party: 'パーティ', nav_switcher: 'メイン画面', nav_handle_to_party: 'ドラッグまたはクリック：パーティへ', nav_handle_to_music: 'ドラッグまたはクリック：音楽へ',
-       nav_switched: '{x}に切り替えました', nav_tab_tip: '{x}（{k}）', party_tab_title: 'パーティ', nav_party_wip: 'パーティ画面は仕立て中です。ベット、コインボード、フレンドがここに表示されます。'},
-  ko: {nav_music: '음악', nav_party: '파티', nav_switcher: '메인 화면', nav_handle_to_party: '드래그 또는 클릭: 파티로 전환', nav_handle_to_music: '드래그 또는 클릭: 음악으로 전환',
-       nav_switched: '{x}(으)로 전환됨', nav_tab_tip: '{x} ({k})', party_tab_title: '파티', nav_party_wip: '파티 화면은 아직 바느질 중입니다. 베팅, 코인 순위, 친구가 여기에 표시됩니다.'},
+  // N1（2.0.3）：顶栏切换器删除（nav_switcher / nav_tab_tip 随之删除）；把手文案说清楚"从左往右滑"和快捷键；一次性提示布片 nav_hint
+  zh: {nav_music: '配乐', nav_party: '组排', nav_handle_to_party: '从左往右滑或点击：切到组排（{k}）', nav_handle_to_music: '从左往右滑或点击：切到配乐（{k}）',
+       nav_handle_unread: '{x}。组排有新动静', nav_hint: '从左往右滑，剪开到{x}', nav_hint_ok: '知道了',
+       nav_switched: '已切到{x}', party_tab_title: '组排', nav_party_wip: '组排页还在缝制中：压注、币榜和好友会出现在这里。'},
+  en: {nav_music: 'Music', nav_party: 'Party', nav_handle_to_party: 'Swipe left to right or click: switch to Party ({k})', nav_handle_to_music: 'Swipe left to right or click: switch to Music ({k})',
+       nav_handle_unread: '{x}. Something new in Party', nav_hint: 'Swipe left to right to cut over to {x}', nav_hint_ok: 'Got it',
+       nav_switched: 'Switched to {x}', party_tab_title: 'Party', nav_party_wip: 'The party screen is still being sewn: bets, the coin board and friends will appear here.'},
+  es: {nav_music: 'Música', nav_party: 'Grupo', nav_handle_to_party: 'Desliza de izquierda a derecha o haz clic: cambiar a Grupo ({k})', nav_handle_to_music: 'Desliza de izquierda a derecha o haz clic: cambiar a Música ({k})',
+       nav_handle_unread: '{x}. Novedades en Grupo', nav_hint: 'Desliza de izquierda a derecha para cortar hacia {x}', nav_hint_ok: 'Entendido',
+       nav_switched: 'Cambiado a {x}', party_tab_title: 'Grupo', nav_party_wip: 'La pantalla de grupo aún se está cosiendo: aquí aparecerán las apuestas, el marcador de monedas y los amigos.'},
+  ja: {nav_music: '音楽', nav_party: 'パーティ', nav_handle_to_party: '左から右へスワイプまたはクリック：パーティへ（{k}）', nav_handle_to_music: '左から右へスワイプまたはクリック：音楽へ（{k}）',
+       nav_handle_unread: '{x}。パーティーに新しい動きがあります', nav_hint: '左から右へスワイプして{x}へ切り開く', nav_hint_ok: 'わかった',
+       nav_switched: '{x}に切り替えました', party_tab_title: 'パーティ', nav_party_wip: 'パーティ画面は仕立て中です。ベット、コインボード、フレンドがここに表示されます。'},
+  ko: {nav_music: '음악', nav_party: '파티', nav_handle_to_party: '왼쪽에서 오른쪽으로 밀거나 클릭: 파티로 전환 ({k})', nav_handle_to_music: '왼쪽에서 오른쪽으로 밀거나 클릭: 음악으로 전환 ({k})',
+       nav_handle_unread: '{x}. 파티에 새 소식이 있습니다', nav_hint: '왼쪽에서 오른쪽으로 밀어 {x}(으)로 잘라 넘기기', nav_hint_ok: '알겠어요',
+       nav_switched: '{x}(으)로 전환됨', party_tab_title: '파티', nav_party_wip: '파티 화면은 아직 바느질 중입니다. 베팅, 코인 순위, 친구가 여기에 표시됩니다.'},
 };
 for (const k in I18N_U3_NAV) Object.assign(I18N[k], I18N_U3_NAV[k]);
 // U4（C.8）：针织成就整页。es / ja / ko 在 U8 交翻译之前回退英文
@@ -1290,7 +1296,7 @@ const I18N_U5 = {
        pt_ledger_title: 'SS币明细', pt_loan_title: '借款', pt_loan_limit: '借款额度', pt_loan_avail: '现在可借', pt_loan_blocked: '有欠款，还清前不能再借。', pt_err_room: '最多能借 {room}。', pt_int_only: '只能填整数，例如 50。', pt_repay_min: '还款至少 1。', pt_loan_parts: '本金 {p} · 已计利息 {i} · 最多再加 {m}', pt_next_charge: '下次计息：{t}',
        pt_no_debt: '没有欠款。下注时余额不够，可以借差额押上。', pt_repay_amt: '还款数额', pt_repay_all: '全部还清', pt_repay_none: '余额为 0，暂时还不了', pt_repaid: '已还 {x}',
        pt_log_title: '最近 50 条', pt_log_pending: '押注中', pt_log_empty: '还没有流水。', pt_loading: '正在读取…', pt_borrow_go: '借 {need} 押上',
-       pt_cap_tip: 'SS币余额 {b}（点开看明细）', pt_debt_tip: '欠款 {d}：本金 {p} · 已计利息 {i} · 最多再加 {m} · 下次计息 {t}', pt_knot_label: '组排有新动静'},
+       pt_cap_tip: 'SS币余额 {b}（点开看明细）', pt_debt_tip: '欠款 {d}：本金 {p} · 已计利息 {i} · 最多再加 {m} · 下次计息 {t}'},
   en: {party_members_title: 'Current party', party_bets_title: 'Bets', party_board_title: 'Party Coin Board', party_friends_title: 'Friends', party_relay_setup: 'Set up relay',
        bets_state_closed: 'Closed', bets_state_open: 'Bets open', bets_state_locked: 'Locked', bets_state_settling: 'Settling', bets_state_settled: 'Settled', bets_state_cancelled: 'Cancelled',
        bets_reason_no_relay: 'Party features need you and your teammates on the same relay.', bets_reason_old_relay: 'The relay is an old version. Redeploy it in Settings › Party (only the person who deployed it, once).',
@@ -1332,7 +1338,7 @@ const I18N_U5 = {
        pt_ledger_title: 'SS coin history', pt_loan_title: 'Loan', pt_loan_limit: 'Loan limit', pt_loan_avail: 'Available now', pt_loan_blocked: 'You owe coins: no new loans until it’s repaid.', pt_err_room: 'You can borrow at most {room}.', pt_int_only: 'Whole numbers only, e.g. 50.', pt_repay_min: 'Repay at least 1.', pt_loan_parts: 'Principal {p} · interest so far {i} · at most {m} more', pt_next_charge: 'Next interest: {t}',
        pt_no_debt: 'No debt. If you’re short when betting, you can borrow the difference.', pt_repay_amt: 'Amount to repay', pt_repay_all: 'Repay all', pt_repay_none: 'Your balance is 0, nothing to repay with yet', pt_repaid: 'Repaid {x}',
        pt_log_title: 'Last 50 entries', pt_log_pending: 'bet in play', pt_log_empty: 'No history yet.', pt_loading: 'Loading…', pt_borrow_go: 'Borrow {need} and place',
-       pt_cap_tip: 'SS coin balance {b} (click for history)', pt_debt_tip: 'Debt {d}: principal {p} · interest so far {i} · at most {m} more · next interest {t}', pt_knot_label: 'Something new in Party'},
+       pt_cap_tip: 'SS coin balance {b} (click for history)', pt_debt_tip: 'Debt {d}: principal {p} · interest so far {i} · at most {m} more · next interest {t}'},
 };
 for (const k in I18N_U5) Object.assign(I18N[k], I18N_U5[k]);
 // U6（E.10 / E.11 / Amendment 8c）：名人堂称号铺 + 缎带 + 单挑卡。外壳键用 SHELL_KEYS 的名字；es / ja / ko 在 U8 之前回退英文
@@ -1799,7 +1805,6 @@ const I18N_U8_L10N = {
     pt_hidden_bal: "Privado",
     pt_if_right: "si aciertas +{x}",
     pt_int_only: "Solo números enteros, por ejemplo 50.",
-    pt_knot_label: "Novedades en Grupo",
     pt_last_seen: "Última partida {x}",
     pt_last_title: "Última partida liquidada",
     pt_least: "Menos monedas",
@@ -2297,7 +2302,6 @@ const I18N_U8_L10N = {
     pt_hidden_bal: "非公開",
     pt_if_right: "当たれば +{x}",
     pt_int_only: "整数で入力してください（例：50）。",
-    pt_knot_label: "パーティーに新しい動きがあります",
     pt_last_seen: "最後に一緒に遊んだのは {x}",
     pt_last_title: "前の試合の精算",
     pt_least: "コイン最少",
@@ -2795,7 +2799,6 @@ const I18N_U8_L10N = {
     pt_hidden_bal: "비공개",
     pt_if_right: "맞히면 +{x}",
     pt_int_only: "정수만 입력하세요(예: 50).",
-    pt_knot_label: "파티에 새 소식이 있습니다",
     pt_last_seen: "마지막으로 함께한 때 {x}",
     pt_last_title: "지난 게임 정산",
     pt_least: "코인 최소",

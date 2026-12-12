@@ -118,18 +118,19 @@ function build() {
     earn: q('.pt-earn'), friends: q('.pt-friends'), bets: q('.pt-bets')};
   root.addEventListener('click', onClick);
   // 顶栏币胶囊（C.7：18px 珍珠币 + 余额 + 平针；有欠款时右侧别针 + 欠条 + 欠款数）
-  const hd = document.querySelector('header'), sw = document.querySelector('#navsw');
+  const hd = document.querySelector('header'), brand = hd && hd.querySelector('.brand');
   if (hd && W.COIN) {
     const b = h('button', 'pt-capbtn'); b.id = 'pt-cap'; b.type = 'button';
     els.cap = COIN.capsule(0); els.cap.removeAttribute('role');
     els.debt = h('span', 'pt-debt'); els.debt.hidden = true; els.debt.append(pinTag(), h('b'));
     b.append(els.cap, els.debt); b.onclick = () => openDrawer('ledger', null, b);
-    // 紧跟切换器：960 宽时顶栏右侧（芯片 + 正在播放）本来就放不下（U3 起的外壳问题，交 U8），币胶囊不能被挤出窗口
-    (sw ? sw.after(b) : hd.append(b));
+    // 紧跟品牌字（N1：顶栏切换器删除后占它原来的位置）：币胶囊不能被挤出窗口
+    (brand ? brand.after(b) : hd.prepend(b));
     els.capbtn = b;
   }
-  // 组排 tab 的活动标记：粉色线结（plan 696：压注开放 / 有单挑 / 队友上线；"新 / 未读"）
-  const tab = document.querySelector('#tab-party');
+  // 组排的活动标记：粉色线结（plan 696：压注开放 / 有单挑 / 队友上线；"新 / 未读"）。N1：切换器删除后挂在配乐屏左缘的接缝把手上，
+  // 打在把手平针上、针眼上方（同样的触发条件）；把手的 aria-label / title 由 nav.js 一并说明（NAV.setUnread）
+  const tab = document.querySelector('#scr-music .seam-handle');
   if (tab) {
     const k = h('i', 'pt-knot'); k.hidden = true;
     k.innerHTML = '<svg viewBox="0 0 12 12" aria-hidden="true"><path class="tl" d="M6 7.2l2 3.8M6 7.2l-.8 4"/><circle class="kn" cx="6" cy="5" r="3.2"/><circle class="pk" cx="4.9" cy="4.3" r=".55"/><circle class="pk" cx="7.1" cy="4.1" r=".55"/><circle class="pk" cx="6" cy="6.2" r=".55"/></svg>';
@@ -795,11 +796,10 @@ function renderKnot(v) {
   const on = !visible() && keys(v).some(k => !S.seen.has(k));
   if (on === !els.knot.hidden) return;
   els.knot.hidden = !on;
-  const tab = document.querySelector('#tab-party');
-  if (tab) tab.setAttribute('aria-description', on ? t('pt_knot_label') : '');
+  if (W.NAV && NAV.setUnread) NAV.setUnread(on);
   if (on && lvl() === 'full') els.knot.animate([{transform: 'scale(.94)', opacity: 0, easing: EC().pop}, {transform: 'none', opacity: 1}], {duration: D().pop, easing: 'linear'});
 }
-function markSeen() { keys(S.view).forEach(k => S.seen.add(k)); if (els.knot) els.knot.hidden = true; }
+function markSeen() { keys(S.view).forEach(k => S.seen.add(k)); if (els.knot) els.knot.hidden = true; if (W.NAV && NAV.setUnread) NAV.setUnread(false); }
 
 // ---------- 抽屉（好友资料 / 币明细 + 还款）：480px、translateX、左缘缝线、焦点陷阱让位给更高的 .modal ----------
 let drawer;
@@ -1256,9 +1256,8 @@ css.textContent = `
 .pt-capbtn:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
 .pt-debt{display:inline-flex;align-items:center;gap:3px;font:600 12px/1 var(--sans);color:var(--warn);font-variant-numeric:tabular-nums}
 .pt-debt[hidden]{display:none}
-/* 组排 tab 的粉色线结（新 / 未读，静止） */
-#tab-party{position:relative}
-.pt-knot{position:absolute;right:2px;top:1px;width:10px;height:10px;pointer-events:none}
+/* 组排的粉色线结（新 / 未读，静止）：打在配乐屏左缘把手的平针上、针眼上方（平针离边 8px；针眼顶在 51 / 120） */
+.pt-knot{position:absolute;left:3px;top:36px;width:10px;height:10px;pointer-events:none}
 .pt-knot[hidden]{display:none}
 .pt-knot svg{width:10px;height:10px;overflow:visible}
 .pt-knot .kn{fill:var(--stitch-pink);stroke:var(--bg-deep);stroke-width:.7}

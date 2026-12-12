@@ -331,7 +331,7 @@ async function factoryReset(btn) {
 // 0 全部 → 1 收起副标题 → 2 收起小波形 → 3 客户端 / 对局芯片、针织成就只留字形（文字进 title / aria-label）
 // → 4 组队 / 战报芯片截短、"正在播放"标签收起（只留歌名）→ 5 品牌字只留徽标 → 6 组队 / 战报芯片也只留灯
 // 只在窗口尺寸或芯片文字变化时重算一次（ResizeObserver / MutationObserver），没有循环
-const FIT_MAX = 6;
+const FIT_MAX = 6, FIT_TITLE = 150;      // 歌名区至少留 150px（发布阻塞 B2 / test_header_never_overflows）
 let fitting = false;
 function fitHeader() {
   const hd = document.querySelector('header'); if (!hd || fitting) return;
@@ -347,7 +347,9 @@ function fitHeader() {
   const sw = document.querySelector('#hdr-sw span'); if (sw) { sw.parentElement.setAttribute('aria-label', sw.textContent); sw.parentElement.dataset.tip = sw.textContent; }
   let f = 0;
   hd.dataset.fit = 0;
-  while (f < FIT_MAX && hd.scrollWidth > hd.clientWidth) hd.dataset.fit = ++f;
+  // N1：切换器删除后宽窗口常停在 0 档，长芯片文字会把"正在播放"的歌名挤窄——歌名放不下且歌名区窄于 FIT_TITLE 也算放不下，继续往下收
+  const title = document.getElementById('np-v'), tight = () => !!title && title.scrollWidth > title.clientWidth && title.getBoundingClientRect().width < FIT_TITLE;
+  while (f < FIT_MAX && (hd.scrollWidth > hd.clientWidth || tight())) hd.dataset.fit = ++f;
   // 文字被收起的状态芯片（客户端 / 对局，3 档起）要能用 Tab 聚焦，聚焦时显示 data-tip；文字还在时不占 Tab 位
   for (const id of ['c-lcu', 'c-game']) { const c = document.getElementById(id); if (c) { if (f >= 3) c.tabIndex = 0; else c.removeAttribute('tabindex'); } }
   fitting = false;
@@ -432,7 +434,7 @@ header[data-fit] .np-text .k{white-space:nowrap;overflow:hidden}
 header:not([data-fit="0"]) .brand small{display:none}
 header[data-fit]:not([data-fit="0"]):not([data-fit="1"]) #npwave{display:none}
 header[data-fit]:not([data-fit="0"]):not([data-fit="1"]){gap:10px}     /* 960 空闲时差 1px 就要藏品牌字：先把间距收 2px */
-header:is([data-fit="3"],[data-fit="4"]) .brand h1{font-size:20px;letter-spacing:.14em}   /* 藏品牌字之前先收字距（960 英文空闲态不必掉到 5 档） */
+header[data-fit="4"] .brand h1{font-size:20px;letter-spacing:.14em}   /* 藏品牌字之前先收字距；N1 起 3 档（960 空闲）品牌字保持原大 */
 header:is([data-fit="3"],[data-fit="4"],[data-fit="5"],[data-fit="6"]) :is(#c-lcu,#c-game){padding:6px 9px;gap:0}
 header:is([data-fit="3"],[data-fit="4"],[data-fit="5"],[data-fit="6"]) .hdr-sw{padding:0 8px;gap:0}
 header:is([data-fit="3"],[data-fit="4"],[data-fit="5"],[data-fit="6"]) :is(#c-lcu,#c-game,.hdr-sw) span:not(.dot),
