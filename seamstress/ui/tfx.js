@@ -35,70 +35,79 @@ function texture(kind, p, id, G, lc) {
   const L = (x1, y1, x2, y2, c, sw = 1, o = 1) => `<line x1="${f1(x1)}" y1="${f1(y1)}" x2="${f1(x2)}" y2="${f1(y2)}" stroke="${c}" stroke-width="${sw}" stroke-opacity="${o}"/>`;
   const Ci = (x, y, r, c, o = 1) => `<circle cx="${f1(x)}" cy="${f1(y)}" r="${r}" fill="${c}" fill-opacity="${o}"/>`;
   const X = {
-    dimple: () => pat(7, 7, Ci(3.5, 3.5, 1.3, c1) + Ci(0, 0, 1.3, c1) + Ci(7, 0, 1.3, c1) + Ci(0, 7, 1.3, c1) + Ci(7, 7, 1.3, c1)),
-    chalkgrid: () => pat(12, 12, L(0, 0, 12, 0, c1, .8) + L(0, 0, 0, 12, c1, .8)),
-    wound: () => pat(4, 3, L(0, 1.5, 4, 1.5, c1, .9)),
-    patch: () => pat(60, 40, `<rect x="6" y="6" width="44" height="28" rx="3" fill="${c1}" fill-opacity=".5"/><rect x="9" y="9" width="38" height="22" rx="2" fill="none" stroke="${c0}" stroke-width=".8"/>`),
-    pinstripe: () => pat(8, 8, L(0, 0, 0, 8, c1, .8)),
-    hemfold: () => pat(w, h, `<rect y="${h - 14}" width="${w}" height="14" fill="${c1}" fill-opacity=".6"/>` + L(0, h - 14, w, h - 14, c0, 1)),
-    polka: () => pat(12, 12, Ci(3, 3, 2, c1) + Ci(9, 9, 2, c1)),
-    ruler: () => pat(10, h, L(0, h - 10, 0, h, c1, 1) + L(5, h - 6, 5, h, c1, .8)),
-    // U6（gate U0 §3.3）：裁缝划粉的三角记号，用题色线（粉笔虚线 = 未拥有，不能用作已拥有称号的常驻纹理）
-    chalkmark: () => pat(46, 26, `<path d="M6 10l5 -6 5 6Z M28 22l4 -5 4 5Z" fill="none" stroke="${lc}" stroke-width="1" stroke-linejoin="round"/>`),
-    knots: () => pat(28, 24, `<path d="M6 12 c4 -6 10 -6 8 0 c-2 6 4 6 8 0" fill="none" stroke="${c1}" stroke-width="1.2"/>`),
-    gingham: () => pat(12, 12, `<rect width="6" height="12" fill="${c0}" fill-opacity=".6"/><rect width="12" height="6" fill="${c1}" fill-opacity=".5"/>`),
-    twill: () => pat(6, 6, L(0, 6, 6, 0, c1, 1.2)),
-    satin: () => pat(w, h, `<rect width="${w}" height="${h}" fill="url(#${id}-g)"/>`) + `<linearGradient id="${id}-g" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="${c1}" stop-opacity="0"/><stop offset=".55" stop-color="${c1}" stop-opacity=".9"/><stop offset=".62" stop-color="${T.mist}" stop-opacity=".7"/><stop offset=".7" stop-color="${c1}" stop-opacity="0"/></linearGradient>`,
-    denim: () => pat(5, 5, L(0, 5, 5, 0, c1, 1.6) + L(-1, 1, 1, -1, c1, 1.6)),
-    velvet: () => pat(3, 3, Ci(1, 1, .7, c1, .8)),
-    basket: () => pat(16, 16, `<rect x="1" y="1" width="6" height="14" fill="${c1}" fill-opacity=".6"/><rect x="9" y="1" width="6" height="6" fill="${c0}" fill-opacity=".6"/><rect x="9" y="9" width="6" height="6" fill="${c1}" fill-opacity=".4"/>`),
-    lacefield: () => pat(16, 14, `<path d="M0 7 q4 -7 8 0 q4 7 8 0" fill="none" stroke="${c1}" stroke-width=".9"/>` + Ci(8, 3, 1.1, c1) + Ci(0, 11, 1.1, c1) + Ci(16, 11, 1.1, c1)),
-    tuft: () => pat(14, 14, `<path d="M7 7 l3 -3 M7 7 l-3 -3 M7 7 v4" stroke="${c1}" stroke-width="1"/>`),
-    dartlines: () => pat(w, h, `<path d="M${f1(gx0)} 0 L${f1(gx0 + h * .6)} ${f1(h / 2)} L${f1(gx0)} ${h} M${f1(gx0 + 20)} 0 L${f1(gx0 + 20 + h * .6)} ${f1(h / 2)} L${f1(gx0 + 20)} ${h}" fill="none" stroke="${c1}" stroke-width="1.2"/>`),
-    selvedge: () => pat(w, h, `<rect y="${h - 9}" width="${w}" height="9" fill="${c1}" fill-opacity=".6"/>` + Array.from({length: Math.ceil(w / 10)}, (_, i) => Ci(i * 10 + 5, h - 4.5, 1, c0)).join('')),
-    weft: () => pat(4, 6, L(0, 2, 4, 2, c1, 1.4)),
-    warp: () => pat(6, 4, L(2, 0, 2, 4, c1, 1.4)),
     snow: () => pat(26, 22, Ci(5, 5, 1.1, c1) + Ci(18, 14, .9, c1) + Ci(11, 19, .7, c1)),
     hex: () => pat(18, 31.2, `<path d="M9 0 L18 5.2 L18 15.6 L9 20.8 L0 15.6 L0 5.2Z M9 20.8 V31.2" fill="none" stroke="${c1}" stroke-width="1"/>`),
     chevron: () => pat(16, 12, `<path d="M0 10 L8 2 L16 10" fill="none" stroke="${c1}" stroke-width="1.6"/>`),
     scales: () => pat(12, 10, `<path d="M0 10 a6 6 0 0 1 12 0 M-6 5 a6 6 0 0 1 12 0 M6 5 a6 6 0 0 1 12 0" fill="none" stroke="${c1}" stroke-width="1.1"/>`),
     mantle: () => pat(22, h, `<path d="M11 0 C6 ${f1(h * .38)} 16 ${f1(h * .62)} 11 ${h}" fill="none" stroke="${c1}" stroke-width="2.2"/><path d="M2 0 C-1 ${f1(h * .38)} 5 ${f1(h * .62)} 2 ${h}" fill="none" stroke="${c2}" stroke-width="1"/>`),
-    drawstring: () => pat(30, h, `<path d="M0 12 q15 6 30 0" fill="none" stroke="${c1}" stroke-width="1.4"/>`),
-    gauze: () => pat(8, 8, L(0, 0, 8, 8, c1, .9) + L(8, 0, 0, 8, c1, .9)),
-    tulle: () => pat(9, 9, `<circle cx="4.5" cy="4.5" r="2.4" fill="none" stroke="${c1}" stroke-width=".8"/>`),
-    darn: () => pat(10, 10, L(0, 3, 10, 3, c1, 1.2) + L(3, 0, 3, 10, c0, 1.2)),
     pips: () => pat(22, 22, Ci(5, 5, 1.6, c1) + Ci(11, 11, 1.6, c1) + Ci(17, 17, 1.6, c1)),
     staff: () => pat(w, h, [0, 1, 2, 3, 4].map(i => L(gx0, h * .2 + i * h * .12, w, h * .2 + i * h * .12, c1, .8)).join('')),
     tarot: () => pat(40, 40, `<path d="M20 6 L23 17 L34 20 L23 23 L20 34 L17 23 L6 20 L17 17Z" fill="none" stroke="${c1}" stroke-width=".9"/>`),
     stars: () => pat(34, 26, Ci(6, 6, .9, c1) + Ci(24, 9, 1.2, c2) + Ci(15, 20, .8, c1) + Ci(30, 22, .7, c1)),
-    brocade: () => pat(28, 28, `<path d="M14 2 C20 8 20 20 14 26 C8 20 8 8 14 2Z" fill="none" stroke="${c0}" stroke-width="1.1"/><circle cx="14" cy="14" r="2" fill="${c2}"/>`),
-    damask: () => pat(34, 34, `<path d="M17 1 C27 9 27 25 17 33 C7 25 7 9 17 1Z M17 9 C21 13 21 21 17 25 C13 21 13 13 17 9Z" fill="none" stroke="${c1}" stroke-width="1.1"/>`),
-    satinstitch: () => pat(4, 12, L(0, 12, 4, 0, c1, 1.6)),
     capefold: () => pat(40, h, `<path d="M0 0 C14 ${f1(h * .38)} 26 ${f1(h * .38)} 40 ${h}" fill="none" stroke="${c1}" stroke-width="2"/>`),
-    tapestry: () => pat(8, 8, `<rect width="4" height="4" fill="${c0}" fill-opacity=".6"/><rect x="4" y="4" width="4" height="4" fill="${c2}" fill-opacity=".6"/>`),
-    quilt: () => pat(20, 20, `<path d="M10 0 L20 10 L10 20 L0 10Z" fill="none" stroke="${c2}" stroke-width="1"/>`),
     rune: () => pat(30, 26, `<path d="M5 20 L10 6 L15 20 M20 6 v14 M20 13 h6" fill="none" stroke="${c1}" stroke-width="1"/>`),
     brushed: () => pat(w, 3, L(0, 1, w, 1, c2, .5)),
     wheat: () => pat(14, 14, `<path d="M2 12 L12 2 M5 9 l-2 -3 M8 6 l-2 -3 M5 9 l3 2 M8 6 l3 2" stroke="${c1}" stroke-width="1"/>`),
     pennant: () => pat(24, h, `<path d="M0 0 L12 16 L24 0" fill="${c1}" fill-opacity=".5"/>`),
     segments5: () => pat(w, h, [0, 1, 2, 3, 4].map(i => `<rect x="${f1(gx0 + i * (w - gx0) / 5)}" y="${h - 5}" width="${f1((w - gx0) / 5 - 2)}" height="5" fill="${p[i % p.length]}"/>`).join('')),
     mosaic: () => pat(20, 20, `<rect x="1" y="1" width="8" height="8" fill="${c0}" fill-opacity=".6"/><rect x="11" y="11" width="8" height="8" fill="${c2}" fill-opacity=".6"/><rect x="11" y="1" width="8" height="8" fill="${c1}" fill-opacity=".4"/>`),
-    tartan: () => pat(24, 24, `<rect x="0" y="9" width="24" height="6" fill="${c1}" fill-opacity=".5"/><rect x="9" y="0" width="6" height="24" fill="${c1}" fill-opacity=".5"/>` + L(0, 3, 24, 3, c2, 1) + L(3, 0, 3, 24, c2, 1)),
     plate: () => pat(26, 20, `<rect x="1" y="1" width="24" height="18" rx="2" fill="none" stroke="${c1}" stroke-width="1"/>` + Ci(4, 4, 1, c1) + Ci(22, 4, 1, c1) + Ci(4, 16, 1, c1) + Ci(22, 16, 1, c1)),
     ledger: () => pat(w, 10, L(0, 9, w, 9, c1, .8)),
-    paper: () => pat(w, 12, L(0, 11, w, 11, c1, .7) + L(gx0, 0, gx0, 12, c2, .7)),
     wave: () => pat(40, 16, `<path d="M0 8 q10 -8 20 0 q10 8 20 0" fill="none" stroke="${c1}" stroke-width="1.4"/>`),
     veil: () => pat(6, 6, L(0, 0, 6, 0, c1, .6)),
     specimen: () => pat(30, 26, `<rect x="2" y="2" width="26" height="22" rx="2" fill="none" stroke="${c1}" stroke-width="1"/>` + Ci(15, 13, 3, c2, .7)),
     spiral: () => { const cx = (gx0 + w) / 2, cy = h / 2; let d = `M${f1(cx)} ${f1(cy)} m-4 0`; for (let i = 1; i <= 6; i++) d += ` a${4 * i} ${4 * i} 0 1 ${i % 2} ${i % 2 ? 8 * i : -8 * i} 0`; return pat(w, h, `<path d="${d}" fill="none" stroke="${c1}" stroke-width="1.1"/>`); },
-    fleece: () => pat(14, 12, `<path d="M2 8 a3 3 0 1 1 5 -2 a3 3 0 1 1 5 2" fill="none" stroke="${c1}" stroke-width="1.1"/>`),
     laurel: () => pat(18, 14, `<path d="M2 12 Q9 2 16 12" fill="none" stroke="${c1}" stroke-width="1"/><ellipse cx="6" cy="7" rx="2.4" ry="1.2" transform="rotate(-40 6 7)" fill="${c1}" fill-opacity=".7"/><ellipse cx="12" cy="7" rx="2.4" ry="1.2" transform="rotate(40 12 7)" fill="${c1}" fill-opacity=".7"/>`),
     columns: () => pat(26, h, `<rect x="8" y="${f1(h * .13)}" width="8" height="${f1(h * .74)}" fill="${c1}" fill-opacity=".45"/>` + L(5, h * .13, 19, h * .13, c1, 1.4) + L(5, h * .87, 19, h * .87, c1, 1.4)),
     crenel: () => pat(20, h, `<path d="M0 1 h10 v6 h10" fill="none" stroke="${c1}" stroke-width="1.6"/>`),
-    sharkskin: () => pat(4, 4, `<rect width="2" height="2" fill="${c1}" fill-opacity=".7"/><rect x="2" y="2" width="2" height="2" fill="${c2}" fill-opacity=".7"/>`),
-    // U6（gate U0 §3.2）：只有颜色区分的 4 条补一种纹理
-    ladder: () => pat(10, h, L(0, h * .3, 10, h * .3, c1, .9) + L(0, h * .7, 10, h * .7, c1, .9) + L(5, h * .3, 5, h * .7, c1, .8)),
-    looper: () => pat(12, h, `<path d="M0 ${h - 7} c3 -6 9 -6 12 0" fill="none" stroke="${c1}" stroke-width="1"/>`),
+    // WS5（2.0.3 改名后重配）：英雄联盟意象的纹理（峡谷三路、河道、草丛、军阵、护甲、符文……），替换原来的裁缝布纹
+    lanes: () => pat(w, h, L(gx0, h * .22, w, h * .22, c1, .9) + L(gx0, h * .8, w, h * .8, c1, .9) + L(gx0, h, w, 0, c1, .9)),
+    riftmap: () => pat(w, h, `<path d="M${f1(gx0)} ${f1(h * .1)} C${f1(gx0 + (w - gx0) * .3)} ${f1(h * .7)} ${f1(gx0 + (w - gx0) * .6)} ${f1(h * .2)} ${w} ${f1(h * .9)}" fill="none" stroke="${c1}" stroke-width="2.2"/>` + L(gx0, h * .3, w, h * .3, c1, .6) + L(gx0, h * .72, w, h * .72, c1, .6)),
+    temper: () => pat(32, h, `<path d="M0 ${f1(h * .62)} q4 -3 8 0 q4 3 8 0 q4 -3 8 0 q4 3 8 0" fill="none" stroke="${c1}" stroke-width="1"/>` + L(0, h * .62 + 5, 32, h * .62 + 5, c1, .5)),
+    flow: () => pat(40, 10, `<path d="M0 5 C10 2 20 8 30 5 S40 4 40 5" fill="none" stroke="${c1}" stroke-width=".9"/>`),
+    gust: () => pat(36, 22, `<path d="M2 8 H20 c4 0 4 -5 1 -5 M10 16 H30 c4 0 4 5 1 5" fill="none" stroke="${c1}" stroke-width="1"/>`),
+    brush: () => pat(10, h, `<path d="M2 ${h} q1 -8 -1 -14 M5 ${h} q0 -10 2 -16 M8 ${h} q-1 -7 1 -11" fill="none" stroke="${c1}" stroke-width=".9"/>`),
+    palisade: () => pat(9, h, `<path d="M2.5 ${h} V${f1(h * .35)} L4.5 ${f1(h * .22)} L6.5 ${f1(h * .35)} V${h}Z" fill="${c1}" fill-opacity=".35" stroke="${c1}" stroke-width=".8"/>`),
+    current: () => pat(30, 14, `<path d="M0 4 q7.5 -3 15 0 q7.5 3 15 0 M0 11 q7.5 3 15 0 q7.5 -3 15 0" fill="none" stroke="${c1}" stroke-width=".9"/>`),
+    gears: () => pat(26, 26, `<circle cx="13" cy="13" r="6" fill="none" stroke="${c1}" stroke-width="2.4" stroke-dasharray="1.6 1.5"/><circle cx="13" cy="13" r="3.4" fill="none" stroke="${c1}" stroke-width=".8"/>`),
+    contours: () => pat(60, h, [.3, .55, .8].map((y, i) => `<path d="M0 ${f1(h * y)} C15 ${f1(h * (y - .18))} ${30 + i * 4} ${f1(h * (y + .14))} 60 ${f1(h * y)}" fill="none" stroke="${c1}" stroke-width=".8"/>`).join('')),
+    links: () => pat(20, 12, `<ellipse cx="7" cy="6" rx="4.5" ry="3" fill="none" stroke="${c1}" stroke-width="1"/><ellipse cx="13" cy="6" rx="4.5" ry="3" fill="none" stroke="${c1}" stroke-width="1"/>`),
+    arcs: () => pat(30, h, `<path d="M4 ${h - 4} Q14 ${f1(h * .2)} 28 6" fill="none" stroke="${c1}" stroke-width="1.1"/>`),
+    mail: () => pat(6, 6, `<circle cx="3" cy="3" r="2.4" fill="none" stroke="${c1}" stroke-width=".7"/><circle cx="0" cy="0" r="2.4" fill="none" stroke="${c1}" stroke-width=".7"/><circle cx="6" cy="0" r="2.4" fill="none" stroke="${c1}" stroke-width=".7"/><circle cx="0" cy="6" r="2.4" fill="none" stroke="${c1}" stroke-width=".7"/><circle cx="6" cy="6" r="2.4" fill="none" stroke="${c1}" stroke-width=".7"/>`),
+    surge: () => pat(70, 12, L(0, 3, 40, 3, c1, 1) + L(30, 9, 70, 9, c1, .8)),
+    ironplate: () => pat(20, 14, `<rect y="1" width="20" height="11" fill="${c1}" fill-opacity=".25"/>` + L(0, 1, 20, 1, c1, 1.2) + Ci(10, 6.5, 1.1, c1)),
+    sigil: () => pat(34, 30, `<circle cx="17" cy="15" r="8" fill="none" stroke="${c1}" stroke-width=".9"/><path d="M17 8 L23.1 18.5 H10.9Z" fill="none" stroke="${c1}" stroke-width=".8"/>`),
+    chain: () => pat(16, h, [.24, .7].map(y => `<ellipse cx="8" cy="${f1(h * y)}" rx="6" ry="2.6" fill="none" stroke="${c1}" stroke-width="1.1"/>`).join('')),
+    rays: () => pat(w, h, Array.from({length: 7}, (_, i) => L(w, 0, gx0 + i * (w - gx0) / 6, h, c1, .8)).join('')),
+    cracks: () => pat(48, h, `<path d="M6 0 L10 ${f1(h * .3)} L7 ${f1(h * .5)} L12 ${f1(h * .8)} L10 ${h} M10 ${f1(h * .3)} L16 ${f1(h * .4)}" fill="none" stroke="${c1}" stroke-width=".9"/>`),
+    souls: () => pat(24, h, `<path d="M6 ${h} C2 ${f1(h * .6)} 10 ${f1(h * .5)} 6 ${f1(h * .2)}" fill="none" stroke="${c1}" stroke-width=".9"/>` + Ci(6, h * .14, 1.2, c1)),
+    slashes: () => pat(14, 12, L(2, 10, 8, 2, c1, 1) + L(8, 12, 13, 5, c1, .8)),
+    twinslash: () => pat(22, h, L(2, h, 12, 0, c1, 1) + L(7, h, 17, 0, c1, 1)),
+    ridge: () => pat(30, h, `<path d="M0 ${f1(h * .45)} L8 ${f1(h * .2)} L15 ${f1(h * .38)} L22 ${f1(h * .12)} L30 ${f1(h * .45)}" fill="none" stroke="${c1}" stroke-width="1.1"/>`),
+    leaves: () => pat(18, 16, `<path d="M3 13 C3 7 9 4 14 3 C13 8 9 13 3 13Z" fill="${c1}" fill-opacity=".35" stroke="${c1}" stroke-width=".7"/>`),
+    rings: () => pat(w, h, [1, 2, 3, 4, 5, 6].map(i => `<circle cx="${w - 20}" cy="${f1(h / 2)}" r="${i * 12}" fill="none" stroke="${c1}" stroke-width=".8"/>`).join('')),
+    shieldwall: () => pat(18, h, `<path d="M3 ${f1(h * .28)} H15 V${f1(h * .55)} Q15 ${f1(h * .72)} 9 ${f1(h * .82)} Q3 ${f1(h * .72)} 3 ${f1(h * .55)}Z" fill="${c1}" fill-opacity=".3" stroke="${c1}" stroke-width=".8"/>`),
+    ingots: () => pat(20, 12, `<path d="M3 10 L5 4 H15 L17 10Z" fill="${c1}" fill-opacity=".35" stroke="${c1}" stroke-width=".7"/>`),
+    pulse: () => { let d = `M${f1(gx0)} ${f1(h / 2)}`; for (let x = gx0; x + 40 < w; x += 60) d += ` H${f1(x + 24)} l3 -8 l4 16 l3 -8`; return pat(w, h, `<path d="${d} H${w}" fill="none" stroke="${c1}" stroke-width="1"/>`); },
+    barrier: () => pat(w, h, [10, 22, 34, 46, 58].map(r => `<path d="M${w} ${f1(h / 2 - r)} A${r} ${r} 0 0 0 ${w} ${f1(h / 2 + r)}" fill="none" stroke="${c1}" stroke-width=".9"/>`).join('')),
+    tide: () => pat(30, 16, `<path d="M0 12 C8 4 16 4 20 9 C21 6 18 4 16 6" fill="none" stroke="${c1}" stroke-width="1"/>`),
+    starburst: () => pat(40, 30, `<path d="${STAR4(8, 8, 3)} ${STAR4(28, 20, 2)}" fill="${c1}"/>`),
+    spears: () => pat(12, h, L(6, h, 6, h * .25, c1, .9) + `<path d="M4.5 ${f1(h * .3)} L6 ${f1(h * .1)} L7.5 ${f1(h * .3)}Z" fill="${c1}"/>`),
+    suits: () => pat(30, 28, `<path d="M8 4 L11 8 L8 12 L5 8Z" fill="none" stroke="${c1}" stroke-width=".9"/>` + Ci(22, 17, 1.6, c1) + Ci(20, 20, 1.6, c1) + Ci(24, 20, 1.6, c1) + L(22, 19, 22, 23, c1, .9)),
+    blast: () => pat(w, h, Array.from({length: 12}, (_, i) => { const t = i * Math.PI / 6, cx = w - 30, cy = h / 2; return L(cx + Math.cos(t) * 10, cy + Math.sin(t) * 10, cx + Math.cos(t) * 44, cy + Math.sin(t) * 44, c1, .9); }).join('')),
+    masonry: () => pat(24, 12, `<path d="M0 .5 H24 M0 6.5 H24 M6 .5 V6.5 M18 6.5 V12.5" fill="none" stroke="${c1}" stroke-width=".9"/>`),
+    rivets: () => pat(14, 14, Ci(7, 7, 1.6, c1) + Ci(6.5, 6.5, .5, T.mist, .7)),
+    smoke: () => pat(40, h, `<path d="M0 ${f1(h * .7)} C10 ${f1(h * .5)} 14 ${f1(h * .9)} 22 ${f1(h * .6)} S36 ${f1(h * .3)} 40 ${f1(h * .5)}" fill="none" stroke="${c1}" stroke-width="2" stroke-opacity=".6"/><path d="M0 ${f1(h * .3)} C12 ${f1(h * .15)} 26 ${f1(h * .45)} 40 ${f1(h * .25)}" fill="none" stroke="${c2}" stroke-width=".8"/>`),
+    warpaint: () => pat(30, h, `<path d="M4 ${f1(h * .8)} L12 ${f1(h * .2)} M9 ${f1(h * .85)} L17 ${f1(h * .25)} M14 ${f1(h * .9)} L22 ${f1(h * .3)}" fill="none" stroke="${c1}" stroke-width="2.2" stroke-opacity=".6" stroke-linecap="round"/>`),
+    incline: () => pat(w, h, L(gx0, h - 3, w, 8, c1, 1) + L(gx0, h - 12, w, -1, c1, .6) + L(gx0 + 30, h, w, 17, c1, .6)),
+    pentas: () => pat(30, 26, `<path d="${STAR5(8, 8, 3)} ${STAR5(22, 19, 2.4)}" fill="${c1}"/>`),
+    filigree: () => pat(32, 20, `<path d="M2 10 C2 4 10 4 10 10 C10 14 6 14 6 11 M30 10 C30 16 22 16 22 10 C22 6 26 6 26 9" fill="none" stroke="${c1}" stroke-width=".9"/>`),
+    snips: () => pat(28, h, `<path d="M6 ${f1(h * .3)} q6 4 12 0 M14 ${f1(h * .75)} q6 -4 12 0" fill="none" stroke="${c1}" stroke-width="1.1"/>`),
+    ranks: () => pat(10, 9, `<path d="M2 7 a3 3 0 0 1 6 0Z" fill="${c1}" fill-opacity=".35" stroke="${c1}" stroke-width=".6"/>`),
+    sprigs: () => pat(22, 18, `<path d="M3 16 C8 12 12 8 19 3" fill="none" stroke="${c1}" stroke-width=".8"/><ellipse cx="8" cy="10" rx="2.6" ry="1.2" transform="rotate(-50 8 10)" fill="${c1}" fill-opacity=".6"/><ellipse cx="15" cy="9" rx="2.6" ry="1.2" transform="rotate(20 15 9)" fill="${c1}" fill-opacity=".6"/>`),
+    denticle: () => pat(8, 6, `<path d="M0 5 L4 1 L8 5" fill="none" stroke="${c1}" stroke-width=".9"/>`),
+    mist: () => pat(w, h, `<path d="M${f1(gx0)} ${f1(h * .7)} C${f1(gx0 + 40)} ${f1(h * .4)} ${f1(w - 60)} ${f1(h * .95)} ${w} ${f1(h * .45)}" fill="none" stroke="${c1}" stroke-width="3" stroke-opacity=".5"/><path d="M${f1(gx0 + 20)} ${f1(h * .3)} C${f1(gx0 + 70)} ${f1(h * .1)} ${f1(w - 40)} ${f1(h * .6)} ${w} ${f1(h * .2)}" fill="none" stroke="${T.lace}" stroke-width="1.6" stroke-opacity=".45"/>`),
+    // U6（gate U0 §3.2）：只有颜色区分的条目补的纹理（长线 / 同心结）
     meander: () => pat(64, h, `<path d="M0 ${f1(h * .5)} C16 ${f1(h * .2)} 32 ${f1(h * .8)} 48 ${f1(h * .5)} S64 ${f1(h * .35)} 64 ${f1(h * .5)}" fill="none" stroke="${c1}" stroke-width="1.1"/>`),
     lattice: () => pat(16, 16, `<path d="M8 1 L15 8 L8 15 L1 8Z M8 5 L11 8 L8 11 L5 8Z" fill="none" stroke="${c1}" stroke-width=".9"/>`),
   };
@@ -161,19 +170,17 @@ function particle(kind, c, x, y, r) {
   const T = tok(); x = f1(x); y = f1(y);
   switch (kind) {
     case 'mote': return `<circle cx="${x}" cy="${y}" r="${f1(1.1 + r * .5)}" fill="${T.mist}"/>`;
-    case 'thread': case 'lint': return `<path d="M${x} ${y} q3 -4 7 -1" fill="none" stroke="${c}" stroke-width="1.1" stroke-linecap="round"/>`;
-    case 'sequin': return `<circle cx="${x}" cy="${y}" r="1.8" fill="${c}"/><circle cx="${f1(x - .6)}" cy="${f1(y - .6)}" r=".6" fill="${T.mist}"/>`;
     case 'glint': case 'star': return `<path d="M${x} ${f1(y - 3)} L${f1(+x + .8)} ${y} L${x} ${f1(+y + 3)} L${f1(x - .8)} ${y}Z M${f1(x - 3)} ${y} L${x} ${f1(+y + .8)} L${f1(+x + 3)} ${y} L${x} ${f1(y - .8)}Z" fill="${kind === 'star' ? T.mist : c}"/>`;
     case 'spark': case 'streak': return `<line x1="${x}" y1="${y}" x2="${f1(+x + (kind === 'streak' ? 10 : 4))}" y2="${f1(y - (kind === 'streak' ? 0 : 2))}" stroke="${c}" stroke-width="1.3" stroke-linecap="round"/>`;
     case 'snow': return `<circle cx="${x}" cy="${y}" r="1.3" fill="${T.mist}"/>`;
     case 'ember': return `<circle cx="${x}" cy="${y}" r="1.4" fill="${c}"/>`;
     case 'voidmote': return `<circle cx="${x}" cy="${y}" r="1.5" fill="${c}" fill-opacity=".9"/>`;
-    case 'bubble': return `<circle cx="${x}" cy="${y}" r="2.6" fill="none" stroke="${c}" stroke-width=".9"/>`;
-    case 'clipping': return `<path d="M${x} ${y} q1.2 -1.6 3 -.6" fill="none" stroke="${c}" stroke-width="1" stroke-linecap="round"/>`;
+    case 'leaf': return `<path d="M${x} ${y} q2 -3 5 -2 q-2 3 -5 2Z" fill="${c}"/>`;
+    case 'chip': return `<path d="M${x} ${y} l2.4 .8 l-1.2 2Z" fill="${c}"/>`;
     default: return `<circle cx="${x}" cy="${y}" r="1.2" fill="${c}"/>`;
   }
 }
-const DRIFT = {snow: [0, 1], ember: [0, -1], voidmote: [0, -1], mote: [0, -1], bubble: [0, -1], lint: [1, 0], spark: [1, -.6], streak: [1, 0], clipping: [0, 1], thread: [.4, 1]};
+const DRIFT = {leaf: [.7, .6], chip: [.5, 1], snow: [0, 1], ember: [0, -1], voidmote: [0, -1], mote: [0, -1], spark: [1, -.6], streak: [1, 0]};
 
 // ---------------------------------------------------------------- 绣章（U6 r2：George 的原话"每个称号一个专属横幅特效"）
 // 每个称号一枚：静态 = 一枚贴布绣 / 线迹小图（布片 α ≤ .28 + 线色 0.9px 锁边，不画实心亮色剪贴画），放在名字区和缎带之间的空列；
@@ -216,83 +223,76 @@ const zig = (x0, x1, y, a, step) => { let d = `M${f1(x0)} ${f1(y)}`; for (let x 
 const wave = (x0, x1, y, a, per) => { let d = `M${f1(x0)} ${f1(y)}`; for (let x = x0; x < x1; x += per) d += ` q${f1(per / 4)} ${-a} ${f1(per / 2)} 0 q${f1(per / 4)} ${a} ${f1(per / 2)} 0`; return d; };
 const HEART = 'M10 17 C3 12 3 6 7 5 C9 4.5 10 6 10 7 C10 6 11 4.5 13 5 C17 6 17 12 10 17Z';
 const HEX = (x, y, r) => `M${f1(x)} ${f1(y - r)} L${f1(x + r * .866)} ${f1(y - r / 2)} L${f1(x + r * .866)} ${f1(y + r / 2)} L${f1(x)} ${f1(y + r)} L${f1(x - r * .866)} ${f1(y + r / 2)} L${f1(x - r * .866)} ${f1(y - r / 2)}Z`;
+const STAR4 = (x, y, r) => `M${f1(x)} ${f1(y - r)} L${f1(x + r * .28)} ${f1(y)} L${f1(x)} ${f1(y + r)} L${f1(x - r * .28)} ${f1(y)}Z M${f1(x - r)} ${f1(y)} L${f1(x)} ${f1(y + r * .28)} L${f1(x + r)} ${f1(y)} L${f1(x)} ${f1(y - r * .28)}Z`;
+const STAR5 = (x, y, r) => 'M' + Array.from({length: 10}, (_, i) => { const a = (i * 36 - 90) * Math.PI / 180, q = i % 2 ? r * .42 : r; return `${f1(x + Math.cos(a) * q)} ${f1(y + Math.sin(a) * q)}`; }).join(' L') + 'Z';
 const SHEARS = (K, sc, col) => {            // 小剪刀：两片刃 + 两个指环，支点在 (0,0)；返回 [上刃, 下刃]
   const blade = sg => `<path d="M0 0 L${9 * sc} ${-1.4 * sg * sc} Q${10 * sc} 0 ${9 * sc} ${.4 * sg * sc} L0 ${1.2 * sg * sc}Z" fill="${K.silver}"/><circle cx="${-4 * sc}" cy="${3.4 * sg * sc}" r="${2.3 * sc}" fill="none" stroke="${col}" stroke-width="1.2" vector-effect="non-scaling-stroke"/><path d="M0 0 L${-2.6 * sc} ${2 * sg * sc}" stroke="${col}" stroke-width="1.2" vector-effect="non-scaling-stroke"/>`;
   return [blade(-1) + K.pv(10 * sc), blade(1) + K.pv(10 * sc)];
 };
 const EMB = {
   // ---------------- 白银 · 起步
-  hf_thimble: K => [K.a('M5 18 V9 Q5 3 10 3 Q15 3 15 9 V18 Z', 'drop', .08, .3) + K.p('M4.5 18 H15.5', 'draw', .3, .15, {sw: 1.4})
-    + [7.5, 10.5, 13.5].map((y, r) => K.g([6.5, 10, 13.5].map(x => K.c(x + (r % 2) * 1.2 - .6, y, .75)).join(''), 'press', .42 + r * .12, .2)).join(''), ''],
-  hf_basting: K => { let a = '', x = K.x0 + 4, i = 0; const r = rng(7);
-    while (x < K.x1 - 8) { const l = 7 + r() * 8, y = K.bot + (r() - .5) * 2; a += K.p(`M${f1(x)} ${f1(y)} L${f1(x + l)} ${f1(y + (r() - .5) * 1.6)}`, 'sl', .18 + Math.min(i, 9) * .06, .18, {sw: 1.3, ex: '--dx:-5px'}); x += l + 5 + r() * 6; i++; }
-    return [K.p('M3 16 L17 4', 'draw', .05, .25, {st: K.silver, sw: 1.2}) + K.p('M17 4 C20 11 9 19 4 12 C2 9 6 7 8 10', 'draw', .25, .35, {sw: .9}), a]; },
-  hf_spool: K => [K.a('M6 4 H14 V16 H6Z', 'fade', .05, .2, {fill: K.d1, fo: .22}) + K.p('M4 3.5 H16 M4 16.5 H16', 'pop', .05, .2, {sw: 1.8})
-    + [6, 8, 10, 12, 14].map((y, i) => K.p(`M6.4 ${y} H13.6`, 'draw', .22 + i * .1, .14, {st: K.d1, sw: 1.1})).join(''),
-    K.p(`M${f1(K.bx(14))} ${f1(K.by(12))} C${f1(K.bx(22))} ${f1(K.by(14))} ${f1(K.bx(20))} ${f1(K.h - 6)} ${f1(K.x1)} ${f1(K.bot)}`, 'draw', .15, .5, {st: K.d1, sw: .9})],
-  hf_patch: K => [K.at(10, 10, K.a('M-7 -6 H7 V6 H-7Z', 'drop', .08, .28, {fill: K.d1, fo: .32}) + K.p('M-6 -7.4 l1 1.6 M-3 -7.4 l1 1.6 M0 -7.4 l1 1.6 M3 -7.4 l1 1.6 M6 -7.4 l1 1.6 M8.4 -5 l-1.6 1 M8.4 -2 l-1.6 1 M8.4 1 l-1.6 1 M8.4 4 l-1.6 1 M6 7.4 l-1 -1.6 M3 7.4 l-1 -1.6 M0 7.4 l-1 -1.6 M-3 7.4 l-1 -1.6 M-6 7.4 l-1 -1.6 M-8.4 5 l1.6 -1 M-8.4 2 l1.6 -1 M-8.4 -1 l1.6 -1 M-8.4 -4 l1.6 -1', 'draw', .38, .48, {sw: .9}), 4), ''],
-  hf_pin: K => [K.g(K.p('M3 17 L7.4 12.6', '', 0, 0, {st: K.silver, sw: 1.3}) + K.p('M10.4 9.6 L15 5', '', 0, 0, {st: K.silver, sw: 1.3}) + K.p('M7.4 12.6 L10.4 9.6', '', 0, 0, {st: K.silver, sw: 1.3, so: .35}), 'sd', .1, .3, '--dx:-6px;--dy:6px')
-    + K.c(16, 4, 2.2, 'pop', .4, .2, {fill: K.d0}), ''],
-  hf_hem: K => [K.a('M3 15 H17 L17 8 Z', 'fade', .1, .2, {fill: K.d1}) + K.p('M3 15 L17 8', 'draw', .2, .2),
-    K.f(`M${f1(K.x0)} ${f1(K.h - 11)} H${f1(K.x1)} V${f1(K.h - 3)} H${f1(K.x0)}Z`, 'gy', .05, .3, K.d1, .18) + K.p(`M${f1(K.x0)} ${f1(K.h - 11)} H${f1(K.x1)}`, 'draw', .2, .3, {sw: .9})
-    + K.p(Array.from({length: Math.floor((K.x1 - K.x0) / 7)}, (_, i) => `M${f1(K.x0 + 3 + i * 7)} ${f1(K.h - 4)} l2.4 -6`).join(' '), 'draw', .42, .48, {sw: .9})],
-  hf_button: K => [K.p('M1 18.5 H19', 'draw', .05, .2, {sw: 1}) + K.g(K.btn(5.5, 6, 3.2, K.d0), 'drop', .15, .22) + K.g(K.btn(14, 8.5, 3.6, K.d1), 'drop', .3, .22) + K.g(K.btn(8.5, 14.5, 3, K.LC), 'drop', .45, .22), ''],
-  hf_tape: K => { const y = K.h - 9, ticks = Array.from({length: Math.floor((K.x1 - K.x0) / 6)}, (_, i) => `M${f1(K.x0 + 3 + i * 6)} ${f1(y)} v${i % 5 === 4 ? 4 : 2.2}`).join(' ');
-    return [K.a('M4 5 H16 V15 H4Z', 'pop', .05, .2, {fill: K.d0, fo: .35}) + K.p('M7 8 V12 M10 8 V12 M13 8 V12', 'fade', .2, .15, {sw: .8}),
-      K.g(K.f(`M${f1(K.x0)} ${f1(y)} H${f1(K.x1)} V${f1(y + 5)} H${f1(K.x0)}Z`, '', 0, 0, K.d0, .3), 'gx', .05, .4) + K.p(ticks, 'draw', .2, .6, {sw: .8})]; },
-  hf_chalk: K => { const y = Math.min(K.h - 10, K.cy + 8);
-    return [K.a('M4 15 L16 15 L10 5Z', 'tilt', .05, .25, {fill: K.d1, fo: .45}),
-      K.p(`M${f1(K.r0)} ${f1(y)} H${f1(K.x1)}`, 'draw', .2, .55, {st: K.d1, sw: 1.5, so: .75}) + K.mv(K.f('M-3 -2 L3 -2 L0 3Z', '', 0, 0, K.d1, .9), K.r0, y, K.x1, y, .2, .55)]; },
-  hf_knot: K => [K.g(K.p('M0 12 C4 12 6 6 10 7 C14 8 13 13 9.5 12.4', 'draw', .08, .42, {st: K.d0, sw: 1.5}) + K.p('M20 8 C16 8 14 14 10 13 C6 12 7 7 10.5 7.6', 'draw', .14, .42, {st: K.d1, sw: 1.5}), 'tight', .58, .22, '--sx:1.18'), ''],
-  hf_lint: K => [K.g(K.p('M3 15 L10 8', '', 0, 0, {sw: 1.6}) + K.a('M9 5 L16 12 L13 15 L6 8Z', '', 0, 0, {fill: K.d0, fo: .5}) + K.p('M10 14 l1 2 M12 12.5 l1.6 1.6 M13.6 11 l2 1', '', 0, 0, {sw: .7}), 'sl', .08, .45, '--dx:-10px'),
-    [0, 1, 2, 3].map(i => K.dr(K.p(`M${f1(K.bx(15) + i * 7)} ${f1(K.by(4 + i * 4))} q2 -2.5 4.5 -.6`, '', 0, 0, {st: K.d1, sw: 1}), 16, 0, .15 + i * .05, .45)).join('')],
-  hf_apron: K => [K.a('M6 3 H14 V7 L17 9 V18 H3 V9 L6 7Z', 'drop', .05, .28, {fill: K.d0}) + K.p('M7 12 H13 V16 H7Z', 'draw', .3, .2, {sw: .8})
-    + K.g(K.p('M8.5 12 V8.5 M11.5 12 V9', '', 0, 0, {st: K.silver, sw: .8}) + K.c(8.5, 8.2, .9, '', 0, 0, {fill: K.d1}) + K.c(11.5, 8.7, .9, '', 0, 0, {fill: K.d1}), 'rise', .5, .2)
-    + K.p('M3 9 C0 9 0 13 1.5 15', 'draw', .55, .2, {sw: .8}) + K.p('M17 9 C20 9 20 13 18.5 15', 'draw', .6, .2, {sw: .8}), ''],
+  hf_thimble: K => [K.c(10, 10, 7.6, 'ring', .05, .25, {fill: K.d0, fo: .32, st: K.LC, sw: 1}) + K.p('M6 8.4 L10 12.4 L14 8.4', 'draw', .32, .2, {st: K.silver, sw: 1.6}) + K.c(10, 5, .9, 'pop', .5, .15, {fill: K.mist}), ''],
+  hf_basting: K => [K.g(K.a('M4.2 16.6 L14.6 5.4 L17.4 2.6 L16 6.2 L5.6 17.6Z', '', 0, 0, {fill: K.silver, fo: .5, sw: .8}) + K.p('M2.4 14 L7.2 18.6', '', 0, 0, {sw: 1.6}) + K.p('M1.6 18.6 L4.6 15.8', '', 0, 0, {st: K.d0, sw: 2}), 'sd', .04, .26, '--dx:-6px;--dy:6px')
+    + K.mv(K.star4(0, 0, 2.4, K.mist), 6, 15, 16.4, 3.8, .3, .32) + K.g(K.star4(16.6, 3.4, 2, K.mist), 'pop', .6, .15), ''],
+  hf_spool: K => { const helm = (x, y) => `M${f1(x - 2.6)} ${f1(y)} V${f1(y - 2.4)} C${f1(x - 2.6)} ${f1(y - 5.6)} ${f1(x + 2.6)} ${f1(y - 5.6)} ${f1(x + 2.6)} ${f1(y - 2.4)} V${f1(y)}Z`;
+    return [K.p('M1 15.6 H19', 'draw', .02, .3, {sw: 1}) + [4, 10, 16].map((x, i) => K.g(K.a(helm(x, 14.6), '', 0, 0, {fill: i === 1 ? K.d1 : K.d0, fo: .5}) + K.p(`M${x - 1.6} 12.2 H${x + 1.6}`, '', 0, 0, {st: K.mist, sw: .8}), 'sl', .1 + i * .12, .22, '--dx:-6px')).join(''),
+      K.p(`M${f1(K.r0)} ${f1(K.bot)} H${f1(K.x1)}`, 'draw', .1, .5, {st: K.d1, sw: 1, so: .7}) + K.mv(K.a(helm(0, 0), '', 0, 0, {fill: K.d1, fo: .6}), K.r0, K.bot - 1, K.x1 - 6, K.bot - 1, .25, .6)]; },
+  hf_patch: K => [K.p('M2 8 H11 C14 8 14.6 3.4 11.6 3.4 C9.6 3.4 9.2 5.6 10.6 6.2', 'draw', .05, .32, {st: K.d0, sw: 1.4}) + K.p('M2 12 H14 C17.6 12 17.6 17 14.4 17 C12.4 17 12.2 15 13.6 14.5', 'draw', .14, .32, {st: K.d1, sw: 1.4})
+    + K.p('M4 15.6 H8.5', 'draw', .3, .15, {sw: 1}) + K.a('M15 2.5 C18.4 1.4 19.4 4.6 16.8 6.8 C15.6 6.2 15 4.6 15 2.5Z', 'tilt', .42, .25, {fill: K.d0, fo: .55}), ''],
+  hf_pin: K => [K.g(K.a('M2 15.4 L6.6 11.8 L8.2 14 L3.6 17.6Z', '', 0, 0, {fill: K.d0, fo: .55}) + K.a('M6.9 11.2 L11.6 7.6 L13 9.6 L8.3 13.2Z', '', 0, 0, {fill: K.d1, fo: .45}) + K.a('M11.8 6.8 L16.2 3.4 L17.8 5.8 L13.3 9.2Z', '', 0, 0, {fill: K.d0, fo: .55}), 'gx', .05, .32)
+    + K.c(17.3, 4.4, 1.1, 'pop', .42, .15, {fill: K.mist}),
+    [0, 1, 2, 3].map(i => { const x = K.r0 + 10 + i * Math.min(20, (K.x1 - K.r0 - 20) / 3), y = K.h - 3;
+      return K.p(`M${f1(x)} ${f1(y)} q1 -5 -1.6 -8.4 M${f1(x)} ${f1(y)} q.6 -4 3.4 -6.4 M${f1(x)} ${f1(y)} q-.6 -3 -3.4 -4.6`, 'gy', .2 + i * .08, .2, {st: K.d1, sw: 1}); }).join('')],
+  hf_hem: K => [K.p('M1 18.6 H19', 'draw', .02, .15, {sw: .9}) + [4.5, 15.5].map((x, i) => K.g(K.p(`M${x} 18.5 V5.6`, '', 0, 0, {sw: 1.2}) + K.f(`M${x - 1.5} 6 L${x} 1.6 L${x + 1.5} 6Z`, '', 0, 0, K.silver, .9), 'drop', .05 + i * .09, .22)).join('')
+    + K.p('M4.5 11 H15.5', 'draw', .35, .25, {st: K.d1, sw: 1.6}),
+    K.p(`M${f1(K.r0)} ${f1(K.cy)} H${f1(K.x1)}`, 'draw', .45, .4, {st: K.d1, sw: 1.1, so: .6})],
+  hf_button: K => [K.p('M6 18.5 H14', 'draw', .02, .15, {sw: 1}) + K.p('M10 18.5 V10', 'gy', .06, .2, {sw: 1.3}) + K.a('M3.5 7 C7 2.6 13 2.6 16.5 7 C13 11.4 7 11.4 3.5 7Z', 'pop', .22, .25, {fill: K.d0, fo: .45})
+    + K.c(10, 7, 1.8, 'pop', .4, .15, {fill: K.d1}),
+    K.p(wave(K.r0, K.x1, K.bot - 2, 1.8, 20), 'draw', .2, .55, {st: K.d1, sw: 1.2, so: .7})],
+  hf_tape: K => [K.g(K.p('M5 2.6 H15 M5 17.4 H15', '', 0, 0, {sw: 1.4}) + K.a('M6 3 H14 C14 7 11 8.6 10 10 C9 8.6 6 7 6 3Z M6 17 H14 C14 13 11 11.4 10 10 C9 11.4 6 13 6 17Z', '', 0, 0, {fill: K.d1, fo: .2}), 'twirl', .04, .36)
+    + K.f('M7.4 16.6 H12.6 C12.2 14.6 10.6 13.4 10 13 C9.4 13.4 7.8 14.6 7.4 16.6Z', 'gy', .45, .3, K.d0, .75) + K.p('M10 10.6 V13', 'fade', .42, .2, {st: K.d0, sw: .8}), ''],
+  hf_chalk: K => { const y = Math.min(K.h - 9, K.cy + 8), x0 = K.r0, x1 = K.x1 - 6;
+    return [K.c(10, 10, 7.6, 'fade', .02, .2, {fill: K.d0, fo: .25, st: K.LC, sw: .9}) + K.g(K.f('M10 3.4 L11.7 10 L8.3 10Z', '', 0, 0, K.d1, .95) + K.f('M10 16.6 L11.7 10 L8.3 10Z', '', 0, 0, K.silver, .6), 'rot', .1, .4, '--r:-80deg') + K.c(10, 10, .9, 'pop', .3, .15, {fill: K.mist}),
+      K.p(`M${f1(x0)} ${f1(y)} C${f1(x0 + 24)} ${f1(y - 10)} ${f1(x1 - 30)} ${f1(y + 6)} ${f1(x1)} ${f1(y - 6)}`, 'draw', .25, .5, {st: K.d1, sw: 1.3}) + K.c(x1, y - 6, 2, 'pop', .72, .15, {fill: K.d1})]; },
+  hf_knot: K => [K.a('M1.5 4 H9.5 V10 C9.5 13.5 7.5 15.6 5.5 16.8 C3.5 15.6 1.5 13.5 1.5 10Z', 'sl', .05, .3, {fill: K.d0, fo: .45, ex: '--dx:-6px'}) + K.a('M10.5 4 H18.5 V10 C18.5 13.5 16.5 15.6 14.5 16.8 C12.5 15.6 10.5 13.5 10.5 10Z', 'sr', .05, .3, {fill: K.d1, fo: .45, ex: '--dx:6px'})
+    + K.p('M5.5 6.5 V12 M14.5 6.5 V12', 'draw', .4, .2, {sw: 1}), ''],
+  hf_lint: K => [K.f('M2.5 15.5 C5.5 6 13 3.6 18.5 5.6 C13 6.2 7.6 9 2.5 15.5Z', 'fade', .12, .2, K.d0, .5) + K.p('M2.5 15.5 C5.5 6 13 3.6 18.5 5.6', 'draw', .05, .22, {st: K.mist, sw: 1.4}),
+    [0, 1, 2, 3].map(i => K.dr(K.c(K.r0 + 8 + i * 11, K.cy + 3 + (i % 2) * 4, 1.8, '', 0, 0, {fill: K.d1}), 14, -2, .18, .4)).join('')],
+  hf_apron: K => [K.p('M5.5 18 L13 6.6', 'fade', .02, .15, {st: K.d0, sw: 3.2, so: .6}) + K.g(K.p('M10.6 4.6 L15.6 8', '', 0, 0, {sw: 1.4}) + K.p('M13.1 6.3 L15.6 2.4', '', 0, 0, {st: K.silver, sw: 1.6}) + K.c(16, 1.8, 1, '', 0, 0, {fill: K.LC}), 'sd', .15, .3, '--dx:5px;--dy:-7px')
+    + K.c(8, 14.2, 1.2, 'pop', .5, .15, {fill: K.d1}), ''],
   // ---------------- 白银 · 条件
-  hf_tailor: K => [K.p('M3 3 C8 7 5 13 3 17', 'draw', .05, .3, {sw: 1}) + K.p('M17 3 C12 7 15 13 17 17', 'draw', .1, .3, {sw: 1}) + K.f('M5 3 C10 7 7 13 5 17 H15 C13 13 10 7 15 3Z', 'fade', .3, .25, K.d0, .35),
+  hf_tailor: K => [[0, 1, 2].map(i => K.p(`M4 ${18 - i * 4} L10 ${13 - i * 4} L16 ${18 - i * 4}`, 'draw', .08 + i * .12, .18, {st: i === 2 ? K.silver : K.LC, sw: 1.5})).join('') + K.g(K.star4(10, 2.2, 2.2, K.mist), 'pop', .5, .15),
     K.p(wave(K.r0, K.x1, K.bot - 1, 2.2, 22), 'draw', .2, .6, {st: K.d0, sw: 1.4})],
-  hf_shears: K => { const [a, b] = SHEARS(K, 1.2, K.gold);
-    return [K.at(6, 10, K.g(a, 'rot', .08, .26, '--r:-22deg') + K.g(b, 'rot', .08, .26, '--r:22deg')),
-      K.p(`M${f1(K.bx(17))} ${f1(K.by(10))} L${f1(K.x1)} ${f1(K.by(10) + 4)}`, 'draw', .34, .4, {sw: 1})]; },
-  hf_silk: K => { const y = K.cy + 6;
-    return [K.a('M3 16 C6 6 12 14 17 4 L18 6 C13 16 7 9 4.6 17Z', 'sl', .05, .3, {fill: K.d1, fo: .4, ex: '--dx:-8px'}),
-      K.p(`M${f1(K.r0)} ${f1(y)} C${f1(K.r0 + 30)} ${f1(y - 12)} ${f1(K.x1 - 40)} ${f1(K.h - 2)} ${f1(K.x1)} ${f1(y - 6)}`, 'draw', .15, .45, {st: K.d1, sw: 2.6, so: .45})
-      + K.p(`M${f1(K.r0 + 26)} ${f1(y - 9)} l3 4`, 'pop', .55, .15, {sw: 1.2}) + K.p(`M${f1(K.r0 + 42)} ${f1(y - 5)} l3 4`, 'pop', .68, .15, {sw: 1.2})]; },
-  hf_denim: K => [K.g(K.a('M4 3 H16 V13 L10 17 L4 13Z', '', 0, 0, {fill: K.d1, fo: .35}) + K.p('M5.5 4.5 H14.5 V12.4 L10 15.4 L5.5 12.4Z', 'draw', .15, .35, {st: K.gold, sw: .8}) + K.p('M7 4.5 V11.6 L10 13.6 L13 11.6 V4.5', 'draw', .25, .35, {st: K.gold, sw: .8}), 'shake', .62, .25), ''],
-  hf_velvet: K => [K.a('M10 3 C14 9 16 12 16 14 A6 6 0 0 1 4 14 C4 12 6 9 10 3Z', 'drop', .38, .34, {fill: K.d1, fo: .4, ex: '--dy:-9px'}),
-    K.mv(`<rect x="-12" y="-30" width="18" height="60" fill="${K.d1}" fill-opacity=".22" transform="skewX(-18)"/>`, K.r0 - 10, K.cy, K.x1, K.cy, .02, .38)],
+  hf_shears: K => { const y = K.top + 3, x0 = K.r0, x1 = K.x1 - 4, xt = x0 + (x1 - x0) * .8, bar = (a, b) => `M${f1(a)} ${f1(y)} H${f1(b)} V${f1(y + 3)} H${f1(a)}Z`;
+    return [K.g(K.p('M4.5 18.5 L13 3.5', '', 0, 0, {st: K.d1, sw: 1.6}) + K.a('M10.6 3 C14.6 1 19 3 18.4 8.6 C16.8 7.4 14.4 7.2 12.4 8.2Z', '', 0, 0, {fill: K.silver, fo: .55, sw: .8}), 'tilt', .04, .3) + K.p('M1.5 18.6 H11', 'draw', .34, .12, {st: K.d0, sw: 1.4}),
+      K.p(bar(x0, x1), 'fade', .05, .15, {sw: .7, so: .7}) + K.f(bar(x0, xt), 'gx', .1, .3, K.d0, .6) + K.dr(K.f(bar(xt, x1), '', 0, 0, K.d0, .6), 0, 6, .42, .3) + K.p(`M${f1(xt)} ${f1(y - 2)} V${f1(y + 5)}`, 'pop', .5, .15, {st: K.mist, sw: 1.3})]; },
+  hf_silk: K => [K.a('M2 7.2 H10.5 V3.6 L18 10 L10.5 16.4 V12.8 H2Z', 'sl', .08, .32, {fill: K.d0, fo: .5, ex: '--dx:-10px'}) + K.p('M-2 4.4 H4 M-2 15.6 H4', 'draw', .35, .18, {st: K.d1, sw: 1}), ''],
+  hf_denim: K => [K.a('M3 4 C6 5 8 5 10 3.4 C12 5 14 5 17 4 V11 C17 15 13.5 17.2 10 18.2 C6.5 17.2 3 15 3 11Z', 'drop', .05, .28, {fill: K.d1, fo: .45}) + K.p('M10 3.6 V18', 'draw', .28, .2, {sw: .9})
+    + [[5.6, 6.4], [14.4, 6.4], [5.6, 12.4], [14.4, 12.4]].map(([x, y], i) => K.c(x, y, 1, 'press', .4 + i * .08, .15, {fill: K.mist})).join(''), ''],
+  hf_velvet: K => [K.a('M3 12 C5 11 6 13 7 14 H13 C14 13 15 11 17 12 C16 16 13.6 18.2 10 18.2 C6.4 18.2 4 16 3 12Z', 'rise', .05, .3, {fill: K.d0, fo: .45}) + K.c(10, 6.2, 3.8, 'ring', .3, .3, {fill: K.d1, fo: .25, st: K.LC, sw: 1})
+    + K.g(K.star4(10, 6.2, 2, K.mist), 'pop', .55, .15), ''],
   hf_needle: K => [K.g(K.at(8, 10, K.needle()), 'sl', .04, .14, '--dx:-14px') + K.c(18.2, 10, 1.7, 'pop', .2, .2, {fill: K.d0}), ''],
-  hf_seam: K => [K.p('M10 2 V18', 'fade', .62, .2, {sw: .8, so: .8}),
-    K.g(K.p(`M${f1(K.cx - .8)} 4 V${f1(K.h - 4)}`, '', 0, 0, {st: K.d1, sw: 1.2}), 'sl', .1, .6, '--dx:-5px') + K.g(K.p(`M${f1(K.cx + .8)} 4 V${f1(K.h - 4)}`, '', 0, 0, {st: K.d1, sw: 1.2}), 'sr', .1, .6, '--dx:5px')
-    + K.dr(K.p(Array.from({length: 7}, (_, i) => `M${f1(K.cx - 5)} ${f1(8 + i * (K.h - 16) / 6)} H${f1(K.cx + 5)}`).join(' '), '', 0, 0, {sw: .8}), 0, 0, .05, .6)],
-  hf_loom: K => [K.p('M3 3 H17 V17 H3Z', 'draw', .05, .25, {sw: 1}) + K.p('M6.5 3 V17 M10 3 V17 M13.5 3 V17', 'fade', .1, .2, {sw: .6, so: .7})
-    + K.p('M3 8 H17', 'draw', .4, .2, {st: K.d1, sw: 1.4}) + K.p('M17 12 H3', 'draw', .62, .2, {st: K.d1, sw: 1.4})
-    + K.mv(K.f('M-3 -1.2 H3 L4.5 0 L3 1.2 H-3 L-4.5 0Z', '', 0, 0, K.d0, .9), 3, 8, 17, 8, .38, .24) + K.mv(K.f('M-3 -1.2 H3 L4.5 0 L3 1.2 H-3 L-4.5 0Z', '', 0, 0, K.d0, .9), 17, 12, 3, 12, .6, .24), ''],
-  hf_lace: K => { const r = rng(21); let a = '';
-    for (let i = 0; i < 7; i++) { const x = K.r0 + 6 + r() * (K.x1 - K.r0 - 12), y = 7 + r() * (K.h - 14); a += K.g(K.c(x, y, 1.8, '', 0, 0, {st: K.LC, sw: .8}) + K.c(x, y, .6, '', 0, 0, {fill: K.mist, fo: .7}), 'pop', .12 + i * .09, .2); }
-    return [[0, 60, 120, 180, 240, 300].map((d, i) => K.c(10 + 4.5 * Math.cos(d * Math.PI / 180), 10 + 4.5 * Math.sin(d * Math.PI / 180), 2.2, 'draw', .05 + i * .03, .25, {st: K.LC, sw: .8})).join('') + K.c(10, 10, 1, 'pop', .3, .2, {fill: K.d0}), a]; },
+  hf_seam: K => [K.a('M2.5 18 V10 C2.5 5.6 5.4 3 8.4 2.4 L8.8 7 C7 7.4 6.4 8.6 6.4 10 V18Z', 'gy', .05, .25, {fill: K.d0, fo: .4}) + K.a('M17.5 18 V10 C17.5 5.6 14.6 3 11.6 2.4 L11.2 7 C13 7.4 13.6 8.6 13.6 10 V18Z', 'gy', .12, .25, {fill: K.d0, fo: .4})
+    + K.a('M8.2 1.2 H11.8 L11.1 7 H8.9Z', 'drop', .45, .22, {fill: K.d1, fo: .75, st: K.mist}), ''],
+  hf_loom: K => { const lk = (x, y, r, k) => K.at(x, y, K.p('M-2.8 0 a2.8 1.5 0 1 0 5.6 0 a2.8 1.5 0 1 0 -5.6 0', 'pop', k, .15, {st: K.d1, sw: 1.2}), r);
+    return [K.p('M10 2.6 A7.4 7.4 0 1 1 9.99 2.6', 'draw', .04, .35, {sw: 1}) + lk(4.6, 15.4, -45, .35) + lk(8.2, 11.8, 45, .42) + lk(11.8, 8.2, -45, .49) + lk(15.4, 4.6, 45, .56), '']; },
+  hf_lace: K => [K.g(K.p('M10 .6 V4.6', '', 0, 0, {sw: 1}) + K.a('M7 5 H13 L14.2 7 V13.6 L12.6 15.8 H7.4 L5.8 13.6 V7Z', '', 0, 0, {fill: K.d0, fo: .35}) + K.c(10, 10.4, 2.4, '', 0, 0, {fill: K.mist, fo: .85})
+    + K.p('M5.8 7 H14.2 M5.8 13.6 H14.2', '', 0, 0, {sw: .9}), 'swing', .05, .6, '--o:50% 0%'), ''],
   hf_bobbin: K => [K.g(K.a('M5 6 H15 V14 H5Z', '', 0, 0, {fill: K.d0, fo: .4}) + K.p('M5 8 H15 M5 10 H15 M5 12 H15', '', 0, 0, {st: K.d1, sw: .7}) + K.p('M4 5 V15 M16 5 V15', '', 0, 0, {sw: 1.5}), 'spin', .05, .35),
     K.mv(K.p('M-14 0 H0', '', 0, 0, {st: K.d1, sw: 1.4}), K.bx(18), K.cy, K.x1, K.cy - 4, .3, .3)],
-  hf_seam_ripper: K => { const y = Math.min(K.h - 9, K.cy + 9), x = K.r0 + 4;
-    return [K.g(K.p('M2 18 L9 11', '', 0, 0, {st: K.d0, sw: 2.2}) + K.p('M9 11 L15 5 L17 6.4 M15 5 L16.4 3', '', 0, 0, {st: K.silver, sw: 1}) + K.c(17, 6.4, 1, '', 0, 0, {fill: K.d1}), 'sd', .05, .3, '--dx:-6px;--dy:6px'),
-      K.p(`M${f1(x)} ${f1(y)} H${f1(x + 12)} M${f1(x + 30)} ${f1(y)} H${f1(K.x1)}`, 'fade', .05, .2, {st: K.d1, sw: 1})
-      + [0, 1, 2].map(i => K.dr(K.p(`M${f1(x + 14 + i * 5.5)} ${f1(y - 1.5)} l3 3`, '', 0, 0, {st: K.d1, sw: 1}), (i - 1) * 3, 7, .35 + i * .08, .35)).join('')]; },
-  hf_pincushion: K => [K.g(K.a('M3 13 C3 7 17 7 17 13 C17 17 3 17 3 13Z', '', 0, 0, {fill: K.d0, fo: .45}) + K.p('M7 8 L10 5.5 L13 8', '', 0, 0, {st: K.d1, sw: 1.2}), 'rise', .05, .28, '--dy:5px')
-    + [[6, 9, -30], [10, 7.5, 0], [14, 9, 30]].map(([x, y, r], i) => K.at(x, y, K.g(K.p('M0 0 V-6', '', 0, 0, {st: K.silver, sw: .9}) + K.c(0, -6.6, 1, '', 0, 0, {fill: K.d1}), 'sd', .38 + i * .1, .18, '--dx:0px;--dy:-5px'), r)).join(''), ''],
-  hf_overlock: K => [K.p('M3 10 C3 4 9 4 9 10 C9 16 15 16 15 10 C15 4 19 6 19 10', 'draw', .05, .35, {sw: 1}),
-    K.p(zig(K.x0, K.x1, K.bot - 1, 2.2, 4), 'draw', .1, .7, {st: K.d1, sw: .9}) + K.mv(K.f('M-3 -3 H3 V3 H-3Z', '', 0, 0, K.silver, .8), K.x0, K.bot - 1, K.x1, K.bot - 1, .1, .7)],
+  hf_seam_ripper: K => [K.g(K.a('M5 18.4 V6 H6.6 V3.4 H8.6 V6 H11.4 V3.4 H13.4 V6 H15 V18.4Z', '', 0, 0, {fill: K.d0, fo: .45}) + K.p('M11.2 6 L9.2 9.4 L11.6 12 L9.4 15.2 L10.6 18.4', 'draw', .25, .2, {st: K.mist, sw: 1.1}), 'shake', .45, .25), ''],
+  hf_pincushion: K => [K.p('M3.5 18.6 H16.5', 'draw', .02, .15, {sw: 1}) + K.a('M10 18.2 C5.4 16.6 4.6 11.6 7.8 8.2 C8 10.6 9.4 11.2 10 11.2 C9 8 10 4.6 13 2.2 C12.6 6 16.2 8 15.6 12.6 C15.2 16 12.6 18.2 10 18.2Z', 'rise', .08, .35, {fill: K.d0, fo: .45, ex: '--dy:8px'})
+    + K.c(10.6, 14.4, 1.3, 'pop', .48, .15, {fill: K.mist}), ''],
+  hf_overlock: K => [[[2.5, 7.5, 7.5, 2.5], [9, 9, 15, 3], [3, 15, 9.5, 8.5], [10.5, 16, 17.5, 9], [6, 19, 11, 14], [14, 19.4, 19, 14.4]].map(([a, b, c, d], i) => K.p(`M${a} ${b} L${c} ${d}`, 'draw', .05 + i * .08, .1, {st: i % 2 ? K.mist : K.LC, sw: 1.3})).join(''), ''],
   hf_buttonhole: K => [K.p('M5 8.6 H15 M5 11.4 H15', 'draw', .05, .3, {sw: 1}) + K.p('M6 8.6 v-1 M8 8.6 v-1 M10 8.6 v-1 M12 8.6 v-1 M14 8.6 v-1 M6 11.4 v1 M8 11.4 v1 M10 11.4 v1 M12 11.4 v1 M14 11.4 v1', 'draw', .2, .25, {sw: .7})
     + K.p('M4.6 7.4 V12.6 M15.4 7.4 V12.6', 'pop', .45, .15, {sw: 1.4}) + K.f('M5.5 9.4 H14.5 V10.6 H5.5Z', 'fade', .5, .2, K.mist, .6), ''],
-  hf_dart: K => { const P = (x0, k) => { const tip = [x0 + 3, K.cy + 9]; return K.p(`M${f1(x0 - 6)} 3 L${f1(tip[0])} ${f1(tip[1])}`, 'draw', k, .32, {sw: 1.1}) + K.p(`M${f1(x0 + 8)} 3 L${f1(tip[0])} ${f1(tip[1])}`, 'draw', k, .32, {sw: 1.1}) + K.c(tip[0], tip[1], .9, 'pop', k + .3, .15); };
-    return ['', P(K.cx - 6, .08) + P(K.cx + 10, .26)]; },
-  hf_selvage: K => [K.a('M4 4 H16 V16 H4Z', 'pop', .05, .2, {fill: K.d0, fo: .3}) + K.p('M6.5 6 V14', 'fade', .2, .2, {st: K.d1, sw: 1.6}) + K.c(6.5, 6, .8, 'fade', .25, .2, {fill: K.mist}) + K.c(6.5, 10, .8, 'fade', .3, .2, {fill: K.mist}) + K.c(6.5, 14, .8, 'fade', .35, .2, {fill: K.mist}),
-    K.g(K.f(`M${f1(K.r0)} 2 H${f1(K.x1)} V8 H${f1(K.r0)}Z`, '', 0, 0, K.d1, .3) + Array.from({length: Math.floor((K.x1 - K.r0) / 8)}, (_, i) => K.c(K.r0 + 4 + i * 8, 5, .7, '', 0, 0, {fill: K.d0})).join(''), 'gyt', .1, .4)],
-  hf_weft: K => [K.p('M5 2 V18 M10 2 V18 M15 2 V18', 'draw', .05, .22, {st: K.d1, sw: .9}) + K.p('M2 5 H18 V9 H2 V13 H18 V17 H2', 'draw', .28, .55, {st: K.d0, sw: 1.2}), ''],
-  hf_warp: K => [K.p('M4 4 L10 10 L4 16 M8 4 L14 10 L8 16', 'pop', .5, .2, {st: K.d1, sw: 1}),
-    K.p([-6, -2, 2, 6].map(d => `M${f1(K.cx + d)} 3 V${f1(K.h - 3)}`).join(' '), 'draw', .05, .22, {st: K.d1, sw: .8, so: .8})
-    + K.p(`M${f1(K.cx + 8)} ${f1(K.cy)} H${f1(K.x1 - 4)} M${f1(K.x1 - 9)} ${f1(K.cy - 3.5)} L${f1(K.x1 - 4)} ${f1(K.cy)} L${f1(K.x1 - 9)} ${f1(K.cy + 3.5)}`, 'draw', .36, .16, {st: K.d0, sw: 1.3})],
-  hf_lining: K => [K.a('M3 3 H17 V17 H3Z', 'fade', .05, .15, {fill: K.d0, fo: .18}) + K.g(K.a('M17 5 L17 17 L5 17Z', '', 0, 0, {fill: K.d1, fo: .55}) + K.p('M16 8 L8 16 M16 12 L12 16', '', 0, 0, {st: K.mist, sw: .6, so: .6}), 'flip', .2, .35, '--o:100% 100%'), ''],
+  hf_dart: K => { const dg = `<path d="M-5 5.6 L3.6 -3 L5.8 -5.4 L4.8 -2.2 L-3.8 6.6Z" fill="${K.silver}" fill-opacity=".55" stroke="${K.LC}" stroke-width=".8" vector-effect="non-scaling-stroke"/><path d="M-6.6 3.8 L-2.8 7.6 M-7.2 8.4 L-5.4 6.6" stroke="${K.LC}" stroke-width="1.4" vector-effect="non-scaling-stroke" stroke-linecap="round"/>`;
+    return [K.g(K.at(6.4, 10.6, dg), 'sd', .06, .26, '--dx:-6px;--dy:4px') + K.g(K.at(13.6, 9.4, dg), 'sd', .14, .26, '--dx:6px;--dy:-4px'), '']; },
+  hf_selvage: K => [K.a('M7 18.4 L8 8 H12 L13 18.4Z', 'gy', .02, .25, {fill: K.d0, fo: .4}) + K.p('M6.4 8 H13.6 M7 8 V5 H13 V8 M10 5 V1.4', 'draw', .2, .25, {sw: 1}) + K.a('M10 1.4 L15.4 2.8 L10 4.2Z', 'billow', .45, .2, {fill: K.d1, fo: .65}), ''],
+  hf_weft: K => [[4, 9.5, 15].map((x, i) => K.p(`M${x} 2.5 C${x + 2.4} 7.5 ${x + 2.4} 12.5 ${x} 17.5`, 'draw', .06 + i * .07, .16, {st: i === 1 ? K.mist : K.LC, sw: 1.5})).join(''), ''],
+  hf_warp: K => [K.c(12, 9, 6, 'ring', .05, .25, {st: K.LC, sw: 1}) + K.c(12, 9, 2.6, 'ring', .14, .22, {st: K.d1, sw: .9}) + K.p('M12 1.2 V3 M12 15 V16.8 M4.2 9 H6 M18 9 H19.8', 'fade', .25, .15, {sw: 1})
+    + K.p('M.5 18 L11 9.8', 'draw', .42, .12, {st: K.mist, sw: 1.1}) + K.c(12, 9, 1, 'pop', .54, .12, {fill: K.mist}), ''],
+  hf_lining: K => [K.a('M3.6 2.6 H16.4 V9 C16.4 13.6 13.2 16.6 10 18.2 C6.8 16.6 3.6 13.6 3.6 9Z', 'rise', .05, .3, {fill: K.d0, fo: .45}) + K.p('M3.6 8.2 H16.4', 'draw', .35, .15, {st: K.d1, sw: 1.3}) + K.c(10, 8.2, 1.7, 'pop', .5, .15, {fill: K.d1}), ''],
   hf_snow_stitch: K => { let a = '', x = K.r0, i = 0; while (x < K.x1 - 6) { a += K.p(`M${f1(x)} ${f1(K.bot)} h5`, 'sl', .1 + i * .07, .16, {sw: 1.3, ex: '--dx:-4px'}); x += 9; i++; }
     return [K.p('M10 3 V17 M4 6.5 L16 13.5 M4 13.5 L16 6.5', 'draw', .05, .3, {st: K.d1, sw: .9}) + K.c(10, 10, 1.2, 'pop', .3, .15, {fill: K.mist}), a]; },
   hf_hexknit: K => [K.p(HEX(10, 10, 8), 'draw', .05, .4, {sw: 1}) + K.f(HEX(10, 10, 4.5), 'fade', .45, .2, K.d0, .5) + K.p(HEX(10, 10, 4.5), 'draw', .4, .2, {st: K.d1, sw: .8})
@@ -303,10 +303,14 @@ const EMB = {
     K.p(`M${f1(K.bx(17))} ${f1(K.by(12))} c6 -8 10 6 16 -2 s10 8 ${f1(Math.max(8, K.x1 - K.bx(17) - 32))} 2`, 'draw', .4, .45, {st: K.d1, sw: 1.3})],
   hf_baron_hem: K => [K.a('M4 16 C4 9 7 5 10 4 C13 5 16 9 16 16 Z', 'rise', .05, .3, {fill: K.d0, fo: .35}) + K.c(10, 10.5, 1.5, 'pop', .35, .2, {fill: K.d1}),
     K.p(`M${f1(K.x0)} ${f1(K.h - 4)} H${f1(K.x1)}`, 'draw', .1, .55, {st: K.d0, sw: 2.4}) + K.p(`M${f1(K.x0)} ${f1(K.h - 4.6)} H${f1(K.x1)}`, 'draw', .15, .55, {st: K.d1, sw: .7})],
-  hf_purse: K => [K.g(K.a('M5 7 C2 12 3 18 10 18 C17 18 18 12 15 7Z', '', 0, 0, {fill: K.d0, fo: .45}), 'pop', .05, .3, '--sc:.84') + K.p('M5 7 Q10 9.5 15 7', 'draw', .4, .2, {st: K.d1, sw: 1.1}) + K.p('M10 8.4 L8 3 M10 8.4 L12.4 3.4', 'draw', .55, .2, {st: K.d1, sw: .9}), ''],
-  hf_bandage: K => [K.p('M10 2 V18', 'fade', .02, .15, {st: K.d1, sw: 6, so: .25}) + [4, 9, 14].map((y, i) => K.p(`M4 ${y} L16 ${y + 3}`, 'draw', .1 + i * .16, .18, {st: K.d1, sw: 2.2, so: .85})).join('') + K.p('M16 6 L4 11', 'draw', .6, .16, {st: K.d1, sw: 1.6, so: .6}), ''],
-  hf_bubble: K => [K.c(13, 6, 3, 'rise', .05, .35, {st: K.LC, sw: .9, ex: '--dy:8px'}) + K.c(6.5, 9.5, 2.3, 'rise', .2, .35, {st: K.LC, sw: .9, ex: '--dy:8px'}) + K.c(11, 14.5, 1.7, 'rise', .35, .35, {st: K.LC, sw: .9, ex: '--dy:6px'}) + K.c(12.2, 5, .7, 'fade', .4, .2, {fill: K.mist, fo: .7}), ''],
-  hf_mender: K => [K.p('M4 4 H16 V16 H4Z', 'fade', .02, .15, {sw: .7, so: .6}) + [6.5, 9, 11.5, 14].map((y, i) => K.p(`M4 ${y} H16`, 'draw', .08 + i * .08, .14, {st: K.d0, sw: 1.1})).join('') + [6.5, 9, 11.5, 14].map((x, i) => K.p(`M${x} 4 V16`, 'draw', .44 + i * .08, .14, {st: K.d1, sw: 1.1})).join(''), ''],
+  hf_purse: K => { const ig = (x, y) => `M${f1(x - 2.8)} ${f1(y + 2.2)} L${f1(x - 2)} ${f1(y - 1.6)} H${f1(x + 2)} L${f1(x + 2.8)} ${f1(y + 2.2)}Z`;
+    return [[[4.4, 15.4], [10, 15.4], [15.6, 15.4], [7.2, 11.4], [12.8, 11.4], [10, 7.4]].map(([x, y], i) => K.a(ig(x, y), 'drop', .05 + i * .07, .18, {fill: i % 2 ? K.d1 : K.d0, fo: .6, st: K.gold})).join('') + K.g(K.star4(10, 3.4, 2, K.mist), 'pop', .55, .15), '']; },
+  hf_bandage: K => [K.a('M8 2.6 H12 V6.6 C15.4 7.8 16.6 10.6 16 13.6 C15.4 16.6 12.8 18.4 10 18.4 C7.2 18.4 4.6 16.6 4 13.6 C3.4 10.6 4.6 7.8 8 6.6Z', 'fade', .02, .2, {fill: K.d1, fo: .15})
+    + K.f('M4.3 12 H15.7 C15.9 15.8 13 18 10 18 C7 18 4.1 15.8 4.3 12Z', 'gy', .15, .3, K.d0, .6) + K.p('M7.4 2.4 H12.6', 'draw', .05, .12, {st: K.silver, sw: 1.6}),
+    K.p((() => { const y = K.bot - 4; let d = `M${f1(K.r0)} ${f1(y)}`, x = K.r0; while (x + 26 < K.x1) { d += ` H${f1(x + 12)} l2 -5 l3 9 l2.4 -7 l1.6 3`; x += 21; } return d + ` H${f1(K.x1)}`; })(), 'draw', .3, .45, {st: K.mist, sw: 1.1, so: .85})],
+  hf_bubble: K => [K.c(10, 11, 5.6, 'pop', .05, .25, {fill: K.d0, fo: .4, st: K.LC, sw: 1}) + K.c(10, 11, 1.8, 'pop', .2, .15, {fill: K.d1}) + K.p('M1.6 13 C1.6 2.6 18.4 2.6 18.4 13', 'draw', .35, .3, {st: K.mist, sw: 1, so: .85}), ''],
+  hf_mender: K => [K.f('M1.5 16 C5 16 5.6 9 10 8 C14.4 7 16.6 10.6 14.2 12.6 C12.6 14 10.6 12.6 11.6 10.8 C9 11.6 9 16 13 16 H18.5 V18.5 H1.5Z', 'fade', .3, .25, K.d0, .35)
+    + K.p('M1.5 16 C5 16 5.6 9 10 8 C14.4 7 16.6 10.6 14.2 12.6 C12.6 14 10.6 12.6 11.6 10.8', 'draw', .06, .35, {st: K.d1, sw: 1.4}) + K.p('M15 2.4 C18.4 3.6 18.8 7.4 16.6 9.2 L16.8 6.8 M16.6 9.2 L14.4 8.4', 'draw', .45, .2, {st: K.mist, sw: 1.1}), ''],
   hf_quickstitch: K => [K.a('M4 9 H14 V12 C14 16 4 16 4 12Z', 'pop', .05, .2, {fill: K.d0, fo: .4}) + K.p('M14 10 C17 10 17 13 14 13', 'draw', .15, .15, {sw: .9}) + K.p('M2.5 17 H15.5', 'fade', .05, .15, {sw: .8})
     + K.dr(K.p('M8 7 C6 5 10 4 8 1.5', '', 0, 0, {st: K.mist, sw: .8, so: .8}), 0, -4, .5, .4), ''],
   hf_long_thread: K => [K.p('M3 17 L14 6', 'draw', .02, .12, {st: K.silver, sw: 1.2}) + K.p('M14 6 C20 2 20 12 12 12 C4 12 6 3 11 4', 'draw', .12, .3, {sw: .9}),
@@ -321,23 +325,23 @@ const EMB = {
   hf_tarot_pin: K => [K.g(K.a('M5 2 H15 V18 H5Z', '', 0, 0, {fill: K.d0, fo: .45}) + K.star4(10, 10, 3.6, K.d1), 'flip', .08, .35)
     + K.g(K.p('M2 6.5 L16 3', '', 0, 0, {st: K.silver, sw: .9}) + K.c(2, 6.5, 1.2, '', 0, 0, {fill: K.d1}), 'sd', .5, .2, '--dx:5px;--dy:-1px'), ''],
   // ---------------- 黄金
-  hf_couture: K => [K.a('M7 2 C5 5 6 8 8 9.5 C6 12 5 15 5 17.5 H15 C15 15 14 12 12 9.5 C14 8 15 5 13 2 Z', 'fade', .02, .2, {fill: K.d1, fo: .18}) + K.p('M10 17.5 V20', 'fade', .02, .2)
-    + K.p('M7 3 L14 15', 'draw', .25, .3, {st: K.gold, sw: 1.8}) + K.f('M11.5 11 H14.5 V13 H11.5Z', 'pop', .62, .18, K.gold) + K.mv(K.needle(), 4, 6, 13, 12, .5, .2), ''],
-  hf_brocade: K => [K.p('M10 2 C15 6 15 14 10 18 C5 14 5 6 10 2Z M10 6 C12.5 8 12.5 12 10 14 C7.5 12 7.5 8 10 6Z', 'fade', .58, .3, {st: K.gold, sw: .9}),
-    [-8, -4, 0, 4, 8].map((d, i) => K.p(`M${f1(K.cx + d)} 3 V${f1(K.h - 3)}`, 'draw', .04 + i * .06, .3, {st: [K.d0, K.gold, K.d2, K.d1, K.LC][i], sw: 1.1, so: .75})).join('')],
-  hf_embroider: K => { const fl = (x, y, r, k0) => [0, 72, 144, 216, 288].map((a, i) => { const t = (a - 90) * Math.PI / 180; return K.p(`M${f1(x)} ${f1(y)} Q${f1(x + Math.cos(t - .5) * r * 1.2)} ${f1(y + Math.sin(t - .5) * r * 1.2)} ${f1(x + Math.cos(t) * r)} ${f1(y + Math.sin(t) * r)} Q${f1(x + Math.cos(t + .5) * r * 1.2)} ${f1(y + Math.sin(t + .5) * r * 1.2)} ${f1(x)} ${f1(y)}`, 'draw', k0 + i * .07, .14, {st: K.gold, sw: .9, fill: K.gold, fo: .25}); }).join('') + K.c(x, y, r * .2, 'pop', k0 + .38, .12, {fill: K.d1});
-    return [fl(10, 10, 6.5, .08), fl(K.x1 - 14, K.bot - 2, 3.6, .5) + fl(K.x1 - 30, K.bot - 1, 3, .58)]; },
+  hf_couture: K => [K.p('M.5 18.6 C4.6 15 8.6 12 11 10.2', 'draw', .05, .3, {st: K.d1, sw: 1.2, so: .8}) + K.a(STAR5(13, 7, 5.6), 'pop', .3, .25, {fill: K.gold, fo: .5, st: K.gold, sw: .9}) + K.c(13, 7.4, 1, 'pop', .48, .12, {fill: K.mist}), ''],
+  hf_brocade: K => [[2.4, 6.2, 10, 13.8, 17.6].map((x, i) => K.g(K.p(`M${x} 18.6 V5.4`, '', 0, 0, {sw: 1.1}) + K.f(`M${f1(x - 1.4)} 5.8 L${x} 1.6 L${f1(x + 1.4)} 5.8Z`, '', 0, 0, i === 2 ? K.gold : K.silver, .9), 'gy', .05 + i * .08, .2)).join('')
+    + K.p('M1 13 H19', 'draw', .5, .2, {st: K.gold, sw: 1.2}), ''],
+  hf_embroider: K => [K.at(8.6, 10.4, K.a('M-5 -7.4 H5 V7.4 H-5Z', 'fade', .02, .2, {fill: K.d1, fo: .4}), -14) + K.g(K.a('M6 2.6 H16 V17.6 H6Z', '', 0, 0, {fill: K.d0, fo: .55}) + K.p('M7.4 4 H14.6 V16.2 H7.4Z', '', 0, 0, {st: K.gold, sw: .7}), 'flip', .12, .3)
+    + K.f('M11 6.4 L14 10.1 L11 13.8 L8 10.1Z', 'pop', .42, .18, K.gold, .9), ''],
   hf_cape: K => [K.g(K.a('M6 3 H14 L18 18 Q10 15 2 18Z', '', 0, 0, {fill: K.d0, fo: .45}) + K.p('M8 4 L6 16 M12 4 L14 16', '', 0, 0, {st: K.d2, sw: .7}) + K.p('M6 3 H14', '', 0, 0, {st: K.gold, sw: 1.4}), 'billow', .05, .45, '--o:50% 0%')
     + K.dr(K.c(17, 6, .8, '', 0, 0, {fill: K.silver}), 9, -3, .45, .4), ''],
   hf_runway: K => { const y = K.bot - 1, x0 = K.r0, x1 = K.x1;
     return [K.a('M3 4 H17 V7.5 H12 V18 H8 V7.5 H3Z', 'fade', .05, .25, {fill: K.d0, fo: .35}),
       K.p(`M${f1(x0)} ${f1(y - 2)} H${f1(x1)} M${f1(x0)} ${f1(y + 2)} H${f1(x1)}`, 'draw', .05, .3, {st: K.gold, sw: .8})
       + `<g class="a a-steps" style="--k:.3;--len:.62;--kr:.05;--s0:${f1(x0 + 8)}px;--s1:${f1(x0 + (x1 - x0) * .38)}px;--s2:${f1(x0 + (x1 - x0) * .66)}px;--s3:${f1(x1 - 8)}px;--sy:${f1(y)}px"><ellipse rx="9" ry="5" fill="${K.mist}" fill-opacity=".28"/></g>`]; },
-  hf_tapestry: K => [K.p('M2 3 H18', 'pop', .02, .15, {st: K.gold, sw: 1.6}) + K.g(K.a('M4 3 H16 V15 L13 17 L10 15 L7 17 L4 15Z', '', 0, 0, {fill: K.d0, fo: .4}) + K.p('M5.5 5 H14.5 V13 H5.5Z', '', 0, 0, {st: K.d1, sw: .6}), 'gyt', .08, .35)
-    + K.p('M7.5 7 H12.5 V11 H7.5Z M7.5 11 L10 8.5 L12.5 11', 'draw', .55, .25, {st: K.d2, sw: .9}), ''],
+  hf_tapestry: K => [K.c(10, 10.5, 2.4, 'pop', .04, .15, {fill: K.mist}) + K.c(10, 10.5, 7, 'ring', .22, .3, {st: K.d1, sw: 1.3})
+    + [20, 80, 140, 200, 260, 320].map((a, i) => { const t = a * Math.PI / 180; return K.p(`M${f1(10 + Math.cos(t) * 3.8)} ${f1(10.5 + Math.sin(t) * 3.8)} L${f1(10 + Math.cos(t) * 5.6)} ${f1(10.5 + Math.sin(t) * 5.6)}`, 'draw', .14 + i * .02, .12, {sw: 1.1}); }).join(''), ''],
   hf_scissor_dance: K => { const [a, b] = SHEARS(K, .8, K.gold);
     return [K.at(10, 10, K.g(K.at(-2, 0, a + b) + K.pv(9), 'rot', .06, .6, '--r:-360deg') + [0, 72, 144, 216, 288].map((d, i) => { const t = (d - 90) * Math.PI / 180; return K.p(`M${f1(Math.cos(t) * 8.4)} ${f1(Math.sin(t) * 8.4)} l${f1(Math.cos(t) * 1.8)} ${f1(Math.sin(t) * 1.8)}`, 'pop', .14 + i * .11, .12, {sw: 1.3}); }).join('')), '']; },
-  hf_quilt_wall: K => [[[3, 13], [9, 13], [15, 13], [6, 8], [12, 8], [9, 3]].map(([x, y], i) => K.g(`<rect x="${x - 2.8}" y="${y}" width="5.6" height="4.6" fill="${[K.d0, K.d1, K.d2][i % 3]}" fill-opacity=".5" stroke="${K.LC}" stroke-width=".7" vector-effect="non-scaling-stroke"/>`, 'rise', .05 + i * .09, .2)).join(''), ''],
+  hf_quilt_wall: K => [K.g(K.a('M4 2.4 H16 V13.6 C16 15.8 13 17.6 10 18.2 C7 17.6 4 15.8 4 13.6Z', '', 0, 0, {fill: K.d0, fo: .45}) + K.p('M4 7 H16 M4 11.6 H16', '', 0, 0, {st: K.gold, sw: .9}), 'drop', .05, .25, '--dy:-9px')
+    + K.p('M.6 19.2 H19.4', 'draw', .3, .15, {sw: 1.4}) + K.p('M1 17 l-1 -2 M19 17 l1 -2', 'pop', .32, .15, {st: K.mist, sw: .9}), ''],
   hf_archweaver: K => [K.p('M3 17 L14 6', 'draw', .02, .2, {st: K.d1, sw: 1.3}) + `<g${''}>${K.star4(15, 5, 3.2, K.mist)}</g>`.replace('<g>', `<g class="v v-pop" style="--k:.22;--len:.2;--kr:.48">`),
     K.p(wave(K.r0, K.x1, K.bot - 3, 3, 24), 'draw', .1, .6, {st: K.d1, sw: 1.1}) + K.p(wave(K.r0, K.x1, K.bot - 3, -3, 24), 'draw', .16, .6, {st: K.lav, sw: 1.1})],
   hf_steel_needle: K => [K.g(K.p('M2 18 L13.5 6.5', '', 0, 0, {st: K.d0, sw: 1.5}) + K.p('M3.4 15.4 L5 13.8', '', 0, 0, {st: K.deep, sw: .7}), 'sd', .04, .18, '--dx:-6px;--dy:6px')
@@ -346,8 +350,8 @@ const EMB = {
   hf_harvest: K => { const n = 10, xs = Array.from({length: n}, (_, i) => K.r0 + 2 + i * (K.x1 - K.r0 - 4) / (n - 1));
     return [K.p('M7 18 L10 5 M10 18 V4 M13 18 L10 5 M8 11 H12', 'fade', .02, .2, {st: K.d0, sw: 1}),
       xs.map((x, i) => K.g(K.p(`M${f1(x)} ${f1(K.h - 3)} V${f1(K.h - 11)}`, '', 0, 0, {st: K.d1, sw: .8}) + `<ellipse cx="${f1(x)}" cy="${f1(K.h - 12.5)}" rx="1.2" ry="2.4" fill="${K.d0}" fill-opacity=".8"/>`, 'gy', .08 + i * .05, .22)).join('')]; },
-  hf_iron_thimble: K => [K.g(K.a('M3.5 18 V9 Q3.5 2.5 10 2.5 Q16.5 2.5 16.5 9 V18 Z', '', 0, 0, {fill: K.d0, fo: .5}) + K.p('M3 15.5 H17 M3 18 H17', '', 0, 0, {sw: 1.6}) + [6, 10, 14].map(x => K.c(x, 7, .8) + K.c(x, 11, .8)).join(''), 'drop', .06, .22, '--dy:-10px'),
-    K.p(`M${f1(K.cx)} ${f1(K.h - 4)} H${f1(K.x1)}`, 'draw', .3, .35, {st: K.d1, sw: 1}) + K.p(`M${f1(K.cx)} ${f1(K.h - 4)} H${f1(K.r0)}`, 'draw', .3, .35, {st: K.d1, sw: 1})],
+  hf_iron_thimble: K => [K.a('M4 18.2 V7 C4 4 6.6 2.4 10 2.4 C13.4 2.4 16 4 16 7 V18.2Z', 'drop', .05, .28, {fill: K.d0, fo: .45}) + K.p('M10 2.6 V18.2', 'fade', .22, .15, {sw: .8}) + K.p('M5.4 9 H14.6', 'draw', .32, .16, {st: K.mist, sw: 1.5})
+    + [[6.4, 14.4], [13.6, 14.4], [6.4, 5.6], [13.6, 5.6]].map(([x, y], i) => K.c(x, y, .9, 'press', .45 + i * .06, .14, {fill: K.gold})).join(''), ''],
   hf_red_thread: K => { const y = K.h - 6, kx = K.G.rx - 6, ky = Math.min(K.h - 8, K.cy + 6);
     return ['', K.p(`M${f1(K.x0)} ${f1(y)} C${f1(K.x0 + 50)} ${f1(y + 3)} ${f1(kx - 40)} ${f1(y + 2)} ${f1(kx)} ${f1(ky)}`, 'draw', .08, .5, {st: K.d0, sw: 1.3})
       + K.g(K.p(`M${f1(kx - 5)} ${f1(ky + 1)} C${f1(kx - 2)} ${f1(ky - 5)} ${f1(kx + 3)} ${f1(ky - 5)} ${f1(kx + 2)} ${f1(ky)} C${f1(kx + 1)} ${f1(ky + 4)} ${f1(kx - 2)} ${f1(ky + 3)} ${f1(kx - 1)} ${f1(ky)}`, '', 0, 0, {st: K.knot, sw: 1.7}), 'press', .6, .22)]; },
@@ -374,15 +378,16 @@ const EMB = {
     + K.g(K.p('M3 10 C4 13 2 15 3.5 17', '', 0, 0, {st: K.gold, sw: 1}) + K.pv(.1), 'swing', .44, .35, '--o:50% 0%'), ''],
   hf_magister: K => [K.a('M7 3 H13 L16 18 H4Z', 'fade', .02, .2, {fill: K.d0, fo: .45}) + K.p('M4.5 10.5 Q10 13 15.5 10.5', 'draw', .28, .3, {st: K.gold, sw: 1.3}) + K.p('M6 10.9 v1.2 M8 11.5 v1.2 M10 11.7 v1.2 M12 11.5 v1.2 M14 10.9 v1.2', 'draw', .45, .2, {st: K.deep, sw: .6})
     + `<g class="v v-pop" style="--k:.6;--len:.18;--kr:.12">${K.star4(8, 6.5, 1.6, K.mist)}</g><g class="v v-pop" style="--k:.68;--len:.18;--kr:.04">${K.star4(12.5, 15, 1.6, K.mist)}</g>`, ''],
-  hf_hidden_sleeve: K => [K.a('M1 5 H12 V15 H1Z', 'fade', .02, .2, {fill: K.d0, fo: .55}) + K.p('M12 5 V15', 'fade', .02, .2, {st: K.d1, sw: 1.6})
-    + K.g(K.f('M12 8.8 L19 10 L12 11.2Z', '', 0, 0, K.silver, .95), 'sl', .3, .3, '--dx:-6px'), ''],
-  hf_war_kilt: K => [K.p('M3 4 H17', 'draw', .02, .15, {st: K.gold, sw: 1.6}) + [0, 1, 2, 3, 4].map(i => K.g(`<path d="M${3 + i * 2.8} 4.4 H${5.8 + i * 2.8} L${6.6 + i * 3.1} 17 H${2.4 + i * 3.1}Z" fill="${[K.d0, K.d1][i % 2]}" fill-opacity=".45" stroke="${K.LC}" stroke-width=".6" vector-effect="non-scaling-stroke"/>`, 'billow', .1 + i * .07, .28, '--o:50% 0%')).join(''), ''],
+  hf_hidden_sleeve: K => [K.p('M1.5 15 C3.6 11.6 7 13.4 6 15.6 C5 17.6 8.6 18.8 10.6 16.6 M3 9.6 C5 8 7.4 9 7 10.6', 'fade', .02, .3, {st: K.lav, sw: 1.1, so: .7})
+    + K.g(K.a('M6.2 14.4 L15 4.6 L17.6 2.4 L16.4 5.4 L7.6 15.6Z', '', 0, 0, {fill: K.silver, fo: .5, sw: .8}) + K.p('M4.8 12.8 L8.8 16.8', '', 0, 0, {sw: 1.5}), 'sd', .28, .3, '--dx:-7px;--dy:7px'), ''],
+  hf_war_kilt: K => [K.a('M5 17.6 V10.4 C5 6.8 7.4 5 10 5 C12.6 5 15 6.8 15 10.4 V17.6 H12.2 V12.4 H7.8 V17.6Z', 'drop', .05, .28, {fill: K.d0, fo: .5}) + K.p('M5.6 9 C2.6 8.2 1.4 5.2 2.4 2.2', 'draw', .34, .2, {st: K.gold, sw: 1.6})
+    + K.p('M14.4 9 C17.4 8.2 18.6 5.2 17.6 2.2', 'draw', .4, .2, {st: K.gold, sw: 1.6}), ''],
   hf_plate_lining: K => [K.p('M4 5 Q10 2 16 5 V16 Q10 19 4 16Z', 'draw', .5, .3, {st: K.d1, sw: 1.6}) + [5, 9, 13].map((y, i) => K.g(K.a(`M4 ${y} Q10 ${y - 3} 16 ${y} V${y + 3.6} Q10 ${y + .6} 4 ${y + 3.6}Z`, '', 0, 0, {fill: K.d0, fo: .55}) + K.c(5.5, y + 1.6, .6, '', 0, 0, {fill: K.mist}) + K.c(14.5, y + 1.6, .6, '', 0, 0, {fill: K.mist}), 'drop', .06 + i * .12, .2)).join(''), ''],
   hf_heartguard: K => [K.p(HEART, 'draw', .06, .42, {st: K.d0, sw: 1.2}) + K.f(HEART, 'fade', .5, .2, K.d0, .3) + K.c(12.6, 8.2, .9, 'pop', .62, .15, {fill: K.mist}), ''],
   hf_bookmaker: K => [K.a('M4 2 H16 V18 H4Z', 'fade', .02, .15, {fill: K.d0, fo: .3}) + [5.5, 8.5, 11.5, 14.5].map((y, i) => K.p(`M5.5 ${y} H14.5`, 'draw', .1 + i * .09, .14, {st: K.d1, sw: .8})).join('') + K.p('M11 3 V17', 'draw', .45, .15, {st: K.gold, sw: .7})
     + K.mv(K.p('M0 0 L5 -5', '', 0, 0, {st: K.gold, sw: 1.2}), 8, 15, 13, 14.5, .55, .2) + K.c(13, 14.5, .8, 'pop', .72, .12, {fill: K.gold}), ''],
-  hf_iou: K => [K.g(K.a('M3 4 H14 L17 7 V16 H3Z', '', 0, 0, {fill: K.d0, fo: .55}) + K.p('M14 4 V7 H17', '', 0, 0, {sw: .8}), 'flip', .04, .28)
-    + K.p('M1 10 H19', 'draw', .36, .25, {st: K.d1, sw: 1.1}) + K.p('M19 12.6 H1', 'draw', .62, .22, {st: K.gold, sw: 1.1}), ''],
+  hf_iou: K => [K.a('M7 18.6 L10 13.4 L13 18.6Z', 'fade', .02, .15, {fill: K.d1, fo: .5}) + K.g(K.p('M1.6 16.4 L18.4 10', '', 0, 0, {sw: 1.5}) + K.a('M13.6 10.8 L14 7.4 H17.6 L18 9.4Z', '', 0, 0, {fill: K.gold, fo: .6, st: K.gold}) + K.f('M2 15.6 L1.4 12.6 L4.4 11.6 L5 14.6Z', '', 0, 0, K.d0, .7), 'rot', .1, .4, '--r:24deg')
+    + K.g(K.star4(16, 5.4, 1.8, K.mist), 'pop', .55, .15), ''],
   hf_dueling_glove: K => [K.g(K.a('M6 18 V9 L4.4 5 L6 4.4 L7.6 8 V3 H9.2 V8 V2.4 H10.8 V8 V3 H12.4 V8.6 L14.6 6 L15.8 7 L13 12 V18Z', '', 0, 0, {fill: K.d0, fo: .5}) + K.p('M6 15.5 H13', '', 0, 0, {st: K.gold, sw: 1.2}) + K.pv(12), 'toss', .06, .42), ''],
   hf_night_owl: K => { const ps = [[3, 4], [7, 2.5], [12, 3.5], [16, 2]], tip = [15.2, 8.2];
     return [ps.map((q, i) => K.g(K.star4(q[0], q[1], 1.6, K.mist), 'pop', .08 + i * .09, .15)).join('') + K.p('M' + ps.map(q => q.join(' ')).join(' L') + ` L${tip.join(' ')}`, 'draw', .2, .4, {st: K.lav, sw: .6, so: .8})
@@ -398,14 +403,15 @@ const EMB = {
   // ---------------- 棱彩
   hf_spindle: K => [K.p('M10 1 V19', 'fade', .02, .15, {st: K.silver, sw: 1}) + K.g(`<ellipse cx="10" cy="13" rx="6" ry="2.2" fill="${K.d0}" fill-opacity=".5" stroke="${K.LC}" stroke-width=".8" vector-effect="non-scaling-stroke"/>`, 'twirl', .05, .5),
     K.p(`M${f1(K.bx(10))} ${f1(K.by(1))} C${f1(K.bx(18))} ${f1(K.by(-4))} ${f1(K.bx(26))} ${f1(K.by(14))} ${f1(K.bx(22))} ${f1(K.by(8))} S${f1(K.x1 - 10)} ${f1(K.bot)} ${f1(K.x1)} ${f1(K.bot - 6)}`, 'draw', .3, .55, {st: K.gold, sw: .9})],
-  hf_fleece: K => { const r = rng(84), cs = Array.from({length: 8}, (_, i) => [K.r0 + 6 + (i % 4) * Math.min(14, (K.x1 - K.r0 - 12) / 4) + r() * 3, K.bot - 3 - Math.floor(i / 4) * 8]);
-    return [K.p('M3 12 a3 3 0 1 1 5 -2 a3 3 0 1 1 5 0 a3 3 0 1 1 4 3', 'draw', .04, .3, {st: K.gold, sw: 1.2}) + K.f('M3 12 a3 3 0 1 1 5 -2 a3 3 0 1 1 5 0 a3 3 0 1 1 4 3 V16 H3Z', 'fade', .3, .2, K.d0, .3),
-      cs.map((q, i) => K.p(`M${f1(q[0])} ${f1(q[1])} a2.6 2.6 0 1 1 4 -1.4`, 'draw', .1 + i * .06, .2, {st: [K.d0, K.d1][i % 2], sw: 1})).join('') + K.dr(K.p(`M${f1(K.x1 - 8)} ${f1(K.bot - 3)} a2.6 2.6 0 1 1 4 -1.4`, '', 0, 0, {st: K.d0, sw: 1}), 6, -6, .66, .3)]; },
-  hf_crowned: K => { const n = 5, xs = Array.from({length: n}, (_, i) => K.r0 + 8 + i * Math.min(12, (K.x1 - K.r0 - 16) / (n - 1)));
-    return [K.a('M3 16 L4 6 L7.5 10 L10 4 L12.5 10 L16 6 L17 16Z', 'gyt', .05, .3, {fill: K.d0, fo: .45}) + K.p('M3 16 H17', 'draw', .3, .15, {st: K.gold, sw: 1.4}),
-      K.p(zig(xs[0], xs[n - 1], 8, 2.6, (xs[n - 1] - xs[0]) / (n - 1) / 2), 'draw', .55, .3, {st: K.gold, sw: .8}) + xs.map((x, i) => K.g(K.btn(x, i % 2 ? 9 : 6, 2.1, K.gold), 'drop', .1 + i * .08, .2)).join('')]; },
+  hf_fleece: K => { const xs = Array.from({length: 5}, (_, i) => K.r0 + 8 + i * Math.min(14, (K.x1 - K.r0 - 16) / 4));
+    return [K.a('M5 3 H15 V6 C15 10 12.6 12.2 10 12.2 C7.4 12.2 5 10 5 6Z', 'gy', .05, .25, {fill: K.gold, fo: .45, st: K.gold}) + K.p('M10 12.2 V15.6 M6.6 17.8 H13.4 L12.4 15.6 H7.6Z', 'draw', .2, .2, {st: K.gold, sw: 1})
+      + K.p('M5 4.6 C1.8 4.6 1.8 9 5.6 9 M15 4.6 C18.2 4.6 18.2 9 14.4 9', 'draw', .25, .2, {st: K.gold, sw: 1}),
+      xs.map((x, i) => K.f(STAR5(x, K.top + 5 + (i % 2) * 2, 3), 'pop', .3 + i * .07, .15, i === 2 ? K.mist : K.gold, .9)).join('')]; },
+  hf_crowned: K => [K.g(K.a('M3 15.4 L4 6.4 L7.6 10.4 L10 4.4 L12.4 10.4 L16 6.4 L17 15.4Z', '', 0, 0, {fill: K.d0, fo: .45, st: K.gold}) + K.c(4, 5.6, 1.1, '', 0, 0, {fill: K.gold}) + K.c(10, 3.4, 1.2, '', 0, 0, {fill: K.gold}) + K.c(16, 5.6, 1.1, '', 0, 0, {fill: K.gold})
+    + K.p('M3 15.4 H17', '', 0, 0, {st: K.gold, sw: 1.4}), 'drop', .05, .35, '--dy:-9px') + K.c(10, 12.4, 1.5, 'pop', .45, .15, {fill: K.d2}) + K.p('M2 18.4 H18', 'draw', .3, .2, {st: K.d1, sw: 1}), ''],
   hf_seamstress: K => { const [a, b] = SHEARS(K, 1.25, '#3FC4D8');
-    return [K.at(6, 10, K.g(a, 'rot', .06, .25, '--r:-24deg') + K.g(b, 'rot', .06, .25, '--r:24deg')) + K.c(6, 10, .9, 'pop', .3, .12, {fill: K.mist}), '']; },
+    return [K.at(6, 10, K.g(a, 'rot', .06, .3, '--r:-34deg') + K.g(b, 'rot', .06, .3, '--r:34deg')) + K.c(6, 10, .9, 'pop', .34, .12, {fill: K.mist}) + K.g(K.star4(18.2, 10, 2.4, '#3FC4D8'), 'pop', .4, .15),
+      K.p(`M${f1(K.bx(20))} ${f1(K.by(10))} H${f1(K.x1)}`, 'draw', .4, .35, {st: K.mist, sw: .9, so: .75})]; },
   hf_prism_thread: K => [K.at(10, 10, K.needle(), -35) + K.p('M14 6 C20 9 18 16 11 15 C5 14 4 7 9 6', 'draw', .1, .4, {st: K.d0, sw: 1.3}) + K.p('M14 6 C20 9 18 16 11 15 C5 14 4 7 9 6', 'draw', .16, .4, {st: K.d1, sw: .7}), ''],
   hf_hexweave: K => { const R = 4.4, ord = [[0, 0], [1, 0], [.5, .866], [-.5, .866], [-1, 0], [-.5, -.866], [.5, -.866]];
     return ['', ord.map(([u, v], i) => { const x = K.cx + 4 + u * R * 1.8, y = K.cy + v * R * 1.8; return K.g(`<path d="${HEX(x, y, R)}" fill="${K.pal[i % 4]}" fill-opacity=".38" stroke="${K.LC}" stroke-width=".8" vector-effect="non-scaling-stroke"/>`, 'pop', .08 + i * .07, .2); }).join('')]; },
@@ -416,8 +422,8 @@ const EMB = {
     K.p(wave(K.r0 - 30, K.bx(10), K.h - 5, 2.4, 14), 'draw', .02, .3, {st: K.d0, sw: .9}) + K.p(wave(K.r0 - 30, K.bx(10), K.h - 5, -2.4, 14), 'draw', .02, .3, {st: K.d1, sw: .9})],
   hf_round_table: K => [[0, 1, 2, 3, 4].map(i => { const a0 = (i * 72 - 90) * Math.PI / 180, a1 = a0 + 72 * Math.PI / 180, r = 7;
     return K.p(`M${f1(10 + Math.cos(a0) * r)} ${f1(10 + Math.sin(a0) * r)} A${r} ${r} 0 0 1 ${f1(10 + Math.cos(a1) * r)} ${f1(10 + Math.sin(a1) * r)}`, 'draw', .08 + i * .05, .35, {st: K.pal[i], sw: 1.4}) + K.c(10 + Math.cos(a0) * r, 10 + Math.sin(a0) * r, 1.1, 'pop', .55 + i * .03, .15, {fill: K.pal[i]}); }).join(''), ''],
-  hf_thousand_threads: K => { const P = [K.cx + 4, K.cy], src = Array.from({length: 9}, (_, i) => i < 4 ? [K.r0 + 10 + i * 18, 2] : i < 8 ? [K.r0 + 10 + (i - 4) * 18, K.h - 2] : [K.w - 3, K.cy]);
-    return ['', src.map((q, i) => K.p(`M${f1(q[0])} ${f1(q[1])} Q${f1((q[0] + P[0]) / 2)} ${f1(P[1])} ${f1(P[0])} ${f1(P[1])}`, 'draw', .04 + i * .045, .32, {st: K.pal[i % 4], sw: .8})).join('') + K.c(P[0], P[1], 1.4, 'pop', .62, .15, {fill: K.mist})]; },
+  hf_thousand_threads: K => [[-90, -18, 54, 126, 198].map((a, i) => { const t = a * Math.PI / 180; return K.p(`M${f1(10 + Math.cos(t) * 9.6)} ${f1(10.4 + Math.sin(t) * 9.6)} L${f1(10 + Math.cos(t) * 6)} ${f1(10.4 + Math.sin(t) * 6)}`, 'draw', .05 + i * .06, .16, {st: [K.d0, K.d1, K.d2, K.d3, K.mist][i], sw: 1.4}); }).join('')
+    + K.at(4.6, 4.6, K.f(HEART, 'pop', .4, .25, K.d0, .55) + K.p(HEART, 'draw', .36, .25, {st: K.mist, sw: 1}), 0, .54), ''],
   hf_grandmaster: K => { const L = (sg, k) => K.p(`M10 18 C${10 - 8 * sg} 15 ${10 - 8 * sg} 6 ${10 - 2 * sg} 2`, 'draw', k, .4, {st: K.d0, sw: 1}) + [15, 11.5, 8, 4.5].map((y, i) => `<ellipse class="v v-pop" style="--k:${f2(k + .1 + i * .07)};--len:.14;--kr:.1" cx="${f1(10 - sg * (6.2 - Math.abs(y - 10) * .25))}" cy="${y}" rx="2" ry="1" transform="rotate(${-40 * sg} ${f1(10 - sg * (6.2 - Math.abs(y - 10) * .25))} ${y})" fill="${K.d0}" fill-opacity=".75"/>`).join('');
     return [L(1, .08) + L(-1, .08) + K.c(10, 10, 1.4, 'pop', .6, .15, {fill: K.gold}), '']; },
   hf_pantheon: K => [K.a('M2 7 L10 2 L18 7Z', 'drop', .45, .2, {fill: K.d0, fo: .5}) + [3.5, 7.5, 11.5, 15.5].map((x, i) => K.f(`M${x - 1} 7.5 H${x + 1} V17 H${x - 1}Z`, 'gy', .08 + i * .07, .22, K.d1, .7)).join('') + K.p('M2 17.6 H18', 'draw', .02, .15, {sw: 1.1}), ''],
@@ -431,12 +437,14 @@ const EMB = {
   hf_eternal: K => [K.p('M10 10 C13 5 18.5 5 18.5 10 C18.5 15 13 15 10 10 C7 5 1.5 5 1.5 10 C1.5 15 7 15 10 10', 'draw', .04, .82, {st: K.d0, sw: 1.4}) + K.p('M10 10 C13 5 18.5 5 18.5 10 C18.5 15 13 15 10 10 C7 5 1.5 5 1.5 10 C1.5 15 7 15 10 10', 'draw', .1, .8, {st: K.mist, sw: .5, so: .7}), ''],
   hf_quartet: K => { const y0 = K.cy - 6, xs = [0, 1, 2, 3].map(i => K.r0 + 8 + i * Math.min(13, (K.x1 - K.r0 - 16) / 4));
     return ['', K.p([0, 1, 2, 3, 4].map(i => `M${f1(K.r0)} ${f1(y0 + i * 3)} H${f1(K.x1)}`).join(' '), 'draw', .04, .32, {sw: .6, so: .8}) + K.g(xs.map((x, i) => { const y = y0 + [9, 6, 3, 7.5][i]; return `<ellipse cx="${f1(x)}" cy="${f1(y)}" rx="2.1" ry="1.5" transform="rotate(-20 ${f1(x)} ${f1(y)})" fill="${K.pal[i]}"/>` + K.p(`M${f1(x + 2)} ${f1(y)} V${f1(y - 8)}`, '', 0, 0, {st: K.pal[i], sw: .9}); }).join(''), 'drop', .45, .25)]; },
-  hf_vestments: K => [K.a('M6 2 H14 L17 18 H3Z', 'fade', .02, .2, {fill: K.mist, fo: .18, st: K.d1}) + K.p('M8 3 Q7 11 6 17 M10 3 V17.5 M12 3 Q13 11 14 17', 'draw', .25, .35, {st: K.mist, sw: .7, so: .7}) + K.p('M6 2 Q10 5 14 2', 'draw', .1, .2, {st: K.gold, sw: 1.1}), ''],
+  hf_vestments: K => [K.p('M10 18.4 C10 14 5.6 11.4 5.6 7.4 C5.6 4.2 9 3.2 10 5.8 C11 3.2 14.4 4.2 14.4 7.4 C14.4 11.4 10 14 10 18.4', 'draw', .05, .45, {st: K.d0, sw: 1.3})
+    + K.a('M10 16 C6.6 16.4 3.6 15 2.6 12.4 C5.4 11.8 8.4 13 10 16Z', 'pop', .4, .2, {fill: K.d0, fo: .5}) + K.a('M10 16 C13.4 16.4 16.4 15 17.4 12.4 C14.6 11.8 11.6 13 10 16Z', 'pop', .46, .2, {fill: K.d0, fo: .5}) + K.g(K.star4(10, 8.6, 2, K.mist), 'pop', .6, .15), ''],
   hf_unbroken: K => [K.p('M10 3 A7 7 0 1 1 9.9 3 A5 5 0 1 0 10.1 5', 'draw', .04, .7, {st: K.d0, sw: 1.3}), ''],
-  hf_sharkskin: K => [K.a('M4 16 C8 14 12 8 14 3 C15 9 16 13 17 16Z', 'rise', .3, .3, {fill: K.d1, fo: .45, ex: '--dy:7px'}),
-    K.g(K.p(wave(K.r0 - 20, K.x1 + 10, K.h - 5, 1.6, 16), '', 0, 0, {st: K.d1, sw: 1.1}) + K.f(`M${f1(K.r0 - 20)} ${f1(K.h - 5)} H${f1(K.x1 + 10)} V${f1(K.h)} H${f1(K.r0 - 20)}Z`, '', 0, 0, K.d2, .18), 'drain', .05, .55, `--dy:${f1(-(K.h * .45))}px`)],
-  hf_little_seamstress: K => { const [a, b] = SHEARS(K, .8, '#3FC4D8');
-    return [K.at(7, 12, K.g(a, 'rot', .06, .22, '--r:-24deg') + K.g(b, 'rot', .06, .22, '--r:24deg')) + K.g(K.star4(15, 5, 3, K.mist), 'pop', .38, .2) + K.p('M15 18 V13 M15 15 C13 15 12 13.5 12.6 12.6 C14 12.6 15 13.6 15 15 M15 14 C17 14 18 12.5 17.4 11.6 C16 11.6 15 12.6 15 14', 'gy', .25, .3, {st: K.d0, sw: .9}), '']; },
+  hf_sharkskin: K => [K.p('M1 16.4 H19', 'draw', .02, .2, {st: K.d1, sw: 1}) + K.a('M4.6 16.2 C8 14.4 11.6 8.6 13.4 3 C14.6 8.6 15.6 13 17.4 16.2Z', 'sl', .12, .35, {fill: K.d1, fo: .5, ex: '--dx:-9px'}) + K.f('M3 6.6 L5.2 9.4 L3 12.2 L.8 9.4Z', 'pop', .52, .15, K.d2, .85),
+    K.p(wave(K.r0, K.x1, K.h - 5, 1.4, 16), 'draw', .3, .5, {st: K.d1, sw: 1, so: .7})],
+  hf_little_seamstress: K => [K.f(HEART, 'fade', .35, .3, K.d1, .3) + K.p(HEART, 'draw', .05, .45, {st: K.mist, sw: 1.1, so: .9}) + K.p('M6.6 9.2 C8 7.6 10 9 10 10.6 C10 12.2 12 12.6 13.4 11.2', 'draw', .3, .3, {st: K.lav, sw: .9})
+    + K.g(K.star4(16, 4, 2.4, K.mist), 'pop', .55, .2), ''],
+
 };
 
 // 量名字区：整个名字组（头像 + 名字 + "你" / 离线布标 + 角色行）的文字右沿 + 12px（T12：按整组 bbox，含布标）；夹在 30%–60%。
