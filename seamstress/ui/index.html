@@ -189,7 +189,7 @@ main{flex:1;display:flex;min-height:0}
 .card:hover{transform:translateY(-3px);box-shadow:0 10px 30px -10px color-mix(in srgb,var(--c) 50%,transparent)}
 .card:hover::before{opacity:1}
 .card.active{box-shadow:0 0 0 1px var(--c),0 0 40px -6px var(--c)}
-.card.active::before{opacity:calc(.85 + .15 * var(--beat))}
+.card.active::before{opacity:calc(.85 + .15 * var(--beat));transition:none;will-change:opacity}   /* WS2：--beat 每帧都变；带 transition 会每帧重起一个过渡，单独一层让透明度变化不重画遮罩描边 */
 .card.waiting::before{opacity:1;animation:spin var(--d-hero) var(--ease-in-out) 1}
 .card.target{box-shadow:0 0 0 2px #fff,0 0 30px -6px #fff}
 .card .glow{position:absolute;right:-40px;top:-40px;width:140px;height:140px;border-radius:50%;
@@ -1149,6 +1149,8 @@ const flowDpr = () => Math.min(2, devicePixelRatio || 1) * .5;
 function resize() { flow.width = innerWidth * flowDpr(); flow.height = innerHeight * flowDpr(); }
 addEventListener('resize', resize); resize();
 let last = performance.now(), flowRaf = 0;
+// WS2：机器跟不上 60 帧（rAF 间隔的滑动均值 > 22ms，如 4× 降速 / 软件渲染）时背景线隔帧画一次——省下一半的清屏 + 重画 + 上传，让交互先走
+let tickAt = 0, tickEma = 16.7, tickSkip = false;
 let beatEls = [];
 function beatVars(b, e) { for (const c of beatEls) { c.style.setProperty('--beat', b); c.style.setProperty('--energy', e); } }
 // gate U3 → U4 条件 11（分镜 0.2）：#flow 只在"配乐屏可见 + 正在放歌 + MO.level() == 'full'"时排 rAF；其余时候一帧也不排，
@@ -1161,7 +1163,7 @@ const flowGate = () => {
 };
 function flowKick(settle) {
   if (flowRaf) return;
-  if (flowGate() !== 'off') { last = performance.now(); flowRaf = requestAnimationFrame(frame); }
+  if (flowGate() !== 'off') { last = performance.now(); tickAt = 0; flowRaf = requestAnimationFrame(frame); }
   else if (settle) frame(performance.now(), true);          // 停下的那一刻补画一帧静态（顶栏小波形回到安静的空线轴）
 }
 window.flowKick = flowKick;
@@ -1173,6 +1175,11 @@ function frame(now, once) {
   const gate = once ? 'on' : flowGate();
   if (gate === 'off') return;
   if (gate === 'wait') { last = now; flowRaf = requestAnimationFrame(frame); return; }
+  if (!once) {
+    if (tickAt) tickEma += (Math.min(100, now - tickAt) - tickEma) * .1;
+    tickAt = now;
+    if (tickEma > 22 && (tickSkip = !tickSkip)) { flowRaf = requestAnimationFrame(frame); return; }
+  }
   const dt = Math.min(.05, (now - last) / 1000); last = now;
   energy += (targetEnergy - energy) * Math.min(1, dt * 6);
   const beatHz = (bpm || 96) / 60; beatPhase += dt * beatHz * Math.PI * 2;
