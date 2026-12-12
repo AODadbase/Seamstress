@@ -702,13 +702,51 @@ def need_text(counter: str, need: int, lang: str) -> str:
     return f"{h} 小时" if lang == "zh" else f"{h} hour" + ("" if h == "1" else "s")
 
 
+# 英文计数说明的单数句（2.0.3 复核 M3）：n = 1 时 "Steal Baron 1 times" 这类复数模板改用这里的句子；
+# 键是复数模板原文，其余 n 照旧套模板。tests/test_copy_names.py 断言 n = 1 的英文说明里没有复数。
+EN_ONE = {
+    "{n} pentakills in total": "Get a pentakill",
+    "{n} quadra kills in total": "Get a quadra kill",
+    "{n} triple kills in total": "Get a triple kill",
+    "Get first blood {n} times": "Get first blood once",
+    "8+ killing spree in {n} games": "An 8+ killing spree in a game",
+    "Finish {n} aces in total": "Finish an ace",
+    "50,000+ champion damage in {n} games": "50,000+ champion damage in a game",
+    "Kill Baron {n} times": "Kill Baron once",
+    "Kill the Elder Dragon {n} times": "Kill the Elder Dragon once",
+    "Steal Baron {n} times": "Steal Baron once",
+    "Steal {n} dragons": "Steal a dragon",
+    "Team MVP {n} times": "Be team MVP once",
+    "{n} games with no deaths": "A game with no deaths",
+    "KDA of 10+ in {n} games": "KDA of 10+ in a game",
+    "{n} comebacks from 8+ kills behind": "A comeback from 8+ kills behind",
+    "Win {n} games by 20+ kills": "Win a game by 20+ kills",
+    "Win {n} games in under 15 minutes (13 in ARAM)": "Win a game in under 15 minutes (13 in ARAM)",
+    "Finish {n} games between midnight and 5 AM": "Finish a game between midnight and 5 AM",
+    "A 1,000+ critical strike in {n} games": "A 1,000+ critical strike in a game",
+    "Take first tower {n} times": "Take first tower once",
+    "{n} pentakills by your party": "A pentakill by your party",
+    "{n} quadra kills by your party": "A quadra kill by your party",
+    "Unseal the special achievements of {n} champions": "Unseal the special achievements of a champion",
+    "Earn the signature achievement on {n} champions": "Earn the signature achievement on a champion",
+    "Find {n} champion easter eggs": "Find a champion easter egg",
+}
+
+
+def en_count(template: str, need: int, text: str | None = None) -> str:
+    """英文计数说明：need == 1 且 EN_ONE 有单数句时用它，否则 template.format(n=text 或千分位 need)。"""
+    if need == 1 and template in EN_ONE:
+        return EN_ONE[template]
+    return template.format(n=f"{need:,}" if text is None else text)
+
+
 def _tiers(cat, base, icon, counter, tiers, zh_desc, en_desc, hidden=False):
     """同一个计数项的几档成就。tiers: [(门槛, 中文名, English, 稀有度), ...]；说明里的 {n} 换成门槛。"""
     FAMILY_META.setdefault(base, (cat, icon, counter, zh_desc, en_desc))
     out = []
     for need, zh, en, rar in tiers:
         out.append(_A(cat, rar, tier_id(base, need), icon, zh, en, counter, need,
-                      zh_desc.format(n=need_text(counter, need, "zh")), en_desc.format(n=need_text(counter, need, "en")), hidden=hidden, family=base))
+                      zh_desc.format(n=need_text(counter, need, "zh")), en_count(en_desc, need, need_text(counter, need, "en")), hidden=hidden, family=base))
     return out
 
 
@@ -958,7 +996,7 @@ def _vt(cat, base, counter, tiers, zh_desc, en_desc, src):
     FAMILY_META.setdefault(base, (cat, "", counter, zh_desc, en_desc))
     for need, zh, en, rar in tiers:
         _v(cat, rar, tier_id(base, need), base, zh, en, counter, need,
-           zh_desc.format(n=need_text(counter, need, "zh")), en_desc.format(n=need_text(counter, need, "en")), src=src)
+           zh_desc.format(n=need_text(counter, need, "zh")), en_count(en_desc, need, need_text(counter, need, "en")), src=src)
 
 
 def _vx(base, tiers, src="B.1"):
@@ -966,7 +1004,7 @@ def _vx(base, tiers, src="B.1"):
     cat, _icon, counter, zd, ed = FAMILY_META[base]
     for need, zh, en, rar in tiers:
         _v(cat, rar, tier_id(base, need), base, zh, en, counter, need, zd.format(n=need_text(counter, need, "zh")),
-           ed.format(n=need_text(counter, need, "en")), src=src)
+           en_count(ed, need, need_text(counter, need, "en")), src=src)
 
 
 # ---------- B.1 现有阶梯加档（66） ----------
@@ -1098,7 +1136,7 @@ def _title_tiers(tid, tiers, src):
     cat, _i, counter, zd, ed = FAMILY_META[fam]
     for need, zt, et, rar in tiers:
         _v(cat, rar, tier_id(fam, need), fam, zt.format(t=t[2]), et.format(t=t[3]), counter, need,
-           zd.format(n=f"{need:,}"), ed.format(n=f"{need:,}"), src=src)
+           zd.format(n=f"{need:,}"), en_count(ed, need), src=src)
 
 
 for _tid in B3_TITLES:

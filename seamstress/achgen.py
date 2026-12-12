@@ -58,7 +58,7 @@ def _b12() -> list:
         cat, _i, counter, zd, ed = T.FAMILY_META[fam]
         for need, zt, et, rar in ((200, "{t} ×200", "{t} ×200", GLD), (500, "{t} ×500", "{t} ×500", PRM)):
             out.append(_e(T.tier_id(fam, need), fam, cat, rar, zt.format(t=t[2]), et.format(t=t[3]),
-                          zd.format(n=f"{need:,}"), ed.format(n=f"{need:,}"), counter, need, src="B.12.1"))
+                          zd.format(n=f"{need:,}"), T.en_count(ed, need), counter, need, src="B.12.1"))
     # B.12.2 闪现 + Q/W/E 释放（9）
     for base, counter, tiers, zd, ed in (
         ("flash", "flash_casts", [(100, "闪现入门", "Flash Initiate", SIL), (1000, "闪现大师", "Flash Master", GLD),
@@ -72,7 +72,7 @@ def _b12() -> list:
     ):
         for need, zh, en, rar in tiers:
             out.append(_e(T.tier_id(base, need), base, "a_fight", rar, zh, en, zd.format(n=f"{need:,}"),
-                          ed.format(n=f"{need:,}"), counter, need, src="B.12.2"))
+                          T.en_count(ed, need), counter, need, src="B.12.2"))
     # B.12.3 贷款（6，3 个隐藏）
     for aid, fam, rar, hid, zh, en, counter, need, dz, de in (
         ("loan_1", "loan", SIL, False, "第一张欠条", "First IOU", "loan_count", 1, "借过 1 次 SS币", "Borrow coins once"),
@@ -168,6 +168,14 @@ PM_ALIAS = {"ARURF": "URF"}
 PM_TIERS = ((1, SIL), (10, GLD), (50, PRM))
 
 
+def _pm_en(mode: str, size: str, need: int) -> str:
+    """B.13.6 英文说明；need == 1 用单数（"Win an ARAM game as a duo"）。"One for All" 读作 won，用 a。"""
+    if need != 1:
+        return f"Win {need:,} {mode} games as a {size.lower()}"
+    art = "an" if mode[0] in "AEIOU" and not mode.startswith("One") else "a"
+    return f"Win {art} {mode} game as a {size.lower()}"
+
+
 def _b13() -> list:
     out = []
     # B.8 好友（titles.ACH_V2 里，src B.8）由 build() 统一收进来；这里只生成 B.13.1–B.13.7
@@ -200,7 +208,7 @@ def _b13() -> list:
     for base, needs, zr, er, zd, ed in PG:                    # B.13.4
         for i, (need, rar) in enumerate(zip(needs, PG_RAR)):
             out.append(_e(T.tier_id(base, need), base, "a_party", rar, f"{zr} {ROMAN[i]}", f"{er} {ROMAN[i]}",
-                          zd.format(n=f"{need:,}"), ed.format(n=f"{need:,}"), base, need, src="B.13.4"))
+                          zd.format(n=f"{need:,}"), T.en_count(ed, need), base, need, src="B.13.4"))
     for a, b in RP_PAIRS:                                    # B.13.5
         key = f"{a.lower()}_{b.lower()}"
         pz, pe = RP_ZH[a] + RP_ZH[b], f"{RP_EN[a]}-{RP_EN[b]}"
@@ -217,7 +225,7 @@ def _b13() -> list:
             sz, se = SIZE_NAMES[size]
             for need, rar in PM_TIERS:
                 out.append(_e(f"pm_{mk}_{size}_{need}", f"pm_{mk}_{size}", "a_party", rar, f"{mz}{sz}胜 · {need}",
-                              f"{me} {se} Wins · {need}", f"{mz}{sz}赢 {need} 局", f"Win {need} {me} games as a {se.lower()}",
+                              f"{me} {se} Wins · {need}", f"{mz}{sz}赢 {need} 局", _pm_en(me, se, need),
                               f"pm:{mk}:{size}", need, src="B.13.6"))
     for aid, rar, hid, zh, en, dz, de in H.TX:               # B.13.7（判定在 ach_hidden）
         out.append(_e(aid, aid, TX_CAT, rar, zh, en, dz, de, aid, 1, hidden=hid, src="B.13.7"))
@@ -335,13 +343,13 @@ def _b14_static() -> list:
     out = []
     for need, rar in zip((1, 5, 20, 50, 100), (SIL, SIL, GLD, GLD, PRM)):
         out.append(_e(f"cm_open_{need}", "cm_open", CHAMP_CAT, rar, f"拆封 {need}", f"Unsealed {need}",
-                      f"开启 {need} 个英雄的专属成就", f"Unseal the special achievements of {need} champions", "cm_open", need, src="B.14.5"))
+                      f"开启 {need} 个英雄的专属成就", T.en_count("Unseal the special achievements of {n} champions", need), "cm_open", need, src="B.14.5"))
     for need, rar in zip((1, 10, 50), (SIL, GLD, PRM)):
         out.append(_e(f"cm_sig_{need}", "cm_sig", CHAMP_CAT, rar, f"招牌收藏 {need}", f"Signatures {need}",
-                      f"在 {need} 个英雄上拿到招牌技能", f"Earn the signature achievement on {need} champions", "cm_sig", need, src="B.14.5"))
+                      f"在 {need} 个英雄上拿到招牌技能", T.en_count("Earn the signature achievement on {n} champions", need), "cm_sig", need, src="B.14.5"))
     for need, rar in zip((1, 5, 20), (GLD, PRM, PRM)):
         out.append(_e(f"cm_secret_{need}", "cm_secret", CHAMP_CAT, rar, f"彩蛋猎人 {need}", f"Egg Hunter {need}",
-                      f"发现 {need} 个英雄彩蛋", f"Find {need} champion easter eggs", "cm_secret", need, src="B.14.5"))
+                      f"发现 {need} 个英雄彩蛋", T.en_count("Find {n} champion easter eggs", need), "cm_secret", need, src="B.14.5"))
     tag_names = {"fighter": ("战士", "Fighter"), "tank": ("坦克", "Tank"), "mage": ("法师", "Mage"),
                  "assassin": ("刺客", "Assassin"), "marksman": ("射手", "Marksman"), "support": ("辅助", "Support")}
     for tag in C.TAGS:
