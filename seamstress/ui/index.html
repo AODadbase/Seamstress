@@ -781,6 +781,10 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
 
 /* ================= E.13 主屏切换（U3，nav.js）================= */
 #screens{flex:1;min-height:0;position:relative;overflow:hidden;overflow:clip;z-index:1;container-type:size}   /* WS2：clip = 不在屏上的那一屏里 scrollIntoView / focus 也卷不动轨道 */
+/* R203：触摸 / 笔的横划交给 nav.js（只留竖向滚动给浏览器），否则 pointerdown 之后浏览器直接 pointercancel，划不了。
+   要写到每个后代上：touch-action 只往上合并到最近的滚动容器（#groups 等），只写在 #screens 上对卡片区不生效。抽屉里不划屏，保持默认 */
+#screens,#screens *{touch-action:pan-y}
+#screens :is(.drawer,.pt-dw,.fm-dw),#screens :is(.drawer,.pt-dw,.fm-dw) *{touch-action:auto}
 #track{display:flex;width:200%;height:100%}
 /* N1：新屏永远从左边被剪开进来。鼠标转场从配乐出发时，nav.js 先把两屏顺序反过来（组排在左、配乐在右，轨道同一帧放到 −一屏宽，画面不变），结束时排回 */
 #track.rev{flex-direction:row-reverse}

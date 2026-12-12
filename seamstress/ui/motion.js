@@ -83,23 +83,27 @@ Object.assign(MO, {tween, wait, run});
 MO.mistRing = (host, o = {}) => new Promise(res => {
   if (!host || MO.level() === 'off') return res();
   const lite = o.lite || MO.level() === 'lite';
-  const r = host.getBoundingClientRect(), side = Math.max(r.width, r.height) * 1.42;   // 半径 = 1.42 × 宿主半径
+  // o.grow = [起, 终] 缩放（R203 M1 末剪"炸开"）：前段 ease-out 冲到 55%，之后匀速散开、透明度匀速退（不在峰值上停住）；o.at = 峰值位置；o.peak / o.bold 见下
+  // o.size（R203 M1）：调用方已知宿主边长时直接给，不在动画开始那一帧量宿主（强制布局）
+  const r = o.size ? null : host.getBoundingClientRect(), side = (o.size || Math.max(r.width, r.height)) * 1.42;   // 半径 = 1.42 × 宿主半径
   const ring = document.createElement('i');
   ring.className = 'mo-mist';
   ring.setAttribute('aria-hidden', 'true');
   ring.style.cssText = `position:absolute;pointer-events:none;left:50%;top:50%;width:${side}px;height:${side}px;margin:${-side / 2}px 0 0 ${-side / 2}px;border-radius:50%;opacity:0;` +
     // U1-fix（Improver §4）：环内完全透明、没有硬边——内缘 --mist 0 → 外晕 --lace .5 → 0 的径向衰减，外缘羽化 ≥ 6px。
     //   r1 在 70% 处从透明直接跳到 --mist，环内露出的底色读成一块深色圆盘（F3-reveal-full #24–#30）。
-    'background:radial-gradient(circle closest-side,transparent 0 58%,color-mix(in srgb,var(--mist) 0%,transparent) 62%,color-mix(in srgb,var(--mist) 45%,transparent) 71%,color-mix(in srgb,var(--lace) 50%,transparent) 76%,color-mix(in srgb,var(--lace) 18%,transparent) 87%,transparent 100%)';
-  if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+    (o.bold   // o.bold（R203 M1，剪刀末剪）：内缘更亮更宽、往里多晕开一段（环心仍完全透明，不成实心盘），深色和浅色布上都读得出"一圈"
+      ? 'background:radial-gradient(circle closest-side,transparent 0 42%,color-mix(in srgb,var(--mist) 18%,transparent) 54%,color-mix(in srgb,var(--mist) 90%,transparent) 66%,color-mix(in srgb,var(--lace) 70%,transparent) 74%,color-mix(in srgb,var(--lace) 25%,transparent) 87%,transparent 100%)'
+      : 'background:radial-gradient(circle closest-side,transparent 0 58%,color-mix(in srgb,var(--mist) 0%,transparent) 62%,color-mix(in srgb,var(--mist) 45%,transparent) 71%,color-mix(in srgb,var(--lace) 50%,transparent) 76%,color-mix(in srgb,var(--lace) 18%,transparent) 87%,transparent 100%)');
+  if (!o.size && getComputedStyle(host).position === 'static') host.style.position = 'relative';
   host.append(ring);
   // o.dur（U3 r2）：调用方要求整段（含薄雾点的错开）在这个时长内结束，例如剪刀转场的末剪要在 --d-seam 之内收尾
-  const dur = o.dur || (lite ? D.lite : D.mist), peak = lite ? .3 : .55, dk = o.dur ? o.dur / D.mist : 1;
+  const dur = o.dur || (lite ? D.lite : D.mist), peak = lite ? .3 : (o.peak || .55), dk = o.dur ? o.dur / D.mist : 1, gr = o.grow || [.96, 1.04];
   // 整体 linear，缓动放在每段关键帧上（整体用 ease-out 会让 40% 的峰值提前到 ~5% 的时刻；U1 联系表 F3-mist-full r1 #01）。
   // 退场段用 --ease-in-out（Tester 一般 6：ease-out 退场 80ms 就掉到 .05，后面 136ms 看不见，像被掐断）。
   const eo = EC.out, eio = EC.inOut;
   const kf = lite ? [{opacity: 0, easing: eo}, {opacity: peak, offset: .4, easing: eio}, {opacity: 0}]
-    : [{opacity: 0, transform: 'scale(.96)', easing: eo}, {opacity: peak, offset: .4, transform: 'scale(1)', easing: eio}, {opacity: 0, transform: 'scale(1.04)'}];
+    : [{opacity: 0, transform: `scale(${gr[0]})`, easing: eo}, {opacity: peak, offset: o.at || .4, transform: `scale(${o.grow ? (gr[0] + .55 * (gr[1] - gr[0])).toFixed(3) : 1})`, easing: o.grow ? 'linear' : eio}, {opacity: 0, transform: `scale(${gr[1]})`}];
   const anims = [ring.animate(kf, {duration: dur, easing: 'linear', fill: 'forwards'})];
   const nodes = [ring];
   if (!lite) {

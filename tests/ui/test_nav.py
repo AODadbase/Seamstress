@@ -412,6 +412,108 @@ def test_cut_rhythm_n2_and_cloth_parts(app):
     _empty(a)
 
 
+@pytest.mark.parametrize("w,h", [(960, 640), (1440, 900)])
+def test_final_snip_effects_are_strong_and_clean(app, w, h):
+    """R203 M1：末剪"咔嚓"在 1× 下读得出——铆钉白光一闪（--d-anticip 内起落）、整条切口亮一下（--d-fold 内退掉）、雾环 ≈ 0.8 × 剪刀身长、
+    末剪 12 根线头（≥ 12px）+ 6 片布屑；全部按共享时钟推进，--d-hero 结束时一个不剩。"""
+    a = app(w=w, h=h)
+    a.js("() => NAV.go('party', 'wheel', {y: %d})" % (h // 2))
+    c = a.js("() => NAV.lastCut")
+    fin = c["fin"]
+    assert c["snip"]["threads"] >= 12 and c["snip"]["cloth"] >= 6 and c["snip"]["minLen"] >= 9, c
+    fr, ring = [], None
+    t = 0
+    while t < CUT_END - 8:
+        a.adv(8, 8)
+        t += 8
+        f = a.js("""() => { const m = document.querySelector('.nav-mist .mo-mist'), fl = document.querySelector('.nav-cut circle');
+            return {...NAV.lastFrame, ring: m ? parseFloat(m.style.width) : 0, ringOp: m ? +getComputedStyle(m).opacity : 0,
+                    flashR: fl ? +fl.getAttribute('r') : 0}; }""")
+        fr.append(f)
+    pk = max(fr, key=lambda f: f["flash"])
+    assert pk["flash"] > .9 and fin - 16 <= pk["t"] <= fin + 8, pk                            # 刃合拢那一刻最亮
+    assert all(f["flash"] < .02 for f in fr if f["t"] >= fin + 60 or f["t"] < fin - 16)        # --d-anticip 内退掉；之前不提前闪
+    assert 1.4 <= 2 * pk["flashR"] / c["sh"] <= 1.6, (pk, c["sh"])                            # 直径 ≈ 1.5 × 剪刀身长
+    assert max(f["flare"] for f in fr) > .9 and all(f["flare"] < .02 for f in fr if f["t"] >= fin + 180)
+    rings = [f for f in fr if f["ring"]]
+    assert rings and .75 <= rings[0]["ring"] / c["sh"] <= .85, (rings[:1], c["sh"])          # 雾环 ≈ 0.8 × 剪刀身长（原 0.43）
+    assert max(f["ringOp"] for f in rings) > .7
+    assert max(f["bits"] for f in fr if f["t"] > fin) >= 18
+    a.adv(16)
+    assert not a.state()["busy"]
+    _empty(a)
+
+
+def test_snip_frames_do_not_force_layout(app):
+    """R203：剪的过程中 nav.js 不再每帧 / 末剪时读布局（雾环尺寸建环时就定、布的位置开剪前量好）。"""
+    a = app(w=1280, h=800)
+    a.js("""() => { window.__lay = 0; const P = Element.prototype, H = HTMLElement.prototype;
+        const gb = P.getBoundingClientRect; P.getBoundingClientRect = function () { if (window.__count) __lay++; return gb.call(this); };
+        for (const k of ['offsetWidth', 'offsetHeight']) { const d = Object.getOwnPropertyDescriptor(H, k);
+          Object.defineProperty(H, k, {get() { if (window.__count) __lay++; return d.get.call(this); }, configurable: true}); } }""")
+    a.js("() => NAV.go('party', 'wheel', {y: 400})")
+    a.js("() => { window.__count = true; }")
+    a.adv(CUT_END + 16, 8)
+    assert a.js("() => __lay") == 0
+    assert not a.state()["busy"]
+
+
+class _Touch:
+    def __init__(self, b):
+        self.b = b
+
+    def new_context(self, **kw):
+        return self.b.new_context(has_touch=True, **kw)
+
+
+def test_touch_stroke_switches_and_screens_allow_only_vertical_pan(browser, server):
+    """R203 建议 1：#screens touch-action:pan-y——单指横划不再被浏览器 pointercancel，能走到判定、剪开。"""
+    a = App(_Touch(browser), server, w=1280, h=800, manual=False)
+    assert a.js("() => getComputedStyle(document.querySelector('#screens')).touchAction") == "pan-y"
+    x, y = _mid(a)
+    cdp = a.ctx.new_cdp_session(a.p)
+    a.js("() => { window.__pc = 0; document.querySelector('#screens').addEventListener('pointercancel', () => __pc++); }")
+    tp = lambda t, xx: cdp.send("Input.dispatchTouchEvent", {"type": t, "touchPoints": [] if t == "touchEnd" else [{"x": xx, "y": y}]})
+    tp("touchStart", x)
+    for i in range(1, 25):
+        tp("touchMove", x + 640 * i / 24)
+        a.p.wait_for_timeout(16)
+    tp("touchEnd", x + 640)
+    a.p.wait_for_timeout(100)
+    assert a.js("() => __pc") == 0
+    assert a.js("() => NAV.page") == "party" and a.js("() => NAV.lastVerdict.ok")
+    a.p.wait_for_timeout(1200)
+    assert not a.state()["busy"]
+    a.close()
+
+
+@pytest.mark.parametrize("how", ["blur", "hidden", "lostcapture", "pointercancel"])
+def test_gesture_cancels_cleanly_when_window_loses_focus(app, how):
+    """R203 建议 2：按住划到一半切走窗口 / 标签页被藏 / 指针捕获被收走 / pointercancel：一律取消——粉笔淡出、剪刀收起、不切屏；
+    回来以后在右半边点一下也不会拿旧手势去判定。"""
+    a = app(w=1280, h=800)
+    x, y = _mid(a)
+    m = a.p.mouse
+    m.move(x, y)
+    m.down()
+    for i in range(1, 13):
+        m.move(x + 600 * i / 12, y)
+        a.adv(16, 16)
+    assert a.js("() => NAV.lastArm && NAV.lastArm.ready")
+    a.js({"blur": "() => dispatchEvent(new Event('blur'))",
+          "hidden": "() => { Object.defineProperty(document, 'hidden', {get: () => true, configurable: true}); document.dispatchEvent(new Event('visibilitychange')); delete document.hidden; }",
+          "lostcapture": "() => document.querySelector('#screens').dispatchEvent(new PointerEvent('lostpointercapture', {pointerId: 1, bubbles: true}))",
+          "pointercancel": "() => document.querySelector('#screens').dispatchEvent(new PointerEvent('pointercancel', {pointerId: 1, bubbles: true}))"}[how])
+    assert a.js("() => NAV.lastTier") == "retract"
+    a.adv(400)
+    m.up()                                                           # 在"别的程序"里松手：这里收到的 pointerup 不再有手势可判
+    m.click(*a.free_point(None, .6, .9))
+    a.adv(400)
+    assert a.js("() => NAV.page") == "music" and not a.state()["busy"]
+    assert not a.js("() => document.querySelector('#screens').classList.contains('nav-drag')")
+    _empty(a)
+
+
 @pytest.mark.parametrize("frm", ["music", "party"])
 def test_full_stroke_cuts_along_the_chalk_line(app, frm):
     """一整道从左到右的划线：拖动中什么都不切（轨道、页面不动）；48px 后剪刀出现在起手点、粉笔线跟着指针；

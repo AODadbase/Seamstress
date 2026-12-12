@@ -143,37 +143,52 @@ function cutStage(g, kind) {
   for (const k of ['top', 'bot']) {
     ed[k] = {
       shade: sv('path', {style: 'stroke:var(--bg-deep);fill:none', 'stroke-width': 14, 'stroke-linejoin': 'round', opacity: .42}, edges),
-      rim: sv('path', {style: 'stroke:var(--mist);fill:none', 'stroke-width': 1.4, 'stroke-linejoin': 'round'}, edges),
+      lit: sv('path', {style: 'stroke:var(--mist);fill:none', 'stroke-width': 7, 'stroke-linejoin': 'round', opacity: 0}, edges),   // M1：剪开的布边带一道圣雾光晕
+      rim: sv('path', {style: 'stroke:var(--mist);fill:none', 'stroke-width': 2, 'stroke-linejoin': 'round'}, edges),
       line: sv('path', {style: 'stroke:var(--silver-lo);fill:none', 'stroke-width': 1, 'stroke-linejoin': 'round'}, edges),
       fray: sv('path', {style: 'stroke:var(--silver-lo);fill:none', 'stroke-width': .8, 'stroke-linecap': 'round'}, edges),
     };
   }
   const line = (style, w, op) => sv('path', {style: style + ';fill:none', 'stroke-width': w, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', opacity: op}, root);
   const halo = line('stroke:var(--bg-deep)', 5, 0), chalk = line('stroke:var(--lace)', 2, 0);
-  const glow = line(`stroke:url(#${id})`, 7, 0), slit = line('stroke:var(--bg-deep)', 2.4, 0), core = line('stroke:var(--mist)', .9, 0);
+  // M1（R203）：切口光加宽、加亮（7px .15–.7 → 10px .3–.95），末剪时整条线再闪一次（flare，--d-fold 内亮起退掉）
+  const flare = line('stroke:var(--mist)', 12, 0);
+  const glow = line(`stroke:url(#${id})`, 10, 0), slit = line('stroke:var(--bg-deep)', 2.4, 0), core = line('stroke:var(--mist)', 1.4, 0);
   const lg = sv('linearGradient', {id, gradientUnits: 'userSpaceOnUse'}, root);    // 圣雾光：切口前沿最亮，往后退淡
-  const s0 = sv('stop', {offset: 0, style: 'stop-color:var(--mist)', 'stop-opacity': .15}, lg), s1 = sv('stop', {offset: 1, style: 'stop-color:var(--mist)', 'stop-opacity': .7}, lg);
+  sv('stop', {offset: 0, style: 'stop-color:var(--mist)', 'stop-opacity': .3}, lg); sv('stop', {offset: 1, style: 'stop-color:var(--mist)', 'stop-opacity': .95}, lg);
   const bitsG = sv('g', {}, root);
-  let sh = null, shG = null, mist = null, P = null;
+  // 末剪闪光（M1）：铆钉上一团白 → --mist 的径向光，直径 1.5 × 剪刀身长；垫在剪刀下面，剪刀轮廓压在光上更清楚
+  let flash = null;
+  if (SH && kind) {
+    const fid = id + '-f', rg = sv('radialGradient', {id: fid}, root);
+    for (const [o, c, a] of [[0, 'text', 1], [.18, 'mist', .85], [.45, 'lace', .32], [1, 'lace', 0]]) sv('stop', {offset: o, style: `stop-color:var(--${c})`, 'stop-opacity': a}, rg);
+    flash = sv('circle', {r: (.75 * g.sh).toFixed(1), fill: `url(#${fid})`, opacity: 0}, root);
+  }
+  let sh = null, shG = null, mist = null, mistHalf = 0, P = null;
   if (SH && kind) { sh = shearsNode(kind, g.sh); shG = sv('g', {opacity: 0}, root); shG.append(sh.g); }
   const st = {
     root, sh,
     get path() { return P; },
-    setPath(p) { P = p; for (const e of [halo, chalk, glow, slit, core]) e.setAttribute('d', p.d); },
+    setPath(p) { P = p; for (const e of [halo, chalk, flare, glow, slit, core]) e.setAttribute('d', p.d); },
     // s：chalk（粉笔透明度）、cut（切口长，弧长 px；粉笔只露出它前面的部分）、slit / glow（切口与圣雾光透明度）、
     //    sx / sy / ang（支点视口坐标、朝向弧度）、th、op、rs（剪刀）
     paint(s) {
       const len = P ? P.len : 0, c = clamp(s.cut || 0, 0, len);
       halo.setAttribute('opacity', (.3 * s.chalk).toFixed(3)); chalk.setAttribute('opacity', (.88 * s.chalk).toFixed(3));
       for (const e of [halo, chalk]) { e.setAttribute('stroke-dasharray', `${(len + 1).toFixed(1)} ${(len + 1).toFixed(1)}`); e.setAttribute('stroke-dashoffset', (-c).toFixed(1)); }
-      for (const e of [slit, core, glow]) e.setAttribute('stroke-dasharray', `${c.toFixed(1)} ${(len + 20).toFixed(1)}`);
-      slit.setAttribute('opacity', c > .5 ? (s.slit ?? 1).toFixed(3) : 0); core.setAttribute('opacity', c > .5 ? (.85 * (s.slit ?? 1)).toFixed(3) : 0);
+      for (const e of [slit, core, glow, flare]) e.setAttribute('stroke-dasharray', `${c.toFixed(1)} ${(len + 20).toFixed(1)}`);
+      slit.setAttribute('opacity', c > .5 ? (s.slit ?? 1).toFixed(3) : 0); core.setAttribute('opacity', c > .5 ? Math.min(1, (s.slit ?? 1) + (s.flare || 0)).toFixed(3) : 0);
       glow.setAttribute('opacity', c > .5 ? (s.glow || 0).toFixed(3) : 0);
+      flare.setAttribute('opacity', c > .5 ? (.55 * (s.flare || 0)).toFixed(3) : 0);
+      if (flash) {
+        flash.setAttribute('opacity', (s.flash || 0).toFixed(3));
+        if (s.flash > 0) flash.setAttribute('transform', `translate(${s.fx.toFixed(2)} ${s.fy.toFixed(2)}) scale(${(s.fs || 1).toFixed(3)})`);
+      }
       if (P && c > .5) { const a = P.at(0), b = P.at(c); lg.setAttribute('x1', a[0]); lg.setAttribute('y1', a[1]); lg.setAttribute('x2', b[0] + .01); lg.setAttribute('y2', b[1]); }
       if (shG) {
         shG.setAttribute('opacity', (s.op || 0).toFixed(3));
         if (s.op > 0) { shG.setAttribute('transform', `translate(${s.sx.toFixed(2)} ${s.sy.toFixed(2)}) rotate(${(s.ang * 180 / Math.PI - 90).toFixed(2)}) scale(${g.SC.toFixed(4)})`); setOpen(sh, s.th, s.rs || 1); }
-        if (mist) mist.style.transform = `translate(${(s.sx - mist.offsetWidth / 2).toFixed(2)}px,${(s.sy - mist.offsetHeight / 2).toFixed(2)}px)`;
+        if (mist) mist.style.transform = `translate(${(s.sx - mistHalf).toFixed(2)}px,${(s.sy - mistHalf).toFixed(2)}px)`;   // 尺寸建环时就定了：不再每帧读 offsetWidth（强制布局）
       }
       NAV.lastPaint = {cut: c, len, chalkFrom: c, op: s.op || 0};
     },
@@ -186,6 +201,7 @@ function cutStage(g, kind) {
         e.line.setAttribute('d', pl(ys));
         e.shade.setAttribute('d', pl(ys.map(y => y + dir * 7))); e.shade.setAttribute('opacity', (.42 * clamp(gap / 28, 0, 1) * (1 - .6 * k)).toFixed(3));   // 缝还窄时影子不压到对面那片布上
         e.rim.setAttribute('d', pl(ys.map(y => y + dir * 1.4))); e.rim.setAttribute('opacity', rim.toFixed(3));
+        e.lit.setAttribute('d', pl(ys.map(y => y - dir * 1.5))); e.lit.setAttribute('opacity', (.32 * rim).toFixed(3));
         let f = '';                                       // 毛边：每列一簇短纱线斜着探进缝里（同一个种子，随边走）
         for (let i = 1; i < xs.length - 1; i++) {
           const h = (i * 7919 + (dir > 0 ? 13 : 71)) % 97 / 97, len = 2 + h * 3.2;
@@ -198,27 +214,30 @@ function cutStage(g, kind) {
     bits(list, t) {
       while (bitsG.childElementCount < list.length) {
         const b = list[bitsG.childElementCount];
-        if (b.cloth) sv('path', {d: 'M-3 -2 L2.6 -2.6 L3.4 1.6 L-2.2 2.4 Z', style: 'fill:var(--surface-3);stroke:var(--lace)', 'stroke-width': .6, 'stroke-opacity': .7}, bitsG);
-        else sv('path', {d: `M0 ${-b.len / 2} Q1.6 0 0 ${b.len / 2}`, style: `stroke:${b.col};fill:none`, 'stroke-width': 1.1, 'stroke-linecap': 'round'}, bitsG);
+        // 布屑：一小片带蕾丝边的布（末剪 ×2 大，M1）；线头：一根弯的纱线（末剪长 12–22px、1.6px 粗）
+        if (b.cloth) sv('path', {d: 'M-3 -2 L2.6 -2.6 L3.4 1.6 L-2.2 2.4 Z', transform: `scale(${b.sz.toFixed(2)})`, style: 'fill:var(--lace);fill-opacity:.42;stroke:var(--mist)', 'stroke-width': 1, 'stroke-opacity': .9, 'vector-effect': 'non-scaling-stroke'}, sv('g', {}, bitsG));
+        else sv('path', {d: `M0 ${-b.len / 2} Q${(b.len * .16).toFixed(1)} 0 0 ${b.len / 2}`, style: `stroke:${b.col};fill:none`, 'stroke-width': b.w, 'stroke-linecap': 'round'}, sv('g', {}, bitsG));
       }
       list.forEach((b, i) => {
         const n = bitsG.children[i], tau = clamp(t - b.t0, 0, b.life);
         if (t < b.t0) { n.setAttribute('opacity', 0); return; }
-        const x = b.x + b.vx * tau, y = b.y + b.vy * tau + .5 * b.gy * tau * tau;
+        const fly = tau * (1 - .5 * tau / b.life);         // 抛出后匀减速（空气阻力）：起手快、落地前慢，再叠上重力
+        const x = b.x + b.vx * fly, y = b.y + b.vy * fly + .5 * b.gy * tau * tau;
         n.setAttribute('transform', `translate(${x.toFixed(2)} ${y.toFixed(2)}) rotate(${(b.r0 + b.vr * tau).toFixed(1)})`);
-        n.setAttribute('opacity', (seg(tau, 0, D.instant / 2, E.out) * (1 - seg(tau, b.life * .45, b.life, E.out))).toFixed(3));
+        n.setAttribute('opacity', (seg(tau, 0, D.instant / 4, E.out) * (1 - seg(tau, b.life * .55, b.life, E.inOut))).toFixed(3));
       });
     },
     // 末剪合拢后铆钉上的雾环（"生效那一刻"，只作次要动作）。宿主跟着铆钉走，结束即删
     mist(s, dur) {
       if (mist || !shG || s.op <= 0) return;
-      const hs = g.sh * .3;
+      const hs = g.sh * .56;                    // M1：雾环直径 = 1.42 × hs ≈ 0.8 × 剪刀身长（原 0.43）
+      mistHalf = hs / 2;
       mist = document.createElement('div');
       mist.className = 'nav-mist'; mist.setAttribute('aria-hidden', 'true');
       mist.style.cssText = `position:fixed;width:${hs.toFixed(1)}px;height:${hs.toFixed(1)}px;pointer-events:none;z-index:96;left:0;top:0;transform:translate(${(s.sx - hs / 2).toFixed(2)}px,${(s.sy - hs / 2).toFixed(2)}px)`;
       document.body.append(mist);
       const m = mist;
-      MO.mistRing(m, {dur}).then(() => { m.remove(); if (mist === m) mist = null; });
+      MO.mistRing(m, {dur, size: hs, peak: .8, at: .22, bold: true, grow: [.6, 1.3]}).then(() => { m.remove(); if (mist === m) mist = null; });
     },
     remove() { root.remove(); if (mist) { mist.remove(); mist = null; } },
   };
@@ -271,15 +290,20 @@ function cutAlong(from, to, P, o) {
   const tab = []; let c = 0;
   for (let t = 0; t <= T.end; t++) { if (closing(t)) c = Math.max(c, Math.min(P.len, pivot(t) + dcross(g, theta(t)))); tab.push(c); }
   const cutAt = t => tab[clamp(Math.round(t), 0, tab.length - 1)];
-  // 线头 / 布屑：每次合拢结束在切口前沿两侧各一根；末剪 6 根线头 + 3 片布屑。法线方向抛出，重力落下，寿命在 --d-hero 之内
+  // 线头 / 布屑：每次合拢结束在切口前沿两侧各一根；末剪（M1：数量、长度都加倍）12 根线头 + 6 片布屑，从刃交点往两侧法线方向炸开、
+  // 往前带一点，抛出后匀减速 + 重力落下，寿命在 --d-hero 之内。尺寸随剪刀身长缩放（960 宽 ≈ 0.8、1440 宽 ≈ 1）
   const bits = []; let seed = 7;
-  const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280, cols = ['var(--silver)', 'var(--lace)', 'var(--gwen)'];
+  const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280, cols = ['var(--silver)', 'var(--lace)', 'var(--gwen-hi)', 'var(--mist)'];
+  const bk = clamp(g.sh / 200, .75, 1.25);
   for (const p of T.ph.filter(q => q.close)) {
-    const at = P.at(cutAt(p.t1)), a = P.ang(cutAt(p.t1)), n = p.last ? 9 : 2, life = p.last ? T.end - p.t1 : D.slow;
+    const at = P.at(cutAt(p.t1)), a = P.ang(cutAt(p.t1)), n = p.last ? 18 : 2, life = p.last ? T.end - p.t1 : D.slow;
     for (let i = 0; i < n; i++) {
-      const side = i % 2 ? 1 : -1, v = (p.last ? .16 : .1) + rnd() * .08, spread = (rnd() - .5) * .9;
-      bits.push({t0: p.t1, life, x: at[0], y: at[1], vx: v * (Math.cos(a) * (.35 + spread) - side * Math.sin(a)), vy: v * (Math.sin(a) * (.35 + spread) + side * Math.cos(a)) - .05,
-                 gy: .0009, r0: rnd() * 180, vr: side * (.3 + rnd() * .5), len: 6 + rnd() * 5, col: cols[i % 3], cloth: p.last && i >= 6});
+      const side = i % 2 ? 1 : -1, v = (p.last ? .42 + rnd() * .3 : .1 + rnd() * .08) * (p.last ? bk : 1), spread = (rnd() - .5) * (p.last ? 1.8 : .9);
+      const cloth = !!p.last && i >= 12, nk = p.last ? .5 + rnd() : 1;    // 末剪：法线分量也随机，炸成一把扇形而不是两簇
+      bits.push({t0: p.t1, life: cloth ? life : life * (.8 + .2 * rnd()), x: at[0], y: at[1],
+                 vx: v * (Math.cos(a) * (.35 + spread) - nk * side * Math.sin(a)), vy: v * (Math.sin(a) * (.35 + spread) + nk * side * Math.cos(a)) - .05,
+                 gy: cloth ? .0012 : .0009, r0: rnd() * 180, vr: side * (.3 + rnd() * .5) * (p.last ? 1.6 : 1),
+                 len: (p.last ? 12 + rnd() * 10 : 6 + rnd() * 5) * (p.last ? bk : 1), w: p.last ? 1.6 : 1.1, sz: 2 * bk, col: cols[i % cols.length], cloth});
     }
   }
   // 分开的剖面：每 12px 一列；剪口范围内沿粉笔线，两端外面按端点高度水平延长；两端外面的布晚一点撕开（离剪口越远越晚，最多 --d-anticip）
@@ -292,13 +316,15 @@ function cutAlong(from, to, P, o) {
     yc.push(xx < lo ? P.pts[xa <= xb ? 0 : P.pts.length - 1][1] : xx > hi ? P.pts[xa <= xb ? P.pts.length - 1 : 0][1] : best[1]);
     dl.push(D.anticip * Math.max(0, lo - xx, xx - hi) / far);
   }
+  // 被剪的那块布的位置在开剪前量一次（R203：原来在末剪那一帧写完 clip / z-index 后再读，每刀一次强制布局）
+  const pieceR = (sw || scr[from]).getBoundingClientRect();
   let under = null;
   const lay = () => {                                     // 末剪合拢那一刻：另一页垫到下面（同一帧，看不见变化）
     if (under) return;
     let piece = sw, other_ = null;
     if (sw) settleTrack();
     else { piece = scr[from]; other_ = scr[to]; other_.style.transform = `translateX(${from === 'music' ? '-100%' : '100%'})`; other_.style.zIndex = 1; other_.style.clipPath = 'inset(50% 0 50% 0)'; piece.style.zIndex = 2; }
-    under = {piece, other: other_, r: piece.getBoundingClientRect()};
+    under = {piece, other: other_, r: pieceR};
   };
   const unlay = () => {
     if (!under) return;
@@ -307,18 +333,24 @@ function cutAlong(from, to, P, o) {
     under = null;
   };
   handleSew(to, 0);
-  NAV.lastCut = {len: P.len, start: P.at(0), end: P.at(P.len), sP, sEnd, bl: g.bl, sw: !!sw};
+  const lastBits = bits.filter(b => b.t0 === T.fin);
+  NAV.lastCut = {len: P.len, start: P.at(0), end: P.at(P.len), sP, sEnd, bl: g.bl, sh: g.sh, sw: !!sw, fin: T.fin,
+                 snip: {threads: lastBits.filter(b => !b.cloth).length, cloth: lastBits.filter(b => b.cloth).length, minLen: Math.min(...lastBits.filter(b => !b.cloth).map(b => b.len))}};
   runJob(T.end, tt => {
     const s = pivot(tt), [x, y] = P.at(s), a = P.ang(s), th = theta(tt), cut = cutAt(tt);
     const op = tt < T.fade0 ? (fresh ? seg(tt, 0, D.anticip, E.out) : 1) : 1 - seg(tt, T.fade0, T.fade1, E.inOut);   // 原地淡出（不离开屏幕）：--ease-in-out，不用 --ease-exit（它会停住再突然消失）
     const rs = 1 + .1 * Math.sin(Math.PI * seg(tt, T.fin, T.fin + D.anticip, E.pop));      // 末剪的"咔嚓"落在铆钉上
     const pulse = T.ph.filter(p => p.close && tt >= p.t1).reduce((m, p) => Math.max(m, (p.last ? 1 : .55) * (1 - seg(tt, p.t1, p.t1 + D.fold, E.out))), 0);
-    const glow = tt < T.fin ? .35 + .5 * pulse : (1 - seg(tt, T.fin, T.end, E.out)) * (.35 + .5 * pulse);
+    const glow = tt < T.fin ? .45 + .55 * pulse : (1 - seg(tt, T.fin, T.end, E.out)) * (.45 + .55 * pulse);
     const chalk = fresh ? seg(tt, 0, D.anticip, E.out) : 1;
-    const sOut = {chalk, cut, slit: 1 - seg(tt, T.fin, T.fin + D.fold, E.out), glow, sx: x, sy: y, ang: a, th, op, rs};
+    // M1 末剪：刃合拢的最后一帧铆钉上白光一闪（--d-anticip 内放大、退掉）；整条切口同时亮起，--d-fold 内退掉
+    const flash = seg(tt, T.fin - D.anticip / 4, T.fin, E.out) * (1 - seg(tt, T.fin, T.fin + D.anticip, E.inOut));
+    const flare = seg(tt, T.fin - D.anticip / 4, T.fin, E.out) * (1 - seg(tt, T.fin + D.anticip / 2, T.fin + D.anticip + D.fold, E.inOut));
+    const sOut = {chalk, cut, slit: 1 - seg(tt, T.fin, T.fin + D.fold, E.out), glow, sx: x, sy: y, ang: a, th, op, rs,
+                  flash: flash * op, fx: x, fy: y, fs: .55 + .5 * E.out(seg(tt, T.fin - D.anticip / 4, T.fin + D.anticip)), flare};
     st.paint(sOut);
     st.bits(bits, tt);
-    if (tt >= T.ring) st.mist(sOut, T.fade1 - T.ring);                     // 雾环和剪刀一起收尾，不留在新页上
+    if (tt >= T.ring) st.mist(sOut, T.end - T.ring);                       // M1：雾环在剪刀淡出后再散开一点，到 --d-hero 正好收完，不留在新页上
     let k = 0;
     if (tt >= T.fin) {
       lay();
@@ -348,7 +380,8 @@ function cutAlong(from, to, P, o) {
       handleOf(from).style.opacity = (1 - k).toFixed(3);
       handleSew(to, seg(tt, T.end - D.fold, T.end));
     }
-    NAV.lastFrame = {t: tt, s, x, y, ang: a, th, op, cut, cross: Math.min(P.len, s + dcross(g, th)), k, clip: !!under, scissors: st.sh ? 1 : 0, bits: bits.filter(b => tt >= b.t0 && tt < b.t0 + b.life).length};
+    NAV.lastFrame = {t: tt, s, x, y, ang: a, th, op, cut, cross: Math.min(P.len, s + dcross(g, th)), k, clip: !!under, scissors: st.sh ? 1 : 0, bits: bits.filter(b => tt >= b.t0 && tt < b.t0 + b.life).length,
+                     flash: sOut.flash, flare};
   }, () => {
     st.remove(); unlay();
     if (sw && window.SW && SW.isOpen()) SW.close({instant: true});
@@ -635,14 +668,15 @@ screens.addEventListener('pointermove', e => {
 });
 function endGesture() {
   if (!gest) return;
-  try { screens.releasePointerCapture(gest.id); } catch (_) {}
+  const G = gest;
+  gest = null;                                     // 先清掉：下面释放指针捕获时同步派发的 lostpointercapture 不再当成"取消"
+  try { screens.releasePointerCapture(G.id); } catch (_) {}
   screens.classList.remove('nav-drag');
-  if (gest.claimed) {                              // 认领过的手势结束后，吞掉这次松手产生的 click（别误点到卡片上）
+  if (G.claimed) {                              // 认领过的手势结束后，吞掉这次松手产生的 click（别误点到卡片上）
     const swallow = ev => { ev.stopPropagation(); ev.preventDefault(); };
     window.addEventListener('click', swallow, {capture: true, once: true});
     MO.wait(D.instant).then(() => window.removeEventListener('click', swallow, {capture: true}));
   }
-  gest = null;
 }
 function release(e, cancel) {
   if (!gest || e.pointerId !== gest.id) return;
@@ -658,6 +692,12 @@ function release(e, cancel) {
 }
 screens.addEventListener('pointerup', e => release(e, false));
 screens.addEventListener('pointercancel', e => release(e, true));
+// R203：按住划到一半切走窗口（Alt-Tab / 最小化 / 切标签页）、或者指针捕获被系统收走：一律按取消处理——粉笔淡出、剪刀收起、什么都不切。
+// 否则在别的程序里松手，这个手势会一直挂着，回来后下一次点击的 pointerup 拿它的坐标去判定，可能直接切屏
+const abortGesture = () => { if (gest) release({pointerId: gest.id}, true); };
+addEventListener('blur', abortGesture);
+document.addEventListener('visibilitychange', () => { if (document.hidden) abortGesture(); });
+screens.addEventListener('lostpointercapture', e => { if (gest && gest.claimed && e.target === screens && e.pointerId === gest.id) release(e, true); });   // 只认 #screens 自己的捕获（触摸按下时目标元素的隐式捕获会冒泡上来）
 
 // ---------- 触控板横扫 / 横向滚轮 ----------
 let wAcc = 0, wLast = -1e9, wCool = -1e9;
