@@ -43,3 +43,23 @@ def test_map_ids_and_tiers_match_catalog():
     ti = F.index("tier")
     for tid, row in T.items():
         assert row[ti] == FC.rarity(tid), tid
+
+
+def test_every_texture_and_particle_kind_is_drawn():
+    """WS5：改名后删掉了 37 种裁缝纹理 / 4 种裁缝粒子；映射表里用到的每种纹理和粒子在 tfx.js 里都必须有画法
+    （没有的话 tfx.js 会静默退回默认斜纹 / 圆点，横幅就失去它的专属纹理）。"""
+    with open(G.OUT_JS, encoding="utf-8") as f:
+        src = f.read()
+    body = src[src.index("T:{") + 2: src.rindex("}}")]
+    T = json.loads(body + "}")
+    F = json.loads(re.search(r"F:(\[[^\]]*\])", src).group(1))
+    with open(os.path.join(ROOT, "seamstress", "ui", "tfx.js"), encoding="utf-8") as f:
+        js = f.read()
+    tex_src = js[js.index("const X = {"): js.index("return (X[kind]")]
+    part_src = js[js.index("function particle("): js.index("const DRIFT")]
+    tex_kinds = set(re.findall(r"^\s{4}(\w+): \(\) =>", tex_src, re.M))
+    part_kinds = set(re.findall(r"case '(\w+)'", part_src))
+    for tid, row in T.items():
+        tex, part = row[F.index("tex")], row[F.index("part")]
+        assert tex == "none" or tex in tex_kinds, (tid, tex)
+        assert part == "none" or part in part_kinds, (tid, part)
