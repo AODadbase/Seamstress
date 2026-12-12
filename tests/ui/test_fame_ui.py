@@ -456,7 +456,7 @@ def test_settled_pot_reads_paid_out(env):
 
 
 @pytest.mark.parametrize("name, fv, why", [
-    ("debt", fame_view(balance=0, blocked="debt"), "请先还款"),
+    ("debt", fame_view(balance=0, blocked="debt"), "先还清欠款"),
     ("poor", fame_view(balance=120), "还差 180"),
 ])
 def test_buy_disabled_with_reason(env, name, fv, why):
