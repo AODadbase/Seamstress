@@ -25,6 +25,12 @@ SIX = ("kda", "dmg", "tank", "farm", "cc", "vision")
 SIX_LABELS = {"zh": ["KDA", "输出", "承伤", "发育", "控制", "视野"], "en": ["KDA", "Damage", "Tank", "Farm", "CC", "Vision"]}
 SIX_LABELS_NV = {"zh": ["KDA", "输出", "承伤", "发育", "控制", "存活"], "en": ["KDA", "Damage", "Tank", "Farm", "CC", "Survival"]}
 KILL_GOLD, ASSIST_GOLD = 300, 150
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from seamstress import sixdim as SIXDIM  # noqa: E402  WS3：子指标 id / 名字 / 显示格式只取自 sixdim（不跑评分）
+SUB_IDS = {k: [m.id for m in SIXDIM.METRICS[k]] for k in SIX}
+# WS3：播报称号（broadcast.py 的 id；夹具按下标轮流取）
+BT = ("main_carry", "the_wall", "lifeline", "tempo_player", "cs_machine", "map_awareness", "engage_tank", "kda_master",
+      "siege_engine", "assist_master", "glass_cannon", "rampage", "sustain", "cc_core", "economy_core", "ward_hunter")
 WR_ME = 0.566                   # 夹具里"我"的总胜率（使 86 局 / 53 胜 → 场次 57 + 默契 25 = 82，A.4 #6 例子）
 
 
@@ -385,6 +391,9 @@ def build_game(*, mode="CLASSIC", length=1854, with_thread=True, v=2, arena=Fals
                          "farm": max(0, p["gold"] - KILL_GOLD * p["k"] - ASSIST_GOLD * p["a"]), "cc": p["cc"],
                          "vision": alive if no_vision else p["vision"]})
     ranks = {k: _ranks([s[k] for s in six_vals]) for k in SIX}
+    if v != 1:      # WS3：2.0.3 的记录（sv = 2）六维是 0–100 复合评分；名次不变（同序换算）
+        top = {k: max(s[k] for s in six_vals) or 1 for k in SIX}
+        six_vals = [{k: int(round(100 * s[k] / top[k])) for k in SIX} for s in six_vals]
     tdmg = {t: sum(p["dmg"] for p in players if p["team"] == t) or 1 for t in teams_ids}
     out_players = []
     for i, p in enumerate(players):
@@ -405,7 +414,8 @@ def build_game(*, mode="CLASSIC", length=1854, with_thread=True, v=2, arena=Fals
             "crit": rng.randint(0, 1400), "multi": [2, 1, 0, 1 if (penta and i == 0) else 0] if p["k"] >= 8 else [1, 0, 0, 0],
             "mitigated": p["mitigated"], "pid": p["pid"],
             "items": [3078, 3053, 6333, 3047, 3065, 3742, 3364],
-            "casts": [212, 88, 140, 9], "summ": [[4, 3], [14 if p["pos"] != "JUNGLE" else 11, 2]]})
+            "casts": [212, 88, 140, 9], "summ": [[4, 3], [14 if p["pos"] != "JUNGLE" else 11, 2]],
+            "bt": BT[i % len(BT)]})
     # MVP：每队 rank_sum 最小
     for t in teams_ids:
         idxs = [i for i, p in enumerate(players) if p["team"] == t]
@@ -425,6 +435,7 @@ def build_game(*, mode="CLASSIC", length=1854, with_thread=True, v=2, arena=Fals
                                  "dmg", "taken", "heal", "gold", "cs", "level", "six", "ranks"):
                         del p[k]
         return g
+    g["sv"] = 2
     # 击杀事件 → kill_tl / thread
     kills = []
     for team in teams_ids:
@@ -473,6 +484,10 @@ def build_game(*, mode="CLASSIC", length=1854, with_thread=True, v=2, arena=Fals
               "bets": bets_out, "fame": {P_ME: "hf_shears", P_SONA: "hf_shears", P_JINX: "hf_velvet"}, "duels": duels_out})
     if with_thread:
         g["thread"] = thread if timeline else None
+        for t in g["teams"]:                      # WS3：子指标拆解只在战报副本里
+            for p in t["players"]:
+                p["sub"] = {k: [[m, round(p["six"][k] * 1.7 / (j + 1), 3), max(0, p["six"][k] - 7 * j)]
+                                for j, m in enumerate(SUB_IDS[k])] for k in SIX}
     if not timeline:
         g["kill_tl"], g["events"] = [], []
     return g
@@ -498,7 +513,17 @@ def six_block(game, est=True):
     mvp_e = min(others, key=lambda i: (sum(rk[i]), i)) if others else -1
     labels = SIX_LABELS_NV if game.get("no_vision") else SIX_LABELS
     return {"axes": list(SIX), "labels": labels, "values": vals, "norm": norm, "ranks": rk, "first": first,
-            "mvp": mvp, "mvp_enemy": mvp_e, "est": [i for i, p in enumerate(ps) if p.get("dead_est")] if est else []}
+            "mvp": mvp, "mvp_enemy": mvp_e, "est": [i for i, p in enumerate(ps) if p.get("dead_est")] if est else [],
+            "rated": bool(game.get("sv")),
+            "subs": [{k: [[r[0], SIXDIM.fmt(r[0], r[1]), int(r[2])] for r in rows] for k, rows in (p.get("sub") or {}).items()} for p in ps],
+            "sub_names": {lg: {m: SIXDIM.label(m, lg) for m in SIXDIM.BY_ID} for lg in ("zh", "en")},
+            "bt": [_bt(p.get("bt")) for p in ps]}
+
+
+def _bt(tid):
+    from seamstress import broadcast
+    t = broadcast.BY_ID.get(str(tid or ""))
+    return None if t is None else {"id": t.id, "icon": t.icon, "zh": t.zh, "en": t.en, "dzh": t.dzh, "den": t.den}
 
 
 # ---------------------------------------------------------------- 战报（E.9b）

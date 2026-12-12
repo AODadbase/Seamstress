@@ -1476,25 +1476,6 @@ const I18N_U7 = {
 };
 for (const k in I18N_U7) Object.assign(I18N[k], I18N_U7[k]);
 
-// 2.0.3 WS3：团战时刻显示开关、Discord 机器人、六维子指标（es / ja / ko 没写的键回退英文）
-const I18N_WS3 = {
-  zh: {
-    show_moment: '显示「{x}」', show_moment_d: '单杀 / 双杀 / 三杀 / 四杀默认隐藏：隐藏时主界面不显示，也不放配乐。',
-  },
-  en: {
-    show_moment: 'Show "{x}"', show_moment_d: 'Solo, double, triple and quadra kills are hidden by default. Hidden moments are left off the main screen and never trigger music.',
-  },
-  es: {
-    show_moment: 'Mostrar «{x}»', show_moment_d: 'Las muertes en solitario, dobles, triples y cuádruples están ocultas por defecto: no aparecen en la pantalla principal ni activan música.',
-  },
-  ja: {
-    show_moment: '「{x}」を表示', show_moment_d: 'ソロキル・ダブル・トリプル・クアドラキルは初期設定で非表示です。非表示の場面はメイン画面に出ず、曲も流れません。',
-  },
-  ko: {
-    show_moment: '"{x}" 표시', show_moment_d: '솔로 킬, 더블·트리플·쿼드라 킬은 기본적으로 숨겨집니다. 숨긴 순간은 메인 화면에 나오지 않고 음악도 재생되지 않습니다.',
-  },
-};
-for (const k in I18N_WS3) Object.assign(I18N[k], I18N_WS3[k]);
 
 // U8：es / ja / ko 补齐（组排 / 导航外壳 / 设置预设 / 危险区 / 新增开关）。一行一键，占位符与 en 一致。
 const I18N_U8_L10N = {
@@ -3571,3 +3552,33 @@ const I18N_M4_L10N = {
   },
 };
 for (const k in I18N_M4_L10N) Object.assign(I18N[k], I18N_M4_L10N[k]);
+
+// 2.0.3 WS3：团战时刻显示开关、Discord 机器人、六维复合评分拆解、播报称号说明
+const I18N_WS3 = {
+  zh: {
+    show_moment: '显示「{x}」', show_moment_d: '单杀 / 双杀 / 三杀 / 四杀默认隐藏：隐藏时主界面不显示，也不放配乐。',
+    db_six_detail: '六维拆解', db_six_detail_sum: '每一维的子指标与得分',
+    db_six_detail_hint: '评分 0–100：每项子指标按本局全场最好归一，再按权重合成。',
+  },
+  en: {
+    show_moment: 'Show "{x}"', show_moment_d: 'Solo, double, triple and quadra kills are hidden by default. Hidden moments stay off the main screen and never trigger music.',
+    db_six_detail: 'Six-stat breakdown', db_six_detail_sum: 'Sub-metrics and scores for each stat',
+    db_six_detail_hint: 'Ratings 0–100: each sub-metric is scaled to the best in this game, then weighted.',
+  },
+  es: {
+    show_moment: 'Mostrar «{x}»', show_moment_d: 'Las muertes en solitario, dobles, triples y cuádruples están ocultas por defecto: no aparecen en la pantalla principal ni activan música.',
+    db_six_detail: 'Desglose de las seis estadísticas', db_six_detail_sum: 'Submétricas y puntuación de cada estadística',
+    db_six_detail_hint: 'Puntuaciones 0–100: cada submétrica se compara con la mejor de la partida y se pondera.',
+  },
+  ja: {
+    show_moment: '「{x}」を表示', show_moment_d: 'ソロキル・ダブル・トリプル・クアドラキルは初期設定で非表示です。非表示の場面はメイン画面に出ず、曲も流れません。',
+    db_six_detail: '6 項目の内訳', db_six_detail_sum: '各項目のサブ指標とスコア',
+    db_six_detail_hint: 'スコア 0–100：各サブ指標をこの試合の最高値で正規化し、重み付けして合成します。',
+  },
+  ko: {
+    show_moment: '"{x}" 표시', show_moment_d: '솔로 킬, 더블·트리플·쿼드라 킬은 기본적으로 숨겨집니다. 숨긴 순간은 메인 화면에 나오지 않고 음악도 재생되지 않습니다.',
+    db_six_detail: '6개 지표 세부', db_six_detail_sum: '지표별 하위 항목과 점수',
+    db_six_detail_hint: '점수 0–100: 하위 항목마다 이번 경기 최고값 기준으로 환산한 뒤 가중 합산합니다.',
+  },
+};
+for (const k in I18N_WS3) Object.assign(I18N[k], I18N_WS3[k]);

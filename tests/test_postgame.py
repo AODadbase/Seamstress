@@ -618,22 +618,22 @@ def test_p7_fit_order():
             d = _desc(postgame.discord_payload(rep, "zh"))
         finally:
             postgame.FIT_MAX = old
-        st = ("手续费回收" in d, "-# 今日" in d, "🎖️ 名人堂：" in d, "-# ||" in d, "「" in d.split("###", 1)[1].split("\n")[0])
+        st = ("手续费回收" in d, "-# 今日" in d, "🎖️ 名人堂：" in d, "「" in d.split("###", 1)[1].split("\n")[0])
         if not seen or seen[-1] != st:
             seen.append(st)
-    # 依次消失：先手续费、再单挑小字、再点名、再说明小字，名字后的称号最后
-    assert seen[0] == (True, True, True, True, True)
+    # 依次消失：先手续费、再单挑小字、再点名，名字后的称号最后（WS3：不再有剧透说明小字）
+    assert seen[0] == (True, True, True, True)
     order = []
     for a, b in zip(seen, seen[1:]):
-        order += [i for i in range(5) if a[i] and not b[i]]
-    assert order == [0, 1, 2, 3, 4], seen
+        order += [i for i in range(4) if a[i] and not b[i]]
+    assert order == [0, 1, 2, 3], seen
 
 
 def test_p7_spoilers_and_name_headings_kept_and_no_riot_assets():
     rep = _p7_rep()
     pl = postgame.discord_payload(rep, "zh")
     d = _desc(pl)
-    assert "### me（我）" in d and "-# ||" in d                             # adadef1
+    assert "### me（我）" in d and "||" not in d                            # adadef1；WS3：George 不要灰色剧透块
     assert "thumbnail" not in json.dumps(pl) and "communitydragon" not in json.dumps(pl)
     assert not hasattr(postgame, "ICON_URL") and not hasattr(postgame, "_icon")
     assert postgame.TEXT["zh"]["new"] == "🆕 针织成就首次解锁" and postgame.TEXT["en"]["new"] == "🆕 first time in Stitchwork"

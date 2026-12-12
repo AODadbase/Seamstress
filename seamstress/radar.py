@@ -72,7 +72,7 @@ MEMBERS = "team"                # 画谁："team" = 我方全队（5c161fd 的�
 AXES = P.SIX                    # 从正上方顺时针
 
 TITLE = {"zh": "六维图", "en": "Six stats"}
-NOTE = {"zh": "按本局全场最高值归一", "en": "normalized to this game's best"}
+NOTE = {"zh": "0-100 分 · 按本局全场最高值归一", "en": "ratings 0-100 · scaled to this game's best"}
 NOTE_ARENA = {"zh": "（16 人）", "en": " (16 players)"}
 ME_MARK = {"zh": "（我）", "en": " (me)"}
 
@@ -238,10 +238,9 @@ def _blend(c, a, base):
 
 
 def _value_text(k: str, v, mode: str, est: bool = False) -> str:
-    """顶点数值；无视野模式第 6 轴是存活 m:ss，客户端没给阵亡时长、用估算值时前面加 "≈"（gate P7 条件 4）。"""
-    if k == "vision" and P.no_vision(mode):
-        return ("≈" if est else "") + f"{int(v) // 60}:{int(v) % 60:02d}"
-    return P._six_value(k, v)
+    """顶点数值 = 复合评分 0–100（WS3）；无视野模式第 6 轴是存活评分，客户端没给阵亡时长、按估算算的前面加 "≈"（gate P7 条件 4）。"""
+    txt = str(int(round(float(v or 0))))
+    return ("≈" + txt) if (k == "vision" and P.no_vision(mode) and est) else txt
 
 
 def _crown(d, x, y, h, color, w):
@@ -335,8 +334,9 @@ def _title_band(d, fonts, rep, k, lang):
     d.text((s(16) + d.textlength(title, font=ft) + s(10), s(cy + 1)), note, font=fnote, fill=_rgb(S["muted"]), anchor="lm")
 
 
-def render(rep, members=None, lang: str = "zh") -> bytes | None:
-    """`members` = 要画的我方成员（我在前）；None = `members_for(rep)`。画不出来 / 太大 → None。"""
+def render(rep, members=None, lang: str = "zh", out_scale: int = OUT_SCALE) -> bytes | None:
+    """`members` = 要画的我方成员（我在前）；None = `members_for(rep)`。画不出来 / 太大 → None。
+    out_scale：输出倍率（战报合图 2；WS3 Discord"六维图"按钮的单人高清图 3）。"""
     try:
         from PIL import Image, ImageDraw, ImageFont
     except ImportError:
@@ -348,7 +348,7 @@ def render(rep, members=None, lang: str = "zh") -> bytes | None:
     lang = P._lang(lang)
     S = RADAR_STYLE
     cols, rows, pos = layout(len(ps))
-    k = DRAW_SCALE
+    k = DRAW_SCALE if out_scale <= OUT_SCALE else out_scale + 1      # 输出 3 倍时按 4 倍画再缩小（保持超采样）
     W, H = cols * S["panel_w"], S["head_h"] + rows * S["panel_h"]
     img = Image.new("RGB", (W * k, H * k), _rgb(S["bg"]))
     d = ImageDraw.Draw(img)
@@ -357,7 +357,7 @@ def render(rep, members=None, lang: str = "zh") -> bytes | None:
     _title_band(d, fonts, rep, k, lang)
     for i, (p, (ox, oy)) in enumerate(zip(ps, pos)):
         _panel(img, d, fonts, rep, p, i, ox, oy, k, lang, top)
-    out = img.resize((W * OUT_SCALE, H * OUT_SCALE), Image.LANCZOS)
+    out = img.resize((W * out_scale, H * out_scale), Image.LANCZOS)
     buf = io.BytesIO()
     out.save(buf, "PNG", compress_level=6)              # optimize=True 只小 1%，却慢 2.5 倍（P7 实测）
     data = buf.getvalue()

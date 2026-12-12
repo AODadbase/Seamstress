@@ -84,14 +84,17 @@ function norm(p, top, minR = RADAR_STYLE.min_r) {
   return SIX.map(k => { const tp = +top[k] || 0; return tp <= 0 ? 0 : Math.max(minR, Math.min(1, (+((p.six || {})[k]) || 0) / tp)); });
 }
 // tooltip / 读屏用的原值（E.9b §3 #4："输出 · Sona酱 · 41,200 · 全场第 2 / 10"）
-function rawValue(k, v, nv, est) {
+// WS3：rated = 记录是 2.0.3 的复合评分（game.sv）→ 直接写 0–100 分
+function rawValue(k, v, nv, est, rated) {
   v = +v || 0;
+  if (rated) return String(Math.round(v));
   if (k === 'vision' && nv) return (est ? '≈' : '') + fmt.clock(v);
   return k === 'kda' ? v.toFixed(1) : fmt.num(v);
 }
 const axisName = (k, nv) => tr('six_' + (k === 'vision' && nv ? 'survive' : k));
-function sixValue(k, v, nv, est) {
+function sixValue(k, v, nv, est, rated) {
   v = +v || 0;
+  if (rated) return String(Math.round(v));
   if (k === 'vision' && nv) return (est ? '≈' : '') + fmt.clock(v);
   if (k === 'kda') return v.toFixed(1);
   if (k === 'dmg' || k === 'tank' || k === 'farm') return fmt.big(v);
@@ -254,7 +257,7 @@ function radar(svg, series, opts = {}) {
     if (one) {
       const r = (one.ranks || [])[j] || 0;
       const v = sv('text', {x: lx.toFixed(1), y: (ly + dy + 12).toFixed(1), 'text-anchor': anchor, class: 'val' + (r === 1 ? ' r1' : '')}, labs);
-      v.textContent = `${sixValue(k, (one.values || [])[j], opts.nv, opts.est && opts.est.has(one.key))}${r ? ' #' + r : ''}`;
+      v.textContent = `${sixValue(k, (one.values || [])[j], opts.nv, opts.est && opts.est.has(one.key), opts.rated)}${r ? ' #' + r : ''}`;
     }
   });
   const layer = sv('g', {class: 'series'}, svg);
@@ -269,14 +272,14 @@ function radar(svg, series, opts = {}) {
     const eyes = pts.map(([x, y], j) => {
       const e = sv('circle', {cx: x.toFixed(1), cy: y.toFixed(1), r: S.eye_r, fill: `var(${S.tok.bg_deep})`, stroke: col, 'stroke-width': S.eye_w, class: 'eye'}, gg);
       const rk = (s.ranks || [])[j];
-      sv('title', {}, e).textContent = `${axisName(SIX[j], opts.nv)} · ${s.label} · ${rawValue(SIX[j], (s.values || [])[j], opts.nv, opts.est && opts.est.has(s.key))}`
+      sv('title', {}, e).textContent = `${axisName(SIX[j], opts.nv)} · ${s.label} · ${rawValue(SIX[j], (s.values || [])[j], opts.nv, opts.est && opts.est.has(s.key), opts.rated)}`
         + (rk ? ' · ' + tr('rc_rank_short', {r: rk, n: opts.n || 10}) : '');
       if (opts.interactive) { e.setAttribute('tabindex', '-1'); }
       return e;
     });
     items.set(s.key, {g: gg, face, line, eyes, pts, s});
   }
-  svg.setAttribute('aria-label', one ? `${one.label} · ` + SIX.map((k, j) => `${axisName(k, opts.nv)} ${sixValue(k, (one.values || [])[j], opts.nv, opts.est && opts.est.has(one.key))}`).join(' · ')
+  svg.setAttribute('aria-label', one ? `${one.label} · ` + SIX.map((k, j) => `${axisName(k, opts.nv)} ${sixValue(k, (one.values || [])[j], opts.nv, opts.est && opts.est.has(one.key), opts.rated)}`).join(' · ')
     : series.map(s => s.label).join(' · '));
   const cmp = sv('g', {class: 'cmp'}, svg);
   const api = {
@@ -566,7 +569,7 @@ function expandPanel(p, game, ctx) {
   // 左：单人雷达（series 1 条，不交互；我 = --thread-me，其他人 --thread-2）
   const rs = sv('svg', {});
   radar(rs, [{key: p.pid || p.key || p.name, label: p.name, thread: p.me ? 0 : 1, values: SIX.map(k => (p.six || {})[k] || 0),
-    norm: norm(p, ctx.top), ranks: SIX.map(k => (p.ranks || {})[k] || 0)}], {interactive: false, nv, n: ctx.n, est: new Set(est ? [p.pid || p.key || p.name] : [])});
+    norm: norm(p, ctx.top), ranks: SIX.map(k => (p.ranks || {})[k] || 0)}], {interactive: false, nv, n: ctx.n, rated: !!game.sv, est: new Set(est ? [p.pid || p.key || p.name] : [])});
   const rw = h('div', 'rr'); rw.append(rs); box.append(rw);
   // 右：3 列数据网格
   const grid = h('div', 'grid');

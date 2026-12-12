@@ -38,12 +38,12 @@
       "cs": 262,
       "level": 18,
       "six": {
-       "kda": 7.67,
-       "dmg": 45012,
-       "tank": 24300,
-       "farm": 12100,
-       "cc": 21,
-       "vision": 1771
+       "kda": 48,
+       "dmg": 100,
+       "tank": 62,
+       "farm": 100,
+       "cc": 62,
+       "vision": 98
       },
       "ranks": {
        "kda": 2,
@@ -103,7 +103,8 @@
         14,
         2
        ]
-      ]
+      ],
+      "bt": "main_carry"
      },
      {
       "key": "a1b2c3d4e5f60718",
@@ -125,12 +126,12 @@
       "cs": 231,
       "level": 18,
       "six": {
-       "kda": 16.0,
-       "dmg": 41200,
-       "tank": 39400,
-       "farm": 9820,
-       "cc": 34,
-       "vision": 1799
+       "kda": 100,
+       "dmg": 92,
+       "tank": 100,
+       "farm": 81,
+       "cc": 100,
+       "vision": 100
       },
       "ranks": {
        "kda": 1,
@@ -190,7 +191,8 @@
         14,
         2
        ]
-      ]
+      ],
+      "bt": "the_wall"
      }
     ]
    },
@@ -221,12 +223,12 @@
       "cs": 240,
       "level": 17,
       "six": {
-       "kda": 1.67,
-       "dmg": 31000,
-       "tank": 35400,
-       "farm": 10610,
-       "cc": 12,
-       "vision": 1616
+       "kda": 10,
+       "dmg": 69,
+       "tank": 90,
+       "farm": 88,
+       "cc": 35,
+       "vision": 90
       },
       "ranks": {
        "kda": 3,
@@ -286,7 +288,8 @@
         14,
         2
        ]
-      ]
+      ],
+      "bt": "lifeline"
      },
      {
       "key": "name:Teemo4Life",
@@ -308,12 +311,12 @@
       "cs": 211,
       "level": 17,
       "six": {
-       "kda": 1.62,
-       "dmg": 27500,
-       "tank": 29900,
-       "farm": 9850,
-       "cc": 26,
-       "vision": 1643
+       "kda": 10,
+       "dmg": 61,
+       "tank": 76,
+       "farm": 81,
+       "cc": 76,
+       "vision": 91
       },
       "ranks": {
        "kda": 4,
@@ -373,7 +376,8 @@
         14,
         2
        ]
-      ]
+      ],
+      "bt": "tempo_player"
      }
     ]
    },
@@ -404,12 +408,12 @@
       "cs": 0,
       "level": 12,
       "six": {
-       "kda": 1.25,
-       "dmg": 9500,
-       "tank": 10000,
-       "farm": 4800,
-       "cc": 5,
-       "vision": 1772
+       "kda": 8,
+       "dmg": 21,
+       "tank": 25,
+       "farm": 40,
+       "cc": 15,
+       "vision": 98
       },
       "ranks": {
        "kda": 5,
@@ -469,7 +473,8 @@
         14,
         2
        ]
-      ]
+      ],
+      "bt": "cs_machine"
      },
      {
       "key": "name:斗魂0",
@@ -491,12 +496,12 @@
       "cs": 0,
       "level": 12,
       "six": {
-       "kda": 1.25,
-       "dmg": 9000,
-       "tank": 10000,
-       "farm": 4800,
-       "cc": 5,
-       "vision": 1772
+       "kda": 8,
+       "dmg": 20,
+       "tank": 25,
+       "farm": 40,
+       "cc": 15,
+       "vision": 98
       },
       "ranks": {
        "kda": 5,
@@ -556,7 +561,8 @@
         14,
         2
        ]
-      ]
+      ],
+      "bt": "map_awareness"
      }
     ]
    },
@@ -587,12 +593,12 @@
       "cs": 0,
       "level": 12,
       "six": {
-       "kda": 1.25,
-       "dmg": 10500,
-       "tank": 10000,
-       "farm": 4800,
-       "cc": 5,
-       "vision": 1772
+       "kda": 8,
+       "dmg": 23,
+       "tank": 25,
+       "farm": 40,
+       "cc": 15,
+       "vision": 98
       },
       "ranks": {
        "kda": 5,
@@ -652,7 +658,8 @@
         14,
         2
        ]
-      ]
+      ],
+      "bt": "engage_tank"
      },
      {
       "key": "name:斗魂2",
@@ -674,12 +681,12 @@
       "cs": 0,
       "level": 12,
       "six": {
-       "kda": 1.25,
-       "dmg": 10000,
-       "tank": 10000,
-       "farm": 4800,
-       "cc": 5,
-       "vision": 1772
+       "kda": 8,
+       "dmg": 22,
+       "tank": 25,
+       "farm": 40,
+       "cc": 15,
+       "vision": 98
       },
       "ranks": {
        "kda": 5,
@@ -739,7 +746,8 @@
         14,
         2
        ]
-      ]
+      ],
+      "bt": "kda_master"
      }
     ]
    },
@@ -770,12 +778,12 @@
       "cs": 0,
       "level": 12,
       "six": {
-       "kda": 1.25,
-       "dmg": 11500,
-       "tank": 10000,
-       "farm": 4800,
-       "cc": 5,
-       "vision": 1772
+       "kda": 8,
+       "dmg": 26,
+       "tank": 25,
+       "farm": 40,
+       "cc": 15,
+       "vision": 98
       },
       "ranks": {
        "kda": 5,
@@ -835,7 +843,8 @@
         14,
         2
        ]
-      ]
+      ],
+      "bt": "siege_engine"
      },
      {
       "key": "name:斗魂4",
@@ -857,12 +866,12 @@
       "cs": 0,
       "level": 12,
       "six": {
-       "kda": 1.25,
-       "dmg": 11000,
-       "tank": 10000,
-       "farm": 4800,
-       "cc": 5,
-       "vision": 1772
+       "kda": 8,
+       "dmg": 24,
+       "tank": 25,
+       "farm": 40,
+       "cc": 15,
+       "vision": 98
       },
       "ranks": {
        "kda": 5,
@@ -922,7 +931,8 @@
         14,
         2
        ]
-      ]
+      ],
+      "bt": "assist_master"
      }
     ]
    },
@@ -953,12 +963,12 @@
       "cs": 0,
       "level": 12,
       "six": {
-       "kda": 1.25,
-       "dmg": 12500,
-       "tank": 10000,
-       "farm": 4800,
-       "cc": 5,
-       "vision": 1772
+       "kda": 8,
+       "dmg": 28,
+       "tank": 25,
+       "farm": 40,
+       "cc": 15,
+       "vision": 98
       },
       "ranks": {
        "kda": 5,
@@ -1018,7 +1028,8 @@
         14,
         2
        ]
-      ]
+      ],
+      "bt": "glass_cannon"
      },
      {
       "key": "name:斗魂6",
@@ -1040,12 +1051,12 @@
       "cs": 0,
       "level": 12,
       "six": {
-       "kda": 1.25,
-       "dmg": 12000,
-       "tank": 10000,
-       "farm": 4800,
-       "cc": 5,
-       "vision": 1772
+       "kda": 8,
+       "dmg": 27,
+       "tank": 25,
+       "farm": 40,
+       "cc": 15,
+       "vision": 98
       },
       "ranks": {
        "kda": 5,
@@ -1105,7 +1116,8 @@
         14,
         2
        ]
-      ]
+      ],
+      "bt": "rampage"
      }
     ]
    },
@@ -1136,12 +1148,12 @@
       "cs": 0,
       "level": 12,
       "six": {
-       "kda": 1.25,
-       "dmg": 13500,
-       "tank": 10000,
-       "farm": 4800,
-       "cc": 5,
-       "vision": 1772
+       "kda": 8,
+       "dmg": 30,
+       "tank": 25,
+       "farm": 40,
+       "cc": 15,
+       "vision": 98
       },
       "ranks": {
        "kda": 5,
@@ -1201,7 +1213,8 @@
         14,
         2
        ]
-      ]
+      ],
+      "bt": "sustain"
      },
      {
       "key": "name:斗魂8",
@@ -1223,12 +1236,12 @@
       "cs": 0,
       "level": 12,
       "six": {
-       "kda": 1.25,
-       "dmg": 13000,
-       "tank": 10000,
-       "farm": 4800,
-       "cc": 5,
-       "vision": 1772
+       "kda": 8,
+       "dmg": 29,
+       "tank": 25,
+       "farm": 40,
+       "cc": 15,
+       "vision": 98
       },
       "ranks": {
        "kda": 5,
@@ -1288,7 +1301,8 @@
         14,
         2
        ]
-      ]
+      ],
+      "bt": "cc_core"
      }
     ]
    },
@@ -1319,12 +1333,12 @@
       "cs": 0,
       "level": 12,
       "six": {
-       "kda": 1.25,
-       "dmg": 14500,
-       "tank": 10000,
-       "farm": 4800,
-       "cc": 5,
-       "vision": 1772
+       "kda": 8,
+       "dmg": 32,
+       "tank": 25,
+       "farm": 40,
+       "cc": 15,
+       "vision": 98
       },
       "ranks": {
        "kda": 5,
@@ -1384,7 +1398,8 @@
         14,
         2
        ]
-      ]
+      ],
+      "bt": "economy_core"
      },
      {
       "key": "name:斗魂10",
@@ -1406,12 +1421,12 @@
       "cs": 0,
       "level": 12,
       "six": {
-       "kda": 1.25,
-       "dmg": 14000,
-       "tank": 10000,
-       "farm": 4800,
-       "cc": 5,
-       "vision": 1772
+       "kda": 8,
+       "dmg": 31,
+       "tank": 25,
+       "farm": 40,
+       "cc": 15,
+       "vision": 98
       },
       "ranks": {
        "kda": 5,
@@ -1471,11 +1486,13 @@
         14,
         2
        ]
-      ]
+      ],
+      "bt": "ward_hunter"
      }
     ]
    }
   ],
+  "sv": 2,
   "v": 2,
   "score": [
    26,
