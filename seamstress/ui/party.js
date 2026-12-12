@@ -1030,7 +1030,7 @@ css.textContent = `
 .pt .up{color:var(--ok)}.pt .down{color:color-mix(in srgb,var(--danger) 86%,var(--text))}.pt .zero{color:var(--muted)}
 .pt-chd{display:flex;align-items:center;justify-content:space-between;gap:8px;position:relative}
 /* 成员行（分镜 r3.5 组排页静止态：名字最大；我 = 紫标记条 + "你"布标 + 平针圈） */
-.pt-mems{display:grid;grid-template-columns:repeat(auto-fill,minmax(272px,1fr));gap:8px;margin-top:12px}
+.pt-mems{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(272px,100%),1fr));gap:8px;margin-top:12px}   /* R203 M4：卡片窄于 272 时一列占满，不溢出 */
 .pt-mem{position:relative;display:flex;align-items:center;gap:12px;min-width:0;min-height:56px;padding:8px 12px;border-radius:var(--r-md);background:var(--surface-2)}
 .pt-mem.me::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:3px;border-radius:2px;background:var(--lavender)}
 .pt-mem.none .pt-mname b,.pt-mem.old .pt-mname b{color:var(--muted)}

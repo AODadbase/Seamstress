@@ -327,8 +327,10 @@ footer.open .log{height:180px;padding-bottom:10px}
 @keyframes wipeO{from{transform:translateX(-100%)}to{transform:none}}
 @keyframes wipeI{from{transform:translateX(100%)}to{transform:none}}
 @keyframes ndlout{to{opacity:0}}
-#splash .word svg{width:420px;height:90px;overflow:visible}
-#splash .word text{font-family:var(--display);font-size:54px;letter-spacing:.18em;fill:none;stroke:#FFE6A8;stroke-width:1.2;stroke-dasharray:6 5}
+/* R203 M2：字距交给 textLength（字宽固定 424、两边各留 18 单位）——不管落到哪个字体（Cinzel / 衬线回退）、哪个 DPR，
+   整个字都落在 .wr（overflow:hidden）里；原来 letter-spacing:.18em 让 Cinzel 的字宽到 439 > 420，第一个 S 被裁成"J" */
+#splash .word svg{width:min(460px,92vw);height:90px;overflow:visible}
+#splash .word text{font-family:var(--display);font-size:54px;fill:none;stroke:#FFE6A8;stroke-width:1.2;stroke-dasharray:6 5}
 @keyframes wordout{to{opacity:0;transform:scale(1.05)}}
 /* 动效档位只读 <html data-motion>（MO.level() 写入；分镜 0.1）。lite = 减弱：循环停、过渡压到 --d-lite；off = 瞬时 */
 :where(html[data-motion=lite]) *,:where(html[data-motion=lite]) *::before,:where(html[data-motion=lite]) *::after{animation-duration:1ms!important;animation-delay:0s!important;
@@ -781,6 +783,10 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
 
 /* ================= E.13 主屏切换（U3，nav.js）================= */
 #screens{flex:1;min-height:0;position:relative;overflow:hidden;overflow:clip;z-index:1;container-type:size}   /* WS2：clip = 不在屏上的那一屏里 scrollIntoView / focus 也卷不动轨道 */
+/* R203：触摸 / 笔的横划交给 nav.js（只留竖向滚动给浏览器），否则 pointerdown 之后浏览器直接 pointercancel，划不了。
+   要写到每个后代上：touch-action 只往上合并到最近的滚动容器（#groups 等），只写在 #screens 上对卡片区不生效。抽屉里不划屏，保持默认 */
+#screens,#screens *{touch-action:pan-y}
+#screens :is(.drawer,.pt-dw,.fm-dw),#screens :is(.drawer,.pt-dw,.fm-dw) *{touch-action:auto}
 #track{display:flex;width:200%;height:100%}
 /* N1：新屏永远从左边被剪开进来。鼠标转场从配乐出发时，nav.js 先把两屏顺序反过来（组排在左、配乐在右，轨道同一帧放到 −一屏宽，画面不变），结束时排回 */
 #track.rev{flex-direction:row-reverse}
@@ -852,7 +858,7 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
   <div class="half l"></div><div class="half r"></div>
   <div class="cut"></div>
   <div class="shr"></div>
-  <div class="word"><div class="wr"><svg viewBox="0 0 420 90"><text x="210" y="62" text-anchor="middle">SEAMSTRESS</text></svg>
+  <div class="word"><div class="wr"><svg viewBox="0 0 460 90"><text x="230" y="62" text-anchor="middle" textLength="424" lengthAdjust="spacing">SEAMSTRESS</text></svg>
     <svg class="ndl" viewBox="0 0 26 6"><path d="M0 3 L18 1.9 L26 3 L18 4.1 Z" style="fill:var(--silver);stroke:var(--silver-lo)" stroke-width=".3"/><ellipse cx="4" cy="3" rx="2.4" ry=".6" style="fill:var(--bg-deep)"/><path d="M24 3 L26 3" style="stroke:var(--mist)" stroke-width="1"/></svg></div></div>
 </div>
 <script src="shears.js"></script>

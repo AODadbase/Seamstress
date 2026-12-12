@@ -328,12 +328,12 @@ async function factoryReset(btn) {
 }
 
 // ---------------------------------------------------------------- 顶栏：按宽度逐级收起（不溢出，不抖）
-// 0 全部 → 1 收起小波形 → 2 针织成就只留字形、"正在播放"标签收起（只留歌名）→ 3 状态芯片一起截短
-// → 4 状态芯片一起只留灯（WS2：芯片整组同档，不许一大一小混排；全文在 title / aria-label / data-tip）
-// → 5 品牌字收字距 → 6 品牌字只留徽标 → 7 窄窗（缩放 / 高 DPI / 浏览器兜底窗口 < 960）：收边距、歌名区让到 FIT_TITLE
+// 0 全部 → 1 收起小波形 → 2 "正在播放"标签收起（只留歌名）→ 3 品牌字收字距 → 4 状态芯片和针织成就一起截短
+// → 5 一起只留灯 / 徽章字形（WS2 + R203 M3：芯片和针织成就入口是一组、整组同档，不许一大一小混排；全文在 title / aria-label / data-tip。
+//   品牌字收字距挪到芯片收起之前：入口带字以后，1180 宽放歌时只差 ~30px，先收字距就不用把整组收成灯）→ 6 品牌字只留徽标 → 7 窄窗（缩放 / 高 DPI / 浏览器兜底窗口 < 960）：收边距、歌名区让到 FIT_TITLE
 // 只在窗口尺寸或芯片文字真的变化时重算一次（ResizeObserver / MutationObserver），没有循环；属性只在值变了时才写（不触发自己的观察者）
 const FIT_MAX = 7, FIT_TITLE = 150;      // 歌名区至少留 150px（发布阻塞 B2 / test_header_never_overflows）
-const CHIP_TIER = f => (f >= 4 ? 'dot' : f >= 3 ? 'short' : 'full');
+const CHIP_TIER = f => (f >= 5 ? 'dot' : f >= 4 ? 'short' : 'full');
 const setA = (e, k, v) => { if (e.getAttribute(k) !== v) e.setAttribute(k, v); };
 let fitting = false;
 function fitHeader() {
@@ -351,10 +351,14 @@ function fitHeader() {
   // N1：切换器删除后宽窗口常停在 0 档，长芯片文字会把"正在播放"的歌名挤窄——歌名放不下且歌名区窄于 FIT_TITLE 也算放不下，继续往下收
   const title = document.getElementById('np-v'), tight = () => !!title && title.scrollWidth > title.clientWidth && title.getBoundingClientRect().width < FIT_TITLE;
   const set = f => { const v = String(f); if (hd.dataset.fit !== v) hd.dataset.fit = v; const c = CHIP_TIER(f); if (hd.dataset.chips !== c) hd.dataset.chips = c; };
+  // R203：量的时候芯片 / 入口的 padding、gap 过渡一律关掉（data-measuring，不在观察者的 attributeFilter 里）。否则逐档试的中间态会起过渡，
+  // 量到的是过渡中途的宽度：针织成就入口并进芯片同档以后，1180 宽放歌时会在 1 档 ↔ 3 档之间来回跳、每帧重起 20 个过渡
+  hd.setAttribute('data-measuring', '');
   let f = 0; set(0);
   while (f < FIT_MAX && (hd.scrollWidth > hd.clientWidth || tight())) set(++f);
+  hd.removeAttribute('data-measuring');
   // 只留灯的纯状态芯片（客户端 / 阶段 / 对局）要能用 Tab 聚焦，聚焦时显示 data-tip；文字还在时不占 Tab 位
-  for (const id of ['c-lcu', 'c-phase', 'c-game']) { const c = document.getElementById(id); if (c) { if (f >= 4) setA(c, 'tabindex', '0'); else if (c.hasAttribute('tabindex')) c.removeAttribute('tabindex'); } }
+  for (const id of ['c-lcu', 'c-phase', 'c-game']) { const c = document.getElementById(id); if (c) { if (f >= 5) setA(c, 'tabindex', '0'); else if (c.hasAttribute('tabindex')) c.removeAttribute('tabindex'); } }
   fitting = false;
 }
 // 芯片全文：字面文字；客户端 / 对局只靠灯色表示连没连上，所以补上"· 开 / 关"
@@ -444,25 +448,28 @@ css.textContent = `
 .dz-card{border-color:color-mix(in srgb,var(--danger) 28%,transparent);background:color-mix(in srgb,var(--danger) 3%,rgba(255,255,255,.02))}
 /* 顶栏逐级收起（fitHeader）。先收装饰，再收说明，最后才动"正在播放"：歌名至少留 --np-min。芯片整组同档（data-chips = full / short / dot，WS2） */
 header[data-fit]{--np-min:264px}
+header[data-measuring] *{transition:none!important}
 header[data-fit] .chips{min-width:0}
 header[data-fit] .np{min-width:var(--np-min)}
 header[data-fit] .np-text .k{white-space:nowrap;overflow:hidden}
 header[data-fit]:not([data-fit="0"]) #npwave{display:none}
 header[data-fit]:not([data-fit="0"]){gap:10px}     /* 960 空闲时差 1px 就要藏品牌字：先把间距收 2px */
-header:not([data-fit="0"]):not([data-fit="1"]) .hdr-sw{padding:0 8px;gap:0}
-header:not([data-fit="0"]):not([data-fit="1"]) .hdr-sw span,
+/* R203 M3：针织成就入口和三个状态芯片是一组（George 截图：六边形 + 3 个状态），跟芯片同档：full 带字、short 一起截短、dot 一起只留徽章字形 */
+header[data-chips="dot"] .hdr-sw{padding:0 8px;gap:0}
+header[data-chips="short"] .hdr-sw span{max-width:7.5em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+header[data-chips="dot"] .hdr-sw span,
 header[data-chips="dot"] .chip span:not(.dot){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 header:not([data-fit="0"]):not([data-fit="1"]) .np-text .k{display:none}
 header[data-chips="short"] .chip span:not(.dot){max-width:7.5em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 header[data-chips="dot"] .chip{padding:6px 9px;gap:0}
 /* 发布备注 1：客户端没连上时阶段芯片只写"未连接"，和客户端灯重复（客户端芯片的提示 / aria-label 已是"客户端 · 关"）→ 截短档起不显示 */
 header:not([data-chips="full"]) #c-lcu:not(.on) ~ #c-phase{display:none}
-header:is([data-fit="5"],[data-fit="6"],[data-fit="7"]) .brand h1{font-size:20px;letter-spacing:.14em}   /* 藏品牌字之前先收字距 */
+header:is([data-fit="3"],[data-fit="4"],[data-fit="5"],[data-fit="6"],[data-fit="7"]) .brand h1{font-size:20px;letter-spacing:.14em}   /* 藏品牌字之前先收字距 */
 header:is([data-fit="6"],[data-fit="7"]) .brand h1{display:none}
 header[data-fit="7"]{--np-min:150px;padding-left:14px;padding-right:14px;gap:8px}   /* 窄窗（< 960 的视口：缩放 / 高 DPI / 浏览器兜底） */
 /* B2：收起后的芯片在悬停和键盘聚焦时显示全文（原生 title 在键盘聚焦时不出现） */
 header :is(.chip,.hdr-sw){position:relative}
-header:not([data-fit="0"]):not([data-fit="1"]) .hdr-sw[data-tip]:is(:hover,:focus-visible)::after,
+header[data-chips="dot"] .hdr-sw[data-tip]:is(:hover,:focus-visible)::after,
 header:not([data-chips="full"]) .chip[data-tip]:is(:hover,:focus-visible)::after{
   content:attr(data-tip);position:absolute;left:0;top:calc(100% + 6px);z-index:61;padding:5px 9px;border-radius:var(--r-sm);white-space:nowrap;
   font:500 12px/1.3 var(--sans);color:var(--text);background:rgba(10,16,34,.97);border:1px solid var(--line-strong);pointer-events:none}

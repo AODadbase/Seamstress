@@ -60,6 +60,14 @@ AUDIT = r"""() => {
     if (hasText && /(hidden|clip)/.test(s.overflowX) && s.textOverflow !== 'ellipsis' && e.scrollWidth > e.clientWidth + 1)
       bad.push(['text-clip', name(e), e.scrollWidth, e.clientWidth, (e.innerText || '').slice(0, 24)]);
   }
+  // R203 M4：子元素不许越出自己的卡片（屏幕级检查看不到：组排页成员空位在 640 宽越出卡片 32px、压进右栏间距，但没出窗口）
+  for (const e of document.querySelectorAll(':is(.pt-card,.card) :is([role=listitem],button,a,input,select,textarea)')) {
+    if (e.closest('svg,.mo-layer') || hidden(e)) continue;
+    const r = e.getBoundingClientRect(); if (r.width < 2 || r.height < 2) continue;
+    const c = e.parentElement.closest('.pt-card,.card'), cr = c.getBoundingClientRect();
+    if (getComputedStyle(e).position === 'absolute' && getComputedStyle(e).clipPath.includes('inset(50%')) continue;
+    if (r.left < cr.left - 1 || r.right > cr.right + 1) bad.push(['out-of-card', name(e), name(c), Math.round(r.left - cr.left), Math.round(r.right - cr.right), (e.innerText || '').slice(0, 24)]);
+  }
   for (const sel of ['header', 'footer .bar', '.set .ft, #settings .ft']) {
     const row = document.querySelector(sel); if (!row || !row.getBoundingClientRect().width) continue;
     if (row.scrollWidth > row.clientWidth + 1) bad.push(['row-overflow', sel, row.scrollWidth - row.clientWidth]);
@@ -69,7 +77,7 @@ AUDIT = r"""() => {
   return bad;
 }"""
 # 顶栏芯片的档：每个看得见的芯片要么带字（字宽 > 1）要么只留灯
-CHIPS = """() => [...document.querySelectorAll('header .chip')].filter(c => c.getBoundingClientRect().width > 0).map(c => {
+CHIPS = """() => [...document.querySelectorAll('header .chip, header #hdr-sw')].filter(c => c.getBoundingClientRect().width > 0).map(c => {
   const s = c.querySelector('span:not(.dot)'), w = s ? s.getBoundingClientRect().width : 0;
   return {id: c.id, dot: w <= 1, aria: c.getAttribute('aria-label'), tip: c.dataset.tip, title: c.title}; })"""
 
@@ -120,6 +128,19 @@ def test_layout_sweep_no_clip_or_overflow(env, sc, w, h):
 def test_layout_sweep_more_sizes(env, sc, w, h):
     P = open_screen(env, sc, w, h)
     assert P.js(AUDIT) == []
+    P.close()
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+@pytest.mark.parametrize("w,h", [(640, 460), (720, 500)])
+def test_party_members_stay_inside_their_card(env, lang, w, h):
+    """R203 M4：640×460（960×690 @150%）组排页：成员空位（"尚未进入房间…"）不越出卡片。"""
+    P = open_screen(env, "party", w, h, lang=lang)
+    r = P.js("""() => { const c = document.querySelector('.pt-squad').getBoundingClientRect();
+        return [...document.querySelectorAll('.pt-mems > *')].map(e => { const r = e.getBoundingClientRect(); return [Math.round(r.left - c.left), Math.round(c.right - r.right)]; }); }""")
+    assert r and all(a >= 0 and b >= 0 for a, b in r), r
+    bad = P.js(AUDIT)
+    assert bad == [], json.dumps(bad[:10], ensure_ascii=False)
     P.close()
 
 
@@ -176,13 +197,26 @@ def test_status_chips_collapse_together(env, lang):
         chips = P.js(CHIPS)
         tier = P.js("() => document.querySelector('header').dataset.chips")
         tiers.add(tier)
-        assert len(chips) >= 4, chips
+        assert len(chips) >= 5 and any(c["id"] == "hdr-sw" for c in chips), chips          # R203 M3：针织成就入口和状态芯片同一组
         assert len({c["dot"] for c in chips}) == 1, (w, tier, chips)                       # 不许一大一小混排
         assert all(c["dot"] for c in chips) == (tier == "dot"), (w, tier, chips)
         for c in chips:                                                                     # 全文始终在 aria-label / data-tip / title
-            assert c["aria"] and c["tip"] == c["aria"] and c["title"].startswith(c["aria"]), c
+            assert c["aria"] and c["tip"] == c["aria"] and (c["id"] == "hdr-sw" or c["title"].startswith(c["aria"])), c
         assert P.js("() => document.querySelector('header').scrollWidth <= document.querySelector('header').clientWidth + 1"), w
     assert {"full", "dot"} <= tiers, tiers
+    P.close()
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+@pytest.mark.parametrize("w,h", [(960, 680), (960, 640), (1040, 680), (1100, 680)])
+def test_header_group_same_tier_idle(env, lang, w, h):
+    """R203 M3：空闲状态（没有 STRESS 的长文字）、app 最小窗口 960 宽：针织成就入口不能单独收成图标、旁边三个芯片却是全文。"""
+    b, port, hof = env
+    P = E.Page(b, port, hof, w=w, h=h, lang=lang)                              # 审查时的复现：sw_env 的默认桩（币胶囊等都在）
+    P.p.wait_for_timeout(400)
+    chips = P.js(CHIPS)
+    assert any(c["id"] == "hdr-sw" for c in chips) and len({c["dot"] for c in chips}) == 1, (w, chips)
+    assert P.js("() => document.querySelector('header').scrollWidth <= document.querySelector('header').clientWidth + 1")
     P.close()
 
 

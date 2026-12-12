@@ -378,7 +378,7 @@ def test_lights_only_chips_show_full_text_on_hover_and_focus(env, lang):
 
 @pytest.mark.parametrize("lang", ["zh", "en", "es", "ja", "ko"])
 def test_fresh_install_960_idle_keeps_the_brand_wordmark(env, lang):
-    """发布备注 1：全新安装（币胶囊 1,240 + 客户端未连接）960 空闲：停在 3 / 4 档，品牌字还在；
+    """发布备注 1：全新安装（币胶囊 1,240 + 客户端未连接）960 空闲：最多停在 5 档（整组只留灯），品牌字还在；
     "未连接"阶段芯片和客户端灯重复，收起；战报关着只留灯，提示 / aria-label 里有全文。"""
     st = copy.deepcopy(T.fx("state.idle")); st["data"].update(lcu=False, phase="None", game=False, party={"enabled": False})
     P = page(env, w=960, h=640, lang=lang, state=st, coins=T.fx("coins.normal"))
@@ -387,7 +387,7 @@ def test_fresh_install_960_idle_keeps_the_brand_wordmark(env, lang):
     r = P.js("""() => { const hd = document.querySelector('header'), vis = s => { const e = document.querySelector(s); return !!e && e.getBoundingClientRect().width > 1; };
         return {fit: +hd.dataset.fit, brand: vis('.brand h1'), phase: vis('#c-phase'), over: hd.scrollWidth - hd.clientWidth,
                 dc: document.querySelector('#c-dc').getAttribute('aria-label'), off: t('dc_chip_off'), lcu: document.querySelector('#c-lcu').getAttribute('aria-label')}; }""")
-    assert r["fit"] <= 4 and r["brand"] and not r["phase"] and r["over"] <= 0, r
+    assert r["fit"] <= 5 and r["brand"]                                    # R203：档位重排（品牌字收字距 3 档挪到芯片收起之前），5 = 整组只留灯 and not r["phase"] and r["over"] <= 0, r
     assert r["dc"] == r["off"] and r["lcu"].endswith(P.js("() => t('val_off')")), r
     P.close()
 
