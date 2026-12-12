@@ -240,7 +240,7 @@ def test_beat_is_scoped_and_flow_pauses_under_a_modal(env):
     P = open_screen(env, "music", 1180, 860, motion="full", st=st)
     P.p.wait_for_function("() => document.querySelector('.card.active')")
     sample = """() => new Promise(async res => { const out = new Set(), c = document.querySelector('.card.active');
-        for (let i = 0; i < 20; i++) { out.add(c.style.getPropertyValue('--beat')); await new Promise(r => requestAnimationFrame(r)); } res(out.size); })"""
+        for (let i = 0; i < 40; i++) { out.add(c.style.getPropertyValue('--beat')); await new Promise(r => requestAnimationFrame(r)); } res(out.size); })"""
     assert P.js(sample) > 3
     assert P.js("() => document.documentElement.style.getPropertyValue('--beat')") == ""
     # 描边亮度跟 --beat 每帧变：不能每帧重起一个 CSS 过渡
@@ -249,6 +249,7 @@ def test_beat_is_scoped_and_flow_pauses_under_a_modal(env):
     P.p.wait_for_timeout(300)
     assert P.js(sample) == 1                                                  # 模态框盖住背景：不再每帧画
     P.js("() => closeSettings()")
-    P.p.wait_for_timeout(600)                                                 # 下一次轮询接着画
+    P.p.wait_for_function("() => !document.querySelector('.modal.on')")
+    P.p.wait_for_timeout(800)                                                 # 下一次轮询接着画（慢机上背景线隔帧画，所以采 40 帧）
     assert P.js(sample) > 3
     P.close()
