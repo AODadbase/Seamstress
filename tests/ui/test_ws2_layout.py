@@ -60,6 +60,14 @@ AUDIT = r"""() => {
     if (hasText && /(hidden|clip)/.test(s.overflowX) && s.textOverflow !== 'ellipsis' && e.scrollWidth > e.clientWidth + 1)
       bad.push(['text-clip', name(e), e.scrollWidth, e.clientWidth, (e.innerText || '').slice(0, 24)]);
   }
+  // R203 M4：子元素不许越出自己的卡片（屏幕级检查看不到：组排页成员空位在 640 宽越出卡片 32px、压进右栏间距，但没出窗口）
+  for (const e of document.querySelectorAll(':is(.pt-card,.card) :is([role=listitem],button,a,input,select,textarea)')) {
+    if (e.closest('svg,.mo-layer') || hidden(e)) continue;
+    const r = e.getBoundingClientRect(); if (r.width < 2 || r.height < 2) continue;
+    const c = e.parentElement.closest('.pt-card,.card'), cr = c.getBoundingClientRect();
+    if (getComputedStyle(e).position === 'absolute' && getComputedStyle(e).clipPath.includes('inset(50%')) continue;
+    if (r.left < cr.left - 1 || r.right > cr.right + 1) bad.push(['out-of-card', name(e), name(c), Math.round(r.left - cr.left), Math.round(r.right - cr.right), (e.innerText || '').slice(0, 24)]);
+  }
   for (const sel of ['header', 'footer .bar', '.set .ft, #settings .ft']) {
     const row = document.querySelector(sel); if (!row || !row.getBoundingClientRect().width) continue;
     if (row.scrollWidth > row.clientWidth + 1) bad.push(['row-overflow', sel, row.scrollWidth - row.clientWidth]);
@@ -120,6 +128,19 @@ def test_layout_sweep_no_clip_or_overflow(env, sc, w, h):
 def test_layout_sweep_more_sizes(env, sc, w, h):
     P = open_screen(env, sc, w, h)
     assert P.js(AUDIT) == []
+    P.close()
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+@pytest.mark.parametrize("w,h", [(640, 460), (720, 500)])
+def test_party_members_stay_inside_their_card(env, lang, w, h):
+    """R203 M4：640×460（960×690 @150%）组排页：成员空位（"尚未进入房间…"）不越出卡片。"""
+    P = open_screen(env, "party", w, h, lang=lang)
+    r = P.js("""() => { const c = document.querySelector('.pt-squad').getBoundingClientRect();
+        return [...document.querySelectorAll('.pt-mems > *')].map(e => { const r = e.getBoundingClientRect(); return [Math.round(r.left - c.left), Math.round(c.right - r.right)]; }); }""")
+    assert r and all(a >= 0 and b >= 0 for a, b in r), r
+    bad = P.js(AUDIT)
+    assert bad == [], json.dumps(bad[:10], ensure_ascii=False)
     P.close()
 
 
