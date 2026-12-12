@@ -1,7 +1,9 @@
 // E.13 主屏切换：配乐 ⇄ 组排（U3，U3 r2）。圣洁剪沿接缝剪布（分镜 8.1 / 8.2；几何模型 = u0/src/r3.5/gwen35.py 的 state()，
 // 节奏按 gate U3 的 Improver 淘汰 ① 与 PM 终审改写）。
 // 只用 token（MO.D / MO.E / MO.EC）；全部动效接 motion.js 的共享时钟（__moAdv 可冻结、逐帧推进）；只动 transform / opacity / 线段端点。
-// 四种方式：拖动（跟手）/ 触控板横扫 / 快捷键 / 切换器与接缝把手。键盘一律不出剪刀；点击（启动后第一次除外）也不出剪刀。
+// N1（2.0.3）：顶栏切换器删除。鼠标切屏只有一种方向："从左往右"滑（跟手剪开），永远切到另一页；右往左拖不切屏。
+// 入口：拖动（跟手）/ 触控板往右扫 / 左缘接缝把手（点击 = 切换）/ 快捷键 Ctrl/⌘+1/2。键盘一律不出剪刀；点击（启动后第一次除外）也不出剪刀。
+// 新屏永远从左边被剪开进来（#track.rev，见 setRev）；针织成就整页打开时，任何入口都先瞬时关页面再切（NAV.go 入口）。
 {
 // Amendment 8d：格温剪刀 r3.5（按 Riot 粉丝作品政策登记）。许可被撤销时只改这一行，换回 r3.3 原创后备：
 //   const NAV_SHEARS = 'assets/shears/hallowed-shears-r33.svg';
@@ -27,8 +29,6 @@ const screens = $('#screens'), track = $('#track'), probe = $('.shears-probe'), 
 if (!screens || !track) throw new Error('nav.js: #screens / #track missing');
 const PAGES = ['music', 'party'];
 const scr = {music: $('#scr-music'), party: $('#scr-party')};
-const tabs = {music: $('#tab-music'), party: $('#tab-party')};
-const navsw = $('#navsw'), patch = $('#navsw .patch');
 const handleOf = p => scr[p].querySelector('.seam-handle');
 const layer = () => document.querySelector('.mo-layer');
 
@@ -286,66 +286,42 @@ function stage(g, dr, kind) {
   };
 }
 
-// 切换器布片（Improver"让它更好"第 3 条后半句）：一小块布，下缘挂迷你蕾丝，右端一个针眼（= 接缝把手的抓点，G.5 白名单已登记）。
-// p：0 = 配乐、1 = 组排；凡是轨道在动的档，p 一律等于"轨道位移 / W"（淘汰 ④：只有一个事实来源）。
-// flip：0–1，点击档的"布片翻页"——布片绕竖轴翻过去（scaleX = |cos πk|，中途压暗），落到新的一段
-function patchAt(p, flip = 0) {
-  if (!patch) return;
-  const a = tabs.music, b = tabs.party, w0 = a.offsetWidth || 1;
-  const x = lerp(a.offsetLeft, b.offsetLeft, p), w = lerp(a.offsetWidth, b.offsetWidth, p);
-  const f = flip > 0 && flip < 1 ? Math.max(.06, Math.abs(Math.cos(Math.PI * flip))) : 1;
-  patch.style.width = w0 + 'px';
-  patch.style.transform = `translateX(${(x + w * (1 - f) / 2).toFixed(2)}px) scaleX(${(w / w0 * f).toFixed(4)})`;
-  patch.style.opacity = f < 1 ? (.6 + .4 * f).toFixed(3) : '';        // 翻到侧面时压暗（只动 opacity，SKILL §10）
-}
-// 线断微动效（PM 终审：点击档）：布片原来那一段上有一根 --silver 疏缝线拴着布片的后缘。
-// 0–60ms（--d-anticip）线从松到绷直；60ms 线断，两个线头各自往回卷、--d-fold 淡出。两段弧线，不交叉，不是 X、不是剪刀
-function snapThread(from, to) {
-  if (!patch || !navsw || !layer()) return null;
-  const dr = to === 'party' ? 1 : -1, nr = navsw.getBoundingClientRect();
-  const old = tabs[from], y = nr.top + old.offsetTop + old.offsetHeight - 5;
-  const ax = nr.left + (dr === 1 ? old.offsetLeft + 4 : old.offsetLeft + old.offsetWidth - 4);     // 线脚：旧一段靠后的一端
-  const g = sv('g', {class: 'nav-snap', 'aria-hidden': 'true'}, layer());
-  const s1 = sv('path', {style: 'stroke:var(--silver);fill:none', 'stroke-width': .9, 'stroke-linecap': 'round'}, g);
-  const s2 = sv('path', {style: 'stroke:var(--silver);fill:none', 'stroke-width': .9, 'stroke-linecap': 'round'}, g);
-  const knot = sv('circle', {r: 1, style: 'fill:var(--silver)'}, g);
-  let brk = null;
-  const edge = () => { const r = patch.getBoundingClientRect(); return dr === 1 ? r.left + 3 : r.right - 3; };
-  return {
-    paint(tt) {
-      const bx = edge();
-      knot.setAttribute('cx', ax.toFixed(2)); knot.setAttribute('cy', y.toFixed(2));
-      if (tt < D.anticip) {                     // 绷紧：线脚 → 布片后缘，下垂从 3px 收到 0
-        const sag = 3 * (1 - seg(tt, 0, D.anticip, E.out)), mx = (ax + bx) / 2;
-        s1.setAttribute('d', `M${ax.toFixed(2)} ${y.toFixed(2)} Q${mx.toFixed(2)} ${(y + sag).toFixed(2)} ${bx.toFixed(2)} ${y.toFixed(2)}`);
-        s2.setAttribute('d', ''); g.setAttribute('opacity', 1);
-        return;
-      }
-      if (brk == null) brk = Math.max(Math.abs(bx - ax), 6);
-      const k = seg(tt, D.anticip, D.anticip + D.fold, E.out), half = brk / 2 * (1 - .6 * k), curl = 3.2 * k;
-      // 线脚那半截往回卷（向下），布片那半截跟着布片走、往上翘
-      s1.setAttribute('d', `M${ax.toFixed(2)} ${y.toFixed(2)} Q${(ax + dr * half * .7).toFixed(2)} ${y.toFixed(2)} ${(ax + dr * half).toFixed(2)} ${(y + curl).toFixed(2)}`);
-      s2.setAttribute('d', `M${bx.toFixed(2)} ${y.toFixed(2)} Q${(bx - dr * half * .7).toFixed(2)} ${y.toFixed(2)} ${(bx - dr * half).toFixed(2)} ${(y - curl).toFixed(2)}`);
-      g.setAttribute('opacity', (1 - k).toFixed(3));
-    },
-    remove() { g.remove(); },
-  };
-}
 const trackAt = px => { track.style.transform = `translateX(${(-px).toFixed(2)}px)`; };      // px = 轨道已走过的距离（0 = 配乐）
+// 轨道顺序（N1）：静止时配乐在左、组排在右。鼠标转场开始前把旧屏排到右半、新屏排到左半——从配乐出发时反转（#track.rev），
+// 同一帧把轨道放到 −一屏宽，画面不变；之后所有转场都是"接缝从左缘往右走"。结束时 settleTrack 排回静止顺序（画面同样不变）
+let rev = false;
+function setRev(on) { rev = on; track.classList.toggle('rev', on); }
+const posOf = (p, W) => ((p === 'party') !== rev ? W : 0);     // 某一屏在当前顺序里的轨道位移
+const other = p => (p === 'music' ? 'party' : 'music');
 const trackPx = () => { const m = /translateX\((-?[\d.]+)px\)/.exec(track.style.transform);
-  if (m) return -parseFloat(m[1]); return NAV.page === 'party' ? screens.getBoundingClientRect().width : 0; };
+  if (m) return -parseFloat(m[1]); return posOf(NAV.page, screens.getBoundingClientRect().width); };
 function settleTrack() {                  // 静止态用百分比，窗口改大小时不用重算
+  setRev(false);
   track.style.transform = NAV.page === 'party' ? 'translateX(-50%)' : '';
   track.style.willChange = ''; screens.scrollLeft = 0;
-  patchAt(NAV.page === 'party' ? 1 : 0);
+}
+function startLeft(from) {                // 新屏排到左半，轨道停在旧屏上（同一帧，不闪）
+  const W = screens.getBoundingClientRect().width;
+  setRev(from === 'music'); trackAt(posOf(from, W));
+}
+// 把手的读屏名 / 悬停提示（N1 第 2 条）：怎么用 + 快捷键；配乐屏把手上挂着"组排未读"线结时，一并说明
+let unread = false;
+NAV.setUnread = on => { unread = !!on; labelHandles(); };
+function labelHandles() {
+  for (const p of PAGES) {
+    const h = handleOf(p); if (!h) continue;
+    const to = h.dataset.to, k = (isMac() ? '⌘' : 'Ctrl+') + (to === 'music' ? '1' : '2');
+    let s = tr('nav_handle_to_' + to, {k});
+    if (to === 'party' && unread) s = tr('nav_handle_unread', {x: s});
+    h.setAttribute('aria-label', s); h.title = s;
+  }
 }
 function setPageAttrs(page) {
   for (const p of PAGES) {
     const on = p === page;
     scr[p].inert = !on; on ? scr[p].removeAttribute('aria-hidden') : scr[p].setAttribute('aria-hidden', 'true');
-    tabs[p].setAttribute('aria-selected', on); tabs[p].tabIndex = on ? 0 : -1;
-    tabs[p].title = tr('nav_tab_tip', {x: tr('nav_' + p), k: (isMac() ? '⌘' : 'Ctrl+') + (p === 'music' ? '1' : '2')});
   }
+  labelHandles();
 }
 const isMac = () => (typeof SET !== 'undefined' && SET && SET.platform === 'darwin') || /Mac/.test(navigator.platform || '');
 // 把手：旧屏的淡出、新屏的"针领路从上往下缝入 96px，最后针眼 --d-instant 出现"
@@ -385,7 +361,6 @@ function commitPage(to, how) {
   document.dispatchEvent(new CustomEvent('nav:change', {detail: {page: to, from, how}}));
 }
 function focusAfter(to, opts) {
-  if (opts && opts.fromTab) return;       // 切换器触发：焦点留在切换器
   const a = document.activeElement;
   if (opts && opts.fromHandle) { const h = handleOf(to); if (h) { h.focus({preventScroll: true}); screens.scrollLeft = 0; return; } }   // Tester 10：把手 → 新屏的把手
   if (!a || a === document.body || !document.contains(a) || a.closest('[inert]')) scr[to].focus({preventScroll: true});
@@ -408,32 +383,37 @@ function runJob(dur, step, done, moves) {
 function tierFor(how) {
   const lv = lvl();
   if (lv === 'off') return 'off';
-  if (how === 'key') return 'fade';                 // 快捷键（含切换器 / 把手上的 Enter、Space）：从不出剪刀
+  if (how === 'key') return 'fade';                 // 快捷键（含把手上的 Enter、Space）：从不出剪刀
   if (lv === 'lite') return 'lite';
   const now = MO.now(), n = recent.filter(x => now - x < D.navBurst).length;
-  if (n >= 2) return 'click';                       // 10 秒内第 3 次起：降到"点切换器"那一档（§3.1 高频不演戏）
-  if (how === 'drag' || how === 'wheel') return 'full';
+  if (n >= 2) return 'click';                       // 10 秒内第 3 次起：降到"点把手"那一档（§3.1 高频不演戏）
+  if (how === 'drag' || how === 'wheel' || how === 'swipe') return 'full';   // swipe = 针织成就页上的滑动（N1 第 4 条）
   if (how === 'click' && !switchedOnce) return 'full';   // Amendment 7 / gate U3 第 2 条：启动后第一次点击 = 完整剪刀（键盘除外）
   return 'click';
 }
 NAV.go = (to, how = 'click', opts = {}) => {
   if (!PAGES.includes(to)) return;
   if (gest && gest.claimed) return;                 // Tester 3：拖动中按快捷键 / 横扫一律不理，手势结束前轨道只有一个写者
+  // N1 第 1 条（bug）：针织成就整页盖着下层时，任何入口（键盘、把手、滑动、横扫、战报跳转）都先瞬时关页面再切；
+  // 目标就是下层当前页时只关页面。转场永远在看得见的下层上播，不在被盖住的下层播半截
+  if (window.SW && SW.isOpen()) { finishJob(); SW.close({instant: true}); if (to === NAV.page) return; }
   // Tester 8（SKILL §3.4）：打断一个正在移动轨道的转场时，从当前位置转向，不先跳到终态（r1 会整屏闪一帧）
-  const midPx = job && job.moves ? trackPx() : null;
+  const midPx = job && job.moves ? trackPx() : null, midRev = rev;
   finishJob();
   if (to === NAV.page) return;
-  const from = NAV.page, dr = to === 'party' ? 1 : -1;
+  const from = NAV.page;
   let tier = tierFor(how);
-  const W = screens.getBoundingClientRect().width, basePx = from === 'party' ? W : 0;
-  const mid = midPx != null && Math.abs(midPx - basePx) > .5 ? midPx : null;
+  const W = screens.getBoundingClientRect().width;
+  const mid = midPx != null && Math.abs(midPx - ((from === 'party') !== midRev ? W : 0)) > .5 ? midPx : null;
   if (mid != null && tier === 'full') tier = 'click';    // 布已经剪开一半：反向时不再剪一刀，按点击档从当前位置滑回
   NAV.lastTier = tier;
   commitPage(to, how);
   if (tier === 'off' || !layer()) { settleTrack(); handleReset(from); handleReset(to); focusAfter(to, opts); return; }
-  if (mid != null) trackAt(mid);                    // finishJob 刚把轨道放到终态：同一帧放回当前位置，不闪
-  if (tier === 'fade' || tier === 'lite') return fadeSwitch(from, to, tier === 'lite' ? D.lite : D.fast, opts);
-  if (tier === 'click') return clickSwitch(from, to, dr, opts, mid);
+  if (tier === 'fade' || tier === 'lite') { if (mid != null) { setRev(midRev); trackAt(mid); } return fadeSwitch(from, to, tier === 'lite' ? D.lite : D.fast, opts); }
+  // finishJob 刚把轨道放到终态：同一帧放回当前位置（和当时的顺序），不闪；否则新屏排到左半，从左往右剪开
+  if (mid != null) { setRev(midRev); trackAt(mid); } else startLeft(from);
+  const px0 = mid != null ? mid : posOf(from, W), dr = posOf(to, W) > px0 ? 1 : -1;
+  if (tier === 'click') return clickSwitch(from, to, dr, opts, px0);
   return fullCut(from, to, dr, opts);
 };
 
@@ -442,7 +422,6 @@ NAV.go = (to, how = 'click', opts = {}) => {
 // 从半路打断进来时，退场的是当时看得见的画面（轨道停在原处），换场时才放到终态
 function fadeSwitch(from, to, total, opts) {
   const a = scr[from], b = scr[to], out = D.anticip;
-  patchAt(to === 'party' ? 1 : 0);
   a.style.opacity = 1; b.style.opacity = 0;
   let swapped = false;
   const swap = () => { if (swapped) return; swapped = true; settleTrack(); };
@@ -452,32 +431,29 @@ function fadeSwitch(from, to, total, opts) {
   }, () => { swap(); a.style.opacity = ''; b.style.opacity = ''; handleReset(from); handleReset(to); focusAfter(to, opts); });
 }
 
-// 点切换器 / 点把手（启动后第一次之后；分镜 r3.1 §8.2 + Amendment 7 / gate U3 第 2 条 + PM 终审）：没有剪刀。
-// 轨道 --d-slow --ease-sew；接缝的旧布一侧带蕾丝，最后 --d-fold 淡出；新把手 --d-fold 缝入。
-// 顶栏：布片翻页（位置 = 轨道位移 / W，同时绕竖轴翻过去）+ 线断微动效（snapThread）
-function clickSwitch(from, to, dr, opts, startPx) {
-  const g = geo(), dur = D.slow, target = to === 'party' ? g.W : 0;
-  const px0 = startPx != null ? startPx : (from === 'party' ? g.W : 0);
-  const st = stage(g, dr, null), snap = startPx == null ? snapThread(from, to) : null;
+// 点把手（启动后第一次之后；分镜 r3.1 §8.2 + Amendment 7 / gate U3 第 2 条 + PM 终审）、10 秒内第 3 次起、半路反向：没有剪刀。
+// 轨道 --d-slow --ease-sew；接缝的旧布一侧带蕾丝，最后 --d-fold 淡出；新把手 --d-fold 缝入。（N1：顶栏布片与线断微动效随切换器删除）
+function clickSwitch(from, to, dr, opts, px0) {
+  const g = geo(), dur = D.slow, target = posOf(to, g.W);
+  const st = stage(g, dr, null);
   track.style.willChange = 'transform';
   handleSew(to, 0);
   const h0 = +(handleOf(from).style.opacity || 1);
   runJob(dur, tt => {
     const k = E.sew(tt / dur), px = lerp(px0, target, k), bx = g.W - px;
     trackAt(px);
-    patchAt(px / g.W, startPx == null ? k : 0);
     const lace = 1 - seg(tt, dur - D.fold, dur, E.out);
     st.paint({bx, cut: g.B, allow: false, slitTo: g.T, slitOp: 0, lace, laceH: g.H, lips: 0, op: 0});
-    if (snap) snap.paint(tt);
     handleOf(from).style.opacity = (h0 * (1 - seg(tt, 0, D.anticip, E.out))).toFixed(3);
     handleSew(to, seg(tt, dur - D.fold, dur));
     NAV.lastFrame = {t: tt, bx, track: px / g.W * 100, op: 0, scissors: 0};
-  }, () => { st.remove(); if (snap) snap.remove(); settleTrack(); handleReset(from); handleReset(to); focusAfter(to, opts); }, true);
+  }, () => { st.remove(); settleTrack(); handleReset(from); handleReset(to); focusAfter(to, opts); }, true);
 }
 
-// 完整剪刀转场（分镜 8.1，≤ --d-seam）：触控板横扫 / 启动后第一次点击（拖动提交见 dragCommit）
+// 完整剪刀转场（分镜 8.1，≤ --d-seam）：触控板横扫 / 启动后第一次点击 / 针织成就页上的滑动（拖动提交见 dragCommit）。
+// N1：调用前 startLeft 已把新屏排到左半，所以 dr = −1：接缝从左缘往右走
 function fullCut(from, to, dr, opts) {
-  const g = geo(), T = TL(), base = from === 'party' ? g.W : 0;
+  const g = geo(), T = TL(), base = posOf(from, g.W);
   const py = descent(g, T);
   const cut = cutTable(g, T, py);
   const st = stage(g, dr, 'big');
@@ -487,7 +463,6 @@ function fullCut(from, to, dr, opts) {
   runJob(T.end, tt => {
     const sh = boundary(tt, T, g), bx = dr === 1 ? g.W - sh : sh;
     trackAt(base + dr * sh);
-    patchAt((base + dr * sh) / g.W);                // 淘汰 ④：布片 = 轨道位移 / W
     const c = cut(tt), th = theta(tt, T), y = py(tt);
     // 剪刀 0ms 出现（让它更好第 3 条 / R2）。拉布的 60ms 里接缝还没到剪刀的位置：剪刀先停在拉布终点张开等布送进来，之后钉在接缝上（N3）
     const sd = Math.max(sh, g.peek), sx = dr === 1 ? g.W - sd : sd;
@@ -510,8 +485,11 @@ function fullCut(from, to, dr, opts) {
 const NOSWIPE = 'button:not(.seam-handle), a, input, select, textarea, label, [contenteditable]:not([contenteditable=false]), ' +
                 '[draggable=true], [role=slider], .tcard, .tslot, .imp, .drawer, header, [data-noswipe]';
 NAV.NOSWIPE = NOSWIPE;
-// U4：针织成就整页（#sw.on）打开时，拖动和横扫整体禁用（gate U3 → U4 条件 10）
-const anyOverlay = () => !!document.querySelector('.modal.on, .drawer.open, #sw.on, .pt-dw:not([hidden]), .fm-dw:not([hidden])');   // U5：组排页的抽屉；U6：名人堂抽屉
+// 模态 / 抽屉打开时滑动和横扫整体禁用。针织成就整页（#sw.on）单独处理：页面上可以滑（N1 第 4 条），页面里的详情抽屉 / "那一局"打开时不行
+const OVER = '.modal.on, .drawer.open, .pt-dw:not([hidden]), .fm-dw:not([hidden])';   // U5：组排页的抽屉；U6：名人堂抽屉
+const swOpen = () => !!(window.SW && SW.isOpen());
+const anyOverlay = () => !!document.querySelector(OVER + ', #sw.on');
+const swBlocked = () => !!document.querySelector(OVER + ', #sw .sw-detail.on, #sw .sw-game.on');
 function selectable(el) {                 // Tester 12：可选文字（user-select:text / all）上横拖是选字，不是切屏；不用等 U5 补 data-noswipe
   for (; el && el !== screens && el instanceof Element; el = el.parentElement) {
     const u = getComputedStyle(el).userSelect || getComputedStyle(el).webkitUserSelect;
@@ -520,46 +498,48 @@ function selectable(el) {                 // Tester 12：可选文字（user-sel
   return false;
 }
 function dragBlocked(e) {
-  if (NAV.block || anyOverlay()) return true;                 // 模态 / 抽屉 / 塔罗打开时整体禁用；塔罗拖牌另设 NAV.block
-  const tg = e.target;
+  if (NAV.block || (swOpen() ? swBlocked() : anyOverlay())) return true;   // 塔罗拖牌另设 NAV.block
+  const tg = e.target, r = screens.getBoundingClientRect();
+  if (e.clientX > r.left + r.width / 2) return true;          // N1 第 3 条：只在软件左半边起手
   if (!(tg instanceof Element) || tg.closest(NOSWIPE) || selectable(tg)) return true;
   const sel = window.getSelection && getSelection();
   return !!(sel && sel.toString());                           // 按下时已有选中的文字：不认领
 }
 screens.addEventListener('pointerdown', e => {
   if (e.button !== 0 || !e.isPrimary || gest || job || dragBlocked(e)) return;   // 转场进行中不接新的拖动（≤ --d-seam）
-  gest = {id: e.pointerId, x0: e.clientX, y0: e.clientY, claimed: false, samples: [[MO.now(), e.clientX]], from: NAV.page};
+  gest = {id: e.pointerId, x0: e.clientX, y0: e.clientY, claimed: false, samples: [[MO.now(), e.clientX]], from: NAV.page, sw: swOpen()};
 });
 function claim(e) {
   gest.claimed = true;
   try { screens.setPointerCapture(e.pointerId); } catch (_) {}
   screens.classList.add('nav-drag');
   const sel = window.getSelection && getSelection(); if (sel) sel.removeAllRanges();
+  // 针织成就页上不跟手（N1 第 4 条：不出现被盖住的半截动画），过阈值时直接关页面、播完整转场
   // Tester 2：full 档一律跟手；10 秒内第 3 次起只是"不出剪刀"（表现降到点击档），跟手、轻扫、回弹、橡皮筋照常
-  gest.follow = lvl() === 'full';
+  gest.follow = !gest.sw && lvl() === 'full';
   gest.cutting = gest.follow && tierFor('drag') === 'full';
   if (gest.follow) {
-    const g = gest.g = geo(), dr = gest.from === 'music' ? 1 : -1;
-    gest.dr = dr; gest.base = gest.from === 'party' ? g.W : 0;
-    gest.st = stage(g, dr, gest.cutting ? 'big' : null); gest.mx = g.T; gest.cut = g.T; gest.th = 4; gest.tPrev = MO.now();
+    const g = gest.g = geo();
+    startLeft(gest.from);                               // 新屏排到左半：往右拖 = 把接缝从左缘拉进来
+    gest.dr = -1; gest.base = posOf(gest.from, g.W);
+    gest.st = stage(g, -1, gest.cutting ? 'big' : null); gest.mx = g.T; gest.cut = g.T; gest.th = 4; gest.tPrev = MO.now();
     track.style.willChange = 'transform';
   }
 }
-// 跟手：轨道 = 起点 + dx（不加缓动）；剪刀钉在接缝上（不再夹在视口内，Tester 1），y = 指针 y；张角 = 4° + 26°·|sin(dx/40)|（边拖边剪）；
-// 切口只在合拢时前进。剪刀的透明度随接缝被拉进来的距离（0 → --seam-peek）出现，所以贴边时不会半截露在视口外
+// 跟手：轨道 = 起点 − dx（不加缓动）；剪刀钉在接缝上（Tester 1），y = 指针 y；张角 = 4° + 26°·|sin(dx/40)|（边拖边剪）；
+// 切口只在合拢时前进。剪刀的透明度随接缝被拉进来的距离（0 → --seam-peek）出现，所以贴边时不会半截露在视口外。
+// N1：方向固定"从左往右"（dx > 0），往左拖只有橡皮筋，不切屏
 function follow(dx, y) {
-  const g = gest.g, dr = gest.dr, want = -dr;         // 去组排要往左拖（dx < 0）
-  const valid = Math.sign(dx) === want;
+  const g = gest.g;
   const hOld = handleOf(gest.from);
-  if (!valid) {                                        // 尽头方向：橡皮筋 × 0.25，最多 48px，不出剪刀
-    const rb = Math.sign(dx) * Math.min(48, Math.abs(dx) * .25);
-    trackAt(gest.base - rb); gest.st.paint({bx: dr === 1 ? g.W : 0, cut: g.T, allow: false, slitTo: g.T, lace: 0, op: 0, th: 4, sx: 0, py: g.Y0});
+  if (dx <= 0) {                                       // 往左：橡皮筋 × 0.25，最多 48px，不出剪刀
+    const rb = -Math.min(48, -dx * .25);
+    trackAt(gest.base - rb); gest.st.paint({bx: 0, cut: g.T, allow: false, slitTo: g.T, lace: 0, op: 0, th: 4, sx: 0, py: g.Y0});
     gest.prog = 0; gest.op = 0; if (hOld) hOld.style.opacity = ''; return;
   }
-  const d = Math.min(Math.abs(dx), g.W), bx = dr === 1 ? g.W - d : d;
-  trackAt(gest.base + dr * d);
+  const d = Math.min(dx, g.W), bx = d;
+  trackAt(gest.base - d);
   gest.prog = d / g.W;
-  patchAt(gest.from === 'music' ? gest.prog : 1 - gest.prog);
   if (hOld) hOld.style.opacity = (1 - seg(d, 0, g.peek, E.out)).toFixed(3);
   if (!gest.cutting) {                                 // 降档：接缝带蕾丝滑动，没有剪刀、没有切口
     gest.st.paint({bx, cut: g.B, allow: false, slitTo: g.T, slitOp: 0, lace: 1, laceH: g.H, lips: 0, op: 0});
@@ -586,9 +566,12 @@ screens.addEventListener('pointermove', e => {
     if (Math.hypot(dx, dy) >= 12 && Math.abs(dx) >= 1.5 * Math.abs(dy)) claim(e); else return;
   }
   if (gest.follow) follow(dx, e.clientY);
+  else if (gest.sw && dx >= threshold()) swipeOff();  // 针织成就页：往右过阈值的那一刻就切（N1 第 4 条："立刻"）
   // lite / off：不跟手（这两档没有位移），松手时再按距离或轻扫决定（Tester 9：不再"手指还按着就切屏"）
 });
 const threshold = () => Math.min(240, .25 * screens.getBoundingClientRect().width);
+// 针织成就页上的滑动提交：先结束手势（NAV.go 不接手势进行中的切换），再由 NAV.go 瞬时关页面、以下层页为基准切到另一页（完整剪刀转场）
+function swipeOff() { const to = other(NAV.page); endGesture(); NAV.go(to, 'swipe'); }
 // 松手速度（E.13 / Amendment 7 / gate U3 第 3 条，U3 r2 R4）：按松手时刻往前 --d-flick 的窗口算。
 // 松手时先补一个样本（松手时刻、松手位置），再丢掉窗口外的样本；手指停住 ≥ --d-flick 后窗口里只剩这一个样本，速度 = 0
 function velocity(G, now, x) {
@@ -614,16 +597,16 @@ function release(e) {
   const G = gest, dx = e.clientX - G.x0, v = velocity(G, MO.now(), e.clientX);
   endGesture();
   if (!G.claimed) return;
-  const to = G.from === 'music' ? 'party' : 'music', valid = Math.sign(dx) === (G.from === 'music' ? -1 : 1);
-  const ok = valid && (Math.abs(dx) >= threshold() || (v >= .55 && Math.abs(dx) >= 40));
-  if (!G.follow) { if (ok) NAV.go(to, 'drag'); return; }       // lite / off
+  // N1 第 3 条：方向固定"从左往右"，永远切到另一页；阈值 / 甩动规则不变
+  const ok = dx > 0 && (dx >= threshold() || (v >= .55 && dx >= 40)), to = other(G.from);
+  if (!G.follow) { if (ok) NAV.go(G.sw ? other(NAV.page) : to, G.sw ? 'swipe' : 'drag'); return; }    // 针织成就页 / lite / off
   if (ok) dragCommit(G, to, v); else dragBack(G);
 }
 screens.addEventListener('pointerup', release);
 screens.addEventListener('pointercancel', e => { if (gest && e.pointerId === gest.id) { const G = gest; endGesture(); if (G.follow) dragBack(G); } });
 
 // 松手提交（Improver 淘汰 ③ + PM 终审 N2 裁定）：
-// - 轨道：剩余距离 clamp(剩余 / max(速度, 1.2), --d-slow / 2, --d-slow) --ease-out 走完；布片 = 轨道位移 / W；
+// - 轨道：剩余距离 clamp(剩余 / max(速度, 1.2), --d-slow / 2, --d-slow) --ease-out 走完；
 // - 剪刀：在松手处原地末剪（蓄力 --stagger 张到 42° → --stagger 合拢到 0°），不再往下走；铆钉"咔嚓"，晚 --stagger 叠雾环；
 //   然后 --d-fold 淡出。剪刀一直钉在接缝上，跟着接缝走，不会停在已经离开的布上；
 // - 切口：只到末剪的刃交点（刃尖），之后一毫米也不再长（N2 覆盖全部可见切口）；
@@ -646,7 +629,6 @@ function dragCommit(G, to, v) {
   runJob(total, tt => {
     const k = E.out(Math.min(1, tt / dur)), d = d0 + rem * k, bx = dr === 1 ? g.W - d : d;
     trackAt(G.base + dr * d);
-    patchAt(from === 'music' ? d / g.W : 1 - d / g.W);
     handleOf(from).style.opacity = (h0 * (1 - k)).toFixed(3);
     handleSew(to, seg(tt, total - D.fold, total));
     const lace = 1 - seg(tt, total - D.fold, total, E.out);
@@ -679,7 +661,6 @@ function dragBack(G) {
   runJob(D.base, tt => {
     const k = E.out(tt / D.base), px = lerp(rb0, G.base, k), d = d0 * (1 - k), bx = dr === 1 ? g.W - d : d;
     trackAt(px);
-    patchAt(clamp(px / g.W, 0, 1));
     handleOf(from).style.opacity = lerp(h0, 1, k).toFixed(3);
     if (!G.cutting) {
       st.paint({bx, cut: g.B, allow: false, slitTo: g.T, slitOp: 0, lace: 1 - seg(tt, D.base - D.fold, D.base, E.out), laceH: g.H, lips: 0, op: 0});
@@ -706,7 +687,8 @@ function hScrollable(el, dx) {             // 目标在还能往这个方向滚�
   return false;
 }
 screens.addEventListener('wheel', e => {
-  if (e.ctrlKey || NAV.block || anyOverlay() || (gest && gest.claimed)) return;   // ctrlKey = 捏合缩放；拖动中不理横扫（Tester 3）
+  // ctrlKey = 捏合缩放；拖动中不理横扫（Tester 3）。针织成就页上同样能扫（N1 第 3、4 条：触控板横扫与滑动同语义）
+  if (e.ctrlKey || NAV.block || (swOpen() ? swBlocked() : anyOverlay()) || (gest && gest.claimed)) return;
   let dx = e.deltaX, dy = e.deltaY;
   if (e.deltaMode === 1) { dx *= 16; dy *= 16; }
   if (Math.abs(dx) <= 1.5 * Math.abs(dy)) return;
@@ -714,10 +696,12 @@ screens.addEventListener('wheel', e => {
   if (now - wCool < D.wheelCool) { wLast = now; return; }                 // 提交后冷却：吞掉惯性尾巴
   if (hScrollable(e.target, dx)) return;
   if (now - wLast > D.wheelGap) wAcc = 0;
-  wLast = now; wAcc += dx;
-  if (Math.abs(wAcc) >= 100) {
-    const to = wAcc > 0 ? 'party' : 'music'; wAcc = 0; wCool = now;
-    if (to !== NAV.page) NAV.go(to, 'wheel');                              // 不跟手，直接播转场
+  // N1：手指往右扫（内容跟手，deltaX < 0）= 切到另一页；往左扫不切屏，也不抵消已经累计的往右
+  wLast = now; if (dx < 0) wAcc += dx;
+  if (wAcc <= -100) {
+    wAcc = 0; wCool = now;
+    const sw = swOpen();
+    NAV.go(other(NAV.page), sw ? 'swipe' : 'wheel');                     // 不跟手，直接播转场
   }
 }, {passive: true});
 
@@ -728,25 +712,17 @@ document.addEventListener('keydown', e => {
   if (!mod || e.altKey || e.shiftKey || inField(e.target)) return;
   if (document.querySelector('.modal.on')) return;
   let to = null;
-  const swOpen = !!(window.SW && SW.isOpen());
+  const sw = swOpen();
   if (e.key === 'ArrowLeft' || e.key === '1') to = 'music';
   else if (e.key === 'ArrowRight' || e.key === '2') to = 'party';
-  else if (e.key === '3') { e.preventDefault(); if (window.SW && !swOpen) SW.open(); return; }   // U4：Ctrl/⌘+3 打开针织成就整页（取代 openHof）
+  else if (e.key === '3') { e.preventDefault(); if (window.SW && !sw) SW.open(); return; }   // U4：Ctrl/⌘+3 打开针织成就整页（取代 openHof）
   if (!to) return;
-  if (swOpen && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return;   // 页面里的方向键属于网格（带修饰键也不切屏）
+  if (sw && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return;   // 页面里的方向键属于网格（带修饰键也不切屏）
   e.preventDefault();
-  if (swOpen) SW.close({instant: true});          // 页面打开时按 Ctrl/⌘+1/2：先关页面，再按键盘档切到对应的屏
-  NAV.go(to, 'key');
+  NAV.go(to, 'key');                              // 页面打开时：NAV.go 先关页面，再按键盘档切到对应的屏（键盘从不出剪刀）
 });
-// 切换器：role=tablist，方向键在两段之间移动焦点，Enter / Space 切换（键盘触发 = 'key' 档）
+// 接缝把手（N1 第 5 条：可发现的入口）：点击 = 切到另一页（启动后第一次 = 完整剪刀），Enter / Space = 键盘档；悬停预告剪口
 for (const p of PAGES) {
-  tabs[p].addEventListener('click', e => NAV.go(p, e.detail === 0 ? 'key' : 'click', {fromTab: true}));
-  tabs[p].addEventListener('keydown', e => {
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return;
-    e.preventDefault();
-    const q = e.key === 'Home' ? 'music' : e.key === 'End' ? 'party' : p === 'music' ? 'party' : 'music';
-    tabs[q].focus();
-  });
   const h = handleOf(p);
   if (h) {
     h.addEventListener('click', e => NAV.go(h.dataset.to, e.detail === 0 ? 'key' : 'click', {fromHandle: true}));
@@ -754,25 +730,120 @@ for (const p of PAGES) {
   }
 }
 
-// 把手悬停"预告剪口"（Improver"让它更好"第 1 条）：离指针最近的 3 针平针往旧布一侧松开 2px，缝里露出 6px 高的一线切缝，
-// 新屏一侧内缘一道 --mist 光；进出都是 CSS 过渡（--d-fast --ease-out，高频、可打断）。只在精确指针 + 悬停时出现；
+// 把手悬停"预告剪口"（Improver"让它更好"第 1 条）：离指针最近的 3 针平针往旧布一侧（右）松开 2px，缝里露出 6px 高的一线切缝，
+// 新屏一侧（左）内缘一道 --mist 光；进出都是 CSS 过渡（--d-fast --ease-out，高频、可打断）。只在精确指针 + 悬停时出现；
 // 拖动开始时剪刀正好落在这一线上（py = 指针 y），预告随 .nav-drag 收起
 function hoverPeek(h) {
-  const svg = h.querySelector('svg'), side = h.dataset.side === 'right' ? 1 : -1;     // 新屏在接缝哪一侧：右缘把手 → 右侧
+  const svg = h.querySelector('svg');
   const mid = 'hpk-' + h.dataset.to;
   const defs = sv('defs', {}, svg), mask = sv('mask', {id: mid, maskUnits: 'userSpaceOnUse', x: 0, y: 0, width: 24, height: 120}, defs);
   sv('rect', {x: 0, y: 0, width: 24, height: 120, fill: '#fff'}, mask);
   const gap = sv('rect', {class: 'pk-gap', x: 9, y: 0, width: 6, height: 16.2, fill: '#000'}, mask);
   h.querySelector('.st').setAttribute('mask', `url(#${mid})`);
   const pk = sv('g', {class: 'peek', 'aria-hidden': 'true'}, svg);
-  sv('rect', {class: 'pk-slit', x: side > 0 ? 12 : 10.6, y: -3, width: 1.4, height: 6, rx: .7, style: 'fill:var(--bg-deep)'}, pk);
-  sv('rect', {class: 'pk-mist', x: side > 0 ? 13.2 : 10.2, y: -3, width: .8, height: 6, rx: .4, style: 'fill:var(--mist)'}, pk);
+  sv('rect', {class: 'pk-slit', x: 10.6, y: -3, width: 1.4, height: 6, rx: .7, style: 'fill:var(--bg-deep)'}, pk);
+  sv('rect', {class: 'pk-mist', x: 10.2, y: -3, width: .8, height: 6, rx: .4, style: 'fill:var(--mist)'}, pk);
   const ls = sv('g', {class: 'pk-ls'}, pk);
-  for (const dy of [-5.4, 0, 5.4]) sv('path', {d: `M12 ${dy - 1.5} Q${12 - side * 1.2} ${dy} 12 ${dy + 1.5}`, style: 'stroke:var(--silver-lo);fill:none', 'stroke-width': 1.5, 'stroke-linecap': 'round'}, ls);
-  pk.style.setProperty('--pk-x', `${-side * 2}px`);
+  for (const dy of [-5.4, 0, 5.4]) sv('path', {d: `M12 ${dy - 1.5} Q13.2 ${dy} 12 ${dy + 1.5}`, style: 'stroke:var(--silver-lo);fill:none', 'stroke-width': 1.5, 'stroke-linecap': 'round'}, ls);
+  pk.style.setProperty('--pk-x', '2px');
   const at = y => { const yy = clamp(y, 18, 102); pk.setAttribute('transform', `translate(0 ${yy.toFixed(2)})`); gap.setAttribute('y', (yy - 8.1).toFixed(2)); };
   at(60);
   h.addEventListener('pointermove', e => { const r = svg.getBoundingClientRect(); if (r.height) at((e.clientY - r.top) / r.height * 120); });
+}
+
+// ---------- 一次性提示布片（N1 第 6 条） ----------
+// 首次启动或首次升级到 2.0.3 后出现一次（后端 general.nav_hint_v 默认 0；出现那一刻写 1，之后不再出现，设置里没有开关）。
+// 分镜：启动画面收起后再等 --d-hold（首次启动的向导 / 整页开着时，等它们关掉）→ 0ms 布片在左缘把手右侧缝上（--d-cloth --ease-out，
+// 从左 8px 进来）→ --d-fold 起把手处 --d-hint 的示意：小剪刀张开（--d-anticip）→ 两短剪往下剪出一线切缝（各 --d-cut，合拢 40%）→
+// 剪刀连同切缝往右拉开 16px（--d-slow --ease-in-out）→ 停 → 最后 --d-fast 淡出，什么都不留。布片停到点"知道了"或第一次切屏为止。
+// lite：布片只淡入（--d-lite），没有示意；off：瞬时出现。示意只播一次，之后没有任何循环（§3.5）
+let hintEl = null;
+NAV.hintMaybe = () => {
+  const g = typeof SET !== 'undefined' && SET && SET.general;
+  if (!g || g.nav_hint_v !== 0 || hintEl) return;
+  MO.wait(D.splash + D.hold).then(() => (hintBlocked() ? hintWhenClear() : showHint()));
+};
+const hintBlocked = () => !!document.querySelector('.modal.on') || swOpen();
+function hintWhenClear() {                // 向导（.modal）/ 整页开着：等它们关掉再出（只挂观察者，不轮询）
+  const go = () => { if (hintBlocked()) return; mo.disconnect(); document.removeEventListener('sw:change', go); showHint(); };
+  const mo = new MutationObserver(go);
+  document.querySelectorAll('.modal').forEach(m => mo.observe(m, {attributes: true, attributeFilter: ['class']}));
+  document.addEventListener('sw:change', go);
+}
+function hintText() {
+  if (!hintEl) return;
+  hintEl.querySelector('.tx').textContent = tr('nav_hint', {x: tr('nav_' + other(NAV.page))});
+  hintEl.querySelector('.ok').textContent = tr('nav_hint_ok');
+}
+function showHint() {
+  if (hintEl || SET.general.nav_hint_v !== 0) return;
+  SET.general.nav_hint_v = 1;
+  if (typeof api === 'function') api('settings_save', {general: {nav_hint_v: 1}}).catch(() => {});
+  const el = hintEl = document.createElement('div');
+  el.className = 'nav-hint'; el.dataset.noswipe = '';
+  el.innerHTML = '<div class="in"><span class="tx" role="status"></span><button type="button" class="ok"></button></div>';
+  screens.append(el);
+  hintText();                             // 先挂上空的 live region 再写字，读屏才会念
+  el.querySelector('.ok').addEventListener('click', hideHint);
+  document.addEventListener('nav:change', hideHint);
+  const lv = lvl(), inn = el.querySelector('.in');
+  NAV.lastHint = {level: lv, demo: false};
+  if (lv === 'off') return;
+  inn.animate(lv === 'full' ? [{opacity: 0, transform: 'translateX(-8px)'}, {opacity: 1, transform: 'none'}] : [{opacity: 0}, {opacity: 1}],
+              {duration: lv === 'full' ? D.cloth : D.lite, easing: MO.EC.out});
+  if (lv === 'full') MO.wait(D.fold).then(() => { if (hintEl === el) hintDemo(); });
+}
+function hideHint() {
+  const el = hintEl; if (!el) return;
+  hintEl = null;
+  document.removeEventListener('nav:change', hideHint);
+  const back = el.contains(document.activeElement);
+  const done = () => { el.remove(); if (back) { const h = handleOf(NAV.page); if (h) h.focus({preventScroll: true}); } };
+  const lv = lvl();
+  if (lv === 'off') return done();
+  const dur = lv === 'full' ? D.base : D.lite;      // 出：--d-base（lite --d-lite）--ease-exit，只动透明度；收尾挂共享时钟（__moAdv 可推进）
+  el.querySelector('.in').animate([{opacity: 1}, {opacity: 0}], {duration: dur, easing: MO.EC.exit, fill: 'forwards'});
+  MO.wait(dur).then(done);
+}
+// 示意：.mo-layer 上一组节点（小剪刀 + 一线切缝），钉在当前屏把手的平针上；播完即删。切缝永远不超过刃交点（N2）
+function hintDemo() {
+  const h = handleOf(NAV.page), L = layer();
+  if (!h || !L || !SH) return;
+  const r = h.querySelector('svg').getBoundingClientRect(), k = r.height / 120;
+  // 剪刀身长 = --shears-h 的下限 72（把手坐标，随把手缩放），够看清开合；两剪各往下 16、往右拉开 16
+  const px = 72 * k, sc = px / (SH.bowtop + SH.bl), bl = SH.bl * sc, top = r.top;
+  const x0 = Math.max(r.left + 12 * k, (SH.ext ? SH.ext.l : 0) * sc + 12);   // 包围盒离视口左边 ≥ 12px（同转场的几何验收）
+  const y0 = top + SH.bowtop * sc, step = 16 * k, pull = 16 * k;
+  const grp = sv('g', {class: 'nav-hint-demo', 'aria-hidden': 'true'}, L);
+  const slit = sv('rect', {width: 2, height: 0, style: 'fill:var(--bg-deep)'}, grp);
+  const glow = sv('rect', {width: 1, height: 0, style: 'fill:var(--mist)', opacity: .5}, grp);
+  const n = shearsNode('big', px), sg = sv('g', {}, grp); sg.append(n.g);      // ≤ 100px → lod0 简化档（gate U1 第 9 条）
+  const T0 = D.anticip, cl = .4 * D.cut, P0 = T0 + 2 * D.cut, P1 = P0 + D.slow, F0 = D.hint - D.fast;
+  let deep = y0;                          // 切缝到过的最低处：从剪刀起手的支点开始，只在刃合拢经过之后往下长
+  NAV.lastHint.demo = true;
+  runHint(D.hint, t => {
+    let th, y = y0;
+    if (t < T0) th = 4 + (OPEN - 4) * E.out(t / T0);
+    else if (t < P0) {
+      const i = Math.min(1, Math.floor((t - T0) / D.cut)), ph = t - T0 - i * D.cut;
+      y = y0 + step * (i + (ph < cl ? E.out(ph / cl) : 1));
+      th = ph < cl ? OPEN * (1 - E.out(ph / cl)) : i === 1 ? 0 : OPEN * E.inOut((ph - cl) / (D.cut - cl));   // 第二剪合拢后不再张开
+    } else { th = 0; y = y0 + 2 * step; }
+    const cross = y + 1 + (bl - 1) * (1 - Math.min(th, OPEN) / OPEN);
+    if (t >= T0) deep = Math.max(deep, Math.min(cross, y + bl));
+    const dx = pull * seg(t, P0, P1, E.inOut), op = t < T0 ? E.out(t / T0) : 1 - seg(t, F0, D.hint, E.exit);
+    sg.setAttribute('transform', `translate(${(x0 + dx).toFixed(2)} ${y.toFixed(2)}) scale(${sc.toFixed(4)})`); setOpen(n, th);
+    for (const [e, w] of [[slit, 2], [glow, 1]]) {
+      e.setAttribute('x', (x0 + dx - (e === slit ? w / 2 : w / 2 + 2)).toFixed(2)); e.setAttribute('y', y0.toFixed(2));
+      e.setAttribute('height', Math.max(0, deep - y0).toFixed(2));
+    }
+    grp.setAttribute('opacity', op.toFixed(3));
+    NAV.lastHintFrame = {t, th, y, cross, deep, dx, op};
+  }, () => grp.remove());
+}
+function runHint(dur, step, done) {       // 和转场一样挂在共享时钟上（__moAdv 可冻结、逐帧推进），结束即退订
+  const t0 = MO.now();
+  MO.run(v => { const tt = v - t0; step(Math.min(tt, dur)); if (tt >= dur) { done(); return false; } });
 }
 
 // ---------- 启动 ----------
@@ -783,5 +854,5 @@ NAV.restore = page => {                    // 启动时回到 nav_page（首次 
 };
 NAV.restore(typeof SET !== 'undefined' && SET && SET.general ? SET.general.nav_page : 'music');
 addEventListener('resize', () => { if (!job && !gest) settleTrack(); });
-document.addEventListener('i18n:applied', () => setPageAttrs(NAV.page));
+document.addEventListener('i18n:applied', () => { setPageAttrs(NAV.page); hintText(); });
 }

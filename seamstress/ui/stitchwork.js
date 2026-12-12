@@ -325,7 +325,7 @@ function build() {
 </div>
 <div class="sr-only sw-live" aria-live="polite"></div>
 <div class="sw-body">
-  <div class="sw-scroll" data-noswipe>
+  <div class="sw-scroll">
     <div class="sw-banner" hidden></div>
     <div class="sw-sizer"><div class="sw-grid" role="grid"></div></div>
     <div class="sw-plain" hidden></div>
