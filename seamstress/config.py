@@ -47,7 +47,7 @@ DEFAULT_GENERAL = {
     "mac_game_processes": ["League of Legends", "LeagueClient"],
     "poll_interval": 0.5,
     # ---- 切歌规则 ----
-    "min_play_seconds": 20,       # 同级事件接连发生时，当前这首至少放这么久才换；胜负歌至少放这么久再回大厅
+    "min_play_seconds": 20,       # 同级事件接连发生时，当前这首至少放这么久才换；胜负歌放完整首（进入选人才提前切）
     "event_max_delay": 8,         # 事件被更重要的歌挡住时，最多排队这么多秒，过了就作废
     "phase_cut_max_wait": 4,      # 阶段变化时最多等这么久找小节开头，找不到也照样切
     "debug_mode": False,          # 调试模式：界面底栏显示日志和诊断（日志文件始终会写）
@@ -89,14 +89,31 @@ DEFAULT_GENERAL = {
     "debrief_auto": True,         # 设置 › 组排"赛后自动展开组队战报"（E.9b）
     # ---- 2.0.3 ----
     "nav_hint_v": 0,              # N1：看过的"从左往右滑"一次性提示布片版本（0 = 还没看过；首次启动 / 首次升级到 2.0.3 后出现一次）
+    # WS3：团战时刻里的单杀 / 双杀 / 三杀 / 四杀默认隐藏（隐藏 = 主界面不显示、也不触发配乐）；设置 › 场景 里可以打开
+    "show_solo_kill": False,
+    "show_double_kill": False,
+    "show_triple_kill": False,
+    "show_quadra_kill": False,
+    "fight_v": 0,                 # 1 = 已按 2.0.3 规则迁移过上面四个开关（老用户自己配过歌的保持显示）
+    # WS3：Discord 机器人（经中转发消息，带"六维图 / 详情"按钮）；不填或发送失败时退回 Webhook
+    "discord_mode": "webhook",    # webhook / bot
+    "discord_bot_token": "",
+    "discord_app_id": "",
+    "discord_public_key": "",
+    "discord_channel_id": "",
 }
+
+# WS3：默认隐藏的团战时刻（show_<id> 开关）
+HIDEABLE_MOMENTS = ("solo_kill", "double_kill", "triple_kill", "quadra_kill")
 
 # 2.0.2 新增的设置键（A.4 末）；预设白名单（H.1）按需从这里取
 NEW_GENERAL_KEYS_2_0_2 = ("bets_enabled", "discord_coins", "loan_confirm", "share_balance", "discord_radar",
                           "fame_announce", "onboard_v", "nav_page", "motion_level", "debrief_auto")
 
 # 2.0.3 新增的设置键（N1）
-NEW_GENERAL_KEYS_2_0_3 = ("nav_hint_v",)
+NEW_GENERAL_KEYS_2_0_3 = ("nav_hint_v", "show_solo_kill", "show_double_kill", "show_triple_kill", "show_quadra_kill",
+                          "fight_v", "discord_mode", "discord_bot_token", "discord_app_id", "discord_public_key",
+                          "discord_channel_id")
 
 # 设置页面里可以改的项目
 SETTINGS_GENERAL_KEYS = ("fade_out_ms", "fade_in_ms", "music_volume", "min_play_seconds", "event_max_delay",
@@ -133,6 +150,34 @@ MOMENT_DEFAULT_OVERRIDES = {
     "voidgrubs": {"cooldown": 60},
 
 }
+
+
+def moment_shown(general: dict, mid: str) -> bool:
+    """WS3：这个时刻有没有被隐藏（隐藏 = 主界面 / 设置场景列表不显示，也不触发配乐）。"""
+    return mid not in HIDEABLE_MOMENTS or bool(general.get("show_" + mid))
+
+
+def migrate_fight(cfg: "Config", lib) -> dict:
+    """WS3 迁移（只做一次，fight_v → 1）：单杀 / 双杀 / 三杀 / 四杀改成默认隐藏。
+    老用户的场景还是出厂默认（网易云预设单曲或没设置）→ 跟新默认一起隐藏；自己换过歌的 → 保持显示。
+    返回写进设置的键（测试用）。"""
+    g = cfg.general
+    if int(g.get("fight_v") or 0) >= 1:
+        return {}
+    presets = {}
+    if getattr(lib, "player", "netease") == "netease":
+        from .netease import PRESETS
+        presets = {k: v[1] for k, v in PRESETS.items() if v[0] == "song"}
+    new: dict = {"fight_v": 1}
+    for mid in HIDEABLE_MOMENTS:
+        sc = (getattr(lib, "scenes", None) or {}).get(mid) or {}
+        custom = bool(sc.get("type")) and not (sc.get("type") == "song" and sc.get("ref") == presets.get(mid))
+        new["show_" + mid] = bool(g.get("show_" + mid)) or custom
+    try:
+        save_settings(cfg, new)
+    except OSError:
+        g.update(new)
+    return new
 
 
 def resource_dir() -> str:

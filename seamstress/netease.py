@@ -20,9 +20,17 @@ TYPES = ("song", "playlist", "album")
 TYPE_NAMES = {"song": "歌曲", "playlist": "歌单", "album": "专辑"}
 
 # 赛事经典曲目预设（ID 已在网易云核实存在）
+PENTAKILL_ALBUMS = ("2891046", "35889032", "178441727")
+# 2.0.2 及以前的默认值：还停在这些默认值上的用户自动换成新默认（library.Library._migrate_defaults）
+OLD_PRESETS: dict[str, tuple[str, str]] = {
+    "lobby": ("playlist", "2472410487"),
+    "pentakill": ("song", "2065576853"),
+}
+
 PRESETS: dict[str, tuple[str, str, str]] = {
     # moment: (type, id, 显示名)
-    "lobby":        ("playlist", "2472410487", "S1-S16 英雄联盟全球总决赛主题曲"),
+    # 2.0.3 WS3：大厅 = Arcane S2《Spin The Wheel》（官方原声专辑 265971287 里的条目，核对记录见 gates/WS3.md）
+    "lobby":        ("song", "2684869167", "Spin The Wheel"),
     "matchmaking":  ("playlist", "18365384913", "英雄联盟 LPL 赛事场间曲"),
     "champ_select": ("playlist", "3063886556", "英雄联盟比赛 BP 背景音乐"),
     "rift":         ("playlist", "2482201185", "英雄联盟战歌（BGM精选）"),
@@ -38,7 +46,8 @@ PRESETS: dict[str, tuple[str, str, str]] = {
     "double_kill":  ("song", "1480322977", "Take Over"),
     "triple_kill":  ("song", "506196018", "Legends Never Die"),
     "quadra_kill":  ("song", "1396151812", "Phoenix"),
-    "pentakill":    ("song", "2065576853", "Mortal Reminder - Pentakill"),
+    # 2.0.3 WS3：五杀 = Pentakill 乐队的三张录音室专辑（Smite and Ignite / II: Grasp of the Undying / III: Lost Chapter）
+    "pentakill":    ("albums", ",".join(PENTAKILL_ALBUMS), "Pentakill 乐队专辑"),
     "victory":      ("song", "29401226", "Warriors"),
     "defeat":       ("song", "1885486806", "Burn It All Down"),
 }
@@ -140,6 +149,11 @@ def tracks_of(kind: str, id_: str, force: bool = False, progress=None) -> list:
                 t = names.get(i) or {}
                 out.append((str(i), t.get("name", ""), [a.get("name", "") for a in (t.get("ar") or t.get("artists") or [])],
                             int((t.get("dt") or t.get("duration") or 0) / 1000)))
+        elif kind == "albums":          # 多张专辑（逗号分隔，按顺序拼起来）：五杀默认的 Pentakill 专辑合集
+            for aid in [x for x in str(id_).split(",") if x.strip()]:
+                out.extend(tracks_of("album", aid.strip(), force=force))
+            if not out:
+                raise RuntimeError("no tracks")
         elif kind == "album":
             d = requests.get(f"https://music.163.com/api/album/{id_}", headers=_H, timeout=6).json()
             for t in (d.get("album") or {}).get("songs") or d.get("songs") or []:
@@ -235,7 +249,15 @@ def now_playing_in(kind: str, id_: str, last_song: str | None = None) -> str | N
     return None
 
 
+def single(kind: str, id_: str) -> tuple[str, str]:
+    """网易云客户端一次只能放一个歌单 / 专辑：多专辑合集（albums）交给客户端时只放第一张。"""
+    if kind == "albums":
+        return "album", (str(id_).split(",") or [""])[0].strip()
+    return kind, str(id_)
+
+
 def orpheus_url(kind: str, id_: str) -> str:
+    kind, id_ = single(kind, id_)
     payload = json.dumps({"type": kind, "id": str(id_), "cmd": "play"}, separators=(",", ":"))
     return "orpheus://" + base64.b64encode(payload.encode()).decode()
 
@@ -293,6 +315,7 @@ _PLAY_LOCK = _threading.Lock()
 
 def play(kind: str, id_: str) -> None:
     global launched_by_us
+    kind, id_ = single(kind, id_)
     running = is_running()
     # Windows 上网易云关掉窗口后常常还留在托盘里（进程还在）：这时它的窗口是 Seamstress 叫出来的，也算我们打开的
     shown = running and (sys.platform != "win32" or _netease_window_visible())

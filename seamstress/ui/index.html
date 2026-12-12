@@ -2026,10 +2026,19 @@ function renderSettings() {
     row(t('fade_in'), num('fade_in_ms', t('ms_unit')), t('fade_in_d'));
     row(t('music_fade'), sw('music_fade'), t('music_fade_d'));
   } else if (curSec === 'scenes') {
+    // WS3：单杀 / 双杀 / 三杀 / 四杀默认隐藏（隐藏 = 主界面不显示、也不触发配乐）
+    const hid = SET.hideable || [];
+    if (hid.length) {
+      card();
+      hid.forEach(id => row(t('show_moment', {x: sceneName(id)}), swCtl(() => g['show_' + id], v => { g['show_' + id] = v; renderSettings(); }),
+                            id === hid[0] ? t('show_moment_d') : ''));
+      box = null;
+    }
     for (const grp of SET.groups) {
       sec.append(el('div', 'ghd', t('grp_' + grp.group)));
       const list = el('div', 'scgrid'); sec.append(list);
       for (const id of grp.ids) {
+        if (hid.includes(id) && !g['show_' + id]) continue;
         const m = draft.moments[id]; const c = el('div', 'sc' + (m.enabled ? '' : ' off'));
         c.style.setProperty('--c', COLOR[id] || '#9DB8FF');
         const top = el('div', 'top'); top.append(el('i'), el('b', null, sceneName(id)));

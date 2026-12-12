@@ -171,9 +171,11 @@ def test_victory_immediate_and_held():
     d.on_moment(Moment("victory")); d.tick()
     assert eng.played[-1] == "victory" and eng.modes[-1] == "now"
     d.on_phase("EndOfGame"); clk.t += 10; d.on_phase("Lobby"); d.tick()
-    assert eng.played[-1] == "victory"      # 胜利歌至少放 20 秒
-    clk.t += 15; d.tick()
-    assert eng.played[-1] == "lobby"
+    assert eng.played[-1] == "victory"      # 回到大厅：胜利歌不切
+    clk.t += 600; d.on_phase("Matchmaking"); d.tick()
+    assert eng.played[-1] == "victory"      # 开始匹配：仍然放完整首（WS3 规则 6），不管放了多久
+    eng.current_id = None; d.tick()         # 放完了：接回当前阶段
+    assert eng.played[-1] == "matchmaking"
 
 
 def test_director_team_filter():

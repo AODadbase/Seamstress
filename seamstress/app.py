@@ -411,6 +411,10 @@ class App:
         self.engine = AudioEngine(self.cfg, on_finished=lambda mid: self.director.on_finished(mid))
         self.libs: dict[str, library_mod.Library] = {}   # 每个播放器一个独立的歌曲库
         self.engine.library = self.lib
+        try:
+            config_mod.migrate_fight(self.cfg, self.lib)
+        except Exception:
+            log.warning("团战时刻显示开关迁移失败", exc_info=True)
         self.installer = updater.Installer()
         self.update_info: dict = {}
         self.sync_lock = threading.Lock()
@@ -590,6 +594,7 @@ class App:
                                   "cooldown": m.cooldown, "phase": m.phase}
                             for mid, m in self.cfg.moments.items()},
                 "groups": [{"group": gname, "ids": ids} for gname, ids in GROUPS],
+                "hideable": list(config_mod.HIDEABLE_MOMENTS),
                 "players": [{"id": k, "pick": sources.caps(k)["specific"]} for k in players.PLAYERS],
                 "platform": sys.platform, "version": APP_VERSION, "config_path": self.cfg.path,
                 "caps": {pid: sources.caps(pid) for pid in players.PLAYERS}}
@@ -727,7 +732,9 @@ class App:
             self.party.choose(str(a.get("id") or ""))
             return True
         if name == "moments":
-            return [{"group": g, "items": [self._moment_json(mom[i]) for i in ids]} for g, ids in GROUPS]
+            gen = self.cfg.general
+            return [{"group": g, "items": [self._moment_json(mom[i]) for i in ids if config_mod.moment_shown(gen, i)]}
+                    for g, ids in GROUPS]
         if name == "test":
             self.director.test(a["id"])
             return True

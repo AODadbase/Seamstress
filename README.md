@@ -92,7 +92,7 @@ Open the League client as usual. When the **Client** light at the top turns gree
 Moments have a rank. Bigger moments cut in fast; smaller ones don't thrash:
 
 - **Phase changes switch right away.** Lobby, queue, champ select, entering the Rift: Seamstress waits at most 4 seconds for a bar start, then switches anyway.
-- **Victory / defeat switch instantly**, and their song plays at least 20 seconds before the lobby music comes back.
+- **Victory / defeat switch instantly**, and their song plays to the end. Returning to the lobby or queueing does not cut it; only champ select does.
 - **A more important event always cuts in.** Rank, from low to high: dragon / voidgrubs / first blood → Still here → Baron / Elder → team wipes → pentakill → victory / defeat. A team wipe or pentakill waits at most 1.5 seconds for a bar start; other events at most 3 seconds.
 - **Events of the same rank don't thrash.** If a dragon song is playing and the voidgrubs fall, the current song plays at least 20 seconds first.
 - **Less important events wait their turn**, for at most 8 seconds; after that they are skipped.
