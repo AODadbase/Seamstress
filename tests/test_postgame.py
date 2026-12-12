@@ -505,7 +505,7 @@ def test_p7_coin_section_net_after_fee_and_fee_line():
     titles = [e.get("title") for e in pl["embeds"]]
     assert titles.index("💰 SS币押注") == len(titles) - 2 and titles[-1] == "敌方阵容"
     en = postgame.discord_payload(rep, "en")
-    assert "-# 4 🪙 fee burned" in _desc(en) and "🔥 Top damage · me ✓ +76" in _desc(en)
+    assert "-# 4 🪙 in fees" in _desc(en) and "🔥 Top damage · me ✓ +76" in _desc(en)
     # discord_coins 关：没有币段落
     assert "SS币押注" not in json.dumps(postgame.discord_payload(rep, "zh", coins=False), ensure_ascii=False)
     # 没有人下注：没有币段落
@@ -551,7 +551,7 @@ def test_p7_fame_names_callout_and_duel_embed():
     dl = de["description"].split("\n")
     assert dl[0] == "**⚔️ 名人堂单挑「峡谷新兵」**"
     assert dl[1] == "jinx 胜 · 六维名次和 18 vs 27 · +95 🪙（手续费 −5）"
-    assert dl[2] == "-# 今日「峡谷新兵」归 jinx；garen 可换称号或押 200 🪙 重赛"
+    assert dl[2] == "-# 今日「峡谷新兵」归 jinx；garen 可更换称号或押 200 🪙 重赛"
     titles = [e.get("title") for e in es]
     assert es.index(de) == titles.index("💰 SS币押注") - 1                   # 单挑在币段落前
     assert "-# 手续费回收 8 🪙" in _desc(pl)                                 # 压注 3 + 单挑 5
