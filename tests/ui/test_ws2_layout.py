@@ -69,7 +69,7 @@ AUDIT = r"""() => {
   return bad;
 }"""
 # 顶栏芯片的档：每个看得见的芯片要么带字（字宽 > 1）要么只留灯
-CHIPS = """() => [...document.querySelectorAll('header .chip')].filter(c => c.getBoundingClientRect().width > 0).map(c => {
+CHIPS = """() => [...document.querySelectorAll('header .chip, header #hdr-sw')].filter(c => c.getBoundingClientRect().width > 0).map(c => {
   const s = c.querySelector('span:not(.dot)'), w = s ? s.getBoundingClientRect().width : 0;
   return {id: c.id, dot: w <= 1, aria: c.getAttribute('aria-label'), tip: c.dataset.tip, title: c.title}; })"""
 
@@ -176,13 +176,26 @@ def test_status_chips_collapse_together(env, lang):
         chips = P.js(CHIPS)
         tier = P.js("() => document.querySelector('header').dataset.chips")
         tiers.add(tier)
-        assert len(chips) >= 4, chips
+        assert len(chips) >= 5 and any(c["id"] == "hdr-sw" for c in chips), chips          # R203 M3：针织成就入口和状态芯片同一组
         assert len({c["dot"] for c in chips}) == 1, (w, tier, chips)                       # 不许一大一小混排
         assert all(c["dot"] for c in chips) == (tier == "dot"), (w, tier, chips)
         for c in chips:                                                                     # 全文始终在 aria-label / data-tip / title
-            assert c["aria"] and c["tip"] == c["aria"] and c["title"].startswith(c["aria"]), c
+            assert c["aria"] and c["tip"] == c["aria"] and (c["id"] == "hdr-sw" or c["title"].startswith(c["aria"])), c
         assert P.js("() => document.querySelector('header').scrollWidth <= document.querySelector('header').clientWidth + 1"), w
     assert {"full", "dot"} <= tiers, tiers
+    P.close()
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+@pytest.mark.parametrize("w,h", [(960, 680), (960, 640), (1040, 680), (1100, 680)])
+def test_header_group_same_tier_idle(env, lang, w, h):
+    """R203 M3：空闲状态（没有 STRESS 的长文字）、app 最小窗口 960 宽：针织成就入口不能单独收成图标、旁边三个芯片却是全文。"""
+    b, port, hof = env
+    P = E.Page(b, port, hof, w=w, h=h, lang=lang)                              # 审查时的复现：sw_env 的默认桩（币胶囊等都在）
+    P.p.wait_for_timeout(400)
+    chips = P.js(CHIPS)
+    assert any(c["id"] == "hdr-sw" for c in chips) and len({c["dot"] for c in chips}) == 1, (w, chips)
+    assert P.js("() => document.querySelector('header').scrollWidth <= document.querySelector('header').clientWidth + 1")
     P.close()
 
 
