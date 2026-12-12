@@ -305,11 +305,11 @@ def test_new_202_switches_are_in_settings(env):
     P = page(env)
     open_sec(P, "party")
     txt = P.js("() => document.querySelector('#setbody').innerText")
-    for k in ("组排时开启压注", "借款前先问我", "向队友公开我的 SS币余额", "赛后自动展开组队战报"):
+    for k in ("组排时开启押注", "借款前先问我", "向队友公开我的 SS币余额", "赛后自动展开组队战报"):
         assert k in txt
     open_sec(P, "report")
     txt = P.js("() => document.querySelector('#setbody').innerText")
-    for k in ("战报附六维雷达图", "战报写 SS币段落", "战报写名人堂称号"):
+    for k in ("战报附六维雷达图", "战报包含 SS币结算", "战报包含名人堂称号"):
         assert k in txt
     P.close()
 
@@ -343,7 +343,7 @@ def test_lights_only_chips_show_full_text_on_hover_and_focus(env, lang):
     P.js("() => { const i = document.createElement('i'); i.style.cssText = 'flex:none;width:140px'; document.querySelector('header .brand').after(i); }")
     P.p.wait_for_timeout(200)
     assert P.js("() => document.querySelector('header').dataset.chips") == "dot"      # WS2：芯片整组只留灯
-    want = {"zh": {"c-lcu": "客户端 · 开", "c-game": "对局 · 开", "c-party": "组队 · Leader · 4", "c-dc": "战报 · Friday squad"},
+    want = {"zh": {"c-lcu": "客户端 · 开", "c-game": "对局 · 开", "c-party": "组排 · Leader · 4", "c-dc": "战报 · Friday squad"},
             "en": {"c-lcu": "Client · On", "c-game": "Match · On", "c-party": "Party · Leader · 4", "c-dc": "Report · Friday squad"}}[lang]
     tip = P.js("() => t('dc_chip_tip')")
     info = P.js("""ids => Object.fromEntries(ids.map(id => { const c = document.getElementById(id), s = c.querySelector('span:not(.dot)');

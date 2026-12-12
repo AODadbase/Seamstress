@@ -390,7 +390,7 @@ for (const k in I18N_113) Object.assign(I18N[k], I18N_113[k]);
 const I18N_114 = {
   zh: {sec_party: '组排同步', party_sync: '组排时和队友播放同一首歌', party_relay: '中转地址',
     party_relay_ph: 'https://seamstress-relay.你的名字.workers.dev',
-    party_hint: '同一个队伍里都开着 Seamstress、并且填了同一个中转地址的人会自动连在一起。中转需要先部署一次（免费）：运行 relay 文件夹里的 deploy_windows.bat 或 deploy_mac.command，把它最后显示的地址填在这里，再发给队友。只有用网易云音乐的人能跟着放。',
+    party_hint: '同一组排中运行 Seamstress 且填写同一中转地址的玩家会自动连接。中转需先部署一次（免费）：运行 relay 文件夹中的 deploy_windows.bat 或 deploy_mac.command，将最后显示的地址填在此处并发给队友。仅使用网易云音乐的玩家可同步播放。',
     party_status: '状态：{x}', party_chip: '组排', party_off: '未开启', party_solo: '组排中只有你在使用 Seamstress', party_leader: '你是领队',
     party_follow: '跟随 {n}', party_choose: '选择统一设置', party_unsupported: '需要网易云才能跟随', party_err: '连不上中转',
     party_title: '组排同步', party_desc_choose: '队友的设置（场景 / 歌单 / 播放器）不一样。选一个人，大家都按他的设置放歌：',
@@ -432,13 +432,13 @@ const I18N_114 = {
 for (const k in I18N_114) Object.assign(I18N[k], I18N_114[k]);
 const I18N_115 = {
   zh: {secsub_general: '界面语言', secsub_player: '用哪个播放器放音乐', secsub_rules: '什么时候换歌、等多久', secsub_sound: '音量和游戏声音',
-    secsub_scenes: '各场景的开关、触发条件和游戏音量', secsub_party: '和队友一起听同一首歌', secsub_update: '版本和自动更新', secsub_adv: '路径、调试和配置文件',
+    secsub_scenes: '各场景的开关、触发条件和游戏音量', secsub_party: '与队友同步播放', secsub_update: '版本和自动更新', secsub_adv: '路径、调试和配置文件',
     lang_d: '界面上所有文字使用的语言。', music_vol: '本地音乐音量', music_vol_d: '导入的本地 BGM 和音效的音量。',
     mute_game: '关闭游戏自带音乐', mute_game_d: '运行期间关掉英雄联盟自己的背景音乐，技能和语音音效保留，退出时恢复。',
     fade_out_d: '音乐切进来时，游戏声音压低用的时间。', fade_in_d: '音乐结束后，游戏声音恢复用的时间。',
     music_fade: '换歌时淡入淡出', music_fade_d: '默认关闭：直接切歌，音量保持稳定。',
     auto_update_d: '启动时在 GitHub 检查新版本。', league_path_d: '仅在无法自动找到客户端时填写：lockfile 所在的文件夹。',
-    debug_mode: '调试模式', debug_mode_d: '在底栏显示日志和诊断（日志文件始终会写）。', party_sync_d: '同一个队伍里都开着 Seamstress 时一起放同一首歌。',
+    debug_mode: '调试模式', debug_mode_d: '在底栏显示日志和诊断信息（日志文件始终写入）。', party_sync_d: '组排中的队友都运行 Seamstress 时，同步播放同一首歌。',
     config_file: '原始配置文件',
     import_title: '导入本地文件', import_bgm: '导入为 BGM', import_bgm_d: '和网易云的歌一样参与选歌和切换，可以放进歌单。',
     import_sfx: '导入为音效', import_sfx_d: '触发时立刻播放，正在放的 BGM 先压低，放完恢复。',
@@ -1308,7 +1308,7 @@ const I18N_U5 = {
        err_in_debt: "You can't borrow while you owe coins. Repay first, or stake within your balance.", err_loan_limit: 'Over your loan limit ({room} left).', err_nothing_owed: 'Nothing owed.',
        board_relay_ok: 'Connected', board_relay_old: 'Old relay: update it to see teammates’ balances.', board_relay_offline: 'Offline · showing data from {time}', board_relay_none: 'Set up a relay to see your teammates’ balances here.',
        loan_debt_label: 'Debt', loan_repay_btn: 'Repay', loan_borrow_q: "You're {need} short. Borrow {need} and place the bet? If you win, the fee is 1 coin; if you lose, it accrues 10% a day (up to +50%).",
-       bet_place_btn: 'Place', bet_win_if_right: 'Win {x} if right (fee −{fee})', bet_fee_note: 'Winners pay a 5% fee on net winnings (min 1).', bet_lose_max: 'If wrong, you lose at most {x}',
+       bet_place_btn: 'Place', bet_win_if_right: 'Win {x} if right (fee\u00a0−{fee})', bet_fee_note: 'Winners pay a 5% fee on net winnings (min 1).', bet_lose_max: 'If wrong, you lose at most {x}',
        pt_squad_sub: 'Teammates running Seamstress are highlighted: bet together and see each other’s games.', pt_you: 'You', pt_online: 'Online', pt_offline: 'Offline', pt_no_app: 'No Seamstress',
        pt_need_update: 'Needs update', pt_empty_slot: 'Open slot · waiting', pt_no_lobby: 'Not in a lobby yet. Your teammates show up here once you are.', pt_lv: 'Lv.{n}', pt_games_n: '{n} games together',
        pt_aff: 'Rapport {n}', pt_aff_tip: 'Rapport: games together + synergy', pt_state_error: 'Load failed',

@@ -300,7 +300,7 @@ def coins(balance=1240, earned=(10, 0, 6, 16, 12), ln=None, log=None):
             "log": log if log is not None else [
                 # 显示行（E.6 Amendment 7 / gate P2 第 2 条）：一个 round 一行，amount = 净输赢（毛赢 80），fee 另给
                 {"t": T0, "kind": "bet_settle", "amount": 80, "fee": 4, "round": LAST_ROUND, "bal": 1240,
-                 "zh": "压注结算", "en": "Bets settled"},
+                 "zh": "押注结算", "en": "Bets settled"},
                 {"t": T0 - 3600, "kind": "launch", "amount": 10, "bal": 1160, "zh": "每日启动", "en": "Daily launch"},
                 {"t": T0 - 7200, "kind": "unlock", "amount": 12, "bal": 1150, "zh": "解锁 3 个成就", "en": "3 achievements unlocked"}]}
 

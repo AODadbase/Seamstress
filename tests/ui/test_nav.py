@@ -915,7 +915,7 @@ def test_hint_shows_once_with_demo_then_never_again(app):
     assert _hint(a) is None
     a.adv(200)
     h = _hint(a)
-    assert h and h["tx"] == "从左往右滑，剪开到组排" and h["ok"] == "知道了" and h["left"] >= 24 and h["right"] <= 960, h
+    assert h and h["tx"] == "从左往右滑动，切换到组排" and h["ok"] == "知道了" and h["left"] >= 24 and h["right"] <= 960, h
     assert {"general": {"nav_hint_v": 1}} in a.saved and a.S["general"]["nav_hint_v"] == 1
     # 示意（WS1，和真正的手势一致）：剪刀在把手右侧起手点待命 → 粉笔线往右画出 → 沿线两短剪剪出切缝；--d-hint 内播完，什么都不留；
     # 切缝永远不超过刃交点到过的最远处（N2）；剪刀包围盒离视口左边 ≥ 12px
@@ -953,14 +953,14 @@ def test_hint_waits_for_wizard_and_hides_on_switch(app):
     assert _hint(a) is None and a.S["general"]["nav_hint_v"] == 0     # 向导 / 模态开着：不出，也不算看过
     a.js("() => document.querySelectorAll('.modal.on').forEach(m => m.classList.remove('on'))")
     h = _hint(a)
-    assert h and h["tx"] == "从左往右滑，剪开到配乐", h
+    assert h and h["tx"] == "从左往右滑动，切换到配乐", h
     a.adv(1600)
     a.drag(.45 * 960)                                               # 第一次切屏：布片收起
     a.adv(CUT_END + 16)
     assert _hint(a) is None and a.state()["page"] == "music"
 
 
-@pytest.mark.parametrize("lang,txt", [("en", "Swipe left to right to cut over to Party"), ("es", None), ("ja", None), ("ko", None)])
+@pytest.mark.parametrize("lang,txt", [("en", "Swipe left to right to switch to Party"), ("es", None), ("ja", None), ("ko", None)])
 def test_hint_lite_is_opacity_only_and_translated(app, lang, txt):
     a = app(general={"nav_hint_v": 0}, motion="lite", lang=lang)
     a.adv(HINT_AT + 100)

@@ -91,7 +91,7 @@ def test_grid_aria_and_row_window(page, hof):
     assert g["rows"] <= -(-g["vh"] // 144) + 3                                # 可视行 + 下方 2 行（顶部在 0）
     assert sorted(g["idx"]) == list(range(1, g["rows"] + 1))
     assert g["live"] == f"找到 {total:,} 个"
-    assert re.search(r"第 1 枚 / 共 [\d,]+ 枚", g["label"])
+    assert re.search(r"第 1 个，共 [\d,]+ 个", g["label"])
 
 
 def test_keyboard_grid_focus_survives_scroll(page):
@@ -413,10 +413,10 @@ def test_empty_and_error_states(page):
     pg = page(hof=fresh)
     open_sw(pg)
     pg.p.wait_for_timeout(300)
-    assert "还没有缝上的成就" in pg.text()
+    assert "暂无已解锁的成就" in pg.text()
     pg.js("() => document.querySelector('.sw-tabs [data-kind=champion]').click()")
     pg.p.wait_for_timeout(300)
-    assert "连上客户端后生成英雄成就" in pg.text()
+    assert "连接客户端后显示英雄成就" in pg.text()
     pg2 = page(stub={"ach_list": fx("ach_list.error")})
     open_sw(pg2, wait=False)
     pg2.p.wait_for_selector(".sw-msg.on .sw-btn")

@@ -85,7 +85,7 @@ def test_rows_show_win_if_right_and_fee_copy(env):
     v = fx("party_view.open")["data"]
     for m in v["bets"]["markets"]:
         rows = P.js(f"() => [...document.querySelectorAll('.pt-mkt[data-m={m['id']}] .pt-st .ifr')].map(e => e.textContent)")
-        assert rows == [f"压对 +{s['win_if_right']}" for s in m["stakes"]], m["id"]
+        assert rows == [f"押中 +{s['win_if_right']}" for s in m["stakes"]], m["id"]
     mine = P.js("() => document.querySelector('.pt-mkt[data-m=dmg] .pt-mine').textContent")
     assert "+76" in mine and "手续费 −4" in mine and "从 Sona酱 赢 30" in mine
     assert "5% 手续费（最少 1）" in P.js("() => document.querySelector('.pt-rules').textContent")
@@ -118,7 +118,7 @@ def test_insufficient_opens_loan_confirm(env):
     P.p.fill("#pt-in-both", "60")
     P.p.click(".pt-mkt[data-m=both] .pt-form button")
     P.p.wait_for_selector(".pt-dlg.on")
-    assert "借 40 押上" in P.js("() => document.querySelector('.pt-dlg').innerText")
+    assert "借入 40 并押注" in P.js("() => document.querySelector('.pt-dlg').innerText")
     assert P.js("() => document.activeElement.textContent") == "取消"          # 默认焦点在"取消"
     P.p.keyboard.press("Escape")
     assert not P.js("() => !!document.querySelector('.pt-dlg')")
@@ -137,7 +137,7 @@ def test_in_debt_error_copy(env):
     P.p.fill("#pt-in-dmg", "100")
     P.p.click(".pt-mkt[data-m=dmg] .pt-form button")
     P.p.wait_for_function("() => document.querySelector('[data-m=dmg] .pt-merr').textContent")
-    assert "有欠款时不能再借" in P.js("() => document.querySelector('[data-m=dmg] .pt-merr').textContent")
+    assert "有欠款时无法借款" in P.js("() => document.querySelector('[data-m=dmg] .pt-merr').textContent")
     P.close()
 
 
@@ -172,12 +172,12 @@ def test_knot_marks_party_tab_until_visited(env):
         return {inHandle: k.parentElement === h, label: h.getAttribute('aria-label'), title: h.title, tab: !!document.querySelector('#tab-party, #navsw'),
                 cx: kr.left + kr.width / 2, cy: kr.top + kr.height / 2, stx: st.left + st.width / 2, eyeTop: eye.top, left: kr.left}; }""")
     assert k["inHandle"] and not k["tab"], k
-    assert k["label"].endswith("组排有新动静") and k["title"] == k["label"] and "Ctrl+2" in k["label"], k
+    assert k["label"].endswith("组排有新动态") and k["title"] == k["label"] and "Ctrl+2" in k["label"], k
     assert abs(k["cx"] - k["stx"]) <= 1.5 and k["cy"] < k["eyeTop"] and k["left"] >= 0, k   # 打在平针上、针眼上方、不出界
     P.js("() => NAV.go('party', 'key')")
     P.p.wait_for_timeout(500)
     assert P.js("() => document.querySelector('.pt-knot').hidden")
-    assert not P.js("() => document.querySelector('#scr-music .seam-handle').getAttribute('aria-label')").endswith("组排有新动静")
+    assert not P.js("() => document.querySelector('#scr-music .seam-handle').getAttribute('aria-label')").endswith("组排有新动态")
     P.js("() => NAV.go('music', 'key')")
     P.p.wait_for_timeout(500)
     assert P.js("() => document.querySelector('.pt-knot').hidden")           # 看过了就不是"新"
@@ -442,7 +442,7 @@ def test_stake_input_takes_whole_numbers_only(env):
     assert not [a for n, a in P.calls if n in ("bet_preview", "bet_place")]
     P.p.fill("#pt-in-dmg", "0")
     P.p.click(".pt-mkt[data-m=dmg] .pt-form button")
-    assert "至少压" in P.js("() => document.querySelector('[data-m=dmg] .pt-merr').textContent")
+    assert "最少押" in P.js("() => document.querySelector('[data-m=dmg] .pt-merr').textContent")
     assert not [a for n, a in P.calls if n == "bet_place"]
     P.p.fill("#pt-in-dmg", "５０")
     P.p.wait_for_function("() => !document.querySelector('.pt-mkt[data-m=dmg] .pt-prev').hidden")
