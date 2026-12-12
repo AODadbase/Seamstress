@@ -16,8 +16,8 @@ from . import fame_catalog as FC
 PRICE, DUEL_BASE, REMATCH_CAP = FC.PRICE, FC.DUEL_BASE, FC.REMATCH_CAP
 STATES = ("active", "contested", "lost", "challenging", "none")
 TIER_IX = {A.SIL: 0, A.GLD: 1, A.PRM: 2}
-HIDDEN_ZH, HIDDEN_EN = "一个隐藏成就（触发后揭晓）", "A hidden achievement (revealed once triggered)"
-COUNT_NAMES = {"personal": ("个人成就", "personal achievements"), "team": ("组队成就", "party achievements"),
+HIDDEN_ZH, HIDDEN_EN = "一个隐藏成就（解锁后显示）", "A hidden achievement (shown once unlocked)"
+COUNT_NAMES = {"personal": ("个人成就", "personal achievements"), "team": ("组排成就", "party achievements"),
                "champion": ("英雄成就", "champion achievements"), "hidden": ("隐藏成就", "hidden achievements"),
                "prism": ("棱彩成就", "Prismatic achievements"), "all": ("成就", "achievements")}
 TIER_NAMES = {A.SIL: ("白银", "Silver"), A.GLD: ("黄金", "Gold"), A.PRM: ("棱彩", "Prismatic")}
@@ -82,7 +82,7 @@ def _ach_row(e: dict, ctx: AchCtx, **head) -> dict:
 
 def req_row(cond: str, ctx: AchCtx, owned=()) -> dict:
     """一条条件 → A.4 #12 `req` 的一行（`kind` = family | ach | hidden | count | own | secret，都带 got / have / need）。
-    没触发的隐藏成就只给"一个隐藏成就（触发后揭晓）"，不给 id、名字和提示（E.10 / B.0.9）。"""
+    没触发的隐藏成就只给"一个隐藏成就（解锁后显示）"，不给 id、名字和提示（E.10 / B.0.9）。"""
     q = FC.parse(cond)
     k = q["kind"]
     if k == "family":

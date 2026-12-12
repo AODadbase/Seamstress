@@ -231,13 +231,13 @@ T("elder_slayer", 8, "obj", "远古龙之焰", "Elder Flame", "亲手击杀远�
 # =====================================================================================================
 T("quadra_finisher", 7, "kill", "四杀收官", "Quadra Finisher", "四杀，且赢下比赛", "Quadra kill and the win",
   lambda p, x: p.quadras >= 1 and p.pentas == 0 and p.win, lambda p, x: cl(0.7 + 0.15 * p.quadras))
-T("quadra_unrewarded", 7, "kill", "四杀难回天", "Quadra, Not Enough", "四杀，但输掉比赛", "Quadra kill in a lost game",
+T("quadra_unrewarded", 7, "kill", "败局四杀", "Quadra in Defeat", "四杀，但输掉比赛", "Quadra kill in a lost game",
   lambda p, x: p.quadras >= 1 and p.pentas == 0 and not p.win, lambda p, x: cl(0.7 + 0.15 * p.quadras))
 T("team_firepower", 7, "dmg", "全队火力", "The Team's Firepower", "对英雄伤害占全队 40% 以上", "40%+ of the team's champion damage",
   lambda p, x: len(x.team(p)) >= 3 and x.share(p, DMG) >= 0.40, lambda p, x: cl(x.share(p, DMG) / 0.55))
 T("top_dmg_won", 7, "dmg", "全场火力第一", "Top Damage, Won", "对英雄伤害全场第一，且赢下比赛", "Most champion damage in the game, and the win",
   lambda p, x: p.win and x.grank(p, DMG) == 1 and p.damage > 0, lambda p, x: x.share(p, DMG))
-T("top_dmg_lost", 7, "dmg", "火力不止", "Damage Without Reward", "对英雄伤害全场第一，但输掉比赛", "Most champion damage in the game, but lost",
+T("top_dmg_lost", 7, "dmg", "孤军火力", "Lone Firepower", "对英雄伤害全场第一，但输掉比赛", "Most champion damage in the game, but lost",
   lambda p, x: not p.win and x.grank(p, DMG) == 1 and p.damage > 0, lambda p, x: x.share(p, DMG))
 T("the_wall", 7, "tank", "不倒之墙", "The Wall", "承伤全队第一且死亡不超过 3 次", "Most damage absorbed on the team with 3 deaths or fewer",
   lambda p, x: len(x.team(p)) >= 3 and x.trank(p, TAKEN) == 1 and p.deaths <= 3, lambda p, x: x.share(p, TAKEN))
@@ -295,7 +295,7 @@ T("economy_core", 6, "farm", "经济核心", "Economy Core", "经济占全队 28
   lambda p, x: len(x.team(p)) >= 3 and x.share(p, GOLD) >= 0.28, lambda p, x: cl(x.share(p, GOLD) / 0.35))
 T("gold_baron", 6, "farm", "经济领跑", "Gold Leader", "经济全场第一，且赢下比赛", "Most gold in the game, and the win",
   lambda p, x: p.win and x.grank(p, GOLD) == 1, lambda p, x: x.rel(p, GOLD))
-T("unconverted_lead", 6, "farm", "领先未转化", "Unconverted Lead", "经济全场第一，但输掉比赛", "Most gold in the game in a loss",
+T("unconverted_lead", 6, "farm", "经济未兑现", "Unspent Advantage", "经济全场第一，但输掉比赛", "Most gold in the game in a loss",
   lambda p, x: not p.win and x.grank(p, GOLD) == 1, lambda p, x: x.rel(p, GOLD))
 T("counter_jungler", 6, "farm", "反野专家", "Counter-Jungler", "在对面野区打了 20 个以上野怪", "20+ monsters taken from the enemy jungle",
   lambda p, x: JG_ENEMY(p) >= 20, lambda p, x: cl(JG_ENEMY(p) / 50))
@@ -328,7 +328,7 @@ T("mid_core", 6, "dmg", "中路核心", "Mid Lane Core", "中单位，对英雄�
   lambda p, x: p.pos == "MIDDLE" and x.trank(p, DMG) == 1, lambda p, x: x.share(p, DMG))
 T("bot_cannon", 6, "dmg", "下路主炮", "Bot Lane Cannon", "下路 ADC 位，对英雄伤害全队第一", "Bot laner with the team's top damage",
   lambda p, x: p.pos == "BOTTOM" and x.trank(p, DMG) == 1, lambda p, x: x.share(p, DMG))
-T("one_crit", 6, "dmg", "一击定音", "One Crit Wonder", "单次暴击 1,500 以上", "A single critical strike of 1,500+",
+T("one_crit", 6, "dmg", "一击定音", "Decisive Strike", "单次暴击 1,500 以上", "A single critical strike of 1,500+",
   lambda p, x: CRIT(p) >= 1500, lambda p, x: cl(CRIT(p) / 2500))
 T("lane_dominance", 6, "lane", "对线压制", "Lane Dominance", "补刀比对位多 40 以上（召唤师峡谷）", "40+ CS ahead of the lane opponent (Rift)",
   lambda p, x: x.rift and (o := x.opp(p)) is not None and p.pos != "UTILITY" and p.cs - o.cs >= 40, lambda p, x: cl((p.cs - x.opp(p).cs) / 100))
@@ -391,7 +391,7 @@ T("level_edge", 5, "farm", "等级领先", "Level Advantage", "等级全场最�
   lambda p, x: has(p, "LEVEL", "CHAMP_LEVEL", "champLevel") and 0 < LVL(p) < 18 and x.grank(p, LVL) == 1, lambda p, x: 0.55)
 T("jungle_harvester", 5, "farm", "野区收割者", "Jungle Harvester", "打野怪 150 以上", "150+ jungle monsters",
   lambda p, x: JG(p) >= 150, lambda p, x: cl(JG(p) / 250))
-T("lean_impact", 5, "team", "穷而不弱", "Low-Econ Impact", "经济全队最少，参团率 60% 以上", "Least gold on the team with 60%+ kill participation",
+T("lean_impact", 5, "team", "以少博多", "Lean and Lethal", "经济全队最少，参团率 60% 以上", "Least gold on the team with 60%+ kill participation",
   lambda p, x: len(x.team(p)) >= 3 and x.tlast(p, GOLD) and x.kp(p) >= 0.6, lambda p, x: x.kp(p))
 T("engage_support", 5, "cc", "开团辅助", "Engage Support", "辅助位，控制时长全队第一", "Support with the team's most crowd control",
   lambda p, x: p.pos == "UTILITY" and x.trank(p, CC) == 1 and p.cc > 0, lambda p, x: x.share(p, CC))
@@ -411,7 +411,7 @@ T("first_brick", 5, "obj", "首塔", "First Brick", "推掉本局第一座防御
   lambda p, x: tl(p, "first_tower"), lambda p, x: 0.55)
 T("inhib_breaker", 5, "obj", "破门者", "Inhibitor Breaker", "亲手推掉两座以上水晶", "Destroyed 2+ inhibitors",
   lambda p, x: INHIBS(p) >= 2, lambda p, x: cl(INHIBS(p) / 3))
-T("tempo_player", 5, "team", "节奏参与者", "Tempo Player", "参团率 70% 以上（未达“无处不在”）", "70%+ kill participation (short of Everywhere at Once)",
+T("tempo_player", 5, "team", "节奏担当", "Tempo Setter", "参团率 70% 以上（未达“无处不在”）", "70%+ kill participation (short of Everywhere at Once)",
   lambda p, x: x.tkills(p) >= 10 and x.kp(p) >= 0.70 and not (x.tkills(p) >= 15 and x.kp(p) >= 0.85), lambda p, x: x.kp(p))
 T("solo_top", 5, "lane", "上路单杀", "Top Lane Solo Kill", "上单位，拿到无助攻击杀", "Top laner with a kill and no assists",
   lambda p, x: x.events and p.pos == "TOP" and 1 <= tl(p, "solo_kills") < 3, lambda p, x: 0.55)
@@ -420,7 +420,7 @@ T("solo_mid", 5, "lane", "中路单杀", "Mid Lane Solo Kill", "中单位，拿�
 T("lane_won_game_lost", 5, "lane", "赢线输局", "Won Lane, Lost Game", "补刀和伤害都超过对位，但输掉比赛", "Out-farmed and out-damaged the lane opponent in a loss",
   lambda p, x: not p.win and (o := x.opp(p)) is not None and p.pos != "UTILITY" and p.cs > o.cs + 15 and p.damage > o.damage,
   lambda p, x: 0.5)
-T("ability_engine", 5, "mode", "技能永动机", "Ability Engine", "无限火力里技能释放全场第一", "Most abilities cast in an URF game",
+T("ability_engine", 5, "mode", "技能连发", "Spell Barrage", "无限火力里技能释放全场第一", "Most abilities cast in an URF game",
   lambda p, x: x.urf and x.grank(p, SPELLS) == 1, lambda p, x: x.rel(p, SPELLS))
 T("arena_survivor", 5, "mode", "角斗场幸存者", "Arena Survivor", "斗魂竞技场里死亡全场最少", "Fewest deaths in an Arena game",
   lambda p, x: x.arena and all(p.deaths <= q.deaths for q in x.all), lambda p, x: 0.55)
@@ -547,13 +547,13 @@ T("victory_anchor", 3, "team", "胜局基石", "Victory Anchor", "赢下比赛�
   lambda p, x: p.win and len(x.team(p)) >= 3 and all(p.deaths <= q.deaths for q in x.team(p)), lambda p, x: 0.4)
 T("fighting_blind", 2, "vision", "盲区作战", "Fighting Blind", "20 分钟以上的峡谷对局里分均视野得分低于 0.4", "Under 0.4 vision score per minute in a 20+ minute Rift game",
   lambda p, x: x.rift and x.mins >= 20 and p.vision / x.mins < 0.4, lambda p, x: 0.3)
-T("high_risk", 2, "life", "高风险打法", "High-Risk Playstyle", "死亡全场最多（至少 10 次）", "Most deaths in the game (10+)",
+T("high_risk", 2, "life", "刀尖起舞", "Living Dangerously", "死亡全场最多（至少 10 次）", "Most deaths in the game (10+)",
   lambda p, x: p.deaths >= 10 and x.grank(p, DEATHS) == 1, lambda p, x: cl(p.deaths / 15))
-T("all_in", 2, "life", "每波都上", "All-In Every Fight", "死亡 8 次以上，参团率 60% 以上", "8+ deaths with 60%+ kill participation",
+T("all_in", 2, "life", "逢战必上", "Always All-In", "死亡 8 次以上，参团率 60% 以上", "8+ deaths with 60%+ kill participation",
   lambda p, x: p.deaths >= 8 and x.kp(p) >= 0.6, lambda p, x: x.kp(p))
 T("first_to_fall", 2, "life", "首个倒下", "First to Fall", "本局第一个阵亡", "First death of the game",
   lambda p, x: tl(p, "fb_victim"), lambda p, x: 0.3)
-T("turret_pressure", 2, "life", "塔下冒险", "Tower Dive Casualty", "被防御塔击杀两次以上", "Killed by turrets twice or more",
+T("turret_pressure", 2, "life", "越塔失手", "Overextended Dive", "被防御塔击杀两次以上", "Killed by turrets twice or more",
   lambda p, x: tl(p, "by_turret") >= 2, lambda p, x: 0.3)
 T("quiet_game", 2, "team", "低调出场", "Low Profile", "击杀 + 助攻全队最少", "Fewest takedowns on the team",
   lambda p, x: len(x.team(p)) >= 3 and all(p.kills + p.assists <= q.kills + q.assists for q in x.team(p)), lambda p, x: 0.2)
@@ -562,12 +562,12 @@ T("quiet_game", 2, "team", "低调出场", "Low Profile", "击杀 + 助攻全队
 # 1：强项兜底（6 维 × 胜负 × 评分高低）——按这个人自己最强的一维贴合
 # =====================================================================================================
 _BASE = {
-    "kda":    (("战斗高效", "Combat Efficient"), ("交战稳定", "Steady Skirmisher"), ("逆境战斗", "Fought Uphill"), ("交战尝试", "Kept Engaging")),
-    "dmg":    (("火力输出", "Firepower"), ("持续输出", "Sustained Damage"), ("败局火力", "Damage in Defeat"), ("火力不足", "Underpowered Damage")),
+    "kda":    (("战斗高效", "Combat Efficient"), ("交战稳定", "Steady Skirmisher"), ("逆境战斗", "Fought Uphill"), ("顶住交火", "Stayed in the Fight")),
+    "dmg":    (("火力输出", "Firepower"), ("持续输出", "Sustained Damage"), ("败局火力", "Damage in Defeat"), ("持续施压", "Kept the Pressure On")),
     "tank":   (("坚实前排", "Solid Frontline"), ("吸收伤害", "Damage Sponge"), ("顶住压力", "Absorbed the Pressure"), ("前排消耗", "Frontline Attrition")),
     "farm":   (("资源转化", "Resource Converter"), ("稳定经济", "Stable Economy"), ("经济支撑", "Economic Backbone"), ("发育受限", "Starved of Resources")),
-    "cc":     (("控场能手", "Zone Controller"), ("控制补位", "Utility Fill"), ("控制支撑", "Control Under Fire"), ("控制尝试", "Control Attempts")),
-    "vision": (("视野掌控", "Vision Control"), ("视野布控", "Ward Coverage"), ("视野坚守", "Vision Holdout"), ("视野补位", "Vision Fill")),
+    "cc":     (("控场能手", "Zone Controller"), ("控制补位", "Utility Fill"), ("控制支撑", "Control Under Fire"), ("控制牵制", "Disruptor")),
+    "vision": (("视野掌控", "Vision Control"), ("视野布控", "Ward Coverage"), ("视野坚守", "Vision Holdout"), ("视野布防", "Ward Line")),
 }
 for _k, variants in _BASE.items():
     for _i, (_zh, _en) in enumerate(variants):
@@ -584,9 +584,9 @@ for _k, variants in _BASE.items():
 for _i, (_zh, _en) in enumerate((
         ("峡谷行者", "Rift Walker"), ("战线一员", "On the Line"), ("团队拼图", "Team Piece"), ("全程在线", "Present Throughout"),
         ("稳步推进", "Steady Advance"), ("沉着应战", "Composed"), ("战术执行", "Executing the Plan"), ("协同作战", "In Formation"),
-        ("坚持到底", "Played It Out"), ("战场见证", "Witness to the Fight"), ("默默付出", "Quiet Work"), ("临场应变", "Adaptive"),
-        ("全局视角", "Big Picture"), ("后手准备", "Ready in Reserve"), ("阵地守望", "Holding Position"), ("队伍底盘", "Team Foundation"),
-        ("局势观察", "Reading the Game"), ("节奏跟随", "On Tempo"), ("稳扎稳打", "Measured Approach"), ("战斗序列", "In the Rotation"))):
+        ("坚持到底", "Played It Out"), ("全程参战", "In the Fray"), ("默默付出", "Quiet Work"), ("临场应变", "Adaptive"),
+        ("全局视角", "Big Picture"), ("伺机而动", "Waiting for the Opening"), ("阵地守望", "Holding Position"), ("队伍底盘", "Team Foundation"),
+        ("局势观察", "Reading the Game"), ("节奏跟随", "On Tempo"), ("稳扎稳打", "Measured Approach"), ("各司其职", "Role Player"))):
     T(f"any_{_i:02d}", 0, "base", _zh, _en, "通用兜底：其他称号都已发出", "Fallback when every fitting title is taken",
       lambda p, x: True, (lambda i: lambda p, x: 0.5 - i / 100)(_i))
 

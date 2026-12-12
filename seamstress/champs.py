@@ -38,7 +38,7 @@ SIG_DEFAULT = {"slot": "R", "need": 300, "zh": "{champ}·终极之道", "en": "{
 # B.14.4 覆盖表：alias → 招牌技能（技能格 门槛，可加闪现次数第二条件）+ 名字；secret = 彩蛋改写（不写用主标签默认）。
 # secret 的 rule 是给 P4b 判定函数用的短名，这里只放数据。
 OVERRIDES: dict[str, dict] = {
-    "Gwen": {"slot": "Q", "need": 5000, "zh": "剪剪剪", "en": "Snip Snip!",
+    "Gwen": {"slot": "Q", "need": 5000, "zh": "千针万剪", "en": "A Thousand Snips",
              "secret": {"rule": "penta"}},      # 只改条件（五杀，E.10"小裁缝"的条件）；名字沿用主标签默认
     "Kaisa": {"slot": "W", "need": 1000, "zh": "虚空索敌", "en": "Void Seeker"},
     "Yone": {"slot": "Q", "need": 5000, "flash": 300, "zh": "踏前斩·闪", "en": "Q-Flash Devotee"},
@@ -52,7 +52,7 @@ OVERRIDES: dict[str, dict] = {
                "secret": {"zh": "盲眼", "en": "Truly Blind", "rule": "blind_20min_vision5_win"}},
     "Ahri": {"slot": "R", "need": 1500, "zh": "灵魄突袭", "en": "Spirit Rush"},
     "Jinx": {"slot": "W", "need": 2000, "zh": "震荡电磁波", "en": "Zap!",
-             "secret": {"zh": "超级兴奋", "en": "Get Excited", "rule": "multi_3"}},
+             "secret": {"zh": "火力狂欢", "en": "Chaos Spree", "rule": "multi_3"}},
     "Caitlyn": {"slot": "W", "need": 2000, "zh": "约德尔诱捕器", "en": "Yordle Snap Trap"},
     "Teemo": {"slot": "R", "need": 3000, "zh": "种蘑菇", "en": "Noxious Trap",
               "secret": {"zh": "蘑菇农场", "en": "Mushroom Farm", "rule": "r_40"}},
@@ -79,7 +79,7 @@ OVERRIDES: dict[str, dict] = {
     "Jhin": {"slot": "R", "need": 500, "zh": "完美谢幕", "en": "Curtain Call",
              "secret": {"zh": "第四幕", "en": "The Fourth Act", "rule": "kda_444"}},
     "Draven": {"slot": "Q", "need": 5000, "zh": "旋转飞斧", "en": "Spinning Axe",
-               "secret": {"zh": "德莱文联盟", "en": "League of Draven", "rule": "gold_20k"}},
+               "secret": {"zh": "万众瞩目", "en": "Center Stage", "rule": "gold_20k"}},
     "MasterYi": {"slot": "Q", "need": 3000, "zh": "阿尔法突袭", "en": "Alpha Strike"},
     "Sona": {"slot": "R", "need": 500, "zh": "狂舞终乐章", "en": "Crescendo",
              "secret": {"zh": "峡谷 DJ", "en": "Rift DJ", "rule": "music_90pct"}},

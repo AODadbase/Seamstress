@@ -301,7 +301,7 @@ def coins(balance=1240, earned=(10, 0, 6, 16, 12), ln=None, log=None):
                 # 显示行（E.6 Amendment 7 / gate P2 第 2 条）：一个 round 一行，amount = 净输赢（毛赢 80），fee 另给
                 {"t": T0, "kind": "bet_settle", "amount": 80, "fee": 4, "round": LAST_ROUND, "bal": 1240,
                  "zh": "压注结算", "en": "Bets settled"},
-                {"t": T0 - 3600, "kind": "launch", "amount": 10, "bal": 1160, "zh": "今日开张", "en": "Daily launch"},
+                {"t": T0 - 3600, "kind": "launch", "amount": 10, "bal": 1160, "zh": "每日启动", "en": "Daily launch"},
                 {"t": T0 - 7200, "kind": "unlock", "amount": 12, "bal": 1150, "zh": "解锁 3 个成就", "en": "3 achievements unlocked"}]}
 
 
@@ -745,7 +745,7 @@ def generic_21(cid, champ_zh, champ_en):
 
 
 def ach_champ(open_=True, secret=False):
-    special = [ach_entry("cs_gwen_snip@887", "cs_gwen_snip", "champion", "a_champ", "gold", 1, 1, "咔嚓咔嚓", "Snip Snip",
+    special = [ach_entry("cs_gwen_snip@887", "cs_gwen_snip", "champion", "a_champ", "gold", 1, 1, "千针万剪", "A Thousand Snips",
                          "一局 Q 释放 200 次", "Cast Q 200 times in one game", 212, 200, True, t=T0, cid=887, special=True),
                ach_entry("cs_gwen_mist@887", "cs_gwen_mist", "champion", "a_champ", "prism", 1, 1, "神圣雾气", "Hallowed Mist",
                          "一局 W 释放 60 次", "Cast W 60 times in one game", 41, 60, False, cid=887, special=True)] \
@@ -917,7 +917,7 @@ def build() -> dict[str, dict]:
     # 5 coins
     put("coins", "normal", ok(coins()))
     put("coins", "new_user", ok(coins(balance=1200, earned=(10, 0, 0, 0, 0),
-                                      log=[{"t": T0, "kind": "start", "amount": 1200, "bal": 1200, "zh": "开张礼", "en": "Welcome gift"}])))
+                                      log=[{"t": T0, "kind": "start", "amount": 1200, "bal": 1200, "zh": "初始赠礼", "en": "Welcome gift"}])))
     put("coins", "all_done", ok(coins(earned=(10, 5, 10, 40, 48))))
     put("coins", "none_done", ok(coins(earned=(0, 0, 0, 0, 0))))
     put("coins", "debt", ok(coins(balance=0, ln=loan(debt=132, principal=120, interest=12, cap=60, nxt=T0 + 3600 * 5))))

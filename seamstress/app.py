@@ -1005,7 +1005,7 @@ class App:
                     winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, "orpheus").Close()
                     lines.append("网易云 orpheus:// 链接：已注册")
                 except Exception:
-                    lines.append("网易云 orpheus:// 链接：没有注册（网易云音乐客户端可能没装）")
+                    lines.append("网易云 orpheus:// 链接：未注册（可能未安装网易云音乐客户端）")
             for l in lines:
                 log.info("[诊断] %s", l)
             return lines
@@ -1457,4 +1457,4 @@ def main():
         text = traceback.format_exc()
         path = _crash_report(text)
         last = text.strip().splitlines()[-1] if text.strip() else "未知错误"
-        _error_dialog(f"{last}\n\n详细信息已保存到：\n{path}\n\n请把这个文件发给 Claude。")
+        _error_dialog(f"{last}\n\n详细信息已保存到：\n{path}\n\n请将此文件发送给开发者。")

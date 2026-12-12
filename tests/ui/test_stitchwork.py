@@ -159,7 +159,7 @@ def test_hidden_achievements_never_leak(page, hof):
     pg.p.wait_for_function("() => SW.state.q !== ''")
     pg.p.wait_for_timeout(300)
     assert pg.js("() => SW.state.total") == 0
-    assert "隐藏成就只有触发后才能搜到" in pg.text()
+    assert "隐藏成就解锁后才能搜索到" in pg.text()
     assert untriggered["zh"] not in pg.js("() => document.querySelector('.sw-grid').innerText")
     pg.p.fill(".sw-q input", "")
     pg.p.wait_for_timeout(300)

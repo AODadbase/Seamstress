@@ -33,14 +33,14 @@ INVITE_PERMS = 1024 + 2048 + 16384 + 32768
 
 BTEXT = {
     "zh": {"radar": "六维图", "detail": "详情", "expand": "展开全部", "collapse": "收起", "radar_title": "六维图",
-           "expired": "这条战报的数据已过期。", "no_image": "这局没有生成六维图。", "title": "播报称号", "why": "条件",
+           "expired": "这条战报的数据已过期。", "no_image": "本局未生成六维图。", "title": "播报称号", "why": "条件",
            "six": "六维", "score": "评分", "rank": "名次", "mvp": "本场 MVP", "best": "全场第一", "sub": "子指标",
-           "hint": "评分 0–100：每项子指标按本局全场最好归一后加权。", "more": "点「展开全部」看每一维的子指标。"},
-    "en": {"radar": "Six stats", "detail": "Details", "expand": "Show all", "collapse": "Collapse", "radar_title": "Six stats",
+           "hint": "评分 0–100：每项子指标按本局全场最好归一后加权。", "more": "点击「展开全部」查看各项子指标。"},
+    "en": {"radar": "Six stats", "detail": "Details", "expand": "Show all", "collapse": "Show less", "radar_title": "Six stats",
            "expired": "This report has expired.", "no_image": "No radar image for this game.", "title": "Title", "why": "Earned for",
            "six": "Ratings", "score": "rating", "rank": "rank", "mvp": "MVP", "best": "Best in game", "sub": "Breakdown",
            "hint": "Ratings 0–100: each sub-metric is scaled to the best in this game, then weighted.",
-           "more": "Tap “Show all” for every stat's breakdown."},
+           "more": "Select “Show all” for each stat's breakdown."},
 }
 
 
@@ -193,7 +193,7 @@ def detail(p, rep: P.Report, lang: str) -> tuple[str, str]:
             full.append(f"-# 　{sixdim.label(mid, lang)} `{sixdim.fmt(mid, raw)}` · {int(round(n * 100))}")
     full += ["", f"-# {bt['hint']}"]
     if nv and P.dead_estimated(p):
-        full.append("-# " + ("存活时间按死亡次数估算（客户端没给）。" if lang == "zh" else "Time alive is estimated from deaths (not reported by the client)."))
+        full.append("-# " + ("存活时间按死亡次数估算（客户端未提供）。" if lang == "zh" else "Time alive is estimated from deaths (not reported by the client)."))
     return short[:3900], "\n".join(full)[:3900]
 
 

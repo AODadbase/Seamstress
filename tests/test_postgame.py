@@ -493,24 +493,24 @@ def test_p7_coin_section_net_after_fee_and_fee_line():
         {"id": "tank", "winners": [], "refund": True, "void": False, "pairs": [],
          "lines": [{"pid": me, "name": "x", "stake": 20, "delta": 0, "fee": 0}]}]}
     pl = postgame.discord_payload(rep, "zh")
-    ce = next(e for e in pl["embeds"] if e.get("title") == "💰 SS币压注")
+    ce = next(e for e in pl["embeds"] if e.get("title") == "💰 SS币押注")
     assert ce["color"] == 0xE8C77A
     lines = ce["description"].split("\n")
     assert lines[0] == "🔥 输出最高 · me ✓ +76"                       # 赢家 = 扣完手续费的到手数
     assert lines[1] == "-# sona −50 · malph −30"
-    assert lines[2] == "🛡️ 承伤最高 · 无人压中，全部退还"
-    assert lines[3] == "👑 双冠 · 无人下注"
+    assert lines[2] == "🛡️ 承伤最高 · 无人押中，全部退还"
+    assert lines[3] == "👑 双冠 · 无人押注"
     assert lines[-1] == "-# 手续费回收 4 🪙"
     # 位置：高光之后、对面之前
     titles = [e.get("title") for e in pl["embeds"]]
-    assert titles.index("💰 SS币压注") == len(titles) - 2 and titles[-1] == "对面阵容"
+    assert titles.index("💰 SS币押注") == len(titles) - 2 and titles[-1] == "敌方阵容"
     en = postgame.discord_payload(rep, "en")
     assert "-# 4 🪙 fee burned" in _desc(en) and "🔥 Top damage · me ✓ +76" in _desc(en)
     # discord_coins 关：没有币段落
-    assert "SS币压注" not in json.dumps(postgame.discord_payload(rep, "zh", coins=False), ensure_ascii=False)
+    assert "SS币押注" not in json.dumps(postgame.discord_payload(rep, "zh", coins=False), ensure_ascii=False)
     # 没有人下注：没有币段落
     rep.bets = None
-    assert "SS币压注" not in json.dumps(postgame.discord_payload(rep, "zh"), ensure_ascii=False)
+    assert "SS币押注" not in json.dumps(postgame.discord_payload(rep, "zh"), ensure_ascii=False)
 
 
 def test_p7_coin_void_texts_and_zero_fee():
@@ -522,7 +522,7 @@ def test_p7_coin_void_texts_and_zero_fee():
     for p in rep.players:
         p.taken = p.mitigated = 0
     d = _desc(postgame.discord_payload(rep, "zh"))
-    assert "🛡️ 承伤最高 · 第一为 0，作废退还" in d and "手续费回收" not in d      # 手续费 0 不写
+    assert "🛡️ 承伤最高 · 最高值为 0，作废并退还" in d and "手续费回收" not in d      # 手续费 0 不写
     rep2 = _p7_rep()
     rep2.early_surrender = True
     rep2.bets = {"round": "1", "digest": "d", "markets": [
@@ -553,7 +553,7 @@ def test_p7_fame_names_callout_and_duel_embed():
     assert dl[1] == "jinx 胜 · 六维名次和 18 vs 27 · +95 🪙（手续费 −5）"
     assert dl[2] == "-# 今日「峡谷新兵」归 jinx；garen 可换称号或押 200 🪙 重赛"
     titles = [e.get("title") for e in es]
-    assert es.index(de) == titles.index("💰 SS币压注") - 1                   # 单挑在币段落前
+    assert es.index(de) == titles.index("💰 SS币押注") - 1                   # 单挑在币段落前
     assert "-# 手续费回收 8 🪙" in _desc(pl)                                 # 压注 3 + 单挑 5
     en = postgame.discord_payload(rep, "en")
     assert 'me "Executioner"' in _desc(en) and '⚔️ Hall of Fame duel "Rift Recruit"' in _desc(en)

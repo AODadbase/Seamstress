@@ -3,7 +3,7 @@
 只放数据和解析：购买 / 装备 / 冲突判定 / 单挑在 `fame.py`，钱在 `coins.py`。
 
 解锁条件 DSL（多个条件 = 全部满足；`req()` 展开成 A.4 #12 `fame_view.catalog[].req` 的人话行）：
-- `a:<id>`                       解锁了某个成就（隐藏成就在触发前只显示"一个隐藏成就（触发后揭晓）"）；
+- `a:<id>`                       解锁了某个成就（隐藏成就在触发前只显示"一个隐藏成就（解锁后显示）"）；
 - `f:<family>:<silver|gold|prism>` 该族里**第一个**（门槛最低的）达到该档的成就；
 - `n:<personal|team|champion|hidden|prism|all>:<k>` 已解锁的该类成就数 ≥ k；
 - `own:<gold|prism>:<k>`         已拥有该档名人堂称号 ≥ k；

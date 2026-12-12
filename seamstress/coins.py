@@ -4,11 +4,11 @@
   运行中跨过 07:00 补发当天启动币）。
 - 余额是整数、永不为负；欠款单独记在 `loan`。无账本、无签名（用户确认不需要防作弊）。
 - 内部流水 `log` 最多 200 条；会改余额的条目满足 `bal == 上一条 bal + amount`；`loan_interest` / `loan_debt`
-  只改欠款，`bal` 不变（`DEBT_ONLY_KINDS`）；压注 / 借款条目带 `round`。界面用的是 `display_rows()` 生成的
+  只改欠款，`bal` 不变（`DEBT_ONLY_KINDS`）；押注 / 借款条目带 `round`。界面用的是 `display_rows()` 生成的
   显示行（净输赢，E.6 Amendment 7 / gate P2 第 2 条），`coin_events` 同一口径。
 - 业务错误抛 `CoinError(code, **extra)`，`app.envelope` 与 `ApiError` 一样包成 `{ok:false,error,extra}`。
 
-压注结算算法（bets.py）、名人堂目录与单挑（fame.py，P5）、接口接线（app.py，P4d）不在本文件；
+押注结算算法（bets.py）、名人堂目录与单挑（fame.py，P5）、接口接线（app.py，P4d）不在本文件；
 本文件给它们提供：`take_stake` / `settle_round`（escrow + 借款）、`bet_fee`、`buy_title`、`meta_view`。
 """
 from __future__ import annotations
@@ -41,7 +41,7 @@ RAGS_LOW, RAGS_HIGH = 10, 2000    # B.12.4 hx_rags_riches
 DAILY = {"launch": (LAUNCH, LAUNCH), "tarot": (TAROT, TAROT), "music": (MUSIC, MUSIC_CAP),
          "party_game": (PARTY_GAME, PARTY_GAME_CAP)}          # id -> (每次数额, 每日上限)
 TIERS = ("silver", "gold", "prism")
-UNLOCK = {"personal": {"silver": 2, "gold": 6, "prism": 30},  # 含首次隐藏称号、首次组队称号、英雄收集静态 23 个
+UNLOCK = {"personal": {"silver": 2, "gold": 6, "prism": 30},  # 含首次隐藏称号、首次组排称号、英雄收集静态 23 个
           "team": {"silver": 1, "gold": 4, "prism": 20},
           "champion": {"silver": 0, "gold": 2, "prism": 12},
           "hidden": {"silver": 5, "gold": 15, "prism": 60},   # B.0.10 手写隐藏，不论种类
@@ -206,7 +206,7 @@ def display_rows(log: list) -> list:
     - 同 round 的 `loan_take` / `loan_void` / 还本金的 `loan_repay` 不显示；`loan_clean` 只显示手续费 −1；
       `loan_debt` 照常显示为欠款行（不改余额）。
     - 单挑（P5）同理：一行 `duel_settle`（毛利或输掉的注，`fee` = `duel_fee`）/ `duel_refund`（amount 0）；
-      没结算的 `duel_stake` 带 `pending: true`。同一 round 里压注与单挑各自一行，round 最后一行的 `bal` 是收尾后的余额。"""
+      没结算的 `duel_stake` 带 `pending: true`。同一 round 里押注与单挑各自一行，round 最后一行的 `bal` 是收尾后的余额。"""
     last_of, close_of, last_r = {}, {}, {}
     for i, e in enumerate(log):
         r = e.get("round")
@@ -351,10 +351,10 @@ class Coins:
     def _peak(self) -> None:
         """peak_earned = max(peak_earned, 余额 − 当前欠款 − gift)，下限 0（Amendment 7 / gate P4d）。
         在每次落盘时取：同一操作里的借款与下注都已算完，借来的币没有被算成"赚到"。round 级收尾（P5）把一局拆成
-        压注 / 单挑两次落盘，中间那次本局借款（pending）已回到余额却还不是欠款，所以也一并减掉。"""
+        押注 / 单挑两次落盘，中间那次本局借款（pending）已回到余额却还不是欠款，所以也一并减掉。"""
         d = self.data
         p = d["loan"].get("pending") or {}
-        lent = int(p.get("amount", 0) or 0)       # 还没收尾的本局借款（压注已结算、单挑未结算时它在余额里）
+        lent = int(p.get("amount", 0) or 0)       # 还没收尾的本局借款（押注已结算、单挑未结算时它在余额里）
         d["peak_earned"] = max(0, int(d.get("peak_earned", 0) or 0),
                                d["balance"] - self._debt() - lent - int(d.get("gift", 0) or 0))
 
@@ -376,7 +376,7 @@ class Coins:
     # ---- 流水与余额 ----
     def _log(self, kind: str, amount: int, zh: str, en: str, t: float | None = None, *, rnd: str = "",
              extra: dict | None = None, event: bool = True) -> None:
-        """内部流水（E.6 Amendment 7 / gate P2 第 1 条）：amount = 余额变化；压注 / 借款相关条目带 `round`。
+        """内部流水（E.6 Amendment 7 / gate P2 第 1 条）：amount = 余额变化；押注 / 借款相关条目带 `round`。
         event=False：不发 coin_events（同局借款、注销、还本金、结算的内部条目，结算另发一条合并事件）。"""
         d = self.data
         e = {"t": int(self.clock() if t is None else t), "kind": kind, "amount": int(amount),
@@ -512,8 +512,8 @@ class Coins:
         if add <= 0:
             return 0
         t[rule] += add
-        zh, en = {"launch": ("今日开张", "Daily launch"), "tarot": ("塔罗发牌", "Tarot reading"),
-                  "music": ("听歌时长", "Listening time"), "party_game": ("开黑一局", "Party game")}[rule]
+        zh, en = {"launch": ("每日启动", "Daily launch"), "tarot": ("塔罗发牌", "Tarot reading"),
+                  "music": ("听歌时长", "Listening time"), "party_game": ("组排一局", "Party game")}[rule]
         if rule == "launch":
             self._streak("launch")
         return self._income(add, rule, zh, en)
@@ -599,7 +599,7 @@ class Coins:
         source="meta"（Amendment 7 / gate P4d）：非对局解锁，文案"解锁 N 个成就 +X"，不写"本局"。
 
         items：[{"id", "kind": personal|team|champion|friend, "rarity", "handwritten": bool}]；
-        首次隐藏称号 / 首次组队称号按 personal 传入。迁移时补解锁的不走这里（见 welcome）。"""
+        首次隐藏称号 / 首次组排称号按 personal 传入。迁移时补解锁的不走这里（见 welcome）。"""
         items = list(items or [])
         total = sum(unlock_reward(it.get("kind", ""), it.get("rarity", ""), handwritten=bool(it.get("handwritten")),
                                   ach_id=it.get("id", "")) for it in items)
@@ -626,13 +626,13 @@ class Coins:
             if self.data.get("legacy_done"):
                 return 0
             if legacy_backfill is None:
-                amount, kind, zh, en = START, "start", "开张礼", "Welcome gift"
+                amount, kind, zh, en = START, "start", "初始赠礼", "Welcome gift"
             else:
                 back = sum(unlock_reward(it.get("kind", ""), it.get("rarity", ""),
                                          handwritten=bool(it.get("handwritten")), ach_id=it.get("id", ""))
                            for it in legacy_backfill)
                 amount, kind = legacy_amount(back), "legacy"
-                zh, en = "老裁缝礼包", "Veteran tailor gift"
+                zh, en = "老玩家礼包", "Returning player gift"
             self.data["legacy_done"] = True
             self.data["welcome"] = kind
             self.data["gift"] = amount
@@ -665,7 +665,7 @@ class Coins:
             return 0
         return max(0, self.limit()[0] - self._pending_for(rnd))
 
-    # ---- 押注 escrow（压注 / 重赛共用的扣款路径）----
+    # ---- 押注 escrow（押注 / 重赛共用的扣款路径）----
     def _debit(self, rnd: str, amount: int, borrow: bool, kind: str, zh: str, en: str) -> int:
         """从余额扣 amount；不够时按 E.6b 借差额。返回本次借了多少。"""
         d = self.data
@@ -718,7 +718,7 @@ class Coins:
                 raise CoinError("bad_amount")
             if total > MAX_STAKE:
                 raise CoinError("max_stake")
-            borrowed = self._debit(rnd, add, borrow, "bet", f"压注 −{add}", f"Bet −{add}")
+            borrowed = self._debit(rnd, add, borrow, "bet", f"押注 −{add}", f"Bet −{add}")
             esc["round"], esc[market], esc["t"] = rnd, total, int(self.clock())
             self._save()
             return {"balance": self.data["balance"], "borrowed": borrowed,
@@ -726,10 +726,10 @@ class Coins:
 
     def settle_round(self, rnd: str, deltas: dict | None, fees: dict | None = None, *, void: bool = False,
                      finish: bool = True) -> dict:
-        """结算本机压注 escrow（bets.settle 的输出 → 余额）：deltas = {market: delta（已扣手续费）}，
+        """结算本机押注 escrow（bets.settle 的输出 → 余额）：deltas = {market: delta（已扣手续费）}，
         fees = {market: fee}；void=True 或 deltas=None → 整局退还。escrow 里有、deltas 里没有的盘口按退还。
 
-        借款按 round 收尾（P5，A.2b Amendment 7 / gate P2）：本局的压注和单挑（含重赛）都结算完以后才做一次
+        借款按 round 收尾（P5，A.2b Amendment 7 / gate P2）：本局的押注和单挑（含重赛）都结算完以后才做一次
         loan_settle，back / net 取两者之和。finish=True（默认，没有单挑的局）= 结算完立刻收尾；
         有单挑时传 finish=False，再由 settle_duel(…, finish=True) 或 finish_round() 收尾。"""
         with self.lock:
@@ -775,13 +775,13 @@ class Coins:
         gross = net + fee_sum                      # 从输家那里赢到的毛利 / 输掉的本金（显示行的 amount）
         if void:                                   # 整局退还（各盘都无人押中 / 都退）= 作废
             fee_sum = gross = 0
-            self._move(back, "bet_refund", f"压注退还 {back}", f"Bets refunded {back}", rnd=rnd,
+            self._move(back, "bet_refund", f"押注退还 {back}", f"Bets refunded {back}", rnd=rnd,
                        extra={"refund": back}, event=False)
         else:                                      # 结算行总是写（全输时 amount 0），显示行由它合成
-            self._move(back + fee_sum, "bet_settle", "压注结算", "Bets settled", rnd=rnd,
+            self._move(back + fee_sum, "bet_settle", "押注结算", "Bets settled", rnd=rnd,
                        extra={"gross": gross, "fee": fee_sum}, event=False)
             if fee_sum:
-                self._move(-fee_sum, "bet_fee", f"压注手续费 −{fee_sum}", f"Bet fee −{fee_sum}", rnd=rnd, event=False)
+                self._move(-fee_sum, "bet_fee", f"押注手续费 −{fee_sum}", f"Bet fee −{fee_sum}", rnd=rnd, event=False)
         if void:                                   # 每个 round 一条合并事件（A.4 #1 Amendment 7）
             self._event("bet_refund", 0)
         else:
@@ -794,7 +794,7 @@ class Coins:
 
     # ---- round 级借款收尾（P5）----
     def _acc(self, rnd: str, back: int, net: int, void: bool) -> None:
-        """本 round 的一部分（压注 / 单挑）结算完：有借款时累加 back / net，等 _finish 一次收尾；
+        """本 round 的一部分（押注 / 单挑）结算完：有借款时累加 back / net，等 _finish 一次收尾；
         没有借款时，净赢照常按 50% 自动还旧欠款（有欠款就不可能有本局借款，ONE_LOAN）。"""
         if self._pending_for(rnd):
             a = self.data.get("round_acc")
@@ -808,7 +808,7 @@ class Coins:
             self._auto_repay(net)
 
     def finish_round(self, rnd: str) -> dict | None:
-        """round 级收尾（压注与单挑都结算完以后调用；没有借款时什么都不做）。返回 loan_settle 的结果或 None。"""
+        """round 级收尾（押注与单挑都结算完以后调用；没有借款时什么都不做）。返回 loan_settle 的结果或 None。"""
         with self.lock:
             self._begin()
             res = self._finish(str(rnd or ""))
@@ -825,7 +825,7 @@ class Coins:
         back, net, void = int(a["back"]), int(a["net"]), bool(a["void"])
         res = loan_settle(L, back, net, void=void)
         ln = d["loan"]
-        if not void and net >= 5 * L:              # B.12.3 loan_comeback：借款那一局（压注 + 单挑）净赢 ≥ 5 × 借款额
+        if not void and net >= 5 * L:              # B.12.3 loan_comeback：借款那一局（押注 + 单挑）净赢 ≥ 5 × 借款额
             ln["stats"]["comeback"] = ln["stats"].get("comeback", 0) + 1
         pay = res["repay"] + res["fee"]
         if res["kind"] == "loan_void":
@@ -855,7 +855,7 @@ class Coins:
         return res
 
     def _void_round(self, rnd: str) -> None:
-        """兜底：换 round 时旧 round 还有没结算的注（压注 / 单挑）→ 整笔退还并收尾（借款注销）。"""
+        """兜底：换 round 时旧 round 还有没结算的注（押注 / 单挑）→ 整笔退还并收尾（借款注销）。"""
         if self.data["escrow"].get("round") == rnd:
             self._settle(rnd, None, None, void=True)
         fe = self.data["fame"].get("escrow")
@@ -874,7 +874,7 @@ class Coins:
             return e
 
     def cancel_round(self, rnd: str) -> dict:
-        """E.7 取消（锁定前阶段离开窗口 / 中转快照换了 round）：退还该 round 的压注 + 单挑注，借款 pending 注销。
+        """E.7 取消（锁定前阶段离开窗口 / 中转快照换了 round）：退还该 round 的押注 + 单挑注，借款 pending 注销。
         这是正常取消路径（中转那边由调用方发 amount:0），不经过 take_stake 的换 round 兜底 `_void_round`。
         返回 {"round","bets":{market: 本金},"duel": {"title","amount"} | None}（调用方据此发 amount:0）。"""
         rnd = str(rnd or "")
@@ -911,7 +911,7 @@ class Coins:
             if amount <= 0:
                 return 0
             esc[market] -= amount
-            self._move(amount, "bet_unsynced", f"压注未送达，已退回 {amount}", f"Bet not delivered, {amount} returned",
+            self._move(amount, "bet_unsynced", f"押注未送达，已退回 {amount}", f"Bet not delivered, {amount} returned",
                        rnd=rnd)
             p = self.data["loan"].get("pending")
             if p and p.get("round") == rnd and p.get("amount", 0) > 0:
@@ -1000,14 +1000,14 @@ class Coins:
                 self._save()
 
     def fees_today(self) -> int:
-        """今天（07:00 界）付掉的压注 + 单挑手续费（币榜卡底"今日手续费"，E.7b）。"""
+        """今天（07:00 界）付掉的押注 + 单挑手续费（币榜卡底"今日手续费"，E.7b）。"""
         with self.lock:
             self._begin()
             t0 = boundary_t(self.data["day"])
             return sum(-int(e.get("amount", 0)) for e in self.data["log"]
                        if e.get("kind") in ("bet_fee", "duel_fee") and float(e.get("t", 0)) >= t0)
 
-    # ---- 单挑（E.11；P5：与压注同一条扣款 / 借款路径，escrow 在 fame.escrow）----
+    # ---- 单挑（E.11；P5：与押注同一条扣款 / 借款路径，escrow 在 fame.escrow）----
     def duel_stake(self, rnd: str, title: str, amount: int, *, borrow: bool = False, rematch: bool = False) -> dict:
         """把单挑注扣进 fame.escrow（本 round 的总注 = amount，只能加不能减）。强制单挑的自动注由调用方按
         min(基础注, 余额) 算好、borrow=False；重赛注 = rematch_cost，可以借（E.6b，同 take_stake）。
@@ -1041,7 +1041,7 @@ class Coins:
 
     def settle_duel(self, rnd: str, delta: int = 0, fee: int = 0, *, void: bool = False, finish: bool = True) -> dict:
         """单挑结算（fame.duel_settle 里我这一行的 delta / fee → 余额）。void = 作废 / 我弃权：整笔退还。
-        finish=True：之后做 round 级借款收尾（压注已先以 finish=False 结算过）。"""
+        finish=True：之后做 round 级借款收尾（押注已先以 finish=False 结算过）。"""
         with self.lock:
             self._begin()
             out = self._settle_duel(str(rnd or ""), delta, fee, void=void)
@@ -1152,7 +1152,7 @@ class Coins:
             return self._debt()
 
     def today_net(self) -> dict:
-        """今日压注 + 单挑净额（E.7b 的 bal 消息带出）。"""
+        """今日押注 + 单挑净额（E.7b 的 bal 消息带出）。"""
         with self.lock:
             self._begin()
             return dict(self.data["today_net"])

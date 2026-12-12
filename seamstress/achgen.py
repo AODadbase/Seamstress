@@ -8,7 +8,7 @@
 
 每个条目是 dict：id family kind cat rarity hidden zh en dzh den counter need cid scope tier tiers glyph src（+ also）。
 - family 是显式字段（B.0.5：任何代码都不从 id 字符串推族 / 图标）；glyph = 图标查找键（默认 = family；
-  B.13.1 / B.13.2 用对应组队称号的字形；B.14 由 UI 叠英雄头像补丁）。
+  B.13.1 / B.13.2 用对应组排称号的字形；B.14 由 UI 叠英雄头像补丁）。
 - scope = "champ" 表示 counter 是 players[me].champ_c[cid] 里的 15 个按英雄计数之一（champs.CHAMP_COUNTERS）。
 
 import 时做跨命名空间 id 唯一性断言（B.0.5 v4 / review-1 B5）：成就 ∪ TITLES ∪ HIDDEN ∪ PARTY ∪ RESERVED，
@@ -56,13 +56,13 @@ def _b12() -> list:
     for t in T.TITLES:
         fam = T.title_family(t[0])
         cat, _i, counter, zd, ed = T.FAMILY_META[fam]
-        for need, zt, et, rar in ((200, "{t}名家", "Master {t}", GLD), (500, "{t}传奇", "{t} Legend", PRM)):
+        for need, zt, et, rar in ((200, "{t} ×200", "{t} ×200", GLD), (500, "{t} ×500", "{t} ×500", PRM)):
             out.append(_e(T.tier_id(fam, need), fam, cat, rar, zt.format(t=t[2]), et.format(t=t[3]),
                           zd.format(n=f"{need:,}"), ed.format(n=f"{need:,}"), counter, need, src="B.12.1"))
     # B.12.2 闪现 + Q/W/E 释放（9）
     for base, counter, tiers, zd, ed in (
         ("flash", "flash_casts", [(100, "闪现入门", "Flash Initiate", SIL), (1000, "闪现大师", "Flash Master", GLD),
-                                  (5000, "闪现之神", "Flash Deity", PRM)], "累计用闪现 {n} 次", "Flash {n} times in total"),
+                                  (5000, "闪现至尊", "Flash Supreme", PRM)], "累计用闪现 {n} 次", "Flash {n} times in total"),
         ("qcast", "qcast", [(20_000, "起手式", "Opening Move", GLD), (100_000, "十万起手", "A Hundred Thousand Openers", PRM)],
          "累计释放 Q 技能 {n} 次", "Cast Q {n} times in total"),
         ("wcast", "wcast", [(20_000, "第二式", "Second Form", GLD), (100_000, "十万二式", "A Hundred Thousand Seconds", PRM)],
@@ -78,12 +78,12 @@ def _b12() -> list:
         ("loan_1", "loan", SIL, False, "第一张欠条", "First IOU", "loan_count", 1, "借过 1 次 SS币", "Borrow coins once"),
         ("loan_clean_1", "loan_clean", SIL, False, "当场还清", "Paid on the Spot", "loan_clean", 1,
          "借款当局就赢回，只付 1 枚手续费", "Win a loan back in the same game and pay only the 1-coin fee"),
-        ("loan_clean_10", "loan_clean", GLD, False, "借鸡生蛋", "Borrowed Luck", "loan_clean", 10,
+        ("loan_clean_10", "loan_clean", GLD, False, "借力打力", "Borrowed Luck", "loan_clean", 10,
          "10 次借款当局就赢回", "Win a loan back in the same game 10 times"),
-        ("loan_max", "loan_max", SIL, True, "借满", "Maxed Out", "loan_max", 1, "一次借到额度上限", "Borrow up to your full limit"),
-        ("loan_capped", "loan_capped", GLD, True, "利滚利", "Snowballing Interest", "loan_capped", 1,
+        ("loan_max", "loan_max", SIL, True, "满额借款", "Maxed Out", "loan_max", 1, "一次借到额度上限", "Borrow up to your full limit"),
+        ("loan_capped", "loan_capped", GLD, True, "利息封顶", "Interest Capped", "loan_capped", 1,
          "某笔欠款的利息涨到封顶", "Let a debt's interest reach its cap"),
-        ("loan_comeback", "loan_comeback", PRM, True, "贷款翻身", "Leveraged Comeback", "loan_comeback", 1,
+        ("loan_comeback", "loan_comeback", PRM, True, "以借翻盘", "Leveraged Comeback", "loan_comeback", 1,
          "借款那一局净赢不少于借款额的 5 倍", "Net at least five times the loan in the game you borrowed for"),
     ):
         out.append(_e(aid, fam, "a_coin", rar, zh, en, dz, de, counter, need, hidden=hid, src="B.12.3"))
@@ -101,7 +101,7 @@ PTX_TIERS = {SIL: ((10, SIL), (50, SIL), (200, GLD), (500, GLD)),
              PRM: ((3, GLD), (10, GLD), (25, PRM), (60, PRM))}
 
 SIZES = {"duo": 2, "trio": 3, "five": 5}
-SIZE_NAMES = {"duo": ("双排", "Duo"), "trio": ("三排", "Trio"), "five": ("五黑", "Five-Stack")}
+SIZE_NAMES = {"duo": ("双排", "Duo"), "trio": ("三排", "Trio"), "five": ("五排", "Five-Stack")}
 # B.13.2 排除表（条件本身锁死人数、或该人数下不可能）
 PTS_EXCLUDE = {
     "duo": ("triple_party", "triple_threat", "level_sync", "no_tower_win", "weekend_warriors",
@@ -117,32 +117,32 @@ PG = [
     ("pg_duo", (10, 50, 200, 500, 1500), "双排", "Duo", "双排打满 {n} 局", "Play {n} duo games"),
     ("pg_trio", (10, 50, 200, 500, 1500), "三排", "Trio", "三排打满 {n} 局", "Play {n} trio games"),
     ("pg_quad", (10, 50, 150, 400, 1000), "四排", "Quad", "四排打满 {n} 局", "Play {n} four-stack games"),
-    ("pg_five", (5, 25, 100, 300, 1000), "五黑", "Five-Stack", "五黑打满 {n} 局", "Play {n} five-stack games"),
+    ("pg_five", (5, 25, 100, 300, 1000), "五排", "Five-Stack", "五排打满 {n} 局", "Play {n} five-stack games"),
     ("pg_duo_w", (5, 25, 100, 300, 800), "双排胜", "Duo Wins", "双排赢 {n} 局", "Win {n} duo games"),
     ("pg_trio_w", (5, 25, 100, 300, 800), "三排胜", "Trio Wins", "三排赢 {n} 局", "Win {n} trio games"),
-    ("pg_five_w", (3, 15, 50, 150, 500), "五黑胜", "Five-Stack Wins", "五黑赢 {n} 局", "Win {n} five-stack games"),
+    ("pg_five_w", (3, 15, 50, 150, 500), "五排胜", "Five-Stack Wins", "五排赢 {n} 局", "Win {n} five-stack games"),
     ("pg_kills", (500, 2500, 10_000, 50_000, 200_000), "合力击杀", "Squad Kills",
-     "组队局里开黑成员合计击杀 {n}", "{n} kills by your party in party games"),
+     "组排局里组排成员合计击杀 {n}", "{n} kills by your party in party games"),
     ("pg_assists", (1000, 5000, 20_000, 100_000, 400_000), "合力助攻", "Squad Assists",
-     "组队局里开黑成员合计助攻 {n}", "{n} assists by your party in party games"),
+     "组排局里组排成员合计助攻 {n}", "{n} assists by your party in party games"),
     ("pg_dmg", (1_000_000, 10_000_000, 50_000_000, 200_000_000, 1_000_000_000), "合力输出", "Squad Damage",
-     "组队局里开黑成员合计对英雄伤害 {n}", "{n} champion damage by your party in party games"),
+     "组排局里组排成员合计对英雄伤害 {n}", "{n} champion damage by your party in party games"),
     ("pg_heal", (100_000, 1_000_000, 5_000_000, 20_000_000, 100_000_000), "合力治疗", "Squad Healing",
-     "组队局里开黑成员合计给队友治疗和护盾 {n}", "{n} healing and shielding on allies by your party"),
-    ("pg_pentas", (1, 3, 10, 25, 60), "车队五杀", "Squad Pentas", "组队局里开黑成员合计五杀 {n} 次", "{n} pentakills by your party"),
-    ("pg_quadras", (1, 10, 30, 100, 250), "车队四杀", "Squad Quadras", "组队局里开黑成员合计四杀 {n} 次", "{n} quadra kills by your party"),
-    ("pg_aces", (10, 50, 200, 600, 1500), "车队团灭", "Squad Aces", "组队局里我方打出 {n} 次团灭", "Your team aces the enemy {n} times in party games"),
-    ("pg_fb", (5, 25, 100, 300, 800), "车队一血", "Squad First Bloods", "开黑成员拿下 {n} 次一血", "Your party draws first blood {n} times"),
-    ("pg_drakes", (25, 100, 400, 1200, 3000), "车队屠龙", "Squad Drakes", "开黑成员合计击杀 {n} 条元素龙", "Your party last-hits {n} elemental drakes"),
-    ("pg_barons", (5, 25, 100, 300, 800), "车队男爵", "Squad Barons", "开黑成员合计击杀 {n} 次大龙", "Your party last-hits Baron {n} times"),
-    ("pg_towers", (25, 150, 600, 2000, 5000), "车队拆迁", "Squad Towers", "开黑成员合计推掉 {n} 座塔", "Your party destroys {n} turrets"),
-    ("pg_mvp", (10, 50, 200, 600, 1500), "车队 MVP", "Squad MVPs", "{n} 个组队局的 MVP 是开黑成员", "A party member is MVP in {n} party games"),
-    ("pg_days", (5, 20, 60, 150, 365), "开黑日", "Party Days", "在 {n} 个不同的天打过组队局", "Play party games on {n} different days"),
-    ("pg_night", (5, 25, 100, 250, 600), "夜车", "Night Rides", "{n} 个在 00:00 到 05:00 开局的组队局", "{n} party games started between 00:00 and 05:00"),
-    ("pg_weekend", (10, 50, 200, 500, 1200), "周末车队", "Weekend Squad", "周末打 {n} 个组队局", "Play {n} party games on weekends"),
-    ("pg_comebacks", (3, 15, 50, 150, 400), "车队翻盘", "Squad Comebacks", "组队局落后 5 个人头以上翻盘 {n} 次",
+     "组排局里组排成员合计给队友治疗和护盾 {n}", "{n} healing and shielding on allies by your party"),
+    ("pg_pentas", (1, 3, 10, 25, 60), "组排五杀", "Squad Pentas", "组排局里组排成员合计五杀 {n} 次", "{n} pentakills by your party"),
+    ("pg_quadras", (1, 10, 30, 100, 250), "组排四杀", "Squad Quadras", "组排局里组排成员合计四杀 {n} 次", "{n} quadra kills by your party"),
+    ("pg_aces", (10, 50, 200, 600, 1500), "组排团灭", "Squad Aces", "组排局里我方打出 {n} 次团灭", "Your team aces the enemy {n} times in party games"),
+    ("pg_fb", (5, 25, 100, 300, 800), "组排一血", "Squad First Bloods", "组排成员拿下 {n} 次一血", "Your party draws first blood {n} times"),
+    ("pg_drakes", (25, 100, 400, 1200, 3000), "组排屠龙", "Squad Drakes", "组排成员合计击杀 {n} 条元素龙", "Your party last-hits {n} elemental drakes"),
+    ("pg_barons", (5, 25, 100, 300, 800), "组排男爵", "Squad Barons", "组排成员合计击杀 {n} 次大龙", "Your party last-hits Baron {n} times"),
+    ("pg_towers", (25, 150, 600, 2000, 5000), "组排推塔", "Squad Towers", "组排成员合计推掉 {n} 座塔", "Your party destroys {n} turrets"),
+    ("pg_mvp", (10, 50, 200, 600, 1500), "组排 MVP", "Squad MVPs", "{n} 个组排局的 MVP 是组排成员", "A party member is MVP in {n} party games"),
+    ("pg_days", (5, 20, 60, 150, 365), "组排日", "Party Days", "在 {n} 个不同的天打过组排局", "Play party games on {n} different days"),
+    ("pg_night", (5, 25, 100, 250, 600), "夜间组排", "Night Rides", "{n} 个在 00:00 到 05:00 开局的组排局", "{n} party games started between 00:00 and 05:00"),
+    ("pg_weekend", (10, 50, 200, 500, 1200), "周末组排", "Weekend Squad", "周末打 {n} 个组排局", "Play {n} party games on weekends"),
+    ("pg_comebacks", (3, 15, 50, 150, 400), "组排翻盘", "Squad Comebacks", "组排局落后 5 个人头以上翻盘 {n} 次",
      "Win {n} party games after being 5+ kills behind"),
-    ("pg_stomps", (3, 15, 50, 150, 400), "车队碾压", "Squad Stomps", "组队局以 20 个人头以上的优势赢 {n} 次",
+    ("pg_stomps", (3, 15, 50, 150, 400), "组排碾压", "Squad Stomps", "组排局以 20 个人头以上的优势赢 {n} 次",
      "Win {n} party games by 20+ kills"),
 ]
 PG_RAR = (SIL, SIL, GLD, GLD, PRM)
@@ -175,7 +175,7 @@ def _b13() -> list:
         tid, zh, en = t[0], t[2], t[3]
         for need, rar in PTX_TIERS[T.PARTY_RARITY[tid]]:
             out.append(_e(f"ptx_{tid}_{need}", f"ptx_{tid}", "a_party", rar, f"{zh} ×{need}", f"{en} ×{need}",
-                          f"开黑时达成“{zh}” {need} 次", f"Earn “{en}” {need} times in party games",
+                          f"组排时达成“{zh}” {need} 次", f"Earn “{en}” {need} times in party games",
                           f"ptc:{tid}", need, glyph=tid, src="B.13.1"))
     for size in SIZES:                                       # B.13.2
         sz, se = SIZE_NAMES[size]
@@ -195,7 +195,7 @@ def _b13() -> list:
         for i, (pct, rar) in enumerate(((25, SIL), (50, GLD), (75, GLD), (100, PRM))):
             need = math.ceil(n * pct / 100)
             out.append(_e(f"ptc_{cat}_{pct}", f"ptc_{cat}", "a_party", rar, f"{zh}收藏 {ROMAN[i]}", f"{en} Collection {ROMAN[i]}",
-                          f"达成 {need} 种不同的“{zh}”类组队称号", f"Earn {need} different {en} party titles",
+                          f"达成 {need} 种不同的“{zh}”类组排称号", f"Earn {need} different {en} party titles",
                           f"ptcat_{cat}", need, src="B.13.3"))
     for base, needs, zr, er, zd, ed in PG:                    # B.13.4
         for i, (need, rar) in enumerate(zip(needs, PG_RAR)):
@@ -206,11 +206,11 @@ def _b13() -> list:
         pz, pe = RP_ZH[a] + RP_ZH[b], f"{RP_EN[a]}-{RP_EN[b]}"
         for need, rar in ((10, SIL), (50, GLD), (200, GLD)):
             out.append(_e(f"rp_{key}_g{need}", f"rp_{key}_g", "a_party", rar, f"{pz}搭档 · {need} 局", f"{pe} Partners · {need} games",
-                          f"和开黑成员打{pz}组合 {need} 局", f"Play {need} games as a {pe} pair with a party member",
+                          f"和组排成员打{pz}组合 {need} 局", f"Play {need} games as a {pe} pair with a party member",
                           f"rp:{key}:g", need, src="B.13.5"))
         for need, rar in ((10, SIL), (50, GLD), (200, PRM)):
             out.append(_e(f"rp_{key}_w{need}", f"rp_{key}_w", "a_party", rar, f"{pz}连线 · {need} 胜", f"{pe} Link · {need} wins",
-                          f"和开黑成员打{pz}组合赢 {need} 局", f"Win {need} games as a {pe} pair with a party member",
+                          f"和组排成员打{pz}组合赢 {need} 局", f"Win {need} games as a {pe} pair with a party member",
                           f"rp:{key}:w", need, src="B.13.5"))
     for mode, (mk, mz, me, sizes) in PM_MODES.items():        # B.13.6
         for size in sizes:
@@ -305,7 +305,7 @@ def _champ_entries(cat: C.Catalog, cid: int) -> list:
         out.append(_e(f"{base}@{cid}", f"champ_{counter}", CHAMP_CAT, rar, _fill(zh, name), _fill(en, name), _fill(dz, name),
                       _fill(de, name), counter, need, cid=cid, scope="champ", src="B.14.1"))
     sig = cat.signature(cid)
-    # 覆盖表只给招牌名（"剪剪剪"）时前面加英雄名，与默认 "{champ}·终极之道" 同一格式
+    # 覆盖表只给招牌名（"千针万剪"）时前面加英雄名，与默认 "{champ}·终极之道" 同一格式
     sz = sig["zh"] if "{champ}" in sig["zh"] else "{champ}·" + sig["zh"]
     se = sig["en"] if "{champ}" in sig["en"] else "{champ}: " + sig["en"]
     dz = f"用{{champ}}累计释放 {sig['slot']} 技能 {sig['need']:,} 次"
@@ -567,7 +567,7 @@ def _pos(q) -> str:
 
 
 def party_counts(p, g, st=None) -> dict:
-    """B.13.1 / B.13.2 / B.13.4 / B.13.5 / B.13.6 一局的增量（只对"我"、只在组队局；只返回非 0 项）。"""
+    """B.13.1 / B.13.2 / B.13.4 / B.13.5 / B.13.6 一局的增量（只对"我"、只在组排局；只返回非 0 项）。"""
     n = T.party_size(p, g)
     if not n:
         return {}
@@ -626,7 +626,7 @@ def party_counts(p, g, st=None) -> dict:
 
 
 def _pg_days(p, g, st) -> bool:
-    """B.13.4 pg_days：今天（07:00 界）第一次打组队局。st["party_days"] 由 P4c 维护。"""
+    """B.13.4 pg_days：今天（07:00 界）第一次打组排局。st["party_days"] 由 P4c 维护。"""
     return bool(T.party_size(p, g)) and T.day_of(T.end_t(g)) not in set((st or {}).get("party_days") or [])
 
 
@@ -871,7 +871,7 @@ def _ladder(group: list, got) -> list:
 
 
 def _card_key(family: str) -> str:
-    """折叠成一张卡的键：组队称号的 ptx_X（×次数）和 pts_X（人数）是同一张卡。"""
+    """折叠成一张卡的键：组排称号的 ptx_X（×次数）和 pts_X（人数）是同一张卡。"""
     return "pt:" + family[4:] if family.startswith(("ptx_", "pts_")) else family
 
 
@@ -928,7 +928,7 @@ def query_list(cat: Catalog, st, a: dict | None = None) -> dict:
         for g in groups.values():
             g.sort(key=lambda x: (x["need"], x["id"]))
             xs = [x for x in g if not x["family"].startswith("pts_")]
-            if xs and len(xs) < len(g):      # 组队称号：×次数（ptx_）一行 + 人数（pts_）一行合成一张卡（plan C.8 族折叠）
+            if xs and len(xs) < len(g):      # 组排称号：×次数（ptx_）一行 + 人数（pts_）一行合成一张卡（plan C.8 族折叠）
                 rep = _rep_of(xs, got)
                 sizes[rep["id"]] = [x for x in g if x["family"].startswith("pts_")]
                 units.append((rep, xs))

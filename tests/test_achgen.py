@@ -177,7 +177,7 @@ def test_overrides_and_tag_rules(real):
     cat = real.champs
     gwen, yone, yasuo = cat.cid_of("Gwen"), cat.cid_of("Yone"), cat.cid_of("Yasuo")
     sig = real.get(f"cs_sig@{gwen}")
-    assert (sig["counter"], sig["need"], sig["rarity"]) == ("s1", 5000, "gold") and "剪剪剪" in sig["zh"]
+    assert (sig["counter"], sig["need"], sig["rarity"]) == ("s1", 5000, "gold") and "千针万剪" in sig["zh"]
     y = real.get(f"cs_sig@{yone}")
     assert y["also"] == {"counter": "flash", "need": 300} and "闪现 300" in y["dzh"]
     assert "0/10 强势期" in real.get(f"cs_secret@{yasuo}")["zh"]
