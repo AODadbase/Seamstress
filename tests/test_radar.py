@@ -335,7 +335,7 @@ def test_p8_arena_note_and_no_bottom_note():
     rep = _rep()
     assert radar.NOTE_ARENA["zh"] == "（16 人）" and radar.NOTE_ARENA["en"] == " (16 players)"
     assert radar.TITLE == {"zh": "六维图", "en": "Six stats"}
-    assert radar.NOTE == {"zh": "按本局全场最高值归一", "en": "normalized to this game's best"}
+    assert radar.NOTE == {"zh": "0-100 分 · 按本局全场最高值归一", "en": "ratings 0-100 · scaled to this game's best"}   # WS3
     assert radar.ME_MARK == {"zh": "（我）", "en": " (me)"}
     a = radar.render(rep, None, "zh")
     rep.mode = "CHERRY"
@@ -345,9 +345,9 @@ def test_p8_arena_note_and_no_bottom_note():
 
 # gate P7 条件 4：存活为估算值时顶点写 "≈23:14"（与 E.9b 名次表 / 雷达 tooltip 一致）
 def test_p8_estimated_survival_marked():
-    assert radar._value_text("vision", 1394, "ARAM", True) == "≈23:14"
-    assert radar._value_text("vision", 1394, "ARAM", False) == "23:14"
-    assert radar._value_text("vision", 31, "CLASSIC", True) == P._six_value("vision", 31)
+    assert radar._value_text("vision", 87, "ARAM", True) == "≈87"          # WS3：顶点写复合评分
+    assert radar._value_text("vision", 87, "ARAM", False) == "87"
+    assert radar._value_text("vision", 31, "CLASSIC", True) == "31"
     rep = _rep()
     rep.mode = "ARAM"
     a = radar.render(rep, None, "zh")

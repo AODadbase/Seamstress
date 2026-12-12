@@ -7,7 +7,7 @@
 
 切歌规则（数字都可以在设置里改）：
 1. 阶段变化（大厅 / 匹配 / BP / 进峡谷）马上换：最多等 phase_cut_max_wait（默认 4 秒）找小节开头。
-   胜负结算直接切；胜负歌至少放 min_play_seconds 再回大厅。
+   胜负结算直接切；之后回到大厅 / 开始匹配都不切，让胜负歌放完整首；只有进入选人（BP）才提前切（2.0.3 WS3）。
 2. 事件按优先级：比正在放的更重要 → 立刻打断；同级 → 当前这首至少放 min_play_seconds（默认 20 秒）；
    更低 → 等当前事件歌放完。等了 event_max_delay（默认 8 秒）还轮不到就作废。
 3. 切换点：大事件（团灭 / 五杀，优先级 ≥ 70）最多等 1.5 秒找小节开头，其他事件最多 3 秒，等不到也照样切。
@@ -29,6 +29,7 @@ MAJOR_PRIORITY = 70      # 团灭、五杀、胜负：大事件，几乎马上�
 MAJOR_CUT_WAIT = 1.5     # 大事件最多等这么久找小节开头
 EVENT_CUT_WAIT = 3.0     # 其他事件最多等这么久找小节开头
 END_PHASES = ("WaitingForStats", "PreEndOfGame", "EndOfGame")
+RESULT_CUT_SCENES = ("champ_select", "rift")   # 胜负歌只在进入选人（或直接进游戏）时提前切
 
 
 class Director:
@@ -138,9 +139,9 @@ class Director:
             if cand in RESULTS:
                 self._play(cand, why, now_mode=True)  # 胜负马上切
                 return
-            if cur in RESULTS and played < min_play:
-                self._note_block(cand, f"胜负歌先放够 {int(min_play)} 秒")
-                return                              # 胜负歌至少放够 min_play 再回大厅
+            if cur in RESULTS and cand not in RESULT_CUT_SCENES:
+                self._note_block(cand, "胜负歌放完整首再切（进入选人才提前切）")
+                return                              # 回大厅 / 匹配中：胜负歌放完；放完后 tick 自然接回底色
             self._play(cand, "（阶段变化）", deadline=now + float(g.get("phase_cut_max_wait", 4)))
 
     def _note_block(self, mid: str, why: str):
@@ -192,6 +193,10 @@ class Director:
                 return
             if not m.enabled:
                 log.info("识别到【%s】%s（已关闭）", m.name, why)
+                return
+            from .config import moment_shown
+            if not moment_shown(self.cfg.general, mo.id):
+                log.info("识别到【%s】%s（已隐藏：设置 › 场景 里可以打开）", m.name, why)
                 return
             has = getattr(self.engine, "has_music", None)
             if has and not has(m):

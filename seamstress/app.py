@@ -411,6 +411,10 @@ class App:
         self.engine = AudioEngine(self.cfg, on_finished=lambda mid: self.director.on_finished(mid))
         self.libs: dict[str, library_mod.Library] = {}   # 每个播放器一个独立的歌曲库
         self.engine.library = self.lib
+        try:
+            config_mod.migrate_fight(self.cfg, self.lib)
+        except Exception:
+            log.warning("团战时刻显示开关迁移失败", exc_info=True)
         self.installer = updater.Installer()
         self.update_info: dict = {}
         self.sync_lock = threading.Lock()
@@ -590,6 +594,7 @@ class App:
                                   "cooldown": m.cooldown, "phase": m.phase}
                             for mid, m in self.cfg.moments.items()},
                 "groups": [{"group": gname, "ids": ids} for gname, ids in GROUPS],
+                "hideable": list(config_mod.HIDEABLE_MOMENTS),
                 "players": [{"id": k, "pick": sources.caps(k)["specific"]} for k in players.PLAYERS],
                 "platform": sys.platform, "version": APP_VERSION, "config_path": self.cfg.path,
                 "caps": {pid: sources.caps(pid) for pid in players.PLAYERS}}
@@ -710,6 +715,18 @@ class App:
             h = postgame_mod.target_hook(self.cfg.general)
             ok, err = self.postgame.send_test(str(a.get("url") or (h or {}).get("url") or ""))
             return {"ok": ok, "error": err}
+        if name == "discord_bot_test":       # WS3：机器人模式测试发送（用设置页里还没保存的值）
+            ok, err = self.postgame.send_bot_test(a)
+            return {"ok": ok, "error": err}
+        if name == "discord_bot_links":      # WS3：邀请链接 / 交互端点地址（设置页复制用）
+            from . import discord_bot
+            return {"invite": discord_bot.invite_url(str(a.get("app_id") or "")),
+                    "endpoint": discord_bot.endpoint_url(str(a.get("relay") or self.cfg.general.get("party_relay") or "")),
+                    "perms": discord_bot.INVITE_PERMS}
+        if name == "discord_bot_open":
+            import webbrowser
+            webbrowser.open("https://discord.com/developers/applications")
+            return True
         if name == "live":
             g = self.cfg.general
             return {**self.live.to_json(), "opacity": float(g.get("overlay_opacity", 0.85) or 0.85),
@@ -727,7 +744,9 @@ class App:
             self.party.choose(str(a.get("id") or ""))
             return True
         if name == "moments":
-            return [{"group": g, "items": [self._moment_json(mom[i]) for i in ids]} for g, ids in GROUPS]
+            gen = self.cfg.general
+            return [{"group": g, "items": [self._moment_json(mom[i]) for i in ids if config_mod.moment_shown(gen, i)]}
+                    for g, ids in GROUPS]
         if name == "test":
             self.director.test(a["id"])
             return True

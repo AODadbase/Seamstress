@@ -26,7 +26,9 @@ H1_GENERAL = ("fade_out_ms fade_in_ms music_volume music_fade min_play_seconds e
               "discord_report discord_enemy discord_target party_sync bets_enabled discord_coins fame_announce "
               "motion_level discord_radar loan_confirm debrief_auto").split()          # gate P9 裁定 1：25 个
 H1_EXCLUDE = ("language player player_confirmed league_path discord_hooks discord_webhook party_relay overlay_x overlay_y "
-              "auto_update debug_mode rules_v onboard_v nav_page share_balance nav_hint_v").split()   # N1：一次性提示布片的版本
+              "auto_update debug_mode rules_v onboard_v nav_page share_balance nav_hint_v "     # N1：一次性提示布片的版本
+              "show_solo_kill show_double_kill show_triple_kill show_quadra_kill fight_v "     # WS3：团战时刻显示开关
+              "discord_mode discord_bot_token discord_app_id discord_public_key discord_channel_id").split()   # WS3：机器人（机密）
 SECRET_HOOK = "https://discord.com/api/webhooks/123/SECRET-TOKEN"
 SECRET_RELAY = "https://relay-secret.example.workers.dev"
 
@@ -221,7 +223,7 @@ def test_reset_returns_undo_and_is_undoable(env):
     before = dict(lib.scenes)
     r = envelope(a.api, "reset", {})
     same_keys(r, fx("reset.ok"))
-    assert lib.scenes["lobby"]["type"] == "playlist" and lib.scenes["lobby"] != before["lobby"]   # 恢复成赛事预设
+    assert lib.scenes["lobby"] == {"type": "song", "ref": "2684869167"} and lib.scenes["lobby"] != before["lobby"]   # 恢复成出厂默认（WS3：Spin The Wheel）
     ok(envelope(a.api, "preset_undo", {"undo": r["data"]["undo"]}))
     assert a.lib.scenes == before
     assert json.loads((env.tmp / "library.json").read_text(encoding="utf-8"))["scenes"] == before

@@ -77,23 +77,30 @@ def deploy(token: str, progress=None, session=None) -> str:
     step("upload")
     src = worker_source()
     meta = {"main_module": "index.js", "compatibility_date": "2024-11-01",
-            "bindings": [{"type": "durable_object_namespace", "name": "ROOMS", "class_name": "Room"}]}
+            "bindings": [{"type": "durable_object_namespace", "name": "ROOMS", "class_name": "Room"},
+                         # 2.0.3 WS3：Discord 机器人（每局战报的六维图 / 详情，TTL 自动清空）
+                         {"type": "durable_object_namespace", "name": "DISCORD", "class_name": "DiscordStore"}]}
 
-    def upload(with_migration: bool):
+    def upload(migration: dict | None):
         m = dict(meta)
-        if with_migration:
-            m["migrations"] = {"new_tag": "v1", "new_sqlite_classes": ["Room"]}
+        if migration:
+            m["migrations"] = migration
         files = {"metadata": (None, json.dumps(m), "application/json"),
                  "index.js": ("index.js", src, "application/javascript+module")}
         return call("PUT", f"/accounts/{acc}/workers/scripts/{SCRIPT}", files=files)
-    try:
-        upload(True)
-    except DeployError as e:
-        # 已经部署过一次：迁移 v1 已经做过了，不带迁移再传一次
-        if e.code != "api":
-            raise
-        log.info("部署中转：带迁移上传失败（%s），改为不带迁移", e.detail)
-        upload(False)
+    # 迁移按 wrangler.toml 的 v1（Room）→ v2（DiscordStore）：全新账号一次做两步；2.0.2 部署过的从 v1 升到 v2；
+    # 已经是 v2 的不带迁移。前一种被拒（标签不对）才试下一种。
+    attempts = ({"new_tag": "v2", "steps": [{"new_sqlite_classes": ["Room"]}, {"new_sqlite_classes": ["DiscordStore"]}]},
+                {"old_tag": "v1", "new_tag": "v2", "new_sqlite_classes": ["DiscordStore"]},
+                None)
+    for i, mig in enumerate(attempts):
+        try:
+            upload(mig)
+            break
+        except DeployError as e:
+            if e.code != "api" or i == len(attempts) - 1:
+                raise
+            log.info("部署中转：迁移方式 %d 被拒（%s），换下一种", i + 1, e.detail)
 
     step("subdomain")
     sub = (call("GET", f"/accounts/{acc}/workers/subdomain", ok404=True) or {}).get("subdomain")

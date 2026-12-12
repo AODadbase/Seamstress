@@ -45,7 +45,10 @@ INCLUDE = {"general": GENERAL, "moments": MOMENT, "scenes": ("type", "ref")}
 # 设置页能改、但不进预设的键（H.1 "不包含"列；理由见那张表）
 EXCLUDE = ("language", "player", "player_confirmed", "league_path", "discord_hooks", "discord_webhook", "party_relay",
            "overlay_x", "overlay_y", "auto_update", "debug_mode", "rules_v", "onboard_v", "nav_page", "share_balance",
-           "nav_hint_v")
+           "nav_hint_v",
+           # WS3：团战时刻显示开关 + 迁移标记 + Discord 机器人（token 等是机密，绝不进预设）
+           "show_solo_kill", "show_double_kill", "show_triple_kill", "show_quadra_kill", "fight_v",
+           "discord_mode", "discord_bot_token", "discord_app_id", "discord_public_key", "discord_channel_id")
 
 
 class PresetError(LookupError):

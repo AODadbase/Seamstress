@@ -11,9 +11,10 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (url.pathname === "/" || url.pathname === "/ping") {
-      return new Response(JSON.stringify({app: "seamstress-relay", ok: true, proto: PROTO}),
+      return new Response(JSON.stringify({app: "seamstress-relay", ok: true, proto: PROTO, discord: !!env.DISCORD}),
         {headers: {"content-type": "application/json"}});
     }
+    if (url.pathname.startsWith("/discord/")) return discordRoute(req, env, url);
     const m = url.pathname.match(/^\/room\/([a-f0-9]{16,64})$/);
     if (!m) return new Response("not found", {status: 404});
     if (req.headers.get("Upgrade") !== "websocket") return new Response("expected websocket", {status: 426});
@@ -295,4 +296,233 @@ export class Room {
 
   async webSocketClose(ws) { await this.sendPeers(ws); }
   async webSocketError(ws) { await this.sendPeers(ws); }
+}
+
+
+// =====================================================================================================
+// Discord 机器人（2.0.3 WS3）
+// - POST /discord/post：软件带着机器人 token（Authorization: Bot …）把一局战报交过来；这里用 token 向 Discord 查
+//   本应用的 id 与 public key（GET /applications/@me，顺便核对设置里填的），把每位玩家的六维图 / 详情文字存进
+//   DiscordStore（每局一个 Durable Object，TTL 到期自动清空），再替软件把主消息发到频道（按钮的 custom_id 带本局随机钥匙）。
+//   token 只用在这一次请求里，不保存。
+// - POST /discord/interactions：Discord 的交互端点（Developer Portal 里填）。先校验 Ed25519 签名（不对 → 401），
+//   PING → PONG；按钮 → 只给点击者看的（ephemeral）六维图 / 详情；详情里"展开全部 / 收起"原地更新这条消息。
+// - GET /discord/img/<钥匙>/<i>.png：六维图图片（ephemeral 消息里的图片地址）。
+// 存的只有：显示名、英雄名、本局数字和图片；没有 puuid、token、Webhook。
+// =====================================================================================================
+const DISCORD_API = "https://discord.com/api/v10";
+const KEY_RE = /^[0-9a-f]{24}$/;
+const SNOWFLAKE_RE = /^\d{15,21}$/;
+const HEX64_RE = /^[0-9a-f]{64}$/;
+const TTL_DAYS_MAX = 30;
+const TTL_DAYS_DEFAULT = 14;
+const IMG_CHUNK = 96 * 1024;                  // Durable Object 单个值上限 128 KiB：图片切块存
+const POST_MAX = 8 * 1024 * 1024;
+const F_EPHEMERAL = 1 << 6;
+const F_V2 = 1 << 15;                         // IS_COMPONENTS_V2
+
+const jres = (obj, status = 200) => new Response(JSON.stringify(obj), {status, headers: {"content-type": "application/json"}});
+
+function hexBytes(hex) {
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.substr(i * 2, 2), 16);
+  return out;
+}
+
+function b64Bytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+export async function verifyDiscord(publicKeyHex, signatureHex, timestamp, body) {
+  // Ed25519：签名 = sign(timestamp + 原始 body)。任何一项格式不对都算失败。
+  if (!HEX64_RE.test(String(publicKeyHex || "")) || !/^[0-9a-f]{128}$/.test(String(signatureHex || "")) || !timestamp) return false;
+  const data = new TextEncoder().encode(String(timestamp) + body);
+  for (const alg of [{name: "Ed25519"}, {name: "NODE-ED25519", namedCurve: "NODE-ED25519"}]) {
+    try {
+      const key = await crypto.subtle.importKey("raw", hexBytes(publicKeyHex), alg, false, ["verify"]);
+      return await crypto.subtle.verify(alg.name === "Ed25519" ? {name: "Ed25519"} : alg, key, hexBytes(signatureHex), data);
+    } catch (e) { /* 换下一个算法名（旧运行时叫 NODE-ED25519） */ }
+  }
+  return false;
+}
+
+function storeStub(env, name) {
+  return env.DISCORD.get(env.DISCORD.idFromName(name));
+}
+
+async function storeCall(env, name, path, body) {
+  const r = await storeStub(env, name).fetch(new Request("https://store" + path, body === undefined ? {} : {
+    method: "POST", body: JSON.stringify(body), headers: {"content-type": "application/json"}}));
+  return r;
+}
+
+async function discordRoute(req, env, url) {
+  if (!env.DISCORD) return jres({error: "discord_not_enabled"}, 501);
+  const p = url.pathname;
+  if (p === "/discord/interactions" && req.method === "POST") return interactions(req, env, url);
+  if (p === "/discord/post" && req.method === "POST") return postReport(req, env, url);
+  const m = p.match(/^\/discord\/img\/([0-9a-f]{24})\/(\d{1,2})\.png$/);
+  if (m && req.method === "GET") {
+    const r = await storeCall(env, "g:" + m[1], "/img/" + m[2]);
+    if (!r.ok) return new Response("not found", {status: 404});
+    return new Response(r.body, {headers: {"content-type": "image/png", "cache-control": "public, max-age=86400"}});
+  }
+  return new Response("not found", {status: 404});
+}
+
+async function postReport(req, env, url) {
+  const auth = req.headers.get("Authorization") || "";
+  if (!/^Bot [\w.-]{20,200}$/.test(auth)) return jres({error: "bad_token"}, 401);
+  const raw = await req.text();
+  if (raw.length > POST_MAX) return jres({error: "too_large"}, 413);
+  let d;
+  try { d = JSON.parse(raw); } catch (e) { return jres({error: "bad_json"}, 400); }
+  const channel = String(d.channel_id || "");
+  if (!SNOWFLAKE_RE.test(channel)) return jres({error: "bad_channel"}, 400);
+  if (!d.message || typeof d.message !== "object" || !Array.isArray(d.players) || d.players.length > 16) return jres({error: "bad_payload"}, 400);
+  // 1) 用 token 问 Discord：这是哪个应用、公钥是什么（设置里填了就核对）
+  let app;
+  try {
+    const r = await fetch(DISCORD_API + "/applications/@me", {headers: {Authorization: auth}});
+    if (r.status === 401 || r.status === 403) return jres({error: "bad_token"}, 401);
+    if (!r.ok) return jres({error: "discord", status: r.status}, 502);
+    app = await r.json();
+  } catch (e) { return jres({error: "discord_unreachable"}, 502); }
+  const appId = String(app.id || ""), verifyKey = String(app.verify_key || "").toLowerCase();
+  if (d.app_id && String(d.app_id) !== appId) return jres({error: "app_id_mismatch", app_id: appId}, 400);
+  if (d.public_key && String(d.public_key).toLowerCase() !== verifyKey) return jres({error: "public_key_mismatch"}, 400);
+  if (!SNOWFLAKE_RE.test(appId) || !HEX64_RE.test(verifyKey)) return jres({error: "discord", status: 0}, 502);
+  await storeCall(env, "apps", "/app", {id: appId, key: verifyKey});
+  // 2) 存本局：每位玩家的名字、详情文字（收起 / 展开）、六维图
+  const key = randHex(24);
+  const ttl = Math.max(1, Math.min(TTL_DAYS_MAX, Number(d.ttl_days) || TTL_DAYS_DEFAULT));
+  const players = d.players.map(pl => ({name: String(pl.name || "").slice(0, 64), short: String(pl.short || "").slice(0, 3900),
+                                        full: String(pl.full || "").slice(0, 3900), png: typeof pl.png === "string" ? pl.png : ""}));
+  const labels = {};
+  for (const k of ["radar_title", "expand", "collapse", "expired", "no_image"]) labels[k] = String((d.labels || {})[k] || "").slice(0, 80);
+  const put = await storeCall(env, "g:" + key, "/put", {ttl_days: ttl, labels, players});
+  if (!put.ok) return jres({error: "store_failed"}, 500);
+  // 3) 发主消息（按钮 custom_id 里的 {K} 换成本局钥匙）
+  const body = JSON.stringify(d.message).split("{K}").join(key);
+  let r;
+  try {
+    r = await fetch(DISCORD_API + "/channels/" + channel + "/messages",
+                    {method: "POST", headers: {Authorization: auth, "content-type": "application/json"}, body});
+  } catch (e) { return jres({error: "discord_unreachable"}, 502); }
+  if (!r.ok) {
+    await storeCall(env, "g:" + key, "/drop", {});
+    let detail = "";
+    try { detail = JSON.stringify(await r.json()).slice(0, 300); } catch (e) {}
+    return jres({error: "discord", status: r.status, detail}, r.status === 403 || r.status === 404 ? r.status : 502);
+  }
+  const msg = await r.json().catch(() => ({}));
+  return jres({ok: true, key, message_id: String(msg.id || ""), app_id: appId});
+}
+
+function ephemeral(components, update) {
+  return jres({type: update ? 7 : 4, data: {flags: update ? F_V2 : (F_EPHEMERAL | F_V2), components}});
+}
+
+function textBox(text, buttons) {
+  const out = [{type: 17, components: [{type: 10, content: text || "—"}]}];
+  if (buttons && buttons.length) out.push({type: 1, components: buttons});
+  return out;
+}
+
+async function interactions(req, env, url) {
+  const raw = await req.text();
+  const sig = req.headers.get("X-Signature-Ed25519") || "", ts = req.headers.get("X-Signature-Timestamp") || "";
+  let d = null;
+  try { d = JSON.parse(raw); } catch (e) { d = null; }
+  let key = String(env.DISCORD_PUBLIC_KEY || "").toLowerCase();
+  if (!key && d && SNOWFLAKE_RE.test(String(d.application_id || ""))) {
+    const r = await storeCall(env, "apps", "/app/" + d.application_id);
+    if (r.ok) key = String((await r.json()).key || "");
+  }
+  if (!key || !(await verifyDiscord(key, sig, ts, raw))) return new Response("invalid request signature", {status: 401});
+  if (!d || typeof d !== "object") return jres({error: "bad_json"}, 400);
+  if (d.type === 1) return jres({type: 1});                                       // PING → PONG
+  if (d.type !== 3) return jres({type: 4, data: {flags: F_EPHEMERAL, content: "—"}});
+  const cid = String((d.data || {}).custom_id || "");
+  const m = cid.match(/^ss\|([0-9a-f]{24})\|(\d{1,2})\|([rdfc])$/);
+  const expired = "This report has expired. · 这条战报的数据已过期。";
+  if (!m) return ephemeral(textBox(expired));
+  const r = await storeCall(env, "g:" + m[1], "/meta");
+  if (!r.ok) return ephemeral(textBox(expired), m[3] === "f" || m[3] === "c");
+  const meta = await r.json();
+  const i = Number(m[2]), pl = (meta.players || [])[i];
+  if (!pl) return ephemeral(textBox(meta.labels.expired || expired));
+  const L = meta.labels || {};
+  const btn = (label, op) => ({type: 2, style: 2, label: label || op, custom_id: `ss|${m[1]}|${i}|${op}`});
+  if (m[3] === "r") {
+    if (!pl.img) return ephemeral(textBox(`### ${L.radar_title || ""} · ${pl.name}\n${L.no_image || ""}`));
+    const img = `${url.origin}/discord/img/${m[1]}/${i}.png`;
+    return ephemeral([{type: 17, components: [{type: 10, content: `### ${L.radar_title || ""} · ${pl.name}`},
+                                              {type: 12, items: [{media: {url: img}}]}]}]);
+  }
+  if (m[3] === "d") return ephemeral(textBox(pl.short, [btn(L.expand, "f")]));
+  if (m[3] === "f") return ephemeral(textBox(pl.full, [btn(L.collapse, "c")]), true);
+  return ephemeral(textBox(pl.short, [btn(L.expand, "f")]), true);            // "c" 收起
+}
+
+export class DiscordStore {
+  constructor(state, env) {
+    this.state = state;
+  }
+
+  async fetch(req) {
+    const url = new URL(req.url), p = url.pathname, st = this.state.storage;
+    const body = req.method === "POST" ? await req.json().catch(() => ({})) : null;
+    if (p === "/app" && body) {                        // "apps" 实例：应用 id → 公钥
+      if (!SNOWFLAKE_RE.test(String(body.id || "")) || !HEX64_RE.test(String(body.key || ""))) return jres({error: "bad"}, 400);
+      await st.put("app:" + body.id, body.key);
+      return jres({ok: true});
+    }
+    let m = p.match(/^\/app\/(\d{15,21})$/);
+    if (m) {
+      const k = await st.get("app:" + m[1]);
+      return k ? jres({key: k}) : jres({error: "unknown"}, 404);
+    }
+    if (p === "/put" && body) {
+      const players = Array.isArray(body.players) ? body.players : [];
+      const meta = {labels: body.labels || {}, players: []};
+      for (let i = 0; i < players.length; i++) {
+        let n = 0;
+        if (players[i].png) {
+          let bytes;
+          try { bytes = b64Bytes(players[i].png); } catch (e) { bytes = new Uint8Array(0); }
+          for (let off = 0; off < bytes.length; off += IMG_CHUNK, n++) await st.put(`img:${i}:${n}`, bytes.slice(off, off + IMG_CHUNK));
+        }
+        meta.players.push({name: players[i].name, short: players[i].short, full: players[i].full, img: n});
+      }
+      await st.put("meta", meta);
+      await st.setAlarm(Date.now() + (Number(body.ttl_days) || TTL_DAYS_DEFAULT) * 86400000);
+      return jres({ok: true});
+    }
+    if (p === "/drop") { await st.deleteAll(); return jres({ok: true}); }
+    if (p === "/meta") {
+      const meta = await st.get("meta");
+      return meta ? jres(meta) : jres({error: "expired"}, 404);
+    }
+    m = p.match(/^\/img\/(\d{1,2})$/);
+    if (m) {
+      const meta = await st.get("meta");
+      const pl = meta && meta.players[Number(m[1])];
+      if (!pl || !pl.img) return new Response("not found", {status: 404});
+      const parts = [];
+      for (let n = 0; n < pl.img; n++) parts.push(await st.get(`img:${m[1]}:${n}`));
+      const len = parts.reduce((a, b) => a + (b ? b.length : 0), 0), out = new Uint8Array(len);
+      let off = 0;
+      for (const b of parts) if (b) { out.set(b, off); off += b.length; }
+      return new Response(out, {headers: {"content-type": "image/png"}});
+    }
+    return new Response("not found", {status: 404});
+  }
+
+  async alarm() {                                      // TTL 到期：整局清空
+    await this.state.storage.deleteAll();
+  }
 }

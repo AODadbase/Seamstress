@@ -1,0 +1,209 @@
+// relay/src/index.js 的 Discord 部分（2.0.3 WS3）在 node 里跑：假 Durable Object（DiscordStore 真类 + 内存存储 / 闹钟）、
+// 假 Discord API（globalThis.fetch）、真 Ed25519 密钥（WebCrypto）。给 tests/test_relay_discord.py 用。
+// 用法：node tests/relay_discord_test.mjs <index.js 路径>；输出 {"pass":[…], "fail":[[名字, 原因]…]}（JSON），有失败时退出码 1。
+import {pathToFileURL} from "node:url";
+
+const mod = await import(pathToFileURL(process.argv[2]).href);
+const worker = mod.default, {DiscordStore, verifyDiscord} = mod;
+const ORIGIN = "https://relay.example.workers.dev";
+const APP_ID = "123456789012345678", CHANNEL = "234567890123456789", TOKEN = "Bot " + "x".repeat(30) + ".yy-zz";
+
+let now = 1700000000000;
+Date.now = () => now;
+const hex = b => Buffer.from(new Uint8Array(b)).toString("hex");
+
+// ---- 假 Durable Object 命名空间
+function makeNs() {
+  const objs = new Map();
+  const ns = {
+    objs,
+    idFromName: n => n,
+    get(id) {
+      if (!objs.has(id)) {
+        const data = new Map();
+        const state = {alarm: null, data, storage: {
+          async get(k) { return data.has(k) ? structuredClone(data.get(k)) : undefined; },
+          async put(k, v) { data.set(k, structuredClone(v)); },
+          async deleteAll() { data.clear(); },
+          async setAlarm(t) { state.alarm = t; },
+        }};
+        objs.set(id, {state, obj: new DiscordStore(state, {})});
+      }
+      const o = objs.get(id);
+      return {fetch: req => o.obj.fetch(req)};
+    },
+  };
+  return ns;
+}
+
+// ---- 假 Discord API
+const kp = await crypto.subtle.generateKey({name: "Ed25519"}, true, ["sign", "verify"]);
+const PUB = hex(await crypto.subtle.exportKey("raw", kp.publicKey));
+const other = await crypto.subtle.generateKey({name: "Ed25519"}, true, ["sign", "verify"]);
+let api = {me: {status: 200, body: {id: APP_ID, verify_key: PUB}}, send: {status: 200, body: {id: "345678901234567890"}}};
+let calls = [];
+globalThis.fetch = async (url, init = {}) => {
+  calls.push({url: String(url), init});
+  const u = String(url);
+  if (!u.startsWith("https://discord.com/api/v10/")) throw new Error("unexpected fetch " + u);
+  const r = u.endsWith("/applications/@me") ? api.me : u.endsWith(`/channels/${CHANNEL}/messages`) ? api.send : {status: 404, body: {}};
+  if (r.throw) throw new Error("down");
+  return new Response(JSON.stringify(r.body), {status: r.status, headers: {"content-type": "application/json"}});
+};
+
+async function sign(key, ts, body) {
+  return hex(await crypto.subtle.sign({name: "Ed25519"}, key.privateKey, new TextEncoder().encode(ts + body)));
+}
+
+function bundle(extra = {}) {
+  const png = Buffer.alloc(200 * 1024, 7); png.set([0x89, 0x50, 0x4e, 0x47], 0);     // 200 KiB：跨两个以上存储块
+  return {v: 1, channel_id: CHANNEL, app_id: APP_ID, public_key: PUB, ttl_days: 14,
+          message: {flags: 1 << 15, components: [{type: 17, components: [{type: 10, content: "hi"},
+            {type: 1, components: [{type: 2, style: 2, label: "六维图", custom_id: "ss|{K}|0|r"}, {type: 2, style: 2, label: "详情", custom_id: "ss|{K}|0|d"}]},
+            {type: 1, components: [{type: 2, style: 2, label: "六维图", custom_id: "ss|{K}|1|r"}, {type: 2, style: 2, label: "详情", custom_id: "ss|{K}|1|d"}]}]}]},
+          players: [{name: "A", short: "short A", full: "full A", png: png.toString("base64")}, {name: "B", short: "short B", full: "full B", png: ""}],
+          labels: {radar_title: "六维图", expand: "展开全部", collapse: "收起", expired: "已过期", no_image: "没有图"}, ...extra};
+}
+
+const req = (path, init = {}) => new Request(ORIGIN + path, init);
+const post = (env, body, auth = TOKEN) => worker.fetch(req("/discord/post", {method: "POST", body: JSON.stringify(body),
+  headers: auth ? {Authorization: auth, "content-type": "application/json"} : {}}), env);
+async function interact(env, payload, {key = kp, tamper = false, sig = null, ts = String(Math.floor(now / 1000))} = {}) {
+  const body = JSON.stringify(payload);
+  const s = sig !== null ? sig : await sign(key, ts, body);
+  return worker.fetch(req("/discord/interactions", {method: "POST", body: tamper ? body.replace("}", ',"x":1}') : body,
+    headers: {"X-Signature-Ed25519": s, "X-Signature-Timestamp": ts, "content-type": "application/json"}}), env);
+}
+const press = (env, cid, o) => interact(env, {type: 3, application_id: APP_ID, data: {custom_id: cid}, token: "itok"}, o);
+
+const pass = [], fail = [];
+async function t(name, fn) {
+  calls = []; api = {me: {status: 200, body: {id: APP_ID, verify_key: PUB}}, send: {status: 200, body: {id: "345678901234567890"}}};
+  try { await fn(); pass.push(name); } catch (e) { fail.push([name, String(e && e.stack || e)]); }
+}
+function ok(c, m) { if (!c) throw new Error(m || "assert"); }
+
+await t("verify_valid_and_invalid", async () => {
+  const ts = "1700000000", body = '{"type":1}';
+  const s = await sign(kp, ts, body);
+  ok(await verifyDiscord(PUB, s, ts, body), "valid");
+  ok(!(await verifyDiscord(PUB, s, ts, body + " ")), "tampered body");
+  ok(!(await verifyDiscord(PUB, s, "1700000001", body)), "other timestamp");
+  ok(!(await verifyDiscord(hex(await crypto.subtle.exportKey("raw", other.publicKey)), s, ts, body)), "other key");
+  ok(!(await verifyDiscord(PUB, s.slice(0, 126), ts, body)), "short sig");
+  ok(!(await verifyDiscord(PUB, "zz" + s.slice(2), ts, body)), "non-hex sig");
+  ok(!(await verifyDiscord("nothex", s, ts, body)), "bad key");
+  ok(!(await verifyDiscord(PUB, s, "", body)), "no timestamp");
+});
+
+await t("not_enabled_without_binding", async () => {
+  const r = await worker.fetch(req("/discord/interactions", {method: "POST", body: "{}"}), {});
+  ok(r.status === 501, "status " + r.status);
+  const p = await (await worker.fetch(req("/ping"), {})).json();
+  ok(p.discord === false && p.proto === 2, JSON.stringify(p));
+});
+
+await t("ping_unknown_app_rejected_then_registered", async () => {
+  const env = {DISCORD: makeNs()};
+  let r = await interact(env, {type: 1, application_id: APP_ID});
+  ok(r.status === 401, "unknown app must be 401, got " + r.status);
+  r = await post(env, bundle());
+  ok(r.status === 200, "post " + r.status);
+  r = await interact(env, {type: 1, application_id: APP_ID});
+  ok(r.status === 200 && (await r.json()).type === 1, "PONG");
+  // Discord 的端点检查也会发错误签名：必须 401
+  ok((await interact(env, {type: 1, application_id: APP_ID}, {key: other})).status === 401, "wrong key");
+  ok((await interact(env, {type: 1, application_id: APP_ID}, {tamper: true})).status === 401, "tampered");
+  ok((await interact(env, {type: 1, application_id: APP_ID}, {sig: ""})).status === 401, "missing sig");
+});
+
+await t("env_public_key_override", async () => {
+  const env = {DISCORD: makeNs(), DISCORD_PUBLIC_KEY: PUB};
+  const r = await interact(env, {type: 1, application_id: APP_ID});
+  ok(r.status === 200, "status " + r.status);
+});
+
+await t("post_flow_stores_and_sends", async () => {
+  const env = {DISCORD: makeNs()};
+  const r = await post(env, bundle());
+  const j = await r.json();
+  ok(r.status === 200 && j.ok && /^[0-9a-f]{24}$/.test(j.key), JSON.stringify(j));
+  ok(j.message_id === "345678901234567890" && j.app_id === APP_ID, "ids");
+  const send = calls.find(c => c.url.endsWith("/messages"));
+  ok(send && send.init.headers.Authorization === TOKEN, "bot auth header");
+  ok(!send.init.body.includes("{K}") && send.init.body.includes(`ss|${j.key}|1|d`), "custom_id key substituted");
+  // token / 公钥以外什么都不存；存了 TTL 闹钟
+  const g = env.DISCORD.objs.get("g:" + j.key).state;
+  ok(g.alarm === now + 14 * 86400000, "ttl alarm");
+  ok(!JSON.stringify([...g.data.entries()].filter(([k]) => k === "meta")).includes("xxxx"), "no token in store");
+  ok([...g.data.keys()].filter(k => k.startsWith("img:0:")).length === 3, "png chunked");
+  // 图片原样取回
+  const img = await worker.fetch(req(`/discord/img/${j.key}/0.png`), env);
+  const buf = Buffer.from(await img.arrayBuffer());
+  ok(img.status === 200 && img.headers.get("content-type") === "image/png" && buf.length === 200 * 1024 && buf[1] === 0x50, "img");
+  ok((await worker.fetch(req(`/discord/img/${j.key}/1.png`), env)).status === 404, "no image for B");
+  ok((await worker.fetch(req(`/discord/img/${"0".repeat(24)}/0.png`), env)).status === 404, "unknown key");
+});
+
+await t("post_validation", async () => {
+  const env = {DISCORD: makeNs()};
+  ok((await post(env, bundle(), "")).status === 401, "no auth");
+  ok((await post(env, bundle(), "Bearer abc")).status === 401, "bad auth");
+  ok((await (await post(env, bundle({channel_id: "abc"}))).json()).error === "bad_channel", "bad channel");
+  ok((await (await post(env, bundle({players: new Array(17).fill({})}))).json()).error === "bad_payload", "too many players");
+  ok((await (await post(env, bundle({public_key: "0".repeat(64)}))).json()).error === "public_key_mismatch", "pk mismatch");
+  ok((await (await post(env, bundle({app_id: "999999999999999999"}))).json()).error === "app_id_mismatch", "app mismatch");
+  api.me = {status: 401, body: {}};
+  ok((await (await post(env, bundle())).json()).error === "bad_token", "discord says bad token");
+  api.me = {throw: true};
+  ok((await (await post(env, bundle())).json()).error === "discord_unreachable", "unreachable");
+  calls = []; api.me = {status: 200, body: {id: APP_ID, verify_key: PUB}};
+  ok(!calls.some(c => c.url.endsWith("/messages")), "nothing sent on validation errors");
+});
+
+await t("post_send_failure_drops_store", async () => {
+  const env = {DISCORD: makeNs()};
+  api.send = {status: 403, body: {message: "Missing Access", code: 50001}};
+  const r = await post(env, bundle());
+  const j = await r.json();
+  ok(r.status === 403 && j.error === "discord" && j.status === 403, JSON.stringify(j));
+  const games = [...env.DISCORD.objs.entries()].filter(([k]) => k.startsWith("g:"));
+  ok(games.length === 1 && games[0][1].state.data.size === 0, "dropped");
+});
+
+await t("buttons_radar_detail_expand_collapse", async () => {
+  const env = {DISCORD: makeNs()};
+  const {key} = await (await post(env, bundle())).json();
+  let j = await (await press(env, `ss|${key}|0|r`)).json();
+  ok(j.type === 4 && j.data.flags === ((1 << 6) | (1 << 15)), "ephemeral v2");
+  const media = j.data.components[0].components[1];
+  ok(media.type === 12 && media.items[0].media.url === `${ORIGIN}/discord/img/${key}/0.png`, JSON.stringify(media));
+  j = await (await press(env, `ss|${key}|1|r`)).json();
+  ok(j.data.components[0].components[0].content.includes("没有图"), "no image text");
+  j = await (await press(env, `ss|${key}|0|d`)).json();
+  ok(j.type === 4 && j.data.components[0].components[0].content === "short A", "detail short");
+  ok(j.data.components[1].components[0].custom_id === `ss|${key}|0|f` && j.data.components[1].components[0].label === "展开全部", "expand btn");
+  j = await (await press(env, `ss|${key}|0|f`)).json();
+  ok(j.type === 7 && j.data.components[0].components[0].content === "full A", "expand updates in place");
+  ok(j.data.components[1].components[0].custom_id === `ss|${key}|0|c`, "collapse btn");
+  j = await (await press(env, `ss|${key}|0|c`)).json();
+  ok(j.type === 7 && j.data.components[0].components[0].content === "short A", "collapse");
+});
+
+await t("expired_and_garbage_ids", async () => {
+  const env = {DISCORD: makeNs()};
+  const {key} = await (await post(env, bundle())).json();
+  let j = await (await press(env, "ss|nothex|0|r")).json();
+  ok(j.type === 4 && j.data.components[0].components[0].content.includes("expired"), "garbage id");
+  j = await (await press(env, `ss|${key}|9|d`)).json();
+  ok(j.data.components[0].components[0].content === "已过期", "unknown player");
+  // TTL 到期：闹钟清空
+  now += 15 * 86400000;
+  await env.DISCORD.objs.get("g:" + key).obj.alarm();
+  j = await (await press(env, `ss|${key}|0|d`)).json();
+  ok(j.data.components[0].components[0].content.includes("这条战报的数据已过期"), "expired after alarm");
+  ok((await worker.fetch(req(`/discord/img/${key}/0.png`), env)).status === 404, "image gone");
+});
+
+process.stdout.write(JSON.stringify({pass, fail}));
+process.exit(fail.length ? 1 : 0);

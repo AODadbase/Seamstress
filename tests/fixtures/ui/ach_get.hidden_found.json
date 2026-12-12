@@ -64,12 +64,12 @@
         "cs": 262,
         "level": 18,
         "six": {
-         "kda": 7.67,
-         "dmg": 45012,
-         "tank": 24300,
-         "farm": 12100,
-         "cc": 21,
-         "vision": 22
+         "kda": 48,
+         "dmg": 100,
+         "tank": 36,
+         "farm": 100,
+         "cc": 33,
+         "vision": 23
         },
         "ranks": {
          "kda": 2,
@@ -129,7 +129,8 @@
           14,
           2
          ]
-        ]
+        ],
+        "bt": "main_carry"
        },
        {
         "key": "a1b2c3d4e5f60718",
@@ -151,12 +152,12 @@
         "cs": 231,
         "level": 18,
         "six": {
-         "kda": 16.0,
-         "dmg": 41200,
-         "tank": 39400,
-         "farm": 9820,
-         "cc": 34,
-         "vision": 31
+         "kda": 100,
+         "dmg": 92,
+         "tank": 59,
+         "farm": 81,
+         "cc": 53,
+         "vision": 32
         },
         "ranks": {
          "kda": 1,
@@ -216,7 +217,8 @@
           14,
           2
          ]
-        ]
+        ],
+        "bt": "the_wall"
        },
        {
         "key": "0f1e2d3c4b5a6978",
@@ -238,12 +240,12 @@
         "cs": 168,
         "level": 17,
         "six": {
-         "kda": 4.17,
-         "dmg": 24800,
-         "tank": 55300,
-         "farm": 8950,
-         "cc": 58,
-         "vision": 47
+         "kda": 26,
+         "dmg": 55,
+         "tank": 83,
+         "farm": 74,
+         "cc": 91,
+         "vision": 49
         },
         "ranks": {
          "kda": 3,
@@ -303,7 +305,8 @@
           11,
           2
          ]
-        ]
+        ],
+        "bt": "lifeline"
        },
        {
         "key": "name:路人甲",
@@ -325,12 +328,12 @@
         "cs": 205,
         "level": 17,
         "six": {
-         "kda": 2.0,
-         "dmg": 22100,
-         "tank": 67000,
-         "farm": 9780,
-         "cc": 19,
-         "vision": 18
+         "kda": 12,
+         "dmg": 49,
+         "tank": 100,
+         "farm": 81,
+         "cc": 30,
+         "vision": 19
         },
         "ranks": {
          "kda": 6,
@@ -390,7 +393,8 @@
           14,
           2
          ]
-        ]
+        ],
+        "bt": "tempo_player"
        },
        {
         "key": "5b0a7e11c2d3f405",
@@ -412,12 +416,12 @@
         "cs": 31,
         "level": 15,
         "six": {
-         "kda": 4.0,
-         "dmg": 9800,
-         "tank": 16300,
-         "farm": 5270,
-         "cc": 41,
-         "vision": 88
+         "kda": 25,
+         "dmg": 22,
+         "tank": 24,
+         "farm": 44,
+         "cc": 64,
+         "vision": 92
         },
         "ranks": {
          "kda": 4,
@@ -477,7 +481,8 @@
           14,
           2
          ]
-        ]
+        ],
+        "bt": "cs_machine"
        }
       ]
      },
@@ -508,12 +513,12 @@
         "cs": 240,
         "level": 17,
         "six": {
-         "kda": 1.67,
-         "dmg": 31000,
-         "tank": 35400,
-         "farm": 10610,
-         "cc": 12,
-         "vision": 19
+         "kda": 10,
+         "dmg": 69,
+         "tank": 53,
+         "farm": 88,
+         "cc": 19,
+         "vision": 20
         },
         "ranks": {
          "kda": 9,
@@ -573,7 +578,8 @@
           14,
           2
          ]
-        ]
+        ],
+        "bt": "map_awareness"
        },
        {
         "key": "name:Teemo4Life",
@@ -595,12 +601,12 @@
         "cs": 211,
         "level": 17,
         "six": {
-         "kda": 1.62,
-         "dmg": 27500,
-         "tank": 29900,
-         "farm": 9850,
-         "cc": 26,
-         "vision": 25
+         "kda": 10,
+         "dmg": 61,
+         "tank": 45,
+         "farm": 81,
+         "cc": 41,
+         "vision": 26
         },
         "ranks": {
          "kda": 10,
@@ -660,7 +666,8 @@
           14,
           2
          ]
-        ]
+        ],
+        "bt": "engage_tank"
        },
        {
         "key": "name:中单小王子",
@@ -682,12 +689,12 @@
         "cs": 225,
         "level": 16,
         "six": {
-         "kda": 2.0,
-         "dmg": 20300,
-         "tank": 20200,
-         "farm": 9250,
-         "cc": 17,
-         "vision": 21
+         "kda": 12,
+         "dmg": 45,
+         "tank": 30,
+         "farm": 76,
+         "cc": 27,
+         "vision": 22
         },
         "ranks": {
          "kda": 6,
@@ -747,7 +754,8 @@
           14,
           2
          ]
-        ]
+        ],
+        "bt": "kda_master"
        },
        {
         "key": "name:KoreanJungler",
@@ -769,12 +777,12 @@
         "cs": 151,
         "level": 16,
         "six": {
-         "kda": 1.88,
-         "dmg": 17700,
-         "tank": 44600,
-         "farm": 9000,
-         "cc": 31,
-         "vision": 40
+         "kda": 12,
+         "dmg": 39,
+         "tank": 67,
+         "farm": 74,
+         "cc": 48,
+         "vision": 42
         },
         "ranks": {
          "kda": 8,
@@ -834,7 +842,8 @@
           11,
           2
          ]
-        ]
+        ],
+        "bt": "siege_engine"
        },
        {
         "key": "name:辅助不送",
@@ -856,12 +865,12 @@
         "cs": 38,
         "level": 14,
         "six": {
-         "kda": 2.43,
-         "dmg": 7600,
-         "tank": 30700,
-         "farm": 5640,
-         "cc": 64,
-         "vision": 96
+         "kda": 15,
+         "dmg": 17,
+         "tank": 46,
+         "farm": 47,
+         "cc": 100,
+         "vision": 100
         },
         "ranks": {
          "kda": 5,
@@ -921,11 +930,13 @@
           14,
           2
          ]
-        ]
+        ],
+        "bt": "assist_master"
        }
       ]
      }
     ],
+    "sv": 2,
     "v": 2,
     "score": [
      39,

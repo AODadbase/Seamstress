@@ -24,6 +24,7 @@ from types import SimpleNamespace
 
 from . import bets as B
 from . import postgame as P
+from . import sixdim
 from .coins import day_key
 
 log = logging.getLogger(__name__)
@@ -203,7 +204,20 @@ def six_block(game: dict) -> dict:
             "mvp": _record_mvp(game, 0),
             # 斗魂有 7 支对手队，写哪一个都没有意义 → -1（裁定 2）
             "mvp_enemy": -1 if mode == "CHERRY" or len(game.get("teams") or []) != 2 else _record_mvp(game, 1),
-            "est": [i for i, p in enumerate(ps) if p.get("dead_est")]}
+            "est": [i for i, p in enumerate(ps) if p.get("dead_est")],
+            # WS3：六维是复合评分（0–100）时为 True；subs = 每人每轴的子指标拆解 [[id, 显示文字, 0–100 分]]
+            "rated": bool(game.get("sv")),
+            "subs": [{k: [[r[0], sixdim.fmt(r[0], r[1]), int(r[2])] for r in rows if len(r) >= 3]
+                      for k, rows in (p.get("sub") or {}).items()} for p in ps],
+            "sub_names": {lg: {m: sixdim.label(m, lg) for m in sixdim.BY_ID} for lg in ("zh", "en")},
+            # WS3：播报称号（每人一个，全场不重复）：{id, icon, zh, en, dzh, den}；旧记录没有 → None
+            "bt": [_bt(p.get("bt")) for p in ps]}
+
+
+def _bt(tid) -> dict | None:
+    from . import broadcast
+    t = broadcast.BY_ID.get(str(tid or ""))
+    return None if t is None else {"id": t.id, "icon": t.icon, "zh": t.zh, "en": t.en, "dzh": t.dzh, "den": t.den}
 
 
 def pid_net(game: dict, pid: str) -> tuple[int, int]:

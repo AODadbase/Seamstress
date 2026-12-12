@@ -19,7 +19,8 @@ def test_presets_visible(lib):
     sid = netease.PRESETS["baron"][1]
     assert sid in lib.songs
     assert lib.scenes["baron"] == {"type": "song", "ref": sid}
-    assert lib.scenes["lobby"]["type"] == "playlist"
+    assert lib.scenes["lobby"] == {"type": "song", "ref": netease.PRESETS["lobby"][1]}     # WS3：Spin The Wheel
+    assert lib.scenes["matchmaking"]["type"] == "playlist"
 
 
 def test_custom_playlist_shared_and_delete(lib):

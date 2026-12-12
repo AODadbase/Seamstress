@@ -54,7 +54,7 @@ function model(d) {
   const mateOfPid = new Map(mates.filter(m => m.pid).map(m => [m.pid, m]));
   const myTeam = ((g.teams || []).find(t => t.mine) || {}).team;
   return {d, g, ps, six, mates, me, byPid, mateOfIdx, mateOfPid, myTeam, nv: !!g.no_vision, n: ps.length || 10,
-    est: new Set((six.est || []).map(String)), arena: R().isArena(g)};
+    est: new Set((six.est || []).map(String)), arena: R().isArena(g), rated: !!six.rated};
 }
 const pname = (M, pid) => M.byPid[pid] || '';
 const champ = p => R().names.champ(p);
@@ -307,7 +307,12 @@ function onKey(e) {
 function toggleAll() {
   const folds = [...panel.querySelectorAll('.db-body .rc-fold')].map(x => x._f).filter(Boolean);
   const on = !folds.every(f => f.isOpen());
-  folds.forEach(f => { if (f.isOpen() !== on) f.set(on, false); });
+  // 展开队友折页时才生成的内层折页（WS3 六维拆解）也跟着一起展开 / 收起：最多再扫两轮
+  const seen = new Set();
+  for (let pass = 0, list = folds; pass < 3 && list.length; pass++) {
+    list.forEach(f => { seen.add(f); if (f.isOpen() !== on) f.set(on, false); });
+    list = [...panel.querySelectorAll('.db-body .rc-fold')].map(x => x._f).filter(f => f && !seen.has(f));
+  }
   els.all.textContent = t(on ? 'db_all_close' : 'db_all_open');
 }
 
@@ -521,9 +526,9 @@ function firsts(M) {
     const cell = h('span', 'one', '1'); cell.setAttribute('aria-hidden', 'true');
     const ax = h('span', 'ax'); ax.append(R().axisGlyph(k, M.nv), h('span', null, R().axisName(k, M.nv)));
     const nm = h('b', 'who', mate ? p.name : (p.name || champ(p))); nm.title = `${p.name} · ${champ(p)}`;
-    tg.append(cell, ax, nm, h('span', 'v num', R().rawValue(k, v, M.nv, M.est.has(String(idx)))));
+    tg.append(cell, ax, nm, h('span', 'v num', R().rawValue(k, v, M.nv, M.est.has(String(idx)), M.rated)));
     if (tie) tg.append(h('small', 'tie', t('db_tie')));
-    tg.setAttribute('aria-label', `${R().axisName(k, M.nv)} · ${p.name} · ${R().rawValue(k, v, M.nv, M.est.has(String(idx)))}`);
+    tg.setAttribute('aria-label', `${R().axisName(k, M.nv)} · ${p.name} · ${R().rawValue(k, v, M.nv, M.est.has(String(idx)), M.rated)}`);
     grid.append(tg);
   });
   if (ours >= 4) head.append(h('span', 'db-took', t('db_took', {n: ours})));
@@ -588,7 +593,7 @@ function buildRadar(b, M) {
   const svg = document.createElementNS(NS, 'svg');
   const series = M.mates.filter(m => (M.six.norm || [])[m.idx]).map(m => ({key: String(m.idx), label: m.name, thread: m.slot,
     values: M.six.values[m.idx], norm: M.six.norm[m.idx], ranks: M.six.ranks[m.idx]}));
-  const api = R().radar(svg, series, {interactive: true, size: 400, nv: M.nv, n: M.n, est: M.est});
+  const api = R().radar(svg, series, {interactive: true, size: 400, nv: M.nv, n: M.n, est: M.est, rated: M.rated});
   svg.classList.add('db-rsvg');
   // 顶点说明：把 <title> 换成同一个浮动说明（悬停 = tooltip，键盘 = 读屏）
   svg.querySelectorAll('.eye').forEach((e, i) => { const tt = e.querySelector('title'); e.dataset.tip = tt ? tt.textContent : ''; if (tt) tt.remove(); e.dataset.j = i % 6; });
@@ -644,7 +649,7 @@ function buildRadar(b, M) {
     const tbd = h('tbody'); tb.append(tbd);
     series.forEach(s => {
       const m = M.mateOfIdx.get(+s.key), tr = h('tr'); const th = h('th'); th.append(nameEl(m.name, m.me)); tr.append(th);
-      R().SIX.forEach((k, j) => tr.append(h('td', 'num', `${R().rawValue(k, s.values[j], M.nv, M.est.has(s.key))} · #${s.ranks[j]}`)));
+      R().SIX.forEach((k, j) => tr.append(h('td', 'num', `${R().rawValue(k, s.values[j], M.nv, M.est.has(s.key), M.rated)} · #${s.ranks[j]}`)));
       tbd.append(tr);
     });
     table.append(tb);
@@ -1039,8 +1044,13 @@ function buildMate(b, M, m) {
     achBox.append(more);
   }
   sec('db_sec_ach', achBox);
-  // 称号：名人堂称号变化 + 新得的隐藏 / 组队称号（20px 小缎带，不播启动特效）
+  // 称号：本局播报称号（WS3）+ 名人堂称号变化 + 新得的隐藏 / 组队称号（20px 小缎带，不播启动特效）
   const tbox = h('div', 'db-titles');
+  const bt = ((M.six.bt || [])[m.idx]) || null;
+  if (bt) {
+    const zh = typeof LANG !== 'undefined' && LANG === 'zh';
+    const l = h('div', 'ln'); l.append(h('span', 'tn', `${bt.icon || ''} ${zh ? bt.zh : bt.en}`.trim()), h('small', 'muted', zh ? bt.dzh : bt.den)); tbox.append(l);
+  }
   if (m.fame && (m.fame.before || m.fame.after)) {
     const fb = m.fame.before || {}, fa = m.fame.after || {}, id = fa.id || fb.id, nm = R().names.fame(id);
     if (nm) {
@@ -1066,8 +1076,38 @@ function buildMate(b, M, m) {
     if ((+m.coin.fee || 0) > 0) c.append(h('small', 'muted', t('db_fee_paren', {x: F().num(m.coin.fee)})));
     sec('db_coin', c);
   }
+  const sx = sixFold(M, m); if (sx) box.append(sx);
   if (m.duo) box.append(duo(m));
   b.append(box);
+}
+// WS3：六维子指标拆解（复用 RECAP 折页；默认收起）。每轴一行：图标 · 轴名 · 评分条 · 名次；下面是子指标原值与得分
+function sixFold(M, m) {
+  const subs = (M.six.subs || [])[m.idx]; const vals = (M.six.values || [])[m.idx] || [], rk = (M.six.ranks || [])[m.idx] || [];
+  if (!M.rated || !subs || !Object.keys(subs).length) return null;
+  const names = (M.six.sub_names || {})[typeof LANG !== 'undefined' && LANG === 'zh' ? 'zh' : 'en'] || {};
+  const f = R().fold('six:' + (m.pid || 'i' + m.idx), t('db_six_detail'), t('db_six_detail_sum'), body => {
+    const list = h('div', 'db-sx');
+    R().SIX.forEach((k, j) => {
+      const row = h('div', 'ax');
+      const hd = h('div', 'axh');
+      const nm = h('span', 'nm'); nm.append(R().axisGlyph(k, M.nv), h('b', null, R().axisName(k, M.nv)));
+      const bar = h('i', 'bar'); bar.style.setProperty('--w', Math.max(0, Math.min(100, +vals[j] || 0)) + '%');
+      hd.append(nm, bar, h('span', 'sc num', String(Math.round(+vals[j] || 0))), h('span', 'rk num', rk[j] ? '#' + rk[j] : ''));
+      row.append(hd);
+      const ul = h('ul', 'subs');
+      (subs[k] || []).forEach(([id, text, sc]) => {
+        const li = h('li'); const mb = h('i', 'mb'); mb.style.setProperty('--w', Math.max(0, Math.min(100, +sc || 0)) + '%');
+        li.append(h('span', 'sn', names[id] || id), h('span', 'sv num', text), mb);
+        li.setAttribute('aria-label', `${names[id] || id} ${text} · ${Math.round(+sc || 0)}/100`);
+        ul.append(li);
+      });
+      row.append(ul); list.append(row);
+    });
+    body.append(h('p', 'db-hint', t('db_six_detail_hint')), list);
+  }, null, null, OPEN);
+  f.el._f = f; f.el.classList.add('db-sxf'); f.btn.addEventListener('click', () => { syncAllLabel(); fit(); });
+  f.set(f.open(), false);
+  return f.el;
 }
 function achCard(a, m) {
   const c = h('span', 'db-ach r-' + (a.rarity || 'silver'));
@@ -1360,6 +1400,18 @@ css.textContent = `
 .db-pop{position:absolute;z-index:7;margin-top:4px;padding:12px;border-radius:var(--r-md);background:var(--bg-deep);box-shadow:inset 0 0 0 1px var(--line-strong),0 8px 24px color-mix(in srgb,var(--bg-deep) 70%,transparent);
   display:flex;flex-direction:column;gap:8px;max-height:360px;overflow:auto}
 .db-titles{display:flex;flex-direction:column;gap:6px}
+.db-sxf{margin-top:8px}
+.db-sx{display:flex;flex-direction:column;gap:10px}
+.db-sx .axh{display:grid;grid-template-columns:minmax(84px,auto) minmax(0,1fr) 32px 32px;align-items:center;gap:8px}
+.db-sx .axh .nm{display:inline-flex;align-items:center;gap:6px;font-size:12px}
+.db-sx .bar,.db-sx .mb{display:block;height:6px;background:var(--surface-2);position:relative;overflow:hidden}
+.db-sx .bar::after,.db-sx .mb::after{content:"";position:absolute;inset:0 auto 0 0;width:var(--w);background:var(--th,var(--gwen))}
+.db-sx .mb{height:3px;opacity:.8}
+.db-sx .sc{font-weight:600;text-align:right}
+.db-sx .rk{font-size:11px;color:var(--muted);text-align:right}
+.db-sx .subs{list-style:none;margin:4px 0 0;padding:0 0 0 22px;display:grid;gap:3px}
+.db-sx .subs li{display:grid;grid-template-columns:minmax(0,1fr) auto 64px;align-items:center;gap:8px;font-size:11px;color:var(--text-2)}
+.db-sx .subs .sv{color:var(--text)}
 .db-titles .ln{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .db-titles .chg{font-size:12px;color:var(--text-2)}
 .db-titles .tn{font-weight:600}

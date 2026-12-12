@@ -366,7 +366,10 @@ def test_11_summary_and_survival_estimate(tmp_path):
         assert set(s) == {"kda", "kp", "rank_sum", "alive", "alive_est", "net", "ach_n", "title_n"}
         assert s["kda"] == f"{p['k']}/{p['d']}/{p['a']}" and s["kp"] == p["kp"]
         assert s["rank_sum"] == sum(p["ranks"].values()) and s["alive"] == v["game"]["len"] - p["dead"]
-        assert s["alive_est"] == p["dead_est"] and s["alive"] == next(r[5] for i, r in enumerate(v["six"]["values"]) if i == m["idx"])
+        assert s["alive_est"] == p["dead_est"]
+        # WS3：六维第 6 轴是存活**评分**（0–100），存活秒数只在概要块里；它的"存活时间占比"子指标与概要块同一来源
+        sub = dict((r[0], r[1]) for r in p["sub"]["vision"])
+        assert abs(sub["alive_pct"] - s["alive"] / v["game"]["len"]) < 0.01
     me = mate(v, "me")
     assert me["summary"]["ach_n"] == len(me["ach"]) + me["ach_more"]
     assert me["summary"]["title_n"] == len(me["titles"]["hidden"]) + len(me["titles"]["party"])

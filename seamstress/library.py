@@ -46,6 +46,14 @@ def is_local(sid: str) -> bool:
     return str(sid).startswith("local:")
 
 
+DEFAULTS_V = 2          # 2.0.3：大厅 / 五杀新默认（_migrate_defaults）
+
+
+def preset_pid(nid: str) -> str:
+    """预设歌单的 id：preset-<网易云 id>；多专辑合集（逗号分隔）用 - 连起来。"""
+    return "preset-" + str(nid).replace(",", "-")
+
+
 class Library:
     def __init__(self, player: str = "netease"):
         self.player = player
@@ -69,9 +77,16 @@ class Library:
         self.playlists = data.get("playlists", {})
         self.scenes = data.get("scenes", {})
         self.tarot = data.get("tarot", {}) or {}
+        self.defaults_v = int(data.get("defaults_v") or 0)
+        fresh = not data
         changed = self._ensure_presets() if self.player == "netease" else False
-        if not data and self.player == "netease":
+        if fresh and self.player == "netease":
             changed |= self._migrate_links()
+        if self.player == "netease" and self.defaults_v < DEFAULTS_V:
+            if not fresh:
+                self._migrate_defaults()
+            self.defaults_v = DEFAULTS_V
+            changed = True
         if changed:
             self.save()
 
@@ -80,20 +95,35 @@ class Library:
             tmp = path(self.player) + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump({"songs": self.songs, "playlists": self.playlists, "scenes": self.scenes,
-                           "tarot": self.tarot},
+                           "tarot": self.tarot, "defaults_v": getattr(self, "defaults_v", 0)},
                           f, ensure_ascii=False, indent=1)
             os.replace(tmp, path(self.player))
+
+    def _migrate_defaults(self) -> None:
+        """2.0.3（WS3）：大厅 / 五杀换了新默认。只改还停在旧默认值上的场景；用户自己换过的不动。"""
+        from .netease import OLD_PRESETS, PRESETS
+        for scene, (kind, nid) in OLD_PRESETS.items():
+            sc = self.scenes.get(scene) or {}
+            old_ref = f"preset-{nid}" if kind == "playlist" else nid
+            want = "playlist" if kind == "playlist" else "song"
+            if sc.get("type") == want and sc.get("ref") == old_ref:
+                nk, new_id, _name = PRESETS[scene]
+                self.scenes[scene] = ({"type": "song", "ref": new_id} if nk == "song"
+                                      else {"type": "playlist", "ref": preset_pid(new_id)})
+                log.info("场景【%s】还是旧默认，换成 2.0.3 的新默认", scene)
 
     def _ensure_presets(self) -> bool:
         """赛事预设：预设歌单作为“预设”歌单出现，预设单曲加进歌曲库；没设置过的场景默认用预设。"""
         from .netease import PRESETS
         changed = False
         for scene, (kind, nid, name) in PRESETS.items():
-            if kind == "playlist":
-                pid = f"preset-{nid}"
+            if kind in ("playlist", "album", "albums"):
+                pid = preset_pid(nid)
                 if pid not in self.playlists:
                     self.playlists[pid] = {"id": pid, "name": name, "kind": "preset", "netease_id": nid,
                                            "songs": [], "synced_at": 0}
+                    if kind != "playlist":
+                        self.playlists[pid]["netease_kind"] = kind
                     changed = True
                 if scene not in self.scenes:
                     self.scenes[scene] = {"type": "playlist", "ref": pid}

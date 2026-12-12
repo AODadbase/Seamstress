@@ -6,6 +6,15 @@ compatibility_date = "2024-11-01"
 name = "ROOMS"
 class_name = "Room"
 
+[[durable_objects.bindings]]
+name = "DISCORD"
+class_name = "DiscordStore"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Room"]
+
+# 2.0.3 WS3：Discord 机器人（每局战报的六维图 / 详情，TTL 到期自动清空）
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["DiscordStore"]
