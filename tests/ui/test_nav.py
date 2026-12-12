@@ -744,6 +744,28 @@ def test_splash_uses_r35_shears_and_compositor_only_properties(browser, server):
     ctx.close()
 
 
+@pytest.mark.parametrize("dpr", [1, 2])
+def test_splash_wordmark_fits_inside_its_wipe_box(browser, server, dpr):
+    """R203 M2：开屏字标整个落在 .wr（overflow:hidden）里——第一个 S 不再被裁成"J"。换成更宽的字体（等宽 + 粗）也一样：字宽由 textLength 定。"""
+    ctx = browser.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=dpr)
+    p = ctx.new_page()
+    S = {"general": {"language": "zh", "player_confirmed": True, "motion_level": "full", "platform": "linux", "nav_page": "music", "nav_hint_v": 1},
+         "moments": {}, "groups": [], "players": [], "version": "2.0.3"}
+    p.route("**/api/**", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(
+        {"ok": True, "data": S} if "settings" in r.request.url else {"ok": True, "data": MOMENTS} if "/moments" in r.request.url else {"ok": False})))
+    p.goto(f"http://127.0.0.1:{server}/index.html")
+    p.wait_for_function("() => document.querySelector('#splash .word text')")
+    fit = """(font) => { const sp = document.getElementById('splash'), tx = sp.querySelector('.word text');
+        if (font) tx.style.fontFamily = font;
+        sp.getAnimations({subtree: true}).forEach(a => { a.pause(); a.currentTime = 1100; });   // 揭开动画已结束、字标还没淡出
+        const wr = sp.querySelector('.wr').getBoundingClientRect(), r = tx.getBoundingClientRect(), b = tx.getBBox(), vb = tx.ownerSVGElement.viewBox.baseVal;
+        return {in: r.left >= wr.left - .5 && r.right <= wr.right + .5, bx: b.x, br: b.x + b.width, vw: vb.width, wl: wr.left, wr: wr.right, l: r.left, r: r.right}; }"""
+    for font in (None, "'DejaVu Sans Mono', monospace", "serif"):
+        r = p.evaluate(fit, font)
+        assert r["in"] and r["bx"] >= 0 and r["br"] <= r["vw"], (font, r)
+    ctx.close()
+
+
 # ---------------- 起手 / 排除（条件 6；N1 第 3 条：只"从左往右"） ----------------
 @pytest.mark.parametrize("frm", ["music", "party"])
 def test_right_to_left_drag_never_switches(app, frm):
