@@ -109,8 +109,7 @@ header::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;ba
 .aura .w3{stroke-width:3.5;opacity:.35;filter:blur(3px)}
 .aura .sp{fill:var(--mist);opacity:.6}
 .brand h1{font-family:var(--display);font-size:22px;letter-spacing:.24em;font-weight:700;color:var(--text)}   /* U3：品牌字彩虹 slide 删除 */
-.brand small{display:block;font-size:11px;letter-spacing:.35em;color:var(--muted);margin-top:2px}
-:is(:lang(en),:lang(es)) :is(.brand small,.np-text .k){letter-spacing:.06em}   /* SKILL §2.4：拉丁文字距 ≤ .08em（U8，外壳） */
+:is(:lang(en),:lang(es)) .np-text .k{letter-spacing:.06em}   /* SKILL §2.4：拉丁文字距 ≤ .08em（U8，外壳） */
 #c-phase:has(#phase:empty){display:none}                       /* 没连上客户端时阶段芯片没有字：不留一颗空灯 */
 .chips{display:flex;gap:8px;flex-wrap:wrap}
 .chip{display:flex;align-items:center;gap:8px;padding:6px 12px;font-size:12px;border-radius:20px;
@@ -506,7 +505,6 @@ body.native header{cursor:default}
 body:not(.debug) .dbg{display:none!important}
 body:not(.debug) footer .bar .sp{flex:1}
 header{gap:16px}
-.brand small{white-space:nowrap}
 .chips{flex-wrap:nowrap;flex:none}
 .np{min-width:280px;flex:0 1 380px}
 /* N1：顶栏切换器删除，U3 为它加的"≤ 1360 宽先收副标题、正在播放让位"一并删除；腾出的位置交给品牌字与芯片，收不收由 fitHeader 按实际宽度决定 */
@@ -850,7 +848,7 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
       <path class="sp" d="M78,14 l2,6 6,2 -6,2 -2,6 -2,-6 -6,-2 6,-2z"/>
       <path class="sp" d="M10,76 l1.5,4.5 4.5,1.5 -4.5,1.5 -1.5,4.5 -1.5,-4.5 -4.5,-1.5 4.5,-1.5z"/>
     </svg><img src="logo.png" alt="" class="logo"></div>
-    <div><h1>SEAMSTRESS</h1><small data-i18n="app_sub"></small></div>
+    <div><h1>SEAMSTRESS</h1></div>
   </div>
   <!-- 针织成就入口（gate U4 第 4 条：顶栏入口归 U8；Ctrl/⌘+3 同一入口）。窄时只留徽章字形（fitHeader） -->
   <button class="hdr-sw" id="hdr-sw" type="button" onclick="SW.open()" data-i18n-title="sw_sub"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="o" d="M8 1.6l5.5 3.2v6.4L8 14.4 2.5 11.2V4.8z"/><path class="i" d="M8 4.6l2.9 1.7v3.4L8 11.4 5.1 9.7V6.3z"/></svg><span data-i18n="sw_title"></span></button>

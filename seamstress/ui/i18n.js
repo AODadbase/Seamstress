@@ -3,7 +3,7 @@ const LANGS = {zh: '中文', en: 'English', es: 'Español', ja: '日本語', ko:
 
 const I18N = {
 zh: {
-  app_sub: '英雄联盟 · 关键时刻配乐', chip_client: '客户端', chip_game: '对局',
+  chip_client: '客户端', chip_game: '对局',
   now_playing: '正在播放', stop: '停止',
   grp_client: '客户端', grp_rift: '峡谷', grp_fight: '团战时刻', grp_result: '对局结算',
   playing: '播放中', waiting_cut: '等待切换点…', disabled: '已关闭', local: '本地', local_hint: '优先播放音乐文件夹里的歌',
@@ -46,7 +46,7 @@ zh: {
   test_fail: '没能打开 {p}。请先确认已安装并登录，必要时手动打开它，再试一次。',
 },
 en: {
-  app_sub: 'League of Legends · Key-moment soundtrack', chip_client: 'Client', chip_game: 'Match',
+  chip_client: 'Client', chip_game: 'Match',
   now_playing: 'Now playing', stop: 'Stop',
   grp_client: 'Client', grp_rift: 'The Rift', grp_fight: 'Teamfights', grp_result: 'Game end',
   playing: 'Playing', waiting_cut: 'Waiting for a cut point…', disabled: 'Off', local: 'Local', local_hint: 'Plays songs from your music folder first',
@@ -89,7 +89,7 @@ en: {
   test_fail: "Couldn't open {p}. Make sure it's installed and signed in, open it manually if needed, and try again.",
 },
 es: {
-  app_sub: 'League of Legends · Música para los momentos clave', chip_client: 'Cliente', chip_game: 'Partida',
+  chip_client: 'Cliente', chip_game: 'Partida',
   now_playing: 'Reproduciendo', stop: 'Detener',
   grp_client: 'Cliente', grp_rift: 'La Grieta', grp_fight: 'Peleas de equipo', grp_result: 'Fin de partida',
   playing: 'Sonando', waiting_cut: 'Esperando un punto de corte…', disabled: 'Desactivado', local: 'Local', local_hint: 'Usa primero las canciones de tu carpeta de música',
@@ -132,7 +132,7 @@ es: {
   test_fail: 'No se pudo abrir {p}. Comprueba que está instalado y con sesión iniciada, ábrelo a mano si hace falta y vuelve a probar.',
 },
 ja: {
-  app_sub: 'リーグ・オブ・レジェンド · 名場面BGM', chip_client: 'クライアント', chip_game: '試合',
+  chip_client: 'クライアント', chip_game: '試合',
   now_playing: '再生中', stop: '停止',
   grp_client: 'クライアント', grp_rift: 'リフト', grp_fight: '集団戦', grp_result: '試合結果',
   playing: '再生中', waiting_cut: '切り替えポイント待ち…', disabled: 'オフ', local: 'ローカル', local_hint: '音楽フォルダの曲を優先して再生',
@@ -175,7 +175,7 @@ ja: {
   test_fail: '{p} を開けませんでした。インストールとログインを確認し、必要なら手動で開いてからもう一度試してください。',
 },
 ko: {
-  app_sub: '리그 오브 레전드 · 결정적 순간의 BGM', chip_client: '클라이언트', chip_game: '게임',
+  chip_client: '클라이언트', chip_game: '게임',
   now_playing: '재생 중', stop: '정지',
   grp_client: '클라이언트', grp_rift: '협곡', grp_fight: '한타', grp_result: '게임 결과',
   playing: '재생 중', waiting_cut: '전환 지점 기다리는 중…', disabled: '꺼짐', local: '로컬', local_hint: '음악 폴더의 곡을 먼저 재생',
