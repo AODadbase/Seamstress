@@ -105,7 +105,7 @@ def test_preview_debounced_then_place(env):
     P.p.wait_for_function("() => !document.querySelector('.pt-mkt[data-m=dmg] .pt-prev').hidden")
     assert [a for n, a in P.calls if n == "bet_preview"][-1] == {"market": "dmg", "add": 10}
     pv = P.js("() => document.querySelector('.pt-mkt[data-m=dmg] .pt-prev').textContent")
-    assert "+90" in pv and "手续费 −4" in pv and "到手 +86" in pv and "多 10" in pv
+    assert "+90" in pv and "手续费 −4" in pv and "实得 +86" in pv and "多 10" in pv
     P.p.click(".pt-mkt[data-m=dmg] .pt-form button")
     P.p.wait_for_function("() => document.querySelector('#pt-in-dmg').value === ''")
     assert [a for n, a in P.calls if n == "bet_place"] == [{"market": "dmg", "add": 10, "borrow": False}]
@@ -388,7 +388,7 @@ def test_friends_above_the_fold_1440(env):
 
 
 def test_ledger_available_loan_subtracts_debt(env):
-    """N1 / PM：明细抽屉写"借款额度 620"+"现在可借"（有欠款 = 0 + 还清前不能再借；本局已借 40 → 580）。"""
+    """N1 / PM：明细抽屉写"借款额度 620"+"现在可借"（有欠款 = 0 + 还清前无法借款；本局已借 40 → 580）。"""
     def ledger(coins):
         P = open_page(env, stubs(coins=coins))
         P.p.click(".pt-earn [data-act=ledger]")
@@ -398,7 +398,7 @@ def test_ledger_available_loan_subtracts_debt(env):
         P.close()
         return kv, txt
     kv, txt = ledger("coins.debt")
-    assert kv["借款额度"] == "620" and kv["现在可借"] == "0" and "还清前不能再借" in txt, kv
+    assert kv["借款额度"] == "620" and kv["现在可借"] == "0" and "还清前无法借款" in txt, kv
     assert "可借额度" not in txt
     kv, _ = ledger("coins.loan_pending")
     assert kv["现在可借"] == "580", kv
@@ -452,7 +452,7 @@ def test_stake_input_takes_whole_numbers_only(env):
 
 
 def test_insufficient_beyond_loan_room_says_how_much(env):
-    """N4：差额超过能借的数时补一句"最多能借 420"。"""
+    """N4：差额超过能借的数时补一句"最多可借 420"。"""
     r = fx("bet_place.insufficient")
     r["extra"].update(need=500, loan_room=420)
     P = open_page(env, stubs(bet_place=r))
@@ -460,7 +460,7 @@ def test_insufficient_beyond_loan_room_says_how_much(env):
     P.p.click(".pt-mkt[data-m=both] .pt-form button")
     P.p.wait_for_function("() => document.querySelector('[data-m=both] .pt-merr').textContent")
     msg = P.js("() => document.querySelector('[data-m=both] .pt-merr').textContent")
-    assert "还差 500" in msg and "最多能借 420" in msg, msg
+    assert "还差 500" in msg and "最多可借 420" in msg, msg
     assert not P.js("() => !!document.querySelector('.pt-dlg')")
     P.close()
 

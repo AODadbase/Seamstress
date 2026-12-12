@@ -5667,7 +5667,7 @@
      "id": "main_carry",
      "icon": "🔥",
      "zh": "主C",
-     "en": "Main Carry",
+     "en": "Primary Carry",
      "dzh": "对英雄伤害全队第一，占比 30%–40%",
      "den": "Top team damage at 30–40% share"
     },
@@ -5675,7 +5675,7 @@
      "id": "the_wall",
      "icon": "🛡️",
      "zh": "不倒之墙",
-     "en": "The Wall",
+     "en": "Unbreakable Wall",
      "dzh": "承伤全队第一且死亡不超过 3 次",
      "den": "Most damage absorbed on the team with 3 deaths or fewer"
     },
@@ -5683,7 +5683,7 @@
      "id": "lifeline",
      "icon": "💠",
      "zh": "妙手回春",
-     "en": "Lifeline",
+     "en": "Miracle Hands",
      "dzh": "给队友治疗全场第一且 8,000 以上",
      "den": "Most ally healing in the game, 8,000+"
     },
@@ -5698,8 +5698,8 @@
     {
      "id": "cs_machine",
      "icon": "💰",
-     "zh": "补刀机器",
-     "en": "CS Machine",
+     "zh": "补刀精算",
+     "en": "Last-Hit Precision",
      "dzh": "召唤师峡谷分均补刀 9 以上",
      "den": "9+ CS per minute on the Rift"
     },
@@ -5722,8 +5722,8 @@
     {
      "id": "kda_master",
      "icon": "⚔️",
-     "zh": "KDA 大师",
-     "en": "KDA Master",
+     "zh": "无瑕 KDA",
+     "en": "Spotless KDA",
      "dzh": "KDA 10 以上（死过至少一次）",
      "den": "KDA of 10+ with at least one death"
     },
@@ -5738,8 +5738,8 @@
     {
      "id": "assist_master",
      "icon": "🤝",
-     "zh": "助攻大师",
-     "en": "Assist Master",
+     "zh": "助攻领袖",
+     "en": "Assist Leader",
      "dzh": "助攻 20–29 次",
      "den": "20 to 29 assists"
     }

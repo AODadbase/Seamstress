@@ -230,7 +230,7 @@ def test_unsaved_changes_are_saved_first(env):
     P.js("() => { draft.general.motion_level = 'lite'; }")          # 改了还没按"保存"
     P.p.click(".pset-hd .btn")
     a = ask(P)
-    assert a["title"] == "有没保存的修改" and a["go"] == "保存修改并继续"
+    assert a["title"] == "有未保存的修改" and a["go"] == "保存修改并继续"
     P.p.click(".modal.ask .ft .btn:last-child")
     P.p.wait_for_selector(".modal.ask .ask-in")
     assert P.js("() => document.activeElement.classList.contains('ask-in')")

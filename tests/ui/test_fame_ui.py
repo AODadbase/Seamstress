@@ -456,7 +456,7 @@ def test_settled_pot_reads_paid_out(env):
 
 
 @pytest.mark.parametrize("name, fv, why", [
-    ("debt", fame_view(balance=0, blocked="debt"), "先还清欠款"),
+    ("debt", fame_view(balance=0, blocked="debt"), "请先还款"),
     ("poor", fame_view(balance=120), "还差 180"),
 ])
 def test_buy_disabled_with_reason(env, name, fv, why):
@@ -466,7 +466,7 @@ def test_buy_disabled_with_reason(env, name, fv, why):
     btns = P.js("() => [...document.querySelectorAll('.fm-dw .fm-card.s-buy.t-silver .fm-buy')].map(r => [r.querySelector('.btn').disabled, r.innerText])")
     assert btns and all(d and why in txt for d, txt in btns), btns[:2]
     if name == "debt":
-        assert "有欠款时不能买称号" in P.js("() => document.querySelector('.fm-dw').innerText")
+        assert "有欠款时无法购买称号" in P.js("() => document.querySelector('.fm-dw').innerText")
     P.close()
 
 
@@ -512,7 +512,7 @@ def test_duel_states(env, lang):
         assert P.js("() => !!document.querySelector('#pt-duels .rc-duelg')")             # 两根针尖对尖 = 单挑
         seen[d] = card
         P.close()
-    assert seen["duel_lost"][2] == (["换个称号", "重赛（60）"] if lang == "zh" else ["Switch title", "Rematch (60)"])
+    assert seen["duel_lost"][2] == (["更换称号", "重赛（60）"] if lang == "zh" else ["Switch title", "Rematch (60)"])
     assert seen["duel_won"][2] == [] and seen["duel_void"][2] == []
 
 
@@ -522,7 +522,7 @@ def test_zero_cost_rematch_reads_no_stake(env):
     P = open_page(env, stubs(pv))
     settle(P)
     btns = P.js("() => [...document.querySelectorAll('#pt-duels .fm-btns .btn')].map(b => b.textContent)")
-    assert btns[1] == "重赛（不押币）"
+    assert btns[1] == "重赛（不押注）"
     assert "押 0" not in P.js("() => document.querySelector('#pt-duels').innerText")
     P.close()
 
