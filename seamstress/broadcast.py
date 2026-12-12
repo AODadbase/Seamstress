@@ -72,7 +72,7 @@ class X:
         return [q for q in self.all if self.g(q) != self.g(p)]
 
     def opp(self, p):
-        """对位（同位置的对面）；没有位置信息 / 斗魂 → None。"""
+        """对位（同位置的敌方）；没有位置信息 / 斗魂 → None。"""
         if not p.pos or self.arena:
             return None
         return next((q for q in self.foes(p) if q.pos == p.pos), None)
@@ -191,35 +191,35 @@ T("double_penta", 9, "legend", "双五杀", "Double Pentakill", "一局两次五
   lambda p, x: p.pentas >= 2, lambda p, x: 1.0)
 T("penta_closer", 9, "legend", "五杀定局", "Pentakill Closer", "五杀，且赢下比赛", "Pentakill and the win",
   lambda p, x: p.pentas == 1 and p.win, lambda p, x: 1.0)
-T("penta_defiant", 9, "legend", "败局五杀", "Pentakill in Defeat", "五杀，但输掉比赛", "Pentakill in a lost game",
+T("penta_defiant", 9, "legend", "逆境五杀", "Pentakill in Defeat", "五杀，但输掉比赛", "Pentakill in a lost game",
   lambda p, x: p.pentas == 1 and not p.win, lambda p, x: 1.0)
 T("flawless_slaughter", 9, "legend", "无伤屠戮", "Flawless Slaughter", "零死亡且 10 杀以上", "10+ kills without dying",
   lambda p, x: p.deaths == 0 and p.kills >= 10, lambda p, x: cl(p.kills / 20))
-T("baron_heist", 9, "obj", "虎口夺龙", "Baron Heist", "抢下对面的大龙", "Stole a Baron",
+T("baron_heist", 9, "obj", "虎口夺龙", "Baron Heist", "抢下敌方的大龙", "Stole a Baron",
   lambda p, x: tl(p, "baron_steals") >= 1, lambda p, x: 1.0)
-T("elder_heist", 9, "obj", "远古截杀", "Elder Heist", "抢下对面的远古龙", "Stole an Elder Dragon",
+T("elder_heist", 9, "obj", "远古截杀", "Elder Snipe", "抢下敌方的远古龙", "Stole an Elder Dragon",
   lambda p, x: tl(p, "elder_steals") >= 1, lambda p, x: 1.0)
 T("twenty_bodies", 9, "kill", "二十斩", "Twenty Down", "单局 20 杀以上", "20+ kills",
   lambda p, x: p.kills >= 20, lambda p, x: cl(p.kills / 30))
-T("legendary_spree", 9, "kill", "超神", "Legendary", "最长连杀 8 次以上", "Killing spree of 8+",
+T("legendary_spree", 9, "kill", "超神连杀", "Legendary Spree", "最长连杀 8 次以上", "Killing spree of 8+",
   lambda p, x: p.spree >= 8, lambda p, x: cl(p.spree / 15))
-T("hexagon", 8, "rating", "六边形战士", "Complete Package", "六维名次加起来不超过 12（全场前列）", "Six-stat ranks add up to 12 or less",
+T("hexagon", 8, "rating", "六维全能", "Complete Package", "六维名次加起来不超过 12（全场前列）", "Six-stat ranks add up to 12 or less",
   lambda p, x: len(x.all) >= 6 and p.ranks and sum(p.ranks.values()) <= 12, lambda p, x: cl(1 - sum(p.ranks.values()) / 24))
-T("triple_crown", 8, "rating", "三冠王", "Triple Crown", "六维里至少 3 项全场第一", "Top of the game in 3+ of the six stats",
+T("triple_crown", 8, "rating", "三项登顶", "Three-Way Leader", "六维里至少 3 项全场第一", "Top of the game in 3+ of the six stats",
   lambda p, x: len(x.all) >= 6 and sum(1 for r in (p.ranks or {}).values() if r == 1) >= 3,
   lambda p, x: cl(sum(1 for r in p.ranks.values() if r == 1) / 6))
-T("dragon_heist", 8, "obj", "截龙", "Dragon Snipe", "抢下对面的元素龙", "Stole a dragon",
+T("dragon_heist", 8, "obj", "截龙", "Dragon Snipe", "抢下敌方的元素龙", "Stole a dragon",
   lambda p, x: tl(p, "dragon_steals") >= 1, lambda p, x: 0.9)
 T("deathless", 8, "life", "零死亡", "Untouched", "零死亡，击杀 + 助攻 10 次以上", "No deaths with 10+ takedowns",
   lambda p, x: p.deaths == 0 and p.kills + p.assists >= 10 and p.kills < 10, lambda p, x: cl((p.kills + p.assists) / 30))
-T("harvester", 8, "kill", "收割机器", "The Harvester", "单局 15–19 杀", "15 to 19 kills",
+T("harvester", 8, "kill", "收割机器", "Reaping Machine", "单局 15–19 杀", "15 to 19 kills",
   lambda p, x: 15 <= p.kills < 20, lambda p, x: cl(p.kills / 20))
 T("heart_of_team", 8, "team", "团队之魂", "Heart of the Team", "30 次助攻以上", "30+ assists",
   lambda p, x: p.assists >= 30, lambda p, x: cl(p.assists / 45))
 T("comeback_core", 8, "team", "翻盘核心", "Comeback Core", "最多落后 8 个人头以上仍赢下，本人参团率 ≥ 55%",
   "Won from 8+ kills down with 55%+ kill participation",
   lambda p, x: p.win and x.deficit(p) >= 8 and x.kp(p) >= 0.55, lambda p, x: cl(x.deficit(p) / 15))
-T("fountain_of_life", 8, "heal", "生命之泉", "Fountain of Life", "给队友的治疗 + 护盾 25,000 以上", "25,000+ healing and shielding on allies",
+T("fountain_of_life", 8, "heal", "治疗之泉", "Font of Healing", "给队友的治疗 + 护盾 25,000 以上", "25,000+ healing and shielding on allies",
   lambda p, x: p.heal_team >= 25000, lambda p, x: cl(p.heal_team / 40000))
 T("serial_triples", 8, "kill", "连环三杀", "Serial Triples", "两次以上三杀（没有四杀 / 五杀）", "Two or more triple kills, no quadra or penta",
   lambda p, x: p.triples >= 2 and p.quadras == 0 and p.pentas == 0, lambda p, x: cl(p.triples / 4))
@@ -233,13 +233,13 @@ T("quadra_finisher", 7, "kill", "四杀收官", "Quadra Finisher", "四杀，且
   lambda p, x: p.quadras >= 1 and p.pentas == 0 and p.win, lambda p, x: cl(0.7 + 0.15 * p.quadras))
 T("quadra_unrewarded", 7, "kill", "败局四杀", "Quadra in Defeat", "四杀，但输掉比赛", "Quadra kill in a lost game",
   lambda p, x: p.quadras >= 1 and p.pentas == 0 and not p.win, lambda p, x: cl(0.7 + 0.15 * p.quadras))
-T("team_firepower", 7, "dmg", "全队火力", "The Team's Firepower", "对英雄伤害占全队 40% 以上", "40%+ of the team's champion damage",
+T("team_firepower", 7, "dmg", "全队火力", "Team Firepower", "对英雄伤害占全队 40% 以上", "40%+ of the team's champion damage",
   lambda p, x: len(x.team(p)) >= 3 and x.share(p, DMG) >= 0.40, lambda p, x: cl(x.share(p, DMG) / 0.55))
-T("top_dmg_won", 7, "dmg", "全场火力第一", "Top Damage, Won", "对英雄伤害全场第一，且赢下比赛", "Most champion damage in the game, and the win",
+T("top_dmg_won", 7, "dmg", "全场火力第一", "Damage Leader in Victory", "对英雄伤害全场第一，且赢下比赛", "Most champion damage in the game, and the win",
   lambda p, x: p.win and x.grank(p, DMG) == 1 and p.damage > 0, lambda p, x: x.share(p, DMG))
 T("top_dmg_lost", 7, "dmg", "孤军火力", "Lone Firepower", "对英雄伤害全场第一，但输掉比赛", "Most champion damage in the game, but lost",
   lambda p, x: not p.win and x.grank(p, DMG) == 1 and p.damage > 0, lambda p, x: x.share(p, DMG))
-T("the_wall", 7, "tank", "不倒之墙", "The Wall", "承伤全队第一且死亡不超过 3 次", "Most damage absorbed on the team with 3 deaths or fewer",
+T("the_wall", 7, "tank", "不倒之墙", "Unbreakable Wall", "承伤全队第一且死亡不超过 3 次", "Most damage absorbed on the team with 3 deaths or fewer",
   lambda p, x: len(x.team(p)) >= 3 and x.trank(p, TAKEN) == 1 and p.deaths <= 3, lambda p, x: x.share(p, TAKEN))
 T("engage_tank", 7, "tank", "开团前排", "Engage Tank", "承伤和控制都是全队第一", "Top of the team in damage absorbed and crowd control",
   lambda p, x: len(x.team(p)) >= 3 and x.trank(p, TAKEN) == 1 and x.trank(p, CC) == 1 and p.cc > 0,
@@ -254,17 +254,17 @@ T("initiator", 7, "cc", "团战发起者", "Teamfight Initiator", "控制时长�
   lambda p, x: len(x.team(p)) >= 3 and x.trank(p, CC) == 1 and p.cc >= 30 and x.kp(p) >= 0.75, lambda p, x: x.kp(p))
 T("vision_domination", 7, "vision", "视野统治", "Vision Domination", "召唤师峡谷分均视野得分 2.5 以上", "2.5+ vision score per minute on the Rift",
   lambda p, x: x.rift and x.mins >= 15 and p.vision / x.mins >= 2.5, lambda p, x: cl(p.vision / x.mins / 4))
-T("kda_master", 7, "kill", "KDA 大师", "KDA Master", "KDA 10 以上（死过至少一次）", "KDA of 10+ with at least one death",
+T("kda_master", 7, "kill", "无瑕 KDA", "Spotless KDA", "KDA 10 以上（死过至少一次）", "KDA of 10+ with at least one death",
   lambda p, x: p.deaths >= 1 and kda(p) >= 10, lambda p, x: cl(kda(p) / 20))
-T("omnipresent", 7, "team", "无处不在", "Everywhere at Once", "参团率 85% 以上（全队 15 杀以上）", "85%+ kill participation (team has 15+ kills)",
+T("omnipresent", 7, "team", "全图支援", "Everywhere at Once", "参团率 85% 以上（全队 15 杀以上）", "85%+ kill participation (team has 15+ kills)",
   lambda p, x: x.tkills(p) >= 15 and x.kp(p) >= 0.85, lambda p, x: x.kp(p))
 T("duelist", 7, "kill", "单挑王", "Duel King", "3 次以上无助攻击杀", "3+ kills with no assists",
   lambda p, x: x.events and tl(p, "solo_kills") >= 3, lambda p, x: cl(tl(p, "solo_kills") / 6))
-T("cs_machine", 7, "farm", "补刀机器", "CS Machine", "召唤师峡谷分均补刀 9 以上", "9+ CS per minute on the Rift",
+T("cs_machine", 7, "farm", "补刀精算", "Last-Hit Precision", "召唤师峡谷分均补刀 9 以上", "9+ CS per minute on the Rift",
   lambda p, x: x.rift and x.mins >= 20 and p.cs / x.mins >= 9, lambda p, x: cl(p.cs / x.mins / 11))
-T("all_rounder", 7, "rating", "全能选手", "All-Rounder", "六维每一项都在全场前 4", "Top 4 in the game in all six stats",
+T("all_rounder", 7, "rating", "全能选手", "Do-It-All", "六维每一项都在全场前 4", "Top 4 in the game in all six stats",
   lambda p, x: len(x.all) >= 8 and p.ranks and max(p.ranks.values()) <= 4, lambda p, x: cl(1 - sum(p.ranks.values()) / 30))
-T("lane_crusher", 7, "lane", "对位碾压", "Matchup Crushed", "对英雄伤害是对位的 2 倍以上，且击杀更多", "Double the lane opponent's damage, and more kills",
+T("lane_crusher", 7, "lane", "对位碾压", "Lane Bully", "对英雄伤害是对位的 2 倍以上，且击杀更多", "Double the lane opponent's damage, and more kills",
   lambda p, x: (o := x.opp(p)) is not None and p.damage >= 2 * max(1, o.damage) and p.kills > o.kills,
   lambda p, x: cl(p.damage / max(1, x.opp(p).damage) / 4))
 T("ace_maker", 7, "team", "团灭制造者", "Ace Maker", "参与打出两次以上团灭", "Part of two or more aces",
@@ -275,7 +275,7 @@ T("late_hypercarry", 7, "dmg", "后期大核", "Late-Game Hypercarry", "35 分�
 # =====================================================================================================
 # 6：突出
 # =====================================================================================================
-T("main_carry", 6, "dmg", "主C", "Main Carry", "对英雄伤害全队第一，占比 30%–40%", "Top team damage at 30–40% share",
+T("main_carry", 6, "dmg", "主C", "Primary Carry", "对英雄伤害全队第一，占比 30%–40%", "Top team damage at 30–40% share",
   lambda p, x: len(x.team(p)) >= 3 and x.trank(p, DMG) == 1 and 0.30 <= x.share(p, DMG) < 0.40, lambda p, x: x.share(p, DMG) / 0.4)
 T("blitz_firepower", 6, "dmg", "速推火力", "Blitz Firepower", "22 分钟内赢下，对英雄伤害全队第一", "Top team damage in a win under 22 minutes",
   lambda p, x: p.win and x.mins < 22 and x.rift and x.trank(p, DMG) == 1, lambda p, x: x.share(p, DMG))
@@ -283,11 +283,11 @@ T("hardest_target", 6, "tank", "全场最硬", "Hardest Target", "承伤全场�
   lambda p, x: p.win and x.grank(p, TAKEN) == 1, lambda p, x: x.rel(p, TAKEN))
 T("holding_line", 6, "tank", "苦撑防线", "Holding the Line", "承伤全场第一，但输掉比赛", "Most damage absorbed in the game in a loss",
   lambda p, x: not p.win and x.grank(p, TAKEN) == 1, lambda p, x: x.rel(p, TAKEN))
-T("frontline_pillar", 6, "tank", "前排支柱", "Frontline Pillar", "承伤占全队 35% 以上", "35%+ of the team's damage absorbed",
+T("frontline_pillar", 6, "tank", "前排砥柱", "Frontline Bedrock", "承伤占全队 35% 以上", "35%+ of the team's damage absorbed",
   lambda p, x: len(x.team(p)) >= 3 and x.share(p, TAKEN) >= 0.35, lambda p, x: cl(x.share(p, TAKEN) / 0.5))
 T("mitigation_master", 6, "tank", "减伤大师", "Mitigation Master", "自我减免伤害全场第一", "Most self-mitigated damage in the game",
   lambda p, x: x.grank(p, lambda q: q.mitigated) == 1 and p.mitigated > 0, lambda p, x: x.rel(p, lambda q: q.mitigated))
-T("lifeline", 6, "heal", "妙手回春", "Lifeline", "给队友治疗全场第一且 8,000 以上", "Most ally healing in the game, 8,000+",
+T("lifeline", 6, "heal", "妙手回春", "Miracle Hands", "给队友治疗全场第一且 8,000 以上", "Most ally healing in the game, 8,000+",
   lambda p, x: x.grank(p, HEALT) == 1 and HEALT(p) >= 8000 and p.heal_team < 25000, lambda p, x: cl(HEALT(p) / 20000))
 T("barrier", 6, "heal", "护盾屏障", "Barrier Specialist", "给队友护盾全场第一且 5,000 以上", "Most ally shielding in the game, 5,000+",
   lambda p, x: x.grank(p, SHIELD) == 1 and p.shield_team >= 5000 and p.heal_team < 25000, lambda p, x: cl(p.shield_team / 15000))
@@ -297,13 +297,13 @@ T("gold_baron", 6, "farm", "经济领跑", "Gold Leader", "经济全场第一，
   lambda p, x: p.win and x.grank(p, GOLD) == 1, lambda p, x: x.rel(p, GOLD))
 T("unconverted_lead", 6, "farm", "经济未兑现", "Unspent Advantage", "经济全场第一，但输掉比赛", "Most gold in the game in a loss",
   lambda p, x: not p.win and x.grank(p, GOLD) == 1, lambda p, x: x.rel(p, GOLD))
-T("counter_jungler", 6, "farm", "反野专家", "Counter-Jungler", "在对面野区打了 20 个以上野怪", "20+ monsters taken from the enemy jungle",
+T("counter_jungler", 6, "farm", "反野专家", "Counter-Jungler", "在敌方野区打了 20 个以上野怪", "20+ monsters taken from the enemy jungle",
   lambda p, x: JG_ENEMY(p) >= 20, lambda p, x: cl(JG_ENEMY(p) / 50))
 T("cc_core", 6, "cc", "控制链核心", "CC Chain Core", "控制时长占全队 40% 以上", "40%+ of the team's crowd control",
   lambda p, x: len(x.team(p)) >= 3 and p.cc >= 20 and x.share(p, CC) >= 0.40, lambda p, x: cl(x.share(p, CC) / 0.6))
 T("map_awareness", 6, "vision", "全图视野", "Map Awareness", "视野得分全场第一（召唤师峡谷）", "Best vision score in the game (Rift)",
   lambda p, x: x.rift and x.grank(p, VIS) == 1 and p.vision > 0, lambda p, x: x.rel(p, VIS))
-T("ward_hunter", 6, "vision", "排眼猎手", "Ward Hunter", "排眼全场第一且 10 个以上", "Most wards cleared in the game, 10+",
+T("ward_hunter", 6, "vision", "清眼猎手", "Ward Breaker", "排眼全场第一且 10 个以上", "Most wards cleared in the game, 10+",
   lambda p, x: x.grank(p, WKILL) == 1 and WKILL(p) >= 10, lambda p, x: cl(WKILL(p) / 25))
 T("siege_engine", 6, "obj", "推进核心", "Siege Engine", "对建筑 / 目标伤害全场第一（召唤师峡谷）", "Most objective damage in the game (Rift)",
   lambda p, x: x.rift and x.grank(p, OBJ) == 1 and OBJ(p) > 0, lambda p, x: x.rel(p, OBJ))
@@ -313,7 +313,7 @@ T("baron_secured", 6, "obj", "大龙到手", "Baron Secured", "亲手击杀大�
   lambda p, x: tl(p, "barons") >= 1 and tl(p, "baron_steals") == 0, lambda p, x: cl(tl(p, "barons") / 2))
 T("dragon_control", 6, "obj", "控龙者", "Dragon Control", "亲手击杀两条以上元素龙", "Last-hit two or more drakes",
   lambda p, x: tl(p, "drakes") >= 2, lambda p, x: cl(tl(p, "drakes") / 4))
-T("assist_master", 6, "team", "助攻大师", "Assist Master", "助攻 20–29 次", "20 to 29 assists",
+T("assist_master", 6, "team", "助攻领袖", "Assist Leader", "助攻 20–29 次", "20 to 29 assists",
   lambda p, x: 20 <= p.assists < 30, lambda p, x: cl(p.assists / 30))
 T("split_threat", 6, "obj", "单带牵制", "Split-Push Threat", "参团率 45% 以下，但对建筑伤害全队第一（召唤师峡谷）",
   "Under 45% kill participation with the team's top objective damage (Rift)",
@@ -324,7 +324,7 @@ T("carry_jungler", 6, "dmg", "野区主C", "Carry Jungler", "打野位，对英�
   lambda p, x: p.pos == "JUNGLE" and x.trank(p, DMG) == 1, lambda p, x: x.share(p, DMG))
 T("top_carry", 6, "dmg", "上路大C", "Top Lane Carry", "上单位，对英雄伤害全队第一", "Top laner with the team's top damage",
   lambda p, x: p.pos == "TOP" and x.trank(p, DMG) == 1, lambda p, x: x.share(p, DMG))
-T("mid_core", 6, "dmg", "中路核心", "Mid Lane Core", "中单位，对英雄伤害全队第一", "Mid laner with the team's top damage",
+T("mid_core", 6, "dmg", "中路大C", "Mid Lane Carry", "中单位，对英雄伤害全队第一", "Mid laner with the team's top damage",
   lambda p, x: p.pos == "MIDDLE" and x.trank(p, DMG) == 1, lambda p, x: x.share(p, DMG))
 T("bot_cannon", 6, "dmg", "下路主炮", "Bot Lane Cannon", "下路 ADC 位，对英雄伤害全队第一", "Bot laner with the team's top damage",
   lambda p, x: p.pos == "BOTTOM" and x.trank(p, DMG) == 1, lambda p, x: x.share(p, DMG))
@@ -342,7 +342,7 @@ T("first_strike_win", 6, "kill", "一血开局", "First Blood, First Win", "拿�
   lambda p, x: tl(p, "fb") and p.win, lambda p, x: 0.6)
 T("abyss_king", 6, "mode", "深渊之王", "King of the Abyss", "极地大乱斗里对英雄伤害全场第一", "Most champion damage in an ARAM",
   lambda p, x: x.aram and x.grank(p, DMG) == 1, lambda p, x: x.rel(p, DMG))
-T("arena_champion", 6, "mode", "角斗场冠军", "Arena Champion", "斗魂竞技场取胜，对英雄伤害全场前三", "Won Arena with top-three damage",
+T("arena_champion", 6, "mode", "斗魂之王", "Arena Victor", "斗魂竞技场取胜，对英雄伤害全场前三", "Won Arena with top-three damage",
   lambda p, x: x.arena and p.win and x.grank(p, DMG) <= 3, lambda p, x: x.rel(p, DMG))
 T("early_double", 6, "kill", "前期连杀", "Early Multi-Kill", "开局 5 分钟内完成双杀以上", "Multi-kill in the first 5 minutes",
   lambda p, x: tl(p, "early_multi"), lambda p, x: 0.7)
@@ -358,9 +358,9 @@ T("rampage", 5, "kill", "暴走", "Rampage", "最长连杀 5–7 次", "Killing 
   lambda p, x: 5 <= p.spree < 8, lambda p, x: cl(p.spree / 8))
 T("efficient_fighter", 5, "kill", "高效作战", "Efficient Fighter", "KDA 6–10（死过至少一次）", "KDA of 6 to 10 with at least one death",
   lambda p, x: p.deaths >= 1 and 6 <= kda(p) < 10, lambda p, x: cl(kda(p) / 10))
-T("clean_exit", 5, "life", "全身而退", "Clean Exit", "15 分钟以上的对局里零死亡", "No deaths in a 15+ minute game",
+T("clean_exit", 5, "life", "安然撤退", "Clean Exit", "15 分钟以上的对局里零死亡", "No deaths in a 15+ minute game",
   lambda p, x: p.deaths == 0 and x.mins >= 15 and p.kills + p.assists < 10, lambda p, x: 0.6)
-T("glass_cannon", 5, "dmg", "玻璃大炮", "Glass Cannon", "对英雄伤害全队第一，承伤全队最少", "Top team damage with the least damage absorbed",
+T("glass_cannon", 5, "dmg", "孤注火力", "All Offense", "对英雄伤害全队第一，承伤全队最少", "Top team damage with the least damage absorbed",
   lambda p, x: len(x.team(p)) >= 3 and x.trank(p, DMG) == 1 and x.tlast(p, TAKEN), lambda p, x: x.share(p, DMG))
 T("arcane_torrent", 5, "dmg", "法术洪流", "Arcane Torrent", "魔法伤害占自己伤害 80% 以上，且对英雄伤害全队前二",
   "80%+ magic damage and top-two team damage",
@@ -374,7 +374,7 @@ T("crit_specialist", 5, "dmg", "暴击专家", "Crit Specialist", "单次暴击 
   lambda p, x: 1000 <= CRIT(p) < 1500, lambda p, x: cl(CRIT(p) / 1500))
 T("gold_efficiency", 5, "dmg", "金币效率", "Gold Efficiency", "每块金币打出的伤害全场第一", "Best damage per gold in the game",
   lambda p, x: p.gold > 0 and x.grank(p, lambda q: q.damage / q.gold if q.gold > 0 else 0) == 1, lambda p, x: 0.7)
-T("silent_firepower", 5, "dmg", "无名火力", "Silent Firepower", "对英雄伤害全队前二，但击杀不超过 2", "Top-two team damage with 2 kills or fewer",
+T("silent_firepower", 5, "dmg", "隐形火力", "Silent Firepower", "对英雄伤害全队前二，但击杀不超过 2", "Top-two team damage with 2 kills or fewer",
   lambda p, x: len(x.team(p)) >= 3 and x.trank(p, DMG) <= 2 and p.kills <= 2, lambda p, x: x.share(p, DMG) / 0.35)
 T("precision_reaper", 5, "kill", "精准收割", "Precision Reaper", "击杀全队第一，但对英雄伤害全队第三以后", "Most kills on the team with third-or-lower damage",
   lambda p, x: len(x.team(p)) >= 3 and x.trank(p, KILLS) == 1 and p.kills > 0 and x.trank(p, DMG) >= 3, lambda p, x: x.share(p, KILLS))
@@ -382,14 +382,14 @@ T("sustain", 5, "tank", "生生不息", "Unkillable Sustain", "自我治疗全�
   lambda p, x: x.grank(p, SELFHEAL) == 1 and SELFHEAL(p) > 0, lambda p, x: x.rel(p, SELFHEAL))
 T("human_shield", 5, "tank", "以身为盾", "Human Shield", "承伤全队第一，死亡 8 次以上", "Most damage absorbed on the team with 8+ deaths",
   lambda p, x: len(x.team(p)) >= 3 and x.trank(p, TAKEN) == 1 and p.deaths >= 8, lambda p, x: x.share(p, TAKEN))
-T("steady_farmer", 5, "farm", "稳定发育", "Steady Farmer", "召唤师峡谷分均补刀 7.5–9", "7.5 to 9 CS per minute on the Rift",
+T("steady_farmer", 5, "farm", "稳定发育", "Steady Harvest", "召唤师峡谷分均补刀 7.5–9", "7.5 to 9 CS per minute on the Rift",
   lambda p, x: x.rift and x.mins >= 15 and 7.5 <= p.cs / x.mins and not (x.mins >= 20 and p.cs / x.mins >= 9),
   lambda p, x: cl(p.cs / x.mins / 9))
-T("max_level", 5, "farm", "满级", "Max Level", "升到 18 级", "Reached level 18",
+T("max_level", 5, "farm", "等级封顶", "Level Capped", "升到 18 级", "Reached level 18",
   lambda p, x: LVL(p) >= 18, lambda p, x: 0.6)
 T("level_edge", 5, "farm", "等级领先", "Level Advantage", "等级全场最高（17 级以下）", "Highest level in the game (below 18)",
   lambda p, x: has(p, "LEVEL", "CHAMP_LEVEL", "champLevel") and 0 < LVL(p) < 18 and x.grank(p, LVL) == 1, lambda p, x: 0.55)
-T("jungle_harvester", 5, "farm", "野区收割者", "Jungle Harvester", "打野怪 150 以上", "150+ jungle monsters",
+T("jungle_harvester", 5, "farm", "野区收割", "Jungle Reaper", "打野怪 150 以上", "150+ jungle monsters",
   lambda p, x: JG(p) >= 150, lambda p, x: cl(JG(p) / 250))
 T("lean_impact", 5, "team", "以少博多", "Lean and Lethal", "经济全队最少，参团率 60% 以上", "Least gold on the team with 60%+ kill participation",
   lambda p, x: len(x.team(p)) >= 3 and x.tlast(p, GOLD) and x.kp(p) >= 0.6, lambda p, x: x.kp(p))
@@ -401,15 +401,15 @@ T("ward_architect", 5, "vision", "布眼专家", "Ward Architect", "插眼全场
   lambda p, x: x.grank(p, WARDS) == 1 and WARDS(p) >= 25, lambda p, x: cl(WARDS(p) / 50))
 T("pink_discipline", 5, "vision", "真眼常备", "Control Ward Discipline", "购买 6 个以上控制守卫", "Bought 6+ control wards",
   lambda p, x: PINKS(p) >= 6, lambda p, x: cl(PINKS(p) / 12))
-T("long_survivor", 5, "life", "长线存活", "Long Survivor", "最长一条命 20 分钟以上", "Stayed alive 20+ minutes in one life",
+T("long_survivor", 5, "life", "屹立不倒", "Long Survivor", "最长一条命 20 分钟以上", "Stayed alive 20+ minutes in one life",
   lambda p, x: p.deaths >= 1 and LONGEST(p) >= 1200, lambda p, x: cl(LONGEST(p) / 2400))
-T("rock_solid", 5, "life", "稳如磐石", "Rock Solid", "20 分钟以上的对局里存活时间占 95% 以上（死过）", "Alive 95%+ of a 20+ minute game (with deaths)",
+T("rock_solid", 5, "life", "磐石", "Rock Solid", "20 分钟以上的对局里存活时间占 95% 以上（死过）", "Alive 95%+ of a 20+ minute game (with deaths)",
   lambda p, x: x.mins >= 20 and p.deaths >= 1 and 1 - x.dead(p) / x.len >= 0.95, lambda p, x: 1 - x.dead(p) / x.len)
-T("first_blood", 5, "kill", "一血", "First Blood", "拿下一血（输掉比赛）", "Drew first blood (in a loss)",
+T("first_blood", 5, "kill", "拔得头筹", "Opening Kill", "拿下一血（输掉比赛）", "Drew first blood (in a loss)",
   lambda p, x: tl(p, "fb") and not p.win, lambda p, x: 0.5)
-T("first_brick", 5, "obj", "首塔", "First Brick", "推掉本局第一座防御塔", "Took the game's first turret",
+T("first_brick", 5, "obj", "首塔", "First Tower Down", "推掉本局第一座防御塔", "Took the game's first turret",
   lambda p, x: tl(p, "first_tower"), lambda p, x: 0.55)
-T("inhib_breaker", 5, "obj", "破门者", "Inhibitor Breaker", "亲手推掉两座以上水晶", "Destroyed 2+ inhibitors",
+T("inhib_breaker", 5, "obj", "水晶终结", "Inhibitor Breaker", "亲手推掉两座以上水晶", "Destroyed 2+ inhibitors",
   lambda p, x: INHIBS(p) >= 2, lambda p, x: cl(INHIBS(p) / 3))
 T("tempo_player", 5, "team", "节奏担当", "Tempo Setter", "参团率 70% 以上（未达“无处不在”）", "70%+ kill participation (short of Everywhere at Once)",
   lambda p, x: x.tkills(p) >= 10 and x.kp(p) >= 0.70 and not (x.tkills(p) >= 15 and x.kp(p) >= 0.85), lambda p, x: x.kp(p))
@@ -420,19 +420,19 @@ T("solo_mid", 5, "lane", "中路单杀", "Mid Lane Solo Kill", "中单位，拿�
 T("lane_won_game_lost", 5, "lane", "赢线输局", "Won Lane, Lost Game", "补刀和伤害都超过对位，但输掉比赛", "Out-farmed and out-damaged the lane opponent in a loss",
   lambda p, x: not p.win and (o := x.opp(p)) is not None and p.pos != "UTILITY" and p.cs > o.cs + 15 and p.damage > o.damage,
   lambda p, x: 0.5)
-T("ability_engine", 5, "mode", "技能连发", "Spell Barrage", "无限火力里技能释放全场第一", "Most abilities cast in an URF game",
+T("ability_engine", 5, "mode", "技能倾泻", "Spell Barrage", "无限火力里技能释放全场第一", "Most abilities cast in an URF game",
   lambda p, x: x.urf and x.grank(p, SPELLS) == 1, lambda p, x: x.rel(p, SPELLS))
-T("arena_survivor", 5, "mode", "角斗场幸存者", "Arena Survivor", "斗魂竞技场里死亡全场最少", "Fewest deaths in an Arena game",
+T("arena_survivor", 5, "mode", "斗魂幸存者", "Arena Survivor", "斗魂竞技场里死亡全场最少", "Fewest deaths in an Arena game",
   lambda p, x: x.arena and all(p.deaths <= q.deaths for q in x.all), lambda p, x: 0.55)
 T("abyss_wall", 5, "mode", "深渊壁垒", "Abyss Bulwark", "极地大乱斗里承伤全场第一", "Most damage absorbed in an ARAM",
   lambda p, x: x.aram and x.grank(p, TAKEN) == 1, lambda p, x: x.rel(p, TAKEN))
-T("swift_win", 5, "team", "速战速决", "Swift Victory", "20 分钟内赢下（召唤师峡谷），参团率全队第一", "Won in under 20 minutes on the Rift with the team's top kill participation",
+T("swift_win", 5, "team", "闪电胜局", "Swift Victory", "20 分钟内赢下（召唤师峡谷），参团率全队第一", "Won in under 20 minutes on the Rift with the team's top kill participation",
   lambda p, x: x.rift and p.win and x.mins < 20 and x.trank(p, lambda q: x.kp(q)) == 1, lambda p, x: x.kp(p))
 T("marathon_win", 5, "team", "持久战胜者", "Marathon Winner", "45 分钟以上的长局赢下，承伤或伤害全队第一", "Won a 45+ minute game with the team's top damage or tankiness",
   lambda p, x: p.win and x.mins >= 45 and (x.trank(p, DMG) == 1 or x.trank(p, TAKEN) == 1), lambda p, x: 0.6)
 
 # 位置 / 模式专属的亮点
-T("jungle_objectives", 7, "obj", "资源掌控", "Objective Control", "打野位，亲手拿下大龙 / 小龙 / 先锋合计 3 个以上", "Jungler who last-hit 3+ epic monsters",
+T("jungle_objectives", 7, "obj", "资源掌控", "Objective Lock", "打野位，亲手拿下大龙 / 小龙 / 先锋合计 3 个以上", "Jungler who last-hit 3+ epic monsters",
   lambda p, x: p.pos == "JUNGLE" and tl(p, "drakes") + tl(p, "barons") + tl(p, "heralds") + tl(p, "elders") >= 3,
   lambda p, x: cl((tl(p, "drakes") + tl(p, "barons") + tl(p, "heralds")) / 6))
 T("double_guard", 6, "heal", "双重守护", "Double Guard", "给队友治疗和护盾都在 5,000 以上", "5,000+ ally healing and 5,000+ ally shielding",
@@ -447,21 +447,21 @@ T("jungle_vision", 5, "vision", "野区视野", "Jungle Vision", "打野位，�
   lambda p, x: x.rift and p.pos == "JUNGLE" and x.trank(p, VIS) == 1 and p.vision > 0, lambda p, x: x.share(p, VIS))
 T("roaming_mid", 5, "team", "中路游走", "Roaming Mid", "中单位，参团率 70% 以上", "Mid laner with 70%+ kill participation",
   lambda p, x: p.pos == "MIDDLE" and x.tkills(p) >= 10 and x.kp(p) >= 0.7, lambda p, x: x.kp(p))
-T("solo_jungle", 5, "lane", "野区单杀", "Jungle Duel", "打野位，拿到无助攻击杀", "Jungler with a kill and no assists",
+T("solo_jungle", 5, "lane", "野区单杀", "Jungle Solo Kill", "打野位，拿到无助攻击杀", "Jungler with a kill and no assists",
   lambda p, x: x.events and p.pos == "JUNGLE" and 1 <= tl(p, "solo_kills") < 3, lambda p, x: 0.55)
 T("solo_bot", 5, "lane", "下路单杀", "Bot Lane Solo Kill", "下路 ADC 位，拿到无助攻击杀", "Bot laner with a kill and no assists",
   lambda p, x: x.events and p.pos == "BOTTOM" and 1 <= tl(p, "solo_kills") < 3, lambda p, x: 0.55)
-T("lone_wolf", 5, "kill", "孤狼", "Lone Wolf", "8 杀以上，助攻不超过 2", "8+ kills with 2 assists or fewer",
+T("lone_wolf", 5, "kill", "独行者", "Solo Act", "8 杀以上，助攻不超过 2", "8+ kills with 2 assists or fewer",
   lambda p, x: p.kills >= 8 and p.assists <= 2, lambda p, x: cl(p.kills / 15))
-T("war_of_attrition", 5, "tank", "鏖战前排", "War of Attrition", "40 分钟以上的长局，承伤全队第一", "Most damage absorbed on the team in a 40+ minute game",
+T("war_of_attrition", 5, "tank", "鏖战前排", "Attrition Tank", "40 分钟以上的长局，承伤全队第一", "Most damage absorbed on the team in a 40+ minute game",
   lambda p, x: x.mins >= 40 and x.trank(p, TAKEN) == 1, lambda p, x: x.share(p, TAKEN))
 T("abyss_medic", 5, "mode", "深渊医者", "Abyss Medic", "极地大乱斗里给队友治疗 + 护盾全场第一", "Most ally healing and shielding in an ARAM",
   lambda p, x: x.aram and x.grank(p, lambda q: q.heal_team) == 1 and p.heal_team > 0, lambda p, x: x.rel(p, lambda q: q.heal_team))
-T("in_sync", 5, "mode", "默契搭档", "In Sync", "斗魂竞技场取胜，参团率 60% 以上", "Won Arena with 60%+ kill participation",
+T("in_sync", 5, "mode", "默契搭档", "Duo in Sync", "斗魂竞技场取胜，参团率 60% 以上", "Won Arena with 60%+ kill participation",
   lambda p, x: x.arena and p.win and x.kp(p) >= 0.6, lambda p, x: x.kp(p))
 T("abyss_rampage", 5, "mode", "深渊连斩", "Abyss Rampage", "极地大乱斗里击杀全场第一（至少 10 杀）", "Most kills in an ARAM (10+)",
   lambda p, x: x.aram and x.grank(p, KILLS) == 1 and p.kills >= 10, lambda p, x: x.rel(p, KILLS))
-T("urf_frenzy", 5, "mode", "火力全开", "Full Throttle", "无限火力里对英雄伤害全场第一", "Most champion damage in an URF game",
+T("urf_frenzy", 5, "mode", "无限狂欢", "URF Frenzy", "无限火力里对英雄伤害全场第一", "Most champion damage in an URF game",
   lambda p, x: x.urf and x.grank(p, DMG) == 1, lambda p, x: x.rel(p, DMG))
 
 # =====================================================================================================
@@ -485,13 +485,13 @@ T("ult_frequency", 4, "mode", "大招频出", "Ultimate Uptime", "大招释放 1
   lambda p, x: ULTS(p) >= 15, lambda p, x: cl(ULTS(p) / 30))
 T("herald_taker", 4, "obj", "先锋到手", "Herald Secured", "亲手击杀峡谷先锋", "Last-hit the Rift Herald",
   lambda p, x: tl(p, "heralds") >= 1, lambda p, x: 0.5)
-T("drake_taker", 4, "obj", "元素龙", "Drake Secured", "亲手击杀一条元素龙", "Last-hit a drake",
+T("drake_taker", 4, "obj", "元素龙到手", "Drake Secured", "亲手击杀一条元素龙", "Last-hit a drake",
   lambda p, x: tl(p, "drakes") == 1, lambda p, x: 0.45)
 T("ace_part", 4, "team", "团灭参与", "Ace Contributor", "参与打出一次团灭", "Part of an ace",
   lambda p, x: x.events and tl(p, "aces") == 1, lambda p, x: 0.45)
 T("solid_kda", 4, "kill", "稳健交换", "Solid Trades", "KDA 4–6", "KDA of 4 to 6",
   lambda p, x: p.deaths >= 1 and 4 <= kda(p) < 6, lambda p, x: cl(kda(p) / 6))
-T("kp_solid", 4, "team", "团队协同", "Team Player", "参团率 60%–70%", "60 to 70% kill participation",
+T("kp_solid", 4, "team", "团队协同", "Team Glue", "参团率 60%–70%", "60 to 70% kill participation",
   lambda p, x: x.tkills(p) >= 8 and 0.60 <= x.kp(p) < 0.70, lambda p, x: x.kp(p))
 T("second_gun", 4, "dmg", "第二火力点", "Second Gun", "对英雄伤害全队第二，占比 25% 以上", "Second on the team in damage with a 25%+ share",
   lambda p, x: len(x.team(p)) >= 3 and x.trank(p, DMG) == 2 and x.share(p, DMG) >= 0.25, lambda p, x: x.share(p, DMG) / 0.3)
@@ -545,15 +545,15 @@ T("defeat_top_kda", 3, "kill", "败局亮点", "Bright Spot in Defeat", "输掉�
   lambda p, x: not p.win and len(x.team(p)) >= 3 and x.trank(p, kda) == 1, lambda p, x: cl(kda(p) / 6))
 T("victory_anchor", 3, "team", "胜局基石", "Victory Anchor", "赢下比赛，死亡全队最少", "Fewest deaths on a winning team",
   lambda p, x: p.win and len(x.team(p)) >= 3 and all(p.deaths <= q.deaths for q in x.team(p)), lambda p, x: 0.4)
-T("fighting_blind", 2, "vision", "盲区作战", "Fighting Blind", "20 分钟以上的峡谷对局里分均视野得分低于 0.4", "Under 0.4 vision score per minute in a 20+ minute Rift game",
+T("fighting_blind", 2, "vision", "盲区作战", "In the Dark", "20 分钟以上的峡谷对局里分均视野得分低于 0.4", "Under 0.4 vision score per minute in a 20+ minute Rift game",
   lambda p, x: x.rift and x.mins >= 20 and p.vision / x.mins < 0.4, lambda p, x: 0.3)
 T("high_risk", 2, "life", "刀尖起舞", "Living Dangerously", "死亡全场最多（至少 10 次）", "Most deaths in the game (10+)",
   lambda p, x: p.deaths >= 10 and x.grank(p, DEATHS) == 1, lambda p, x: cl(p.deaths / 15))
 T("all_in", 2, "life", "逢战必上", "Always All-In", "死亡 8 次以上，参团率 60% 以上", "8+ deaths with 60%+ kill participation",
   lambda p, x: p.deaths >= 8 and x.kp(p) >= 0.6, lambda p, x: x.kp(p))
-T("first_to_fall", 2, "life", "首个倒下", "First to Fall", "本局第一个阵亡", "First death of the game",
+T("first_to_fall", 2, "life", "首当其冲", "Point Man", "本局第一个阵亡", "First death of the game",
   lambda p, x: tl(p, "fb_victim"), lambda p, x: 0.3)
-T("turret_pressure", 2, "life", "越塔失手", "Overextended Dive", "被防御塔击杀两次以上", "Killed by turrets twice or more",
+T("turret_pressure", 2, "life", "深入敌塔", "Deep Dive", "被防御塔击杀两次以上", "Killed by turrets twice or more",
   lambda p, x: tl(p, "by_turret") >= 2, lambda p, x: 0.3)
 T("quiet_game", 2, "team", "低调出场", "Low Profile", "击杀 + 助攻全队最少", "Fewest takedowns on the team",
   lambda p, x: len(x.team(p)) >= 3 and all(p.kills + p.assists <= q.kills + q.assists for q in x.team(p)), lambda p, x: 0.2)
@@ -564,7 +564,7 @@ T("quiet_game", 2, "team", "低调出场", "Low Profile", "击杀 + 助攻全队
 _BASE = {
     "kda":    (("战斗高效", "Combat Efficient"), ("交战稳定", "Steady Skirmisher"), ("逆境战斗", "Fought Uphill"), ("顶住交火", "Stayed in the Fight")),
     "dmg":    (("火力输出", "Firepower"), ("持续输出", "Sustained Damage"), ("败局火力", "Damage in Defeat"), ("持续施压", "Kept the Pressure On")),
-    "tank":   (("坚实前排", "Solid Frontline"), ("吸收伤害", "Damage Sponge"), ("顶住压力", "Absorbed the Pressure"), ("前排消耗", "Frontline Attrition")),
+    "tank":   (("坚实前排", "Solid Frontline"), ("吸收伤害", "Soaked It Up"), ("顶住压力", "Absorbed the Pressure"), ("前排消耗", "Frontline Attrition")),
     "farm":   (("资源转化", "Resource Converter"), ("稳定经济", "Stable Economy"), ("经济支撑", "Economic Backbone"), ("发育受限", "Starved of Resources")),
     "cc":     (("控场能手", "Zone Controller"), ("控制补位", "Utility Fill"), ("控制支撑", "Control Under Fire"), ("控制牵制", "Disruptor")),
     "vision": (("视野掌控", "Vision Control"), ("视野布控", "Ward Coverage"), ("视野坚守", "Vision Holdout"), ("视野布防", "Ward Line")),
@@ -582,7 +582,7 @@ for _k, variants in _BASE.items():
 # 0：通用兜底（无条件；20 个 ≥ 斗魂 16 人，保证每人都有、不重复）
 # =====================================================================================================
 for _i, (_zh, _en) in enumerate((
-        ("峡谷行者", "Rift Walker"), ("战线一员", "On the Line"), ("团队拼图", "Team Piece"), ("全程在线", "Present Throughout"),
+        ("峡谷行者", "Rift Walker"), ("战线一员", "On the Line"), ("团队拼图", "Key Piece"), ("全程在线", "Ever-Present"),
         ("稳步推进", "Steady Advance"), ("沉着应战", "Composed"), ("战术执行", "Executing the Plan"), ("协同作战", "In Formation"),
         ("坚持到底", "Played It Out"), ("全程参战", "In the Fray"), ("默默付出", "Quiet Work"), ("临场应变", "Adaptive"),
         ("全局视角", "Big Picture"), ("伺机而动", "Waiting for the Opening"), ("阵地守望", "Holding Position"), ("队伍底盘", "Team Foundation"),

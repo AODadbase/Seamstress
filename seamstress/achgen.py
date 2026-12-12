@@ -134,7 +134,7 @@ PG = [
     ("pg_aces", (10, 50, 200, 600, 1500), "组排团灭", "Squad Aces", "组排局里我方打出 {n} 次团灭", "Your team aces the enemy {n} times in party games"),
     ("pg_fb", (5, 25, 100, 300, 800), "组排一血", "Squad First Bloods", "组排成员拿下 {n} 次一血", "Your party draws first blood {n} times"),
     ("pg_drakes", (25, 100, 400, 1200, 3000), "组排屠龙", "Squad Drakes", "组排成员合计击杀 {n} 条元素龙", "Your party last-hits {n} elemental drakes"),
-    ("pg_barons", (5, 25, 100, 300, 800), "组排男爵", "Squad Barons", "组排成员合计击杀 {n} 次大龙", "Your party last-hits Baron {n} times"),
+    ("pg_barons", (5, 25, 100, 300, 800), "组排大龙", "Squad Barons", "组排成员合计击杀 {n} 次大龙", "Your party last-hits Baron {n} times"),
     ("pg_towers", (25, 150, 600, 2000, 5000), "组排推塔", "Squad Towers", "组排成员合计推掉 {n} 座塔", "Your party destroys {n} turrets"),
     ("pg_mvp", (10, 50, 200, 600, 1500), "组排 MVP", "Squad MVPs", "{n} 个组排局的 MVP 是组排成员", "A party member is MVP in {n} party games"),
     ("pg_days", (5, 20, 60, 150, 365), "组排日", "Party Days", "在 {n} 个不同的天打过组排局", "Play party games on {n} different days"),
