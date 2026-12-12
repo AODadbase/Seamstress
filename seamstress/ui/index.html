@@ -81,7 +81,10 @@
 @font-face{font-family:"Seamstress Chalk";src:url("assets/fonts/wenkai-subset.ttf") format("truetype");font-display:swap}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%;overscroll-behavior-x:none}   /* E.13：防 WKWebView 自带的横扫回退手势 */
-body{font-family:var(--sans);color:var(--text);background:var(--bg);overflow:hidden;display:flex;flex-direction:column;user-select:none}
+/* WS2（George 小窗截图：整体左移被裁）：视口不许被任何东西横向卷动。原来只有 body overflow:hidden（传给视口 = 仍可被程序卷动），
+   顶栏在窄视口溢出时，focus() / scrollIntoView() / 选字拖动会把整页往左卷、且卷了就不回来。html 自己 hidden、body clip = 视口没有可卷的溢出 */
+html{overflow:hidden}
+body{font-family:var(--sans);color:var(--text);background:var(--bg);overflow:hidden;overflow:clip;display:flex;flex-direction:column;user-select:none}
 #flow{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
 body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
   background:radial-gradient(1100px 700px at 50% 120%,transparent 40%,rgba(3,6,15,.85) 100%)}
@@ -517,7 +520,8 @@ header{gap:16px}
   box-shadow:0 30px 80px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.06)}
 #settings .hd b{font-family:var(--display);letter-spacing:.3em}
 :is(:lang(en),:lang(es)) :is(.group h2,.drawer h3,.editor h4,.scn .gh td,.wz .step,.tgroups .gl,.ghd,.tslots h4){letter-spacing:.06em}   /* U8：中文短标签的宽字距不带到拉丁文字 */
-.set nav{width:190px;padding:16px 12px;background:rgba(0,0,0,.14)}
+.set nav{width:190px;padding:16px 12px;background:rgba(0,0,0,.14);min-height:0;overflow-y:auto;scrollbar-width:thin}   /* WS2：矮窗口时导航自己滚，不压到底栏 */
+.set nav button{flex:none}
 .set nav button{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;position:relative;transition:.18s}
 .set nav button span{white-space:nowrap;letter-spacing:.03em}
 .set nav button i{font-style:normal;width:22px;height:22px;display:grid;place-items:center;border-radius:7px;font-size:12px;
@@ -756,7 +760,7 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
 .guide .riot-note{color:var(--muted);white-space:pre-line}
 
 /* ================= E.13 主屏切换（U3，nav.js）================= */
-#screens{flex:1;min-height:0;position:relative;overflow:hidden;z-index:1;container-type:size}
+#screens{flex:1;min-height:0;position:relative;overflow:hidden;overflow:clip;z-index:1;container-type:size}   /* WS2：clip = 不在屏上的那一屏里 scrollIntoView / focus 也卷不动轨道 */
 #track{display:flex;width:200%;height:100%}
 /* N1：新屏永远从左边被剪开进来。鼠标转场从配乐出发时，nav.js 先把两屏顺序反过来（组排在左、配乐在右，轨道同一帧放到 −一屏宽，画面不变），结束时排回 */
 #track.rev{flex-direction:row-reverse}

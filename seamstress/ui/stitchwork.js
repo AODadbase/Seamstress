@@ -192,6 +192,11 @@ html:not([data-motion=full]) .sw-tabs .patch{transition:none}
 .sw-hid .s{display:none}
 @media (max-width:1100px){.sw-hid .f{display:none}.sw-hid .s{display:inline}.sw-hid{gap:6px}.sw-counts{gap:12px}.sw-cnt{min-width:72px}
   .sw-tiers{gap:4px}.sw-tier{padding:0 8px}.sw-head{gap:16px}}
+.sw-tb button{white-space:nowrap}
+/* WS2：< 960 的视口（页面缩放 / 高 DPI / 浏览器兜底窗口）：头部和筛选栏换行，关闭钮固定在右上，不被挤出窗口 */
+@media (max-width:959px){.sw-head{flex-wrap:wrap;row-gap:8px;position:relative;padding-right:64px}.sw-head .sw-x{position:absolute;right:20px;top:14px}
+  .sw-hid{margin-left:0}.sw-cnt{min-width:64px}
+  .sw-bar{flex-wrap:wrap;height:auto;row-gap:6px;padding-top:6px;padding-bottom:6px}.sw-q{flex:1 1 100%}}
 `;
 
 // ---------------------------------------------------------------- 小图形

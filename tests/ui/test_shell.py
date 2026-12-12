@@ -335,14 +335,14 @@ def test_header_never_overflows(env, w, lang):
 
 @pytest.mark.parametrize("lang", ["zh", "en"])
 def test_lights_only_chips_show_full_text_on_hover_and_focus(env, lang):
-    """发布阻塞 B2：960 宽四个芯片全亮 → 只剩灯（fit 6）。每个芯片的全文和开 / 关状态：aria-label、title（悬停）、
+    """发布阻塞 B2：960 宽四个芯片全亮 → 只剩灯（data-chips = dot）。每个芯片的全文和开 / 关状态：aria-label、title（悬停）、
     悬停和键盘聚焦时可见的提示（data-tip）；战报芯片 = 状态 + 频道名（title 再换行接用法）；纯状态芯片有 role、能 Tab 到。"""
     P = page(env, w=960, h=640, lang=lang)
     P.js(STRESS)
     # N1：顶栏切换器删除后，960 加压只到 5 档；补一块 140px 的占位（≈ 原切换器）把顶栏压到 6 档，"只留灯"的提示仍然要测到
     P.js("() => { const i = document.createElement('i'); i.style.cssText = 'flex:none;width:140px'; document.querySelector('header .brand').after(i); }")
     P.p.wait_for_timeout(200)
-    assert P.js("() => document.querySelector('header').dataset.fit") == "6"
+    assert P.js("() => document.querySelector('header').dataset.chips") == "dot"      # WS2：芯片整组只留灯
     want = {"zh": {"c-lcu": "客户端 · 开", "c-game": "对局 · 开", "c-party": "组队 · Leader · 4", "c-dc": "战报 · Friday squad"},
             "en": {"c-lcu": "Client · On", "c-game": "Match · On", "c-party": "Party · Leader · 4", "c-dc": "Report · Friday squad"}}[lang]
     tip = P.js("() => t('dc_chip_tip')")

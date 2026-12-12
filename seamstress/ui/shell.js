@@ -328,10 +328,13 @@ async function factoryReset(btn) {
 }
 
 // ---------------------------------------------------------------- 顶栏：按宽度逐级收起（不溢出，不抖）
-// 0 全部 → 1 收起副标题 → 2 收起小波形 → 3 客户端 / 对局芯片、针织成就只留字形（文字进 title / aria-label）
-// → 4 组队 / 战报芯片截短、"正在播放"标签收起（只留歌名）→ 5 品牌字只留徽标 → 6 组队 / 战报芯片也只留灯
-// 只在窗口尺寸或芯片文字变化时重算一次（ResizeObserver / MutationObserver），没有循环
-const FIT_MAX = 6, FIT_TITLE = 150;      // 歌名区至少留 150px（发布阻塞 B2 / test_header_never_overflows）
+// 0 全部 → 1 收起小波形 → 2 针织成就只留字形、"正在播放"标签收起（只留歌名）→ 3 状态芯片一起截短
+// → 4 状态芯片一起只留灯（WS2：芯片整组同档，不许一大一小混排；全文在 title / aria-label / data-tip）
+// → 5 品牌字收字距 → 6 品牌字只留徽标 → 7 窄窗（缩放 / 高 DPI / 浏览器兜底窗口 < 960）：收边距、歌名区让到 FIT_TITLE
+// 只在窗口尺寸或芯片文字真的变化时重算一次（ResizeObserver / MutationObserver），没有循环；属性只在值变了时才写（不触发自己的观察者）
+const FIT_MAX = 7, FIT_TITLE = 150;      // 歌名区至少留 150px（发布阻塞 B2 / test_header_never_overflows）
+const CHIP_TIER = f => (f >= 4 ? 'dot' : f >= 3 ? 'short' : 'full');
+const setA = (e, k, v) => { if (e.getAttribute(k) !== v) e.setAttribute(k, v); };
 let fitting = false;
 function fitHeader() {
   const hd = document.querySelector('header'); if (!hd || fitting) return;
@@ -340,18 +343,18 @@ function fitHeader() {
   document.querySelectorAll('header .chip').forEach(c => {
     const txt = chipText(c);
     if (!txt) return;
-    c.setAttribute('aria-label', txt); c.dataset.tip = txt;
-    c.title = c.classList.contains('dc') ? txt + '\n' + t('dc_chip_tip') : txt;     // 战报：状态全文 + 换行 + 用法
-    if (c.tagName === 'DIV') c.setAttribute('role', 'img');                         // 纯状态芯片：没有 role 的 div 上 aria-label 不一定被读
+    setA(c, 'aria-label', txt); setA(c, 'data-tip', txt);
+    setA(c, 'title', c.classList.contains('dc') ? txt + '\n' + t('dc_chip_tip') : txt);     // 战报：状态全文 + 换行 + 用法
+    if (c.tagName === 'DIV') setA(c, 'role', 'img');                                       // 纯状态芯片：没有 role 的 div 上 aria-label 不一定被读
   });
-  const sw = document.querySelector('#hdr-sw span'); if (sw) { sw.parentElement.setAttribute('aria-label', sw.textContent); sw.parentElement.dataset.tip = sw.textContent; }
-  let f = 0;
-  hd.dataset.fit = 0;
+  const sw = document.querySelector('#hdr-sw span'); if (sw) { setA(sw.parentElement, 'aria-label', sw.textContent); setA(sw.parentElement, 'data-tip', sw.textContent); }
   // N1：切换器删除后宽窗口常停在 0 档，长芯片文字会把"正在播放"的歌名挤窄——歌名放不下且歌名区窄于 FIT_TITLE 也算放不下，继续往下收
   const title = document.getElementById('np-v'), tight = () => !!title && title.scrollWidth > title.clientWidth && title.getBoundingClientRect().width < FIT_TITLE;
-  while (f < FIT_MAX && (hd.scrollWidth > hd.clientWidth || tight())) hd.dataset.fit = ++f;
-  // 文字被收起的状态芯片（客户端 / 对局，3 档起）要能用 Tab 聚焦，聚焦时显示 data-tip；文字还在时不占 Tab 位
-  for (const id of ['c-lcu', 'c-game']) { const c = document.getElementById(id); if (c) { if (f >= 3) c.tabIndex = 0; else c.removeAttribute('tabindex'); } }
+  const set = f => { const v = String(f); if (hd.dataset.fit !== v) hd.dataset.fit = v; const c = CHIP_TIER(f); if (hd.dataset.chips !== c) hd.dataset.chips = c; };
+  let f = 0; set(0);
+  while (f < FIT_MAX && (hd.scrollWidth > hd.clientWidth || tight())) set(++f);
+  // 只留灯的纯状态芯片（客户端 / 阶段 / 对局）要能用 Tab 聚焦，聚焦时显示 data-tip；文字还在时不占 Tab 位
+  for (const id of ['c-lcu', 'c-phase', 'c-game']) { const c = document.getElementById(id); if (c) { if (f >= 4) setA(c, 'tabindex', '0'); else if (c.hasAttribute('tabindex')) c.removeAttribute('tabindex'); } }
   fitting = false;
 }
 // 芯片全文：字面文字；客户端 / 对局只靠灯色表示连没连上，所以补上"· 开 / 关"
@@ -360,12 +363,25 @@ function chipText(c) {
   if (txt && (c.id === 'c-lcu' || c.id === 'c-game')) txt += ' · ' + t(c.classList.contains('on') ? 'val_on' : 'val_off');
   return txt;
 }
+// WS2：页面缩放守卫。Ctrl + 滚轮、触控板捏合（Chromium 里是带 ctrlKey 的 wheel）、Safari 的 gesture*、Ctrl/⌘ + ± / 0 都会缩放页面：
+// 视口变成 < 960 的 CSS 像素，或画面被放大后平移（George 截图）。浏览器兜底窗口用固定端口 + 固定配置目录，缩放还会被记住。pywebview 自己
+// 只在 zoomable=False 时注入同样的守卫；这里不依赖它的版本。保底：视口万一被卷动，立刻卷回 0
+function guardZoom() {
+  W.addEventListener('wheel', e => { if (e.ctrlKey) e.preventDefault(); }, {passive: false});
+  for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) W.addEventListener(ev, e => e.preventDefault());
+  W.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && !e.altKey && ['+', '=', '-', '_', '0'].includes(e.key)) e.preventDefault(); });
+  W.addEventListener('scroll', () => { if (W.scrollX || W.scrollY) W.scrollTo(0, 0); }, {passive: true});
+}
 function watchHeader() {
   const hd = document.querySelector('header'); if (!hd) return;
   // 窗口变宽变窄、芯片 / 币胶囊 / 歌名变长变短都会触发；重算只在这些时刻跑一次，平时没有任何订阅者在跑
-  if (W.ResizeObserver) { const ro = new ResizeObserver(() => fitHeader()); ro.observe(document.documentElement); [...hd.children].forEach(c => ro.observe(c)); }
+  // WS2：后插进来的子项（币胶囊等）也要观察尺寸——轮询不再每 250ms 重写文字以后，漏掉的触发不会再被"顺带"补上
+  let ro = null;
+  const observeKids = () => { if (ro) [...hd.children].forEach(c => ro.observe(c)); };
+  if (W.ResizeObserver) { ro = new ResizeObserver(() => fitHeader()); ro.observe(document.documentElement); observeKids(); }
   else W.addEventListener('resize', fitHeader);
-  new MutationObserver(() => fitHeader()).observe(hd, {subtree: true, childList: true, characterData: true, attributeFilter: ['class', 'hidden', 'style']});
+  new MutationObserver(() => { observeKids(); fitHeader(); }).observe(hd, {subtree: true, childList: true, characterData: true, attributeFilter: ['class', 'hidden', 'style']});
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fitHeader());
   fitHeader();
 }
 
@@ -426,36 +442,33 @@ css.textContent = `
 .dz h4{margin:0 0 10px;font-size:12px;font-weight:600;letter-spacing:.06em;color:color-mix(in srgb,var(--danger) 70%,var(--muted))}
 :lang(zh) .dz h4{letter-spacing:.2em}
 .dz-card{border-color:color-mix(in srgb,var(--danger) 28%,transparent);background:color-mix(in srgb,var(--danger) 3%,rgba(255,255,255,.02))}
-/* 顶栏逐级收起（fitHeader）。先收装饰，再收说明，最后才动"正在播放"：歌名至少留 --np-min */
+/* 顶栏逐级收起（fitHeader）。先收装饰，再收说明，最后才动"正在播放"：歌名至少留 --np-min。芯片整组同档（data-chips = full / short / dot，WS2） */
 header[data-fit]{--np-min:264px}
 header[data-fit] .chips{min-width:0}
 header[data-fit] .np{min-width:var(--np-min)}
 header[data-fit] .np-text .k{white-space:nowrap;overflow:hidden}
-header:not([data-fit="0"]) .brand small{display:none}
-header[data-fit]:not([data-fit="0"]):not([data-fit="1"]) #npwave{display:none}
-header[data-fit]:not([data-fit="0"]):not([data-fit="1"]){gap:10px}     /* 960 空闲时差 1px 就要藏品牌字：先把间距收 2px */
-header[data-fit="4"] .brand h1{font-size:20px;letter-spacing:.14em}   /* 藏品牌字之前先收字距；N1 起 3 档（960 空闲）品牌字保持原大 */
-header:is([data-fit="3"],[data-fit="4"],[data-fit="5"],[data-fit="6"]) :is(#c-lcu,#c-game){padding:6px 9px;gap:0}
-header:is([data-fit="3"],[data-fit="4"],[data-fit="5"],[data-fit="6"]) .hdr-sw{padding:0 8px;gap:0}
-header:is([data-fit="3"],[data-fit="4"],[data-fit="5"],[data-fit="6"]) :is(#c-lcu,#c-game,.hdr-sw) span:not(.dot),
-header[data-fit="6"] :is(#c-party,#c-dc) span:not(.dot){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-header[data-fit="6"] :is(#c-party,#c-dc){padding:6px 9px;gap:0}
-header:is([data-fit="4"],[data-fit="5"]) :is(#c-party,#c-dc) span:not(.dot){max-width:7.5em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-header:is([data-fit="4"],[data-fit="5"],[data-fit="6"]) .np-text .k{display:none}
-header:is([data-fit="5"],[data-fit="6"]) .brand h1{display:none}
-/* 发布备注 1：全新安装 960 空闲（币胶囊 + "未连接"）也要停在 3 / 4 档、留住品牌字。先收冗余的：客户端没连上时阶段芯片只写"未连接"，
-   和客户端灯重复（客户端芯片的提示 / aria-label 已是"客户端 · 关"）→ 3 档起不显示；战报关着时 4 档起只留灯（提示里是"战报 关"） */
-header:is([data-fit="3"],[data-fit="4"],[data-fit="5"],[data-fit="6"]) #c-lcu:not(.on) ~ #c-phase{display:none}
-header:is([data-fit="4"],[data-fit="5"]) #c-dc:not(.on) span:not(.dot){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;max-width:none}
-header:is([data-fit="4"],[data-fit="5"]) #c-dc:not(.on){padding:6px 9px;gap:0}
+header[data-fit]:not([data-fit="0"]) #npwave{display:none}
+header[data-fit]:not([data-fit="0"]){gap:10px}     /* 960 空闲时差 1px 就要藏品牌字：先把间距收 2px */
+header:not([data-fit="0"]):not([data-fit="1"]) .hdr-sw{padding:0 8px;gap:0}
+header:not([data-fit="0"]):not([data-fit="1"]) .hdr-sw span,
+header[data-chips="dot"] .chip span:not(.dot){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+header:not([data-fit="0"]):not([data-fit="1"]) .np-text .k{display:none}
+header[data-chips="short"] .chip span:not(.dot){max-width:7.5em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+header[data-chips="dot"] .chip{padding:6px 9px;gap:0}
+/* 发布备注 1：客户端没连上时阶段芯片只写"未连接"，和客户端灯重复（客户端芯片的提示 / aria-label 已是"客户端 · 关"）→ 截短档起不显示 */
+header:not([data-chips="full"]) #c-lcu:not(.on) ~ #c-phase{display:none}
+header:is([data-fit="5"],[data-fit="6"],[data-fit="7"]) .brand h1{font-size:20px;letter-spacing:.14em}   /* 藏品牌字之前先收字距 */
+header:is([data-fit="6"],[data-fit="7"]) .brand h1{display:none}
+header[data-fit="7"]{--np-min:150px;padding-left:14px;padding-right:14px;gap:8px}   /* 窄窗（< 960 的视口：缩放 / 高 DPI / 浏览器兜底） */
 /* B2：收起后的芯片在悬停和键盘聚焦时显示全文（原生 title 在键盘聚焦时不出现） */
 header :is(.chip,.hdr-sw){position:relative}
-header:is([data-fit="3"],[data-fit="4"],[data-fit="5"],[data-fit="6"]) :is(#c-lcu,#c-game,.hdr-sw)[data-tip]:is(:hover,:focus-visible)::after,
-header:is([data-fit="4"],[data-fit="5"],[data-fit="6"]) :is(#c-party,#c-dc)[data-tip]:is(:hover,:focus-visible)::after{
+header:not([data-fit="0"]):not([data-fit="1"]) .hdr-sw[data-tip]:is(:hover,:focus-visible)::after,
+header:not([data-chips="full"]) .chip[data-tip]:is(:hover,:focus-visible)::after{
   content:attr(data-tip);position:absolute;left:0;top:calc(100% + 6px);z-index:61;padding:5px 9px;border-radius:var(--r-sm);white-space:nowrap;
   font:500 12px/1.3 var(--sans);color:var(--text);background:rgba(10,16,34,.97);border:1px solid var(--line-strong);pointer-events:none}
+header .chips > :last-child .chip[data-tip]::after,header .chips > .chip:last-child[data-tip]::after{left:auto;right:0}   /* 最右边的芯片：提示向左展开，不伸出窗口 */
 header .dcwrap:has(.dcpop.on) .chip::after{display:none}
-header :is(#c-lcu,#c-game):focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
+header :is(#c-lcu,#c-phase,#c-game):focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
 `;
 document.head.append(css);
 
@@ -463,5 +476,6 @@ async function askQuit(btn) { if (await ASK({title: t('quit'), text: t('quit_con
 
 Object.assign(W, {ASK, undoToast, presetCard, dangerZone, fitHeader, askQuit});
 W.SHELL = {ASK, undoToast, presetCard, dangerZone, fitHeader, diffLine, PRESET};
+guardZoom();
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watchHeader); else watchHeader();
 })();
