@@ -305,7 +305,7 @@ def test_new_202_switches_are_in_settings(env):
     P = page(env)
     open_sec(P, "party")
     txt = P.js("() => document.querySelector('#setbody').innerText")
-    for k in ("组排时开启押注", "借款前先问我", "向队友公开我的 SS币余额", "赛后自动展开组队战报"):
+    for k in ("组排时开启押注", "借款前先问我", "向队友公开我的 SS币余额", "赛后自动展开组排战报"):
         assert k in txt
     open_sec(P, "report")
     txt = P.js("() => document.querySelector('#setbody').innerText")

@@ -20,3 +20,4 @@
 
 ## 测试
 测试中的文案断言和 UI 夹具已同步更新；全量 `pytest -q -rx` 结果见下。
+全量 `pytest -q -rx`：1592 passed，0 xfailed（与 main 基线一致）。
