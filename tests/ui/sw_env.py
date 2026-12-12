@@ -120,10 +120,12 @@ class Page:
         self.p.route("**/api/**", route)
         self.p.goto(f"http://127.0.0.1:{port}/index.html")
         self.p.wait_for_function("() => window.NAV && window.MO && MO.D && document.querySelectorAll('.card').length > 0")
-        self.p.evaluate("""() => { document.getElementById('splash')?.remove(); document.querySelectorAll('.modal.on').forEach(m => m.classList.remove('on'));
+        self.p.evaluate("""() => { document.getElementById('splash')?.remove(); document.documentElement.classList.remove('boot'); document.querySelectorAll('.modal.on').forEach(m => m.classList.remove('on'));
                                    document.querySelector('#wizard')?.remove(); }""")
         if manual:
             self.p.evaluate("() => { window.__moManual = true; }")
+        # WS1：.boot 撤掉后（共享时钟已冻结）界面才开始画；等字体（Seamstress Chalk 等）就绪、再过两帧，量顶栏 / 布局的测试不赶在换字体那一刻
+        self.p.evaluate("() => document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))")
 
     def js(self, code, arg=None):
         return self.p.evaluate(code, arg)

@@ -90,10 +90,12 @@ class App:
         self.p.route("**/api/**", route)
         self.p.goto(f"http://127.0.0.1:{port}/index.html")
         self.p.wait_for_function("() => window.NAV && document.querySelectorAll('.card').length > 0 && document.querySelector('[id$=-lod1]')")
-        self.p.evaluate("""() => { document.getElementById('splash')?.remove(); document.querySelectorAll('.modal.on').forEach(m => m.classList.remove('on'));
+        self.p.evaluate("""() => { document.getElementById('splash')?.remove(); document.documentElement.classList.remove('boot'); document.querySelectorAll('.modal.on').forEach(m => m.classList.remove('on'));
                                    document.querySelector('#wizard')?.remove(); }""")
         if manual:
             self.p.evaluate("() => { window.__moManual = true; }")
+        # WS1：.boot 撤掉后（共享时钟已冻结）界面才开始画；等字体（Seamstress Chalk 等）就绪、再过两帧，量顶栏 / 布局的测试不赶在换字体那一刻
+        self.p.evaluate("() => document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))")
 
     def js(self, code, arg=None):
         return self.p.evaluate(code, arg)
@@ -192,7 +194,7 @@ def test_sw_open_any_switch_closes_page_first(app):
     s = a.js("() => ({open: SW.isOpen(), on: document.querySelector('#sw').classList.contains('on'), page: NAV.page, busy: NAV.busy(), tier: NAV.lastTier})")
     assert s == {"open": False, "on": False, "page": "party", "busy": True, "tier": "full"}, s
     assert a.state()["cut"] == 1                     # 剪刀转场在下层播（页面已关，看得见）
-    a.adv(640)
+    a.adv(CUT_END + 16)
     s = a.state()
     assert s["page"] == "party" and not s["busy"] and s["cut"] == 0 and "-50%" in s["track"]
 
@@ -219,92 +221,6 @@ def test_sw_open_keyboard_closes_then_fade(app):
 
 
 # ---------------- 三档（条件 7）：.mo-layer 节点与时长 ----------------
-def test_first_switch_is_full_scissors_600ms_then_layer_empty(app):
-    a = app()
-    a.js("() => document.querySelector('#scr-music .seam-handle').dispatchEvent(new MouseEvent('click', {bubbles: true, detail: 1}))")
-    s = a.state()
-    assert s["tier"] == "full" and s["cut"] == 1 and s["page"] == "party"
-    a.adv(160)
-    s = a.state()
-    assert s["rots"] == 2, "完整档：r3.5 剪刀两半（lod1 / lod0）"
-    assert a.js("() => NAV.lastFrame.op") > .9
-    a.adv(416)                                    # 576ms：还在走
-    assert a.state()["busy"]
-    a.adv(48)                                     # 624ms > --d-seam
-    s = a.state()
-    assert not s["busy"] and s["cut"] == 0 and "-50%" in s["track"]
-    assert a.js("() => document.querySelector('#track').classList.contains('rev')") is False     # 结束时排回静止顺序
-    assert a.saved == [{"general": {"nav_page": "party"}}]
-    assert a.js("() => [document.querySelector('#scr-music').inert, document.querySelector('#scr-party').inert, document.querySelector('#scr-music').getAttribute('aria-hidden')]") == [True, False, "true"]
-    assert a.js("() => document.querySelector('#nav-live').textContent")
-
-
-def test_full_cut_scissors_reach_bottom_while_track_moves(app):
-    """F.3 验收句：剪刀到底（300ms 末剪）时轨道还在移动；剪刀每帧步长 ≤ 剪刀高 40%（N1，含"合拢时向前咬"的调制）；
-    PM 终审 N2：任何一帧可见的切口（切缝、蕾丝 / 毛边的裁剪高度）都不超过刃交点到过的最低处。"""
-    a = app()
-    a.js("() => NAV.go('party', 'wheel')")
-    fr = []
-    for _ in range(38):
-        a.adv(16)
-        fr.append(a.js("() => ({...NAV.lastFrame, sh: NAV.lastGeo.sh, B: NAV.lastGeo.B, T: NAV.lastGeo.T})"))
-    at300 = [f for f in fr if 296 <= f["t"] <= 304][0]
-    assert 5 < at300["track"] < 95
-    assert fr[-1]["track"] > 99
-    sh = fr[0]["sh"]
-    for f0, f1 in zip(fr, fr[1:]):
-        if f1["t"] <= 300:
-            assert abs(f1["py"] - f0["py"]) <= .4 * sh + .01, (f0, f1)
-    for f in fr:
-        assert f["cut"] <= f["mx"] + .01 and f["slit"] <= f["mx"] + .01 and f["clip"] <= f["mx"] + .01, f
-    tip = [f for f in fr if f["cut"] >= f["B"] - 2.6]
-    assert tip and tip[0]["t"] <= 320
-    assert all(f["cut"] <= f["B"] - 1.9 for f in fr)          # 切口停在刃尖（离布底 2px），不"补到底"
-
-
-@pytest.mark.parametrize("frm", ["music", "party"])
-def test_full_cut_opens_from_the_left_first_frame(app, frm):
-    """N1：两个方向都是"接缝从左缘往右走、新屏从左边剪开进来"；第 0 帧画面不变（反转顺序的同一帧轨道停在旧屏上）。
-    R2：剪刀 0ms 出现，第一帧轨道位移 ≤ 8px；接缝单调往右。"""
-    a = app(page=frm)
-    a.js("() => { window.__f0 = null; }")
-    to = "party" if frm == "music" else "music"
-    a.js(f"() => NAV.go('{to}', 'wheel')")
-    r = a.js("() => ({rev: document.querySelector('#track').classList.contains('rev'), m41: new DOMMatrix(document.querySelector('#track').style.transform).m41, W: document.querySelector('#screens').getBoundingClientRect().width})")
-    assert r["rev"] == (frm == "music") and abs(r["m41"] + r["W"]) < .5, r     # 旧屏排在右半、轨道停在它上面
-    a.adv(16)
-    f = a.js("() => ({...NAV.lastFrame, W: NAV.lastGeo.W})")
-    assert f["op"] > .3 and f["track"] / 100 * f["W"] <= 8 and f["bx"] <= 8, f
-    bxs = []
-    for _ in range(36):
-        a.adv(16)
-        bxs.append(a.js("() => NAV.lastFrame.bx"))
-    assert all(b1 >= b0 - .01 for b0, b1 in zip(bxs, bxs[1:])) and bxs[-1] > .99 * f["W"], bxs
-    a.adv(64)
-    assert a.state()["page"] == to and not a.state()["busy"]
-
-
-def test_full_cut_rhythm_three_snips_then_final(app):
-    """淘汰 ①：3 短剪每次合到 0°；末剪先张到 42°（比短剪大），再一次合拢；末剪合拢后铆钉上叠一次雾环，--d-seam 之内收尾。"""
-    a = app()
-    a.js("() => NAV.go('party', 'wheel')")
-    ths, rings = [], 0
-    for _ in range(150):
-        a.adv(4, 4)
-        f = a.js("() => [NAV.lastFrame.t, NAV.lastFrame.th, document.querySelectorAll('.nav-mist').length]")
-        ths.append(f[:2])
-        rings = max(rings, f[2])
-        if f[0] >= 600:
-            break
-    snips = [x for t, x in ths if 40 <= t < 220]
-    assert min(snips) < 1 and max(snips) <= 30.01
-    assert max(x for t, x in ths if 220 <= t <= 300) > 41
-    assert [x for t, x in ths if t >= 300][0] < .5
-    assert rings == 1
-    a.adv(16)
-    assert a.js("() => document.querySelectorAll('.nav-mist, .mo-mist').length") == 0 and not a.state()["busy"]
-
-
 def test_click_tier_after_first_has_no_scissors(app):
     """R7 / Improver 淘汰 ② / PM 终审：启动后第一次之后的点击没有剪刀节点；接缝从左往右滑过；--d-slow 结束。"""
     a = app()
@@ -401,34 +317,343 @@ def test_off_is_instant(app):
     assert s["tier"] == "off" and not s["busy"] and s["cut"] == 0 and "-50%" in s["track"]
 
 
-# ---------------- 拖动（条件 6；N1 第 3 条：只"从左往右"，永远切到另一页） ----------------
-@pytest.mark.parametrize("frm", ["music", "party"])
-def test_left_to_right_drag_toggles_to_the_other_page(app, frm):
-    a = app(page=frm)
-    a.drag(.30 * 960)
-    a.adv(640)
-    s = a.state()
-    assert s["page"] == ("party" if frm == "music" else "music") and not s["busy"] and s["cut"] == 0 and s["tier"] == "drag-commit"
-    assert a.js("() => document.querySelector('#track').classList.contains('rev')") is False
+# ---------------- WS1：划线剪开（George 2026-12-08）——起手左半边、从左往右；48px 后剪刀在起手点待命 + 粉笔线；松手才判定 ----------------
+CUT_END = 900                                         # --d-hero
+LAYER_N = "() => document.querySelector('.mo-layer').childElementCount"
+CLIPS = "() => [...document.querySelectorAll('#scr-music, #scr-party, #sw')].map(e => e.style.clipPath + '|' + e.style.zIndex + '|' + e.style.transform).join(';')"
 
 
-def test_left_to_right_drag_twice_round_trips(app):
+def _stroke(a, pts, adv=0):
+    """按 pts 依次移动（第一个点按下），最后一个点松手；adv > 0 时每步推进共享时钟。"""
+    m = a.p.mouse
+    m.move(*pts[0])
+    m.down()
+    for p in pts[1:]:
+        m.move(*p)
+        if adv:
+            a.adv(adv, adv)
+    m.up()
+
+
+def _line(x, y, dx, dy=0, n=20):
+    return [(x + dx * i / n, y + dy * i / n) for i in range(n + 1)]
+
+
+def _mid(a, scope=None):
+    """当前屏（或 scope）左半边、靠布中线的一个可起手的点。"""
+    return a.js("""(scope) => { const r = document.querySelector('#screens').getBoundingClientRect(), sc = scope || '#scr-' + NAV.page;
+        for (let d = 0; d < r.height / 2 - 30; d += 7) for (const y of [r.top + r.height * .55 + d, r.top + r.height * .55 - d])
+          for (let x = r.left + r.width * .12; x < r.left + r.width * .3; x += 9) {
+            const e = document.elementFromPoint(x, y); if (e && e.closest(sc) && !e.closest(NAV.NOSWIPE)) return [x, y]; }
+        return null; }""", scope)
+
+
+def _empty(a):
+    assert a.js(LAYER_N) == 0 and a.js("() => document.querySelectorAll('.nav-mist, .mo-mist').length") == 0
+    assert a.js(CLIPS) == "||;||" + (";||" if a.js("() => !!document.querySelector('#sw')") else "")
+    assert a.js("() => MO.activeCount()") == 0
+
+
+def test_first_switch_is_full_cut_hero_then_layer_empty(app):
+    """启动后第一次点把手 = 完整的一刀（沿一条水平粉笔线）；r3.5 剪刀两半；--d-hero 收尾，什么都不留。"""
     a = app()
-    a.drag(.30 * 960)
-    a.adv(640)
-    assert a.state()["page"] == "party"
-    a.drag(.30 * 960)
-    a.adv(640)
+    a.js("() => document.querySelector('#scr-music .seam-handle').dispatchEvent(new MouseEvent('click', {bubbles: true, detail: 1, clientY: 300}))")
     s = a.state()
-    assert s["page"] == "music" and s["track"] in ("", "none")
-    assert [x["general"]["nav_page"] for x in a.saved] == ["party", "music"]
+    assert s["tier"] == "full" and s["cut"] == 1 and s["page"] == "party"
+    a.adv(160)
+    assert a.state()["rots"] >= 2 and a.js("() => NAV.lastFrame.op") > .9   # r3.5 两半（lod1 每半两层）
+    c = a.js("() => NAV.lastCut")
+    assert abs(c["start"][1] - 300) < 1 and abs(c["end"][1] - 300) < 1 and c["len"] >= 240, c   # 指针高度的一条水平线
+    a.adv(CUT_END - 160 - 32)
+    assert a.state()["busy"]
+    a.adv(48)
+    s = a.state()
+    assert not s["busy"] and s["cut"] == 0 and "-50%" in s["track"]
+    _empty(a)
+    assert a.saved == [{"general": {"nav_page": "party"}}]
+    assert a.js("() => [document.querySelector('#scr-music').inert, document.querySelector('#scr-party').inert, document.querySelector('#scr-music').getAttribute('aria-hidden')]") == [True, False, "true"]
+    assert a.js("() => document.querySelector('#nav-live').textContent")
 
 
+def test_cut_rhythm_n2_and_cloth_parts(app):
+    """格温 Q 的节奏：4 短剪每次合到 0°，第 4 剪张开蓄力到 42°，末剪合拢；可见切口永远不超过刃交点到过的最远处（N2）；
+    剪刀沿粉笔线走（水平线：y 不变），只往前；末剪后两片布分开（clip-path），到 --d-hero 完全分开；雾环一次；线头 / 布屑在飞。"""
+    a = app()
+    a.js("() => NAV.go('party', 'wheel', {y: 320})")
+    fr, rings = [], 0
+    while True:
+        a.adv(4, 4)
+        f = a.js("() => ({...NAV.lastFrame, rings: document.querySelectorAll('.nav-mist').length})")
+        fr.append(f)
+        rings = max(rings, f["rings"])
+        if f["t"] >= CUT_END - 4:
+            break
+    fin = 60 + 4 * 120 + 60
+    closes = [60 + i * 120 + 48 for i in range(4)]
+    for c in closes:
+        assert min(f["th"] for f in fr if c - 8 <= f["t"] <= c + 2) < 1, c
+    assert max(f["th"] for f in fr if closes[3] < f["t"] < fin - 60) > 41      # 末剪蓄力
+    assert max(f["th"] for f in fr if f["t"] < closes[3] - 72) <= 36.01        # 短剪最多张到 36°（预备）
+    assert [f["th"] for f in fr if f["t"] >= fin][0] < .5
+    hi = 0
+    for f0, f1 in zip(fr, fr[1:]):
+        hi = max(hi, f0["cross"])
+        assert f1["cut"] <= max(hi, f1["cross"]) + .01, (f0, f1)                 # N2
+        assert f1["cut"] >= f0["cut"] - .01                                       # 切口只长不缩
+        if f1["t"] > 60 and f1["t"] < fin:
+            assert f1["s"] >= f0["s"] - .01                                       # 剪刀只往前
+    assert all(abs(f["y"] - 320) < .5 for f in fr)
+    assert not any(f["clip"] for f in fr if f["t"] < fin - 1) and all(f["clip"] for f in fr if f["t"] >= fin)
+    assert fr[-1]["k"] > .99 and rings == 1
+    assert max(f["bits"] for f in fr) >= 9
+    assert max(f["cut"] for f in fr) >= a.js("() => NAV.lastCut.len") - 1     # 一路剪到终点
+    a.adv(16)
+    assert not a.state()["busy"]
+    _empty(a)
+
+
+@pytest.mark.parametrize("frm", ["music", "party"])
+def test_full_stroke_cuts_along_the_chalk_line(app, frm):
+    """一整道从左到右的划线：拖动中什么都不切（轨道、页面不动）；48px 后剪刀出现在起手点、粉笔线跟着指针；
+    松手 → 剪刀从起手点沿粉笔线剪到终点，露出另一页（永远是另一页）。"""
+    a = app(page=frm)
+    to = "party" if frm == "music" else "music"
+    x, y = _mid(a)
+    m = a.p.mouse
+    m.move(x, y)
+    m.down()
+    m.move(x + 40, y + 2)
+    assert a.js(LAYER_N) == 0                                   # < 48px：什么都没有
+    for i in range(1, 21):
+        m.move(x + 40 + 22 * i, y + 2 + i)
+        a.adv(16, 16)
+    s = a.state()
+    assert s["page"] == frm and not s["busy"] and s["cut"] == 1 and s["rots"] >= 2
+    assert a.js("() => document.querySelector('#track').style.transform") in ("", "none", "translateX(-50%)")
+    arm = a.js("() => NAV.lastArm")
+    assert abs(arm["x"] - x) < 1.5 and abs(arm["y"] - y) < 1.5 and arm["op"] > .99, arm      # 剪刀在起手点
+    assert abs(arm["ang"]) < .2 and arm["ready"] and arm["th"] > 35                           # 刃朝右；够长了：张到 36°
+    assert a.js("() => NAV.lastPaint.len") > 470                                               # 粉笔线跟到指针
+    m.up()
+    v = a.js("() => NAV.lastVerdict")
+    assert v["ok"] and v["dx"] >= v["need"] == 336, v
+    s = a.state()
+    assert s["page"] == to and s["tier"] == "full" and s["busy"]
+    c = a.js("() => NAV.lastCut")
+    assert abs(c["start"][0] - x) < 1.5 and abs(c["end"][0] - (x + 480)) < 2, c
+    a.adv(CUT_END + 16)
+    s = a.state()
+    assert s["page"] == to and not s["busy"] and s["cut"] == 0
+    _empty(a)
+    assert a.js("() => document.querySelector('#track').classList.contains('rev')") is False
+    assert a.saved == [{"general": {"nav_page": to}}]
+
+
+def test_scissors_ready_state_follows_verdict_and_retracts_cleanly(app):
+    """划到一半（不够长）：剪刀待命 30°；过了门槛：36°；又往回拉到不够：回 30°。松手不够 → 收起，什么都不留。"""
+    a = app()
+    x, y = _mid(a)
+    m = a.p.mouse
+    m.move(x, y)
+    m.down()
+    for i in range(1, 11):
+        m.move(x + 20 * i, y)
+        a.adv(16, 16)
+    a.adv(200, 16)
+    f = a.js("() => NAV.lastArm")
+    assert not f["ready"] and abs(f["th"] - 30) < .5, f
+    m.move(x + 360, y); a.adv(200, 16)
+    f = a.js("() => NAV.lastArm")
+    assert f["ready"] and abs(f["th"] - 36) < .5, f
+    m.move(x + 250, y); a.adv(200, 16)
+    f = a.js("() => NAV.lastArm")
+    assert not f["ready"] and abs(f["th"] - 30) < .5, f
+    m.up()
+    assert a.state()["tier"] == "retract" and a.state()["page"] == "music"
+    a.adv(240)
+    assert not a.state()["busy"]
+    _empty(a)
+    assert a.saved == []
+
+
+REJECTS = {
+    "short": lambda x, y: _line(x, y, 300),                                      # 300 < max(240, 35% × 960 = 336)
+    "vertical": lambda x, y: _line(x, y, 60, 0, 3) + _line(x + 60, y, 380, 160)[1:],   # 终点 dy 160 > 35% × 440
+    "arc": lambda x, y: _line(x, y, 80, 0, 4) + _line(x + 80, y, 150, -170, 10)[1:] + _line(x + 230, y - 170, 210, 170, 10)[1:],   # 回到原高度，但中途偏离 170 > 35% × 440
+    "leftward": lambda x, y: _line(x, y, 400) + _line(x + 400, y, -330)[1:],     # 最后往回拉：净位移不够（并且往回 330）
+    "jitter": lambda x, y: [(x, y)] + [(x + 60 + (110 if i % 2 else 0) + i * 12, y + (i % 3) * 4) for i in range(26)],   # 手抖来回：终点够远，但往回走太多
+}
+
+
+@pytest.mark.parametrize("kind", list(REJECTS))
+def test_rejected_strokes_never_switch(app, kind):
+    a = app()
+    x, y = _mid(a)
+    pts = REJECTS[kind](x, y)
+    _stroke(a, pts, adv=16)
+    v = a.js("() => NAV.lastVerdict")
+    assert v and not v["ok"], v
+    if kind == "jitter":
+        assert v["dx"] >= v["need"] and v["back"] > .25 * v["dx"], v        # 不是因为不够长，而是来回抖
+    s = a.state()
+    assert s["page"] == "music" and s["tier"] == "retract" and a.saved == []
+    a.adv(240)
+    s = a.state()
+    assert not s["busy"] and s["track"] in ("", "none") and a.js("() => document.querySelector('#track').classList.contains('rev')") is False
+    _empty(a)
+
+
+def test_lite_and_off_strokes_have_chalk_only(app):
+    """lite：只有粉笔线（透明度），没有剪刀；够长 → --d-lite 先出后进；off：瞬时，什么都不留。"""
+    a = app(motion="lite")
+    x, y = _mid(a)
+    m = a.p.mouse
+    m.move(x, y); m.down()
+    for i in range(1, 21):
+        m.move(x + 22 * i, y); a.adv(16, 16)
+    assert a.state()["cut"] == 1 and a.state()["rots"] == 0
+    m.up()
+    s = a.state()
+    assert s["page"] == "party" and s["tier"] == "lite"
+    a.adv(160)
+    assert not a.state()["busy"] and a.js(LAYER_N) == 0
+    b = app(motion="off")
+    x, y = _mid(b)
+    _stroke(b, _line(x, y, 440))
+    s = b.state()
+    assert s["page"] == "party" and s["tier"] == "off" and not s["busy"] and b.js(LAYER_N) == 0
+
+
+def test_third_stroke_in_10s_has_no_scissors(app):
+    """10 秒内第 3 次起降到点击档：划线照常判定，粉笔线有、剪刀没有；够长 → 布片滑动（--d-slow）。"""
+    a = app()
+    a.p.keyboard.press("Control+2"); a.adv(200)
+    a.p.keyboard.press("Control+1"); a.adv(200)
+    x, y = _mid(a)
+    m = a.p.mouse
+    m.move(x, y); m.down()
+    for i in range(1, 21):
+        m.move(x + 22 * i, y); a.adv(16, 16)
+    assert a.state()["rots"] == 0 and a.state()["cut"] == 1
+    m.up()
+    assert a.state()["tier"] == "click" and a.state()["page"] == "party"
+    a.adv(400)
+    assert not a.state()["busy"]
+    _empty(a)
+
+
+def test_interrupting_a_cut_leaves_nothing(app):
+    """剪到一半按快捷键：直接跳到终态（布不再裁切、垫层撤掉），再按键盘档切；没有残留。"""
+    a = app()
+    a.js("() => NAV.go('party', 'wheel')")
+    a.adv(700)
+    assert a.js("() => NAV.lastFrame.clip")
+    a.p.keyboard.press("Control+1")
+    s = a.state()
+    assert s["page"] == "music" and s["tier"] == "fade"
+    a.adv(200)
+    _empty(a)
+
+
+def test_reverse_mid_slide_turns_from_current_position(app):
+    """Tester 8（SKILL §3.4）：点击档滑到一半反向，从当前位置滑回，不先跳到终态。"""
+    a = app()
+    a.p.keyboard.press("Control+2"); a.adv(200)          # 用掉"启动后第一次点击 = 完整一刀"
+    a.js("() => NAV.go('music', 'click')")
+    a.adv(160)
+    p0 = a.js("() => new DOMMatrix(document.querySelector('#track').style.transform).m41")
+    a.js("() => NAV.go('party', 'click')")
+    a.adv(16)
+    p1 = a.js("() => new DOMMatrix(document.querySelector('#track').style.transform).m41")
+    assert -910 < p0 < -50 and abs(p1 - p0) < 60, (p0, p1)
+    a.adv(400)
+    s = a.state()
+    assert s["page"] == "party" and not s["busy"] and s["cut"] == 0
+
+
+# ---------------- WS1：针织成就页上划线——剪开的是整页本身，露出"另一页"（以下层页为基准） ----------------
+@pytest.mark.parametrize("lower,to", [("party", "music"), ("music", "party")])
+def test_stroke_on_stitchwork_page_cuts_the_page_itself(app, lower, to):
+    a = app(page=lower)
+    _sw(a)
+    x, y = _mid(a, "#sw")
+    m = a.p.mouse
+    m.move(x, y); m.down()
+    for i in range(1, 21):
+        m.move(x + 22 * i, y); a.adv(16, 16)
+    s = a.state()
+    assert a.js("() => SW.isOpen()") and s["page"] == lower and not s["busy"] and s["rots"] >= 2, s     # 划的时候什么都不切
+    m.up()
+    s = a.state()
+    assert s["page"] == to and s["tier"] == "full" and s["busy"] and a.js("() => SW.isOpen()")       # 整页留着，被剪的就是它
+    a.adv(640)
+    r = a.js("() => ({clip: document.querySelector('#sw').style.clipPath, track: document.querySelector('#track').style.transform})")
+    assert r["clip"].startswith("polygon(") and r["track"] == ("translateX(-50%)" if to == "party" else ""), r   # 下面已经是另一页
+    a.adv(CUT_END - 640 + 16)
+    s = a.state()
+    assert not a.js("() => SW.isOpen()") and s["page"] == to and not s["busy"]
+    _empty(a)
+
+
+def test_stroke_on_stitchwork_page_short_and_lite(app):
+    a = app(page="party")
+    _sw(a)
+    x, y = _mid(a, "#sw")
+    _stroke(a, _line(x, y, 200), adv=16)                     # 不够长：什么都不发生
+    a.adv(240)
+    assert a.js("() => SW.isOpen()") and a.state()["page"] == "party" and a.saved == []
+    _empty(a)
+    b = app(page="party", motion="lite")
+    _sw(b)
+    x, y = _mid(b, "#sw")
+    _stroke(b, _line(x, y, 440), adv=16)
+    s = b.state()
+    assert not b.js("() => SW.isOpen()") and s["page"] == "music" and s["tier"] == "lite" and s["rots"] == 0
+
+
+# ---------------- WS1：启动画面换成 r3.5 剪刀；只动 transform / opacity（合成线程，开屏不卡） ----------------
+def test_splash_uses_r35_shears_and_compositor_only_properties(browser, server):
+    ctx = browser.new_context(viewport={"width": 1440, "height": 900})
+    p = ctx.new_page()
+    errs = []
+    p.on("pageerror", lambda e: errs.append(str(e)))
+    S = {"general": {"language": "zh", "player_confirmed": True, "motion_level": "full", "platform": "linux", "nav_page": "music", "nav_hint_v": 1},
+         "moments": {}, "groups": [], "players": [], "version": "2.0.3"}
+    p.route("**/api/**", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(
+        {"ok": True, "data": S} if "settings" in r.request.url else {"ok": True, "data": MOMENTS} if "/moments" in r.request.url else {"ok": False})))
+    p.goto(f"http://127.0.0.1:{server}/index.html")
+    p.wait_for_function("() => document.querySelectorAll('#splash .shr .arm').length === 3")
+    r = p.evaluate("""() => { const sp = document.getElementById('splash'), A = sp.getAnimations({subtree: true});
+        const props = new Set(); for (const a of A) for (const k of a.effect.getKeyframes()) for (const n of Object.keys(k)) props.add(n);
+        return {n: A.length, props: [...props].sort(), arms: [...sp.querySelectorAll('.shr .arm')].map(d => d.querySelectorAll('.rot').length),
+                pivot: sp.querySelectorAll('.shr .pivot').length, size: Math.min(...[...sp.querySelectorAll('.shr .arm svg')].map(v => v.getBoundingClientRect().height)), boot: document.documentElement.classList.contains('boot'),
+                hidden: getComputedStyle(document.querySelector('header')).visibility}; }""")
+    assert r["n"] >= 20 and set(r["props"]) <= {"transform", "opacity", "offset", "easing", "composite", "computedOffset"}, r
+    assert r["size"] > 150, r                                         # 剪刀量得到尺寸（素材早于 data-motion 到时，#splash 还是 display:none，曾量成 0）
+    assert r["arms"] == [2, 2, 0] and r["pivot"] == 1, r            # r3.5 的两半（lod1 每半两层：投影 + 刃面）+ 铆钉，各自一层
+    assert r["boot"] and r["hidden"] == "hidden", r                  # 幕布盖着时下面的界面不画
+    p.wait_for_timeout(1300)
+    # 显形时不起任何过渡（visibility 继承下去会让 transition:all 的后代各起一个主线程过渡，幕布分开时每帧重算样式）
+    r = p.evaluate("""() => ({boot: document.documentElement.classList.contains('boot'), unboot: document.documentElement.classList.contains('unboot'),
+        vis: document.getAnimations().filter(a => a.transitionProperty === 'visibility').length})""")
+    assert r == {"boot": False, "unboot": True, "vis": 0}, r
+    p.wait_for_timeout(1300)
+    assert p.evaluate("() => !document.getElementById('splash') && !document.documentElement.classList.contains('unboot')") and not errs, errs
+    ctx.close()
+
+
+# ---------------- 起手 / 排除（条件 6；N1 第 3 条：只"从左往右"） ----------------
 @pytest.mark.parametrize("frm", ["music", "party"])
 def test_right_to_left_drag_never_switches(app, frm):
-    """右往左拖不切屏（不再按方向决定目标）：只有橡皮筋，松手回原位，不写回。"""
+    """右往左拖不切屏：往左起手根本不认领——没有粉笔、没有剪刀、轨道不动，不写回。"""
     a = app(page=frm)
-    a.drag(-.45 * 960, at=a.free_point(x0=.47, x1=.49))
+    x, y = a.free_point(x0=.47, x1=.49)
+    m = a.p.mouse
+    m.move(x, y); m.down()
+    for i in range(1, 13):
+        m.move(x - 36 * i, y)
+        assert a.js(LAYER_N) == 0 and a.js("() => document.querySelector('#screens').classList.contains('nav-drag')") is False
+    m.up()
     a.adv(640)
     s = a.state()
     assert s["page"] == frm and not s["busy"] and s["cut"] == 0 and a.saved == []
@@ -444,64 +669,6 @@ def test_drag_must_start_in_left_half(app):
     a.adv(640)
     s = a.state()
     assert s["page"] == "music" and s["cut"] == 0 and a.saved == []
-
-
-def test_drag_10_percent_springs_back(app):
-    a = app()
-    a.drag(.10 * 960)
-    assert a.state()["tier"] == "drag-back"
-    a.adv(240)
-    s = a.state()
-    assert s["page"] == "music" and not s["busy"] and s["cut"] == 0 and s["track"] in ("", "none")
-    assert a.js("() => document.querySelector('#track').classList.contains('rev')") is False
-    assert a.saved == []
-
-
-def test_drag_follows_finger_left_to_right(app):
-    """跟手：配乐出发时组排排到左半，接缝跟着手指从左缘往右（不加缓动）；剪刀钉在接缝上。"""
-    a = app()
-    x, y = a.free_point()
-    a.p.mouse.move(x, y)
-    a.p.mouse.down()
-    a.p.mouse.move(x + 50, y)
-    a.p.mouse.move(x + 120, y)
-    assert a.js(TX) == -(960 - 120)
-    f = a.js("() => ({rev: document.querySelector('#track').classList.contains('rev'), bx: NAV.lastFrame.bx, sx: NAV.lastFrame.sx})")
-    assert f == {"rev": True, "bx": 120, "sx": 120}, f
-    assert a.state()["cut"] == 1
-    a.p.mouse.up()
-    a.adv(240)
-
-
-def test_flick_commits_below_distance_threshold(app):
-    a = app()
-    a.drag(64, steps=4, ms_per_step=16)             # 64px / 64ms = 1px/ms ≥ .55，且 ≥ 40px
-    assert a.state()["tier"] == "drag-commit"
-    a.adv(640)
-    assert a.state()["page"] == "party"
-
-
-def test_slow_short_drag_does_not_commit(app):
-    a = app()
-    a.drag(64, steps=8, ms_per_step=48)             # 慢：≈ .17px/ms
-    assert a.state()["tier"] == "drag-back"
-    a.adv(240)
-    assert a.state()["page"] == "music"
-
-
-def test_rubber_band_right_to_left(app):
-    a = app()
-    x, y = a.free_point(x0=.4, x1=.49)
-    a.p.mouse.move(x, y)
-    a.p.mouse.down()
-    a.p.mouse.move(x - 100, y)
-    assert a.js(TX) == -960 - 25                    # ×0.25（往左拖，旧屏往左让出 25px）
-    a.p.mouse.move(x - 400, y)
-    assert a.js(TX) == -960 - 48                    # 最多 48px
-    assert a.state()["rots"] == 0 or a.js("() => NAV.lastFrame == null || NAV.lastFrame.op === 0 || NAV.lastFrame.drag !== 1")
-    a.p.mouse.up()
-    a.adv(240)
-    assert a.state()["page"] == "music" and a.state()["track"] in ("", "none")
 
 
 def test_claim_needs_12px_and_horizontal_dominance(app):
@@ -578,32 +745,6 @@ def _sw_point(a):
     return a.free_point(scope="#sw", x0=.05, x1=.45)
 
 
-@pytest.mark.parametrize("lower,to", [("party", "music"), ("music", "party")])
-def test_swipe_on_stitchwork_page_closes_and_full_cuts(app, lower, to):
-    """页面打开时，在页面左半边往右拖：过阈值之前什么都不动（不跟手、不出半截动画）；过阈值那一刻页面瞬时关掉，
-    以下层页为基准切到另一页，播完整剪刀转场。例：组排 → 打开针织成就 → 一滑切到配乐。"""
-    a = app(page=lower)
-    _sw(a)
-    x, y = _sw_point(a)
-    m = a.p.mouse
-    m.move(x, y)
-    m.down()
-    for i in range(1, 8):                           # 140px < 阈值 240：不切、不动
-        m.move(x + 20 * i, y)
-    s = a.state()
-    assert a.js("() => SW.isOpen()") and s["page"] == lower and s["cut"] == 0 and not s["busy"], s
-    assert a.js("() => document.querySelector('#track').style.transform") in ("", "none", "translateX(-50%)")
-    m.move(x + 250, y)                              # 过阈值：立刻
-    s = a.state()
-    assert not a.js("() => SW.isOpen()") and s["page"] == to and s["tier"] == "full" and s["busy"] and s["cut"] == 1, s
-    m.move(x + 300, y)                              # 手指还按着：不再有第二次切换
-    m.up()
-    assert a.state()["page"] == to
-    a.adv(640)
-    s = a.state()
-    assert s["page"] == to and not s["busy"] and s["cut"] == 0
-
-
 def test_swipe_on_stitchwork_page_right_to_left_and_right_half_do_nothing(app):
     a = app(page="party")
     _sw(a)
@@ -612,15 +753,6 @@ def test_swipe_on_stitchwork_page_right_to_left_and_right_half_do_nothing(app):
     a.drag(300, at=(a.js("() => innerWidth") * .6, y))
     a.adv(640)
     assert a.js("() => SW.isOpen()") and a.state()["page"] == "party" and a.saved == []
-
-
-def test_swipe_on_stitchwork_page_flick_and_lite(app):
-    a = app(page="party", motion="lite")
-    _sw(a)
-    x, y = _sw_point(a)
-    a.drag(80, steps=4, ms_per_step=16, at=(x, y))   # 轻甩 80px / 64ms
-    s = a.state()
-    assert not a.js("() => SW.isOpen()") and s["page"] == "music" and s["tier"] == "lite" and s["cut"] == 0
 
 
 # ---------------- 触控板横扫（条件 6；N1：手指往右扫 = 切到另一页） ----------------
@@ -686,20 +818,23 @@ def test_wheel_skips_horizontal_scroller(app):
     assert a.state()["page"] == "music"
 
 
-def test_wheel_on_stitchwork_page_closes_and_switches(app):
+def test_wheel_on_stitchwork_page_cuts_the_page_then_closes(app):
+    """横扫与划线同语义：完整一刀剪开的是整页本身，剪完整页关掉、下层是另一页。"""
     a = app(page="party")
     _sw(a)
     _wheel(a, -120, target="#sw")
     s = a.state()
-    assert not a.js("() => SW.isOpen()") and s["page"] == "music" and s["tier"] == "full"
-    a.adv(640)
+    assert a.js("() => SW.isOpen()") and s["page"] == "music" and s["tier"] == "full"
+    a.adv(CUT_END + 16)
+    assert not a.js("() => SW.isOpen()") and a.state()["page"] == "music"
+    _empty(a)
 
 
 # ---------------- 空闲（F.3 / 分镜 0.2） ----------------
 def test_idle_after_switch_is_zero(app):
     a = app(manual=False)
     a.js("() => NAV.go('party', 'click')")
-    a.p.wait_for_timeout(900)
+    a.p.wait_for_timeout(1300)
     # 计入全部运行中的动画，只除去 plan Amendment 8 第 8 条分给 U8 的循环（.card spin、.mini、塔罗 6 个）和豁免的 .pbar.ind
     r = a.js("""() => [MO.activeCount(), MO.rafLive() ? 1 : 0, document.getAnimations().filter(x => x.playState === 'running'
               && !['spin', 'bar', 'bob', 'march', 'invite', 'breathe', 'floaty', 'pulse', 'indet'].includes(x.animationName)).length]""")
@@ -710,40 +845,6 @@ def test_idle_after_switch_is_zero(app):
 
 
 # ---------------- U3 r2 R4 / R7 ----------------
-def test_flick_then_stop_springs_back(app):
-    """Planner 问题 1：快拖 64px / 64ms 后停住 ≥ --d-flick 再松手 = 回弹（速度按松手时刻往前 80ms 算，此时为 0）。"""
-    a = app()
-    x, y = a.free_point()
-    m = a.p.mouse
-    m.move(x, y)
-    m.down()
-    for i in range(1, 5):
-        m.move(x + 16 * i, y)
-        a.adv(16, 16)
-    a.adv(400, 16)                                  # 停住
-    m.up()
-    assert a.state()["tier"] == "drag-back"
-    a.adv(240)
-    assert a.state()["page"] == "music"
-
-
-def test_flick_window_edge(app):
-    """停住短于 --d-flick 时仍算轻扫：松手时刻往前 80ms 的窗口里还有 64px 的移动（64 / 80 = .8px/ms ≥ .55）。"""
-    a = app()
-    x, y = a.free_point()
-    m = a.p.mouse
-    m.move(x, y)
-    m.down()
-    for i in range(1, 5):
-        m.move(x + 16 * i, y)
-        a.adv(16, 16)
-    a.adv(16, 16)
-    m.up()
-    assert a.state()["tier"] == "drag-commit"
-    a.adv(640)
-    assert a.state()["page"] == "party"
-
-
 def test_shortcut_ignored_in_role_textbox(app):
     a = app()
     a.js("() => { const d = document.createElement('div'); d.setAttribute('role', 'textbox'); d.tabIndex = 0; d.id = 'rtb'; document.querySelector('#scr-music').append(d); d.focus(); }")
@@ -775,42 +876,6 @@ def _press(a, dx, steps=12):
     return x, y
 
 
-def test_drag_commit_final_snip_in_place_no_new_cut(app):
-    """PM 终审 N2 + 淘汰 ③ / Tester 1：松手后剪刀在原地（y 不变）末剪、钉在接缝上（sx = bx，不夹在视口内），
-    任何一帧可见切口都不超过刃交点；末剪之后切口不再长，剩下的布由松布带走。"""
-    a = app()
-    a.drag(.35 * 960)
-    fr = []
-    for _ in range(30):
-        a.adv(16)
-        f = a.js("() => NAV.lastFrame && {...NAV.lastFrame}")
-        if not a.state()["busy"]:
-            break
-        fr.append(f)
-    assert fr and all(f["scissors"] == 1 for f in fr)
-    assert len({round(f["py"], 2) for f in fr}) == 1
-    for f in fr:
-        assert f["sx"] == f["bx"], f
-        assert f["cut"] <= f["mx"] + .01 and f["slit"] <= f["mx"] + .01 and f["clip"] <= f["mx"] + .01, f
-    after = [f["cut"] for f in fr if f["t"] > 80]
-    assert after and max(after) - min(after) < .01
-    s = a.state()
-    assert s["page"] == "party" and s["cut"] == 0 and a.js("() => document.querySelectorAll('.nav-mist').length") == 0
-
-
-def test_third_drag_in_10s_still_follows_without_scissors(app):
-    """Tester 2：10 秒内第 3 次起只是不出剪刀；拖动照样跟手，轻扫 / 回弹照常。"""
-    a = app()
-    a.p.keyboard.press("Control+2"); a.adv(200)
-    a.p.keyboard.press("Control+1"); a.adv(200)
-    _press(a, 200)
-    px = a.js("() => new DOMMatrix(document.querySelector('#track').style.transform).m41")
-    assert px == -(960 - 200) and a.state()["rots"] == 0 and a.state()["page"] == "music"
-    a.p.mouse.up()
-    a.adv(400)
-    assert a.state()["page"] == "music" and not a.state()["busy"]
-
-
 def test_shortcut_and_wheel_ignored_during_drag(app):
     """Tester 3：手势认领后，快捷键和横扫一律不理；轨道只有一个写者。"""
     a = app()
@@ -825,21 +890,6 @@ def test_shortcut_and_wheel_ignored_during_drag(app):
     assert s["page"] == "music" and s["cut"] == 0 and s["track"] in ("", "none")
 
 
-def test_reverse_mid_transition_turns_from_current_position(app):
-    """Tester 8（SKILL §3.4）：转场进行到一半反向，从当前位置滑回，不先跳到终态。"""
-    a = app()
-    a.js("() => NAV.go('party', 'wheel')")
-    a.adv(400)
-    p0 = a.js("() => new DOMMatrix(document.querySelector('#track').style.transform).m41")
-    a.js("() => NAV.go('music', 'click')")
-    a.adv(16)
-    p1 = a.js("() => new DOMMatrix(document.querySelector('#track').style.transform).m41")
-    assert -910 < p0 < -50 and abs(p1 - p0) < 60, (p0, p1)
-    a.adv(400)
-    s = a.state()
-    assert s["page"] == "music" and not s["busy"] and s["cut"] == 0 and s["track"] in ("", "none")
-
-
 def test_handle_click_focuses_new_handle(app):
     """Tester 10：在把手上按 Enter 切屏后，焦点落到新屏的把手上。"""
     a = app()
@@ -847,20 +897,6 @@ def test_handle_click_focuses_new_handle(app):
     a.p.keyboard.press("Enter")
     a.adv(200)
     assert a.js("() => document.activeElement === document.querySelector('#scr-party .seam-handle')")
-
-
-def test_drag_commit_loose_flap_has_no_straight_edge(app):
-    """r2 逐帧审片：线断后的松布由实到虚（渐变填充），没有齐边的布边线（Planner：崩线不能画成齐边切口）。"""
-    a = app()
-    a.drag(.35 * 960)
-    a.adv(160)
-    r = a.js("""() => { const c = document.querySelector('.mo-layer .nav-cut'); if (!c) return null;
-        const rect = c.querySelector('g[clip-path] > g > rect');
-        return {fill: rect.style.fill, lines: c.querySelectorAll('g[clip-path] > g > line').length}; }""")
-    assert r and r["fill"].startswith("url(") and "nav-flap-" in r["fill"], r
-    assert r["lines"] == 1                          # 只剩平针那一条（已淡出），没有布边线
-    a.adv(640)
-    assert a.state()["cut"] == 0
 
 
 # ---------------- N1 第 6 条：一次性提示布片 ----------------
@@ -881,7 +917,8 @@ def test_hint_shows_once_with_demo_then_never_again(app):
     h = _hint(a)
     assert h and h["tx"] == "从左往右滑，剪开到组排" and h["ok"] == "知道了" and h["left"] >= 24 and h["right"] <= 960, h
     assert {"general": {"nav_hint_v": 1}} in a.saved and a.S["general"]["nav_hint_v"] == 1
-    # 示意：把手处小剪刀两短剪、往右拉开，--d-hint 内播完，什么都不留；切缝永远不超过刃交点
+    # 示意（WS1，和真正的手势一致）：剪刀在把手右侧起手点待命 → 粉笔线往右画出 → 沿线两短剪剪出切缝；--d-hint 内播完，什么都不留；
+    # 切缝永远不超过刃交点到过的最远处（N2）；剪刀包围盒离视口左边 ≥ 12px
     fr = []
     for _ in range(100):
         a.adv(16)
@@ -892,12 +929,13 @@ def test_hint_shows_once_with_demo_then_never_again(app):
                 break
     assert fr[-1]["n"] == 0 and fr[-1]["t"] == 1200, fr[-1]
     assert min(f["th"] for f in fr if f["n"]) < .5 and max(f["th"] for f in fr if f["n"]) > 29
-    lo = -1e9
+    hi = -1e9
     for f in fr:
         if f["n"]:
-            lo = max(lo, f["cross"])
-            assert f["deep"] <= lo + .01, f                        # N2：切缝不超过刃交点到过的最低处
-    assert max(f["dx"] for f in fr) > 15                            # 往右拉开
+            hi = max(hi, f["cross"])
+            assert f["deep"] <= hi + .01 and f["deep"] <= f["drawn"] + .01, f    # N2；只剪画好的粉笔线
+    assert max(f["drawn"] for f in fr) > 60 and max(f["deep"] for f in fr) > 20
+    assert fr[0]["x0"] - fr[0]["back"] >= 12
     assert a.js("() => MO.activeCount()") == 0
     assert _hint(a)["demo"] == 0 and _hint(a)["tx"]                 # 布片停着，等用户
     a.p.click(".nav-hint .ok")
@@ -917,8 +955,8 @@ def test_hint_waits_for_wizard_and_hides_on_switch(app):
     h = _hint(a)
     assert h and h["tx"] == "从左往右滑，剪开到配乐", h
     a.adv(1600)
-    a.drag(.3 * 960)                                                # 第一次切屏：布片收起
-    a.adv(640)
+    a.drag(.45 * 960)                                               # 第一次切屏：布片收起
+    a.adv(CUT_END + 16)
     assert _hint(a) is None and a.state()["page"] == "music"
 
 
