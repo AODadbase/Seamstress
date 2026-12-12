@@ -2156,6 +2156,43 @@ function renderSettings() {
       list.append(add);
     };
     drawHooks();
+    // ---- WS3：Discord 机器人（带"六维图 / 详情"按钮；经你部署的中转发送，失败时退回上面的 Webhook）----
+    card();
+    row(t('dc_mode'), selCtl([['webhook', t('dc_mode_webhook')], ['bot', t('dc_mode_bot')]], g.discord_mode || 'webhook',
+                             v => { g.discord_mode = v; renderSettings(); }), t('dc_mode_d'));
+    if ((g.discord_mode || 'webhook') === 'bot') {
+      const fld = (k, ph, secret) => { const i = el('input', 'field'); if (secret) { i.type = 'password'; i.autocomplete = 'off'; }
+        i.value = g[k] || ''; i.placeholder = ph; i.oninput = () => g[k] = i.value.trim(); return i; };
+      const fr = (label, k, ph, desc, secret) => { const r = row(label, null, desc); r.classList.add('col'); r.append(fld(k, ph, secret)); return r; };
+      if (!g.party_relay) row(t('dc_need_relay'), null, t('dc_need_relay_d'));
+      fr(t('dc_bot_token'), 'discord_bot_token', 'MTA…', t('dc_bot_token_d'), true);
+      fr(t('dc_app_id'), 'discord_app_id', '123456789012345678', t('dc_app_id_d'));
+      fr(t('dc_public_key'), 'discord_public_key', 'a1b2…（64）', t('dc_public_key_d'));
+      fr(t('dc_channel_id'), 'discord_channel_id', '123456789012345678', t('dc_channel_id_d'));
+      const line = el('div', 'inl');
+      const copy = async txt => { try { await navigator.clipboard.writeText(txt); } catch (e) { const ta = el('textarea'); ta.value = txt; document.body.append(ta); ta.select(); document.execCommand('copy'); ta.remove(); } };
+      const inv = el('button', 'btn', t('dc_invite_copy'));
+      inv.onclick = async () => { const l = await api('discord_bot_links', {app_id: g.discord_app_id, relay: g.party_relay});
+        if (!l.invite) { toast(t('dc_err_bad_settings'), true); return; } await copy(l.invite); toast(t('dc_copied')); };
+      const ep = el('button', 'btn', t('dc_endpoint_copy'));
+      ep.onclick = async () => { const l = await api('discord_bot_links', {app_id: g.discord_app_id, relay: g.party_relay});
+        if (!l.endpoint) { toast(t('dc_err_no_relay'), true); return; } await copy(l.endpoint); toast(t('dc_copied')); };
+      const tb = el('button', 'btn fill', t('dc_bot_test'));
+      tb.onclick = async () => {
+        tb.disabled = true;
+        const res = await api('discord_bot_test', {discord_bot_token: g.discord_bot_token, discord_app_id: g.discord_app_id,
+          discord_public_key: g.discord_public_key, discord_channel_id: g.discord_channel_id, party_relay: g.party_relay}).catch(e => ({ok: false, error: e.message}));
+        tb.disabled = false;
+        const code = String(res.error || '').split(/[ :]/)[0];
+        toast(res.ok ? t('dc_ok') : t('dc_bad', {x: I18N[LANG] && I18N[LANG]['dc_err_' + code] ? t('dc_err_' + code) : res.error}), !res.ok);
+      };
+      line.append(inv, ep, tb);
+      const lr = row(t('dc_bot_tools'), null, null); lr.classList.add('col'); lr.append(line);
+      const bg = el('div', 'guide'); sec.append(bg);
+      bg.append(el('h4', null, t('dc_bot_guide_title')), el('p', null, t('dc_bot_guide_sub')));
+      const ol2 = el('ol', 'gl'); [1, 2, 3, 4, 5, 6].forEach(k => ol2.append(el('li', null, t('dc_bot_s' + k)))); bg.append(ol2);
+      const dev = el('button', 'btn', t('dc_bot_open') + ' ↗'); dev.onclick = () => api('discord_bot_open'); bg.append(dev);
+    }
     const gd = el('div', 'guide'); sec.append(gd);
     gd.append(el('h4', null, t('dc_guide_title')));
     const ol = el('ol', 'gl'); [1, 2, 3, 4].forEach(k => ol.append(el('li', null, t('dc_guide_' + k)))); gd.append(ol);

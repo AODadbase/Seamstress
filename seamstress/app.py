@@ -715,6 +715,18 @@ class App:
             h = postgame_mod.target_hook(self.cfg.general)
             ok, err = self.postgame.send_test(str(a.get("url") or (h or {}).get("url") or ""))
             return {"ok": ok, "error": err}
+        if name == "discord_bot_test":       # WS3：机器人模式测试发送（用设置页里还没保存的值）
+            ok, err = self.postgame.send_bot_test(a)
+            return {"ok": ok, "error": err}
+        if name == "discord_bot_links":      # WS3：邀请链接 / 交互端点地址（设置页复制用）
+            from . import discord_bot
+            return {"invite": discord_bot.invite_url(str(a.get("app_id") or "")),
+                    "endpoint": discord_bot.endpoint_url(str(a.get("relay") or self.cfg.general.get("party_relay") or "")),
+                    "perms": discord_bot.INVITE_PERMS}
+        if name == "discord_bot_open":
+            import webbrowser
+            webbrowser.open("https://discord.com/developers/applications")
+            return True
         if name == "live":
             g = self.cfg.general
             return {**self.live.to_json(), "opacity": float(g.get("overlay_opacity", 0.85) or 0.85),

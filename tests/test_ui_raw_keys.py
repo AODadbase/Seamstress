@@ -86,6 +86,9 @@ DYNAMIC = {
     "db_multi_": lambda: {"2", "3", "4", "5"},
     "db_obj_": lambda: {"drake", "elder", "baron", "herald", "horde", "tower", "inhib"},
     "db_fs_": lambda: {"active", "contested", "challenging", "lost"},
+    # WS3：Discord 机器人设置页（错误码 = discord_bot.ERRORS；设置步骤 1–6）
+    "dc_err_": lambda: set(__import__("seamstress.discord_bot", fromlist=["ERRORS"]).ERRORS),
+    "dc_bot_s": lambda: {"1", "2", "3", "4", "5", "6"},
 }
 
 
