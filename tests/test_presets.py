@@ -26,7 +26,7 @@ H1_GENERAL = ("fade_out_ms fade_in_ms music_volume music_fade min_play_seconds e
               "discord_report discord_enemy discord_target party_sync bets_enabled discord_coins fame_announce "
               "motion_level discord_radar loan_confirm debrief_auto").split()          # gate P9 裁定 1：25 个
 H1_EXCLUDE = ("language player player_confirmed league_path discord_hooks discord_webhook party_relay overlay_x overlay_y "
-              "auto_update debug_mode rules_v onboard_v nav_page share_balance").split()
+              "auto_update debug_mode rules_v onboard_v nav_page share_balance nav_hint_v").split()   # N1：一次性提示布片的版本
 SECRET_HOOK = "https://discord.com/api/webhooks/123/SECRET-TOKEN"
 SECRET_RELAY = "https://relay-secret.example.workers.dev"
 
@@ -421,9 +421,9 @@ def test_diff_fixture_rows_match_real_shape(env):
 
 
 # ---------------------------------------------------------------- 版本号（gate P8 条件 7）
-def test_version_is_2_0_2_everywhere(env):
+def test_version_is_2_0_3_everywhere(env):
     v = app_mod.APP_VERSION
-    assert v == version_mod.APP_VERSION == "2.0.2"
+    assert v == version_mod.APP_VERSION == "2.0.3"
     spec = open(os.path.join(ROOT, "packaging", "Seamstress_mac.spec"), encoding="utf-8").read()
     assert re.search(r'"CFBundleShortVersionString":\s*"([^"]+)"', spec).group(1) == v
     iss = open(os.path.join(ROOT, "packaging", "seamstress.iss"), encoding="utf-8-sig").read()

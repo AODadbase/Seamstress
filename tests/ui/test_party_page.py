@@ -164,11 +164,20 @@ def test_vs_names_keep_priority_at_960(env, lang):
 
 
 def test_knot_marks_party_tab_until_visited(env):
+    """N1 第 2 条：切换器删除后，"组排未读"粉色线结挂在配乐屏左缘的接缝把手上（同样的触发条件），把手的 aria-label / title 一并说明。"""
     P = open_page(env, stubs(), page="music")
     assert P.js("() => !document.querySelector('.pt-knot').hidden")          # 压注开放，不在组排页
+    k = P.js("""() => { const k = document.querySelector('.pt-knot'), h = document.querySelector('#scr-music .seam-handle'), kr = k.getBoundingClientRect(),
+        eye = h.querySelector('.eye').getBoundingClientRect(), st = h.querySelector('.st').getBoundingClientRect();
+        return {inHandle: k.parentElement === h, label: h.getAttribute('aria-label'), title: h.title, tab: !!document.querySelector('#tab-party, #navsw'),
+                cx: kr.left + kr.width / 2, cy: kr.top + kr.height / 2, stx: st.left + st.width / 2, eyeTop: eye.top, left: kr.left}; }""")
+    assert k["inHandle"] and not k["tab"], k
+    assert k["label"].endswith("组排有新动静") and k["title"] == k["label"] and "Ctrl+2" in k["label"], k
+    assert abs(k["cx"] - k["stx"]) <= 1.5 and k["cy"] < k["eyeTop"] and k["left"] >= 0, k   # 打在平针上、针眼上方、不出界
     P.js("() => NAV.go('party', 'key')")
     P.p.wait_for_timeout(500)
     assert P.js("() => document.querySelector('.pt-knot').hidden")
+    assert not P.js("() => document.querySelector('#scr-music .seam-handle').getAttribute('aria-label')").endswith("组排有新动静")
     P.js("() => NAV.go('music', 'key')")
     P.p.wait_for_timeout(500)
     assert P.js("() => document.querySelector('.pt-knot').hidden")           # 看过了就不是"新"

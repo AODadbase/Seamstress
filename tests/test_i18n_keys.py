@@ -23,7 +23,9 @@ OTHER = ("es", "ja", "ko")
 SHELL_KEYS = (
     "nav_music", "nav_party",
     # U3（E.13）新增的外壳键（Amendment 7 / gate P9 裁定 3：用 SHELL_KEYS 的名字，或在同一提交里改这个常量）
-    "nav_switcher", "nav_handle_to_party", "nav_handle_to_music", "nav_switched", "nav_tab_tip", "nav_party_wip",
+    "nav_handle_to_party", "nav_handle_to_music", "nav_switched", "nav_party_wip",
+    # N1（2.0.3）：切换器删除（nav_switcher / nav_tab_tip 一并删除）；一次性提示布片
+    "nav_hint", "nav_hint_ok",
     "bets_state_closed", "bets_state_open", "bets_state_locked", "bets_state_settling", "bets_state_settled",
     "bets_state_cancelled",
     "bets_reason_no_relay", "bets_reason_old_relay", "bets_reason_solo", "bets_reason_not_party", "bets_reason_phase",
@@ -91,7 +93,6 @@ def test_other_languages_have_no_gaps(keys):
 # M4：es / ja / ko 里允许与 en 一字不差的值（专有名词、游戏通用缩写、纯格式串；es 另有同形词）
 SAME_OK = {
     "*": {"db_ev_killed_by", "db_ev_multi", "rc_ev_tip", "pt_ph", "rc_more", "sw_champ_count", "sw_times", "vol_pct",
-          "nav_tab_tip",                                                   # 纯格式串（只有占位符和符号）
           "db_kda", "rc_c_kda", "six_kda", "rc_kda_ratio", "hof_c_cs", "rc_c_cs", "rc_mvp", "six_cc", "nobg_vip",
           "pt_lv", "pt_mode_aram", "pt_mode_urf", "ms_unit",                # 游戏 / 通用缩写（KDA、CS、MVP、CC、VIP、Lv、ARAM、URF、ms）
           "party_relay_ph"},                                               # 示例 URL
