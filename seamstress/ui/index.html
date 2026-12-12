@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" class="boot">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -59,6 +59,8 @@
   --weave-veil:82%;                    /* 经纬布叠在卡片 / 顶栏 / 币胶囊上：同色面纱盖住 82%，织纹只透出约 3–4%（Improver §3） */
   --d-coin-merge:1000ms;               /* 1 秒内连赚合并成一个 "+N"（COIN.earn） */
   --d-splash:2300ms; --d-wizard-at:2200ms;   /* 启动画面移除；首次向导在画面收起前 100ms 打开 */
+  --t-splash-cut:400ms; --t-splash-open:1250ms;   /* WS1：启动画面的时间点——剪刀落入；幕布分开（--d-hero） */
+  --shears-splash:clamp(120px,20vh,200px);         /* WS1：启动画面剪刀身长（蝴蝶结顶 → 刃尖） */
   /* E.13 手势（U3，nav.js）：横扫累加窗口、提交后吞惯性的冷却、松手速度取样窗口、"10 秒内第 3 次起降档"的窗口 */
   --d-wheel-gap:160ms; --d-wheel-cool:700ms; --d-flick:80ms; --d-nav-burst:10000ms;
   --d-hint:1200ms;                     /* N1：一次性提示布片里"把手处短短剪一下"的示意（只播一次） */
@@ -68,8 +70,8 @@
   --ease-pop:cubic-bezier(.3,1.5,.5,1); --ease-spring:var(--ease-pop);
   /* 间距、圆角 */
   --r-sm:6px; --r-md:10px; --r-lg:14px; --r-xl:18px; --cut:14px;
-  /* 剪刀高度 = 内容区（#screens，container-type:size）高 × 15%（分镜 8.1）；拉布距离 = 剪刀高 × .47（600 高时 40px） */
-  --shears-h:clamp(72px,15cqh,128px); --seam-peek:calc(var(--shears-h) * .47); --seam-hit:24px;
+  /* WS1：划线剪开的剪刀身长（蝴蝶结顶 → 刃尖）= 内容区（#screens，container-type:size）高 × 24%，比 2.0.2 的 15%（72–128）大一圈 */
+  --shears-cut:clamp(136px,26cqh,200px); --seam-hit:24px;
   /* 字体：--sans 正文与玩家名字（22px 600）；--display 只给品牌字与标题；--chalk-font 只给"粉笔批注"（雷达轴、封口提示、空状态说明） */
   --sans:"PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Noto Sans SC","Noto Sans CJK SC","Hiragino Sans","Malgun Gothic",system-ui,sans-serif;
   --display:"Cinzel","Trajan Pro","Times New Roman",serif;
@@ -298,25 +300,35 @@ footer.open .log{height:180px;padding-bottom:10px}
 .drawer.open .edge{animation:edge .7s .1s cubic-bezier(.6,.1,.3,1) forwards}
 @keyframes edge{to{transform:scaleY(1)}}
 .drawer{position:relative}
-/* 启动画面：剪刀剪开幕布 + 缝出名字 */
-#splash{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;pointer-events:none}
-#splash .half{position:absolute;top:0;bottom:0;width:50.5%;background:#03060F}
-#splash .half.l{left:0;animation:openL .9s 1.25s cubic-bezier(.7,0,.3,1) forwards}
-#splash .half.r{right:0;animation:openR .9s 1.25s cubic-bezier(.7,0,.3,1) forwards}
+/* 启动画面：圣洁剪（r3.5，shears.js）剪开幕布 + 针领路缝出名字（WS1）。全部只动 transform / opacity（合成线程）：
+   首屏初始化占满主线程时（4× 降速实测 ~1.9s 忙）也不卡。旧版动 top / height / stroke-dashoffset，主线程一忙就停帧 */
+#splash{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;pointer-events:none;overflow:hidden}
+#splash .half{position:absolute;top:0;bottom:0;width:50.5%;background:#03060F;will-change:transform}
+#splash .half.l{left:0;animation:openL var(--d-hero) var(--t-splash-open) var(--ease-in-out) forwards}
+#splash .half.r{right:0;animation:openR var(--d-hero) var(--t-splash-open) var(--ease-in-out) forwards}
 @keyframes openL{to{transform:translateX(-102%)}}
 @keyframes openR{to{transform:translateX(102%)}}
-#splash .cut{position:absolute;left:50%;top:0;width:2px;height:0;margin-left:-1px;
-  background:repeating-linear-gradient(180deg,#FF9AC1 0 12px,transparent 12px 20px);animation:cutdown .7s .45s ease-in forwards;z-index:2}
-@keyframes cutdown{to{height:100%}}
-#splash .sc{position:absolute;left:50%;top:-80px;width:90px;height:90px;margin-left:-45px;z-index:3;animation:scdown .75s .4s ease-in forwards}
-#splash .sc .bl1{transform-origin:45px 45px;animation:bladeA .18s ease-in-out 8 alternate .4s}
-#splash .sc .bl2{transform-origin:45px 45px;animation:bladeB .18s ease-in-out 8 alternate .4s}
-@keyframes scdown{to{top:calc(100% + 20px)}}
-#splash .word{position:relative;z-index:2;text-align:center;animation:wordout .5s 1.15s forwards}
+/* 切口 = 圣雾白的一道光；shears.js 按刃交点逐段 scaleY（只在合拢时变长） */
+#splash .cut{position:absolute;left:50%;top:0;width:2px;height:100%;margin-left:-1px;z-index:2;opacity:0;transform:scaleY(0);transform-origin:50% 0;
+  background:var(--mist);box-shadow:0 0 6px 1px color-mix(in srgb,var(--mist) 55%,transparent),0 0 20px 3px color-mix(in srgb,var(--lace) 28%,transparent)}
+#splash .shr{position:absolute;left:0;top:0;width:0;height:var(--shears-splash);z-index:3;opacity:0}
+#splash .shr .arm{position:absolute;left:0;top:0;width:0;height:0;transform-origin:0 0}
+#splash .mist{position:absolute;left:0;top:0;z-index:3}
+#splash .mist i{position:absolute;width:calc(var(--shears-splash) * .8);height:calc(var(--shears-splash) * .8);margin:calc(var(--shears-splash) * -.4) 0 0 calc(var(--shears-splash) * -.4);
+  border-radius:50%;opacity:0;background:radial-gradient(circle closest-side,color-mix(in srgb,var(--mist) 85%,transparent) 0,color-mix(in srgb,var(--lace) 40%,transparent) 38%,transparent 100%)}
+#splash .bit{position:absolute;left:0;top:0;z-index:3;width:1.6px;height:10px;margin:-5px 0 0 -.8px;border-radius:1px;background:var(--silver);opacity:0}
+#splash .bit:nth-of-type(3n){background:var(--lace)}
+#splash .bit.cloth{width:8px;height:6px;margin:-3px 0 0 -4px;border-radius:1px 3px 1px 2px;background:var(--surface-3);border:1px solid color-mix(in srgb,var(--lace) 55%,transparent)}
+/* 名字：针领路从左往右缝出（外层裁切框右移、内层反向移，两层 transform 抵消 = 原地揭开；针头钉在揭开的前沿） */
+#splash .word{position:relative;z-index:2;text-align:center;animation:wordout var(--d-slow) calc(var(--t-splash-open) - var(--d-fold)) var(--ease-exit) forwards}
+#splash .word .wr{display:inline-block;position:relative;overflow:hidden;vertical-align:top;animation:wipeO var(--d-hero) var(--d-anticip) var(--ease-sew) both}
+#splash .word .wr>svg:not(.ndl){display:block;animation:wipeI var(--d-hero) var(--d-anticip) var(--ease-sew) both}
+#splash .word .ndl{position:absolute;right:0;top:50%;width:26px;height:6px;margin-top:-3px;animation:ndlout var(--d-fold) calc(var(--d-hero) + var(--d-anticip)) var(--ease-exit) forwards}
+@keyframes wipeO{from{transform:translateX(-100%)}to{transform:none}}
+@keyframes wipeI{from{transform:translateX(100%)}to{transform:none}}
+@keyframes ndlout{to{opacity:0}}
 #splash .word svg{width:420px;height:90px;overflow:visible}
-#splash .word text{font-family:var(--display);font-size:54px;letter-spacing:.18em;fill:none;stroke:#FFE6A8;stroke-width:1.2;
-  stroke-dasharray:6 5;stroke-dashoffset:300;animation:wordsew 1s .05s ease-out forwards}
-@keyframes wordsew{to{stroke-dashoffset:0}}
+#splash .word text{font-family:var(--display);font-size:54px;letter-spacing:.18em;fill:none;stroke:#FFE6A8;stroke-width:1.2;stroke-dasharray:6 5}
 @keyframes wordout{to{opacity:0;transform:scale(1.05)}}
 /* 动效档位只读 <html data-motion>（MO.level() 写入；分镜 0.1）。lite = 减弱：循环停、过渡压到 --d-lite；off = 瞬时 */
 :where(html[data-motion=lite]) *,:where(html[data-motion=lite]) *::before,:where(html[data-motion=lite]) *::after{animation-duration:1ms!important;animation-delay:0s!important;
@@ -326,6 +338,16 @@ footer.open .log{height:180px;padding-bottom:10px}
 html[data-motion=off] *,html[data-motion=off] *::before,html[data-motion=off] *::after{animation-duration:1ms!important;animation-delay:0s!important;
   animation-iteration-count:1!important;transition:none!important}
 html:not([data-motion=full]) #splash{display:none}
+/* WS1：幕布完全盖住时，下面的界面先不画（visibility，不是 display：布局照常、只省绘制与图层提交）。4× 降速实测：首屏初始化的
+   大块提交会卡住合成线程，幕布分开那 900ms 掉帧；不画就不提交。幕布分开前 2 × --d-fold 显形；lite / off 没有幕布，立刻显形。
+   不用 :has(#splash)：它让 body 下任何改动都多一层失效检查（针织成就滚动实测 p95 8 → 10+ms） */
+html.boot[data-motion=full] body>:not(#splash){visibility:hidden}
+/* 显形那一刻（.boot → .unboot，启动画面移除时撤掉）：visibility 会继承，带 transition（all / visibility）的后代会各自起一个
+   主线程过渡——4× 降速实测约 70 个，幕布分开的 900ms 里每帧重算样式（卡顿的主因）。显形这一次不起过渡 */
+html.unboot *,html.unboot *::before,html.unboot *::after{transition:none!important}
+/* 幕布盖着时渲染出来的分组 / 卡片：入场 rise 立刻到终态（只改时长，不改动画名——显形时不会重播）。4× 降速实测卡片 ~1.3s 才渲染，
+   17 张带 backdrop-filter 的卡片 rise 正好落在幕布分开那 900ms，每帧重算模糊 */
+html.boot[data-motion=full] :is(.group,.card){animation-duration:0s}
 
 /* ================= 裁缝主题：柔蓝 + 白 + 蕾丝 + 缎带 + 布纹（原创） ================= */
 /* 原第二个 :root（柔蓝蕾丝调）已并入文件顶部唯一的 :root（U1） */
@@ -771,7 +793,7 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
 .screen[aria-hidden=true] *{animation-play-state:paused!important}   /* 不可见的那屏暂停环境动效 */
 #screens.nav-drag,#screens.nav-drag *{user-select:none!important;-webkit-user-select:none!important}
 #screens.nav-drag{cursor:grabbing}
-.shears-probe{position:absolute;left:0;top:0;width:var(--seam-peek);height:var(--shears-h);visibility:hidden;pointer-events:none}
+.shears-probe{position:absolute;left:0;top:0;width:1px;height:var(--shears-cut);visibility:hidden;pointer-events:none}
 .party-ph{flex:1}
 .party-ph h2{font-size:19px;font-weight:600;color:var(--text);margin-bottom:8px}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -829,13 +851,11 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
 <div id="splash" aria-hidden="true">
   <div class="half l"></div><div class="half r"></div>
   <div class="cut"></div>
-  <svg class="sc" viewBox="0 0 90 90">
-    <g class="bl1"><path d="M45 45 L84 30 L45 40 Z" fill="#DDE5FF"/><circle cx="22" cy="58" r="11" fill="none" stroke="#FF9AC1" stroke-width="5"/><path d="M45 45 L30 52" stroke="#9FB0E8" stroke-width="5"/></g>
-    <g class="bl2"><path d="M45 45 L84 60 L45 50 Z" fill="#B9C6F2"/><circle cx="22" cy="32" r="11" fill="none" stroke="#C79BFF" stroke-width="5"/><path d="M45 45 L30 38" stroke="#8796D6" stroke-width="5"/></g>
-    <circle cx="45" cy="45" r="5" fill="#FFE6A8"/>
-  </svg>
-  <div class="word"><svg viewBox="0 0 420 90"><text x="210" y="62" text-anchor="middle">SEAMSTRESS</text></svg></div>
+  <div class="shr"></div>
+  <div class="word"><div class="wr"><svg viewBox="0 0 420 90"><text x="210" y="62" text-anchor="middle">SEAMSTRESS</text></svg>
+    <svg class="ndl" viewBox="0 0 26 6"><path d="M0 3 L18 1.9 L26 3 L18 4.1 Z" style="fill:var(--silver);stroke:var(--silver-lo)" stroke-width=".3"/><ellipse cx="4" cy="3" rx="2.4" ry=".6" style="fill:var(--bg-deep)"/><path d="M24 3 L26 3" style="stroke:var(--mist)" stroke-width="1"/></svg></div></div>
 </div>
+<script src="shears.js"></script>
 
 <header class="pywebview-drag-region">
   <div class="wc mac" id="wc-mac"><button onclick="winCtl('close')" data-i18n-title="win_close">×</button><button onclick="winCtl('min')" data-i18n-title="win_min">–</button><button onclick="winCtl('max')" data-i18n-title="win_max">+</button></div>
@@ -1083,7 +1103,9 @@ const tokMs = n => parseFloat(tok(n)) || 0;      // motion.js（MO.D）在页面
 MO.sync = () => { document.documentElement.dataset.motion = MO.level(); if (window.flowReady) flowKick(true); };   // flowReady：#flow 的变量初始化之后才有（函数声明会提前）
 MO.mqReduce.addEventListener ? MO.mqReduce.addEventListener('change', MO.sync) : MO.mqReduce.addListener(MO.sync);
 MO.sync();
-setTimeout(() => { const sp = document.getElementById('splash'); if (sp) sp.remove(); }, MO.reduced() ? 0 : tokMs('--d-splash'));
+setTimeout(() => { const sp = document.getElementById('splash'); if (sp) sp.remove(); document.documentElement.classList.remove('unboot'); }, MO.reduced() ? 0 : tokMs('--d-splash'));
+// 显形：.boot → .unboot（压住过渡，见 CSS html.unboot）；幕布完全分开、启动画面移除时再撤 .unboot（那一次全量样式计算放到幕布动完之后）
+setTimeout(() => { const h = document.documentElement; if (!h.classList.contains('boot')) return; h.classList.add('unboot'); h.classList.remove('boot'); }, MO.reduced() ? 0 : tokMs('--t-splash-open') - 2 * tokMs('--d-fold'));
 const SCISSORS = c => `<svg viewBox="0 0 56 56"><g class="bl1"><path d="M28 28 L54 18 L28 25 Z" fill="#E6ECFF"/><circle cx="13" cy="37" r="7" fill="none" stroke="${c}" stroke-width="3.5"/><path d="M28 28 L18 33" stroke="#A9B6EA" stroke-width="3.5"/></g><g class="bl2"><path d="M28 28 L54 38 L28 31 Z" fill="#BFCBF5"/><circle cx="13" cy="19" r="7" fill="none" stroke="${c}" stroke-width="3.5"/><path d="M28 28 L18 23" stroke="#8F9DD8" stroke-width="3.5"/></g><circle cx="28" cy="28" r="3.2" fill="#FFE6A8"/></svg>`;
 function snip(x, y, color) {
   if (MO.reduced()) return;
