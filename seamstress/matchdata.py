@@ -150,19 +150,71 @@ def normalize_match(raw) -> dict | None:
     return {"metadata": {"participants": [p["puuid"] for p in out_p]}, "info": info, "source": "lcu-v4"}
 
 
-# ---------------------------------------------------------------- 时间线：V4 / V5 → V5
+# ---------------------------------------------------------------- 时间线：V4 / LCU / V5 → V5
+# 真实客户端（LCU）返回的时间线没人抓到过样本，所以这里**宽进**：V5（info.frames、damageStats）、V4 / LCU
+# （顶层 frames；每个事件把所有字段都带上，没有的填 "" / 0 / (0, 0)）两种都收；事件类型不分大小写 / 下划线；
+# id 可以是字符串；participantFrames 可以是字典或列表。认不出的事件原样留着（评分只看认识的几种）。
+EVENT_TYPES = ("CHAMPION_KILL", "ELITE_MONSTER_KILL", "BUILDING_KILL", "WARD_PLACED", "WARD_KILL", "TURRET_PLATE_DESTROYED",
+               "CHAMPION_SPECIAL_KILL", "DRAGON_SOUL_GIVEN", "GAME_END", "ITEM_PURCHASED", "LEVEL_UP", "SKILL_LEVEL_UP")
+_ETYPE = {t.replace("_", ""): t for t in EVENT_TYPES}
+_ID_KEYS = ("killerId", "victimId", "creatorId", "participantId", "teamId", "killerTeamId")
+MONSTERS = {"DRAGON": "DRAGON", "ELDERDRAGON": "DRAGON", "BARONNASHOR": "BARON_NASHOR", "BARON": "BARON_NASHOR",
+            "RIFTHERALD": "RIFTHERALD", "HERALD": "RIFTHERALD", "HORDE": "HORDE", "VOIDGRUB": "HORDE", "VOIDGRUBS": "HORDE",
+            "ATAKHAN": "ATAKHAN"}
+
+
+def _key(v) -> str:
+    return "".join(ch for ch in str(v or "").upper() if ch.isalnum())
+
+
+def _to_int(v) -> int:
+    try:
+        return int(float(v))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _event(e: dict) -> dict:
+    out = {k: v for k, v in e.items() if v not in ("", None)}
+    out["type"] = _ETYPE.get(_key(e.get("type") or e.get("eventType")), str(e.get("type") or e.get("eventType") or "").upper())
+    out["timestamp"] = _num(e.get("timestamp")) or _to_int(e.get("timestamp"))
+    for k in _ID_KEYS:
+        if k in out:
+            out[k] = _to_int(out[k])
+    if "assistingParticipantIds" in out:
+        ids = out["assistingParticipantIds"]
+        out["assistingParticipantIds"] = [x for x in (_to_int(a) for a in ids) if x > 0] if isinstance(ids, (list, tuple)) else []
+    pos = out.get("position")
+    if not (isinstance(pos, dict) and _num(pos.get("x")) is not None and _num(pos.get("y")) is not None
+            and (pos.get("x") or pos.get("y"))):
+        out.pop("position", None)                      # LCU：没有坐标的事件写成 (0, 0)
+    if out["type"] == "ELITE_MONSTER_KILL":
+        mk = _key(out.get("monsterType"))
+        if mk == "ELDERDRAGON":
+            out["monsterSubType"] = "ELDER_DRAGON"
+        out["monsterType"] = MONSTERS.get(mk, str(out.get("monsterType") or "").upper())
+        out["monsterSubType"] = str(out.get("monsterSubType") or "").upper()
+    if out["type"] == "BUILDING_KILL":
+        bt, lt = _key(out.get("buildingType")), _key(out.get("laneType"))
+        out["buildingType"] = "TOWER_BUILDING" if "TOWER" in bt or "TURRET" in bt else "INHIBITOR_BUILDING" if "INHIB" in bt else str(out.get("buildingType") or "").upper()
+        out["laneType"] = {"TOPLANE": "TOP_LANE", "TOP": "TOP_LANE", "MIDLANE": "MID_LANE", "MID": "MID_LANE", "MIDDLE": "MID_LANE",
+                           "BOTLANE": "BOT_LANE", "BOT": "BOT_LANE", "BOTTOM": "BOT_LANE"}.get(lt, "")
+    return out
+
+
 def normalize_timeline(raw) -> dict | None:
     """`{"info": {"frameInterval", "frames": [{timestamp, participantFrames{"1": …}, events[]}], "participants"}}`。
-    帧少于 2 个（没法切分）→ None。事件按 timestamp 排序；ELITE_MONSTER_KILL 补 killerTeamId（V4 没有）。"""
+    帧少于 2 个（没法切分）→ None。事件按 timestamp 排序；ELITE_MONSTER_KILL 补 killerTeamId（V4 / LCU 没有）。"""
     if not isinstance(raw, dict):
         return None
-    src = raw.get("info") if isinstance(raw.get("info"), dict) else raw
+    src = next((raw[k] for k in ("info", "timeline") if isinstance(raw.get(k), dict) and isinstance(raw[k].get("frames"), list)), raw)
     frames = src.get("frames")
     if not isinstance(frames, list) or len(frames) < 2:
         return None
+    interval = _num(src.get("frameInterval")) or 60000.0
     out = []
     team_of = {}
-    for f in frames:
+    for i, f in enumerate(frames):
         if not isinstance(f, dict):
             continue
         pf = {}
@@ -170,24 +222,31 @@ def normalize_timeline(raw) -> dict | None:
         items = raw_pf.items() if isinstance(raw_pf, dict) else ((str(x.get("participantId")), x) for x in raw_pf if isinstance(x, dict))
         for k, v in items:
             if isinstance(v, dict):
-                pid = int(v.get("participantId") or k or 0)
+                pid = _to_int(v.get("participantId")) or _to_int(k)
                 if pid > 0:
                     pf[str(pid)] = dict(v, participantId=pid)
-        evs = sorted((dict(e) for e in f.get("events") or [] if isinstance(e, dict)), key=lambda e: _num(e.get("timestamp")) or 0)
-        out.append({"timestamp": _num(f.get("timestamp")) or 0.0, "participantFrames": pf, "events": evs})
+        evs = sorted((_event(e) for e in f.get("events") or [] if isinstance(e, dict)), key=lambda e: e["timestamp"])
+        ts = _num(f.get("timestamp"))
+        out.append({"timestamp": ts if ts is not None else i * interval, "participantFrames": pf, "events": evs})
     if len(out) < 2:
         return None
     out.sort(key=lambda f: f["timestamp"])
+    if 0 < out[-1]["timestamp"] < 6000:                # 时间写成了秒（一局不可能只有 6 秒）
+        for f in out:
+            f["timestamp"] *= 1000.0
+            for e in f["events"]:
+                e["timestamp"] *= 1000.0
     parts = [dict(p) for p in src.get("participants") or [] if isinstance(p, dict)]
     for p in parts:
-        team_of[int(p.get("participantId") or 0)] = int(p.get("teamId") or (100 if int(p.get("participantId") or 0) <= 5 else 200))
+        pid = _to_int(p.get("participantId"))
+        team_of[pid] = _to_int(p.get("teamId")) or (100 if pid <= 5 else 200)
     for f in out:
         for e in f["events"]:
             if e.get("type") == "ELITE_MONSTER_KILL" and not e.get("killerTeamId"):
-                k = int(e.get("killerId") or 0)
+                k = _to_int(e.get("killerId"))
                 if k:
                     e["killerTeamId"] = team_of.get(k) or (100 if k <= 5 else 200)
-    return {"info": {"frameInterval": _num(src.get("frameInterval")) or 60000.0, "frames": out, "participants": parts},
+    return {"info": {"frameInterval": interval, "frames": out, "participants": parts},
             "source": "v5" if "info" in raw else "lcu"}
 
 
@@ -252,38 +311,126 @@ def rank_text(r: dict | None, lang: str = "zh") -> str:
 
 
 # ---------------------------------------------------------------- LCU 拉取
-MATCH_TRIES, MATCH_WAIT = 6, 3.0              # 对局历史常在结算后几秒才写进去：最多等约 15 秒
+MATCH_TRIES, MATCH_WAIT = 3, 2.0              # 对局历史常在结算后几秒才写进去：峡谷最多再等 2 × 2 秒；其他模式不等
+RANK_FAILS = 2                                # 段位连续查不到 2 次就不再查
+RANK_JOIN = 3.0                               # 对局详情到手后，最多再等段位线程 3 秒
+PREFETCH_WAIT = {"sr": 8.0}                   # 赛后流程最多为这份数据等多久（秒）；没列出的模式 1.5 秒
 
 
-def fetch_lcu(lcu, game_id: int, puuids=(), wait=None, tries: int = MATCH_TRIES) -> dict:
+def _profile(mode: str, queue_id: int = 0) -> str:
+    from . import score8
+    return score8.profile_of(mode, queue_id)
+
+
+def _ranks(lcu, puuids, out: dict) -> None:
+    ranks, fails = [], 0
+    for pu in list(dict.fromkeys(x for x in puuids or () if x))[:16]:
+        try:
+            ranks.append(solo_rank(lcu.get(f"/lol-ranked/v1/ranked-stats/{pu}")))
+            fails = 0
+        except Exception:
+            ranks.append(None)
+            fails += 1
+            if fails >= RANK_FAILS:
+                break
+    out["rank"] = average_rank(ranks)
+
+
+def fetch_lcu(lcu, game_id: int, puuids=(), wait=None, tries: int | None = None, mode: str = "", queue_id: int = 0,
+              raw: dict | None = None) -> dict:
     """{"match": V5 | None, "timeline": V5 | None, "rank": {...} | None}。每一项失败都只是 None，不抛。
-    wait(秒) 用来等待重试（测试传假的；None = time.sleep）。"""
+    wait(秒) 用来等待重试（测试传假的；None = time.sleep）。
+
+    只有召唤师峡谷才取时间线 / 段位、才重试；大乱斗、斗魂和其他模式只试一次对局详情，不等。
+    段位在另一条线程里和对局详情**同时**查，不串行。raw = 调试用：把客户端的原始返回放进这个字典（不改动）。"""
+    import threading
     wait = wait or time.sleep
     out = {"match": None, "timeline": None, "rank": None}
     if not game_id:
         return out
-    for i in range(max(1, tries)):
+    rift = _profile(mode, queue_id) == "sr"
+    tries = max(1, tries if tries is not None else (MATCH_TRIES if rift else 1))
+    rk = None
+    if rift and puuids:
+        rk = threading.Thread(target=_ranks, args=(lcu, puuids, out), daemon=True, name="postgame-rank")
+        rk.start()
+    for i in range(tries):
         try:
-            out["match"] = normalize_match(lcu.get(f"/lol-match-history/v1/games/{int(game_id)}"))
+            got = lcu.get(f"/lol-match-history/v1/games/{int(game_id)}")
+            if raw is not None:
+                raw["match"] = got
+            out["match"] = normalize_match(got)
         except Exception as e:
             log.debug("对局详情还没好（%s）", e)
         if out["match"]:
             break
         if i + 1 < tries:
             wait(MATCH_WAIT)
-    try:
-        out["timeline"] = normalize_timeline(lcu.get(f"/lol-match-history/v1/game-timelines/{int(game_id)}"))
-    except Exception as e:
-        log.info("读不到本局时间线（%s），评分退回结算数据", e)
-    if out["match"] and not puuids:
-        puuids = [p.get("puuid") for p in out["match"]["info"]["participants"] if p.get("puuid")]
-    ranks = []
-    for pu in list(dict.fromkeys(x for x in puuids or () if x))[:16]:
+    if out["match"]:                                   # 对局详情里的模式 / 队列比调用方传的可靠
+        info = out["match"]["info"]
+        rift = _profile(info.get("gameMode") or mode, _to_int(info.get("queueId")) or queue_id) == "sr"
+    if rift:
         try:
-            ranks.append(solo_rank(lcu.get(f"/lol-ranked/v1/ranked-stats/{pu}")))
-        except Exception:
-            ranks.append(None)
-    out["rank"] = average_rank(ranks)
+            got = lcu.get(f"/lol-match-history/v1/game-timelines/{int(game_id)}")
+            if raw is not None:
+                raw["timeline"] = got
+            out["timeline"] = normalize_timeline(got)
+        except Exception as e:
+            log.info("读不到本局时间线（%s），评分退回结算数据", e)
+        if rk is None:
+            pus = puuids or [p.get("puuid") for p in (out["match"] or {"info": {"participants": []}})["info"]["participants"] if p.get("puuid")]
+            if pus:
+                rk = threading.Thread(target=_ranks, args=(lcu, pus, out), daemon=True, name="postgame-rank")
+                rk.start()
+    if rk is not None:
+        rk.join(RANK_JOIN)
     log.info("赛后数据：对局详情 %s，时间线 %s，平均段位 %s", "有" if out["match"] else "无",
              "有" if out["timeline"] else "无", rank_text(out["rank"]))
     return out
+
+
+class Prefetch:
+    """赛后数据在**另一条线程**里取（不占赛后流程）：进入结算阶段就开始，结算数据到手时取现成的结果，最多再等
+    `PREFETCH_WAIT`（峡谷 8 秒，其余模式 1.5 秒）；超时就用已经拿到的部分（没拿到的按 None，评分退回结算数据）。"""
+
+    def __init__(self, lcu, game_id: int, puuids=(), mode: str = "", queue_id: int = 0, wait=None):
+        import threading
+        self.game_id, self.mode, self.queue_id = int(game_id or 0), str(mode or ""), int(queue_id or 0)
+        self.out: dict = {}
+        self.raw: dict = {}
+        self._th = threading.Thread(target=self._run, args=(lcu, list(puuids or ()), wait), daemon=True, name="postgame-data")
+        self._th.start()
+
+    def _run(self, lcu, puuids, wait) -> None:
+        try:
+            self.out = fetch_lcu(lcu, self.game_id, puuids, wait=wait, mode=self.mode, queue_id=self.queue_id, raw=self.raw)
+        except Exception:
+            log.warning("赛后数据管线出错", exc_info=True)
+
+    def result(self, timeout: float | None = None) -> dict:
+        if timeout is None:
+            timeout = PREFETCH_WAIT.get(_profile(self.mode, self.queue_id), 1.5)
+        self._th.join(max(0.0, timeout))
+        if self._th.is_alive():
+            log.info("赛后数据还没取完，先用结算数据评分")
+        return dict(self.out)
+
+
+def dump_raw(path: str, eog, raw: dict | None) -> bool:
+    """调试：把上一局的结算块 + 客户端原始对局详情 / 时间线写到本机文件（含真实名字和 puuid，**只留在本机**，
+    软件不会上传；需要时由用户自己发给开发者）。写失败只记日志。"""
+    import json
+    import os
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"note": "Seamstress debug dump: raw LCU data of the last game. Contains real names / puuids; kept on this machine only.",
+                       "t": int(time.time()), "eog": eog, "match": (raw or {}).get("match"), "timeline": (raw or {}).get("timeline")},
+                      f, ensure_ascii=False)
+        os.replace(tmp, path)
+        log.info("调试：上一局的客户端原始数据已写到 %s（只在本机）", path)
+        return True
+    except Exception:
+        log.warning("写调试数据失败", exc_info=True)
+        return False

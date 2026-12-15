@@ -608,13 +608,61 @@ if len(BY_ID) != len(TITLES):
 FALLBACK = tuple(t.id for t in TITLES if t.prio == 0)
 
 
+# ---------------------------------------------------------------- 模式适用范围（R210 rework）
+# 称号只发给适用的模式：视野 / 资源 / 对线 / 分路类只在召唤师峡谷（score8 的 sr 档案）；斗魂没有经济和补刀；
+# 评分类（rate_* / base_* / 八维全能…）对应的维度本局不计分（n/a）时不发。
+SR_CATS = ("vision", "obj", "lane")
+SR_IDS = frozenset({"cs_machine", "steady_farmer", "counter_jungler", "jungle_harvester", "farm_leader", "carry_jungler",
+                    "engage_support", "roaming_mid", "turret_pressure", "lone_operator", "swift_win", "roamer", "any_00"})
+ARENA_OFF = frozenset({"comeback_core", "comeback_part", "lead_lost", "stomp_carry", "ace_maker", "ace_part", "marathon_win",
+                       "cold_game_anchor", "bloodbath_survivor", "economy_core", "lean_impact", "omnipresent"})
+ALL_DIMS = frozenset({"hexagon", "triple_crown", "all_rounder"})
+
+
+def title_dim(tid: str) -> str:
+    """评分类称号对应的维度（rate_kda → kda，base_vision_2 → map）；不是评分类 → ""。"""
+    parts = tid.split("_")
+    if parts[0] in ("rate", "base") and len(parts) >= 2:
+        return _DIM.get(parts[1], "")
+    return "support" if tid == "roamer" else ""
+
+
+def profile_of(rep) -> str:
+    m = getattr(rep, "score8", None) or {}
+    if m.get("profile"):
+        return m["profile"]
+    from . import score8
+    return score8.profile_of(rep.mode or "", getattr(rep, "queue_id", 0))
+
+
+def allowed(t: Title, profile: str, na=()) -> bool:
+    if profile != "sr" and (t.cat in SR_CATS or t.id in SR_IDS):
+        return False
+    if profile == "arena" and (t.cat == "farm" or t.id in ARENA_OFF):
+        return False
+    d = title_dim(t.id)
+    if d and d in na:
+        return False
+    if t.id in ALL_DIMS and na:
+        return False                                   # "八维全能"一类：有维度不计分的模式不发
+    return True
+
+
+def valid_ids(profile: str, na=()) -> list:
+    return [t.id for t in TITLES if allowed(t, profile, na)]
+
+
 # ---------------------------------------------------------------- 分配
 def candidates(rep, x: X | None = None) -> list:
-    """[(值, 称号 id, 玩家下标)]，值 = 优先级 + 贴合度。条件 / 贴合度函数出错按不满足处理（读不到的数据不误触发）。"""
+    """[(值, 称号 id, 玩家下标)]，值 = 优先级 + 贴合度。条件 / 贴合度函数出错按不满足处理（读不到的数据不误触发）。
+    本模式不适用的称号（`allowed`）不参与。"""
     x = x or X(rep)
     out = []
+    prof = profile_of(rep)
+    na = set((getattr(rep, "score8", None) or {}).get("na") or ())
+    titles = [t for t in TITLES if allowed(t, prof, na)]
     for i, p in enumerate(x.all):
-        for t in TITLES:
+        for t in titles:
             try:
                 if not t.cond(p, x):
                     continue

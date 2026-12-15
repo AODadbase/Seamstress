@@ -476,6 +476,7 @@ class Watcher(threading.Thread):
                     self.champ_names = {int(c["id"]): c["name"] for c in summary if int(c.get("id", -1)) > 0}
                 except Exception:
                     log.debug("读取英雄名失败", exc_info=True)
+            pre = self._prefetch()
             for _ in range(15):
                 if self._halt.is_set():
                     return
@@ -489,7 +490,7 @@ class Watcher(threading.Thread):
                         log_cherry_keys(data)
                     except Exception:
                         log.debug("记录 eog 键名失败", exc_info=True)
-                    extra = self._match_data(data)
+                    extra = self._match_data(data, pre)
                     self.on_postgame(data, self.champ_names, {**extra, "events": list(self.live_events),
                                                               "players": list(self.live_players),
                                                               "party": dict(self.game_party),
@@ -503,13 +504,39 @@ class Watcher(threading.Thread):
         finally:
             self.postgame_busy = False
 
-    def _match_data(self, eog: dict) -> dict:
-        """R210：结算之后再取完整对局详情 + 时间线 + 10 人段位（matchdata.fetch_lcu；拿不到就是 None，评分退回结算数据）。"""
+    def _prefetch(self):
+        """R210：一进结算阶段就在另一条线程里取对局详情 / 时间线 / 段位（gameId、模式从 gameflow session 读）；
+        读不到 gameId 就等结算数据到手再取（_match_data）。"""
+        from . import matchdata
+        try:
+            sess = self.lcu.get("/lol-gameflow/v1/session")
+            gd = (sess or {}).get("gameData") or {}
+            gid = int(gd.get("gameId") or 0)
+            q = gd.get("queue") or {}
+            mode = str(q.get("gameMode") or ((sess or {}).get("map") or {}).get("gameMode") or "")
+            pus = [p.get("puuid") for k in ("teamOne", "teamTwo") for p in gd.get(k) or [] if isinstance(p, dict) and p.get("puuid")]
+            if gid:
+                return matchdata.Prefetch(self.lcu, gid, pus, mode, int(q.get("id") or 0), wait=self._halt.wait)
+        except Exception:
+            log.debug("赛后数据预取没启动", exc_info=True)
+        return None
+
+    def _match_data(self, eog: dict, pre=None) -> dict:
+        """R210：完整对局详情 + 时间线 + 10 人段位（matchdata；拿不到就是 None，评分退回结算数据）。
+        数据在另一条线程里取，这里最多等 matchdata.PREFETCH_WAIT（峡谷 8 秒，其他模式 1.5 秒）。
+        调试模式开着时，把客户端原始返回写到本机 debug/last_game_lcu.json（不上传）。"""
         from . import matchdata
         try:
             gid = int(eog.get("gameId") or 0)
-            puuids = [p.get("puuid") for t in eog.get("teams") or [] for p in t.get("players") or [] if p.get("puuid")]
-            return matchdata.fetch_lcu(self.lcu, gid, puuids, wait=self._halt.wait)
+            if pre is None or pre.game_id != gid:
+                puuids = [p.get("puuid") for t in eog.get("teams") or [] for p in t.get("players") or [] if p.get("puuid")]
+                pre = matchdata.Prefetch(self.lcu, gid, puuids, str(eog.get("gameMode") or ""), int(eog.get("queueId") or 0),
+                                         wait=self._halt.wait)
+            out = pre.result()
+            if self.cfg.general.get("debug_mode"):
+                from . import config as config_mod
+                matchdata.dump_raw(os.path.join(config_mod.app_dir(), "debug", "last_game_lcu.json"), eog, pre.raw)
+            return out
         except Exception:
             log.debug("赛后数据管线出错", exc_info=True)
             return {}
