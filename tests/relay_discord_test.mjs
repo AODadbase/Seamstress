@@ -205,5 +205,36 @@ await t("expired_and_garbage_ids", async () => {
   ok((await worker.fetch(req(`/discord/img/${key}/0.png`), env)).status === 404, "image gone");
 });
 
+// ---- R210：整局图（主消息媒体画廊 {IMG}）、全场排名 / 成就按钮、/ping 的 discord_v
+await t("r210_game_images_board_and_ach", async () => {
+  const env = {DISCORD: makeNs()};
+  const rank = Buffer.alloc(130 * 1024, 3); rank.set([0x89, 0x50, 0x4e, 0x47], 0);
+  const msg = {flags: 1 << 15, components: [{type: 17, components: [{type: 10, content: "hi"},
+    {type: 12, items: [{media: {url: "{IMG}/rank.png"}}, {media: {url: "{IMG}/curve.png"}}]},
+    {type: 1, components: [{type: 2, style: 2, label: "全场排名", custom_id: "ss|{K}|0|t"}, {type: 2, style: 2, label: "成就", custom_id: "ss|{K}|0|a"}]}]}]};
+  const r = await post(env, bundle({v: 2, message: msg, images: {rank: rank.toString("base64"), curve: "iVBORw0KGgo=", "../x": "AA==", BAD: "AA=="},
+                                    board: "### 全场评分排名\n🥇 A `69`", ach: "### 本局成就\n🎖️ 百场"}));
+  const j = await r.json();
+  ok(r.status === 200 && j.ok, JSON.stringify(j));
+  const body = calls.find(c => c.url.endsWith("/messages")).init.body;
+  ok(!body.includes("{IMG}") && body.includes(`${ORIGIN}/discord/img/${j.key}/rank.png`) && body.includes(`ss|${j.key}|0|t`), "IMG + K substituted");
+  const img = await worker.fetch(req(`/discord/img/${j.key}/rank.png`), env);
+  const buf = Buffer.from(await img.arrayBuffer());
+  ok(img.status === 200 && buf.length === 130 * 1024 && buf[1] === 0x50, "rank image round-trips (chunked)");
+  ok((await worker.fetch(req(`/discord/img/${j.key}/curve.png`), env)).status === 200, "curve image");
+  ok((await worker.fetch(req(`/discord/img/${j.key}/nope.png`), env)).status === 404, "unknown image name");
+  ok((await worker.fetch(req(`/discord/img/${j.key}/BAD.png`), env)).status === 404, "bad name not stored / not routed");
+  let k = await (await press(env, `ss|${j.key}|0|t`)).json();
+  ok(k.type === 4 && k.data.flags === ((1 << 6) | (1 << 15)) && k.data.components[0].components[0].content.includes("全场评分排名"), "board button");
+  k = await (await press(env, `ss|${j.key}|0|a`)).json();
+  ok(k.type === 4 && k.data.components[0].components[0].content.includes("本局成就"), "ach button");
+  // 旧包（没有 board / ach）按这两个按钮：过期文字，不报错
+  const old = await (await post(env, bundle())).json();
+  k = await (await press(env, `ss|${old.key}|0|t`)).json();
+  ok(k.type === 4 && k.data.components[0].components[0].content === "已过期", "old bundle board → expired label");
+  const ping = await (await worker.fetch(req("/ping"), env)).json();
+  ok(ping.discord === true && ping.discord_v === 2, JSON.stringify(ping));
+});
+
 process.stdout.write(JSON.stringify({pass, fail}));
 process.exit(fail.length ? 1 : 0);

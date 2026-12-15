@@ -11,7 +11,8 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (url.pathname === "/" || url.pathname === "/ping") {
-      return new Response(JSON.stringify({app: "seamstress-relay", ok: true, proto: PROTO, discord: !!env.DISCORD}),
+      return new Response(JSON.stringify({app: "seamstress-relay", ok: true, proto: PROTO, discord: !!env.DISCORD,
+                                       discord_v: env.DISCORD ? DISCORD_V : 0}),
         {headers: {"content-type": "application/json"}});
     }
     if (url.pathname.startsWith("/discord/")) return discordRoute(req, env, url);
@@ -307,10 +308,14 @@ export class Room {
 //   token 只用在这一次请求里，不保存。
 // - POST /discord/interactions：Discord 的交互端点（Developer Portal 里填）。先校验 Ed25519 签名（不对 → 401），
 //   PING → PONG；按钮 → 只给点击者看的（ephemeral）六维图 / 详情；详情里"展开全部 / 收起"原地更新这条消息。
-// - GET /discord/img/<钥匙>/<i>.png：六维图图片（ephemeral 消息里的图片地址）。
+// - GET /discord/img/<钥匙>/<i>.png：八维图图片（ephemeral 消息里的图片地址）；/<钥匙>/<名>.png：整局图
+//   （R210：评分排名图 rank、全队评分曲线 curve，主消息媒体画廊的地址，软件写成 `{IMG}/rank.png`，这里换成真实地址）。
+// - R210 按钮：`t` = 全场评分排名（10 人）、`a` = 本局成就（成就收在最后的按钮里）；文字随 /discord/post 一起存。
 // 存的只有：显示名、英雄名、本局数字和图片；没有 puuid、token、Webhook。
 // =====================================================================================================
 const DISCORD_API = "https://discord.com/api/v10";
+const DISCORD_V = 2;                          // /ping 的 discord_v：2 = 支持整局图 / 全场排名 / 成就按钮（R210）
+const IMG_NAME_RE = /^[a-z]{1,8}$/;
 const KEY_RE = /^[0-9a-f]{24}$/;
 const SNOWFLAKE_RE = /^\d{15,21}$/;
 const HEX64_RE = /^[0-9a-f]{64}$/;
@@ -364,7 +369,7 @@ async function discordRoute(req, env, url) {
   const p = url.pathname;
   if (p === "/discord/interactions" && req.method === "POST") return interactions(req, env, url);
   if (p === "/discord/post" && req.method === "POST") return postReport(req, env, url);
-  const m = p.match(/^\/discord\/img\/([0-9a-f]{24})\/(\d{1,2})\.png$/);
+  const m = p.match(/^\/discord\/img\/([0-9a-f]{24})\/(\d{1,2}|[a-z]{1,8})\.png$/);
   if (m && req.method === "GET") {
     const r = await storeCall(env, "g:" + m[1], "/img/" + m[2]);
     if (!r.ok) return new Response("not found", {status: 404});
@@ -403,10 +408,15 @@ async function postReport(req, env, url) {
                                         full: String(pl.full || "").slice(0, 3900), png: typeof pl.png === "string" ? pl.png : ""}));
   const labels = {};
   for (const k of ["radar_title", "expand", "collapse", "expired", "no_image"]) labels[k] = String((d.labels || {})[k] || "").slice(0, 80);
-  const put = await storeCall(env, "g:" + key, "/put", {ttl_days: ttl, labels, players});
+  const images = {};
+  for (const [n, b] of Object.entries(d.images && typeof d.images === "object" ? d.images : {}).slice(0, 4)) {
+    if (IMG_NAME_RE.test(n) && typeof b === "string") images[n] = b;
+  }
+  const put = await storeCall(env, "g:" + key, "/put", {ttl_days: ttl, labels, players, images,
+                                                         board: String(d.board || "").slice(0, 3900), ach: String(d.ach || "").slice(0, 3900)});
   if (!put.ok) return jres({error: "store_failed"}, 500);
-  // 3) 发主消息（按钮 custom_id 里的 {K} 换成本局钥匙）
-  const body = JSON.stringify(d.message).split("{K}").join(key);
+  // 3) 发主消息（按钮 custom_id 里的 {K} 换成本局钥匙；整局图地址 {IMG} 换成本中转的图片地址）
+  const body = JSON.stringify(d.message).split("{K}").join(key).split("{IMG}").join(`${url.origin}/discord/img/${key}`);
   let r;
   try {
     r = await fetch(DISCORD_API + "/channels/" + channel + "/messages",
@@ -447,15 +457,17 @@ async function interactions(req, env, url) {
   if (d.type === 1) return jres({type: 1});                                       // PING → PONG
   if (d.type !== 3) return jres({type: 4, data: {flags: F_EPHEMERAL, content: "—"}});
   const cid = String((d.data || {}).custom_id || "");
-  const m = cid.match(/^ss\|([0-9a-f]{24})\|(\d{1,2})\|([rdfc])$/);
+  const m = cid.match(/^ss\|([0-9a-f]{24})\|(\d{1,2})\|([rdfcta])$/);
   const expired = "This report has expired. · 这条战报的数据已过期。";
   if (!m) return ephemeral(textBox(expired));
   const r = await storeCall(env, "g:" + m[1], "/meta");
   if (!r.ok) return ephemeral(textBox(expired), m[3] === "f" || m[3] === "c");
   const meta = await r.json();
-  const i = Number(m[2]), pl = (meta.players || [])[i];
-  if (!pl) return ephemeral(textBox(meta.labels.expired || expired));
   const L = meta.labels || {};
+  if (m[3] === "t") return ephemeral(textBox(meta.board || L.expired || expired));        // 全场评分排名（10 人）
+  if (m[3] === "a") return ephemeral(textBox(meta.ach || L.expired || expired));          // 本局成就（收在最后）
+  const i = Number(m[2]), pl = (meta.players || [])[i];
+  if (!pl) return ephemeral(textBox(L.expired || expired));
   const btn = (label, op) => ({type: 2, style: 2, label: label || op, custom_id: `ss|${m[1]}|${i}|${op}`});
   if (m[3] === "r") {
     if (!pl.img) return ephemeral(textBox(`### ${L.radar_title || ""} · ${pl.name}\n${L.no_image || ""}`));
@@ -488,15 +500,19 @@ export class DiscordStore {
     }
     if (p === "/put" && body) {
       const players = Array.isArray(body.players) ? body.players : [];
-      const meta = {labels: body.labels || {}, players: []};
+      const meta = {labels: body.labels || {}, players: [], imgs: {}, board: String(body.board || ""), ach: String(body.ach || "")};
+      const putImg = async (slot, b64) => {
+        let bytes, n = 0;
+        try { bytes = b64Bytes(b64); } catch (e) { bytes = new Uint8Array(0); }
+        for (let off = 0; off < bytes.length; off += IMG_CHUNK, n++) await st.put(`img:${slot}:${n}`, bytes.slice(off, off + IMG_CHUNK));
+        return n;
+      };
       for (let i = 0; i < players.length; i++) {
-        let n = 0;
-        if (players[i].png) {
-          let bytes;
-          try { bytes = b64Bytes(players[i].png); } catch (e) { bytes = new Uint8Array(0); }
-          for (let off = 0; off < bytes.length; off += IMG_CHUNK, n++) await st.put(`img:${i}:${n}`, bytes.slice(off, off + IMG_CHUNK));
-        }
+        const n = players[i].png ? await putImg(String(i), players[i].png) : 0;
         meta.players.push({name: players[i].name, short: players[i].short, full: players[i].full, img: n});
+      }
+      for (const [name, b64] of Object.entries(body.images || {})) {
+        if (IMG_NAME_RE.test(name) && typeof b64 === "string") meta.imgs[name] = await putImg(name, b64);
       }
       await st.put("meta", meta);
       await st.setAlarm(Date.now() + (Number(body.ttl_days) || TTL_DAYS_DEFAULT) * 86400000);
@@ -507,13 +523,13 @@ export class DiscordStore {
       const meta = await st.get("meta");
       return meta ? jres(meta) : jres({error: "expired"}, 404);
     }
-    m = p.match(/^\/img\/(\d{1,2})$/);
+    m = p.match(/^\/img\/(\d{1,2}|[a-z]{1,8})$/);
     if (m) {
       const meta = await st.get("meta");
-      const pl = meta && meta.players[Number(m[1])];
-      if (!pl || !pl.img) return new Response("not found", {status: 404});
+      const count = !meta ? 0 : /^\d/.test(m[1]) ? ((meta.players[Number(m[1])] || {}).img || 0) : ((meta.imgs || {})[m[1]] || 0);
+      if (!count) return new Response("not found", {status: 404});
       const parts = [];
-      for (let n = 0; n < pl.img; n++) parts.push(await st.get(`img:${m[1]}:${n}`));
+      for (let n = 0; n < count; n++) parts.push(await st.get(`img:${m[1]}:${n}`));
       const len = parts.reduce((a, b) => a + (b ? b.length : 0), 0), out = new Uint8Array(len);
       let off = 0;
       for (const b of parts) if (b) { out.set(b, off); off += b.length; }
