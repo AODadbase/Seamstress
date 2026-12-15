@@ -489,7 +489,8 @@ class Watcher(threading.Thread):
                         log_cherry_keys(data)
                     except Exception:
                         log.debug("记录 eog 键名失败", exc_info=True)
-                    self.on_postgame(data, self.champ_names, {"events": list(self.live_events),
+                    extra = self._match_data(data)
+                    self.on_postgame(data, self.champ_names, {**extra, "events": list(self.live_events),
                                                               "players": list(self.live_players),
                                                               "party": dict(self.game_party),
                                                               "positions": self.positions_hint(),
@@ -501,6 +502,17 @@ class Watcher(threading.Thread):
             log.warning("处理赛后战报出错", exc_info=True)
         finally:
             self.postgame_busy = False
+
+    def _match_data(self, eog: dict) -> dict:
+        """R210：结算之后再取完整对局详情 + 时间线 + 10 人段位（matchdata.fetch_lcu；拿不到就是 None，评分退回结算数据）。"""
+        from . import matchdata
+        try:
+            gid = int(eog.get("gameId") or 0)
+            puuids = [p.get("puuid") for t in eog.get("teams") or [] for p in t.get("players") or [] if p.get("puuid")]
+            return matchdata.fetch_lcu(self.lcu, gid, puuids, wait=self._halt.wait)
+        except Exception:
+            log.debug("赛后数据管线出错", exc_info=True)
+            return {}
 
     def restore_game_music(self):
         """退出时把游戏音乐设置还原（客户端还开着的话）。"""
