@@ -4,12 +4,15 @@
 1. 对每个人、每个称号判断条件；满足的记一个候选，值 = 优先级 + 贴合度（0–1，越能代表这个人这一局越高）。
 2. 全场所有候选按值从高到低，依次给还没拿到称号的人发还没被发出去的称号（同一局内不重复）——
    每个人拿到的是"别人没更有资格拿走的"最贴合的那个；稀有表现（五杀、偷大龙……）一定先发。
-3. 兜底：每维一组"本局强项"称号（优先级 1，按这个人六维评分里最强的一维贴合），再加 20 个无条件称号（优先级 0），
+3. 兜底：每维一组"本局强项"称号（优先级 1，按这个人八维评分里最强的一维贴合），再加 20 个无条件称号（优先级 0），
    斗魂竞技场 16 人也一定每人一个、不重复。
 
 优先级：9 传说（五杀、抢大龙、无伤 10 杀……）> 8 史诗 > 7 精英 > 6 突出 > 5 亮眼 > 4 扎实 > 3 位置 / 局势 > 2 情境 > 1 强项兜底 > 0 通用兜底。
 文案：英雄联盟赛事解说的口吻，短、硬、专业；中英两版，说明（dzh / den）就是触发条件，给"详情"按钮和测试用。
 数据：PlayerLine 字段 + LCU 结算原始字段（p.s）+ Live Client 事件整理出的 p.tl（没有事件时这些条件不会触发）。
+R210：评分类称号改看八维（score8.py）：KDA / 输出 / 承伤 / 发育 / 支援 / 控制 / 地图控制 / 存活。称号 id 和总数（215）不变：
+"视野"一组（rate_vision、base_vision_*）改配"地图控制"，rate_survive 改配"存活"维度（不再只限无视野模式），
+roamer（游走支援）改配"支援"维度第一；六维全能 / 三项登顶 / 全能选手按八维重算门槛。
 """
 from __future__ import annotations
 
@@ -137,6 +140,11 @@ def tl(p, k, d=0):
     return (p.tl or {}).get(k, d)
 
 
+def ranked(p) -> list:
+    """有名次的维度的名次（读不到的维度名次是 0，不算）。"""
+    return [r for r in (p.ranks or {}).values() if r]
+
+
 # 常用取值
 DMG = lambda p: p.damage                                  # noqa: E731
 TAKEN = lambda p: p.taken + p.mitigated                   # noqa: E731
@@ -203,11 +211,12 @@ T("twenty_bodies", 9, "kill", "二十斩", "Twenty Down", "单局 20 杀以上",
   lambda p, x: p.kills >= 20, lambda p, x: cl(p.kills / 30))
 T("legendary_spree", 9, "kill", "超神连杀", "Legendary Spree", "最长连杀 8 次以上", "Killing spree of 8+",
   lambda p, x: p.spree >= 8, lambda p, x: cl(p.spree / 15))
-T("hexagon", 8, "rating", "六维全能", "Complete Package", "六维名次加起来不超过 12（全场前列）", "Six-stat ranks add up to 12 or less",
-  lambda p, x: len(x.all) >= 6 and p.ranks and sum(p.ranks.values()) <= 12, lambda p, x: cl(1 - sum(p.ranks.values()) / 24))
-T("triple_crown", 8, "rating", "三项登顶", "Three-Way Leader", "六维里至少 3 项全场第一", "Top of the game in 3+ of the six stats",
-  lambda p, x: len(x.all) >= 6 and sum(1 for r in (p.ranks or {}).values() if r == 1) >= 3,
-  lambda p, x: cl(sum(1 for r in p.ranks.values() if r == 1) / 6))
+T("hexagon", 8, "rating", "八维全能", "Complete Package", "八维名次平均不超过 2（全场前列）", "Average rank of 2 or better across the eight stats",
+  lambda p, x: len(x.all) >= 6 and len(ranked(p)) >= 6 and sum(ranked(p)) <= 2 * len(ranked(p)),
+  lambda p, x: cl(1 - sum(ranked(p)) / (4 * len(ranked(p)))))
+T("triple_crown", 8, "rating", "三项登顶", "Three-Way Leader", "八维里至少 3 项全场第一", "Top of the game in 3+ of the eight stats",
+  lambda p, x: len(x.all) >= 6 and sum(1 for r in ranked(p) if r == 1) >= 3,
+  lambda p, x: cl(sum(1 for r in ranked(p) if r == 1) / 8))
 T("dragon_heist", 8, "obj", "截龙", "Dragon Snipe", "抢下敌方的元素龙", "Stole a dragon",
   lambda p, x: tl(p, "dragon_steals") >= 1, lambda p, x: 0.9)
 T("deathless", 8, "life", "零死亡", "Untouched", "零死亡，击杀 + 助攻 10 次以上", "No deaths with 10+ takedowns",
@@ -262,8 +271,8 @@ T("duelist", 7, "kill", "单挑王", "Duel King", "3 次以上无助攻击杀", 
   lambda p, x: x.events and tl(p, "solo_kills") >= 3, lambda p, x: cl(tl(p, "solo_kills") / 6))
 T("cs_machine", 7, "farm", "补刀精算", "Last-Hit Precision", "召唤师峡谷分均补刀 9 以上", "9+ CS per minute on the Rift",
   lambda p, x: x.rift and x.mins >= 20 and p.cs / x.mins >= 9, lambda p, x: cl(p.cs / x.mins / 11))
-T("all_rounder", 7, "rating", "全能选手", "Do-It-All", "六维每一项都在全场前 4", "Top 4 in the game in all six stats",
-  lambda p, x: len(x.all) >= 8 and p.ranks and max(p.ranks.values()) <= 4, lambda p, x: cl(1 - sum(p.ranks.values()) / 30))
+T("all_rounder", 7, "rating", "全能选手", "Do-It-All", "八维每一项都在全场前 4", "Top 4 in the game in all eight stats",
+  lambda p, x: len(x.all) >= 8 and len(ranked(p)) >= 6 and max(ranked(p)) <= 4, lambda p, x: cl(1 - sum(ranked(p)) / (5 * len(ranked(p)))))
 T("lane_crusher", 7, "lane", "对位碾压", "Lane Bully", "对英雄伤害是对位的 2 倍以上，且击杀更多", "Double the lane opponent's damage, and more kills",
   lambda p, x: (o := x.opp(p)) is not None and p.damage >= 2 * max(1, o.damage) and p.kills > o.kills,
   lambda p, x: cl(p.damage / max(1, x.opp(p).damage) / 4))
@@ -465,20 +474,21 @@ T("urf_frenzy", 5, "mode", "无限狂欢", "URF Frenzy", "无限火力里对英�
   lambda p, x: x.urf and x.grank(p, DMG) == 1, lambda p, x: x.rel(p, DMG))
 
 # =====================================================================================================
-# 4：扎实（六维评分单项第一 + 常见亮点）
+# 4：扎实（八维评分单项第一 + 常见亮点）
 # =====================================================================================================
-_AXZ = {"kda": "KDA", "dmg": "输出", "tank": "承伤", "farm": "发育", "cc": "控制", "vision": "视野"}
-_AXE = {"kda": "KDA", "dmg": "damage", "tank": "tank", "farm": "farm", "cc": "CC", "vision": "vision"}
+_AXZ = {"kda": "KDA", "dmg": "输出", "tank": "承伤", "farm": "发育", "cc": "控制", "vision": "地图控制", "support": "支援", "survive": "存活"}
+_AXE = {"kda": "KDA", "dmg": "damage", "tank": "tank", "farm": "economy", "cc": "control", "vision": "map control", "support": "support",
+        "survive": "survival"}
+# 称号 id 的轴名 → 八维（score8.DIMS）里的维度；"vision" 一组（2.0.3 的视野）改配"地图控制"
+_DIM = {"kda": "kda", "dmg": "dmg", "tank": "tank", "farm": "farm", "cc": "cc", "vision": "map", "support": "support", "survive": "survive"}
 _AX = {"kda": ("战斗评分第一", "Top Combat Rating"), "dmg": ("输出评分第一", "Top Damage Rating"),
        "tank": ("承伤评分第一", "Top Durability Rating"), "farm": ("发育评分第一", "Top Economy Rating"),
-       "cc": ("控制评分第一", "Top Control Rating"), "vision": ("视野评分第一", "Top Vision Rating")}
+       "cc": ("控制评分第一", "Top Control Rating"), "vision": ("地图控制评分第一", "Top Map Control Rating"),
+       "survive": ("存活评分第一", "Top Survival Rating")}
 for _k, (_zh, _en) in _AX.items():
-    T(f"rate_{_k}", 4, "rating", _zh, _en, f"六维「{_AXZ[_k]}」复合评分全场第一", f"Best composite {_AXE[_k]} rating in the game",
-      (lambda k: lambda p, x: not (k == "vision" and (x.aram or x.arena)) and (p.ranks or {}).get(k) == 1 and (p.six or {}).get(k, 0) > 0)(_k),
-      (lambda k: lambda p, x: cl((p.six or {}).get(k, 0) / 100))(_k))
-T("rate_survive", 4, "rating", "存活评分第一", "Top Survival Rating", "没有视野的模式里存活评分全场第一", "Best survival rating in a mode without vision",
-  lambda p, x: (x.aram or x.arena) and (p.ranks or {}).get("vision") == 1 and (p.six or {}).get("vision", 0) > 0,
-  lambda p, x: cl((p.six or {}).get("vision", 0) / 100))
+    T(f"rate_{_k}", 4, "rating", _zh, _en, f"八维「{_AXZ[_k]}」评分全场第一", f"Best {_AXE[_k]} rating in the game",
+      (lambda d: lambda p, x: (p.ranks or {}).get(d) == 1 and (p.six or {}).get(d, 0) > 0)(_DIM[_k]),
+      (lambda d: lambda p, x: cl((p.six or {}).get(d, 0) / 100))(_DIM[_k]))
 T("rotation_master", 4, "mode", "技能循环", "Rotation Master", "技能释放全场第一且 400 次以上", "Most abilities cast in the game, 400+",
   lambda p, x: not x.urf and x.grank(p, SPELLS) == 1 and SPELLS(p) >= 400, lambda p, x: x.rel(p, SPELLS))
 T("ult_frequency", 4, "mode", "大招频出", "Ultimate Uptime", "大招释放 15 次以上", "Cast the ultimate 15+ times",
@@ -535,8 +545,10 @@ for _p, ((_wz, _we), (_lz, _le)) in _POS.items():
       (lambda q: lambda p, x: p.pos == q and not p.win)(_p), lambda p, x: cl(x.kp(p)))
 T("lone_operator", 3, "team", "独立作战", "Lone Operator", "参团率 30% 以下（全队 15 杀以上，召唤师峡谷）", "Under 30% kill participation (team has 15+ kills, Rift)",
   lambda p, x: x.rift and x.tkills(p) >= 15 and x.kp(p) < 0.30, lambda p, x: 1 - x.kp(p))
-T("roamer", 3, "team", "游走支援", "Roamer", "辅助或打野位，助攻全队第一", "Support or jungler with the most assists on the team",
-  lambda p, x: p.pos in ("UTILITY", "JUNGLE") and x.trank(p, ASSISTS) == 1 and p.assists > 0, lambda p, x: x.share(p, ASSISTS))
+T("roamer", 4, "rating", "游走支援", "Roamer", "八维「支援」评分全场第一（参团、治疗护盾、Gank / 支援归因）",
+  "Best support rating in the game (kill participation, heals and shields, ganks and roams)",
+  lambda p, x: (p.ranks or {}).get("support") == 1 and (p.six or {}).get("support", 0) > 0,
+  lambda p, x: cl((p.six or {}).get("support", 0) / 100))
 T("cold_game_anchor", 3, "life", "冷局定心", "Cold Game Anchor", "全场击杀 20 以下的对局里死亡全队最少", "Fewest team deaths in a game with under 20 total kills",
   lambda p, x: sum(q.kills for q in x.all) < 20 and all(p.deaths <= q.deaths for q in x.team(p)), lambda p, x: 0.4)
 T("bloodbath_survivor", 3, "life", "血战幸存", "Bloodbath Survivor", "全场击杀 70 以上的对局里死亡全队最少", "Fewest team deaths in a game with 70+ total kills",
@@ -559,7 +571,7 @@ T("quiet_game", 2, "team", "低调出场", "Low Profile", "击杀 + 助攻全队
   lambda p, x: len(x.team(p)) >= 3 and all(p.kills + p.assists <= q.kills + q.assists for q in x.team(p)), lambda p, x: 0.2)
 
 # =====================================================================================================
-# 1：强项兜底（6 维 × 胜负 × 评分高低）——按这个人自己最强的一维贴合
+# 1：强项兜底（6 组 × 胜负 × 评分高低；"视野"一组配地图控制）——按这个人自己最强的一维贴合
 # =====================================================================================================
 _BASE = {
     "kda":    (("战斗高效", "Combat Efficient"), ("交战稳定", "Steady Skirmisher"), ("逆境战斗", "Fought Uphill"), ("顶住交火", "Stayed in the Fight")),
@@ -575,8 +587,8 @@ for _k, variants in _BASE.items():
         T(f"base_{_k}_{_i}", 1, "base", _zh, _en,
           f"{'赢下' if win else '输掉'}比赛，「{_AXZ[_k]}」评分{'不低于' if hi else '低于'} 60（自己最强的一维优先）",
           f"{'Won' if win else 'Lost'} with a {_AXE[_k]} rating {'of 60+' if hi else 'under 60'} (strongest stat first)",
-          (lambda k, w, h: lambda p, x: p.win == w and ((p.six or {}).get(k, 0) >= 60) == h)(_k, win, hi),
-          (lambda k: lambda p, x: cl((p.six or {}).get(k, 0) / 100) * (1 + 0.3 * ((p.ranks or {}).get(k, 10) <= 3)))(_k))
+          (lambda d, w, h: lambda p, x: p.win == w and ((p.six or {}).get(d, 0) >= 60) == h)(_DIM[_k], win, hi),
+          (lambda d: lambda p, x: cl((p.six or {}).get(d, 0) / 100) * (1 + 0.3 * (0 < (p.ranks or {}).get(d, 10) <= 3)))(_DIM[_k]))
 
 # =====================================================================================================
 # 0：通用兜底（无条件；20 个 ≥ 斗魂 16 人，保证每人都有、不重复）
@@ -614,7 +626,7 @@ def candidates(rep, x: X | None = None) -> list:
 
 
 def assign(rep) -> dict:
-    """给全场每个人写 `p.btitle`（同一局内不重复）。返回 {玩家下标: 称号 id}。需要先算好六维（postgame.rank_six）。"""
+    """给全场每个人写 `p.btitle`（同一局内不重复）。返回 {玩家下标: 称号 id}。需要先算好八维（postgame.rank_six）。"""
     x = X(rep)
     cand = candidates(rep, x)
     cand.sort(key=lambda c: (-c[0], c[1], c[2]))           # 值相同按 id / 下标定序：结果确定可复现

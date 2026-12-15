@@ -978,7 +978,7 @@
    "modified": true,
    "c2pa": false,
    "notes": "subset of LXGW WenKai v1.530 by tools/subset_font.py; renamed 'Seamstress Chalk' (OFL Reserved Font Names: 霞鹜 / 霞鶩 / 落霞孤鹜 / 落霞孤鶩 / LXGW); OFL text shipped as seamstress/ui/assets/licenses/OFL-1.1.txt",
-   "sha256": "c336c9d90a5f7c998442338e8857fbb41204d04476b9583c282c8d87cbd1420f"
+   "sha256": "2b4419f12e430cb43680392d46eb274d80acafb6e6daa25f798a8d4cfc5499ac"
   },
   {
    "file": "seamstress/ui/assets/fonts/wenkai-subset.chars.txt",
@@ -988,7 +988,7 @@
    "modified": false,
    "c2pa": false,
    "notes": "character list of wenkai-subset.ttf, written by tools/subset_font.py (read by radar.py)",
-   "sha256": "10e91bbee15a98d8eb46739b768a0c82277592387b2bf5f9d01825cea09925cd"
+   "sha256": "117f2f7bfbbe8f7a6c6c3705bcbf82b3546047b0966e94732f125c3319c24190"
   },
   {
    "file": "seamstress/ui/assets/shears/gwen-scissors-r35.svg",

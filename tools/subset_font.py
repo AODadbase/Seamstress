@@ -33,21 +33,25 @@ BUDGET = 120 * 1024                 # C.0：字体子集 ≤ 120 KB
 ASCII = "".join(chr(c) for c in range(0x20, 0x7F))
 PUNCT = "，。、：；！？（）《》「」『』…—·～×≈％＋－／ "
 PHRASES = (
-    "六维图", "按本局全场最高值归一", "（16 人）", "（我）",
+    "六维图", "八维图", "按本局全场最高值归一", "（16 人）", "（我）",
     "封口再解锁个", "还没有成就缝一首歌进来未拥有离线空位争夺中挑战中",
     "第级新隐已发现", "今天明天局分钟秒",
 )
 
 
 def radar_phrases() -> list[str]:
-    """雷达图实际会画的固定文字（标题带、说明、"（我）"、六维轴名两种语言）。"""
+    """雷达图 / 排名图 / 曲线图实际会画的固定文字（标题带、说明、"（我）"、八维轴名、分路简称，两种语言）。"""
     sys.path.insert(0, ROOT)
-    from seamstress import postgame, radar                        # noqa: PLC0415
+    from seamstress import charts, postgame, radar                # noqa: PLC0415
     out = []
     for d in (radar.TITLE, radar.NOTE, radar.NOTE_ARENA, radar.ME_MARK):
         out += list(d.values())
     for lang in postgame.SIX_NAMES.values():
         out += list(lang.values())
+    # R210：排名图 / 评分曲线的固定文字与分路简称（玩家名字仍走系统字体）
+    for d in (charts.TEXT, charts.ROLE_SHORT):
+        for lang in d.values():
+            out += [v.replace("{r}", "").replace("{n}", "") for v in lang.values()]
     return out
 
 

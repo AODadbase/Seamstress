@@ -1,6 +1,7 @@
-"""赛后六维雷达图（E.8b）：我方每人一个六边形雷达，拼成一张 PNG，随 Discord 战报作为附件上传。
+"""赛后八维雷达图（E.8b；R210 起八边形）：我方每人一个八边形雷达，拼成一张 PNG，随 Discord 战报作为附件上传。
 
 - 接口：`render(rep, members, lang) -> bytes | None`，纯函数（除了读字体文件）；不联网、不读英雄头像（C.0）。
+- 轴 = `postgame.SIX`（R210：score8.DIMS 八维，从正上方顺时针）；轴数由它决定，不写死。
 - 每局归一化：每个轴按本局**全场**（斗魂 16 人）最高值归一；最小画到 0.06；全场为 0 的轴画 0、标签变灰
   （`postgame.six_top` / `six_norm`，回顾页 / 组队战报的 `six.norm` 用同一个函数）。
 - 布局：顶部一条逻辑高 40 的标题带（"六维图" + 归一化说明，斗魂另注 16 人），下面每个面板逻辑尺寸 300 × 320，
@@ -71,8 +72,8 @@ MAX_BYTES = 1024 * 1024         # 超过就不附图
 MEMBERS = "team"                # 画谁："team" = 我方全队（5c161fd 的样子，George 认可）；"party" = 只画开黑成员（E.8b 原文）
 AXES = P.SIX                    # 从正上方顺时针
 
-TITLE = {"zh": "六维图", "en": "Six stats"}
-NOTE = {"zh": "0-100 分 · 按本局全场最高值归一", "en": "ratings 0-100 · scaled to this game's best"}
+TITLE = {"zh": "八维图", "en": "Eight stats"}
+NOTE = {"zh": "评分 0-100 · 对比分路基线", "en": "ratings 0-100 vs. role baselines"}
 NOTE_ARENA = {"zh": "（16 人）", "en": " (16 players)"}
 ME_MARK = {"zh": "（我）", "en": " (me)"}
 
@@ -238,9 +239,23 @@ def _blend(c, a, base):
 
 
 def _value_text(k: str, v, mode: str, est: bool = False) -> str:
-    """顶点数值 = 复合评分 0–100（WS3）；无视野模式第 6 轴是存活评分，客户端没给阵亡时长、按估算算的前面加 "≈"（gate P7 条件 4）。"""
+    """顶点数值 = 评分 0–100；存活维度在客户端没给阵亡时长、按估算算时前面加 "≈"（gate P7 条件 4）。"""
     txt = str(int(round(float(v or 0))))
-    return ("≈" + txt) if (k == "vision" and P.no_vision(mode) and est) else txt
+    return ("≈" + txt) if (k == "survive" and est) else txt
+
+
+def _ang(n: int) -> list:
+    """n 个轴的角度：第 0 轴在正上方，顺时针。"""
+    return [-math.pi / 2 + j * 2 * math.pi / n for j in range(n)]
+
+
+def _anchor(j: int, n: int) -> tuple[str, int, int]:
+    """轴标签对齐：(Pillow 水平锚点, x 偏移方向, y 偏移方向)。正上 / 正下居中，右半边左对齐，左半边右对齐。"""
+    if j == 0:
+        return "m", 0, -1
+    if 2 * j == n:
+        return "m", 0, 1
+    return ("l", -1, 0) if j < n / 2 else ("r", 1, 0)
 
 
 def _crown(d, x, y, h, color, w):
@@ -284,14 +299,15 @@ def _panel(img, d, fonts, rep, p, i, ox, oy, k, lang, top):
         _crown(d, x_end + s(5), s(by + 3), s(11), _rgb(S["gold_hi"]), s(1.4))
     fc, champ = fonts.text(p.champion or "", S["font_champ"])
     d.text((s(nx), s(by + b + 6)), champ, font=fc, fill=col, anchor="lm")
-    # 雷达：4 圈粉笔网格 + 6 条辐条
+    # 雷达：4 圈粉笔网格 + 每轴一条辐条（R210：八边形）
+    n = len(AXES)
     R, cx, cy = S["radius"], ox + W / 2, oy + S["center_y"]
-    ang = [-math.pi / 2 + j * math.pi / 3 for j in range(6)]
+    ang = _ang(n)
     pt = lambda r, j: (s(cx + r * math.cos(ang[j])), s(cy + r * math.sin(ang[j])))  # noqa: E731
     grid = _blend(muted, S["grid_alpha"], panel)
     for ring in S["rings"]:
-        _dash_path(d, [pt(R * ring, j) for j in range(6)], grid, s(S["grid_w"]), s(S["grid_dash"][0]), s(S["grid_dash"][1]))
-    for j in range(6):
+        _dash_path(d, [pt(R * ring, j) for j in range(n)], grid, s(S["grid_w"]), s(S["grid_dash"][0]), s(S["grid_dash"][1]))
+    for j in range(n):
         d.line([pt(0, j), pt(R, j)], fill=grid, width=max(1, round(s(S["spoke_w"]))))
     norm = P.six_norm(p, top, S["min_r"])
     shape = [pt(R * v, j) for j, v in enumerate(norm)]
@@ -312,9 +328,8 @@ def _panel(img, d, fonts, rep, p, i, ox, oy, k, lang, top):
         lab = P.six_label(key, rep.mode, lang)
         val = _value_text(key, p.six.get(key, 0), rep.mode, P.dead_estimated(p))
         rk = f"#{rank}" if rank else ""
-        anchor = "m" if j in (0, 3) else ("l" if j in (1, 2) else "r")
-        dx = 0 if j in (0, 3) else (s(-4) if j in (1, 2) else s(4))
-        dy = s(-8) if j == 0 else s(8) if j == 3 else 0
+        anchor, sx, sy = _anchor(j, n)
+        dx, dy = s(4) * sx, s(8) * sy
         ft_l, lab = fonts.text(lab, S["font_axis"])
         y1, y2 = ly + dy - s(7), ly + dy + s(6)
         d.text((lx + dx, y1), lab, font=ft_l, fill=dim if zero else muted, anchor=anchor + "m")
