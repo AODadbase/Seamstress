@@ -1389,7 +1389,7 @@ css.textContent = `
 .db-rth{font-size:11px;color:var(--muted);height:24px}
 .db-rth .k{display:flex;gap:8px}.db-rth .k b{color:var(--text-2);font-weight:600}
 .db-rth .cap{display:flex;flex-direction:column;align-items:center}
-.db-rth .gls{display:inline-grid;grid-template-columns:repeat(6,22px);gap:2px;justify-items:center;color:var(--silver)}
+.db-rth .gls{display:inline-grid;grid-auto-flow:column;grid-auto-columns:22px;gap:2px;justify-items:center;color:var(--silver)}
 .db-rth .sumh{text-align:right}
 .db-rr{position:relative;height:32px;padding-left:10px;border-radius:var(--r-sm);transition:background var(--d-fast) var(--ease-out)}
 .db-rr .who{display:flex;align-items:center;gap:8px;min-width:0}

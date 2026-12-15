@@ -198,7 +198,9 @@ def six_block(game: dict) -> dict:
     vals = [[(p.get("six") or {}).get(k, 0) for k in axes] for p in ps]
     shells = [SimpleNamespace(six=dict(p.get("six") or {})) for p in ps]
     top = {k: max((float(s.six.get(k, 0) or 0) for s in shells), default=0.0) for k in axes}
-    norm = [[0.0 if top[k] <= 0 else round(max(0.06, min(1.0, float(s.six.get(k, 0) or 0) / top[k])), 3) for k in axes]
+    # 半径：八维评分（sv ≥ 3）是 0–100 的绝对分 → 分数 / 100；旧记录（原始数值 / 2.0.3 六维）仍按全场最高归一
+    den = {k: (100.0 if int(game.get("sv") or 0) >= score8.SV else top[k]) for k in axes}
+    norm = [[0.0 if top[k] <= 0 or den[k] <= 0 else round(max(0.06, min(1.0, float(s.six.get(k, 0) or 0) / den[k])), 3) for k in axes]
             for s in shells]
     ranks = [[int((p.get("ranks") or {}).get(k, 0) or 0) for k in axes] for p in ps]
     first = {}
@@ -291,6 +293,7 @@ class Debriefs:
         self.party, self.hof, self.coins, self.cfg = party, hof, coins, cfg
         self.clock = clock
         self.lock = threading.RLock()
+        self._charts: dict = {}                    # (局, 图, 语言) → data URL | None；最多 12 张（self.lock 保护）
         self.data = self._load()
 
     # ---- 存储 ----
@@ -531,7 +534,7 @@ class Debriefs:
                               "ready": "waiting" not in states, "unread": r == self.data.get("new")})
             return {"day": self.data["day"], "items": items}
 
-    CHARTS = ("rank", "rank_all", "curve")
+    CHARTS = ("rank", "rank_all", "curve", "matrix")
 
     def chart(self, rnd, kind: str, lang: str = "zh") -> dict:
         """R210 接口 debrief_chart：{"png": "data:image/png;base64,…" | None}。与 Discord 同一个渲染器（charts.py），
@@ -546,24 +549,31 @@ class Debriefs:
                 raise DebriefError("unknown")
             game = rec["game"]
             slots = {m["idx"]: m["slot"] for m in rec.get("mates") or []}
-        cache = self.__dict__.setdefault("_charts", {})
         key = (str(rnd), kind, lang)
-        if key not in cache:
+        with self.lock:
+            hit = key in self._charts
+            val = self._charts.get(key)
+        if not hit:
             png = None
             try:
                 if int(game.get("sv") or 0) >= score8.SV:
                     n = len(flat(game))
+                    head = charts.head_from_game(game, lang)
                     if kind == "curve":
                         png = charts.render_curve(game.get("curve"), lang, (game.get("s8") or {}).get("lane_end"))
+                    elif kind == "matrix":
+                        png = charts.render_matrix(charts.rank_rows_from_game(game, "mine", slots, lang), head["axes"], lang)
                     else:
                         scope = "all" if kind == "rank_all" else "mine"
-                        png = charts.render_rank(charts.rank_rows_from_game(game, scope, slots), lang, n, scope)
+                        png = charts.render_rank(charts.rank_rows_from_game(game, scope, slots, lang), lang, n, scope, head)
             except Exception:
                 log.warning("组队战报图 %s 生成失败", kind, exc_info=True)
-            cache[key] = ("data:image/png;base64," + base64.b64encode(png).decode()) if png else None
-            while len(cache) > 12:
-                cache.pop(next(iter(cache)))
-        return {"png": cache[key]}
+            val = ("data:image/png;base64," + base64.b64encode(png).decode()) if png else None
+            with self.lock:
+                self._charts[key] = val
+                while len(self._charts) > 12:
+                    self._charts.pop(next(iter(self._charts)))
+        return {"png": val}
 
     def view(self, rnd=None) -> dict:
         """A.4 #25。round=None → 最新一局。打开即已读（debrief_new 清空）。"""

@@ -2,8 +2,9 @@
 
 - 接口：`render(rep, members, lang) -> bytes | None`，纯函数（除了读字体文件）；不联网、不读英雄头像（C.0）。
 - 轴 = `postgame.SIX`（R210：score8.DIMS 八维，从正上方顺时针）；轴数由它决定，不写死。
-- 每局归一化：每个轴按本局**全场**（斗魂 16 人）最高值归一；最小画到 0.06；全场为 0 的轴画 0、标签变灰
-  （`postgame.six_top` / `six_norm`，回顾页 / 组队战报的 `six.norm` 用同一个函数）。
+- 半径 = 分数 / 100（R210 rework：绝对刻度，外圈 = 100，不再按本局最高归一）；最小画到 0.06；
+  本模式不适用的维度不画那根轴（`axes_for`）；旧记录的原始数值仍按全场最高归一（`postgame.six_norm(scale=0)`）。
+- 面板顺序与纽扣里的数字 = 队内总分名次（`postgame.squad`），和排名图、Discord 按钮同一个顺序。
 - 布局：顶部一条逻辑高 40 的标题带（"六维图" + 归一化说明，斗魂另注 16 人），下面每个面板逻辑尺寸 300 × 320，
   列数 1（1 人）/ 2（2–4 人）/ 3（5 人，3 + 2，第二行居中）；整图 宽 = 列数 × 300，高 = 40 + 行数 × 320。
   输出按 `OUT_SCALE` = 2 倍像素（与 George 认可的 5c161fd 同一清晰度）；先按 `DRAW_SCALE`
@@ -73,8 +74,8 @@ MEMBERS = "team"                # 画谁："team" = 我方全队（5c161fd 的�
 AXES = P.SIX                    # 从正上方顺时针
 
 TITLE = {"zh": "八维图", "en": "Eight stats"}
-NOTE = {"zh": "评分 0-100 · 对比分路基线", "en": "ratings 0-100 vs. role baselines"}
-NOTE_ARENA = {"zh": "（16 人）", "en": " (16 players)"}
+NOTE = {"zh": "评分 0-100 · 外圈 = 100 · 对比分路基线", "en": "ratings 0-100 (outer ring = 100) vs. role baselines"}
+NOTE_LOBBY = {"zh": "评分 0-100 · 外圈 = 100 · 全场互相比较", "en": "ratings 0-100 (outer ring = 100), lobby-relative"}
 ME_MARK = {"zh": "（我）", "en": " (me)"}
 
 _FONT_DIRS = ("assets", "fonts")
@@ -118,11 +119,19 @@ def system_font() -> str | None:
 
 
 def members_for(rep) -> list:
-    """要画的人：我在最前，然后开黑队友，再其他队友（按伤害）。MEMBERS="party" 时只留开黑成员（单排只有我）。"""
-    ps = sorted(rep.mine, key=lambda p: (not p.me, not p.party, -p.damage))
+    """要画的人 = `postgame.squad`（全软件唯一的显示顺序：总分名次；斗魂 = 我的小队），和排名图 / 按钮同序（D4）。
+    MEMBERS="party" 时只留开黑成员（单排只有我）。"""
+    ps = P.squad(rep)
     if MEMBERS == "party":
         ps = [p for p in ps if p.me or p.party]
     return ps[:5]
+
+
+def axes_for(rep) -> list:
+    """本局画哪些轴：本模式不适用的维度（score8 的 na）不画（大乱斗 7 轴、斗魂 6 轴），不是画成 0。"""
+    na = set((getattr(rep, "score8", None) or {}).get("na") or ())
+    axes = [k for k in AXES if k not in na]
+    return axes if len(axes) >= 3 else list(AXES)
 
 
 def layout(n: int) -> tuple[int, int, list]:
@@ -284,7 +293,7 @@ def _panel(img, d, fonts, rep, p, i, ox, oy, k, lang, top):
     for hx, hy in ((0.24, 0.24), (0.76, 0.24), (0.24, 0.76), (0.76, 0.76)):
         cx, cy, hr = bx + b * hx, by + b * hy, 0.8
         d.ellipse([s(cx - hr), s(cy - hr), s(cx + hr), s(cy + hr)], fill=_blend(col, 0.55, deep))
-    fb, num = fonts.text(str(i + 1), S["font_btn"])
+    fb, num = fonts.text(str(getattr(p, "grank", 0) or i + 1), S["font_btn"])      # 纽扣里的数字 = 队内名次（和排名图一致）
     d.text((s(bx + b / 2), s(by + b / 2)), num, font=fb, fill=text, anchor="mm")
     name = (p.name or "?")[:14]                         # 截断只按名字本身算，不含"（我）"
     fn, name = fonts.text(name, S["font_name"])
@@ -300,7 +309,8 @@ def _panel(img, d, fonts, rep, p, i, ox, oy, k, lang, top):
     fc, champ = fonts.text(p.champion or "", S["font_champ"])
     d.text((s(nx), s(by + b + 6)), champ, font=fc, fill=col, anchor="lm")
     # 雷达：4 圈粉笔网格 + 每轴一条辐条（R210：八边形）
-    n = len(AXES)
+    axes = axes_for(rep)
+    n = len(axes)
     R, cx, cy = S["radius"], ox + W / 2, oy + S["center_y"]
     ang = _ang(n)
     pt = lambda r, j: (s(cx + r * math.cos(ang[j])), s(cy + r * math.sin(ang[j])))  # noqa: E731
@@ -309,7 +319,8 @@ def _panel(img, d, fonts, rep, p, i, ox, oy, k, lang, top):
         _dash_path(d, [pt(R * ring, j) for j in range(n)], grid, s(S["grid_w"]), s(S["grid_dash"][0]), s(S["grid_dash"][1]))
     for j in range(n):
         d.line([pt(0, j), pt(R, j)], fill=grid, width=max(1, round(s(S["spoke_w"]))))
-    norm = P.six_norm(p, top, S["min_r"])
+    full = dict(zip(P.SIX, P.six_norm(p, top, S["min_r"])))            # 半径 = 分数 / 100（绝对刻度，D3）
+    norm = [full[key] for key in axes]
     shape = [pt(R * v, j) for j, v in enumerate(norm)]
     x0, y0 = int(s(ox)), int(s(oy))                     # 填充只在本面板大小的图层上画，再贴回去
     layer = Image.new("RGBA", (int(s(W)), int(s(H))), (0, 0, 0, 0))
@@ -321,7 +332,7 @@ def _panel(img, d, fonts, rep, p, i, ox, oy, k, lang, top):
         d.ellipse([x - s(er), y - s(er), x + s(er), y + s(er)], fill=deep, outline=col, width=max(1, round(s(S["eye_w"]))))
     # 轴标签：轴名 / 数值 · 名次（第 1 名金色）
     fv = fonts.label_font(S["font_val"])
-    for j, key in enumerate(AXES):
+    for j, key in enumerate(axes):
         lx, ly = pt(R + 20, j)
         zero = top.get(key, 0) <= 0
         rank = p.ranks.get(key, 0)
@@ -342,9 +353,12 @@ def _title_band(d, fonts, rep, k, lang):
     S = RADAR_STYLE
     s = lambda v: v * k                 # noqa: E731
     cy = S["head_h"] / 2 + 2
-    ft, title = fonts.text(TITLE[lang], S["font_title"])
+    n_ax = len(axes_for(rep))
+    name = TITLE[lang] if n_ax == 8 else ({"zh": f"{'六七'[n_ax - 6] if 6 <= n_ax <= 7 else n_ax}维图", "en": f"{n_ax} stats"}[lang])
+    ft, title = fonts.text(name, S["font_title"])
     d.text((s(16), s(cy)), title, font=ft, fill=_rgb(S["text"]), anchor="lm")
-    note = NOTE[lang] + (NOTE_ARENA[lang] if rep.mode == "CHERRY" else "")
+    prof = (getattr(rep, "score8", None) or {}).get("profile") or "sr"
+    note = (NOTE if prof == "sr" else NOTE_LOBBY)[lang]
     fnote, note = fonts.text(note, S["font_note"])
     d.text((s(16) + d.textlength(title, font=ft) + s(10), s(cy + 1)), note, font=fnote, fill=_rgb(S["muted"]), anchor="lm")
 

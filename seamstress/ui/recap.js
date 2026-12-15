@@ -84,8 +84,9 @@ const names = {
 
 // ---------------------------------------------------------------- 六维：归一化（= postgame.six_norm）与原值文字（= radar._value_text）
 function sixTop(list, axes = SIX) { const top = {}; for (const k of axes) top[k] = Math.max(0, ...list.map(p => +((p.six || {})[k]) || 0)); return top; }
-function norm(p, top, minR = RADAR_STYLE.min_r, axes = SIX) {
-  return axes.map(k => { const tp = +top[k] || 0; return tp <= 0 ? 0 : Math.max(minR, Math.min(1, (+((p.six || {})[k]) || 0) / tp)); });
+// scale = 100：八维评分（sv ≥ 3）是 0–100 的绝对分，半径 = 分数 / 100；scale = 0：旧记录按全场最高归一
+function norm(p, top, minR = RADAR_STYLE.min_r, axes = SIX, scale = 0) {
+  return axes.map(k => { const tp = +top[k] || 0, den = scale > 0 ? scale : tp; return tp <= 0 || den <= 0 ? 0 : Math.max(minR, Math.min(1, (+((p.six || {})[k]) || 0) / den)); });
 }
 // tooltip / 读屏用的原值（E.9b §3 #4："输出 · Sona酱 · 41,200 · 全场第 2 / 10"）
 // WS3：rated = 记录是 2.0.3 的复合评分（game.sv）→ 直接写 0–100 分
@@ -578,7 +579,7 @@ function expandPanel(p, game, ctx) {
   const rs = sv('svg', {});
   const ax = axesOf(game);
   radar(rs, [{key: p.pid || p.key || p.name, label: p.name, thread: p.me ? 0 : 1, values: ax.map(k => (p.six || {})[k] || 0),
-    norm: norm(p, ctx.top, RADAR_STYLE.min_r, ax), ranks: ax.map(k => (p.ranks || {})[k] || 0)}], {interactive: false, nv, n: ctx.n, rated: !!game.sv, axes: ax, est: new Set(est ? [p.pid || p.key || p.name] : [])});
+    norm: norm(p, ctx.top, RADAR_STYLE.min_r, ax, +game.sv >= 3 ? 100 : 0), ranks: ax.map(k => (p.ranks || {})[k] || 0)}], {interactive: false, nv, n: ctx.n, rated: !!game.sv, axes: ax, est: new Set(est ? [p.pid || p.key || p.name] : [])});
   const rw = h('div', 'rr'); rw.append(rs); box.append(rw);
   // 右：3 列数据网格
   const grid = h('div', 'grid');

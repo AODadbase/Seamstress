@@ -42,16 +42,19 @@ PHRASES = (
 def radar_phrases() -> list[str]:
     """雷达图 / 排名图 / 曲线图实际会画的固定文字（标题带、说明、"（我）"、八维轴名、分路简称，两种语言）。"""
     sys.path.insert(0, ROOT)
+    import re
     from seamstress import charts, postgame, radar                # noqa: PLC0415
     out = []
-    for d in (radar.TITLE, radar.NOTE, radar.NOTE_ARENA, radar.ME_MARK):
+    for d in (radar.TITLE, radar.NOTE, radar.NOTE_LOBBY, radar.ME_MARK):
         out += list(d.values())
     for lang in postgame.SIX_NAMES.values():
         out += list(lang.values())
     # R210：排名图 / 评分曲线的固定文字与分路简称（玩家名字仍走系统字体）
     for d in (charts.TEXT, charts.ROLE_SHORT):
         for lang in d.values():
-            out += [v.replace("{r}", "").replace("{n}", "") for v in lang.values()]
+            for v in lang.values():
+                for t in (v.values() if isinstance(v, dict) else (v,)):
+                    out.append(re.sub(r"\{\w+\}", "", t))
     return out
 
 
