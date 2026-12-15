@@ -107,7 +107,7 @@ def wire_catalog(postgame, lcu=None, app_dir: str | None = None, watcher=None):
 
 
 COIN_APIS = ("coins", "loan_repay")
-DEBRIEF_APIS = ("debrief_list", "debrief")                                     # A.4 #24 #25（P8，E.9b）
+DEBRIEF_APIS = ("debrief_list", "debrief", "debrief_chart")                    # A.4 #24 #25（P8，E.9b）；R210 评分图
 PARTY_APIS = ("party_view", "bet_place", "bet_preview", "coin_board",            # A.4 #2–#4 #23（P6）
               "friends", "friend_profile", "friend_view_log")                   # A.4 #6 #7 #11（P6，gate P1 ④）
 
@@ -119,6 +119,8 @@ def debrief_api(hub, name: str, a: dict):
     if name == "debrief_list":
         return hub.list_view()
     try:
+        if name == "debrief_chart":
+            return hub.chart(a.get("round"), str(a.get("kind") or ""), "zh" if a.get("lang") == "zh" else "en")
         return hub.view(a.get("round"))
     except DebriefError as e:
         raise ApiError(e.code) from None

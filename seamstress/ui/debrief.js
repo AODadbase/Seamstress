@@ -54,7 +54,9 @@ function model(d) {
   const mateOfPid = new Map(mates.filter(m => m.pid).map(m => [m.pid, m]));
   const myTeam = ((g.teams || []).find(t => t.mine) || {}).team;
   return {d, g, ps, six, mates, me, byPid, mateOfIdx, mateOfPid, myTeam, nv: !!g.no_vision, n: ps.length || 10,
-    est: new Set((six.est || []).map(String)), arena: R().isArena(g), rated: !!six.rated};
+    est: new Set((six.est || []).map(String)), arena: R().isArena(g), rated: !!six.rated,
+    // R210：记录的轴（八维；旧记录六维）、评分版本（3 = 八维 + 总分 + 曲线）
+    axes: Array.isArray(six.axes) && six.axes.length ? six.axes : M.axes, sv: +six.sv || 0};
 }
 const pname = (M, pid) => M.byPid[pid] || '';
 const champ = p => R().names.champ(p);
@@ -462,10 +464,25 @@ function buildBody(body, M) {
     mates.append(f.el);
   });
   const fs = mk('board_full', t('db_scoreboard'), t('db_sb_sum', {n: M.n}), b => buildScoreboard(b, M));
-  folds.append(pairA, ft.el, pairB, h('h3', 'db-sec', t('db_mates')), mates, fs.el);
+  // R210：评分排名图 | 全队评分曲线（与 Discord 同一张图，后端 charts.py 画）；全场排名折页；本局成就收到最底下
+  const extra = [];
+  const pairC = h('div', 'db-pair c');
+  if (M.sv >= 3) {
+    const fc = mk('rankchart', t('db_rankchart'), t('db_rankchart_sum', {n: M.mates.length}), b => buildChart(b, M, 'rank'));
+    const fv = mk('curve', t('db_curve'), M.six.curve ? t('db_curve_sum') : t('db_curve_none'), b => buildChart(b, M, 'curve'));
+    pairC.append(fc.el, fv.el);
+    extra.push(fc, fv);
+  }
+  const fa = M.sv >= 3 ? mk('rank_all', t('db_rank_all'), t('db_rank_all_sum', {n: M.n}), b => buildRankAll(b, M)) : null;
+  const nAch = M.mates.reduce((n, m) => n + (m.state === 'ok' ? (m.ach || []).length + (m.ach_more || 0) : 0), 0);
+  const fh = mk('ach_all', t('db_ach_all'), t('db_ach_all_sum', {n: nAch}), b => buildAchAll(b, M));
+  if (fa) extra.push(fa);
+  extra.push(fh);
+  folds.append(pairA, ...(pairC.childNodes.length ? [pairC] : []), ft.el, pairB, h('h3', 'db-sec', t('db_mates')), mates, fs.el,
+    ...(fa ? [fa.el] : []), fh.el);
   body.append(folds);
   // 展开状态跨局保持：按记住的集合恢复（不动画）
-  for (const f of [fr, fk, ft, fb, fo, fs, ...[...mates.children].map(x => x._f)]) f.set(f.open(), false);
+  for (const f of [fr, fk, ft, fb, fo, fs, ...extra, ...[...mates.children].map(x => x._f)]) f.set(f.open(), false);
 }
 
 // ---- 概要块（唯一默认展开；名字 22px 600 是全面板最大的字）
@@ -485,7 +502,8 @@ function summary(M) {
     const alive = num(s.alive) != null ? (s.alive_est ? '≈' : '') + F().dur(s.alive) : '';
     const al = h('span', null, t('db_alive', {v: alive})); if (s.alive_est) al.title = t('rc_est_tip');
     joinDots(sub, [champ(p), s.kda ? t('db_kda', {v: s.kda}) : '', num(s.kp) != null ? t('db_kp', {v: F().pct(s.kp)}) : '',
-      num(s.rank_sum) != null ? t('db_rank_sum', {n: s.rank_sum}) : '', alive ? al : '']);
+      M.sv >= 3 && num((M.six.total || [])[m.idx]) != null ? t('db_total', {v: Math.round(M.six.total[m.idx]), r: (M.six.trank || [])[m.idx] || '–'})
+        : num(s.rank_sum) != null ? t('db_rank_sum', {n: s.rank_sum}) : '', alive ? al : '']);
     const mid = h('div', 'mid'); mid.append(nm, sub);
     const end = h('div', 'end');
     const coinShown = m.coin != null || (num(s.net) || 0) !== 0;
@@ -516,7 +534,8 @@ function firsts(M) {
   const head = h('div', 'db-fh'); head.append(h('span', 'k', t('db_firsts')));
   let ours = 0;
   const grid = h('div', 'db-fg');
-  R().SIX.forEach((k, j) => {
+  M.axes.forEach((k, j) => {
+    if ((M.six.na || []).includes(k)) return;
     let idx = (M.six.first || {})[k]; const tie = Array.isArray(idx) && idx.length > 1; if (Array.isArray(idx)) idx = idx[0];
     const p = M.ps[idx]; if (!p) return;
     const mate = M.mateOfIdx.get(idx);
@@ -546,9 +565,13 @@ function myIdx(M) { return M.me ? M.me.idx : -1; }
 function radarSum(M) {
   const r = (M.six.ranks || [])[myIdx(M)]; if (!r) return t('db_radar_sum0', {n: M.mates.length});
   let j = 0; r.forEach((x, i) => { if (x < r[j]) j = i; });
-  return t('db_radar_sum', {n: M.mates.length, ax: R().axisName(R().SIX[j], M.nv), r: r[j]});
+  return t('db_radar_sum', {n: M.mates.length, ax: R().axisName(M.axes[j], M.nv), r: r[j]});
 }
 function ranksSum(M) {
+  if (M.sv >= 3) {                                                // R210：总分最高的开黑成员
+    let top = null; M.mates.forEach(m => { const v = num((M.six.total || [])[m.idx]); if (v != null && (!top || v > top.v)) top = {m, v}; });
+    return top ? t('db_ranks_sum3', {n: top.m.name, v: Math.round(top.v), r: (M.six.trank || [])[top.m.idx] || '–'}) : '';
+  }
   let best = null; M.mates.forEach(m => { const s = (m.summary || {}).rank_sum; if (num(s) != null && (!best || s < best.s)) best = {m, s}; });
   return best ? t('db_ranks_sum', {n: best.m.name, s: best.s}) : '';
 }
@@ -593,10 +616,10 @@ function buildRadar(b, M) {
   const svg = document.createElementNS(NS, 'svg');
   const series = M.mates.filter(m => (M.six.norm || [])[m.idx]).map(m => ({key: String(m.idx), label: m.name, thread: m.slot,
     values: M.six.values[m.idx], norm: M.six.norm[m.idx], ranks: M.six.ranks[m.idx]}));
-  const api = R().radar(svg, series, {interactive: true, size: 400, nv: M.nv, n: M.n, est: M.est, rated: M.rated});
+  const api = R().radar(svg, series, {interactive: true, size: 400, nv: M.nv, n: M.n, est: M.est, rated: M.rated, axes: M.axes});
   svg.classList.add('db-rsvg');
   // 顶点说明：把 <title> 换成同一个浮动说明（悬停 = tooltip，键盘 = 读屏）
-  svg.querySelectorAll('.eye').forEach((e, i) => { const tt = e.querySelector('title'); e.dataset.tip = tt ? tt.textContent : ''; if (tt) tt.remove(); e.dataset.j = i % 6; });
+  svg.querySelectorAll('.eye').forEach((e, i) => { const tt = e.querySelector('title'); e.dataset.tip = tt ? tt.textContent : ''; if (tt) tt.remove(); e.dataset.j = i % M.axes.length; });
   svg.addEventListener('pointerover', e => { const eye = e.target.closest('.eye'); if (eye) tip(eye.dataset.tip, e.clientX, e.clientY); });
   svg.addEventListener('pointerout', e => { if (e.target.closest('.eye')) tip(null); });
   area.append(svg);
@@ -621,7 +644,7 @@ function buildRadar(b, M) {
     sp.onkeydown = e => {
       if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
       e.preventDefault(); e.stopPropagation();
-      axis = (axis + (e.key === 'ArrowRight' ? 1 : 5)) % 6;
+      axis = (axis + (e.key === 'ArrowRight' ? 1 : M.axes.length - 1)) % M.axes.length;
       const eye = svg.querySelectorAll(`.sr[data-key="${s.key}"] .eye`)[axis];
       if (!eye) return;
       const r = eye.getBoundingClientRect(); tip(eye.dataset.tip, r.left + r.width / 2, r.top); say(eye.dataset.tip);
@@ -645,11 +668,11 @@ function buildRadar(b, M) {
   tblB.onclick = () => { S.rdTable = !S.rdTable; tblB.setAttribute('aria-pressed', String(S.rdTable)); area.hidden = S.rdTable; table.hidden = !S.rdTable; if (S.rdTable && !table.firstChild) fillTable(); fit(); };
   const fillTable = () => {
     const tb = h('table', 'db-tbl'); const tr0 = h('tr'); tr0.append(h('th', null, t('rc_c_player')));
-    R().SIX.forEach(k => tr0.append(h('th', null, R().axisName(k, M.nv)))); tb.append(h('thead')); tb.tHead.append(tr0);
+    M.axes.forEach(k => tr0.append(h('th', null, R().axisName(k, M.nv)))); tb.append(h('thead')); tb.tHead.append(tr0);
     const tbd = h('tbody'); tb.append(tbd);
     series.forEach(s => {
       const m = M.mateOfIdx.get(+s.key), tr = h('tr'); const th = h('th'); th.append(nameEl(m.name, m.me)); tr.append(th);
-      R().SIX.forEach((k, j) => tr.append(h('td', 'num', `${R().rawValue(k, s.values[j], M.nv, M.est.has(s.key), M.rated)} · #${s.ranks[j]}`)));
+      M.axes.forEach((k, j) => tr.append(h('td', 'num', `${R().rawValue(k, s.values[j], M.nv, M.est.has(s.key), M.rated)} · #${s.ranks[j]}`)));
       tbd.append(tr);
     });
     table.append(tb);
@@ -683,8 +706,8 @@ function buildRanks(b, M) {
     const c0 = h('span', 'k'); c0.setAttribute('role', 'columnheader');
     c0.append(h('b', null, M.arena ? (tm.mine ? t('rc_squad_me') : t('rc_squad_n', {n: ti + 1})) : t(tm.mine ? 'rc_team_us' : 'rc_team_them')), h('span', 'wl', t(tm.win ? 'hof_win' : 'hof_lose')));
     const c1 = h('span', 'cap'); c1.setAttribute('role', 'columnheader'); c1.append(h('span', null, t('rc_six_cap')));
-    const gl = h('span', 'gls'); R().SIX.forEach(k => { const g = h('span', 'gh'); g.title = R().axisName(k, M.nv); g.append(R().axisGlyph(k, M.nv)); gl.append(g); }); c1.append(gl);
-    const c2 = h('span', 'sumh', t('db_rsum')); c2.setAttribute('role', 'columnheader');
+    const gl = h('span', 'gls'); M.axes.forEach(k => { const g = h('span', 'gh'); g.title = R().axisName(k, M.nv); g.append(R().axisGlyph(k, M.nv)); gl.append(g); }); c1.append(gl);
+    const c2 = h('span', 'sumh', t(M.sv >= 3 ? 'db_total_h' : 'db_rsum')); c2.setAttribute('role', 'columnheader');
     hd.append(c0, c1, c2); tb.append(hd);
     (tm.players || []).forEach((p, j) => {
       const idx = offs.get(tm) + j, mate = M.mateOfIdx.get(idx);
@@ -695,8 +718,9 @@ function buildRanks(b, M) {
       if (M.six.mvp === idx) who.append(R().crown('mvp')); else if (M.six.mvp_enemy === idx) who.append(R().crown('lose'));
       who.append(h('span', 'ch', champ(p)));
       const cells = h('span', 'cells'); cells.setAttribute('role', 'cell');
-      R().sixCells(cells, p.ranks, {size: 22, n: M.n, nv: M.nv});
-      const sum = R().SIX.reduce((s, k) => s + (+((p.ranks || {})[k]) || 0), 0);
+      R().sixCells(cells, p.ranks, {size: 22, n: M.n, nv: M.nv, axes: M.axes});
+      // R210（sv 3）：最后一列是总分（全场名次的依据）；旧记录仍是名次和
+      const sum = M.sv >= 3 ? Math.round(+(M.six.total || [])[idx] || 0) : M.axes.reduce((s, k) => s + (+((p.ranks || {})[k]) || 0), 0);
       const sc = h('span', 'sum num', String(sum)); sc.setAttribute('role', 'cell');
       r.append(who, cells, sc);
       r.onpointerenter = () => { if (S.radar && mate) S.radar.setFocus(String(idx)); };
@@ -1031,19 +1055,8 @@ function buildMate(b, M, m) {
     if (m.duo) box.append(duo(m));
     b.append(box); return;
   }
-  // 本局成就：badge.js 40px（棱彩 → 黄金 → 白银），最多 6 个 + "+N"（点开小浮层列全部 ≤ 12）
+  // R210：本局成就收到面板最底下的"本局成就"折页（buildAchAll），这里不再放
   const sec = (k, node) => { const x = h('div', 'db-msec'); x.append(h('span', 'k', t(k)), node); box.append(x); };
-  const ach = [...(m.ach || [])].sort((a, c) => (TIER_ORDER[a.rarity] ?? 3) - (TIER_ORDER[c.rarity] ?? 3));
-  const achBox = h('div', 'db-achs');
-  if (!ach.length && !m.ach_more) achBox.append(h('span', 'db-note', t('db_no_ach')));
-  ach.slice(0, 6).forEach(a => achBox.append(achCard(a, m)));
-  const rest = ach.length - 6 + (m.ach_more || 0);
-  if (rest > 0) {
-    const more = btn('db-more', t('rc_more', {n: rest})); more.setAttribute('aria-haspopup', 'dialog'); more.setAttribute('aria-expanded', 'false');
-    more.onclick = () => popover(more, ach, m);
-    achBox.append(more);
-  }
-  sec('db_sec_ach', achBox);
   // 称号：本局播报称号（WS3）+ 名人堂称号变化 + 新得的隐藏 / 组队称号（20px 小缎带，不播启动特效）
   const tbox = h('div', 'db-titles');
   const bt = ((M.six.bt || [])[m.idx]) || null;
@@ -1087,7 +1100,7 @@ function sixFold(M, m) {
   const names = (M.six.sub_names || {})[typeof LANG !== 'undefined' && LANG === 'zh' ? 'zh' : 'en'] || {};
   const f = R().fold('six:' + (m.pid || 'i' + m.idx), t('db_six_detail'), t('db_six_detail_sum'), body => {
     const list = h('div', 'db-sx');
-    R().SIX.forEach((k, j) => {
+    M.axes.forEach((k, j) => {
       const row = h('div', 'ax');
       const hd = h('div', 'axh');
       const nm = h('span', 'nm'); nm.append(R().axisGlyph(k, M.nv), h('b', null, R().axisName(k, M.nv)));
@@ -1108,6 +1121,72 @@ function sixFold(M, m) {
   f.el._f = f; f.el.classList.add('db-sxf'); f.btn.addEventListener('click', () => { syncAllLabel(); fit(); });
   f.set(f.open(), false);
   return f.el;
+}
+// 本局成就（R210：全部开黑成员的成就收在面板最底下一个折页里）。每人一行：badge.js 40px（棱彩 → 黄金 → 白银），
+// 最多 6 个 + "+N"（点开小浮层列全部 ≤ 12）
+function buildAchAll(b, M) {
+  const box = h('div', 'db-achall');
+  M.mates.forEach(m => {
+    const row = h('div', 'db-msec'); row.style.setProperty('--th', thr(m.slot));
+    const who = h('span', 'k'); who.append(button(m.slot, m.me, 18), nameEl(m.name, m.me));
+    const achBox = h('div', 'db-achs');
+    if (m.state !== 'ok') achBox.append(h('span', 'db-note', stateLine(m)));
+    else {
+      const ach = [...(m.ach || [])].sort((a, c) => (TIER_ORDER[a.rarity] ?? 3) - (TIER_ORDER[c.rarity] ?? 3));
+      if (!ach.length && !m.ach_more) achBox.append(h('span', 'db-note', t('db_no_ach')));
+      ach.slice(0, 6).forEach(a => achBox.append(achCard(a, m)));
+      const rest = ach.length - 6 + (m.ach_more || 0);
+      if (rest > 0) {
+        const more = btn('db-more', t('rc_more', {n: rest})); more.setAttribute('aria-haspopup', 'dialog'); more.setAttribute('aria-expanded', 'false');
+        more.onclick = () => popover(more, ach, m);
+        achBox.append(more);
+      }
+    }
+    row.append(who, achBox); box.append(row);
+  });
+  b.append(box);
+}
+// R210：评分排名图 / 全队评分曲线（后端 debrief_chart 画 PNG，与 Discord 同一张）；第一次展开时才取
+function buildChart(b, M, kind) {
+  const fig = h('figure', 'db-chart');
+  if (kind === 'curve' && !M.six.curve) { fig.append(h('p', 'db-note', t('db_curve_none'))); b.append(fig); return; }
+  const note = h('p', 'db-note', t('db_chart_loading')); fig.append(note); b.append(fig);
+  const lang = typeof LANG !== 'undefined' && LANG === 'zh' ? 'zh' : 'en';
+  Promise.resolve(api('debrief_chart', {round: M.d.round, kind, lang})).then(r => {
+    if (!r || !r.png) { note.textContent = t('db_chart_fail'); return; }
+    const img = h('img'); img.src = r.png; img.alt = t(kind === 'curve' ? 'db_curve' : 'db_rankchart'); img.decoding = 'async';
+    img.onload = () => fit();
+    note.replaceWith(img);
+    if (kind === 'curve') {
+      const src = (M.six.s8 || {}).src || {};
+      fig.append(h('figcaption', 'db-hint', t(src.timeline ? 'db_src_tl' : 'db_src_match')));
+    }
+  }).catch(() => { note.textContent = t('db_chart_fail'); });
+}
+// R210：全场评分排名（10 人 / 斗魂 16 人），按总分；我方开黑成员行首线色竖条
+function buildRankAll(b, M) {
+  const rows = M.ps.map((p, i) => ({p, i, v: +(M.six.total || [])[i] || 0, r: +(M.six.trank || [])[i] || 0}))
+    .sort((a, c) => c.v - a.v || a.i - c.i);
+  const tb = h('table', 'db-tbl db-rall');
+  const tr0 = h('tr');
+  ['db_ra_rank', 'rc_c_player', 'rc_c_champ', 'db_ra_role', 'db_total_h', 'db_ra_best'].forEach(k => tr0.append(h('th', null, t(k))));
+  tb.append(h('thead')); tb.tHead.append(tr0);
+  const tbd = h('tbody'); tb.append(tbd);
+  const na = new Set(M.six.na || []);
+  rows.forEach(({p, i, v, r}) => {
+    const mate = M.mateOfIdx.get(i);
+    const ours = i < (((M.g.teams || [])[0] || {}).players || []).length;
+    const tr = h('tr', [mate ? 'party' : '', p.me ? 'me' : '', ours ? 'us' : 'them'].filter(Boolean).join(' '));
+    tr.dataset.pidx = i; if (mate) tr.style.setProperty('--th', thr(mate.slot));
+    const th = h('th'); th.append(h('i', 'db-bar'), nameEl(p.name, p.me)); if (p.mvp) th.append(R().crown('mvp'));
+    let best = null; M.axes.forEach((k, j) => { if (na.has(k)) return; const x = +((M.six.values || [])[i] || [])[j] || 0; if (!best || x > best.x) best = {k, x}; });
+    const role = (M.six.role || [])[i] || p.pos || '';
+    const rc = h('td'); if (role) rc.append(R().posIcon(role));
+    tr.append(h('td', 'num', r ? '#' + r : '–'), th, h('td', null, champ(p)), rc,
+      h('td', 'num b', String(Math.round(v))), h('td', null, best ? `${R().axisName(best.k, M.nv)} ${Math.round(best.x)}` : ''));
+    tbd.append(tr);
+  });
+  b.append(tb);
 }
 function achCard(a, m) {
   const c = h('span', 'db-ach r-' + (a.rarity || 'silver'));
@@ -1267,7 +1346,12 @@ css.textContent = `
 .db .rc-fold .fb{padding:4px 8px 20px}
 .db-pair{display:grid;column-gap:24px;align-items:start}
 .db-pair.a{grid-template-columns:400px minmax(0,1fr)}.db-pair.b{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
-@container db (max-width:1000px){.db-pair.a,.db-pair.b{grid-template-columns:minmax(0,1fr)}}
+.db-pair.c{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+@container db (max-width:1000px){.db-pair.a,.db-pair.b,.db-pair.c{grid-template-columns:minmax(0,1fr)}}
+.db-chart{margin:0}.db-chart img{display:block;width:100%;height:auto;border-radius:10px}
+.db-rall tr.party th{box-shadow:inset 3px 0 0 var(--th)}.db-rall tr.them{color:var(--muted)}.db-rall td.b{color:var(--text);font-weight:600}
+.db-rall th .db-bar{display:none}.db-rall .rc-crown{margin-left:4px;vertical-align:-1px}
+.db-achall{display:flex;flex-direction:column;gap:12px}.db-achall .db-msec>.k{display:inline-flex;align-items:center;gap:6px}
 .db-sec{font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin:20px 0 4px;padding-top:12px;border-top:1px dashed var(--line-strong)}
 :lang(zh) .db-sec{letter-spacing:.15em}
 .db-mates{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));column-gap:24px}

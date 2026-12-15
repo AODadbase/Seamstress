@@ -24,7 +24,7 @@ from types import SimpleNamespace
 
 from . import bets as B
 from . import postgame as P
-from . import sixdim
+from . import score8, sixdim
 from .coins import day_key
 
 log = logging.getLogger(__name__)
@@ -184,21 +184,32 @@ def _record_mvp(game: dict, team: int) -> int:
     return -1
 
 
+def axes_of(game: dict) -> list:
+    """记录的轴：R210 起写在 game["axes"]（八维）；旧记录（2.0.3 及更早）是六维 LEGACY_SIX。"""
+    ax = (game or {}).get("axes")
+    return [str(k) for k in ax] if isinstance(ax, list) and ax else list(P.LEGACY_SIX)
+
+
 def six_block(game: dict) -> dict:
-    """A.4 #25 的 six：values / norm（postgame.six_norm，与 radar.py 同一函数，最小 0.06）/ ranks / first / mvp / est。"""
+    """A.4 #25 的 six：axes / values / norm（postgame.six_norm 同口径，最小 0.06）/ ranks / first / mvp / est；
+    R210：total / trank（总分与全场名次）、na（读不到的维度）、s8（数据来源 / 对线期 / 段位）、curve（全队评分曲线）。"""
     ps = flat(game)
-    axes = list(P.SIX)
+    axes = axes_of(game)
     vals = [[(p.get("six") or {}).get(k, 0) for k in axes] for p in ps]
     shells = [SimpleNamespace(six=dict(p.get("six") or {})) for p in ps]
     top = {k: max((float(s.six.get(k, 0) or 0) for s in shells), default=0.0) for k in axes}
-    norm = [[round(x, 3) for x in P.six_norm(s, top)] for s in shells]
+    norm = [[0.0 if top[k] <= 0 else round(max(0.06, min(1.0, float(s.six.get(k, 0) or 0) / top[k])), 3) for k in axes]
+            for s in shells]
     ranks = [[int((p.get("ranks") or {}).get(k, 0) or 0) for k in axes] for p in ps]
     first = {}
     for j, k in enumerate(axes):
         best = [i for i, r in enumerate(ranks) if r[j] == 1]
-        first[k] = best[0] if len(best) == 1 else best
+        if best:
+            first[k] = best[0] if len(best) == 1 else best
     n_mine = len((game.get("teams") or [{}])[0].get("players") or [])
     mode = game.get("mode", "")
+    sv = int(game.get("sv") or 0)
+    s8 = game.get("s8") or {}
     return {"axes": axes, "labels": {lg: [P.six_label(k, mode, lg) for k in axes] for lg in ("zh", "en")},
             "values": vals, "norm": norm, "ranks": ranks, "first": first,
             "mvp": _record_mvp(game, 0),
@@ -207,11 +218,22 @@ def six_block(game: dict) -> dict:
             "est": [i for i, p in enumerate(ps) if p.get("dead_est")],
             # WS3：六维是复合评分（0–100）时为 True；subs = 每人每轴的子指标拆解 [[id, 显示文字, 0–100 分]]
             "rated": bool(game.get("sv")),
-            "subs": [{k: [[r[0], sixdim.fmt(r[0], r[1]), int(r[2])] for r in rows if len(r) >= 3]
+            "subs": [{k: [[r[0], _fmt(sv, r[0], r[1]), int(r[2])] for r in rows if len(r) >= 3]
                       for k, rows in (p.get("sub") or {}).items()} for p in ps],
-            "sub_names": {lg: {m: sixdim.label(m, lg) for m in sixdim.BY_ID} for lg in ("zh", "en")},
+            "sub_names": {lg: {**{m: sixdim.label(m, lg) for m in sixdim.BY_ID}, **{m: score8.label(m, lg) for m in score8.BY_ID}}
+                          for lg in ("zh", "en")},
+            # R210（sv 3）：总分 / 总分名次 / 分路、读不到的维度、数据来源、全队评分曲线
+            "sv": sv, "total": [p.get("tot") for p in ps], "trank": [int(p.get("trk") or 0) for p in ps],
+            "role": [p.get("role") or "" for p in ps], "na": list(s8.get("na") or []),
+            "s8": {"src": dict(s8.get("src") or {}), "lane_end": s8.get("lane_end"), "fights": int(s8.get("fights") or 0),
+                   "rank": s8.get("rank")},
+            "curve": game.get("curve"), "gank": [p.get("gl") or {} for p in ps],
             # WS3：播报称号（每人一个，全场不重复）：{id, icon, zh, en, dzh, den}；旧记录没有 → None
             "bt": [_bt(p.get("bt")) for p in ps]}
+
+
+def _fmt(sv: int, mid: str, v) -> str:
+    return score8.fmt(mid, v) if sv >= score8.SV else sixdim.fmt(mid, v)
 
 
 def _bt(tid) -> dict | None:
@@ -508,6 +530,40 @@ class Debriefs:
                               "my_delta": pid_net(g, rec["me_pid"])[0],
                               "ready": "waiting" not in states, "unread": r == self.data.get("new")})
             return {"day": self.data["day"], "items": items}
+
+    CHARTS = ("rank", "rank_all", "curve")
+
+    def chart(self, rnd, kind: str, lang: str = "zh") -> dict:
+        """R210 接口 debrief_chart：{"png": "data:image/png;base64,…" | None}。与 Discord 同一个渲染器（charts.py），
+        数据来自存下的 game 记录（sv 3）；旧记录 / 没有时间线（曲线）→ None。按 (局, 图, 语言) 缓存在内存里。"""
+        import base64
+        from . import charts
+        if kind not in self.CHARTS:
+            raise DebriefError("unknown")
+        with self.lock:
+            rec = self.data["games"].get(str(rnd or ""))
+            if rec is None:
+                raise DebriefError("unknown")
+            game = rec["game"]
+            slots = {m["idx"]: m["slot"] for m in rec.get("mates") or []}
+        cache = self.__dict__.setdefault("_charts", {})
+        key = (str(rnd), kind, lang)
+        if key not in cache:
+            png = None
+            try:
+                if int(game.get("sv") or 0) >= score8.SV:
+                    n = len(flat(game))
+                    if kind == "curve":
+                        png = charts.render_curve(game.get("curve"), lang, (game.get("s8") or {}).get("lane_end"))
+                    else:
+                        scope = "all" if kind == "rank_all" else "mine"
+                        png = charts.render_rank(charts.rank_rows_from_game(game, scope, slots), lang, n, scope)
+            except Exception:
+                log.warning("组队战报图 %s 生成失败", kind, exc_info=True)
+            cache[key] = ("data:image/png;base64," + base64.b64encode(png).decode()) if png else None
+            while len(cache) > 12:
+                cache.pop(next(iter(cache)))
+        return {"png": cache[key]}
 
     def view(self, rnd=None) -> dict:
         """A.4 #25。round=None → 最新一局。打开即已读（debrief_new 清空）。"""

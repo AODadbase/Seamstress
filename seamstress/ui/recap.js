@@ -7,7 +7,11 @@
 {
 const W = typeof window !== 'undefined' ? window : globalThis;
 const NS = 'http://www.w3.org/2000/svg';
-const SIX = ['kda', 'dmg', 'tank', 'farm', 'cc', 'vision'];       // = postgame.SIX；6 轴从 12 点钟顺时针
+const SIX = ['kda', 'dmg', 'tank', 'farm', 'cc', 'vision'];       // = postgame.LEGACY_SIX：2.0.3 及更早记录的六轴
+const AXES8 = ['kda', 'dmg', 'tank', 'farm', 'support', 'cc', 'map', 'survive'];   // = postgame.SIX（R210 八维），从 12 点钟顺时针
+// 记录的轴：R210 起 game.axes（八维）；没有 axes 的旧记录是六维
+const AXES_LEGACY = SIX;
+const axesOf = g => (g && Array.isArray(g.axes) && g.axes.length ? g.axes : SIX);
 
 // ---------------------------------------------------------------- 雷达样式（gate U1 条件 3：与 radar.RADAR_STYLE 同一份数值）
 // test_radar.py::test_recap_radar_parity 解析下面 /*parity*/ … /*end*/ 之间的 JSON，与 Python 表逐项比对。
@@ -79,9 +83,9 @@ const names = {
 };
 
 // ---------------------------------------------------------------- 六维：归一化（= postgame.six_norm）与原值文字（= radar._value_text）
-function sixTop(list) { const top = {}; for (const k of SIX) top[k] = Math.max(0, ...list.map(p => +((p.six || {})[k]) || 0)); return top; }
-function norm(p, top, minR = RADAR_STYLE.min_r) {
-  return SIX.map(k => { const tp = +top[k] || 0; return tp <= 0 ? 0 : Math.max(minR, Math.min(1, (+((p.six || {})[k]) || 0) / tp)); });
+function sixTop(list, axes = SIX) { const top = {}; for (const k of axes) top[k] = Math.max(0, ...list.map(p => +((p.six || {})[k]) || 0)); return top; }
+function norm(p, top, minR = RADAR_STYLE.min_r, axes = SIX) {
+  return axes.map(k => { const tp = +top[k] || 0; return tp <= 0 ? 0 : Math.max(minR, Math.min(1, (+((p.six || {})[k]) || 0) / tp)); });
 }
 // tooltip / 读屏用的原值（E.9b §3 #4："输出 · Sona酱 · 41,200 · 全场第 2 / 10"）
 // WS3：rated = 记录是 2.0.3 的复合评分（game.sv）→ 直接写 0–100 分
@@ -110,6 +114,8 @@ const AXIS_GLYPH = {                                       // 记分板六维表
   cc: 'M3 9C1.4 5.6 4.6 1.4 8 3.2c2.6 1.4 1.2 6-2 5-1.8-.6-1.4-3 .4-3',                         // 线圈
   vision: 'M6 1v1.4M4 2.4h4l1 2v3.4l-1 2H4l-1-2V4.4ZM5 6h2',                                    // 提灯
   survive: 'M3 1.4h6M3 10.6h6M3.6 1.4c0 3 4.8 3 4.8 4.6S3.6 7.6 3.6 10.6M8.4 1.4c0 3-4.8 3-4.8 4.6s4.8 1.6 4.8 4.6',   // 沙漏
+  support: 'M4.4 3.6a2 2 0 1 1 0 4M7.6 4.4a2 2 0 1 0 0 4M1.6 6h2.8M7.6 6.4h2.8',                // 两个相扣的线环（R210 支援）
+  map: 'M1.6 2.8 4.4 1.8 7.6 3 10.4 2v7.2L7.6 10.2 4.4 9 1.6 10ZM4.4 1.8V9M7.6 3v7.2',          // 折叠地图（R210 地图控制）
 };
 const EV_GLYPH = {                                         // 走势图事件道（[d, 实心?]）
   drake: ['M6 1.6c2.4 3 3.4 4.9 3.4 6.4a3.4 3.4 0 0 1-6.8 0c0-1.5 1-3.4 3.4-6.4Z', 1],
@@ -213,10 +219,10 @@ function posIcon(pos) {
 
 // ---------------------------------------------------------------- sixCells(el, ranks, {size, n, nv})
 function sixCells(el, ranks, o = {}) {
-  const size = o.size || 18, n = o.n || 10;
-  const box = h('span', 'rc-six'); box.style.setProperty('--cell', size + 'px');
+  const size = o.size || 18, n = o.n || 10, axes = o.axes || SIX;
+  const box = h('span', 'rc-six'); box.style.setProperty('--cell', size + 'px'); box.style.setProperty('--ax-n', axes.length);
   box.setAttribute('role', 'list');
-  for (const k of SIX) {
+  for (const k of axes) {
     const r = +((ranks || {})[k]) || 0;
     const tier = !r ? 'na' : r === 1 ? 'r1' : r <= 3 ? 'r2' : r <= Math.max(3, n - 3) ? 'r4' : 'r8';   // 1 金底；2–3 --silver 1px 描边无底色；中段布面；末 3 名 --off 40%
     const c = h('span', 'c ' + tier, r ? String(r) : '–');
@@ -230,28 +236,30 @@ function sixCells(el, ranks, o = {}) {
 }
 
 // ---------------------------------------------------------------- radar(svg, series, opts) → {setFocus, setCompare, draw, destroy}
-// series = [{key, label, thread, values[6], norm[6], ranks[6]}]（Amendment 7 / gate U1：`dash` 字段删除，数据线一律实线）
-// opts = {interactive, size, nv, n, est:Set(key), fmtDelta}
+// series = [{key, label, thread, values[n], norm[n], ranks[n]}]（Amendment 7 / gate U1：`dash` 字段删除，数据线一律实线）
+// opts = {interactive, size, nv, n, est:Set(key), fmtDelta, axes}；axes 默认六维旧记录，R210 记录传 game.axes（八边形）
 function radar(svg, series, opts = {}) {
   const S = RADAR_STYLE, size = opts.size || 184, H = Math.round(size * .92);
   const R = size * .25, cx = size / 2, cy = H / 2 + 2;
+  const SIX = opts.axes || AXES_LEGACY, NA = SIX.length, half = NA / 2;
   svg.setAttribute('viewBox', `0 0 ${size} ${H}`); svg.setAttribute('class', 'rc-radar'); svg.replaceChildren();
   svg.setAttribute('role', 'img');
-  const ang = j => -Math.PI / 2 + j * Math.PI / 3;
+  const ang = j => -Math.PI / 2 + j * 2 * Math.PI / NA;
+  const anc = j => (j === 0 || j === half ? 'middle' : j < half ? 'start' : 'end');
   const pt = (r, j) => [cx + r * Math.cos(ang(j)), cy + r * Math.sin(ang(j))];
   const ptsOf = nv => nv.map((v, j) => pt(R * v, j));
   const P = a => a.map(([x, y]) => x.toFixed(1) + ',' + y.toFixed(1)).join(' ');
   const gridCol = `color-mix(in srgb,var(${S.tok.muted}) ${S.grid_alpha * 100}%,transparent)`;
   const g = sv('g', {class: 'grid'}, svg);
   for (const ring of S.rings) sv('polygon', {points: P(SIX.map((_, j) => pt(R * ring, j))), fill: 'none', stroke: gridCol, 'stroke-width': S.grid_w, 'stroke-dasharray': S.grid_dash.join(' ')}, g);
-  for (let j = 0; j < 6; j++) { const [x, y] = pt(R, j); sv('line', {x1: cx, y1: cy, x2: x.toFixed(1), y2: y.toFixed(1), stroke: gridCol, 'stroke-width': S.spoke_w}, g); }
+  for (let j = 0; j < NA; j++) { const [x, y] = pt(R, j); sv('line', {x1: cx, y1: cy, x2: x.toFixed(1), y2: y.toFixed(1), stroke: gridCol, 'stroke-width': S.spoke_w}, g); }
   // 轴标签（粉笔字）：轴名；单人时下面一行写原值 · 名次（第 1 名 --gold）
   const one = series.length === 1 ? series[0] : null;
   const labs = sv('g', {class: 'labs'}, svg);
   SIX.forEach((k, j) => {
     const [lx, ly] = pt(R + 14, j);
-    const anchor = j === 0 || j === 3 ? 'middle' : j < 3 ? 'start' : 'end';
-    const dy = j === 0 ? (one ? -14 : -4) : j === 3 ? 10 : (one ? -4 : 3);
+    const anchor = anc(j);
+    const dy = j === 0 ? (one ? -14 : -4) : j === half ? 10 : (one ? -4 : 3);
     const tx = sv('text', {x: lx.toFixed(1), y: (ly + dy).toFixed(1), 'text-anchor': anchor, class: 'ax'}, labs);
     tx.textContent = axisName(k, opts.nv);
     if (one) {
@@ -298,7 +306,7 @@ function radar(svg, series, opts = {}) {
           stroke: `var(${S.tok.text})`, 'stroke-width': 1, 'stroke-dasharray': '2 2', class: 'diff'}, cmp);
         const d = (+(a.s.values || [])[j] || 0) - (+(b.s.values || [])[j] || 0);
         const [lx, ly] = pt(R + 6, j);
-        const tx = sv('text', {x: lx.toFixed(1), y: (ly + (j === 0 ? -26 : j === 3 ? 34 : 18)).toFixed(1), 'text-anchor': j === 0 || j === 3 ? 'middle' : j < 3 ? 'start' : 'end', class: 'dv'}, cmp);
+        const tx = sv('text', {x: lx.toFixed(1), y: (ly + (j === 0 ? -26 : j === half ? 34 : 18)).toFixed(1), 'text-anchor': anc(j), class: 'dv'}, cmp);
         tx.textContent = opts.fmtDelta ? opts.fmtDelta(k, d) : (d > 0 ? '+' : d < 0 ? '−' : '') + (k === 'kda' ? Math.abs(d).toFixed(1) : fmt.num(Math.abs(d)));
       });
     },
@@ -568,8 +576,9 @@ function expandPanel(p, game, ctx) {
   const est = !!p.dead_est;
   // 左：单人雷达（series 1 条，不交互；我 = --thread-me，其他人 --thread-2）
   const rs = sv('svg', {});
-  radar(rs, [{key: p.pid || p.key || p.name, label: p.name, thread: p.me ? 0 : 1, values: SIX.map(k => (p.six || {})[k] || 0),
-    norm: norm(p, ctx.top), ranks: SIX.map(k => (p.ranks || {})[k] || 0)}], {interactive: false, nv, n: ctx.n, rated: !!game.sv, est: new Set(est ? [p.pid || p.key || p.name] : [])});
+  const ax = axesOf(game);
+  radar(rs, [{key: p.pid || p.key || p.name, label: p.name, thread: p.me ? 0 : 1, values: ax.map(k => (p.six || {})[k] || 0),
+    norm: norm(p, ctx.top, RADAR_STYLE.min_r, ax), ranks: ax.map(k => (p.ranks || {})[k] || 0)}], {interactive: false, nv, n: ctx.n, rated: !!game.sv, axes: ax, est: new Set(est ? [p.pid || p.key || p.name] : [])});
   const rw = h('div', 'rr'); rw.append(rs); box.append(rw);
   // 右：3 列数据网格
   const grid = h('div', 'grid');
@@ -628,11 +637,13 @@ function scoreboard(el, game, o = {}) {
   // 和 six.mvp_enemy（银，记录给了才有），全场最多两顶
   const mvpEnemy = arena && game.six && +game.six.mvp_enemy >= 0 ? all[+game.six.mvp_enemy] : null;
   const crownOf = (p, tm) => !p.mvp && p !== mvpEnemy ? null : arena ? (tm.mine && p.mvp ? 'mvp' : p === mvpEnemy ? 'lose' : null) : tm.win ? 'mvp' : 'lose';
-  const ctx = {top: sixTop(all), n: all.length || 10};
+  const ax = axesOf(game);
+  const ctx = {top: sixTop(all, ax), n: all.length || 10, axes: ax};
   const hasCol = {kp: all.some(p => p.kp != null), vis: all.some(p => (nv ? p.dead : p.vision) != null)};   // 旧记录：整列都没有数据就不显示
   const cols = (o.cols || COLS).filter(c => COLS.includes(c) && hasCol[c] !== false);
   const box = h('div', 'rc-sb' + (nv ? ' nv' : ''));
   box.setAttribute('role', 'table'); box.setAttribute('aria-label', tr('rc_sb_title'));
+  box.style.setProperty('--w-six', (ax.length * 18 + (ax.length - 1) * 2) + 'px');     // R210：八维名次格更宽
   box.style.setProperty('--cols', cols.map(c => `var(--w-${c})`).join(' '));
   box.style.setProperty('--cols-n', cols.filter(c => c !== 'taken' && c !== 'vis').map(c => `var(--w-${c})`).join(' '));
   const topDmg = Math.max(1, ...all.map(p => +p.dmg || 0));
@@ -643,8 +654,9 @@ function scoreboard(el, game, o = {}) {
       // Tester M3：字形上方一行 11px"六维名次 / RANKS"，整块 tooltip = 图例（六个轴名 + "1 = 全场第一"）
       const six = h('span', 'six-h'), gl = h('span', 'rc-gls');
       six.append(h('span', 'cap', tr('rc_six_cap')), gl);
-      SIX.forEach(k => { const key = k === 'vision' && nv ? 'survive' : k; const g = glyph(AXIS_GLYPH[key]); const w = h('span', 'gh'); w.title = axisName(k, nv); w.setAttribute('aria-label', w.title); w.append(g); gl.append(w); });
-      six.title = tr('rc_six_legend', {axes: SIX.map(k => axisName(k, nv)).join(' · '), n: ctx.n});
+      gl.style.setProperty('--ax-n', ax.length);
+      ax.forEach(k => { const key = k === 'vision' && nv ? 'survive' : k; const g = glyph(AXIS_GLYPH[key]); const w = h('span', 'gh'); w.title = axisName(k, nv); w.setAttribute('aria-label', w.title); w.append(g); gl.append(w); });
+      six.title = tr('rc_six_legend', {axes: ax.map(k => axisName(k, nv)).join(' · '), n: ctx.n});
       hc.append(six);
     } else if (c !== 'pos' && c !== 'champ') hc.textContent = tr(c === 'vis' && nv ? 'rc_c_alive' : COL_KEY[c]);
     else hc.setAttribute('aria-label', tr(COL_KEY[c]));
@@ -712,7 +724,7 @@ function scoreboard(el, game, o = {}) {
             if (ok && p.dead_est) x.title = tr('rc_est_tip');
             r.append(x);
           } else r.append(cell('c-vis num', p.vision != null ? fmt.num(p.vision) : '—'));
-        } else if (c === 'six') { const x = cell('c-six'); if (p.ranks) sixCells(x, p.ranks, {n: ctx.n, nv}); r.append(x); }
+        } else if (c === 'six') { const x = cell('c-six'); if (p.ranks) sixCells(x, p.ranks, {n: ctx.n, nv, axes: ctx.axes}); r.append(x); }
       }
       const x = h('div', 'rc-xw'); x.id = xid; x.hidden = true; x.setAttribute('role', 'row');
       const toggle = () => {
@@ -1001,7 +1013,7 @@ function ensureCss() {
 .rc-sb .rc-h .c-dmg{display:block;text-align:left}
 .rc-sb .six-h{display:inline-flex;flex-direction:column;align-items:center;gap:2px;color:var(--muted);cursor:help}
 .rc-sb .six-h .cap{font-size:11px;line-height:13px;color:var(--text-2)}
-.rc-sb .six-h .rc-gls{display:inline-grid;grid-template-columns:repeat(6,18px);gap:2px;justify-items:center}
+.rc-sb .six-h .rc-gls{display:inline-grid;grid-template-columns:repeat(var(--ax-n,6),18px);gap:2px;justify-items:center}
 .rc-sb .rc-th{height:32px;display:flex;align-items:center;padding:0 8px;gap:8px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--line);margin-top:8px}
 .rc-sb .rc-th .cl{display:flex;align-items:center;gap:8px;padding-left:8px;border-left:3px solid var(--team-them)}
 .rc-sb .rc-tg.us .rc-th .cl{border-left-color:var(--team-us)}
@@ -1055,7 +1067,7 @@ function ensureCss() {
 .rc-sb .db .rc-stitch{position:absolute;left:0;top:0;width:100%;height:6px;overflow:visible}
 .rc-sb .db.me i{background:var(--gwen)}
 .rc-sb .db .rc-stitch line{stroke:var(--mist);stroke-width:1;stroke-dasharray:3 2.4;stroke-opacity:.9}
-.rc-six{display:inline-grid;grid-template-columns:repeat(6,var(--cell));gap:2px}
+.rc-six{display:inline-grid;grid-template-columns:repeat(var(--ax-n,6),var(--cell));gap:2px}
 .rc-six .c{width:var(--cell);height:var(--cell);display:grid;place-items:center;font-size:10px;font-weight:600;color:var(--text-2);background:var(--surface-2)}
 .rc-six .c.r1{background:var(--gold);color:var(--bg-deep)}
 .rc-six .c.r2{background:none;box-shadow:inset 0 0 0 1px var(--silver);color:var(--text)}
@@ -1164,7 +1176,7 @@ html[data-motion=off] .rc-radar .sr,html[data-motion=off] button.rc-rib .f{trans
 // 公开 API（D.7；Amendment 7 / gate U2 第 6 条：names / onTitle 两个钩子登记为公开 API；
 // miniTrend / needleHead / ribbon / lace 供组队战报（E.9b，U7）复用同一个针头、缎带和蕾丝）
 const RECAP = {fmt, resultBar, teamCompare, trend, miniTrend, sixCells, posIcon, radar, scoreboard,
-  needleHead, ribbon, duelGlyph, bow, lace: laceEdge, hiddenBadge, ensureCss, RADAR_STYLE, SIX, norm, sixTop, sixValue, names, onTitle: null, renderRecap,
+  needleHead, ribbon, duelGlyph, bow, lace: laceEdge, hiddenBadge, ensureCss, RADAR_STYLE, SIX, AXES8, axesOf, norm, sixTop, sixValue, names, onTitle: null, renderRecap,
   // U7（E.9b §2）：组队战报复用的构件——折页、王冠、轴字形、事件字形、原值文字、轴名、带币的金额、头像；不在 debrief.js 里另写一份
   fold, fadeIn, crown, axisGlyph: (k, nv) => glyph(AXIS_GLYPH[k === 'vision' && nv ? 'survive' : k]), evGlyph: k => (EV_GLYPH[k] ? glyph(EV_GLYPH[k][0], EV_GLYPH[k][1]) : null),
   rawValue, axisName, coinAmt, avatar, isArena, players, MKT};
