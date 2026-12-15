@@ -1,13 +1,17 @@
-"""Discord 机器人战报（2.0.3 WS3）。
+"""Discord 机器人战报（2.0.3 WS3；R210 rework 重排）。
 
-主消息用 Discord 的 Components V2（`IS_COMPONENTS_V2`）：一个容器里依次是总览、评分排名图 + 全队评分曲线（R210，
-图片存在中转、地址 `{IMG}/rank.png`）、各维度最高、每位我方玩家一段（名字 / 英雄 / 播报称号 / 总分 / 八维评分），
-每段下面紧跟一行两个按钮："八维图"（只给点击者看这名玩家自己的高清雷达图）和"详情"（小维度拆解，里面再有
-"展开全部 / 收起"）。最后一行是"全场排名"（10 人）和"成就"（组队称号 + 本局成就，R210 起收在最后的按钮里）。
+主消息（Components V2，`IS_COMPONENTS_V2`）默认只有核心，一屏看完：
+  标题（胜负 · 队列 · 时长）→ 评分排名图（名次 / 名字 / 本局称号 / 总分）→ 一人一行"名次 · Riot ID · 一句话评价"
+  → 领先曲线图 → 下拉框"查看某位玩家的详情" → 一行按钮 [全场 N 人] [八维对比] [押注 · 单挑] [成就 · n] → 页脚。
+其余内容全部在按钮 / 下拉框后面（只给点击者看的 ephemeral 消息）：玩家详情（八维 + 小维度，"展开全部 / 收起"、"八维图"）、
+全场排名、八维对比表（matrix.png）、押注与单挑、成就与组队 / 隐藏称号。没有排名图时（关了图 / 画不出来）文字行补上称号和总分。
 
-软件不直接连 Discord：把 `bundle()` 打好的包（主消息 + 每人的详情文字 + 每人的雷达图 PNG）交给 George 自己部署的
-中转（relay/src/index.js 的 /discord/post），由中转用机器人 token 发消息、存数据（TTL）、处理按钮交互（校验 Ed25519 签名）。
-发不出去时 PostGame 退回 Webhook（postgame.discord_payload）。
+软件不直接连 Discord：把 `bundle()` 打好的包交给 George 自己部署的中转（relay/src/index.js 的 /discord/post），
+由中转用机器人 token 发消息、存数据（TTL）、处理交互（校验 Ed25519 签名）。中转有三代：
+  discord_v 3（R210 rework）= 全部；2（R210 初版）= 没有下拉框 / 八维对比 / 押注按钮 → 换成一行"玩家名"按钮；
+  1（2.0.3）= 再没有图片和"全场 / 成就"按钮 → 只有核心文字 + 玩家按钮。
+三种主消息在 `bundle()` 里各自按 Discord 上限排好（`alt`），`post()` 按 /ping 的 discord_v 选一条；
+**每一条发出去之前都过 `enforce()`**（≤ 40 组件、≤ 4000 字）。发不出去时 PostGame 退回 Webhook（postgame.discord_payload）。
 """
 from __future__ import annotations
 
@@ -40,7 +44,12 @@ BTEXT = {
            "more": "点击「展开全部」查看各个小维度。", "board": "全场排名", "ach": "成就", "board_title": "全场评分排名",
            "ach_title": "本局成就与组队称号", "no_ach": "本局没有新成就。", "total": "总分", "gank": "支援到",
            "src_tl": "数据：对局详情 + 时间线", "src_match": "数据：对局详情（没有时间线，分段 / 团战 / 支援小维度未计入）",
-           "src_eog": "数据：结算界面（没有对局详情，部分小维度未计入）"},
+           "src_eog": "数据：结算界面（没有对局详情，部分小维度未计入）",
+           "pick": "查看某位玩家的详情…", "board_n": "全场 {n} 人", "matrix": "八维对比", "extra": "押注 · 单挑", "ach_n": "成就 · {n}",
+           "matrix_title": "八维对比（我方）", "extra_title": "押注与单挑", "hidden": "隐藏称号", "unrated": "本局未评分。",
+           "profile": {"aram": "大乱斗口径：全场 10 人互相比较，不计对线 / 视野 / 野区 / 目标。",
+                       "arena": "斗魂口径：小队名次 + 输出占比 + 存活 + 治疗护盾，全场互相比较。",
+                       "generic": "本模式没有分路基线：全场互相比较。"}},
     "en": {"radar": "Eight stats", "detail": "Details", "expand": "Show all", "collapse": "Show less", "radar_title": "Eight stats",
            "expired": "This report has expired.", "no_image": "No radar image for this game.", "title": "Title", "why": "Earned for",
            "six": "Ratings", "score": "rating", "rank": "rank", "mvp": "MVP", "best": "Best per stat", "sub": "Breakdown",
@@ -49,7 +58,12 @@ BTEXT = {
            "board_title": "Lobby rating ranking", "ach_title": "Achievements & party titles", "no_ach": "No new achievements this game.",
            "total": "Total", "gank": "Helped",
            "src_tl": "Data: match details + timeline", "src_match": "Data: match details (no timeline: phase / teamfight / gank metrics skipped)",
-           "src_eog": "Data: end-of-game screen (no match details: some metrics skipped)"},
+           "src_eog": "Data: end-of-game screen (no match details: some metrics skipped)",
+           "pick": "Player details…", "board_n": "All {n} players", "matrix": "Compare ratings", "extra": "Bets · duels", "ach_n": "Achievements · {n}",
+           "matrix_title": "Ratings compared (your team)", "extra_title": "Bets & duels", "hidden": "Hidden title", "unrated": "This game was not rated.",
+           "profile": {"aram": "ARAM profile: all 10 players compared with each other; no lane / vision / jungle / objective metrics.",
+                       "arena": "Arena profile: placement + damage share + survival + heal/shield, compared across the lobby.",
+                       "generic": "No role baselines for this mode: players are compared with each other."}},
 }
 
 
@@ -85,85 +99,118 @@ def _btn(label: str, cid: str) -> dict:
     return {"type": 2, "style": 2, "label": label, "custom_id": cid}
 
 
-def _player_block(p, rep: P.Report, lang: str, tx: dict, top: float, tot: float) -> str:
-    tail = f"{tx['me'] if p.me else ''}{' 👑' if p.mvp else ''}"
-    lines = [f"### {p.name}{tail}",
-             f"{p.champion}　·　{P.btitle_text(p, lang, bold=True)}　·　{BTEXT[lang]['total']} **{p.total:.0f}** "
-             f"{P._medal(p.trank) if p.trank else ''}",
-             f"`{p.kills}/{p.deaths}/{p.assists}`　⚔️ `{P._k(p.damage)}` {P._bar(p.damage, top, 6)} `{round(p.damage / tot * 100)}%`"
-             f"　🛡️ `{P._k(p.taken)}`　💚 `{P._k(p.heal)}`"]
-    if p.ranks:
-        lines.append(f"-# {tx['six']}　{P._six_line(p, rep.mode, lang)}")
-    from . import titles as T
-    li = 2 if lang == "zh" else 3
-    for hid in p.hidden:
-        ht = T.HIDDEN_BY_ID.get(hid)
-        if ht:
-            lines.append(f"> {ht[1]} **{ht[li]}**　{P.RARITY_TAG[lang][T.rarity(hid)]}"
-                         + (f"　{tx['new']}" if hid in p.new_hidden else ""))
-    return "\n".join(lines)
+def _btn_rows(mine: list) -> list:
+    """旧中转（没有下拉框）：一行最多 5 个"玩家名"按钮（= 详情）。"""
+    rows = []
+    for i in range(0, min(len(mine), 10), 5):
+        rows.append({"type": 1, "components": [_btn(str(p.name)[:20] or "?", f"ss|{{K}}|{i + j}|d") for j, p in enumerate(mine[i:i + 5])]})
+    return rows
+
+
+def _select(mine: list, rep: P.Report, lang: str) -> dict:
+    opts = []
+    for i, p in enumerate(mine[:25]):
+        bits = [p.champion, P.btitle_text(p, lang).split(" ", 1)[-1], "" if p.afk or not P.rated(rep) else f"{p.total:.0f}"]
+        opts.append({"label": (str(p.name) or "?")[:100], "value": str(i), "description": " · ".join(b for b in bits if b)[:100]})
+    return {"type": 1, "components": [{"type": 3, "custom_id": "ss|{K}|0|s", "placeholder": BTEXT[lang]["pick"], "options": opts}]}
+
+
+def ach_count(rep: P.Report) -> int:
+    return len(rep.party_titles or ()) + sum(len(p.unlocked) + len(p.hidden) for p in rep.mine)
 
 
 def message(rep: P.Report, lang: str = "zh", show_enemy: bool = True, hof_found: int | None = None,
-            coins: bool = True, fame: bool = True, images: tuple = ()) -> dict:
-    """Components V2 主消息。按钮 custom_id = `ss|{K}|<玩家序号>|r|d`（八维图 / 详情）、`ss|{K}|0|t|a`（全场排名 / 成就），
-    `{K}` 由中转换成本局随机钥匙；images = 中转里存了的整局图（"rank" / "curve"），地址 `{IMG}/<名>.png` 由中转换成真实地址。
-    文字取自 webhook 版（postgame.discord_payload）同一套字段，保证两种方式内容一致。"""
+            coins: bool = True, fame: bool = True, images: tuple = (), level: int = 3, extra: bool = False) -> dict:
+    """Components V2 主消息（只有核心，见模块说明）。level = 中转代数（3 / 2 / 1）。custom_id：`ss|{K}|0|s` 下拉框
+    （值 = 玩家序号）、`ss|{K}|<序号>|d` 详情、`ss|{K}|0|t|m|x|a` 全场 / 八维对比 / 押注 · 单挑 / 成就；`{K}` 由中转换成
+    本局随机钥匙，图片地址 `{IMG}/<名>.png` 由中转换成真实地址。show_enemy / coins / fame 决定按钮后面的内容，不影响主消息。"""
     lang = P._lang(lang)
     tx, bt = P.DTEXT[lang], BTEXT[lang]
-    hook = P.discord_payload(rep, lang, show_enemy, hof_found, coins=coins, fame=fame)
-    es = hook["embeds"]
-    head = es[0]
+    images = tuple(images) if level >= 2 else ()
+    remake = bool((rep.score8 or {}).get("remake"))
+    ok = P.rated(rep) and not remake
     mine = members(rep)
-    top = max((p.damage for p in mine), default=0)
-    tot = sum(p.damage for p in mine) or 1
-    blocks: list = []            # [(组件, 可删级别)]：级别越大越先删（超出字数时）
-    title = f"-# {head['author']['name']}\n## {head['title']}\n{head.get('description', '')}"
-    blocks.append((_text(title), 0))
-    if images:
-        blocks.append(({"type": 12, "items": [{"media": {"url": f"{{IMG}}/{n}.png"}} for n in images]}, 0))
-    best = [f"**{f['name']}**　" + f["value"].replace("\n", " · ") for f in head.get("fields") or []]
-    if best:
-        blocks.append((_text("\n".join(best)), 3))
-    blocks.append((_sep(), 0))
-    for i, p in enumerate(mine):
-        blocks.append((_text(_player_block(p, rep, lang, tx, top, tot)), 0))
-        blocks.append(({"type": 1, "components": [_btn(bt["radar"], f"ss|{{K}}|{i}|r"),
-                                                  _btn(bt["detail"], f"ss|{{K}}|{i}|d")]}, 0))
-    # 全场排名与高光（成就）不进主消息：在最后一行按钮里（R210：成就收到最后）
-    rest = [e for e in es[2:] if e.get("title") not in (tx["hl"], tx["board"])]
-    if rest:
-        blocks.append((_sep(), 0))
-    for e in rest:
-        body = (f"**{e['title']}**\n" if e.get("title") else "") + e.get("description", "")
-        lvl = 4 if e.get("title") == tx["enemy"] else 1
-        if body.strip():
-            blocks.append((_text(body), lvl))
-    blocks.append((_sep(), 0))
-    blocks.append(({"type": 1, "components": [_btn(bt["board"], "ss|{K}|0|t"), _btn(bt["ach"], "ss|{K}|0|a")]}, 0))
-    foot = (es[-1].get("footer") or {}).get("text", "")
-    if foot:
-        blocks.append((_text("-# " + foot), 5))
-    _fit(blocks)
-    color = head.get("color", 0x3BA55D)
-    return {"flags": F_V2, "components": [{"type": 17, "accent_color": color, "components": [b for b, _l in blocks]}],
-            "allowed_mentions": {"parse": []}}
+    # 有排名图时图里已经有"胜利 · 队列 · 时长"的大标题 → 文字只留一行小字（通知预览 / 读屏用），不重复
+    if "rank" in images and not remake:
+        comps: list = [_text(f"-# {tx['brand']}　{P.result_title(rep, lang)}")]
+    else:
+        comps = [_text(f"-# {tx['brand']}\n## {P.result_title(rep, lang)}")]
+    gal = lambda n: {"type": 12, "items": [{"media": {"url": f"{{IMG}}/{n}.png"}}]}    # noqa: E731
+    if remake:
+        comps.append(_text(tx["remake_line"]))
+    else:
+        if "rank" in images:
+            comps.append(gal("rank"))
+        lines = P.core_lines(rep, lang, full="rank" not in images)
+        if rep.sample:
+            lines.append("-# " + tx["sample"])
+        comps.append(_text("\n".join(lines)))
+        if "curve" in images:
+            comps.append(gal("curve"))
+        if mine and ok:
+            comps.append(_sep())
+            if level >= 3:
+                comps.append(_select(mine, rep, lang))
+            else:
+                comps.extend(_btn_rows(mine))
+        if level >= 2 and ok:
+            row = [_btn(bt["board_n"].format(n=len(rep.players)), "ss|{K}|0|t")]
+            if level >= 3 and "matrix" in images:
+                row.append(_btn(bt["matrix"], "ss|{K}|0|m"))
+            if level >= 3 and extra:
+                row.append(_btn(bt["extra"], "ss|{K}|0|x"))
+            n = ach_count(rep)
+            if n:
+                row.append(_btn(bt["ach_n"].format(n=n), "ss|{K}|0|a"))
+            comps.append({"type": 1, "components": row})
+    foot = tx["hof"].format(n=hof_found) if hof_found is not None else P.TEXT[lang]["footer"]
+    if ok and (rep.comments or {}).get("by") == "ai":
+        foot += "　·　" + tx["ai_note"]
+    comps.append(_text("-# " + foot))
+    place = next((int(p.place or 0) for p in rep.players if p.me), 0) if rep.mode == "CHERRY" else 0
+    good = (place and place <= max(1, len({(p.sub or p.team) for p in rep.players}) // 2)) or (not place and rep.win)
+    color = 0x4F545C if remake else (0x3BA55D if good else 0xED4245)
+    return enforce({"flags": F_V2, "components": [{"type": 17, "accent_color": color, "components": comps}],
+                    "allowed_mentions": {"parse": []}})
 
 
-def _text_len(blocks) -> int:
-    return sum(len(b["content"]) for b, _l in blocks if b.get("type") == 10)
+def enforce(msg: dict) -> dict:
+    """发出去之前的硬性保证（每条机器人消息都过这里，包括给旧中转降级后的）：组件 ≤ MAX_COMPONENTS、文字 ≤ TEXT_BUDGET。
+    超了：先删页脚小字，再从后往前删整段（按钮 / 图不删到只剩标题为止），最后截断最长的一段文字。"""
+    box = (msg.get("components") or [{}])[0]
+    comps = box.get("components")
+    if not isinstance(comps, list):
+        return msg
+
+    def over() -> bool:
+        return count_components(msg) > MAX_COMPONENTS or text_total(msg) > TEXT_BUDGET
+
+    if over() and len(comps) > 1 and comps[-1].get("type") == 10 and comps[-1].get("content", "").startswith("-# "):
+        comps.pop()
+    while count_components(msg) > MAX_COMPONENTS and len(comps) > 1:
+        comps.pop()
+    while text_total(msg) > TEXT_BUDGET:
+        texts = [c for c in comps if c.get("type") == 10]
+        if not texts:
+            break
+        b = max(texts, key=lambda x: len(x["content"]))
+        cut = text_total(msg) - TEXT_BUDGET
+        if len(b["content"]) <= 21:
+            comps.remove(b)
+            continue
+        b["content"] = b["content"][: max(20, len(b["content"]) - cut - 1)] + "…"
+    return msg
 
 
-def _fit(blocks: list) -> None:
-    """超过 TEXT_BUDGET：先删页脚，再删对面阵容、高光、全场第一、币 / 单挑；最后截断最长的一段。"""
-    for lvl in (5, 4, 2, 3, 1):
-        if _text_len(blocks) <= TEXT_BUDGET:
-            return
-        blocks[:] = [(b, l) for b, l in blocks if l != lvl]
-    while _text_len(blocks) > TEXT_BUDGET:
-        b = max((b for b, _l in blocks if b.get("type") == 10), key=lambda x: len(x["content"]))
-        over = _text_len(blocks) - TEXT_BUDGET
-        b["content"] = b["content"][: max(20, len(b["content"]) - over - 1)] + "…"
+def line_count(msg: dict) -> int:
+    """主消息里文字的行数（验收用：5 人局 ≤ 20 行）。"""
+    def walk(o):
+        if isinstance(o, list):
+            return sum(walk(x) for x in o)
+        if isinstance(o, dict):
+            return (o.get("content", "").count("\n") + 1 if o.get("type") == 10 else 0) + walk(o.get("components") or [])
+        return 0
+    return walk(msg.get("components") or [])
 
 
 def count_components(obj) -> int:
@@ -191,7 +238,10 @@ def detail(p, rep: P.Report, lang: str) -> tuple[str, str]:
     from . import broadcast, charts, score8
     lang = P._lang(lang)
     bt = BTEXT[lang]
-    head = [f"### {p.name} · {p.champion}"]
+    head = [f"### {P.md_escape(p.name)} · {p.champion}"]
+    cm = P.comment_of(p, rep, lang)
+    if cm:
+        head.append(f"> {cm}")
     if p.btitle:
         head.append(f"{broadcast.icon(p.btitle)} **{broadcast.text(p.btitle, lang)}**")
         head.append(f"-# {bt['why']}：{broadcast.how(p.btitle, lang)}" if lang == "zh" else f"-# {bt['why']}: {broadcast.how(p.btitle, lang)}")
@@ -217,19 +267,54 @@ def detail(p, rep: P.Report, lang: str) -> tuple[str, str]:
             lanes = " · ".join(f"{z} {n}" for z, n in sorted(p.gank_lanes.items(), key=lambda kv: -kv[1]))
             full.append(f"-# 　{bt['gank']}：{lanes}" if lang == "zh" else f"-# 　{bt['gank']}: {lanes}")
     src = (rep.score8 or {}).get("src") or {}
-    full += ["", f"-# {bt['hint']}", "-# " + bt["src_tl" if src.get("timeline") else "src_match" if src.get("match") else "src_eog"]]
+    prof = (rep.score8 or {}).get("profile") or "sr"
+    if prof == "sr":
+        full += ["", f"-# {bt['hint']}", "-# " + bt["src_tl" if src.get("timeline") else "src_match" if src.get("match") else "src_eog"]]
+    else:
+        full += ["", "-# " + bt["profile"].get(prof, bt["profile"]["generic"])]
     if P.dead_estimated(p):
         full.append("-# " + ("存活时间按死亡次数估算（客户端未提供）。" if lang == "zh" else "Time alive is estimated from deaths (not reported by the client)."))
     return short[:3900], "\n".join(full)[:3900]
 
 
 def ach_text(rep: P.Report, lang: str) -> str:
-    """"成就"按钮：webhook 版的高光段（组队称号 + 本局成就）；没有 → 一句"没有新成就"。"""
+    """"成就"按钮：组队称号 + 本局成就（discord_full 的高光段）+ 每个人的隐藏称号；没有 → 一句"没有新成就"。"""
+    from . import titles as T
     lang = P._lang(lang)
     tx = P.DTEXT[lang]
-    hook = P.discord_payload(rep, lang, False, None, coins=False, fame=False)
+    hook = P.discord_full(rep, lang, False, None, coins=False, fame=False)
     hl = next((e for e in hook["embeds"] if e.get("title") == tx["hl"]), None)
-    return f"### {BTEXT[lang]['ach_title']}\n" + (hl["description"] if hl else BTEXT[lang]["no_ach"])
+    rows = [hl["description"]] if hl else []
+    li = 2 if lang == "zh" else 3
+    hid = []
+    for p in members(rep):
+        for h in p.hidden:
+            ht = T.HIDDEN_BY_ID.get(h)
+            if ht:
+                hid.append(f"{ht[1]} **{ht[li]}**　{P.RARITY_TAG[lang][T.rarity(h)]} — **{P.md_escape(p.name)}**"
+                           + (f"　{tx['new']}" if h in p.new_hidden else ""))
+    if hid:
+        rows.append(f"**{BTEXT[lang]['hidden']}**\n" + "\n".join(hid))
+    return f"### {BTEXT[lang]['ach_title']}\n" + ("\n\n".join(rows) if rows else BTEXT[lang]["no_ach"])
+
+
+def extra_text(rep: P.Report, lang: str, coins: bool = True, fame: bool = True) -> str:
+    """"押注 · 单挑"按钮：名人堂点名 + 单挑结果 + SS币押注结算（discord_full 的对应段落）；都没有 → ""。"""
+    lang = P._lang(lang)
+    tx = P.DTEXT[lang]
+    hook = P.discord_full(rep, lang, False, None, coins=coins, fame=fame)
+    es = hook["embeds"]
+    rows = []
+    first = (es[0].get("description") or "").split("\n")[0] if es else ""
+    if first.startswith(tx["fame"]):
+        rows.append(first)
+    for e in es[2:]:
+        if e.get("title") in (tx["hl"], tx["board"], tx["enemy"]):
+            continue
+        body = (f"**{e['title']}**\n" if e.get("title") else "") + e.get("description", "")
+        if body.strip():
+            rows.append(body)
+    return (f"### {BTEXT[lang]['extra_title']}\n" + "\n\n".join(rows)) if rows else ""
 
 
 def board_text(rep: P.Report, lang: str) -> str:
@@ -238,8 +323,8 @@ def board_text(rep: P.Report, lang: str) -> str:
 
 
 def members(rep: P.Report) -> list:
-    """按钮对应的玩家：我方全队（与 webhook 版的我方阵容同序，按伤害降序）。"""
-    return sorted(rep.mine, key=lambda p: -p.damage)
+    """按钮 / 下拉框对应的玩家 = `postgame.squad`（全软件唯一的显示顺序：总分名次；斗魂 = 我的小队）。"""
+    return P.squad(rep)
 
 
 def radar_png(rep: P.Report, p, lang: str) -> bytes | None:
@@ -252,11 +337,26 @@ def radar_png(rep: P.Report, p, lang: str) -> bytes | None:
 
 
 def game_pngs(rep: P.Report, lang: str) -> dict:
-    """整局图：{"rank": 我方评分排名图, "curve": 全队评分曲线}；画不出来的不放。"""
+    """整局图：{"rank": 评分排名图（斗魂 = 按小队）, "curve": 领先曲线, "matrix": 八维对比表}；画不出来的不放。"""
     from . import charts
+    if not P.rated(rep):
+        return {}
+    lang = P._lang(lang)
     out = {}
-    for name, make in (("rank", lambda: charts.render_rank(charts.rank_rows_from_report(rep), lang, len(rep.players))),
-                       ("curve", lambda: charts.render_curve(P.curve_of(rep), lang, (rep.score8 or {}).get("lane_end")))):
+
+    def rank():
+        head = charts.head_from_report(rep, lang)
+        if rep.mode == "CHERRY":
+            return charts.render_arena(charts.rank_rows_from_report(rep, "all", lang), lang, head)
+        return charts.render_rank(charts.rank_rows_from_report(rep, "mine", lang), lang, len(rep.players), "mine", head)
+
+    def matrix():
+        head = charts.head_from_report(rep, lang)
+        return charts.render_matrix(charts.rank_rows_from_report(rep, "squad", lang), head["axes"], lang)
+
+    for name, make in (("rank", rank),
+                       ("curve", lambda: charts.render_curve(P.curve_of(rep), lang, (rep.score8 or {}).get("lane_end"))),
+                       ("matrix", matrix)):
         try:
             data = make()
         except Exception as e:
@@ -269,24 +369,29 @@ def game_pngs(rep: P.Report, lang: str) -> dict:
 
 def bundle(rep: P.Report, g: dict, hof_found: int | None = None, with_images: bool = True) -> dict:
     lang = P._lang(g.get("language") or "zh")
-    imgs = game_pngs(rep, lang) if with_images and g.get("discord_radar", True) else {}
-    msg = message(rep, lang, g.get("discord_enemy", True), hof_found, coins=bool(g.get("discord_coins", True)),
-                  fame=bool(g.get("fame_announce", True)), images=tuple(imgs))
+    on = with_images and g.get("discord_radar", True)
+    imgs = game_pngs(rep, lang) if on else {}
+    coins, fame = bool(g.get("discord_coins", True)), bool(g.get("fame_announce", True))
+    extra = extra_text(rep, lang, coins, fame) if P.rated(rep) else ""
+    kw = dict(show_enemy=g.get("discord_enemy", True), hof_found=hof_found, coins=coins, fame=fame, images=tuple(imgs), extra=bool(extra))
+    msg = message(rep, lang, level=3, **kw)
     players = []
-    for p in members(rep):
+    for p in members(rep) if P.rated(rep) else []:
         short, full = detail(p, rep, lang)
-        png = radar_png(rep, p, lang) if with_images and g.get("discord_radar", True) else None
-        players.append({"name": p.name, "short": short, "full": full,
+        png = radar_png(rep, p, lang) if on else None
+        players.append({"name": p.name, "short": short, "full": full, "comment": P.comment_of(p, rep, lang),
                         "png": base64.b64encode(png).decode() if png else ""})
     bt = BTEXT[lang]
-    return {"v": 2, "channel_id": str(g.get("discord_channel_id") or "").strip(),
+    return {"v": 3, "channel_id": str(g.get("discord_channel_id") or "").strip(),
             "app_id": str(g.get("discord_app_id") or "").strip(), "public_key": str(g.get("discord_public_key") or "").strip().lower(),
             "ttl_days": TTL_DAYS, "message": msg, "players": players,
-            # R210：整局图（主消息的媒体画廊）、"全场排名" / "成就" 两个按钮的文字
+            # 整局图（主消息的媒体画廊 + "八维对比"按钮）、按钮后面的文字
             "images": {k: base64.b64encode(v).decode() for k, v in imgs.items()},
-            "board": board_text(rep, lang)[:3900], "ach": ach_text(rep, lang)[:3900],
-            "has_ach": bool(rep.party_titles or any(p.unlocked for p in rep.mine)),
-            "labels": {k: bt[k] for k in ("radar_title", "expand", "collapse", "expired", "no_image")}}
+            "board": board_text(rep, lang)[:3900], "ach": ach_text(rep, lang)[:3900], "extra": extra[:3900],
+            "has_ach": bool(ach_count(rep)),
+            "labels": {k: bt[k] for k in ("radar_title", "radar", "expand", "collapse", "expired", "no_image", "matrix_title")},
+            # 给旧中转准备好的主消息（已各自排进 Discord 上限）；post() 选用，不发给中转
+            "alt": {"2": message(rep, lang, level=2, **kw), "1": message(rep, lang, level=1, **kw)}}
 
 
 ERRORS = ("bad_token", "bad_channel", "public_key_mismatch", "app_id_mismatch", "discord_not_enabled", "discord",
@@ -294,7 +399,7 @@ ERRORS = ("bad_token", "bad_channel", "public_key_mismatch", "app_id_mismatch", 
 
 
 def relay_v(relay: str, session=None) -> int | None:
-    """中转 /ping 的 discord_v（R210 = 2；2.0.3 部署的中转没有这个字段 → 1）；连不上 → None。"""
+    """中转 /ping 的 discord_v（R210 rework = 3，R210 初版 = 2；2.0.3 部署的中转没有这个字段 → 1）；连不上 → None。"""
     try:
         j = (session or requests).get(relay + "/ping", timeout=5).json()
     except Exception:
@@ -304,35 +409,54 @@ def relay_v(relay: str, session=None) -> int | None:
     return int(j.get("discord_v") or 1)
 
 
-def downgrade(data: dict) -> dict:
-    """给 2.0.3 部署的旧中转：去掉主消息里的媒体画廊（`{IMG}` 它不会换）和"全场排名 / 成就"那一行按钮
-    （它不认 t / a），其余照旧；成就仍在 webhook 同款的高光段里（放回主消息末尾）。"""
-    out = dict(data)
-    msg = dict(data.get("message") or {})
-    box = dict((msg.get("components") or [{}])[0])
-    comps = []
-    for c in box.get("components") or []:
-        if c.get("type") == 12:
-            continue
-        if c.get("type") == 1 and any(str(b.get("custom_id", "")).endswith(("|t", "|a")) for b in c.get("components") or []):
-            continue
-        comps.append(c)
-    if data.get("has_ach") and "\n" in str(data.get("ach") or ""):
-        comps.insert(max(0, len(comps) - 1), _text(data["ach"].replace("### ", "**", 1).replace("\n", "**\n", 1)))
-    box["components"] = comps
-    msg["components"] = [box]
-    out["message"] = msg
-    for k in ("images", "board", "ach", "has_ach"):
+V_DROP = {1: ("images", "board", "ach", "has_ach", "extra"), 2: ("extra",)}
+V_OPS = {1: "rdfc", 2: "rdfcta"}                 # 各代中转认识的按钮
+
+
+def downgrade(data: dict, v: int = 1) -> dict:
+    """给旧中转（v = 1：2.0.3；v = 2：R210 初版）：换成 bundle() 里为那一代排好的主消息（`alt`）。没有 `alt` 的包
+    （别处拼的）→ 就地去掉那一代不认识的组件（媒体画廊、下拉框、不认识的按钮）。**两条路最后都过 enforce()**，
+    所以降级后的消息一定在 Discord 上限内（D1：以前把成就段塞回主消息、没有重新排版，会超过 4000 字被拒）。"""
+    v = 2 if v >= 2 else 1
+    out = {k: val for k, val in data.items() if k != "alt"}
+    alt = (data.get("alt") or {}).get(str(v))
+    if alt:
+        msg = alt
+    else:
+        msg = dict(data.get("message") or {})
+        box = dict((msg.get("components") or [{}])[0])
+        comps = []
+        for c in box.get("components") or []:
+            if c.get("type") == 12 and v < 2:
+                continue
+            if c.get("type") == 1:
+                inner = [b for b in c.get("components") or []
+                         if b.get("type") == 2 and str(b.get("custom_id", ""))[-1:] in V_OPS[v]]
+                if not inner:
+                    continue
+                c = dict(c, components=inner)
+            comps.append(c)
+        box["components"] = comps
+        msg["components"] = [box]
+    out["message"] = enforce(msg)
+    for k in V_DROP[v]:
         out.pop(k, None)
-    out["v"] = 1
+    if v == 2 and isinstance(out.get("images"), dict):
+        out["images"] = {k: b for k, b in out["images"].items() if k != "matrix"}
+    out["v"] = v
     return out
 
 
 def _for_relay(relay: str, data: dict, session=None) -> dict:
-    if data.get("v", 1) < 2:
-        return data
-    v = relay_v(relay, session)
-    return downgrade(data) if v is not None and v < 2 else data
+    """按中转代数选主消息；任何情况下发出去的包都不带 `alt`，主消息都过 enforce()。"""
+    have = int(data.get("v", 1) or 1)
+    v = relay_v(relay, session) if have >= 2 else None
+    if v is not None and 0 < v < have:
+        return downgrade(data, v)
+    out = {k: val for k, val in data.items() if k != "alt"}
+    if isinstance(out.get("message"), dict):
+        out["message"] = enforce(out["message"])
+    return out
 
 
 def post(g: dict, data: dict, timeout: float = 20, session=None) -> tuple[bool, str]:

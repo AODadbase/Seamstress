@@ -311,10 +311,13 @@ export class Room {
 // - GET /discord/img/<钥匙>/<i>.png：八维图图片（ephemeral 消息里的图片地址）；/<钥匙>/<名>.png：整局图
 //   （R210：评分排名图 rank、全队评分曲线 curve，主消息媒体画廊的地址，软件写成 `{IMG}/rank.png`，这里换成真实地址）。
 // - R210 按钮：`t` = 全场评分排名（10 人）、`a` = 本局成就（成就收在最后的按钮里）；文字随 /discord/post 一起存。
+// - R210 rework（discord_v 3）：主消息只有核心（排名图 + 每人一句 + 领先曲线），其余都在交互后面：
+//   下拉框 `ss|钥匙|0|s`（值 = 玩家序号）→ 这名玩家的详情（带"展开全部"和"八维图"按钮）；
+//   `m` = 八维对比表（整局图 matrix）、`x` = 押注 · 单挑（文字 extra）。
 // 存的只有：显示名、英雄名、本局数字和图片；没有 puuid、token、Webhook。
 // =====================================================================================================
 const DISCORD_API = "https://discord.com/api/v10";
-const DISCORD_V = 2;                          // /ping 的 discord_v：2 = 支持整局图 / 全场排名 / 成就按钮（R210）
+const DISCORD_V = 3;                          // /ping 的 discord_v：2 = 整局图 / 全场排名 / 成就按钮（R210）；3 = 下拉框 / 八维对比 / 押注（rework）
 const IMG_NAME_RE = /^[a-z]{1,8}$/;
 const KEY_RE = /^[0-9a-f]{24}$/;
 const SNOWFLAKE_RE = /^\d{15,21}$/;
@@ -407,13 +410,14 @@ async function postReport(req, env, url) {
   const players = d.players.map(pl => ({name: String(pl.name || "").slice(0, 64), short: String(pl.short || "").slice(0, 3900),
                                         full: String(pl.full || "").slice(0, 3900), png: typeof pl.png === "string" ? pl.png : ""}));
   const labels = {};
-  for (const k of ["radar_title", "expand", "collapse", "expired", "no_image"]) labels[k] = String((d.labels || {})[k] || "").slice(0, 80);
+  for (const k of ["radar_title", "radar", "expand", "collapse", "expired", "no_image", "matrix_title"]) labels[k] = String((d.labels || {})[k] || "").slice(0, 80);
   const images = {};
   for (const [n, b] of Object.entries(d.images && typeof d.images === "object" ? d.images : {}).slice(0, 4)) {
     if (IMG_NAME_RE.test(n) && typeof b === "string") images[n] = b;
   }
   const put = await storeCall(env, "g:" + key, "/put", {ttl_days: ttl, labels, players, images,
-                                                         board: String(d.board || "").slice(0, 3900), ach: String(d.ach || "").slice(0, 3900)});
+                                                         board: String(d.board || "").slice(0, 3900), ach: String(d.ach || "").slice(0, 3900),
+                                                         extra: String(d.extra || "").slice(0, 3900)});
   if (!put.ok) return jres({error: "store_failed"}, 500);
   // 3) 发主消息（按钮 custom_id 里的 {K} 换成本局钥匙；整局图地址 {IMG} 换成本中转的图片地址）
   const body = JSON.stringify(d.message).split("{K}").join(key).split("{IMG}").join(`${url.origin}/discord/img/${key}`);
@@ -457,7 +461,7 @@ async function interactions(req, env, url) {
   if (d.type === 1) return jres({type: 1});                                       // PING → PONG
   if (d.type !== 3) return jres({type: 4, data: {flags: F_EPHEMERAL, content: "—"}});
   const cid = String((d.data || {}).custom_id || "");
-  const m = cid.match(/^ss\|([0-9a-f]{24})\|(\d{1,2})\|([rdfcta])$/);
+  const m = cid.match(/^ss\|([0-9a-f]{24})\|(\d{1,2})\|([rdfctamxs])$/);
   const expired = "This report has expired. · 这条战报的数据已过期。";
   if (!m) return ephemeral(textBox(expired));
   const r = await storeCall(env, "g:" + m[1], "/meta");
@@ -466,7 +470,19 @@ async function interactions(req, env, url) {
   const L = meta.labels || {};
   if (m[3] === "t") return ephemeral(textBox(meta.board || L.expired || expired));        // 全场评分排名（10 人）
   if (m[3] === "a") return ephemeral(textBox(meta.ach || L.expired || expired));          // 本局成就（收在最后）
-  const i = Number(m[2]), pl = (meta.players || [])[i];
+  if (m[3] === "x") return ephemeral(textBox(meta.extra || L.expired || expired));        // 押注 · 单挑
+  if (m[3] === "m") {                                                                     // 八维对比表（整局图 matrix）
+    if (!(meta.imgs || {}).matrix) return ephemeral(textBox(`### ${L.matrix_title || ""}\n${L.no_image || ""}`));
+    return ephemeral([{type: 17, components: [{type: 10, content: `### ${L.matrix_title || ""}`},
+                                              {type: 12, items: [{media: {url: `${url.origin}/discord/img/${m[1]}/matrix.png`}}]}]}]);
+  }
+  let i = Number(m[2]);
+  if (m[3] === "s") {                                                                     // 下拉框：值 = 玩家序号
+    const v = String((((d.data || {}).values) || [])[0] || "");
+    if (!/^\d{1,2}$/.test(v)) return ephemeral(textBox(L.expired || expired));
+    i = Number(v);
+  }
+  const pl = (meta.players || [])[i];
   if (!pl) return ephemeral(textBox(L.expired || expired));
   const btn = (label, op) => ({type: 2, style: 2, label: label || op, custom_id: `ss|${m[1]}|${i}|${op}`});
   if (m[3] === "r") {
@@ -475,9 +491,10 @@ async function interactions(req, env, url) {
     return ephemeral([{type: 17, components: [{type: 10, content: `### ${L.radar_title || ""} · ${pl.name}`},
                                               {type: 12, items: [{media: {url: img}}]}]}]);
   }
-  if (m[3] === "d") return ephemeral(textBox(pl.short, [btn(L.expand, "f")]));
-  if (m[3] === "f") return ephemeral(textBox(pl.full, [btn(L.collapse, "c")]), true);
-  return ephemeral(textBox(pl.short, [btn(L.expand, "f")]), true);            // "c" 收起
+  const more = pl.img && L.radar ? [btn(L.radar, "r")] : [];                  // 详情里顺手给"八维图"（主消息不再有这个按钮）
+  if (m[3] === "d" || m[3] === "s") return ephemeral(textBox(pl.short, [btn(L.expand, "f"), ...more]));
+  if (m[3] === "f") return ephemeral(textBox(pl.full, [btn(L.collapse, "c"), ...more]), true);
+  return ephemeral(textBox(pl.short, [btn(L.expand, "f"), ...more]), true);   // "c" 收起
 }
 
 export class DiscordStore {
@@ -500,7 +517,8 @@ export class DiscordStore {
     }
     if (p === "/put" && body) {
       const players = Array.isArray(body.players) ? body.players : [];
-      const meta = {labels: body.labels || {}, players: [], imgs: {}, board: String(body.board || ""), ach: String(body.ach || "")};
+      const meta = {labels: body.labels || {}, players: [], imgs: {}, board: String(body.board || ""), ach: String(body.ach || ""),
+                    extra: String(body.extra || "")};
       const putImg = async (slot, b64) => {
         let bytes, n = 0;
         try { bytes = b64Bytes(b64); } catch (e) { bytes = new Uint8Array(0); }

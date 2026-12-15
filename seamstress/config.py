@@ -96,6 +96,8 @@ DEFAULT_GENERAL = {
     "show_quadra_kill": False,
     "fight_v": 0,                 # 1 = 已按 2.0.3 规则迁移过上面四个开关（老用户自己配过歌的保持显示）
     # WS3：Discord 机器人（经中转发消息，带"六维图 / 详情"按钮）；不填或发送失败时退回 Webhook
+    # ---- 2.1.0 ----
+    "commentary_provider": "template",   # 赛后一句话评价：template（内置模板）/ ai（模型生成的接口，2.1.0 只有空实现 → 退回模板）
     "discord_mode": "webhook",    # webhook / bot
     "discord_bot_token": "",
     "discord_app_id": "",
@@ -105,6 +107,10 @@ DEFAULT_GENERAL = {
 
 # WS3：默认隐藏的团战时刻（show_<id> 开关）
 HIDEABLE_MOMENTS = ("solo_kill", "double_kill", "triple_kill", "quadra_kill")
+
+# 2.1.0 新增的设置键（R210 rework）：一句话评价的来源。只在 config.yaml 里改（设置页没有这一项）；
+# "template" = 内置模板；"ai" = 模型生成的接口（2.1.0 只有空实现，退回模板）
+NEW_GENERAL_KEYS_2_1_0 = ("commentary_provider",)
 
 # 2.0.2 新增的设置键（A.4 末）；预设白名单（H.1）按需从这里取
 NEW_GENERAL_KEYS_2_0_2 = ("bets_enabled", "discord_coins", "loan_confirm", "share_balance", "discord_radar",
