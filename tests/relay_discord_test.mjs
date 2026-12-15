@@ -233,7 +233,42 @@ await t("r210_game_images_board_and_ach", async () => {
   k = await (await press(env, `ss|${old.key}|0|t`)).json();
   ok(k.type === 4 && k.data.components[0].components[0].content === "已过期", "old bundle board → expired label");
   const ping = await (await worker.fetch(req("/ping"), env)).json();
-  ok(ping.discord === true && ping.discord_v === 2, JSON.stringify(ping));
+  ok(ping.discord === true && ping.discord_v === 3, JSON.stringify(ping));
+});
+
+// ---- R210 rework（discord_v 3）：下拉框选玩家 → 详情（带"八维图"按钮）、八维对比图、押注 · 单挑
+await t("r210_rework_select_matrix_extra", async () => {
+  const env = {DISCORD: makeNs()};
+  const msg = {flags: 1 << 15, components: [{type: 17, components: [{type: 10, content: "hi"},
+    {type: 1, components: [{type: 3, custom_id: "ss|{K}|0|s", options: [{label: "A", value: "0"}, {label: "B", value: "1"}]}]},
+    {type: 1, components: [{type: 2, style: 2, label: "八维对比", custom_id: "ss|{K}|0|m"}, {type: 2, style: 2, label: "押注", custom_id: "ss|{K}|0|x"}]}]}]};
+  const b = bundle({v: 3, message: msg, images: {matrix: "iVBORw0KGgo="}, extra: "### 押注与单挑\n+30",
+                    labels: {radar_title: "八维图", radar: "八维图", expand: "展开全部", collapse: "收起", expired: "已过期", no_image: "没有图", matrix_title: "八维对比"}});
+  const j = await (await post(env, b)).json();
+  ok(j.ok, JSON.stringify(j));
+  const sel = (values) => interact(env, {type: 3, application_id: APP_ID, data: {custom_id: `ss|${j.key}|0|s`, component_type: 3, values}});
+  let k = await (await sel(["1"])).json();
+  ok(k.type === 4 && k.data.flags === ((1 << 6) | (1 << 15)) && k.data.components[0].components[0].content === "short B", "select → player B detail");
+  ok(k.data.components[1].components.length === 1 && k.data.components[1].components[0].custom_id === `ss|${j.key}|1|f`, "B has no image → only expand");
+  k = await (await sel(["0"])).json();
+  ok(k.data.components[1].components.map(x => x.custom_id).join() === `ss|${j.key}|0|f,ss|${j.key}|0|r`, "A: expand + radar buttons");
+  k = await (await sel(["9"])).json();
+  ok(k.data.components[0].components[0].content === "已过期", "unknown player index");
+  k = await (await sel([])).json();
+  ok(k.type === 4 && k.data.components[0].components[0].content === "已过期", "empty select values");
+  k = await (await sel(["x'; drop"])).json();
+  ok(k.type === 4 && k.data.components[0].components[0].content === "已过期", "bad select value");
+  k = await (await press(env, `ss|${j.key}|0|m`)).json();
+  ok(k.type === 4 && k.data.components[0].components[1].items[0].media.url === `${ORIGIN}/discord/img/${j.key}/matrix.png`, "matrix image");
+  ok((await worker.fetch(req(`/discord/img/${j.key}/matrix.png`), env)).status === 200, "matrix image served");
+  k = await (await press(env, `ss|${j.key}|0|x`)).json();
+  ok(k.data.components[0].components[0].content.includes("押注与单挑"), "extra text");
+  // 没有 matrix / extra 的包：不报错
+  const old = await (await post(env, bundle({v: 2}))).json();
+  k = await (await press(env, `ss|${old.key}|0|m`)).json();
+  ok(k.type === 4 && k.data.components[0].components[0].content.includes("没有图"), "no matrix → label");
+  k = await (await press(env, `ss|${old.key}|0|x`)).json();
+  ok(k.type === 4 && k.data.components[0].components[0].content === "已过期", "no extra → expired label");
 });
 
 process.stdout.write(JSON.stringify({pass, fail}));

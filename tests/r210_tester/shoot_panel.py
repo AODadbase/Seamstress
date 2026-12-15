@@ -33,12 +33,15 @@ def chart_stub(fix):
         kind, lang = a.get("kind"), "zh" if a.get("lang") == "zh" else "en"
         png = None
         if int(game.get("sv") or 0) >= 3:
+            head = charts.head_from_game(game, lang)
             if kind == "curve":
                 png = charts.render_curve(game.get("curve"), lang, (game.get("s8") or {}).get("lane_end"))
+            elif kind == "matrix":
+                png = charts.render_matrix(charts.rank_rows_from_game(game, "mine", slots, lang), head["axes"], lang)
             else:
                 scope = "all" if kind == "rank_all" else "mine"
                 n = sum(len(t.get("players") or []) for t in game.get("teams") or [])
-                png = charts.render_rank(charts.rank_rows_from_game(game, scope, slots), lang, n, scope)
+                png = charts.render_rank(charts.rank_rows_from_game(game, scope, slots, lang), lang, n, scope, head)
         return {"ok": True, "data": {"png": ("data:image/png;base64," + base64.b64encode(png).decode()) if png else None}}
     return answer
 

@@ -1,4 +1,4 @@
-"""R210 tester suite: scenario robustness (must pass) + known defects as strict xfails (see gates/R210-test.md).
+"""R210 tester suite: scenario robustness (must pass) + regression tests for the defects in gates/R210-test.md (all fixed in the R210 rework).
 
 Real-match tests need raw Riot JSON in $R210_REAL_DIR (default /tmp/riot; not in the repo: real names) and skip without it.
 """
@@ -84,9 +84,14 @@ BASE = SIM.simulate(seed=3, v5=True)
 @pytest.mark.parametrize("v5", [True, False])
 def test_game_lengths(minutes, v5):
     rep = rep_of(SIM.simulate(seed=5, minutes=minutes, v5=v5))
+    if minutes < 5:                      # remake (R210 rework, D6): not rated, no MVP, no rank / radar / curve images
+        assert rep.score8["remake"] and not P.rated(rep) and P.curve_of(rep) is None
+        assert all(p.total == 0 and p.trank == 0 for p in rep.players) and not any(p.mvp for p in rep.players)
+        assert B.game_pngs(rep, "zh") == {} and len(P.discord_payload(rep, "zh")["embeds"][0]["description"].split("\n")) == 1
+        return
     check(rep)
     c = P.curve_of(rep)
-    assert (c is None) == (minutes < 5)
+    assert c is not None
     for img in (charts.render_rank(charts.rank_rows_from_report(rep)), radar.render(rep, radar.members_for(rep))):
         assert img and len(img) <= 1024 * 1024
 
@@ -144,8 +149,7 @@ def test_discord_limits_worst_case(kind, lang):
     assert all(len(p["full"]) <= 3900 and len(p["short"]) <= 3900 for p in b["players"]) and len(b["ach"]) <= 3900
 
 
-# ================================================================ defects (strict xfail: flips to XPASS when fixed)
-@pytest.mark.xfail(strict=True, reason="D1: downgrade() re-inserts the achievement text without re-fitting -> > 4000 chars, Discord rejects")
+# ================================================================ defects from gates/R210-test.md (fixed in the R210 rework; kept as regression tests)
 @pytest.mark.parametrize("lang", ["zh", "en"])
 def test_old_relay_downgrade_stays_under_text_limit(lang):
     rep, _ = _worst("bets", lang)
@@ -153,14 +157,12 @@ def test_old_relay_downgrade_stays_under_text_limit(lang):
     assert B.text_total(B.downgrade(b)["message"]) <= B.MAX_TEXT
 
 
-@pytest.mark.xfail(strict=True, reason="D2: debrief.js rank-table header grid is hard-coded to 6 columns; 8 axis glyphs wrap onto the first row")
 def test_debrief_rank_header_grid_follows_axis_count():
     src = open(os.path.join(ROOT, "seamstress", "ui", "debrief.js"), encoding="utf-8").read()
     rule = re.search(r"\.db-rth \.gls\{[^}]*\}", src).group(0)
     assert "repeat(6," not in rule
 
 
-@pytest.mark.xfail(strict=True, reason="D3: radar radius = score / lobby max per axis, though the chart says 'ratings 0-100'")
 def test_radar_radius_is_absolute_0_100():
     rep = rep_of(BASE)
     p = max(rep.players, key=lambda q: q.six["kda"])
@@ -168,26 +170,22 @@ def test_radar_radius_is_absolute_0_100():
     assert abs(P.six_norm(p, P.six_top(rep))[0] - p.six["kda"] / 100.0) < 0.02
 
 
-@pytest.mark.xfail(strict=True, reason="D4: radar badge = member order (me, party, damage); rank image badge = rank order")
 def test_rank_image_and_radar_number_the_same_player_the_same():
     rep = rep_of(BASE)
     assert [p.name for p in radar.members_for(rep)] == [r["name"] for r in charts.rank_rows_from_report(rep)]
 
 
-@pytest.mark.xfail(strict=True, reason="D5: a fully AFK player (all zeros) keeps Survival ~65 and total ~30, above real feeders")
 def test_afk_player_is_not_rewarded_for_survival():
     rep = rep_of(BASE, mut=afk)
     p = rep.mine[2]
     assert p.six["survive"] <= 30 and p.total <= 20
 
 
-@pytest.mark.xfail(strict=True, reason="D6: remake (< 5 min) is rated and gets an MVP like a full game")
 def test_remake_is_not_rated():
     rep = rep_of(SIM.simulate(seed=5, minutes=3.5, v5=True))
     assert not any(p.mvp for p in rep.players)
 
 
-@pytest.mark.xfail(strict=True, reason="D7: ties get consecutive badge numbers in the rank image while the text shows the shared rank")
 def test_rank_rows_keep_ties():
     from tests.r210_tester import render_cases as RC
     rep = RC.force_scores(rep_of(BASE), [70, 70, 70, 40, 40, 70, 40, 40, 55, 55])
@@ -225,7 +223,6 @@ def test_real_void_grubs_count_as_objectives():
 
 
 @need_real
-@pytest.mark.xfail(strict=True, reason="D8: 'gank' counts every off-lane kill for the whole game; ~73% of events are after the laning phase")
 def test_real_gank_events_are_mostly_laning_phase():
     pre = post = 0
     for rep in real_reps():
@@ -237,7 +234,6 @@ def test_real_gank_events_are_mostly_laning_phase():
 
 
 @need_real
-@pytest.mark.xfail(strict=True, reason="D9: curve snapshots are biased low early: both teams average ~34 at minute 5 and ~50 at the end")
 def test_real_curve_has_no_time_trend():
     a, b = [], []
     for rep in real_reps():
@@ -248,7 +244,6 @@ def test_real_curve_has_no_time_trend():
 
 
 @need_real
-@pytest.mark.xfail(strict=True, reason="D10: tank baselines for MID / BOT / UTILITY are too low on real V5 data (means 61 / 66 / 71 vs TOP 50)")
 def test_real_tank_axis_is_role_neutral():
     by = {r: [] for r in S.ROLES}
     for rep in real_reps():

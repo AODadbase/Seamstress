@@ -35,6 +35,24 @@ SUB_IDS8 = {k: [m.id for m in S8.METRICS if m.dim == k] for k in AXES8}
 # WS3：播报称号（broadcast.py 的 id；夹具按下标轮流取）
 BT = ("main_carry", "the_wall", "lifeline", "tempo_player", "cs_machine", "map_awareness", "engage_tank", "kda_master",
       "siege_engine", "assist_master", "glass_cannon", "rampage", "sustain", "cc_core", "economy_core", "ward_hunter")
+# R210 rework：一句话评价（夹具自己的固定句子，不跑 commentary）
+CM = (("这把你是真在打，队友是真在看。", "You played the game; the rest watched it."),
+      ("伤害不低，就是都打在了坦克身上。", "Plenty of damage, all of it into the tank."),
+      ("稳，但稳得像没来过。", "Steady. So steady nobody noticed you."),
+      ("视野做得比对面打野还熟。", "You know their jungle better than their jungler."),
+      ("死得很有节奏感。", "Your deaths kept a beat."))
+
+
+def _raw8(mid, role, score):
+    """小维度的示例原值：分路基线的中位数 × 与得分相称的倍数（50 分 = 中位数），量级和真实对局一致。"""
+    rows = S8.BASE.get(mid) or {}
+    row = rows.get(role) or (next(iter(rows.values())) if rows else None)
+    p50 = float(row[0]) if row else 1.0
+    good = float(row[1]) if row else 2.0
+    v = p50 + (good - p50) * (score - 50) / 40.0
+    return round(v if S8.BY_ID[mid].kind == "diff" else max(0.0, v), 3)
+
+
 WR_ME = 0.566                   # 夹具里"我"的总胜率（使 86 局 / 53 胜 → 场次 57 + 默契 25 = 82，A.4 #6 例子）
 
 
@@ -401,7 +419,7 @@ def build_game(*, mode="CLASSIC", length=1854, with_thread=True, v=3, arena=Fals
         top = {k: max(s[k] for s in six_vals) or 1 for k in SIX}
         six_vals = [{k: int(round(100 * s[k] / top[k])) for k in SIX} for s in six_vals]
     elif v >= 3:    # R210（sv 3）：八维 0–100（按分路基线，50 = 分路中位）；读不到的维度 = 0 分、名次 0
-        axes, na = AXES8, (["map"] if no_vision else [])
+        axes, na = AXES8, (["farm", "map"] if mode == "CHERRY" else ["map"] if no_vision else [])
         top = {k: max(s[k] for s in six_vals) or 1 for k in SIX}
         sc = lambda x, k: int(round(25 + 65 * x / top[k]))                       # noqa: E731
         tsup = max((p["k"] + 2 * p["a"]) / max(1, p["d"]) + p["heal"] / 4000 for p in players) or 1
@@ -411,6 +429,9 @@ def build_game(*, mode="CLASSIC", length=1854, with_thread=True, v=3, arena=Fals
                      "cc": sc(s["cc"], "cc"), "map": 0 if no_vision else sc(p["vision"], "vision"),
                      "survive": int(round(30 + 60 * max(0, length - p["dead"]) / length))}
                     for p, s in zip(players, six_vals)]
+        for s in six_vals:                        # 本模式不适用的维度：0 分、名次 0（score8 的 na）
+            for k in na:
+                s[k] = 0
         ranks = {k: ([0] * len(players) if k in na else _ranks([s[k] for s in six_vals])) for k in axes}
         tot = [round(sum(s[k] for k in axes if k not in na) / (len(axes) - len(na)), 1) for s in six_vals]
         trk = _ranks(tot)
@@ -437,7 +458,12 @@ def build_game(*, mode="CLASSIC", length=1854, with_thread=True, v=3, arena=Fals
             "casts": [212, 88, 140, 9], "summ": [[4, 3], [14 if p["pos"] != "JUNGLE" else 11, 2]],
             "bt": BT[i % len(BT)]})
         if tot is not None:          # R210：总分 / 总分全场名次 / 评分用的分路
-            out_players[-1].update({"tot": tot[i], "trk": trk[i], "role": p["pos"]})
+            out_players[-1].update({"tot": tot[i], "trk": trk[i], "role": p["pos"], "grk": 0})
+    if tot is not None:              # R210 rework：队内名次（斗魂 = 小队内）
+        for t in teams_ids:
+            idxs = [i for i, p in enumerate(players) if p["team"] == t]
+            for i in idxs:
+                out_players[i]["grk"] = 1 + sum(1 for j in idxs if round(tot[j]) > round(tot[i]))
     # MVP：每队 rank_sum 最小（R210 起：每队总分最高）
     for t in teams_ids:
         idxs = [i for i, p in enumerate(players) if p["team"] == t]
@@ -464,6 +490,8 @@ def build_game(*, mode="CLASSIC", length=1854, with_thread=True, v=3, arena=Fals
         g["s8"] = {"na": list(na), "rank": None if no_vision else {"tier": "EMERALD", "division": "IV", "n": 9},
                    "src": {"match": timeline, "timeline": timeline}, "lane_end": 812 if timeline and not no_vision else None,
                    "fights": 4 if timeline else 0}
+        if mode != "CLASSIC":                     # 非峡谷：模式档案（score8.PROFILES）
+            g["s8"]["profile"] = "arena" if mode == "CHERRY" else "aram" if mode in ("ARAM", "KIWI") else "generic"
     # 击杀事件 → kill_tl / thread
     kills = []
     for team in teams_ids:
@@ -515,14 +543,30 @@ def build_game(*, mode="CLASSIC", length=1854, with_thread=True, v=3, arena=Fals
         for t in g["teams"]:                      # WS3：子指标拆解只在战报副本里
             for p in t["players"]:
                 ids = SUB_IDS8 if v >= 3 else SUB_IDS
-                p["sub"] = {k: [[m, round(p["six"][k] * 1.7 / (j + 1), 3), max(0, p["six"][k] - 7 * j)]
-                                for j, m in enumerate(ids[k])] for k in axes if k not in na}
+                if v >= 3:                        # 原值取真实量级（score8 的分路基线 × 与得分相称的倍数；D21）
+                    p["sub"] = {k: [[m, _raw8(m, p.get("pos") or "", max(0, p["six"][k] - 7 * j)), max(0, p["six"][k] - 7 * j)]
+                                    for j, m in enumerate(ids[k]) if m not in S8.ARENA_ONLY or mode == "CHERRY"]
+                                for k in axes if k not in na}
+                    p["cm"] = {"zh": CM[p["six"]["kda"] % len(CM)][0], "en": CM[p["six"]["kda"] % len(CM)][1]}
+                else:
+                    p["sub"] = {k: [[m, round(p["six"][k] * 1.7 / (j + 1), 3), max(0, p["six"][k] - 7 * j)]
+                                    for j, m in enumerate(ids[k])] for k in axes if k not in na}
                 if v >= 3 and p.get("pos") == "JUNGLE":
                     p["gl"] = {"TOP": 3, "MID": 2, "BOT": 4}
         if v >= 3:                                # R210：全队评分曲线（5 分钟起，每分钟一点）
             n = int(length // 60) - 4
-            g["curve"] = {"t": list(range(5, 5 + n)), "mine": [round(48 + 10 * j / n + (j % 3), 1) for j in range(n)],
-                          "enemy": [round(52 - 8 * j / n - (j % 2), 1) for j in range(n)]} if timeline else None
+            g["curve"] = None                     # 领先曲线：只有峡谷 + 时间线（大乱斗 / 斗魂没有）
+            if timeline and mode == "CLASSIC" and n >= 2:
+                mine = [round(50 + (-3 + 9 * j / n) + (j % 3) - 1, 1) for j in range(n)]
+                enemy = [round(100 - x, 1) for x in mine]
+                lead = [round(a - b, 1) for a, b in zip(mine, enemy)]
+                half = next(h for h in (12, 16, 20, 24, 32, 40, 60) if h >= max(abs(x) for x in lead) * 1.15 or h == 60)
+                g["curve"] = {"t": list(range(5, 5 + n)), "lead": lead, "mine": mine, "enemy": enemy,
+                              "me": [round(46 + 14 * j / n + (j % 2), 1) for j in range(n)],
+                              "events": [{"t": 432, "kind": "grubs", "mine": False}, {"t": 560, "kind": "dragon", "mine": True},
+                                         {"t": 771, "kind": "first_tower", "mine": True}, {"t": 1195, "kind": "herald", "mine": True},
+                                         {"t": 1510, "kind": "baron", "mine": False}][:max(1, n // 5)],
+                              "range": [half, half // 2], "final": lead[-1]}
     if not timeline:
         g["kill_tl"], g["events"] = [], []
     return g
@@ -537,7 +581,8 @@ def six_block(game, est=True):
     axes = list(game.get("axes") or SIX)
     vals = [[p["six"][k] for k in axes] for p in ps]
     mx = [max(v[i] for v in vals) for i in range(len(axes))]
-    norm = [[0.0 if mx[i] <= 0 else round(max(0.06, v[i] / mx[i]), 3) for i in range(len(axes))] for v in vals]
+    den = [100.0 if int(game.get("sv") or 0) >= 3 else mx[i] for i in range(len(axes))]      # 八维评分：半径 = 分数 / 100
+    norm = [[0.0 if mx[i] <= 0 else round(max(0.06, min(1.0, v[i] / den[i])), 3) for i in range(len(axes))] for v in vals]
     rk = [[p["ranks"][k] for k in axes] for p in ps]
     first = {}
     for i, k in enumerate(axes):

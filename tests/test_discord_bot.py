@@ -65,43 +65,85 @@ def walk(o):
 @pytest.mark.parametrize("lang", ["zh", "en"])
 @pytest.mark.parametrize("seed,mode", [(1, "CLASSIC"), (2, "ARAM"), (3, "CHERRY"), (4, None)])
 def test_main_message_clean_and_within_limits(lang, seed, mode):
+    """R210 rework：默认消息只有核心（名次 · Riot ID · 称号 · 总分 · 一句话），其余在下拉框 / 按钮后面。"""
     rep = game(seed, mode)
     msg = D.message(rep, lang)
     assert msg["flags"] == D.F_V2 and msg["allowed_mentions"] == {"parse": []}
-    assert D.count_components(msg["components"]) <= D.MAX_COMPONENTS
-    assert D.text_total(msg) <= D.MAX_TEXT
+    assert D.count_components(msg["components"]) <= 16 <= D.MAX_COMPONENTS
+    assert D.text_total(msg) <= 1500 <= D.MAX_TEXT
     s = json.dumps(msg, ensure_ascii=False)
     assert "||" not in s                                   # George：不要灰色剧透块
-    btns = [c for c in walk(msg["components"]) if c.get("type") == 2]
     mine = D.members(rep)
-    assert len(btns) == 2 * len(mine) + 2                  # R210：最后一行 = 全场排名 + 成就（成就永远在最后）
-    assert [b["custom_id"] for b in btns[-2:]] == ["ss|{K}|0|t", "ss|{K}|0|a"]
-    for i in range(len(mine)):
-        cids = [b["custom_id"] for b in btns[:-2] if b["custom_id"].startswith(f"ss|{{K}}|{i}|")]
-        assert cids == [f"ss|{{K}}|{i}|r", f"ss|{{K}}|{i}|d"]
-    labels = {b["label"] for b in btns}
-    assert labels == ({"八维图", "详情", "全场排名", "成就"} if lang == "zh" else {"Eight stats", "Details", "Lobby ranking", "Achievements"})
-    for p in mine:                                       # 每人的播报称号出现在主消息里
-        assert p.btitle and broadcast.text(p.btitle, lang) in s
+    assert mine == P.squad(rep) and len(mine) == (2 if rep.mode == "CHERRY" else 5)
+    assert D.line_count(msg) <= 3 + 2 * len(mine) <= 20    # 标题 2 行 + 每人至多 2 行 + 页脚
+    comps = msg["components"][0]["components"]
+    core = comps[1]["content"].split("\n")                 # 没有图 → 文字带称号和总分
+    assert len(core) == 2 * len(mine)
+    for i, p in enumerate(mine):
+        assert core[2 * i].startswith(f"`{p.grank}` **{p.name}**") and f"**{p.total:.0f}**" in core[2 * i]
+        assert p.btitle and broadcast.text(p.btitle, lang) in core[2 * i]
+        assert rep.comments[lang][p.key] and rep.comments[lang][p.key] in core[2 * i + 1]
+    sel = [c for c in walk(msg["components"]) if c.get("type") == 3]
+    assert len(sel) == 1 and sel[0]["custom_id"] == "ss|{K}|0|s"
+    assert [o["value"] for o in sel[0]["options"]] == [str(i) for i in range(len(mine))]
+    assert [o["label"] for o in sel[0]["options"]] == [p.name for p in mine]
+    btns = [c for c in walk(msg["components"]) if c.get("type") == 2]
+    assert [b["custom_id"] for b in btns] == ["ss|{K}|0|t", "ss|{K}|0|a"]      # 没有图 → 没有"八维对比"；成就永远最后
+    n = len(rep.players)
+    assert btns[0]["label"] == (f"全场 {n} 人" if lang == "zh" else f"All {n} players")
+    for word in ("敌方阵容", "Enemy team", "各维度最高", "⚔️", "🛡️ `"):           # 其余内容不在主消息里
+        assert word not in s
+    # 有图：排名图在文字前、曲线在文字后；文字不重复图里的称号 / 总分
+    m2 = D.message(rep, lang, images=("rank", "curve", "matrix"), extra=True)
+    kinds = [c["type"] for c in m2["components"][0]["components"]]
+    assert kinds[:4] == [10, 12, 10, 12]
+    lines = m2["components"][0]["components"][2]["content"].split("\n")
+    assert len(lines) == len(mine) and D.line_count(m2) <= 20
+    assert [b["custom_id"][-1] for b in walk(m2["components"]) if b.get("type") == 2] == ["t", "m", "x", "a"]
 
 
-def test_message_fits_with_long_names():
+def test_message_fits_with_long_names_and_escapes_markdown():
     rep = game(5, "CLASSIC")
     for p in rep.players:
         p.name = "名" * 16 + p.name
-    msg = D.message(rep, "zh")
-    assert D.text_total(msg) <= D.MAX_TEXT and D.count_components(msg["components"]) <= D.MAX_COMPONENTS
-    # 超长时裁剪不会删掉任何一个人的按钮
-    assert sum(1 for c in walk(msg["components"]) if c.get("type") == 2) == 2 * len(D.members(rep)) + 2
+    rep.mine[0].name = "**x** _y_ `z` [a](http://b) #h"
+    for level in (3, 2, 1):
+        msg = D.message(rep, "zh", level=level)
+        assert D.text_total(msg) <= D.MAX_TEXT and D.count_components(msg["components"]) <= D.MAX_COMPONENTS
+        s = json.dumps(msg, ensure_ascii=False)
+        core = msg["components"][0]["components"][1]["content"]                  # 文字里转义（下拉框 / 按钮的标签是纯文本，不用）
+        assert r"\*\*x\*\* \_y\_ \`z\` \[a\]" in core and "http://b" not in core and r"\#h" in core   # D20
+        n_d = sum(1 for c in walk(msg["components"]) if c.get("type") == 2 and c["custom_id"].endswith("|d"))
+        assert n_d == (0 if level == 3 else len(D.members(rep)))                 # 旧中转：每人一个"详情"按钮，一个不少
 
 
-def test_fit_drops_low_priority_first():
-    blocks = [(D._text("head"), 0), (D._text("x" * 3000), 1), (D._text("y" * 2000), 4), (D._text("-# foot"), 5)]
-    D._fit(blocks)
-    assert [b["content"][:4] for b, _l in blocks] == ["head", "xxxx"]
-    blocks = [(D._text("z" * 5000), 0)]
-    D._fit(blocks)
-    assert D._text_len(blocks) <= D.TEXT_BUDGET and blocks[0][0]["content"].endswith("…")
+def test_enforce_is_a_hard_guard():
+    msg = {"flags": D.F_V2, "components": [{"type": 17, "components": [D._text("head"), D._text("x" * 3000), D._text("y" * 2000),
+                                                                      D._text("-# foot")]}]}
+    D.enforce(msg)
+    comps = msg["components"][0]["components"]
+    assert D.text_total(msg) <= D.TEXT_BUDGET and comps[0]["content"] == "head" and comps[-1]["content"] != "-# foot"
+    assert comps[1]["content"].endswith("…")
+    many = {"flags": D.F_V2, "components": [{"type": 17, "components": [D._text("t")] + [
+        {"type": 1, "components": [D._btn("b", f"ss|{{K}}|{i}|d")]} for i in range(40)]}]}
+    D.enforce(many)
+    assert D.count_components(many["components"]) <= D.MAX_COMPONENTS
+    ok = D.message(game(1, "CLASSIC"), "zh")
+    before = json.dumps(ok, ensure_ascii=False)
+    assert json.dumps(D.enforce(ok), ensure_ascii=False) == before              # 在上限内的消息不动
+
+
+def test_remake_message_is_one_line():
+    rep = game(1, "CLASSIC")
+    rep.length = 200
+    P.assign_titles(rep)
+    assert rep.score8["remake"] and not P.rated(rep)
+    msg = D.message(rep, "zh", images=("rank", "curve"))
+    s = json.dumps(msg, ensure_ascii=False)
+    assert "重开" in s and '"type": 12' not in s and '"type": 2,' not in s and '"type": 3,' not in s
+    assert D.line_count(msg) == 4
+    b = D.bundle(rep, dict(BOT))
+    assert b["images"] == {} and b["players"] == []
 
 
 @pytest.mark.parametrize("lang", ["zh", "en"])
@@ -133,7 +175,9 @@ def test_bundle_has_images_and_no_secrets():
     w, h = Image.open(io.BytesIO(png)).size
     assert w >= 900                                     # 高清单人图（3 倍）
     assert TOKEN not in json.dumps(b)                   # token 只放在请求头里
-    assert set(b["labels"]) == {"radar_title", "expand", "collapse", "expired", "no_image"}
+    assert set(b["labels"]) == {"radar_title", "radar", "expand", "collapse", "expired", "no_image", "matrix_title"}
+    assert set(b["images"]) >= {"rank", "matrix"} and set(b["alt"]) == {"1", "2"}
+    assert [p["comment"] for p in b["players"]] == [rep.comments["zh"][p.key] for p in D.members(rep)]   # 语音播报读同一句
     nb = D.bundle(rep, {**BOT, "discord_radar": False})
     assert all(p["png"] == "" for p in nb["players"])
 

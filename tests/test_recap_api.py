@@ -99,11 +99,13 @@ def test_recap_norm_matches_postgame():
     ps = [{"six": dict(p.six or {})} for p in rep.players]
     js = _node(_LOAD + r"""
 const top = R.sixTop(input, R.AXES8);
-process.stdout.write(JSON.stringify({top, n: input.map(p => R.norm(p, top, undefined, R.AXES8))}));""", RECAP_JS, json.dumps(ps))
+process.stdout.write(JSON.stringify({top, n: input.map(p => R.norm(p, top, undefined, R.AXES8, 100)),
+                                     old: input.map(p => R.norm(p, top, undefined, R.AXES8))}));""", RECAP_JS, json.dumps(ps))
     for k in P.SIX:
         assert js["top"][k] == pytest.approx(float(top.get(k, 0) or 0)), k
-    for p, n in zip(rep.players, js["n"]):
-        assert n == pytest.approx(P.six_norm(p, top)), p.name
+    for p, n, o in zip(rep.players, js["n"], js["old"]):
+        assert n == pytest.approx(P.six_norm(p, top)), p.name                    # 八维评分：分数 / 100
+        assert o == pytest.approx(P.six_norm(p, top, scale=0)), p.name           # 旧记录：全场最高
     # 全场为 0 的轴画 0；最小半径 0.06
     zero = _node(_LOAD + r"""
 const list = [{six: {kda: 10, dmg: 0}}, {six: {kda: 0, dmg: 0}}];

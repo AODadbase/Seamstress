@@ -23,6 +23,7 @@ CSS = """body{background:#313338;color:#dbdee1;font:16px/1.375 "Noto Sans","Noto
 code{background:#1e1f22;border-radius:3px;padding:0 3px;font:13.6px/1.2 monospace}hr{border:0;border-top:1px solid #3f4147;margin:8px 0}
 .row{display:flex;gap:8px;margin:6px 0}.btn{background:#4e5058;color:#fff;border-radius:8px;padding:6px 16px;font-size:14px;line-height:20px}
 img{display:block;width:100%;border-radius:8px;margin:6px 0}.gal{display:flex;gap:4px}.gal img{width:50%;height:200px;object-fit:cover}
+.gal.one img{width:100%;height:auto}.sel{background:#1e1f22;border:1px solid #3f4147;border-radius:8px;padding:9px 12px;font-size:14px;color:#949ba4;flex:1;display:flex;justify-content:space-between}
 .fields{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.f1{grid-column:1/-1}.fn{font-weight:700;font-size:14px}.fv{font-size:14px}
 .title{font-weight:700}.foot{font-size:12px;color:#949ba4;margin-top:8px}"""
 
@@ -39,7 +40,7 @@ def md(s: str) -> str:
             cls, ln = "t sub", ln[3:]
         elif ln.startswith("> "):
             cls, ln = "t q", ln[2:]
-        x = html.escape(ln)
+        x = html.escape(re.sub(r"\\([\\*_~`|>\[\]#])", r"\1", ln))
         x = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", x)
         x = re.sub(r"`(.+?)`", r"<code>\1</code>", x)
         out.append(f'<div class="{cls}">{x or "&nbsp;"}</div>')
@@ -63,9 +64,11 @@ def bot_html(rep, lang="zh", **g):
             parts.append("<hr>")
         elif c["type"] == 12:
             its = [it["media"]["url"].split("/")[-1][:-4] for it in c["items"]]
-            parts.append('<div class="gal">' + "".join(f'<img src="{data_url(imgs[n])}">' for n in its if n in imgs) + "</div>")
+            parts.append(f'<div class="gal{" one" if len(its) == 1 else ""}">' + "".join(f'<img src="{data_url(imgs[n])}">' for n in its if n in imgs) + "</div>")
         elif c["type"] == 1:
-            parts.append('<div class="row">' + "".join(f'<span class="btn">{html.escape(x["label"])}</span>' for x in c["components"]) + "</div>")
+            parts.append('<div class="row">' + "".join(
+                f'<span class="sel"><span>{html.escape(x.get("placeholder", ""))}</span><span>▾</span></span>' if x.get("type") == 3
+                else f'<span class="btn">{html.escape(x["label"])}</span>' for x in c["components"]) + "</div>")
     return f'<div class="box" style="--c:#{box.get("accent_color", 0):06x}">' + "".join(parts) + "</div>", b
 
 

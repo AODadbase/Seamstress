@@ -168,7 +168,8 @@
         "bt": "main_carry",
         "tot": 63.6,
         "trk": 3,
-        "role": "BOTTOM"
+        "role": "BOTTOM",
+        "grk": 3
        },
        {
         "key": "a1b2c3d4e5f60718",
@@ -263,7 +264,8 @@
         "bt": "the_wall",
         "tot": 74.9,
         "trk": 1,
-        "role": "MIDDLE"
+        "role": "MIDDLE",
+        "grk": 1
        },
        {
         "key": "0f1e2d3c4b5a6978",
@@ -358,7 +360,8 @@
         "bt": "lifeline",
         "tot": 66.0,
         "trk": 2,
-        "role": "JUNGLE"
+        "role": "JUNGLE",
+        "grk": 2
        },
        {
         "key": "name:路人甲",
@@ -453,7 +456,8 @@
         "bt": "tempo_player",
         "tot": 57.5,
         "trk": 6,
-        "role": "TOP"
+        "role": "TOP",
+        "grk": 4
        },
        {
         "key": "5b0a7e11c2d3f405",
@@ -548,7 +552,8 @@
         "bt": "cs_machine",
         "tot": 57.9,
         "trk": 5,
-        "role": "UTILITY"
+        "role": "UTILITY",
+        "grk": 4
        }
       ]
      },
@@ -652,7 +657,8 @@
         "bt": "map_awareness",
         "tot": 54.1,
         "trk": 9,
-        "role": "MIDDLE"
+        "role": "MIDDLE",
+        "grk": 4
        },
        {
         "key": "name:Teemo4Life",
@@ -747,7 +753,8 @@
         "bt": "engage_tank",
         "tot": 54.6,
         "trk": 8,
-        "role": "TOP"
+        "role": "TOP",
+        "grk": 3
        },
        {
         "key": "name:中单小王子",
@@ -842,7 +849,8 @@
         "bt": "kda_master",
         "tot": 50.8,
         "trk": 10,
-        "role": "BOTTOM"
+        "role": "BOTTOM",
+        "grk": 5
        },
        {
         "key": "name:KoreanJungler",
@@ -937,7 +945,8 @@
         "bt": "siege_engine",
         "tot": 56.6,
         "trk": 7,
-        "role": "JUNGLE"
+        "role": "JUNGLE",
+        "grk": 2
        },
        {
         "key": "name:辅助不送",
@@ -1032,7 +1041,8 @@
         "bt": "assist_master",
         "tot": 60.2,
         "trk": 4,
-        "role": "UTILITY"
+        "role": "UTILITY",
+        "grk": 1
        }
       ]
      }

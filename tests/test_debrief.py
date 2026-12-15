@@ -85,7 +85,7 @@ def test_1_build_six_first_mvp_and_fixture_keys(tmp_path):
     top = [max(r[j] for r in six["values"]) for j in range(6)]
     for r, nr in zip(six["values"], six["norm"]):
         for j in range(6):
-            assert nr[j] == (0.0 if top[j] <= 0 else round(max(0.06, r[j] / top[j]), 3))
+            assert nr[j] == (0.0 if top[j] <= 0 else round(max(0.06, min(1.0, r[j] / 100.0)), 3))     # 半径 = 分数 / 100（D3）
     assert six["labels"]["zh"][six["axes"].index("map")] == "地图控制" and v["kp"] == {str(i): ps[i]["kp"] for i in range(n_mine)}
     same_keys(v, fx("debrief.full5"))
     assert [m["name"] for m in v["mates"]] == ["me", "sona", "jinx", "malph"]                 # 我 → lobby 顺序
@@ -543,9 +543,11 @@ def test_p9_crown_is_record_mvp_everywhere(tmp_path, monkeypatch):
         elif isinstance(o, list):
             for x in o:
                 yield from strings(x)
-    lines = [ln for s_ in strings(P.discord_payload(rep, "zh")) for ln in s_.split("\n")]
+    lines = [ln for s_ in strings(P.discord_full(rep, "zh")) for ln in s_.split("\n")]
     heads = [ln for ln in lines if ln.startswith("### ") and "👑" in ln]
     assert len(heads) == 1 and heads[0].startswith("### " + name)
+    # R210 rework：排名图 / 默认消息的第 1 行 = 记录 MVP（同一个顺序）
+    assert P.squad(rep)[0].name == name and P.discord_payload(rep, "zh")["embeds"][0]["description"].startswith(f"`1` **{name}**")
 
 
 def test_p9_no_app_narrowed_by_friends_ver(tmp_path):

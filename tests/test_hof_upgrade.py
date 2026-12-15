@@ -289,5 +289,5 @@ def test_discord_ach_names_use_cid_catalog(tmp_path):
     rep = F.report(1, champ_names=NAMES, kills=20)
     me = next(p for p in rep.players if p.me)
     me.unlocked = ["games_10", "champ_games_10@887", "hx_pi", "tx_first_collab", "champ_games@Gwen"]
-    txt = json.dumps(postgame.discord_payload(rep, "zh"), ensure_ascii=False)
+    txt = json.dumps(postgame.discord_full(rep, "zh"), ensure_ascii=False)
     assert "Gwen" in txt and A.build().get("hx_pi")["zh"] in txt

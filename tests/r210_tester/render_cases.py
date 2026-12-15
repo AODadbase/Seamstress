@@ -58,10 +58,24 @@ def save(out, name, data):
 
 
 def images(out, tag, rep, lang="zh"):
-    save(out, f"{tag}-rank.png", charts.render_rank(charts.rank_rows_from_report(rep), lang, len(rep.players)))
-    save(out, f"{tag}-rank-all.png", charts.render_rank(charts.rank_rows_from_report(rep, "all"), lang, len(rep.players), "all"))
-    save(out, f"{tag}-curve.png", charts.render_curve(P.curve_of(rep), lang, (rep.score8 or {}).get("lane_end")))
+    head = charts.head_from_report(rep, lang)
+    n = len(rep.players)
+    if rep.mode == "CHERRY":
+        save(out, f"{tag}-rank.png", charts.render_arena(charts.rank_rows_from_report(rep, "all", lang), lang, head))
+    else:
+        save(out, f"{tag}-rank.png", charts.render_rank(charts.rank_rows_from_report(rep, "mine", lang), lang, n, "mine", head))
+        save(out, f"{tag}-rank-all.png", charts.render_rank(charts.rank_rows_from_report(rep, "all", lang), lang, n, "all", head))
+    save(out, f"{tag}-matrix.png", charts.render_matrix(charts.rank_rows_from_report(rep, "mine", lang), head["axes"], lang))
+    c = P.curve_of(rep)
+    if c:
+        save(out, f"{tag}-curve.png", charts.render_curve(c, lang, (rep.score8 or {}).get("lane_end")))
     save(out, f"{tag}-radar.png", radar.render(rep, radar.members_for(rep), lang))
+
+
+def lead_curve(lead, events=()):
+    """Hand-made lead curve in the stored shape (postgame.curve_of)."""
+    return {"t": list(range(5, 5 + len(lead))), "lead": list(lead), "mine": [50 + v / 2 for v in lead], "enemy": [50 - v / 2 for v in lead],
+            "me": None, "events": list(events), "range": P.lead_range(lead), "final": lead[-1]}
 
 
 def main(out="/tmp/r210img"):
@@ -79,12 +93,14 @@ def main(out="/tmp/r210img"):
     images(out, "all50", force_scores(sim_rep(), [50, 50.4, 49.6, 50, 51, 50, 49, 50, 50, 50]))
     images(out, "x5v95", force_scores(sim_rep(), [95, 5, 95, 5, 50, 100, 0, 95, 5, 50]))
     images(out, "ties", force_scores(sim_rep(), [70, 70, 70, 40, 40, 70, 40, 40, 55, 55]))
-    # hand-made curves: flat, crossing, extreme
-    for name, c in (("flat", {"t": list(range(5, 31)), "mine": [50 + (i % 3) * 0.3 for i in range(26)], "enemy": [50 - (i % 2) * 0.4 for i in range(26)]}),
-                    ("extreme", {"t": list(range(5, 31)), "mine": [5 + i * 3.6 for i in range(26)], "enemy": [95 - i * 3.6 for i in range(26)]}),
-                    ("same-end", {"t": list(range(5, 31)), "mine": [40 + i * 0.5 for i in range(26)], "enemy": [60 - i * 0.3 for i in range(26)]}),
-                    ("two-pts", {"t": [5, 6], "mine": [30, 32], "enemy": [31, 29]}),
-                    ("top-edge", {"t": list(range(5, 31)), "mine": [99.5] * 26, "enemy": [98] * 26})):
+    # hand-made lead curves: flat, crossing, extreme, many events
+    ev = [{"t": 380 + 95 * i, "kind": k, "mine": i % 2 == 0} for i, k in enumerate(
+        ("grubs", "dragon", "grubs", "first_tower", "herald", "dragon", "dragon", "baron", "dragon", "elder", "baron"))]
+    for name, c in (("flat", lead_curve([(i % 3) * 0.3 - 0.3 for i in range(26)])),
+                    ("extreme", lead_curve([-55 + i * 4.4 for i in range(26)], ev)),
+                    ("crossing", lead_curve([10 * ((i % 8) - 4) / 4 for i in range(26)], ev[:5])),
+                    ("two-pts", lead_curve([-1, 3])),
+                    ("events", lead_curve([i * 0.8 - 6 for i in range(26)], ev))):
         save(out, f"curve-{name}.png", charts.render_curve(c, "zh", 800))
     for mid in H.real_ids():
         m, t = H.load(mid)

@@ -41,7 +41,7 @@
        "kda": 56,
        "dmg": 90,
        "tank": 65,
-       "farm": 90,
+       "farm": 0,
        "support": 51,
        "cc": 65,
        "map": 0,
@@ -51,7 +51,7 @@
        "kda": 2,
        "dmg": 1,
        "tank": 4,
-       "farm": 1,
+       "farm": 0,
        "support": 2,
        "cc": 3,
        "map": 0,
@@ -109,9 +109,10 @@
        ]
       ],
       "bt": "main_carry",
-      "tot": 72.0,
+      "tot": 69.0,
       "trk": 2,
-      "role": ""
+      "role": "",
+      "grk": 2
      },
      {
       "key": "a1b2c3d4e5f60718",
@@ -136,7 +137,7 @@
        "kda": 90,
        "dmg": 84,
        "tank": 90,
-       "farm": 78,
+       "farm": 0,
        "support": 90,
        "cc": 90,
        "map": 0,
@@ -146,7 +147,7 @@
        "kda": 1,
        "dmg": 2,
        "tank": 1,
-       "farm": 3,
+       "farm": 0,
        "support": 1,
        "cc": 1,
        "map": 0,
@@ -204,9 +205,10 @@
        ]
       ],
       "bt": "the_wall",
-      "tot": 87.1,
+      "tot": 88.7,
       "trk": 1,
-      "role": ""
+      "role": "",
+      "grk": 1
      }
     ]
    },
@@ -240,7 +242,7 @@
        "kda": 32,
        "dmg": 70,
        "tank": 83,
-       "farm": 82,
+       "farm": 0,
        "support": 33,
        "cc": 48,
        "map": 0,
@@ -250,7 +252,7 @@
        "kda": 3,
        "dmg": 3,
        "tank": 2,
-       "farm": 2,
+       "farm": 0,
        "support": 3,
        "cc": 4,
        "map": 0,
@@ -308,9 +310,10 @@
        ]
       ],
       "bt": "lifeline",
-      "tot": 61.4,
+      "tot": 58.0,
       "trk": 4,
-      "role": ""
+      "role": "",
+      "grk": 2
      },
      {
       "key": "name:Teemo4Life",
@@ -335,7 +338,7 @@
        "kda": 32,
        "dmg": 65,
        "tank": 74,
-       "farm": 78,
+       "farm": 0,
        "support": 32,
        "cc": 75,
        "map": 0,
@@ -345,7 +348,7 @@
        "kda": 3,
        "dmg": 4,
        "tank": 3,
-       "farm": 3,
+       "farm": 0,
        "support": 4,
        "cc": 2,
        "map": 0,
@@ -403,9 +406,10 @@
        ]
       ],
       "bt": "tempo_player",
-      "tot": 62.7,
+      "tot": 60.2,
       "trk": 3,
-      "role": ""
+      "role": "",
+      "grk": 1
      }
     ]
    },
@@ -439,7 +443,7 @@
        "kda": 30,
        "dmg": 39,
        "tank": 41,
-       "farm": 51,
+       "farm": 0,
        "support": 29,
        "cc": 35,
        "map": 0,
@@ -449,7 +453,7 @@
        "kda": 5,
        "dmg": 14,
        "tank": 5,
-       "farm": 5,
+       "farm": 0,
        "support": 5,
        "cc": 5,
        "map": 0,
@@ -507,9 +511,10 @@
        ]
       ],
       "bt": "cs_machine",
-      "tot": 44.6,
+      "tot": 43.5,
       "trk": 14,
-      "role": ""
+      "role": "",
+      "grk": 1
      },
      {
       "key": "name:斗魂0",
@@ -534,7 +539,7 @@
        "kda": 30,
        "dmg": 38,
        "tank": 41,
-       "farm": 51,
+       "farm": 0,
        "support": 29,
        "cc": 35,
        "map": 0,
@@ -544,7 +549,7 @@
        "kda": 5,
        "dmg": 16,
        "tank": 5,
-       "farm": 5,
+       "farm": 0,
        "support": 5,
        "cc": 5,
        "map": 0,
@@ -602,9 +607,10 @@
        ]
       ],
       "bt": "map_awareness",
-      "tot": 44.4,
+      "tot": 43.3,
       "trk": 16,
-      "role": ""
+      "role": "",
+      "grk": 2
      }
     ]
    },
@@ -638,7 +644,7 @@
        "kda": 30,
        "dmg": 40,
        "tank": 41,
-       "farm": 51,
+       "farm": 0,
        "support": 29,
        "cc": 35,
        "map": 0,
@@ -648,7 +654,7 @@
        "kda": 5,
        "dmg": 13,
        "tank": 5,
-       "farm": 5,
+       "farm": 0,
        "support": 5,
        "cc": 5,
        "map": 0,
@@ -706,9 +712,10 @@
        ]
       ],
       "bt": "engage_tank",
-      "tot": 44.7,
+      "tot": 43.7,
       "trk": 13,
-      "role": ""
+      "role": "",
+      "grk": 1
      },
      {
       "key": "name:斗魂2",
@@ -733,7 +740,7 @@
        "kda": 30,
        "dmg": 39,
        "tank": 41,
-       "farm": 51,
+       "farm": 0,
        "support": 29,
        "cc": 35,
        "map": 0,
@@ -743,7 +750,7 @@
        "kda": 5,
        "dmg": 14,
        "tank": 5,
-       "farm": 5,
+       "farm": 0,
        "support": 5,
        "cc": 5,
        "map": 0,
@@ -801,9 +808,10 @@
        ]
       ],
       "bt": "kda_master",
-      "tot": 44.6,
+      "tot": 43.5,
       "trk": 14,
-      "role": ""
+      "role": "",
+      "grk": 1
      }
     ]
    },
@@ -837,7 +845,7 @@
        "kda": 30,
        "dmg": 42,
        "tank": 41,
-       "farm": 51,
+       "farm": 0,
        "support": 29,
        "cc": 35,
        "map": 0,
@@ -847,7 +855,7 @@
        "kda": 5,
        "dmg": 10,
        "tank": 5,
-       "farm": 5,
+       "farm": 0,
        "support": 5,
        "cc": 5,
        "map": 0,
@@ -905,9 +913,10 @@
        ]
       ],
       "bt": "siege_engine",
-      "tot": 45.0,
+      "tot": 44.0,
       "trk": 10,
-      "role": ""
+      "role": "",
+      "grk": 1
      },
      {
       "key": "name:斗魂4",
@@ -932,7 +941,7 @@
        "kda": 30,
        "dmg": 41,
        "tank": 41,
-       "farm": 51,
+       "farm": 0,
        "support": 29,
        "cc": 35,
        "map": 0,
@@ -942,7 +951,7 @@
        "kda": 5,
        "dmg": 12,
        "tank": 5,
-       "farm": 5,
+       "farm": 0,
        "support": 5,
        "cc": 5,
        "map": 0,
@@ -1000,9 +1009,10 @@
        ]
       ],
       "bt": "assist_master",
-      "tot": 44.9,
+      "tot": 43.8,
       "trk": 12,
-      "role": ""
+      "role": "",
+      "grk": 1
      }
     ]
    },
@@ -1036,7 +1046,7 @@
        "kda": 30,
        "dmg": 43,
        "tank": 41,
-       "farm": 51,
+       "farm": 0,
        "support": 29,
        "cc": 35,
        "map": 0,
@@ -1046,7 +1056,7 @@
        "kda": 5,
        "dmg": 9,
        "tank": 5,
-       "farm": 5,
+       "farm": 0,
        "support": 5,
        "cc": 5,
        "map": 0,
@@ -1104,9 +1114,10 @@
        ]
       ],
       "bt": "glass_cannon",
-      "tot": 45.1,
+      "tot": 44.2,
       "trk": 9,
-      "role": ""
+      "role": "",
+      "grk": 1
      },
      {
       "key": "name:斗魂6",
@@ -1131,7 +1142,7 @@
        "kda": 30,
        "dmg": 42,
        "tank": 41,
-       "farm": 51,
+       "farm": 0,
        "support": 29,
        "cc": 35,
        "map": 0,
@@ -1141,7 +1152,7 @@
        "kda": 5,
        "dmg": 10,
        "tank": 5,
-       "farm": 5,
+       "farm": 0,
        "support": 5,
        "cc": 5,
        "map": 0,
@@ -1199,9 +1210,10 @@
        ]
       ],
       "bt": "rampage",
-      "tot": 45.0,
+      "tot": 44.0,
       "trk": 10,
-      "role": ""
+      "role": "",
+      "grk": 1
      }
     ]
    },
@@ -1235,7 +1247,7 @@
        "kda": 30,
        "dmg": 44,
        "tank": 41,
-       "farm": 51,
+       "farm": 0,
        "support": 29,
        "cc": 35,
        "map": 0,
@@ -1245,7 +1257,7 @@
        "kda": 5,
        "dmg": 7,
        "tank": 5,
-       "farm": 5,
+       "farm": 0,
        "support": 5,
        "cc": 5,
        "map": 0,
@@ -1303,9 +1315,10 @@
        ]
       ],
       "bt": "sustain",
-      "tot": 45.3,
+      "tot": 44.3,
       "trk": 7,
-      "role": ""
+      "role": "",
+      "grk": 1
      },
      {
       "key": "name:斗魂8",
@@ -1330,7 +1343,7 @@
        "kda": 30,
        "dmg": 44,
        "tank": 41,
-       "farm": 51,
+       "farm": 0,
        "support": 29,
        "cc": 35,
        "map": 0,
@@ -1340,7 +1353,7 @@
        "kda": 5,
        "dmg": 7,
        "tank": 5,
-       "farm": 5,
+       "farm": 0,
        "support": 5,
        "cc": 5,
        "map": 0,
@@ -1398,9 +1411,10 @@
        ]
       ],
       "bt": "cc_core",
-      "tot": 45.3,
+      "tot": 44.3,
       "trk": 7,
-      "role": ""
+      "role": "",
+      "grk": 1
      }
     ]
    },
@@ -1434,7 +1448,7 @@
        "kda": 30,
        "dmg": 46,
        "tank": 41,
-       "farm": 51,
+       "farm": 0,
        "support": 29,
        "cc": 35,
        "map": 0,
@@ -1444,7 +1458,7 @@
        "kda": 5,
        "dmg": 5,
        "tank": 5,
-       "farm": 5,
+       "farm": 0,
        "support": 5,
        "cc": 5,
        "map": 0,
@@ -1502,9 +1516,10 @@
        ]
       ],
       "bt": "economy_core",
-      "tot": 45.6,
+      "tot": 44.7,
       "trk": 5,
-      "role": ""
+      "role": "",
+      "grk": 1
      },
      {
       "key": "name:斗魂10",
@@ -1529,7 +1544,7 @@
        "kda": 30,
        "dmg": 45,
        "tank": 41,
-       "farm": 51,
+       "farm": 0,
        "support": 29,
        "cc": 35,
        "map": 0,
@@ -1539,7 +1554,7 @@
        "kda": 5,
        "dmg": 6,
        "tank": 5,
-       "farm": 5,
+       "farm": 0,
        "support": 5,
        "cc": 5,
        "map": 0,
@@ -1597,9 +1612,10 @@
        ]
       ],
       "bt": "ward_hunter",
-      "tot": 45.4,
+      "tot": 44.5,
       "trk": 6,
-      "role": ""
+      "role": "",
+      "grk": 2
      }
     ]
    }
@@ -1617,6 +1633,7 @@
   ],
   "s8": {
    "na": [
+    "farm",
     "map"
    ],
    "rank": null,
@@ -1625,7 +1642,8 @@
     "timeline": true
    },
    "lane_end": null,
-   "fights": 4
+   "fights": 4,
+   "profile": "arena"
   },
   "v": 2,
   "score": [
