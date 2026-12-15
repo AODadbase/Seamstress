@@ -43,18 +43,13 @@ def radar_phrases() -> list[str]:
     """雷达图 / 排名图 / 曲线图实际会画的固定文字（标题带、说明、"（我）"、八维轴名、分路简称，两种语言）。"""
     sys.path.insert(0, ROOT)
     import re
-    from seamstress import charts, postgame, radar                # noqa: PLC0415
+    from seamstress import postgame, radar                # noqa: PLC0415
     out = []
     for d in (radar.TITLE, radar.NOTE, radar.NOTE_LOBBY, radar.ME_MARK):
         out += list(d.values())
     for lang in postgame.SIX_NAMES.values():
         out += list(lang.values())
-    # R210：排名图 / 评分曲线的固定文字与分路简称（玩家名字仍走系统字体）
-    for d in (charts.TEXT, charts.ROLE_SHORT):
-        for lang in d.values():
-            for v in lang.values():
-                for t in (v.values() if isinstance(v, dict) else (v,)):
-                    out.append(re.sub(r"\{\w+\}", "", t))
+    # R210 round 2：排名图 / 曲线 / 整卡改用随包的战报字体（REPORT，见下），它们的文字不再进粉笔子集
     return out
 
 
@@ -173,16 +168,170 @@ def check() -> list[str]:
     return errs
 
 
+# =====================================================================================================
+# 战报图字体（R210 round 2）：owner 觉得系统字体（雅黑 / 苹方）生硬，而且 Win / Mac 不一样 → 三套 OFL 字体的子集随包走，
+# 两个平台画出来完全相同。角色与文件登记在 `seamstress/charts.py` 的 REPORT_FONTS（改字体只改那张表 + 重新跑本工具）。
+#   展示字（只画结果字标）  Smiley Sans Oblique 得意黑        → report-display.ttf
+#   正文 400 / 500          Noto Sans SC Regular / Medium     → report-sans-400.ttf / report-sans-500.ttf
+#   数字 500 / 600          Barlow Semi Condensed Medium / SemiBold → report-num-500.ttf / report-num-600.ttf
+# 用法：python3 tools/subset_font.py --report-src <放着原版 ttf 的目录>      # 生成 5 个子集
+#       python3 tools/subset_font.py --check                                   # 连同粉笔字体一起校验
+# OFL：三套都是 SIL OFL 1.1。得意黑的 OFL.txt 声明保留名 "Smiley" / "得意黑"，思源 / Noto 的版权行带保留名 "Source"，
+# Barlow 没有保留名。子集是修改版 → 一律改名为 "Seamstress Report …"（name 表只留版权 0 与许可 13 / 14 原文），
+# 文件名也不含保留名。各自的版权行 + OFL 全文在 `seamstress/ui/assets/licenses/`（OFL-1.1.txt 与 FONTS-NOTICE.txt）。
+# =====================================================================================================
+REPORT = {
+    # 输出文件: (原版文件名, 家族名, 样式, 预算字节, 字符集函数名)
+    "report-display.ttf": ("SmileySans-Oblique.ttf", "Seamstress Report Display", "Regular", 40 * 1024, "display_chars"),
+    "report-sans-400.ttf": ("NotoSansSC-400.ttf", "Seamstress Report Sans", "Regular", 2400 * 1024, "sans400_chars"),
+    "report-sans-500.ttf": ("NotoSansSC-500.ttf", "Seamstress Report Sans Medium", "Regular", 1400 * 1024, "sans500_chars"),
+    "report-num-500.ttf": ("BarlowSemiCondensed-Medium.ttf", "Seamstress Report Num Medium", "Regular", 24 * 1024, "num_chars"),
+    "report-num-600.ttf": ("BarlowSemiCondensed-SemiBold.ttf", "Seamstress Report Num SemiBold", "Regular", 24 * 1024, "num_chars"),
+}
+REPORT_RESERVED = ("Smiley", "得意黑", "Source", "Noto", "Barlow")      # 改名后的 name 表里不该再出现的名字（版权 / 许可行除外）
+LATIN = "".join(chr(c) for c in range(0x20, 0x7F)) + "".join(chr(c) for c in range(0xA0, 0x180))
+CJK_PUNCT = ("".join(chr(c) for c in range(0x3000, 0x3100)) + "".join(chr(c) for c in range(0xFF01, 0xFFEF))
+             + "—…·“”‘’−–×•‥※→←↑↓°‰€")
+# GB2312 之外、英雄中文名 / 常见 ID 里会出现的字（塔莉垭 的 垭 不在 GB2312）
+EXTRA_HAN = "垭琊祎玥璟昇堃喆淼犇燚鑫犟翀"
+
+
+def _gb2312(level2: bool) -> str:
+    out = []
+    for hi in range(0xB0, 0xF8 if level2 else 0xD8):
+        for lo in range(0xA1, 0xFF):
+            try:
+                out.append(bytes([hi, lo]).decode("gb2312"))
+            except UnicodeDecodeError:
+                pass
+    return "".join(out)
+
+
+def report_strings() -> list[str]:
+    """战报图 / 一句话评价 / 播报称号里**我们自己写的**全部文字（两种语言）：这些字必须在正文子集里。"""
+    sys.path.insert(0, ROOT)
+    import re
+    from seamstress import broadcast, charts, commentary, postgame, score8      # noqa: PLC0415
+    out = []
+
+    def walk(o):
+        if isinstance(o, str):
+            out.append(re.sub(r"\{\w*\}", "", o))
+        elif isinstance(o, dict):
+            for v in o.values():
+                walk(v)
+        elif isinstance(o, (list, tuple)):
+            for v in o:
+                walk(v)
+    walk([charts.TEXT, charts.ROLE_SHORT, charts.AXIS_SHORT, postgame.MODE_NAMES, postgame.QUEUE_NAMES, score8.NAMES])
+    walk([list(t[1:3]) for t in commentary.T])
+    for t in broadcast.TITLES:
+        for lang in ("zh", "en"):
+            out.append(broadcast.text(t.id, lang))
+    return out
+
+
+def display_chars() -> str:
+    """展示字只画结果字标：胜利 / 失利 / 结束 / 重开 / 第 n 名 + 英文全大写。"""
+    sys.path.insert(0, ROOT)
+    from seamstress import charts      # noqa: PLC0415
+    words = "".join(str(v) for lang in charts.TEXT.values() for k, v in lang.items() if k in charts.DISPLAY_KEYS)
+    return "".join(sorted(set(LATIN[:95]) | set(words) - {"{", "}"}))
+
+
+def sans400_chars() -> str:
+    return "".join(sorted(set(LATIN) | set(CJK_PUNCT) | set(_gb2312(True)) | set(EXTRA_HAN) | set("".join(report_strings()))))
+
+
+def sans500_chars() -> str:
+    """名字用的 Medium：GB2312 一级字 + 假名 + 拉丁；不在里面的字先回退到 400 子集（全 GB2312），再回退系统字体。"""
+    return "".join(sorted(set(LATIN) | set(CJK_PUNCT) | set(_gb2312(False)) | set(EXTRA_HAN)))
+
+
+def num_chars() -> str:
+    return LATIN[:95] + "−–·…×"
+
+
+def _rename(font, family: str, style: str, note: str) -> None:
+    name = font["name"]
+    ver = name.getDebugName(5) or ""
+    name.names = [r for r in name.names if r.nameID in (0, 13, 14)]
+    ps = family.replace(" ", "") + "-" + style
+    for nid, val in ((1, family), (2, style), (3, f"{family}:{ver}"), (4, family), (5, ver), (6, ps), (10, note)):
+        name.setName(val, nid, 3, 1, 0x409)
+        name.setName(val, nid, 1, 0, 0)
+
+
+def build_report(src_dir: str) -> None:
+    from fontTools import subset
+    from fontTools.ttLib import TTFont
+    os.makedirs(OUT_DIR, exist_ok=True)
+    for out, (src, family, style, _budget, fn) in REPORT.items():
+        chars = globals()[fn]()
+        opts = subset.Options()
+        opts.layout_features = ["kern", "locl"]
+        opts.name_IDs = [0, 1, 2, 3, 4, 5, 6, 13, 14]
+        opts.name_languages = [0x409]
+        opts.notdef_outline = True
+        opts.hinting = False
+        font = TTFont(os.path.join(src_dir, src))
+        sub = subset.Subsetter(opts)
+        sub.populate(text=chars)
+        sub.subset(font)
+        _rename(font, family, style, "Subset of an SIL OFL 1.1 typeface (see FONTS-NOTICE.txt), renamed for Seamstress per OFL section 3.")
+        font["head"].modified = font["head"].created          # 可重复生成：同样的输入 → 同样的字节
+        font.save(os.path.join(OUT_DIR, out))
+        print(f"{out}: {os.path.getsize(os.path.join(OUT_DIR, out))} B，{len(font.getBestCmap())} 个字")
+
+
+def check_report() -> list[str]:
+    """战报图字体：5 个子集都在、不超预算、改过名、我们自己写的每个字都有字形。"""
+    from fontTools.ttLib import TTFont
+    errs = []
+    cmaps = {}
+    for out, (_src, family, _style, budget, _fn) in REPORT.items():
+        path = os.path.join(OUT_DIR, out)
+        if not os.path.exists(path):
+            errs.append(f"缺少 {path}")
+            continue
+        if os.path.getsize(path) > budget:
+            errs.append(f"{out} {os.path.getsize(path)} 字节 > {budget}")
+        font = TTFont(path)
+        if font["name"].getDebugName(1) != family:
+            errs.append(f"{out} 家族名不是 {family}")
+        for r in font["name"].names:
+            if r.nameID not in (0, 13, 14) and any(w in r.toUnicode() for w in REPORT_RESERVED):
+                errs.append(f"{out} name {r.nameID} 仍含保留名：{r.toUnicode()}")
+        cmaps[out] = font.getBestCmap()
+    if errs:
+        return errs
+    need = set("".join(report_strings())) - {"\n", "\r", "\t", " ", "\u3000"}
+    miss = sorted(c for c in need if ord(c) not in cmaps["report-sans-400.ttf"])
+    if miss:
+        errs.append("report-sans-400 缺字：" + "".join(miss))
+    miss = sorted(c for c in display_chars() if not c.isspace() and ord(c) not in cmaps["report-display.ttf"])
+    if miss:
+        errs.append("report-display 缺字：" + "".join(miss))
+    for out in ("report-num-500.ttf", "report-num-600.ttf"):
+        miss = sorted(c for c in "0123456789#/:+−-–.%·…" if ord(c) not in cmaps[out])
+        if miss:
+            errs.append(f"{out} 缺字：" + "".join(miss))
+    return errs
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--src", help="LXGWWenKai-Regular.ttf（原版，开发期下载，不进仓库）")
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--report-src", help="放着 SmileySans / NotoSansSC / BarlowSemiCondensed 原版 ttf 的目录（开发期下载，不进仓库）")
     a = ap.parse_args()
+    if a.report_src:
+        build_report(a.report_src)
     if a.src:
         build(a.src)
         with open(OUT, "rb") as f:
             print(f"{OUT}: {os.path.getsize(OUT)} B sha256 {hashlib.sha256(f.read()).hexdigest()}")
-    errs = check()
+    errs = check() + check_report()
     for e in errs:
         print("FAIL:", e)
     if not errs:

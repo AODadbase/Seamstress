@@ -1011,6 +1011,56 @@
    "c2pa": false,
    "notes": "original Hallowed shears r3.3 (design u0/src/r3.3/gwen33.py output); kept as the one-switch fallback if the Riot fan-content licence is withdrawn (Amendment 8d PM ruling)",
    "ai_generated": true
+  },
+  {
+   "file": "seamstress/ui/assets/fonts/report-display.ttf",
+   "source_url": "https://github.com/atelier-anchor/smiley-sans",
+   "author": "atelierAnchor",
+   "license": "OFL-1.1",
+   "modified": true,
+   "c2pa": false,
+   "notes": "subset of Smiley Sans Oblique v2.0.1 (result wordmark only) by tools/subset_font.py; renamed 'Seamstress Report Display' (OFL Reserved Font Names: Smiley / 得意黑); copyright notices and OFL text shipped as seamstress/ui/assets/licenses/FONTS-NOTICE.txt",
+   "sha256": "62e2ac4ad8c5e47c8fa60d7f1a3a9f1d5b88b28c4804d610952fbed9385ffad6"
+  },
+  {
+   "file": "seamstress/ui/assets/fonts/report-sans-400.ttf",
+   "source_url": "https://github.com/notofonts/noto-cjk",
+   "author": "Adobe; Google (Noto Sans SC)",
+   "license": "OFL-1.1",
+   "modified": true,
+   "c2pa": false,
+   "notes": "subset of Noto Sans SC Regular v2.004 (GB2312 + kana + Latin) by tools/subset_font.py; renamed 'Seamstress Report Sans' (OFL Reserved Font Name: Source); copyright notices and OFL text shipped as seamstress/ui/assets/licenses/FONTS-NOTICE.txt",
+   "sha256": "b24aebd2a4f250d9ca9c2313e5c69670b17183fac57ea75cabbc7d1e6fc3cb0f"
+  },
+  {
+   "file": "seamstress/ui/assets/fonts/report-sans-500.ttf",
+   "source_url": "https://github.com/notofonts/noto-cjk",
+   "author": "Adobe; Google (Noto Sans SC)",
+   "license": "OFL-1.1",
+   "modified": true,
+   "c2pa": false,
+   "notes": "subset of Noto Sans SC Medium v2.004 (GB2312 level 1 + kana + Latin) by tools/subset_font.py; renamed 'Seamstress Report Sans Medium' (OFL Reserved Font Name: Source); copyright notices and OFL text shipped as seamstress/ui/assets/licenses/FONTS-NOTICE.txt",
+   "sha256": "06ad6238e764f659fd4933e0d10dfc0275b5c68075d4ae39d0fc4055a7f5e9bb"
+  },
+  {
+   "file": "seamstress/ui/assets/fonts/report-num-500.ttf",
+   "source_url": "https://github.com/jpt/barlow",
+   "author": "The Barlow Project Authors",
+   "license": "OFL-1.1",
+   "modified": true,
+   "c2pa": false,
+   "notes": "subset of Barlow Semi Condensed Medium v1.408 (digits and numeric punctuation) by tools/subset_font.py; renamed 'Seamstress Report Num Medium'; copyright notices and OFL text shipped as seamstress/ui/assets/licenses/FONTS-NOTICE.txt",
+   "sha256": "af786bf1879aaca8003448ca36aabe2f71858affa234b62a9e527a238c79ed7f"
+  },
+  {
+   "file": "seamstress/ui/assets/fonts/report-num-600.ttf",
+   "source_url": "https://github.com/jpt/barlow",
+   "author": "The Barlow Project Authors",
+   "license": "OFL-1.1",
+   "modified": true,
+   "c2pa": false,
+   "notes": "subset of Barlow Semi Condensed SemiBold v1.408 (digits and numeric punctuation) by tools/subset_font.py; renamed 'Seamstress Report Num SemiBold'; copyright notices and OFL text shipped as seamstress/ui/assets/licenses/FONTS-NOTICE.txt",
+   "sha256": "86ba22017dbfa3784c1685ff79c45307bfda2e712d846e161142e05d113d9a96"
   }
  ]
 }

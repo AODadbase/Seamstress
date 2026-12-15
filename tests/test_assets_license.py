@@ -34,7 +34,12 @@ RIOT_FAN_ALLOW = {"seamstress/ui/assets/shears/gwen-scissors-r35.svg"}
 RIOT_HOSTS = ("riotgames.com", "leagueoflegends.com", "communitydragon.org", "ddragon.leagueoflegends.com")
 BANNED_SOURCE = ("communitydragon", "ddragon.leagueoflegends.com")
 BANNED_SOURCE_CI = ("communitydragon", "ddragon")          # test_10 用：小写后做子串匹配
-BUDGET = 1_500_000          # ⑦ 新增素材合计（字节）
+BUDGET = 1_500_000          # ⑦ 新增素材合计（字节）；战报图字体另算（见下）
+# R210 round 2（George 2026-12-15："字体有点生硬，换个更好看的字体"）：战报图不再读系统字体，改带 OFL 字体子集
+# （得意黑字标 + Noto Sans SC 400 / 500 + Barlow Semi Condensed 500 / 600，Win / Mac 出图逐像素相同）。中文正文字体两个字重
+# 就超过了 ⑦ 的 1.5 MB，所以单独给一个上限；其余新增素材仍按 BUDGET 算。
+REPORT_FONT_PREFIX = "seamstress/ui/assets/fonts/report-"
+REPORT_FONT_BUDGET = 3_700_000
 SOURCE_EXT = (".html", ".js", ".css")
 
 
@@ -224,9 +229,11 @@ def test_6_credits_in_sync(manifest):
 def test_7_size_budget():
     with open(BASELINE, encoding="utf-8") as f:
         base = json.load(f)
-    now = sum(os.path.getsize(os.path.join(ROOT, p)) for p in scan())
-    added = now - base["total"]
+    size = {p: os.path.getsize(os.path.join(ROOT, p)) for p in scan()}
+    fonts = sum(n for p, n in size.items() if p.startswith(REPORT_FONT_PREFIX))
+    added = sum(size.values()) - fonts - base["total"]
     assert added <= BUDGET, f"新增素材 {added} 字节，超过 {BUDGET}"
+    assert 0 < fonts <= REPORT_FONT_BUDGET, f"战报图字体 {fonts} 字节，超过 {REPORT_FONT_BUDGET}"
 
 
 def test_8_user_supplied_only_for_icon_and_derivatives(entries):
