@@ -137,7 +137,8 @@ def test_discord_payload_limits():
     assert "胜利" in zh[0]["title"] and "极地大乱斗" in zh[0]["title"]
     assert "thumbnail" not in zh[0]                       # C.0 / P7：整条战报不嵌任何 Riot 素材
     assert "针织成就 · 已解锁 27" in zh[-1]["footer"]["text"] and "/100" not in zh[-1]["footer"]["text"]   # A.5
-    assert len(zh) == 3                                   # 总览 + 我方 + 高光（成就），没有对面
+    assert len(zh) == 4                                   # 总览 + 我方 + 全场排名 + 高光（成就，最后），没有对面
+    assert zh[-1]["title"] == "✨ 本局高光" and zh[-2]["title"] == "📋 全场评分排名"
     assert "五杀传说" in zh[1]["description"]
 
 
@@ -190,14 +191,15 @@ def test_six_ranks_and_report_text():
     postgame.assign_titles(rep)
     me = next(p for p in rep.players if p.me)
     assert set(me.ranks) == set(postgame.SIX) and me.ranks["dmg"] == 1
-    assert all(1 <= r <= 10 for p in rep.players for r in p.ranks.values())
+    assert all(p.ranks["map"] == 0 for p in rep.players)             # 大乱斗没有地图控制 → n/a（名次 0）
+    assert all(1 <= r <= 10 for p in rep.players for k, r in p.ranks.items() if k != "map")
     pl = postgame.discord_payload(rep, "zh")
     txt = json.dumps(pl, ensure_ascii=False)
-    assert "六维" in txt and "存活" in txt and "视野 " not in txt       # 大乱斗用存活代替视野
+    assert "八维" in txt and "存活" in txt and "地图控制" not in txt
     assert sum(postgame._embed_len(e) for e in pl["embeds"]) <= 6000
     rep2 = postgame.parse(eog(mode="CLASSIC"))
     postgame.assign_titles(rep2)
-    assert "视野" in json.dumps(postgame.discord_payload(rep2, "zh"), ensure_ascii=False)
+    assert "地图控制" in json.dumps(postgame.discord_payload(rep2, "zh"), ensure_ascii=False)
 
 
 def test_survival_estimated_when_dead_time_missing():
@@ -210,7 +212,7 @@ def test_survival_estimated_when_dead_time_missing():
         p.s = {k: v for k, v in p.s.items() if "DEAD" not in k}
         p.s["LEVEL"] = 10 + i % 5
     P.rank_six(rep)
-    ranks = {p.ranks["vision"] for p in rep.players}
+    ranks = {p.ranks["survive"] for p in rep.players}
     assert len(ranks) > 1          # 不再全员并列第一
 
 
@@ -501,9 +503,9 @@ def test_p7_coin_section_net_after_fee_and_fee_line():
     assert lines[2] == "🛡️ 承伤最高 · 无人押中，全部退还"
     assert lines[3] == "👑 双冠 · 无人押注"
     assert lines[-1] == "-# 手续费回收 4 🪙"
-    # 位置：高光之后、对面之前
+    # 位置：对面之前；高光（成就）永远最后（R210）
     titles = [e.get("title") for e in pl["embeds"]]
-    assert titles.index("💰 SS币押注") == len(titles) - 2 and titles[-1] == "敌方阵容"
+    assert titles.index("💰 SS币押注") == titles.index("敌方阵容") - 1 and titles[-1] == "✨ 本局高光"
     en = postgame.discord_payload(rep, "en")
     assert "-# 4 🪙 in fees" in _desc(en) and "🔥 Top damage · me ✓ +76" in _desc(en)
     # discord_coins 关：没有币段落
@@ -550,7 +552,7 @@ def test_p7_fame_names_callout_and_duel_embed():
     de = next(e for e in es if e.get("color") == 0xFFB3CF)
     dl = de["description"].split("\n")
     assert dl[0] == "**⚔️ 名人堂单挑「峡谷新兵」**"
-    assert dl[1] == "jinx 胜 · 六维名次和 18 vs 27 · +95 🪙（手续费 −5）"
+    assert dl[1] == "jinx 胜 · 八维名次和 18 vs 27 · +95 🪙（手续费 −5）"
     assert dl[2] == "-# 今日「峡谷新兵」归 jinx；garen 可更换称号或押 200 🪙 重赛"
     titles = [e.get("title") for e in es]
     assert es.index(de) == titles.index("💰 SS币押注") - 1                   # 单挑在币段落前

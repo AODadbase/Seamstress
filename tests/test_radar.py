@@ -57,7 +57,7 @@ def test_3_normalization_zero_axis_and_survival_label():
     top = P.six_top(rep)
     for k_i, k in enumerate(P.SIX):
         best = max(rep.players, key=lambda q: q.six[k])
-        assert P.six_norm(best, top)[k_i] == 1.0
+        assert P.six_norm(best, top)[k_i] == (1.0 if top[k] > 0 else 0.0)        # 读不到的维度（n/a）全场 0 → 画 0
     for p in rep.players:
         p.six["cc"] = 0
     top = P.six_top(rep)
@@ -334,8 +334,8 @@ def test_p8_title_band_and_me_marker_drawn():
 def test_p8_arena_note_and_no_bottom_note():
     rep = _rep()
     assert radar.NOTE_ARENA["zh"] == "（16 人）" and radar.NOTE_ARENA["en"] == " (16 players)"
-    assert radar.TITLE == {"zh": "六维图", "en": "Six stats"}
-    assert radar.NOTE == {"zh": "0-100 分 · 按本局全场最高值归一", "en": "ratings 0-100 · scaled to this game's best"}   # WS3
+    assert radar.TITLE == {"zh": "八维图", "en": "Eight stats"}                                          # R210：八边形
+    assert radar.NOTE == {"zh": "评分 0-100 · 对比分路基线", "en": "ratings 0-100 vs. role baselines"}
     assert radar.ME_MARK == {"zh": "（我）", "en": " (me)"}
     a = radar.render(rep, None, "zh")
     rep.mode = "CHERRY"
@@ -345,9 +345,9 @@ def test_p8_arena_note_and_no_bottom_note():
 
 # gate P7 条件 4：存活为估算值时顶点写 "≈23:14"（与 E.9b 名次表 / 雷达 tooltip 一致）
 def test_p8_estimated_survival_marked():
-    assert radar._value_text("vision", 87, "ARAM", True) == "≈87"          # WS3：顶点写复合评分
-    assert radar._value_text("vision", 87, "ARAM", False) == "87"
-    assert radar._value_text("vision", 31, "CLASSIC", True) == "31"
+    assert radar._value_text("survive", 87, "ARAM", True) == "≈87"         # WS3：顶点写复合评分；R210：存活是独立一轴
+    assert radar._value_text("survive", 87, "ARAM", False) == "87"
+    assert radar._value_text("map", 31, "CLASSIC", True) == "31"
     rep = _rep()
     rep.mode = "ARAM"
     a = radar.render(rep, None, "zh")

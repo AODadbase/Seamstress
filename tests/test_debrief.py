@@ -26,7 +26,7 @@ def fx(name):
 
 
 # 键名随数据变化的块（按轴 / 下标 / pid 做键）只比外层
-DYNAMIC = {"first", "kp", "scores", "names", "obj", "labels", "fame"}
+DYNAMIC = {"first", "kp", "scores", "names", "obj", "labels", "fame", "sub", "subs", "gank", "gl"}   # R210：sub 的键 = 本局读得到的维度
 EXTRA = {"names"}                                   # gate P7 条件 6 新增的顶层查名表（gates/P8.md 偏离）
 
 
@@ -76,7 +76,8 @@ def test_1_build_six_first_mvp_and_fixture_keys(tmp_path):
     for j, k in enumerate(P.SIX):
         ones = [i for i, p in enumerate(ps) if p["ranks"][k] == 1]
         assert six["first"][k] == (ones[0] if len(ones) == 1 else ones)
-    assert isinstance(six["first"]["farm"], list) and len(six["first"]["farm"]) > 1          # 并列 → 数组
+    assert all(len(f) > 1 for f in six["first"].values() if isinstance(f, list))            # 并列 → 数组
+    assert six["sv"] == 3 and len(six["total"]) == 10 and min(six["trank"]) == 1
     n_mine = len(v["game"]["teams"][0]["players"])
     # 裁定 2（gate P8 / P9 条件 1）：王冠 = 对局记录里的 MVP（game.players[].mvp），不再用 rank_sum 链
     assert six["mvp"] == next(i for i in range(n_mine) if ps[i]["mvp"])
@@ -85,7 +86,7 @@ def test_1_build_six_first_mvp_and_fixture_keys(tmp_path):
     for r, nr in zip(six["values"], six["norm"]):
         for j in range(6):
             assert nr[j] == (0.0 if top[j] <= 0 else round(max(0.06, r[j] / top[j]), 3))
-    assert six["labels"]["zh"][5] == "视野" and v["kp"] == {str(i): ps[i]["kp"] for i in range(n_mine)}
+    assert six["labels"]["zh"][six["axes"].index("map")] == "地图控制" and v["kp"] == {str(i): ps[i]["kp"] for i in range(n_mine)}
     same_keys(v, fx("debrief.full5"))
     assert [m["name"] for m in v["mates"]] == ["me", "sona", "jinx", "malph"]                 # 我 → lobby 顺序
     assert [m["slot"] for m in v["mates"]] == [0, 1, 2, 3] and v["round"] == str(GID) and (v["index"], v["of"]) == (1, 1)
@@ -190,7 +191,8 @@ def test_3_arena_my_subteam(tmp_path):
     assert [m["name"] for m in v["mates"]] == ["me", "a4"]                              # 只算我的小队
     assert len(v["game"]["teams"][0]["players"]) == 2 and set(v["kp"]) == {"0", "1"}
     assert v["six"]["mvp"] in (0, 1) and v["six"]["mvp_enemy"] == -1                  # 斗魂没有"敌方 MVP"（裁定 2）
-    assert v["six"]["labels"]["zh"][5] == "存活"
+    ax = v["six"]["axes"]
+    assert v["six"]["labels"]["zh"][ax.index("survive")] == "存活" and "map" in v["six"]["na"]   # 斗魂没有地图控制
     same_keys(v, fx("debrief.arena"))
 
 
@@ -312,6 +314,27 @@ def test_8_api_envelope_and_read(tmp_path):
     assert "debrief" in app_mod.DEBRIEF_APIS and "debrief_list" in app_mod.DEBRIEF_APIS
 
 
+# R210：debrief_chart（排名图 / 全场排名图 / 评分曲线）走同一个外壳；旧记录 / 没有时间线 → png None
+def test_r210_debrief_chart_api(tmp_path):
+    e = Env(tmp_path)
+    env = lambda name, a: app_mod.envelope(app_mod.debrief_api, e.d, name, a)    # noqa: E731
+    e.play()
+    rnd = str(GID)
+    for kind in ("rank", "rank_all"):
+        out = env("debrief_chart", {"round": rnd, "kind": kind, "lang": "zh"})
+        assert out["ok"] and out["data"]["png"].startswith("data:image/png;base64,iVBORw0KGgo")
+        same_keys(out["data"], fx("debrief_chart.png"))
+    assert env("debrief_chart", {"round": rnd, "kind": "curve"}) == {"ok": True, "data": fx("debrief_chart.none")}   # 没有时间线
+    assert env("debrief_chart", {"round": "999", "kind": "rank"}) == {"ok": False, "error": "unknown"}
+    assert env("debrief_chart", {"round": rnd, "kind": "nope"}) == {"ok": False, "error": "unknown"}
+    assert "debrief_chart" in app_mod.DEBRIEF_APIS
+    # 2.0.3 的旧记录（sv 2）→ 不画
+    g = e.d.data["games"][rnd]["game"]
+    g["sv"] = 2
+    e.d._charts.clear()
+    assert env("debrief_chart", {"round": rnd, "kind": "rank"})["data"]["png"] is None
+
+
 # ⑨ 消息字段白名单：不含 puuid / 欠款 / 路径；带 puuid 的 eog 走真实发送路径，消息确实发出（gate P7 条件 5）
 def test_9_message_whitelist_no_puuid_no_debt_actually_sent(tmp_path):
     e = played(tmp_path, msgs=())
@@ -358,8 +381,9 @@ def test_11_summary_and_survival_estimate(tmp_path):
     me_i = next(i for i, p in enumerate(ps) if p["me"])
     assert v["six"]["est"] == [i for i, p in enumerate(ps) if p["dead_est"]] and me_i not in v["six"]["est"]
     assert len(v["six"]["est"]) == 9
-    alive = [r[5] for r in v["six"]["values"]]
-    assert len(set(alive)) > 1 and v["six"]["labels"]["zh"][5] == "存活"            # 不再全员并列
+    j = v["six"]["axes"].index("survive")
+    alive = [r[j] for r in v["six"]["values"]]
+    assert len(set(alive)) > 1 and v["six"]["labels"]["zh"][j] == "存活"            # 不再全员并列
     for m in v["mates"]:
         p = ps[m["idx"]]
         s = m["summary"]
@@ -367,9 +391,9 @@ def test_11_summary_and_survival_estimate(tmp_path):
         assert s["kda"] == f"{p['k']}/{p['d']}/{p['a']}" and s["kp"] == p["kp"]
         assert s["rank_sum"] == sum(p["ranks"].values()) and s["alive"] == v["game"]["len"] - p["dead"]
         assert s["alive_est"] == p["dead_est"]
-        # WS3：六维第 6 轴是存活**评分**（0–100），存活秒数只在概要块里；它的"存活时间占比"子指标与概要块同一来源
-        sub = dict((r[0], r[1]) for r in p["sub"]["vision"])
-        assert abs(sub["alive_pct"] - s["alive"] / v["game"]["len"]) < 0.01
+        # WS3 / R210：存活轴是**评分**（0–100），存活秒数只在概要块里；它的"存活时间占比"子指标与概要块同一来源
+        sub = dict((r[0], r[1]) for r in p["sub"]["survive"])
+        assert abs(sub["alive"] - s["alive"] / v["game"]["len"]) < 0.01
     me = mate(v, "me")
     assert me["summary"]["ach_n"] == len(me["ach"]) + me["ach_more"]
     assert me["summary"]["title_n"] == len(me["titles"]["hidden"]) + len(me["titles"]["party"])
@@ -487,10 +511,10 @@ def test_p9_crown_is_record_mvp_everywhere(tmp_path, monkeypatch):
     v = e.d.view(None)
     ps = D.flat(v["game"])
     n_mine = len(v["game"]["teams"][0]["players"])
-    rank_sum = min(range(n_mine), key=lambda i: (sum(ps[i]["ranks"].values()), -ps[i]["dmg"], -ps[i]["kp"], ps[i]["d"], i))
     mvp = v["six"]["mvp"]
     assert ps[mvp]["mvp"] is True and [i for i in range(n_mine) if ps[i]["mvp"]] == [mvp]
-    assert rank_sum != mvp                                          # 夹具确实能区分两种算法
+    # R210：记录 MVP = 我方八维总分最高（不再是 rank_sum 链）
+    assert mvp == max(range(n_mine), key=lambda i: ps[i]["tot"]) and ps[mvp]["trk"] <= min(ps[i]["trk"] for i in range(n_mine))
     assert ps[v["six"]["mvp_enemy"]]["mvp"] and v["six"]["mvp_enemy"] >= n_mine
     assert not hasattr(D, "_mvp")
     name = ps[mvp]["name"]

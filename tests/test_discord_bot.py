@@ -74,12 +74,13 @@ def test_main_message_clean_and_within_limits(lang, seed, mode):
     assert "||" not in s                                   # George：不要灰色剧透块
     btns = [c for c in walk(msg["components"]) if c.get("type") == 2]
     mine = D.members(rep)
-    assert len(btns) == 2 * len(mine)
+    assert len(btns) == 2 * len(mine) + 2                  # R210：最后一行 = 全场排名 + 成就（成就永远在最后）
+    assert [b["custom_id"] for b in btns[-2:]] == ["ss|{K}|0|t", "ss|{K}|0|a"]
     for i in range(len(mine)):
-        cids = [b["custom_id"] for b in btns if b["custom_id"].startswith(f"ss|{{K}}|{i}|")]
+        cids = [b["custom_id"] for b in btns[:-2] if b["custom_id"].startswith(f"ss|{{K}}|{i}|")]
         assert cids == [f"ss|{{K}}|{i}|r", f"ss|{{K}}|{i}|d"]
     labels = {b["label"] for b in btns}
-    assert labels == ({"六维图", "详情"} if lang == "zh" else {"Six stats", "Details"})
+    assert labels == ({"八维图", "详情", "全场排名", "成就"} if lang == "zh" else {"Eight stats", "Details", "Lobby ranking", "Achievements"})
     for p in mine:                                       # 每人的播报称号出现在主消息里
         assert p.btitle and broadcast.text(p.btitle, lang) in s
 
@@ -91,7 +92,7 @@ def test_message_fits_with_long_names():
     msg = D.message(rep, "zh")
     assert D.text_total(msg) <= D.MAX_TEXT and D.count_components(msg["components"]) <= D.MAX_COMPONENTS
     # 超长时裁剪不会删掉任何一个人的按钮
-    assert sum(1 for c in walk(msg["components"]) if c.get("type") == 2) == 2 * len(D.members(rep))
+    assert sum(1 for c in walk(msg["components"]) if c.get("type") == 2) == 2 * len(D.members(rep)) + 2
 
 
 def test_fit_drops_low_priority_first():
@@ -110,12 +111,14 @@ def test_detail_short_and_full(lang):
     short, full = D.detail(p, rep, lang)
     assert broadcast.text(p.btitle, lang) in short and broadcast.how(p.btitle, lang) in short
     assert len(short) <= 3900 and len(full) <= 3900
-    from seamstress import sixdim
+    from seamstress import score8
     for k in P.SIX:
+        if k in (rep.score8 or {}).get("na", []):
+            continue
         assert P.six_label(k, rep.mode, lang) in short
-        for mid, raw, _n in p.subs[k]:
-            assert f"{sixdim.label(mid, lang)} `{sixdim.fmt(mid, raw)}`" in full
-    assert sixdim.label("kp", lang) not in short           # 子指标只在展开后
+        for mid, raw, n in p.subs[k]:
+            assert f"{score8.label(mid, lang)} `{score8.fmt(mid, raw)}` · {int(round(n * 100))}" in full
+    assert score8.label("kp", lang) not in short           # 子指标只在展开后
 
 
 def test_bundle_has_images_and_no_secrets():

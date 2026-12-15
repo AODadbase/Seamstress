@@ -28,6 +28,10 @@ KILL_GOLD, ASSIST_GOLD = 300, 150
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from seamstress import sixdim as SIXDIM  # noqa: E402  WS3：子指标 id / 名字 / 显示格式只取自 sixdim（不跑评分）
 SUB_IDS = {k: [m.id for m in SIXDIM.METRICS[k]] for k in SIX}
+# R210（sv 3）：八维轴 / 子指标 id 只取自 score8（不跑评分）；数值是夹具自己的确定假数据
+from seamstress import score8 as S8  # noqa: E402
+AXES8 = tuple(S8.DIMS)
+SUB_IDS8 = {k: [m.id for m in S8.METRICS if m.dim == k] for k in AXES8}
 # WS3：播报称号（broadcast.py 的 id；夹具按下标轮流取）
 BT = ("main_carry", "the_wall", "lifeline", "tempo_player", "cs_machine", "map_awareness", "engage_tank", "kda_master",
       "siege_engine", "assist_master", "glass_cannon", "rampage", "sustain", "cc_core", "economy_core", "ward_hunter")
@@ -363,7 +367,7 @@ def _ranks(vals):
     return [s.index(v) + 1 for v in vals]
 
 
-def build_game(*, mode="CLASSIC", length=1854, with_thread=True, v=2, arena=False, timeline=True, penta=False,
+def build_game(*, mode="CLASSIC", length=1854, with_thread=True, v=3, arena=False, timeline=True, penta=False,
                bets_out=None, duels_out=None, roster=None):
     """game_detail v2（D.3）。`players` 下标 = teams[0].players + teams[1].players 依次展开。"""
     rng = random.Random(7)
@@ -391,9 +395,25 @@ def build_game(*, mode="CLASSIC", length=1854, with_thread=True, v=2, arena=Fals
                          "farm": max(0, p["gold"] - KILL_GOLD * p["k"] - ASSIST_GOLD * p["a"]), "cc": p["cc"],
                          "vision": alive if no_vision else p["vision"]})
     ranks = {k: _ranks([s[k] for s in six_vals]) for k in SIX}
-    if v != 1:      # WS3：2.0.3 的记录（sv = 2）六维是 0–100 复合评分；名次不变（同序换算）
+    axes, na = SIX, []
+    tot = trk = None
+    if v == 2:      # WS3：2.0.3 的记录（sv = 2）六维是 0–100 复合评分；名次不变（同序换算）
         top = {k: max(s[k] for s in six_vals) or 1 for k in SIX}
         six_vals = [{k: int(round(100 * s[k] / top[k])) for k in SIX} for s in six_vals]
+    elif v >= 3:    # R210（sv 3）：八维 0–100（按分路基线，50 = 分路中位）；读不到的维度 = 0 分、名次 0
+        axes, na = AXES8, (["map"] if no_vision else [])
+        top = {k: max(s[k] for s in six_vals) or 1 for k in SIX}
+        sc = lambda x, k: int(round(25 + 65 * x / top[k]))                       # noqa: E731
+        tsup = max((p["k"] + 2 * p["a"]) / max(1, p["d"]) + p["heal"] / 4000 for p in players) or 1
+        six_vals = [{"kda": sc(s["kda"], "kda"), "dmg": sc(s["dmg"], "dmg"), "tank": sc(s["tank"], "tank"),
+                     "farm": sc(s["farm"], "farm"),
+                     "support": int(round(25 + 65 * ((p["k"] + 2 * p["a"]) / max(1, p["d"]) + p["heal"] / 4000) / tsup)),
+                     "cc": sc(s["cc"], "cc"), "map": 0 if no_vision else sc(p["vision"], "vision"),
+                     "survive": int(round(30 + 60 * max(0, length - p["dead"]) / length))}
+                    for p, s in zip(players, six_vals)]
+        ranks = {k: ([0] * len(players) if k in na else _ranks([s[k] for s in six_vals])) for k in axes}
+        tot = [round(sum(s[k] for k in axes if k not in na) / (len(axes) - len(na)), 1) for s in six_vals]
+        trk = _ranks(tot)
     tdmg = {t: sum(p["dmg"] for p in players if p["team"] == t) or 1 for t in teams_ids}
     out_players = []
     for i, p in enumerate(players):
@@ -404,7 +424,7 @@ def build_game(*, mode="CLASSIC", length=1854, with_thread=True, v=2, arena=Fals
             "hidden": ["penta"] if (penta and i == 0) else [],
             "k": p["k"], "d": p["d"], "a": p["a"], "dmg": p["dmg"], "taken": p["taken"], "heal": p["heal"],
             "gold": p["gold"], "cs": p["cs"], "level": p["level"],
-            "six": six_vals[i], "ranks": {k: ranks[k][i] for k in SIX},
+            "six": six_vals[i], "ranks": {k: ranks[k][i] for k in axes},
             # v2
             "pos": p["pos"], "tag": PEOPLE.get(p["pid"], {}).get("tag", ""), "kp": round(min(1.0, (p["k"] + p["a"]) / team_k), 2),
             "share": round(p["dmg"] / tdmg[p["team"]], 2), "vision": p["vision"], "wards": p["vision"] // 3,
@@ -416,11 +436,14 @@ def build_game(*, mode="CLASSIC", length=1854, with_thread=True, v=2, arena=Fals
             "items": [3078, 3053, 6333, 3047, 3065, 3742, 3364],
             "casts": [212, 88, 140, 9], "summ": [[4, 3], [14 if p["pos"] != "JUNGLE" else 11, 2]],
             "bt": BT[i % len(BT)]})
-    # MVP：每队 rank_sum 最小
+        if tot is not None:          # R210：总分 / 总分全场名次 / 评分用的分路
+            out_players[-1].update({"tot": tot[i], "trk": trk[i], "role": p["pos"]})
+    # MVP：每队 rank_sum 最小（R210 起：每队总分最高）
     for t in teams_ids:
         idxs = [i for i, p in enumerate(players) if p["team"] == t]
         if idxs:
-            best = min(idxs, key=lambda i: (sum(out_players[i]["ranks"].values()), i))
+            best = (max(idxs, key=lambda i: (tot[i], -i)) if tot is not None
+                    else min(idxs, key=lambda i: (sum(out_players[i]["ranks"].values()), i)))
             out_players[best]["mvp"] = True
     teams = [{"team": t, "mine": t == 100, "win": t == 100, "kills": tkills[t],
               "gold": sum(p["gold"] for p in players if p["team"] == t),
@@ -435,7 +458,12 @@ def build_game(*, mode="CLASSIC", length=1854, with_thread=True, v=2, arena=Fals
                                  "dmg", "taken", "heal", "gold", "cs", "level", "six", "ranks"):
                         del p[k]
         return g
-    g["sv"] = 2
+    g["sv"] = v
+    if v >= 3:
+        g["axes"] = list(axes)
+        g["s8"] = {"na": list(na), "rank": None if no_vision else {"tier": "EMERALD", "division": "IV", "n": 9},
+                   "src": {"match": timeline, "timeline": timeline}, "lane_end": 812 if timeline and not no_vision else None,
+                   "fights": 4 if timeline else 0}
     # 击杀事件 → kill_tl / thread
     kills = []
     for team in teams_ids:
@@ -486,8 +514,15 @@ def build_game(*, mode="CLASSIC", length=1854, with_thread=True, v=2, arena=Fals
         g["thread"] = thread if timeline else None
         for t in g["teams"]:                      # WS3：子指标拆解只在战报副本里
             for p in t["players"]:
+                ids = SUB_IDS8 if v >= 3 else SUB_IDS
                 p["sub"] = {k: [[m, round(p["six"][k] * 1.7 / (j + 1), 3), max(0, p["six"][k] - 7 * j)]
-                                for j, m in enumerate(SUB_IDS[k])] for k in SIX}
+                                for j, m in enumerate(ids[k])] for k in axes if k not in na}
+                if v >= 3 and p.get("pos") == "JUNGLE":
+                    p["gl"] = {"TOP": 3, "MID": 2, "BOT": 4}
+        if v >= 3:                                # R210：全队评分曲线（5 分钟起，每分钟一点）
+            n = int(length // 60) - 4
+            g["curve"] = {"t": list(range(5, 5 + n)), "mine": [round(48 + 10 * j / n + (j % 3), 1) for j in range(n)],
+                          "enemy": [round(52 - 8 * j / n - (j % 2), 1) for j in range(n)]} if timeline else None
     if not timeline:
         g["kill_tl"], g["events"] = [], []
     return g
@@ -499,24 +534,38 @@ def flat_players(game):
 
 def six_block(game, est=True):
     ps = flat_players(game)
-    vals = [[p["six"][k] for k in SIX] for p in ps]
-    mx = [max(v[i] for v in vals) or 1 for i in range(6)]
-    norm = [[round(max(0.06, v[i] / mx[i]), 3) for i in range(6)] for v in vals]
-    rk = [[p["ranks"][k] for k in SIX] for p in ps]
+    axes = list(game.get("axes") or SIX)
+    vals = [[p["six"][k] for k in axes] for p in ps]
+    mx = [max(v[i] for v in vals) for i in range(len(axes))]
+    norm = [[0.0 if mx[i] <= 0 else round(max(0.06, v[i] / mx[i]), 3) for i in range(len(axes))] for v in vals]
+    rk = [[p["ranks"][k] for k in axes] for p in ps]
     first = {}
-    for i, k in enumerate(SIX):
+    for i, k in enumerate(axes):
         best = [j for j, r in enumerate(rk) if r[i] == 1]
-        first[k] = best[0] if len(best) == 1 else best
+        if best:
+            first[k] = best[0] if len(best) == 1 else best
     n_mine = len(game["teams"][0]["players"])          # teams[0] 是我方
     mvp = next(i for i, p in enumerate(ps) if p["mvp"] and i < n_mine)
     others = [i for i, p in enumerate(ps) if p["mvp"] and i >= n_mine]
     mvp_e = min(others, key=lambda i: (sum(rk[i]), i)) if others else -1
-    labels = SIX_LABELS_NV if game.get("no_vision") else SIX_LABELS
-    return {"axes": list(SIX), "labels": labels, "values": vals, "norm": norm, "ranks": rk, "first": first,
+    if game.get("axes"):
+        labels = {lg: [S8.NAMES[lg][k] for k in axes] for lg in ("zh", "en")}
+    else:
+        labels = SIX_LABELS_NV if game.get("no_vision") else SIX_LABELS
+    sv = int(game.get("sv") or 0)
+    s8 = game.get("s8") or {}
+    return {"axes": axes, "labels": labels, "values": vals, "norm": norm, "ranks": rk, "first": first,
             "mvp": mvp, "mvp_enemy": mvp_e, "est": [i for i, p in enumerate(ps) if p.get("dead_est")] if est else [],
             "rated": bool(game.get("sv")),
-            "subs": [{k: [[r[0], SIXDIM.fmt(r[0], r[1]), int(r[2])] for r in rows] for k, rows in (p.get("sub") or {}).items()} for p in ps],
-            "sub_names": {lg: {m: SIXDIM.label(m, lg) for m in SIXDIM.BY_ID} for lg in ("zh", "en")},
+            "subs": [{k: [[r[0], (S8.fmt if sv >= 3 else SIXDIM.fmt)(r[0], r[1]), int(r[2])] for r in rows]
+                      for k, rows in (p.get("sub") or {}).items()} for p in ps],
+            "sub_names": {lg: {**{m: SIXDIM.label(m, lg) for m in SIXDIM.BY_ID}, **{m: S8.label(m, lg) for m in S8.BY_ID}}
+                          for lg in ("zh", "en")},
+            "sv": sv, "total": [p.get("tot") for p in ps], "trank": [int(p.get("trk") or 0) for p in ps],
+            "role": [p.get("role") or "" for p in ps], "na": list(s8.get("na") or []),
+            "s8": {"src": dict(s8.get("src") or {}), "lane_end": s8.get("lane_end"), "fights": int(s8.get("fights") or 0),
+                   "rank": s8.get("rank")},
+            "curve": game.get("curve"), "gank": [p.get("gl") or {} for p in ps],
             "bt": [_bt(p.get("bt")) for p in ps]}
 
 
@@ -937,6 +986,7 @@ def build() -> dict[str, dict]:
     put("hof_game", "v2", ok(build_game(with_thread=False, bets_out=SETTLE, duels_out=[DUEL])))
     put("hof_game", "v2_no_bets", ok(build_game(with_thread=False)))
     put("hof_game", "v1", ok(build_game(v=1)))
+    put("hof_game", "sv2", ok(build_game(v=2, with_thread=False)))      # 2.0.3 六维复合评分的旧记录（R210 前）
     put("hof_game", "aram", ok(build_game(mode="ARAM", with_thread=False)))
     arena_roster = ROSTER[:2] + ROSTER[5:7] + [(f"斗魂{i}", "", "安妮", 1, "", False, False, 3, 4, 2, 9000 + i * 500, 8000,
                                                   2000, 500, 6000, 0, 12, 5, 0) for i in range(12)]
@@ -1062,6 +1112,10 @@ def build() -> dict[str, dict]:
     put("debrief", "none", err("none"))
     put("debrief", "unknown", err("unknown"))
     put("debrief", "error", err("debrief: failed to read debriefs.json"))
+    # R210 debrief_chart（排名图 / 全场排名图 / 评分曲线）：{"png": data URL | None}；1×1 透明 PNG 当占位
+    put("debrief_chart", "png", ok({"png": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="}))
+    put("debrief_chart", "none", ok({"png": None}))
+    put("debrief_chart", "unknown", err("unknown"))
     return F
 
 

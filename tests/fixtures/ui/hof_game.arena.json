@@ -38,20 +38,24 @@
       "cs": 262,
       "level": 18,
       "six": {
-       "kda": 48,
-       "dmg": 100,
-       "tank": 62,
-       "farm": 100,
-       "cc": 62,
-       "vision": 98
+       "kda": 56,
+       "dmg": 90,
+       "tank": 65,
+       "farm": 90,
+       "support": 51,
+       "cc": 65,
+       "map": 0,
+       "survive": 87
       },
       "ranks": {
        "kda": 2,
        "dmg": 1,
        "tank": 4,
        "farm": 1,
+       "support": 2,
        "cc": 3,
-       "vision": 14
+       "map": 0,
+       "survive": 2
       },
       "pos": "",
       "tag": "JINX",
@@ -104,7 +108,10 @@
         2
        ]
       ],
-      "bt": "main_carry"
+      "bt": "main_carry",
+      "tot": 72.0,
+      "trk": 2,
+      "role": ""
      },
      {
       "key": "a1b2c3d4e5f60718",
@@ -126,20 +133,24 @@
       "cs": 231,
       "level": 18,
       "six": {
-       "kda": 100,
-       "dmg": 92,
-       "tank": 100,
-       "farm": 81,
-       "cc": 100,
-       "vision": 100
+       "kda": 90,
+       "dmg": 84,
+       "tank": 90,
+       "farm": 78,
+       "support": 90,
+       "cc": 90,
+       "map": 0,
+       "survive": 88
       },
       "ranks": {
        "kda": 1,
        "dmg": 2,
        "tank": 1,
-       "farm": 4,
+       "farm": 3,
+       "support": 1,
        "cc": 1,
-       "vision": 1
+       "map": 0,
+       "survive": 1
       },
       "pos": "",
       "tag": "CN1",
@@ -192,7 +203,10 @@
         2
        ]
       ],
-      "bt": "the_wall"
+      "bt": "the_wall",
+      "tot": 87.1,
+      "trk": 1,
+      "role": ""
      }
     ]
    },
@@ -210,7 +224,7 @@
       "cid": 157,
       "me": false,
       "party": false,
-      "mvp": true,
+      "mvp": false,
       "title": "helper",
       "hidden": [],
       "k": 9,
@@ -223,20 +237,24 @@
       "cs": 240,
       "level": 17,
       "six": {
-       "kda": 10,
-       "dmg": 69,
-       "tank": 90,
-       "farm": 88,
-       "cc": 35,
-       "vision": 90
+       "kda": 32,
+       "dmg": 70,
+       "tank": 83,
+       "farm": 82,
+       "support": 33,
+       "cc": 48,
+       "map": 0,
+       "survive": 82
       },
       "ranks": {
        "kda": 3,
        "dmg": 3,
        "tank": 2,
        "farm": 2,
+       "support": 3,
        "cc": 4,
-       "vision": 16
+       "map": 0,
+       "survive": 16
       },
       "pos": "",
       "tag": "",
@@ -289,7 +307,10 @@
         2
        ]
       ],
-      "bt": "lifeline"
+      "bt": "lifeline",
+      "tot": 61.4,
+      "trk": 4,
+      "role": ""
      },
      {
       "key": "name:Teemo4Life",
@@ -298,7 +319,7 @@
       "cid": 17,
       "me": false,
       "party": false,
-      "mvp": false,
+      "mvp": true,
       "title": "helper",
       "hidden": [],
       "k": 6,
@@ -311,20 +332,24 @@
       "cs": 211,
       "level": 17,
       "six": {
-       "kda": 10,
-       "dmg": 61,
-       "tank": 76,
-       "farm": 81,
-       "cc": 76,
-       "vision": 91
+       "kda": 32,
+       "dmg": 65,
+       "tank": 74,
+       "farm": 78,
+       "support": 32,
+       "cc": 75,
+       "map": 0,
+       "survive": 83
       },
       "ranks": {
-       "kda": 4,
+       "kda": 3,
        "dmg": 4,
        "tank": 3,
        "farm": 3,
+       "support": 4,
        "cc": 2,
-       "vision": 15
+       "map": 0,
+       "survive": 15
       },
       "pos": "",
       "tag": "",
@@ -377,7 +402,10 @@
         2
        ]
       ],
-      "bt": "tempo_player"
+      "bt": "tempo_player",
+      "tot": 62.7,
+      "trk": 3,
+      "role": ""
      }
     ]
    },
@@ -408,20 +436,24 @@
       "cs": 0,
       "level": 12,
       "six": {
-       "kda": 8,
-       "dmg": 21,
-       "tank": 25,
-       "farm": 40,
-       "cc": 15,
-       "vision": 98
+       "kda": 30,
+       "dmg": 39,
+       "tank": 41,
+       "farm": 51,
+       "support": 29,
+       "cc": 35,
+       "map": 0,
+       "survive": 87
       },
       "ranks": {
        "kda": 5,
-       "dmg": 15,
+       "dmg": 14,
        "tank": 5,
        "farm": 5,
+       "support": 5,
        "cc": 5,
-       "vision": 2
+       "map": 0,
+       "survive": 2
       },
       "pos": "",
       "tag": "",
@@ -474,7 +506,10 @@
         2
        ]
       ],
-      "bt": "cs_machine"
+      "bt": "cs_machine",
+      "tot": 44.6,
+      "trk": 14,
+      "role": ""
      },
      {
       "key": "name:斗魂0",
@@ -496,20 +531,24 @@
       "cs": 0,
       "level": 12,
       "six": {
-       "kda": 8,
-       "dmg": 20,
-       "tank": 25,
-       "farm": 40,
-       "cc": 15,
-       "vision": 98
+       "kda": 30,
+       "dmg": 38,
+       "tank": 41,
+       "farm": 51,
+       "support": 29,
+       "cc": 35,
+       "map": 0,
+       "survive": 87
       },
       "ranks": {
        "kda": 5,
        "dmg": 16,
        "tank": 5,
        "farm": 5,
+       "support": 5,
        "cc": 5,
-       "vision": 2
+       "map": 0,
+       "survive": 2
       },
       "pos": "",
       "tag": "",
@@ -562,7 +601,10 @@
         2
        ]
       ],
-      "bt": "map_awareness"
+      "bt": "map_awareness",
+      "tot": 44.4,
+      "trk": 16,
+      "role": ""
      }
     ]
    },
@@ -593,20 +635,24 @@
       "cs": 0,
       "level": 12,
       "six": {
-       "kda": 8,
-       "dmg": 23,
-       "tank": 25,
-       "farm": 40,
-       "cc": 15,
-       "vision": 98
+       "kda": 30,
+       "dmg": 40,
+       "tank": 41,
+       "farm": 51,
+       "support": 29,
+       "cc": 35,
+       "map": 0,
+       "survive": 87
       },
       "ranks": {
        "kda": 5,
        "dmg": 13,
        "tank": 5,
        "farm": 5,
+       "support": 5,
        "cc": 5,
-       "vision": 2
+       "map": 0,
+       "survive": 2
       },
       "pos": "",
       "tag": "",
@@ -659,7 +705,10 @@
         2
        ]
       ],
-      "bt": "engage_tank"
+      "bt": "engage_tank",
+      "tot": 44.7,
+      "trk": 13,
+      "role": ""
      },
      {
       "key": "name:斗魂2",
@@ -681,20 +730,24 @@
       "cs": 0,
       "level": 12,
       "six": {
-       "kda": 8,
-       "dmg": 22,
-       "tank": 25,
-       "farm": 40,
-       "cc": 15,
-       "vision": 98
+       "kda": 30,
+       "dmg": 39,
+       "tank": 41,
+       "farm": 51,
+       "support": 29,
+       "cc": 35,
+       "map": 0,
+       "survive": 87
       },
       "ranks": {
        "kda": 5,
        "dmg": 14,
        "tank": 5,
        "farm": 5,
+       "support": 5,
        "cc": 5,
-       "vision": 2
+       "map": 0,
+       "survive": 2
       },
       "pos": "",
       "tag": "",
@@ -747,7 +800,10 @@
         2
        ]
       ],
-      "bt": "kda_master"
+      "bt": "kda_master",
+      "tot": 44.6,
+      "trk": 14,
+      "role": ""
      }
     ]
    },
@@ -778,20 +834,24 @@
       "cs": 0,
       "level": 12,
       "six": {
-       "kda": 8,
-       "dmg": 26,
-       "tank": 25,
-       "farm": 40,
-       "cc": 15,
-       "vision": 98
+       "kda": 30,
+       "dmg": 42,
+       "tank": 41,
+       "farm": 51,
+       "support": 29,
+       "cc": 35,
+       "map": 0,
+       "survive": 87
       },
       "ranks": {
        "kda": 5,
-       "dmg": 11,
+       "dmg": 10,
        "tank": 5,
        "farm": 5,
+       "support": 5,
        "cc": 5,
-       "vision": 2
+       "map": 0,
+       "survive": 2
       },
       "pos": "",
       "tag": "",
@@ -844,7 +904,10 @@
         2
        ]
       ],
-      "bt": "siege_engine"
+      "bt": "siege_engine",
+      "tot": 45.0,
+      "trk": 10,
+      "role": ""
      },
      {
       "key": "name:斗魂4",
@@ -866,20 +929,24 @@
       "cs": 0,
       "level": 12,
       "six": {
-       "kda": 8,
-       "dmg": 24,
-       "tank": 25,
-       "farm": 40,
-       "cc": 15,
-       "vision": 98
+       "kda": 30,
+       "dmg": 41,
+       "tank": 41,
+       "farm": 51,
+       "support": 29,
+       "cc": 35,
+       "map": 0,
+       "survive": 87
       },
       "ranks": {
        "kda": 5,
        "dmg": 12,
        "tank": 5,
        "farm": 5,
+       "support": 5,
        "cc": 5,
-       "vision": 2
+       "map": 0,
+       "survive": 2
       },
       "pos": "",
       "tag": "",
@@ -932,7 +999,10 @@
         2
        ]
       ],
-      "bt": "assist_master"
+      "bt": "assist_master",
+      "tot": 44.9,
+      "trk": 12,
+      "role": ""
      }
     ]
    },
@@ -963,20 +1033,24 @@
       "cs": 0,
       "level": 12,
       "six": {
-       "kda": 8,
-       "dmg": 28,
-       "tank": 25,
-       "farm": 40,
-       "cc": 15,
-       "vision": 98
+       "kda": 30,
+       "dmg": 43,
+       "tank": 41,
+       "farm": 51,
+       "support": 29,
+       "cc": 35,
+       "map": 0,
+       "survive": 87
       },
       "ranks": {
        "kda": 5,
        "dmg": 9,
        "tank": 5,
        "farm": 5,
+       "support": 5,
        "cc": 5,
-       "vision": 2
+       "map": 0,
+       "survive": 2
       },
       "pos": "",
       "tag": "",
@@ -1029,7 +1103,10 @@
         2
        ]
       ],
-      "bt": "glass_cannon"
+      "bt": "glass_cannon",
+      "tot": 45.1,
+      "trk": 9,
+      "role": ""
      },
      {
       "key": "name:斗魂6",
@@ -1051,20 +1128,24 @@
       "cs": 0,
       "level": 12,
       "six": {
-       "kda": 8,
-       "dmg": 27,
-       "tank": 25,
-       "farm": 40,
-       "cc": 15,
-       "vision": 98
+       "kda": 30,
+       "dmg": 42,
+       "tank": 41,
+       "farm": 51,
+       "support": 29,
+       "cc": 35,
+       "map": 0,
+       "survive": 87
       },
       "ranks": {
        "kda": 5,
        "dmg": 10,
        "tank": 5,
        "farm": 5,
+       "support": 5,
        "cc": 5,
-       "vision": 2
+       "map": 0,
+       "survive": 2
       },
       "pos": "",
       "tag": "",
@@ -1117,7 +1198,10 @@
         2
        ]
       ],
-      "bt": "rampage"
+      "bt": "rampage",
+      "tot": 45.0,
+      "trk": 10,
+      "role": ""
      }
     ]
    },
@@ -1148,20 +1232,24 @@
       "cs": 0,
       "level": 12,
       "six": {
-       "kda": 8,
-       "dmg": 30,
-       "tank": 25,
-       "farm": 40,
-       "cc": 15,
-       "vision": 98
+       "kda": 30,
+       "dmg": 44,
+       "tank": 41,
+       "farm": 51,
+       "support": 29,
+       "cc": 35,
+       "map": 0,
+       "survive": 87
       },
       "ranks": {
        "kda": 5,
        "dmg": 7,
        "tank": 5,
        "farm": 5,
+       "support": 5,
        "cc": 5,
-       "vision": 2
+       "map": 0,
+       "survive": 2
       },
       "pos": "",
       "tag": "",
@@ -1214,7 +1302,10 @@
         2
        ]
       ],
-      "bt": "sustain"
+      "bt": "sustain",
+      "tot": 45.3,
+      "trk": 7,
+      "role": ""
      },
      {
       "key": "name:斗魂8",
@@ -1236,20 +1327,24 @@
       "cs": 0,
       "level": 12,
       "six": {
-       "kda": 8,
-       "dmg": 29,
-       "tank": 25,
-       "farm": 40,
-       "cc": 15,
-       "vision": 98
+       "kda": 30,
+       "dmg": 44,
+       "tank": 41,
+       "farm": 51,
+       "support": 29,
+       "cc": 35,
+       "map": 0,
+       "survive": 87
       },
       "ranks": {
        "kda": 5,
-       "dmg": 8,
+       "dmg": 7,
        "tank": 5,
        "farm": 5,
+       "support": 5,
        "cc": 5,
-       "vision": 2
+       "map": 0,
+       "survive": 2
       },
       "pos": "",
       "tag": "",
@@ -1302,7 +1397,10 @@
         2
        ]
       ],
-      "bt": "cc_core"
+      "bt": "cc_core",
+      "tot": 45.3,
+      "trk": 7,
+      "role": ""
      }
     ]
    },
@@ -1333,20 +1431,24 @@
       "cs": 0,
       "level": 12,
       "six": {
-       "kda": 8,
-       "dmg": 32,
-       "tank": 25,
-       "farm": 40,
-       "cc": 15,
-       "vision": 98
+       "kda": 30,
+       "dmg": 46,
+       "tank": 41,
+       "farm": 51,
+       "support": 29,
+       "cc": 35,
+       "map": 0,
+       "survive": 87
       },
       "ranks": {
        "kda": 5,
        "dmg": 5,
        "tank": 5,
        "farm": 5,
+       "support": 5,
        "cc": 5,
-       "vision": 2
+       "map": 0,
+       "survive": 2
       },
       "pos": "",
       "tag": "",
@@ -1399,7 +1501,10 @@
         2
        ]
       ],
-      "bt": "economy_core"
+      "bt": "economy_core",
+      "tot": 45.6,
+      "trk": 5,
+      "role": ""
      },
      {
       "key": "name:斗魂10",
@@ -1421,20 +1526,24 @@
       "cs": 0,
       "level": 12,
       "six": {
-       "kda": 8,
-       "dmg": 31,
-       "tank": 25,
-       "farm": 40,
-       "cc": 15,
-       "vision": 98
+       "kda": 30,
+       "dmg": 45,
+       "tank": 41,
+       "farm": 51,
+       "support": 29,
+       "cc": 35,
+       "map": 0,
+       "survive": 87
       },
       "ranks": {
        "kda": 5,
        "dmg": 6,
        "tank": 5,
        "farm": 5,
+       "support": 5,
        "cc": 5,
-       "vision": 2
+       "map": 0,
+       "survive": 2
       },
       "pos": "",
       "tag": "",
@@ -1487,12 +1596,37 @@
         2
        ]
       ],
-      "bt": "ward_hunter"
+      "bt": "ward_hunter",
+      "tot": 45.4,
+      "trk": 6,
+      "role": ""
      }
     ]
    }
   ],
-  "sv": 2,
+  "sv": 3,
+  "axes": [
+   "kda",
+   "dmg",
+   "tank",
+   "farm",
+   "support",
+   "cc",
+   "map",
+   "survive"
+  ],
+  "s8": {
+   "na": [
+    "map"
+   ],
+   "rank": null,
+   "src": {
+    "match": true,
+    "timeline": true
+   },
+   "lane_end": null,
+   "fights": 4
+  },
   "v": 2,
   "score": [
    26,

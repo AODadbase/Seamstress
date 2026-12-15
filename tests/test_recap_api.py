@@ -98,8 +98,8 @@ def test_recap_norm_matches_postgame():
     top = P.six_top(rep)
     ps = [{"six": dict(p.six or {})} for p in rep.players]
     js = _node(_LOAD + r"""
-const top = R.sixTop(input);
-process.stdout.write(JSON.stringify({top, n: input.map(p => R.norm(p, top))}));""", RECAP_JS, json.dumps(ps))
+const top = R.sixTop(input, R.AXES8);
+process.stdout.write(JSON.stringify({top, n: input.map(p => R.norm(p, top, undefined, R.AXES8))}));""", RECAP_JS, json.dumps(ps))
     for k in P.SIX:
         assert js["top"][k] == pytest.approx(float(top.get(k, 0) or 0)), k
     for p, n in zip(rep.players, js["n"]):

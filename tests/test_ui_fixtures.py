@@ -18,7 +18,8 @@ FILES = sorted(f for f in glob.glob(os.path.join(UI, "*.json")) if not os.path.b
 APIS = {"state", "party_view", "bet_preview", "bet_place", "coins", "friends", "friend_profile", "hof_game",
         "hall_of_fame", "friend_view_log", "fame_view", "fame_buy", "fame_equip", "fame_rematch",
         "preset_list", "preset_save", "preset_diff", "preset_apply", "preset_undo", "preset_delete", "preset_rename", "reset",
-        "ach_list", "ach_champs", "ach_champ", "ach_get", "loan_repay", "coin_board", "debrief_list", "debrief"}
+        "ach_list", "ach_champs", "ach_champ", "ach_get", "loan_repay", "coin_board", "debrief_list", "debrief",
+        "debrief_chart"}                                    # R210
 
 # A.4 写明的错误码
 ERRORS = {
@@ -34,6 +35,7 @@ ERRORS = {
     "ach_get": {"unknown"},
     "loan_repay": {"nothing_owed", "insufficient", "bad_amount"},
     "debrief": {"none", "unknown"},
+    "debrief_chart": {"unknown"},
 }
 
 

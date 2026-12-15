@@ -93,6 +93,11 @@
    "void",
    "waiting"
   ],
+  "debrief_chart": [
+   "none",
+   "png",
+   "unknown"
+  ],
   "debrief_list": [
    "empty",
    "five",
@@ -153,6 +158,7 @@
    "aram",
    "arena",
    "long_names",
+   "sv2",
    "v1",
    "v2",
    "v2_no_bets"

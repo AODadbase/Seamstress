@@ -64,20 +64,24 @@
         "cs": 262,
         "level": 18,
         "six": {
-         "kda": 48,
-         "dmg": 100,
-         "tank": 36,
-         "farm": 100,
-         "cc": 33,
-         "vision": 23
+         "kda": 56,
+         "dmg": 90,
+         "tank": 49,
+         "farm": 90,
+         "support": 51,
+         "cc": 46,
+         "map": 40,
+         "survive": 87
         },
         "ranks": {
          "kda": 2,
          "dmg": 1,
          "tank": 8,
          "farm": 1,
+         "support": 3,
          "cc": 7,
-         "vision": 7
+         "map": 7,
+         "survive": 2
         },
         "pos": "BOTTOM",
         "tag": "JINX",
@@ -130,7 +134,10 @@
           2
          ]
         ],
-        "bt": "main_carry"
+        "bt": "main_carry",
+        "tot": 63.6,
+        "trk": 3,
+        "role": "BOTTOM"
        },
        {
         "key": "a1b2c3d4e5f60718",
@@ -152,20 +159,24 @@
         "cs": 231,
         "level": 18,
         "six": {
-         "kda": 100,
-         "dmg": 92,
-         "tank": 59,
-         "farm": 81,
-         "cc": 53,
-         "vision": 32
+         "kda": 90,
+         "dmg": 84,
+         "tank": 63,
+         "farm": 78,
+         "support": 90,
+         "cc": 60,
+         "map": 46,
+         "survive": 88
         },
         "ranks": {
          "kda": 1,
          "dmg": 2,
          "tank": 4,
-         "farm": 4,
+         "farm": 3,
+         "support": 1,
          "cc": 4,
-         "vision": 5
+         "map": 5,
+         "survive": 1
         },
         "pos": "MIDDLE",
         "tag": "CN1",
@@ -218,7 +229,10 @@
           2
          ]
         ],
-        "bt": "the_wall"
+        "bt": "the_wall",
+        "tot": 74.9,
+        "trk": 1,
+        "role": "MIDDLE"
        },
        {
         "key": "0f1e2d3c4b5a6978",
@@ -240,20 +254,24 @@
         "cs": 168,
         "level": 17,
         "six": {
-         "kda": 26,
-         "dmg": 55,
-         "tank": 83,
-         "farm": 74,
-         "cc": 91,
-         "vision": 49
+         "kda": 42,
+         "dmg": 61,
+         "tank": 79,
+         "farm": 73,
+         "support": 47,
+         "cc": 84,
+         "map": 57,
+         "survive": 85
         },
         "ranks": {
          "kda": 3,
          "dmg": 5,
          "tank": 2,
-         "farm": 8,
+         "farm": 7,
+         "support": 4,
          "cc": 2,
-         "vision": 3
+         "map": 3,
+         "survive": 3
         },
         "pos": "JUNGLE",
         "tag": "MU",
@@ -306,7 +324,10 @@
           2
          ]
         ],
-        "bt": "lifeline"
+        "bt": "lifeline",
+        "tot": 66.0,
+        "trk": 2,
+        "role": "JUNGLE"
        },
        {
         "key": "name:路人甲",
@@ -328,20 +349,24 @@
         "cs": 205,
         "level": 17,
         "six": {
-         "kda": 12,
-         "dmg": 49,
-         "tank": 100,
-         "farm": 81,
-         "cc": 30,
-         "vision": 19
+         "kda": 33,
+         "dmg": 57,
+         "tank": 90,
+         "farm": 78,
+         "support": 37,
+         "cc": 44,
+         "map": 37,
+         "survive": 84
         },
         "ranks": {
          "kda": 6,
          "dmg": 6,
          "tank": 1,
-         "farm": 5,
+         "farm": 3,
+         "support": 5,
          "cc": 8,
-         "vision": 10
+         "map": 10,
+         "survive": 6
         },
         "pos": "TOP",
         "tag": "",
@@ -394,7 +419,10 @@
           2
          ]
         ],
-        "bt": "tempo_player"
+        "bt": "tempo_player",
+        "tot": 57.5,
+        "trk": 6,
+        "role": "TOP"
        },
        {
         "key": "5b0a7e11c2d3f405",
@@ -416,20 +444,24 @@
         "cs": 31,
         "level": 15,
         "six": {
-         "kda": 25,
-         "dmg": 22,
-         "tank": 24,
-         "farm": 44,
-         "cc": 64,
-         "vision": 92
+         "kda": 41,
+         "dmg": 39,
+         "tank": 41,
+         "farm": 53,
+         "support": 52,
+         "cc": 67,
+         "map": 85,
+         "survive": 85
         },
         "ranks": {
          "kda": 4,
          "dmg": 9,
          "tank": 10,
          "farm": 10,
+         "support": 2,
          "cc": 3,
-         "vision": 2
+         "map": 2,
+         "survive": 3
         },
         "pos": "UTILITY",
         "tag": "0001",
@@ -482,7 +514,10 @@
           2
          ]
         ],
-        "bt": "cs_machine"
+        "bt": "cs_machine",
+        "tot": 57.9,
+        "trk": 5,
+        "role": "UTILITY"
        }
       ]
      },
@@ -513,20 +548,24 @@
         "cs": 240,
         "level": 17,
         "six": {
-         "kda": 10,
-         "dmg": 69,
-         "tank": 53,
-         "farm": 88,
-         "cc": 19,
-         "vision": 20
+         "kda": 32,
+         "dmg": 70,
+         "tank": 59,
+         "farm": 82,
+         "support": 33,
+         "cc": 37,
+         "map": 38,
+         "survive": 82
         },
         "ranks": {
          "kda": 9,
          "dmg": 3,
          "tank": 5,
          "farm": 2,
+         "support": 9,
          "cc": 10,
-         "vision": 9
+         "map": 9,
+         "survive": 10
         },
         "pos": "MIDDLE",
         "tag": "",
@@ -579,7 +618,10 @@
           2
          ]
         ],
-        "bt": "map_awareness"
+        "bt": "map_awareness",
+        "tot": 54.1,
+        "trk": 9,
+        "role": "MIDDLE"
        },
        {
         "key": "name:Teemo4Life",
@@ -601,20 +643,24 @@
         "cs": 211,
         "level": 17,
         "six": {
-         "kda": 10,
-         "dmg": 61,
-         "tank": 45,
-         "farm": 81,
-         "cc": 41,
-         "vision": 26
+         "kda": 32,
+         "dmg": 65,
+         "tank": 54,
+         "farm": 78,
+         "support": 32,
+         "cc": 51,
+         "map": 42,
+         "survive": 83
         },
         "ranks": {
-         "kda": 10,
+         "kda": 9,
          "dmg": 4,
          "tank": 7,
          "farm": 3,
+         "support": 10,
          "cc": 6,
-         "vision": 6
+         "map": 6,
+         "survive": 8
         },
         "pos": "TOP",
         "tag": "",
@@ -667,7 +713,10 @@
           2
          ]
         ],
-        "bt": "engage_tank"
+        "bt": "engage_tank",
+        "tot": 54.6,
+        "trk": 8,
+        "role": "TOP"
        },
        {
         "key": "name:中单小王子",
@@ -689,20 +738,24 @@
         "cs": 225,
         "level": 16,
         "six": {
-         "kda": 12,
-         "dmg": 45,
-         "tank": 30,
-         "farm": 76,
-         "cc": 27,
-         "vision": 22
+         "kda": 33,
+         "dmg": 54,
+         "tank": 45,
+         "farm": 75,
+         "support": 34,
+         "cc": 42,
+         "map": 39,
+         "survive": 84
         },
         "ranks": {
          "kda": 6,
          "dmg": 7,
          "tank": 9,
          "farm": 6,
+         "support": 8,
          "cc": 9,
-         "vision": 8
+         "map": 8,
+         "survive": 6
         },
         "pos": "BOTTOM",
         "tag": "",
@@ -755,7 +808,10 @@
           2
          ]
         ],
-        "bt": "kda_master"
+        "bt": "kda_master",
+        "tot": 50.8,
+        "trk": 10,
+        "role": "BOTTOM"
        },
        {
         "key": "name:KoreanJungler",
@@ -777,20 +833,24 @@
         "cs": 151,
         "level": 16,
         "six": {
-         "kda": 12,
-         "dmg": 39,
-         "tank": 67,
-         "farm": 74,
-         "cc": 48,
-         "vision": 42
+         "kda": 33,
+         "dmg": 51,
+         "tank": 68,
+         "farm": 73,
+         "support": 37,
+         "cc": 56,
+         "map": 52,
+         "survive": 83
         },
         "ranks": {
-         "kda": 8,
+         "kda": 6,
          "dmg": 8,
          "tank": 3,
          "farm": 7,
+         "support": 5,
          "cc": 5,
-         "vision": 4
+         "map": 4,
+         "survive": 8
         },
         "pos": "JUNGLE",
         "tag": "",
@@ -843,7 +903,10 @@
           2
          ]
         ],
-        "bt": "siege_engine"
+        "bt": "siege_engine",
+        "tot": 56.6,
+        "trk": 7,
+        "role": "JUNGLE"
        },
        {
         "key": "name:辅助不送",
@@ -865,20 +928,24 @@
         "cs": 38,
         "level": 14,
         "six": {
-         "kda": 15,
-         "dmg": 17,
-         "tank": 46,
-         "farm": 47,
-         "cc": 100,
-         "vision": 100
+         "kda": 35,
+         "dmg": 36,
+         "tank": 55,
+         "farm": 55,
+         "support": 36,
+         "cc": 90,
+         "map": 90,
+         "survive": 85
         },
         "ranks": {
          "kda": 5,
          "dmg": 10,
          "tank": 6,
          "farm": 9,
+         "support": 7,
          "cc": 1,
-         "vision": 1
+         "map": 1,
+         "survive": 3
         },
         "pos": "UTILITY",
         "tag": "",
@@ -931,12 +998,39 @@
           2
          ]
         ],
-        "bt": "assist_master"
+        "bt": "assist_master",
+        "tot": 60.2,
+        "trk": 4,
+        "role": "UTILITY"
        }
       ]
      }
     ],
-    "sv": 2,
+    "sv": 3,
+    "axes": [
+     "kda",
+     "dmg",
+     "tank",
+     "farm",
+     "support",
+     "cc",
+     "map",
+     "survive"
+    ],
+    "s8": {
+     "na": [],
+     "rank": {
+      "tier": "EMERALD",
+      "division": "IV",
+      "n": 9
+     },
+     "src": {
+      "match": true,
+      "timeline": true
+     },
+     "lane_end": 812,
+     "fights": 4
+    },
     "v": 2,
     "score": [
      39,
