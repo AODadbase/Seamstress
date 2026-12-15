@@ -98,6 +98,10 @@ DEFAULT_GENERAL = {
     # WS3：Discord 机器人（经中转发消息，带"六维图 / 详情"按钮）；不填或发送失败时退回 Webhook
     # ---- 2.1.0 ----
     "commentary_provider": "template",   # 赛后一句话评价：template（内置模板）/ ai（模型生成的接口，2.1.0 只有空实现 → 退回模板）
+    # R210 round 2（ui-spec v5）：Discord 战报的三个开关（设置 › 战报）
+    "discord_ai_line": "on",          # 整卡底部的一句话评价：on / off
+    "discord_achievements": "button", # 成就段：button（机器人 = 最后一个按钮；Webhook = 最后一段剧透）/ bottom（同上）/ off
+    "discord_card_layout": "wide",    # 整卡版式：wide（横版 550 × ≤350，桌面优先）/ tall（竖版 400 × ≤720，手机优先）
     "discord_mode": "webhook",    # webhook / bot
     "discord_bot_token": "",
     "discord_app_id": "",
@@ -111,6 +115,8 @@ HIDEABLE_MOMENTS = ("solo_kill", "double_kill", "triple_kill", "quadra_kill")
 # 2.1.0 新增的设置键（R210 rework）：一句话评价的来源。只在 config.yaml 里改（设置页没有这一项）；
 # "template" = 内置模板；"ai" = 模型生成的接口（2.1.0 只有空实现，退回模板）
 NEW_GENERAL_KEYS_2_1_0 = ("commentary_provider",)
+# R210 round 2：设置页能改的 Discord 战报开关
+NEW_GENERAL_KEYS_2_1_0_UI = ("discord_ai_line", "discord_achievements", "discord_card_layout")
 
 # 2.0.2 新增的设置键（A.4 末）；预设白名单（H.1）按需从这里取
 NEW_GENERAL_KEYS_2_0_2 = ("bets_enabled", "discord_coins", "loan_confirm", "share_balance", "discord_radar",
@@ -128,7 +134,7 @@ SETTINGS_GENERAL_KEYS = ("fade_out_ms", "fade_in_ms", "music_volume", "min_play_
                          "party_sync", "party_relay", "netease_bg", "stream_only",
                          "discord_report", "discord_webhook", "discord_enemy", "discord_hooks", "discord_target",
                          "overlay", "overlay_clickthrough", "overlay_opacity", "overlay_x", "overlay_y") \
-    + NEW_GENERAL_KEYS_2_0_2 + NEW_GENERAL_KEYS_2_0_3
+    + NEW_GENERAL_KEYS_2_0_2 + NEW_GENERAL_KEYS_2_0_3 + NEW_GENERAL_KEYS_2_1_0_UI
 SETTINGS_MOMENT_KEYS = ("enabled", "team", "game_volume", "cooldown")
 
 DEFAULT_MOMENT = {

@@ -28,7 +28,8 @@ H1_GENERAL = ("fade_out_ms fade_in_ms music_volume music_fade min_play_seconds e
 H1_EXCLUDE = ("language player player_confirmed league_path discord_hooks discord_webhook party_relay overlay_x overlay_y "
               "auto_update debug_mode rules_v onboard_v nav_page share_balance nav_hint_v "     # N1：一次性提示布片的版本
               "show_solo_kill show_double_kill show_triple_kill show_quadra_kill fight_v "     # WS3：团战时刻显示开关
-              "discord_mode discord_bot_token discord_app_id discord_public_key discord_channel_id").split()   # WS3：机器人（机密）
+              "discord_mode discord_bot_token discord_app_id discord_public_key discord_channel_id "
+              "discord_ai_line discord_achievements discord_card_layout").split()      # R210 round 2：跟频道走   # WS3：机器人（机密）
 SECRET_HOOK = "https://discord.com/api/webhooks/123/SECRET-TOKEN"
 SECRET_RELAY = "https://relay-secret.example.workers.dev"
 

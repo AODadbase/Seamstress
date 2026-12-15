@@ -44,7 +44,13 @@ const S = {data: null, list: null, round: null, rev: null, listRev: null, newSee
 // ---------------------------------------------------------------- 模型
 function model(d) {
   const g = d.game || {}, ps = R().players(g), six = d.six || {};
-  const mates = [...(d.mates || [])].sort((a, b) => (b.me ? 1 : 0) - (a.me ? 1 : 0));          // 我在最上，其余按 lobby 顺序（后端顺序）
+  // 顺序 = 全软件唯一的显示顺序（和 Discord 整卡 / 下拉框一致）：按评分从高到低，未评分的在后；旧记录（没有总分）= 我在最上、其余按 lobby 顺序
+  const tot = m => { const v = (six.total || [])[m.idx]; return +six.sv >= 3 && v != null && isFinite(+v) ? +v : null; };
+  const mates = [...(d.mates || [])].map((m, i) => ({m, i})).sort((a, b) => {
+    const x = tot(a.m), y = tot(b.m);
+    if (x != null || y != null) { if (x == null) return 1; if (y == null) return -1; if (x !== y) return y - x; }
+    return (b.m.me ? 1 : 0) - (a.m.me ? 1 : 0) || a.i - b.i;
+  }).map(x => x.m);
   const me = mates.find(m => m.me) || null;
   const byPid = {}; ps.forEach(p => { if (p.pid) byPid[p.pid] = p.name; });
   Object.assign(byPid, d.names || {});
@@ -502,7 +508,7 @@ function summary(M) {
     const alive = num(s.alive) != null ? (s.alive_est ? '≈' : '') + F().dur(s.alive) : '';
     const al = h('span', null, t('db_alive', {v: alive})); if (s.alive_est) al.title = t('rc_est_tip');
     joinDots(sub, [champ(p), s.kda ? t('db_kda', {v: s.kda}) : '', num(s.kp) != null ? t('db_kp', {v: F().pct(s.kp)}) : '',
-      M.sv >= 3 && num((M.six.total || [])[m.idx]) != null ? t('db_total', {v: Math.round(M.six.total[m.idx]), r: (M.six.trank || [])[m.idx] || '–'})
+      M.sv >= 3 && num((M.six.total || [])[m.idx]) != null ? t('db_total', {v: R().disp(M.six.total[m.idx]), r: (M.six.trank || [])[m.idx] || '–'})
         : num(s.rank_sum) != null ? t('db_rank_sum', {n: s.rank_sum}) : '', alive ? al : '']);
     const mid = h('div', 'mid'); mid.append(nm, sub);
     const end = h('div', 'end');
@@ -517,6 +523,9 @@ function summary(M) {
     list.append(row);
   });
   box.append(list);
+  // 一句话评价（和 Discord 整卡底部、语音播报同一句）：排名下面一行，最多两行，悬停看全文；没有就不出这一行
+  const ln = M.g.line && (M.g.line[typeof LANG !== 'undefined' && LANG === 'zh' ? 'zh' : 'en'] || '');
+  if (ln) { const q = h('p', 'db-line', ln); q.title = ln; box.append(q); }
   box.append(firsts(M));
   return box;
 }
@@ -570,7 +579,7 @@ function radarSum(M) {
 function ranksSum(M) {
   if (M.sv >= 3) {                                                // R210：总分最高的开黑成员
     let top = null; M.mates.forEach(m => { const v = num((M.six.total || [])[m.idx]); if (v != null && (!top || v > top.v)) top = {m, v}; });
-    return top ? t('db_ranks_sum3', {n: top.m.name, v: Math.round(top.v), r: (M.six.trank || [])[top.m.idx] || '–'}) : '';
+    return top ? t('db_ranks_sum3', {n: top.m.name, v: R().disp(top.v), r: (M.six.trank || [])[top.m.idx] || '–'}) : '';
   }
   let best = null; M.mates.forEach(m => { const s = (m.summary || {}).rank_sum; if (num(s) != null && (!best || s < best.s)) best = {m, s}; });
   return best ? t('db_ranks_sum', {n: best.m.name, s: best.s}) : '';
@@ -720,7 +729,7 @@ function buildRanks(b, M) {
       const cells = h('span', 'cells'); cells.setAttribute('role', 'cell');
       R().sixCells(cells, p.ranks, {size: 22, n: M.n, nv: M.nv, axes: M.axes});
       // R210（sv 3）：最后一列是总分（全场名次的依据）；旧记录仍是名次和
-      const sum = M.sv >= 3 ? Math.round(+(M.six.total || [])[idx] || 0) : M.axes.reduce((s, k) => s + (+((p.ranks || {})[k]) || 0), 0);
+      const sum = M.sv >= 3 ? R().disp(+(M.six.total || [])[idx] || 0) : M.axes.reduce((s, k) => s + (+((p.ranks || {})[k]) || 0), 0);
       const sc = h('span', 'sum num', String(sum)); sc.setAttribute('role', 'cell');
       r.append(who, cells, sc);
       r.onpointerenter = () => { if (S.radar && mate) S.radar.setFocus(String(idx)); };
@@ -1105,18 +1114,18 @@ function sixFold(M, m) {
       const hd = h('div', 'axh');
       const nm = h('span', 'nm'); nm.append(R().axisGlyph(k, M.nv), h('b', null, R().axisName(k, M.nv)));
       const bar = h('i', 'bar'); bar.style.setProperty('--w', Math.max(0, Math.min(100, +vals[j] || 0)) + '%');
-      hd.append(nm, bar, h('span', 'sc num', String(Math.round(+vals[j] || 0))), h('span', 'rk num', rk[j] ? '#' + rk[j] : ''));
+      hd.append(nm, bar, h('span', 'sc num', R().disp(+vals[j] || 0)), h('span', 'rk num', rk[j] ? '#' + rk[j] : ''));
       row.append(hd);
       const ul = h('ul', 'subs');
       (subs[k] || []).forEach(([id, text, sc]) => {
         const li = h('li'); const mb = h('i', 'mb'); mb.style.setProperty('--w', Math.max(0, Math.min(100, +sc || 0)) + '%');
         li.append(h('span', 'sn', names[id] || id), h('span', 'sv num', text), mb);
-        li.setAttribute('aria-label', `${names[id] || id} ${text} · ${Math.round(+sc || 0)}/100`);
+        li.setAttribute('aria-label', `${names[id] || id} ${text}`);
         ul.append(li);
       });
       row.append(ul); list.append(row);
     });
-    body.append(h('p', 'db-hint', t('db_six_detail_hint')), list);
+    body.append(list);
   }, null, null, OPEN);
   f.el._f = f; f.el.classList.add('db-sxf'); f.btn.addEventListener('click', () => { syncAllLabel(); fit(); });
   f.set(f.open(), false);
@@ -1183,7 +1192,7 @@ function buildRankAll(b, M) {
     const role = (M.six.role || [])[i] || p.pos || '';
     const rc = h('td'); if (role) rc.append(R().posIcon(role));
     tr.append(h('td', 'num', r ? '#' + r : '–'), th, h('td', null, champ(p)), rc,
-      h('td', 'num b', String(Math.round(v))), h('td', null, best ? `${R().axisName(best.k, M.nv)} ${Math.round(best.x)}` : ''));
+      h('td', 'num b', r ? R().disp(v) : '–'), h('td', null, best ? `${R().axisName(best.k, M.nv)} ${R().disp(best.x)}` : ''));
     tbd.append(tr);
   });
   b.append(tb);
@@ -1321,6 +1330,8 @@ css.textContent = `
 .db-btn.me .rim{stroke-dasharray:3 2.4}
 .db-btn .no{font:600 10px/1 var(--sans);fill:var(--text-2)}
 /* 全场第一（第 1 名 = 唯一用金的地方：一格金底 "1"，同记分板六维格） */
+.db-line{margin:12px 0 0;padding-left:12px;border-left:2px solid var(--line-strong);font-size:14px;line-height:1.6;color:var(--text-2);
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .db-firsts{margin-top:12px;padding-top:12px;border-top:1px dashed var(--line-strong)}
 .db-fh{display:flex;align-items:center;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
 .db-fh .k{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.06em}

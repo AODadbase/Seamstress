@@ -88,18 +88,22 @@ function sixTop(list, axes = SIX) { const top = {}; for (const k of axes) top[k]
 function norm(p, top, minR = RADAR_STYLE.min_r, axes = SIX, scale = 0) {
   return axes.map(k => { const tp = +top[k] || 0, den = scale > 0 ? scale : tp; return tp <= 0 || den <= 0 ? 0 : Math.max(minR, Math.min(1, (+((p.six || {})[k]) || 0) / den)); });
 }
+// 显示用的评分：存下来的是内部分，界面上一律换成 3.0–16.0、恰好一位小数（旧记录也这样显示）。
+// 全软件的换算只有两处且必须一致：Python = score8.disp，这里 = RECAP.disp（tests/test_r210_round2.py 比对两边的常数）。
+const DISP = {min: 3, max: 16, k: 0.13};
+function disp(v) { v = +v; return isFinite(v) ? Math.max(DISP.min, Math.min(DISP.max, DISP.min + v * DISP.k)).toFixed(1) : '–'; }
 // tooltip / 读屏用的原值（E.9b §3 #4："输出 · Sona酱 · 41,200 · 全场第 2 / 10"）
-// WS3：rated = 记录是 2.0.3 的复合评分（game.sv）→ 直接写 0–100 分
+// WS3：rated = 记录是复合评分（game.sv）→ 写显示用的评分
 function rawValue(k, v, nv, est, rated) {
   v = +v || 0;
-  if (rated) return String(Math.round(v));
+  if (rated) return disp(v);
   if (k === 'vision' && nv) return (est ? '≈' : '') + fmt.clock(v);
   return k === 'kda' ? v.toFixed(1) : fmt.num(v);
 }
 const axisName = (k, nv) => tr('six_' + (k === 'vision' && nv ? 'survive' : k));
 function sixValue(k, v, nv, est, rated) {
   v = +v || 0;
-  if (rated) return String(Math.round(v));
+  if (rated) return disp(v);
   if (k === 'vision' && nv) return (est ? '≈' : '') + fmt.clock(v);
   if (k === 'kda') return v.toFixed(1);
   if (k === 'dmg' || k === 'tank' || k === 'farm') return fmt.big(v);
@@ -1176,7 +1180,7 @@ html[data-motion=off] .rc-radar .sr,html[data-motion=off] button.rc-rib .f{trans
 
 // 公开 API（D.7；Amendment 7 / gate U2 第 6 条：names / onTitle 两个钩子登记为公开 API；
 // miniTrend / needleHead / ribbon / lace 供组队战报（E.9b，U7）复用同一个针头、缎带和蕾丝）
-const RECAP = {fmt, resultBar, teamCompare, trend, miniTrend, sixCells, posIcon, radar, scoreboard,
+const RECAP = {fmt, disp, DISP, resultBar, teamCompare, trend, miniTrend, sixCells, posIcon, radar, scoreboard,
   needleHead, ribbon, duelGlyph, bow, lace: laceEdge, hiddenBadge, ensureCss, RADAR_STYLE, SIX, AXES8, axesOf, norm, sixTop, sixValue, names, onTitle: null, renderRecap,
   // U7（E.9b §2）：组队战报复用的构件——折页、王冠、轴字形、事件字形、原值文字、轴名、带币的金额、头像；不在 debrief.js 里另写一份
   fold, fadeIn, crown, axisGlyph: (k, nv) => glyph(AXIS_GLYPH[k === 'vision' && nv ? 'survive' : k]), evGlyph: k => (EV_GLYPH[k] ? glyph(EV_GLYPH[k][0], EV_GLYPH[k][1]) : null),

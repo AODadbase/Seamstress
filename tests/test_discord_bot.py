@@ -65,41 +65,53 @@ def walk(o):
 @pytest.mark.parametrize("lang", ["zh", "en"])
 @pytest.mark.parametrize("seed,mode", [(1, "CLASSIC"), (2, "ARAM"), (3, "CHERRY"), (4, None)])
 def test_main_message_clean_and_within_limits(lang, seed, mode):
-    """R210 rework：默认消息只有核心（名次 · Riot ID · 称号 · 总分 · 一句话），其余在下拉框 / 按钮后面。"""
+    """R210 round 2（ui-spec v5 §2.2）：主消息 = 整卡一张图 + 下拉框 + 一行按钮；没有文字标题 / 页脚 / emoji。
+    整卡画不出来（没有图）→ 文字版：标题行 + 一人一行（名次 · 名字 · 称号 · 评分）+ `> 一句话`。"""
+    from seamstress import charts, score8
     rep = game(seed, mode)
-    msg = D.message(rep, lang)
+    arena = rep.mode == "CHERRY"
+    msg = D.message(rep, lang, ai=P.ai_line(rep, lang))
     assert msg["flags"] == D.F_V2 and msg["allowed_mentions"] == {"parse": []}
     assert D.count_components(msg["components"]) <= 16 <= D.MAX_COMPONENTS
     assert D.text_total(msg) <= 1500 <= D.MAX_TEXT
     s = json.dumps(msg, ensure_ascii=False)
-    assert "||" not in s                                   # George：不要灰色剧透块
+    assert "||" not in s and not P.EMOJI_RE.search(s) and "###" not in s and "## " not in s
     mine = D.members(rep)
-    assert mine == P.squad(rep) and len(mine) == (2 if rep.mode == "CHERRY" else 5)
-    assert D.line_count(msg) <= 3 + 2 * len(mine) <= 20    # 标题 2 行 + 每人至多 2 行 + 页脚
+    assert mine == P.squad(rep) and len(mine) == (2 if arena else 5)
     comps = msg["components"][0]["components"]
-    core = comps[1]["content"].split("\n")                 # 没有图 → 文字带称号和总分
-    assert len(core) == 2 * len(mine)
-    for i, p in enumerate(mine):
-        assert core[2 * i].startswith(f"`{p.grank}` **{p.name}**") and f"**{p.total:.0f}**" in core[2 * i]
-        assert p.btitle and broadcast.text(p.btitle, lang) in core[2 * i]
-        assert rep.comments[lang][p.key] and rep.comments[lang][p.key] in core[2 * i + 1]
+    assert msg["components"][0]["accent_color"] == P.accent(rep) and comps[0]["type"] == 10
+    core = comps[0]["content"].split("\n")                 # 没有图 → 文字版
+    assert core[0].startswith("**") and len(core) == 1 + len(mine) + 1 and core[-1].startswith("> ")
+    assert D.line_count(msg) <= 2 + len(mine) <= 20
+    for p, ln in zip(mine, core[1:]):
+        assert ln.startswith(f"`{p.grank}` **{P.name_text(p.name)}**") and ln.endswith(" · " + score8.disp_text(p.total))
+        assert p.btitle and broadcast.text(p.btitle, lang) in ln
     sel = [c for c in walk(msg["components"]) if c.get("type") == 3]
     assert len(sel) == 1 and sel[0]["custom_id"] == "ss|{K}|0|s"
-    assert [o["value"] for o in sel[0]["options"]] == [str(i) for i in range(len(mine))]
-    assert [o["label"] for o in sel[0]["options"]] == [p.name for p in mine]
+    rows = D.members_rows(rep, lang)                       # 下拉框 = list_order：峡谷 / 大乱斗 = 我们这一队；斗魂 = 全场
+    assert len(rows) == (len(rep.players) if arena else len(mine))
+    assert [o["value"] for o in sel[0]["options"]] == [str(i) for i in range(len(rows))]
+    if not arena:
+        assert [o["label"] for o in sel[0]["options"]] == [f"{p.grank} · {p.name.split('#')[0]}" for p in mine]
+    for o, r in zip(sel[0]["options"], rows):
+        assert o["description"].endswith(score8.disp_text(r["total"])) and r["title"] in o["description"] and len(o["description"]) <= 100
     btns = [c for c in walk(msg["components"]) if c.get("type") == 2]
-    assert [b["custom_id"] for b in btns] == ["ss|{K}|0|t", "ss|{K}|0|a"]      # 没有图 → 没有"八维对比"；成就永远最后
+    assert [b["custom_id"] for b in btns] == ([] if arena else ["ss|{K}|0|t"]) + ["ss|{K}|0|a"]    # 没有图 → 没有"八维对比"；成就永远最后
     n = len(rep.players)
-    assert btns[0]["label"] == (f"全场 {n} 人" if lang == "zh" else f"All {n} players")
-    for word in ("敌方阵容", "Enemy team", "各维度最高", "⚔️", "🛡️ `"):           # 其余内容不在主消息里
+    if not arena:
+        assert btns[0]["label"] == (f"全场 {n} 人" if lang == "zh" else f"All {n}")
+    for word in ("敌方阵容", "Enemy team", "各维度最高", "SEAMSTRESS", "AI"):           # 其余内容不在主消息里
         assert word not in s
-    # 有图：排名图在文字前、曲线在文字后；文字不重复图里的称号 / 总分
-    m2 = D.message(rep, lang, images=("rank", "curve", "matrix"), extra=True)
-    kinds = [c["type"] for c in m2["components"][0]["components"]]
-    assert kinds[:4] == [10, 12, 10, 12]
-    lines = m2["components"][0]["components"][2]["content"].split("\n")
-    assert len(lines) == len(mine) and D.line_count(m2) <= 20
-    assert [b["custom_id"][-1] for b in walk(m2["components"]) if b.get("type") == 2] == ["t", "m", "x", "a"]
+    # 有图：整卡一张图（带替代文字），0 个 Text Display，然后下拉框和按钮
+    m2 = D.message(rep, lang, images=("card", "matrix"), extra=True, alt="ALT")
+    inner = m2["components"][0]["components"]
+    assert [c["type"] for c in inner] == [12, 1, 1] and D.text_total(m2) == 0
+    assert inner[0]["items"] == [{"media": {"url": "{IMG}/card.png"}, "description": "ALT"}]
+    assert [b["custom_id"][-1] for b in walk(m2["components"]) if b.get("type") == 2] == ([] if arena else ["t"]) + ["m", "x", "a"]
+    assert D.message(rep, lang, images=("card",), ach=False)["components"][0]["components"][-1]["components"][-1]["custom_id"][-1] != "a"
+    # 整卡失败但曲线分图画出来了：文字版 + 曲线
+    m3 = D.message(rep, lang, images=("curve",))
+    assert [c["type"] for c in m3["components"][0]["components"]][:2] == [10, 12]
 
 
 def test_message_fits_with_long_names_and_escapes_markdown():
@@ -110,11 +122,15 @@ def test_message_fits_with_long_names_and_escapes_markdown():
     for level in (3, 2, 1):
         msg = D.message(rep, "zh", level=level)
         assert D.text_total(msg) <= D.MAX_TEXT and D.count_components(msg["components"]) <= D.MAX_COMPONENTS
-        s = json.dumps(msg, ensure_ascii=False)
-        core = msg["components"][0]["components"][1]["content"]                  # 文字里转义（下拉框 / 按钮的标签是纯文本，不用）
-        assert r"\*\*x\*\* \_y\_ \`z\` \[a\]" in core and "http://b" not in core and r"\#h" in core   # D20
+        core = msg["components"][0]["components"][0]["content"]                  # 文字里转义（下拉框 / 按钮的标签是纯文本，不用）
+        assert r"\*\*x\*\* \_y\_ \`z\` \[" in core and "http://b" not in core and "名" * 15 + "…" in core   # D20；名字截到 16 个字符
         n_d = sum(1 for c in walk(msg["components"]) if c.get("type") == 2 and c["custom_id"].endswith("|d"))
         assert n_d == (0 if level == 3 else len(D.members(rep)))                 # 旧中转：每人一个"详情"按钮，一个不少
+    rep.mine[1].name = "@everyone <@123456789012345678>"
+    msg = D.message(rep, "zh")
+    assert msg["allowed_mentions"] == {"parse": []}
+    b = D.bundle(rep, dict(BOT))
+    assert all(len(p["name"]) <= 32 for p in b["players"]) and D.text_total(b["alt"]["1"]) <= D.MAX_TEXT
 
 
 def test_enforce_is_a_hard_guard():
@@ -138,29 +154,45 @@ def test_remake_message_is_one_line():
     rep.length = 200
     P.assign_titles(rep)
     assert rep.score8["remake"] and not P.rated(rep)
-    msg = D.message(rep, "zh", images=("rank", "curve"))
+    msg = D.message(rep, "zh", images=("card", "curve"))
     s = json.dumps(msg, ensure_ascii=False)
     assert "重开" in s and '"type": 12' not in s and '"type": 2,' not in s and '"type": 3,' not in s
-    assert D.line_count(msg) == 4
+    assert D.line_count(msg) == 2 and msg["components"][0]["accent_color"] == P.ACCENT["none"]
     b = D.bundle(rep, dict(BOT))
-    assert b["images"] == {} and b["players"] == []
+    assert b["images"] == {} and b["players"] == [] and b["line"] == ""
+    pl, files = P.webhook_v2(rep, "zh", {})
+    assert files == [] and len(pl["components"]) == 1 and "重开" in json.dumps(pl, ensure_ascii=False)
 
 
 @pytest.mark.parametrize("lang", ["zh", "en"])
 def test_detail_short_and_full(lang):
+    """下拉框回执的文字：`**称号** · 条件` + `> 一句话` + 逐维一行 `输出 **14.8** · 队内 1 · 全场 #1/10`；展开后多出小维度的原值。"""
+    from seamstress import charts, score8
     rep = game(7, "CLASSIC")
+    rows = D.members_rows(rep, lang)
     p = D.members(rep)[0]
-    short, full = D.detail(p, rep, lang)
-    assert broadcast.text(p.btitle, lang) in short and broadcast.how(p.btitle, lang) in short
+    r = rows[0]
+    assert r["key"] == p.key
+    short, full = D.detail(r, p, rep, lang, rows, P.comment_of(p, rep, lang))
+    lines = short.split("\n")
+    assert lines[0] == f"**{broadcast.text(p.btitle, lang)}** · {broadcast.how(p.btitle, lang)}"
+    assert lines[1] == "> " + P.md_escape(rep.comments[lang][p.key])
     assert len(short) <= 3900 and len(full) <= 3900
-    from seamstress import score8
-    for k in P.SIX:
-        if k in (rep.score8 or {}).get("na", []):
-            continue
-        assert P.six_label(k, rep.mode, lang) in short
-        for mid, raw, n in p.subs[k]:
-            assert f"{score8.label(mid, lang)} `{score8.fmt(mid, raw)}` · {int(round(n * 100))}" in full
-    assert score8.label("kp", lang) not in short           # 子指标只在展开后
+    axes = [k for k in P.SIX if k not in (rep.score8 or {}).get("na", [])]
+    assert len(lines) == 2 + len(axes)
+    for k, ln in zip(axes, lines[2:]):
+        lab = charts.AXIS_SHORT[lang][k]
+        team_rank = 1 + sum(1 for q in P.squad(rep) if q.six[k] > p.six[k])
+        want = f"{lab} **{score8.disp_text(p.six[k])}** · " + ("队内 %d · 全场 #%d/10" if lang == "zh" else "team %d · game #%d/10") % (team_rank, p.ranks[k])
+        assert ln == want
+        for mid, raw, _n in p.subs[k]:
+            line = f"-# {score8.label(mid, lang)} {score8.fmt(mid, raw)}"
+            assert (line in full) == (mid not in score8.PUBLIC_HIDE)
+    assert score8.label("kp", lang) not in short           # 小维度只在展开后
+    assert "/100" not in full and "0–100" not in full and not P.EMOJI_RE.search(full)
+    # 未评分（挂机）：只有称号 + 一句"未评分"
+    r2 = dict(r, scored=False)
+    assert D.detail(r2, p, rep, lang, rows)[0].endswith(D.BTEXT[lang]["unrated"])
 
 
 def test_bundle_has_images_and_no_secrets():
@@ -173,13 +205,27 @@ def test_bundle_has_images_and_no_secrets():
     from PIL import Image
     import io
     w, h = Image.open(io.BytesIO(png)).size
-    assert w >= 900                                     # 高清单人图（3 倍）
+    assert w == 1200 and h == 900                       # 单人雷达卡：400u × 300u，导出 ×3
     assert TOKEN not in json.dumps(b)                   # token 只放在请求头里
     assert set(b["labels"]) == {"radar_title", "radar", "expand", "collapse", "expired", "no_image", "matrix_title"}
-    assert set(b["images"]) >= {"rank", "matrix"} and set(b["alt"]) == {"1", "2"}
+    assert set(b["images"]) == {"card", "matrix"} and set(b["alt"]) == {"1", "2"}
+    cw, ch = Image.open(io.BytesIO(base64.b64decode(b["images"]["card"]))).size
+    assert cw == 1650 and ch <= 1050 and b["card"]["layout"] == "wide" and b["card"]["h"] * 3 == ch      # 横版整卡 550u × ≤ 350u
+    gal = b["message"]["components"][0]["components"][0]
+    assert gal["type"] == 12 and gal["items"][0]["media"]["url"] == "{IMG}/card.png" and gal["items"][0]["description"]
+    assert b["line"] == P.ai_line(rep, "zh") and b["line"] and b["line"] in gal["items"][0]["description"]
     assert [p["comment"] for p in b["players"]] == [rep.comments["zh"][p.key] for p in D.members(rep)]   # 语音播报读同一句
+    assert "match_id" not in b and D.bundle(rep, dict(BOT), dedup=True)["match_id"] == str(rep.game_id)
+    assert b["mtext"].count("\n") == 1 and b["mtext"].startswith("-# 各维最高（自家）：") and "全场最高：" in b["mtext"]
     nb = D.bundle(rep, {**BOT, "discord_radar": False})
-    assert all(p["png"] == "" for p in nb["players"])
+    assert all(p["png"] == "" for p in nb["players"]) and nb["images"] == {}
+    assert nb["message"]["components"][0]["components"][0]["type"] == 10          # 关了图 → 文字版
+    tall = D.bundle(rep, {**BOT, "discord_card_layout": "tall"})
+    tw, th = Image.open(io.BytesIO(base64.b64decode(tall["images"]["card"]))).size
+    assert tw == 1200 and th <= 2160 and tall["card"]["layout"] == "tall"
+    off = D.bundle(rep, {**BOT, "discord_ai_line": "off", "discord_achievements": "off"})
+    assert off["line"] == "" and off["card"]["ai_lines"] == 0 and off["ach"] == "" and off["has_ach"] is False
+    assert all(p["comment"] == "" for p in off["players"]) and "|0|a" not in json.dumps(off["message"])
 
 
 def test_post_success_and_request_shape():
@@ -243,10 +289,10 @@ def test_send_bot_failure_falls_back_to_webhook(tmp_path, monkeypatch):
     hook = "https://discord.com/api/webhooks/1/abc"
     monkeypatch.setattr(D, "post", lambda g, data, **kw: (False, "bad_token"))
     got = []
-    monkeypatch.setattr(P, "post_discord", lambda url, pl, png=None, **kw: (got.append((url, pl)), (True, ""))[1])
+    monkeypatch.setattr(P, "post_discord", lambda url, pl, png=None, **kw: (got.append((url, pl, kw)), (True, ""))[1])
     pg = _pg(tmp_path, {**BOT, "discord_hooks": [{"name": "x", "url": hook}], "discord_radar": False})
     assert pg.send(game(10, "CLASSIC")) == (True, "")
-    assert got[0][0] == hook and "embeds" in got[0][1] and "||" not in json.dumps(got[0][1], ensure_ascii=False)
+    assert got[0][0] == hook and "embeds" in got[0][1] and got[0][2]["v2"][0]["flags"] == P.F_V2
 
 
 def test_send_webhook_mode_never_calls_bot(tmp_path, monkeypatch):

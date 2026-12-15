@@ -218,9 +218,9 @@ def six_block(game: dict) -> dict:
             # 斗魂有 7 支对手队，写哪一个都没有意义 → -1（裁定 2）
             "mvp_enemy": -1 if mode == "CHERRY" or len(game.get("teams") or []) != 2 else _record_mvp(game, 1),
             "est": [i for i, p in enumerate(ps) if p.get("dead_est")],
-            # WS3：六维是复合评分（0–100）时为 True；subs = 每人每轴的子指标拆解 [[id, 显示文字, 0–100 分]]
+            # WS3：六维是复合评分时为 True；subs = 每人每轴的子指标拆解 [[id, 显示文字, 条长 0–100]]（原值本身是内部分的几项不给）
             "rated": bool(game.get("sv")),
-            "subs": [{k: [[r[0], _fmt(sv, r[0], r[1]), int(r[2])] for r in rows if len(r) >= 3]
+            "subs": [{k: [[r[0], _fmt(sv, r[0], r[1]), int(r[2])] for r in rows if len(r) >= 3 and r[0] not in score8.PUBLIC_HIDE]
                       for k, rows in (p.get("sub") or {}).items()} for p in ps],
             "sub_names": {lg: {**{m: sixdim.label(m, lg) for m in sixdim.BY_ID}, **{m: score8.label(m, lg) for m in score8.BY_ID}}
                           for lg in ("zh", "en")},

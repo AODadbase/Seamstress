@@ -225,7 +225,7 @@ def test_afk_and_remake():
     rm = rep_of(SIM.simulate(seed=5, minutes=4.2, v5=True))
     assert rm.score8["remake"] and not P.rated(rm) and not any(q.mvp for q in rm.players)
     e = P.discord_payload(rm, "zh")["embeds"][0]
-    assert "重开" in e["title"] and e["description"] == P.DTEXT["zh"]["remake_line"]
+    assert e["description"].startswith("**重开** · ") and e["description"].endswith("\n" + P.DTEXT["zh"]["remake_line"])
     assert P.with_images(rm, P.discord_payload(rm, "zh"), "zh")[1] == []
 
 
@@ -257,9 +257,10 @@ def test_aram_and_mayhem_are_lobby_relative_without_lane_or_map(mode, queue):
     head = charts.head_from_report(rep, "zh")
     assert head["axes"] == [k for k in S.DIMS if k != "map"] and ("大乱斗" in head["info"])
     imgs = D.game_pngs(rep, "zh")
-    assert set(imgs) == {"rank", "matrix"} and all(b[:8] == PNG for b in imgs.values())
+    assert set(imgs) == {"card", "matrix"} and all(b[:8] == PNG for b in imgs.values())
     msg = D.message(rep, "zh", images=tuple(imgs))
-    assert "curve" not in json.dumps(msg) and D.line_count(msg) <= 20
+    assert "curve" not in json.dumps(msg) and D.line_count(msg) == 0
+    assert [b["label"] for c in msg["components"][0]["components"] if c["type"] == 1 for b in c["components"] if b["type"] == 2][1] == "七维对比"
     ok = broadcast.valid_ids("aram", set(m["na"]))
     assert all(p.btitle in ok for p in rep.players)                                    # 称号只发本模式成立的
 
@@ -295,11 +296,16 @@ def test_arena_ranks_by_placement_and_shows_duo_and_lobby():
     head = charts.head_from_report(rep, "zh")
     assert head["result"] == "place" and head["place"] == me.place and len(head["axes"]) == 6
     imgs = D.game_pngs(rep, "zh")
-    assert set(imgs) == {"rank", "matrix"}
+    assert set(imgs) == {"card", "matrix"}
+    msg = D.message(rep, "zh", images=tuple(imgs))
+    labels = [b["label"] for c in msg["components"][0]["components"] if c["type"] == 1 for b in c["components"] if b["type"] == 2]
+    assert labels[0] == "六维对比" and not any("全场" in x for x in labels)             # 斗魂：整卡已经是全场，没有"全场"按钮
     assert P.result_title(rep, "zh").split("·")[0].strip().endswith(f"第 {me.place} 名")
     ok = broadcast.valid_ids("arena", set(m["na"]))
     assert all(p.btitle in ok for p in rep.players)
-    assert len(D.bundle(rep, {"language": "zh", "discord_channel_id": "1" * 18}, with_images=False)["players"]) == 2
+    b = D.bundle(rep, {"language": "zh", "discord_channel_id": "1" * 18}, with_images=False)
+    assert len(b["players"]) == len(rep.players) and b["board"] == ""                 # 下拉框 = 全场（队伍名次 → 队内名次）
+    assert sum(1 for x in b["players"] if x["comment"]) == 2                          # 一句话只说自家两个人
 
 
 @pytest.mark.parametrize("mode", ["URF", "ARURF", "NEXUSBLITZ", "ONEFORALL", "ULTBOOK", "STRAWBERRY", "TFT", "BRAWL", "SOMETHING_NEW"])
@@ -309,7 +315,7 @@ def test_other_modes_use_generic_lobby_profile_and_never_crash(mode, match):
     m = rep.score8
     assert m["profile"] == "generic" and not m["role_based"] and m["curve"] is None and P.rated(rep)
     assert all(0 <= p.total <= 100 and 1 <= p.trank <= 10 for p in rep.players)
-    assert D.message(rep, "en")["components"] and D.game_pngs(rep, "en").get("rank", b"")[:8] == PNG
+    assert D.message(rep, "en")["components"] and D.game_pngs(rep, "en").get("card", b"")[:8] == PNG
     ok = broadcast.valid_ids("generic", set(m["na"]))
     assert all(p.btitle in ok for p in rep.players)
 
@@ -370,7 +376,8 @@ def test_commentary_provider_interface_and_ai_stub_falls_back():
         assert commentary.AIProvider().generate(g, c, "roast") == ""
         out = commentary.assign(rep)
         assert out["by"] == "template" and all(out["zh"].values())
-        assert "AI" not in json.dumps(D.message(rep, "zh"), ensure_ascii=False)
+        assert "AI" not in json.dumps(D.message(rep, "zh", ai=P.ai_line(rep, "zh")), ensure_ascii=False)
+        assert out["team"]["zh"] and len(out["team"]["zh"]) <= commentary.TEAM_MAX["zh"] and len(out["team"]["en"]) <= commentary.TEAM_MAX["en"]
 
         class Fake(commentary.Provider):
             name = "ai"
@@ -380,8 +387,11 @@ def test_commentary_provider_interface_and_ai_stub_falls_back():
         commentary.PROVIDERS["ai"] = Fake
         out = commentary.assign(rep)
         assert out["by"] == "ai" and set(out["zh"].values()) == {"这是模型写的一句话。"}
-        assert "点评由 AI 生成" in json.dumps(D.message(rep, "zh"), ensure_ascii=False)
-        assert "点评由 AI 生成" in P.discord_payload(rep, "zh")["embeds"][0]["footer"]["text"]
+        # round 2（ui-spec v5）：可见文字里一律不写"AI 点评"之类的署名；只有整卡的替代文字带前缀
+        vis = json.dumps([D.message(rep, "zh", ai=P.ai_line(rep, "zh")), P.discord_payload(rep, "zh")], ensure_ascii=False)
+        assert "AI" not in vis and "这是模型写的一句话。" in vis
+        pack = P.card_bundle(rep, "zh", {})
+        assert "AI 点评：" in pack["alt"] and "这是模型写的一句话。" in pack["alt"]
         commentary.PROVIDERS["ai"] = type("Long", (commentary.Provider,), {"name": "ai", "generate": lambda self, g, c, tone="roast": "长" * 80})
         assert commentary.assign(rep)["by"] == "template" or all(len(s) <= 40 for s in rep.comments["zh"].values())
         commentary.set_provider("nope")
@@ -406,23 +416,35 @@ def test_one_order_everywhere():
 def test_lead_curve_shape_and_scale():
     rep = rep_of(BASE)
     c = P.curve_of(rep)
-    assert set(c) == {"t", "lead", "mine", "enemy", "me", "events", "range", "final"}
-    assert len(c["t"]) == len(c["lead"]) == len(c["mine"]) == len(c["enemy"]) and c["t"][0] == S.CURVE_START
-    for a, b in zip(c["mine"], c["enemy"]):
-        assert abs((a + b) / 2 - 50) <= 0.11                                        # 每分钟全场平均 = 50：没有随时间上涨的趋势
-    a = [p.total for p in rep.mine]
-    b = [p.total for p in rep.others]
-    assert c["lead"][-1] == pytest.approx(sum(a) / 5 - sum(b) / 5, abs=0.11) == pytest.approx(c["final"], abs=0.11)
-    half, step = c["range"]
-    assert half in P.LEAD_HALVES and half >= max(abs(v) for v in c["lead"]) and half == charts.lead_half(c["lead"])
-    assert P.lead_range([0.4, -1.2])[0] == 12 and P.lead_range([30])[0] == 40 and P.lead_range([500])[0] == 60
+    assert set(c) == {"minutes", "lead", "final", "snap", "y_half", "us", "them", "events", "status"} and c["status"] == "ok"
+    assert len(c["us"]) == len(c["them"]) == len(c["snap"]) and c["minutes"][0] == S.CURVE_START
+    assert len(c["minutes"]) == len(c["lead"]) in (len(c["snap"]), len(c["snap"]) + 1)
+    for a, b in zip(c["us"], c["them"]):
+        assert abs((a + b) / 2 - S.disp(50)) <= 0.11                                # 每分钟全场平均不随时间上涨
+    # 终点 = 排名上看得到的评分手算的两队平均差（一位小数）；最后一个时刻 = 对局时长
+    a = [S.disp(p.total) for p in rep.mine]
+    b = [S.disp(p.total) for p in rep.others]
+    assert c["final"] == round(sum(a) / 5 - sum(b) / 5, 1) == c["lead"][-1]
+    assert c["minutes"][-1] == pytest.approx(rep.length / 60, abs=0.01)
+    # 线性校正：每一点 = 快照 + Δ × 进度；末段不跳变
+    d = c["final"] - c["snap"][-1]
+    t0, t1 = c["minutes"][0], c["minutes"][-1]
+    for t, v, sn in zip(c["minutes"], c["lead"], c["snap"]):
+        assert v == pytest.approx(sn + d * (t - t0) / (t1 - t0), abs=0.011)
+    half = c["y_half"]
+    assert half in P.LEAD_HALVES == (2, 3, 4, 6, 8, 10, 13) and half >= max(abs(v) for v in c["lead"]) and half == charts.lead_half(c["lead"])
+    assert P.lead_range([0.4, -1.2])[0] == 2 and P.lead_range([3.6])[0] == 6 and P.lead_range([500])[0] == 13
     kinds = {e["kind"] for e in c["events"]}
-    assert kinds <= {"first_tower", "dragon", "elder", "grubs", "herald", "baron", "atakhan"} and "first_tower" in kinds
+    assert kinds <= set(P.CURVE_EVENTS) == {"first_tower", "dragon", "herald", "baron", "elder"} and "first_tower" in kinds
     assert all(isinstance(e["mine"], bool) and e["t"] > 0 for e in c["events"])
     for lang in ("zh", "en"):
         assert charts.render_curve(c, lang, rep.score8["lane_end"])[:8] == PNG
-    flat = dict(c, lead=[0.0] * len(c["t"]), events=[])
-    assert charts.render_curve(flat, "zh")[:8] == PNG and charts.render_curve(dict(c, t=[5], lead=[1.0]), "zh") is None
+    flat = dict(c, lead=[0.0] * len(c["minutes"]), events=[])
+    assert charts.render_curve(flat, "zh")[:8] == PNG and charts.render_curve(dict(c, minutes=[5], lead=[1.0]), "zh") is None
+    # round 1 存下来的旧曲线（内部分的差、键是 t / lead）照样画得出来，换算成显示量纲
+    old = {"t": [5, 6, 7, 8], "lead": [0.0, 10.0, -20.0, 30.0], "mine": [50] * 4, "enemy": [50] * 4, "events": [], "range": [40, 20], "final": 30.0}
+    v = charts.curve_view(old)
+    assert v["lead"] == [0.0, 1.3, -2.6, 3.9] and v["half"] == 6 and charts.render_curve(old, "zh")[:8] == PNG
 
 
 def test_rank_matrix_and_arena_images_render_with_odd_names():

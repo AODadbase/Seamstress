@@ -72,6 +72,7 @@ ARENA_ONLY = frozenset({"dmg_duo", "stay"})
 # 没有分路时八维的统一权重（不适用的维度去掉后重新归一）
 LOBBY_W = {"kda": .20, "dmg": .22, "tank": .14, "farm": .10, "support": .12, "cc": .10, "map": .06, "survive": .12}
 STRENGTH = (1.2, 1.1, 1.05, 1.0, 1.0, 0.95, 0.9, 0.8)        # 强项加成：自己第 1 高的维度 ×1.2 … 第 8 高 ×0.8
+LOBBY_CENTER = 50.0                    # 全场口径（斗魂除外）总分的本局平均
 ARENA_PLACE_W = 0.35                   # 斗魂：名次在总分里占 35%
 
 
@@ -88,7 +89,7 @@ PROFILES = {
     "sr": Profile("sr", DIMS, ARENA_ONLY, False, True),
     "aram": Profile("aram", ("kda", "dmg", "tank", "farm", "support", "cc", "survive"), LANE_METRICS | ARENA_ONLY, True, False),
     "arena": Profile("arena", ("kda", "dmg", "tank", "support", "cc", "survive"),
-                     LANE_METRICS | {"dmg_gold", "tank_gold", "alive", "life_avg", "contrib", "dmg_share"}, True, False),
+                     LANE_METRICS | {"dmg_gold", "alive", "life_avg", "contrib", "dmg_share"}, True, False),
     "generic": Profile("generic", DIMS, LANE_METRICS | ARENA_ONLY, True, False),
 }
 
@@ -789,36 +790,36 @@ METRICS: tuple = (
     M("dmg_tf", "dmg", .15, "hi", _tf_share("tf_dmg"), "团战输出占比", "Teamfight damage share", "%"),
     M("dmg_death", "dmg", .15, "hi", lambda pv, gv: None if DMG(pv) is None else DMG(pv) / max(1.0, _n(pv, "deaths")),
       "每死输出", "Damage per death", also=(("survive", SECONDARY),)),
-    # 承伤（整维再乘死亡系数，见 tank_factor）
-    M("tank_pm", "tank", .15, "hi", lambda pv, gv: _pm(TANK(pv), gv), "总承伤 / 分（含减免）", "Damage absorbed / min"),
+    # 承伤（整维再乘死亡系数，见 tank_factor）。round 2：去掉"经济承伤转化比" tank_gold——真实数据（52 局峡谷 520 人）里它和
+    # tank_pm 的相关 0.90（重复计分），而在承伤相同的前提下与金币的偏相关是 −0.55（无时间线 −0.74）：同样挨打、钱越少分越高。
+    # 它的 0.10 权重给了 tank_pm（+0.05）和团战承伤占比（+0.05）。旧记录里的这一行仍能显示（RETIRED）。
+    M("tank_pm", "tank", .20, "hi", lambda pv, gv: _pm(TANK(pv), gv), "总承伤 / 分（含减免）", "Damage absorbed / min"),
     M("taken_pm", "tank", .10, "hi", lambda pv, gv: _pm(fv(pv, "totalDamageTaken"), gv), "实际承伤 / 分", "Damage taken / min"),
     M("tank_death", "tank", .30, "hi", lambda pv, gv: None if TANK(pv) is None else TANK(pv) / max(1.0, _n(pv, "deaths")),
       "每死承伤", "Damage absorbed per death", also=(("survive", SECONDARY),)),
-    M("tank_gold", "tank", .10, "hi", lambda pv, gv: TANK(pv) / _n(pv, "goldEarned") if TANK(pv) is not None and _n(pv, "goldEarned") > 0 else None,
-      "经济承伤转化比", "Damage absorbed per gold", "x"),
     M("tank_late", "tank", .15, "hi", _tl("tank_late"), "对线期后承伤 / 分", "Damage taken / min after laning"),
-    M("tank_tf", "tank", .20, "hi", _tf_share("tf_tank"), "团战承伤占比", "Teamfight damage-taken share", "%"),
+    M("tank_tf", "tank", .25, "hi", _tf_share("tf_tank"), "团战承伤占比", "Teamfight damage-taken share", "%"),
     # 发育（经济转化比只留在输出 / 承伤：经济越低转化比越高，放进发育会奖励穷人）
     M("cs_pm", "farm", .20, "hi", lambda pv, gv: _pm(CS(pv), gv), "分均补刀", "CS / min", "1", rw=(("UTILITY", .10),)),
     M("gold_pm", "farm", .15, "hi", lambda pv, gv: _pm(fv(pv, "goldEarned"), gv), "分均经济", "Gold / min"),
     M("lane_cs", "farm", .15, "diff", _lane_cs, "对线期补刀差（一塔前）", "CS lead at first tower", rw=(("UTILITY", 0.0),)),
-    M("cs_team", "farm", .10, "diff", _cs_vs_team, "补刀对比全场（按分路折算，除辅助）", "CS vs. lobby (role-adjusted, non-support)", "x"),
+    M("cs_team", "farm", .10, "diff", _cs_vs_team, "补刀对比全场", "CS vs. lobby", "x"),
     M("turret_pm", "farm", .10, "hi", lambda pv, gv: _pm(fv(pv, "damageDealtToTurrets", "damageDealtToBuildings"), gv),
       "对塔伤害 / 分", "Turret damage / min"),
     M("neutral_pm", "farm", .05, "hi", _neutral, "中立资源伤害 / 分", "Epic-objective damage / min"),
     M("lane_adv", "farm", .15, "diff", _lane_adv, "对线期经济 + 经验差", "Gold + XP lead at first tower"),
-    M("roam_death", "farm", .10, "lo", _tl("roam_death"), "支援中阵亡（加权）", "Deaths while ganking (weighted)", "1"),
+    M("roam_death", "farm", .10, "lo", _tl("roam_death"), "支援中阵亡", "Deaths while ganking", "1"),
     # 支援
-    M("heal_shield", "support", .20, "hi", _heal_shield, "有效治疗 + 护盾 / 分（只加分）", "Effective heal + shield / min (bonus only)",
+    M("heal_shield", "support", .20, "hi", _heal_shield, "有效治疗 + 护盾 / 分", "Effective heal + shield / min",
       rw=(("UTILITY", .30),), bonus=True),
-    M("kp", "support", .20, "hi", _kp, "参团率（亲和）", "Kill participation", "%"),
-    M("gank", "support", .25, "hi", _gank_rate, "Gank（一塔前）+ 龙团支援（加权，每 10 分钟）",
-      "Ganks before first tower + objective fights (weighted / 10 min)", "1"),
+    M("kp", "support", .20, "hi", _kp, "参团率", "Kill participation", "%"),
+    M("gank", "support", .25, "hi", _gank_rate, "Gank（一塔前）+ 龙团支援（每 10 分钟）",
+      "Ganks before first tower + objective fights (/10 min)", "1"),
     M("gank_pay", "support", .10, "hi", lambda pv, gv: pv.tf.get("gank_pay"), "被支援分路的表现", "How the helped lanes played",
       late=True),
     M("tf_part", "support", .15, "hi", _tf_part, "团战参与率", "Teamfight presence", "%"),
-    M("save_ally", "support", .10, "hi", lambda pv, gv: None if gv.snapshot else fv(pv, "saveAllyFromDeath"), "救下队友（只加分）",
-      "Allies saved (bonus only)", bonus=True),
+    M("save_ally", "support", .10, "hi", lambda pv, gv: None if gv.snapshot else fv(pv, "saveAllyFromDeath"), "救下队友",
+      "Allies saved", bonus=True),
     # 控制
     M("cc_pm", "cc", .35, "hi", lambda pv, gv: _pm(fv(pv, "timeCCingOthers"), gv), "控制得分 / 分", "CC score / min", "1"),
     M("cc_eff", "cc", .30, "hi", lambda pv, gv: None if gv.snapshot else _pm(fv(pv, "immobilizeAndKillWithAlly"), gv, 10),
@@ -838,11 +839,13 @@ METRICS: tuple = (
     # 存活
     M("alive", "survive", .45, "hi", lambda pv, gv: None if gv.snapshot else _alive(pv, gv), "存活时间占比", "Time alive", "%"),
     M("life_avg", "survive", .35, "hi", lambda pv, gv: None if gv.snapshot else _life_avg(pv, gv), "平均每条命", "Average life", "s"),
-    M("contrib", "survive", .20, "hi", lambda pv, gv: pv.tf.get("contrib"), "存活贡献（存活占比 × 其他维度平均）", "Survival × impact", "p",
+    M("contrib", "survive", .20, "hi", lambda pv, gv: pv.tf.get("contrib"), "存活贡献", "Survival × impact", "p",
       late=True),
     M("stay", "survive", .45, "hi", _stay, "在场时长（撑到第几轮）", "Time in the tournament", "%"),
 )
 BY_ID = {m.id: m for m in METRICS}
+# 原值本身就是内部分的小维度：不给别人看（Discord 展开、App 战报面板都跳过）
+PUBLIC_HIDE = frozenset({"gank_pay", "contrib"})
 
 # ---------------------------------------------------------------- 基线（p50, p90[, p10]）；lo：(p50, 好)；diff：(0, 好)
 # 初始值来自公开的分路平均；R210 rework 用真实对局（NA 排位，Match-V5 + 时间线）校准过偏差大的几项（见 R210.md §5）。
@@ -867,7 +870,6 @@ BASE: dict = {
     "tank_pm": _rows((1850, 3100), (1750, 3000), (1250, 2200), (1000, 1650), (1270, 2250)),
     "taken_pm": _rows((970, 1380), (970, 1340), (760, 1150), (680, 960), (710, 1120)),
     "tank_death": _rows((10800, 26000), (12000, 27000), (8300, 17500), (5700, 12000), (7000, 17000)),
-    "tank_gold": _rows((4.7, 8.0), (4.2, 7.5), (3.1, 5.4), (2.3, 3.4), (4.35, 7.5)),
     "tank_late": _rows((1350, 1950), (1300, 1900), (1030, 1650), (960, 1380), (980, 1520)),
     "tank_tf": _rows((.24, .32), (.22, .31), (.175, .245), (.165, .235), (.19, .27)),
     "cs_pm": _rows((7.2, 9.0), (7.0, 8.5), (7.3, 8.6), (7.5, 9.3), (1.1, 1.7)),
@@ -1110,6 +1112,13 @@ def _totals(gv: GV, dims: list) -> tuple[list, list]:
         t = max(0.0, min(100.0, t + matchup_bonus(pv, gv)))
         tots.append(0.0 if pv.afk else t)
         ws.append({k: round(v / tw, 4) for k, v in used.items()} if tw > 0 else {})
+    if gv.profile.lobby and gv.profile_id != "arena":
+        # 全场口径（大乱斗 / 其他模式）：强项加成让每个人都偏向自己最高的几维，本局平均被抬到 56 左右。
+        # 把本局计分玩家的平均移回 LOBBY_CENTER（只平移，不改名次与分差）；斗魂有名次分，保持原样。
+        live = [t for pv, t in zip(gv.pvs, tots) if not pv.afk]
+        if len(live) >= 4:
+            shift = LOBBY_CENTER - sum(live) / len(live)
+            tots = [0.0 if pv.afk else max(0.0, min(100.0, t + shift)) for pv, t in zip(gv.pvs, tots)]
     return tots, ws
 
 
@@ -1282,10 +1291,40 @@ def rate(rep, match=None, timeline=None, rank=None, baselines: Baselines = DEFAU
 
 
 # ---------------------------------------------------------------- 显示
+# 对外显示的评分量纲（round 2，owner："评分改成 3.0-16.0 的评分机制"）：**唯一的换算处**。内部计算、存档（six / tot / sub）
+# 仍是 0–100；所有给人看的总分、维度分、小维度分、曲线分差都从这里过（JS 端同一组常数在 ui/recap.js 的 RECAP.disp）。
+# 旧存档（sv 3）存的就是内部分，所以不用迁移，显示自动是新量纲。名次与并列一律按内部分排，不按显示值。
+DISP_MIN, DISP_MAX = 3.0, 16.0
+DISP_K = (DISP_MAX - DISP_MIN) / 100.0             # 0.13
+
+
+def disp(v) -> float:
+    """内部 0–100 → 显示 3.0–16.0（一位小数）。"""
+    return round(DISP_MIN + max(0.0, min(100.0, float(v or 0))) * DISP_K + 1e-9, 1)
+
+
+def disp_text(v) -> str:
+    return f"{disp(v):.1f}"
+
+
+def disp_diff(v) -> float:
+    """内部分差 → 显示分差（领先曲线、两队平均差）：只乘比例，不加底分。"""
+    return round(float(v or 0) * DISP_K, 2)
+
+
+def signed_text(v) -> str:
+    """显示量纲的带符号分差：`+0.8` / `−0.6` / `0.0`（U+2212；一位小数，.05 远离 0）。"""
+    a = math.floor(abs(float(v or 0)) * 10 + 0.5 + 1e-9) / 10
+    return f"+{a:.1f}" if v > 0 and a else (f"−{a:.1f}" if v < 0 and a else "0.0")
+
+
+RETIRED = {"tank_gold": ("经济承伤转化比", "Damage absorbed per gold", "x")}      # 已退役的小维度：旧记录仍要能显示名字与原值
+
+
 def fmt(mid: str, v) -> str:
     m = BY_ID.get(mid)
     v = float(v or 0)
-    u = m.unit if m else ""
+    u = m.unit if m else (RETIRED.get(mid) or ("", "", ""))[2]
     if u == "%":
         return f"{round(v * 100)}%"
     if u == "p":
@@ -1305,6 +1344,8 @@ def fmt(mid: str, v) -> str:
 
 def label(mid: str, lang: str) -> str:
     m = BY_ID.get(mid)
+    if m is None and mid in RETIRED:
+        return RETIRED[mid][0 if lang == "zh" else 1]
     return (m.zh if lang == "zh" else m.en) if m else mid
 
 

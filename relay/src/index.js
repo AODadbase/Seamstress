@@ -314,11 +314,17 @@ export class Room {
 // - R210 rework（discord_v 3）：主消息只有核心（排名图 + 每人一句 + 领先曲线），其余都在交互后面：
 //   下拉框 `ss|钥匙|0|s`（值 = 玩家序号）→ 这名玩家的详情（带"展开全部"和"八维图"按钮）；
 //   `m` = 八维对比表（整局图 matrix）、`x` = 押注 · 单挑（文字 extra）。
+// - R210 round 2（仍是 discord_v 3，ui-spec v5）：主消息 = 整卡一张图（card）；下拉框 → 这名玩家的雷达卡（图）+ 逐维文字 +
+//   "展开小维度 / 收起"；`m` = 维度对比图 + 两行"各维最高"（mtext）。**去重**：包里带 `match_id` 时，同一局、同一个频道
+//   只发第一条（开黑时几个人都开着软件 → 先到的那条生效，后到的回 {ok, dup}，不再发）；记 1 天。
 // 存的只有：显示名、英雄名、本局数字和图片；没有 puuid、token、Webhook。
 // =====================================================================================================
 const DISCORD_API = "https://discord.com/api/v10";
 const DISCORD_V = 3;                          // /ping 的 discord_v：2 = 整局图 / 全场排名 / 成就按钮（R210）；3 = 下拉框 / 八维对比 / 押注（rework）
 const IMG_NAME_RE = /^[a-z]{1,8}$/;
+const MATCH_ID_RE = /^[\w-]{1,40}$/;
+const PLAYERS_MAX = 25;                       // 下拉框上限（斗魂 = 全场 16–18 人）
+const DEDUP_HOURS = 24;
 const KEY_RE = /^[0-9a-f]{24}$/;
 const SNOWFLAKE_RE = /^\d{15,21}$/;
 const HEX64_RE = /^[0-9a-f]{64}$/;
@@ -390,7 +396,7 @@ async function postReport(req, env, url) {
   try { d = JSON.parse(raw); } catch (e) { return jres({error: "bad_json"}, 400); }
   const channel = String(d.channel_id || "");
   if (!SNOWFLAKE_RE.test(channel)) return jres({error: "bad_channel"}, 400);
-  if (!d.message || typeof d.message !== "object" || !Array.isArray(d.players) || d.players.length > 16) return jres({error: "bad_payload"}, 400);
+  if (!d.message || typeof d.message !== "object" || !Array.isArray(d.players) || d.players.length > PLAYERS_MAX) return jres({error: "bad_payload"}, 400);
   // 1) 用 token 问 Discord：这是哪个应用、公钥是什么（设置里填了就核对）
   let app;
   try {
@@ -404,7 +410,15 @@ async function postReport(req, env, url) {
   if (d.public_key && String(d.public_key).toLowerCase() !== verifyKey) return jres({error: "public_key_mismatch"}, 400);
   if (!SNOWFLAKE_RE.test(appId) || !HEX64_RE.test(verifyKey)) return jres({error: "discord", status: 0}, 502);
   await storeCall(env, "apps", "/app", {id: appId, key: verifyKey});
-  // 2) 存本局：每位玩家的名字、详情文字（收起 / 展开）、六维图
+  // 2) 去重：同一局（match_id）在同一个频道只发第一条。认领是一个 Durable Object 里的单线程操作，先到先得。
+  const matchId = MATCH_ID_RE.test(String(d.match_id || "")) ? String(d.match_id) : "";
+  const claimName = matchId ? `dd:${channel}:${matchId}` : "";
+  if (claimName) {
+    const c = await storeCall(env, claimName, "/claim", {hours: DEDUP_HOURS});
+    if (c.status === 409) return jres({ok: true, dup: true});
+  }
+  const unclaim = async () => { if (claimName) await storeCall(env, claimName, "/drop", {}); };
+  // 3) 存本局：每位玩家的名字、详情文字（收起 / 展开）、雷达卡
   const key = randHex(24);
   const ttl = Math.max(1, Math.min(TTL_DAYS_MAX, Number(d.ttl_days) || TTL_DAYS_DEFAULT));
   const players = d.players.map(pl => ({name: String(pl.name || "").slice(0, 64), short: String(pl.short || "").slice(0, 3900),
@@ -417,16 +431,18 @@ async function postReport(req, env, url) {
   }
   const put = await storeCall(env, "g:" + key, "/put", {ttl_days: ttl, labels, players, images,
                                                          board: String(d.board || "").slice(0, 3900), ach: String(d.ach || "").slice(0, 3900),
-                                                         extra: String(d.extra || "").slice(0, 3900)});
-  if (!put.ok) return jres({error: "store_failed"}, 500);
-  // 3) 发主消息（按钮 custom_id 里的 {K} 换成本局钥匙；整局图地址 {IMG} 换成本中转的图片地址）
+                                                         extra: String(d.extra || "").slice(0, 3900),
+                                                         mtext: String(d.mtext || "").slice(0, 900)});
+  if (!put.ok) { await unclaim(); return jres({error: "store_failed"}, 500); }
+  // 4) 发主消息（按钮 custom_id 里的 {K} 换成本局钥匙；整局图地址 {IMG} 换成本中转的图片地址）
   const body = JSON.stringify(d.message).split("{K}").join(key).split("{IMG}").join(`${url.origin}/discord/img/${key}`);
   let r;
   try {
     r = await fetch(DISCORD_API + "/channels/" + channel + "/messages",
                     {method: "POST", headers: {Authorization: auth, "content-type": "application/json"}, body});
-  } catch (e) { return jres({error: "discord_unreachable"}, 502); }
+  } catch (e) { await unclaim(); await storeCall(env, "g:" + key, "/drop", {}); return jres({error: "discord_unreachable"}, 502); }
   if (!r.ok) {
+    await unclaim();
     await storeCall(env, "g:" + key, "/drop", {});
     let detail = "";
     try { detail = JSON.stringify(await r.json()).slice(0, 300); } catch (e) {}
@@ -472,9 +488,10 @@ async function interactions(req, env, url) {
   if (m[3] === "a") return ephemeral(textBox(meta.ach || L.expired || expired));          // 本局成就（收在最后）
   if (m[3] === "x") return ephemeral(textBox(meta.extra || L.expired || expired));        // 押注 · 单挑
   if (m[3] === "m") {                                                                     // 八维对比表（整局图 matrix）
-    if (!(meta.imgs || {}).matrix) return ephemeral(textBox(`### ${L.matrix_title || ""}\n${L.no_image || ""}`));
-    return ephemeral([{type: 17, components: [{type: 10, content: `### ${L.matrix_title || ""}`},
-                                              {type: 12, items: [{media: {url: `${url.origin}/discord/img/${m[1]}/matrix.png`}}]}]}]);
+    if (!(meta.imgs || {}).matrix) return ephemeral(textBox(meta.mtext || L.no_image || expired));
+    const box = [{type: 12, items: [{media: {url: `${url.origin}/discord/img/${m[1]}/matrix.png`}}]}];
+    if (meta.mtext) box.push({type: 10, content: meta.mtext});
+    return ephemeral([{type: 17, components: box}]);
   }
   let i = Number(m[2]);
   if (m[3] === "s") {                                                                     // 下拉框：值 = 玩家序号
@@ -491,10 +508,18 @@ async function interactions(req, env, url) {
     return ephemeral([{type: 17, components: [{type: 10, content: `### ${L.radar_title || ""} · ${pl.name}`},
                                               {type: 12, items: [{media: {url: img}}]}]}]);
   }
-  const more = pl.img && L.radar ? [btn(L.radar, "r")] : [];                  // 详情里顺手给"八维图"（主消息不再有这个按钮）
-  if (m[3] === "d" || m[3] === "s") return ephemeral(textBox(pl.short, [btn(L.expand, "f"), ...more]));
-  if (m[3] === "f") return ephemeral(textBox(pl.full, [btn(L.collapse, "c"), ...more]), true);
-  return ephemeral(textBox(pl.short, [btn(L.expand, "f"), ...more]), true);   // "c" 收起
+  // 详情：雷达卡（有图时）在上，逐维文字在下，最后一行"展开小维度 / 收起"（原地更新这条消息）
+  const card = (text, label, op) => {
+    const box = [];
+    if (pl.img) box.push({type: 12, items: [{media: {url: `${url.origin}/discord/img/${m[1]}/${i}.png`}}]});
+    box.push({type: 10, content: text || "—"});
+    const out = [{type: 17, components: box}];
+    if (pl.full && pl.full !== pl.short) out.push({type: 1, components: [btn(label, op)]});
+    return out;
+  };
+  if (m[3] === "d" || m[3] === "s") return ephemeral(card(pl.short, L.expand, "f"));
+  if (m[3] === "f") return ephemeral(card(pl.full, L.collapse, "c"), true);
+  return ephemeral(card(pl.short, L.expand, "f"), true);                      // "c" 收起
 }
 
 export class DiscordStore {
@@ -518,7 +543,7 @@ export class DiscordStore {
     if (p === "/put" && body) {
       const players = Array.isArray(body.players) ? body.players : [];
       const meta = {labels: body.labels || {}, players: [], imgs: {}, board: String(body.board || ""), ach: String(body.ach || ""),
-                    extra: String(body.extra || "")};
+                    extra: String(body.extra || ""), mtext: String(body.mtext || "")};
       const putImg = async (slot, b64) => {
         let bytes, n = 0;
         try { bytes = b64Bytes(b64); } catch (e) { bytes = new Uint8Array(0); }
@@ -537,6 +562,12 @@ export class DiscordStore {
       return jres({ok: true});
     }
     if (p === "/drop") { await st.deleteAll(); return jres({ok: true}); }
+    if (p === "/claim" && body) {                      // 去重实例（dd:频道:对局）：第一次认领成功，之后 409，到期自动清空
+      if (await st.get("claimed")) return jres({error: "claimed"}, 409);
+      await st.put("claimed", Date.now());
+      await st.setAlarm(Date.now() + Math.max(1, Math.min(72, Number(body.hours) || DEDUP_HOURS)) * 3600000);
+      return jres({ok: true});
+    }
     if (p === "/meta") {
       const meta = await st.get("meta");
       return meta ? jres(meta) : jres({error: "expired"}, 404);

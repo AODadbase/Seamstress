@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 import random
+import re
 
 log = logging.getLogger(__name__)
 
@@ -38,7 +39,7 @@ T = (
     ("mvp_win", "该杀的杀，该活的活，教科书就这么写。", "Killed who needed killing, lived when it mattered. Textbook."),
     ("mvp_win", "这局的剧本是你写的，别人都是配角。", "You wrote the script. Everyone else was supporting cast."),
     ("mvp_win", "MVP 没有争议，评委席全票通过。", "MVP, no debate. The panel voted unanimously."),
-    ("mvp_win", "针脚又密又稳，这局缝得一点线头都没有。", "Tight, even stitches all game. Not a loose thread in sight."),
+    ("mvp_win", "从头压到尾，对面连翻盘的念头都没敢有。", "Ahead from start to finish. They never even thought about a comeback."),
     ("mvp_win", "队友负责喊 666，你负责让他们有的喊。", "They spammed mastery emotes; you gave them a reason to."),
     # ---- MVP · 输
     ("mvp_lose", "{k}/{d}/{a} 还是输了，这把真不赖你。", "{k}/{d}/{a} and still a loss. This one isn't on you."),
@@ -53,7 +54,7 @@ T = (
     ("bottom_win", "赢了，主要靠队友。躺得挺安详。", "A win, mostly thanks to the others. You rested well."),
     ("bottom_win", "恭喜上分，贡献方式：没有掉线。", "Congrats on the win. Your contribution: staying connected."),
     ("bottom_win", "全队垫底也能赢，说明队友是真的强。", "Bottom of the team and still won. Your teammates are good."),
-    ("bottom_win", "这把你是被缝在胜利上的那颗扣子。", "You were the button sewn onto someone else's victory."),
+    ("bottom_win", "全程跟着大部队走，走着走着就赢了。", "Followed the group all game and somehow ended up winning."),
     ("bottom_win", "胜利有你一份，虽然是最小的那份。", "You get a share of the win. The smallest share."),
     ("bottom_win", "队友带飞，你负责系好安全带，任务完成。", "They flew the plane; you fastened your seatbelt. Job done."),
     ("bottom_win", "{k}/{d}/{a} 混到一场胜利，性价比很高。", "{k}/{d}/{a} and a win anyway. Great value for effort."),
@@ -65,7 +66,7 @@ T = (
     ("bottom_lose", "输了不全怪你，但你确实出了大力。", "Not all your fault, but you put real work into this loss."),
     ("bottom_lose", "建议下把换个位置，或者换个英雄，或者都换。", "Next game: new role, new champion, or both."),
     ("bottom_lose", "队友尽力了，你也尽力了，方向不太一样。", "They tried. You tried too, just in another direction."),
-    ("bottom_lose", "这把的表现，剪刀看了都想剪掉重来。", "Gwen's scissors would cut this game out and start over."),
+    ("bottom_lose", "这把建议别看回放，看了影响下一把心态。", "Skip the replay. It will only tilt you for the next one."),
     ("bottom_lose", "分数垫底，责任到人，就不点名了——就是你。", "Last place, clear accountability. No names. It's you."),
     ("bottom_lose", "打得像在给对面做新手教程。", "Played like the tutorial bot for the other team."),
     ("bottom_lose", "这局的短板找到了，量了一下，是你。", "We found the weak seam in this game. Measured it. It's you."),
@@ -145,7 +146,7 @@ T = (
     ("f_deathless", "零死亡，对面连你的衣角都没摸到。", "Zero deaths. They never laid a hand on you."),
     ("f_deathless", "{k}/0/{a}，这局的复活计时器白做了。", "{k}/0/{a}. The respawn timer had nothing to do."),
     ("f_deathless", "全程没黑过屏，对面抓了个寂寞。", "Never saw a gray screen. Their ganks caught nothing."),
-    ("f_deathless", "一次没死，走位比针脚还密。", "Not one death. Footwork tighter than a hem stitch."),
+    ("f_deathless", "一次没死，对面的技能全放给空气了。", "Not one death. Every spell they threw hit air."),
     ("f_kp_low", "参团率 {kp}%，这把你打的是单机模式。", "{kp}% participation. You queued for single-player."),
     ("f_kp_low", "队友团战打了十几波，你缺席了大半。", "Your team fought a dozen times. You missed most of them."),
     ("f_kp_low", "全队都在打架，就你在带线思考人生。", "Everyone else was fighting. You were split-pushing and thinking."),
@@ -208,7 +209,7 @@ T = (
     ("mid_win", "该做的都做了，功劳簿上有你一行。", "Did what was needed. You get a line in the credits."),
     ("mid_win", "存在感一般，但胜利面板上有你名字。", "Low profile, but your name is on the victory screen."),
     ("mid_win", "不是最亮的那个，但也没掉过链子。", "Not the star, but you never dropped the ball."),
-    ("mid_win", "这局你是那根针——不显眼，但缺不了。", "You were the needle this game: easy to miss, hard to do without."),
+    ("mid_win", "存在感不高，但每波团你都在，该到的都到了。", "Quiet game, but you showed up to every fight that mattered."),
     ("mid_lose", "不功不过，输了大家一起扛。", "No credit, no blame. Everyone shares this loss."),
     ("mid_lose", "你没大问题，可惜也没解决问题。", "You weren't the problem. You weren't the solution either."),
     ("mid_lose", "打得还行，离带动这局差一口气。", "Decent game, one step short of turning it around."),
@@ -257,9 +258,9 @@ T = (
     ("aram_mid", "技能都砸到人了，随机到的英雄没白给你。", "Your spells found people. The random champion wasn't wasted on you."),
     # ---- 兜底
     ("any", "这局没什么可说的，下把给点素材。", "Nothing to report from this one. Give us more to work with."),
-    ("any", "数据平平，下把加油。", "Flat numbers across the board. Next game."),
+    ("any", "数据平平，夸不出口，也骂不下去。", "Flat numbers. Nothing to praise, nothing to roast."),
     ("any", "一局平淡的比赛，一位平淡的选手。", "An uneventful game from an uneventful player."),
-    ("any", "打完了，就这样。", "Game over. That's the review."),
+    ("any", "这把像没来过，结算界面上倒是有你。", "Barely noticed you this game, though the scoreboard says you were there."),
     ("any", "评委看了一遍回放，没找到你的镜头。", "The judges watched the replay and couldn't find your highlights."),
     ("any", "没出彩，也没出错，过。", "Nothing brilliant, nothing broken. Next."),
 )
@@ -318,12 +319,14 @@ def game_context(rep, lang: str = "zh") -> dict:
 
 
 def _values(c: dict) -> dict:
+    """模板占位符的值。{tot} / {v} 是给人看的评分 → 一律走 score8.disp_text（3.0–16.0 一位小数）。"""
+    from . import score8
     return {"k": c["k"], "d": c["d"], "a": c["a"], "kda": f"{c['kda']:.1f}", "share": round(c["share"] * 100),
-            "kp": round(c["kp"] * 100), "cs": f"{c['cs']:.1f}", "dead": round(c["dead"]), "tot": round(c["total"]),
+            "kp": round(c["kp"] * 100), "cs": f"{c['cs']:.1f}", "dead": round(c["dead"]), "tot": score8.disp_text(c["total"]),
             "lcs": abs(round(c["lane_cs"] or 0)), "obj": round((c["obj"] or 0) * 100),
             "heal": f"{c['heal'] / 1000:.1f}k" if c["heal"] >= 1000 else str(round(c["heal"])), "gk": c["ganks"],
             "tshare": round(c["tshare"] * 100), "cc": round(c["cc"]), "min": round(c["mins"]), "place": c["place"],
-            "dmgk": f"{c['damage'] / 1000:.1f}k", "v": 0}
+            "dmgk": f"{c['damage'] / 1000:.1f}k", "v": score8.disp_text(0)}
 
 
 # ---------------------------------------------------------------- 挑模板
@@ -449,7 +452,8 @@ def render(i: int, c: dict, lang: str) -> str:
     pool, zh, en = T[i]
     vals = _values(c)
     if pool.startswith(("best_", "worst_")):
-        vals["v"] = c["dims"].get(pool.split("_", 1)[1], 0)
+        from . import score8
+        vals["v"] = score8.disp_text(c["dims"].get(pool.split("_", 1)[1], 0))
     return (zh if lang == "zh" else en).format(**vals)
 
 
@@ -522,6 +526,62 @@ def generate(game_ctx: dict, player_ctx: dict, tone: str = "roast") -> str:
     return TemplateProvider().generate(game_ctx, player_ctx, tone)
 
 
+TEAM_MAX = {"zh": 45, "en": 110}            # 整卡底部那一句的上限（ui-spec §2.6：按清洗后的可见字符计）
+SENT_END = "。！？.!?"
+_URL_RE = re.compile(r"(?:https?://|www\.)\S+", re.I)
+_MENTION_RE = re.compile(r"@everyone|@here|<[@#][!&]?\d+>|<a?:\w+:\d+>")
+_EMOJI_RE = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F\u200D\U000E0020-\U000E007F]")
+
+
+def clean_line(s, lang: str = "zh", limit: int | None = None) -> str:
+    """整卡 / Discord 里画的一句话的清洗（ui-spec §2.6，顺序固定）：① 换行 → 空格、连续空白合一；② 删除 emoji、URL、
+    @ 提及、自定义表情；③ 超过上限 → 在上限内最后一个句末标点处截，没有 → 硬截到上限 − 1 加 …。
+    Markdown 转义不在这里做（图里画原文；进 Discord 文字时由 postgame.md_escape 转义）。"""
+    lang = "zh" if str(lang).startswith("zh") else "en"
+    s = " ".join(str(s or "").split())
+    s = _EMOJI_RE.sub("", _MENTION_RE.sub("", _URL_RE.sub("", s)))
+    s = " ".join(s.split())
+    limit = TEAM_MAX[lang] if limit is None else limit
+    if len(s) <= limit:
+        return s
+    head = s[:limit]
+    k = max(head.rfind(c) for c in SENT_END)
+    if k > 0:
+        return head[:k + 1]
+    log.warning("一句话评价超过 %d 字且没有句末标点，已截断", limit)
+    return s[:limit - 1].rstrip() + "…"
+
+
+def team_line(rep, lang: str = "zh") -> str:
+    """整卡底部的那一句（一局一句，≤ TEAM_MAX）。模板 provider：从我们这一队的个人评价里挑一句最值得说的，前面带上名字——
+    输了先损垫底的，赢了先夸 MVP；带名字后超长就换另一个人，都超长 → 只留那句话。只说自家人。没有评分 / 重开 → ""。"""
+    from . import postgame as P
+    lang = "zh" if str(lang).startswith("zh") else "en"
+    if not P.rated(rep) or (rep.score8 or {}).get("remake"):
+        return ""
+    squad = [p for p in P.squad(rep) if not getattr(p, "afk", False)]
+    if not squad:
+        return ""
+    lines = (rep.comments or {}).get(lang) or {}
+    mvp = next((p for p in squad if p.mvp), squad[0])
+    low = squad[-1]
+    order = [mvp, low] if rep.win else [low, mvp]
+    if len(squad) == 1:
+        order = [squad[0]]
+    sep = "：" if lang == "zh" else ": "
+    for p in order:
+        ln = str(lines.get(p.key) or "").strip()
+        if not ln:
+            continue
+        nm = str(p.name or "").split("#")[0].strip()
+        nm = nm if len(nm) <= 12 else nm[:11] + "…"
+        s = clean_line(nm + sep + ln, lang, 10 ** 6)
+        if len(s) <= TEAM_MAX[lang]:
+            return s
+    ln = next((str(lines.get(p.key) or "").strip() for p in order if lines.get(p.key)), "")
+    return clean_line(ln, lang)
+
+
 def assign(rep, tone: str = "roast") -> dict:
     """给全场每个人生成中英各一句，写到 `rep.comments = {"zh": {key: 句}, "en": {key: 句}}` 和 `p.comment`（中文）。
     另有 `"by"` = 实际出句的 provider。
@@ -537,8 +597,9 @@ def assign(rep, tone: str = "roast") -> dict:
         g = game_context(rep, lang)
         out[lang] = {p.key: generate(g, c, tone) for p, c in ctxs}
         by = g.get("by") or by
-    out["by"] = by                     # 实际出句的 provider（"ai" 时 Discord 页脚注明"点评由 AI 生成"）
+    out["by"] = by                     # 实际出句的 provider（只进读屏替代文字的前缀与日志；可见文字里不署名）
     rep.comments = out
     for p in rep.players:
         p.comment = out["zh"].get(p.key, "")
+    out["team"] = {lang: team_line(rep, lang) for lang in ("zh", "en")}      # 整卡底部那一句（语音播报也可以读它）
     return out

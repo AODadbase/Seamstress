@@ -418,7 +418,7 @@ def build_game(*, mode="CLASSIC", length=1854, with_thread=True, v=3, arena=Fals
     if v == 2:      # WS3：2.0.3 的记录（sv = 2）六维是 0–100 复合评分；名次不变（同序换算）
         top = {k: max(s[k] for s in six_vals) or 1 for k in SIX}
         six_vals = [{k: int(round(100 * s[k] / top[k])) for k in SIX} for s in six_vals]
-    elif v >= 3:    # R210（sv 3）：八维 0–100（按分路基线，50 = 分路中位）；读不到的维度 = 0 分、名次 0
+    elif v >= 3:    # R210（sv 3）：八维内部分；读不到的维度 = 0 分、名次 0
         axes, na = AXES8, (["farm", "map"] if mode == "CHERRY" else ["map"] if no_vision else [])
         top = {k: max(s[k] for s in six_vals) or 1 for k in SIX}
         sc = lambda x, k: int(round(25 + 65 * x / top[k]))                       # noqa: E731
@@ -556,17 +556,27 @@ def build_game(*, mode="CLASSIC", length=1854, with_thread=True, v=3, arena=Fals
         if v >= 3:                                # R210：全队评分曲线（5 分钟起，每分钟一点）
             n = int(length // 60) - 4
             g["curve"] = None                     # 领先曲线：只有峡谷 + 时间线（大乱斗 / 斗魂没有）
-            if timeline and mode == "CLASSIC" and n >= 2:
-                mine = [round(50 + (-3 + 9 * j / n) + (j % 3) - 1, 1) for j in range(n)]
-                enemy = [round(100 - x, 1) for x in mine]
-                lead = [round(a - b, 1) for a, b in zip(mine, enemy)]
-                half = next(h for h in (12, 16, 20, 24, 32, 40, 60) if h >= max(abs(x) for x in lead) * 1.15 or h == 60)
-                g["curve"] = {"t": list(range(5, 5 + n)), "lead": lead, "mine": mine, "enemy": enemy,
-                              "me": [round(46 + 14 * j / n + (j % 2), 1) for j in range(n)],
-                              "events": [{"t": 432, "kind": "grubs", "mine": False}, {"t": 560, "kind": "dragon", "mine": True},
+            if timeline and mode == "CLASSIC" and n >= 2:        # round 2：显示量纲（3.0–16.0）的评分差；末项 = final，末时刻 = 时长
+                us = [round(9.5 + (-0.4 + 1.2 * j / n) + ((j % 3) - 1) * 0.13, 1) for j in range(n)]
+                them = [round(19.0 - x, 1) for x in us]
+                snap = [round(a - b, 2) for a, b in zip(us, them)]
+                final = round(snap[-1] + 0.3, 1)
+                t_end = round(length / 60, 3)
+                lead = [round(v + 0.3 * j / max(1, (t_end - 5)), 2) for j, v in enumerate(snap)]
+                minutes = [float(x) for x in range(5, 5 + n)]
+                if t_end > minutes[-1]:
+                    minutes.append(t_end)
+                    lead.append(final)
+                else:
+                    lead[-1] = final
+                half = next(h for h in (2, 3, 4, 6, 8, 10, 13) if h >= max(abs(x) for x in lead) * 1.15 or h == 13)
+                g["curve"] = {"minutes": minutes, "lead": lead, "final": final, "snap": snap, "y_half": half, "us": us, "them": them,
+                              "events": [{"t": 560, "kind": "dragon", "mine": True},
                                          {"t": 771, "kind": "first_tower", "mine": True}, {"t": 1195, "kind": "herald", "mine": True},
                                          {"t": 1510, "kind": "baron", "mine": False}][:max(1, n // 5)],
-                              "range": [half, half // 2], "final": lead[-1]}
+                              "status": "ok"}
+            # 一局一句（Discord 整卡底部 / 战报面板 / 语音播报同一句）
+            g["line"] = {"zh": "Sona酱：全程挂在别人身上，评分倒是比被挂的人还高。", "en": "Sona: rode someone else all game and still out-scored the ride."}
     if not timeline:
         g["kill_tl"], g["events"] = [], []
     return g
@@ -602,7 +612,7 @@ def six_block(game, est=True):
     return {"axes": axes, "labels": labels, "values": vals, "norm": norm, "ranks": rk, "first": first,
             "mvp": mvp, "mvp_enemy": mvp_e, "est": [i for i, p in enumerate(ps) if p.get("dead_est")] if est else [],
             "rated": bool(game.get("sv")),
-            "subs": [{k: [[r[0], (S8.fmt if sv >= 3 else SIXDIM.fmt)(r[0], r[1]), int(r[2])] for r in rows]
+            "subs": [{k: [[r[0], (S8.fmt if sv >= 3 else SIXDIM.fmt)(r[0], r[1]), int(r[2])] for r in rows if r[0] not in S8.PUBLIC_HIDE]
                       for k, rows in (p.get("sub") or {}).items()} for p in ps],
             "sub_names": {lg: {**{m: SIXDIM.label(m, lg) for m in SIXDIM.BY_ID}, **{m: S8.label(m, lg) for m in S8.BY_ID}}
                           for lg in ("zh", "en")},

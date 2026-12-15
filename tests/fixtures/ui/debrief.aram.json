@@ -191,19 +191,14 @@
           35
          ],
          [
-          "tank_gold",
-          2.885,
+          "tank_late",
+          1020.0,
           28
          ],
          [
-          "tank_late",
-          915.0,
-          21
-         ],
-         [
           "tank_tf",
-          0.168,
-          14
+          0.182,
+          21
          ]
         ],
         "farm": [
@@ -492,19 +487,14 @@
           49
          ],
          [
-          "tank_gold",
-          4.04,
+          "tank_late",
+          1230.0,
           42
          ],
          [
-          "tank_late",
-          1125.0,
-          35
-         ],
-         [
           "tank_tf",
-          0.196,
-          28
+          0.21,
+          35
          ]
         ],
         "farm": [
@@ -793,19 +783,14 @@
           65
          ],
          [
-          "tank_gold",
-          5.36,
+          "tank_late",
+          1470.0,
           58
          ],
          [
-          "tank_late",
-          1365.0,
-          51
-         ],
-         [
           "tank_tf",
-          0.228,
-          44
+          0.242,
+          51
          ]
         ],
         "farm": [
@@ -1094,19 +1079,14 @@
           76
          ],
          [
-          "tank_gold",
-          6.268,
+          "tank_late",
+          1635.0,
           69
          ],
          [
-          "tank_late",
-          1530.0,
-          62
-         ],
-         [
           "tank_tf",
-          0.25,
-          55
+          0.264,
+          62
          ]
         ],
         "farm": [
@@ -1395,19 +1375,14 @@
           27
          ],
          [
-          "tank_gold",
-          2.225,
+          "tank_late",
+          900.0,
           20
          ],
          [
-          "tank_late",
-          795.0,
-          13
-         ],
-         [
           "tank_tf",
-          0.152,
-          6
+          0.166,
+          13
          ]
         ],
         "farm": [
@@ -1705,19 +1680,14 @@
           45
          ],
          [
-          "tank_gold",
-          3.71,
+          "tank_late",
+          1170.0,
           38
          ],
          [
-          "tank_late",
-          1065.0,
-          31
-         ],
-         [
           "tank_tf",
-          0.188,
-          24
+          0.202,
+          31
          ]
         ],
         "farm": [
@@ -2006,19 +1976,14 @@
           40
          ],
          [
-          "tank_gold",
-          3.298,
+          "tank_late",
+          1095.0,
           33
          ],
          [
-          "tank_late",
-          990.0,
-          26
-         ],
-         [
           "tank_tf",
-          0.178,
-          19
+          0.192,
+          26
          ]
         ],
         "farm": [
@@ -2307,19 +2272,14 @@
           31
          ],
          [
-          "tank_gold",
-          2.555,
+          "tank_late",
+          960.0,
           24
          ],
          [
-          "tank_late",
-          855.0,
-          17
-         ],
-         [
           "tank_tf",
-          0.16,
-          10
+          0.174,
+          17
          ]
         ],
         "farm": [
@@ -2608,19 +2568,14 @@
           54
          ],
          [
-          "tank_gold",
-          4.453,
+          "tank_late",
+          1305.0,
           47
          ],
          [
-          "tank_late",
-          1200.0,
-          40
-         ],
-         [
           "tank_tf",
-          0.206,
-          33
+          0.22,
+          40
          ]
         ],
         "farm": [
@@ -2909,19 +2864,14 @@
           41
          ],
          [
-          "tank_gold",
-          3.38,
+          "tank_late",
+          1110.0,
           34
          ],
          [
-          "tank_late",
-          1005.0,
-          27
-         ],
-         [
           "tank_tf",
-          0.18,
-          20
+          0.194,
+          27
          ]
         ],
         "farm": [
@@ -4441,7 +4391,11 @@
      {}
     ]
    ],
-   "curve": null
+   "curve": null,
+   "line": {
+    "zh": "Sona酱：全程挂在别人身上，评分倒是比被挂的人还高。",
+    "en": "Sona: rode someone else all game and still out-scored the ride."
+   }
   },
   "me_pid": "a1b2c3d4e5f60718",
   "relay": {
@@ -5343,19 +5297,14 @@
        35
       ],
       [
-       "tank_gold",
-       "2.88",
+       "tank_late",
+       "1,020",
        28
       ],
       [
-       "tank_late",
-       "915",
-       21
-      ],
-      [
        "tank_tf",
-       "17%",
-       14
+       "18%",
+       21
       ]
      ],
      "farm": [
@@ -5417,11 +5366,6 @@
        37
       ],
       [
-       "gank_pay",
-       "48",
-       30
-      ],
-      [
        "tf_part",
        "43%",
        23
@@ -5464,11 +5408,6 @@
        "life_avg",
        "7:01",
        80
-      ],
-      [
-       "contrib",
-       "56",
-       73
       ]
      ]
     },
@@ -5544,19 +5483,14 @@
        49
       ],
       [
-       "tank_gold",
-       "4.04",
+       "tank_late",
+       "1,230",
        42
       ],
       [
-       "tank_late",
-       "1,125",
-       35
-      ],
-      [
        "tank_tf",
-       "20%",
-       28
+       "21%",
+       35
       ]
      ],
      "farm": [
@@ -5618,11 +5552,6 @@
        76
       ],
       [
-       "gank_pay",
-       "64",
-       69
-      ],
-      [
        "tf_part",
        "68%",
        62
@@ -5665,11 +5594,6 @@
        "life_avg",
        "7:07",
        81
-      ],
-      [
-       "contrib",
-       "57",
-       74
       ]
      ]
     },
@@ -5745,19 +5669,14 @@
        65
       ],
       [
-       "tank_gold",
-       "5.36",
+       "tank_late",
+       "1,470",
        58
       ],
       [
-       "tank_late",
-       "1,365",
-       51
-      ],
-      [
        "tank_tf",
-       "23%",
-       44
+       "24%",
+       51
       ]
      ],
      "farm": [
@@ -5819,11 +5738,6 @@
        33
       ],
       [
-       "gank_pay",
-       "46",
-       26
-      ],
-      [
        "tf_part",
        "41%",
        19
@@ -5866,11 +5780,6 @@
        "life_avg",
        "6:49",
        78
-      ],
-      [
-       "contrib",
-       "55",
-       71
       ]
      ]
     },
@@ -5946,19 +5855,14 @@
        76
       ],
       [
-       "tank_gold",
-       "6.27",
+       "tank_late",
+       "1,635",
        69
       ],
       [
-       "tank_late",
-       "1,530",
-       62
-      ],
-      [
        "tank_tf",
-       "25%",
-       55
+       "26%",
+       62
       ]
      ],
      "farm": [
@@ -6020,11 +5924,6 @@
        23
       ],
       [
-       "gank_pay",
-       "42",
-       16
-      ],
-      [
        "tf_part",
        "34%",
        9
@@ -6067,11 +5966,6 @@
        "life_avg",
        "6:43",
        77
-      ],
-      [
-       "contrib",
-       "55",
-       70
       ]
      ]
     },
@@ -6147,19 +6041,14 @@
        27
       ],
       [
-       "tank_gold",
-       "2.23",
+       "tank_late",
+       "900",
        20
       ],
       [
-       "tank_late",
-       "795",
-       13
-      ],
-      [
        "tank_tf",
-       "15%",
-       6
+       "17%",
+       13
       ]
      ],
      "farm": [
@@ -6221,11 +6110,6 @@
        38
       ],
       [
-       "gank_pay",
-       "48",
-       31
-      ],
-      [
        "tf_part",
        "44%",
        24
@@ -6268,11 +6152,6 @@
        "life_avg",
        "6:49",
        78
-      ],
-      [
-       "contrib",
-       "55",
-       71
       ]
      ]
     },
@@ -6348,19 +6227,14 @@
        45
       ],
       [
-       "tank_gold",
-       "3.71",
+       "tank_late",
+       "1,170",
        38
       ],
       [
-       "tank_late",
-       "1,065",
-       31
-      ],
-      [
        "tank_tf",
-       "19%",
-       24
+       "20%",
+       31
       ]
      ],
      "farm": [
@@ -6422,11 +6296,6 @@
        19
       ],
       [
-       "gank_pay",
-       "40",
-       12
-      ],
-      [
        "tf_part",
        "32%",
        5
@@ -6469,11 +6338,6 @@
        "life_avg",
        "6:31",
        75
-      ],
-      [
-       "contrib",
-       "54",
-       68
       ]
      ]
     },
@@ -6549,19 +6413,14 @@
        40
       ],
       [
-       "tank_gold",
-       "3.30",
+       "tank_late",
+       "1,095",
        33
       ],
       [
-       "tank_late",
-       "990",
-       26
-      ],
-      [
        "tank_tf",
-       "18%",
-       19
+       "19%",
+       26
       ]
      ],
      "farm": [
@@ -6623,11 +6482,6 @@
        18
       ],
       [
-       "gank_pay",
-       "39",
-       11
-      ],
-      [
        "tf_part",
        "31%",
        4
@@ -6670,11 +6524,6 @@
        "life_avg",
        "6:37",
        76
-      ],
-      [
-       "contrib",
-       "55",
-       69
       ]
      ]
     },
@@ -6750,19 +6599,14 @@
        31
       ],
       [
-       "tank_gold",
-       "2.56",
+       "tank_late",
+       "960",
        24
       ],
       [
-       "tank_late",
-       "855",
-       17
-      ],
-      [
        "tank_tf",
-       "16%",
-       10
+       "17%",
+       17
       ]
      ],
      "farm": [
@@ -6824,11 +6668,6 @@
        20
       ],
       [
-       "gank_pay",
-       "40",
-       13
-      ],
-      [
        "tf_part",
        "32%",
        6
@@ -6871,11 +6710,6 @@
        "life_avg",
        "6:43",
        77
-      ],
-      [
-       "contrib",
-       "55",
-       70
       ]
      ]
     },
@@ -6951,19 +6785,14 @@
        54
       ],
       [
-       "tank_gold",
-       "4.45",
+       "tank_late",
+       "1,305",
        47
       ],
       [
-       "tank_late",
-       "1,200",
-       40
-      ],
-      [
        "tank_tf",
-       "21%",
-       33
+       "22%",
+       40
       ]
      ],
      "farm": [
@@ -7025,11 +6854,6 @@
        23
       ],
       [
-       "gank_pay",
-       "42",
-       16
-      ],
-      [
        "tf_part",
        "34%",
        9
@@ -7072,11 +6896,6 @@
        "life_avg",
        "6:37",
        76
-      ],
-      [
-       "contrib",
-       "55",
-       69
       ]
      ]
     },
@@ -7152,19 +6971,14 @@
        41
       ],
       [
-       "tank_gold",
-       "3.38",
+       "tank_late",
+       "1,110",
        34
       ],
       [
-       "tank_late",
-       "1,005",
-       27
-      ],
-      [
        "tank_tf",
-       "18%",
-       20
+       "19%",
+       27
       ]
      ],
      "farm": [
@@ -7226,11 +7040,6 @@
        22
       ],
       [
-       "gank_pay",
-       "41",
-       15
-      ],
-      [
        "tf_part",
        "34%",
        8
@@ -7273,11 +7082,6 @@
        "life_avg",
        "6:49",
        78
-      ],
-      [
-       "contrib",
-       "55",
-       71
       ]
      ]
     }
@@ -7285,7 +7089,7 @@
    "sub_names": {
     "zh": {
      "kda": "KDA",
-     "kp": "参团率（亲和）",
+     "kp": "参团率",
      "dpm_death": "每 10 分钟死亡",
      "solo": "单杀",
      "dpm": "分均伤害",
@@ -7322,22 +7126,21 @@
      "dmg_death": "每死输出",
      "tank_pm": "总承伤 / 分（含减免）",
      "tank_death": "每死承伤",
-     "tank_gold": "经济承伤转化比",
      "tank_late": "对线期后承伤 / 分",
      "tank_tf": "团战承伤占比",
      "cs_pm": "分均补刀",
      "gold_pm": "分均经济",
      "lane_cs": "对线期补刀差（一塔前）",
-     "cs_team": "补刀对比全场（按分路折算，除辅助）",
+     "cs_team": "补刀对比全场",
      "turret_pm": "对塔伤害 / 分",
      "neutral_pm": "中立资源伤害 / 分",
      "lane_adv": "对线期经济 + 经验差",
-     "roam_death": "支援中阵亡（加权）",
-     "heal_shield": "有效治疗 + 护盾 / 分（只加分）",
-     "gank": "Gank（一塔前）+ 龙团支援（加权，每 10 分钟）",
+     "roam_death": "支援中阵亡",
+     "heal_shield": "有效治疗 + 护盾 / 分",
+     "gank": "Gank（一塔前）+ 龙团支援（每 10 分钟）",
      "gank_pay": "被支援分路的表现",
      "tf_part": "团战参与率",
-     "save_ally": "救下队友（只加分）",
+     "save_ally": "救下队友",
      "cc_eff": "有效控制（控制后击杀，/10 分钟）",
      "cc_all": "总控制时长（含减速）/ 分",
      "cc_tf": "团战控制占比",
@@ -7347,7 +7150,7 @@
      "vis_adv": "视野对位压制",
      "obj_part": "龙 / 先锋 / 巢虫 / 大龙参与率",
      "alive": "存活时间占比",
-     "contrib": "存活贡献（存活占比 × 其他维度平均）",
+     "contrib": "存活贡献",
      "stay": "在场时长（撑到第几轮）"
     },
     "en": {
@@ -7389,22 +7192,21 @@
      "dmg_death": "Damage per death",
      "tank_pm": "Damage absorbed / min",
      "tank_death": "Damage absorbed per death",
-     "tank_gold": "Damage absorbed per gold",
      "tank_late": "Damage taken / min after laning",
      "tank_tf": "Teamfight damage-taken share",
      "cs_pm": "CS / min",
      "gold_pm": "Gold / min",
      "lane_cs": "CS lead at first tower",
-     "cs_team": "CS vs. lobby (role-adjusted, non-support)",
+     "cs_team": "CS vs. lobby",
      "turret_pm": "Turret damage / min",
      "neutral_pm": "Epic-objective damage / min",
      "lane_adv": "Gold + XP lead at first tower",
-     "roam_death": "Deaths while ganking (weighted)",
-     "heal_shield": "Effective heal + shield / min (bonus only)",
-     "gank": "Ganks before first tower + objective fights (weighted / 10 min)",
+     "roam_death": "Deaths while ganking",
+     "heal_shield": "Effective heal + shield / min",
+     "gank": "Ganks before first tower + objective fights (/10 min)",
      "gank_pay": "How the helped lanes played",
      "tf_part": "Teamfight presence",
-     "save_ally": "Allies saved (bonus only)",
+     "save_ally": "Allies saved",
      "cc_eff": "Immobilize-and-kill / 10 min",
      "cc_all": "Total CC incl. slows / min",
      "cc_tf": "Teamfight CC share",

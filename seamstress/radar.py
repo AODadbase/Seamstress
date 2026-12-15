@@ -74,8 +74,9 @@ MEMBERS = "team"                # 画谁："team" = 我方全队（5c161fd 的�
 AXES = P.SIX                    # 从正上方顺时针
 
 TITLE = {"zh": "八维图", "en": "Eight stats"}
-NOTE = {"zh": "评分 0-100 · 外圈 = 100 · 对比分路基线", "en": "ratings 0-100 (outer ring = 100) vs. role baselines"}
-NOTE_LOBBY = {"zh": "评分 0-100 · 外圈 = 100 · 全场互相比较", "en": "ratings 0-100 (outer ring = 100), lobby-relative"}
+# 标题旁不再写评分口径（R210 round 2：评分标准不对外说明）；两个名字留着给旧调用
+NOTE = {"zh": "", "en": ""}
+NOTE_LOBBY = {"zh": "", "en": ""}
 ME_MARK = {"zh": "（我）", "en": " (me)"}
 
 _FONT_DIRS = ("assets", "fonts")
@@ -359,6 +360,8 @@ def _title_band(d, fonts, rep, k, lang):
     d.text((s(16), s(cy)), title, font=ft, fill=_rgb(S["text"]), anchor="lm")
     prof = (getattr(rep, "score8", None) or {}).get("profile") or "sr"
     note = (NOTE if prof == "sr" else NOTE_LOBBY)[lang]
+    if not note:
+        return
     fnote, note = fonts.text(note, S["font_note"])
     d.text((s(16) + d.textlength(title, font=ft) + s(10), s(cy + 1)), note, font=fnote, fill=_rgb(S["muted"]), anchor="lm")
 

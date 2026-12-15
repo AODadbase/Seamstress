@@ -87,7 +87,7 @@ def test_game_lengths(minutes, v5):
     if minutes < 5:                      # remake (R210 rework, D6): not rated, no MVP, no rank / radar / curve images
         assert rep.score8["remake"] and not P.rated(rep) and P.curve_of(rep) is None
         assert all(p.total == 0 and p.trank == 0 for p in rep.players) and not any(p.mvp for p in rep.players)
-        assert B.game_pngs(rep, "zh") == {} and len(P.discord_payload(rep, "zh")["embeds"][0]["description"].split("\n")) == 1
+        assert B.game_pngs(rep, "zh") == {} and len(P.discord_payload(rep, "zh")["embeds"][0]["description"].split("\n")) == 2
         return
     check(rep)
     c = P.curve_of(rep)
@@ -238,9 +238,9 @@ def test_real_curve_has_no_time_trend():
     a, b = [], []
     for rep in real_reps():
         c = P.curve_of(rep)
-        a.append((c["mine"][0] + c["enemy"][0]) / 2)
-        b.append((c["mine"][-1] + c["enemy"][-1]) / 2)
-    assert abs(sum(a) / len(a) - sum(b) / len(b)) < 6
+        a.append((c["us"][0] + c["them"][0]) / 2)
+        b.append((c["us"][-1] + c["them"][-1]) / 2)
+    assert abs(sum(a) / len(a) - sum(b) / len(b)) < 6 * S.DISP_K              # 显示量纲（3.0–16.0）
 
 
 @need_real

@@ -547,7 +547,7 @@ def test_p9_crown_is_record_mvp_everywhere(tmp_path, monkeypatch):
     heads = [ln for ln in lines if ln.startswith("### ") and "👑" in ln]
     assert len(heads) == 1 and heads[0].startswith("### " + name)
     # R210 rework：排名图 / 默认消息的第 1 行 = 记录 MVP（同一个顺序）
-    assert P.squad(rep)[0].name == name and P.discord_payload(rep, "zh")["embeds"][0]["description"].startswith(f"`1` **{name}**")
+    assert P.squad(rep)[0].name == name and P.discord_payload(rep, "zh")["embeds"][0]["description"].split("\n")[1].startswith(f"`1` **{name}**")
 
 
 def test_p9_no_app_narrowed_by_friends_ver(tmp_path):

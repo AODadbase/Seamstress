@@ -46,7 +46,7 @@ globalThis.fetch = async (url, init = {}) => {
   calls.push({url: String(url), init});
   const u = String(url);
   if (!u.startsWith("https://discord.com/api/v10/")) throw new Error("unexpected fetch " + u);
-  const r = u.endsWith("/applications/@me") ? api.me : u.endsWith(`/channels/${CHANNEL}/messages`) ? api.send : {status: 404, body: {}};
+  const r = u.endsWith("/applications/@me") ? api.me : /\/channels\/\d+\/messages$/.test(u) ? api.send : {status: 404, body: {}};
   if (r.throw) throw new Error("down");
   return new Response(JSON.stringify(r.body), {status: r.status, headers: {"content-type": "application/json"}});
 };
@@ -150,7 +150,7 @@ await t("post_validation", async () => {
   ok((await post(env, bundle(), "")).status === 401, "no auth");
   ok((await post(env, bundle(), "Bearer abc")).status === 401, "bad auth");
   ok((await (await post(env, bundle({channel_id: "abc"}))).json()).error === "bad_channel", "bad channel");
-  ok((await (await post(env, bundle({players: new Array(17).fill({})}))).json()).error === "bad_payload", "too many players");
+  ok((await (await post(env, bundle({players: new Array(26).fill({})}))).json()).error === "bad_payload", "too many players");
   ok((await (await post(env, bundle({public_key: "0".repeat(64)}))).json()).error === "public_key_mismatch", "pk mismatch");
   ok((await (await post(env, bundle({app_id: "999999999999999999"}))).json()).error === "app_id_mismatch", "app mismatch");
   api.me = {status: 401, body: {}};
@@ -181,13 +181,13 @@ await t("buttons_radar_detail_expand_collapse", async () => {
   j = await (await press(env, `ss|${key}|1|r`)).json();
   ok(j.data.components[0].components[0].content.includes("没有图"), "no image text");
   j = await (await press(env, `ss|${key}|0|d`)).json();
-  ok(j.type === 4 && j.data.components[0].components[0].content === "short A", "detail short");
+  ok(j.type === 4 && j.data.components[0].components[0].type === 12 && j.data.components[0].components[1].content === "short A", "detail short (radar card on top)");
   ok(j.data.components[1].components[0].custom_id === `ss|${key}|0|f` && j.data.components[1].components[0].label === "展开全部", "expand btn");
   j = await (await press(env, `ss|${key}|0|f`)).json();
-  ok(j.type === 7 && j.data.components[0].components[0].content === "full A", "expand updates in place");
+  ok(j.type === 7 && j.data.components[0].components[1].content === "full A", "expand updates in place");
   ok(j.data.components[1].components[0].custom_id === `ss|${key}|0|c`, "collapse btn");
   j = await (await press(env, `ss|${key}|0|c`)).json();
-  ok(j.type === 7 && j.data.components[0].components[0].content === "short A", "collapse");
+  ok(j.type === 7 && j.data.components[0].components[1].content === "short A", "collapse");
 });
 
 await t("expired_and_garbage_ids", async () => {
@@ -251,7 +251,8 @@ await t("r210_rework_select_matrix_extra", async () => {
   ok(k.type === 4 && k.data.flags === ((1 << 6) | (1 << 15)) && k.data.components[0].components[0].content === "short B", "select → player B detail");
   ok(k.data.components[1].components.length === 1 && k.data.components[1].components[0].custom_id === `ss|${j.key}|1|f`, "B has no image → only expand");
   k = await (await sel(["0"])).json();
-  ok(k.data.components[1].components.map(x => x.custom_id).join() === `ss|${j.key}|0|f,ss|${j.key}|0|r`, "A: expand + radar buttons");
+  ok(k.data.components[1].components.map(x => x.custom_id).join() === `ss|${j.key}|0|f`, "A: only the expand button");
+  ok(k.data.components[0].components[0].items[0].media.url === `${ORIGIN}/discord/img/${j.key}/0.png` && k.data.components[0].components[1].content === "short A", "A: radar card + text");
   k = await (await sel(["9"])).json();
   ok(k.data.components[0].components[0].content === "已过期", "unknown player index");
   k = await (await sel([])).json();
@@ -259,7 +260,7 @@ await t("r210_rework_select_matrix_extra", async () => {
   k = await (await sel(["x'; drop"])).json();
   ok(k.type === 4 && k.data.components[0].components[0].content === "已过期", "bad select value");
   k = await (await press(env, `ss|${j.key}|0|m`)).json();
-  ok(k.type === 4 && k.data.components[0].components[1].items[0].media.url === `${ORIGIN}/discord/img/${j.key}/matrix.png`, "matrix image");
+  ok(k.type === 4 && k.data.components[0].components[0].items[0].media.url === `${ORIGIN}/discord/img/${j.key}/matrix.png` && k.data.components[0].components.length === 1, "matrix image (no text stored → image only)");
   ok((await worker.fetch(req(`/discord/img/${j.key}/matrix.png`), env)).status === 200, "matrix image served");
   k = await (await press(env, `ss|${j.key}|0|x`)).json();
   ok(k.data.components[0].components[0].content.includes("押注与单挑"), "extra text");
@@ -269,6 +270,52 @@ await t("r210_rework_select_matrix_extra", async () => {
   ok(k.type === 4 && k.data.components[0].components[0].content.includes("没有图"), "no matrix → label");
   k = await (await press(env, `ss|${old.key}|0|x`)).json();
   ok(k.type === 4 && k.data.components[0].components[0].content === "已过期", "no extra → expired label");
+});
+
+// ---- R210 round 2：同一局同一个频道只发第一条（match_id 去重）、维度对比的两行文字（mtext）、下拉框上限 25 人
+await t("r210_round2_dedup_mtext_players", async () => {
+  const env = {DISCORD: makeNs()};
+  const sent = () => calls.filter(c => c.url.endsWith("/messages")).length;
+  const n0 = sent();
+  let r = await post(env, bundle({v: 3, match_id: "5691529093", images: {matrix: "iVBORw0KGgo="}, mtext: "-# 各维最高（自家）：输出 A 14.8\n-# 全场最高：输出 A 14.8"}));
+  let j = await r.json();
+  ok(r.status === 200 && j.ok && !j.dup && j.key, "first sender posts");
+  r = await post(env, bundle({v: 3, match_id: "5691529093"}));
+  let d = await r.json();
+  ok(r.status === 200 && d.ok && d.dup === true && !d.key && sent() === n0 + 1, "second sender: ok + dup, nothing sent");
+  r = await post(env, {...bundle({v: 3, match_id: "5691529093"}), channel_id: "334567890123456789"});
+  d = await r.json();
+  ok(d.ok && !d.dup && sent() === n0 + 2, "same match, another channel → sent");
+  r = await post(env, bundle({v: 3, match_id: "5691529094"}));
+  ok((await r.json()).key && sent() === n0 + 3, "another match → sent");
+  r = await post(env, bundle({v: 3}));
+  r = await post(env, bundle({v: 3}));
+  ok((await r.json()).key && sent() === n0 + 5, "no match_id (manual resend / test) → never deduplicated");
+  r = await post(env, bundle({v: 3, match_id: "bad id!"}));
+  ok((await r.json()).key, "malformed match_id is ignored, not an error");
+  // 认领到期（1 天）后清空
+  now += 25 * 3600000;
+  await env.DISCORD.objs.get(`dd:${CHANNEL}:5691529093`).obj.alarm();
+  r = await post(env, bundle({v: 3, match_id: "5691529093"}));
+  ok((await r.json()).key, "claim expires");
+  // Discord 拒收 → 认领退回，下一个人还能发
+  api.send = {status: 500, body: {}};
+  r = await post(env, bundle({v: 3, match_id: "777"}));
+  ok(r.status !== 200, "send failure surfaces");
+  api.send = {status: 200, body: {id: "345678901234567890"}};
+  r = await post(env, bundle({v: 3, match_id: "777"}));
+  d = await r.json();
+  ok(d.ok && !d.dup && d.key, "claim released after a failed send");
+  let k = await (await press(env, `ss|${j.key}|0|m`)).json();
+  ok(k.data.components[0].components[0].type === 12 && k.data.components[0].components[1].content.includes("全场最高"), "matrix: image then the two best-per-stat lines");
+  const many = Array.from({length: 18}, (_, i) => ({name: "P" + i, short: "s" + i, full: "s" + i, png: ""}));
+  r = await post(env, bundle({v: 3, players: many}));
+  const m18 = await r.json();
+  ok(m18.ok, "18 players (arena) accepted");
+  k = await (await interact(env, {type: 3, application_id: APP_ID, data: {custom_id: `ss|${m18.key}|0|s`, component_type: 3, values: ["17"]}})).json();
+  ok(k.data.components[0].components[0].content === "s17" && k.data.components.length === 1, "player 17; full == short → no expand button");
+  r = await post(env, bundle({v: 3, players: Array.from({length: 26}, () => ({name: "x"}))}));
+  ok(r.status === 400, "26 players rejected");
 });
 
 process.stdout.write(JSON.stringify({pass, fail}));

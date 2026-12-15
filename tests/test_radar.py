@@ -141,7 +141,7 @@ class _Post:
 
 
 def _payload_png():
-    """R210 rework：Webhook 版的图 = 评分排名图 + 领先曲线（示例数据没有时间线 → 只有排名图）；八维图只在机器人的按钮里。"""
+    """R210 round 2：Webhook 的 embed 降级版的图 = 分图 rank.png + curve.png（示例数据没有时间线 → 只有排名图）。"""
     rep = _rep()
     return P.with_images(rep, P.discord_payload(rep, "zh"), "zh")
 
@@ -149,8 +149,10 @@ def _payload_png():
 def test_7_multipart_attachment_and_image():
     pl, files = _payload_png()
     assert [n for n, _b in files] == ["rank.png"] and pl["attachments"] == [{"id": 0, "filename": "rank.png"}]
-    assert pl["embeds"][0]["image"] == {"url": "attachment://rank.png"} and len(pl["embeds"]) == 1
-    assert "title" not in pl["embeds"][0] and "胜利" in pl["embeds"][0]["author"]["name"]        # 图里有大标题 → 文字不重复
+    e1, e2 = pl["embeds"][0], pl["embeds"][1]
+    assert e1 == {"color": e1["color"], "image": {"url": "attachment://rank.png"}}             # E1：只有图（信息条在图里）
+    assert e2["description"].startswith("> ") and "image" not in e2 and e2["color"] == e1["color"]   # E2：一句话（没有曲线 → 没有图）
+    assert not any("author" in e or "AI" in json.dumps(e) for e in pl["embeds"])
     fp = _Post()
     with mock.patch.object(P.requests, "post", fp):
         ok, _ = P.post_discord(URL, pl, png=files)
@@ -163,12 +165,13 @@ def test_7_multipart_attachment_and_image():
 
 
 def test_7_render_error_and_switch_off_send_plain_json():
-    from seamstress import charts
+    from seamstress import charts, score8
     rep = _rep()
     with mock.patch.object(charts, "render_rank", side_effect=RuntimeError("x")):
         pl, files = P.with_images(rep, P.discord_payload(rep, "zh"), "zh")
     assert files == [] and "attachments" not in pl and "image" not in pl["embeds"][0]
-    assert "**" in pl["embeds"][0]["description"].split("\n")[0].split(" · ")[-1]          # 没有图 → 文字仍带总分
+    first = pl["embeds"][0]["description"].split("\n")
+    assert first[0].startswith("**胜利**") and first[1].endswith(" · " + score8.disp_text(P.squad(rep)[0].total))   # 没有图 → 文字版带评分
     pl2, files2 = P.with_images(rep, P.discord_payload(rep, "zh"), "zh", radar_on=False)   # discord_radar 关
     assert files2 == [] and "attachments" not in pl2
     with mock.patch.object(charts, "render_rank", return_value=b"\x89PNG" + b"0" * (1024 * 1024 + 1)):
@@ -191,7 +194,8 @@ def test_7_rejected_retries_plain_exactly_once(code, caplog):
     plain = fp.calls[1]["json"]
     assert "files" not in fp.calls[1] and "attachments" not in plain and all("image" not in e for e in plain["embeds"])
     assert "_plain" not in plain and "_plain" not in json.loads(fp.calls[0]["data"]["payload_json"])
-    assert plain["embeds"][0].get("title") and "**" in plain["embeds"][0]["description"].split("\n")[0].split(" · ")[-1]   # 完整文字版：标题 + 总分
+    d = plain["embeds"][0]["description"].split("\n")
+    assert d[0].startswith("**胜利**") and d[1].startswith("`1` **") and d[-1].startswith("> ")       # 完整文字版：标题行 + 每人一行 + 一句话
     assert any(f"HTTP {code}" in r.getMessage() and "纯文字" in r.getMessage() for r in caplog.records)
     fp = _Post(codes=(code, code))
     with mock.patch.object(P.requests, "post", fp):
@@ -239,8 +243,11 @@ def test_8_compact_payload_stays_far_under_the_limit_with_images():
     for kind in ("bets", "fame"):
         rep, _full = TP._worst(kind, "zh")
         pl, files = P.with_images(rep, P.discord_payload(rep, "zh"), "zh")
-        assert files and sum(P._embed_len(e) for e in pl["embeds"]) <= 1500
-        assert len(pl["embeds"][0]["description"].split("\n")) <= 2 * len(P.squad(rep))
+        assert files and sum(P._embed_len(e) for e in pl["embeds"]) <= 2200 and len(pl["embeds"]) <= 4     # ui-spec A6：文字合计 ≤ 2200
+        assert sum(e.get("description", "").count("\n") + 1 for e in pl["embeds"]) <= 40
+        v2, f2 = P.webhook_v2(rep, "zh", {})
+        texts = [c["content"] for box in v2["components"] for c in box["components"] if c["type"] == 10]
+        assert sum(len(x) for x in texts) <= P.V2_TEXT_MAX and sum(1 + len(b["components"]) for b in v2["components"]) <= 40
 
 
 # 过渡样式表（gate P6 条件 6）：radar.py 的颜色 / 线宽 / 虚线只从 RADAR_STYLE 取
@@ -343,7 +350,7 @@ def test_p8_title_band_and_me_marker_drawn():
 def test_p8_arena_note_and_no_bottom_note():
     rep = _rep()
     assert radar.TITLE == {"zh": "八维图", "en": "Eight stats"}                                          # R210：八边形
-    assert "0-100" in radar.NOTE["zh"] and "外圈 = 100" in radar.NOTE["zh"] and "outer ring = 100" in radar.NOTE["en"]
+    assert radar.NOTE == radar.NOTE_LOBBY == {"zh": "", "en": ""}                                        # round 2：标题旁不写评分口径
     assert radar.ME_MARK == {"zh": "（我）", "en": " (me)"}
     a = radar.render(rep, None, "zh")
     # 本模式不适用的维度不画那根轴（斗魂 6 轴、大乱斗 7 轴），标题和说明跟着变

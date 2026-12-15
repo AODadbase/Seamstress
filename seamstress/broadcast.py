@@ -585,8 +585,8 @@ for _k, variants in _BASE.items():
     for _i, (_zh, _en) in enumerate(variants):
         win, hi = _i in (0, 1), _i in (0, 2)
         T(f"base_{_k}_{_i}", 1, "base", _zh, _en,
-          f"{'赢下' if win else '输掉'}比赛，「{_AXZ[_k]}」评分{'不低于' if hi else '低于'} 60（自己最强的一维优先）",
-          f"{'Won' if win else 'Lost'} with a {_AXE[_k]} rating {'of 60+' if hi else 'under 60'} (strongest stat first)",
+          f"{'赢下' if win else '输掉'}比赛，「{_AXZ[_k]}」评分{'不低于' if hi else '低于'} 10.8（自己最强的一维优先）",
+          f"{'Won' if win else 'Lost'} with a {_AXE[_k]} rating {'of 10.8+' if hi else 'under 10.8'} (strongest stat first)",
           (lambda d, w, h: lambda p, x: p.win == w and ((p.six or {}).get(d, 0) >= 60) == h)(_DIM[_k], win, hi),
           (lambda d: lambda p, x: cl((p.six or {}).get(d, 0) / 100) * (1 + 0.3 * (0 < (p.ranks or {}).get(d, 10) <= 3)))(_DIM[_k]))
 

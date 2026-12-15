@@ -2186,6 +2186,9 @@ function renderSettings() {
     row(t('set_discord_radar'), sw('discord_radar'), t('set_discord_radar_d'));
     row(t('set_discord_coins'), sw('discord_coins'), t('set_discord_coins_d'));
     row(t('set_fame_announce'), sw('fame_announce'), t('set_fame_announce_d'));
+    row(t('set_dc_ai'), swCtl(() => g.discord_ai_line !== 'off', v => g.discord_ai_line = v ? 'on' : 'off'), t('set_dc_ai_d'));
+    row(t('set_dc_ach'), swCtl(() => g.discord_achievements !== 'off', v => g.discord_achievements = v ? 'button' : 'off'), t('set_dc_ach_d'));
+    row(t('set_dc_layout'), selCtl([['wide', t('dc_layout_wide')], ['tall', t('dc_layout_tall')]], g.discord_card_layout || 'wide', v => g.discord_card_layout = v), t('set_dc_layout_d'));
     // ---- 多个 Discord 频道 ----
     g.discord_hooks = (g.discord_hooks || []).map(h => ({...h}));
     const hb = card(); hb.classList.add('hooks');

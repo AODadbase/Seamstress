@@ -431,42 +431,63 @@ def test_fetch_lcu_retries_and_falls_back(fx):
 
 # ================================================================ ③ 端到端（夹具）
 def test_e2e_report_images_and_order(fx):
-    """Webhook 版 = 只有核心：一个 embed（标题 + 每人：名次 · 名字 · 称号 · 总分 + 一句话），图挂上后文字不重复图里的内容。"""
+    """Webhook：Components V2 版 = 整卡 + 剧透（全场列表 / 对比图 / 各维最高）+ 剧透（成就）；embed 降级版 = 分图，顺序 排名 → 一句话 → 曲线。"""
     rep = rated(fx)
     assert rep.avg_rank == RANK and rep.score8["rank"] == RANK
     rep.mine[0].unlocked = ["games_100"]
-    pl = P.discord_payload(rep, "zh")
-    assert len(pl["embeds"]) == 1 and pl["allowed_mentions"] == {"parse": []}
-    e = pl["embeds"][0]
-    assert e["title"].startswith("🏆 胜利") or e["title"].startswith("💔 失败")
-    lines = e["description"].split("\n")
     squad = P.squad(rep)
-    assert len(lines) == 2 * len(squad) and "本局高光" not in e["description"] and "敌方" not in e["description"]
-    for i, p in enumerate(squad):                                           # 名次顺序；总分、称号、一句话都在
-        assert lines[2 * i].startswith(f"`{p.grank}` **{p.name}**") and f"**{p.total:.0f}**" in lines[2 * i]
-        assert lines[2 * i + 1] == f"-# 　{rep.comments['zh'][p.key]}" and 0 < len(rep.comments["zh"][p.key]) <= 40
     assert [p.total for p in squad] == sorted((p.total for p in squad), reverse=True)
+    ai = P.ai_line(rep, "zh")
+    assert ai and len(ai) <= 45
+    # ---- V2
+    v2, files = P.webhook_v2(rep, "zh", {})
+    assert v2["flags"] == P.F_V2 and v2["allowed_mentions"] == {"parse": []}
+    assert [n for n, _b in files] == ["card.png", "matrix.png"] and all(b[:8] == PNG and len(b) < 1024 * 1024 for _n, b in files)
+    assert v2["attachments"] == [{"id": 0, "filename": "card.png"}, {"id": 1, "filename": "matrix.png"}]
+    a, b, c = v2["components"]
+    assert a["accent_color"] == P.accent(rep) and "spoiler" not in a and b["spoiler"] is True and c["spoiler"] is True
+    assert [x["type"] for x in a["components"]] == [12] and a["components"][0]["items"][0]["media"]["url"] == "attachment://card.png"
+    alt = a["components"][0]["items"][0]["description"]
+    assert ai in alt and len(alt) <= 1000 and all(S.disp_text(p.total) in alt for p in squad)
+    assert [x["type"] for x in b["components"]] == [10, 12, 10]
+    board = b["components"][0]["content"].split("\n")
+    assert board[0] == "**全场 10 人**" and len(board) == 12 and board[-1].startswith("-# 人头 ") and " · 经济 " in board[-1]
+    top = sorted(rep.players, key=P.team_order_key)[0]
+    assert board[1].startswith(f"`#1   {S.disp_text(top.total):>4}` ") and all(len(ln.split("`")[1]) == 9 for ln in board[1:11])
+    assert b["components"][2]["content"].startswith("-# 各维最高（自家）：")
+    assert c["components"][0]["content"].startswith("**本局成就 · ")
+    assert v2["components"][-1] is c                                         # 成就永远最后
+    s = json.dumps(v2, ensure_ascii=False)
+    assert not P.EMOJI_RE.search(s) and '"type": 2' not in s and '"type": 3' not in s      # Webhook 发不了按钮 / 下拉框
+    assert len(P.webhook_v2(rep, "zh", {"discord_achievements": "off"})[0]["components"]) == 2
+    # ---- embed 降级
+    pl = P.discord_payload(rep, "zh")
+    assert pl["allowed_mentions"] == {"parse": []} and len(pl["embeds"]) == 3
+    lines = pl["embeds"][0]["description"].split("\n")
+    assert lines[0].startswith("**胜利**") or lines[0].startswith("**失利**")
+    assert len(lines) == 1 + len(squad) + 1 and lines[-1] == "> " + P.md_escape(ai)
+    for p, ln in zip(squad, lines[1:]):                                     # 名次顺序；称号、评分都在
+        assert ln.startswith(f"`{p.grank}` **{P.name_text(p.name)}**") and ln.endswith(" · " + S.disp_text(p.total))
+    assert pl["embeds"][1]["title"] == "全场 10 人 · 各维最高" and pl["embeds"][1]["description"].startswith("||`#1 ")
+    assert pl["embeds"][2]["title"].startswith("本局成就 · ") and pl["embeds"][2]["description"].endswith("||")
+    assert not any("footer" in e or "author" in e for e in pl["embeds"])
     full = P.discord_full(rep, "zh")                                        # 完整分段只给按钮用：成就永远最后
     assert [x.get("title") for x in full["embeds"]][-2:] == ["📋 全场评分排名", "✨ 本局高光"]
-    board = full["embeds"][-2]["description"].split("\n")
-    assert len(board) == 10 and board[0].startswith("`# 1 ")
     pl, files = P.with_images(rep, pl, "zh")
     assert [n for n, _b in files] == ["rank.png", "curve.png"]
     assert all(b[:8] == PNG and len(b) < 1024 * 1024 for _n, b in files)
-    assert pl["embeds"][0]["image"]["url"] == "attachment://rank.png"
-    assert pl["embeds"][1]["image"]["url"] == "attachment://curve.png" and "footer" in pl["embeds"][1]
-    short = pl["embeds"][0]["description"].split("\n")                      # 有排名图：一人一行，不重复称号 / 总分
-    assert len(short) == len(squad) and all(rep.comments["zh"][p.key] in ln for p, ln in zip(squad, short))
-    assert 1 + len(short) <= 20
-    # 没有时间线 → 没有曲线图，其余照旧
+    assert pl["embeds"][0] == {"color": P.accent(rep), "image": {"url": "attachment://rank.png"}}
+    assert pl["embeds"][1]["image"]["url"] == "attachment://curve.png" and pl["embeds"][1]["description"] == "> " + P.md_escape(ai)
+    assert len(pl["embeds"]) == 4 and sum(P._embed_len(e) for e in pl["embeds"]) <= 2200
+    # 没有时间线 → 没有曲线图，E2 只有一句话
     r2 = rated(fx, timeline=False)
     pl2, files = P.with_images(r2, P.discord_payload(r2, "en"), "en")
-    assert [n for n, _b in files] == ["rank.png"] and len(pl2["embeds"]) == 1
+    assert [n for n, _b in files] == ["rank.png"] and "image" not in pl2["embeds"][1] and pl2["embeds"][1]["description"].startswith("> ")
     # 关了图 → 纯文字（完整核心）
     pl3, files = P.with_images(rep, P.discord_payload(rep, "zh"), "zh", radar_on=False)
-    assert files == [] and "attachments" not in pl3 and len(pl3["embeds"][0]["description"].split("\n")) == 2 * len(squad)
-    assert P._strip_radar(pl)["embeds"][-1].get("footer") and "_plain" not in P._strip_radar(pl)   # 图被拒后：页脚回到文字 embed
-    assert len(pl["_plain"]["embeds"]) == 1 and len(pl["_plain"]["embeds"][0]["description"].split("\n")) == 2 * len(squad)
+    assert files == [] and "attachments" not in pl3 and len(pl3["embeds"][0]["description"].split("\n")) == 2 + len(squad)
+    assert "_plain" not in P._strip_radar(pl)
+    assert len(pl["_plain"]["embeds"]) == 3 and len(pl["_plain"]["embeds"][0]["description"].split("\n")) == 2 + len(squad)
 
 
 def test_e2e_game_detail_record(fx):
@@ -475,7 +496,8 @@ def test_e2e_game_detail_record(fx):
     assert g["sv"] == S.SV and g["axes"] == list(S.DIMS)
     assert g["s8"]["src"] == {"match": True, "timeline": True} and g["s8"]["lane_end"] and g["s8"]["fights"] >= 1
     c = g["curve"]
-    assert len(c["t"]) == len(c["mine"]) == len(c["enemy"]) and c["t"][0] == S.CURVE_START
+    assert len(c["minutes"]) == len(c["lead"]) and c["minutes"][0] == S.CURVE_START and len(c["us"]) == len(c["them"]) == len(c["snap"])
+    assert g["line"]["zh"] == P.ai_line(rep, "zh") and g["line"]["en"] == P.ai_line(rep, "en")
     ps = [p for t in g["teams"] for p in t["players"]]
     assert all({"tot", "trk", "role", "sub"} <= set(p) for p in ps)
     assert any(p.get("gl") for p in ps if p["role"] == "JUNGLE")
@@ -493,39 +515,39 @@ def test_e2e_bot_message_buttons_gallery_and_old_relay(fx):
     rep = rated(fx)
     rep.mine[0].unlocked = ["games_100"]
     b = D.bundle(rep, {"bot_token": "t", "channel_id": "1", "app_id": "2", "public_key": "a" * 64, "language": "zh"})
-    assert b["v"] == 3 and set(b["images"]) == {"rank", "curve", "matrix"} and b["has_ach"] is True
+    assert b["v"] == 3 and set(b["images"]) == {"card", "matrix"} and b["has_ach"] is True
     assert all(base64.b64decode(x)[:8] == PNG for x in b["images"].values())
-    assert b["board"].startswith("### ") and b["ach"].startswith("### ") and "games_100" not in b["ach"]
+    assert b["board"].startswith("`#1 ") and b["ach"].startswith("**本局成就 · ") and "games_100" not in b["ach"]
+    assert "###" not in b["board"] + b["ach"] + b["mtext"]
     msg = b["message"]
     comps = msg["components"][0]["components"]
-    # 默认消息只有核心，顺序：标题 → 排名图 → 每人一行 → 领先曲线 → 下拉框 → 按钮 → 页脚
-    kinds = [c["type"] for c in comps]
-    assert kinds == [10, 12, 10, 12, 14, 1, 1, 10] and "\n" not in comps[0]["content"]         # 图里有大标题 → 文字只有一行小字
-    assert comps[1]["items"][0]["media"]["url"] == "{IMG}/rank.png" and comps[3]["items"][0]["media"]["url"] == "{IMG}/curve.png"
+    # 主消息只有：整卡一张图 → 下拉框 → 按钮（没有文字、没有第二张图、没有页脚）
+    assert [c["type"] for c in comps] == [12, 1, 1] and D.text_total(msg) == 0
+    assert comps[0]["items"][0]["media"]["url"] == "{IMG}/card.png" and len(comps[0]["items"]) == 1
     squad = P.squad(rep)
-    lines = comps[2]["content"].split("\n")
-    assert len(lines) == len(squad) and all(ln.startswith(f"`{p.grank}` **{p.name}**") and rep.comments["zh"][p.key] in ln
-                                            for p, ln in zip(squad, lines))
-    assert D.line_count(msg) <= 20
-    sel = comps[5]["components"][0]
-    assert sel["type"] == 3 and sel["custom_id"] == "ss|{K}|0|s" and [o["label"] for o in sel["options"]] == [p.name for p in squad]
-    assert [x["custom_id"][-1] for x in comps[6]["components"]] == ["t", "m", "a"]
+    assert all(str(p.name).split("#")[0] in comps[0]["items"][0]["description"] for p in squad)
+    sel = comps[1]["components"][0]
+    assert sel["type"] == 3 and sel["custom_id"] == "ss|{K}|0|s"
+    assert [o["label"] for o in sel["options"]] == [f"{p.grank} · {p.name}" for p in squad]
+    assert [o["description"].split(" · ")[-1] for o in sel["options"]] == [S.disp_text(p.total) for p in squad]
+    assert [x["custom_id"][-1] for x in comps[2]["components"]] == ["t", "m", "a"]
+    assert [x["label"] for x in comps[2]["components"]][:2] == ["全场 10 人", "八维对比"]
     assert [p["name"] for p in b["players"]] == [p.name for p in squad]       # 同一个顺序
     s = json.dumps(msg, ensure_ascii=False)
-    assert "本局高光" not in s and "敌方" not in s
+    assert "本局高光" not in s and "敌方" not in s and not P.EMOJI_RE.search(s)
     assert D.count_components(msg["components"]) <= D.MAX_COMPONENTS and D.text_total(msg) <= D.MAX_TEXT
-    # 2.0.3 的中转：没有图、没有下拉框 / 全场 / 成就按钮；文字补上称号和总分；仍在上限内
+    # 2.0.3 的中转：没有图、没有下拉框 / 全场 / 成就按钮；文字版带称号和评分；仍在上限内
     old = D.downgrade(b)
     so = json.dumps(old["message"], ensure_ascii=False)
-    assert old["v"] == 1 and "alt" not in old and "images" not in old
+    assert old["v"] == 1 and "alt" not in old and "images" not in old and "match_id" not in old
     assert '"type": 12' not in so and '"type": 3,' not in so and "{IMG}" not in so and "|0|t" not in so and "|0|a" not in so
-    assert all(f"**{p.total:.0f}**" in so and f"ss|{{K}}|{i}|d" in so for i, p in enumerate(squad))
+    assert all(f" · {S.disp_text(p.total)}" in so and f"ss|{{K}}|{i}|d" in so for i, p in enumerate(squad))
     assert D.count_components(old["message"]["components"]) <= D.MAX_COMPONENTS and D.text_total(old["message"]) <= D.MAX_TEXT
     # R210 初版的中转（discord_v 2）：有图和全场 / 成就按钮，没有下拉框 / 八维对比
     v2 = D.downgrade(b, 2)
     s2 = json.dumps(v2["message"], ensure_ascii=False)
-    assert v2["v"] == 2 and "{IMG}/rank.png" in s2 and "|0|t" in s2 and "|0|a" in s2 and "|0|m" not in s2 and "|0|s" not in s2
-    assert set(v2["images"]) == {"rank", "curve"} and "extra" not in v2
+    assert v2["v"] == 2 and "{IMG}/card.png" in s2 and "|0|t" in s2 and "|0|a" in s2 and "|0|m" not in s2 and "|0|s" not in s2
+    assert set(v2["images"]) == {"card"} and "extra" not in v2
 
     class Sess:
         def __init__(self, j):
