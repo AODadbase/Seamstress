@@ -48,6 +48,43 @@ GROUPS = [   # 组名是界面翻译用的 key
 ]
 
 
+def _check_value(key: str, value, default):
+    """settings_patch 的值按默认值的类型检查（2.2 fix QA-1 H4）。不对 → ApiError("bad_value", key=key)。"""
+    bad = ApiError("bad_value", key=key)
+    if isinstance(default, bool):
+        if not isinstance(value, bool):
+            raise bad
+    elif isinstance(default, (int, float)):
+        if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+            raise bad
+        try:
+            f = float(value)
+        except (TypeError, ValueError):
+            raise bad from None
+        if f != f or f in (float("inf"), float("-inf")):
+            raise bad
+        value = int(f) if isinstance(default, int) and f == int(f) and not isinstance(value, float) else f
+    elif isinstance(default, list):
+        if not isinstance(value, list):
+            raise bad
+        if key == "discord_hooks" and not all(isinstance(h, dict) for h in value):
+            raise bad
+    elif isinstance(default, str):
+        if value is None:
+            value = ""
+        if not isinstance(value, str):
+            raise bad
+    return value
+
+
+# 2.2 fix S9：英文场景名（和 ui/i18n.js 的 SCENE_NAMES.en 一致）
+SCENE_NAMES_EN = {"lobby": "Lobby", "matchmaking": "Matchmaking", "champ_select": "Draft / Loading", "rift": "On the Rift",
+                  "first_blood": "First Blood", "dragon": "Dragon", "voidgrubs": "Voidgrubs", "baron": "Baron",
+                  "elder_dragon": "Elder Dragon", "last_alive": "Still here", "ally_wipe": "Team wiped", "enemy_wipe": "Enemy wiped",
+                  "solo_kill": "Solo kill", "double_kill": "Double kill", "triple_kill": "Triple kill", "quadra_kill": "Quadra kill",
+                  "pentakill": "Pentakill", "victory": "Victory", "defeat": "Defeat"}
+
+
 class ApiError(Exception):
     """业务错误（A.4 v4 外壳）：`raise ApiError("insufficient", need=40, loan_room=420)`
     → `{"ok": false, "error": "insufficient", "extra": {"need": 40, "loan_room": 420}}`。业务函数一律不返回 {"ok": false}。"""
@@ -112,7 +149,8 @@ def wire_catalog(postgame, lcu=None, app_dir: str | None = None, watcher=None):
 
 COIN_APIS = ("coins", "loan_repay")
 # 2.2 flow：设置页的一步连接 / 剪贴板识别（App._flow_api）
-FLOW_APIS = ("discord_setup", "discord_official_start", "discord_official_poll", "discord_official_channels", "clip_peek")
+FLOW_APIS = ("discord_setup", "discord_official_start", "discord_official_poll", "discord_official_channels", "clip_peek",
+             "discord_official_link", "discord_official_unlink")       # 2.2 fix：发给管理员的链接 / 换服务器时吊销 key
 VOICE_APIS = ("voice_status", "voice_preview", "voice_test", "voice_detect_user",          # R212：设置 › 战报 › 语音播报
               "voice_ai_voices", "voice_ai_test")                                       # R214：AI 版（Azure 声音列表 / 测试 AI）
 
@@ -574,16 +612,62 @@ class App:
         return self._settings_json()
 
     def _settings_patch(self, path: str, value) -> dict:
-        """2.2 flow：path = "general.<键>"（或直接 "<键>"）/ "moments.<场景>.<键>"；只认设置页能改的键，别的 → bad_path。"""
-        parts = path.split(".")
+        """2.2 flow：path = "general.<键>"（或直接 "<键>"）/ "moments.<场景>.<键>"；只认设置页能改的键，别的 → bad_path。
+        2.2 fix（QA-1 H4）：值的类型不对（数字键给了 "abc"、列表键给了字符串……）→ ApiError("bad_value", key=…)，不落盘。"""
+        parts = str(path or "").split(".")
         if parts[0] == "general" and len(parts) == 2:
             parts = parts[1:]
         if len(parts) == 1 and parts[0] in config_mod.SETTINGS_GENERAL_KEYS:
-            return self._save_settings({parts[0]: value}, None)
+            return self._save_settings({parts[0]: _check_value(parts[0], value, config_mod.DEFAULT_GENERAL.get(parts[0]))}, None)
         if (len(parts) == 3 and parts[0] == "moments" and parts[1] in self.cfg.moments
                 and parts[2] in config_mod.SETTINGS_MOMENT_KEYS):
-            return self._save_settings(None, {parts[1]: {parts[2]: value}})
+            return self._save_settings(None, {parts[1]: {parts[2]: _check_value(parts[2], value, config_mod.DEFAULT_MOMENT.get(parts[2]))}})
         raise ApiError("bad_path")
+
+    def _pull_ui_pending(self, timeout: float = 1.0) -> int:
+        """2.2 fix（REVIEW-1 S2 / QA-1 #4）：关窗口 / 退出前，把设置页自动保存还没发出去的改动（600ms 防抖内）从界面取过来直接写。
+        evaluate_js 放在单独的线程里、最多等 timeout 秒：有的平台 closing 回调占着界面线程，取不到就算了（界面自己还有 pagehide 兜底）。"""
+        w = getattr(self, "window", None)
+        if w is None or not getattr(self, "window_ok", False):
+            return 0
+        box: dict = {}
+
+        def run():
+            try:
+                box["v"] = w.evaluate_js("window.FLOW && FLOW.takePending ? JSON.stringify(FLOW.takePending()) : '[]'")
+            except Exception:
+                log.debug("取界面未保存的设置失败", exc_info=True)
+        th = threading.Thread(target=run, daemon=True, name="ui-pending")
+        th.start()
+        th.join(timeout)
+        return self._apply_ui_pending(box.get("v"))
+
+    def _apply_ui_pending(self, raw) -> int:
+        """[[path, value], …]（JSON 字符串或列表）→ 逐条 settings_patch。坏的条目跳过。返回写了几条。"""
+        try:
+            items = json.loads(raw) if isinstance(raw, str) else raw
+        except ValueError:
+            return 0
+        n = 0
+        for it in items if isinstance(items, list) else []:
+            if isinstance(it, (list, tuple)) and len(it) == 2 and isinstance(it[0], str):
+                try:
+                    self._settings_patch(it[0], it[1])
+                    n += 1
+                except Exception:
+                    log.debug("界面未保存的设置写不进去：%s", it[0], exc_info=True)
+        return n
+
+    def _pl_name(self, sid: str, base=None) -> str:
+        """歌单建议名（2.2 fix S9 / QA-1 #3）：界面按自己的语言算好的 base（plx_auto）优先；没有 → 中文界面"<场景名>歌单"，
+        其他语言 "<英文场景名> mix"（moments 的 name 是中文）。重名加序号。"""
+        base = " ".join(str(base or "").split())[:60]
+        if not base:
+            if str(self.cfg.general.get("language") or "zh") == "zh":
+                base = self.cfg.moments[sid].name + "歌单"
+            else:
+                base = SCENE_NAMES_EN.get(sid, sid) + " mix"
+        return self.lib.unique_name(base)
 
     def _scene_set(self, sid: str, kind: str, ref: str) -> dict:
         lib, mom = self.lib, self.cfg.moments
@@ -608,28 +692,39 @@ class App:
                 # 顺手记下应用 id（邀请链接 / 语音"从 Discord 读取"用；不再让用户填）
                 config_mod.save_settings(self.cfg, {"discord_app_id": str(out["app_id"])}, None)
             return out
-        if name == "discord_official_start":   # 官方机器人：系统浏览器打开授权页，返回 state 给界面轮询
-            import secrets
+        if name in ("discord_official_start", "discord_official_link"):
+            # 官方机器人（2.2 fix B1，PKCE 式）：本机生成 verifier，链接里只放 state = sha256(verifier) 前 32 hex；
+            # 轮询必须带 verifier（只在这台电脑上），看到链接的旁人拿不到 key。
+            # start = 用系统浏览器打开授权页（自己是管理员）；link = 只给链接（"发给管理员"，界面复制成一段话）。
             import webbrowser
             if not off_relay.startswith("https://"):
                 return {"ok": False, "error": "no_relay"}
             if not discord_bot.relay_official(off_relay):
                 return {"ok": False, "error": "official_not_enabled"}
-            state = secrets.token_hex(16)
-            webbrowser.open(f"{off_relay}/discord/official/start?state={state}")
-            return {"ok": True, "state": state}
+            verifier, state = discord_bot.new_verifier()
+            url = f"{off_relay}/discord/official/start?state={state}"
+            if name == "discord_official_start":
+                webbrowser.open(url)
+                return {"ok": True, "verifier": verifier}
+            return {"ok": True, "verifier": verifier, "url": url}
         if name == "discord_official_poll":
-            # state 不要求出自 discord_official_start：界面"发给管理员"自己生成 32 位 hex，把授权链接交给别人去点，
-            # 本机拿同一个 state 轮询（中转只认 state 本身，结果给第一个来取的人）。只校验格式（STATE_RE）。
-            out = discord_bot.official_poll(off_relay, str(a.get("state") or "").strip().lower())
+            out = discord_bot.official_poll(off_relay, str(a.get("verifier") or "").strip().lower())
             if out.get("ok") and discord_bot.LINK_RE.match(str(out.get("key") or "")):
-                # key 只给这一次：马上存下（之后发战报 / 换频道都用它）
+                # key 只给这一次：马上存下（之后发战报 / 换频道都用它）。频道由界面选（优先系统频道）
                 config_mod.save_settings(self.cfg, {"discord_link_key": out["key"],
-                                                    "discord_guild_name": str(out.get("guild_name") or "")}, None)
+                                                    "discord_official_guild_name": str(out.get("guild_name") or ""),
+                                                    "discord_official_channel_id": "", "discord_official_channel_name": ""}, None)
                 log.info("官方机器人已连接到服务器")
             return out
         if name == "discord_official_channels":
             return discord_bot.official_channels(off_relay, str(g.get("discord_link_key") or ""))
+        if name == "discord_official_unlink":
+            # 2.2 fix（REVIEW-1 建议 4）："换服务器"：先请中转吊销旧 key（连不上也照样在本机清掉），再清本机的 key / 官方频道
+            key = str(g.get("discord_link_key") or "")
+            out = discord_bot.official_unlink(off_relay, key) if key else {"ok": True}
+            config_mod.save_settings(self.cfg, {"discord_link_key": "", "discord_official_channel_id": "",
+                                                "discord_official_channel_name": "", "discord_official_guild_name": ""}, None)
+            return {"ok": True, "revoked": bool(out.get("ok"))}
         if name == "clip_peek":             # 窗口拿到焦点时：剪贴板里是不是设置要填的东西（同一个值只报一次）
             if getattr(self, "_clip", None) is None:
                 from .clipboard import Peeker
@@ -823,6 +918,7 @@ class App:
             if job.get("error"):                # 2.2 flow：错误码 → 一句人话（界面直接显示）
                 from . import relay_deploy
                 job["message"] = relay_deploy.explain(job["error"], job.get("detail", ""), self.cfg.general.get("language") or "zh")
+                job["reason"] = relay_deploy.reason(job["error"], job.get("detail", ""))   # 2.2 fix S6：界面按它换主按钮
             return job
         if name == "relay_check":
             from . import relay_deploy
@@ -969,7 +1065,7 @@ class App:
                 raise KeyError(scene)
             ids = [str(x) for x in a.get("songs") or []]
             ids += [x for x in lib.add_items(a.get("items")) if x not in ids]
-            pname = a.get("name", "") or (lib.unique_name(mom[scene].name + "歌单") if scene else "")
+            pname = a.get("name", "") or (self._pl_name(scene, a.get("base")) if scene else "")
             p = lib.create_playlist(pname, ids)
             log.info("新建歌单「%s」（%d 首）", p["name"], len(p["songs"]))
             if scene:
@@ -986,11 +1082,11 @@ class App:
             new = [str(x) for x in a.get("songs") or []] + lib.add_items(a.get("items"))     # 2.2 flow：items
             lib.update_playlist(a["id"], None, p["songs"] + [x for i, x in enumerate(new) if x not in p["songs"] and x not in new[:i]])
             return lib.playlists[a["id"]]
-        if name == "pl_suggest_name":       # 2.2 flow："<场景名>歌单"，重名加序号
+        if name == "pl_suggest_name":       # 2.2 flow："<场景名>歌单"，重名加序号（2.2 fix S9：按界面语言；界面可传 base）
             sid = str(a.get("scene") or "")
             if sid not in mom:
                 raise KeyError(sid)
-            return {"name": lib.unique_name(mom[sid].name + "歌单")}
+            return {"name": self._pl_name(sid, a.get("base"))}
         if name == "pl_delete":
             lib.delete_playlist(a["id"])
             return True
@@ -1318,6 +1414,10 @@ class App:
             return
         self._shut = True
         log.info("正在退出…")
+        try:                                         # 2.2 fix S2：托盘"退出"等：设置页防抖里还没落盘的改动先写下
+            self._pull_ui_pending()
+        except Exception:
+            log.debug("退出前取界面未保存的设置失败", exc_info=True)
         # 兜底：不管哪一步卡住，15 秒后强制结束进程，免得进程残留导致下次打不开
         def _hard_exit():
             log.warning("退出超时，强制结束进程")
@@ -1430,6 +1530,10 @@ class App:
                     self.window.events.loaded += _shown
                 except Exception:
                     self.window_ok = True
+                try:                                 # 2.2 fix S2：关窗口前把设置页防抖里的改动取过来写下
+                    self.window.events.closing += lambda *a: self._pull_ui_pending()
+                except Exception:
+                    log.debug("窗口没有 closing 事件", exc_info=True)
                 def _watchdog():
                     # 15 秒内窗口还没出来（WebView2 卡住等情况），先用浏览器顶上
                     if not self.quit_event.wait(15) and not self.window_ok:

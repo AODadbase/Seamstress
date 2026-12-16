@@ -51,6 +51,7 @@ HEX64_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 TOKEN_RE = re.compile(r"^[\w.-]{20,200}$")
 LINK_RE = re.compile(r"^[0-9a-f]{32}$")       # 2.2 flow：官方机器人的 Link key
 STATE_RE = re.compile(r"^[0-9a-f]{32}$")      # 2.2 flow：OAuth 的 state
+VERIFIER_RE = re.compile(r"^[0-9a-f]{64}$")   # 2.2 fix B1：轮询用的 verifier（state = sha256(verifier) 前 32 hex）
 # 邀请链接：只要 bot 权限范围；权限 = 查看频道 1024 + 发送消息 2048 + 嵌入链接 16384 + 附加文件 32768 = 52224
 INVITE_PERMS = 1024 + 2048 + 16384 + 32768
 
@@ -85,10 +86,23 @@ def auth_header(g: dict) -> str:
     return "Bot " + token if TOKEN_RE.match(token) else ""
 
 
+def channel_id(g: dict) -> str:
+    """2.2 fix（QA-1 #1）：官方机器人用 discord_official_channel_id，自带机器人用 discord_channel_id（两套分开存）。"""
+    return config_mod.discord_channel(g)
+
+
+def new_verifier() -> tuple[str, str]:
+    """2.2 fix B1：(verifier, state)。verifier 只留在本机轮询用；授权链接里只有 state。"""
+    import hashlib
+    import secrets
+    v = secrets.token_hex(32)
+    return v, hashlib.sha256(v.encode()).hexdigest()[:32]
+
+
 def configured(g: dict) -> bool:
     """机器人模式需要：token（official：Link key）、频道 id、中转地址（config.discord_relay：official → 官方中转）。"""
     return (str(g.get("discord_mode") or "") in ("bot", "official") and bool(auth_header(g))
-            and bool(SNOWFLAKE_RE.match(str(g.get("discord_channel_id") or "").strip()))
+            and bool(SNOWFLAKE_RE.match(channel_id(g)))
             and config_mod.discord_relay(g).startswith("https://"))
 
 
@@ -562,7 +576,7 @@ def bundle(rep: P.Report, g: dict, hof_found: int | None = None, with_images: bo
     bt = BTEXT[lang]
     best = pack["best"]
     own = str(g.get("discord_mode") or "") != "official"      # 2.2 flow：官方机器人不带自己应用的 id / 公钥（中转会拿来核对）
-    out = {"v": 5, "channel_id": str(g.get("discord_channel_id") or "").strip(),
+    out = {"v": 5, "channel_id": channel_id(g),
            "app_id": str(g.get("discord_app_id") or "").strip() if own else "",
            "public_key": str(g.get("discord_public_key") or "").strip().lower() if own else "",
            "ttl_days": TTL_DAYS, "message": msg, "players": players,
@@ -588,7 +602,7 @@ def bundle(rep: P.Report, g: dict, hof_found: int | None = None, with_images: bo
 
 # 2.2 flow 新增的错误码（官方机器人 / 一步连接）。设置页的人话：dc_err_<码>（五种语言，tests/test_ui_raw_keys.py 查 zh / en）。
 ERRORS_2_2 = ("bad_link", "channel_not_linked", "official_not_enabled", "official_no_voice", "bad_state", "old_relay", "forbidden",
-              "expired")
+              "expired", "rate_limited", "link_blocked", "bad_verifier")
 ERRORS = ("bad_token", "bad_channel", "public_key_mismatch", "app_id_mismatch", "discord_not_enabled", "discord",
           "too_large", "bad_payload", "store_failed", "discord_unreachable", "no_relay", "network", "bad_settings") + ERRORS_2_2
 
@@ -771,6 +785,8 @@ def post_info(g: dict, data: dict, timeout: float = 20, session=None, players=No
     if not isinstance(j, dict):
         j = {}
     if r.status_code == 200 and j.get("ok"):
+        if j.get("endpoint_set") is False:              # 2.2 fix S4：中转没能把交互端点改成自己（按钮可能点不了）
+            log.warning("战报发出去了，但没能把机器人的交互端点指到这个中转：按钮可能用不了（设置 › 战报 › 重新连接一次）")
         # dup：这一局别人已经发到这个频道了（没有再发）
         return True, "duplicate" if j.get("dup") else "", dict({k: str(j.get(k) or "") for k in ("key", "message_id")},
                                                               v=int(data.get("v") or 1), late=late and not j.get("dup"))
@@ -793,7 +809,7 @@ def upload_players(g: dict, rep: P.Report, info: dict, timeout: float = 30, sess
     pack = player_pack(rep, g)
     if not any(pl.get("png") or pl.get("pages") for pl in pack):
         return True, ""
-    body = {"key": str(info["key"]), "channel_id": str(g.get("discord_channel_id") or "").strip(), "message_id": str(info["message_id"]),
+    body = {"key": str(info["key"]), "channel_id": channel_id(g), "message_id": str(info["message_id"]),
             "players": [{"png": pl["png"], "pages": pl["pages"], "reply": pl["reply"] or []} for pl in pack]}
     try:
         r = (session or requests).post(relay + "/discord/players", json=body, timeout=timeout, headers={"Authorization": auth})
@@ -856,14 +872,26 @@ def setup(relay: str, token: str, timeout: float = 30, session=None) -> dict:
     return _relay_call("POST", relay + "/discord/setup", timeout, session, headers={"Authorization": "Bot " + token})
 
 
-def official_poll(relay: str, state: str, timeout: float = 10, session=None) -> dict:
-    """官方机器人 OAuth 完成了没有：{pending: True} | {ok, key, guild_id, guild_name, channels}（中转只给一次）。"""
+def official_poll(relay: str, verifier: str, timeout: float = 10, session=None) -> dict:
+    """官方机器人 OAuth 完成了没有：{pending: True} | {ok, key, guild_id, guild_name, channels, system_channel_id}（中转只给一次）。
+    2.2 fix B1：带 verifier（不是 state）——中转算 sha256 对上 state 才给 key。"""
     relay = str(relay or "").strip().rstrip("/")
     if not relay.startswith("https://"):
         return {"ok": False, "error": "no_relay"}
-    if not STATE_RE.match(str(state or "")):
-        return {"ok": False, "error": "bad_state"}
-    return _relay_call("GET", f"{relay}/discord/official/poll?state={state}", timeout, session)
+    if not VERIFIER_RE.match(str(verifier or "")):
+        return {"ok": False, "error": "bad_verifier"}
+    return _relay_call("GET", f"{relay}/discord/official/poll?verifier={verifier}", timeout, session)
+
+
+def official_unlink(relay: str, key: str, timeout: float = 10, session=None) -> dict:
+    """2.2 fix：请中转吊销这把 Link key（"换服务器"）。→ {ok} | {ok: False, error}。"""
+    relay = str(relay or "").strip().rstrip("/")
+    key = str(key or "").strip().lower()
+    if not relay.startswith("https://"):
+        return {"ok": False, "error": "no_relay"}
+    if not LINK_RE.match(key):
+        return {"ok": False, "error": "bad_link"}
+    return _relay_call("POST", relay + "/discord/official/unlink", timeout, session, json={"key": key})
 
 
 def official_channels(relay: str, key: str, timeout: float = 10, session=None) -> dict:

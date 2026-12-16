@@ -5,7 +5,8 @@
 - relay：Seamstress 中转地址 https://….workers.dev（可以夹在朋友发来的邀请话术里）——Peeker 再问一次 /ping，
   确认是 seamstress-relay 才报（"加入朋友的中转？"）；
 - bot_token：Discord 机器人 token（三段，点分）；整段剪贴板就是它才算；
-- cf_token：Cloudflare API 令牌（约 40 位 [A-Za-z0-9_-]）；整段剪贴板就是它才算；40 位纯十六进制（git 提交号）不算。
+- cf_token：Cloudflare API 令牌（40 位 [A-Za-z0-9_-]）；整段剪贴板就是它才算；40 位纯十六进制（git 提交号）不算；
+  2.2 fix S7：常见别家密钥的前缀（ghp_ / github_pat_ / glpat- / sk- / xox… / AKIA …）不算。界面认出来也只是提示，用户点了才部署。
 
 读剪贴板：Windows 用 ctypes（user32 / kernel32，CF_UNICODETEXT），不行再试 tkinter；mac 用 pbpaste；别的平台 / 读不到 → None。
 同一个值只报一次（进程内记哈希，不记原文）。剪贴板内容不进日志。
@@ -25,10 +26,15 @@ MAX_TEXT = 4096                 # 只看前这么多字符（复制了一大段�
 KINDS = ("cf_token", "relay", "webhook", "bot_token")
 
 WEBHOOK_RE = re.compile(r"https://(?:(?:ptb|canary)\.)?discord(?:app)?\.com/api/(?:v\d{1,2}/)?webhooks/\d{15,21}/[A-Za-z0-9_-]{20,100}")
-RELAY_RE = re.compile(r"https://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.workers\.dev(?![\w.-])",
-                      re.IGNORECASE)
+# 2.2 fix（QA-1 #6）：结尾用 ASCII 边界——后面紧跟汉字（"…workers.dev谢谢"）或句末句号（"…workers.dev."）也认得出；
+# 后面接着还是域名（"…workers.dev.evil.com"、"…workers.dev-x"）不算。
+RELAY_RE = re.compile(r"https://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.workers\.dev"
+                      r"(?![A-Za-z0-9_-])(?!\.[A-Za-z0-9])", re.IGNORECASE | re.ASCII)
 BOT_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{23,30}\.[A-Za-z0-9_-]{5,8}\.[A-Za-z0-9_-]{25,45}$")
-CF_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{38,48}$")
+CF_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{40}$")
+# 别家常见密钥的前缀：长得像也不当 Cloudflare 令牌（GitHub / GitLab / OpenAI 等 / Slack / AWS / Stripe / Google）
+OTHER_SECRET_PREFIXES = ("ghp_", "gho_", "ghs_", "ghu_", "ghr_", "github_pat_", "glpat-", "sk-", "sk_", "pk_", "rk_", "xox",
+                         "akia", "asia", "aiza", "ya29.", "npm_", "pypi-", "hf_", "dop_v1_")
 HEX_RE = re.compile(r"^[0-9a-fA-F]+$")
 
 
@@ -49,7 +55,8 @@ def classify(text) -> dict:
         s = s[4:].strip()
     if BOT_TOKEN_RE.match(s):
         return {"kind": "bot_token", "value": s}
-    if CF_TOKEN_RE.match(s) and not HEX_RE.match(s) and not s.isalpha() and not s.isdigit():
+    if (CF_TOKEN_RE.match(s) and not HEX_RE.match(s) and not s.isalpha() and not s.isdigit()
+            and not s.lower().startswith(OTHER_SECRET_PREFIXES)):
         return {"kind": "cf_token", "value": s}
     return {"kind": None, "value": ""}
 

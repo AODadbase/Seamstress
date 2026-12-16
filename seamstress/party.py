@@ -244,11 +244,26 @@ class PartySync(threading.Thread):
             return "leader"
         return "follower" if self._my_player() == "netease" else "unsupported"
 
+    SPLIT_SECS = 30
+
+    def relay_split(self, role: str | None = None) -> bool:
+        """2.2 fix（REVIEW-1 S3）：客户端里已经组了队（≥ 2 人），中转房间里却一直只有自己（≥ 30 秒）→ 队友多半连的是另一个中转
+        （一个官方、一个自己的；或者各自的）。界面据此提示"把你的中转地址发给他 / 都改回官方"。"""
+        role = role or self.role
+        now = self.clock()
+        if role == "solo" and self.party_size >= 2 and self.ws is not None:
+            if not getattr(self, "_split_t", 0):
+                self._split_t = now
+            return now - self._split_t >= self.SPLIT_SECS
+        self._split_t = 0
+        return False
+
     def state(self) -> dict:
         role = self.role
         lead = next((p for p in self.peers if p["id"] == self.leader), None)
         mine = self.fingerprint()
         return {"enabled": self.enabled, "relay": self.relay_enabled, "connected": bool(self.ws), "role": role,
+                "lobby": int(self.party_size or 0), "relay_split": self.relay_split(role),       # 2.2 fix S3
                 "me": self.me, "leader": self.leader or "", "leader_name": (lead or {}).get("name", ""),
                 "same": len({p.get("setup") for p in self.peers}) <= 1,
                 "peers": [{"id": p["id"], "name": p.get("name") or "?", "player": p.get("player", ""),

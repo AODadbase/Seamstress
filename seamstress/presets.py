@@ -58,7 +58,9 @@ EXCLUDE = ("language", "player", "player_confirmed", "league_path", "discord_hoo
            "show_solo_kill", "show_double_kill", "show_triple_kill", "show_quadra_kill", "fight_v",
            "discord_mode", "discord_bot_token", "discord_app_id", "discord_public_key", "discord_channel_id",
            # 2.2 flow：中转模式是这台电脑的选择；Link key 是机密；服务器 / 频道名跟着机器人设置走
-           "relay_mode", "discord_link_key", "discord_guild_name", "discord_channel_name")
+           "relay_mode", "discord_link_key", "discord_guild_name", "discord_channel_name",
+           # 2.2 fix：官方机器人自己的一套频道 + 拆分迁移标记
+           "discord_official_channel_id", "discord_official_channel_name", "discord_official_guild_name", "discord_split_v")
 
 
 class PresetError(LookupError):

@@ -74,8 +74,13 @@ DEFAULT_GENERAL = {
     # 填过 party_relay 的老配置 = custom，第一次加载时写进 settings.json）
     "relay_mode": "",
     "discord_link_key": "",       # 官方机器人：OAuth 换来的 Link key（32 hex，只对应一个服务器；机密，不进预设）
-    "discord_guild_name": "",     # 官方机器人 / 自带机器人：所选服务器的名字（只给设置页显示）
-    "discord_channel_name": "",   # 所选频道的名字（只给设置页显示；发消息只认 discord_channel_id）
+    "discord_guild_name": "",     # 自带机器人：所选服务器的名字（只给设置页显示）
+    "discord_channel_name": "",   # 自带机器人：所选频道的名字（只给设置页显示；发消息只认 discord_channel_id）
+    # 2.2 fix（QA-1 #1）：官方机器人自己一套频道，和自带机器人的 discord_channel_id 分开存，来回切模式不串
+    "discord_official_channel_id": "",
+    "discord_official_channel_name": "",
+    "discord_official_guild_name": "",
+    "discord_split_v": 0,         # 1 = 老配置已按上面拆分过（官方模式时的 discord_channel_* 挪到 discord_official_*）
     # ---- 赛后战报 ----
     "discord_report": False,      # 每局结束后把战报（伤害/承伤/治疗 + 称号 + 成就）发到 Discord
     "discord_webhook": "",        # 旧版：只有一个 Webhook（会自动迁移到 discord_hooks）
@@ -164,7 +169,9 @@ NEW_GENERAL_KEYS_2_1_4 = ("voice_engine_mode", "ai_deepseek_key", "ai_azure_key"
                           "ai_daily_cap")
 
 # 2.2 flow：官方中转 / 官方机器人
-NEW_GENERAL_KEYS_2_2 = ("relay_mode", "discord_link_key", "discord_guild_name", "discord_channel_name")
+NEW_GENERAL_KEYS_2_2 = ("relay_mode", "discord_link_key", "discord_guild_name", "discord_channel_name",
+                        "discord_official_channel_id", "discord_official_channel_name", "discord_official_guild_name",
+                        "discord_split_v")
 RELAY_MODES = ("official", "custom")
 DISCORD_MODES = ("webhook", "bot", "official")
 
@@ -391,6 +398,7 @@ def load(path: str | None = None) -> Config:
     apply_settings(cfg, load_settings())
     _migrate_rules(cfg)
     _migrate_relay(cfg)
+    _migrate_discord_split(cfg)
     return cfg
 
 
@@ -423,18 +431,67 @@ def _migrate_relay(cfg: "Config") -> None:
         cfg.general["relay_mode"] = mode
 
 
+def _migrate_discord_split(cfg: "Config") -> None:
+    """2.2 fix（QA-1 #1）：官方机器人和自带机器人以前共用 discord_channel_id / _name / discord_guild_name。只做一次（discord_split_v → 1）：
+    当时用的是官方机器人（discord_mode = official）→ 这套频道是官方的，挪到 discord_official_*，自带机器人那套清空；
+    否则这套留给自带机器人，官方那套空着（下次连官方时再选）。"""
+    g = cfg.general
+    if int(g.get("discord_split_v") or 0) >= 1:
+        return
+    new: dict = {"discord_split_v": 1}
+    if str(g.get("discord_mode") or "") == "official" and not str(g.get("discord_official_channel_id") or "").strip():
+        new.update(discord_official_channel_id=str(g.get("discord_channel_id") or ""),
+                   discord_official_channel_name=str(g.get("discord_channel_name") or ""),
+                   discord_official_guild_name=str(g.get("discord_guild_name") or ""),
+                   discord_channel_id="", discord_channel_name="", discord_guild_name="")
+    try:
+        save_settings(cfg, new)
+    except OSError:
+        g.update(new)
+
+
+def discord_channel(g: dict | None) -> str:
+    """2.2 fix：当前发送方式该用的频道 id（官方机器人 → discord_official_channel_id；自带机器人 → discord_channel_id）。"""
+    g = g or {}
+    k = "discord_official_channel_id" if str(g.get("discord_mode") or "") == "official" else "discord_channel_id"
+    return str(g.get(k) or "").strip()
+
+
 # ---------- 设置页面保存的内容（settings.json，优先于 config.toml） ----------
 def settings_path() -> str:
     return os.path.join(app_dir(), "settings.json")
 
 
-def load_settings() -> dict:
+class SettingsCorrupt(ValueError):
+    """settings.json 在，但不是合法 JSON（手改坏了 / 磁盘出错）。"""
+
+
+def _read_settings(strict: bool) -> dict:
     import json
+    from . import atomic
     try:
-        with open(settings_path(), encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
+        text = atomic.read_text(settings_path())
+    except FileNotFoundError:
         return {}
+    except OSError:
+        if strict:
+            raise
+        return {}
+    try:
+        data = json.loads(text)
+        if not isinstance(data, dict):
+            raise ValueError("not an object")
+        return data
+    except ValueError:
+        if strict:
+            raise SettingsCorrupt(settings_path()) from None
+        import logging
+        logging.getLogger(__name__).warning("settings.json 读不懂（已忽略，用默认设置）")
+        return {}
+
+
+def load_settings() -> dict:
+    return _read_settings(strict=False)
 
 
 def _clean_general(k: str, v):
@@ -467,8 +524,16 @@ def _clean_general(k: str, v):
     if k == "discord_link_key":
         v = str(v or "").strip().lower()
         return v if len(v) == 32 and all(c in "0123456789abcdef" for c in v) else ""
-    if k in ("discord_guild_name", "discord_channel_name"):
+    if k in ("discord_guild_name", "discord_channel_name", "discord_official_channel_name", "discord_official_guild_name"):
         return str(v or "").strip()[:100]
+    if k == "discord_official_channel_id":
+        v = str(v or "").strip()
+        return v if v.isdigit() and 15 <= len(v) <= 21 else ""
+    if k == "discord_split_v":
+        try:
+            return max(0, int(v))
+        except (TypeError, ValueError):
+            return 0
     if k == "ai_daily_cap":
         try:
             return max(0, min(200, int(v)))
@@ -498,9 +563,47 @@ def apply_settings(cfg: "Config", data: dict) -> None:
     apply_to_general(cfg.general)
 
 
+def _settings_from_memory(cfg: "Config") -> dict:
+    """settings.json 坏了的时候的底稿：本进程里已经生效的设置（和默认值不同的部分），而不是一份空设置。"""
+    gen = {k: cfg.general.get(k) for k in SETTINGS_GENERAL_KEYS
+           if k in cfg.general and cfg.general.get(k) != DEFAULT_GENERAL.get(k, object())}
+    mm = {}
+    for mid, m in cfg.moments.items():
+        d = dict(DEFAULT_MOMENT)
+        d.update(MOMENT_DEFAULT_OVERRIDES.get(mid, {}))
+        diff = {k: getattr(m, k) for k in SETTINGS_MOMENT_KEYS if getattr(m, k, None) != d.get(k)}
+        if diff:
+            mm[mid] = diff
+    return {"general": gen, "moments": mm}
+
+
 def save_settings(cfg: "Config", general: dict | None = None, moments: dict | None = None) -> None:
+    """2.2 fix（REVIEW-1 S1）：读-改-写整个过程拿一把锁（本进程线程 + 跨进程），写用独立临时文件 + 原子替换（seamstress/atomic.py）：
+    自动保存、部署线程、一步连接同时写也不会互相覆盖、不会读到半个文件。settings.json 坏了（读不懂）→ 先留一份 .corrupt 备份，
+    再以本进程里已经生效的设置为底稿写——绝不拿一份空设置覆盖掉 token 等。写不进去 → OSError。"""
     import json
-    data = load_settings()
+    import shutil
+    import time as _time
+    from . import atomic
+    path = settings_path()
+    with atomic.file_lock(path + ".rmw"):
+        try:
+            data = _read_settings(strict=True)
+        except SettingsCorrupt:
+            import logging
+            logging.getLogger(__name__).warning("settings.json 读不懂：备份成 .corrupt，用当前生效的设置重写")
+            try:
+                shutil.copy2(path, f"{path}.corrupt-{int(_time.time())}")
+            except OSError:
+                pass
+            data = _settings_from_memory(cfg)
+        _merge_settings(cfg, data, general, moments)
+        if not atomic.write_text(path, json.dumps(data, ensure_ascii=False, indent=2)):
+            raise OSError("settings.json 写不进去")
+    apply_settings(cfg, data)
+
+
+def _merge_settings(cfg: "Config", data: dict, general: dict | None, moments: dict | None) -> None:
     g = data.setdefault("general", {})
     general = dict(general or {})
     # 2.2 flow：填了自己的中转地址（旧界面 / "加入朋友的中转"）又没说模式 → 就是要用它
@@ -513,9 +616,6 @@ def save_settings(cfg: "Config", general: dict | None = None, moments: dict | No
     for mid, d in (moments or {}).items():
         if mid in cfg.moments:
             mm.setdefault(mid, {}).update({k: v for k, v in d.items() if k in SETTINGS_MOMENT_KEYS})
-    with open(settings_path(), "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-    apply_settings(cfg, data)
 
 
 # ---------- 网易云链接（界面里粘贴的内容保存在 links.json） ----------

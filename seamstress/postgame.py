@@ -3175,7 +3175,7 @@ class PostGame:
         over = overrides or {}
         g.update({k: v for k, v in over.items()
                   if k in ("discord_bot_token", "discord_app_id", "discord_public_key", "discord_channel_id", "party_relay",
-                           "relay_mode", "discord_link_key")})                       # 2.2 flow：官方机器人 / 中转模式
+                           "relay_mode", "discord_link_key", "discord_official_channel_id")})   # 2.2 flow：官方机器人 / 中转模式
         # 2.2 flow：草稿里选的是官方机器人（或已保存的是）→ 用 Link key 发；否则按自带机器人
         mode = over.get("discord_mode") if over.get("discord_mode") in ("bot", "official") else g.get("discord_mode")
         g["discord_mode"] = "official" if mode == "official" else "bot"
@@ -3190,7 +3190,7 @@ class PostGame:
             return False, "no_relay"
         if not discord_bot.auth_header(g):
             return False, "bad_link" if g["discord_mode"] == "official" else "bad_token"
-        if not discord_bot.SNOWFLAKE_RE.match(str(g.get("discord_channel_id") or "").strip()):
+        if not discord_bot.SNOWFLAKE_RE.match(discord_bot.channel_id(g)):
             return False, "bad_channel"
         if not discord_bot.configured(g):
             return False, "bad_settings"
