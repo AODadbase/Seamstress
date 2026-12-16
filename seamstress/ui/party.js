@@ -16,6 +16,8 @@ const tone = v => { const n = num(v); return n > 0 ? 'up' : n < 0 ? 'down' : 'ze
 const champ = p => (W.RECAP && RECAP.names.champ ? RECAP.names.champ(p) : p && p.champion) || '—';   // U7（gate U2 L4）：英雄名按 cid 本地化
 const ini = s => (String(s || '?').trim()[0] || '?').toUpperCase();
 const visible = () => !W.NAV || NAV.page === 'party';
+// 设置（index.html 顶层的 `let SET`：不是 window 的属性，所以不能用 W.SET 判断）
+const GEN = () => (typeof SET !== 'undefined' && SET && SET.general) || null;
 const MKTS = ['dmg', 'tank', 'both'];
 const MKT_GLYPH = {dmg: 'top_dmg_party', tank: 'tank', both: 'sp_both_crowns'};
 const POS = {TOP: 'top', JUNGLE: 'jg', MIDDLE: 'mid', MID: 'mid', BOTTOM: 'bot', BOT: 'bot', UTILITY: 'sup', SUPPORT: 'sup'};
@@ -601,7 +603,7 @@ async function place(id, borrow = false) {
     S.busyM = null;
     if (e && e.code === 'insufficient' && num(e.extra && e.extra.loan_room) > 0 && num(e.extra.need) <= num(e.extra.loan_room) && !borrow) {
       btn.removeAttribute('aria-busy'); btn.disabled = false;
-      if (W.SET && SET.general && SET.general.loan_confirm === false) return place(id, true);
+      if ((GEN() || {}).loan_confirm === false) return place(id, true);
       return confirmLoan(id, e.extra.need, btn);
     }
     err.textContent = errText(e);
@@ -950,7 +952,7 @@ function shareMenu(btn) {
   it.append(tick(on), h('span', null, t(on ? 'pt_share_on' : 'pt_share_off')));
   it.onclick = async () => {
     m.remove(); btn.setAttribute('aria-expanded', 'false'); btn.focus();
-    try { await api('settings_save', {general: {share_balance: !on}}); if (W.SET && SET.general) SET.general.share_balance = !on; if (S.board) S.board.share = !on; loadBoard(); }
+    try { await api('settings_save', {general: {share_balance: !on}}); if (GEN()) GEN().share_balance = !on; if (S.board) S.board.share = !on; loadBoard(); }
     catch (e) { if (W.toast) toast(t('pt_err_generic'), true); }
   };
   m.append(it, h('p', 'pt-sub', t('pt_share_d')));
@@ -969,7 +971,7 @@ function onClick(e) {
   if (act === 'retry') load();
   else if (act === 'settings' && typeof openSettings === 'function') openSettings('party');
   else if (act === 'invite') {
-    const u = W.SET && SET.general && SET.general.party_relay;
+    const u = (GEN() || {}).party_relay;
     if (!u) { if (typeof openSettings === 'function') openSettings('party'); return; }
     (navigator.clipboard ? navigator.clipboard.writeText(t('relay_invite', {u})) : Promise.reject()).then(() => W.toast && toast(t('pt_copied')), () => W.toast && toast(u));
   } else if (act === 'ledger') openDrawer('ledger', null, a);

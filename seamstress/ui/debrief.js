@@ -217,7 +217,7 @@ function onState(s) {
 function onNew(round) {
   S.unread = true; renderReopen();
   if (AUTO.has(round)) return;
-  const auto = !(W.SET && SET.general && SET.general.debrief_auto === false);
+  const gen = GEN(), auto = !(gen && gen.debrief_auto === false);    // 设置里关了自动展开：只亮未读线结
   if (!auto || S.phase === 'ChampSelect') return;               // 选人阶段：只亮未读线结
   AUTO.add(round);
   if (visible() && !document.hidden) { openPanel({how: 'auto', round}); return; }

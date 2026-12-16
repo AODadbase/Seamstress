@@ -156,6 +156,25 @@ def test_auto_expand_once_then_idle(env):
     P.close()
 
 
+def test_debrief_auto_off_is_honoured(env):
+    """设置 `debrief_auto = false`：新战报不自动展开，只亮未读线结；打开设置后照常展开。（以前判断的是 window.SET，永远是 undefined。）"""
+    for name in ("debrief.js", "party.js"):
+        with open(os.path.join(E.ROOT, "seamstress", "ui", name), encoding="utf-8") as f:
+            assert "W.SET" not in re.sub(r"//.*", "", f.read()), name                    # SET 是顶层 let，不是 window 的属性
+    P = open_page(env, stubs(), manual=False)
+    assert P.js("() => typeof SET === 'object' && !!SET.general && window.SET === undefined")
+    P.js("() => { SET.general.debrief_auto = false; DEBRIEF.onState({phase: 'EndOfGame', debrief_rev: 5, debrief_new: '7302948811'}); }")
+    P.p.wait_for_timeout(600)
+    assert not P.js("() => DEBRIEF.isOpen()") and P.js("() => document.querySelector('#db').hidden")
+    assert P.js("() => DEBRIEF._S.unread === true")
+    assert P.js("() => !!document.querySelector('.db-reopen .db-knot, .db-reopen [class*=knot]')")    # 未读线结
+    assert "7302948811" not in P.js("() => sessionStorage.getItem('debrief_auto_done') || ''")
+    P.js("() => { SET.general.debrief_auto = true; DEBRIEF._S.newSeen = ''; DEBRIEF.onState({phase: 'EndOfGame', debrief_rev: 6, debrief_new: '7302948811'}); }")
+    P.p.wait_for_function("() => DEBRIEF.isOpen() && document.querySelector('#db .db-row')", timeout=8000)
+    assert not P.errs, P.errs
+    P.close()
+
+
 def test_new_debrief_on_music_screen_toasts(env):
     P = open_page(env, stubs(), page="music")
     P.js("() => DEBRIEF.onState({phase: 'EndOfGame', debrief_rev: 4, debrief_new: '999'})")
