@@ -499,6 +499,29 @@ def test_scaled_new_screen_slit_matches_the_cloth_edges(app):
             assert min(abs(y - yo) for yo in ys_o) < 1, (t, x, y, d["sc"])
 
 
+@pytest.mark.parametrize("w,h", [(960, 680), (2560, 1440)])
+@pytest.mark.parametrize("frm,to", [("music", "party"), ("party", "music")])
+def test_new_screen_title_readable_by_700ms(app, w, h, frm, to):
+    """ui-skill §4.1：新屏第一个标题的文字框（Range，2px 内缩）整个露在缝里、衬里已退、遮罩 ≤ .1 的最早帧 ≤ 700ms（16ms 一帧，容差一帧）。
+    实测 664–704ms（960×680 → 2560×1440）；标题贴近顶栏，靠 --ease-out 的尾段退开。"""
+    a = app(w=w, h=h, page=frm)
+    assert a.js("""(to) => { const e = [...document.querySelectorAll('#scr-' + to + ' h2')].find(x => x.getBoundingClientRect().height > 8 && !x.closest('.drawer'));
+        if (e) e.setAttribute('data-probe', ''); return !!e; }""", to)
+    a.js("([to, y]) => NAV.go(to, 'wheel', {y})", [to, h // 2])
+    t, got = 0, None
+    while got is None and t < CUT_END:
+        a.adv(16, 16)
+        t += 16
+        f = a.js("""(to) => { const rg = document.createRange(); rg.selectNodeContents(document.querySelector('[data-probe]')); const r = rg.getBoundingClientRect();
+            const v = document.querySelector('#scr-' + to + ' .nav-veil'), l = document.querySelector('#scr-' + to + ' .nav-lining');
+            const vis = [[r.left + 2, r.top + 2], [r.right - 2, r.top + 2], [r.left + 2, r.bottom - 2], [r.right - 2, r.bottom - 2]]
+              .every(([x, y]) => { const e = document.elementFromPoint(x, y); return e && e.closest('#scr-' + to); });
+            return {t: NAV.lastFrame.t, ok: vis && (!v || +v.style.opacity <= .1) && (!l || +l.style.opacity === 0)}; }""", to)
+        if f["ok"]:
+            got = f["t"]
+    assert got is not None and got <= 700 + 16, got
+
+
 # review r1 #3（ui-skill §3.4 / §4.1）：输入只作用在看得见的东西上。新屏里垫两个探针按钮：一条横跨剪口（y = 320，停顿时只在 10px 的缝里、
 # 被不透明的衬里盖着），一条在剪口下方远处（揭示早段仍压在旧布下面）。按压用真实鼠标（pointerdown → mouseup → click）
 PROBES = """() => { const s = document.querySelector('#scr-party'), r = s.getBoundingClientRect(); window.__hits = [];
