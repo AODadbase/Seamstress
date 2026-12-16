@@ -226,3 +226,47 @@ def test_small_squads():
         p.afk = True                                                           # 只剩一个人：只念 MVP
     cs = VS.cast(rep)
     assert cs["worst"] is None and cs["worst2"] is None and cs["mvp"] is team[0]
+
+
+# ================================================================ S2：名字只念这门语言的声音念得出来的
+@pytest.mark.parametrize("name,champ,lang,want", [
+    ("我是一个非常长的中文名字", "Ahri", "en", "Ahri"),
+    ("凯尔希的狗", "Ahri", "en", "Ahri"),
+    ("凯尔希的狗", "阿狸", "zh", "凯尔希的狗"),
+    ("ㅋㅋㅋ", "阿狸", "zh", "阿狸"),
+    ("لاعب", "阿狸", "zh", "阿狸"),
+    ("Ｌｅｅ　Ｓｉｎ", "Ahri", "en", "Lee Sin"),
+    ("𝓍𝓍𝒹𝒶𝓇𝓀", "阿狸", "zh", "xxdark"),
+    ("Léa", "Lux", "en", "Léa"),
+    ("αβγ", "Lux", "en", "Lux"),
+    ("AOD凯", "Lux", "en", "Lux"),
+    ("AOD凯", "拉克丝", "zh", "AOD凯"),
+])
+def test_names_follow_the_voice_language(name, champ, lang, want):
+    assert VS.speakable(name, champ, lang) == want
+
+
+def test_chinese_champion_names_in_english_scripts(monkeypatch):
+    from seamstress import ach_hidden, champs
+    p = types.SimpleNamespace(name="凯尔希的狗", champion="孙悟空", champion_id=62)
+    monkeypatch.setitem(ach_hidden._CFG, "champs", None)
+    assert VS.who(p, "en") == "a teammate"
+    assert VS.who(p, "zh") == "凯尔希的狗的孙悟空"
+    assert VS.who(types.SimpleNamespace(name="AOD", champion="孙悟空", champion_id=62), "en") == "AOD"
+    cat = champs.Catalog([{"id": 62, "alias": "MonkeyKing", "name": "孙悟空", "roles": ["fighter"]}], "cache", 0)
+    monkeypatch.setitem(ach_hidden._CFG, "champs", cat)
+    assert VS.who(p, "en") == "Monkey King"
+    assert VS.who(types.SimpleNamespace(name="AOD", champion="孙悟空", champion_id=0), "en") == "AOD on Monkey King"
+
+
+def test_english_scripts_with_cjk_names_stay_in_the_window():
+    names = ["凯尔希的狗", "我是一个非常非常长的中文名字啊", "ㅋㅋㅋ", "لاعب", "𝓍𝓍𝒹𝒶𝓇𝓀"]
+    for seed in range(1, 9):
+        rep = T.rift(seed)
+        for i, p in enumerate(rep.players):
+            if not p.me:
+                p.name = names[i % len(names)]
+        s = VS.build(rep, "en")
+        assert VS.MIN_S <= s["est"] <= VS.MAX_S
+        assert not any(VS.unicodedata.name(ch, "").startswith(("CJK", "HANGUL", "ARABIC")) for ch in s["text"]
+                       if ch.isalpha() and not any(ch in (q.champion or "") for q in rep.players)), s["text"]

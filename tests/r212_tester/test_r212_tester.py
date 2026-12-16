@@ -60,14 +60,12 @@ def test_invite_permissions_are_exactly_view_send_embed_attach_connect_speak():
     assert V.INVITE_PERMS == 3197952          # the design doc's "3198976" is wrong (= Send TTS + no View/Send)
 
 
-@pytest.mark.xfail(strict=True, reason="S: en script keeps CJK / non-Latin names an English voice cannot read")
 def test_english_script_never_reads_non_latin_names():
     for nm in ("我是一个非常长的中文名字", "凯尔希的狗", "ㅋㅋㅋ", "لاعب"):
         s = VS.speakable(nm, "Ahri", "en")
         assert s == "Ahri", (nm, s)
 
 
-@pytest.mark.xfail(strict=True, reason="S: no NFKC: math-alphanumeric / fullwidth names are kept as-is")
 def test_names_are_nfkc_normalised():
     assert VS.speakable("𝓍𝓍𝒹𝒶𝓇𝓀", "Ahri", "en") == "xxdark"
 

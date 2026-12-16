@@ -122,9 +122,44 @@ def mode_ok(line: dict, profile: str) -> bool:
 _TAG_RE = re.compile(r"#.*$")
 
 
+def _readable(ch: str, lg: str) -> bool:
+    """这个字母 / 数字，这门语言的系统声音念得出来吗：英文声音只念拉丁字母和 0–9；中文声音再加汉字。
+    韩文、假名、阿拉伯文、西里尔文、希腊文……都念不出来（R212 fix S2）。"""
+    if "0" <= ch <= "9":
+        return True
+    nm = unicodedata.name(ch, "")
+    if nm.startswith("LATIN"):
+        return True
+    return lg == "zh" and nm.startswith("CJK")
+
+
+def champ_spoken(champion: str, lg: str, cid: int = 0) -> str:
+    """英雄名，按这门语言念得出来的形式：中文客户端的英雄名在英文台词里念不出来 → 用英雄目录里的英文代号
+    （MonkeyKing → Monkey King）；没有目录 → ""。"""
+    c = unicodedata.normalize("NFKC", str(champion or "")).strip()
+    letters = [ch for ch in c if unicodedata.category(ch)[0] in "LN"]
+    if letters and all(_readable(ch, lg) for ch in letters):
+        return c
+    try:
+        from . import ach_hidden
+        cat = ach_hidden._CFG.get("champs")
+        row = None
+        if cat is not None:
+            row = cat.by_id.get(int(cid or 0)) or cat.by_id.get(cat.cid_of(c))
+        alias = str((row or {}).get("alias") or "")
+    except Exception:
+        alias = ""
+    if alias and all(_readable(ch, lg) for ch in alias if unicodedata.category(ch)[0] in "LN"):
+        return re.sub(r"(?<=[a-z])(?=[A-Z])", " ", alias)
+    return ""
+
+
 def speakable(name: str, champion: str = "", lang: str = "zh") -> str:
-    """显示名 → 念得出来的名字：去掉 #tag、emoji、符号；下划线 / 点 / 连字符当空格；读不成就念英雄名。"""
-    s = _TAG_RE.sub("", str(name or "")).strip()
+    """显示名 → 念得出来的名字：先 NFKC（全角 / 花体数学字母 → 普通字母），去掉 #tag、emoji、符号；下划线 / 点 / 连字符当空格；
+    读不成（太短 / 太长 / 全是数字 / 带着这门语言的声音念不出来的文字）就念英雄名。"""
+    lg = _lang(lang)
+    s = unicodedata.normalize("NFKC", str(name or ""))
+    s = _TAG_RE.sub("", s).strip()
     s = C.scrub(s)
     out = []
     for ch in s:
@@ -134,20 +169,20 @@ def speakable(name: str, champion: str = "", lang: str = "zh") -> str:
         elif ch in " _-.·・" or cat[0] == "Z":
             out.append(" ")
     s = " ".join("".join(out).split())
-    letters = sum(1 for ch in s if unicodedata.category(ch)[0] == "L")
-    lg = _lang(lang)
-    if letters < 2 or len(s) > NAME_MAX[lg] or s.isdigit():
-        return str(champion or "").strip()
+    letters = [ch for ch in s if unicodedata.category(ch)[0] == "L"]
+    if len(letters) < 2 or len(s) > NAME_MAX[lg] or s.isdigit() \
+            or not all(_readable(ch, lg) for ch in s if unicodedata.category(ch)[0] in "LN"):
+        return champ_spoken(champion, lg)
     return s
 
 
 def who(p, lang: str) -> str:
-    """"AOD 的阿狸" / "AOD on Ahri"；名字念不出来 → 只念英雄名。"""
+    """"AOD 的阿狸" / "AOD on Ahri"；名字念不出来 → 只念英雄名；英雄名也念不出来 → "这位队友" / "a teammate"。"""
     lg = _lang(lang)
-    champ = str(getattr(p, "champion", "") or "").strip()
+    champ = champ_spoken(getattr(p, "champion", ""), lg, getattr(p, "champion_id", 0) or 0)
     nm = speakable(getattr(p, "name", ""), champ, lg)
     if not champ or nm == champ:
-        return nm or champ
+        return nm or champ or ("这位队友" if lg == "zh" else "a teammate")
     return f"{nm}的{champ}" if lg == "zh" else f"{nm} on {champ}"
 
 
@@ -330,7 +365,7 @@ def build(rep, lang: str = "zh", budget_s: float = TARGET_S, speed: float = 1.0,
         add(kind, rank, group, slot, who=who(p, lang))
         if title_rank is not None:
             t = _title(rep, p, lang)
-            if t:
+            if t and not has_score_words(t):
                 add(kind + "_title", title_rank, group + "_t", "title", title=t)
         c = _comment(rep, p, lang)
         if c and has_score_words(c):              # 卡上那句碰到了评分类的词（scoreboard / points…）：语音里不念
