@@ -139,7 +139,7 @@ header::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;ba
 #c-phase:has(#phase:empty){display:none}                       /* 没连上客户端时阶段芯片没有字：不留一颗空灯 */
 .chips{display:flex;gap:8px;flex-wrap:wrap}
 .chip{display:flex;align-items:center;gap:8px;padding:6px 12px;font-size:12px;border-radius:20px;
-  border:1px solid var(--line);background:rgba(255,255,255,.03);color:var(--muted);transition:.3s}
+  border:1px solid var(--line);background:rgba(255,255,255,.03);color:var(--muted);transition:color var(--d-slow) var(--ease-out),background-color var(--d-slow) var(--ease-out),border-color var(--d-slow) var(--ease-out),box-shadow var(--d-slow) var(--ease-out)}
 .dot{width:7px;height:7px;border-radius:50%;background:#3a4356}
 .chip.on{color:var(--text);border-color:rgba(61,220,151,.35);background:rgba(61,220,151,.07)}
 .chip.dc{cursor:pointer;font:inherit;font-size:12px}
@@ -171,7 +171,7 @@ header::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;ba
 .prow.lead{border-color:rgba(232,199,122,.6);background:rgba(232,199,122,.07)}
 .chip.on .dot{background:var(--ok);box-shadow:0 0 10px var(--ok)}   /* U3：pulse 循环删除，连上 = 静态亮点 */
 .np{margin-left:auto;display:flex;align-items:center;gap:14px;padding:8px 10px 8px 14px;min-width:360px;border-radius:12px;position:relative;
-  background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 16%,transparent),rgba(12,18,36,.6));border:1px solid color-mix(in srgb,var(--accent) 45%,transparent);transition:.6s}
+  background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 16%,transparent),rgba(12,18,36,.6));border:1px solid color-mix(in srgb,var(--accent) 45%,transparent);transition:background-color var(--d-seam) var(--ease-out),border-color var(--d-seam) var(--ease-out)}
 #npwave{width:120px;height:36px;flex:none}
 .np-text{flex:1;min-width:0}
 .np-text .k{font-size:11px;color:var(--muted);letter-spacing:.15em;display:flex;gap:8px}
@@ -180,7 +180,7 @@ header::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;ba
 
 /* ---------- 按钮 ---------- */
 .btn{position:relative;padding:8px 16px;font-size:13px;letter-spacing:.08em;border-radius:8px;
-  border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.04);transition:.18s}
+  border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.04);transition:color var(--d-fast) var(--ease-out),background-color var(--d-fast) var(--ease-out),border-color var(--d-fast) var(--ease-out),box-shadow var(--d-fast) var(--ease-out),transform var(--d-fast) var(--ease-out),filter var(--d-fast) var(--ease-out)}
 .btn:hover{border-color:var(--c,var(--gold));background:color-mix(in srgb,var(--c,var(--gold)) 14%,transparent);box-shadow:0 0 18px color-mix(in srgb,var(--c,var(--gold)) 30%,transparent)}
 .btn:active{transform:scale(.97)}
 .btn.fill{border-color:transparent;color:#0B0F1C;font-weight:600;
@@ -219,10 +219,11 @@ main{flex:1;display:flex;min-height:0}
 .card.waiting::before{opacity:1;animation:spin var(--d-hero) var(--ease-in-out) 1}
 .card.target{box-shadow:0 0 0 2px #fff,0 0 30px -6px #fff}
 .card .glow{position:absolute;right:-40px;top:-40px;width:140px;height:140px;border-radius:50%;
-  background:radial-gradient(circle,color-mix(in srgb,var(--c) 35%,transparent),transparent 70%);pointer-events:none;transition:.4s}
+  background:radial-gradient(circle,color-mix(in srgb,var(--c) 35%,transparent),transparent 70%);pointer-events:none;transition:transform var(--d-enter) var(--ease-out),opacity var(--d-enter) var(--ease-out)}
 .card.active .glow{transform:scale(1.6)}
 .card .top{display:flex;align-items:center;justify-content:space-between;gap:8px;position:relative}
-.card .name{font-size:19px;font-weight:700;letter-spacing:.06em;display:flex;align-items:center;gap:10px}
+.card .name{font-size:19px;font-weight:700;letter-spacing:.06em;display:flex;align-items:center;gap:10px;padding:0;text-align:left;border-radius:var(--r-sm);min-height:24px}
+.card .name:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:4px}
 .card .name i{width:10px;height:10px;border-radius:3px;transform:rotate(45deg);background:var(--c);box-shadow:0 0 12px var(--c)}
 .tag{font-size:11px;letter-spacing:.12em}
 .tag.off{color:#FF6B7A}
@@ -262,27 +263,27 @@ html[data-motion=off] :is(.drawer,.drawer.open,.pick-scrim){transition:none}
 .drawer .for{font-size:22px;font-weight:700;margin:6px 0 16px}
 .drawer .for span{color:var(--dc,#E8C77A);text-shadow:0 0 18px var(--dc,#E8C77A)}
 .tabs{display:flex;gap:6px;margin-bottom:12px;padding:4px;background:rgba(255,255,255,.04);border-radius:10px}
-.tab{flex:1;padding:8px 0;font-size:13px;letter-spacing:.15em;color:var(--muted);border-radius:7px;transition:.2s}
+.tab{flex:1;padding:8px 0;font-size:13px;letter-spacing:.15em;color:var(--muted);border-radius:7px;transition:color var(--d-base) var(--ease-out),background-color var(--d-base) var(--ease-out)}
 .tab.on{color:#0B0F1C;background:var(--dc,#E8C77A);font-weight:600}
 .searchbar{display:flex;gap:8px;margin-bottom:12px}
-.field{flex:1;padding:10px 12px;color:var(--text);background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.14);border-radius:8px;outline:none;transition:.2s}
+.field{flex:1;padding:10px 12px;color:var(--text);background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.14);border-radius:8px;outline:none;transition:border-color var(--d-base) var(--ease-out),box-shadow var(--d-base) var(--ease-out)}
 .field:focus{border-color:var(--dc,#E8C77A);box-shadow:0 0 14px color-mix(in srgb,var(--dc,#E8C77A) 35%,transparent)}
 .field::placeholder{color:#5b6378}
 .results{flex:1;overflow-y:auto;margin:0 -6px;padding:0 6px}
-.row{display:flex;align-items:center;gap:12px;padding:8px;border-radius:10px;cursor:pointer;transition:.15s;animation:rise .3s both}
+.row{display:flex;align-items:center;gap:12px;padding:8px;border-radius:10px;cursor:pointer;transition:background-color var(--d-fast) var(--ease-out);animation:rise .3s both}
 .row:hover{background:color-mix(in srgb,var(--dc,#E8C77A) 10%,transparent)}
 .row img,.row .ph{width:48px;height:48px;flex:none;object-fit:cover;border-radius:8px;background:linear-gradient(135deg,#1b2340,#2b1b40)}
 .row .info{flex:1;min-width:0}
 .row .n{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .row .s{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:3px}
 .row .vip{font-size:10px;color:#FFD36A;border:1px solid #8a6d2e;padding:0 4px;margin-left:6px;border-radius:4px}
-.row .use{flex:none;opacity:0;transition:.15s;--c:var(--dc,#E8C77A)}
+.row .use{flex:none;opacity:0;transition:opacity var(--d-fast) var(--ease-out),color var(--d-fast) var(--ease-out),background-color var(--d-fast) var(--ease-out),border-color var(--d-fast) var(--ease-out),box-shadow var(--d-fast) var(--ease-out),transform var(--d-fast) var(--ease-out),filter var(--d-fast) var(--ease-out);--c:var(--dc,#E8C77A)}
 .row:hover .use,#pe-songs .use{opacity:1}
 .hint{color:var(--muted);font-size:13px;line-height:1.8;padding:18px 4px}
 .paste{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
 .impbtns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .impb{display:flex;flex-direction:column;gap:4px;text-align:left;padding:12px 14px;border-radius:12px;cursor:pointer;color:var(--text);
-  border:1px dashed rgba(157,184,255,.35);background:rgba(157,184,255,.06);font:inherit;transition:.2s}
+  border:1px dashed rgba(157,184,255,.35);background:rgba(157,184,255,.06);font:inherit;transition:background-color var(--d-base) var(--ease-out),border-color var(--d-base) var(--ease-out)}
 .impb:hover{border-style:solid;background:rgba(157,184,255,.12)}
 .impb.sfx{border-color:rgba(255,154,193,.35);background:rgba(255,154,193,.06)}
 .impb.sfx:hover{background:rgba(255,154,193,.12)}
@@ -298,7 +299,7 @@ footer{background:rgba(3,6,15,.85);backdrop-filter:blur(10px);-webkit-backdrop-f
 .bar .last{flex:1;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .log{height:0;overflow-y:auto;transition:height .25s;font:12px/1.7 ui-monospace,Menlo,Consolas,monospace;color:#9AA4BE;padding:0 20px}
 footer.open .log{height:180px;padding-bottom:10px}
-.toast{position:fixed;left:50%;bottom:70px;transform:translateX(-50%) translateY(20px);opacity:0;transition:.25s;pointer-events:none;z-index:9;
+.toast{position:fixed;left:50%;bottom:70px;transform:translateX(-50%) translateY(20px);opacity:0;transition:opacity var(--d-base) var(--ease-out),transform var(--d-base) var(--ease-out);pointer-events:none;z-index:9;
   padding:10px 20px;border-radius:10px;background:rgba(12,18,36,.95);border:1px solid var(--accent);font-size:13px;box-shadow:0 0 30px -8px var(--accent)}
 .toast.show{opacity:1;transform:translateX(-50%)}
 .toast.err{border-color:#FF4D5E}
@@ -446,7 +447,7 @@ footer::before{content:"";position:absolute;left:0;right:0;top:-10px;height:10px
 
 /* ================= v1.0.8：可点击卡片、歌曲库抽屉、设置、向导、更新提示 ================= */
 .card{cursor:pointer}
-.card .hint-pick{font-size:11px;color:var(--muted);letter-spacing:.08em;opacity:0;transition:.2s;margin-left:auto;align-self:center}
+.card .hint-pick{font-size:11px;color:var(--muted);letter-spacing:.08em;opacity:0;transition:opacity var(--d-base) var(--ease-out);margin-left:auto;align-self:center}
 .card:hover .hint-pick{opacity:1}
 .actions .btn.fill{flex:none;padding:7px 18px}
 .track .cnt{flex:none;font-size:11px;color:var(--muted)}
@@ -505,7 +506,7 @@ select.field option{background:#16204a;color:#fff}
 .fr .val{width:46px;text-align:right;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
 .small{font-size:12px;color:var(--muted);line-height:1.7;margin:6px 0 10px}
 .players{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;margin:8px 0 14px}
-.pl{padding:14px;border-radius:12px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.03);text-align:left;transition:.15s}
+.pl{padding:14px;border-radius:12px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.03);text-align:left;transition:background-color var(--d-fast) var(--ease-out),border-color var(--d-fast) var(--ease-out),box-shadow var(--d-fast) var(--ease-out)}
 .pl:hover{border-color:rgba(157,184,255,.6)}
 .pl.on{border-color:#9DB8FF;background:rgba(157,184,255,.14);box-shadow:0 0 18px -4px #9DB8FF}
 .pl b{display:block;font-size:14px}
@@ -547,7 +548,7 @@ select.field option{background:#16204a;color:#fff}
 .tgroups .gl{font-size:11px;letter-spacing:.25em;color:var(--muted);margin-bottom:6px}
 .tchips{display:flex;flex-wrap:wrap;gap:8px}
 .tchip{--c:#9DB8FF;display:flex;align-items:center;gap:8px;padding:7px 12px;border-radius:18px;font-size:13px;
-  border:1px solid color-mix(in srgb,var(--c) 55%,transparent);background:color-mix(in srgb,var(--c) 14%,transparent);transition:.15s}
+  border:1px solid color-mix(in srgb,var(--c) 55%,transparent);background:color-mix(in srgb,var(--c) 14%,transparent);transition:color var(--d-fast) var(--ease-out),background-color var(--d-fast) var(--ease-out),border-color var(--d-fast) var(--ease-out),box-shadow var(--d-fast) var(--ease-out)}
 .tchip i{width:8px;height:8px;border-radius:2px;transform:rotate(45deg);background:var(--c)}
 .tchip.off{--c:#8E2A35;color:#C99AA0;text-decoration:line-through}
 .rules .fr label b{display:block;font-weight:500}
@@ -583,7 +584,7 @@ header{gap:16px}
 :is(:lang(en),:lang(es)) :is(.group h2,.drawer h3,.editor h4,.scn .gh td,.wz .step,.tgroups .gl,.ghd,.tslots h4){letter-spacing:.06em}   /* U8：中文短标签的宽字距不带到拉丁文字 */
 .set nav{width:190px;padding:16px 12px;background:rgba(0,0,0,.14);min-height:0;overflow-y:auto;scrollbar-width:thin}   /* WS2：矮窗口时导航自己滚，不压到底栏 */
 .set nav button{flex:none}
-.set nav button{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;position:relative;transition:.18s}
+.set nav button{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;position:relative;transition:color var(--d-fast) var(--ease-out),background-color var(--d-fast) var(--ease-out)}
 .set nav button span{white-space:nowrap;letter-spacing:.03em}
 .set nav button i{font-style:normal;width:22px;height:22px;display:grid;place-items:center;border-radius:7px;font-size:12px;
   background:rgba(255,255,255,.05);color:var(--muted)}
@@ -608,10 +609,10 @@ header{gap:16px}
 .fr label.sw{flex:none;width:42px}
 .sw{position:relative;flex:none;width:42px;height:24px;cursor:pointer;display:inline-block}
 .sw input{position:absolute;opacity:0;width:0;height:0}
-.sw span{position:absolute;inset:0;border-radius:12px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.12);transition:.22s}
-.sw span::after{content:'';position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#C9D2EE;transition:.22s cubic-bezier(.5,1.6,.4,1)}
+.sw span{position:absolute;inset:0;border-radius:12px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.12);transition:background-color var(--d-base) var(--ease-out),border-color var(--d-base) var(--ease-out),box-shadow var(--d-base) var(--ease-out)}
+.sw span::after{content:'';position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#C9D2EE;transition:transform var(--d-pop) var(--ease-pop),background-color var(--d-base) var(--ease-out)}
 .sw input:checked+span{background:linear-gradient(90deg,#3DDC97,#2FE0D0);border-color:transparent;box-shadow:0 0 12px rgba(61,220,151,.45)}
-.sw input:checked+span::after{left:21px;background:#fff}
+.sw input:checked+span::after{transform:translateX(18px);background:#fff}
 .sw input:focus-visible+span{outline:2px solid #9DB8FF;outline-offset:2px}
 /* 滑块 */
 .rng{--c:#9DB8FF;--p:50%;display:flex;align-items:center;gap:12px;flex:none}
@@ -680,7 +681,7 @@ header{gap:16px}
 .sechd+.ghd{margin-top:0}
 .scgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:10px}
 .sc{--c:#9DB8FF;border-radius:12px;padding:12px 14px;background:linear-gradient(135deg,color-mix(in srgb,var(--c) 12%,transparent),rgba(255,255,255,.02));
-  border:1px solid color-mix(in srgb,var(--c) 28%,transparent);transition:.25s}
+  border:1px solid color-mix(in srgb,var(--c) 28%,transparent);transition:background-color var(--d-base) var(--ease-out),border-color var(--d-base) var(--ease-out),box-shadow var(--d-base) var(--ease-out),opacity var(--d-base) var(--ease-out)}
 .sc .top{display:flex;align-items:center;gap:10px}
 .sc .top i{width:9px;height:9px;transform:rotate(45deg);border-radius:2px;background:var(--c);box-shadow:0 0 10px var(--c);flex:none}
 .sc .top b{flex:1;font-size:14px;font-weight:500}
@@ -724,7 +725,8 @@ header{gap:16px}
 .tsuit .tcard{width:100%}
 .tsuit .tcard .nm{left:auto;right:auto;left:6%;width:auto;padding:0 6px;font-variant-numeric:tabular-nums;clip-path:none;border-radius:4px;justify-content:flex-start;
   background:var(--gold-hi);color:var(--bg);font:600 11px/1 var(--mono,var(--sans));letter-spacing:0}
-.tsuit:focus-visible .face{box-shadow:0 0 0 2px var(--gwen-hi)}
+/* qa-1 #4：焦点环放在 .tsuit 自己的 outline 上——原来写在 .face 的 box-shadow 里，被同特异性、写在后面的 .tcard.suit .face 叠牌阴影盖掉 */
+.tsuit:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
 .tsuit::after{content:"";position:absolute;left:8px;right:8px;bottom:-9px;height:2px;border-radius:1px;background:var(--gwen-hi);
   transform:scaleX(0);transform-origin:0 50%;transition:transform var(--d-fast) var(--ease-out)}
 .tsuit.open::after{transform:none;transition-delay:var(--d-anticip)}
@@ -741,7 +743,9 @@ header{gap:16px}
 .tcard.suit .face{box-shadow:3px 3px 0 -1px #2a3470,3px 3px 0 0 #E8C77A,6px 6px 0 -1px #2a3470,6px 6px 0 0 rgba(232,199,122,.6)}
 .tcard.suit .nm{color:#1B2550;font-weight:700;background:linear-gradient(90deg,#FFE6A8,#E8C77A)}
 .tcard{position:relative;aspect-ratio:100/170;cursor:grab;user-select:none;touch-action:none;
-  transition:transform .25s cubic-bezier(.3,1.4,.5,1),filter .3s,opacity .2s}
+  transition:transform var(--d-pop) var(--ease-pop),filter var(--d-slow) var(--ease-out),opacity var(--d-base) var(--ease-out)}
+/* qa-1 #3：牌可以用键盘选（Enter / Space 翻开或选中，再到底部托盘按 Enter 放下） */
+.tcard:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
 /* WS2：静止的牌是平的。原来每张牌常驻 3D 变换 + preserve-3d + 两面 backface-visibility：78 张 = 两三百个合成层，打开 / 滚动塔罗时整窗卡顿。
    现在只有悬停 / 选中的那张带变换；翻面（.flipping）和揭晓转圈（.revealing）期间才进 3D，结束回到平面（正反面用 visibility 切） */
 .tcard:is(:hover,.sel){transform:translateY(var(--ty,0)) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg)) scale(var(--s,1))}
@@ -795,14 +799,14 @@ header{gap:16px}
 .torbit .eye{fill:none;stroke:#FFB3CF;stroke-width:1;vector-effect:non-scaling-stroke}
 @keyframes march{to{stroke-dashoffset:-18}}
 .tcard.lift{opacity:.18!important}
-.tcard.ghost{position:fixed;z-index:120;pointer-events:none;width:96px;transition:transform .12s;animation:none;cursor:grabbing}
+.tcard.ghost{position:fixed;left:0;top:0;z-index:120;pointer-events:none;width:96px;transition:transform var(--d-fold) var(--ease-out);animation:none;cursor:grabbing}   /* 位置走 translate（不过渡、不写 left/top），倾斜走 transform */
 .tcard.ghost .face{box-shadow:0 26px 44px rgba(0,0,0,.6),0 0 34px rgba(232,199,122,.5),0 0 0 1px #E8C77A}
 .tthread{position:fixed;inset:0;width:100vw;height:100vh;z-index:119;pointer-events:none}
 .tthread path{fill:none;stroke-linecap:round}
 .tthread .a{stroke:rgba(232,199,122,.25);stroke-width:5}
 .tthread .b{stroke:var(--gold-hi);stroke-width:1.6;stroke-dasharray:7 5;filter:drop-shadow(0 0 4px rgba(255,230,168,.8))}   /* 走针跟着指针走（拖动距离 → dashoffset），手停线停 */
 /* 洗牌 */
-.tdeck{position:absolute;width:96px;height:163px;margin:-82px 0 0 -48px;z-index:6;transition:opacity .3s,transform .3s}
+.tdeck{position:absolute;width:96px;height:163px;margin:-82px 0 0 -48px;z-index:6;transition:opacity var(--d-slow) var(--ease-out),transform var(--d-slow) var(--ease-out)}
 .tdeck.gone{opacity:0;transform:scale(.8)}
 .tback{position:absolute;inset:0;border-radius:9px;overflow:hidden;box-shadow:0 6px 16px rgba(0,0,0,.5),0 0 0 1px rgba(232,199,122,.6);
   transform:translate(calc(var(--i) * -.6px),calc(var(--i) * -.8px));animation:riffle .5s cubic-bezier(.4,0,.2,1) calc(var(--i) * 25ms) 3}
@@ -837,8 +841,9 @@ header{gap:16px}
 .tslot.has .mini{outline:none;box-shadow:0 0 0 1px var(--gold-lo)}
 .tslot.landed .mini{animation:land var(--d-cloth) var(--ease-pop) both}
 @keyframes land{from{transform:scale(1.6) rotate(-12deg)}to{transform:none}}
-.tslot .x{flex:none;margin-left:-4px;font-size:11px;color:var(--muted);opacity:0;padding:2px 4px;border-radius:var(--r-sm)}
-.tslot.has:hover .x,.tslot .x:focus-visible{opacity:1}.tslot .x:hover{color:var(--text);background:rgba(255,255,255,.1)}
+.tslot .x{flex:none;margin-left:-4px;font-size:11px;color:var(--muted);opacity:0;padding:0;min-width:24px;min-height:24px;display:grid;place-items:center;border-radius:var(--r-sm)}   /* qa-1 #3 / E1：真按钮，热区 ≥ 24px */
+.tslot:focus-visible,.tslot .x:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
+.tslot.has:hover .x,.tslot.has:focus-within .x,.tslot .x:focus-visible{opacity:1}.tslot .x:hover{color:var(--text);background:rgba(255,255,255,.1)}
 .tslot.pick{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c) 80%,transparent);animation:invite 1.4s ease-in-out 2}   /* U8：邀请两次后静止在亮边（< --idle-after） */
 @keyframes invite{50%{box-shadow:inset 0 0 0 1px var(--c),0 0 12px color-mix(in srgb,var(--c) 35%,transparent)}}
 .tslot.hot{animation:none;transform:scale(1.06);box-shadow:inset 0 0 0 1.5px var(--c),0 0 0 3px color-mix(in srgb,var(--c) 30%,transparent)}
@@ -994,7 +999,7 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
   <div class="content" id="groups"></div>
   <!-- 2.2 UI 刷新 A：选歌面板 = 一个搜索框（DESIGN §1.3）。内容由 picker.js 画；这里只留骨架与旧代码要找的 id（#syncbar / #localfile） -->
   <div class="pick-scrim" id="pick-scrim" aria-hidden="true"></div>
-  <aside class="drawer" id="drawer" role="dialog" aria-modal="false" aria-labelledby="pk-for"><div class="edge"></div>
+  <aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="pk-for"><div class="edge"></div>
     <div class="drawer-in" id="pick">
       <div id="syncbar"><div class="l"><span id="sync-l"></span><span id="sync-n"></span></div><div class="pbar"><i id="sync-p"></i></div></div>
       <input type="file" id="localfile" accept=".mp3,.ogg,.wav,.flac" multiple hidden>
@@ -1062,10 +1067,10 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
   <linearGradient id="tgRib" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#DCE6FF"/><stop offset=".5" stop-color="#FFFFFF"/><stop offset="1" stop-color="#FFC9DD"/></linearGradient>
 </defs></svg>
 <div class="modal" id="tarot" onclick="if(event.target===this&&!tJustDragged)closeTarot()">
-  <div class="box">
-    <div class="hd"><b><svg class="moon" viewBox="0 0 24 24"><path d="M15 3A9 9 0 1 0 21 15A7 7 0 1 1 15 3Z" fill="#E8C77A"/><path d="M3 21L20 4" stroke="#DCE6FF" stroke-width="1.4" stroke-linecap="round"/><circle cx="20.5" cy="3.5" r="1.4" fill="none" stroke="#DCE6FF"/></svg><span data-i18n="tarot_title"></span></b>
+  <div class="box" role="dialog" aria-modal="true" aria-labelledby="tarot-h">
+    <div class="hd"><b><svg class="moon" viewBox="0 0 24 24"><path d="M15 3A9 9 0 1 0 21 15A7 7 0 1 1 15 3Z" fill="#E8C77A"/><path d="M3 21L20 4" stroke="#DCE6FF" stroke-width="1.4" stroke-linecap="round"/><circle cx="20.5" cy="3.5" r="1.4" fill="none" stroke="#DCE6FF"/></svg><span id="tarot-h" data-i18n="tarot_title"></span></b>
       <label class="tbind"><span data-i18n="tarot_bind"></span><select class="field" id="tbind-sel" onchange="tarotBind(this.value)"></select></label>
-      <button class="btn ghost" onclick="closeTarot()">✕</button></div>
+      <button class="btn ghost" type="button" onclick="closeTarot()" data-i18n-aria="close" data-i18n-title="close">✕</button></div>
     <div class="bd" id="tbody"></div>
     <div class="ttray" id="ttray"></div>
   </div>
@@ -1345,6 +1350,7 @@ function cardEl(c, scene) {
   back.append(el('i', 'sheen'));
   tin.append(front, back); e.append(tin);
   e.title = tarotMeaning(c.card) + (c.song ? '\n' + t('tarot_revealed_tip', {x: c.song.name}) : '');
+  if (c.card < 100) { e.tabIndex = 0; e.setAttribute('role', 'button'); e.setAttribute('aria-label', tarotLabel(c.card) + (scene ? ' · ' + sceneName(scene) : '')); }   // 花色封面由外层 .tsuit 负责聚焦
   return e;
 }
 async function loadTarot() {
@@ -1353,12 +1359,76 @@ async function loadTarot() {
   if (b) b.classList.toggle('new', !!(TAROT && TAROT.cards.length && !Object.keys(TAROT.assign).length));
   return TAROT;
 }
+// ---- 遮住内容的层（design-qa B3 / qa-1 #5–#7）：层开着时，它盖住的内容 inert（不能 Tab / 点进去）。
+// 同一个元素可能被几层同时挡住：按"谁挡的"计数，最后一层撤掉才恢复。
+const LAYER = {
+  hide(owner, els) { for (const e of els) if (e) { (e._inertBy || (e._inertBy = new Set())).add(owner); e.inert = true; } },
+  show(owner, els) { for (const e of els) if (e && e._inertBy && e._inertBy.delete(owner) && !e._inertBy.size) e.inert = false; },
+  // 层内循环 Tab（inert 之外的双保险：WebView 里 Tab 出文档末尾会落到地址栏之类的地方）
+  FOCUSABLE: 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])',
+  trap(box, e) {
+    if (e.key !== 'Tab' || e.ctrlKey || e.metaKey || e.altKey) return;
+    const list = [...box.querySelectorAll(LAYER.FOCUSABLE)].filter(x => x.getClientRects().length && !x.closest('[hidden],[inert]'));
+    if (!list.length) { e.preventDefault(); return; }
+    const i = list.indexOf(document.activeElement), last = list.length - 1;
+    if (i < 0 || (e.shiftKey && i === 0) || (!e.shiftKey && i === last)) { e.preventDefault(); (e.shiftKey ? list[last] : list[0]).focus(); }
+  },
+};
+window.LAYER = LAYER;
+const tarotUnder = () => [document.querySelector('header'), $('#upd'), $('#screens'), $('#footer')];
+let tFrom = null;
 async function openTarot() {
-  $('#tarot').classList.add('on');
+  const box = $('#tarot');
+  if (!box.classList.contains('on')) {
+    tFrom = document.activeElement && document.activeElement !== document.body ? document.activeElement : $('#tarot-btn');
+    box.classList.add('on'); LAYER.hide('tarot', tarotUnder());
+    $('#tarot .box .hd .btn').focus({preventScroll: true});      // 先进弹窗（牌还在加载），渲染完再落到第一张牌
+  }
   await Promise.all([loadLib().catch(() => {}), loadTarot()]);
   tSel = null; tOpen = null; renderTarot(true);
+  if (box.classList.contains('on') && (!box.contains(document.activeElement) || document.activeElement.matches('.hd .btn'))) {
+    const f = box.querySelector('#tbody .tcard[tabindex="0"], #tbody button, #tbody [tabindex="0"]'); if (f) f.focus({preventScroll: true});
+  }
 }
-function closeTarot() { $('#tarot').classList.remove('on'); tSel = null; tOpen = null; }
+function closeTarot() {
+  const box = $('#tarot'), was = box.classList.contains('on');
+  box.classList.remove('on'); tSel = null; tOpen = null;
+  if (!was) return;
+  LAYER.show('tarot', tarotUnder());
+  const back = tFrom && tFrom.isConnected ? tFrom : $('#tarot-btn'); tFrom = null;
+  if (back && (box.contains(document.activeElement) || document.activeElement === document.body)) back.focus({preventScroll: true});
+}
+$('#tarot .box').addEventListener('keydown', e => {
+  if (e.key === 'Escape') {                     // 花色展开时的 Esc 由下面的捕获监听先收起花色；这里：先取消选中的牌，再关弹窗
+    e.preventDefault(); e.stopPropagation();
+    if (tSel != null) { const c = tSel; tSel = null; renderTarot(); tFocusCard(c); return; }
+    closeTarot(); return;
+  }
+  LAYER.trap(e.currentTarget, e);
+});
+// 键盘：牌 Enter / Space = 鼠标单击（背面 → 翻开；正面 → 选中并跳到托盘第一个场景）；托盘 ←/→ 在场景间移动，Enter / Space 放下，Delete 拿下
+function tFocusCard(card) { const e = document.querySelector(`#tbody .tcard[data-card="${card}"]`); if (e) e.focus({preventScroll: false}); }
+function tFocusSlot(scene) { const e = scene ? document.querySelector(`#ttray .tslot[data-scene="${scene}"]`) : document.querySelector('#ttray .tslot'); if (e) e.focus({preventScroll: true}); }
+function tCardKey(ev, card, src) {
+  if (ev.key !== 'Enter' && ev.key !== ' ') return;
+  ev.preventDefault();
+  if (src.classList.contains('down')) { flipCard(src); src.setAttribute('aria-label', tarotLabel(card)); return; }
+  tSel = tSel === card ? null : card; renderTarot();
+  if (tSel != null) tFocusSlot(); else tFocusCard(card);
+}
+function tSlotKey(ev, scene, card) {
+  const k = ev.key;
+  if (k === 'ArrowRight' || k === 'ArrowLeft' || k === 'Home' || k === 'End') {
+    const all = [...document.querySelectorAll('#ttray .tslot')], i = all.indexOf(ev.currentTarget);
+    const j = k === 'Home' ? 0 : k === 'End' ? all.length - 1 : Math.max(0, Math.min(all.length - 1, i + (k === 'ArrowRight' ? 1 : -1)));
+    ev.preventDefault(); all[j] && all[j].focus({preventScroll: true}); return;
+  }
+  if ((k === 'Delete' || k === 'Backspace') && card != null) { ev.preventDefault(); tarotAssign(scene, null).then(() => tFocusSlot(scene)); return; }
+  if ((k === 'Enter' || k === ' ') && ev.target === ev.currentTarget) {
+    ev.preventDefault();
+    if (tSel != null) tarotAssign(scene, tSel).then(() => tFocusSlot(scene));
+  }
+}
 // 只显示启用的场景（设置里关掉的场景不出现）
 function enabledScenes() { return GROUPS.map(g => g.items.filter(m => m.enabled).map(m => m.id)); }
 function liveAssign() {
@@ -1398,6 +1468,11 @@ function renderTarot(opening) {
   const hook = (e, c, down) => {
     if (down) e.classList.add('down');
     if (tSel === c.card) { e.classList.add('sel'); orbit(e); }
+    if (c.card < 100) {
+      if (down) e.setAttribute('aria-label', t('tarot_kb_down', {n: (c.card < 22 ? c.card : (c.card - 22) % 14) + 1}));
+      e.setAttribute('aria-pressed', tSel === c.card ? 'true' : 'false');
+      e.addEventListener('keydown', ev => tCardKey(ev, c.card, e));
+    }
     if (tNewScene && byCard[c.card] === tNewScene) e.classList.add('pinned');
     e.addEventListener('pointerdown', ev => tDragStart(ev, c.card, null, e));
     e.addEventListener('pointermove', tilt); e.addEventListener('pointerleave', untilt);
@@ -1417,7 +1492,7 @@ function renderTarot(opening) {
     const sh = el('h4', 'tsuith tminorh'); body.append(sh);
     const row = el('div', 'tsuits'); row._hook = hook; row._byCard = byCard; row._flipped = flipped;
     for (const su of suits) {
-      const w = el('div', 'tsuit'); w.dataset.su = su; w.tabIndex = 0; w.setAttribute('role', 'button');
+      const w = el('div', 'tsuit'); w.dataset.su = su; w.tabIndex = 0; w.setAttribute('role', 'button'); w.setAttribute('aria-expanded', tOpen === su ? 'true' : 'false');
       const deck = {card: 100 + su}, n = T.cards.filter(c => c.card >= 22 + su * 14 && c.card < 36 + su * 14).length;
       const de = hook(cardEl(deck, byCard[deck.card]), deck, false); de.classList.add('suit');
       de.querySelector('.nm').textContent = '×' + n;
@@ -1582,8 +1657,9 @@ function shuffleAndDeal(spread, flipped, covers = []) {
     b.style.setProperty('--i', i); b.style.setProperty('--side', i % 2 ? 1 : -1); deck.append(b);
   }
   spread.append(deck);
-  setTimeout(() => {
-    deck.classList.add('gone'); setTimeout(() => deck.remove(), 300);
+  // qa-1 #10：节拍全部挂共享时钟（MO.wait，__moAdv 可冻结推进），时长 / 曲线用 token
+  MO.wait(MO.D.hold).then(() => {
+    deck.classList.add('gone'); MO.wait(MO.D.slow).then(() => deck.remove());
     cards.forEach((c, i) => {
       const r = c.getBoundingClientRect();
       const dx = cx - (r.left + r.width / 2), dy = cy - (r.top + r.height / 2);
@@ -1591,21 +1667,21 @@ function shuffleAndDeal(spread, flipped, covers = []) {
       c.animate([{transform: `translate(${dx}px,${dy}px) rotate(${(i % 2 ? 1 : -1) * (6 + i % 4 * 3)}deg) scale(.85)`, opacity: 0},
                  {transform: `translate(${dx * .1}px,${dy * .1 - 30}px) rotate(${(i % 2 ? -1 : 1) * 4}deg) scale(1.04)`, opacity: 1, offset: .7},
                  {transform: 'none', opacity: 1}],
-                {duration: 620, delay: i * 55, easing: 'cubic-bezier(.2,.8,.3,1)', fill: 'backwards'});
+                {duration: MO.D.seam, delay: i * MO.D.stagger, easing: MO.EC.out, fill: 'backwards'});
     });
     // 四张花色封面在大阿卡纳之后落位（DESIGN §2.3：--ease-pop --d-pop，间隔 --stagger；opacity 不用过冲缓动）
     covers.forEach((c, i) => {
       c.style.opacity = '';
-      const at = cards.length * 55 + i * MO.D.stagger;
+      const at = (cards.length + i) * MO.D.stagger;
       c.animate([{transform: 'translateY(-8px) scale(.94)'}, {transform: 'none'}], {duration: MO.D.pop, delay: at, easing: MO.EC.pop, fill: 'backwards'});
       c.animate([{opacity: 0}, {opacity: 1}], {duration: MO.D.fast, delay: at, easing: 'linear', fill: 'backwards'});
     });
     // 发完以后，之前翻过 / 已放到场景上的牌自己翻过来
-    setTimeout(() => {
-      cards.forEach((c, i) => { if (flipped.has(+c.dataset.card)) setTimeout(() => flipCard(c, true), i * 40); });
+    MO.wait(cards.length * MO.D.stagger + MO.D.seam).then(() => {
+      cards.forEach((c, i) => { if (flipped.has(+c.dataset.card)) MO.wait(i * MO.D.stagger).then(() => flipCard(c, true)); });
       localStorage.setItem(tKey('dealt'), '1');
-    }, cards.length * 55 + 650);
-  }, 1500);
+    });
+  });
 }
 // ---- 翻牌 ----
 function flipCard(e, quiet) {
@@ -1613,13 +1689,13 @@ function flipCard(e, quiet) {
   e.classList.remove('down');
   if (MO.level() === 'full') {     // WS2：翻面期间才进 3D（CSS .flipping）；转动由 WAAPI 做，结束回到平面
     e.classList.add('flipping');
-    e.querySelector('.tin').animate([{transform: 'rotateY(180deg)'}, {transform: 'rotateY(0deg)'}], {duration: 750, easing: 'cubic-bezier(.3,1.35,.45,1)'});
-    setTimeout(() => e.classList.remove('flipping'), 800);
+    e.querySelector('.tin').animate([{transform: 'rotateY(180deg)'}, {transform: 'rotateY(0deg)'}], {duration: MO.D.edge, easing: MO.EC.pop});
+    MO.wait(MO.D.edge + MO.D.anticip).then(() => e.classList.remove('flipping'));
   }
   const f = tGet('flip'); f.add(+e.dataset.card); tPut('flip', f);
   if (!quiet && !MO.reduced()) {
     const r = e.getBoundingClientRect();
-    setTimeout(() => burst(r.left + r.width / 2, r.top + r.height / 2, 14), 280);
+    MO.wait(MO.D.pop).then(() => burst(r.left + r.width / 2, r.top + r.height / 2, 14));
   }
   if (TAROT && !TAROT.cards.some(c => !f.has(c.card) && !c.song && !Object.values(liveAssign()).includes(c.card))) { const b = document.querySelector('.tflipall'); b && b.remove(); }
   refreshSuitProgress();
@@ -1638,8 +1714,9 @@ function flipAll() {
   const vis = [...document.querySelectorAll('#tbody .tcard.down')];
   vis.forEach(c => f.delete(+c.dataset.card));
   tPut('flip', f);
-  vis.forEach((c, i) => setTimeout(() => flipCard(c, i % 3 !== 0), i * 70));
-  if (!vis.length) { const b = document.querySelector('.tflipall'); b && b.remove(); refreshSuitProgress(); }
+  vis.forEach((c, i) => MO.wait(i * 2 * MO.D.stagger).then(() => flipCard(c, i % 3 !== 0)));
+  refreshSuitProgress();                          // 收起的花色立刻显示 14/14（看得见的牌按共享时钟逐张翻，各自再刷新）
+  if (!vis.length) { const b = document.querySelector('.tflipall'); b && b.remove(); }
 }
 // 歌第一次放出来后：牌转一圈，底下展开歌名
 function revealNew(spread) {
@@ -1650,11 +1727,11 @@ function revealNew(spread) {
     seen.add(card.card);
     if (MO.reduced()) return;
     c.classList.add('revealing');
-    setTimeout(() => {
-      c.querySelector('.tin').animate([{transform: 'rotateY(0)'}, {transform: 'rotateY(360deg)'}], {duration: 1100, easing: 'cubic-bezier(.5,0,.2,1)'});
-      const r = c.getBoundingClientRect(); setTimeout(() => burst(r.left + r.width / 2, r.top + r.height * .8, 18), 700);
-      setTimeout(() => c.classList.remove('revealing'), 2600);
-    }, 400 + i * 30);
+    MO.wait(MO.D.enter + i * MO.D.stagger).then(() => {
+      c.querySelector('.tin').animate([{transform: 'rotateY(0)'}, {transform: 'rotateY(360deg)'}], {duration: MO.D.hero, easing: MO.EC.inOut});
+      const r = c.getBoundingClientRect(); MO.wait(MO.D.edge).then(() => burst(r.left + r.width / 2, r.top + r.height * .8, 18));
+      MO.wait(MO.D.hero + MO.D.fold).then(() => c.classList.remove('revealing'));
+    });
   });
   tPut('seen', seen);
 }
@@ -1667,7 +1744,7 @@ function burst(x, y, n) {
     p.style.left = x + 'px'; p.style.top = y + 'px';
     p.style.setProperty('--dx', Math.cos(a) * d + 'px'); p.style.setProperty('--dy', Math.sin(a) * d - 20 + 'px');
     p.style.animationDelay = (Math.random() * .12) + 's';
-    document.body.append(p); setTimeout(() => p.remove(), 1100);
+    document.body.append(p); MO.wait(MO.D.hero + MO.D.cut).then(() => p.remove());   // .tsp 动画 1s + 最多 .12s 延迟
   }
 }
 // 选中的牌：一根针沿牌边缝一圈（SKILL §4 #3），缝完针淡出、缝线留下静止（U8：原 SMIL 无限循环删除，走共享时钟，__moAdv 可逐帧推进）
@@ -1699,15 +1776,19 @@ function untilt(ev) { const e = ev.currentTarget; e.style.removeProperty('--rx')
 
 function slotEl(scene, card) {
   const s = el('div', 'tslot'); s.dataset.scene = scene; s.style.setProperty('--c', COLOR[scene] || '#9DB8FF');
+  s.tabIndex = 0; s.setAttribute('role', 'button');
+  s.setAttribute('aria-label', sceneName(scene) + ' · ' + (card != null ? tarotLabel(card) : t('tarot_drop')) + (tSel != null ? ' · ' + t('tarot_kb_place', {x: tarotName(tSel)}) : ''));
+  s.addEventListener('keydown', ev => tSlotKey(ev, scene, card));
   const mini = el('div', 'mini');
   if (card != null) { s.classList.add('has'); const im = el('img'); im.src = tarotImg(card); im.draggable = false; mini.append(im); }
   s.append(mini, el('i', 'dm'), el('span', 'sn', sceneName(scene)));      // UI 刷新 2.2：一行 34px 布标（迷你牌位 + 场景色菱形 + 名字）
   s.title = sceneName(scene) + ' · ' + (card != null ? tarotLabel(card) : t('tarot_drop'));
   if (card != null) {
     if (scene === tNewScene) s.classList.add('landed');
-    const x = el('span', 'x', '✕'); x.title = t('tarot_remove');
+    const x = el('button', 'x', '✕'); x.type = 'button'; x.title = t('tarot_remove'); x.setAttribute('aria-label', t('tarot_remove') + ' · ' + sceneName(scene));
     x.addEventListener('pointerdown', ev => ev.stopPropagation());
-    x.onclick = ev => { ev.stopPropagation(); snipAt(ev, COLOR[scene]); tarotAssign(scene, null); };
+    x.onclick = ev => { ev.stopPropagation(); snipAt(ev, COLOR[scene]); const kb = ev.detail === 0; tarotAssign(scene, null).then(() => { if (kb) tFocusSlot(scene); }); };
+    x.addEventListener('keydown', ev => ev.stopPropagation());     // Enter / Space 给按钮自己，不当成"放牌"
     s.append(x);
     s.addEventListener('pointerdown', ev => tDragStart(ev, card, scene, s));
   }
@@ -1768,7 +1849,7 @@ function tDragStart(ev, card, fromScene, src) {
     }
     gx = e.clientX; gy = e.clientY;
     const tl = Math.max(-16, Math.min(16, (e.clientX - lastX) * 1.6)); lastX = e.clientX;
-    ghost.style.left = (gx - 48) + 'px'; ghost.style.top = (gy - 80) + 'px';
+    ghost.style.translate = `${gx - 48}px ${gy - 80}px`;          // qa-1 #15：跟手用 translate，不写 left/top
     ghost.style.transform = `rotate(${tl}deg) scale(${hot ? .9 : 1.06})`;
     if (line) { const d = threadPath(ox, oy, gx, gy - 70); line.querySelector('.a').setAttribute('d', d); line.querySelector('.b').setAttribute('d', d);
                 line._run = (line._run || 0) + Math.hypot(e.movementX || 0, e.movementY || 0);           // 走针 = 手走的路（U8：不再是固定时钟的循环）
@@ -1799,7 +1880,7 @@ function tDragStart(ev, card, fromScene, src) {
       a.onfinish = () => { done(); tarotAssign(scene, card); };
     } else if (!hot && fromScene) {                 // 从场景上拖出来扔掉：剪断
       snip(gx, gy - 70, COLOR[fromScene]);
-      ghost.animate([{transform: ghost.style.transform, opacity: 1}, {transform: 'translateY(60px) rotate(25deg) scale(.7)', opacity: 0}], {duration: 450, easing: 'ease-in', fill: 'forwards'}).onfinish = done;
+      ghost.animate([{transform: ghost.style.transform, opacity: 1}, {transform: 'translateY(60px) rotate(25deg) scale(.7)', opacity: 0}], {duration: MO.reduced() ? 0 : MO.D.base, easing: MO.EC.exit, fill: 'forwards'}).onfinish = done;
       line && line.remove();
       tarotAssign(fromScene, null);
     } else {                                        // 没放到场景上：线剪断，牌飞回原位
@@ -1837,7 +1918,9 @@ function card(m) {
   if (!m.enabled) c.classList.add('off');
   c.append(el('div', 'glow'), el('div', 'lace'), el('div', 'seam'), el('i', 'xst a'), el('i', 'xst b'));
   const top = el('div', 'top');
-  const nm = el('div', 'name'); nm.append(el('i'), document.createTextNode(sceneName(m.id))); top.append(nm);
+  // qa-1 #2：场景名是真按钮（Tab 到它，Enter / Space 打开选歌面板；ContextMenu 键 / Shift+F10 = 右键进管理模式）
+  const nm = el('button', 'name'); nm.type = 'button'; nm.setAttribute('aria-label', t('pick_for_scene', {s: sceneName(m.id)}));
+  nm.append(el('i'), document.createTextNode(sceneName(m.id))); top.append(nm);
   const r = el('div');
   const live = el('span', 'tag live'); const mini = el('span', 'mini'); mini.append(el('b'), el('b'), el('b')); live.append(mini, document.createTextNode(t('playing')));
   r.append(live, el('span', 'tag wait', t('waiting_cut')));

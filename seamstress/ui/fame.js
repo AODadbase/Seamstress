@@ -1050,7 +1050,7 @@ css.textContent = `
 @media (hover:hover) and (pointer:fine){.fm-sw.pv:hover{box-shadow:inset 0 0 0 1px var(--line-strong)}}
 /* 来源行：一行，放不下截断（title 有全文）；能跳成就的是按钮 */
 .fm-src{margin:0;min-width:0;display:flex}
-.fm-srcb{display:flex;align-items:center;min-width:0;max-width:100%;padding:2px 4px;margin:0 -2px;border-radius:var(--r-sm);font-size:12px;line-height:1.4;color:var(--text-2);text-align:left}
+.fm-srcb{display:flex;align-items:center;min-width:0;max-width:100%;min-height:24px;padding:2px 4px;margin:0 -2px;border-radius:var(--r-sm);font-size:12px;line-height:1.4;color:var(--text-2);text-align:left}
 .fm-srcb .tx{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .fm-card.s-buy .fm-srcb{color:var(--muted)}
 button.fm-srcb{cursor:pointer}

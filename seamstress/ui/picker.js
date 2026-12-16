@@ -110,13 +110,16 @@ function mountPLB() {
 const inField = el => !!(el && el.closest && el.closest('input, textarea, select'));
 
 // ---------- 打开 / 关闭 ----------
+const cardBtn = id => { const c = document.getElementById('card-' + id); return c ? (c.querySelector('button.name') || c) : null; };
+const under = () => [$('#groups')];
 function open(id) {
   build(); if (!E) return;
-  P.open = true; P.from = document.getElementById('card-' + id) || document.activeElement;
+  P.open = true; P.from = cardBtn(id) || document.activeElement;
   P.view = 'main'; P.q = ''; E.q.value = ''; P.rows = []; P.pv = ''; P.ne = {q: '', songs: null, pls: null, err: '', loading: false, shown: false};
   showView('main', true);
   E.dr.style.setProperty('--dc', (typeof COLOR !== 'undefined' && COLOR[id]) || '#E8C77A');
   E.dr.classList.add('open'); $('#pick-scrim').classList.add('on');
+  if (W.LAYER) LAYER.hide('picker', under());          // qa-1 #7：遮罩挡住了后面的点击，Tab 也不能走到后面去
   applyPlayer(); mountPLB();
   render();
   E.q.focus({preventScroll: true});
@@ -126,8 +129,11 @@ function close(was) {
   closeMenu();
   P.open = false; P.edit = null; P.imported = [];
   E.dr.classList.remove('open'); $('#pick-scrim').classList.remove('on');
-  const back = (was && document.getElementById('card-' + was)) || P.from;
-  if (back && back.isConnected && E.dr.contains(document.activeElement)) { if (!back.hasAttribute('tabindex')) back.tabIndex = -1; back.focus({preventScroll: true}); }
+  if (W.LAYER) LAYER.show('picker', under());
+  const back = (was && cardBtn(was)) || P.from;
+  // qa-1 #1：焦点在面板里，或者已经丢到 body（点遮罩关闭、面板里的元素被重画）时，都还给打开它的场景卡
+  const lost = !document.activeElement || document.activeElement === document.body || E.dr.contains(document.activeElement);
+  if (back && back.isConnected && lost && !back.closest('[inert]')) { if (!back.matches('button, input, [tabindex]')) back.tabIndex = -1; back.focus({preventScroll: true}); }
 }
 function esc() {
   if (P.menu) return closeMenu();
@@ -631,9 +637,10 @@ css.textContent = `
 .pk-sec{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted);margin:12px 2px 4px}
 :lang(zh) .pk-sec{letter-spacing:.08em}
 .pk-sec .btn{padding:3px 8px;font-size:12px}
-.pk-ne-k{font-size:11px;color:var(--faint)}
+.pk-ne-k{font-size:11px;color:var(--muted)}   /* qa-1 #9 */
 .pk-list{display:flex;flex-direction:column}
 .pk-row{animation:none;gap:10px;padding:7px 8px;position:relative;outline:none}
+.pk-new{min-height:24px}   /* qa-1 #14：英文下 23px */
 .pk-row:focus-visible,.pk-row.hl{background:color-mix(in srgb,var(--dc,var(--gold)) 12%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--gwen-hi) 45%,transparent)}
 .pk-row.inuse{outline:1.5px dashed var(--gwen);outline-offset:-3px}
 .pk-ic{flex:none;width:34px;height:34px;padding:9px;border-radius:var(--r-sm);background:var(--surface-2);color:var(--text-2)}
@@ -651,7 +658,7 @@ css.textContent = `
 .pk-row.pv .pk-pvi{display:inline}
 .pk-row.pv .pk-ic{color:var(--gwen-hi);box-shadow:inset 0 0 0 1px var(--gwen)}
 .pk-all .info .n{color:var(--text-2)}.pk-chev{color:var(--muted);font-size:16px}
-.pk-no{flex:none;width:20px;text-align:right;font:12px var(--mono);color:var(--faint)}
+.pk-no{flex:none;width:20px;text-align:right;font:12px var(--mono);color:var(--muted)}
 .pk-kind{display:flex;border:1px solid var(--line-strong);border-radius:var(--r-sm);overflow:hidden}
 .pk-kind button{padding:3px 8px;font-size:11.5px;color:var(--muted)}
 .pk-kind button.on{background:var(--surface-2);color:var(--text);box-shadow:inset 0 -2px 0 var(--gwen-hi)}

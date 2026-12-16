@@ -4367,3 +4367,12 @@ const I18N_UIR_A = {
        pk_up: '위로', pk_down: '아래로', pk_removed: '「{x}」 제거됨', as_bgm: 'BGM', as_sfx: '효과음', game_vol: '게임 소리'},
 };
 for (const k in I18N_UIR_A) Object.assign(I18N[k], I18N_UIR_A[k]);
+// qa-1（2026-12-16）：键盘与读屏用的名字（场景卡、塔罗牌 / 托盘）
+const I18N_QA1 = {
+  zh: {pick_for_scene: '为「{s}」选歌', tarot_kb_down: '背面朝上的第 {n} 张牌，按 Enter 翻开', tarot_kb_place: '按 Enter 放下「{x}」'},
+  en: {pick_for_scene: 'Pick music for {s}', tarot_kb_down: 'Face-down card {n}. Press Enter to turn it over', tarot_kb_place: 'Press Enter to place {x}'},
+  es: {pick_for_scene: 'Elegir música para {s}', tarot_kb_down: 'Carta {n} boca abajo. Pulsa Enter para darle la vuelta', tarot_kb_place: 'Pulsa Enter para poner {x}'},
+  ja: {pick_for_scene: '「{s}」の曲を選ぶ', tarot_kb_down: '裏向きのカード {n}。Enter でめくる', tarot_kb_place: 'Enter で「{x}」を置く'},
+  ko: {pick_for_scene: '「{s}」 음악 고르기', tarot_kb_down: '뒤집힌 카드 {n}. Enter로 뒤집기', tarot_kb_place: 'Enter로 「{x}」 놓기'},
+};
+for (const k in I18N_QA1) Object.assign(I18N[k], I18N_QA1[k]);
