@@ -573,5 +573,34 @@ await t("r210_final_inflate_is_capped", async () => {
   ok(err.startsWith("bad_layer"), "a layer declared larger than the image is refused: " + err);
 });
 
+await t("r212_voice_one_speaker_per_channel_and_match", async () => {
+  const env = {DISCORD: makeNs()};
+  const VC = "456789012345678901";
+  const claim = (body, auth = TOKEN) => worker.fetch(req("/discord/voice", {method: "POST", body: JSON.stringify(body),
+    headers: auth ? {Authorization: auth, "content-type": "application/json"} : {}}), env);
+  const ping = await (await worker.fetch(req("/ping"), env)).json();
+  ok(ping.discord_voice === 1, "ping advertises the voice claim");
+  let j = await (await claim({channel_id: VC, match_id: "9001"})).json();
+  ok(j.ok && j.speak === true, "first client speaks");
+  j = await (await claim({channel_id: VC, match_id: "9001"}, "Bot " + "o".repeat(30) + ".other")).json();
+  ok(j.ok && j.speak === false, "a friend's bot, same voice channel + match: stays silent");
+  j = await (await claim({channel_id: "556789012345678901", match_id: "9001"})).json();
+  ok(j.speak === true, "another voice channel speaks");
+  j = await (await claim({channel_id: VC, match_id: "9002"})).json();
+  ok(j.speak === true, "another match speaks");
+  ok((await claim({channel_id: VC, match_id: "9003"}, "")).status === 401, "no token");
+  ok((await claim({channel_id: "x", match_id: "9003"})).status === 400, "bad channel");
+  ok((await claim({channel_id: VC, match_id: "bad id!"})).status === 400, "bad match id");
+  api.me = {status: 401, body: {}};
+  ok((await claim({channel_id: VC, match_id: "9004"})).status === 401, "token checked with Discord");
+  api.me = {status: 200, body: {id: APP_ID, verify_key: PUB}};
+  ok((await (await claim({channel_id: VC, match_id: "9004"})).json()).speak === true, "a rejected token did not take the claim");
+  now += 25 * 3600000;
+  await env.DISCORD.objs.get(`vc:${VC}:9001`).obj.alarm();
+  ok((await (await claim({channel_id: VC, match_id: "9001"})).json()).speak === true, "claim expires after a day");
+  const off = await worker.fetch(req("/ping"), {});
+  ok((await off.json()).discord_voice === 0, "no Discord binding → no voice claim");
+});
+
 process.stdout.write(JSON.stringify({pass, fail}));
 process.exit(fail.length ? 1 : 0);

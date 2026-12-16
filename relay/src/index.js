@@ -12,7 +12,8 @@ export default {
     const url = new URL(req.url);
     if (url.pathname === "/" || url.pathname === "/ping") {
       return new Response(JSON.stringify({app: "seamstress-relay", ok: true, proto: PROTO, discord: !!env.DISCORD,
-                                       discord_v: env.DISCORD ? DISCORD_V : 0, discord_late: env.DISCORD ? 1 : 0}),
+                                       discord_v: env.DISCORD ? DISCORD_V : 0, discord_late: env.DISCORD ? 1 : 0,
+                                       discord_voice: env.DISCORD ? 1 : 0}),
         {headers: {"content-type": "application/json"}});
     }
     if (url.pathname.startsWith("/discord/")) return discordRoute(req, env, url);
@@ -323,6 +324,9 @@ export class Room {
 //   没有 reply 的包（旧软件）→ 仍是"雷达卡 + 逐维文字 + 展开小维度"。按钮 `v` = 每人走势（整局图 trends）。
 //   **/discord/edit 先核对调用者**：首发时记下应用 id；编辑请求的 token 必须属于同一个应用（向 Discord 查），
 //   不一致 / 没记下 → 403，存的数据一个字节都不动。
+// - R212 fix（/ping 的 discord_voice = 1）：POST /discord/voice = 赛后语音播报的"谁来说"。同一局（match_id）在同一个语音频道
+//   只播一次：第一个认领的客户端得到 {ok, speak: true}，之后的都是 {ok, speak: false}（各自跳过，不出声）。认领用和战报去重
+//   同一种 Durable Object（vc:语音频道:对局），1 天后清空。调用者要带有效的机器人 token（向 Discord 核对一次，不保存）。
 // 存的只有：显示名、英雄名、本局数字和图片；没有 puuid、token、Webhook。
 // =====================================================================================================
 const DISCORD_API = "https://discord.com/api/v10";
@@ -391,6 +395,7 @@ async function discordRoute(req, env, url) {
   if (p === "/discord/post" && req.method === "POST") return postReport(req, env, url);
   if (p === "/discord/edit" && req.method === "POST") return editReport(req, env, url);
   if (p === "/discord/players" && req.method === "POST") return latePlayers(req, env, url);
+  if (p === "/discord/voice" && req.method === "POST") return voiceClaim(req, env);
   const m = p.match(new RegExp("^/discord/img/([0-9a-f]{24})/" + IMG_SLOT + "\\.png$"));
   if (m && req.method === "GET") {
     // 走势重画图（t + 3 个字母 = 所选线的位图）是现算的：同一组选择 10 分钟内直接用边缘缓存
@@ -480,6 +485,27 @@ async function postReport(req, env, url) {
   const msg = await r.json().catch(() => ({}));
   if (SNOWFLAKE_RE.test(String(msg.id || ""))) await storeCall(env, "g:" + key, "/msg", {channel, id: String(msg.id)});
   return jres({ok: true, key, message_id: String(msg.id || ""), app_id: appId, edit: true});
+}
+
+// POST /discord/voice（R212 fix）：{channel_id: 语音频道, match_id} → 第一个来的 {ok, speak: true}，之后 {ok, speak: false}。
+async function voiceClaim(req, env) {
+  const auth = req.headers.get("Authorization") || "";
+  if (!/^Bot [\w.-]{20,200}$/.test(auth)) return jres({error: "bad_token"}, 401);
+  const raw = await req.text();
+  if (raw.length > 4096) return jres({error: "too_large"}, 413);
+  let d;
+  try { d = JSON.parse(raw); } catch (e) { return jres({error: "bad_json"}, 400); }
+  const channel = String((d || {}).channel_id || ""), matchId = String((d || {}).match_id || "");
+  if (!SNOWFLAKE_RE.test(channel) || !MATCH_ID_RE.test(matchId)) return jres({error: "bad_payload"}, 400);
+  try {
+    const r = await fetch(DISCORD_API + "/applications/@me", {headers: {Authorization: auth}});
+    if (r.status === 401 || r.status === 403) return jres({error: "bad_token"}, 401);
+    if (!r.ok) return jres({error: "discord", status: r.status}, 502);
+  } catch (e) { return jres({error: "discord_unreachable"}, 502); }
+  const c = await storeCall(env, `vc:${channel}:${matchId}`, "/claim", {hours: DEDUP_HOURS});
+  if (c.status === 409) return jres({ok: true, speak: false});
+  if (!c.ok) return jres({error: "store_failed"}, 500);
+  return jres({ok: true, speak: true});
 }
 
 // POST /discord/edit（ui-spec v6 §2.6）：每人短评在首发之后才到 → 软件重新画整卡，把原消息里的图换掉，只做一次。
