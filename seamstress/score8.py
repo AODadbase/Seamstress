@@ -1329,30 +1329,31 @@ RETIRED = {"tank_gold": ("经济承伤转化比", "Damage absorbed per gold", "x
 
 
 # 小维度的显示名（ui-spec v6.2 §3.3.5：中文全称 ≤ 10 字、英文全称；不写权重 / 基线 / 区间）。Metric 里的 zh / en 是内部说明用的旧名。
+# 英文名按维度明细图的栏宽写短（名字放不下要在这张表里改短，图里不截断；规格 §3.3.5）
 SUB_NAMES = {
     "kills": ("每 10 分钟击杀", "Kills per 10 min"), "deaths": ("每 10 分钟死亡", "Deaths per 10 min"),
-    "assists": ("每 10 分钟助攻", "Assists per 10 min"), "kda_ratio": ("(击杀 + 助攻) ÷ 死亡", "(Kills + assists) ÷ deaths"),
-    "dmg_pm": ("每分钟伤害", "Damage per min"), "dmg_share": ("伤害占比", "Damage share"),
-    "dmg_duo": ("小队伤害占比", "Share of team damage"), "dmg_late": ("对线期后每分钟伤害", "Damage per min after laning"),
-    "dmg_gold": ("每千金币伤害", "Damage per 1,000 gold"), "dmg_tf": ("团战伤害占比", "Teamfight damage share"),
+    "assists": ("每 10 分钟助攻", "Assists per 10 min"), "kda_ratio": ("(击杀 + 助攻) ÷ 死亡", "(K + A) ÷ D"),
+    "dmg_pm": ("每分钟伤害", "Damage/min"), "dmg_share": ("伤害占比", "Damage share"),
+    "dmg_duo": ("小队伤害占比", "Team damage share"), "dmg_late": ("对线期后每分钟伤害", "Late damage/min"),
+    "dmg_gold": ("每千金币伤害", "Damage per 1k gold"), "dmg_tf": ("团战伤害占比", "Fight damage share"),
     "dmg_death": ("平均每次死亡前伤害", "Damage per death"),
-    "tank_pm": ("每分钟承伤（含减免）", "Damage taken + mitigated per min"), "taken_pm": ("每分钟实际承受伤害", "Damage taken per min"),
-    "tank_death": ("平均每次死亡前承伤", "Damage taken per death"), "tank_late": ("对线期后每分钟承伤", "Damage taken per min after laning"),
-    "tank_tf": ("团战承伤占比", "Teamfight damage taken share"),
-    "cs_pm": ("每分钟补刀", "CS per min"), "gold_pm": ("每分钟金币", "Gold per min"), "lane_cs": ("对线期补刀差", "CS lead in laning"),
-    "cs_team": ("补刀对比同分路", "CS vs. role average"), "turret_pm": ("每分钟推塔伤害", "Tower damage per min"),
-    "neutral_pm": ("每分钟野怪与史诗伤害", "Monster damage per min"), "lane_adv": ("对线期经济与经验差", "Gold & XP lead in laning"),
-    "roam_death": ("支援途中阵亡", "Deaths while roaming"),
-    "heal_shield": ("每分钟有效治疗与护盾", "Healing & shielding per min"), "kp": ("参团率", "Kill participation"),
-    "gank": ("每 10 分钟支援", "Ganks & assists per 10 min"), "gank_pay": ("被支援队友的表现", "Helped teammates' rating"),
-    "tf_part": ("团战参与率", "Teamfight participation"), "save_ally": ("救下队友", "Allies saved"),
-    "cc_pm": ("每分钟控制得分", "CC score per min"), "cc_eff": ("每 10 分钟控制后击杀", "Kills after CC per 10 min"),
-    "cc_all": ("每分钟控制与减速时长", "CC & slow time per min"), "cc_tf": ("团战控制占比", "Teamfight CC share"),
-    "vis_pm": ("每分钟视野得分", "Vision score per min"), "wards_pm": ("每分钟插眼", "Wards placed per min"),
-    "pinks_pm": ("每分钟真眼", "Control wards per min"), "wkill_pm": ("每分钟排眼", "Wards cleared per min"),
-    "roam": ("每 10 分钟游走", "Roams per 10 min"), "vis_adv": ("视野对位差", "Vision lead vs. opponent"),
-    "obj_part": ("史诗野怪参与率", "Objective participation"),
-    "alive": ("存活时间占比", "Time alive"), "life_avg": ("平均每条命", "Average life"), "contrib": ("存活贡献", "Contribution while alive"),
+    "tank_pm": ("每分钟承伤（含减免）", "Taken + blocked/min"), "taken_pm": ("每分钟实际承受伤害", "Damage taken/min"),
+    "tank_death": ("平均每次死亡前承伤", "Taken per death"), "tank_late": ("对线期后每分钟承伤", "Late taken/min"),
+    "tank_tf": ("团战承伤占比", "Fight taken share"),
+    "cs_pm": ("每分钟补刀", "CS/min"), "gold_pm": ("每分钟金币", "Gold/min"), "lane_cs": ("对线期补刀差", "Lane CS lead"),
+    "cs_team": ("补刀对比同分路", "CS vs. role average"), "turret_pm": ("每分钟推塔伤害", "Tower damage/min"),
+    "neutral_pm": ("每分钟野怪与史诗伤害", "Monster damage/min"), "lane_adv": ("对线期经济与经验差", "Lane gold & XP lead"),
+    "roam_death": ("支援途中阵亡", "Deaths on roams"),
+    "heal_shield": ("每分钟有效治疗与护盾", "Heal & shield/min"), "kp": ("参团率", "Kill participation"),
+    "gank": ("每 10 分钟支援", "Ganks per 10 min"), "gank_pay": ("被支援队友的表现", "Helped allies' rating"),
+    "tf_part": ("团战参与率", "Fight participation"), "save_ally": ("救下队友", "Allies saved"),
+    "cc_pm": ("每分钟控制得分", "CC score/min"), "cc_eff": ("每 10 分钟控制后击杀", "CC kills per 10 min"),
+    "cc_all": ("每分钟控制与减速时长", "CC & slow time/min"), "cc_tf": ("团战控制占比", "Fight CC share"),
+    "vis_pm": ("每分钟视野得分", "Vision score/min"), "wards_pm": ("每分钟插眼", "Wards placed/min"),
+    "pinks_pm": ("每分钟真眼", "Control wards/min"), "wkill_pm": ("每分钟排眼", "Wards cleared/min"),
+    "roam": ("每 10 分钟游走", "Roams per 10 min"), "vis_adv": ("视野对位差", "Vision vs. opponent"),
+    "obj_part": ("史诗野怪参与率", "Objective presence"),
+    "alive": ("存活时间占比", "Time alive"), "life_avg": ("平均每条命", "Average life"), "contrib": ("存活贡献", "Impact while alive"),
     "stay": ("在场时长", "Time in game"),
 }
 COUNT_SUBS = frozenset({"roam_death", "save_ally"})          # 原始值是次数：`2 次` / `2×`
@@ -1414,10 +1415,11 @@ def applicable_subs(all_subs: list) -> dict:
     return {d: sorted(ids, key=lambda x: order.index(x) if x in order else 99) for d, ids in have.items()}
 
 
-def dims_detail(subs: dict, six: dict, axes: list, na, lang: str = "zh", applicable: dict | None = None, scored: bool = True) -> list:
+def dims_detail(subs: dict, six: dict, axes: list, na, lang: str = "zh", applicable: dict | None = None, scored: bool = True,
+                unit: float = 1.0) -> list:
     """规格的 `players[].dims`（v6.2）：按轴顺序 [{"axis", "label", "score_display", "subs": [{"key", "name", "score_display",
     "raw_text"}]}]。subs 只含本模式适用的小项；这个人没有数据的小项照排，值写 `–`（score_display = None）——每个人的行数相同。
-    分数都是显示量纲（3.0–16.0 一位小数）。不带权重、基线。subs 里每行 (id, 原值, 0–1 或 0–100 的分)。"""
+    分数都是显示量纲（3.0–16.0 一位小数）。不带权重、基线。subs 里每行 (id, 原值, 分)；unit = 分的满分（PlayerLine.subs 是 0–1 → 1；存档的 compact 形式是 0–100 → 100）。"""
     lang = "zh" if lang == "zh" else "en"
     na = set(na or ())
     out = []
@@ -1433,7 +1435,7 @@ def dims_detail(subs: dict, six: dict, axes: list, na, lang: str = "zh", applica
                 rows.append({"key": mid, "name": label(mid, lang), "score_display": None, "raw_text": "–"})
                 continue
             sc = float(r[2])
-            rows.append({"key": mid, "name": label(mid, lang), "score_display": disp(sc * 100 if sc <= 1.0 and not isinstance(r[2], int) else sc),
+            rows.append({"key": mid, "name": label(mid, lang), "score_display": disp(sc * 100 / unit),
                          "raw_text": fmt(mid, r[1], lang)})
         out.append({"axis": k, "label": dim_name(k, lang), "score_display": disp((six or {}).get(k, 0)) if scored else None, "subs": rows})
     return out
@@ -1448,5 +1450,5 @@ def zone_name(z: str, lang: str) -> str:
 
 
 def compact(subs: dict) -> dict:
-    """存进 debriefs.json 的紧凑形式：{维: [[id, 原值, 0–100 分], …]}。"""
-    return {k: [[mid, v, int(round(n * 100))] for mid, v, n in rows] for k, rows in (subs or {}).items()}
+    """存进 debriefs.json 的紧凑形式：{维: [[id, 原值, 0–100 分（一位小数；round 3 以前的记录是整数）], …]}。"""
+    return {k: [[mid, v, round(n * 100, 1)] for mid, v, n in rows] for k, rows in (subs or {}).items()}

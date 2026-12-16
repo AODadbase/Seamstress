@@ -681,7 +681,8 @@ def _rows_rift(cv: _Cv, rows: list, y0: float, g: dict, lang: str, n_all: int = 
             _me_tag(cv, nx + w + 6, y + q["y1"], tx["me"], xs, g["tag_h"], face)
         role = tx["bot"] if r.get("bot") else ROLE_SHORT[lang].get(r["role"], "")
         tail = "".join(" · " + x for x in (role, tx["them"] if foe else "") if x)
-        champ = ty.fit(r["champion"] or "", xs, nr - nx - ty.width(tail, xs), keep=2)
+        # 英雄 · 分路：分路写全称后（Support / Jungle）常比名字栏宽一点 → 可以用到称号栏前 4u（两栏之间本来留 14u）
+        champ = ty.fit(r["champion"] or "", xs, max(nr, min(g.get("title_x", nr) - 4, title_r)) - nx - ty.width(tail, xs), keep=2)
         cv.text(nx, y + q["y2"], champ + tail if champ else tail.lstrip(" ·"), xs, muted)
         title = r["title"] if r["scored"] else tx["unscored"]
         if title:
@@ -1427,7 +1428,7 @@ def render_radar_card(row: dict, team: list, axes: list, lang: str = "zh") -> by
         if v is not None and ax in tops and v >= tops[ax] - 1e-9:
             cv.line(x0 + wl, ly + 11, x0 + wl + wv, ly + 11, cv.c("silver"), 2)
     cv.text(388, 284, tx["underline"], xs, muted, anchor="r")
-    return cv.png()
+    return cv.png(colors=128)                                # 调色板 PNG（约 1/3 大小，看不出差别）：斗魂 18 张也不撑爆整包
 
 
 def render_matrix(rows: list, axes: list, lang: str = "zh", head: dict | None = None, other: list | None = None) -> bytes | None:

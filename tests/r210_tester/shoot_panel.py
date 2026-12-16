@@ -36,6 +36,8 @@ def chart_stub(fix):
             head = charts.head_from_game(game, lang)
             if kind == "curve":
                 png = charts.render_curve(game.get("curve"), lang, (game.get("s8") or {}).get("lane_end"))
+            elif kind == "trends":
+                png = charts.render_trends(charts.rank_rows_from_game(game, "mine", slots, lang), game.get("curve"), lang)
             elif kind == "matrix":
                 png = charts.render_matrix(charts.rank_rows_from_game(game, "mine", slots, lang), head["axes"], lang)
             else:

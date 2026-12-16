@@ -442,12 +442,14 @@ def test_e2e_report_images_and_order(fx):
     # ---- V2
     v2, files = P.webhook_v2(rep, "zh", {})
     assert v2["flags"] == P.F_V2 and v2["allowed_mentions"] == {"parse": []}
-    assert [n for n, _b in files] == [f"card-{rep.game_id}.png", "matrix.png"] and all(b[:8] == PNG and len(b) < 1024 * 1024 for _n, b in files)
+    tr = f"trends-{rep.game_id}.png"                                        # round 3：每人走势 = 第二张图
+    assert [n for n, _b in files] == [f"card-{rep.game_id}.png", tr, "matrix.png"] and all(b[:8] == PNG and len(b) < 1024 * 1024 for _n, b in files)
     card = f"card-{rep.game_id}.png"
-    assert [(x["id"], x["filename"]) for x in v2["attachments"]] == [(0, card), (1, "matrix.png")]
+    assert [(x["id"], x["filename"]) for x in v2["attachments"]] == [(0, card), (1, tr), (2, "matrix.png")]
     a, b, c = v2["components"]
     assert a["accent_color"] == P.accent(rep) and "spoiler" not in a and b["spoiler"] is True and c["spoiler"] is True
-    assert [x["type"] for x in a["components"]] == [12] and a["components"][0]["items"][0]["media"]["url"] == "attachment://" + card
+    assert [x["type"] for x in a["components"]] == [12, 12] and a["components"][0]["items"][0]["media"]["url"] == "attachment://" + card
+    assert a["components"][1]["items"][0]["media"]["url"] == "attachment://" + tr
     alt = a["components"][0]["items"][0]["description"]
     assert all(f"「{c}」" in alt for c in cms) and len(alt) <= 1000 and all(S.disp_text(p.total) in alt for p in squad)
     assert v2["attachments"][0]["description"] == alt and "AI" not in json.dumps(v2, ensure_ascii=False)
@@ -521,14 +523,15 @@ def test_e2e_bot_message_buttons_gallery_and_old_relay(fx):
     rep = rated(fx)
     rep.mine[0].unlocked = ["games_100"]
     b = D.bundle(rep, {"bot_token": "t", "channel_id": "1", "app_id": "2", "public_key": "a" * 64, "language": "zh"})
-    assert b["v"] == 3 and set(b["images"]) == {"card", "matrix"} and b["has_ach"] is True
+    assert b["v"] == 4 and set(b["images"]) == {"card", "trends", "matrix"} and b["has_ach"] is True
     assert all(base64.b64decode(x)[:8] == PNG for x in b["images"].values())
     assert b["board"].startswith("`#1 ") and b["ach"].startswith("**本局成就 · ") and "games_100" not in b["ach"]
     assert "###" not in b["board"] + b["ach"] + b["mtext"]
     msg = b["message"]
     comps = msg["components"][0]["components"]
-    # 主消息只有：整卡一张图 → 下拉框 → 按钮（没有文字、没有第二张图、没有页脚）
-    assert [c["type"] for c in comps] == [12, 1, 1] and D.text_total(msg) == 0
+    # 主消息只有：整卡 → 每人走势（round 3）→ 下拉框 → 按钮（没有文字、没有页脚）
+    assert [c["type"] for c in comps] == [12, 12, 1, 1] and D.text_total(msg) == 0
+    assert comps.pop(1)["items"][0]["media"]["url"] == "{IMG}/trends.png"
     assert comps[0]["items"][0]["media"]["url"] == "{IMG}/card.png" and len(comps[0]["items"]) == 1
     squad = P.squad(rep)
     assert all(str(p.name).split("#")[0] in comps[0]["items"][0]["description"] for p in squad)
@@ -563,8 +566,10 @@ def test_e2e_bot_message_buttons_gallery_and_old_relay(fx):
             return SimpleNamespace(json=lambda: self.j)
     assert D._for_relay("https://r", b, Sess({"ok": True, "discord": True})) == old          # 2.0.3 的中转（没有 discord_v）
     assert D._for_relay("https://r", b, Sess({"ok": True, "discord": True, "discord_v": 2})) == v2
-    new = D._for_relay("https://r", b, Sess({"ok": True, "discord": True, "discord_v": 3}))
-    assert new["message"] == b["message"] and "alt" not in new and new["v"] == 3
+    new = D._for_relay("https://r", b, Sess({"ok": True, "discord": True, "discord_v": 4}))
+    assert new["message"] == b["message"] and "alt" not in new and new["v"] == 4
+    v3 = D._for_relay("https://r", b, Sess({"ok": True, "discord": True, "discord_v": 3}))     # round 2 的中转：旧回执，不带明细图
+    assert v3["v"] == 3 and "alt" not in v3 and all("pages" not in pl and "reply" not in pl for pl in v3["players"])
     assert D.relay_v("https://r", Sess({"ok": True, "discord": True, "discord_v": 2})) == 2
     # 硬性保证：别处拼的超长消息（没有 alt）降级 / 直发都被压回上限
     big = {"v": 3, "message": {"flags": D.F_V2, "components": [{"type": 17, "components":
