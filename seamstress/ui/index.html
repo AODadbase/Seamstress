@@ -968,9 +968,8 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
   <!-- 针织成就入口（gate U4 第 4 条：顶栏入口归 U8；Ctrl/⌘+3 同一入口）。窄时只留徽章字形（fitHeader） -->
   <button class="hdr-sw" id="hdr-sw" type="button" onclick="SW.open()" data-i18n-title="sw_sub"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="o" d="M8 1.6l5.5 3.2v6.4L8 14.4 2.5 11.2V4.8z"/><path class="i" d="M8 4.6l2.9 1.7v3.4L8 11.4 5.1 9.7V6.3z"/></svg><span data-i18n="sw_title"></span></button>
   <div class="chips">
-    <div class="chip" id="c-lcu"><span class="dot"></span><span data-i18n="chip_client"></span></div>
+    <!-- UI 刷新 2.2 §3.2：客户端 / 阶段 / 对局三个芯片合成一个状态芯片（灯 = 客户端连没连上，字 = 当前阶段）；"组排·跟随？"移到组排页标题行（party.js 搬走） -->
     <div class="chip" id="c-phase"><span class="dot"></span><span id="phase"></span></div>
-    <div class="chip" id="c-game"><span class="dot"></span><span data-i18n="chip_game"></span></div>
     <button class="chip party" id="c-party" onclick="openParty()"><span class="dot"></span><span id="party-l"></span></button>
     <div class="dcwrap"><button class="chip dc" id="c-dc"><span class="dot"></span><span id="dc-l"></span></button><div class="dcpop" id="dcpop"></div></div>
   </div>
@@ -2500,7 +2499,7 @@ async function saveSettings() {
 }
 function setLang(l) {
   LANG = l || 'en'; applyI18n(); renderNpBtn(); renderDc(); toggleLog(true); loadMoments(); if (target) openDrawer(target);
-  $('#phase').textContent = phaseName(lastPhase);
+  $('#phase').textContent = phaseText();
 }
 
 // ---------- 首次打开向导 ----------
@@ -2623,7 +2622,13 @@ function copyDiag() {
 }
 
 // ---------- 状态与日志 ----------
-let lastPhase = 'None', updShown = '';
+let lastPhase = 'None', lastLcu = false, lastGame = false, updShown = '';
+// 合并后的状态芯片的字（UI 刷新 2.2 §3.2）：没连客户端 = "未连接客户端"；对局里（客户端阶段还没跟上）= "对局中"；其余 = 客户端阶段
+function phaseText() {
+  if (!lastLcu) return t('chip_no_client');
+  if (lastGame && ['None', 'Home', 'Lobby', 'Matchmaking', 'ReadyCheck', 'ChampSelect', 'GameStart'].includes(lastPhase)) return phaseName('InProgress');
+  return phaseName(lastPhase);
+}
 function toggleLog(keep) {
   if (keep !== true) logOpen = !logOpen;
   $('#footer').classList.toggle('open', logOpen);
@@ -2632,10 +2637,9 @@ function toggleLog(keep) {
 async function poll() {
   try {
     const s = await api('state', {since: logSeq, cseq: window.PARTYUI ? PARTYUI.cseq() : undefined});
-    $('#c-lcu').classList.toggle('on', s.lcu);
-    $('#c-phase').classList.toggle('on', s.lcu && s.phase !== 'None');
-    lastPhase = s.phase; setText($('#phase'), phaseName(s.phase));
-    $('#c-game').classList.toggle('on', s.game);
+    $('#c-phase').classList.toggle('on', !!s.lcu);
+    $('#c-phase').classList.toggle('game', !!s.game);
+    lastPhase = s.phase; lastLcu = !!s.lcu; lastGame = !!s.game; setText($('#phase'), phaseText());
     setText($('#np-v'), s.playing ? (sceneName(s.playing) + (s.track ? ' · ' + s.track : '')) : '—');
     if (!!s.paused !== PAUSED) { PAUSED = !!s.paused; renderNpBtn(); flowKick(true); }
     setText($('#np-bpm'), s.bpm ? s.bpm + ' BPM' : '');

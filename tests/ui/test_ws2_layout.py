@@ -179,7 +179,8 @@ def test_zoom_gestures_are_swallowed(env):
 
 # ---------------- 顶栏芯片整组同档 ----------------
 STRESS = """() => {
-  for (const id of ['#c-lcu', '#c-phase', '#c-game']) document.querySelector(id).classList.add('on');
+  // UI 刷新 2.2：客户端 / 阶段 / 对局 合成一个状态芯片（#c-phase：灯 = 客户端，字 = 阶段）；组排芯片搬到组排页标题行
+  document.querySelector('#c-phase').classList.add('on', 'game');
   document.querySelector('#phase').textContent = phaseName('ChampSelect');
   document.querySelector('#c-party').classList.add('show'); document.querySelector('#party-l').textContent = t('party_chip') + ' · Leader · 4';
   document.querySelector('#c-dc').classList.add('on'); document.querySelector('#dc-l').textContent = t('dc_chip_on', {x: 'Friday squad'});
@@ -198,7 +199,7 @@ def test_status_chips_collapse_together(env, lang):
         chips = P.js(CHIPS)
         tier = P.js("() => document.querySelector('header').dataset.chips")
         tiers.add(tier)
-        assert len(chips) >= 5 and any(c["id"] == "hdr-sw" for c in chips), chips          # R203 M3：针织成就入口和状态芯片同一组
+        assert len(chips) >= 3 and any(c["id"] == "hdr-sw" for c in chips), chips          # R203 M3：针织成就入口和状态芯片同一组
         assert len({c["dot"] for c in chips}) == 1, (w, tier, chips)                       # 不许一大一小混排
         assert all(c["dot"] for c in chips) == (tier == "dot"), (w, tier, chips)
         for c in chips:                                                                     # 全文始终在 aria-label / data-tip / title

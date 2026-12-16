@@ -149,7 +149,10 @@ def test_coin_board_marks_and_hidden(env):
     P.close()
     P = open_page(env, stubs())
     assert P.js("() => [!!document.querySelector('.pt-brow.most .pt-spool'), !!document.querySelector('.pt-brow.least .pt-loose')]") == [True, True]
-    assert "今日手续费 −7" in P.js("() => document.querySelector('.pt-board').innerText")
+    # UI 刷新 2.2：今日手续费 / 与队友输赢 从币榜卡移进"明细"抽屉
+    P.p.click(".pt-earn [data-act=ledger]")
+    P.p.wait_for_function("() => document.querySelector('.pt-dwbd .pt-fees')")
+    assert "今日手续费 −7" in P.js("() => document.querySelector('.pt-dwbd').innerText")
     P.close()
 
 
@@ -157,6 +160,8 @@ def test_coin_board_marks_and_hidden(env):
 def test_vs_names_keep_priority_at_960(env, lang):
     """发布备注 5：es 960"我对每个队友"一栏名字只剩 1 个字。名字和今日净额不截，先截"今日赢 / 输"说明（title 里有全文）。"""
     P = open_page(env, stubs(), w=960, lang=lang)
+    P.p.click(".pt-earn [data-act=ledger]")          # UI 刷新 2.2：这一栏在明细抽屉里
+    P.p.wait_for_function("() => document.querySelector('.pt-dwbd .pt-vsr')")
     rows = P.js("""() => [...document.querySelectorAll('.pt-vsr .l1')].map(l => { const n = l.querySelector('.nm'), b = l.querySelector('.td b'), x = l.querySelector('.td .tx');
         return {nm: n.textContent, cut: n.scrollWidth - n.clientWidth, net: b.scrollWidth - b.clientWidth, over: l.scrollWidth - l.clientWidth, tip: x.title === x.textContent}; })""")
     assert rows and all(r["cut"] <= 0 and r["net"] <= 0 and r["over"] <= 0 and r["tip"] for r in rows), rows

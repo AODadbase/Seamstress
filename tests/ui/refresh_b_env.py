@@ -42,4 +42,6 @@ def open_tarot(browser, port, w=1280, h=800, motion="full", dpr=1, lang="zh", ma
     P.js("() => openTarot()")
     P.p.wait_for_function("() => document.querySelector('#tarot.on .tsuits .tsuit')")
     P.p.wait_for_timeout(150)
+    # 弹窗本身的入场（CSS 过渡 / 动画，走真实时钟）结束后再量几何：否则盒子还在往上浮，前后两次测量差几像素
+    P.p.wait_for_function("() => !document.querySelector('#tarot .box').getAnimations().some(a => a.playState === 'running') && !document.querySelector('#tarot').getAnimations().some(a => a.playState === 'running')")
     return P
