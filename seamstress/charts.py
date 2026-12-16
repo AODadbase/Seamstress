@@ -40,23 +40,24 @@ REPORT_STYLE = {
                   # 每人短评：有短评的行 = 三层（row3），引号右对齐 quote_x，与短评同一中线
                   "comment": {"size": 13, "row3": 54, "row3_gap": 3, "quote_x": 39, "quote": 17, "max": {"zh": 18, "en": 36}},
                   "seam_dash": (5, 4), "needle": 1.0,
-                  "arena_cells": ((42, 282), (296, 536)), "arena_my_h": 40, "arena_my_h3": 57, "arena_row_h": 23},
+                  # 斗魂（v6.1，队数 / 每队人数按数据）：我方每人一条排名行（三层 52u / 两层 42u），其他队每队一行 22u
+                  "arena": {"row3": 52, "y_cm": 41, "y_seam": 50.5, "other_h": 22, "gap": 2, "cell_gap": 14, "pair_gap": 20}},
     # 竖版整卡
     "card": {"max_h": 720, "margin": (10, 390), "gutter": (10, 44), "content_x": 50, "head_h": 56, "row": 52, "row_gap": 4,
              "seam_gap": 16, "seam_dash": (5, 4), "needle": 1.4,
              "comment": {"size": 17, "row3": 74, "row3_gap": 4, "quote_x": 47, "quote": 21, "line": 20},
-             "arena_cells": ((50, 212), (228, 390)), "arena_my_h": 50, "arena_row_h": 28},
+             "arena": {"other_h": 46, "gap": 4, "cell_gap": 12, "y1": 13, "y2": 34}},
     # 分图：排名图
     "head_h": 44, "row_h": 52, "row_gap": 3, "row_x": (6, 394), "rank_cx": 23, "name_x": 42, "name_r": 194,
     "title_x": 208, "score_x": 390, "cut": 5,
     # 斗魂分图
-    "arena_head_h": 42, "arena_row_h": 28, "arena_my_h": 50, "arena_gap": 2, "arena_cells": ((40, 204), (226, 390)),
+    "arena_head_h": 44,
     # 领先曲线分图
     "curve_h": 262, "plot_x": 50, "plot_y": (68, 194), "lane_us_y": 44, "lane_them_y": 218, "axis_y": 246,
     "halves": (2, 3, 4, 6, 8, 10, 13),
     # 雷达卡 / 维度对比
     "radar": {"h": 300, "cx": 200, "cy": 168, "r": 72, "label": 12},
-    "mx_head_h": 56, "mx_row_h": 29.5, "mx_col_x": 60, "mx_col_w": 66, "mx_arena_w": 76,
+    "mx_head_h": 56, "mx_row_h": 29.5, "mx_col_x": 60, "mx_col_w": 66, "mx_group_gap": 16,
     # 颜色
     "bg": "#0D1430", "surface3": "#141D45", "surface2": "#283668", "text": "#F5F7FF", "text2": "#C9D2EE", "muted": "#9AA6CC",
     "faint": "#5B6378", "gwen": "#7BA4F0", "gwen_hi": "#B4CCFF", "lavender": "#C9B8F0", "silver": "#C7CFDF",
@@ -100,7 +101,7 @@ TEXT = {
            "us": "我方", "them": "敌方", "min": "分",
            "ev": {"first_tower": "一塔", "dragon": "龙", "herald": "先锋", "baron": "大龙", "elder": "远古"},
            "ev_short": {"first_tower": "一塔", "dragon": "龙", "herald": "先锋", "baron": "大龙", "elder": "远古"},
-           "teams": "{n} 队", "top_half": "横线以上 = 前 {n}", "player": "{c}玩家", "bot": "电脑",
+           "teams": "{n} 队", "team_size": "每队 {n} 人", "top_half": "横线以上 = 前 {n}", "player": "{c}玩家", "bot": "电脑",
            "underline": "下划线 = 队内该维最高", "mx_mine": "我方 · 第 {n} 名", "mx_place": "第 {n} 名", "mx_us": "我方",
            "cm_alt_ai": "短评（AI 生成）：", "cm_alt": "短评：", "cm_q": "「{s}」", "curve_alt": "领先曲线终点 {f}，最大 {m}（{t} 分钟）", "curve_alt0": "领先曲线终点 {f}"},
     "en": {"win": "VICTORY", "lose": "DEFEAT", "end": "GAME OVER", "place": "#{n}", "remake": "REMAKE", "me": "me",
@@ -109,7 +110,7 @@ TEXT = {
            "us": "Us", "them": "Opp", "min": "min",
            "ev": {"first_tower": "1st Twr", "dragon": "Drag", "herald": "Herald", "baron": "Baron", "elder": "Elder"},
            "ev_short": {"first_tower": "Twr", "dragon": "Drg", "herald": "Hrld", "baron": "Baron", "elder": "Elder"},
-           "teams": "{n} teams", "top_half": "above the line = top {n}", "player": "{c} player", "bot": "Bot",
+           "teams": "{n} teams", "team_size": "{n} per team", "top_half": "above the line = top {n}", "player": "{c} player", "bot": "Bot",
            "underline": "underline = best on team", "mx_mine": "Us · #{n}", "mx_place": "#{n}", "mx_us": "Us",
            "cm_alt_ai": "Comments (AI-generated): ", "cm_alt": "Comments: ", "cm_q": " “{s}”", "curve_alt": "Lead curve ends at {f}, peak {m} (minute {t})", "curve_alt0": "Lead curve ends at {f}"},
 }
@@ -506,14 +507,17 @@ def _clock(sec: float) -> str:
     return f"{int(sec) // 60}:{int(sec) % 60:02d}"
 
 
-def _head(result, place, queue, rank, clock, kills, eog, profile, axes, teams, lang) -> dict:
+def _head(result, place, queue, rank, clock, kills, eog, profile, axes, teams, lang, size: int = 0, cut: int = 0) -> dict:
     tx = TEXT[lang]
     l1 = [x for x in (queue, rank) if x]
     l2 = [clock] + ([tx["kills"].format(a=kills[0], b=kills[1])] if kills else []) + ([tx["eog"]] if eog else [])
     if profile == "arena":
-        l1 = [x for x in (queue, tx["teams"].format(n=teams) if teams else "", clock) if x]
-        l2 = [tx["top_half"].format(n=max(1, teams // 2))] if teams >= 2 else []
+        cut = cut if 0 < cut < teams else max(1, teams // 2)          # 前几名算胜：有 win 标志按它数，否则一半
+        l1 = [x for x in (queue, tx["teams"].format(n=teams) if teams else "",
+                          tx["team_size"].format(n=size) if size else "", clock) if x]
+        l2 = [tx["top_half"].format(n=cut)] if teams >= 2 else []
     return {"result": result, "place": place, "l1": l1, "l2": l2, "profile": profile, "axes": axes, "teams": teams,
+            "team_size": size if profile == "arena" else 0, "win_cut": cut if profile == "arena" else 0,
             "info": " · ".join(l1 + l2)}
 
 
@@ -532,10 +536,16 @@ def head_from_report(rep, lang: str = "zh") -> dict:
     if rep.mode != "CHERRY" and rep.mine and rep.others:
         kills = (sum(p.kills for p in rep.mine), sum(p.kills for p in rep.others))
     eog = not src.get("match") and not src.get("timeline") and prof == "sr"
-    teams = len({(p.sub or p.team) for p in rep.players}) if rep.mode == "CHERRY" else 0
+    teams = size = cut = 0
+    if rep.mode == "CHERRY":                                  # 队数 / 每队人数 / 前几名算胜：都从数据数，不写死
+        grp: dict = {}
+        for p in rep.players:
+            grp.setdefault(p.sub or p.team, []).append(p)
+        teams, size = len(grp), max(len(v) for v in grp.values()) if grp else 0
+        cut = sum(1 for v in grp.values() if any(q.win for q in v))
     axes = [k for k in (m.get("axes") or P.SIX) if k not in set(m.get("na") or ())]
     return _head("place" if place else ("win" if rep.win else "lose"), place, P.queue_label(rep, lang), rank, _clock(rep.length),
-                 kills, eog, prof, axes, teams, lang)
+                 kills, eog, prof, axes, teams, lang, size, cut)
 
 
 def head_from_game(game: dict, lang: str = "zh") -> dict:
@@ -555,7 +565,9 @@ def head_from_game(game: dict, lang: str = "zh") -> dict:
     arena = place and mode == "CHERRY"
     return _head("place" if arena else ("win" if game.get("win") else "lose"), place if arena else 0,
                  P.MODE_NAMES[lang].get(mode, mode or "?"), rank, _clock(game.get("len") or 0), kills, False, prof,
-                 [k for k in (game.get("axes") or P.SIX) if k not in na], len(teams_) if mode == "CHERRY" else 0, lang)
+                 [k for k in (game.get("axes") or P.SIX) if k not in na], len(teams_) if mode == "CHERRY" else 0, lang,
+                 max((len(t.get("players") or []) for t in teams_), default=0) if mode == "CHERRY" else 0,
+                 sum(1 for t in teams_ if t.get("win") or any(q.get("win") for q in t.get("players") or [])) if mode == "CHERRY" else 0)
 
 
 def _result_word(head: dict, lang: str) -> str:
@@ -616,10 +628,12 @@ def _comment(cv: _Cv, x: float, y: float, s: str, u: float, maxw: float, qu: flo
     cv.cm_rows += 1
 
 
-def _rows_rift(cv: _Cv, rows: list, y0: float, g: dict, lang: str, n_all: int = 10, scope: str = "mine") -> float:
+def _rows_rift(cv: _Cv, rows: list, y0: float, g: dict, lang: str, n_all: int = 10, scope: str = "mine",
+               slot: int | None = None) -> float:
     """排名行（峡谷 / 大乱斗）：名次 | 名字 [+我] / 英雄 · 分路 | 称号 | 评分 / 全场名次；行底缝线 = (评分 − 3) / 13。
     g = 几何（见各调用处）；g["three"]（整卡才有）= 有短评的行用的三层行几何（第三层 = 这名玩家的短评），没有短评的行
-    仍是两层。返回最后墨迹 y。"""
+    仍是两层。slot（斗魂我方队）= 队伍名次：左槽只在第一行画一次（第 1 名金色），不画队内名次，评分不上金色，
+    整块左缘一条标记条。返回最后墨迹 y。"""
     ty, tx = cv.ty, TEXT[lang]
     xs, sm, md = g["xs"], g["sm"], g["md"]
     text, text2, muted, gold = cv.c("text"), cv.c("text2"), cv.c("muted"), cv.c("gold")
@@ -634,11 +648,15 @@ def _rows_rift(cv: _Cv, rows: list, y0: float, g: dict, lang: str, n_all: int = 
         q = dict(g, **g["three"]) if cm else g
         row, gap = q["row"], q["gap"]
         face = cv.cloth(g["cloth"][0], y, g["cloth"][1], y + row) if g.get("cloth") else face0
-        first = r["scored"] and r["rank"] == 1
-        if r["me"]:
-            cv.rect(g["bar"][0], y, g["bar"][1], y + row, cv.c("lavender"))
-        rk = str(r["rank"]) if r["scored"] else "–"
-        cv.text(g["rank_cx"], y + q["y_rank"], rk, md, gold if first else (text2 if r["scored"] else muted), "num", 600, "m")
+        first = r["scored"] and r["rank"] == 1 and slot is None
+        if slot is not None:
+            if r is rows[0]:
+                cv.text(g["rank_cx"], y + q["y1"], str(slot), md, gold if slot == 1 else text, "num", 600, "m")
+        else:
+            if r["me"]:
+                cv.rect(g["bar"][0], y, g["bar"][1], y + row, cv.c("lavender"))
+            rk = str(r["rank"]) if r["scored"] else "–"
+            cv.text(g["rank_cx"], y + q["y_rank"], rk, md, gold if first else (text2 if r["scored"] else muted), "num", 600, "m")
         foe = scope == "all" and not r["mine"]
         nx, nr = g["name_x"], g["name_r"]
         name, alt = ty.name(r["name"], r["champion"], lang)
@@ -675,90 +693,106 @@ def _rows_rift(cv: _Cv, rows: list, y0: float, g: dict, lang: str, n_all: int = 
         else:
             cv.line(a, sy, b, sy, cv.c("chalk"), 1, dash=(1.2, 3))
         y += row + gap
+    if slot is not None and rows:
+        cv.rect(g["bar"][0], y0, g["bar"][1], y - gap, cv.c("lavender"))
     return y - gap if rows else y0
 
 
-def _cells(base: tuple, n: int) -> list:
-    """斗魂一队 n 人的格子：2 人 = 规格的两格；1 人 = A 格；3 人以上 = 在同样的左右边界内均分。"""
-    if n <= 2:
-        return list(base[:max(1, n)])
-    x0, x1 = base[0][0], base[-1][1]
-    gap = 14
-    cw = (x1 - x0 - gap * (n - 1)) / n
-    return [(x0 + i * (cw + gap), x0 + i * (cw + gap) + cw) for i in range(n)]
+def arena_segments(teams: list, cut: int) -> list:
+    """斗魂：把队伍（按名次）切成段——我方队自成一段（"mine"），其他队在我方块和前 cut 名线处断开。
+    段内的队才可以两队并排（横版放不下时）。返回 [("mine", 名次, 行) | ("other", [(名次, 行)…])]。"""
+    segs, cur = [], []
+    for place, rs in teams:
+        if any(r["mine"] for r in rs):
+            if cur:
+                segs.append(("other", cur))
+                cur = []
+            segs.append(("mine", place, rs))
+            continue
+        if cur and cur[-1][0] == cut:
+            segs.append(("other", cur))
+            cur = []
+        cur.append((place, rs))
+    if cur:
+        segs.append(("other", cur))
+    return segs
 
 
-def _rows_arena(cv: _Cv, rows: list, y0: float, g: dict, lang: str) -> float:
-    """斗魂：一行一队（按队伍名次），格内是队员（队内按总分）；我方队两行（名字 + 评分 / 称号 · 英雄 + 全场名次），其余一行。
-    第 half / half+1 名之间一条 --muted 线（前一半）。返回最后墨迹 y。"""
-    ty, tx = cv.ty, TEXT[lang]
-    xs, sm, md = g["xs"], g["sm"], g["md"]
-    text, text2, muted, gold = cv.c("text"), cv.c("text2"), cv.c("muted"), cv.c("gold")
-    nwt = REPORT_FONTS["name_weight"]
+def _rows_arena(cv: _Cv, rows: list, y0: float, g: dict, lang: str, cut: int = 0, pair: bool = False,
+                n_all: int = 16) -> float:
+    """斗魂（v6.1，队数 N、每队人数 k 都按数据）：按队伍名次排。我方队 = k 条排名行（g["rift"] 的几何，含短评第三层；
+    左槽只画一次队伍名次）；其他队每队一行——横版（g["other"] = "inline"）一行 k 格「名字 · 英雄」，竖版 / 分图
+    （"stack"）格内上名字、下英雄；都不写称号、评分、短评。队间一条细线，第 cut / cut+1 名之间换成 --muted（前 N 线）。
+    pair = 其他队两队并排、只写名字（横版超高时由组合器选）。返回最后墨迹 y。"""
+    ty = cv.ty
+    xs, sm = g["xs"], g["sm"]
+    text2, muted, gold = cv.c("text2"), cv.c("muted"), cv.c("gold")
     teams = arena_teams(rows)
-    half = max(1, len(teams) // 2)
-    y = y0
+    k = max((len(rs) for _p, rs in teams), default=1)
+    cut = cut if 0 < cut < len(teams) else max(1, len(teams) // 2)
+    xl, xr = g["line_x"]
+    oh, gap, cgap = g["other_h"], g["gap"], g["cell_gap"]
     face0 = cv.face
-    for ti, (place, rs) in enumerate(teams):
-        my = any(r["mine"] for r in rs)
-        cms = [(r, str(r.get("comment") or "").strip()) for r in rs if r["scored"]] if my and g.get("cm") else []
-        cms = [(r, c) for r, c in cms if c]
-        mode = g.get("cm", {}).get("mode") if cms else ""
-        h0 = (g["cm"]["my_h"] if mode == "cell" else g["my_h"]) if my else g["row_h"]      # 两格那一段的高度
-        h = h0 + (g["cm"]["line"] * len(cms) if mode == "lines" else 0)
-        q = dict(g, **g["cm"]["y"]) if mode == "cell" else g
-        face = cv.cloth(g["cloth"][0], y, g["cloth"][1], y + h, 5 if my else 4) if g.get("cloth") else face0
-        if my:
-            cv.rect(g["bar"][0], y, g["bar"][1], y + h, cv.c("lavender"))
-        cv.text(g["rank_cx"], y + (q["y_rank"] if mode == "cell" else h0 / 2), str(place), md if my else sm,
-                gold if place == 1 else (text if my else text2), "num", 600, "m")
-        for (x0, x1), r in zip(_cells(g["cells"], len(rs)), rs):
-            score = _sc(r["total"]) if r["scored"] else "–"
+    line = _mix((255, 255, 255), S["line_a"], face0)
+    my_place = next((p for p, rs in teams if any(r["mine"] for r in rs)), 0)
+
+    def sep(y: float, above: int) -> float:
+        if above == cut:
+            cv.line(xl, y + gap / 2, xr, y + gap / 2, muted, 1)
+        elif above != my_place:                               # 我方块底已有评分缝线，不再叠一条
+            cv.line(xl, y + gap / 2, xr, y + gap / 2, line, 1)
+        return y + gap
+
+    def other(y: float, place: int, rs: list, x_rank: float, x0: float, x1: float, champs: bool) -> None:
+        if g.get("cloth"):
+            cv.cloth(g["cloth"][0], y, g["cloth"][1], y + oh, 4)
+        cv.text(x_rank, y + oh / 2, str(place), sm, gold if place == 1 else text2, "num", 600, "m")
+        cw = (x1 - x0 - cgap * (k - 1)) / k
+        for j, r in enumerate(rs[:k]):
+            cx = x0 + j * (cw + cgap)
             name, alt = ty.name(r["name"], r["champion"], lang)
-            if my:
-                sw = ty.width("00.0", md, "num", 600)
-                tag_w = ty.width(tx["me"], xs) + 8 + 6 if r["me"] else 0
-                nm = ty.fit(name, sm, x1 - x0 - sw - g["pad"] - tag_w, weight=nwt, keep=2)
-                w = cv.text(x0, y + q["y1"], nm, sm, muted if alt else (cv.c("gwen_hi") if r["me"] else text), weight=nwt)
-                if r["me"]:
-                    _me_tag(cv, x0 + w + 6, y + q["y1"], tx["me"], xs, g["tag_h"], face)
-                fr = f"#{r['trank']}/{r['n_all']}" if r["scored"] and r["trank"] else ""
-                l2 = x1 - x0 - (ty.width(fr, xs, "num") + g["pad"] if fr else 0)
-                title = r["title"] if r["scored"] else tx["unscored"]
-                sub_t = ty.fit(title, xs, l2, keep=2) if title else ""
-                wt = cv.text(x0, y + q["y2"], sub_t, xs, text2 if r["scored"] else muted) if sub_t else 0
-                ch = (" · " if sub_t else "") + (r["champion"] or "")
-                if r["champion"] and ty.width(ch, xs) <= l2 - wt:
-                    cv.text(x0 + wt, y + q["y2"], ch, xs, muted)
-                cv.text(x1, y + q["y_score"], score, md, text if r["scored"] else muted, "num", 600, "r")
-                if fr:
-                    cv.text(x1, y + q["y_field"], fr, xs, muted, "num", anchor="r")
-                cm = next((c for t, c in cms if t is r), "")
-                if cm and mode == "cell":                      # 横版：短评在这名玩家的格里（第三层）
-                    _comment(cv, x0, y + q["y_cm"], cm, g["cm"]["u"], x1 - x0, g["cm"]["q"])
+            champ = "" if alt else (r["champion"] or "")
+            if g["other"] == "stack":
+                cv.text(cx, y + g["y1"], ty.fit(name, xs, cw), xs, muted if alt else text2)
+                if champ:
+                    cv.text(cx, y + g["y2"], ty.fit(champ, xs, cw, keep=2), xs, muted)
+                continue
+            ch = " · " + champ if champ and champs else ""
+            if ch and ty.width(ty.fit(name, xs, 0), xs) + ty.width(ch, xs) > cw:      # 名字截到 4 字还放不下 → 去掉英雄
+                ch = ""
+            nm = ty.fit(name, xs, cw - ty.width(ch, xs))
+            w = cv.text(cx, y + oh / 2, nm, xs, muted if alt else text2)
+            if ch:
+                cv.text(cx + w, y + oh / 2, ch, xs, muted)
+
+    y, prev = y0, 0
+    for si, seg in enumerate(arena_segments(teams, cut)):
+        if si:
+            y = sep(y, prev)
+        if seg[0] == "mine":
+            _k, place, rs = seg
+            y = _rows_rift(cv, rs, y, g["rift"], lang, n_all, "mine", slot=place)
+            prev = place
+            continue
+        ts = seg[1]
+        lines = [ts[i:i + 2] for i in range(0, len(ts), 2)] if pair else [[t] for t in ts]
+        for li, ln in enumerate(lines):
+            if li:
+                y = sep(y, ln[0][0] - 1)
+            if pair:
+                half = (xr - xl - g["pair_gap"]) / 2
+                for j, (place, rs) in enumerate(ln):
+                    hx = xl + j * (half + g["pair_gap"])
+                    other(y, place, rs, hx + (g["rank_cx"] - xl), hx + (g["cell_x"] - xl), hx + half, False)
+                if len(ln) == 2:
+                    cv.line(xl + half + g["pair_gap"] / 2, y + 4, xl + half + g["pair_gap"] / 2, y + oh - 4, line, 1)
             else:
-                sw = ty.width("00.0", sm, "num", 600)
-                cv.text(x0, y + h / 2, ty.fit(name, xs, x1 - x0 - sw - g["pad"], keep=2), xs, muted if alt else text2)
-                cv.text(x1, y + h / 2, score, sm, text2, "num", 600, "r")
-        if mode == "lines":                                    # 竖版：格太窄，短评在两格下面各占一行，前面写名字
-            x0, x1 = g["cells"][0][0], g["cells"][-1][1]
-            for i, (r, cm) in enumerate(cms):
-                ly = y + h0 + g["cm"]["line"] * i + g["cm"]["line"] / 2 - 2
-                who = ty.fit(ty.name(r["name"], r["champion"], lang)[0], xs, 84, keep=2)
-                wn = cv.text(x0, ly, who, xs, cv.c("gwen_hi") if r["me"] else muted) + 22
-                _comment(cv, x0 + wn, ly, cm, g["cm"]["u"], x1 - x0 - wn, g["cm"]["q"])
-        y += h
-        if ti + 1 < len(teams):
-            lx0, lx1 = g["line_x"]
-            if ti + 1 == half:
-                cv.line(lx0, y + g["gap"] / 2, lx1, y + g["gap"] / 2, muted, 1)
-            elif not g.get("cloth"):
-                cv.line(lx0, y + g["gap"] / 2, lx1, y + g["gap"] / 2, _mix((255, 255, 255), S["line_a"], face0), 1)
-            y += g["gap"]
+                other(y, ln[0][0], ln[0][1], g["rank_cx"], g["cell_x"], g["cell_r"], True)
+            y += oh
+            prev = ln[-1][0]
     return y
 
 
-# ---------------------------------------------------------------- 领先曲线（数据）
 def lead_half(lead: list) -> float:
     """纵轴半幅（显示量纲的评分差）：max(|领先|) × 1.15 向上取到 2 / 3 / 4 / 6 / 8 / 10 / 13（最小 ±2.0，0 线居中）。"""
     m = max((abs(float(v)) for v in lead or [0]), default=0.0) * 1.15
@@ -956,6 +990,14 @@ def _geo_tall() -> dict:
                       "y_field": 36, "y_cm": 57, "y_seam": cm["row3"] - 3.5, "cm_u": cm["size"], "cm_q": cm["quote"]}}
 
 
+def _geo_arena_tall(rift: dict) -> dict:
+    """竖版整卡 / 分图的斗魂几何：我方行 = rift，其他队一行 46u（格内名字 / 英雄两层）。"""
+    ar = S["card"]["arena"]
+    return {"xs": S["xs"], "sm": S["sm"], "rift": rift, "other": "stack", "other_h": ar["other_h"], "gap": ar["gap"],
+            "cell_gap": ar["cell_gap"], "y1": ar["y1"], "y2": ar["y2"], "pair_gap": 0, "rank_cx": rift["rank_cx"],
+            "cell_x": rift["name_x"], "cell_r": rift["score_r"], "line_x": (10, 390)}
+
+
 def _geo_split() -> dict:
     return {"xs": S["xs"], "sm": S["sm"], "md": S["md"], "row": S["row_h"], "gap": S["row_gap"], "rank_cx": S["rank_cx"],
             "name_x": S["name_x"], "name_r": S["name_r"], "title_x": S["title_x"], "score_r": S["score_x"], "seam_x": S["name_x"],
@@ -989,13 +1031,16 @@ def _card_wide(rows, head, lang, curve):
     n_all = max((r.get("n_all") or 0) for r in rows) or 10
     c = curve_view(curve) if not arena else None
     if arena:
-        cm = w["comment"]
-        g = {"xs": xs, "sm": sm, "md": md, "cells": w["arena_cells"], "my_h": w["arena_my_h"], "row_h": w["arena_row_h"], "gap": 2,
-             "rank_cx": xl + 12, "bar": (3, 6), "tag_h": 17, "pad": 12, "y1": 12, "y2": 29.5, "y_score": 13, "y_field": 30.5,
-             "line_x": (xl, xr),
-             "cm": {"mode": "cell", "my_h": w["arena_my_h3"], "u": cm["size"], "q": cm["quote"],
-                    "y": {"y_rank": 19, "y1": 11, "y2": 28, "y_score": 12, "y_field": 29, "y_cm": 45}}}
-        ink_y = _rows_arena(cv, rows, y0, g, lang)
+        ar = w["arena"]
+        rg = _geo_wide(xl, xr, True)
+        rg["three"] = dict(rg["three"], row=ar["row3"], y_cm=ar["y_cm"], y_seam=ar["y_seam"])
+        g = {"xs": xs, "sm": sm, "rift": rg, "other": "inline", "other_h": ar["other_h"], "gap": ar["gap"],
+             "cell_gap": ar["cell_gap"], "pair_gap": ar["pair_gap"], "rank_cx": xl + 12, "cell_x": xl + 28, "cell_r": xr,
+             "line_x": (xl, xr)}
+        cut_ = int(head.get("win_cut") or 0)
+        trial = _Cv(WIDE_W, 8, "surface3")                    # 先按单栏量高度；超过上限 → 其他队两队并排
+        pair = math.ceil(_rows_arena(trial, rows, y0, g, lang, cut_, False, n_all) + 12) > w["max_h"]
+        ink_y = _rows_arena(cv, rows, y0, g, lang, cut_, pair, n_all)
     elif c:
         col_r, cl = w["rank_col"][1], w["curve_col"][0]
         ink_y = _rows_rift(cv, rows, y0, _geo_wide(xl, col_r, False), lang, n_all)
@@ -1034,11 +1079,7 @@ def _card_tall(rows, head, lang, curve):
     arena = head.get("profile") == "arena"
     n_all = max((r.get("n_all") or 0) for r in rows) or 10
     if arena:
-        cm = c_["comment"]
-        g = {"xs": xs, "sm": sm, "md": md, "cells": c_["arena_cells"], "my_h": c_["arena_my_h"], "row_h": c_["arena_row_h"],
-             "gap": 2, "rank_cx": 27, "bar": (3, 6), "tag_h": 21, "pad": 10, "y1": 15, "y2": 38, "y_score": 15, "y_field": 38,
-             "line_x": (xl, xr), "cm": {"mode": "lines", "line": cm["line"], "u": cm["size"], "q": cm["quote"]}}
-        ink_y = _rows_arena(cv, rows, y0, g, lang)
+        ink_y = _rows_arena(cv, rows, y0, _geo_arena_tall(_geo_tall()), lang, int(head.get("win_cut") or 0), False, n_all)
     else:
         ink_y = _rows_rift(cv, rows, y0, _geo_tall(), lang, n_all)
     c = curve_view(curve) if not arena else None
@@ -1148,9 +1189,7 @@ def _split_head(cv: _Cv, head: dict | None, lang: str, hh: float) -> None:
     cv.text(10, hh / 2 - 1, word, S["lg"], cv.c("text2" if head.get("result") == "lose" else "text"), "display", ls=1)
     lim = 10 + ty.width(word, S["lg"], "display", ls=1) + 14
     l1, l2 = list(head.get("l1") or []), list(head.get("l2") or [])
-    if head.get("profile") == "arena":
-        l2 = []
-    elif len(l1) > 1 and 390 - ty.width(" · ".join(l1), S["xs"], "num") < lim:
+    if head.get("profile") != "arena" and len(l1) > 1 and 390 - ty.width(" · ".join(l1), S["xs"], "num") < lim:
         l2.insert(0, l1.pop())
     lines = [" · ".join(x) for x in (l1, l2) if x]
     for s, cy in zip(lines, (12, 32) if len(lines) == 2 else (hh / 2,)):
@@ -1188,20 +1227,18 @@ def render_arena(rows: list, lang: str = "zh", head: dict | None = None) -> byte
     if not rows:
         return None
     lang = _lang(lang)
-    teams = arena_teams(rows)
+    head = head or {}
     hh = S["arena_head_h"]
-    h = hh + sum(S["arena_my_h"] if any(r["mine"] for r in rs) else S["arena_row_h"] for _p, rs in teams) \
-        + S["arena_gap"] * (len(teams) - 1) + 4
+    n_all = max((r.get("n_all") or 0) for r in rows) or len(rows)
+    g = _geo_arena_tall(dict(_geo_split(), cloth=None, gap=S["card"]["row_gap"]))
+    args = (_no_comments(rows), hh, g, lang, int(head.get("win_cut") or 0), False, n_all)
+    h = math.ceil(_rows_arena(_Cv(W, 8), *args) + 10)      # 先量高度
     cv = _Cv(W, h)
     _split_head(cv, head, lang, hh)
-    g = {"xs": S["xs"], "sm": S["sm"], "md": S["md"], "cells": S["arena_cells"], "my_h": S["arena_my_h"], "row_h": S["arena_row_h"],
-         "gap": S["arena_gap"], "rank_cx": 22, "bar": (6, 9), "tag_h": 21, "pad": 10, "y1": 15, "y2": 38, "y_score": 15,
-         "y_field": 38, "line_x": (6, 394), "cloth": S["row_x"]}
-    _rows_arena(cv, rows, hh, g, lang)
+    _rows_arena(cv, *args)
     return cv.png()
 
 
-# ---------------------------------------------------------------- 分图：领先曲线
 def render_curve(curve: dict | None, lang: str = "zh", lane_end: float | None = None) -> bytes | None:
     """分图 curve.png：curve = postgame.curve_of（round 1 的旧记录也认）。少于 2 个点 → None。"""
     try:
@@ -1330,8 +1367,9 @@ def render_radar_card(row: dict, team: list, axes: list, lang: str = "zh") -> by
 
 
 def render_matrix(rows: list, axes: list, lang: str = "zh", head: dict | None = None, other: list | None = None) -> bytes | None:
-    """维度对比 matrix.png。峡谷 / 大乱斗：列 = 自家按队内名次（≤ 5 列 × 66u）。斗魂（other 给出对手队两人）：
-    我方 2 列 | 对手 2 列（列宽 76u，中间一条竖线），下划线只画我方。队内该维最高（并列都算）= 加粗 + 银色短横；
+    """维度对比 matrix.png。峡谷 / 大乱斗：列 = 自家按队内名次（≤ 5 列 × 66u）。斗魂（other = 对手队的人，v6.1 每队人数
+    按数据）：我方 k 列 | 对手 k 列（数据区 x 60–390，组间 16u + 一条竖线，列宽 = 314 / 2k；k ≥ 4 时对手只放评分最高
+    的 3 人），下划线只画我方。队内该维最高（并列都算）= 加粗 + 银色短横；
     全场该维第 1 = 金色；n/a = –。"""
     try:
         import PIL  # noqa: F401
@@ -1345,7 +1383,7 @@ def render_matrix(rows: list, axes: list, lang: str = "zh", head: dict | None = 
         head = None
     lang = _lang(lang)
     tx = TEXT[lang]
-    other = list(other or [])[:2]
+    other = list(other or [])
     arena = bool(other)
     hh, rh = S["mx_head_h"], S["mx_row_h"]
     h = math.ceil(hh + len(axes) * rh + 8)
@@ -1358,16 +1396,22 @@ def render_matrix(rows: list, axes: list, lang: str = "zh", head: dict | None = 
     line = cv.a("white", S["line_a"])
     cols = []                                                # (行, 列中心 x, 列宽, 画下划线?)
     if arena:
-        cw = S["mx_arena_w"]
-        rows = rows[:2]
+        rows = rows[:4]
+        if len(other) > 3 and len(rows) >= 4:
+            other = sorted(other, key=lambda r: -r["total"])[:3]
+        k = max(len(rows), len(other), 1)
+        gg = S["mx_group_gap"]
+        x0m = S["mx_col_x"]
+        cw = (390 - x0m - gg) / (2 * k)
+        x0o = x0m + k * cw + gg
         for j, r in enumerate(rows):
-            cols.append((r, 60 + j * cw + cw / 2, cw, True))
-        for j, r in enumerate(other):
-            cols.append((r, 238 + j * cw + cw / 2, cw, False))
-        cv.line(225, 10, 225, h - 10, cv.a("white", S["line_strong_a"]), 1)
+            cols.append((r, x0m + j * cw + cw / 2, cw, True))
+        for j, r in enumerate(other[:k]):
+            cols.append((r, x0o + j * cw + cw / 2, cw, False))
+        cv.line(x0o - gg / 2, 10, x0o - gg / 2, h - 10, cv.a("white", S["line_strong_a"]), 1)
         mp = next((r["place"] for r in rows if r["place"]), 0)
         op = next((r["place"] for r in other if r["place"]), 0)
-        for x0, x1, tpl, n in ((60, 212, tx["mx_mine"] if mp else tx["mx_us"], mp), (238, 390, tx["mx_place"], op)):
+        for x0, x1, tpl, n in ((x0m, x0o - gg, tx["mx_mine"] if mp else tx["mx_us"], mp), (x0o, 390, tx["mx_place"], op)):
             lab = tpl.format(n=n) if n else tpl.replace("{n}", "?")
             wl = ty.width(lab, xs, "num")
             px = (x0 + x1) / 2 - wl / 2

@@ -39,7 +39,7 @@ def v5_to_eog(match: dict, me: int = 0, with_pos: bool = True) -> dict:
         if p.get("playerSubteamId"):
             q["playerSubteamId"] = p["playerSubteamId"]
         teams.setdefault(p["teamId"], []).append(q)
-    return {"gameId": info["gameId"], "gameMode": info["gameMode"], "gameLength": info["gameDuration"],
+    return {"gameId": info["gameId"], "gameMode": info["gameMode"], "gameLength": info["gameDuration"], "queueId": info.get("queueId", 0),
             "localPlayer": {"puuid": parts[me].get("puuid", "")},
             "teams": [{"teamId": t, "isPlayerTeam": t == my_team,
                        "isWinningTeam": bool(ps and next(x for x in parts if x["teamId"] == t).get("win")),

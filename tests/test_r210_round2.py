@@ -145,17 +145,78 @@ def test_card_heights_follow_the_spec_table():
                 assert w == 1200 and h <= 2160
 
 
-def test_arena_card_only_my_two_players_have_comments():
+def arena_rows(n_teams, k, mine=2, comments=True, short=None):
+    """斗魂 n_teams 队 × k 人的行（我方 = 第 mine 名队）；short = (名次, 人数)：那一队缺人。"""
+    rows, n_all = [], n_teams * k
+    for place in range(1, n_teams + 1):
+        for j in range(short[1] if short and short[0] == place else k):
+            i = (place - 1) * k + j
+            r = charts._row(f"玩家{place}{'甲乙丙丁'[j]}", "Aurelion Sol" if i % 5 == 0 else "格温", "", "开团先锋", 80 - i * 3.5, i + 1,
+                            n_all, place == mine and j == 1, False, True, {a: 50 for a in S.DIMS}, {a: 0 for a in S.DIMS},
+                            group=place, place=place, mine=place == mine)
+            r["comment"] = "一路开团，决胜轮只差一口血。" if comments and place == mine else ""
+            rows.append(r)
+    return rows
+
+
+def arena_head(n_teams, k, mine=2, cut=0):
+    return charts._head("place", mine, "斗魂竞技场", "", "22:10", None, False, "arena", ["kda", "dmg", "tank", "support", "cc", "survive"],
+                        n_teams, "zh", k, cut)
+
+
+def test_arena_card_follows_team_count_and_team_size_from_data():
+    """v6.1：队数 / 每队人数 / 前 N 线都按数据。我方每人一条三层行，其他队每队一行；卡高 = 规格 §3.6.3-4 的表。"""
+    table = {(6, 3): (344, 314), (8, 3): (320, 290), (8, 2): (337, 317), (6, 2): (289, 269), (4, 3): (296, 266), (4, 2): (241, 221)}
+    for (n, k), (h_cm, h_no) in table.items():
+        head = arena_head(n, k)
+        assert head["teams"] == n and head["team_size"] == k and head["win_cut"] == n // 2
+        assert head["l1"] == ["斗魂竞技场", f"{n} 队", f"每队 {k} 人", "22:10"] and head["l2"] == [f"横线以上 = 前 {n // 2}"]
+        for cm, want in ((True, h_cm), (False, h_no)):
+            info: dict = {}
+            png = charts.render_card(arena_rows(n, k, comments=cm), head, "zh", None, "wide", info)
+            w, h = size(png)
+            assert info["h"] == want and info["comment_rows"] == (k if cm else 0), (n, k, cm, info)
+            assert (w, h) == (1650, want * 3) and want <= 350 and 550 / want >= 11 / 7 and len(png) <= 400 * 1024
+        it: dict = {}
+        png = charts.render_card(arena_rows(n, k), head, "zh", None, "tall", it)
+        assert it["h"] == 56 + k * 74 + (k - 1) * 4 + (n - 1) * 50 + 14 <= 720 and size(png)[0] == 1200
+        rk = charts.render_rank(arena_rows(n, k), "zh", n * k, "all", head)                 # 分图：同竖版几何、无短评
+        assert size(rk) == (1200, 3 * (44 + k * 52 + (k - 1) * 4 + (n - 1) * 50 + 10))
+    assert arena_head(6, 3, cut=2)["win_cut"] == 2 and arena_head(6, 3, cut=6)["win_cut"] == 3   # win 标志数得出来就按它
+    # 我方在不同名次、某队缺人、自定义不满队：都画得出来，高度只跟队数 / 我方行数走
+    for mine in (1, 3, 4, 6):
+        i1: dict = {}
+        assert charts.render_card(arena_rows(6, 3, mine), arena_head(6, 3, mine), "zh", None, "wide", i1) and i1["h"] == 344
+    i2: dict = {}
+    assert charts.render_card(arena_rows(6, 3, short=(4, 1)), arena_head(6, 3), "zh", None, "wide", i2) and i2["h"] == 344
+    i3: dict = {}
+    assert charts.render_card(arena_rows(3, 3, short=(2, 2)), arena_head(3, 3), "zh", None, "wide", i3)
+    assert i3["h"] == 50 + 2 * 52 + 3 + 2 * 24 + 12 and i3["comment_rows"] == 2
+    segs = charts.arena_segments(charts.arena_teams(arena_rows(8, 3, 2)), 4)
+    assert [s[0] for s in segs] == ["other", "mine", "other", "other"] and [p for p, _ in segs[2][1]] == [3, 4]
+
+
+def test_arena_card_only_my_team_has_comments():
     rep = other(3, "CHERRY")
     _png, info, rows = card(rep)
-    assert info["h"] == 294 and info["comment_rows"] == 2 and sum(1 for r in rows if r["comment"]) == 2
+    k = sum(1 for r in rows if r["mine"])
+    assert info["h"] == 337 and info["comment_rows"] == k == 2 and sum(1 for r in rows if r["comment"]) == 2
     assert all(r["mine"] for r in rows if r["comment"])
-    assert card(rep, comments=False)[1]["h"] == 277
+    assert card(rep, comments=False)[1]["h"] == 317
     mine = [r for r in rows if r["mine"]]
-    mine[0]["comment"] = ""                                                    # 我方一人缺：那一格第三层空着，另一格照画
+    mine[0]["comment"] = ""                                                    # 我方一人缺：那一行收回两层
     i2: dict = {}
     charts.render_card(rows, charts.head_from_report(rep, "zh"), "zh", None, "wide", i2)
-    assert i2["h"] == 294 and i2["comment_rows"] == 1
+    assert i2["h"] == 337 - 10 and i2["comment_rows"] == 1
+
+
+def test_arena_matrix_has_two_groups_of_team_size_columns():
+    axes = ["kda", "dmg", "tank", "support", "cc", "survive"]
+    for k in (2, 3):
+        rows = arena_rows(6, k)
+        mine, top = [r for r in rows if r["mine"]], [r for r in rows if r["place"] == 1]
+        png = charts.render_matrix(mine, axes, "zh", arena_head(6, k), top)
+        assert size(png) == (1200, 723)
 
 
 def test_comment_is_one_line_and_cut_by_width():
@@ -407,3 +468,11 @@ def test_card_layout_is_stored_per_target():
     assert P.hook_general(g, u1)["discord_card_layout"] == "tall"
     assert P.hook_general(g, u2) is g and P.hook_general(g, "") is g
     assert g["discord_card_layout"] == "wide"
+
+
+def test_select_keeps_my_team_when_the_lobby_is_over_25():
+    rows = arena_rows(8, 4, mine=8)                       # 32 人，我方排在最后
+    opts = D._select(rows, "zh", 6, True)["components"][0]["options"]
+    vals = [int(o["value"]) for o in opts]
+    assert len(opts) == 25 and vals == sorted(vals) and {28, 29, 30, 31} <= set(vals) and vals[:21] == list(range(21))
+    assert len(D._select(arena_rows(6, 3), "zh", 6, True)["components"][0]["options"]) == 18

@@ -103,7 +103,7 @@ def _btn_rows(rows: list) -> list:
 
 def members_rows(rep: P.Report, lang: str) -> list:
     """下拉框 / 雷达卡 / 详情对应的玩家行（charts 的行），顺序 = 全软件唯一的 `list_order`：
-    峡谷 / 大乱斗 = 我们这一队按队内名次（1–5）；斗魂 = 全场 16 人（队伍名次 → 队内名次）。"""
+    峡谷 / 大乱斗 = 我们这一队按队内名次（1–5）；斗魂 = 全场 N 人（队伍名次 → 队内名次；队数 / 每队人数按数据）。"""
     from . import charts
     arena = rep.mode == "CHERRY"
     rows = charts.rank_rows_from_report(rep, "all" if arena else "squad", lang)
@@ -115,7 +115,13 @@ def _select(rows: list, lang: str, n_axes: int = 8, arena: bool = False) -> dict
     from . import charts, score8
     bt = BTEXT[lang]
     opts = []
-    for i, r in enumerate(rows[:25]):
+    pick = list(range(len(rows)))
+    if len(pick) > 25:                                    # Discord 上限 25 项：只列前 25，我方队必在内（value 仍是原序号）
+        mine = [i for i in pick if rows[i]["mine"] and i >= 25]
+        pick = sorted([i for i in pick[:25] if not rows[i]["mine"]][:25 - len(mine) - sum(1 for i in pick[:25] if rows[i]["mine"])]
+                      + [i for i in pick[:25] if rows[i]["mine"]] + mine)[:25]
+    for i in pick:
+        r = rows[i]
         bits = [r["title"], r["champion"], charts.ROLE_SHORT[lang].get(r["role"], ""), score8.disp_text(r["total"]) if r["scored"] else "–"]
         rk = str(r["rank"]) if r["scored"] and r["rank"] else "–"
         if arena:                                         # 斗魂：队伍名次-队内名次
@@ -169,7 +175,7 @@ def message(rep: P.Report, lang: str = "zh", show_enemy: bool = True, hof_found:
                 comps.extend(_btn_rows(rows))
         if level >= 2 and ok:
             row = []
-            if rep.mode != "CHERRY":                       # 斗魂：整卡已经是全场 16 人
+            if rep.mode != "CHERRY":                       # 斗魂：整卡已经是全场每个人
                 row.append(_btn(bt["board_n"].format(n=len(rep.players)), "ss|{K}|0|t"))
             if level >= 3 and "matrix" in images:
                 row.append(_btn(bt["matrix"].get(n_axes(rep), bt["matrix"][8]), "ss|{K}|0|m"))
