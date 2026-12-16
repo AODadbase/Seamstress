@@ -423,3 +423,130 @@ def test_voice_status_flags_official_without_own_bot():
     assert vc.status()["official_no_voice"] is False
     vc.cfg.general.update(discord_mode="bot", discord_bot_token="")
     assert vc.status()["official_no_voice"] is False
+
+
+# ================================================================ 集成（flow/simplify 合并后的接缝）
+def test_settings_get_carries_official_relay(appdir, monkeypatch):
+    """界面靠 SET.official_relay 判断官方中转在不在（空 = 退回自部署、官方机器人"即将推出"）。"""
+    a = make_app(appdir)
+    monkeypatch.setattr(config_mod, "OFFICIAL_RELAY", "")
+    assert call(a, "settings_get")["data"]["official_relay"] == ""
+    monkeypatch.setattr(config_mod, "OFFICIAL_RELAY", " " + OFFICIAL + "/ ")
+    s = call(a, "settings_get")["data"]
+    assert s["official_relay"] == OFFICIAL
+    assert call(a, "settings_patch", {"path": "language", "value": "en"})["data"]["official_relay"] == OFFICIAL   # 自动保存回来的 SET 也有
+
+
+def test_official_poll_accepts_a_state_made_by_the_ui(appdir, official, monkeypatch):
+    """"发给管理员"：界面自己生成 32 位 hex state，链接交给管理员去点，本机拿同一个 state 轮询——不要求出自 discord_official_start。"""
+    relay = use(monkeypatch, fake_relay())
+    monkeypatch.setattr("webbrowser.open", lambda u: pytest.fail("poll must not open a browser"))
+    a = make_app(appdir)
+    mine = "fedcba9876543210" * 2
+    assert call(a, "discord_official_poll", {"state": mine})["data"] == {"pending": True}
+    key = relay.authorize(mine, GUILD)
+    j = call(a, "discord_official_poll", {"state": mine.upper()})["data"]           # 大小写不敏感
+    assert j["ok"] and j["key"] == key and a.cfg.general["discord_link_key"] == key
+    assert call(a, "discord_official_poll", {"state": "xyz"})["data"] == {"ok": False, "error": "bad_state"}
+
+
+def test_official_bot_stays_on_the_official_relay_when_party_uses_its_own(appdir, official, monkeypatch):
+    """组排用自己的中转（relay_mode = custom）时，官方机器人的授权 / 轮询 / 频道 / 发战报仍然找官方中转（官方 token 只在那边）。"""
+    relay = use(monkeypatch, fake_relay())
+    opened = []
+    monkeypatch.setattr("webbrowser.open", lambda u: opened.append(u) or True)
+    a = make_app(appdir)
+    call(a, "settings_patch", {"path": "party_relay", "value": MINE})
+    assert config_mod.relay_url(a.cfg.general) == MINE
+    st = call(a, "discord_official_start")["data"]["state"]
+    assert opened == [f"{OFFICIAL}/discord/official/start?state={st}"]
+    key = relay.authorize(st, GUILD)
+    assert call(a, "discord_official_poll", {"state": st})["data"]["key"] == key
+    assert call(a, "discord_official_channels")["data"]["guild_name"] == "Tea"
+    g = {**a.cfg.general, "discord_mode": "official", "discord_channel_id": CH}
+    assert config_mod.discord_relay(g) == OFFICIAL and config_mod.discord_relay({**g, "discord_mode": "bot"}) == MINE
+    assert D.configured(g)
+    ok, err, _ = D.post_info(g, {"v": 1, "channel_id": CH})
+    assert ok and err == "" and relay.posts == [(GUILD, CH)]
+
+
+def _pg(appdir, monkeypatch, **general):
+    """只带 send_bot_test 要用的东西的 PostGame（战报包换成最小的，不画图）。"""
+    from seamstress import postgame as P
+    monkeypatch.setattr(D, "bundle", lambda rep, g, *x, **k: {"v": 1, "channel_id": str(g.get("discord_channel_id") or "")})
+    monkeypatch.setattr(D, "player_pack", lambda rep, g: [])
+    pg = P.PostGame.__new__(P.PostGame)
+    pg.cfg = types.SimpleNamespace(general=dict(general))
+    pg.last, pg.hof = object(), types.SimpleNamespace(found=lambda: 0)
+    return pg
+
+
+def test_bot_test_official_mode_uses_the_link_key(appdir, official, monkeypatch):
+    relay = use(monkeypatch, fake_relay())
+    key = relay.authorize(STATE, GUILD)
+    pg = _pg(appdir, monkeypatch, discord_mode="webhook")
+    # 界面"发一条试试"：草稿里的值（还没落盘），带 discord_mode / discord_link_key / relay
+    ok, err = pg.send_bot_test({"discord_mode": "official", "discord_link_key": key, "discord_channel_id": CH, "relay": OFFICIAL})
+    assert (ok, err) == (True, "") and relay.calls[-1] == ("POST", "/discord/post", "Link " + key) and relay.posts == [(GUILD, CH)]
+    assert pg.send_bot_test({"discord_mode": "official", "discord_link_key": key, "discord_channel_id": CH_OTHER}) == (False, "channel_not_linked")
+    assert pg.send_bot_test({"discord_mode": "official", "discord_link_key": "", "discord_channel_id": CH}) == (False, "bad_link")
+    assert pg.send_bot_test({"discord_mode": "official", "discord_link_key": key, "discord_channel_id": ""}) == (False, "bad_channel")
+    assert pg.cfg.general == {"discord_mode": "webhook"}                      # 测试不改设置
+
+
+def test_bot_test_own_bot_needs_only_the_token(appdir, monkeypatch):
+    monkeypatch.setattr(config_mod, "OFFICIAL_RELAY", "")
+    relay = use(monkeypatch, FakeHttpRelay(MINE, official=False, bots={TOKEN: {"app_id": "600000000000000001", "bot_name": "B", "guilds": []}}))
+    pg = _pg(appdir, monkeypatch)
+    assert pg.send_bot_test({"discord_mode": "bot", "discord_bot_token": TOKEN, "discord_channel_id": CH}) == (False, "no_relay")
+    # 没有 app_id / public_key 也能发；relay = 界面算好的中转（自己的）
+    ok, err = pg.send_bot_test({"discord_mode": "bot", "discord_bot_token": TOKEN, "discord_channel_id": CH, "relay": MINE + "/"})
+    assert (ok, err) == (True, "") and relay.calls[-1] == ("POST", "/discord/post", "Bot " + TOKEN) and relay.posts == [("", CH)]
+    assert pg.send_bot_test({"discord_mode": "bot", "discord_bot_token": "", "discord_channel_id": CH, "relay": MINE}) == (False, "bad_token")
+    ok, err = pg.send_bot_test({"discord_bot_token": TOKEN, "discord_channel_id": CH, "relay_mode": "custom", "party_relay": MINE})
+    assert ok                                                                 # 没给 discord_mode → 按自带机器人
+
+
+def test_discord_bot_test_api_passes_ui_args(appdir, official, monkeypatch):
+    relay = use(monkeypatch, fake_relay())
+    key = relay.authorize(STATE, GUILD)
+    a = make_app(appdir)
+    a.postgame = _pg(appdir, monkeypatch)
+    r = call(a, "discord_bot_test", {"discord_mode": "official", "discord_link_key": key, "discord_channel_id": CH, "relay": OFFICIAL,
+                                     "relay_mode": "official", "party_relay": ""})
+    assert r == {"ok": True, "data": {"ok": True, "error": ""}}
+
+
+def test_flow_error_codes_are_in_errors_and_translated():
+    """ERRORS_2_2 并进了 ERRORS（test_ui_raw_keys 查 zh / en 的 dc_err_）；这里再查五种语言都有、且不是英文原文。"""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from i18n_util import NODE, load_values
+    assert set(D.ERRORS_2_2) <= set(D.ERRORS) and len(set(D.ERRORS)) == len(D.ERRORS)
+    if not NODE:
+        pytest.skip("node not installed")
+    v = load_values()
+    for code in D.ERRORS_2_2:
+        k = "dc_err_" + code
+        assert all(k in v[lang] for lang in ("zh", "en", "es", "ja", "ko")), k
+        assert all(v[lang][k] != v["en"][k] for lang in ("zh", "es", "ja", "ko")), k
+
+
+def test_settings_patch_has_the_same_side_effects_as_settings_save(appdir, monkeypatch):
+    """自动保存（settings_patch）与 settings_save 走同一个 _save_settings：落盘、对局小窗显示 / 穿透、换播放器（换后端 + 换歌曲库）。
+    语言 / 动效 / 调试模式是界面自己的副作用（flowset.js after()，与原 saveSettings() 同一组）。"""
+    for api, args in (("settings_patch", {"path": "general.player", "value": "spotify"}),
+                      ("settings_save", {"general": {"player": "spotify"}})):
+        a = make_app(appdir)
+        call(a, "settings_patch", {"path": "player", "value": "netease"})
+        call(a, "settings_patch", {"path": "overlay", "value": True})
+        seen = []
+        a.overlay = types.SimpleNamespace(in_game=True, show=lambda: seen.append("show"), hide=lambda: seen.append("hide"),
+                                          apply_clickthrough=lambda: seen.append("click"))
+        a._set_backend_player = lambda pid: seen.append(("player", pid))
+        a._activate_library = lambda: seen.append("lib")
+        out = call(a, api, args)["data"]
+        assert out["general"]["player"] == "spotify", api
+        assert seen == ["show", "click", ("player", "spotify"), "lib"], (api, seen)
+        seen.clear()
+        call(a, api, {"path": "overlay", "value": False} if api == "settings_patch" else {"general": {"overlay": False}})
+        assert seen == ["hide", "click"], (api, seen)

@@ -322,3 +322,61 @@ def test_basket_module_api_and_clear_undo(env):
     P.p.click("#toast .toast-act")
     assert P.js("() => PLBasket.count()") == 1
     P.close()
+
+
+# ---------------- 集成：官方机器人的语音提示、"发一条试试"的中转、导入链接 ----------------
+def test_official_panel_says_voice_needs_own_bot_and_tests_on_official_relay(env):
+    vs = {"on": True, "ready": False, "missing": ["token"], "deps": {}, "voices": [], "voice": None, "lang": "zh",
+          "invite_perms": 3197952, "last": {}, "running": False, "official_no_voice": True}
+    P = F.page(env, general={"discord_mode": "official", "discord_link_key": "ab" * 16, "discord_guild_name": "Friday Squad",
+                             "discord_channel_id": "c1", "discord_channel_name": "post-game", "voice_enabled": True,
+                             "relay_mode": "custom", "party_relay": "https://mine.example.workers.dev"},
+               voice_status={"ok": True, "data": vs})
+    TS.open_sec(P, "report")
+    P.p.wait_for_selector("#setbody .fx-offbox .fx-vnote .fx-st[data-k=warn]")
+    assert "语音播报只能用自己的机器人" in P.js("() => document.querySelector('#setbody .fx-vnote').innerText")
+    assert calls(P, "voice_status")[-1]["general"]["discord_mode"] == "official"
+    P.p.click("#setbody .fx-offbox .fx-test .btn")
+    P.p.wait_for_function("() => document.querySelector('#setbody .fx-test .fx-msg').textContent")
+    sent = calls(P, "discord_bot_test")[-1]
+    # 组排用自己的中转，官方机器人仍走官方中转
+    assert sent["discord_mode"] == "official" and sent["discord_link_key"] == "ab" * 16 and sent["relay"] == F.OFFICIAL
+    P.close()
+
+
+def test_import_link_routes_playlists_to_sync_and_songs_to_add_link(env):
+    song = {"id": "186016", "name": "晴天", "artist": "周杰伦", "dur": 269}
+    P = F.page(env, pl_sync={"ok": True, "data": {"seq": 7}},
+               add_link={"ok": True, "data": {"type": "song", "item": song}})
+    P.js("() => { SET.general.player = 'netease'; }")
+    r = P.js("() => importLink('分享歌单 https://music.163.com/#/playlist?id=24381616&userid=1 来听', 'dragon')")
+    assert r == {"type": "playlist", "seq": 7}
+    assert calls(P, "pl_sync") == [{"url": "分享歌单 https://music.163.com/#/playlist?id=24381616&userid=1 来听", "scene": "dragon"}]
+    assert P.js("() => document.querySelector('#syncbar').classList.contains('on')")       # 沿用进度条
+    P.js("() => { SYNC = null; }")
+    r = P.js("() => importLink('https://music.163.com/song?id=186016', 'baron')")
+    assert r["type"] == "song" and r["item"]["id"] == "186016" and r["scene"] == "baron"
+    assert calls(P, "add_link")[-1] == {"url": "https://music.163.com/song?id=186016", "scene": "baron"}
+    assert calls(P, "scene_set")[-1] == {"scene": "baron", "type": "song", "ref": "186016"}
+    # 失败：reject 一个带人话 message 和短码 code 的 Error
+    err = "e => ({code: e.code, msg: e.message})"
+    bad = P.js(f"() => importLink('hello', 'baron').catch({err})")
+    assert bad["code"] == "bad_link" and "网易云和 Spotify" in bad["msg"]
+    sp = P.js(f"() => importLink('https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M', 'baron').catch({err})")
+    assert sp["code"] == "wrong_player" and "Spotify" in sp["msg"] and "播放器" in sp["msg"]
+    assert P.js(f"() => importLink('', 'baron').catch({err})")["code"] == "empty"
+    assert P.js(f"() => importLink('https://music.163.com/album?id=1', '').catch({err})")["code"] == "album"
+    assert len(calls(P, "pl_sync")) == 1 and len(calls(P, "add_link")) == 1                # 本地就拦下了，没打后端
+    P.close()
+
+
+def test_import_link_backend_errors_become_plain_words(env):
+    P = F.page(env, add_link={"ok": False, "error": "bad_link"}, pl_sync={"ok": False, "error": "sync_busy"})
+    P.js("() => { SET.general.player = 'netease'; SYNC = null; }")
+    err = "e => ({code: e.code, msg: e.message})"
+    a = P.js(f"() => importLink('https://music.163.com/song?id=1', 'baron').catch({err})")
+    assert a["code"] == "bad_link" and "认不出" in a["msg"]
+    b = P.js(f"() => importLink('https://music.163.com/playlist?id=2', 'baron').catch({err})")
+    assert b["code"] == "sync_busy" and "正在同步" in b["msg"]
+    assert P.js("() => typeof PLBasket.importLink === 'function' && PLBasket.importLink === importLink")
+    P.close()
