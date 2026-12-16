@@ -255,3 +255,35 @@ def test_swipe_like_strokes_never_claimed_as_circle(env, kind):
     assert not P.js("p => MANAGE.claimable(MANAGE.analyze(p))", pts)
     assert not P.js("p => MANAGE.judge(p).ok", pts)
     P.close()
+
+
+@pytest.mark.parametrize("when", ["between_clicks", "during_second_press"])
+def test_double_click_survives_netease_results_arriving(env, when):
+    """网易云结果在 --d-doherty 之后异步回来、整表重画：落在两下点击之间、或第二下按住还没松开时，双击都不能丢；结果随后照常画出来。"""
+    P = open_page(env, motion="full", search=lambda a: {"ok": True, "data": [{"id": "ne1", "name": "Song NE", "sub": "X", "duration": 100}]})
+    P.js("""() => { const o = window.api; window.__hold = [];
+                    window.api = (n, a) => n === 'search' ? new Promise(r => window.__hold.push(() => r(o(n, a)))) : o(n, a); }""")
+    P.js("() => openDrawer('lobby')")
+    P.p.wait_for_selector("#drawer.open")
+    P.p.fill("#q", "Song 3")
+    P.p.wait_for_function("() => window.__hold.length >= 1")
+    P.p.wait_for_timeout(500)                       # "正在搜"已经出来（--d-doherty）
+    r = P.p.locator("#pk-main .pk-row[data-sid=s3]").bounding_box()
+    x, y = r["x"] + 60, r["y"] + r["height"] / 2
+    P.calls.clear()
+    m = P.p.mouse
+    m.click(x, y)
+    if when == "between_clicks":
+        P.js("() => window.__hold.forEach(f => f())")
+        P.p.wait_for_timeout(50)
+        m.down(click_count=2)
+    else:
+        m.down(click_count=2)
+        P.js("() => window.__hold.forEach(f => f())")
+        P.p.wait_for_timeout(50)
+    m.up(click_count=2)
+    P.p.wait_for_timeout(200)
+    names = [n for n, _ in P.calls if n in ("preview", "scene_set", "pause")]
+    assert names == ["preview", "scene_set"], names
+    P.p.wait_for_selector("#pk-main .pk-row[data-key='ne:ne1']", timeout=2000)   # 推迟的重画随后照常画出网易云结果
+    P.close()

@@ -30,6 +30,16 @@ const ICON = {
 const P = {open: false, view: 'main', q: '', rows: [], pv: '', ne: {q: '', songs: null, pls: null, err: '', loading: false, shown: false},
            neT: 0, loadT: 0, edit: null, imported: [], menu: null, built: false, plbMounted: false, from: null};
 let E = null;
+// 双击保护：网易云结果 / "正在搜"在 --d-doherty 之后异步回来，会整表重画。重画把指针下那一行换成新节点，第二下的 mousedown 和 mouseup
+// 就落在两个节点上（旧节点一被移出 DOM，浏览器就丢掉这次点击），click / dblclick 都不发，双击丢了。所以：列表里按着键时、
+// 以及松开后 --d-dblclick 之内，异步来的重画推迟到这段时间之后（打字、键盘触发的重画照常立即画）。
+const press = {down: false, upAt: -1e9, t: 0};
+const pressing = () => press.down || performance.now() - press.upAt < D.dblclick;
+function renderSoon() {
+  clearTimeout(press.t);
+  if (!pressing()) { render(); return; }
+  press.t = setTimeout(renderSoon, press.down ? D.dblclick : Math.max(0, D.dblclick - (performance.now() - press.upAt)));
+}
 
 // ---------- 骨架 ----------
 function build() {
@@ -67,6 +77,9 @@ function build() {
   E = {root, dr, forEl, cur, note, q, hint, main, libv, edit, foot, imp, dh, st, slot, drop, body};
   q.addEventListener('input', () => { P.q = q.value; P.rows = []; if (P.view === 'edit') showView('main'); schedNe(); render(); });
   q.addEventListener('keydown', onKey);
+  body.addEventListener('pointerdown', () => { press.down = true; }, true);
+  document.addEventListener('pointerup', () => { if (press.down) { press.down = false; press.upAt = performance.now(); } }, true);
+  document.addEventListener('pointercancel', () => { press.down = false; }, true);
   E.body.addEventListener('keydown', onKey);
   dr.addEventListener('keydown', e => {
     if (e.key === '/' && e.target !== q && !inField(e.target)) { e.preventDefault(); q.focus(); return; }
@@ -161,6 +174,7 @@ function remember(type, ref) {
 
 // ---------- 画 ----------
 function render() {
+  clearTimeout(press.t);
   if (!E || !P.open) return;
   const id = scene(); if (!id) return;
   renderHead(id);
@@ -319,7 +333,7 @@ function addRow(box, d, tag) {
     if (e.target.closest('.pk-act')) return;
     if (d.kind === 'all') { showView('lib'); return; }
     if (e.detail > 1) return;                     // 双击的第二下：交给 dblclick（不暂停刚开始的试听）
-    setHl(r); preview(d, r);
+    setHl(r, true); preview(d, r);            // 点的那一行就在指针下：不滚动（滚了第二下会落到别的行上）
   });
   r.addEventListener('dblclick', e => { if (e.target.closest('.pk-act') || d.kind === 'all') return; use(d); });
   r._d = d;
@@ -338,9 +352,9 @@ function hl(text, q) {                    // 命中的字加亮（--gwen-hi）�
   f.append(text.slice(0, i)); const m = h('mark', null, text.slice(i, i + q.length)); f.append(m, text.slice(i + q.length));
   return f;
 }
-function setHl(r) {
+function setHl(r, noScroll) {
   E.root.querySelectorAll('.pk-row.hl').forEach(x => x.classList.remove('hl'));
-  if (r) { r.classList.add('hl'); E.q.setAttribute('aria-activedescendant', ''); r.scrollIntoView({block: 'nearest'}); }
+  if (r) { r.classList.add('hl'); E.q.setAttribute('aria-activedescendant', ''); if (!noScroll) r.scrollIntoView({block: 'nearest'}); }
 }
 
 // ---------- 单击 = 试听，双击 / Enter = 使用 ----------
@@ -400,7 +414,7 @@ async function searchNe(force) {
   if (!q || !caps().search) return;
   if (!force && P.ne.q === q && (P.ne.songs || P.ne.loading)) return;
   P.ne = {q, songs: null, pls: null, err: '', loading: true, shown: false};
-  clearTimeout(P.loadT); P.loadT = setTimeout(() => { if (P.ne.q === q && P.ne.loading) { P.ne.shown = true; render(); } }, D.doherty);
+  clearTimeout(P.loadT); P.loadT = setTimeout(() => { if (P.ne.q === q && P.ne.loading) { P.ne.shown = true; renderSoon(); } }, D.doherty);
   const ne = P.ne;
   try {
     const [songs, pls] = await Promise.all([W.api('search', {q, kind: 'song'}), W.api('search', {q, kind: 'playlist'}).catch(() => [])]);
@@ -410,7 +424,7 @@ async function searchNe(force) {
     if (P.ne !== ne) return;
     Object.assign(ne, {err: e.message || 'error', loading: false});
   }
-  render();
+  renderSoon();
 }
 
 // ---------- 键盘 ----------
