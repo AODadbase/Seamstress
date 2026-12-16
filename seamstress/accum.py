@@ -9,6 +9,8 @@
 - **版本衰减** `weight()`：当前版本 1.0，每隔一个版本 ×0.85（约 4 个版本减半），≥ 24 个版本或 ≥ 365 天 = 0。
 - **清理** `purge()`：启动时和每次保存前，删掉 ≥ 365 天 / ≥ 24 个版本的格子；格子数超过 `MAX_CELLS` 时先删最旧的。
 - **版本迁移**：文件带 `v`；旧版本按 `MIGRATIONS` 逐级升级；比本程序新的文件改名留底后重新开始（不覆盖看不懂的数据）。
+- **留底文件**（`.bad-<时间>` / `.v<N>.bak`）：最多留一份（新的替掉旧的），启动时超过一年的删掉，"清除积累数据"全部删掉；
+  没写完的临时文件（`.tmp`）启动时超过一小时的删掉。写盘用独立临时文件 + 跨进程锁（`atomic`），两个 App 同时保存也写不坏。
 """
 from __future__ import annotations
 
@@ -16,8 +18,11 @@ import json
 import logging
 import math
 import os
+import re
 import threading
 import time
+
+from . import atomic
 
 log = logging.getLogger(__name__)
 
@@ -29,6 +34,7 @@ DECAY = 0.85                     # 每个版本的权重系数
 PATCH_DAYS = 14.0                # 跨赛季（大版本号变了）时按日期折算版本数
 MAX_CELLS = 3000
 TIER_BUCKETS = ("low", "mid", "high", "apex")            # 黑铁–白银 / 黄金–铂金 / 翡翠–钻石 / 大师以上；未知 = ""
+TMP_STALE_S = 3600.0             # 启动时删掉超过这么久的临时文件（更新的可能是另一个 App 正在写）
 MIGRATIONS: dict = {}            # {旧版本号: 函数(data) -> 下一版本的 data}；v1 是第一版，暂时为空
 
 
@@ -66,6 +72,17 @@ def weight(now_patch: str, patch: str, age_days: float) -> float:
     return 0.0 if d >= MAX_PATCHES else DECAY ** d
 
 
+_BACKUP = re.compile(r"\.bad-(\d{1,12})|\.v\d{1,6}\.bak")
+
+
+def _rm(path: str) -> int:
+    try:
+        os.remove(path)
+        return 1
+    except OSError:
+        return 0
+
+
 def _key(patch: str, mode: str, role: str, champ: int, bucket: str) -> str:
     return f"{patch}|{mode}|{role}|{int(champ)}|{bucket}"
 
@@ -76,6 +93,7 @@ class Store:
         self.clock = clock
         self.lock = threading.RLock()
         self.data = self._load()
+        self.purge_files()
         if self.purge():
             self.save()
 
@@ -121,31 +139,72 @@ class Store:
         return {"v": V, "cells": cells}
 
     def _aside(self, suffix: str) -> None:
+        """看不懂的文件改名留底；之前的留底先删掉（最多留一份）。"""
+        for f in self._files(backups=True, temps=False):
+            _rm(f)
         try:
             os.replace(self.path, self.path + suffix)
         except OSError:
             pass
 
-    def save(self) -> None:
+    def _files(self, backups: bool = True, temps: bool = True) -> list:
+        """这个文件的留底 / 临时文件（完整路径）。"""
         if not self.path:
-            return
+            return []
+        d, base = os.path.split(os.path.abspath(self.path))
+        try:
+            names = os.listdir(d)
+        except OSError:
+            return []
+        out = []
+        for n in names:
+            if backups and _BACKUP.fullmatch(n[len(base):] if n.startswith(base) else ""):
+                out.append(os.path.join(d, n))
+            elif temps and atomic.is_temp_of(self.path, n):
+                out.append(os.path.join(d, n))
+        return out
+
+    def purge_files(self) -> int:
+        """启动时：超过一年的留底、超过一小时的临时文件删掉；留底多于一份时只留最新的。返回删掉的个数。"""
+        now = self.clock()
+        n = 0
+        backs = []
+        for f in self._files():
+            m = _BACKUP.fullmatch(f[len(os.path.abspath(self.path)):])
+            try:
+                t = float(m.group(1)) if m and m.group(1) else os.path.getmtime(f)
+            except OSError:
+                continue
+            if m is None:
+                if now - t > TMP_STALE_S:
+                    n += _rm(f)
+            elif now - t >= MAX_AGE_DAYS * DAY:
+                n += _rm(f)
+            else:
+                backs.append((t, f))
+        for _t, f in sorted(backs, reverse=True)[1:]:
+            n += _rm(f)
+        return n
+
+    def save(self) -> bool:
+        if not self.path:
+            return True
         with self.lock:
             self.purge()
             text = json.dumps(self.data, ensure_ascii=False, separators=(",", ":"))
-        tmp = self.path + ".tmp"
-        try:
-            os.makedirs(os.path.dirname(os.path.abspath(tmp)), exist_ok=True)
-            with open(tmp, "w", encoding="utf-8") as f:
-                f.write(text)
-            os.replace(tmp, self.path)
-        except OSError:
-            log.warning("保存评分校准数据失败", exc_info=True)
+            ok = atomic.write_text(self.path, text)      # 在锁里写：同一进程的 learn / clear 不会交错
+        if not ok:
+            log.warning("保存评分校准数据失败")
+        return ok
 
-    def clear(self) -> None:
-        """设置里的"清除积累数据"：清空并立刻写盘。"""
+    def clear(self) -> bool:
+        """设置里的"清除积累数据"：清空并立刻写盘，留底 / 临时文件一起删掉。返回是否写盘成功。"""
         with self.lock:
             self.data = self._empty()
-        self.save()
+            ok = self.save()
+            for f in self._files():
+                _rm(f)
+        return ok
 
     def today(self) -> int:
         return int(self.clock() // DAY)
