@@ -813,3 +813,27 @@ def test_settings_page_has_the_two_toggles_and_the_clear_button():
         text = " ".join(i18n[lang][k] for k in keys).lower()
         for bad in ("基线", "权重", "加分", "扣分", "baseline", "weight", "bonus", "penalt", "percentil", "分位"):
             assert bad not in text, (lang, bad)
+
+
+def test_startup_purges_old_calibration_data_and_stale_cache_even_when_switched_off(tmp_path):
+    now = time.time()
+    day = int(now // 86400)
+    (tmp_path / "score_accum.json").write_text(json.dumps({"v": 1, "cells": {
+        "15.20|sr|TOP|0|mid": {"t": day - 400, "n": 3, "s": {"dmg_pm": [3, 1800.0]}},
+        "16.24|sr|TOP|0|mid": {"t": day - 2, "n": 3, "s": {"dmg_pm": [3, 1800.0]}}}}), encoding="utf-8")
+    (tmp_path / "opgg_cache.json").write_text(json.dumps({"v": 1, "day": "", "n": 0, "e": {
+        "an|AHRI|mid|all": {"t": now - 60 * 86400, "p": "16.10", "d": {"kda": 2.0}},
+        "an|ZED|mid|all": {"t": now - 3600, "p": "16.24", "d": {"kda": 2.0}}}}), encoding="utf-8")
+    ad = A.Adjuster(Cfg(opgg_ref=False, score_learn=False), str(tmp_path))
+    ad.startup()
+    cells = json.loads((tmp_path / "score_accum.json").read_text(encoding="utf-8"))["cells"]
+    assert set(cells) == {"16.24|sr|TOP|0|mid"}
+    assert set(json.loads((tmp_path / "opgg_cache.json").read_text(encoding="utf-8"))["e"]) == {"an|ZED|mid|all"}
+    A.Adjuster(Cfg(), None).startup()                               # 没有目录：什么都不做，也不抛
+
+
+def test_kda_expectation_uses_the_all_tier_lane_table_only(fx):
+    meta = opgg.extract_meta(opgg.parse_compact(opgg.tool_text(fx["meta"])))
+    base = A.opgg_kda_logs(meta, None, "VIKTOR", "mid")
+    assert base and A.opgg_kda_logs(meta, {"kda": 9.0, "play": 99999, "vs": {}}, "VIKTOR", "mid") == base
+    assert A.opgg_kda_logs(None, {"kda": 9.0, "play": 99999}, "VIKTOR", "mid") == {}

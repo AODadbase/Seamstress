@@ -294,6 +294,7 @@ class Client:
         self.fails = 0
         self.until = 0.0                           # 熔断到这个时刻
         self.calls = 0                             # 本进程发出的请求数（测试 / 诊断）
+        self.dropped = 0                           # 载入时丢掉的过期条目数
         self.data = self._load()
 
     # ---- 存储 ----
@@ -308,8 +309,11 @@ class Client:
                 d = json.load(f)
             if not isinstance(d, dict) or d.get("v") != V or not isinstance(d.get("e"), dict):
                 raise ValueError("bad cache")
-            return {"v": V, "day": str(d.get("day") or ""), "n": int(d.get("n") or 0),
-                    "e": {k: e for k, e in d["e"].items() if isinstance(e, dict) and isinstance(e.get("t"), (int, float))}}
+            now = self.clock()                     # 启动时就丢掉超过 STALE_MAX 的条目
+            e = {k: e for k, e in d["e"].items() if isinstance(e, dict) and isinstance(e.get("t"), (int, float))
+                 and 0 <= now - e["t"] < STALE_MAX}
+            self.dropped = len(d["e"]) - len(e)
+            return {"v": V, "day": str(d.get("day") or ""), "n": int(d.get("n") or 0), "e": e}
         except FileNotFoundError:
             return self._empty()
         except Exception:

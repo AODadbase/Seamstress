@@ -2952,6 +2952,7 @@ class PostGame:
         try:                               # R211：评分期望修正（OP.GG 缓存 + 本机校准数据，和名人堂放一起）
             from . import adjust
             self.adjuster = adjust.Adjuster(cfg, os.path.dirname(os.path.abspath(path)) if path else None)
+            self.adjuster.startup()        # 启动时清理过期（≥ 1 年 / ≥ 24 个版本）的本机数据和 OP.GG 缓存
         except Exception:
             log.warning("评分期望修正初始化失败，按不修正评分", exc_info=True)
             self.adjuster = None

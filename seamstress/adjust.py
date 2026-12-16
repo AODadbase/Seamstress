@@ -6,7 +6,7 @@
 
     ln f = clamp(英雄, ±ln 1.5) + clamp(段位, ±ln 1.15)，合计再 clamp 到 ±ln 1.6
     英雄 = (K_PRIOR × 先验 + n × 本机) / (K_PRIOR + n)
-        先验：KDA / 击杀用 OP.GG（这个英雄在这个分路、这个段位的 KDA 与场均击杀 ÷ 分路平均），没有就用英雄类型表；
+        先验：KDA / 击杀用 OP.GG（这个英雄在这个分路的 KDA 与场均击杀 ÷ 分路平均，全段位），没有就用英雄类型表；
               输出 / 承伤 / 控制 / 治疗用英雄类型表（`CLASS_SR`，随软件发布；类型来自 `champ_classes.json`）
         本机：`accum.Store` 里这个英雄在这个分路的加权平均 ÷ 这个分路所有人的加权平均（n = 有效样本数，随版本衰减）
     段位 = TIER_SLOPE[小维度] × (对局平均段位 − T_REF)        （分均补刀 / 经济 / 视野 / 眼）
@@ -50,7 +50,6 @@ WR_SHRINK = 200.0                # 对位胜率向 50% 收缩的虚拟场次
 WR_MIN_PLAY = 60
 APEX_MATCH = 0.5                 # 大师以上：对位数据是全段位的，影响减半
 OPGG_CONF = 1000.0               # OP.GG 英雄数据的置信度 = 场次 / (场次 + 1000)
-TIER_MIN_PLAY = 300              # 同段位英雄数据不到这么多场：用全段位的
 
 # 段位斜率（每个大段的 ln 变化）：段位越高，补刀 / 经济 / 视野的常态越高
 TIER_SLOPE = {"cs_pm": 0.030, "gold_pm": 0.015, "vis_pm": 0.020, "wards_pm": 0.020, "pinks_pm": 0.040, "wkill_pm": 0.030}
@@ -156,7 +155,9 @@ def class_log(profile_id: str, role: str, tag: str, mid: str) -> float:
 
 
 def opgg_kda_logs(meta, analysis, og: str, pos: str) -> dict:
-    """OP.GG → {"kills", "kda_ratio", "deaths"} 的 ln 系数（相对分路平均，按场次收缩）。没有数据 → {}。"""
+    """OP.GG → {"kills", "kda_ratio", "deaths"} 的 ln 系数（这个英雄 ÷ 分路平均，按场次收缩）。没有数据 → {}。
+    只用分路强度表（全段位）：它没有段位参数，拿同段位的英雄 KDA 去比全段位的分路平均会把"段位"算进"英雄"里
+    （黑铁的亚索 KDA 1.46、大师 1.77）。同段位的英雄分析只用在对位上。`analysis` 参数保留给调用方，不参与计算。"""
     out = {}
     try:
         rows, avg = (meta or {}).get(pos) or {}, ((meta or {}).get("avg") or {}).get(pos)
@@ -167,8 +168,6 @@ def opgg_kda_logs(meta, analysis, og: str, pos: str) -> dict:
             if row[1] > 0:
                 out["kills"] = _clamp(LN(row[1] / avg[0]) * conf, CAP_KDA)
             kda, play = row[2], row[0]
-        if analysis and avg and avg[1] > 0 and (analysis.get("play") or 0) >= TIER_MIN_PLAY and (analysis.get("kda") or 0) > 0:
-            kda, play = analysis["kda"], analysis["play"]          # 同段位的优先
         if kda and play and avg and avg[1] > 0:
             v = _clamp(LN(kda / avg[1]) * play / (play + OPGG_CONF), CAP_KDA)
             out["kda_ratio"] = v
@@ -478,6 +477,17 @@ class Adjuster:
         except Exception:
             log.warning("记录评分校准数据出错", exc_info=True)
             return False
+
+    def startup(self) -> None:
+        """App 启动时：载入本机数据（载入时清理过期格子并写回）、OP.GG 缓存（载入时丢掉过期条目）。开关关着也清理。不抛。"""
+        try:
+            self.store()
+            if self.dir and os.path.exists(os.path.join(self.dir, "opgg_cache.json")):
+                c = self.client()
+                if c.dropped:
+                    c.save()
+        except Exception:
+            log.warning("启动时清理评分校准数据出错", exc_info=True)
 
     def clear(self) -> None:
         """设置里的"清除积累数据"：本机评分校准数据和 OP.GG 缓存一起清空。"""
