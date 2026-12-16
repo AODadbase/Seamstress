@@ -1,4 +1,9 @@
-"""读取 config.toml，并补齐默认值。"""
+"""读取 config.toml，并补齐默认值。
+
+2.2 flow：组队中转默认用官方中转（OFFICIAL_RELAY），自部署是备选（relay_mode = custom）；**所有读中转地址的地方都走
+relay_url(g)**，不要再直接读 party_relay。老配置里填过 party_relay 的 → 第一次加载时迁移成 relay_mode = custom。
+Discord 战报多了 discord_mode = "official"（官方机器人：只存一把 Link key，见 relay/src/index.js 的 /discord/official/*）。
+"""
 from __future__ import annotations
 
 import copy
@@ -63,7 +68,14 @@ DEFAULT_GENERAL = {
     "language": "",               # zh / en；空 = 第一次打开时询问
     # ---- 组队同步 ----
     "party_sync": True,           # 同一个 party 里都开着 Seamstress 时一起放同一首歌（需要填中转地址）
-    "party_relay": "",            # 你部署的中转地址，例如 https://seamstress-relay.xxx.workers.dev
+    "party_relay": "",            # 你部署的中转地址，例如 https://seamstress-relay.xxx.workers.dev（2.2 flow：relay_mode = custom 时才用）
+    # ---- 2.2 flow：官方中转 + 官方机器人（默认），自部署备选 ----
+    # official（OFFICIAL_RELAY）/ custom（party_relay）；"" = 还没选过：按 relay_mode_of() 算（新用户 = official，
+    # 填过 party_relay 的老配置 = custom，第一次加载时写进 settings.json）
+    "relay_mode": "",
+    "discord_link_key": "",       # 官方机器人：OAuth 换来的 Link key（32 hex，只对应一个服务器；机密，不进预设）
+    "discord_guild_name": "",     # 官方机器人 / 自带机器人：所选服务器的名字（只给设置页显示）
+    "discord_channel_name": "",   # 所选频道的名字（只给设置页显示；发消息只认 discord_channel_id）
     # ---- 赛后战报 ----
     "discord_report": False,      # 每局结束后把战报（伤害/承伤/治疗 + 称号 + 成就）发到 Discord
     "discord_webhook": "",        # 旧版：只有一个 Webhook（会自动迁移到 discord_hooks）
@@ -108,7 +120,7 @@ DEFAULT_GENERAL = {
     # ---- 2.1.1（R211）：评分期望修正的两个开关（设置 › 战报）----
     "opgg_ref": True,             # 使用 OP.GG 参考数据（赛后只查本局出现的英雄 / 对位；不带任何玩家信息）
     "score_learn": True,          # 本机评分校准数据（匿名累计，只在本机，按版本淡出，最多一年）
-    "discord_mode": "webhook",    # webhook / bot
+    "discord_mode": "webhook",    # webhook / bot / official（2.2 flow：官方机器人，经官方中转、Authorization: Link）
     "discord_bot_token": "",
     "discord_app_id": "",
     "discord_public_key": "",
@@ -151,6 +163,34 @@ NEW_GENERAL_KEYS_2_1_2 = ("voice_enabled", "voice_user_id", "voice_name", "voice
 NEW_GENERAL_KEYS_2_1_4 = ("voice_engine_mode", "ai_deepseek_key", "ai_azure_key", "ai_azure_region", "ai_azure_voice",
                           "ai_daily_cap")
 
+# 2.2 flow：官方中转 / 官方机器人
+NEW_GENERAL_KEYS_2_2 = ("relay_mode", "discord_link_key", "discord_guild_name", "discord_channel_name")
+RELAY_MODES = ("official", "custom")
+DISCORD_MODES = ("webhook", "bot", "official")
+
+# 官方中转地址（George 部署后填，例如 https://seamstress-relay.<子域>.workers.dev）。空 = 还没有官方中转：
+# relay_url() 在 official 模式下返回 ""，界面退回"用自己的中转"。
+OFFICIAL_RELAY = ""
+
+
+def relay_mode_of(g: dict | None) -> str:
+    """2.2 flow：生效的中转模式。relay_mode 没选过（""）→ 填了 party_relay 就是 custom（老配置），否则 official（新用户默认）。"""
+    g = g or {}
+    mode = str(g.get("relay_mode") or "")
+    if mode in RELAY_MODES:
+        return mode
+    return "custom" if str(g.get("party_relay") or "").strip() else "official"
+
+
+def relay_url(g: dict | None) -> str:
+    """2.2 flow：当前该连的中转地址（不带结尾斜杠）。custom 且填了 party_relay → party_relay；否则 → OFFICIAL_RELAY（可能是 ""）。"""
+    g = g or {}
+    custom = str(g.get("party_relay") or "").strip().rstrip("/")
+    if relay_mode_of(g) == "custom" and custom:
+        return custom
+    return str(OFFICIAL_RELAY or "").strip().rstrip("/")
+
+
 # 2.0.2 新增的设置键（A.4 末）；预设白名单（H.1）按需从这里取
 NEW_GENERAL_KEYS_2_0_2 = ("bets_enabled", "discord_coins", "loan_confirm", "share_balance", "discord_radar",
                           "fame_announce", "onboard_v", "nav_page", "motion_level", "debrief_auto")
@@ -168,7 +208,7 @@ SETTINGS_GENERAL_KEYS = ("fade_out_ms", "fade_in_ms", "music_volume", "min_play_
                          "discord_report", "discord_webhook", "discord_enemy", "discord_hooks", "discord_target",
                          "overlay", "overlay_clickthrough", "overlay_opacity", "overlay_x", "overlay_y") \
     + NEW_GENERAL_KEYS_2_0_2 + NEW_GENERAL_KEYS_2_0_3 + NEW_GENERAL_KEYS_2_1_0_UI + NEW_GENERAL_KEYS_2_1_0_STATE + NEW_GENERAL_KEYS_2_1_1 \
-    + NEW_GENERAL_KEYS_2_1_2 + NEW_GENERAL_KEYS_2_1_4
+    + NEW_GENERAL_KEYS_2_1_2 + NEW_GENERAL_KEYS_2_1_4 + NEW_GENERAL_KEYS_2_2
 SETTINGS_MOMENT_KEYS = ("enabled", "team", "game_volume", "cooldown")
 
 DEFAULT_MOMENT = {
@@ -335,6 +375,7 @@ def load(path: str | None = None) -> Config:
     cfg = Config(general=general, moments=moments, path=path)
     apply_settings(cfg, load_settings())
     _migrate_rules(cfg)
+    _migrate_relay(cfg)
     return cfg
 
 
@@ -353,6 +394,18 @@ def _migrate_rules(cfg: "Config") -> None:
         save_settings(cfg, new)
     except OSError:
         cfg.general.update(new)
+
+
+def _migrate_relay(cfg: "Config") -> None:
+    """2.2 flow：还没选过 relay_mode、又填过 party_relay（settings.json 或 config.toml）的老用户 → 写一次 custom。
+    新用户什么都不写（relay_mode 留空 = official，见 relay_mode_of）。之后只由用户自己改。"""
+    if cfg.general.get("relay_mode") in RELAY_MODES or not str(cfg.general.get("party_relay") or "").strip():
+        return
+    mode = "custom"
+    try:
+        save_settings(cfg, {"relay_mode": mode})
+    except OSError:
+        cfg.general["relay_mode"] = mode
 
 
 # ---------- 设置页面保存的内容（settings.json，优先于 config.toml） ----------
@@ -392,6 +445,15 @@ def _clean_general(k: str, v):
         return "".join(str(v or "").split())[:300]
     if k == "ai_azure_region":
         return "".join(str(v or "").split()).lower()[:40]
+    if k == "relay_mode":                                 # 2.2 flow（"" = 还没选过）
+        return v if v in RELAY_MODES else ""
+    if k == "discord_mode":
+        return v if v in DISCORD_MODES else "webhook"
+    if k == "discord_link_key":
+        v = str(v or "").strip().lower()
+        return v if len(v) == 32 and all(c in "0123456789abcdef" for c in v) else ""
+    if k in ("discord_guild_name", "discord_channel_name"):
+        return str(v or "").strip()[:100]
     if k == "ai_daily_cap":
         try:
             return max(0, min(200, int(v)))
@@ -425,7 +487,11 @@ def save_settings(cfg: "Config", general: dict | None = None, moments: dict | No
     import json
     data = load_settings()
     g = data.setdefault("general", {})
-    for k, v in (general or {}).items():
+    general = dict(general or {})
+    # 2.2 flow：填了自己的中转地址（旧界面 / "加入朋友的中转"）又没说模式 → 就是要用它
+    if str(general.get("party_relay") or "").strip() and "relay_mode" not in general:
+        general["relay_mode"] = "custom"
+    for k, v in general.items():
         if k in SETTINGS_GENERAL_KEYS:
             g[k] = _clean_general(k, v)
     mm = data.setdefault("moments", {})

@@ -2,6 +2,10 @@
 
 界面是 seamstress/ui/index.html，由本机 127.0.0.1 上的小服务器提供。
 装了 pywebview 时显示在独立窗口里（像普通 App），否则自动用默认浏览器打开。
+
+2.2 flow（简化使用流程）新接口：discord_setup / discord_official_start / discord_official_poll / discord_official_channels
+（官方机器人 + 自带机器人一步连接）、clip_peek（剪贴板识别）、pl_suggest_name、settings_patch（设置页自动保存）；
+pl_create 多了 scene / items，pl_add 多了 items。中转地址一律 config.relay_url()。
 """
 from __future__ import annotations
 
@@ -107,6 +111,8 @@ def wire_catalog(postgame, lcu=None, app_dir: str | None = None, watcher=None):
 
 
 COIN_APIS = ("coins", "loan_repay")
+# 2.2 flow：设置页的一步连接 / 剪贴板识别（App._flow_api）
+FLOW_APIS = ("discord_setup", "discord_official_start", "discord_official_poll", "discord_official_channels", "clip_peek")
 VOICE_APIS = ("voice_status", "voice_preview", "voice_test", "voice_detect_user",          # R212：设置 › 战报 › 语音播报
               "voice_ai_voices", "voice_ai_test")                                       # R214：AI 版（Azure 声音列表 / 测试 AI）
 
@@ -555,6 +561,79 @@ class App:
         except Exception:
             log.debug("更新对局小窗失败", exc_info=True)
 
+    def _save_settings(self, general: dict | None, moments: dict | None) -> dict:
+        """settings_save / settings_patch 共用：落盘 → 副作用（小窗、换播放器）→ 新的 SET。"""
+        old_player = players.current(self.cfg.general)
+        config_mod.save_settings(self.cfg, general, moments)
+        self._after_settings()
+        new_player = players.current(self.cfg.general)
+        if new_player != old_player:
+            self._set_backend_player(new_player)
+            self._activate_library()
+            log.info("播放器改为 %s（换用它自己的歌曲库）", new_player)
+        return self._settings_json()
+
+    def _settings_patch(self, path: str, value) -> dict:
+        """2.2 flow：path = "general.<键>"（或直接 "<键>"）/ "moments.<场景>.<键>"；只认设置页能改的键，别的 → bad_path。"""
+        parts = path.split(".")
+        if parts[0] == "general" and len(parts) == 2:
+            parts = parts[1:]
+        if len(parts) == 1 and parts[0] in config_mod.SETTINGS_GENERAL_KEYS:
+            return self._save_settings({parts[0]: value}, None)
+        if (len(parts) == 3 and parts[0] == "moments" and parts[1] in self.cfg.moments
+                and parts[2] in config_mod.SETTINGS_MOMENT_KEYS):
+            return self._save_settings(None, {parts[1]: {parts[2]: value}})
+        raise ApiError("bad_path")
+
+    def _scene_set(self, sid: str, kind: str, ref: str) -> dict:
+        lib, mom = self.lib, self.cfg.moments
+        lib.set_scene(sid, kind, ref)
+        if self.engine.current_id == sid:
+            # 正在放（或试听）这个场景：马上换成新选的音乐
+            self.engine.play(mom[sid], force=True)
+        k, label = lib.scene_label(sid)
+        log.info("【%s】换成%s「%s」", mom[sid].name, "歌单" if k == "playlist" else "", label)
+        return self._moment_json(mom[sid])
+
+    # ---------- 2.2 flow：一步连接（Discord）/ 剪贴板识别 ----------
+    def _flow_api(self, name: str, a: dict):
+        from . import discord_bot
+        g = self.cfg.general
+        relay = config_mod.relay_url(g)
+        if name == "discord_setup":         # 自带机器人：token → 中转查应用、设交互端点、列服务器 / 频道（原样返回）
+            out = discord_bot.setup(relay, str(a.get("token") or g.get("discord_bot_token") or ""))
+            if out.get("ok") and discord_bot.SNOWFLAKE_RE.match(str(out.get("app_id") or "")):
+                # 顺手记下应用 id（邀请链接 / 语音"从 Discord 读取"用；不再让用户填）
+                config_mod.save_settings(self.cfg, {"discord_app_id": str(out["app_id"])}, None)
+            return out
+        if name == "discord_official_start":   # 官方机器人：系统浏览器打开授权页，返回 state 给界面轮询
+            import secrets
+            import webbrowser
+            if not relay.startswith("https://"):
+                return {"ok": False, "error": "no_relay"}
+            if not discord_bot.relay_official(relay):
+                return {"ok": False, "error": "official_not_enabled"}
+            state = secrets.token_hex(16)
+            webbrowser.open(f"{relay}/discord/official/start?state={state}")
+            return {"ok": True, "state": state}
+        if name == "discord_official_poll":
+            out = discord_bot.official_poll(relay, str(a.get("state") or ""))
+            if out.get("ok") and discord_bot.LINK_RE.match(str(out.get("key") or "")):
+                # key 只给这一次：马上存下（之后发战报 / 换频道都用它）
+                config_mod.save_settings(self.cfg, {"discord_link_key": out["key"],
+                                                    "discord_guild_name": str(out.get("guild_name") or "")}, None)
+                log.info("官方机器人已连接到服务器")
+            return out
+        if name == "discord_official_channels":
+            return discord_bot.official_channels(relay, str(g.get("discord_link_key") or ""))
+        if name == "clip_peek":             # 窗口拿到焦点时：剪贴板里是不是设置要填的东西（同一个值只报一次）
+            if getattr(self, "_clip", None) is None:
+                from .clipboard import Peeker
+                self._clip = Peeker()
+            mine = [relay, g.get("party_relay"), g.get("discord_bot_token")] + [h.get("url") for h in postgame_mod.hooks(g)]
+            return self._clip.peek(ignore=mine)
+        raise KeyError(name)
+
     def _preset_api(self, name: str, a: dict):
         try:
             out = presets_mod.api(self.presets, self.cfg, self.lib, self._lib_for, name, a)
@@ -630,6 +709,7 @@ class App:
         gen = {k: g.get(k) for k in keys}
         gen["discord_hooks"] = postgame_mod.hooks(g)      # 旧版单个 Webhook 也算进来
         gen["discord_webhook"] = ""
+        gen["relay_mode"] = config_mod.relay_mode_of(g)  # 2.2 flow：没选过的也给生效值（official / custom）
         return {"general": gen,
                 "moments": {mid: {"enabled": m.enabled, "team": m.team, "game_volume": m.game_volume,
                                   "cooldown": m.cooldown, "phase": m.phase}
@@ -689,7 +769,8 @@ class App:
         def run():
             try:
                 url = relay_deploy.deploy(token, progress=lambda k: self.relay_job.update(step=k))
-                config_mod.save_settings(self.cfg, {"party_relay": url, "party_sync": True}, None)
+                # 2.2 flow：部署了自己的中转 = 改用它（relay_mode = custom）
+                config_mod.save_settings(self.cfg, {"party_relay": url, "relay_mode": "custom", "party_sync": True}, None)
                 self.relay_job.update(url=url, step="done")
             except relay_deploy.DeployError as e:
                 log.info("部署中转失败：%s", e)
@@ -733,13 +814,19 @@ class App:
         if name == "relay_deploy":
             return self._relay_deploy(str(a.get("token") or ""))
         if name == "relay_state":
-            return self.relay_job
+            job = dict(self.relay_job)
+            if job.get("error"):                # 2.2 flow：错误码 → 一句人话（界面直接显示）
+                from . import relay_deploy
+                job["message"] = relay_deploy.explain(job["error"], job.get("detail", ""), self.cfg.general.get("language") or "zh")
+            return job
         if name == "relay_check":
             from . import relay_deploy
-            return relay_deploy.check(str(a.get("url") or self.cfg.general.get("party_relay") or ""))
+            return relay_deploy.check(str(a.get("url") or config_mod.relay_url(self.cfg.general)))
         if name == "relay_proto":           # P6：0 连不上 / 1 旧中转（需要重新部署）/ 2 新中转
             from . import relay_deploy
-            return {"proto": relay_deploy.proto(str(a.get("url") or self.cfg.general.get("party_relay") or ""))}
+            return {"proto": relay_deploy.proto(str(a.get("url") or config_mod.relay_url(self.cfg.general)))}
+        if name in FLOW_APIS:               # 2.2 flow：一步连接 / 剪贴板识别
+            return self._flow_api(name, a)
         if name == "hall_of_fame":
             return self.postgame.hof.to_json()
         if name in ACH_APIS:
@@ -764,7 +851,7 @@ class App:
             from .voice import INVITE_PERMS as VOICE_INVITE_PERMS
             return {"invite": discord_bot.invite_url(str(a.get("app_id") or "")),
                     "invite_voice": discord_bot.invite_url(str(a.get("app_id") or ""), VOICE_INVITE_PERMS),
-                    "endpoint": discord_bot.endpoint_url(str(a.get("relay") or self.cfg.general.get("party_relay") or "")),
+                    "endpoint": discord_bot.endpoint_url(str(a.get("relay") or config_mod.relay_url(self.cfg.general))),
                     "perms": discord_bot.INVITE_PERMS}
         if name in VOICE_APIS:               # R212：设置 › 战报 › 语音播报
             return voice_api(getattr(self, "voice", None), self.postgame, name, a)
@@ -871,8 +958,17 @@ class App:
             lib.set_kind(str(a["id"]), a.get("kind", "bgm"))
             return lib.songs.get(str(a["id"]))
         if name == "pl_create":
-            p = lib.create_playlist(a.get("name", ""), [str(x) for x in a.get("songs") or []])
+            # 2.2 flow：scene = 建好直接套用到这个场景（同 scene_set）；items = 歌单托盘里的歌（不在库里的先加进库）
+            scene = str(a.get("scene") or "")
+            if scene and scene not in mom:
+                raise KeyError(scene)
+            ids = [str(x) for x in a.get("songs") or []]
+            ids += [x for x in lib.add_items(a.get("items")) if x not in ids]
+            pname = a.get("name", "") or (lib.unique_name(mom[scene].name + "歌单") if scene else "")
+            p = lib.create_playlist(pname, ids)
             log.info("新建歌单「%s」（%d 首）", p["name"], len(p["songs"]))
+            if scene:
+                return {**p, "scene": self._scene_set(scene, "playlist", p["id"])}
             return p
         if name == "pl_update":
             songs = a.get("songs")
@@ -882,8 +978,14 @@ class App:
             p = lib.playlists[a["id"]]
             if p["kind"] != "custom":
                 raise ValueError("not_custom")
-            lib.update_playlist(a["id"], None, p["songs"] + [str(x) for x in a.get("songs") or [] if str(x) not in p["songs"]])
+            new = [str(x) for x in a.get("songs") or []] + lib.add_items(a.get("items"))     # 2.2 flow：items
+            lib.update_playlist(a["id"], None, p["songs"] + [x for i, x in enumerate(new) if x not in p["songs"] and x not in new[:i]])
             return lib.playlists[a["id"]]
+        if name == "pl_suggest_name":       # 2.2 flow："<场景名>歌单"，重名加序号
+            sid = str(a.get("scene") or "")
+            if sid not in mom:
+                raise KeyError(sid)
+            return {"name": lib.unique_name(mom[sid].name + "歌单")}
         if name == "pl_delete":
             lib.delete_playlist(a["id"])
             return True
@@ -911,13 +1013,7 @@ class App:
             sid = a["scene"]
             if sid not in mom:
                 raise KeyError(sid)
-            lib.set_scene(sid, a.get("type", ""), str(a.get("ref", "")))
-            if self.engine.current_id == sid:
-                # 正在放（或试听）这个场景：马上换成新选的音乐
-                self.engine.play(mom[sid], force=True)
-            k, label = lib.scene_label(sid)
-            log.info("【%s】换成%s「%s」", mom[sid].name, "歌单" if k == "playlist" else "", label)
-            return self._moment_json(mom[sid])
+            return self._scene_set(sid, a.get("type", ""), str(a.get("ref", "")))
         # ---------- 每日塔罗 ----------
         if name == "tarot":
             return lib.tarot_json()
@@ -967,15 +1063,9 @@ class App:
         if name == "settings_get":
             return self._settings_json()
         if name == "settings_save":
-            old_player = players.current(self.cfg.general)
-            config_mod.save_settings(self.cfg, a.get("general"), a.get("moments"))
-            self._after_settings()
-            new_player = players.current(self.cfg.general)
-            if new_player != old_player:
-                self._set_backend_player(new_player)
-                self._activate_library()
-                log.info("播放器改为 %s（换用它自己的歌曲库）", new_player)
-            return self._settings_json()
+            return self._save_settings(a.get("general"), a.get("moments"))
+        if name == "settings_patch":        # 2.2 flow：设置页自动保存，一次只改一个键
+            return self._settings_patch(str(a.get("path") or ""), a.get("value"))
         if name == "player_test":
             pid = a.get("player", "netease")
             if pid not in players.PLAYERS:

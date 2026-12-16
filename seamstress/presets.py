@@ -56,7 +56,9 @@ EXCLUDE = ("language", "player", "player_confirmed", "league_path", "discord_hoo
            "voice_engine_mode", "ai_deepseek_key", "ai_azure_key", "ai_azure_region", "ai_azure_voice", "ai_daily_cap",
            # WS3：团战时刻显示开关 + 迁移标记 + Discord 机器人（token 等是机密，绝不进预设）
            "show_solo_kill", "show_double_kill", "show_triple_kill", "show_quadra_kill", "fight_v",
-           "discord_mode", "discord_bot_token", "discord_app_id", "discord_public_key", "discord_channel_id")
+           "discord_mode", "discord_bot_token", "discord_app_id", "discord_public_key", "discord_channel_id",
+           # 2.2 flow：中转模式是这台电脑的选择；Link key 是机密；服务器 / 频道名跟着机器人设置走
+           "relay_mode", "discord_link_key", "discord_guild_name", "discord_channel_name")
 
 
 class PresetError(LookupError):

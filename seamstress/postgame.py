@@ -3168,11 +3168,16 @@ class PostGame:
         """WS3 设置页"机器人测试发送"：用正在编辑（还没保存）的机器人设置发上一局 / 示例数据，不退回 Webhook。"""
         from . import discord_bot
         g = dict(self.cfg.general)
-        g.update({k: v for k, v in (overrides or {}).items()
-                  if k in ("discord_bot_token", "discord_app_id", "discord_public_key", "discord_channel_id", "party_relay")})
-        g["discord_mode"] = "bot"
+        from .config import relay_url
+        over = overrides or {}
+        g.update({k: v for k, v in over.items()
+                  if k in ("discord_bot_token", "discord_app_id", "discord_public_key", "discord_channel_id", "party_relay",
+                           "relay_mode", "discord_link_key")})                       # 2.2 flow：官方机器人 / 中转模式
+        # 2.2 flow：草稿里选的是官方机器人（或已保存的是）→ 用 Link key 发；否则按自带机器人
+        mode = over.get("discord_mode") if over.get("discord_mode") in ("bot", "official") else g.get("discord_mode")
+        g["discord_mode"] = "official" if mode == "official" else "bot"
         if not discord_bot.configured(g):
-            return False, "no_relay" if not str(g.get("party_relay") or "").startswith("https://") else "bad_settings"
+            return False, "no_relay" if not relay_url(g).startswith("https://") else "bad_settings"
         rep = self.last or sample_report()
         ok, err, info = discord_bot.post_info(g, discord_bot.bundle(rep, g, self.hof.found(), player_images=False),
                                               players=lambda: discord_bot.player_pack(rep, g))
