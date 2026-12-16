@@ -16,6 +16,16 @@ const relayMode = g => (official() && !ownRelay(g)) ? 'official' : 'custom';
 const relayUrl = g => ownRelay(g) || official();
 const dcMode = g => { const m = g.discord_mode || 'webhook'; return m === 'official' && !official() ? 'webhook' : m; };
 FLOW.relayUrl = relayUrl; FLOW.official = official;
+const hostOf = u => { try { return new URL(u).host; } catch (e) { return String(u || ''); } };
+// 2.2 fix（REVIEW-1 S3）：发给朋友的邀请里总带上中转地址。官方模式：朋友保持默认就行；朋友改过中转的话，复制这段话切回 Seamstress，
+// 剪贴板识别会提示"改回官方中转"（地址 = 官方中转）。自己的中转：剪贴板识别提示"加入朋友的中转"。
+FLOW.inviteText = g => {
+  g = g || genG();
+  const own = ownRelay(g), off = official();
+  if (own) return t('relay2_invite', {u: own});
+  return off ? t('relay2_invite_off', {u: off}) : '';
+};
+const RELAY_ADDR_RE = /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.workers\.dev\/?$/i;
 const lvl = () => (window.MO && MO.level) ? MO.level() : 'full';
 const tokMs = n => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(n)) || 0;
 
@@ -82,7 +92,11 @@ async function flush() {
     let last = null, bad = null;
     for (const [path, value] of todo) {
       try { last = await patchOne(path, value) || last; }
-      catch (e) { bad = e; AS.failed.push([path, value]); }
+      catch (e) {
+        bad = e;
+        // 2.2 fix（QA-1 H4）：值本身不对（bad_value / bad_path）→ 重试也没用，不进重试队列，提示一句人话
+        if (!(e && (e.code === 'bad_value' || e.code === 'bad_path'))) AS.failed.push([path, value]);
+      }
     }
     clearTimeout(slow);
     if (last && last.general) {
@@ -90,12 +104,39 @@ async function flush() {
       SET = last;
       after(todo.map(x => x[0]), lang0);
     }
-    saved(bad ? 'error' : 'saved');
+    saved(bad ? (bad.code === 'bad_value' || bad.code === 'bad_path' ? 'bad' : 'error') : 'saved');
   })();
   try { await AS.busy; } finally { AS.busy = null; }
 }
 FLOW.flush = flush;
 FLOW.pending = () => AS.pend.size > 0 || !!AS.busy;
+// 2.2 fix（REVIEW-1 S2 / QA-1 #4）：窗口关掉 / 退出时防抖里还没发出去的改动。
+// takePending()：交出全部待保存的 [path, value] 并清空队列（pywebview 的 closing 事件里由后端取走直接写，见 app._pull_ui_pending）。
+function takePending() {
+  clearTimeout(AS.timer); AS.timer = 0;
+  const items = [...AS.pend].map(([p, v]) => [p, JSON.parse(JSON.stringify((typeof v === 'function' ? v() : v) ?? null))])
+    .filter(([p, v]) => !same(v, serverVal(p)));
+  AS.pend.clear();
+  return items;
+}
+FLOW.takePending = takePending;
+// 页面要没了（关窗口、刷新）：fetch 可能来不及，改用 sendBeacon 逐条发 settings_patch（同源，带 Origin）
+function beaconFlush() {
+  const items = takePending();
+  if (!items.length) return 0;
+  let n = 0;
+  for (const [path, value] of items) {
+    const body = new Blob([JSON.stringify({path, value})], {type: 'application/json'});
+    try { if (navigator.sendBeacon && navigator.sendBeacon('/api/settings_patch', body)) { n++; continue; } } catch (e) {}
+    try { fetch('/api/settings_patch', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({path, value}), keepalive: true}); n++; } catch (e) {}
+  }
+  return n;
+}
+FLOW.beaconFlush = beaconFlush;
+window.addEventListener('pagehide', beaconFlush);
+window.addEventListener('beforeunload', beaconFlush);
+// 窗口被隐藏（最小化到托盘、切走）：页面还在，正常 flush（不用等 600ms）
+document.addEventListener('visibilitychange', () => { if (document.hidden && AS.pend.size) flush(); });
 function retry() { const f = AS.failed.splice(0); f.forEach(([p, v]) => AS.pend.set(p, v)); flush(); }
 // 与原来 saveSettings() 相同的副作用：战报芯片、调试模式、动效档位、语言、场景卡
 function after(paths, lang0) {
@@ -122,6 +163,9 @@ function saved(state) {
   } else if (state === 'error') {
     const r = el('button', 'fx-link', t('dcx_retry')); r.type = 'button'; r.onclick = retry;
     box.append(el('span', null, t('dcx_save_bad')), r);
+  } else if (state === 'bad') {                     // 值不对（后端 bad_value）：重试没用，只说一句
+    box.dataset.s = 'error';
+    box.append(el('span', null, t('dcx_save_bad_value')));
   }
   box.setAttribute('role', 'status');
 }
@@ -180,13 +224,16 @@ const randHex = n => [...crypto.getRandomValues(new Uint8Array(n / 2))].map(b =>
 // ======================================================================
 // 2. 组排同步 › 中转
 // ======================================================================
-const RELAY = {open: false, status: 'idle', token: '', step: '', err: '', detail: '', manual: false, did1: false, did2: false, paint: null, test: ''};
+const RELAY = {open: false, status: 'idle', token: '', step: '', err: '', reason: '', message: '', detail: '', manual: false, did1: false, did2: false, paint: null, test: ''};
 FLOW.party = (sec, g, ctx) => {
   const {card, row, sw} = ctx;
   row(t('party_sync'), sw('party_sync'), t('party_sync_d'));
   const st = el('div', 'status'); st.append(el('span', 'dot'), el('span', null, partyText(PARTY)));
   st.classList.toggle('on', !!(PARTY && (PARTY.role === 'leader' || PARTY.role === 'follower')));
-  row(t('party_status', {x: ''}).replace(/[:：]\s*$/, ''), st);
+  // 2.2 fix S3：组排状态下面写清现在连的是哪个中转；客户端里有队友、中转房间里却只有自己 → 多半两边中转不一样，给一键处理
+  const using = relayMode(g) === 'official' ? t('relay2_using_off') : t('relay2_using_at', {x: hostOf(relayUrl(g)) || '—'});
+  const sr = row(t('party_status', {x: ''}).replace(/[:：]\s*$/, ''), st, using);
+  if (PARTY && PARTY.relay_split) sr.after(splitNote(g));
   // ---- 中转 ----
   const box = card(); box.classList.add('fx-relay');
   const host = el('div', 'fx-relay-in'); box.append(host);
@@ -199,6 +246,18 @@ FLOW.party = (sec, g, ctx) => {
   row(t('set_share_balance'), sw('share_balance'), t('set_share_balance_d'));
   row(t('set_debrief_auto'), sw('debrief_auto'), t('set_debrief_auto_d'));
 };
+function splitNote(g) {
+  const w = el('div', 'fx-split');
+  const mode = relayMode(g), off = official();
+  w.append(status('warn', t(mode === 'official' ? 'relay2_split_off' : 'relay2_split_own')));
+  const a = el('div', 'fx-acts');
+  const inv = FLOW.inviteText(g);
+  if (inv) a.append(btn(t('relay2_split_copy'), 'fill', async () => { await copy(inv); note(t('relay2_copied')); }));
+  if (mode === 'custom' && off) a.append(btn(t('relay2_use_official'), 'ghost', async () => {
+    setG('relay_mode', 'official'); RELAY.open = false; await flush(); renderSettings(); }));
+  w.append(a);
+  return w;
+}
 function paintRelay(host, g, first) {
   host.replaceChildren();
   const off = official(), mode = relayMode(g);
@@ -209,7 +268,7 @@ function paintRelay(host, g, first) {
     const s = status('ok', t('relay2_official_on')); lb.append(s, el('small', null, t('relay2_official_d')));
   } else {
     lb.append(el('b', null, t('relay2_title')));
-    lb.append(g.party_relay ? status('ok', t('relay2_using_own')) : status('idle', t('relay_none')));
+    lb.append(ownRelay(g) ? status('ok', t('relay2_using_own') + ' · ' + hostOf(ownRelay(g))) : status('idle', t('relay_none')));
     lb.append(el('small', null, off ? t('relay2_own_d') : t('relay2_official_off') + ' ' + t('relay2_own_d')));
     if (off) head.append(btn(t('relay2_use_official'), 'ghost', () => { setG('relay_mode', 'official'); RELAY.open = false; flush(); RELAY.paint(); }));
   }
@@ -230,18 +289,29 @@ function paintRelay(host, g, first) {
   const line = el('div', 'inl');
   const i = el('input', 'field'); i.value = g.party_relay || ''; i.placeholder = t('party_relay_ph'); i.spellcheck = false; i.autocomplete = 'off';
   i.setAttribute('aria-label', t('relay2_addr'));
-  // 填了地址就是"自己的中转"（后端只在 relay_mode = custom 时才用 party_relay）；清空且有官方中转 → 回到官方
-  i.oninput = () => { const v = i.value.trim(); g.party_relay = v; g.relay_mode = v || !official() ? 'custom' : 'official'; };
-  i.onchange = () => RELAY.paint && setTimeout(RELAY.paint, 0);
   const tb = btn(t('relay2_test'), 'ghost');
   const res = el('div', 'fx-msg');
+  // 2.2 fix（REVIEW-1 S8）：敲的时候只是草稿；离开输入框 / 回车（change）时地址像样（https://….workers.dev）或测得通才保存，
+  // 不然在框下面说一句，不保存（组排模块不会去连半截地址）。清空且有官方中转 → 回到官方
+  i.oninput = () => { res.textContent = ''; cp.disabled = !i.value.trim(); };
+  i.onchange = async () => {
+    const v = i.value.trim().replace(/\/+$/, '');
+    if (!v) { setG('party_relay', ''); setG('relay_mode', official() ? 'official' : 'custom'); setTimeout(() => RELAY.paint && RELAY.paint(), 0); return; }
+    let good = RELAY_ADDR_RE.test(v + '/');
+    if (!good && /^https:\/\/[^\s/]+$/i.test(v)) good = await api('relay_check', {url: v}).catch(() => false);
+    if (!good) { res.dataset.k = 'err'; res.textContent = t('relay2_addr_bad'); return; }
+    if (v !== g.party_relay || g.relay_mode !== 'custom') { setG('party_relay', v); setG('relay_mode', 'custom'); }
+    setTimeout(() => RELAY.paint && RELAY.paint(), 0);
+  };
   tb.onclick = async () => {
     const u = i.value.trim(); if (!u) { res.dataset.k = 'err'; res.textContent = t('relay_none'); return; }
     busy(tb, true); res.textContent = '';
     const ok = await api('relay_check', {url: u}).catch(() => false);
     busy(tb, false); res.dataset.k = ok ? 'ok' : 'err'; res.textContent = t(ok ? 'relay2_test_ok' : 'relay2_test_bad');
   };
-  const cp = btn(t('relay2_invite_btn'), RELAY.status === 'done' ? 'fill' : '');
+  // 没有地址时不是强调样式、也点不了（REVIEW-1 视觉 3）
+  const cp = btn(t('relay2_invite_btn'), RELAY.status === 'done' ? 'fill' : 'ghost');
+  cp.disabled = !i.value.trim();
   cp.onclick = async () => {
     const u = i.value.trim(); if (!u) { res.dataset.k = 'err'; res.textContent = t('relay_none'); return; }
     await copy(t('relay2_invite', {u})); note(t('relay2_copied'));
@@ -273,8 +343,15 @@ function paintRelay(host, g, first) {
   else if (RELAY.status === 'deploying') area.append(status('wait', RELAY.token ? t('relay2_got', {x: RELAY.token.slice(-4)}) + ' · ' + t('relay_step_' + (RELAY.step || 'account')) : t('relay_step_' + (RELAY.step || 'account'))));
   else if (RELAY.status === 'done') { area.append(status('ok', t('relay2_done'))); }
   else if (RELAY.status === 'err') {
-    area.append(status('err', relayErr(RELAY.err, RELAY.detail)));
-    if (RELAY.token) area.append(el('div', 'fx-acts')), area.lastChild.append(btn(t('relay2_redeploy'), 'fill', () => deploy(RELAY.token)));
+    const es = status('err', relayErr(RELAY));
+    if (RELAY.detail) es.title = RELAY.detail;                 // 原始错误只放在悬停提示里（REVIEW-1 S5）
+    area.append(es);
+    const acts = el('div', 'fx-acts'); area.append(acts);
+    if (TOKEN_BAD.includes(RELAY.reason || RELAY.err)) {
+      // 2.2 fix（REVIEW-1 S6）：令牌本身不行 → 拿同一个令牌重试没用：主按钮换成"重新打开令牌页"，丢掉这个令牌
+      acts.append(btn(t('relay2_reopen_token') + ' ↗', 'fill', () => {
+        RELAY.token = ''; api('relay_open', {page: 'token'}).catch(() => {}); Object.assign(RELAY, {status: 'wait', err: '', reason: '', message: '', detail: ''}); RELAY.paint(); }));
+    } else if (RELAY.token) acts.append(btn(t('relay2_redeploy'), 'fill', () => deploy(RELAY.token)));
   }
   // 手动粘贴（剪贴板读不到时的退路）
   const man = btn(t('relay2_manual'), 'ghost fx-disc'); man.prepend(el('i', 'fx-chev')); man.setAttribute('aria-expanded', String(RELAY.manual));
@@ -284,25 +361,30 @@ function paintRelay(host, g, first) {
     const ml = el('div', 'inl fx-man');
     const tk = el('input', 'field'); tk.type = 'password'; tk.autocomplete = 'off'; tk.placeholder = t('relay2_token_ph'); tk.setAttribute('aria-label', t('relay2_token_ph'));
     const go = btn(t('relay2_deploy'), 'fill');
-    go.onclick = () => { const v = tk.value.trim(); if (v.length < 20) { RELAY.status = 'err'; RELAY.err = 'bad_token'; RELAY.paint(); return; } deploy(v); };
+    go.onclick = () => { const v = tk.value.trim(); if (v.length < 20) { Object.assign(RELAY, {status: 'err', err: 'bad_token', reason: 'bad_token', message: '', detail: ''}); RELAY.paint(); return; } deploy(v); };
     tk.onkeydown = e => { if (e.key === 'Enter') go.click(); };
     ml.append(tk, go); area.append(ml);
   }
 }
-function relayErr(code, detail) {
+const TOKEN_BAD = ['bad_token', 'token_expired', 'no_account'];
+// 2.2 fix（REVIEW-1 S5 / QA-1 #2）：后端 relay_state 的 message（relay_deploy.explain 的人话：邮箱没验证 / 子域 / Worker 满了 / 过期…）优先；
+// 没有才按错误码翻；都不认识 → 一句通用的话（原始错误不进正文，在悬停提示里）
+function relayErr(R) {
+  if (R.message) return R.message;
   const M = {bad_token: () => t('relay2_err_bad_token'), no_account: () => t('relay2_err_no_account'), network: () => t('relay2_err_network')};
-  return M[code] ? M[code]() : t('relay2_err_other', {x: detail || code || '?'});
+  const c = R.reason || R.err;
+  return M[c] ? M[c]() : t('relay2_err_generic');
 }
 async function deploy(token) {
   if (RELAY.status === 'deploying') return;
-  Object.assign(RELAY, {status: 'deploying', token, step: 'account', err: '', detail: '', manual: false});
+  Object.assign(RELAY, {status: 'deploying', token, step: 'account', err: '', reason: '', message: '', detail: '', manual: false});
   RELAY.paint && RELAY.paint();
   try { await api('relay_deploy', {token}); }
-  catch (e) { Object.assign(RELAY, {status: 'err', err: e.code || 'api', detail: e.message}); RELAY.paint && RELAY.paint(); return; }
+  catch (e) { Object.assign(RELAY, {status: 'err', err: e.code || 'api', reason: '', message: '', detail: e.message}); RELAY.paint && RELAY.paint(); return; }
   const poll = async () => {
     let j; try { j = await api('relay_state'); } catch (e) { j = {active: false, error: 'network'}; }
     if (j.active) { RELAY.step = j.step || RELAY.step; RELAY.paint && RELAY.paint(); setTimeout(poll, 600); return; }
-    if (j.error) { Object.assign(RELAY, {status: 'err', err: j.error, detail: j.detail || ''}); RELAY.paint && RELAY.paint(); return; }
+    if (j.error) { Object.assign(RELAY, {status: 'err', err: j.error, reason: j.reason || '', message: j.message || '', detail: j.detail || ''}); RELAY.paint && RELAY.paint(); return; }
     RELAY.status = 'done'; RELAY.token = '';
     setG('party_relay', j.url); setG('relay_mode', 'custom'); setG('party_sync', true);
     await flush();
@@ -323,11 +405,15 @@ window.openRelaySetup = FLOW.openRelaySetup = openRelaySetup;
 // ======================================================================
 // 3. 战报 › 发送方式（三张卡）
 // ======================================================================
-const OFF = {status: 'idle', state: '', by: '', t0: 0, timer: 0, err: '', channels: null, chErr: '', chLoading: false, paint: null};
+const OFF = {status: 'idle', verifier: '', by: '', t0: 0, timer: 0, err: '', channels: null, chErr: '', chLoading: false, paint: null};
 const BOT = {status: 'idle', res: null, err: '', guild: '', paint: null, auto: false};
 const OFF_PEND = 'dcx_pend';                // 发给管理员后等他点链接：本机记 1 小时
+// 没配过任何发送方式的人（REVIEW-1 建议 1）：官方中转可用时默认就是官方机器人（推荐那张卡）
+const untouched = g => (g.discord_mode || 'webhook') === 'webhook' && !(g.discord_hooks || []).some(h => h && h.url) && !g.discord_webhook
+  && !g.discord_bot_token && !g.discord_link_key;
 FLOW.report = (sec, g, ctx) => {
   const {card, row, sw} = ctx;
+  if (official() && untouched(g)) g.discord_mode = 'official';
   sec.append(el('div', 'ghd', t('dcx_head')));
   const opts = el('div', 'fx-opts'); opts.setAttribute('role', 'radiogroup'); opts.setAttribute('aria-label', t('dcx_head'));
   sec.append(opts);
@@ -452,6 +538,17 @@ function webhookPanel(host, g, {card, row}) {
   gd.append(el('p', null, t('dc_titles_d')));
 }
 // ---------- 官方机器人 ----------
+// 2.2 fix（QA-1 #1）：官方机器人自己一套频道（discord_official_channel_id / _name / discord_official_guild_name），
+// 和自己的机器人的 discord_channel_id / _name / discord_guild_name 分开存：切换发送方式不串号。
+const OFF_KEYS = {id: 'discord_official_channel_id', name: 'discord_official_channel_name', guild: 'discord_official_guild_name'};
+const BOT_KEYS = {id: 'discord_channel_id', name: 'discord_channel_name', guild: 'discord_guild_name'};
+// 自动选频道（REVIEW-1 建议 2）：服务器的系统消息频道 → 名字像战报 / 综合的 → 只有一个时就是它；都不行 → 让用户选
+const CH_HINT = /战报|report|lol|league|综合|一般|general|chat|聊天/i;
+function pickChannel(list, sys) {
+  list = list || [];
+  if (sys && list.some(c => c.id === sys)) return list.find(c => c.id === sys);
+  return list.find(c => CH_HINT.test(c.name || '')) || (list.length === 1 ? list[0] : null);
+}
 function officialPanel(host, g, {card}) {
   const box = card(); box.classList.add('fx-offbox');
   const inner = el('div', 'fx-pad'); box.append(inner);
@@ -459,29 +556,57 @@ function officialPanel(host, g, {card}) {
   resumeAdminWait();
   paintOfficial(inner, g);
 }
+function adminPending() {
+  let p = null; try { p = JSON.parse(localStorage.getItem(OFF_PEND) || 'null'); } catch (e) {}
+  if (p && p.verifier && Date.now() - p.t0 < 3600e3) return p;
+  if (p) { try { localStorage.removeItem(OFF_PEND); } catch (e) {} }
+  return null;
+}
 function paintOfficial(host, g) {
   host.replaceChildren();
   if (OFF.status === 'wait') {
     host.append(status('wait', t(OFF.by === 'admin' ? 'dcx_wait_admin' : 'dcx_waiting')));
-    const a = el('div', 'fx-acts'); a.append(btn(t('cancel'), 'ghost', () => stopOfficialWait('idle'))); host.append(a);
+    const a = el('div', 'fx-acts');
+    if (OFF.by === 'admin') {
+      // 2.2 fix：发给管理员以后，可以先去干别的（"稍后再查"：链接 1 小时内有效，回到这里会自动再查），也可以明确"不等了"
+      const self = btn(t('dcx_add_self'), 'ghost', () => startOfficial(self));
+      a.append(btn(t('dcx_later'), '', () => { clearTimeout(OFF.timer); OFF.status = 'later'; OFF.paint(); }), self,
+               btn(t('dcx_stop_wait'), 'ghost', () => { stopOfficialWait('idle', true); note(t('dcx_admin_dropped')); }));
+    } else a.append(btn(t('cancel'), 'ghost', () => stopOfficialWait('idle')));
+    host.append(a);
     return;
   }
   if (!g.discord_link_key) {
     const p = el('p', 'fx-lead', t('dcx_off_lead')); host.append(p);
+    const pend = adminPending();
+    if (pend) host.append(status('idle', t('dcx_admin_pending')));
     if (OFF.status === 'timeout') host.append(status('err', t('dcx_timeout')));
     if (OFF.status === 'error') host.append(status('err', OFF.err));
     const a = el('div', 'fx-acts');
     const go = btn(t('dcx_add'), 'fill', () => startOfficial(go));
-    a.append(go, adminBtn(adminOfficialMsg, t('dcx_admin_copied')));
+    a.append(go);
+    if (pend) a.append(btn(t('dcx_keep_wait'), '', () => waitOfficial(pend.verifier, 'admin', pend.t0)),
+                       btn(t('dcx_stop_wait'), 'ghost', () => { stopOfficialWait('idle', true); note(t('dcx_admin_dropped')); }));
+    else a.append(adminBtn(adminOfficialMsg, t('dcx_admin_copied')));
     host.append(a);
     return;
   }
   // 已连接：服务器名 + 频道下拉
   const top = el('div', 'fx-row');
-  top.append(status('ok', t('dcx_linked', {x: g.discord_guild_name || '?'})));
-  top.append(btn(t('dcx_change_server'), 'ghost', () => { OFF.channels = null; setG('discord_link_key', ''); setG('discord_channel_id', ''); setG('discord_channel_name', ''); OFF.status = 'idle'; OFF.paint(); }));
+  top.append(status('ok', t('dcx_linked', {x: g[OFF_KEYS.guild] || '?'})));
+  const ch = btn(t('dcx_change_server'), 'ghost', async () => {
+    // 换服务器：先请中转吊销旧 key（REVIEW-1 建议 4），本机的 key / 官方频道一起清掉
+    busy(ch, true);
+    let r = null; try { r = await api('discord_official_unlink'); } catch (e) {}
+    busy(ch, false);
+    OFF.channels = null; OFF.status = 'idle';
+    if (r && r.general) SET = r;
+    ['discord_link_key', OFF_KEYS.id, OFF_KEYS.name, OFF_KEYS.guild].forEach(k => setG(k, ''));
+    await flush(); OFF.paint();
+  });
+  top.append(ch);
   host.append(top);
-  host.append(channelPicker(g, {
+  host.append(channelPicker(g, OFF_KEYS, {
     list: () => OFF.channels, loading: () => OFF.chLoading, err: () => OFF.chErr,
     reload: () => loadOfficialChannels(g, true),
   }));
@@ -507,7 +632,12 @@ async function loadOfficialChannels(g, force) {
     const r = await api('discord_official_channels');
     if (r && r.ok === false) throw Object.assign(new Error(r.error || 'discord'), {code: r.error});
     OFF.channels = (r && r.channels) || [];
-    if (r && r.guild_name && r.guild_name !== g.discord_guild_name) setG('discord_guild_name', r.guild_name);
+    if (r && r.guild_name && r.guild_name !== g[OFF_KEYS.guild]) setG(OFF_KEYS.guild, r.guild_name);
+    const cur = g[OFF_KEYS.id];
+    if (!cur || !OFF.channels.some(c => c.id === cur)) {
+      const c = pickChannel(OFF.channels, r && r.system_channel_id);
+      if (c) { setG(OFF_KEYS.id, c.id); setG(OFF_KEYS.name, c.name); }
+    }
   } catch (e) { OFF.chErr = dcErr(e.code || e.message); }
   OFF.chLoading = false; OFF.paint && OFF.paint();
 }
@@ -517,68 +647,86 @@ async function startOfficial(b) {
   try { r = await api('discord_official_start'); }
   catch (e) { busy(b, false); OFF.status = 'error'; OFF.err = dcErr(e.code || e.message); OFF.paint(); return; }
   busy(b, false);
-  if (!r || !r.state) { OFF.status = 'error'; OFF.err = dcErr((r && r.error) || 'official_not_enabled'); OFF.paint(); return; }
-  waitOfficial(r.state, 'self');
+  if (!r || !r.verifier) { OFF.status = 'error'; OFF.err = dcErr((r && r.error) || 'official_not_enabled'); OFF.paint(); return; }
+  waitOfficial(r.verifier, 'self');
 }
+// 2.2 fix（REVIEW-1 B1）：链接由后端生成（PKCE 式：本机留 verifier，链接里只有 state = sha256(verifier) 的前 32 hex），
+// 看到这条消息的旁人拿不到 key；本机记下 verifier（1 小时）用来轮询
 async function adminOfficialMsg() {
-  const base = official(); if (!base) return '';
-  const st = randHex(32);
-  // 假设：/discord/official/start?state= 由谁打开都行，结果交给轮询这个 state 的人（契约 §1）；所以本机生成 state，链接发给管理员
-  const u = base.replace(/\/+$/, '') + '/discord/official/start?state=' + st;
-  try { localStorage.setItem(OFF_PEND, JSON.stringify({state: st, t0: Date.now()})); } catch (e) {}
-  waitOfficial(st, 'admin');
-  return t('dcx_admin_off_msg', {u});
+  const r = await api('discord_official_link');
+  if (!r || !r.ok || !r.url || !r.verifier) throw new Error((r && r.error) || 'link');
+  try { localStorage.setItem(OFF_PEND, JSON.stringify({verifier: r.verifier, t0: Date.now()})); } catch (e) {}
+  waitOfficial(r.verifier, 'admin');
+  return t('dcx_admin_off_msg', {u: r.url});
 }
 function resumeAdminWait() {
-  if (OFF.status === 'wait') return;
-  let p = null; try { p = JSON.parse(localStorage.getItem(OFF_PEND) || 'null'); } catch (e) {}
-  if (p && p.state && Date.now() - p.t0 < 3600e3 && !genG().discord_link_key) { OFF.t0 = p.t0; waitOfficial(p.state, 'admin', p.t0); }
+  if (OFF.status === 'wait' || OFF.status === 'later') return;
+  const p = adminPending();
+  if (p && !genG().discord_link_key) { OFF.t0 = p.t0; waitOfficial(p.verifier, 'admin', p.t0); }
 }
-function waitOfficial(state, by, t0) {
+function waitOfficial(verifier, by, t0) {
   clearTimeout(OFF.timer);
-  Object.assign(OFF, {status: 'wait', state, by, t0: t0 || Date.now(), err: ''});
+  Object.assign(OFF, {status: 'wait', verifier, by, t0: t0 || Date.now(), err: ''});
   OFF.paint && OFF.paint();
   const LIMIT = by === 'admin' ? 3600e3 : 600e3;
+  let n = 0;
   const tick = async () => {
-    if (OFF.status !== 'wait' || OFF.state !== state) return;
-    if (Date.now() - OFF.t0 > LIMIT) { stopOfficialWait('timeout'); return; }
+    if (OFF.status !== 'wait' || OFF.verifier !== verifier) return;
+    if (Date.now() - OFF.t0 > LIMIT) { stopOfficialWait('timeout', by === 'admin'); return; }
     // 管理员那边可能要很久：设置页没开着时放慢（5s），不白打中转
     const visible = !!$s('#settings.on') && !document.hidden;
     if (by === 'admin' && !visible) { OFF.timer = setTimeout(tick, 5000); return; }
     let r = null;
-    try { r = await api('discord_official_poll', {state}); } catch (e) { r = {pending: true}; }
-    if (OFF.status !== 'wait' || OFF.state !== state) return;
-    if (r && r.ok && r.key) {
-      try { localStorage.removeItem(OFF_PEND); } catch (e) {}
-      OFF.status = 'idle'; OFF.channels = r.channels || []; OFF.chErr = '';
-      setG('discord_link_key', r.key); setG('discord_guild_name', r.guild_name || ''); setG('discord_mode', 'official');
-      if (OFF.channels.length === 1) { setG('discord_channel_id', OFF.channels[0].id); setG('discord_channel_name', OFF.channels[0].name); }
-      else { setG('discord_channel_id', ''); setG('discord_channel_name', ''); }
-      flush(); OFF.paint && OFF.paint();
-      return;
-    }
-    OFF.timer = setTimeout(tick, 1500);
+    try { r = await api('discord_official_poll', {verifier}); } catch (e) { r = {pending: true}; }
+    if (OFF.status !== 'wait' || OFF.verifier !== verifier) return;
+    if (r && r.ok && r.key) { linkDone(r); return; }
+    // 退避：1.5s → 3s → 5s（REVIEW-1 建议 5，少打中转）
+    n++;
+    OFF.timer = setTimeout(tick, n < 20 ? 1500 : n < 60 ? 3000 : 5000);
   };
   OFF.timer = setTimeout(tick, 1500);
 }
-function stopOfficialWait(to) {
-  clearTimeout(OFF.timer); OFF.status = to; OFF.state = '';
+function linkDone(r) {
+  clearTimeout(OFF.timer);
   try { localStorage.removeItem(OFF_PEND); } catch (e) {}
+  OFF.status = 'idle'; OFF.verifier = ''; OFF.channels = r.channels || []; OFF.chErr = '';
+  setG('discord_link_key', r.key); setG(OFF_KEYS.guild, r.guild_name || ''); setG('discord_mode', 'official');
+  const c = pickChannel(OFF.channels, r.system_channel_id);
+  setG(OFF_KEYS.id, c ? c.id : ''); setG(OFF_KEYS.name, c ? c.name : '');
+  flush(); OFF.paint && OFF.paint();
+}
+// "稍后再查"之后：回到窗口时悄悄查一次（不进入等待状态）
+async function checkPendingOnce() {
+  const p = adminPending();
+  if (!p || OFF.status === 'wait' || genG().discord_link_key) return;
+  let r = null; try { r = await api('discord_official_poll', {verifier: p.verifier}); } catch (e) { return; }
+  if (r && r.ok && r.key && OFF.status !== 'wait') linkDone(r);
+}
+FLOW.checkPendingOnce = checkPendingOnce;
+// drop = 连同"发给管理员"的待办一起丢掉（管理员之后再点链接，这边也收不到了——调用方负责提示）
+function stopOfficialWait(to, drop) {
+  clearTimeout(OFF.timer); OFF.status = to; OFF.verifier = '';
+  if (drop) { try { localStorage.removeItem(OFF_PEND); } catch (e) {} }
   OFF.paint && OFF.paint();
 }
-function channelPicker(g, src) {
+// keys = 存到哪一套（OFF_KEYS / BOT_KEYS）；src.guild() = 选中频道所在服务器的名字（选频道时一起存，QA-1 #7）
+function channelPicker(g, keys, src) {
   const w = el('div', 'fr col fx-ch'); const lb = el('div', 'lb'); lb.append(el('b', null, t('dcx_channel'))); w.append(lb);
   const line = el('div', 'inl');
   const list = src.list();
   const wrap = el('div', 'selw'); const s = el('select'); s.setAttribute('aria-label', t('dcx_channel')); wrap.append(s);
   const ph = el('option', null, src.loading() ? t('dcx_loading_ch') : t('dcx_channel_ph')); ph.value = ''; ph.disabled = true; s.append(ph);
   (list || []).forEach(c => { const o = el('option', null, '#' + c.name); o.value = c.id; s.append(o); });
-  if (g.discord_channel_id && !(list || []).some(c => c.id === g.discord_channel_id)) {   // 列表还没读到：先显示已存的频道名
-    const o = el('option', null, '#' + (g.discord_channel_name || g.discord_channel_id)); o.value = g.discord_channel_id; s.append(o);
+  if (g[keys.id] && !list) {             // 列表还没读到：先显示已存的频道名
+    const o = el('option', null, '#' + (g[keys.name] || g[keys.id])); o.value = g[keys.id]; s.append(o);
   }
-  s.value = g.discord_channel_id || '';
+  s.value = (list ? (list.some(c => c.id === g[keys.id]) ? g[keys.id] : '') : g[keys.id]) || '';
   s.disabled = src.loading();
-  s.onchange = () => { const c = (list || []).find(x => x.id === s.value); setG('discord_channel_id', s.value); setG('discord_channel_name', c ? c.name : ''); };
+  s.onchange = () => {
+    const c = (list || []).find(x => x.id === s.value);
+    setG(keys.id, s.value); setG(keys.name, c ? c.name : '');
+    if (src.guild && src.guild()) setG(keys.guild, src.guild());
+  };
   const rf = btn(t('dcx_refresh'), 'ghost'); rf.onclick = () => src.reload();
   if (src.loading()) busy(rf, true);
   line.append(wrap, rf); w.append(line);
@@ -591,12 +739,14 @@ function testRow(g, extra) {
   const res = el('div', 'fx-msg');
   const b = btn(t('dcx_test'), '');
   b.onclick = async () => {
-    if (!g.discord_channel_id) { res.dataset.k = 'err'; res.textContent = t('dcx_channel_ph'); return; }
+    const m = dcMode(g), keys = m === 'official' ? OFF_KEYS : BOT_KEYS;
+    if (!g[keys.id]) { res.dataset.k = 'err'; res.textContent = t('dcx_channel_ph'); return; }
     busy(b, true); res.textContent = '';
-    const keys = ['discord_mode', 'discord_link_key', 'discord_channel_id', 'discord_bot_token', 'discord_app_id', 'discord_public_key', 'party_relay', 'relay_mode'];
-    const a = {}; keys.forEach(k => { if (g[k] !== undefined) a[k] = g[k]; });
-    // 官方机器人只在官方中转（后端 config.discord_relay 同一条规则）；自己的机器人走组排用的中转
-    a.discord_mode = dcMode(g); a.relay = a.discord_mode === 'official' ? official() : relayUrl(g);
+    const a = {};
+    ['discord_link_key', 'discord_bot_token', 'discord_app_id', 'discord_public_key', 'party_relay', 'relay_mode'].forEach(k => { if (g[k] !== undefined) a[k] = g[k]; });
+    // 官方机器人只在官方中转（后端 config.discord_relay 同一条规则）；自己的机器人走组排用的中转。频道按模式取各自那一套
+    a.discord_mode = m; a.relay = m === 'official' ? official() : relayUrl(g);
+    if (m === 'official') a.discord_official_channel_id = g[OFF_KEYS.id]; else a.discord_channel_id = g[BOT_KEYS.id];
     const r = await api('discord_bot_test', a).catch(e => ({ok: false, error: e.code || e.message}));
     busy(b, false);
     res.dataset.k = r && r.ok ? 'ok' : 'err';
@@ -625,7 +775,23 @@ function botPanel(host, g, mk) {
   // R212：语音播报（只在自己的机器人模式下）
   voiceCard(g, mk.card, mk.row, host);
   const tg = el('div', 'guide fx-quiet'); host.append(tg); tg.append(el('p', null, t('dc_titles_d')));
-  if (g.discord_bot_token && !g.discord_channel_id && BOT.status === 'idle' && !BOT.auto) { BOT.auto = true; connectBot(g, g.discord_bot_token); }
+  if (g.discord_bot_token && !g[BOT_KEYS.id] && BOT.status === 'idle' && !BOT.auto) { BOT.auto = true; connectBot(g, g.discord_bot_token); }
+}
+// 2.2 fix（REVIEW-1 S10 / QA-1 #5）：交互端点没设上 → 一句人话 + 下一步（开发者后台 › General Information 填哪个地址）+ 复制地址 / 重新连接；
+// Discord 的原始错误只在悬停提示里
+function endpointNote(g) {
+  const w = el('div', 'fx-ep');
+  const ep = (relayUrl(g) || '').replace(/\/+$/, '') + '/discord/interactions';
+  const s = status('warn', t('dcx_ep_bad2'));
+  if (BOT.res && BOT.res.endpoint_error) s.title = BOT.res.endpoint_error;
+  w.append(s);
+  const code = el('div', 'fx-epurl'); code.append(el('code', null, ep)); w.append(code);
+  const a = el('div', 'fx-acts');
+  a.append(btn(t('dcx_ep_copy'), '', async () => { await copy(ep); note(t('dc_copied')); }),
+           btn(t('dcx_portal') + ' ↗', 'ghost', () => api('discord_bot_open').catch(() => {})),
+           btn(t('dcx_ep_retry'), 'ghost', () => connectBot(g, g.discord_bot_token)));
+  w.append(a);
+  return w;
 }
 function paintBot(host, g) {
   host.replaceChildren();
@@ -651,7 +817,7 @@ function paintBot(host, g) {
   const r = BOT.res;
   if (r && r.ok) {
     const top = el('div', 'fx-row'); top.append(status('ok', t('dcx_bot_ok', {x: r.bot_name || '?'}))); host.append(top);
-    if (r.endpoint_set === false) host.append(status('warn', t('dcx_ep_bad', {x: r.endpoint_error || '?'})));
+    if (r.endpoint_set === false) host.append(endpointNote(g));
     const gs = r.guilds || [];
     if (!gs.length) {
       host.append(status('warn', t('dcx_no_guild')));
@@ -661,22 +827,23 @@ function paintBot(host, g) {
                adminBtn(async () => { const l = await botLinks(g); return l ? t('dcx_admin_bot_msg', {u: l}) : ''; }, t('dcx_admin_copied_bot')));
       host.append(a);
     } else {
-      if (!BOT.guild || !gs.some(x => x.id === BOT.guild)) BOT.guild = (gs.find(x => (x.channels || []).some(c => c.id === g.discord_channel_id)) || gs[0]).id;
+      if (!BOT.guild || !gs.some(x => x.id === BOT.guild)) BOT.guild = (gs.find(x => (x.channels || []).some(c => c.id === g[BOT_KEYS.id])) || gs[0]).id;
       if (gs.length > 1) {
         const sr = el('div', 'fr col fx-ch'); const sl = el('div', 'lb'); sl.append(el('b', null, t('dcx_server'))); sr.append(sl);
         sr.append(selCtl(gs.map(x => [x.id, x.name]), BOT.guild, v => { BOT.guild = v; BOT.paint(); }));
         host.append(sr);
       }
       const gg = gs.find(x => x.id === BOT.guild);
-      host.append(channelPicker(g, {list: () => gg.channels || [], loading: () => false, err: () => '', reload: () => connectBot(g, g.discord_bot_token)}));
-      const o = (gg.channels || []).find(c => c.id === g.discord_channel_id);
-      if (o && g.discord_guild_name !== gg.name) setG('discord_guild_name', gg.name);
+      host.append(channelPicker(g, BOT_KEYS, {list: () => gg.channels || [], loading: () => false, err: () => '',
+                                              reload: () => connectBot(g, g.discord_bot_token), guild: () => gg.name}));
+      const o = (gg.channels || []).find(c => c.id === g[BOT_KEYS.id]);
+      if (o && g[BOT_KEYS.guild] !== gg.name) setG(BOT_KEYS.guild, gg.name);
       host.append(testRow(g, adminBtn(async () => { const l = await botLinks(g); return l ? t('dcx_admin_bot_msg', {u: l}) : ''; }, t('dcx_admin_copied_bot'))));
     }
-  } else if (g.discord_channel_id && BOT.status !== 'busy') {
+  } else if (g[BOT_KEYS.id] && BOT.status !== 'busy') {
     // 以前连好的：只显示已存的频道；要换就重新读一次
     const top = el('div', 'fx-row');
-    top.append(status('ok', '#' + (g.discord_channel_name || g.discord_channel_id) + (g.discord_guild_name ? ' · ' + g.discord_guild_name : '')),
+    top.append(status('ok', '#' + (g[BOT_KEYS.name] || g[BOT_KEYS.id]) + (g[BOT_KEYS.guild] ? ' · ' + g[BOT_KEYS.guild] : '')),
                btn(t('dcx_change_ch'), 'ghost', () => connectBot(g, g.discord_bot_token)));
     host.append(top, testRow(g));
   }
@@ -689,7 +856,8 @@ async function botLinks(g) {
   return l.invite;
 }
 async function connectBot(g, token, b) {
-  if (!token || token.length < 30) { BOT.status = 'err'; BOT.err = t('dcx_err_bad_token'); BOT.paint && BOT.paint(); return; }
+  if (!token) { BOT.status = 'err'; BOT.err = t('dcx_err_no_token'); BOT.paint && BOT.paint(); return; }
+  if (token.length < 30) { BOT.status = 'err'; BOT.err = t('dcx_err_bad_token'); BOT.paint && BOT.paint(); return; }
   if (BOT.status === 'busy') return;
   BOT.status = 'busy'; BOT.err = ''; BOT.paint && BOT.paint();
   let r;
@@ -698,9 +866,12 @@ async function connectBot(g, token, b) {
   BOT.status = 'ok'; BOT.res = r;
   if (g.discord_bot_token !== token) setG('discord_bot_token', token);
   if (r.app_id && g.discord_app_id !== r.app_id) setG('discord_app_id', r.app_id);
-  const all = (r.guilds || []).flatMap(x => (x.channels || []).map(c => ({...c, guild: x.name})));
-  if (!all.some(c => c.id === g.discord_channel_id)) {
-    if (all.length === 1) { setG('discord_channel_id', all[0].id); setG('discord_channel_name', all[0].name); setG('discord_guild_name', all[0].guild); }
+  const gs = r.guilds || [];
+  const all = gs.flatMap(x => (x.channels || []).map(c => ({...c, guild: x.name})));
+  if (!all.some(c => c.id === g[BOT_KEYS.id])) {
+    // 自动选：只有一个服务器 → 它的系统频道 / 像战报的频道 / 唯一的频道；多个服务器 → 只有全部只剩一个频道时才自动
+    const one = gs.length === 1 ? pickChannel(gs[0].channels, gs[0].system_channel_id) : (all.length === 1 ? all[0] : null);
+    if (one) { setG(BOT_KEYS.id, one.id); setG(BOT_KEYS.name, one.name); setG(BOT_KEYS.guild, gs.length === 1 ? gs[0].name : one.guild); }
   }
   BOT.paint && BOT.paint();
 }
@@ -720,11 +891,22 @@ async function clipPeek() {
   const v = String(r.value);
   const g = genG();
   if (r.kind === 'cf_token') {
+    // 2.2 fix（REVIEW-1 S7）：认出来的"令牌"只提示（带末 4 位），用户点一下才部署——不会把误认的别家密钥直接发给 Cloudflare
     const inSetup = $s('#settings.on') && curSec === 'party' && $s('#setbody .fx-own');
-    if (inSetup && RELAY.status !== 'deploying') { deploy(v); return; }
-    note(t('clip_cf'), 'ok', {label: t('clip_cf_go'), run: () => openRelaySetup({token: v})});
+    if (RELAY.status === 'deploying') return;
+    if (inSetup) note(t('clip_cf_setup', {x: v.slice(-4)}), 'ok', {label: t('relay2_deploy'), run: () => deploy(v)});
+    else note(t('clip_cf'), 'ok', {label: t('clip_cf_go'), run: () => openRelaySetup({token: v})});
   } else if (r.kind === 'relay') {
     if (v === g.party_relay && relayMode(g) === 'custom') return;
+    // 朋友发来的是官方中转（官方模式的邀请）：不是"加入朋友的中转"，而是改回官方（REVIEW-1 S3）
+    if (official() && v.replace(/\/+$/, '') === official().replace(/\/+$/, '')) {
+      if (relayMode(g) === 'official') return;
+      note(t('clip_relay_off'), 'ok', {label: t('relay2_use_official'), run: async () => {
+        setG('relay_mode', 'official'); setG('party_sync', true); await flush();
+        note(t('clip_relay_ok')); if ($s('#settings.on') && curSec === 'party') renderSettings();
+      }});
+      return;
+    }
     note(t('clip_relay'), 'ok', {label: t('clip_relay_go'), run: async () => {
       setG('party_relay', v); setG('relay_mode', 'custom'); setG('party_sync', true); await flush();
       note(t('clip_relay_ok')); if ($s('#settings.on') && curSec === 'party') renderSettings();
@@ -735,7 +917,8 @@ async function clipPeek() {
       const hs = (genG().discord_hooks || []).map(h => ({...h}));
       hs.push({name: t('dc_hook_new', {n: hs.length + 1}), url: v});
       setG('discord_hooks', hs);
-      if (!genG().discord_channel_id) setG('discord_mode', 'webhook');
+      const gg = genG(), m = dcMode(gg);
+      if (m === 'webhook' || !gg[(m === 'official' ? OFF_KEYS : BOT_KEYS).id]) setG('discord_mode', 'webhook');
       await flush(); note(t('clip_wh_ok'));
       if ($s('#settings.on') && curSec === 'report') renderSettings();
     }});
@@ -752,7 +935,10 @@ FLOW.clipPeek = clipPeek;
 window.addEventListener('focus', clipPeek);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) clipPeek(); });
 // 发给管理员之后：回到窗口时马上问一次（不等 5s）
-window.addEventListener('focus', () => { if (OFF.status === 'wait' && OFF.by === 'admin') { clearTimeout(OFF.timer); OFF.timer = setTimeout(() => waitOfficial(OFF.state, 'admin', OFF.t0), 0); } });
+window.addEventListener('focus', () => {
+  if (OFF.status === 'wait' && OFF.by === 'admin') { clearTimeout(OFF.timer); OFF.timer = setTimeout(() => waitOfficial(OFF.verifier, 'admin', OFF.t0), 0); }
+  else checkPendingOnce();
+});
 
 // ======================================================================
 // 5. 样式（只用 :root token；挂在 <head>，组件之间互不依赖，UI 线程挪位置不受影响）
@@ -853,9 +1039,10 @@ html:not([data-motion=full]) .fx-ld{animation:fx-ld-in var(--d-lite) linear 400m
   transition:opacity var(--d-fast) var(--ease-out)}
 @media (hover:hover) and (pointer:fine){.fx-opt:not(:disabled):hover{background:var(--surface-2);border-color:var(--line-strong)}}
 .fx-opt:not(:disabled):active{transform:scale(.99)}
-.fx-opt.on{background:var(--surface-2);border-color:transparent}
-.fx-opt.on::after{opacity:1}
-.fx-opt:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
+/* 2.2 fix（REVIEW-1 视觉 1）：选中 = 实线描边 + 浅底；虚线内框只留给键盘焦点（:focus-visible），两者分得清 */
+.fx-opt.on{background:color-mix(in srgb,var(--gwen) 9%,var(--surface-2));border-color:var(--gwen)}
+.fx-opt:focus-visible{outline:none}
+.fx-opt:focus-visible::after{opacity:1}
 .fx-opt:disabled{cursor:not-allowed;background:transparent;border-style:dashed;border-color:color-mix(in srgb,var(--chalk) 45%,transparent)}
 .fx-opt:disabled .fx-ob{opacity:.6}
 .fx-dot{width:18px;height:18px;border-radius:50%;border:1.5px solid var(--line-strong);display:grid;place-items:center;margin-top:1px;
@@ -889,6 +1076,18 @@ html:not([data-motion=full]) .fx-ld{animation:fx-ld-in var(--d-lite) linear 400m
 .guide.fx-quiet{border-color:var(--line);background:var(--surface-1)}
 .guide.fx-quiet h4{color:var(--text)}
 :is(:lang(en),:lang(es)) .fx-oh b{letter-spacing:0}
+/* 2.2 fix（REVIEW-1 视觉 2）：矮窗口（960x640 一类）里没选中的卡只留标题行，选中那张的面板和主按钮不用滚动就看得到 */
+@media (max-height:760px){
+  .fx-opts{gap:6px;margin-bottom:10px}
+  .fx-opt{padding:11px 14px}
+  .fx-opt:not(.on) .fx-dl{display:none}
+  .fx-pad{padding:12px 0}
+}
+.fx-split{padding:0 0 12px;border-bottom:1px solid var(--line)}
+.fx-split .fx-acts{margin-top:8px}
+.fx-ep .fx-epurl{margin:6px 0 0 15px;font-size:12px;color:var(--text-2);overflow-wrap:anywhere}
+.fx-ep .fx-epurl code{font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;background:var(--surface-3);border:1px solid var(--line);border-radius:var(--r-sm);padding:1px 6px}
+.fx-ep .fx-acts{margin-top:8px}
 /* ---- 首次向导最后一页 ---- */
 .wzx{display:grid;gap:8px;margin-top:18px}
 .wzx-row{display:flex;align-items:center;gap:18px;padding:14px 16px;border-radius:var(--r-md);background:var(--surface-1);border:1px solid var(--line)}

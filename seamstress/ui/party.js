@@ -971,9 +971,10 @@ function onClick(e) {
   if (act === 'retry') load();
   else if (act === 'settings' && typeof openSettings === 'function') openSettings('party');
   else if (act === 'invite') {
-    const u = (GEN() || {}).party_relay;
-    if (!u) { if (typeof openSettings === 'function') openSettings('party'); return; }
-    (navigator.clipboard ? navigator.clipboard.writeText(t('relay_invite', {u})) : Promise.reject()).then(() => W.toast && toast(t('pt_copied')), () => W.toast && toast(u));
+    // 2.2 fix（REVIEW-1 S3）：按生效的中转（官方 / 自己的）生成邀请话术（FLOW.inviteText，总带中转地址）；都没有才去设置页
+    const txt = W.FLOW && FLOW.inviteText ? FLOW.inviteText(GEN() || {}) : ((GEN() || {}).party_relay ? t('relay_invite', {u: GEN().party_relay}) : '');
+    if (!txt) { if (typeof openSettings === 'function') openSettings('party'); return; }
+    (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => W.toast && toast(t('pt_copied')), () => W.toast && toast(txt));
   } else if (act === 'ledger') openDrawer('ledger', null, a);
   else if (act === 'friend') openDrawer('friend', a.dataset.pid, a);
   else if (act === 'share') shareMenu(a);

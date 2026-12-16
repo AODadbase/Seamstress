@@ -2150,16 +2150,18 @@ function renderSettings() {
   } else if (curSec === 'party') {
     FLOW.party(sec, g, {card, row, sw});              // 中转：官方（免配置）/ 自己的（3 步）——flowset.js
   } else if (curSec === 'report') {
+    // ---- Discord：发送方式三张卡 + 各自的面板 + 战报内容开关（flowset.js）----
+    // 2.2 fix（REVIEW-1 视觉 2）：Discord 放最前面，960x640 下主按钮不用滚动就能看到；对局小窗挪到后面
+    FLOW.report(sec, g, {card, row, sw});
     // ---- 对局中的透明小窗 ----
+    sec.append(el('div', 'ghd', t('dcx_ov_head')));
+    card();
     row(t('ov_on'), sw('overlay'), t('ov_on_d'));
     row(t('ov_click'), sw('overlay_clickthrough'), t('ov_click_d'));
     row(t('ov_opacity'), rngCtl(g.overlay_opacity ?? .85, v => g.overlay_opacity = Math.max(.3, v)), t('ov_opacity_d'));
     const pv = el('button', 'btn', t('ov_preview'));
     pv.onclick = async () => { const ok = await api('overlay_preview').catch(() => false); toast(t(ok ? 'ov_preview_ok' : 'ov_preview_bad'), !ok); };
     row(t('ov_pos'), pv, t('ov_pos_d'));
-    // ---- Discord：发送方式三张卡 + 各自的面板 + 战报内容开关（flowset.js）----
-    box = null;
-    FLOW.report(sec, g, {card, row, sw});
     // ---- R211：评分参考数据（OP.GG）与本机校准数据 ----
     card();
     row(t('set_opgg'), sw('opgg_ref'), t('set_opgg_d'));
@@ -2509,7 +2511,8 @@ function renderWizard() {
   } else if (wzStep === 4) {
     // 和朋友一起玩？组排同步默认走官方中转（免配置）；没有官方中转时只说明去哪里 3 步设好。Discord 战报留到设置里选方式
     const off = window.FLOW && FLOW.official();
-    if (wzG.party_sync === undefined) wzG.party_sync = SET.general.party_sync !== false && !!off;
+    // 2.2 fix（QA-1 A4）：开关显示的就是配置里的值（"以后再说"不写 party_sync，显示和实际一致）
+    if (wzG.party_sync === undefined) wzG.party_sync = SET.general.party_sync !== false;
     b.append(el('h2', null, t('wzx_title')), el('div', 'small', t('wzx_sub')));
     const box = el('div', 'wzx');
     const opt = (title, desc, note, ctl) => {
@@ -2663,15 +2666,20 @@ function drawParty() {
 
 // ---------- 顶栏的 Discord 战报开关：单击开 / 关，双击选发到哪个频道 ----------
 function dcHooks() { return (SET && SET.general.discord_hooks) || []; }
-// flow simplify：官方机器人 / 自己的机器人发到一个频道（discord_channel_id），不靠 Webhook 列表
-function dcChan() { const g = (SET && SET.general) || {}; return (g.discord_mode === 'official' || g.discord_mode === 'bot') && g.discord_channel_id ? g : null; }
+// flow simplify：官方机器人 / 自己的机器人发到一个频道，不靠 Webhook 列表。2.2 fix：官方机器人用自己那一套（discord_official_channel_*）
+function dcChan() {
+  const g = (SET && SET.general) || {};
+  if (g.discord_mode === 'official' && g.discord_official_channel_id) return {id: g.discord_official_channel_id, name: g.discord_official_channel_name};
+  if (g.discord_mode === 'bot' && g.discord_channel_id) return {id: g.discord_channel_id, name: g.discord_channel_name};
+  return null;
+}
 function dcReady() { return !!dcChan() || dcHooks().length > 0; }
 function renderDc() {
   const c = $('#c-dc'); if (!c || !SET) return;
   const g = SET.general, hs = dcHooks(), ch = dcChan(), on = !!g.discord_report && dcReady();
   const tg = hs.find(h => h.name === g.discord_target) || hs[0];
   c.classList.toggle('on', on);
-  $('#dc-l').textContent = on ? t('dc_chip_on', {x: ch ? '#' + (ch.discord_channel_name || ch.discord_channel_id) : tg.name}) : t('dc_chip_off');
+  $('#dc-l').textContent = on ? t('dc_chip_on', {x: ch ? '#' + (ch.name || ch.id) : tg.name}) : t('dc_chip_off');
   c.title = $('#dc-l').textContent + '\n' + t('dc_chip_tip');      // B2：悬停看得到开 / 关和频道名（fitHeader 同样写 aria-label / data-tip）
 }
 let dcClick = null;

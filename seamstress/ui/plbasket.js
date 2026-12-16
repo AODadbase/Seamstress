@@ -58,7 +58,8 @@ async function suggest() {
   S.name = localName(sc); paintName();
   if (!sc) return;
   try {
-    const r = await api('pl_suggest_name', {scene: sc});
+    // 2.2 fix（QA-1 #3 / REVIEW-1 S9）：base = 按界面语言算好的名字（en："Dragon mix"），后端只负责重名加序号
+    const r = await api('pl_suggest_name', {scene: sc, base: t('plx_auto', {x: scName(sc)})});
     const n = typeof r === 'string' ? r : r && r.name;
     if (n && my === S.seq && !S.named) { S.name = n; paintName(); }
   } catch (e) { /* 后端还没有这个接口：用本地名 */ }
@@ -218,7 +219,7 @@ const css = `
 .plb-host[data-state=peek]{transform:translateY(calc(100% - var(--plb-bar)));transition:transform var(--d-slow) var(--ease-drawer)}
 .plb-host[data-state=open]{transform:none;transition:transform var(--d-slow) var(--ease-drawer)}
 .plb-host:not([data-state=hidden]) .plb{pointer-events:auto}
-html:not([data-motion=full]) .plb-host{transition:none}
+html:not([data-motion=full]) .plb-host{transition:none!important}   /* 2.2 fix（QA-1 G2）：减少动效 / 关闭动效时托盘不滑动 */
 .drawer.plb-on .pane.on{padding-bottom:var(--plb-bar,60px)}
 .plb{background:var(--surface-3);border-top:1px solid var(--line-strong);box-shadow:0 -14px 28px color-mix(in srgb,var(--bg-deep) 60%,transparent)}
 .plb-bar{display:flex;align-items:center;gap:12px;height:var(--plb-bar,60px);padding:0 20px 0 12px}
