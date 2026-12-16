@@ -74,6 +74,7 @@ LOBBY_W = {"kda": .20, "dmg": .22, "tank": .14, "farm": .10, "support": .12, "cc
 STRENGTH = (1.2, 1.1, 1.05, 1.0, 1.0, 0.95, 0.9, 0.8)        # 强项加成：自己第 1 高的维度 ×1.2 … 第 8 高 ×0.8
 LOBBY_CENTER = 50.0                    # 全场口径（斗魂除外）总分的本局平均
 ARENA_PLACE_W = 0.35                   # 斗魂：名次在总分里占 35%
+ADJ_TOTAL_CAP = 8.0                    # R211：英雄 / 段位 / 对位修正合计对总分的影响上限（内部分）
 
 
 @dataclass(frozen=True)
@@ -908,11 +909,22 @@ TIME_FLAT = frozenset({"dmg_share", "dmg_tf", "tank_tf", "cc_tf", "kp", "tf_part
 
 
 class Baselines:
-    """基线查询。2.1.0 只有分路表；`champ` / `rank` / `opp` 是给 2.1.1（OP.GG / 自有汇总、按段位 / 英雄 / 对位）的钩子：
-    子类覆盖 `lookup()` 返回 (p50, p90) 即可；返回 None 时退回分路表。"""
+    """基线查询。默认只有分路表；`champ` / `rank` / `opp` 是按英雄 / 段位 / 对位修正的钩子：
+    子类覆盖 `lookup()` 返回 (p50, p90) 即可；返回 None 时退回分路表。R211 的修正在 `adjust.Adjusted`
+    （英雄类型 / OP.GG / 本机数据 / 段位 / 对位）；`adjusted` 为真时 `rate()` 把修正对总分的影响封顶 ±ADJ_TOTAL_CAP。"""
+    adjusted = False
+    adj: dict | None = None
 
     def lookup(self, mid: str, role: str, champ: int = 0, rank: dict | None = None, opp: int = 0):
         return None
+
+    def lobby(self, mid: str, kind: str, base, champ: int = 0):
+        """没有分路的模式：本局全场基线 `base` 按英雄修正（默认不变）。"""
+        return base
+
+    def bonus(self, pv: "PV", gv: "GV", lane: float | None) -> float:
+        """对位难度加分（`lane` = 这个人对线期两个差值小维度的平均分；没有 → None）。默认 0。"""
+        return matchup_bonus(pv, gv)
 
     def get(self, mid: str, role: str, champ: int = 0, rank: dict | None = None, opp: int = 0):
         hit = self.lookup(mid, role, champ, rank, opp)
@@ -931,12 +943,12 @@ DEFAULT_BASELINES = Baselines()
 
 
 def champ_factor(mid: str, champ: int, role: str) -> float:
-    """英雄级修正（奶妈治疗、大招刷控制…）：要某英雄在某分路有足够样本后才启用（2.1.1），现在恒为 1。"""
+    """分数上的英雄级乘数：恒为 1。R211 的英雄修正改的是**基线**（`adjust.Adjusted.lookup`），不乘在分数上。"""
     return 1.0
 
 
 def matchup_bonus(pv: PV, gv: GV) -> float:
-    """对位难度加成（"难打的对位打出了线杀 / 优势"）：需要 OP.GG 同段位对位数据，没有数据按 0（不加不减）。"""
+    """没有修正表时的对位加分：0（不加不减）。有 OP.GG 对位数据时走 `Baselines.bonus`（adjust.Adjusted）。"""
     return 0.0
 
 
@@ -1022,8 +1034,11 @@ def _norms(gv: GV, raw: dict, baselines: Baselines, rank: dict | None) -> dict:
         gbase = _game_base(m.kind, present) if gv.profile.lobby else None
         bases = []
         for pv, v in zip(gv.pvs, vals):
-            base = gbase or baselines.get(mid, pv.role, int(getattr(pv.p, "champion_id", 0) or 0), rank,
-                                          int(getattr(pv.opp.p, "champion_id", 0) or 0) if pv.opp else 0)
+            champ = int(getattr(pv.p, "champion_id", 0) or 0)
+            if gbase:
+                base = baselines.lobby(mid, m.kind, gbase, champ)
+            else:
+                base = baselines.get(mid, pv.role, champ, rank, int(getattr(pv.opp.p, "champion_id", 0) or 0) if pv.opp else 0)
             bases.append(base or _game_base(m.kind, present))
         k = 1.0
         if gv.snapshot and not gv.profile.lobby and m.kind != "diff" and mid not in TIME_FLAT:
@@ -1085,11 +1100,19 @@ def _place_score(pv: PV, gv: GV) -> float | None:
     return None if not pv.place or n < 2 else max(0.0, min(100.0, 100.0 * (n - pv.place) / (n - 1)))
 
 
-def _totals(gv: GV, dims: list) -> tuple[list, list]:
+LANE_SUBS = ("lane_cs", "lane_adv")                # 对线期的两个差值小维度（对位加分看它们的平均分）
+
+
+def _lane_score(norms: dict | None, i: int, role: str) -> float | None:
+    xs = [norms[mid][i] for mid in LANE_SUBS if norms and mid in norms and norms[mid][i] is not None and BY_ID[mid].weight(role) > 0]
+    return sum(xs) / len(xs) if xs else None
+
+
+def _totals(gv: GV, dims: list, norms: dict | None = None, baselines: Baselines = DEFAULT_BASELINES) -> tuple[list, list]:
     """(总分列表, 每人实际用的维度权重)。"""
     by = {id(pv): d for pv, d in zip(gv.pvs, dims)}
     tots, ws = [], []
-    for pv, d in zip(gv.pvs, dims):
+    for i, (pv, d) in enumerate(zip(gv.pvs, dims)):
         if gv.profile.lobby:
             w = dict(LOBBY_W)
             order = sorted((k for k in DIMS if d[k] is not None), key=lambda k: -d[k])
@@ -1109,7 +1132,7 @@ def _totals(gv: GV, dims: list) -> tuple[list, list]:
             ps = _place_score(pv, gv)
             if ps is not None:
                 t = ARENA_PLACE_W * ps + (1 - ARENA_PLACE_W) * t
-        t = max(0.0, min(100.0, t + matchup_bonus(pv, gv)))
+        t = max(0.0, min(100.0, t + baselines.bonus(pv, gv, _lane_score(norms, i, pv.role))))
         tots.append(0.0 if pv.afk else t)
         ws.append({k: round(v / tw, 4) for k, v in used.items()} if tw > 0 else {})
     if gv.profile.lobby and gv.profile_id != "arena":
@@ -1127,7 +1150,7 @@ def score(gv: GV, baselines: Baselines = DEFAULT_BASELINES, rank: dict | None = 
     raw = _raw(gv, False)
     norms = _norms(gv, raw, baselines, rank)
     dims1 = _dims(gv, norms, baselines)
-    tot1, _w = _totals(gv, dims1)
+    tot1, _w = _totals(gv, dims1, norms, baselines)
     for pv, d in zip(gv.pvs, dims1):
         ev = [e for e in pv.tf.get("gank_ev") or [] if gv.cut is None or e[0] <= gv.cut]
         num = sum(w * (sum(tot1[j] for j in hs) / len(hs)) for _t, _z, w, hs in ev if hs)
@@ -1140,7 +1163,7 @@ def score(gv: GV, baselines: Baselines = DEFAULT_BASELINES, rank: dict | None = 
     raw.update(raw2)
     norms.update(_norms(gv, raw2, baselines, rank))
     dims = _dims(gv, norms, baselines)
-    tots, ws = _totals(gv, dims)
+    tots, ws = _totals(gv, dims, norms, baselines)
     return {"raw": raw, "norms": norms, "dims": dims, "totals": tots, "weights": ws}
 
 
@@ -1243,7 +1266,11 @@ def rate(rep, match=None, timeline=None, rank=None, baselines: Baselines = DEFAU
             used = m
             if gv.remake:
                 break
+            plain = score(gv, DEFAULT_BASELINES, rank) if baselines.adjusted else None
             res = score(gv, baselines, rank)
+            if plain is not None:                  # 修正对总分的影响封顶（不修正的总分 ± ADJ_TOTAL_CAP）
+                res["totals"] = [max(p0 - ADJ_TOTAL_CAP, min(p0 + ADJ_TOTAL_CAP, t)) for t, p0 in zip(res["totals"], plain["totals"])]
+                res["plain"] = plain["totals"]
             break
         except Exception:
             log.warning("八维评分在「%s」这一级出错，退到下一级", stage, exc_info=True)
@@ -1281,6 +1308,9 @@ def rate(rep, match=None, timeline=None, rank=None, baselines: Baselines = DEFAU
             "lane_end": None if gv.lane_end is None else round(gv.lane_end), "lane_src": gv.lane_src,
             "fights": len(gv.fights), "role_based": gv.role_based, "profile": gv.profile_id, "remake": False, "unrated": "",
             "weights": res["weights"], "curve": None, "events": []}
+    if baselines.adjusted and res.get("plain") is not None:
+        meta["adj"] = baselines.adj                # 这一局用的修正表：只存在本机的对局记录里，不给别人看
+        meta["plain"] = [round(x, 1) for x in res["plain"]]
     try:
         meta["curve"] = curve(gv, baselines, rank)
         meta["events"] = curve_events(gv) if gv.tl is not None else []
