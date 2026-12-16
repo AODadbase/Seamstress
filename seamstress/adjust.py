@@ -255,6 +255,8 @@ def build(gv, avg_rank=None, client=None, store=None, patch: str = "") -> dict |
         ok = opgg_kda_logs(meta, an, og, pos) if (meta or an) and og and pos else {}
         f = {}
         for mid in ADJ_METRICS:
+            if (mid in score8.ARENA_ONLY) != (pid == "arena") and mid in score8.ARENA_ONLY:
+                continue
             cap = CAP_LOBBY if lobby else CAP_KDA if mid in KDA_METRICS else CAP_CHAMP
             prior = class_log(pid, role, tag, mid)
             if prior:

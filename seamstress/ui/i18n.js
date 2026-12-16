@@ -3796,3 +3796,28 @@ const I18N_R210_R4 = {
   ko: {db_dd_label: '점수 · 지표 {n}개', db_trends_hint: '하나의 좌표계 · 스위치로 표시할 사람을 고르세요', db_tr_avg: '팀 평균', db_tr_avg_us: '우리 팀 평균', db_tr_avg_them: '상대 평균', db_tr_all: '전체', db_tr_ours: '우리 팀만', db_tr_none: '비우기', db_tr_pick: '표시할 선 고르기', db_tr_min: '분', db_tr_at: '{m}분', db_tr_me: '나', db_tr_ev_tower: '첫 포탑', db_tr_ev_herald: '전령', db_tr_ev_elder: '장로', db_tr_ev_drake: '드래곤', db_tr_ev_baron: '바론'},
 };
 for (const k in I18N_R210_R4) Object.assign(I18N[k], I18N_R210_R4[k]);
+
+// ---------------------------------------------------------------- R211（2.1.1）：设置 › 战报 的评分参考数据开关
+const I18N_R211 = {
+  zh: {set_opgg: '使用 OP.GG 参考数据', set_opgg_d: '对局结束后联网查询本局英雄的公开统计；只发送英雄、分路和段位，不含任何玩家信息。关闭后不再查询。',
+       set_learn: '本机评分校准数据', set_learn_d: '只保存在这台电脑上，不含玩家名字，也不会上传；旧版本的数据逐步淡出，最多保留一年。',
+       set_learn_clear: '清除积累数据', set_learn_clear_d: '删除本机的评分校准数据和 OP.GG 缓存；已有的战报不受影响。', set_learn_clear_btn: '清除',
+       set_learn_clear_q: '确定清除本机积累的评分校准数据吗？此操作不能撤销。', set_learn_clear_ok: '已清除', set_learn_clear_bad: '清除失败'},
+  en: {set_opgg: 'Use OP.GG reference data', set_opgg_d: 'After a game, look up public statistics for the champions in it. Only champion, position and rank tier are sent, never any player information. Turn off to stop the lookups.',
+       set_learn: 'Local rating calibration data', set_learn_d: 'Kept on this computer only, with no player names, and never uploaded. Data from older patches fades out and nothing is kept longer than a year.',
+       set_learn_clear: 'Clear collected data', set_learn_clear_d: 'Deletes the local rating calibration data and the OP.GG cache. Existing reports are not affected.', set_learn_clear_btn: 'Clear',
+       set_learn_clear_q: 'Clear the rating calibration data collected on this computer? This cannot be undone.', set_learn_clear_ok: 'Cleared', set_learn_clear_bad: "Couldn't clear the data"},
+  es: {set_opgg: 'Usar datos de referencia de OP.GG', set_opgg_d: 'Al terminar la partida, consulta estadísticas públicas de sus campeones. Solo se envían campeón, posición y liga, nunca datos de jugadores. Desactívalo para dejar de consultar.',
+       set_learn: 'Datos locales de calibración', set_learn_d: 'Se guardan solo en este ordenador, sin nombres de jugadores, y nunca se suben. Los datos de parches antiguos se atenúan y nada se conserva más de un año.',
+       set_learn_clear: 'Borrar datos acumulados', set_learn_clear_d: 'Elimina los datos locales de calibración y la caché de OP.GG. Los informes existentes no cambian.', set_learn_clear_btn: 'Borrar',
+       set_learn_clear_q: '¿Borrar los datos de calibración acumulados en este ordenador? No se puede deshacer.', set_learn_clear_ok: 'Borrado', set_learn_clear_bad: 'No se pudieron borrar los datos'},
+  ja: {set_opgg: 'OP.GG の参考データを使う', set_opgg_d: '試合終了後、その試合のチャンピオンの公開統計を調べます。送るのはチャンピオン・ポジション・ランク帯だけで、プレイヤーの情報は送りません。オフにすると調べません。',
+       set_learn: 'この PC の評価補正データ', set_learn_d: 'この PC にだけ保存され、プレイヤー名は含まず、アップロードもしません。古いパッチのデータは徐々に弱まり、1 年を超えて残しません。',
+       set_learn_clear: '蓄積データを消去', set_learn_clear_d: 'この PC の評価補正データと OP.GG のキャッシュを削除します。これまでのレポートは変わりません。', set_learn_clear_btn: '消去',
+       set_learn_clear_q: 'この PC に蓄積した評価補正データを消去しますか？元に戻せません。', set_learn_clear_ok: '消去しました', set_learn_clear_bad: '消去できませんでした'},
+  ko: {set_opgg: 'OP.GG 참고 데이터 사용', set_opgg_d: '게임이 끝나면 그 게임에 나온 챔피언의 공개 통계를 조회합니다. 챔피언, 포지션, 티어만 보내며 플레이어 정보는 보내지 않습니다. 끄면 조회하지 않습니다.',
+       set_learn: '이 PC의 평가 보정 데이터', set_learn_d: '이 PC에만 저장되고 플레이어 이름은 들어가지 않으며 업로드하지 않습니다. 오래된 패치의 데이터는 점점 약해지고 1년 넘게 보관하지 않습니다.',
+       set_learn_clear: '누적 데이터 지우기', set_learn_clear_d: '이 PC의 평가 보정 데이터와 OP.GG 캐시를 삭제합니다. 기존 리포트는 바뀌지 않습니다.', set_learn_clear_btn: '지우기',
+       set_learn_clear_q: '이 PC에 쌓인 평가 보정 데이터를 지울까요? 되돌릴 수 없습니다.', set_learn_clear_ok: '지웠습니다', set_learn_clear_bad: '지우지 못했습니다'},
+};
+for (const k in I18N_R211) Object.assign(I18N[k], I18N_R211[k]);

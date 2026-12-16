@@ -105,6 +105,9 @@ DEFAULT_GENERAL = {
     # R210 round 4（ui-spec v6.3 §3.5 3b）：战报面板走势图的开关状态，按 slot 记（us:top / them:bot / avg:us …），跨对局沿用；
     # None = 从没动过 → 默认视图（我方每人 + 两条队伍平均）
     "report_trends_visible": None,
+    # ---- 2.1.1（R211）：评分期望修正的两个开关（设置 › 战报）----
+    "opgg_ref": True,             # 使用 OP.GG 参考数据（赛后只查本局出现的英雄 / 对位；不带任何玩家信息）
+    "score_learn": True,          # 本机评分校准数据（匿名累计，只在本机，按版本淡出，最多一年）
     "discord_mode": "webhook",    # webhook / bot
     "discord_bot_token": "",
     "discord_app_id": "",
@@ -123,6 +126,9 @@ NEW_GENERAL_KEYS_2_1_0_UI = ("discord_comments", "discord_achievements", "discor
 # R210 round 4：面板自己记的界面状态（不在设置页里，不进预设）
 NEW_GENERAL_KEYS_2_1_0_STATE = ("report_trends_visible",)
 
+# 2.1.1（R211）：评分期望修正的两个开关
+NEW_GENERAL_KEYS_2_1_1 = ("opgg_ref", "score_learn")
+
 # 2.0.2 新增的设置键（A.4 末）；预设白名单（H.1）按需从这里取
 NEW_GENERAL_KEYS_2_0_2 = ("bets_enabled", "discord_coins", "loan_confirm", "share_balance", "discord_radar",
                           "fame_announce", "onboard_v", "nav_page", "motion_level", "debrief_auto")
@@ -139,7 +145,7 @@ SETTINGS_GENERAL_KEYS = ("fade_out_ms", "fade_in_ms", "music_volume", "min_play_
                          "party_sync", "party_relay", "netease_bg", "stream_only",
                          "discord_report", "discord_webhook", "discord_enemy", "discord_hooks", "discord_target",
                          "overlay", "overlay_clickthrough", "overlay_opacity", "overlay_x", "overlay_y") \
-    + NEW_GENERAL_KEYS_2_0_2 + NEW_GENERAL_KEYS_2_0_3 + NEW_GENERAL_KEYS_2_1_0_UI + NEW_GENERAL_KEYS_2_1_0_STATE
+    + NEW_GENERAL_KEYS_2_0_2 + NEW_GENERAL_KEYS_2_0_3 + NEW_GENERAL_KEYS_2_1_0_UI + NEW_GENERAL_KEYS_2_1_0_STATE + NEW_GENERAL_KEYS_2_1_1
 SETTINGS_MOMENT_KEYS = ("enabled", "team", "game_volume", "cooldown")
 
 DEFAULT_MOMENT = {

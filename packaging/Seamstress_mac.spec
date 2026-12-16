@@ -11,6 +11,7 @@ a = Analysis(
            (os.path.join(ROOT, "seamstress", "commentary_pool.json"), "seamstress"),
            (os.path.join(ROOT, "seamstress", "roast_titles.json"), "seamstress"),
            (os.path.join(ROOT, "seamstress", "team_roast.json"), "seamstress"),
+           (os.path.join(ROOT, "seamstress", "champ_classes.json"), "seamstress"),
            (os.path.join(ROOT, "relay", "src"), "relay/src")],
     binaries=[(os.path.join(ROOT, "mac", "lolduck"), "mac")],
     hiddenimports=["pygame", "PIL", "webview", "websocket"],

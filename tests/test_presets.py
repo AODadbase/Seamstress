@@ -30,7 +30,8 @@ H1_EXCLUDE = ("language player player_confirmed league_path discord_hooks discor
               "show_solo_kill show_double_kill show_triple_kill show_quadra_kill fight_v "     # WS3：团战时刻显示开关
               "discord_mode discord_bot_token discord_app_id discord_public_key discord_channel_id "
               "discord_comments discord_achievements discord_card_layout "
-              "report_trends_visible").split()                                       # round 4：面板走势开关（界面状态）；      # R210 round 2：跟频道走   # WS3：机器人（机密）
+              "report_trends_visible "
+              "opgg_ref score_learn").split()                                       # round 4：面板走势开关（界面状态）；R211：联网查询 / 本机数据开关；R210 round 2：跟频道走；WS3：机器人（机密）
 SECRET_HOOK = "https://discord.com/api/webhooks/123/SECRET-TOKEN"
 SECRET_RELAY = "https://relay-secret.example.workers.dev"
 

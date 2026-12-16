@@ -247,6 +247,7 @@ class Report:
     timeline: "dict | None" = None
     avg_rank: "dict | None" = None
     score8: dict = field(default_factory=dict)
+    adj: "dict | None" = None        # R211：这一局的评分期望修正表（adjust.build；None = 不修正）。只存本机，不给别人看
     queue_id: int = 0                # 结算块 / 对局详情里的 queueId（模式档案用），没有为 0
     team_comment: dict = field(default_factory=dict)  # round 4：全队一句话 {"zh", "en", "id", "trigger", "by"}（roast.assign_team；没有 = {}）
     comments: dict = field(default_factory=dict)      # R210：{"zh": {玩家 key: 短评}, "en": {...}, "status", "by", "at"}（commentary.assign）
@@ -677,7 +678,13 @@ def rank_six(rep: Report) -> None:
     score8.rate 自己逐级退回；这里再兜一层（八维全 n/a），称号、成就、SS币结算和战报照常进行。"""
     from . import score8
     try:
-        meta = score8.rate(rep, rep.match, rep.timeline, rep.avg_rank)
+        try:
+            from . import adjust
+            base = adjust.baselines(getattr(rep, "adj", None))
+        except Exception:                      # 修正表坏了：按不修正评分
+            log.warning("评分期望修正表读不了，这一局不修正", exc_info=True)
+            base = score8.DEFAULT_BASELINES
+        meta = score8.rate(rep, rep.match, rep.timeline, rep.avg_rank, baselines=base)
     except Exception:
         log.warning("八维评分出错，本局不评分", exc_info=True)
         meta = score8._blank(None, rep, "error")
@@ -934,6 +941,8 @@ def game_detail(rep: Report, with_thread: bool = False) -> dict:
                 if p.place:
                     d["place"] = p.place
         g["curve"] = curve_of(rep)
+        if (rep.score8 or {}).get("adj"):                      # R211：这一局用的期望修正表（只在本机的 debriefs.json；不进任何公开内容）
+            g["adj"] = rep.score8["adj"]
         tc = getattr(rep, "team_comment", None) or {}
         if tc.get("zh") or tc.get("en"):                       # round 4：全队一句话（面板页眉 / 语音播报读同一句）
             g["team_comment"] = {k: str(tc.get(k) or "") for k in ("zh", "en", "id", "trigger")}
@@ -2940,6 +2949,12 @@ class PostGame:
         self.music_sec = lambda: 0.0       # P4d：本局期间实际放歌的秒数（App 的计时器；Report.music_sec，gate P4b）
         self.on_recorded = None            # P4d：记完成就之后调用 on_recorded(rep)（party_game / unlocks）
         self.before_record = None          # P6：记成就之前调用 before_record(rep)（压注 / 单挑结算、Report.peers、好友）
+        try:                               # R211：评分期望修正（OP.GG 缓存 + 本机校准数据，和名人堂放一起）
+            from . import adjust
+            self.adjuster = adjust.Adjuster(cfg, os.path.dirname(os.path.abspath(path)) if path else None)
+        except Exception:
+            log.warning("评分期望修正初始化失败，按不修正评分", exc_info=True)
+            self.adjuster = None
         try:                               # R210 round 3：短评避开同一个人最近用过的句子（本机小文件，和名人堂放一起）
             from . import commentary
             commentary.set_history(os.path.join(os.path.dirname(os.path.abspath(path)), "commentary_history.json") if path else None)
@@ -2958,6 +2973,8 @@ class PostGame:
         except Exception:                      # 对局详情 / 时间线的形状认不出来：按只有结算数据的局评分，战报照出
             log.warning("对局详情 / 时间线解析出错，这一局只用结算数据", exc_info=True)
             rep.match = rep.timeline = rep.avg_rank = None
+        if self.adjuster is not None:          # R211：自己有时间上限（≤ 3 秒），出任何错都只是这一局不修正
+            rep.adj = self.adjuster.prepare(rep)
         try:
             from . import commentary
             commentary.set_provider(str(self.cfg.general.get("commentary_provider") or "template"))
@@ -2975,6 +2992,8 @@ class PostGame:
                 except Exception:
                     log.warning("赛后压注 / 单挑结算出错", exc_info=True)
             self.hof.record(rep)
+            if self.adjuster is not None:
+                self.adjuster.learn(rep)       # 评完之后才记进本机数据：这一局的期望不受它自己影响
             if self.on_recorded is not None:
                 try:
                     self.on_recorded(rep)

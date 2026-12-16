@@ -736,6 +736,13 @@ class App:
                     "lang": g.get("language") or "zh"}
         if name == "overlay_preview":
             return self.overlay.preview()
+        if name == "score_data_clear":       # R211：设置 › 战报 ›"清除积累数据"（本机评分校准数据 + OP.GG 缓存）
+            adj = getattr(self.postgame, "adjuster", None)
+            if adj is None:
+                return {"ok": False}
+            adj.clear()
+            log.info("已清除本机评分校准数据和 OP.GG 缓存")
+            return {"ok": True}
         if name == "discord_toggle":
             config_mod.save_settings(self.cfg, {"discord_report": bool(a.get("on"))}, None)
             return self._settings_json()

@@ -2192,6 +2192,17 @@ function renderSettings() {
     row(t('set_dc_ai'), swCtl(() => g.discord_comments !== 'off', v => g.discord_comments = v ? 'on' : 'off'), t('set_dc_ai_d'));
     row(t('set_dc_ach'), swCtl(() => g.discord_achievements !== 'off', v => g.discord_achievements = v ? 'button' : 'off'), t('set_dc_ach_d'));
     row(t('set_dc_layout'), selCtl([['wide', t('dc_layout_wide')], ['tall', t('dc_layout_tall')]], g.discord_card_layout || 'wide', v => g.discord_card_layout = v), t('set_dc_layout_d'));
+    // ---- R211：评分参考数据（OP.GG）与本机校准数据 ----
+    card();
+    row(t('set_opgg'), sw('opgg_ref'), t('set_opgg_d'));
+    row(t('set_learn'), sw('score_learn'), t('set_learn_d'));
+    const scl = el('button', 'btn', t('set_learn_clear_btn')); scl.id = 'score-data-clear';
+    scl.onclick = async () => {
+      if (!(await ASK({title: t('set_learn_clear'), text: t('set_learn_clear_q'), go: t('set_learn_clear_btn'), danger: true, opener: scl}))) return;
+      const ok = await api('score_data_clear').then(r => !!(r && r.ok)).catch(() => false);
+      toast(t(ok ? 'set_learn_clear_ok' : 'set_learn_clear_bad'), !ok);
+    };
+    row(t('set_learn_clear'), scl, t('set_learn_clear_d'));
     // ---- 多个 Discord 频道 ----
     g.discord_hooks = (g.discord_hooks || []).map(h => ({...h}));
     const hb = card(); hb.classList.add('hooks');
