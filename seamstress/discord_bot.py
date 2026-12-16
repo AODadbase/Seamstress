@@ -584,14 +584,19 @@ def relay_caps(relay: str, session=None) -> dict:
     return {"v": v, "late": bool(j.get("discord_late")) and v >= 5, "voice": bool(j.get("discord_voice"))}
 
 
-def voice_claim(relay: str, token: str, channel_id: str, match_id: str, timeout: float = 4.0, session=None) -> bool | None:
+def voice_claim(relay: str, token: str, channel_id: str, match_id: str, timeout: float = 4.0, session=None,
+                guild_id: str = "") -> bool | None:
     """R212 fix：赛后语音播报前向中转认领"这个语音频道 + 这一局"（`/discord/voice`）。True = 我们先到，播；
-    False = 这一局别人已经在这个频道播了，安静跳过；None = 认领不了（旧中转 / 出错）→ 调用方照常播。"""
+    False = 这一局别人已经在这个频道播了，安静跳过；None = 认领不了（旧中转 / 出错 / 中转说这个机器人看不到这个频道）→ 调用方照常播。
+    guild_id（R212 fix S6）：语音频道所在的服务器；中转核对它和频道一致，认领按 服务器 + 频道 + 对局 记。"""
     relay = str(relay or "").strip().rstrip("/")
     if not relay.startswith("https://") or not SNOWFLAKE_RE.match(str(channel_id or "")) or not str(match_id or ""):
         return None
     try:
-        r = (session or requests).post(relay + "/discord/voice", json={"channel_id": str(channel_id), "match_id": str(match_id)},
+        body = {"channel_id": str(channel_id), "match_id": str(match_id)}
+        if SNOWFLAKE_RE.match(str(guild_id or "")):
+            body["guild_id"] = str(guild_id)
+        r = (session or requests).post(relay + "/discord/voice", json=body,
                                        timeout=timeout, headers={"Authorization": "Bot " + str(token or "")})
         j = r.json()
     except Exception as e:

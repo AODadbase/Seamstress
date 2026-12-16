@@ -10,6 +10,7 @@ const mod = await import(pathToFileURL(path.resolve(SRC)).href);
 const worker = mod.default, {DiscordStore, verifyDiscord} = mod;
 const ORIGIN = "https://relay.example.workers.dev";
 const APP_ID = "123456789012345678", CHANNEL = "234567890123456789", TOKEN = "Bot " + "x".repeat(30) + ".yy-zz";
+const GUILD = "111122223333444455";
 
 let now = 1700000000000;
 Date.now = () => now;
@@ -51,7 +52,11 @@ globalThis.fetch = async (url, init = {}) => {
   const u = String(url);
   if (!u.startsWith("https://discord.com/api/v10/")) throw new Error("unexpected fetch " + u);
   const who = String((init.headers || {}).Authorization || "");
-  const r = u.endsWith("/applications/@me") ? ((api.meBy || {})[who] || api.me) : /\/channels\/\d+\/messages$/.test(u) ? api.send
+  const chm = u.match(/\/channels\/(\d+)$/);
+  const r = u.endsWith("/applications/@me") ? ((api.meBy || {})[who] || api.me)
+    : u.endsWith("/users/@me") ? ((api.userBy || {})[who] || api.user || {status: 200, body: {id: "987654321098765432", bot: true}})
+    : chm && !init.method ? ((api.chanBy || {})[who + "|" + chm[1]] || {status: 200, body: {id: chm[1], guild_id: GUILD, type: 2}})
+    : /\/channels\/\d+\/messages$/.test(u) ? api.send
     : /\/channels\/\d+\/messages\/\d+$/.test(u) && init.method === "PATCH" ? (Array.isArray(api.edit) ? api.edit.shift() : api.edit) || {status: 200, body: {}}
     : {status: 404, body: {}};
   if (r.throw) throw new Error("down");
@@ -591,15 +596,41 @@ await t("r212_voice_one_speaker_per_channel_and_match", async () => {
   ok((await claim({channel_id: VC, match_id: "9003"}, "")).status === 401, "no token");
   ok((await claim({channel_id: "x", match_id: "9003"})).status === 400, "bad channel");
   ok((await claim({channel_id: VC, match_id: "bad id!"})).status === 400, "bad match id");
-  api.me = {status: 401, body: {}};
+  api.user = {status: 401, body: {}};
   ok((await claim({channel_id: VC, match_id: "9004"})).status === 401, "token checked with Discord");
-  api.me = {status: 200, body: {id: APP_ID, verify_key: PUB}};
+  api.user = undefined;
   ok((await (await claim({channel_id: VC, match_id: "9004"})).json()).speak === true, "a rejected token did not take the claim");
   now += 25 * 3600000;
-  await env.DISCORD.objs.get(`vc:${VC}:9001`).obj.alarm();
+  await env.DISCORD.objs.get(`vc:${GUILD}:${VC}:9001`).obj.alarm();
   ok((await (await claim({channel_id: VC, match_id: "9001"})).json()).speak === true, "claim expires after a day");
   const off = await worker.fetch(req("/ping"), {});
   ok((await off.json()).discord_voice === 0, "no Discord binding → no voice claim");
+});
+
+await t("r212_voice_claim_only_from_a_bot_that_can_see_the_channel", async () => {
+  const env = {DISCORD: makeNs()};
+  const VC = "456789012345678902", STRANGER = "Bot " + "s".repeat(30) + ".stranger";
+  const claim = (body, auth = TOKEN) => worker.fetch(req("/discord/voice", {method: "POST", body: JSON.stringify(body),
+    headers: {Authorization: auth, "content-type": "application/json"}}), env);
+  api.chanBy = {[STRANGER + "|" + VC]: {status: 403, body: {code: 50001}}};
+  calls = [];
+  let r = await claim({channel_id: VC, match_id: "7001"}, STRANGER);
+  ok(r.status === 403 && (await r.json()).error === "no_access", "a bot outside the server cannot pre-claim");
+  ok(calls.some(c => c.url.endsWith("/users/@me")) && calls.some(c => c.url.endsWith("/channels/" + VC)), "checked /users/@me and the channel");
+  ok((await (await claim({channel_id: VC, match_id: "7001", guild_id: GUILD})).json()).speak === true, "so the real owner still speaks");
+  ok((await (await claim({channel_id: VC, match_id: "7001"}, "Bot " + "f".repeat(30) + ".friend")).json()).speak === false,
+     "a friend's bot in the same server stays silent");
+  ok((await claim({channel_id: VC, match_id: "7002", guild_id: "999988887777666655"})).status === 403, "guild mismatch");
+  api.chanBy = {[TOKEN + "|" + VC]: {status: 200, body: {id: VC, guild_id: GUILD, type: 0}}};
+  ok((await claim({channel_id: VC, match_id: "7003"})).status === 403, "a text channel is not a voice claim");
+  api.chanBy = {};
+  api.userBy = {[STRANGER]: {status: 200, body: {id: "222233334444555566", bot: false}}};
+  ok((await claim({channel_id: VC, match_id: "7004"}, STRANGER)).status === 403, "user tokens are refused");
+  api.userBy = {};
+  api.chanBy = {[TOKEN + "|" + VC]: {status: 500, body: {}}};
+  ok((await claim({channel_id: VC, match_id: "7005"})).status === 502, "Discord errors → 502 (client speaks anyway)");
+  api.chanBy = {};
+  ok(!env.DISCORD.objs.has(`vc:${GUILD}:${VC}:7002`) && !env.DISCORD.objs.has(`vc:${GUILD}:${VC}:7003`), "refused claims took nothing");
 });
 
 process.stdout.write(JSON.stringify({pass, fail}));

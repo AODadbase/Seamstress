@@ -326,7 +326,11 @@ export class Room {
 //   不一致 / 没记下 → 403，存的数据一个字节都不动。
 // - R212 fix（/ping 的 discord_voice = 1）：POST /discord/voice = 赛后语音播报的"谁来说"。同一局（match_id）在同一个语音频道
 //   只播一次：第一个认领的客户端得到 {ok, speak: true}，之后的都是 {ok, speak: false}（各自跳过，不出声）。认领用和战报去重
-//   同一种 Durable Object（vc:语音频道:对局），1 天后清空。调用者要带有效的机器人 token（向 Discord 核对一次，不保存）。
+//   同一种 Durable Object，1 天后清空。调用者要带有效的机器人 token（向 Discord 核对，不保存）。
+//   R212 fix S6：只接受**能进这个语音频道的机器人**的认领：GET /users/@me（是机器人）+ GET /channels/<语音频道>（这个机器人
+//   看得到它、它确实是语音 / 舞台频道，顺便拿到所在服务器）；看不到 → 403，不占认领。认领按 服务器 + 语音频道 + 对局 记
+//   （vc:服务器:语音频道:对局）；客户端带了 guild_id 就必须和频道所在的服务器一致。这样别人拿自己的机器人 token、知道你的
+//   语音频道 id 和对局 id 也抢不走认领（他的机器人不在你的服务器里）。
 // 存的只有：显示名、英雄名、本局数字和图片；没有 puuid、token、Webhook。
 // =====================================================================================================
 const DISCORD_API = "https://discord.com/api/v10";
@@ -496,13 +500,25 @@ async function voiceClaim(req, env) {
   let d;
   try { d = JSON.parse(raw); } catch (e) { return jres({error: "bad_json"}, 400); }
   const channel = String((d || {}).channel_id || ""), matchId = String((d || {}).match_id || "");
-  if (!SNOWFLAKE_RE.test(channel) || !MATCH_ID_RE.test(matchId)) return jres({error: "bad_payload"}, 400);
+  const guild = String((d || {}).guild_id || "");
+  if (!SNOWFLAKE_RE.test(channel) || !MATCH_ID_RE.test(matchId) || (guild && !SNOWFLAKE_RE.test(guild))) return jres({error: "bad_payload"}, 400);
+  let gid;
   try {
-    const r = await fetch(DISCORD_API + "/applications/@me", {headers: {Authorization: auth}});
+    const r = await fetch(DISCORD_API + "/users/@me", {headers: {Authorization: auth}});
     if (r.status === 401 || r.status === 403) return jres({error: "bad_token"}, 401);
     if (!r.ok) return jres({error: "discord", status: r.status}, 502);
+    const me = await r.json().catch(() => ({}));
+    if (!me || me.bot !== true || !SNOWFLAKE_RE.test(String(me.id || ""))) return jres({error: "not_a_bot"}, 403);
+    const c = await fetch(DISCORD_API + "/channels/" + channel, {headers: {Authorization: auth}});
+    if (c.status === 401) return jres({error: "bad_token"}, 401);
+    if (c.status === 403 || c.status === 404) return jres({error: "no_access"}, 403);
+    if (!c.ok) return jres({error: "discord", status: c.status}, 502);
+    const ch = await c.json().catch(() => ({}));
+    gid = String((ch || {}).guild_id || "");
+    if (!SNOWFLAKE_RE.test(gid) || ![2, 13].includes(Number((ch || {}).type))) return jres({error: "not_voice"}, 403);
+    if (guild && guild !== gid) return jres({error: "guild_mismatch"}, 403);
   } catch (e) { return jres({error: "discord_unreachable"}, 502); }
-  const c = await storeCall(env, `vc:${channel}:${matchId}`, "/claim", {hours: DEDUP_HOURS});
+  const c = await storeCall(env, `vc:${gid}:${channel}:${matchId}`, "/claim", {hours: DEDUP_HOURS});
   if (c.status === 409) return jres({ok: true, speak: false});
   if (!c.ok) return jres({error: "store_failed"}, 500);
   return jres({ok: true, speak: true});

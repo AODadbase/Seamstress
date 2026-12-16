@@ -315,6 +315,16 @@ async def _wait_ready(client) -> None:
             await asyncio.sleep(0.05)
 
 
+def _call_claim(claim, ch: str, guild: str):
+    """claim(语音频道) 或 claim(语音频道, 服务器)（R212 fix S6：中转按服务器 + 频道 + 对局认领）。"""
+    import inspect
+    try:
+        n = len(inspect.signature(claim).parameters)
+    except (TypeError, ValueError):
+        n = 1
+    return claim(ch, guild) if n >= 2 else claim(ch)
+
+
 async def session(lib, token: str, user_id: int, pcm: bytes, seconds: float, deadline: float, claim=None, ctl=None) -> str:
     """连网关 → 找人 → 进频道 → 放 → 离开。返回结果代码（ok / not_in_voice / busy / no_permission / bad_token / timeout /
     connect_failed / play_failed / gateway_error / no_opus / not_first）。deadline = time.monotonic() 的截止时刻。
@@ -358,8 +368,9 @@ async def session(lib, token: str, user_id: int, pcm: bytes, seconds: float, dea
             log.debug("读不到语音频道权限", exc_info=True)
         if claim is not None:
             try:
-                speak = await asyncio.wait_for(asyncio.get_running_loop().run_in_executor(None, claim, str(getattr(ch, "id", ""))),
-                                               timeout=min(CLAIM_S, left()))
+                gid = str(getattr(guild, "id", "") or "")
+                speak = await asyncio.wait_for(asyncio.get_running_loop().run_in_executor(
+                    None, _call_claim, claim, str(getattr(ch, "id", "")), gid), timeout=min(CLAIM_S, left()))
             except Exception:
                 log.info("语音播报：向中转认领语音频道没有结果，照常播", exc_info=True)
                 speak = True
@@ -712,9 +723,9 @@ class VoiceCast:
         if voice_ok:
             token = settings(g)["token"]
 
-            def claim(ch: str):
+            def claim(ch: str, guild: str = ""):
                 from . import discord_bot
-                return discord_bot.voice_claim(relay, token, ch, str(gid))
+                return discord_bot.voice_claim(relay, token, ch, str(gid), guild_id=guild)
             return False, claim
         dup = bool((getattr(rep, "report_msg", None) or {}).get("dup"))
         return dup, None

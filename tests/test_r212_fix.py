@@ -352,3 +352,39 @@ def test_hanging_auto_lookup_never_blocks_later_broadcasts(monkeypatch):
     assert vc.view({"voice_user_id": T.USER}).run(T.rift(7, win=True)) == "ok"      # 锁已经放了：下一局照常播
     release.set()
     _wait_for(lambda: not V._ipc_busy.is_set())
+
+
+# ================================================================ S6：认领带上服务器（中转按 服务器 + 频道 + 对局 核对）
+def test_claim_sends_the_guild_of_the_voice_channel(monkeypatch):
+    from seamstress import discord_bot as D
+    seen = []
+    real = D.voice_claim
+
+    def fake(relay, token, ch, match_id, timeout=4.0, session=None, guild_id=""):
+        seen.append((ch, guild_id))
+        return True
+    monkeypatch.setattr(D, "voice_claim", fake)
+    monkeypatch.setattr(T.FakeGuild, "id", 444455556666777788, raising=False)
+    lib = T.lib_with()
+    vc = T.cast({"party_relay": "https://relay.example.workers.dev"}, lib=lib)
+    vc.caps = lambda relay: {"voice": True}
+    assert vc.run(T.rift(8, win=True)) == "ok"
+    assert seen == [("777", "444455556666777788")]
+    assert V._call_claim(lambda ch: ch, "1", "2") == "1"                      # 只收一个参数的旧 claim 照常能用
+
+    class R:
+        status_code = 200
+
+        def json(self):
+            return {"ok": True, "speak": True}
+
+    class S:
+        calls = []
+
+        def post(self, url, **kw):
+            S.calls.append(kw)
+            return R()
+    assert real("https://r.example", "tok", "456789012345678901", "42", session=S(), guild_id="444455556666777788")
+    assert S.calls[-1]["json"]["guild_id"] == "444455556666777788"
+    real("https://r.example", "tok", "456789012345678901", "42", session=S(), guild_id="nope")
+    assert "guild_id" not in S.calls[-1]["json"]

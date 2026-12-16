@@ -24,7 +24,7 @@ def test_the_first_claim_speaks_the_others_stay_silent(monkeypatch, tmp_path):
     seen = []
     answers = iter([True, False])
 
-    def claim(relay, token, ch, match_id, timeout=4.0, session=None):
+    def claim(relay, token, ch, match_id, timeout=4.0, session=None, guild_id=""):
         seen.append((relay, ch, match_id))
         return next(answers)
     monkeypatch.setattr(D, "voice_claim", claim)
