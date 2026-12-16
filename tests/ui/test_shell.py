@@ -309,7 +309,7 @@ def test_new_202_switches_are_in_settings(env):
         assert k in txt
     open_sec(P, "report")
     txt = P.js("() => document.querySelector('#setbody').innerText")
-    for k in ("战报附六维雷达图", "战报包含 SS币结算", "战报包含名人堂称号"):
+    for k in ("战报附图片", "战报包含 SS币结算", "战报包含名人堂称号", "战报带每人短评", "整卡版式"):
         assert k in txt
     P.close()
 
