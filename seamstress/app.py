@@ -107,7 +107,8 @@ def wire_catalog(postgame, lcu=None, app_dir: str | None = None, watcher=None):
 
 
 COIN_APIS = ("coins", "loan_repay")
-VOICE_APIS = ("voice_status", "voice_preview", "voice_test", "voice_detect_user")           # R212：设置 › 战报 › 语音播报
+VOICE_APIS = ("voice_status", "voice_preview", "voice_test", "voice_detect_user",          # R212：设置 › 战报 › 语音播报
+              "voice_ai_voices", "voice_ai_test")                                       # R214：AI 版（Azure 声音列表 / 测试 AI）
 
 
 def voice_api(vc, postgame, name: str, a: dict):
@@ -121,9 +122,13 @@ def voice_api(vc, postgame, name: str, a: dict):
     if name == "voice_detect_user":
         u = v.detect_user(save=False)
         return {"ok": bool(u), **u}
+    if name == "voice_ai_voices":
+        return v.ai_voices()
     rep = getattr(postgame, "last", None)
     if name == "voice_preview":
         return v.preview(rep)
+    if name == "voice_ai_test":
+        return v.ai_test(rep)
     return v.test(rep)
 DEBRIEF_APIS = ("debrief_list", "debrief", "debrief_chart")                    # A.4 #24 #25（P8，E.9b）；R210 评分图
 PARTY_APIS = ("party_view", "bet_place", "bet_preview", "coin_board",            # A.4 #2–#4 #23（P6）
