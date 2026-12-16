@@ -25,6 +25,7 @@
   --lace:#D6E4FF;                       /* 蕾丝 + 雾环外晕（并入原 --mist-2） */
   --lavender:#C9B8F0;                   /* 第二色相：只标"我"；棱彩薄膜 */
   --silver:#C7CFDF; --silver-lo:#7D879C;
+  --lining:color-mix(in srgb,var(--bg-deep) 70%,var(--gwen-lo));   /* 0-b：剪开的两片布之间露出的衬里（深色布面，静止不动） */
   --stitch-pink:#F4A9C8;                /* 只表示"新 / 未读" */
   --gold:#E8C77A; --gold-hi:#FFE6A8; --gold-lo:#8A6420;   /* 降级：黄金档、币细边、第 1 名 / MVP */
   --tfx-copper:#B87A4B;                /* U6 称号横幅：白银档金系称号的线色（r3.3 T4：金只给黄金档） */
@@ -58,6 +59,9 @@
   --d-base:220ms; --d-shake:240ms; --d-cut:260ms; --d-pop:260ms; --d-slow:320ms; --d-roll:var(--d-slow);
   --d-ring-sm:360ms; --d-mist:360ms; --d-track:360ms; --d-cloth:380ms; --d-enter:420ms; --d-flight:var(--d-enter);
   --d-ring:480ms; --d-seam:600ms; --d-edge:700ms; --d-hero:900ms; --d-tfx-prism:1200ms; --d-tfx-stagger:240ms;
+  /* BACKLOG-2.2 0-b（ui-skill §4.1）：剪刀切屏的揭示——末剪合拢后停 --d-reveal-hold（两片布只分开 10px，缝里露出衬里），
+     再用 --d-reveal 把布上下退开、新屏从 --bg-deep 遮罩里显出。剪 480 + 停 80 + 揭示 400 = 960ms */
+  --d-reveal-hold:80ms; --d-reveal:400ms;
   --stagger:40ms; --d-hold:1600ms; --d-toast:2400ms; --d-toast-act:5000ms; --idle-after:3000ms;
   --weave-veil:82%;                    /* 经纬布叠在卡片 / 顶栏 / 币胶囊上：同色面纱盖住 82%，织纹只透出约 3–4%（Improver §3） */
   --d-coin-merge:1000ms;               /* 1 秒内连赚合并成一个 "+N"（COIN.earn） */
@@ -802,6 +806,12 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
 .screen{width:50%;height:100%;display:flex;min-width:0;position:relative;outline:none}
 .screen>main{flex:1;min-width:0}
 .screen[aria-hidden=true] *{animation-play-state:paused!important}   /* 不可见的那屏暂停环境动效 */
+/* BACKLOG-2.2 0-b：剪刀切屏时新屏上的两层（nav.js cutAlong 挂到新屏里，跟着新屏的 clip-path 只在剪开的缝里露出；结束即删）。
+   衬里 = 深色布面 + 经纬布，静止不动——两片布从它上面退开，形成视差；遮罩 = --bg-deep，新屏从里面显出。只改 opacity，不用 filter */
+.nav-lining,.nav-veil{position:absolute;inset:0;z-index:60;pointer-events:none}
+.nav-lining{z-index:61;background:linear-gradient(color-mix(in srgb,var(--lining) var(--weave-veil,82%),transparent) 0 0),url(assets/tex/weave.png) 0 0/128px,var(--lining);
+  background-blend-mode:normal,soft-light,normal}
+.nav-veil{background:var(--bg-deep)}
 #screens.nav-drag,#screens.nav-drag *{user-select:none!important;-webkit-user-select:none!important}
 #screens.nav-drag{cursor:grabbing}
 .shears-probe{position:absolute;left:0;top:0;width:1px;height:var(--shears-cut);visibility:hidden;pointer-events:none}
