@@ -17,6 +17,7 @@ a = Analysis(
     datas=[(os.path.join(ROOT, "config.toml"), "."),
            (os.path.join(ROOT, "music"), "music"),
            (os.path.join(ROOT, "seamstress", "ui"), "seamstress/ui"),
+           (os.path.join(ROOT, "seamstress", "commentary_pool.json"), "seamstress"),
            (os.path.join(ROOT, "relay", "src"), "relay/src")] + extra_datas,
     binaries=extra_bins,
     hiddenimports=["pygame", "PIL", "webview", "websocket", "pycaw", "comtypes", "clr", "webview.platforms.edgechromium",

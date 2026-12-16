@@ -1,28 +1,34 @@
-"""每人一句短评（2.1.0 R210 round 2，ui-spec v6 §2.6）。**一局没有全队那一句**：每位自家玩家各有一句，
-画在整卡里他自己那一行的第三层；Discord 战报、App 战报面板、以后的语音播报读的是同一句。
+"""每人一句短评（2.1.0 R210 round 3，ui-spec v6 §2.6）。一局没有全队那一句：每位自家玩家各有一句，画在整卡里他自己那一行
+的第三层；Discord 战报、App 战报面板、以后的语音播报读的是同一句。
 
-长度：中文 ≤ 18 字、英文 ≤ 36 字符（`MAX_LEN`；按清洗后的可见字符计），只占一行。谁有短评：峡谷 / 大乱斗 = 我们这一队；
-斗魂 = 我方两人；对面、电脑、挂机、没评分的局都没有（`eligible`）。
+**句子不在代码里**：全部在 `seamstress/commentary_pool.json`（随包文件；文案单独维护），一个 JSON 数组，每条
+  {"id", "mode": sr | aram | arena | any, "band": top | bottom, "result": win | loss | any, "trigger", "zh", "en"}。
+这个模块只做三件事：
+1. **分档**（`bands`）：我们这一队按名次，最后 2 名 = "bottom"（毒舌），其余 = "top"（正常评价）。队里 ≤ 2 人：只有最后
+   一名、而且他的表现确实低于全场平均才是 bottom；单人 = top。斗魂 = 我的小队内同一规则（每队人数按数据）。挂机的人占着
+   名次但没有短评。
+2. **按这名玩家这一局的真实数据挑触发词**（`triggers_for`）：既看队内名次，也看绝对水平和本局事实——0/10/10 不会被当成
+   MVP 夸，17/5/11 只是在强队里垫底的人拿到的是 decent_but_last，不会被说隐身 / 送；控制类只给真的控到人的；
+   top 档里低于全场平均的人只拿 mediocre。峡谷专属的触发词（对线 / 视野 / 游走…）不会出现在大乱斗 / 斗魂。
+3. **从池里挑一句**（`TemplateProvider.pick`）：模式、胜负、档位、触发词都对得上的句子里，按 (对局 id, 玩家) 定种子挑——
+   同一局同一个人永远是同一句（整卡、面板、语音一致），不同对局会变；一局内句子不重复、触发词尽量不重复；
+   同一个人最近 `HISTORY_N` 局用过的句子先避开（`History`，本机小文件，没有就不避）。
 
-接口：`generate(game_ctx, player_ctx, tone) -> str`（`Provider.generate` 同签名）。
-- game_ctx：{"lang", "game_id", "mode", "profile", "win", "mins", "used": set()}——`used` 记本局已经用过的模板，保证一局内不重样；
-- player_ctx：`player_context(p, rep)` 整理出的本局事实（分路、最强 / 最弱维度、击杀死亡、伤害占比、参团率……）；
-- tone：现在只有 "roast"（损友吐槽：夸 MVP、损垫底，其余按表现轻重拿捏）。
+长度：中文 ≤ 18 字、英文 ≤ 36 字符（`MAX_LEN`）。谁有短评：峡谷 / 大乱斗 = 我们这一队；斗魂 = 我的小队；对面、电脑、
+挂机、没评分的局都没有（`eligible`）。句子里**不写评分和名次数字**，也不解释评分口径。
 
-两个 provider，由设置 `commentary_provider` 选：
-- "template"（默认）：下面 180 多条模板，按 身份（MVP / 垫底 / 中游）× 胜负 × 最强 / 最弱维度 × 分路 × 本局事实 × 模式 挑；
-  同一局同一个人永远挑到同一句（按 game_id + 玩家 key 定种子），一局内不重复。模板里**不写评分和名次数字**。
-- "ai"：留的接口（`AIProvider`）。2.1.0 **不联网、不带任何 key**，直接返回空串 → 自动退回模板。慢的 provider（`slow = True`）
-  在后台线程里出句：`assign()` 先把 `rep.comments["status"]` 记成 "pending"，发送方 `wait()` 最多等 8 秒；没等到就先发
-  不带短评的卡，120 秒内到了再编辑原消息一次（postgame.PostGame / discord_bot.edit）。
-
-provider 给的句子超长 → 同一个 provider 重写一次（`game_ctx["retry"] = True`）→ 仍超长 → `clean_comment` 在分句标点处截。
+接口：`generate(game_ctx, player_ctx, tone) -> str`（`Provider.generate` 同签名）。player_ctx 里带 `band`、`trigger`
+（首选触发词）、`triggers`（全部成立的触发词，按贴切程度）和本局事实——以后的模型 provider（`AIProvider`，2.1.0 只有空实现：
+不联网、不带任何 key，返回空串 → 退回句子池）用同一份上下文写提示词。慢的 provider（`slow = True`）在后台线程里出句：
+`assign()` 先记 status = "pending"，发送方 `wait()` 最多等 8 秒；没等到先发不带短评的卡，120 秒内到了再编辑原消息一次。
 
 文案边界：只说**这一局游戏里的表现**；不涉及现实身份、外貌、性别、地域，不用脏话和歧视性词汇。
 """
 from __future__ import annotations
 
+import json
 import logging
+import os
 import random
 import re
 import threading
@@ -36,210 +42,123 @@ WAIT_S = 8.0                           # 发送前最多等短评这么久
 EDIT_S = 120.0                         # 首发之后这么久内到了 → 编辑原消息一次；再晚就不补
 TONES = ("roast",)
 DIM_ORDER = ("kda", "dmg", "tank", "farm", "support", "cc", "map", "survive")
+HISTORY_N = 20                         # 同一个人最近这么多局用过的句子先避开
 
-# ---------------------------------------------------------------- 模板：(池, 中文, 英文)
-# 占位符：{k} {d} {a} 击杀 / 死亡 / 助攻，{kda}，{share} 伤害占比 %，{kp} 参团率 %，{cs} 分均补刀，{dead} 黑屏分钟，
-# {lcs} 对线期补刀差（绝对值），{obj} 资源参与率 %，{heal} 治疗 + 护盾，{gk} 一塔前 gank 次数，
-# {tshare} 承伤占比 %，{cc} 控制秒数，{min} 对局分钟，{place} 斗魂名次，{dmgk} 伤害（k）
-T = (
-    # ---- MVP · 赢
-    ("mvp_win", "这把你带的，其他人记得道谢。", "You carried. They owe you thanks."),
-    ("mvp_win", "{k}/{d}/{a}，队友跟着走就行。", "{k}/{d}/{a}. Team just followed."),
-    ("mvp_win", "手感在线，对面下把先禁你。", "Hot hands. They'll ban you next."),
-    ("mvp_win", "带着四个人把水晶推了，辛苦。", "Dragged four players to the Nexus."),
-    ("mvp_win", "该杀的杀，该活的活，教科书。", "Kill, survive, repeat. Textbook."),
-    ("mvp_win", "剧本是你写的，别人演配角。", "Your script. Everyone else: extras."),
-    ("mvp_win", "从头压到尾，对面没敢想翻盘。", "Ahead all game. No comeback allowed."),
-    ("mvp_win", "全票最佳，评委席没人反对。", "Best on the team. Nobody objected."),
-    # ---- MVP · 输
-    ("mvp_lose", "{k}/{d}/{a} 还是输了，不赖你。", "{k}/{d}/{a}, still lost. Not on you."),
-    ("mvp_lose", "一根针缝不住四个窟窿。", "One needle can't patch four holes."),
-    ("mvp_lose", "尽力了，赛后清点一下队友。", "Did your part. Audit the teammates."),
-    ("mvp_lose", "拉满也带不动，这局算工伤。", "Maxed out, still lost. Work injury."),
-    ("mvp_lose", "你在打比赛，队友在体验生活。", "You came to play. They toured."),
-    ("mvp_lose", "一拖四没拖动，腰还好吗？", "Tried to carry four. How's the back?"),
-    # ---- 垫底 · 赢
-    ("bottom_win", "赢了，主要靠队友，躺得安详。", "A win, courtesy of the other four."),
-    ("bottom_win", "恭喜上分，贡献是没有掉线。", "Your contribution: staying online."),
-    ("bottom_win", "垫底也能赢，队友是真的强。", "Last on the team, won anyway. Nice."),
-    ("bottom_win", "跟着大部队走，走着走着赢了。", "Followed the group into a win."),
-    ("bottom_win", "胜利有你一份，最小的那份。", "You get a share. The smallest one."),
-    ("bottom_win", "队友带飞，你负责系好安全带。", "They flew. You wore the seatbelt."),
-    ("bottom_win", "{k}/{d}/{a} 也能赢，划算。", "{k}/{d}/{a} and a win. Great value."),
-    # ---- 垫底 · 输
-    ("bottom_lose", "{k}/{d}/{a}，对面打野想加你。", "{k}/{d}/{a}. Their jungler says hi."),
-    ("bottom_lose", "全队最低，这口锅尺寸刚好。", "Lowest on the team. The blame fits."),
-    ("bottom_lose", "和对面的配合比和队友默契。", "Better synergy with their team."),
-    ("bottom_lose", "输了不全怪你，但你出了大力。", "Not all on you. You helped a lot."),
-    ("bottom_lose", "下把换位置或换英雄，或都换。", "New role or new champ. Or both."),
-    ("bottom_lose", "都尽力了，你的方向不太一样。", "Everyone tried. You, the other way."),
-    ("bottom_lose", "像在给对面上新手教程。", "Played like their tutorial bot."),
-    ("bottom_lose", "短板找到了，量了一下，是你。", "Found the weak seam. It's you."),
-    # ---- 最强一维：夸
-    ("best_kda", "KDA {kda}，进场收割出场干净。", "{kda} KDA. In clean, out cleaner."),
-    ("best_kda", "{k} 杀 {d} 死，这账算得明白。", "{k} kills, {d} deaths. Good math."),
-    ("best_kda", "每波都有你，每波你都活着。", "In every fight, alive after each."),
-    ("best_dmg", "全队 {share}% 的伤害是你打的。", "{share}% of team damage was yours."),
-    ("best_dmg", "对面血条见了你自觉变短。", "Their HP bars shrank on sight."),
-    ("best_dmg", "技能没白放，下下打在人身上。", "Nothing wasted. Every spell landed."),
-    ("best_tank", "技能全吃了还没死，标准前排。", "Ate every spell, lived. Frontline."),
-    ("best_tank", "对面的技能都交给你保管了。", "They gave you every cooldown."),
-    ("best_tank", "脸接技能还能走回家，皮厚。", "Face-tanked it all, walked home."),
-    ("best_farm", "分均 {cs} 刀，小兵见你绕路。", "{cs} CS a minute. Minions detour."),
-    ("best_farm", "装备永远比对面早一件。", "Always one item ahead of them."),
-    ("best_farm", "线上的钱没漏，野区的也没放过。", "Lane gold, jungle gold, all yours."),
-    ("best_support", "哪里打架哪里有你，参团 {kp}%。", "Every fight had you in it. {kp}% KP."),
-    ("best_support", "队友被抓时，你总在路上。", "Lane dived? You were on the way."),
-    ("best_support", "三条路都去过，都记你的好。", "All three lanes remember you fondly."),
-    ("best_cc", "控制链接上了，对面动弹不得。", "CC chain held. They couldn't move."),
-    ("best_cc", "你一出手，对面就原地罚站。", "You press a key, someone stops."),
-    ("best_cc", "先手找得准，团战从你开始赢。", "Clean engages won those fights."),
-    ("best_map", "眼位铺满地图，对面打野裸奔。", "Wards everywhere. No hiding spots."),
-    ("best_map", "龙坑像你家后院，想进就进。", "The dragon pit was your backyard."),
-    ("best_map", "资源团次次在场，一个没丢。", "At every objective. None given up."),
-    ("best_survive", "全场只倒 {d} 次，命比谁都硬。", "Only {d} deaths. Hard to kill."),
-    ("best_survive", "对面抓你抓得很没成就感。", "Ganking you was a waste of time."),
-    ("best_survive", "该走就走，绝不多送，稳。", "Left on time. Donated nothing."),
-    # ---- 最弱一维：损
-    ("worst_kda", "{k}/{d}/{a}，这战绩别截图。", "{k}/{d}/{a}. Don't screenshot it."),
-    ("worst_kda", "死的次数比杀的还勤快。", "Better at dying than at killing."),
-    ("worst_kda", "打架第一个到，也第一个倒。", "First into fights, first out too."),
-    ("worst_dmg", "伤害只占 {share}%，在刮痧吗？", "{share}% of team damage. A massage?"),
-    ("worst_dmg", "技能是不是都放给小兵了？", "Did every spell go into minions?"),
-    ("worst_dmg", "打了一整局，对面血条没感觉。", "Their HP bars barely noticed you."),
-    ("worst_tank", "团战站得比后排还靠后。", "Stood behind the backline."),
-    ("worst_tank", "一下都不肯挨，队友替你挨了。", "Took no hits. Your team took them."),
-    ("worst_tank", "前排空着，你在后面看得认真。", "Frontline empty. You watched it."),
-    ("worst_farm", "分均 {cs} 刀，小兵寿终正寝。", "{cs} CS/min. Minions died old."),
-    ("worst_farm", "对面两件套了，你还在攒首件。", "They had two items. You had hopes."),
-    ("worst_farm", "补刀漏的比补的多，全靠工资。", "Missed more CS than you hit."),
-    ("worst_support", "参团 {kp}%，打架的时候你在哪？", "{kp}% KP. Where were you in fights?"),
-    ("worst_support", "全程单机，网线倒是没断。", "Single-player mode, good ping."),
-    ("worst_support", "团战打完你才到，来收尸的？", "Arrived after the fight. Cleanup?"),
-    ("worst_cc", "控制技能全放给空气了。", "The air ate most of your CC."),
-    ("worst_cc", "对面全程自由活动，没人管。", "They roamed free. Nobody stopped it."),
-    ("worst_cc", "控制是打算留到下把用？", "Saving the CC for next game?"),
-    ("worst_map", "饰品栏是摆着好看的吗？", "Is the trinket slot decoration?"),
-    ("worst_map", "一个眼都舍不得，全队摸黑打。", "Zero wards. Team played in the dark."),
-    ("worst_map", "龙和先锋刷了几轮，你都没到。", "Dragons spawned. You never came."),
-    ("worst_survive", "{d} 次阵亡，读秒够泡碗面了。", "{d} deaths. Timers add up to lunch."),
-    ("worst_survive", "泉水的地板都被你躺热了。", "You kept the fountain floor warm."),
-    ("worst_survive", "黑屏 {dead} 分钟，观战视角很熟。", "{dead} min gray screen. Nice view?"),
-    # ---- 本局事实
-    ("f_deaths", "{d} 次阵亡，对面打野靠你发家。", "{d} deaths. Their jungler got rich."),
-    ("f_deaths", "{d} 次阵亡，泉水给你留了床位。", "{d} deaths. The fountain kept a bed."),
-    ("f_deaths", "倒了 {d} 次，复活点比线上熟。", "{d} deaths. Spawn is home now."),
-    ("f_deaths", "送了 {d} 次，对面该给你分红。", "{d} deaths. Ask them for a cut."),
-    ("f_deathless", "零死亡，对面连你衣角都没摸到。", "Deathless. They never touched you."),
-    ("f_deathless", "{k}/0/{a}，一次没倒，稳得离谱。", "{k}/0/{a}. Not one death. Unreal."),
-    ("f_deathless", "全程没黑过屏，泉水只回过城。", "Never saw the gray screen once."),
-    ("f_kp_low", "参团 {kp}%，这局你在打单机。", "{kp}% KP. A single-player game?"),
-    ("f_kp_low", "队友打团，你在别处补兵。", "Team fought. You farmed elsewhere."),
-    ("f_kp_low", "五个人的游戏，你玩成了一个人。", "Five-player game, played solo."),
-    ("f_kp_high", "参团 {kp}%，哪波都少不了你。", "{kp}% KP. No fight without you."),
-    ("f_kp_high", "人头助攻全有份，劳模。", "In on every kill. Model worker."),
-    ("f_share_high", "{share}% 的伤害你包了，队友省心。", "{share}% of the damage. Team relaxed."),
-    ("f_share_high", "伤害一个人打了快一半。", "Nearly half the damage, alone."),
-    ("f_share_high", "队友负责喊，你负责打。", "They made calls. You made damage."),
-    ("f_share_low", "核心位伤害 {share}%，核心在哪？", "{share}% damage from a carry role?"),
-    ("f_share_low", "这输出，辅助看了都想换位置。", "Even the support wants your role."),
-    ("f_share_low", "伤害垫底的核心，装备白出了。", "Carry items, support damage."),
-    ("f_tank_share", "全队 {tshare}% 的伤害是你扛的。", "Took {tshare}% of the team's beating."),
-    ("f_tank_share", "技能都往你身上招呼，你还站着。", "Every spell aimed at you. Still up."),
-    ("f_cs_lead", "对线压了 {lcs} 刀，线权归你。", "+{lcs} CS in lane. You owned it."),
-    ("f_cs_lead", "对线把对面压得只能喝经验。", "Lane opponent lived on XP alone."),
-    ("f_cs_behind", "对线被压 {lcs} 刀，塔下很忙吧。", "{lcs} CS behind in lane. Rough."),
-    ("f_cs_behind", "对线期补刀让对面笑出了声。", "Your lane CS made them smile."),
-    ("f_vision_low", "视野全靠队友，饰品忘了按？", "Vision by teammates. Trinket key?"),
-    ("f_vision_low", "眼位稀缺，草丛里全是惊喜。", "Few wards. Every bush a surprise."),
-    ("f_obj_high", "资源团参与 {obj}%，龙见你就躺。", "{obj}% at objectives. Dragons fold."),
-    ("f_obj_high", "龙和先锋像是按你的日程刷的。", "Objectives spawned on your schedule."),
-    ("f_obj_low", "龙团总缺个打野，惩戒留着过年？", "Dragon fights missed a jungler."),
-    ("f_obj_low", "资源参与 {obj}%，野区上班不打卡。", "{obj}% at objectives. Clocked out?"),
-    ("f_gank", "一塔前抓了 {gk} 次，线上都记得。", "{gk} early ganks. Lanes remember."),
-    ("f_gank", "前期到处串门，三路都受益。", "Early visits paid off in every lane."),
-    ("f_roam_death", "游走是好事，别总死在半路。", "Roaming is good. Dying midway, less."),
-    ("f_roam_death", "出门支援，人没到，先阵亡了。", "Left to help, died on the way."),
-    ("f_lane_lost", "对线赢了，然后呢？", "Won lane. And then?"),
-    ("f_lane_lost", "线上优势很大，可惜没带回家。", "Big lane lead, never brought home."),
-    ("f_zero_kill", "零击杀打完全场，和平主义者。", "Zero kills all game. A pacifist."),
-    ("f_zero_kill", "人头数是零，慈善局打满全场。", "0 kills. Charity work, full game."),
-    ("f_stomp", "{min} 分钟结束，对面没来得及打。", "Over in {min} min. They barely played."),
-    ("f_stomp", "速战速决，这局像在赶时间。", "Quick work. Somewhere to be?"),
-    ("f_heal", "奶量 {heal}，队友血条你来续。", "{heal} healed. Team HP on you."),
-    ("f_heal", "治疗量够把全队再奶活一遍。", "Enough healing to revive the team."),
-    ("f_cc", "控了对面 {cc} 秒，够他们泡杯茶。", "{cc}s of CC. Time for their tea."),
-    ("f_cc", "对面一半时间在看自己被控。", "They spent half the game stunned."),
-    ("f_penta", "五杀到手，这局可以直接收藏。", "Pentakill. Save this replay."),
-    ("f_quadra", "四杀，差一个，够讲一星期。", "Quadra. One short, still a story."),
-    ("f_triple", "三杀拿了不止一回，手很热。", "Multiple triples. Hands on fire."),
-    ("f_afk", "人在泉水，心在别处。", "Body in fountain, mind elsewhere."),
-    ("f_afk", "这局缺席，下把记得上线。", "Absent this game. Show up next."),
-    ("f_afk", "挂机一局，队友多打了一份工。", "AFK. The team covered your shift."),
-    # ---- 分路（峡谷）
-    ("role_TOP_good", "上路这座岛，你守得很稳。", "Top island held. Well guarded."),
-    ("role_TOP_good", "对线到团战都靠得住的上单。", "Solid top, lane to teamfight."),
-    ("role_TOP_bad", "上路成了对面的提款机。", "Top lane became their ATM."),
-    ("role_TOP_bad", "上路失守，对面上单横着走。", "Top lost. Their top walked freely."),
-    ("role_JUNGLE_good", "野区节奏带得好，三路都舒服。", "Good pathing. All lanes felt it."),
-    ("role_JUNGLE_good", "该抓的抓，该控的控，明白人。", "Right ganks, right objectives."),
-    ("role_JUNGLE_bad", "打野全程刷野，线上自生自灭。", "Full clears all game. Lanes alone."),
-    ("role_JUNGLE_bad", "野区被反了个遍，节奏全无。", "Jungle invaded, tempo gone."),
-    ("role_MIDDLE_good", "中路压得住，还能两边游走。", "Won mid and roamed both sides."),
-    ("role_MIDDLE_good", "中路这根轴，你稳稳撑住了。", "Mid was the axle. You held it."),
-    ("role_MIDDLE_bad", "中路被打穿，两边跟着遭殃。", "Mid collapsed. Sides paid for it."),
-    ("role_MIDDLE_bad", "中单全程隐身，对面随便游。", "Invisible mid. Theirs roamed free."),
-    ("role_BOTTOM_good", "下路发育拉满，团战准时接管。", "Farmed up, took over on schedule."),
-    ("role_BOTTOM_good", "输出位站得稳，伤害打得足。", "Safe position, full damage."),
-    ("role_BOTTOM_bad", "下路被压出经验区，后期没你。", "Zoned off XP bot. No late game."),
-    ("role_BOTTOM_bad", "射手全程在逃，输出环境为零。", "Carry ran all game. Zero uptime."),
-    ("role_UTILITY_good", "辅助做得到位，下路才打得顺。", "Bot lane was easy thanks to you."),
-    ("role_UTILITY_good", "开团保人都在线，放心辅助。", "Engage and peel both on point."),
-    ("role_UTILITY_bad", "辅助全程游离，射手独自成长。", "Support wandered. Carry grew alone."),
-    ("role_UTILITY_bad", "保人没保住，开团没开到。", "No peel landed, no engage found."),
-    # ---- 中游
-    ("mid_win", "中规中矩，赢了就好。", "Did the job. A win is a win."),
-    ("mid_win", "没拖后腿，也没抢戏，稳。", "No drag, no spotlight. Steady."),
-    ("mid_win", "不功不过，胜利照单全收。", "Nothing flashy. Win collected."),
-    ("mid_win", "存在感一般，好在方向没错。", "Quiet game, right direction."),
-    ("mid_win", "该到的都到了，赢得踏实。", "Showed up where needed. Solid win."),
-    ("mid_win", "打得不亮眼，但这局不缺你。", "Not flashy, still needed."),
-    ("mid_lose", "打得还行，离翻盘差一口气。", "Decent. One step from a comeback."),
-    ("mid_lose", "不是你的锅，也没到背功的份。", "Not your fault, not your credit."),
-    ("mid_lose", "中游水平，输得不冤也不亏。", "Mid-table game. Fair loss."),
-    ("mid_lose", "尽了本分，这局缺的不是你。", "Did your part. Others were missing."),
-    ("mid_lose", "没犯大错，可惜也没出奇迹。", "No big errors, no miracles."),
-    ("mid_lose", "输了，你这份答卷勉强及格。", "A loss. Your paper barely passed."),
-    # ---- 大乱斗
-    ("aram_dmg", "大乱斗伤害王，技能没停过。", "ARAM damage king. Never stopped."),
-    ("aram_dmg", "桥上数你最吵，伤害也最高。", "Loudest on the bridge. Top damage."),
-    ("aram_tank", "肚子装过全队，前排沙包合格。", "Soaked it all. Proper frontline."),
-    ("aram_low", "桥这么窄，伤害还能打这么少。", "Narrow bridge, damage still missed."),
-    ("aram_mid", "桥上混战一局，戏份中等。", "A bridge brawl. Medium screen time."),
-    ("aram_mid", "雪球扔了不少，命中看缘分。", "Many snowballs. Hits by luck."),
-    ("aram_deaths", "倒了 {d} 次，桥头成了打卡点。", "{d} deaths. Bridge check-in point."),
-    ("aram_deaths", "复活就冲，冲了就倒，循环。", "Respawn, charge, die. Repeat."),
-    # ---- 斗魂竞技场
-    ("arena_first", "一路赢到底，决赛都没悬念。", "Won every round. No suspense."),
-    ("arena_first", "这把斗魂，你们俩说了算。", "This arena belonged to you two."),
-    ("arena_top", "活到后半程，输出大半是你的。", "Deep run, mostly your damage."),
-    ("arena_top", "带着队友走到后面，辛苦了。", "Carried the duo deep. Good work."),
-    ("arena_mid", "走到半程稳了，再往上差点增幅。", "Solid run. One augment short."),
-    ("arena_mid", "不上不下，这把增幅没选对。", "Mid finish. Wrong augments?"),
-    ("arena_low", "早早出局，这把下班真早。", "Out early. Short shift today."),
-    ("arena_low", "没撑过几轮，下把换个组合。", "Out early. Try a new combo."),
-    ("arena_carried", "队友在打，你在旁边加油。", "Partner fought. You cheered."),
-    # ---- 兜底
-    ("any", "一局平淡的比赛，平淡的发挥。", "Plain game, plain performance."),
-    ("any", "像没来过，结算上倒是有你。", "Barely seen, yet on the scoreboard."),
-    ("any", "回放看了一遍，没找到镜头。", "Replay checked. No highlights."),
-    ("any", "没出彩，也没出错，过。", "Nothing great, nothing broken."),
-    ("any", "这局的你，主打一个陪伴。", "This game you provided company."),
-    ("any", "表现中等，记忆点有待开发。", "Average. Memorable parts pending."),
+# ---------------------------------------------------------------- 句子池的词表
+POOL_FILE = "commentary_pool.json"
+MODES = ("sr", "aram", "arena", "any")
+BANDS = ("top", "bottom")
+RESULTS = ("win", "loss", "any")
+TOP_TRIGGERS = ("mvp", "carry_damage", "kda_clean", "frontline", "farm_lead", "roam_gank", "engage_cc", "vision_obj", "survivor",
+                "lane_win", "support_enable", "solid", "lost_but_best", "mediocre", "arena_first", "arena_top_half")
+BOTTOM_TRIGGERS = ("feed", "no_damage", "no_farm", "absent", "lane_lost", "no_vision_obj", "useless_tank", "invisible", "carried",
+                   "dragged_down", "decent_but_last", "afk_like", "arena_early_out", "arena_passenger")
+TRIGGER_BAND = {**{t: "top" for t in TOP_TRIGGERS}, **{t: "bottom" for t in BOTTOM_TRIGGERS}}
+SR_ONLY = frozenset({"roam_gank", "vision_obj", "lane_win", "lane_lost", "no_vision_obj", "farm_lead", "no_farm"})
+ARENA_ONLY = frozenset({"arena_first", "arena_top_half", "arena_early_out", "arena_passenger"})
+NOT_ARENA = frozenset({"absent"})                     # 斗魂每一轮全队都在场：没有"不参团"
+WIN_ONLY = frozenset({"mvp", "carried"})              # 只在赢的时候成立
+LOSS_ONLY = frozenset({"lost_but_best", "dragged_down"})
+# 只有峡谷才说得通的词：大乱斗 / 斗魂的句子里不许出现（mode = any 的句子带了这些词 → 运行时只在峡谷用）
+SR_WORDS_ZH = ("打野", "对线", "龙", "塔", "补刀", "兵线", "视野", "线上")
+SR_WORDS_EN = re.compile(r"\b(jungl\w*|lan(?:e|es|ing|er|ers)|dragons?|drakes?|baron|towers?|turrets?|wards?|minions?|cs|vision)\b", re.I)
+ARENA_BAN = ("你们俩", "duo", "双人")                 # 斗魂每队人数按数据，句子里不许写死两个人
+PLACEHOLDERS = ("k", "d", "a", "kda", "share", "kp", "cs", "dead", "tshare", "cc", "min", "dmgk", "heal")
+_PH_RE = re.compile(r"\{(\w*)\}")
+# 池文件读不到 / 全坏（不该发生）时的保底：每档一句，保证战报照出
+FALLBACK = (
+    {"id": "fb_top", "mode": "any", "band": "top", "result": "any", "trigger": "solid", "zh": "中规中矩，该做的都做了。",
+     "en": "Did the job. Nothing to add."},
+    {"id": "fb_top2", "mode": "any", "band": "top", "result": "any", "trigger": "mediocre", "zh": "不功不过，下把再看。",
+     "en": "Neither good nor bad. Next."},
+    {"id": "fb_bottom", "mode": "any", "band": "bottom", "result": "any", "trigger": "invisible", "zh": "这局没找到你的镜头。",
+     "en": "No highlights found this game."},
+    {"id": "fb_bottom2", "mode": "any", "band": "bottom", "result": "any", "trigger": "decent_but_last",
+     "zh": "打得不差，只是队友更猛。", "en": "Played fine. Teammates were better."},
 )
-POOLS: dict = {}
-for _i, (_pool, _zh, _en) in enumerate(T):
-    POOLS.setdefault(_pool, []).append(_i)
+
+
+def sr_worded(zh: str, en: str = "") -> bool:
+    """这句话里有没有只有峡谷才说得通的词。"""
+    return any(w in (zh or "") for w in SR_WORDS_ZH) or bool(SR_WORDS_EN.search(en or ""))
+
+
+def valid_line(o) -> str:
+    """一条池句子合不合规格：合格 → ""，否则是原因（测试和加载都用它）。"""
+    if not isinstance(o, dict):
+        return "not an object"
+    for k in ("id", "mode", "band", "result", "trigger", "zh", "en"):
+        if not isinstance(o.get(k), str) or not o[k].strip():
+            return f"missing {k}"
+    if o["mode"] not in MODES or o["band"] not in BANDS or o["result"] not in RESULTS:
+        return "bad mode / band / result"
+    if TRIGGER_BAND.get(o["trigger"]) != o["band"]:
+        return "trigger does not belong to this band"
+    if o["trigger"] in SR_ONLY and o["mode"] != "sr":
+        return "sr-only trigger outside sr"
+    if o["trigger"] in ARENA_ONLY and o["mode"] != "arena":
+        return "arena-only trigger outside arena"
+    if any(ph not in PLACEHOLDERS for lg in ("zh", "en") for ph in _PH_RE.findall(o[lg])):
+        return "unknown placeholder"
+    return ""
+
+
+def pool_path() -> str:
+    from . import config
+    return os.path.join(config.resource_dir(), "seamstress", POOL_FILE)
+
+
+_pool_cache: dict = {}
+
+
+def load_pool(path: str | None = None) -> list:
+    """句子池（只读，按文件缓存）。不合格的条目跳过并记日志；文件读不到 → `FALLBACK`。"""
+    path = path or pool_path()
+    try:
+        key = (path, os.path.getmtime(path))
+    except OSError:
+        key = (path, 0)
+    if key not in _pool_cache:
+        lines, seen = [], set()
+        try:
+            with open(path, encoding="utf-8") as f:
+                raw = json.load(f)
+            for o in raw if isinstance(raw, list) else []:
+                why = valid_line(o)
+                if why or o["id"] in seen:
+                    log.warning("短评池里的一条不合格，已跳过：%s（%s）", (o or {}).get("id") if isinstance(o, dict) else o, why or "duplicate id")
+                    continue
+                seen.add(o["id"])
+                lines.append({k: o[k].strip() for k in ("id", "mode", "band", "result", "trigger", "zh", "en")})
+        except (OSError, ValueError) as e:
+            log.warning("短评池读不到（%s），用保底句子", e)
+        _pool_cache.clear()
+        _pool_cache[key] = lines or [dict(o) for o in FALLBACK]
+    return _pool_cache[key]
+
+
+def usable(line: dict, profile: str, result: str) -> bool:
+    """这条句子能不能用在这种模式 + 胜负上。模式严格：峡谷句只在峡谷，大乱斗 / 斗魂句只在各自模式；mode = any 的句子在
+    峡谷以外还要过一遍词表（带峡谷专属词的不用；斗魂里不许写死两个人）。"""
+    if line["result"] not in ("any", result):
+        return False
+    if line["mode"] != "any" and line["mode"] != profile:
+        return False
+    if profile != "sr" and line["mode"] == "any" and sr_worded(line["zh"], line["en"]):
+        return False
+    if profile == "arena" and any(w in line["zh"] or w in line["en"].lower() for w in ARENA_BAN):
+        return False
+    return True
+
+
+def reachable(profile: str) -> dict:
+    """{触发词: (可能的胜负…)}：这种模式下 `triggers_for` 可能给出的全部触发词（覆盖率测试按它查池子）。"""
+    out = {}
+    for t in TOP_TRIGGERS + BOTTOM_TRIGGERS:
+        if (t in SR_ONLY and profile != "sr") or (t in ARENA_ONLY and profile != "arena") or (t in NOT_ARENA and profile == "arena"):
+            continue
+        out[t] = ("win",) if t in WIN_ONLY else ("loss",) if t in LOSS_ONLY else ("win", "loss")
+    return out
 
 
 # ---------------------------------------------------------------- 上下文
@@ -251,178 +170,266 @@ def _sub(p, mid):
     return None
 
 
+def _median(xs: list) -> float:
+    xs = sorted(xs)
+    n = len(xs)
+    return 0.0 if not n else (xs[n // 2] if n % 2 else (xs[n // 2 - 1] + xs[n // 2]) / 2.0)
+
+
+def _profile(rep) -> str:
+    return str((rep.score8 or {}).get("profile") or ("arena" if rep.mode == "CHERRY" else "sr"))
+
+
+def lobby_avg(rep) -> float:
+    """本局全场计分玩家总分的平均（内部分）。"""
+    xs = [float(q.total or 0) for q in rep.players if not getattr(q, "afk", False)]
+    return sum(xs) / len(xs) if xs else 50.0
+
+
+def bands(rep) -> dict:
+    """{玩家 key: "top" | "bottom"}，我们这一队（斗魂 = 我的小队）每个人的档位。按 `postgame.squad` 的名次顺序：
+    ≥ 3 人 → 最后 2 名 bottom；2 人 → 最后一名只有低于全场平均才 bottom；1 人 → top。挂机的人占名次。"""
+    from . import postgame as P
+    team = P.squad(rep)
+    n = len(team)
+    avg = lobby_avg(rep)
+    out = {}
+    for i, p in enumerate(team):
+        if n >= 3:
+            b = "bottom" if i >= n - 2 else "top"
+        elif n == 2:
+            b = "bottom" if i == 1 and float(p.total or 0) < avg else "top"
+        else:
+            b = "top"
+        out[p.key] = b
+    return out
+
+
 def player_context(p, rep) -> dict:
-    """PlayerLine + Report → 模板要用的本局事实（只有游戏内数据）。"""
+    """PlayerLine + Report → 这名玩家这一局的事实（只有游戏内数据）+ 档位 + 成立的触发词。模板和以后的模型都读这一份。"""
     from . import postgame as P
     m = rep.score8 or {}
     na = set(m.get("na") or ())
-    team = P.squad(rep) if p in P.squad(rep) else [q for q in rep.players if q.team == p.team]
+    sq = P.squad(rep)
+    team = sq if p in sq else [q for q in rep.players if q.team == p.team]
     dims = {k: int(v) for k, v in (p.six or {}).items() if k not in na}
     order = sorted(dims, key=lambda k: (-dims[k], DIM_ORDER.index(k) if k in DIM_ORDER else 9))
     td = sum(q.damage for q in team) or 1.0
     tt = sum(q.taken + q.mitigated for q in team) or 1.0
+    tm = sum(q.mitigated for q in team) or 1.0
     tk = sum(q.kills for q in team)
     mins = max(1.0, float(rep.length or 0) / 60.0)
     rated = P.rated(rep)
-    n = len(team)
-    scored = [q for q in team if not getattr(q, "afk", False)]
-    low = min((q.total for q in scored), default=0.0)
-    return {
-        "key": p.key, "name": p.name, "champion": p.champion, "role": getattr(p, "role", "") or "",
+    live = [q for q in rep.players if not getattr(q, "afk", False)]
+    profile = _profile(rep)
+    arena = profile == "arena"
+    c = {
+        "key": p.key, "name": p.name, "champion": p.champion, "role": getattr(p, "role", "") or "", "profile": profile,
         "win": bool(p.win), "mvp": bool(p.mvp), "afk": bool(getattr(p, "afk", False)), "rated": rated,
-        "total": float(p.total or 0), "grank": int(getattr(p, "grank", 0) or 0), "n": n,
-        "bottom": rated and n >= 3 and not p.mvp and p.total <= low + 1e-9,
+        "total": float(p.total or 0), "grank": int(getattr(p, "grank", 0) or 0), "n": len(team),
+        "pos": team.index(p) if p in team else 0,
+        "lobby_avg": lobby_avg(rep), "med_deaths": _median([q.deaths for q in live]) if live else 0.0,
         "k": p.kills, "d": p.deaths, "a": p.assists, "kda": (p.kills + p.assists) / max(1, p.deaths),
         "best": order[0] if order else "", "worst": order[-1] if len(order) > 1 else "", "dims": dims,
-        "share": p.damage / td, "tshare": (p.taken + p.mitigated) / tt, "kp": min(1.0, (p.kills + p.assists) / tk) if tk else 0.0,
+        "share": p.damage / td, "tshare": (p.taken + p.mitigated) / tt, "mshare": p.mitigated / tm,
+        "kp": min(1.0, (p.kills + p.assists) / tk) if tk else 0.0,
         "team_kills": tk, "cs": p.cs / mins, "dead": P.dead_time(p, rep) / 60.0, "mins": mins,
         "damage": float(p.damage or 0), "heal": float(p.heal_team or 0), "cc": float(p.cc or 0),
         "pentas": p.pentas, "quadras": p.quadras, "triples": p.triples,
         "lane_cs": _sub(p, "lane_cs"), "lane_adv": _sub(p, "lane_adv"), "obj": _sub(p, "obj_part"),
-        "roam_death": _sub(p, "roam_death"), "vis": next((r[2] for r in (p.subs or {}).get("map", []) if r[0] == "vis_pm"), None),
+        "vis": next((r[2] for r in (p.subs or {}).get("map", []) if r[0] == "vis_pm"), None),
         "ganks": sum(v for z, v in (getattr(p, "gank_lanes", None) or {}).items() if z != "OBJ"),
-        "place": int(getattr(p, "place", 0) or 0), "teams": len({(q.sub or q.team) for q in rep.players}) if rep.mode == "CHERRY" else 2,
+        "place": int(getattr(p, "place", 0) or 0),
+        "teams": len({(q.sub or q.team) for q in rep.players}) if arena else 2,
     }
+    c["band"] = bands(rep).get(p.key, "top") if p in sq else "top"
+    c["triggers"] = triggers_for(c)
+    c["trigger"] = c["triggers"][0] if c["triggers"] else ""
+    return c
 
 
-def game_context(rep, lang: str = "zh") -> dict:
-    m = rep.score8 or {}
+def game_context(rep, lang: str = "zh", history: dict | None = None) -> dict:
+    """history = {玩家 key: 最近用过的句子 id 集合}（`History.recent`）；没有就不避。"""
     return {"lang": "zh" if str(lang).startswith("zh") else "en", "game_id": rep.game_id, "mode": rep.mode or "",
-            "profile": m.get("profile") or "sr", "win": bool(rep.win), "mins": float(rep.length or 0) / 60.0, "used": set()}
+            "profile": _profile(rep), "win": bool(rep.win), "mins": float(rep.length or 0) / 60.0,
+            "used": set(), "used_triggers": set(), "history": history or {}}
 
 
 def _values(c: dict) -> dict:
-    """模板占位符的值（都是游戏内的原始数据；短评里不写评分和名次）。"""
+    """句子占位符的值（都是游戏内的原始数据；短评里不写评分和名次）。池里的句子可以不用占位符。"""
     return {"k": c["k"], "d": c["d"], "a": c["a"], "kda": f"{c['kda']:.1f}", "share": round(c["share"] * 100),
             "kp": round(c["kp"] * 100), "cs": f"{c['cs']:.1f}", "dead": round(c["dead"]),
-            "lcs": abs(round(c["lane_cs"] or 0)), "obj": round((c["obj"] or 0) * 100),
-            "heal": f"{c['heal'] / 1000:.1f}k" if c["heal"] >= 1000 else str(round(c["heal"])), "gk": c["ganks"],
-            "tshare": round(c["tshare"] * 100), "cc": round(c["cc"]), "min": round(c["mins"]), "place": c["place"],
+            "heal": f"{c['heal'] / 1000:.1f}k" if c["heal"] >= 1000 else str(round(c["heal"])),
+            "tshare": round(c["tshare"] * 100), "cc": round(c["cc"]), "min": round(c["mins"]),
             "dmgk": f"{c['damage'] / 1000:.1f}k"}
 
 
-# ---------------------------------------------------------------- 挑模板
-def _fact_pools(c: dict, g: dict) -> tuple[list, list]:
-    """(正面事实池, 负面事实池)。"""
-    pos, neg = [], []
-    sr = g["profile"] == "sr"
-    if c["pentas"]:
-        pos.append("f_penta")
-    elif c["quadras"]:
-        pos.append("f_quadra")
-    elif c["triples"] >= 2:
-        pos.append("f_triple")
-    if c["d"] == 0 and c["k"] + c["a"] >= 5 and c["mins"] >= 12:
-        pos.append("f_deathless")
-    if c["d"] >= 10 or (c["d"] >= 8 and c["d"] / c["mins"] >= 0.33):
-        neg.append("aram_deaths" if g["profile"] == "aram" else "f_deaths")
-    if g["profile"] != "arena":
-        if c["team_kills"] >= 15 and c["kp"] < 0.30:
-            neg.append("f_kp_low")
-        if c["team_kills"] >= 15 and c["kp"] >= 0.80:
-            pos.append("f_kp_high")
-        if c["share"] >= 0.38:
-            pos.append("f_share_high")
-        if c["tshare"] >= 0.38 and c["d"] / c["mins"] < 0.3:
-            pos.append("f_tank_share")
+# ---------------------------------------------------------------- 触发词：按真实数据
+HI = 58.0                    # 内部分：明显高于平均（MVP 夸奖的绝对门槛）
+DECENT = 55.0                # bottom 档里到这个水平 = 打得不差，只是队友更强
+FEED_FLOOR = {"sr": 7, "aram": 11, "arena": 7}        # "送"的死亡数下限（大乱斗死十来次是常态）
+
+
+def _top_triggers(c: dict) -> list:
+    """[(贴切程度, 触发词)]。低于全场平均的人只有 mediocre（斗魂第 1 名这个事实例外）。"""
+    prof, n, total, avg = c["profile"], max(1, c["n"]), c["total"], c["lobby_avg"]
+    sr, arena = prof == "sr", prof == "arena"
+    dims, mins, role = c["dims"], c["mins"], c["role"]
+    out = []
+    if arena and c["place"] == 1:
+        out.append((1.0, "arena_first"))
+    if total < avg:
+        return out + [(0.3, "mediocre")]
+    if arena and c["place"] and 1 < c["place"] <= max(1, c["teams"] // 2):
+        out.append((0.6, "arena_top_half"))
+    first = c["pos"] == 0 and n >= 2
+    if first and c["win"] and total >= HI and c["kda"] >= 2.0:
+        out.append((0.9 + (0.08 if total >= 68 else 0.0), "mvp"))
+    if first and not c["win"] and total >= max(52.0, avg):
+        out.append((0.9, "lost_but_best"))
+    thr = min(0.65, 1.5 / n)
+    if n >= 2 and c["share"] >= thr and dims.get("dmg", 0) >= 60:
+        out.append((0.6 + min(0.3, (c["share"] - thr) * 2), "carry_damage"))
+    if c["kda"] >= 5 and c["d"] <= max(2, mins / 10) and c["k"] + c["a"] >= 8 and c["k"] >= 4:
+        out.append((0.65 + (0.15 if c["d"] == 0 else 0.0), "kda_clean"))
+    if n >= 2 and c["tshare"] >= min(0.6, 1.4 / n) and dims.get("tank", 0) >= 60 and c["d"] <= max(3.0, c["med_deaths"] * 1.3):
+        out.append((0.6, "frontline"))
     if sr:
-        if c["role"] in ("MIDDLE", "BOTTOM") and c["share"] < 0.15:
-            neg.append("f_share_low")
-        if c["lane_cs"] is not None and c["lane_cs"] >= 25:
-            pos.append("f_cs_lead")
-        if c["lane_cs"] is not None and c["lane_cs"] <= -25:
-            neg.append("f_cs_behind")
-        if c["role"] in ("UTILITY", "JUNGLE") and c["vis"] is not None and c["vis"] < 0.25:
-            neg.append("f_vision_low")
-        if c["role"] == "JUNGLE" and c["obj"] is not None:
-            if c["obj"] >= 0.85:
-                pos.append("f_obj_high")
-            elif c["obj"] <= 0.35:
-                neg.append("f_obj_low")
-        if c["role"] in ("JUNGLE", "UTILITY", "MIDDLE") and c["ganks"] >= 5:
-            pos.append("f_gank")
-        if (c["roam_death"] or 0) >= 2.5:
-            neg.append("f_roam_death")
-        if not c["win"] and (c["lane_adv"] or 0) >= 1500:
-            neg.append("f_lane_lost")
-        if c["k"] == 0 and c["role"] in ("TOP", "JUNGLE", "MIDDLE", "BOTTOM") and c["mins"] >= 15:
-            neg.append("f_zero_kill")
-        if c["win"] and g["mins"] < 20:
-            pos.append("f_stomp")
-    if c["heal"] >= 12000:
-        pos.append("f_heal")
-    if c["cc"] >= 90:
-        pos.append("f_cc")
-    return pos, neg
+        if role and role != "UTILITY" and c["cs"] >= (6.0 if role == "JUNGLE" else 7.5) and dims.get("farm", 0) >= 62:
+            out.append((0.5, "farm_lead"))
+        if role in ("JUNGLE", "MIDDLE", "UTILITY") and c["ganks"] >= 4 and dims.get("support", 0) >= 55:
+            out.append((0.55 + min(0.2, (c["ganks"] - 4) * 0.05), "roam_gank"))
+        if dims.get("map", 0) >= 65 and ((c["obj"] or 0) >= 0.6 or (c["vis"] or 0) >= 0.7):
+            out.append((0.5, "vision_obj"))
+        if (c["lane_cs"] or 0) >= 20 or (c["lane_adv"] or 0) >= 1200:
+            out.append((0.5 + min(0.2, max((c["lane_cs"] or 0) / 200.0, (c["lane_adv"] or 0) / 12000.0)), "lane_win"))
+    if c["cc"] >= 25 and c["cc"] / mins >= 1.0 and dims.get("cc", 0) >= 62:
+        out.append((0.55 + min(0.2, (c["cc"] / mins - 1.0) * 0.1), "engage_cc"))
+    if mins >= (15 if sr else 10) and c["d"] <= max(1, mins / 12) and dims.get("survive", 0) >= 62 and c["k"] + c["a"] >= 5:
+        out.append((0.5, "survivor"))
+    healer = c["heal"] >= 8000 * max(0.6, mins / 25.0)
+    helper = c["a"] >= 12 and c["a"] >= 2.5 * max(1, c["k"]) and c["kp"] >= 0.6
+    if healer or ((helper or (sr and role == "UTILITY" and c["a"] >= 10)) and dims.get("support", 0) >= 55):
+        out.append((0.55 + (0.1 if healer else 0.0), "support_enable"))
+    out.append((0.3, "solid"))
+    return out
 
 
-def pools_for(c: dict, g: dict) -> list:
-    """[(池, 权重)]，按这个人这一局的身份和事实；越靠前越贴切（挑的时候按权重随机，但同一局同一人结果固定）。"""
-    if c["afk"]:
-        return [("f_afk", 1)]
-    if not c["rated"]:
-        return [("any", 1)]
-    pos, neg = _fact_pools(c, g)
-    prof = g["profile"]
-    best, worst = c["best"], c["worst"]
-    hi = c["total"] >= 58
-    lo = c["total"] <= 45
-    out: list = []
-    if prof == "arena" and c["place"]:
-        half = max(2, c["teams"] // 2)
-        if c["place"] == 1:
-            out.append(("arena_first", 4))
-        elif c["place"] <= half:
-            out.append(("arena_top" if c["share"] >= 0.3 or c["mvp"] else "arena_mid", 3))
-        else:
-            out.append(("arena_low", 3))
-        if c["share"] < 0.22 and c["n"] >= 2:
-            out.append(("arena_carried", 3))
-    if prof == "aram":
-        if best == "dmg" and (c["mvp"] or hi):
-            out.append(("aram_dmg", 3))
-        if best == "tank" and not lo:
-            out.append(("aram_tank", 3))
-        if c["share"] < 0.12:
-            out.append(("aram_low", 3))
-        if not hi and not lo:
-            out.append(("aram_mid", 2))
-    if c["mvp"]:
-        out += [(p, 3) for p in pos]
-        out.append(("mvp_win" if c["win"] else "mvp_lose", 4))
-        if best:
-            out.append((f"best_{best}", 2))
-    elif c["bottom"]:
-        out += [(p, 4) for p in neg]
-        out.append(("bottom_win" if c["win"] else "bottom_lose", 4))
-        if worst:
-            out.append((f"worst_{worst}", 3))
-    elif hi:
-        out += [(p, 3) for p in pos]
-        if best:
-            out.append((f"best_{best}", 3))
-        if prof == "sr" and c["role"]:
-            out.append((f"role_{c['role']}_good", 2))
-    elif lo:
-        out += [(p, 3) for p in neg]
-        if worst:
-            out.append((f"worst_{worst}", 3))
-        if prof == "sr" and c["role"]:
-            out.append((f"role_{c['role']}_bad", 2))
-    else:
-        out += [(p, 3) for p in pos + neg]
-        out.append(("mid_win" if c["win"] else "mid_lose", 2))
-        if best and c["dims"].get(best, 0) >= 65:
-            out.append((f"best_{best}", 2))
-        if worst and c["dims"].get(worst, 100) <= 35:
-            out.append((f"worst_{worst}", 2))
-    out.append(("any", 0.2))
-    return [(p, w) for p, w in out if p in POOLS]
+def _bottom_triggers(c: dict) -> list:
+    """[(贴切程度, 触发词)]。打得不差（高于全场平均 / 绝对水平不低）的垫底只有 decent_but_last，不拿任何"毛病"。"""
+    prof, n, total, avg = c["profile"], max(1, c["n"]), c["total"], c["lobby_avg"]
+    sr, arena = prof == "sr", prof == "arena"
+    dims, mins, role = c["dims"], c["mins"], c["role"]
+    if total >= min(avg, DECENT):
+        return [(0.9, "decent_but_last")]
+    out = []
+    if total <= 12 or (mins >= 10 and c["kp"] <= 0.12 and c["share"] <= 0.06 and not arena):
+        out.append((0.95, "afk_like"))
+    med = max(1.0, c["med_deaths"])
+    if (c["d"] >= FEED_FLOOR.get(prof, 8) and c["d"] >= 1.35 * med and c["kda"] < 1.6
+            and (not sr or c["d"] / mins * 10 >= 2.8)):
+        out.append((0.7 + min(0.2, (c["d"] / med - 1.35) * 0.3), "feed"))
+    if n >= 2 and c["share"] <= 0.6 / n and dims.get("dmg", 100) <= 42 and not (sr and role == "UTILITY"):
+        out.append((0.6 + min(0.2, (0.6 / n - c["share"]) * 3), "no_damage"))
+    if sr:
+        if mins >= 12 and role in ("TOP", "MIDDLE", "BOTTOM", "JUNGLE") and c["cs"] < (3.8 if role == "JUNGLE" else 5.0) \
+                and dims.get("farm", 100) <= 40:
+            out.append((0.5, "no_farm"))
+        if (c["lane_cs"] is not None and c["lane_cs"] <= -20) or (c["lane_adv"] is not None and c["lane_adv"] <= -1200):
+            out.append((0.5 + min(0.2, max(-(c["lane_cs"] or 0) / 200.0, -(c["lane_adv"] or 0) / 12000.0)), "lane_lost"))
+        low_vis = role in ("UTILITY", "JUNGLE") and c["vis"] is not None and c["vis"] < 0.25
+        low_obj = role == "JUNGLE" and c["obj"] is not None and c["obj"] <= 0.35
+        if (low_vis or low_obj) and dims.get("map", 100) <= 40:
+            out.append((0.55, "no_vision_obj"))
+    if not arena and c["team_kills"] >= 12 and c["kp"] <= (0.33 if sr else 0.45):
+        out.append((0.6 + min(0.2, ((0.33 if sr else 0.45) - c["kp"])), "absent"))
+    tanky = n >= 2 and (c["tshare"] >= 1.3 / n or c["mshare"] >= 1.5 / n) and (not sr or role in ("TOP", "JUNGLE", "UTILITY"))
+    if tanky and total <= 45 and (c["d"] > med or dims.get("tank", 100) <= 45):
+        out.append((0.55, "useless_tank"))
+    if arena and c["place"]:
+        half = max(1, c["teams"] // 2)
+        if c["place"] > half:
+            out.append((0.75 if c["place"] >= c["teams"] - 1 else 0.6, "arena_early_out"))
+        elif n >= 2 and c["share"] <= 0.75 / n:
+            out.append((0.65, "arena_passenger"))
+    if c["win"]:
+        out.append((0.6 if total <= 40 else 0.45, "carried"))
+    elif total <= 42:
+        out.append((0.5, "dragged_down"))
+    out.append((0.4 if total <= 42 else 0.35, "invisible"))
+    return out
 
 
-def render(i: int, c: dict, lang: str) -> str:
-    _pool, zh, en = T[i]
-    return (zh if lang == "zh" else en).format(**_values(c))
+def triggers_for(c: dict) -> list:
+    """这名玩家这一局成立的触发词，最贴切的在前（确定性的：同分按词表顺序）。挂机 / 未评分 → []。"""
+    if c.get("afk") or not c.get("rated", True):
+        return []
+    cand = _bottom_triggers(c) if c.get("band") == "bottom" else _top_triggers(c)
+    order = TOP_TRIGGERS + BOTTOM_TRIGGERS
+    seen, out = set(), []
+    for _s, t in sorted(cand, key=lambda x: (-x[0], order.index(x[1]))):
+        if t not in seen:
+            seen.add(t)
+            out.append(t)
+    return out
+
+
+def render(line: dict, c: dict, lang: str) -> str:
+    """池里的一句 → 成品（填占位符；填不了 → ""）。"""
+    s = line["zh" if lang == "zh" else "en"]
+    if "{" not in s:
+        return s
+    try:
+        return s.format(**_values(c))
+    except (KeyError, IndexError, ValueError):
+        return ""
+
+
+# ---------------------------------------------------------------- 最近用过的句子（本机）
+class History:
+    """{玩家 key: [[对局 id, 句子 id], …最近 HISTORY_N 条]}，一个小 JSON 文件。只为"同一个人别老是同一句"；
+    读写失败都不影响出句。同一局重算时不把这一局自己算进去（否则重算会换句）。"""
+    KEYS_MAX = 300
+
+    def __init__(self, path: str | None = None):
+        self.path = path
+        self.data: dict = {}
+        if path:
+            try:
+                with open(path, encoding="utf-8") as f:
+                    d = json.load(f)
+                self.data = d if isinstance(d, dict) else {}
+            except (OSError, ValueError):
+                self.data = {}
+
+    def recent(self, game_id, keys) -> dict:
+        gid = str(game_id)
+        return {k: {lid for g, lid in self.data.get(k) or [] if str(g) != gid} for k in keys}
+
+    def add(self, game_id, ids: dict) -> None:
+        gid = str(game_id)
+        for k, lid in ids.items():
+            rows = [r for r in self.data.pop(k, []) if str(r[0]) != gid]
+            self.data[k] = (rows + [[gid, lid]])[-HISTORY_N:]            # pop + 重新放 = 最近用的排最后
+        while len(self.data) > self.KEYS_MAX:
+            self.data.pop(next(iter(self.data)))
+        if self.path:
+            try:
+                tmp = self.path + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(self.data, f, ensure_ascii=False, separators=(",", ":"))
+                os.replace(tmp, self.path)
+            except OSError:
+                log.debug("短评历史写不了", exc_info=True)
+
+
+_history: History | None = None
+
+
+def set_history(path: str | None) -> None:
+    """PostGame 启动时给一个本机文件；None = 不记（测试 / 示例）。"""
+    global _history
+    _history = History(path) if path else None
 
 
 class Provider:
@@ -434,36 +441,70 @@ class Provider:
 
 
 class TemplateProvider(Provider):
+    """从句子池里挑。`pick` 返回池里的那一条（dict）。"""
     name = "template"
 
-    def pick(self, game_ctx: dict, player_ctx: dict) -> int:
-        used = game_ctx.setdefault("used", set())
-        lang = game_ctx.get("lang") or "zh"
-        rng = random.Random(f"{game_ctx.get('game_id')}|{player_ctx.get('key')}")
-        fits = lambda i: len(render(i, player_ctx, lang)) <= MAX_LEN[lang]          # noqa: E731
-        cands = []
-        for pool, w in pools_for(player_ctx, game_ctx):
-            for i in POOLS[pool]:
-                if i not in used and fits(i):
-                    cands.append((i, w))
-        if not cands:                                  # 这个人能用的都被别人用了 / 都超长：从没用过的通用模板里拿
-            cands = [(i, 1) for i in POOLS["any"] + POOLS["mid_win"] + POOLS["mid_lose"] if i not in used] or [(POOLS["any"][0], 1)]
-        tot = sum(w for _i, w in cands)
-        x = rng.random() * tot
-        for i, w in cands:
-            x -= w
-            if x <= 0:
+    def pick(self, game_ctx: dict, player_ctx: dict) -> dict:
+        c, g = player_ctx, game_ctx
+        used = g.setdefault("used", set())
+        used_t = g.setdefault("used_triggers", set())
+        lang = g.get("lang") or "zh"
+        prof = c.get("profile") or g.get("profile") or "sr"
+        band = c.get("band") or "top"
+        result = "win" if c.get("win") else "loss"
+        trigs = list(c.get("triggers") or [])
+        hist = (g.get("history") or {}).get(c.get("key")) or set()
+        rng = random.Random(f"{g.get('game_id')}|{c.get('key')}")
+        pool = [ln for ln in load_pool() if ln["band"] == band and usable(ln, prof, result)]
+        by_t: dict = {}
+        for ln in pool:
+            by_t.setdefault(ln["trigger"], []).append(ln)
+
+        def free(t: str, skip_hist: bool) -> list:
+            # 中英两句都得放得下：这样两种语言挑到的是同一条（同一个种子、同一批候选）
+            return [ln for ln in by_t.get(t, []) if ln["id"] not in used and not (skip_hist and ln["id"] in hist)
+                    and all(0 < len(render(ln, c, lg)) <= MAX_LEN[lg] for lg in ("zh", "en"))]
+
+        chosen = None
+        # ① 本局别人还没用过的触发词、最近没用过的句子 → ② 允许重复触发词 → ③ 允许重复最近的句子
+        for skip_t, skip_hist in ((True, True), (False, True), (True, False), (False, False)):
+            for t in trigs:
+                if skip_t and t in used_t:
+                    continue
+                cands = free(t, skip_hist)
+                if cands:
+                    chosen = cands[rng.randrange(len(cands))]
+                    break
+            if chosen:
                 break
-        used.add(i)
-        return i
+        if chosen is None:
+            # 这个人成立的触发词在池里都没有可用的句子（池子不全 / 全被用掉）：同档里最中性的触发词，再不行用保底句
+            for t in (("decent_but_last", "invisible") if band == "bottom" and "decent_but_last" in trigs else
+                      ("invisible", "carried", "dragged_down") if band == "bottom" else
+                      ("mediocre", "solid") if "mediocre" in trigs else ("solid", "mediocre")):
+                cands = [ln for ln in free(t, False)] if t in reachable(prof) else []
+                if cands:
+                    chosen = cands[rng.randrange(len(cands))]
+                    break
+        if chosen is None:
+            fb = [ln for ln in FALLBACK if ln["band"] == band]
+            want = "decent_but_last" if "decent_but_last" in trigs else "mediocre" if "mediocre" in trigs else ""
+            chosen = dict(next((ln for ln in fb if ln["trigger"] == want), fb[0]))
+        used.add(chosen["id"])
+        used_t.add(chosen["trigger"])
+        g.setdefault("picked", {})[c.get("key")] = chosen["id"]
+        return chosen
 
     def generate(self, game_ctx: dict, player_ctx: dict, tone: str = "roast") -> str:
-        return render(self.pick(game_ctx, player_ctx), player_ctx, game_ctx.get("lang") or "zh")
+        lang = game_ctx.get("lang") or "zh"
+        line = self.pick(game_ctx, player_ctx)
+        return render(line, player_ctx, lang)
 
 
 class AIProvider(Provider):
-    """给以后的模型生成留的接口。2.1.0 不联网、不读任何 key：永远返回空串，调用方退回模板。
-    实现时：把 game_ctx / player_ctx（都是游戏内数据）和 tone 组织成提示词（`prompt()`），返回一句话；
+    """给以后的模型生成留的接口。2.1.0 不联网、不读任何 key：永远返回空串，调用方退回句子池。
+    实现时：把 game_ctx / player_ctx（都是游戏内数据；`player_ctx["band"]` = top 正常评价 / bottom 毒舌，
+    `player_ctx["trigger"]` / `["triggers"]` = 按数据成立的评价角度，其余键 = 本局事实）和 tone 组织成提示词（`prompt()`），返回一句话；
     `game_ctx["retry"]` 为真 = 上一句超长，请重写得更短。超长 / 为空 / 出错都由 `generate()` 兜底。"""
     name = "ai"
 
@@ -561,28 +602,34 @@ def generate(game_ctx: dict, player_ctx: dict, tone: str = "roast") -> str:
 
 
 def eligible(rep) -> list:
-    """本局有短评的人：我们这一队（斗魂 = 我方小队）里计分的真人。重开 / 没评分的局 → []。按 MVP、总分排（先挑模板的先后）。"""
+    """本局有短评的人：我们这一队（斗魂 = 我的小队）里计分的真人。重开 / 没评分的局 → []。按名次排（先挑句子的先后）。"""
     from . import postgame as P
     if not P.rated(rep) or (rep.score8 or {}).get("remake"):
         return []
     ps = [p for p in P.squad(rep) if not getattr(p, "afk", False) and not getattr(p, "bot", False)]
-    return sorted(ps, key=lambda p: (not p.mvp, -float(p.total or 0)))
+    return ps
 
 
 def _fill(rep, tone: str, state: dict) -> None:
     ps = eligible(rep)
     ctxs = [(p, player_context(p, rep)) for p in ps]
+    hist = _history.recent(rep.game_id, [p.key for p in ps]) if _history is not None else {}
     by = "template"
     for lang in ("zh", "en"):
-        g = game_context(rep, lang)
+        g = game_context(rep, lang, hist)
         state[lang] = {p.key: s for p, s in ((p, generate(g, c, tone)) for p, c in ctxs) if s}
         by = g.get("by") or by
+        if lang == "zh":
+            state["ids"] = dict(g.get("picked") or {})          # 句子池里的 id（模型出的句子没有）
     state["by"] = by                     # 实际出句的 provider（只进读屏替代文字的前缀与日志；可见文字里不署名）
+    state["meta"] = {p.key: {"band": c["band"], "trigger": c["trigger"]} for p, c in ctxs}
     have = min(len(state["zh"]), len(state["en"]))
     state["status"] = "ok" if have >= len(ps) else ("partial" if have else "failed")
     state["at"] = time.time()
     for p in rep.players:
         p.comment = state["zh"].get(p.key, "")
+    if _history is not None and state["ids"] and rep.game_id and not getattr(rep, "sample", False):
+        _history.add(rep.game_id, state["ids"])
 
 
 _PENDING: dict = {}
@@ -599,7 +646,11 @@ def assign(rep, tone: str = "roast") -> dict:
         p.comment = ""
     slow = bool(getattr(PROVIDERS.get(_provider_name, TemplateProvider), "slow", False))
     if not slow:
-        _fill(rep, tone, state)
+        try:
+            _fill(rep, tone, state)
+        except Exception:
+            state["status"] = "failed"                 # 快的 provider 出错：不留 pending（没有人会来等它）
+            raise
         return state
     done = threading.Event()
     _PENDING[id(state)] = done            # 事件不放进 rep.comments（那份字典会被复制 / 存盘）

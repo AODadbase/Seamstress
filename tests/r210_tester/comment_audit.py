@@ -1,64 +1,93 @@
-"""Round-2 comment audit over the cached real matches: which pool each line came from, and situational mismatches.
+"""Comment audit over the cached real matches (round 3: band + trigger + pool line), with situational mismatch flags.
 
-    python -m tests.r210_tester.comment_audit
+    python -m tests.r210_tester.comment_audit [-v]
+
+Every line is checked against the player's own numbers: praise only on good games, roasts only on poor ones,
+no Rift wording outside the Rift, no fixed team size in Arena, no repeated line inside one game.
 """
 from __future__ import annotations
 
 import collections
+import sys
 
 from seamstress import commentary as C, score8 as S
 from tests.r210_tester import round2 as R2
 
+PRAISE = ("mvp", "carry_damage", "kda_clean", "frontline", "farm_lead", "roam_gank", "engage_cc", "vision_obj", "survivor", "lane_win",
+          "support_enable", "lost_but_best")
+ROAST = ("feed", "no_damage", "no_farm", "absent", "lane_lost", "no_vision_obj", "useless_tank", "invisible", "carried", "dragged_down",
+         "afk_like", "arena_early_out", "arena_passenger")
 
-def main():
-    pools = collections.Counter()
-    flags = collections.defaultdict(list)
-    n = 0
+
+def stat_line(p, rep) -> str:
+    return (f"{rep.mode[:5]:5} {p.champion:12} {(getattr(p, 'role', '') or '-')[:3]:3} {p.kills}/{p.deaths}/{p.assists} "
+            f"{S.disp_text(p.total)} #{getattr(p, 'grank', 0)} {'W' if p.win else 'L'}")
+
+
+def rows():
+    """(mid, rep, player, ctx, line dict, zh, en) for every commented player of every cached match."""
     for mid, d in R2.ids().items():
         rep, _m, _t = R2.rep_of(mid, d)
-        for lang in ("zh", "en"):
-            g = C.game_context(rep, lang)
-            seen = set()
-            for p in C.eligible(rep):
-                c = C.player_context(p, rep)
-                i = C.TemplateProvider().pick(g, c)
-                pool = C.T[i][0]
-                s = C.render(i, c, lang)
-                assert s == (rep.comments[lang].get(p.key) or ""), (mid, s, rep.comments[lang].get(p.key))
-                tag = f"{mid[-6:]} {rep.mode[:4]} {p.champion} {getattr(p, 'role', '')[:3]} {p.kills}/{p.deaths}/{p.assists} {S.disp_text(p.total)} " \
-                      f"{'MVP ' if p.mvp else ''}{'BOTTOM ' if c['bottom'] else ''}{'W' if p.win else 'L'} [{pool}] {s}"
-                if len(s) > C.MAX_LEN[lang]:
-                    flags["too_long"].append(tag)
-                if s in seen:
-                    flags["dup"].append(tag)
-                seen.add(s)
-                if lang != "zh":
-                    continue
-                n += 1
-                pools[(g["profile"], pool)] += 1
-                if pool.startswith("mvp_") and c["total"] < 50:
-                    flags["mvp praise, below-average score"].append(tag)
-                if (pool.startswith("bottom_") or pool.startswith("worst_")) and c["bottom"] and c["total"] >= 55:
-                    flags["bottom roast, above-average score"].append(tag)
-                if pool == "any" and (c["total"] >= 58 or c["total"] <= 45 or c["mvp"] or c["bottom"]):
-                    flags["generic 'any' line on a notable player"].append(tag)
-                if pool == "worst_cc" and c["cc"] < 5:
-                    flags["worst_cc on a champion with ~no CC"].append(tag)
-                if pool == "worst_tank" and (c["role"] in ("BOTTOM", "MIDDLE") or g["profile"] != "sr"):
-                    flags["worst_tank on a backline / non-SR player"].append(tag)
-                if g["profile"] != "sr" and any(w in s for w in ("打野", "野区", "龙", "先锋", "三条路", "对线", "上路", "补刀", "分均", "眼")):
-                    flags["SR-only wording outside SR"].append(tag)
-                if g["profile"] == "arena" and (pool.startswith("mvp_") or pool.startswith("bottom_") or any(w in s for w in ("俩", "四个", "一拖四", "水晶"))):
-                    flags["arena: 5v5 / duo wording"].append(tag)
-                if pool == "aram_deaths" and c["total"] >= 50:
-                    flags["aram_deaths on an above-average player"].append(tag)
-    print("zh lines:", n)
-    for (prof, pool), k in sorted(pools.items(), key=lambda x: (x[0][0], -x[1])):
-        print(f"  {prof:6} {pool:18} {k}")
+        by_id = {ln["id"]: ln for ln in C.load_pool()}
+        ids = (rep.comments or {}).get("ids") or {}
+        for p in C.eligible(rep):
+            c = C.player_context(p, rep)
+            yield mid, rep, p, c, by_id.get(ids.get(p.key)) or {}, rep.comments["zh"].get(p.key, ""), rep.comments["en"].get(p.key, "")
+
+
+def audit() -> tuple[int, dict, collections.Counter, list]:
+    flags = collections.defaultdict(list)
+    trig = collections.Counter()
+    out = []
+    seen: dict = {}
+    n = 0
+    for mid, rep, p, c, ln, zh, en in rows():
+        n += 1
+        t = ln.get("trigger", "?")
+        prof = c["profile"]
+        tag = f"{mid[-6:]} {stat_line(p, rep)} [{c['band']}/{t}] {zh} | {en}"
+        out.append(tag)
+        trig[(prof, c["band"], t)] += 1
+        if not zh or not en:
+            flags["no line"].append(tag)
+        if len(zh) > C.MAX_LEN["zh"] or len(en) > C.MAX_LEN["en"]:
+            flags["too long"].append(tag)
+        if zh in seen.setdefault(mid, set()):
+            flags["duplicate line in one game"].append(tag)
+        seen[mid].add(zh)
+        if ln and ln["band"] != c["band"]:
+            flags["line from the other band"].append(tag)
+        if t in PRAISE and c["total"] < c["lobby_avg"]:
+            flags["praise on a below-average game"].append(tag)
+        if t == "mvp" and (c["total"] < C.HI or c["kda"] < 2):
+            flags["mvp praise without an mvp game"].append(tag)
+        if t in ROAST and (c["total"] >= C.DECENT or c["total"] >= c["lobby_avg"]):
+            flags["roast on an above-average game"].append(tag)
+        if t == "engage_cc" and c["cc"] < 25:
+            flags["cc praise with ~no cc"].append(tag)
+        if t == "feed" and (c["d"] < 7 or c["kda"] >= 1.6):
+            flags["feed without feeding"].append(tag)
+        if prof != "sr" and (t in C.SR_ONLY or C.sr_worded(zh, en)):
+            flags["Rift trigger / wording outside the Rift"].append(tag)
+        if prof != "arena" and t in C.ARENA_ONLY:
+            flags["arena trigger outside arena"].append(tag)
+        if prof == "arena" and any(w in zh or w in en.lower() for w in C.ARENA_BAN + ("四个", "一拖四", "five", "four")):
+            flags["arena: fixed team size"].append(tag)
+    return n, flags, trig, out
+
+
+def main():
+    n, flags, trig, out = audit()
+    if "-v" in sys.argv:
+        print("\n".join(out))
+    print("lines:", n)
+    for (prof, band, t), k in sorted(trig.items(), key=lambda x: (x[0][0], x[0][1], -x[1])):
+        print(f"  {prof:6} {band:6} {t:18} {k}")
     for k, v in flags.items():
         print(f"\n## {k}: {len(v)}")
-        for t in v[:14]:
+        for t in v[:20]:
             print("  ", t)
+    print("\nflags:", sum(len(v) for v in flags.values()))
 
 
 if __name__ == "__main__":

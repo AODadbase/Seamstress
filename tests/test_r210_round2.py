@@ -55,18 +55,8 @@ def card(rep, lang="zh", layout="wide", comments=True):
 
 # ================================================================ 清洗与限长（§2.6，验收 D6）
 def test_limits_and_template_pool():
-    assert C.MAX_LEN == {"zh": 18, "en": 36} and len(C.T) >= 150
-    worst = dict(k=25, d=15, a=30, kda=12.5, share=0.45, kp=1.0, cs=10.2, dead=12, lane_cs=-45, obj=1.0, heal=25300, ganks=12,
-                 tshare=0.45, cc=180, mins=45, place=8, damage=45200)
-    for i, (pool, zh, en) in enumerate(C.T):
-        z, e = C.render(i, worst, "zh"), C.render(i, worst, "en")
-        assert 5 <= len(z) <= 18 and 5 <= len(e) <= 36 and "{" not in z + e, (pool, z, e)
-        assert not re.search(r"\d+\.\d 分|分数|评分|第 ?\d+ ?名|#\d", z) and "AI" not in z + e, z          # 不写评分和名次
-    pools = {p for p, _z, _e in C.T}
-    assert {"mvp_win", "mvp_lose", "bottom_win", "bottom_lose", "mid_win", "mid_lose", "any", "aram_dmg", "arena_first"} <= pools
-    assert all(f"{w}_{d}" in pools for w in ("best", "worst") for d in S.DIMS)
-    assert all(f"role_{r}_{k}" in pools for r in ("TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY") for k in ("good", "bad"))
-    assert len({z for _p, z, _e in C.T}) == len(C.T) == len({e for _p, _z, e in C.T})
+    """句子池本身的规格（词表、长度、覆盖、选句准确度）在 tests/test_commentary_pool.py；这里只留上限常数。"""
+    assert C.MAX_LEN == {"zh": 18, "en": 36} and len(C.load_pool()) >= 100
 
 
 def test_clean_comment_rules():
@@ -434,7 +424,7 @@ def test_no_scoring_standard_in_anything_others_can_see(lang):
             hit = [p for p in SCALE_PHRASES if p.lower() in low]
             assert not hit, (hit, s[:300])
     # 图里画的固定文字（charts.TEXT / 轴名 / 分路）和短评模板
-    fixed = json.dumps([charts.TEXT, charts.AXIS_SHORT, charts.ROLE_SHORT, D.BTEXT, [t[1:] for t in C.T]], ensure_ascii=False).lower()
+    fixed = json.dumps([charts.TEXT, charts.AXIS_SHORT, charts.ROLE_SHORT, D.BTEXT, [[ln["zh"], ln["en"]] for ln in C.load_pool()]], ensure_ascii=False).lower()
     fixed = fixed.replace("短评（ai 生成）", "").replace("(ai-generated)", "")
     assert not [p for p in SCALE_PHRASES if p.lower() in fixed] and "平均" not in fixed and "average" not in fixed.replace("average. memorable", "")
 

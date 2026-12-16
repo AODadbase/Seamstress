@@ -336,10 +336,11 @@ def test_titles_are_filtered_per_mode():
 
 # ================================================================ 每人短评（细节见 tests/test_r210_round2.py）
 def test_commentary_templates_volume_length_and_hygiene():
-    assert len(commentary.T) >= 150
+    lines = commentary.load_pool()
+    assert len(lines) >= 100
     banned = ("傻", "蠢", "废物", "垃圾", "脑残", "智障", "狗", "妈", "爹", "滚", "死全家", "女", "男", "胖", "丑", "穷", "学历", "年龄",
               "idiot", "stupid", "trash", "retard", "noob", "dumb", "loser", "kys", "girl", "boy", "fat", "ugly")
-    for _pool, zh, en in commentary.T:
+    for zh, en in ((ln["zh"], ln["en"]) for ln in lines):
         assert not any(b in zh for b in banned), zh
         assert not any(re.search(rf"\b{b}\b", en.lower()) for b in banned if b.isascii()), en
     for rep in (rep_of(SIM.simulate(seed=s, v5=True)) for s in range(1, 9)):

@@ -2832,6 +2832,11 @@ class PostGame:
         self.music_sec = lambda: 0.0       # P4d：本局期间实际放歌的秒数（App 的计时器；Report.music_sec，gate P4b）
         self.on_recorded = None            # P4d：记完成就之后调用 on_recorded(rep)（party_game / unlocks）
         self.before_record = None          # P6：记成就之前调用 before_record(rep)（压注 / 单挑结算、Report.peers、好友）
+        try:                               # R210 round 3：短评避开同一个人最近用过的句子（本机小文件，和名人堂放一起）
+            from . import commentary
+            commentary.set_history(os.path.join(os.path.dirname(os.path.abspath(path)), "commentary_history.json") if path else None)
+        except Exception:
+            log.debug("短评历史初始化失败", exc_info=True)
 
     def handle(self, eog: dict, champ_names: dict | None = None, live: dict | None = None) -> Report | None:
         live = live or {}

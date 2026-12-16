@@ -224,7 +224,7 @@ def report_strings() -> list[str]:
             for v in o:
                 walk(v)
     walk([charts.TEXT, charts.ROLE_SHORT, charts.AXIS_SHORT, postgame.MODE_NAMES, postgame.QUEUE_NAMES, score8.NAMES])
-    walk([list(t[1:3]) for t in commentary.T])
+    walk([[ln["zh"], ln["en"]] for ln in commentary.load_pool()] + [[ln["zh"], ln["en"]] for ln in commentary.FALLBACK])
     for t in broadcast.TITLES:
         for lang in ("zh", "en"):
             out.append(broadcast.text(t.id, lang))
