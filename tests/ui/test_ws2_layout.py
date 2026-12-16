@@ -51,7 +51,8 @@ AUDIT = r"""() => {
     if (hidden(e)) continue;
     if (r.left < -1 || r.right > W + 1 || r.top < -1 || r.bottom > H + 1) {
       const a = clipAnc(e), as = a && getComputedStyle(a);
-      const scroller = a && (/(auto|scroll)/.test(as.overflowY) || /(auto|scroll)/.test(as.overflowX));
+      // UI 刷新 2.2：牌面（.face overflow:hidden）里的字在可滚动的塔罗正文里：最近的裁切祖先不是滚动容器，但外面有一层滚动容器也算"滚到才看得见"
+      const scroller = a && (/(auto|scroll)/.test(as.overflowY) || /(auto|scroll)/.test(as.overflowX) || !!a.closest('#tbody'));
       const ar = a && a.getBoundingClientRect();
       if (!scroller && !(ar && (ar.width < 2 || ar.height < 2)) &&
           (!a || ar.left < -1 || ar.right > W + 1 || r.left < ar.left - 1 || r.right > ar.right + 1 || r.top < ar.top - 1 || r.bottom > ar.bottom + 1))
@@ -246,7 +247,7 @@ def test_idle_polls_do_not_touch_the_dom(env):
 
 def test_static_tarot_cards_are_flat_and_unblurred(env):
     P = open_screen(env, "tarot", 1180, 860, motion="full")
-    P.p.wait_for_timeout(4800)                                                # 每天第一次打开的洗牌 + 发牌放完（≈ 1.5 s + 22 × 55 ms + 650 ms + 翻面）
+    P.p.wait_for_timeout(4800)                                                # UI 刷新 2.2：小阿卡纳收成 4 张封面（22 + 4 张牌）。每天第一次打开的洗牌 + 发牌放完（≈ 1.5 s + 22 × 55 ms + 650 ms + 翻面）
     P.p.mouse.move(2, 2)
     P.p.wait_for_timeout(300)
     r = P.js("""() => { const cs = [...document.querySelectorAll('#tarot .tcard')];
@@ -256,7 +257,7 @@ def test_static_tarot_cards_are_flat_and_unblurred(env):
                 bothFaces: cs.filter(c => [...c.querySelectorAll('.face')].filter(f => getComputedStyle(f).visibility === 'visible').length !== 1).length,
                 modalBlur: getComputedStyle(document.querySelector('#tarot')).backdropFilter,
                 cardBlur: getComputedStyle(document.querySelector('.card')).backdropFilter}; }""")
-    assert r["n"] >= 78 and r["transformed"] == 0 and r["preserve"] == 0 and r["backface"] == 0 and r["bothFaces"] == 0, r
+    assert r["n"] >= 22 + 4 and r["transformed"] == 0 and r["preserve"] == 0 and r["backface"] == 0 and r["bothFaces"] == 0, r
     assert r["modalBlur"] == "none" and r["cardBlur"] == "none", r
     # 翻一张：翻面期间进 3D，结束回平面、只露正面
     P.js("() => { const c = document.querySelector('#tarot .tspread .tcard.down'); window.__fc = c; flipCard(c, true); }")

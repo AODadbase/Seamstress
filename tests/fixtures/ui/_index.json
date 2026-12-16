@@ -188,6 +188,7 @@
    "locked",
    "long_names",
    "no_relay",
+   "no_relay_nolobby",
    "old_relay",
    "open",
    "open_empty",

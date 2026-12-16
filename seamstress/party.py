@@ -1647,6 +1647,8 @@ class PartySync(threading.Thread):
             return {"relay": {"configured": self.relay_enabled, "connected": self.ws is not None, "proto": self.proto,
                               "error": self.error if self.relay_enabled else "", "sync": self.sync_enabled},
                     "phase": self.phase, "me_pid": self.me_pid, "board_rev": self.board_rev,
+                    # UI 刷新 2.2 §3.7：客户端里有没有组排房间（区分"没进大厅"与"大厅里只有自己"）
+                    "in_lobby": bool(self.lobby),
                     "members": self._members(states, equip),
                     "bets": {"state": st, "reason": reason, "round": self.round if st != "closed" else "",
                              "timer": self.flow.get("timer") if st == "open" and self.phase == "ChampSelect" else None,

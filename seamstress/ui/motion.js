@@ -72,6 +72,7 @@ const readD = () => {
     EC[n.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = (cs.getPropertyValue('--ease-' + n) || '').trim() || 'linear';
 };
 const EC = {};
+D_NAMES.push('fan', 'fan-out');          // UI 刷新 2.2 §2（塔罗花色展开 / 收起）：MO.D.fan / MO.D.fanOut
 readD();
 Object.assign(MO, {E, D, EC, readD, bez});
 const tween = (dur, fn, ease = E.inOut) => new Promise(res => { const t0 = MO.now(); run(t => { const k = Math.min(1, (t - t0) / dur); fn(ease(k), k); if (k >= 1) { res(); return false; } }); });

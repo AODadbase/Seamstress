@@ -1188,7 +1188,11 @@ class Coins:
         with self.lock:
             self._begin()
             t = self.data["today"]
-            return {"balance": self.data["balance"], "day": self.data["day"], "reset_hour": RESET_HOUR,
+            tn = self.data["today_net"]
+            # UI 刷新 2.2 §3.7：今日净额 = 今日各项赚币 + 押注 / 单挑净输赢（已扣手续费；借款本金不算）。没连中转时组排页账本也能写"今日 ±N"
+            today_net = sum(int(t.get(k, 0) or 0) for k in ("launch", "tarot", "music", "party_game", "unlock")) \
+                + int(tn.get("bets", 0) or 0) + int(tn.get("duels", 0) or 0)
+            return {"balance": self.data["balance"], "day": self.data["day"], "reset_hour": RESET_HOUR, "today_net": today_net,
                     "rules": [{"id": "launch", "amount": LAUNCH, "cap": LAUNCH, "earned": t["launch"]},
                               {"id": "tarot", "amount": TAROT, "cap": TAROT, "earned": t["tarot"]},
                               {"id": "music", "amount": MUSIC, "per_min": MUSIC_SEC // 60, "cap": MUSIC_CAP,
