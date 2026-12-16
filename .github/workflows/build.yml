@@ -85,10 +85,6 @@ jobs:
           path: dist/Seamstress.dmg
 
   release:
-    # 同一时间只跑一个发布，按开始顺序排队：旧提交的构建晚完成时不会再把旧版本标成 latest
-    concurrency:
-      group: release-${{ github.ref }}
-      cancel-in-progress: false
     # main 分支每次构建成功都会按 seamstress/version.py 里的 APP_VERSION 发布 / 更新对应的 Release
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     needs: [windows, mac]
@@ -106,7 +102,8 @@ jobs:
           tag_name: v${{ steps.ver.outputs.v }}
           name: Seamstress ${{ steps.ver.outputs.v }}
           target_commitish: ${{ github.sha }}
-          make_latest: true
+          # legacy：由 GitHub 按创建时间和版本号挑 latest。旧提交的构建晚完成、更新旧版本的 release 时，不会把它重新标成 latest
+          make_latest: legacy
           body: |
             下载：Windows 用 Seamstress-Setup.exe，Mac 用 Seamstress.dmg。可选的 Pengu 自动启动插件：Seamstress-Pengu-Plugin.zip（使用前请看 README 里的风险提示）。
           files: |
