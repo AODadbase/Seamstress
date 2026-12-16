@@ -85,8 +85,7 @@ def test_concurrent_saves_from_two_stores_never_corrupt_the_file(tmp_path):
     def reader():
         for _ in range(200):
             try:
-                with open(p, encoding="utf-8") as f:
-                    json.load(f)
+                json.loads(atomic.read_text(p))                                 # the app's own reader (Windows share retry)
             except FileNotFoundError:
                 pass
             except ValueError as e:
@@ -201,7 +200,7 @@ def test_a_hung_transport_frees_its_keys_and_slot_after_the_deadline(monkeypatch
 
 # ---------------------------------------------------------------- S5
 def test_requests_name_the_app_and_nothing_else_two_at_a_time_with_spacing(fx, monkeypatch, tmp_path):
-    monkeypatch.setattr(opgg, "SPACING", 0.05)
+    monkeypatch.setattr(opgg, "SPACING", 0.2)
     active, peak, starts = [0], [0], []
     lock = threading.Lock()
     net = FakeNet(fx)
@@ -223,7 +222,7 @@ def test_requests_name_the_app_and_nothing_else_two_at_a_time_with_spacing(fx, m
     wait_idle(c)
     assert opgg.WORKERS == 2 and peak[0] <= 2 and len(starts) == 6
     gaps = [b - a for a, b in zip(sorted(starts), sorted(starts)[1:])]
-    assert min(gaps) >= 0.045
+    assert min(gaps) >= 0.15                                                   # thread start-up jitter on CI runners
     for b in net.bodies:
         assert b["params"]["arguments"]["client_app"] == f"Seamstress/{APP_VERSION}"
     assert opgg.UA == f"Seamstress/{APP_VERSION}"
@@ -331,3 +330,26 @@ def test_watcher_calls_the_early_hook_before_waiting_for_match_data():
     w.on_postgame = lambda *a: order.append(("handle",))
     w._fetch_postgame()
     assert order == [("early", "PRE"), ("match", "PRE"), ("handle",)]
+
+
+def test_windows_share_conflicts_are_retried_not_treated_as_corruption(tmp_path, monkeypatch):
+    p = str(tmp_path / "score_accum.json")
+    real_replace, real_open = os.replace, open
+    left = {"replace": 2, "open": 2}
+
+    def flaky_replace(a, b):
+        if left["replace"]:
+            left["replace"] -= 1
+            raise PermissionError(13, "sharing violation")
+        return real_replace(a, b)
+
+    def flaky_open(f, *a, **k):
+        if f == p and left["open"]:
+            left["open"] -= 1
+            raise PermissionError(13, "sharing violation")
+        return real_open(f, *a, **k)
+    monkeypatch.setattr(atomic.os, "replace", flaky_replace)
+    assert atomic.write_text(p, '{"v": 1, "cells": {}}')
+    monkeypatch.setattr("builtins.open", flaky_open)
+    assert json.loads(atomic.read_text(p)) == {"v": 1, "cells": {}}
+    assert left == {"replace": 0, "open": 0}

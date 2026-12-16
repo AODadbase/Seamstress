@@ -326,8 +326,7 @@ class Client:
         if not self.path:
             return self._empty()
         try:
-            with open(self.path, encoding="utf-8") as f:
-                d = json.load(f)
+            d = json.loads(atomic.read_text(self.path))
             if not isinstance(d, dict) or d.get("v") != V or not isinstance(d.get("e"), dict):
                 raise ValueError("bad cache")
             now = self.clock()                     # 启动时就丢掉超过 STALE_MAX 的条目

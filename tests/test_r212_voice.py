@@ -8,6 +8,7 @@ import io
 import json
 import math
 import os
+import shutil
 import re
 import struct
 import subprocess
@@ -589,7 +590,9 @@ def test_ipc_user_handles_errors():
 @pytest.mark.skipif(sys.platform == "win32", reason="Unix socket")
 def test_ipc_user_over_a_real_unix_socket(tmp_path, monkeypatch):
     import socket
-    path = str(tmp_path / "discord-ipc-0")
+    import tempfile
+    short = tempfile.mkdtemp(prefix="sq", dir="/tmp")                          # macOS: AF_UNIX paths are capped at ~104 bytes
+    path = os.path.join(short, "discord-ipc-0")
     srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     srv.bind(path)
     srv.listen(1)
@@ -606,9 +609,12 @@ def test_ipc_user_over_a_real_unix_socket(tmp_path, monkeypatch):
     th.start()
     for k in ("XDG_RUNTIME_DIR", "TMPDIR", "TMP", "TEMP"):
         monkeypatch.delenv(k, raising=False)
-    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
-    assert V.ipc_user("123456789012345678") == {"id": USER, "name": "aod"}
-    srv.close()
+    monkeypatch.setenv("XDG_RUNTIME_DIR", short)
+    try:
+        assert V.ipc_user("123456789012345678") == {"id": USER, "name": "aod"}
+    finally:
+        srv.close()
+        shutil.rmtree(short, ignore_errors=True)
 
 
 def test_app_id_from_token():

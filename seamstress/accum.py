@@ -105,8 +105,7 @@ class Store:
         if not self.path:
             return self._empty()
         try:
-            with open(self.path, encoding="utf-8") as f:
-                d = json.load(f)
+            d = json.loads(atomic.read_text(self.path))
             if not isinstance(d, dict) or not isinstance(d.get("cells"), dict):
                 raise ValueError("bad score_accum.json")
         except FileNotFoundError:

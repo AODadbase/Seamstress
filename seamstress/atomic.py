@@ -84,6 +84,37 @@ def file_lock(path: str, wait: float = LOCK_WAIT):
             tl.release()
 
 
+# Windows：别的进程 / 线程正开着目标文件读的那一瞬间，os.replace 和 open 都会报 PermissionError（共享冲突），
+# 稍等再试即可；不是文件坏了。
+SHARE_RETRY_S = 1.0
+
+
+def _replace(src: str, dst: str) -> None:
+    end = time.monotonic() + SHARE_RETRY_S
+    while True:
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if time.monotonic() >= end:
+                raise
+            time.sleep(0.02)
+
+
+def read_text(path: str) -> str:
+    """读整个文本文件；Windows 上碰到正在替换时的短暂共享冲突会重试（最多 SHARE_RETRY_S 秒）。
+    文件不存在照常抛 FileNotFoundError。"""
+    end = time.monotonic() + SHARE_RETRY_S
+    while True:
+        try:
+            with open(path, encoding="utf-8") as f:
+                return f.read()
+        except PermissionError:
+            if time.monotonic() >= end:
+                raise
+            time.sleep(0.02)
+
+
 def write_text(path: str, text: str) -> bool:
     """原子写入（独立临时文件 + 锁 + 替换）。成功 → True；失败只记日志 → False。"""
     tmp = None
@@ -94,7 +125,7 @@ def write_text(path: str, text: str) -> bool:
             fd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + ".", suffix=".tmp", dir=d)
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write(text)
-            os.replace(tmp, path)
+            _replace(tmp, path)
             tmp = None
         return True
     except OSError:
