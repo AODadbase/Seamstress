@@ -3,6 +3,7 @@
 // “保存并用于这个场景”一次建好歌单并套用到当前场景。
 // 托盘是独立模块：只认 mount 时给的宿主元素，自己带样式；抽屉布局（UI 设计线程）改了，只要把宿主挪过去即可。
 //   window.PLBasket = {mount(el, {scene}), add(song), remove(id), toggle(song), has(id), clear(), count(), open(), plus(song)}
+//   window.importLink(url, scene) → Promise：粘贴的网易云 / Spotify 链接导入并套用到场景（文件末尾有完整说明）
 //   song = {id, name, artist, dur}
 // 依赖 index.html 的全局（调用时才读）：api、t、el、LIB、target、sceneName、fmt、loadLib、loadMoments、renderDrawer、stitch、toast、showPane、MO。
 (function () {
@@ -277,6 +278,78 @@ html:not([data-motion=full]) .plb-host{transition:none}
 `;
 const st = document.createElement('style'); st.id = 'plbasket-css'; st.textContent = css; document.head.append(st);
 
-window.PLBasket = {mount, add, remove, toggle, has, clear, count, open, plus, setScene,
+// ======================================================================
+// 导入链接：window.importLink(url, scene) → Promise（给 UI 设计线程的选歌抽屉 / 粘贴框用）
+// ----------------------------------------------------------------------
+// url   = 用户粘贴的分享链接（可以夹在一段话里）。认得：
+//           网易云  music.163.com/…playlist?id=N / …song?id=N（含 /#/、y.music.163.com/m/）、playlist:N / song:N、163cn.tv 短链接
+//           Spotify open.spotify.com/(intl-xx/)(embed/)playlist|album|track/<22 位>、spotify:playlist:<id>
+// scene = 场景 id（如 'dragon'），导入后套用到这个场景；不给 / '' = 只加进歌曲库。
+// 走哪条接口：
+//   歌单（网易云歌单、Spotify 歌单 / 专辑）→ pl_sync {url, scene}：后台任务，沿用现有 SYNC / renderSync() 进度条；
+//       完成时 index.html 的 onSyncDone() 照常提示"已同步"、刷新歌曲库和场景卡（scene 由后端在同步完成时套用）。
+//       Promise 在任务**开始**后就 resolve：{type: 'playlist', seq}（seq = 同步任务序号，可和 state().sync.seq 对照）。
+//   单曲 / 163cn.tv 短链接 → add_link {url, scene}：单曲加进歌曲库（scene 对单曲不起作用），再 scene_set {scene, type: 'song', ref}
+//       → resolve {type: 'song', item, scene}；短链接本地看不出是歌单还是单曲，后端解开后若是歌单就直接开后台同步并套用 scene
+//       → 和上面一样 resolve {type: 'playlist', seq}。
+// 失败：reject 一个 Error，message 是给人看的话（已翻译），code 是短码：
+//   empty（没填）/ bad_link（认不出）/ wrong_player（链接和当前播放器对不上，例如网易云播放器粘了 Spotify 链接）/
+//   album（网易云专辑，不支持）/ sync_busy（已经有歌单在同步）/ 其他 = 后端错误码（message 里带上）。
+// 本函数不弹 toast：调用方自己决定怎么显示（例如 .catch(e => toast(e.message, true))）。
+function linkKind(url) {
+  const u = String(url || '').trim();
+  let m = u.match(/(?:open\.spotify\.com\/(?:intl-[a-z-]+\/)?(?:embed\/)?|spotify:)(track|album|playlist)[/:]([A-Za-z0-9]{22})/);
+  if (m) return {src: 'spotify', kind: m[1] === 'track' ? 'song' : 'playlist', album: m[1] === 'album'};
+  m = u.match(/^(song|playlist|album)[:：](\d+)$/) || u.match(/(song|playlist|album)\?(?:[^#\s]*&)?id=(\d+)/);
+  if (m) return {src: 'netease', kind: m[1] === 'album' ? 'album' : m[1]};
+  if (/https?:\/\/163cn\.tv\/\w+/.test(u)) return {src: 'netease', kind: 'short'};
+  return null;
+}
+function linkErr(code, extra) {
+  const msg = {empty: () => t('plx_link_empty'), bad_link: () => t('plx_link_bad'), album: () => t('plx_link_album'),
+    sync_busy: () => t('sync_busy'),
+    wrong_player: () => t('plx_link_player', {x: typeof playerName === 'function' ? playerName(extra) : extra})}[code];
+  const e = new Error(msg ? msg() : t('plx_link_fail', {x: code || '?'}));
+  e.code = code || 'error'; e.link = true;
+  return e;
+}
+function curPlayer() { return (typeof SET !== 'undefined' && SET && SET.general && SET.general.player) || 'netease'; }
+function syncStarted(r, name) {
+  // 和 index.html 的 startSync() 一样登记进度条（同步状态由 state 轮询接着更新）
+  const job = (r && (r.job || r)) || {};
+  if (job.seq && typeof renderSync === 'function') { SYNC = {active: true, seq: job.seq, name: name || '', done: 0, total: 0}; renderSync(); }
+  return {type: 'playlist', seq: job.seq || 0};
+}
+async function importLink(url, scene) {
+  url = String(url || '').trim(); scene = scene ? String(scene) : '';
+  if (!url) throw linkErr('empty');
+  const k = linkKind(url);
+  if (!k) throw linkErr('bad_link');
+  if (k.kind === 'album' && k.src === 'netease') throw linkErr('album');
+  if (k.src !== curPlayer()) throw linkErr('wrong_player', k.src);           // 后端按当前播放器解析：先说清楚，不让它报 bad_link
+  if (typeof SYNC !== 'undefined' && SYNC && SYNC.active && k.kind !== 'song') throw linkErr('sync_busy');
+  const code = e => (e && (e.code || e.message)) || 'error';
+  try {
+    if (k.kind === 'playlist') return syncStarted(await api('pl_sync', scene ? {url, scene} : {url}));
+    const r = await api('add_link', scene ? {url, scene} : {url});
+    if (r && r.type !== 'song') return syncStarted(r);                       // 短链接其实是歌单：后端已开始同步（带 scene）
+    const item = r && r.item;
+    if (!item) throw linkErr('bad_link');
+    if (scene) await api('scene_set', {scene, type: 'song', ref: item.id});
+    try {
+      await Promise.all([loadLib(), loadMoments()]);
+      if (typeof target !== 'undefined' && target) renderDrawer();
+      const card = scene && document.getElementById('card-' + scene);
+      if (card && typeof stitch === 'function') stitch(card);
+    } catch (e) { /* 刷新失败不算导入失败 */ }
+    return {type: 'song', item, scene};
+  } catch (e) {
+    if (e && e.link) throw e;                                                 // 已经是人话
+    throw linkErr(code(e));                                                   // 后端的 ApiError（bad_link / sync_busy / …）→ 人话
+  }
+}
+
+window.importLink = importLink;
+window.PLBasket = {mount, add, remove, toggle, has, clear, count, open, plus, setScene, importLink, linkKind,
   _state: S};
 })();

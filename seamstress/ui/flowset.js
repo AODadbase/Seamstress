@@ -487,6 +487,18 @@ function paintOfficial(host, g) {
   }));
   if (!OFF.channels && !OFF.chLoading && !OFF.chErr) loadOfficialChannels(g);
   host.append(testRow(g));
+  host.append(officialVoiceNote(g));
+}
+// 官方机器人做不了语音播报（语音在本机用自己机器人的 token 连网关）：voice_status 的 official_no_voice = true 时说一声。
+// 开着语音播报 → 警告色；没开 → 一行灰字。
+function officialVoiceNote(g) {
+  const box = el('div', 'fx-vnote');
+  const draftG = {discord_mode: 'official', discord_bot_token: g.discord_bot_token || '', voice_enabled: !!g.voice_enabled};
+  Promise.resolve().then(() => api('voice_status', {general: draftG})).then(st => {
+    if (!st || !st.official_no_voice || !box.isConnected) return;
+    box.replaceChildren(g.voice_enabled ? status('warn', t('dcx_err_no_voice')) : el('small', 'fx-quiet', t('dcx_err_no_voice')));
+  }).catch(() => {});
+  return box;
 }
 async function loadOfficialChannels(g, force) {
   if (OFF.chLoading && !force) return;
@@ -583,7 +595,8 @@ function testRow(g, extra) {
     busy(b, true); res.textContent = '';
     const keys = ['discord_mode', 'discord_link_key', 'discord_channel_id', 'discord_bot_token', 'discord_app_id', 'discord_public_key', 'party_relay', 'relay_mode'];
     const a = {}; keys.forEach(k => { if (g[k] !== undefined) a[k] = g[k]; });
-    a.discord_mode = dcMode(g); a.relay = relayUrl(g);
+    // 官方机器人只在官方中转（后端 config.discord_relay 同一条规则）；自己的机器人走组排用的中转
+    a.discord_mode = dcMode(g); a.relay = a.discord_mode === 'official' ? official() : relayUrl(g);
     const r = await api('discord_bot_test', a).catch(e => ({ok: false, error: e.code || e.message}));
     busy(b, false);
     res.dataset.k = r && r.ok ? 'ok' : 'err';

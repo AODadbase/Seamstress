@@ -2199,7 +2199,7 @@ function renderSettings() {
   }
 }
 // R212：设置 › 战报 › 语音播报。状态行只在条件都齐了时才说"已准备好"，缺什么就说缺什么（以"现在试播"的结果为准）。
-const VOICE_KEYS = ['voice_enabled', 'voice_user_id', 'voice_name', 'voice_lang', 'voice_volume', 'voice_when', 'discord_bot_token', 'discord_app_id', 'language',
+const VOICE_KEYS = ['voice_enabled', 'voice_user_id', 'voice_name', 'voice_lang', 'voice_volume', 'voice_when', 'discord_bot_token', 'discord_app_id', 'language', 'discord_mode',
                     'voice_engine_mode', 'ai_deepseek_key', 'ai_azure_key', 'ai_azure_region', 'ai_azure_voice', 'ai_daily_cap'];   // R214：AI 版
 function voiceDraft(g) { const o = {}; VOICE_KEYS.forEach(k => { if (g[k] !== undefined) o[k] = g[k]; }); return o; }
 // R214：AI 错误短码（no_key / bad_key / bad_region / quota / timeout / net / cap / bad_output）→ 短句；
@@ -2222,6 +2222,7 @@ function voiceResult(c) {
 function voiceStatusText(g, st) {
   if (!st) return t('vc_checking');
   if (!g.voice_enabled) return t('vc_st_off');
+  if (st.official_no_voice) return t('dcx_err_no_voice');            // 2.2 flow：战报用官方机器人、没有自己的机器人 token
   const m = st.missing || [];
   if (m.includes('deps')) return t('vc_st_deps', {x: Object.keys(st.deps || {}).filter(k => !(st.deps || {})[k]).join(', ') || 'discord'});
   if (m.includes('token')) return t('vc_st_token');
