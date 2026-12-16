@@ -1,0 +1,574 @@
+"""AI 赛后语音（2.1.4 R214，可切换）：DeepSeek 写台词 + Azure 语音念出来，用户各自填自己的 key。
+
+设置里的"播报版本"（`voice_engine_mode`）：
+- classic（默认）：和 2.1.2 一样，句子池台词 + 系统声音，免费、离线；这个文件一行都不会走到。
+- ai：DeepSeek 按这一局写一段约 20 秒的台词（不超过 `voice_script.MAX_S`），Azure 语音合成后照常进语音频道播。
+  - 没填 DeepSeek key → 台词用句子池；没填 Azure key / 区域 → 系统声音念 AI 台词；
+  - 任何 AI 环节失败（超时、HTTP 错误、输出不合格、到了每日上限）→ 这一局安静地退回经典版，原因记在
+    `VoiceCast.status()["last"]["ai"]`（例如 `ai_fallback:cap`、`ai_fallback:text_http_401`），设置页那一行显示。
+
+只用标准库 `urllib`（不加依赖）。key 只在本机设置里，只发给对应的服务商；日志、状态里一律不出现（`mask`）。
+
+隐私：发给 DeepSeek 的只有战报本来就公开显示的东西：名字（念法）、英雄、我们这一队的先后顺序、称号、短评、胜负、模式、
+击杀 / 死亡 / 助攻、强项 / 短板（维度名，不带任何数值）。评分口径（量纲、权重、基线、分数）一律不发、也不许念。
+
+每日上限：按本机日期计数，存在数据目录的 `ai_usage.json`（`atomic` 写盘）。真实对局按 `ai_daily_cap`（默认 30，0 = 不限）；
+试听 / 试播 / 测试 AI 另算，每天最多 `PREVIEW_CAP` 次，免得测着测着把钱花了。
+"""
+from __future__ import annotations
+
+import html
+import io
+import json
+import logging
+import os
+import re
+import socket
+import threading
+import time
+import urllib.error
+import urllib.request
+import wave
+
+from . import atomic, tts, voice_script as VS
+from .version import APP_VERSION
+
+log = logging.getLogger(__name__)
+
+MODES = ("classic", "ai")
+UA = f"Seamstress/{APP_VERSION}"
+
+# ---- DeepSeek（OpenAI 兼容）
+DEEPSEEK_URL = "https://api.deepseek.com/chat/completions"
+DEEPSEEK_MODEL = "deepseek-flash"            # V4.1 Flash；设置里有隐藏的 ai_deepseek_model 可以改（只在 config.toml 里）
+# 关掉思考模式（默认开着：慢且贵）。**未核实**：开发环境连不上 api-docs.deepseek.com，字段名按官方"Thinking Mode"指南的写法先用这个；
+# 上线前对照文档确认，改这一处就行。
+DEEPSEEK_THINKING_OFF = {"thinking": {"type": "disabled"}}
+MAX_TOKENS = 400
+TEMPERATURE = 1.1
+
+# ---- Azure 语音
+AZURE_TTS_URL = "https://{region}.tts.speech.microsoft.com/cognitiveservices/v1"
+AZURE_VOICES_URL = "https://{region}.tts.speech.microsoft.com/cognitiveservices/voices/list"
+AZURE_FORMAT = "riff-24khz-16bit-mono-pcm"
+DEFAULT_VOICES = {"zh": "zh-CN-YunxiNeural", "en": "en-US-AndrewNeural"}
+ALT_VOICES = {"zh": "zh-CN-XiaoxiaoNeural", "en": "en-US-AvaNeural"}
+
+# ---- 时限（秒）：整个 AI 环节在 voice.DEADLINE_S 之内，超了就退回经典版
+TEXT_TIMEOUT_S = 8.0
+TTS_TIMEOUT_S = 10.0
+VOICES_TIMEOUT_S = 8.0
+AI_BUDGET_S = TEXT_TIMEOUT_S + TTS_TIMEOUT_S
+MAX_BYTES = 8 << 20                          # 响应最多读这么多（20 秒 24 kHz 单声道 WAV 约 1 MB）
+
+# ---- 每日上限
+USAGE_FILE = "ai_usage.json"
+DEFAULT_CAP = 30
+CAP_MAX = 200
+PREVIEW_CAP = 20
+KEEP_DAYS = 7
+
+# ---- 费用估算（只用来给设置页显示"约 ¥x.xx（估算）"；按高峰价算，偏保守）
+USD_PER_M_IN = 0.30
+USD_PER_M_OUT = 1.20
+USD_PER_M_CHARS = 15.0
+CNY_PER_USD = 7.2
+
+ERRORS = ("no_key", "bad_key", "bad_region", "quota", "timeout", "net", "cap", "bad_output")
+KEY_RE = re.compile(r"^[\x21-\x7e]{8,300}$")
+REGION_RE = re.compile(r"^[a-z0-9]{2,40}$")
+VOICE_RE = re.compile(r"^[A-Za-z]{2,3}-[A-Za-z0-9]{2,8}-[A-Za-z0-9:\-]{2,80}$")
+
+
+class AIError(Exception):
+    """code = 给设置页的短代码（ERRORS）；detail = 记在 last 里的细节（text_http_401 / tts_timeout …）。"""
+
+    def __init__(self, code: str, detail: str = ""):
+        super().__init__(detail or code)
+        self.code = code if code in ERRORS else "net"
+        self.detail = detail or self.code
+
+
+def mask(key) -> str:
+    """日志里提到 key 时只露最后 2 位。"""
+    s = str(key or "")
+    return "(none)" if not s else "***" + s[-2:] if len(s) > 8 else "***"
+
+
+# ---------------------------------------------------------------- 设置
+def settings(g: dict) -> dict:
+    g = g or {}
+    mode = g.get("voice_engine_mode") if g.get("voice_engine_mode") in MODES else "classic"
+    try:
+        cap = max(0, min(CAP_MAX, int(g.get("ai_daily_cap", DEFAULT_CAP))))
+    except (TypeError, ValueError):
+        cap = DEFAULT_CAP
+    ds = str(g.get("ai_deepseek_key") or "").strip()
+    az = str(g.get("ai_azure_key") or "").strip()
+    region = re.sub(r"\s+", "", str(g.get("ai_azure_region") or "")).lower()
+    voice = str(g.get("ai_azure_voice") or "").strip()
+    model = str(g.get("ai_deepseek_model") or "").strip() or DEEPSEEK_MODEL
+    return {"mode": mode, "ds_key": ds if KEY_RE.match(ds) else "", "az_key": az if KEY_RE.match(az) else "",
+            "region": region if REGION_RE.match(region) else "", "voice": voice if VOICE_RE.match(voice) else "",
+            "cap": cap, "model": model}
+
+
+def text_ready(s: dict) -> bool:
+    return bool(s.get("ds_key"))
+
+
+def tts_ready(s: dict) -> bool:
+    return bool(s.get("az_key") and s.get("region"))
+
+
+def voice_for(s: dict, lang: str) -> str:
+    """Azure 声音：设置里选的（和台词同一语言）→ 否则这门语言的默认声音。"""
+    lg = "zh" if str(lang).startswith("zh") else "en"
+    v = s.get("voice") or ""
+    if v and tts.lang_group(v[:5]) == lg:
+        return v
+    return DEFAULT_VOICES[lg]
+
+
+# ---------------------------------------------------------------- HTTP（标准库；测试替换 `transport`）
+def _urllib_transport(method: str, url: str, headers: dict, body: bytes | None, timeout: float) -> tuple:
+    """→ (HTTP 状态码, 响应体)。HTTP 错误也返回状态码；连不上 / 超时抛 OSError 一类的异常。"""
+    req = urllib.request.Request(url, data=body, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, r.read(MAX_BYTES + 1)
+    except urllib.error.HTTPError as e:
+        try:
+            data = e.read(4096)
+        except Exception:
+            data = b""
+        return e.code, data
+
+
+transport = _urllib_transport
+
+
+def _left(deadline: float | None, cap: float) -> float:
+    if deadline is None:
+        return cap
+    return min(cap, deadline - time.monotonic())
+
+
+def _call(side: str, method: str, url: str, headers: dict, body: bytes | None, timeout: float) -> tuple:
+    """side = text / tts / voices。网络层的异常 → AIError。"""
+    if timeout <= 0.2:
+        raise AIError("timeout", f"{side}_deadline")
+    try:
+        status, data = transport(method, url, headers, body, timeout)
+    except AIError:
+        raise
+    except (socket.timeout, TimeoutError):
+        raise AIError("timeout", f"{side}_timeout") from None
+    except urllib.error.URLError as e:
+        r = getattr(e, "reason", None)
+        if isinstance(r, (socket.timeout, TimeoutError)):
+            raise AIError("timeout", f"{side}_timeout") from None
+        if isinstance(r, socket.gaierror) and side != "text":
+            raise AIError("bad_region", f"{side}_dns") from None         # 区域写错 → 域名解析不到
+        raise AIError("net", f"{side}_net") from None
+    except (OSError, ValueError):
+        raise AIError("net", f"{side}_net") from None
+    if len(data or b"") > MAX_BYTES:
+        raise AIError("bad_output", f"{side}_too_large")
+    return int(status), data or b""
+
+
+def _http_error(side: str, status: int) -> AIError:
+    if status in (401, 403):
+        return AIError("bad_key", f"{side}_http_{status}")
+    if status in (402, 429):                                           # DeepSeek 402 = 余额不足；429 = 限流 / 配额
+        return AIError("quota", f"{side}_http_{status}")
+    if status == 404 and side != "text":
+        return AIError("bad_region", f"{side}_http_404")
+    if status == 400:
+        return AIError("bad_output", f"{side}_http_400")
+    return AIError("net", f"{side}_http_{status}")
+
+
+# ---------------------------------------------------------------- DeepSeek
+def deepseek_chat(s: dict, system: str, user: str, deadline: float | None = None) -> dict:
+    """一次对话补全 → {"text", "tok_in", "tok_out"}。"""
+    if not text_ready(s):
+        raise AIError("no_key", "text_no_key")
+    body = {"model": s.get("model") or DEEPSEEK_MODEL, "messages": [{"role": "system", "content": system},
+                                                                    {"role": "user", "content": user}],
+            "max_tokens": MAX_TOKENS, "temperature": TEMPERATURE, "stream": False, **DEEPSEEK_THINKING_OFF}
+    headers = {"Authorization": "Bearer " + s["ds_key"], "Content-Type": "application/json", "Accept": "application/json",
+               "User-Agent": UA}
+    status, data = _call("text", "POST", DEEPSEEK_URL, headers, json.dumps(body, ensure_ascii=False).encode("utf-8"),
+                         _left(deadline, TEXT_TIMEOUT_S))
+    if status != 200:
+        log.info("AI 语音：DeepSeek 返回 %s（key %s）", status, mask(s["ds_key"]))
+        raise _http_error("text", status)
+    try:
+        d = json.loads(data.decode("utf-8"))
+        text = str(d["choices"][0]["message"]["content"] or "")
+        u = d.get("usage") or {}
+        return {"text": text, "tok_in": int(u.get("prompt_tokens") or 0), "tok_out": int(u.get("completion_tokens") or 0)}
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+        raise AIError("bad_output", "text_bad_json") from None
+
+
+# ---------------------------------------------------------------- Azure
+def _azure_headers(s: dict) -> dict:
+    return {"Ocp-Apim-Subscription-Key": s["az_key"], "User-Agent": UA}
+
+
+def ssml(text: str, voice: str, rate: str = "") -> str:
+    loc = "-".join(voice.split("-")[:2]) or "zh-CN"
+    body = html.escape(text, quote=False)
+    if rate:
+        body = f"<prosody rate='{rate}'>{body}</prosody>"
+    return (f"<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='{loc}'>"
+            f"<voice name='{html.escape(voice)}'>{body}</voice></speak>")
+
+
+def azure_tts(s: dict, text: str, voice: str, deadline: float | None = None, rate: str = "") -> bytes:
+    """→ WAV 字节。"""
+    if not tts_ready(s):
+        raise AIError("no_key", "tts_no_key")
+    headers = {**_azure_headers(s), "Content-Type": "application/ssml+xml", "X-Microsoft-OutputFormat": AZURE_FORMAT}
+    status, data = _call("tts", "POST", AZURE_TTS_URL.format(region=s["region"]), headers,
+                         ssml(text, voice, rate).encode("utf-8"), _left(deadline, TTS_TIMEOUT_S))
+    if status != 200:
+        log.info("AI 语音：Azure 合成返回 %s（区域 %s，key %s）", status, s["region"], mask(s["az_key"]))
+        raise _http_error("tts", status)
+    try:
+        with wave.open(io.BytesIO(data)) as w:
+            if w.getnframes() <= 0 or w.getsampwidth() != 2:
+                raise ValueError("empty")
+    except (wave.Error, EOFError, ValueError):
+        raise AIError("bad_output", "tts_bad_audio") from None
+    return data
+
+
+def azure_voices(s: dict, deadline: float | None = None) -> list:
+    """Azure 声音列表（只留中文 / 英文）→ [{id, name, lang, gender}]。"""
+    if not tts_ready(s):
+        raise AIError("no_key", "voices_no_key")
+    status, data = _call("voices", "GET", AZURE_VOICES_URL.format(region=s["region"]), _azure_headers(s), None,
+                         _left(deadline, VOICES_TIMEOUT_S))
+    if status != 200:
+        log.info("AI 语音：Azure 声音列表返回 %s（区域 %s，key %s）", status, s["region"], mask(s["az_key"]))
+        raise _http_error("voices", status)
+    try:
+        rows = json.loads(data.decode("utf-8"))
+        out = []
+        for r in rows if isinstance(rows, list) else []:
+            sid, loc = str(r.get("ShortName") or ""), str(r.get("Locale") or "")
+            if not VOICE_RE.match(sid) or tts.lang_group(loc) not in ("zh", "en"):
+                continue
+            out.append({"id": sid, "name": str(r.get("LocalName") or r.get("DisplayName") or sid), "lang": loc,
+                        "gender": str(r.get("Gender") or "")})
+    except (ValueError, AttributeError):
+        raise AIError("bad_output", "voices_bad_json") from None
+    order = {DEFAULT_VOICES["zh"]: 0, ALT_VOICES["zh"]: 1, DEFAULT_VOICES["en"]: 2, ALT_VOICES["en"]: 3}
+    out.sort(key=lambda v: (order.get(v["id"], 9), tts.lang_group(v["lang"]) != "zh", v["lang"], v["id"]))
+    return out
+
+
+# ---------------------------------------------------------------- 每日用量
+def _today() -> str:
+    return time.strftime("%Y-%m-%d", time.localtime())
+
+
+class Usage:
+    """{"days": {"YYYY-MM-DD": {"games", "preview", "tok_in", "tok_out", "chars"}}}，按本机日期，最多留 KEEP_DAYS 天。
+    today 可注入（测试换日）。读写失败都不影响播报：读不到当 0，写不了只记日志。"""
+    FIELDS = ("games", "preview", "tok_in", "tok_out", "chars")
+
+    def __init__(self, path: str, today=None):
+        self.path = path
+        self.today = today or _today
+        self.lock = threading.Lock()
+
+    def _load(self) -> dict:
+        try:
+            d = json.loads(atomic.read_text(self.path))
+        except (OSError, ValueError):
+            return {"days": {}}
+        days = d.get("days") if isinstance(d, dict) else None
+        return {"days": days if isinstance(days, dict) else {}}
+
+    def day(self) -> dict:
+        row = self._load()["days"].get(self.today()) or {}
+        out = {}
+        for k in self.FIELDS:
+            try:
+                out[k] = max(0, int(row.get(k) or 0))
+            except (TypeError, ValueError, AttributeError):
+                out[k] = 0
+        return out
+
+    def allowed(self, kind: str, cap: int) -> bool:
+        d = self.day()
+        if kind == "game":
+            return cap <= 0 or d["games"] < cap
+        return d["preview"] < PREVIEW_CAP
+
+    def add(self, kind: str = "", **n) -> None:
+        """kind = game / preview → 这一类的局数 +1；n = tok_in / tok_out / chars 累加。"""
+        with self.lock:
+            data = self._load()
+            key = self.today()
+            row = {k: int((data["days"].get(key) or {}).get(k) or 0) for k in self.FIELDS}
+            if kind in ("game", "preview"):
+                row["games" if kind == "game" else "preview"] += 1
+            for k in ("tok_in", "tok_out", "chars"):
+                row[k] += max(0, int(n.get(k) or 0))
+            data["days"][key] = row
+            for old in sorted(data["days"])[:-KEEP_DAYS]:
+                data["days"].pop(old, None)
+            atomic.write_text(self.path, json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+
+
+def est_cny(day: dict) -> float:
+    usd = (day.get("tok_in", 0) * USD_PER_M_IN + day.get("tok_out", 0) * USD_PER_M_OUT
+           + day.get("chars", 0) * USD_PER_M_CHARS) / 1e6
+    return round(usd * CNY_PER_USD, 2)
+
+
+# ---------------------------------------------------------------- 提示词（文案：国内解说 / 虎扑 / B 站味儿）
+SYSTEM = {
+    "zh": ("你是英雄联盟赛后语音解说，风格像国内解说加虎扑、B 站弹幕：口语、有梗、节奏快，像在语音频道里对着队友说话。\n"
+           "规则：\n"
+           "1. 只输出要念的台词本身：一段纯文本，不要标题、列表、引号、括号注释、表情符号。\n"
+           "2. 全长不超过 {chars} 个汉字（大约 {sec} 秒能念完）。\n"
+           "3. 按给出的先后顺序，把我们这一队的每个人都点到（用给出的称呼），排前面的先说。\n"
+           "4. 排在前三的真心夸，夸具体的事（用给出的称号、强项、短评、战绩）；最后两个可以毒舌吐槽，"
+           "但不许脏话、不许人身攻击，不碰现实身份（地域、性别、外貌、家人等），网络梗点到为止。\n"
+           "5. 如果写了全队都打得差，加一句冲着全队的吐槽。\n"
+           "6. 除了击杀、死亡、助攻，不念任何数字和名次；不解释排名是怎么来的。\n"
+           "7. 只说给出的信息里有的事，不编造。{mode_rule}"),
+    "en": ("You are a League of Legends post-game voice caster: punchy, playful, meme-aware, talking to the team in voice chat.\n"
+           "Rules:\n"
+           "1. Output only the lines to be spoken: one paragraph of plain English text. No headings, lists, quotes, "
+           "stage directions, emoji or Chinese characters.\n"
+           "2. At most {words} words (about {sec} seconds).\n"
+           "3. Mention every player on our team, in the order given, using the given call names.\n"
+           "4. Genuinely praise the first three with specifics (titles, strengths, short notes, kills/deaths/assists). "
+           "The last two may be roasted, but no profanity, no personal attacks, nothing about real-world identity.\n"
+           "5. If the whole team played badly, add one jab at the whole team.\n"
+           "6. Apart from kills, deaths and assists, say no numbers or placements, and never explain how the order was decided.\n"
+           "7. Only use facts given below; do not invent events.{mode_rule}"),
+}
+MODE_RULE = {
+    "zh": {"sr": "", "aram": "\n8. 这是大乱斗：不要用对线、打野、小龙、峡谷这类词。",
+           "arena": "\n8. 这是斗魂竞技场（两人小队）：不要用对线、打野、小龙、峡谷这类词，也不要说几个人。"},
+    "en": {"sr": "", "aram": "\n8. This is ARAM: no laning, jungle, dragon or Rift words.",
+           "arena": "\n8. This is Arena (duo squads): no laning, jungle, dragon or Rift words, and no head counts."},
+}
+MODE_NAME = {"zh": {"sr": "召唤师峡谷", "aram": "大乱斗", "arena": "斗魂竞技场"}, "en": {"sr": "Summoner's Rift", "aram": "ARAM",
+                                                                                 "arena": "Arena"}}
+
+
+def _profile(rep) -> str:
+    from . import commentary as C
+    p = C._profile(rep)
+    return p if p in ("sr", "aram", "arena") else "sr"
+
+
+def _strengths(p, dims: tuple, lang: str) -> tuple:
+    """这个人自己最突出的 2 个维度 / 最弱的 1 个 → 维度名（不带任何数值）。"""
+    from . import score8
+    six = getattr(p, "six", None) or {}
+    vals = [(float(six.get(k) or 0), k) for k in dims if k in six]
+    if len(vals) < 3:
+        return [], ""
+    vals.sort(key=lambda x: (-x[0], x[1]))
+    names = score8.NAMES["zh" if lang == "zh" else "en"]
+    return [names[k] for _v, k in vals[:2]], names[vals[-1][1]]
+
+
+def facts(rep, lang: str) -> list:
+    """我们这一队（显示顺序）每个人能公开说的东西。"""
+    from . import postgame as P, score8
+    lg = "zh" if lang == "zh" else "en"
+    prof = _profile(rep)
+    dims = getattr(score8.PROFILES.get(prof), "dims", score8.DIMS)
+    out = []
+    for p in P.squad(rep):
+        if getattr(p, "afk", False) or getattr(p, "bot", False):
+            continue
+        champ = VS.champ_spoken(getattr(p, "champion", ""), lg, getattr(p, "champion_id", 0) or 0)
+        good, weak = _strengths(p, dims, lg)
+        t = VS._title(rep, p, lg)
+        c = str(((rep.comments or {}).get(lg) or {}).get(p.key) or "").strip()
+        out.append({"call": VS.who(p, lg), "champ": champ, "kda": f"{p.kills}/{p.deaths}/{p.assists}",
+                    "title": "" if VS.has_score_words(t) else t, "good": good, "weak": weak,
+                    "line": "" if VS.has_score_words(c) else c, "mvp": bool(getattr(p, "mvp", False))})
+    return out
+
+
+def budget_chars(lang: str, budget_s: float) -> int:
+    """时长预算 → 字数（中文按 4.5 字 / 秒；英文按 2.7 词 / 秒），留一点标点停顿的余量。"""
+    return int(budget_s * (VS.ZH_CPS if lang == "zh" else VS.EN_WPS) * 0.85)
+
+
+def prompt(rep, lang: str, budget_s: float = VS.TARGET_S, recent: list | None = None) -> tuple:
+    """→ (system, user)。只带战报本来就公开的东西；不带分数、权重、基线。"""
+    lg = "zh" if lang == "zh" else "en"
+    prof = _profile(rep)
+    n = budget_chars(lg, budget_s)
+    system = SYSTEM[lg].format(chars=n, words=n, sec=int(budget_s), mode_rule=MODE_RULE[lg][prof])
+    rows = facts(rep, lg)
+    team_line = str((rep.team_comment or {}).get(lg) or "").strip() if not rep.win else ""
+    if VS.has_score_words(team_line):
+        team_line = ""
+    all_bad = bool(team_line)                          # 输了而且全队都打得差：战报结果旁边那一句（roast.assign_team）就有
+    place = VS._place_text(rep, lg) if prof == "arena" else ""
+    if lg == "zh":
+        lines = [f"模式：{MODE_NAME[lg][prof]}", f"结果：{'赢了' if rep.win else '输了'}" + (f"（小队第 {place}）" if place else ""),
+                 f"我们这一队 {len(rows)} 人，按表现从好到差："]
+        for i, r in enumerate(rows, 1):
+            bits = [f"称呼：{r['call']}", f"英雄：{r['champ'] or '未知'}", f"击杀/死亡/助攻：{r['kda']}"]
+            if r["mvp"]:
+                bits.append("本局最佳")
+            if r["title"]:
+                bits.append(f"称号：{r['title']}")
+            if r["good"]:
+                bits.append("强项：" + "、".join(r["good"]))
+            if r["weak"]:
+                bits.append("短板：" + r["weak"])
+            if r["line"]:
+                bits.append(f"战报短评：{r['line']}")
+            lines.append(f"{i}. " + "；".join(bits))
+        if all_bad:
+            lines.append("全队都打得差" + (f"（战报里的全队一句：{team_line}）" if team_line else ""))
+        if recent:
+            lines.append("最近几局用过的开头，别重复：" + " / ".join(recent))
+        lines.append("写这局的赛后语音台词。")
+    else:
+        lines = [f"Mode: {MODE_NAME[lg][prof]}", f"Result: {'win' if rep.win else 'loss'}" + (f" (squad finished {place})" if place else ""),
+                 f"Our team, {len(rows)} players, best to worst:"]
+        for i, r in enumerate(rows, 1):
+            bits = [f"call name: {r['call']}", f"champion: {r['champ'] or 'unknown'}", f"kills/deaths/assists: {r['kda']}"]
+            if r["mvp"]:
+                bits.append("MVP")
+            if r["title"]:
+                bits.append(f"title: {r['title']}")
+            if r["good"]:
+                bits.append("strengths: " + ", ".join(r["good"]))
+            if r["weak"]:
+                bits.append("weak spot: " + r["weak"])
+            if r["line"]:
+                bits.append(f"report note: {r['line']}")
+            lines.append(f"{i}. " + "; ".join(bits))
+        if all_bad:
+            lines.append("The whole team played badly" + (f" (report's team line: {team_line})" if team_line else ""))
+        if recent:
+            lines.append("Openings used in recent games, do not repeat: " + " / ".join(recent))
+        lines.append("Write this game's post-game voice lines.")
+    return system, "\n".join(lines)
+
+
+TEST_PROMPT = {"zh": ("你是英雄联盟赛后语音解说。只输出一句不超过 30 个字的纯文本。", "用一句俏皮话告诉大家：AI 语音已经接通了。"),
+               "en": ("You are a League of Legends post-game voice caster. Output one plain sentence of at most 15 words.",
+                      "Tell everyone, playfully, that the AI voice is connected.")}
+
+
+# ---------------------------------------------------------------- 输出检查
+_MD_RE = re.compile(r"(\*\*|__|`|^#|\n#|^\s*[-*•]\s|\n\s*[-*•]\s|^\s*\d+[.)、]\s|\n\s*\d+[.)、]\s|\[[^\]]*\]\(|<[^>]+>|\|)")
+_CJK_RE = re.compile(r"[㐀-鿿豈-﫿]")
+_SENT_RE = {"zh": re.compile(r"[^。！？!?…]+[。！？!?…]+[”’]?"), "en": re.compile(r"[^.!?]+[.!?]+[\"']?")}
+
+
+def clean(text, lang: str, budget_s: float = VS.MAX_S) -> str:
+    """模型的输出 → 能念的台词；不合格抛 AIError("bad_output")：
+    纯文本（不许 markdown / 列表 / 标签）、去掉 emoji、语言对得上、不碰评分类的词、念得完（超了在句末截，截不出来就不要）。"""
+    from . import commentary as C
+    lg = "zh" if lang == "zh" else "en"
+    s = str(text or "").strip()
+    if _MD_RE.search(s):
+        raise AIError("bad_output", "text_markdown")
+    s = C.scrub(s)                                     # 换行 → 空格、去 emoji / 链接 / @
+    s = s.strip().strip("\"'“”‘’「」").strip()
+    if not s:
+        raise AIError("bad_output", "text_empty")
+    if VS.has_score_words(s):
+        raise AIError("bad_output", "text_score_words")
+    cjk = len(_CJK_RE.findall(s))
+    if lg == "en" and cjk:
+        raise AIError("bad_output", "text_lang")
+    if lg == "zh" and cjk < 4:
+        raise AIError("bad_output", "text_lang")
+    if VS.estimate(s, lg) <= budget_s:
+        return VS._ensure_end(s, lg)
+    sents = [m.group(0).strip() for m in _SENT_RE[lg].finditer(s)]
+    out = ""
+    for x in sents:
+        nxt = (out + ("" if lg == "zh" else " ") + x).strip() if out else x
+        if VS.estimate(nxt, lg) > budget_s:
+            break
+        out = nxt
+    if not out or VS.estimate(out, lg) < VS.MIN_S * 0.5:
+        raise AIError("bad_output", "text_too_long")
+    return out
+
+
+def opener(text: str) -> str:
+    """台词的开头（记进历史，下几局让模型别重复）。"""
+    m = re.match(r"[^。！？!?.,，]{2,24}", str(text or ""))
+    return m.group(0).strip() if m else str(text or "")[:16]
+
+
+# ---------------------------------------------------------------- 组装
+HIST_KEY = VS.HIST + "ai"
+
+
+def ai_script(rep, lang: str, s: dict, budget_s: float = VS.TARGET_S, deadline: float | None = None, on_tokens=None) -> dict:
+    """DeepSeek 写这一局的台词 → 和 `voice_script.build` 同形的 dict（多一个 "ai": True）。失败抛 AIError。
+    on_tokens(tok_in, tok_out)：拿到回复就调（计用量；之后的检查不合格也已经花了钱）。"""
+    from . import commentary as C
+    lg = "zh" if lang == "zh" else "en"
+    skip = VS.eligible(rep)
+    if skip:
+        return {"lang": lg, "text": "", "parts": [], "est": 0.0, "ids": {}, "skip": skip, "ai": True}
+    recent = [x for x in C.recent_ids(rep.game_id, HIST_KEY) if isinstance(x, str)][-5:]
+    system, user = prompt(rep, lg, budget_s, recent)
+    r = deepseek_chat(s, system, user, deadline)
+    if on_tokens is not None:
+        on_tokens(r["tok_in"], r["tok_out"])
+    text = clean(r["text"], lg, VS.MAX_S)
+    return {"lang": lg, "text": text, "parts": [("ai", text)], "est": round(VS.estimate(text, lg), 2),
+            "ids": {HIST_KEY: opener(text)}, "skip": "", "ai": True}
+
+
+def ai_test_text(lang: str, s: dict, deadline: float | None = None, on_tokens=None) -> str:
+    lg = "zh" if lang == "zh" else "en"
+    system, user = TEST_PROMPT[lg]
+    r = deepseek_chat(s, system, user, deadline)
+    if on_tokens is not None:
+        on_tokens(r["tok_in"], r["tok_out"])
+    return clean(r["text"], lg, VS.MAX_S)
+
+
+def ai_clip(text: str, lang: str, s: dict, volume: float = 1.0, deadline: float | None = None, on_chars=None):
+    """Azure 念 → tts.Clip（48 kHz 双声道）。念出来超过 MAX_S → 语速加快再合成一次；还超 → AIError。"""
+    vid = voice_for(s, lang)
+    voice = tts.Voice(vid, vid, "-".join(vid.split("-")[:2]), "azure")
+    wav = azure_tts(s, text, vid, deadline)
+    if on_chars is not None:
+        on_chars(len(text))
+    pcm = tts.to_pcm48(wav, volume)
+    clip = tts.Clip(pcm, max(0.0, tts.pcm_seconds(pcm) - tts.LEAD_S - tts.TAIL_S), voice, text)
+    if clip.seconds > VS.MAX_S:
+        rate = f"+{min(40, int((clip.seconds / VS.MAX_S - 1) * 100) + 8)}%"
+        wav = azure_tts(s, text, vid, deadline, rate=rate)
+        if on_chars is not None:
+            on_chars(len(text))
+        pcm = tts.to_pcm48(wav, volume)
+        clip = tts.Clip(pcm, max(0.0, tts.pcm_seconds(pcm) - tts.LEAD_S - tts.TAIL_S), voice, text)
+        if clip.seconds > VS.MAX_S + 1.0:
+            raise AIError("bad_output", "tts_too_long")
+    return clip
+
+
+def usage_path() -> str:
+    from . import config
+    return os.path.join(config.app_dir(), USAGE_FILE)
