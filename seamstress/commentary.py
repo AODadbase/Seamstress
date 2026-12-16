@@ -151,6 +151,15 @@ def usable(line: dict, profile: str, result: str) -> bool:
     return True
 
 
+LAST_RE = re.compile(r"垫底|最后一名|末位|倒数|\blast\b", re.I)
+
+
+def says_last(line: dict) -> bool:
+    """这句话说的是"最后一名"（只对后段的句子有意义；"经济垫底"这类说的是别的排名，不算）。"""
+    return line.get("band") == "bottom" and line.get("trigger") == "decent_but_last" and bool(
+        LAST_RE.search(line.get("zh", "")) or LAST_RE.search(line.get("en", "")))
+
+
 def reachable(profile: str) -> dict:
     """{触发词: (可能的胜负…)}：这种模式下 `triggers_for` 可能给出的全部触发词（覆盖率测试按它查池子）。"""
     out = {}
@@ -461,6 +470,8 @@ class TemplateProvider(Provider):
         hist = (g.get("history") or {}).get(c.get("key")) or set()
         rng = random.Random(f"{g.get('game_id')}|{c.get('key')}")
         pool = [ln for ln in load_pool() if ln["band"] == band and usable(ln, prof, result)]
+        if band == "bottom" and int(c.get("pos", 0)) < int(c.get("n", 1)) - 1:
+            pool = [ln for ln in pool if not says_last(ln)]      # 倒数第二不是垫底：写着"垫底 / 最后一名"的句子只给真的最后一名
         by_t: dict = {}
         for ln in pool:
             by_t.setdefault(ln["trigger"], []).append(ln)

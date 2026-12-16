@@ -294,3 +294,22 @@ def test_ai_stub_gets_band_trigger_and_facts():
     finally:
         C.PROVIDERS["ai"] = C.AIProvider
         C.set_provider("template")
+
+
+def test_lines_that_say_last_only_go_to_the_last_player():
+    """round 3 复看：倒数第二名拿到「垫底不丢人」是不准的——写着垫底 / 最后一名 / Last 的句子只给真的最后一名。"""
+    pool = C.load_pool()
+    last = [o for o in pool if C.says_last(o)]
+    assert len(last) >= 5 and all(o["trigger"] == "decent_but_last" for o in last)
+    assert not any(C.says_last(o) for o in pool if o["trigger"] == "no_farm")          # "经济垫底"说的不是名次
+    for prof in ("sr", "aram", "arena"):                                             # 倒数第二也还有 ≥ 2 句可用
+        for res in ("win", "loss"):
+            ok = [o for o in pool if o["trigger"] == "decent_but_last" and C.usable(o, prof, res) and not C.says_last(o)]
+            assert len(ok) >= 2, (prof, res)
+    base = {"profile": "sr", "band": "bottom", "win": True, "triggers": ["decent_but_last"], "n": 5}
+    for gid in range(40):
+        g = {"game_id": gid, "lang": "zh"}
+        fourth = C.TemplateProvider().pick(g, dict(base, key="a", pos=3))
+        assert not C.says_last(fourth), fourth
+    got = {C.TemplateProvider().pick({"game_id": gid, "lang": "zh"}, dict(base, key="b", pos=4))["id"] for gid in range(60)}
+    assert got & {o["id"] for o in last}                                              # 最后一名照样能拿到这些句子
