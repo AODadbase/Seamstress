@@ -162,6 +162,21 @@ class AudioEngine(threading.Thread):
         c = self.current
         return c.started_at if c and not c.stopping else 0.0
 
+    def progress(self) -> tuple[float, float]:
+        """当前这首的 (已放秒数, 总长秒数)，给配乐屏的缝线进度（2.2 UI 刷新）。不知道时长（外部播放器、歌单整张交给网易云）→ (0, 0)。"""
+        pb = self.current
+        if not pb or pb.stopping or self.pending or not pb.song or self.library is None or not pb.track_end:
+            return 0.0, 0.0
+        try:
+            d = float(self.library.dur(pb.song) or 0)
+        except Exception:
+            return 0.0, 0.0
+        if d <= 0:
+            return 0.0, 0.0
+        pad = NETEASE_LOAD_SECS if pb.external else 0.2
+        now = self.paused_at if self.paused_at is not None else time.monotonic()
+        return max(0.0, min(d, now - (pb.track_end - d - pad))), d
+
     @property
     def current_id(self) -> str | None:
         c = self.current

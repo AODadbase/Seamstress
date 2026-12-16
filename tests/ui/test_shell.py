@@ -21,7 +21,8 @@ DIFF9["data"]["count"] = 9
 SAME = {"ok": True, "data": {"changes": [], "count": 0}}
 # 顶栏压力：客户端 / 阶段 / 对局都亮、组队芯片、战报频道名、很长的歌名
 STRESS = """() => {
-  for (const id of ['#c-lcu', '#c-phase', '#c-game']) document.querySelector(id).classList.add('on');
+  // UI 刷新 2.2：客户端 / 阶段 / 对局 合成一个状态芯片（#c-phase：灯 = 客户端，字 = 阶段）；组排芯片搬到组排页标题行
+  document.querySelector('#c-phase').classList.add('on', 'game');
   document.querySelector('#phase').textContent = phaseName('ChampSelect');
   document.querySelector('#c-party').classList.add('show'); document.querySelector('#party-l').textContent = t('party_chip') + ' · Leader · 4';
   document.querySelector('#c-dc').classList.add('on'); document.querySelector('#dc-l').textContent = t('dc_chip_on', {x: 'Friday squad'});
@@ -341,8 +342,9 @@ def test_lights_only_chips_show_full_text_on_hover_and_focus(env, lang):
     P.js("() => { const i = document.createElement('i'); i.style.cssText = 'flex:none;width:140px'; document.querySelector('header .brand').after(i); }")
     P.p.wait_for_timeout(200)
     assert P.js("() => document.querySelector('header').dataset.chips") == "dot"      # WS2：芯片整组只留灯
-    want = {"zh": {"c-lcu": "客户端 · 开", "c-game": "对局 · 开", "c-party": "组排 · Leader · 4", "c-dc": "战报 · Friday squad"},
-            "en": {"c-lcu": "Client · On", "c-game": "Match · On", "c-party": "Party · Leader · 4", "c-dc": "Report · Friday squad"}}[lang]
+    want = {"zh": {"c-phase": "客户端 · " + P.js("() => phaseName('ChampSelect')"), "c-dc": "战报 · Friday squad"},
+            "en": {"c-phase": "Client · " + P.js("() => phaseName('ChampSelect')"), "c-dc": "Report · Friday squad"}}[lang]
+    assert P.js("() => !document.querySelector('header #c-lcu, header #c-game, header #c-party')")      # 合并 / 搬走了
     tip = P.js("() => t('dc_chip_tip')")
     info = P.js("""ids => Object.fromEntries(ids.map(id => { const c = document.getElementById(id), s = c.querySelector('span:not(.dot)');
         return [id, {aria: c.getAttribute('aria-label'), title: c.title, tip: c.dataset.tip, role: c.getAttribute('role') || c.tagName,
@@ -384,15 +386,15 @@ def test_fresh_install_960_idle_keeps_the_brand_wordmark(env, lang):
     P.p.wait_for_timeout(300)
     r = P.js("""() => { const hd = document.querySelector('header'), vis = s => { const e = document.querySelector(s); return !!e && e.getBoundingClientRect().width > 1; };
         return {fit: +hd.dataset.fit, brand: vis('.brand h1'), phase: vis('#c-phase'), over: hd.scrollWidth - hd.clientWidth,
-                dc: document.querySelector('#c-dc').getAttribute('aria-label'), off: t('dc_chip_off'), lcu: document.querySelector('#c-lcu').getAttribute('aria-label')}; }""")
+                dc: document.querySelector('#c-dc').getAttribute('aria-label'), off: t('dc_chip_off'), lcu: document.querySelector('#c-phase').getAttribute('aria-label'), nocl: t('chip_no_client')}; }""")
     assert r["fit"] <= 5 and r["brand"]                                    # R203：档位重排（品牌字收字距 3 档挪到芯片收起之前），5 = 整组只留灯 and not r["phase"] and r["over"] <= 0, r
-    assert r["dc"] == r["off"] and r["lcu"].endswith(P.js("() => t('val_off')")), r
+    assert r["dc"] == r["off"] and r["lcu"] == r["nocl"], r          # 合并后的状态芯片：没连客户端 = "未连接客户端"
     P.close()
 
 
 def test_wide_header_status_chips_are_not_tab_stops(env):
     P = page(env, w=1440, lang="zh")
-    assert P.js("() => ['c-lcu', 'c-game'].map(id => document.getElementById(id).hasAttribute('tabindex'))") == [False, False]
+    assert P.js("() => ['c-phase'].map(id => document.getElementById(id).hasAttribute('tabindex'))") == [False]
     P.close()
 
 
@@ -444,4 +446,23 @@ def test_discord_bot_settings(env, lang):
     assert sent["discord_mode"] == "bot" and sent["discord_bot_token"] == "M" * 72 and sent["relay"] == "https://r.example.workers.dev"
     assert sent["discord_channel_id"] == "234567890123456789"
     assert not P.dialogs
+    P.close()
+
+
+def test_coin_cap_swallowtail_is_derived_from_notch_and_height(env):
+    """review r1 #5/6：币胶囊燕尾的 ::after 内缩顶点不写魔数（原 .72px / 8.15px），由 --cap-notch / --cap-half / --cap-k 推出；
+    --cap-k 必须等于斜边法线内缩 1px 的水平位移 √(notch² + half²) / half；高度 = 2 × --cap-half；两层 clip-path 都有效（不是 none）。"""
+    import math
+    P = page(env, w=1440, h=900, coins=T.fx("coins.normal"))
+    P.p.wait_for_function("() => document.querySelector('#pt-cap .coin-cap')")
+    r = P.js("""() => { const c = document.querySelector('#pt-cap .coin-cap'), cs = getComputedStyle(c), v = k => +cs.getPropertyValue(k);
+        const probe = w => { const e = document.createElement('i'); e.style.cssText = `position:absolute;visibility:hidden;width:calc(${w} * 100px)`; c.append(e);
+          const x = e.getBoundingClientRect().width / 100; e.remove(); return x; };
+        return {n: v('--cap-notch'), h: v('--cap-half'), k: v('--cap-k'), height: c.getBoundingClientRect().height,
+                top: probe('(var(--cap-k) + var(--cap-notch) / var(--cap-half) - 1)'), tip: probe('(var(--cap-notch) + var(--cap-k) - 1)'),
+                before: getComputedStyle(c, '::before').clipPath, after: getComputedStyle(c, '::after').clipPath}; }""")
+    assert abs(r["k"] - math.hypot(r["n"], r["h"]) / r["h"]) < 1e-3, r
+    assert r["height"] == 2 * r["h"] == 28, r
+    assert abs(r["top"] - .723) < .01 and abs(r["tip"] - 8.152) < .01, r      # 与 400b4f5 的实测几何一致
+    assert r["before"].startswith("polygon(") and r["after"].startswith("polygon("), r
     P.close()

@@ -15,33 +15,41 @@ const q = s => document.querySelector(s);
 // ---------- 共用时钟 ----------
 // Tester 一般 14（gate U2 → U3 第 1 条）：任务表为空或窗口不可见（document.hidden）时不排 rAF，空闲 CPU 为 0。
 // 停着的时候 vt 仍按真实时间走（MO.now() 补上停顿的时长），合并窗口之类的计时不受影响；__moManual 时只由 __moAdv 推进。
-let vt = 0, lastT = performance.now(), rafId = 0, idleAt = performance.now();
+// 2026-12-16（George Mac 录屏：剪开后不停、不揭示，一帧跳到新屏）：rAF 回调里 rafId 已清 0，tick 里的任务再 run()（如末剪雾环的 MO.wait）
+// 会进 wake()——原来按 !rafId 判断"停着"，把上次真正空闲以来的全部真实时间（整个手势 + 剪，常 > 1s）又加进 vt 一次，转场直接越过终点。
+// 现在用 idle 标记：只有真正停过（schedule 判定空闲 / 窗口隐藏）才补停顿时长；tick 中途 run() 不碰 vt / lastT。
+// 帧间隔夹在 [0, 50]：WebKit / Chromium 的 rAF 时间戳是"这一帧开始"，可能早于 wake() 里取的 performance.now()，不能让时钟倒退。
+let vt = 0, lastT = performance.now(), rafId = 0, idleAt = performance.now(), idle = true;
 const tasks = new Set();
 const tick = (dt) => { for (const f of [...tasks]) { try { if (f(vt, dt) === false) tasks.delete(f); } catch (e) { tasks.delete(f); console.error(e); } } };
 function loop(t) {
   rafId = 0;
-  const dt = Math.min(50, t - lastT); lastT = t;
+  const dt = Math.max(0, Math.min(50, t - lastT)); lastT = Math.max(lastT, t);
   if (!window.__moManual) { vt += dt; tick(dt); }
   schedule();
 }
 function schedule() {
   if (rafId) return;
-  if (!tasks.size || document.hidden) { idleAt = performance.now(); return; }
+  if (!tasks.size || document.hidden) { if (!idle) { idle = true; idleAt = performance.now(); } return; }
   rafId = requestAnimationFrame(loop);
 }
 function wake() {
   if (rafId || !tasks.size || document.hidden) return;
-  const n = performance.now();
-  if (!window.__moManual) vt += n - idleAt;     // 停着的这段真实时间
-  lastT = n; schedule();
+  if (idle) {                                   // 真的停过：补上停着的这段真实时间，从现在起计帧
+    const n = performance.now();
+    if (!window.__moManual) vt += n - idleAt;
+    idle = false; lastT = n;
+  }
+  schedule();
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden && rafId) { cancelAnimationFrame(rafId); rafId = 0; idleAt = performance.now(); } else wake(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (rafId) cancelAnimationFrame(rafId); rafId = 0; if (!idle) { idle = true; idleAt = performance.now(); } } else wake(); });
 // 测试用：手动推进时钟
 window.__moAdv = async (ms, step = 16) => { for (let i = 0; i < ms; i += step) { vt += step; for (const an of document.getAnimations()) { an.pause(); an.currentTime = (an.currentTime || 0) + step; } tick(step); for (const an of document.getAnimations()) an.pause(); await new Promise(r => setTimeout(r, 0)); } };
 const run = f => (tasks.add(f), wake(), f);
-MO.now = () => vt + (!rafId && !window.__moManual ? performance.now() - idleAt : 0);   // 共享时钟的虚拟时间（__moAdv 推进）
+MO.now = () => vt + (idle && !window.__moManual ? performance.now() - idleAt : 0);   // 共享时钟的虚拟时间（__moAdv 推进）
 MO.activeCount = () => tasks.size;          // F.3：空闲时应为 0（gate U0 / 分镜 0.2）
 MO.rafLive = () => !!rafId;                 // Tester 一般 14：空闲时为 false
+MO.clockIdle = () => idle;                  // 2026-12-16：共享时钟是否真的停着（只有停着时 MO.now() 才补真实时间）
 // cubic-bezier(x1,y1,x2,y2) → k ↦ 进度（与 CSS 同一条曲线；二分求 t）
 const bez = (x1, y1, x2, y2) => k => {
   if (k <= 0) return 0; if (k >= 1) return 1;
@@ -59,7 +67,8 @@ E.spring = E.pop;
 // 时长：读 :root 的 --d-* token（分镜 0.3），JS 里不写字面毫秒。MO.D.fast === 140 等。
 const D_NAMES = ['anticip', 'snip', 'instant', 'fold', 'fast', 'lite', 'base', 'shake', 'cut', 'pop', 'slow', 'roll', 'ring-sm', 'mist',
   'track', 'cloth', 'enter', 'flight', 'ring', 'seam', 'edge', 'hero', 'tfx-prism', 'tfx-stagger', 'hold', 'toast', 'toast-act',
-  'coin-merge', 'splash', 'wizard-at', 'wheel-gap', 'wheel-cool', 'flick', 'nav-burst', 'hint'];
+  'coin-merge', 'splash', 'wizard-at', 'wheel-gap', 'wheel-cool', 'flick', 'nav-burst', 'hint', 'reveal-hold', 'reveal', 'seen'];
+D_NAMES.push('cutout', 'mode-in', 'mode-out', 'handoff', 'circle-max', 'doherty', 'dblclick');   // 2.2 UI 刷新 A：配乐屏换场景飞线、场景管理模式（剪圈 / 扩开 / 收回）、画圈时间窗
 const D = {};
 const readD = () => {
   const cs = getComputedStyle(document.documentElement);
@@ -72,6 +81,7 @@ const readD = () => {
     EC[n.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = (cs.getPropertyValue('--ease-' + n) || '').trim() || 'linear';
 };
 const EC = {};
+D_NAMES.push('fan', 'fan-out');          // UI 刷新 2.2 §2（塔罗花色展开 / 收起）：MO.D.fan / MO.D.fanOut
 readD();
 Object.assign(MO, {E, D, EC, readD, bez});
 const tween = (dur, fn, ease = E.inOut) => new Promise(res => { const t0 = MO.now(); run(t => { const k = Math.min(1, (t - t0) / dur); fn(ease(k), k); if (k >= 1) { res(); return false; } }); });

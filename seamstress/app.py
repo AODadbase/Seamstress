@@ -893,7 +893,10 @@ class App:
             info = self.engine.tracker._cache or {}
             w = self.engine.waiting
             upd = self.update_info
+            prog = getattr(self.engine, "progress", None)
+            pos, dur = prog() if cur and prog else (0.0, 0.0)
             return {**self.status, "playing": cur, "paused": self.engine.paused,
+                    "pos": round(pos, 2), "dur": round(dur, 2),            # 2.2 配乐屏缝线进度（秒；dur = 0 → 不知道时长）
                     "track": (cur_pb.label if cur_pb and not cur_pb.stopping else "") if cur else "",
                     "level": round(self.engine.level, 3) if cur else 0,
                     "bpm": round(60 / info["period"]) if info.get("period") and info.get("confidence", 0) >= 1.6 else 0,
@@ -987,8 +990,15 @@ class App:
             return True
         if name == "moments":
             gen = self.cfg.general
+            if a.get("all"):              # 2.2 场景管理模式：连隐藏的场景一起给，每项带 shown / game_volume / team（不必再等 settings_get）
+                return [{"group": g, "items": [{**self._moment_json(mom[i]), "shown": config_mod.moment_shown(gen, i),
+                                                "game_volume": mom[i].game_volume, "team": mom[i].team} for i in ids]}
+                        for g, ids in GROUPS]
             return [{"group": g, "items": [self._moment_json(mom[i]) for i in ids if config_mod.moment_shown(gen, i)]}
                     for g, ids in GROUPS]
+        if name == "preview":             # 2.2 选歌面板：单击一行 = 试听这首（作为该场景放；只在网易云播放器下有效，见 AudioEngine.play_remote）
+            self.director.preview(str(a.get("scene") or ""), str(a.get("ref") or ""), str(a.get("label") or ""))
+            return True
         if name == "test":
             self.director.test(a["id"])
             return True

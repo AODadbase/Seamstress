@@ -72,6 +72,9 @@ DYNAMIC = {
     "pt_mkt_": lambda: {"dmg_d", "tank_d", "both_d"},
     "board_relay_": lambda: {"ok", "old", "offline", "none"},
     "rc_pos_": lambda: {"top", "jg", "mid", "bot", "sup"},
+    # UI 刷新 2.2（开发 B）：组排页阶段线四站；塔罗四个花色的关键词
+    "pb_ph_": lambda: {"lobby", "champ", "game", "post"},
+    "tarot_kw_": lambda: {"0", "1", "2", "3"},
     # U7 组队战报（debrief.js）：队友状态（A.4 #25 mates[].state）、thread 的 by / 多杀数 / 资源种类（D.3）、名人堂称号状态（E.10）
     "debrief_state_": lambda: {"ok", "waiting", "missing", "no_app", "old", "offline"},
     "db_by_": lambda: {"turret", "minion", "monster", "other"},

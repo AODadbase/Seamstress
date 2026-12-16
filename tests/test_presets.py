@@ -33,6 +33,7 @@ H1_EXCLUDE = ("language player player_confirmed league_path discord_hooks discor
               "report_trends_visible "
               "opgg_ref score_learn "
               "voice_enabled voice_user_id voice_name voice_lang voice_volume voice_when "
+              "title_frame manage_hint_v "
               "voice_engine_mode ai_deepseek_key ai_azure_key ai_azure_region ai_azure_voice ai_daily_cap "
               "relay_mode discord_link_key discord_guild_name discord_channel_name "
               "discord_official_channel_id discord_official_channel_name discord_official_guild_name discord_split_v").split()  # 2.2 flow：中转模式（本机）/ Link key（机密）  # R212：语音播报（本机选择）；round 4：面板走势开关（界面状态）；R211：联网查询 / 本机数据开关；R210 round 2：跟频道走；WS3：机器人（机密）
@@ -432,7 +433,7 @@ def test_diff_fixture_rows_match_real_shape(env):
 # ---------------------------------------------------------------- 版本号（gate P8 条件 7）
 def test_version_is_2_1_2_everywhere(env):
     v = app_mod.APP_VERSION
-    assert v == version_mod.APP_VERSION == "2.1.4"
+    assert v == version_mod.APP_VERSION == "2.1.5"
     spec = open(os.path.join(ROOT, "packaging", "Seamstress_mac.spec"), encoding="utf-8").read()
     assert re.search(r'"CFBundleShortVersionString":\s*"([^"]+)"', spec).group(1) == v
     iss = open(os.path.join(ROOT, "packaging", "seamstress.iss"), encoding="utf-8-sig").read()

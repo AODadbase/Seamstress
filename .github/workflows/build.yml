@@ -102,7 +102,8 @@ jobs:
           tag_name: v${{ steps.ver.outputs.v }}
           name: Seamstress ${{ steps.ver.outputs.v }}
           target_commitish: ${{ github.sha }}
-          make_latest: true
+          # legacy：由 GitHub 按创建时间和版本号挑 latest。旧提交的构建晚完成、更新旧版本的 release 时，不会把它重新标成 latest
+          make_latest: legacy
           body: |
             下载：Windows 用 Seamstress-Setup.exe，Mac 用 Seamstress.dmg。可选的 Pengu 自动启动插件：Seamstress-Pengu-Plugin.zip（使用前请看 README 里的风险提示）。
           files: |

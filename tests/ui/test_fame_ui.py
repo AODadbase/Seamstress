@@ -115,9 +115,10 @@ def test_ribbon_size_follows_window_immediately(env):
           {"id": "hf_sharpshooter", "state": "active"}, {"id": "hf_little_seamstress", "state": "active"}]
     P = open_page(env, stubs(party(mf)), lang="en", manual=False)
     P.p.wait_for_timeout(300)
-    sm = "() => [...document.querySelectorAll('#pt .pt-mem .fm-rb')].map(r => r.classList.contains('sm'))"
+    # UI 刷新 2.2：五人等宽竖列，卡宽在常见窗口都 < 300 → 小缎带；断言改成"缎带大小始终跟当前卡宽一致"，换窗口立即切换
+    sm = "() => [...document.querySelectorAll('#pt .pt-mem .fm-rb')].map(r => r.classList.contains('sm') === (r.closest('.pt-mem').clientWidth < 300))"
     cut = "() => [...document.querySelectorAll('#pt .pt-mem .rc-rib > .f')].filter(f => f.scrollWidth > f.clientWidth + 1).length"
-    assert not any(P.js(sm)) and P.js(cut) == 0
+    assert P.js(sm) and all(P.js(sm)) and P.js(cut) == 0
     n = len(P.calls)
     P.p.set_viewport_size({"width": 960, "height": 900})
     P.p.wait_for_timeout(300)
@@ -125,7 +126,7 @@ def test_ribbon_size_follows_window_immediately(env):
     assert not [c for c in P.calls[n:] if c[0] == "party_view"]                           # 不是等刷新换的
     P.p.set_viewport_size({"width": 1440, "height": 900})
     P.p.wait_for_timeout(300)
-    assert not any(P.js(sm)) and P.js(cut) == 0
+    assert all(P.js(sm)) and P.js(cut) == 0
     assert P.js("() => [...document.querySelectorAll('#pt .pt-mem.tfx')].every(r => Math.abs(r._tfx.G.W - r.clientWidth) < 1)")   # 横幅也按新尺寸
     assert not P.errs
     P.close()
@@ -560,4 +561,195 @@ def test_duel_settlement_cut_sew_coin_then_idle(env):
     assert P.js(PAID) == 1
     assert P.js("() => document.querySelectorAll('.fm-snip, .fm-thread, .fm-sew, .coin-fly, .mo-mist').length") == 0
     assert P.js("() => document.getAnimations().filter(a => a.effect && a.effect.target && a.effect.target.closest && a.effect.target.closest('#pt, .mo-layer')).length") == 0
+    P.close()
+
+
+# ---------------------------------------------------------------- UI 修 bug 轮次 2（BACKLOG-2.2 0-d / 0-e）
+NEW3 = """() => { const F = FAME._F, v = F.view; const b = v.catalog.filter(c => c.unlocked && !c.owned).slice(-2).map(c => c.id);
+  const o = v.catalog.find(c => c.owned && c.id !== v.equipped).id; b.forEach(id => F.seen.b.delete(id)); F.seen.o.delete(o);
+  localStorage.setItem('fm_seen', JSON.stringify({o: [...F.seen.o], b: [...F.seen.b], a: []})); F.seen.a.clear(); return FAME.load().then(() => [b, o]); }"""
+KNOTS = "() => [...document.querySelectorAll('.fm-dw [data-new]')].map(e => e.dataset.new)"
+
+
+def test_new_markers_survive_opening_and_clear_only_after_seen(env):
+    """0-e：openDrawer() 不再清空 NEW；入口线结数字 = 新称号数，进门即消；卡片线结在视口里 ≥ --d-seen 才算已读，关抽屉后才拿掉；
+    "我的称号"和"可购买"两段都有线结，新的排在本段最前；已读记在 localStorage。"""
+    P = open_page(env)
+    settle(P)
+    assert P.js("() => document.querySelector('#pt .fm-entry .fm-knot').hidden")          # 第一次加载 = 基线，没有满屏 NEW
+    b, o = P.js(NEW3)
+    assert P.js("() => document.querySelector('#pt .fm-entry .fm-knot b').textContent") == "3"
+    P.js("() => FAME.openDrawer('buy')")
+    P.adv(300)
+    assert P.js("() => document.querySelector('#pt .fm-entry .fm-knot').hidden")          # 进门即消
+    got = P.js(KNOTS)
+    assert set(got) == {"b:" + x for x in b} | {"o:" + o}, got
+    assert P.js("() => document.querySelector('.fm-dw .fm-mli').dataset.new") == "o:" + o          # 我的称号：新的排第一
+    assert P.js("() => [...document.querySelectorAll('.fm-dw .fm-grid .fm-card')].slice(0, 2).map(c => c.dataset.new).sort()") == sorted("b:" + x for x in b)
+    assert P.js("() => document.querySelector('.fm-dw [data-seg=buy] .fm-segk b').textContent") == "2"
+    txt = P.js("() => document.querySelector('.fm-dw').innerText")
+    assert not RAW.search(txt), RAW.search(txt).group(0)
+    # 停留不够 1s 就关：仍是未读
+    P.adv(400)
+    P.js("() => FAME.closeDrawer()")
+    P.adv(400)
+    P.js("() => FAME.openDrawer('buy')")
+    P.adv(300)
+    assert set(P.js(KNOTS)) == set(got)
+    # 停够 1s：已读写进本机，但线结留在眼前直到关抽屉
+    P.adv(1300, 50)
+    seen = P.js("() => JSON.parse(localStorage.getItem('fm_seen'))")
+    assert set(b) <= set(seen["b"]) and o in seen["o"]
+    assert set(P.js(KNOTS)) == set(got)
+    P.js("() => FAME.closeDrawer()")
+    P.adv(400)
+    P.js("() => FAME.openDrawer('buy')")
+    P.adv(300)
+    assert P.js(KNOTS) == [] and P.js("() => document.querySelectorAll('.fm-dw .fm-new').length") == 0
+    P.close()
+
+
+@pytest.mark.parametrize("lang", ["zh", "en", "ja"])
+def test_source_line_on_every_mine_and_buyable_title(env, lang):
+    """0-e：我的称号 / 可购买 / 已拥有的每张卡都有一行来源（由 req 推出，起步称号单独一句），单行不溢出；能对应成就的是跳转按钮。"""
+    P = open_page(env, lang=lang)
+    P.js("() => FAME.openDrawer('buy')")
+    P.adv(800)
+    for seg in ("buy", "owned"):
+        P.js("(s) => document.querySelector('.fm-dw [data-seg=' + s + ']').click()", seg)
+        P.adv(400)
+        rows = P.js("""() => [...document.querySelectorAll('.fm-dw .fm-card, .fm-dw .fm-mli')].map(c => { const s = c.querySelector('.fm-src .tx');
+            return s ? [s.textContent, s.getBoundingClientRect().height, s.closest('.fm-src').scrollWidth <= s.closest('.fm-src').clientWidth + 1] : null; })""")
+        assert rows and all(r and r[0].strip() and r[1] < 24 and r[2] for r in rows), (seg, [r for r in rows if not (r and r[0].strip() and r[1] < 24 and r[2])][:3])
+        txt = " ".join(r[0] for r in rows)
+        assert not RAW.search(txt), RAW.search(txt).group(0)
+    assert P.js("() => document.querySelectorAll('.fm-dw button.fm-srcb').length") > 0
+    P.close()
+
+
+FRAME_RUNNING = "() => document.querySelector('#tframe').getAnimations({subtree: true}).filter(a => a.playState === 'running' || a.playState === 'paused').length"
+
+
+@pytest.mark.parametrize("w,h", [(960, 680), (1280, 800), (2560, 1440)])
+def test_title_frame_plays_once_then_settles_to_static_trim(env, w, h):
+    """0-d：预览 / 装备 → body 下的一层画框演一次（≤ --d-hero），然后只剩 2px 滚边 + ≤ 24px 角饰（≤ .5），零动画；不进 #screens。"""
+    b, port = env
+    P = E.Page(b, port, None, w=w, h=h, lang="zh", stub=stubs(), page="party", motion="full", manual=True)
+    P.p.wait_for_function("() => window.FAME && FAME._F.view && document.querySelector('#tframe')")
+    assert P.js("() => document.querySelector('#tframe').parentElement === document.body && document.querySelector('#tframe').classList.contains('rest')")
+    P.js("() => { FAME.preview('hf_couture'); document.getAnimations().forEach(a => a.pause()); }")
+    assert P.js("() => document.querySelector('#tframe').classList.contains('show')")
+    P.adv(480, 16)
+    band = P.js("() => { const r = document.querySelector('#tframe .tf-band.t').getBoundingClientRect(); return [r.top, r.height]; }")
+    assert abs(band[0]) < 1 and band[1] <= min(w, h) * .08 + .5                      # 窄带 ≤ 视口短边 8%
+    assert P.js("() => getComputedStyle(document.querySelector('#tframe .tf-plate')).opacity") == "1"
+    pl = P.js("() => document.querySelector('#tframe .tf-name').getBoundingClientRect().height")
+    assert pl <= h * .08 + 1
+    P.adv(450, 16)                                                                     # 480 + 450 > --d-hero
+    assert P.js("() => document.querySelector('#tframe').className") == "tf rest"
+    assert P.js(FRAME_RUNNING) == 0
+    # 常驻：滚边 / 角饰 ≤ .5，角饰 ≤ 24px，面积 ≤ 3%（四条滚边 + 四个角饰外框之和，上界）
+    st = P.js("""() => { const q = s => [...document.querySelectorAll('#tframe ' + s)];
+        const tr = q('.tf-trim').map(e => { const r = e.getBoundingClientRect(); return [r.width * r.height, +getComputedStyle(e).opacity]; });
+        const co = q('.tf-corner').map(e => { const r = e.getBoundingClientRect(); return [r.width, r.height, +getComputedStyle(e).opacity]; });
+        return [tr, co, document.querySelector('#tframe').dataset.id]; }""")
+    assert st[2] == "hf_shears"                                                       # 预览完回到当前装备的称号
+    assert all(o <= .5 for _, o in st[0]) and all(o <= .5 and cw <= 24 and ch <= 24 for cw, ch, o in st[1])
+    assert (sum(a for a, _ in st[0]) + sum(cw * ch for cw, ch, _ in st[1])) / (w * h) <= .03
+    # 角饰不压顶栏按钮（含 Windows 窗口按钮）
+    P.js("() => { document.body.classList.add('native'); document.querySelectorAll('.wc').forEach(e => e.classList.add('on')); }")
+    hit = P.js("""() => { const cs = [...document.querySelectorAll('#tframe .tf-corner')].map(e => e.getBoundingClientRect()).filter(r => r.width);
+        return [...document.querySelectorAll('header button, header a, header [role=button]')].filter(b => { const r = b.getBoundingClientRect(); return r.width && cs.some(c => c.left < r.right && c.right > r.left && c.top < r.bottom && c.bottom > r.top); }).map(b => b.className || b.textContent); }""")
+    assert not hit, hit
+    P.adv(3000, 100)
+    assert P.js("() => document.getAnimations().filter(a => a.playState === 'running').length") == 0
+    P.close()
+
+
+def test_title_frame_skip_lite_off_and_setting(env):
+    b, port = env
+    # 跳过：任意按键 → --d-base 内收尾
+    P = open_page(env)
+    settle(P)
+    P.js("() => { FAME.preview('hf_buttonhole'); document.getAnimations().forEach(a => a.pause()); }")
+    assert P.js("() => document.querySelector('#tframe').dataset.style") == "draft"             # 限定借用只在登记的称号上
+    P.adv(200)
+    P.p.keyboard.press("Shift")                                                     # 修饰键不算
+    assert P.js("() => document.querySelector('#tframe').classList.contains('show')")
+    P.js("() => document.querySelector('#pt').dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}))")
+    P.adv(260, 20)
+    assert P.js("() => document.querySelector('#tframe').className") == "tf rest" and P.js(FRAME_RUNNING) == 0
+    P.js("() => { FAME.preview('hf_thimble'); }")
+    assert P.js("() => document.querySelector('#tframe').dataset.style") == "base"
+    P.adv(1000)
+    # 设置：只缎带 = 不挂画框；关 = 成员卡横幅也关
+    P.js("() => { SET.general.title_frame = 'ribbon'; TFRAME.sync(); }")
+    assert P.js("() => document.querySelector('#tframe').hidden")
+    P.js("() => FAME.preview('hf_couture')")
+    assert P.js("() => document.querySelector('#tframe').hidden")
+    P.js("() => { SET.general.title_frame = 'off'; TFRAME.sync(); }")
+    assert P.js("() => [...document.querySelectorAll('#pt .pt-mem > .tfx-l')].every(e => getComputedStyle(e).display === 'none')")
+    P.js("() => { SET.general.title_frame = 'on'; TFRAME.sync(); }")
+    assert not P.js("() => document.querySelector('#tframe').hidden")
+    P.close()
+    # lite：没有布带位移，只有透明度；off：直接常驻 + aria-live
+    P = open_page(env, motion="lite")
+    settle(P)
+    P.js("() => { FAME.preview('hf_couture'); document.getAnimations().forEach(a => a.pause()); }")
+    P.adv(400)
+    assert P.js("() => document.querySelector('#tframe .tf-band.t').getAnimations().length") == 0
+    assert P.js("() => document.querySelector('#tframe .tf-band.t').getBoundingClientRect().bottom") <= 0
+    assert all(set(k) <= {"opacity", "offset", "easing", "composite", "computedOffset"} for k in
+               P.js("() => document.querySelector('#tframe').getAnimations({subtree: true}).flatMap(a => a.effect.getKeyframes().map(f => Object.keys(f)))"))
+    P.adv(800)
+    assert P.js("() => document.querySelector('#tframe').className") == "tf rest"
+    P.close()
+    P = open_page(env, motion="off")
+    settle(P)
+    P.js("() => FAME.preview('hf_couture')")
+    assert P.js("() => document.querySelector('#tframe').className") == "tf rest"
+    assert "峡谷之星" in P.js("() => document.querySelector('.tf-live').textContent")
+    P.close()
+
+
+@pytest.mark.parametrize("dpr", [1, 1.25, 2])
+def test_title_frame_trim_is_whole_device_pixels(env, dpr):
+    b, port = env
+    P = E.Page(b, port, None, w=1280, h=800, lang="zh", stub=stubs(), page="party", motion="full", manual=True, dpr=dpr)
+    P.p.wait_for_function("() => window.FAME && FAME._F.view && document.querySelector('#tframe.rest')")
+    hs = P.js("() => [...document.querySelectorAll('#tframe .tf-trim')].map(e => { const r = e.getBoundingClientRect(); return Math.min(r.width, r.height); })")
+    assert all(abs(x * dpr - round(x * dpr)) < .05 and round(x * dpr) >= 2 for x in hs), hs
+    P.close()
+
+
+def test_equip_plays_title_frame(env):
+    box = {}
+
+    def equip(a):
+        box["P"].stub["party_view"] = party([{"id": a["id"], "state": "active"}] + MF[1:])
+        return {"ok": True, "data": {"view": fame_view(equipped=a["id"])["data"]}}
+    P = box["P"] = open_page(env, stubs(fame_equip=equip))
+    settle(P)
+    P.js("() => FAME.openDrawer('owned')")
+    P.adv(800)
+    P.js("() => document.querySelector('.fm-dw .fm-card[data-id=hf_couture] .fm-buy .btn').click()")
+    P.p.wait_for_function("() => document.querySelector('#tframe').classList.contains('show')")
+    assert P.js("() => document.querySelector('#tframe .tf-name').textContent") == "峡谷之星"
+    settle(P)
+    assert P.js("() => document.querySelector('#tframe').dataset.id") == "hf_couture" and P.js(FRAME_RUNNING) == 0
+    P.close()
+
+
+def test_clip_path_outlines_drawn_inside_the_shape(env):
+    """400b4f5 列出的三处 clip-path + 描边 / 阴影冲突：描边 / 投影不再挂在被裁切的元素自己身上。"""
+    P = open_page(env)
+    got = P.js("""() => { const mk = (html) => { const d = document.createElement('div'); d.innerHTML = html; document.body.append(d); return d; };
+        const g = mk('<div class="group"><h2><span class="rb">峡谷</span></h2></div><div class="tcard"><div class="on">x</div></div><i class="tsp"></i>');
+        const cs = (s, p) => getComputedStyle(g.querySelector(s), p || null);
+        return {rb: [cs('.rb').clipPath !== 'none', cs('.rb').boxShadow, cs('.rb', '::after').clipPath !== 'none'],
+                on: [cs('.tcard .on').clipPath, cs('.tcard .on').boxShadow, cs('.tcard .on').filter !== 'none', cs('.tcard .on', '::before').clipPath !== 'none'],
+                tsp: [cs('.tsp').clipPath, cs('.tsp').filter !== 'none', cs('.tsp', '::before').clipPath !== 'none']}; }""")
+    assert got["rb"] == [True, "none", True]
+    assert got["on"] == ["none", "none", True, True]
+    assert got["tsp"] == ["none", True, True]
     P.close()

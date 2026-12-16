@@ -228,8 +228,8 @@ def bets(state, reason="", markets=(), timer=None, rnd=ROUND, loan_room=420):
             "max_stake": 300, "min_stake": 10, "loan_room": loan_room, "markets": list(markets)}
 
 
-def party_view(phase="ChampSelect", rel=None, mem=None, bt=None, last=None, duels=(), balance=1240, board_rev=5):
-    return {"relay": rel or relay(), "phase": phase, "me_pid": P_ME, "board_rev": board_rev,
+def party_view(phase="ChampSelect", rel=None, mem=None, bt=None, last=None, duels=(), balance=1240, board_rev=5, in_lobby=True):
+    return {"relay": rel or relay(), "phase": phase, "me_pid": P_ME, "board_rev": board_rev, "in_lobby": in_lobby,
             "members": mem if mem is not None else members_full(),
             "bets": bt or bets("open", timer=72, markets=[market_view(m, s) for m, s in STAKES.items()]),
             "last": last, "balance": balance, "duels": list(duels), "fame_day": DAY}
@@ -260,6 +260,9 @@ def party_view_states():
     return {
         # E.9 组排页 11 个状态
         "no_relay": party_view("Lobby", relay(False, False, 0), no_relay_members, bets("closed", "no_relay"), board_rev=0),
+        # UI 刷新 2.2 §3.3：没连中转、也没进大厅（George 截图的状态）：只有自己，in_lobby = false
+        "no_relay_nolobby": party_view("None", relay(False, False, 0), [member(P_ME, me=True)], bets("closed", "no_relay"), board_rev=0,
+                                       in_lobby=False),
         "old_relay": party_view("ChampSelect", relay(proto=1), [member(P_ME, me=True), member(P_SONA, version="2.0.1", old=True)],
                                 bets("closed", "old_relay")),
         "solo": party_view("Lobby", mem=me_only, bt=bets("closed", "solo")),
@@ -312,9 +315,9 @@ UNLOCK_AMOUNTS = {"personal": {"silver": 2, "gold": 6, "prism": 30}, "team": {"s
                   "flagship": 100}
 
 
-def coins(balance=1240, earned=(10, 0, 6, 16, 12), ln=None, log=None):
+def coins(balance=1240, earned=(10, 0, 6, 16, 12), ln=None, log=None, bets_net=-50):
     e = list(earned)
-    return {"balance": balance, "day": DAY, "reset_hour": 7,
+    return {"balance": balance, "day": DAY, "reset_hour": 7, "today_net": sum(e) + bets_net,   # UI 刷新 2.2 §3.7：今日赚币 + 押注 / 单挑净额
             "rules": [{"id": "launch", "amount": 10, "cap": 10, "earned": e[0]},
                       {"id": "tarot", "amount": 5, "cap": 5, "earned": e[1]},
                       {"id": "music", "amount": 2, "per_min": 10, "cap": 10, "earned": e[2]},

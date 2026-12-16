@@ -20,8 +20,9 @@ const visible = () => !W.NAV || NAV.page === 'party';
 const TIERS = ['silver', 'gold', 'prism'];
 const ACTIVE = new Set(['active', 'none']);          // 'none' = 有称号但没进单挑判定（大厅）：照常生效
 
-const F = {view: null, by: {}, loading: null, err: '', seg: 'buy', dw: null, dlg: null, played: new Set(), prevUnlocked: null, fresh: new Set(),
-  pendingEquip: '', duelPrev: new Map(), timer: null, swIO: null, condOpen: new Set(), stayOwned: new Set(), under: false};
+const F = {view: null, by: {}, loading: null, err: '', seg: 'buy', dw: null, dlg: null, played: new Set(), prevUnlocked: null,
+  pendingEquip: '', duelPrev: new Map(), timer: null, swIO: null, condOpen: new Set(), stayOwned: new Set(), under: false,
+  seen: null, sess: new Set(), rdIO: null};
 const cat = id => F.by[id] || (typeof FAME_CAT !== 'undefined' && FAME_CAT && FAME_CAT[id]) || null;
 const nameOf = id => { const c = cat(id); return c ? (zh() ? c.zh : c.en) || c.en || c.zh : ''; };
 const memName = (v, pid) => { const m = ((v && v.members) || []).find(x => x.pid === pid); return m ? m.name : ''; };
@@ -42,14 +43,107 @@ function setView(v) {
   if (!v || !Array.isArray(v.catalog)) return;
   F.view = v; F.by = Object.fromEntries(v.catalog.map(c => [c.id, c]));
   if (W.setFameCat) setFameCat(v.catalog);
-  // "条件刚满足"（分镜 §6）：解锁集合比上一次多了 → 抽屉没开时发 toast、入口挂粉色线结（新 / 未读）；第一次加载只记基线
+  // "条件刚满足"（分镜 §6）：解锁集合比上一次多了 → 抽屉没开时发 toast（入口线结由下面的 NEW 记录给出）；第一次加载只记基线
   const un = new Set(v.catalog.filter(c => c.unlocked && !c.owned).map(c => c.id));
   if (F.prevUnlocked) {
     const add = [...un].filter(id => !F.prevUnlocked.has(id));
-    add.forEach(id => F.fresh.add(id));
     if (add.length && !(F.dw && !F.dw.hidden) && W.toast) toast(t('fm_unlocked_toast', {t: nameOf(add[0])}));
   }
   F.prevUnlocked = un;
+  // NEW（visual-language §4.3）：已读记录存在本机（localStorage），第一次加载只记基线（老用户不会满屏 NEW）
+  if (!F.seen) F.seen = seenLoad() || seenBase(v);
+  if (W.TFRAME) TFRAME.rest(v.equipped || '');     // 常驻滚边跟着当前装备走（没装备 = 不挂）
+}
+
+// ---------------------------------------------------------------- NEW / 未读（BACKLOG-2.2 0-e；visual-language §4.3）
+// 新 = 已拥有但没看过（o），或可购买但没看过（b）。已读 = 卡片在抽屉视口里连续 ≥ --d-seen、窗口可见、不在称号演出中；
+// 已读立刻记进本机，但粉色线结留到关抽屉才拿掉（F.sess：这次打开里显示过线结的），不在用户眼前消失。
+// 入口线结上的数字 = 还没"进过门"的新称号数（a）；打开抽屉即清零，下层的线结保留到各自已读。
+// 以前 openDrawer() 一打开就 F.fresh.clear()，卡片上的 NEW 还没画出来就被清掉了，而且只有"可购买"段挂 .fm-new。
+const SEEN_KEY = 'fm_seen';
+function seenLoad() {
+  try { const o = JSON.parse(localStorage.getItem(SEEN_KEY) || 'null'); if (o && Array.isArray(o.o) && Array.isArray(o.b)) return {o: new Set(o.o), b: new Set(o.b), a: new Set(o.a || [])}; }
+  catch (e) { /* 隐私模式 / 手改坏了：当作第一次 */ }
+  return null;
+}
+function seenSave() { try { localStorage.setItem(SEEN_KEY, JSON.stringify({o: [...F.seen.o], b: [...F.seen.b], a: [...F.seen.a]})); } catch (e) { /* 隐私模式 */ } }
+function seenBase(v) {
+  const s = {o: new Set(v.catalog.filter(c => c.owned).map(c => c.id)), b: new Set(v.catalog.filter(c => c.unlocked && !c.owned).map(c => c.id)), a: new Set()};
+  F.seen = s; seenSave(); return s;
+}
+const newKey = c => (c.owned ? 'o:' : 'b:') + c.id;
+function isNew(c) { const s = F.seen; if (!s || !c) return false; return c.owned ? !s.o.has(c.id) : c.unlocked ? !s.b.has(c.id) : false; }
+const showsNew = c => isNew(c) || F.sess.has(newKey(c));
+function unread() { return F.view ? F.view.catalog.filter(isNew) : []; }
+function markSeen(key) {
+  const [k, id] = [key.slice(0, 1), key.slice(2)]; if (!F.seen) return;
+  const set = k === 'o' ? F.seen.o : F.seen.b; if (set.has(id)) return;
+  set.add(id); seenSave(); renderEntry();
+  const tab = F.dw && F.dw.querySelector('.fm-seg'); if (tab) segKnots(tab);
+}
+// 粉色线结（只表示"新 / 未读"；白名单 --stitch-pink）+ i18n 的"新"字：两者一起出现，不只有文字
+function knot(n) {
+  const i = h('i', 'fm-new'); i.setAttribute('aria-hidden', 'true');
+  i.innerHTML = '<svg viewBox="0 0 12 12"><path class="tl" d="M6 7.2l2 3.8M6 7.2l-.8 4"/><circle class="kn" cx="6" cy="5" r="3.2"/></svg>';
+  i.append(h('b', null, n != null ? fmt(n) : t('fm_new')));
+  return i;
+}
+// 视口内 ≥ --d-seen 才算看过：IntersectionObserver 记进出，共享时钟上等（__moAdv 可推进）；条件不满足就再等一轮
+function watchNew(root) {
+  if (F.rdIO) F.rdIO.disconnect();
+  const els = root.querySelectorAll('[data-new]'); if (!els.length) return;
+  const ok = el => el._fmIn && el.isConnected && !document.hidden && F.dw && F.dw.classList.contains('on') && !F.under && !F.dlg && !(W.TFRAME && TFRAME._S.job);
+  const arm = el => { const tk = el._fmTk = {}; MO.wait(D().seen).then(() => { if (el._fmTk !== tk || !el._fmIn || !el.isConnected) return; if (ok(el)) markSeen(el.dataset.new); else arm(el); }); };
+  const io = W.IntersectionObserver ? new IntersectionObserver(es => es.forEach(e => { const el = e.target; el._fmIn = e.isIntersecting && e.intersectionRatio >= .6; if (el._fmIn) arm(el); else el._fmTk = null; }), {root, threshold: [0, .6, 1]}) : null;
+  if (io) { F.rdIO = io; els.forEach(el => io.observe(el)); }
+}
+function segKnots(sg) {
+  if (!F.view) return;
+  const n = {buy: 0, locked: 0, owned: 0}; unread().forEach(c => { n[segOf(c)]++; });
+  sg.querySelectorAll('[data-seg]').forEach(b => { let k = b.querySelector('.fm-segk'); const c = n[b.dataset.seg];
+    if (!c) { if (k) k.remove(); return; } if (!k) { k = knot(c); k.className = 'fm-new fm-segk'; b.append(k); } else k.querySelector('b').textContent = fmt(c); });
+}
+// 段内排序（visual-language §4.3）：新 → 已装备 → 已拥有 → 可购买（买得起在前）→ 进行中（进度倒序）→ 未解锁；同档保持目录顺序
+function prog(c) { const r = c.req || []; return r.length ? r.reduce((a, x) => a + Math.min(1, (num(x.have) || 0) / (num(x.need) || 1)), 0) / r.length : 0; }
+function rank(c, v) {
+  if (showsNew(c)) return 0;
+  if (c.id === v.equipped) return 1;
+  if (c.owned) return 2;
+  if (c.unlocked) return c.price <= (v.balance || 0) ? 3 : 4;
+  return 6 - prog(c);
+}
+const sortCards = (xs, v) => xs.map((c, i) => [rank(c, v), i, c]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
+
+// ---------------------------------------------------------------- 来源行（visual-language §4.4）：每张称号卡底部固定一行，从 fame_view 的 req 推出
+// 已拥有："由「…」解锁"；可购买："已达成「…」，可以购买"；起步称号（无条件）单独一句。能对应到成就的点一下跳针织成就。
+// 解锁日期 / 第几个称号 fame_view 里没有，不编（§2.3 编号必须是真信息）。
+const reqName = r => r.kind === 'hidden' ? t('fm_req_hidden') : (zh() ? r.zh : r.en) || r.en || r.zh || '';
+function source(c) {
+  const req = c.req || [];
+  if (!req.length) return {text: t(c.owned ? 'fm_src_starter' : 'fm_src_buy_starter'), r: null};
+  const r = req.find(x => (x.kind === 'ach' || x.kind === 'family') && x.id) || req[0], n = req.length - 1;
+  const k = c.owned ? (n ? 'fm_src_owned_n' : 'fm_src_owned') : (n ? 'fm_src_buy_n' : 'fm_src_buy');
+  return {text: t(k, {a: reqName(r), n: fmt(n)}), r: (r.kind === 'ach' || r.kind === 'family') && r.id ? r : null};
+}
+function srcLine(c) {
+  const {text, r} = source(c), p = h('p', 'fm-src'), el = r ? h('button', 'fm-srcb') : h('span', 'fm-srcb');
+  el.append(h('span', 'tx', text)); el.title = text;
+  if (r) { el.type = 'button'; el.title = text + ' · ' + t('fm_req_open'); el.onclick = () => openAch(r.id, el); }
+  p.append(el);
+  return p;
+}
+// 名牌信息条（tframe.js）：档位 · 来源（+ 借用风格的那一条真数据）
+function plateInfo(c) {
+  const v = F.view, out = [t('rar_' + c.rarity), source(Object.assign({}, c, {owned: true})).text];
+  const st = W.TFRAME ? TFRAME.styleOf(c.id) : 'base';
+  if (st === 'cover' && v && v.counts) out.push(t('tf_collect', {a: fmt(v.counts.owned), b: fmt(v.counts.total)}));
+  if (st === 'draft') { const r = (c.req || []).find(x => (num(x.need) || 1) > 1); if (r) out.push(reqName(r) + ' ' + big(Math.min(num(r.have) || 0, num(r.need))) + ' / ' + big(num(r.need))); }
+  return out;
+}
+function preview(id, opener) {
+  const c = cat(id); if (!c || !W.TFRAME) return;
+  TFRAME.show(id, {name: nameOf(id), info: plateInfo(c), rest: (F.view && F.view.equipped) || '', trigger: 'preview', say: t('tf_say_preview', {t: nameOf(id)})});
+  if (opener && opener.isConnected) opener.focus({preventScroll: true});
 }
 
 // ---------------------------------------------------------------- 缎带（成员卡 / 抽屉 / 单挑卡共用；回顾页的 RECAP.ribbon 是同一块布）
@@ -86,7 +180,7 @@ function ensureEntry() {
   const head = document.querySelector('#pt .pt-head'); if (!head) return null;
   if (entry && entry.isConnected) return entry;
   entry = h('button', 'fm-entry'); entry.type = 'button';
-  entry.innerHTML = '<span class="fm-ebow" aria-hidden="true"></span><span class="fm-etx"><b></b><small></small></span><i class="fm-knot" hidden><svg viewBox="0 0 12 12" aria-hidden="true"><path class="tl" d="M6 7.2l2 3.8M6 7.2l-.8 4"/><circle class="kn" cx="6" cy="5" r="3.2"/></svg></i>';
+  entry.innerHTML = '<span class="fm-ebow" aria-hidden="true"></span><span class="fm-etx"><b></b><small></small></span><i class="fm-knot" hidden><svg viewBox="0 0 12 12" aria-hidden="true"><path class="tl" d="M6 7.2l2 3.8M6 7.2l-.8 4"/><circle class="kn" cx="6" cy="5" r="3.2"/></svg><b></b></i>';
   if (W.RECAP) entry.querySelector('.fm-ebow').append(RECAP.bow(.72));
   entry.onclick = () => openDrawer('buy', entry);
   head.append(entry);
@@ -96,9 +190,10 @@ function renderEntry() {
   const e = ensureEntry(); if (!e) return;
   e.querySelector('b').textContent = t('fame_shop_title');
   e.querySelector('small').textContent = t('fm_entry_sub');
-  const k = e.querySelector('.fm-knot'), on = F.fresh.size > 0;
+  const k = e.querySelector('.fm-knot'), n = F.seen ? unread().filter(c => !F.seen.a.has(newKey(c))).length : 0, on = n > 0;
+  k.querySelector('b').textContent = on ? fmt(n) : '';
   if (k.hidden === on) { k.hidden = !on; if (on && lvl() === 'full') k.animate([{transform: 'scale(.94)', opacity: 0, easing: EC().pop}, {transform: 'none', opacity: 1}], {duration: D().pop, easing: 'linear'}); }
-  e.setAttribute('aria-label', t('fame_shop_title') + '，' + t('fm_entry_sub') + (on ? '，' + t('fm_knot_label') : ''));
+  e.setAttribute('aria-label', t('fame_shop_title') + '，' + t('fm_entry_sub') + (on ? '，' + t('fm_knot_n', {n: fmt(n)}) : ''));
 }
 
 // 成员卡：缎带进 .pt-rb，active 的成员整张卡挂 ID 横幅（TFX）；首次出现按顺序错开播放一次，装备那一刻从缎带端播。
@@ -429,13 +524,14 @@ function openDrawer(seg, opener) {
   load();
   const first = dw.querySelector('.fm-seg [aria-selected=true]') || dw.querySelector('.fm-x');
   first.focus({preventScroll: true});
-  // 看过即消：入口的粉色线结
-  if (F.fresh.size) { F.fresh.clear(); renderEntry(); }
+  // 进门即消：入口线结上的数字清零（a）；卡片上的线结不动，等各自在视口里停够 --d-seen 才算看过（watchNew）
+  if (F.seen) { unread().forEach(c => F.seen.a.add(newKey(c))); seenSave(); renderEntry(); }
 }
 function closeDrawer() {
   const dw = F.dw; if (!dw || dw.hidden || !dw.classList.contains('on')) return false;
   const panel = dw.querySelector('.fm-panel'), lv = lvl(), d = D();
   dw.classList.remove('on');
+  F.sess.clear(); if (F.rdIO) F.rdIO.disconnect();       // 离开抽屉才拿掉看过的线结（下次打开不再显示）
   // 收起动画用 fill:forwards 停在末帧，等共享时钟走完再藏起并取消（取消后不会残留到下一次打开）
   const done = () => { if (!dw.classList.contains('on')) { dw.hidden = true; if (F.swIO) F.swIO.disconnect(); [panel, dw.querySelector('.fm-scrim')].forEach(e => e && e.getAnimations().forEach(a => a.cancel())); } };
   if (lv === 'full') { panel.animate([{transform: 'none'}, {transform: 'translateX(100%)'}], {duration: d.base, easing: EC().exit, fill: 'forwards'}); MO.wait(d.base).then(done); dw.querySelector('.fm-scrim').animate([{opacity: 1}, {opacity: 0}], {duration: d.base, easing: 'linear'}); }
@@ -473,7 +569,7 @@ function renderDrawer() {
   else {
     const row = h('div', 'fm-mrow'); row.setAttribute('role', 'list');
     // 太多时只摆装备中的 + 前 7 个，其余收起（"还有 N 个"展开）；装备中的永远排第一
-    const ord = [...mine.filter(c => c.id === v.equipped), ...mine.filter(c => c.id !== v.equipped)], CAP = 8;
+    const ord = sortCards(mine, v), CAP = 8;          // 新 → 装备中 → 其余（visual-language §4.3）
     const shown = F.mineAll || ord.length <= CAP ? ord : ord.slice(0, CAP - 1);
     shown.forEach(c => {
       const eq = c.id === v.equipped, state = eq && st && st.title === c.id ? st.state : 'active';
@@ -484,7 +580,9 @@ function renderDrawer() {
       b.setAttribute('aria-label', nameOf(c.id) + '，' + (eq ? t('fm_equipped') : t('fame_equip_btn')));
       b.onclick = () => equip(eq ? '' : c.id, b);
       b.title = eq ? t('fm_unequip_tip') : t('fame_equip_btn');
-      const li = h('span', 'fm-mli'); li.setAttribute('role', 'listitem'); li.append(b); row.append(li);
+      const li = h('span', 'fm-mli'); li.setAttribute('role', 'listitem'); li.append(b, srcLine(c));
+      if (showsNew(c)) { F.sess.add(newKey(c)); li.dataset.new = newKey(c); b.append(knot()); b.setAttribute('aria-label', b.getAttribute('aria-label') + '，' + t('fm_new')); }
+      row.append(li);
     });
     if (ord.length > CAP) {
       const mb = h('button', 'fm-more', F.mineAll ? t('fm_conds_less') : t('fm_mine_more', {n: ord.length - shown.length})); mb.type = 'button';
@@ -516,17 +614,27 @@ function renderDrawer() {
   const grid = h('div', 'fm-grid'); grid.id = 'fm-grid'; grid.setAttribute('role', 'tabpanel'); grid.setAttribute('aria-labelledby', 'fm-tab-' + F.seg);
   const list = segs[F.seg];
   if (!list.length) grid.append(emptyState(F.seg, segs));
-  else TIERS.forEach(tr => {
-    const xs = list.filter(c => c.rarity === tr); if (!xs.length) return;
+  else {
+    // 新的放在本段最上面一组（跨档位；visual-language §4.3"新"排第一），其余按档分组、组内再排序
+    const fresh = list.filter(showsNew);
+    if (fresh.length) {
+      const g = h('section', 'fm-tier t-new'); const hd = h('h5', null, t('fm_new') + ' · ' + fmt(fresh.length)); g.append(hd);
+      const cards = h('div', 'fm-cards'); sortCards(fresh, v).forEach(c => cards.append(card(c, v))); g.append(cards); grid.append(g);
+    }
+    TIERS.forEach(tr => {
+    const xs = list.filter(c => c.rarity === tr && !fresh.includes(c)); if (!xs.length) return;
     const g = h('section', 'fm-tier t-' + tr); g.append(h('h5', null, t('rar_' + tr) + ' · ' + fmt(xs.length)));
-    const cards = h('div', 'fm-cards'); xs.forEach(c => cards.append(card(c, v))); g.append(cards); grid.append(g);
+    const cards = h('div', 'fm-cards'); sortCards(xs, v).forEach(c => cards.append(card(c, v))); g.append(cards); grid.append(g);
   });
+  }
   out.push(grid);
   bd.replaceChildren(...out);
   bd.scrollTop = top;
   placePill(sg, false);
+  segKnots(sg);
   fit(bd);
   watchSwatches(bd);
+  watchNew(bd);
   if (keepFocus) { const e = bd.querySelector(keepFocus); if (e) e.focus({preventScroll: true}); }
 }
 function focusSel(el) {
@@ -585,7 +693,11 @@ function card(c, v) {
   const rb = ribbon(c.id, {mine: owned, chalk: s === 'locked', state: 'active'});
   if (owned && !eq) rb.querySelector('.fm-frame')?.remove();
   const rw = h('div', 'fm-swr'); rw.append(rb); sw.append(rw);
-  if (F.fresh.has(c.id) && s === 'buy') sw.append(h('i', 'fm-new', ''));
+  if (showsNew(c)) { F.sess.add(newKey(c)); el.dataset.new = newKey(c); sw.append(knot()); el.setAttribute('aria-label', el.getAttribute('aria-label') + '，' + t('fm_new')); }
+  if (s !== 'locked') {                          // 布样 = 预览按钮：点一下在整个窗口上演一次这个称号的外框（不装备）
+    sw.classList.add('pv'); sw.tabIndex = 0; sw.setAttribute('role', 'button'); sw.setAttribute('aria-label', t('fm_preview', {t: nameOf(c.id)})); sw.title = t('fm_preview', {t: nameOf(c.id)});
+    sw.onclick = () => preview(c.id, sw); sw.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); preview(c.id, sw); } };
+  }
   el.append(sw);
   el.append(h('h5', 'fm-nm', nameOf(c.id)));      // 卡片标题 = 称号名（缎带上的字太小，不能只靠它认）
   if (s === 'locked') {
@@ -601,6 +713,7 @@ function card(c, v) {
     const pr = h('div', 'fm-buy'); pr.append(price(c.price)); el.append(pr);
     return el;
   }
+  el.append(srcLine(c));
   const row = h('div', 'fm-buy'); row.append(price(c.price, owned));
   if (owned) {
     const b = h('button', 'btn' + (eq ? '' : ' fill'), eq ? t('fm_equipped') : t('fm_owned_equip')); b.type = 'button';
@@ -754,6 +867,8 @@ async function equip(id, btn) {
       } else if (fr && lv === 'lite') fr.animate([{opacity: 0}, {opacity: 1}], {duration: D().lite, easing: 'linear'});
     } else { const f = F.dw && F.dw.querySelector('.fm-seg [aria-selected=true]'); if (f && btn && !btn.isConnected) f.focus({preventScroll: true}); }
     if (W.toast) toast(id ? t('fm_equipped_toast', {t: nameOf(id)}) : t('fm_unequipped'));
+    // 称号外框（0-d）：装备那一刻在整个窗口上演一次，然后收成常驻滚边；卸下 = 拿掉滚边
+    if (W.TFRAME) { if (id && cat(id)) TFRAME.show(id, {name: nameOf(id), info: plateInfo(cat(id)), rest: id, trigger: 'equip', say: t('tf_say_equip', {t: nameOf(id)})}); else TFRAME.rest(''); }
     PARTYUI.load();                              // 成员卡上的缎带 / 横幅随后更新；我的那张从缎带端播一次"装备"特效
   } catch (e) {
     if (btn && btn.isConnected) { btn.disabled = false; btn.removeAttribute('aria-busy'); shake(btn); }
@@ -806,8 +921,9 @@ css.textContent = `
 @media (hover:hover) and (pointer:fine){.fm-entry:hover{box-shadow:inset 0 0 0 1px var(--gwen-hi);background:var(--surface-2)}}
 .fm-entry:active{transform:scale(.97)}
 .fm-entry:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
-.fm-knot{position:absolute;right:-4px;top:-4px;width:12px;height:12px}
-.fm-knot svg{width:12px;height:12px;overflow:visible}.fm-knot .kn{fill:var(--stitch-pink)}.fm-knot .tl{stroke:var(--stitch-pink);stroke-width:1.2;fill:none;stroke-linecap:round}
+.fm-knot{position:absolute;right:-6px;top:-6px;display:inline-flex;align-items:center;gap:2px;height:16px;padding:0 5px 0 2px;border-radius:8px;background:var(--surface-3);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--stitch-pink) 50%,transparent)}
+.fm-knot svg{width:12px;height:12px;overflow:visible}.fm-knot .kn,.fm-new .kn{fill:var(--stitch-pink)}.fm-knot .tl,.fm-new .tl{stroke:var(--stitch-pink);stroke-width:1.2;fill:none;stroke-linecap:round}
+.fm-knot b{font:700 11px/1 var(--sans);color:var(--stitch-pink);font-variant-numeric:tabular-nums}
 /* ---- 成员卡：缎带在右栏顶上，默契行在它下面（分镜 §6a 横幅版式） ---- */
 .pt-mem.fm-has .pt-mright{flex-direction:column;align-items:flex-end;gap:6px;flex:0 1 auto;min-width:0;max-width:46%}
 /* 名字优先：名字那一行不截断（副行不参与最小宽度），缎带放不下就截缎带上的字（悬停 title 有全名） */
@@ -897,8 +1013,9 @@ css.textContent = `
 .fm-debt{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:8px 12px;border-radius:var(--r-md);font-size:13px;line-height:1.5;color:var(--text);
   background:color-mix(in srgb,var(--warn) 12%,var(--surface-3));box-shadow:inset 3px 0 0 var(--warn)}
 .fm-mine h4,.fm-tier h5,.fm-reqh{font:600 13px/1.3 var(--sans);color:var(--text-2);margin:0 0 8px}
-.fm-mrow{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;padding:4px 2px}
-.fm-mli{display:inline-flex}
+.fm-mrow{display:flex;flex-direction:column;gap:6px;padding:4px 2px}
+.fm-mli{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:12px;min-width:0}
+.fm-mrow > .fm-more{align-self:flex-start}
 .fm-mb{display:inline-flex;max-width:100%;padding:4px;border-radius:var(--r-sm)}
 .fm-mb:active{transform:scale(.97)}
 .fm-mb:focus-visible,.fm-card button:focus-visible,.fm-seg button:focus-visible,.fm-rqb:focus-visible,.fm-x:focus-visible,.fm-how:focus-visible,.fm-btns .btn:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
@@ -919,7 +1036,27 @@ css.textContent = `
 .fm-sw{position:relative;height:44px;border-radius:var(--r-md);background:var(--surface-2);display:flex;align-items:center;padding:0 10px}
 .fm-sw.paper{background:var(--bg);background-image:linear-gradient(color-mix(in srgb,var(--gwen) 10%,transparent) 1px,transparent 1px),linear-gradient(90deg,color-mix(in srgb,var(--gwen) 10%,transparent) 1px,transparent 1px);background-size:12px 12px}
 .fm-swr{position:relative;z-index:2;min-width:0;max-width:100%;display:flex}
-.fm-new{position:absolute;right:6px;top:6px;width:8px;height:8px;border-radius:50%;background:var(--stitch-pink);z-index:3}
+/* NEW = 粉色线结 + "新"字织唛（visual-language §4.3：两者一起出现；--stitch-pink 对 --surface-3 约 9:1） */
+.fm-new{position:absolute;right:6px;top:6px;z-index:3;display:inline-flex;align-items:center;gap:3px;height:18px;padding:0 6px 0 3px;border-radius:var(--r-sm);
+  background:var(--surface-3);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--stitch-pink) 55%,transparent);pointer-events:none}
+.fm-new svg{width:12px;height:12px;overflow:visible}
+.fm-new b{font:700 11px/1 var(--sans);color:var(--stitch-pink);letter-spacing:.04em;font-variant-numeric:tabular-nums}
+.fm-mb .fm-new{position:static;margin-left:8px;align-self:center}
+.fm-tier.t-new > h5{color:var(--stitch-pink)}
+.fm-sw > .fm-new.fm-new{position:absolute}      /* 布样挂了横幅后 .tfx > :not(.tfx-l) 会把子元素改成 relative */
+.fm-segk{position:static;height:16px;padding:0 4px 0 2px;margin-left:2px}
+.fm-sw.pv{cursor:pointer}
+.fm-sw.pv:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
+@media (hover:hover) and (pointer:fine){.fm-sw.pv:hover{box-shadow:inset 0 0 0 1px var(--line-strong)}}
+/* 来源行：一行，放不下截断（title 有全文）；能跳成就的是按钮 */
+.fm-src{margin:0;min-width:0;display:flex}
+.fm-srcb{display:flex;align-items:center;min-width:0;max-width:100%;padding:2px 4px;margin:0 -2px;border-radius:var(--r-sm);font-size:12px;line-height:1.4;color:var(--text-2);text-align:left}
+.fm-srcb .tx{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.fm-card.s-buy .fm-srcb{color:var(--muted)}
+button.fm-srcb{cursor:pointer}
+button.fm-srcb .tx{text-decoration:underline;text-decoration-color:var(--line-strong);text-underline-offset:3px}
+@media (hover:hover) and (pointer:fine){button.fm-srcb:hover{background:var(--surface-2)}}
+button.fm-srcb:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
 .fm-nm{font-size:15px;line-height:1.35;font-weight:600;color:var(--text);margin:2px 2px 0;overflow-wrap:anywhere}
 .fm-buy{margin-top:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:0 2px}
 .fm-buy .btn{margin-left:auto;padding:5px 12px;font-size:12px}
@@ -953,5 +1090,5 @@ html[data-motion=lite] .fm-entry:active,html[data-motion=lite] .fm-mb:active{tra
 `;
 document.head.append(css);
 
-W.FAME = {ribbon, load, openDrawer, closeDrawer, onMembers, replay, fit, _F: F};
+W.FAME = {ribbon, load, openDrawer, closeDrawer, onMembers, replay, fit, preview, source, _F: F};
 }

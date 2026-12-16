@@ -4,6 +4,7 @@
   "balance": 1200,
   "day": "2026-12-04",
   "reset_hour": 7,
+  "today_net": -40,
   "rules": [
    {
     "id": "launch",

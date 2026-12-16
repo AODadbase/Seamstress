@@ -63,7 +63,7 @@ def browser():
 
 
 class App:
-    def __init__(self, browser, port, w=960, h=640, motion="full", page="music", lang="zh", manual=True, general=None):
+    def __init__(self, browser, port, w=960, h=640, motion="full", page="music", lang="zh", manual=True, general=None, shears=True):
         self.ctx = browser.new_context(viewport={"width": w, "height": h})
         self.p = self.ctx.new_page()
         self.errs, self.saved = [], []
@@ -88,8 +88,11 @@ class App:
                 body = {"ok": False, "error": "stub"}
             r.fulfill(status=200, content_type="application/json", body=json.dumps(body))
         self.p.route("**/api/**", route)
+        if not shears:                                  # 剪刀素材 404（BACKLOG-2.2 0-a）：SHEARS 被拒，nav.js 的 SH = null
+            self.p.route("**/assets/shears/**", lambda r: r.fulfill(status=404, body=""))
         self.p.goto(f"http://127.0.0.1:{port}/index.html")
-        self.p.wait_for_function("() => window.NAV && document.querySelectorAll('.card').length > 0 && document.querySelector('[id$=-lod1]')")
+        self.p.wait_for_function("() => window.NAV && document.querySelectorAll('.card').length > 0 && " +
+                                 ("document.querySelector('[id$=-lod1]')" if shears else "window.SHEARS.then(() => false, () => true)"))
         self.p.evaluate("""() => { document.getElementById('splash')?.remove(); document.documentElement.classList.remove('boot'); document.querySelectorAll('.modal.on').forEach(m => m.classList.remove('on'));
                                    document.querySelector('#wizard')?.remove(); }""")
         if manual:
@@ -266,17 +269,31 @@ def test_shortcuts_ignored_in_inputs(app):
 
 
 def test_third_switch_within_10s_downgrades(app):
+    """BACKLOG-2.2 0-a：10 秒内第 3 次起降档只作用于点击入口；横扫（手势）永远完整剪刀。"""
     a = app()
     a.js("() => NAV.go('party', 'wheel')")
-    a.adv(640)
+    a.adv(CUT_END + 16)
     a.js("() => NAV.go('music', 'wheel')")
     assert a.state()["tier"] == "full"
-    a.adv(640)
-    a.js("() => NAV.go('party', 'wheel')")         # 10 秒内第 3 次
+    a.adv(CUT_END + 16)
+    a.js("() => NAV.go('party', 'wheel')")         # 10 秒内第 3 次横扫：仍是完整剪刀
+    assert a.state()["tier"] == "full" and a.state()["rots"] >= 2
+    a.adv(CUT_END + 16)
+    a.js("() => NAV.go('music', 'click')")         # 10 秒内第 3 次起的点击：点击档
     assert a.state()["tier"] == "click"
-    a.adv(10000)
-    a.js("() => NAV.go('music', 'wheel')")
-    assert a.state()["tier"] == "full"
+
+
+def test_third_click_within_10s_is_click_tier(app):
+    """0-a：点击入口的降档照旧——启动后第一次点把手 = 完整剪刀，10 秒内第 3 次点击 = 点击档（没有剪刀）。"""
+    a = app()
+    tiers = []
+    for to in ("party", "music", "party"):
+        a.js("(to) => NAV.go(to, 'click')", to)
+        tiers.append(a.state()["tier"])
+        a.adv(CUT_END + 16)
+    assert tiers == ["full", "click", "click"], tiers
+    assert a.state()["rots"] == 0
+    _empty(a)
 
 
 def test_interrupt_jumps_to_end_state(app):
@@ -318,7 +335,7 @@ def test_off_is_instant(app):
 
 
 # ---------------- WS1：划线剪开（George 2026-12-08）——起手左半边、从左往右；48px 后剪刀在起手点待命 + 粉笔线；松手才判定 ----------------
-CUT_END = 900                                         # --d-hero
+CUT_END = 960                                         # BACKLOG-2.2 0-b：剪 480 + --d-reveal-hold 80 + --d-reveal 400
 LAYER_N = "() => document.querySelector('.mo-layer').childElementCount"
 CLIPS = "() => [...document.querySelectorAll('#scr-music, #scr-party, #sw')].map(e => e.style.clipPath + '|' + e.style.zIndex + '|' + e.style.transform).join(';')"
 
@@ -376,7 +393,7 @@ def test_first_switch_is_full_cut_hero_then_layer_empty(app):
 
 
 def test_cut_rhythm_n2_and_cloth_parts(app):
-    """格温 Q 的节奏：4 短剪每次合到 0°，第 4 剪张开蓄力到 42°，末剪合拢；可见切口永远不超过刃交点到过的最远处（N2）；
+    """格温 Q 的节奏（BACKLOG-2.2 0-b 起 3 短剪）：3 短剪每次合到 0°，第 3 剪张开蓄力到 42°，末剪合拢；可见切口永远不超过刃交点到过的最远处（N2）；
     剪刀沿粉笔线走（水平线：y 不变），只往前；末剪后两片布分开（clip-path），到 --d-hero 完全分开；雾环一次；线头 / 布屑在飞。"""
     a = app()
     a.js("() => NAV.go('party', 'wheel', {y: 320})")
@@ -388,12 +405,12 @@ def test_cut_rhythm_n2_and_cloth_parts(app):
         rings = max(rings, f["rings"])
         if f["t"] >= CUT_END - 4:
             break
-    fin = 60 + 4 * 120 + 60
-    closes = [60 + i * 120 + 48 for i in range(4)]
+    fin = 60 + 3 * 120 + 60
+    closes = [60 + i * 120 + 48 for i in range(3)]
     for c in closes:
         assert min(f["th"] for f in fr if c - 8 <= f["t"] <= c + 2) < 1, c
-    assert max(f["th"] for f in fr if closes[3] < f["t"] < fin - 60) > 41      # 末剪蓄力
-    assert max(f["th"] for f in fr if f["t"] < closes[3] - 72) <= 36.01        # 短剪最多张到 36°（预备）
+    assert max(f["th"] for f in fr if closes[2] < f["t"] < fin - 60) > 41      # 末剪蓄力
+    assert max(f["th"] for f in fr if f["t"] < closes[2] - 72) <= 36.01        # 短剪最多张到 36°（预备）
     assert [f["th"] for f in fr if f["t"] >= fin][0] < .5
     hi = 0
     for f0, f1 in zip(fr, fr[1:]):
@@ -410,6 +427,156 @@ def test_cut_rhythm_n2_and_cloth_parts(app):
     a.adv(16)
     assert not a.state()["busy"]
     _empty(a)
+
+
+def test_reveal_holds_on_lining_then_parts_slowly(app):
+    """BACKLOG-2.2 0-b：剪 ≤ 480ms → 停 --d-reveal-hold（80ms，两片布只分开 6–10px，缝里是静止的衬里）→ 揭示 ≥ 400ms；
+    衬里 / 遮罩挂在新屏里、结束即删；按压规则见 test_press_*（只作用在看得见的东西上）。"""
+    a = app()
+    d = a.js("() => ({hold: MO.D.revealHold, rev: MO.D.reveal, lining: getComputedStyle(document.documentElement).getPropertyValue('--lining').trim()})")
+    assert d["hold"] == 80 and d["rev"] >= 400 and d["lining"], d
+    a.js("() => NAV.go('party', 'wheel', {y: 320})")
+    c = a.js("() => NAV.lastCut")
+    assert c["fin"] <= 480 and c["open"] - c["fin"] == 80 and c["end_"] - c["open"] >= 400 and c["end_"] == CUT_END, c
+    seen = []
+    t = 0
+    while t < CUT_END - 16:
+        a.adv(16, 16)
+        t += 16
+        f = a.js(r"""() => { const l = document.querySelector('#scr-party .nav-lining'), v = document.querySelector('#scr-party .nav-veil'), e = NAV.lastFrame;
+            const m = /scale\(([\d.]+)\)/.exec(document.querySelector('#scr-party').style.transform), n = l && /scale\(([\d.]+)\)/.exec(l.style.transform);
+            return {t: e.t, k: e.k, lin: l ? +l.style.opacity : null, veil: v ? +v.style.opacity : null, sc: m ? +m[1] : null, lsc: n ? +n[1] : null}; }""")
+        seen.append(f)
+    hold = [f for f in seen if c["fin"] + 60 <= f["t"] <= c["open"]]
+    assert hold and all(f["lin"] == 1 and f["k"] < .01 for f in hold), hold          # 停顿：衬里不透明、布还没退开
+    assert all(f["lin"] is None for f in seen if f["t"] < c["fin"])                  # 末剪前没有衬里
+    assert max(f["k"] for f in seen if f["t"] <= c["open"] + 16) < .35               # 揭示从停顿里起步，不是一下到位
+    assert all(f["k"] < .97 for f in seen if f["t"] <= c["open"] + 100)              # 软着陆：退开的后段至少拖过 100ms
+    assert all(f["lin"] == 0 for f in seen if f["t"] >= c["open"] + 120)             # 衬里 --d-fold 内退掉，不挡新屏
+    assert seen[-1]["k"] > .97 and seen[-1]["lin"] == 0 and seen[-1]["veil"] < .05
+    # review r1 #2：遮罩 --reveal-veil（.2）→ 0、新屏 scale(--reveal-scale 1.02 → 1)，衬里反向缩放（看上去不动）
+    tok = a.js("() => { const cs = getComputedStyle(document.documentElement); return [+cs.getPropertyValue('--reveal-veil'), +cs.getPropertyValue('--reveal-scale')]; }")
+    assert tok == [.2, 1.02], tok
+    on = [f for f in seen if f["veil"] is not None]
+    assert max(f["veil"] for f in on) <= .2 + 1e-9 and all(f["veil"] < .1 for f in on if f["t"] >= c["open"] + 140)   # 700ms 帧标题不再发灰
+    assert all(abs(f["sc"] - 1.02) < 1e-3 for f in hold) and seen[-1]["sc"] < 1.002
+    assert all(f["sc"] >= g["sc"] - 1e-9 for f, g in zip(on, on[1:]))                   # 只缩不放
+    assert all(abs(f["sc"] * f["lsc"] - 1) < 2e-3 for f in on)
+    a.adv(32)
+    assert a.js("() => document.querySelectorAll('.nav-lining, .nav-veil').length") == 0
+    assert a.js("() => document.querySelector('#scr-party').style.transform") == ""
+    _empty(a)
+
+
+def test_hold_gap_is_6_to_10px(app):
+    a = app()
+    assert a.js("() => getComputedStyle(document.documentElement).getPropertyValue('--reveal-gap').trim()") == "10px"   # token，nav.js 不写字面值
+    a.js("() => NAV.go('party', 'wheel', {y: 320})")
+    fin = a.js("() => NAV.lastCut.fin")
+    a.adv(fin + 70, 10)
+    ys = a.js(r"""() => { const m = [...document.querySelector('#scr-music').style.clipPath.matchAll(/([-\d.]+)px ([-\d.]+)px/g)].map(x => [+x[1], +x[2]]);
+        const r = document.querySelector('#scr-music').getBoundingClientRect(), mid = 320 - r.top;
+        const near = m.filter(([x, y]) => x > 200 && x < 600 && Math.abs(y - mid) < 20).map(p => p[1]);
+        return [Math.min(...near), Math.max(...near)]; }""")
+    assert 6 <= ys[1] - ys[0] <= 10.5, ys
+
+
+def test_scaled_new_screen_slit_matches_the_cloth_edges(app):
+    """新屏 scale(1.02 → 1) 时缝（新屏的 clip-path，按 1 / sc 反算）在视口里仍和旧布的剪口边重合（误差 < 1px）。"""
+    a = app()
+    a.js("() => NAV.go('party', 'wheel', {y: 320})")
+    c = a.js("() => NAV.lastCut")
+    for t in (c["open"] - 4, c["open"] + 60, c["open"] + 200):
+        a.adv(t - a.js("() => NAV.lastFrame ? NAV.lastFrame.t : 0"), 4)
+        d = a.js(r"""() => { const pts = el => [...el.style.clipPath.matchAll(/([-\d.]+)px ([-\d.]+)px/g)].map(x => [+x[1], +x[2]]);
+            const o = document.querySelector('#scr-music'), n = document.querySelector('#scr-party'), r = o.getBoundingClientRect();
+            const sc = +/scale\(([\d.]+)\)/.exec(n.style.transform)[1], cx = r.width / 2, cy = r.height / 2;
+            const near = (P, f) => P.filter(([x]) => x > 300 && x < 590).map(([x, y]) => [f ? cx + (x - cx) * sc : x, f ? cy + (y - cy) * sc : y]);
+            return {sc, o: near(pts(o), false), n: near(pts(n), true)}; }""")
+        assert d["n"], d
+        ys_o = sorted({round(y, 1) for _, y in d["o"]})
+        for x, y in d["n"]:
+            assert min(abs(y - yo) for yo in ys_o) < 1, (t, x, y, d["sc"])
+
+
+@pytest.mark.parametrize("w,h", [(960, 680), (2560, 1440)])
+@pytest.mark.parametrize("frm,to", [("music", "party"), ("party", "music")])
+def test_new_screen_title_readable_by_700ms(app, w, h, frm, to):
+    """ui-skill §4.1：新屏第一个标题的文字框（Range，2px 内缩）整个露在缝里、衬里已退、遮罩 ≤ .1 的最早帧 ≤ 700ms（16ms 一帧，容差一帧）。
+    实测 664–704ms（960×680 → 2560×1440）；标题贴近顶栏，靠 --ease-out 的尾段退开。"""
+    a = app(w=w, h=h, page=frm)
+    assert a.js("""(to) => { const e = [...document.querySelectorAll('#scr-' + to + ' h2')].find(x => x.getBoundingClientRect().height > 8 && !x.closest('.drawer'));
+        if (e) e.setAttribute('data-probe', ''); return !!e; }""", to)
+    a.js("([to, y]) => NAV.go(to, 'wheel', {y})", [to, h // 2])
+    t, got = 0, None
+    while got is None and t < CUT_END:
+        a.adv(16, 16)
+        t += 16
+        f = a.js("""(to) => { const rg = document.createRange(); rg.selectNodeContents(document.querySelector('[data-probe]')); const r = rg.getBoundingClientRect();
+            const v = document.querySelector('#scr-' + to + ' .nav-veil'), l = document.querySelector('#scr-' + to + ' .nav-lining');
+            const vis = [[r.left + 2, r.top + 2], [r.right - 2, r.top + 2], [r.left + 2, r.bottom - 2], [r.right - 2, r.bottom - 2]]
+              .every(([x, y]) => { const e = document.elementFromPoint(x, y); return e && e.closest('#scr-' + to); });
+            return {t: NAV.lastFrame.t, ok: vis && (!v || +v.style.opacity <= .1) && (!l || +l.style.opacity === 0)}; }""", to)
+        if f["ok"]:
+            got = f["t"]
+    assert got is not None and got <= 700 + 16, got
+
+
+# review r1 #3（ui-skill §3.4 / §4.1）：输入只作用在看得见的东西上。新屏里垫两个探针按钮：一条横跨剪口（y = 320，停顿时只在 10px 的缝里、
+# 被不透明的衬里盖着），一条在剪口下方远处（揭示早段仍压在旧布下面）。按压用真实鼠标（pointerdown → mouseup → click）
+PROBES = """() => { const s = document.querySelector('#scr-party'), r = s.getBoundingClientRect(); window.__hits = [];
+    for (const [id, y] of [['slit', 320], ['far', r.bottom - 30]]) {
+      const b = document.createElement('button'); b.id = 'probe-' + id; b.textContent = id;
+      b.style.cssText = `position:absolute;left:0;right:0;top:${y - r.top - 6}px;height:12px;z-index:5;margin:0;border:0;padding:0`;
+      b.addEventListener('pointerdown', () => __hits.push(id + ':down')); b.addEventListener('click', () => __hits.push(id + ':click'));
+      s.append(b); }
+    return r.bottom - 30; }"""
+
+
+def _cut_with_probes(a):
+    far = a.js(PROBES)
+    a.js("() => NAV.go('party', 'wheel', {y: 320})")
+    return a.js("() => NAV.lastCut"), far
+
+
+@pytest.mark.parametrize("when", ["snip", "hold"])
+def test_press_before_open_skips_to_end_and_activates_nothing(app, when):
+    """open（衬里开始淡出）之前：按在 #screens 任何地方（包括停顿时 10px 缝里、衬里底下的新屏按钮）= 跳到终态，这一下什么都不激活、不重放。"""
+    a = app()
+    c, _ = _cut_with_probes(a)
+    a.adv(200 if when == "snip" else c["fin"] + 40, 8)
+    assert a.state()["busy"]
+    a.p.mouse.click(480, 320)
+    s = a.state()
+    assert not s["busy"] and s["page"] == "party" and a.js(LAYER_N) == 0
+    assert a.js("() => __hits") == []
+    assert a.js("() => document.querySelectorAll('.nav-lining, .nav-veil, .nav-mist').length") == 0
+    a.p.mouse.click(480, 320)                       # 下一次按压是新的按压：落在静止的新屏上
+    assert a.js("() => __hits") == ["slit:down", "slit:click"]
+    a.adv(400)
+    _empty(a)
+
+
+def test_press_after_open_in_slit_reaches_new_screen_outside_is_dropped(app):
+    """open 起：按在缝里（看得见的新屏）= 跳到终态并照常落到新屏上；按在缝外（还压在旧布下面的地方）= 跳到终态并吞掉。"""
+    a = app()
+    c, far = _cut_with_probes(a)
+    a.adv(c["open"] + 40, 8)
+    a.p.mouse.click(480, 320)
+    assert not a.state()["busy"] and a.js("() => __hits") == ["slit:down", "slit:click"]
+    a.adv(400)
+    _empty(a)
+
+    b = app()
+    c, far = _cut_with_probes(b)
+    b.adv(c["open"] + 40, 8)
+    k = b.js("() => NAV.lastFrame.k")
+    assert k < .9 and b.js("([x, y]) => !document.elementFromPoint(x, y).closest('#scr-party')", [480, far]), k   # 那里还是旧布
+    b.p.mouse.click(480, far)
+    s = b.state()
+    assert not s["busy"] and s["page"] == "party" and b.js("() => __hits") == []
+    b.adv(400)
+    _empty(b)
 
 
 @pytest.mark.parametrize("w,h", [(960, 640), (1440, 900)])
@@ -438,6 +605,8 @@ def test_final_snip_effects_are_strong_and_clean(app, w, h):
     rings = [f for f in fr if f["ring"]]
     assert rings and .75 <= rings[0]["ring"] / c["sh"] <= .85, (rings[:1], c["sh"])          # 雾环 ≈ 0.8 × 剪刀身长（原 0.43）
     assert max(f["ringOp"] for f in rings) > .7
+    ring_end = c["open"] + a.js("() => MO.D.fold")                                          # 雾环 open + --d-fold 前收完（review r1 #1：原来拖到 880ms，压在新屏上）
+    assert all(not f["ring"] for f in fr if f["t"] >= ring_end + 8), [f["t"] for f in rings][-3:]
     assert max(f["bits"] for f in fr if f["t"] > fin) >= 18
     a.adv(16)
     assert not a.state()["busy"]
@@ -626,22 +795,51 @@ def test_lite_and_off_strokes_have_chalk_only(app):
     assert s["page"] == "party" and s["tier"] == "off" and not s["busy"] and b.js(LAYER_N) == 0
 
 
-def test_third_stroke_in_10s_has_no_scissors(app):
-    """10 秒内第 3 次起降到点击档：划线照常判定，粉笔线有、剪刀没有；够长 → 布片滑动（--d-slow）。"""
-    a = app()
-    a.p.keyboard.press("Control+2"); a.adv(200)
-    a.p.keyboard.press("Control+1"); a.adv(200)
+def _stroke_full(a):
     x, y = _mid(a)
     m = a.p.mouse
     m.move(x, y); m.down()
     for i in range(1, 21):
         m.move(x + 22 * i, y); a.adv(16, 16)
-    assert a.state()["rots"] == 0 and a.state()["cut"] == 1
+    armed = a.state()
     m.up()
-    assert a.state()["tier"] == "click" and a.state()["page"] == "party"
-    a.adv(400)
-    assert not a.state()["busy"]
-    _empty(a)
+    return armed
+
+
+def test_third_stroke_in_10s_still_cuts_with_scissors(app):
+    """BACKLOG-2.2 0-a（"剪刀偶尔失效"的回归）：10 秒内连续 3 次拖动，每次都是完整剪刀——划线时剪刀待命，
+    松手后沿粉笔线剪开（布被 clip-path 分开），从不退化成点击档的平移。"""
+    a = app()
+    for n, to in enumerate(("party", "music", "party")):
+        armed = _stroke_full(a)
+        assert armed["rots"] >= 2 and armed["cut"] == 1, (n, armed)          # 剪刀在待命，不是只有粉笔线
+        s = a.state()
+        assert s["tier"] == "full" and s["page"] == to, (n, s)
+        a.adv(600)
+        assert a.js("() => NAV.lastFrame.clip") and a.js("() => NAV.lastFrame.scissors") == 1, n   # 沿剪口分开
+        assert a.js("() => document.querySelector('#track').style.transform") in ("", "translateX(-50%)"), n  # 轨道没有在平移
+        a.adv(CUT_END)
+        assert not a.state()["busy"]
+        _empty(a)
+
+
+def test_stroke_cuts_along_chalk_even_without_shears_asset(browser, server):
+    """0-a：剪刀素材读不到（SH = null）时，划线照样走 cutAlong 沿粉笔线剪开（没有剪刀图形、切口照常），不走 clickSwitch 平移。"""
+    a = App(browser, server, shears=False)
+    try:
+        assert a.js("() => document.querySelectorAll('[id$=-lod1]').length") == 0
+        for to in ("party", "music", "party"):
+            armed = _stroke_full(a)
+            assert armed["cut"] == 1 and armed["rots"] == 0, armed
+            assert a.state()["tier"] == "full" and a.state()["page"] == to
+            a.adv(600)
+            f = a.js("() => NAV.lastFrame")
+            assert f["clip"] and f["scissors"] == 0 and f["cut"] > 200, f
+            a.adv(CUT_END)
+            assert not a.state()["busy"]
+            _empty(a)
+    finally:
+        a.close()
 
 
 def test_interrupting_a_cut_leaves_nothing(app):
