@@ -123,21 +123,23 @@ def shots(env, out, lang, w, h, res):
     P.js("() => { sessionStorage.clear(); }")
     P.js("() => openDrawer('dragon')")
     P.p.wait_for_selector("#drawer.open")
-    P.p.click("#pl-list .btn")                # "+ 新建歌单" → 托盘空状态
+    P.js("() => PLBasket.open()")             # 托盘空状态（2.2 UI：托盘在选歌面板底部的 #plb-slot）
     snap("16_tray_empty", P)
-    P.p.click("#plb-host .plb-ea .btn:first-child")      # 去歌曲库：托盘收成一条
+    P.p.click("#plb-slot .plb-ea .btn:first-child")      # 去歌曲库：托盘收成一条，面板进"全部歌曲"
+    P.p.wait_for_selector("#pk-lib .pk-row[data-sid=s1]")
     for sid in ("s1", "s2", "s4"):
-        P.p.click(f"#lib-list .row[data-sid={sid}] .plb-plus")
+        P.js(f"() => document.querySelector('#pk-lib .pk-row[data-sid={sid}] .pk-plb-add').click()")
+    P.p.wait_for_function("() => PLBasket.count() === 3")
     snap("17_tray_peek_library", P)
-    P.js("() => showPane('add')")
-    P.p.fill("#q", "league")
-    P.js("() => doSearch()")
-    P.p.wait_for_selector("#results .plb-plus")
-    P.js("() => document.querySelector('#results .row:first-child .plb-plus').click()")   # 960x640 下结果区很矮（抽屉布局归 UI 线程）
-    P.p.click("#plb-host .plb-head")             # 展开
+    P.js("() => PICK.showView('main')")
+    P.p.fill("#q", "Awaken")
+    P.p.wait_for_selector("#pk-main .pk-row[data-kind=ne-song] .pk-plb-add", state="attached")
+    P.js("() => { const r = document.querySelector('#pk-main .pk-row[data-kind=ne-song]'); r.classList.add('hl'); r.querySelector('.pk-plb-add').click(); }")
+    P.p.wait_for_function("() => PLBasket.count() === 4")
+    P.p.click("#plb-slot .plb-head")             # 展开
     snap("18_tray_open_search", P)
-    P.p.click("#plb-host .plb-go")
-    P.p.wait_for_function("() => document.querySelector('#plb-host').dataset.state === 'hidden'")
+    P.p.click("#plb-slot .plb-go")
+    P.p.wait_for_function("() => document.querySelector('#plb-slot').dataset.state === 'hidden'")
     snap("19_tray_saved", P)
     P.close()
 
