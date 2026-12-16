@@ -43,7 +43,7 @@ def open_voice(env, lang="zh", mode="classic", **stub):
     st = {"voice_status": status, "voice_ai_voices": VOICES, "discord_bot_links": {"ok": True, "data": {}}}
     st.update(stub)
     P = TS.page(env, w=1100, h=760, lang=lang, **st)
-    P.S["general"].update(voice_enabled=True, discord_bot_token="x" * 30, voice_engine_mode=mode,
+    P.S["general"].update(voice_enabled=True, discord_mode="bot", discord_bot_token="x" * 30, voice_engine_mode=mode,
                           ai_deepseek_key="sk-test", ai_azure_key="azkey", ai_azure_region="eastasia", ai_daily_cap=30)
     TS.open_sec(P, "report")
     P.p.wait_for_selector(".vc-seg", state="attached", timeout=5000)

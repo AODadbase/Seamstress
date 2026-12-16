@@ -2221,7 +2221,12 @@ function renderSettings() {
       toast(t(ok ? 'set_learn_clear_ok' : 'set_learn_clear_bad'), !ok);
     };
     row(t('set_learn_clear'), scl, t('set_learn_clear_d'));
-    // ---- 多个 Discord 频道 ----
+    // ---- WS3：Discord 机器人（带"六维图 / 详情"按钮；经你部署的中转发送，失败时退回上面的 Webhook）----
+    card();
+    row(t('dc_mode'), selCtl([['webhook', t('dc_mode_webhook')], ['bot', t('dc_mode_bot')]], g.discord_mode || 'webhook',
+                             v => { g.discord_mode = v; renderSettings(); }), t('dc_mode_d'));
+    // ---- 多个 Discord 频道（R214：只在 Webhook 模式显示，放在发送方式下面；机器人模式下已存的网址保留，仍作发送失败时的退路）----
+    if ((g.discord_mode || 'webhook') === 'webhook') {
     g.discord_hooks = (g.discord_hooks || []).map(h => ({...h}));
     const hb = card(); hb.classList.add('hooks');
     const hh = el('div', 'fr col'); const hl = el('div', 'lb'); hl.append(el('b', null, t('dc_hooks')), el('small', null, t('dc_hooks_d'))); hh.append(hl); hb.append(hh);
@@ -2258,10 +2263,7 @@ function renderSettings() {
       list.append(add);
     };
     drawHooks();
-    // ---- WS3：Discord 机器人（带"六维图 / 详情"按钮；经你部署的中转发送，失败时退回上面的 Webhook）----
-    card();
-    row(t('dc_mode'), selCtl([['webhook', t('dc_mode_webhook')], ['bot', t('dc_mode_bot')]], g.discord_mode || 'webhook',
-                             v => { g.discord_mode = v; renderSettings(); }), t('dc_mode_d'));
+    }
     if ((g.discord_mode || 'webhook') === 'bot') {
       const fld = (k, ph, secret) => { const i = el('input', 'field'); if (secret) { i.type = 'password'; i.autocomplete = 'off'; }
         i.value = g[k] || ''; i.placeholder = ph; i.oninput = () => g[k] = i.value.trim(); return i; };
@@ -2295,13 +2297,18 @@ function renderSettings() {
       const ol2 = el('ol', 'gl'); [1, 2, 3, 4, 5, 6].forEach(k => ol2.append(el('li', null, t('dc_bot_s' + k)))); bg.append(ol2);
       const dev = el('button', 'btn', t('dc_bot_open') + ' ↗'); dev.onclick = () => api('discord_bot_open'); bg.append(dev);
     }
-    // ---- R212：赛后语音播报（机器人进你所在的语音频道念 10–20 秒；系统自带语音，免费、离线）----
-    voiceCard(g, card, row, sec);
+    // ---- R212：赛后语音播报（机器人进你所在的语音频道念）。R214：语音要靠机器人，Webhook 模式下整块不显示 ----
+    if ((g.discord_mode || 'webhook') === 'bot') {
+      voiceCard(g, card, row, sec);
+      const tg = el('div', 'guide'); sec.append(tg); tg.append(el('p', null, t('dc_titles_d')));
+    }
+    else {
     const gd = el('div', 'guide'); sec.append(gd);
     gd.append(el('h4', null, t('dc_guide_title')));
     const ol = el('ol', 'gl'); [1, 2, 3, 4].forEach(k => ol.append(el('li', null, t('dc_guide_' + k)))); gd.append(ol);
     gd.append(el('p', null, t('dc_perm')));
     gd.append(el('p', null, t('dc_titles_d')));
+    }
   } else if (curSec === 'update') {
     row(t('auto_update'), sw('auto_update'), t('auto_update_d'));
     const b = el('button', 'btn', t('check_now')); const res = el('small');

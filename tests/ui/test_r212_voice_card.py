@@ -35,7 +35,7 @@ env = TS.env
 ])
 def test_no_zh_note_only_when_chinese_was_wanted(env, ui, lang, note, shown):
     P = TS.page(env, w=1100, h=720, lang=ui, voice_status=status(lang, note))
-    P.S["general"].update(voice_enabled=True, discord_bot_token="x" * 30)
+    P.S["general"].update(voice_enabled=True, discord_mode="bot", discord_bot_token="x" * 30)
     TS.open_sec(P, "report")
     P.p.wait_for_selector(".vc-perms", state="attached", timeout=5000)
     P.p.wait_for_function("() => document.querySelector('.vc-perms').textContent.length > 0")
