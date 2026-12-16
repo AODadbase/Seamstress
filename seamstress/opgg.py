@@ -52,6 +52,11 @@ class ParseError(ValueError):
     pass
 
 
+class ToolError(ValueError):
+    """服务器正常回答了，但这个请求没有数据（JSON-RPC error / isError，例如英雄名认不出、这个对位没数据）。
+    不算"连不上"：不计入熔断。"""
+
+
 _NUM = re.compile(r"-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?")
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _STR = json.JSONDecoder()
@@ -241,10 +246,12 @@ def http_post(body: dict):
 
 def tool_text(res) -> str:
     """JSON-RPC 结果 → 工具返回的文本；error → ValueError。"""
-    if not isinstance(res, dict) or res.get("error") or not isinstance(res.get("result"), dict):
-        raise ValueError(str((res or {}).get("error") if isinstance(res, dict) else "bad response")[:200])
+    if isinstance(res, dict) and res.get("error"):
+        raise ToolError(str(res.get("error"))[:200])
+    if not isinstance(res, dict) or not isinstance(res.get("result"), dict):
+        raise ValueError("bad response")
     if res["result"].get("isError"):
-        raise ValueError("tool error")
+        raise ToolError("tool error")
     for c in res["result"].get("content") or []:
         if isinstance(c, dict) and c.get("type") == "text" and isinstance(c.get("text"), str):
             return c["text"]
@@ -321,6 +328,7 @@ class Client:
             text = json.dumps(self.data, ensure_ascii=False, separators=(",", ":"))
         tmp = self.path + ".tmp"
         try:
+            os.makedirs(os.path.dirname(os.path.abspath(tmp)), exist_ok=True)
             with open(tmp, "w", encoding="utf-8") as f:
                 f.write(text)
             os.replace(tmp, self.path)
@@ -415,6 +423,9 @@ class Client:
                         vs, pair = extract_guide(parse_compact(txt), job["og"], job["opp"])
                         out = {k_tb(job["og"], job["pos"]): vs, k_mu(job["og"], job["opp"], job["pos"]): pair}
                     self._note(True)
+                except ToolError as e:                 # 服务器在，只是没有这条数据：缓存"没有"，不算故障
+                    log.info("OP.GG 没有这条数据（%s）：%s", job.get("kind"), str(e)[:120])
+                    out = {k: None for k in job["keys"]}
                 except Exception as e:
                     log.info("OP.GG 请求失败（%s）：%s", job.get("kind"), str(e)[:120])
                     self._note(False)

@@ -384,7 +384,8 @@ class Adjusted(score8.Baselines):
 
 
 def baselines(adj) -> score8.Baselines:
-    return Adjusted(adj) if isinstance(adj, dict) and adj.get("k") else score8.DEFAULT_BASELINES
+    ok = isinstance(adj, dict) and isinstance(adj.get("k"), dict) and adj["k"] and adj.get("v") == V
+    return Adjusted(adj) if ok else score8.DEFAULT_BASELINES
 
 
 # ---------------------------------------------------------------- App 用

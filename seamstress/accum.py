@@ -134,6 +134,7 @@ class Store:
             text = json.dumps(self.data, ensure_ascii=False, separators=(",", ":"))
         tmp = self.path + ".tmp"
         try:
+            os.makedirs(os.path.dirname(os.path.abspath(tmp)), exist_ok=True)
             with open(tmp, "w", encoding="utf-8") as f:
                 f.write(text)
             os.replace(tmp, self.path)
