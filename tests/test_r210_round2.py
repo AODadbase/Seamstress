@@ -1,0 +1,397 @@
+"""R210 round 2（ui-spec v6）：每人一句短评——清洗与限长、整卡的三层行与卡高、先发后编辑（机器人 / Webhook）、
+以及"评分标准不对外公布"（所有别人看得到的文字里不出现评分口径）。"""
+from __future__ import annotations
+
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import shutil
+import threading
+import time
+import types
+from unittest import mock
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+
+import ws3_games as G  # noqa: E402
+from seamstress import charts, commentary as C, discord_bot as D, postgame as P, score8 as S  # noqa: E402
+from tests import r210_sim as SIM  # noqa: E402
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TOKEN = "MTA" + "a" * 40 + ".Gx_yz-1"
+BOT = {"discord_mode": "bot", "discord_bot_token": TOKEN, "discord_app_id": "123456789012345678", "discord_public_key": "ab" * 32,
+       "discord_channel_id": "234567890123456789", "party_relay": "https://seamstress-relay.example.workers.dev", "language": "zh"}
+HOOK = "https://discord.com/api/webhooks/1/abc"
+MID = "345678901234567890"
+
+
+def rift(seed=3, timeline=True):
+    g = SIM.simulate(seed=seed, v5=True)
+    rep = P.parse(g["eog"])
+    P.attach_match(rep, {"match": g["match"], "timeline": g["timeline"] if timeline else None, "rank": None})
+    P.assign_titles(rep)
+    return rep
+
+
+def other(seed, mode):
+    rep = G.game(seed, mode)
+    P.assign_titles(rep)
+    return rep
+
+
+def card(rep, lang="zh", layout="wide", comments=True):
+    arena = rep.mode == "CHERRY"
+    rows = charts.rank_rows_from_report(rep, "all" if arena else "mine", lang)
+    info: dict = {}
+    png = charts.render_card(rows, charts.head_from_report(rep, lang), lang, None if arena else P.curve_of(rep), layout, info, comments)
+    return png, info, rows
+
+
+# ================================================================ 清洗与限长（§2.6，验收 D6）
+def test_limits_and_template_pool():
+    assert C.MAX_LEN == {"zh": 18, "en": 36} and len(C.T) >= 150
+    worst = dict(k=25, d=15, a=30, kda=12.5, share=0.45, kp=1.0, cs=10.2, dead=12, lane_cs=-45, obj=1.0, heal=25300, ganks=12,
+                 tshare=0.45, cc=180, mins=45, place=8, damage=45200)
+    for i, (pool, zh, en) in enumerate(C.T):
+        z, e = C.render(i, worst, "zh"), C.render(i, worst, "en")
+        assert 5 <= len(z) <= 18 and 5 <= len(e) <= 36 and "{" not in z + e, (pool, z, e)
+        assert not re.search(r"\d+\.\d 分|分数|评分|第 ?\d+ ?名|#\d", z) and "AI" not in z + e, z          # 不写评分和名次
+    pools = {p for p, _z, _e in C.T}
+    assert {"mvp_win", "mvp_lose", "bottom_win", "bottom_lose", "mid_win", "mid_lose", "any", "aram_dmg", "arena_first"} <= pools
+    assert all(f"{w}_{d}" in pools for w in ("best", "worst") for d in S.DIMS)
+    assert all(f"role_{r}_{k}" in pools for r in ("TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY") for k in ("good", "bad"))
+    assert len({z for _p, z, _e in C.T}) == len(C.T) == len({e for _p, _z, e in C.T})
+
+
+def test_clean_comment_rules():
+    assert C.clean_comment("被单杀四次还在硬打，下把换个英雄吧。") == "被单杀四次还在硬打，下把换个英雄吧。"          # 18 字 = 上限
+    assert C.clean_comment("被单杀四次还在硬打，下把真该换个英雄吧。") == "被单杀四次还在硬打"                       # 19 字：截在分句标点，逗号去掉
+    assert C.clean_comment("第一句很短。第二句就一直写一直写一直写一直写") == "第一句很短。"                          # 句末标点保留
+    assert C.clean_comment("一二三四五六七八九十一二三四五六七八九十") == "一二三四五六七八九十一二三四五六七…"         # 没有标点：硬截
+    assert C.clean_comment("短，" + "长" * 30) == "短，" + "长" * 15 + "…"                                              # 截完不足 5 字 → 硬截
+    en = C.clean_comment("Solo-killed 4x, still forcing top lane every time.", "en")
+    assert en == "Solo-killed 4x" and len(C.clean_comment("W" * 50, "en")) == 36
+    assert C.clean_comment("打得 😀 不错 https://x.y/z @everyone <@123> <:a:1> 哈\n哈") == "打得 不错 哈 哈"
+    assert C.clean_comment("Sona酱：这把像在梦游。", name="Sona酱#NA1") == "这把像在梦游。"
+    assert C.clean_comment("sona, asleep at the wheel.", "en", "Sona") == "asleep at the wheel."
+    assert C.clean_comment("*粗* _斜_ >引") == "*粗* _斜_ >引"                                                          # 图里画原文
+    assert P.md_escape("*粗* _斜_") != "*粗* _斜_"                                                                      # Discord 文字里转义
+
+
+def test_over_long_provider_is_asked_once_more_then_cut():
+    rep = rift()
+    calls = []
+
+    class Long(C.Provider):
+        name = "ai"
+
+        def generate(self, game_ctx, player_ctx, tone="roast"):
+            calls.append(bool(game_ctx.get("retry")))
+            return "这一句写得实在是太长了，长到一行根本放不下。" if not game_ctx.get("retry") else "重写之后还是太长太长太长太长太长太长。"
+    try:
+        C.PROVIDERS["ai"] = Long
+        C.set_provider("ai")
+        out = C.assign(rep)
+        assert calls[:2] == [False, True] and out["by"] == "ai" and out["status"] == "ok"
+        assert all(len(s) <= 18 for s in out["zh"].values()) and set(out["zh"]) == {p.key for p in P.squad(rep)}
+    finally:
+        C.PROVIDERS["ai"] = C.AIProvider
+        C.set_provider("template")
+
+
+def test_who_gets_a_comment():
+    rep = rift()
+    assert set(rep.comments["zh"]) == {p.key for p in rep.mine} and not any(p.comment for p in rep.others)
+    arena = other(3, "CHERRY")
+    assert set(arena.comments["zh"]) == {p.key for p in P.squad(arena)} and len(arena.comments["zh"]) == 2      # 斗魂：只有我方两人
+    aram = other(2, "ARAM")
+    assert len(aram.comments["zh"]) == 5
+    P.squad(rep)[-1].afk = True                                                                                 # 挂机没有短评
+    assert len(C.assign(rep)["zh"]) == 4
+
+
+# ================================================================ 整卡（§3.6，验收 A2 / B1b）
+def size(png):
+    from PIL import Image
+    return Image.open(io.BytesIO(png)).size
+
+
+def test_card_heights_follow_the_spec_table():
+    rep = rift()
+    png, info, rows = card(rep)
+    assert info == {"w": 550, "h": 344, "layout": "wide", "comment_rows": 5, "rev": "cm"} and size(png) == (1650, 1032)
+    png0, info0, _ = card(rep, comments=False)
+    assert info0["h"] == 284 and info0["comment_rows"] == 0 and info0["rev"] == "base" and size(png0) == (1650, 852)
+    rows[1]["comment"] = rows[4]["comment"] = ""                               # 5 人里 2 人没有 → 那两行收回两层，不留空
+    i2: dict = {}
+    charts.render_card(rows, charts.head_from_report(rep, "zh"), "zh", P.curve_of(rep), "wide", i2)
+    assert i2["h"] == 344 - 2 * 12 and i2["comment_rows"] == 3
+    assert card(rep, layout="tall")[1]["h"] == 685 and card(rep, layout="tall", comments=False)[1]["h"] == 575
+    assert card(rift(timeline=False))[1]["h"] == 344                           # 没有时间线：排名占满全宽，卡高不变
+    for lang in ("zh", "en"):
+        for r, lay in ((rep, "wide"), (rep, "tall"), (other(2, "ARAM"), "wide"), (other(3, "CHERRY"), "wide"), (other(3, "CHERRY"), "tall")):
+            png, info, _ = card(r, lang, lay)
+            w, h = size(png)
+            assert png and len(png) <= 400 * 1024 and (w, h) == (info["w"] * 3, info["h"] * 3)
+            if lay == "wide":
+                assert w == 1650 and h <= 1050 and w / h >= 11 / 7
+            else:
+                assert w == 1200 and h <= 2160
+
+
+def test_arena_card_only_my_two_players_have_comments():
+    rep = other(3, "CHERRY")
+    _png, info, rows = card(rep)
+    assert info["h"] == 294 and info["comment_rows"] == 2 and sum(1 for r in rows if r["comment"]) == 2
+    assert all(r["mine"] for r in rows if r["comment"])
+    assert card(rep, comments=False)[1]["h"] == 277
+    mine = [r for r in rows if r["mine"]]
+    mine[0]["comment"] = ""                                                    # 我方一人缺：那一格第三层空着，另一格照画
+    i2: dict = {}
+    charts.render_card(rows, charts.head_from_report(rep, "zh"), "zh", None, "wide", i2)
+    assert i2["h"] == 294 and i2["comment_rows"] == 1
+
+
+def test_comment_is_one_line_and_cut_by_width():
+    from PIL import ImageFont  # noqa: F401
+    ty = charts._Type(6)
+    slot = 304 - 42
+    assert ty.width("被单杀四次还在硬打，下把换个英雄吧。", 13) <= slot and ty.width("Shields so thick nobody saw HP move.", 13) <= slot
+    assert ty.width("被单杀四次还在硬打，下把换个英雄吧。", 17) <= 340
+    wide = "WWWW WWWW, WWWWWWWW WWWWWWWW WWWWWWWW"
+    cut = charts.cm_fit(ty, wide, 13, 240)
+    assert ty.width(cut, 13) <= 240 and cut == "WWWW WWWW"                     # 宽字母：按宽度截在分句标点
+    hard = charts.cm_fit(ty, "W" * 36, 13, 240)
+    assert hard.endswith("…") and ty.width(hard, 13) <= 240
+    assert charts.cm_fit(ty, "一行\n两行", 13, 240) == "一行 两行"
+
+
+def test_alt_text_carries_the_comments_and_stays_under_1000():
+    rep = rift()
+    _png, _info, rows = card(rep)
+    head = charts.head_from_report(rep, "zh")
+    alt = charts.card_alt(rows, head, "zh", P.curve_of(rep))
+    assert alt.count("「") == 5 and alt.count("短评：") == 1 and all(r["comment"] in alt for r in rows) and len(alt) <= 1000
+    assert charts.card_alt(rows, head, "zh", P.curve_of(rep), by_ai=True).count("短评（AI 生成）：") == 1
+    assert "短评" not in charts.card_alt(rows, head, "zh", P.curve_of(rep), comments=False)
+    for r in rows:
+        r["name"], r["title"] = "名" * 60, "称" * 90
+    long = charts.card_alt(rows, head, "zh", P.curve_of(rep))
+    assert len(long) <= 1000
+
+
+# ================================================================ 先发后编辑（§2.6，验收 B9）
+class Slow(C.Provider):
+    name = "ai"
+    slow = True
+    gate = threading.Event()
+    text = {"zh": "晚到的短评 @here <@123> 来了。", "en": "Late line @everyone arrives."}
+
+    def generate(self, game_ctx, player_ctx, tone="roast"):
+        Slow.gate.wait(5)
+        return Slow.text[game_ctx.get("lang") or "zh"]
+
+
+@pytest.fixture
+def slow(monkeypatch):
+    Slow.gate = threading.Event()
+    monkeypatch.setitem(C.PROVIDERS, "ai", Slow)
+    monkeypatch.setattr(C, "WAIT_S", 0.05)
+    C.set_provider("ai")
+    yield Slow
+    Slow.gate.set()
+    C.set_provider("template")
+
+
+def _pg(tmp_path, general):
+    return P.PostGame(types.SimpleNamespace(general=general), str(tmp_path / "hof.json"))
+
+
+def _join(name):
+    for t in threading.enumerate():
+        if t.name == name:
+            t.join(5)
+
+
+def test_fast_comments_go_out_with_the_first_post(tmp_path, monkeypatch):
+    rep = rift()
+    sent, edits = [], []
+    monkeypatch.setattr(D, "post_info", lambda g, data, **kw: (sent.append(data), (True, "", {"key": "a" * 24, "message_id": MID}))[1])
+    monkeypatch.setattr(D, "edit", lambda *a, **kw: (edits.append(a), (True, ""))[1])
+    assert _pg(tmp_path, dict(BOT)).send(rep) == (True, "")
+    assert sent[0]["card"]["comment_rows"] == 5 and sent[0]["comments"]["status"] == "ok" and not edits
+    assert not any(t.name == "report-edit" for t in threading.enumerate())
+
+
+def test_bot_posts_bare_card_then_edits_once_without_mentions(tmp_path, monkeypatch, slow):
+    rep = rift()
+    for p in rep.mine:
+        p.name = "@everyone"
+    P.assign_titles(rep)
+    assert rep.comments["status"] == "pending" and not rep.comments["zh"]
+    posts = []
+
+    class Sess:
+        def post(self, url, json=None, timeout=None, headers=None):
+            posts.append((url, json))
+            return types.SimpleNamespace(status_code=200, json=lambda: {"ok": True, "key": "a" * 24, "message_id": MID, "edit": True})
+
+        def get(self, url, timeout=None):
+            return types.SimpleNamespace(json=lambda: {"discord": True, "discord_v": 3})
+    monkeypatch.setattr(D, "requests", Sess())
+    pg = _pg(tmp_path, dict(BOT))
+    assert pg.send(rep, auto=True) == (True, "")
+    first = posts[0][1]
+    assert posts[0][0].endswith("/discord/post") and first["card"]["comment_rows"] == 0 and first["card"]["h"] == 284
+    assert first["comments"]["status"] == "pending" and all(pl["comment"] == "" for pl in first["players"])
+    assert rep.report_msg["id"] == MID and rep.report_msg["rev"] == "base"
+    slow.gate.set()
+    _join("commentary")
+    _join("report-edit")
+    assert len(posts) == 2 and posts[1][0].endswith("/discord/edit") and rep.report_msg["rev"] == "cm"
+    e = posts[1][1]
+    assert e["key"] == "a" * 24 and e["message_id"] == MID and e["channel_id"] == BOT["discord_channel_id"] and e["card"]
+    assert size(__import__("base64").b64decode(e["card"])) == (1650, 1032)                      # 重新画的整卡：5 行都带短评
+    msg = e["message"]
+    assert msg["allowed_mentions"] == {"parse": []} and msg["flags"] == D.F_V2
+    comps = msg["components"][0]["components"]
+    assert comps[0]["type"] == 12 and comps[0]["items"][0]["media"]["url"] == "{IMG}/cardcm.png"      # 换了图名，下拉 / 按钮还在
+    assert "晚到的短评 来了。" in comps[0]["items"][0]["description"] and "短评（AI 生成）：" in comps[0]["items"][0]["description"]
+    ids = [c.get("custom_id") for row in comps[1:] for c in row["components"]]
+    first_ids = [c.get("custom_id") for row in first["message"]["components"][0]["components"][1:] for c in row["components"]]
+    assert ids == first_ids and ids[0] == "ss|{K}|0|s"
+    s = json.dumps(e, ensure_ascii=False)
+    assert "@here" not in s and "<@123>" not in s and "AI 点评" not in s                           # 短评里的提及在清洗时就删掉了
+    assert all("晚到的短评 来了。" in pl["short"] for pl in e["players"])
+    assert pg.edit_comments(rep) == (False, "no_message") and len(posts) == 2                     # 只编辑一次
+    assert rep.comments["received_at"] <= 120
+
+
+def test_webhook_edit_replaces_the_attachment(tmp_path, monkeypatch, slow):
+    rep = rift()
+    calls = []
+
+    def fake(method):
+        def f(url, **kw):
+            calls.append((method, url, kw))
+            return types.SimpleNamespace(status_code=200, json=lambda: {"id": MID})
+        return f
+    monkeypatch.setattr(P.requests, "post", fake("POST"))
+    monkeypatch.setattr(P.requests, "patch", fake("PATCH"))
+    pg = _pg(tmp_path, {"language": "zh", "discord_hooks": [{"name": "x", "url": HOOK}]})
+    assert pg.send(rep) == (True, "")
+    m, url, kw = calls[0]
+    assert m == "POST" and url == HOOK + "?wait=true&with_components=true"
+    first = json.loads(kw["data"]["payload_json"])
+    name = f"card-{rep.game_id}.png"
+    assert [a["filename"] for a in first["attachments"]] == [name, "matrix.png"] and "「" not in first["attachments"][0]["description"]
+    assert rep.report_msg["id"] == MID and rep.report_msg["v2"] is True
+    slow.gate.set()
+    _join("commentary")
+    _join("report-edit")
+    assert len(calls) == 2
+    m, url, kw = calls[1]
+    assert m == "PATCH" and url == f"{HOOK}/messages/{MID}?with_components=true"
+    pl = json.loads(kw["data"]["payload_json"])
+    cm = f"card-{rep.game_id}-cm.png"
+    assert pl["allowed_mentions"] == {"parse": []} and pl["flags"] == P.F_V2 and "username" not in pl
+    assert [a["filename"] for a in pl["attachments"]] == [cm, "matrix.png"] and name not in json.dumps(pl)     # 只列新图 → 旧整卡被删
+    assert kw["files"]["files[0]"][0] == cm and size(kw["files"]["files[0]"][1]) == (1650, 1032)
+    assert pl["components"][0]["components"][0]["items"][0]["media"]["url"] == "attachment://" + cm
+    assert "晚到的短评 来了。" in pl["attachments"][0]["description"] and len(pl["components"]) == len(first["components"])
+    assert rep.report_msg["rev"] == "cm" and rep.report_msg["attachment"] == cm
+
+
+def test_edit_retries_once_on_429_and_gives_up_after_120_seconds(tmp_path, monkeypatch, slow):
+    codes, waits = [429, 200], []
+
+    def patch(url, **kw):
+        c = codes.pop(0)
+        return types.SimpleNamespace(status_code=c, json=lambda: {"retry_after": 0.7})
+    monkeypatch.setattr(P.requests, "patch", patch)
+    assert P.edit_discord(HOOK, MID, {"flags": P.F_V2, "components": []}, [("card-1-cm.png", b"x")], sleep=waits.append) == (True, "")
+    assert waits == [0.7] and not codes
+    assert P.edit_discord(HOOK, "nope", {}, [])[0] is False
+    # 第 121 秒才到 → 不编辑
+    rep = rift()
+    monkeypatch.setattr(C, "EDIT_S", 0.05)
+    monkeypatch.setattr(D, "post_info", lambda g, data, **kw: (True, "", {"key": "a" * 24, "message_id": MID}))
+    edits = []
+    monkeypatch.setattr(D, "edit", lambda *a, **kw: (edits.append(a), (True, ""))[1])
+    pg = _pg(tmp_path, dict(BOT))
+    assert pg.send(rep) == (True, "")
+    _join("report-edit")
+    assert not edits and rep.comments["status"] == "late" and rep.report_msg["rev"] == "base"
+    slow.gate.set()
+    _join("commentary")
+    assert not edits
+
+
+def test_comments_setting_and_migration():
+    from seamstress import config
+    assert config.DEFAULTS["general"]["discord_comments"] == "on" if "general" in getattr(config, "DEFAULTS", {}) else True
+    assert P.comments_setting({}) and not P.comments_setting({"discord_comments": "off"})
+    assert not P.comments_setting({"discord_ai_line": "off"}) and P.comments_setting({"discord_ai_line": "off", "discord_comments": "on"})
+    rep = rift()
+    pack = P.card_bundle(rep, "zh", {"discord_comments": "off"})
+    assert pack["status"] == "off" and pack["info"]["comment_rows"] == 0 and "「" not in pack["alt"]
+    assert "「" not in P.text_fallback(rep, "zh", False) and P.text_fallback(rep, "zh").count("「") == 5
+
+
+# ================================================================ 评分标准不对外公布（owner；验收 B1c / B1d / §9.3）
+SCALE_PHRASES = ("0–100", "0-100", "0~100", "/ 100", "/100", "3.0–16.0", "3.0-16.0", "3–16", "3-16", "基线", "加权", "权重", "竖刻度",
+                 "同分路平均", "平均分", "分路加权", "baseline", "weight", "out of 100", "out of 16", "0 to 100", "3.0 to 16.0",
+                 "AI 点评", "AI comment", "AI 评价")
+
+
+def visible_strings(rep, lang):
+    """一局战报里别人看得到的全部文字：机器人三代主消息、下拉 / 按钮回执、Webhook V2、embed 降级、文字兜底、替代文字。"""
+    out = []
+    b = D.bundle(rep, {**BOT, "language": lang})
+    out.append(json.dumps([b["message"], b["alt"], b["labels"]], ensure_ascii=False))
+    out += [pl["short"] + "\n" + pl["full"] for pl in b["players"]] + [b["board"], b["ach"], b["extra"], b["mtext"]]
+    v2, _files = P.webhook_v2(rep, lang, {})
+    out.append(json.dumps(v2, ensure_ascii=False))
+    pl, _f = P.with_images(rep, P.discord_payload(rep, lang), lang)
+    out.append(json.dumps({k: v for k, v in pl.items() if k != "_plain"}, ensure_ascii=False) + json.dumps(pl.get("_plain"), ensure_ascii=False))
+    out.append(P.text_fallback(rep, lang))
+    return out
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_no_scoring_standard_in_anything_others_can_see(lang):
+    reps = [rift(), rift(5, timeline=False), other(2, "ARAM"), other(3, "CHERRY"), P.sample_report()]
+    for rep in reps:
+        for s in visible_strings(rep, lang):
+            low = s.lower()
+            hit = [p for p in SCALE_PHRASES if p.lower() in low]
+            assert not hit, (hit, s[:300])
+    # 图里画的固定文字（charts.TEXT / 轴名 / 分路）和短评模板
+    fixed = json.dumps([charts.TEXT, charts.AXIS_SHORT, charts.ROLE_SHORT, D.BTEXT, [t[1:] for t in C.T]], ensure_ascii=False).lower()
+    fixed = fixed.replace("短评（ai 生成）", "").replace("(ai-generated)", "")
+    assert not [p for p in SCALE_PHRASES if p.lower() in fixed] and "平均" not in fixed and "average" not in fixed.replace("average. memorable", "")
+
+
+def test_no_scoring_standard_in_the_app_panel_strings():
+    """App 战报面板 / 回顾页的文案（i18n.js 里 db_* / rc_* / dc_* / set_dc_* 键，全部语言）不解释评分口径。"""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("no node")
+    prog = ("const fs=require('fs'),vm=require('vm');const c={};vm.createContext(c);"
+            "vm.runInContext(fs.readFileSync(process.argv[1],'utf8')+';globalThis.o=I18N',c);process.stdout.write(JSON.stringify(c.o))")
+    i18n = json.loads(subprocess.run([node, "-e", prog, os.path.join(ROOT, "seamstress", "ui", "i18n.js")],
+                                     capture_output=True, text=True, check=True).stdout)
+    bad = []
+    for lang, table in i18n.items():
+        for k, v in table.items():
+            if not k.startswith(("db_", "rc_", "dc_", "set_dc_", "s8_", "ax_")) or not isinstance(v, str):
+                continue
+            low = v.lower()
+            bad += [(lang, k, p) for p in SCALE_PHRASES if p.lower() in low]
+    assert not bad, bad[:20]

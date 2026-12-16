@@ -24,6 +24,7 @@ function makeNs() {
         const state = {alarm: null, data, storage: {
           async get(k) { return data.has(k) ? structuredClone(data.get(k)) : undefined; },
           async put(k, v) { data.set(k, structuredClone(v)); },
+          async delete(k) { data.delete(k); },
           async deleteAll() { data.clear(); },
           async setAlarm(t) { state.alarm = t; },
         }};
@@ -46,7 +47,9 @@ globalThis.fetch = async (url, init = {}) => {
   calls.push({url: String(url), init});
   const u = String(url);
   if (!u.startsWith("https://discord.com/api/v10/")) throw new Error("unexpected fetch " + u);
-  const r = u.endsWith("/applications/@me") ? api.me : /\/channels\/\d+\/messages$/.test(u) ? api.send : {status: 404, body: {}};
+  const r = u.endsWith("/applications/@me") ? api.me : /\/channels\/\d+\/messages$/.test(u) ? api.send
+    : /\/channels\/\d+\/messages\/\d+$/.test(u) && init.method === "PATCH" ? (Array.isArray(api.edit) ? api.edit.shift() : api.edit) || {status: 200, body: {}}
+    : {status: 404, body: {}};
   if (r.throw) throw new Error("down");
   return new Response(JSON.stringify(r.body), {status: r.status, headers: {"content-type": "application/json"}});
 };
@@ -316,6 +319,52 @@ await t("r210_round2_dedup_mtext_players", async () => {
   ok(k.data.components[0].components[0].content === "s17" && k.data.components.length === 1, "player 17; full == short → no expand button");
   r = await post(env, bundle({v: 3, players: Array.from({length: 26}, () => ({name: "x"}))}));
   ok(r.status === 400, "26 players rejected");
+});
+
+await t("r210_round2_edit_late_comments", async () => {
+  // ui-spec v6 §2.6：短评晚到 → /discord/edit 把原消息里的整卡换成带短评的（只一次），编辑不产生提及
+  const env = {DISCORD: makeNs()};
+  const edit = (body, auth = TOKEN) => worker.fetch(req("/discord/edit", {method: "POST", body: JSON.stringify(body),
+    headers: auth ? {Authorization: auth, "content-type": "application/json"} : {}}), env);
+  const card = Buffer.alloc(1024, 9).toString("base64"), card2 = Buffer.alloc(2048, 5).toString("base64");
+  let r = await post(env, bundle({v: 3, images: {card}}));
+  const j = await r.json();
+  ok(j.ok && j.edit === true && j.message_id === "345678901234567890", "post reports the message id and that edits are supported");
+  const msg = {flags: 1 << 15, allowed_mentions: {parse: ["everyone", "users"]}, components: [{type: 17, components: [
+    {type: 12, items: [{media: {url: "{IMG}/cardcm.png"}, description: "@everyone <@123> alt"}]},
+    {type: 1, components: [{type: 3, custom_id: "ss|{K}|0|s", options: [{label: "@everyone", value: "0"}]}]}]}]};
+  const body = {key: j.key, channel_id: CHANNEL, message_id: j.message_id, message: msg, card: card2,
+                players: [{short: "short A cm", full: "full A cm"}]};
+  ok((await edit(body, "")).status === 401, "needs the bot token");
+  ok((await edit({...body, key: "nope"})).status === 400 && (await edit({...body, card: ""})).status === 400, "bad payloads");
+  ok((await edit({...body, key: "0".repeat(24)})).status === 404, "unknown / expired key");
+  ok((await edit({...body, message_id: "345678901234567891"})).status === 403, "must be the message this key posted");
+  ok((await edit({...body, channel_id: "334567890123456789"})).status === 403, "must be the same channel");
+  // Discord 拒绝 → 撤回，旧图还在，之后还能再试
+  api.edit = {status: 500, body: {}};
+  r = await edit(body);
+  ok(r.status === 502, "edit failure surfaces");
+  ok((await worker.fetch(req(`/discord/img/${j.key}/card.png`), env)).status === 200, "old card kept after a failed edit");
+  ok((await worker.fetch(req(`/discord/img/${j.key}/cardcm.png`), env)).status === 404, "new card rolled back");
+  let k = await (await press(env, `ss|${j.key}|0|d`)).json();
+  ok(JSON.stringify(k).includes("short A") && !JSON.stringify(k).includes("short A cm"), "player text rolled back");
+  // 429 → 按 retry_after 重试一次
+  api.edit = [{status: 429, body: {retry_after: 0.01}}, {status: 200, body: {}}];
+  calls = [];
+  r = await edit(body);
+  ok(r.status === 200 && (await r.json()).ok, "edit ok after one retry");
+  const patches = calls.filter(c => c.init.method === "PATCH");
+  ok(patches.length === 2 && patches[0].url.endsWith(`/channels/${CHANNEL}/messages/${j.message_id}`), "PATCH to the original message, retried once");
+  const sent = JSON.parse(patches[1].init.body);
+  ok(JSON.stringify(sent.allowed_mentions) === '{"parse":[]}' && sent.flags === 1 << 15, "allowed_mentions forced to parse: [] and V2 flag kept");
+  const s = JSON.stringify(sent);
+  ok(s.includes(`/discord/img/${j.key}/cardcm.png`) && s.includes(`ss|${j.key}|0|s`) && !s.includes("{K}") && !s.includes("{IMG}"), "new image url, same custom_id key");
+  const img = await worker.fetch(req(`/discord/img/${j.key}/cardcm.png`), env);
+  ok(img.status === 200 && (await img.arrayBuffer()).byteLength === 2048, "new card served");
+  ok((await worker.fetch(req(`/discord/img/${j.key}/card.png`), env)).status === 404, "old card removed: only one card left");
+  k = await (await press(env, `ss|${j.key}|0|d`)).json();
+  ok(JSON.stringify(k).includes("short A cm"), "player text updated");
+  ok((await edit(body)).status === 409, "only one edit per report");
 });
 
 process.stdout.write(JSON.stringify({pass, fail}));

@@ -2677,9 +2677,11 @@ def _multipart(url: str, payload: dict, files: list, timeout: float):
 
 def _msg_id(r) -> str:
     try:
-        return str((r.json() or {}).get("id") or "")
+        j = r.json()
+        mid = str(j.get("id") or "") if isinstance(j, dict) else ""
     except Exception:
         return ""
+    return mid if re.fullmatch(r"\d{15,21}", mid) else ""
 
 
 def edit_discord(url: str, message_id: str, payload: dict, files: list, v2: bool = True, timeout: float = 15,
