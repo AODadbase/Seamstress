@@ -155,7 +155,9 @@ def test_script_structure_and_accuracy(reps):
             elif team:
                 assert team.rstrip("。.") in txt and kinds.index("team") < kinds.index("roast")
             else:
-                assert "dragged" in kinds and VS.who(mvp, lang) in txt and P.comment_of(mvp, rep, lang) in txt
+                assert "dragged" in kinds and VS.who(mvp, lang) in txt
+                # R212 fix S4：后两名都挨骂时，心疼 MVP 的短评放得下才念
+                assert P.comment_of(mvp, rep, lang) in txt or "roast2" in kinds
             assert VS.who(worst, lang) in txt and P.comment_of(worst, rep, lang) in txt
             assert not VS.has_score_words(txt), txt
             for k, t in s["parts"]:                                             # 串场词：模式用词

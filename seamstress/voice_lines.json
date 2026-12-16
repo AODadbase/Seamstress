@@ -81,5 +81,12 @@
   {"id": "cl-03", "slot": "close", "result": "loss", "mode": "any", "zh": "别上头，歇一下再排。", "en": "Take a breather, then go again."},
   {"id": "cl-04", "slot": "close", "result": "loss", "mode": "any", "zh": "复盘完毕，下把见。", "en": "Review done. Next one."},
   {"id": "cl-05", "slot": "close", "result": "loss", "mode": "any", "zh": "输了别吵，下一把。", "en": "No blame games. Requeue."},
-  {"id": "cl-06", "slot": "close", "result": "loss", "mode": "any", "zh": "先冷静，再排队。", "en": "Deep breath. Next one."}
+  {"id": "cl-06", "slot": "close", "result": "loss", "mode": "any", "zh": "先冷静，再排队。", "en": "Deep breath. Next one."},
+
+  {"id": "al-01", "slot": "also", "result": "any", "mode": "any", "zh": "还有{who}。", "en": "Also, {who}."},
+  {"id": "al-02", "slot": "also", "result": "any", "mode": "any", "zh": "顺便点名{who}。", "en": "And {who}, too."},
+  {"id": "al-03", "slot": "also", "result": "any", "mode": "any", "zh": "{who}也别想跑。", "en": "{who}, you're not off the hook."},
+  {"id": "al-04", "slot": "also", "result": "any", "mode": "any", "zh": "同样要挨骂的，{who}。", "en": "Also on the list: {who}."},
+  {"id": "al-05", "slot": "also", "result": "any", "mode": "any", "zh": "紧随其后，{who}。", "en": "Right behind: {who}."},
+  {"id": "al-06", "slot": "also", "result": "any", "mode": "any", "zh": "{who}，你也有份。", "en": "{who} gets a share of this."}
 ]

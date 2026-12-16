@@ -30,7 +30,9 @@ from . import commentary as C
 log = logging.getLogger(__name__)
 
 LINES_FILE = "voice_lines.json"
-SLOTS = ("open", "mvp", "roast", "weak", "title", "dragged", "team", "close")
+SLOTS = ("open", "mvp", "roast", "weak", "title", "dragged", "team", "close", "also")
+# 垫底但打得不差：只用不骂人的串场词（weak），不念毒舌称号（R212 fix S3）
+MILD_TRIGGERS = frozenset({"", "decent_but_last", "solid", "mediocre"})
 MIN_S, MAX_S = 10.0, 20.0              # 目标时长（秒）
 TARGET_S = 17.0                        # 选可选段落时按这个估计值收（给实际合成留余量）
 ZH_CPS = 4.5                           # 中文：字 / 秒
@@ -167,7 +169,8 @@ def estimate(text: str, lang: str = "zh", speed: float = 1.0) -> float:
 
 # ---------------------------------------------------------------- 谁被点到
 def cast(rep) -> dict:
-    """{"mvp": 第一名, "worst": 最后一名, "worst2": 倒数第二, "team": 全队一句话有没有}（我们这一队 / 斗魂小队，挂机的不算）。"""
+    """{"mvp": 第一名, "worst": 最后一名, "worst2": 倒数第二}（我们这一队 / 斗魂小队，挂机的不算）。
+    1 人：只有 MVP；2 人（斗魂双人 / 只剩两个没挂机）：MVP + 最后一名；≥ 3 人：再加倒数第二（R212 fix S4："后 2 名可以毒舌一点"）。"""
     from . import postgame as P
     team = [p for p in P.squad(rep) if not getattr(p, "afk", False) and not getattr(p, "bot", False)]
     out = {"team_n": len(team), "mvp": None, "worst": None, "worst2": None}
@@ -176,7 +179,7 @@ def cast(rep) -> dict:
     out["mvp"] = next((p for p in team if p.mvp), team[0])
     if len(team) >= 2:
         out["worst"] = team[-1]
-        if len(team) >= 4:
+        if len(team) >= 3:
             out["worst2"] = team[-2]
     return out
 
@@ -187,6 +190,36 @@ def _comment(rep, p, lang: str) -> str:
 
 def _band(rep, p) -> str:
     return str((((rep.comments or {}).get("meta") or {}).get(p.key) or {}).get("band") or "")
+
+
+def _arena_placed_well(rep) -> bool:
+    """斗魂：我们小队名次在前一半（第 1–4 名 / 8 队）→ 整队不算"打得差"。"""
+    me = next((p for p in rep.players if getattr(p, "me", False)), None)
+    n = int(getattr(me, "place", 0) or 0) if me else 0
+    teams = len({(getattr(q, "sub", None) or q.team) for q in rep.players})
+    return 0 < n <= max(1, teams // 2)
+
+
+def poor(rep, p) -> bool:
+    """这个人这局是不是真的打得差（才配毒舌的串场词 / 毒舌称号）：档位是 bottom、触发词不是"打得不差只是排最后"这一类，
+    斗魂小队名次在前一半的不算。"""
+    if p is None or _band(rep, p) != "bottom":
+        return False
+    trig = str((((rep.comments or {}).get("meta") or {}).get(p.key) or {}).get("trigger") or "")
+    if trig in MILD_TRIGGERS:
+        return False
+    from . import commentary as _C
+    if _C._profile(rep) == "arena" and _arena_placed_well(rep):
+        return False
+    return True
+
+
+def _roast_title(p) -> bool:
+    try:
+        from . import broadcast
+        return broadcast.is_roast(getattr(p, "btitle", "") or "")
+    except Exception:
+        return False
 
 
 def _title(rep, p, lang: str) -> str:
@@ -289,34 +322,52 @@ def build(rep, lang: str = "zh", budget_s: float = TARGET_S, speed: float = 1.0,
         if text:
             segs.append([kind, text, rank, group, slot, lid])
 
-    def person(kind: str, slot: str, p, rank: int, group: str, title_rank: int | None = None) -> None:
+    def person(kind: str, slot: str, p, rank: int, group: str, title_rank: int | None = None, line_rank: int | None = None) -> None:
+        if slot == "roast" and title_rank is not None and not _roast_title(p):
+            title_rank = None                     # 毒舌串场词后面不接夸人的称号（"最该反省的……送一个称号：拔塔专家"）
+        if slot == "weak" and title_rank is not None and _roast_title(p):
+            title_rank = None                     # 不骂人的串场词后面也不接毒舌称号
         add(kind, rank, group, slot, who=who(p, lang))
         if title_rank is not None:
             t = _title(rep, p, lang)
             if t:
                 add(kind + "_title", title_rank, group + "_t", "title", title=t)
         c = _comment(rep, p, lang)
+        if c and has_score_words(c):              # 卡上那句碰到了评分类的词（scoreboard / points…）：语音里不念
+            c = ""
         if c:
-            add(kind + "_line", rank, group, text=_ensure_end(c, lang))
+            if line_rank is None:
+                add(kind + "_line", rank, group, text=_ensure_end(c, lang))
+            else:                                 # 这句短评单独成组：放不下就只念串场词
+                add(kind + "_line", line_rank, group + "_l", text=_ensure_end(c, lang))
 
     place = _place_text(rep, lang) if profile == "arena" else ""
     add("open", 0, "open", "open", place=place)
-    worst_slot = "roast" if worst is not None and _band(rep, worst) == "bottom" else "weak"
+    # R212 fix S3：毒舌串场词只给真的打得差的人；垫底但打得不差（decent_but_last、斗魂名次靠前…）→ 不骂人的串场词。
+    # R212 fix S4：后 2 名都打得差 → 两个都点名：最后一名必念；倒数第二（不是 MVP）用一句短串场词（also），放得下再加他那句短评
+    # （都是档 1：放得下就念，排在称号 / 收尾 / 心疼 MVP 的短评之前）。
+    worst_slot = "roast" if poor(rep, worst) else "weak"
+    second = worst2 is not None and worst2 is not mvp and worst2 is not worst and poor(rep, worst2)
     if result == "win":
         person("mvp", "mvp", mvp, 0, "mvp", title_rank=3)
         if worst is not None:
-            person("roast", worst_slot, worst, 0, "worst", title_rank=1)
-        if worst2 is not None and _band(rep, worst2) == "bottom":
-            person("roast2", "roast", worst2, 3, "worst2")
+            person("roast", worst_slot, worst, 0, "worst", title_rank=2)
+        if second:
+            person("roast2", "also" if worst_slot == "roast" else "roast", worst2, 1, "worst2", line_rank=1)
     else:
         if team_line:
             add("team", 0, "team", "team", line=_ensure_end(team_line, lang))
         if worst is not None:
-            person("roast", worst_slot, worst, 0, "worst", title_rank=1)
+            person("roast", worst_slot, worst, 0, "worst", title_rank=2)
+        if second:
+            person("roast2", "also" if worst_slot == "roast" else "roast", worst2, 1, "worst2", line_rank=1)
         if mvp is not None and mvp is not worst:
-            person("dragged", "dragged", mvp, 2 if team_line else 0, "dragged")
-        if worst2 is not None and _band(rep, worst2) == "bottom" and not team_line:
-            person("roast2", "roast", worst2, 3, "worst2")
+            if team_line:
+                person("dragged", "dragged", mvp, 2, "dragged")
+            elif second:                          # 两个人挨骂时：心疼 MVP 那句串场词必念，他的短评放得下才念（在倒数第二之后）
+                person("dragged", "dragged", mvp, 0, "dragged", line_rank=2)
+            else:
+                person("dragged", "dragged", mvp, 0, "dragged")
     add("close", 2, "close", "close")
 
     def est(groups: set) -> float:

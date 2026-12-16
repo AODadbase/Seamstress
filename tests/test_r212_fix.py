@@ -127,3 +127,102 @@ def test_app_wires_abort_into_phase_changes_and_shutdown():
     assert 'self.voice.abort("quit", wait=2.5, quick=True)' in src
     assert src.index('self.voice.abort("quit"') < src.index("self.director.shutdown()")
     assert "aborted" in V.RESULTS
+
+
+# ================================================================ S3 / S4：串场词跟着档位走；后两名都打得差 → 两个都点名
+def _slot_of(text, lines, who_s, lang="zh"):
+    for ln in lines:
+        try:
+            if ln[lang].format(who=who_s) == text:
+                return ln["slot"]
+        except (KeyError, IndexError):
+            pass
+    return ""
+
+
+def _set(rep, p, band, trig):
+    rep.comments["meta"][p.key] = {"band": band, "trigger": trig}
+
+
+def test_decent_but_last_gets_a_mild_lead_in_and_no_roast_title():
+    from seamstress import broadcast
+    lines = VS.load_lines()
+    for seed in range(1, 9):
+        for win in (True, False):
+            rep = T.rift(seed, win=win)
+            cs = VS.cast(rep)
+            w = cs["worst"]
+            _set(rep, w, "bottom", "decent_but_last")
+            for lang in ("zh", "en"):
+                s = VS.build(rep, lang)
+                lead = [t for k, t in s["parts"] if k == "roast"][0]
+                assert _slot_of(lead, lines, VS.who(w, lang), lang) == "weak", (seed, lead)
+                assert "反省" not in lead
+                if "roast_title" in [k for k, _ in s["parts"]]:
+                    assert not broadcast.is_roast(w.btitle)
+
+
+def test_genuinely_poor_worst_gets_a_roast_lead_in_and_no_praise_title():
+    from seamstress import broadcast
+    lines = VS.load_lines()
+    for seed in range(1, 9):
+        rep = T.rift(seed, win=True)
+        w = VS.cast(rep)["worst"]
+        _set(rep, w, "bottom", "feed")
+        s = VS.build(rep, "zh")
+        lead = [t for k, t in s["parts"] if k == "roast"][0]
+        assert _slot_of(lead, lines, VS.who(w, "zh")) == "roast"
+        if "roast_title" in [k for k, _ in s["parts"]]:
+            assert broadcast.is_roast(w.btitle)
+
+
+def test_arena_squad_that_placed_well_is_not_roasted():
+    rep = T.other(2, "CHERRY")
+    me = next(p for p in rep.players if p.me)
+    w = VS.cast(rep)["worst"]
+    if w is None:
+        pytest.skip("solo arena squad")
+    _set(rep, w, "bottom", "arena_passenger")
+    me.place = 1
+    assert VS.poor(rep, w) is False
+    me.place = 8
+    assert VS.poor(rep, w) is True
+
+
+def test_both_bottom_players_are_roasted_when_both_played_poorly():
+    hits = 0
+    for seed in range(1, 9):
+        for win in (True, False):
+            rep = T.rift(seed, win=win)
+            cs = VS.cast(rep)
+            w, w2 = cs["worst"], cs["worst2"]
+            assert w2 is not None and w2 is not cs["mvp"]
+            _set(rep, w, "bottom", "feed")
+            _set(rep, w2, "bottom", "no_damage")
+            rep.team_comment = {}
+            for lang in ("zh", "en"):
+                s = VS.build(rep, lang)
+                kinds = [k for k, _ in s["parts"]]
+                assert VS.MIN_S <= s["est"] <= VS.MAX_S, s["text"]
+                assert kinds.index("roast") < kinds.index("roast2")             # 最差的先念
+                assert VS.who(w2, lang) in s["text"]
+                hits += "roast2_line" in kinds
+                if not win:
+                    assert "dragged" in kinds
+            # 倒数第二打得不差 → 不点名
+            _set(rep, w2, "bottom", "decent_but_last")
+            assert "roast2" not in [k for k, _ in VS.build(rep, "zh")["parts"]]
+    assert hits >= 16                                                          # 大多数时候他那句短评也放得下
+
+
+def test_small_squads():
+    rep = T.other(3, "CHERRY")
+    from seamstress import postgame as P
+    team = [p for p in P.squad(rep) if not p.afk and not getattr(p, "bot", False)]
+    cs = VS.cast(rep)
+    if len(team) == 2:
+        assert cs["worst"] is team[1] and cs["worst2"] is None
+    for p in team[1:]:
+        p.afk = True                                                           # 只剩一个人：只念 MVP
+    cs = VS.cast(rep)
+    assert cs["worst"] is None and cs["worst2"] is None and cs["mvp"] is team[0]
