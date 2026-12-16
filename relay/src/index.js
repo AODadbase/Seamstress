@@ -326,7 +326,8 @@ export class Room {
 // 存的只有：显示名、英雄名、本局数字和图片；没有 puuid、token、Webhook。
 // =====================================================================================================
 const DISCORD_API = "https://discord.com/api/v10";
-const DISCORD_V = 4;                          // /ping 的 discord_v：2 = 整局图 / 全场排名 / 成就按钮（R210）；3 = 下拉框 / 八维对比 / 押注（rework）；4 = 维度明细 / 每人走势 / 编辑核对调用者（round 3）
+const DISCORD_V = 5;                          // 5 = 走势下拉（按所选的线在这里合成图，round 4）
+//                         // /ping 的 discord_v：2 = 整局图 / 全场排名 / 成就按钮（R210）；3 = 下拉框 / 八维对比 / 押注（rework）；4 = 维度明细 / 每人走势 / 编辑核对调用者（round 3）
 const PAGES_MAX = 3;                          // 每人的维度明细图页数上限（峡谷 2 页）
 const REPLY_MAX = 24000;                      // 每人回执（组件 JSON）字符上限
 const IMAGES_MAX = 6;                         // 整局图个数上限（card / cardcm / curve / trends / matrix）
@@ -391,9 +392,18 @@ async function discordRoute(req, env, url) {
   if (p === "/discord/edit" && req.method === "POST") return editReport(req, env, url);
   const m = p.match(new RegExp("^/discord/img/([0-9a-f]{24})/" + IMG_SLOT + "\\.png$"));
   if (m && req.method === "GET") {
+    // 走势重画图（t + 3 个字母 = 所选线的位图）是现算的：同一组选择 10 分钟内直接用边缘缓存
+    const drawn = TREND_SLOT_RE.test(m[2]);
+    const cache = drawn && typeof caches !== "undefined" && caches.default ? caches.default : null;
+    if (cache) {
+      const hit = await cache.match(req).catch(() => null);
+      if (hit) return hit;
+    }
     const r = await storeCall(env, "g:" + m[1], "/img/" + m[2]);
     if (!r.ok) return new Response("not found", {status: 404});
-    return new Response(r.body, {headers: {"content-type": "image/png", "cache-control": "public, max-age=86400"}});
+    const res = new Response(r.body, {headers: {"content-type": "image/png", "cache-control": drawn ? "public, max-age=600" : "public, max-age=86400"}});
+    if (cache) await cache.put(req, res.clone()).catch(() => {});
+    return res;
   }
   return new Response("not found", {status: 404});
 }
@@ -447,7 +457,7 @@ async function postReport(req, env, url) {
   for (const [n, b] of Object.entries(d.images && typeof d.images === "object" ? d.images : {}).slice(0, IMAGES_MAX)) {
     if (IMG_NAME_RE.test(n) && typeof b === "string") images[n] = b;
   }
-  const put = await storeCall(env, "g:" + key, "/put", {ttl_days: ttl, labels, players, images, app: appId,
+  const put = await storeCall(env, "g:" + key, "/put", {ttl_days: ttl, labels, players, images, app: appId, trend: trendOf(d.trend),
                                                          board: String(d.board || "").slice(0, 3900), ach: String(d.ach || "").slice(0, 3900),
                                                          extra: String(d.extra || "").slice(0, 3900),
                                                          mtext: String(d.mtext || "").slice(0, 900)});
@@ -522,6 +532,203 @@ async function editReport(req, env, url) {
   return jres({ok: true});
 }
 
+// ---------- 走势下拉（ui-spec v6.3 §2.2 / §2.4）：软件把走势图拆成层（底图 + 每条线 + 每条线的图例行）交上来，
+// 这里按所选的线把层叠成一张 PNG——不需要软件在线，也不用预先画 4096 种组合。图是在 Discord 来取图片地址时现算的
+// （`/discord/img/<钥匙>/t<abc>.png`，abc = 12 位选择位图，每 4 位一个 a–p 的字母），所以交互本身立刻就能回。
+const TREND_SLOT_RE = /^t[a-p]{3}$/;
+const TREND_LINES_MAX = 12;
+const TREND_PX_MAX = 1700 * 1100;
+const maskName = mask => "t" + [0, 4, 8].map(sh => String.fromCharCode(97 + ((mask >> sh) & 15))).join("");
+const nameMask = name => [0, 1, 2].reduce((a, i) => a | ((name.charCodeAt(i + 1) - 97) << (4 * i)), 0);
+
+function trendOf(t) {                           // 校验软件交上来的图层包；不合规 → null（主消息照发，只是下拉后面没有图）
+  if (!t || typeof t !== "object" || !t.pack || typeof t.pack !== "object") return null;
+  const pk = t.pack, int = v => Number.isFinite(Number(v)) ? Number(v) : 0;
+  const w = int(pk.w) | 0, h = int(pk.h) | 0;
+  if (w < 16 || h < 16 || w * h > TREND_PX_MAX || typeof pk.base !== "string") return null;
+  const lines = Array.isArray(pk.lines) ? pk.lines.slice(0, TREND_LINES_MAX) : [];
+  const opts = Array.isArray(t.options) ? t.options.slice(0, TREND_LINES_MAX) : [];
+  if (!lines.length || opts.length !== lines.length) return null;
+  const str = (v, n) => String(v == null ? "" : v).slice(0, n);
+  const box = o => ({x: int(o.x) | 0, y: int(o.y) | 0, w: int(o.w) | 0, h: int(o.h) | 0});
+  const out = {w, h, base: pk.base, geo: {}, key: [], lines: [], options: [], labels: {}};
+  for (const k of ["key_r", "key_y", "key_gap", "row_x", "lead_x", "lead_me_x", "lh", "top", "bottom", "lead_w"]) out.geo[k] = int((pk.geo || {})[k]);
+  for (const kb of (Array.isArray(pk.key) ? pk.key : []).slice(0, 3)) {
+    if (typeof kb.d === "string" && ["us", "them", "avg"].includes(kb.cls)) out.key.push({cls: kb.cls, w: int(kb.w) | 0, h: int(kb.h) | 0, d: kb.d});
+  }
+  for (const ln of lines) {
+    if (typeof ln.d !== "string" || typeof ln.ld !== "string" || !/^[a-z0-9:]{1,24}$/.test(String(ln.slot || ""))) return null;
+    const b = box(ln);
+    if (b.w < 1 || b.h < 1 || b.x < 0 || b.y < 0 || b.x + b.w > w || b.y + b.h > h) return null;
+    out.lines.push({slot: String(ln.slot), cls: str(ln.cls, 8), side: str(ln.side, 8), z: int(ln.z), order: int(ln.order), ex: int(ln.ex), ey: int(ln.ey),
+                    col: (Array.isArray(ln.col) ? ln.col : [200, 200, 200]).slice(0, 3).map(c => Math.max(0, Math.min(255, int(c) | 0))),
+                    me: !!ln.me, ...b, lw: int(ln.lw) | 0, lh: int(ln.lh) | 0, d: ln.d, ld: ln.ld});
+  }
+  for (const [i, o] of opts.entries()) {
+    if (String(o.value || "") !== out.lines[i].slot) return null;
+    out.options.push({value: out.lines[i].slot, label: str(o.label, 100) || out.lines[i].slot, description: str(o.description, 100),
+                      default: !!o.default, alt: str(o.alt, 200), short: str(o.short, 40)});
+  }
+  for (const k of ["placeholder", "picked", "none", "fail", "alt", "sep"]) out.labels[k] = str((t.labels || {})[k], 150);
+  return out;
+}
+
+function trendSelect(key, tr, mask) {            // 同一个下拉，默认选中 = 这次的选择（mask < 0 → 软件给的默认视图）
+  const options = tr.options.map((o, i) => {
+    const out = {label: o.label, value: o.value, default: mask < 0 ? !!o.default : !!(mask & (1 << i))};
+    if (o.description) out.description = o.description;
+    return out;
+  });
+  return {type: 1, components: [{type: 3, custom_id: `ss|${key}|0|l`, min_values: 0, max_values: options.length,
+                                 placeholder: tr.labels.placeholder || "Lines", options}]};
+}
+
+function trendReply(origin, key, tr, mask) {     // 仅你可见：一行已选说明 → 按所选重画的图 → 同一个下拉
+  const picked = tr.options.filter((_o, i) => mask & (1 << i));
+  if (!picked.length) return [{type: 10, content: "-# " + (tr.labels.none || "—")}, trendSelect(key, tr, mask)];
+  const head = (tr.labels.picked || "{n}: ").replace("{n}", String(picked.length)) + picked.map(o => o.short || o.label).join(" · ");
+  const alt = ((tr.labels.alt || "") + picked.map(o => o.alt).filter(Boolean).join(tr.labels.sep || "; ")).slice(0, 1000);
+  const item = {media: {url: `${origin}/discord/img/${key}/${maskName(mask)}.png`}};
+  if (alt) item.description = alt;
+  return [{type: 10, content: ("-# " + head).slice(0, 300)}, {type: 12, items: [item]}, trendSelect(key, tr, mask)];
+}
+
+async function inflate(bytes) {
+  return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer());
+}
+
+export function spreadLabels(ys, h, lo, hi) {    // 保序回归防重叠（charts.spread_labels 同一个算法）
+  const blocks = [];
+  ys.forEach((y, i) => {
+    blocks.push([y - i * h, 1]);
+    while (blocks.length > 1 && blocks[blocks.length - 2][0] > blocks[blocks.length - 1][0]) {
+      const b = blocks.pop(), a = blocks.pop();
+      blocks.push([(a[0] * a[1] + b[0] * b[1]) / (a[1] + b[1]), a[1] + b[1]]);
+    }
+  });
+  const z = [];
+  for (const [v, k] of blocks) for (let i = 0; i < k; i++) z.push(v);
+  const top = Math.max(lo, hi - (ys.length - 1) * h);
+  return z.map((v, i) => Math.min(Math.max(v, lo), top) + i * h);
+}
+
+function blit(dst, dw, dh, src, sw, sh, x, y) {  // 预乘 RGBA 叠到预乘 RGBA 上
+  x |= 0; y |= 0;
+  for (let r = 0; r < sh; r++) {
+    const dy = y + r;
+    if (dy < 0 || dy >= dh) continue;
+    let si = r * sw * 4, di = (dy * dw + x) * 4;
+    for (let c = 0; c < sw; c++, si += 4, di += 4) {
+      const a = src[si + 3];
+      if (!a || x + c < 0 || x + c >= dw) continue;
+      if (a === 255) { dst[di] = src[si]; dst[di + 1] = src[si + 1]; dst[di + 2] = src[si + 2]; dst[di + 3] = 255; continue; }
+      const k = 255 - a;
+      // 缩小时的滤波会让颜色分量略微超过 alpha：和要夹到 255，不然 Uint8Array 回绕成错的颜色（字边发黄）
+      dst[di] = Math.min(255, Math.min(a, src[si]) + ((dst[di] * k + 127) / 255 | 0));
+      dst[di + 1] = Math.min(255, Math.min(a, src[si + 1]) + ((dst[di + 1] * k + 127) / 255 | 0));
+      dst[di + 2] = Math.min(255, Math.min(a, src[si + 2]) + ((dst[di + 2] * k + 127) / 255 | 0));
+      dst[di + 3] = Math.min(255, a + ((dst[di + 3] * k + 127) / 255 | 0));
+    }
+  }
+}
+
+function aaSegment(dst, dw, dh, xa, ya, xb, yb, wd, col) {   // 抗锯齿线段：覆盖率 = clamp(半宽 + 0.5 − 到线段的距离)
+  const hw = wd / 2, dx = xb - xa, dy = yb - ya, L2 = dx * dx + dy * dy;
+  const X0 = Math.max(0, Math.floor(Math.min(xa, xb) - hw - 1)), X1 = Math.min(dw - 1, Math.ceil(Math.max(xa, xb) + hw + 1));
+  const Y0 = Math.max(0, Math.floor(Math.min(ya, yb) - hw - 1)), Y1 = Math.min(dh - 1, Math.ceil(Math.max(ya, yb) + hw + 1));
+  for (let py = Y0; py <= Y1; py++) for (let px = X0; px <= X1; px++) {
+    const cx = px + 0.5, cy = py + 0.5;
+    const t = L2 <= 0 ? 0 : Math.max(0, Math.min(1, ((cx - xa) * dx + (cy - ya) * dy) / L2));
+    const a = Math.max(0, Math.min(1, hw + 0.5 - Math.hypot(cx - (xa + t * dx), cy - (ya + t * dy))));
+    if (a <= 0) continue;
+    const o = (py * dw + px) * 4;
+    for (let k = 0; k < 3; k++) dst[o + k] = Math.min(255, Math.round(col[k] * a + dst[o + k] * (1 - a)));
+    dst[o + 3] = Math.min(255, Math.round(255 * a + dst[o + 3] * (1 - a)));
+  }
+}
+
+let CRC_T = null;
+function crc32(bytes, crc = 0xffffffff) {
+  if (!CRC_T) {
+    CRC_T = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; CRC_T[n] = c >>> 0; }
+  }
+  for (let i = 0; i < bytes.length; i++) crc = CRC_T[(crc ^ bytes[i]) & 255] ^ (crc >>> 8);
+  return crc;
+}
+
+async function encodePng(px, w, h) {             // 预乘 RGBA → PNG（RGBA 8 位；每行"上一行差"滤波，平涂底色压得很小）
+  const raw = new Uint8Array(h * (w * 4 + 1));
+  const row = new Uint8Array(w * 4), prev = new Uint8Array(w * 4);
+  for (let y = 0, o = 0; y < h; y++) {
+    const s = y * w * 4;
+    for (let i = 0; i < w * 4; i += 4) {
+      const a = px[s + i + 3];
+      if (a === 255 || a === 0) { row[i] = px[s + i]; row[i + 1] = px[s + i + 1]; row[i + 2] = px[s + i + 2]; }
+      else { row[i] = Math.min(255, px[s + i] * 255 / a | 0); row[i + 1] = Math.min(255, px[s + i + 1] * 255 / a | 0); row[i + 2] = Math.min(255, px[s + i + 2] * 255 / a | 0); }
+      row[i + 3] = a;
+    }
+    // 每行在"不滤波 / 左差 / 上差"里挑绝对值和最小的（平涂底色、横线、竖线都能压得很小）
+    let s0 = 0, s1 = 0, s2 = 0;
+    for (let i = 0; i < w * 4; i++) {
+      const v = row[i], a1 = (v - (i >= 4 ? row[i - 4] : 0)) & 255, a2 = (v - prev[i]) & 255;
+      s0 += v < 128 ? v : 256 - v; s1 += a1 < 128 ? a1 : 256 - a1; s2 += a2 < 128 ? a2 : 256 - a2;
+    }
+    const f = s2 <= s1 && s2 <= s0 ? 2 : s1 <= s0 ? 1 : 0;
+    raw[o++] = f;
+    if (f === 2) for (let i = 0; i < w * 4; i++) raw[o++] = (row[i] - prev[i]) & 255;
+    else if (f === 1) for (let i = 0; i < w * 4; i++) raw[o++] = (row[i] - (i >= 4 ? row[i - 4] : 0)) & 255;
+    else { raw.set(row, o); o += w * 4; }
+    prev.set(row);
+  }
+  const z = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer());
+  const chunk = (type, data) => {
+    const out = new Uint8Array(12 + data.length), dv = new DataView(out.buffer);
+    dv.setUint32(0, data.length);
+    for (let i = 0; i < 4; i++) out[4 + i] = type.charCodeAt(i);
+    out.set(data, 8);
+    dv.setUint32(8 + data.length, (crc32(out.subarray(4, 8 + data.length)) ^ 0xffffffff) >>> 0);
+    return out;
+  };
+  const ihdr = new Uint8Array(13), dv = new DataView(ihdr.buffer);
+  dv.setUint32(0, w); dv.setUint32(4, h); ihdr[8] = 8; ihdr[9] = 6;
+  const parts = [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", z), chunk("IEND", new Uint8Array(0))];
+  const out = new Uint8Array(parts.reduce((a, b) => a + b.length, 0));
+  let off = 0;
+  for (const b of parts) { out.set(b, off); off += b.length; }
+  return out;
+}
+
+// tr = 图层的说明（meta.trend）；blob(name) → 那一层压着的字节。mask 的第 i 位 = 第 i 条线（下拉选项的顺序）。
+export async function composeTrend(tr, blob, mask) {
+  const w = tr.w, h = tr.h, g = tr.geo;
+  const need = async (name, n) => {
+    const b = await inflate(await blob(name));
+    if (b.length !== n) throw new Error("bad_layer " + name);
+    return b;
+  };
+  const px = await need("base", w * h * 4);
+  const lines = tr.lines.filter((_l, i) => mask & (1 << i));
+  const classes = new Set(lines.map(l => l.side));
+  if (lines.some(l => l.cls === "avg")) classes.add("avg");
+  let x = g.key_r;
+  for (const [i, kb] of [...tr.key.entries()].reverse()) {           // 线型说明：只列图里出现的类别，右对齐
+    if (!classes.has(kb.cls)) continue;
+    x -= kb.w;
+    blit(px, w, h, await need("k" + i, kb.w * kb.h * 4), kb.w, kb.h, x, g.key_y);
+    x -= g.key_gap;
+  }
+  const idx = new Map(tr.lines.map((l, i) => [l, i]));
+  for (const l of [...lines].sort((a, b) => a.z - b.z || b.order - a.order)) blit(px, w, h, await need("l" + idx.get(l), l.w * l.h * 4), l.w, l.h, l.x, l.y);
+  const leg = [...lines].sort((a, b) => a.order - b.order);
+  const ys = spreadLabels(leg.map(l => l.ey), g.lh, g.top, g.bottom);
+  for (const [i, l] of leg.entries()) {
+    aaSegment(px, w, h, l.ex, l.ey, l.me ? g.lead_me_x : g.lead_x, ys[i], g.lead_w, l.col);
+    blit(px, w, h, await need("g" + idx.get(l), l.lw * l.lh * 4), l.lw, l.lh, g.row_x, Math.round(ys[i] - l.lh / 2));
+  }
+  return encodePng(px, w, h);
+}
+
 function ephemeral(components, update) {
   return jres({type: update ? 7 : 4, data: {flags: update ? F_V2 : (F_EPHEMERAL | F_V2), components}});
 }
@@ -547,7 +754,7 @@ async function interactions(req, env, url) {
   if (d.type === 1) return jres({type: 1});                                       // PING → PONG
   if (d.type !== 3) return jres({type: 4, data: {flags: F_EPHEMERAL, content: "—"}});
   const cid = String((d.data || {}).custom_id || "");
-  const m = cid.match(/^ss\|([0-9a-f]{24})\|(\d{1,2})\|([rdfctamxsv])$/);
+  const m = cid.match(/^ss\|([0-9a-f]{24})\|(\d{1,2})\|([rdfctamxsvl])$/);
   const expired = "This report has expired. · 这条战报的数据已过期。";
   if (!m) return ephemeral(textBox(expired));
   const r = await storeCall(env, "g:" + m[1], "/meta");
@@ -565,7 +772,18 @@ async function interactions(req, env, url) {
   }
   if (m[3] === "v") {                                                                     // 每人走势（竖版设置下从主消息挪到按钮后面）
     if (!(meta.imgs || {}).trends) return ephemeral(textBox(L.no_image || expired));
-    return ephemeral([{type: 12, items: [{media: {url: `${url.origin}/discord/img/${m[1]}/trends.png`}}]}]);
+    const out = [{type: 12, items: [{media: {url: `${url.origin}/discord/img/${m[1]}/trends.png`}}]}];
+    if (meta.trend) out.push(trendSelect(m[1], meta.trend, -1));                           // 竖版：默认视图 + 同一个走势下拉
+    return ephemeral(out);
+  }
+  if (m[3] === "l") {                                                                     // 走势下拉（多选）：按所选的线重画，只给点的人看
+    const tr = meta.trend;
+    if (!tr) return ephemeral(textBox(L.no_image || expired));
+    const picked = new Set((Array.isArray((d.data || {}).values) ? d.data.values : []).map(String));
+    let mask = 0;
+    tr.options.forEach((o, i) => { if (picked.has(o.value)) mask |= 1 << i; });
+    // 在自己的回执里再改选 → 原地更新那条回执；从主消息选 → 新开一条仅你可见的（主消息永远不改）
+    return ephemeral(trendReply(url.origin, m[1], tr, mask), !!(((d.message || {}).flags || 0) & F_EPHEMERAL));
   }
   let i = Number(m[2]);
   if (m[3] === "s") {                                                                     // 下拉框：值 = 玩家序号
@@ -643,6 +861,24 @@ export class DiscordStore {
       for (const [name, b64] of Object.entries(body.images || {})) {
         if (IMG_NAME_RE.test(name) && typeof b64 === "string") meta.imgs[name] = await putImg(name, b64);
       }
+      if (body.trend && typeof body.trend === "object" && Array.isArray(body.trend.lines)) {     // 走势图层：像素切块存，说明进 meta
+        const tr = body.trend;
+        const putBlob = async (name, b64) => {
+          let bytes, n = 0;
+          try { bytes = b64Bytes(b64); } catch (e) { bytes = new Uint8Array(0); }
+          for (let off = 0; off < bytes.length; off += IMG_CHUNK, n++) await st.put(`tr:${name}:${n}`, bytes.slice(off, off + IMG_CHUNK));
+          return n;
+        };
+        const t2 = {w: tr.w, h: tr.h, geo: tr.geo, options: tr.options, labels: tr.labels, n: {base: await putBlob("base", tr.base)}, key: [], lines: []};
+        for (const [i, kb] of (tr.key || []).entries()) { t2.n["k" + i] = await putBlob("k" + i, kb.d); t2.key.push({cls: kb.cls, w: kb.w, h: kb.h}); }
+        for (const [i, ln] of tr.lines.entries()) {
+          t2.n["l" + i] = await putBlob("l" + i, ln.d);
+          t2.n["g" + i] = await putBlob("g" + i, ln.ld);
+          const {d: _d, ld: _ld, ...rest} = ln;
+          t2.lines.push(rest);
+        }
+        meta.trend = t2;
+      }
       await st.put("meta", meta);
       await st.setAlarm(Date.now() + (Number(body.ttl_days) || TTL_DAYS_DEFAULT) * 86400000);
       return jres({ok: true});
@@ -712,6 +948,22 @@ export class DiscordStore {
       return s ? new Response(s, {headers: {"content-type": "application/json"}}) : new Response("not found", {status: 404});
     }
     m = p.match(new RegExp("^/img/" + IMG_SLOT + "$"));
+    if (m && TREND_SLOT_RE.test(m[1])) {                // 走势重画图：现算（同一组选择由外层的边缘缓存兜住）
+      const meta = await st.get("meta");
+      if (!meta || !meta.trend) return new Response("not found", {status: 404});
+      const tr = meta.trend;
+      const blob = async name => {
+        const parts = [];
+        for (let n = 0; n < (tr.n[name] || 0); n++) parts.push(await st.get(`tr:${name}:${n}`));
+        const out = new Uint8Array(parts.reduce((a, b) => a + (b ? b.length : 0), 0));
+        let off = 0;
+        for (const b of parts) if (b) { out.set(b, off); off += b.length; }
+        return out;
+      };
+      try {
+        return new Response(await composeTrend(tr, blob, nameMask(m[1]) & ((1 << tr.lines.length) - 1)), {headers: {"content-type": "image/png"}});
+      } catch (e) { return new Response("draw failed", {status: 500}); }
+    }
     if (m) {
       const meta = await st.get("meta");
       const pm = m[1].match(/^(\d{1,2})p([1-3])$/);

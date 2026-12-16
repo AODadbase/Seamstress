@@ -1018,10 +1018,10 @@ def curve_of(rep: Report) -> dict | None:
     out = {"minutes": minutes, "lead": lead, "final": final, "snap": snap, "y_half": lead_range(lead)[0], "us": us, "them": them,
            "events": events, "status": "ok"}
     try:
-        out["players"], out["y_range"] = _player_curves(rep, c, ts, minutes)
+        out["players"], out["y_range"], out["avg"] = _player_curves(rep, c, ts, minutes)
     except Exception:
         log.warning("每人走势计算出错，本局不画", exc_info=True)
-        out["players"], out["y_range"] = {}, None
+        out["players"], out["y_range"], out["avg"] = {}, None, {}
     return out
 
 
@@ -1049,18 +1049,20 @@ def trend_range(curves: list) -> list | None:
     return [lo, hi]
 
 
-def _player_curves(rep: Report, c: dict, ts: list, minutes: list) -> tuple[dict, list | None]:
-    """我们这一队每个人的每分钟评分（ui-spec §3.7 / §4 `players[].curve`）：{玩家 key: [显示量纲的分…]}，与 `minutes` 同长。
+def _player_curves(rep: Report, c: dict, ts: list, minutes: list) -> tuple[dict, list | None, dict]:
+    """全场每个人的每分钟评分（ui-spec v6.3 §3.7 / §4 `players[].curve`）：{玩家 key: [显示量纲的分…]}，与 `minutes` 同长；
+    另给两队每分钟平均 {"us": […], "them": […]}（只算有曲线的人）和纵轴范围（按全部 12 条线算，与显示哪几条无关）。
     和领先曲线同一份每分钟快照（每分钟全场平均移到同一水平，所以没有随时间上涨的趋势）；终点用同一个算法校正到这名玩家
-    最终的显示评分（线性校正 + 追加结束时刻的点），所以右端 = 排名里的数。挂机 / 未计分的人没有曲线。"""
+    最终的显示评分（线性校正 + 追加结束时刻的点），所以右端 = 排名里的数。挂机 / 未计分的人没有曲线。斗魂不算。"""
     from . import score8
     each = c.get("players") or []
-    if len(each) != len(ts) or not each or len(each[0]) != len(rep.players):
-        return {}, None
+    if len(each) != len(ts) or not each or len(each[0]) != len(rep.players) or rep.mode == "CHERRY":
+        return {}, None, {}
     out = {}
+    side: dict = {"us": [], "them": []}
     t0, t_end = ts[0], minutes[-1]
     for i, p in enumerate(rep.players):
-        if p not in squad(rep) or getattr(p, "afk", False):
+        if getattr(p, "afk", False):
             continue
         snap = [score8.DISP_MIN + float(row[i]) * score8.DISP_K for row in each]
         final = score8.disp(p.total)
@@ -1071,7 +1073,9 @@ def _player_curves(rep: Report, c: dict, ts: list, minutes: list) -> tuple[dict,
         else:
             ys[-1] = final
         out[p.key] = ys
-    return out, trend_range(list(out.values()))
+        side["us" if p.mine else "them"].append(ys)
+    avg = {k: [round(sum(col) / len(col), 2) for col in zip(*v)] for k, v in side.items() if v}
+    return out, trend_range(list(out.values()) + list(avg.values())), avg
 
 
 # ---------- 针织成就存档 hall_of_fame.json（v2：P4c，B.0.2 / B.0.13 / B.14.0 / Amendment 7 gate P4b）----------
@@ -2261,7 +2265,7 @@ def card_bundle(rep: Report, lang: str = "zh", g: dict | None = None, comments: 
     on = comments_setting(g)
     say = on and comments_ready(rep) and comments is not False
     out = {"card": None, "alt": "", "info": {}, "comments": say, "status": commentary.status(rep, on), "curve": None,
-           "matrix": None, "best": ("", ""), "trends": None, "trends_alt": "", "layout": "wide"}
+           "matrix": None, "best": ("", ""), "trends": None, "trends_alt": "", "layout": "wide", "trend": None}
     if not rated(rep) or (rep.score8 or {}).get("remake"):
         return out
     try:
@@ -2275,10 +2279,14 @@ def card_bundle(rep: Report, lang: str = "zh", g: dict | None = None, comments: 
     curve = None if arena else curve_of(rep)
     if curve and curve.get("players"):           # 每人走势（v6.2）：只在峡谷且有时间线时有；画不出来 → 主消息里不出
         try:
-            mine = charts.rank_rows_from_report(rep, "mine", lang)
-            t = charts.render_trends(mine, curve, lang)
+            every = charts.rank_rows_from_report(rep, "all", lang)
+            layers = charts.trend_layers(every, curve, lang)
+            t = charts.render_trends(every, curve, lang, layers=layers) if layers else None
             if t and len(t) <= IMG_MAX:
-                out["trends"], out["trends_alt"] = t, charts.trends_alt(mine, curve, lang)
+                out["trends"], out["trends_alt"] = t, charts.trends_alt(every, curve, lang)
+                # v6.3：走势下拉的选项 + 交给中转的图层包（按所选的线重画，不需要软件在线）
+                out["trend"] = {"options": charts.trend_options(layers["view"], lang), "default": list(layers["view"]["default"]),
+                                "y_range": [layers["view"]["lo"], layers["view"]["hi"]], "layers": layers}
         except Exception as e:
             log.info("每人走势图生成失败：%s", e)
     try:

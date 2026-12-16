@@ -240,7 +240,7 @@ await t("r210_game_images_board_and_ach", async () => {
   k = await (await press(env, `ss|${old.key}|0|t`)).json();
   ok(k.type === 4 && k.data.components[0].components[0].content === "已过期", "old bundle board → expired label");
   const ping = await (await worker.fetch(req("/ping"), env)).json();
-  ok(ping.discord === true && ping.discord_v === 4, JSON.stringify(ping));
+  ok(ping.discord === true && ping.discord_v === 5, JSON.stringify(ping));
 });
 
 // ---- R210 rework（discord_v 3）：下拉框选玩家 → 详情（带"八维图"按钮）、八维对比图、押注 · 单挑

@@ -42,6 +42,9 @@
   --cat-friend:#FF9EC0; --cat-coin:#E8C77A; --cat-app:#B8C6FF; --cat-party:#86C5E8;
   /* 玩家线色（雷达 / 时间轴；RADAR_STYLE 读同名 token）：我 = --gwen，队友依次 */
   --thread-me:var(--gwen); --thread-2:var(--silver); --thread-3:#7FD1C7; --thread-4:#F2B48A; --thread-5:#A6D98C;
+  /* 玩家色板（ui-spec v6.3 §3.0.1；值登记在 seamstress/palette.py，测试逐个比对）：战报里按人区分的线 / 身份色条只用这一组，
+     --thread-* 是旧名，战报不用。峡谷按分路：辅助 p-1 · 下路 p-2 · 打野 p-3 · 中单 p-4 · 上单 p-5；队伍平均线 p-avg */
+  --p-1:#9CE1FF; --p-2:#FBA243; --p-3:#369C86; --p-4:#9A55F0; --p-5:#C64A2C; --p-avg:#8C96B4;
   /* 我方 / 敌方队伍色（U2 关口定：不用 --gwen / --gold；我方 = 银（队友 = 银的同一语言），敌方 = --danger；大面积时 70%，填充 18%） */
   --team-us:color-mix(in srgb,var(--gwen) 70%,var(--bg)); --team-them:color-mix(in srgb,var(--danger) 70%,var(--bg));   /* Amendment 7 / gate U2 第 2 条：我方 = 格温蓝 70% 实线（虚线平针只给"我"） */
   /* 运行时 */

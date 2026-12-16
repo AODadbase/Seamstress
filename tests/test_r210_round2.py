@@ -440,6 +440,8 @@ def test_no_scoring_standard_in_anything_others_can_see(lang):
     # 图里画的固定文字（charts.TEXT / 轴名 / 分路）和短评模板
     fixed = json.dumps([charts.TEXT, charts.AXIS_SHORT, charts.ROLE_SHORT, D.BTEXT, [[ln["zh"], ln["en"]] for ln in C.load_pool()]], ensure_ascii=False).lower()
     fixed = fixed.replace("短评（ai 生成）", "").replace("(ai-generated)", "")
+    for name in ("我方平均", "敌方平均", "队伍平均"):       # v6.3 走势图里两条队伍线的名字（线名，不是评分口径）
+        fixed = fixed.replace(name, "")
     assert not _scan(fixed) and "平均" not in fixed, [w for w in ("平均",) if w in fixed] + _scan(fixed)
     # "average" 只许出现在短评里形容这个人这一局（"an average game"），不许出现在图的固定文字里
     assert "average" not in json.dumps([charts.TEXT, charts.AXIS_SHORT, charts.ROLE_SHORT, D.BTEXT]).lower()

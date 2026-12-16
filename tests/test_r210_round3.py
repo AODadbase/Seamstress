@@ -125,16 +125,18 @@ def test_player_curves_end_on_the_shown_score_and_share_one_range(rep):
 
 @pytest.mark.parametrize("lang", ["zh", "en"])
 def test_trends_image_size_order_and_anchored_labels(rep, lang):
-    rows = charts.rank_rows_from_report(rep, "mine", lang)
+    """round 4（v6.3）：一张图、一个坐标系（323u，任何视图同尺寸）；细节在 test_r210_round4.py。这里留事件标签的锚定。"""
+    rows = charts.rank_rows_from_report(rep, "all", lang)
+    mine = [r for r in rows if r["mine"]]
     c = P.curve_of(rep)
     info: dict = {}
     png = charts.render_trends(rows, c, lang, info)
     T = charts.REPORT_STYLE["trends"]
-    assert size(png) == (T["w"] * 3, 3 * T["band"] * (len(rows) + 1)) and info["h"] <= 350 and len(png) <= 150 * 1024
-    assert size(charts.render_trends(rows[:3], c, lang)) == (1650, 3 * 58 * 4)   # 人数 < 5：带数随人数
+    assert size(png) == (T["w"] * 3, T["h"] * 3) and info["h"] <= 350 and len(png) <= 150 * 1024
+    assert size(charts.render_trends(mine[:3], c, lang)) == (1650, 969)          # 人数 < 5 / 只有自家：画布不变
     alt = charts.trends_alt(rows, c, lang)
-    assert alt and len(alt) <= 1000 and all(str(r["name"]).split("#")[0] in alt for r in rows)
-    for r in rows:
+    assert alt and len(alt) <= 1000 and all(str(r["name"]).split("#")[0] in alt for r in mine)
+    for r in mine:
         assert f"→ {S.disp_text(r['total'])}" in alt
     # 事件标签：三种锚法，和刻度同一个 x，误差 ≤ 1u；不出道；相邻间距 ≥ gap
     for ln in info["lanes"]:
@@ -216,16 +218,17 @@ def test_subdims_pages_fit_the_frame(mode, pages):
 # ================================================================ Discord：主消息、下拉回执、旧中转（§2.2、§2.4）
 def test_main_message_is_card_then_trends_then_select_then_buttons(rep, bundle):
     comps = bundle["message"]["components"][0]["components"]
-    assert [c["type"] for c in comps] == [12, 12, 1, 1]
+    assert [c["type"] for c in comps] == [12, 12, 1, 1, 1]                       # 整卡 → 走势 → 走势下拉（v6.3）→ 下拉 → 按钮
     assert comps[0]["items"][0]["media"]["url"] == "{IMG}/card.png" and comps[1]["items"][0]["media"]["url"] == "{IMG}/trends.png"
     assert len(comps[0]["items"]) == len(comps[1]["items"]) == 1                 # 两个独立的单项 Gallery
     assert comps[1]["items"][0]["description"].startswith("每人走势") and len(comps[1]["items"][0]["description"]) <= 1000
-    sel = comps[2]["components"][0]
-    assert sel["type"] == 3 and sel["placeholder"] == "查看某人：雷达 · 维度明细 · 称号条件"
-    assert bundle["v"] == 4 and set(bundle["images"]) == {"card", "trends", "matrix"}
+    assert comps[2]["components"][0]["custom_id"] == "ss|{K}|0|l"
+    sel = comps[3]["components"][0]
+    assert sel["type"] == 3 and sel["placeholder"] == "查看某人：雷达 · 8 个维度和各自的小项评分 · 称号"
+    assert bundle["v"] == 5 and set(bundle["images"]) == {"card", "trends", "matrix"}
     assert D.count_components(bundle["message"]) <= 40
     en = D.bundle(rep, dict(BOT, language="en"), player_images=False)["message"]["components"][0]["components"]
-    assert en[2]["components"][0]["placeholder"] == "Pick a player: radar · breakdown · title"
+    assert en[3]["components"][0]["placeholder"] == "Pick a player: radar · 8 dimensions with sub-scores · title"
 
 
 def test_tall_layout_moves_trends_behind_a_button(rep):
@@ -288,7 +291,11 @@ def test_older_relay_gets_the_previous_reply_and_no_new_fields(rep, bundle):
     assert comps[2]["components"][0]["placeholder"] == "查看某人：雷达 · 八维 · 称号条件"
     v2 = D.downgrade(bundle, 2)
     assert "trends" not in v2["images"] and "trends" not in json.dumps(v2["message"]) and D.count_components(v2["message"]) <= 40
-    assert bundle["v"] == 4 and "pages" in bundle["players"][0]                  # 原包不被改动
+    assert bundle["v"] == 5 and "pages" in bundle["players"][0]                  # 原包不被改动
+    v4 = D.downgrade(bundle, 4)                                                  # round 3 的中转：没有走势下拉，其余照旧
+    c4 = v4["message"]["components"][0]["components"]
+    assert v4["v"] == 4 and "trend" not in v4 and [c["type"] for c in c4] == [12, 12, 1, 1] and "pages" in v4["players"][0]
+    assert not any(str(x.get("custom_id", "")).endswith("|l") for x in walk(v4["message"]))
 
 
 def test_webhook_sends_trends_as_the_second_gallery(rep):
