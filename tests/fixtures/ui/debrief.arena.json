@@ -16490,7 +16490,8 @@
      "zh": "主C",
      "en": "Primary Carry",
      "dzh": "对英雄伤害全队第一，占比 30%–40%",
-     "den": "Top team damage at 30–40% share"
+     "den": "Top team damage at 30–40% share",
+     "roast": false
     },
     {
      "id": "the_wall",
@@ -16498,7 +16499,8 @@
      "zh": "不倒之墙",
      "en": "Unbreakable Wall",
      "dzh": "承伤全队第一且死亡不超过 3 次",
-     "den": "Most damage absorbed on the team with 3 deaths or fewer"
+     "den": "Most damage absorbed on the team with 3 deaths or fewer",
+     "roast": false
     },
     {
      "id": "lifeline",
@@ -16506,7 +16508,8 @@
      "zh": "妙手回春",
      "en": "Miracle Hands",
      "dzh": "给队友治疗全场第一且 8,000 以上",
-     "den": "Most ally healing in the game, 8,000+"
+     "den": "Most ally healing in the game, 8,000+",
+     "roast": false
     },
     {
      "id": "tempo_player",
@@ -16514,7 +16517,8 @@
      "zh": "节奏担当",
      "en": "Tempo Setter",
      "dzh": "参团率 70% 以上（未达“无处不在”）",
-     "den": "70%+ kill participation (short of Everywhere at Once)"
+     "den": "70%+ kill participation (short of Everywhere at Once)",
+     "roast": false
     },
     {
      "id": "cs_machine",
@@ -16522,7 +16526,8 @@
      "zh": "补刀精算",
      "en": "Last-Hit Precision",
      "dzh": "召唤师峡谷分均补刀 9 以上",
-     "den": "9+ CS per minute on the Rift"
+     "den": "9+ CS per minute on the Rift",
+     "roast": false
     },
     {
      "id": "map_awareness",
@@ -16530,7 +16535,8 @@
      "zh": "全图视野",
      "en": "Map Awareness",
      "dzh": "视野得分全场第一（召唤师峡谷）",
-     "den": "Best vision score in the game (Rift)"
+     "den": "Best vision score in the game (Rift)",
+     "roast": false
     },
     {
      "id": "engage_tank",
@@ -16538,7 +16544,8 @@
      "zh": "开团前排",
      "en": "Engage Tank",
      "dzh": "承伤和控制都是全队第一",
-     "den": "Top of the team in damage absorbed and crowd control"
+     "den": "Top of the team in damage absorbed and crowd control",
+     "roast": false
     },
     {
      "id": "kda_master",
@@ -16546,7 +16553,8 @@
      "zh": "无瑕 KDA",
      "en": "Spotless KDA",
      "dzh": "KDA 10 以上（死过至少一次）",
-     "den": "KDA of 10+ with at least one death"
+     "den": "KDA of 10+ with at least one death",
+     "roast": false
     },
     {
      "id": "siege_engine",
@@ -16554,7 +16562,8 @@
      "zh": "推进核心",
      "en": "Siege Engine",
      "dzh": "对建筑 / 目标伤害全场第一（召唤师峡谷）",
-     "den": "Most objective damage in the game (Rift)"
+     "den": "Most objective damage in the game (Rift)",
+     "roast": false
     },
     {
      "id": "assist_master",
@@ -16562,7 +16571,8 @@
      "zh": "助攻领袖",
      "en": "Assist Leader",
      "dzh": "助攻 20–29 次",
-     "den": "20 to 29 assists"
+     "den": "20 to 29 assists",
+     "roast": false
     },
     {
      "id": "glass_cannon",
@@ -16570,7 +16580,8 @@
      "zh": "孤注火力",
      "en": "All Offense",
      "dzh": "对英雄伤害全队第一，承伤全队最少",
-     "den": "Top team damage with the least damage absorbed"
+     "den": "Top team damage with the least damage absorbed",
+     "roast": false
     },
     {
      "id": "rampage",
@@ -16578,7 +16589,8 @@
      "zh": "暴走",
      "en": "Rampage",
      "dzh": "最长连杀 5–7 次",
-     "den": "Killing spree of 5 to 7"
+     "den": "Killing spree of 5 to 7",
+     "roast": false
     },
     {
      "id": "sustain",
@@ -16586,7 +16598,8 @@
      "zh": "生生不息",
      "en": "Unkillable Sustain",
      "dzh": "自我治疗全场第一",
-     "den": "Most self-healing in the game"
+     "den": "Most self-healing in the game",
+     "roast": false
     },
     {
      "id": "cc_core",
@@ -16594,7 +16607,8 @@
      "zh": "控制链核心",
      "en": "CC Chain Core",
      "dzh": "控制时长占全队 40% 以上",
-     "den": "40%+ of the team's crowd control"
+     "den": "40%+ of the team's crowd control",
+     "roast": false
     },
     {
      "id": "economy_core",
@@ -16602,7 +16616,8 @@
      "zh": "经济核心",
      "en": "Economy Core",
      "dzh": "经济占全队 28% 以上",
-     "den": "28%+ of the team's gold"
+     "den": "28%+ of the team's gold",
+     "roast": false
     },
     {
      "id": "ward_hunter",
@@ -16610,7 +16625,8 @@
      "zh": "清眼猎手",
      "en": "Ward Breaker",
      "dzh": "排眼全场第一且 10 个以上",
-     "den": "Most wards cleared in the game, 10+"
+     "den": "Most wards cleared in the game, 10+",
+     "roast": false
     }
    ]
   },

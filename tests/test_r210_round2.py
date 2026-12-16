@@ -115,7 +115,7 @@ def size(png):
 def test_card_heights_follow_the_spec_table():
     rep = rift()
     png, info, rows = card(rep)
-    assert info == {"w": 550, "h": 344, "layout": "wide", "comment_rows": 5, "rev": "cm"} and size(png) == (1650, 1032)
+    assert info == {"w": 550, "h": 344, "layout": "wide", "comment_rows": 5, "rev": "cm", "roast": False} and size(png) == (1650, 1032)
     png0, info0, _ = card(rep, comments=False)
     assert info0["h"] == 284 and info0["comment_rows"] == 0 and info0["rev"] == "base" and size(png0) == (1650, 852)
     rows[1]["comment"] = rows[4]["comment"] = ""                               # 5 人里 2 人没有 → 那两行收回两层，不留空

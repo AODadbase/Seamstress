@@ -264,8 +264,9 @@ def _fmt(sv: int, mid: str, v) -> str:
 
 def _bt(tid) -> dict | None:
     from . import broadcast
-    t = broadcast.BY_ID.get(str(tid or ""))
-    return None if t is None else {"id": t.id, "icon": t.icon, "zh": t.zh, "en": t.en, "dzh": t.dzh, "den": t.den}
+    t = broadcast.lookup(tid)
+    return None if t is None else {"id": t.id, "icon": t.icon, "zh": t.zh, "en": t.en, "dzh": t.dzh, "den": t.den,
+                                   "roast": t.cat == "roast"}
 
 
 def pid_net(game: dict, pid: str) -> tuple[int, int]:

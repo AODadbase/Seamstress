@@ -645,8 +645,9 @@ def six_block(game, est=True):
 
 def _bt(tid):
     from seamstress import broadcast
-    t = broadcast.BY_ID.get(str(tid or ""))
-    return None if t is None else {"id": t.id, "icon": t.icon, "zh": t.zh, "en": t.en, "dzh": t.dzh, "den": t.den}
+    t = broadcast.lookup(tid)
+    return None if t is None else {"id": t.id, "icon": t.icon, "zh": t.zh, "en": t.en, "dzh": t.dzh, "den": t.den,
+                                   "roast": t.cat == "roast"}
 
 
 # ---------------------------------------------------------------- 战报（E.9b）

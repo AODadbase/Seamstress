@@ -24,7 +24,8 @@ log = logging.getLogger(__name__)
 
 POS = ("TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY")
 ICON = {"legend": "🏆", "kill": "⚔️", "dmg": "🔥", "tank": "🛡️", "heal": "💠", "farm": "💰", "cc": "⛓️",
-        "vision": "👁️", "obj": "🏰", "life": "🕰️", "team": "🤝", "lane": "🧭", "mode": "🎲", "rating": "📊", "base": "▪️"}
+        "vision": "👁️", "obj": "🏰", "life": "🕰️", "team": "🤝", "lane": "🧭", "mode": "🎲", "rating": "📊", "base": "▪️",
+        "roast": "🧂"}
 
 
 @dataclass(frozen=True)
@@ -695,16 +696,43 @@ def assign(rep) -> dict:
     return got
 
 
+_ROAST: dict | None = None
+
+
+def roast_titles() -> dict:
+    """毒舌称号（round 4；文案在 roast_titles.json，由 roast.py 按后段玩家的数据发）：{id: Title}。只是本局的播报称号——
+    不在 `TITLES` 里，不参与普通称号的分配、适用范围表和任何计数。"""
+    global _ROAST
+    if _ROAST is None:
+        from . import roast
+        out = {}
+        for ln in roast.load_titles():
+            dzh, den = roast.HOW.get(ln["trigger"], ("", ""))
+            out[ln["id"]] = Title(ln["id"], -1, "roast", ln["zh"], ln["en"], dzh, den, lambda p, x: False, lambda p, x: 0.0)
+        _ROAST = out
+    return _ROAST
+
+
+def lookup(tid: str) -> Title | None:
+    """称号 id → Title（普通播报称号或毒舌称号）；不认识 → None。"""
+    tid = str(tid or "")
+    return BY_ID.get(tid) or (roast_titles().get(tid) if tid.startswith("rt-") else None)
+
+
+def is_roast(tid: str) -> bool:
+    return str(tid or "").startswith("rt-") and lookup(tid) is not None
+
+
 def text(tid: str, lang: str) -> str:
-    t = BY_ID.get(tid)
+    t = lookup(tid)
     return (t.zh if lang == "zh" else t.en) if t else ""
 
 
 def how(tid: str, lang: str) -> str:
-    t = BY_ID.get(tid)
+    t = lookup(tid)
     return (t.dzh if lang == "zh" else t.den) if t else ""
 
 
 def icon(tid: str) -> str:
-    t = BY_ID.get(tid)
+    t = lookup(tid)
     return t.icon if t else ICON["base"]

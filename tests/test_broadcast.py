@@ -14,7 +14,11 @@ from seamstress import postgame as P  # noqa: E402
 
 
 def titled(rep):
+    """普通播报称号的分配结果（round 4 起后段玩家可能被换成毒舌称号——那一层在 test_roast.py；这里测的是普通分配本身）。"""
     P.assign_titles(rep)
+    full = [p.btitle for p in rep.players]
+    assert all(B.lookup(t) is not None for t in full) and len(set(full)) == len(full)       # 换过之后仍然人人有、不重复
+    B.assign(rep)
     return [p.btitle for p in rep.players]
 
 
@@ -64,7 +68,7 @@ def test_best_fit_is_stable_matching():
     """没有"互相更想要"的一对：若 A 拿了 a、B 拿了 b，A 也满足 b 且 b 对 A 的值更高，那 b 对 B 的值必须不低于对 A 的值。"""
     for seed in range(40):
         rep = G.game(seed)
-        P.assign_titles(rep)
+        titled(rep)
         x = B.X(rep)
         val = {(tid, i): v for v, tid, i in B.candidates(rep, x)}
         got = {i: p.btitle for i, p in enumerate(rep.players)}

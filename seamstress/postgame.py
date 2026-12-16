@@ -248,6 +248,7 @@ class Report:
     avg_rank: "dict | None" = None
     score8: dict = field(default_factory=dict)
     queue_id: int = 0                # 结算块 / 对局详情里的 queueId（模式档案用），没有为 0
+    team_comment: dict = field(default_factory=dict)  # round 4：全队一句话 {"zh", "en", "id", "trigger", "by"}（roast.assign_team；没有 = {}）
     comments: dict = field(default_factory=dict)      # R210：{"zh": {玩家 key: 短评}, "en": {...}, "status", "by", "at"}（commentary.assign）
     report_msg: dict = field(default_factory=dict)    # R210 round 2：首发消息（短评晚到时编辑它）{"t0", "bot" | "hook", "id", "attachment", "rev"}
 
@@ -766,6 +767,13 @@ def assign_titles(rep: Report) -> None:
         commentary.assign(rep)
     except Exception:
         log.warning("一句话评价生成出错", exc_info=True)
+    # round 4：后段而且确实打得差的人 → 毒舌称号（只换本局播报称号）；输了而且全队都差 → 结果旁边的全队一句话
+    try:
+        from . import roast
+        roast.assign_titles(rep)
+        roast.assign_team(rep)
+    except Exception:
+        log.warning("毒舌称号 / 全队一句话出错", exc_info=True)
     for p in rep.players:
         out = []
         for tid, *_rest, cond in T.HIDDEN:
@@ -926,6 +934,9 @@ def game_detail(rep: Report, with_thread: bool = False) -> dict:
                 if p.place:
                     d["place"] = p.place
         g["curve"] = curve_of(rep)
+        tc = getattr(rep, "team_comment", None) or {}
+        if tc.get("zh") or tc.get("en"):                       # round 4：全队一句话（面板页眉 / 语音播报读同一句）
+            g["team_comment"] = {k: str(tc.get(k) or "") for k in ("zh", "en", "id", "trigger")}
     if with_thread:
         g["thread"] = None if rep.thread is None else [
             [t, kind, team, ix(actor), [ix(a) for a in assists], ix(victim), dict(fl)]
@@ -1899,7 +1910,7 @@ def _title_text(p: PlayerLine, lang: str) -> str:
 def btitle_text(p: PlayerLine, lang: str, bold: bool = False) -> str:
     """WS3：播报称号（broadcast.py）；没有（旧数据）时退回 2.0.2 的普通称号。"""
     from . import broadcast
-    if p.btitle and p.btitle in broadcast.BY_ID:
+    if p.btitle and broadcast.lookup(p.btitle) is not None:
         ic, name = broadcast.icon(p.btitle), broadcast.text(p.btitle, lang)
     else:
         t = T.TITLE_BY_ID.get(p.title, T.TITLE_BY_ID["vibes"])
@@ -1909,6 +1920,10 @@ def btitle_text(p: PlayerLine, lang: str, bold: bool = False) -> str:
 
 def title_plain(p: PlayerLine, lang: str) -> str:
     """本局称号的文字（不带图标；Discord 文字 / 下拉框用）。"""
+    from . import broadcast
+    t = broadcast.lookup(p.btitle) if p.btitle else None
+    if t is not None:                                          # 直接取文字：图标（含 ▪ 这类不算 emoji 的符号）不进战报文字
+        return (t.zh if lang == "zh" else t.en).strip()
     return no_emoji(btitle_text(p, lang)).strip()
 
 
@@ -2344,7 +2359,9 @@ V2_TEXT_MAX = 2000          # Webhook V2：所有 Text Display 合计（ui-spec 
 
 def text_fallback(rep: Report, lang: str = "zh", comments: bool = True) -> str:
     """整卡画不出来时代替它的文字：标题行 + 一人一行（行末 `· 「短评」`）。"""
-    return "\n".join([result_title(rep, lang, bold=True)] + core_lines(rep, lang, comments))
+    lang = _lang(lang)
+    tc = str((getattr(rep, "team_comment", None) or {}).get(lang) or "") if comments and comments_ready(rep) else ""
+    return "\n".join([result_title(rep, lang, bold=True) + (" · " + md_escape(tc) if tc else "")] + core_lines(rep, lang, comments))
 
 
 def webhook_v2(rep: Report, lang: str = "zh", g: dict | None = None, pack: dict | None = None, rev: str = "base") -> tuple[dict, list]:

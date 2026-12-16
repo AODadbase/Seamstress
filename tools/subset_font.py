@@ -225,9 +225,11 @@ def report_strings() -> list[str]:
                 walk(v)
     walk([charts.TEXT, charts.ROLE_SHORT, charts.AXIS_SHORT, postgame.MODE_NAMES, postgame.QUEUE_NAMES, score8.NAMES])
     walk([[ln["zh"], ln["en"]] for ln in commentary.load_pool()] + [[ln["zh"], ln["en"]] for ln in commentary.FALLBACK])
-    for t in broadcast.TITLES:
+    for t in list(broadcast.TITLES) + list(broadcast.roast_titles().values()):
         for lang in ("zh", "en"):
             out.append(broadcast.text(t.id, lang))
+    from seamstress import roast      # noqa: PLC0415
+    walk([[ln["zh"], ln["en"]] for ln in roast.load_team()])
     return out
 
 

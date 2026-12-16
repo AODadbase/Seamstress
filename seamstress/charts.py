@@ -568,8 +568,11 @@ def head_from_report(rep, lang: str = "zh") -> dict:
         teams, size = len(grp), max(len(v) for v in grp.values()) if grp else 0
         cut = sum(1 for v in grp.values() if any(q.win for q in v))
     axes = [k for k in (m.get("axes") or P.SIX) if k not in set(m.get("na") or ())]
-    return _head("place" if place else ("win" if rep.win else "lose"), place, P.queue_label(rep, lang), rank, _clock(rep.length),
+    head = _head("place" if place else ("win" if rep.win else "lose"), place, P.queue_label(rep, lang), rank, _clock(rep.length),
                  kills, eog, prof, axes, teams, lang, size, cut)
+    tc = getattr(rep, "team_comment", None) or {}
+    head["roast"] = str(tc.get(lang) or "")                   # round 4：全队一句话（输了而且全队都差才有）；画不画由调用方决定
+    return head
 
 
 def head_from_game(game: dict, lang: str = "zh") -> dict:
@@ -587,11 +590,13 @@ def head_from_game(game: dict, lang: str = "zh") -> dict:
     kills = (sc_[0], sc_[1]) if len(sc_) == 2 and mode != "CHERRY" else None
     na = set(s8.get("na") or ())
     arena = place and mode == "CHERRY"
-    return _head("place" if arena else ("win" if game.get("win") else "lose"), place if arena else 0,
+    head = _head("place" if arena else ("win" if game.get("win") else "lose"), place if arena else 0,
                  P.MODE_NAMES[lang].get(mode, mode or "?"), rank, _clock(game.get("len") or 0), kills, False, prof,
                  [k for k in (game.get("axes") or P.SIX) if k not in na], len(teams_) if mode == "CHERRY" else 0, lang,
                  max((len(t.get("players") or []) for t in teams_), default=0) if mode == "CHERRY" else 0,
                  sum(1 for t in teams_ if t.get("win") or any(q.get("win") for q in t.get("players") or [])) if mode == "CHERRY" else 0)
+    head["roast"] = str((game.get("team_comment") or {}).get(lang) or "")
+    return head
 
 
 def _result_word(head: dict, lang: str) -> str:
@@ -1064,15 +1069,32 @@ def _card_wide(rows, head, lang, curve):
     hy = w["head_y"]
     word = _result_word(head, lang)
     cv.text(xl, hy, word, lg, cv.c("text2" if head.get("result") == "lose" else "text"), "display", ls=1)
-    lim = xl + ty.width(word, lg, "display", ls=1) + 20
+    ww = ty.width(word, lg, "display", ls=1)
+    lim = xl + ww + 20
+    ink = REPORT_FONTS["ink"]
+    by = hy + lg * ink["display"] - xs * ink["num"]                    # 信息条 / 全队一句话：与字标同基线
     parts = list(head.get("l1") or []) + list(head.get("l2") or [])
+    roast = str(head.get("roast") or "")
+    if roast:
+        # 全队一句话：紧跟在结果字标右边，一行、不截断（截了就不好笑了）。信息条给它让位：先去段位、再去队列名 / 斗魂的队数
+        # 人数；让到只剩时长和人头比还放不下 → 这张卡不画这一句（面板和替代文字里仍然有）。
+        wr = ty.width(roast, xs)
+        need = xl + ww + 12 + wr + 16
+        keep = 1 if head.get("profile") == "arena" else 2
+        ps = list(parts)
+        while len(ps) > keep and xr - ty.width(" · ".join(ps), xs, "num") < need:
+            ps.pop(1 if len(ps) > keep + 1 or head.get("profile") == "arena" else 0)
+        if xr - ty.width(" · ".join(ps), xs, "num") >= need:
+            parts = ps
+            cv.text(xl + ww + 12, by, roast, xs, cv.c("text2"))
+            lim = need
+            cv.roast = True
     meta = " · ".join(parts)
     while len(parts) > 1 and xr - ty.width(meta, xs, "num") < lim:      # 放不下：先去掉段位（第 2 项），再截断
         parts.pop(1)
         meta = " · ".join(parts)
     meta = ty.fit(meta, xs, xr - lim, "num", keep=6)
-    ink = REPORT_FONTS["ink"]
-    cv.text(xr, hy + lg * ink["display"] - xs * ink["num"], meta, xs, cv.c("muted"), "num", anchor="r")
+    cv.text(xr, by, meta, xs, cv.c("muted"), "num", anchor="r")
     y0 = w["body_y"]
     arena = head.get("profile") == "arena"
     n_all = max((r.get("n_all") or 0) for r in rows) or 10
@@ -1123,6 +1145,11 @@ def _card_tall(rows, head, lang, curve):
     for s, cy in zip(lines, (18, 38) if len(lines) == 2 else (28,)):
         cv.text(xr, cy, ty.fit(s, xs, xr - lim, "num", keep=6), xs, cv.c("muted"), "num", anchor="r")
     y0 = c_["head_h"]
+    roast = str(head.get("roast") or "")
+    if roast and ty.width(roast, xs) <= xr - xl:              # 全队一句话：竖版页眉下面单独一行（字标右边是两行信息条）
+        cv.text(xl, y0 + 3, roast, xs, cv.c("text2"))
+        y0 += 20
+        cv.roast = True
     arena = head.get("profile") == "arena"
     n_all = max((r.get("n_all") or 0) for r in rows) or 10
     if arena:
@@ -1162,10 +1189,14 @@ def render_card(rows: list, head: dict | None, lang: str = "zh", curve: dict | N
     wide = layout != "tall"
     max_h = S["wide"]["max_h"] if wide else S["card"]["max_h"]
     fn = _card_wide if wide else _card_tall
-    if not comments:
+    if not comments:                                           # 不带短评的卡也不带全队那一句（同一个开关、同一批到）
         rows = _no_comments(rows)
+        head = dict(head, roast="")
     try:
         cv, w, h, cut = fn(rows, head, lang, curve)
+        if h > max_h and getattr(cv, "roast", False):         # 竖版多出来的那一行：先去掉全队一句话
+            head = dict(head, roast="")
+            cv, w, h, cut = fn(rows, head, lang, curve)
         if h > max_h and cv.cm_rows:
             log.info("整卡 %du 超过上限 %du，去掉短评重画", h, max_h)
             cv, w, h, cut = fn(_no_comments(rows), head, lang, curve)
@@ -1177,7 +1208,7 @@ def render_card(rows: list, head: dict | None, lang: str = "zh", curve: dict | N
         return None
     if info is not None:
         info.update({"w": w, "h": h, "layout": "wide" if wide else "tall", "comment_rows": cv.cm_rows,
-                     "rev": "cm" if cv.cm_rows else "base"})
+                     "rev": "cm" if cv.cm_rows else "base", "roast": bool(getattr(cv, "roast", False))})
     return _framed(cv, w, h, cut)
 
 
@@ -1201,6 +1232,8 @@ def card_alt(rows: list, head: dict | None, lang: str = "zh", curve: dict | None
     head = head or {}
     arena = head.get("profile") == "arena"
     first = " · ".join([_result_word(head, lang)] + list(head.get("l1") or []) + ([] if arena else list(head.get("l2") or [])))
+    if comments and head.get("roast"):                         # 全队一句话：紧跟在结果后面，和卡上的位置一样
+        first += ("。" if lang == "zh" else ". ") + str(head["roast"]).rstrip("。. ")
     shown = [r for r in list_order(rows, arena) if not arena or r["mine"]]
     cms = [str(r.get("comment") or "").strip() if comments and r["scored"] else "" for r in shown]
     c = curve_view(curve) if not arena else None
