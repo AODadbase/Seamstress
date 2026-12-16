@@ -20,7 +20,7 @@ R210 final：**主消息先发，每人的图后补**。每人的雷达卡 + 维
 文字版回执），`upload_players()` 在后台线程池里画好再交给 `/discord/players`（回执换成带图的）。旧中转没有这个路由 →
 和以前一样画好了一起发（也用线程池）。任何一步画不出来都只少那一张图：主消息、称号、SS币不受影响。
 
-2.2 flow：中转地址一律 `config.relay_url(g)`（默认官方中转）。discord_mode 多了 "official" = 官方机器人：设置里只存一把
+2.2 flow：中转地址一律 `config.relay_url(g)`（默认官方中转；战报走 `config.discord_relay(g)`：官方机器人只在官方中转）。discord_mode 多了 "official" = 官方机器人：设置里只存一把
 Link key（OAuth 换来的，对应一个服务器），发包时带 `Authorization: Link <key>`，由官方中转用官方机器人发。自带机器人（"bot"）
 只要 token + 频道：Application ID / Public Key 由中转用 token 查（/discord/setup、/discord/post），留着兼容，不再必填。
 `setup()` / `official_poll()` / `official_channels()` 是设置页"一步连接"用的中转接口。
@@ -86,10 +86,10 @@ def auth_header(g: dict) -> str:
 
 
 def configured(g: dict) -> bool:
-    """机器人模式需要：token（official：Link key）、频道 id、中转地址（config.relay_url）。"""
+    """机器人模式需要：token（official：Link key）、频道 id、中转地址（config.discord_relay：official → 官方中转）。"""
     return (str(g.get("discord_mode") or "") in ("bot", "official") and bool(auth_header(g))
             and bool(SNOWFLAKE_RE.match(str(g.get("discord_channel_id") or "").strip()))
-            and config_mod.relay_url(g).startswith("https://"))
+            and config_mod.discord_relay(g).startswith("https://"))
 
 
 def invite_url(app_id: str, perms: int = INVITE_PERMS) -> str:
@@ -586,11 +586,11 @@ def bundle(rep: P.Report, g: dict, hof_found: int | None = None, with_images: bo
     return out
 
 
-ERRORS = ("bad_token", "bad_channel", "public_key_mismatch", "app_id_mismatch", "discord_not_enabled", "discord",
-          "too_large", "bad_payload", "store_failed", "discord_unreachable", "no_relay", "network", "bad_settings")
-# 2.2 flow 新增的错误码（官方机器人 / 一步连接）。单列：界面的翻译键（dcx_err_<码>）由前端补齐后再并进 ERRORS。
+# 2.2 flow 新增的错误码（官方机器人 / 一步连接）。设置页的人话：dc_err_<码>（五种语言，tests/test_ui_raw_keys.py 查 zh / en）。
 ERRORS_2_2 = ("bad_link", "channel_not_linked", "official_not_enabled", "official_no_voice", "bad_state", "old_relay", "forbidden",
               "expired")
+ERRORS = ("bad_token", "bad_channel", "public_key_mismatch", "app_id_mismatch", "discord_not_enabled", "discord",
+          "too_large", "bad_payload", "store_failed", "discord_unreachable", "no_relay", "network", "bad_settings") + ERRORS_2_2
 
 
 def relay_caps(relay: str, session=None) -> dict:
@@ -699,7 +699,7 @@ def edit(g: dict, rep: P.Report, msg: dict, timeout: float = 20, session=None) -
     """短评在首发之后才到（ui-spec §2.6）：重新画带短评的整卡，请中转把原消息里的图换掉（`/discord/edit`：存新图 `cardcm`、
     删旧图、PATCH 原消息——完整组件树、custom_id 不变、`allowed_mentions: {"parse": []}`），并更新下拉框后面的每人文字。
     msg = 首发时记下的 {"id", "key"}。旧中转没有这个路由 → (False, "discord_not_enabled")，战报保持无短评的样子。"""
-    relay = config_mod.relay_url(g)
+    relay = config_mod.discord_relay(g)
     auth = auth_header(g)
     if not relay.startswith("https://") or not auth:
         return False, "bad_settings"
@@ -742,7 +742,7 @@ def post_info(g: dict, data: dict, timeout: float = 20, session=None, players=No
     """同 post()，多返回中转的回执 {"key", "message_id", "v", "late"}（短评晚到时编辑这条消息用）。
     players = 不带参数的函数，返回 `player_pack()`（data 是 `bundle(player_images=False)`）：中转能后补（/ping 带 discord_late）→
     先发主消息，回执 late = True，调用方接着 `upload_players()`；不能 → 当场画好并进这个包，和以前一样一起发。"""
-    relay = config_mod.relay_url(g)
+    relay = config_mod.discord_relay(g)
     auth = auth_header(g)
     if not relay.startswith("https://"):
         return False, "no_relay", {}
@@ -785,7 +785,7 @@ def post_info(g: dict, data: dict, timeout: float = 20, session=None, players=No
 def upload_players(g: dict, rep: P.Report, info: dict, timeout: float = 30, session=None) -> tuple[bool, str]:
     """主消息发出去之后：画每人的雷达卡 + 维度明细图，交给中转的 `/discord/players`（按首发回执里的钥匙 + 消息 id）。
     没有可补的图 → (True, "")。失败只记日志：下拉回执保持文字版。"""
-    relay = config_mod.relay_url(g)
+    relay = config_mod.discord_relay(g)
     auth = auth_header(g)
     if not relay.startswith("https://") or not auth or not info.get("key") or not info.get("message_id"):
         return False, "bad_settings"

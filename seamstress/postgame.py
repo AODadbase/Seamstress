@@ -3165,10 +3165,13 @@ class PostGame:
         return self._post_hook(self.last or sample_report(), url)
 
     def send_bot_test(self, overrides: dict | None = None) -> tuple[bool, str]:
-        """WS3 设置页"机器人测试发送"：用正在编辑（还没保存）的机器人设置发上一局 / 示例数据，不退回 Webhook。"""
+        """设置页"发一条试试"：用正在编辑（可能还没落盘）的机器人设置发上一局 / 示例数据，不退回 Webhook。
+        2.2 flow：overrides 可带 discord_mode（"official" = 官方机器人，用 Link key；否则按自带机器人，只要 token + 频道，
+        不再要求 app_id / public_key）、discord_link_key、relay（界面算好的中转地址：official → 官方中转，自带 → relay_url）。
+        出错码：no_relay / bad_link（官方没连上）/ bad_token（自带没填 token）/ bad_channel（没选频道），其余见 discord_bot.ERRORS。"""
         from . import discord_bot
+        from .config import discord_relay, official_relay
         g = dict(self.cfg.general)
-        from .config import relay_url
         over = overrides or {}
         g.update({k: v for k, v in over.items()
                   if k in ("discord_bot_token", "discord_app_id", "discord_public_key", "discord_channel_id", "party_relay",
@@ -3176,8 +3179,21 @@ class PostGame:
         # 2.2 flow：草稿里选的是官方机器人（或已保存的是）→ 用 Link key 发；否则按自带机器人
         mode = over.get("discord_mode") if over.get("discord_mode") in ("bot", "official") else g.get("discord_mode")
         g["discord_mode"] = "official" if mode == "official" else "bot"
+        relay = str(over.get("relay") or "").strip().rstrip("/")
+        if relay.startswith("https://") and relay != discord_relay(g):
+            # 界面给了别的中转（还没落盘的"用自己的中转"）：按它发。官方中转本身走 relay_mode = official 那条路
+            if relay == official_relay():
+                g["relay_mode"] = "official"
+            else:
+                g.update(relay_mode="custom", party_relay=relay)
+        if not discord_relay(g).startswith("https://"):
+            return False, "no_relay"
+        if not discord_bot.auth_header(g):
+            return False, "bad_link" if g["discord_mode"] == "official" else "bad_token"
+        if not discord_bot.SNOWFLAKE_RE.match(str(g.get("discord_channel_id") or "").strip()):
+            return False, "bad_channel"
         if not discord_bot.configured(g):
-            return False, "no_relay" if not relay_url(g).startswith("https://") else "bad_settings"
+            return False, "bad_settings"
         rep = self.last or sample_report()
         ok, err, info = discord_bot.post_info(g, discord_bot.bundle(rep, g, self.hof.found(), player_images=False),
                                               players=lambda: discord_bot.player_pack(rep, g))

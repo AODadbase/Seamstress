@@ -600,6 +600,8 @@ class App:
         from . import discord_bot
         g = self.cfg.general
         relay = config_mod.relay_url(g)
+        # 官方机器人只在官方中转：组排用自己的中转时，授权 / 轮询 / 频道列表仍找官方中转（没有官方中转 → relay_url）
+        off_relay = config_mod.discord_relay({**g, "discord_mode": "official"})
         if name == "discord_setup":         # 自带机器人：token → 中转查应用、设交互端点、列服务器 / 频道（原样返回）
             out = discord_bot.setup(relay, str(a.get("token") or g.get("discord_bot_token") or ""))
             if out.get("ok") and discord_bot.SNOWFLAKE_RE.match(str(out.get("app_id") or "")):
@@ -609,15 +611,17 @@ class App:
         if name == "discord_official_start":   # 官方机器人：系统浏览器打开授权页，返回 state 给界面轮询
             import secrets
             import webbrowser
-            if not relay.startswith("https://"):
+            if not off_relay.startswith("https://"):
                 return {"ok": False, "error": "no_relay"}
-            if not discord_bot.relay_official(relay):
+            if not discord_bot.relay_official(off_relay):
                 return {"ok": False, "error": "official_not_enabled"}
             state = secrets.token_hex(16)
-            webbrowser.open(f"{relay}/discord/official/start?state={state}")
+            webbrowser.open(f"{off_relay}/discord/official/start?state={state}")
             return {"ok": True, "state": state}
         if name == "discord_official_poll":
-            out = discord_bot.official_poll(relay, str(a.get("state") or ""))
+            # state 不要求出自 discord_official_start：界面"发给管理员"自己生成 32 位 hex，把授权链接交给别人去点，
+            # 本机拿同一个 state 轮询（中转只认 state 本身，结果给第一个来取的人）。只校验格式（STATE_RE）。
+            out = discord_bot.official_poll(off_relay, str(a.get("state") or "").strip().lower())
             if out.get("ok") and discord_bot.LINK_RE.match(str(out.get("key") or "")):
                 # key 只给这一次：马上存下（之后发战报 / 换频道都用它）
                 config_mod.save_settings(self.cfg, {"discord_link_key": out["key"],
@@ -625,7 +629,7 @@ class App:
                 log.info("官方机器人已连接到服务器")
             return out
         if name == "discord_official_channels":
-            return discord_bot.official_channels(relay, str(g.get("discord_link_key") or ""))
+            return discord_bot.official_channels(off_relay, str(g.get("discord_link_key") or ""))
         if name == "clip_peek":             # 窗口拿到焦点时：剪贴板里是不是设置要填的东西（同一个值只报一次）
             if getattr(self, "_clip", None) is None:
                 from .clipboard import Peeker
@@ -711,6 +715,7 @@ class App:
         gen["discord_webhook"] = ""
         gen["relay_mode"] = config_mod.relay_mode_of(g)  # 2.2 flow：没选过的也给生效值（official / custom）
         return {"general": gen,
+                "official_relay": config_mod.official_relay(),   # 2.2 flow：官方中转地址；"" = 没有（界面退回自部署 / 官方机器人"即将推出"）
                 "moments": {mid: {"enabled": m.enabled, "team": m.team, "game_volume": m.game_volume,
                                   "cooldown": m.cooldown, "phase": m.phase}
                             for mid, m in self.cfg.moments.items()},

@@ -182,13 +182,28 @@ def relay_mode_of(g: dict | None) -> str:
     return "custom" if str(g.get("party_relay") or "").strip() else "official"
 
 
+def official_relay() -> str:
+    """官方中转地址（不带结尾斜杠）；"" = 还没有官方中转。settings_get 里作为 official_relay 给界面。"""
+    return str(OFFICIAL_RELAY or "").strip().rstrip("/")
+
+
 def relay_url(g: dict | None) -> str:
     """2.2 flow：当前该连的中转地址（不带结尾斜杠）。custom 且填了 party_relay → party_relay；否则 → OFFICIAL_RELAY（可能是 ""）。"""
     g = g or {}
     custom = str(g.get("party_relay") or "").strip().rstrip("/")
     if relay_mode_of(g) == "custom" and custom:
         return custom
-    return str(OFFICIAL_RELAY or "").strip().rstrip("/")
+    return official_relay()
+
+
+def discord_relay(g: dict | None) -> str:
+    """战报机器人该找的中转。官方机器人（discord_mode = official）只住在官方中转里（OFFICIAL_BOT_TOKEN 在那边），
+    所以组排用自己的中转时，官方机器人的授权 / 轮询 / 发战报仍然走 OFFICIAL_RELAY；还没有官方中转 → 退回 relay_url(g)
+    （自己部署、自己配了官方机器人的中转）。自带机器人 / Webhook → relay_url(g)。"""
+    g = g or {}
+    if str(g.get("discord_mode") or "") == "official" and official_relay():
+        return official_relay()
+    return relay_url(g)
 
 
 # 2.0.2 新增的设置键（A.4 末）；预设白名单（H.1）按需从这里取
