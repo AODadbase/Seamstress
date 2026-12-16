@@ -431,7 +431,7 @@ def test_cut_rhythm_n2_and_cloth_parts(app):
 
 def test_reveal_holds_on_lining_then_parts_slowly(app):
     """BACKLOG-2.2 0-b：剪 ≤ 480ms → 停 --d-reveal-hold（80ms，两片布只分开 6–10px，缝里是静止的衬里）→ 揭示 ≥ 400ms；
-    衬里 / 遮罩挂在新屏里、结束即删；open（560ms）起按 #screens 任何地方 = 跳到终态。"""
+    衬里 / 遮罩挂在新屏里、结束即删；按压规则见 test_press_*（只作用在看得见的东西上）。"""
     a = app()
     d = a.js("() => ({hold: MO.D.revealHold, rev: MO.D.reveal, lining: getComputedStyle(document.documentElement).getPropertyValue('--lining').trim()})")
     assert d["hold"] == 80 and d["rev"] >= 400 and d["lining"], d
@@ -499,22 +499,61 @@ def test_scaled_new_screen_slit_matches_the_cloth_edges(app):
             assert min(abs(y - yo) for yo in ys_o) < 1, (t, x, y, d["sc"])
 
 
-def test_press_after_open_jumps_to_end_state(app):
-    """0-b：open（560ms）前按下不打断剪；open 起按在 #screens 任何地方立即跳到终态，什么都不留。"""
-    a = app()
+# review r1 #3（ui-skill §3.4 / §4.1）：输入只作用在看得见的东西上。新屏里垫两个探针按钮：一条横跨剪口（y = 320，停顿时只在 10px 的缝里、
+# 被不透明的衬里盖着），一条在剪口下方远处（揭示早段仍压在旧布下面）。按压用真实鼠标（pointerdown → mouseup → click）
+PROBES = """() => { const s = document.querySelector('#scr-party'), r = s.getBoundingClientRect(); window.__hits = [];
+    for (const [id, y] of [['slit', 320], ['far', r.bottom - 30]]) {
+      const b = document.createElement('button'); b.id = 'probe-' + id; b.textContent = id;
+      b.style.cssText = `position:absolute;left:0;right:0;top:${y - r.top - 6}px;height:12px;z-index:5;margin:0;border:0;padding:0`;
+      b.addEventListener('pointerdown', () => __hits.push(id + ':down')); b.addEventListener('click', () => __hits.push(id + ':click'));
+      s.append(b); }
+    return r.bottom - 30; }"""
+
+
+def _cut_with_probes(a):
+    far = a.js(PROBES)
     a.js("() => NAV.go('party', 'wheel', {y: 320})")
-    c = a.js("() => NAV.lastCut")
-    a.adv(c["open"] - 40)
-    press = "() => document.querySelector('#screens').dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, button: 0, isPrimary: true, clientX: 700, clientY: 200}))"
-    a.js(press)
+    return a.js("() => NAV.lastCut"), far
+
+
+@pytest.mark.parametrize("when", ["snip", "hold"])
+def test_press_before_open_skips_to_end_and_activates_nothing(app, when):
+    """open（衬里开始淡出）之前：按在 #screens 任何地方（包括停顿时 10px 缝里、衬里底下的新屏按钮）= 跳到终态，这一下什么都不激活、不重放。"""
+    a = app()
+    c, _ = _cut_with_probes(a)
+    a.adv(200 if when == "snip" else c["fin"] + 40, 8)
     assert a.state()["busy"]
-    a.adv(48)
-    a.js(press)
+    a.p.mouse.click(480, 320)
     s = a.state()
     assert not s["busy"] and s["page"] == "party" and a.js(LAYER_N) == 0
+    assert a.js("() => __hits") == []
     assert a.js("() => document.querySelectorAll('.nav-lining, .nav-veil, .nav-mist').length") == 0
-    a.adv(400)                                     # 雾环的补间（节点已删）跑完
+    a.p.mouse.click(480, 320)                       # 下一次按压是新的按压：落在静止的新屏上
+    assert a.js("() => __hits") == ["slit:down", "slit:click"]
+    a.adv(400)
     _empty(a)
+
+
+def test_press_after_open_in_slit_reaches_new_screen_outside_is_dropped(app):
+    """open 起：按在缝里（看得见的新屏）= 跳到终态并照常落到新屏上；按在缝外（还压在旧布下面的地方）= 跳到终态并吞掉。"""
+    a = app()
+    c, far = _cut_with_probes(a)
+    a.adv(c["open"] + 40, 8)
+    a.p.mouse.click(480, 320)
+    assert not a.state()["busy"] and a.js("() => __hits") == ["slit:down", "slit:click"]
+    a.adv(400)
+    _empty(a)
+
+    b = app()
+    c, far = _cut_with_probes(b)
+    b.adv(c["open"] + 40, 8)
+    k = b.js("() => NAV.lastFrame.k")
+    assert k < .9 and b.js("([x, y]) => !document.elementFromPoint(x, y).closest('#scr-party')", [480, far]), k   # 那里还是旧布
+    b.p.mouse.click(480, far)
+    s = b.state()
+    assert not s["busy"] and s["page"] == "party" and b.js("() => __hits") == []
+    b.adv(400)
+    _empty(b)
 
 
 @pytest.mark.parametrize("w,h", [(960, 640), (1440, 900)])

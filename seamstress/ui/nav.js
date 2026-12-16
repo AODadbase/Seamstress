@@ -123,7 +123,7 @@ function verdict(G, W) {
 // 揭示（560–960，--d-reveal）：两片布 --ease-out 上下退开（剪口两端的布最多晚 --d-anticip），衬里不动（视差）、--d-fold 内淡出，
 // 新屏 scale(--reveal-scale → 1) --ease-out、--bg-deep 遮罩 opacity --reveal-veil → 0（ui-skill §4.1：.2 → 0；r1 是 .6，新屏发灰太久）。
 // （review r1：原来用 --ease-in-out，停顿 80ms 后布又几乎不动 ~100ms、衬里盖到 ~800ms，标题 720–750ms 才可读；改 --ease-out + 衬里 --d-fold 后 640–670ms 可读）
-// open（560）起新屏可交互：缝里的新屏直接可点；按在 #screens 任何地方 = 立即跳到终态（§3.4）。end（960）静止，什么都不留
+// 输入（§3.4"只作用在看得见的东西上"）：open 前按下 = 跳到终态、这一下不激活任何东西；open 起按在缝里 = 跳到终态并落在新屏上，缝外 = 跳到终态并吞掉。end（960）静止，什么都不留
 // 揭示的三个几何 / 透明度 token（:root，不是时长）：停顿时两片布之间的缝（px，6–10）、新屏起始缩放、遮罩起始透明度。每次开剪读一次
 const revealTok = () => { const cs = getComputedStyle(document.documentElement), n = (k, d) => { const v = parseFloat(cs.getPropertyValue(k)); return isFinite(v) ? v : d; };
   return {gap: n('--reveal-gap', 10), scale: n('--reveal-scale', 1), veil: n('--reveal-veil', 0)}; };
@@ -345,9 +345,16 @@ function cutAlong(from, to, P, o) {
     under.veil.remove(); under.lining.remove();
     under = null;
   };
-  // 0-b：open 起新屏可交互——缝里的新屏本来就可点（旧屏 inert，命中直接穿过）；按在 #screens 任何地方都立即跳到终态，下一下操作落在静止的新屏上
+  // 输入只作用在看得见的东西上（ui-skill §3.4 / §4.1，review r1 #3）：
+  //   open 之前（剪 + 停顿，衬里不透明盖着缝）：按在 #screens 任何地方 = 跳到终态，这一下什么都不激活（整次按压连同 click 吞掉，不重放）；
+  //   open 起（衬里开始淡出）：按在缝里（命中新屏）= 跳到终态，这一下照常落在新屏上；按在缝外（旧布 / 针织成就整页）= 跳到终态并吞掉
   let live = false;
-  const onPress = () => { if (live && job === cut) finishJob(); };
+  const onPress = e => {
+    if (job !== cut) return;
+    const tg = e.target, inSlit = live && tg instanceof Element && scr[to].contains(tg);
+    finishJob();
+    if (!inSlit) dropPress(e);
+  };
   screens.addEventListener('pointerdown', onPress, true);
   handleSew(to, 0);
   const lastBits = bits.filter(b => b.t0 === T.fin);
@@ -413,6 +420,22 @@ function cutAlong(from, to, P, o) {
     if (sw && window.SW && SW.isOpen()) SW.close({instant: true});
     settleTrack(); handleReset(from); handleReset(to); focusAfter(to, o.opts || {});
   });
+}
+
+// 吞掉一整次按压：这次 pointerdown 之后的 mousedown / pointerup / mouseup / click（含右键、双击）都不派发给页面，也不重放到终态的界面上。
+// 到 click（或 contextmenu）为止；松手后没有 click（拖出去松手）就在 --d-instant 后撤掉；下一次按下一定是新的按压
+function dropPress(e) {
+  e.preventDefault(); e.stopImmediatePropagation();
+  const kinds = ['mousedown', 'pointerup', 'mouseup', 'click', 'auxclick', 'dblclick', 'contextmenu'];
+  let on = true;
+  const off = () => { if (!on) return; on = false; for (const k of kinds) removeEventListener(k, eat, true); removeEventListener('pointerdown', off, true); };
+  const eat = ev => {
+    ev.preventDefault(); ev.stopImmediatePropagation();
+    if (ev.type === 'click' || ev.type === 'auxclick' || ev.type === 'contextmenu') off();
+    else if (ev.type === 'pointerup') MO.wait(D.instant).then(off);
+  };
+  for (const k of kinds) addEventListener(k, eat, true);
+  addEventListener('pointerdown', off, true);
 }
 
 // 松手不算数：粉笔 --d-base 淡出；剪刀先合上（--d-fold --ease-out）、往回收 10px、淡出（--ease-exit）。什么都不切、轨道不动

@@ -809,7 +809,8 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
 .screen>main{flex:1;min-width:0}
 .screen[aria-hidden=true] *{animation-play-state:paused!important}   /* 不可见的那屏暂停环境动效 */
 /* BACKLOG-2.2 0-b：剪刀切屏时新屏上的两层（nav.js cutAlong 挂到新屏里，跟着新屏的 clip-path 只在剪开的缝里露出；结束即删）。
-   衬里 = 深色布面 + 经纬布，静止不动——两片布从它上面退开，形成视差；遮罩 = --bg-deep，新屏从里面显出。只改 opacity，不用 filter */
+   衬里 = 深色布面 + 经纬布，静止不动——两片布从它上面退开，形成视差；遮罩 = --bg-deep，新屏从里面显出。只改 opacity，不用 filter。
+   pointer-events:none 不等于缝里的新屏能被点到：open（衬里开始淡出）之前的按压由 nav.js cutAlong 的 onPress 整次吞掉（只跳到终态） */
 .nav-lining,.nav-veil{position:absolute;inset:0;z-index:60;pointer-events:none}
 .nav-lining{z-index:61;background:linear-gradient(color-mix(in srgb,var(--lining) var(--weave-veil,82%),transparent) 0 0),url(assets/tex/weave.png) 0 0/128px,var(--lining);
   background-blend-mode:normal,soft-light,normal}
