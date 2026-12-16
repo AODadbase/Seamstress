@@ -602,6 +602,7 @@ header{gap:16px}
 .scard .status{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted)}
 .scard .status.on{color:#3DDC97}.scard .status.on .dot{background:#3DDC97;box-shadow:0 0 8px #3DDC97}
 .scard .vc-note,.scard .vc-last,.scard .vc-res{display:block;font-size:12px;line-height:1.5;color:var(--muted);margin-top:4px}.scard .vc-note:empty,.scard .vc-last:empty,.scard .vc-res:empty{display:none}
+.guide .vc-perms{display:block;font-size:12px;line-height:1.5;color:var(--muted);margin-top:6px}
 .guide{margin-top:6px;border-radius:14px;padding:18px 20px;border:1px solid rgba(232,199,122,.25);
   background:linear-gradient(160deg,rgba(232,199,122,.08),rgba(255,255,255,.02))}
 .guide h4{margin:0;font-size:14.5px;color:#FFE6A8;letter-spacing:.06em}
@@ -2333,12 +2334,14 @@ function voiceCard(g, card, row, sec) {
   card();
   let st = null;
   const stl = el('div', 'status'); const stx = el('span'); stl.append(el('span', 'dot'), stx);
-  const note = el('small', 'vc-note'); const last = el('small', 'vc-last');
+  const note = el('small', 'vc-note'); const last = el('small', 'vc-last'); const perms = el('small', 'vc-perms');
   const vsel = el('div', 'selw'); const vs = el('select'); vsel.append(vs);
   const paint = () => {
     stx.textContent = voiceStatusText(g, st);
     stl.classList.toggle('on', !!(st && g.voice_enabled && st.ready));
-    note.textContent = st && st.no_zh && (st.voices || []).length ? t('vc_st_nozh', {how: t('vc_how_' + (SET.platform === 'darwin' ? 'mac' : 'win'))}) : '';
+    // R212 fix S7：只在本来要念中文、因为没有中文声音才改念英文时提示（英文 / 西 / 日 / 韩界面本来就念英文，不提示）
+    note.textContent = st && st.lang_note === 'no_zh' ? t('vc_st_nozh', {how: t('vc_how_' + (SET.platform === 'darwin' ? 'mac' : 'win'))}) : '';
+    perms.textContent = t('vc_perms', {n: (st && st.invite_perms) || 3197952});
     last.textContent = st && st.last && st.last.code ? t('vc_last', {x: voiceResult(st.last.code)}) : '';
     vs.innerHTML = '';
     const auto = el('option', null, t('vc_voice_auto')); auto.value = ''; vs.append(auto);
@@ -2401,7 +2404,7 @@ function voiceCard(g, card, row, sec) {
     try { await navigator.clipboard.writeText(l.invite_voice); } catch (e) { const ta = el('textarea'); ta.value = l.invite_voice; document.body.append(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
     toast(t('dc_copied'));
   };
-  gd.append(inv);
+  gd.append(inv, perms);
   refresh();
 }
 function playerPicker(g, rerender, onTest) {
