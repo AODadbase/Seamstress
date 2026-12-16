@@ -16,7 +16,8 @@ EXPECTED = {"verify_valid_and_invalid", "not_enabled_without_binding", "ping_unk
             "env_public_key_override", "post_flow_stores_and_sends", "post_validation", "post_send_failure_drops_store",
             "buttons_radar_detail_expand_collapse", "expired_and_garbage_ids", "r210_game_images_board_and_ach",
             "r210_rework_select_matrix_extra", "r210_round2_dedup_mtext_players", "r210_round2_edit_late_comments",
-            "r210_round3_edit_checks_the_caller", "r210_round3_subdims_reply_and_trends"}
+            "r210_round3_edit_checks_the_caller", "r210_round3_subdims_reply_and_trends",
+            "r210_final_late_player_images", "r210_final_inflate_is_capped"}
 
 
 @pytest.mark.skipif(not NODE, reason="no node")

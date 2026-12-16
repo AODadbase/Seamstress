@@ -12,7 +12,7 @@ export default {
     const url = new URL(req.url);
     if (url.pathname === "/" || url.pathname === "/ping") {
       return new Response(JSON.stringify({app: "seamstress-relay", ok: true, proto: PROTO, discord: !!env.DISCORD,
-                                       discord_v: env.DISCORD ? DISCORD_V : 0}),
+                                       discord_v: env.DISCORD ? DISCORD_V : 0, discord_late: env.DISCORD ? 1 : 0}),
         {headers: {"content-type": "application/json"}});
     }
     if (url.pathname.startsWith("/discord/")) return discordRoute(req, env, url);
@@ -390,6 +390,7 @@ async function discordRoute(req, env, url) {
   if (p === "/discord/interactions" && req.method === "POST") return interactions(req, env, url);
   if (p === "/discord/post" && req.method === "POST") return postReport(req, env, url);
   if (p === "/discord/edit" && req.method === "POST") return editReport(req, env, url);
+  if (p === "/discord/players" && req.method === "POST") return latePlayers(req, env, url);
   const m = p.match(new RegExp("^/discord/img/([0-9a-f]{24})/" + IMG_SLOT + "\\.png$"));
   if (m && req.method === "GET") {
     // 走势重画图（t + 3 个字母 = 所选线的位图）是现算的：同一组选择 10 分钟内直接用边缘缓存
@@ -532,6 +533,47 @@ async function editReport(req, env, url) {
   return jres({ok: true});
 }
 
+// POST /discord/players（R210 final）：主消息先发，每人的雷达卡 / 维度明细图 / 带图的回执随后补上（/ping 的 discord_late = 1）。
+// 请求 {key, channel_id, message_id, players: [{png, pages: [..], reply: [...]}]}，顺序 = 首发时的 players。和 /discord/edit 一样：
+// 钥匙 / 频道 / 消息 id 必须和首发时存下的一致，调用者的 token 必须是首发那个应用的。只往已有的玩家上补图，不改名字和文字，
+// 不碰主消息；到期时间不变。补到之前，下拉回执是首发时的文字版。
+async function latePlayers(req, env, url) {
+  const auth = req.headers.get("Authorization") || "";
+  if (!/^Bot [\w.-]{20,200}$/.test(auth)) return jres({error: "bad_token"}, 401);
+  const raw = await req.text();
+  if (raw.length > POST_MAX) return jres({error: "too_large"}, 413);
+  let d;
+  try { d = JSON.parse(raw); } catch (e) { return jres({error: "bad_json"}, 400); }
+  const key = String(d.key || ""), channel = String(d.channel_id || ""), mid = String(d.message_id || "");
+  if (!KEY_RE.test(key) || !SNOWFLAKE_RE.test(channel) || !SNOWFLAKE_RE.test(mid)) return jres({error: "bad_payload"}, 400);
+  if (!Array.isArray(d.players) || !d.players.length || d.players.length > PLAYERS_MAX) return jres({error: "bad_payload"}, 400);
+  const cur = await storeCall(env, "g:" + key, "/meta");
+  if (!cur.ok) return jres({error: "expired"}, 404);
+  const owner = String((await cur.json().catch(() => ({}))).app || "");
+  if (!SNOWFLAKE_RE.test(owner)) return jres({error: "forbidden"}, 403);
+  let caller = "";
+  try {
+    const a = await fetch(DISCORD_API + "/applications/@me", {headers: {Authorization: auth}});
+    if (a.status === 401 || a.status === 403) return jres({error: "bad_token"}, 401);
+    if (!a.ok) return jres({error: "discord", status: a.status}, 502);
+    caller = String((await a.json().catch(() => ({}))).id || "");
+  } catch (e) { return jres({error: "discord_unreachable"}, 502); }
+  if (caller !== owner) return jres({error: "forbidden"}, 403);
+  const players = d.players.map(pl => {
+    pl = pl && typeof pl === "object" ? pl : {};
+    let reply = "";
+    if (Array.isArray(pl.reply) && pl.reply.length && pl.reply.length <= 40) {
+      const s = JSON.stringify(pl.reply);
+      if (s.length <= REPLY_MAX) reply = s;
+    }
+    return {png: typeof pl.png === "string" ? pl.png : "",
+            pages: (Array.isArray(pl.pages) ? pl.pages : []).filter(b => typeof b === "string" && b).slice(0, PAGES_MAX), reply};
+  });
+  const st = await storeCall(env, "g:" + key, "/players", {channel, id: mid, players});
+  if (!st.ok) return jres({error: st.status === 404 ? "expired" : st.status === 403 ? "forbidden" : "store_failed"}, st.status === 404 || st.status === 403 ? st.status : 500);
+  return jres({ok: true});
+}
+
 // ---------- 走势下拉（ui-spec v6.3 §2.2 / §2.4）：软件把走势图拆成层（底图 + 每条线 + 每条线的图例行）交上来，
 // 这里按所选的线把层叠成一张 PNG——不需要软件在线，也不用预先画 4096 种组合。图是在 Discord 来取图片地址时现算的
 // （`/discord/img/<钥匙>/t<abc>.png`，abc = 12 位选择位图，每 4 位一个 a–p 的字母），所以交互本身立刻就能回。
@@ -593,8 +635,22 @@ function trendReply(origin, key, tr, mask) {     // 仅你可见：一行已选�
   return [{type: 10, content: ("-# " + head).slice(0, 300)}, {type: 12, items: [item]}, trendSelect(key, tr, mask)];
 }
 
-async function inflate(bytes) {
-  return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer());
+export async function inflate(bytes, max) {      // 解压一层像素；**边解边数**，超过这一层该有的大小（max 字节）立刻停——不让小包炸成大内存
+  if (!(max > 0) || max > TREND_PX_MAX * 4) throw new Error("layer_too_large");
+  const rd = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate")).getReader();
+  const out = new Uint8Array(max);
+  let n = 0;
+  for (;;) {
+    const {done, value} = await rd.read();
+    if (done) break;
+    if (n + value.length > max) {
+      await rd.cancel().catch(() => {});
+      throw new Error("layer_too_large");
+    }
+    out.set(value, n);
+    n += value.length;
+  }
+  return n === max ? out : out.subarray(0, n);
 }
 
 export function spreadLabels(ys, h, lo, hi) {    // 保序回归防重叠（charts.spread_labels 同一个算法）
@@ -703,11 +759,14 @@ async function encodePng(px, w, h) {             // 预乘 RGBA → PNG（RGBA 8
 export async function composeTrend(tr, blob, mask) {
   const w = tr.w, h = tr.h, g = tr.geo;
   const need = async (name, n) => {
-    const b = await inflate(await blob(name));
+    if (!(n > 0) || n > w * h * 4) throw new Error("bad_layer " + name);
+    const b = await inflate(await blob(name), n);          // n ≤ w × h × 4：每一层都不比整张图大
     if (b.length !== n) throw new Error("bad_layer " + name);
     return b;
   };
-  const px = await need("base", w * h * 4);
+  const full = w * h * 4;
+  if (!(full > 0) || full > TREND_PX_MAX * 4) throw new Error("bad_size");
+  const px = await need("base", full);
   const lines = tr.lines.filter((_l, i) => mask & (1 << i));
   const classes = new Set(lines.map(l => l.side));
   if (lines.some(l => l.cls === "avg")) classes.add("avg");
@@ -840,16 +899,16 @@ export class DiscordStore {
       const k = await st.get("app:" + m[1]);
       return k ? jres({key: k}) : jres({error: "unknown"}, 404);
     }
+    const putImg = async (slot, b64) => {
+      let bytes, n = 0;
+      try { bytes = b64Bytes(b64); } catch (e) { bytes = new Uint8Array(0); }
+      for (let off = 0; off < bytes.length; off += IMG_CHUNK, n++) await st.put(`img:${slot}:${n}`, bytes.slice(off, off + IMG_CHUNK));
+      return n;
+    };
     if (p === "/put" && body) {
       const players = Array.isArray(body.players) ? body.players : [];
       const meta = {labels: body.labels || {}, players: [], imgs: {}, board: String(body.board || ""), ach: String(body.ach || ""),
                     extra: String(body.extra || ""), mtext: String(body.mtext || ""), app: String(body.app || "")};
-      const putImg = async (slot, b64) => {
-        let bytes, n = 0;
-        try { bytes = b64Bytes(b64); } catch (e) { bytes = new Uint8Array(0); }
-        for (let off = 0; off < bytes.length; off += IMG_CHUNK, n++) await st.put(`img:${slot}:${n}`, bytes.slice(off, off + IMG_CHUNK));
-        return n;
-      };
       for (let i = 0; i < players.length; i++) {
         const n = players[i].png ? await putImg(String(i), players[i].png) : 0;
         const pg = [];                                 // 维度明细图：每页切块数；回执单独一个键（meta 单值上限 128 KiB）
@@ -907,6 +966,38 @@ export class DiscordStore {
         if (meta.players[i]) { meta.players[i].short = String(pl.short || meta.players[i].short); meta.players[i].full = String(pl.full || meta.players[i].full); }
       });
       meta.edited = true;
+      await st.put("meta", meta);
+      return jres({ok: true});
+    }
+    if (p === "/players" && body) {                    // 主消息之后补每人的图：只补已有的玩家，名字 / 文字不动
+      const meta = await st.get("meta");
+      if (!meta) return jres({error: "expired"}, 404);
+      if (!meta.msg || meta.msg.channel !== String(body.channel || "") || meta.msg.id !== String(body.id || "")) return jres({error: "mismatch"}, 403);
+      const list = Array.isArray(body.players) ? body.players : [];
+      for (let i = 0; i < list.length && i < meta.players.length; i++) {
+        const pl = list[i] || {}, cur = meta.players[i];
+        const drop = async (slot, from, to) => { for (let n = from; n < to; n++) await st.delete(`img:${slot}:${n}`); };
+        if (typeof pl.png === "string" && pl.png) {
+          const n = await putImg(String(i), pl.png);
+          await drop(String(i), n, cur.img || 0);
+          cur.img = n;
+        }
+        const pages = (Array.isArray(pl.pages) ? pl.pages : []).slice(0, PAGES_MAX);
+        if (pages.length) {
+          const pg = [];
+          for (const [j, b64] of pages.entries()) {
+            const n = await putImg(`${i}p${j + 1}`, b64);
+            await drop(`${i}p${j + 1}`, n, (cur.pg || [])[j] || 0);
+            pg.push(n);
+          }
+          for (let j = pages.length; j < (cur.pg || []).length; j++) await drop(`${i}p${j + 1}`, 0, cur.pg[j] || 0);
+          cur.pg = pg;
+        }
+        if (typeof pl.reply === "string" && pl.reply && pl.reply.length <= REPLY_MAX) {
+          await st.put(`reply:${i}`, pl.reply);
+          cur.reply = 1;
+        }
+      }
       await st.put("meta", meta);
       return jres({ok: true});
     }

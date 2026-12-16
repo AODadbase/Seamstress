@@ -465,5 +465,113 @@ await t("r210_round3_subdims_reply_and_trends", async () => {
   ok(JSON.stringify(k).includes("expired"), "reply gone after TTL");
 });
 
+await t("r210_final_late_player_images", async () => {
+  // 主消息先发（每人没有图、回执是文字版），图随后经 /discord/players 补上
+  const env = {DISCORD: makeNs()};
+  const ping = await (await worker.fetch(req("/ping"), env)).json();
+  ok(ping.discord_v === 5 && ping.discord_late === 1, "ping advertises late player images");
+  ok((await (await worker.fetch(req("/ping"), {})).json()).discord_late === 0, "no Discord binding → no late upload");
+  const b = bundle({v: 5});
+  const textReply = [{type: 10, content: "**输出** 7.8"}];
+  b.players = [{name: "A", short: "short A", full: "full A", png: "", pages: [], reply: textReply},
+               {name: "B", short: "short B", full: "full B", png: "", pages: [], reply: textReply}];
+  const j = await (await post(env, b)).json();
+  ok(j.ok && j.message_id, "main message posted without player images");
+  const late = (body, auth = TOKEN) => worker.fetch(req("/discord/players", {method: "POST", body: JSON.stringify(body),
+    headers: auth ? {Authorization: auth, "content-type": "application/json"} : {}}), env);
+  const pick = v => interact(env, {type: 3, application_id: APP_ID, data: {custom_id: `ss|${j.key}|0|s`, values: [v]}, token: "itok"});
+  const base = `${ORIGIN}/discord/img/${j.key}`;
+  let k = await (await pick("0")).json();
+  ok(JSON.stringify(k.data.components) === JSON.stringify(textReply), "before the upload: the text reply");
+  ok((await worker.fetch(req(`/discord/img/${j.key}/0.png`), env)).status === 404, "no radar yet");
+  const radar = Buffer.alloc(150 * 1024, 5), p1 = Buffer.alloc(120 * 1024, 3), p2 = Buffer.alloc(700, 4);
+  const full = [{type: 12, items: [{media: {url: "{IMG}/0.png"}}]}, {type: 12, items: [{media: {url: "{IMG}/0p1.png"}}]},
+                {type: 12, items: [{media: {url: "{IMG}/0p2.png"}}]}, {type: 10, content: "**称号** · 条件"}];
+  const body = {key: j.key, channel_id: CHANNEL, message_id: j.message_id,
+                players: [{png: radar.toString("base64"), pages: [p1.toString("base64"), p2.toString("base64")], reply: full},
+                          {png: "", pages: [], reply: []}]};
+  const before = JSON.stringify([...env.DISCORD.objs.get("g:" + j.key).state.data.keys()].sort());
+  const untouched = () => ok(JSON.stringify([...env.DISCORD.objs.get("g:" + j.key).state.data.keys()].sort()) === before, "nothing stored");
+  // 校验：token、钥匙 / 频道 / 消息 id、调用者
+  ok((await late(body, "")).status === 401, "no token → 401");
+  ok((await late({...body, key: "zz"})).status === 400 && (await late({...body, players: []})).status === 400, "bad payload → 400");
+  ok((await late({...body, key: "0".repeat(24)})).status === 404, "unknown key → 404");
+  ok((await late({...body, message_id: "111111111111111111"})).status === 403, "wrong message → 403");
+  ok((await late({...body, channel_id: "222222222222222222"})).status === 403, "wrong channel → 403");
+  const STRANGER = "Bot " + "s".repeat(30) + ".other";
+  api.meBy = {[STRANGER]: {status: 200, body: {id: "999999999999999999", verify_key: PUB}}};
+  ok((await late(body, STRANGER)).status === 403, "another application's token → 403");
+  untouched();
+  api.meBy = {};
+  calls = [];
+  const r = await late(body);
+  ok(r.status === 200 && (await r.json()).ok, "late images stored");
+  ok(!calls.some(c => /\/channels\//.test(c.url)), "the main message is never touched");
+  let img = await worker.fetch(req(`/discord/img/${j.key}/0.png`), env);
+  ok(img.status === 200 && (await img.arrayBuffer()).byteLength === 150 * 1024, "radar served whole (chunked)");
+  img = await worker.fetch(req(`/discord/img/${j.key}/0p1.png`), env);
+  ok(img.status === 200 && (await img.arrayBuffer()).byteLength === 120 * 1024, "page 1 served");
+  ok((await worker.fetch(req(`/discord/img/${j.key}/0p2.png`), env)).status === 200, "page 2 served");
+  ok((await worker.fetch(req(`/discord/img/${j.key}/1.png`), env)).status === 404, "player without images stays without");
+  k = await (await pick("0")).json();
+  ok(JSON.stringify(k.data.components) === JSON.stringify(full).split("{IMG}").join(base), "after the upload: the reply with images");
+  k = await (await pick("1")).json();
+  ok(JSON.stringify(k.data.components) === JSON.stringify(textReply), "empty late reply keeps the text reply");
+  const meta = env.DISCORD.objs.get("g:" + j.key).state.data.get("meta");
+  ok(meta.players[0].name === "A" && meta.players[0].short === "short A" && meta.players.length === 2, "names and text untouched");
+  // 再补一次更小的图：旧的多余分块被删掉
+  const small = Buffer.alloc(500, 9);
+  ok((await late({...body, players: [{png: small.toString("base64"), pages: [small.toString("base64")], reply: full}]})).status === 200, "second upload");
+  img = await worker.fetch(req(`/discord/img/${j.key}/0.png`), env);
+  ok((await img.arrayBuffer()).byteLength === 500, "replaced by the smaller image");
+  ok(!env.DISCORD.objs.get("g:" + j.key).state.data.has("img:0:1"), "stale chunk removed");
+  ok((await worker.fetch(req(`/discord/img/${j.key}/0p2.png`), env)).status === 404, "dropped page removed");
+  // 多出来的玩家不会被加进去；到期后整局清空
+  ok((await late({...body, players: [{}, {}, {png: small.toString("base64")}]})).status === 200, "extra players ignored");
+  ok(env.DISCORD.objs.get("g:" + j.key).state.data.get("meta").players.length === 2, "no player added");
+  await env.DISCORD.objs.get("g:" + j.key).obj.alarm();
+  ok((await late(body)).status === 404, "expired → 404");
+});
+
+await t("r210_final_inflate_is_capped", async () => {
+  // 图层解压边解边数：超过这一层该有的 w × h × 4 字节立刻停（小包不能炸成大内存）
+  const {inflate, composeTrend} = mod;
+  const deflate = async bytes => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer());
+  const w = 16, h = 16, n = w * h * 4;
+  const exact = await deflate(new Uint8Array(n).fill(9));
+  const out = await inflate(exact, n);
+  ok(out.length === n && out[0] === 9 && out[n - 1] === 9, "a layer of the declared size inflates whole");
+  const bomb = await deflate(new Uint8Array(64 * 1024 * 1024));                 // 64 MiB 的零 → 压完几十 KB
+  ok(bomb.length < 200 * 1024, "the bomb is small on the wire");
+  let err = "";
+  try { await inflate(bomb, n); } catch (e) { err = String(e.message || e); }
+  ok(err === "layer_too_large", "oversized layer rejected: " + err);
+  err = "";
+  try { await inflate(await deflate(new Uint8Array(n + 1)), n); } catch (e) { err = String(e.message || e); }
+  ok(err === "layer_too_large", "one byte over → rejected");
+  ok((await inflate(await deflate(new Uint8Array(n - 4)), n)).length === n - 4, "short layer returned as is (caller checks the length)");
+  err = "";
+  try { await inflate(exact, 1700 * 1100 * 4 + 4); } catch (e) { err = String(e.message || e); }
+  ok(err === "layer_too_large", "a cap above the largest allowed image is refused");
+  // 整条路：坏包在合成时被拒（取图 → 500），不会先解压出来
+  const tr = {w, h, geo: {key_r: 0, key_y: 0, key_gap: 0, row_x: 0, lead_x: 0, lead_me_x: 0, lh: 1, top: 0, bottom: h, lead_w: 1}, key: [],
+              lines: [{slot: "a", cls: "us", side: "us", z: 0, order: 0, ex: 1, ey: 1, col: [1, 2, 3], me: false, x: 0, y: 0, w: 4, h: 4, lw: 4, lh: 4}]};
+  const blobs = {base: bomb, l0: await deflate(new Uint8Array(64)), g0: await deflate(new Uint8Array(64))};
+  err = "";
+  try { await composeTrend(tr, async name => blobs[name], 1); } catch (e) { err = String(e.message || e); }
+  ok(err === "layer_too_large", "compose refuses the bomb as base: " + err);
+  blobs.base = exact; blobs.l0 = bomb;
+  err = "";
+  try { await composeTrend(tr, async name => blobs[name], 1); } catch (e) { err = String(e.message || e); }
+  ok(err === "layer_too_large", "compose refuses the bomb as a line layer: " + err);
+  blobs.l0 = await deflate(new Uint8Array(64));
+  const png = await composeTrend(tr, async name => blobs[name], 1);
+  ok(png.length > 8 && png[1] === 0x50 && png[2] === 0x4e, "a well-formed pack still draws");
+  tr.lines[0].w = 4096; tr.lines[0].h = 4096;                                   // 声明的层比整张图还大 → 不解压
+  err = "";
+  try { await composeTrend(tr, async name => blobs[name], 1); } catch (e) { err = String(e.message || e); }
+  ok(err.startsWith("bad_layer"), "a layer declared larger than the image is refused: " + err);
+});
+
 process.stdout.write(JSON.stringify({pass, fail}));
 process.exit(fail.length ? 1 : 0);

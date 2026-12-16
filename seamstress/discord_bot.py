@@ -14,12 +14,20 @@ R210 round 3（ui-spec v6.2）：整卡下面第二张图 = 每人走势 trends.
   1（2.0.3）= 再没有图片和"全场 / 成就"按钮 → 文字版 + 玩家按钮。
 各代主消息在 `bundle()` 里各自按 Discord 上限排好（`alt`），`post()` 按 /ping 的 discord_v 选一条；
 **每一条发出去之前都过 `enforce()`**（≤ 40 组件、≤ 4000 字）。发不出去时 PostGame 退回 Webhook（postgame.webhook_v2）。
+
+R210 final：**主消息先发，每人的图后补**。每人的雷达卡 + 维度明细图占了打包时间的大头（峡谷 5 人约 4 秒），而主消息
+（整卡 + 走势）不到 1 秒就画好。中转的 /ping 带 `discord_late` → `post_info(players=…)` 先发不带每人图片的包（这时点下拉看到的是
+文字版回执），`upload_players()` 在后台线程池里画好再交给 `/discord/players`（回执换成带图的）。旧中转没有这个路由 →
+和以前一样画好了一起发（也用线程池）。任何一步画不出来都只少那一张图：主消息、称号、SS币不受影响。
 """
 from __future__ import annotations
 
 import base64
 import logging
 import re
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
@@ -403,12 +411,108 @@ def reply(i: int, r: dict, dims: list, lang: str, radar: bool, pages: int, alts:
     return out or [_text(_plain_name(r["name"], 32))]
 
 
+PLAYER_WORKERS = 4       # 每人的图在线程池里画（Pillow 的缩放 / 压缩不占 GIL：4 条线程约快一倍）
+
+
+def _player_items(rep: P.Report, lang: str) -> list:
+    """[(行, PlayerLine | None, 同队的行)]，下拉框 / `players` 的顺序。"""
+    rows = members_rows(rep, lang)
+    by_key = {p.key: p for p in rep.players}
+    return [(r, by_key.get(r.get("key")), [t for t in rows if t["group"] == r["group"]] if rep.mode == "CHERRY" else rows) for r in rows]
+
+
+def _dims(rep: P.Report, p, r: dict, lang: str) -> list:
+    if not r["scored"]:
+        return []
+    try:
+        return P.player_dims(rep, p, lang)
+    except Exception:
+        log.info("维度明细数据生成失败", exc_info=True)
+        return []
+
+
+def _reply(i: int, r: dict, dims: list, lang: str, radar: bool, pages: int) -> list | None:
+    """这个人的整条回执；排不出来 → None（中转退回文字详情）。"""
+    try:
+        from . import charts
+        return reply(i, r, dims, lang, radar, pages, charts.subdims_alt(r, dims, lang) if pages else None)
+    except Exception:
+        log.info("下拉回执生成失败", exc_info=True)
+        return None
+
+
+def player_pack(rep: P.Report, g: dict) -> list:
+    """每人的雷达卡 + 维度明细图 + 带图的回执：[{"png": base64 | "", "pages": [base64], "reply": [...] | None}]，和
+    `bundle()["players"]` 同序。在线程池里画；某个人画不出来 → 他那一项是空的（回执保持文字版），不影响别人。
+    没评分 / 重开 / 设置里关了图 → []。"""
+    from . import charts
+    lang = P._lang(g.get("language") or "zh")
+    if not (P.rated(rep) and not (rep.score8 or {}).get("remake")) or not g.get("discord_radar", True):
+        return []
+    items = _player_items(rep, lang)
+    axes = charts.head_from_report(rep, lang)["axes"]
+
+    def one(job):
+        i, (r, p, team) = job
+        out = {"png": "", "pages": [], "reply": None}
+        if not r["scored"]:
+            return out
+        try:
+            dims = _dims(rep, p, r, lang)
+            png = radar_png(r, team, axes, lang)
+            pages = subdims_pngs(r, dims, lang) if dims else []
+            out["png"] = base64.b64encode(png).decode() if png else ""
+            # v6.2：维度明细图（峡谷两页，其余一页）+ 选中这个人时的整条回执（中转原样发）
+            out["pages"] = [base64.b64encode(pg).decode() for pg in pages]
+            if png or pages:
+                out["reply"] = _reply(i, r, dims, lang, bool(png), len(pages))
+        except Exception:
+            log.info("每人图片生成失败", exc_info=True)
+        return out
+
+    jobs = list(enumerate(items))
+    if len(jobs) <= 1:
+        return [one(j) for j in jobs]
+    with ThreadPoolExecutor(max_workers=min(PLAYER_WORKERS, len(jobs)), thread_name_prefix="report-img") as ex:
+        return list(ex.map(one, jobs))
+
+
+def merge_players(data: dict, pack: list) -> dict:
+    """把 `player_pack()` 并进 bundle（旧中转：和主消息一起发）。"""
+    for pl, extra in zip(data.get("players") or [], pack or []):
+        pl["png"], pl["pages"] = extra.get("png") or "", list(extra.get("pages") or [])
+        if extra.get("reply"):
+            pl["reply"] = extra["reply"]
+    return data
+
+
+def _trend_pack(rep: P.Report, tr: dict, lang: str) -> dict:
+    """v6.3：走势图层包 + 下拉的文字（中转按所选的线合成，不需要软件在线）。"""
+    from . import charts
+    bt = BTEXT[lang]
+    view = tr["layers"]["view"]
+    alts = {}
+    every = charts.rank_rows_from_report(rep, "all", lang)
+    curve = P.curve_of(rep)
+    for ln in view["lines"]:
+        a = charts.trends_alt(every, curve, lang, [ln["slot"]])
+        alts[ln["slot"]] = a[len(charts.TEXT[lang]["trends_alt"]):].rstrip("。")
+    return {"pack": charts.trend_pack(tr["layers"]),
+            "options": [dict(o, alt=alts.get(o["value"], "")[:200],
+                             short=_plain_name(next(ln for ln in view["lines"] if ln["slot"] == o["value"])["name"], 24)
+                             + ((f"（{charts.TEXT[lang]['me']}）" if lang == "zh" else f" ({charts.TEXT[lang]['me']})")
+                                if next(ln for ln in view["lines"] if ln["slot"] == o["value"])["me"] else ""))
+                        for o in tr["options"]],
+            "labels": {"placeholder": bt["lines"], "picked": bt["lines_picked"], "none": bt["lines_none"], "fail": bt["lines_fail"],
+                       "alt": charts.TEXT[lang]["trends_alt"], "sep": "；" if lang == "zh" else "; "}}
+
+
 def bundle(rep: P.Report, g: dict, hof_found: int | None = None, with_images: bool = True, dedup: bool = False,
            player_images: bool = True) -> dict:
     """交给中转的整包。dedup = True（自动发的真实对局）→ 带 `match_id`：同一局、同一个频道只发第一条
     （开黑时几个人都开着软件，"我"= 先发出去的那个人）；手动重发 / 测试不带。
-    player_images = False（编辑短评时）：不画每人的雷达卡 / 明细图（中转里已经有了，编辑不换它们）。"""
-    from . import charts
+    player_images = False（主消息先发 / 编辑短评时）：不画每人的雷达卡 / 明细图，回执是文字版——之后用 `player_pack()` 补
+    （`post_info(players=…)` / `upload_players()`），或者中转里已经有了（编辑不换它们）。"""
     lang = P._lang(g.get("language") or "zh")
     gg = dict(g, discord_radar=bool(with_images and g.get("discord_radar", True)))
     ok = P.rated(rep) and not (rep.score8 or {}).get("remake")
@@ -420,47 +524,25 @@ def bundle(rep: P.Report, g: dict, hof_found: int | None = None, with_images: bo
     kw = dict(images=tuple(imgs), extra=bool(extra), alt=pack["alt"], comments=pack["comments"], ach=ach_on,
               trends_alt=pack.get("trends_alt") or "", layout=pack.get("layout") or "wide")
     tr = pack.get("trend") if imgs.get("trends") else None
-    msg = message(rep, lang, level=5, trend_options=tr["options"] if tr else None, **kw)
+    trend = None
+    if tr:
+        try:
+            trend = _trend_pack(rep, tr, lang)
+        except Exception:                                  # 图层包打不出来：战报照发，只是走势图下面没有选线下拉
+            log.warning("走势图层包生成失败，这条战报不带选线下拉", exc_info=True)
+    msg = message(rep, lang, level=5, trend_options=tr["options"] if trend else None, **kw)
     players = []
     if ok:
-        rows = members_rows(rep, lang)
-        axes = charts.head_from_report(rep, lang)["axes"]
-        by_key = {p.key: p for p in rep.players}
         say = pack["comments"]
-        for r in rows:
-            p = by_key.get(r.get("key"))
-            team = [t for t in rows if t["group"] == r["group"]] if rep.mode == "CHERRY" else rows
+        for r, p, _team in _player_items(rep, lang):
+            team = _team
             cm = P.comment_of(p, rep, lang) if p is not None and say and r["mine"] else ""
             short, full = detail(r, p, rep, lang, team, cm)
-            draw = gg["discord_radar"] and r["scored"] and player_images
-            png = radar_png(r, team, axes, lang) if draw else None
-            dims = P.player_dims(rep, p, lang) if r["scored"] else []
-            pages = subdims_pngs(r, dims, lang) if draw and dims else []
-            players.append({"name": _plain_name(r["name"], 32), "short": short, "full": full, "comment": cm,
-                            "png": base64.b64encode(png).decode() if png else "",
-                            # v6.2：维度明细图（峡谷两页，其余一页）+ 选中这个人时的整条回执（中转原样发）
-                            "pages": [base64.b64encode(pg).decode() for pg in pages],
-                            "reply": reply(len(players), r, dims, lang, bool(png), len(pages),
-                                           charts.subdims_alt(r, dims, lang) if pages else None)})
+            dims = _dims(rep, p, r, lang)
+            players.append({"name": _plain_name(r["name"], 32), "short": short, "full": full, "comment": cm, "png": "", "pages": [],
+                            "reply": _reply(len(players), r, dims, lang, False, 0) or []})
     bt = BTEXT[lang]
     best = pack["best"]
-    trend = None
-    if tr:                                                 # v6.3：走势图层包 + 下拉的文字（中转按所选的线合成，不需要软件在线）
-        view = tr["layers"]["view"]
-        alts = {}
-        every = charts.rank_rows_from_report(rep, "all", lang)
-        curve = P.curve_of(rep)
-        for ln in view["lines"]:
-            a = charts.trends_alt(every, curve, lang, [ln["slot"]])
-            alts[ln["slot"]] = a[len(charts.TEXT[lang]["trends_alt"]):].rstrip("。")
-        trend = {"pack": charts.trend_pack(tr["layers"]),
-                 "options": [dict(o, alt=alts.get(o["value"], "")[:200],
-                                  short=_plain_name(next(ln for ln in view["lines"] if ln["slot"] == o["value"])["name"], 24)
-                                  + ((f"（{charts.TEXT[lang]['me']}）" if lang == "zh" else f" ({charts.TEXT[lang]['me']})")
-                                     if next(ln for ln in view["lines"] if ln["slot"] == o["value"])["me"] else ""))
-                             for o in tr["options"]],
-                 "labels": {"placeholder": bt["lines"], "picked": bt["lines_picked"], "none": bt["lines_none"], "fail": bt["lines_fail"],
-                            "alt": charts.TEXT[lang]["trends_alt"], "sep": "；" if lang == "zh" else "; "}}
     out = {"v": 5, "channel_id": str(g.get("discord_channel_id") or "").strip(),
            "app_id": str(g.get("discord_app_id") or "").strip(), "public_key": str(g.get("discord_public_key") or "").strip().lower(),
            "ttl_days": TTL_DAYS, "message": msg, "players": players,
@@ -479,6 +561,8 @@ def bundle(rep: P.Report, g: dict, hof_found: int | None = None, with_images: bo
         out["trend"] = trend
     if dedup and rep.game_id and not rep.sample:
         out["match_id"] = str(rep.game_id)
+    if player_images and gg["discord_radar"]:
+        merge_players(out, player_pack(rep, gg))
     return out
 
 
@@ -486,15 +570,21 @@ ERRORS = ("bad_token", "bad_channel", "public_key_mismatch", "app_id_mismatch", 
           "too_large", "bad_payload", "store_failed", "discord_unreachable", "no_relay", "network", "bad_settings")
 
 
-def relay_v(relay: str, session=None) -> int | None:
-    """中转 /ping 的 discord_v（R210 round 3 = 4，R210 rework = 3，R210 初版 = 2；2.0.3 部署的中转没有这个字段 → 1）；连不上 → None。"""
+def relay_caps(relay: str, session=None) -> dict:
+    """中转 /ping：{"v": discord_v（R210 round 4 = 5，round 3 = 4，rework = 3，初版 = 2；2.0.3 部署的中转没有这个字段 → 1；
+    没开 Discord → 0；连不上 → None）, "late": 有没有 /discord/players（每人的图可以在主消息之后补）}。"""
     try:
         j = (session or requests).get(relay + "/ping", timeout=5).json()
     except Exception:
-        return None
+        return {"v": None, "late": False}
     if not isinstance(j, dict) or not j.get("discord"):
-        return 0
-    return int(j.get("discord_v") or 1)
+        return {"v": 0, "late": False}
+    v = int(j.get("discord_v") or 1)
+    return {"v": v, "late": bool(j.get("discord_late")) and v >= 5}
+
+
+def relay_v(relay: str, session=None) -> int | None:
+    return relay_caps(relay, session)["v"]
 
 
 V_DROP = {1: ("images", "board", "ach", "has_ach", "extra", "mtext", "match_id", "trend"), 2: ("extra", "mtext", "match_id", "trend"),
@@ -540,10 +630,10 @@ def downgrade(data: dict, v: int = 1) -> dict:
     return out
 
 
-def _for_relay(relay: str, data: dict, session=None) -> dict:
-    """按中转代数选主消息；任何情况下发出去的包都不带 `alt`，主消息都过 enforce()。"""
+def _for_relay(relay: str, data: dict, session=None, caps: dict | None = None) -> dict:
+    """按中转代数选主消息；任何情况下发出去的包都不带 `alt`，主消息都过 enforce()。caps = 已经问过的 /ping（不再问一遍）。"""
     have = int(data.get("v", 1) or 1)
-    v = relay_v(relay, session) if have >= 2 else None
+    v = (caps["v"] if caps is not None else relay_v(relay, session)) if have >= 2 else None
     if v is not None and 0 < v < have:
         return downgrade(data, v)
     out = {k: val for k, val in data.items() if k != "alt"}
@@ -601,8 +691,10 @@ def _alt_of(data: dict, n: int = 0) -> str:
     return str((gals[n].get("items") or [{}])[0].get("description") or "") if n < len(gals) else ""
 
 
-def post_info(g: dict, data: dict, timeout: float = 20, session=None) -> tuple[bool, str, dict]:
-    """同 post()，多返回中转的回执 {"key", "message_id"}（短评晚到时编辑这条消息用）。"""
+def post_info(g: dict, data: dict, timeout: float = 20, session=None, players=None) -> tuple[bool, str, dict]:
+    """同 post()，多返回中转的回执 {"key", "message_id", "v", "late"}（短评晚到时编辑这条消息用）。
+    players = 不带参数的函数，返回 `player_pack()`（data 是 `bundle(player_images=False)`）：中转能后补（/ping 带 discord_late）→
+    先发主消息，回执 late = True，调用方接着 `upload_players()`；不能 → 当场画好并进这个包，和以前一样一起发。"""
     relay = str(g.get("party_relay") or "").strip().rstrip("/")
     token = str(g.get("discord_bot_token") or "").strip()
     if not relay.startswith("https://"):
@@ -612,7 +704,14 @@ def post_info(g: dict, data: dict, timeout: float = 20, session=None) -> tuple[b
     pk = data.get("public_key") or ""
     if pk and not HEX64_RE.match(pk):
         return False, "public_key_mismatch", {}
-    data = _for_relay(relay, data, session)
+    caps = relay_caps(relay, session) if int(data.get("v", 1) or 1) >= 2 else None
+    late = bool(players is not None and caps and caps["late"])
+    if players is not None and not late and (caps is None or caps["v"] != 0):
+        try:
+            merge_players(data, players())
+        except Exception:
+            log.warning("每人图片生成失败，这条战报的下拉回执是文字版", exc_info=True)
+    data = _for_relay(relay, data, session, caps)
     try:
         r = (session or requests).post(relay + "/discord/post", json=data, timeout=timeout,
                                        headers={"Authorization": "Bot " + token})
@@ -627,10 +726,51 @@ def post_info(g: dict, data: dict, timeout: float = 20, session=None) -> tuple[b
     if r.status_code == 200 and j.get("ok"):
         # dup：这一局别人已经发到这个频道了（没有再发）
         return True, "duplicate" if j.get("dup") else "", dict({k: str(j.get(k) or "") for k in ("key", "message_id")},
-                                                              v=int(data.get("v") or 1))
+                                                              v=int(data.get("v") or 1), late=late and not j.get("dup"))
     if r.status_code == 404 and not j:
         return False, "discord_not_enabled", {}      # 旧中转：没有 /discord/ 路由（需要重新部署）
     err = str(j.get("error") or f"HTTP {r.status_code}")
     if err == "discord" and j.get("status"):
         err = f"discord {j['status']}"
     return False, err, {}
+
+
+def upload_players(g: dict, rep: P.Report, info: dict, timeout: float = 30, session=None) -> tuple[bool, str]:
+    """主消息发出去之后：画每人的雷达卡 + 维度明细图，交给中转的 `/discord/players`（按首发回执里的钥匙 + 消息 id）。
+    没有可补的图 → (True, "")。失败只记日志：下拉回执保持文字版。"""
+    relay = str(g.get("party_relay") or "").strip().rstrip("/")
+    token = str(g.get("discord_bot_token") or "").strip()
+    if not relay.startswith("https://") or not TOKEN_RE.match(token) or not info.get("key") or not info.get("message_id"):
+        return False, "bad_settings"
+    t0 = time.perf_counter()
+    pack = player_pack(rep, g)
+    if not any(pl.get("png") or pl.get("pages") for pl in pack):
+        return True, ""
+    body = {"key": str(info["key"]), "channel_id": str(g.get("discord_channel_id") or "").strip(), "message_id": str(info["message_id"]),
+            "players": [{"png": pl["png"], "pages": pl["pages"], "reply": pl["reply"] or []} for pl in pack]}
+    try:
+        r = (session or requests).post(relay + "/discord/players", json=body, timeout=timeout, headers={"Authorization": "Bot " + token})
+    except requests.RequestException as e:
+        return False, f"network: {e.__class__.__name__}"
+    try:
+        j = r.json()
+    except ValueError:
+        j = {}
+    if r.status_code == 200 and isinstance(j, dict) and j.get("ok"):
+        log.info("每人的雷达卡 / 维度明细图已补进战报（%.1f 秒）", time.perf_counter() - t0)
+        return True, ""
+    return False, str((j if isinstance(j, dict) else {}).get("error") or f"HTTP {r.status_code}")
+
+
+def upload_players_later(g: dict, rep: P.Report, info: dict, session=None) -> threading.Thread:
+    """后台线程里做 `upload_players()`（不挡住战报、面板、结算）。"""
+    def run():
+        try:
+            ok, err = upload_players(g, rep, info, session=session)
+            if not ok:
+                log.info("每人图片补发失败（%s）：下拉回执保持文字版", err)
+        except Exception:
+            log.warning("每人图片补发出错", exc_info=True)
+    th = threading.Thread(target=run, name="report-players", daemon=True)
+    th.start()
+    return th

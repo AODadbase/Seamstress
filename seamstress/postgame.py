@@ -2983,7 +2983,10 @@ class PostGame:
                      me.assists, _fmt(me.damage), _fmt(me.taken), _fmt(me.heal), me.title, ",".join(me.hidden))
         g = self.cfg.general
         if g.get("discord_report") and rep.mode not in ("PRACTICETOOL", "TUTORIAL"):
-            self.send(rep, auto=True)
+            try:
+                self.send(rep, auto=True)
+            except Exception:                      # 发战报出错不能丢掉这一局（称号 / SS币已经记了，面板还要用 rep）
+                log.warning("发送 Discord 战报出错", exc_info=True)
         return rep
 
     def send(self, rep: Report, url: str | None = None, auto: bool = False) -> tuple[bool, str]:
@@ -2998,12 +3001,19 @@ class PostGame:
         rep.report_msg = {"t0": time.time()}
         err = ""
         if url is None and discord_bot.configured(g):
-            data = discord_bot.bundle(rep, g, self.hof.found(), dedup=auto)
-            ok, err, info = discord_bot.post_info(g, data)
+            # R210 final：主消息（整卡 + 走势）先发；每人的雷达卡 / 维度明细图在后台画好再补（旧中转：post_info 里当场画好一起发）
+            try:
+                data = discord_bot.bundle(rep, g, self.hof.found(), dedup=auto, player_images=False)
+                ok, err, info = discord_bot.post_info(g, data, players=lambda: discord_bot.player_pack(rep, g))
+            except Exception:
+                log.warning("Discord 机器人战报打包出错，改用 Webhook", exc_info=True)
+                ok, err, info = False, "bundle", {}
             if ok:
                 log.info("战报已由 Discord 机器人发出" if not err else "这一局已经有人发到这个频道了，没有重复发")
                 if not err and info.get("message_id") and info.get("key"):
                     rep.report_msg.update(bot=True, id=info["message_id"], key=info["key"], attachment="card", rev="base", v=info.get("v") or 3)
+                    if info.get("late"):
+                        discord_bot.upload_players_later(g, rep, info)
                     if late:
                         self._edit_later(rep)
                 return True, ""
@@ -3105,4 +3115,9 @@ class PostGame:
         g["discord_mode"] = "bot"
         if not discord_bot.configured(g):
             return False, "no_relay" if not str(g.get("party_relay") or "").startswith("https://") else "bad_settings"
-        return discord_bot.post(g, discord_bot.bundle(self.last or sample_report(), g, self.hof.found()))
+        rep = self.last or sample_report()
+        ok, err, info = discord_bot.post_info(g, discord_bot.bundle(rep, g, self.hof.found(), player_images=False),
+                                              players=lambda: discord_bot.player_pack(rep, g))
+        if ok and info.get("late"):
+            discord_bot.upload_players_later(g, rep, info)
+        return ok, err

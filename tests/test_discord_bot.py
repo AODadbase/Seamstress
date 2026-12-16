@@ -310,7 +310,7 @@ def test_send_webhook_mode_never_calls_bot(tmp_path, monkeypatch):
 
 def test_send_bot_test_uses_unsaved_values(tmp_path, monkeypatch):
     seen = []
-    monkeypatch.setattr(D, "post", lambda g, data, **kw: (seen.append((g, data)), (True, ""))[1])
+    monkeypatch.setattr(D, "post_info", lambda g, data, **kw: (seen.append((g, data)), (True, "", {}))[1])
     pg = _pg(tmp_path, {"language": "en", "discord_mode": "webhook"})
     assert pg.send_bot_test({k: BOT[k] for k in ("discord_bot_token", "discord_app_id", "discord_public_key",
                                                  "discord_channel_id", "party_relay")}) == (True, "")
