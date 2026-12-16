@@ -155,6 +155,16 @@ def test_states_no_raw_keys_960(env, name):
     P.close()
 
 
+@pytest.mark.parametrize("lang", ["zh", "en", "es", "ja", "ko"])
+def test_title_row_wraps_without_covering_columns_960(env, lang):
+    """960 宽、长文案语言：名人堂入口换到标题行第二行时，标题行跟着长高，不压在五列成员上（.pt 是纵向 flex，标题行不许被压扁）。"""
+    P = open_party(env, stubs("party_view.long_names"), w=960, h=680, lang=lang)
+    r = P.js("""() => { const b = s => document.querySelector(s).getBoundingClientRect();
+        return {head: b('#pt .pt-head').bottom, entry: b('.fm-entry').bottom, mems: b('#pt .pt-mems').top}; }""")
+    assert r["entry"] <= r["head"] + .5 and r["head"] <= r["mems"], r
+    P.close()
+
+
 @pytest.mark.parametrize("motion", ["full", "lite", "off"])
 def test_party_idle_no_loops(env, motion):
     P = open_party(env, stubs(), motion=motion)
