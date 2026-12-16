@@ -46,7 +46,7 @@ def play(hof, gid, **kw):
 def test_upgrade_keeps_every_unlock(tmp_path):
     hof, old, path = upgrade(tmp_path)
     assert os.path.exists(os.path.join(str(tmp_path), BAK_NAME))                 # 迁移前整文件备份
-    assert json.load(open(os.path.join(str(tmp_path), BAK_NAME))) == old
+    assert json.load(open(os.path.join(str(tmp_path), BAK_NAME), encoding="utf-8")) == old
     assert hof.data["v"] == 2 and hof.upgraded
     me = me_of(hof)
     old_me = old["players"]["pu-me"]["ach"]
@@ -266,7 +266,7 @@ def test_wire_catalog_loads_cache_and_configures(tmp_path):
         assert len(cat) == 170 and len(pg.hof.cat.champs) == 170 and w.champ_names[887] == "Gwen"
         assert H._CFG["champs"] is cat and H._CFG["boots"] == frozenset({9999})
         assert os.path.exists(tmp_path / "champions.json") and os.path.exists(tmp_path / "items.json")
-        cached = json.load(open(tmp_path / "items.json"))["items"]
+        cached = json.load(open(tmp_path / "items.json", encoding="utf-8"))["items"]
         assert cached == [{"id": 9999, "categories": ["Boots"]}, {"id": 3078, "categories": ["Damage"]}]
         # LCU 不可用：用缓存（items.json 与 champions.json 同一方式）
         cat2, items2 = app.wire_catalog(pg, None, str(tmp_path))

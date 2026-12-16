@@ -425,9 +425,9 @@ def test_diff_fixture_rows_match_real_shape(env):
 
 
 # ---------------------------------------------------------------- 版本号（gate P8 条件 7）
-def test_version_is_2_0_3_everywhere(env):
+def test_version_is_2_1_0_everywhere(env):
     v = app_mod.APP_VERSION
-    assert v == version_mod.APP_VERSION == "2.0.3"
+    assert v == version_mod.APP_VERSION == "2.1.0"
     spec = open(os.path.join(ROOT, "packaging", "Seamstress_mac.spec"), encoding="utf-8").read()
     assert re.search(r'"CFBundleShortVersionString":\s*"([^"]+)"', spec).group(1) == v
     iss = open(os.path.join(ROOT, "packaging", "seamstress.iss"), encoding="utf-8-sig").read()
