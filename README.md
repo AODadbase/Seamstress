@@ -148,6 +148,15 @@ The same report opens in the app on the **Party** screen, where you can expand e
 
 Bot mode needs the relay. If you deployed your relay before 2.1.0, deploy it once more (**Settings → Party sync**, press **Deploy**) to get the line menu and the per-player pages; an older relay keeps posting the card and the default trends image.
 
+### Post-game voice in Discord (2.1.2)
+
+With **Settings → Report / Overlay → Post-game voice** turned on, your bot joins the Discord voice channel you are in after each game, speaks a 10–20 second recap, and leaves. A win praises the MVP and calls out whoever finished last; a loss calls out whoever finished last and feels for the best player who got dragged down (or reads the team line when everyone played badly). It reads the same comments and titles as the report card.
+
+- It only happens while Seamstress is open, using the bot you already set up for bot mode. Nothing runs on a server.
+- Speech comes from your computer's own voices (Windows speech voices, macOS Spoken Content). It is free and works offline. If there is no Chinese voice on the computer, the recap is spoken in English and Settings tells you how to add one.
+- The bot needs **Connect** and **Speak**: Settings has a button that copies an invite link with those permissions. No privileged intents are needed.
+- It finds you by your Discord user ID. **Read from Discord** gets it from the Discord desktop app on the same computer, or you can paste it. If you are not in a voice channel on a server the bot is in, nothing happens.
+
 ### Automatic updates
 
 On startup Seamstress checks GitHub Releases for a newer version and shows a banner when one is available. Press **Download & install**:
@@ -342,3 +351,5 @@ Third-party artwork bundled with Seamstress (generated from `assets/manifest.jso
 Seamstress was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.
 
 <!-- credits:end -->
+
+The post-game voice uses discord.py (MIT), davey (MIT), PyNaCl (Apache-2.0, with libsodium under ISC) and libopus (BSD-3-Clause, the copy bundled with pygame-ce). Their license texts ship in the app as `licenses/VOICE-THIRD-PARTY.txt`.

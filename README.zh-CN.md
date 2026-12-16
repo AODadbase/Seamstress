@@ -148,6 +148,15 @@ Seamstress 会在你玩英雄联盟时，盯着客户端和对局里发生的事
 
 机器人方式需要中转。如果你的中转是 2.1.0 之前部署的，请再部署一次（**设置 → 组排同步**，点 **一键部署**），才有选线下拉和每人的明细图；旧中转照常发整卡和默认的走势图。
 
+### Discord 赛后语音播报（2.1.2）
+
+在 **设置 → 战报 / 小窗 → 赛后语音播报** 打开后，每局结束时你的机器人会进入你所在的 Discord 语音频道，念 10–20 秒的赛后点评，然后离开。赢了夸 MVP、点名垫底的人；输了点名垫底的人、心疼被拖下水的最强者（全队都打得差时念全队那一句）。念的就是战报整卡上的那几句短评和称号。
+
+- 只在 Seamstress 开着时进行，用你在机器人方式里已经设置好的那个机器人；不需要任何常驻服务。
+- 声音来自电脑自带的语音（Windows 的语音 / macOS 的「朗读内容」），免费、离线。电脑上没有中文语音时会用英文播报，设置页会告诉你怎么添加中文语音。
+- 机器人需要 **连接** 和 **说话** 权限：设置页有按钮复制带这两个权限的邀请链接。不需要打开任何特权意图。
+- 机器人靠你的 Discord 用户 ID 找到你：点 **从 Discord 读取** 会从同一台电脑上的 Discord 桌面版读取，也可以手动粘贴。你不在机器人所在服务器的语音频道里时，什么都不会发生。
+
 ### 自动更新
 
 每次启动时，Seamstress 会到 GitHub Releases 检查有没有新版本，有的话顶部会出现提示。点“下载并安装”：
@@ -344,3 +353,5 @@ Seamstress was created under Riot Games' "Legal Jibber Jabber" policy using asse
 （译文，仅供参考：Seamstress 根据 Riot Games 的 "Legal Jibber Jabber" 政策、使用 Riot Games 拥有的素材创作。Riot Games 不认可也不赞助本项目。）
 
 <!-- credits:end -->
+
+赛后语音播报用到 discord.py（MIT）、davey（MIT）、PyNaCl（Apache-2.0，内含 libsodium，ISC）和 libopus（BSD-3-Clause，用的是 pygame-ce 自带的那一份）。许可证全文随软件附带：`licenses/VOICE-THIRD-PARTY.txt`。
