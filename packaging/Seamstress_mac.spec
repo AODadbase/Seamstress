@@ -38,7 +38,7 @@ app = BUNDLE(
     info_plist={
         "CFBundleDisplayName": "Seamstress",
         "CFBundleName": "Seamstress",
-        "CFBundleShortVersionString": "2.1.2",
+        "CFBundleShortVersionString": "2.1.4",
         "LSMinimumSystemVersion": "14.2",
         "NSHighResolutionCapable": True,
         "LSApplicationCategoryType": "public.app-category.music",
