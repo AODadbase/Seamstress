@@ -7,7 +7,7 @@
 - 单位 u = 逻辑像素，导出 ×3。尺寸、字号阶梯、颜色 token 全在 `REPORT_STYLE`；字体全在 `REPORT_FONTS`
   （随包的三套 OFL 子集：展示字 / 正文 / 数字，Win 和 Mac 画出来一样；换字体 = 改这张表 + 重新跑 tools/subset_font.py）。
 - **评分显示量纲只在 `score8.disp` 一处换算**（内部 0–100 → 3.0–16.0 一位小数）；这里的行数据存内部分，画的时候才换。
-  名次与并列按内部分。图里不出现任何评分口径说明（范围、基线、权重、平均线）。
+  名次按显示值算并列（同分同名次），顺序按内部分。图里不出现任何评分口径说明（范围、基线、权重、平均线）。
 - 颜色只用 `ui/index.html` `:root` 的 token：金色只给第 1 名，格温蓝 + 薰衣草标记条只给"我"，队友银色；不用红色、emoji。
 - 输入是**纯数据**（不是 Report）：`rank_rows_from_report` / `rank_rows_from_game` + `head_from_report` / `head_from_game`，
   所以 Discord（刚结束的 Report）和 App 回顾页（debriefs.json 的 game 记录）画出来是同一张图。
@@ -57,6 +57,11 @@ REPORT_STYLE = {
     "halves": (2, 3, 4, 6, 8, 10, 13),
     # 雷达卡 / 维度对比
     "radar": {"h": 300, "cx": 200, "cy": 168, "r": 72, "label": 12},
+    # 每人走势（v6.2 §3.7）/ 维度明细（§3.3.5）：与横版整卡同宽、同字号阶梯（13 / 15 / 21）
+    "trends": {"w": WIDE_W, "band": 58, "band0": 37, "pad": 7, "plot": (176, 478), "name_r": 146, "lanes": (11, 27), "axis": 21,
+               "gut": 172, "score_r": 536, "lane_x": (178, 536), "lane_gap": 8, "colors": 128},
+    "subdims": {"w": WIDE_W, "max_h": 350, "head": 32, "title": 22, "gap": 6, "pitch": (19, 18, 17), "cols": ((14, 268), (282, 536)),
+                "bar": 40, "raw_r": 78, "bar_x": (68, 28), "colors": 128},
     "mx_head_h": 56, "mx_row_h": 29.5, "mx_col_x": 60, "mx_col_w": 66, "mx_group_gap": 16,
     # 颜色
     "bg": "#0D1430", "surface3": "#141D45", "surface2": "#283668", "text": "#F5F7FF", "text2": "#C9D2EE", "muted": "#9AA6CC",
@@ -102,6 +107,8 @@ TEXT = {
            "ev": {"first_tower": "一塔", "dragon": "龙", "herald": "先锋", "baron": "大龙", "elder": "远古"},
            "ev_short": {"first_tower": "一塔", "dragon": "龙", "herald": "先锋", "baron": "大龙", "elder": "远古"},
            "teams": "{n} 队", "team_size": "每队 {n} 人", "top_half": "横线以上 = 前 {n}", "player": "{c}玩家", "bot": "电脑",
+           "trends": "每人走势", "subdims": "维度明细", "trends_alt": "每人走势（每分钟评分）：", "tr_low": "最低 {v}（{t} 分钟）",
+           "tr_high": "最高 {v}（{t} 分钟）", "sd_alt": "{n} 维度明细{pg}。",
            "underline": "下划线 = 队内该维最高", "mx_mine": "我方 · 第 {n} 名", "mx_place": "第 {n} 名", "mx_us": "我方",
            "cm_alt_ai": "短评（AI 生成）：", "cm_alt": "短评：", "cm_q": "「{s}」", "curve_alt": "领先曲线终点 {f}，最大 {m}（{t} 分钟）", "curve_alt0": "领先曲线终点 {f}"},
     "en": {"win": "VICTORY", "lose": "DEFEAT", "end": "GAME OVER", "place": "#{n}", "remake": "REMAKE", "me": "me",
@@ -111,11 +118,13 @@ TEXT = {
            "ev": {"first_tower": "1st Twr", "dragon": "Drag", "herald": "Herald", "baron": "Baron", "elder": "Elder"},
            "ev_short": {"first_tower": "Twr", "dragon": "Drg", "herald": "Hrld", "baron": "Baron", "elder": "Elder"},
            "teams": "{n} teams", "team_size": "{n} per team", "top_half": "above the line = top {n}", "player": "{c} player", "bot": "Bot",
+           "trends": "Rating by minute", "subdims": "Breakdown", "trends_alt": "Rating by minute: ", "tr_low": "low {v} (min {t})",
+           "tr_high": "high {v} (min {t})", "sd_alt": "{n} breakdown{pg}. ",
            "underline": "underline = best on team", "mx_mine": "Us · #{n}", "mx_place": "#{n}", "mx_us": "Us",
            "cm_alt_ai": "Comments (AI-generated): ", "cm_alt": "Comments: ", "cm_q": " “{s}”", "curve_alt": "Lead curve ends at {f}, peak {m} (minute {t})", "curve_alt0": "Lead curve ends at {f}"},
 }
 ROLE_SHORT = {"zh": {"TOP": "上单", "JUNGLE": "打野", "MIDDLE": "中单", "BOTTOM": "下路", "UTILITY": "辅助"},
-              "en": {"TOP": "TOP", "JUNGLE": "JG", "MIDDLE": "MID", "BOTTOM": "BOT", "UTILITY": "SUP"}}
+              "en": {"TOP": "Top", "JUNGLE": "Jungle", "MIDDLE": "Mid", "BOTTOM": "Bot", "UTILITY": "Support"}}
 AXIS_SHORT = {"zh": {"kda": "KDA", "dmg": "输出", "tank": "承伤", "farm": "发育", "support": "支援", "cc": "控制", "map": "地图",
                      "survive": "存活", "vision": "视野"},
               "en": {"kda": "KDA", "dmg": "DMG", "tank": "TANK", "farm": "ECON", "support": "SUP", "cc": "CC", "map": "MAP",
@@ -382,7 +391,7 @@ class _Cv:
                   outline=_mix((255, 255, 255), S["line_a"], face), w=1)
         return face
 
-    def png(self, clip=None) -> bytes | None:
+    def png(self, clip=None, colors: int = 0) -> bytes | None:
         from PIL import Image
         img = self.img
         if clip:                                               # 外框剪口：剪掉的角透明
@@ -396,12 +405,12 @@ class _Cv:
         buf = io.BytesIO()
         out.save(buf, "PNG", compress_level=6)
         data = buf.getvalue()
-        if len(data) > PALETTE_OVER:
+        if colors or len(data) > PALETTE_OVER:               # colors > 0：文字为主的图直接出调色板 PNG（小很多，颜色够用）
             buf = io.BytesIO()
             if out.mode == "RGBA":
-                out.quantize(256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE).save(buf, "PNG", optimize=True)
+                out.quantize(colors or 256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE).save(buf, "PNG", optimize=True)
             else:
-                out.quantize(256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE).save(buf, "PNG", optimize=True)
+                out.quantize(colors or 256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE).save(buf, "PNG", optimize=True)
             data = buf.getvalue()
         return data if len(data) <= MAX_BYTES else None
 
@@ -418,15 +427,15 @@ def _sc(v) -> str:
 
 
 def _team_ranks(rows: list) -> None:
-    """队内名次按**内部分**算（round 2：显示是一位小数的 3.0–16.0，并列靠内部分分出先后；内部分也相同才同名次）。
-    未计分的名次 0。斗魂 = 小队内。"""
+    """队内名次按**显示值**算并列（ui-spec §3.1：一位小数评分相同 = 同名次，`1 1 3 4 5`，所有第 1 名都是金色）；行的先后
+    仍是 `team_order`（内部精确分），所以并列的人顺序稳定。未计分的名次 0。斗魂 = 小队内。"""
+    from . import score8
     groups: dict = {}
     for r in rows:
         groups.setdefault(r["group"], []).append(r)
     for rs in groups.values():
-        xs = [r["total"] for r in rs if r["scored"]]
-        for r in rs:
-            r["rank"] = 1 + sum(1 for x in xs if x > r["total"] + 1e-9) if r["scored"] else 0
+        for r, k in zip(rs, score8.rank_display([r["total"] for r in rs], [r["scored"] for r in rs])):
+            r["rank"] = k
 
 
 def _row(name, champion, role, title, total, trank, n_all, me, mvp, scored, six, ranks, group=0, place=0, mine=True,
@@ -459,13 +468,15 @@ def rank_rows_from_report(rep, scope: str = "mine", lang: str = "zh") -> list:
 
 def rank_rows_from_game(game: dict, scope: str = "mine", slots: dict | None = None, lang: str = "zh") -> list:
     """game = postgame.game_detail（sv 3）。slots 是旧接口留下的参数（线色序号），现在不用。"""
-    from . import broadcast, postgame as P
+    from . import broadcast, postgame as P, score8
     lang = _lang(lang)
     s8 = (game or {}).get("s8") or {}
     ok = not s8.get("unrated")
     teams = (game or {}).get("teams") or []
     n_all = sum(len(t.get("players") or []) for t in teams)
     rows = []
+    every = [p for t in teams for p in t.get("players") or []]
+    field = dict(zip(map(id, every), score8.rank_display([p.get("tot") or 0 for p in every], [ok and not p.get("afk") for p in every])))
     for ti, t in enumerate(teams):
         if scope != "all" and ti != 0:
             continue
@@ -473,9 +484,10 @@ def rank_rows_from_game(game: dict, scope: str = "mine", slots: dict | None = No
             ns = type("N", (), {"afk": bool(p.get("afk")), "total": p.get("tot") or 0, "mvp": bool(p.get("mvp")),
                                 "six": p.get("six") or {}, "name": p.get("name", "")})
             rows.append((P.team_order_key(ns), _row(p.get("name", ""), p.get("champion", ""), p.get("role") or "",
-                                                     broadcast.text(p.get("bt") or "", lang), p.get("tot"), p.get("trk"), n_all,
+                                                     broadcast.text(p.get("bt") or "", lang), p.get("tot"), field.get(id(p)) if p.get("trk") else 0, n_all,
                                                      p.get("me"), p.get("mvp"), ok and not p.get("afk"), p.get("six"), p.get("ranks"),
                                                      group=t.get("team", ti), place=p.get("place", 0), mine=ti == 0)))
+            rows[-1][1]["key"] = p.get("key") or ""
             if ti == 0 and ok and not p.get("afk"):
                 rows[-1][1]["comment"] = str((p.get("cm") or {}).get(lang) or "")
     rows = [r for _k, r in sorted(rows, key=lambda x: x[0])]
@@ -829,41 +841,60 @@ def curve_view(curve: dict | None) -> dict | None:
     return {"ts": ts, "lead": lead, "final": final, "half": max(lead_half(lead), float(curve.get("y_half") or 0)), "events": evs}
 
 
-def place_lane(ty: _Type, evs: list, left: float, right: float, u: float, gap: float = 6) -> list:
-    """事件道标签排布：① 刻度相距 < 6u 的先并成一组「龙 · 大龙」；② 每组标签居中于首末刻度中点，左→右推开（间距 ≥ gap），
-    再右→左收回到 right 以内；③ 仍放不下 → 把间距最小的相邻两组合并，重来。evs = [(x, 标签)]。返回 [{"lx", "lab", "w"}]。"""
+def place_lane(ty: _Type, evs: list, left: float, right: float, u: float, gap: float = 8) -> list:
+    """事件道标签排布（ui-spec v6.2 §3.2）：标签和刻度用同一个 x，**不侧推**。evs = [(x, 标签)]。
+    ① 刻度相距 < 6u 的先并成一组（「龙 · 大龙」，同类合写计数「龙 ×2」）；② 每组标签只有三种锚法：居中（标签中心 = 首末刻度
+    中点）、起笔（左缘 = 首刻度）、收笔（右缘 = 末刻度）；在所有组合里挑"相邻间距 ≥ gap、不出道、非居中最少"的一组；
+    ③ 没有可行组合 → 合并刻度最近的相邻两组，重来；④ 只剩一组仍放不下 → 贴边（标签覆盖它的全部刻度）。
+    返回 [{"lx", "lab", "w", "anchor": "m" | "l" | "r" | "edge", "x", "xl"}]。"""
+    import itertools
     groups: list = []
-    for x, lab in evs:
+    for x, lab in sorted(evs):
         if groups and x - groups[-1]["xl"] < 6:
             groups[-1]["k"].append(lab)
             groups[-1]["xl"] = x
         else:
             groups.append({"x": x, "xl": x, "k": [lab]})
+
+    def merge_closest():
+        i = min(range(len(groups) - 1), key=lambda j: groups[j + 1]["x"] - groups[j]["xl"])
+        a, b = groups[i], groups.pop(i + 1)
+        a["k"] += b["k"]
+        a["xl"] = b["xl"]
+
     while groups:
+        while len(groups) > 7:                              # 3^n 种组合：组太多先并最近的
+            merge_closest()
         for g in groups:
             ks = g["k"]
             uniq = list(dict.fromkeys(ks))
             g["lab"] = " · ".join(f"{x} ×{ks.count(x)}" if ks.count(x) > 1 else x for x in uniq)
             g["w"] = ty.width(g["lab"], u)
-        last = left - gap
-        for g in groups:
-            g["lx"] = max((g["x"] + g["xl"]) / 2 - g["w"] / 2, last + gap)
-            last = g["lx"] + g["w"]
-        nxt = right + gap
-        for g in reversed(groups):
-            g["lx"] = min(g["lx"], nxt - gap - g["w"])
-            nxt = g["lx"]
-        if groups[0]["lx"] >= left - 0.01:
+            g["opts"] = {"m": (g["x"] + g["xl"]) / 2 - g["w"] / 2, "l": g["x"], "r": g["xl"] - g["w"]}
+        best = None
+        for combo in itertools.product("mlr", repeat=len(groups)):
+            xs = [g["opts"][a] for g, a in zip(groups, combo)]
+            if xs[0] < left - 0.01 or xs[-1] + groups[-1]["w"] > right + 0.01:
+                continue
+            if any(xs[i + 1] - (xs[i] + groups[i]["w"]) < gap - 0.01 for i in range(len(xs) - 1)):
+                continue
+            cost = sum(1 for a in combo if a != "m")
+            if best is None or cost < best[0]:
+                best = (cost, combo, xs)
+                if cost == 0:
+                    break
+        if best is not None:
+            for g, a, x in zip(groups, best[1], best[2]):
+                g["lx"], g["anchor"] = x, a
             break
         if len(groups) == 1:
-            groups[0]["lab"] = ty.fit(groups[0]["lab"], u, right - left, keep=1)
-            groups[0]["w"] = ty.width(groups[0]["lab"], u)
-            groups[0]["lx"] = left
+            g = groups[0]
+            g["lab"] = ty.fit(g["lab"], u, right - left, keep=1)
+            g["w"] = ty.width(g["lab"], u)
+            g["lx"] = min(max(left, (g["x"] + g["xl"]) / 2 - g["w"] / 2), right - g["w"])
+            g["anchor"] = "edge"
             break
-        i = min(range(len(groups) - 1), key=lambda j: groups[j + 1]["x"] - groups[j]["xl"])
-        a, b = groups[i], groups.pop(i + 1)
-        a["k"] += b["k"]
-        a["xl"] = b["xl"]
+        merge_closest()
     return groups
 
 
@@ -947,7 +978,7 @@ def _plot(cv: _Cv, c: dict, g: dict, lang: str) -> None:
         evs = sorted((X(e["t"] / 60), names[e["kind"]]) for e in c["events"] if e["mine"] == mine)
         for x, _lab in evs:
             cv.line(x, ya, x, yb, col, 1.5)
-        for gr in place_lane(ty, evs, g["x_gut"] + 8, g["x_right"], xs):
+        for gr in place_lane(ty, evs, g["x_gut"] + 8, g["x_right"], xs, g.get("lane_gap", 8)):
             cv.text(gr["lx"], ly, gr["lab"], xs, col)
     (xa, ya, _), (ex, ey, _) = pts[-2], pts[-1]
     ang = math.atan2(ey - ya, ex - xa)
@@ -1052,7 +1083,7 @@ def _card_wide(rows, head, lang, curve):
         y_them = y_axis - 19
         _plot(cv, c, {"xs": xs, "sm": sm, "x_gut": cl + 26, "x0": cl + 32, "x_right": xr, "y_us": y_us, "y0": y_us + 17,
                       "y1": y_them - 17, "y_them": y_them, "y_axis": y_axis, "needle": w["needle"], "end_gap": 6, "tick": 6,
-                      "lw": (2.4, 2), "short_ev": lang != "zh", "unit_x": None}, lang)
+                      "lw": (2.4, 2), "short_ev": lang != "zh", "unit_x": None, "lane_gap": 6}, lang)
         ink_y = ybot
     else:
         ink_y = _rows_rift(cv, rows, y0, _geo_wide(xl, xr, True), lang, n_all)
@@ -1128,16 +1159,20 @@ def render_card(rows: list, head: dict | None, lang: str = "zh", curve: dict | N
     except Exception:
         log.warning("整卡渲染出错", exc_info=True)
         return None
-    cv.img = cv.img.crop((0, 0, cv.img.size[0], round(h * cv.k)))
-    cv.h = h
-    cv.d = None
-    from PIL import ImageDraw
-    cv.d = ImageDraw.Draw(cv.img)
-    cv.poly([(2, 2), (w - cut - 1, 2), (w - 2, cut + 1), (w - 2, h - 2), (2, h - 2)], outline=cv.a("white", S["line_a"]), w=1)
     if info is not None:
         info.update({"w": w, "h": h, "layout": "wide" if wide else "tall", "comment_rows": cv.cm_rows,
                      "rev": "cm" if cv.cm_rows else "base"})
-    return cv.png(clip=[(0, 0), (w - cut, 0), (w, cut), (w, h), (0, h)])
+    return _framed(cv, w, h, cut)
+
+
+def _framed(cv: _Cv, w: float, h: float, cut: float = 6, colors: int = 0) -> bytes | None:
+    """裁到实际高度，画整卡同款外框（内侧 1u 明线 + 右上角单角剪口），导出。"""
+    from PIL import ImageDraw
+    cv.img = cv.img.crop((0, 0, cv.img.size[0], round(h * cv.k)))
+    cv.h = h
+    cv.d = ImageDraw.Draw(cv.img)
+    cv.poly([(2, 2), (w - cut - 1, 2), (w - 2, cut + 1), (w - 2, h - 2), (2, h - 2)], outline=cv.a("white", S["line_a"]), w=1)
+    return cv.png(clip=[(0, 0), (w - cut, 0), (w, cut), (w, h), (0, h)], colors=colors)
 
 
 def card_alt(rows: list, head: dict | None, lang: str = "zh", curve: dict | None = None, by_ai: bool = False,
@@ -1261,6 +1296,35 @@ def render_curve(curve: dict | None, lang: str = "zh", lane_end: float | None = 
 
 
 # ---------------------------------------------------------------- 单人雷达卡 / 维度对比
+def _is_han(ch: str) -> bool:
+    return "\u4e00" <= ch <= "\u9fff" or "\u3040" <= ch <= "\u30ff" or "\uac00" <= ch <= "\ud7a3"
+
+
+def name_lines(ty: _Type, name: str, u: float, maxw: float) -> list:
+    """对比图列头的名字：放得下 → [一行]；放不下 → 两行。纯中文两行尽量等长（不留孤字）；带拉丁字母的先在空格、
+    大小写交界、中英交界处断，否则按宽度断；两行仍放不下才在第 2 行末尾加 …。"""
+    name = str(name or "").strip() or "?"
+    if ty.width(name, u) <= maxw:
+        return [name]
+    fits = lambda t: ty.width(t, u) <= maxw                                             # noqa: E731
+    if all(_is_han(c) for c in name):
+        k = (len(name) + 1) // 2
+        while k > 1 and not fits(name[:k]):
+            k -= 1
+        return [name[:k], ty.fit(name[k:], u, maxw, keep=1)]
+    cuts = [i for i in range(1, len(name)) if name[i - 1] == " " or (name[i].isupper() and name[i - 1].islower())
+            or (_is_han(name[i]) != _is_han(name[i - 1]) and name[i] != " " and name[i - 1] != " ")
+            or (name[i].isdigit() != name[i - 1].isdigit() and name[i - 1] != " ")]
+    good = [i for i in cuts if fits(name[:i].rstrip())]
+    if good:
+        k = max(good)
+    else:
+        k = len(name) - 1
+        while k > 1 and not fits(name[:k]):
+            k -= 1
+    return [name[:k].rstrip(), ty.fit(name[k:].lstrip(), u, maxw, keep=1)]
+
+
 def team_tops(rows: list, axes: list) -> dict:
     """{轴: 队内该维最高的内部分}（并列最高全部算；没有可比的值 → 不在字典里）。rows = 同一队（斗魂 = 两人）。"""
     out = {}
@@ -1386,6 +1450,14 @@ def render_matrix(rows: list, axes: list, lang: str = "zh", head: dict | None = 
     other = list(other or [])
     arena = bool(other)
     hh, rh = S["mx_head_h"], S["mx_row_h"]
+    # 列头名字：列宽 − 8u 内放得下就一行，放不下两行（v6.2 §3.3.3）；有任何一列两行 → 列头区加高 16u
+    probe = _Type(SCALE * SS)
+    n_cols = (2 * max(len(rows[:4]), min(len(other), 3 if len(other) > 3 and len(rows) >= 4 else len(other)), 1)) if arena else len(rows)
+    cw_name = ((390 - S["mx_col_x"] - S["mx_group_gap"]) / n_cols if arena else S["mx_col_w"]) - 8
+    shown = rows[:4] + other if arena else rows
+    heads = {id(r): name_lines(probe, probe.name(r["name"], r["champion"], lang)[0], S["xs"], cw_name) for r in shown}
+    two = any(len(v) > 1 for v in heads.values())
+    hh += 16 if two else 0
     h = math.ceil(hh + len(axes) * rh + 8)
     cv = _Cv(W, h)
     face = cv.cloth(6, 4, 394, h - 4)
@@ -1429,10 +1501,18 @@ def render_matrix(rows: list, axes: list, lang: str = "zh", head: dict | None = 
     for r, cx, cw, _u in cols:
         if not arena:
             cv.text(cx, 20, str(r["rank"]) if r["scored"] else "–", sm, gold if r["scored"] and r["rank"] == 1 else text2, "num", 600, "m")
-        name, _alt = ty.name(r["name"], r["champion"], lang)
-        cv.text(cx, 40, ty.fit(name, xs, cw - 8, keep=2), xs, cv.c("gwen_hi") if r["me"] else muted, anchor="m")
+        lines = heads.get(id(r)) or name_lines(ty, ty.name(r["name"], r["champion"], lang)[0], xs, cw - 8)
+        ncol = cv.c("gwen_hi") if r["me"] else muted
+        if not two:
+            cv.text(cx, 40, lines[0], xs, ncol, anchor="m")
+        elif len(lines) == 1:
+            cv.text(cx, 47, lines[0], xs, ncol, anchor="m")
+        else:
+            cv.text(cx, 38, lines[0], xs, ncol, anchor="m")
+            cv.text(cx, 56, lines[1], xs, ncol, anchor="m")
         if r["me"]:
-            cv.rect(cx - 24, 51, cx + 24, 54, cv.c("lavender"))
+            bw = min(24, cw / 2 - 2)
+            cv.rect(cx - bw, hh - 5, cx + bw, hh - 2, cv.c("lavender"))
     tops = team_tops(rows, axes)
     for i, ax in enumerate(axes):
         y = hh + i * rh
@@ -1472,3 +1552,314 @@ def best_lines(rows: list, axes: list, lang: str = "zh", all_rows: list | None =
     field = one(all_rows, True) if all_rows else ""
     return ((("各维最高（自家）：" if zh else "Best on team: ") + mine) if mine else "",
             (("全场最高：" if zh else "Best in game: ") + field) if field else "")
+
+
+# ---------------------------------------------------------------- 每人走势 trends.png（ui-spec v6.2 §3.7）
+def _dash_path(cv: _Cv, pts: list, col, w: float, dash: tuple) -> None:
+    """沿折线画连续的平针虚线（虚线相位跨线段延续，不在每个顶点重新起针）。"""
+    on, off = dash
+    period, pos = on + off, 0.0
+    for (xa, ya), (xb, yb) in zip(pts, pts[1:]):
+        ln = math.hypot(xb - xa, yb - ya)
+        if ln <= 0:
+            continue
+        ux, uy = (xb - xa) / ln, (yb - ya) / ln
+        t = 0.0
+        while t < ln - 1e-9:
+            ph = (pos + t) % period
+            if ph < on - 1e-6:
+                e = min(ln, t + on - ph)
+                cv.line(xa + ux * t, ya + uy * t, xa + ux * e, ya + uy * e, col, w)
+                t = e + 1e-6
+            else:
+                t = min(ln, t + max(1e-6, period - ph))
+        pos += ln
+
+
+def trend_view(curve: dict | None, rows: list) -> dict | None:
+    """画每人走势用的数据：{"ts", "curves": [每行一条 | None], "lo", "hi", "events"}。没有每人曲线 → None。"""
+    if not curve or not curve.get("players") or not curve.get("minutes"):
+        return None
+    ts = [float(t) for t in curve["minutes"]]
+    by = curve["players"]
+    curves = []
+    for r in rows:
+        ys = by.get(r.get("key") or "")
+        curves.append([float(v) for v in ys] if r["scored"] and ys and len(ys) == len(ts) else None)
+    if len(ts) < 2 or not any(curves):
+        return None
+    yr = curve.get("y_range")
+    if not yr:
+        from . import postgame
+        yr = postgame.trend_range([c for c in curves if c])
+    evs = [{"t": float(e["t"]), "kind": e["kind"], "mine": bool(e.get("mine"))} for e in curve.get("events") or []
+           if isinstance(e, dict) and e.get("kind") in EV_KINDS and ts[0] * 60 <= (e.get("t") or 0) <= ts[-1] * 60 + 30]
+    return {"ts": ts, "curves": curves, "lo": float(yr[0]), "hi": float(yr[1]), "events": evs}
+
+
+def render_trends(rows: list, curve: dict | None, lang: str = "zh", info: dict | None = None) -> bytes | None:
+    """每人走势：我们这一队每人一条横带（按 rows 的顺序 = 本局名次），共享时间轴和纵向范围。rows = rank_rows_*（自家），
+    curve = postgame.curve_of（带 "players" / "y_range"）。我 = 格温蓝平针虚线，其余银色实线；第 1 名的名次和终点分金色；
+    挂机 / 未计分的人照排一带，终点写 –。事件竖线贯穿全部带（我方实线、敌方点线），文字只在顶部两条道里写一次。
+    没有每人曲线 → None（主消息里不出这张图）。info 里写回 {"w", "h", "lanes"}（lanes = 事件标签的锚法，测试用）。"""
+    try:
+        import PIL  # noqa: F401
+    except ImportError:
+        return None
+    rows = list(rows or [])[:5]
+    lang = _lang(lang)
+    v = trend_view(curve, rows)
+    if not rows or not v:
+        return None
+    T, w = S["trends"], S["wide"]
+    tx = TEXT[lang]
+    xs, sm, md = w["xs"], w["sm"], w["md"]
+    n = len(rows)
+    h = T["band0"] + n * T["band"] + T["axis"]
+    cv = _Cv(T["w"], h + 4, "surface3")
+    ty = cv.ty
+    text, text2, muted, faint, gold = cv.c("text"), cv.c("text2"), cv.c("muted"), cv.c("faint"), cv.c("gold")
+    line = cv.a("white", S["line_a"])
+    x0, x1 = T["plot"]
+    ts, lo, hi = v["ts"], v["lo"], v["hi"]
+    X = lambda t: x0 + (x1 - x0) * (min(max(t, ts[0]), ts[-1]) - ts[0]) / max(1e-6, ts[-1] - ts[0])      # noqa: E731
+    ph = T["band"] - 2 * T["pad"]
+
+    def Y(i: int, val: float) -> float:
+        top = T["band0"] + i * T["band"] + T["pad"]
+        return top + ph * (1 - (max(lo, min(hi, val)) - lo) / max(1e-6, hi - lo))
+    # 顶部：标题 + 两条事件道
+    cv.text(w["margin"][0], T["lanes"][0], tx["trends"], xs, muted)
+    cv.text(T["gut"], T["lanes"][0], tx["us"], xs, text2, anchor="r")
+    cv.text(T["gut"], T["lanes"][1], tx["them"], xs, muted, anchor="r")
+    y_bot = T["band0"] + (n - 1) * T["band"] + T["pad"] + ph
+    lanes = []
+    for mine, ly, col in ((True, T["lanes"][0], text2), (False, T["lanes"][1], muted)):
+        evs = sorted((X(e["t"] / 60), tx["ev"][e["kind"]]) for e in v["events"] if e["mine"] == mine)
+        for x, _lab in evs:
+            cv.line(x, T["band0"] - 1, x, y_bot, faint, 1, dash=None if mine else (2, 2.5))
+        for gr in place_lane(ty, evs, T["lane_x"][0], T["lane_x"][1], xs, T["lane_gap"]):
+            cv.text(gr["lx"], ly, gr["lab"], xs, col)
+            lanes.append({"mine": mine, "lab": gr["lab"], "lx": gr["lx"], "w": gr["w"], "anchor": gr["anchor"], "x": gr["x"], "xl": gr["xl"]})
+    mid_v = round((lo + hi) / 2 * 2) / 2
+    for i, (r, ys) in enumerate(zip(rows, v["curves"])):
+        top = T["band0"] + i * T["band"]
+        mid = top + T["band"] / 2
+        if i:
+            cv.line(w["margin"][0], top, w["margin"][1], top, line, 1)
+        first = r["scored"] and r["rank"] == 1
+        if r["me"]:
+            cv.rect(3, top + 2, 6, top + T["band"] - 2, cv.c("lavender"))
+        cv.text(26, mid, str(r["rank"]) if r["scored"] and r["rank"] else "–", md, gold if first else text2, "num", 600, "m")
+        name, alt = ty.name(r["name"], r["champion"], lang)
+        tag_w = ty.width(tx["me"], xs) + 8 + 6 if r["me"] else 0
+        nm = ty.fit(name, sm, T["name_r"] - 42 - tag_w, weight=REPORT_FONTS["name_weight"])
+        wn = cv.text(42, mid - 9, nm, sm, muted if alt else (cv.c("gwen_hi") if r["me"] else text), weight=REPORT_FONTS["name_weight"])
+        if r["me"]:
+            _me_tag(cv, 42 + wn + 6, mid - 9, tx["me"], xs, 17, cv.face)
+        role = tx["bot"] if r.get("bot") else ROLE_SHORT[lang].get(r["role"], "")
+        cv.text(42, mid + 9, ty.fit(" · ".join(x for x in (r["champion"], role) if x), xs, T["name_r"] - 42, keep=2), xs, muted)
+        cv.line(x0, Y(i, mid_v), x1, Y(i, mid_v), faint, 0.8, dash=(1.5, 3))
+        if i == 0:
+            for val in (hi, mid_v, lo):
+                yy = min(max(Y(0, val), top + T["pad"] + 4), top + T["band"] - T["pad"] - 4)
+                cv.text(T["gut"], yy, f"{val:.1f}", xs, muted, "num", anchor="r")
+        if ys:
+            pts = [(X(t), Y(i, val)) for t, val in zip(ts, ys)]
+            if r["me"]:
+                _dash_path(cv, pts, cv.c("gwen"), 2, (3, 2.4))
+            else:
+                for (xa, ya), (xb, yb) in zip(pts, pts[1:]):
+                    cv.line(xa, ya, xb, yb, cv.c("silver"), 1.6)
+                    cv.dot(xb, yb, 0.8, cv.c("silver"))
+            cv.dot(pts[-1][0], pts[-1][1], 2.4, cv.c("gwen") if r["me"] else cv.c("silver"))
+        else:                                                     # 挂机 / 未计分：粉笔点线
+            cv.line(x0, Y(i, mid_v), x1, Y(i, mid_v), cv.c("chalk"), 1.2, dash=(1.2, 3))
+        cv.text(T["score_r"], mid, _sc(r["total"]) if r["scored"] else "–", md, gold if first else (text if r["scored"] else muted),
+                "num", 600, "r")
+    ya = h - 13
+    step = 10 if ts[-1] > 45 else 5
+    unit_l = T["score_r"] - ty.width(tx["min"], xs)
+    for m in range(int(math.ceil(ts[0] / step) * step), int(ts[-1]) + 1, step):
+        if X(m) + ty.width(str(m), xs, "num") / 2 + 4 <= unit_l:
+            cv.text(X(m), ya, str(m), xs, muted, "num", anchor="m")
+    cv.text(T["score_r"], ya, tx["min"], xs, muted, anchor="r")
+    if info is not None:
+        info.update({"w": T["w"], "h": h, "lanes": lanes, "y_range": [lo, hi]})
+    return _framed(cv, T["w"], h, 6, T["colors"])
+
+
+def trends_alt(rows: list, curve: dict | None, lang: str = "zh") -> str:
+    """每人走势的替代文字（≤ 1000）：每人「名次 名字 起点 → 终点，最低（分钟），最高（分钟）」。"""
+    lang = _lang(lang)
+    tx = TEXT[lang]
+    v = trend_view(curve, list(rows or [])[:5])
+    if not v:
+        return ""
+    bits = []
+    for r, ys in zip(rows, v["curves"]):
+        if not ys:
+            continue
+        i_lo, i_hi = min(range(len(ys)), key=lambda i: ys[i]), max(range(len(ys)), key=lambda i: ys[i])
+        nm = str(r["name"]).split("#")[0] + (f"（{tx['me']}）" if r["me"] and lang == "zh" else f" ({tx['me']})" if r["me"] else "")
+        bits.append(f"{r['rank']} {nm} {ys[0]:.1f} → {ys[-1]:.1f}{'，' if lang == 'zh' else ', '}"
+                    f"{tx['tr_low'].format(v=f'{ys[i_lo]:.1f}', t=round(v['ts'][i_lo]))}{'，' if lang == 'zh' else ', '}"
+                    f"{tx['tr_high'].format(v=f'{ys[i_hi]:.1f}', t=round(v['ts'][i_hi]))}")
+    return (tx["trends_alt"] + ("；" if lang == "zh" else "; ").join(bits))[:1000]
+
+
+# ---------------------------------------------------------------- 维度明细 subdims-<i>-<p>.png（ui-spec v6.2 §3.3.5）
+def subdims_pages(dims: list) -> list:
+    """把维度分成页和栏：[{"pitch", "cols": [[维度…], [维度…]], "h"}]。每页 ≤ max_h、页数最少；维度不跨栏不跨页，
+    按轴顺序先左栏后右栏；栏的切点取两栏高度差最小处；多页时各页小项数尽量相等；行距取放得下的最大值。"""
+    D = S["subdims"]
+    dims = [d for d in dims or [] if d.get("subs")]
+    if not dims:
+        return []
+
+    def col_h(ds: list, p: float) -> float:
+        return sum(D["title"] + len(d["subs"]) * p for d in ds) + D["gap"] * max(0, len(ds) - 1)
+
+    def page(ds: list):
+        for p in D["pitch"]:
+            best = None
+            for k in range(1, len(ds) + 1) if len(ds) > 1 else (1,):
+                a, b = ds[:k], ds[k:]
+                hh = max(col_h(a, p), col_h(b, p))
+                if best is None or (abs(col_h(a, p) - col_h(b, p)), hh) < best[0]:
+                    best = ((abs(col_h(a, p) - col_h(b, p)), hh), [a, b], hh)
+            total = math.ceil(D["head"] + best[2] + D["gap"])
+            if total <= D["max_h"]:
+                return {"pitch": p, "cols": best[1], "h": total}
+        return None
+
+    for n_pages in range(1, len(dims) + 1):
+        if n_pages == 1:
+            splits = [[dims]]
+        else:                                               # 连续切成 n 页：各页小项数尽量相等
+            import itertools
+            splits = []
+            for cuts in itertools.combinations(range(1, len(dims)), n_pages - 1):
+                parts = [dims[a:b] for a, b in zip((0,) + cuts, cuts + (len(dims),))]
+                splits.append(parts)
+            splits.sort(key=lambda parts: max(sum(len(d["subs"]) for d in pt) for pt in parts)
+                        - min(sum(len(d["subs"]) for d in pt) for pt in parts))
+        for parts in splits:
+            pages = [page(pt) for pt in parts]
+            if all(pages):
+                return pages
+    return []
+
+
+def render_subdims(row: dict, dims: list, lang: str = "zh", info: dict | None = None) -> list:
+    """维度明细：这名玩家每个大维度一块（维度名 + 维度分），下面每个小项一行「名称 · 原始值 · 短缝线 · 小项分」。
+    row = rank_rows_* 的一行，dims = score8.dims_detail（规格 `players[].dims`）。返回 [PNG…]（峡谷两页，其余一页）；
+    画不出来 → []（调用方走文字兜底）。不标金色、不画下划线、不写任何评分口径。info 里写回 {"pages": [{"w","h","pitch"}], "overflow"}。"""
+    try:
+        import PIL  # noqa: F401
+    except ImportError:
+        return []
+    lang = _lang(lang)
+    pages = subdims_pages(dims)
+    if not row or not pages:
+        return []
+    D, w = S["subdims"], S["wide"]
+    tx = TEXT[lang]
+    xs, sm, md = w["xs"], w["sm"], w["md"]
+    out, meta, overflow = [], [], []
+    for pi, pg in enumerate(pages):
+        cv = _Cv(D["w"], pg["h"] + 4, "surface3")
+        ty = cv.ty
+        text, text2, muted, gold = cv.c("text"), cv.c("text2"), cv.c("muted"), cv.c("gold")
+        line, strong = cv.a("white", S["line_a"]), cv.a("white", S["line_strong_a"])
+        first = row["scored"] and row["rank"] == 1
+        if row["me"]:
+            cv.rect(3, 3, 6, D["head"] - 4, cv.c("lavender"))
+        cv.text(20, 15, str(row["rank"]) if row["scored"] and row["rank"] else "–", md, gold if first else text2, "num", 600, "m")
+        page_lab = tx["subdims"] + (f" {pi + 1} / {len(pages)}" if len(pages) > 1 else "")
+        wl = cv.text(536, 15, page_lab, xs, muted, "num", anchor="r")
+        name, alt = ty.name(row["name"], row["champion"], lang)
+        role = tx["bot"] if row.get("bot") else ROLE_SHORT[lang].get(row["role"], "")
+        sub = " · ".join(x for x in (row["champion"], role) if x)
+        tag_w = ty.width(tx["me"], xs) + 8 + 6 if row["me"] else 0
+        room = 536 - wl - 16 - 34
+        nm = ty.fit(name, sm, max(60, room - tag_w - min(ty.width(sub, xs) + 10, 150)), weight=REPORT_FONTS["name_weight"])
+        x = 34 + cv.text(34, 15, nm, sm, muted if alt else (cv.c("gwen_hi") if row["me"] else text), weight=REPORT_FONTS["name_weight"])
+        if row["me"]:
+            x += 6 + _me_tag(cv, x + 6, 15, tx["me"], xs, 17, cv.face)
+        if sub and 536 - wl - 16 - (x + 10) > 40:
+            cv.text(x + 10, 15.5, ty.fit(sub, xs, 536 - wl - 16 - (x + 10), keep=2), xs, muted)
+        cv.line(w["margin"][0], 28, w["margin"][1], 28, strong, 1)
+        cv.line(275, D["head"], 275, pg["h"] - D["gap"], line, 1)
+        p = pg["pitch"]
+        for (cl, cr), ds in zip(D["cols"], pg["cols"]):
+            y = D["head"]
+            for d in ds:
+                cv.text(cl, y + 10, d["label"], sm, text, weight=500)
+                sc = d.get("score_display")
+                cv.text(cr, y + 10, "–" if sc is None else f"{sc:.1f}", sm, muted if sc is None else text, "num", 600, "r")
+                cv.line(cl, y + 20, cr, y + 20, line, 1)
+                yy = y + D["title"]
+                for sb in d["subs"]:
+                    yc = yy + p / 2
+                    raw = str(sb.get("raw_text") or "–")
+                    v = sb.get("score_display")
+                    raw_r = cr - D["raw_r"]
+                    wr = ty.width(raw, xs, "num")
+                    room_n = raw_r - wr - 8 - cl
+                    nm_s = str(sb.get("name") or sb.get("key") or "")
+                    if ty.width(nm_s, xs) > room_n:
+                        overflow.append(nm_s)
+                        nm_s = ty.fit(nm_s, xs, room_n, keep=2)
+                    cv.text(cl, yc, nm_s, xs, text2)
+                    cv.text(raw_r, yc, raw, xs, muted, "num", anchor="r")
+                    if v is None:
+                        cv.text(cr, yc, "–", xs, muted, "num", anchor="r")
+                    else:
+                        bx0, bx1 = cr - D["bar_x"][0], cr - D["bar_x"][1]
+                        cv.line(bx0, yc, bx1, yc, strong, 1)
+                        ln = max(0.0, min(1.0, (float(v) - 3.0) / 13.0)) * (bx1 - bx0)
+                        if ln > 0.2:
+                            cv.line(bx0, yc, bx0 + ln, yc, cv.c("silver"), 2)
+                        cv.text(cr, yc, f"{float(v):.1f}", xs, text, "num", 600, "r")
+                    yy += p
+                y = yy + D["gap"]
+        png = _framed(cv, D["w"], pg["h"], 6, D["colors"])
+        if not png:
+            return []
+        out.append(png)
+        meta.append({"w": D["w"], "h": pg["h"], "pitch": p, "subs": sum(len(d["subs"]) for ds in pg["cols"] for d in ds)})
+    if info is not None:
+        info.update({"pages": meta, "overflow": overflow})
+    return out
+
+
+def subdims_alt(row: dict, dims: list, lang: str = "zh") -> list:
+    """维度明细每页的替代文字（≤ 1000）：「名字 维度明细 1 / 2。KDA 8.2：每 10 分钟击杀 2.5，8.9；…」。"""
+    lang = _lang(lang)
+    tx = TEXT[lang]
+    pages = subdims_pages(dims)
+    out = []
+    zh = lang == "zh"
+    for pi, pg in enumerate(pages):
+        s = tx["sd_alt"].format(n=str(row.get("name", "")).split("#")[0], pg=f" {pi + 1} / {len(pages)}" if len(pages) > 1 else "")
+        for ds in pg["cols"]:
+            for d in ds:
+                sc = d.get("score_display")
+                rows_ = [f"{sb['name']} {sb['raw_text']}{'，' if zh else ', '}{'–' if sb['score_display'] is None else format(sb['score_display'], '.1f')}"
+                         for sb in d["subs"]]
+                s += f"{d['label']} {'–' if sc is None else format(sc, '.1f')}{'：' if zh else ': '}" + ("；" if zh else "; ").join(rows_) + ("。" if zh else ". ")
+        out.append(s[:1000])
+    return out
+
+
+def subdims_text(dims: list, lang: str = "zh") -> list:
+    """明细图画不出来时的文字兜底（§2.4）：[(标题行 `**输出** 7.8`, 小项多行 `每分钟伤害 812 · 8.4`)]，每个维度一对。"""
+    out = []
+    for d in dims or []:
+        sc = d.get("score_display")
+        head = f"**{d['label']}** {'–' if sc is None else format(sc, '.1f')}"
+        body = "\n".join(f"{sb['name']} {sb['raw_text']} · {'–' if sb['score_display'] is None else format(sb['score_display'], '.1f')}"
+                         for sb in d.get("subs") or [])
+        out.append((head, body))
+    return out

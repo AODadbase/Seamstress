@@ -206,7 +206,7 @@ def test_arena_matrix_has_two_groups_of_team_size_columns():
         rows = arena_rows(6, k)
         mine, top = [r for r in rows if r["mine"]], [r for r in rows if r["place"] == 1]
         png = charts.render_matrix(mine, axes, "zh", arena_head(6, k), top)
-        assert size(png) == (1200, 723)
+        assert size(png) == (1200, 771 if k == 3 else 723)                              # 6 列放不下「玩家1甲」→ 列头两行（+16u）
 
 
 def test_comment_is_one_line_and_cut_by_width():

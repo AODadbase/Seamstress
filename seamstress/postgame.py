@@ -1015,8 +1015,63 @@ def curve_of(rep: Report) -> dict | None:
         lead[-1] = final
     events = [{"t": int(e.get("t") or 0), "kind": e.get("kind"), "mine": int(e.get("team") or 0) == mine_t}
               for e in (rep.score8 or {}).get("events") or [] if e.get("kind") in CURVE_EVENTS]
-    return {"minutes": minutes, "lead": lead, "final": final, "snap": snap, "y_half": lead_range(lead)[0], "us": us, "them": them,
-            "events": events, "status": "ok"}
+    out = {"minutes": minutes, "lead": lead, "final": final, "snap": snap, "y_half": lead_range(lead)[0], "us": us, "them": them,
+           "events": events, "status": "ok"}
+    try:
+        out["players"], out["y_range"] = _player_curves(rep, c, ts, minutes)
+    except Exception:
+        log.warning("每人走势计算出错，本局不画", exc_info=True)
+        out["players"], out["y_range"] = {}, None
+    return out
+
+
+TREND_MIN_SPAN = 3.0        # 每人走势共享纵向范围的最小跨度（显示量纲；平稳局的小噪声不放大）
+
+
+def trend_range(curves: list) -> list | None:
+    """每人走势的共享纵向范围 [lo, hi]（ui-spec §3.7）：全部点的最小值向下、最大值向上取到 0.5；跨度不足 3.0 → 以中点向
+    两侧补足再取到 0.5；夹在显示量纲 [3.0, 16.0] 里。"""
+    import math
+    from . import score8
+    vals = [float(v) for c in curves for v in c or []]
+    if not vals:
+        return None
+    lo, hi = math.floor(min(vals) * 2) / 2, math.ceil(max(vals) * 2) / 2
+    if hi - lo < TREND_MIN_SPAN:
+        mid = (lo + hi) / 2
+        lo, hi = math.floor((mid - TREND_MIN_SPAN / 2) * 2) / 2, math.ceil((mid + TREND_MIN_SPAN / 2) * 2) / 2
+    lo, hi = max(score8.DISP_MIN, lo), min(score8.DISP_MAX, hi)
+    if hi - lo < TREND_MIN_SPAN:                     # 贴着上 / 下限：往另一侧补
+        if lo <= score8.DISP_MIN:
+            hi = min(score8.DISP_MAX, lo + TREND_MIN_SPAN)
+        else:
+            lo = max(score8.DISP_MIN, hi - TREND_MIN_SPAN)
+    return [lo, hi]
+
+
+def _player_curves(rep: Report, c: dict, ts: list, minutes: list) -> tuple[dict, list | None]:
+    """我们这一队每个人的每分钟评分（ui-spec §3.7 / §4 `players[].curve`）：{玩家 key: [显示量纲的分…]}，与 `minutes` 同长。
+    和领先曲线同一份每分钟快照（每分钟全场平均移到同一水平，所以没有随时间上涨的趋势）；终点用同一个算法校正到这名玩家
+    最终的显示评分（线性校正 + 追加结束时刻的点），所以右端 = 排名里的数。挂机 / 未计分的人没有曲线。"""
+    from . import score8
+    each = c.get("players") or []
+    if len(each) != len(ts) or not each or len(each[0]) != len(rep.players):
+        return {}, None
+    out = {}
+    t0, t_end = ts[0], minutes[-1]
+    for i, p in enumerate(rep.players):
+        if p not in squad(rep) or getattr(p, "afk", False):
+            continue
+        snap = [score8.DISP_MIN + float(row[i]) * score8.DISP_K for row in each]
+        final = score8.disp(p.total)
+        d = final - snap[-1]
+        ys = [round(max(score8.DISP_MIN, min(score8.DISP_MAX, v + d * (t - t0) / max(1e-9, t_end - t0))), 2) for t, v in zip(ts, snap)]
+        if len(minutes) > len(ts):
+            ys.append(final)
+        else:
+            ys[-1] = final
+        out[p.key] = ys
+    return out, trend_range(list(out.values()))
 
 
 # ---------- 针织成就存档 hall_of_fame.json（v2：P4c，B.0.2 / B.0.13 / B.14.0 / Amendment 7 gate P4b）----------

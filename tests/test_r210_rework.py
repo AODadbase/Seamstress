@@ -398,7 +398,7 @@ def test_one_order_everywhere():
 def test_lead_curve_shape_and_scale():
     rep = rep_of(BASE)
     c = P.curve_of(rep)
-    assert set(c) == {"minutes", "lead", "final", "snap", "y_half", "us", "them", "events", "status"} and c["status"] == "ok"
+    assert set(c) == {"minutes", "lead", "final", "snap", "y_half", "us", "them", "events", "status", "players", "y_range"} and c["status"] == "ok"
     assert len(c["us"]) == len(c["them"]) == len(c["snap"]) and c["minutes"][0] == S.CURVE_START
     assert len(c["minutes"]) == len(c["lead"]) in (len(c["snap"]), len(c["snap"]) + 1)
     for a, b in zip(c["us"], c["them"]):
