@@ -52,6 +52,9 @@ STAGGER_MAX = 6.0
 SNOWFLAKE_RE = re.compile(r"^\d{15,21}$")
 TOKEN_RE = re.compile(r"^[\w.-]{20,200}$")
 WHEN = ("both", "win", "loss")
+# 一次播报的结果代码（设置页"上一次："那一行按它取文案；skip:原因 一律显示成 skip）
+RESULTS = ("ok", "not_in_voice", "busy", "no_permission", "bad_token", "timeout", "connect_failed", "play_failed", "gateway_error",
+           "no_opus", "no_deps", "no_discord", "no_user", "no_voice", "no_token", "tts_failed", "too_soon", "error", "skip", "running")
 LANGS = ("auto", "zh", "en")
 # Discord 权限位：查看频道 1024 + 连接 1048576 + 说话 2097152；加上文字战报原有的 发送消息 2048 + 嵌入链接 16384 + 附加文件 32768
 VOICE_PERMS = 1024 + 1048576 + 2097152
@@ -412,10 +415,31 @@ class VoiceCast:
         self._engine = engine             # 测试注入的假 TTS 引擎
         self._save = save                 # (dict) -> None：把学到的用户 ID 存进设置
         self.lock = threading.Lock()
-        self.last: dict = {}              # 最近一次：{"t", "code", "text", "game_id", "seconds"}
-        self.running = False
-        self._t_last = 0.0
+        # 共享状态（`view()` 出来的副本也读写同一份）：最近一次 {"t", "code", "text", "game_id", "seconds"}、是否在播、上次开播时刻
+        self.state: dict = {"last": {}, "running": False, "t_last": 0.0}
         self.speed: dict = {}             # 声音 id → 实测语速系数（念得比估计快 > 1）
+
+    VIEW_KEYS = ("voice_enabled", "voice_user_id", "voice_name", "voice_lang", "voice_volume", "voice_when", "discord_bot_token",
+                 "discord_app_id", "language")
+
+    def view(self, over: dict | None):
+        """设置页还没保存的值（草稿）叠在当前设置上的副本：试听 / 状态 / 试播用；锁、语速、最近结果和原对象共用。"""
+        over = {k: v for k, v in (over or {}).items() if k in self.VIEW_KEYS}
+        if not over:
+            return self
+        import copy
+        import types
+        v = copy.copy(self)
+        v.cfg = types.SimpleNamespace(general={**self.cfg.general, **over})
+        return v
+
+    @property
+    def last(self) -> dict:
+        return self.state["last"]
+
+    @property
+    def running(self) -> bool:
+        return self.state["running"]
 
     # ---- 声音
     def engine(self):
@@ -529,11 +553,11 @@ class VoiceCast:
         """一次完整播报（在调用者的线程里跑；after_game / 设置页的"现在试播"用后台线程调）。"""
         if not self.lock.acquire(blocking=False):
             return self._done("running", rep)
-        self.running = True
+        self.state["running"] = True
         try:
             t0 = time.monotonic()
             deadline = t0 + DEADLINE_S
-            if t0 - self._t_last < MIN_GAP_S:
+            if self.state["t_last"] and t0 - self.state["t_last"] < MIN_GAP_S:
                 return self._done("too_soon", rep)
             s = settings(self.cfg.general)
             if not TOKEN_RE.match(s["token"]):
@@ -558,7 +582,7 @@ class VoiceCast:
             wait = 0.0 if test else self._stagger(rep)
             if wait:
                 time.sleep(wait)
-            self._t_last = time.monotonic()
+            self.state["t_last"] = time.monotonic()
             code = broadcast(s["token"], user, clip.pcm, clip.seconds, deadline, lib=self.lib)
             if code == "ok" and not test:
                 VS.remember(rep, script)
@@ -568,13 +592,13 @@ class VoiceCast:
             log.warning("语音播报出错", exc_info=True)
             return self._done("error", rep)
         finally:
-            self.running = False
+            self.state["running"] = False
             self.lock.release()
 
     def _done(self, code: str, rep, text: str = "", seconds: float = 0.0) -> str:
         if code != "running":
-            self.last = {"t": time.time(), "code": code, "text": text, "seconds": round(seconds, 1),
-                         "game_id": getattr(rep, "game_id", None)}
+            self.state["last"] = {"t": time.time(), "code": code, "text": text, "seconds": round(seconds, 1),
+                                  "game_id": getattr(rep, "game_id", None)}
         return code
 
     # ---- 设置页

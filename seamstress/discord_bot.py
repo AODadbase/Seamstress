@@ -75,11 +75,12 @@ def configured(g: dict) -> bool:
             and str(g.get("party_relay") or "").strip().startswith("https://"))
 
 
-def invite_url(app_id: str) -> str:
+def invite_url(app_id: str, perms: int = INVITE_PERMS) -> str:
+    """邀请链接。R212：语音播报另外要"连接 + 说话"（perms = voice.INVITE_PERMS）。"""
     app_id = str(app_id or "").strip()
     if not SNOWFLAKE_RE.match(app_id):
         return ""
-    return f"https://discord.com/oauth2/authorize?client_id={app_id}&scope=bot&permissions={INVITE_PERMS}"
+    return f"https://discord.com/oauth2/authorize?client_id={app_id}&scope=bot&permissions={int(perms)}"
 
 
 def endpoint_url(relay: str) -> str:

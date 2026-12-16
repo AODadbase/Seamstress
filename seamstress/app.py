@@ -107,6 +107,24 @@ def wire_catalog(postgame, lcu=None, app_dir: str | None = None, watcher=None):
 
 
 COIN_APIS = ("coins", "loan_repay")
+VOICE_APIS = ("voice_status", "voice_preview", "voice_test", "voice_detect_user")           # R212：设置 › 战报 › 语音播报
+
+
+def voice_api(vc, postgame, name: str, a: dict):
+    """语音播报的设置页接口。a["general"] = 设置页草稿里的值（还没保存也按它来）。vc = None（初始化失败）→ 只报不可用。"""
+    a = a or {}
+    if vc is None:
+        return {"ok": False, "error": "unavailable", "missing": ["deps"], "voices": [], "deps": {}}
+    v = vc.view(a.get("general"))
+    if name == "voice_status":
+        return v.status()
+    if name == "voice_detect_user":
+        u = v.detect_user(save=False)
+        return {"ok": bool(u), **u}
+    rep = getattr(postgame, "last", None)
+    if name == "voice_preview":
+        return v.preview(rep)
+    return v.test(rep)
 DEBRIEF_APIS = ("debrief_list", "debrief", "debrief_chart")                    # A.4 #24 #25（P8，E.9b）；R210 评分图
 PARTY_APIS = ("party_view", "bet_place", "bet_preview", "coin_board",            # A.4 #2–#4 #23（P6）
               "friends", "friend_profile", "friend_view_log")                   # A.4 #6 #7 #11（P6，gate P1 ④）
@@ -472,6 +490,13 @@ class App:
         self.party.on_debrief = self.debrief.on_msg
         self.presets = presets_mod.Presets(os.path.join(d, "my_presets.json"))     # H.1 我的预设（P9）
         self.postgame.on_recorded = self._on_recorded
+        try:                                       # R212：赛后语音播报（可选组件缺了也只是不播）
+            from . import voice as voice_mod
+            self.voice = voice_mod.VoiceCast(self.cfg, save=lambda d: config_mod.save_settings(self.cfg, d, None))
+            self.postgame.voice = self.voice
+        except Exception:
+            log.warning("语音播报初始化失败", exc_info=True)
+            self.voice = None
         self.engine.party = self.party
         from .stream import Streamer
         self.engine.stream = Streamer()
@@ -722,9 +747,13 @@ class App:
             return {"ok": ok, "error": err}
         if name == "discord_bot_links":      # WS3：邀请链接 / 交互端点地址（设置页复制用）
             from . import discord_bot
+            from .voice import INVITE_PERMS as VOICE_INVITE_PERMS
             return {"invite": discord_bot.invite_url(str(a.get("app_id") or "")),
+                    "invite_voice": discord_bot.invite_url(str(a.get("app_id") or ""), VOICE_INVITE_PERMS),
                     "endpoint": discord_bot.endpoint_url(str(a.get("relay") or self.cfg.general.get("party_relay") or "")),
                     "perms": discord_bot.INVITE_PERMS}
+        if name in VOICE_APIS:               # R212：设置 › 战报 › 语音播报
+            return voice_api(getattr(self, "voice", None), self.postgame, name, a)
         if name == "discord_bot_open":
             import webbrowser
             webbrowser.open("https://discord.com/developers/applications")
