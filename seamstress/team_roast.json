@@ -3,7 +3,7 @@
   {"id": "tr-all-bad-02", "mode": "any", "trigger": "all_bad", "zh": "找不出一个背锅的，全是锅。", "en": "No scapegoat. It was all of you."},
   {"id": "tr-all-bad-03", "mode": "sr", "trigger": "all_bad", "zh": "五个人，凑不出一个会玩的。", "en": "Five players, zero who can play.", "requires": ["five"]},
   {"id": "tr-all-bad-04", "mode": "any", "trigger": "all_bad", "zh": "比烂大赛，全员进决赛。", "en": "Race to the bottom. Everyone won."},
-  {"id": "tr-all-bad-05", "mode": "any", "trigger": "all_bad", "zh": "互相甩锅之前，先看看自己。", "en": "Before blaming, check your own."},
+  {"id": "tr-all-bad-05", "mode": "any", "trigger": "all_bad", "zh": "互相甩锅之前，先看看自己。", "en": "Before blaming, look at yourself."},
   {"id": "tr-all-bad-06", "mode": "any", "trigger": "all_bad", "zh": "谁也别说谁，都一个水平。", "en": "No finger-pointing. You match."},
   {"id": "tr-all-bad-07", "mode": "aram", "trigger": "all_bad", "zh": "五个人轮流犯错，配合不错。", "en": "Five of you took turns misplaying.", "requires": ["five"]},
   {"id": "tr-all-bad-08", "mode": "any", "trigger": "all_bad", "zh": "建议这把别复盘，伤感情。", "en": "Don't review this one. Trust me."},

@@ -467,7 +467,7 @@ T("war_of_attrition", 5, "tank", "鏖战前排", "Attrition Tank", "40 分钟以
   lambda p, x: x.mins >= 40 and x.trank(p, TAKEN) == 1, lambda p, x: x.share(p, TAKEN))
 T("abyss_medic", 5, "mode", "深渊医者", "Abyss Medic", "极地大乱斗里给队友治疗 + 护盾全场第一", "Most ally healing and shielding in an ARAM",
   lambda p, x: x.aram and x.grank(p, lambda q: q.heal_team) == 1 and p.heal_team > 0, lambda p, x: x.rel(p, lambda q: q.heal_team))
-T("in_sync", 5, "mode", "默契搭档", "Duo in Sync", "斗魂竞技场取胜，参团率 60% 以上", "Won Arena with 60%+ kill participation",
+T("in_sync", 5, "mode", "默契搭档", "In Sync", "斗魂竞技场取胜，参团率 60% 以上", "Won Arena with 60%+ kill participation",
   lambda p, x: x.arena and p.win and x.kp(p) >= 0.6, lambda p, x: x.kp(p))
 T("abyss_rampage", 5, "mode", "深渊连斩", "Abyss Rampage", "极地大乱斗里击杀全场第一（至少 10 杀）", "Most kills in an ARAM (10+)",
   lambda p, x: x.aram and x.grank(p, KILLS) == 1 and p.kills >= 10, lambda p, x: x.rel(p, KILLS))

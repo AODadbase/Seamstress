@@ -5,8 +5,8 @@
   "band": "top",
   "result": "win",
   "trigger": "mvp",
-  "zh": "这把是你一个人打赢的。",
-  "en": "You won this one by yourself."
+  "zh": "这把赢在你身上。",
+  "en": "This win runs through you."
  },
  {
   "id": "any-top-mvp-02",
@@ -23,8 +23,8 @@
   "band": "top",
   "result": "any",
   "trigger": "mvp",
-  "zh": "全场最佳，没什么好争的。",
-  "en": "Best in the game. No debate."
+  "zh": "队内最佳，没什么好争的。",
+  "en": "Best on the team. No debate."
  },
  {
   "id": "any-top-mvp-04",
@@ -33,7 +33,7 @@
   "result": "any",
   "trigger": "mvp",
   "zh": "这把属于你，别人是陪跑。",
-  "en": "Your game. Everyone else jogged."
+  "en": "Your game. The rest tagged along."
  },
  {
   "id": "any-top-mvp-05",
@@ -51,7 +51,7 @@
   "result": "any",
   "trigger": "mvp",
   "zh": "含金量很高的一把。",
-  "en": "This one had real weight to it."
+  "en": "A win that actually means something."
  },
  {
   "id": "any-top-mvp-07",
@@ -123,7 +123,7 @@
   "result": "win",
   "trigger": "mvp",
   "zh": "哪路有你哪路赢。",
-  "en": "Whichever lane you visited, won."
+  "en": "Every lane you touched, won."
  },
  {
   "id": "any-top-carry-damage-01",
@@ -149,8 +149,8 @@
   "band": "top",
   "result": "any",
   "trigger": "carry_damage",
-  "zh": "这伤害，对面看了想投。",
-  "en": "Damage that makes people surrender."
+  "zh": "这伤害，对面看了头疼。",
+  "en": "Damage that gave them a headache."
  },
  {
   "id": "any-top-carry-damage-04",
@@ -365,8 +365,8 @@
   "band": "top",
   "result": "any",
   "trigger": "frontline",
-  "zh": "这身肉装没白出。",
-  "en": "Those tank items earned their keep."
+  "zh": "前排这个位置，你站住了。",
+  "en": "Held the front line. It mattered."
  },
  {
   "id": "any-top-frontline-05",
@@ -455,8 +455,8 @@
   "band": "top",
   "result": "any",
   "trigger": "farm_lead",
-  "zh": "兵线吃得干净，一个不漏。",
-  "en": "Ate every wave. Left no crumbs."
+  "zh": "资源吃得干净，一个不漏。",
+  "en": "Ate everything. Left no crumbs."
  },
  {
   "id": "sr-top-farm-lead-03",
@@ -626,7 +626,7 @@
   "band": "top",
   "result": "any",
   "trigger": "roam_gank",
-  "zh": "对面打野被你反得没法玩。",
+  "zh": "对面打野这把过得很难受。",
   "en": "Their jungler had a miserable game."
  },
  {
@@ -770,8 +770,8 @@
   "band": "top",
   "result": "any",
   "trigger": "vision_obj",
-  "zh": "资源一个没让，节奏稳。",
-  "en": "Gave up no objectives. Steady hands."
+  "zh": "资源团都有你，节奏稳。",
+  "en": "At every objective. Steady hands."
  },
  {
   "id": "sr-top-vision-obj-03",
@@ -788,8 +788,8 @@
   "band": "top",
   "result": "any",
   "trigger": "vision_obj",
-  "zh": "龙团前的眼位是你铺的。",
-  "en": "The dragon setup was your wards."
+  "zh": "资源团前的眼位是你铺的。",
+  "en": "Objective setups: your wards."
  },
  {
   "id": "sr-top-vision-obj-05",
@@ -824,8 +824,8 @@
   "band": "top",
   "result": "any",
   "trigger": "vision_obj",
-  "zh": "每条龙都有你的份。",
-  "en": "Had a hand in every dragon."
+  "zh": "抢资源的时候，你都在。",
+  "en": "There for every objective fight."
  },
  {
   "id": "sr-top-vision-obj-09",
@@ -842,8 +842,8 @@
   "band": "top",
   "result": "any",
   "trigger": "vision_obj",
-  "zh": "大龙视野压得死，对面摸黑。",
-  "en": "Baron was dark for them all game."
+  "zh": "关键视野压得死，对面摸黑。",
+  "en": "Kept them in the dark all game."
  },
  {
   "id": "sr-top-vision-obj-11",
@@ -851,8 +851,8 @@
   "band": "top",
   "result": "any",
   "trigger": "vision_obj",
-  "zh": "拆塔拿龙都不落下。",
-  "en": "Towers, dragons, never missed one."
+  "zh": "推塔控资源，哪样都有你。",
+  "en": "Towers, objectives: always there."
  },
  {
   "id": "any-top-survivor-01",
@@ -1104,7 +1104,7 @@
   "result": "win",
   "trigger": "support_enable",
   "zh": "输出位打得舒服，功劳有你一半。",
-  "en": "Carry had it easy. Half is on you."
+  "en": "Carry ate well. You get half credit."
  },
  {
   "id": "any-top-support-enable-07",
@@ -1383,7 +1383,7 @@
   "result": "loss",
   "trigger": "lost_but_best",
   "zh": "虽败犹荣这词今天能用。",
-  "en": "Lost with honor, for once literally."
+  "en": "Lost, but with your head held high."
  },
  {
   "id": "any-top-lost-but-best-09",
@@ -1580,8 +1580,8 @@
   "band": "top",
   "result": "any",
   "trigger": "arena_first",
-  "zh": "每一轮都赢得明明白白。",
-  "en": "Won every round with room to spare."
+  "zh": "关键轮次都赢得明明白白。",
+  "en": "Won the rounds that mattered."
  },
  {
   "id": "arena-top-arena-first-06",
@@ -1733,8 +1733,8 @@
   "band": "bottom",
   "result": "any",
   "trigger": "feed",
-  "zh": "黑白电视看了大半场。",
-  "en": "Watched most of it in grayscale."
+  "zh": "黑白电视没少看。",
+  "en": "Plenty of time in grayscale."
  },
  {
   "id": "any-bot-feed-07",
@@ -2228,7 +2228,7 @@
   "band": "bottom",
   "result": "any",
   "trigger": "absent",
-  "zh": "团战信号响半天，你在刷野。",
+  "zh": "团战信号响半天，你在刷钱。",
   "en": "Pings everywhere. You kept farming."
  },
  {
@@ -2408,8 +2408,8 @@
   "band": "bottom",
   "result": "any",
   "trigger": "lane_lost",
-  "zh": "打野来帮，结果多送一个。",
-  "en": "Jungler came to help. Both died."
+  "zh": "有人来帮，也没救回这条线。",
+  "en": "Help came. The lane stayed lost."
  },
  {
   "id": "sr-bot-no-vision-obj-01",
@@ -2462,8 +2462,8 @@
   "band": "bottom",
   "result": "any",
   "trigger": "no_vision_obj",
-  "zh": "扫描出了也不开。",
-  "en": "Had a sweeper. Never swept."
+  "zh": "对面的眼，你一个都懒得排。",
+  "en": "Enemy wards? Not your problem."
  },
  {
   "id": "sr-bot-no-vision-obj-07",
@@ -2516,8 +2516,8 @@
   "band": "bottom",
   "result": "any",
   "trigger": "no_vision_obj",
-  "zh": "大龙被偷，你还在清兵线。",
-  "en": "Baron fell. You were clearing waves."
+  "zh": "资源团开了，你还在清兵线。",
+  "en": "Objective up. You cleared waves."
  },
  {
   "id": "sr-bot-no-vision-obj-13",
@@ -2525,8 +2525,8 @@
   "band": "bottom",
   "result": "any",
   "trigger": "no_vision_obj",
-  "zh": "先锋和龙，你一个没碰过。",
-  "en": "Herald, dragons: never touched one."
+  "zh": "先锋和龙，基本没你的事。",
+  "en": "Herald, dragons: barely involved."
  },
  {
   "id": "any-bot-useless-tank-01",
@@ -2823,7 +2823,7 @@
   "result": "win",
   "trigger": "carried",
   "zh": "这把躺得很平。",
-  "en": "Lay flat. Got the win delivered."
+  "en": "Lay back. Win got delivered."
  },
  {
   "id": "any-bot-carried-02",
@@ -2985,7 +2985,7 @@
   "result": "loss",
   "trigger": "dragged_down",
   "zh": "有人在带，可惜带的是你。",
-  "en": "Someone carried. You weighed a lot."
+  "en": "Someone carried. You were the cargo."
  },
  {
   "id": "any-bot-dragged-down-04",
@@ -3057,7 +3057,7 @@
   "result": "loss",
   "trigger": "dragged_down",
   "zh": "一带四里最沉的那个四。",
-  "en": "One carried four. You weighed most."
+  "en": "One carried four. You dragged most."
  },
  {
   "id": "sr-bot-dragged-down-02",
@@ -3434,8 +3434,8 @@
   "band": "bottom",
   "result": "any",
   "trigger": "arena_early_out",
-  "zh": "全场最早下班。",
-  "en": "First to clock out."
+  "zh": "下班下得挺早。",
+  "en": "Clocked out early."
  },
  {
   "id": "arena-bot-arena-early-out-03",
