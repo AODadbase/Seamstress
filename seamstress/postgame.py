@@ -2000,7 +2000,7 @@ def _duel_blocks(rep: Report, lang: str, names: dict) -> list:
 
 
 MD_RE = re.compile(r"([\\*_~`|>\[\]#()])")
-EMOJI_RE = re.compile("[\U0001F000-\U0001FAFF☀-➿⬀-⯿️‍\U000E0020-\U000E007F]")
+EMOJI_RE = re.compile("[\U0001F000-\U0001FAFF⌀-⏿☀-➿⬀-⯿️‍\U000E0020-\U000E007F]")
 NAME_MAX = 16               # 文字里玩家名的显示上限（ui-spec §2.7-6）
 ACCENT = {"win": 0x5A79B6, "lose": 0x7D879C, "none": 0x5B6378}     # --team-us / --silver-lo / --faint（charts.REPORT_STYLE 同值）
 
@@ -2014,6 +2014,8 @@ def no_emoji(s) -> str:
     """我们自己写进 Discord 的文字不带 emoji（ui-spec §2.7-1）：删掉 emoji，收拾多出来的空格。"""
     s = EMOJI_RE.sub("", str(s or ""))
     s = re.sub(r"[ \t]{2,}", " ", s)
+    s = re.sub(r"(?m)^(\*\*|-# |> )[ \t]+", r"\1", s)        # 行首的 emoji 删掉后不留 "** 标题**"（那样不会加粗）
+    s = re.sub(r"([、，,]) (?=\S)", lambda m: m.group(1) + ("" if m.group(1) in "、，" else " "), s)
     return "\n".join(ln.strip() if ln.strip() else "" for ln in s.split("\n")).replace("** **", "")
 
 
