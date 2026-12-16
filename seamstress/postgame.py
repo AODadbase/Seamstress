@@ -3032,17 +3032,17 @@ class PostGame:
         if me:
             log.info("本局战报：%s %d/%d/%d，伤害 %s，承伤 %s，治疗 %s，称号 %s %s", me.champion, me.kills, me.deaths,
                      me.assists, _fmt(me.damage), _fmt(me.taken), _fmt(me.heal), me.title, ",".join(me.hidden))
-        if self.voice is not None:             # R212：语音播报在自己的后台线程里；出任何错都只是这一局不播
-            try:
-                self.voice.after_game(rep)
-            except Exception:
-                log.warning("语音播报启动出错", exc_info=True)
         g = self.cfg.general
         if g.get("discord_report") and rep.mode not in ("PRACTICETOOL", "TUTORIAL"):
             try:
                 self.send(rep, auto=True)
             except Exception:                      # 发战报出错不能丢掉这一局（称号 / SS币已经记了，面板还要用 rep）
                 log.warning("发送 Discord 战报出错", exc_info=True)
+        if self.voice is not None:             # R212：主消息发完之后才开始（从不拖战报）；在自己的后台线程里，出任何错都只是这一局不播
+            try:
+                self.voice.after_game(rep)
+            except Exception:
+                log.warning("语音播报启动出错", exc_info=True)
         return rep
 
     def send(self, rep: Report, url: str | None = None, auto: bool = False) -> tuple[bool, str]:
@@ -3066,6 +3066,8 @@ class PostGame:
                 ok, err, info = False, "bundle", {}
             if ok:
                 log.info("战报已由 Discord 机器人发出" if not err else "这一局已经有人发到这个频道了，没有重复发")
+                if err == "duplicate":
+                    rep.report_msg["dup"] = True       # R212 fix：旧中转时语音播报据此让发出战报的那台电脑来播
                 if not err and info.get("message_id") and info.get("key"):
                     rep.report_msg.update(bot=True, id=info["message_id"], key=info["key"], attachment="card", rev="base", v=info.get("v") or 3)
                     if info.get("late"):

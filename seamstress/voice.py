@@ -12,6 +12,12 @@
 5. 进频道（自己闭麦听不见别人：self_deaf）→ 等 DAVE 端到端加密就绪 → 放完 → 离开 → 断开网关。
    整个过程最多 `DEADLINE_S` 秒（含连接），超时就断开。
 
+**先发战报，再播**（R212 fix）：PostGame 在 Discord 文字战报（主消息）发完之后才调 `after_game`，播报从不拖战报。
+**一局一个语音频道只播一次**（R212 fix，几个队友各用各的机器人时）：
+- 战报去重输给了别人（同一局、同一个文字频道，中转回 dup）→ 赢了的那台电脑来播，这里安静跳过；
+- 中转支持语音认领（/ping 的 `discord_voice`）→ 进频道前向中转认领"这个语音频道 + 这一局"，先到的播，其余安静跳过；
+  旧中转（没有这个字段）或认领出错 → 和以前一样（按名单错开 + "机器人已在频道就跳过"）。
+
 Discord 语音从 2026-03-01 起只支持端到端加密（DAVE）：用 discord.py ≥ 2.7 + `davey`（DAVE 的实现）+ PyNaCl（传输加密）+ libopus
 （编码；直接用 pygame-ce 安装包里自带的那一份）。这些都是可选依赖：缺任何一个，语音播报在设置页显示"缺少组件"，其余功能照常。
 
@@ -54,7 +60,9 @@ TOKEN_RE = re.compile(r"^[\w.-]{20,200}$")
 WHEN = ("both", "win", "loss")
 # 一次播报的结果代码（设置页"上一次："那一行按它取文案；skip:原因 一律显示成 skip）
 RESULTS = ("ok", "not_in_voice", "busy", "no_permission", "bad_token", "timeout", "connect_failed", "play_failed", "gateway_error",
-           "no_opus", "no_deps", "no_discord", "no_user", "no_voice", "no_token", "tts_failed", "too_soon", "error", "skip", "running")
+           "no_opus", "no_deps", "no_discord", "no_user", "no_voice", "no_token", "tts_failed", "too_soon", "error", "skip", "running",
+           "not_first")
+CLAIM_S = 5.0                # 向中转认领语音频道最多等这么久（等不到 → 照常播）
 LANGS = ("auto", "zh", "en")
 # Discord 权限位：查看频道 1024 + 连接 1048576 + 说话 2097152；加上文字战报原有的 发送消息 2048 + 嵌入链接 16384 + 附加文件 32768
 VOICE_PERMS = 1024 + 1048576 + 2097152
@@ -275,9 +283,10 @@ async def _wait_ready(client) -> None:
             await asyncio.sleep(0.05)
 
 
-async def session(lib, token: str, user_id: int, pcm: bytes, seconds: float, deadline: float) -> str:
+async def session(lib, token: str, user_id: int, pcm: bytes, seconds: float, deadline: float, claim=None) -> str:
     """连网关 → 找人 → 进频道 → 放 → 离开。返回结果代码（ok / not_in_voice / busy / no_permission / bad_token / timeout /
-    connect_failed / play_failed / gateway_error / no_opus）。deadline = time.monotonic() 的截止时刻。"""
+    connect_failed / play_failed / gateway_error / no_opus / not_first）。deadline = time.monotonic() 的截止时刻。
+    claim(语音频道 id) → False = 这一局别人已经在这个频道播了（安静跳过）；在确认有权限之后、进频道之前问（同步函数，放到线程里跑）。"""
     def left() -> float:
         return max(0.1, deadline - time.monotonic())
 
@@ -312,6 +321,15 @@ async def session(lib, token: str, user_id: int, pcm: bytes, seconds: float, dea
                 return "no_permission"
         except Exception:
             log.debug("读不到语音频道权限", exc_info=True)
+        if claim is not None:
+            try:
+                speak = await asyncio.wait_for(asyncio.get_running_loop().run_in_executor(None, claim, str(getattr(ch, "id", ""))),
+                                               timeout=min(CLAIM_S, left()))
+            except Exception:
+                log.info("语音播报：向中转认领语音频道没有结果，照常播", exc_info=True)
+                speak = True
+            if speak is False:
+                return "not_first"
         try:
             vc = await asyncio.wait_for(ch.connect(timeout=min(CONNECT_S, left()), reconnect=False, self_deaf=True),
                                         timeout=min(CONNECT_S + 1, left()))
@@ -369,7 +387,7 @@ async def session(lib, token: str, user_id: int, pcm: bytes, seconds: float, dea
             pass
 
 
-def broadcast(token: str, user_id, pcm: bytes, seconds: float, deadline: float, lib=None) -> str:
+def broadcast(token: str, user_id, pcm: bytes, seconds: float, deadline: float, lib=None, claim=None) -> str:
     """在当前线程里新开一个事件循环跑一次 `session`，到 deadline 为止。"""
     if lib is None:
         try:
@@ -378,7 +396,7 @@ def broadcast(token: str, user_id, pcm: bytes, seconds: float, deadline: float, 
             return "no_discord"
     loop = asyncio.new_event_loop()
     try:
-        return loop.run_until_complete(asyncio.wait_for(session(lib, token, int(user_id), pcm, seconds, deadline),
+        return loop.run_until_complete(asyncio.wait_for(session(lib, token, int(user_id), pcm, seconds, deadline, claim),
                                                         timeout=max(0.5, deadline - time.monotonic())))
     except asyncio.TimeoutError:
         return "timeout"
@@ -434,6 +452,7 @@ class VoiceCast:
         # 共享状态（`view()` 出来的副本也读写同一份）：最近一次 {"t", "code", "text", "game_id", "seconds"}、是否在播、上次开播时刻
         self.state: dict = {"last": {}, "running": False, "t_last": 0.0}
         self.speed: dict = {}             # 声音 id → 实测语速系数（念得比估计快 > 1）
+        self.caps = None                  # 测试注入：relay → /ping 的能力 {"voice": bool}；None = 真的去问中转
 
     VIEW_KEYS = ("voice_enabled", "voice_user_id", "voice_name", "voice_lang", "voice_volume", "voice_when", "discord_bot_token",
                  "discord_app_id", "language")
@@ -576,6 +595,33 @@ class VoiceCast:
             return 0.0
         return min(STAGGER_MAX, STAGGER_S * peers.index(mine))
 
+    def one_speaker(self, rep):
+        """R212 fix：一局一个语音频道只播一次。→ (跳过?, claim)。
+        中转支持语音认领 → claim(语音频道 id) 交给 session 在进频道前问；旧中转 → 战报去重输了（rep.report_msg["dup"]，
+        同一局别人先发到了同一个文字频道）就让发出战报的那台电脑来播，这里跳过；都没有 → 照常播。"""
+        gid = getattr(rep, "game_id", None)
+        if not gid or getattr(rep, "sample", False):
+            return False, None
+        g = self.cfg.general
+        relay = str(g.get("party_relay") or "").strip().rstrip("/")
+        voice_ok = False
+        if relay.startswith("https://"):
+            try:
+                from . import discord_bot
+                caps = self.caps(relay) if self.caps is not None else discord_bot.relay_caps(relay)
+                voice_ok = bool((caps or {}).get("voice"))
+            except Exception:
+                log.debug("读不到中转能力", exc_info=True)
+        if voice_ok:
+            token = settings(g)["token"]
+
+            def claim(ch: str):
+                from . import discord_bot
+                return discord_bot.voice_claim(relay, token, ch, str(gid))
+            return False, claim
+        dup = bool((getattr(rep, "report_msg", None) or {}).get("dup"))
+        return dup, None
+
     def run(self, rep, test: bool = False) -> str:
         """一次完整播报（在调用者的线程里跑；after_game / 设置页的"现在试播"用后台线程调）。"""
         if not self.lock.acquire(blocking=False):
@@ -594,6 +640,12 @@ class VoiceCast:
                 user = (self.detect_user() or {}).get("id", "")
                 if not user:
                     return self._done("no_user", rep)
+            claim = None
+            if not test:
+                skip, claim = self.one_speaker(rep)
+                if skip:
+                    log.info("语音播报：这一局队友的 Seamstress 已经发了战报，由它来播，这里跳过")
+                    return self._done("not_first", rep)
             eng, voice, lang, _why = self.choose()
             if eng is None or voice is None:
                 return self._done("no_voice", rep)
@@ -610,7 +662,7 @@ class VoiceCast:
             if wait:
                 time.sleep(wait)
             self.state["t_last"] = time.monotonic()
-            code = broadcast(s["token"], user, clip.pcm, clip.seconds, deadline, lib=self.lib)
+            code = broadcast(s["token"], user, clip.pcm, clip.seconds, deadline, lib=self.lib, claim=claim)
             if code == "ok" and not test:
                 VS.remember(rep, script)
             log.info("语音播报：%s（%.1f 秒，%s，%s）", code, clip.seconds, voice.name, lang)

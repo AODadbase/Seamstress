@@ -581,7 +581,25 @@ def relay_caps(relay: str, session=None) -> dict:
     if not isinstance(j, dict) or not j.get("discord"):
         return {"v": 0, "late": False}
     v = int(j.get("discord_v") or 1)
-    return {"v": v, "late": bool(j.get("discord_late")) and v >= 5}
+    return {"v": v, "late": bool(j.get("discord_late")) and v >= 5, "voice": bool(j.get("discord_voice"))}
+
+
+def voice_claim(relay: str, token: str, channel_id: str, match_id: str, timeout: float = 4.0, session=None) -> bool | None:
+    """R212 fix：赛后语音播报前向中转认领"这个语音频道 + 这一局"（`/discord/voice`）。True = 我们先到，播；
+    False = 这一局别人已经在这个频道播了，安静跳过；None = 认领不了（旧中转 / 出错）→ 调用方照常播。"""
+    relay = str(relay or "").strip().rstrip("/")
+    if not relay.startswith("https://") or not SNOWFLAKE_RE.match(str(channel_id or "")) or not str(match_id or ""):
+        return None
+    try:
+        r = (session or requests).post(relay + "/discord/voice", json={"channel_id": str(channel_id), "match_id": str(match_id)},
+                                       timeout=timeout, headers={"Authorization": "Bot " + str(token or "")})
+        j = r.json()
+    except Exception as e:
+        log.info("语音播报：向中转认领语音频道失败（%s），照常播", e.__class__.__name__)
+        return None
+    if r.status_code == 200 and isinstance(j, dict) and j.get("ok") and isinstance(j.get("speak"), bool):
+        return j["speak"]
+    return None
 
 
 def relay_v(relay: str, session=None) -> int | None:
