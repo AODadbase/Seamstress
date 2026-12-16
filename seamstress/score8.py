@@ -43,8 +43,8 @@ NAMES = {"zh": {"kda": "KDA", "dmg": "输出", "tank": "承伤", "farm": "发育
          "en": {"kda": "KDA", "dmg": "Damage", "tank": "Tank", "farm": "Economy", "support": "Support", "cc": "Control",
                 "map": "Map control", "survive": "Survival"}}
 ICON = {"kda": "🎯", "dmg": "🔥", "tank": "🛡️", "farm": "🌾", "support": "🤝", "cc": "⛓️", "map": "🗺️", "survive": "🕰️"}
-ZONE_NAMES = {"zh": {"TOP": "上路", "MID": "中路", "BOT": "下路", "JG": "野区", "OBJ": "龙团"},
-              "en": {"TOP": "top", "MID": "mid", "BOT": "bot", "JG": "jungle", "OBJ": "objective fights"}}
+ZONE_NAMES = {"zh": {"TOP": "上路", "MID": "中路", "BOT": "下路", "JG": "野区", "OBJ": "河道"},
+              "en": {"TOP": "Top lane", "MID": "Mid lane", "BOT": "Bot lane", "JG": "Jungle", "OBJ": "River"}}
 
 # 分路 → 八维在总分里的权重（每行合计 1）。辅助的输出 / 存活 / 发育权重低，支援 / 控制 / 地图控制高。
 ROLE_W = {
@@ -1145,9 +1145,10 @@ def score(gv: GV, baselines: Baselines = DEFAULT_BASELINES, rank: dict | None = 
 
 
 def _rank(vals: list) -> list:
-    """名次（1 = 最高，并列同名次）；None 名次 0。"""
-    xs = [v for v in vals if v is not None]
-    return [0 if v is None else 1 + sum(1 for x in xs if x > v + 1e-9) for v in vals]
+    """名次（1 = 最高）；None 名次 0。**按显示值并列**（ui-spec §3.1）：显示的一位小数评分相同 = 同名次（`1 1 3 4 5`），
+    不会出现"同样 8.7 却 #8 和 #9"。并列者之间谁排前面是显示顺序的事（postgame.team_order_key，按内部精确分），不影响名次数字。"""
+    xs = [disp(v) for v in vals if v is not None]
+    return [0 if v is None else 1 + sum(1 for x in xs if x > disp(v) + 1e-9) for v in vals]
 
 
 def curve(gv: GV, baselines: Baselines = DEFAULT_BASELINES, rank: dict | None = None, start: int = CURVE_START) -> dict | None:
@@ -1293,7 +1294,7 @@ def rate(rep, match=None, timeline=None, rank=None, baselines: Baselines = DEFAU
 # ---------------------------------------------------------------- 显示
 # 对外显示的评分量纲（round 2，owner："评分改成 3.0-16.0 的评分机制"）：**唯一的换算处**。内部计算、存档（six / tot / sub）
 # 仍是 0–100；所有给人看的总分、维度分、小维度分、曲线分差都从这里过（JS 端同一组常数在 ui/recap.js 的 RECAP.disp）。
-# 旧存档（sv 3）存的就是内部分，所以不用迁移，显示自动是新量纲。名次与并列一律按内部分排，不按显示值。
+# 旧存档（sv 3）存的就是内部分，所以不用迁移，显示自动是新量纲。**名次按显示值算并列**（`_rank` / `rank_display`），排序仍按内部精确分。
 DISP_MIN, DISP_MAX = 3.0, 16.0
 DISP_K = (DISP_MAX - DISP_MIN) / 100.0             # 0.13
 
@@ -1301,6 +1302,12 @@ DISP_K = (DISP_MAX - DISP_MIN) / 100.0             # 0.13
 def disp(v) -> float:
     """内部 0–100 → 显示 3.0–16.0（一位小数）。"""
     return round(DISP_MIN + max(0.0, min(100.0, float(v or 0))) * DISP_K + 1e-9, 1)
+
+
+def rank_display(totals: list, scored: list | None = None) -> list:
+    """一组内部总分 → 名次（按显示值并列；未计分的 0）。charts 的行、旧存档重画都用它，和 `rate()` 写进 trank / grank 的口径一致。"""
+    ok = [True] * len(totals) if scored is None else [bool(x) for x in scored]
+    return _rank([t if o else None for t, o in zip(totals, ok)])
 
 
 def disp_text(v) -> str:
@@ -1321,12 +1328,56 @@ def signed_text(v) -> str:
 RETIRED = {"tank_gold": ("经济承伤转化比", "Damage absorbed per gold", "x")}      # 已退役的小维度：旧记录仍要能显示名字与原值
 
 
-def fmt(mid: str, v) -> str:
+# 小维度的显示名（ui-spec v6.2 §3.3.5：中文全称 ≤ 10 字、英文全称；不写权重 / 基线 / 区间）。Metric 里的 zh / en 是内部说明用的旧名。
+SUB_NAMES = {
+    "kills": ("每 10 分钟击杀", "Kills per 10 min"), "deaths": ("每 10 分钟死亡", "Deaths per 10 min"),
+    "assists": ("每 10 分钟助攻", "Assists per 10 min"), "kda_ratio": ("(击杀 + 助攻) ÷ 死亡", "(Kills + assists) ÷ deaths"),
+    "dmg_pm": ("每分钟伤害", "Damage per min"), "dmg_share": ("伤害占比", "Damage share"),
+    "dmg_duo": ("小队伤害占比", "Share of team damage"), "dmg_late": ("对线期后每分钟伤害", "Damage per min after laning"),
+    "dmg_gold": ("每千金币伤害", "Damage per 1,000 gold"), "dmg_tf": ("团战伤害占比", "Teamfight damage share"),
+    "dmg_death": ("平均每次死亡前伤害", "Damage per death"),
+    "tank_pm": ("每分钟承伤（含减免）", "Damage taken + mitigated per min"), "taken_pm": ("每分钟实际承受伤害", "Damage taken per min"),
+    "tank_death": ("平均每次死亡前承伤", "Damage taken per death"), "tank_late": ("对线期后每分钟承伤", "Damage taken per min after laning"),
+    "tank_tf": ("团战承伤占比", "Teamfight damage taken share"),
+    "cs_pm": ("每分钟补刀", "CS per min"), "gold_pm": ("每分钟金币", "Gold per min"), "lane_cs": ("对线期补刀差", "CS lead in laning"),
+    "cs_team": ("补刀对比同分路", "CS vs. role average"), "turret_pm": ("每分钟推塔伤害", "Tower damage per min"),
+    "neutral_pm": ("每分钟野怪与史诗伤害", "Monster damage per min"), "lane_adv": ("对线期经济与经验差", "Gold & XP lead in laning"),
+    "roam_death": ("支援途中阵亡", "Deaths while roaming"),
+    "heal_shield": ("每分钟有效治疗与护盾", "Healing & shielding per min"), "kp": ("参团率", "Kill participation"),
+    "gank": ("每 10 分钟支援", "Ganks & assists per 10 min"), "gank_pay": ("被支援队友的表现", "Helped teammates' rating"),
+    "tf_part": ("团战参与率", "Teamfight participation"), "save_ally": ("救下队友", "Allies saved"),
+    "cc_pm": ("每分钟控制得分", "CC score per min"), "cc_eff": ("每 10 分钟控制后击杀", "Kills after CC per 10 min"),
+    "cc_all": ("每分钟控制与减速时长", "CC & slow time per min"), "cc_tf": ("团战控制占比", "Teamfight CC share"),
+    "vis_pm": ("每分钟视野得分", "Vision score per min"), "wards_pm": ("每分钟插眼", "Wards placed per min"),
+    "pinks_pm": ("每分钟真眼", "Control wards per min"), "wkill_pm": ("每分钟排眼", "Wards cleared per min"),
+    "roam": ("每 10 分钟游走", "Roams per 10 min"), "vis_adv": ("视野对位差", "Vision lead vs. opponent"),
+    "obj_part": ("史诗野怪参与率", "Objective participation"),
+    "alive": ("存活时间占比", "Time alive"), "life_avg": ("平均每条命", "Average life"), "contrib": ("存活贡献", "Contribution while alive"),
+    "stay": ("在场时长", "Time in game"),
+}
+COUNT_SUBS = frozenset({"roam_death", "save_ally"})          # 原始值是次数：`2 次` / `2×`
+MINUS = "−"                                                   # U+2212
+
+
+def fmt(mid: str, v, lang: str = "") -> str:
+    """小维度原始值的显示文字（≤ 7 个可见字符）：千分位、百分比、带符号差值（负号 U+2212）、时长 m:ss、次数。
+    lang 只影响次数的写法（没给 = 不带量词，旧调用）。"""
     m = BY_ID.get(mid)
     v = float(v or 0)
     u = m.unit if m else (RETIRED.get(mid) or ("", "", ""))[2]
+    diff = bool(m) and m.kind == "diff"
+    sign = ("+" if v > 0 else MINUS if v < 0 else "") if diff else ""
+    if mid in COUNT_SUBS:
+        n = f"{v:.1f}".rstrip("0").rstrip(".")
+        return f"{n} 次" if lang == "zh" else f"{n}×" if lang else n
+    if mid == "gank_pay":                     # 原值是被支援分路的内部分 → 显示量纲
+        return disp_text(v)
+    if mid == "dmg_gold":                     # 每千金币伤害
+        return f"{round(v * 1000):,}"
+    if mid == "cs_team":                      # 相对同分路平均的差 → 百分比
+        return f"{sign}{abs(round(v * 100))}%"
     if u == "%":
-        return f"{round(v * 100)}%"
+        return f"{sign}{abs(round(v * 100))}%" if diff else f"{round(v * 100)}%"
     if u == "p":
         return f"{round(v * 100)}"
     if u == "1":
@@ -1334,19 +1385,58 @@ def fmt(mid: str, v) -> str:
     if u == "2":
         return f"{v:.2f}"
     if u == "x":
-        return f"{'+' if m.kind == 'diff' and v > 0 else ''}{v:.2f}"
+        return f"{sign}{abs(v):.2f}"
     if u == "s":
         return f"{int(v) // 60}:{int(v) % 60:02d}"
-    if m and m.kind == "diff":
-        return f"{'+' if v > 0 else ''}{round(v):,}"
-    return f"{v / 1000:.1f}k" if abs(v) >= 10000 else f"{round(v):,}"
+    if diff:
+        return f"{sign}{abs(round(v)):,}"
+    return f"{v / 1000:.1f}k" if abs(v) >= 100000 else f"{round(v):,}"
 
 
 def label(mid: str, lang: str) -> str:
+    i = 0 if lang == "zh" else 1
+    if mid in SUB_NAMES:
+        return SUB_NAMES[mid][i]
     m = BY_ID.get(mid)
     if m is None and mid in RETIRED:
-        return RETIRED[mid][0 if lang == "zh" else 1]
+        return RETIRED[mid][i]
     return (m.zh if lang == "zh" else m.en) if m else mid
+
+
+def applicable_subs(all_subs: list) -> dict:
+    """本局适用的小维度 {维: [id…]}（METRICS 的顺序）：全场任何一个人有这一项就算适用。all_subs = 每人的
+    {维: [(id, 原值, 分), …]}（PlayerLine.subs 或存档里的 compact 形式）。"""
+    have: dict = {}
+    for subs in all_subs:
+        for d, rows in (subs or {}).items():
+            have.setdefault(d, set()).update(r[0] for r in rows)
+    order = [m.id for m in METRICS]
+    return {d: sorted(ids, key=lambda x: order.index(x) if x in order else 99) for d, ids in have.items()}
+
+
+def dims_detail(subs: dict, six: dict, axes: list, na, lang: str = "zh", applicable: dict | None = None, scored: bool = True) -> list:
+    """规格的 `players[].dims`（v6.2）：按轴顺序 [{"axis", "label", "score_display", "subs": [{"key", "name", "score_display",
+    "raw_text"}]}]。subs 只含本模式适用的小项；这个人没有数据的小项照排，值写 `–`（score_display = None）——每个人的行数相同。
+    分数都是显示量纲（3.0–16.0 一位小数）。不带权重、基线。subs 里每行 (id, 原值, 0–1 或 0–100 的分)。"""
+    lang = "zh" if lang == "zh" else "en"
+    na = set(na or ())
+    out = []
+    for k in axes:
+        if k in na:
+            continue
+        mine = {r[0]: r for r in (subs or {}).get(k, [])}
+        ids = (applicable or {}).get(k) or list(mine)
+        rows = []
+        for mid in ids:
+            r = mine.get(mid)
+            if r is None or not scored:
+                rows.append({"key": mid, "name": label(mid, lang), "score_display": None, "raw_text": "–"})
+                continue
+            sc = float(r[2])
+            rows.append({"key": mid, "name": label(mid, lang), "score_display": disp(sc * 100 if sc <= 1.0 and not isinstance(r[2], int) else sc),
+                         "raw_text": fmt(mid, r[1], lang)})
+        out.append({"axis": k, "label": dim_name(k, lang), "score_display": disp((six or {}).get(k, 0)) if scored else None, "subs": rows})
+    return out
 
 
 def dim_name(k: str, lang: str) -> str:
