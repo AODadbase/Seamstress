@@ -196,7 +196,7 @@ class Director:
                 return
             from .config import moment_shown
             if not moment_shown(self.cfg.general, mo.id):
-                log.info("识别到【%s】%s（已隐藏：设置 › 场景 里可以打开）", m.name, why)
+                log.info("识别到【%s】%s（已隐藏：配乐屏 › 管理场景 里可以打开）", m.name, why)
                 return
             has = getattr(self.engine, "has_music", None)
             if has and not has(m):
@@ -244,6 +244,15 @@ class Director:
             log.info("试听【%s】", self.cfg.moments[mid].name)
             self.manual_stop = True     # 试听期间不自动切歌，直到阶段变化或新事件
             self.engine.play(self.cfg.moments[mid], force=True)   # 再点一次试听 = 重新开始（用最新的音乐设置）
+
+    def preview(self, mid: str, sid: str, label: str = ""):
+        """2.2 选歌面板：单击一行试听歌曲库里的某一首（不改场景设置）。和"试听"一样，试听期间不自动切歌。"""
+        if not sid or mid not in self.cfg.moments:
+            return
+        with self.lock:
+            log.info("试听【%s】「%s」", self.cfg.moments[mid].name, label or sid)
+            self.manual_stop = True
+            self.engine.play_remote(mid, "song", sid, label)
 
     def stop(self):
         with self.lock:

@@ -59,6 +59,8 @@ const setOpen = (sh, th, rs = 1) => {      // 两半各绕支点转（r3.5：大
 const NAV = window.NAV = {page: 'music', block: false};
 // U6：名人堂单挑结算的"剪线"复用同一把圣洁剪（24px small 档）；素材还没读到时返回 null（剪线照常，只是没有剪刀）
 NAV.shears = px => (SH ? Object.assign(shearsNode('small', px), {open: (n, th) => setOpen(n, th), scale: px / ((SH.bowtop || 0) + (SH.bl || 1))}) : null);
+// 2.2 场景管理模式（manage.js）：沿粉笔圈剪一圈用同一把圣洁剪（≤ 100px = lod0 简化版）
+NAV.shearsBig = px => (SH ? Object.assign(shearsNode('big', px), {open: (n, th) => setOpen(n, th), scale: px / ((SH.bowtop || 0) + (SH.bl || 1))}) : null);
 let job = null, switchedOnce = false, gest = null;
 const recent = [];                                  // 最近几次切换的时刻（MO.now），"10 秒内第 3 次起降档"
 NAV.busy = () => !!job;
@@ -740,6 +742,8 @@ function release(e, cancel) {
   if (cancel || !v.ok) return retract(G);
   NAV.go(other(NAV.page), G.sw ? 'swipe' : 'drag', {gest: G});
 }
+// 2.2：画圈手势（manage.js）认领时，正在进行的横划要让出来——粉笔淡出、剪刀收起（同松手不算数），什么都不切
+NAV.abortSwipe = () => { if (!gest) return false; const G = gest; endGesture(); if (G.armed) { G.over = true; retract(G); } return true; };
 screens.addEventListener('pointerup', e => release(e, false));
 screens.addEventListener('pointercancel', e => release(e, true));
 // R203：按住划到一半切走窗口（Alt-Tab / 最小化 / 切标签页）、或者指针捕获被系统收走：一律按取消处理——粉笔淡出、剪刀收起、什么都不切。
