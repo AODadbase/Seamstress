@@ -415,7 +415,7 @@ def test_discord_bot_settings(env, lang):
     P.js("""() => { const s = [...document.querySelectorAll('#setbody select')].find(x => [...x.options].some(o => o.value === 'bot'));
                     s.value = 'bot'; s.dispatchEvent(new Event('change')); }""")
     r = P.js("""() => ({txt: document.querySelector('#setbody').innerText,
-                      pw: [...document.querySelectorAll('#setbody input[type=password]')].length,
+                      pw: [...document.querySelectorAll('#setbody input[type=password]')].filter(i => i.getClientRects().length).length,   // R214：经典版里隐藏的 AI 密钥框不算
                       steps: [...document.querySelectorAll('#setbody .guide ol li')].map(li => li.textContent)})""")
     zh = lang == "zh"
     for k in (("机器人 Token", "Application ID", "Public Key", "频道 ID", "复制邀请链接", "复制交互端点地址") if zh else
