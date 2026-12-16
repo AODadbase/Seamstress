@@ -33,7 +33,8 @@ H1_EXCLUDE = ("language player player_confirmed league_path discord_hooks discor
               "report_trends_visible "
               "opgg_ref score_learn "
               "voice_enabled voice_user_id voice_name voice_lang voice_volume voice_when "
-              "title_frame").split()  # R212：语音播报（本机选择）；round 4：面板走势开关（界面状态）；R211：联网查询 / 本机数据开关；R210 round 2：跟频道走；WS3：机器人（机密）
+              "title_frame "
+              "voice_engine_mode ai_deepseek_key ai_azure_key ai_azure_region ai_azure_voice ai_daily_cap").split()  # R212：语音播报（本机选择）；round 4：面板走势开关（界面状态）；R211：联网查询 / 本机数据开关；R210 round 2：跟频道走；WS3：机器人（机密）
 SECRET_HOOK = "https://discord.com/api/webhooks/123/SECRET-TOKEN"
 SECRET_RELAY = "https://relay-secret.example.workers.dev"
 
@@ -430,7 +431,7 @@ def test_diff_fixture_rows_match_real_shape(env):
 # ---------------------------------------------------------------- 版本号（gate P8 条件 7）
 def test_version_is_2_1_2_everywhere(env):
     v = app_mod.APP_VERSION
-    assert v == version_mod.APP_VERSION == "2.1.2"
+    assert v == version_mod.APP_VERSION == "2.1.4"
     spec = open(os.path.join(ROOT, "packaging", "Seamstress_mac.spec"), encoding="utf-8").read()
     assert re.search(r'"CFBundleShortVersionString":\s*"([^"]+)"', spec).group(1) == v
     iss = open(os.path.join(ROOT, "packaging", "seamstress.iss"), encoding="utf-8-sig").read()

@@ -415,7 +415,7 @@ def test_discord_bot_settings(env, lang):
     P.js("""() => { const s = [...document.querySelectorAll('#setbody select')].find(x => [...x.options].some(o => o.value === 'bot'));
                     s.value = 'bot'; s.dispatchEvent(new Event('change')); }""")
     r = P.js("""() => ({txt: document.querySelector('#setbody').innerText,
-                      pw: [...document.querySelectorAll('#setbody input[type=password]')].length,
+                      pw: [...document.querySelectorAll('#setbody input[type=password]')].filter(i => i.getClientRects().length).length,   // R214：经典版里隐藏的 AI 密钥框不算
                       steps: [...document.querySelectorAll('#setbody .guide ol li')].map(li => li.textContent)})""")
     zh = lang == "zh"
     for k in (("机器人 Token", "Application ID", "Public Key", "频道 ID", "复制邀请链接", "复制交互端点地址") if zh else
@@ -423,7 +423,7 @@ def test_discord_bot_settings(env, lang):
         assert k in r["txt"], k
     assert r["pw"] == 1                                    # token 输入框不明文显示
     six = [s for s in r["steps"] if "Developer Portal" in s or "Interactions Endpoint" in s or ("测试" if zh else "test") in s]
-    assert len(six) >= 4
+    assert len(six) >= 3                                   # R214：机器人模式下不再显示 Webhook 指南（它的"测试"一步原先也被算进来）
     # 先测试发送（把应用登记到中转），再填交互端点地址（Discord 立即验证）
     i_test = next(i for i, s in enumerate(r["steps"]) if ("机器人测试发送" if zh else "Send bot test") in s)
     i_ep = next(i for i, s in enumerate(r["steps"]) if "Interactions Endpoint URL" in s)

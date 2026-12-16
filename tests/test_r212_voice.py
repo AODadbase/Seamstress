@@ -801,7 +801,7 @@ def test_voice_api(monkeypatch):
     assert A.voice_api(None, pg, "voice_status", {})["error"] == "unavailable"
     monkeypatch.setattr(V, "ipc_user", lambda cid, timeout=2.0, opener=None: {"id": USER, "name": "AOD"})
     assert A.voice_api(vc, pg, "voice_detect_user", {}) == {"ok": True, "id": USER, "name": "AOD"}
-    assert set(A.VOICE_APIS) == {"voice_status", "voice_preview", "voice_test", "voice_detect_user"}
+    assert {"voice_status", "voice_preview", "voice_test", "voice_detect_user"} <= set(A.VOICE_APIS)     # R214 加了 AI 版的两个
 
 
 def test_postgame_starts_voice_and_survives_its_errors(tmp_path):
