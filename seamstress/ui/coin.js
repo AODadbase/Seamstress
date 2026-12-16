@@ -239,10 +239,17 @@ css.textContent = `
 .coin-svg{overflow:visible}
 .coin-cap{position:relative;isolation:isolate;display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 18px 0 8px;color:var(--text);
   font:600 13px/1 var(--sans);font-variant-numeric:tabular-nums}
-/* 燕尾剪口只裁底布（::before），"+N / −N" 文字在胶囊下方不被裁掉（U1 联系表 F3-coin-spend r1） */
-.coin-cap::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(color-mix(in srgb,var(--surface-3) var(--weave-veil,82%),transparent) 0 0),url(assets/tex/weave.png) 0 0/128px,var(--surface-3);background-blend-mode:normal,soft-light,normal;
-  box-shadow:inset 0 0 0 1px var(--line-strong);border-radius:var(--r-sm) 0 0 var(--r-sm);
+/* 燕尾剪口只裁底布（::before / ::after），"+N / −N" 文字在胶囊下方不被裁掉（U1 联系表 F3-coin-spend r1）。
+   BACKLOG-2.2 0-c（ui-skill §2.3）：clip-path 会把 inset box-shadow 描边一起裁掉（右边被裁没、燕尾两条斜边从来没有边），
+   所以描边 = 两层之差：::before 用描边色、和外形同一个燕尾 polygon；::after 是底布，inset 1px，燕尾各顶点按斜边法线内缩 1px
+   （斜边 8×14：水平内缩 1 × √(8²+14²)/14 ≈ 1.15px → 右上 / 右下顶点 100% − .72px，燕尾尖 100% − 8.15px）。
+   描边色 --silver-lo（在 --surface-3 上 ≈ 4.5:1，原 --line-strong 白 16% 不到 1.5:1） */
+.coin-cap::before,.coin-cap::after{content:"";position:absolute;z-index:-1}
+.coin-cap::before{inset:0;background:var(--silver-lo);border-radius:var(--r-sm) 0 0 var(--r-sm);
   clip-path:polygon(0 0,100% 0,calc(100% - 8px) 50%,100% 100%,0 100%)}
+.coin-cap::after{inset:1px;background:linear-gradient(color-mix(in srgb,var(--surface-3) var(--weave-veil,82%),transparent) 0 0),url(assets/tex/weave.png) 0 0/128px,var(--surface-3);background-blend-mode:normal,soft-light,normal;
+  border-radius:calc(var(--r-sm) - 1px) 0 0 calc(var(--r-sm) - 1px);
+  clip-path:polygon(0 0,calc(100% - .72px) 0,calc(100% - 8.15px) 50%,calc(100% - .72px) 100%,0 100%)}
 .coin-cap .coin-svg{flex:none}
 .coin-num{position:relative;min-width:2ch;text-align:right}
 .coin-num::after{content:"";position:absolute;left:0;right:0;bottom:-4px;border-bottom:1.5px dashed var(--gwen);opacity:.9}
