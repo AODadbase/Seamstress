@@ -109,7 +109,10 @@ def test_relay_without_official_opens_own_steps_and_clipboard_token_deploys(env)
     TS.open_sec(P, "party")
     assert P.js("() => !!document.querySelector('#setbody .fx-own')")             # 不用点展开
     assert "官方中转暂时不可用" in P.js("() => document.querySelector('#setbody .fx-relay').innerText")
-    P.js("() => FLOW.clipPeek()")                                                   # 窗口拿到焦点 → 读剪贴板 → 自动部署
+    P.js("() => FLOW.clipPeek()")                                                   # 窗口拿到焦点 → 读剪贴板 → 先问（2.2 fix S7）
+    P.p.wait_for_selector("#fx-note.on .fx-link")
+    assert "···tttt" in P.js("() => document.querySelector('#fx-note').innerText") and calls(P, "relay_deploy") == []
+    P.p.click("#fx-note .fx-link")                                                  # 点"部署"才部署
     P.p.wait_for_selector("#setbody .fx-s3 .fx-st[data-k=ok]")
     assert calls(P, "relay_deploy") == [{"token": "t" * 40}]
     assert wait_patch(P, "general.party_relay", "https://seamstress-relay.george.workers.dev")
@@ -123,7 +126,8 @@ def test_relay_deploy_error_is_plain_words_with_retry(env):
     P.js("() => FLOW.openRelaySetup({token: 'z'.repeat(40)})")
     P.p.wait_for_selector("#setbody .fx-s3 .fx-st[data-k=err]")
     t = P.js("() => document.querySelector('#setbody .fx-s3').innerText")
-    assert "这个令牌看不到你的账号" in t and "再部署一次" in t
+    # 2.2 fix S6：令牌看不到账号 → 拿同一个令牌重试没用，主按钮是"重新打开令牌页"
+    assert "这个令牌看不到你的账号" in t and "重新打开令牌页" in t and "再部署一次" not in t
     P.close()
 
 
@@ -143,16 +147,17 @@ def test_report_three_cards_say_what_you_get_and_need(env):
     cards = P.js("""() => [...document.querySelectorAll('#setbody .fx-opt')].map(b => ({m: b.dataset.m, on: b.getAttribute('aria-checked'),
         dis: b.disabled, txt: b.innerText}))""")
     assert [c["m"] for c in cards] == ["webhook", "official", "bot"]
-    assert [c["on"] for c in cards] == ["true", "false", "false"]
+    # 2.2 fix（REVIEW-1 建议 1）：没配过、官方可用 → 默认就是官方机器人
+    assert [c["on"] for c in cards] == ["false", "true", "false"]
     assert all("得到" in c["txt"] and "需要" in c["txt"] for c in cards)
     assert "推荐" in cards[1]["txt"] and "可语音播报" in cards[2]["txt"]
     assert P.js("() => document.querySelector('#setbody .fx-opts').getAttribute('role')") == "radiogroup"
     # 方向键切换（单选组）
-    P.p.focus("#setbody .fx-opt[data-m=webhook]")
+    P.p.focus("#setbody .fx-opt[data-m=official]")
     P.p.keyboard.press("ArrowDown")
-    assert P.js("() => document.activeElement.dataset.m") == "official"
+    assert P.js("() => document.activeElement.dataset.m") == "bot"
     saved(P)
-    assert {"path": "general.discord_mode", "value": "official"} in calls(P, "settings_patch")
+    assert {"path": "general.discord_mode", "value": "bot"} in calls(P, "settings_patch")
     P.close()
 
 
@@ -171,20 +176,26 @@ def test_official_bot_add_poll_then_pick_channel(env):
     P.p.click("#setbody .fx-offbox .btn.fill")
     P.p.wait_for_selector("#setbody .fx-offbox .fx-st[data-k=wait]")
     P.p.wait_for_selector("#setbody .fx-offbox select", timeout=8000)        # 每 1.5s 轮询，第 3 次拿到
-    assert len(calls(P, "discord_official_poll")) == 3 and calls(P, "discord_official_poll")[0] == {"state": "a" * 32}
+    assert len(calls(P, "discord_official_poll")) == 3 and calls(P, "discord_official_poll")[0] == {"verifier": "a" * 64}
     opts = P.js("() => [...document.querySelectorAll('#setbody .fx-offbox select option')].map(o => o.textContent)")
     assert "#post-game" in opts and "已连接 · Friday Squad" in P.js("() => document.querySelector('#setbody .fx-offbox').innerText")
+    # 自动选了名字像"综合"的频道（没有系统频道时）
+    assert P.js("() => document.querySelector('#setbody .fx-offbox select').value") == "c2"
     P.p.select_option("#setbody .fx-offbox select", "c1")
-    assert wait_patch(P, "general.discord_channel_name", "post-game")
+    assert wait_patch(P, "general.discord_official_channel_name", "post-game")
     paths = {a["path"]: a["value"] for a in calls(P, "settings_patch")}
-    assert paths["general.discord_link_key"] == "k" * 64 and paths["general.discord_guild_name"] == "Friday Squad"
-    assert paths["general.discord_channel_id"] == "c1" and paths["general.discord_channel_name"] == "post-game"
+    assert paths["general.discord_link_key"] == "k" * 64 and paths["general.discord_official_guild_name"] == "Friday Squad"
+    assert paths["general.discord_official_channel_id"] == "c1" and paths["general.discord_official_channel_name"] == "post-game"
     assert paths["general.discord_mode"] == "official"
+    assert not any(p.startswith("general.discord_channel") for p in paths)          # 自带机器人那套不动（QA-1 #1）
     # 发给管理员：复制带邀请链接的一段话（链接 = 官方中转 /discord/official/start?state=…），然后开始等
-    P.p.click("#setbody .fx-offbox .fx-row .btn")        # 换服务器
+    P.p.click("#setbody .fx-offbox .fx-row .btn")        # 换服务器 → 先请中转吊销旧 key
+    P.p.wait_for_selector("#setbody .fx-offbox .btn.fill")
+    assert calls(P, "discord_official_unlink") == [{}]
     P.p.click("#setbody .fx-offbox .btn.ghost")          # 发给管理员
     P.p.wait_for_selector("#fx-note.on")
     assert P.js("() => document.querySelector('#setbody .fx-offbox .fx-st').dataset.k") == "wait"
+    assert calls(P, "discord_official_link") == [{}]
     assert not P.dialogs and not P.errs
     P.close()
 
@@ -221,8 +232,9 @@ def test_own_bot_errors_are_plain_words(env, code, want):
 
 
 def test_webhook_mode_has_send_to_admin(env):
-    P = F.page(env)
+    P = F.page(env, general={"discord_hooks": [{"name": "A", "url": "https://discord.com/api/webhooks/1/x"}]})   # 配过 Webhook：不会默认切到官方
     TS.open_sec(P, "report")
+    assert P.js("() => document.querySelector('#setbody .fx-opt.on').dataset.m") == "webhook"
     P.p.get_by_role("button", name="发给管理员").click()
     P.p.wait_for_selector("#fx-note.on")
     assert "Webhook" in P.js("() => document.querySelector('#fx-note').innerText")
@@ -328,8 +340,8 @@ def test_basket_module_api_and_clear_undo(env):
 def test_official_panel_says_voice_needs_own_bot_and_tests_on_official_relay(env):
     vs = {"on": True, "ready": False, "missing": ["token"], "deps": {}, "voices": [], "voice": None, "lang": "zh",
           "invite_perms": 3197952, "last": {}, "running": False, "official_no_voice": True}
-    P = F.page(env, general={"discord_mode": "official", "discord_link_key": "ab" * 16, "discord_guild_name": "Friday Squad",
-                             "discord_channel_id": "c1", "discord_channel_name": "post-game", "voice_enabled": True,
+    P = F.page(env, general={"discord_mode": "official", "discord_link_key": "ab" * 16, "discord_official_guild_name": "Friday Squad",
+                             "discord_official_channel_id": "c1", "discord_official_channel_name": "post-game", "voice_enabled": True,
                              "relay_mode": "custom", "party_relay": "https://mine.example.workers.dev"},
                voice_status={"ok": True, "data": vs})
     TS.open_sec(P, "report")
@@ -341,6 +353,7 @@ def test_official_panel_says_voice_needs_own_bot_and_tests_on_official_relay(env
     sent = calls(P, "discord_bot_test")[-1]
     # 组排用自己的中转，官方机器人仍走官方中转
     assert sent["discord_mode"] == "official" and sent["discord_link_key"] == "ab" * 16 and sent["relay"] == F.OFFICIAL
+    assert sent["discord_official_channel_id"] == "c1" and "discord_channel_id" not in sent
     P.close()
 
 

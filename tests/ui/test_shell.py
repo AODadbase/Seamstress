@@ -225,13 +225,11 @@ def test_apply_lists_at_most_seven_changes_in_plain_words_then_undo(env):
 
 
 def test_unsaved_changes_are_saved_first(env):
+    # 2.2 fix（REVIEW-1 建议 3）：设置页自动保存，不再弹"有未保存的修改"——还在防抖里的改动先落盘，再问名字
     P = page(env)
     open_sec(P, "general")
-    P.js("() => { draft.general.motion_level = 'lite'; }")          # 改了还没按"保存"
+    P.js("() => FLOW.setG('motion_level', 'lite')")                # 改了，600ms 防抖还没到
     P.p.click(".pset-hd .btn")
-    a = ask(P)
-    assert a["title"] == "有未保存的修改" and a["go"] == "保存修改并继续"
-    P.p.click(".modal.ask .ft .btn:last-child")
     P.p.wait_for_selector(".modal.ask .ask-in")
     assert P.js("() => document.activeElement.classList.contains('ask-in')")
     assert P.js("() => document.querySelector('.ask-in').value") == "我的预设 2"     # 默认名不和已有的重名
@@ -241,8 +239,8 @@ def test_unsaved_changes_are_saved_first(env):
     P.p.fill(".ask-in", "排位")
     P.p.keyboard.press("Enter")
     P.p.wait_for_function("() => document.querySelector('#toast').innerText.includes('已保存为我的预设')")
-    order = [n for n in names(P) if n in ("settings_save", "preset_save")]
-    assert order == ["settings_save", "preset_save"] and ("preset_save", {"name": "排位"}) in P.calls
+    order = [n for n in names(P) if n in ("settings_patch", "preset_save")]
+    assert order == ["settings_patch", "preset_save"] and ("settings_patch", {"path": "general.motion_level", "value": "lite"}) in P.calls and ("preset_save", {"name": "排位"}) in P.calls
     P.close()
 
 

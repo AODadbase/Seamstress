@@ -11,7 +11,7 @@ import pytest
 import requests
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from mock_relay import FakeHttpRelay  # noqa: E402
+from mock_relay import FakeHttpRelay, state_of  # noqa: E402
 
 from seamstress import app as app_mod  # noqa: E402
 from seamstress import clipboard as C  # noqa: E402
@@ -27,7 +27,8 @@ MINE = "https://seamstress-relay.mine.workers.dev"
 GUILD, GUILD2 = "111122223333444455", "999988887777666655"
 CH, CH2, CH_OTHER = "234567890123456789", "234567890123456790", "234567890123456700"
 TOKEN = "MTA" + "a" * 23 + ".Gx_yz1.abcdefghijklmnopqrstuvwxyz0"
-STATE = "0123456789abcdef0123456789abcdef"
+VERIFIER = "0123456789abcdef" * 4          # 2.2 fix B1：本机的 verifier；授权链接里的 state = sha256(verifier) 前 32 hex
+STATE = state_of(VERIFIER)
 
 
 def fake_relay(**kw):
@@ -125,9 +126,11 @@ def test_new_keys_cleaned_and_whitelisted():
 # ================================================================ discord_bot：official 模式
 def test_configured_and_auth_header(official):
     key = "ab" * 16
-    g = {"discord_mode": "official", "discord_link_key": key, "discord_channel_id": CH}
+    g = {"discord_mode": "official", "discord_link_key": key, "discord_official_channel_id": CH}
     assert D.configured(g) and D.auth_header(g) == "Link " + key
-    assert not D.configured({**g, "discord_link_key": ""}) and not D.configured({**g, "discord_channel_id": ""})
+    assert not D.configured({**g, "discord_link_key": ""}) and not D.configured({**g, "discord_official_channel_id": ""})
+    # 2.2 fix（QA-1 #1）：官方模式不认自带机器人那一套频道
+    assert not D.configured({**g, "discord_official_channel_id": "", "discord_channel_id": CH})
     bot = {"discord_mode": "bot", "discord_bot_token": TOKEN, "discord_channel_id": CH}
     assert D.configured(bot) and D.auth_header(bot) == "Bot " + TOKEN        # 不再需要 app_id / public_key
     assert not D.configured({**bot, "discord_mode": "webhook"})
@@ -135,7 +138,7 @@ def test_configured_and_auth_header(official):
 
 def test_configured_needs_a_relay(monkeypatch):
     monkeypatch.setattr(config_mod, "OFFICIAL_RELAY", "")
-    g = {"discord_mode": "official", "discord_link_key": "ab" * 16, "discord_channel_id": CH}
+    g = {"discord_mode": "official", "discord_link_key": "ab" * 16, "discord_official_channel_id": CH}
     assert not D.configured(g)
     assert D.configured({**g, "relay_mode": "custom", "party_relay": MINE})
 
@@ -143,7 +146,7 @@ def test_configured_needs_a_relay(monkeypatch):
 def test_post_with_link_goes_to_the_official_relay(official, monkeypatch):
     relay = use(monkeypatch, fake_relay())
     key = relay.authorize(STATE, GUILD)
-    g = {"discord_mode": "official", "discord_link_key": key, "discord_channel_id": CH, "discord_app_id": "600000000000000001",
+    g = {"discord_mode": "official", "discord_link_key": key, "discord_official_channel_id": CH, "discord_app_id": "600000000000000001",
          "discord_public_key": "ab" * 32}
     ok, err, info = D.post_info(g, {"v": 1, "channel_id": CH, "app_id": "", "public_key": ""})
     assert ok and err == "" and info["key"] == "a" * 24
@@ -158,11 +161,13 @@ def test_bundle_official_has_no_own_app_ids():
     from seamstress import postgame as P
     rep = G.game(8, "CLASSIC")
     P.assign_titles(rep)
-    own = {"discord_app_id": "600000000000000001", "discord_public_key": "ab" * 32, "discord_channel_id": CH, "discord_radar": False}
+    own = {"discord_app_id": "600000000000000001", "discord_public_key": "ab" * 32, "discord_channel_id": CH, "discord_radar": False,
+           "discord_official_channel_id": CH2}
     b = D.bundle(rep, {**own, "discord_mode": "official", "discord_link_key": "cd" * 16}, player_images=False)
     assert b["app_id"] == "" and b["public_key"] == "" and "cd" * 16 not in json.dumps(b)     # key 只在请求头里
+    assert b["channel_id"] == CH2                                             # 官方机器人自己的频道
     b = D.bundle(rep, {**own, "discord_mode": "bot"}, player_images=False)
-    assert b["app_id"] == "600000000000000001"                               # 自带机器人：填了照旧带（中转核对）
+    assert b["app_id"] == "600000000000000001" and b["channel_id"] == CH    # 自带机器人：填了照旧带（中转核对）；自己的频道
 
 
 def test_setup_and_official_helpers(monkeypatch):
@@ -173,10 +178,11 @@ def test_setup_and_official_helpers(monkeypatch):
     assert D.setup(OFFICIAL, "nope") == {"ok": False, "error": "bad_token"}
     assert D.setup("", TOKEN) == {"ok": False, "error": "no_relay"}
     assert D.setup(OFFICIAL, "Bot" + "z" * 30 + ".a.b")["error"] in ("bad_token",)
-    assert D.official_poll(OFFICIAL, STATE) == {"pending": True}
-    assert D.official_poll(OFFICIAL, "zz")["error"] == "bad_state"
+    assert D.official_poll(OFFICIAL, VERIFIER) == {"pending": True}
+    assert D.official_poll(OFFICIAL, "zz")["error"] == "bad_verifier"
+    assert D.official_poll(OFFICIAL, STATE)["error"] == "bad_verifier"        # 只有 state（链接里那个）取不到
     key = relay.authorize(STATE, GUILD2)
-    j = D.official_poll(OFFICIAL, STATE)
+    j = D.official_poll(OFFICIAL, VERIFIER)
     assert j["ok"] and j["key"] == key and j["guild_name"] == "Other" and j["channels"][0]["id"] == CH_OTHER
     assert D.official_channels(OFFICIAL, key)["guild_id"] == GUILD2
     assert D.official_channels(OFFICIAL, "0" * 32) == {"error": "bad_link", "ok": False}
@@ -219,19 +225,22 @@ def test_discord_official_start_poll_channels(appdir, official, monkeypatch):
     monkeypatch.setattr("webbrowser.open", lambda u: opened.append(u) or True)
     a = make_app(appdir)
     r = call(a, "discord_official_start")["data"]
-    assert r["ok"] and len(r["state"]) == 32
-    assert opened == [f"{OFFICIAL}/discord/official/start?state={r['state']}"]
-    assert call(a, "discord_official_poll", {"state": r["state"]})["data"] == {"pending": True}
-    key = relay.authorize(r["state"], GUILD)
-    j = call(a, "discord_official_poll", {"state": r["state"]})["data"]
+    assert r["ok"] and len(r["verifier"]) == 64 and "state" not in r
+    st = state_of(r["verifier"])
+    assert opened == [f"{OFFICIAL}/discord/official/start?state={st}"]       # 链接里只有 state，没有 verifier
+    assert r["verifier"] not in opened[0]
+    assert call(a, "discord_official_poll", {"verifier": r["verifier"]})["data"] == {"pending": True}
+    key = relay.authorize(st, GUILD)
+    assert call(a, "discord_official_poll", {"state": st})["data"] == {"ok": False, "error": "bad_verifier"}   # 拿 state 抢不到
+    j = call(a, "discord_official_poll", {"verifier": r["verifier"]})["data"]
     assert j["ok"] and j["key"] == key and [c["id"] for c in j["channels"]] == [CH, CH2]
-    assert a.cfg.general["discord_link_key"] == key and a.cfg.general["discord_guild_name"] == "Tea"     # 存下了
+    assert a.cfg.general["discord_link_key"] == key and a.cfg.general["discord_official_guild_name"] == "Tea"     # 存下了
     saved = json.loads((appdir / "settings.json").read_text(encoding="utf-8"))["general"]
     assert saved["discord_link_key"] == key
     j = call(a, "discord_official_channels")["data"]
     assert j["ok"] and j["guild_name"] == "Tea" and relay.calls[-1][1] == "/discord/official/channels"
     # 选好频道 → official 模式就能发
-    call(a, "settings_patch", {"path": "general.discord_channel_id", "value": CH})
+    call(a, "settings_patch", {"path": "general.discord_official_channel_id", "value": CH})
     call(a, "settings_patch", {"path": "discord_mode", "value": "official"})
     assert D.configured(a.cfg.general)
 
@@ -437,17 +446,25 @@ def test_settings_get_carries_official_relay(appdir, monkeypatch):
     assert call(a, "settings_patch", {"path": "language", "value": "en"})["data"]["official_relay"] == OFFICIAL   # 自动保存回来的 SET 也有
 
 
-def test_official_poll_accepts_a_state_made_by_the_ui(appdir, official, monkeypatch):
-    """"发给管理员"：界面自己生成 32 位 hex state，链接交给管理员去点，本机拿同一个 state 轮询——不要求出自 discord_official_start。"""
+def test_official_link_for_an_admin_keeps_the_verifier_local(appdir, official, monkeypatch):
+    """2.2 fix B1："发给管理员"：discord_official_link 给 {verifier, url}，不开浏览器；url 里只有 state = sha256(verifier) 前 32 hex。
+    看到这条链接的人拿 state 去 poll 拿不到 key；本机用 verifier 轮询（大小写不敏感）。"""
     relay = use(monkeypatch, fake_relay())
-    monkeypatch.setattr("webbrowser.open", lambda u: pytest.fail("poll must not open a browser"))
+    monkeypatch.setattr("webbrowser.open", lambda u: pytest.fail("link must not open a browser"))
     a = make_app(appdir)
-    mine = "fedcba9876543210" * 2
-    assert call(a, "discord_official_poll", {"state": mine})["data"] == {"pending": True}
-    key = relay.authorize(mine, GUILD)
-    j = call(a, "discord_official_poll", {"state": mine.upper()})["data"]           # 大小写不敏感
+    r = call(a, "discord_official_link")["data"]
+    assert r["ok"] and len(r["verifier"]) == 64 and r["url"] == f"{OFFICIAL}/discord/official/start?state={state_of(r['verifier'])}"
+    assert r["verifier"] not in r["url"]
+    v = r["verifier"]
+    assert call(a, "discord_official_poll", {"verifier": v})["data"] == {"pending": True}
+    key = relay.authorize(state_of(v), GUILD)
+    assert call(a, "discord_official_poll", {"state": state_of(v)})["data"]["error"] == "bad_verifier"
+    assert call(a, "discord_official_poll", {"verifier": "f" * 64})["data"] == {"pending": True}     # 别人的 verifier：什么都没有
+    j = call(a, "discord_official_poll", {"verifier": v.upper()})["data"]
     assert j["ok"] and j["key"] == key and a.cfg.general["discord_link_key"] == key
-    assert call(a, "discord_official_poll", {"state": "xyz"})["data"] == {"ok": False, "error": "bad_state"}
+    assert call(a, "discord_official_poll", {"verifier": "xyz"})["data"] == {"ok": False, "error": "bad_verifier"}
+    two = {call(a, "discord_official_link")["data"]["verifier"] for _ in range(3)}
+    assert len(two) == 3                                                      # 每次都是新的
 
 
 def test_official_bot_stays_on_the_official_relay_when_party_uses_its_own(appdir, official, monkeypatch):
@@ -458,12 +475,12 @@ def test_official_bot_stays_on_the_official_relay_when_party_uses_its_own(appdir
     a = make_app(appdir)
     call(a, "settings_patch", {"path": "party_relay", "value": MINE})
     assert config_mod.relay_url(a.cfg.general) == MINE
-    st = call(a, "discord_official_start")["data"]["state"]
-    assert opened == [f"{OFFICIAL}/discord/official/start?state={st}"]
-    key = relay.authorize(st, GUILD)
-    assert call(a, "discord_official_poll", {"state": st})["data"]["key"] == key
+    v = call(a, "discord_official_start")["data"]["verifier"]
+    assert opened == [f"{OFFICIAL}/discord/official/start?state={state_of(v)}"]
+    key = relay.authorize(state_of(v), GUILD)
+    assert call(a, "discord_official_poll", {"verifier": v})["data"]["key"] == key
     assert call(a, "discord_official_channels")["data"]["guild_name"] == "Tea"
-    g = {**a.cfg.general, "discord_mode": "official", "discord_channel_id": CH}
+    g = {**a.cfg.general, "discord_mode": "official", "discord_official_channel_id": CH}
     assert config_mod.discord_relay(g) == OFFICIAL and config_mod.discord_relay({**g, "discord_mode": "bot"}) == MINE
     assert D.configured(g)
     ok, err, _ = D.post_info(g, {"v": 1, "channel_id": CH})
@@ -473,7 +490,7 @@ def test_official_bot_stays_on_the_official_relay_when_party_uses_its_own(appdir
 def _pg(appdir, monkeypatch, **general):
     """只带 send_bot_test 要用的东西的 PostGame（战报包换成最小的，不画图）。"""
     from seamstress import postgame as P
-    monkeypatch.setattr(D, "bundle", lambda rep, g, *x, **k: {"v": 1, "channel_id": str(g.get("discord_channel_id") or "")})
+    monkeypatch.setattr(D, "bundle", lambda rep, g, *x, **k: {"v": 1, "channel_id": D.channel_id(g)})
     monkeypatch.setattr(D, "player_pack", lambda rep, g: [])
     pg = P.PostGame.__new__(P.PostGame)
     pg.cfg = types.SimpleNamespace(general=dict(general))
@@ -486,11 +503,13 @@ def test_bot_test_official_mode_uses_the_link_key(appdir, official, monkeypatch)
     key = relay.authorize(STATE, GUILD)
     pg = _pg(appdir, monkeypatch, discord_mode="webhook")
     # 界面"发一条试试"：草稿里的值（还没落盘），带 discord_mode / discord_link_key / relay
-    ok, err = pg.send_bot_test({"discord_mode": "official", "discord_link_key": key, "discord_channel_id": CH, "relay": OFFICIAL})
+    ok, err = pg.send_bot_test({"discord_mode": "official", "discord_link_key": key, "discord_official_channel_id": CH, "relay": OFFICIAL})
     assert (ok, err) == (True, "") and relay.calls[-1] == ("POST", "/discord/post", "Link " + key) and relay.posts == [(GUILD, CH)]
-    assert pg.send_bot_test({"discord_mode": "official", "discord_link_key": key, "discord_channel_id": CH_OTHER}) == (False, "channel_not_linked")
-    assert pg.send_bot_test({"discord_mode": "official", "discord_link_key": "", "discord_channel_id": CH}) == (False, "bad_link")
-    assert pg.send_bot_test({"discord_mode": "official", "discord_link_key": key, "discord_channel_id": ""}) == (False, "bad_channel")
+    assert pg.send_bot_test({"discord_mode": "official", "discord_link_key": key, "discord_official_channel_id": CH_OTHER}) == (False, "channel_not_linked")
+    assert pg.send_bot_test({"discord_mode": "official", "discord_link_key": "", "discord_official_channel_id": CH}) == (False, "bad_link")
+    assert pg.send_bot_test({"discord_mode": "official", "discord_link_key": key, "discord_official_channel_id": ""}) == (False, "bad_channel")
+    # 官方模式不拿自带机器人的频道
+    assert pg.send_bot_test({"discord_mode": "official", "discord_link_key": key, "discord_channel_id": CH}) == (False, "bad_channel")
     assert pg.cfg.general == {"discord_mode": "webhook"}                      # 测试不改设置
 
 
@@ -512,7 +531,7 @@ def test_discord_bot_test_api_passes_ui_args(appdir, official, monkeypatch):
     key = relay.authorize(STATE, GUILD)
     a = make_app(appdir)
     a.postgame = _pg(appdir, monkeypatch)
-    r = call(a, "discord_bot_test", {"discord_mode": "official", "discord_link_key": key, "discord_channel_id": CH, "relay": OFFICIAL,
+    r = call(a, "discord_bot_test", {"discord_mode": "official", "discord_link_key": key, "discord_official_channel_id": CH, "relay": OFFICIAL,
                                      "relay_mode": "official", "party_relay": ""})
     assert r == {"ok": True, "data": {"ok": True, "error": ""}}
 

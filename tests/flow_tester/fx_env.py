@@ -53,7 +53,10 @@ def page(env, w=1440, h=900, lang="zh", official=True, general=None, clip=None, 
         return ok(p)
 
     st = {"settings_patch": patch,
-          "discord_official_start": ok({"state": "a" * 32}),
+          # 2.2 fix B1：start 只回 verifier（链接里的 state 由后端算）；发给管理员用 discord_official_link
+          "discord_official_start": ok({"ok": True, "verifier": "a" * 64}),
+          "discord_official_link": ok({"ok": True, "verifier": "b" * 64, "url": OFFICIAL + "/discord/official/start?state=" + "c" * 32}),
+          "discord_official_unlink": ok({"ok": True, "revoked": True}),
           "discord_official_poll": poll,
           "discord_official_channels": ok({"ok": True, "guild_name": "Friday Squad", "channels": GUILDS[0]["channels"]}),
           "discord_setup": ok({"ok": True, "app_id": "1234567890", "bot_name": "Gwen's Needle", "endpoint_set": True, "guilds": GUILDS}),
