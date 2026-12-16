@@ -42,6 +42,7 @@ const S = {data: null, list: null, round: null, rev: null, listRev: null, newSee
   entry: null, radar: null, tl: null, ro: null, showEarly: false, req: 0};
 
 // ---------------------------------------------------------------- 模型
+const RANK_NO = new Map();          // 线色 slot → 纽扣里写的数字（队内名次）
 function model(d) {
   const g = d.game || {}, ps = R().players(g), six = d.six || {};
   // 顺序 = 全软件唯一的显示顺序（和 Discord 整卡 / 下拉框一致）：按评分从高到低，未评分的在后；旧记录（没有总分）= 我在最上、其余按 lobby 顺序
@@ -52,6 +53,9 @@ function model(d) {
     return (b.m.me ? 1 : 0) - (a.m.me ? 1 : 0) || a.i - b.i;
   }).map(x => x.m);
   const me = mates.find(m => m.me) || null;
+  // 纽扣里的数字 = 这个人在本队的名次（和 Discord 整卡同一个数；显示的分相同 = 同一名次）；旧记录没有名次 → 线色序号
+  RANK_NO.clear();
+  mates.forEach(m => { const r = +(six.grank || [])[m.idx] || 0; if (+six.sv >= 3 && r > 0) RANK_NO.set(m.slot, r); });
   const byPid = {}; ps.forEach(p => { if (p.pid) byPid[p.pid] = p.name; });
   Object.assign(byPid, d.names || {});
   (d.board && d.board.before || []).forEach(r => { if (r.pid && !byPid[r.pid]) byPid[r.pid] = r.name; });
@@ -70,12 +74,12 @@ const champ = p => R().names.champ(p);
 const who = (M, idx) => { const p = M.ps[idx]; if (!p) return ''; return M.mateOfIdx.has(idx) ? p.name : champ(p) || p.name; };
 
 // ---------------------------------------------------------------- 小构件（战报里反复出现的几样东西）
-// 线色纽扣（C.7：纽扣内写 slot 序号）。我的 = --gwen 平针圈（G.1 "我的"），队友 = 各自线色的实线圈
+// 线色纽扣：颜色 = 这个人的线色（slot）；里面的数字 = 队内名次（R210 round 3；没有名次的旧记录仍写 slot 序号）。我的 = --gwen 平针圈（G.1 "我的"），队友 = 各自线色的实线圈
 function button(slot, me, size = 20) {
   const s = sv('svg', {viewBox: '0 0 20 20', width: size, height: size, class: 'db-btn' + (me ? ' me' : ''), 'aria-hidden': 'true', focusable: 'false'});
   s.style.setProperty('--th', thr(slot));
   sv('circle', {cx: 10, cy: 10, r: 8.6, class: 'rim'}, s);
-  sv('text', {x: 10, y: 13.6, 'text-anchor': 'middle', class: 'no'}, s).textContent = String((+slot || 0) + 1);
+  sv('text', {x: 10, y: 13.6, 'text-anchor': 'middle', class: 'no'}, s).textContent = String(RANK_NO.has(slot) ? RANK_NO.get(slot) : (+slot || 0) + 1);
   return s;
 }
 function nameEl(name, me, cls = '') {
@@ -472,6 +476,7 @@ function buildBody(body, M) {
   const fs = mk('board_full', t('db_scoreboard'), t('db_sb_sum', {n: M.n}), b => buildScoreboard(b, M));
   // R210：评分排名图 | 全队评分曲线（与 Discord 同一张图，后端 charts.py 画）；全场排名折页；本局成就收到最底下
   const extra = [];
+  let trendsFold = null;
   const pairC = h('div', 'db-pair c');
   if (M.sv >= 3) {
     const fc = mk('rankchart', t('db_rankchart'), t('db_rankchart_sum', {n: M.mates.length}), b => buildChart(b, M, 'rank'));
@@ -483,6 +488,12 @@ function buildBody(body, M) {
       const fv = mk('curve', t('db_curve'), M.six.curve ? t('db_curve_sum') : t('db_curve_none'), b => buildChart(b, M, 'curve'));
       pairC.append(fv.el);
       extra.push(fv);
+      // round 3：每人走势（我方每人一条评分曲线；与 Discord 第二张图同一张）。没有时间线 → 不出这一块
+      if (M.six.trend) {
+        const fw = mk('trends', t('db_trends'), t('db_trends_sum', {n: (M.six.trend.curves || []).filter(Boolean).length}), b => buildChart(b, M, 'trends'));
+        trendsFold = fw;
+        extra.push(fw);
+      }
     }
   }
   const fa = M.sv >= 3 ? mk('rank_all', t('db_rank_all'), t('db_rank_all_sum', {n: M.n}), b => buildRankAll(b, M)) : null;
@@ -490,7 +501,7 @@ function buildBody(body, M) {
   const fh = mk('ach_all', t('db_ach_all'), t('db_ach_all_sum', {n: nAch}), b => buildAchAll(b, M));
   if (fa) extra.push(fa);
   extra.push(fh);
-  folds.append(pairA, ...(pairC.childNodes.length ? [pairC] : []), ft.el, pairB, h('h3', 'db-sec', t('db_mates')), mates, fs.el,
+  folds.append(pairA, ...(pairC.childNodes.length ? [pairC] : []), ...(trendsFold ? [trendsFold.el] : []), ft.el, pairB, h('h3', 'db-sec', t('db_mates')), mates, fs.el,
     ...(fa ? [fa.el] : []), fh.el);
   body.append(folds);
   // 展开状态跨局保持：按记住的集合恢复（不动画）
@@ -1081,7 +1092,7 @@ function buildMate(b, M, m) {
   const bt = ((M.six.bt || [])[m.idx]) || null;
   if (bt) {
     const zh = typeof LANG !== 'undefined' && LANG === 'zh';
-    const l = h('div', 'ln'); l.append(h('span', 'tn', `${bt.icon || ''} ${zh ? bt.zh : bt.en}`.trim()), h('small', 'muted', zh ? bt.dzh : bt.den)); tbox.append(l);
+    const l = h('div', 'ln'); l.append(h('span', 'tn', String(zh ? bt.zh : bt.en).trim()), h('small', 'muted', zh ? bt.dzh : bt.den)); tbox.append(l);
   }
   if (m.fame && (m.fame.before || m.fame.after)) {
     const fb = m.fame.before || {}, fa = m.fame.after || {}, id = fa.id || fb.id, nm = R().names.fame(id);
@@ -1112,27 +1123,48 @@ function buildMate(b, M, m) {
   if (m.duo) box.append(duo(m));
   b.append(box);
 }
-// WS3：六维子指标拆解（复用 RECAP 折页；默认收起）。每轴一行：图标 · 轴名 · 评分条 · 名次；下面是子指标原值与得分
+// 评分拆解（复用 RECAP 折页；默认收起）。每个大维度一行：图标 · 维度名 · 评分条 · 评分 · 全场名次；**点这一行展开它的小项**
+// （round 3）：小项名称 · 原始数值 · 短条 · 小项分（同一量纲）。这个人读不到的小项照排，写 –。展开状态按（人, 维度）记住。
+const SX_OPEN = new Set();
 function sixFold(M, m) {
+  const lang = typeof LANG !== 'undefined' && LANG === 'zh' ? 'zh' : 'en';
   const subs = (M.six.subs || [])[m.idx]; const vals = (M.six.values || [])[m.idx] || [], rk = (M.six.ranks || [])[m.idx] || [];
-  if (!M.rated || !subs || !Object.keys(subs).length) return null;
-  const names = (M.six.sub_names || {})[typeof LANG !== 'undefined' && LANG === 'zh' ? 'zh' : 'en'] || {};
-  const f = R().fold('six:' + (m.pid || 'i' + m.idx), t('db_six_detail'), t('db_six_detail_sum'), body => {
+  const dims = (((M.six.dims || {})[lang]) || [])[m.idx] || null;           // sv 3：后端排好的小项（和 Discord 维度明细图同一份）
+  if (!M.rated || ((!subs || !Object.keys(subs).length) && !(dims && dims.length))) return null;
+  const names = (M.six.sub_names || {})[lang] || {};
+  const who = m.pid || 'i' + m.idx;
+  const f = R().fold('six:' + who, t('db_six_detail'), t('db_six_detail_sum'), body => {
     const list = h('div', 'db-sx');
-    M.axes.forEach((k, j) => {
+    const rows = dims ? dims.map(d => ({k: d.axis, v: d.score_display, subs: (d.subs || []).map(x => ({name: x.name, text: x.raw_text, sc: x.score_display}))}))
+      : M.axes.map((k, j) => ({k, v: null, raw: +vals[j] || 0, subs: (subs[k] || []).map(([id, text, sc]) => ({name: names[id] || id, text, old: +sc || 0}))}));
+    rows.forEach(d => {
+      const j = M.axes.indexOf(d.k);
       const row = h('div', 'ax');
-      const hd = h('div', 'axh');
-      const nm = h('span', 'nm'); nm.append(R().axisGlyph(k, M.nv), h('b', null, R().axisName(k, M.nv)));
-      const bar = h('i', 'bar'); bar.style.setProperty('--w', Math.max(0, Math.min(100, +vals[j] || 0)) + '%');
-      hd.append(nm, bar, h('span', 'sc num', R().disp(+vals[j] || 0)), h('span', 'rk num', rk[j] ? '#' + rk[j] : ''));
+      const hd = h('button', 'axh'); hd.type = 'button';
+      const key = who + ':' + d.k, sid = 'db-sx-' + String(who).replace(/[^\w-]/g, '') + '-' + d.k;
+      const nm = h('span', 'nm'); nm.append(R().axisGlyph(d.k, M.nv), h('b', null, R().axisName(d.k, M.nv)));
+      const pct = d.v != null ? (d.v - 3) / 13 * 100 : d.raw != null ? d.raw : 0;
+      const bar = h('i', 'bar'); bar.style.setProperty('--w', Math.max(0, Math.min(100, pct)) + '%');
+      const sc = d.v != null ? F().dec(d.v, 1) : d.raw != null ? R().disp(d.raw) : '–';
+      const chev = h('i', 'chev'); chev.setAttribute('aria-hidden', 'true');
+      hd.append(nm, bar, h('span', 'sc num', sc), h('span', 'rk num', j >= 0 && rk[j] ? '#' + rk[j] : ''), chev);
       row.append(hd);
-      const ul = h('ul', 'subs');
-      (subs[k] || []).forEach(([id, text, sc]) => {
-        const li = h('li'); const mb = h('i', 'mb'); mb.style.setProperty('--w', Math.max(0, Math.min(100, +sc || 0)) + '%');
-        li.append(h('span', 'sn', names[id] || id), h('span', 'sv num', text), mb);
-        li.setAttribute('aria-label', `${names[id] || id} ${text}`);
+      const ul = h('ul', 'subs'); ul.id = sid;
+      d.subs.forEach(x => {
+        const li = h('li'); const mb = h('i', 'mb');
+        const w = x.sc != null ? (x.sc - 3) / 13 * 100 : x.old != null ? x.old : 0;
+        mb.style.setProperty('--w', Math.max(0, Math.min(100, w)) + '%');
+        const val = x.sc != null ? F().dec(x.sc, 1) : x.old != null ? '' : '–';
+        li.append(h('span', 'sn', x.name), h('span', 'sv num', x.text), mb, h('span', 'ss num', val));
+        li.setAttribute('aria-label', `${x.name} ${x.text}${val ? ' · ' + val : ''}`);
         ul.append(li);
       });
+      const set = on => { row.classList.toggle('open', on); ul.hidden = !on; hd.setAttribute('aria-expanded', String(on)); };
+      hd.setAttribute('aria-controls', sid);
+      hd.setAttribute('aria-label', `${R().axisName(d.k, M.nv)} ${sc}`);
+      if (!d.subs.length) { hd.disabled = true; chev.style.visibility = 'hidden'; }
+      set(SX_OPEN.has(key) && d.subs.length > 0);
+      hd.onclick = () => { const on = !row.classList.contains('open'); on ? SX_OPEN.add(key) : SX_OPEN.delete(key); set(on); fit(); };
       row.append(ul); list.append(row);
     });
     body.append(list);
@@ -1173,7 +1205,7 @@ function buildChart(b, M, kind) {
   const lang = typeof LANG !== 'undefined' && LANG === 'zh' ? 'zh' : 'en';
   Promise.resolve(api('debrief_chart', {round: M.d.round, kind, lang})).then(r => {
     if (!r || !r.png) { note.textContent = t('db_chart_fail'); return; }
-    const img = h('img'); img.src = r.png; img.alt = t(kind === 'curve' ? 'db_curve' : 'db_rankchart'); img.decoding = 'async';
+    const img = h('img'); img.src = r.png; img.alt = t(kind === 'curve' ? 'db_curve' : kind === 'trends' ? 'db_trends' : 'db_rankchart'); img.decoding = 'async';
     img.onload = () => fit();
     note.replaceWith(img);
     if (kind === 'curve') {
@@ -1510,7 +1542,13 @@ css.textContent = `
 .db-titles{display:flex;flex-direction:column;gap:6px}
 .db-sxf{margin-top:8px}
 .db-sx{display:flex;flex-direction:column;gap:10px}
-.db-sx .axh{display:grid;grid-template-columns:minmax(84px,auto) minmax(0,1fr) 32px 32px;align-items:center;gap:8px}
+.db-sx .axh{display:grid;grid-template-columns:minmax(84px,auto) minmax(0,1fr) 32px 32px 12px;align-items:center;gap:8px;width:100%;min-height:28px;padding:2px 0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.db-sx .axh:disabled{cursor:default}
+.db-sx .axh:focus-visible{outline:2px solid var(--gwen);outline-offset:2px}
+.db-sx .chev{width:7px;height:7px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(-45deg);transition:transform .15s ease;justify-self:center}
+.db-sx .ax.open .chev{transform:rotate(45deg)}
+.db-sx .subs[hidden]{display:none}
+.db-sx .subs .ss{min-width:28px;text-align:right;color:var(--text);font-weight:600}
 .db-sx .axh .nm{display:inline-flex;align-items:center;gap:6px;font-size:12px}
 .db-sx .bar,.db-sx .mb{display:block;height:6px;background:var(--surface-2);position:relative;overflow:hidden}
 .db-sx .bar::after,.db-sx .mb::after{content:"";position:absolute;inset:0 auto 0 0;width:var(--w);background:var(--th,var(--gwen))}
@@ -1518,7 +1556,7 @@ css.textContent = `
 .db-sx .sc{font-weight:600;text-align:right}
 .db-sx .rk{font-size:11px;color:var(--muted);text-align:right}
 .db-sx .subs{list-style:none;margin:4px 0 0;padding:0 0 0 22px;display:grid;gap:3px}
-.db-sx .subs li{display:grid;grid-template-columns:minmax(0,1fr) auto 64px;align-items:center;gap:8px;font-size:11px;color:var(--text-2)}
+.db-sx .subs li{display:grid;grid-template-columns:minmax(0,1fr) auto 64px auto;align-items:center;gap:8px;font-size:11px;color:var(--text-2)}
 .db-sx .subs .sv{color:var(--text)}
 .db-titles .ln{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .db-titles .chg{font-size:12px;color:var(--text-2)}

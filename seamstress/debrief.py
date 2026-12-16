@@ -212,6 +212,29 @@ def six_block(game: dict) -> dict:
     mode = game.get("mode", "")
     sv = int(game.get("sv") or 0)
     s8 = game.get("s8") or {}
+    new = sv >= score8.SV
+    scored = [new and not s8.get("unrated") and not p.get("afk") for p in ps]
+    # round 3：名次一律按显示的分（显示的分相同 = 同一名次）——全场名次、队内名次都在这里按记录重算，旧记录也一致
+    trank = score8.rank_display([p.get("tot") or 0 for p in ps], scored) if new else [int(p.get("trk") or 0) for p in ps]
+    grank, off = [], 0
+    for t in game.get("teams") or []:
+        k = len(t.get("players") or [])
+        grank += score8.rank_display([p.get("tot") or 0 for p in ps[off:off + k]], scored[off:off + k]) if new else [0] * k
+        off += k
+    # round 3：每个大维度下的小项（名称 · 原始值 · 小项分，显示量纲）；每人走势（每分钟一点，终点 = 这个人的总分）
+    dims = None
+    if new and not s8.get("unrated") and not s8.get("remake"):
+        app = score8.applicable_subs([p.get("sub") or {} for p in ps])
+        dims = {lg: [score8.dims_detail(p.get("sub") or {}, p.get("six") or {}, axes, s8.get("na") or (), lg, app, ok, 100.0)
+                     for p, ok in zip(ps, scored)] for lg in ("zh", "en")}
+    cv = game.get("curve") or {}
+    by = cv.get("players") if isinstance(cv.get("players"), dict) else None
+    trend = None
+    if by and cv.get("minutes"):
+        trend = {"minutes": list(cv["minutes"]), "y_range": cv.get("y_range"),
+                 "curves": [by.get(p.get("key") or "") if i < n_mine and scored[i] else None for i, p in enumerate(ps)]}
+        if not any(trend["curves"]):
+            trend = None
     return {"axes": axes, "labels": {lg: [P.six_label(k, mode, lg) for k in axes] for lg in ("zh", "en")},
             "values": vals, "norm": norm, "ranks": ranks, "first": first,
             "mvp": _record_mvp(game, 0),
@@ -225,7 +248,8 @@ def six_block(game: dict) -> dict:
             "sub_names": {lg: {**{m: sixdim.label(m, lg) for m in sixdim.BY_ID}, **{m: score8.label(m, lg) for m in score8.BY_ID}}
                           for lg in ("zh", "en")},
             # R210（sv 3）：总分 / 总分名次 / 分路、读不到的维度、数据来源、全队评分曲线
-            "sv": sv, "total": [p.get("tot") for p in ps], "trank": [int(p.get("trk") or 0) for p in ps],
+            "sv": sv, "total": [p.get("tot") for p in ps], "trank": [int(r or 0) for r in trank], "grank": [int(r or 0) for r in grank],
+            "dims": dims, "trend": trend,
             "role": [p.get("role") or "" for p in ps], "na": list(s8.get("na") or []),
             "s8": {"src": dict(s8.get("src") or {}), "lane_end": s8.get("lane_end"), "fights": int(s8.get("fights") or 0),
                    "rank": s8.get("rank")},
@@ -534,7 +558,7 @@ class Debriefs:
                               "ready": "waiting" not in states, "unread": r == self.data.get("new")})
             return {"day": self.data["day"], "items": items}
 
-    CHARTS = ("rank", "rank_all", "curve", "matrix")
+    CHARTS = ("rank", "rank_all", "curve", "matrix", "trends")
 
     def chart(self, rnd, kind: str, lang: str = "zh") -> dict:
         """R210 接口 debrief_chart：{"png": "data:image/png;base64,…" | None}。与 Discord 同一个渲染器（charts.py），
@@ -561,6 +585,8 @@ class Debriefs:
                     head = charts.head_from_game(game, lang)
                     if kind == "curve":
                         png = charts.render_curve(game.get("curve"), lang, (game.get("s8") or {}).get("lane_end"))
+                    elif kind == "trends":              # 每人走势（与 Discord 第二张图同一张）
+                        png = charts.render_trends(charts.rank_rows_from_game(game, "mine", slots, lang), game.get("curve"), lang)
                     elif kind == "matrix":
                         png = charts.render_matrix(charts.rank_rows_from_game(game, "mine", slots, lang), head["axes"], lang)
                     else:

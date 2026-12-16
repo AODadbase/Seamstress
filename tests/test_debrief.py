@@ -26,7 +26,7 @@ def fx(name):
 
 
 # 键名随数据变化的块（按轴 / 下标 / pid 做键）只比外层
-DYNAMIC = {"first", "kp", "scores", "names", "obj", "labels", "fame", "sub", "subs", "gank", "gl"}   # R210：sub 的键 = 本局读得到的维度
+DYNAMIC = {"first", "kp", "scores", "names", "obj", "labels", "fame", "sub", "subs", "gank", "gl", "dims", "trend", "players"}   # R210：sub 的键 = 本局读得到的维度
 EXTRA = {"names"}                                   # gate P7 条件 6 新增的顶层查名表（gates/P8.md 偏离）
 
 

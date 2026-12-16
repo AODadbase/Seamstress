@@ -578,6 +578,21 @@ def build_game(*, mode="CLASSIC", length=1854, with_thread=True, v=3, arena=Fals
                                          {"t": 771, "kind": "first_tower", "mine": True}, {"t": 1195, "kind": "herald", "mine": True},
                                          {"t": 1510, "kind": "baron", "mine": False}][:max(1, n // 5)],
                               "status": "ok"}
+                # round 3：每人走势（我方每人一条，显示量纲；终点 = 这个人的总分）+ 共享纵向范围
+                mine_ps = g["teams"][0]["players"]
+                pc = {}
+                for j, p in enumerate(mine_ps):
+                    end = S8.disp(p.get("tot") or 0)
+                    ys = [round(max(3.0, min(16.0, end - 1.6 + 1.6 * i / max(1, len(minutes) - 1) + (((i + j) % 4) - 1.5) * 0.2)), 1)
+                          for i in range(len(minutes))]
+                    ys[-1] = end
+                    pc[p["key"]] = ys
+                every = [y for ys in pc.values() for y in ys]
+                lo, hi = min(every), max(every)
+                if hi - lo < 3.0:
+                    mid_ = (lo + hi) / 2
+                    lo, hi = max(3.0, mid_ - 1.5), max(3.0, mid_ - 1.5) + 3.0
+                g["curve"]["players"], g["curve"]["y_range"] = pc, [round(lo, 1), round(hi, 1)]
     if not timeline:
         g["kill_tl"], g["events"] = [], []
     return g
@@ -610,14 +625,17 @@ def six_block(game, est=True):
         labels = SIX_LABELS_NV if game.get("no_vision") else SIX_LABELS
     sv = int(game.get("sv") or 0)
     s8 = game.get("s8") or {}
+    from seamstress import debrief as _D          # round 3 的三块（名次按显示分、小项明细、每人走势）直接用后端的算法
+    real = _D.six_block(game)
     return {"axes": axes, "labels": labels, "values": vals, "norm": norm, "ranks": rk, "first": first,
+            "grank": real["grank"], "dims": real["dims"], "trend": real["trend"],
             "mvp": mvp, "mvp_enemy": mvp_e, "est": [i for i, p in enumerate(ps) if p.get("dead_est")] if est else [],
             "rated": bool(game.get("sv")),
             "subs": [{k: [[r[0], (S8.fmt if sv >= 3 else SIXDIM.fmt)(r[0], r[1]), int(r[2])] for r in rows if r[0] not in S8.PUBLIC_HIDE]
                       for k, rows in (p.get("sub") or {}).items()} for p in ps],
             "sub_names": {lg: {**{m: SIXDIM.label(m, lg) for m in SIXDIM.BY_ID}, **{m: S8.label(m, lg) for m in S8.BY_ID}}
                           for lg in ("zh", "en")},
-            "sv": sv, "total": [p.get("tot") for p in ps], "trank": [int(p.get("trk") or 0) for p in ps],
+            "sv": sv, "total": [p.get("tot") for p in ps], "trank": real["trank"],
             "role": [p.get("role") or "" for p in ps], "na": list(s8.get("na") or []),
             "s8": {"src": dict(s8.get("src") or {}), "lane_end": s8.get("lane_end"), "fights": int(s8.get("fights") or 0),
                    "rank": s8.get("rank")},

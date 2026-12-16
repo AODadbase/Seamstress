@@ -4864,7 +4864,158 @@
       "mine": false
      }
     ],
-    "status": "ok"
+    "status": "ok",
+    "players": {
+     "9c8d7e6f5a4b3c21": [
+      9.4,
+      9.7,
+      9.9,
+      10.2,
+      9.6,
+      9.9,
+      10.2,
+      10.4,
+      9.9,
+      10.2,
+      10.4,
+      10.7,
+      10.1,
+      10.4,
+      10.7,
+      10.9,
+      10.4,
+      10.6,
+      10.9,
+      11.2,
+      10.6,
+      10.9,
+      11.2,
+      11.4,
+      10.9,
+      11.1,
+      11.3
+     ],
+     "a1b2c3d4e5f60718": [
+      11.0,
+      11.3,
+      11.5,
+      11.0,
+      11.2,
+      11.5,
+      11.8,
+      11.2,
+      11.5,
+      11.8,
+      12.0,
+      11.5,
+      11.7,
+      12.0,
+      12.3,
+      11.7,
+      12.0,
+      12.2,
+      12.5,
+      12.0,
+      12.2,
+      12.5,
+      12.8,
+      12.2,
+      12.5,
+      12.7,
+      12.7
+     ],
+     "0f1e2d3c4b5a6978": [
+      10.1,
+      10.4,
+      9.8,
+      10.1,
+      10.3,
+      10.6,
+      10.1,
+      10.3,
+      10.6,
+      10.9,
+      10.3,
+      10.6,
+      10.8,
+      11.1,
+      10.6,
+      10.8,
+      11.1,
+      11.3,
+      10.8,
+      11.1,
+      11.3,
+      11.6,
+      11.1,
+      11.3,
+      11.6,
+      11.8,
+      11.6
+     ],
+     "name:路人甲": [
+      9.2,
+      8.7,
+      8.9,
+      9.2,
+      9.4,
+      8.9,
+      9.2,
+      9.4,
+      9.7,
+      9.2,
+      9.4,
+      9.7,
+      9.9,
+      9.4,
+      9.7,
+      9.9,
+      10.2,
+      9.6,
+      9.9,
+      10.2,
+      10.4,
+      9.9,
+      10.2,
+      10.4,
+      10.7,
+      10.1,
+      10.5
+     ],
+     "5b0a7e11c2d3f405": [
+      8.6,
+      8.9,
+      9.1,
+      9.4,
+      8.8,
+      9.1,
+      9.4,
+      9.6,
+      9.1,
+      9.4,
+      9.6,
+      9.9,
+      9.3,
+      9.6,
+      9.9,
+      10.1,
+      9.6,
+      9.8,
+      10.1,
+      10.4,
+      9.8,
+      10.1,
+      10.4,
+      10.6,
+      10.1,
+      10.3,
+      10.5
+     ]
+    },
+    "y_range": [
+     8.6,
+     12.8
+    ]
    }
   },
   "me_pid": "a1b2c3d4e5f60718",
@@ -5478,6 +5629,6531 @@
     "map": 9,
     "survive": 1
    },
+   "grank": [
+    3,
+    1,
+    2,
+    4,
+    4,
+    4,
+    3,
+    5,
+    2,
+    1
+   ],
+   "dims": {
+    "zh": [
+     [
+      {
+       "axis": "kda",
+       "label": "KDA",
+       "score_display": 10.3,
+       "subs": [
+        {
+         "key": "kills",
+         "name": "每 10 分钟击杀",
+         "score_display": 10.3,
+         "raw_text": "2.4"
+        },
+        {
+         "key": "deaths",
+         "name": "每 10 分钟死亡",
+         "score_display": 9.4,
+         "raw_text": "2.0"
+        },
+        {
+         "key": "assists",
+         "name": "每 10 分钟助攻",
+         "score_display": 8.5,
+         "raw_text": "1.6"
+        },
+        {
+         "key": "kda_ratio",
+         "name": "(击杀 + 助攻) ÷ 死亡",
+         "score_display": 7.6,
+         "raw_text": "0.4"
+        }
+       ]
+      },
+      {
+       "axis": "dmg",
+       "label": "输出",
+       "score_display": 14.7,
+       "subs": [
+        {
+         "key": "dmg_pm",
+         "name": "每分钟伤害",
+         "score_display": 14.7,
+         "raw_text": "1,300"
+        },
+        {
+         "key": "dmg_share",
+         "name": "伤害占比",
+         "score_display": 13.8,
+         "raw_text": "33%"
+        },
+        {
+         "key": "dmg_late",
+         "name": "对线期后每分钟伤害",
+         "score_display": 12.0,
+         "raw_text": "1,493"
+        },
+        {
+         "key": "dmg_gold",
+         "name": "每千金币伤害",
+         "score_display": 11.1,
+         "raw_text": "1,840"
+        },
+        {
+         "key": "dmg_tf",
+         "name": "团战伤害占比",
+         "score_display": 10.2,
+         "raw_text": "26%"
+        },
+        {
+         "key": "dmg_death",
+         "name": "平均每次死亡前伤害",
+         "score_display": 9.2,
+         "raw_text": "3,650"
+        }
+       ]
+      },
+      {
+       "axis": "tank",
+       "label": "承伤",
+       "score_display": 9.4,
+       "subs": [
+        {
+         "key": "tank_pm",
+         "name": "每分钟承伤（含减免）",
+         "score_display": 9.4,
+         "raw_text": "984"
+        },
+        {
+         "key": "taken_pm",
+         "name": "每分钟实际承受伤害",
+         "score_display": 8.5,
+         "raw_text": "624"
+        },
+        {
+         "key": "tank_death",
+         "name": "平均每次死亡前承伤",
+         "score_display": 7.6,
+         "raw_text": "3,338"
+        },
+        {
+         "key": "tank_late",
+         "name": "对线期后每分钟承伤",
+         "score_display": 6.6,
+         "raw_text": "729"
+        },
+        {
+         "key": "tank_tf",
+         "name": "团战承伤占比",
+         "score_display": 5.7,
+         "raw_text": "11%"
+        }
+       ]
+      },
+      {
+       "axis": "farm",
+       "label": "发育",
+       "score_display": 14.7,
+       "subs": [
+        {
+         "key": "cs_pm",
+         "name": "每分钟补刀",
+         "score_display": 14.7,
+         "raw_text": "9.3"
+        },
+        {
+         "key": "gold_pm",
+         "name": "每分钟金币",
+         "score_display": 13.8,
+         "raw_text": "564"
+        },
+        {
+         "key": "lane_cs",
+         "name": "对线期补刀差",
+         "score_display": 12.9,
+         "raw_text": "+18"
+        },
+        {
+         "key": "cs_team",
+         "name": "补刀对比同分路",
+         "score_display": 12.0,
+         "raw_text": "+17%"
+        },
+        {
+         "key": "turret_pm",
+         "name": "每分钟推塔伤害",
+         "score_display": 11.1,
+         "raw_text": "296"
+        },
+        {
+         "key": "neutral_pm",
+         "name": "每分钟野怪与史诗伤害",
+         "score_display": 10.2,
+         "raw_text": "112"
+        },
+        {
+         "key": "lane_adv",
+         "name": "对线期经济与经验差",
+         "score_display": 9.2,
+         "raw_text": "−130"
+        },
+        {
+         "key": "roam_death",
+         "name": "支援途中阵亡",
+         "score_display": 8.3,
+         "raw_text": "1.4 次"
+        }
+       ]
+      },
+      {
+       "axis": "support",
+       "label": "支援",
+       "score_display": 9.6,
+       "subs": [
+        {
+         "key": "heal_shield",
+         "name": "每分钟有效治疗与护盾",
+         "score_display": 9.6,
+         "raw_text": "94"
+        },
+        {
+         "key": "kp",
+         "name": "参团率",
+         "score_display": 8.7,
+         "raw_text": "47%"
+        },
+        {
+         "key": "gank",
+         "name": "每 10 分钟支援",
+         "score_display": 7.8,
+         "raw_text": "1.1"
+        },
+        {
+         "key": "gank_pay",
+         "name": "被支援队友的表现",
+         "score_display": 6.9,
+         "raw_text": "9.2"
+        },
+        {
+         "key": "tf_part",
+         "name": "团战参与率",
+         "score_display": 6.0,
+         "raw_text": "62%"
+        },
+        {
+         "key": "save_ally",
+         "name": "救下队友",
+         "score_display": 5.1,
+         "raw_text": "0 次"
+        }
+       ]
+      },
+      {
+       "axis": "cc",
+       "label": "控制",
+       "score_display": 9.0,
+       "subs": [
+        {
+         "key": "cc_pm",
+         "name": "每分钟控制得分",
+         "score_display": 9.0,
+         "raw_text": "0.3"
+        },
+        {
+         "key": "cc_eff",
+         "name": "每 10 分钟控制后击杀",
+         "score_display": 8.1,
+         "raw_text": "0.0"
+        },
+        {
+         "key": "cc_all",
+         "name": "每分钟控制与减速时长",
+         "score_display": 7.2,
+         "raw_text": "0.0"
+        },
+        {
+         "key": "cc_tf",
+         "name": "团战控制占比",
+         "score_display": 6.3,
+         "raw_text": "0%"
+        }
+       ]
+      },
+      {
+       "axis": "map",
+       "label": "地图控制",
+       "score_display": 8.2,
+       "subs": [
+        {
+         "key": "vis_pm",
+         "name": "每分钟视野得分",
+         "score_display": 8.2,
+         "raw_text": "0.53"
+        },
+        {
+         "key": "wards_pm",
+         "name": "每分钟插眼",
+         "score_display": 7.3,
+         "raw_text": "0.24"
+        },
+        {
+         "key": "pinks_pm",
+         "name": "每分钟真眼",
+         "score_display": 6.4,
+         "raw_text": "0.00"
+        },
+        {
+         "key": "wkill_pm",
+         "name": "每分钟排眼",
+         "score_display": 5.5,
+         "raw_text": "0.00"
+        },
+        {
+         "key": "roam",
+         "name": "每 10 分钟游走",
+         "score_display": 4.6,
+         "raw_text": "0.0"
+        },
+        {
+         "key": "vis_adv",
+         "name": "视野对位差",
+         "score_display": 3.7,
+         "raw_text": "−112%"
+        },
+        {
+         "key": "obj_part",
+         "name": "史诗野怪参与率",
+         "score_display": 3.0,
+         "raw_text": "0%"
+        }
+       ]
+      },
+      {
+       "axis": "survive",
+       "label": "存活",
+       "score_display": 14.3,
+       "subs": [
+        {
+         "key": "alive",
+         "name": "存活时间占比",
+         "score_display": 14.3,
+         "raw_text": "97%"
+        },
+        {
+         "key": "life_avg",
+         "name": "平均每条命",
+         "score_display": 13.4,
+         "raw_text": "6:57"
+        },
+        {
+         "key": "contrib",
+         "name": "存活贡献",
+         "score_display": 12.5,
+         "raw_text": "56"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "axis": "kda",
+       "label": "KDA",
+       "score_display": 14.7,
+       "subs": [
+        {
+         "key": "kills",
+         "name": "每 10 分钟击杀",
+         "score_display": 14.7,
+         "raw_text": "4.0"
+        },
+        {
+         "key": "deaths",
+         "name": "每 10 分钟死亡",
+         "score_display": 13.8,
+         "raw_text": "1.1"
+        },
+        {
+         "key": "assists",
+         "name": "每 10 分钟助攻",
+         "score_display": 12.9,
+         "raw_text": "3.0"
+        },
+        {
+         "key": "kda_ratio",
+         "name": "(击杀 + 助攻) ÷ 死亡",
+         "score_display": 12.0,
+         "raw_text": "4.4"
+        }
+       ]
+      },
+      {
+       "axis": "dmg",
+       "label": "输出",
+       "score_display": 13.9,
+       "subs": [
+        {
+         "key": "dmg_pm",
+         "name": "每分钟伤害",
+         "score_display": 13.9,
+         "raw_text": "1,086"
+        },
+        {
+         "key": "dmg_share",
+         "name": "伤害占比",
+         "score_display": 13.0,
+         "raw_text": "30%"
+        },
+        {
+         "key": "dmg_late",
+         "name": "对线期后每分钟伤害",
+         "score_display": 11.2,
+         "raw_text": "1,244"
+        },
+        {
+         "key": "dmg_gold",
+         "name": "每千金币伤害",
+         "score_display": 10.3,
+         "raw_text": "1,877"
+        },
+        {
+         "key": "dmg_tf",
+         "name": "团战伤害占比",
+         "score_display": 9.4,
+         "raw_text": "21%"
+        },
+        {
+         "key": "dmg_death",
+         "name": "平均每次死亡前伤害",
+         "score_display": 8.5,
+         "raw_text": "2,980"
+        }
+       ]
+      },
+      {
+       "axis": "tank",
+       "label": "承伤",
+       "score_display": 11.2,
+       "subs": [
+        {
+         "key": "tank_pm",
+         "name": "每分钟承伤（含减免）",
+         "score_display": 11.2,
+         "raw_text": "1,559"
+        },
+        {
+         "key": "taken_pm",
+         "name": "每分钟实际承受伤害",
+         "score_display": 10.3,
+         "raw_text": "818"
+        },
+        {
+         "key": "tank_death",
+         "name": "平均每次死亡前承伤",
+         "score_display": 9.4,
+         "raw_text": "8,070"
+        },
+        {
+         "key": "tank_late",
+         "name": "对线期后每分钟承伤",
+         "score_display": 8.5,
+         "raw_text": "906"
+        },
+        {
+         "key": "tank_tf",
+         "name": "团战承伤占比",
+         "score_display": 7.6,
+         "raw_text": "15%"
+        }
+       ]
+      },
+      {
+       "axis": "farm",
+       "label": "发育",
+       "score_display": 13.1,
+       "subs": [
+        {
+         "key": "cs_pm",
+         "name": "每分钟补刀",
+         "score_display": 13.1,
+         "raw_text": "8.2"
+        },
+        {
+         "key": "gold_pm",
+         "name": "每分钟金币",
+         "score_display": 12.2,
+         "raw_text": "460"
+        },
+        {
+         "key": "lane_cs",
+         "name": "对线期补刀差",
+         "score_display": 11.3,
+         "raw_text": "+10"
+        },
+        {
+         "key": "cs_team",
+         "name": "补刀对比同分路",
+         "score_display": 10.4,
+         "raw_text": "+6%"
+        },
+        {
+         "key": "turret_pm",
+         "name": "每分钟推塔伤害",
+         "score_display": 9.5,
+         "raw_text": "205"
+        },
+        {
+         "key": "neutral_pm",
+         "name": "每分钟野怪与史诗伤害",
+         "score_display": 8.6,
+         "raw_text": "7"
+        },
+        {
+         "key": "lane_adv",
+         "name": "对线期经济与经验差",
+         "score_display": 7.7,
+         "raw_text": "−910"
+        },
+        {
+         "key": "roam_death",
+         "name": "支援途中阵亡",
+         "score_display": 6.8,
+         "raw_text": "2 次"
+        }
+       ]
+      },
+      {
+       "axis": "support",
+       "label": "支援",
+       "score_display": 14.7,
+       "subs": [
+        {
+         "key": "heal_shield",
+         "name": "每分钟有效治疗与护盾",
+         "score_display": 14.7,
+         "raw_text": "250"
+        },
+        {
+         "key": "kp",
+         "name": "参团率",
+         "score_display": 13.8,
+         "raw_text": "64%"
+        },
+        {
+         "key": "gank",
+         "name": "每 10 分钟支援",
+         "score_display": 12.9,
+         "raw_text": "3.1"
+        },
+        {
+         "key": "gank_pay",
+         "name": "被支援队友的表现",
+         "score_display": 12.0,
+         "raw_text": "11.3"
+        },
+        {
+         "key": "tf_part",
+         "name": "团战参与率",
+         "score_display": 11.1,
+         "raw_text": "78%"
+        },
+        {
+         "key": "save_ally",
+         "name": "救下队友",
+         "score_display": 10.2,
+         "raw_text": "0.7 次"
+        }
+       ]
+      },
+      {
+       "axis": "cc",
+       "label": "控制",
+       "score_display": 10.8,
+       "subs": [
+        {
+         "key": "cc_pm",
+         "name": "每分钟控制得分",
+         "score_display": 10.8,
+         "raw_text": "0.9"
+        },
+        {
+         "key": "cc_eff",
+         "name": "每 10 分钟控制后击杀",
+         "score_display": 9.9,
+         "raw_text": "1.0"
+        },
+        {
+         "key": "cc_all",
+         "name": "每分钟控制与减速时长",
+         "score_display": 9.0,
+         "raw_text": "5.4"
+        },
+        {
+         "key": "cc_tf",
+         "name": "团战控制占比",
+         "score_display": 8.1,
+         "raw_text": "7%"
+        }
+       ]
+      },
+      {
+       "axis": "map",
+       "label": "地图控制",
+       "score_display": 9.0,
+       "subs": [
+        {
+         "key": "vis_pm",
+         "name": "每分钟视野得分",
+         "score_display": 9.0,
+         "raw_text": "0.61"
+        },
+        {
+         "key": "wards_pm",
+         "name": "每分钟插眼",
+         "score_display": 8.1,
+         "raw_text": "0.25"
+        },
+        {
+         "key": "pinks_pm",
+         "name": "每分钟真眼",
+         "score_display": 7.2,
+         "raw_text": "0.00"
+        },
+        {
+         "key": "wkill_pm",
+         "name": "每分钟排眼",
+         "score_display": 6.3,
+         "raw_text": "0.00"
+        },
+        {
+         "key": "roam",
+         "name": "每 10 分钟游走",
+         "score_display": 5.3,
+         "raw_text": "0.0"
+        },
+        {
+         "key": "vis_adv",
+         "name": "视野对位差",
+         "score_display": 4.4,
+         "raw_text": "−78%"
+        },
+        {
+         "key": "obj_part",
+         "name": "史诗野怪参与率",
+         "score_display": 3.5,
+         "raw_text": "0%"
+        }
+       ]
+      },
+      {
+       "axis": "survive",
+       "label": "存活",
+       "score_display": 14.4,
+       "subs": [
+        {
+         "key": "alive",
+         "name": "存活时间占比",
+         "score_display": 14.4,
+         "raw_text": "98%"
+        },
+        {
+         "key": "life_avg",
+         "name": "平均每条命",
+         "score_display": 13.5,
+         "raw_text": "9:23"
+        },
+        {
+         "key": "contrib",
+         "name": "存活贡献",
+         "score_display": 12.6,
+         "raw_text": "57"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "axis": "kda",
+       "label": "KDA",
+       "score_display": 8.5,
+       "subs": [
+        {
+         "key": "kills",
+         "name": "每 10 分钟击杀",
+         "score_display": 8.5,
+         "raw_text": "1.4"
+        },
+        {
+         "key": "deaths",
+         "name": "每 10 分钟死亡",
+         "score_display": 7.6,
+         "raw_text": "2.0"
+        },
+        {
+         "key": "assists",
+         "name": "每 10 分钟助攻",
+         "score_display": 6.6,
+         "raw_text": "1.1"
+        },
+        {
+         "key": "kda_ratio",
+         "name": "(击杀 + 助攻) ÷ 死亡",
+         "score_display": 5.7,
+         "raw_text": "0.0"
+        }
+       ]
+      },
+      {
+       "axis": "dmg",
+       "label": "输出",
+       "score_display": 10.9,
+       "subs": [
+        {
+         "key": "dmg_pm",
+         "name": "每分钟伤害",
+         "score_display": 10.9,
+         "raw_text": "696"
+        },
+        {
+         "key": "dmg_share",
+         "name": "伤害占比",
+         "score_display": 10.0,
+         "raw_text": "19%"
+        },
+        {
+         "key": "dmg_late",
+         "name": "对线期后每分钟伤害",
+         "score_display": 8.2,
+         "raw_text": "662"
+        },
+        {
+         "key": "dmg_gold",
+         "name": "每千金币伤害",
+         "score_display": 7.3,
+         "raw_text": "1,081"
+        },
+        {
+         "key": "dmg_tf",
+         "name": "团战伤害占比",
+         "score_display": 6.4,
+         "raw_text": "12%"
+        },
+        {
+         "key": "dmg_death",
+         "name": "平均每次死亡前伤害",
+         "score_display": 5.5,
+         "raw_text": "0"
+        }
+       ]
+      },
+      {
+       "axis": "tank",
+       "label": "承伤",
+       "score_display": 13.3,
+       "subs": [
+        {
+         "key": "tank_pm",
+         "name": "每分钟承伤（含减免）",
+         "score_display": 13.3,
+         "raw_text": "2,656"
+        },
+        {
+         "key": "taken_pm",
+         "name": "每分钟实际承受伤害",
+         "score_display": 12.4,
+         "raw_text": "1,174"
+        },
+        {
+         "key": "tank_death",
+         "name": "平均每次死亡前承伤",
+         "score_display": 11.5,
+         "raw_text": "17,625"
+        },
+        {
+         "key": "tank_late",
+         "name": "对线期后每分钟承伤",
+         "score_display": 10.5,
+         "raw_text": "1,420"
+        },
+        {
+         "key": "tank_tf",
+         "name": "团战承伤占比",
+         "score_display": 9.6,
+         "raw_text": "22%"
+        }
+       ]
+      },
+      {
+       "axis": "farm",
+       "label": "发育",
+       "score_display": 12.5,
+       "subs": [
+        {
+         "key": "cs_pm",
+         "name": "每分钟补刀",
+         "score_display": 12.5,
+         "raw_text": "7.9"
+        },
+        {
+         "key": "gold_pm",
+         "name": "每分钟金币",
+         "score_display": 11.6,
+         "raw_text": "474"
+        },
+        {
+         "key": "lane_cs",
+         "name": "对线期补刀差",
+         "score_display": 10.7,
+         "raw_text": "+4"
+        },
+        {
+         "key": "cs_team",
+         "name": "补刀对比同分路",
+         "score_display": 9.8,
+         "raw_text": "+2%"
+        },
+        {
+         "key": "turret_pm",
+         "name": "每分钟推塔伤害",
+         "score_display": 8.9,
+         "raw_text": "7"
+        },
+        {
+         "key": "neutral_pm",
+         "name": "每分钟野怪与史诗伤害",
+         "score_display": 7.9,
+         "raw_text": "590"
+        },
+        {
+         "key": "lane_adv",
+         "name": "对线期经济与经验差",
+         "score_display": 7.0,
+         "raw_text": "−1,188"
+        },
+        {
+         "key": "roam_death",
+         "name": "支援途中阵亡",
+         "score_display": 6.1,
+         "raw_text": "2.3 次"
+        }
+       ]
+      },
+      {
+       "axis": "support",
+       "label": "支援",
+       "score_display": 9.1,
+       "subs": [
+        {
+         "key": "heal_shield",
+         "name": "每分钟有效治疗与护盾",
+         "score_display": 9.1,
+         "raw_text": "78"
+        },
+        {
+         "key": "kp",
+         "name": "参团率",
+         "score_display": 8.2,
+         "raw_text": "47%"
+        },
+        {
+         "key": "gank",
+         "name": "每 10 分钟支援",
+         "score_display": 7.3,
+         "raw_text": "1.2"
+        },
+        {
+         "key": "gank_pay",
+         "name": "被支援队友的表现",
+         "score_display": 6.4,
+         "raw_text": "9.0"
+        },
+        {
+         "key": "tf_part",
+         "name": "团战参与率",
+         "score_display": 5.5,
+         "raw_text": "60%"
+        },
+        {
+         "key": "save_ally",
+         "name": "救下队友",
+         "score_display": 4.6,
+         "raw_text": "0 次"
+        }
+       ]
+      },
+      {
+       "axis": "cc",
+       "label": "控制",
+       "score_display": 13.9,
+       "subs": [
+        {
+         "key": "cc_pm",
+         "name": "每分钟控制得分",
+         "score_display": 13.9,
+         "raw_text": "1.4"
+        },
+        {
+         "key": "cc_eff",
+         "name": "每 10 分钟控制后击杀",
+         "score_display": 13.0,
+         "raw_text": "3.2"
+        },
+        {
+         "key": "cc_all",
+         "name": "每分钟控制与减速时长",
+         "score_display": 12.1,
+         "raw_text": "20.5"
+        },
+        {
+         "key": "cc_tf",
+         "name": "团战控制占比",
+         "score_display": 11.2,
+         "raw_text": "34%"
+        }
+       ]
+      },
+      {
+       "axis": "map",
+       "label": "地图控制",
+       "score_display": 10.4,
+       "subs": [
+        {
+         "key": "vis_pm",
+         "name": "每分钟视野得分",
+         "score_display": 10.4,
+         "raw_text": "0.99"
+        },
+        {
+         "key": "wards_pm",
+         "name": "每分钟插眼",
+         "score_display": 9.5,
+         "raw_text": "0.17"
+        },
+        {
+         "key": "pinks_pm",
+         "name": "每分钟真眼",
+         "score_display": 8.6,
+         "raw_text": "0.02"
+        },
+        {
+         "key": "wkill_pm",
+         "name": "每分钟排眼",
+         "score_display": 7.7,
+         "raw_text": "0.05"
+        },
+        {
+         "key": "roam",
+         "name": "每 10 分钟游走",
+         "score_display": 6.8,
+         "raw_text": "0.9"
+        },
+        {
+         "key": "vis_adv",
+         "name": "视野对位差",
+         "score_display": 5.9,
+         "raw_text": "−49%"
+        },
+        {
+         "key": "obj_part",
+         "name": "史诗野怪参与率",
+         "score_display": 5.0,
+         "raw_text": "86%"
+        }
+       ]
+      },
+      {
+       "axis": "survive",
+       "label": "存活",
+       "score_display": 14.1,
+       "subs": [
+        {
+         "key": "alive",
+         "name": "存活时间占比",
+         "score_display": 14.1,
+         "raw_text": "98%"
+        },
+        {
+         "key": "life_avg",
+         "name": "平均每条命",
+         "score_display": 13.1,
+         "raw_text": "9:37"
+        },
+        {
+         "key": "contrib",
+         "name": "存活贡献",
+         "score_display": 12.2,
+         "raw_text": "55"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "axis": "kda",
+       "label": "KDA",
+       "score_display": 7.3,
+       "subs": [
+        {
+         "key": "kills",
+         "name": "每 10 分钟击杀",
+         "score_display": 7.3,
+         "raw_text": "0.7"
+        },
+        {
+         "key": "deaths",
+         "name": "每 10 分钟死亡",
+         "score_display": 6.4,
+         "raw_text": "2.4"
+        },
+        {
+         "key": "assists",
+         "name": "每 10 分钟助攻",
+         "score_display": 5.5,
+         "raw_text": "0.4"
+        },
+        {
+         "key": "kda_ratio",
+         "name": "(击杀 + 助攻) ÷ 死亡",
+         "score_display": 4.6,
+         "raw_text": "0.0"
+        }
+       ]
+      },
+      {
+       "axis": "dmg",
+       "label": "输出",
+       "score_display": 10.4,
+       "subs": [
+        {
+         "key": "dmg_pm",
+         "name": "每分钟伤害",
+         "score_display": 10.4,
+         "raw_text": "795"
+        },
+        {
+         "key": "dmg_share",
+         "name": "伤害占比",
+         "score_display": 9.5,
+         "raw_text": "22%"
+        },
+        {
+         "key": "dmg_late",
+         "name": "对线期后每分钟伤害",
+         "score_display": 7.7,
+         "raw_text": "722"
+        },
+        {
+         "key": "dmg_gold",
+         "name": "每千金币伤害",
+         "score_display": 6.8,
+         "raw_text": "1,433"
+        },
+        {
+         "key": "dmg_tf",
+         "name": "团战伤害占比",
+         "score_display": 5.9,
+         "raw_text": "13%"
+        },
+        {
+         "key": "dmg_death",
+         "name": "平均每次死亡前伤害",
+         "score_display": 5.0,
+         "raw_text": "0"
+        }
+       ]
+      },
+      {
+       "axis": "tank",
+       "label": "承伤",
+       "score_display": 14.7,
+       "subs": [
+        {
+         "key": "tank_pm",
+         "name": "每分钟承伤（含减免）",
+         "score_display": 14.7,
+         "raw_text": "3,100"
+        },
+        {
+         "key": "taken_pm",
+         "name": "每分钟实际承受伤害",
+         "score_display": 13.8,
+         "raw_text": "1,308"
+        },
+        {
+         "key": "tank_death",
+         "name": "平均每次死亡前承伤",
+         "score_display": 12.9,
+         "raw_text": "20,680"
+        },
+        {
+         "key": "tank_late",
+         "name": "对线期后每分钟承伤",
+         "score_display": 12.0,
+         "raw_text": "1,635"
+        },
+        {
+         "key": "tank_tf",
+         "name": "团战承伤占比",
+         "score_display": 11.1,
+         "raw_text": "26%"
+        }
+       ]
+      },
+      {
+       "axis": "farm",
+       "label": "发育",
+       "score_display": 13.1,
+       "subs": [
+        {
+         "key": "cs_pm",
+         "name": "每分钟补刀",
+         "score_display": 13.1,
+         "raw_text": "8.5"
+        },
+        {
+         "key": "gold_pm",
+         "name": "每分钟金币",
+         "score_display": 12.2,
+         "raw_text": "458"
+        },
+        {
+         "key": "lane_cs",
+         "name": "对线期补刀差",
+         "score_display": 11.3,
+         "raw_text": "+10"
+        },
+        {
+         "key": "cs_team",
+         "name": "补刀对比同分路",
+         "score_display": 10.4,
+         "raw_text": "+9%"
+        },
+        {
+         "key": "turret_pm",
+         "name": "每分钟推塔伤害",
+         "score_display": 9.5,
+         "raw_text": "260"
+        },
+        {
+         "key": "neutral_pm",
+         "name": "每分钟野怪与史诗伤害",
+         "score_display": 8.6,
+         "raw_text": "0"
+        },
+        {
+         "key": "lane_adv",
+         "name": "对线期经济与经验差",
+         "score_display": 7.7,
+         "raw_text": "−1,050"
+        },
+        {
+         "key": "roam_death",
+         "name": "支援途中阵亡",
+         "score_display": 6.8,
+         "raw_text": "2 次"
+        }
+       ]
+      },
+      {
+       "axis": "support",
+       "label": "支援",
+       "score_display": 7.8,
+       "subs": [
+        {
+         "key": "heal_shield",
+         "name": "每分钟有效治疗与护盾",
+         "score_display": 7.8,
+         "raw_text": "38"
+        },
+        {
+         "key": "kp",
+         "name": "参团率",
+         "score_display": 6.9,
+         "raw_text": "31%"
+        },
+        {
+         "key": "gank",
+         "name": "每 10 分钟支援",
+         "score_display": 6.0,
+         "raw_text": "0.3"
+        },
+        {
+         "key": "gank_pay",
+         "name": "被支援队友的表现",
+         "score_display": 5.1,
+         "raw_text": "8.4"
+        },
+        {
+         "key": "tf_part",
+         "name": "团战参与率",
+         "score_display": 4.2,
+         "raw_text": "34%"
+        },
+        {
+         "key": "save_ally",
+         "name": "救下队友",
+         "score_display": 3.3,
+         "raw_text": "0 次"
+        }
+       ]
+      },
+      {
+       "axis": "cc",
+       "label": "控制",
+       "score_display": 8.7,
+       "subs": [
+        {
+         "key": "cc_pm",
+         "name": "每分钟控制得分",
+         "score_display": 8.7,
+         "raw_text": "0.6"
+        },
+        {
+         "key": "cc_eff",
+         "name": "每 10 分钟控制后击杀",
+         "score_display": 7.8,
+         "raw_text": "0.0"
+        },
+        {
+         "key": "cc_all",
+         "name": "每分钟控制与减速时长",
+         "score_display": 6.9,
+         "raw_text": "2.0"
+        },
+        {
+         "key": "cc_tf",
+         "name": "团战控制占比",
+         "score_display": 6.0,
+         "raw_text": "3%"
+        }
+       ]
+      },
+      {
+       "axis": "map",
+       "label": "地图控制",
+       "score_display": 7.8,
+       "subs": [
+        {
+         "key": "vis_pm",
+         "name": "每分钟视野得分",
+         "score_display": 7.8,
+         "raw_text": "0.60"
+        },
+        {
+         "key": "wards_pm",
+         "name": "每分钟插眼",
+         "score_display": 6.9,
+         "raw_text": "0.27"
+        },
+        {
+         "key": "pinks_pm",
+         "name": "每分钟真眼",
+         "score_display": 6.0,
+         "raw_text": "0.00"
+        },
+        {
+         "key": "wkill_pm",
+         "name": "每分钟排眼",
+         "score_display": 5.1,
+         "raw_text": "0.00"
+        },
+        {
+         "key": "roam",
+         "name": "每 10 分钟游走",
+         "score_display": 4.2,
+         "raw_text": "0.0"
+        },
+        {
+         "key": "vis_adv",
+         "name": "视野对位差",
+         "score_display": 3.3,
+         "raw_text": "−72%"
+        },
+        {
+         "key": "obj_part",
+         "name": "史诗野怪参与率",
+         "score_display": 3.0,
+         "raw_text": "0%"
+        }
+       ]
+      },
+      {
+       "axis": "survive",
+       "label": "存活",
+       "score_display": 13.9,
+       "subs": [
+        {
+         "key": "alive",
+         "name": "存活时间占比",
+         "score_display": 13.9,
+         "raw_text": "96%"
+        },
+        {
+         "key": "life_avg",
+         "name": "平均每条命",
+         "score_display": 13.0,
+         "raw_text": "6:43"
+        },
+        {
+         "key": "contrib",
+         "name": "存活贡献",
+         "score_display": 12.1,
+         "raw_text": "55"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "axis": "kda",
+       "label": "KDA",
+       "score_display": 8.3,
+       "subs": [
+        {
+         "key": "kills",
+         "name": "每 10 分钟击杀",
+         "score_display": 8.3,
+         "raw_text": "0.4"
+        },
+        {
+         "key": "deaths",
+         "name": "每 10 分钟死亡",
+         "score_display": 7.4,
+         "raw_text": "2.3"
+        },
+        {
+         "key": "assists",
+         "name": "每 10 分钟助攻",
+         "score_display": 6.5,
+         "raw_text": "2.6"
+        },
+        {
+         "key": "kda_ratio",
+         "name": "(击杀 + 助攻) ÷ 死亡",
+         "score_display": 5.6,
+         "raw_text": "0.0"
+        }
+       ]
+      },
+      {
+       "axis": "dmg",
+       "label": "输出",
+       "score_display": 8.1,
+       "subs": [
+        {
+         "key": "dmg_pm",
+         "name": "每分钟伤害",
+         "score_display": 8.1,
+         "raw_text": "255"
+        },
+        {
+         "key": "dmg_share",
+         "name": "伤害占比",
+         "score_display": 7.2,
+         "raw_text": "6%"
+        },
+        {
+         "key": "dmg_late",
+         "name": "对线期后每分钟伤害",
+         "score_display": 5.3,
+         "raw_text": "40"
+        },
+        {
+         "key": "dmg_gold",
+         "name": "每千金币伤害",
+         "score_display": 4.4,
+         "raw_text": "321"
+        },
+        {
+         "key": "dmg_tf",
+         "name": "团战伤害占比",
+         "score_display": 3.5,
+         "raw_text": "0%"
+        },
+        {
+         "key": "dmg_death",
+         "name": "平均每次死亡前伤害",
+         "score_display": 3.0,
+         "raw_text": "0"
+        }
+       ]
+      },
+      {
+       "axis": "tank",
+       "label": "承伤",
+       "score_display": 8.3,
+       "subs": [
+        {
+         "key": "tank_pm",
+         "name": "每分钟承伤（含减免）",
+         "score_display": 8.3,
+         "raw_text": "1,050"
+        },
+        {
+         "key": "taken_pm",
+         "name": "每分钟实际承受伤害",
+         "score_display": 7.4,
+         "raw_text": "546"
+        },
+        {
+         "key": "tank_death",
+         "name": "平均每次死亡前承伤",
+         "score_display": 6.5,
+         "raw_text": "1,250"
+        },
+        {
+         "key": "tank_late",
+         "name": "对线期后每分钟承伤",
+         "score_display": 5.6,
+         "raw_text": "575"
+        },
+        {
+         "key": "tank_tf",
+         "name": "团战承伤占比",
+         "score_display": 4.7,
+         "raw_text": "12%"
+        }
+       ]
+      },
+      {
+       "axis": "farm",
+       "label": "发育",
+       "score_display": 9.9,
+       "subs": [
+        {
+         "key": "cs_pm",
+         "name": "每分钟补刀",
+         "score_display": 9.9,
+         "raw_text": "1.1"
+        },
+        {
+         "key": "gold_pm",
+         "name": "每分钟金币",
+         "score_display": 9.0,
+         "raw_text": "288"
+        },
+        {
+         "key": "lane_cs",
+         "name": "对线期补刀差",
+         "score_display": 8.1,
+         "raw_text": "−3"
+        },
+        {
+         "key": "cs_team",
+         "name": "补刀对比同分路",
+         "score_display": 7.2,
+         "raw_text": "−16%"
+        },
+        {
+         "key": "turret_pm",
+         "name": "每分钟推塔伤害",
+         "score_display": 6.3,
+         "raw_text": "0"
+        },
+        {
+         "key": "neutral_pm",
+         "name": "每分钟野怪与史诗伤害",
+         "score_display": 5.3,
+         "raw_text": "0"
+        },
+        {
+         "key": "lane_adv",
+         "name": "对线期经济与经验差",
+         "score_display": 4.4,
+         "raw_text": "−1,755"
+        },
+        {
+         "key": "roam_death",
+         "name": "支援途中阵亡",
+         "score_display": 3.5,
+         "raw_text": "3.3 次"
+        }
+       ]
+      },
+      {
+       "axis": "support",
+       "label": "支援",
+       "score_display": 9.8,
+       "subs": [
+        {
+         "key": "heal_shield",
+         "name": "每分钟有效治疗与护盾",
+         "score_display": 9.8,
+         "raw_text": "188"
+        },
+        {
+         "key": "kp",
+         "name": "参团率",
+         "score_display": 8.9,
+         "raw_text": "54%"
+        },
+        {
+         "key": "gank",
+         "name": "每 10 分钟支援",
+         "score_display": 7.9,
+         "raw_text": "0.8"
+        },
+        {
+         "key": "gank_pay",
+         "name": "被支援队友的表现",
+         "score_display": 7.0,
+         "raw_text": "9.2"
+        },
+        {
+         "key": "tf_part",
+         "name": "团战参与率",
+         "score_display": 6.1,
+         "raw_text": "69%"
+        },
+        {
+         "key": "save_ally",
+         "name": "救下队友",
+         "score_display": 5.2,
+         "raw_text": "0 次"
+        }
+       ]
+      },
+      {
+       "axis": "cc",
+       "label": "控制",
+       "score_display": 11.7,
+       "subs": [
+        {
+         "key": "cc_pm",
+         "name": "每分钟控制得分",
+         "score_display": 11.7,
+         "raw_text": "1.7"
+        },
+        {
+         "key": "cc_eff",
+         "name": "每 10 分钟控制后击杀",
+         "score_display": 10.8,
+         "raw_text": "2.9"
+        },
+        {
+         "key": "cc_all",
+         "name": "每分钟控制与减速时长",
+         "score_display": 9.9,
+         "raw_text": "6.1"
+        },
+        {
+         "key": "cc_tf",
+         "name": "团战控制占比",
+         "score_display": 9.0,
+         "raw_text": "14%"
+        }
+       ]
+      },
+      {
+       "axis": "map",
+       "label": "地图控制",
+       "score_display": 14.1,
+       "subs": [
+        {
+         "key": "vis_pm",
+         "name": "每分钟视野得分",
+         "score_display": 14.1,
+         "raw_text": "3.09"
+        },
+        {
+         "key": "wards_pm",
+         "name": "每分钟插眼",
+         "score_display": 13.1,
+         "raw_text": "1.22"
+        },
+        {
+         "key": "pinks_pm",
+         "name": "每分钟真眼",
+         "score_display": 12.2,
+         "raw_text": "0.20"
+        },
+        {
+         "key": "wkill_pm",
+         "name": "每分钟排眼",
+         "score_display": 11.3,
+         "raw_text": "0.27"
+        },
+        {
+         "key": "roam",
+         "name": "每 10 分钟游走",
+         "score_display": 10.4,
+         "raw_text": "1.2"
+        },
+        {
+         "key": "vis_adv",
+         "name": "视野对位差",
+         "score_display": 9.5,
+         "raw_text": "0%"
+        },
+        {
+         "key": "obj_part",
+         "name": "史诗野怪参与率",
+         "score_display": 8.6,
+         "raw_text": "42%"
+        }
+       ]
+      },
+      {
+       "axis": "survive",
+       "label": "存活",
+       "score_display": 14.1,
+       "subs": [
+        {
+         "key": "alive",
+         "name": "存活时间占比",
+         "score_display": 14.1,
+         "raw_text": "97%"
+        },
+        {
+         "key": "life_avg",
+         "name": "平均每条命",
+         "score_display": 13.1,
+         "raw_text": "6:41"
+        },
+        {
+         "key": "contrib",
+         "name": "存活贡献",
+         "score_display": 12.2,
+         "raw_text": "55"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "axis": "kda",
+       "label": "KDA",
+       "score_display": 7.2,
+       "subs": [
+        {
+         "key": "kills",
+         "name": "每 10 分钟击杀",
+         "score_display": 7.2,
+         "raw_text": "1.2"
+        },
+        {
+         "key": "deaths",
+         "name": "每 10 分钟死亡",
+         "score_display": 6.3,
+         "raw_text": "2.3"
+        },
+        {
+         "key": "assists",
+         "name": "每 10 分钟助攻",
+         "score_display": 5.3,
+         "raw_text": "0.1"
+        },
+        {
+         "key": "kda_ratio",
+         "name": "(击杀 + 助攻) ÷ 死亡",
+         "score_display": 4.4,
+         "raw_text": "0.0"
+        }
+       ]
+      },
+      {
+       "axis": "dmg",
+       "label": "输出",
+       "score_display": 12.1,
+       "subs": [
+        {
+         "key": "dmg_pm",
+         "name": "每分钟伤害",
+         "score_display": 12.1,
+         "raw_text": "935"
+        },
+        {
+         "key": "dmg_share",
+         "name": "伤害占比",
+         "score_display": 11.2,
+         "raw_text": "26%"
+        },
+        {
+         "key": "dmg_late",
+         "name": "对线期后每分钟伤害",
+         "score_display": 9.4,
+         "raw_text": "981"
+        },
+        {
+         "key": "dmg_gold",
+         "name": "每千金币伤害",
+         "score_display": 8.5,
+         "raw_text": "1,580"
+        },
+        {
+         "key": "dmg_tf",
+         "name": "团战伤害占比",
+         "score_display": 7.6,
+         "raw_text": "17%"
+        },
+        {
+         "key": "dmg_death",
+         "name": "平均每次死亡前伤害",
+         "score_display": 6.6,
+         "raw_text": "495"
+        }
+       ]
+      },
+      {
+       "axis": "tank",
+       "label": "承伤",
+       "score_display": 10.7,
+       "subs": [
+        {
+         "key": "tank_pm",
+         "name": "每分钟承伤（含减免）",
+         "score_display": 10.7,
+         "raw_text": "1,464"
+        },
+        {
+         "key": "taken_pm",
+         "name": "每分钟实际承受伤害",
+         "score_display": 9.8,
+         "raw_text": "780"
+        },
+        {
+         "key": "tank_death",
+         "name": "平均每次死亡前承伤",
+         "score_display": 8.9,
+         "raw_text": "7,150"
+        },
+        {
+         "key": "tank_late",
+         "name": "对线期后每分钟承伤",
+         "score_display": 7.9,
+         "raw_text": "844"
+        },
+        {
+         "key": "tank_tf",
+         "name": "团战承伤占比",
+         "score_display": 7.0,
+         "raw_text": "14%"
+        }
+       ]
+      },
+      {
+       "axis": "farm",
+       "label": "发育",
+       "score_display": 13.7,
+       "subs": [
+        {
+         "key": "cs_pm",
+         "name": "每分钟补刀",
+         "score_display": 13.7,
+         "raw_text": "8.3"
+        },
+        {
+         "key": "gold_pm",
+         "name": "每分钟金币",
+         "score_display": 12.8,
+         "raw_text": "468"
+        },
+        {
+         "key": "lane_cs",
+         "name": "对线期补刀差",
+         "score_display": 11.8,
+         "raw_text": "+13"
+        },
+        {
+         "key": "cs_team",
+         "name": "补刀对比同分路",
+         "score_display": 10.9,
+         "raw_text": "+10%"
+        },
+        {
+         "key": "turret_pm",
+         "name": "每分钟推塔伤害",
+         "score_display": 10.0,
+         "raw_text": "228"
+        },
+        {
+         "key": "neutral_pm",
+         "name": "每分钟野怪与史诗伤害",
+         "score_display": 9.1,
+         "raw_text": "29"
+        },
+        {
+         "key": "lane_adv",
+         "name": "对线期经济与经验差",
+         "score_display": 8.2,
+         "raw_text": "−650"
+        },
+        {
+         "key": "roam_death",
+         "name": "支援途中阵亡",
+         "score_display": 7.3,
+         "raw_text": "1.9 次"
+        }
+       ]
+      },
+      {
+       "axis": "support",
+       "label": "支援",
+       "score_display": 7.3,
+       "subs": [
+        {
+         "key": "heal_shield",
+         "name": "每分钟有效治疗与护盾",
+         "score_display": 7.3,
+         "raw_text": "22"
+        },
+        {
+         "key": "kp",
+         "name": "参团率",
+         "score_display": 6.4,
+         "raw_text": "36%"
+        },
+        {
+         "key": "gank",
+         "name": "每 10 分钟支援",
+         "score_display": 5.5,
+         "raw_text": "0.4"
+        },
+        {
+         "key": "gank_pay",
+         "name": "被支援队友的表现",
+         "score_display": 4.6,
+         "raw_text": "8.2"
+        },
+        {
+         "key": "tf_part",
+         "name": "团战参与率",
+         "score_display": 3.7,
+         "raw_text": "50%"
+        },
+        {
+         "key": "save_ally",
+         "name": "救下队友",
+         "score_display": 3.0,
+         "raw_text": "0 次"
+        }
+       ]
+      },
+      {
+       "axis": "cc",
+       "label": "控制",
+       "score_display": 7.8,
+       "subs": [
+        {
+         "key": "cc_pm",
+         "name": "每分钟控制得分",
+         "score_display": 7.8,
+         "raw_text": "0.4"
+        },
+        {
+         "key": "cc_eff",
+         "name": "每 10 分钟控制后击杀",
+         "score_display": 6.9,
+         "raw_text": "0.0"
+        },
+        {
+         "key": "cc_all",
+         "name": "每分钟控制与减速时长",
+         "score_display": 6.0,
+         "raw_text": "0.0"
+        },
+        {
+         "key": "cc_tf",
+         "name": "团战控制占比",
+         "score_display": 5.1,
+         "raw_text": "0%"
+        }
+       ]
+      },
+      {
+       "axis": "map",
+       "label": "地图控制",
+       "score_display": 7.9,
+       "subs": [
+        {
+         "key": "vis_pm",
+         "name": "每分钟视野得分",
+         "score_display": 7.9,
+         "raw_text": "0.56"
+        },
+        {
+         "key": "wards_pm",
+         "name": "每分钟插眼",
+         "score_display": 7.0,
+         "raw_text": "0.23"
+        },
+        {
+         "key": "pinks_pm",
+         "name": "每分钟真眼",
+         "score_display": 6.1,
+         "raw_text": "0.00"
+        },
+        {
+         "key": "wkill_pm",
+         "name": "每分钟排眼",
+         "score_display": 5.2,
+         "raw_text": "0.00"
+        },
+        {
+         "key": "roam",
+         "name": "每 10 分钟游走",
+         "score_display": 4.3,
+         "raw_text": "0.0"
+        },
+        {
+         "key": "vis_adv",
+         "name": "视野对位差",
+         "score_display": 3.4,
+         "raw_text": "−94%"
+        },
+        {
+         "key": "obj_part",
+         "name": "史诗野怪参与率",
+         "score_display": 3.0,
+         "raw_text": "0%"
+        }
+       ]
+      },
+      {
+       "axis": "survive",
+       "label": "存活",
+       "score_display": 13.7,
+       "subs": [
+        {
+         "key": "alive",
+         "name": "存活时间占比",
+         "score_display": 13.7,
+         "raw_text": "96%"
+        },
+        {
+         "key": "life_avg",
+         "name": "平均每条命",
+         "score_display": 12.8,
+         "raw_text": "8:25"
+        },
+        {
+         "key": "contrib",
+         "name": "存活贡献",
+         "score_display": 11.8,
+         "raw_text": "54"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "axis": "kda",
+       "label": "KDA",
+       "score_display": 7.2,
+       "subs": [
+        {
+         "key": "kills",
+         "name": "每 10 分钟击杀",
+         "score_display": 7.2,
+         "raw_text": "0.7"
+        },
+        {
+         "key": "deaths",
+         "name": "每 10 分钟死亡",
+         "score_display": 6.3,
+         "raw_text": "2.5"
+        },
+        {
+         "key": "assists",
+         "name": "每 10 分钟助攻",
+         "score_display": 5.3,
+         "raw_text": "0.4"
+        },
+        {
+         "key": "kda_ratio",
+         "name": "(击杀 + 助攻) ÷ 死亡",
+         "score_display": 4.4,
+         "raw_text": "0.0"
+        }
+       ]
+      },
+      {
+       "axis": "dmg",
+       "label": "输出",
+       "score_display": 11.5,
+       "subs": [
+        {
+         "key": "dmg_pm",
+         "name": "每分钟伤害",
+         "score_display": 11.5,
+         "raw_text": "881"
+        },
+        {
+         "key": "dmg_share",
+         "name": "伤害占比",
+         "score_display": 10.5,
+         "raw_text": "24%"
+        },
+        {
+         "key": "dmg_late",
+         "name": "对线期后每分钟伤害",
+         "score_display": 8.7,
+         "raw_text": "852"
+        },
+        {
+         "key": "dmg_gold",
+         "name": "每千金币伤害",
+         "score_display": 7.8,
+         "raw_text": "1,573"
+        },
+        {
+         "key": "dmg_tf",
+         "name": "团战伤害占比",
+         "score_display": 6.9,
+         "raw_text": "15%"
+        },
+        {
+         "key": "dmg_death",
+         "name": "平均每次死亡前伤害",
+         "score_display": 6.0,
+         "raw_text": "455"
+        }
+       ]
+      },
+      {
+       "axis": "tank",
+       "label": "承伤",
+       "score_display": 10.0,
+       "subs": [
+        {
+         "key": "tank_pm",
+         "name": "每分钟承伤（含减免）",
+         "score_display": 10.0,
+         "raw_text": "1,975"
+        },
+        {
+         "key": "taken_pm",
+         "name": "每分钟实际承受伤害",
+         "score_display": 9.1,
+         "raw_text": "939"
+        },
+        {
+         "key": "tank_death",
+         "name": "平均每次死亡前承伤",
+         "score_display": 8.2,
+         "raw_text": "7,000"
+        },
+        {
+         "key": "tank_late",
+         "name": "对线期后每分钟承伤",
+         "score_display": 7.3,
+         "raw_text": "1,095"
+        },
+        {
+         "key": "tank_tf",
+         "name": "团战承伤占比",
+         "score_display": 6.4,
+         "raw_text": "19%"
+        }
+       ]
+      },
+      {
+       "axis": "farm",
+       "label": "发育",
+       "score_display": 13.1,
+       "subs": [
+        {
+         "key": "cs_pm",
+         "name": "每分钟补刀",
+         "score_display": 13.1,
+         "raw_text": "8.5"
+        },
+        {
+         "key": "gold_pm",
+         "name": "每分钟金币",
+         "score_display": 12.2,
+         "raw_text": "458"
+        },
+        {
+         "key": "lane_cs",
+         "name": "对线期补刀差",
+         "score_display": 11.3,
+         "raw_text": "+10"
+        },
+        {
+         "key": "cs_team",
+         "name": "补刀对比同分路",
+         "score_display": 10.4,
+         "raw_text": "+9%"
+        },
+        {
+         "key": "turret_pm",
+         "name": "每分钟推塔伤害",
+         "score_display": 9.5,
+         "raw_text": "260"
+        },
+        {
+         "key": "neutral_pm",
+         "name": "每分钟野怪与史诗伤害",
+         "score_display": 8.6,
+         "raw_text": "0"
+        },
+        {
+         "key": "lane_adv",
+         "name": "对线期经济与经验差",
+         "score_display": 7.7,
+         "raw_text": "−1,050"
+        },
+        {
+         "key": "roam_death",
+         "name": "支援途中阵亡",
+         "score_display": 6.8,
+         "raw_text": "2 次"
+        }
+       ]
+      },
+      {
+       "axis": "support",
+       "label": "支援",
+       "score_display": 7.2,
+       "subs": [
+        {
+         "key": "heal_shield",
+         "name": "每分钟有效治疗与护盾",
+         "score_display": 7.2,
+         "raw_text": "18"
+        },
+        {
+         "key": "kp",
+         "name": "参团率",
+         "score_display": 6.3,
+         "raw_text": "28%"
+        },
+        {
+         "key": "gank",
+         "name": "每 10 分钟支援",
+         "score_display": 5.3,
+         "raw_text": "0.1"
+        },
+        {
+         "key": "gank_pay",
+         "name": "被支援队友的表现",
+         "score_display": 4.4,
+         "raw_text": "8.1"
+        },
+        {
+         "key": "tf_part",
+         "name": "团战参与率",
+         "score_display": 3.5,
+         "raw_text": "31%"
+        },
+        {
+         "key": "save_ally",
+         "name": "救下队友",
+         "score_display": 3.0,
+         "raw_text": "0 次"
+        }
+       ]
+      },
+      {
+       "axis": "cc",
+       "label": "控制",
+       "score_display": 9.6,
+       "subs": [
+        {
+         "key": "cc_pm",
+         "name": "每分钟控制得分",
+         "score_display": 9.6,
+         "raw_text": "0.7"
+        },
+        {
+         "key": "cc_eff",
+         "name": "每 10 分钟控制后击杀",
+         "score_display": 8.7,
+         "raw_text": "0.2"
+        },
+        {
+         "key": "cc_all",
+         "name": "每分钟控制与减速时长",
+         "score_display": 7.8,
+         "raw_text": "3.7"
+        },
+        {
+         "key": "cc_tf",
+         "name": "团战控制占比",
+         "score_display": 6.9,
+         "raw_text": "6%"
+        }
+       ]
+      },
+      {
+       "axis": "map",
+       "label": "地图控制",
+       "score_display": 8.5,
+       "subs": [
+        {
+         "key": "vis_pm",
+         "name": "每分钟视野得分",
+         "score_display": 8.5,
+         "raw_text": "0.64"
+        },
+        {
+         "key": "wards_pm",
+         "name": "每分钟插眼",
+         "score_display": 7.6,
+         "raw_text": "0.28"
+        },
+        {
+         "key": "pinks_pm",
+         "name": "每分钟真眼",
+         "score_display": 6.6,
+         "raw_text": "0.00"
+        },
+        {
+         "key": "wkill_pm",
+         "name": "每分钟排眼",
+         "score_display": 5.7,
+         "raw_text": "0.00"
+        },
+        {
+         "key": "roam",
+         "name": "每 10 分钟游走",
+         "score_display": 4.8,
+         "raw_text": "0.0"
+        },
+        {
+         "key": "vis_adv",
+         "name": "视野对位差",
+         "score_display": 3.9,
+         "raw_text": "−64%"
+        },
+        {
+         "key": "obj_part",
+         "name": "史诗野怪参与率",
+         "score_display": 3.0,
+         "raw_text": "0%"
+        }
+       ]
+      },
+      {
+       "axis": "survive",
+       "label": "存活",
+       "score_display": 13.8,
+       "subs": [
+        {
+         "key": "alive",
+         "name": "存活时间占比",
+         "score_display": 13.8,
+         "raw_text": "96%"
+        },
+        {
+         "key": "life_avg",
+         "name": "平均每条命",
+         "score_display": 12.9,
+         "raw_text": "6:37"
+        },
+        {
+         "key": "contrib",
+         "name": "存活贡献",
+         "score_display": 12.0,
+         "raw_text": "55"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "axis": "kda",
+       "label": "KDA",
+       "score_display": 7.3,
+       "subs": [
+        {
+         "key": "kills",
+         "name": "每 10 分钟击杀",
+         "score_display": 7.3,
+         "raw_text": "1.1"
+        },
+        {
+         "key": "deaths",
+         "name": "每 10 分钟死亡",
+         "score_display": 6.4,
+         "raw_text": "2.5"
+        },
+        {
+         "key": "assists",
+         "name": "每 10 分钟助攻",
+         "score_display": 5.5,
+         "raw_text": "0.5"
+        },
+        {
+         "key": "kda_ratio",
+         "name": "(击杀 + 助攻) ÷ 死亡",
+         "score_display": 4.6,
+         "raw_text": "0.0"
+        }
+       ]
+      },
+      {
+       "axis": "dmg",
+       "label": "输出",
+       "score_display": 10.0,
+       "subs": [
+        {
+         "key": "dmg_pm",
+         "name": "每分钟伤害",
+         "score_display": 10.0,
+         "raw_text": "814"
+        },
+        {
+         "key": "dmg_share",
+         "name": "伤害占比",
+         "score_display": 9.1,
+         "raw_text": "23%"
+        },
+        {
+         "key": "dmg_late",
+         "name": "对线期后每分钟伤害",
+         "score_display": 7.3,
+         "raw_text": "710"
+        },
+        {
+         "key": "dmg_gold",
+         "name": "每千金币伤害",
+         "score_display": 6.4,
+         "raw_text": "1,120"
+        },
+        {
+         "key": "dmg_tf",
+         "name": "团战伤害占比",
+         "score_display": 5.5,
+         "raw_text": "15%"
+        },
+        {
+         "key": "dmg_death",
+         "name": "平均每次死亡前伤害",
+         "score_display": 4.6,
+         "raw_text": "0"
+        }
+       ]
+      },
+      {
+       "axis": "tank",
+       "label": "承伤",
+       "score_display": 8.9,
+       "subs": [
+        {
+         "key": "tank_pm",
+         "name": "每分钟承伤（含减免）",
+         "score_display": 8.9,
+         "raw_text": "919"
+        },
+        {
+         "key": "taken_pm",
+         "name": "每分钟实际承受伤害",
+         "score_display": 7.9,
+         "raw_text": "596"
+        },
+        {
+         "key": "tank_death",
+         "name": "平均每次死亡前承伤",
+         "score_display": 7.0,
+         "raw_text": "2,708"
+        },
+        {
+         "key": "tank_late",
+         "name": "对线期后每分钟承伤",
+         "score_display": 6.1,
+         "raw_text": "687"
+        },
+        {
+         "key": "tank_tf",
+         "name": "团战承伤占比",
+         "score_display": 5.2,
+         "raw_text": "11%"
+        }
+       ]
+      },
+      {
+       "axis": "farm",
+       "label": "发育",
+       "score_display": 12.8,
+       "subs": [
+        {
+         "key": "cs_pm",
+         "name": "每分钟补刀",
+         "score_display": 12.8,
+         "raw_text": "8.6"
+        },
+        {
+         "key": "gold_pm",
+         "name": "每分钟金币",
+         "score_display": 11.8,
+         "raw_text": "519"
+        },
+        {
+         "key": "lane_cs",
+         "name": "对线期补刀差",
+         "score_display": 10.9,
+         "raw_text": "+8"
+        },
+        {
+         "key": "cs_team",
+         "name": "补刀对比同分路",
+         "score_display": 10.0,
+         "raw_text": "+4%"
+        },
+        {
+         "key": "turret_pm",
+         "name": "每分钟推塔伤害",
+         "score_display": 9.1,
+         "raw_text": "214"
+        },
+        {
+         "key": "neutral_pm",
+         "name": "每分钟野怪与史诗伤害",
+         "score_display": 8.2,
+         "raw_text": "1"
+        },
+        {
+         "key": "lane_adv",
+         "name": "对线期经济与经验差",
+         "score_display": 7.3,
+         "raw_text": "−1,105"
+        },
+        {
+         "key": "roam_death",
+         "name": "支援途中阵亡",
+         "score_display": 6.4,
+         "raw_text": "2.2 次"
+        }
+       ]
+      },
+      {
+       "axis": "support",
+       "label": "支援",
+       "score_display": 7.4,
+       "subs": [
+        {
+         "key": "heal_shield",
+         "name": "每分钟有效治疗与护盾",
+         "score_display": 7.4,
+         "raw_text": "26"
+        },
+        {
+         "key": "kp",
+         "name": "参团率",
+         "score_display": 6.5,
+         "raw_text": "39%"
+        },
+        {
+         "key": "gank",
+         "name": "每 10 分钟支援",
+         "score_display": 5.6,
+         "raw_text": "0.6"
+        },
+        {
+         "key": "gank_pay",
+         "name": "被支援队友的表现",
+         "score_display": 4.7,
+         "raw_text": "8.2"
+        },
+        {
+         "key": "tf_part",
+         "name": "团战参与率",
+         "score_display": 3.8,
+         "raw_text": "53%"
+        },
+        {
+         "key": "save_ally",
+         "name": "救下队友",
+         "score_display": 3.0,
+         "raw_text": "0 次"
+        }
+       ]
+      },
+      {
+       "axis": "cc",
+       "label": "控制",
+       "score_display": 8.5,
+       "subs": [
+        {
+         "key": "cc_pm",
+         "name": "每分钟控制得分",
+         "score_display": 8.5,
+         "raw_text": "0.2"
+        },
+        {
+         "key": "cc_eff",
+         "name": "每 10 分钟控制后击杀",
+         "score_display": 7.6,
+         "raw_text": "0.0"
+        },
+        {
+         "key": "cc_all",
+         "name": "每分钟控制与减速时长",
+         "score_display": 6.6,
+         "raw_text": "0.0"
+        },
+        {
+         "key": "cc_tf",
+         "name": "团战控制占比",
+         "score_display": 5.7,
+         "raw_text": "0%"
+        }
+       ]
+      },
+      {
+       "axis": "map",
+       "label": "地图控制",
+       "score_display": 8.1,
+       "subs": [
+        {
+         "key": "vis_pm",
+         "name": "每分钟视野得分",
+         "score_display": 8.1,
+         "raw_text": "0.52"
+        },
+        {
+         "key": "wards_pm",
+         "name": "每分钟插眼",
+         "score_display": 7.2,
+         "raw_text": "0.23"
+        },
+        {
+         "key": "pinks_pm",
+         "name": "每分钟真眼",
+         "score_display": 6.3,
+         "raw_text": "0.00"
+        },
+        {
+         "key": "wkill_pm",
+         "name": "每分钟排眼",
+         "score_display": 5.3,
+         "raw_text": "0.00"
+        },
+        {
+         "key": "roam",
+         "name": "每 10 分钟游走",
+         "score_display": 4.4,
+         "raw_text": "0.0"
+        },
+        {
+         "key": "vis_adv",
+         "name": "视野对位差",
+         "score_display": 3.5,
+         "raw_text": "−115%"
+        },
+        {
+         "key": "obj_part",
+         "name": "史诗野怪参与率",
+         "score_display": 3.0,
+         "raw_text": "0%"
+        }
+       ]
+      },
+      {
+       "axis": "survive",
+       "label": "存活",
+       "score_display": 13.9,
+       "subs": [
+        {
+         "key": "alive",
+         "name": "存活时间占比",
+         "score_display": 13.9,
+         "raw_text": "96%"
+        },
+        {
+         "key": "life_avg",
+         "name": "平均每条命",
+         "score_display": 13.0,
+         "raw_text": "6:38"
+        },
+        {
+         "key": "contrib",
+         "name": "存活贡献",
+         "score_display": 12.1,
+         "raw_text": "55"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "axis": "kda",
+       "label": "KDA",
+       "score_display": 7.3,
+       "subs": [
+        {
+         "key": "kills",
+         "name": "每 10 分钟击杀",
+         "score_display": 7.3,
+         "raw_text": "0.9"
+        },
+        {
+         "key": "deaths",
+         "name": "每 10 分钟死亡",
+         "score_display": 6.4,
+         "raw_text": "2.2"
+        },
+        {
+         "key": "assists",
+         "name": "每 10 分钟助攻",
+         "score_display": 5.5,
+         "raw_text": "0.5"
+        },
+        {
+         "key": "kda_ratio",
+         "name": "(击杀 + 助攻) ÷ 死亡",
+         "score_display": 4.6,
+         "raw_text": "0.0"
+        }
+       ]
+      },
+      {
+       "axis": "dmg",
+       "label": "输出",
+       "score_display": 9.6,
+       "subs": [
+        {
+         "key": "dmg_pm",
+         "name": "每分钟伤害",
+         "score_display": 9.6,
+         "raw_text": "590"
+        },
+        {
+         "key": "dmg_share",
+         "name": "伤害占比",
+         "score_display": 8.7,
+         "raw_text": "17%"
+        },
+        {
+         "key": "dmg_late",
+         "name": "对线期后每分钟伤害",
+         "score_display": 6.9,
+         "raw_text": "475"
+        },
+        {
+         "key": "dmg_gold",
+         "name": "每千金币伤害",
+         "score_display": 6.0,
+         "raw_text": "894"
+        },
+        {
+         "key": "dmg_tf",
+         "name": "团战伤害占比",
+         "score_display": 5.1,
+         "raw_text": "10%"
+        },
+        {
+         "key": "dmg_death",
+         "name": "平均每次死亡前伤害",
+         "score_display": 4.2,
+         "raw_text": "0"
+        }
+       ]
+      },
+      {
+       "axis": "tank",
+       "label": "承伤",
+       "score_display": 11.8,
+       "subs": [
+        {
+         "key": "tank_pm",
+         "name": "每分钟承伤（含减免）",
+         "score_display": 11.8,
+         "raw_text": "2,312"
+        },
+        {
+         "key": "taken_pm",
+         "name": "每分钟实际承受伤害",
+         "score_display": 10.9,
+         "raw_text": "1,072"
+        },
+        {
+         "key": "tank_death",
+         "name": "平均每次死亡前承伤",
+         "score_display": 10.0,
+         "raw_text": "13,500"
+        },
+        {
+         "key": "tank_late",
+         "name": "对线期后每分钟承伤",
+         "score_display": 9.1,
+         "raw_text": "1,255"
+        },
+        {
+         "key": "tank_tf",
+         "name": "团战承伤占比",
+         "score_display": 8.2,
+         "raw_text": "20%"
+        }
+       ]
+      },
+      {
+       "axis": "farm",
+       "label": "发育",
+       "score_display": 12.5,
+       "subs": [
+        {
+         "key": "cs_pm",
+         "name": "每分钟补刀",
+         "score_display": 12.5,
+         "raw_text": "7.9"
+        },
+        {
+         "key": "gold_pm",
+         "name": "每分钟金币",
+         "score_display": 11.6,
+         "raw_text": "474"
+        },
+        {
+         "key": "lane_cs",
+         "name": "对线期补刀差",
+         "score_display": 10.7,
+         "raw_text": "+4"
+        },
+        {
+         "key": "cs_team",
+         "name": "补刀对比同分路",
+         "score_display": 9.8,
+         "raw_text": "+2%"
+        },
+        {
+         "key": "turret_pm",
+         "name": "每分钟推塔伤害",
+         "score_display": 8.9,
+         "raw_text": "7"
+        },
+        {
+         "key": "neutral_pm",
+         "name": "每分钟野怪与史诗伤害",
+         "score_display": 7.9,
+         "raw_text": "590"
+        },
+        {
+         "key": "lane_adv",
+         "name": "对线期经济与经验差",
+         "score_display": 7.0,
+         "raw_text": "−1,188"
+        },
+        {
+         "key": "roam_death",
+         "name": "支援途中阵亡",
+         "score_display": 6.1,
+         "raw_text": "2.3 次"
+        }
+       ]
+      },
+      {
+       "axis": "support",
+       "label": "支援",
+       "score_display": 7.8,
+       "subs": [
+        {
+         "key": "heal_shield",
+         "name": "每分钟有效治疗与护盾",
+         "score_display": 7.8,
+         "raw_text": "38"
+        },
+        {
+         "key": "kp",
+         "name": "参团率",
+         "score_display": 6.9,
+         "raw_text": "42%"
+        },
+        {
+         "key": "gank",
+         "name": "每 10 分钟支援",
+         "score_display": 6.0,
+         "raw_text": "0.7"
+        },
+        {
+         "key": "gank_pay",
+         "name": "被支援队友的表现",
+         "score_display": 5.1,
+         "raw_text": "8.4"
+        },
+        {
+         "key": "tf_part",
+         "name": "团战参与率",
+         "score_display": 4.2,
+         "raw_text": "55%"
+        },
+        {
+         "key": "save_ally",
+         "name": "救下队友",
+         "score_display": 3.3,
+         "raw_text": "0 次"
+        }
+       ]
+      },
+      {
+       "axis": "cc",
+       "label": "控制",
+       "score_display": 10.3,
+       "subs": [
+        {
+         "key": "cc_pm",
+         "name": "每分钟控制得分",
+         "score_display": 10.3,
+         "raw_text": "0.9"
+        },
+        {
+         "key": "cc_eff",
+         "name": "每 10 分钟控制后击杀",
+         "score_display": 9.4,
+         "raw_text": "1.5"
+        },
+        {
+         "key": "cc_all",
+         "name": "每分钟控制与减速时长",
+         "score_display": 8.5,
+         "raw_text": "12.8"
+        },
+        {
+         "key": "cc_tf",
+         "name": "团战控制占比",
+         "score_display": 7.6,
+         "raw_text": "21%"
+        }
+       ]
+      },
+      {
+       "axis": "map",
+       "label": "地图控制",
+       "score_display": 9.8,
+       "subs": [
+        {
+         "key": "vis_pm",
+         "name": "每分钟视野得分",
+         "score_display": 9.8,
+         "raw_text": "0.94"
+        },
+        {
+         "key": "wards_pm",
+         "name": "每分钟插眼",
+         "score_display": 8.9,
+         "raw_text": "0.14"
+        },
+        {
+         "key": "pinks_pm",
+         "name": "每分钟真眼",
+         "score_display": 7.9,
+         "raw_text": "0.01"
+        },
+        {
+         "key": "wkill_pm",
+         "name": "每分钟排眼",
+         "score_display": 7.0,
+         "raw_text": "0.03"
+        },
+        {
+         "key": "roam",
+         "name": "每 10 分钟游走",
+         "score_display": 6.1,
+         "raw_text": "0.5"
+        },
+        {
+         "key": "vis_adv",
+         "name": "视野对位差",
+         "score_display": 5.2,
+         "raw_text": "−58%"
+        },
+        {
+         "key": "obj_part",
+         "name": "史诗野怪参与率",
+         "score_display": 4.3,
+         "raw_text": "85%"
+        }
+       ]
+      },
+      {
+       "axis": "survive",
+       "label": "存活",
+       "score_display": 13.8,
+       "subs": [
+        {
+         "key": "alive",
+         "name": "存活时间占比",
+         "score_display": 13.8,
+         "raw_text": "98%"
+        },
+        {
+         "key": "life_avg",
+         "name": "平均每条命",
+         "score_display": 12.9,
+         "raw_text": "9:16"
+        },
+        {
+         "key": "contrib",
+         "name": "存活贡献",
+         "score_display": 12.0,
+         "raw_text": "55"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "axis": "kda",
+       "label": "KDA",
+       "score_display": 7.6,
+       "subs": [
+        {
+         "key": "kills",
+         "name": "每 10 分钟击杀",
+         "score_display": 7.6,
+         "raw_text": "0.3"
+        },
+        {
+         "key": "deaths",
+         "name": "每 10 分钟死亡",
+         "score_display": 6.6,
+         "raw_text": "2.4"
+        },
+        {
+         "key": "assists",
+         "name": "每 10 分钟助攻",
+         "score_display": 5.7,
+         "raw_text": "2.2"
+        },
+        {
+         "key": "kda_ratio",
+         "name": "(击杀 + 助攻) ÷ 死亡",
+         "score_display": 4.8,
+         "raw_text": "0.0"
+        }
+       ]
+      },
+      {
+       "axis": "dmg",
+       "label": "输出",
+       "score_display": 7.7,
+       "subs": [
+        {
+         "key": "dmg_pm",
+         "name": "每分钟伤害",
+         "score_display": 7.7,
+         "raw_text": "232"
+        },
+        {
+         "key": "dmg_share",
+         "name": "伤害占比",
+         "score_display": 6.8,
+         "raw_text": "6%"
+        },
+        {
+         "key": "dmg_late",
+         "name": "对线期后每分钟伤害",
+         "score_display": 5.0,
+         "raw_text": "6"
+        },
+        {
+         "key": "dmg_gold",
+         "name": "每千金币伤害",
+         "score_display": 4.0,
+         "raw_text": "257"
+        },
+        {
+         "key": "dmg_tf",
+         "name": "团战伤害占比",
+         "score_display": 3.1,
+         "raw_text": "0%"
+        },
+        {
+         "key": "dmg_death",
+         "name": "平均每次死亡前伤害",
+         "score_display": 3.0,
+         "raw_text": "0"
+        }
+       ]
+      },
+      {
+       "axis": "tank",
+       "label": "承伤",
+       "score_display": 10.2,
+       "subs": [
+        {
+         "key": "tank_pm",
+         "name": "每分钟承伤（含减免）",
+         "score_display": 10.2,
+         "raw_text": "1,392"
+        },
+        {
+         "key": "taken_pm",
+         "name": "每分钟实际承受伤害",
+         "score_display": 9.2,
+         "raw_text": "690"
+        },
+        {
+         "key": "tank_death",
+         "name": "平均每次死亡前承伤",
+         "score_display": 8.3,
+         "raw_text": "4,750"
+        },
+        {
+         "key": "tank_late",
+         "name": "对线期后每分钟承伤",
+         "score_display": 7.4,
+         "raw_text": "764"
+        },
+        {
+         "key": "tank_tf",
+         "name": "团战承伤占比",
+         "score_display": 6.5,
+         "raw_text": "14%"
+        }
+       ]
+      },
+      {
+       "axis": "farm",
+       "label": "发育",
+       "score_display": 10.2,
+       "subs": [
+        {
+         "key": "cs_pm",
+         "name": "每分钟补刀",
+         "score_display": 10.2,
+         "raw_text": "1.2"
+        },
+        {
+         "key": "gold_pm",
+         "name": "每分钟金币",
+         "score_display": 9.2,
+         "raw_text": "292"
+        },
+        {
+         "key": "lane_cs",
+         "name": "对线期补刀差",
+         "score_display": 8.3,
+         "raw_text": "−2"
+        },
+        {
+         "key": "cs_team",
+         "name": "补刀对比同分路",
+         "score_display": 7.4,
+         "raw_text": "−14%"
+        },
+        {
+         "key": "turret_pm",
+         "name": "每分钟推塔伤害",
+         "score_display": 6.5,
+         "raw_text": "0"
+        },
+        {
+         "key": "neutral_pm",
+         "name": "每分钟野怪与史诗伤害",
+         "score_display": 5.6,
+         "raw_text": "0"
+        },
+        {
+         "key": "lane_adv",
+         "name": "对线期经济与经验差",
+         "score_display": 4.7,
+         "raw_text": "−1,665"
+        },
+        {
+         "key": "roam_death",
+         "name": "支援途中阵亡",
+         "score_display": 3.8,
+         "raw_text": "3.2 次"
+        }
+       ]
+      },
+      {
+       "axis": "support",
+       "label": "支援",
+       "score_display": 7.7,
+       "subs": [
+        {
+         "key": "heal_shield",
+         "name": "每分钟有效治疗与护盾",
+         "score_display": 7.7,
+         "raw_text": "120"
+        },
+        {
+         "key": "kp",
+         "name": "参团率",
+         "score_display": 6.8,
+         "raw_text": "48%"
+        },
+        {
+         "key": "gank",
+         "name": "每 10 分钟支援",
+         "score_display": 5.9,
+         "raw_text": "0.1"
+        },
+        {
+         "key": "gank_pay",
+         "name": "被支援队友的表现",
+         "score_display": 5.0,
+         "raw_text": "8.3"
+        },
+        {
+         "key": "tf_part",
+         "name": "团战参与率",
+         "score_display": 4.0,
+         "raw_text": "62%"
+        },
+        {
+         "key": "save_ally",
+         "name": "救下队友",
+         "score_display": 3.1,
+         "raw_text": "0 次"
+        }
+       ]
+      },
+      {
+       "axis": "cc",
+       "label": "控制",
+       "score_display": 14.7,
+       "subs": [
+        {
+         "key": "cc_pm",
+         "name": "每分钟控制得分",
+         "score_display": 14.7,
+         "raw_text": "2.3"
+        },
+        {
+         "key": "cc_eff",
+         "name": "每 10 分钟控制后击杀",
+         "score_display": 13.8,
+         "raw_text": "4.4"
+        },
+        {
+         "key": "cc_all",
+         "name": "每分钟控制与减速时长",
+         "score_display": 12.9,
+         "raw_text": "10.4"
+        },
+        {
+         "key": "cc_tf",
+         "name": "团战控制占比",
+         "score_display": 12.0,
+         "raw_text": "27%"
+        }
+       ]
+      },
+      {
+       "axis": "map",
+       "label": "地图控制",
+       "score_display": 14.7,
+       "subs": [
+        {
+         "key": "vis_pm",
+         "name": "每分钟视野得分",
+         "score_display": 14.7,
+         "raw_text": "3.20"
+        },
+        {
+         "key": "wards_pm",
+         "name": "每分钟插眼",
+         "score_display": 13.8,
+         "raw_text": "1.26"
+        },
+        {
+         "key": "pinks_pm",
+         "name": "每分钟真眼",
+         "score_display": 12.9,
+         "raw_text": "0.23"
+        },
+        {
+         "key": "wkill_pm",
+         "name": "每分钟排眼",
+         "score_display": 12.0,
+         "raw_text": "0.30"
+        },
+        {
+         "key": "roam",
+         "name": "每 10 分钟游走",
+         "score_display": 11.1,
+         "raw_text": "1.5"
+        },
+        {
+         "key": "vis_adv",
+         "name": "视野对位差",
+         "score_display": 10.2,
+         "raw_text": "+6%"
+        },
+        {
+         "key": "obj_part",
+         "name": "史诗野怪参与率",
+         "score_display": 9.2,
+         "raw_text": "48%"
+        }
+       ]
+      },
+      {
+       "axis": "survive",
+       "label": "存活",
+       "score_display": 14.1,
+       "subs": [
+        {
+         "key": "alive",
+         "name": "存活时间占比",
+         "score_display": 14.1,
+         "raw_text": "97%"
+        },
+        {
+         "key": "life_avg",
+         "name": "平均每条命",
+         "score_display": 13.1,
+         "raw_text": "6:41"
+        },
+        {
+         "key": "contrib",
+         "name": "存活贡献",
+         "score_display": 12.2,
+         "raw_text": "55"
+        }
+       ]
+      }
+     ]
+    ],
+    "en": [
+     [
+      {
+       "axis": "kda",
+       "label": "KDA",
+       "score_display": 10.3,
+       "subs": [
+        {
+         "key": "kills",
+         "name": "Kills per 10 min",
+         "score_display": 10.3,
+         "raw_text": "2.4"
+        },
+        {
+         "key": "deaths",
+         "name": "Deaths per 10 min",
+         "score_display": 9.4,
+         "raw_text": "2.0"
+        },
+        {
+         "key": "assists",
+         "name": "Assists per 10 min",
+         "score_display": 8.5,
+         "raw_text": "1.6"
+        },
+        {
+         "key": "kda_ratio",
+         "name": "(K + A) ÷ D",
+         "score_display": 7.6,
+         "raw_text": "0.4"
+        }
+       ]
+      },
+      {
+       "axis": "dmg",
+       "label": "Damage",
+       "score_display": 14.7,
+       "subs": [
+        {
+         "key": "dmg_pm",
+         "name": "Damage/min",
+         "score_display": 14.7,
+         "raw_text": "1,300"
+        },
+        {
+         "key": "dmg_share",
+         "name": "Damage share",
+         "score_display": 13.8,
+         "raw_text": "33%"
+        },
+        {
+         "key": "dmg_late",
+         "name": "Late damage/min",
+         "score_display": 12.0,
+         "raw_text": "1,493"
+        },
+        {
+         "key": "dmg_gold",
+         "name": "Damage per 1k gold",
+         "score_display": 11.1,
+         "raw_text": "1,840"
+        },
+        {
+         "key": "dmg_tf",
+         "name": "Fight damage share",
+         "score_display": 10.2,
+         "raw_text": "26%"
+        },
+        {
+         "key": "dmg_death",
+         "name": "Damage per death",
+         "score_display": 9.2,
+         "raw_text": "3,650"
+        }
+       ]
+      },
+      {
+       "axis": "tank",
+       "label": "Tank",
+       "score_display": 9.4,
+       "subs": [
+        {
+         "key": "tank_pm",
+         "name": "Taken + blocked/min",
+         "score_display": 9.4,
+         "raw_text": "984"
+        },
+        {
+         "key": "taken_pm",
+         "name": "Damage taken/min",
+         "score_display": 8.5,
+         "raw_text": "624"
+        },
+        {
+         "key": "tank_death",
+         "name": "Taken per death",
+         "score_display": 7.6,
+         "raw_text": "3,338"
+        },
+        {
+         "key": "tank_late",
+         "name": "Late taken/min",
+         "score_display": 6.6,
+         "raw_text": "729"
+        },
+        {
+         "key": "tank_tf",
+         "name": "Fight taken share",
+         "score_display": 5.7,
+         "raw_text": "11%"
+        }
+       ]
+      },
+      {
+       "axis": "farm",
+       "label": "Economy",
+       "score_display": 14.7,
+       "subs": [
+        {
+         "key": "cs_pm",
+         "name": "CS/min",
+         "score_display": 14.7,
+         "raw_text": "9.3"
+        },
+        {
+         "key": "gold_pm",
+         "name": "Gold/min",
+         "score_display": 13.8,
+         "raw_text": "564"
+        },
+        {
+         "key": "lane_cs",
+         "name": "Lane CS lead",
+         "score_display": 12.9,
+         "raw_text": "+18"
+        },
+        {
+         "key": "cs_team",
+         "name": "CS vs. role average",
+         "score_display": 12.0,
+         "raw_text": "+17%"
+        },
+        {
+         "key": "turret_pm",
+         "name": "Tower damage/min",
+         "score_display": 11.1,
+         "raw_text": "296"
+        },
+        {
+         "key": "neutral_pm",
+         "name": "Monster damage/min",
+         "score_display": 10.2,
+         "raw_text": "112"
+        },
+        {
+         "key": "lane_adv",
+         "name": "Lane gold & XP lead",
+         "score_display": 9.2,
+         "raw_text": "−130"
+        },
+        {
+         "key": "roam_death",
+         "name": "Deaths on roams",
+         "score_display": 8.3,
+         "raw_text": "1.4×"
+        }
+       ]
+      },
+      {
+       "axis": "support",
+       "label": "Support",
+       "score_display": 9.6,
+       "subs": [
+        {
+         "key": "heal_shield",
+         "name": "Heal & shield/min",
+         "score_display": 9.6,
+         "raw_text": "94"
+        },
+        {
+         "key": "kp",
+         "name": "Kill participation",
+         "score_display": 8.7,
+         "raw_text": "47%"
+        },
+        {
+         "key": "gank",
+         "name": "Ganks per 10 min",
+         "score_display": 7.8,
+         "raw_text": "1.1"
+        },
+        {
+         "key": "gank_pay",
+         "name": "Helped allies' rating",
+         "score_display": 6.9,
+         "raw_text": "9.2"
+        },
+        {
+         "key": "tf_part",
+         "name": "Fight participation",
+         "score_display": 6.0,
+         "raw_text": "62%"
+        },
+        {
+         "key": "save_ally",
+         "name": "Allies saved",
+         "score_display": 5.1,
+         "raw_text": "0×"
+        }
+       ]
+      },
+      {
+       "axis": "cc",
+       "label": "Control",
+       "score_display": 9.0,
+       "subs": [
+        {
+         "key": "cc_pm",
+         "name": "CC score/min",
+         "score_display": 9.0,
+         "raw_text": "0.3"
+        },
+        {
+         "key": "cc_eff",
+         "name": "CC kills per 10 min",
+         "score_display": 8.1,
+         "raw_text": "0.0"
+        },
+        {
+         "key": "cc_all",
+         "name": "CC & slow time/min",
+         "score_display": 7.2,
+         "raw_text": "0.0"
+        },
+        {
+         "key": "cc_tf",
+         "name": "Fight CC share",
+         "score_display": 6.3,
+         "raw_text": "0%"
+        }
+       ]
+      },
+      {
+       "axis": "map",
+       "label": "Map control",
+       "score_display": 8.2,
+       "subs": [
+        {
+         "key": "vis_pm",
+         "name": "Vision score/min",
+         "score_display": 8.2,
+         "raw_text": "0.53"
+        },
+        {
+         "key": "wards_pm",
+         "name": "Wards placed/min",
+         "score_display": 7.3,
+         "raw_text": "0.24"
+        },
+        {
+         "key": "pinks_pm",
+         "name": "Control wards/min",
+         "score_display": 6.4,
+         "raw_text": "0.00"
+        },
+        {
+         "key": "wkill_pm",
+         "name": "Wards cleared/min",
+         "score_display": 5.5,
+         "raw_text": "0.00"
+        },
+        {
+         "key": "roam",
+         "name": "Roams per 10 min",
+         "score_display": 4.6,
+         "raw_text": "0.0"
+        },
+        {
+         "key": "vis_adv",
+         "name": "Vision vs. opponent",
+         "score_display": 3.7,
+         "raw_text": "−112%"
+        },
+        {
+         "key": "obj_part",
+         "name": "Objective presence",
+         "score_display": 3.0,
+         "raw_text": "0%"
+        }
+       ]
+      },
+      {
+       "axis": "survive",
+       "label": "Survival",
+       "score_display": 14.3,
+       "subs": [
+        {
+         "key": "alive",
+         "name": "Time alive",
+         "score_display": 14.3,
+         "raw_text": "97%"
+        },
+        {
+         "key": "life_avg",
+         "name": "Average life",
+         "score_display": 13.4,
+         "raw_text": "6:57"
+        },
+        {
+         "key": "contrib",
+         "name": "Impact while alive",
+         "score_display": 12.5,
+         "raw_text": "56"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "axis": "kda",
+       "label": "KDA",
+       "score_display": 14.7,
+       "subs": [
+        {
+         "key": "kills",
+         "name": "Kills per 10 min",
+         "score_display": 14.7,
+         "raw_text": "4.0"
+        },
+        {
+         "key": "deaths",
+         "name": "Deaths per 10 min",
+         "score_display": 13.8,
+         "raw_text": "1.1"
+        },
+        {
+         "key": "assists",
+         "name": "Assists per 10 min",
+         "score_display": 12.9,
+         "raw_text": "3.0"
+        },
+        {
+         "key": "kda_ratio",
+         "name": "(K + A) ÷ D",
+         "score_display": 12.0,
+         "raw_text": "4.4"
+        }
+       ]
+      },
+      {
+       "axis": "dmg",
+       "label": "Damage",
+       "score_display": 13.9,
+       "subs": [
+        {
+         "key": "dmg_pm",
+         "name": "Damage/min",
+         "score_display": 13.9,
+         "raw_text": "1,086"
+        },
+        {
+         "key": "dmg_share",
+         "name": "Damage share",
+         "score_display": 13.0,
+         "raw_text": "30%"
+        },
+        {
+         "key": "dmg_late",
+         "name": "Late damage/min",
+         "score_display": 11.2,
+         "raw_text": "1,244"
+        },
+        {
+         "key": "dmg_gold",
+         "name": "Damage per 1k gold",
+         "score_display": 10.3,
+         "raw_text": "1,877"
+        },
+        {
+         "key": "dmg_tf",
+         "name": "Fight damage share",
+         "score_display": 9.4,
+         "raw_text": "21%"
+        },
+        {
+         "key": "dmg_death",
+         "name": "Damage per death",
+         "score_display": 8.5,
+         "raw_text": "2,980"
+        }
+       ]
+      },
+      {
+       "axis": "tank",
+       "label": "Tank",
+       "score_display": 11.2,
+       "subs": [
+        {
+         "key": "tank_pm",
+         "name": "Taken + blocked/min",
+         "score_display": 11.2,
+         "raw_text": "1,559"
+        },
+        {
+         "key": "taken_pm",
+         "name": "Damage taken/min",
+         "score_display": 10.3,
+         "raw_text": "818"
+        },
+        {
+         "key": "tank_death",
+         "name": "Taken per death",
+         "score_display": 9.4,
+         "raw_text": "8,070"
+        },
+        {
+         "key": "tank_late",
+         "name": "Late taken/min",
+         "score_display": 8.5,
+         "raw_text": "906"
+        },
+        {
+         "key": "tank_tf",
+         "name": "Fight taken share",
+         "score_display": 7.6,
+         "raw_text": "15%"
+        }
+       ]
+      },
+      {
+       "axis": "farm",
+       "label": "Economy",
+       "score_display": 13.1,
+       "subs": [
+        {
+         "key": "cs_pm",
+         "name": "CS/min",
+         "score_display": 13.1,
+         "raw_text": "8.2"
+        },
+        {
+         "key": "gold_pm",
+         "name": "Gold/min",
+         "score_display": 12.2,
+         "raw_text": "460"
+        },
+        {
+         "key": "lane_cs",
+         "name": "Lane CS lead",
+         "score_display": 11.3,
+         "raw_text": "+10"
+        },
+        {
+         "key": "cs_team",
+         "name": "CS vs. role average",
+         "score_display": 10.4,
+         "raw_text": "+6%"
+        },
+        {
+         "key": "turret_pm",
+         "name": "Tower damage/min",
+         "score_display": 9.5,
+         "raw_text": "205"
+        },
+        {
+         "key": "neutral_pm",
+         "name": "Monster damage/min",
+         "score_display": 8.6,
+         "raw_text": "7"
+        },
+        {
+         "key": "lane_adv",
+         "name": "Lane gold & XP lead",
+         "score_display": 7.7,
+         "raw_text": "−910"
+        },
+        {
+         "key": "roam_death",
+         "name": "Deaths on roams",
+         "score_display": 6.8,
+         "raw_text": "2×"
+        }
+       ]
+      },
+      {
+       "axis": "support",
+       "label": "Support",
+       "score_display": 14.7,
+       "subs": [
+        {
+         "key": "heal_shield",
+         "name": "Heal & shield/min",
+         "score_display": 14.7,
+         "raw_text": "250"
+        },
+        {
+         "key": "kp",
+         "name": "Kill participation",
+         "score_display": 13.8,
+         "raw_text": "64%"
+        },
+        {
+         "key": "gank",
+         "name": "Ganks per 10 min",
+         "score_display": 12.9,
+         "raw_text": "3.1"
+        },
+        {
+         "key": "gank_pay",
+         "name": "Helped allies' rating",
+         "score_display": 12.0,
+         "raw_text": "11.3"
+        },
+        {
+         "key": "tf_part",
+         "name": "Fight participation",
+         "score_display": 11.1,
+         "raw_text": "78%"
+        },
+        {
+         "key": "save_ally",
+         "name": "Allies saved",
+         "score_display": 10.2,
+         "raw_text": "0.7×"
+        }
+       ]
+      },
+      {
+       "axis": "cc",
+       "label": "Control",
+       "score_display": 10.8,
+       "subs": [
+        {
+         "key": "cc_pm",
+         "name": "CC score/min",
+         "score_display": 10.8,
+         "raw_text": "0.9"
+        },
+        {
+         "key": "cc_eff",
+         "name": "CC kills per 10 min",
+         "score_display": 9.9,
+         "raw_text": "1.0"
+        },
+        {
+         "key": "cc_all",
+         "name": "CC & slow time/min",
+         "score_display": 9.0,
+         "raw_text": "5.4"
+        },
+        {
+         "key": "cc_tf",
+         "name": "Fight CC share",
+         "score_display": 8.1,
+         "raw_text": "7%"
+        }
+       ]
+      },
+      {
+       "axis": "map",
+       "label": "Map control",
+       "score_display": 9.0,
+       "subs": [
+        {
+         "key": "vis_pm",
+         "name": "Vision score/min",
+         "score_display": 9.0,
+         "raw_text": "0.61"
+        },
+        {
+         "key": "wards_pm",
+         "name": "Wards placed/min",
+         "score_display": 8.1,
+         "raw_text": "0.25"
+        },
+        {
+         "key": "pinks_pm",
+         "name": "Control wards/min",
+         "score_display": 7.2,
+         "raw_text": "0.00"
+        },
+        {
+         "key": "wkill_pm",
+         "name": "Wards cleared/min",
+         "score_display": 6.3,
+         "raw_text": "0.00"
+        },
+        {
+         "key": "roam",
+         "name": "Roams per 10 min",
+         "score_display": 5.3,
+         "raw_text": "0.0"
+        },
+        {
+         "key": "vis_adv",
+         "name": "Vision vs. opponent",
+         "score_display": 4.4,
+         "raw_text": "−78%"
+        },
+        {
+         "key": "obj_part",
+         "name": "Objective presence",
+         "score_display": 3.5,
+         "raw_text": "0%"
+        }
+       ]
+      },
+      {
+       "axis": "survive",
+       "label": "Survival",
+       "score_display": 14.4,
+       "subs": [
+        {
+         "key": "alive",
+         "name": "Time alive",
+         "score_display": 14.4,
+         "raw_text": "98%"
+        },
+        {
+         "key": "life_avg",
+         "name": "Average life",
+         "score_display": 13.5,
+         "raw_text": "9:23"
+        },
+        {
+         "key": "contrib",
+         "name": "Impact while alive",
+         "score_display": 12.6,
+         "raw_text": "57"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "axis": "kda",
+       "label": "KDA",
+       "score_display": 8.5,
+       "subs": [
+        {
+         "key": "kills",
+         "name": "Kills per 10 min",
+         "score_display": 8.5,
+         "raw_text": "1.4"
+        },
+        {
+         "key": "deaths",
+         "name": "Deaths per 10 min",
+         "score_display": 7.6,
+         "raw_text": "2.0"
+        },
+        {
+         "key": "assists",
+         "name": "Assists per 10 min",
+         "score_display": 6.6,
+         "raw_text": "1.1"
+        },
+        {
+         "key": "kda_ratio",
+         "name": "(K + A) ÷ D",
+         "score_display": 5.7,
+         "raw_text": "0.0"
+        }
+       ]
+      },
+      {
+       "axis": "dmg",
+       "label": "Damage",
+       "score_display": 10.9,
+       "subs": [
+        {
+         "key": "dmg_pm",
+         "name": "Damage/min",
+         "score_display": 10.9,
+         "raw_text": "696"
+        },
+        {
+         "key": "dmg_share",
+         "name": "Damage share",
+         "score_display": 10.0,
+         "raw_text": "19%"
+        },
+        {
+         "key": "dmg_late",
+         "name": "Late damage/min",
+         "score_display": 8.2,
+         "raw_text": "662"
+        },
+        {
+         "key": "dmg_gold",
+         "name": "Damage per 1k gold",
+         "score_display": 7.3,
+         "raw_text": "1,081"
+        },
+        {
+         "key": "dmg_tf",
+         "name": "Fight damage share",
+         "score_display": 6.4,
+         "raw_text": "12%"
+        },
+        {
+         "key": "dmg_death",
+         "name": "Damage per death",
+         "score_display": 5.5,
+         "raw_text": "0"
+        }
+       ]
+      },
+      {
+       "axis": "tank",
+       "label": "Tank",
+       "score_display": 13.3,
+       "subs": [
+        {
+         "key": "tank_pm",
+         "name": "Taken + blocked/min",
+         "score_display": 13.3,
+         "raw_text": "2,656"
+        },
+        {
+         "key": "taken_pm",
+         "name": "Damage taken/min",
+         "score_display": 12.4,
+         "raw_text": "1,174"
+        },
+        {
+         "key": "tank_death",
+         "name": "Taken per death",
+         "score_display": 11.5,
+         "raw_text": "17,625"
+        },
+        {
+         "key": "tank_late",
+         "name": "Late taken/min",
+         "score_display": 10.5,
+         "raw_text": "1,420"
+        },
+        {
+         "key": "tank_tf",
+         "name": "Fight taken share",
+         "score_display": 9.6,
+         "raw_text": "22%"
+        }
+       ]
+      },
+      {
+       "axis": "farm",
+       "label": "Economy",
+       "score_display": 12.5,
+       "subs": [
+        {
+         "key": "cs_pm",
+         "name": "CS/min",
+         "score_display": 12.5,
+         "raw_text": "7.9"
+        },
+        {
+         "key": "gold_pm",
+         "name": "Gold/min",
+         "score_display": 11.6,
+         "raw_text": "474"
+        },
+        {
+         "key": "lane_cs",
+         "name": "Lane CS lead",
+         "score_display": 10.7,
+         "raw_text": "+4"
+        },
+        {
+         "key": "cs_team",
+         "name": "CS vs. role average",
+         "score_display": 9.8,
+         "raw_text": "+2%"
+        },
+        {
+         "key": "turret_pm",
+         "name": "Tower damage/min",
+         "score_display": 8.9,
+         "raw_text": "7"
+        },
+        {
+         "key": "neutral_pm",
+         "name": "Monster damage/min",
+         "score_display": 7.9,
+         "raw_text": "590"
+        },
+        {
+         "key": "lane_adv",
+         "name": "Lane gold & XP lead",
+         "score_display": 7.0,
+         "raw_text": "−1,188"
+        },
+        {
+         "key": "roam_death",
+         "name": "Deaths on roams",
+         "score_display": 6.1,
+         "raw_text": "2.3×"
+        }
+       ]
+      },
+      {
+       "axis": "support",
+       "label": "Support",
+       "score_display": 9.1,
+       "subs": [
+        {
+         "key": "heal_shield",
+         "name": "Heal & shield/min",
+         "score_display": 9.1,
+         "raw_text": "78"
+        },
+        {
+         "key": "kp",
+         "name": "Kill participation",
+         "score_display": 8.2,
+         "raw_text": "47%"
+        },
+        {
+         "key": "gank",
+         "name": "Ganks per 10 min",
+         "score_display": 7.3,
+         "raw_text": "1.2"
+        },
+        {
+         "key": "gank_pay",
+         "name": "Helped allies' rating",
+         "score_display": 6.4,
+         "raw_text": "9.0"
+        },
+        {
+         "key": "tf_part",
+         "name": "Fight participation",
+         "score_display": 5.5,
+         "raw_text": "60%"
+        },
+        {
+         "key": "save_ally",
+         "name": "Allies saved",
+         "score_display": 4.6,
+         "raw_text": "0×"
+        }
+       ]
+      },
+      {
+       "axis": "cc",
+       "label": "Control",
+       "score_display": 13.9,
+       "subs": [
+        {
+         "key": "cc_pm",
+         "name": "CC score/min",
+         "score_display": 13.9,
+         "raw_text": "1.4"
+        },
+        {
+         "key": "cc_eff",
+         "name": "CC kills per 10 min",
+         "score_display": 13.0,
+         "raw_text": "3.2"
+        },
+        {
+         "key": "cc_all",
+         "name": "CC & slow time/min",
+         "score_display": 12.1,
+         "raw_text": "20.5"
+        },
+        {
+         "key": "cc_tf",
+         "name": "Fight CC share",
+         "score_display": 11.2,
+         "raw_text": "34%"
+        }
+       ]
+      },
+      {
+       "axis": "map",
+       "label": "Map control",
+       "score_display": 10.4,
+       "subs": [
+        {
+         "key": "vis_pm",
+         "name": "Vision score/min",
+         "score_display": 10.4,
+         "raw_text": "0.99"
+        },
+        {
+         "key": "wards_pm",
+         "name": "Wards placed/min",
+         "score_display": 9.5,
+         "raw_text": "0.17"
+        },
+        {
+         "key": "pinks_pm",
+         "name": "Control wards/min",
+         "score_display": 8.6,
+         "raw_text": "0.02"
+        },
+        {
+         "key": "wkill_pm",
+         "name": "Wards cleared/min",
+         "score_display": 7.7,
+         "raw_text": "0.05"
+        },
+        {
+         "key": "roam",
+         "name": "Roams per 10 min",
+         "score_display": 6.8,
+         "raw_text": "0.9"
+        },
+        {
+         "key": "vis_adv",
+         "name": "Vision vs. opponent",
+         "score_display": 5.9,
+         "raw_text": "−49%"
+        },
+        {
+         "key": "obj_part",
+         "name": "Objective presence",
+         "score_display": 5.0,
+         "raw_text": "86%"
+        }
+       ]
+      },
+      {
+       "axis": "survive",
+       "label": "Survival",
+       "score_display": 14.1,
+       "subs": [
+        {
+         "key": "alive",
+         "name": "Time alive",
+         "score_display": 14.1,
+         "raw_text": "98%"
+        },
+        {
+         "key": "life_avg",
+         "name": "Average life",
+         "score_display": 13.1,
+         "raw_text": "9:37"
+        },
+        {
+         "key": "contrib",
+         "name": "Impact while alive",
+         "score_display": 12.2,
+         "raw_text": "55"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "axis": "kda",
+       "label": "KDA",
+       "score_display": 7.3,
+       "subs": [
+        {
+         "key": "kills",
+         "name": "Kills per 10 min",
+         "score_display": 7.3,
+         "raw_text": "0.7"
+        },
+        {
+         "key": "deaths",
+         "name": "Deaths per 10 min",
+         "score_display": 6.4,
+         "raw_text": "2.4"
+        },
+        {
+         "key": "assists",
+         "name": "Assists per 10 min",
+         "score_display": 5.5,
+         "raw_text": "0.4"
+        },
+        {
+         "key": "kda_ratio",
+         "name": "(K + A) ÷ D",
+         "score_display": 4.6,
+         "raw_text": "0.0"
+        }
+       ]
+      },
+      {
+       "axis": "dmg",
+       "label": "Damage",
+       "score_display": 10.4,
+       "subs": [
+        {
+         "key": "dmg_pm",
+         "name": "Damage/min",
+         "score_display": 10.4,
+         "raw_text": "795"
+        },
+        {
+         "key": "dmg_share",
+         "name": "Damage share",
+         "score_display": 9.5,
+         "raw_text": "22%"
+        },
+        {
+         "key": "dmg_late",
+         "name": "Late damage/min",
+         "score_display": 7.7,
+         "raw_text": "722"
+        },
+        {
+         "key": "dmg_gold",
+         "name": "Damage per 1k gold",
+         "score_display": 6.8,
+         "raw_text": "1,433"
+        },
+        {
+         "key": "dmg_tf",
+         "name": "Fight damage share",
+         "score_display": 5.9,
+         "raw_text": "13%"
+        },
+        {
+         "key": "dmg_death",
+         "name": "Damage per death",
+         "score_display": 5.0,
+         "raw_text": "0"
+        }
+       ]
+      },
+      {
+       "axis": "tank",
+       "label": "Tank",
+       "score_display": 14.7,
+       "subs": [
+        {
+         "key": "tank_pm",
+         "name": "Taken + blocked/min",
+         "score_display": 14.7,
+         "raw_text": "3,100"
+        },
+        {
+         "key": "taken_pm",
+         "name": "Damage taken/min",
+         "score_display": 13.8,
+         "raw_text": "1,308"
+        },
+        {
+         "key": "tank_death",
+         "name": "Taken per death",
+         "score_display": 12.9,
+         "raw_text": "20,680"
+        },
+        {
+         "key": "tank_late",
+         "name": "Late taken/min",
+         "score_display": 12.0,
+         "raw_text": "1,635"
+        },
+        {
+         "key": "tank_tf",
+         "name": "Fight taken share",
+         "score_display": 11.1,
+         "raw_text": "26%"
+        }
+       ]
+      },
+      {
+       "axis": "farm",
+       "label": "Economy",
+       "score_display": 13.1,
+       "subs": [
+        {
+         "key": "cs_pm",
+         "name": "CS/min",
+         "score_display": 13.1,
+         "raw_text": "8.5"
+        },
+        {
+         "key": "gold_pm",
+         "name": "Gold/min",
+         "score_display": 12.2,
+         "raw_text": "458"
+        },
+        {
+         "key": "lane_cs",
+         "name": "Lane CS lead",
+         "score_display": 11.3,
+         "raw_text": "+10"
+        },
+        {
+         "key": "cs_team",
+         "name": "CS vs. role average",
+         "score_display": 10.4,
+         "raw_text": "+9%"
+        },
+        {
+         "key": "turret_pm",
+         "name": "Tower damage/min",
+         "score_display": 9.5,
+         "raw_text": "260"
+        },
+        {
+         "key": "neutral_pm",
+         "name": "Monster damage/min",
+         "score_display": 8.6,
+         "raw_text": "0"
+        },
+        {
+         "key": "lane_adv",
+         "name": "Lane gold & XP lead",
+         "score_display": 7.7,
+         "raw_text": "−1,050"
+        },
+        {
+         "key": "roam_death",
+         "name": "Deaths on roams",
+         "score_display": 6.8,
+         "raw_text": "2×"
+        }
+       ]
+      },
+      {
+       "axis": "support",
+       "label": "Support",
+       "score_display": 7.8,
+       "subs": [
+        {
+         "key": "heal_shield",
+         "name": "Heal & shield/min",
+         "score_display": 7.8,
+         "raw_text": "38"
+        },
+        {
+         "key": "kp",
+         "name": "Kill participation",
+         "score_display": 6.9,
+         "raw_text": "31%"
+        },
+        {
+         "key": "gank",
+         "name": "Ganks per 10 min",
+         "score_display": 6.0,
+         "raw_text": "0.3"
+        },
+        {
+         "key": "gank_pay",
+         "name": "Helped allies' rating",
+         "score_display": 5.1,
+         "raw_text": "8.4"
+        },
+        {
+         "key": "tf_part",
+         "name": "Fight participation",
+         "score_display": 4.2,
+         "raw_text": "34%"
+        },
+        {
+         "key": "save_ally",
+         "name": "Allies saved",
+         "score_display": 3.3,
+         "raw_text": "0×"
+        }
+       ]
+      },
+      {
+       "axis": "cc",
+       "label": "Control",
+       "score_display": 8.7,
+       "subs": [
+        {
+         "key": "cc_pm",
+         "name": "CC score/min",
+         "score_display": 8.7,
+         "raw_text": "0.6"
+        },
+        {
+         "key": "cc_eff",
+         "name": "CC kills per 10 min",
+         "score_display": 7.8,
+         "raw_text": "0.0"
+        },
+        {
+         "key": "cc_all",
+         "name": "CC & slow time/min",
+         "score_display": 6.9,
+         "raw_text": "2.0"
+        },
+        {
+         "key": "cc_tf",
+         "name": "Fight CC share",
+         "score_display": 6.0,
+         "raw_text": "3%"
+        }
+       ]
+      },
+      {
+       "axis": "map",
+       "label": "Map control",
+       "score_display": 7.8,
+       "subs": [
+        {
+         "key": "vis_pm",
+         "name": "Vision score/min",
+         "score_display": 7.8,
+         "raw_text": "0.60"
+        },
+        {
+         "key": "wards_pm",
+         "name": "Wards placed/min",
+         "score_display": 6.9,
+         "raw_text": "0.27"
+        },
+        {
+         "key": "pinks_pm",
+         "name": "Control wards/min",
+         "score_display": 6.0,
+         "raw_text": "0.00"
+        },
+        {
+         "key": "wkill_pm",
+         "name": "Wards cleared/min",
+         "score_display": 5.1,
+         "raw_text": "0.00"
+        },
+        {
+         "key": "roam",
+         "name": "Roams per 10 min",
+         "score_display": 4.2,
+         "raw_text": "0.0"
+        },
+        {
+         "key": "vis_adv",
+         "name": "Vision vs. opponent",
+         "score_display": 3.3,
+         "raw_text": "−72%"
+        },
+        {
+         "key": "obj_part",
+         "name": "Objective presence",
+         "score_display": 3.0,
+         "raw_text": "0%"
+        }
+       ]
+      },
+      {
+       "axis": "survive",
+       "label": "Survival",
+       "score_display": 13.9,
+       "subs": [
+        {
+         "key": "alive",
+         "name": "Time alive",
+         "score_display": 13.9,
+         "raw_text": "96%"
+        },
+        {
+         "key": "life_avg",
+         "name": "Average life",
+         "score_display": 13.0,
+         "raw_text": "6:43"
+        },
+        {
+         "key": "contrib",
+         "name": "Impact while alive",
+         "score_display": 12.1,
+         "raw_text": "55"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "axis": "kda",
+       "label": "KDA",
+       "score_display": 8.3,
+       "subs": [
+        {
+         "key": "kills",
+         "name": "Kills per 10 min",
+         "score_display": 8.3,
+         "raw_text": "0.4"
+        },
+        {
+         "key": "deaths",
+         "name": "Deaths per 10 min",
+         "score_display": 7.4,
+         "raw_text": "2.3"
+        },
+        {
+         "key": "assists",
+         "name": "Assists per 10 min",
+         "score_display": 6.5,
+         "raw_text": "2.6"
+        },
+        {
+         "key": "kda_ratio",
+         "name": "(K + A) ÷ D",
+         "score_display": 5.6,
+         "raw_text": "0.0"
+        }
+       ]
+      },
+      {
+       "axis": "dmg",
+       "label": "Damage",
+       "score_display": 8.1,
+       "subs": [
+        {
+         "key": "dmg_pm",
+         "name": "Damage/min",
+         "score_display": 8.1,
+         "raw_text": "255"
+        },
+        {
+         "key": "dmg_share",
+         "name": "Damage share",
+         "score_display": 7.2,
+         "raw_text": "6%"
+        },
+        {
+         "key": "dmg_late",
+         "name": "Late damage/min",
+         "score_display": 5.3,
+         "raw_text": "40"
+        },
+        {
+         "key": "dmg_gold",
+         "name": "Damage per 1k gold",
+         "score_display": 4.4,
+         "raw_text": "321"
+        },
+        {
+         "key": "dmg_tf",
+         "name": "Fight damage share",
+         "score_display": 3.5,
+         "raw_text": "0%"
+        },
+        {
+         "key": "dmg_death",
+         "name": "Damage per death",
+         "score_display": 3.0,
+         "raw_text": "0"
+        }
+       ]
+      },
+      {
+       "axis": "tank",
+       "label": "Tank",
+       "score_display": 8.3,
+       "subs": [
+        {
+         "key": "tank_pm",
+         "name": "Taken + blocked/min",
+         "score_display": 8.3,
+         "raw_text": "1,050"
+        },
+        {
+         "key": "taken_pm",
+         "name": "Damage taken/min",
+         "score_display": 7.4,
+         "raw_text": "546"
+        },
+        {
+         "key": "tank_death",
+         "name": "Taken per death",
+         "score_display": 6.5,
+         "raw_text": "1,250"
+        },
+        {
+         "key": "tank_late",
+         "name": "Late taken/min",
+         "score_display": 5.6,
+         "raw_text": "575"
+        },
+        {
+         "key": "tank_tf",
+         "name": "Fight taken share",
+         "score_display": 4.7,
+         "raw_text": "12%"
+        }
+       ]
+      },
+      {
+       "axis": "farm",
+       "label": "Economy",
+       "score_display": 9.9,
+       "subs": [
+        {
+         "key": "cs_pm",
+         "name": "CS/min",
+         "score_display": 9.9,
+         "raw_text": "1.1"
+        },
+        {
+         "key": "gold_pm",
+         "name": "Gold/min",
+         "score_display": 9.0,
+         "raw_text": "288"
+        },
+        {
+         "key": "lane_cs",
+         "name": "Lane CS lead",
+         "score_display": 8.1,
+         "raw_text": "−3"
+        },
+        {
+         "key": "cs_team",
+         "name": "CS vs. role average",
+         "score_display": 7.2,
+         "raw_text": "−16%"
+        },
+        {
+         "key": "turret_pm",
+         "name": "Tower damage/min",
+         "score_display": 6.3,
+         "raw_text": "0"
+        },
+        {
+         "key": "neutral_pm",
+         "name": "Monster damage/min",
+         "score_display": 5.3,
+         "raw_text": "0"
+        },
+        {
+         "key": "lane_adv",
+         "name": "Lane gold & XP lead",
+         "score_display": 4.4,
+         "raw_text": "−1,755"
+        },
+        {
+         "key": "roam_death",
+         "name": "Deaths on roams",
+         "score_display": 3.5,
+         "raw_text": "3.3×"
+        }
+       ]
+      },
+      {
+       "axis": "support",
+       "label": "Support",
+       "score_display": 9.8,
+       "subs": [
+        {
+         "key": "heal_shield",
+         "name": "Heal & shield/min",
+         "score_display": 9.8,
+         "raw_text": "188"
+        },
+        {
+         "key": "kp",
+         "name": "Kill participation",
+         "score_display": 8.9,
+         "raw_text": "54%"
+        },
+        {
+         "key": "gank",
+         "name": "Ganks per 10 min",
+         "score_display": 7.9,
+         "raw_text": "0.8"
+        },
+        {
+         "key": "gank_pay",
+         "name": "Helped allies' rating",
+         "score_display": 7.0,
+         "raw_text": "9.2"
+        },
+        {
+         "key": "tf_part",
+         "name": "Fight participation",
+         "score_display": 6.1,
+         "raw_text": "69%"
+        },
+        {
+         "key": "save_ally",
+         "name": "Allies saved",
+         "score_display": 5.2,
+         "raw_text": "0×"
+        }
+       ]
+      },
+      {
+       "axis": "cc",
+       "label": "Control",
+       "score_display": 11.7,
+       "subs": [
+        {
+         "key": "cc_pm",
+         "name": "CC score/min",
+         "score_display": 11.7,
+         "raw_text": "1.7"
+        },
+        {
+         "key": "cc_eff",
+         "name": "CC kills per 10 min",
+         "score_display": 10.8,
+         "raw_text": "2.9"
+        },
+        {
+         "key": "cc_all",
+         "name": "CC & slow time/min",
+         "score_display": 9.9,
+         "raw_text": "6.1"
+        },
+        {
+         "key": "cc_tf",
+         "name": "Fight CC share",
+         "score_display": 9.0,
+         "raw_text": "14%"
+        }
+       ]
+      },
+      {
+       "axis": "map",
+       "label": "Map control",
+       "score_display": 14.1,
+       "subs": [
+        {
+         "key": "vis_pm",
+         "name": "Vision score/min",
+         "score_display": 14.1,
+         "raw_text": "3.09"
+        },
+        {
+         "key": "wards_pm",
+         "name": "Wards placed/min",
+         "score_display": 13.1,
+         "raw_text": "1.22"
+        },
+        {
+         "key": "pinks_pm",
+         "name": "Control wards/min",
+         "score_display": 12.2,
+         "raw_text": "0.20"
+        },
+        {
+         "key": "wkill_pm",
+         "name": "Wards cleared/min",
+         "score_display": 11.3,
+         "raw_text": "0.27"
+        },
+        {
+         "key": "roam",
+         "name": "Roams per 10 min",
+         "score_display": 10.4,
+         "raw_text": "1.2"
+        },
+        {
+         "key": "vis_adv",
+         "name": "Vision vs. opponent",
+         "score_display": 9.5,
+         "raw_text": "0%"
+        },
+        {
+         "key": "obj_part",
+         "name": "Objective presence",
+         "score_display": 8.6,
+         "raw_text": "42%"
+        }
+       ]
+      },
+      {
+       "axis": "survive",
+       "label": "Survival",
+       "score_display": 14.1,
+       "subs": [
+        {
+         "key": "alive",
+         "name": "Time alive",
+         "score_display": 14.1,
+         "raw_text": "97%"
+        },
+        {
+         "key": "life_avg",
+         "name": "Average life",
+         "score_display": 13.1,
+         "raw_text": "6:41"
+        },
+        {
+         "key": "contrib",
+         "name": "Impact while alive",
+         "score_display": 12.2,
+         "raw_text": "55"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "axis": "kda",
+       "label": "KDA",
+       "score_display": 7.2,
+       "subs": [
+        {
+         "key": "kills",
+         "name": "Kills per 10 min",
+         "score_display": 7.2,
+         "raw_text": "1.2"
+        },
+        {
+         "key": "deaths",
+         "name": "Deaths per 10 min",
+         "score_display": 6.3,
+         "raw_text": "2.3"
+        },
+        {
+         "key": "assists",
+         "name": "Assists per 10 min",
+         "score_display": 5.3,
+         "raw_text": "0.1"
+        },
+        {
+         "key": "kda_ratio",
+         "name": "(K + A) ÷ D",
+         "score_display": 4.4,
+         "raw_text": "0.0"
+        }
+       ]
+      },
+      {
+       "axis": "dmg",
+       "label": "Damage",
+       "score_display": 12.1,
+       "subs": [
+        {
+         "key": "dmg_pm",
+         "name": "Damage/min",
+         "score_display": 12.1,
+         "raw_text": "935"
+        },
+        {
+         "key": "dmg_share",
+         "name": "Damage share",
+         "score_display": 11.2,
+         "raw_text": "26%"
+        },
+        {
+         "key": "dmg_late",
+         "name": "Late damage/min",
+         "score_display": 9.4,
+         "raw_text": "981"
+        },
+        {
+         "key": "dmg_gold",
+         "name": "Damage per 1k gold",
+         "score_display": 8.5,
+         "raw_text": "1,580"
+        },
+        {
+         "key": "dmg_tf",
+         "name": "Fight damage share",
+         "score_display": 7.6,
+         "raw_text": "17%"
+        },
+        {
+         "key": "dmg_death",
+         "name": "Damage per death",
+         "score_display": 6.6,
+         "raw_text": "495"
+        }
+       ]
+      },
+      {
+       "axis": "tank",
+       "label": "Tank",
+       "score_display": 10.7,
+       "subs": [
+        {
+         "key": "tank_pm",
+         "name": "Taken + blocked/min",
+         "score_display": 10.7,
+         "raw_text": "1,464"
+        },
+        {
+         "key": "taken_pm",
+         "name": "Damage taken/min",
+         "score_display": 9.8,
+         "raw_text": "780"
+        },
+        {
+         "key": "tank_death",
+         "name": "Taken per death",
+         "score_display": 8.9,
+         "raw_text": "7,150"
+        },
+        {
+         "key": "tank_late",
+         "name": "Late taken/min",
+         "score_display": 7.9,
+         "raw_text": "844"
+        },
+        {
+         "key": "tank_tf",
+         "name": "Fight taken share",
+         "score_display": 7.0,
+         "raw_text": "14%"
+        }
+       ]
+      },
+      {
+       "axis": "farm",
+       "label": "Economy",
+       "score_display": 13.7,
+       "subs": [
+        {
+         "key": "cs_pm",
+         "name": "CS/min",
+         "score_display": 13.7,
+         "raw_text": "8.3"
+        },
+        {
+         "key": "gold_pm",
+         "name": "Gold/min",
+         "score_display": 12.8,
+         "raw_text": "468"
+        },
+        {
+         "key": "lane_cs",
+         "name": "Lane CS lead",
+         "score_display": 11.8,
+         "raw_text": "+13"
+        },
+        {
+         "key": "cs_team",
+         "name": "CS vs. role average",
+         "score_display": 10.9,
+         "raw_text": "+10%"
+        },
+        {
+         "key": "turret_pm",
+         "name": "Tower damage/min",
+         "score_display": 10.0,
+         "raw_text": "228"
+        },
+        {
+         "key": "neutral_pm",
+         "name": "Monster damage/min",
+         "score_display": 9.1,
+         "raw_text": "29"
+        },
+        {
+         "key": "lane_adv",
+         "name": "Lane gold & XP lead",
+         "score_display": 8.2,
+         "raw_text": "−650"
+        },
+        {
+         "key": "roam_death",
+         "name": "Deaths on roams",
+         "score_display": 7.3,
+         "raw_text": "1.9×"
+        }
+       ]
+      },
+      {
+       "axis": "support",
+       "label": "Support",
+       "score_display": 7.3,
+       "subs": [
+        {
+         "key": "heal_shield",
+         "name": "Heal & shield/min",
+         "score_display": 7.3,
+         "raw_text": "22"
+        },
+        {
+         "key": "kp",
+         "name": "Kill participation",
+         "score_display": 6.4,
+         "raw_text": "36%"
+        },
+        {
+         "key": "gank",
+         "name": "Ganks per 10 min",
+         "score_display": 5.5,
+         "raw_text": "0.4"
+        },
+        {
+         "key": "gank_pay",
+         "name": "Helped allies' rating",
+         "score_display": 4.6,
+         "raw_text": "8.2"
+        },
+        {
+         "key": "tf_part",
+         "name": "Fight participation",
+         "score_display": 3.7,
+         "raw_text": "50%"
+        },
+        {
+         "key": "save_ally",
+         "name": "Allies saved",
+         "score_display": 3.0,
+         "raw_text": "0×"
+        }
+       ]
+      },
+      {
+       "axis": "cc",
+       "label": "Control",
+       "score_display": 7.8,
+       "subs": [
+        {
+         "key": "cc_pm",
+         "name": "CC score/min",
+         "score_display": 7.8,
+         "raw_text": "0.4"
+        },
+        {
+         "key": "cc_eff",
+         "name": "CC kills per 10 min",
+         "score_display": 6.9,
+         "raw_text": "0.0"
+        },
+        {
+         "key": "cc_all",
+         "name": "CC & slow time/min",
+         "score_display": 6.0,
+         "raw_text": "0.0"
+        },
+        {
+         "key": "cc_tf",
+         "name": "Fight CC share",
+         "score_display": 5.1,
+         "raw_text": "0%"
+        }
+       ]
+      },
+      {
+       "axis": "map",
+       "label": "Map control",
+       "score_display": 7.9,
+       "subs": [
+        {
+         "key": "vis_pm",
+         "name": "Vision score/min",
+         "score_display": 7.9,
+         "raw_text": "0.56"
+        },
+        {
+         "key": "wards_pm",
+         "name": "Wards placed/min",
+         "score_display": 7.0,
+         "raw_text": "0.23"
+        },
+        {
+         "key": "pinks_pm",
+         "name": "Control wards/min",
+         "score_display": 6.1,
+         "raw_text": "0.00"
+        },
+        {
+         "key": "wkill_pm",
+         "name": "Wards cleared/min",
+         "score_display": 5.2,
+         "raw_text": "0.00"
+        },
+        {
+         "key": "roam",
+         "name": "Roams per 10 min",
+         "score_display": 4.3,
+         "raw_text": "0.0"
+        },
+        {
+         "key": "vis_adv",
+         "name": "Vision vs. opponent",
+         "score_display": 3.4,
+         "raw_text": "−94%"
+        },
+        {
+         "key": "obj_part",
+         "name": "Objective presence",
+         "score_display": 3.0,
+         "raw_text": "0%"
+        }
+       ]
+      },
+      {
+       "axis": "survive",
+       "label": "Survival",
+       "score_display": 13.7,
+       "subs": [
+        {
+         "key": "alive",
+         "name": "Time alive",
+         "score_display": 13.7,
+         "raw_text": "96%"
+        },
+        {
+         "key": "life_avg",
+         "name": "Average life",
+         "score_display": 12.8,
+         "raw_text": "8:25"
+        },
+        {
+         "key": "contrib",
+         "name": "Impact while alive",
+         "score_display": 11.8,
+         "raw_text": "54"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "axis": "kda",
+       "label": "KDA",
+       "score_display": 7.2,
+       "subs": [
+        {
+         "key": "kills",
+         "name": "Kills per 10 min",
+         "score_display": 7.2,
+         "raw_text": "0.7"
+        },
+        {
+         "key": "deaths",
+         "name": "Deaths per 10 min",
+         "score_display": 6.3,
+         "raw_text": "2.5"
+        },
+        {
+         "key": "assists",
+         "name": "Assists per 10 min",
+         "score_display": 5.3,
+         "raw_text": "0.4"
+        },
+        {
+         "key": "kda_ratio",
+         "name": "(K + A) ÷ D",
+         "score_display": 4.4,
+         "raw_text": "0.0"
+        }
+       ]
+      },
+      {
+       "axis": "dmg",
+       "label": "Damage",
+       "score_display": 11.5,
+       "subs": [
+        {
+         "key": "dmg_pm",
+         "name": "Damage/min",
+         "score_display": 11.5,
+         "raw_text": "881"
+        },
+        {
+         "key": "dmg_share",
+         "name": "Damage share",
+         "score_display": 10.5,
+         "raw_text": "24%"
+        },
+        {
+         "key": "dmg_late",
+         "name": "Late damage/min",
+         "score_display": 8.7,
+         "raw_text": "852"
+        },
+        {
+         "key": "dmg_gold",
+         "name": "Damage per 1k gold",
+         "score_display": 7.8,
+         "raw_text": "1,573"
+        },
+        {
+         "key": "dmg_tf",
+         "name": "Fight damage share",
+         "score_display": 6.9,
+         "raw_text": "15%"
+        },
+        {
+         "key": "dmg_death",
+         "name": "Damage per death",
+         "score_display": 6.0,
+         "raw_text": "455"
+        }
+       ]
+      },
+      {
+       "axis": "tank",
+       "label": "Tank",
+       "score_display": 10.0,
+       "subs": [
+        {
+         "key": "tank_pm",
+         "name": "Taken + blocked/min",
+         "score_display": 10.0,
+         "raw_text": "1,975"
+        },
+        {
+         "key": "taken_pm",
+         "name": "Damage taken/min",
+         "score_display": 9.1,
+         "raw_text": "939"
+        },
+        {
+         "key": "tank_death",
+         "name": "Taken per death",
+         "score_display": 8.2,
+         "raw_text": "7,000"
+        },
+        {
+         "key": "tank_late",
+         "name": "Late taken/min",
+         "score_display": 7.3,
+         "raw_text": "1,095"
+        },
+        {
+         "key": "tank_tf",
+         "name": "Fight taken share",
+         "score_display": 6.4,
+         "raw_text": "19%"
+        }
+       ]
+      },
+      {
+       "axis": "farm",
+       "label": "Economy",
+       "score_display": 13.1,
+       "subs": [
+        {
+         "key": "cs_pm",
+         "name": "CS/min",
+         "score_display": 13.1,
+         "raw_text": "8.5"
+        },
+        {
+         "key": "gold_pm",
+         "name": "Gold/min",
+         "score_display": 12.2,
+         "raw_text": "458"
+        },
+        {
+         "key": "lane_cs",
+         "name": "Lane CS lead",
+         "score_display": 11.3,
+         "raw_text": "+10"
+        },
+        {
+         "key": "cs_team",
+         "name": "CS vs. role average",
+         "score_display": 10.4,
+         "raw_text": "+9%"
+        },
+        {
+         "key": "turret_pm",
+         "name": "Tower damage/min",
+         "score_display": 9.5,
+         "raw_text": "260"
+        },
+        {
+         "key": "neutral_pm",
+         "name": "Monster damage/min",
+         "score_display": 8.6,
+         "raw_text": "0"
+        },
+        {
+         "key": "lane_adv",
+         "name": "Lane gold & XP lead",
+         "score_display": 7.7,
+         "raw_text": "−1,050"
+        },
+        {
+         "key": "roam_death",
+         "name": "Deaths on roams",
+         "score_display": 6.8,
+         "raw_text": "2×"
+        }
+       ]
+      },
+      {
+       "axis": "support",
+       "label": "Support",
+       "score_display": 7.2,
+       "subs": [
+        {
+         "key": "heal_shield",
+         "name": "Heal & shield/min",
+         "score_display": 7.2,
+         "raw_text": "18"
+        },
+        {
+         "key": "kp",
+         "name": "Kill participation",
+         "score_display": 6.3,
+         "raw_text": "28%"
+        },
+        {
+         "key": "gank",
+         "name": "Ganks per 10 min",
+         "score_display": 5.3,
+         "raw_text": "0.1"
+        },
+        {
+         "key": "gank_pay",
+         "name": "Helped allies' rating",
+         "score_display": 4.4,
+         "raw_text": "8.1"
+        },
+        {
+         "key": "tf_part",
+         "name": "Fight participation",
+         "score_display": 3.5,
+         "raw_text": "31%"
+        },
+        {
+         "key": "save_ally",
+         "name": "Allies saved",
+         "score_display": 3.0,
+         "raw_text": "0×"
+        }
+       ]
+      },
+      {
+       "axis": "cc",
+       "label": "Control",
+       "score_display": 9.6,
+       "subs": [
+        {
+         "key": "cc_pm",
+         "name": "CC score/min",
+         "score_display": 9.6,
+         "raw_text": "0.7"
+        },
+        {
+         "key": "cc_eff",
+         "name": "CC kills per 10 min",
+         "score_display": 8.7,
+         "raw_text": "0.2"
+        },
+        {
+         "key": "cc_all",
+         "name": "CC & slow time/min",
+         "score_display": 7.8,
+         "raw_text": "3.7"
+        },
+        {
+         "key": "cc_tf",
+         "name": "Fight CC share",
+         "score_display": 6.9,
+         "raw_text": "6%"
+        }
+       ]
+      },
+      {
+       "axis": "map",
+       "label": "Map control",
+       "score_display": 8.5,
+       "subs": [
+        {
+         "key": "vis_pm",
+         "name": "Vision score/min",
+         "score_display": 8.5,
+         "raw_text": "0.64"
+        },
+        {
+         "key": "wards_pm",
+         "name": "Wards placed/min",
+         "score_display": 7.6,
+         "raw_text": "0.28"
+        },
+        {
+         "key": "pinks_pm",
+         "name": "Control wards/min",
+         "score_display": 6.6,
+         "raw_text": "0.00"
+        },
+        {
+         "key": "wkill_pm",
+         "name": "Wards cleared/min",
+         "score_display": 5.7,
+         "raw_text": "0.00"
+        },
+        {
+         "key": "roam",
+         "name": "Roams per 10 min",
+         "score_display": 4.8,
+         "raw_text": "0.0"
+        },
+        {
+         "key": "vis_adv",
+         "name": "Vision vs. opponent",
+         "score_display": 3.9,
+         "raw_text": "−64%"
+        },
+        {
+         "key": "obj_part",
+         "name": "Objective presence",
+         "score_display": 3.0,
+         "raw_text": "0%"
+        }
+       ]
+      },
+      {
+       "axis": "survive",
+       "label": "Survival",
+       "score_display": 13.8,
+       "subs": [
+        {
+         "key": "alive",
+         "name": "Time alive",
+         "score_display": 13.8,
+         "raw_text": "96%"
+        },
+        {
+         "key": "life_avg",
+         "name": "Average life",
+         "score_display": 12.9,
+         "raw_text": "6:37"
+        },
+        {
+         "key": "contrib",
+         "name": "Impact while alive",
+         "score_display": 12.0,
+         "raw_text": "55"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "axis": "kda",
+       "label": "KDA",
+       "score_display": 7.3,
+       "subs": [
+        {
+         "key": "kills",
+         "name": "Kills per 10 min",
+         "score_display": 7.3,
+         "raw_text": "1.1"
+        },
+        {
+         "key": "deaths",
+         "name": "Deaths per 10 min",
+         "score_display": 6.4,
+         "raw_text": "2.5"
+        },
+        {
+         "key": "assists",
+         "name": "Assists per 10 min",
+         "score_display": 5.5,
+         "raw_text": "0.5"
+        },
+        {
+         "key": "kda_ratio",
+         "name": "(K + A) ÷ D",
+         "score_display": 4.6,
+         "raw_text": "0.0"
+        }
+       ]
+      },
+      {
+       "axis": "dmg",
+       "label": "Damage",
+       "score_display": 10.0,
+       "subs": [
+        {
+         "key": "dmg_pm",
+         "name": "Damage/min",
+         "score_display": 10.0,
+         "raw_text": "814"
+        },
+        {
+         "key": "dmg_share",
+         "name": "Damage share",
+         "score_display": 9.1,
+         "raw_text": "23%"
+        },
+        {
+         "key": "dmg_late",
+         "name": "Late damage/min",
+         "score_display": 7.3,
+         "raw_text": "710"
+        },
+        {
+         "key": "dmg_gold",
+         "name": "Damage per 1k gold",
+         "score_display": 6.4,
+         "raw_text": "1,120"
+        },
+        {
+         "key": "dmg_tf",
+         "name": "Fight damage share",
+         "score_display": 5.5,
+         "raw_text": "15%"
+        },
+        {
+         "key": "dmg_death",
+         "name": "Damage per death",
+         "score_display": 4.6,
+         "raw_text": "0"
+        }
+       ]
+      },
+      {
+       "axis": "tank",
+       "label": "Tank",
+       "score_display": 8.9,
+       "subs": [
+        {
+         "key": "tank_pm",
+         "name": "Taken + blocked/min",
+         "score_display": 8.9,
+         "raw_text": "919"
+        },
+        {
+         "key": "taken_pm",
+         "name": "Damage taken/min",
+         "score_display": 7.9,
+         "raw_text": "596"
+        },
+        {
+         "key": "tank_death",
+         "name": "Taken per death",
+         "score_display": 7.0,
+         "raw_text": "2,708"
+        },
+        {
+         "key": "tank_late",
+         "name": "Late taken/min",
+         "score_display": 6.1,
+         "raw_text": "687"
+        },
+        {
+         "key": "tank_tf",
+         "name": "Fight taken share",
+         "score_display": 5.2,
+         "raw_text": "11%"
+        }
+       ]
+      },
+      {
+       "axis": "farm",
+       "label": "Economy",
+       "score_display": 12.8,
+       "subs": [
+        {
+         "key": "cs_pm",
+         "name": "CS/min",
+         "score_display": 12.8,
+         "raw_text": "8.6"
+        },
+        {
+         "key": "gold_pm",
+         "name": "Gold/min",
+         "score_display": 11.8,
+         "raw_text": "519"
+        },
+        {
+         "key": "lane_cs",
+         "name": "Lane CS lead",
+         "score_display": 10.9,
+         "raw_text": "+8"
+        },
+        {
+         "key": "cs_team",
+         "name": "CS vs. role average",
+         "score_display": 10.0,
+         "raw_text": "+4%"
+        },
+        {
+         "key": "turret_pm",
+         "name": "Tower damage/min",
+         "score_display": 9.1,
+         "raw_text": "214"
+        },
+        {
+         "key": "neutral_pm",
+         "name": "Monster damage/min",
+         "score_display": 8.2,
+         "raw_text": "1"
+        },
+        {
+         "key": "lane_adv",
+         "name": "Lane gold & XP lead",
+         "score_display": 7.3,
+         "raw_text": "−1,105"
+        },
+        {
+         "key": "roam_death",
+         "name": "Deaths on roams",
+         "score_display": 6.4,
+         "raw_text": "2.2×"
+        }
+       ]
+      },
+      {
+       "axis": "support",
+       "label": "Support",
+       "score_display": 7.4,
+       "subs": [
+        {
+         "key": "heal_shield",
+         "name": "Heal & shield/min",
+         "score_display": 7.4,
+         "raw_text": "26"
+        },
+        {
+         "key": "kp",
+         "name": "Kill participation",
+         "score_display": 6.5,
+         "raw_text": "39%"
+        },
+        {
+         "key": "gank",
+         "name": "Ganks per 10 min",
+         "score_display": 5.6,
+         "raw_text": "0.6"
+        },
+        {
+         "key": "gank_pay",
+         "name": "Helped allies' rating",
+         "score_display": 4.7,
+         "raw_text": "8.2"
+        },
+        {
+         "key": "tf_part",
+         "name": "Fight participation",
+         "score_display": 3.8,
+         "raw_text": "53%"
+        },
+        {
+         "key": "save_ally",
+         "name": "Allies saved",
+         "score_display": 3.0,
+         "raw_text": "0×"
+        }
+       ]
+      },
+      {
+       "axis": "cc",
+       "label": "Control",
+       "score_display": 8.5,
+       "subs": [
+        {
+         "key": "cc_pm",
+         "name": "CC score/min",
+         "score_display": 8.5,
+         "raw_text": "0.2"
+        },
+        {
+         "key": "cc_eff",
+         "name": "CC kills per 10 min",
+         "score_display": 7.6,
+         "raw_text": "0.0"
+        },
+        {
+         "key": "cc_all",
+         "name": "CC & slow time/min",
+         "score_display": 6.6,
+         "raw_text": "0.0"
+        },
+        {
+         "key": "cc_tf",
+         "name": "Fight CC share",
+         "score_display": 5.7,
+         "raw_text": "0%"
+        }
+       ]
+      },
+      {
+       "axis": "map",
+       "label": "Map control",
+       "score_display": 8.1,
+       "subs": [
+        {
+         "key": "vis_pm",
+         "name": "Vision score/min",
+         "score_display": 8.1,
+         "raw_text": "0.52"
+        },
+        {
+         "key": "wards_pm",
+         "name": "Wards placed/min",
+         "score_display": 7.2,
+         "raw_text": "0.23"
+        },
+        {
+         "key": "pinks_pm",
+         "name": "Control wards/min",
+         "score_display": 6.3,
+         "raw_text": "0.00"
+        },
+        {
+         "key": "wkill_pm",
+         "name": "Wards cleared/min",
+         "score_display": 5.3,
+         "raw_text": "0.00"
+        },
+        {
+         "key": "roam",
+         "name": "Roams per 10 min",
+         "score_display": 4.4,
+         "raw_text": "0.0"
+        },
+        {
+         "key": "vis_adv",
+         "name": "Vision vs. opponent",
+         "score_display": 3.5,
+         "raw_text": "−115%"
+        },
+        {
+         "key": "obj_part",
+         "name": "Objective presence",
+         "score_display": 3.0,
+         "raw_text": "0%"
+        }
+       ]
+      },
+      {
+       "axis": "survive",
+       "label": "Survival",
+       "score_display": 13.9,
+       "subs": [
+        {
+         "key": "alive",
+         "name": "Time alive",
+         "score_display": 13.9,
+         "raw_text": "96%"
+        },
+        {
+         "key": "life_avg",
+         "name": "Average life",
+         "score_display": 13.0,
+         "raw_text": "6:38"
+        },
+        {
+         "key": "contrib",
+         "name": "Impact while alive",
+         "score_display": 12.1,
+         "raw_text": "55"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "axis": "kda",
+       "label": "KDA",
+       "score_display": 7.3,
+       "subs": [
+        {
+         "key": "kills",
+         "name": "Kills per 10 min",
+         "score_display": 7.3,
+         "raw_text": "0.9"
+        },
+        {
+         "key": "deaths",
+         "name": "Deaths per 10 min",
+         "score_display": 6.4,
+         "raw_text": "2.2"
+        },
+        {
+         "key": "assists",
+         "name": "Assists per 10 min",
+         "score_display": 5.5,
+         "raw_text": "0.5"
+        },
+        {
+         "key": "kda_ratio",
+         "name": "(K + A) ÷ D",
+         "score_display": 4.6,
+         "raw_text": "0.0"
+        }
+       ]
+      },
+      {
+       "axis": "dmg",
+       "label": "Damage",
+       "score_display": 9.6,
+       "subs": [
+        {
+         "key": "dmg_pm",
+         "name": "Damage/min",
+         "score_display": 9.6,
+         "raw_text": "590"
+        },
+        {
+         "key": "dmg_share",
+         "name": "Damage share",
+         "score_display": 8.7,
+         "raw_text": "17%"
+        },
+        {
+         "key": "dmg_late",
+         "name": "Late damage/min",
+         "score_display": 6.9,
+         "raw_text": "475"
+        },
+        {
+         "key": "dmg_gold",
+         "name": "Damage per 1k gold",
+         "score_display": 6.0,
+         "raw_text": "894"
+        },
+        {
+         "key": "dmg_tf",
+         "name": "Fight damage share",
+         "score_display": 5.1,
+         "raw_text": "10%"
+        },
+        {
+         "key": "dmg_death",
+         "name": "Damage per death",
+         "score_display": 4.2,
+         "raw_text": "0"
+        }
+       ]
+      },
+      {
+       "axis": "tank",
+       "label": "Tank",
+       "score_display": 11.8,
+       "subs": [
+        {
+         "key": "tank_pm",
+         "name": "Taken + blocked/min",
+         "score_display": 11.8,
+         "raw_text": "2,312"
+        },
+        {
+         "key": "taken_pm",
+         "name": "Damage taken/min",
+         "score_display": 10.9,
+         "raw_text": "1,072"
+        },
+        {
+         "key": "tank_death",
+         "name": "Taken per death",
+         "score_display": 10.0,
+         "raw_text": "13,500"
+        },
+        {
+         "key": "tank_late",
+         "name": "Late taken/min",
+         "score_display": 9.1,
+         "raw_text": "1,255"
+        },
+        {
+         "key": "tank_tf",
+         "name": "Fight taken share",
+         "score_display": 8.2,
+         "raw_text": "20%"
+        }
+       ]
+      },
+      {
+       "axis": "farm",
+       "label": "Economy",
+       "score_display": 12.5,
+       "subs": [
+        {
+         "key": "cs_pm",
+         "name": "CS/min",
+         "score_display": 12.5,
+         "raw_text": "7.9"
+        },
+        {
+         "key": "gold_pm",
+         "name": "Gold/min",
+         "score_display": 11.6,
+         "raw_text": "474"
+        },
+        {
+         "key": "lane_cs",
+         "name": "Lane CS lead",
+         "score_display": 10.7,
+         "raw_text": "+4"
+        },
+        {
+         "key": "cs_team",
+         "name": "CS vs. role average",
+         "score_display": 9.8,
+         "raw_text": "+2%"
+        },
+        {
+         "key": "turret_pm",
+         "name": "Tower damage/min",
+         "score_display": 8.9,
+         "raw_text": "7"
+        },
+        {
+         "key": "neutral_pm",
+         "name": "Monster damage/min",
+         "score_display": 7.9,
+         "raw_text": "590"
+        },
+        {
+         "key": "lane_adv",
+         "name": "Lane gold & XP lead",
+         "score_display": 7.0,
+         "raw_text": "−1,188"
+        },
+        {
+         "key": "roam_death",
+         "name": "Deaths on roams",
+         "score_display": 6.1,
+         "raw_text": "2.3×"
+        }
+       ]
+      },
+      {
+       "axis": "support",
+       "label": "Support",
+       "score_display": 7.8,
+       "subs": [
+        {
+         "key": "heal_shield",
+         "name": "Heal & shield/min",
+         "score_display": 7.8,
+         "raw_text": "38"
+        },
+        {
+         "key": "kp",
+         "name": "Kill participation",
+         "score_display": 6.9,
+         "raw_text": "42%"
+        },
+        {
+         "key": "gank",
+         "name": "Ganks per 10 min",
+         "score_display": 6.0,
+         "raw_text": "0.7"
+        },
+        {
+         "key": "gank_pay",
+         "name": "Helped allies' rating",
+         "score_display": 5.1,
+         "raw_text": "8.4"
+        },
+        {
+         "key": "tf_part",
+         "name": "Fight participation",
+         "score_display": 4.2,
+         "raw_text": "55%"
+        },
+        {
+         "key": "save_ally",
+         "name": "Allies saved",
+         "score_display": 3.3,
+         "raw_text": "0×"
+        }
+       ]
+      },
+      {
+       "axis": "cc",
+       "label": "Control",
+       "score_display": 10.3,
+       "subs": [
+        {
+         "key": "cc_pm",
+         "name": "CC score/min",
+         "score_display": 10.3,
+         "raw_text": "0.9"
+        },
+        {
+         "key": "cc_eff",
+         "name": "CC kills per 10 min",
+         "score_display": 9.4,
+         "raw_text": "1.5"
+        },
+        {
+         "key": "cc_all",
+         "name": "CC & slow time/min",
+         "score_display": 8.5,
+         "raw_text": "12.8"
+        },
+        {
+         "key": "cc_tf",
+         "name": "Fight CC share",
+         "score_display": 7.6,
+         "raw_text": "21%"
+        }
+       ]
+      },
+      {
+       "axis": "map",
+       "label": "Map control",
+       "score_display": 9.8,
+       "subs": [
+        {
+         "key": "vis_pm",
+         "name": "Vision score/min",
+         "score_display": 9.8,
+         "raw_text": "0.94"
+        },
+        {
+         "key": "wards_pm",
+         "name": "Wards placed/min",
+         "score_display": 8.9,
+         "raw_text": "0.14"
+        },
+        {
+         "key": "pinks_pm",
+         "name": "Control wards/min",
+         "score_display": 7.9,
+         "raw_text": "0.01"
+        },
+        {
+         "key": "wkill_pm",
+         "name": "Wards cleared/min",
+         "score_display": 7.0,
+         "raw_text": "0.03"
+        },
+        {
+         "key": "roam",
+         "name": "Roams per 10 min",
+         "score_display": 6.1,
+         "raw_text": "0.5"
+        },
+        {
+         "key": "vis_adv",
+         "name": "Vision vs. opponent",
+         "score_display": 5.2,
+         "raw_text": "−58%"
+        },
+        {
+         "key": "obj_part",
+         "name": "Objective presence",
+         "score_display": 4.3,
+         "raw_text": "85%"
+        }
+       ]
+      },
+      {
+       "axis": "survive",
+       "label": "Survival",
+       "score_display": 13.8,
+       "subs": [
+        {
+         "key": "alive",
+         "name": "Time alive",
+         "score_display": 13.8,
+         "raw_text": "98%"
+        },
+        {
+         "key": "life_avg",
+         "name": "Average life",
+         "score_display": 12.9,
+         "raw_text": "9:16"
+        },
+        {
+         "key": "contrib",
+         "name": "Impact while alive",
+         "score_display": 12.0,
+         "raw_text": "55"
+        }
+       ]
+      }
+     ],
+     [
+      {
+       "axis": "kda",
+       "label": "KDA",
+       "score_display": 7.6,
+       "subs": [
+        {
+         "key": "kills",
+         "name": "Kills per 10 min",
+         "score_display": 7.6,
+         "raw_text": "0.3"
+        },
+        {
+         "key": "deaths",
+         "name": "Deaths per 10 min",
+         "score_display": 6.6,
+         "raw_text": "2.4"
+        },
+        {
+         "key": "assists",
+         "name": "Assists per 10 min",
+         "score_display": 5.7,
+         "raw_text": "2.2"
+        },
+        {
+         "key": "kda_ratio",
+         "name": "(K + A) ÷ D",
+         "score_display": 4.8,
+         "raw_text": "0.0"
+        }
+       ]
+      },
+      {
+       "axis": "dmg",
+       "label": "Damage",
+       "score_display": 7.7,
+       "subs": [
+        {
+         "key": "dmg_pm",
+         "name": "Damage/min",
+         "score_display": 7.7,
+         "raw_text": "232"
+        },
+        {
+         "key": "dmg_share",
+         "name": "Damage share",
+         "score_display": 6.8,
+         "raw_text": "6%"
+        },
+        {
+         "key": "dmg_late",
+         "name": "Late damage/min",
+         "score_display": 5.0,
+         "raw_text": "6"
+        },
+        {
+         "key": "dmg_gold",
+         "name": "Damage per 1k gold",
+         "score_display": 4.0,
+         "raw_text": "257"
+        },
+        {
+         "key": "dmg_tf",
+         "name": "Fight damage share",
+         "score_display": 3.1,
+         "raw_text": "0%"
+        },
+        {
+         "key": "dmg_death",
+         "name": "Damage per death",
+         "score_display": 3.0,
+         "raw_text": "0"
+        }
+       ]
+      },
+      {
+       "axis": "tank",
+       "label": "Tank",
+       "score_display": 10.2,
+       "subs": [
+        {
+         "key": "tank_pm",
+         "name": "Taken + blocked/min",
+         "score_display": 10.2,
+         "raw_text": "1,392"
+        },
+        {
+         "key": "taken_pm",
+         "name": "Damage taken/min",
+         "score_display": 9.2,
+         "raw_text": "690"
+        },
+        {
+         "key": "tank_death",
+         "name": "Taken per death",
+         "score_display": 8.3,
+         "raw_text": "4,750"
+        },
+        {
+         "key": "tank_late",
+         "name": "Late taken/min",
+         "score_display": 7.4,
+         "raw_text": "764"
+        },
+        {
+         "key": "tank_tf",
+         "name": "Fight taken share",
+         "score_display": 6.5,
+         "raw_text": "14%"
+        }
+       ]
+      },
+      {
+       "axis": "farm",
+       "label": "Economy",
+       "score_display": 10.2,
+       "subs": [
+        {
+         "key": "cs_pm",
+         "name": "CS/min",
+         "score_display": 10.2,
+         "raw_text": "1.2"
+        },
+        {
+         "key": "gold_pm",
+         "name": "Gold/min",
+         "score_display": 9.2,
+         "raw_text": "292"
+        },
+        {
+         "key": "lane_cs",
+         "name": "Lane CS lead",
+         "score_display": 8.3,
+         "raw_text": "−2"
+        },
+        {
+         "key": "cs_team",
+         "name": "CS vs. role average",
+         "score_display": 7.4,
+         "raw_text": "−14%"
+        },
+        {
+         "key": "turret_pm",
+         "name": "Tower damage/min",
+         "score_display": 6.5,
+         "raw_text": "0"
+        },
+        {
+         "key": "neutral_pm",
+         "name": "Monster damage/min",
+         "score_display": 5.6,
+         "raw_text": "0"
+        },
+        {
+         "key": "lane_adv",
+         "name": "Lane gold & XP lead",
+         "score_display": 4.7,
+         "raw_text": "−1,665"
+        },
+        {
+         "key": "roam_death",
+         "name": "Deaths on roams",
+         "score_display": 3.8,
+         "raw_text": "3.2×"
+        }
+       ]
+      },
+      {
+       "axis": "support",
+       "label": "Support",
+       "score_display": 7.7,
+       "subs": [
+        {
+         "key": "heal_shield",
+         "name": "Heal & shield/min",
+         "score_display": 7.7,
+         "raw_text": "120"
+        },
+        {
+         "key": "kp",
+         "name": "Kill participation",
+         "score_display": 6.8,
+         "raw_text": "48%"
+        },
+        {
+         "key": "gank",
+         "name": "Ganks per 10 min",
+         "score_display": 5.9,
+         "raw_text": "0.1"
+        },
+        {
+         "key": "gank_pay",
+         "name": "Helped allies' rating",
+         "score_display": 5.0,
+         "raw_text": "8.3"
+        },
+        {
+         "key": "tf_part",
+         "name": "Fight participation",
+         "score_display": 4.0,
+         "raw_text": "62%"
+        },
+        {
+         "key": "save_ally",
+         "name": "Allies saved",
+         "score_display": 3.1,
+         "raw_text": "0×"
+        }
+       ]
+      },
+      {
+       "axis": "cc",
+       "label": "Control",
+       "score_display": 14.7,
+       "subs": [
+        {
+         "key": "cc_pm",
+         "name": "CC score/min",
+         "score_display": 14.7,
+         "raw_text": "2.3"
+        },
+        {
+         "key": "cc_eff",
+         "name": "CC kills per 10 min",
+         "score_display": 13.8,
+         "raw_text": "4.4"
+        },
+        {
+         "key": "cc_all",
+         "name": "CC & slow time/min",
+         "score_display": 12.9,
+         "raw_text": "10.4"
+        },
+        {
+         "key": "cc_tf",
+         "name": "Fight CC share",
+         "score_display": 12.0,
+         "raw_text": "27%"
+        }
+       ]
+      },
+      {
+       "axis": "map",
+       "label": "Map control",
+       "score_display": 14.7,
+       "subs": [
+        {
+         "key": "vis_pm",
+         "name": "Vision score/min",
+         "score_display": 14.7,
+         "raw_text": "3.20"
+        },
+        {
+         "key": "wards_pm",
+         "name": "Wards placed/min",
+         "score_display": 13.8,
+         "raw_text": "1.26"
+        },
+        {
+         "key": "pinks_pm",
+         "name": "Control wards/min",
+         "score_display": 12.9,
+         "raw_text": "0.23"
+        },
+        {
+         "key": "wkill_pm",
+         "name": "Wards cleared/min",
+         "score_display": 12.0,
+         "raw_text": "0.30"
+        },
+        {
+         "key": "roam",
+         "name": "Roams per 10 min",
+         "score_display": 11.1,
+         "raw_text": "1.5"
+        },
+        {
+         "key": "vis_adv",
+         "name": "Vision vs. opponent",
+         "score_display": 10.2,
+         "raw_text": "+6%"
+        },
+        {
+         "key": "obj_part",
+         "name": "Objective presence",
+         "score_display": 9.2,
+         "raw_text": "48%"
+        }
+       ]
+      },
+      {
+       "axis": "survive",
+       "label": "Survival",
+       "score_display": 14.1,
+       "subs": [
+        {
+         "key": "alive",
+         "name": "Time alive",
+         "score_display": 14.1,
+         "raw_text": "97%"
+        },
+        {
+         "key": "life_avg",
+         "name": "Average life",
+         "score_display": 13.1,
+         "raw_text": "6:41"
+        },
+        {
+         "key": "contrib",
+         "name": "Impact while alive",
+         "score_display": 12.2,
+         "raw_text": "55"
+        }
+       ]
+      }
+     ]
+    ]
+   },
+   "trend": {
+    "minutes": [
+     5.0,
+     6.0,
+     7.0,
+     8.0,
+     9.0,
+     10.0,
+     11.0,
+     12.0,
+     13.0,
+     14.0,
+     15.0,
+     16.0,
+     17.0,
+     18.0,
+     19.0,
+     20.0,
+     21.0,
+     22.0,
+     23.0,
+     24.0,
+     25.0,
+     26.0,
+     27.0,
+     28.0,
+     29.0,
+     30.0,
+     30.9
+    ],
+    "y_range": [
+     8.6,
+     12.8
+    ],
+    "curves": [
+     [
+      9.4,
+      9.7,
+      9.9,
+      10.2,
+      9.6,
+      9.9,
+      10.2,
+      10.4,
+      9.9,
+      10.2,
+      10.4,
+      10.7,
+      10.1,
+      10.4,
+      10.7,
+      10.9,
+      10.4,
+      10.6,
+      10.9,
+      11.2,
+      10.6,
+      10.9,
+      11.2,
+      11.4,
+      10.9,
+      11.1,
+      11.3
+     ],
+     [
+      11.0,
+      11.3,
+      11.5,
+      11.0,
+      11.2,
+      11.5,
+      11.8,
+      11.2,
+      11.5,
+      11.8,
+      12.0,
+      11.5,
+      11.7,
+      12.0,
+      12.3,
+      11.7,
+      12.0,
+      12.2,
+      12.5,
+      12.0,
+      12.2,
+      12.5,
+      12.8,
+      12.2,
+      12.5,
+      12.7,
+      12.7
+     ],
+     [
+      10.1,
+      10.4,
+      9.8,
+      10.1,
+      10.3,
+      10.6,
+      10.1,
+      10.3,
+      10.6,
+      10.9,
+      10.3,
+      10.6,
+      10.8,
+      11.1,
+      10.6,
+      10.8,
+      11.1,
+      11.3,
+      10.8,
+      11.1,
+      11.3,
+      11.6,
+      11.1,
+      11.3,
+      11.6,
+      11.8,
+      11.6
+     ],
+     [
+      9.2,
+      8.7,
+      8.9,
+      9.2,
+      9.4,
+      8.9,
+      9.2,
+      9.4,
+      9.7,
+      9.2,
+      9.4,
+      9.7,
+      9.9,
+      9.4,
+      9.7,
+      9.9,
+      10.2,
+      9.6,
+      9.9,
+      10.2,
+      10.4,
+      9.9,
+      10.2,
+      10.4,
+      10.7,
+      10.1,
+      10.5
+     ],
+     [
+      8.6,
+      8.9,
+      9.1,
+      9.4,
+      8.8,
+      9.1,
+      9.4,
+      9.6,
+      9.1,
+      9.4,
+      9.6,
+      9.9,
+      9.3,
+      9.6,
+      9.9,
+      10.1,
+      9.6,
+      9.8,
+      10.1,
+      10.4,
+      9.8,
+      10.1,
+      10.4,
+      10.6,
+      10.1,
+      10.3,
+      10.5
+     ],
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   },
    "mvp": 1,
    "mvp_enemy": 9,
    "est": [
@@ -5535,7 +12211,7 @@
       ],
       [
        "dmg_gold",
-       "1.84",
+       "1,840",
        62
       ],
       [
@@ -5594,7 +12270,7 @@
       ],
       [
        "cs_team",
-       "+0.17",
+       "+17%",
        69
       ],
       [
@@ -5609,7 +12285,7 @@
       ],
       [
        "lane_adv",
-       "-130",
+       "−130",
        48
       ],
       [
@@ -5695,7 +12371,7 @@
       ],
       [
        "vis_adv",
-       "-112%",
+       "−112%",
        5
       ],
       [
@@ -5758,7 +12434,7 @@
       ],
       [
        "dmg_gold",
-       "1.88",
+       "1,877",
        56
       ],
       [
@@ -5817,7 +12493,7 @@
       ],
       [
        "cs_team",
-       "+0.06",
+       "+6%",
        57
       ],
       [
@@ -5832,12 +12508,12 @@
       ],
       [
        "lane_adv",
-       "-910",
+       "−910",
        36
       ],
       [
        "roam_death",
-       "2.0",
+       "2",
        29
       ]
      ],
@@ -5864,7 +12540,7 @@
       ],
       [
        "save_ally",
-       "1",
+       "0.7",
        55
       ]
      ],
@@ -5918,7 +12594,7 @@
       ],
       [
        "vis_adv",
-       "-78%",
+       "−78%",
        11
       ],
       [
@@ -5981,7 +12657,7 @@
       ],
       [
        "dmg_gold",
-       "1.08",
+       "1,081",
        33
       ],
       [
@@ -6008,7 +12684,7 @@
       ],
       [
        "tank_death",
-       "17.6k",
+       "17,625",
        65
       ],
       [
@@ -6040,7 +12716,7 @@
       ],
       [
        "cs_team",
-       "+0.03",
+       "+2%",
        52
       ],
       [
@@ -6055,7 +12731,7 @@
       ],
       [
        "lane_adv",
-       "-1,188",
+       "−1,188",
        31
       ],
       [
@@ -6141,7 +12817,7 @@
       ],
       [
        "vis_adv",
-       "-49%",
+       "−49%",
        22
       ],
       [
@@ -6204,7 +12880,7 @@
       ],
       [
        "dmg_gold",
-       "1.43",
+       "1,433",
        29
       ],
       [
@@ -6231,7 +12907,7 @@
       ],
       [
        "tank_death",
-       "20.7k",
+       "20,680",
        76
       ],
       [
@@ -6263,7 +12939,7 @@
       ],
       [
        "cs_team",
-       "+0.09",
+       "+9%",
        57
       ],
       [
@@ -6278,12 +12954,12 @@
       ],
       [
        "lane_adv",
-       "-1,050",
+       "−1,050",
        36
       ],
       [
        "roam_death",
-       "2.0",
+       "2",
        29
       ]
      ],
@@ -6364,7 +13040,7 @@
       ],
       [
        "vis_adv",
-       "-72%",
+       "−72%",
        2
       ],
       [
@@ -6427,7 +13103,7 @@
       ],
       [
        "dmg_gold",
-       "0.32",
+       "321",
        11
       ],
       [
@@ -6481,12 +13157,12 @@
       ],
       [
        "lane_cs",
-       "-3",
+       "−3",
        39
       ],
       [
        "cs_team",
-       "-0.16",
+       "−16%",
        32
       ],
       [
@@ -6501,7 +13177,7 @@
       ],
       [
        "lane_adv",
-       "-1,755",
+       "−1,755",
        11
       ],
       [
@@ -6650,7 +13326,7 @@
       ],
       [
        "dmg_gold",
-       "1.58",
+       "1,580",
        42
       ],
       [
@@ -6709,7 +13385,7 @@
       ],
       [
        "cs_team",
-       "+0.10",
+       "+10%",
        61
       ],
       [
@@ -6724,7 +13400,7 @@
       ],
       [
        "lane_adv",
-       "-650",
+       "−650",
        40
       ],
       [
@@ -6810,7 +13486,7 @@
       ],
       [
        "vis_adv",
-       "-94%",
+       "−94%",
        3
       ],
       [
@@ -6873,7 +13549,7 @@
       ],
       [
        "dmg_gold",
-       "1.57",
+       "1,573",
        37
       ],
       [
@@ -6932,7 +13608,7 @@
       ],
       [
        "cs_team",
-       "+0.09",
+       "+9%",
        57
       ],
       [
@@ -6947,12 +13623,12 @@
       ],
       [
        "lane_adv",
-       "-1,050",
+       "−1,050",
        36
       ],
       [
        "roam_death",
-       "2.0",
+       "2",
        29
       ]
      ],
@@ -7033,7 +13709,7 @@
       ],
       [
        "vis_adv",
-       "-64%",
+       "−64%",
        7
       ],
       [
@@ -7096,7 +13772,7 @@
       ],
       [
        "dmg_gold",
-       "1.12",
+       "1,120",
        26
       ],
       [
@@ -7155,7 +13831,7 @@
       ],
       [
        "cs_team",
-       "+0.04",
+       "+4%",
        54
       ],
       [
@@ -7170,7 +13846,7 @@
       ],
       [
        "lane_adv",
-       "-1,105",
+       "−1,105",
        33
       ],
       [
@@ -7256,7 +13932,7 @@
       ],
       [
        "vis_adv",
-       "-115%",
+       "−115%",
        4
       ],
       [
@@ -7319,7 +13995,7 @@
       ],
       [
        "dmg_gold",
-       "0.89",
+       "894",
        23
       ],
       [
@@ -7346,7 +14022,7 @@
       ],
       [
        "tank_death",
-       "13.5k",
+       "13,500",
        54
       ],
       [
@@ -7378,7 +14054,7 @@
       ],
       [
        "cs_team",
-       "+0.03",
+       "+2%",
        52
       ],
       [
@@ -7393,7 +14069,7 @@
       ],
       [
        "lane_adv",
-       "-1,188",
+       "−1,188",
        31
       ],
       [
@@ -7479,7 +14155,7 @@
       ],
       [
        "vis_adv",
-       "-58%",
+       "−58%",
        17
       ],
       [
@@ -7542,7 +14218,7 @@
       ],
       [
        "dmg_gold",
-       "0.26",
+       "257",
        8
       ],
       [
@@ -7596,12 +14272,12 @@
       ],
       [
        "lane_cs",
-       "-2",
+       "−2",
        41
       ],
       [
        "cs_team",
-       "-0.14",
+       "−14%",
        34
       ],
       [
@@ -7616,7 +14292,7 @@
       ],
       [
        "lane_adv",
-       "-1,665",
+       "−1,665",
        13
       ],
       [
@@ -7702,7 +14378,7 @@
       ],
       [
        "vis_adv",
-       "6%",
+       "+6%",
        55
       ],
       [
@@ -7733,9 +14409,9 @@
      "solo": "单杀",
      "dpm": "分均伤害",
      "dmg_share": "伤害占比",
-     "dmg_gold": "经济输出转化比",
+     "dmg_gold": "每千金币伤害",
      "obj_pm": "分均目标伤害",
-     "taken_pm": "实际承伤 / 分",
+     "taken_pm": "每分钟实际承受伤害",
      "mitig_pm": "分均减伤",
      "taken_share": "承伤占比",
      "self_heal": "分均自我治疗",
@@ -7743,54 +14419,54 @@
      "gold_share": "经济占比",
      "gpm": "分均金币",
      "level": "等级",
-     "cc_pm": "控制得分 / 分",
+     "cc_pm": "每分钟控制得分",
      "cc_share": "控制占比",
      "cc_dealt_pm": "分均总控制",
      "util_pm": "分均队友治疗 + 护盾",
      "vspm": "分均视野得分",
-     "wards_pm": "分均插眼",
-     "wkill_pm": "分均排眼",
+     "wards_pm": "每分钟插眼",
+     "wkill_pm": "每分钟排眼",
      "pinks": "真眼购买",
      "alive_pct": "存活时间占比",
      "life_avg": "平均每条命",
      "life_max": "最长存活",
-     "kills": "击杀 / 10 分钟",
-     "deaths": "死亡 / 10 分钟",
-     "assists": "助攻 / 10 分钟",
-     "kda_ratio": "KDA（(击杀 + 助攻) ÷ 死亡）",
-     "dmg_pm": "总输出 / 分",
+     "kills": "每 10 分钟击杀",
+     "deaths": "每 10 分钟死亡",
+     "assists": "每 10 分钟助攻",
+     "kda_ratio": "(击杀 + 助攻) ÷ 死亡",
+     "dmg_pm": "每分钟伤害",
      "dmg_duo": "小队伤害占比",
-     "dmg_late": "对线期后输出 / 分",
-     "dmg_tf": "团战输出占比",
-     "dmg_death": "每死输出",
-     "tank_pm": "总承伤 / 分（含减免）",
-     "tank_death": "每死承伤",
-     "tank_late": "对线期后承伤 / 分",
+     "dmg_late": "对线期后每分钟伤害",
+     "dmg_tf": "团战伤害占比",
+     "dmg_death": "平均每次死亡前伤害",
+     "tank_pm": "每分钟承伤（含减免）",
+     "tank_death": "平均每次死亡前承伤",
+     "tank_late": "对线期后每分钟承伤",
      "tank_tf": "团战承伤占比",
-     "cs_pm": "分均补刀",
-     "gold_pm": "分均经济",
-     "lane_cs": "对线期补刀差（一塔前）",
-     "cs_team": "补刀对比全场",
-     "turret_pm": "对塔伤害 / 分",
-     "neutral_pm": "中立资源伤害 / 分",
-     "lane_adv": "对线期经济 + 经验差",
-     "roam_death": "支援中阵亡",
-     "heal_shield": "有效治疗 + 护盾 / 分",
-     "gank": "Gank（一塔前）+ 龙团支援（每 10 分钟）",
-     "gank_pay": "被支援分路的表现",
+     "cs_pm": "每分钟补刀",
+     "gold_pm": "每分钟金币",
+     "lane_cs": "对线期补刀差",
+     "cs_team": "补刀对比同分路",
+     "turret_pm": "每分钟推塔伤害",
+     "neutral_pm": "每分钟野怪与史诗伤害",
+     "lane_adv": "对线期经济与经验差",
+     "roam_death": "支援途中阵亡",
+     "heal_shield": "每分钟有效治疗与护盾",
+     "gank": "每 10 分钟支援",
+     "gank_pay": "被支援队友的表现",
      "tf_part": "团战参与率",
      "save_ally": "救下队友",
-     "cc_eff": "有效控制（控制后击杀，/10 分钟）",
-     "cc_all": "总控制时长（含减速）/ 分",
+     "cc_eff": "每 10 分钟控制后击杀",
+     "cc_all": "每分钟控制与减速时长",
      "cc_tf": "团战控制占比",
-     "vis_pm": "分均视野得分",
-     "pinks_pm": "分均真眼",
-     "roam": "游走率（对线期离线击杀 / 助攻，每 10 分钟）",
-     "vis_adv": "视野对位压制",
-     "obj_part": "龙 / 先锋 / 巢虫 / 大龙参与率",
+     "vis_pm": "每分钟视野得分",
+     "pinks_pm": "每分钟真眼",
+     "roam": "每 10 分钟游走",
+     "vis_adv": "视野对位差",
+     "obj_part": "史诗野怪参与率",
      "alive": "存活时间占比",
      "contrib": "存活贡献",
-     "stay": "在场时长（撑到第几轮）"
+     "stay": "在场时长"
     },
     "en": {
      "kda": "KDA",
@@ -7799,9 +14475,9 @@
      "solo": "Solo kills",
      "dpm": "Damage / min",
      "dmg_share": "Damage share",
-     "dmg_gold": "Damage per gold",
+     "dmg_gold": "Damage per 1k gold",
      "obj_pm": "Objective damage / min",
-     "taken_pm": "Damage taken / min",
+     "taken_pm": "Damage taken/min",
      "mitig_pm": "Self-mitigated / min",
      "taken_share": "Damage taken share",
      "self_heal": "Self-healing / min",
@@ -7809,54 +14485,54 @@
      "gold_share": "Gold share",
      "gpm": "Gold / min",
      "level": "Level",
-     "cc_pm": "CC score / min",
+     "cc_pm": "CC score/min",
      "cc_share": "CC share",
      "cc_dealt_pm": "Total CC dealt / min",
      "util_pm": "Ally heal + shield / min",
      "vspm": "Vision score / min",
-     "wards_pm": "Wards placed / min",
-     "wkill_pm": "Wards cleared / min",
+     "wards_pm": "Wards placed/min",
+     "wkill_pm": "Wards cleared/min",
      "pinks": "Control wards bought",
      "alive_pct": "Time alive",
      "life_avg": "Average life",
      "life_max": "Longest life",
-     "kills": "Kills / 10 min",
-     "deaths": "Deaths / 10 min",
-     "assists": "Assists / 10 min",
-     "kda_ratio": "KDA ratio",
-     "dmg_pm": "Champion damage / min",
-     "dmg_duo": "Damage share within the team",
-     "dmg_late": "Damage / min after laning",
-     "dmg_tf": "Teamfight damage share",
+     "kills": "Kills per 10 min",
+     "deaths": "Deaths per 10 min",
+     "assists": "Assists per 10 min",
+     "kda_ratio": "(K + A) ÷ D",
+     "dmg_pm": "Damage/min",
+     "dmg_duo": "Team damage share",
+     "dmg_late": "Late damage/min",
+     "dmg_tf": "Fight damage share",
      "dmg_death": "Damage per death",
-     "tank_pm": "Damage absorbed / min",
-     "tank_death": "Damage absorbed per death",
-     "tank_late": "Damage taken / min after laning",
-     "tank_tf": "Teamfight damage-taken share",
-     "cs_pm": "CS / min",
-     "gold_pm": "Gold / min",
-     "lane_cs": "CS lead at first tower",
-     "cs_team": "CS vs. lobby",
-     "turret_pm": "Turret damage / min",
-     "neutral_pm": "Epic-objective damage / min",
-     "lane_adv": "Gold + XP lead at first tower",
-     "roam_death": "Deaths while ganking",
-     "heal_shield": "Effective heal + shield / min",
-     "gank": "Ganks before first tower + objective fights (/10 min)",
-     "gank_pay": "How the helped lanes played",
-     "tf_part": "Teamfight presence",
+     "tank_pm": "Taken + blocked/min",
+     "tank_death": "Taken per death",
+     "tank_late": "Late taken/min",
+     "tank_tf": "Fight taken share",
+     "cs_pm": "CS/min",
+     "gold_pm": "Gold/min",
+     "lane_cs": "Lane CS lead",
+     "cs_team": "CS vs. role average",
+     "turret_pm": "Tower damage/min",
+     "neutral_pm": "Monster damage/min",
+     "lane_adv": "Lane gold & XP lead",
+     "roam_death": "Deaths on roams",
+     "heal_shield": "Heal & shield/min",
+     "gank": "Ganks per 10 min",
+     "gank_pay": "Helped allies' rating",
+     "tf_part": "Fight participation",
      "save_ally": "Allies saved",
-     "cc_eff": "Immobilize-and-kill / 10 min",
-     "cc_all": "Total CC incl. slows / min",
-     "cc_tf": "Teamfight CC share",
-     "vis_pm": "Vision score / min",
-     "pinks_pm": "Control wards / min",
-     "roam": "Roams during laning (/10 min)",
-     "vis_adv": "Vision lead over lane opponent",
-     "obj_part": "Epic-monster participation (incl. void grubs)",
+     "cc_eff": "CC kills per 10 min",
+     "cc_all": "CC & slow time/min",
+     "cc_tf": "Fight CC share",
+     "vis_pm": "Vision score/min",
+     "pinks_pm": "Control wards/min",
+     "roam": "Roams per 10 min",
+     "vis_adv": "Vision vs. opponent",
+     "obj_part": "Objective presence",
      "alive": "Time alive",
-     "contrib": "Survival × impact",
-     "stay": "Time in the tournament"
+     "contrib": "Impact while alive",
+     "stay": "Time in game"
     }
    },
    "sv": 3,
@@ -7876,7 +14552,7 @@
     3,
     1,
     2,
-    6,
+    5,
     5,
     9,
     8,
@@ -8077,7 +14753,158 @@
       "mine": false
      }
     ],
-    "status": "ok"
+    "status": "ok",
+    "players": {
+     "9c8d7e6f5a4b3c21": [
+      9.4,
+      9.7,
+      9.9,
+      10.2,
+      9.6,
+      9.9,
+      10.2,
+      10.4,
+      9.9,
+      10.2,
+      10.4,
+      10.7,
+      10.1,
+      10.4,
+      10.7,
+      10.9,
+      10.4,
+      10.6,
+      10.9,
+      11.2,
+      10.6,
+      10.9,
+      11.2,
+      11.4,
+      10.9,
+      11.1,
+      11.3
+     ],
+     "a1b2c3d4e5f60718": [
+      11.0,
+      11.3,
+      11.5,
+      11.0,
+      11.2,
+      11.5,
+      11.8,
+      11.2,
+      11.5,
+      11.8,
+      12.0,
+      11.5,
+      11.7,
+      12.0,
+      12.3,
+      11.7,
+      12.0,
+      12.2,
+      12.5,
+      12.0,
+      12.2,
+      12.5,
+      12.8,
+      12.2,
+      12.5,
+      12.7,
+      12.7
+     ],
+     "0f1e2d3c4b5a6978": [
+      10.1,
+      10.4,
+      9.8,
+      10.1,
+      10.3,
+      10.6,
+      10.1,
+      10.3,
+      10.6,
+      10.9,
+      10.3,
+      10.6,
+      10.8,
+      11.1,
+      10.6,
+      10.8,
+      11.1,
+      11.3,
+      10.8,
+      11.1,
+      11.3,
+      11.6,
+      11.1,
+      11.3,
+      11.6,
+      11.8,
+      11.6
+     ],
+     "name:路人甲": [
+      9.2,
+      8.7,
+      8.9,
+      9.2,
+      9.4,
+      8.9,
+      9.2,
+      9.4,
+      9.7,
+      9.2,
+      9.4,
+      9.7,
+      9.9,
+      9.4,
+      9.7,
+      9.9,
+      10.2,
+      9.6,
+      9.9,
+      10.2,
+      10.4,
+      9.9,
+      10.2,
+      10.4,
+      10.7,
+      10.1,
+      10.5
+     ],
+     "5b0a7e11c2d3f405": [
+      8.6,
+      8.9,
+      9.1,
+      9.4,
+      8.8,
+      9.1,
+      9.4,
+      9.6,
+      9.1,
+      9.4,
+      9.6,
+      9.9,
+      9.3,
+      9.6,
+      9.9,
+      10.1,
+      9.6,
+      9.8,
+      10.1,
+      10.4,
+      9.8,
+      10.1,
+      10.4,
+      10.6,
+      10.1,
+      10.3,
+      10.5
+     ]
+    },
+    "y_range": [
+     8.6,
+     12.8
+    ]
    },
    "gank": [
     {},
