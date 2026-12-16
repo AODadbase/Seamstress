@@ -443,9 +443,11 @@ class Client:
             now = time.monotonic()
             at = max(now, self.next_at)
             self.next_at = at + SPACING
-        if at > now:
-            time.sleep(at - now)
-        return at
+        while True:                                # Windows 的 sleep 可能比 monotonic 早醒一个时钟刻度（约 15 ms）
+            left = at - time.monotonic()
+            if left <= 0:
+                return at
+            time.sleep(left)
 
     def _post(self, body: dict):
         """带硬时限的一次请求：传输在 DEADLINE + HARD_GRACE 内没回来就不等了（那条线程自己收场，结果丢掉）。"""
