@@ -501,11 +501,12 @@ function tierFor(how) {
   if (lv === 'off') return 'off';
   if (how === 'key') return 'fade';                 // 快捷键（含把手上的 Enter、Space）：从不出剪刀
   if (lv === 'lite') return 'lite';
-  const now = MO.now(), n = recent.filter(x => now - x < D.navBurst).length;
-  if (n >= 2) return 'click';                       // 10 秒内第 3 次起：降到"点把手"那一档（§3.1 高频不演戏）
-  if (how === 'drag' || how === 'wheel' || how === 'swipe') return 'full';   // swipe = 针织成就页上的滑动（N1 第 4 条）
-  if (how === 'click' && !switchedOnce) return 'full';   // Amendment 7 / gate U3 第 2 条：启动后第一次点击 = 完整剪刀（键盘除外）
-  return 'click';
+  // BACKLOG-2.2 0-a / ui-skill §4.1：用户亲手划的剪刀手势（拖动 / 横扫 / 针织成就页 swipe）永远是完整剪刀档——
+  // 画出粉笔线就是对剪刀的承诺。"10 秒内第 3 次降档"只作用于点击入口；唯一例外是转场中途反向（NAV.go 里处理）
+  if (how === 'drag' || how === 'wheel' || how === 'swipe') return 'full';
+  const now = MO.now(), burst = recent.filter(x => now - x < D.navBurst).length >= 2;   // 10 秒内第 3 次起（--d-nav-burst）
+  if (how === 'click' && !switchedOnce && !burst) return 'full';   // Amendment 7 / gate U3 第 2 条：启动后第一次点击 = 完整剪刀（键盘除外）
+  return 'click';                                   // 之后的点击、10 秒内第 3 次起的点击：点把手那一档（§3.1 高频不演戏）
 }
 NAV.go = (to, how = 'click', opts = {}) => {
   if (!PAGES.includes(to)) return;

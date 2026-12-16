@@ -63,7 +63,7 @@ def browser():
 
 
 class App:
-    def __init__(self, browser, port, w=960, h=640, motion="full", page="music", lang="zh", manual=True, general=None):
+    def __init__(self, browser, port, w=960, h=640, motion="full", page="music", lang="zh", manual=True, general=None, shears=True):
         self.ctx = browser.new_context(viewport={"width": w, "height": h})
         self.p = self.ctx.new_page()
         self.errs, self.saved = [], []
@@ -88,8 +88,11 @@ class App:
                 body = {"ok": False, "error": "stub"}
             r.fulfill(status=200, content_type="application/json", body=json.dumps(body))
         self.p.route("**/api/**", route)
+        if not shears:                                  # 剪刀素材 404（BACKLOG-2.2 0-a）：SHEARS 被拒，nav.js 的 SH = null
+            self.p.route("**/assets/shears/**", lambda r: r.fulfill(status=404, body=""))
         self.p.goto(f"http://127.0.0.1:{port}/index.html")
-        self.p.wait_for_function("() => window.NAV && document.querySelectorAll('.card').length > 0 && document.querySelector('[id$=-lod1]')")
+        self.p.wait_for_function("() => window.NAV && document.querySelectorAll('.card').length > 0 && " +
+                                 ("document.querySelector('[id$=-lod1]')" if shears else "window.SHEARS.then(() => false, () => true)"))
         self.p.evaluate("""() => { document.getElementById('splash')?.remove(); document.documentElement.classList.remove('boot'); document.querySelectorAll('.modal.on').forEach(m => m.classList.remove('on'));
                                    document.querySelector('#wizard')?.remove(); }""")
         if manual:
@@ -266,17 +269,31 @@ def test_shortcuts_ignored_in_inputs(app):
 
 
 def test_third_switch_within_10s_downgrades(app):
+    """BACKLOG-2.2 0-a：10 秒内第 3 次起降档只作用于点击入口；横扫（手势）永远完整剪刀。"""
     a = app()
     a.js("() => NAV.go('party', 'wheel')")
-    a.adv(640)
+    a.adv(CUT_END + 16)
     a.js("() => NAV.go('music', 'wheel')")
     assert a.state()["tier"] == "full"
-    a.adv(640)
-    a.js("() => NAV.go('party', 'wheel')")         # 10 秒内第 3 次
+    a.adv(CUT_END + 16)
+    a.js("() => NAV.go('party', 'wheel')")         # 10 秒内第 3 次横扫：仍是完整剪刀
+    assert a.state()["tier"] == "full" and a.state()["rots"] >= 2
+    a.adv(CUT_END + 16)
+    a.js("() => NAV.go('music', 'click')")         # 10 秒内第 3 次起的点击：点击档
     assert a.state()["tier"] == "click"
-    a.adv(10000)
-    a.js("() => NAV.go('music', 'wheel')")
-    assert a.state()["tier"] == "full"
+
+
+def test_third_click_within_10s_is_click_tier(app):
+    """0-a：点击入口的降档照旧——启动后第一次点把手 = 完整剪刀，10 秒内第 3 次点击 = 点击档（没有剪刀）。"""
+    a = app()
+    tiers = []
+    for to in ("party", "music", "party"):
+        a.js("(to) => NAV.go(to, 'click')", to)
+        tiers.append(a.state()["tier"])
+        a.adv(CUT_END + 16)
+    assert tiers == ["full", "click", "click"], tiers
+    assert a.state()["rots"] == 0
+    _empty(a)
 
 
 def test_interrupt_jumps_to_end_state(app):
@@ -626,22 +643,51 @@ def test_lite_and_off_strokes_have_chalk_only(app):
     assert s["page"] == "party" and s["tier"] == "off" and not s["busy"] and b.js(LAYER_N) == 0
 
 
-def test_third_stroke_in_10s_has_no_scissors(app):
-    """10 秒内第 3 次起降到点击档：划线照常判定，粉笔线有、剪刀没有；够长 → 布片滑动（--d-slow）。"""
-    a = app()
-    a.p.keyboard.press("Control+2"); a.adv(200)
-    a.p.keyboard.press("Control+1"); a.adv(200)
+def _stroke_full(a):
     x, y = _mid(a)
     m = a.p.mouse
     m.move(x, y); m.down()
     for i in range(1, 21):
         m.move(x + 22 * i, y); a.adv(16, 16)
-    assert a.state()["rots"] == 0 and a.state()["cut"] == 1
+    armed = a.state()
     m.up()
-    assert a.state()["tier"] == "click" and a.state()["page"] == "party"
-    a.adv(400)
-    assert not a.state()["busy"]
-    _empty(a)
+    return armed
+
+
+def test_third_stroke_in_10s_still_cuts_with_scissors(app):
+    """BACKLOG-2.2 0-a（"剪刀偶尔失效"的回归）：10 秒内连续 3 次拖动，每次都是完整剪刀——划线时剪刀待命，
+    松手后沿粉笔线剪开（布被 clip-path 分开），从不退化成点击档的平移。"""
+    a = app()
+    for n, to in enumerate(("party", "music", "party")):
+        armed = _stroke_full(a)
+        assert armed["rots"] >= 2 and armed["cut"] == 1, (n, armed)          # 剪刀在待命，不是只有粉笔线
+        s = a.state()
+        assert s["tier"] == "full" and s["page"] == to, (n, s)
+        a.adv(600)
+        assert a.js("() => NAV.lastFrame.clip") and a.js("() => NAV.lastFrame.scissors") == 1, n   # 沿剪口分开
+        assert a.js("() => document.querySelector('#track').style.transform") in ("", "translateX(-50%)"), n  # 轨道没有在平移
+        a.adv(CUT_END)
+        assert not a.state()["busy"]
+        _empty(a)
+
+
+def test_stroke_cuts_along_chalk_even_without_shears_asset(browser, server):
+    """0-a：剪刀素材读不到（SH = null）时，划线照样走 cutAlong 沿粉笔线剪开（没有剪刀图形、切口照常），不走 clickSwitch 平移。"""
+    a = App(browser, server, shears=False)
+    try:
+        assert a.js("() => document.querySelectorAll('[id$=-lod1]').length") == 0
+        for to in ("party", "music", "party"):
+            armed = _stroke_full(a)
+            assert armed["cut"] == 1 and armed["rots"] == 0, armed
+            assert a.state()["tier"] == "full" and a.state()["page"] == to
+            a.adv(600)
+            f = a.js("() => NAV.lastFrame")
+            assert f["clip"] and f["scissors"] == 0 and f["cut"] > 200, f
+            a.adv(CUT_END)
+            assert not a.state()["busy"]
+            _empty(a)
+    finally:
+        a.close()
 
 
 def test_interrupting_a_cut_leaves_nothing(app):
