@@ -1,0 +1,282 @@
+// Seamstress · 歌单托盘（CONTRACT §3 ui/plbasket.js）。
+// 问题：“新建歌单”打开的编辑器里加不了歌。做法：搜索结果和歌曲库每行一个 ＋，把歌放进抽屉底部的托盘；托盘自动起名，
+// “保存并用于这个场景”一次建好歌单并套用到当前场景。
+// 托盘是独立模块：只认 mount 时给的宿主元素，自己带样式；抽屉布局（UI 设计线程）改了，只要把宿主挪过去即可。
+//   window.PLBasket = {mount(el, {scene}), add(song), remove(id), toggle(song), has(id), clear(), count(), open(), plus(song)}
+//   song = {id, name, artist, dur}
+// 依赖 index.html 的全局（调用时才读）：api、t、el、LIB、target、sceneName、fmt、loadLib、loadMoments、renderDrawer、stitch、toast、showPane、MO。
+(function () {
+'use strict';
+const KEY = 'plb_v1';
+const S = {items: [], scene: null, name: '', named: false, open: false, forced: false, host: null, busy: false, err: '', seq: 0};
+try { const o = JSON.parse(sessionStorage.getItem(KEY) || 'null'); if (o && Array.isArray(o.items)) Object.assign(S, {items: o.items, name: o.name || '', named: !!o.named}); } catch (e) {}
+const persist = () => { try { sessionStorage.setItem(KEY, JSON.stringify({items: S.items, name: S.name, named: S.named})); } catch (e) {} };
+const lib = () => (typeof LIB !== 'undefined' && LIB) || {songs: {}, playlists: {}, scenes: {}};
+const lvl = () => (window.MO && MO.level) ? MO.level() : 'full';
+const mmss = s => (typeof fmt === 'function' ? fmt(s) : (s ? Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0') : ''));
+const scName = id => (id && typeof sceneName === 'function' ? sceneName(id) : '');
+let D = null;            // 托盘 DOM
+
+function clean(s) {
+  return {id: String(s.id), name: String(s.name || s.id), artist: String(s.artist || ''), dur: Math.max(0, Math.round(+s.dur || +s.duration || 0))};
+}
+function has(id) { return S.items.some(x => x.id === String(id)); }
+function add(song) {
+  const s = clean(song); if (has(s.id)) return false;
+  S.items.push(s); S.err = ''; persist(); changed('add', s); return true;
+}
+function remove(id) {
+  const i = S.items.findIndex(x => x.id === String(id)); if (i < 0) return false;
+  S.items.splice(i, 1); persist(); changed('remove'); return true;
+}
+function toggle(song) { return has(song.id) ? (remove(song.id), false) : (add(song), true); }
+function clear(quiet) {
+  const was = S.items.slice(), nm = S.name, named = S.named;
+  S.items = []; S.named = false; S.name = ''; S.err = ''; S.forced = false; S.open = false; persist(); changed('clear');
+  suggest();
+  if (!quiet && was.length && typeof toast === 'function')
+    toast(t('plx_cleared', {n: was.length}), false, {label: t('undo'), run: () => { S.items = was; S.name = nm; S.named = named; persist(); changed('add'); }});
+}
+function count() { return S.items.length; }
+function open() {
+  S.forced = true; S.open = true; paint();
+  if (D) setTimeout(() => { (S.items.length ? D.name : D.go1).focus(); }, 0);
+}
+
+// ---------- 自动起名：pl_suggest_name {scene} → "<场景名>歌单"（重名加序号）；接口没有时本地算一样的 ----------
+function localName(scene) {
+  const base = scene ? t('plx_auto', {x: scName(scene)}) : t('plx_auto_none');
+  const taken = new Set(Object.values(lib().playlists || {}).map(p => p.name));
+  if (!taken.has(base)) return base;
+  for (let n = 2; n < 100; n++) if (!taken.has(base + ' ' + n)) return base + ' ' + n;
+  return base;
+}
+async function suggest() {
+  if (S.named) return;
+  const sc = S.scene, my = ++S.seq;
+  S.name = localName(sc); paintName();
+  if (!sc) return;
+  try {
+    const r = await api('pl_suggest_name', {scene: sc});
+    const n = typeof r === 'string' ? r : r && r.name;
+    if (n && my === S.seq && !S.named) { S.name = n; paintName(); }
+  } catch (e) { /* 后端还没有这个接口：用本地名 */ }
+}
+
+// ---------- 保存：缺的歌先进歌曲库，再建歌单并套用到场景 ----------
+async function save() {
+  if (S.busy || !S.items.length) return;
+  const scene = S.scene, name = (D && D.name.value.trim()) || S.name || localName(scene);
+  S.busy = true; S.err = ''; paint();
+  try {
+    const L = lib();
+    // 契约里 pl_add 可带 items 自动补进歌曲库；这里用已有的 lib_add_song 逐首补，新旧后端都能用
+    for (const s of S.items) if (!(L.songs || {})[s.id]) await api('lib_add_song', {id: s.id, name: s.name, artist: s.artist, dur: s.dur});
+    const p = await api('pl_create', {name, songs: S.items.map(s => s.id), ...(scene ? {scene} : {})});
+    if (scene && p && p.id) {
+      await loadLib();
+      const cur = (lib().scenes || {})[scene] || {};
+      if (!(cur.type === 'playlist' && cur.ref === p.id)) await api('scene_set', {scene, type: 'playlist', ref: p.id});   // 后端还不认 pl_create.scene 时补一次
+    }
+    const n = S.items.length;
+    S.busy = false; S.items = []; S.named = false; S.name = ''; S.open = false; S.forced = false; persist();
+    changed('saved');
+    await Promise.all([loadMoments(), loadLib()]);
+    if (typeof renderDrawer === 'function') renderDrawer();
+    suggest();
+    const card = scene && document.getElementById('card-' + scene);
+    if (card && typeof stitch === 'function') stitch(card);
+    toast(scene ? t('plx_saved', {x: (p && p.name) || name, s: scName(scene), n}) : t('plx_saved_only', {x: (p && p.name) || name, n}));
+  } catch (e) {
+    S.busy = false; S.err = t('plx_err', {x: (e && e.message) || '?'}); paint();
+  }
+}
+
+// ---------- ＋ 按钮（搜索结果、歌曲库每行一个） ----------
+function plus(song) {
+  const s = clean(song);
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'plb-plus'; b.dataset.plbId = s.id;
+  b.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path class="p" d="M8 3.5v9M3.5 8h9"/><path class="k" d="M3.5 8.4l3 2.9 6-6.3"/></svg>';
+  b.onclick = ev => { ev.stopPropagation(); const on = toggle(s); if (on) fly(b); };
+  syncPlus(b);
+  return b;
+}
+function syncPlus(b) {
+  const on = has(b.dataset.plbId);
+  b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
+  const lab = on ? t('plx_remove') : t('plx_add'); b.title = lab; b.setAttribute('aria-label', lab);
+}
+// 放进托盘的反馈：＋ 换成勾；托盘的数字弹一下（纽扣式小元素，--d-pop）。不飞线：高频操作只给就地反馈
+function fly(b) {
+  if (lvl() !== 'full' || !D || !D.n.animate) return;
+  D.n.animate([{transform: 'scale(1)'}, {transform: 'scale(1.18)', offset: .45}, {transform: 'scale(1)'}],
+    {duration: (MO.D && MO.D.pop) || 260, easing: (MO.EC && MO.EC.pop) || 'ease-out'});
+}
+
+// ---------- 托盘 DOM ----------
+function svg(html, cls) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 20 20'); s.setAttribute('aria-hidden', 'true'); if (cls) s.setAttribute('class', cls); s.innerHTML = html; return s; }
+function build(host) {
+  host.innerHTML = '';
+  const root = el('section', 'plb'); root.setAttribute('aria-label', t('plx_tray'));
+  const bar = el('div', 'plb-bar');
+  const head = el('button', 'plb-head'); head.type = 'button';
+  // 线轴：托盘里缠着还没缝成歌单的歌
+  const spool = svg('<rect x="4" y="2.5" width="12" height="2.5" rx="1"/><rect x="4" y="15" width="12" height="2.5" rx="1"/><path class="th" d="M6 7h8M6 9.5h8M6 12h8"/>', 'plb-spool');
+  const tt = el('span', 'plb-t'); const ttl = el('b', null, ''); const sub = el('small', null, '');
+  const pre = document.createTextNode(''), n = el('span', 'plb-n', '0'), post = document.createTextNode('');
+  ttl.append(pre, n, post);
+  tt.append(ttl, sub);
+  const chev = el('i', 'plb-chev');
+  head.append(spool, tt, chev);
+  head.onclick = () => { S.open = !S.open; if (!S.open && !S.items.length) S.forced = false; paint(); };
+  const go = el('button', 'btn fill plb-go', ''); go.type = 'button'; go.onclick = save;
+  bar.append(head, go);
+  const body = el('div', 'plb-body');
+  const nameRow = el('label', 'plb-nm'); const nl = el('span', null, t('plx_name'));
+  const name = el('input', 'field'); name.maxLength = 40; name.spellcheck = false;
+  name.oninput = () => { S.name = name.value; S.named = !!name.value.trim(); persist(); };
+  name.onkeydown = e => { if (e.key === 'Enter') save(); };
+  nameRow.append(nl, name);
+  const list = el('ol', 'plb-list');
+  const empty = el('div', 'plb-empty');
+  const ep = el('p', null, t('plx_empty')); const ea = el('div', 'plb-ea');
+  // 去挑歌：托盘收成一条，让出列表（S.forced 保持，空托盘也留着那一条）
+  const goPane = p => () => { S.open = false; paint(); showPane(p); };
+  const go1 = el('button', 'btn', t('plx_go_lib')); go1.type = 'button'; go1.onclick = goPane('lib');
+  const go2 = el('button', 'btn ghost', t('plx_go_search')); go2.type = 'button'; go2.onclick = goPane('add');
+  ea.append(go1, go2); empty.append(ep, ea);
+  const err = el('div', 'plb-err'); err.setAttribute('role', 'alert');
+  const ft = el('div', 'plb-ft'); const clr = el('button', 'btn ghost', t('plx_clear')); clr.type = 'button'; clr.onclick = () => clear();
+  ft.append(clr);
+  body.append(nameRow, list, empty, err, ft);
+  root.append(bar, body);
+  host.append(root);
+  D = {host, root, head, n, pre, post, sub, go, body, name, list, empty, err, ft, go1};
+}
+function paintName() { if (D && document.activeElement !== D.name) D.name.value = S.name; }
+function paint() {
+  if (!D) return;
+  const c = S.items.length;
+  const vis = c > 0 || S.forced;
+  D.host.dataset.state = !vis ? 'hidden' : S.open ? 'open' : 'peek';
+  const dr = D.host.closest('.drawer'); if (dr) dr.classList.toggle('plb-on', vis);
+  D.host.inert = !vis; D.host.setAttribute('aria-hidden', String(!vis));
+  const parts = t('plx_tray_n', {n: '\u0000'}).split('\u0000');      // 数字单独一个 span（放进一首时它弹一下）
+  D.pre.textContent = parts[0]; D.n.textContent = String(c); D.post.textContent = parts[1] || '';
+  const total = S.items.reduce((a, s) => a + (s.dur || 0), 0);
+  D.sub.textContent = c ? (total ? t('plx_total', {x: mmss(total)}) : '') : t('plx_hint');
+  D.head.setAttribute('aria-expanded', String(S.open));
+  D.head.title = t(S.open ? 'plx_collapse' : 'plx_expand');
+  D.go.textContent = S.scene ? t('plx_save_use', {x: scName(S.scene)}) : t('plx_save');
+  D.go.disabled = !c || S.busy; D.go.toggleAttribute('aria-busy', S.busy); D.go.classList.toggle('fx-busy', S.busy);
+  D.go.title = c ? '' : t('plx_empty');
+  paintName();
+  D.empty.hidden = c > 0; D.list.hidden = !c; D.ft.hidden = !c;
+  D.err.textContent = S.err; D.err.hidden = !S.err;
+  const old = new Map([...D.list.children].map(li => [li.dataset.id, li]));
+  const keep = new Set(S.items.map(s => s.id));
+  old.forEach((li, id) => { if (!keep.has(id)) li.remove(); });
+  S.items.forEach((s, i) => {
+    let li = old.get(s.id);
+    if (!li) {
+      li = el('li', 'plb-row'); li.dataset.id = s.id;
+      const info = el('div', 'plb-i'); info.append(el('b', null, s.name), el('small', null, s.artist));
+      info.title = s.name + (s.artist ? ' — ' + s.artist : '');
+      const du = el('span', 'plb-d', s.dur ? mmss(s.dur) : '');
+      const rm = el('button', 'plb-rm'); rm.type = 'button'; rm.setAttribute('aria-label', t('plx_remove') + ' · ' + s.name); rm.title = t('plx_remove');
+      rm.append(svg('<path d="M6 6l8 8M14 6l-8 8"/>'));
+      rm.onclick = () => { const nx = li.nextElementSibling || li.previousElementSibling; remove(s.id); const f = nx && nx.querySelector('.plb-rm'); (f || D.name).focus(); };
+      li.append(el('span', 'plb-k', ''), info, du, rm);
+      if (S.open && lvl() !== 'off' && li.animate)
+        li.animate(lvl() === 'full' ? [{opacity: 0, transform: 'translateY(-4px)'}, {opacity: 1, transform: 'none'}] : [{opacity: 0}, {opacity: 1}],
+          {duration: (MO.D && (lvl() === 'full' ? MO.D.base : MO.D.lite)) || 200, easing: (MO.EC && MO.EC.out) || 'ease-out'});
+    }
+    li.querySelector('.plb-k').textContent = String(i + 1);
+    if (D.list.children[i] !== li) D.list.insertBefore(li, D.list.children[i] || null);
+  });
+}
+function changed() {
+  document.querySelectorAll('.plb-plus[data-plb-id]').forEach(syncPlus);
+  paint();
+}
+function mount(host, o) {
+  if (!host) return;
+  if (!D || D.host !== host || !host.contains(D.root)) build(host);
+  setScene(o && o.scene !== undefined ? o.scene : S.scene);
+  paint();
+}
+function setScene(sc) {
+  if (sc === S.scene && S.name) return;
+  S.scene = sc || null; suggest(); paint();
+}
+
+// ---------- 样式（只用 :root token） ----------
+const css = `
+.plb-host{position:absolute;left:0;bottom:0;width:100%;min-width:360px;z-index:3;pointer-events:none;
+  --plb-bar:60px;transform:translateY(100%);transition:transform var(--d-base) var(--ease-exit)}
+.plb-host[data-state=peek]{transform:translateY(calc(100% - var(--plb-bar)));transition:transform var(--d-slow) var(--ease-drawer)}
+.plb-host[data-state=open]{transform:none;transition:transform var(--d-slow) var(--ease-drawer)}
+.plb-host:not([data-state=hidden]) .plb{pointer-events:auto}
+html:not([data-motion=full]) .plb-host{transition:none}
+.drawer.plb-on .pane.on{padding-bottom:var(--plb-bar,60px)}
+.plb{background:var(--surface-3);border-top:1px solid var(--line-strong);box-shadow:0 -14px 28px color-mix(in srgb,var(--bg-deep) 60%,transparent)}
+.plb-bar{display:flex;align-items:center;gap:12px;height:var(--plb-bar,60px);padding:0 20px 0 12px}
+.plb-head{flex:1;min-width:0;display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:var(--r-md);color:var(--text);text-align:left;
+  transition:background-color var(--d-fast) var(--ease-out)}
+@media (hover:hover) and (pointer:fine){.plb-head:hover{background:var(--surface-2)}}
+.plb-head:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
+.plb-spool{width:20px;height:20px;flex:none}
+.plb-spool rect{fill:var(--silver-lo)}
+.plb-spool .th{fill:none;stroke:var(--silver);stroke-width:1.6;stroke-linecap:round}
+.plb-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.plb-t b{font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.plb-n{display:inline-block;font-variant-numeric:tabular-nums;color:var(--gwen-hi);transform-origin:50% 60%}
+.plb-t small{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.plb-chev{flex:none;width:7px;height:7px;border-left:1.5px solid var(--muted);border-top:1.5px solid var(--muted);transform:translateY(2px) rotate(45deg);
+  transition:transform var(--d-fast) var(--ease-out)}
+.plb-host[data-state=open] .plb-chev{transform:translateY(-2px) rotate(225deg)}
+.plb-go{flex:none;max-width:56%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;--c:var(--dc,var(--gold))}
+.plb-body{padding:4px 20px 16px;display:flex;flex-direction:column;gap:10px;max-height:min(46vh,360px)}
+.plb-nm{display:flex;align-items:center;gap:12px;font-size:12px;color:var(--muted)}
+.plb-nm span{flex:none}
+.plb-nm .field{padding:8px 12px;font-size:13px}
+.plb-list{list-style:none;margin:0 -6px;padding:0 6px;overflow-y:auto;min-height:0;flex:1;scrollbar-width:thin}
+.plb-list[hidden],.plb-empty[hidden],.plb-ft[hidden],.plb-err[hidden]{display:none}
+.plb-row{display:flex;align-items:center;gap:10px;padding:6px 4px;border-radius:var(--r-sm)}
+.plb-row+.plb-row{border-top:1px solid var(--line)}
+.plb-k{flex:none;width:20px;text-align:right;font-size:11px;color:var(--faint);font-variant-numeric:tabular-nums}
+.plb-i{flex:1;min-width:0;display:flex;flex-direction:column}
+.plb-i b{font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.plb-i small{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.plb-i small:empty{display:none}
+.plb-d{flex:none;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.plb-rm{flex:none;width:28px;height:28px;border-radius:var(--r-sm);display:grid;place-items:center;color:var(--muted);
+  transition:color var(--d-fast) var(--ease-out),background-color var(--d-fast) var(--ease-out)}
+.plb-rm svg{width:14px;height:14px}.plb-rm path{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
+.plb-rm:hover{color:var(--text);background:var(--surface-2)}
+.plb-rm:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:1px}
+.plb-empty{display:flex;flex-direction:column;gap:10px;padding:4px 0 2px}
+.plb-empty p{margin:0;font-size:12.5px;line-height:1.6;color:var(--text-2)}
+.plb-ea{display:flex;gap:8px}
+.plb-ea .btn{padding:6px 12px;font-size:12px}
+.plb-err{font-size:12.5px;line-height:1.5;color:color-mix(in srgb,var(--danger) 55%,var(--text))}
+.plb-ft{display:flex;justify-content:flex-end}
+.plb-ft .btn{padding:5px 10px;font-size:12px}
+/* 行里的 ＋：放进托盘后换成勾（--gwen-hi：这是"我挑的"） */
+.plb-plus{flex:none;width:30px;height:30px;border-radius:var(--r-sm);display:grid;place-items:center;color:var(--muted);
+  border:1px solid var(--line-strong);background:transparent;cursor:pointer;
+  transition:color var(--d-fast) var(--ease-out),border-color var(--d-fast) var(--ease-out),background-color var(--d-fast) var(--ease-out)}
+.plb-plus svg{width:14px;height:14px}
+.plb-plus path{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;transition:opacity var(--d-fast) var(--ease-out)}
+.plb-plus .k{opacity:0}
+.plb-plus.on{color:var(--gwen-hi);border-color:var(--gwen);background:color-mix(in srgb,var(--gwen-lo) 30%,transparent)}
+.plb-plus.on .p{opacity:0}.plb-plus.on .k{opacity:1}
+@media (hover:hover) and (pointer:fine){.plb-plus:hover{color:var(--text);border-color:var(--text-2)}}
+.plb-plus:active{transform:scale(.94)}
+.plb-plus:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
+`;
+const st = document.createElement('style'); st.id = 'plbasket-css'; st.textContent = css; document.head.append(st);
+
+window.PLBasket = {mount, add, remove, toggle, has, clear, count, open, plus, setScene,
+  _state: S};
+})();

@@ -1,0 +1,324 @@
+"""flow simplify（CONTRACT §3）：设置自动保存、组排同步的中转（官方 / 自己的 3 步）、战报发送方式三张卡（Webhook / 官方机器人 /
+自己的机器人）、剪贴板识别、首次向导最后一页、歌单托盘（plbasket.js）。
+
+真实 index.html；接口按契约 §2 的格式打桩（tests/flow_tester/fx_env.py），后端还没合进来也能跑。"""
+import os
+import sys
+
+import pytest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "flow_tester"))
+import fx_env as F  # noqa: E402
+import test_shell as TS  # noqa: E402
+
+pytest.importorskip("playwright.sync_api")
+env = TS.env
+
+
+def calls(P, name):
+    return [a for n, a in P.calls if n == name]
+
+
+def saved(P):
+    P.p.wait_for_function("() => document.querySelector('#fx-saved').dataset.s === 'saved'", timeout=5000)
+
+
+def wait_patch(P, path, value=None, tries=50):
+    for _ in range(tries):
+        got = [a for a in calls(P, "settings_patch") if a["path"] == path]
+        if got and (value is None or got[-1]["value"] == value):
+            return got
+        P.p.wait_for_timeout(100)
+    return []
+
+
+# ---------------- 自动保存 ----------------
+def test_autosave_patches_one_key_after_debounce_and_shows_saved(env):
+    P = F.page(env)
+    TS.open_sec(P, "party")
+    assert not P.js("() => !!document.querySelector('#settings .ft .btn.fill')")      # 底部"保存"按钮没了
+    P.js("() => { draft.general.bets_enabled = true; }")
+    P.p.wait_for_timeout(300)
+    assert calls(P, "settings_patch") == []                                         # 600ms 防抖
+    saved(P)
+    assert calls(P, "settings_patch") == [{"path": "general.bets_enabled", "value": True}]
+    assert calls(P, "settings_save") == []
+    # 改一个 Webhook 的名字（数组里的对象）也能存：整条 discord_hooks 作为一个键
+    P.S["general"]["discord_hooks"] = [{"name": "A", "url": "https://discord.com/api/webhooks/1/x"}]
+    TS.open_sec(P, "report")
+    P.p.fill("#setbody .hookrow .field.nm", "Friday")
+    hp = wait_patch(P, "general.discord_hooks")
+    assert hp and hp[-1]["value"][0]["name"] == "Friday"
+    assert not P.dialogs and not P.errs
+    P.close()
+
+
+def test_autosave_falls_back_to_settings_save_on_old_backend(env):
+    P = F.page(env, settings_patch={"ok": False, "error": "'settings_patch'"})
+    TS.open_sec(P, "party")
+    P.js("() => { draft.general.loan_confirm = false; }")
+    saved(P)
+    assert {"general": {"loan_confirm": False}} in calls(P, "settings_save")
+    P.close()
+
+
+def test_autosave_error_says_not_saved_and_retries(env):
+    P = F.page(env, settings_patch={"ok": False, "error": "disk_full"})
+    TS.open_sec(P, "party")
+    P.js("() => { draft.general.debrief_auto = false; }")
+    P.p.wait_for_function("() => document.querySelector('#fx-saved').dataset.s === 'error'", timeout=5000)
+    assert P.js("() => document.querySelector('#fx-saved').innerText").startswith("没保存上")
+    n = len(calls(P, "settings_patch"))
+    P.p.click("#fx-saved .fx-link")
+    P.p.wait_for_function(f"() => true", timeout=100)
+    P.p.wait_for_timeout(300)
+    assert len(calls(P, "settings_patch")) == n + 1
+    P.close()
+
+
+def test_close_flushes_pending_change_immediately(env):
+    P = F.page(env)
+    TS.open_sec(P, "party")
+    P.js("() => { draft.general.share_balance = false; closeSettings(); }")
+    P.p.wait_for_timeout(200)
+    assert {"path": "general.share_balance", "value": False} in calls(P, "settings_patch")
+    P.close()
+
+
+# ---------------- 组排同步 › 中转 ----------------
+def test_relay_official_is_one_status_line_and_own_relay_is_folded(env):
+    P = F.page(env)
+    TS.open_sec(P, "party")
+    txt = P.js("() => document.querySelector('#setbody .fx-relay').innerText")
+    assert "已连接官方中转" in txt and "用自己的中转" in txt and "打开 Cloudflare" not in txt
+    P.p.click("#setbody .fx-relay .fx-disc")
+    steps = P.js("() => [...document.querySelectorAll('#setbody .fx-step .fx-sb > b')].map(b => b.textContent)")
+    assert steps == ["打开 Cloudflare", "创建令牌", "回到这里"]
+    assert P.js("() => [...document.querySelectorAll('#setbody .fx-kbd')].map(k => k.textContent)") == ["Continue to summary", "Create Token", "Copy"]
+    P.p.click("#setbody .fx-step:nth-child(2) .btn")
+    assert {"page": "token"} in calls(P, "relay_open")
+    assert P.js("() => document.querySelector('#setbody .fx-s3 .fx-st').dataset.k") == "wait"
+    P.close()
+
+
+def test_relay_without_official_opens_own_steps_and_clipboard_token_deploys(env):
+    P = F.page(env, official=False, general={"relay_mode": "custom", "party_relay": ""},
+               clip=[{"kind": "cf_token", "value": "t" * 40}])
+    TS.open_sec(P, "party")
+    assert P.js("() => !!document.querySelector('#setbody .fx-own')")             # 不用点展开
+    assert "官方中转暂时不可用" in P.js("() => document.querySelector('#setbody .fx-relay').innerText")
+    P.js("() => FLOW.clipPeek()")                                                   # 窗口拿到焦点 → 读剪贴板 → 自动部署
+    P.p.wait_for_selector("#setbody .fx-s3 .fx-st[data-k=ok]")
+    assert calls(P, "relay_deploy") == [{"token": "t" * 40}]
+    assert wait_patch(P, "general.party_relay", "https://seamstress-relay.george.workers.dev")
+    assert P.S["general"]["relay_mode"] == "custom" and P.S["general"]["party_sync"] is True
+    P.close()
+
+
+def test_relay_deploy_error_is_plain_words_with_retry(env):
+    P = F.page(env, official=False, general={"relay_mode": "custom"},
+               relay_state={"ok": True, "data": {"active": False, "error": "no_account"}})
+    P.js("() => FLOW.openRelaySetup({token: 'z'.repeat(40)})")
+    P.p.wait_for_selector("#setbody .fx-s3 .fx-st[data-k=err]")
+    t = P.js("() => document.querySelector('#setbody .fx-s3').innerText")
+    assert "这个令牌看不到你的账号" in t and "再部署一次" in t
+    P.close()
+
+
+def test_open_relay_setup_is_global_for_party_page(env):
+    P = F.page(env)
+    assert P.js("() => typeof openRelaySetup") == "function"
+    P.js("() => openRelaySetup()")
+    P.p.wait_for_selector("#settings.on #setbody .fx-own")
+    assert P.js("() => curSec") == "party"
+    P.close()
+
+
+# ---------------- 战报 › 发送方式 ----------------
+def test_report_three_cards_say_what_you_get_and_need(env):
+    P = F.page(env)
+    TS.open_sec(P, "report")
+    cards = P.js("""() => [...document.querySelectorAll('#setbody .fx-opt')].map(b => ({m: b.dataset.m, on: b.getAttribute('aria-checked'),
+        dis: b.disabled, txt: b.innerText}))""")
+    assert [c["m"] for c in cards] == ["webhook", "official", "bot"]
+    assert [c["on"] for c in cards] == ["true", "false", "false"]
+    assert all("得到" in c["txt"] and "需要" in c["txt"] for c in cards)
+    assert "推荐" in cards[1]["txt"] and "可语音播报" in cards[2]["txt"]
+    assert P.js("() => document.querySelector('#setbody .fx-opts').getAttribute('role')") == "radiogroup"
+    # 方向键切换（单选组）
+    P.p.focus("#setbody .fx-opt[data-m=webhook]")
+    P.p.keyboard.press("ArrowDown")
+    assert P.js("() => document.activeElement.dataset.m") == "official"
+    saved(P)
+    assert {"path": "general.discord_mode", "value": "official"} in calls(P, "settings_patch")
+    P.close()
+
+
+def test_official_card_is_coming_soon_without_official_relay(env):
+    P = F.page(env, official=False)
+    TS.open_sec(P, "report")
+    o = P.js("() => { const b = document.querySelector('#setbody .fx-opt[data-m=official]'); return {dis: b.disabled, txt: b.innerText}; }")
+    assert o["dis"] and "即将推出" in o["txt"]
+    P.close()
+
+
+def test_official_bot_add_poll_then_pick_channel(env):
+    P = F.page(env)
+    TS.open_sec(P, "report")
+    P.p.click("#setbody .fx-opt[data-m=official]")
+    P.p.click("#setbody .fx-offbox .btn.fill")
+    P.p.wait_for_selector("#setbody .fx-offbox .fx-st[data-k=wait]")
+    P.p.wait_for_selector("#setbody .fx-offbox select", timeout=8000)        # 每 1.5s 轮询，第 3 次拿到
+    assert len(calls(P, "discord_official_poll")) == 3 and calls(P, "discord_official_poll")[0] == {"state": "a" * 32}
+    opts = P.js("() => [...document.querySelectorAll('#setbody .fx-offbox select option')].map(o => o.textContent)")
+    assert "#post-game" in opts and "已连接 · Friday Squad" in P.js("() => document.querySelector('#setbody .fx-offbox').innerText")
+    P.p.select_option("#setbody .fx-offbox select", "c1")
+    assert wait_patch(P, "general.discord_channel_name", "post-game")
+    paths = {a["path"]: a["value"] for a in calls(P, "settings_patch")}
+    assert paths["general.discord_link_key"] == "k" * 64 and paths["general.discord_guild_name"] == "Friday Squad"
+    assert paths["general.discord_channel_id"] == "c1" and paths["general.discord_channel_name"] == "post-game"
+    assert paths["general.discord_mode"] == "official"
+    # 发给管理员：复制带邀请链接的一段话（链接 = 官方中转 /discord/official/start?state=…），然后开始等
+    P.p.click("#setbody .fx-offbox .fx-row .btn")        # 换服务器
+    P.p.click("#setbody .fx-offbox .btn.ghost")          # 发给管理员
+    P.p.wait_for_selector("#fx-note.on")
+    assert P.js("() => document.querySelector('#setbody .fx-offbox .fx-st').dataset.k") == "wait"
+    assert not P.dialogs and not P.errs
+    P.close()
+
+
+def test_own_bot_token_connect_lists_channels_and_keeps_voice_card(env):
+    P = F.page(env, general={"discord_mode": "bot"})
+    TS.open_sec(P, "report")
+    assert P.js("() => [...document.querySelectorAll('#setbody input[type=password]')].filter(i => i.getClientRects().length).length") == 1
+    txt = P.js("() => document.querySelector('#setbody').innerText")
+    for gone in ("Application ID", "Public Key", "频道 ID", "交互端点"):
+        assert gone not in txt                                       # 只要一个 Token
+    assert P.js("() => !!document.querySelector('#setbody .vc-seg')")  # 语音播报只在这个模式下
+    P.p.fill("#setbody .fx-tok input", "M" * 72)
+    P.p.click("#setbody .fx-tok .btn")
+    P.p.wait_for_selector("#setbody .fx-botbox select")
+    assert calls(P, "discord_setup") == [{"token": "M" * 72}]
+    servers = P.js("() => [...document.querySelectorAll('#setbody .fx-botbox select')[0].options].map(o => o.textContent)")
+    assert servers == ["Friday Squad", "Rift Tailors"]
+    saved(P)
+    paths = {a["path"]: a["value"] for a in calls(P, "settings_patch")}
+    assert paths["general.discord_bot_token"] == "M" * 72 and paths["general.discord_app_id"] == "1234567890"
+    P.close()
+
+
+@pytest.mark.parametrize("code,want", [("bad_token", "Token 不对"), ("discord_unreachable", "连不上 Discord"), ("weird", "出了点问题（weird）")])
+def test_own_bot_errors_are_plain_words(env, code, want):
+    P = F.page(env, general={"discord_mode": "bot"}, discord_setup={"ok": True, "data": {"ok": False, "error": code}})
+    TS.open_sec(P, "report")
+    P.p.fill("#setbody .fx-tok input", "M" * 72)
+    P.p.click("#setbody .fx-tok .btn")
+    P.p.wait_for_selector("#setbody .fx-botbox .fx-st[data-k=err]")
+    assert want in P.js("() => document.querySelector('#setbody .fx-botbox .fx-st[data-k=err]').innerText")
+    P.close()
+
+
+def test_webhook_mode_has_send_to_admin(env):
+    P = F.page(env)
+    TS.open_sec(P, "report")
+    P.p.get_by_role("button", name="发给管理员").click()
+    P.p.wait_for_selector("#fx-note.on")
+    assert "Webhook" in P.js("() => document.querySelector('#fx-note').innerText")
+    P.close()
+
+
+# ---------------- 剪贴板 ----------------
+def test_clipboard_relay_offers_join_and_patches(env):
+    P = F.page(env, clip=[{"kind": "relay", "value": "https://friends.example.workers.dev"}])
+    P.js("() => FLOW.clipPeek()")
+    P.p.wait_for_selector("#toast .toast-act")
+    assert "加入" in P.js("() => document.querySelector('#toast').innerText")
+    P.p.click("#toast .toast-act")
+    P.p.wait_for_function("() => document.querySelector('#toast').innerText.includes('已加入')")
+    assert wait_patch(P, "general.relay_mode", "custom")
+    paths = {a["path"]: a["value"] for a in calls(P, "settings_patch")}
+    assert paths["general.party_relay"] == "https://friends.example.workers.dev" and paths["general.relay_mode"] == "custom"
+    P.close()
+
+
+# ---------------- 首次向导最后一页 ----------------
+WIZ = """() => { if (!document.querySelector('#wizard')) document.body.insertAdjacentHTML('beforeend',
+  '<div class="modal wz" id="wizard"><div class="box"><div class="bd" id="wzbody"></div><div class="ft" id="wzft"></div></div></div>');
+  openWizard(); wzStep = 3; renderWizard(); }"""
+
+
+def test_wizard_ends_with_friends_page_that_can_be_skipped(env):
+    P = F.page(env)
+    P.js(WIZ)
+    P.p.click("#wzft .btn.fill")                         # 第 4 步"下一步"
+    P.p.wait_for_selector("#wizard .wzx")
+    assert P.js("() => document.querySelector('#wzbody .step').textContent") == "第 5 / 5 步"
+    assert "和朋友一起玩？" in P.js("() => document.querySelector('#wzbody').innerText")
+    P.p.click("#wzft .btn.fill")                         # 完成
+    P.p.wait_for_function("() => !document.querySelector('#wizard .wzx')")
+    last = calls(P, "settings_save")[-1]["general"]
+    assert last["player_confirmed"] is True and last["party_sync"] is True
+    P.close()
+
+
+# ---------------- 歌单托盘 ----------------
+def test_basket_add_from_library_and_search_then_save_and_use(env):
+    P = F.page(env)
+    P.js("() => sessionStorage.clear()")
+    P.js("() => openDrawer('dragon')")
+    P.p.wait_for_selector("#drawer.open")
+    assert P.js("() => document.querySelector('#plb-host').dataset.state") == "hidden"
+    P.js("() => showPane('lib')")
+    P.p.click("#lib-list .row[data-sid=s1] .plb-plus")
+    P.p.click("#lib-list .row[data-sid=s2] .plb-plus")
+    assert P.js("() => document.querySelector('#plb-host').dataset.state") == "peek"
+    assert P.js("() => PLBasket.count()") == 2
+    assert P.js("() => document.querySelector('#lib-list .row[data-sid=s1] .plb-plus').getAttribute('aria-pressed')") == "true"
+    assert calls(P, "scene_set") == []                    # 点 ＋ 不会把这首设成场景
+    P.js("() => showPane('add')")
+    P.p.fill("#q", "x")
+    P.js("() => doSearch()")
+    P.p.wait_for_selector("#results .plb-plus")
+    P.js("() => document.querySelector('#results .row:first-child .plb-plus').click()")
+    assert "小龙歌单" == P.js("() => document.querySelector('#plb-host .plb-nm input').value")   # pl_suggest_name
+    assert P.js("() => document.querySelector('#plb-host .plb-go').textContent") == "保存并用于「小龙」"
+    P.p.click("#plb-host .plb-go")
+    P.p.wait_for_function("() => document.querySelector('#plb-host').dataset.state === 'hidden'")
+    assert calls(P, "lib_add_song") == [{"id": "n1", "name": "Awaken", "artist": "League of Legends", "dur": 201}]   # 不在库里的先补
+    assert calls(P, "pl_create") == [{"name": "小龙歌单", "songs": ["s1", "s2", "n1"], "scene": "dragon"}]
+    assert P.js("() => PLBasket.count()") == 0
+    P.p.wait_for_function("() => document.querySelector('#toast').innerText.includes('小龙歌单')")
+    assert not P.errs
+    P.close()
+
+
+def test_new_playlist_button_opens_empty_basket_not_dead_editor(env):
+    P = F.page(env)
+    P.js("() => sessionStorage.clear()")
+    P.js("() => openDrawer('dragon')")
+    P.p.wait_for_selector("#drawer.open")
+    P.p.click("#pl-list .btn")
+    assert P.js("() => document.querySelector('#plb-host').dataset.state") == "open"
+    assert P.js("() => document.querySelector('#plb-host .plb-go').disabled")
+    assert not P.js("() => document.querySelector('#pl-edit').classList.contains('on')")
+    P.p.click("#plb-host .plb-ea .btn")                   # 去歌曲库：托盘收成一条
+    assert P.js("() => document.querySelector('#plb-host').dataset.state") == "peek"
+    assert P.js("() => document.querySelector('#p-lib').classList.contains('on')")
+    P.close()
+
+
+def test_basket_module_api_and_clear_undo(env):
+    P = F.page(env)
+    P.js("() => sessionStorage.clear()")
+    P.js("() => openDrawer('dragon')")
+    r = P.js("""() => { const B = PLBasket; B.clear(true); B.add({id: 'a', name: 'A', artist: '', dur: 60}); B.add({id: 'a', name: 'A'});
+        B.add({id: 'b', name: 'B', dur: 30}); const c = B.count(); B.remove('a'); return [c, B.count(), B.has('b'), B.has('a')]; }""")
+    assert r == [2, 1, True, False]
+    P.p.click("#plb-host .plb-head")
+    P.p.click("#plb-host .plb-ft .btn")                   # 清空 → 布片带"撤销"
+    P.p.wait_for_selector("#toast .toast-act")
+    P.p.click("#toast .toast-act")
+    assert P.js("() => PLBasket.count()") == 1
+    P.close()
