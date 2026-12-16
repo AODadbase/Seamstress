@@ -994,6 +994,8 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
         </div>
       </div>
     </div>
+    <!-- 歌单托盘（plbasket.js，独立模块：抽屉重排时把这个宿主挪走即可） -->
+    <div class="plb-host" id="plb-host" data-state="hidden" aria-hidden="true" inert></div>
   </aside>
 </main>
   <button class="seam-handle" data-to="party"><svg viewBox="0 0 24 120" aria-hidden="true"><line class="st" x1="12" y1="12" x2="12" y2="108"/><path class="eye" d="M12 51 C15.2 55 15.2 65 12 69 C8.8 65 8.8 55 12 51Z"/><path class="eyeh" d="M12 55 C13 57 13 63 12 65 C11 63 11 57 12 55Z"/></svg></button>
@@ -1719,7 +1721,9 @@ async function openDrawer(id) {
   d.classList.add('open');
   document.querySelectorAll('.card').forEach(c => c.classList.toggle('target', c.id === 'card-' + id));
   applyPlayerUI();
-  await loadLib(); renderDrawer();
+  await loadLib();
+  if (window.PLBasket) PLBasket.mount($('#plb-host'), {scene: id});
+  renderDrawer();
 }
 // “添加歌曲”等面板跟着当前播放器变：每个播放器能做的不一样
 function curPlayer() { return (SET && SET.general.player) || 'netease'; }
@@ -1768,7 +1772,7 @@ function renderPlaylists() {
   const box = $('#pl-list'); box.innerHTML = '';
   const sc = LIB.scenes[target] || {};
   const nb = el('button', 'btn', t('new_playlist')); nb.style.margin = '0 0 10px';
-  nb.onclick = () => openEditor(null); box.append(nb);
+  nb.onclick = () => window.PLBasket ? PLBasket.open() : openEditor(null); box.append(nb);   // 新歌单从托盘起（编辑器里加不了歌）
   const order = {custom: 0, synced: 1, preset: 2};
   const pls = Object.values(LIB.playlists).sort((a, b) => order[a.kind] - order[b.kind] || a.name.localeCompare(b.name));
   pls.forEach((p, i) => {
@@ -1919,6 +1923,7 @@ function renderLib() {
     const used = scenesUsing('song', s.id);
     info.append(n, el('div', 's', [s.artist, used.length ? t('used_by', {x: used.join('、')}) : ''].filter(Boolean).join(' · ')));
     row.append(cb, info, el('span', 'dur', fmt(s.dur)));
+    if (window.PLBasket) row.append(PLBasket.plus({id: s.id, name: s.name, artist: s.artist, dur: s.dur}));
     row.append(sc.type === 'song' && sc.ref === s.id ? el('span', 'tag', t('in_use')) : el('button', 'btn fill use', t('use_this')));
     row.onclick = () => setScene('song', s.id, s.name);
     box.append(row);
@@ -1970,6 +1975,7 @@ async function doSearch() {
         add.onclick = async () => { await addSong(it); add.textContent = '✓'; add.disabled = true; };
         const use = el('button', 'btn fill', t('use_this')); use.style.setProperty('--c', 'var(--dc,#E8C77A)');
         use.onclick = async () => { await addSong(it, true); await setScene('song', it.id, it.name); };
+        if (window.PLBasket) acts.append(PLBasket.plus({id: it.id, name: it.name, artist: it.artist || '', dur: it.duration || 0}));
         acts.append(add, use);
       } else {
         const sy = el('button', 'btn syncbtn', t('sync'));
@@ -2728,5 +2734,6 @@ init();
 <script src="nav.js"></script>
 <script src="shell.js"></script>
 <script src="flowset.js"></script>
+<script src="plbasket.js"></script>
 </body>
 </html>
