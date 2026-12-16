@@ -133,7 +133,20 @@ Party sync goes through a tiny relay that you host for free on your own Cloudfla
 
 If you prefer the command line, `relay/deploy_windows.bat` and `relay/deploy_mac.command` still work (they need Node.js).
 
-The relay only sees a hash of the party ID, a random per-launch ID, your in-game name and NetEase song IDs. It stores nothing once the room is empty. The free Cloudflare plan is far more than a party needs. If `workers.dev` is blocked where you are, attach your own domain to the Worker in the Cloudflare dashboard.
+For party sync, the relay only sees a hash of the party ID, a random per-launch ID, your in-game name and NetEase song IDs, and keeps none of it once the room is empty. Discord reports are different: when you post reports in bot mode (below), each report's images and the text behind its menus and buttons (including the players' in-game names) stay on the relay for 14 days so the menus keep working, and are then deleted automatically. The relay also remembers the bot's application ID and public key so it can verify Discord's requests; the bot token itself is never stored. The free Cloudflare plan is far more than a party needs. If `workers.dev` is blocked where you are, attach your own domain to the Worker in the Cloudflare dashboard.
+
+### Post-game report on Discord
+
+After a game, Seamstress can post a report to a Discord channel: through a webhook, or in bot mode through your own relay (set it up under **Settings → Report / Overlay**). Since 2.1.0 the report is:
+
+- **One card for the game.** Your team in ranking order, each player with a rating and a title for this game, next to the lead curve.
+- **A comment and a title for every player.** Each teammate gets one short line on the card. Whoever finished at the bottom and really did play badly gets a roast line and a roast title instead; if the whole team lost badly, the team gets a line too. Comments can be turned off in Settings.
+- **Trends.** A second image shows every player's rating through the game. In bot mode a menu under it lets anyone pick which lines to show; the redrawn chart is visible only to the person who picked.
+- **Per-player dimensions.** In bot mode, pick a player from the menu to see their radar and the breakdown of each dimension, again visible only to you.
+
+The same report opens in the app on the **Party** screen, where you can expand each player's dimensions and switch trend lines on and off.
+
+Bot mode needs the relay. If you deployed your relay before 2.1.0, deploy it once more (**Settings → Party sync**, press **Deploy**) to get the line menu and the per-player pages; an older relay keeps posting the card and the default trends image.
 
 ### Automatic updates
 

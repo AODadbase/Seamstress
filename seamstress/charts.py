@@ -1507,7 +1507,13 @@ def render_matrix(rows: list, axes: list, lang: str = "zh", head: dict | None = 
     n_cols = (2 * max(len(rows[:4]), min(len(other), 3 if len(other) > 3 and len(rows) >= 4 else len(other)), 1)) if arena else len(rows)
     cw_name = ((390 - S["mx_col_x"] - S["mx_group_gap"]) / n_cols if arena else S["mx_col_w"]) - 8
     shown = rows[:4] + other if arena else rows
-    heads = {id(r): name_lines(probe, probe.name(r["name"], r["champion"], lang)[0], S["xs"], cw_name) for r in shown}
+    heads, head_u = {}, {}
+    for r in shown:
+        nm = probe.name(r["name"], r["champion"], lang)[0]
+        # 只超出一点点的短名字（"Player7"）：缩一两号放一行，不为最后一个字符换行；再长才分两行
+        u1 = next((u for u in (S["xs"], S["xs"] - 1, S["xs"] - 2) if probe.width(str(nm or "").strip() or "?", u) <= cw_name), None)
+        heads[id(r)] = [str(nm or "").strip() or "?"] if u1 else name_lines(probe, nm, S["xs"], cw_name)
+        head_u[id(r)] = u1 or S["xs"]
     two = any(len(v) > 1 for v in heads.values())
     hh += 16 if two else 0
     h = math.ceil(hh + len(axes) * rh + 8)
@@ -1556,15 +1562,16 @@ def render_matrix(rows: list, axes: list, lang: str = "zh", head: dict | None = 
             cv.text(cx, 20, str(r["rank"]) if r["scored"] else "–", sm, gold if r["scored"] and r["rank"] == 1 else text2, "num", 600, "m")
         lines = heads.get(id(r)) or name_lines(ty, ty.name(r["name"], r["champion"], lang)[0], xs, cw - 8)
         ncol = cv.c("gwen_hi") if r["me"] else muted
+        xs1 = head_u.get(id(r), xs)
         if not two:
-            cv.text(cx, 40, lines[0], xs, ncol, anchor="m")
+            cv.text(cx, 40, lines[0], xs1, ncol, anchor="m")
         elif len(lines) == 1:
-            cv.text(cx, 47, lines[0], xs, ncol, anchor="m")
+            cv.text(cx, 47, lines[0], xs1, ncol, anchor="m")
         else:
             cv.text(cx, 38, lines[0], xs, ncol, anchor="m")
             cv.text(cx, 56, lines[1], xs, ncol, anchor="m")
         if r["me"]:                                           # 我：名字左侧薰衣草竖条
-            wn = max(ty.width(ln, xs) for ln in lines)
+            wn = max(ty.width(ln, xs1) for ln in lines)
             y0n, y1n = (31, 49) if not two else ((38, 56) if len(lines) == 1 else (29, 65))
             cv.rect(max(S["mx_col_x"] - 6, cx - wn / 2 - 7), y0n, max(S["mx_col_x"] - 6, cx - wn / 2 - 7) + 3, y1n, cv.c("lavender"))
         if r.get("color") and r["scored"]:                    # 身份色条 40 × 3u（斗魂对手队 = 虚线）
