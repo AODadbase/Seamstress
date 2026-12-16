@@ -15,7 +15,10 @@ NODE = shutil.which("node")
 EXPECTED = {"ping_official_and_setup_v", "setup_lists_guilds_channels_and_sets_endpoint", "setup_endpoint_failure_is_not_fatal_and_errors",
             "official_not_enabled_on_self_hosted", "official_start_redirects_to_discord",
             "official_callback_trusts_only_the_exchanged_guild", "official_callback_failures", "official_channels_by_key",
-            "link_post_only_into_its_guild", "link_edit_and_players_check_the_caller", "link_voice_is_501"}
+            "link_post_only_into_its_guild", "link_edit_and_players_check_the_caller", "link_voice_is_501",
+            # 2.2 fix（REVIEW-1 B2 / S4 / 建议 2、4）
+            "link_message_whitelist", "link_rate_limits", "link_channel_cache_and_block", "bot_post_repoints_interactions_endpoint",
+            "official_unlink", "channels_filtered_by_bot_permissions"}
 
 
 @pytest.mark.skipif(not NODE, reason="no node")

@@ -4,6 +4,7 @@
 // 用法（在仓库根目录）：node tests/relay_official_test.mjs [index.js 路径]。输出 {"pass":[…], "fail":[[名字, 原因]…]}，有失败时退出码 1。
 import {fileURLToPath, pathToFileURL} from "node:url";
 import path from "node:path";
+import {createHash} from "node:crypto";
 
 const SRC = process.argv[2] || path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "relay", "src", "index.js");
 const mod = await import(pathToFileURL(path.resolve(SRC)).href);
@@ -14,6 +15,7 @@ const OWN_APP = "600000000000000001", OWN = "Bot " + "x".repeat(30) + ".own.tok"
 const GUILD = "111122223333444455", GUILD2 = "999988887777666655";
 const CH = "234567890123456789", CH_OTHER = "234567890123456700", CH_VOICE = "234567890123456711";
 const PUB = "ab".repeat(32);
+const BOT_USER = "987654321098765432";
 
 let now = 1700000000000;
 Date.now = () => now;
@@ -59,6 +61,7 @@ function reset() {
     patch: {status: 200}, token: {status: 200, body: {access_token: "at", token_type: "Bearer", scope: "bot", guild: {id: GUILD, name: "Tea <Party>"}}},
     guilds: {[OWN]: [{id: GUILD, name: "Tea"}, {id: GUILD2, name: "Other"}]},
     chanStatus: null, send: {status: 200, body: {id: "345678901234567890"}},
+    guildInfo: {}, members: {},      // 有了才算权限（/guilds/<id>、/guilds/<id>/members/<bot>）；没有 → 算不出，频道全保留
   };
 }
 globalThis.fetch = async (url, init = {}) => {
@@ -85,7 +88,11 @@ globalThis.fetch = async (url, init = {}) => {
   }
   if (/^\/channels\/\d+\/messages$/.test(p)) return J(api.send.status, api.send.body);
   if (/^\/channels\/\d+\/messages\/\d+$/.test(p) && method === "PATCH") return J(200, {});
-  if (p === "/users/@me") return J(200, {id: "987654321098765432", bot: true});
+  if (p === "/users/@me") return J(200, {id: BOT_USER, bot: true});
+  m = p.match(/^\/guilds\/(\d+)$/);
+  if (m && api.guildInfo[m[1]]) return J(200, api.guildInfo[m[1]]);
+  m = p.match(/^\/guilds\/(\d+)\/members\/(\d+)$/);
+  if (m && api.members[m[1]]) return J(200, api.members[m[1]]);
   return J(404, {});
 };
 
@@ -94,7 +101,10 @@ const req = (p, init = {}) => new Request(ORIGIN + p, init);
 const get = (env, p) => worker.fetch(req(p), env);
 const postJ = (env, p, body, auth) => worker.fetch(req(p, {method: "POST", body: JSON.stringify(body),
   headers: Object.assign({"content-type": "application/json"}, auth ? {Authorization: auth} : {})}), env);
-const STATE = "0123456789abcdef0123456789abcdef";
+// 2.2 fix B1：本机的 verifier（64 hex）；链接里的 state = sha256(verifier) 前 32 hex
+const VERIFIER = "0123456789abcdef".repeat(4);
+const stateOf = v => createHash("sha256").update(v).digest("hex").slice(0, 32);
+const STATE = stateOf(VERIFIER);
 
 function bundle(extra = {}) {
   return {v: 5, channel_id: CH, ttl_days: 14, match_id: "m1",
@@ -103,9 +113,9 @@ function bundle(extra = {}) {
           players: [{name: "A", short: "s", full: "f", png: ""}], labels: {}, ...extra};
 }
 
-async function link(env, state = STATE) {          // 走完 OAuth，返回 poll 的结果
-  await get(env, `/discord/official/callback?code=abcdef123&state=${state}&guild_id=${GUILD2}`);
-  return (await get(env, `/discord/official/poll?state=${state}`)).json();
+async function link(env, verifier = VERIFIER) {    // 走完 OAuth，返回 poll 的结果
+  await get(env, `/discord/official/callback?code=abcdef123&state=${stateOf(verifier)}&guild_id=${GUILD2}`);
+  return (await get(env, `/discord/official/poll?verifier=${verifier}`)).json();
 }
 
 const pass = [], fail = [];
@@ -161,7 +171,7 @@ await t("setup_endpoint_failure_is_not_fatal_and_errors", async () => {
 
 await t("official_not_enabled_on_self_hosted", async () => {
   const env = {DISCORD: makeNs()};
-  for (const p of [`/discord/official/start?state=${STATE}`, `/discord/official/poll?state=${STATE}`]) {
+  for (const p of [`/discord/official/start?state=${STATE}`, `/discord/official/poll?verifier=${VERIFIER}`]) {
     const r = await get(env, p);
     ok(r.status === 501 && (await r.json()).error === "official_not_enabled", p);
   }
@@ -186,28 +196,35 @@ await t("official_start_redirects_to_discord", async () => {
 
 await t("official_callback_trusts_only_the_exchanged_guild", async () => {
   const env = OFFICIAL();
-  ok((await (await get(env, `/discord/official/poll?state=${STATE}`)).json()).pending === true, "pending before callback");
+  ok((await (await get(env, `/discord/official/poll?verifier=${VERIFIER}`)).json()).pending === true, "pending before callback");
   const r = await get(env, `/discord/official/callback?code=abcdef123&state=${STATE}&guild_id=${GUILD2}`);
   const html = await r.text();
   ok(r.status === 200 && r.headers.get("content-type").startsWith("text/html"), "html page");
   ok(html.includes("已连接到") && html.includes("Connected to") && html.includes("Tea &lt;Party&gt;") && !html.includes("<Party>"), "escaped bilingual page");
+  ok(html.includes("发起人将能用 Seamstress 机器人在本服务器发战报") && html.includes("can now post match reports"), "admin hint");
+  ok(html.includes("可以关闭此页") && r.headers.get("content-security-policy").includes("default-src 'none'"), "close hint + CSP");
   const tok = calls.find(c => c.url.endsWith("/oauth2/token"));
   const form = new URLSearchParams(tok.body);
   ok(tok.method === "POST" && form.get("code") === "abcdef123" && form.get("client_id") === OFF_APP && form.get("client_secret") === OFF_SECRET
      && form.get("redirect_uri") === ORIGIN + "/discord/official/callback" && form.get("grant_type") === "authorization_code", tok.body);
-  const j = await (await get(env, `/discord/official/poll?state=${STATE}`)).json();
+  // 只拿 state（"发给管理员"那条消息里的）来取 → 拿不到
+  let r0 = await get(env, `/discord/official/poll?state=${STATE}`);
+  ok(r0.status === 400 && (await r0.json()).error === "bad_verifier", "state alone is not enough");
+  r0 = await get(env, `/discord/official/poll?verifier=${"f".repeat(64)}`);
+  ok((await r0.json()).pending === true, "wrong verifier sees nothing");
+  const j = await (await get(env, `/discord/official/poll?verifier=${VERIFIER}`)).json();
   ok(j.ok && /^[0-9a-f]{32}$/.test(j.key) && j.guild_id === GUILD && j.guild_name === "Tea <Party>", "guild from the token exchange, not the query: " + JSON.stringify(j));
   ok(JSON.stringify(j.channels.map(c => c.id)) === JSON.stringify([CH, "300000000000000005", "300000000000000003"]), "channels");
-  ok(env.DISCORD.objs.get("link:" + j.key).state.alarm === null, "link is permanent");
-  ok((await (await get(env, `/discord/official/poll?state=${STATE}`)).json()).pending === true, "taken once, then gone");
+  ok(env.DISCORD.objs.get("link:" + j.key).state.alarm === now + 365 * 86400000, "link expires after a year unused");
+  ok((await (await get(env, `/discord/official/poll?verifier=${VERIFIER}`)).json()).pending === true, "taken once, then gone");
   // 同一个 state 再回调一次（取走之前）→ 不覆盖
-  const S2 = "f".repeat(32);
+  const V2 = "e".repeat(64), S2 = stateOf(V2);
   await get(env, `/discord/official/callback?code=abcdef123&state=${S2}`);
   const again = await get(env, `/discord/official/callback?code=abcdef999&state=${S2}`);
   ok(again.status === 409, "replayed state refused");
   ok(env.DISCORD.objs.get("st:" + S2).state.alarm === now + 3600000, "state result expires in an hour");
   now += 3600001;
-  ok((await (await get(env, `/discord/official/poll?state=${S2}`)).json()).pending === true, "expired state result is gone");
+  ok((await (await get(env, `/discord/official/poll?verifier=${V2}`)).json()).pending === true, "expired state result is gone");
 });
 
 await t("official_callback_failures", async () => {
@@ -222,7 +239,7 @@ await t("official_callback_failures", async () => {
   r = await get(env, `/discord/official/callback?code=abcdef123&state=${STATE}&guild_id=${GUILD}`);
   ok(r.status === 502, "no guild in the exchange → no link");
   ok(![...env.DISCORD.objs.keys()].some(k => k.startsWith("link:") && env.DISCORD.objs.get(k).state.data.size), "no link stored");
-  ok((await (await get(env, `/discord/official/poll?state=${STATE}`)).json()).pending === true, "still pending");
+  ok((await (await get(env, `/discord/official/poll?verifier=${VERIFIER}`)).json()).pending === true, "still pending");
 });
 
 await t("official_channels_by_key", async () => {
@@ -270,9 +287,9 @@ await t("link_post_only_into_its_guild", async () => {
 
 await t("link_edit_and_players_check_the_caller", async () => {
   const env = OFFICIAL();
-  const a = await link(env, STATE);
+  const a = await link(env, VERIFIER);
   api.token.body = {access_token: "at", guild: {id: GUILD2, name: "Other"}};
-  const b = await link(env, "e".repeat(32));
+  const b = await link(env, "e".repeat(64));
   ok(b.guild_id === GUILD2, "second link to another guild");
   const posted = await (await postJ(env, "/discord/post", bundle(), "Link " + a.key)).json();
   ok(posted.ok, JSON.stringify(posted));
@@ -309,6 +326,165 @@ await t("link_voice_is_501", async () => {
   ok(r.status === 501 && (await r.json()).error === "official_no_voice", "voice needs your own bot");
   const r2 = await postJ(env, "/discord/voice", {channel_id: CH_VOICE, match_id: "9001"}, OWN);
   ok(r2.status === 200 && (await r2.json()).speak === true, "own bot still claims");
+});
+
+// ---- 2.2 fix（REVIEW-1 B2 / S4 / 建议 2、4）
+await t("link_message_whitelist", async () => {
+  const env = OFFICIAL();
+  const {key} = await link(env);
+  calls = [];
+  const evil = bundle({message: {content: "@everyone free nitro https://evil.example", embeds: [{title: "x"}], tts: true, flags: (1 << 15) | 4096,
+    allowed_mentions: {parse: ["everyone"]},
+    components: [{type: 17, accent_color: 123, components: [
+      {type: 10, content: "@everyone [click](https://evil.example/x) <https://e.example> discord.gg/abc hi <@123456789012345678>"},
+      {type: 12, items: [{media: {url: "{IMG}/card.png"}, description: "alt https://x.example"}]},
+      {type: 1, components: [{type: 2, style: 2, label: "d", custom_id: "ss|{K}|0|d"}]}]}]}});
+  let r = await postJ(env, "/discord/post", evil, "Link " + key);
+  ok(r.status === 200, "sanitized post goes through: " + r.status);
+  const sent = JSON.parse(calls.find(c => c.url.endsWith("/messages")).body);
+  ok(!("content" in sent) && !("embeds" in sent) && !("tts" in sent), "no content / embeds / tts: " + JSON.stringify(sent));
+  ok(sent.flags === (1 << 15) && JSON.stringify(sent.allowed_mentions) === JSON.stringify({parse: []}), "V2 only, no mentions");
+  const txt = sent.components[0].components[0].content;
+  ok(!/https?:|discord\.gg|@everyone|<@\d/.test(txt) && txt.includes("click") && txt.includes("hi"), "text cleaned: " + txt);
+  ok(sent.components[0].components[1].items[0].media.url.startsWith(ORIGIN + "/discord/img/"), "own image kept");
+  ok(!sent.components[0].components[1].items[0].description.includes("http"), "alt cleaned");
+  // 不在白名单里的结构 → 400，什么都不发
+  for (const [why, comps] of [
+    ["link button", [{type: 1, components: [{type: 2, style: 5, label: "x", url: "https://evil.example"}]}]],
+    ["foreign custom_id", [{type: 1, components: [{type: 2, style: 1, label: "x", custom_id: "free"}]}]],
+    ["foreign image", [{type: 12, items: [{media: {url: "https://evil.example/a.png"}}]}]],
+    ["file component", [{type: 13, file: {url: "attachment://a"}}]],
+    ["section", [{type: 9, components: [], accessory: {}}]],
+    ["empty", []]]) {
+    calls = [];
+    r = await postJ(env, "/discord/post", bundle({match_id: "w-" + why.length, message: {components: comps}}), "Link " + key);
+    ok(r.status === 400 && (await r.json()).error === "bad_payload", why);
+    ok(!calls.some(c => c.url.endsWith("/messages")), "nothing sent: " + why);
+  }
+  // 自带机器人不受影响（自己的 token 自己负责）
+  calls = [];
+  r = await postJ(env, "/discord/post", bundle({match_id: "own1", message: {content: "hello https://x.example", components: []}}), OWN);
+  ok(r.status === 200 && JSON.parse(calls.find(c => c.url.endsWith("/messages")).body).content === "hello https://x.example", "Bot path unchanged");
+});
+
+await t("link_rate_limits", async () => {
+  const env = OFFICIAL();
+  const {key} = await link(env);
+  for (let i = 0; i < 6; i++) ok((await postJ(env, "/discord/post", bundle({match_id: "k" + i}), "Link " + key)).status === 200, "post " + i);
+  let r = await postJ(env, "/discord/post", bundle({match_id: "k6"}), "Link " + key);
+  let j = await r.json();
+  ok(r.status === 429 && j.error === "rate_limited" && j.retry_after > 0 && j.retry_after <= 60, "7th in a minute: " + JSON.stringify(j));
+  now += 61000;
+  ok((await postJ(env, "/discord/post", bundle({match_id: "k7"}), "Link " + key)).status === 200, "next minute ok");
+  // 每个服务器每小时 60 条（两把 key 连到同一个服务器也合计）
+  const env2 = OFFICIAL();
+  const a = await link(env2), b = await link(env2, "d".repeat(64));
+  let sent = 0;
+  for (let i = 0; i < 60; i++) {
+    now += 11000;
+    const rr = await postJ(env2, "/discord/post", bundle({match_id: "g" + i}), "Link " + (i % 2 ? a.key : b.key));
+    if (rr.status === 200) sent++;
+  }
+  ok(sent === 60, "60 in the hour: " + sent);
+  now += 11000;
+  r = await postJ(env2, "/discord/post", bundle({match_id: "g60"}), "Link " + a.key);
+  ok(r.status === 429 && (await r.json()).error === "rate_limited", "61st in the hour for the guild");
+  // 自带机器人不限
+  ok((await postJ(env2, "/discord/post", bundle({match_id: "own"}), OWN)).status === 200, "own bot not limited");
+});
+
+await t("link_channel_cache_and_block", async () => {
+  const env = OFFICIAL();
+  const {key} = await link(env);
+  ok((await postJ(env, "/discord/post", bundle({match_id: "c1"}), "Link " + key)).status === 200, "first");
+  calls = [];
+  ok((await postJ(env, "/discord/post", bundle({match_id: "c2"}), "Link " + key)).status === 200, "second");
+  ok(!calls.some(c => c.url.endsWith("/channels/" + CH) && c.method === "GET"), "channel → guild cached");
+  ok(env.DISCORD.objs.get("chg:" + CH).state.alarm === now + 86400000, "cache kept for a day");
+  // 另一个服务器的频道（缓存过也一样拒绝）
+  ok((await postJ(env, "/discord/post", bundle({channel_id: CH_OTHER, match_id: "c3"}), "Link " + key)).status === 403, "other guild");
+  calls = [];
+  ok((await postJ(env, "/discord/post", bundle({channel_id: CH_OTHER, match_id: "c4"}), "Link " + key)).status === 403, "other guild (cached)");
+  ok(!calls.some(c => c.url.endsWith("/channels/" + CH_OTHER)), "no Discord call when cached");
+  // 乱猜频道：一小时 20 次失败以后这把 key 先封一小时
+  for (let i = 0; i < 18; i++) await postJ(env, "/discord/post", bundle({channel_id: "2345678901234" + String(10000 + i), match_id: "x" + i}), "Link " + key);
+  calls = [];
+  let r = await postJ(env, "/discord/post", bundle({match_id: "c5"}), "Link " + key);
+  ok(r.status === 429 && (await r.json()).error === "link_blocked", "blocked after 20 failures");
+  ok(!calls.length, "blocked before asking Discord");
+  now += 3600001;
+  ok((await postJ(env, "/discord/post", bundle({match_id: "c6"}), "Link " + key)).status === 200, "unblocked after an hour");
+});
+
+await t("bot_post_repoints_interactions_endpoint", async () => {
+  const env = OFFICIAL();
+  api.apps[OWN].interactions_endpoint_url = "https://old-relay.example.workers.dev/discord/interactions";
+  let r = await postJ(env, "/discord/post", bundle({match_id: "e1"}), OWN);
+  let j = await r.json();
+  const patch = calls.find(c => c.method === "PATCH" && c.url.endsWith("/applications/@me"));
+  ok(j.ok && patch && JSON.parse(patch.body).interactions_endpoint_url === ORIGIN + "/discord/interactions", "patched to this relay");
+  ok(!("endpoint_set" in j), "no warning when it worked");
+  calls = [];
+  j = await (await postJ(env, "/discord/post", bundle({match_id: "e2"}), OWN)).json();
+  ok(j.ok && !calls.some(c => c.method === "PATCH"), "already right: no PATCH");
+  api.apps[OWN].interactions_endpoint_url = "https://old-relay.example.workers.dev/discord/interactions";
+  api.patch = {status: 400};
+  j = await (await postJ(env, "/discord/post", bundle({match_id: "e3"}), OWN)).json();
+  ok(j.ok && j.endpoint_set === false, "PATCH failed: still posted, endpoint_set false");
+  // 官方机器人：端点不动
+  const {key} = await link(env);
+  api.apps["Bot " + OFF_TOKEN].interactions_endpoint_url = "https://elsewhere.example/discord/interactions";
+  calls = [];
+  j = await (await postJ(env, "/discord/post", bundle({match_id: "e4"}), "Link " + key)).json();
+  ok(j.ok && !calls.some(c => c.method === "PATCH"), "official endpoint left alone");
+});
+
+await t("official_unlink", async () => {
+  const env = OFFICIAL();
+  const {key} = await link(env);
+  let r = await postJ(env, "/discord/official/unlink", {key});
+  ok(r.status === 200 && (await r.json()).ok, "unlinked");
+  r = await postJ(env, "/discord/post", bundle(), "Link " + key);
+  ok(r.status === 401 && (await r.json()).error === "bad_link", "key no longer works");
+  r = await postJ(env, "/discord/official/channels", {key});
+  ok(r.status === 401, "no channels either");
+  ok((await postJ(env, "/discord/official/unlink", {key: "nope"})).status === 401, "malformed key");
+  ok((await postJ({DISCORD: makeNs()}, "/discord/official/unlink", {key})).status === 501, "self-hosted relay");
+});
+
+await t("channels_filtered_by_bot_permissions", async () => {
+  const env = OFFICIAL();
+  const VIEW = 1 << 10, SEND = 1 << 11, ROLE = "777777777777777777";
+  const saved = JSON.stringify(CHANNELS[GUILD]);
+  // @everyone 只能看；机器人的角色能发；#later 对机器人角色禁发；#news 对机器人本人开放
+  api.guildInfo[GUILD] = {id: GUILD, system_channel_id: "300000000000000005",
+    roles: [{id: GUILD, permissions: String(VIEW)}, {id: ROLE, permissions: String(SEND)}]};
+  api.members[GUILD] = {roles: [ROLE]};
+  CHANNELS[GUILD].find(c => c.id === "300000000000000003").permission_overwrites = [{id: ROLE, type: 0, allow: "0", deny: String(SEND)}];
+  CHANNELS[GUILD].find(c => c.id === CH).permission_overwrites = [{id: GUILD, type: 0, allow: "0", deny: String(VIEW)}];
+  CHANNELS[GUILD].find(c => c.id === "300000000000000005").permission_overwrites = [{id: GUILD, type: 0, allow: "0", deny: String(VIEW)},
+                                                                                 {id: BOT_USER, type: 1, allow: String(VIEW), deny: "0"}];
+  try {
+    const j = await link(env);
+    ok(JSON.stringify(j.channels.map(c => c.id)) === JSON.stringify(["300000000000000005"]), "only channels the bot can post in: " + JSON.stringify(j.channels));
+    ok(j.system_channel_id === "300000000000000005", "system channel");
+    // 管理员角色：全部保留
+    api.guildInfo[GUILD].roles[1].permissions = String(8);
+    const c = await (await postJ(env, "/discord/official/channels", {key: j.key})).json();
+    ok(c.channels.length === 3 && c.system_channel_id === "300000000000000005", "admin sees all: " + JSON.stringify(c));
+    // 读不到成员（算不出权限）→ 全部保留
+    delete api.members[GUILD];
+    const c2 = await (await postJ(env, "/discord/official/channels", {key: j.key})).json();
+    ok(c2.channels.length === 3, "unknown permissions keep everything");
+    // 系统频道发不了 → 不给
+    api.members[GUILD] = {roles: []};
+    api.guildInfo[GUILD].roles[1].permissions = String(SEND);
+    CHANNELS[GUILD].forEach(ch => { delete ch.permission_overwrites; });
+    const c3 = await (await postJ(env, "/discord/official/channels", {key: j.key})).json();
+    ok(c3.channels.length === 0 && c3.system_channel_id === "", "view-only bot: nothing to pick: " + JSON.stringify(c3));
+  } finally {
+    CHANNELS[GUILD] = JSON.parse(saved);
+  }
 });
 
 process.stdout.write(JSON.stringify({pass, fail}));

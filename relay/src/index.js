@@ -374,9 +374,23 @@ const SETUP_GUILDS_MAX = 20;                  // /discord/setup 最多列出这�
 const LINK_KEY_RE = /^[0-9a-f]{32}$/;
 const STATE_RE = /^[0-9a-f]{32}$/;
 const STATE_TTL_MS = 60 * 60 * 1000;          // OAuth 回调结果等软件来取，最多 1 小时
+const VERIFIER_RE = /^[0-9a-f]{64}$/;         // 2.2 fix B1：poll 只认 verifier（state = sha256(verifier) 前 32 hex，链接里只有 state）
+const LINK_IDLE_MS = 365 * 86400000;          // Link key 一年没用过就清掉（每用一次往后顺延）
+// 2.2 fix B2：Link（官方机器人）限流。每把 key 每分钟 6 条 /post、每个服务器每小时 60 条；
+// 同一把 key 一小时里 20 次频道核对失败（channel_not_linked）→ 这一小时里先封掉。计数在 Durable Object 里（"rl:…" 实例）。
+const RL_KEY = {limit: 6, ms: 60 * 1000};
+const RL_GUILD = {limit: 60, ms: 60 * 60 * 1000};
+const RL_BAD = {limit: 20, ms: 60 * 60 * 1000};
+const CHG_TTL_MS = 86400000;                  // 频道 → 服务器 的核对结果缓存 1 天（"chg:<频道>" 实例）
+const LINK_TEXT_MAX = 4000;                   // Link 主消息里文字的总量上限
 const OFFICIAL_PERMS = 52224;                 // 查看频道 1024 + 发送消息 2048 + 嵌入链接 16384 + 附加文件 32768（= discord_bot.INVITE_PERMS）
 
 const jres = (obj, status = 200) => new Response(JSON.stringify(obj), {status, headers: {"content-type": "application/json"}});
+
+async function sha256Hex(s) {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(s)));
+  return Array.from(new Uint8Array(d), x => x.toString(16).padStart(2, "0")).join("");
+}
 
 function hexBytes(hex) {
   const out = new Uint8Array(hex.length / 2);
@@ -427,6 +441,7 @@ async function discordRoute(req, env, url) {
   if (p === "/discord/official/callback" && req.method === "GET") return officialCallback(env, url);
   if (p === "/discord/official/poll" && req.method === "GET") return officialPoll(env, url);
   if (p === "/discord/official/channels" && req.method === "POST") return officialChannels(req, env);
+  if (p === "/discord/official/unlink" && req.method === "POST") return officialUnlink(req, env);
   const m = p.match(new RegExp("^/discord/img/([0-9a-f]{24})/" + IMG_SLOT + "\\.png$"));
   if (m && req.method === "GET") {
     // 走势重画图（t + 3 个字母 = 所选线的位图）是现算的：同一组选择 10 分钟内直接用边缘缓存
@@ -457,8 +472,15 @@ async function postReport(req, env, url) {
   if (!SNOWFLAKE_RE.test(channel)) return jres({error: "bad_channel"}, 400);
   if (!d.message || typeof d.message !== "object" || !Array.isArray(d.players) || d.players.length > PLAYERS_MAX) return jres({error: "bad_payload"}, 400);
   if (link) {                                             // Link：只能发到这个 key 绑定的服务器里的频道
-    const bad = await linkChannel(auth, link, channel);
+    const bad = await linkChannel(env, auth, link, channel);
     if (bad) return bad;
+    // 2.2 fix B2：只放行战报用得到的组件结构、强制不提及、去掉链接；按 key / 服务器限流
+    const msg = linkMessage(d.message);
+    if (!msg) return jres({error: "bad_payload"}, 400);
+    d.message = msg;
+    linkTexts(d);
+    const lim = await linkLimit(env, link);
+    if (lim) return lim;
   }
   // 1) 用 token 问 Discord：这是哪个应用、公钥是什么（设置里填了就核对）
   let app;
@@ -473,6 +495,10 @@ async function postReport(req, env, url) {
   if (d.public_key && String(d.public_key).toLowerCase() !== verifyKey) return jres({error: "public_key_mismatch"}, 400);
   if (!SNOWFLAKE_RE.test(appId) || !HEX64_RE.test(verifyKey)) return jres({error: "discord", status: 0}, 502);
   await storeCall(env, "apps", "/app", {id: appId, key: verifyKey});
+  // 2.2 fix S4：自带机器人换了中转（官方 ↔ 自己的）以后，交互端点还指着旧中转 → 按钮会"交互失败"。发帖时顺手对一下，
+  // 不一致就改成本中转（失败不影响发帖，回执里 endpoint_set = false）。官方机器人的端点由中转主人在开发者后台配，不动。
+  let endpointSet = true;
+  if (!link) endpointSet = await ensureEndpoint(auth, app, url);
   // 2) 去重：同一局（match_id）在同一个频道只发第一条。认领是一个 Durable Object 里的单线程操作，先到先得。
   const matchId = MATCH_ID_RE.test(String(d.match_id || "")) ? String(d.match_id) : "";
   const claimName = matchId ? `dd:${channel}:${matchId}` : "";
@@ -521,7 +547,9 @@ async function postReport(req, env, url) {
   }
   const msg = await r.json().catch(() => ({}));
   if (SNOWFLAKE_RE.test(String(msg.id || ""))) await storeCall(env, "g:" + key, "/msg", {channel, id: String(msg.id)});
-  return jres({ok: true, key, message_id: String(msg.id || ""), app_id: appId, edit: true});
+  const out = {ok: true, key, message_id: String(msg.id || ""), app_id: appId, edit: true};
+  if (!endpointSet) out.endpoint_set = false;
+  return jres(out);
 }
 
 // ---------- 2.2 flow：调用者（Bot / Link）----------
@@ -546,29 +574,205 @@ async function linkOf(env, key) {
   return {key, guild_id: String(j.guild_id), guild_name: String(j.guild_name || "")};
 }
 
-// Link：频道必须在这个 key 绑定的服务器里（用官方机器人问 Discord）。通过 → null；否则错误响应
-async function linkChannel(auth, link, channel) {
-  try {
-    const c = await fetch(DISCORD_API + "/channels/" + channel, {headers: {Authorization: auth}});
-    if (c.status === 403 || c.status === 404) return jres({error: "channel_not_linked"}, 403);
-    if (!c.ok) return jres({error: "discord", status: c.status}, 502);
-    const ch = await c.json().catch(() => ({}));
-    if (String((ch || {}).guild_id || "") !== link.guild_id) return jres({error: "channel_not_linked"}, 403);
-  } catch (e) { return jres({error: "discord_unreachable"}, 502); }
+// Link：频道必须在这个 key 绑定的服务器里（用官方机器人问 Discord）。通过 → null；否则错误响应。
+// 2.2 fix B2：核对结果（频道 → 服务器）缓存 1 天，少打 Discord；同一把 key 核对失败太多次 → 先封一小时（429 link_blocked），
+// 免得乱猜频道 id 的请求把官方机器人在 Discord 那边的"无效请求"额度用光。
+async function linkChannel(env, auth, link, channel) {
+  const badName = "rl:bad:" + link.key;
+  const blocked = await storeCall(env, badName, "/hit", {limit: RL_BAD.limit, ms: RL_BAD.ms, peek: true});
+  if (blocked.status === 429) return jres({error: "link_blocked"}, 429);
+  const fail = async () => { await storeCall(env, badName, "/hit", {limit: RL_BAD.limit, ms: RL_BAD.ms}); return jres({error: "channel_not_linked"}, 403); };
+  let gid = "";
+  const hit = await storeCall(env, "chg:" + channel, "/chg");
+  if (hit.ok) gid = String((await hit.json().catch(() => ({}))).guild_id || "");
+  if (!gid) {
+    try {
+      const c = await fetch(DISCORD_API + "/channels/" + channel, {headers: {Authorization: auth}});
+      if (c.status === 403 || c.status === 404) return fail();
+      if (!c.ok) return jres({error: "discord", status: c.status}, 502);
+      const ch = await c.json().catch(() => ({}));
+      gid = String((ch || {}).guild_id || "");
+    } catch (e) { return jres({error: "discord_unreachable"}, 502); }
+    if (SNOWFLAKE_RE.test(gid)) await storeCall(env, "chg:" + channel, "/chg", {guild_id: gid, ms: CHG_TTL_MS});
+  }
+  if (gid !== link.guild_id) return fail();
   return null;
 }
 
-// 一个服务器的文字频道（文字 0 / 公告 5），按 position 排 → {channels} 或 {status}（Discord 的 HTTP 状态；0 = 连不上）
+// 2.2 fix B2：Link 限流（/post）。超了 → 429 rate_limited（retry_after 秒）
+async function linkLimit(env, link) {
+  for (const [name, rl] of [["rl:key:" + link.key, RL_KEY], ["rl:guild:" + link.guild_id, RL_GUILD]]) {
+    const r = await storeCall(env, name, "/hit", {limit: rl.limit, ms: rl.ms});
+    if (r.status === 429) {
+      const j = await r.json().catch(() => ({}));
+      return jres({error: "rate_limited", retry_after: Number(j.retry_after) || 60}, 429);
+    }
+  }
+  return null;
+}
+
+// 2.2 fix B2：Link 调用的主消息白名单。只认战报用到的 Components V2 结构：
+// Container(17) / 文字(10) / 图(12，地址只能是本局图片 {IMG}/<名>.png) / 分隔(14) / 按钮行(1)：按钮(2，非链接样式，custom_id 必须是 ss|{K}|…) /
+// 下拉(3，custom_id 同上)。不收 content / embeds / 附件；flags 只留 V2；allowed_mentions 一律 {parse: []}；文字里的 @everyone / @here /
+// 链接去掉。结构不对 → null（400 bad_payload）。
+const CID_RE = /^ss\|\{K\}\|\d{1,2}\|[a-z]$/;
+const IMG_URL_RE = new RegExp("^\\{IMG\\}/" + IMG_SLOT + "\\.png$");
+function cleanText(s, max = 4000) {
+  return String(s == null ? "" : s).slice(0, max)
+    .replace(/\[([^\]\n]{0,200})\]\(\s*<?[a-z][a-z0-9+.-]*:[^)\s]*>?\s*\)/gi, "$1")       // [文字](链接) → 文字
+    .replace(/<?\b[a-z][a-z0-9+.-]{1,20}:\/\/[^\s<>]*>?/gi, "")                              // 裸链接
+    .replace(/\b(?:discord(?:app)?\.com\/invite|discord\.gg)\/[\w-]+/gi, "")                  // 邀请链接（不带协议也会被认出来）
+    .replace(/@(everyone|here)/gi, "@\u200b$1")
+    .replace(/<@[!&]?\d{1,21}>/g, "@\u200b");
+}
+function linkComponent(c, depth, budget) {
+  if (!c || typeof c !== "object" || Array.isArray(c) || depth > 3) return null;
+  const type = Number(c.type);
+  const kids = list => {
+    if (!Array.isArray(list) || list.length > 40) return null;
+    const out = [];
+    for (const k of list) { const v = linkComponent(k, depth + 1, budget); if (!v) return null; out.push(v); }
+    return out;
+  };
+  if (type === 17) {
+    const components = kids(c.components);
+    if (!components) return null;
+    const o = {type, components};
+    if (Number.isInteger(c.accent_color) && c.accent_color >= 0 && c.accent_color <= 0xffffff) o.accent_color = c.accent_color;
+    if (c.spoiler === true) o.spoiler = true;
+    return o;
+  }
+  if (type === 10) {
+    const content = cleanText(c.content, 4000);
+    budget.n -= content.length;
+    return budget.n < 0 ? null : {type, content};
+  }
+  if (type === 14) return {type, divider: c.divider !== false, spacing: c.spacing === 2 ? 2 : 1};
+  if (type === 12) {
+    if (!Array.isArray(c.items) || !c.items.length || c.items.length > 10) return null;
+    const items = [];
+    for (const it of c.items) {
+      const u = String(((it || {}).media || {}).url || "");
+      if (!IMG_URL_RE.test(u)) return null;
+      const o = {media: {url: u}};
+      if (it.description) o.description = cleanText(it.description, 1000);
+      if (it.spoiler === true) o.spoiler = true;
+      items.push(o);
+    }
+    return {type, items};
+  }
+  if (type === 1) {
+    const components = kids(c.components);
+    if (!components || !components.length || components.length > 5 || components.some(k => k.type !== 2 && k.type !== 3)) return null;
+    return {type, components};
+  }
+  if (type === 2) {
+    const style = Number(c.style), cid = String(c.custom_id || "");
+    if (![1, 2, 3, 4].includes(style) || !CID_RE.test(cid)) return null;
+    const o = {type, style, label: cleanText(c.label, 80), custom_id: cid};
+    if (c.disabled === true) o.disabled = true;
+    return o;
+  }
+  if (type === 3) {
+    const cid = String(c.custom_id || "");
+    if (!CID_RE.test(cid) || !Array.isArray(c.options) || !c.options.length || c.options.length > 25) return null;
+    const options = c.options.map(op => {
+      const o = {label: cleanText((op || {}).label, 100) || "-", value: String((op || {}).value || "").slice(0, 100)};
+      if (op && op.description) o.description = cleanText(op.description, 100);
+      if (op && op.default === true) o.default = true;
+      return o;
+    });
+    const o = {type, custom_id: cid, options};
+    if (c.placeholder) o.placeholder = cleanText(c.placeholder, 150);
+    if (Number.isInteger(c.min_values) && c.min_values >= 0 && c.min_values <= 25) o.min_values = c.min_values;
+    if (Number.isInteger(c.max_values) && c.max_values >= 1 && c.max_values <= 25) o.max_values = c.max_values;
+    return o;
+  }
+  return null;
+}
+function linkComponents(list, budget) {
+  if (!Array.isArray(list) || !list.length || list.length > 40) return null;
+  const out = [];
+  for (const c of list) { const v = linkComponent(c, 0, budget); if (!v) return null; out.push(v); }
+  return out;
+}
+function linkMessage(m) {
+  if (!m || typeof m !== "object") return null;
+  const components = linkComponents(m.components, {n: LINK_TEXT_MAX});
+  return components ? {flags: F_V2, components, allowed_mentions: {parse: []}} : null;
+}
+// 按钮之后"仅你可见"的文字 / 回执也是官方机器人发的：同样去掉链接和 @everyone；回执组件不合规 → 不要（走文字版）
+function linkTexts(d) {
+  for (const k of ["board", "ach", "extra", "mtext"]) if (typeof d[k] === "string") d[k] = cleanText(d[k], 3900);
+  if (d.labels && typeof d.labels === "object") for (const k of Object.keys(d.labels)) d.labels[k] = cleanText(d.labels[k], 80);
+  for (const pl of d.players) {
+    if (!pl || typeof pl !== "object") continue;
+    pl.name = cleanText(pl.name, 64); pl.short = cleanText(pl.short, 3900); pl.full = cleanText(pl.full, 3900);
+    if (Array.isArray(pl.reply)) pl.reply = linkComponents(pl.reply, {n: 8000}) || [];
+  }
+}
+
+// 2.2 fix S4：自带机器人的交互端点指向本中转；不是就 PATCH。→ 现在是不是本中转
+async function ensureEndpoint(auth, app, url) {
+  const endpoint = url.origin + "/discord/interactions";
+  if (String((app || {}).interactions_endpoint_url || "") === endpoint) return true;
+  try {
+    const r = await fetch(DISCORD_API + "/applications/@me", {method: "PATCH", headers: {Authorization: auth, "content-type": "application/json"},
+                                                              body: JSON.stringify({interactions_endpoint_url: endpoint})});
+    return r.ok;
+  } catch (e) { return false; }
+}
+
+// 一个服务器的文字频道（文字 0 / 公告 5），按 position 排 → {channels, system_channel_id} 或 {status}（Discord 的 HTTP 状态；0 = 连不上）。
+// 2.2 fix：按机器人在这个服务器里的权限去掉它发不了言的频道（看不到 / 不能发消息）；权限算不出来（读不到角色等）→ 全部保留。
+// system_channel_id = 服务器的系统消息频道（界面优先选它）。
+const P_ADMIN = 1n << 3n, P_VIEW = 1n << 10n, P_SEND = 1n << 11n;
+const big = v => { try { return BigInt(String(v || "0")); } catch (e) { return 0n; } };
+async function botPerms(auth, guildId) {         // → {base, roles: Set, me, guild} | null
+  try {
+    const [g, me] = await Promise.all([fetch(`${DISCORD_API}/guilds/${guildId}`, {headers: {Authorization: auth}}),
+                                       fetch(`${DISCORD_API}/users/@me`, {headers: {Authorization: auth}})]);
+    if (!g.ok || !me.ok) return null;
+    const guild = await g.json().catch(() => null), user = await me.json().catch(() => null);
+    const uid = String((user || {}).id || "");
+    if (!guild || !SNOWFLAKE_RE.test(uid)) return null;
+    const m = await fetch(`${DISCORD_API}/guilds/${guildId}/members/${uid}`, {headers: {Authorization: auth}});
+    if (!m.ok) return {guild, base: null};
+    const member = await m.json().catch(() => null);
+    const roles = new Set((member && Array.isArray(member.roles) ? member.roles : []).map(String));
+    let base = 0n;
+    for (const r of Array.isArray(guild.roles) ? guild.roles : []) {
+      if (String(r.id) === String(guildId) || roles.has(String(r.id))) base |= big(r.permissions);
+    }
+    return {guild, base, roles, me: uid};
+  } catch (e) { return null; }
+}
+function canSend(p, guildId, c) {
+  if (!p || p.base == null) return true;                 // 算不出来：保留
+  if (p.base & P_ADMIN) return true;
+  let perm = p.base;
+  const ow = Array.isArray(c.permission_overwrites) ? c.permission_overwrites : [];
+  const everyone = ow.find(o => String(o.id) === String(guildId));
+  if (everyone) perm = (perm & ~big(everyone.deny)) | big(everyone.allow);
+  let allow = 0n, deny = 0n;
+  for (const o of ow) if (Number(o.type) === 0 && p.roles.has(String(o.id))) { allow |= big(o.allow); deny |= big(o.deny); }
+  perm = (perm & ~deny) | allow;
+  const mine = ow.find(o => Number(o.type) === 1 && String(o.id) === p.me);
+  if (mine) perm = (perm & ~big(mine.deny)) | big(mine.allow);
+  return (perm & P_VIEW) === P_VIEW && (perm & P_SEND) === P_SEND;
+}
 async function textChannels(auth, guildId) {
   try {
-    const r = await fetch(`${DISCORD_API}/guilds/${guildId}/channels`, {headers: {Authorization: auth}});
+    const [r, perms] = await Promise.all([fetch(`${DISCORD_API}/guilds/${guildId}/channels`, {headers: {Authorization: auth}}),
+                                          botPerms(auth, guildId)]);
     if (!r.ok) return {status: r.status};
     const list = await r.json().catch(() => []);
     const out = (Array.isArray(list) ? list : [])
-      .filter(c => c && (c.type === 0 || c.type === 5) && SNOWFLAKE_RE.test(String(c.id || "")))
+      .filter(c => c && (c.type === 0 || c.type === 5) && SNOWFLAKE_RE.test(String(c.id || "")) && canSend(perms, guildId, c))
       .sort((a, b) => (Number(a.position) || 0) - (Number(b.position) || 0) || (BigInt(a.id) < BigInt(b.id) ? -1 : 1))
       .map(c => ({id: String(c.id), name: String(c.name || "").slice(0, 100)}));
-    return {channels: out};
+    const sys = String(((perms || {}).guild || {}).system_channel_id || "");
+    return {channels: out, system_channel_id: out.some(c => c.id === sys) ? sys : ""};
   } catch (e) { return {status: 0}; }
 }
 
@@ -613,7 +817,7 @@ async function setupBot(req, env, url) {
   for (const g of (Array.isArray(guilds) ? guilds : []).slice(0, SETUP_GUILDS_MAX)) {
     if (!g || !SNOWFLAKE_RE.test(String(g.id || ""))) continue;
     const ch = await textChannels(auth, String(g.id));
-    out.push({id: String(g.id), name: String(g.name || "").slice(0, 100), channels: ch.channels || []});
+    out.push({id: String(g.id), name: String(g.name || "").slice(0, 100), channels: ch.channels || [], system_channel_id: ch.system_channel_id || ""});
   }
   const res = {ok: true, app_id: appId, bot_name: String(((app.bot || {}).username) || app.name || "").slice(0, 100),
                endpoint_set: endpointSet, guilds: out};
@@ -626,12 +830,15 @@ const officialOn = env => !!(env.DISCORD && env.OFFICIAL_BOT_TOKEN && env.OFFICI
 const callbackUrl = url => url.origin + "/discord/official/callback";
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[c]);
 
-function page(zh, en, status = 200) {           // 回调给浏览器看的一页（中英双语）
+function page(zh, en, status = 200, note) {     // 回调给浏览器看的一页（中英双语）；note = [中文, 英文] 小字说明
+  const extra = note ? `<p class="n">${note[0]}</p><p class="n en">${note[1]}</p>` : "";
   const body = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
     `<title>Seamstress</title><style>body{font:16px/1.6 system-ui,sans-serif;max-width:32em;margin:12vh auto;padding:0 1em;color:#222}` +
-    `p{margin:.4em 0}.en{color:#666}</style></head><body><h2>Seamstress</h2><p>${zh}</p><p class="en">${en}</p></body></html>`;
+    `p{margin:.4em 0}.en{color:#666}.n{font-size:14px;color:#444;margin-top:1.2em}.n.en{color:#777;margin-top:.2em}</style></head>` +
+    `<body><h2>Seamstress</h2><p>${zh}</p><p class="en">${en}</p>${extra}<p class="n">可以关闭此页。</p><p class="n en">You can close this page.</p></body></html>`;
   return new Response(body, {status, headers: {"content-type": "text/html; charset=utf-8", "cache-control": "no-store",
-                                               "x-frame-options": "DENY", "referrer-policy": "no-referrer"}});
+                                               "x-frame-options": "DENY", "referrer-policy": "no-referrer",
+                                               "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'"}});
 }
 
 // GET /discord/official/start?state=<32 hex> → 302 到 Discord 的授权页（加官方机器人进服务器）
@@ -673,22 +880,30 @@ async function officialCallback(env, url) {
   const key = randHex(32);
   await storeCall(env, "link:" + key, "/link", {guild_id: gid, guild_name: gname});
   await storeCall(env, "st:" + state, "/state", {key, guild_id: gid, guild_name: gname});
+  // 2.2 fix B1：告诉点链接的管理员，这一步授权给了谁、能做什么
   return page(`已连接到 <b>${esc(gname || gid)}</b>，回到 Seamstress 选频道。`,
-              `Connected to <b>${esc(gname || gid)}</b>. Go back to Seamstress and pick a channel.`);
+              `Connected to <b>${esc(gname || gid)}</b>. Go back to Seamstress and pick a channel.`, 200,
+              ["发起人将能用 Seamstress 机器人在本服务器发战报。不认识发起人的话，把 Seamstress 机器人移出服务器即可。",
+               "Whoever sent you this link can now post match reports in this server with the Seamstress bot. " +
+               "If you don't know them, just remove the Seamstress bot from the server."]);
 }
 
-// GET /discord/official/poll?state= → {pending: true} | {ok, key, guild_id, guild_name, channels}（取一次就删）
+// GET /discord/official/poll?verifier=<64 hex> → {pending: true} | {ok, key, guild_id, guild_name, channels, system_channel_id}（取一次就删）。
+// 2.2 fix B1（PKCE 式）：授权链接里只有 state = sha256(verifier) 的前 32 hex；verifier 只在发起人的电脑上。
+// 看到"发给管理员"那条消息的旁人只知道 state，取不到 key。只带 state 来 poll → 400 bad_verifier。
 async function officialPoll(env, url) {
   if (!officialOn(env)) return jres({error: "official_not_enabled"}, 501);
-  const state = url.searchParams.get("state") || "";
-  if (!STATE_RE.test(state)) return jres({error: "bad_state"}, 400);
+  const verifier = url.searchParams.get("verifier") || "";
+  if (!VERIFIER_RE.test(verifier)) return jres({error: "bad_verifier"}, 400);
+  const state = (await sha256Hex(verifier)).slice(0, 32);
   const r = await storeCall(env, "st:" + state, "/state");
   if (!r.ok) return jres({pending: true});
   const st = await r.json().catch(() => ({}));
   const ch = await textChannels("Bot " + env.OFFICIAL_BOT_TOKEN, String(st.guild_id || ""));
   if (!ch.channels) return jres(ch.status ? {error: "discord", status: ch.status} : {error: "discord_unreachable"}, 502);   // 不删：软件可以再取
   await storeCall(env, "st:" + state, "/drop", {});
-  return jres({ok: true, key: String(st.key), guild_id: String(st.guild_id), guild_name: String(st.guild_name || ""), channels: ch.channels});
+  return jres({ok: true, key: String(st.key), guild_id: String(st.guild_id), guild_name: String(st.guild_name || ""), channels: ch.channels,
+               system_channel_id: ch.system_channel_id || ""});
 }
 
 // POST /discord/official/channels {key} → {ok, guild_id, guild_name, channels}（之后换频道用）
@@ -700,7 +915,18 @@ async function officialChannels(req, env) {
   if (!link) return jres({error: "bad_link"}, 401);
   const ch = await textChannels("Bot " + env.OFFICIAL_BOT_TOKEN, link.guild_id);
   if (!ch.channels) return jres(ch.status ? {error: "discord", status: ch.status} : {error: "discord_unreachable"}, 502);
-  return jres({ok: true, guild_id: link.guild_id, guild_name: link.guild_name, channels: ch.channels});
+  return jres({ok: true, guild_id: link.guild_id, guild_name: link.guild_name, channels: ch.channels, system_channel_id: ch.system_channel_id || ""});
+}
+
+// POST /discord/official/unlink {key} → {ok}（2.2 fix：设置页"换服务器"时吊销旧 key；不认识的 key 也回 ok）
+async function officialUnlink(req, env) {
+  if (!officialOn(env)) return jres({error: "official_not_enabled"}, 501);
+  let d;
+  try { d = JSON.parse((await req.text()).slice(0, 4096)); } catch (e) { return jres({error: "bad_json"}, 400); }
+  const key = String((d || {}).key || "");
+  if (!LINK_KEY_RE.test(key)) return jres({error: "bad_link"}, 401);
+  await storeCall(env, "link:" + key, "/drop", {});
+  return jres({ok: true});
 }
 
 // POST /discord/voice（R212 fix）：{channel_id: 语音频道, match_id} → 第一个来的 {ok, speak: true}，之后 {ok, speak: false}。
@@ -766,7 +992,7 @@ async function editReport(req, env, url) {
   // 2.2 flow：官方机器人发的战报（meta.guild）只认同一个服务器的 Link；自带机器人发的只认 Bot（应用 id 再在下面核对）
   if (String(meta0.guild || "") !== (link ? link.guild_id : "")) return jres({error: "forbidden"}, 403);
   if (link) {
-    const bad = await linkChannel(auth, link, channel);
+    const bad = await linkChannel(env, auth, link, channel);
     if (bad) return bad;
   }
   let caller = "";
@@ -777,10 +1003,16 @@ async function editReport(req, env, url) {
     caller = String((await a.json().catch(() => ({}))).id || "");
   } catch (e) { return jres({error: "discord_unreachable"}, 502); }
   if (caller !== owner) return jres({error: "forbidden"}, 403);
+  let comps = d.message.components;
+  if (link) {                                             // 2.2 fix B2：官方机器人的编辑也只放行战报结构
+    comps = linkComponents(comps, {n: LINK_TEXT_MAX});
+    if (!comps) return jres({error: "bad_payload"}, 400);
+    players.forEach(pl => { pl.short = cleanText(pl.short, 3900); pl.full = cleanText(pl.full, 3900); });
+  }
   const st = await storeCall(env, "g:" + key, "/edit", {channel, id: mid, card: d.card, players});
   if (!st.ok) return jres({error: st.status === 404 ? "expired" : st.status === 409 ? "already_edited" : "bad_payload"}, st.status);
   const undo = () => storeCall(env, "g:" + key, "/unedit", {});
-  const body = JSON.stringify({flags: F_V2, components: d.message.components, allowed_mentions: {parse: []}})
+  const body = JSON.stringify({flags: F_V2, components: comps, allowed_mentions: {parse: []}})
     .split("{K}").join(key).split("{IMG}").join(`${url.origin}/discord/img/${key}`);
   let r;
   try {
@@ -820,7 +1052,7 @@ async function latePlayers(req, env, url) {
   // 2.2 flow：官方机器人发的战报（meta.guild）只认同一个服务器的 Link；自带机器人发的只认 Bot（应用 id 再在下面核对）
   if (String(meta0.guild || "") !== (link ? link.guild_id : "")) return jres({error: "forbidden"}, 403);
   if (link) {
-    const bad = await linkChannel(auth, link, channel);
+    const bad = await linkChannel(env, auth, link, channel);
     if (bad) return bad;
   }
   let caller = "";
@@ -834,6 +1066,7 @@ async function latePlayers(req, env, url) {
   const players = d.players.map(pl => {
     pl = pl && typeof pl === "object" ? pl : {};
     let reply = "";
+    if (link && Array.isArray(pl.reply)) pl.reply = linkComponents(pl.reply, {n: 8000}) || [];
     if (Array.isArray(pl.reply) && pl.reply.length && pl.reply.length <= 40) {
       const s = JSON.stringify(pl.reply);
       if (s.length <= REPLY_MAX) reply = s;
@@ -1169,11 +1402,39 @@ export class DiscordStore {
     if (p === "/link") {                               // 2.2 flow："link:<key>" 实例：Link key → 服务器（永久）
       if (body) {
         if (!SNOWFLAKE_RE.test(String(body.guild_id || ""))) return jres({error: "bad"}, 400);
-        await st.put("link", {guild_id: String(body.guild_id), guild_name: String(body.guild_name || "").slice(0, 100)});
+        await st.put("link", {guild_id: String(body.guild_id), guild_name: String(body.guild_name || "").slice(0, 100), used: Date.now()});
+        await st.setAlarm(Date.now() + LINK_IDLE_MS);
         return jres({ok: true});
       }
       const l = await st.get("link");
-      return l ? jres(l) : jres({error: "unknown"}, 404);
+      if (!l) return jres({error: "unknown"}, 404);
+      if (!l.used || Date.now() - l.used > 86400000) {   // 一天最多顺延一次（少写几次存储）
+        l.used = Date.now();
+        await st.put("link", l);
+        await st.setAlarm(Date.now() + LINK_IDLE_MS);
+      }
+      return jres({guild_id: l.guild_id, guild_name: l.guild_name});
+    }
+    if (p === "/hit" && body) {                        // 2.2 fix B2：限流计数（"rl:…" 实例，固定窗口）。peek = 只看不记
+      const limit = Math.max(1, Number(body.limit) || 1), ms = Math.max(1000, Number(body.ms) || 60000);
+      let w = await st.get("w");
+      if (!w || Date.now() - w.t >= ms) w = {t: Date.now(), n: 0};
+      if (w.n >= limit) return jres({error: "rate_limited", retry_after: Math.ceil((w.t + ms - Date.now()) / 1000)}, 429);
+      if (body.peek) return jres({ok: true, n: w.n});
+      w.n += 1;
+      await st.put("w", w);
+      await st.setAlarm(w.t + ms);
+      return jres({ok: true, n: w.n});
+    }
+    if (p === "/chg") {                                // 2.2 fix B2："chg:<频道>" 实例：频道属于哪个服务器（缓存 1 天）
+      if (body) {
+        if (!SNOWFLAKE_RE.test(String(body.guild_id || ""))) return jres({error: "bad"}, 400);
+        await st.put("chg", {guild_id: String(body.guild_id), ts: Date.now()});
+        await st.setAlarm(Date.now() + (Number(body.ms) || 86400000));
+        return jres({ok: true});
+      }
+      const c = await st.get("chg");
+      return c && Date.now() - c.ts < 86400000 ? jres(c) : jres({error: "unknown"}, 404);
     }
     if (p === "/state") {                              // 2.2 flow："st:<state>" 实例：OAuth 回调结果，1 小时后清空
       if (body) {

@@ -419,6 +419,12 @@ DISCORD_V = 5
 SETUP_V = 1
 LINK_RE = re.compile(r"^[0-9a-f]{32}$")
 STATE_RE = re.compile(r"^[0-9a-f]{32}$")
+VERIFIER_RE = re.compile(r"^[0-9a-f]{64}$")       # 2.2 fix B1：poll 只认 verifier（state = sha256(verifier) 前 32 hex）
+
+
+def state_of(verifier: str) -> str:
+    import hashlib
+    return hashlib.sha256(verifier.encode()).hexdigest()[:32]
 SNOWFLAKE_RE = re.compile(r"^\d{15,21}$")
 TOKEN_RE = re.compile(r"^Bot [\w.-]{20,200}$")
 
@@ -443,7 +449,7 @@ class _Resp:
 class FakeHttpRelay:
     """Worker 的 HTTP 设置接口（内存版）。bots = {token: {"app_id", "bot_name", "guilds": [guild id…]}}；
     guilds = {guild id: {"name", "channels": [{"id", "name"}]}}（已按 position 排好的文字频道）。
-    `authorize(state, guild_id)` = 用户在 Discord 授权页点了"授权"、Worker 用 code 换回了这个服务器（之后 poll 能取到 key）。"""
+    `authorize(state, guild_id)` = 用户在 Discord 授权页点了"授权"、Worker 用 code 换回了这个服务器（之后带 verifier 的 poll 能取到 key）。"""
 
     def __init__(self, origin="https://relay.example.workers.dev", official=True, bots=None, guilds=None, old=False):
         self.origin, self.official, self.old = origin, official, old
@@ -479,7 +485,7 @@ class FakeHttpRelay:
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         if u.path == "/ping":
             return _Resp(200, ping_body(self.official))
-        if self.old and u.path in ("/discord/setup", "/discord/official/poll", "/discord/official/channels"):
+        if self.old and u.path in ("/discord/setup", "/discord/official/poll", "/discord/official/channels", "/discord/official/unlink"):
             return _Resp(404, "not found")
         if u.path == "/discord/setup" and method == "POST":
             if not TOKEN_RE.match(auth):
@@ -488,25 +494,34 @@ class FakeHttpRelay:
             if not bot:
                 return _Resp(401, {"error": "bad_token"})
             return _Resp(200, {"ok": True, "app_id": bot["app_id"], "bot_name": bot["bot_name"], "endpoint_set": True,
-                               "guilds": [{"id": gid, "name": self.guilds[gid]["name"], "channels": list(self.guilds[gid]["channels"])}
+                               "guilds": [{"id": gid, "name": self.guilds[gid]["name"], "channels": list(self.guilds[gid]["channels"]),
+                                           "system_channel_id": self.guilds[gid].get("system_channel_id", "")}
                                           for gid in bot["guilds"][:20]]})
         if u.path.startswith("/discord/official/") and not self.official:
             return _Resp(501, {"error": "official_not_enabled"})
         if u.path == "/discord/official/poll" and method == "GET":
-            st = q.get("state", "")
-            if not STATE_RE.match(st):
-                return _Resp(400, {"error": "bad_state"})
-            got = self.states.pop(st, None)
+            v = q.get("verifier", "")
+            if not VERIFIER_RE.match(v):
+                return _Resp(400, {"error": "bad_verifier"})
+            got = self.states.pop(state_of(v), None)
             if not got:
                 return _Resp(200, {"pending": True})
-            return _Resp(200, {"ok": True, **got, "channels": list(self.guilds[got["guild_id"]]["channels"])})
+            return _Resp(200, {"ok": True, **got, "channels": list(self.guilds[got["guild_id"]]["channels"]),
+                               "system_channel_id": self.guilds[got["guild_id"]].get("system_channel_id", "")})
+        if u.path == "/discord/official/unlink" and method == "POST":
+            key = str((json or {}).get("key") or "")
+            if not LINK_RE.match(key):
+                return _Resp(401, {"error": "bad_link"})
+            self.links.pop(key, None)
+            return _Resp(200, {"ok": True})
         if u.path == "/discord/official/channels" and method == "POST":
             key = str((json or {}).get("key") or "")
             gid = self.links.get(key) if LINK_RE.match(key) else None
             if not gid:
                 return _Resp(401, {"error": "bad_link"})
             return _Resp(200, {"ok": True, "guild_id": gid, "guild_name": self.guilds[gid]["name"],
-                               "channels": list(self.guilds[gid]["channels"])})
+                               "channels": list(self.guilds[gid]["channels"]),
+                               "system_channel_id": self.guilds[gid].get("system_channel_id", "")})
         if u.path == "/discord/voice" and method == "POST":
             if auth.startswith("Link "):
                 return _Resp(501, {"error": "official_no_voice"})
