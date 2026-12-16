@@ -1100,7 +1100,7 @@ css.textContent = `
 .pt [hidden],.pt-dw [hidden]{display:none!important}
 .pt .btn{--c:var(--gwen)}
 .pt .btn.sm{padding:4px 10px;font-size:12px}
-.pt-head{display:flex;align-items:center;gap:16px;flex-wrap:wrap;min-height:36px}
+.pt-head{display:flex;align-items:center;gap:16px;flex-wrap:wrap;min-height:36px;flex:none}   /* flex:none：.pt 是纵向 flex，min-height 显式给了 36px 后标题行会被压到 36px，换行的名人堂入口就压到成员列上（es / ja 960） */
 .pt-h2{font:800 22px/1.2 var(--sans);color:var(--text);letter-spacing:.06em}
 /* 阶段线（UI 刷新 2.2 §3.2）：大厅 → 英雄选择 → 对局 → 结算；走过的段 --gwen 实线，没到的粉笔点线；针停在当前阶段前（静止） */
 .pt-phase{position:relative;display:flex;align-items:center;font-size:12px;color:var(--muted);padding-left:20px;white-space:nowrap}
