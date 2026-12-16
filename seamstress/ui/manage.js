@@ -134,7 +134,7 @@ function card(m, playing) {
   const c = h('div', 'mcard' + (m.enabled ? '' : ' off')); c.dataset.mid = m.id; c.id = 'mc-' + m.id; c.style.setProperty('--c', color(m.id));
   const top = h('div', 'mc-top');
   const dia = h('i', 'mc-dia'); dia.setAttribute('aria-hidden', 'true');
-  const nm = h('b', 'mc-name', W.sceneName(m.id)); nm.id = 'mcn-' + m.id;
+  const nm = h('b', 'mc-name', W.sceneName(m.id)); nm.id = 'mcn-' + m.id; nm.title = nm.textContent;   // 窄卡（1920 下 7 列）名字会省略：悬停看全名
   const state = h('span', 'mc-state', !m.enabled ? (playing === m.id ? tr('off_after_track') : tr('manage_off')) : '');
   const sw = W.swCtl(() => m.enabled, v => { m.enabled = v; set(m.id, {enabled: !!v}); c.classList.toggle('off', !v); state.textContent = !v ? (playing === m.id ? tr('off_after_track') : tr('manage_off')) : ''; recount(); });
   const inp = sw.querySelector('input'); if (inp) { inp.setAttribute('role', 'switch'); inp.setAttribute('aria-labelledby', nm.id); inp.dataset.k = 'sw'; }
@@ -511,13 +511,19 @@ css.textContent = `
 .mc-state{font-size:11.5px;color:var(--muted);white-space:nowrap}
 .mc-row{display:flex;align-items:center;gap:8px;min-width:0}
 .mc-k{flex:none;width:72px;font-size:12px;color:var(--muted)}
-:lang(es) .mc-k,:lang(en) .mc-k{width:84px}
 .gs{display:flex;flex:1;min-width:0;border:1px solid var(--line-strong);border-radius:var(--r-sm);overflow:hidden}
 .gs-b{flex:1;min-width:0;padding:5px 6px;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:background-color var(--d-fast) var(--ease-out),color var(--d-fast) var(--ease-out)}
 .gs-b+.gs-b{border-left:1px solid var(--line)}
 .gs-b:hover{color:var(--text);background:var(--surface-1)}
 .gs-b.on{color:var(--text);background:var(--surface-2);box-shadow:inset 0 -2px 0 var(--gwen-hi)}
-.gs-cu{flex:none;padding:4px 6px;margin:2px;font-size:11.5px;color:var(--text);border:1px dashed var(--chalk);border-radius:4px;white-space:nowrap}
+/* "自定义 NN%"：在三档下面单独一行（粉笔虚线 = 不是预设）。放在同一行会把三档挤成"照. 调. 静."（每张卡都量过） */
+.gs{flex-wrap:wrap}
+.gs-cu{flex:1 0 100%;order:9;padding:3px 6px;font-size:11.5px;text-align:center;color:var(--text);border-top:1px dashed var(--chalk);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 标签（游戏声 / 什么时候放）单独一行，三档占满卡宽：和标签挤一行时卡宽 254–297px 只剩每档 35–45px，
+   en / ja / ko / es 全部截成"Má… Sile…"、1920 下中文也截（每种语言、每个尺寸都量过） */
+.mc-row{flex-wrap:wrap;row-gap:4px}
+.mc-k{width:100%}
+.gs-b{flex:1 1 auto;padding:5px 4px}
 .mc-more{flex:none;width:26px;height:26px;border-radius:var(--r-sm);color:var(--muted);font-size:14px;line-height:1}
 .mc-more:hover{background:var(--surface-1);color:var(--text)}
 .mcard .selw{flex:1;min-width:0}.mcard .selw select{width:100%}

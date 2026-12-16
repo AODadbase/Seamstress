@@ -287,3 +287,16 @@ def test_double_click_survives_netease_results_arriving(env, when):
     assert names == ["preview", "scene_set"], names
     P.p.wait_for_selector("#pk-main .pk-row[data-key='ne:ne1']", timeout=2000)   # 推迟的重画随后照常画出网易云结果
     P.close()
+
+
+@pytest.mark.parametrize("lang", ["zh", "en", "es", "ja", "ko"])
+@pytest.mark.parametrize("w,h", [(960, 680), (1920, 1080)])
+def test_game_sound_labels_fit_every_language(env, lang, w, h):
+    """游戏声三档、"自定义 NN%"、标签在 5 种语言、最窄的卡（1920 下 7 列）里都不截断。"""
+    P = open_page(env, w=w, h=h, motion="off", lang=lang)
+    P.js("() => { SET.moments.lobby.game_volume = .6; MANAGE.open({how: 'button'}); }")
+    P.p.wait_for_selector("#mc-lobby .gs-cu")
+    cut = P.js("""() => [...document.querySelectorAll('#manage .gs-b, #manage .gs-cu, #manage .mc-k')]
+        .filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.textContent)""")
+    assert not cut, cut
+    P.close()
