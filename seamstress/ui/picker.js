@@ -684,6 +684,8 @@ css.textContent = `
 `;
 document.head.append(css);
 document.addEventListener('i18n:applied', () => { if (P.open) { applyPlayer(); render(); } });
+// 切屏即关（同管理模式）：面板留在配乐屏上开着，会让组排页 / 针织成就页的横划全部失效（nav.js 把 .drawer.open 当成浮层）
+document.addEventListener('nav:change', () => { if (P.open) W.closeDrawer(); });
 W.addEventListener('plb:ready', mountPLB);
 
 W.PICK = {open, close, render, applyPlayer, remember, status, imported, mountPLB, isOpen: () => P.open, _P: P, LINK};

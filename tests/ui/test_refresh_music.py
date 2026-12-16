@@ -300,3 +300,20 @@ def test_game_sound_labels_fit_every_language(env, lang, w, h):
         .filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.textContent)""")
     assert not cut, cut
     P.close()
+
+
+@pytest.mark.parametrize("what", ["manage", "picker"])
+def test_switching_screens_closes_manage_and_picker(env, what):
+    """切屏即关：管理模式里接缝把手仍在最上面、点了照常切屏；选歌面板开着时切屏会把它关掉
+    （不然 nav.js 把 .drawer.open 当成浮层，组排页上的横划全部失效）。"""
+    P = open_page(env, motion="off")
+    P.js("() => MANAGE.open({how: 'button'})" if what == "manage" else "() => openDrawer('lobby')")
+    P.p.wait_for_timeout(300)
+    hit = P.js("""() => { const h = document.querySelector('#scr-music .seam-handle'), r = h.getBoundingClientRect();
+        return !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2).closest('.seam-handle'); }""")
+    if what == "manage":
+        assert hit
+    P.js("() => NAV.go('party', 'click')")
+    P.p.wait_for_timeout(500)
+    assert P.js("() => [NAV.page, MANAGE.isOpen(), document.querySelector('#drawer').classList.contains('open')]") == ["party", False, False]
+    P.close()

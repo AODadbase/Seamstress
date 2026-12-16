@@ -484,6 +484,7 @@ css.textContent = `
   background-image:linear-gradient(var(--paper-grid) 1px,transparent 1px),linear-gradient(90deg,var(--paper-grid) 1px,transparent 1px);background-size:24px 24px;
   outline:none}
 #manage[hidden]{display:none}
+html.mg-on #scr-music .seam-handle{z-index:21}   /* 接缝把手留在管理层上面：点 / 拖把手照常切屏（切屏即退出管理模式，DESIGN §4.7） */
 .mg-in{position:absolute;inset:0;overflow-y:auto;padding:0 26px 40px;scrollbar-gutter:stable}
 .mg-bar{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:12px;margin:0 -26px 18px;padding:14px 26px;
   background:color-mix(in srgb,var(--bg) 94%,transparent);border-bottom:1px solid var(--line)}
