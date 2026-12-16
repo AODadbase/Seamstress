@@ -314,9 +314,11 @@ def test_bot_posts_bare_card_then_edits_once_without_mentions(tmp_path, monkeypa
     comps = msg["components"][0]["components"]
     assert comps[0]["type"] == 12 and comps[0]["items"][0]["media"]["url"] == "{IMG}/cardcm.png"      # 换了图名，下拉 / 按钮还在
     assert "晚到的短评 来了。" in comps[0]["items"][0]["description"] and "短评（AI 生成）：" in comps[0]["items"][0]["description"]
-    ids = [c.get("custom_id") for row in comps[1:] for c in row["components"]]
-    first_ids = [c.get("custom_id") for row in first["message"]["components"][0]["components"][1:] for c in row["components"]]
+    assert comps[1] == first["message"]["components"][0]["components"][1] and comps[1]["items"][0]["media"]["url"] == "{IMG}/trends.png"
+    ids = [c.get("custom_id") for row in comps[2:] for c in row["components"]]                     # 每人走势原样重发，不随短评换图
+    first_ids = [c.get("custom_id") for row in first["message"]["components"][0]["components"][2:] for c in row["components"]]
     assert ids == first_ids and ids[0] == "ss|{K}|0|s"
+    assert "trends" in first["images"] and all("pages" not in pl and "png" not in pl for pl in e["players"])
     s = json.dumps(e, ensure_ascii=False)
     assert "@here" not in s and "<@123>" not in s and "AI 点评" not in s                           # 短评里的提及在清洗时就删掉了
     assert all("晚到的短评 来了。" in pl["short"] for pl in e["players"])
@@ -341,7 +343,8 @@ def test_webhook_edit_replaces_the_attachment(tmp_path, monkeypatch, slow):
     assert m == "POST" and url == HOOK + "?wait=true&with_components=true"
     first = json.loads(kw["data"]["payload_json"])
     name = f"card-{rep.game_id}.png"
-    assert [a["filename"] for a in first["attachments"]] == [name, "matrix.png"] and "「" not in first["attachments"][0]["description"]
+    tr = f"trends-{rep.game_id}.png"
+    assert [a["filename"] for a in first["attachments"]] == [name, tr, "matrix.png"] and "「" not in first["attachments"][0]["description"]
     assert rep.report_msg["id"] == MID and rep.report_msg["v2"] is True
     slow.gate.set()
     _join("commentary")
@@ -352,7 +355,8 @@ def test_webhook_edit_replaces_the_attachment(tmp_path, monkeypatch, slow):
     pl = json.loads(kw["data"]["payload_json"])
     cm = f"card-{rep.game_id}-cm.png"
     assert pl["allowed_mentions"] == {"parse": []} and pl["flags"] == P.F_V2 and "username" not in pl
-    assert [a["filename"] for a in pl["attachments"]] == [cm, "matrix.png"] and name not in json.dumps(pl)     # 只列新图 → 旧整卡被删
+    assert [a["filename"] for a in pl["attachments"]] == [cm, tr, "matrix.png"] and name not in json.dumps(pl)  # 只列新图 → 旧整卡被删；走势还在
+    assert pl["components"][0]["components"][1]["items"][0]["media"]["url"] == "attachment://" + tr
     assert kw["files"]["files[0]"][0] == cm and size(kw["files"]["files[0]"][1]) == (1650, 1032)
     assert pl["components"][0]["components"][0]["items"][0]["media"]["url"] == "attachment://" + cm
     assert "晚到的短评 来了。" in pl["attachments"][0]["description"] and len(pl["components"]) == len(first["components"])

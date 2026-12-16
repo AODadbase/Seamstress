@@ -2261,7 +2261,7 @@ def card_bundle(rep: Report, lang: str = "zh", g: dict | None = None, comments: 
     on = comments_setting(g)
     say = on and comments_ready(rep) and comments is not False
     out = {"card": None, "alt": "", "info": {}, "comments": say, "status": commentary.status(rep, on), "curve": None,
-           "matrix": None, "best": ("", "")}
+           "matrix": None, "best": ("", ""), "trends": None, "trends_alt": "", "layout": "wide"}
     if not rated(rep) or (rep.score8 or {}).get("remake"):
         return out
     try:
@@ -2270,9 +2270,17 @@ def card_bundle(rep: Report, lang: str = "zh", g: dict | None = None, comments: 
         log.info("各维最高文字生成失败：%s", e)
     if not g.get("discord_radar", True):
         return out
-    layout = "tall" if str(g.get("discord_card_layout") or "wide") == "tall" else "wide"
+    layout = out["layout"] = "tall" if str(g.get("discord_card_layout") or "wide") == "tall" else "wide"
     arena = rep.mode == "CHERRY"
     curve = None if arena else curve_of(rep)
+    if curve and curve.get("players"):           # 每人走势（v6.2）：只在峡谷且有时间线时有；画不出来 → 主消息里不出
+        try:
+            mine = charts.rank_rows_from_report(rep, "mine", lang)
+            t = charts.render_trends(mine, curve, lang)
+            if t and len(t) <= IMG_MAX:
+                out["trends"], out["trends_alt"] = t, charts.trends_alt(mine, curve, lang)
+        except Exception as e:
+            log.info("每人走势图生成失败：%s", e)
     try:
         head = charts.head_from_report(rep, lang)
         rows = charts.rank_rows_from_report(rep, "all" if arena else "mine", lang)
@@ -2303,6 +2311,22 @@ def card_bundle(rep: Report, lang: str = "zh", g: dict | None = None, comments: 
     except Exception as e:
         log.info("维度对比图生成失败：%s", e)
     return out
+
+
+def player_dims(rep: Report, p, lang: str = "zh") -> list:
+    """规格 `players[].dims`：这名玩家每个大维度下的小项（名称 · 原始值 · 小项分，显示量纲）。本局不计的轴不出；
+    整局都读不到的小项不出，只有这个人读不到的写 –。未评分 / 重开 → []。"""
+    from . import score8
+    m = rep.score8 or {}
+    if p is None or not rated(rep) or m.get("remake"):
+        return []
+    app = score8.applicable_subs([q.subs for q in rep.players])
+    return score8.dims_detail(p.subs or {}, p.six or {}, m.get("axes") or SIX, m.get("na") or (), _lang(lang), app,
+                              not getattr(p, "afk", False))
+
+
+def trends_name(rep: Report) -> str:
+    return f"trends-{re.sub(r'[^0-9A-Za-z_-]', '', str(rep.game_id or '0'))[:40] or '0'}.png"
 
 
 IMG_MAX = 1024 * 1024       # 单张图的硬上限（超过就当没有）
@@ -2341,6 +2365,9 @@ def webhook_v2(rep: Report, lang: str = "zh", g: dict | None = None, pack: dict 
             if pack["curve"]:
                 a.append(gal("curve.png"))
                 files.append(("curve.png", pack["curve"]))
+        if pack.get("trends"):                                 # v6.2 每人走势：第二个单项 Gallery；编辑短评时原样重传
+            a.append(gal(trends_name(rep), pack.get("trends_alt") or ""))
+            files.append((trends_name(rep), pack["trends"]))
         if rep.sample:
             a.append(text("-# " + tx["sample"]))
         comps.append({"type": 17, "accent_color": accent(rep), "components": a})
@@ -2359,7 +2386,8 @@ def webhook_v2(rep: Report, lang: str = "zh", g: dict | None = None, pack: dict 
             comps.append({"type": 17, "accent_color": ACCENT["none"], "spoiler": True, "components": [text(ach)]})
     payload = {"username": "Seamstress", "flags": F_V2, "components": comps, "allowed_mentions": {"parse": []}}
     if files:
-        payload["attachments"] = [dict({"id": i, "filename": n}, **({"description": pack["alt"][:1000]} if n.startswith("card-") and pack.get("alt") else {}))
+        payload["attachments"] = [dict({"id": i, "filename": n}, **({"description": pack["alt"][:1000]} if n.startswith("card-") and pack.get("alt") else
+                                              {"description": pack["trends_alt"][:1000]} if n.startswith("trends-") and pack.get("trends_alt") else {}))
                                   for i, (n, _b) in enumerate(files)]
     return payload, files
 
@@ -2950,7 +2978,7 @@ class PostGame:
             if ok:
                 log.info("战报已由 Discord 机器人发出" if not err else "这一局已经有人发到这个频道了，没有重复发")
                 if not err and info.get("message_id") and info.get("key"):
-                    rep.report_msg.update(bot=True, id=info["message_id"], key=info["key"], attachment="card", rev="base")
+                    rep.report_msg.update(bot=True, id=info["message_id"], key=info["key"], attachment="card", rev="base", v=info.get("v") or 3)
                     if late:
                         self._edit_later(rep)
                 return True, ""

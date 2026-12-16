@@ -318,10 +318,19 @@ export class Room {
 // - R210 round 2（仍是 discord_v 3，ui-spec v5）：主消息 = 整卡一张图（card）；下拉框 → 这名玩家的雷达卡（图）+ 逐维文字 +
 //   "展开小维度 / 收起"；`m` = 维度对比图 + 两行"各维最高"（mtext）。**去重**：包里带 `match_id` 时，同一局、同一个频道
 //   只发第一条（开黑时几个人都开着软件 → 先到的那条生效，后到的回 {ok, dup}，不再发）；记 1 天。
+// - R210 round 3（discord_v 4，ui-spec v6.2）：每位玩家多存维度明细图（`players[].pages`，≤ 3 页，图片名 `<i>p<n>`）和
+//   选中这个人时的整条回执（`players[].reply`：软件排好的组件数组，这里只把 {IMG} 换成图片地址后原样发）；
+//   没有 reply 的包（旧软件）→ 仍是"雷达卡 + 逐维文字 + 展开小维度"。按钮 `v` = 每人走势（整局图 trends）。
+//   **/discord/edit 先核对调用者**：首发时记下应用 id；编辑请求的 token 必须属于同一个应用（向 Discord 查），
+//   不一致 / 没记下 → 403，存的数据一个字节都不动。
 // 存的只有：显示名、英雄名、本局数字和图片；没有 puuid、token、Webhook。
 // =====================================================================================================
 const DISCORD_API = "https://discord.com/api/v10";
-const DISCORD_V = 3;                          // /ping 的 discord_v：2 = 整局图 / 全场排名 / 成就按钮（R210）；3 = 下拉框 / 八维对比 / 押注（rework）
+const DISCORD_V = 4;                          // /ping 的 discord_v：2 = 整局图 / 全场排名 / 成就按钮（R210）；3 = 下拉框 / 八维对比 / 押注（rework）；4 = 维度明细 / 每人走势 / 编辑核对调用者（round 3）
+const PAGES_MAX = 3;                          // 每人的维度明细图页数上限（峡谷 2 页）
+const REPLY_MAX = 24000;                      // 每人回执（组件 JSON）字符上限
+const IMAGES_MAX = 6;                         // 整局图个数上限（card / cardcm / curve / trends / matrix）
+const IMG_SLOT = "(\\d{1,2}(?:p[1-3])?|[a-z]{1,8})";
 const IMG_NAME_RE = /^[a-z]{1,8}$/;
 const MATCH_ID_RE = /^[\w-]{1,40}$/;
 const PLAYERS_MAX = 25;                       // 下拉框上限（斗魂 = 全场 16–18 人）
@@ -380,7 +389,7 @@ async function discordRoute(req, env, url) {
   if (p === "/discord/interactions" && req.method === "POST") return interactions(req, env, url);
   if (p === "/discord/post" && req.method === "POST") return postReport(req, env, url);
   if (p === "/discord/edit" && req.method === "POST") return editReport(req, env, url);
-  const m = p.match(/^\/discord\/img\/([0-9a-f]{24})\/(\d{1,2}|[a-z]{1,8})\.png$/);
+  const m = p.match(new RegExp("^/discord/img/([0-9a-f]{24})/" + IMG_SLOT + "\\.png$"));
   if (m && req.method === "GET") {
     const r = await storeCall(env, "g:" + m[1], "/img/" + m[2]);
     if (!r.ok) return new Response("not found", {status: 404});
@@ -423,15 +432,22 @@ async function postReport(req, env, url) {
   // 3) 存本局：每位玩家的名字、详情文字（收起 / 展开）、雷达卡
   const key = randHex(24);
   const ttl = Math.max(1, Math.min(TTL_DAYS_MAX, Number(d.ttl_days) || TTL_DAYS_DEFAULT));
+  const replyOf = pl => {                       // 软件排好的回执：必须是 1–40 个组件的数组，否则当没有（走旧的文字详情）
+    if (!Array.isArray(pl.reply) || !pl.reply.length || pl.reply.length > 40) return "";
+    const s = JSON.stringify(pl.reply);
+    return s.length <= REPLY_MAX ? s : "";
+  };
   const players = d.players.map(pl => ({name: String(pl.name || "").slice(0, 64), short: String(pl.short || "").slice(0, 3900),
-                                        full: String(pl.full || "").slice(0, 3900), png: typeof pl.png === "string" ? pl.png : ""}));
+                                        full: String(pl.full || "").slice(0, 3900), png: typeof pl.png === "string" ? pl.png : "",
+                                        pages: (Array.isArray(pl.pages) ? pl.pages : []).filter(b => typeof b === "string" && b).slice(0, PAGES_MAX),
+                                        reply: replyOf(pl)}));
   const labels = {};
   for (const k of ["radar_title", "radar", "expand", "collapse", "expired", "no_image", "matrix_title"]) labels[k] = String((d.labels || {})[k] || "").slice(0, 80);
   const images = {};
-  for (const [n, b] of Object.entries(d.images && typeof d.images === "object" ? d.images : {}).slice(0, 4)) {
+  for (const [n, b] of Object.entries(d.images && typeof d.images === "object" ? d.images : {}).slice(0, IMAGES_MAX)) {
     if (IMG_NAME_RE.test(n) && typeof b === "string") images[n] = b;
   }
-  const put = await storeCall(env, "g:" + key, "/put", {ttl_days: ttl, labels, players, images,
+  const put = await storeCall(env, "g:" + key, "/put", {ttl_days: ttl, labels, players, images, app: appId,
                                                          board: String(d.board || "").slice(0, 3900), ach: String(d.ach || "").slice(0, 3900),
                                                          extra: String(d.extra || "").slice(0, 3900),
                                                          mtext: String(d.mtext || "").slice(0, 900)});
@@ -473,6 +489,19 @@ async function editReport(req, env, url) {
   }
   const players = Array.isArray(d.players) ? d.players.slice(0, PLAYERS_MAX).map(pl => (
     {short: String((pl || {}).short || "").slice(0, 3900), full: String((pl || {}).full || "").slice(0, 3900)})) : [];
+  // 先核对调用者，再动存的数据：这条战报是谁的机器人发的（首发时记下的应用 id），编辑请求的 token 就必须是谁的。
+  const cur = await storeCall(env, "g:" + key, "/meta");
+  if (!cur.ok) return jres({error: "expired"}, 404);
+  const owner = String((await cur.json().catch(() => ({}))).app || "");
+  if (!SNOWFLAKE_RE.test(owner)) return jres({error: "forbidden"}, 403);
+  let caller = "";
+  try {
+    const a = await fetch(DISCORD_API + "/applications/@me", {headers: {Authorization: auth}});
+    if (a.status === 401 || a.status === 403) return jres({error: "bad_token"}, 401);
+    if (!a.ok) return jres({error: "discord", status: a.status}, 502);
+    caller = String((await a.json().catch(() => ({}))).id || "");
+  } catch (e) { return jres({error: "discord_unreachable"}, 502); }
+  if (caller !== owner) return jres({error: "forbidden"}, 403);
   const st = await storeCall(env, "g:" + key, "/edit", {channel, id: mid, card: d.card, players});
   if (!st.ok) return jres({error: st.status === 404 ? "expired" : st.status === 409 ? "already_edited" : "bad_payload"}, st.status);
   const undo = () => storeCall(env, "g:" + key, "/unedit", {});
@@ -518,7 +547,7 @@ async function interactions(req, env, url) {
   if (d.type === 1) return jres({type: 1});                                       // PING → PONG
   if (d.type !== 3) return jres({type: 4, data: {flags: F_EPHEMERAL, content: "—"}});
   const cid = String((d.data || {}).custom_id || "");
-  const m = cid.match(/^ss\|([0-9a-f]{24})\|(\d{1,2})\|([rdfctamxs])$/);
+  const m = cid.match(/^ss\|([0-9a-f]{24})\|(\d{1,2})\|([rdfctamxsv])$/);
   const expired = "This report has expired. · 这条战报的数据已过期。";
   if (!m) return ephemeral(textBox(expired));
   const r = await storeCall(env, "g:" + m[1], "/meta");
@@ -534,6 +563,10 @@ async function interactions(req, env, url) {
     if (meta.mtext) box.push({type: 10, content: meta.mtext});
     return ephemeral([{type: 17, components: box}]);
   }
+  if (m[3] === "v") {                                                                     // 每人走势（竖版设置下从主消息挪到按钮后面）
+    if (!(meta.imgs || {}).trends) return ephemeral(textBox(L.no_image || expired));
+    return ephemeral([{type: 12, items: [{media: {url: `${url.origin}/discord/img/${m[1]}/trends.png`}}]}]);
+  }
   let i = Number(m[2]);
   if (m[3] === "s") {                                                                     // 下拉框：值 = 玩家序号
     const v = String((((d.data || {}).values) || [])[0] || "");
@@ -542,6 +575,14 @@ async function interactions(req, env, url) {
   }
   const pl = (meta.players || [])[i];
   if (!pl) return ephemeral(textBox(L.expired || expired));
+  if ((m[3] === "s" || m[3] === "d") && pl.reply) {                                       // v4：软件排好的整条回执（雷达卡 → 维度明细图 → 称号）
+    const rr = await storeCall(env, "g:" + m[1], "/reply/" + i);
+    let comps = null;
+    if (rr.ok) {
+      try { comps = JSON.parse((await rr.text()).split("{IMG}").join(`${url.origin}/discord/img/${m[1]}`).split("{K}").join(m[1])); } catch (e) { comps = null; }
+    }
+    if (Array.isArray(comps) && comps.length) return ephemeral(comps);
+  }
   const btn = (label, op) => ({type: 2, style: 2, label: label || op, custom_id: `ss|${m[1]}|${i}|${op}`});
   if (m[3] === "r") {
     if (!pl.img) return ephemeral(textBox(`### ${L.radar_title || ""} · ${pl.name}\n${L.no_image || ""}`));
@@ -584,7 +625,7 @@ export class DiscordStore {
     if (p === "/put" && body) {
       const players = Array.isArray(body.players) ? body.players : [];
       const meta = {labels: body.labels || {}, players: [], imgs: {}, board: String(body.board || ""), ach: String(body.ach || ""),
-                    extra: String(body.extra || ""), mtext: String(body.mtext || "")};
+                    extra: String(body.extra || ""), mtext: String(body.mtext || ""), app: String(body.app || "")};
       const putImg = async (slot, b64) => {
         let bytes, n = 0;
         try { bytes = b64Bytes(b64); } catch (e) { bytes = new Uint8Array(0); }
@@ -593,7 +634,11 @@ export class DiscordStore {
       };
       for (let i = 0; i < players.length; i++) {
         const n = players[i].png ? await putImg(String(i), players[i].png) : 0;
-        meta.players.push({name: players[i].name, short: players[i].short, full: players[i].full, img: n});
+        const pg = [];                                 // 维度明细图：每页切块数；回执单独一个键（meta 单值上限 128 KiB）
+        for (const [j, b64] of (Array.isArray(players[i].pages) ? players[i].pages : []).slice(0, PAGES_MAX).entries()) pg.push(await putImg(`${i}p${j + 1}`, b64));
+        const reply = typeof players[i].reply === "string" && players[i].reply.length <= REPLY_MAX ? players[i].reply : "";
+        if (reply) await st.put(`reply:${i}`, reply);
+        meta.players.push({name: players[i].name, short: players[i].short, full: players[i].full, img: n, pg, reply: reply ? 1 : 0});
       }
       for (const [name, b64] of Object.entries(body.images || {})) {
         if (IMG_NAME_RE.test(name) && typeof b64 === "string") meta.imgs[name] = await putImg(name, b64);
@@ -661,10 +706,17 @@ export class DiscordStore {
       const meta = await st.get("meta");
       return meta ? jres(meta) : jres({error: "expired"}, 404);
     }
-    m = p.match(/^\/img\/(\d{1,2}|[a-z]{1,8})$/);
+    m = p.match(/^\/reply\/(\d{1,2})$/);
+    if (m) {
+      const s = await st.get(`reply:${Number(m[1])}`);
+      return s ? new Response(s, {headers: {"content-type": "application/json"}}) : new Response("not found", {status: 404});
+    }
+    m = p.match(new RegExp("^/img/" + IMG_SLOT + "$"));
     if (m) {
       const meta = await st.get("meta");
-      const count = !meta ? 0 : /^\d/.test(m[1]) ? ((meta.players[Number(m[1])] || {}).img || 0) : ((meta.imgs || {})[m[1]] || 0);
+      const pm = m[1].match(/^(\d{1,2})p([1-3])$/);
+      const count = !meta ? 0 : pm ? (((meta.players[Number(pm[1])] || {}).pg || [])[Number(pm[2]) - 1] || 0)
+        : /^\d/.test(m[1]) ? ((meta.players[Number(m[1])] || {}).img || 0) : ((meta.imgs || {})[m[1]] || 0);
       if (!count) return new Response("not found", {status: 404});
       const parts = [];
       for (let n = 0; n < count; n++) parts.push(await st.get(`img:${m[1]}:${n}`));

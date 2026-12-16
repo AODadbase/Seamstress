@@ -1,9 +1,12 @@
 // relay/src/index.js 的 Discord 部分（2.0.3 WS3）在 node 里跑：假 Durable Object（DiscordStore 真类 + 内存存储 / 闹钟）、
 // 假 Discord API（globalThis.fetch）、真 Ed25519 密钥（WebCrypto）。给 tests/test_relay_discord.py 用。
-// 用法：node tests/relay_discord_test.mjs <index.js 路径>；输出 {"pass":[…], "fail":[[名字, 原因]…]}（JSON），有失败时退出码 1。
-import {pathToFileURL} from "node:url";
+// 用法（在仓库根目录）：node tests/relay_discord_test.mjs [index.js 路径]；不给路径 = 本仓库的 relay/src/index.js。
+// 需要 node ≥ 20（WebCrypto Ed25519、Request / Response 全局）。输出 {"pass":[…], "fail":[[名字, 原因]…]}（JSON），有失败时退出码 1。
+import {fileURLToPath, pathToFileURL} from "node:url";
+import path from "node:path";
 
-const mod = await import(pathToFileURL(process.argv[2]).href);
+const SRC = process.argv[2] || path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "relay", "src", "index.js");
+const mod = await import(pathToFileURL(path.resolve(SRC)).href);
 const worker = mod.default, {DiscordStore, verifyDiscord} = mod;
 const ORIGIN = "https://relay.example.workers.dev";
 const APP_ID = "123456789012345678", CHANNEL = "234567890123456789", TOKEN = "Bot " + "x".repeat(30) + ".yy-zz";
@@ -47,7 +50,8 @@ globalThis.fetch = async (url, init = {}) => {
   calls.push({url: String(url), init});
   const u = String(url);
   if (!u.startsWith("https://discord.com/api/v10/")) throw new Error("unexpected fetch " + u);
-  const r = u.endsWith("/applications/@me") ? api.me : /\/channels\/\d+\/messages$/.test(u) ? api.send
+  const who = String((init.headers || {}).Authorization || "");
+  const r = u.endsWith("/applications/@me") ? ((api.meBy || {})[who] || api.me) : /\/channels\/\d+\/messages$/.test(u) ? api.send
     : /\/channels\/\d+\/messages\/\d+$/.test(u) && init.method === "PATCH" ? (Array.isArray(api.edit) ? api.edit.shift() : api.edit) || {status: 200, body: {}}
     : {status: 404, body: {}};
   if (r.throw) throw new Error("down");
@@ -236,7 +240,7 @@ await t("r210_game_images_board_and_ach", async () => {
   k = await (await press(env, `ss|${old.key}|0|t`)).json();
   ok(k.type === 4 && k.data.components[0].components[0].content === "已过期", "old bundle board → expired label");
   const ping = await (await worker.fetch(req("/ping"), env)).json();
-  ok(ping.discord === true && ping.discord_v === 3, JSON.stringify(ping));
+  ok(ping.discord === true && ping.discord_v === 4, JSON.stringify(ping));
 });
 
 // ---- R210 rework（discord_v 3）：下拉框选玩家 → 详情（带"八维图"按钮）、八维对比图、押注 · 单挑
@@ -365,6 +369,100 @@ await t("r210_round2_edit_late_comments", async () => {
   k = await (await press(env, `ss|${j.key}|0|d`)).json();
   ok(JSON.stringify(k).includes("short A cm"), "player text updated");
   ok((await edit(body)).status === 409, "only one edit per report");
+});
+
+// ---- R210 round 3（discord_v 4）
+await t("r210_round3_edit_checks_the_caller", async () => {
+  // 复测 4：/discord/edit 必须先确认"是发这条战报的那个机器人"，再动存的数据
+  const env = {DISCORD: makeNs()};
+  const edit = (body, auth = TOKEN) => worker.fetch(req("/discord/edit", {method: "POST", body: JSON.stringify(body),
+    headers: {Authorization: auth, "content-type": "application/json"}}), env);
+  const card = Buffer.alloc(1024, 9).toString("base64"), card2 = Buffer.alloc(2048, 5).toString("base64");
+  const j = await (await post(env, bundle({v: 4, images: {card}}))).json();
+  const body = {key: j.key, channel_id: CHANNEL, message_id: j.message_id, card: card2, players: [{short: "HACKED", full: "HACKED"}],
+                message: {flags: 1 << 15, components: [{type: 17, components: [{type: 10, content: "x"}]}]}};
+  const untouched = async why => {
+    ok((await worker.fetch(req(`/discord/img/${j.key}/card.png`), env)).status === 200, why + ": old card still served");
+    ok((await worker.fetch(req(`/discord/img/${j.key}/cardcm.png`), env)).status === 404, why + ": no new card stored");
+    ok(!JSON.stringify(await (await press(env, `ss|${j.key}|0|d`)).json()).includes("HACKED"), why + ": player text untouched");
+    ok(!env.DISCORD.objs.get("g:" + j.key).state.data.get("meta").edited, why + ": not marked as edited");
+  };
+  const STRANGER = "Bot " + "s".repeat(30) + ".other";
+  api.meBy = {[STRANGER]: {status: 200, body: {id: "999999999999999999", verify_key: PUB}}};
+  calls = [];
+  let r = await edit(body, STRANGER);
+  ok(r.status === 403 && (await r.json()).error === "forbidden", "another bot's token → 403");
+  ok(!calls.some(c => c.init.method === "PATCH"), "no PATCH for a stranger");
+  await untouched("stranger");
+  api.meBy = {[STRANGER]: {status: 401, body: {}}};
+  ok((await edit(body, STRANGER)).status === 401, "token Discord rejects → 401");
+  await untouched("bad token");
+  api.meBy = {[STRANGER]: {throw: true}};
+  ok((await edit(body, STRANGER)).status === 502, "Discord unreachable → 502, nothing changed");
+  await untouched("unreachable");
+  // 没记下应用 id 的旧记录（升级前发的）：无法确认调用者 → 拒绝
+  const meta = env.DISCORD.objs.get("g:" + j.key).state.data.get("meta");
+  ok(meta.app === APP_ID, "post records the owning application");
+  env.DISCORD.objs.get("g:" + j.key).state.data.set("meta", {...meta, app: ""});
+  ok((await edit(body)).status === 403, "record without an owner → 403");
+  env.DISCORD.objs.get("g:" + j.key).state.data.set("meta", meta);
+  api.meBy = {};
+  r = await edit(body);
+  ok(r.status === 200 && (await r.json()).ok, "the owning bot can still edit");
+});
+
+await t("r210_round3_subdims_reply_and_trends", async () => {
+  // ui-spec v6.2 §2.4：下拉选某人 → 雷达卡 + 维度明细图（每页一个 Gallery）+ 称号；整条回执由软件排好，这里只换图片地址
+  const env = {DISCORD: makeNs()};
+  const b = bundle({v: 4});
+  const p1 = Buffer.alloc(150 * 1024, 3), p2 = Buffer.alloc(900, 4), tr = Buffer.alloc(700, 6).toString("base64");
+  const reply = [{type: 12, items: [{media: {url: "{IMG}/0.png"}}]},
+                 {type: 12, items: [{media: {url: "{IMG}/0p1.png"}, description: "明细 1 / 2"}]},
+                 {type: 12, items: [{media: {url: "{IMG}/0p2.png"}, description: "明细 2 / 2"}]},
+                 {type: 10, content: "**三项登顶** · 条件"}];
+  b.players[0].pages = [p1.toString("base64"), p2.toString("base64")];
+  b.players[0].reply = reply;
+  b.players[1].reply = "not an array";
+  b.images = {card: tr, trends: tr, matrix: tr, curve: tr, cardcm: tr};
+  const j = await (await post(env, b)).json();
+  ok(j.ok, "posted");
+  const pick = v => interact(env, {type: 3, application_id: APP_ID, data: {custom_id: `ss|${j.key}|0|s`, values: [v]}, token: "itok"});
+  let k = await (await pick("0")).json();
+  const base = `${ORIGIN}/discord/img/${j.key}`;
+  ok(k.type === 4 && k.data.flags === ((1 << 6) | (1 << 15)), "ephemeral V2 reply");
+  ok(JSON.stringify(k.data.components) === JSON.stringify(reply).split("{IMG}").join(base), "reply sent as prepared, image urls filled in");
+  ok(!JSON.stringify(k).includes("short A") && !JSON.stringify(k).includes("展开全部"), "no per-dimension text, no expand button");
+  let img = await worker.fetch(req(`/discord/img/${j.key}/0p1.png`), env);
+  ok(img.status === 200 && (await img.arrayBuffer()).byteLength === 150 * 1024, "page 1 served whole (chunked)");
+  img = await worker.fetch(req(`/discord/img/${j.key}/0p2.png`), env);
+  ok(img.status === 200 && (await img.arrayBuffer()).byteLength === 900, "page 2 served");
+  ok((await worker.fetch(req(`/discord/img/${j.key}/0p3.png`), env)).status === 404, "no page 3");
+  ok((await worker.fetch(req(`/discord/img/${j.key}/1p1.png`), env)).status === 404, "player without pages");
+  ok((await worker.fetch(req(`/discord/img/${j.key}/0p9.png`), env)).status === 404, "bad page name");
+  k = await (await pick("1")).json();                                    // 没有（或不合法的）回执 → 旧的文字详情
+  ok(JSON.stringify(k).includes("short B"), "player without a prepared reply falls back to the text detail");
+  for (const name of ["card", "trends", "matrix", "curve", "cardcm"]) {
+    ok((await worker.fetch(req(`/discord/img/${j.key}/${name}.png`), env)).status === 200, name + " stored");
+  }
+  k = await (await press(env, `ss|${j.key}|0|v`)).json();
+  ok(k.type === 4 && k.data.components[0].type === 12 && k.data.components[0].items[0].media.url === `${base}/trends.png`, "trends button");
+  const none = await (await post(env, bundle({v: 4}))).json();
+  k = await (await press(env, `ss|${none.key}|0|v`)).json();
+  ok(k.data.components[0].components[0].content === "没有图", "no trends image → label");
+  // 回执太大 / 组件太多 → 当没有
+  const big = bundle({v: 4});
+  big.players[0].reply = Array.from({length: 41}, () => ({type: 10, content: "x"}));
+  big.players[1].reply = [{type: 10, content: "y".repeat(30000)}];
+  const jb = await (await post(env, big)).json();
+  k = await (await press(env, `ss|${jb.key}|0|d`)).json();
+  ok(JSON.stringify(k).includes("short A"), "over 40 components → text detail");
+  k = await (await press(env, `ss|${jb.key}|1|d`)).json();
+  ok(JSON.stringify(k).includes("short B"), "oversized reply → text detail");
+  // TTL：闹钟到期后回执和明细图一起清空
+  await env.DISCORD.objs.get("g:" + j.key).obj.alarm();
+  ok((await worker.fetch(req(`/discord/img/${j.key}/0p1.png`), env)).status === 404, "pages gone after TTL");
+  k = await (await pick("0")).json();
+  ok(JSON.stringify(k).includes("expired"), "reply gone after TTL");
 });
 
 process.stdout.write(JSON.stringify({pass, fail}));

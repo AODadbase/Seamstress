@@ -209,7 +209,7 @@ def test_bundle_has_images_and_no_secrets():
     assert w == 1200 and h == 900                       # 单人雷达卡：400u × 300u，导出 ×3
     assert TOKEN not in json.dumps(b)                   # token 只放在请求头里
     assert set(b["labels"]) == {"radar_title", "radar", "expand", "collapse", "expired", "no_image", "matrix_title"}
-    assert set(b["images"]) == {"card", "matrix"} and set(b["alt"]) == {"1", "2"}
+    assert set(b["images"]) == {"card", "matrix"} and set(b["alt"]) == {"1", "2", "3"}
     cw, ch = Image.open(io.BytesIO(base64.b64decode(b["images"]["card"]))).size
     assert cw == 1650 and ch <= 1050 and b["card"]["layout"] == "wide" and b["card"]["h"] * 3 == ch      # 横版整卡 550u × ≤ 350u
     gal = b["message"]["components"][0]["components"][0]
