@@ -443,8 +443,9 @@ def test_reveal_holds_on_lining_then_parts_slowly(app):
     while t < CUT_END - 16:
         a.adv(16, 16)
         t += 16
-        f = a.js("""() => { const l = document.querySelector('#scr-party .nav-lining'), v = document.querySelector('#scr-party .nav-veil'), e = NAV.lastFrame;
-            return {t: e.t, k: e.k, lin: l ? +l.style.opacity : null, veil: v ? +v.style.opacity : null}; }""")
+        f = a.js(r"""() => { const l = document.querySelector('#scr-party .nav-lining'), v = document.querySelector('#scr-party .nav-veil'), e = NAV.lastFrame;
+            const m = /scale\(([\d.]+)\)/.exec(document.querySelector('#scr-party').style.transform), n = l && /scale\(([\d.]+)\)/.exec(l.style.transform);
+            return {t: e.t, k: e.k, lin: l ? +l.style.opacity : null, veil: v ? +v.style.opacity : null, sc: m ? +m[1] : null, lsc: n ? +n[1] : null}; }""")
         seen.append(f)
     hold = [f for f in seen if c["fin"] + 60 <= f["t"] <= c["open"]]
     assert hold and all(f["lin"] == 1 and f["k"] < .01 for f in hold), hold          # 停顿：衬里不透明、布还没退开
@@ -453,13 +454,23 @@ def test_reveal_holds_on_lining_then_parts_slowly(app):
     assert all(f["k"] < .97 for f in seen if f["t"] <= c["open"] + 100)              # 软着陆：退开的后段至少拖过 100ms
     assert all(f["lin"] == 0 for f in seen if f["t"] >= c["open"] + 120)             # 衬里 --d-fold 内退掉，不挡新屏
     assert seen[-1]["k"] > .97 and seen[-1]["lin"] == 0 and seen[-1]["veil"] < .05
+    # review r1 #2：遮罩 --reveal-veil（.2）→ 0、新屏 scale(--reveal-scale 1.02 → 1)，衬里反向缩放（看上去不动）
+    tok = a.js("() => { const cs = getComputedStyle(document.documentElement); return [+cs.getPropertyValue('--reveal-veil'), +cs.getPropertyValue('--reveal-scale')]; }")
+    assert tok == [.2, 1.02], tok
+    on = [f for f in seen if f["veil"] is not None]
+    assert max(f["veil"] for f in on) <= .2 + 1e-9 and all(f["veil"] < .1 for f in on if f["t"] >= c["open"] + 140)   # 700ms 帧标题不再发灰
+    assert all(abs(f["sc"] - 1.02) < 1e-3 for f in hold) and seen[-1]["sc"] < 1.002
+    assert all(f["sc"] >= g["sc"] - 1e-9 for f, g in zip(on, on[1:]))                   # 只缩不放
+    assert all(abs(f["sc"] * f["lsc"] - 1) < 2e-3 for f in on)
     a.adv(32)
     assert a.js("() => document.querySelectorAll('.nav-lining, .nav-veil').length") == 0
+    assert a.js("() => document.querySelector('#scr-party').style.transform") == ""
     _empty(a)
 
 
 def test_hold_gap_is_6_to_10px(app):
     a = app()
+    assert a.js("() => getComputedStyle(document.documentElement).getPropertyValue('--reveal-gap').trim()") == "10px"   # token，nav.js 不写字面值
     a.js("() => NAV.go('party', 'wheel', {y: 320})")
     fin = a.js("() => NAV.lastCut.fin")
     a.adv(fin + 70, 10)
@@ -468,6 +479,24 @@ def test_hold_gap_is_6_to_10px(app):
         const near = m.filter(([x, y]) => x > 200 && x < 600 && Math.abs(y - mid) < 20).map(p => p[1]);
         return [Math.min(...near), Math.max(...near)]; }""")
     assert 6 <= ys[1] - ys[0] <= 10.5, ys
+
+
+def test_scaled_new_screen_slit_matches_the_cloth_edges(app):
+    """新屏 scale(1.02 → 1) 时缝（新屏的 clip-path，按 1 / sc 反算）在视口里仍和旧布的剪口边重合（误差 < 1px）。"""
+    a = app()
+    a.js("() => NAV.go('party', 'wheel', {y: 320})")
+    c = a.js("() => NAV.lastCut")
+    for t in (c["open"] - 4, c["open"] + 60, c["open"] + 200):
+        a.adv(t - a.js("() => NAV.lastFrame ? NAV.lastFrame.t : 0"), 4)
+        d = a.js(r"""() => { const pts = el => [...el.style.clipPath.matchAll(/([-\d.]+)px ([-\d.]+)px/g)].map(x => [+x[1], +x[2]]);
+            const o = document.querySelector('#scr-music'), n = document.querySelector('#scr-party'), r = o.getBoundingClientRect();
+            const sc = +/scale\(([\d.]+)\)/.exec(n.style.transform)[1], cx = r.width / 2, cy = r.height / 2;
+            const near = (P, f) => P.filter(([x]) => x > 300 && x < 590).map(([x, y]) => [f ? cx + (x - cx) * sc : x, f ? cy + (y - cy) * sc : y]);
+            return {sc, o: near(pts(o), false), n: near(pts(n), true)}; }""")
+        assert d["n"], d
+        ys_o = sorted({round(y, 1) for _, y in d["o"]})
+        for x, y in d["n"]:
+            assert min(abs(y - yo) for yo in ys_o) < 1, (t, x, y, d["sc"])
 
 
 def test_press_after_open_jumps_to_end_state(app):

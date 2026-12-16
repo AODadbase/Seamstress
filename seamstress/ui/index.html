@@ -62,6 +62,8 @@
   /* BACKLOG-2.2 0-b（ui-skill §4.1）：剪刀切屏的揭示——末剪合拢后停 --d-reveal-hold（两片布只分开 10px，缝里露出衬里），
      再用 --d-reveal 把布上下退开、新屏从 --bg-deep 遮罩里显出。剪 480 + 停 80 + 揭示 400 = 960ms */
   --d-reveal-hold:80ms; --d-reveal:400ms;
+  --reveal-gap:10px;                   /* 停顿时两片布之间的缝（6–10px），缝里是 --lining */
+  --reveal-scale:1.02; --reveal-veil:.2;   /* 揭示：新屏 scale(1.02 → 1)、--bg-deep 遮罩 opacity .2 → 0（ui-skill §4.1） */
   --stagger:40ms; --d-hold:1600ms; --d-toast:2400ms; --d-toast-act:5000ms; --idle-after:3000ms;
   --weave-veil:82%;                    /* 经纬布叠在卡片 / 顶栏 / 币胶囊上：同色面纱盖住 82%，织纹只透出约 3–4%（Improver §3） */
   --d-coin-merge:1000ms;               /* 1 秒内连赚合并成一个 "+N"（COIN.earn） */
@@ -811,7 +813,7 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
 .nav-lining,.nav-veil{position:absolute;inset:0;z-index:60;pointer-events:none}
 .nav-lining{z-index:61;background:linear-gradient(color-mix(in srgb,var(--lining) var(--weave-veil,82%),transparent) 0 0),url(assets/tex/weave.png) 0 0/128px,var(--lining);
   background-blend-mode:normal,soft-light,normal}
-.nav-veil{background:var(--bg-deep)}
+.nav-veil{background:var(--bg-deep);opacity:var(--reveal-veil)}
 #screens.nav-drag,#screens.nav-drag *{user-select:none!important;-webkit-user-select:none!important}
 #screens.nav-drag{cursor:grabbing}
 .shears-probe{position:absolute;left:0;top:0;width:1px;height:var(--shears-cut);visibility:hidden;pointer-events:none}

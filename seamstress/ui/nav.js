@@ -119,11 +119,14 @@ function verdict(G, W) {
 // 剪（0–480）：预备：剪刀张到 36°、往回收 6px（--d-anticip --ease-in-out）→ 3 次短剪（每次 2 × --d-snip：合 40% --ease-out 到 0°、开 60% --ease-in-out
 // 到 30°；合拢时向前咬 ×1.6、张开时 ×.55）；第 3 次张开蓄力到 42° → 末剪（--d-snip --ease-out）刃尖到终点 → 铆钉"咔嚓"（--d-anticip --ease-pop）
 // + 切口亮一次（--d-fold）+ 雾环 + 线头 / 布屑 → 剪刀 --d-fold 淡出（顺着线再滑 10px）。
-// 停顿（480–560，--d-reveal-hold）：两片布只分开 HOLD_GAP（--d-anticip 内撕开），缝里露出静止的衬里（--lining）。
-// 揭示（560–960，--d-reveal）：两片布 --ease-out 上下退开（剪口两端的布最多晚 --d-anticip），衬里不动（视差）、--d-fold 内淡出，新屏从 --bg-deep 遮罩里显出。
+// 停顿（480–560，--d-reveal-hold）：两片布只分开 --reveal-gap（--d-anticip 内撕开），缝里露出静止的衬里（--lining）。
+// 揭示（560–960，--d-reveal）：两片布 --ease-out 上下退开（剪口两端的布最多晚 --d-anticip），衬里不动（视差）、--d-fold 内淡出，
+// 新屏 scale(--reveal-scale → 1) --ease-out、--bg-deep 遮罩 opacity --reveal-veil → 0（ui-skill §4.1：.2 → 0；r1 是 .6，新屏发灰太久）。
 // （review r1：原来用 --ease-in-out，停顿 80ms 后布又几乎不动 ~100ms、衬里盖到 ~800ms，标题 720–750ms 才可读；改 --ease-out + 衬里 --d-fold 后 640–670ms 可读）
 // open（560）起新屏可交互：缝里的新屏直接可点；按在 #screens 任何地方 = 立即跳到终态（§3.4）。end（960）静止，什么都不留
-const HOLD_GAP = 10;                          // 停顿时两片布之间的缝（px，6–10）
+// 揭示的三个几何 / 透明度 token（:root，不是时长）：停顿时两片布之间的缝（px，6–10）、新屏起始缩放、遮罩起始透明度。每次开剪读一次
+const revealTok = () => { const cs = getComputedStyle(document.documentElement), n = (k, d) => { const v = parseFloat(cs.getPropertyValue(k)); return isFinite(v) ? v : d; };
+  return {gap: n('--reveal-gap', 10), scale: n('--reveal-scale', 1), veil: n('--reveal-veil', 0)}; };
 function cutTL() {
   const a = D.anticip, c = 2 * D.snip, ph = [{t0: 0, t1: a, th: READY, e: E.inOut, w: 0}];
   let t = a;
@@ -269,7 +272,7 @@ function lacePath(H, side) {              // 蕾丝（点击档的接缝）：�
 // 剪开（cutTL：剪 480 + 停 --d-reveal-hold + 揭示 --d-reveal = 960ms）：剪刀从起手点沿粉笔线剪到终点，布沿剪口分成上下两片退开，露出另一页。
 // piece = 被剪的那块布：普通情况是旧屏（新屏同一帧垫到它下面），针织成就整页开着时是整页本身（下层轨道同一帧放到目标页）
 function cutAlong(from, to, P, o) {
-  const g = o.g || geo(), T = cutTL(), st = o.st || cutStage(g, 'big');
+  const g = o.g || geo(), T = cutTL(), RV = revealTok(), st = o.st || cutStage(g, 'big');
   if (!o.st || !st.path) st.setPath(P);
   const fresh = !o.st;                                     // 横扫 / 第一次点把手：粉笔线和剪刀在预备段里一起出现
   const sw = o.sw ? document.getElementById('sw') : null;
@@ -332,12 +335,13 @@ function cutAlong(from, to, P, o) {
     else { piece = scr[from]; other_ = scr[to]; other_.style.transform = `translateX(${from === 'music' ? '-100%' : '100%'})`; other_.style.zIndex = 1; other_.style.clipPath = 'inset(50% 0 50% 0)'; piece.style.zIndex = 2; }
     // 0-b：新屏上盖两层——--bg-deep 遮罩 + 静止的衬里（只在缝里看得见：普通情况跟着新屏的 clip-path，整页情况被整页本身挡住）
     const mk = c => { const e = document.createElement('div'); e.className = c; e.setAttribute('aria-hidden', 'true'); scr[to].append(e); return e; };
-    under = {piece, other: other_, r: pieceR, veil: mk('nav-veil'), lining: mk('nav-lining')};
+    under = {piece, other: other_, r: pieceR, veil: mk('nav-veil'), lining: mk('nav-lining'), to: scr[to], tx: other_ ? other_.style.transform + ' ' : ''};
   };
   const unlay = () => {
     if (!under) return;
     under.piece.style.clipPath = ''; under.piece.style.zIndex = '';
-    if (under.other) { under.other.style.transform = ''; under.other.style.zIndex = ''; under.other.style.clipPath = ''; }
+    under.to.style.transform = '';                       // 新屏的 translateX（普通情况）/ scale（两种情况）
+    if (under.other) { under.other.style.zIndex = ''; under.other.style.clipPath = ''; }
     under.veil.remove(); under.lining.remove();
     under = null;
   };
@@ -371,7 +375,7 @@ function cutAlong(from, to, P, o) {
       const r = under.r, top = [], bot = [], poly = [];
       const span = T.end - T.open - D.anticip;            // 揭示：每列 --d-reveal − --d-anticip（两端最多晚 --d-anticip），到 end 全部退开
       for (let i = 0; i < xs.length; i++) {
-        const kk = E.out(seg(tt - T.open - dl[i], 0, span)), pop = HOLD_GAP / 2 * E.out(seg(tt - T.fin - dl[i], 0, D.anticip));
+        const kk = E.out(seg(tt - T.open - dl[i], 0, span)), pop = RV.gap / 2 * E.out(seg(tt - T.fin - dl[i], 0, D.anticip));
         top.push(yc[i] - pop - (yc[i] - (r.top - 24)) * kk); bot.push(yc[i] + pop + (r.bottom + 24 - yc[i]) * kk);
         k = Math.max(k, kk);
       }
@@ -384,16 +388,20 @@ function cutAlong(from, to, P, o) {
       poly.push(pt(xr, ly(r.bottom) + 2), pt(-2, ly(r.bottom) + 2));
       under.piece.style.clipPath = `polygon(${poly.join(',')})`;
       // 新页只露在缝里（两页的卡片都是半透明布：不裁的话旧页的卡片底下会透出新页的字）
+      // 新屏 scale(--reveal-scale → 1)（中心为原点）：clip-path 在缩放前的坐标里，所以缝的多边形按 1 / sc 反算回去，缝的位置和布边严丝合缝
+      const sc = lerp(RV.scale, 1, E.out(seg(tt, T.open, T.end))), cx = r.width / 2, cy = r.height / 2;
+      under.to.style.transform = `${under.tx}scale(${sc.toFixed(4)})`;
+      under.lining.style.transform = `scale(${(1 / sc).toFixed(4)})`;      // 衬里反向缩放：看上去一动不动（视差）
       if (under.other) {
-        const gp = [];
-        for (let i = 0; i < xs.length; i++) gp.push(pt(i === 0 ? -2 : i === xs.length - 1 ? xr : lx(xs[i]), ly(top[i])));
-        for (let i = xs.length - 1; i >= 0; i--) gp.push(pt(i === 0 ? -2 : i === xs.length - 1 ? xr : lx(xs[i]), ly(bot[i])));
+        const gp = [], ux = v => cx + (v - cx) / sc, uy = v => cy + (v - cy) / sc;
+        for (let i = 0; i < xs.length; i++) gp.push(pt(ux(i === 0 ? -2 : i === xs.length - 1 ? xr : lx(xs[i])), uy(ly(top[i]))));
+        for (let i = xs.length - 1; i >= 0; i--) gp.push(pt(ux(i === 0 ? -2 : i === xs.length - 1 ? xr : lx(xs[i])), uy(ly(bot[i]))));
         under.other.style.clipPath = `polygon(${gp.join(',')})`;
       }
       st.edges(xs, top, bot, k, 1 - seg(tt, T.fin, T.end, E.out), Math.min(...bot.map((b, i) => b - top[i])));
-      // 衬里：停顿时不动、不透明；揭示一开始布从它上面退开（视差），--d-fold 内淡出，不挡住缝里的新屏；遮罩 .6 → 0 跟到 end（新屏从 --bg-deep 里显出）
+      // 衬里：停顿时不动、不透明；揭示一开始布从它上面退开（视差），--d-fold 内淡出，不挡住缝里的新屏；遮罩 --reveal-veil → 0 跟到 end（新屏从 --bg-deep 里显出）
       under.lining.style.opacity = (1 - seg(tt, T.open, T.open + D.fold, E.out)).toFixed(3);
-      under.veil.style.opacity = (.6 * (1 - seg(tt, T.open + D.instant, T.end, E.out))).toFixed(3);
+      under.veil.style.opacity = (RV.veil * (1 - seg(tt, T.open, T.end, E.out))).toFixed(3);
       handleOf(from).style.opacity = (1 - k).toFixed(3);
       handleSew(to, seg(tt, T.end - D.fold, T.end));
     }
