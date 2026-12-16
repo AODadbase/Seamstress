@@ -314,6 +314,7 @@ export class Room {
 // - R210 rework（discord_v 3）：主消息只有核心（排名图 + 每人一句 + 领先曲线），其余都在交互后面：
 //   下拉框 `ss|钥匙|0|s`（值 = 玩家序号）→ 这名玩家的详情（带"展开全部"和"八维图"按钮）；
 //   `m` = 八维对比表（整局图 matrix）、`x` = 押注 · 单挑（文字 extra）。
+// - R210 round 2（仍是 discord_v 3，ui-spec v6）：POST /discord/edit = 短评晚到时把原消息里的整卡换成带短评的（见 editReport）。
 // - R210 round 2（仍是 discord_v 3，ui-spec v5）：主消息 = 整卡一张图（card）；下拉框 → 这名玩家的雷达卡（图）+ 逐维文字 +
 //   "展开小维度 / 收起"；`m` = 维度对比图 + 两行"各维最高"（mtext）。**去重**：包里带 `match_id` 时，同一局、同一个频道
 //   只发第一条（开黑时几个人都开着软件 → 先到的那条生效，后到的回 {ok, dup}，不再发）；记 1 天。
@@ -378,6 +379,7 @@ async function discordRoute(req, env, url) {
   const p = url.pathname;
   if (p === "/discord/interactions" && req.method === "POST") return interactions(req, env, url);
   if (p === "/discord/post" && req.method === "POST") return postReport(req, env, url);
+  if (p === "/discord/edit" && req.method === "POST") return editReport(req, env, url);
   const m = p.match(/^\/discord\/img\/([0-9a-f]{24})\/(\d{1,2}|[a-z]{1,8})\.png$/);
   if (m && req.method === "GET") {
     const r = await storeCall(env, "g:" + m[1], "/img/" + m[2]);
@@ -449,7 +451,46 @@ async function postReport(req, env, url) {
     return jres({error: "discord", status: r.status, detail}, r.status === 403 || r.status === 404 ? r.status : 502);
   }
   const msg = await r.json().catch(() => ({}));
-  return jres({ok: true, key, message_id: String(msg.id || ""), app_id: appId});
+  if (SNOWFLAKE_RE.test(String(msg.id || ""))) await storeCall(env, "g:" + key, "/msg", {channel, id: String(msg.id)});
+  return jres({ok: true, key, message_id: String(msg.id || ""), app_id: appId, edit: true});
+}
+
+// POST /discord/edit（ui-spec v6 §2.6）：每人短评在首发之后才到 → 软件重新画整卡，把原消息里的图换掉，只做一次。
+// 请求 {key, channel_id, message_id, message, card: <base64 png>, players: [{short, full}]}；key / 频道 / 消息 id 必须和首发时
+// 存下的一致。新图存成 cardcm（换了地址 Discord 才会重新取图），PATCH 原消息：完整组件树（custom_id 里的 {K} 仍是同一把钥匙）、
+// IS_COMPONENTS_V2、**allowed_mentions 一律 {parse: []}**（编辑也不产生提及）；429 按 retry_after 重试一次。成功后删旧图 card。
+async function editReport(req, env, url) {
+  const auth = req.headers.get("Authorization") || "";
+  if (!/^Bot [\w.-]{20,200}$/.test(auth)) return jres({error: "bad_token"}, 401);
+  const raw = await req.text();
+  if (raw.length > POST_MAX) return jres({error: "too_large"}, 413);
+  let d;
+  try { d = JSON.parse(raw); } catch (e) { return jres({error: "bad_json"}, 400); }
+  const key = String(d.key || ""), channel = String(d.channel_id || ""), mid = String(d.message_id || "");
+  if (!/^[0-9a-f]{24}$/.test(key) || !SNOWFLAKE_RE.test(channel) || !SNOWFLAKE_RE.test(mid)) return jres({error: "bad_payload"}, 400);
+  if (!d.message || typeof d.message !== "object" || !Array.isArray(d.message.components) || typeof d.card !== "string" || !d.card) {
+    return jres({error: "bad_payload"}, 400);
+  }
+  const players = Array.isArray(d.players) ? d.players.slice(0, PLAYERS_MAX).map(pl => (
+    {short: String((pl || {}).short || "").slice(0, 3900), full: String((pl || {}).full || "").slice(0, 3900)})) : [];
+  const st = await storeCall(env, "g:" + key, "/edit", {channel, id: mid, card: d.card, players});
+  if (!st.ok) return jres({error: st.status === 404 ? "expired" : st.status === 409 ? "already_edited" : "bad_payload"}, st.status);
+  const undo = () => storeCall(env, "g:" + key, "/unedit", {});
+  const body = JSON.stringify({flags: F_V2, components: d.message.components, allowed_mentions: {parse: []}})
+    .split("{K}").join(key).split("{IMG}").join(`${url.origin}/discord/img/${key}`);
+  let r;
+  try {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      r = await fetch(`${DISCORD_API}/channels/${channel}/messages/${mid}`,
+                      {method: "PATCH", headers: {Authorization: auth, "content-type": "application/json"}, body});
+      if (r.status !== 429 || attempt) break;
+      const j = await r.json().catch(() => ({}));
+      await new Promise(res => setTimeout(res, Math.min(10000, Math.max(100, (Number(j.retry_after) || 1) * 1000))));
+    }
+  } catch (e) { await undo(); return jres({error: "discord_unreachable"}, 502); }
+  if (!r.ok) { await undo(); return jres({error: "discord", status: r.status}, r.status === 403 || r.status === 404 ? r.status : 502); }
+  await storeCall(env, "g:" + key, "/dropimg", {name: "card"});
+  return jres({ok: true});
 }
 
 function ephemeral(components, update) {
@@ -559,6 +600,54 @@ export class DiscordStore {
       }
       await st.put("meta", meta);
       await st.setAlarm(Date.now() + (Number(body.ttl_days) || TTL_DAYS_DEFAULT) * 86400000);
+      return jres({ok: true});
+    }
+    if (p === "/msg" && body) {                        // 首发成功后记下消息位置（编辑时核对）
+      const meta = await st.get("meta");
+      if (!meta) return jres({error: "expired"}, 404);
+      meta.msg = {channel: String(body.channel || ""), id: String(body.id || "")};
+      await st.put("meta", meta);
+      return jres({ok: true});
+    }
+    if (p === "/edit" && body) {                       // 短评晚到：存新整卡 cardcm、更新每人文字；一局只编辑一次
+      const meta = await st.get("meta");
+      if (!meta) return jres({error: "expired"}, 404);
+      if (!meta.msg || meta.msg.channel !== String(body.channel || "") || meta.msg.id !== String(body.id || "")) return jres({error: "mismatch"}, 403);
+      if (meta.edited) return jres({error: "edited"}, 409);
+      let bytes;
+      try { bytes = b64Bytes(String(body.card || "")); } catch (e) { return jres({error: "bad"}, 400); }
+      if (!bytes.length) return jres({error: "bad"}, 400);
+      let n = 0;
+      for (let off = 0; off < bytes.length; off += IMG_CHUNK, n++) await st.put(`img:cardcm:${n}`, bytes.slice(off, off + IMG_CHUNK));
+      meta.imgs = meta.imgs || {};
+      meta.imgs.cardcm = n;
+      meta.prev = meta.players.map(pl => ({short: pl.short, full: pl.full}));
+      (Array.isArray(body.players) ? body.players : []).forEach((pl, i) => {
+        if (meta.players[i]) { meta.players[i].short = String(pl.short || meta.players[i].short); meta.players[i].full = String(pl.full || meta.players[i].full); }
+      });
+      meta.edited = true;
+      await st.put("meta", meta);
+      return jres({ok: true});
+    }
+    if (p === "/unedit") {                             // PATCH 没成功：撤回（之后还可以再试）
+      const meta = await st.get("meta");
+      if (!meta) return jres({error: "expired"}, 404);
+      for (let n = 0; n < ((meta.imgs || {}).cardcm || 0); n++) await st.delete(`img:cardcm:${n}`);
+      if (meta.imgs) delete meta.imgs.cardcm;
+      (meta.prev || []).forEach((pl, i) => { if (meta.players[i]) { meta.players[i].short = pl.short; meta.players[i].full = pl.full; } });
+      delete meta.prev;
+      meta.edited = false;
+      await st.put("meta", meta);
+      return jres({ok: true});
+    }
+    if (p === "/dropimg" && body) {                    // 编辑成功：删掉旧图
+      const meta = await st.get("meta");
+      const name = String(body.name || "");
+      if (!meta || !IMG_NAME_RE.test(name)) return jres({ok: true});
+      for (let n = 0; n < ((meta.imgs || {})[name] || 0); n++) await st.delete(`img:${name}:${n}`);
+      if (meta.imgs) delete meta.imgs[name];
+      delete meta.prev;
+      await st.put("meta", meta);
       return jres({ok: true});
     }
     if (p === "/drop") { await st.deleteAll(); return jres({ok: true}); }

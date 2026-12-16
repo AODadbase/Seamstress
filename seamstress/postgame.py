@@ -200,7 +200,7 @@ class PlayerLine:
     grank: int = 0                                   # R210：总分队内名次（斗魂 = 小队内）；并列同名次，0 = 未评分
     afk: bool = False                                # R210：全程挂机（不计分）
     place: int = 0                                   # R210：斗魂小队名次（1 = 冠军），读不到 0
-    comment: str = ""                                # R210：本局一句话评价（commentary.py；Discord / 语音播报读同一句）
+    comment: str = ""                                # R210：这名玩家的短评（commentary.py；整卡 / App / 语音播报读同一句；只有自家人有）
     btitle: str = ""                                 # WS3：赛后播报称号 id（broadcast.py）
     ranks: dict = field(default_factory=dict)        # 六维在全场 10 人里的名次（1 = 第一）
     # v2（D.3 / E.3）：玩家对象上原来丢掉的字段
@@ -248,7 +248,8 @@ class Report:
     avg_rank: "dict | None" = None
     score8: dict = field(default_factory=dict)
     queue_id: int = 0                # 结算块 / 对局详情里的 queueId（模式档案用），没有为 0
-    comments: dict = field(default_factory=dict)      # R210：{"zh": {玩家 key: 一句话}, "en": {...}}（commentary.assign）
+    comments: dict = field(default_factory=dict)      # R210：{"zh": {玩家 key: 短评}, "en": {...}, "status", "by", "at"}（commentary.assign）
+    report_msg: dict = field(default_factory=dict)    # R210 round 2：首发消息（短评晚到时编辑它）{"t0", "bot" | "hook", "id", "attachment", "rev"}
 
     @property
     def mine(self) -> list:
@@ -925,10 +926,6 @@ def game_detail(rep: Report, with_thread: bool = False) -> dict:
                 if p.place:
                     d["place"] = p.place
         g["curve"] = curve_of(rep)
-        # 一局一句（Discord 整卡底部、App 战报面板、语音播报同一句）
-        line = {lg: ai_line(rep, lg) for lg in ("zh", "en")}
-        if line["zh"] or line["en"]:
-            g["line"] = line
     if with_thread:
         g["thread"] = None if rep.thread is None else [
             [t, kind, team, ix(actor), [ix(a) for a in assists], ix(victim), dict(fl)]
@@ -1779,7 +1776,7 @@ RARITY_TAG = {"zh": {"prism": "🌈 棱彩", "gold": "🥇 黄金", "silver": "�
 DTEXT = {
     "zh": {"brand": "SEAMSTRESS · 赛后战报", "len": "时长", "kills": "人头", "gold": "经济", "mvp": "👑 本场 MVP",
            "top_dmg": "🔥 最高输出", "top_tank": "🛡️ 最高承伤", "team": "我方阵容", "enemy": "敌方阵容", "hl": "✨ 本局高光",
-           "party": "👥 组排称号", "ach": "🎖️ 成就解锁", "ach_sum": "本局 {n} 个", "hof": "针织成就 · 已解锁 {n}", "me": "（我）", "new": "`✦ 首次解锁`",
+           "party": "👥 组排称号", "ach": "🎖️ 成就解锁", "ach_sum": "本局 {n} 个", "hof": "针织成就 · 已解锁 {n}", "me": "（我）", "new": "`✦ 首次解锁`", "cm_q": "「{s}」",
            "sample": "测试消息，使用示例数据。", "dmg": "伤害", "taken": "承伤", "heal": "治疗",
            "six": "八维", "best": "最高", "enemy_tag": "（敌）", "hidden": "隐藏称号", "ach_title": "本局成就 · {n}",
            "board_n": "全场 {n} 人", "board_best": "全场 {n} 人 · 各维最高", "best_title": "各维最高",
@@ -1799,7 +1796,7 @@ DTEXT = {
            "why": {"early": "提前投降", "mode": "本模式不开盘", "absent": "单挑者都不在本局", "": "未锁定"}},
     "en": {"brand": "SEAMSTRESS · POST-GAME", "len": "Time", "kills": "Kills", "gold": "Gold", "mvp": "👑 MVP",
            "top_dmg": "🔥 Top damage", "top_tank": "🛡️ Most damage taken", "team": "Your team", "enemy": "Enemy team", "hl": "✨ Highlights",
-           "party": "👥 Party titles", "ach": "🎖️ Achievements", "ach_sum": "{n} this game", "hof": "Stitchwork · {n} unlocked", "me": " (me)", "new": "`✦ NEW`",
+           "party": "👥 Party titles", "ach": "🎖️ Achievements", "ach_sum": "{n} this game", "hof": "Stitchwork · {n} unlocked", "me": " (me)", "new": "`✦ NEW`", "cm_q": "“{s}”",
            "sample": "Test message with sample data.", "dmg": "dmg", "taken": "taken", "heal": "heal",
            "six": "Ratings", "best": "Best", "enemy_tag": " (opp)", "hidden": "Hidden titles", "ach_title": "Achievements · {n}",
            "board_n": "All {n} players", "board_best": "All {n} players · best per stat", "best_title": "Best per stat",
@@ -2063,25 +2060,23 @@ def result_title(rep: Report, lang: str = "zh", bold: bool = False) -> str:
 
 
 def comment_of(p: PlayerLine, rep: Report, lang: str = "zh") -> str:
-    """本局一句话评价（commentary.assign 存在 rep.comments 里；语音播报读同一句）。"""
-    return str(((rep.comments or {}).get(_lang(lang)) or {}).get(p.key) or (p.comment if _lang(lang) == "zh" else "") or "")
+    """这名玩家的短评（commentary.assign 存在 rep.comments 里；整卡、App、语音播报读同一句）。没有 → ""。"""
+    return str(((rep.comments or {}).get(_lang(lang)) or {}).get(p.key) or "")
 
 
-def ai_line(rep: Report, lang: str = "zh", on: bool = True) -> str:
-    """整卡底部的一句话（一局一句；commentary.assign 存在 rep.comments["team"]）。设置关 / 重开 / 没评分 → ""。
-    返回清洗后、未转义的原文（图里画它；进 Discord 文字时再 md_escape）。"""
-    if not on or not rated(rep) or (rep.score8 or {}).get("remake"):
-        return ""
-    from . import commentary
-    lang = _lang(lang)
-    s = str(((rep.comments or {}).get("team") or {}).get(lang) or "")
-    if not s and rep.comments:
-        s = commentary.team_line(rep, lang)
-    return commentary.clean_line(s, lang)
+def comments_setting(g: dict | None) -> bool:
+    """设置 `discord_comments`（on / off；旧键 `discord_ai_line` 读到时按同值算）。"""
+    g = g or {}
+    v = g.get("discord_comments")
+    if v in (None, ""):
+        v = g.get("discord_ai_line", "on")
+    return str(v or "on") != "off"
 
 
-def ai_setting(g: dict | None) -> bool:
-    return str((g or {}).get("discord_ai_line", "on") or "on") != "off"
+def comments_ready(rep: Report) -> bool:
+    """短评已经到了（ok / partial），可以画。pending / failed / late → False。"""
+    return str((rep.comments or {}).get("status") or "") in ("ok", "partial") or (
+        "status" not in (rep.comments or {}) and bool((rep.comments or {}).get("zh")))
 
 
 def ach_setting(g: dict | None, bot: bool) -> str:
@@ -2092,18 +2087,32 @@ def ach_setting(g: dict | None, bot: bool) -> str:
     return "button" if bot else "bottom"
 
 
-def core_lines(rep: Report, lang: str = "zh", ai: str = "") -> list:
-    """整卡画不出来时的文字版（ui-spec §2.2）：我们这一队按名次一人一行 `` `1` **名字**（我） · 称号 · 13.6 ``，
-    最后 `> 一句话`（有才出，不加任何标签）。"""
+def core_lines(rep: Report, lang: str = "zh", comments: bool = True) -> list:
+    """整卡画不出来时的文字版（ui-spec §2.2）：我们这一队按名次一人一行 `` `1` **名字**（我） · 称号 · 13.6 · 「短评」 ``
+    （短评有才出，不加任何标签）。"""
     lang = _lang(lang)
     tx = DTEXT[lang]
     out = []
+    say = comments and comments_ready(rep)
     for i, p in enumerate(squad(rep)):
         rk = (p.grank or i + 1) if rated(rep) and not p.afk else "–"
-        bits = [f"`{rk}` **{riot_id(p)}**{tx['me'] if p.me else ''}", title_plain(p, lang), tx["afk"] if p.afk else score_text(p, rep)]
+        cm = md_escape(comment_of(p, rep, lang)) if say and not p.afk else ""
+        bits = [f"`{rk}` **{riot_id(p)}**{tx['me'] if p.me else ''}", title_plain(p, lang), tx["afk"] if p.afk else score_text(p, rep),
+                tx["cm_q"].format(s=cm) if cm else ""]
         out.append(" · ".join(b for b in bits if b))
-    if ai:
-        out.append("> " + md_escape(ai)[:200])
+    return out
+
+
+def comment_lines(rep: Report, lang: str = "zh") -> list:
+    """embed 降级版 E2 的说明：每人一行 `` `1` 名字：短评 ``（只列有短评的人；≤ 5 × 40）。"""
+    lang = _lang(lang)
+    out = []
+    if not comments_ready(rep):
+        return out
+    for i, p in enumerate(squad(rep)):
+        cm = comment_of(p, rep, lang)
+        if cm and not p.afk and rated(rep):
+            out.append(f"`{p.grank or i + 1}` {riot_id(p)}{'：' if lang == 'zh' else ': '}{md_escape(cm)}")
     return out
 
 
@@ -2177,14 +2186,25 @@ def ach_text(rep: Report, lang: str = "zh", limit: int = 1500) -> str:
     return head + body
 
 
-def card_bundle(rep: Report, lang: str = "zh", g: dict | None = None) -> dict:
+def card_name(rep: Report, rev: str = "base") -> str:
+    """整卡附件的文件名：`card-<match>.png`；短评晚到、编辑替换后 `card-<match>-cm.png`（换名字 Discord 才会换图）。"""
+    mid = re.sub(r"[^0-9A-Za-z]", "", str(rep.game_id or "")) or "0"
+    return f"card-{mid}{'-cm' if rev == 'cm' else ''}.png"
+
+
+def card_bundle(rep: Report, lang: str = "zh", g: dict | None = None, comments: bool | None = None) -> dict:
     """整局图（机器人和 Webhook 共用，只画一次）：
-    {"card": bytes | None, "alt": 替代文字, "info": {"w","h","ai_lines","layout"}, "ai": 一句话原文, "curve": 整卡失败时的曲线分图 | None,
-     "matrix": bytes | None, "best": (自家各维最高, 全场各维最高)}。设置 `discord_radar` 关 / 没评分 → 全是空的。"""
-    from . import charts
+    {"card": bytes | None, "alt": 替代文字, "info": {"w","h","layout","comment_rows","rev"}, "comments": 这次画不画短评,
+     "status": 规格的 comments.status, "curve": 整卡失败时的曲线分图 | None, "matrix": bytes | None,
+     "best": (自家各维最高, 全场各维最高)}。设置 `discord_radar` 关 / 没评分 → 图都是空的。
+    comments：None = 按设置 `discord_comments` 且短评已到；False = 强制不画（首发的无短评卡）。"""
+    from . import charts, commentary
     g = g or {}
     lang = _lang(lang)
-    out = {"card": None, "alt": "", "info": {}, "ai": ai_line(rep, lang, ai_setting(g)), "curve": None, "matrix": None, "best": ("", "")}
+    on = comments_setting(g)
+    say = on and comments_ready(rep) and comments is not False
+    out = {"card": None, "alt": "", "info": {}, "comments": say, "status": commentary.status(rep, on), "curve": None,
+           "matrix": None, "best": ("", "")}
     if not rated(rep) or (rep.score8 or {}).get("remake"):
         return out
     try:
@@ -2200,10 +2220,11 @@ def card_bundle(rep: Report, lang: str = "zh", g: dict | None = None) -> dict:
         head = charts.head_from_report(rep, lang)
         rows = charts.rank_rows_from_report(rep, "all" if arena else "mine", lang)
         info: dict = {}
-        png = charts.render_card(rows, head, lang, out["ai"] or None, curve, layout, info)
+        png = charts.render_card(rows, head, lang, curve, layout, info, comments=say)
         if png and len(png) <= IMG_MAX:
             out["card"], out["info"] = png, info
-            out["alt"] = charts.card_alt(rows, head, lang, out["ai"] or None, curve, by_ai=(rep.comments or {}).get("by") == "ai")
+            out["alt"] = charts.card_alt(rows, head, lang, curve, by_ai=(rep.comments or {}).get("by") == "ai",
+                                         comments=bool(info.get("comment_rows")))
     except Exception as e:                       # 画图失败不能影响战报本身
         log.info("整卡生成失败：%s", e)
     if not out["card"] and curve:
@@ -2232,12 +2253,12 @@ F_V2 = 1 << 15              # IS_COMPONENTS_V2
 V2_TEXT_MAX = 2000          # Webhook V2：所有 Text Display 合计（ui-spec §2.3；Discord 上限 4000）
 
 
-def text_fallback(rep: Report, lang: str = "zh", ai: str = "") -> str:
-    """整卡画不出来时代替它的文字：标题行 + 一人一行 + `> 一句话`。"""
-    return "\n".join([result_title(rep, lang, bold=True)] + core_lines(rep, lang, ai))
+def text_fallback(rep: Report, lang: str = "zh", comments: bool = True) -> str:
+    """整卡画不出来时代替它的文字：标题行 + 一人一行（行末 `· 「短评」`）。"""
+    return "\n".join([result_title(rep, lang, bold=True)] + core_lines(rep, lang, comments))
 
 
-def webhook_v2(rep: Report, lang: str = "zh", g: dict | None = None, pack: dict | None = None) -> tuple[dict, list]:
+def webhook_v2(rep: Report, lang: str = "zh", g: dict | None = None, pack: dict | None = None, rev: str = "base") -> tuple[dict, list]:
     """Webhook 的 Components V2 版（ui-spec §2.3；请求要带 `?wait=true&with_components=true`）→ (payload, [(文件名, bytes)])：
     Container A = 整卡（画不出来 → 文字 + 曲线分图）；Container B（剧透）= 全场文字列表 + 维度对比图 + 各维最高；
     Container C（剧透，最后）= 成就。没有按钮 / 下拉（Webhook 发不了）。重开 = 一行。"""
@@ -2255,10 +2276,11 @@ def webhook_v2(rep: Report, lang: str = "zh", g: dict | None = None, pack: dict 
         pack = pack or card_bundle(rep, lang, g)
         a = []
         if pack["card"]:
-            a.append(gal("card.png", pack["alt"]))
-            files.append(("card.png", pack["card"]))
+            name = card_name(rep, rev)                         # 首发 card-<match>.png；短评晚到、编辑替换时 rev = "cm"
+            a.append(gal(name, pack["alt"]))
+            files.append((name, pack["card"]))
         else:
-            a.append(text(text_fallback(rep, lang, pack["ai"])))
+            a.append(text(text_fallback(rep, lang, pack["comments"])))
             if pack["curve"]:
                 a.append(gal("curve.png"))
                 files.append(("curve.png", pack["curve"]))
@@ -2280,14 +2302,15 @@ def webhook_v2(rep: Report, lang: str = "zh", g: dict | None = None, pack: dict 
             comps.append({"type": 17, "accent_color": ACCENT["none"], "spoiler": True, "components": [text(ach)]})
     payload = {"username": "Seamstress", "flags": F_V2, "components": comps, "allowed_mentions": {"parse": []}}
     if files:
-        payload["attachments"] = [{"id": i, "filename": n} for i, (n, _b) in enumerate(files)]
+        payload["attachments"] = [dict({"id": i, "filename": n}, **({"description": pack["alt"][:1000]} if n.startswith("card-") and pack.get("alt") else {}))
+                                  for i, (n, _b) in enumerate(files)]
     return payload, files
 
 
 def discord_payload(rep: Report, lang: str = "zh", show_enemy: bool = True, hof_found: int | None = None,
-                    coins: bool = True, fame: bool = True, g: dict | None = None, ai: str | None = None) -> dict:
+                    coins: bool = True, fame: bool = True, g: dict | None = None, comments: bool | None = None) -> dict:
     """Webhook 的 embed 降级版（V2 请求被拒时发；ui-spec §2.3 (b)）的文字骨架：
-    E1 = 标题行 + 我们这一队一人一行 + `> 一句话`（with_images 挂上排名图后，E1 只留图、一句话挪到带曲线的 E2）；
+    E1 = 标题行 + 我们这一队一人一行（行末 `· 「短评」`；with_images 挂上排名图后，E1 只留图、短评挪到带曲线的 E2，每人一行）；
     E3（剧透）= 全场文字列表 + 各维最高；E4（剧透，最后）= 成就。重开 = 一行。没有页脚、没有署名。
     show_enemy / hof_found / coins / fame 只为兼容旧调用（Webhook 不带这些段落）。"""
     lang = _lang(lang)
@@ -2298,8 +2321,8 @@ def discord_payload(rep: Report, lang: str = "zh", show_enemy: bool = True, hof_
     if remake:
         es = [{"color": color, "description": result_title(rep, lang, bold=True) + "\n" + tx["remake_line"]}]
     else:
-        ai = ai_line(rep, lang, ai_setting(g)) if ai is None else ai
-        es = [{"color": color, "description": text_fallback(rep, lang, ai)[:4096]}]
+        comments = comments_setting(g) if comments is None else comments
+        es = [{"color": color, "description": text_fallback(rep, lang, comments)[:4096]}]
         if rated(rep):
             best = ""
             try:
@@ -2551,9 +2574,10 @@ def valid_webhook(url: str) -> bool:
 RADAR_RETRY = (400, 413, 415)     # 附件被拒（消息没发出去）→ 立即改发纯文字一次；网络错误 / 超时 / 5xx 不重发
 
 
-def with_images(rep: Report, payload: dict, lang: str = "zh", radar_on: bool = True, g: dict | None = None) -> tuple[dict, list]:
-    """embed 降级版的图片 → (payload, [(文件名, bytes)])：分图 rank.png（E1 只留图）和 curve.png（E2 = `> 一句话` + 曲线；
-    没有曲线时 E2 只有那句话）。embed 的大图框约 400 × 300，所以这里用 400u 的分图，不用整卡。任何一张画不出来 / 超过 1 MB
+def with_images(rep: Report, payload: dict, lang: str = "zh", radar_on: bool = True, g: dict | None = None,
+                comments: bool | None = None) -> tuple[dict, list]:
+    """embed 降级版的图片 → (payload, [(文件名, bytes)])：分图 rank.png（E1 只留图）和 curve.png（E2 = 每人一行短评 + 曲线；
+    没有曲线时 E2 只有短评）。embed 的大图框约 400 × 300，所以这里用 400u 的分图，不用整卡。任何一张画不出来 / 超过 1 MB
     都只是少一张；图被 Discord 拒收时 post_discord 改发 `_plain`（完整文字版）。"""
     from . import charts
     es = payload.get("embeds") or []
@@ -2580,14 +2604,15 @@ def with_images(rep: Report, payload: dict, lang: str = "zh", radar_on: bool = T
         rank = make("rank.png", lambda: charts.render_rank(rows, lang, len(rep.players), "mine", head))
     curve = None if rep.mode == "CHERRY" else make("curve.png", lambda: charts.render_curve(curve_of(rep), lang, (rep.score8 or {}).get("lane_end")))
     if rank:
-        quote = next((ln for ln in es[0].get("description", "").split("\n") if ln.startswith("> ")), "")
+        say = comments_setting(g) if comments is None else comments
+        quote = "\n".join(comment_lines(rep, lang)) if say else ""
         foot = es[0].pop("footer", None)
         es[0] = {"color": es[0].get("color", 0), "image": {"url": "attachment://rank.png"}}
         files.append(("rank.png", rank))
         if quote or curve:
             e2 = {"color": es[0]["color"]}
             if quote:
-                e2["description"] = quote[:202]
+                e2["description"] = quote[:400]
             if curve:
                 e2["image"] = {"url": "attachment://curve.png"}
             es.insert(1, e2)
@@ -2597,10 +2622,31 @@ def with_images(rep: Report, payload: dict, lang: str = "zh", radar_on: bool = T
         es.insert(1, {"color": es[0].get("color", 0), "image": {"url": "attachment://curve.png"}})
     if curve:
         files.append(("curve.png", curve))
+    cap_lines(es)
     if files:
         payload["attachments"] = [{"id": i, "filename": n} for i, (n, _b) in enumerate(files)]
         payload["_plain"] = plain                            # 不发给 Discord：post_discord 取出来备用
     return payload, files
+
+
+EMBED_LINES = 40            # embed 降级版所有说明合计的行数上限（R210-review 必修 7）
+
+
+def cap_lines(es: list, limit: int = EMBED_LINES) -> None:
+    """行数超了 → 从最后一个剧透段（成就）的末尾起一行一行去掉，末行换成 …。"""
+    count = lambda: sum(e.get("description", "").count("\n") + 1 for e in es)      # noqa: E731
+    for e in reversed(es):
+        d = e.get("description", "")
+        if not (d.startswith("||") and d.endswith("||")):
+            continue
+        lines = d[2:-2].split("\n")
+        while count() > limit and len(lines) > 2:
+            lines.pop()
+            if lines[-1] != "…":
+                lines[-1] = "…"
+            e["description"] = "||" + "\n".join(lines) + "||"
+        if count() <= limit:
+            return
 
 
 def _strip_radar(payload: dict) -> dict:
@@ -2629,8 +2675,41 @@ def _multipart(url: str, payload: dict, files: list, timeout: float):
     return requests.post(url, json=payload, timeout=timeout)
 
 
+def _msg_id(r) -> str:
+    try:
+        return str((r.json() or {}).get("id") or "")
+    except Exception:
+        return ""
+
+
+def edit_discord(url: str, message_id: str, payload: dict, files: list, v2: bool = True, timeout: float = 15,
+                 sleep=time.sleep) -> tuple[bool, str]:
+    """编辑 Webhook 发出去的那条消息（短评晚到；ui-spec §2.6）：PATCH multipart，`attachments` 只列新图 → 旧图被 Discord 删除；
+    重发完整组件树；一定带 `allowed_mentions: {"parse": []}`（编辑也不产生提及）。429 → 按 retry_after 重试一次。"""
+    url = str(url or "").strip()
+    if not valid_webhook(url) or not re.fullmatch(r"\d{15,21}", str(message_id or "")):
+        return False, "bad_url"
+    payload = dict(payload, allowed_mentions={"parse": []})
+    payload["attachments"] = [dict(a) for a in payload.get("attachments") or [{"id": i, "filename": n} for i, (n, _b) in enumerate(files)]]
+    target = f"{url.rstrip('/')}/messages/{message_id}" + ("?with_components=true" if v2 else "")
+    try:
+        for attempt in (0, 1):
+            r = requests.patch(target, data={"payload_json": json.dumps(payload, ensure_ascii=False)},
+                               files={f"files[{i}]": (n, b, "image/png") for i, (n, b) in enumerate(files)}, timeout=timeout)
+            if r.status_code != 429 or attempt:
+                break
+            try:
+                wait_s = float((r.json() or {}).get("retry_after") or 1.0)
+            except Exception:
+                wait_s = 1.0
+            sleep(min(max(wait_s, 0.1), 30.0))
+    except requests.RequestException as e:
+        return False, f"network: {e.__class__.__name__}"
+    return (True, "") if r.status_code in (200, 204) else (False, f"HTTP {r.status_code}")
+
+
 def post_discord(url: str, payload: dict, timeout: float = 8, png: "bytes | list | None" = None,
-                 v2: "tuple | None" = None) -> tuple[bool, str]:
+                 v2: "tuple | None" = None, info: dict | None = None) -> tuple[bool, str]:
     """v2 = webhook_v2 的 (payload, files)：先发 Components V2 版（`?wait=true&with_components=true`）；被拒（V2_FALLBACK）
     → 改发 embed 降级版 payload（+ png 分图）。embed 版有图：multipart；只有 400 / 413 / 415 时去掉图、用纯文字**恰好**重发一次。
     网络错误、超时、5xx 不重发（可能已经发出去了，避免重复战报）；429 与其他状态照常返回失败。"""
@@ -2643,11 +2722,15 @@ def post_discord(url: str, payload: dict, timeout: float = 8, png: "bytes | list
         if v2 and v2[0]:
             r = _multipart(url.rstrip("/") + V2_QUERY, v2[0], list(v2[1] or []), timeout)
             if r.status_code in (200, 204):
+                if info is not None:
+                    info.update(id=_msg_id(r), v2=True)
                 return True, ""
             if r.status_code not in V2_FALLBACK:
                 return False, f"HTTP {r.status_code}"
             log.info("Webhook 不接受 Components V2（HTTP %s），改发 embed 版", r.status_code)
         files = [("radar.png", png)] if isinstance(png, (bytes, bytearray)) else list(png or [])
+        if info is not None and "wait=" not in url:              # 要拿回消息 id（短评晚到时编辑它）
+            url = url + ("&" if "?" in url else "?") + "wait=true"
         if files:
             r = _multipart(url, payload, files, timeout)
             if r.status_code in RADAR_RETRY:
@@ -2658,6 +2741,8 @@ def post_discord(url: str, payload: dict, timeout: float = 8, png: "bytes | list
     except requests.RequestException as e:
         return False, f"network: {e.__class__.__name__}"
     if r.status_code in (200, 204):
+        if info is not None:
+            info.update(id=_msg_id(r), v2=False)
         return True, ""
     return False, f"HTTP {r.status_code}"
 
@@ -2776,14 +2861,25 @@ class PostGame:
         return rep
 
     def send(self, rep: Report, url: str | None = None, auto: bool = False) -> tuple[bool, str]:
-        """WS3：机器人模式（设置齐全）→ 经中转发带按钮的战报；没配好 / 发送失败 → 退回 Webhook（有的话）。"""
-        from . import discord_bot
+        """WS3：机器人模式（设置齐全）→ 经中转发带按钮的战报；没配好 / 发送失败 → 退回 Webhook（有的话）。
+        短评（ui-spec §2.6）：发之前最多等 `commentary.WAIT_S` 秒；没到 → 先发不带短评的卡，`EDIT_S` 秒内到了再编辑原消息一次。"""
+        from . import commentary, discord_bot
         g = self.cfg.general
+        say = comments_setting(g) and rated(rep) and not (rep.score8 or {}).get("remake")
+        if say and not commentary.wait(rep, commentary.WAIT_S):
+            log.info("短评还没到，先发不带短评的战报")
+        late = say and (rep.comments or {}).get("status") == "pending"
+        rep.report_msg = {"t0": time.time()}
         err = ""
         if url is None and discord_bot.configured(g):
-            ok, err = discord_bot.post(g, discord_bot.bundle(rep, g, self.hof.found(), dedup=auto))
+            data = discord_bot.bundle(rep, g, self.hof.found(), dedup=auto)
+            ok, err, info = discord_bot.post_info(g, data)
             if ok:
                 log.info("战报已由 Discord 机器人发出" if not err else "这一局已经有人发到这个频道了，没有重复发")
+                if not err and info.get("message_id") and info.get("key"):
+                    rep.report_msg.update(bot=True, id=info["message_id"], key=info["key"], attachment="card", rev="base")
+                    if late:
+                        self._edit_later(rep)
                 return True, ""
             log.info("Discord 机器人发送失败（%s），改用 Webhook", err)
         hook = {"name": "Discord", "url": url} if url else target_hook(g)
@@ -2792,6 +2888,8 @@ class PostGame:
         ok, err2 = self._post_hook(rep, hook["url"])
         if ok:
             log.info("战报已发到 Discord（%s）", hook["name"])
+            if late and rep.report_msg.get("id"):
+                self._edit_later(rep)
         else:
             log.info("发送 Discord 战报失败：%s", err2)
         return ok, err2
@@ -2802,11 +2900,70 @@ class PostGame:
         lang = g.get("language", "zh")
         pack = card_bundle(rep, lang, g)
         v2 = webhook_v2(rep, lang, g, pack)
-        pl, files = with_images(rep, self._payload(rep, lang, pack["ai"]), lang, bool(g.get("discord_radar", True)), g)
-        return post_discord(url, pl, png=files, v2=v2)
+        pl, files = with_images(rep, self._payload(rep, lang, pack["comments"]), lang, bool(g.get("discord_radar", True)), g,
+                                pack["comments"])
+        info: dict = {}
+        ok, err = post_discord(url, pl, png=files, v2=v2, info=info)
+        if ok and info.get("id"):
+            card = next((n for n, _b in v2[1] if n.startswith("card-")), "")
+            rep.report_msg = dict(rep.report_msg or {"t0": time.time()}, hook=url, id=info["id"], v2=bool(info.get("v2")),
+                                  attachment=card, rev=(pack.get("info") or {}).get("rev") or "base")
+        return ok, err
 
-    def _payload(self, rep: Report, lang: str, ai: str | None = None) -> dict:
-        return discord_payload(rep, lang, g=self.cfg.general, ai=ai)
+    def _payload(self, rep: Report, lang: str, comments: bool | None = None) -> dict:
+        return discord_payload(rep, lang, g=self.cfg.general, comments=comments)
+
+    def _edit_later(self, rep: Report) -> None:
+        """短评在首发之后才到：后台等到它（最多到首发后 EDIT_S 秒），然后编辑原消息**一次**——重新画整卡替换附件。
+        超时 → `comments.status = "late"`，不再补（短评只留给语音）。"""
+        from . import commentary
+
+        def run():
+            t0 = float((rep.report_msg or {}).get("t0") or time.time())
+            got = commentary.wait(rep, max(0.0, t0 + commentary.EDIT_S - time.time()))
+            st = rep.comments or {}
+            st["received_at"] = round(float(st.get("at") or time.time()) - t0, 1)
+            if not got or st.get("status") not in ("ok", "partial") or st["received_at"] > commentary.EDIT_S:
+                if st.get("status") in ("pending", "ok", "partial"):
+                    st["status"] = "late"
+                log.info("短评超过 %d 秒没到，不再补进战报", commentary.EDIT_S)
+                return
+            try:
+                ok, err = self.edit_comments(rep)
+                if ok:
+                    log.info("短评已补进战报")
+                else:
+                    log.info("短评补进战报失败：%s", err)
+            except Exception:
+                log.warning("编辑战报出错", exc_info=True)
+        threading.Thread(target=run, name="report-edit", daemon=True).start()
+
+    def edit_comments(self, rep: Report) -> tuple[bool, str]:
+        """把带短评的整卡换进已经发出去的那条消息（机器人：经中转；Webhook：PATCH 原消息）。只做一次。"""
+        from . import discord_bot
+        g = self.cfg.general
+        m = rep.report_msg or {}
+        if not m.get("id") or m.get("rev") == "cm":
+            return False, "no_message"
+        if m.get("bot"):
+            ok, err = discord_bot.edit(g, rep, m)
+        else:
+            lang = g.get("language", "zh")
+            pack = card_bundle(rep, lang, g)
+            if m.get("v2"):
+                payload, files = webhook_v2(rep, lang, g, pack, rev="cm")
+                payload.pop("username", None)
+            else:
+                payload, files = with_images(rep, self._payload(rep, lang, pack["comments"]), lang,
+                                             bool(g.get("discord_radar", True)), g, pack["comments"])
+                payload.pop("_plain", None)
+                payload.pop("username", None)
+            ok, err = edit_discord(m["hook"], m["id"], payload, files, v2=bool(m.get("v2")))
+            if ok:
+                m["attachment"] = next((n for n, _b in files if n.startswith("card-")), m.get("attachment", ""))
+        if ok:
+            m["rev"] = "cm"
+        return ok, err
 
     def send_test(self, url: str) -> tuple[bool, str]:
         """设置页"发送测试"：上一局（没有就用示例数据），和真正的战报同一条路。"""

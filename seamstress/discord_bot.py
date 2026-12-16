@@ -1,7 +1,7 @@
-"""Discord 机器人战报（2.0.3 WS3；R210 round 2 按 ui-spec v5 重排）。
+"""Discord 机器人战报（2.0.3 WS3；R210 round 2 按 ui-spec v6 重排）。
 
 主消息（Components V2，`IS_COMPONENTS_V2`）一屏看完：一个 Container（色条 = 胜负）里
-  整卡一张图 card.png（页眉 → 排名：名次 / 名字 / 本局称号 / 评分 → 领先曲线 → 一句话）→ 下拉框"查看某人" →
+  整卡一张图 card.png（页眉 → 排名：名次 / 名字 / 本局称号 / 评分 / 这名玩家的短评 | 领先曲线）→ 下拉框"查看某人" →
   一行按钮 [全场 N 人] [八维对比] [押注 · 单挑] [成就 · n]。没有文字标题、没有页脚、没有 emoji。
 其余内容在下拉框 / 按钮后面（只给点击者看的 ephemeral 消息）：某人的雷达卡 + 逐维一行（"展开小维度 / 收起"）、
 全场文字列表、维度对比图 + 各维最高、押注与单挑、成就。整卡画不出来（关了图 / 出错）→ 文字版 + 曲线分图。
@@ -137,10 +137,11 @@ def n_axes(rep: P.Report) -> int:
 
 def message(rep: P.Report, lang: str = "zh", show_enemy: bool = True, hof_found: int | None = None,
             coins: bool = True, fame: bool = True, images: tuple = (), level: int = 3, extra: bool = False,
-            alt: str = "", ai: str = "", ach: bool = True) -> dict:
+            alt: str = "", comments: bool = True, ach: bool = True, card: str = "card") -> dict:
     """Components V2 主消息（ui-spec §2.2）。level = 中转代数（3 / 2 / 1）。
     Container（色条 = 胜负）→ 整卡一张图（`card`；替代文字 = alt）→ 下拉框 → 一行按钮 [全场 N 人] [八维对比] [押注 · 单挑] [成就 · n]。
-    整卡画不出来（images 里没有 `card`）→ 文字版（标题行 + 一人一行 + `> 一句话`）+ 曲线分图（有的话）。重开 = 一行。
+    整卡画不出来（images 里没有 `card`）→ 文字版（标题行 + 一人一行，行末 `· 「短评」`）+ 曲线分图（有的话）。重开 = 一行。
+    card = 整卡在中转里的图片名（首发 `card`；短评晚到、编辑替换后 `cardcm`——换了地址 Discord 才会换图）。
     custom_id：`ss|{K}|0|s` 下拉框（值 = 玩家序号）、`ss|{K}|<序号>|d` 详情、`ss|{K}|0|t|m|x|a`；`{K}` 由中转换成本局随机钥匙，
     图片地址 `{IMG}/<名>.png` 由中转换成真实地址。show_enemy / hof_found / coins / fame 只为兼容旧调用。"""
     lang = P._lang(lang)
@@ -153,9 +154,9 @@ def message(rep: P.Report, lang: str = "zh", show_enemy: bool = True, hof_found:
         comps.append(_text(P.result_title(rep, lang, bold=True) + "\n" + tx["remake_line"]))
     else:
         if "card" in images:
-            comps.append(_gal("card", alt))
+            comps.append(_gal(card, alt))
         else:
-            comps.append(_text(P.text_fallback(rep, lang, ai)))
+            comps.append(_text(P.text_fallback(rep, lang, comments)))
             if "curve" in images:
                 comps.append(_gal("curve"))
         if rep.sample:
@@ -243,7 +244,7 @@ def text_total(msg: dict) -> int:
 
 # ---------------------------------------------------------------- 详情（下拉框 / 按钮里看到的）
 def detail(r: dict, p, rep: P.Report, lang: str, team: list, comment: str = "") -> tuple[str, str]:
-    """(收起时, 展开后)。收起 = `**称号** · 条件` + `> 一句话`（有才出）+ 逐维一行 `输出 14.8 · 队内 1 · 全场 #1/10`
+    """(收起时, 展开后)。收起 = `**称号** · 条件` + `> 短评`（有才出，不加标签）+ 逐维一行 `输出 14.8 · 队内 1 · 全场 #1/10`
     （按雷达轴顺序；本局不计的维写 `地图 –`）；展开 = 每一维下面再列小维度的原值。r = 这个人的行，team = 同队的行。
     不写评分口径（基线、权重、区间含义都不出现）。"""
     from . import charts, score8
@@ -348,14 +349,14 @@ def bundle(rep: P.Report, g: dict, hof_found: int | None = None, with_images: bo
     coins, fame = bool(g.get("discord_coins", True)), bool(g.get("fame_announce", True))
     extra = extra_text(rep, lang, coins, fame) if ok else ""
     ach_on = P.ach_setting(g, True) != "off"
-    kw = dict(images=tuple(imgs), extra=bool(extra), alt=pack["alt"], ai=pack["ai"], ach=ach_on)
+    kw = dict(images=tuple(imgs), extra=bool(extra), alt=pack["alt"], comments=pack["comments"], ach=ach_on)
     msg = message(rep, lang, level=3, **kw)
     players = []
     if ok:
         rows = members_rows(rep, lang)
         axes = charts.head_from_report(rep, lang)["axes"]
         by_key = {p.key: p for p in rep.players}
-        say = P.ai_setting(g)
+        say = pack["comments"]
         for r in rows:
             p = by_key.get(r.get("key"))
             team = [t for t in rows if t["group"] == r["group"]] if rep.mode == "CHERRY" else rows
@@ -374,8 +375,8 @@ def bundle(rep: P.Report, g: dict, hof_found: int | None = None, with_images: bo
            "board": board_text(rep, lang)[:3900] if ok and rep.mode != "CHERRY" else "",
            "ach": ach_text(rep, lang)[:3900] if ach_on else "", "extra": extra[:3900],
            "mtext": "\n".join("-# " + x for x in best if x)[:900], "has_ach": bool(ach_count(rep)) and ach_on,
-           # 一句话：整卡底部那句（语音播报同一句）+ 每人一句（给语音 / 2.1.2 用；不出现在主消息里）
-           "line": pack["ai"], "card": dict(pack["info"]),
+           # 每人一句短评在 players[].comment（整卡上画的同一句；给语音 / 2.1.2 用）；comments = 这一批的状态
+           "comments": {"status": pack["status"], "lang": lang}, "card": dict(pack["info"]),
            "labels": {k: bt[k] for k in ("radar_title", "radar", "expand", "collapse", "expired", "no_image", "matrix_title")},
            # 给旧中转准备好的主消息（已各自排进 Discord 上限）；post() 选用，不发给中转
            "alt": {"2": message(rep, lang, level=2, **kw), "1": message(rep, lang, level=1, **kw)}}
@@ -451,19 +452,29 @@ def _for_relay(relay: str, data: dict, session=None) -> dict:
 
 def post(g: dict, data: dict, timeout: float = 20, session=None) -> tuple[bool, str]:
     """把 bundle 交给中转。返回 (成功, 错误码)；错误码见 ERRORS（设置页翻译）。"""
+    ok, err, _info = post_info(g, data, timeout, session)
+    return ok, err
+
+
+def edit(g: dict, rep: P.Report, msg: dict, timeout: float = 20, session=None) -> tuple[bool, str]:
+    """短评在首发之后才到（ui-spec §2.6）：重新画带短评的整卡，请中转把原消息里的图换掉（`/discord/edit`：存新图 `cardcm`、
+    删旧图、PATCH 原消息——完整组件树、custom_id 不变、`allowed_mentions: {"parse": []}`），并更新下拉框后面的每人文字。
+    msg = 首发时记下的 {"id", "key"}。旧中转没有这个路由 → (False, "discord_not_enabled")，战报保持无短评的样子。"""
     relay = str(g.get("party_relay") or "").strip().rstrip("/")
     token = str(g.get("discord_bot_token") or "").strip()
-    if not relay.startswith("https://"):
-        return False, "no_relay"
-    if not TOKEN_RE.match(token) or not SNOWFLAKE_RE.match(data.get("channel_id", "")):
+    if not relay.startswith("https://") or not TOKEN_RE.match(token):
         return False, "bad_settings"
-    pk = data.get("public_key") or ""
-    if pk and not HEX64_RE.match(pk):
-        return False, "public_key_mismatch"
-    data = _for_relay(relay, data, session)
+    data = bundle(rep, g)
+    card = (data.get("images") or {}).get("card")
+    if not card or not (data.get("card") or {}).get("comment_rows"):
+        return False, "no_image"
+    lang = P._lang(g.get("language") or "zh")
+    kw = dict(images=tuple(data["images"]), extra=bool(data.get("extra")), alt=_alt_of(data), comments=True, ach=P.ach_setting(g, True) != "off")
+    body = {"key": str(msg.get("key") or ""), "channel_id": data["channel_id"], "message_id": str(msg.get("id") or ""),
+            "message": message(rep, lang, level=3, card="cardcm", **kw), "card": card,
+            "players": [{"short": pl["short"], "full": pl["full"]} for pl in data["players"]]}
     try:
-        r = (session or requests).post(relay + "/discord/post", json=data, timeout=timeout,
-                                       headers={"Authorization": "Bot " + token})
+        r = (session or requests).post(relay + "/discord/edit", json=body, timeout=timeout, headers={"Authorization": "Bot " + token})
     except requests.RequestException as e:
         return False, f"network: {e.__class__.__name__}"
     try:
@@ -471,10 +482,49 @@ def post(g: dict, data: dict, timeout: float = 20, session=None) -> tuple[bool, 
     except ValueError:
         j = {}
     if r.status_code == 200 and j.get("ok"):
-        return True, "duplicate" if j.get("dup") else ""          # dup：这一局别人已经发到这个频道了（没有再发）
+        return True, ""
     if r.status_code == 404 and not j:
-        return False, "discord_not_enabled"          # 旧中转：没有 /discord/ 路由（需要重新部署）
+        return False, "discord_not_enabled"
+    return False, str(j.get("error") or f"HTTP {r.status_code}")
+
+
+def _alt_of(data: dict) -> str:
+    """bundle() 的主消息里整卡的替代文字。"""
+    for c in ((data.get("message") or {}).get("components") or [{}])[0].get("components") or []:
+        if c.get("type") == 12:
+            return str((c.get("items") or [{}])[0].get("description") or "")
+    return ""
+
+
+def post_info(g: dict, data: dict, timeout: float = 20, session=None) -> tuple[bool, str, dict]:
+    """同 post()，多返回中转的回执 {"key", "message_id"}（短评晚到时编辑这条消息用）。"""
+    relay = str(g.get("party_relay") or "").strip().rstrip("/")
+    token = str(g.get("discord_bot_token") or "").strip()
+    if not relay.startswith("https://"):
+        return False, "no_relay", {}
+    if not TOKEN_RE.match(token) or not SNOWFLAKE_RE.match(data.get("channel_id", "")):
+        return False, "bad_settings", {}
+    pk = data.get("public_key") or ""
+    if pk and not HEX64_RE.match(pk):
+        return False, "public_key_mismatch", {}
+    data = _for_relay(relay, data, session)
+    try:
+        r = (session or requests).post(relay + "/discord/post", json=data, timeout=timeout,
+                                       headers={"Authorization": "Bot " + token})
+    except requests.RequestException as e:
+        return False, f"network: {e.__class__.__name__}", {}
+    try:
+        j = r.json()
+    except ValueError:
+        j = {}
+    if not isinstance(j, dict):
+        j = {}
+    if r.status_code == 200 and j.get("ok"):
+        # dup：这一局别人已经发到这个频道了（没有再发）
+        return True, "duplicate" if j.get("dup") else "", {k: str(j.get(k) or "") for k in ("key", "message_id")}
+    if r.status_code == 404 and not j:
+        return False, "discord_not_enabled", {}      # 旧中转：没有 /discord/ 路由（需要重新部署）
     err = str(j.get("error") or f"HTTP {r.status_code}")
     if err == "discord" and j.get("status"):
         err = f"discord {j['status']}"
-    return False, err
+    return False, err, {}

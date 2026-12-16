@@ -437,18 +437,20 @@ def test_e2e_report_images_and_order(fx):
     rep.mine[0].unlocked = ["games_100"]
     squad = P.squad(rep)
     assert [p.total for p in squad] == sorted((p.total for p in squad), reverse=True)
-    ai = P.ai_line(rep, "zh")
-    assert ai and len(ai) <= 45
+    cms = [P.comment_of(p, rep, "zh") for p in squad]
+    assert all(cms) and max(map(len, cms)) <= 18 and len(set(cms)) == 5 and not any(P.comment_of(p, rep, "zh") for p in rep.others)
     # ---- V2
     v2, files = P.webhook_v2(rep, "zh", {})
     assert v2["flags"] == P.F_V2 and v2["allowed_mentions"] == {"parse": []}
-    assert [n for n, _b in files] == ["card.png", "matrix.png"] and all(b[:8] == PNG and len(b) < 1024 * 1024 for _n, b in files)
-    assert v2["attachments"] == [{"id": 0, "filename": "card.png"}, {"id": 1, "filename": "matrix.png"}]
+    assert [n for n, _b in files] == [f"card-{rep.game_id}.png", "matrix.png"] and all(b[:8] == PNG and len(b) < 1024 * 1024 for _n, b in files)
+    card = f"card-{rep.game_id}.png"
+    assert [(x["id"], x["filename"]) for x in v2["attachments"]] == [(0, card), (1, "matrix.png")]
     a, b, c = v2["components"]
     assert a["accent_color"] == P.accent(rep) and "spoiler" not in a and b["spoiler"] is True and c["spoiler"] is True
-    assert [x["type"] for x in a["components"]] == [12] and a["components"][0]["items"][0]["media"]["url"] == "attachment://card.png"
+    assert [x["type"] for x in a["components"]] == [12] and a["components"][0]["items"][0]["media"]["url"] == "attachment://" + card
     alt = a["components"][0]["items"][0]["description"]
-    assert ai in alt and len(alt) <= 1000 and all(S.disp_text(p.total) in alt for p in squad)
+    assert all(f"「{c}」" in alt for c in cms) and len(alt) <= 1000 and all(S.disp_text(p.total) in alt for p in squad)
+    assert v2["attachments"][0]["description"] == alt and "AI" not in json.dumps(v2, ensure_ascii=False)
     assert [x["type"] for x in b["components"]] == [10, 12, 10]
     board = b["components"][0]["content"].split("\n")
     assert board[0] == "**全场 10 人**" and len(board) == 12 and board[-1].startswith("-# 人头 ") and " · 经济 " in board[-1]
@@ -465,9 +467,9 @@ def test_e2e_report_images_and_order(fx):
     assert pl["allowed_mentions"] == {"parse": []} and len(pl["embeds"]) == 3
     lines = pl["embeds"][0]["description"].split("\n")
     assert lines[0].startswith("**胜利**") or lines[0].startswith("**失利**")
-    assert len(lines) == 1 + len(squad) + 1 and lines[-1] == "> " + P.md_escape(ai)
-    for p, ln in zip(squad, lines[1:]):                                     # 名次顺序；称号、评分都在
-        assert ln.startswith(f"`{p.grank}` **{P.name_text(p.name)}**") and ln.endswith(" · " + S.disp_text(p.total))
+    assert len(lines) == 1 + len(squad)
+    for p, ln, cm in zip(squad, lines[1:], cms):                            # 名次顺序；称号、评分、短评都在
+        assert ln.startswith(f"`{p.grank}` **{P.name_text(p.name)}**") and ln.endswith(f" · {S.disp_text(p.total)} · 「{P.md_escape(cm)}」")
     assert pl["embeds"][1]["title"] == "全场 10 人 · 各维最高" and pl["embeds"][1]["description"].startswith("||`#1 ")
     assert pl["embeds"][2]["title"].startswith("本局成就 · ") and pl["embeds"][2]["description"].endswith("||")
     assert not any("footer" in e or "author" in e for e in pl["embeds"])
@@ -477,17 +479,18 @@ def test_e2e_report_images_and_order(fx):
     assert [n for n, _b in files] == ["rank.png", "curve.png"]
     assert all(b[:8] == PNG and len(b) < 1024 * 1024 for _n, b in files)
     assert pl["embeds"][0] == {"color": P.accent(rep), "image": {"url": "attachment://rank.png"}}
-    assert pl["embeds"][1]["image"]["url"] == "attachment://curve.png" and pl["embeds"][1]["description"] == "> " + P.md_escape(ai)
+    assert pl["embeds"][1]["image"]["url"] == "attachment://curve.png" and pl["embeds"][1]["description"].split("\n") == [
+        f"`{p.grank}` {P.riot_id(p)}：{P.md_escape(cm)}" for p, cm in zip(squad, cms)]
     assert len(pl["embeds"]) == 4 and sum(P._embed_len(e) for e in pl["embeds"]) <= 2200
     # 没有时间线 → 没有曲线图，E2 只有一句话
     r2 = rated(fx, timeline=False)
     pl2, files = P.with_images(r2, P.discord_payload(r2, "en"), "en")
-    assert [n for n, _b in files] == ["rank.png"] and "image" not in pl2["embeds"][1] and pl2["embeds"][1]["description"].startswith("> ")
+    assert [n for n, _b in files] == ["rank.png"] and "image" not in pl2["embeds"][1] and pl2["embeds"][1]["description"].startswith("`1` ")
     # 关了图 → 纯文字（完整核心）
     pl3, files = P.with_images(rep, P.discord_payload(rep, "zh"), "zh", radar_on=False)
-    assert files == [] and "attachments" not in pl3 and len(pl3["embeds"][0]["description"].split("\n")) == 2 + len(squad)
+    assert files == [] and "attachments" not in pl3 and len(pl3["embeds"][0]["description"].split("\n")) == 1 + len(squad)
     assert "_plain" not in P._strip_radar(pl)
-    assert len(pl["_plain"]["embeds"]) == 3 and len(pl["_plain"]["embeds"][0]["description"].split("\n")) == 2 + len(squad)
+    assert len(pl["_plain"]["embeds"]) == 3 and len(pl["_plain"]["embeds"][0]["description"].split("\n")) == 1 + len(squad)
 
 
 def test_e2e_game_detail_record(fx):
@@ -497,7 +500,10 @@ def test_e2e_game_detail_record(fx):
     assert g["s8"]["src"] == {"match": True, "timeline": True} and g["s8"]["lane_end"] and g["s8"]["fights"] >= 1
     c = g["curve"]
     assert len(c["minutes"]) == len(c["lead"]) and c["minutes"][0] == S.CURVE_START and len(c["us"]) == len(c["them"]) == len(c["snap"])
-    assert g["line"]["zh"] == P.ai_line(rep, "zh") and g["line"]["en"] == P.ai_line(rep, "en")
+    assert "line" not in g                                  # 没有全队那一句了：短评在每个人的 cm 里
+    mine_cm = [p.get("cm") for p in g["teams"][0]["players"]]
+    assert all(c and 0 < len(c["zh"]) <= 18 and 0 < len(c["en"]) <= 36 for c in mine_cm)
+    assert not any(p.get("cm") for t in g["teams"][1:] for p in t["players"])
     ps = [p for t in g["teams"] for p in t["players"]]
     assert all({"tot", "trk", "role", "sub"} <= set(p) for p in ps)
     assert any(p.get("gl") for p in ps if p["role"] == "JUNGLE")

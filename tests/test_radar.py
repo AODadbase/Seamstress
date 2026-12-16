@@ -151,7 +151,9 @@ def test_7_multipart_attachment_and_image():
     assert [n for n, _b in files] == ["rank.png"] and pl["attachments"] == [{"id": 0, "filename": "rank.png"}]
     e1, e2 = pl["embeds"][0], pl["embeds"][1]
     assert e1 == {"color": e1["color"], "image": {"url": "attachment://rank.png"}}             # E1：只有图（信息条在图里）
-    assert e2["description"].startswith("> ") and "image" not in e2 and e2["color"] == e1["color"]   # E2：一句话（没有曲线 → 没有图）
+    lines = e2["description"].split("\n")                                                    # E2：每人一行短评（没有曲线 → 没有图）
+    assert len(lines) == 5 and lines[0].startswith("`1` 示例玩家：") and "image" not in e2 and e2["color"] == e1["color"]
+    assert len(e2["description"]) <= 5 * 40 and "> " not in e2["description"]
     assert not any("author" in e or "AI" in json.dumps(e) for e in pl["embeds"])
     fp = _Post()
     with mock.patch.object(P.requests, "post", fp):
@@ -171,7 +173,7 @@ def test_7_render_error_and_switch_off_send_plain_json():
         pl, files = P.with_images(rep, P.discord_payload(rep, "zh"), "zh")
     assert files == [] and "attachments" not in pl and "image" not in pl["embeds"][0]
     first = pl["embeds"][0]["description"].split("\n")
-    assert first[0].startswith("**胜利**") and first[1].endswith(" · " + score8.disp_text(P.squad(rep)[0].total))   # 没有图 → 文字版带评分
+    assert first[0].startswith("**胜利**") and (" · " + score8.disp_text(P.squad(rep)[0].total) + " · 「") in first[1] and first[1].endswith("」")   # 没有图 → 文字版带评分和短评
     pl2, files2 = P.with_images(rep, P.discord_payload(rep, "zh"), "zh", radar_on=False)   # discord_radar 关
     assert files2 == [] and "attachments" not in pl2
     with mock.patch.object(charts, "render_rank", return_value=b"\x89PNG" + b"0" * (1024 * 1024 + 1)):
@@ -195,7 +197,7 @@ def test_7_rejected_retries_plain_exactly_once(code, caplog):
     assert "files" not in fp.calls[1] and "attachments" not in plain and all("image" not in e for e in plain["embeds"])
     assert "_plain" not in plain and "_plain" not in json.loads(fp.calls[0]["data"]["payload_json"])
     d = plain["embeds"][0]["description"].split("\n")
-    assert d[0].startswith("**胜利**") and d[1].startswith("`1` **") and d[-1].startswith("> ")       # 完整文字版：标题行 + 每人一行 + 一句话
+    assert d[0].startswith("**胜利**") and d[1].startswith("`1` **") and all(x.endswith("」") for x in d[1:6])       # 完整文字版：标题行 + 每人一行（行末短评）
     assert any(f"HTTP {code}" in r.getMessage() and "纯文字" in r.getMessage() for r in caplog.records)
     fp = _Post(codes=(code, code))
     with mock.patch.object(P.requests, "post", fp):

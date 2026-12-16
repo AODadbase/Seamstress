@@ -334,37 +334,22 @@ def test_titles_are_filtered_per_mode():
     assert not any(broadcast.title_dim(t) in ("farm", "map") for t in arena_ok)
 
 
-# ================================================================ 一句话评价
+# ================================================================ 每人短评（细节见 tests/test_r210_round2.py）
 def test_commentary_templates_volume_length_and_hygiene():
     assert len(commentary.T) >= 150
-    ids = [t[0] if isinstance(t, (tuple, list)) else t for t in commentary.T]
-    assert len(ids) == len(commentary.T)
     banned = ("傻", "蠢", "废物", "垃圾", "脑残", "智障", "狗", "妈", "爹", "滚", "死全家", "女", "男", "胖", "丑", "穷", "学历", "年龄",
               "idiot", "stupid", "trash", "retard", "noob", "dumb", "loser", "kys", "girl", "boy", "fat", "ugly")
+    for _pool, zh, en in commentary.T:
+        assert not any(b in zh for b in banned), zh
+        assert not any(re.search(rf"\b{b}\b", en.lower()) for b in banned if b.isascii()), en
     for rep in (rep_of(SIM.simulate(seed=s, v5=True)) for s in range(1, 9)):
         zh, en = rep.comments["zh"], rep.comments["en"]
-        assert set(zh) == set(en) == {p.key for p in rep.players}
+        assert set(zh) == set(en) == {p.key for p in P.squad(rep)}                           # 只有自家人有短评
         assert len(set(zh.values())) == len(zh) and len(set(en.values())) == len(en)          # 同一局不重复
-        for s in zh.values():
-            assert 0 < len(s) <= commentary.MAX_ZH and "{" not in s and "\n" not in s and not any(b in s for b in banned), s
-        for s in en.values():
-            low = s.lower()
-            assert s and "{" not in s and "\n" not in s and not any(re.search(rf"\b{b}\b", low) for b in banned if b.isascii()), s
-        assert all(p.comment == zh[p.key] for p in rep.players)                              # 语音播报读同一句
-        assert rep.comments["by"] == "template"
-
-
-def test_commentary_all_templates_render_within_limit():
-    rep = rep_of(BASE)
-    g = commentary.game_context(rep, "zh")
-    worst = 0
-    for i in range(len(commentary.T)):
-        for p in rep.players[:3]:
-            c = commentary.player_context(p, rep)
-            zh, en = commentary.render(i, c, "zh"), commentary.render(i, c, "en")
-            assert zh and en and "{" not in zh and "{" not in en, i
-            worst = max(worst, len(zh))
-    assert worst <= commentary.MAX_ZH and g["lang"] == "zh"
+        assert all(0 < len(s) <= 18 and "{" not in s and "\n" not in s for s in zh.values())
+        assert all(0 < len(s) <= 36 and "{" not in s and "\n" not in s for s in en.values())
+        assert all(p.comment == zh.get(p.key, "") for p in rep.players)                      # 语音播报读同一句
+        assert rep.comments["by"] == "template" and rep.comments["status"] == "ok"
 
 
 def test_commentary_provider_interface_and_ai_stub_falls_back():
@@ -375,9 +360,7 @@ def test_commentary_provider_interface_and_ai_stub_falls_back():
         commentary.set_provider("ai")                       # 2.1.0：AI 接口只有空实现（不联网、不读 key）→ 退回模板
         assert commentary.AIProvider().generate(g, c, "roast") == ""
         out = commentary.assign(rep)
-        assert out["by"] == "template" and all(out["zh"].values())
-        assert "AI" not in json.dumps(D.message(rep, "zh", ai=P.ai_line(rep, "zh")), ensure_ascii=False)
-        assert out["team"]["zh"] and len(out["team"]["zh"]) <= commentary.TEAM_MAX["zh"] and len(out["team"]["en"]) <= commentary.TEAM_MAX["en"]
+        assert out["by"] == "template" and all(out["zh"].values()) and "team" not in out
 
         class Fake(commentary.Provider):
             name = "ai"
@@ -387,13 +370,11 @@ def test_commentary_provider_interface_and_ai_stub_falls_back():
         commentary.PROVIDERS["ai"] = Fake
         out = commentary.assign(rep)
         assert out["by"] == "ai" and set(out["zh"].values()) == {"这是模型写的一句话。"}
-        # round 2（ui-spec v5）：可见文字里一律不写"AI 点评"之类的署名；只有整卡的替代文字带前缀
-        vis = json.dumps([D.message(rep, "zh", ai=P.ai_line(rep, "zh")), P.discord_payload(rep, "zh")], ensure_ascii=False)
+        # 可见文字里一律不写"AI 点评"之类的署名；只有整卡的替代文字带一次来源前缀
+        vis = json.dumps([D.message(rep, "zh"), P.discord_payload(rep, "zh")], ensure_ascii=False)
         assert "AI" not in vis and "这是模型写的一句话。" in vis
         pack = P.card_bundle(rep, "zh", {})
-        assert "AI 点评：" in pack["alt"] and "这是模型写的一句话。" in pack["alt"]
-        commentary.PROVIDERS["ai"] = type("Long", (commentary.Provider,), {"name": "ai", "generate": lambda self, g, c, tone="roast": "长" * 80})
-        assert commentary.assign(rep)["by"] == "template" or all(len(s) <= 40 for s in rep.comments["zh"].values())
+        assert pack["alt"].count("短评（AI 生成）：") == 1 and "这是模型写的一句话。" in pack["alt"] and "AI 点评" not in pack["alt"]
         commentary.set_provider("nope")
         assert commentary.assign(rep)["by"] == "template"
     finally:

@@ -70,7 +70,7 @@ def test_main_message_clean_and_within_limits(lang, seed, mode):
     from seamstress import charts, score8
     rep = game(seed, mode)
     arena = rep.mode == "CHERRY"
-    msg = D.message(rep, lang, ai=P.ai_line(rep, lang))
+    msg = D.message(rep, lang)
     assert msg["flags"] == D.F_V2 and msg["allowed_mentions"] == {"parse": []}
     assert D.count_components(msg["components"]) <= 16 <= D.MAX_COMPONENTS
     assert D.text_total(msg) <= 1500 <= D.MAX_TEXT
@@ -81,10 +81,11 @@ def test_main_message_clean_and_within_limits(lang, seed, mode):
     comps = msg["components"][0]["components"]
     assert msg["components"][0]["accent_color"] == P.accent(rep) and comps[0]["type"] == 10
     core = comps[0]["content"].split("\n")                 # 没有图 → 文字版
-    assert core[0].startswith("**") and len(core) == 1 + len(mine) + 1 and core[-1].startswith("> ")
-    assert D.line_count(msg) <= 2 + len(mine) <= 20
-    for p, ln in zip(mine, core[1:]):
-        assert ln.startswith(f"`{p.grank}` **{P.name_text(p.name)}**") and ln.endswith(" · " + score8.disp_text(p.total))
+    assert core[0].startswith("**") and len(core) == 1 + len(mine) and not any(x.startswith("> ") for x in core)
+    assert D.line_count(msg) <= 1 + len(mine) <= 20
+    for p, ln in zip(mine, core[1:]):                      # 一人一行，行末是这名玩家的短评（不带任何标签）
+        cm = P.DTEXT[lang]["cm_q"].format(s=P.md_escape(P.comment_of(p, rep, lang)))
+        assert ln.startswith(f"`{p.grank}` **{P.name_text(p.name)}**") and ln.endswith(" · " + score8.disp_text(p.total) + " · " + cm)
         assert p.btitle and broadcast.text(p.btitle, lang) in ln
     sel = [c for c in walk(msg["components"]) if c.get("type") == 3]
     assert len(sel) == 1 and sel[0]["custom_id"] == "ss|{K}|0|s"
@@ -159,7 +160,7 @@ def test_remake_message_is_one_line():
     assert "重开" in s and '"type": 12' not in s and '"type": 2,' not in s and '"type": 3,' not in s
     assert D.line_count(msg) == 2 and msg["components"][0]["accent_color"] == P.ACCENT["none"]
     b = D.bundle(rep, dict(BOT))
-    assert b["images"] == {} and b["players"] == [] and b["line"] == ""
+    assert b["images"] == {} and b["players"] == [] and b["comments"]["status"] in ("failed", "ok")
     pl, files = P.webhook_v2(rep, "zh", {})
     assert files == [] and len(pl["components"]) == 1 and "重开" in json.dumps(pl, ensure_ascii=False)
 
@@ -213,7 +214,9 @@ def test_bundle_has_images_and_no_secrets():
     assert cw == 1650 and ch <= 1050 and b["card"]["layout"] == "wide" and b["card"]["h"] * 3 == ch      # 横版整卡 550u × ≤ 350u
     gal = b["message"]["components"][0]["components"][0]
     assert gal["type"] == 12 and gal["items"][0]["media"]["url"] == "{IMG}/card.png" and gal["items"][0]["description"]
-    assert b["line"] == P.ai_line(rep, "zh") and b["line"] and b["line"] in gal["items"][0]["description"]
+    assert gal["items"][0]["description"].count("「") == 5 and "短评：" in gal["items"][0]["description"]
+    assert b["comments"] == {"status": "ok", "lang": "zh"} and b["card"]["comment_rows"] == 5 and b["card"]["rev"] == "cm"
+    assert all(p["comment"] and p["comment"] in gal["items"][0]["description"] for p in b["players"])
     assert [p["comment"] for p in b["players"]] == [rep.comments["zh"][p.key] for p in D.members(rep)]   # 语音播报读同一句
     assert "match_id" not in b and D.bundle(rep, dict(BOT), dedup=True)["match_id"] == str(rep.game_id)
     assert b["mtext"].count("\n") == 1 and b["mtext"].startswith("-# 各维最高（自家）：") and "全场最高：" in b["mtext"]
@@ -223,8 +226,10 @@ def test_bundle_has_images_and_no_secrets():
     tall = D.bundle(rep, {**BOT, "discord_card_layout": "tall"})
     tw, th = Image.open(io.BytesIO(base64.b64decode(tall["images"]["card"]))).size
     assert tw == 1200 and th <= 2160 and tall["card"]["layout"] == "tall"
-    off = D.bundle(rep, {**BOT, "discord_ai_line": "off", "discord_achievements": "off"})
-    assert off["line"] == "" and off["card"]["ai_lines"] == 0 and off["ach"] == "" and off["has_ach"] is False
+    off = D.bundle(rep, {**BOT, "discord_comments": "off", "discord_achievements": "off"})
+    assert off["comments"]["status"] == "off" and off["card"]["comment_rows"] == 0 and off["card"]["rev"] == "base"
+    assert off["card"]["h"] == 284 and b["card"]["h"] == 344 and off["ach"] == "" and off["has_ach"] is False
+    assert D.bundle(rep, {**BOT, "discord_ai_line": "off"})["card"]["comment_rows"] == 0          # 旧键按同值迁移
     assert all(p["comment"] == "" for p in off["players"]) and "|0|a" not in json.dumps(off["message"])
 
 
@@ -278,7 +283,7 @@ def _pg(tmp_path, general):
 
 def test_send_bot_ok_skips_webhook(tmp_path, monkeypatch):
     sent = []
-    monkeypatch.setattr(D, "post", lambda g, data, **kw: (sent.append(data), (True, ""))[1])
+    monkeypatch.setattr(D, "post_info", lambda g, data, **kw: (sent.append(data), (True, "", {}))[1])
     monkeypatch.setattr(P, "post_discord", lambda *a, **kw: pytest.fail("webhook must not be used"))
     pg = _pg(tmp_path, dict(BOT))
     assert pg.send(game(9, "CLASSIC")) == (True, "")
@@ -287,7 +292,7 @@ def test_send_bot_ok_skips_webhook(tmp_path, monkeypatch):
 
 def test_send_bot_failure_falls_back_to_webhook(tmp_path, monkeypatch):
     hook = "https://discord.com/api/webhooks/1/abc"
-    monkeypatch.setattr(D, "post", lambda g, data, **kw: (False, "bad_token"))
+    monkeypatch.setattr(D, "post_info", lambda g, data, **kw: (False, "bad_token", {}))
     got = []
     monkeypatch.setattr(P, "post_discord", lambda url, pl, png=None, **kw: (got.append((url, pl, kw)), (True, ""))[1])
     pg = _pg(tmp_path, {**BOT, "discord_hooks": [{"name": "x", "url": hook}], "discord_radar": False})
