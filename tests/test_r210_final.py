@@ -389,6 +389,20 @@ def test_card_titles_and_coins_survive_failures_in_the_new_stages(tmp_path, monk
     assert got2 is not None and recorded == [got, got2] and pg.last is got2
 
 
+def test_unreadable_match_detail_still_gives_a_report(tmp_path, monkeypatch):
+    """对局详情 / 时间线解析抛异常：这一局按只有结算数据处理，称号、记账、战报都还在。"""
+    from seamstress import matchdata
+    monkeypatch.setattr(matchdata, "normalize_match", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("shape")))
+    g = SIM.simulate(seed=5, v5=True, game_id=7000000005)
+    recorded = []
+    pg = P.PostGame(types.SimpleNamespace(general={}), str(tmp_path / "hof.json"))
+    pg.on_recorded = recorded.append
+    rep = pg.handle(g["eog"], None, {"match": g["match"], "timeline": g["timeline"]})
+    assert rep is not None and recorded == [rep] and rep.match is None and rep.timeline is None
+    assert P.rated(rep) and all(p.title and p.btitle for p in rep.players)
+    assert P.card_bundle(rep, "zh", {})["card"]
+
+
 def test_main_message_goes_out_before_the_player_images(rift_rep, monkeypatch):
     order = []
     real = D.player_pack

@@ -2953,7 +2953,11 @@ class PostGame:
             return None
         mark_party(rep, live.get("party"))
         apply_timeline(rep, live.get("events"), live.get("players"))
-        attach_match(rep, live)
+        try:
+            attach_match(rep, live)
+        except Exception:                      # 对局详情 / 时间线的形状认不出来：按只有结算数据的局评分，战报照出
+            log.warning("对局详情 / 时间线解析出错，这一局只用结算数据", exc_info=True)
+            rep.match = rep.timeline = rep.avg_rank = None
         try:
             from . import commentary
             commentary.set_provider(str(self.cfg.general.get("commentary_provider") or "template"))
