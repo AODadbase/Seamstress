@@ -270,3 +270,45 @@ def test_english_scripts_with_cjk_names_stay_in_the_window():
         assert VS.MIN_S <= s["est"] <= VS.MAX_S
         assert not any(VS.unicodedata.name(ch, "").startswith(("CJK", "HANGUL", "ARABIC")) for ch in s["text"]
                        if ch.isalpha() and not any(ch in (q.champion or "") for q in rep.players)), s["text"]
+
+
+# ================================================================ S2b：macOS 自动选标准声音
+MAC_FULL = """Albert              en_US    # Hello! My name is Albert.
+Bad News            en_US    # Hello! My name is Bad News.
+Bells               en_US    # Hello! My name is Bells.
+Daniel              en_GB    # Hello! My name is Daniel.
+Eddy (Chinese (China mainland)) zh_CN    # 你好！我叫Eddy。
+Eddy (English (US)) en_US    # Hello! My name is Eddy.
+Flo (Chinese (Taiwan)) zh_TW    # 你好！我叫Flo。
+Grandma (English (US)) en_US    # Hello! My name is Grandma.
+Meijia              zh_TW    # 你好，我叫美佳。
+Sinji               zh_HK    # 你好，我叫善怡。
+Zarvox              en_US    # Hello! My name is Zarvox.
+"""
+
+
+def test_mac_auto_voice_ranking():
+    vs = tts.SayEngine.parse(MAC_FULL)
+    assert tts.pick(vs, "zh").name == "Meijia"                      # 没有 Tingting：Meijia，不是 Eddy
+    assert tts.pick(vs, "en").name == "Daniel"                      # 没有 Samantha / Alex：标准声音优先于趣味声音
+    alex = tts.Voice("Alex", "Alex", "en-US", "say")
+    assert tts.pick(vs + [alex], "en").name == "Alex"
+    only_fun = [v for v in vs if v.name in ("Albert", "Zarvox", "Eddy (English (US))")]
+    assert tts.pick(only_fun, "en").name == "Eddy (English (US))"   # 实在没别的：家族声音也比 Albert / Zarvox 强
+    assert tts.pick(vs, "en", "Zarvox").name == "Zarvox"            # 自己在设置里选的照用
+
+
+def test_voice_list_errors_are_not_cached():
+    class Flaky(tts.Engine):
+        name = "flaky-test"
+        n = 0
+
+        def voices(self):
+            Flaky.n += 1
+            if Flaky.n == 1:
+                raise OSError("busy")
+            return [tts.Voice("a", "A", "en-US", "flaky-test")]
+    tts._voice_cache.pop("flaky-test", None)
+    e = Flaky()
+    assert tts.voices(e) == []
+    assert [v.id for v in tts.voices(e)] == ["a"]

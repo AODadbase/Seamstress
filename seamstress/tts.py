@@ -287,20 +287,43 @@ def voices(eng: Engine | None = None, refresh: bool = False) -> list:
                 _voice_cache[eng.name] = list(eng.voices())
             except Exception:
                 log.info("列声音失败", exc_info=True)
-                _voice_cache[eng.name] = []
+                _voice_cache.pop(eng.name, None)              # 出错不缓存空表：下次再问
+                return []
         return list(_voice_cache[eng.name])
 
 
+# 自动选声音（R212 fix S2b）：macOS 的 `say -v '?'` 按字母排，第一个往往是 Albert / Eddy 这类趣味声音。
+# 先用这些标准声音；趣味声音（Albert、Bad News、Zarvox…）和 Eddy / Flo / Grandma… 这一家（"Eddy (Chinese (China mainland))"）只在没别的时才用。
+PREFERRED = {"zh": ("Tingting", "Ting-Ting", "Meijia", "Mei-Jia"), "en": ("Samantha", "Alex")}
+NOVELTY = frozenset({"albert", "bad news", "bahh", "bells", "boing", "bubbles", "cellos", "deranged", "good news", "hysterical",
+                     "jester", "organ", "pipe organ", "superstar", "trinoids", "whisper", "wobble", "zarvox"})
+NOVELTY_FAMILY = frozenset({"eddy", "flo", "grandma", "grandpa", "reed", "rocko", "sandy", "shelley"})
+
+
+def _base_name(v: Voice) -> str:
+    return re.sub(r"\s*\(.*$", "", str(v.name or "")).strip().lower()
+
+
+def _auto_rank(v: Voice, grp: str) -> tuple:
+    """越小越先：(趣味声音?, 中文方言顺序 / 不是美式英语?, 首选名单里的位置)。"""
+    base = _base_name(v)
+    novelty = 2 if base in NOVELTY else 1 if base in NOVELTY_FAMILY else 0
+    pref = [p.lower() for p in PREFERRED.get(grp, ())]
+    idx = pref.index(base) if base in pref else len(pref)
+    sub = _zh_rank(v.lang) if grp == "zh" else (0 if str(v.lang).replace("_", "-").lower() == "en-us" else 1)
+    return (novelty, sub, idx)
+
+
 def pick(vs: list, lang: str, want: str = "") -> Voice | None:
-    """按台词语言挑声音：设置里选了、而且语言对得上 → 用它；否则这门语言的第一个（中文：普通话 > 台湾国语 > 粤语）。"""
+    """按台词语言挑声音：设置里选了、而且语言对得上 → 用它；否则自动：标准声音（Tingting / Meijia / Samantha / Alex）优先，
+    中文按 普通话 > 台湾国语 > 粤语，趣味声音最后。"""
     grp = lang_group(lang)
     same = [v for v in vs if lang_group(v.lang) == grp]
     if want:
         hit = next((v for v in same if v.id == want), None)
         if hit:
             return hit
-    if grp == "zh":
-        same.sort(key=lambda v: _zh_rank(v.lang))
+    same.sort(key=lambda v: _auto_rank(v, grp))           # 稳定排序：同档按系统列出的顺序
     return same[0] if same else None
 
 

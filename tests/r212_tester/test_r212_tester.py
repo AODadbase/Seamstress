@@ -82,7 +82,6 @@ Tingting            zh_CN    # 你好，我叫婷婷。
 """
 
 
-@pytest.mark.xfail(strict=True, reason="S: macOS auto voice = first alphabetical (Albert / Eddy), not Samantha / Tingting")
 def test_mac_auto_voice_prefers_standard_voices():
     vs = tts.SayEngine.parse(MAC_LIST)
     assert tts.pick(vs, "en").name == "Samantha"
