@@ -47,7 +47,7 @@ EXCLUDE = ("language", "player", "player_confirmed", "league_path", "discord_hoo
            "overlay_x", "overlay_y", "auto_update", "debug_mode", "rules_v", "onboard_v", "nav_page", "share_balance",
            "nav_hint_v",
            # R210 round 2：Discord 战报的版式 / 一句话 / 成就开关（跟频道走，不跟预设走）
-           "discord_ai_line", "discord_achievements", "discord_card_layout",
+           "discord_comments", "discord_achievements", "discord_card_layout",
            # WS3：团战时刻显示开关 + 迁移标记 + Discord 机器人（token 等是机密，绝不进预设）
            "show_solo_kill", "show_double_kill", "show_triple_kill", "show_quadra_kill", "fight_v",
            "discord_mode", "discord_bot_token", "discord_app_id", "discord_public_key", "discord_channel_id")

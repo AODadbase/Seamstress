@@ -99,7 +99,7 @@ DEFAULT_GENERAL = {
     # ---- 2.1.0 ----
     "commentary_provider": "template",   # 赛后一句话评价：template（内置模板）/ ai（模型生成的接口，2.1.0 只有空实现 → 退回模板）
     # R210 round 2（ui-spec v5）：Discord 战报的三个开关（设置 › 战报）
-    "discord_ai_line": "on",          # 整卡底部的一句话评价：on / off
+    "discord_comments": "on",         # 排名每行第三层的单人短评：on / off
     "discord_achievements": "button", # 成就段：button（机器人 = 最后一个按钮；Webhook = 最后一段剧透）/ bottom（同上）/ off
     "discord_card_layout": "wide",    # 整卡版式：wide（横版 550 × ≤350，桌面优先）/ tall（竖版 400 × ≤720，手机优先）
     "discord_mode": "webhook",    # webhook / bot
@@ -116,7 +116,7 @@ HIDEABLE_MOMENTS = ("solo_kill", "double_kill", "triple_kill", "quadra_kill")
 # "template" = 内置模板；"ai" = 模型生成的接口（2.1.0 只有空实现，退回模板）
 NEW_GENERAL_KEYS_2_1_0 = ("commentary_provider",)
 # R210 round 2：设置页能改的 Discord 战报开关
-NEW_GENERAL_KEYS_2_1_0_UI = ("discord_ai_line", "discord_achievements", "discord_card_layout")
+NEW_GENERAL_KEYS_2_1_0_UI = ("discord_comments", "discord_achievements", "discord_card_layout")
 
 # 2.0.2 新增的设置键（A.4 末）；预设白名单（H.1）按需从这里取
 NEW_GENERAL_KEYS_2_0_2 = ("bets_enabled", "discord_coins", "loan_confirm", "share_balance", "discord_radar",

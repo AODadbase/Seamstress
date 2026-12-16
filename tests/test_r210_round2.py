@@ -395,3 +395,15 @@ def test_no_scoring_standard_in_the_app_panel_strings():
             low = v.lower()
             bad += [(lang, k, p) for p in SCALE_PHRASES if p.lower() in low]
     assert not bad, bad[:20]
+
+
+def test_card_layout_is_stored_per_target():
+    """整卡版式按推送目标分别存：Webhook 自己写了就用它的，没写跟全局；机器人频道用全局。"""
+    u1, u2 = "https://discord.com/api/webhooks/1/aaa", "https://discord.com/api/webhooks/2/bbb"
+    g = {"discord_card_layout": "wide", "discord_hooks": [{"name": "a", "url": u1, "layout": "tall"}, {"name": "b", "url": u2},
+                                                          {"name": "c", "url": u2 + "c", "layout": "sideways"}]}
+    hs = P.hooks(g)
+    assert hs[0]["layout"] == "tall" and "layout" not in hs[1] and "layout" not in hs[2]
+    assert P.hook_general(g, u1)["discord_card_layout"] == "tall"
+    assert P.hook_general(g, u2) is g and P.hook_general(g, "") is g
+    assert g["discord_card_layout"] == "wide"

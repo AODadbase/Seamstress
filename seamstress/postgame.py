@@ -2783,11 +2783,20 @@ def hooks(general: dict) -> list[dict]:
     out = []
     for h in general.get("discord_hooks") or []:
         if isinstance(h, dict) and valid_webhook(h.get("url", "")):
-            out.append({"name": str(h.get("name") or "Discord")[:40], "url": h["url"].strip()})
+            d = {"name": str(h.get("name") or "Discord")[:40], "url": h["url"].strip()}
+            if h.get("layout") in ("wide", "tall"):          # 整卡版式按推送目标分别存；没写 = 跟全局 discord_card_layout
+                d["layout"] = h["layout"]
+            out.append(d)
     old = str(general.get("discord_webhook") or "").strip()
     if old and valid_webhook(old) and not any(h["url"] == old for h in out):
         out.insert(0, {"name": "Discord", "url": old})
     return out
+
+
+def hook_general(general: dict, url: str) -> dict:
+    """发到这个 Webhook 时用的设置：它自己存了整卡版式就用它的，否则用全局的。"""
+    lay = next((h.get("layout") for h in hooks(general) if h["url"] == str(url or "").strip()), None)
+    return dict(general, discord_card_layout=lay) if lay else general
 
 
 def target_hook(general: dict) -> dict | None:
@@ -2898,7 +2907,7 @@ class PostGame:
 
     def _post_hook(self, rep: Report, url: str) -> tuple[bool, str]:
         """Webhook：Components V2 版（整卡 + 剧透段）在前，embed 降级版（分图）备用；图只在需要时画。"""
-        g = self.cfg.general
+        g = hook_general(self.cfg.general, url)
         lang = g.get("language", "zh")
         pack = card_bundle(rep, lang, g)
         v2 = webhook_v2(rep, lang, g, pack)
@@ -2950,6 +2959,7 @@ class PostGame:
         if m.get("bot"):
             ok, err = discord_bot.edit(g, rep, m)
         else:
+            g = hook_general(g, m.get("hook", ""))
             lang = g.get("language", "zh")
             pack = card_bundle(rep, lang, g)
             if m.get("v2"):
