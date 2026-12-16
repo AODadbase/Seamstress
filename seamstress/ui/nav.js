@@ -205,7 +205,7 @@ function cutStage(g, kind) {
         e.line.setAttribute('d', pl(ys));
         e.shade.setAttribute('d', pl(ys.map(y => y + dir * 7))); e.shade.setAttribute('opacity', (.42 * clamp(gap / 28, 0, 1) * (1 - .6 * k)).toFixed(3));   // 缝还窄时影子不压到对面那片布上
         e.rim.setAttribute('d', pl(ys.map(y => y + dir * .6))); e.rim.setAttribute('opacity', rim.toFixed(3));
-        e.lit.setAttribute('d', pl(ys.map(y => y - dir * 4)));   // 0-b：光晕整条压在布边里，停顿时的窄缝留给衬里 e.lit.setAttribute('opacity', (.32 * rim).toFixed(3));
+        e.lit.setAttribute('d', pl(ys.map(y => y - dir * 4))); e.lit.setAttribute('opacity', (.32 * rim).toFixed(3));   // 0-b：光晕整条压在布边里，停顿时的窄缝留给衬里
         let f = '';                                       // 毛边：每列一簇短纱线斜着探进缝里（同一个种子，随边走）
         for (let i = 1; i < xs.length - 1; i++) {
           const h = (i * 7919 + (dir > 0 ? 13 : 71)) % 97 / 97, len = 2 + h * 3.2;
