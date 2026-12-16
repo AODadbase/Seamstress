@@ -1,7 +1,7 @@
 """R211 tester suite (independent QA of 2.1.1 expectation adjustments). Offline, synthetic games only, no /tmp.
 
-Passing tests = properties that hold. `xfail(strict=True)` tests pin defects found in gates/R211-qa.md:
-they turn into failures (XPASS) once the defect is fixed, so whoever fixes it flips the marker.
+Passing tests = properties that hold. The tests under "defects" pinned B1 / S2 / S6 from gates/R211-qa.md as strict xfails;
+the defects are fixed ("R211 fix" commits) and the markers removed, so they now guard against regressions.
 """
 from __future__ import annotations
 
@@ -132,7 +132,7 @@ def test_store_contains_no_identifiers_after_learning(tmp_path):
 
 
 # ---------------------------------------------------------------- defects (see gates/R211-qa.md)
-@pytest.mark.xfail(strict=True, reason="R211-qa S2: a non-numeric value inside an otherwise valid table makes every scoring stage fail -> game unrated")
+# R211-qa S2 (fixed; was a strict xfail)
 def test_a_bad_value_inside_the_table_falls_back_to_unadjusted_scoring():
     g = game(9)
     adj = random_table(g, random.Random(9))
@@ -142,7 +142,7 @@ def test_a_bad_value_inside_the_table_falls_back_to_unadjusted_scoring():
     assert not rep.score8.get("unrated") and rep.score8["src"]["match"]
 
 
-@pytest.mark.xfail(strict=True, reason="R211-qa B1: .bad-* / .vN.bak backups are never purged and survive 'clear collected data'")
+# R211-qa B1 (fixed; was a strict xfail)
 def test_clear_removes_backups_of_calibration_data(tmp_path):
     p = tmp_path / "score_accum.json"
     p.write_text("{broken", encoding="utf-8")
@@ -153,7 +153,7 @@ def test_clear_removes_backups_of_calibration_data(tmp_path):
     assert sorted(os.listdir(tmp_path)) <= ["opgg_cache.json", "score_accum.json"]
 
 
-@pytest.mark.xfail(strict=True, reason="R211-qa S6: requests in flight during 'clear' write their results back into the cleared cache")
+# R211-qa S6 (fixed; was a strict xfail)
 def test_clear_during_fetch_leaves_the_cache_empty(tmp_path):
     def slow(body):
         time.sleep(0.3)
