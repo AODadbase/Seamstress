@@ -1,6 +1,6 @@
 // 名人堂称号 · ID 横幅特效（U6；Amendment 8c；分镜 §6a r3.2 / r3.3，参考实现 u0/src/r3.3/tfx33.js 的移植）。
-// 横幅 = 组排页一个成员的整张卡（.pt-mem）；也用在名人堂商店卡片的布样预览上（opt.swatch）。
-// TFX.mount(host, id, opt) 按 ui/tfx_map.js 的一条参数建特效层（底布渐变 + 名字区遮罩、纹理、边、家族演员、光、粒子、针），
+// 横幅 = 组排页一个成员的整张卡（.pt-mem）；也用在名人堂商店卡片的布样预览上（opt.swatch）。2.2 起横幅里没有平铺纹理（见 tframe.js）。
+// TFX.mount(host, id, opt) 按 ui/tfx_map.js 的一条参数建特效层（底布渐变 + 名字区遮罩、边、家族演员、光、粒子、针），
 //   几何按宿主的实际尺寸参数化（参考实现是固定 520 × 80）。mount 永远先 finish 旧动画、去掉 .tfx-play（T10：播放中换称号直接到新静态）。
 // TFX.play(host, trigger) 只播一次：加 .tfx-play，全部动画结束后去掉 → 回到静态标志样式（= 最后一帧）。没有任何 infinite、rAF 循环。
 //   trigger = 'equip'：由缎带那一端起针、走向名字（gate U0 r3.2 Improver 改进 1），并在缎带蝴蝶结上亮一次雾环；
@@ -28,91 +28,9 @@ function entry(id) {
   const r = M.T[id], o = {id}; M.F.forEach((k, i) => { o[k] = r[i]; }); return o;
 }
 
-// ---------------------------------------------------------------- 纹理（SVG pattern，静态；只有 opacity / clip 会动）
-function texture(kind, p, id, G, lc) {
-  const {W: w, H: h, gx0, gx1} = G, c0 = p[0], c1 = p[1] || p[0], c2 = p[2] || c1, T = tok();
-  const pat = (pw, ph, body, rot = 0) => `<pattern id="${id}" width="${pw}" height="${ph}" patternUnits="userSpaceOnUse"${rot ? ` patternTransform="rotate(${rot})"` : ''}>${body}</pattern>`;
-  const L = (x1, y1, x2, y2, c, sw = 1, o = 1) => `<line x1="${f1(x1)}" y1="${f1(y1)}" x2="${f1(x2)}" y2="${f1(y2)}" stroke="${c}" stroke-width="${sw}" stroke-opacity="${o}"/>`;
-  const Ci = (x, y, r, c, o = 1) => `<circle cx="${f1(x)}" cy="${f1(y)}" r="${r}" fill="${c}" fill-opacity="${o}"/>`;
-  const X = {
-    snow: () => pat(26, 22, Ci(5, 5, 1.1, c1) + Ci(18, 14, .9, c1) + Ci(11, 19, .7, c1)),
-    hex: () => pat(18, 31.2, `<path d="M9 0 L18 5.2 L18 15.6 L9 20.8 L0 15.6 L0 5.2Z M9 20.8 V31.2" fill="none" stroke="${c1}" stroke-width="1"/>`),
-    chevron: () => pat(16, 12, `<path d="M0 10 L8 2 L16 10" fill="none" stroke="${c1}" stroke-width="1.6"/>`),
-    scales: () => pat(12, 10, `<path d="M0 10 a6 6 0 0 1 12 0 M-6 5 a6 6 0 0 1 12 0 M6 5 a6 6 0 0 1 12 0" fill="none" stroke="${c1}" stroke-width="1.1"/>`),
-    mantle: () => pat(22, h, `<path d="M11 0 C6 ${f1(h * .38)} 16 ${f1(h * .62)} 11 ${h}" fill="none" stroke="${c1}" stroke-width="2.2"/><path d="M2 0 C-1 ${f1(h * .38)} 5 ${f1(h * .62)} 2 ${h}" fill="none" stroke="${c2}" stroke-width="1"/>`),
-    pips: () => pat(22, 22, Ci(5, 5, 1.6, c1) + Ci(11, 11, 1.6, c1) + Ci(17, 17, 1.6, c1)),
-    staff: () => pat(w, h, [0, 1, 2, 3, 4].map(i => L(gx0, h * .2 + i * h * .12, w, h * .2 + i * h * .12, c1, .8)).join('')),
-    tarot: () => pat(40, 40, `<path d="M20 6 L23 17 L34 20 L23 23 L20 34 L17 23 L6 20 L17 17Z" fill="none" stroke="${c1}" stroke-width=".9"/>`),
-    stars: () => pat(34, 26, Ci(6, 6, .9, c1) + Ci(24, 9, 1.2, c2) + Ci(15, 20, .8, c1) + Ci(30, 22, .7, c1)),
-    capefold: () => pat(40, h, `<path d="M0 0 C14 ${f1(h * .38)} 26 ${f1(h * .38)} 40 ${h}" fill="none" stroke="${c1}" stroke-width="2"/>`),
-    rune: () => pat(30, 26, `<path d="M5 20 L10 6 L15 20 M20 6 v14 M20 13 h6" fill="none" stroke="${c1}" stroke-width="1"/>`),
-    brushed: () => pat(w, 3, L(0, 1, w, 1, c2, .5)),
-    wheat: () => pat(14, 14, `<path d="M2 12 L12 2 M5 9 l-2 -3 M8 6 l-2 -3 M5 9 l3 2 M8 6 l3 2" stroke="${c1}" stroke-width="1"/>`),
-    pennant: () => pat(24, h, `<path d="M0 0 L12 16 L24 0" fill="${c1}" fill-opacity=".5"/>`),
-    segments5: () => pat(w, h, [0, 1, 2, 3, 4].map(i => `<rect x="${f1(gx0 + i * (w - gx0) / 5)}" y="${h - 5}" width="${f1((w - gx0) / 5 - 2)}" height="5" fill="${p[i % p.length]}"/>`).join('')),
-    mosaic: () => pat(20, 20, `<rect x="1" y="1" width="8" height="8" fill="${c0}" fill-opacity=".6"/><rect x="11" y="11" width="8" height="8" fill="${c2}" fill-opacity=".6"/><rect x="11" y="1" width="8" height="8" fill="${c1}" fill-opacity=".4"/>`),
-    plate: () => pat(26, 20, `<rect x="1" y="1" width="24" height="18" rx="2" fill="none" stroke="${c1}" stroke-width="1"/>` + Ci(4, 4, 1, c1) + Ci(22, 4, 1, c1) + Ci(4, 16, 1, c1) + Ci(22, 16, 1, c1)),
-    ledger: () => pat(w, 10, L(0, 9, w, 9, c1, .8)),
-    wave: () => pat(40, 16, `<path d="M0 8 q10 -8 20 0 q10 8 20 0" fill="none" stroke="${c1}" stroke-width="1.4"/>`),
-    veil: () => pat(6, 6, L(0, 0, 6, 0, c1, .6)),
-    specimen: () => pat(30, 26, `<rect x="2" y="2" width="26" height="22" rx="2" fill="none" stroke="${c1}" stroke-width="1"/>` + Ci(15, 13, 3, c2, .7)),
-    spiral: () => { const cx = (gx0 + w) / 2, cy = h / 2; let d = `M${f1(cx)} ${f1(cy)} m-4 0`; for (let i = 1; i <= 6; i++) d += ` a${4 * i} ${4 * i} 0 1 ${i % 2} ${i % 2 ? 8 * i : -8 * i} 0`; return pat(w, h, `<path d="${d}" fill="none" stroke="${c1}" stroke-width="1.1"/>`); },
-    laurel: () => pat(18, 14, `<path d="M2 12 Q9 2 16 12" fill="none" stroke="${c1}" stroke-width="1"/><ellipse cx="6" cy="7" rx="2.4" ry="1.2" transform="rotate(-40 6 7)" fill="${c1}" fill-opacity=".7"/><ellipse cx="12" cy="7" rx="2.4" ry="1.2" transform="rotate(40 12 7)" fill="${c1}" fill-opacity=".7"/>`),
-    columns: () => pat(26, h, `<rect x="8" y="${f1(h * .13)}" width="8" height="${f1(h * .74)}" fill="${c1}" fill-opacity=".45"/>` + L(5, h * .13, 19, h * .13, c1, 1.4) + L(5, h * .87, 19, h * .87, c1, 1.4)),
-    crenel: () => pat(20, h, `<path d="M0 1 h10 v6 h10" fill="none" stroke="${c1}" stroke-width="1.6"/>`),
-    // WS5（2.0.3 改名后重配）：英雄联盟意象的纹理（峡谷三路、河道、草丛、军阵、护甲、符文……），替换原来的裁缝布纹
-    lanes: () => pat(w, h, L(gx0, h * .22, w, h * .22, c1, .9) + L(gx0, h * .8, w, h * .8, c1, .9) + L(gx0, h, w, 0, c1, .9)),
-    riftmap: () => pat(w, h, `<path d="M${f1(gx0)} ${f1(h * .1)} C${f1(gx0 + (w - gx0) * .3)} ${f1(h * .7)} ${f1(gx0 + (w - gx0) * .6)} ${f1(h * .2)} ${w} ${f1(h * .9)}" fill="none" stroke="${c1}" stroke-width="2.2"/>` + L(gx0, h * .3, w, h * .3, c1, .6) + L(gx0, h * .72, w, h * .72, c1, .6)),
-    temper: () => pat(32, h, `<path d="M0 ${f1(h * .62)} q4 -3 8 0 q4 3 8 0 q4 -3 8 0 q4 3 8 0" fill="none" stroke="${c1}" stroke-width="1"/>` + L(0, h * .62 + 5, 32, h * .62 + 5, c1, .5)),
-    flow: () => pat(40, 10, `<path d="M0 5 C10 2 20 8 30 5 S40 4 40 5" fill="none" stroke="${c1}" stroke-width=".9"/>`),
-    gust: () => pat(36, 22, `<path d="M2 8 H20 c4 0 4 -5 1 -5 M10 16 H30 c4 0 4 5 1 5" fill="none" stroke="${c1}" stroke-width="1"/>`),
-    brush: () => pat(10, h, `<path d="M2 ${h} q1 -8 -1 -14 M5 ${h} q0 -10 2 -16 M8 ${h} q-1 -7 1 -11" fill="none" stroke="${c1}" stroke-width=".9"/>`),
-    palisade: () => pat(9, h, `<path d="M2.5 ${h} V${f1(h * .35)} L4.5 ${f1(h * .22)} L6.5 ${f1(h * .35)} V${h}Z" fill="${c1}" fill-opacity=".35" stroke="${c1}" stroke-width=".8"/>`),
-    current: () => pat(30, 14, `<path d="M0 4 q7.5 -3 15 0 q7.5 3 15 0 M0 11 q7.5 3 15 0 q7.5 -3 15 0" fill="none" stroke="${c1}" stroke-width=".9"/>`),
-    gears: () => pat(26, 26, `<circle cx="13" cy="13" r="6" fill="none" stroke="${c1}" stroke-width="2.4" stroke-dasharray="1.6 1.5"/><circle cx="13" cy="13" r="3.4" fill="none" stroke="${c1}" stroke-width=".8"/>`),
-    contours: () => pat(60, h, [.3, .55, .8].map((y, i) => `<path d="M0 ${f1(h * y)} C15 ${f1(h * (y - .18))} ${30 + i * 4} ${f1(h * (y + .14))} 60 ${f1(h * y)}" fill="none" stroke="${c1}" stroke-width=".8"/>`).join('')),
-    links: () => pat(20, 12, `<ellipse cx="7" cy="6" rx="4.5" ry="3" fill="none" stroke="${c1}" stroke-width="1"/><ellipse cx="13" cy="6" rx="4.5" ry="3" fill="none" stroke="${c1}" stroke-width="1"/>`),
-    arcs: () => pat(30, h, `<path d="M4 ${h - 4} Q14 ${f1(h * .2)} 28 6" fill="none" stroke="${c1}" stroke-width="1.1"/>`),
-    mail: () => pat(6, 6, `<circle cx="3" cy="3" r="2.4" fill="none" stroke="${c1}" stroke-width=".7"/><circle cx="0" cy="0" r="2.4" fill="none" stroke="${c1}" stroke-width=".7"/><circle cx="6" cy="0" r="2.4" fill="none" stroke="${c1}" stroke-width=".7"/><circle cx="0" cy="6" r="2.4" fill="none" stroke="${c1}" stroke-width=".7"/><circle cx="6" cy="6" r="2.4" fill="none" stroke="${c1}" stroke-width=".7"/>`),
-    surge: () => pat(70, 12, L(0, 3, 40, 3, c1, 1) + L(30, 9, 70, 9, c1, .8)),
-    ironplate: () => pat(20, 14, `<rect y="1" width="20" height="11" fill="${c1}" fill-opacity=".25"/>` + L(0, 1, 20, 1, c1, 1.2) + Ci(10, 6.5, 1.1, c1)),
-    sigil: () => pat(34, 30, `<circle cx="17" cy="15" r="8" fill="none" stroke="${c1}" stroke-width=".9"/><path d="M17 8 L23.1 18.5 H10.9Z" fill="none" stroke="${c1}" stroke-width=".8"/>`),
-    chain: () => pat(16, h, [.24, .7].map(y => `<ellipse cx="8" cy="${f1(h * y)}" rx="6" ry="2.6" fill="none" stroke="${c1}" stroke-width="1.1"/>`).join('')),
-    rays: () => pat(w, h, Array.from({length: 7}, (_, i) => L(w, 0, gx0 + i * (w - gx0) / 6, h, c1, .8)).join('')),
-    cracks: () => pat(48, h, `<path d="M6 0 L10 ${f1(h * .3)} L7 ${f1(h * .5)} L12 ${f1(h * .8)} L10 ${h} M10 ${f1(h * .3)} L16 ${f1(h * .4)}" fill="none" stroke="${c1}" stroke-width=".9"/>`),
-    souls: () => pat(24, h, `<path d="M6 ${h} C2 ${f1(h * .6)} 10 ${f1(h * .5)} 6 ${f1(h * .2)}" fill="none" stroke="${c1}" stroke-width=".9"/>` + Ci(6, h * .14, 1.2, c1)),
-    slashes: () => pat(14, 12, L(2, 10, 8, 2, c1, 1) + L(8, 12, 13, 5, c1, .8)),
-    twinslash: () => pat(22, h, L(2, h, 12, 0, c1, 1) + L(7, h, 17, 0, c1, 1)),
-    ridge: () => pat(30, h, `<path d="M0 ${f1(h * .45)} L8 ${f1(h * .2)} L15 ${f1(h * .38)} L22 ${f1(h * .12)} L30 ${f1(h * .45)}" fill="none" stroke="${c1}" stroke-width="1.1"/>`),
-    leaves: () => pat(18, 16, `<path d="M3 13 C3 7 9 4 14 3 C13 8 9 13 3 13Z" fill="${c1}" fill-opacity=".35" stroke="${c1}" stroke-width=".7"/>`),
-    rings: () => pat(w, h, [1, 2, 3, 4, 5, 6].map(i => `<circle cx="${w - 20}" cy="${f1(h / 2)}" r="${i * 12}" fill="none" stroke="${c1}" stroke-width=".8"/>`).join('')),
-    shieldwall: () => pat(18, h, `<path d="M3 ${f1(h * .28)} H15 V${f1(h * .55)} Q15 ${f1(h * .72)} 9 ${f1(h * .82)} Q3 ${f1(h * .72)} 3 ${f1(h * .55)}Z" fill="${c1}" fill-opacity=".3" stroke="${c1}" stroke-width=".8"/>`),
-    ingots: () => pat(20, 12, `<path d="M3 10 L5 4 H15 L17 10Z" fill="${c1}" fill-opacity=".35" stroke="${c1}" stroke-width=".7"/>`),
-    pulse: () => { let d = `M${f1(gx0)} ${f1(h / 2)}`; for (let x = gx0; x + 40 < w; x += 60) d += ` H${f1(x + 24)} l3 -8 l4 16 l3 -8`; return pat(w, h, `<path d="${d} H${w}" fill="none" stroke="${c1}" stroke-width="1"/>`); },
-    barrier: () => pat(w, h, [10, 22, 34, 46, 58].map(r => `<path d="M${w} ${f1(h / 2 - r)} A${r} ${r} 0 0 0 ${w} ${f1(h / 2 + r)}" fill="none" stroke="${c1}" stroke-width=".9"/>`).join('')),
-    tide: () => pat(30, 16, `<path d="M0 12 C8 4 16 4 20 9 C21 6 18 4 16 6" fill="none" stroke="${c1}" stroke-width="1"/>`),
-    starburst: () => pat(40, 30, `<path d="${STAR4(8, 8, 3)} ${STAR4(28, 20, 2)}" fill="${c1}"/>`),
-    spears: () => pat(12, h, L(6, h, 6, h * .25, c1, .9) + `<path d="M4.5 ${f1(h * .3)} L6 ${f1(h * .1)} L7.5 ${f1(h * .3)}Z" fill="${c1}"/>`),
-    suits: () => pat(30, 28, `<path d="M8 4 L11 8 L8 12 L5 8Z" fill="none" stroke="${c1}" stroke-width=".9"/>` + Ci(22, 17, 1.6, c1) + Ci(20, 20, 1.6, c1) + Ci(24, 20, 1.6, c1) + L(22, 19, 22, 23, c1, .9)),
-    blast: () => pat(w, h, Array.from({length: 12}, (_, i) => { const t = i * Math.PI / 6, cx = w - 30, cy = h / 2; return L(cx + Math.cos(t) * 10, cy + Math.sin(t) * 10, cx + Math.cos(t) * 44, cy + Math.sin(t) * 44, c1, .9); }).join('')),
-    masonry: () => pat(24, 12, `<path d="M0 .5 H24 M0 6.5 H24 M6 .5 V6.5 M18 6.5 V12.5" fill="none" stroke="${c1}" stroke-width=".9"/>`),
-    rivets: () => pat(14, 14, Ci(7, 7, 1.6, c1) + Ci(6.5, 6.5, .5, T.mist, .7)),
-    smoke: () => pat(40, h, `<path d="M0 ${f1(h * .7)} C10 ${f1(h * .5)} 14 ${f1(h * .9)} 22 ${f1(h * .6)} S36 ${f1(h * .3)} 40 ${f1(h * .5)}" fill="none" stroke="${c1}" stroke-width="2" stroke-opacity=".6"/><path d="M0 ${f1(h * .3)} C12 ${f1(h * .15)} 26 ${f1(h * .45)} 40 ${f1(h * .25)}" fill="none" stroke="${c2}" stroke-width=".8"/>`),
-    warpaint: () => pat(30, h, `<path d="M4 ${f1(h * .8)} L12 ${f1(h * .2)} M9 ${f1(h * .85)} L17 ${f1(h * .25)} M14 ${f1(h * .9)} L22 ${f1(h * .3)}" fill="none" stroke="${c1}" stroke-width="2.2" stroke-opacity=".6" stroke-linecap="round"/>`),
-    incline: () => pat(w, h, L(gx0, h - 3, w, 8, c1, 1) + L(gx0, h - 12, w, -1, c1, .6) + L(gx0 + 30, h, w, 17, c1, .6)),
-    pentas: () => pat(30, 26, `<path d="${STAR5(8, 8, 3)} ${STAR5(22, 19, 2.4)}" fill="${c1}"/>`),
-    filigree: () => pat(32, 20, `<path d="M2 10 C2 4 10 4 10 10 C10 14 6 14 6 11 M30 10 C30 16 22 16 22 10 C22 6 26 6 26 9" fill="none" stroke="${c1}" stroke-width=".9"/>`),
-    snips: () => pat(28, h, `<path d="M6 ${f1(h * .3)} q6 4 12 0 M14 ${f1(h * .75)} q6 -4 12 0" fill="none" stroke="${c1}" stroke-width="1.1"/>`),
-    ranks: () => pat(10, 9, `<path d="M2 7 a3 3 0 0 1 6 0Z" fill="${c1}" fill-opacity=".35" stroke="${c1}" stroke-width=".6"/>`),
-    sprigs: () => pat(22, 18, `<path d="M3 16 C8 12 12 8 19 3" fill="none" stroke="${c1}" stroke-width=".8"/><ellipse cx="8" cy="10" rx="2.6" ry="1.2" transform="rotate(-50 8 10)" fill="${c1}" fill-opacity=".6"/><ellipse cx="15" cy="9" rx="2.6" ry="1.2" transform="rotate(20 15 9)" fill="${c1}" fill-opacity=".6"/>`),
-    denticle: () => pat(8, 6, `<path d="M0 5 L4 1 L8 5" fill="none" stroke="${c1}" stroke-width=".9"/>`),
-    mist: () => pat(w, h, `<path d="M${f1(gx0)} ${f1(h * .7)} C${f1(gx0 + 40)} ${f1(h * .4)} ${f1(w - 60)} ${f1(h * .95)} ${w} ${f1(h * .45)}" fill="none" stroke="${c1}" stroke-width="3" stroke-opacity=".5"/><path d="M${f1(gx0 + 20)} ${f1(h * .3)} C${f1(gx0 + 70)} ${f1(h * .1)} ${f1(w - 40)} ${f1(h * .6)} ${w} ${f1(h * .2)}" fill="none" stroke="${T.lace}" stroke-width="1.6" stroke-opacity=".45"/>`),
-    // U6（gate U0 §3.2）：只有颜色区分的条目补的纹理（长线 / 同心结）
-    meander: () => pat(64, h, `<path d="M0 ${f1(h * .5)} C16 ${f1(h * .2)} 32 ${f1(h * .8)} 48 ${f1(h * .5)} S64 ${f1(h * .35)} 64 ${f1(h * .5)}" fill="none" stroke="${c1}" stroke-width="1.1"/>`),
-    lattice: () => pat(16, 16, `<path d="M8 1 L15 8 L8 15 L1 8Z M8 5 L11 8 L8 11 L5 8Z" fill="none" stroke="${c1}" stroke-width=".9"/>`),
-  };
-  return (X[kind] || (() => pat(6, 6, L(0, 6, 6, 0, c1, 1))))();
-}
+// 纹理：2.2（BACKLOG-2.2 0-d）起不再用 SVG pattern 平铺进横幅 / 布样——George："称号特效应该是叠加在整个 UI 上、有品味，而不是平铺"。
+// 称号的出场改由 tframe.js 的全屏画框承担（body 下，演一次 → 静止滚边 + 角饰）；横幅只留底布渐变、边、绣章、一次性的光与粒子。
+// tfx_map.js 里的 tex / tex_op 字段保留（生成物，gen_tfx_map.py 的唯一性校验还用它），这里不再读。
 
 // ---------------------------------------------------------------- 几何
 // 圆角矩形（内缩 i）；from = 'tl' 从左上顺时针（首次出现），'rb' 从缎带那一端（右栏左沿 G.rx 的上缘）逆时针（装备，走向名字）
@@ -223,7 +141,6 @@ const zig = (x0, x1, y, a, step) => { let d = `M${f1(x0)} ${f1(y)}`; for (let x 
 const wave = (x0, x1, y, a, per) => { let d = `M${f1(x0)} ${f1(y)}`; for (let x = x0; x < x1; x += per) d += ` q${f1(per / 4)} ${-a} ${f1(per / 2)} 0 q${f1(per / 4)} ${a} ${f1(per / 2)} 0`; return d; };
 const HEART = 'M10 17 C3 12 3 6 7 5 C9 4.5 10 6 10 7 C10 6 11 4.5 13 5 C17 6 17 12 10 17Z';
 const HEX = (x, y, r) => `M${f1(x)} ${f1(y - r)} L${f1(x + r * .866)} ${f1(y - r / 2)} L${f1(x + r * .866)} ${f1(y + r / 2)} L${f1(x)} ${f1(y + r)} L${f1(x - r * .866)} ${f1(y + r / 2)} L${f1(x - r * .866)} ${f1(y - r / 2)}Z`;
-const STAR4 = (x, y, r) => `M${f1(x)} ${f1(y - r)} L${f1(x + r * .28)} ${f1(y)} L${f1(x)} ${f1(y + r)} L${f1(x - r * .28)} ${f1(y)}Z M${f1(x - r)} ${f1(y)} L${f1(x)} ${f1(y + r * .28)} L${f1(x + r)} ${f1(y)} L${f1(x)} ${f1(y - r * .28)}Z`;
 const STAR5 = (x, y, r) => 'M' + Array.from({length: 10}, (_, i) => { const a = (i * 36 - 90) * Math.PI / 180, q = i % 2 ? r * .42 : r; return `${f1(x + Math.cos(a) * q)} ${f1(y + Math.sin(a) * q)}`; }).join(' L') + 'Z';
 const SHEARS = (K, sc, col) => {            // 小剪刀：两片刃 + 两个指环，支点在 (0,0)；返回 [上刃, 下刃]
   const blade = sg => `<path d="M0 0 L${9 * sc} ${-1.4 * sg * sc} Q${10 * sc} 0 ${9 * sc} ${.4 * sg * sc} L0 ${1.2 * sg * sc}Z" fill="${K.silver}"/><circle cx="${-4 * sc}" cy="${3.4 * sg * sc}" r="${2.3 * sc}" fill="none" stroke="${col}" stroke-width="1.2" vector-effect="non-scaling-stroke"/><path d="M0 0 L${-2.6 * sc} ${2 * sg * sc}" stroke="${col}" stroke-width="1.2" vector-effect="non-scaling-stroke"/>`;
@@ -485,7 +402,7 @@ function mount(host, id, opt = {}) {
   watch(host);
   host._tfxStale = false;
   const T = tok(), G = measure(host, opt), uid = 'tfx' + (++UID), p = t.palette, fam = t.family, tier = t.tier, LC = t.line;
-  const ids = {tex: uid + 't', film: uid + 'f', draw: uid + 'd', drawR: uid + 'r', clip: uid + 'c', tz: uid + 'z'};
+  const ids = {film: uid + 'f', draw: uid + 'd', drawR: uid + 'r', clip: uid + 'c', tz: uid + 'z'};
   host.classList.add('tfx'); host.dataset.family = fam; host.dataset.tier = tier; host.dataset.tfxId = id;
   host.style.setProperty('--tfx-grad', t.grad);
   host.style.setProperty('--tfx-nz', f1(G.nz) + 'px');
@@ -501,8 +418,6 @@ function mount(host, id, opt = {}) {
     + `<linearGradient id="${ids.tz}g" gradientUnits="userSpaceOnUse" x1="0" x2="${w}" y1="0" y2="0"><stop offset="${f2(G.nz / w)}" stop-color="#fff" stop-opacity="0"/><stop offset="${f2(Math.min(1, (G.nz + w * .18) / w))}" stop-color="#fff"/></linearGradient>`
     + `<mask id="${ids.tz}" maskUnits="userSpaceOnUse" x="-12" y="-12" width="${w + 24}" height="${h + 24}"><rect x="-12" y="-12" width="${w + 24}" height="${h + 24}" fill="url(#${ids.tz}g)"/></mask>`;
   let g = '';
-  // 纹理（U6 r2 体系问题 a：白银档 .30 起，看得见；名字区由 tz 遮罩从 0 渐到 1）
-  if (t.tex !== 'none') { defs += texture(t.tex, p, ids.tex, G, LC); g += `<g class="tfx-tex" style="opacity:${t.tex_op}" clip-path="url(#${ids.clip})" mask="url(#${ids.tz})"><rect width="${w}" height="${h}" fill="url(#${ids.tex})"/></g>`; }
   // 边：针线 / 圣洁两族由针缝出来（遮罩路径 pathLength 1）；装备时用从缎带那一端起针的路径
   const drawn = fam === 'stitch' || fam === 'hallowed';
   if (drawn) {
@@ -683,9 +598,6 @@ html[data-motion=full] .tfx-play[data-family=bond]:not(.tfx-equip){--tfx-mo:var(
 html[data-motion=full] .tfx-play[data-family=blade]:not(.tfx-equip) .tfx-bgw{-webkit-mask-image:linear-gradient(90deg,transparent calc(var(--tfx-gc) - var(--tfx-m)),#000 calc(var(--tfx-gc) - var(--tfx-m) + 24px),#000 calc(var(--tfx-gc) + var(--tfx-m) - 24px),transparent calc(var(--tfx-gc) + var(--tfx-m)));mask-image:linear-gradient(90deg,transparent calc(var(--tfx-gc) - var(--tfx-m)),#000 calc(var(--tfx-gc) - var(--tfx-m) + 24px),#000 calc(var(--tfx-gc) + var(--tfx-m) - 24px),transparent calc(var(--tfx-gc) + var(--tfx-m)));animation:tfx-mo calc(var(--tfx-dur)*.55) var(--ease-out) calc(var(--tfx-dur)*.12) backwards}
 /* 金线：从上缘往下染 */
 html[data-motion=full] .tfx-play[data-family=fortune]:not(.tfx-equip) .tfx-bgw{-webkit-mask-image:linear-gradient(180deg,#000 calc(var(--tfx-m) - 20px),transparent var(--tfx-m));mask-image:linear-gradient(180deg,#000 calc(var(--tfx-m) - 20px),transparent var(--tfx-m));animation:tfx-mt calc(var(--tfx-dur)*.6) var(--ease-sew) calc(var(--tfx-dur)*.05) backwards}
-.tfx-play .tfx-tex{animation:tfx-fade calc(var(--tfx-dur)*.45) var(--ease-out) calc(var(--tfx-dur)*.3) backwards}
-.tfx-play:is([data-family=weave],[data-family=rally]) .tfx-tex{animation:tfx-wipe-l calc(var(--tfx-dur)*.7) var(--tfx-ease,var(--ease-sew)) 0ms backwards}
-.tfx-equip:is([data-family=weave],[data-family=rally]) .tfx-tex{animation-name:tfx-wipe-r}
 .tfx-play .tfx-edge{animation:tfx-fade calc(var(--tfx-dur)*.35) var(--ease-out) calc(var(--tfx-dur)*.3) backwards}
 .tfx-play .tfx-tier{animation:tfx-fade calc(var(--tfx-dur)*.3) var(--ease-out) calc(var(--tfx-dur)*.6) backwards}
 .tfx-play .tfx-quilt{animation:tfx-draw calc(var(--tfx-dur)*.55) var(--ease-sew) calc(var(--tfx-dur)*.1) backwards}
@@ -741,8 +653,6 @@ html[data-motion=full] .tfx-play[data-family=fortune]:not(.tfx-equip) .tfx-bgw{-
 @keyframes tfx-mr{from{--tfx-m:0px}to{--tfx-m:calc(var(--tfx-w) + 120px)}}
 @keyframes tfx-mo{from{--tfx-m:24px}to{--tfx-m:calc(var(--tfx-w) + 40px)}}
 @keyframes tfx-mt{from{--tfx-m:0%}to{--tfx-m:calc(100% + 20px)}}
-@keyframes tfx-wipe-l{from{clip-path:inset(0 calc(100% - var(--tfx-nz)) 0 0)}to{clip-path:inset(0 0 0 0)}}
-@keyframes tfx-wipe-r{0%{clip-path:inset(0 0 0 100%)}85%{clip-path:inset(0 0 0 var(--tfx-nz))}100%{clip-path:inset(0 0 0 0)}}
 @keyframes tfx-draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
 @keyframes tfx-draw-r{from{stroke-dashoffset:-1}to{stroke-dashoffset:0}}
 @keyframes tfx-needle{from{offset-distance:0%}to{offset-distance:100%}}

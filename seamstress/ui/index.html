@@ -67,6 +67,7 @@
   --stagger:40ms; --d-hold:1600ms; --d-toast:2400ms; --d-toast-act:5000ms; --idle-after:3000ms;
   --weave-veil:82%;                    /* 经纬布叠在卡片 / 顶栏 / 币胶囊上：同色面纱盖住 82%，织纹只透出约 3–4%（Improver §3） */
   --d-coin-merge:1000ms;               /* 1 秒内连赚合并成一个 "+N"（COIN.earn） */
+  --d-seen:1000ms;                     /* 名人堂 NEW 已读判定：卡片在视口里连续停够这么久才算看过（visual-language §4.3） */
   --d-splash:2300ms; --d-wizard-at:2200ms;   /* 启动画面移除；首次向导在画面收起前 100ms 打开 */
   --t-splash-cut:400ms; --t-splash-open:1250ms;   /* WS1：启动画面的时间点——剪刀落入；幕布分开（--d-hero） */
   --shears-splash:clamp(120px,20vh,200px);         /* WS1：启动画面剪刀身长（蝴蝶结顶 → 刃尖） */
@@ -84,6 +85,7 @@
   /* 字体：--sans 正文与玩家名字（22px 600）；--display 只给品牌字与标题；--chalk-font 只给"粉笔批注"（雷达轴、封口提示、空状态说明） */
   --sans:"PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Noto Sans SC","Noto Sans CJK SC","Hiragino Sans","Malgun Gothic",system-ui,sans-serif;
   --display:"Cinzel","Trajan Pro","Times New Roman",serif;
+  --mono:ui-monospace,"SF Mono",Menlo,"Cascadia Mono",Consolas,monospace;   /* 等宽信息条里的数字与数字标点（visual-language §2.4）；中文与 · 仍走 --sans */
   --chalk-font:"Seamstress Chalk",var(--sans);
 }
 @supports (transition-timing-function:linear(0,1)){
@@ -1094,6 +1096,7 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
 <script src="party.js"></script>
 <script src="tfx_map.js"></script>
 <script src="tfx.js"></script>
+<script src="tframe.js"></script>
 <script src="fame.js"></script>
 <script src="debrief.js"></script>
 <script>
@@ -2098,6 +2101,7 @@ function renderSettings() {
   if (curSec === 'general') {
     row(t('language'), selCtl(Object.entries(LANGS), g.language || LANG, v => g.language = v), t('lang_d'));
     row(t('motion_level'), selCtl([['full', t('motion_full')], ['lite', t('motion_lite')], ['off', t('motion_off')]], g.motion_level || 'full', v => g.motion_level = v), t('motion_level_d'));
+    row(t('title_frame'), selCtl([['on', t('title_frame_on')], ['ribbon', t('title_frame_ribbon')], ['off', t('title_frame_off')]], g.title_frame || 'on', v => g.title_frame = v), t('title_frame_d'));
     presetCard(card()); box = null;
   } else if (curSec === 'player') {
     card().append(playerPicker(g, () => renderSettings()));
@@ -2460,7 +2464,7 @@ function playerPicker(g, rerender, onTest) {
 async function saveSettings() {
   const langChanged = (draft.general.language || LANG) !== LANG;
   SET = await api('settings_save', draft); renderDc();
-  applyDebug(); MO.sync();
+  applyDebug(); MO.sync(); if (window.TFRAME) TFRAME.sync();
   closeSettings();
   if (langChanged) setLang(SET.general.language);
   toast(t('saved'));

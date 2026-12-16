@@ -59,7 +59,7 @@ E.spring = E.pop;
 // 时长：读 :root 的 --d-* token（分镜 0.3），JS 里不写字面毫秒。MO.D.fast === 140 等。
 const D_NAMES = ['anticip', 'snip', 'instant', 'fold', 'fast', 'lite', 'base', 'shake', 'cut', 'pop', 'slow', 'roll', 'ring-sm', 'mist',
   'track', 'cloth', 'enter', 'flight', 'ring', 'seam', 'edge', 'hero', 'tfx-prism', 'tfx-stagger', 'hold', 'toast', 'toast-act',
-  'coin-merge', 'splash', 'wizard-at', 'wheel-gap', 'wheel-cool', 'flick', 'nav-burst', 'hint', 'reveal-hold', 'reveal'];
+  'coin-merge', 'splash', 'wizard-at', 'wheel-gap', 'wheel-cool', 'flick', 'nav-burst', 'hint', 'reveal-hold', 'reveal', 'seen'];
 const D = {};
 const readD = () => {
   const cs = getComputedStyle(document.documentElement);

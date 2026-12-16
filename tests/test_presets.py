@@ -32,7 +32,8 @@ H1_EXCLUDE = ("language player player_confirmed league_path discord_hooks discor
               "discord_comments discord_achievements discord_card_layout "
               "report_trends_visible "
               "opgg_ref score_learn "
-              "voice_enabled voice_user_id voice_name voice_lang voice_volume voice_when").split()  # R212：语音播报（本机选择）；round 4：面板走势开关（界面状态）；R211：联网查询 / 本机数据开关；R210 round 2：跟频道走；WS3：机器人（机密）
+              "voice_enabled voice_user_id voice_name voice_lang voice_volume voice_when "
+              "title_frame").split()  # R212：语音播报（本机选择）；round 4：面板走势开关（界面状态）；R211：联网查询 / 本机数据开关；R210 round 2：跟频道走；WS3：机器人（机密）
 SECRET_HOOK = "https://discord.com/api/webhooks/123/SECRET-TOKEN"
 SECRET_RELAY = "https://relay-secret.example.workers.dev"
 

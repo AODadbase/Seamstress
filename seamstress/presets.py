@@ -52,6 +52,7 @@ EXCLUDE = ("language", "player", "player_confirmed", "league_path", "discord_hoo
            "opgg_ref", "score_learn",    # R211：联网查询 / 本机数据的开关是这台电脑的选择，不跟预设走
            # R212：语音播报（用户 ID、这台电脑上的系统声音都是本机的选择）
            "voice_enabled", "voice_user_id", "voice_name", "voice_lang", "voice_volume", "voice_when",
+           "title_frame",                # 2.2：称号外框开 / 只缎带 / 关是这台电脑的显示偏好
            # WS3：团战时刻显示开关 + 迁移标记 + Discord 机器人（token 等是机密，绝不进预设）
            "show_solo_kill", "show_double_kill", "show_triple_kill", "show_quadra_kill", "fight_v",
            "discord_mode", "discord_bot_token", "discord_app_id", "discord_public_key", "discord_channel_id")
