@@ -120,6 +120,8 @@ DEFAULT_GENERAL = {
     "voice_lang": "auto",         # auto（跟界面语言）/ zh / en
     "voice_volume": 0.8,          # 0–1
     "voice_when": "both",         # both / win / loss
+    # ---- 2.2 UI 修 bug 轮次 2（BACKLOG-2.2 0-d）----
+    "title_frame": "on",          # 设置 › 常规"称号外框"：on（装备时全屏画框演出一次 + 窗口边缘常驻滚边）/ ribbon（只留名字旁的缎带）/ off（画框与成员卡横幅都关）
     # ---- 2.1.4（R214）：AI 赛后语音（可切换；key 只存在本机设置里，不进预设、不进日志）----
     "voice_engine_mode": "classic",   # classic（句子池 + 系统声音，免费）/ ai（DeepSeek 写词 + Azure 配音，自备 key）
     "ai_deepseek_key": "",
@@ -147,6 +149,8 @@ NEW_GENERAL_KEYS_2_1_1 = ("opgg_ref", "score_learn")
 # 2.1.2（R212）：赛后语音播报
 NEW_GENERAL_KEYS_2_1_2 = ("voice_enabled", "voice_user_id", "voice_name", "voice_lang", "voice_volume", "voice_when")
 
+# 2.2 UI 修 bug 轮次 2：称号外框开关
+NEW_GENERAL_KEYS_2_2 = ("title_frame",)
 # 2.1.4（R214）：AI 赛后语音（ai_deepseek_model 是隐藏的，不在设置页）
 NEW_GENERAL_KEYS_2_1_4 = ("voice_engine_mode", "ai_deepseek_key", "ai_azure_key", "ai_azure_region", "ai_azure_voice",
                           "ai_daily_cap")
@@ -168,7 +172,7 @@ SETTINGS_GENERAL_KEYS = ("fade_out_ms", "fade_in_ms", "music_volume", "min_play_
                          "discord_report", "discord_webhook", "discord_enemy", "discord_hooks", "discord_target",
                          "overlay", "overlay_clickthrough", "overlay_opacity", "overlay_x", "overlay_y") \
     + NEW_GENERAL_KEYS_2_0_2 + NEW_GENERAL_KEYS_2_0_3 + NEW_GENERAL_KEYS_2_1_0_UI + NEW_GENERAL_KEYS_2_1_0_STATE + NEW_GENERAL_KEYS_2_1_1 \
-    + NEW_GENERAL_KEYS_2_1_2 + NEW_GENERAL_KEYS_2_1_4
+    + NEW_GENERAL_KEYS_2_1_2 + NEW_GENERAL_KEYS_2_1_4 + NEW_GENERAL_KEYS_2_2
 SETTINGS_MOMENT_KEYS = ("enabled", "team", "game_volume", "cooldown")
 
 DEFAULT_MOMENT = {
@@ -380,6 +384,8 @@ def _clean_general(k: str, v):
             return 0.8
     if k == "voice_when":
         return v if v in ("both", "win", "loss") else "both"
+    if k == "title_frame":
+        return v if v in ("on", "ribbon", "off") else "on"
     if k == "voice_lang":
         return v if v in ("auto", "zh", "en") else "auto"
     if k in ("voice_user_id", "voice_name"):

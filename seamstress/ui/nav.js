@@ -1,8 +1,8 @@
 // E.13 主屏切换：配乐 ⇄ 组排。WS1（2.0.3，George 2026-12-08 追加，取代 N1 的跟手剪切）：
 // 鼠标只有一种切法——在软件左半边起手、从左往右划一道。划过约 48px（以水平为主）后，圣洁剪（r3.5）在**起手点**张开待命，
 // 一条裁缝粉笔线跟着指针画出来；拖动中什么都不切。松手时判定"一整道从左到右的划线"（ACCEPT）：不够 → 粉笔淡出、剪刀收起，什么都不发生；
-// 够 → 剪刀从起手点沿粉笔线一路剪到终点（格温 Q：4 短剪，第 4 剪张开蓄力到 42°，末剪最狠；圣雾光、线头 / 布屑），
-// 布沿剪口分成上下两片退开，露出另一页（cutAlong，全程 --d-hero）。针织成就整页上同样划：剪开的是整页本身，露出"另一页"（以下层页为基准）。
+// 够 → 剪刀从起手点沿粉笔线一路剪到终点（BACKLOG-2.2 0-b：3 短剪，第 3 剪张开蓄力到 42°，末剪最狠；圣雾光、线头 / 布屑），
+// 停 --d-reveal-hold（缝里露出衬里），布沿剪口分成上下两片退开，露出另一页（cutAlong，剪 480 + 停 80 + 揭示 400 = 960ms）。针织成就整页上同样划：剪开的是整页本身，露出"另一页"（以下层页为基准）。
 // 触控板横扫 / 启动后第一次点把手 = 同一刀，沿一条水平粉笔线（synthPath）；之后的点击 = 布片滑动（clickSwitch）；键盘一律只淡入淡出。
 // 只用 token（MO.D / MO.E）；全部动效接 motion.js 的共享时钟（__moAdv 可冻结、逐帧推进）；只动 transform / opacity / 线段端点 / clip-path。
 {
@@ -115,21 +115,30 @@ function verdict(G, W) {
           ok: dx >= need && Math.abs(dy) <= ACCEPT.slope * dx && G.dev <= ACCEPT.slope * dx && G.back <= ACCEPT.back * dx};
 }
 
-// ---------- 时间轴（全部由 token 推出，总长 --d-hero） ----------
-// 0 预备：剪刀张到 36°、往回收 6px（--d-anticip --ease-in-out）→ 4 次短剪（每次 2 × --d-snip：合 40% --ease-out 到 0°、开 60% --ease-in-out 到 30°；
-// 合拢时向前咬 ×1.6、张开时 ×.55）；第 4 次张开蓄力到 42° → 末剪（--d-snip --ease-out）刃尖到终点 → 铆钉"咔嚓"（--d-anticip --ease-pop）+ 雾环 +
-// 线头 / 布屑 → 剪刀 --d-fold 淡出（顺着线再滑 10px）；末剪合拢起，布沿剪口分成上下两片退开（剪口两端的布再用 --d-anticip 撕到两边），--d-hero 结束
+// ---------- 时间轴（全部由 token 推出；BACKLOG-2.2 0-b / ui-skill §4.1：压缩剪、拉长揭示） ----------
+// 剪（0–480）：预备：剪刀张到 36°、往回收 6px（--d-anticip --ease-in-out）→ 3 次短剪（每次 2 × --d-snip：合 40% --ease-out 到 0°、开 60% --ease-in-out
+// 到 30°；合拢时向前咬 ×1.6、张开时 ×.55）；第 3 次张开蓄力到 42° → 末剪（--d-snip --ease-out）刃尖到终点 → 铆钉"咔嚓"（--d-anticip --ease-pop）
+// + 切口亮一次（--d-fold）+ 雾环 + 线头 / 布屑 → 剪刀 --d-fold 淡出（顺着线再滑 10px）。
+// 停顿（480–560，--d-reveal-hold）：两片布只分开 --reveal-gap（--d-anticip 内撕开），缝里露出静止的衬里（--lining）。
+// 揭示（560–960，--d-reveal）：两片布 --ease-out 上下退开（剪口两端的布最多晚 --d-anticip），衬里不动（视差）、--d-fold 内淡出，
+// 新屏 scale(--reveal-scale → 1) --ease-out、--bg-deep 遮罩 opacity --reveal-veil → 0（ui-skill §4.1：.2 → 0；r1 是 .6，新屏发灰太久）。
+// （review r1：原来用 --ease-in-out，停顿 80ms 后布又几乎不动 ~100ms、衬里盖到 ~800ms，标题 720–750ms 才可读；改 --ease-out + 衬里 --d-fold 后 640–670ms 可读）
+// 输入（§3.4"只作用在看得见的东西上"）：open 前按下 = 跳到终态、这一下不激活任何东西；open 起按在缝里 = 跳到终态并落在新屏上，缝外 = 跳到终态并吞掉。end（960）静止，什么都不留
+// 揭示的三个几何 / 透明度 token（:root，不是时长）：停顿时两片布之间的缝（px，6–10）、新屏起始缩放、遮罩起始透明度。每次开剪读一次
+const revealTok = () => { const cs = getComputedStyle(document.documentElement), n = (k, d) => { const v = parseFloat(cs.getPropertyValue(k)); return isFinite(v) ? v : d; };
+  return {gap: n('--reveal-gap', 10), scale: n('--reveal-scale', 1), veil: n('--reveal-veil', 0)}; };
 function cutTL() {
   const a = D.anticip, c = 2 * D.snip, ph = [{t0: 0, t1: a, th: READY, e: E.inOut, w: 0}];
   let t = a;
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 3; i++) {
     ph.push({t0: t, t1: t + .4 * c, th: 0, e: E.out, w: 1.6, close: 1});
-    ph.push({t0: t + .4 * c, t1: t + c, th: i < 3 ? OPEN : CHARGE, e: E.inOut, w: .55});
+    ph.push({t0: t + .4 * c, t1: t + c, th: i < 2 ? OPEN : CHARGE, e: E.inOut, w: .55});
     t += c;
   }
   ph.push({t0: t, t1: t + D.snip, th: 0, e: E.out, w: 1.6, close: 1, last: 1});
-  const fin = t + D.snip;
-  return {ph, fin, end: D.hero, fade0: fin + a, fade1: fin + a + D.fold, ring: fin + D.stagger};
+  const fin = t + D.snip, open = fin + D.revealHold;
+  // 雾环（次要动作，晚 --stagger）跟着剪刀和衬里一起收：open + --d-fold 前退完，不压在揭示后半段的新屏上
+  return {ph, fin, open, end: open + D.reveal, fade0: fin + a, fade1: fin + a + D.fold, ring: fin + D.stagger, ringEnd: open + D.fold};
 }
 
 // ---------- 画面（.mo-layer 上的一组节点；结束即删） ----------
@@ -144,7 +153,7 @@ function cutStage(g, kind) {
     ed[k] = {
       shade: sv('path', {style: 'stroke:var(--bg-deep);fill:none', 'stroke-width': 14, 'stroke-linejoin': 'round', opacity: .42}, edges),
       lit: sv('path', {style: 'stroke:var(--mist);fill:none', 'stroke-width': 7, 'stroke-linejoin': 'round', opacity: 0}, edges),   // M1：剪开的布边带一道圣雾光晕
-      rim: sv('path', {style: 'stroke:var(--mist);fill:none', 'stroke-width': 2, 'stroke-linejoin': 'round'}, edges),
+      rim: sv('path', {style: 'stroke:var(--mist);fill:none', 'stroke-width': 1.2, 'stroke-linejoin': 'round'}, edges),
       line: sv('path', {style: 'stroke:var(--silver-lo);fill:none', 'stroke-width': 1, 'stroke-linejoin': 'round'}, edges),
       fray: sv('path', {style: 'stroke:var(--silver-lo);fill:none', 'stroke-width': .8, 'stroke-linecap': 'round'}, edges),
     };
@@ -200,8 +209,8 @@ function cutStage(g, kind) {
         const e = ed[key];
         e.line.setAttribute('d', pl(ys));
         e.shade.setAttribute('d', pl(ys.map(y => y + dir * 7))); e.shade.setAttribute('opacity', (.42 * clamp(gap / 28, 0, 1) * (1 - .6 * k)).toFixed(3));   // 缝还窄时影子不压到对面那片布上
-        e.rim.setAttribute('d', pl(ys.map(y => y + dir * 1.4))); e.rim.setAttribute('opacity', rim.toFixed(3));
-        e.lit.setAttribute('d', pl(ys.map(y => y - dir * 1.5))); e.lit.setAttribute('opacity', (.32 * rim).toFixed(3));
+        e.rim.setAttribute('d', pl(ys.map(y => y + dir * .6))); e.rim.setAttribute('opacity', rim.toFixed(3));
+        e.lit.setAttribute('d', pl(ys.map(y => y - dir * 4))); e.lit.setAttribute('opacity', (.32 * rim).toFixed(3));   // 0-b：光晕整条压在布边里，停顿时的窄缝留给衬里
         let f = '';                                       // 毛边：每列一簇短纱线斜着探进缝里（同一个种子，随边走）
         for (let i = 1; i < xs.length - 1; i++) {
           const h = (i * 7919 + (dir > 0 ? 13 : 71)) % 97 / 97, len = 2 + h * 3.2;
@@ -260,10 +269,10 @@ function lacePath(H, side) {              // 蕾丝（点击档的接缝）：�
   while (y < H - .5) { const y2 = Math.min(y + 6, H); d += ` A3 3 0 0 ${side > 0 ? 1 : 0} 0 ${y2.toFixed(1)}`; y = y2; }
   return d;
 }
-// 剪开（--d-hero）：剪刀从起手点沿粉笔线剪到终点，布沿剪口分成上下两片退开，露出另一页。
+// 剪开（cutTL：剪 480 + 停 --d-reveal-hold + 揭示 --d-reveal = 960ms）：剪刀从起手点沿粉笔线剪到终点，布沿剪口分成上下两片退开，露出另一页。
 // piece = 被剪的那块布：普通情况是旧屏（新屏同一帧垫到它下面），针织成就整页开着时是整页本身（下层轨道同一帧放到目标页）
 function cutAlong(from, to, P, o) {
-  const g = o.g || geo(), T = cutTL(), st = o.st || cutStage(g, 'big');
+  const g = o.g || geo(), T = cutTL(), RV = revealTok(), st = o.st || cutStage(g, 'big');
   if (!o.st || !st.path) st.setPath(P);
   const fresh = !o.st;                                     // 横扫 / 第一次点把手：粉笔线和剪刀在预备段里一起出现
   const sw = o.sw ? document.getElementById('sw') : null;
@@ -291,7 +300,7 @@ function cutAlong(from, to, P, o) {
   for (let t = 0; t <= T.end; t++) { if (closing(t)) c = Math.max(c, Math.min(P.len, pivot(t) + dcross(g, theta(t)))); tab.push(c); }
   const cutAt = t => tab[clamp(Math.round(t), 0, tab.length - 1)];
   // 线头 / 布屑：每次合拢结束在切口前沿两侧各一根；末剪（M1：数量、长度都加倍）12 根线头 + 6 片布屑，从刃交点往两侧法线方向炸开、
-  // 往前带一点，抛出后匀减速 + 重力落下，寿命在 --d-hero 之内。尺寸随剪刀身长缩放（960 宽 ≈ 0.8、1440 宽 ≈ 1）
+  // 往前带一点，抛出后匀减速 + 重力落下，寿命到转场结束（end）为止。尺寸随剪刀身长缩放（960 宽 ≈ 0.8、1440 宽 ≈ 1）
   const bits = []; let seed = 7;
   const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280, cols = ['var(--silver)', 'var(--lace)', 'var(--gwen-hi)', 'var(--mist)'];
   const bk = clamp(g.sh / 200, .75, 1.25);
@@ -324,40 +333,56 @@ function cutAlong(from, to, P, o) {
     let piece = sw, other_ = null;
     if (sw) settleTrack();
     else { piece = scr[from]; other_ = scr[to]; other_.style.transform = `translateX(${from === 'music' ? '-100%' : '100%'})`; other_.style.zIndex = 1; other_.style.clipPath = 'inset(50% 0 50% 0)'; piece.style.zIndex = 2; }
-    under = {piece, other: other_, r: pieceR};
+    // 0-b：新屏上盖两层——--bg-deep 遮罩 + 静止的衬里（只在缝里看得见：普通情况跟着新屏的 clip-path，整页情况被整页本身挡住）
+    const mk = c => { const e = document.createElement('div'); e.className = c; e.setAttribute('aria-hidden', 'true'); scr[to].append(e); return e; };
+    under = {piece, other: other_, r: pieceR, veil: mk('nav-veil'), lining: mk('nav-lining'), to: scr[to], tx: other_ ? other_.style.transform + ' ' : ''};
   };
   const unlay = () => {
     if (!under) return;
     under.piece.style.clipPath = ''; under.piece.style.zIndex = '';
-    if (under.other) { under.other.style.transform = ''; under.other.style.zIndex = ''; under.other.style.clipPath = ''; }
+    under.to.style.transform = '';                       // 新屏的 translateX（普通情况）/ scale（两种情况）
+    if (under.other) { under.other.style.zIndex = ''; under.other.style.clipPath = ''; }
+    under.veil.remove(); under.lining.remove();
     under = null;
   };
+  // 输入只作用在看得见的东西上（ui-skill §3.4 / §4.1，review r1 #3）：
+  //   open 之前（剪 + 停顿，衬里不透明盖着缝）：按在 #screens 任何地方 = 跳到终态，这一下什么都不激活（整次按压连同 click 吞掉，不重放）；
+  //   open 起（衬里开始淡出）：按在缝里（命中新屏）= 跳到终态，这一下照常落在新屏上；按在缝外（旧布 / 针织成就整页）= 跳到终态并吞掉
+  let live = false;
+  const onPress = e => {
+    if (job !== cut) return;
+    const tg = e.target, inSlit = live && tg instanceof Element && scr[to].contains(tg);
+    finishJob();
+    if (!inSlit) dropPress(e);
+  };
+  screens.addEventListener('pointerdown', onPress, true);
   handleSew(to, 0);
   const lastBits = bits.filter(b => b.t0 === T.fin);
-  NAV.lastCut = {len: P.len, start: P.at(0), end: P.at(P.len), sP, sEnd, bl: g.bl, sh: g.sh, sw: !!sw, fin: T.fin,
+  NAV.lastCut = {len: P.len, start: P.at(0), end: P.at(P.len), sP, sEnd, bl: g.bl, sh: g.sh, sw: !!sw, fin: T.fin, open: T.open, end_: T.end,
                  snip: {threads: lastBits.filter(b => !b.cloth).length, cloth: lastBits.filter(b => b.cloth).length, minLen: Math.min(...lastBits.filter(b => !b.cloth).map(b => b.len))}};
-  runJob(T.end, tt => {
+  const cut = runJob(T.end, tt => {
+    live = tt >= T.open;
     const s = pivot(tt), [x, y] = P.at(s), a = P.ang(s), th = theta(tt), cut = cutAt(tt);
     const op = tt < T.fade0 ? (fresh ? seg(tt, 0, D.anticip, E.out) : 1) : 1 - seg(tt, T.fade0, T.fade1, E.inOut);   // 原地淡出（不离开屏幕）：--ease-in-out，不用 --ease-exit（它会停住再突然消失）
     const rs = 1 + .1 * Math.sin(Math.PI * seg(tt, T.fin, T.fin + D.anticip, E.pop));      // 末剪的"咔嚓"落在铆钉上
     const pulse = T.ph.filter(p => p.close && tt >= p.t1).reduce((m, p) => Math.max(m, (p.last ? 1 : .55) * (1 - seg(tt, p.t1, p.t1 + D.fold, E.out))), 0);
-    const glow = tt < T.fin ? .45 + .55 * pulse : (1 - seg(tt, T.fin, T.end, E.out)) * (.45 + .55 * pulse);
+    const glow = tt < T.fin ? .45 + .55 * pulse : (1 - seg(tt, T.fin, T.open, E.out)) * (.45 + .55 * pulse);   // 0-b：停顿结束前退掉，缝里看得见衬里
     const chalk = fresh ? seg(tt, 0, D.anticip, E.out) : 1;
     // M1 末剪：刃合拢的最后一帧铆钉上白光一闪（--d-anticip 内放大、退掉）；整条切口同时亮起，--d-fold 内退掉
     const flash = seg(tt, T.fin - D.anticip / 4, T.fin, E.out) * (1 - seg(tt, T.fin, T.fin + D.anticip, E.inOut));
-    const flare = seg(tt, T.fin - D.anticip / 4, T.fin, E.out) * (1 - seg(tt, T.fin + D.anticip / 2, T.fin + D.anticip + D.fold, E.inOut));
+    const flare = seg(tt, T.fin - D.anticip / 4, T.fin, E.out) * (1 - seg(tt, T.fin, T.fin + D.fold, E.out));   // 剪口亮一次：末剪合拢起 --d-fold（§4.1）
     const sOut = {chalk, cut, slit: 1 - seg(tt, T.fin, T.fin + D.fold, E.out), glow, sx: x, sy: y, ang: a, th, op, rs,
                   flash: flash * op, fx: x, fy: y, fs: .55 + .5 * E.out(seg(tt, T.fin - D.anticip / 4, T.fin + D.anticip)), flare};
     st.paint(sOut);
     st.bits(bits, tt);
-    if (tt >= T.ring) st.mist(sOut, T.end - T.ring);                       // M1：雾环在剪刀淡出后再散开一点，到 --d-hero 正好收完，不留在新页上
+    if (tt >= T.ring) st.mist(sOut, T.ringEnd - T.ring);                   // M1 雾环：ring → open + --d-fold（520–680ms），揭示后半段前已收完，不压在新屏上
     let k = 0;
     if (tt >= T.fin) {
       lay();
       const r = under.r, top = [], bot = [], poly = [];
-      const span = T.end - T.fin - D.anticip;
+      const span = T.end - T.open - D.anticip;            // 揭示：每列 --d-reveal − --d-anticip（两端最多晚 --d-anticip），到 end 全部退开
       for (let i = 0; i < xs.length; i++) {
-        const u = tt - T.fin - dl[i], kk = E.inOut(seg(u, 0, span)), pop = 5 * E.out(seg(u, 0, D.anticip));
+        const kk = E.out(seg(tt - T.open - dl[i], 0, span)), pop = RV.gap / 2 * E.out(seg(tt - T.fin - dl[i], 0, D.anticip));
         top.push(yc[i] - pop - (yc[i] - (r.top - 24)) * kk); bot.push(yc[i] + pop + (r.bottom + 24 - yc[i]) * kk);
         k = Math.max(k, kk);
       }
@@ -370,23 +395,47 @@ function cutAlong(from, to, P, o) {
       poly.push(pt(xr, ly(r.bottom) + 2), pt(-2, ly(r.bottom) + 2));
       under.piece.style.clipPath = `polygon(${poly.join(',')})`;
       // 新页只露在缝里（两页的卡片都是半透明布：不裁的话旧页的卡片底下会透出新页的字）
+      // 新屏 scale(--reveal-scale → 1)（中心为原点）：clip-path 在缩放前的坐标里，所以缝的多边形按 1 / sc 反算回去，缝的位置和布边严丝合缝
+      const sc = lerp(RV.scale, 1, E.out(seg(tt, T.open, T.end))), cx = r.width / 2, cy = r.height / 2;
+      under.to.style.transform = `${under.tx}scale(${sc.toFixed(4)})`;
+      under.lining.style.transform = `scale(${(1 / sc).toFixed(4)})`;      // 衬里反向缩放：看上去一动不动（视差）
       if (under.other) {
-        const gp = [];
-        for (let i = 0; i < xs.length; i++) gp.push(pt(i === 0 ? -2 : i === xs.length - 1 ? xr : lx(xs[i]), ly(top[i])));
-        for (let i = xs.length - 1; i >= 0; i--) gp.push(pt(i === 0 ? -2 : i === xs.length - 1 ? xr : lx(xs[i]), ly(bot[i])));
+        const gp = [], ux = v => cx + (v - cx) / sc, uy = v => cy + (v - cy) / sc;
+        for (let i = 0; i < xs.length; i++) gp.push(pt(ux(i === 0 ? -2 : i === xs.length - 1 ? xr : lx(xs[i])), uy(ly(top[i]))));
+        for (let i = xs.length - 1; i >= 0; i--) gp.push(pt(ux(i === 0 ? -2 : i === xs.length - 1 ? xr : lx(xs[i])), uy(ly(bot[i]))));
         under.other.style.clipPath = `polygon(${gp.join(',')})`;
       }
       st.edges(xs, top, bot, k, 1 - seg(tt, T.fin, T.end, E.out), Math.min(...bot.map((b, i) => b - top[i])));
+      // 衬里：停顿时不动、不透明；揭示一开始布从它上面退开（视差），--d-fold 内淡出，不挡住缝里的新屏；遮罩 --reveal-veil → 0 跟到 end（新屏从 --bg-deep 里显出）
+      under.lining.style.opacity = (1 - seg(tt, T.open, T.open + D.fold, E.out)).toFixed(3);
+      under.veil.style.opacity = (RV.veil * (1 - seg(tt, T.open, T.end, E.out))).toFixed(3);
       handleOf(from).style.opacity = (1 - k).toFixed(3);
       handleSew(to, seg(tt, T.end - D.fold, T.end));
     }
     NAV.lastFrame = {t: tt, s, x, y, ang: a, th, op, cut, cross: Math.min(P.len, s + dcross(g, th)), k, clip: !!under, scissors: st.sh ? 1 : 0, bits: bits.filter(b => tt >= b.t0 && tt < b.t0 + b.life).length,
                      flash: sOut.flash, flare};
   }, () => {
+    screens.removeEventListener('pointerdown', onPress, true);
     st.remove(); unlay();
     if (sw && window.SW && SW.isOpen()) SW.close({instant: true});
     settleTrack(); handleReset(from); handleReset(to); focusAfter(to, o.opts || {});
   });
+}
+
+// 吞掉一整次按压：这次 pointerdown 之后的 mousedown / pointerup / mouseup / click（含右键、双击）都不派发给页面，也不重放到终态的界面上。
+// 到 click（或 contextmenu）为止；松手后没有 click（拖出去松手）就在 --d-instant 后撤掉；下一次按下一定是新的按压
+function dropPress(e) {
+  e.preventDefault(); e.stopImmediatePropagation();
+  const kinds = ['mousedown', 'pointerup', 'mouseup', 'click', 'auxclick', 'dblclick', 'contextmenu'];
+  let on = true;
+  const off = () => { if (!on) return; on = false; for (const k of kinds) removeEventListener(k, eat, true); removeEventListener('pointerdown', off, true); };
+  const eat = ev => {
+    ev.preventDefault(); ev.stopImmediatePropagation();
+    if (ev.type === 'click' || ev.type === 'auxclick' || ev.type === 'contextmenu') off();
+    else if (ev.type === 'pointerup') MO.wait(D.instant).then(off);
+  };
+  for (const k of kinds) addEventListener(k, eat, true);
+  addEventListener('pointerdown', off, true);
 }
 
 // 松手不算数：粉笔 --d-base 淡出；剪刀先合上（--d-fold --ease-out）、往回收 10px、淡出（--ease-exit）。什么都不切、轨道不动
@@ -501,11 +550,12 @@ function tierFor(how) {
   if (lv === 'off') return 'off';
   if (how === 'key') return 'fade';                 // 快捷键（含把手上的 Enter、Space）：从不出剪刀
   if (lv === 'lite') return 'lite';
-  const now = MO.now(), n = recent.filter(x => now - x < D.navBurst).length;
-  if (n >= 2) return 'click';                       // 10 秒内第 3 次起：降到"点把手"那一档（§3.1 高频不演戏）
-  if (how === 'drag' || how === 'wheel' || how === 'swipe') return 'full';   // swipe = 针织成就页上的滑动（N1 第 4 条）
-  if (how === 'click' && !switchedOnce) return 'full';   // Amendment 7 / gate U3 第 2 条：启动后第一次点击 = 完整剪刀（键盘除外）
-  return 'click';
+  // BACKLOG-2.2 0-a / ui-skill §4.1：用户亲手划的剪刀手势（拖动 / 横扫 / 针织成就页 swipe）永远是完整剪刀档——
+  // 画出粉笔线就是对剪刀的承诺。"10 秒内第 3 次降档"只作用于点击入口；唯一例外是转场中途反向（NAV.go 里处理）
+  if (how === 'drag' || how === 'wheel' || how === 'swipe') return 'full';
+  const now = MO.now(), burst = recent.filter(x => now - x < D.navBurst).length >= 2;   // 10 秒内第 3 次起（--d-nav-burst）
+  if (how === 'click' && !switchedOnce && !burst) return 'full';   // Amendment 7 / gate U3 第 2 条：启动后第一次点击 = 完整剪刀（键盘除外）
+  return 'click';                                   // 之后的点击、10 秒内第 3 次起的点击：点把手那一档（§3.1 高频不演戏）
 }
 NAV.go = (to, how = 'click', opts = {}) => {
   if (!PAGES.includes(to)) return;

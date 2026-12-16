@@ -45,9 +45,10 @@ def test_map_ids_and_tiers_match_catalog():
         assert row[ti] == FC.rarity(tid), tid
 
 
-def test_every_texture_and_particle_kind_is_drawn():
-    """WS5：改名后删掉了 37 种裁缝纹理 / 4 种裁缝粒子；映射表里用到的每种纹理和粒子在 tfx.js 里都必须有画法
-    （没有的话 tfx.js 会静默退回默认斜纹 / 圆点，横幅就失去它的专属纹理）。"""
+def test_every_particle_kind_is_drawn_and_no_texture_is_tiled():
+    """WS5：映射表里用到的每种粒子在 tfx.js 里都必须有画法。
+    2.2（BACKLOG-2.2 0-d）：横幅 / 布样里不再用 SVG <pattern> 平铺纹理（George："不是平铺"）；称号出场改由 tframe.js 的全屏画框承担。
+    每个称号仍有一个非颜色的签名：绣章（EMB）。"""
     with open(G.OUT_JS, encoding="utf-8") as f:
         src = f.read()
     body = src[src.index("T:{") + 2: src.rindex("}}")]
@@ -55,11 +56,11 @@ def test_every_texture_and_particle_kind_is_drawn():
     F = json.loads(re.search(r"F:(\[[^\]]*\])", src).group(1))
     with open(os.path.join(ROOT, "seamstress", "ui", "tfx.js"), encoding="utf-8") as f:
         js = f.read()
-    tex_src = js[js.index("const X = {"): js.index("return (X[kind]")]
+    assert "<pattern" not in js and "patternUnits" not in js and "function texture(" not in js
     part_src = js[js.index("function particle("): js.index("const DRIFT")]
-    tex_kinds = set(re.findall(r"^\s{4}(\w+): \(\) =>", tex_src, re.M))
     part_kinds = set(re.findall(r"case '(\w+)'", part_src))
+    emb = set(re.findall(r"^\s{2}(hf_\w+): K =>", js, re.M))
     for tid, row in T.items():
-        tex, part = row[F.index("tex")], row[F.index("part")]
-        assert tex == "none" or tex in tex_kinds, (tid, tex)
+        part = row[F.index("part")]
         assert part == "none" or part in part_kinds, (tid, part)
+        assert tid in emb, tid

@@ -4010,6 +4010,40 @@ const I18N_R212 = {
        vc_invite: '초대 링크 복사(연결, 말하기 권한 포함)', vc_perms: '초대 링크의 권한 값 {n}: 채널 보기, 메시지 보내기, 링크 첨부, 파일 첨부, 연결, 말하기만 포함합니다.'},
 };
 for (const k in I18N_R212) Object.assign(I18N[k], I18N_R212[k]);
+// 2.2 UI 修 bug 轮次 2（BACKLOG-2.2 0-d / 0-e）：名人堂来源行、NEW 线结、称号外框（演出名牌 + 设置项）
+const I18N_UIFIX2 = {
+  zh: {fm_src_owned: '由「{a}」解锁', fm_src_owned_n: '由「{a}」等 {n} 项条件解锁', fm_src_starter: '起步称号 · 无需条件',
+       fm_src_buy: '已达成「{a}」，可以购买', fm_src_buy_n: '已达成「{a}」等 {n} 项条件，可以购买', fm_src_buy_starter: '起步称号 · 随时可以购买',
+       fm_new: '新', fm_knot_n: '{n} 个新称号', fm_preview: '在整个窗口上预览「{t}」的称号外框',
+       tf_collect: '收藏 {a} / {b}', tf_say_equip: '已装备称号「{t}」，窗口边缘缝上了它的外框', tf_say_preview: '正在预览称号「{t}」的外框',
+       title_frame: '称号外框', title_frame_on: '开', title_frame_ribbon: '只缎带', title_frame_off: '关',
+       title_frame_d: '装备称号时在整个窗口上演一次画框，之后沿窗口边缘留一道细滚边；"只缎带"只在名字旁显示称号'},
+  en: {fm_src_owned: 'Unlocked by “{a}”', fm_src_owned_n: 'Unlocked by “{a}” and {n} more', fm_src_starter: 'Starter title · no requirement',
+       fm_src_buy: 'Met “{a}” · ready to buy', fm_src_buy_n: 'Met “{a}” and {n} more · ready to buy', fm_src_buy_starter: 'Starter title · buy any time',
+       fm_new: 'NEW', fm_knot_n: '{n} new titles', fm_preview: 'Preview the “{t}” title frame across the window',
+       tf_collect: 'Collection {a} / {b}', tf_say_equip: 'Equipped “{t}”: its frame is now stitched around the window', tf_say_preview: 'Previewing the “{t}” title frame',
+       title_frame: 'Title frame', title_frame_on: 'On', title_frame_ribbon: 'Ribbon only', title_frame_off: 'Off',
+       title_frame_d: 'When you equip a title, a frame plays once across the window, then a thin trim stays on the window edge. “Ribbon only” shows the title next to your name only.'},
+  es: {fm_src_owned: 'Desbloqueado con «{a}»', fm_src_owned_n: 'Desbloqueado con «{a}» y {n} más', fm_src_starter: 'Título inicial · sin requisitos',
+       fm_src_buy: '«{a}» cumplido · ya puedes comprarlo', fm_src_buy_n: '«{a}» y {n} más cumplidos · ya puedes comprarlo', fm_src_buy_starter: 'Título inicial · cómpralo cuando quieras',
+       fm_new: 'NUEVO', fm_knot_n: '{n} títulos nuevos', fm_preview: 'Ver el marco del título «{t}» en toda la ventana',
+       tf_collect: 'Colección {a} / {b}', tf_say_equip: '«{t}» equipado: su marco queda cosido al borde de la ventana', tf_say_preview: 'Vista previa del marco de «{t}»',
+       title_frame: 'Marco del título', title_frame_on: 'Activado', title_frame_ribbon: 'Solo la cinta', title_frame_off: 'Desactivado',
+       title_frame_d: 'Al equipar un título, un marco recorre la ventana una vez y después queda un ribete fino en el borde. «Solo la cinta» muestra el título solo junto a tu nombre.'},
+  ja: {fm_src_owned: '「{a}」で解除', fm_src_owned_n: '「{a}」ほか {n} 件で解除', fm_src_starter: '初期称号 · 条件なし',
+       fm_src_buy: '「{a}」達成 · 購入できます', fm_src_buy_n: '「{a}」ほか {n} 件達成 · 購入できます', fm_src_buy_starter: '初期称号 · いつでも購入できます',
+       fm_new: '新着', fm_knot_n: '新しい称号 {n} 件', fm_preview: '「{t}」の称号フレームをウィンドウ全体でプレビュー',
+       tf_collect: 'コレクション {a} / {b}', tf_say_equip: '「{t}」を装備しました。ウィンドウの縁にフレームが縫い付けられました', tf_say_preview: '「{t}」の称号フレームをプレビュー中',
+       title_frame: '称号フレーム', title_frame_on: 'オン', title_frame_ribbon: 'リボンのみ', title_frame_off: 'オフ',
+       title_frame_d: '称号を装備するとウィンドウ全体にフレームが一度流れ、その後は縁に細いパイピングが残ります。「リボンのみ」は名前の横にだけ称号を表示します。'},
+  ko: {fm_src_owned: '「{a}」(으)로 해제', fm_src_owned_n: '「{a}」 외 {n}개 조건으로 해제', fm_src_starter: '기본 칭호 · 조건 없음',
+       fm_src_buy: '「{a}」 달성 · 구매 가능', fm_src_buy_n: '「{a}」 외 {n}개 달성 · 구매 가능', fm_src_buy_starter: '기본 칭호 · 언제든 구매 가능',
+       fm_new: '새', fm_knot_n: '새 칭호 {n}개', fm_preview: '「{t}」 칭호 프레임을 창 전체에서 미리 보기',
+       tf_collect: '컬렉션 {a} / {b}', tf_say_equip: '「{t}」 장착: 창 가장자리에 프레임이 박음질되었습니다', tf_say_preview: '「{t}」 칭호 프레임 미리 보는 중',
+       title_frame: '칭호 프레임', title_frame_on: '켜기', title_frame_ribbon: '리본만', title_frame_off: '끄기',
+       title_frame_d: '칭호를 장착하면 창 전체에 프레임이 한 번 지나가고, 이후 창 가장자리에 얇은 테두리가 남습니다. “리본만”은 이름 옆에만 칭호를 표시합니다.'},
+};
+for (const k in I18N_UIFIX2) Object.assign(I18N[k], I18N_UIFIX2[k]);
 
 // ---------------------------------------------------------------- R214（2.1.4）：设置 › 战报 › 语音播报 › 播报版本（经典 / AI 版）
 const I18N_R214 = {

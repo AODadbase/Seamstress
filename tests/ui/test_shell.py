@@ -435,3 +435,22 @@ def test_discord_bot_settings(env, lang):
     assert any(c[0] == "discord_bot_test" for c in P.calls)
     assert not P.dialogs
     P.close()
+
+
+def test_coin_cap_swallowtail_is_derived_from_notch_and_height(env):
+    """review r1 #5/6：币胶囊燕尾的 ::after 内缩顶点不写魔数（原 .72px / 8.15px），由 --cap-notch / --cap-half / --cap-k 推出；
+    --cap-k 必须等于斜边法线内缩 1px 的水平位移 √(notch² + half²) / half；高度 = 2 × --cap-half；两层 clip-path 都有效（不是 none）。"""
+    import math
+    P = page(env, w=1440, h=900, coins=T.fx("coins.normal"))
+    P.p.wait_for_function("() => document.querySelector('#pt-cap .coin-cap')")
+    r = P.js("""() => { const c = document.querySelector('#pt-cap .coin-cap'), cs = getComputedStyle(c), v = k => +cs.getPropertyValue(k);
+        const probe = w => { const e = document.createElement('i'); e.style.cssText = `position:absolute;visibility:hidden;width:calc(${w} * 100px)`; c.append(e);
+          const x = e.getBoundingClientRect().width / 100; e.remove(); return x; };
+        return {n: v('--cap-notch'), h: v('--cap-half'), k: v('--cap-k'), height: c.getBoundingClientRect().height,
+                top: probe('(var(--cap-k) + var(--cap-notch) / var(--cap-half) - 1)'), tip: probe('(var(--cap-notch) + var(--cap-k) - 1)'),
+                before: getComputedStyle(c, '::before').clipPath, after: getComputedStyle(c, '::after').clipPath}; }""")
+    assert abs(r["k"] - math.hypot(r["n"], r["h"]) / r["h"]) < 1e-3, r
+    assert r["height"] == 2 * r["h"] == 28, r
+    assert abs(r["top"] - .723) < .01 and abs(r["tip"] - 8.152) < .01, r      # 与 400b4f5 的实测几何一致
+    assert r["before"].startswith("polygon(") and r["after"].startswith("polygon("), r
+    P.close()
