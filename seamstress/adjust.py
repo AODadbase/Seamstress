@@ -339,6 +339,14 @@ def scale_base(kind: str, base, lnf: float = 0.0, shift: float = 0.0):
     return tuple(x * k for x in base)
 
 
+def _num(v) -> float | None:
+    """修正表里的一个数：有限的数字 → float；别的（字符串、None、NaN、布尔）→ None（这一项不修正）。"""
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    v = float(v)
+    return v if math.isfinite(v) else None
+
+
 class Adjusted(score8.Baselines):
     """带修正表的基线。`adj` 是 `build()` 的结果（或从对局记录里读回来的同一份）。"""
     adjusted = True
@@ -348,7 +356,12 @@ class Adjusted(score8.Baselines):
         self.k = self.adj.get("k") if isinstance(self.adj.get("k"), dict) else {}
 
     def entry(self, role: str, champ: int, opp: int) -> dict:
-        return self.k.get(entry_key(role, champ, opp)) or {}
+        e = self.k.get(entry_key(role, champ, opp))
+        return e if isinstance(e, dict) else {}
+
+    def _f(self, e: dict, mid: str):
+        f = e.get("f")
+        return _num(f.get(mid)) if isinstance(f, dict) else None
 
     def lookup(self, mid: str, role: str, champ: int = 0, rank: dict | None = None, opp: int = 0):
         e = self.entry(role, champ, opp)
@@ -362,24 +375,25 @@ class Adjusted(score8.Baselines):
         if m is None:
             return None
         if m.kind == "diff":
-            if mid not in SHIFT_METRICS or not e.get("e"):
+            ev = _num(e.get("e"))
+            if mid not in SHIFT_METRICS or not ev:
                 return None
-            return scale_base("diff", base, shift=_clamp(float(e["e"]), 1.0) * MATCH_SHIFT * (base[1] - base[0]))
-        lnf = (e.get("f") or {}).get(mid)
-        return scale_base(m.kind, base, _clamp(float(lnf), CAP_ALL)) if lnf else None
+            return scale_base("diff", base, shift=_clamp(ev, 1.0) * MATCH_SHIFT * (base[1] - base[0]))
+        lnf = self._f(e, mid)
+        return scale_base(m.kind, base, _clamp(lnf, CAP_ALL)) if lnf else None
 
     def lobby(self, mid: str, kind: str, base, champ: int = 0):
-        lnf = (self.entry("", champ, 0).get("f") or {}).get(mid)
-        return scale_base(kind, base, _clamp(float(lnf), CAP_LOBBY)) if lnf and kind != "diff" else base
+        lnf = self._f(self.entry("", champ, 0), mid)
+        return scale_base(kind, base, _clamp(lnf, CAP_LOBBY)) if lnf and kind != "diff" else base
 
     def bonus(self, pv, gv, lane: float | None) -> float:
         """劣势对位（e < 0）打出对线优势：+ BONUS_MAX × (−e) × clamp((对线分 − 50) / 30, 0, 1)。快照 / 没有对位数据 → 0。"""
         if gv.snapshot or lane is None or pv.opp is None:
             return 0.0
-        e = self.entry(pv.role, int(getattr(pv.p, "champion_id", 0) or 0), int(getattr(pv.opp.p, "champion_id", 0) or 0)).get("e")
+        e = _num(self.entry(pv.role, int(getattr(pv.p, "champion_id", 0) or 0), int(getattr(pv.opp.p, "champion_id", 0) or 0)).get("e"))
         if not e or e >= 0:
             return 0.0
-        return BONUS_MAX * min(1.0, -float(e)) * max(0.0, min(1.0, (lane - 50.0) / 30.0))
+        return BONUS_MAX * min(1.0, -e) * max(0.0, min(1.0, (lane - 50.0) / 30.0))
 
 
 def baselines(adj) -> score8.Baselines:
@@ -438,6 +452,25 @@ class Adjuster:
             log.warning("评分期望修正出错，这一局不修正", exc_info=True)
             return None
 
+    def warm(self, rep, tiers_known: bool = True) -> int:
+        """R211-qa S4：一局刚结束、对局详情还在路上时，就把这一局要的 OP.GG 条目放到后台去取（不等）；
+        之后 `prepare()` 只等还没回来的。tiers_known = 段位已经查到（或确定查不到）；没查到时不取跟段位有关的英雄分析
+        （段位档不同，缓存键就不同，取了也白取）。返回启动的请求数。不抛。"""
+        try:
+            if not self._on("opgg_ref"):
+                return 0
+            gv = score8.GV(rep, getattr(rep, "match", None), None)
+            if gv.remake or gv.profile_id != "sr":
+                return 0
+            jobs = jobs_for(gv, getattr(rep, "avg_rank", None))
+            if not tiers_known:
+                jobs = [j for j in jobs if j["kind"] != "an"]
+            store = self.store() if self._on("score_learn") else None
+            return self.client().gather(jobs, self.patch(rep) or (store.newest_patch() if store else ""), 0.0)
+        except Exception:
+            log.debug("提前取 OP.GG 数据出错", exc_info=True)
+            return 0
+
     def learn(self, rep) -> bool:
         """评完分之后：把这一局全场的小维度原值记进本机数据（需要完整的对局详情和版本号；人机 / 重开 / 未评分的局不记）。"""
         try:
@@ -489,13 +522,16 @@ class Adjuster:
         except Exception:
             log.warning("启动时清理评分校准数据出错", exc_info=True)
 
-    def clear(self) -> None:
-        """设置里的"清除积累数据"：本机评分校准数据和 OP.GG 缓存一起清空。"""
+    def clear(self) -> bool:
+        """设置里的"清除积累数据"：本机评分校准数据（含留底文件）和 OP.GG 缓存一起清空。返回是否全部写盘成功。"""
+        ok = True
         for obj in (self.store(), self.client()):
             try:
-                obj.clear()
+                ok = obj.clear() is not False and ok
             except Exception:
+                ok = False
                 log.warning("清除积累数据出错", exc_info=True)
+        return ok
 
     def stats(self) -> dict:
         try:

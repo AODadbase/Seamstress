@@ -23,6 +23,7 @@ log = logging.getLogger(__name__)
 
 WEBHOOK_RE = re.compile(r"^https://(?:ptb\.|canary\.)?discord(?:app)?\.com/api/webhooks/\d+/[\w-]+/?$")
 ARAM_MODES = ("ARAM", "KIWI")
+WARM_RANK_WAIT = 3.0               # R211 fix：提前取 OP.GG 数据时最多等段位这么久（段位决定英雄分析的段位档）
 
 MODE_NAMES = {
     "zh": {"CLASSIC": "召唤师峡谷", "ARAM": "极地大乱斗", "KIWI": "海克斯大乱斗", "CHERRY": "斗魂竞技场",
@@ -2961,6 +2962,31 @@ class PostGame:
             commentary.set_history(os.path.join(os.path.dirname(os.path.abspath(path)), "commentary_history.json") if path else None)
         except Exception:
             log.debug("短评历史初始化失败", exc_info=True)
+
+    def warm(self, eog: dict, champ_names: dict | None = None, live: dict | None = None) -> None:
+        """R211 fix (S4)：结算数据一到（对局详情 / 段位还在路上）就在后台开始取这一局的 OP.GG 条目，
+        和等对局详情的时间重叠；`handle()` 里的 `prepare()` 只等还没回来的。立刻返回，不抛。"""
+        if self.adjuster is None or not (self.cfg.general or {}).get("opgg_ref", True):
+            return
+        live = live or {}
+
+        def go():
+            try:
+                rep = parse(eog, champ_names, live.get("positions"))
+                if not rep or self.hof.seen(rep.game_id) or rep.mode in ("PRACTICETOOL", "TUTORIAL"):
+                    return
+                known, rank = True, None
+                pre = live.get("pre")
+                if pre is not None and hasattr(pre, "rank_wait"):
+                    known, rank = pre.rank_wait(WARM_RANK_WAIT)
+                rep.match = rep.timeline = None
+                rep.avg_rank = rank if isinstance(rank, dict) and rank.get("tier") else None
+                n = self.adjuster.warm(rep, tiers_known=known)
+                if n:
+                    log.info("赛后提前向 OP.GG 取 %d 条参考数据", n)
+            except Exception:
+                log.debug("赛后提前取 OP.GG 数据出错", exc_info=True)
+        threading.Thread(target=go, daemon=True, name="opgg-warm").start()
 
     def handle(self, eog: dict, champ_names: dict | None = None, live: dict | None = None) -> Report | None:
         live = live or {}

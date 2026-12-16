@@ -322,7 +322,7 @@ def _profile(mode: str, queue_id: int = 0) -> str:
     return score8.profile_of(mode, queue_id)
 
 
-def _ranks(lcu, puuids, out: dict) -> None:
+def _ranks(lcu, puuids, out: dict, on_rank=None) -> None:
     ranks, fails = [], 0
     for pu in list(dict.fromkeys(x for x in puuids or () if x))[:16]:
         try:
@@ -334,15 +334,18 @@ def _ranks(lcu, puuids, out: dict) -> None:
             if fails >= RANK_FAILS:
                 break
     out["rank"] = average_rank(ranks)
+    if on_rank is not None:
+        on_rank(out["rank"])
 
 
 def fetch_lcu(lcu, game_id: int, puuids=(), wait=None, tries: int | None = None, mode: str = "", queue_id: int = 0,
-              raw: dict | None = None) -> dict:
+              raw: dict | None = None, on_rank=None) -> dict:
     """{"match": V5 | None, "timeline": V5 | None, "rank": {...} | None}。每一项失败都只是 None，不抛。
     wait(秒) 用来等待重试（测试传假的；None = time.sleep）。
 
     只有召唤师峡谷才取时间线 / 段位、才重试；大乱斗、斗魂和其他模式只试一次对局详情，不等。
-    段位在另一条线程里和对局详情**同时**查，不串行。raw = 调试用：把客户端的原始返回放进这个字典（不改动）。"""
+    段位在另一条线程里和对局详情**同时**查，不串行。raw = 调试用：把客户端的原始返回放进这个字典（不改动）。
+    on_rank(段位) = 段位一查完就回调（R211 fix：OP.GG 提前取数要用段位档，不用等对局详情）。"""
     import threading
     wait = wait or time.sleep
     out = {"match": None, "timeline": None, "rank": None}
@@ -352,7 +355,7 @@ def fetch_lcu(lcu, game_id: int, puuids=(), wait=None, tries: int | None = None,
     tries = max(1, tries if tries is not None else (MATCH_TRIES if rift else 1))
     rk = None
     if rift and puuids:
-        rk = threading.Thread(target=_ranks, args=(lcu, puuids, out), daemon=True, name="postgame-rank")
+        rk = threading.Thread(target=_ranks, args=(lcu, puuids, out, on_rank), daemon=True, name="postgame-rank")
         rk.start()
     for i in range(tries):
         try:
@@ -380,7 +383,7 @@ def fetch_lcu(lcu, game_id: int, puuids=(), wait=None, tries: int | None = None,
         if rk is None:
             pus = puuids or [p.get("puuid") for p in (out["match"] or {"info": {"participants": []}})["info"]["participants"] if p.get("puuid")]
             if pus:
-                rk = threading.Thread(target=_ranks, args=(lcu, pus, out), daemon=True, name="postgame-rank")
+                rk = threading.Thread(target=_ranks, args=(lcu, pus, out, on_rank), daemon=True, name="postgame-rank")
                 rk.start()
     if rk is not None:
         rk.join(RANK_JOIN)
@@ -398,14 +401,30 @@ class Prefetch:
         self.game_id, self.mode, self.queue_id = int(game_id or 0), str(mode or ""), int(queue_id or 0)
         self.out: dict = {}
         self.raw: dict = {}
+        self.rank = None
+        self.rank_done = threading.Event()        # 段位查完了（或这一局不查 / 管线结束了）
         self._th = threading.Thread(target=self._run, args=(lcu, list(puuids or ()), wait), daemon=True, name="postgame-data")
         self._th.start()
 
+    def _got_rank(self, rank) -> None:
+        self.rank = rank
+        self.rank_done.set()
+
     def _run(self, lcu, puuids, wait) -> None:
         try:
-            self.out = fetch_lcu(lcu, self.game_id, puuids, wait=wait, mode=self.mode, queue_id=self.queue_id, raw=self.raw)
+            self.out = fetch_lcu(lcu, self.game_id, puuids, wait=wait, mode=self.mode, queue_id=self.queue_id, raw=self.raw,
+                                 on_rank=self._got_rank)
         except Exception:
             log.warning("赛后数据管线出错", exc_info=True)
+        finally:
+            if not self.rank_done.is_set():
+                self.rank = (self.out or {}).get("rank")
+                self.rank_done.set()
+
+    def rank_wait(self, timeout: float) -> tuple[bool, dict | None]:
+        """(段位查完了没有, 平均段位)。最多等 timeout 秒。"""
+        done = self.rank_done.wait(max(0.0, timeout))
+        return done, (self.rank if done else None)
 
     def result(self, timeout: float | None = None) -> dict:
         if timeout is None:

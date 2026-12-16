@@ -315,6 +315,7 @@ class Watcher(threading.Thread):
         self.on_status = on_status
         self.on_loaded = on_loaded
         self.on_postgame = on_postgame
+        self.on_postgame_early = None    # R211 fix：结算数据一到、对局详情还没到时调用 (eog, 英雄名, {"positions", "pre"})；不能阻塞
         self.postgame_busy = False
         self.champ_names: dict[int, str] = {}
         self.live_events: list = []           # 本局官方接口给出的全部事件（赛后战报用）
@@ -490,6 +491,13 @@ class Watcher(threading.Thread):
                         log_cherry_keys(data)
                     except Exception:
                         log.debug("记录 eog 键名失败", exc_info=True)
+                    pre = self._prefetch_for(data, pre)
+                    early = getattr(self, "on_postgame_early", None)
+                    if early is not None:                      # R211 fix (S4)：OP.GG 取数和对局详情的等待同时进行
+                        try:
+                            early(data, self.champ_names, {"positions": self.positions_hint(), "pre": pre})
+                        except Exception:
+                            log.debug("赛后提前取数出错", exc_info=True)
                     extra = self._match_data(data, pre)
                     self.on_postgame(data, self.champ_names, {**extra, "events": list(self.live_events),
                                                               "players": list(self.live_players),
@@ -520,6 +528,19 @@ class Watcher(threading.Thread):
         except Exception:
             log.debug("赛后数据预取没启动", exc_info=True)
         return None
+
+    def _prefetch_for(self, eog: dict, pre=None):
+        """结算数据到手时：预取没启动或不是这一局 → 现在启动。出错 → 原样返回。"""
+        from . import matchdata
+        try:
+            gid = int(eog.get("gameId") or 0)
+            if pre is None or pre.game_id != gid:
+                puuids = [p.get("puuid") for t in eog.get("teams") or [] for p in t.get("players") or [] if p.get("puuid")]
+                pre = matchdata.Prefetch(self.lcu, gid, puuids, str(eog.get("gameMode") or ""), int(eog.get("queueId") or 0),
+                                         wait=self._halt.wait)
+        except Exception:
+            log.debug("赛后数据预取没启动", exc_info=True)
+        return pre
 
     def _match_data(self, eog: dict, pre=None) -> dict:
         """R210：完整对局详情 + 时间线 + 10 人段位（matchdata；拿不到就是 None，评分退回结算数据）。

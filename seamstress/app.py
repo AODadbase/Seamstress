@@ -455,6 +455,7 @@ class App:
                                lambda d: self.status.update(d), on_loaded,
                                on_postgame=self.postgame.handle,
                                on_lcu=lambda lcu: wire_catalog(self.postgame, lcu, watcher=self.watcher))
+        self.watcher.on_postgame_early = self.postgame.warm      # R211 fix：OP.GG 取数和等对局详情同时进行
         self.sampler = LiveSampler(self.live, lambda: self.watcher.loaded)
         from .riot import LcuClient
         self.party = party_mod.PartySync(self.cfg, self.lib, self.engine, self.director,
@@ -740,7 +741,9 @@ class App:
             adj = getattr(self.postgame, "adjuster", None)
             if adj is None:
                 return {"ok": False}
-            adj.clear()
+            if not adj.clear():               # 写盘失败：别告诉用户"已清除"
+                log.warning("清除本机评分校准数据 / OP.GG 缓存时写盘失败")
+                return {"ok": False}
             log.info("已清除本机评分校准数据和 OP.GG 缓存")
             return {"ok": True}
         if name == "discord_toggle":
