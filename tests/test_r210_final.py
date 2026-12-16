@@ -486,8 +486,8 @@ def _read(*parts):
 
 def test_stale_relay_copy_is_gone_and_panel_english_says_you():
     src = _read("seamstress", "ui", "i18n.js")
-    subs = re.findall(r"dc_bot_guide_sub: '([^']*)'", src)
-    assert len(subs) == 5 and not any(re.search(r"\d\.\d", s) for s in subs)             # 五种语言，都不写死版本号
+    # 2.2 flow：旧的机器人 6 步指南（含 dc_bot_guide_sub / dc_mode_d）整段删了（自带机器人只要一个 Token）
+    assert "dc_bot_guide_sub" not in src and "dc_mode_d:" not in src
     assert "2.0.3 deployment" not in src and "中转必须是 2.0.3" not in src
     assert not re.search(r"dc_mode_d: '[^']*(Ocho estadísticas|8 項目図|8대 지표)", src)   # 西 / 日 / 韩不再描述旧的按钮布局
     assert "db_tr_me: 'You'" in src and "db_me_net: 'You {x}'" in src and "rc_you: 'You'" in src
