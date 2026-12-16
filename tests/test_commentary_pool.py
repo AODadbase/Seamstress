@@ -91,7 +91,8 @@ def test_coverage_two_lines_for_every_reachable_combination():
     for prof in PROFILES + ("generic",):
         for trig, results in C.reachable(prof).items():
             for res in results:
-                n = sum(1 for o in pool if o["trigger"] == trig and C.usable(o, prof, res))
+                # 带 `requires` 的句子不算（前提不成立时用不了）：每种组合都得有两句谁都能用的
+                n = sum(1 for o in pool if o["trigger"] == trig and C.usable(o, prof, res) and not o["requires"])
                 if n < 2:
                     thin.append((prof, trig, res, n))
     assert not thin, thin

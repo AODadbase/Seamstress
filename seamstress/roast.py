@@ -34,9 +34,10 @@ TITLE_TRIGGERS = tuple(t for t in C.BOTTOM_TRIGGERS if t != "decent_but_last")
 TEAM_TRIGGERS = ("all_bad", "all_feed", "no_damage_team", "stomped", "thrown", "no_objectives", "arena_bottom")
 TEAM_SR_ONLY = frozenset({"no_objectives"})
 TEAM_ARENA_ONLY = frozenset({"arena_bottom"})
+HIST_TITLE, HIST_TEAM = "title|", "team|"      # 短评历史文件（commentary.History）里的键前缀：这个人最近的毒舌称号 / 最近的全队一句话
 TITLE_LEN = {"zh": (2, 6), "en": (1, 22)}
 TEAM_MAX = {"zh": 16, "en": 34}
-TITLE_FACTS = ("team_last", "arena_last", "enemy_baron", "enemy_soul")
+TITLE_FACTS = ("team_last", "arena_last", "enemy_baron", "enemy_soul") + C.FACTS
 TEAM_FACTS = ("five", "never_ahead", "short", "long", "zero_dragons", "zero_objectives", "all_drakes_heralds", "dmg_far_behind", "grey_heavy")
 # 泛泛的毒舌（没有具体毛病，只是"没存在感 / 躺 / 拖后腿"）要明显低于全场平均才发：内部分差这么多（显示上约 0.8）
 GENERIC = frozenset({"invisible", "carried", "dragged_down"})
@@ -261,7 +262,7 @@ LONG_MIN = {"sr": 25.0, "aram": 16.0}
 
 def title_facts(p, c: dict, rep) -> set:
     """毒舌称号的 `requires`：这名玩家身上成立的事实。"""
-    out = set()
+    out = set(c.get("facts") or ())                       # has_carry / role_*：和短评同一份（commentary.player_context）
     if c.get("pos", 0) == c.get("n", 1) - 1 and c.get("n", 1) >= 2:
         out.add("team_last")
     if c.get("profile") == "arena" and c.get("place") and c.get("place") >= c.get("teams", 0):
@@ -322,6 +323,7 @@ def assign_titles(rep) -> dict:
                  + [t for t in trigs if t == said])
         for t in order:
             cands = [ln for ln in pool if ln["trigger"] == t and ln["id"] not in used and set(ln["requires"]) <= facts]
+            cands = C.fresh(cands, C.recent_ids(rep.game_id, HIST_TITLE + p.key))     # 这个人最近拿过的称号先避开
             if cands:
                 ln = cands[rng.randrange(len(cands))]
                 p.btitle = ln["id"]
@@ -329,6 +331,7 @@ def assign_titles(rep) -> dict:
                 used_t.add(t)
                 out[p.key] = {"id": ln["id"], "trigger": t}
                 break
+    C.remember(rep, {HIST_TITLE + k: v["id"] for k, v in out.items()})
     return out
 
 
@@ -359,7 +362,7 @@ class TeamPool(TeamProvider):
         specific = [t for t in trigs if t != "all_bad" and any(ln["trigger"] == t for ln in cands)]
         bag = [t for t in specific for _ in range(3)] + (["all_bad"] if any(ln["trigger"] == "all_bad" for ln in cands) else [])
         t = bag[rng.randrange(len(bag))]
-        lines = [ln for ln in cands if ln["trigger"] == t]
+        lines = C.fresh([ln for ln in cands if ln["trigger"] == t], list(c.get("recent") or ()))   # 最近用过的先避开
         return lines[rng.randrange(len(lines))]
 
     def generate(self, team_ctx: dict, lang: str = "zh") -> str:
@@ -390,6 +393,7 @@ def assign_team(rep) -> dict:
         return {}
     if not c.get("roast"):
         return {}
+    c["recent"] = C.recent_ids(rep.game_id, HIST_TEAM)
     ln = TeamPool().pick(c)
     out = {"zh": "", "en": "", "id": "", "trigger": "", "by": "template"}
     name = C._provider_name if C._provider_name in TEAM_PROVIDERS else "template"
@@ -406,6 +410,8 @@ def assign_team(rep) -> dict:
     if not out["zh"]:
         return {}
     rep.team_comment = out
+    if out["id"]:
+        C.remember(rep, {HIST_TEAM: out["id"]})
     return out
 
 

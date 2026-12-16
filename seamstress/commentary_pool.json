@@ -1248,7 +1248,10 @@
   "result": "any",
   "trigger": "solid",
   "zh": "线上没亏，团战在场，可以。",
-  "en": "Even lane, showed up. Fine."
+  "en": "Even lane, showed up. Fine.",
+  "requires": [
+   "role_in_lane"
+  ]
  },
  {
   "id": "aram-top-solid-01",
@@ -1509,7 +1512,10 @@
   "result": "any",
   "trigger": "mediocre",
   "zh": "线上小亏，团战小混，还行。",
-  "en": "Lost a little, hid a little. Okay."
+  "en": "Lost a little, hid a little. Okay.",
+  "requires": [
+   "role_in_lane"
+  ]
  },
  {
   "id": "aram-top-mediocre-01",
@@ -1788,7 +1794,10 @@
   "result": "any",
   "trigger": "feed",
   "zh": "泉水到线上这段路你最熟。",
-  "en": "You know the walk from base well."
+  "en": "You know the walk from base well.",
+  "requires": [
+   "role_in_lane"
+  ]
  },
  {
   "id": "sr-bot-feed-04",
@@ -1797,7 +1806,10 @@
   "result": "any",
   "trigger": "feed",
   "zh": "对面打野抓你抓出了感情。",
-  "en": "Their jungler misses you already."
+  "en": "Their jungler misses you already.",
+  "requires": [
+   "role_in_lane"
+  ]
  },
  {
   "id": "aram-bot-feed-01",
@@ -1995,7 +2007,10 @@
   "result": "any",
   "trigger": "no_farm",
   "zh": "补刀数像是在线上散步。",
-  "en": "CS like you went for a walk in lane."
+  "en": "CS like you went for a walk in lane.",
+  "requires": [
+   "role_laner"
+  ]
  },
  {
   "id": "sr-bot-no-farm-02",
@@ -2004,7 +2019,10 @@
   "result": "any",
   "trigger": "no_farm",
   "zh": "兵线来了又走，你没伸手。",
-  "en": "Waves came and went. You waved back."
+  "en": "Waves came and went. You waved back.",
+  "requires": [
+   "role_laner"
+  ]
  },
  {
   "id": "sr-bot-no-farm-03",
@@ -2013,7 +2031,10 @@
   "result": "any",
   "trigger": "no_farm",
   "zh": "炮车都能漏，是真不缺钱。",
-  "en": "Missed cannons. Too rich to care?"
+  "en": "Missed cannons. Too rich to care?",
+  "requires": [
+   "role_laner"
+  ]
  },
  {
   "id": "sr-bot-no-farm-04",
@@ -2238,7 +2259,10 @@
   "result": "any",
   "trigger": "absent",
   "zh": "单带带了个寂寞。",
-  "en": "Split-pushed to nowhere."
+  "en": "Split-pushed to nowhere.",
+  "requires": [
+   "role_laner"
+  ]
  },
  {
   "id": "sr-bot-absent-03",
@@ -2769,7 +2793,10 @@
   "result": "any",
   "trigger": "invisible",
   "zh": "从对线到团战都没什么动静。",
-  "en": "Quiet in lane. Quieter in fights."
+  "en": "Quiet in lane. Quieter in fights.",
+  "requires": [
+   "role_in_lane"
+  ]
  },
  {
   "id": "aram-bot-invisible-01",
@@ -2976,7 +3003,10 @@
   "result": "loss",
   "trigger": "dragged_down",
   "zh": "队里最强的那个被你拖沉了。",
-  "en": "You sank the best player you had."
+  "en": "You sank the best player you had.",
+  "requires": [
+   "has_carry"
+  ]
  },
  {
   "id": "any-bot-dragged-down-03",
@@ -2985,7 +3015,10 @@
   "result": "loss",
   "trigger": "dragged_down",
   "zh": "有人在带，可惜带的是你。",
-  "en": "Someone carried. You were the cargo."
+  "en": "Someone carried. You were the cargo.",
+  "requires": [
+   "has_carry"
+  ]
  },
  {
   "id": "any-bot-dragged-down-04",
@@ -3003,7 +3036,10 @@
   "result": "loss",
   "trigger": "dragged_down",
   "zh": "大腿都被你抱断了。",
-  "en": "Clung to the carry. Both sank."
+  "en": "Clung to the carry. Both sank.",
+  "requires": [
+   "has_carry"
+  ]
  },
  {
   "id": "any-bot-dragged-down-06",
@@ -3030,7 +3066,10 @@
   "result": "loss",
   "trigger": "dragged_down",
   "zh": "带你的人，赛后需要静一静。",
-  "en": "Your carry needs a quiet moment."
+  "en": "Your carry needs a quiet moment.",
+  "requires": [
+   "has_carry"
+  ]
  },
  {
   "id": "any-bot-dragged-down-09",
@@ -3039,7 +3078,10 @@
   "result": "loss",
   "trigger": "dragged_down",
   "zh": "一个人的努力抵不过你。",
-  "en": "One player's effort, undone by you."
+  "en": "One player's effort, undone by you.",
+  "requires": [
+   "has_carry"
+  ]
  },
  {
   "id": "any-bot-dragged-down-10",
@@ -3057,7 +3099,10 @@
   "result": "loss",
   "trigger": "dragged_down",
   "zh": "一带四里最沉的那个四。",
-  "en": "One carried four. You dragged most."
+  "en": "One carried four. You dragged most.",
+  "requires": [
+   "has_carry"
+  ]
  },
  {
   "id": "sr-bot-dragged-down-02",
@@ -3084,7 +3129,10 @@
   "result": "loss",
   "trigger": "dragged_down",
   "zh": "有人在桥上拼命，你在拖后腿。",
-  "en": "One fought for the bridge. Not you."
+  "en": "One fought for the bridge. Not you.",
+  "requires": [
+   "has_carry"
+  ]
  },
  {
   "id": "aram-bot-dragged-down-02",
@@ -3093,7 +3141,10 @@
   "result": "loss",
   "trigger": "dragged_down",
   "zh": "大乱斗也能把大腿拖垮。",
-  "en": "Even in ARAM you sank the carry."
+  "en": "Even in ARAM you sank the carry.",
+  "requires": [
+   "has_carry"
+  ]
  },
  {
   "id": "aram-bot-dragged-down-03",
@@ -3120,7 +3171,10 @@
   "result": "loss",
   "trigger": "dragged_down",
   "zh": "最强的那位这把白打了。",
-  "en": "The best player's game: wasted."
+  "en": "The best player's game: wasted.",
+  "requires": [
+   "has_carry"
+  ]
  },
  {
   "id": "any-bot-decent-but-last-01",

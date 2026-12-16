@@ -2,7 +2,8 @@
 的第三层；Discord 战报、App 战报面板、以后的语音播报读的是同一句。
 
 **句子不在代码里**：全部在 `seamstress/commentary_pool.json`（随包文件；文案单独维护），一个 JSON 数组，每条
-  {"id", "mode": sr | aram | arena | any, "band": top | bottom, "result": win | loss | any, "trigger", "zh", "en"}。
+  {"id", "mode": sr | aram | arena | any, "band": top | bottom, "result": win | loss | any, "trigger", "zh", "en", "requires"?}
+  （`requires` = 这句话成立的前提，见 `FACTS`：说"有人带"的句子要队里真有人明显高于全场平均，说补刀 / 野怪 / 单带的句子要位置对得上）。
 这个模块只做三件事：
 1. **分档**（`bands`）：我们这一队按名次，最后 2 名 = "bottom"（毒舌），其余 = "top"（正常评价）。队里 ≤ 2 人：只有最后
    一名、而且他的表现确实低于全场平均才是 bottom；单人 = top。斗魂 = 我的小队内同一规则（每队人数按数据）。挂机的人占着
@@ -63,6 +64,10 @@ LOSS_ONLY = frozenset({"lost_but_best", "dragged_down"})
 SR_WORDS_ZH = ("打野", "对线", "龙", "塔", "补刀", "兵线", "视野", "线上")
 SR_WORDS_EN = re.compile(r"\b(jungl\w*|lan(?:e|es|ing|er|ers)|dragons?|drakes?|baron|towers?|turrets?|wards?|cs|vision)\b", re.I)
 ARENA_BAN = ("你们俩", "duo", "双人")                 # 斗魂每队人数按数据，句子里不许写死两个人
+# 句子的 `requires`（可选）：句子里写了只在某种情况下才成立的事（"带你的人""漏炮车"）→ 列出必须成立的事实；本局不成立就不用
+# 这一句。has_carry = 队里（除了他自己）确实有人明显高于全场平均；role_* = 峡谷里的位置（读不到位置 = 不成立）。
+FACTS = ("has_carry", "role_jungle", "role_laner", "role_in_lane")
+CARRY_GAP = 6.0                        # "明显高于全场平均"：内部分（显示约 0.8）
 PLACEHOLDERS = ("k", "d", "a", "kda", "share", "kp", "cs", "dead", "tshare", "cc", "min", "dmgk", "heal")
 _PH_RE = re.compile(r"\{(\w*)\}")
 # 池文件读不到 / 全坏（不该发生）时的保底：每档一句，保证战报照出
@@ -100,6 +105,9 @@ def valid_line(o) -> str:
         return "arena-only trigger outside arena"
     if any(ph not in PLACEHOLDERS for lg in ("zh", "en") for ph in _PH_RE.findall(o[lg])):
         return "unknown placeholder"
+    req = o.get("requires", [])
+    if not isinstance(req, list) or any(r not in FACTS for r in req):
+        return "bad requires"
     return ""
 
 
@@ -129,7 +137,8 @@ def load_pool(path: str | None = None) -> list:
                     log.warning("短评池里的一条不合格，已跳过：%s（%s）", (o or {}).get("id") if isinstance(o, dict) else o, why or "duplicate id")
                     continue
                 seen.add(o["id"])
-                lines.append({k: o[k].strip() for k in ("id", "mode", "band", "result", "trigger", "zh", "en")})
+                lines.append(dict({k: o[k].strip() for k in ("id", "mode", "band", "result", "trigger", "zh", "en")},
+                                  requires=list(o.get("requires") or [])))
         except (OSError, ValueError) as e:
             log.warning("短评池读不到（%s），用保底句子", e)
         _pool_cache.clear()
@@ -198,7 +207,7 @@ def lobby_avg(rep) -> float:
 def bands(rep) -> dict:
     """{玩家 key: "top" | "bottom"}，我们这一队（斗魂 = 我的小队）每个人的档位。按 `postgame.squad` 的名次顺序：
     ≥ 3 人 → 最后 2 名 bottom；2 人 → 最后一名只有低于全场平均才 bottom；1 人 → top。挂机的人占名次。"""
-    from . import postgame as P
+    from . import postgame as P, score8
     team = P.squad(rep)
     n = len(team)
     avg = lobby_avg(rep)
@@ -211,6 +220,11 @@ def bands(rep) -> dict:
         else:
             b = "top"
         out[p.key] = b
+    # 带边上的并列：显示出来的评分和前段某个人一样（同分同名次）→ 也算前段，不能一个拿正常评价、一个挨毒舌
+    shown = {score8.disp(p.total) for p in team if out[p.key] == "top" and not getattr(p, "afk", False)}
+    for p in team:
+        if out[p.key] == "bottom" and not getattr(p, "afk", False) and score8.disp(p.total) in shown:
+            out[p.key] = "top"
     return out
 
 
@@ -252,6 +266,20 @@ def player_context(p, rep) -> dict:
         "gold_rank": 1 + sum(1 for q in team if q.gold > p.gold), "gold_last": all(q.gold >= p.gold for q in team),
         "teams": len({(q.sub or q.team) for q in rep.players}) if arena else 2,
     }
+    mates = [q for q in team if q is not p and not getattr(q, "afk", False)]
+    c["dmg_rank"] = 1 + sum(1 for q in team if q.damage > p.damage)
+    c["taken_rank"] = 1 + sum(1 for q in team if q.taken + q.mitigated > p.taken + p.mitigated)
+    facts = set()
+    if mates and max(float(q.total or 0) for q in mates) >= c["lobby_avg"] + CARRY_GAP:
+        facts.add("has_carry")
+    if profile == "sr" and c["role"]:
+        if c["role"] == "JUNGLE":
+            facts.add("role_jungle")
+        if c["role"] in ("TOP", "MIDDLE", "BOTTOM"):
+            facts.add("role_laner")
+        if c["role"] in LANERS:
+            facts.add("role_in_lane")
+    c["facts"] = facts
     c["band"] = bands(rep).get(p.key, "top") if p in sq else "top"
     c["triggers"] = triggers_for(c)
     c["trigger"] = c["triggers"][0] if c["triggers"] else ""
@@ -280,6 +308,10 @@ LANERS = ("TOP", "MIDDLE", "BOTTOM", "UTILITY")       # 有"对线"可言的位�
 NEAR = 1.0                   # 和全场平均差不到这么多（显示上约 0.1）= 就在平均上，不算"低于平均"
 DECENT = 55.0                # bottom 档里到这个水平 = 打得不差，只是队友更强
 FEED_FLOOR = {"sr": 7, "aram": 11, "arena": 7}        # "送"的死亡数下限（大乱斗死十来次是常态）
+# 大乱斗后段：伤害在队里前两名 / 占到这么多的人不是"隐身 / 躺 / 不参团 / 没输出"；扛伤最多的人不是"没输出 / 隐身"
+ARAM_DMG_SHARE = 0.24
+ARAM_NOT_FOR_DAMAGE = frozenset({"invisible", "carried", "absent", "no_damage", "dragged_down"})
+ARAM_NOT_FOR_TANK = frozenset({"no_damage", "invisible"})
 
 
 def _top_triggers(c: dict) -> list:
@@ -371,6 +403,14 @@ def _bottom_triggers(c: dict) -> list:
     elif total <= 42:
         out.append((0.5, "dragged_down"))
     out.append((0.4 if total <= 42 else 0.35, "invisible"))
+    if prof == "aram" and n >= 3:
+        drop = set()
+        if c.get("dmg_rank", n) <= 2 or c["share"] >= ARAM_DMG_SHARE:
+            drop |= ARAM_NOT_FOR_DAMAGE
+        if c.get("taken_rank", n) == 1 or c["tshare"] >= 1.3 / n:
+            drop |= ARAM_NOT_FOR_TANK
+        if drop:
+            out = [x for x in out if x[1] not in drop] + [(0.52, "decent_but_last")]
     return out
 
 
@@ -420,6 +460,11 @@ class History:
         gid = str(game_id)
         return {k: {lid for g, lid in self.data.get(k) or [] if str(g) != gid} for k in keys}
 
+    def last(self, game_id, key) -> list:
+        """这个键最近用过的 id，旧的在前（同一局自己的不算）。毒舌称号 / 全队一句话用它挑"最久没用过的"。"""
+        gid = str(game_id)
+        return [lid for g, lid in self.data.get(key) or [] if str(g) != gid]
+
     def add(self, game_id, ids: dict) -> None:
         gid = str(game_id)
         for k, lid in ids.items():
@@ -438,6 +483,27 @@ class History:
 
 
 _history: History | None = None
+
+
+def fresh(cands: list, last: list) -> list:
+    """候选里最近没用过的那些；全都用过 → 只留最久没用的那一条（last = `History.last`，旧的在前）。"""
+    if not last:
+        return cands
+    seen = {lid: i for i, lid in enumerate(last)}
+    new = [ln for ln in cands if ln["id"] not in seen]
+    if new or not cands:
+        return new
+    return [min(cands, key=lambda ln: seen[ln["id"]])]
+
+
+def recent_ids(game_id, key: str) -> list:
+    return _history.last(game_id, key) if _history is not None else []
+
+
+def remember(rep, ids: dict) -> None:
+    """记下这一局用掉的句子 / 称号（示例数据、没有对局 id 的不记）。"""
+    if _history is not None and ids and rep.game_id and not getattr(rep, "sample", False):
+        _history.add(rep.game_id, ids)
 
 
 def set_history(path: str | None) -> None:
@@ -469,7 +535,9 @@ class TemplateProvider(Provider):
         trigs = list(c.get("triggers") or [])
         hist = (g.get("history") or {}).get(c.get("key")) or set()
         rng = random.Random(f"{g.get('game_id')}|{c.get('key')}")
-        pool = [ln for ln in load_pool() if ln["band"] == band and usable(ln, prof, result)]
+        facts = set(c.get("facts") or ())
+        pool = [ln for ln in load_pool() if ln["band"] == band and usable(ln, prof, result)
+                and set(ln.get("requires") or ()) <= facts]
         if band == "bottom" and int(c.get("pos", 0)) < int(c.get("n", 1)) - 1:
             pool = [ln for ln in pool if not says_last(ln)]      # 倒数第二不是垫底：写着"垫底 / 最后一名"的句子只给真的最后一名
         by_t: dict = {}
@@ -644,8 +712,7 @@ def _fill(rep, tone: str, state: dict) -> None:
     state["at"] = time.time()
     for p in rep.players:
         p.comment = state["zh"].get(p.key, "")
-    if _history is not None and state["ids"] and rep.game_id and not getattr(rep, "sample", False):
-        _history.add(rep.game_id, state["ids"])
+    remember(rep, state["ids"])
 
 
 _PENDING: dict = {}
