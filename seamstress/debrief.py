@@ -636,6 +636,7 @@ class Debriefs:
     def _model(self, rec: dict, index: int, of: int) -> dict:
         now = self.clock()
         game = copy.deepcopy(rec["game"])
+        game.pop("adj", None)                  # R211：评分期望修正表只留在本机记录里，不进界面数据
         ps = flat(game)
         mates = []
         for m in rec["mates"]:

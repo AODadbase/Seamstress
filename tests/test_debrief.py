@@ -88,6 +88,8 @@ def test_1_build_six_first_mvp_and_fixture_keys(tmp_path):
             assert nr[j] == (0.0 if top[j] <= 0 else round(max(0.06, min(1.0, r[j] / 100.0)), 3))     # 半径 = 分数 / 100（D3）
     assert six["labels"]["zh"][six["axes"].index("map")] == "地图控制" and v["kp"] == {str(i): ps[i]["kp"] for i in range(n_mine)}
     same_keys(v, fx("debrief.full5"))
+    # R211：评分期望修正表只在本机记录里（旧局照原样重画），不进界面数据
+    assert "adj" not in v["game"] and any("adj" in r["game"] for r in e.d.data["games"].values())
     assert [m["name"] for m in v["mates"]] == ["me", "sona", "jinx", "malph"]                 # 我 → lobby 顺序
     assert [m["slot"] for m in v["mates"]] == [0, 1, 2, 3] and v["round"] == str(GID) and (v["index"], v["of"]) == (1, 1)
 
