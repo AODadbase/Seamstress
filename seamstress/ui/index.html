@@ -68,6 +68,9 @@
   --weave-veil:82%;                    /* 经纬布叠在卡片 / 顶栏 / 币胶囊上：同色面纱盖住 82%，织纹只透出约 3–4%（Improver §3） */
   --d-coin-merge:1000ms;               /* 1 秒内连赚合并成一个 "+N"（COIN.earn） */
   --d-seen:1000ms;                     /* 名人堂 NEW 已读判定：卡片在视口里连续停够这么久才算看过（visual-language §4.3） */
+  /* UI 刷新 2.2 §2（塔罗）：花色展开 / 收起（MO.D.fan / fanOut）；牌宽按弹窗可用高度、宽度算，封顶 84px（"桌上一手牌"的尺度） */
+  --d-fan:var(--d-slow); --d-fan-out:var(--d-base);
+  --tarot-w:clamp(50px,min(calc((92vh - 440px) / 4.3),calc((min(1180px,95vw) - 124px) / 11)),84px);
   --d-splash:2300ms; --d-wizard-at:2200ms;   /* 启动画面移除；首次向导在画面收起前 100ms 打开 */
   --t-splash-cut:400ms; --t-splash-open:1250ms;   /* WS1：启动画面的时间点——剪刀落入；幕布分开（--d-hero） */
   --shears-splash:clamp(120px,20vh,200px);         /* WS1：启动画面剪刀身长（蝴蝶结顶 → 刃尖） */
@@ -691,15 +694,33 @@ header{gap:16px}
 .tday{font-size:12px;color:var(--muted);letter-spacing:.1em;margin:10px 0 4px;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
 .tday b{color:#E8C77A;font-weight:600;letter-spacing:.15em}
 .tflipall{margin-left:auto;color:#FFE6A8!important;padding:5px 12px;font-size:12px}
-.tnote{font-size:12px;color:var(--muted);margin:0 0 6px}
-.tspread{position:relative;display:grid;grid-template-columns:repeat(11,minmax(0,1fr));gap:14px 10px;padding:14px 2px 20px}
-@media (max-width:1050px){.tspread{grid-template-columns:repeat(6,minmax(0,1fr))}}
+/* UI 刷新 2.2 §2：大阿卡纳 11 × 2，牌宽 --tarot-w；小阿卡纳收成一排四张封面；场景托盘固定在弹窗底部（#ttray，不随牌滚动） */
+.tspread{position:relative;display:grid;grid-template-columns:repeat(11,var(--tarot-w));justify-content:space-between;gap:8px;padding:6px 2px 8px}
+@media (max-width:800px){.tspread{grid-template-columns:repeat(6,var(--tarot-w))}}   /* 缩放 / 高 DPI 下视口 < 800：11 张放不下，回到 6 列 */
 /* 一张牌：外层负责倾斜 / 抬起，内层 .tin 负责翻面 */
-.tsuith{margin:14px 2px 0;font-size:13px;letter-spacing:.18em;color:#E8C77A;font-weight:600;display:flex;gap:12px;align-items:baseline}
-.tsuith span{font-size:11px;letter-spacing:.05em;color:var(--muted);font-weight:400}
-.tspread.minor{grid-template-columns:repeat(15,minmax(0,1fr));gap:10px 7px;padding:10px 2px 8px}
-@media (max-width:1050px){.tspread.minor{grid-template-columns:repeat(8,minmax(0,1fr))}}
-.tspread.minor .tcard .nm{font-size:8.5px}
+.tsuith{margin:8px 2px 0;font-size:13px;letter-spacing:.18em;color:var(--text-2);font-weight:600;display:flex;gap:12px;align-items:baseline;min-width:0}
+.tsuith span{font-size:12px;letter-spacing:0;color:var(--muted);font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+:is(:lang(en),:lang(es)) .tsuith{letter-spacing:.04em}
+/* 四组花色：一排固定高度（展开前后不变 → 托盘不跳）；封面 / 扇形牌都用 left 定位、只用 transform / opacity 做动效（FLIP） */
+.tsuits{--cw:calc(var(--tarot-w) * 1.2);position:relative;height:calc(var(--cw) * 1.7 + 12px);margin:4px 2px 0}
+.tsuit{position:absolute;top:0;left:0;width:var(--cw);height:calc(var(--cw) * 1.7);border-radius:9px;outline:none}
+.tsuit .tcard{width:100%}
+.tsuit .tcard .nm{left:auto;right:auto;left:6%;width:auto;padding:0 6px;font-variant-numeric:tabular-nums;clip-path:none;border-radius:4px;justify-content:flex-start;
+  background:var(--gold-hi);color:var(--bg);font:600 11px/1 var(--mono,var(--sans));letter-spacing:0}
+.tsuit:focus-visible .face{box-shadow:0 0 0 2px var(--gwen-hi)}
+.tsuit::after{content:"";position:absolute;left:8px;right:8px;bottom:-9px;height:2px;border-radius:1px;background:var(--gwen-hi);
+  transform:scaleX(0);transform-origin:0 50%;transition:transform var(--d-fast) var(--ease-out)}
+.tsuit.open::after{transform:none;transition-delay:var(--d-anticip)}
+.tsuit.open .tcard.suit .face{box-shadow:0 0 0 2px var(--gwen-hi),0 8px 20px rgba(0,0,0,.5)}
+.tslab{position:absolute;left:calc(100% + 12px);top:6px;width:var(--lw,150px);cursor:pointer;transition:opacity var(--d-fast) var(--ease-out)}
+.tslab b{display:block;font-size:16px;font-weight:700;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tslab small{display:block;font-size:12px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tslab .pg{display:block;margin-top:10px;font-size:12px;line-height:1.5;color:var(--text-2);font-variant-numeric:tabular-nums}
+.tsuits.open .tslab{opacity:0;pointer-events:none}
+.tsuits.open .tsuit:not(.open) .tcard .nm{opacity:0}
+.tfan{position:absolute;inset:0;pointer-events:none}
+.tfs{position:absolute;top:calc((var(--cw) - var(--tarot-w)) * .85);left:0;width:var(--tarot-w);pointer-events:auto}
+.tfs .tcard .nm{font-size:9px}
 .tcard.suit .face{box-shadow:3px 3px 0 -1px #2a3470,3px 3px 0 0 #E8C77A,6px 6px 0 -1px #2a3470,6px 6px 0 0 rgba(232,199,122,.6)}
 .tcard.suit .nm{color:#1B2550;font-weight:700;background:linear-gradient(90deg,#FFE6A8,#E8C77A)}
 .tcard{position:relative;aspect-ratio:100/170;cursor:grab;user-select:none;touch-action:none;
@@ -716,7 +737,6 @@ header{gap:16px}
 .tcard:is(.flipping,.revealing) .tin{transform-style:preserve-3d}
 .tcard:is(.flipping,.revealing) .face{backface-visibility:hidden;-webkit-backface-visibility:hidden}
 .tcard:is(.flipping,.revealing) .back{transform:rotateY(180deg)}
-.tspread.minor{content-visibility:auto;contain-intrinsic-size:auto 150px}   /* WS2：滚到才排版 / 绘制小阿卡纳（56 张） */
 .tcard .back svg{width:100%;height:100%;display:block}
 .tcard.down{cursor:pointer}
 .tcard.down:hover .back{box-shadow:0 12px 26px rgba(0,0,0,.55),0 0 24px rgba(232,199,122,.35),0 0 0 1px #E8C77A}
@@ -779,34 +799,42 @@ header{gap:16px}
 .tsp::before{content:"";position:absolute;inset:0;background:var(--sp);clip-path:polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%)}
 .tsp.pk{--sp:var(--ribbon2);width:6px;height:6px}
 @keyframes spk{from{transform:translate(0,0) scale(.2) rotate(0)}30%{opacity:1}to{transform:translate(var(--dx),var(--dy)) scale(1) rotate(180deg);opacity:0}}
-/* 场景槽 */
-.tslotshd{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.tslotshd h4{flex:1}
-.tslotshd .btn{padding:5px 12px;font-size:12px}
-.tslots h4{margin:6px 0 10px;font-size:12px;letter-spacing:.2em;color:var(--muted);font-weight:500}
-.tslotg{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px}
-.tslot{--c:#9DB8FF;position:relative;display:flex;align-items:center;gap:10px;min-width:140px;flex:1 1 140px;max-width:220px;height:58px;padding:6px 10px 6px 8px;border-radius:10px;
-  border:1.5px dashed color-mix(in srgb,var(--c) 55%,transparent);background:color-mix(in srgb,var(--c) 8%,rgba(255,255,255,.02));
-  transition:transform .2s cubic-bezier(.3,1.5,.5,1),box-shadow .2s,border-color .2s;cursor:pointer}
-.tslot .mini{flex:none;width:28px;height:46px;border-radius:4px;border:1px dashed rgba(255,255,255,.2);position:relative;overflow:hidden}
+/* 场景托盘（UI 刷新 2.2 §2.2）：固定在弹窗底部，一行 34px 的布标；窗口矮于 760px 时整条单行横向滚动 */
+#tarot .box{display:flex;flex-direction:column}
+#tarot #tbody{flex:1 1 auto;min-height:0}
+.ttray{flex:none;padding:10px 22px 12px;border-top:1px solid var(--line-strong);background:var(--surface-3);border-radius:0 0 16px 16px}
+.ttray:empty{display:none}
+.tslotshd{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.tslotshd h4{flex:1;margin:0;font-size:12px;letter-spacing:.12em;color:var(--muted);font-weight:500}
+.tslotshd .btn{padding:4px 12px;font-size:12px}
+.tslotrow{display:flex;flex-wrap:wrap;gap:6px 12px}
+.tslotg{display:flex;flex-wrap:wrap;gap:6px}
+.tslot{--c:#9DB8FF;position:relative;display:flex;align-items:center;gap:8px;height:34px;padding:0 10px 0 6px;border-radius:var(--r-sm);
+  background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--line);font-size:12px;color:var(--text-2);white-space:nowrap;cursor:pointer;flex:none;
+  transition:transform var(--d-fast) var(--ease-out),box-shadow var(--d-fast) var(--ease-out)}
+.tslot .mini{flex:none;width:16px;height:26px;border-radius:3px;outline:1px dashed color-mix(in srgb,var(--chalk) 70%,transparent);outline-offset:-1px;position:relative;overflow:hidden}
 .tslot .mini img{width:100%;height:100%;object-fit:cover;object-position:top;display:block}
-.tslot .tx{min-width:0;flex:1}
-.tslot .sn{font-size:13px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tslot .sn i{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--c);margin-right:6px;vertical-align:1px}
-.tslot .cn{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:3px}
-.tslot.has{border-style:solid;background:linear-gradient(135deg,color-mix(in srgb,var(--c) 22%,transparent),rgba(255,255,255,.03))}
-.tslot.has .cn{color:#FFE6A8}
-.tslot.has .mini{border:none;box-shadow:0 0 0 1px rgba(232,199,122,.7),0 3px 8px rgba(0,0,0,.4)}
-.tslot.landed .mini{animation:land .5s cubic-bezier(.3,1.6,.5,1) both}
+.tslot .dm{flex:none;width:7px;height:7px;border-radius:2px;transform:rotate(45deg);background:var(--c)}
+.tslot .sn{max-width:9em;overflow:hidden;text-overflow:ellipsis}
+.tslot.has{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c) 45%,transparent);color:var(--text)}
+.tslot.has .mini{outline:none;box-shadow:0 0 0 1px var(--gold-lo)}
+.tslot.landed .mini{animation:land var(--d-cloth) var(--ease-pop) both}
 @keyframes land{from{transform:scale(1.6) rotate(-12deg)}to{transform:none}}
-.tslot .x{position:absolute;right:4px;top:2px;font-size:12px;color:var(--muted);opacity:0;padding:2px 5px;border-radius:6px}
-.tslot.has:hover .x{opacity:1}.tslot .x:hover{color:#fff;background:rgba(255,255,255,.1)}
-.tslot.pick{border-color:color-mix(in srgb,var(--c) 80%,transparent);animation:invite 1.4s ease-in-out 2}   /* U8：邀请两次后静止在亮边（< --idle-after） */
-@keyframes invite{50%{border-color:var(--c);box-shadow:0 0 14px color-mix(in srgb,var(--c) 35%,transparent)}}
-.tslot.hot{animation:none;transform:scale(1.06);border-color:var(--c);border-style:solid;
-  box-shadow:0 0 0 3px color-mix(in srgb,var(--c) 30%,transparent),0 0 26px color-mix(in srgb,var(--c) 50%,transparent)}
+.tslot .x{flex:none;margin-left:-4px;font-size:11px;color:var(--muted);opacity:0;padding:2px 4px;border-radius:var(--r-sm)}
+.tslot.has:hover .x,.tslot .x:focus-visible{opacity:1}.tslot .x:hover{color:var(--text);background:rgba(255,255,255,.1)}
+.tslot.pick{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c) 80%,transparent);animation:invite 1.4s ease-in-out 2}   /* U8：邀请两次后静止在亮边（< --idle-after） */
+@keyframes invite{50%{box-shadow:inset 0 0 0 1px var(--c),0 0 12px color-mix(in srgb,var(--c) 35%,transparent)}}
+.tslot.hot{animation:none;transform:scale(1.06);box-shadow:inset 0 0 0 1.5px var(--c),0 0 0 3px color-mix(in srgb,var(--c) 30%,transparent)}
 .tslot .mini{transition:transform var(--d-pop) var(--ease-pop)}
-.tslot.hot .mini{border-color:var(--c);transform:scale(1.12)}
+.tslot.hot .mini{transform:scale(1.12)}
+.tload{padding:40px 10px;text-align:center;color:var(--muted);font-size:13px}
+.tload .btn{margin-left:8px}
+@media (max-height:760px){
+  .ttray{padding:8px 22px 8px}
+  .tslotshd{margin-bottom:6px}
+  .tslotrow{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-gutter:stable;padding-bottom:2px;overscroll-behavior-x:contain}
+  .tslotg{flex-wrap:nowrap}
+}
 .tempty{text-align:center;padding:40px 10px 30px;color:var(--muted);font-size:13px;line-height:1.8}
 .tempty svg{width:120px;height:204px;display:block;margin:0 auto 14px;border-radius:9px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
 .tcard svg .st,.tempty svg .st,.tback svg .st{fill:none;stroke:#E8C77A;stroke-width:1.2;stroke-dasharray:3.5 2.5;opacity:.8}
@@ -1088,6 +1116,7 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
       <label class="tbind"><span data-i18n="tarot_bind"></span><select class="field" id="tbind-sel" onchange="tarotBind(this.value)"></select></label>
       <button class="btn ghost" onclick="closeTarot()">✕</button></div>
     <div class="bd" id="tbody"></div>
+    <div class="ttray" id="ttray"></div>
   </div>
 </div>
 
@@ -1312,7 +1341,7 @@ function isNetease() { return !SET || (SET.general.player || 'netease') === 'net
 
 // ================= 每日塔罗：专属歌单里每天抽最多 22 首，藏在大阿卡纳牌背后 =================
 // 牌面：Rider–Waite–Smith（1909，Pamela Colman Smith 绘，公有领域），见 ui/tarot/README.txt
-let TAROT = null, tSel = null, tJustDragged = false, tScroll = 0, tNewScene = null;
+let TAROT = null, tSel = null, tJustDragged = false, tNewScene = null, tOpen = null, tErr = false;   // tOpen：展开的花色（只存内存，每次打开弹窗都收起）
 const ROMAN = ['0','I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII','XIII','XIV','XV','XVI','XVII','XVIII','XIX','XX','XXI'];
 // 牌号：0–21 大阿卡纳；22–77 小阿卡纳（22 + 花色×14 + 点数）；100–103 整组花色（当临时歌单）
 function tarotName(i) {
@@ -1367,17 +1396,17 @@ function cardEl(c, scene) {
   return e;
 }
 async function loadTarot() {
-  try { TAROT = await api('tarot'); } catch (e) { TAROT = null; }
+  try { TAROT = await api('tarot'); tErr = false; } catch (e) { TAROT = null; tErr = true; }
   const b = $('#tarot-btn');
   if (b) b.classList.toggle('new', !!(TAROT && TAROT.cards.length && !Object.keys(TAROT.assign).length));
   return TAROT;
 }
 async function openTarot() {
   $('#tarot').classList.add('on');
-  await Promise.all([loadLib(), loadTarot()]);
-  tSel = null; renderTarot(true);
+  await Promise.all([loadLib().catch(() => {}), loadTarot()]);
+  tSel = null; tOpen = null; renderTarot(true);
 }
-function closeTarot() { $('#tarot').classList.remove('on'); tSel = null; }
+function closeTarot() { $('#tarot').classList.remove('on'); tSel = null; tOpen = null; }
 // 只显示启用的场景（设置里关掉的场景不出现）
 function enabledScenes() { return GROUPS.map(g => g.items.filter(m => m.enabled).map(m => m.id)); }
 function liveAssign() {
@@ -1392,7 +1421,12 @@ function renderTarot(opening) {
   Object.values(LIB.playlists).sort((a, b) => a.name.localeCompare(b.name)).forEach(p =>
     s.append(new Option(`${p.name}（${p.songs.length ? t('songs_n', {n: p.songs.length}) : t('tarot_unsynced')}）`, p.id)));
   s.value = T.playlist || '';
-  const body = $('#tbody'); const keep = body.scrollTop; body.innerHTML = '';
+  const body = $('#tbody'), tray = $('#ttray'); const keep = body.scrollTop; body.innerHTML = ''; tray.replaceChildren();
+  if (!TAROT && tErr) {                           // 接口错：一行"牌没发下来 · 重试"，不出空网格（DESIGN §2.4）
+    const e = el('div', 'tload', t('tarot_load_err'));
+    const b = el('button', 'btn ghost', t('tarot_retry')); b.onclick = () => openTarot(); e.append(b);
+    body.append(e); return;
+  }
   if (!T.playlist || !T.cards.length) {
     const e = el('div', 'tempty');
     e.innerHTML = `<svg viewBox="0 0 100 170">${tarotBack()}</svg>`;
@@ -1401,14 +1435,14 @@ function renderTarot(opening) {
   }
   const assign = liveAssign();
   const byCard = {}; for (const [sc, c] of Object.entries(assign)) byCard[c] = sc;
-  const flipped = tGet('flip'); Object.values(assign).forEach(c => flipped.add(c)); T.cards.forEach(c => c.song && flipped.add(c.card));
+  const flipped = tFlipped(T, assign);
   const ritual = opening && !MO.reduced() && !localStorage.getItem(tKey('dealt'));
   const day = el('div', 'tday');
   day.innerHTML = `<b>${T.day}</b>`;
   day.append(el('span', null, t('tarot_today', {n: T.cards.length, x: T.playlist_name})));
   const down = T.cards.filter(c => !flipped.has(c.card)).length;
   if (down) { const fa = el('button', 'btn ghost tflipall', '✦ ' + t('tarot_flip_all')); fa.onclick = flipAll; day.append(fa); }
-  body.append(day, el('p', 'tnote', t(down ? 'tarot_howto_flip' : 'tarot_howto')));
+  body.append(day);
   const hook = (e, c, down) => {
     if (down) e.classList.add('down');
     if (tSel === c.card) { e.classList.add('sel'); orbit(e); }
@@ -1417,46 +1451,176 @@ function renderTarot(opening) {
     e.addEventListener('pointermove', tilt); e.addEventListener('pointerleave', untilt);
     return e;
   };
-  const majors = T.cards.filter(c => c.card < 22), suits = T.suits || [];
-  if (suits.length) body.append(el('h4', 'tsuith', t('tarot_major')));
+  const majors = T.cards.filter(c => c.card < 22), suits = (T.suits || []).filter(su => T.cards.some(c => c.card >= 22 + su * 14 && c.card < 36 + su * 14));
+  const mh = el('h4', 'tsuith', t('tarot_major')); mh.append(el('span', null, t('tarot_major_hint', {n: majors.length})));
+  mh.title = t(down ? 'tarot_howto_flip' : 'tarot_howto');     // 原来的整段说明进 tooltip（DESIGN §2.2：说明不重复）
+  body.append(mh);
   const spread = el('div', 'tspread');
   majors.forEach(c => spread.append(hook(cardEl(c, byCard[c.card]), c, !flipped.has(c.card) || ritual)));
   body.append(spread);
-  // 小阿卡纳：每组花色一行。最前面是整组（当临时歌单拖到场景上），后面 14 张可以单独抽出来放
-  for (const su of suits) {
-    const hd = el('h4', 'tsuith');
-    hd.append(document.createTextNode((TAROT_MINOR[LANG] || TAROT_MINOR.en).suits[su]), el('span', null, t('tarot_suit_hint')));
-    const row = el('div', 'tspread minor');
-    const deck = {card: 100 + su};
-    const de = hook(cardEl(deck, byCard[deck.card]), deck, false); de.classList.add('suit');
-    de.querySelector('.nm').textContent = t('tarot_suit_short');
-    de.title = tarotMeaning(deck.card) + '\n' + t('tarot_suit_tip');
-    row.append(de);
-    T.cards.filter(c => c.card >= 22 + su * 14 && c.card < 36 + su * 14)
-      .forEach(c => row.append(hook(cardEl(c, byCard[c.card] || byCard[100 + su]), c, !flipped.has(c.card))));
-    body.append(hd, row);
+  // 小阿卡纳：四组花色收起成一排封面（George 2026-12-16）；点封面在同一行里展开它的 14 张背面朝上的牌
+  if (!suits.includes(tOpen)) tOpen = null;
+  const covers = [];
+  if (suits.length) {
+    const sh = el('h4', 'tsuith tminorh'); body.append(sh);
+    const row = el('div', 'tsuits'); row._hook = hook; row._byCard = byCard; row._flipped = flipped;
+    for (const su of suits) {
+      const w = el('div', 'tsuit'); w.dataset.su = su; w.tabIndex = 0; w.setAttribute('role', 'button');
+      const deck = {card: 100 + su}, n = T.cards.filter(c => c.card >= 22 + su * 14 && c.card < 36 + su * 14).length;
+      const de = hook(cardEl(deck, byCard[deck.card]), deck, false); de.classList.add('suit');
+      de.querySelector('.nm').textContent = '×' + n;
+      de.title = '';
+      const lab = el('div', 'tslab');
+      lab.append(el('b', null, (TAROT_MINOR[LANG] || TAROT_MINOR.en).suits[su]), el('small', null, t('tarot_kw_' + su)), el('span', 'pg', suitProgress(T, su, flipped, assign)));
+      lab.onclick = () => toggleSuit(su);
+      w.append(de, lab);
+      w.title = tarotMeaning(deck.card) + '\n' + t('tarot_suit_tip');
+      w.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); toggleSuit(su); } });
+      row.append(w); covers.push(w);
+    }
+    body.append(row);
+    layoutSuits(row, 'none');
+    if (window.ResizeObserver) { const ro = new ResizeObserver(() => { if (!row.isConnected) return ro.disconnect(); if (row._w !== row.clientWidth) layoutSuits(row, 'none'); }); ro.observe(row); }
   }
+  // 场景托盘：固定在弹窗底部（#ttray 在滚动区外），任何一张牌不滚动就能拖到任何场景
   const slots = el('div', 'tslots');
   const sh = el('div', 'tslotshd'); sh.append(el('h4', null, t('tarot_scenes')));
   const on = enabledScenes().flat(), freeN = T.cards.length - Object.keys(assign).length;
-  if (on.some(id => assign[id] == null) && freeN > 0) { const b = el('button', 'btn ghost', '✦ ' + t('tarot_deal')); b.onclick = tarotDeal; sh.append(b); }
+  if (on.some(id => assign[id] == null) && freeN > 0) { const b = el('button', 'btn ghost', t('tarot_deal_auto')); b.onclick = tarotDeal; sh.append(b); }
   if (Object.keys(assign).length) { const b = el('button', 'btn ghost', t('tarot_clear')); b.onclick = tarotClear; sh.append(b); }
   slots.append(sh);
+  const rowS = el('div', 'tslotrow');
   for (const ids of enabledScenes()) {
     if (!ids.length) continue;
-    const row = el('div', 'tslotg');
-    for (const id of ids) row.append(slotEl(id, assign[id]));
-    slots.append(row);
+    const g = el('div', 'tslotg');
+    for (const id of ids) g.append(slotEl(id, assign[id]));
+    rowS.append(g);
   }
-  body.append(slots);
+  slots.append(rowS);
+  tray.append(slots);
   body.scrollTop = opening ? 0 : keep;
   tNewScene = null;
-  if (ritual) shuffleAndDeal(spread, flipped);
+  if (ritual) shuffleAndDeal(spread, flipped, covers);
   else requestAnimationFrame(() => revealNew(spread));
 }
+// 已翻开的牌：本机记录 + 已放到场景上的 + 已揭晓歌名的
+function tFlipped(T, assign) {
+  const f = tGet('flip'); Object.values(assign || liveAssign()).forEach(c => f.add(c)); (T.cards || []).forEach(c => c.song && f.add(c.card));
+  return f;
+}
+// 封面上的真实进度："已翻 3/14 · 1 张在「小龙」"
+function suitProgress(T, su, flipped, assign) {
+  const ids = T.cards.filter(c => c.card >= 22 + su * 14 && c.card < 36 + su * 14).map(c => c.card);
+  const n = ids.filter(c => flipped.has(c)).length, parts = [n ? t('tarot_prog', {n, m: ids.length}) : t('tarot_prog0', {m: ids.length})];
+  const whole = Object.keys(assign).find(sc => assign[sc] === 100 + su);
+  if (whole) parts.push(t('tarot_prog_all', {s: sceneName(whole)}));
+  const placed = Object.keys(assign).filter(sc => ids.includes(assign[sc]));
+  if (placed.length === 1) parts.push(t('tarot_prog_in', {n: 1, s: sceneName(placed[0])}));
+  else if (placed.length > 1) parts.push(t('tarot_prog_in_n', {n: placed.length}));
+  return parts.join(' · ');
+}
+// ---- 花色封面的排布（DESIGN §2.2 / §2.3）：收起 = 四等分；展开 = 其余三张向左叠成一摞（每张露 14px）、选中的在摞右、14 张扇开到右边 ----
+const T_PEEK = 14, T_GAP = 12;
+function suitGeom(row) {
+  const W = row.clientWidth, ws = [...row.querySelectorAll('.tsuit')], cw = ws[0] ? ws[0].offsetWidth : 0, n = ws.length;
+  const open = ws.findIndex(w => +w.dataset.su === tOpen), xs = [];
+  if (open < 0) ws.forEach((w, i) => xs.push(i * W / Math.max(n, 4)));
+  else { let j = 0; ws.forEach((w, i) => { xs.push(i === open ? (n - 1) * T_PEEK + cw + T_GAP : j++ * T_PEEK); }); }
+  const selX = open < 0 ? 0 : xs[open], x0 = selX + cw + T_GAP + 4, cardW = cw / 1.2;
+  const step = Math.min(cardW + 8, Math.max(0, (W - x0 - cardW) / 13));
+  return {W, ws, cw, xs, open, selX, x0, step, slot: W / Math.max(n, 4)};
+}
+function layoutSuits(row, how) {
+  const g = suitGeom(row), lv = MO.level(), d = MO.D, ec = MO.EC;
+  row._w = g.W;
+  row.classList.toggle('open', g.open >= 0);
+  const rr = row.getBoundingClientRect();
+  g.ws.forEach((w, i) => {
+    const was = w.getBoundingClientRect().left - rr.left, x = g.xs[i];
+    w.getAnimations().forEach(a => a.cancel());
+    w.style.left = x.toFixed(1) + 'px'; w.style.zIndex = i === g.open ? 5 : 1 + i;
+    w.style.setProperty('--lw', Math.max(0, g.slot - g.cw - T_GAP - 12).toFixed(0) + 'px');
+    const on = i === g.open; w.classList.toggle('open', on); w.setAttribute('aria-expanded', String(on));
+    const nm = (TAROT_MINOR[LANG] || TAROT_MINOR.en).suits[+w.dataset.su];
+    w.setAttribute('aria-label', nm + ' · ' + w.querySelector('.tslab .pg').textContent);
+    if (how === 'anim' && lv === 'full' && Math.abs(was - x) > .5)          // FLIP：从当前看到的位置走到新位置（可打断）
+      w.animate([{transform: `translateX(${(was - x).toFixed(1)}px)`}, {transform: 'none'}],
+                {duration: d.fanOut, delay: on && g.open >= 0 ? d.anticip : 0, easing: ec.inOut, fill: 'backwards'});
+  });
+  const h = row.closest('#tbody') && row.parentElement.querySelector('.tminorh');
+  if (h) {
+    h.replaceChildren(document.createTextNode(t('tarot_minor')));
+    const T = TAROT, su = tOpen;
+    h.append(el('span', null, g.open < 0 ? t('tarot_minor_hint') :
+      (TAROT_MINOR[LANG] || TAROT_MINOR.en).suits[su] + ' · ' + suitProgress(T, su, row._flipped, liveAssign()) + ' · ' + t('tarot_minor_open_hint')));
+  }
+  // 扇形：展开的那组 14 张（背面朝上），同一行、同一高度
+  let fan = row.querySelector('.tfan');
+  if (g.open < 0) { if (fan && how !== 'anim') fan.remove(); return g; }
+  if (fan && +fan.dataset.su !== tOpen) { fan.remove(); fan = null; }
+  const fresh = !fan;
+  if (fresh) {
+    fan = el('div', 'tfan'); fan.dataset.su = tOpen;
+    TAROT.cards.filter(c => c.card >= 22 + tOpen * 14 && c.card < 36 + tOpen * 14).forEach(c => {
+      const s = el('div', 'tfs'); const by = row._byCard;
+      s.append(row._hook(cardEl(c, by[c.card] || by[100 + tOpen]), c, !row._flipped.has(c.card)));
+      fan.append(s);
+    });
+    row.append(fan);
+  }
+  [...fan.children].forEach((s, j) => { s.style.left = (g.x0 + j * g.step).toFixed(1) + 'px'; s.style.zIndex = 2 + j; });
+  if (fresh && how === 'anim') fanIn(fan, g);
+  return g;
+}
+// 14 张同一时刻、同一时长从封面下滑到各自位置（距离不同 → 自然扇开，不用 stagger）：--d-fan --ease-drawer；opacity 在前 40%
+function fanIn(fan, g, delay) {
+  const lv = MO.level(), d = MO.D, ec = MO.EC, at = delay != null ? delay : d.fold;
+  if (lv === 'off') return;
+  [...fan.children].forEach((s, j) => {
+    if (lv === 'lite') { s.animate([{opacity: 0}, {opacity: 1}], {duration: d.lite, easing: 'linear', fill: 'backwards'}); return; }
+    const dx = g.selX - (g.x0 + j * g.step);
+    s.animate([{transform: `translateX(${dx.toFixed(1)}px) rotate(-4deg)`}, {transform: 'none'}], {duration: d.fan, delay: at, easing: ec.drawer, fill: 'backwards'});
+    s.animate([{opacity: 0}, {opacity: 1}], {duration: d.fan * .4, delay: at, easing: 'linear', fill: 'backwards'});
+  });
+}
+// 收起：反向滑回封面下（--d-fan-out --ease-in-out），opacity 在后 40% 归零，然后移除
+function fanOut(fan, selX) {
+  const lv = MO.level(), d = MO.D, ec = MO.EC;
+  fan.classList.add('going'); fan.style.pointerEvents = 'none';
+  [...fan.children].forEach(s => { s.style.pointerEvents = 'none'; });
+  if (lv === 'off') { fan.remove(); return; }
+  const dur = lv === 'lite' ? d.lite : d.fanOut;
+  [...fan.children].forEach(s => {
+    if (lv === 'lite') { s.animate([{opacity: 1}, {opacity: 0}], {duration: dur, easing: 'linear', fill: 'forwards'}); return; }
+    const dx = selX - parseFloat(s.style.left);
+    s.animate([{transform: 'none'}, {transform: `translateX(${dx.toFixed(1)}px) rotate(-4deg)`}], {duration: dur, easing: ec.inOut, fill: 'forwards'});
+    s.animate([{opacity: 1}, {opacity: 0}], {duration: dur * .4, delay: dur * .6, easing: 'linear', fill: 'forwards'});
+  });
+  MO.wait(dur).then(() => fan.remove());            // 共享时钟（__moAdv 冻结推进时 paused 的 WAAPI 不 resolve finished）
+}
+// 点封面 / Enter / Space：展开这一组；再点 / Esc：收起；点摞里的另一张：切组（新组在 +--d-anticip 开始展开，两段重叠）
+function toggleSuit(su) {
+  const row = document.querySelector('#tbody .tsuits'); if (!row) return;
+  const old = row.querySelector('.tfan:not(.going)'), prev = tOpen;
+  const prevX = prev != null ? suitGeom(row).selX : 0;
+  tOpen = prev === su ? null : su;
+  if (old) fanOut(old, prevX);
+  const g = layoutSuits(row, 'anim');
+  if (prev != null && tOpen != null) {             // 切组：新扇形晚 --d-anticip
+    const fan = row.querySelector('.tfan:not(.going)');
+    if (fan) { fan.getAnimations({subtree: true}).forEach(a => a.cancel()); fanIn(fan, g, MO.D.fold + MO.D.anticip); }
+  }
+  const w = row.querySelector(`.tsuit[data-su="${su}"]`);
+  if (w && document.activeElement && document.activeElement.closest && document.activeElement.closest('.tsuit')) w.focus({preventScroll: true});
+}
+document.addEventListener('keydown', e => {          // Esc：先收起展开的花色，再按一次才轮到别的（关弹窗等）
+  if (e.key !== 'Escape' || tOpen == null || !$('#tarot').classList.contains('on')) return;
+  e.preventDefault(); e.stopImmediatePropagation(); toggleSuit(tOpen);
+}, true);
 // ---- 每天第一次打开：洗牌 → 发牌（背面朝上）----
-function shuffleAndDeal(spread, flipped) {
+function shuffleAndDeal(spread, flipped, covers = []) {
   const cards = [...spread.children];
+  covers.forEach(c => c.style.opacity = '0');
   const box = spread.getBoundingClientRect();
   const cx = box.left + box.width / 2, cy = box.top + Math.min(box.height / 2, 200);
   cards.forEach(c => c.style.opacity = '0');
@@ -1476,6 +1640,13 @@ function shuffleAndDeal(spread, flipped) {
                  {transform: `translate(${dx * .1}px,${dy * .1 - 30}px) rotate(${(i % 2 ? -1 : 1) * 4}deg) scale(1.04)`, opacity: 1, offset: .7},
                  {transform: 'none', opacity: 1}],
                 {duration: 620, delay: i * 55, easing: 'cubic-bezier(.2,.8,.3,1)', fill: 'backwards'});
+    });
+    // 四张花色封面在大阿卡纳之后落位（DESIGN §2.3：--ease-pop --d-pop，间隔 --stagger；opacity 不用过冲缓动）
+    covers.forEach((c, i) => {
+      c.style.opacity = '';
+      const at = cards.length * 55 + i * MO.D.stagger;
+      c.animate([{transform: 'translateY(-8px) scale(.94)'}, {transform: 'none'}], {duration: MO.D.pop, delay: at, easing: MO.EC.pop, fill: 'backwards'});
+      c.animate([{opacity: 0}, {opacity: 1}], {duration: MO.D.fast, delay: at, easing: 'linear', fill: 'backwards'});
     });
     // 发完以后，之前翻过 / 已放到场景上的牌自己翻过来
     setTimeout(() => {
@@ -1498,10 +1669,25 @@ function flipCard(e, quiet) {
     const r = e.getBoundingClientRect();
     setTimeout(() => burst(r.left + r.width / 2, r.top + r.height / 2, 14), 280);
   }
-  if (!document.querySelector('.tspread .tcard.down')) { const b = document.querySelector('.tflipall'); b && b.remove(); const n = document.querySelector('#tbody .tnote'); if (n) n.textContent = t('tarot_howto'); }
+  if (TAROT && !TAROT.cards.some(c => !f.has(c.card) && !c.song && !Object.values(liveAssign()).includes(c.card))) { const b = document.querySelector('.tflipall'); b && b.remove(); }
+  refreshSuitProgress();
 }
+// 封面进度 / 标题行跟着翻牌更新（不重绘整组）
+function refreshSuitProgress() {
+  const row = document.querySelector('#tbody .tsuits'); if (!row || !TAROT) return;
+  row._flipped = tFlipped(TAROT);
+  row.querySelectorAll('.tsuit').forEach(w => { w.querySelector('.tslab .pg').textContent = suitProgress(TAROT, +w.dataset.su, row._flipped, liveAssign()); });
+  const h = row.parentElement.querySelector('.tminorh span');
+  if (h && tOpen != null) h.textContent = (TAROT_MINOR[LANG] || TAROT_MINOR.en).suits[tOpen] + ' · ' + suitProgress(TAROT, tOpen, row._flipped, liveAssign()) + ' · ' + t('tarot_minor_open_hint');
+}
+// 全部翻开：看得见的牌逐张翻；收起的小阿卡纳直接记成已翻（封面进度变成 14/14）
 function flipAll() {
-  [...document.querySelectorAll('.tspread .tcard.down')].forEach((c, i) => setTimeout(() => flipCard(c, i % 3 !== 0), i * 70));
+  const f = tGet('flip'); (TAROT ? TAROT.cards : []).forEach(c => f.add(c.card)); 
+  const vis = [...document.querySelectorAll('#tbody .tcard.down')];
+  vis.forEach(c => f.delete(+c.dataset.card));
+  tPut('flip', f);
+  vis.forEach((c, i) => setTimeout(() => flipCard(c, i % 3 !== 0), i * 70));
+  if (!vis.length) { const b = document.querySelector('.tflipall'); b && b.remove(); refreshSuitProgress(); }
 }
 // 歌第一次放出来后：牌转一圈，底下展开歌名
 function revealNew(spread) {
@@ -1563,10 +1749,8 @@ function slotEl(scene, card) {
   const s = el('div', 'tslot'); s.dataset.scene = scene; s.style.setProperty('--c', COLOR[scene] || '#9DB8FF');
   const mini = el('div', 'mini');
   if (card != null) { s.classList.add('has'); const im = el('img'); im.src = tarotImg(card); im.draggable = false; mini.append(im); }
-  const tx = el('div', 'tx');
-  const sn = el('div', 'sn'); sn.append(el('i'), document.createTextNode(sceneName(scene)));
-  tx.append(sn, el('div', 'cn', card != null ? tarotLabel(card) : t('tarot_drop')));
-  s.append(mini, tx);
+  s.append(mini, el('i', 'dm'), el('span', 'sn', sceneName(scene)));      // UI 刷新 2.2：一行 34px 布标（迷你牌位 + 场景色菱形 + 名字）
+  s.title = sceneName(scene) + ' · ' + (card != null ? tarotLabel(card) : t('tarot_drop'));
   if (card != null) {
     if (scene === tNewScene) s.classList.add('landed');
     const x = el('span', 'x', '✕'); x.title = t('tarot_remove');
@@ -1637,19 +1821,17 @@ function tDragStart(ev, card, fromScene, src) {
     if (line) { const d = threadPath(ox, oy, gx, gy - 70); line.querySelector('.a').setAttribute('d', d); line.querySelector('.b').setAttribute('d', d);
                 line._run = (line._run || 0) + Math.hypot(e.movementX || 0, e.movementY || 0);           // 走针 = 手走的路（U8：不再是固定时钟的循环）
                 line.querySelector('.b').style.strokeDashoffset = -(line._run * .6 % 12); }
-    const bd = $('#tbody').getBoundingClientRect();     // 拖到边上自动滚动，够得着下面的场景
-    tScroll = e.clientY > bd.bottom - 60 ? 14 : e.clientY < bd.top + 50 ? -14 : 0;
-    if (tScroll && !move._t) move._t = setInterval(() => { $('#tbody').scrollTop += tScroll; if (!tScroll) { clearInterval(move._t); move._t = 0; } }, 16);
+    // UI 刷新 2.2：场景托盘固定在弹窗底部，不再需要拖到边上自动滚动（原来的定时器删除，BL 4-1）
     const over = document.elementFromPoint(e.clientX, e.clientY);
     const s = over && over.closest('.tslot');
     if (s !== hot) { hot && hot.classList.remove('hot'); hot = s; hot && hot.classList.add('hot'); }
   };
   const up = () => {
     removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
-    tScroll = 0; clearInterval(move._t);
     if (window.NAV) NAV.block = false;
-    if (!ghost) {                                   // 只是点了一下：背面的牌翻过来；正面的牌选中 / 取消选中
+    if (!ghost) {                                   // 只是点了一下：背面的牌翻过来；正面的牌选中 / 取消选中；花色封面 = 展开 / 收起
       if (fromScene) return;
+      if (card >= 100) { toggleSuit(card - 100); return; }
       if (src.classList.contains('down')) { flipCard(src); return; }
       tSel = tSel === card ? null : card; renderTarot();
       return;

@@ -793,6 +793,45 @@ const I18N_139 = {
   en: {resume_play: 'Resume'}, es: {resume_play: 'Reanudar'}, ja: {resume_play: '再開'}, ko: {resume_play: '계속'},
 };
 for (const k in I18N_139) Object.assign(I18N[k], I18N_139[k]);
+// UI 刷新 2.2（dev B）：塔罗花色收起 / 底部场景托盘、顶栏状态芯片合并
+const I18N_B22T = {
+  zh: {tarot_major_hint: '{n} 张 · 点一张翻开，拖到下方场景上', tarot_minor: '小阿卡纳',
+    tarot_minor_hint: '四组花色收起；点开一组看它的 14 张，整组也可以直接拖到场景上',
+    tarot_minor_open_hint: '点封面收起；左侧叠着的是另外三组，点一下切换',
+    tarot_kw_0: '行动 · 热血', tarot_kw_1: '情感 · 共鸣', tarot_kw_2: '思辨 · 锋利', tarot_kw_3: '财富 · 稳重',
+    tarot_prog0: '未翻 · 0/{m}', tarot_prog: '已翻 {n}/{m}', tarot_prog_in: '{n} 张在「{s}」', tarot_prog_in_n: '{n} 张已放到场景',
+    tarot_prog_all: '整组在「{s}」', tarot_deal_auto: '自动分配', tarot_load_err: '牌没发下来', tarot_retry: '重试',
+    chip_no_client: '未连接客户端'},
+  en: {tarot_major_hint: '{n} cards · click one to turn it over, drag it onto a moment below', tarot_minor: 'Minor Arcana',
+    tarot_minor_hint: 'Four suits, folded. Open one to see its 14 cards, or drag a whole suit onto a moment',
+    tarot_minor_open_hint: 'Click the cover to fold it; the other suits are stacked on the left, click one to switch',
+    tarot_kw_0: 'Action · fire', tarot_kw_1: 'Feeling · bond', tarot_kw_2: 'Thought · edge', tarot_kw_3: 'Wealth · ground',
+    tarot_prog0: 'Unturned · 0/{m}', tarot_prog: 'Turned {n}/{m}', tarot_prog_in: '{n} on {s}', tarot_prog_in_n: '{n} placed on moments',
+    tarot_prog_all: 'Whole suit on {s}', tarot_deal_auto: 'Auto-place', tarot_load_err: "Today's cards didn't load", tarot_retry: 'Retry',
+    chip_no_client: 'Client not connected'},
+  es: {tarot_major_hint: '{n} cartas · haz clic para darle la vuelta y arrástrala a un momento de abajo', tarot_minor: 'Arcanos Menores',
+    tarot_minor_hint: 'Cuatro palos plegados. Abre uno para ver sus 14 cartas, o arrastra el palo entero a un momento',
+    tarot_minor_open_hint: 'Haz clic en la portada para plegarlo; los otros palos están apilados a la izquierda',
+    tarot_kw_0: 'Acción · fuego', tarot_kw_1: 'Emoción · vínculo', tarot_kw_2: 'Mente · filo', tarot_kw_3: 'Riqueza · calma',
+    tarot_prog0: 'Sin girar · 0/{m}', tarot_prog: 'Giradas {n}/{m}', tarot_prog_in: '{n} en {s}', tarot_prog_in_n: '{n} puestas en momentos',
+    tarot_prog_all: 'Palo entero en {s}', tarot_deal_auto: 'Repartir solo', tarot_load_err: 'No se cargaron las cartas', tarot_retry: 'Reintentar',
+    chip_no_client: 'Cliente sin conectar'},
+  ja: {tarot_major_hint: '{n} 枚 · クリックでめくり、下のシーンへドラッグ', tarot_minor: '小アルカナ',
+    tarot_minor_hint: '4 つのスートは閉じています。開くと 14 枚が並びます。スートごとシーンへドラッグもできます',
+    tarot_minor_open_hint: '表紙をクリックで閉じる。左に重なっている他のスートをクリックで切り替え',
+    tarot_kw_0: '行動 · 情熱', tarot_kw_1: '感情 · 共鳴', tarot_kw_2: '思考 · 鋭さ', tarot_kw_3: '富 · 安定',
+    tarot_prog0: '未開封 · 0/{m}', tarot_prog: 'めくった {n}/{m}', tarot_prog_in: '{n} 枚が「{s}」', tarot_prog_in_n: '{n} 枚をシーンに配置',
+    tarot_prog_all: 'スートごと「{s}」', tarot_deal_auto: '自動で配る', tarot_load_err: '今日のカードを読み込めません', tarot_retry: '再試行',
+    chip_no_client: 'クライアント未接続'},
+  ko: {tarot_major_hint: '{n}장 · 클릭해서 뒤집고 아래 순간으로 끌어 놓기', tarot_minor: '마이너 아르카나',
+    tarot_minor_hint: '네 수트는 접혀 있습니다. 하나를 펼치면 14장이 보이고, 수트 전체를 순간에 끌어 놓을 수도 있습니다',
+    tarot_minor_open_hint: '표지를 클릭하면 접힘. 왼쪽에 겹친 다른 수트를 클릭해 전환',
+    tarot_kw_0: '행동 · 열정', tarot_kw_1: '감정 · 공감', tarot_kw_2: '사고 · 예리함', tarot_kw_3: '재물 · 안정',
+    tarot_prog0: '안 뒤집음 · 0/{m}', tarot_prog: '뒤집음 {n}/{m}', tarot_prog_in: '{n}장이 「{s}」', tarot_prog_in_n: '{n}장을 순간에 배치',
+    tarot_prog_all: '수트 전체가 「{s}」', tarot_deal_auto: '자동 배치', tarot_load_err: '오늘의 카드를 불러오지 못했습니다', tarot_retry: '다시 시도',
+    chip_no_client: '클라이언트 연결 안 됨'},
+};
+for (const k in I18N_B22T) Object.assign(I18N[k], I18N_B22T[k]);
 // ---------- 塔罗牌义（正位，一句话；悬停时显示） ----------
 const TAROT_MEANING = {
   zh: {
