@@ -4,6 +4,8 @@
 // 并原样转发 profile / settle / bal / debrief（加 from = 发送者 pid，不存）。
 // 只经过：随机房间码、Seamstress 的随机 ID、pid（puuid 的哈希，不是 puuid）、游戏昵称、歌曲 ID、注码、时间。
 // 房间空了就全部清掉。行为与 tests/mock_relay.py 逐条一致（对照表 tests/relay_parity.md）。
+// 2.2 flow：官方中转 + 官方机器人（George 部署的这一份配了 OFFICIAL_BOT_TOKEN / OFFICIAL_CLIENT_SECRET / OFFICIAL_APP_ID）；
+// 自部署的中转不配这三项，行为和以前一样。见下面 Discord 段落末尾的说明。
 
 const PROTO = 2;
 
@@ -13,7 +15,10 @@ export default {
     if (url.pathname === "/" || url.pathname === "/ping") {
       return new Response(JSON.stringify({app: "seamstress-relay", ok: true, proto: PROTO, discord: !!env.DISCORD,
                                        discord_v: env.DISCORD ? DISCORD_V : 0, discord_late: env.DISCORD ? 1 : 0,
-                                       discord_voice: env.DISCORD ? 1 : 0}),
+                                       discord_voice: env.DISCORD ? 1 : 0,
+                                       // 2.2 flow：official = 这个中转配了官方机器人（/discord/official/*、Authorization: Link）；
+                                       // setup_v = 有 /discord/setup（自带机器人一步连接）
+                                       official: !!(env.DISCORD && env.OFFICIAL_BOT_TOKEN), setup_v: env.DISCORD ? SETUP_V : 0}),
         {headers: {"content-type": "application/json"}});
     }
     if (url.pathname.startsWith("/discord/")) return discordRoute(req, env, url);
@@ -331,7 +336,17 @@ export class Room {
 //   看得到它、它确实是语音 / 舞台频道，顺便拿到所在服务器）；看不到 → 403，不占认领。认领按 服务器 + 语音频道 + 对局 记
 //   （vc:服务器:语音频道:对局）；客户端带了 guild_id 就必须和频道所在的服务器一致。这样别人拿自己的机器人 token、知道你的
 //   语音频道 id 和对局 id 也抢不走认领（他的机器人不在你的服务器里）。
-// 存的只有：显示名、英雄名、本局数字和图片；没有 puuid、token、Webhook。
+// - 2.2 flow（/ping 的 setup_v = 1）：POST /discord/setup = 自带机器人"一步连接"：只要 token（Authorization: Bot …），
+//   这里向 Discord 查应用 id / 公钥（和 /discord/post 存到同一处），交互端点不是本中转就顺手 PATCH 上（失败不致命），
+//   再列出机器人所在的服务器（≤ 20 个）和每个服务器的文字频道。设置页因此不再需要 Application ID / Public Key。
+// - 2.2 flow（/ping 的 official = true）：官方机器人。中转的主人用 wrangler secret 配 OFFICIAL_BOT_TOKEN / OFFICIAL_CLIENT_SECRET，
+//   wrangler.toml [vars] 配 OFFICIAL_APP_ID。用户在浏览器里走 OAuth2（/discord/official/start → Discord 授权页 →
+//   /discord/official/callback）：**只信 code 换回来的 guild**（不信地址栏里的 guild_id），生成一把 Link key（32 hex）
+//   永久绑定到这个服务器；软件按 state 轮询（/discord/official/poll）拿到 key 和频道列表。之后 /discord/post、/edit、/players
+//   带 `Authorization: Link <key>`：这里换成官方机器人的 token 发，**频道必须属于这个 key 的服务器**（先 GET /channels/<id> 核对，
+//   否则 403 channel_not_linked）；/edit、/players 另外要求这条战报是同一个服务器的 Link 发的（meta.guild）。
+//   /discord/voice 对 Link 一律 501 official_no_voice：语音播报是软件在本机拿机器人 token 连网关，官方 token 不出中转。
+// 存的只有：显示名、英雄名、本局数字和图片；没有 puuid、token、Webhook。Link key 只对应 {服务器 id, 服务器名}。
 // =====================================================================================================
 const DISCORD_API = "https://discord.com/api/v10";
 const DISCORD_V = 5;                          // 5 = 走势下拉（按所选的线在这里合成图，round 4）
@@ -353,6 +368,13 @@ const IMG_CHUNK = 96 * 1024;                  // Durable Object 单个值上限 
 const POST_MAX = 8 * 1024 * 1024;
 const F_EPHEMERAL = 1 << 6;
 const F_V2 = 1 << 15;                         // IS_COMPONENTS_V2
+// 2.2 flow
+const SETUP_V = 1;                            // /ping 的 setup_v：1 = 有 /discord/setup
+const SETUP_GUILDS_MAX = 20;                  // /discord/setup 最多列出这么多个服务器
+const LINK_KEY_RE = /^[0-9a-f]{32}$/;
+const STATE_RE = /^[0-9a-f]{32}$/;
+const STATE_TTL_MS = 60 * 60 * 1000;          // OAuth 回调结果等软件来取，最多 1 小时
+const OFFICIAL_PERMS = 52224;                 // 查看频道 1024 + 发送消息 2048 + 嵌入链接 16384 + 附加文件 32768（= discord_bot.INVITE_PERMS）
 
 const jres = (obj, status = 200) => new Response(JSON.stringify(obj), {status, headers: {"content-type": "application/json"}});
 
@@ -400,6 +422,11 @@ async function discordRoute(req, env, url) {
   if (p === "/discord/edit" && req.method === "POST") return editReport(req, env, url);
   if (p === "/discord/players" && req.method === "POST") return latePlayers(req, env, url);
   if (p === "/discord/voice" && req.method === "POST") return voiceClaim(req, env);
+  if (p === "/discord/setup" && req.method === "POST") return setupBot(req, env, url);
+  if (p === "/discord/official/start" && req.method === "GET") return officialStart(env, url);
+  if (p === "/discord/official/callback" && req.method === "GET") return officialCallback(env, url);
+  if (p === "/discord/official/poll" && req.method === "GET") return officialPoll(env, url);
+  if (p === "/discord/official/channels" && req.method === "POST") return officialChannels(req, env);
   const m = p.match(new RegExp("^/discord/img/([0-9a-f]{24})/" + IMG_SLOT + "\\.png$"));
   if (m && req.method === "GET") {
     // 走势重画图（t + 3 个字母 = 所选线的位图）是现算的：同一组选择 10 分钟内直接用边缘缓存
@@ -419,8 +446,9 @@ async function discordRoute(req, env, url) {
 }
 
 async function postReport(req, env, url) {
-  const auth = req.headers.get("Authorization") || "";
-  if (!/^Bot [\w.-]{20,200}$/.test(auth)) return jres({error: "bad_token"}, 401);
+  const who = await callerOf(req, env);                   // 2.2 flow：Bot <token> 或 Link <key>
+  if (who.res) return who.res;
+  const auth = who.auth, link = who.link;
   const raw = await req.text();
   if (raw.length > POST_MAX) return jres({error: "too_large"}, 413);
   let d;
@@ -428,6 +456,10 @@ async function postReport(req, env, url) {
   const channel = String(d.channel_id || "");
   if (!SNOWFLAKE_RE.test(channel)) return jres({error: "bad_channel"}, 400);
   if (!d.message || typeof d.message !== "object" || !Array.isArray(d.players) || d.players.length > PLAYERS_MAX) return jres({error: "bad_payload"}, 400);
+  if (link) {                                             // Link：只能发到这个 key 绑定的服务器里的频道
+    const bad = await linkChannel(auth, link, channel);
+    if (bad) return bad;
+  }
   // 1) 用 token 问 Discord：这是哪个应用、公钥是什么（设置里填了就核对）
   let app;
   try {
@@ -467,7 +499,8 @@ async function postReport(req, env, url) {
   for (const [n, b] of Object.entries(d.images && typeof d.images === "object" ? d.images : {}).slice(0, IMAGES_MAX)) {
     if (IMG_NAME_RE.test(n) && typeof b === "string") images[n] = b;
   }
-  const put = await storeCall(env, "g:" + key, "/put", {ttl_days: ttl, labels, players, images, app: appId, trend: trendOf(d.trend),
+  const put = await storeCall(env, "g:" + key, "/put", {ttl_days: ttl, labels, players, images, app: appId, guild: link ? link.guild_id : "",
+                                                         trend: trendOf(d.trend),
                                                          board: String(d.board || "").slice(0, 3900), ach: String(d.ach || "").slice(0, 3900),
                                                          extra: String(d.extra || "").slice(0, 3900),
                                                          mtext: String(d.mtext || "").slice(0, 900)});
@@ -491,9 +524,190 @@ async function postReport(req, env, url) {
   return jres({ok: true, key, message_id: String(msg.id || ""), app_id: appId, edit: true});
 }
 
+// ---------- 2.2 flow：调用者（Bot / Link）----------
+// → {auth: 发给 Discord 的 Authorization, link: null | {key, guild_id, guild_name}}；不行 → {res: 错误响应}
+async function callerOf(req, env) {
+  const h = req.headers.get("Authorization") || "";
+  if (/^Bot [\w.-]{20,200}$/.test(h)) return {auth: h, link: null};
+  const m = h.match(/^Link ([0-9a-f]{32})$/);
+  if (!m) return {res: jres({error: "bad_token"}, 401)};
+  if (!env.OFFICIAL_BOT_TOKEN) return {res: jres({error: "official_not_enabled"}, 501)};
+  const link = await linkOf(env, m[1]);
+  if (!link) return {res: jres({error: "bad_link"}, 401)};
+  return {auth: "Bot " + env.OFFICIAL_BOT_TOKEN, link};
+}
+
+async function linkOf(env, key) {
+  if (!LINK_KEY_RE.test(String(key || ""))) return null;
+  const r = await storeCall(env, "link:" + key, "/link");
+  if (!r.ok) return null;
+  const j = await r.json().catch(() => null);
+  if (!j || !SNOWFLAKE_RE.test(String(j.guild_id || ""))) return null;
+  return {key, guild_id: String(j.guild_id), guild_name: String(j.guild_name || "")};
+}
+
+// Link：频道必须在这个 key 绑定的服务器里（用官方机器人问 Discord）。通过 → null；否则错误响应
+async function linkChannel(auth, link, channel) {
+  try {
+    const c = await fetch(DISCORD_API + "/channels/" + channel, {headers: {Authorization: auth}});
+    if (c.status === 403 || c.status === 404) return jres({error: "channel_not_linked"}, 403);
+    if (!c.ok) return jres({error: "discord", status: c.status}, 502);
+    const ch = await c.json().catch(() => ({}));
+    if (String((ch || {}).guild_id || "") !== link.guild_id) return jres({error: "channel_not_linked"}, 403);
+  } catch (e) { return jres({error: "discord_unreachable"}, 502); }
+  return null;
+}
+
+// 一个服务器的文字频道（文字 0 / 公告 5），按 position 排 → {channels} 或 {status}（Discord 的 HTTP 状态；0 = 连不上）
+async function textChannels(auth, guildId) {
+  try {
+    const r = await fetch(`${DISCORD_API}/guilds/${guildId}/channels`, {headers: {Authorization: auth}});
+    if (!r.ok) return {status: r.status};
+    const list = await r.json().catch(() => []);
+    const out = (Array.isArray(list) ? list : [])
+      .filter(c => c && (c.type === 0 || c.type === 5) && SNOWFLAKE_RE.test(String(c.id || "")))
+      .sort((a, b) => (Number(a.position) || 0) - (Number(b.position) || 0) || (BigInt(a.id) < BigInt(b.id) ? -1 : 1))
+      .map(c => ({id: String(c.id), name: String(c.name || "").slice(0, 100)}));
+    return {channels: out};
+  } catch (e) { return {status: 0}; }
+}
+
+// POST /discord/setup（2.2 flow）：自带机器人一步连接。Authorization: Bot <token>，没有请求体。
+// → {ok, app_id, bot_name, endpoint_set, [endpoint_error], guilds: [{id, name, channels: [{id, name}]}]}
+async function setupBot(req, env, url) {
+  const auth = req.headers.get("Authorization") || "";
+  if (!/^Bot [\w.-]{20,200}$/.test(auth)) return jres({error: "bad_token"}, 401);
+  let app;
+  try {
+    const r = await fetch(DISCORD_API + "/applications/@me", {headers: {Authorization: auth}});
+    if (r.status === 401 || r.status === 403) return jres({error: "bad_token"}, 401);
+    if (!r.ok) return jres({error: "discord", status: r.status}, 502);
+    app = await r.json();
+  } catch (e) { return jres({error: "discord_unreachable"}, 502); }
+  const appId = String((app || {}).id || ""), verifyKey = String((app || {}).verify_key || "").toLowerCase();
+  if (!SNOWFLAKE_RE.test(appId) || !HEX64_RE.test(verifyKey)) return jres({error: "discord", status: 0}, 502);
+  await storeCall(env, "apps", "/app", {id: appId, key: verifyKey});      // 和 /discord/post 同一处：交互签名用
+  // 交互端点：不是本中转就设上（Discord 会马上发一个 PING 来验，上一行已经存好公钥）。失败不致命：用户可以手动填
+  const endpoint = url.origin + "/discord/interactions";
+  let endpointSet = String(app.interactions_endpoint_url || "") === endpoint, endpointError = "";
+  if (!endpointSet) {
+    try {
+      const r = await fetch(DISCORD_API + "/applications/@me", {method: "PATCH", headers: {Authorization: auth, "content-type": "application/json"},
+                                                                body: JSON.stringify({interactions_endpoint_url: endpoint})});
+      endpointSet = r.ok;
+      if (!r.ok) {
+        let detail = "";
+        try { detail = JSON.stringify(await r.json()).slice(0, 300); } catch (e) {}
+        endpointError = `discord ${r.status}` + (detail ? " " + detail : "");
+      }
+    } catch (e) { endpointError = "discord_unreachable"; }
+  }
+  let guilds;
+  try {
+    const r = await fetch(`${DISCORD_API}/users/@me/guilds?limit=${SETUP_GUILDS_MAX}`, {headers: {Authorization: auth}});
+    if (r.status === 401 || r.status === 403) return jres({error: "bad_token"}, 401);
+    if (!r.ok) return jres({error: "discord", status: r.status}, 502);
+    guilds = await r.json().catch(() => []);
+  } catch (e) { return jres({error: "discord_unreachable"}, 502); }
+  const out = [];
+  for (const g of (Array.isArray(guilds) ? guilds : []).slice(0, SETUP_GUILDS_MAX)) {
+    if (!g || !SNOWFLAKE_RE.test(String(g.id || ""))) continue;
+    const ch = await textChannels(auth, String(g.id));
+    out.push({id: String(g.id), name: String(g.name || "").slice(0, 100), channels: ch.channels || []});
+  }
+  const res = {ok: true, app_id: appId, bot_name: String(((app.bot || {}).username) || app.name || "").slice(0, 100),
+               endpoint_set: endpointSet, guilds: out};
+  if (!endpointSet) res.endpoint_error = endpointError;
+  return jres(res);
+}
+
+// ---------- 2.2 flow：官方机器人（OAuth2 加进服务器 → Link key）----------
+const officialOn = env => !!(env.DISCORD && env.OFFICIAL_BOT_TOKEN && env.OFFICIAL_APP_ID && env.OFFICIAL_CLIENT_SECRET);
+const callbackUrl = url => url.origin + "/discord/official/callback";
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[c]);
+
+function page(zh, en, status = 200) {           // 回调给浏览器看的一页（中英双语）
+  const body = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
+    `<title>Seamstress</title><style>body{font:16px/1.6 system-ui,sans-serif;max-width:32em;margin:12vh auto;padding:0 1em;color:#222}` +
+    `p{margin:.4em 0}.en{color:#666}</style></head><body><h2>Seamstress</h2><p>${zh}</p><p class="en">${en}</p></body></html>`;
+  return new Response(body, {status, headers: {"content-type": "text/html; charset=utf-8", "cache-control": "no-store",
+                                               "x-frame-options": "DENY", "referrer-policy": "no-referrer"}});
+}
+
+// GET /discord/official/start?state=<32 hex> → 302 到 Discord 的授权页（加官方机器人进服务器）
+function officialStart(env, url) {
+  if (!officialOn(env)) return jres({error: "official_not_enabled"}, 501);
+  const state = url.searchParams.get("state") || "";
+  if (!STATE_RE.test(state)) return jres({error: "bad_state"}, 400);
+  const q = new URLSearchParams({client_id: String(env.OFFICIAL_APP_ID), scope: "bot", permissions: String(OFFICIAL_PERMS),
+                                 response_type: "code", redirect_uri: callbackUrl(url), state});
+  return new Response(null, {status: 302, headers: {Location: "https://discord.com/oauth2/authorize?" + q.toString(), "cache-control": "no-store"}});
+}
+
+// GET /discord/official/callback?code&state&guild_id（Discord 跳回来）。只信 code 换回来的 guild；地址栏里的 guild_id 不用。
+async function officialCallback(env, url) {
+  const sp = url.searchParams;
+  if (!officialOn(env)) return page("这个中转没有开启官方机器人。", "This relay has no official bot.", 501);
+  const state = sp.get("state") || "", code = sp.get("code") || "";
+  if (sp.get("error")) return page("已取消。回到 Seamstress 再点一次“把 Seamstress 加到服务器”。",
+                                   "Cancelled. Go back to Seamstress and try again.", 200);
+  if (!STATE_RE.test(state) || !/^[\w-]{6,200}$/.test(code)) return page("链接不完整，请回到 Seamstress 重新开始。",
+                                                                         "This link is incomplete. Start again from Seamstress.", 400);
+  const seen = await storeCall(env, "st:" + state, "/state");
+  if (seen.ok) return page("这个链接已经用过了。回到 Seamstress 选频道即可。", "This link was already used. Go back to Seamstress.", 409);
+  let tok;
+  try {
+    const r = await fetch(DISCORD_API + "/oauth2/token", {method: "POST", headers: {"content-type": "application/x-www-form-urlencoded"},
+      body: new URLSearchParams({grant_type: "authorization_code", code, redirect_uri: callbackUrl(url),
+                                 client_id: String(env.OFFICIAL_APP_ID), client_secret: String(env.OFFICIAL_CLIENT_SECRET)}).toString()});
+    if (!r.ok) return page("Discord 没有确认这次授权（可能已过期）。回到 Seamstress 再试一次。",
+                           "Discord did not confirm this authorization (it may have expired). Try again from Seamstress.", 502);
+    tok = await r.json().catch(() => ({}));
+  } catch (e) {
+    return page("连不上 Discord，请稍后再试。", "Can't reach Discord. Try again later.", 502);
+  }
+  const guild = (tok && tok.guild) || {};
+  const gid = String(guild.id || ""), gname = String(guild.name || "").slice(0, 100);
+  if (!SNOWFLAKE_RE.test(gid)) return page("Discord 没有返回服务器信息。回到 Seamstress 再试一次。",
+                                           "Discord returned no server. Try again from Seamstress.", 502);
+  const key = randHex(32);
+  await storeCall(env, "link:" + key, "/link", {guild_id: gid, guild_name: gname});
+  await storeCall(env, "st:" + state, "/state", {key, guild_id: gid, guild_name: gname});
+  return page(`已连接到 <b>${esc(gname || gid)}</b>，回到 Seamstress 选频道。`,
+              `Connected to <b>${esc(gname || gid)}</b>. Go back to Seamstress and pick a channel.`);
+}
+
+// GET /discord/official/poll?state= → {pending: true} | {ok, key, guild_id, guild_name, channels}（取一次就删）
+async function officialPoll(env, url) {
+  if (!officialOn(env)) return jres({error: "official_not_enabled"}, 501);
+  const state = url.searchParams.get("state") || "";
+  if (!STATE_RE.test(state)) return jres({error: "bad_state"}, 400);
+  const r = await storeCall(env, "st:" + state, "/state");
+  if (!r.ok) return jres({pending: true});
+  const st = await r.json().catch(() => ({}));
+  const ch = await textChannels("Bot " + env.OFFICIAL_BOT_TOKEN, String(st.guild_id || ""));
+  if (!ch.channels) return jres(ch.status ? {error: "discord", status: ch.status} : {error: "discord_unreachable"}, 502);   // 不删：软件可以再取
+  await storeCall(env, "st:" + state, "/drop", {});
+  return jres({ok: true, key: String(st.key), guild_id: String(st.guild_id), guild_name: String(st.guild_name || ""), channels: ch.channels});
+}
+
+// POST /discord/official/channels {key} → {ok, guild_id, guild_name, channels}（之后换频道用）
+async function officialChannels(req, env) {
+  if (!officialOn(env)) return jres({error: "official_not_enabled"}, 501);
+  let d;
+  try { d = JSON.parse((await req.text()).slice(0, 4096)); } catch (e) { return jres({error: "bad_json"}, 400); }
+  const link = await linkOf(env, String((d || {}).key || ""));
+  if (!link) return jres({error: "bad_link"}, 401);
+  const ch = await textChannels("Bot " + env.OFFICIAL_BOT_TOKEN, link.guild_id);
+  if (!ch.channels) return jres(ch.status ? {error: "discord", status: ch.status} : {error: "discord_unreachable"}, 502);
+  return jres({ok: true, guild_id: link.guild_id, guild_name: link.guild_name, channels: ch.channels});
+}
+
 // POST /discord/voice（R212 fix）：{channel_id: 语音频道, match_id} → 第一个来的 {ok, speak: true}，之后 {ok, speak: false}。
 async function voiceClaim(req, env) {
   const auth = req.headers.get("Authorization") || "";
+  // 2.2 flow：官方机器人不做语音（语音是软件在本机用自己的机器人 token 连网关；官方 token 不出中转）
+  if (/^Link /.test(auth)) return jres({error: "official_no_voice"}, 501);
   if (!/^Bot [\w.-]{20,200}$/.test(auth)) return jres({error: "bad_token"}, 401);
   const raw = await req.text();
   if (raw.length > 4096) return jres({error: "too_large"}, 413);
@@ -529,8 +743,9 @@ async function voiceClaim(req, env) {
 // 存下的一致。新图存成 cardcm（换了地址 Discord 才会重新取图），PATCH 原消息：完整组件树（custom_id 里的 {K} 仍是同一把钥匙）、
 // IS_COMPONENTS_V2、**allowed_mentions 一律 {parse: []}**（编辑也不产生提及）；429 按 retry_after 重试一次。成功后删旧图 card。
 async function editReport(req, env, url) {
-  const auth = req.headers.get("Authorization") || "";
-  if (!/^Bot [\w.-]{20,200}$/.test(auth)) return jres({error: "bad_token"}, 401);
+  const who = await callerOf(req, env);                   // 2.2 flow：Bot <token> 或 Link <key>
+  if (who.res) return who.res;
+  const auth = who.auth, link = who.link;
   const raw = await req.text();
   if (raw.length > POST_MAX) return jres({error: "too_large"}, 413);
   let d;
@@ -545,8 +760,15 @@ async function editReport(req, env, url) {
   // 先核对调用者，再动存的数据：这条战报是谁的机器人发的（首发时记下的应用 id），编辑请求的 token 就必须是谁的。
   const cur = await storeCall(env, "g:" + key, "/meta");
   if (!cur.ok) return jres({error: "expired"}, 404);
-  const owner = String((await cur.json().catch(() => ({}))).app || "");
+  const meta0 = await cur.json().catch(() => ({}));
+  const owner = String(meta0.app || "");
   if (!SNOWFLAKE_RE.test(owner)) return jres({error: "forbidden"}, 403);
+  // 2.2 flow：官方机器人发的战报（meta.guild）只认同一个服务器的 Link；自带机器人发的只认 Bot（应用 id 再在下面核对）
+  if (String(meta0.guild || "") !== (link ? link.guild_id : "")) return jres({error: "forbidden"}, 403);
+  if (link) {
+    const bad = await linkChannel(auth, link, channel);
+    if (bad) return bad;
+  }
   let caller = "";
   try {
     const a = await fetch(DISCORD_API + "/applications/@me", {headers: {Authorization: auth}});
@@ -580,8 +802,9 @@ async function editReport(req, env, url) {
 // 钥匙 / 频道 / 消息 id 必须和首发时存下的一致，调用者的 token 必须是首发那个应用的。只往已有的玩家上补图，不改名字和文字，
 // 不碰主消息；到期时间不变。补到之前，下拉回执是首发时的文字版。
 async function latePlayers(req, env, url) {
-  const auth = req.headers.get("Authorization") || "";
-  if (!/^Bot [\w.-]{20,200}$/.test(auth)) return jres({error: "bad_token"}, 401);
+  const who = await callerOf(req, env);                   // 2.2 flow：Bot <token> 或 Link <key>
+  if (who.res) return who.res;
+  const auth = who.auth, link = who.link;
   const raw = await req.text();
   if (raw.length > POST_MAX) return jres({error: "too_large"}, 413);
   let d;
@@ -591,8 +814,15 @@ async function latePlayers(req, env, url) {
   if (!Array.isArray(d.players) || !d.players.length || d.players.length > PLAYERS_MAX) return jres({error: "bad_payload"}, 400);
   const cur = await storeCall(env, "g:" + key, "/meta");
   if (!cur.ok) return jres({error: "expired"}, 404);
-  const owner = String((await cur.json().catch(() => ({}))).app || "");
+  const meta0 = await cur.json().catch(() => ({}));
+  const owner = String(meta0.app || "");
   if (!SNOWFLAKE_RE.test(owner)) return jres({error: "forbidden"}, 403);
+  // 2.2 flow：官方机器人发的战报（meta.guild）只认同一个服务器的 Link；自带机器人发的只认 Bot（应用 id 再在下面核对）
+  if (String(meta0.guild || "") !== (link ? link.guild_id : "")) return jres({error: "forbidden"}, 403);
+  if (link) {
+    const bad = await linkChannel(auth, link, channel);
+    if (bad) return bad;
+  }
   let caller = "";
   try {
     const a = await fetch(DISCORD_API + "/applications/@me", {headers: {Authorization: auth}});
@@ -936,6 +1166,25 @@ export class DiscordStore {
       await st.put("app:" + body.id, body.key);
       return jres({ok: true});
     }
+    if (p === "/link") {                               // 2.2 flow："link:<key>" 实例：Link key → 服务器（永久）
+      if (body) {
+        if (!SNOWFLAKE_RE.test(String(body.guild_id || ""))) return jres({error: "bad"}, 400);
+        await st.put("link", {guild_id: String(body.guild_id), guild_name: String(body.guild_name || "").slice(0, 100)});
+        return jres({ok: true});
+      }
+      const l = await st.get("link");
+      return l ? jres(l) : jres({error: "unknown"}, 404);
+    }
+    if (p === "/state") {                              // 2.2 flow："st:<state>" 实例：OAuth 回调结果，1 小时后清空
+      if (body) {
+        await st.put("state", {key: String(body.key || ""), guild_id: String(body.guild_id || ""), guild_name: String(body.guild_name || ""),
+                               ts: Date.now()});
+        await st.setAlarm(Date.now() + STATE_TTL_MS);
+        return jres({ok: true});
+      }
+      const s = await st.get("state");
+      return s && Date.now() - s.ts < STATE_TTL_MS ? jres(s) : jres({error: "unknown"}, 404);
+    }
     let m = p.match(/^\/app\/(\d{15,21})$/);
     if (m) {
       const k = await st.get("app:" + m[1]);
@@ -950,7 +1199,8 @@ export class DiscordStore {
     if (p === "/put" && body) {
       const players = Array.isArray(body.players) ? body.players : [];
       const meta = {labels: body.labels || {}, players: [], imgs: {}, board: String(body.board || ""), ach: String(body.ach || ""),
-                    extra: String(body.extra || ""), mtext: String(body.mtext || ""), app: String(body.app || "")};
+                    extra: String(body.extra || ""), mtext: String(body.mtext || ""), app: String(body.app || ""),
+                    guild: String(body.guild || "")};     // 2.2 flow：官方机器人（Link）发的 → 服务器 id；自带机器人 → ""
       for (let i = 0; i < players.length; i++) {
         const n = players[i].png ? await putImg(String(i), players[i].png) : 0;
         const pg = [];                                 // 维度明细图：每页切块数；回执单独一个键（meta 单值上限 128 KiB）

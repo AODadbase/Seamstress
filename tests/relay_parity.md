@@ -47,3 +47,20 @@ round_open 四条件与忽略分支、迟到取消与新下注交错、两端 hi
 round 非法丢弃、`bet_err{round}`、dup pid、bal 不带欠款、8192 自查与 puuid 不出本机，均在 `test_party.py` 的 P6 段。
 
 **P7 补一行（B1，gate P6 条件 1）**：脚本 `b1_hint_equals_cur_and_prev`（缩写 B1H）——`round_open{hint:"111",prev:"111"}` 且 cur = 111（已锁）→ 新 round 是 `cs-…`，不重开 111；hint 已在 `rounds` 里（prev ≠ hint）→ 同样换 `cs-`；全新 gameId 照用；`hof_sync` 的 round 超过 2^53 − 1（数字或长数字串）→ 该条丢弃。JS 与 mock 逐步一致。
+
+## 4. 2.2 flow：HTTP 设置接口（`relay/src/index.js` ↔ `tests/mock_relay.py` 的 `ping_body` / `FakeHttpRelay`）
+
+Worker 本身由 `tests/relay_official_test.mjs`（`tests/test_relay_official.py` 调起）在 node 里测；`FakeHttpRelay` 是同一套回执的内存版，
+给 Python 侧（`tests/test_flow_simplify.py`：`discord_setup` / `discord_official_*` / Link 发战报）当 requests 的替身。
+`test_mock_relay_ping_matches_worker_fields` 核对两边 /ping 字段一致。
+
+| 路由 | 行为（JS 与 mock 一致） | node 测试 |
+|---|---|---|
+| `GET /ping` | 加 `official`（绑了 DISCORD 且配了 `OFFICIAL_BOT_TOKEN`）、`setup_v: 1`（没绑 DISCORD → 0）；proto 不变 | `ping_official_and_setup_v` |
+| `POST /discord/setup`（`Bot <token>`） | GET /applications/@me → 公钥存 "apps"；交互端点 ≠ `<origin>/discord/interactions` → PATCH（失败不致命：`endpoint_set:false, endpoint_error`）；列 ≤ 20 个服务器 + 每个的文字 / 公告频道（按 position）。错误 `bad_token` 401 / `discord` 502 / `discord_unreachable` 502 | `setup_*` |
+| `GET /discord/official/start?state=` | 302 → Discord 授权页（client_id、scope=bot、permissions=52224、response_type=code、redirect_uri、state）；没配官方 → 501 `official_not_enabled`；state 非 32 hex → 400 `bad_state` | `official_start_redirects_to_discord` |
+| `GET /discord/official/callback` | 用 code 换 token，**只信换回来的 `guild.id`**；生成 Link key（永久），state 结果存 1 小时；同一 state 第二次回调 → 409，不覆盖；返回中英双语 HTML | `official_callback_*` |
+| `GET /discord/official/poll?state=` | 没完成 `{pending:true}`；完成 `{ok,key,guild_id,guild_name,channels}`，取一次即删（Discord 列频道失败时不删，502） | 同上 |
+| `POST /discord/official/channels {key}` | `{ok,guild_id,guild_name,channels}`；key 不认识 → 401 `bad_link` | `official_channels_by_key` |
+| `/discord/post` `/edit` `/players`（`Link <key>`） | 换成官方机器人 token 发；先 GET /channels/<id>：不在这个 key 的服务器 → 403 `channel_not_linked`；未知 key → 401 `bad_link`；自部署中转 → 501 `official_not_enabled`。`/edit` `/players` 另外要求战报的 `meta.guild` = 这个 key 的服务器（官方 token 当 Bot 用、别的服务器的 key、自带机器人都 403 `forbidden`） | `link_post_only_into_its_guild`、`link_edit_and_players_check_the_caller` |
+| `/discord/voice`（`Link <key>`） | 501 `official_no_voice`（语音只能用自己的机器人） | `link_voice_is_501` |
