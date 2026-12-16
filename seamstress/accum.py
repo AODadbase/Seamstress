@@ -219,4 +219,6 @@ class Store:
     def stats(self) -> dict:
         with self.lock:
             cells = self.data["cells"]
-            return {"cells": len(cells), "games": int(sum(c["n"] for k, c in cells.items() if k.split("|")[3] == "0") // 10)}
+            per = {"arena": 16}                    # 每局记几个人（分路格子 = 全场；斗魂 16 人，其他 10 人）；约数，只用于显示 / 诊断
+            players = sum(c["n"] / per.get(k.split("|")[1], 10) for k, c in cells.items() if k.split("|")[3] == "0")
+            return {"cells": len(cells), "games": int(round(players))}
