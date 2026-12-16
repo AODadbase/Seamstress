@@ -523,15 +523,18 @@ def test_e2e_bot_message_buttons_gallery_and_old_relay(fx):
     rep = rated(fx)
     rep.mine[0].unlocked = ["games_100"]
     b = D.bundle(rep, {"bot_token": "t", "channel_id": "1", "app_id": "2", "public_key": "a" * 64, "language": "zh"})
-    assert b["v"] == 4 and set(b["images"]) == {"card", "trends", "matrix"} and b["has_ach"] is True
+    assert b["v"] == 5 and set(b["images"]) == {"card", "trends", "matrix"} and b["has_ach"] is True
     assert all(base64.b64decode(x)[:8] == PNG for x in b["images"].values())
     assert b["board"].startswith("`#1 ") and b["ach"].startswith("**本局成就 · ") and "games_100" not in b["ach"]
     assert "###" not in b["board"] + b["ach"] + b["mtext"]
     msg = b["message"]
     comps = msg["components"][0]["components"]
     # 主消息只有：整卡 → 每人走势（round 3）→ 下拉框 → 按钮（没有文字、没有页脚）
-    assert [c["type"] for c in comps] == [12, 12, 1, 1] and D.text_total(msg) == 0
+    assert [c["type"] for c in comps] == [12, 12, 1, 1, 1] and D.text_total(msg) == 0
     assert comps.pop(1)["items"][0]["media"]["url"] == "{IMG}/trends.png"
+    line = comps.pop(1)["components"][0]                                       # round 4：走势图下面的选线下拉（12 项，可多选）
+    assert line["type"] == 3 and line["custom_id"] == "ss|{K}|0|l" and (line["min_values"], line["max_values"]) == (0, len(line["options"]))
+    assert sum(1 for o in line["options"] if o.get("default")) == 7 and not P.EMOJI_RE.search(json.dumps(line, ensure_ascii=False))
     assert comps[0]["items"][0]["media"]["url"] == "{IMG}/card.png" and len(comps[0]["items"]) == 1
     squad = P.squad(rep)
     assert all(str(p.name).split("#")[0] in comps[0]["items"][0]["description"] for p in squad)
@@ -566,8 +569,11 @@ def test_e2e_bot_message_buttons_gallery_and_old_relay(fx):
             return SimpleNamespace(json=lambda: self.j)
     assert D._for_relay("https://r", b, Sess({"ok": True, "discord": True})) == old          # 2.0.3 的中转（没有 discord_v）
     assert D._for_relay("https://r", b, Sess({"ok": True, "discord": True, "discord_v": 2})) == v2
-    new = D._for_relay("https://r", b, Sess({"ok": True, "discord": True, "discord_v": 4}))
-    assert new["message"] == b["message"] and "alt" not in new and new["v"] == 4
+    new = D._for_relay("https://r", b, Sess({"ok": True, "discord": True, "discord_v": 5}))
+    assert new["message"] == b["message"] and "alt" not in new and new["v"] == 5
+    v4 = D._for_relay("https://r", b, Sess({"ok": True, "discord": True, "discord_v": 4}))     # round 3 的中转：有走势图，没有选线下拉
+    s4 = json.dumps(v4["message"], ensure_ascii=False)
+    assert v4["v"] == 4 and "alt" not in v4 and "trend" not in v4 and "{IMG}/trends.png" in s4 and "|0|l" not in s4 and "|0|s" in s4
     v3 = D._for_relay("https://r", b, Sess({"ok": True, "discord": True, "discord_v": 3}))     # round 2 的中转：旧回执，不带明细图
     assert v3["v"] == 3 and "alt" not in v3 and all("pages" not in pl and "reply" not in pl for pl in v3["players"])
     assert D.relay_v("https://r", Sess({"ok": True, "discord": True, "discord_v": 2})) == 2
