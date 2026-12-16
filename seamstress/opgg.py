@@ -1,7 +1,10 @@
 """R211：OP.GG 参考数据（公开的 MCP 接口，JSON-RPC over HTTP）。
 
 - **只在一局结束之后**调用，只查这一局出现的英雄 / 对位；发出去的只有 英雄名 / 分路 / 段位档——
-  不带 Riot ID、puuid、对局 id、任何用户信息；User-Agent 是通用字符串。
+  不带 Riot ID、puuid、对局 id、任何用户信息；User-Agent 和 `client_app` 都是固定的 "Seamstress/<版本>"
+  （同一个版本的所有用户完全一样，按 OP.GG 服务说明的要求报应用名）。
+- **克制**：最多 `WORKERS` = 2 个请求同时进行，相邻两次请求至少隔 `SPACING` 秒；每次请求有总时限 `DEADLINE`
+  （墙钟，含一点一点往外滴的响应体），到点就放弃，不占着位置拖后面的战报。
 - 结果缓存在本机 `opgg_cache.json`：24 小时内一定不重取；同一版本内一直用（最多 `SAME_PATCH_TTL`）；
   换版本后旧数据仍可用到 `STALE_MAX`，同时后台重取。失败也缓存（24 小时内不再试同一条）。
 - **不拖赛后流程**：`gather()` 最多等 `budget` 秒（默认 2.5，上限 3）；没等到的条目本局按"没有数据"算，
@@ -18,11 +21,14 @@ import re
 import threading
 import time
 
+from . import atomic
+from .version import APP_VERSION
+
 log = logging.getLogger(__name__)
 
 URL = "https://mcp-api.op.gg/mcp"
-UA = "Mozilla/5.0 (compatible; desktop-app)"      # 通用，不含应用名 / 版本 / 用户信息
-CLIENT_APP = ""                                   # OP.GG 的服务说明希望调用方用 `client_app` 报应用名；默认不报（见 R211.md）
+UA = f"Seamstress/{APP_VERSION}"                  # 如实的应用名 / 版本；不含任何用户信息
+CLIENT_APP = f"Seamstress/{APP_VERSION}"          # OP.GG 的服务说明请调用方用 `client_app` 报应用名和版本；所有用户相同
 V = 1
 DAY = 86400.0
 MIN_TTL = DAY                                     # 24 小时内不重取（包括失败的条目）
@@ -31,9 +37,12 @@ NO_PATCH_TTL = 7 * DAY                            # 读不到版本号时
 STALE_MAX = 45 * DAY                              # 过期但还能用（后台重取）；再老就丢
 MAX_ENTRIES = 3000
 BUDGET_MAX = 3.0
-HTTP_TIMEOUT = (2.0, 5.0)                         # 单次请求（连接, 读取）；后台线程用，不占赛后流程
+HTTP_TIMEOUT = (2.0, 3.0)                         # 单次请求（连接, 每次读取）
+DEADLINE = 6.0                                    # 单次请求的总时限（墙钟，从发出到读完响应体）
+HARD_GRACE = 1.0                                  # 传输自己没在时限内收场时，再给这么多秒，之后不再等它（结果丢掉）
 MAX_BYTES = 512 * 1024
-WORKERS = 6
+WORKERS = 2                                       # 同时最多 2 个请求
+SPACING = 0.25                                    # 相邻两次请求开始之间至少隔这么久（秒）
 PER_GAME_CAP = 20                                 # 一局最多发这么多次请求
 DAILY_CAP = 300
 BREAK_FAILS, BREAK_S = 3, 1800.0
@@ -225,19 +234,29 @@ def extract_guide(obj, me_name: str, opp_name: str) -> tuple[dict | None, dict |
 
 
 # ---------------------------------------------------------------- 请求
-def http_post(body: dict):
-    """默认传输：一次 JSON-RPC 调用 → 返回 JSON（dict）。出错抛异常（由 Client 接住）。"""
+def http_post(body: dict, deadline: float = DEADLINE):
+    """默认传输：一次 JSON-RPC 调用 → 返回 JSON（dict）。出错抛异常（由 Client 接住）。
+    总时限 `deadline` 秒（墙钟）：响应体分块读，每块之间看一次表，慢慢滴的服务器到点就断。"""
     import requests
-    r = requests.post(URL, json=body, timeout=HTTP_TIMEOUT, stream=True,
+    end = time.monotonic() + max(0.1, float(deadline))
+    r = requests.post(URL, json=body, timeout=(HTTP_TIMEOUT[0], min(HTTP_TIMEOUT[1], max(0.1, end - time.monotonic()))), stream=True,
                       headers={"content-type": "application/json", "accept": "application/json, text/event-stream", "user-agent": UA})
     try:
         r.raise_for_status()
-        raw = r.raw.read(MAX_BYTES + 1, decode_content=True)
+        buf = bytearray()
+        read1 = getattr(r.raw, "read1", None)
+        while True:
+            if time.monotonic() >= end:
+                raise TimeoutError("OP.GG response over the deadline")
+            chunk = read1(65536, decode_content=True) if read1 else r.raw.read(4096, decode_content=True)
+            if not chunk:
+                break
+            buf += chunk
+            if len(buf) > MAX_BYTES:
+                raise ValueError("response too large")
     finally:
         r.close()
-    if len(raw) > MAX_BYTES:
-        raise ValueError("response too large")
-    text = raw.decode("utf-8", "replace").strip()
+    text = bytes(buf).decode("utf-8", "replace").strip()
     if text.startswith("event:") or text.startswith("data:"):          # text/event-stream：取最后一个 data 行
         lines = [ln[5:].strip() for ln in text.splitlines() if ln.startswith("data:")]
         text = lines[-1] if lines else ""
@@ -291,6 +310,8 @@ class Client:
         self.lock = threading.RLock()
         self.flying: dict = {}                     # 缓存键 → threading.Event（正在取）
         self.sem = threading.BoundedSemaphore(WORKERS)
+        self.gen = 0                               # clear() 加一：清除之前发出去的请求回来后不再写进缓存
+        self.next_at = 0.0                         # 下一个请求最早什么时候开始（monotonic，SPACING）
         self.fails = 0
         self.until = 0.0                           # 熔断到这个时刻
         self.calls = 0                             # 本进程发出的请求数（测试 / 诊断）
@@ -319,6 +340,19 @@ class Client:
         except Exception:
             log.info("OP.GG 缓存读不了，重建")
             return self._empty()
+        finally:
+            self._rm_temps(stale_s=3600.0)
+
+    def _rm_temps(self, stale_s: float = 0.0) -> None:
+        """没写完留下的临时文件（`opgg_cache.json.*.tmp` / 旧的 `.tmp`）：超过 stale_s 秒的删掉。"""
+        try:
+            d = os.path.dirname(os.path.abspath(self.path))
+            for n in os.listdir(d):
+                f = os.path.join(d, n)
+                if atomic.is_temp_of(self.path, n) and time.time() - os.path.getmtime(f) >= stale_s:
+                    os.remove(f)
+        except OSError:
+            pass
 
     def save(self) -> None:
         if not self.path:
@@ -330,19 +364,17 @@ class Client:
                 e = dict(sorted(e.items(), key=lambda kv: -kv[1]["t"])[:MAX_ENTRIES])
             self.data["e"] = e
             text = json.dumps(self.data, ensure_ascii=False, separators=(",", ":"))
-        tmp = self.path + ".tmp"
-        try:
-            os.makedirs(os.path.dirname(os.path.abspath(tmp)), exist_ok=True)
-            with open(tmp, "w", encoding="utf-8") as f:
-                f.write(text)
-            os.replace(tmp, self.path)
-        except OSError:
-            log.info("保存 OP.GG 缓存失败", exc_info=True)
+            return atomic.write_text(self.path, text)          # 在锁里写：clear 和后台保存不会交错
 
-    def clear(self) -> None:
+    def clear(self) -> bool:
+        """清空缓存（每天的请求计数保留：清除不能绕过 DAILY_CAP）；正在飞的请求回来后不再写入。返回是否写盘成功。"""
         with self.lock:
-            self.data = self._empty()
-        self.save()
+            self.gen += 1
+            self.data = dict(self._empty(), day=self.data.get("day", ""), n=self.data.get("n", 0))
+            ok = self.save()
+            if self.path:
+                self._rm_temps()
+        return ok
 
     # ---- 读 ----
     def fresh(self, key: str, patch: str) -> bool:
@@ -370,8 +402,10 @@ class Client:
             return None
 
     # ---- 取 ----
-    def _put(self, key: str, data, patch: str) -> None:
+    def _put(self, key: str, data, patch: str, gen: int | None = None) -> None:
         with self.lock:
+            if gen is not None and gen != self.gen:  # 发出之后被清除过：丢掉
+                return
             old = self.data["e"].get(key)
             if data is None and old and old.get("d") is not None and self.clock() - old["t"] < STALE_MAX:
                 old["r"] = self.clock()            # 重取失败：留着旧数据，只记下试过了
@@ -404,25 +438,54 @@ class Client:
                 self.fails = 0
                 log.info("OP.GG 连续失败，暂停 %d 分钟", BREAK_S // 60)
 
-    def _run(self, job: dict, patch: str, done: threading.Event) -> None:
+    def _space(self) -> None:
+        """相邻两次请求开始之间至少隔 SPACING 秒。"""
+        with self.lock:
+            now = time.monotonic()
+            at = max(now, self.next_at)
+            self.next_at = at + SPACING
+        if at > now:
+            time.sleep(at - now)
+
+    def _post(self, body: dict):
+        """带硬时限的一次请求：传输在 DEADLINE + HARD_GRACE 内没回来就不等了（那条线程自己收场，结果丢掉）。"""
+        box: dict = {}
+
+        def go():
+            try:
+                box["r"] = self.post(body)
+            except BaseException as e:      # noqa: BLE001 — 原样交给调用方
+                box["e"] = e
+        th = threading.Thread(target=go, daemon=True, name="opgg-http")
+        th.start()
+        th.join(DEADLINE + HARD_GRACE)
+        if th.is_alive():
+            raise TimeoutError("OP.GG request over the deadline")
+        if "e" in box:
+            raise box["e"]
+        return box.get("r")
+
+    def _run(self, job: dict, patch: str, done: threading.Event, gen: int | None = None) -> None:
         """一个后台任务 = 一次请求；结果写进 1–2 个缓存键。永不抛。"""
+        gen = self.gen if gen is None else gen
         try:
             with self.sem:
-                if not self._allow():
+                self._space()
+                if gen != self.gen or not self._allow():
                     return
                 kind = job["kind"]
                 try:
                     if kind == "meta":
-                        txt = tool_text(self.post(_call("lol_list_lane_meta_champions", {"position": "all", "desired_output_fields": META_FIELDS})))
+                        txt = tool_text(self._post(_call("lol_list_lane_meta_champions", {"position": "all", "desired_output_fields": META_FIELDS})))
                         out = {k_meta(): extract_meta(parse_compact(txt))}
                     elif kind == "an":
                         args = {"game_mode": "ranked", "champion": job["og"], "position": job["pos"], "desired_output_fields": ANALYSIS_FIELDS}
                         if job["tier"]:
                             args["tier"] = job["tier"]
-                        txt = tool_text(self.post(_call("lol_get_champion_analysis", args)))
+                        txt = tool_text(self._post(_call("lol_get_champion_analysis", args)))
                         out = {k_an(job["og"], job["pos"], job["tier"]): extract_analysis(parse_compact(txt), job["pos"])}
                     else:
-                        txt = tool_text(self.post(_call("lol_get_lane_matchup_guide", {"position": job["pos"], "my_champion": job["og"],
+                        txt = tool_text(self._post(_call("lol_get_lane_matchup_guide", {"position": job["pos"], "my_champion": job["og"],
                                                                                     "opponent_champion": job["opp"]})))
                         vs, pair = extract_guide(parse_compact(txt), job["og"], job["opp"])
                         out = {k_tb(job["og"], job["pos"]): vs, k_mu(job["og"], job["opp"], job["pos"]): pair}
@@ -435,7 +498,7 @@ class Client:
                     self._note(False)
                     out = {k: None for k in job["keys"]}
                 for k, d in out.items():
-                    self._put(k, d, patch)
+                    self._put(k, d, patch, gen)
         except Exception:
             log.debug("OP.GG 后台任务出错", exc_info=True)
         finally:
@@ -466,7 +529,7 @@ class Client:
                         self.flying[k] = ev
                     waits.append(ev)
                     started += 1
-                    threading.Thread(target=self._run, args=(job, patch, ev), daemon=True, name="opgg").start()
+                    threading.Thread(target=self._run, args=(job, patch, ev, self.gen), daemon=True, name="opgg").start()
             if started:
                 threading.Thread(target=self._save_after, args=(list(waits),), daemon=True, name="opgg-save").start()
             end = time.monotonic() + max(0.0, min(BUDGET_MAX, float(budget)))
@@ -482,7 +545,7 @@ class Client:
 
     def _save_after(self, waits: list) -> None:
         for ev in waits:
-            ev.wait(HTTP_TIMEOUT[0] + HTTP_TIMEOUT[1] + 30)
+            ev.wait(DEADLINE + HARD_GRACE + 30)
         self.save()
 
 

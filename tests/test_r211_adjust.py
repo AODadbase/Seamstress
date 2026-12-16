@@ -16,6 +16,7 @@ import time
 import pytest
 
 from seamstress import accum, adjust as A, config as config_mod, opgg, postgame as P, score8 as S
+from seamstress.version import APP_VERSION
 from tests import r210_sim as SIM
 from tests import ws3_games
 
@@ -163,8 +164,8 @@ def test_client_fetches_caches_and_sends_only_champion_position_tier(fx, tmp_pat
         assert bad not in blob, bad
     for b in net.bodies:
         assert set(b["params"]["arguments"]) <= {"game_mode", "champion", "position", "tier", "desired_output_fields", "my_champion",
-                                                 "opponent_champion"}
-        assert "client_app" not in b["params"]["arguments"]
+                                                 "opponent_champion", "client_app"}
+        assert b["params"]["arguments"]["client_app"] == f"Seamstress/{APP_VERSION}"          # 固定的应用名 / 版本，所有用户相同
     # 第二次：全在缓存里（失败的也在 24 小时内不重试）→ 一个请求都不发
     assert c.gather(jobs, "16.24", budget=3.0) == 0 and c.calls == 16
     c.save()
@@ -172,12 +173,13 @@ def test_client_fetches_caches_and_sends_only_champion_position_tier(fx, tmp_pat
     assert c2.get(opgg.k_an("YONE", "mid", "emerald"))["kda"] == pytest.approx(1.75) and c2.gather(jobs, "16.24") == 0
 
 
-def test_http_post_headers_are_generic(monkeypatch):
+def test_http_post_headers_are_honest_and_carry_no_user_data(monkeypatch):
     import requests
     seen = {}
+    chunks = [b'{"jsonrpc":"2.0","id":1,', b'"result":{}}']
 
     class R:
-        raw = type("Raw", (), {"read": staticmethod(lambda n, decode_content=True: b'{"jsonrpc":"2.0","id":1,"result":{}}')})()
+        raw = type("Raw", (), {"read": staticmethod(lambda n, decode_content=True: chunks.pop(0) if chunks else b"")})()
 
         def raise_for_status(self):
             pass
@@ -192,7 +194,7 @@ def test_http_post_headers_are_generic(monkeypatch):
     monkeypatch.setattr(requests, "post", post)
     assert opgg.http_post({"x": 1}) == {"jsonrpc": "2.0", "id": 1, "result": {}}
     h = seen["headers"]
-    assert seen["url"] == opgg.URL and "seamstress" not in h["user-agent"].lower() and h["user-agent"] == opgg.UA
+    assert seen["url"] == opgg.URL and h["user-agent"] == opgg.UA == f"Seamstress/{APP_VERSION}"
     assert set(h) == {"content-type", "accept", "user-agent"} and seen["timeout"] == opgg.HTTP_TIMEOUT
     assert sum(opgg.HTTP_TIMEOUT) <= 8 and opgg.BUDGET_MAX <= 3.0
 
@@ -773,8 +775,14 @@ def test_correction_table_is_stored_locally_and_never_shown_to_others(tmp_path):
     # 发给 Discord 的全部文字（机器人包 + Webhook 两种）里没有修正表、系数、数据来源
     gen = dict(cfg.general, language="zh", discord_radar=False)
     blobs = [json.dumps(discord_bot.bundle(rep, gen, [], player_images=False), ensure_ascii=False, default=str)]
-    for lang in ("zh", "en"):
-        blobs.append(json.dumps(P.build_payload(rep, dict(gen, language=lang)) if hasattr(P, "build_payload") else {}, ensure_ascii=False, default=str))
+    for lang in ("zh", "en"):                                                              # R211-qa S9：真的构造 Webhook 的三种消息
+        gl = dict(gen, language=lang)
+        blobs.append(json.dumps(P.webhook_v2(rep, lang, gl)[0], ensure_ascii=False, default=str))
+        blobs.append(json.dumps(P.discord_payload(rep, lang), ensure_ascii=False, default=str))
+        blobs.append(json.dumps(P.discord_full(rep, lang), ensure_ascii=False, default=str))
+    me = next(p for p in rep.players if p.me)
+    for blob in blobs:
+        assert len(blob) > 200 and (me.champion in blob or me.name in blob), blob[:200]           # 不是空壳
     for blob in blobs:
         low = blob.lower()
         for bad in ("op.gg", "opgg", '"adj"', "kda_ratio\": 0.", "champ_classes", '"plain"', "score_accum"):
