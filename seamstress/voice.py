@@ -150,7 +150,13 @@ def app_id_from_token(token: str) -> str:
 def _ipc_paths() -> list:
     if sys.platform == "win32":
         return [rf"\\?\pipe\discord-ipc-{i}" for i in range(10)]
-    bases = [os.environ.get(k) for k in ("XDG_RUNTIME_DIR", "TMPDIR", "TMP", "TEMP")] + ["/tmp"]
+    bases = [os.environ.get(k) for k in ("XDG_RUNTIME_DIR", "TMPDIR", "TMP", "TEMP")]
+    if sys.platform == "darwin":                     # 从访达启动时 TMPDIR 可能没传进来：直接问系统的用户临时目录
+        try:
+            bases.append(os.confstr("CS_DARWIN_USER_TEMP_DIR"))
+        except (ValueError, OSError, AttributeError):
+            pass
+    bases.append("/tmp")
     out = []
     for b in [b for b in bases if b]:
         for sub in ("", "app/com.discordapp.Discord", "snap.discord"):
@@ -259,6 +265,16 @@ def _bot_busy(guild, bot_id: int) -> bool:
     return getattr(vs, "channel", None) is not None
 
 
+async def _wait_ready(client) -> None:
+    """discord.py 在 start() 里登录时才建好"就绪"事件；在那之前调 wait_until_ready 会抛 RuntimeError → 稍等再试。"""
+    while True:
+        try:
+            await client.wait_until_ready()
+            return
+        except RuntimeError:
+            await asyncio.sleep(0.05)
+
+
 async def session(lib, token: str, user_id: int, pcm: bytes, seconds: float, deadline: float) -> str:
     """连网关 → 找人 → 进频道 → 放 → 离开。返回结果代码（ok / not_in_voice / busy / no_permission / bad_token / timeout /
     connect_failed / play_failed / gateway_error / no_opus）。deadline = time.monotonic() 的截止时刻。"""
@@ -274,7 +290,7 @@ async def session(lib, token: str, user_id: int, pcm: bytes, seconds: float, dea
     runner = asyncio.ensure_future(client.start(token))
     vc = None
     try:
-        ready = asyncio.ensure_future(client.wait_until_ready())
+        ready = asyncio.ensure_future(_wait_ready(client))
         done, _p = await asyncio.wait({ready, runner}, timeout=min(READY_S, left()), return_when=asyncio.FIRST_COMPLETED)
         if ready not in done:
             ready.cancel()
