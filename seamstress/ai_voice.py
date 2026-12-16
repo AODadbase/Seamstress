@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import html
+import http.client
 import io
 import json
 import logging
@@ -41,8 +42,8 @@ UA = f"Seamstress/{APP_VERSION}"
 # ---- DeepSeek（OpenAI 兼容）
 DEEPSEEK_URL = "https://api.deepseek.com/chat/completions"
 DEEPSEEK_MODEL = "deepseek-flash"            # V4.1 Flash；设置里有隐藏的 ai_deepseek_model 可以改（只在 config.toml 里）
-# 关掉思考模式（默认开着：慢且贵）。**未核实**：开发环境连不上 api-docs.deepseek.com，字段名按官方"Thinking Mode"指南的写法先用这个；
-# 上线前对照文档确认，改这一处就行。
+# 关掉思考模式（默认开着：慢且贵）。已对照官方文档核实（2026-12-16）：https://api-docs.deepseek.com/guides/thinking_mode.md
+# OpenAI 格式的请求体用 "thinking": {"type": "disabled"}；模型 id 是 deepseek-flash。不发 reasoning_effort。
 DEEPSEEK_THINKING_OFF = {"thinking": {"type": "disabled"}}
 MAX_TOKENS = 400
 TEMPERATURE = 1.1
@@ -54,7 +55,8 @@ AZURE_FORMAT = "riff-24khz-16bit-mono-pcm"
 DEFAULT_VOICES = {"zh": "zh-CN-YunxiNeural", "en": "en-US-AndrewNeural"}
 ALT_VOICES = {"zh": "zh-CN-XiaoxiaoNeural", "en": "en-US-AvaNeural"}
 
-# ---- 时限（秒）：整个 AI 环节在 voice.DEADLINE_S 之内，超了就退回经典版
+# ---- 时限（秒）：AI 写词 + 配音最多 AI_BUDGET_S（各自 8 s / 10 s 封顶），超了就退回经典版。
+# 这段时间不占播报的 voice.DEADLINE_S：台词和声音都好了以后，播报（错峰、连网关、进频道、念完）才开始计 DEADLINE_S（QA M2）。
 TEXT_TIMEOUT_S = 8.0
 TTS_TIMEOUT_S = 10.0
 VOICES_TIMEOUT_S = 8.0
@@ -171,7 +173,7 @@ def _call(side: str, method: str, url: str, headers: dict, body: bytes | None, t
         if isinstance(r, socket.gaierror) and side != "text":
             raise AIError("bad_region", f"{side}_dns") from None         # 区域写错 → 域名解析不到
         raise AIError("net", f"{side}_net") from None
-    except (OSError, ValueError):
+    except (OSError, ValueError, http.client.HTTPException):        # IncompleteRead / BadStatusLine 不是 OSError（QA M1）
         raise AIError("net", f"{side}_net") from None
     if len(data or b"") > MAX_BYTES:
         raise AIError("bad_output", f"{side}_too_large")
@@ -192,7 +194,7 @@ def _http_error(side: str, status: int) -> AIError:
 
 # ---------------------------------------------------------------- DeepSeek
 def deepseek_chat(s: dict, system: str, user: str, deadline: float | None = None) -> dict:
-    """一次对话补全 → {"text", "tok_in", "tok_out"}。"""
+    """一次对话补全 → {"text", "tok_in", "tok_out", "cut"}；cut = 写到 max_tokens 被截断了（finish_reason == "length"）。"""
     if not text_ready(s):
         raise AIError("no_key", "text_no_key")
     body = {"model": s.get("model") or DEEPSEEK_MODEL, "messages": [{"role": "system", "content": system},
@@ -207,9 +209,11 @@ def deepseek_chat(s: dict, system: str, user: str, deadline: float | None = None
         raise _http_error("text", status)
     try:
         d = json.loads(data.decode("utf-8"))
-        text = str(d["choices"][0]["message"]["content"] or "")
+        ch = d["choices"][0]
+        text = str(ch["message"]["content"] or "")
         u = d.get("usage") or {}
-        return {"text": text, "tok_in": int(u.get("prompt_tokens") or 0), "tok_out": int(u.get("completion_tokens") or 0)}
+        return {"text": text, "tok_in": int(u.get("prompt_tokens") or 0), "tok_out": int(u.get("completion_tokens") or 0),
+                "cut": ch.get("finish_reason") == "length"}
     except (ValueError, KeyError, IndexError, TypeError, AttributeError):
         raise AIError("bad_output", "text_bad_json") from None
 
@@ -277,15 +281,40 @@ def _today() -> str:
     return time.strftime("%Y-%m-%d", time.localtime())
 
 
+_LOCKS: dict = {}
+_SHARED: dict = {}
+_GUARD = threading.RLock()
+
+
+def _key(path: str) -> str:
+    return os.path.normcase(os.path.abspath(path))
+
+
+def _path_lock(path: str) -> threading.Lock:
+    """同一个用量文件在整个进程里只有一把锁（几个 Usage 对象、设置页的 view() 副本都用它；QA M3）。"""
+    with _GUARD:
+        return _LOCKS.setdefault(_key(path), threading.Lock())
+
+
+def shared_usage(path: str) -> "Usage":
+    """同一个文件 → 同一个 Usage 对象（VoiceCast 和它的 view() 副本共用）。"""
+    with _GUARD:
+        u = _SHARED.get(_key(path))
+        if u is None:
+            u = _SHARED[_key(path)] = Usage(path)
+        return u
+
+
 class Usage:
     """{"days": {"YYYY-MM-DD": {"games", "preview", "tok_in", "tok_out", "chars"}}}，按本机日期，最多留 KEEP_DAYS 天。
-    today 可注入（测试换日）。读写失败都不影响播报：读不到当 0，写不了只记日志。"""
+    today 可注入（测试换日）。读写失败都不影响播报：读不到当 0，写不了只记日志。
+    读 → 改 → 写都在这个文件的进程级锁里；"查上限 + 记一局"是一步（`try_reserve`）。"""
     FIELDS = ("games", "preview", "tok_in", "tok_out", "chars")
 
     def __init__(self, path: str, today=None):
         self.path = path
         self.today = today or _today
-        self.lock = threading.Lock()
+        self.lock = _path_lock(path)
 
     def _load(self) -> dict:
         try:
@@ -295,36 +324,76 @@ class Usage:
         days = d.get("days") if isinstance(d, dict) else None
         return {"days": days if isinstance(days, dict) else {}}
 
-    def day(self) -> dict:
-        row = self._load()["days"].get(self.today()) or {}
+    @classmethod
+    def _row(cls, data: dict, key: str) -> dict:
+        """一天的那一行；坏掉的字段（"x"、列表、整行不是 dict）都当 0（QA m4）。"""
+        row = data["days"].get(key)
+        row = row if isinstance(row, dict) else {}
         out = {}
-        for k in self.FIELDS:
+        for k in cls.FIELDS:
             try:
                 out[k] = max(0, int(row.get(k) or 0))
-            except (TypeError, ValueError, AttributeError):
+            except (TypeError, ValueError):
                 out[k] = 0
         return out
 
-    def allowed(self, kind: str, cap: int) -> bool:
-        d = self.day()
+    def _save(self, data: dict) -> None:
+        for old in sorted(data["days"])[:-KEEP_DAYS]:
+            data["days"].pop(old, None)
+        atomic.write_text(self.path, json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+
+    def day(self) -> dict:
+        return self._row(self._load(), self.today())
+
+    @staticmethod
+    def _ok(row: dict, kind: str, cap: int) -> bool:
         if kind == "game":
-            return cap <= 0 or d["games"] < cap
-        return d["preview"] < PREVIEW_CAP
+            return cap <= 0 or row["games"] < cap
+        return row["preview"] < PREVIEW_CAP
+
+    def allowed(self, kind: str, cap: int) -> bool:
+        return self._ok(self.day(), kind, cap)
+
+    def try_reserve(self, kind: str, cap: int) -> str | None:
+        """查上限并先记上这一局（一步，在锁里）。→ 记在哪一天（给 `release`）；到上限 → None。"""
+        with self.lock:
+            data = self._load()
+            key = self.today()
+            row = self._row(data, key)
+            if not self._ok(row, kind, cap):
+                return None
+            row["games" if kind == "game" else "preview"] += 1
+            data["days"][key] = row
+            self._save(data)
+            return key
+
+    def release(self, kind: str, key: str) -> None:
+        """撤回 `try_reserve` 记的那一局（没花钱，或者没播出去）。"""
+        with self.lock:
+            data = self._load()
+            if key not in data["days"]:
+                return
+            row = self._row(data, key)
+            f = "games" if kind == "game" else "preview"
+            row[f] = max(0, row[f] - 1)
+            data["days"][key] = row
+            self._save(data)
 
     def add(self, kind: str = "", **n) -> None:
         """kind = game / preview → 这一类的局数 +1；n = tok_in / tok_out / chars 累加。"""
         with self.lock:
             data = self._load()
             key = self.today()
-            row = {k: int((data["days"].get(key) or {}).get(k) or 0) for k in self.FIELDS}
+            row = self._row(data, key)
             if kind in ("game", "preview"):
                 row["games" if kind == "game" else "preview"] += 1
             for k in ("tok_in", "tok_out", "chars"):
-                row[k] += max(0, int(n.get(k) or 0))
+                try:
+                    row[k] += max(0, int(n.get(k) or 0))
+                except (TypeError, ValueError):
+                    pass
             data["days"][key] = row
-            for old in sorted(data["days"])[:-KEEP_DAYS]:
-                data["days"].pop(old, None)
-            atomic.write_text(self.path, json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+            self._save(data)
 
 
 def est_cny(day: dict) -> float:
@@ -473,25 +542,40 @@ TEST_PROMPT = {"zh": ("你是英雄联盟赛后语音解说。只输出一句不
 
 
 # ---------------------------------------------------------------- 输出检查
-_MD_RE = re.compile(r"(\*\*|__|`|^#|\n#|^\s*[-*•]\s|\n\s*[-*•]\s|^\s*\d+[.)、]\s|\n\s*\d+[.)、]\s|\[[^\]]*\]\(|<[^>]+>|\|)")
+_MD_RE = re.compile(r"(^#|\n#|^\s*[-*•]\s|\n\s*[-*•]\s|^\s*\d+[.)、]\s|\n\s*\d+[.)、]\s|\[[^\]]*\]\(|<[^>]+>|\|)")
+_EMPH_RE = re.compile(r"\*\*|__|`")                  # 加粗 / 代码标记：去掉就能念（QA m6）；列表、标题、链接才整段不要
+_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")   # 控制字符会让 SSML 不合法（QA m3）
+# 兜底的极少数侮辱性词（提示词里已经不许；模型还是写了 → 这段不要，QA m5）
+_BLOCK_ZH = ("支那", "黑鬼", "尼哥", "傻逼", "煞笔", "死妈")
+_BLOCK_EN = re.compile(r"\b(nigg(?:er|a)s?|faggots?|fags?|retards?|chinks?|trann(?:y|ies))\b", re.I)
 _CJK_RE = re.compile(r"[㐀-鿿豈-﫿]")
 _SENT_RE = {"zh": re.compile(r"[^。！？!?…]+[。！？!?…]+[”’]?"), "en": re.compile(r"[^.!?]+[.!?]+[\"']?")}
 
 
-def clean(text, lang: str, budget_s: float = VS.MAX_S) -> str:
+def clean(text, lang: str, budget_s: float = VS.MAX_S, profile: str = "", cut: bool = False) -> str:
     """模型的输出 → 能念的台词；不合格抛 AIError("bad_output")：
-    纯文本（不许 markdown / 列表 / 标签）、去掉 emoji、语言对得上、不碰评分类的词、念得完（超了在句末截，截不出来就不要）。"""
+    纯文本（不许列表 / 标题 / 链接 / 标签；加粗记号去掉）、去掉 emoji 和控制字符、语言对得上、不碰评分类的词、
+    合这个模式的规矩（profile = sr / aram / arena，和句子池同一套 `mode_ok`）、念得完（超了在句末截，截不出来就不要）。
+    cut = 模型写到一半被截断：只留完整的句子。"""
     from . import commentary as C
     lg = "zh" if lang == "zh" else "en"
-    s = str(text or "").strip()
+    s = _CTRL_RE.sub("", str(text or "")).strip()
     if _MD_RE.search(s):
         raise AIError("bad_output", "text_markdown")
+    s = _EMPH_RE.sub("", s)
     s = C.scrub(s)                                     # 换行 → 空格、去 emoji / 链接 / @
     s = s.strip().strip("\"'“”‘’「」").strip()
+    if s and cut:
+        s = "".join(m.group(0) for m in _SENT_RE[lg].finditer(s)).strip() if lg == "zh" else \
+            " ".join(m.group(0).strip() for m in _SENT_RE[lg].finditer(s))
     if not s:
         raise AIError("bad_output", "text_empty")
     if VS.has_score_words(s):
         raise AIError("bad_output", "text_score_words")
+    if any(w in s for w in _BLOCK_ZH) or _BLOCK_EN.search(s):
+        raise AIError("bad_output", "text_tone")
+    if profile and not VS.mode_ok({"zh": s, "en": s, "mode": "any"}, profile):
+        raise AIError("bad_output", "text_mode")
     cjk = len(_CJK_RE.findall(s))
     if lg == "en" and cjk:
         raise AIError("bad_output", "text_lang")
@@ -534,7 +618,7 @@ def ai_script(rep, lang: str, s: dict, budget_s: float = VS.TARGET_S, deadline: 
     r = deepseek_chat(s, system, user, deadline)
     if on_tokens is not None:
         on_tokens(r["tok_in"], r["tok_out"])
-    text = clean(r["text"], lg, VS.MAX_S)
+    text = clean(r["text"], lg, VS.MAX_S, profile=_profile(rep), cut=r.get("cut", False))
     return {"lang": lg, "text": text, "parts": [("ai", text)], "est": round(VS.estimate(text, lg), 2),
             "ids": {HIST_KEY: opener(text)}, "skip": "", "ai": True}
 
@@ -545,7 +629,7 @@ def ai_test_text(lang: str, s: dict, deadline: float | None = None, on_tokens=No
     r = deepseek_chat(s, system, user, deadline)
     if on_tokens is not None:
         on_tokens(r["tok_in"], r["tok_out"])
-    return clean(r["text"], lg, VS.MAX_S)
+    return clean(r["text"], lg, VS.MAX_S, cut=r.get("cut", False))
 
 
 def ai_clip(text: str, lang: str, s: dict, volume: float = 1.0, deadline: float | None = None, on_chars=None):

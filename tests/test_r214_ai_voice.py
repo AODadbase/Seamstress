@@ -229,8 +229,9 @@ def test_azure_too_long_speeds_up_once_then_falls_back(http, usage):
     assert len(http.of("tts")) == 2 and "prosody rate='+" in http.of("tts")[1]["body"].decode("utf-8")
     http.calls.clear()
     http.speed = 0.4                                         # 加快了也还超 → 这一局用经典版
-    vc2 = cast(ai_general(), usage)
-    assert vc2.run(win_rep()) == "ok" and vc2.last["ai"] == "ai_fallback:tts_too_long"
+    vc2 = cast(ai_general(), usage)                          # 加快了也还超 → 系统声音念 AI 台词（QA m7）
+    assert vc2.run(win_rep()) == "ok" and vc2.last["ai"] == "ai_text" and vc2.last["text"] == long_text
+    assert vc2.status()["ai"]["last_fallback"]["reason"] == "tts_too_long"
 
 
 # ================================================================ 退回经典版
@@ -261,10 +262,13 @@ def test_every_ai_failure_falls_back_to_classic(http, usage, side, fail, reason,
     vc = cast(ai_general(), usage)
     assert vc.run(rep) == "ok"                                               # 照样播：经典版
     last = vc.last
-    assert last["ai"] == "ai_fallback:" + reason and last["ai_error"] == code
-    assert last["text"] == VS.build(rep, "zh")["text"]
+    if side == "tts":                                                        # AI 台词已经写好：系统声音念它（QA m7）
+        assert last["ai"] == "ai_text" and last["ai_error"] == code and last["text"] == ZH_TEXT
+    else:
+        assert last["ai"] == "ai_fallback:" + reason and last["ai_error"] == code
+        assert last["text"] == VS.build(rep, "zh")["text"]
     fb = vc.status()["ai"]["last_fallback"]
-    assert fb["reason"] == reason and fb["error"] == code
+    assert fb["reason"] == reason and fb["error"] == code and fb.get("sys", False) == (side == "tts")
     assert DS_KEY not in caplog.text and AZ_KEY not in caplog.text            # key 永远不进日志
 
 
@@ -279,7 +283,7 @@ def test_bad_json_falls_back(http, usage, raw, reason):
 
 
 @pytest.mark.parametrize("text,reason", [
-    ("**全场最佳**：中路！", "text_markdown"),
+    ("## 全场最佳\n中路打得好！", "text_markdown"),
     ("- 中路很强\n- 下路很菜", "text_markdown"),
     ("", "text_empty"),
     ("这局中路评分最高，因为输出权重大。", "text_score_words"),
@@ -297,7 +301,8 @@ def test_bad_output_falls_back(http, usage, text, reason):
 def test_bad_audio_falls_back(http, usage):
     http.wav = b"RIFF....garbage"
     vc = cast(ai_general(), usage)
-    assert vc.run(win_rep()) == "ok" and vc.last["ai"] == "ai_fallback:tts_bad_audio"
+    assert vc.run(win_rep()) == "ok" and vc.last["ai"] == "ai_text"                     # 系统声音念 AI 台词（QA m7）
+    assert vc.status()["ai"]["last_fallback"]["reason"] == "tts_bad_audio"
 
 
 def test_fallback_without_zh_system_voice_picks_classic_language(http, usage):
@@ -455,7 +460,8 @@ def test_clean_output():
     assert AV.clean("「" + ZH_TEXT + "」", "zh") == ZH_TEXT
     assert AV.clean("中路打得太好了🔥大家辛苦", "zh") == "中路打得太好了大家辛苦。"
     assert AV.clean(EN_TEXT, "en") == EN_TEXT
-    for bad, lang in [("## 标题\n中路很强。", "zh"), ("`code` 中路很强。", "zh"), ("中路[链接](http://x)很强。", "zh"),
+    assert AV.clean("`中路`打得**真好**。", "zh") == "中路打得真好。"                       # QA m6：加粗 / 代码记号去掉就行
+    for bad, lang in [("## 标题\n中路很强。", "zh"), ("- 中路很强。", "zh"), ("中路[链接](http://x)很强。", "zh"),
                       ("Your score was high.", "en"), ("中路得分很高。", "zh"), ("   ", "zh"), ("中路 great。", "en"),
                       ("Nice game.", "zh")]:
         with pytest.raises(AV.AIError) as e:
@@ -519,7 +525,7 @@ def test_bridge_voices_and_test(http, usage, monkeypatch):
     t = A.voice_api(vc, pg, "voice_ai_test", {"general": ai_general()})
     assert t["ok"] and t["text"] == ZH_TEXT and t["voice"] == "zh-CN-YunxiNeural" and t["seconds"] > 0 and played
     assert usage.day()["preview"] == 1 and usage.day()["games"] == 0
-    assert A.voice_api(vc, pg, "voice_ai_test", {"general": ai_general(ai_deepseek_key="")})["error"] == "no_key"
+    assert A.voice_api(vc, pg, "voice_ai_test", {"general": ai_general(ai_deepseek_key="", ai_azure_key="")})["error"] == "no_key"
     http.ds = 402
     assert A.voice_api(vc, pg, "voice_ai_test", {"general": ai_general()})["error"] == "quota"
     http.ds = 200

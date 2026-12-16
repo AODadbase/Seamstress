@@ -122,8 +122,12 @@ def test_http_failures_fall_back_and_show_on_status(http, usage, side, fail, rea
     setattr(http, side, fail)
     rep = rift(5, win=True)
     vc = cast(ai_general(), usage)
-    assert vc.run(rep) == "ok" and vc.last["ai"] == "ai_fallback:" + reason
-    assert vc.last["text"] == VS.build(rep, "zh")["text"]
+    assert vc.run(rep) == "ok"
+    if side == "tts":                                  # m7：AI 台词已写好 → 系统声音念它
+        assert vc.last["ai"] == "ai_text" and vc.last["text"] == ZH_TEXT
+    else:
+        assert vc.last["ai"] == "ai_fallback:" + reason
+        assert vc.last["text"] == VS.build(rep, "zh")["text"]
     assert vc.status()["ai"]["last_fallback"]["reason"] == reason
 
 
@@ -278,26 +282,45 @@ def test_prompt_has_no_raw_numbers_beyond_kda():
             assert "不要" in system or "no profanity" in system
 
 
-# ================================================================ 已知问题（xfail strict）
-@pytest.mark.xfail(strict=True, reason="QA M1: http.client.HTTPException (IncompleteRead / BadStatusLine) is not caught "
-                                       "by ai_voice._call and _ai_make only catches AIError → no classic fallback")
+# ================================================================ 评审发现（已修；原来是 xfail strict，见 gates/R214-qa.md）
 @pytest.mark.parametrize("exc", [httpc.IncompleteRead(b"partial"), httpc.BadStatusLine("x")])
 def test_unexpected_transport_errors_still_fall_back(http, usage, exc):
+    """M1：http.client 的异常 → net；其他意外的异常也退回经典版。"""
     http.tts = exc
     vc = cast(ai_general(), usage)
     assert vc.run(rift(5, win=True)) == "ok"
-    assert vc.last["ai"].startswith("ai_fallback:")
+    assert vc.last["ai"].startswith("ai_fallback:") or vc.last["ai"] == "ai_text"
 
 
-@pytest.mark.xfail(strict=True, reason="QA M2: AI budget (18 s) + stagger + gateway/connect + 20 s clip exceeds "
-                                       "DEADLINE_S (40 s); a slow-but-successful AI path gets cut off mid-playback")
-def test_ai_budget_leaves_room_for_playback():
-    reserve = VS.MAX_S + 1.0 + V.STAGGER_MAX + 5.0                       # 念完 + 留白 + 错峰 + 连网关 / 进频道的典型值
-    assert AV.AI_BUDGET_S + reserve <= V.DEADLINE_S
+def test_unexpected_exception_in_ai_path_falls_back(http, usage, monkeypatch):
+    def boom(*a, **k):
+        raise KeyError("odd report")
+    monkeypatch.setattr(AV, "facts", boom)
+    vc = cast(ai_general(), usage)
+    rep = rift(5, win=True)
+    assert vc.run(rep) == "ok" and vc.last["ai"] == "ai_fallback:error" and vc.last["ai_error"] == "net"
+    assert vc.last["text"] == VS.build(rep, "zh")["text"]
 
 
-@pytest.mark.xfail(strict=True, reason="QA M3: VoiceCast.view() copies are made before _usage exists, so each settings-page "
-                                       "call gets its own Usage (own lock) → concurrent read-modify-write loses counts")
+def test_ai_budget_leaves_room_for_playback(http, usage, monkeypatch):
+    """M2：AI 写词 + 配音再慢，播报（错峰、连网关、进频道、念完）也有完整的 DEADLINE_S。"""
+    clock = [time.monotonic()]
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    orig = AV.ai_script
+
+    def slow(*a, **k):
+        clock[0] += AV.AI_BUDGET_S - 1                                  # 慢但成功
+        return orig(*a, **k)
+    monkeypatch.setattr(AV, "ai_script", slow)
+    seen = []
+    monkeypatch.setattr(V, "broadcast", lambda token, user, pcm, sec, deadline, **k: seen.append(deadline - clock[0]) or "ok")
+    vc = cast(ai_general(), usage)
+    assert vc.run(rift(5, win=True)) == "ok" and vc.last["ai"] == "ai"
+    reserve = VS.MAX_S + 1.0 + V.STAGGER_MAX + 5.0                      # 念完 + 留白 + 错峰 + 连网关 / 进频道的典型值
+    assert seen and seen[0] >= reserve and seen[0] <= V.DEADLINE_S
+    assert AV.AI_BUDGET_S <= AV.TEXT_TIMEOUT_S + AV.TTS_TIMEOUT_S
+
+
 def test_view_copies_share_one_usage_store(tmp_path, monkeypatch):
     monkeypatch.setattr(AV, "usage_path", lambda: str(tmp_path / "ai_usage.json"))
     vc = cast(ai_general(), None)
@@ -305,42 +328,105 @@ def test_view_copies_share_one_usage_store(tmp_path, monkeypatch):
     assert v1.usage() is v2.usage() is vc.usage()
 
 
-@pytest.mark.xfail(strict=True, reason="QA M3: two Usage objects on the same file lose an update (lock is per instance)")
 def test_usage_lost_update_across_instances(tmp_path):
+    """M3：两个 Usage 对象（两条线程）同时记同一个文件，一局也不丢。"""
+    import threading
     p = str(tmp_path / "ai_usage.json")
     a, b = AV.Usage(p, today=Day()), AV.Usage(p, today=Day())
     orig = a._load
+    th = threading.Thread(target=b.add, args=("game",))
 
     def racing_load():
         data = orig()                      # a 读到 0
-        b.add("game")                      # 另一条线程（另一个实例）此刻写了 1
+        th.start()                         # 另一条线程（另一个实例）这时也要记一局
+        th.join(0.3)                       # 有锁：它得等 a 写完
         return data
     a._load = racing_load
-    a.add("game")                          # a 基于旧数据写 1 → b 那一局丢了
+    a.add("game")
+    th.join(5)
     assert AV.Usage(p, today=Day()).day()["games"] == 2
 
 
-@pytest.mark.xfail(strict=True, reason="QA m: a malformed row in ai_usage.json makes Usage.add raise forever, so the cap "
-                                       "is never enforced that day")
+def test_reserve_is_atomic_check_then_add(tmp_path):
+    import threading
+    p = str(tmp_path / "ai_usage.json")
+    got = []
+    ths = [threading.Thread(target=lambda: got.append(AV.Usage(p, today=Day()).try_reserve("game", 3))) for _ in range(8)]
+    for t in ths:
+        t.start()
+    for t in ths:
+        t.join(5)
+    assert sum(1 for k in got if k) == 3 and AV.Usage(p, today=Day()).day()["games"] == 3
+
+
 def test_corrupt_row_does_not_disable_the_cap(tmp_path):
     p = tmp_path / "ai_usage.json"
     p.write_text(json.dumps({"days": {"2026-12-16": {"games": "x"}}}), encoding="utf-8")
     u = AV.Usage(str(p), today=Day())
     u.add("game")
     assert u.day()["games"] == 1
+    p.write_text(json.dumps({"days": {"2026-12-16": ["junk"]}}), encoding="utf-8")
+    u.add("game")
+    assert u.day()["games"] == 1
 
 
-@pytest.mark.xfail(strict=True, reason="QA m: AI output is not checked with voice_script.mode_ok, so ARAM/Arena lines may "
-                                       "use Rift-only words")
 def test_aram_output_with_rift_words_is_rejected(http, usage):
     http.text = "这局峡谷打得真好，中路的兄弟节奏带满，打野全程在帮忙。最后两位兄弟，下把加油好吗？"
     vc = cast(ai_general(), usage)
     rep = eligible_other("ARAM")
-    assert vc.run(rep) == "ok" and vc.last["ai"].startswith("ai_fallback:")
+    assert vc.run(rep) == "ok" and vc.last["ai"] == "ai_fallback:text_mode"
 
 
-@pytest.mark.xfail(strict=True, reason="QA m: control characters from the model survive clean() and make the SSML invalid "
-                                       "(Azure 400 → wasted call + fallback)")
 def test_control_chars_are_removed_before_ssml():
     out = AV.clean("中路打得\x01好，大家\x0b辛苦了。", "zh")
     ET.fromstring(AV.ssml(out, "zh-CN-YunxiNeural"))
+
+
+# ---- 小问题（m1 / m5 / m6 / m7 / m8）
+def test_game_counts_only_when_spoken(http, usage, monkeypatch):
+    """m1：没播出去（队友先播了、不在语音里……）→ 不算进上限；花掉的 token 照记。"""
+    monkeypatch.setattr(V, "broadcast", lambda *a, **k: "not_first")
+    vc = cast(ai_general(), usage)
+    assert vc.run(rift(5, win=True)) == "not_first"
+    d = usage.day()
+    assert d["games"] == 0 and d["tok_in"] == 900 and d["chars"] > 0
+
+
+def test_bold_marks_are_stripped_not_rejected():
+    assert AV.clean("**全场最佳**是中路，打得真好！", "zh") == "全场最佳是中路，打得真好！"
+    with pytest.raises(AV.AIError) as e:
+        AV.clean("# 标题\n中路打得好。", "zh")
+    assert e.value.detail == "text_markdown"
+
+
+@pytest.mark.parametrize("text,lang", [("中路这个傻逼下把别玩了，大家辛苦。", "zh"), ("Mid played like a retard, sorry team.", "en")])
+def test_slur_blocklist(text, lang):
+    with pytest.raises(AV.AIError) as e:
+        AV.clean(text, lang)
+    assert e.value.detail == "text_tone"
+
+
+def test_finish_reason_length_keeps_full_sentences(http, usage):
+    http.ds_raw = json.dumps({"choices": [{"message": {"content": "中路打得真好！打野也很稳。最后两位兄弟下把"},
+                                            "finish_reason": "length"}], "usage": {}}).encode("utf-8")
+    s = AV.settings(ai_general())
+    r = AV.deepseek_chat(s, "sys", "user")
+    assert r["cut"] and AV.clean(r["text"], "zh", cut=True) == "中路打得真好！打野也很稳。"
+
+
+def test_azure_failure_reads_ai_text_with_system_voice(http, usage):
+    """m7：DeepSeek 好了、Azure 失败 → 系统声音念 AI 台词（和没填 Azure 一样）。"""
+    http.tts = 401
+    eng = FakeEngine()
+    vc = cast(ai_general(), usage, engine=eng)
+    assert vc.run(rift(5, win=True)) == "ok" and vc.last["ai"] == "ai_text" and vc.last["text"] == ZH_TEXT
+    assert eng.calls[-1][0] == ZH_TEXT
+
+
+def test_ai_test_with_azure_only(http, usage, monkeypatch):
+    """m8：只填了 Azure 也能测试：Azure 念固定的测试句。"""
+    monkeypatch.setattr(tts, "play_local", lambda pcm: True)
+    vc = cast(ai_general(ai_deepseek_key=""), usage)
+    r = vc.ai_test()
+    assert r["ok"] and r["text"] == V.SAMPLE["zh"] and http.of("text") == [] and len(http.of("tts")) == 1
+    assert usage.day()["preview"] == 1

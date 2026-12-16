@@ -541,7 +541,7 @@ class VoiceCast:
         self.state: dict = {"last": {}, "running": False, "t_last": 0.0, "ctl": {}}
         self.speed: dict = {}             # 声音 id → 实测语速系数（念得比估计快 > 1）
         self.caps = None                  # 测试注入：relay → /ping 的能力 {"voice": bool}；None = 真的去问中转
-        self._usage = usage               # R214：AI 版的每日用量（ai_voice.Usage）；None = 用到时在数据目录里建
+        self._usage = usage               # R214：AI 版的每日用量（ai_voice.Usage）；None = 数据目录里那一份（进程里共用一个对象）
 
     VIEW_KEYS = ("voice_enabled", "voice_user_id", "voice_name", "voice_lang", "voice_volume", "voice_when", "discord_bot_token",
                  "discord_app_id", "language",
@@ -598,38 +598,64 @@ class VoiceCast:
         return s["mode"] == "ai" and AI.tts_ready(s)
 
     def usage(self):
-        if self._usage is None:
-            self._usage = AI.Usage(AI.usage_path())
-        return self._usage
+        """每日用量。没注入时用 `AI.shared_usage`：view() 出来的副本和原对象是同一个对象、同一把锁（QA M3）。"""
+        return self._usage if self._usage is not None else AI.shared_usage(AI.usage_path())
 
-    def _spender(self, kind: str):
-        """→ spend(tok_in=, tok_out=, chars=)：第一次花钱时这一类的局数 +1，之后只累加用量。"""
-        usage, counted = self.usage(), []
+    def _reserve(self, kind: str, cap: int):
+        """查上限并先记上一局 → (kind, 日期)；到上限 → None。用量文件出错不拦播报（→ 不记）。"""
+        try:
+            key = self.usage().try_reserve(kind, cap)
+        except Exception:
+            log.debug("AI 用量记不了", exc_info=True)
+            return (kind, "")
+        return (kind, key) if key else None
+
+    def _release(self, hold) -> None:
+        if hold and hold[1]:
+            try:
+                self.usage().release(*hold)
+            except Exception:
+                log.debug("AI 用量撤不回", exc_info=True)
+
+    def _settle(self, script, code: str) -> None:
+        """QA m1：一局只在真的播出去（code == ok）时算进上限；没播出去 → 撤回预先记的那一局（花掉的 token / 字数照记）。"""
+        hold = (script or {}).pop("ai_hold", None)
+        if hold and code != "ok":
+            self._release(hold)
+
+    def _spender(self):
+        """→ spend(tok_in=, tok_out=, chars=)：累加用量；spend.spent = 花过钱没有。"""
+        usage = self.usage()
 
         def spend(**n):
+            spend.spent = True
             try:
-                usage.add("" if counted else kind, **n)
+                usage.add("", **n)
             except Exception:
                 log.debug("AI 用量记不了", exc_info=True)
-            counted.append(1)
+        spend.spent = False
         return spend
 
     def _ai_make(self, rep, lang: str, eng, voice, volume: float, kind: str, deadline: float | None) -> tuple:
-        """AI 版的 make_clip。没填 DeepSeek key → 句子池台词；没填 Azure → 系统声音念。任何 AI 环节失败 → 这一局整个用经典版，
-        原因记进 script["ai"]（ai_fallback:…）和 state["ai_fallback"]。→ (script, clip)"""
+        """AI 版的 make_clip。没填 DeepSeek key → 句子池台词；没填 Azure → 系统声音念。AI 台词好了但 Azure 失败 → 系统声音念
+        AI 台词（和没填 Azure 一样，QA m7）。其余任何失败（包括意料之外的异常，QA M1）→ 这一局整个用经典版，
+        原因记进 script["ai"]（ai_fallback:…）和 state["ai_fallback"]。
+        上限：先预记一局（script["ai_hold"]）；没花钱就马上撤回，花了钱由调用者按结果 `_settle`。→ (script, clip)"""
         s = self.ai_settings()
         txt, spk = AI.text_ready(s), AI.tts_ready(s)
         sample = isinstance(rep, _SampleRep)
+        hold, spend = None, self._spender()
+        code = ""
         try:
             if not txt and not spk:
                 raise AI.AIError("no_key", "no_key")
             if not spk and voice is None:
                 raise AI.AIError("no_key", "no_voice")
-            if not self.usage().allowed(kind, s["cap"]):
+            hold = self._reserve(kind, s["cap"])
+            if hold is None:
                 raise AI.AIError("cap", "cap")
             t_end = time.monotonic() + AI.AI_BUDGET_S
             deadline = min(deadline, t_end) if deadline else t_end
-            spend = self._spender(kind)
             on_tok = lambda i, o: spend(tok_in=i, tok_out=o)       # noqa: E731
             if sample and txt:
                 text = AI.ai_test_text(lang, s, deadline, on_tokens=on_tok)
@@ -641,25 +667,51 @@ class VoiceCast:
             else:
                 script = VS.build(rep, lang)                       # 没填 DeepSeek key：句子池台词，Azure 念
             if script["skip"] or not script["text"]:
+                self._release(hold)
                 return script, None
+            note = "ai" if txt and spk else ("ai_text" if txt else "ai_voice")
+            clip = None
             if spk:
-                clip = AI.ai_clip(script["text"], lang, s, volume, deadline, on_chars=lambda n: spend(chars=n))
-            else:                                                  # 没填 Azure：系统声音念 AI 台词
+                try:
+                    clip = AI.ai_clip(script["text"], lang, s, volume, deadline, on_chars=lambda n: spend(chars=n))
+                except Exception as e:
+                    # AI 台词已经花了钱：有这门语言的系统声音就让它念 AI 台词；否则退回经典版
+                    if not txt or voice is None or tts.lang_group(voice.lang) != tts.lang_group(lang):
+                        raise
+                    detail, code = (e.detail, e.code) if isinstance(e, AI.AIError) else ("error", "net")
+                    self.state["ai_fallback"] = {"t": time.time(), "reason": detail, "error": code, "sys": True}
+                    log.info("AI 语音：Azure 没念成（%s），系统声音念 AI 台词", detail)
+                    note = "ai_text"
+            if clip is None:                                       # 没填 Azure（或 Azure 失败）：系统声音念 AI 台词
                 clip = self._synth(script["text"], voice, eng, volume)
                 if clip.seconds > VS.MAX_S:
                     clip = self._synth(script["text"], voice, eng, volume, rate=2)
-            note = "ai" if txt and spk else ("ai_text" if txt else "ai_voice")
-            return {**script, "ai": note, "ai_error": ""}, clip
+            return {**script, "ai": note, "ai_error": code, "ai_hold": self._keep(hold, spend)}, clip
         except AI.AIError as e:
             note, code = "ai_fallback:" + e.detail, e.code
-            self.state["ai_fallback"] = {"t": time.time(), "reason": e.detail, "error": e.code}
-            log.info("AI 语音：这一局用经典版（%s）", e.detail)
-        if spk:                                                    # 语言 / 声音是按 Azure 挑的：按经典版重新挑
-            eng, voice, lang, _why = self._choose_classic()
-            if eng is None or voice is None:
-                raise RuntimeError("no system voice")
-        script, clip = self._classic_clip(rep, lang, eng, voice, volume)
-        return {**script, "ai": note, "ai_error": code}, clip
+        except Exception:
+            log.info("AI 语音：意外的错误", exc_info=True)
+            note, code = "ai_fallback:error", "net"
+        self.state["ai_fallback"] = {"t": time.time(), "reason": note.split(":", 1)[1], "error": code}
+        log.info("AI 语音：这一局用经典版（%s）", note)
+        hold = self._keep(hold, spend)
+        try:
+            if spk:                                                # 语言 / 声音是按 Azure 挑的：按经典版重新挑
+                eng, voice, lang, _why = self._choose_classic()
+                if eng is None or voice is None:
+                    raise RuntimeError("no system voice")
+            script, clip = self._classic_clip(rep, lang, eng, voice, volume)
+        except BaseException:
+            self._release(hold)
+            raise
+        return {**script, "ai": note, "ai_error": code, "ai_hold": hold}, clip
+
+    def _keep(self, hold, spend):
+        """花过钱 → 预记的那一局留着（交给调用者按结果定）；没花钱 → 现在就撤回。"""
+        if hold and not spend.spent:
+            self._release(hold)
+            return None
+        return hold
 
     def _choose_classic(self) -> tuple:
         """2.1.2 的挑法：台词语言要有系统声音（没有中文声音 → 英文）。"""
@@ -873,20 +925,29 @@ class VoiceCast:
                 return self._done("no_voice", rep)
             if self.lib is None and not all(deps().values()):
                 return self._done("no_deps", rep)
+            ai = self.ai_on()
             try:
+                # AI 版：写词 + 配音有自己的时限（AI_BUDGET_S），不占播报的 DEADLINE_S（QA M2）
                 script, clip = self.make_clip(rep, lang, eng, voice, s["volume"], kind="preview" if test else "game",
-                                              deadline=deadline)
+                                              deadline=None if ai else deadline)
             except Exception:
                 log.warning("语音合成失败", exc_info=True)
                 return self._done("tts_failed", rep)
-            if clip is None:
-                return self._done("skip:" + str(script.get("skip") or "empty"), rep, ai=script.get("ai", ""),
-                                  ai_error=script.get("ai_error", ""))
-            wait = 0.0 if test else self._stagger(rep)
-            if (wait and ctl["abort"].wait(wait)) or self._aborted():
-                return self._done("aborted", rep)
-            self.state["t_last"] = time.monotonic()
-            code = broadcast(s["token"], user, clip.pcm, clip.seconds, deadline, lib=self.lib, claim=claim, ctl=ctl)
+            code = "error"
+            try:
+                if ai:
+                    deadline = time.monotonic() + DEADLINE_S             # 台词和声音都好了：播报从现在开始计时
+                if clip is None:
+                    code = "skip:" + str(script.get("skip") or "empty")
+                    return self._done(code, rep, ai=script.get("ai", ""), ai_error=script.get("ai_error", ""))
+                wait = 0.0 if test else self._stagger(rep)
+                if (wait and ctl["abort"].wait(wait)) or self._aborted():
+                    code = "aborted"
+                    return self._done(code, rep)
+                self.state["t_last"] = time.monotonic()
+                code = broadcast(s["token"], user, clip.pcm, clip.seconds, deadline, lib=self.lib, claim=claim, ctl=ctl)
+            finally:
+                self._settle(script, code)
             if code == "ok" and not test:
                 VS.remember(rep, script)
             vname = clip.voice.name if clip.voice.engine == "azure" or voice is None else voice.name
@@ -950,23 +1011,27 @@ class VoiceCast:
 
     def ai_test(self, rep=None) -> dict:
         """设置页"测试 AI"：DeepSeek 写一次（有能播的最近一局就写这一局，否则写一句测试语）+ Azure 念一次，在本机放出来。
+        只填了 Azure → Azure 念固定的测试句（QA m8）；只填了 DeepSeek → 系统声音念。
         不退回经典版：哪一步不行就直接报短代码。计入试听次数（每天 PREVIEW_CAP 次）。→ {"ok", "text", "seconds", "voice", "error"}"""
         fail = {"ok": False, "text": "", "seconds": 0.0, "voice": ""}
         a = self.ai_settings()
-        if not AI.text_ready(a):
+        txt, spk = AI.text_ready(a), AI.tts_ready(a)
+        if not txt and not spk:
             return {**fail, "error": "no_key"}
-        if not self.usage().allowed("preview", a["cap"]):
-            return {**fail, "error": "cap"}
         s = settings(self.cfg.general)
         eng, voice, lang, _why = self.choose()
-        spk = AI.tts_ready(a)
         if not spk and (eng is None or voice is None):
             return {**fail, "error": "no_voice"}
+        hold = self._reserve("preview", a["cap"])
+        if hold is None:
+            return {**fail, "error": "cap"}
         deadline = time.monotonic() + AI.AI_BUDGET_S
-        spend = self._spender("preview")
+        spend = self._spender()
         on_tok = lambda i, o: spend(tok_in=i, tok_out=o)          # noqa: E731
         try:
-            if rep is not None and not VS.eligible(rep):
+            if not txt:
+                text = SAMPLE[lang]
+            elif rep is not None and not VS.eligible(rep):
                 text = AI.ai_script(rep, lang, a, VS.TARGET_S, deadline, on_tokens=on_tok)["text"]
             else:
                 text = AI.ai_test_text(lang, a, deadline, on_tokens=on_tok)
@@ -980,6 +1045,8 @@ class VoiceCast:
         except Exception:
             log.info("测试 AI 合成失败", exc_info=True)
             return {**fail, "error": "tts_failed"}
+        finally:
+            self._keep(hold, spend)
         ok = tts.play_local(clip.pcm)
         return {"ok": ok, "text": text, "seconds": round(clip.seconds, 1), "voice": clip.voice.name,
                 "error": "" if ok else "play_failed"}
