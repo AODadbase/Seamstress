@@ -601,6 +601,7 @@ header{gap:16px}
 .numg span{padding:7px 10px;font-size:12px;color:var(--muted);background:rgba(255,255,255,.05);border-left:1px solid rgba(255,255,255,.08)}
 .scard .status{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted)}
 .scard .status.on{color:#3DDC97}.scard .status.on .dot{background:#3DDC97;box-shadow:0 0 8px #3DDC97}
+.scard .vc-note,.scard .vc-last,.scard .vc-res{display:block;font-size:12px;line-height:1.5;color:var(--muted);margin-top:4px}.scard .vc-note:empty,.scard .vc-last:empty,.scard .vc-res:empty{display:none}
 .guide{margin-top:6px;border-radius:14px;padding:18px 20px;border:1px solid rgba(232,199,122,.25);
   background:linear-gradient(160deg,rgba(232,199,122,.08),rgba(255,255,255,.02))}
 .guide h4{margin:0;font-size:14.5px;color:#FFE6A8;letter-spacing:.06em}
@@ -2388,7 +2389,7 @@ function voiceCard(g, card, row, sec) {
     };
     setTimeout(poll, 1200);
   };
-  const br = row(t('vc_preview'), null, t('vc_test_d')); br.classList.add('col');
+  const br = row(t('vc_preview') + ' · ' + t('vc_test'), null, t('vc_test_d')); br.classList.add('col');
   const bl = el('div', 'inl'); bl.append(pv, tb); br.append(bl, res);
   const gd = el('div', 'guide'); sec.append(gd);
   gd.append(el('h4', null, t('vc_guide_title')));
