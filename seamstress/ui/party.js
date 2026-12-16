@@ -1127,7 +1127,7 @@ css.textContent = `
 :lang(zh) .pt-h3{letter-spacing:.15em}
 .pt-h4{font:400 12px/1.4 var(--sans);color:var(--muted);letter-spacing:.12em}
 :is(:lang(en),:lang(es)) .pt-h4{letter-spacing:.02em}
-.pt-link{font-size:12px;color:var(--text-2);padding:2px 4px;border-radius:var(--r-sm)}
+.pt-link{font-size:12px;color:var(--text-2);padding:2px 4px;border-radius:var(--r-sm);min-height:24px}   /* qa-1 #13：指针目标 ≥ 24px */
 .pt-link::after{content:" ›"}
 .pt-link:hover{color:var(--text)}
 .pt-cnt{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
@@ -1198,7 +1198,7 @@ css.textContent = `
 .pt-unit{font-size:12px;color:var(--muted)}
 .pt-tdn{margin-left:auto;font-size:13px;color:var(--text-2);font-variant-numeric:tabular-nums;white-space:nowrap}
 .pt-lgh{margin-top:16px}
-.pt-reset{margin-top:6px;font-size:11px;color:var(--faint)}
+.pt-reset{margin-top:6px;font-size:11px;color:var(--muted)}   /* qa-1 #9：--faint 不作可读文字色 */
 .pt-board{margin-top:16px}
 .pt-board[hidden]{display:none}
 .pt-brow .bal .td{min-width:40px;text-align:right;font-weight:400;font-size:12px}

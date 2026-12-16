@@ -305,10 +305,10 @@ html:not([data-motion=full]) .ms-needle{transform:translate(calc(var(--nx,0px) -
 .ms-seg{display:inline-flex;align-items:baseline;gap:6px;flex:none}
 .ms-seg b{font-weight:500;color:var(--text-2)}
 .ms-seg:last-child b{color:var(--text)}
-.ms-seg .ms-tt{font-family:var(--mono);font-variant-numeric:tabular-nums;color:var(--faint)}
+.ms-seg .ms-tt{font-family:var(--mono);font-variant-numeric:tabular-nums;color:var(--muted)}   /* qa-1 #9：--faint 只有 2.6–3.0:1，可读文字一律 --muted *
 .ms-dash{flex:none;width:18px;height:0;border-top:1px dashed var(--silver-lo);opacity:.8}
 .ms-seg[hidden],.ms-dash[hidden]{display:none}
-.ms-fold{flex:none;color:var(--faint)}
+.ms-fold{flex:none;color:var(--muted)}
 #mstrip[data-state=idle]{row-gap:4px}
 #mstrip[data-state=idle] .ms-title{font-size:16px;font-weight:500;color:var(--text-2)}
 #mstrip[data-state=idle] .ms-spool{display:block}
