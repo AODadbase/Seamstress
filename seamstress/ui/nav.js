@@ -120,7 +120,8 @@ function verdict(G, W) {
 // 到 30°；合拢时向前咬 ×1.6、张开时 ×.55）；第 3 次张开蓄力到 42° → 末剪（--d-snip --ease-out）刃尖到终点 → 铆钉"咔嚓"（--d-anticip --ease-pop）
 // + 切口亮一次（--d-fold）+ 雾环 + 线头 / 布屑 → 剪刀 --d-fold 淡出（顺着线再滑 10px）。
 // 停顿（480–560，--d-reveal-hold）：两片布只分开 HOLD_GAP（--d-anticip 内撕开），缝里露出静止的衬里（--lining）。
-// 揭示（560–960，--d-reveal）：两片布 --ease-in-out 上下退开（剪口两端的布最多晚 --d-anticip），衬里不动（视差）后淡出，新屏从 --bg-deep 遮罩里显出。
+// 揭示（560–960，--d-reveal）：两片布 --ease-out 上下退开（剪口两端的布最多晚 --d-anticip），衬里不动（视差）、--d-fold 内淡出，新屏从 --bg-deep 遮罩里显出。
+// （review r1：原来用 --ease-in-out，停顿 80ms 后布又几乎不动 ~100ms、衬里盖到 ~800ms，标题 720–750ms 才可读；改 --ease-out + 衬里 --d-fold 后 640–670ms 可读）
 // open（560）起新屏可交互：缝里的新屏直接可点；按在 #screens 任何地方 = 立即跳到终态（§3.4）。end（960）静止，什么都不留
 const HOLD_GAP = 10;                          // 停顿时两片布之间的缝（px，6–10）
 function cutTL() {
@@ -369,7 +370,7 @@ function cutAlong(from, to, P, o) {
       const r = under.r, top = [], bot = [], poly = [];
       const span = T.end - T.open - D.anticip;            // 揭示：每列 --d-reveal − --d-anticip（两端最多晚 --d-anticip），到 end 全部退开
       for (let i = 0; i < xs.length; i++) {
-        const kk = E.inOut(seg(tt - T.open - dl[i], 0, span)), pop = HOLD_GAP / 2 * E.out(seg(tt - T.fin - dl[i], 0, D.anticip));
+        const kk = E.out(seg(tt - T.open - dl[i], 0, span)), pop = HOLD_GAP / 2 * E.out(seg(tt - T.fin - dl[i], 0, D.anticip));
         top.push(yc[i] - pop - (yc[i] - (r.top - 24)) * kk); bot.push(yc[i] + pop + (r.bottom + 24 - yc[i]) * kk);
         k = Math.max(k, kk);
       }
@@ -389,8 +390,8 @@ function cutAlong(from, to, P, o) {
         under.other.style.clipPath = `polygon(${gp.join(',')})`;
       }
       st.edges(xs, top, bot, k, 1 - seg(tt, T.fin, T.end, E.out), Math.min(...bot.map((b, i) => b - top[i])));
-      // 衬里：停顿和揭示开头不动、不透明（布从它上面退开 = 视差），布退开过半前淡出；遮罩 .6 → 0 跟到 end（新屏从 --bg-deep 里显出）
-      under.lining.style.opacity = (1 - seg(tt, T.open + D.instant, T.open + D.instant + D.base, E.inOut)).toFixed(3);
+      // 衬里：停顿时不动、不透明；揭示一开始布从它上面退开（视差），--d-fold 内淡出，不挡住缝里的新屏；遮罩 .6 → 0 跟到 end（新屏从 --bg-deep 里显出）
+      under.lining.style.opacity = (1 - seg(tt, T.open, T.open + D.fold, E.out)).toFixed(3);
       under.veil.style.opacity = (.6 * (1 - seg(tt, T.open + D.instant, T.end, E.out))).toFixed(3);
       handleOf(from).style.opacity = (1 - k).toFixed(3);
       handleSew(to, seg(tt, T.end - D.fold, T.end));

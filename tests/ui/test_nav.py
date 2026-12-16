@@ -449,7 +449,9 @@ def test_reveal_holds_on_lining_then_parts_slowly(app):
     hold = [f for f in seen if c["fin"] + 60 <= f["t"] <= c["open"]]
     assert hold and all(f["lin"] == 1 and f["k"] < .01 for f in hold), hold          # 停顿：衬里不透明、布还没退开
     assert all(f["lin"] is None for f in seen if f["t"] < c["fin"])                  # 末剪前没有衬里
-    assert max(f["k"] for f in seen if f["t"] <= c["open"] + 100) < .2               # 揭示是慢慢退开的，不是一下到位
+    assert max(f["k"] for f in seen if f["t"] <= c["open"] + 16) < .35               # 揭示从停顿里起步，不是一下到位
+    assert all(f["k"] < .97 for f in seen if f["t"] <= c["open"] + 100)              # 软着陆：退开的后段至少拖过 100ms
+    assert all(f["lin"] == 0 for f in seen if f["t"] >= c["open"] + 120)             # 衬里 --d-fold 内退掉，不挡新屏
     assert seen[-1]["k"] > .97 and seen[-1]["lin"] == 0 and seen[-1]["veil"] < .05
     a.adv(32)
     assert a.js("() => document.querySelectorAll('.nav-lining, .nav-veil').length") == 0
