@@ -227,14 +227,27 @@ def six_block(game: dict) -> dict:
         app = score8.applicable_subs([p.get("sub") or {} for p in ps])
         dims = {lg: [score8.dims_detail(p.get("sub") or {}, p.get("six") or {}, axes, s8.get("na") or (), lg, app, ok, 100.0)
                      for p, ok in zip(ps, scored)] for lg in ("zh", "en")}
-    cv = game.get("curve") or {}
-    by = cv.get("players") if isinstance(cv.get("players"), dict) else None
-    trend = None
-    if by and cv.get("minutes"):
-        trend = {"minutes": list(cv["minutes"]), "y_range": cv.get("y_range"),
-                 "curves": [by.get(p.get("key") or "") if i < n_mine and scored[i] else None for i, p in enumerate(ps)]}
-        if not any(trend["curves"]):
-            trend = None
+    # round 4（ui-spec v6.3）：玩家色（同一局同一个人在所有图里同一个色）+ 走势图的 12 条线（一张图、一个坐标系；面板自己画 SVG）
+    color, trend = [""] * len(ps), None
+    try:
+        from . import charts
+        rows = charts.rank_rows_from_game(game, "all", None, "zh")
+        by_key = {r.get("key"): r for r in rows}
+        color = [(by_key.get(p.get("key") or "") or {}).get("color", "") for p in ps]
+        v = charts.trend_view(game.get("curve"), rows, "zh") if new and mode != "CHERRY" else None
+        if v:
+            if not any(ln["ys"] for ln in v["lines"] if ln["cls"] == "them"):      # round 3 存的记录只有我方的曲线：不摆一排点不亮的敌方开关
+                v["lines"] = [ln for ln in v["lines"] if ln["side"] != "them"]
+                v["default"] = [ln["slot"] for ln in v["lines"]]
+            idx = {p.get("key"): i for i, p in enumerate(ps)}
+            trend = {"minutes": v["ts"], "y_range": [v["lo"], v["hi"]], "default": list(v["default"]),
+                     "step": charts.trend_step(v["lo"], v["hi"]), "events": v["events"],
+                     "lines": [{"slot": ln["slot"], "cls": ln["cls"], "side": ln["side"], "color": ln["color"], "me": ln["me"],
+                                "name": ln["name"] if ln["row"] is not None else "", "final": ln["final"], "gold": bool(ln["gold"]),
+                                "ys": ln["ys"], "order": ln["order"], "role": (ln["row"] or {}).get("role", ""),
+                                "idx": idx.get((ln["row"] or {}).get("key"), -1)} for ln in v["lines"]]}
+    except Exception:
+        log.warning("面板走势 / 玩家色算不出来", exc_info=True)
     return {"axes": axes, "labels": {lg: [P.six_label(k, mode, lg) for k in axes] for lg in ("zh", "en")},
             "values": vals, "norm": norm, "ranks": ranks, "first": first,
             "mvp": _record_mvp(game, 0),
@@ -249,10 +262,12 @@ def six_block(game: dict) -> dict:
                           for lg in ("zh", "en")},
             # R210（sv 3）：总分 / 总分名次 / 分路、读不到的维度、数据来源、全队评分曲线
             "sv": sv, "total": [p.get("tot") for p in ps], "trank": [int(r or 0) for r in trank], "grank": [int(r or 0) for r in grank],
-            "dims": dims, "trend": trend,
+            "dims": dims, "trend": trend, "color": color,
             "role": [p.get("role") or "" for p in ps], "na": list(s8.get("na") or []),
             "s8": {"src": dict(s8.get("src") or {}), "lane_end": s8.get("lane_end"), "fights": int(s8.get("fights") or 0),
                    "rank": s8.get("rank")},
+            # round 4：全队一句话（输了而且全队都差才有；和整卡页眉、语音播报同一句）
+            "team_comment": dict(game.get("team_comment") or {}) or None,
             "curve": game.get("curve"), "gank": [p.get("gl") or {} for p in ps],
             # WS3：播报称号（每人一个，全场不重复）：{id, icon, zh, en, dzh, den}；旧记录没有 → None
             "bt": [_bt(p.get("bt")) for p in ps]}
@@ -587,7 +602,7 @@ class Debriefs:
                     if kind == "curve":
                         png = charts.render_curve(game.get("curve"), lang, (game.get("s8") or {}).get("lane_end"))
                     elif kind == "trends":              # 每人走势（与 Discord 第二张图同一张）
-                        png = charts.render_trends(charts.rank_rows_from_game(game, "mine", slots, lang), game.get("curve"), lang)
+                        png = charts.render_trends(charts.rank_rows_from_game(game, "all", slots, lang), game.get("curve"), lang)
                     elif kind == "matrix":
                         png = charts.render_matrix(charts.rank_rows_from_game(game, "mine", slots, lang), head["axes"], lang)
                     else:

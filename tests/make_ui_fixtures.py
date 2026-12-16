@@ -579,7 +579,8 @@ def build_game(*, mode="CLASSIC", length=1854, with_thread=True, v=3, arena=Fals
                                          {"t": 1510, "kind": "baron", "mine": False}][:max(1, n // 5)],
                               "status": "ok"}
                 # round 3：每人走势（我方每人一条，显示量纲；终点 = 这个人的总分）+ 共享纵向范围
-                mine_ps = g["teams"][0]["players"]
+                # round 4（v6.3）：全场十个人都有曲线 + 两条队伍平均；纵向范围按全部线
+                mine_ps = [p for t in g["teams"] for p in t["players"]]
                 pc = {}
                 for j, p in enumerate(mine_ps):
                     end = S8.disp(p.get("tot") or 0)
@@ -587,12 +588,11 @@ def build_game(*, mode="CLASSIC", length=1854, with_thread=True, v=3, arena=Fals
                           for i in range(len(minutes))]
                     ys[-1] = end
                     pc[p["key"]] = ys
-                every = [y for ys in pc.values() for y in ys]
-                lo, hi = min(every), max(every)
-                if hi - lo < 3.0:
-                    mid_ = (lo + hi) / 2
-                    lo, hi = max(3.0, mid_ - 1.5), max(3.0, mid_ - 1.5) + 3.0
-                g["curve"]["players"], g["curve"]["y_range"] = pc, [round(lo, 1), round(hi, 1)]
+                from seamstress import postgame as _PG
+                avg = {side: [round(sum(pc[p["key"]][i] for p in t["players"]) / len(t["players"]), 2) for i in range(len(minutes))]
+                       for side, t in zip(("us", "them"), g["teams"])}
+                g["curve"]["players"], g["curve"]["avg"] = pc, avg
+                g["curve"]["y_range"] = _PG.trend_range(list(pc.values()) + list(avg.values()))
     if not timeline:
         g["kill_tl"], g["events"] = [], []
     return g
@@ -628,7 +628,7 @@ def six_block(game, est=True):
     from seamstress import debrief as _D          # round 3 的三块（名次按显示分、小项明细、每人走势）直接用后端的算法
     real = _D.six_block(game)
     return {"axes": axes, "labels": labels, "values": vals, "norm": norm, "ranks": rk, "first": first,
-            "grank": real["grank"], "dims": real["dims"], "trend": real["trend"],
+            "grank": real["grank"], "dims": real["dims"], "trend": real["trend"], "color": real["color"], "team_comment": real["team_comment"],
             "mvp": mvp, "mvp_enemy": mvp_e, "est": [i for i, p in enumerate(ps) if p.get("dead_est")] if est else [],
             "rated": bool(game.get("sv")),
             "subs": [{k: [[r[0], (S8.fmt if sv >= 3 else SIXDIM.fmt)(r[0], r[1]), int(r[2])] for r in rows if r[0] not in S8.PUBLIC_HIDE]

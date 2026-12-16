@@ -10544,6 +10544,19 @@
     ]
    },
    "trend": null,
+   "color": [
+    "p3",
+    "p1",
+    "p2",
+    "p4",
+    "p5",
+    "p3",
+    "p2",
+    "p5",
+    "p1",
+    "p4"
+   ],
+   "team_comment": null,
    "mvp": 1,
    "mvp_enemy": 8,
    "est": [

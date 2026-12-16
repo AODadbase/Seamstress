@@ -102,6 +102,9 @@ DEFAULT_GENERAL = {
     "discord_comments": "on",         # 排名每行第三层的单人短评：on / off
     "discord_achievements": "button", # 成就段：button（机器人 = 最后一个按钮；Webhook = 最后一段剧透）/ bottom（同上）/ off
     "discord_card_layout": "wide",    # 整卡版式：wide（横版 550 × ≤350，桌面优先）/ tall（竖版 400 × ≤720，手机优先）
+    # R210 round 4（ui-spec v6.3 §3.5 3b）：战报面板走势图的开关状态，按 slot 记（us:top / them:bot / avg:us …），跨对局沿用；
+    # None = 从没动过 → 默认视图（我方每人 + 两条队伍平均）
+    "report_trends_visible": None,
     "discord_mode": "webhook",    # webhook / bot
     "discord_bot_token": "",
     "discord_app_id": "",
@@ -117,6 +120,8 @@ HIDEABLE_MOMENTS = ("solo_kill", "double_kill", "triple_kill", "quadra_kill")
 NEW_GENERAL_KEYS_2_1_0 = ("commentary_provider",)
 # R210 round 2：设置页能改的 Discord 战报开关
 NEW_GENERAL_KEYS_2_1_0_UI = ("discord_comments", "discord_achievements", "discord_card_layout")
+# R210 round 4：面板自己记的界面状态（不在设置页里，不进预设）
+NEW_GENERAL_KEYS_2_1_0_STATE = ("report_trends_visible",)
 
 # 2.0.2 新增的设置键（A.4 末）；预设白名单（H.1）按需从这里取
 NEW_GENERAL_KEYS_2_0_2 = ("bets_enabled", "discord_coins", "loan_confirm", "share_balance", "discord_radar",
@@ -134,7 +139,7 @@ SETTINGS_GENERAL_KEYS = ("fade_out_ms", "fade_in_ms", "music_volume", "min_play_
                          "party_sync", "party_relay", "netease_bg", "stream_only",
                          "discord_report", "discord_webhook", "discord_enemy", "discord_hooks", "discord_target",
                          "overlay", "overlay_clickthrough", "overlay_opacity", "overlay_x", "overlay_y") \
-    + NEW_GENERAL_KEYS_2_0_2 + NEW_GENERAL_KEYS_2_0_3 + NEW_GENERAL_KEYS_2_1_0_UI
+    + NEW_GENERAL_KEYS_2_0_2 + NEW_GENERAL_KEYS_2_0_3 + NEW_GENERAL_KEYS_2_1_0_UI + NEW_GENERAL_KEYS_2_1_0_STATE
 SETTINGS_MOMENT_KEYS = ("enabled", "team", "game_volume", "cooldown")
 
 DEFAULT_MOMENT = {
@@ -335,10 +340,17 @@ def load_settings() -> dict:
         return {}
 
 
+def _clean_general(k: str, v):
+    """界面自己记的状态：存之前收一下形状（设置文件可能被手改）。"""
+    if k == "report_trends_visible":                      # None = 默认视图；否则最多 12 个 slot 名字
+        return [str(x)[:24] for x in v if isinstance(x, str)][:12] if isinstance(v, list) else None
+    return v
+
+
 def apply_settings(cfg: "Config", data: dict) -> None:
     for k, v in (data.get("general") or {}).items():
         if k in SETTINGS_GENERAL_KEYS:
-            cfg.general[k] = v
+            cfg.general[k] = _clean_general(k, v)
     for mid, d in (data.get("moments") or {}).items():
         m = cfg.moments.get(mid)
         if not m:
@@ -362,7 +374,7 @@ def save_settings(cfg: "Config", general: dict | None = None, moments: dict | No
     g = data.setdefault("general", {})
     for k, v in (general or {}).items():
         if k in SETTINGS_GENERAL_KEYS:
-            g[k] = v
+            g[k] = _clean_general(k, v)
     mm = data.setdefault("moments", {})
     for mid, d in (moments or {}).items():
         if mid in cfg.moments:

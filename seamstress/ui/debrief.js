@@ -19,9 +19,13 @@ const F = () => R().fmt;
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const tone = v => (v > 0 ? 'up' : v < 0 ? 'down' : 'zero');
 const visible = () => !W.NAV || NAV.page === 'party';
+// 设置（index.html 顶层的 `let SET`：不是 window 的属性，所以不能用 W.SET 判断）
+const GEN = () => (typeof SET !== 'undefined' && SET && SET.general) || null;
 const listSep = () => (typeof LANG !== 'undefined' && (LANG === 'zh' || LANG === 'ja') ? '、' : ', ');
-const THREADS = ['--thread-me', '--thread-2', '--thread-3', '--thread-4', '--thread-5'];
-const thr = slot => `var(${THREADS[(+slot || 0) % THREADS.length]})`;
+// 玩家色（ui-spec v6.3 §3.0.1）：这个人在整卡 / 走势 / 雷达 / 对比图里的同一个色（后端 six.color；没有 → RECAP.pcolors 按同一规则现算）。
+// "我"不再靠颜色区分：薰衣草条 + 布标 + 更粗的线。
+const PCOL = new Map();             // 线色 slot → "p1"…"p5"
+const thr = slot => R().pvar(PCOL.get(slot) || 'p' + ((+slot || 0) % 5 + 1));
 const MKT_GLYPH = {dmg: 'top_dmg_party', tank: 'tank', both: 'sp_both_crowns'};
 const TIER_ORDER = {prism: 0, gold: 1, silver: 2};
 const OBJ_KINDS = new Set(['drake', 'elder', 'baron', 'herald', 'horde', 'tower', 'inhib', 'ace']);
@@ -54,7 +58,9 @@ function model(d) {
   }).map(x => x.m);
   const me = mates.find(m => m.me) || null;
   // 纽扣里的数字 = 这个人在本队的名次（和 Discord 整卡同一个数；显示的分相同 = 同一名次）；旧记录没有名次 → 线色序号
-  RANK_NO.clear();
+  RANK_NO.clear(); PCOL.clear();
+  const pc = Array.isArray(six.color) && six.color.some(Boolean) ? six.color : R().pcolors(g);
+  mates.forEach(m => { if (pc[m.idx]) PCOL.set(m.slot, pc[m.idx]); });
   mates.forEach(m => { const r = +(six.grank || [])[m.idx] || 0; if (+six.sv >= 3 && r > 0) RANK_NO.set(m.slot, r); });
   const byPid = {}; ps.forEach(p => { if (p.pid) byPid[p.pid] = p.name; });
   Object.assign(byPid, d.names || {});
@@ -126,7 +132,7 @@ function build() {
     <svg class="db-seamL" aria-hidden="true" focusable="false"><line class="sm" x1="1" x2="1" y1="0" y2="100%"/></svg>
     <svg class="db-ndl" aria-hidden="true" focusable="false" width="14" height="16" viewBox="-7 -13 14 16"></svg>
     <div class="db-in">
-      <div class="db-hd"><span class="db-tag" id="db-h"></span><span class="db-res"></span><span class="db-idx num"></span>
+      <div class="db-hd"><span class="db-tag" id="db-h"></span><span class="db-res"></span><span class="db-team" hidden></span><span class="db-idx num"></span>
         <button type="button" class="db-hbtn db-all"></button><button type="button" class="db-hbtn db-x"></button></div>
       <nav class="db-strip" role="tablist"></nav>
       <div class="db-stage"><div class="db-body"></div></div>
@@ -135,7 +141,7 @@ function build() {
     <div class="db-tip" role="presentation" hidden></div><div class="sr-only db-live" aria-live="polite"></div>`;
   host.append(panel);
   const q = s => panel.querySelector(s);
-  els = {tag: q('.db-tag'), res: q('.db-res'), idx: q('.db-idx'), all: q('.db-all'), x: q('.db-x'), strip: q('.db-strip'), stage: q('.db-stage'), body: q('.db-body'),
+  els = {tag: q('.db-tag'), res: q('.db-res'), team: q('.db-team'), idx: q('.db-idx'), all: q('.db-all'), x: q('.db-x'), strip: q('.db-strip'), stage: q('.db-stage'), body: q('.db-body'),
     rcv: q('.db-rcv'), rcb: q('.db-rcb'), back: q('.db-back'), seam: q('.db-seam'), seamL: q('.db-seamL'), ndl: q('.db-ndl'), hd: q('.db-hd')};
   R().needleHead(els.ndl, 0, -11, 1.05, 90);                    // 领路的针：针尖朝下（沿左边缘往下缝）
   tipEl = q('.db-tip'); liveEl = q('.db-live');
@@ -318,7 +324,10 @@ function onKey(e) {
 }
 function toggleAll() {
   const folds = [...panel.querySelectorAll('.db-body .rc-fold')].map(x => x._f).filter(Boolean);
-  const on = !folds.every(f => f.isOpen());
+  // 每人评分条（round 4）：全部展开 = 打开到各维度这一层；全部收起 = 两层都收起（小项也收回去）
+  const drills = [...panel.querySelectorAll('.db-body .db-sbar')].map(x => x._dd).filter(Boolean);
+  const on = !(folds.every(f => f.isOpen()) && drills.every(d => d.isOpen()));
+  drills.forEach(d => { if (!on) d.reset(); if (d.isOpen() !== on) d.set(on, false); });
   // 展开队友折页时才生成的内层折页（WS3 六维拆解）也跟着一起展开 / 收起：最多再扫两轮
   const seen = new Set();
   for (let pass = 0, list = folds; pass < 3 && list.length; pass++) {
@@ -326,6 +335,7 @@ function toggleAll() {
     list = [...panel.querySelectorAll('.db-body .rc-fold')].map(x => x._f).filter(f => f && !seen.has(f));
   }
   els.all.textContent = t(on ? 'db_all_close' : 'db_all_open');
+  fit();
 }
 
 // ---------------------------------------------------------------- 渲染
@@ -359,9 +369,11 @@ function render(o) {
   els.x.textContent = t('db_close'); els.x.setAttribute('aria-label', t('db_close_aria'));
   els.back.textContent = t('db_back');
   els.all.hidden = !!(S.err || !S.data);
-  if (S.err || !S.data) { els.res.replaceChildren(); els.idx.textContent = ''; renderError(); return; }
+  if (S.err || !S.data) { els.res.replaceChildren(); els.idx.textContent = ''; teamLine(''); renderError(); return; }
   const M = model(S.data);
   els.res.replaceChildren(); R().resultBar(els.res, M.g, {compact: true});
+  // 全队一句话（输了而且全队都差才有；和 Discord 整卡页眉同一句）：结果条右边，一行，放不下省略、悬停看全文
+  teamLine(String(((M.six.team_comment || {})[typeof LANG !== 'undefined' && LANG === 'zh' ? 'zh' : 'en']) || '').trim());
   els.idx.textContent = S.data.of ? t('db_index', {a: S.data.index, b: S.data.of}) : '';
   const body = h('div', 'db-body');
   buildBody(body, M);
@@ -371,9 +383,13 @@ function render(o) {
   syncAllLabel();
   return body;
 }
+function teamLine(text) {
+  els.team.textContent = text; els.team.title = text; els.team.hidden = !text; els.hd.classList.toggle('has-team', !!text);
+}
 function syncAllLabel() {
   const folds = [...panel.querySelectorAll('.db-body .rc-fold')].map(x => x._f).filter(Boolean);
-  els.all.textContent = t(folds.length && folds.every(f => f.isOpen()) ? 'db_all_close' : 'db_all_open');
+  const drills = [...panel.querySelectorAll('.db-body .db-sbar')].map(x => x._dd).filter(Boolean);
+  els.all.textContent = t(folds.length && folds.every(f => f.isOpen()) && drills.every(d => d.isOpen()) ? 'db_all_close' : 'db_all_open');
 }
 // 今日布样条（E.9b §1；Amendment 7：当前局 = --gwen-hi 选中下划线，不再用别针）
 function renderStrip() {
@@ -488,9 +504,9 @@ function buildBody(body, M) {
       const fv = mk('curve', t('db_curve'), M.six.curve ? t('db_curve_sum') : t('db_curve_none'), b => buildChart(b, M, 'curve'));
       pairC.append(fv.el);
       extra.push(fv);
-      // round 3：每人走势（我方每人一条评分曲线；与 Discord 第二张图同一张）。没有时间线 → 不出这一块
-      if (M.six.trend) {
-        const fw = mk('trends', t('db_trends'), t('db_trends_sum', {n: (M.six.trend.curves || []).filter(Boolean).length}), b => buildChart(b, M, 'trends'));
+      // 每人走势（v6.3：一张图、一个坐标系，面板自己画 SVG + 旁边一列开关；数据与 Discord 第二张图同一份）。没有时间线 → 不出这一块
+      if (M.six.trend && (M.six.trend.lines || []).length) {
+        const fw = mk('trends', t('db_trends'), t('db_trends_hint'), b => buildTrends(b, M));
         trendsFold = fw;
         extra.push(fw);
       }
@@ -543,7 +559,10 @@ function summary(M) {
     row.setAttribute('aria-label', `${m.name}${m.me ? ' · ' + t('rc_you') : ''} · ${sub.textContent}${cm ? ' · ' + cm : ''}${coinShown ? ' · ' + F().sgn(s.net || 0) : ''}`);
     const go = () => setFocus(S.focus === m.idx ? null : m.idx);
     row.onclick = go; row.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } };
-    list.append(row);
+    // round 4：行下面一条评分条 → 点开 = 各维度的横条 → 再点某一维 = 它的小项（名称 · 原始数值 · 小项分）
+    const pl = h('div', 'db-pl'); pl.style.setProperty('--th', thr(m.slot)); pl.append(row);
+    const dd = drill(M, m); if (dd) pl.append(dd.bar, dd.body);
+    list.append(pl);
   });
   box.append(list);
   box.append(firsts(M));
@@ -644,7 +663,7 @@ function buildRadar(b, M) {
   const legend = h('div', 'db-spools'); legend.setAttribute('role', 'group'); legend.setAttribute('aria-label', t('db_radar_legend'));
   const area = h('div', 'db-rarea');
   const svg = document.createElementNS(NS, 'svg');
-  const series = M.mates.filter(m => (M.six.norm || [])[m.idx]).map(m => ({key: String(m.idx), label: m.name, thread: m.slot,
+  const series = M.mates.filter(m => (M.six.norm || [])[m.idx]).map(m => ({key: String(m.idx), label: m.name, thread: m.slot, color: PCOL.get(m.slot) || '', me: !!m.me,
     values: M.six.values[m.idx], norm: M.six.norm[m.idx], ranks: M.six.ranks[m.idx]}));
   const api = R().radar(svg, series, {interactive: true, size: 400, nv: M.nv, n: M.n, est: M.est, rated: M.rated, axes: M.axes});
   svg.classList.add('db-rsvg');
@@ -1119,59 +1138,275 @@ function buildMate(b, M, m) {
     if ((+m.coin.fee || 0) > 0) c.append(h('small', 'muted', t('db_fee_paren', {x: F().num(m.coin.fee)})));
     sec('db_coin', c);
   }
-  const sx = sixFold(M, m); if (sx) box.append(sx);
   if (m.duo) box.append(duo(m));
   b.append(box);
 }
-// 评分拆解（复用 RECAP 折页；默认收起）。每个大维度一行：图标 · 维度名 · 评分条 · 评分 · 全场名次；**点这一行展开它的小项**
-// （round 3）：小项名称 · 原始数值 · 短条 · 小项分（同一量纲）。这个人读不到的小项照排，写 –。展开状态按（人, 维度）记住。
-const SX_OPEN = new Set();
-function sixFold(M, m) {
+// 评分下钻（round 4；round 3 的"评分拆解"折页并到这里，全面板只有这一处）：概要里每个人那一行下面一条评分条（总分）
+// → 点开 = 本模式适用的各维度，每维一条横条（图标 · 维度名 · 条 · 评分 · 全场名次）→ 再点某一维 = 它的小项
+// （名称 · 原始数值 · 短条 · 小项分，同一量纲；这个人读不到的小项照排，写 –）。三层都是 button + aria-expanded，Tab / 回车 / 空格可操作；
+// 展开只做 opacity（不做高度动画）。展开状态按人、按（人, 维度）在本次运行内记住。
+const DD_OPEN = new Set(), SX_OPEN = new Set();
+function dimRows(M, m) {
   const lang = typeof LANG !== 'undefined' && LANG === 'zh' ? 'zh' : 'en';
-  const subs = (M.six.subs || [])[m.idx]; const vals = (M.six.values || [])[m.idx] || [], rk = (M.six.ranks || [])[m.idx] || [];
+  const subs = (M.six.subs || [])[m.idx];
   const dims = (((M.six.dims || {})[lang]) || [])[m.idx] || null;           // sv 3：后端排好的小项（和 Discord 维度明细图同一份）
+  if (m.state !== 'ok' && !(dims && dims.length)) return null;
   if (!M.rated || ((!subs || !Object.keys(subs).length) && !(dims && dims.length))) return null;
-  const names = (M.six.sub_names || {})[lang] || {};
-  const who = m.pid || 'i' + m.idx;
-  const f = R().fold('six:' + who, t('db_six_detail'), t('db_six_detail_sum'), body => {
-    const list = h('div', 'db-sx');
-    const rows = dims ? dims.map(d => ({k: d.axis, v: d.score_display, subs: (d.subs || []).map(x => ({name: x.name, text: x.raw_text, sc: x.score_display}))}))
-      : M.axes.map((k, j) => ({k, v: null, raw: +vals[j] || 0, subs: (subs[k] || []).map(([id, text, sc]) => ({name: names[id] || id, text, old: +sc || 0}))}));
-    rows.forEach(d => {
-      const j = M.axes.indexOf(d.k);
-      const row = h('div', 'ax');
-      const hd = h('button', 'axh'); hd.type = 'button';
-      const key = who + ':' + d.k, sid = 'db-sx-' + String(who).replace(/[^\w-]/g, '') + '-' + d.k;
-      const nm = h('span', 'nm'); nm.append(R().axisGlyph(d.k, M.nv), h('b', null, R().axisName(d.k, M.nv)));
-      const pct = d.v != null ? (d.v - 3) / 13 * 100 : d.raw != null ? d.raw : 0;
-      const bar = h('i', 'bar'); bar.style.setProperty('--w', Math.max(0, Math.min(100, pct)) + '%');
-      const sc = d.v != null ? F().dec(d.v, 1) : d.raw != null ? R().disp(d.raw) : '–';
-      const chev = h('i', 'chev'); chev.setAttribute('aria-hidden', 'true');
-      hd.append(nm, bar, h('span', 'sc num', sc), h('span', 'rk num', j >= 0 && rk[j] ? '#' + rk[j] : ''), chev);
-      row.append(hd);
-      const ul = h('ul', 'subs'); ul.id = sid;
-      d.subs.forEach(x => {
-        const li = h('li'); const mb = h('i', 'mb');
-        const w = x.sc != null ? (x.sc - 3) / 13 * 100 : x.old != null ? x.old : 0;
-        mb.style.setProperty('--w', Math.max(0, Math.min(100, w)) + '%');
-        const val = x.sc != null ? F().dec(x.sc, 1) : x.old != null ? '' : '–';
-        li.append(h('span', 'sn', x.name), h('span', 'sv num', x.text), mb, h('span', 'ss num', val));
-        li.setAttribute('aria-label', `${x.name} ${x.text}${val ? ' · ' + val : ''}`);
-        ul.append(li);
-      });
-      const set = on => { row.classList.toggle('open', on); ul.hidden = !on; hd.setAttribute('aria-expanded', String(on)); };
-      hd.setAttribute('aria-controls', sid);
-      hd.setAttribute('aria-label', `${R().axisName(d.k, M.nv)} ${sc}`);
-      if (!d.subs.length) { hd.disabled = true; chev.style.visibility = 'hidden'; }
-      set(SX_OPEN.has(key) && d.subs.length > 0);
-      hd.onclick = () => { const on = !row.classList.contains('open'); on ? SX_OPEN.add(key) : SX_OPEN.delete(key); set(on); fit(); };
-      row.append(ul); list.append(row);
+  const names = (M.six.sub_names || {})[lang] || {}, vals = (M.six.values || [])[m.idx] || [];
+  return dims ? dims.map(d => ({k: d.axis, v: d.score_display, subs: (d.subs || []).map(x => ({name: x.name, text: x.raw_text, sc: x.score_display}))}))
+    : M.axes.map((k, j) => ({k, v: null, raw: +vals[j] || 0, subs: (subs[k] || []).map(([id, text, sc]) => ({name: names[id] || id, text, old: +sc || 0}))}));
+}
+const pctOf = v => Math.max(0, Math.min(100, (v - 3) / 13 * 100));
+function dimList(M, m, rows) {
+  const rk = (M.six.ranks || [])[m.idx] || [], who = m.pid || 'i' + m.idx;
+  const list = h('div', 'db-sx');
+  rows.forEach(d => {
+    const j = M.axes.indexOf(d.k);
+    const row = h('div', 'ax');
+    const hd = btn('axh');
+    const key = who + ':' + d.k, sid = 'db-sx-' + String(who).replace(/[^\w-]/g, '') + '-' + d.k;
+    const nm = h('span', 'nm'); nm.append(R().axisGlyph(d.k, M.nv), h('b', null, R().axisName(d.k, M.nv)));
+    const bar = h('i', 'tk'); bar.style.setProperty('--w', (d.v != null ? pctOf(d.v) : Math.max(0, Math.min(100, d.raw || 0))) + '%');
+    const sc = d.v != null ? F().dec(d.v, 1) : d.raw != null ? R().disp(d.raw) : '–';
+    const chev = h('i', 'chev'); chev.setAttribute('aria-hidden', 'true');
+    hd.append(nm, bar, h('span', 'pv num', sc), h('span', 'rk num', j >= 0 && rk[j] ? '#' + rk[j] : ''), chev);
+    row.append(hd);
+    const ul = h('ul', 'subs'); ul.id = sid;
+    d.subs.forEach(x => {
+      const li = h('li'); const mb = h('i', 'mb');
+      mb.style.setProperty('--w', (x.sc != null ? pctOf(x.sc) : Math.max(0, Math.min(100, x.old || 0))) + '%');
+      const val = x.sc != null ? F().dec(x.sc, 1) : x.old != null ? '' : '–';
+      li.append(h('span', 'sn', x.name), h('span', 'sv num', x.text), mb, h('span', 'ss num', val));
+      li.setAttribute('aria-label', `${x.name} ${x.text}${val ? ' · ' + val : ''}`);
+      ul.append(li);
     });
-    body.append(list);
-  }, null, null, OPEN);
-  f.el._f = f; f.el.classList.add('db-sxf'); f.btn.addEventListener('click', () => { syncAllLabel(); fit(); });
-  f.set(f.open(), false);
-  return f.el;
+    const set = on => { row.classList.toggle('open', on); ul.hidden = !on; hd.setAttribute('aria-expanded', String(on)); };
+    hd.setAttribute('aria-controls', sid);
+    hd.setAttribute('aria-label', `${R().axisName(d.k, M.nv)} ${sc}`);
+    if (!d.subs.length) { hd.disabled = true; chev.style.visibility = 'hidden'; }
+    set(SX_OPEN.has(key) && d.subs.length > 0);
+    hd.onclick = () => { const on = !row.classList.contains('open'); on ? SX_OPEN.add(key) : SX_OPEN.delete(key); set(on); if (on) R().fadeIn(ul); fit(); };
+    row.append(ul); list.append(row);
+  });
+  return list;
+}
+function drill(M, m) {
+  const rows = dimRows(M, m); if (!rows || !rows.length) return null;
+  const who = m.pid || 'i' + m.idx, id = 'db-dd-' + String(who).replace(/[^\w-]/g, '');
+  const tot = M.sv >= 3 ? num((M.six.total || [])[m.idx]) : null;
+  const bar = btn('db-sbar'); bar.setAttribute('aria-controls', id);
+  const lab = t('db_dd_label', {n: rows.length}), val = tot != null ? R().disp(tot) : '';
+  const tr = h('i', 'tk'); tr.style.setProperty('--w', (tot != null ? pctOf(+val) : 0) + '%');
+  const chev = h('i', 'chev'); chev.setAttribute('aria-hidden', 'true');
+  bar.append(h('span', 'k', lab), tr, h('span', 'pv num', val), chev);
+  bar.setAttribute('aria-label', `${m.name} · ${lab}${val ? ' · ' + val : ''}`);
+  const body = h('div', 'db-dd'); body.id = id; body.setAttribute('role', 'group'); body.setAttribute('aria-label', `${m.name} · ${lab}`);
+  let built = false;
+  const set = (on, animate) => {
+    bar.setAttribute('aria-expanded', String(on)); body.hidden = !on;
+    if (on) DD_OPEN.add(who); else DD_OPEN.delete(who);
+    if (on && !built) { built = true; body.replaceChildren(dimList(M, m, rows)); }
+    if (on && animate) R().fadeIn(body);
+  };
+  const reset = () => { rows.forEach(d => SX_OPEN.delete(who + ':' + d.k)); built = false; };
+  bar._dd = {set, reset, isOpen: () => bar.getAttribute('aria-expanded') === 'true'};
+  bar.onclick = () => { set(bar.getAttribute('aria-expanded') !== 'true', true); syncAllLabel(); fit(); };
+  set(DD_OPEN.has(who), false);
+  return {bar, body};
+}
+
+// ---------------------------------------------------------------- 每人走势（ui-spec v6.3 §3.7 / §3.5 3b）
+// 一张 SVG、一个坐标系：几何和 Discord 那张 PNG 同一套（charts.REPORT_STYLE["trends"]；tests/test_r210_round4_panel.py 比对），
+// 数据 = six.trend（后端 charts.trend_view）。右边一列开关选显示谁；切换只改 opacity（--d-fast），纵轴和其余的线不动；
+// 右侧直接标注按新的可见集合重排 = 旧的一组淡出、新的一组淡入（不位移）。开关状态存到设置 report_trends_visible（按 slot），换一局沿用。
+const TR = {w: 550, h: 323, x0: 50, x1: 372, y0: 60, y1: 298, lanes: [30, 46], axisY: 310, leadX: 388, markX: 395, nameX: 403, lh: 15.5, top: 58, bottom: 300,
+  meBar: 386, scoreX: 536, crop: 12, width: {us: 1.8, me: 3, them: 1.6, avg: 3.6}, dash: {them: '5 3', avg: '8 5'}};
+const TR_ROLE = {TOP: 'top', JUNGLE: 'jg', MIDDLE: 'mid', BOTTOM: 'bot', UTILITY: 'sup'};
+const TR_EV = {first_tower: 'db_tr_ev_tower', dragon: 'db_tr_ev_drake', herald: 'db_tr_ev_herald', baron: 'db_tr_ev_baron', elder: 'db_tr_ev_elder'};
+// 直接标注防重叠（和 charts.spread_labels 同一个算法）：z_i = y_i − i·h → 保序回归 → 夹到 [lo, hi − (n−1)·h] → 加回 i·h
+function spreadLabels(ys, hgt, lo, hi) {
+  const blocks = [];
+  ys.forEach((y, i) => {
+    blocks.push([y - i * hgt, 1]);
+    while (blocks.length > 1 && blocks[blocks.length - 2][0] > blocks[blocks.length - 1][0]) {
+      const [v2, n2] = blocks.pop(), [v1, n1] = blocks.pop(); blocks.push([(v1 * n1 + v2 * n2) / (n1 + n2), n1 + n2]);
+    }
+  });
+  const z = blocks.flatMap(([v, k]) => new Array(k).fill(v)), top = Math.max(lo, hi - (ys.length - 1) * hgt);
+  return z.map((v, i) => Math.min(Math.max(v, lo), top) + i * hgt);
+}
+const textW = (s, px) => [...String(s)].reduce((w, c) => w + (c.charCodeAt(0) > 0x2E7F ? px : px * .56), 0);
+function clip(s, px, max) {
+  s = String(s); if (textW(s, px) <= max) return s;
+  let out = ''; for (const c of s) { if (textW(out + c + '…', px) > max) break; out += c; }
+  return out + '…';
+}
+function trendName(ln) { return ln.cls === 'avg' ? t(ln.side === 'us' ? 'db_tr_avg_us' : 'db_tr_avg_them') : ln.name; }
+// 线型样本（图例标记 / 开关芯片共用）：我方 = 实线 + 实心圆；敌方 = 虚线 + 空心方；队伍平均 = 粗灰线（敌方平均为虚线）
+function trendMark(g, ln, x, y, len) {
+  const col = R().pvar(ln.color);
+  if (len) sv('line', {x1: x - len / 2, x2: x + len / 2, y1: y, y2: y, stroke: col, 'stroke-width': ln.cls === 'avg' ? 3 : 1.8, 'stroke-linecap': ln.cls === 'avg' ? 'butt' : 'round',
+    'stroke-dasharray': ln.side === 'them' ? (ln.cls === 'avg' ? '6 3' : '5 3') : ''}, g);
+  if (ln.cls === 'us') sv('circle', {cx: x, cy: y, r: 2.8, fill: col}, g);
+  else if (ln.cls === 'them') sv('rect', {x: x - 2.6, y: y - 2.6, width: 5.2, height: 5.2, fill: 'var(--bg)', stroke: col, 'stroke-width': 1.4}, g);
+}
+function trendSaved(T) {
+  const known = new Set(T.lines.map(l => l.slot));
+  const saved = GEN() ? GEN().report_trends_visible : null;
+  return new Set(Array.isArray(saved) ? saved.filter(x => known.has(x)) : (T.default || []).filter(x => known.has(x)));
+}
+let trSaveTimer = 0;
+function trendSave(T, vis) {
+  const list = T.lines.map(l => l.slot).filter(x => vis.has(x));
+  if (GEN()) GEN().report_trends_visible = list;
+  clearTimeout(trSaveTimer);
+  trSaveTimer = setTimeout(() => { try { Promise.resolve(api('settings_save', {general: {report_trends_visible: list}})).catch(() => {}); } catch (e) { /* 没有后端（预览） */ } }, 400);
+}
+function buildTrends(b, M) {
+  const T = M.six.trend, G = TR, ts = T.minutes || [], [lo, hi] = T.y_range || [3, 16];
+  const X = m => G.x0 + (m - ts[0]) / Math.max(1e-9, ts[ts.length - 1] - ts[0]) * (G.x1 - G.x0);
+  const Y = v => G.y1 - (v - lo) / Math.max(1e-9, hi - lo) * (G.y1 - G.y0);
+  const f1 = v => F().dec(v, 1);
+  const r1 = v => Math.round(v * 10) / 10;
+  const lines = T.lines.map(l => Object.assign({}, l, {label: trendName(l)}));
+  const vis = trendSaved(T);
+  const wrap = h('div', 'db-tr');
+  const fig = h('figure', 'db-trfig');
+  // 线型说明（图上方一行）
+  const key = h('figcaption', 'db-trkey');
+  [['us', 'rc_us'], ['them', 'rc_them'], ['avg', 'db_tr_avg']].forEach(([cls, k]) => {
+    const it = h('span', 'it'), sm = sv('svg', {viewBox: '0 0 22 10', width: 22, height: 10, 'aria-hidden': 'true', focusable: 'false'});
+    sv('line', {x1: 1, x2: 21, y1: 5, y2: 5, stroke: cls === 'avg' ? 'var(--p-avg)' : 'var(--text-2)', 'stroke-width': cls === 'avg' ? 3 : 1.8, 'stroke-dasharray': cls === 'them' ? '5 3' : ''}, sm);
+    it.append(sm, h('span', null, t(k))); key.append(it);
+  });
+  const svg = sv('svg', {viewBox: `0 ${G.crop} ${G.w} ${G.h - G.crop}`, class: 'db-trsvg', role: 'img', tabindex: 0});
+  sv('rect', {x: .5, y: G.crop + .5, width: G.w - 1, height: G.h - G.crop - 1, rx: 8, class: 'bg'}, svg);
+  // 事件：两条标签道（我方 / 敌方）+ 竖线（一塔 / 大龙实线，其余点线）
+  const gEv = sv('g', {class: 'ev'}, svg);
+  [['rc_us', 0], ['rc_them', 1]].forEach(([k, i]) => { sv('text', {x: 14, y: G.lanes[i] + 4, class: 'lane'}, gEv).textContent = t(k); });
+  const laneEnd = [textW(t('rc_us'), 11) + 20, textW(t('rc_them'), 11) + 20], lastLab = [null, null];
+  [...(T.events || [])].sort((a, c) => a.t - c.t).forEach(e => {
+    const x = X(e.t / 60), i = e.mine ? 0 : 1, solid = e.kind === 'first_tower' || e.kind === 'baron';
+    sv('line', {x1: x, x2: x, y1: G.y0 - 4, y2: G.y1, class: 'evl' + (solid ? ' solid' : '') + (e.mine ? ' us' : '')}, gEv);
+    const name = t(TR_EV[e.kind] || 'db_tr_ev_drake'), prev = lastLab[i];
+    // 挨得很近的几件事并成一个标签（龙 · 先锋）；放不下又离得远的：往右让一点，还放不下就只留竖线
+    if (prev && x - prev.xa < 14) { prev.el.textContent += ' · ' + name; prev.x1 = prev.x0 + textW(prev.el.textContent, 11); prev.xa = x; return; }
+    const w = textW(name, 11), want = Math.max(laneEnd[i] + 4, x - w / 2), x0 = prev ? Math.max(want, prev.x1 + 6) : want;
+    if (x0 - want > 18) return;
+    const el = sv('text', {x: x0, y: G.lanes[i] + 4, class: 'evt'}, gEv); el.textContent = name;
+    lastLab[i] = {el, x0, x1: x0 + w, xa: x};
+  });
+  // 网格 + 刻度（纵轴按全部线固定，和显示哪几条无关）
+  const gAx = sv('g', {class: 'axis'}, svg), step = +T.step || 2;
+  for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + 1e-9; v += step) {
+    sv('line', {x1: G.x0, x2: G.x1, y1: Y(v), y2: Y(v), class: 'grid'}, gAx);
+    sv('text', {x: G.x0 - 8, y: Y(v) + 4, 'text-anchor': 'end', class: 'tick'}, gAx).textContent = f1(v);
+  }
+  for (let m = Math.ceil(ts[0] / 5) * 5; m <= ts[ts.length - 1] + 1e-9; m += 5) sv('text', {x: X(m), y: G.axisY + 4, 'text-anchor': 'middle', class: 'tick'}, gAx).textContent = String(m);
+  sv('text', {x: G.x1 + 14, y: G.axisY + 4, class: 'tick'}, gAx).textContent = t('db_tr_min');
+  // 线（层次：敌方 → 队伍平均 → 我方 → 我）
+  const gLn = sv('g', {class: 'lines'}, svg), els2 = new Map();
+  const zOf = l => (l.me ? 3 : l.cls === 'us' ? 2 : l.cls === 'avg' ? 1 : 0);
+  [...lines].sort((a, c) => zOf(a) - zOf(c) || c.order - a.order).forEach(l => {
+    const g = sv('g', {class: 'ln' + (vis.has(l.slot) ? '' : ' off'), 'data-slot': l.slot}, gLn);
+    els2.set(l.slot, g);
+    if (!l.ys) return;
+    const col = R().pvar(l.color), d = l.ys.map((v, i) => `${i ? 'L' : 'M'}${r1(X(ts[i]))} ${r1(Y(v))}`).join('');
+    sv('path', {d, fill: 'none', stroke: col, 'stroke-width': l.me ? G.width.me : G.width[l.cls], 'stroke-linejoin': 'round', 'stroke-linecap': l.cls === 'avg' ? 'butt' : 'round',
+      'stroke-dasharray': l.side === 'them' ? G.dash[l.cls === 'avg' ? 'avg' : 'them'] : '', opacity: l.cls === 'avg' ? .85 : 1}, g);
+    trendMark(g, l, G.x1, Y(l.ys[l.ys.length - 1]), 0);
+  });
+  // 右侧直接标注：按终点分排，防重叠；名字 + 终点分（我方第一 = 金色；未计分 = –）
+  let gLg = null;
+  const legend = () => {
+    const g = sv('g', {class: 'lg'});
+    const shown = lines.filter(l => vis.has(l.slot)).sort((a, c) => a.order - c.order);
+    const ey = shown.map(l => (l.ys ? Y(l.ys[l.ys.length - 1]) : G.bottom));
+    spreadLabels(ey, G.lh, G.top, G.bottom).forEach((y, i) => {
+      const l = shown[i], col = R().pvar(l.color);
+      if (l.ys) sv('line', {x1: G.x1 + 4, y1: ey[i], x2: l.me ? G.leadX - 4 : G.leadX, y2: y, stroke: col, 'stroke-width': .8, opacity: .7}, g);
+      if (l.me) sv('rect', {x: G.meBar - 1, y: y - 6, width: 2.4, height: 12, rx: 1, fill: 'var(--lavender)'}, g);
+      if (l.cls === 'avg') trendMark(g, l, G.markX + 1, y, 10); else trendMark(g, l, G.markX, y, 0);
+      const room = G.scoreX - 30 - G.nameX - (l.me ? textW(t('db_tr_me'), 10) + 12 : 0), nm = clip(l.label, 13, room);
+      const tx = sv('text', {x: G.nameX, y: y + 4.5, class: 'nm' + (l.cls === 'avg' ? ' avg' : '') + (l.me ? ' me' : '')}, g); tx.textContent = nm;
+      if (l.me) sv('tspan', {dx: 5, class: 'metx'}, tx).textContent = t('db_tr_me');          // 布标跟在名字后面（同一个 text，不用量宽度）
+      sv('text', {x: G.scoreX, y: y + 4.5, 'text-anchor': 'end', class: 'fv' + (l.gold ? ' gold' : l.final == null ? ' na' : l.cls === 'avg' ? ' avg' : '')}, g).textContent = l.final == null ? '–' : f1(l.final);
+    });
+    return g;
+  };
+  // 悬停 / ←→：那一分钟各条可见线的分数（竖线 + 浮动说明；读屏读同一句）
+  const cur = sv('line', {y1: G.y0, y2: G.y1, class: 'cur', visibility: 'hidden'}, svg);
+  const hit = sv('rect', {x: G.x0, y: G.y0, width: G.x1 - G.x0, height: G.y1 - G.y0, fill: 'transparent', class: 'hit'}, svg);
+  let ci = -1;
+  const readout = i => {
+    const rows = lines.filter(l => vis.has(l.slot) && l.ys).sort((a, c) => c.ys[i] - a.ys[i]).map(l => `${l.label} ${f1(l.ys[i])}`);
+    return [t('db_tr_at', {m: Math.round(ts[i])}), ...rows].join('\n');
+  };
+  const point = (i, announce) => {
+    ci = i;
+    if (i < 0) { cur.setAttribute('visibility', 'hidden'); tip(null); return; }
+    const x = X(ts[i]); cur.setAttribute('x1', x); cur.setAttribute('x2', x); cur.setAttribute('visibility', 'visible');
+    const r = svg.getBoundingClientRect(), k = r.width / G.w, text = readout(i);
+    tip(text, r.left + x * k, r.top + G.y0 * k);
+    if (announce) say(text.replace(/\n/g, ' · '));
+  };
+  hit.addEventListener('pointermove', e => {
+    const r = svg.getBoundingClientRect(), m = ts[0] + ((e.clientX - r.left) / r.width * G.w - G.x0) / (G.x1 - G.x0) * (ts[ts.length - 1] - ts[0]);
+    let best = 0; ts.forEach((v, i) => { if (Math.abs(v - m) < Math.abs(ts[best] - m)) best = i; });
+    if (best !== ci) point(best, false);
+  });
+  hit.addEventListener('pointerleave', () => point(-1));
+  svg.addEventListener('keydown', e => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    e.preventDefault(); e.stopPropagation();
+    point(Math.max(0, Math.min(ts.length - 1, ci < 0 ? (e.key === 'ArrowRight' ? 0 : ts.length - 1) : ci + (e.key === 'ArrowRight' ? 1 : -1))), true);
+  });
+  svg.addEventListener('blur', () => point(-1));
+  fig.append(key, svg);
+  // 开关列：三个快捷 + 三组（我方 / 敌方 / 队伍平均），每行一个 button[aria-pressed]
+  const side = h('div', 'db-trside'); side.setAttribute('role', 'group'); side.setAttribute('aria-label', t('db_tr_pick'));
+  const quick = h('div', 'db-trq'), groups = h('div', 'db-trgs');
+  const all = lines.map(l => l.slot), ours = lines.filter(l => l.side === 'us').map(l => l.slot);
+  const presets = [['db_tr_all', all], ['db_tr_ours', ours], ['db_tr_none', []]].map(([k, set]) => {
+    const q = btn('db-chip', t(k)); q.onclick = () => { vis.clear(); set.forEach(x => vis.add(x)); apply(true); trendSave(T, vis); };
+    quick.append(q); return {q, set};
+  });
+  const rowsEl = [], counts = [];
+  [['us', 'rc_us'], ['them', 'rc_them'], ['avg', 'db_tr_avg']].forEach(([cls, k]) => {
+    const ls = lines.filter(l => l.cls === cls); if (!ls.length) return;
+    const box = h('div', 'db-trg'), hd = h('div', 'gh'), cnt = h('span', 'num');
+    hd.append(h('span', null, t(k)), cnt); box.append(hd); counts.push({cnt, ls});
+    ls.forEach(l => {
+      const r = btn('db-tg' + (l.me ? ' me' : '')); r.dataset.slot = l.slot;
+      const chip = sv('svg', {viewBox: '0 0 30 16', width: 30, height: 16, class: 'swt', 'aria-hidden': 'true', focusable: 'false'});
+      sv('rect', {x: .5, y: .5, width: 29, height: 15, rx: 3, class: 'fr'}, chip);
+      const cg = sv('g', {class: 'smp'}, chip); trendMark(cg, l, 15, 8, 20);
+      const nm = h('span', 'nm'); nm.append(h('span', 'tx', l.label)); if (l.me) nm.append(youTag());
+      const role = TR_ROLE[String(l.role || '').toUpperCase()];
+      r.append(chip, nm, h('small', 'ro', role ? t('rc_pos_' + role) : ''));
+      r.setAttribute('aria-label', `${l.label}${l.me ? ' · ' + t('rc_you') : ''}${role ? ' · ' + t('rc_pos_' + role) : ''}`);
+      r.onclick = () => { if (vis.has(l.slot)) vis.delete(l.slot); else vis.add(l.slot); apply(true); trendSave(T, vis); };
+      rowsEl.push({r, l}); box.append(r);
+    });
+    groups.append(box);
+  });
+  side.append(quick, groups);
+  const apply = animate => {
+    animate = animate && lvl() === 'full';
+    els2.forEach((g, slot) => g.classList.toggle('off', !vis.has(slot)));
+    rowsEl.forEach(({r, l}) => r.setAttribute('aria-pressed', String(vis.has(l.slot))));
+    counts.forEach(({cnt, ls}) => { cnt.textContent = `${ls.filter(l => vis.has(l.slot)).length} / ${ls.length}`; });
+    presets.forEach(({q, set}) => q.setAttribute('aria-pressed', String(set.length === vis.size && set.every(x => vis.has(x)))));
+    const old = gLg; gLg = legend(); svg.insertBefore(gLg, cur);
+    if (old) { if (animate) { old.classList.add('off'); setTimeout(() => old.remove(), (D('fast') || 140) + 20); } else old.remove(); }
+    if (animate) { gLg.classList.add('off'); gLg.getBoundingClientRect(); gLg.classList.remove('off'); }
+    svg.setAttribute('aria-label', t('db_trends') + ' · ' + (lines.filter(l => vis.has(l.slot)).sort((a, c) => a.order - c.order)
+      .map(l => `${l.label} ${l.final == null ? '–' : f1(l.final)}`).join(' · ') || t('db_tr_none')));
+    if (ci >= 0) point(ci, false);
+  };
+  apply(false);
+  wrap.append(fig, side);
+  b.append(wrap);
 }
 // 本局成就（R210：全部开黑成员的成就收在面板最底下一个折页里）。每人一行：badge.js 40px（棱彩 → 黄金 → 白银），
 // 最多 6 个 + "+N"（点开小浮层列全部 ≤ 12）
@@ -1311,6 +1546,10 @@ css.textContent = `
 .db-hd .rc-res.compact .score{font-size:18px}.db-hd .rc-res.compact .score .tb{height:18px}   /* 名字 22px 是全面板最大的字（§3a），比分让一档 */
 .db-tag{flex:none;font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;outline:none}
 .db-res{flex:1;min-width:0}
+.db-hd.has-team .db-res{flex:0 1 auto}
+.db-team{flex:1 1 0;min-width:0;font-size:13px;line-height:1.4;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.db-team[hidden]{display:none}
+@container db (max-width:700px){.db-hd .db-team{order:6;flex:1 1 100%}.db-hd.has-team .db-res{flex:1 1 100%}}
 .db-res .rc-res.compact{padding:0;border:0;min-height:0}
 .db-idx{flex:none;font-size:12px;color:var(--muted)}
 .db-hbtn{flex:none;height:28px;padding:0 12px;border-radius:var(--r-md);border:1px solid var(--line-strong);background:transparent;color:var(--text-2);font:600 12px/1 var(--sans);cursor:pointer;
@@ -1348,7 +1587,19 @@ css.textContent = `
 .db-rows{display:flex;flex-direction:column}
 .db-row{position:relative;display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;column-gap:12px;padding:8px 12px 8px 16px;border-radius:var(--r-md);cursor:pointer;
   transition:background var(--d-fast) var(--ease-out)}
-.db-row+.db-row{margin-top:2px}
+.db-pl+.db-pl{margin-top:2px}
+/* 每人评分条（行下面）→ 各维度 → 小项。条的颜色 = 这个人的玩家色 */
+.db-sbar{display:grid;grid-template-columns:auto minmax(0,1fr) auto 12px;align-items:center;gap:10px;width:calc(100% - 64px);min-height:28px;margin:0 12px 2px 52px;padding:2px 0;
+  border:0;border-radius:var(--r-sm);background:none;color:var(--muted);font:12px/1.2 var(--sans);text-align:left;cursor:pointer}
+.db-sbar .tk{display:block;height:6px;border-radius:3px;background:var(--surface-2);position:relative;overflow:hidden}
+.db-sbar .tk::after{content:"";position:absolute;inset:0 auto 0 0;width:var(--w);background:var(--th,var(--silver))}
+.db-sbar .pv{min-width:30px;text-align:right;font-size:13px;font-weight:600;color:var(--text)}
+.db-sbar .chev,.db-sx .chev{width:7px;height:7px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(45deg) translate(-1px,-1px);justify-self:center}
+.db-sbar[aria-expanded=true] .chev{transform:rotate(-135deg) translate(-1px,-1px)}
+@media (hover:hover) and (pointer:fine){.db-sbar:hover{color:var(--text-2)}.db-sbar:hover .chev{border-color:var(--text-2)}}
+.db-dd{margin:4px 12px 12px 52px;padding:10px 12px;border-radius:var(--r-md);background:var(--surface-1);box-shadow:inset 0 0 0 1px var(--line)}
+.db-dd[hidden]{display:none}
+@container db (max-width:700px){.db-sbar{width:calc(100% - 28px);margin-left:16px}.db-dd{margin-left:16px}}
 .db-row .db-bar{position:absolute;left:0;top:10px;bottom:10px;width:3px;border-radius:2px;background:var(--th)}
 .db-row.me .db-bar{background:var(--lavender)}
 @media (hover:hover) and (pointer:fine){.db-row:hover{background:var(--surface-1)}}
@@ -1404,6 +1655,44 @@ css.textContent = `
 .db-pair.a{grid-template-columns:400px minmax(0,1fr)}.db-pair.b{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
 .db-pair.c{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 @container db (max-width:1000px){.db-pair.a,.db-pair.b,.db-pair.c{grid-template-columns:minmax(0,1fr)}}
+/* 每人走势：SVG 图 + 开关列（容器 < 820 → 开关列到图下面、两列） */
+.db-tr{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:8px 20px;align-items:start}
+.db-trfig{margin:0;min-width:0;max-width:880px}
+.db-trkey{display:flex;justify-content:flex-end;gap:14px;margin:0 2px 6px;font-size:12px;color:var(--muted)}
+.db-trkey .it{display:inline-flex;align-items:center;gap:6px}
+.db-trsvg{display:block;width:100%;height:auto;border-radius:10px;outline-offset:2px}
+.db-trsvg:focus-visible{outline:2px solid var(--gwen-hi)}
+.db-trsvg .bg{fill:var(--bg);stroke:var(--line)}
+.db-trsvg text{font:11px/1 var(--sans);fill:var(--muted);font-variant-numeric:tabular-nums}
+.db-trsvg .lane{fill:var(--text-2)}
+.db-trsvg .grid{stroke:var(--line);stroke-width:1}
+.db-trsvg .evl{stroke:var(--chalk);stroke-width:.8;stroke-dasharray:1.5 3;opacity:.55}
+.db-trsvg .evl.solid{stroke:var(--line-strong);stroke-dasharray:none;stroke-width:1.2;opacity:1}
+.db-trsvg .cur{stroke:var(--silver);stroke-width:1;pointer-events:none}
+.db-trsvg .ln,.db-trsvg .lg{transition:opacity var(--d-fast) linear}
+.db-trsvg .ln.off,.db-trsvg .lg.off{opacity:0}
+.db-trsvg .lg{pointer-events:none}
+.db-trsvg .nm{font-size:13px;fill:var(--text)}.db-trsvg .nm.avg{fill:var(--text-2)}.db-trsvg .nm.me{fill:var(--gwen-hi)}
+.db-trsvg .fv{font-size:13px;font-weight:600;fill:var(--text)}.db-trsvg .fv.gold{fill:var(--gold)}.db-trsvg .fv.avg{fill:var(--text-2)}.db-trsvg .fv.na{fill:var(--muted)}
+.db-trsvg .metx{font-size:10px;font-weight:600;fill:var(--lavender)}
+html[data-motion=lite] .db .db-trsvg .ln,html[data-motion=lite] .db .db-trsvg .lg,html[data-motion=off] .db .db-trsvg .ln,html[data-motion=off] .db .db-trsvg .lg{transition:none!important}
+@media (prefers-reduced-motion:reduce){.db .db-trsvg .ln,.db .db-trsvg .lg{transition:none!important}}
+.db-trside{min-width:0}
+.db-trq{display:flex;flex-wrap:wrap;gap:6px}
+.db-trq .db-chip[aria-pressed=true]{box-shadow:inset 0 -2px 0 var(--gwen-hi)}
+.db-trg .gh{display:flex;justify-content:space-between;margin:10px 0 2px;padding:0 6px 0 8px;font-size:12px;color:var(--muted)}
+.db-tg{position:relative;display:grid;grid-template-columns:30px minmax(0,1fr) auto;align-items:center;gap:10px;width:100%;height:26px;padding:0 6px 0 8px;border:0;border-radius:var(--r-sm);
+  background:none;color:var(--muted);font:13px/1 var(--sans);text-align:left;cursor:pointer}
+.db-tg[aria-pressed=true]{color:var(--text)}
+.db-tg.me::before{content:"";position:absolute;left:0;top:5px;bottom:5px;width:3px;border-radius:2px;background:var(--lavender)}
+.db-tg.me[aria-pressed=true] .tx{color:var(--gwen-hi)}
+.db-tg .nm{display:flex;align-items:center;gap:6px;min-width:0}.db-tg .tx{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.db-tg .swt .fr{fill:var(--surface-2);stroke:none}
+.db-tg[aria-pressed=false] .swt .fr{fill:none;stroke:var(--chalk);stroke-dasharray:2 2}
+.db-tg[aria-pressed=false] .swt .smp{visibility:hidden}
+.db-tg .ro{font-size:11px;color:var(--muted)}
+@media (hover:hover) and (pointer:fine){.db-tg:hover{background:var(--surface-1)}}
+@container db (max-width:820px){.db-tr{grid-template-columns:minmax(0,1fr)}.db-trgs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:16px}}
 .db-chart{margin:0}.db-chart img{display:block;width:100%;height:auto;border-radius:10px}
 .db-rall tr.party th{box-shadow:inset 3px 0 0 var(--th)}.db-rall tr.them{color:var(--muted)}.db-rall td.b{color:var(--text);font-weight:600}
 .db-rall th .db-bar{display:none}.db-rall .rc-crown{margin-left:4px;vertical-align:-1px}
@@ -1495,7 +1784,7 @@ css.textContent = `
 .db-kpr .tr{height:6px;background:var(--line)}.db-kpr .tr i{display:block;height:100%;background:var(--th)}
 .db-kpr .v{text-align:right;color:var(--text-2)}
 /* 浮动说明 */
-.db-tip{position:absolute;z-index:6;max-width:360px;padding:6px 10px;border-radius:var(--r-sm);background:var(--bg-deep);box-shadow:inset 0 0 0 1px var(--line-strong);
+.db-tip{position:absolute;z-index:6;max-width:360px;white-space:pre-line;padding:6px 10px;border-radius:var(--r-sm);background:var(--bg-deep);box-shadow:inset 0 0 0 1px var(--line-strong);
   color:var(--text);font-size:12px;line-height:1.4;pointer-events:none}
 /* SS币结算 */
 .db-bets{display:flex;flex-direction:column;gap:16px}
@@ -1540,20 +1829,18 @@ css.textContent = `
 .db-pop{position:absolute;z-index:7;margin-top:4px;padding:12px;border-radius:var(--r-md);background:var(--bg-deep);box-shadow:inset 0 0 0 1px var(--line-strong),0 8px 24px color-mix(in srgb,var(--bg-deep) 70%,transparent);
   display:flex;flex-direction:column;gap:8px;max-height:360px;overflow:auto}
 .db-titles{display:flex;flex-direction:column;gap:6px}
-.db-sxf{margin-top:8px}
-.db-sx{display:flex;flex-direction:column;gap:10px}
+.db-sx{display:flex;flex-direction:column;gap:4px}
 .db-sx .axh{display:grid;grid-template-columns:minmax(84px,auto) minmax(0,1fr) 32px 32px 12px;align-items:center;gap:8px;width:100%;min-height:28px;padding:2px 0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .db-sx .axh:disabled{cursor:default}
 .db-sx .axh:focus-visible{outline:2px solid var(--gwen);outline-offset:2px}
-.db-sx .chev{width:7px;height:7px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(-45deg);transition:transform .15s ease;justify-self:center}
-.db-sx .ax.open .chev{transform:rotate(45deg)}
+.db-sx .ax.open .chev{transform:rotate(-135deg) translate(-1px,-1px)}
 .db-sx .subs[hidden]{display:none}
 .db-sx .subs .ss{min-width:28px;text-align:right;color:var(--text);font-weight:600}
 .db-sx .axh .nm{display:inline-flex;align-items:center;gap:6px;font-size:12px}
-.db-sx .bar,.db-sx .mb{display:block;height:6px;background:var(--surface-2);position:relative;overflow:hidden}
-.db-sx .bar::after,.db-sx .mb::after{content:"";position:absolute;inset:0 auto 0 0;width:var(--w);background:var(--th,var(--gwen))}
+.db-sx .tk,.db-sx .mb{display:block;height:6px;border-radius:3px;background:var(--surface-2);position:relative;overflow:hidden}
+.db-sx .tk::after,.db-sx .mb::after{content:"";position:absolute;inset:0 auto 0 0;width:var(--w);background:var(--th,var(--gwen))}
 .db-sx .mb{height:3px;opacity:.8}
-.db-sx .sc{font-weight:600;text-align:right}
+.db-sx .pv{font-weight:600;text-align:right}
 .db-sx .rk{font-size:11px;color:var(--muted);text-align:right}
 .db-sx .subs{list-style:none;margin:4px 0 0;padding:0 0 0 22px;display:grid;gap:3px}
 .db-sx .subs li{display:grid;grid-template-columns:minmax(0,1fr) auto 64px auto;align-items:center;gap:8px;font-size:11px;color:var(--text-2)}

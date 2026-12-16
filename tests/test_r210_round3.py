@@ -355,8 +355,12 @@ def test_panel_model_has_ranks_dims_and_trend(rep):
         assert [(d["axis"], d["score_display"], [(s["key"], s["raw_text"], s["score_display"]) for s in d["subs"]]) for d in six["dims"]["zh"][i]] \
             == [(d["axis"], d["score_display"], [(s["key"], s["raw_text"], s["score_display"]) for s in d["subs"]]) for d in want]
     tr = six["trend"]
-    assert tr and len(tr["curves"]) == len(ps) and all(c is None for c in tr["curves"][n_mine:])
-    assert all(c and len(c) == len(tr["minutes"]) and c[-1] == S.disp(ps[i]["tot"]) for i, c in enumerate(tr["curves"][:n_mine]))
+    # round 4（v6.3）：走势 = 12 条可选的线（每人 + 两条队伍平均），面板自己画；终点分 = 这个人的显示分
+    assert tr and len(tr["lines"]) == len(ps) + 2 and {ln["cls"] for ln in tr["lines"]} == {"us", "them", "avg"}
+    for ln in tr["lines"]:
+        if ln["cls"] != "avg":
+            assert len(ln["ys"]) == len(tr["minutes"]) and ln["ys"][-1] == ln["final"] == S.disp(ps[ln["idx"]]["tot"])
+            assert (ln["idx"] < n_mine) == (ln["side"] == "us") and ln["color"] == six["color"][ln["idx"]]
     aram = debrief.six_block(P.game_detail(other(5, "ARAM"), with_thread=True))
     assert aram["trend"] is None and aram["dims"] and "trends" in debrief.Debriefs.CHARTS
     old = debrief.six_block({"teams": [{"players": [{"name": "a", "six": {"kda": 3}}]}]})                    # 旧记录：不出新字段也不报错
@@ -365,6 +369,6 @@ def test_panel_model_has_ranks_dims_and_trend(rep):
 
 def test_panel_strings_for_the_new_blocks_exist_in_every_language():
     src = open(os.path.join(os.path.dirname(__file__), "..", "seamstress", "ui", "i18n.js"), encoding="utf-8").read()
-    assert src.count("db_trends:") == 5 and src.count("db_trends_sum:") == 5
+    assert src.count("db_trends:") == 5 and src.count("db_trends_hint:") == 5 and src.count("db_dd_label:") == 5
     js = open(os.path.join(os.path.dirname(__file__), "..", "seamstress", "ui", "debrief.js"), encoding="utf-8").read()
-    assert "buildChart(b, M, 'trends')" in js and "aria-expanded" in js[js.index("function sixFold"):js.index("function buildAchAll")]
+    assert "buildTrends(b, M)" in js and "aria-expanded" in js[js.index("function dimList"):js.index("function buildTrends")]

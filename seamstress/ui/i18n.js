@@ -3787,3 +3787,12 @@ const I18N_R210 = {
   },
 };
 for (const k in I18N_R210) Object.assign(I18N[k], I18N_R210[k]);
+// R210 round 4（ui-spec v6.3）：每人评分条下钻 + 走势图开关列
+const I18N_R210_R4 = {
+  zh: {db_dd_label: '评分 · {n} 个维度', db_trends_hint: '同一坐标系 · 用旁边的开关选择显示谁', db_tr_avg: '队伍平均', db_tr_avg_us: '我方平均', db_tr_avg_them: '敌方平均', db_tr_all: '全部', db_tr_ours: '只看我方', db_tr_none: '清空', db_tr_pick: '选择显示哪些线', db_tr_min: '分', db_tr_at: '第 {m} 分钟', db_tr_me: '我', db_tr_ev_tower: '一塔', db_tr_ev_herald: '先锋', db_tr_ev_elder: '远古龙', db_tr_ev_drake: '龙', db_tr_ev_baron: '大龙'},
+  en: {db_dd_label: 'Rating · {n} dimensions', db_trends_hint: 'One shared scale · use the switches to pick who is shown', db_tr_avg: 'Team avg', db_tr_avg_us: 'Our avg', db_tr_avg_them: 'Opp avg', db_tr_all: 'All', db_tr_ours: 'Ours only', db_tr_none: 'Clear', db_tr_pick: 'Choose which lines to show', db_tr_min: 'min', db_tr_at: 'Minute {m}', db_tr_me: 'me', db_tr_ev_tower: '1st Twr', db_tr_ev_herald: 'Herald', db_tr_ev_elder: 'Elder', db_tr_ev_drake: 'Drag', db_tr_ev_baron: 'Baron'},
+  es: {db_dd_label: 'Puntuación · {n} dimensiones', db_trends_hint: 'Una sola escala · elige a quién mostrar con los interruptores', db_tr_avg: 'Media de equipo', db_tr_avg_us: 'Media nuestra', db_tr_avg_them: 'Media rival', db_tr_all: 'Todos', db_tr_ours: 'Solo los nuestros', db_tr_none: 'Vaciar', db_tr_pick: 'Elige qué líneas mostrar', db_tr_min: 'min.', db_tr_at: 'Minuto {m}', db_tr_me: 'yo', db_tr_ev_tower: '1.ª torre', db_tr_ev_herald: 'Heraldo', db_tr_ev_elder: 'Ancestral', db_tr_ev_drake: 'Dragón', db_tr_ev_baron: 'Barón'},
+  ja: {db_dd_label: 'スコア · {n} 項目', db_trends_hint: '同じ座標軸 · スイッチで表示する人を選べます', db_tr_avg: 'チーム平均', db_tr_avg_us: '味方平均', db_tr_avg_them: '敵平均', db_tr_all: 'すべて', db_tr_ours: '味方のみ', db_tr_none: 'クリア', db_tr_pick: '表示する線を選ぶ', db_tr_min: '分', db_tr_at: '{m} 分', db_tr_me: '自分', db_tr_ev_tower: '1stタワー', db_tr_ev_herald: 'ヘラルド', db_tr_ev_elder: 'エルダー', db_tr_ev_drake: 'ドラゴン', db_tr_ev_baron: 'バロン'},
+  ko: {db_dd_label: '점수 · 지표 {n}개', db_trends_hint: '하나의 좌표계 · 스위치로 표시할 사람을 고르세요', db_tr_avg: '팀 평균', db_tr_avg_us: '우리 팀 평균', db_tr_avg_them: '상대 평균', db_tr_all: '전체', db_tr_ours: '우리 팀만', db_tr_none: '비우기', db_tr_pick: '표시할 선 고르기', db_tr_min: '분', db_tr_at: '{m}분', db_tr_me: '나', db_tr_ev_tower: '첫 포탑', db_tr_ev_herald: '전령', db_tr_ev_elder: '장로', db_tr_ev_drake: '드래곤', db_tr_ev_baron: '바론'},
+};
+for (const k in I18N_R210_R4) Object.assign(I18N[k], I18N_R210_R4[k]);

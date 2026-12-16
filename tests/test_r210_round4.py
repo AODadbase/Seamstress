@@ -332,3 +332,18 @@ def test_relay_redraws_the_picked_lines_like_the_app_does(bundle, layers, tmp_pa
     reply = out["replies"]["some"]["data"]["components"]
     assert reply[0]["content"].startswith("-# 走势 · 已选 3 条：") and len(reply[0]["content"]) <= 300
     assert out["replies"]["none"]["data"]["components"][0]["content"] == "-# 没有选中任何线。"
+
+
+def test_trend_toggle_state_is_a_setting_but_not_a_preset(tmp_path, monkeypatch):
+    """面板走势开关的状态：存进设置（按 slot，跨对局沿用），不进预设；形状不对的值收成默认。"""
+    from seamstress import config, presets
+    assert "report_trends_visible" in config.SETTINGS_GENERAL_KEYS and config.DEFAULT_GENERAL["report_trends_visible"] is None
+    assert "report_trends_visible" in presets.EXCLUDE
+    monkeypatch.setattr(config, "settings_path", lambda: str(tmp_path / "settings.json"))
+    cfg = type("C", (), {"general": dict(config.DEFAULT_GENERAL), "moments": {}})()
+    config.save_settings(cfg, {"report_trends_visible": ["us:mid", "them:bot", 7, "avg:us"] + ["x"] * 20})
+    assert cfg.general["report_trends_visible"][:3] == ["us:mid", "them:bot", "avg:us"] and len(cfg.general["report_trends_visible"]) == 12
+    config.save_settings(cfg, {"report_trends_visible": []})
+    assert cfg.general["report_trends_visible"] == []                      # 清空 = 记住"一条都不显示"
+    config.save_settings(cfg, {"report_trends_visible": "all"})
+    assert cfg.general["report_trends_visible"] is None

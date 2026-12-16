@@ -32,6 +32,33 @@ const players = game => (game && game.teams ? game.teams.flatMap(x => x.players 
 const isArena = game => !!game && (game.mode === 'CHERRY' || (game.teams || []).length > 2);
 const noVision = game => !!(game && game.no_vision);
 
+// ---------------------------------------------------------------- 玩家色（ui-spec v6.3 §3.0.1；值在 index.html :root 的 --p-1..5，规则 = seamstress/palette.py assign）
+// 同一局同一个人在走势 / 雷达 / 对比 / 排名色条里是同一个色。峡谷按分路（敌我同分路同色）；大乱斗按队内名次；斗魂按队内顺序取 p-1 / p-2 / p-4。
+const P_LANE = {TOP: 'p5', JUNGLE: 'p3', MIDDLE: 'p4', BOTTOM: 'p2', UTILITY: 'p1'};
+const P_ORDER = ['p1', 'p2', 'p3', 'p4', 'p5'], P_ARENA = ['p1', 'p2', 'p4', 'p3', 'p5'];
+const pvar = c => `var(--p-${c === 'pavg' ? 'avg' : String(c || 'p1').slice(1)})`;
+// → 与 players(game) 同下标的 ["p1"…]
+function pcolors(game) {
+  const out = [], arena = !!game && game.mode === 'CHERRY';
+  for (const tm of (game && game.teams) || []) {
+    const ps = tm.players || [];
+    const kda = p => Math.trunc(+((p.six || {}).kda) || 0);
+    const rs = ps.map((p, i) => ({p, i})).sort((a, b) => (a.p.afk ? 1 : 0) - (b.p.afk ? 1 : 0) || (+b.p.tot || 0) - (+a.p.tot || 0)
+      || (a.p.mvp ? 0 : 1) - (b.p.mvp ? 0 : 1) || kda(b.p) - kda(a.p) || (String(a.p.name || '') < String(b.p.name || '') ? -1 : String(a.p.name || '') > String(b.p.name || '') ? 1 : 0) || a.i - b.i);
+    const col = new Array(ps.length).fill('');
+    if (arena) rs.forEach((r, k) => { col[r.i] = P_ARENA[k % P_ARENA.length]; });
+    else {
+      const lane = r => P_LANE[String(r.p.role || '').toUpperCase()];
+      const used = new Set();
+      if (rs.some(lane)) rs.forEach(r => { const c = lane(r); col[r.i] = c && !used.has(c) ? c : ''; used.add(col[r.i]); });
+      const rest = P_ORDER.filter(c => !used.has(c));
+      rs.forEach(r => { if (!col[r.i]) { col[r.i] = rest.length ? rest.shift() : P_ORDER[used.size % P_ORDER.length]; used.add(col[r.i]); } });
+    }
+    out.push(...col);
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- fmt：全部数字（D.7；组队战报同一套 45.0k / 45,012 规则）
 const fmt = {
   num: n => Math.round(+n || 0).toLocaleString('en-US'),                                   // 展开面板：45,012
@@ -241,7 +268,8 @@ function sixCells(el, ranks, o = {}) {
 }
 
 // ---------------------------------------------------------------- radar(svg, series, opts) → {setFocus, setCompare, draw, destroy}
-// series = [{key, label, thread, values[n], norm[n], ranks[n]}]（Amendment 7 / gate U1：`dash` 字段删除，数据线一律实线）
+// series = [{key, label, thread, color?, me?, values[n], norm[n], ranks[n]}]（color = 玩家色 "p1"…（v6.3）；没有 → 旧的线色序号；me = 线加粗、在最上层。
+// （Amendment 7 / gate U1：`dash` 字段删除，数据线一律实线）
 // opts = {interactive, size, nv, n, est:Set(key), fmtDelta, axes}；axes 默认六维旧记录，R210 记录传 game.axes（八边形）
 function radar(svg, series, opts = {}) {
   const S = RADAR_STYLE, size = opts.size || 184, H = Math.round(size * .92);
@@ -275,13 +303,15 @@ function radar(svg, series, opts = {}) {
   });
   const layer = sv('g', {class: 'series'}, svg);
   const items = new Map();
-  const order = [...series].sort((a, b) => (a.thread === 0 ? 1 : 0) - (b.thread === 0 ? 1 : 0));   // 我的线（--thread-me）在最上层
+  const mine = s => (s.color ? !!s.me : s.thread === 0);
+  const order = [...series].sort((a, b) => (mine(a) ? 1 : 0) - (mine(b) ? 1 : 0));   // 我的线在最上层
   for (const s of order) {
-    const col = `var(${S.tok.threads[(s.thread || 0) % S.tok.threads.length]})`;
+    const col = s.color ? pvar(s.color) : `var(${S.tok.threads[(s.thread || 0) % S.tok.threads.length]})`;
+    const sw = S.stroke * (s.color && s.me && series.length > 1 ? 1.5 : 1);          // "我" = 更粗的线（不再靠格温蓝区分）
     const gg = sv('g', {class: 'sr', 'data-key': s.key}, layer);
     const pts = ptsOf(s.norm || []);
     const face = sv('polygon', {points: P(pts), fill: col, 'fill-opacity': S.fill_alpha, stroke: 'none', class: 'face'}, gg);
-    const line = sv('polygon', {points: P(pts), fill: 'none', stroke: col, 'stroke-width': S.stroke, 'stroke-linejoin': 'round', pathLength: 1, class: 'line'}, gg);
+    const line = sv('polygon', {points: P(pts), fill: 'none', stroke: col, 'stroke-width': sw, 'stroke-linejoin': 'round', pathLength: 1, class: 'line'}, gg);
     const eyes = pts.map(([x, y], j) => {
       const e = sv('circle', {cx: x.toFixed(1), cy: y.toFixed(1), r: S.eye_r, fill: `var(${S.tok.bg_deep})`, stroke: col, 'stroke-width': S.eye_w, class: 'eye'}, gg);
       const rk = (s.ranks || [])[j];
@@ -290,14 +320,14 @@ function radar(svg, series, opts = {}) {
       if (opts.interactive) { e.setAttribute('tabindex', '-1'); }
       return e;
     });
-    items.set(s.key, {g: gg, face, line, eyes, pts, s});
+    items.set(s.key, {g: gg, face, line, eyes, pts, s, sw});
   }
   svg.setAttribute('aria-label', one ? `${one.label} · ` + SIX.map((k, j) => `${axisName(k, opts.nv)} ${sixValue(k, (one.values || [])[j], opts.nv, opts.est && opts.est.has(one.key), opts.rated)}`).join(' · ')
     : series.map(s => s.label).join(' · '));
   const cmp = sv('g', {class: 'cmp'}, svg);
   const api = {
     setFocus(key) {                                         // 悬停名次表行 → 该人的线加粗、提到最上层
-      for (const [k, it] of items) it.line.setAttribute('stroke-width', k === key ? S.stroke * 1.4 : S.stroke);
+      for (const [k, it] of items) it.line.setAttribute('stroke-width', k === key ? Math.max(it.sw, S.stroke * 1.4) : it.sw);
       const it = key != null && items.get(key); if (it) layer.append(it.g);
     },
     setCompare(pair) {                                      // 两人对比：其余线降到 .15；每个轴一条短虚线"差值针脚"+ 差值
@@ -579,10 +609,11 @@ function expandPanel(p, game, ctx) {
   const box = h('div', 'rc-x');
   const nv = noVision(game);
   const est = !!p.dead_est;
-  // 左：单人雷达（series 1 条，不交互；我 = --thread-me，其他人 --thread-2）
+  // 左：单人雷达（series 1 条，不交互；线色 = 这个人的玩家色，和 Discord 雷达卡、走势图同一个色）
   const rs = sv('svg', {});
   const ax = axesOf(game);
-  radar(rs, [{key: p.pid || p.key || p.name, label: p.name, thread: p.me ? 0 : 1, values: ax.map(k => (p.six || {})[k] || 0),
+  const pc = pcolors(game)[players(game).indexOf(p)];
+  radar(rs, [{key: p.pid || p.key || p.name, label: p.name, thread: p.me ? 0 : 1, color: pc, me: !!p.me, values: ax.map(k => (p.six || {})[k] || 0),
     norm: norm(p, ctx.top, RADAR_STYLE.min_r, ax, +game.sv >= 3 ? 100 : 0), ranks: ax.map(k => (p.ranks || {})[k] || 0)}], {interactive: false, nv, n: ctx.n, rated: !!game.sv, axes: ax, est: new Set(est ? [p.pid || p.key || p.name] : [])});
   const rw = h('div', 'rr'); rw.append(rs); box.append(rw);
   // 右：3 列数据网格
@@ -1183,7 +1214,7 @@ html[data-motion=off] .rc-radar .sr,html[data-motion=off] button.rc-rib .f{trans
 const RECAP = {fmt, disp, DISP, resultBar, teamCompare, trend, miniTrend, sixCells, posIcon, radar, scoreboard,
   needleHead, ribbon, duelGlyph, bow, lace: laceEdge, hiddenBadge, ensureCss, RADAR_STYLE, SIX, AXES8, axesOf, norm, sixTop, sixValue, names, onTitle: null, renderRecap,
   // U7（E.9b §2）：组队战报复用的构件——折页、王冠、轴字形、事件字形、原值文字、轴名、带币的金额、头像；不在 debrief.js 里另写一份
-  fold, fadeIn, crown, axisGlyph: (k, nv) => glyph(AXIS_GLYPH[k === 'vision' && nv ? 'survive' : k]), evGlyph: k => (EV_GLYPH[k] ? glyph(EV_GLYPH[k][0], EV_GLYPH[k][1]) : null),
+  fold, fadeIn, pcolors, pvar, crown, axisGlyph: (k, nv) => glyph(AXIS_GLYPH[k === 'vision' && nv ? 'survive' : k]), evGlyph: k => (EV_GLYPH[k] ? glyph(EV_GLYPH[k][0], EV_GLYPH[k][1]) : null),
   rawValue, axisName, coinAmt, avatar, isArena, players, MKT};
 W.RECAP = RECAP;   // ensureCss：构件单独用在别的页（U5 组排页的蕾丝 / 针头）时先注入样式
 W.renderRecap = renderRecap;
