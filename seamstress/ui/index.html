@@ -1028,9 +1028,9 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
       <div class="bd" id="setbody"></div>
     </div>
     <div class="ft">
-      <span class="small" id="setver" style="margin:0 auto 0 0;align-self:center"></span>
-      <button class="btn ghost" onclick="closeSettings()" data-i18n="cancel"></button>
-      <button class="btn fill" onclick="saveSettings()" data-i18n="save"></button>
+      <span class="small" id="setver" style="margin:0;align-self:center;flex:none"></span>
+      <!-- flow simplify：改动 600ms 后自动保存（flowset.js），右下角只留一句"已保存"；关闭用 ✕ / Esc -->
+      <div class="fx-foot"><div id="fx-note" aria-live="polite"></div><div id="fx-saved" aria-live="polite" data-s="idle"></div></div>
     </div>
   </div>
 </div>
@@ -2044,11 +2044,12 @@ const TEAM_OPTS = {first_blood: ['any', 'ally', 'enemy', 'involved', 'self'], pe
   double_kill: ['any', 'ally', 'enemy', 'self'], triple_kill: ['any', 'ally', 'enemy', 'self'], quadra_kill: ['any', 'ally', 'enemy', 'self'],
   dragon: ['any', 'ally', 'enemy'], voidgrubs: ['any', 'ally', 'enemy'], baron: ['any', 'ally', 'enemy'], elder_dragon: ['any', 'ally', 'enemy']};
 async function openSettings(sec) {
+  if (window.FLOW) await FLOW.flush();               // 上次没落盘的改动先存掉，再读最新的
   SET = await api('settings_get');
   draft = JSON.parse(JSON.stringify({general: SET.general, moments: SET.moments}));
   curSec = sec || curSec; renderSettings(); $('#settings').classList.add('on');
 }
-function closeSettings() { $('#settings').classList.remove('on'); }
+function closeSettings() { if (window.FLOW) FLOW.flush(); $('#settings').classList.remove('on'); }
 const SEC_ICON = {general: '◐', player: '♫', rules: '✂', sound: '♪', scenes: '✦', party: '⚑', report: '♛', update: '⟳', adv: '⚙'};
 function swCtl(get, set) {
   const l = el('label', 'sw'); const i = el('input'); i.type = 'checkbox'; i.checked = !!get();
@@ -2077,6 +2078,7 @@ function renderSettings() {
   const hd = el('div', 'sechd'); hd.append(el('i', null, SEC_ICON[curSec]), el('div', null));
   hd.lastChild.append(el('h3', null, t('sec_' + curSec)), el('small', null, t('secsub_' + curSec)));
   sec.append(hd); body.append(sec);
+  if (window.FLOW) draft = FLOW.watch(draft);        // 自动保存：任何 g.x = v 都排进 settings_patch（flowset.js）
   const g = draft.general;
   let box = null;
   const card = () => { box = el('div', 'scard'); sec.append(box); return box; };
@@ -2140,60 +2142,7 @@ function renderSettings() {
       }
     }
   } else if (curSec === 'party') {
-    row(t('party_sync'), sw('party_sync'), t('party_sync_d'));
-    const i = el('input', 'field'); i.value = g.party_relay || ''; i.placeholder = t('party_relay_ph');
-    i.oninput = () => g.party_relay = i.value.trim();
-    const r = row(t('party_relay'), null, t('party_relay_d')); r.classList.add('col');
-    const line = el('div', 'inl'); const cp = el('button', 'btn', t('relay_copy'));
-    cp.onclick = async () => {
-      if (!g.party_relay) { toast(t('relay_none'), true); return; }
-      const txt = t('relay_invite', {u: g.party_relay});
-      try { await navigator.clipboard.writeText(txt); } catch (e) { const ta = el('textarea'); ta.value = txt; document.body.append(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
-      toast(t('relay_copied'));
-    };
-    const tb = el('button', 'btn ghost', t('relay_test'));
-    tb.onclick = async () => { tb.disabled = true; const ok = await api('relay_check', {url: g.party_relay}).catch(() => false);
-      tb.disabled = false; toast(t(ok ? 'relay_ok' : 'relay_bad'), !ok); };
-    line.append(i, cp, tb); r.append(line);
-    const st = el('div', 'status'); st.append(el('span', 'dot'), el('span', null, partyText(PARTY)));
-    st.classList.toggle('on', !!(PARTY && (PARTY.role === 'leader' || PARTY.role === 'follower')));
-    row(t('party_status', {x: ''}).replace(/[:：]\s*$/, ''), st);
-    // 2.0.2 组排玩法开关（plan 1019；SHELL_KEYS set_*）：压注、借款确认、公开余额、赛后自动展开战报
-    card();
-    row(t('set_bets_enabled'), sw('bets_enabled'), t('set_bets_enabled_d'));
-    row(t('set_loan_confirm'), sw('loan_confirm'), t('set_loan_confirm_d'));
-    row(t('set_share_balance'), sw('share_balance'), t('set_share_balance_d'));
-    row(t('set_debrief_auto'), sw('debrief_auto'), t('set_debrief_auto_d'));
-    // ---- 宝宝教程：在软件里部署中转 ----
-    const gd = el('div', 'guide'); sec.append(gd);
-    gd.append(el('h4', null, t('relay_guide_title')), el('p', null, t('relay_guide_sub')));
-    const step = (n, title, desc, ...ctl) => { const d = el('div', 'gstep'); d.append(el('span', 'num', n));
-      const b = el('div', 'gb'); b.append(el('b', null, title)); if (desc) b.append(el('div', 'gd', desc));
-      if (ctl.length) { const c = el('div', 'gc'); c.append(...ctl); b.append(c); } d.append(b); gd.append(d); return d; };
-    const open = (pg, label) => { const x = el('button', 'btn', label + ' ↗'); x.onclick = () => api('relay_open', {page: pg}); return x; };
-    step('1', t('relay_s1'), t('relay_s1_d'), open('signup', t('relay_s1_btn')));
-    const ol = el('ol', 'gl'); [1, 2, 3, 4].forEach(k => { const li = el('li'); li.innerHTML = t('relay_s2_' + k); ol.append(li); });  // 文案是我们自己的，带 <b>
-    const s2 = step('2', t('relay_s2'), null, open('token', t('relay_s2_btn'))); s2.querySelector('.gb b').after(ol);
-    const tok = el('input', 'field'); tok.type = 'password'; tok.placeholder = t('relay_token_ph'); tok.autocomplete = 'off';
-    const go = el('button', 'btn fill', t('relay_deploy')); go.style.setProperty('--c', '#E8C77A');
-    const msg = el('div', 'gmsg');
-    go.onclick = async () => {
-      if (tok.value.trim().length < 20) { msg.className = 'gmsg err'; msg.textContent = t('relay_err_bad_token'); return; }
-      go.disabled = true; msg.className = 'gmsg'; msg.textContent = t('relay_step_account');
-      await api('relay_deploy', {token: tok.value.trim()});
-      const poll = async () => {
-        const j = await api('relay_state');
-        if (j.active) { msg.textContent = t('relay_step_' + (j.step || 'account')); setTimeout(poll, 600); return; }
-        go.disabled = false;
-        if (j.error) { msg.className = 'gmsg err'; msg.textContent = t('relay_err_' + j.error) + (j.detail && j.error === 'api' ? '（' + j.detail + '）' : ''); return; }
-        tok.value = ''; g.party_relay = j.url; g.party_sync = true; i.value = j.url;
-        SET = await api('settings_get');
-        msg.className = 'gmsg ok'; msg.textContent = t('relay_done', {u: j.url});
-      };
-      poll();
-    };
-    step('3', t('relay_s3'), t('relay_s3_d'), tok, go).querySelector('.gb').append(msg);
-    step('4', t('relay_s4'), t('relay_s4_d'));
+    FLOW.party(sec, g, {card, row, sw});              // 中转：官方（免配置）/ 自己的（3 步）——flowset.js
   } else if (curSec === 'report') {
     // ---- 对局中的透明小窗 ----
     row(t('ov_on'), sw('overlay'), t('ov_on_d'));
@@ -2202,15 +2151,9 @@ function renderSettings() {
     const pv = el('button', 'btn', t('ov_preview'));
     pv.onclick = async () => { const ok = await api('overlay_preview').catch(() => false); toast(t(ok ? 'ov_preview_ok' : 'ov_preview_bad'), !ok); };
     row(t('ov_pos'), pv, t('ov_pos_d'));
-    card();
-    row(t('dc_report'), sw('discord_report'), t('dc_report_d'));
-    row(t('dc_enemy'), sw('discord_enemy'), t('dc_enemy_d'));
-    row(t('set_discord_radar'), sw('discord_radar'), t('set_discord_radar_d'));
-    row(t('set_discord_coins'), sw('discord_coins'), t('set_discord_coins_d'));
-    row(t('set_fame_announce'), sw('fame_announce'), t('set_fame_announce_d'));
-    row(t('set_dc_ai'), swCtl(() => g.discord_comments !== 'off', v => g.discord_comments = v ? 'on' : 'off'), t('set_dc_ai_d'));
-    row(t('set_dc_ach'), swCtl(() => g.discord_achievements !== 'off', v => g.discord_achievements = v ? 'button' : 'off'), t('set_dc_ach_d'));
-    row(t('set_dc_layout'), selCtl([['wide', t('dc_layout_wide')], ['tall', t('dc_layout_tall')]], g.discord_card_layout || 'wide', v => g.discord_card_layout = v), t('set_dc_layout_d'));
+    // ---- Discord：发送方式三张卡 + 各自的面板 + 战报内容开关（flowset.js）----
+    box = null;
+    FLOW.report(sec, g, {card, row, sw});
     // ---- R211：评分参考数据（OP.GG）与本机校准数据 ----
     card();
     row(t('set_opgg'), sw('opgg_ref'), t('set_opgg_d'));
@@ -2222,94 +2165,6 @@ function renderSettings() {
       toast(t(ok ? 'set_learn_clear_ok' : 'set_learn_clear_bad'), !ok);
     };
     row(t('set_learn_clear'), scl, t('set_learn_clear_d'));
-    // ---- WS3：Discord 机器人（带"六维图 / 详情"按钮；经你部署的中转发送，失败时退回上面的 Webhook）----
-    card();
-    row(t('dc_mode'), selCtl([['webhook', t('dc_mode_webhook')], ['bot', t('dc_mode_bot')]], g.discord_mode || 'webhook',
-                             v => { g.discord_mode = v; renderSettings(); }), t((g.discord_mode || 'webhook') === 'bot' ? 'dc_mode_d' : 'dc_mode_wh_d'));
-    // ---- 多个 Discord 频道（R214：只在 Webhook 模式显示，放在发送方式下面；机器人模式下已存的网址保留，仍作发送失败时的退路）----
-    if ((g.discord_mode || 'webhook') === 'webhook') {
-    g.discord_hooks = (g.discord_hooks || []).map(h => ({...h}));
-    const hb = card(); hb.classList.add('hooks');
-    const hh = el('div', 'fr col'); const hl = el('div', 'lb'); hl.append(el('b', null, t('dc_hooks')), el('small', null, t('dc_hooks_d'))); hh.append(hl); hb.append(hh);
-    const list = el('div', 'hooklist'); hh.append(list);
-    const drawHooks = () => {
-      list.innerHTML = '';
-      if (!g.discord_hooks.length) list.append(el('div', 'hookempty', t('dc_hooks_none')));
-      g.discord_hooks.forEach((h, idx) => {
-        const r = el('div', 'hookrow' + ((g.discord_target || (g.discord_hooks[0] || {}).name) === h.name ? ' on' : ''));
-        const star = el('button', 'hookstar', '★'); star.title = t('dc_hook_default');
-        star.onclick = () => { g.discord_target = h.name; drawHooks(); };
-        const nm = el('input', 'field nm'); nm.value = h.name || ''; nm.placeholder = t('dc_hook_name');
-        nm.oninput = () => { const was = h.name; h.name = nm.value.trim(); if (g.discord_target === was) g.discord_target = h.name; };
-        const u = el('input', 'field'); u.type = 'password'; u.autocomplete = 'off'; u.value = h.url || ''; u.placeholder = 'https://discord.com/api/webhooks/…';
-        u.oninput = () => h.url = u.value.trim();
-        const tb = el('button', 'btn ghost', t('dc_test'));
-        tb.onclick = async () => {
-          if (!h.url) { toast(t('dc_none'), true); return; }
-          tb.disabled = true;
-          const res = await api('discord_test', {url: h.url}).catch(e => ({ok: false, error: e.message}));
-          tb.disabled = false;
-          toast(res.ok ? t('dc_ok') : t('dc_bad', {x: res.error === 'bad_url' ? t('dc_bad_url') : res.error}), !res.ok);
-        };
-        const del = el('button', 'btn ghost', '✕'); del.title = t('delete');
-        del.onclick = () => { g.discord_hooks.splice(idx, 1); if (g.discord_target === h.name) g.discord_target = ''; drawHooks(); };
-        const lay = selCtl([['', t('dc_layout_follow')], ['wide', t('dc_layout_wide')], ['tall', t('dc_layout_tall')]], h.layout || '',
-          v => { if (v) h.layout = v; else delete h.layout; });
-        lay.classList.add('lay'); lay.title = t('set_dc_layout');
-        r.append(star, nm, u, lay, tb, del); list.append(r);
-      });
-      const add = el('button', 'btn', '＋ ' + t('dc_hook_add'));
-      add.onclick = () => { g.discord_hooks.push({name: t('dc_hook_new', {n: g.discord_hooks.length + 1}), url: ''}); drawHooks();
-        const ins = list.querySelectorAll('.hookrow input[type=password]'); if (ins.length) ins[ins.length - 1].focus(); };
-      list.append(add);
-    };
-    drawHooks();
-    }
-    if ((g.discord_mode || 'webhook') === 'bot') {
-      const fld = (k, ph, secret) => { const i = el('input', 'field'); if (secret) { i.type = 'password'; i.autocomplete = 'off'; }
-        i.value = g[k] || ''; i.placeholder = ph; i.oninput = () => g[k] = i.value.trim(); return i; };
-      const fr = (label, k, ph, desc, secret) => { const r = row(label, null, desc); r.classList.add('col'); r.append(fld(k, ph, secret)); return r; };
-      if (!g.party_relay) row(t('dc_need_relay'), null, t('dc_need_relay_d'));
-      fr(t('dc_bot_token'), 'discord_bot_token', 'MTA…', t('dc_bot_token_d'), true);
-      fr(t('dc_app_id'), 'discord_app_id', '123456789012345678', t('dc_app_id_d'));
-      fr(t('dc_public_key'), 'discord_public_key', 'a1b2…（64）', t('dc_public_key_d'));
-      fr(t('dc_channel_id'), 'discord_channel_id', '123456789012345678', t('dc_channel_id_d'));
-      const line = el('div', 'inl');
-      const copy = async txt => { try { await navigator.clipboard.writeText(txt); } catch (e) { const ta = el('textarea'); ta.value = txt; document.body.append(ta); ta.select(); document.execCommand('copy'); ta.remove(); } };
-      const inv = el('button', 'btn', t('dc_invite_copy'));
-      inv.onclick = async () => { const l = await api('discord_bot_links', {app_id: g.discord_app_id, relay: g.party_relay});
-        if (!l.invite) { toast(t('dc_err_bad_settings'), true); return; } await copy(l.invite); toast(t('dc_copied')); };
-      const ep = el('button', 'btn', t('dc_endpoint_copy'));
-      ep.onclick = async () => { const l = await api('discord_bot_links', {app_id: g.discord_app_id, relay: g.party_relay});
-        if (!l.endpoint) { toast(t('dc_err_no_relay'), true); return; } await copy(l.endpoint); toast(t('dc_copied')); };
-      const tb = el('button', 'btn fill', t('dc_bot_test'));
-      tb.onclick = async () => {
-        tb.disabled = true;
-        const res = await api('discord_bot_test', {discord_bot_token: g.discord_bot_token, discord_app_id: g.discord_app_id,
-          discord_public_key: g.discord_public_key, discord_channel_id: g.discord_channel_id, party_relay: g.party_relay}).catch(e => ({ok: false, error: e.message}));
-        tb.disabled = false;
-        const code = String(res.error || '').split(/[ :]/)[0];
-        toast(res.ok ? t('dc_ok') : t('dc_bad', {x: I18N[LANG] && I18N[LANG]['dc_err_' + code] ? t('dc_err_' + code) : res.error}), !res.ok);
-      };
-      line.append(inv, ep, tb);
-      const lr = row(t('dc_bot_tools'), null, null); lr.classList.add('col'); lr.append(line);
-      const bg = el('div', 'guide'); sec.append(bg);
-      bg.append(el('h4', null, t('dc_bot_guide_title')), el('p', null, t('dc_bot_guide_sub')));
-      const ol2 = el('ol', 'gl'); [1, 2, 3, 4, 5, 6].forEach(k => ol2.append(el('li', null, t('dc_bot_s' + k)))); bg.append(ol2);
-      const dev = el('button', 'btn', t('dc_bot_open') + ' ↗'); dev.onclick = () => api('discord_bot_open'); bg.append(dev);
-    }
-    // ---- R212：赛后语音播报（机器人进你所在的语音频道念）。R214：语音要靠机器人，Webhook 模式下整块不显示 ----
-    if ((g.discord_mode || 'webhook') === 'bot') {
-      voiceCard(g, card, row, sec);
-      const tg = el('div', 'guide'); sec.append(tg); tg.append(el('p', null, t('dc_titles_d')));
-    }
-    else {
-    const gd = el('div', 'guide'); sec.append(gd);
-    gd.append(el('h4', null, t('dc_guide_title')));
-    const ol = el('ol', 'gl'); [1, 2, 3, 4].forEach(k => ol.append(el('li', null, t('dc_guide_' + k)))); gd.append(ol);
-    gd.append(el('p', null, t('dc_perm')));
-    gd.append(el('p', null, t('dc_titles_d')));
-    }
   } else if (curSec === 'update') {
     row(t('auto_update'), sw('auto_update'), t('auto_update_d'));
     const b = el('button', 'btn', t('check_now')); const res = el('small');
@@ -2560,15 +2415,6 @@ function playerPicker(g, rerender, onTest) {
   wrap.append(tb, res);
   return wrap;
 }
-async function saveSettings() {
-  const langChanged = (draft.general.language || LANG) !== LANG;
-  SET = await api('settings_save', draft); renderDc();
-  applyDebug(); MO.sync();
-  closeSettings();
-  if (langChanged) setLang(SET.general.language);
-  toast(t('saved'));
-  loadMoments();
-}
 function setLang(l) {
   LANG = l || 'en'; applyI18n(); renderNpBtn(); renderDc(); toggleLog(true); loadMoments(); if (target) openDrawer(target);
   $('#phase').textContent = phaseName(lastPhase);
@@ -2590,7 +2436,7 @@ function openWizard() {
   wzStep = SET.general.language ? 1 : 0; renderWizard(); $('#wizard').classList.add('on');
 }
 let wzM = {}, wzR = {};
-const WZ_STEPS = 4;
+const WZ_STEPS = 5;                 // flow simplify：最后加一页“和朋友一起玩？”（可跳过）
 function renderWizard() {
   const b = $('#wzbody'), f = $('#wzft'); b.innerHTML = ''; f.innerHTML = '';
   if (wzStep < WZ_STEPS) b.append(el('div', 'step', t('wz_step', {a: wzStep + 1, b: WZ_STEPS})));
@@ -2651,15 +2497,34 @@ function renderWizard() {
     row('beat_sync', t('beat_sync'), t('rule_beat_desc'), null);
     b.append(box);
     back();
-    btn(t('skip_step'), 'ghost', () => finishWizard());
-    btn(t('next'), 'fill', async () => { SET = await api('settings_save', {general: wzR}); finishWizard(); });
+    btn(t('skip_step'), 'ghost', () => { wzStep = 4; renderWizard(); });
+    btn(t('next'), 'fill', async () => { SET = await api('settings_save', {general: wzR}); wzStep = 4; renderWizard(); });
+  } else if (wzStep === 4) {
+    // 和朋友一起玩？组排同步默认走官方中转（免配置）；没有官方中转时只说明去哪里 3 步设好。Discord 战报留到设置里选方式
+    const off = window.FLOW && FLOW.official();
+    if (wzG.party_sync === undefined) wzG.party_sync = SET.general.party_sync !== false && !!off;
+    b.append(el('h2', null, t('wzx_title')), el('div', 'small', t('wzx_sub')));
+    const box = el('div', 'wzx');
+    const opt = (title, desc, note, ctl) => {
+      const r = el('div', 'wzx-row'); const l = el('div', 'lb');
+      l.append(el('b', null, title), el('small', null, desc)); if (note) l.append(el('small', 'wzx-note', note));
+      r.append(l, ctl); box.append(r); return r;
+    };
+    opt(t('wzx_party'), t('wzx_party_d'), off ? t('wzx_party_off') : t('wzx_party_own'), swCtl(() => wzG.party_sync, v => { wzG.party_sync = v; }));
+    const dc = el('button', 'btn', t('wzx_dc_go')); dc.type = 'button';
+    dc.onclick = async () => { await finishWizard({party_sync: !!wzG.party_sync}); $('#wizard').classList.remove('on'); openSettings('report'); };
+    opt(t('wzx_dc'), t('wzx_dc_d'), '', dc);
+    b.append(box);
+    back();
+    btn(t('wzx_skip'), 'ghost', () => finishWizard());
+    btn(t('wzx_done'), 'fill', () => finishWizard({party_sync: !!wzG.party_sync}));
   } else {
     b.append(el('h2', null, '✂ ' + t('wz_done')));
     btn(t('finish'), 'fill', () => $('#wizard').classList.remove('on'));
   }
 }
-async function finishWizard() {
-  SET = await api('settings_save', {general: {player_confirmed: true, language: wzG.language}});
+async function finishWizard(extra) {
+  SET = await api('settings_save', {general: {player_confirmed: true, language: wzG.language, ...(extra || {})}});
   wzStep = WZ_STEPS; renderWizard(); loadMoments();
 }
 
@@ -2791,17 +2656,20 @@ function drawParty() {
 
 // ---------- 顶栏的 Discord 战报开关：单击开 / 关，双击选发到哪个频道 ----------
 function dcHooks() { return (SET && SET.general.discord_hooks) || []; }
+// flow simplify：官方机器人 / 自己的机器人发到一个频道（discord_channel_id），不靠 Webhook 列表
+function dcChan() { const g = (SET && SET.general) || {}; return (g.discord_mode === 'official' || g.discord_mode === 'bot') && g.discord_channel_id ? g : null; }
+function dcReady() { return !!dcChan() || dcHooks().length > 0; }
 function renderDc() {
   const c = $('#c-dc'); if (!c || !SET) return;
-  const g = SET.general, hs = dcHooks(), on = !!g.discord_report && hs.length > 0;
+  const g = SET.general, hs = dcHooks(), ch = dcChan(), on = !!g.discord_report && dcReady();
   const tg = hs.find(h => h.name === g.discord_target) || hs[0];
   c.classList.toggle('on', on);
-  $('#dc-l').textContent = on ? t('dc_chip_on', {x: tg.name}) : t('dc_chip_off');
+  $('#dc-l').textContent = on ? t('dc_chip_on', {x: ch ? '#' + (ch.discord_channel_name || ch.discord_channel_id) : tg.name}) : t('dc_chip_off');
   c.title = $('#dc-l').textContent + '\n' + t('dc_chip_tip');      // B2：悬停看得到开 / 关和频道名（fitHeader 同样写 aria-label / data-tip）
 }
 let dcClick = null;
 function dcSingle() {
-  if (!dcHooks().length) { openSettings('report'); toast(t('dc_need_hook')); return; }
+  if (!dcReady()) { openSettings('report'); toast(t('dc_need_hook')); return; }
   api('discord_toggle', {on: !SET.general.discord_report}).then(j => { SET = j; renderDc(); toast(t(SET.general.discord_report ? 'dc_toggled_on' : 'dc_toggled_off')); });
 }
 function dcPicker() {
@@ -2818,7 +2686,7 @@ function dcPicker() {
 }
 document.addEventListener('click', e => { const p = $('#dcpop'); if (p && p.classList.contains('on') && !e.target.closest('.dcwrap')) p.classList.remove('on'); });
 $('#c-dc').addEventListener('click', () => { clearTimeout(dcClick); dcClick = setTimeout(dcSingle, 260); });
-$('#c-dc').addEventListener('dblclick', e => { clearTimeout(dcClick); e.preventDefault(); if (!dcHooks().length) { openSettings('report'); return; } dcPicker(); });
+$('#c-dc').addEventListener('dblclick', e => { clearTimeout(dcClick); e.preventDefault(); if (!dcReady() || dcChan()) { openSettings('report'); return; } dcPicker(); });
 // ---------- 针织成就（U4：整页在 stitchwork.js；旧名人堂模态框 openHof / renderHof / renderHofDetail 已删） ----------
 let HOF = null;               // hall_of_fame（stitchwork.js 载入后经 setHof 填入）：recap.js 的称号 / 模式名字查询读它
 window.setHof = h => { HOF = h; };
@@ -2859,5 +2727,6 @@ init();
 <script src="motion.js"></script>
 <script src="nav.js"></script>
 <script src="shell.js"></script>
+<script src="flowset.js"></script>
 </body>
 </html>
