@@ -255,3 +255,65 @@ def test_swipe_like_strokes_never_claimed_as_circle(env, kind):
     assert not P.js("p => MANAGE.claimable(MANAGE.analyze(p))", pts)
     assert not P.js("p => MANAGE.judge(p).ok", pts)
     P.close()
+
+
+@pytest.mark.parametrize("when", ["between_clicks", "during_second_press"])
+def test_double_click_survives_netease_results_arriving(env, when):
+    """网易云结果在 --d-doherty 之后异步回来、整表重画：落在两下点击之间、或第二下按住还没松开时，双击都不能丢；结果随后照常画出来。"""
+    P = open_page(env, motion="full", search=lambda a: {"ok": True, "data": [{"id": "ne1", "name": "Song NE", "sub": "X", "duration": 100}]})
+    P.js("""() => { const o = window.api; window.__hold = [];
+                    window.api = (n, a) => n === 'search' ? new Promise(r => window.__hold.push(() => r(o(n, a)))) : o(n, a); }""")
+    P.js("() => openDrawer('lobby')")
+    P.p.wait_for_selector("#drawer.open")
+    P.p.fill("#q", "Song 3")
+    P.p.wait_for_function("() => window.__hold.length >= 1")
+    P.p.wait_for_timeout(500)                       # "正在搜"已经出来（--d-doherty）
+    r = P.p.locator("#pk-main .pk-row[data-sid=s3]").bounding_box()
+    x, y = r["x"] + 60, r["y"] + r["height"] / 2
+    P.calls.clear()
+    m = P.p.mouse
+    m.click(x, y)
+    if when == "between_clicks":
+        P.js("() => window.__hold.forEach(f => f())")
+        P.p.wait_for_timeout(50)
+        m.down(click_count=2)
+    else:
+        m.down(click_count=2)
+        P.js("() => window.__hold.forEach(f => f())")
+        P.p.wait_for_timeout(50)
+    m.up(click_count=2)
+    P.p.wait_for_timeout(200)
+    names = [n for n, _ in P.calls if n in ("preview", "scene_set", "pause")]
+    assert names == ["preview", "scene_set"], names
+    P.p.wait_for_selector("#pk-main .pk-row[data-key='ne:ne1']", timeout=2000)   # 推迟的重画随后照常画出网易云结果
+    P.close()
+
+
+@pytest.mark.parametrize("lang", ["zh", "en", "es", "ja", "ko"])
+@pytest.mark.parametrize("w,h", [(960, 680), (1920, 1080)])
+def test_game_sound_labels_fit_every_language(env, lang, w, h):
+    """游戏声三档、"自定义 NN%"、标签在 5 种语言、最窄的卡（1920 下 7 列）里都不截断。"""
+    P = open_page(env, w=w, h=h, motion="off", lang=lang)
+    P.js("() => { SET.moments.lobby.game_volume = .6; MANAGE.open({how: 'button'}); }")
+    P.p.wait_for_selector("#mc-lobby .gs-cu")
+    cut = P.js("""() => [...document.querySelectorAll('#manage .gs-b, #manage .gs-cu, #manage .mc-k')]
+        .filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.textContent)""")
+    assert not cut, cut
+    P.close()
+
+
+@pytest.mark.parametrize("what", ["manage", "picker"])
+def test_switching_screens_closes_manage_and_picker(env, what):
+    """切屏即关：管理模式里接缝把手仍在最上面、点了照常切屏；选歌面板开着时切屏会把它关掉
+    （不然 nav.js 把 .drawer.open 当成浮层，组排页上的横划全部失效）。"""
+    P = open_page(env, motion="off")
+    P.js("() => MANAGE.open({how: 'button'})" if what == "manage" else "() => openDrawer('lobby')")
+    P.p.wait_for_timeout(300)
+    hit = P.js("""() => { const h = document.querySelector('#scr-music .seam-handle'), r = h.getBoundingClientRect();
+        return !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2).closest('.seam-handle'); }""")
+    if what == "manage":
+        assert hit
+    P.js("() => NAV.go('party', 'click')")
+    P.p.wait_for_timeout(500)
+    assert P.js("() => [NAV.page, MANAGE.isOpen(), document.querySelector('#drawer').classList.contains('open')]") == ["party", False, False]
+    P.close()

@@ -83,6 +83,7 @@
   --d-handoff:var(--d-flight);         /* 换场景时线从旧卡飞到新卡 */
   --d-circle-max:2000ms;               /* 画圈手势的时间窗（不是动画时长，同 --d-flick 一类） */
   --d-doherty:400ms;                   /* Doherty 阈值（SKILL §5.9）：等待超过它才显示加载；选歌搜索停顿这么久自动查网易云 */
+  --d-dblclick:500ms;                  /* 双击窗口（Windows 默认 500ms）：选歌列表按下 / 松开后这么久之内，异步回来的结果不重画列表（不吃掉双击） */
   --paper-grid:color-mix(in srgb,var(--silver) 7%,transparent);   /* 样板纸方格：只表示"场景管理（编辑）模式"，24px 网格，静止 */
   --pick-w:480px;                      /* 选歌面板宽（固定宽 + translateX，不挤压卡片网格） */
   --stab:2px;                          /* 主角条上的针随拍点下扎的深度（≤ 2px） */
