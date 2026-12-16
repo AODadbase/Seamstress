@@ -277,47 +277,53 @@ def test_wizard_ends_with_friends_page_that_can_be_skipped(env):
 
 # ---------------- 歌单托盘 ----------------
 def test_basket_add_from_library_and_search_then_save_and_use(env):
+    # 2.2 UI 刷新后：＋ 在选歌面板（picker.js）的每首歌行尾，托盘宿主是面板底部的 #plb-slot
     P = F.page(env)
     P.js("() => sessionStorage.clear()")
     P.js("() => openDrawer('dragon')")
     P.p.wait_for_selector("#drawer.open")
-    assert P.js("() => document.querySelector('#plb-host').dataset.state") == "hidden"
-    P.js("() => showPane('lib')")
-    P.p.click("#lib-list .row[data-sid=s1] .plb-plus")
-    P.p.click("#lib-list .row[data-sid=s2] .plb-plus")
-    assert P.js("() => document.querySelector('#plb-host').dataset.state") == "peek"
-    assert P.js("() => PLBasket.count()") == 2
-    assert P.js("() => document.querySelector('#lib-list .row[data-sid=s1] .plb-plus').getAttribute('aria-pressed')") == "true"
+    assert P.js("() => document.querySelector('#plb-slot').dataset.state") == "hidden"
+    assert P.js("() => document.querySelectorAll('.plb-host').length") == 1           # 只有一个托盘宿主
+    P.js("() => PICK.showView('lib')")
+    P.p.wait_for_selector("#pk-lib .pk-row[data-sid=s1]")
+    P.js("() => document.querySelector('#pk-lib .pk-row[data-sid=s1] .pk-plb-add').click()")
+    P.js("() => document.querySelector('#pk-lib .pk-row[data-sid=s2] .pk-plb-add').click()")
+    P.p.wait_for_function("() => PLBasket.count() === 2")
+    assert P.js("() => document.querySelector('#plb-slot').dataset.state") == "peek"
+    assert P.js("() => PLBasket._state.items[0]") == {"id": "s1", "name": "Legends Never Die", "artist": "Against The Current", "dur": 234}
     assert calls(P, "scene_set") == []                    # 点 ＋ 不会把这首设成场景
-    P.js("() => showPane('add')")
-    P.p.fill("#q", "x")
-    P.js("() => doSearch()")
-    P.p.wait_for_selector("#results .plb-plus")
-    P.js("() => document.querySelector('#results .row:first-child .plb-plus').click()")
-    assert "小龙歌单" == P.js("() => document.querySelector('#plb-host .plb-nm input').value")   # pl_suggest_name
-    assert P.js("() => document.querySelector('#plb-host .plb-go').textContent") == "保存并用于「小龙」"
-    P.p.click("#plb-host .plb-go")
-    P.p.wait_for_function("() => document.querySelector('#plb-host').dataset.state === 'hidden'")
-    assert calls(P, "lib_add_song") == [{"id": "n1", "name": "Awaken", "artist": "League of Legends", "dur": 201}]   # 不在库里的先补
-    assert calls(P, "pl_create") == [{"name": "小龙歌单", "songs": ["s1", "s2", "n1"], "scene": "dragon"}]
+    P.js("() => PICK.showView('main')")
+    P.p.fill("#q", "Awaken")
+    P.p.wait_for_selector("#pk-main .pk-row[data-kind=ne-song] .pk-plb-add", state="attached")
+    P.js("() => document.querySelector('#pk-main .pk-row[data-kind=ne-song] .pk-plb-add').click()")
+    P.p.wait_for_function("() => PLBasket.count() === 3")
+    assert P.js("() => PLBasket._state.items[2]") == {"id": "n1", "name": "Awaken", "artist": "League of Legends", "dur": 201}
+    assert "小龙歌单" == P.js("() => document.querySelector('#plb-slot .plb-nm input').value")   # pl_suggest_name
+    assert P.js("() => document.querySelector('#plb-slot .plb-go').textContent") == "保存并用于「小龙」"
+    P.p.click("#plb-slot .plb-go")
+    P.p.wait_for_function("() => document.querySelector('#plb-slot').dataset.state === 'hidden'")
+    assert calls(P, "pl_create")[-1] == {"name": "小龙歌单", "songs": ["s1", "s2", "n1"], "scene": "dragon"}
     assert P.js("() => PLBasket.count()") == 0
     P.p.wait_for_function("() => document.querySelector('#toast').innerText.includes('小龙歌单')")
     assert not P.errs
     P.close()
 
 
-def test_new_playlist_button_opens_empty_basket_not_dead_editor(env):
+def test_empty_basket_go_buttons_drive_the_picker(env):
     P = F.page(env)
     P.js("() => sessionStorage.clear()")
     P.js("() => openDrawer('dragon')")
     P.p.wait_for_selector("#drawer.open")
-    P.p.click("#pl-list .btn")
-    assert P.js("() => document.querySelector('#plb-host').dataset.state") == "open"
-    assert P.js("() => document.querySelector('#plb-host .plb-go').disabled")
-    assert not P.js("() => document.querySelector('#pl-edit').classList.contains('on')")
-    P.p.click("#plb-host .plb-ea .btn")                   # 去歌曲库：托盘收成一条
-    assert P.js("() => document.querySelector('#plb-host').dataset.state") == "peek"
-    assert P.js("() => document.querySelector('#p-lib').classList.contains('on')")
+    P.js("() => PLBasket.open()")
+    assert P.js("() => document.querySelector('#plb-slot').dataset.state") == "open"
+    assert P.js("() => document.querySelector('#plb-slot .plb-go').disabled")
+    P.p.click("#plb-slot .plb-ea .btn")                   # 去歌曲库：托盘收成一条，面板进"全部歌曲"
+    assert P.js("() => document.querySelector('#plb-slot').dataset.state") == "peek"
+    assert P.js("() => document.querySelector('#pk-lib').classList.contains('on')")
+    P.p.click("#plb-slot .plb-head")
+    P.p.click("#plb-slot .plb-ea .btn.ghost")             # 去搜索：回主视图，光标在搜索框
+    assert P.js("() => document.activeElement && document.activeElement.id") == "q"
+    assert P.js("() => window.PLB === window.PLBasket")
     P.close()
 
 
@@ -328,8 +334,8 @@ def test_basket_module_api_and_clear_undo(env):
     r = P.js("""() => { const B = PLBasket; B.clear(true); B.add({id: 'a', name: 'A', artist: '', dur: 60}); B.add({id: 'a', name: 'A'});
         B.add({id: 'b', name: 'B', dur: 30}); const c = B.count(); B.remove('a'); return [c, B.count(), B.has('b'), B.has('a')]; }""")
     assert r == [2, 1, True, False]
-    P.p.click("#plb-host .plb-head")
-    P.p.click("#plb-host .plb-ft .btn")                   # 清空 → 布片带"撤销"
+    P.p.click("#plb-slot .plb-head")
+    P.p.click("#plb-slot .plb-ft .btn")                   # 清空 → 布片带"撤销"
     P.p.wait_for_selector("#toast .toast-act")
     P.p.click("#toast .toast-act")
     assert P.js("() => PLBasket.count()") == 1

@@ -1,11 +1,11 @@
 // Seamstress · 歌单托盘（CONTRACT §3 ui/plbasket.js）。
-// 问题：“新建歌单”打开的编辑器里加不了歌。做法：搜索结果和歌曲库每行一个 ＋，把歌放进抽屉底部的托盘；托盘自动起名，
+// 问题：“新建歌单”打开的编辑器里加不了歌。做法：选歌面板（picker.js）每首歌行尾一个 ＋，把歌放进面板底部的托盘；托盘自动起名，
 // “保存并用于这个场景”一次建好歌单并套用到当前场景。
-// 托盘是独立模块：只认 mount 时给的宿主元素，自己带样式；抽屉布局（UI 设计线程）改了，只要把宿主挪过去即可。
-//   window.PLBasket = {mount(el, {scene}), add(song), remove(id), toggle(song), has(id), clear(), count(), open(), plus(song)}
+// 托盘是独立模块：只认 mount 时给的宿主元素（picker.js 的 #plb-slot），自己带样式；行里的 ＋ 由 picker.js 画，调 add()。
+//   window.PLBasket = {mount(el, {scene}), add(song), remove(id), toggle(song), has(id), clear(), count(), open()}（window.PLB 是别名）
 //   window.importLink(url, scene) → Promise：粘贴的网易云 / Spotify 链接导入并套用到场景（文件末尾有完整说明）
 //   song = {id, name, artist, dur}
-// 依赖 index.html 的全局（调用时才读）：api、t、el、LIB、target、sceneName、fmt、loadLib、loadMoments、renderDrawer、stitch、toast、showPane、MO。
+// 依赖 index.html 的全局（调用时才读）：api、t、el、LIB、target、sceneName、fmt、loadLib、loadMoments、renderDrawer、stitch、toast、MO；PICK（picker.js）。
 (function () {
 'use strict';
 const KEY = 'plb_v1';
@@ -24,7 +24,7 @@ function clean(s) {
 function has(id) { return S.items.some(x => x.id === String(id)); }
 function add(song) {
   const s = clean(song); if (has(s.id)) return false;
-  S.items.push(s); S.err = ''; persist(); changed('add', s); return true;
+  S.items.push(s); S.err = ''; persist(); changed('add', s); fly(); return true;
 }
 function remove(id) {
   const i = S.items.findIndex(x => x.id === String(id)); if (i < 0) return false;
@@ -94,22 +94,8 @@ async function save() {
   }
 }
 
-// ---------- ＋ 按钮（搜索结果、歌曲库每行一个） ----------
-function plus(song) {
-  const s = clean(song);
-  const b = document.createElement('button'); b.type = 'button'; b.className = 'plb-plus'; b.dataset.plbId = s.id;
-  b.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path class="p" d="M8 3.5v9M3.5 8h9"/><path class="k" d="M3.5 8.4l3 2.9 6-6.3"/></svg>';
-  b.onclick = ev => { ev.stopPropagation(); const on = toggle(s); if (on) fly(b); };
-  syncPlus(b);
-  return b;
-}
-function syncPlus(b) {
-  const on = has(b.dataset.plbId);
-  b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
-  const lab = on ? t('plx_remove') : t('plx_add'); b.title = lab; b.setAttribute('aria-label', lab);
-}
-// 放进托盘的反馈：＋ 换成勾；托盘的数字弹一下（纽扣式小元素，--d-pop）。不飞线：高频操作只给就地反馈
-function fly(b) {
+// 放进托盘的反馈：托盘的数字弹一下（纽扣式小元素，--d-pop）。不飞线：高频操作只给就地反馈
+function fly() {
   if (lvl() !== 'full' || !D || !D.n.animate) return;
   D.n.animate([{transform: 'scale(1)'}, {transform: 'scale(1.18)', offset: .45}, {transform: 'scale(1)'}],
     {duration: (MO.D && MO.D.pop) || 260, easing: (MO.EC && MO.EC.pop) || 'ease-out'});
@@ -143,9 +129,15 @@ function build(host) {
   const empty = el('div', 'plb-empty');
   const ep = el('p', null, t('plx_empty')); const ea = el('div', 'plb-ea');
   // 去挑歌：托盘收成一条，让出列表（S.forced 保持，空托盘也留着那一条）
-  const goPane = p => () => { S.open = false; paint(); showPane(p); };
+  // 选歌面板（picker.js）：歌曲库 = 面板里的"全部歌曲"二级视图；搜索 = 面板顶上的搜索框
+  const goPane = p => () => {
+    S.open = false; paint();
+    const P = window.PICK;
+    if (p === 'lib' && P && P.showView) P.showView('lib');
+    else { if (P && P.showView) P.showView('main'); const q = document.getElementById('q'); if (q) q.focus(); }
+  };
   const go1 = el('button', 'btn', t('plx_go_lib')); go1.type = 'button'; go1.onclick = goPane('lib');
-  const go2 = el('button', 'btn ghost', t('plx_go_search')); go2.type = 'button'; go2.onclick = goPane('add');
+  const go2 = el('button', 'btn ghost', t('plx_go_search')); go2.type = 'button'; go2.onclick = goPane('search');
   ea.append(go1, go2); empty.append(ep, ea);
   const err = el('div', 'plb-err'); err.setAttribute('role', 'alert');
   const ft = el('div', 'plb-ft'); const clr = el('button', 'btn ghost', t('plx_clear')); clr.type = 'button'; clr.onclick = () => clear();
@@ -197,10 +189,7 @@ function paint() {
     if (D.list.children[i] !== li) D.list.insertBefore(li, D.list.children[i] || null);
   });
 }
-function changed() {
-  document.querySelectorAll('.plb-plus[data-plb-id]').forEach(syncPlus);
-  paint();
-}
+function changed() { paint(); }
 function mount(host, o) {
   if (!host) return;
   if (!D || D.host !== host || !host.contains(D.root)) build(host);
@@ -220,7 +209,13 @@ const css = `
 .plb-host[data-state=open]{transform:none;transition:transform var(--d-slow) var(--ease-drawer)}
 .plb-host:not([data-state=hidden]) .plb{pointer-events:auto}
 html:not([data-motion=full]) .plb-host{transition:none!important}   /* 2.2 fix（QA-1 G2）：减少动效 / 关闭动效时托盘不滑动 */
-.drawer.plb-on .pane.on{padding-bottom:var(--plb-bar,60px)}
+/* 选歌面板（picker.js）里的托盘：#plb-slot 在面板底部、跟在 .pk-foot 后面，走文档流（不盖住列表）；收起 = 只剩一条 */
+.pk-plb.plb-host{position:relative;left:auto;bottom:auto;width:auto;min-width:0;z-index:auto;transform:none;transition:none;flex:none}
+.pk-plb.plb-host[data-state=hidden]{display:none}
+.pk-plb.plb-host[data-state=peek] .plb-body{display:none}
+.pk-plb.plb-host .plb{border:1px solid var(--line-strong);border-radius:var(--r-md);box-shadow:none;overflow:hidden}
+.pk-plb.plb-host .plb-bar{height:52px;padding:0 10px 0 6px}
+.pk-plb.plb-host .plb-body{padding:4px 12px 12px;max-height:min(40vh,320px)}
 .plb{background:var(--surface-3);border-top:1px solid var(--line-strong);box-shadow:0 -14px 28px color-mix(in srgb,var(--bg-deep) 60%,transparent)}
 .plb-bar{display:flex;align-items:center;gap:12px;height:var(--plb-bar,60px);padding:0 20px 0 12px}
 .plb-head{flex:1;min-width:0;display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:var(--r-md);color:var(--text);text-align:left;
@@ -264,18 +259,6 @@ html:not([data-motion=full]) .plb-host{transition:none!important}   /* 2.2 fix�
 .plb-err{font-size:12.5px;line-height:1.5;color:color-mix(in srgb,var(--danger) 55%,var(--text))}
 .plb-ft{display:flex;justify-content:flex-end}
 .plb-ft .btn{padding:5px 10px;font-size:12px}
-/* 行里的 ＋：放进托盘后换成勾（--gwen-hi：这是"我挑的"） */
-.plb-plus{flex:none;width:30px;height:30px;border-radius:var(--r-sm);display:grid;place-items:center;color:var(--muted);
-  border:1px solid var(--line-strong);background:transparent;cursor:pointer;
-  transition:color var(--d-fast) var(--ease-out),border-color var(--d-fast) var(--ease-out),background-color var(--d-fast) var(--ease-out)}
-.plb-plus svg{width:14px;height:14px}
-.plb-plus path{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;transition:opacity var(--d-fast) var(--ease-out)}
-.plb-plus .k{opacity:0}
-.plb-plus.on{color:var(--gwen-hi);border-color:var(--gwen);background:color-mix(in srgb,var(--gwen-lo) 30%,transparent)}
-.plb-plus.on .p{opacity:0}.plb-plus.on .k{opacity:1}
-@media (hover:hover) and (pointer:fine){.plb-plus:hover{color:var(--text);border-color:var(--text-2)}}
-.plb-plus:active{transform:scale(.94)}
-.plb-plus:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
 `;
 const st = document.createElement('style'); st.id = 'plbasket-css'; st.textContent = css; document.head.append(st);
 
@@ -351,6 +334,8 @@ async function importLink(url, scene) {
 }
 
 window.importLink = importLink;
-window.PLBasket = {mount, add, remove, toggle, has, clear, count, open, plus, setScene, importLink, linkKind,
+window.PLBasket = {mount, add, remove, toggle, has, clear, count, open, setScene, importLink, linkKind,
   _state: S};
+window.PLB = window.PLBasket;                       // 别名兜底（picker.js 早期按 PLB 写的）
+window.dispatchEvent(new Event('plb:ready'));       // picker.js 先加载：通知它把托盘挂进 #plb-slot
 })();

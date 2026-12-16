@@ -276,8 +276,8 @@ def test_tray_does_not_slide_with_reduced_motion(env):
     P.js("() => { SET.general.motion_level = 'lite'; MO.sync(); }")
     P.js("() => sessionStorage.clear()")
     P.js("() => openDrawer('dragon')")
-    P.p.wait_for_selector("#plb-host", state="attached")
-    tr = P.js("() => { const s = getComputedStyle(document.querySelector('#plb-host')); return [s.transitionProperty, s.transitionDuration]; }")
+    P.p.wait_for_selector("#plb-slot", state="attached")
+    tr = P.js("() => { const s = getComputedStyle(document.querySelector('#plb-slot')); return [s.transitionProperty, s.transitionDuration]; }")
     assert "transform" not in tr[0] or all(float(x.rstrip("s")) == 0 for x in tr[1].split(","))
     P.close()
 
