@@ -115,9 +115,10 @@ def test_ribbon_size_follows_window_immediately(env):
           {"id": "hf_sharpshooter", "state": "active"}, {"id": "hf_little_seamstress", "state": "active"}]
     P = open_page(env, stubs(party(mf)), lang="en", manual=False)
     P.p.wait_for_timeout(300)
-    sm = "() => [...document.querySelectorAll('#pt .pt-mem .fm-rb')].map(r => r.classList.contains('sm'))"
+    # UI 刷新 2.2：五人等宽竖列，卡宽在常见窗口都 < 300 → 小缎带；断言改成"缎带大小始终跟当前卡宽一致"，换窗口立即切换
+    sm = "() => [...document.querySelectorAll('#pt .pt-mem .fm-rb')].map(r => r.classList.contains('sm') === (r.closest('.pt-mem').clientWidth < 300))"
     cut = "() => [...document.querySelectorAll('#pt .pt-mem .rc-rib > .f')].filter(f => f.scrollWidth > f.clientWidth + 1).length"
-    assert not any(P.js(sm)) and P.js(cut) == 0
+    assert P.js(sm) and all(P.js(sm)) and P.js(cut) == 0
     n = len(P.calls)
     P.p.set_viewport_size({"width": 960, "height": 900})
     P.p.wait_for_timeout(300)
@@ -125,7 +126,7 @@ def test_ribbon_size_follows_window_immediately(env):
     assert not [c for c in P.calls[n:] if c[0] == "party_view"]                           # 不是等刷新换的
     P.p.set_viewport_size({"width": 1440, "height": 900})
     P.p.wait_for_timeout(300)
-    assert not any(P.js(sm)) and P.js(cut) == 0
+    assert all(P.js(sm)) and P.js(cut) == 0
     assert P.js("() => [...document.querySelectorAll('#pt .pt-mem.tfx')].every(r => Math.abs(r._tfx.G.W - r.clientWidth) < 1)")   # 横幅也按新尺寸
     assert not P.errs
     P.close()

@@ -358,13 +358,13 @@ function fitHeader() {
   while (f < FIT_MAX && (hd.scrollWidth > hd.clientWidth || tight())) set(++f);
   hd.removeAttribute('data-measuring');
   // 只留灯的纯状态芯片（客户端 / 阶段 / 对局）要能用 Tab 聚焦，聚焦时显示 data-tip；文字还在时不占 Tab 位
-  for (const id of ['c-lcu', 'c-phase', 'c-game']) { const c = document.getElementById(id); if (c) { if (f >= 5) setA(c, 'tabindex', '0'); else if (c.hasAttribute('tabindex')) c.removeAttribute('tabindex'); } }
+  for (const id of ['c-phase']) { const c = document.getElementById(id); if (c) { if (f >= 5) setA(c, 'tabindex', '0'); else if (c.hasAttribute('tabindex')) c.removeAttribute('tabindex'); } }
   fitting = false;
 }
-// 芯片全文：字面文字；客户端 / 对局只靠灯色表示连没连上，所以补上"· 开 / 关"
+// 芯片全文：字面文字；合并后的状态芯片（UI 刷新 2.2）连上客户端时灯 = 客户端，字 = 阶段 → 全文补上"客户端 · "
 function chipText(c) {
   const s = c.querySelector('span:not(.dot)'); let txt = s ? s.textContent.trim() : '';
-  if (txt && (c.id === 'c-lcu' || c.id === 'c-game')) txt += ' · ' + t(c.classList.contains('on') ? 'val_on' : 'val_off');
+  if (txt && c.id === 'c-phase' && c.classList.contains('on')) txt = t('chip_client') + ' · ' + txt;
   return txt;
 }
 // WS2：页面缩放守卫。Ctrl + 滚轮、触控板捏合（Chromium 里是带 ctrlKey 的 wheel）、Safari 的 gesture*、Ctrl/⌘ + ± / 0 都会缩放页面：
@@ -462,8 +462,6 @@ header[data-chips="dot"] .chip span:not(.dot){position:absolute;width:1px;height
 header:not([data-fit="0"]):not([data-fit="1"]) .np-text .k{display:none}
 header[data-chips="short"] .chip span:not(.dot){max-width:7.5em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 header[data-chips="dot"] .chip{padding:6px 9px;gap:0}
-/* 发布备注 1：客户端没连上时阶段芯片只写"未连接"，和客户端灯重复（客户端芯片的提示 / aria-label 已是"客户端 · 关"）→ 截短档起不显示 */
-header:not([data-chips="full"]) #c-lcu:not(.on) ~ #c-phase{display:none}
 header:is([data-fit="3"],[data-fit="4"],[data-fit="5"],[data-fit="6"],[data-fit="7"]) .brand h1{font-size:20px;letter-spacing:.14em}   /* 藏品牌字之前先收字距 */
 header:is([data-fit="6"],[data-fit="7"]) .brand h1{display:none}
 header[data-fit="7"]{--np-min:150px;padding-left:14px;padding-right:14px;gap:8px}   /* 窄窗（< 960 的视口：缩放 / 高 DPI / 浏览器兜底） */
@@ -475,7 +473,7 @@ header:not([data-chips="full"]) .chip[data-tip]:is(:hover,:focus-visible)::after
   font:500 12px/1.3 var(--sans);color:var(--text);background:rgba(10,16,34,.97);border:1px solid var(--line-strong);pointer-events:none}
 header .chips > :last-child .chip[data-tip]::after,header .chips > .chip:last-child[data-tip]::after{left:auto;right:0}   /* 最右边的芯片：提示向左展开，不伸出窗口 */
 header .dcwrap:has(.dcpop.on) .chip::after{display:none}
-header :is(#c-lcu,#c-phase,#c-game):focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
+header #c-phase:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
 `;
 document.head.append(css);
 

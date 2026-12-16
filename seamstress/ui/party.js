@@ -19,6 +19,11 @@ const visible = () => !W.NAV || NAV.page === 'party';
 // 设置（index.html 顶层的 `let SET`：不是 window 的属性，所以不能用 W.SET 判断）
 const GEN = () => (typeof SET !== 'undefined' && SET && SET.general) || null;
 const MKTS = ['dmg', 'tank', 'both'];
+// 阶段线（UI 刷新 2.2 §3.2）：客户端阶段 → 四段之一；-1 = 不在组排流程里（主页 / 没连客户端）
+const PH = ['lobby', 'champ', 'game', 'post'];
+const PH_OF = {Lobby: 0, Matchmaking: 0, ReadyCheck: 0, ChampSelect: 1, GameStart: 2, InProgress: 2, Reconnect: 2, WaitingForStats: 3, PreEndOfGame: 3, EndOfGame: 3};
+const relayOk = v => !!(v && v.relay && v.relay.configured && v.bets && !['no_relay', 'disabled'].includes(v.bets.reason));
+const NO_RELAY = ['no_relay', 'old_relay', 'disabled'];
 const MKT_GLYPH = {dmg: 'top_dmg_party', tank: 'tank', both: 'sp_both_crowns'};
 const POS = {TOP: 'top', JUNGLE: 'jg', MIDDLE: 'mid', MID: 'mid', BOTTOM: 'bot', BOT: 'bot', UTILITY: 'sup', SUPPORT: 'sup'};
 const posName = r => (POS[r] ? t('rc_pos_' + POS[r]) : '');
@@ -92,13 +97,17 @@ function build() {
   const host = document.querySelector('#scr-party .party-ph') || document.querySelector('#scr-party .content');
   if (!host) return false;
   root = h('div', 'content pt'); root.id = 'pt';
+  // UI 刷新 2.2 §3.2（量体台 + 一本账）：标题行 = 组排 + 阶段线（大厅 → 英雄选择 → 对局 → 结算，针停在当前阶段）+ "跟随谁"芯片；
+  // 主角 = 五列等宽成员布片（我第一列）；押注带只在开盘后出现（没开盘一行、没连中转不出现）；右栏 = 一本账（余额 + 今天还能赚 + 币榜）+ 常一起排的人
   root.innerHTML = `
-  <div class="pt-head"><h2 class="pt-h2"></h2><span class="pt-phase"></span></div>
+  <div class="pt-head"><h2 class="pt-h2"></h2><div class="pt-phase" role="img"><span class="pt-ndl" aria-hidden="true"></span></div><span class="pt-recon" hidden></span></div>
   <div class="pt-grid">
     <div class="pt-main">
-      <section class="pt-card pt-squad" aria-labelledby="pt-sq-h"><h3 id="pt-sq-h" class="pt-h3"></h3><p class="pt-sub" data-k="pt_squad_sub"></p><div class="pt-mems" role="list"></div></section>
+      <section class="pt-card pt-squad" aria-labelledby="pt-sq-h"><h3 id="pt-sq-h" class="sr-only"></h3><div class="pt-mems" role="list"></div></section>
+      <section class="pt-setup" hidden><div class="tx"><b></b><p></p><p class="more" hidden></p></div><button type="button" class="btn" data-act="relay-what"></button><button type="button" class="btn fill" data-act="relay"></button></section>
       <section class="pt-card pt-bets" aria-labelledby="pt-bt-h">
-        <div class="pt-bhead"><span class="pt-pill"></span><h3 id="pt-bt-h" class="sr-only"></h3><p class="pt-bline"></p><span class="pt-timer"></span></div>
+        <div class="pt-bhead"><span class="pt-pill"></span><h3 id="pt-bt-h" class="pt-btt"></h3><p class="pt-bline"></p><span class="pt-timer"></span></div>
+        <div class="pt-tl" hidden><i class="done"></i></div>
         <div id="pt-duels"></div>
         <div class="pt-closed" hidden></div>
         <div class="pt-mkts"></div>
@@ -107,17 +116,23 @@ function build() {
       </section>
     </div>
     <aside class="pt-side">
-      <!-- 币榜仍在最上（E.7b）；好友紧跟其后，1440×900 不沉到折线以下（gate U5 N7 / PM 终审）；今日赚币放最后（设计稿同样是好友在上、赚币在下） -->
-      <section class="pt-card pt-board" aria-labelledby="pt-bd-h"></section>
+      <!-- 一本账（DESIGN §3.2）：余额 + 今日净额、今天还能赚（.pt-earn）、币榜（.pt-board，中转可用时才有）；"与队友输赢""今日手续费"进明细抽屉 -->
+      <section class="pt-card pt-ledger" aria-labelledby="pt-er-h"><div class="pt-earn"></div><div class="pt-board" aria-labelledby="pt-bd-h"></div></section>
       <section class="pt-card pt-friends" aria-labelledby="pt-fr-h"></section>
-      <section class="pt-card pt-earn" aria-labelledby="pt-er-h"></section>
     </aside>
   </div>`;
   host.replaceWith(root);
   const q = s => root.querySelector(s);
-  els = {h2: q('.pt-h2'), phase: q('.pt-phase'), mems: q('.pt-mems'), sqh: q('#pt-sq-h'), pill: q('.pt-pill'), bth: q('#pt-bt-h'), bline: q('.pt-bline'),
+  els = {h2: q('.pt-h2'), phase: q('.pt-phase'), ndl: q('.pt-ndl'), recon: q('.pt-recon'), mems: q('.pt-mems'), sqh: q('#pt-sq-h'), pill: q('.pt-pill'), bth: q('#pt-bt-h'), bline: q('.pt-bline'),
     timer: q('.pt-timer'), closed: q('.pt-closed'), mkts: q('.pt-mkts'), rules: q('.pt-rules'), banner: q('.pt-banner'), board: q('.pt-board'),
-    earn: q('.pt-earn'), friends: q('.pt-friends'), bets: q('.pt-bets')};
+    earn: q('.pt-earn'), friends: q('.pt-friends'), bets: q('.pt-bets'), setup: q('.pt-setup'), tl: q('.pt-tl')};
+  // 阶段线：四段，针停在当前阶段
+  PH.forEach((k, i) => { if (i) els.phase.append(h('i', 'ln')); const st = h('span', 'st'); st.dataset.i = i; els.phase.append(st); });
+  els.phase.append(els.ndl);
+  els.ndl.innerHTML = '<svg viewBox="0 0 16 10" aria-hidden="true"><path class="sh" d="M1 5H12"/><path class="tp" d="M12 5L15.5 5"/><ellipse class="ey" cx="3.2" cy="5" rx="1.6" ry=".9"/></svg>';
+  // "组排·跟随？"芯片（index.html 顶栏 → 组排页标题行，George 2026-12-16 同意）：同一个元素，renderParty() 照常更新它
+  const cp = document.getElementById('c-party');
+  if (cp) { cp.classList.add('pt-follow'); els.recon.after(cp); }
   root.addEventListener('click', onClick);
   // 顶栏币胶囊（C.7：18px 珍珠币 + 余额 + 平针；有欠款时右侧别针 + 欠条 + 欠款数）
   const hd = document.querySelector('header'), brand = hd && hd.querySelector('.brand');
@@ -207,8 +222,9 @@ function render() {
   els.bth.textContent = t('party_bets_title');
   root.querySelectorAll('[data-k]').forEach(e => { e.textContent = t(e.dataset.k); });
   const v = S.view;
-  els.phase.textContent = v && v.phase ? (typeof phaseName === 'function' ? phaseName(v.phase) : v.phase) : '';
+  renderPhase(v);
   renderMembers(v);
+  renderSetup(v);
   renderBets(v);
   renderBoard(); renderEarn(); renderFriends(); renderDebt();
   renderKnot(v);
@@ -216,42 +232,104 @@ function render() {
 }
 
 function memKind(m) { return m.me ? 'me' : !m.seamstress ? 'none' : m.old ? 'old' : 'on'; }
+// 阶段线：四段文字 + 走过的段 --gwen 实线、没到的粉笔点线；针停在当前阶段前。换阶段 = 针沿线走过去（词汇表"阶段切换"：--d-hero --ease-sew）
+function renderPhase(v) {
+  const ph = v && v.phase ? v.phase : (typeof lastPhase !== 'undefined' ? lastPhase : 'None');
+  const at = PH_OF[ph] != null ? PH_OF[ph] : -1;
+  const sts = [...els.phase.querySelectorAll('.st')], lns = [...els.phase.querySelectorAll('.ln')];
+  sts.forEach((e, i) => { e.textContent = t('pb_ph_' + PH[i]); e.classList.toggle('on', i === at); e.classList.toggle('done', i < at); });
+  lns.forEach((e, i) => e.classList.toggle('done', i < at));
+  els.phase.setAttribute('aria-label', t('pb_phase_l', {x: at < 0 ? (typeof phaseName === 'function' ? phaseName(ph) : ph) : t('pb_ph_' + PH[at])}));
+  els.ndl.hidden = at < 0;
+  const rec = !!(v && v.relay && v.relay.configured && (v.relay.error === 'reconnecting' || (v.bets && v.bets.reason === 'offline')));
+  els.recon.hidden = !rec; els.recon.textContent = t('pb_reconnecting');
+  if (at < 0) { S.phAt = at; return; }
+  const x = sts[at].offsetLeft - 20;
+  const from = S.phX;
+  els.ndl.style.transform = `translateX(${x}px)`;
+  if (S.phAt != null && S.phAt >= 0 && S.phAt !== at && from != null && visible()) {
+    const lv = lvl();
+    if (lv === 'full') els.ndl.animate([{transform: `translateX(${from}px)`}, {transform: `translateX(${x}px)`}], {duration: D().hero, easing: EC().sew});
+    else if (lv === 'lite') els.ndl.animate([{opacity: 0}, {opacity: 1}], {duration: D().lite, easing: 'linear'});
+  }
+  S.phAt = at; S.phX = x;
+}
+// 没连中转：一块行动带"设置中转"（DESIGN §3.3）；中转版本旧：同一块换成"中转需要更新"
+function renderSetup(v) {
+  const reason = v && v.bets ? v.bets.reason : '';
+  const show = !S.err && !!v && stateOf(v) === 'closed' && NO_RELAY.includes(reason);
+  els.setup.hidden = !show;
+  if (!show) return;
+  const old = reason === 'old_relay';
+  els.setup.classList.toggle('old', old);
+  els.setup.querySelector('b').textContent = t(old ? 'pb_old_t' : 'pb_setup_t');
+  els.setup.querySelector('.tx p').textContent = t(old ? 'pb_old_d' : 'pb_setup_d');
+  els.setup.querySelector('.more').textContent = t('pb_setup_what_d');
+  const w = els.setup.querySelector('[data-act=relay-what]'); w.textContent = t('pb_setup_what'); w.hidden = old;
+  w.setAttribute('aria-expanded', String(!els.setup.querySelector('.more').hidden));
+  els.setup.querySelector('[data-act=relay]').textContent = t(old ? 'pb_redeploy' : 'party_relay_setup');
+}
+function chalkBlock(kind) {
+  const e = h('div', 'pt-mem slot pt-chalk k-' + kind); e.setAttribute('role', 'listitem');
+  const rings = h('div', 'pt-rings');
+  for (let i = 0; i < 4; i++) rings.append(avatar('', 'none'));
+  rings.querySelectorAll('.ini').forEach(x => { x.textContent = ''; });
+  const tx = h('div', 'pt-ctx');
+  tx.append(h('b', null, t(kind === 'solo' ? 'pb_solo_t' : kind === 'error' ? 'pt_err_view' : 'pb_nolobby_t')));
+  if (kind !== 'error') tx.append(h('p', null, t(kind === 'solo' ? 'pb_solo_d' : 'pb_nolobby_d')));
+  e.append(rings, tx);
+  if (kind === 'solo') { const b = h('button', 'btn', t('pt_copy_invite')); b.type = 'button'; b.dataset.act = 'invite'; e.append(b); }
+  if (kind === 'error') { const b = h('button', 'btn', t('pt_retry')); b.type = 'button'; b.dataset.act = 'retry'; e.append(b); if (S.err) e.title = String(S.err); }
+  return e;
+}
 function renderMembers(v) {
-  const list = (v && Array.isArray(v.members)) ? v.members : [];
+  const raw = (v && Array.isArray(v.members)) ? v.members : [];
+  const list = raw.filter(m => m.me).concat(raw.filter(m => !m.me));          // 我永远第一列，其余按客户端大厅顺序
   const prev = S.members, next = new Map(), animate = visible() && prev.size > 0;
-  const frag = [];
+  const frag = [], relay = relayOk(v);
+  els.mems.classList.toggle('skel', !v && !S.err);
+  if (!v && !S.err) {                                                          // 加载：五列静态布纹骨架（不扫光）
+    for (let i = 0; i < 5; i++) { const e = h('div', 'pt-mem skel'); e.setAttribute('aria-hidden', 'true'); frag.push(e); }
+    els.mems.replaceChildren(...frag); S.members = next; return;
+  }
   list.forEach((m, i) => {
     const key = m.pid || ('n:' + m.name + ':' + i), kind = memKind(m);
     const row = h('div', 'pt-mem ' + kind); row.setAttribute('role', 'listitem'); row.dataset.key = key;
+    row.append(h('div', 'pt-pos', posName(m.role) || ' '));
+    if (kind === 'on') row.append(h('i', 'pt-ondot'));
     const av = avatar(m.name, kind);
     const tx = h('div', 'pt-mtx'), nm = h('div', 'pt-mname');
     const b = h('b', null, m.name || '—'); b.title = m.name + (m.tag ? '#' + m.tag : ''); nm.append(b);
     if (m.me) nm.append(h('span', 'pt-you', t('pt_you')));
-    if (kind === 'none') nm.append(h('span', 'pt-flag chalk', t('pt_no_app')));
-    if (kind === 'old') nm.append(h('span', 'pt-flag warn', t('pt_need_update')));
-    const sub = [posName(m.role), m.level ? t('pt_lv', {n: m.level}) : '', m.friend && num(m.friend.games) ? t('pt_games_n', {n: fmt(m.friend.games)}) : ''].filter(Boolean);
+    const sub = [m.level ? t('pt_lv', {n: m.level}) : '', m.me && m.version ? m.version : '', m.friend ? t('pb_friend') : '',
+      kind === 'old' ? t('pb_ver_old', {v: m.version || '—'}) : '', kind === 'none' && !m.me ? (relay ? t('pt_no_app') : t('pb_after_relay')) : ''].filter(Boolean);
     const ms = h('div', 'pt-msub', sub.join(' · ')); ms.title = ms.textContent; tx.append(nm, ms);
     row.append(av, tx);
     const right = h('div', 'pt-mright');
+    const rb = h('div', 'pt-rb'); rb.dataset.pid = m.pid || ''; right.append(rb);      // U6：称号缎带插在这里（只缎带，不整卡平铺，BL 2-1）
     if (m.friend && num(m.friend.affinity) != null) {
-      const af = h('div', 'pt-aff'); af.append(h('span', null, t('pt_aff', {n: fmt(m.friend.affinity)})), seam(m.friend.affinity));
+      const af = h('div', 'pt-aff'); af.append(h('span', null, t('pb_with_me', {g: fmt(m.friend.games), a: fmt(m.friend.affinity)})));
       af.title = t('pt_aff_tip'); right.append(af);
     }
-    const rb = h('div', 'pt-rb'); rb.dataset.pid = m.pid || ''; right.append(rb);      // U6：称号缎带插在这里
+    if (kind === 'old') right.append(h('div', 'pt-flag warn', t('pb_need_update_bet')));
     row.append(right);
-    row.setAttribute('aria-label', [m.name, m.me ? t('pt_you') : '', kind === 'on' ? t('pt_online') : kind === 'none' ? t('pt_no_app') : kind === 'old' ? t('pt_need_update') : '', sub.join(' · ')].filter(Boolean).join('，'));
+    row.setAttribute('aria-label', [m.name, m.me ? t('pt_you') : '', posName(m.role), kind === 'on' ? t('pt_online') : '', sub.join(' · ')].filter(Boolean).join('，'));
     next.set(key, kind);
     frag.push(row);
     if (animate && kind === 'on' && prev.get(key) !== 'on') row._light = true;
   });
-  for (let i = list.length; i < 5 && list.length; i++) {
+  const reason = v && v.bets ? v.bets.reason : '';
+  const inLobby = v && typeof v.in_lobby === 'boolean' ? v.in_lobby : list.length > 1 || reason === 'solo';
+  if (S.err && !v) frag.push(chalkBlock('error'));
+  else if (!inLobby || !list.length) {                                         // 没进大厅：我一列 + 一整块粉笔区（一个空状态，不是四个同样的虚线框）
+    if (!list.length) { const me = h('div', 'pt-mem slot'); me.setAttribute('role', 'listitem'); me.append(avatar('', 'none')); frag.push(me); }
+    frag.push(chalkBlock('nolobby'));
+  } else if (list.length === 1 && reason === 'solo') frag.push(chalkBlock('solo'));
+  else for (let i = list.length; i < 5; i++) {
     const e = h('div', 'pt-mem slot'); e.setAttribute('role', 'listitem');
-    e.append(avatar('', 'none'), h('div', 'pt-mtx', t('pt_empty_slot'))); frag.push(e);
+    e.append(h('div', 'pt-pos', ' '), avatar('', 'none'), h('div', 'pt-mtx', t('pt_empty_slot'))); frag.push(e);
   }
-  if (!list.length) {
-    const e = h('div', 'pt-mem slot'); e.setAttribute('role', 'listitem');
-    e.append(avatar('', 'none'), h('div', 'pt-mtx', t(v && v.bets && v.bets.reason === 'solo' ? 'pt_empty_slot' : 'pt_no_lobby'))); frag.push(e);
-  }
+  if (S.err && !v && visible() && lvl() === 'full') MO.wait(0).then(() => { const c = els.mems.querySelector('.k-error'); if (c) c.animate([{transform: 'none'}, {transform: 'translateX(-4px)'}, {transform: 'translateX(4px)'}, {transform: 'translateX(-4px)'}, {transform: 'translateX(4px)'}, {transform: 'none'}], {duration: D().shake, easing: 'linear'}); });
   // U6：行键序不变时原地换内容——挂着 ID 横幅（.tfx-l）的行保留横幅层，播放中的轮询刷新不会把动画切断
   const olds = [...els.mems.children];
   if (olds.length === frag.length && olds.every((o, i) => o.dataset.key && o.dataset.key === frag[i].dataset.key)) {
@@ -309,12 +387,13 @@ function renderBets(v) {
   els.pill.className = 'pt-pill s-' + (S.err ? 'error' : st);
   els.bline.textContent = S.err ? '' : st === 'closed' ? t('bets_reason_' + (reason || 'phase')) : t('pt_line_' + st);
   els.rules.textContent = t('pt_rules') + ' ' + t('bet_fee_note');
-  // 关闭态：空状态插画 + 下一步按钮（分镜 §5.1 空状态）
-  const closedEmpty = !S.err && st === 'closed' && ['no_relay', 'old_relay', 'solo', 'not_party', 'disabled', 'offline'].includes(reason);
-  els.closed.hidden = !(closedEmpty || S.err);
-  if (!els.closed.hidden) els.bline.textContent = '';                    // 空状态面板里已经写了这句，不重复
-  if (!els.closed.hidden) renderClosed(S.err ? 'error' : reason);
-  const showMk = !S.err && !closedEmpty;
+  // UI 刷新 2.2 §3.2：押注带只在开盘后（open / locked / settling / settled / cancelled）完整出现；没开盘 = 一行；
+  // 没连中转 / 中转旧 → 整条不出现（行动带"设置中转"代替）；组排数据出错 → 量体台里一行"没拿到 · 重试"，押注带不出现
+  const closed = st === 'closed';
+  els.bets.hidden = !!S.err || (closed && NO_RELAY.includes(reason));
+  els.bets.classList.toggle('one', closed);
+  els.closed.hidden = true;
+  const showMk = !S.err && !closed;
   els.mkts.hidden = !showMk; els.rules.hidden = !showMk;
   if (showMk) renderMarkets(v, st);
   renderTimer(v, st);
@@ -327,31 +406,21 @@ function renderBets(v) {
   if (S.prevState === 'open' && st === 'locked' && round === S.prevRound && visible()) playLock();
   S.prevState = st; S.prevRound = round;
 }
-function renderClosed(reason) {
-  const c = els.closed; c.replaceChildren();
-  c.className = 'pt-closed r-' + reason;
-  const art = sv('svg', {viewBox: '0 0 220 56', class: 'pt-cutouts', 'aria-hidden': 'true'});
-  for (let i = 0; i < 5; i++) { const x = 6 + i * 43; sv('rect', {x, y: 8, width: 36, height: 40, rx: 5, class: 'cp'}, art); sv('path', {d: `M${x + 15} 8l3 4 3-4`, class: 'nt'}, art); }
-  const tx = h('p', 'pt-ctext', reason === 'error' ? t('pt_err_view') : t('bets_reason_' + reason));
-  if (reason === 'error') tx.title = String(S.err);                       // 原始错误只放 tooltip（诊断用），正文不出内部字符串
-  c.append(art, tx);
-  let b = null;
-  if (reason === 'error') { b = h('button', 'btn', t('pt_retry')); b.dataset.act = 'retry'; }
-  else if (reason === 'no_relay' || reason === 'old_relay' || reason === 'disabled') { b = h('button', 'btn fill', t('party_relay_setup')); b.dataset.act = 'settings'; }
-  else if (reason === 'solo') { b = h('button', 'btn fill', t('pt_copy_invite')); b.dataset.act = 'invite'; }
-  if (b) { b.type = 'button'; c.append(b); }
-  if (reason === 'error' && visible() && lvl() === 'full') c.animate([{transform: 'none'}, {transform: 'translateX(-4px)'}, {transform: 'translateX(4px)'}, {transform: 'translateX(-4px)'}, {transform: 'translateX(4px)'}, {transform: 'none'}],
-    {duration: D().shake, easing: 'linear'});
-}
 function renderTimer(v, st) {
   clearTimeout(S.tid);
   const b = v && v.bets;
+  els.tl.hidden = true;
   if (st !== 'open' || S.err) { els.timer.textContent = ''; return; }          // 锁定态不再在计时位重复"已锁定"（胶囊 + 布标已经写了，gate U5 N10）
   if (b.timer == null || num(b.timer) == null) { els.timer.textContent = t('pt_lock_at'); return; }
-  if (S.timerRound !== b.round || S.timerBase !== b.timer) { S.timerRound = b.round; S.timerBase = b.timer; S.timerT = Date.now(); }
+  if (S.timerRound !== b.round) S.timerMax = 0;
+  if (S.timerRound !== b.round || S.timerBase !== b.timer) { S.timerRound = b.round; S.timerBase = b.timer; S.timerT = Date.now(); S.timerMax = Math.max(S.timerMax || 0, num(b.timer)); }
+  // 倒计时线（DESIGN §3.4）：已过 = --gwen 实线、剩余 = 粉笔；每秒只改一次 scaleX（不插值、不循环）；剩 10 秒起剩余段变 --warn
+  els.tl.hidden = false;
   const step = () => {
     const left = Math.max(0, Math.round(S.timerBase - (Date.now() - S.timerT) / 1000));
     els.timer.textContent = t('pt_lock_in', {t: String(Math.floor(left / 60)).padStart(2, '0') + ':' + String(left % 60).padStart(2, '0')});
+    els.tl.firstChild.style.transform = `scaleX(${(1 - left / Math.max(1, S.timerMax || 1)).toFixed(3)})`;
+    els.tl.classList.toggle('warn', left <= 10);
     if (left > 0) S.tid = setTimeout(step, 1000);
   };
   step();
@@ -370,6 +439,7 @@ function mktCard(id) {
   form.append(lab, inp, btn);
   c.append(hd, h('p', 'pt-mdesc'), h('ul', 'pt-stakes'), h('div', 'pt-pool'), h('p', 'pt-mine'), form, h('p', 'pt-prev'), h('p', 'pt-merr'));
   c.querySelector('.pt-merr').setAttribute('role', 'alert');
+  c.querySelector('.pt-prev').hidden = true;          // 没输入就没有预估（盘口卡现在只在开盘后才建，不再先经过 closed 那一轮去隐藏）
   // 只收整数：不再把非数字删掉后拼起来（"1.5" 曾变成 15、"−5e3.7" 变成 537，gate U5 N3）。原样留着让人看到哪里不对，直接提示
   inp.addEventListener('input', () => {
     const raw = amtOf(inp.value);
@@ -632,7 +702,10 @@ function confirmLoan(id, need, opener) {
 function renderBoard() {
   const c = els.board; if (!c) return;
   const bd = S.board, hd = h('div', 'pt-chd');
-  const h3 = h('h3', 'pt-h3', t('party_board_title')); h3.id = 'pt-bd-h'; hd.append(h3);
+  // 账本里的币榜段（DESIGN §3.2）：只在中转可用（或离线但有上次的数据）时出现；没连中转时整段不出现，不放虚线提示
+  const has = bd && !bd.err && (bd.relay === 'ok' || bd.relay === 'offline') && Array.isArray(bd.rows) && bd.rows.length;
+  c.hidden = !has && !(bd && bd.err) && !(S.view && relayOk(S.view) && !bd);
+  const h3 = h('h4', 'pt-h4', t('pb_board_today')); h3.id = 'pt-bd-h'; hd.append(h3);
   const more = h('button', 'pt-more'); more.type = 'button'; more.dataset.act = 'share'; more.setAttribute('aria-haspopup', 'true');
   more.setAttribute('aria-label', t('pt_share_menu')); more.title = t('pt_share_menu');
   more.innerHTML = '<svg viewBox="0 0 16 4" aria-hidden="true"><circle cx="2" cy="2" r="1.4"/><circle cx="8" cy="2" r="1.4"/><circle cx="14" cy="2" r="1.4"/></svg>';
@@ -656,36 +729,15 @@ function renderBoard() {
       if (r.mark === 'least') { const m = looseEnd(); nm.append(m); li.title = t('pt_least'); }
       const bal = h('span', 'bal');
       if (r.hidden || r.bal == null) bal.append(h('span', 'muted', t('pt_hidden_bal')));
-      else bal.append(h('span', 'n', fmt(r.bal)), coin14());
+      else bal.append(h('span', 'n', fmt(r.bal)));
+      if (!r.hidden && num(r.today) != null && rows.length > 1) bal.append(h('span', 'td ' + tone(r.today), sgn(r.today)));
       li.append(nm, bal);
       li.setAttribute('aria-label', `${rk(r) == null ? '' : rk(r) + '. '}${r.name}${r.me ? '（' + t('pt_you') + '）' : ''} ${r.hidden ? t('pt_hidden_bal') : fmt(r.bal)}${r.mark === 'most' ? ' · ' + t('pt_most') : r.mark === 'least' ? ' · ' + t('pt_least') : ''}`);
       ol.append(li);
     });
     out.push(ol);
     if (rows.length <= 1 && bd.relay === 'ok') out.push(h('p', 'pt-sub', t('pt_board_only_me')));
-    const pub = rows.filter(r => !r.hidden && num(r.today) != null).sort((a, b) => b.today - a.today);
-    if (pub.length && rows.length > 1) {
-      const tp = h('div', 'pt-today'); tp.append(h('span', 'k', t('pt_today_pl')));
-      pub.forEach(r => { const x = h('span', 'it'); x.append(document.createTextNode(r.name + ' '), h('b', tone(r.today), sgn(r.today))); tp.append(x); });
-      out.push(tp);
-    }
-    const vs = Array.isArray(bd.vs) ? bd.vs : [];
-    if (vs.length) {
-      const sec = h('div', 'pt-vs'); sec.append(h('div', 'k', t('pt_vs_title')));
-      vs.forEach(x => {
-        const r = h('div', 'pt-vsr'), a = h('div', 'l1');
-        a.append(h('span', 'nm', x.name || '—'));
-        // 窄栏先截"今日赢 / 输"这段说明（悬停看全文），名字和今日净额不截（发布备注 5：es 960 名字只剩 1 个字）
-        const tdx = t('pt_vs_today', {w: sgn(x.today_won), l: sgn(-(num(x.today_lost) || 0))}), tx = h('span', 'tx', tdx);
-        tx.title = tdx;
-        const td = h('span', 'td'); td.append(tx, h('b', tone(x.today_net), sgn(x.today_net)));
-        a.append(td);
-        r.append(a, h('div', 'l2', t('pt_vs_all', {n: sgn(x.all_net), w: fmt(x.all_won), l: fmt(x.all_lost), g: fmt(x.games)})));
-        sec.append(r);
-      });
-      out.push(sec);
-    }
-    out.push(h('p', 'pt-fees', t('pt_fees_today', {x: sgn(-(num(bd.fees_today) || 0))})));
+    // 今日盈亏并进每行（余额右边的 ±）；"与队友输赢""今日手续费"进明细抽屉（fillLedger）
     c.replaceChildren(...out);
     // 换位：translateY --d-base --ease-in-out（≤ 5 行，FLIP）
     if (visible() && lvl() === 'full' && prevPos.size) ol.querySelectorAll('.pt-brow').forEach(li => {
@@ -698,14 +750,41 @@ function renderBoard() {
   c.replaceChildren(...out);
 }
 
+// 明细抽屉里的"与队友输赢 / 今日手续费"（原币榜卡下半段，UI 刷新 2.2 移到这里）
+function vsBlock() {
+  const bd = S.board; if (!bd || bd.err) return null;
+  const vs = Array.isArray(bd.vs) ? bd.vs : [];
+  const sec = h('section', 'pt-psec pt-vs'); sec.append(h('h4', null, t('pt_vs_title')));
+  vs.forEach(x => {
+    const r = h('div', 'pt-vsr'), a = h('div', 'l1');
+    a.append(h('span', 'nm', x.name || '—'));
+    // 窄栏先截"今日赢 / 输"这段说明（悬停看全文），名字和今日净额不截（发布备注 5：es 960 名字只剩 1 个字）
+    const tdx = t('pt_vs_today', {w: sgn(x.today_won), l: sgn(-(num(x.today_lost) || 0))}), tx = h('span', 'tx', tdx);
+    tx.title = tdx;
+    const td = h('span', 'td'); td.append(tx, h('b', tone(x.today_net), sgn(x.today_net)));
+    a.append(td);
+    r.append(a, h('div', 'l2', t('pt_vs_all', {n: sgn(x.all_net), w: fmt(x.all_won), l: fmt(x.all_lost), g: fmt(x.games)})));
+    sec.append(r);
+  });
+  if (!vs.length) sec.append(h('p', 'pt-sub', t('pt_log_empty')));
+  sec.append(h('p', 'pt-fees', t('pt_fees_today', {x: sgn(-(num(bd.fees_today) || 0))})));
+  return sec;
+}
+
 // ---------- 今日赚 SS币 + 欠款 ----------
 function renderEarn() {
   const c = els.earn; if (!c) return;
   const co = S.coins, out = [];
-  const h3 = h('h3', 'pt-h3', t('pt_earn_title')); h3.id = 'pt-er-h';
-  const hd = h('div', 'pt-chd'); hd.append(h3);
-  const lg = h('button', 'btn ghost sm', t('pt_ledger_btn')); lg.type = 'button'; lg.dataset.act = 'ledger'; hd.append(lg);
-  out.push(hd, h('p', 'pt-sub', t('pt_earn_sub')));
+  // 账本（DESIGN §3.2）：余额大数字 + 今日净额 → "今天还能赚" + 明细 ›（打开币明细抽屉）
+  const top = h('div', 'pt-lgtop'), h3 = h('h3', 'sr-only', t('pb_ledger')); h3.id = 'pt-er-h';
+  const big = h('b', 'pt-big', co && !co.err ? fmt(co.balance) : (els.cap && els.cap._bal != null ? fmt(els.cap._bal) : '—'));
+  const tn = co && !co.err ? (num(co.today_net) != null ? num(co.today_net) : (co.rules || []).reduce((a, r) => a + (num(r.earned) || 0), 0)) : null;
+  const td = h('span', 'pt-tdn');
+  if (tn != null) { td.append(document.createTextNode(t('pb_today') + ' ')); td.append(h('b', tone(tn), sgn(tn))); }
+  top.append(h3, big, h('span', 'pt-unit', t('pb_unit')), td);
+  const hd = h('div', 'pt-chd pt-lgh'); hd.append(h('h4', 'pt-h4', t('pb_can_earn')));
+  const lg = h('button', 'pt-link', t('pb_detail')); lg.type = 'button'; lg.dataset.act = 'ledger'; hd.append(lg);
+  out.push(top, hd);
   if (!co) out.push(h('p', 'pt-sub', t('pt_loading')));
   else if (co.err) out.push(h('p', 'pt-sub bad', t('pt_err_generic')));
   else {
@@ -735,7 +814,7 @@ function renderEarn() {
       li.setAttribute('aria-label', `${label} ${val}${done ? ' · ' + t('pt_done') : ''}`);
       ul.append(li);
     }
-    out.push(ul);
+    out.push(ul, h('p', 'pt-reset', t('pb_reset')));
   }
   c.replaceChildren(...out);
 }
@@ -756,24 +835,23 @@ const ago = ts => { const s = Math.max(0, Date.now() / 1000 - (num(ts) || 0)); r
 // ---------- 好友 ----------
 function renderFriends() {
   const c = els.friends; if (!c) return;
-  const h3 = h('h3', 'pt-h3', t('party_friends_title')); h3.id = 'pt-fr-h';
-  const out = [h3, h('p', 'pt-sub', t('pt_friends_sub'))];
+  // 常一起排的人（DESIGN §3.2）：一排头像胶囊（在线点 + 名字 + 同排局数），点开现有的好友抽屉
+  const hd = h('div', 'pt-chd'), h3 = h('h3', 'pt-h4', t('pb_mates')); h3.id = 'pt-fr-h'; hd.append(h3);
+  const out = [hd];
   const fr = S.friends;
   if (!fr) out.push(h('p', 'pt-sub', t('pt_loading')));
   else if (fr.err) out.push(h('p', 'pt-sub bad', t('pt_err_generic')));
-  else if (!fr.length) { const e = h('div', 'pt-empty'); e.append(h('p', null, t('pt_friends_empty'))); out.push(e); }
+  else if (!fr.length) out.push(h('p', 'pt-sub', t('pb_mates_empty')));
   else {
+    const all = !!S.frAll, list = all ? fr.slice(0, 30) : fr.slice(0, 6);
+    if (fr.length > 6) { const m = h('button', 'pt-link', all ? t('pb_mates_less') : t('pb_mates_all', {n: fmt(fr.length)})); m.type = 'button'; m.dataset.act = 'mates'; m.setAttribute('aria-expanded', String(all)); hd.append(m); }
+    else hd.append(h('span', 'pt-cnt', fmt(fr.length)));
     const ul = h('ul', 'pt-frl');
-    fr.slice(0, 30).forEach(f => {
+    list.forEach(f => {
       const li = h('li'), b = h('button', 'pt-fr' + (f.online ? ' on' : ' off')); b.type = 'button'; b.dataset.act = 'friend'; b.dataset.pid = f.pid;
-      const tx = h('span', 'tx'), nm = h('span', 'nm'); nm.append(h('b', null, f.name || '—'));
-      if (!f.online) nm.append(h('span', 'pt-flag chalk', t('pt_offline')));
-      const sub = [posName(f.main_role), f.online ? '' : t('pt_last_seen', {x: ago(f.last_t)})].filter(Boolean).join(' · ');
-      tx.append(nm, h('span', 'sb', sub || ' '));
-      const st = h('span', 'st');
-      [['pt_games', fmt(f.games)], ['pt_wr', num(f.wr) != null ? Math.round(f.wr * 100) + '%' : '—'], ['pt_affinity', fmt(f.affinity)]].forEach(([k, v]) => { const x = h('span'); x.append(h('b', null, v), h('small', null, t(k))); st.append(x); });
-      const af = seam(f.affinity, 120); af.classList.add('wide');
-      b.append(avatar(f.name, f.online ? 'on' : 'none'), tx, st, af);
+      const a = h('span', 'a', ini(f.name)); a.append(h('i'));
+      b.append(a, h('span', 'nm', f.name || '—'), h('small', null, t('pb_mates_games', {n: fmt(f.games)})));
+      b.title = [f.name, f.online ? t('pt_online') : t('pt_last_seen', {x: ago(f.last_t)}), posName(f.main_role)].filter(Boolean).join(' · ');
       b.setAttribute('aria-label', `${f.name}，${f.online ? t('pt_online') : t('pt_offline')}，${t('pt_games')} ${fmt(f.games)}，${t('pt_wr')} ${num(f.wr) != null ? Math.round(f.wr * 100) + '%' : '—'}，${t('pt_affinity')} ${fmt(f.affinity)}`);
       li.append(b); ul.append(li);
     });
@@ -929,6 +1007,7 @@ function fillLedger(bd, co) {
   } else loan.append(h('p', 'pt-sub', t('pt_no_debt')));
   if (ln.pending && num(ln.pending.amount) > 0) loan.append(h('p', 'pt-note', t('pt_pending_loan', {x: fmt(ln.pending.amount)})));
   out.push(loan);
+  const vs = vsBlock(); if (vs) out.push(vs);
   const lg = h('section', 'pt-psec'); lg.append(h('h4', null, t('pt_log_title')));
   const ul = h('ul', 'pt-log'), lang = (typeof LANG !== 'undefined' && LANG === 'zh') ? 'zh' : 'en';
   (co.log || []).slice(0, 50).forEach(r => {
@@ -970,6 +1049,10 @@ function onClick(e) {
   const act = a.dataset.act;
   if (act === 'retry') load();
   else if (act === 'settings' && typeof openSettings === 'function') openSettings('party');
+  else if (act === 'relay') {                     // 中转设置流程由"简化流程"那边提供（openRelaySetup）；没有时退回 设置 › 组排
+    if (typeof W.openRelaySetup === 'function') W.openRelaySetup(); else if (typeof openSettings === 'function') openSettings('party');
+  } else if (act === 'relay-what') { const m = els.setup.querySelector('.more'); m.hidden = !m.hidden; a.setAttribute('aria-expanded', String(!m.hidden)); }
+  else if (act === 'mates') { S.frAll = !S.frAll; renderFriends(); root.querySelector('[data-act=mates]')?.focus(); }
   else if (act === 'invite') {
     const u = (GEN() || {}).party_relay;
     if (!u) { if (typeof openSettings === 'function') openSettings('party'); return; }
@@ -1017,43 +1100,108 @@ css.textContent = `
 .pt [hidden],.pt-dw [hidden]{display:none!important}
 .pt .btn{--c:var(--gwen)}
 .pt .btn.sm{padding:4px 10px;font-size:12px}
-.pt-head{display:flex;align-items:baseline;gap:12px}
-.pt-h2{font:600 22px/1.2 var(--sans);color:var(--text)}
-.pt-phase{font-size:12px;color:var(--muted)}
-.pt-grid{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:16px;align-items:start}
-@media (max-width:1180px){.pt-grid{grid-template-columns:minmax(0,1fr) 300px}}
+.pt-head{display:flex;align-items:center;gap:16px;flex-wrap:wrap;min-height:36px}
+.pt-h2{font:800 22px/1.2 var(--sans);color:var(--text);letter-spacing:.06em}
+/* 阶段线（UI 刷新 2.2 §3.2）：大厅 → 英雄选择 → 对局 → 结算；走过的段 --gwen 实线，没到的粉笔点线；针停在当前阶段前（静止） */
+.pt-phase{position:relative;display:flex;align-items:center;font-size:12px;color:var(--muted);padding-left:20px;white-space:nowrap}
+.pt-phase .st{padding:0 6px}
+.pt-phase .st.done{color:var(--text-2)}
+.pt-phase .st.on{color:var(--text);font-weight:600}
+.pt-phase .ln{width:22px;height:0;border-top:1px dotted var(--chalk)}
+.pt-phase .ln.done{border-top:2px solid var(--gwen)}
+.pt-ndl{position:absolute;left:0;top:50%;width:16px;height:10px;margin-top:-5px;pointer-events:none}
+.pt-ndl[hidden]{display:none}
+.pt-ndl svg{width:16px;height:10px;overflow:visible}
+.pt-ndl .sh{stroke:var(--silver);stroke-width:1.4;stroke-linecap:round}.pt-ndl .tp{stroke:var(--mist);stroke-width:1.1;stroke-linecap:round}
+.pt-ndl .ey{fill:none;stroke:var(--bg-deep);stroke-width:.7}
+.pt-recon{font:12px var(--chalk-font);color:var(--chalk)}
+.pt-head .chip.pt-follow{margin:0}
+.pt-head .chip.pt-follow:not(.show){display:none}
+.pt-grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px 24px;align-items:start;max-width:1760px}
+@media (min-width:1800px){.pt-grid{grid-template-columns:minmax(0,1fr) 380px}}
 .pt-main,.pt-side{display:flex;flex-direction:column;gap:16px;min-width:0}
+/* 960（窗口 < 1100）：右栏移到量体台下面，账本与"常一起排的人"两列并排；页面纵向滚动 */
+@media (max-width:1100px){.pt-grid{grid-template-columns:minmax(0,1fr)}.pt-side{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}}
 .pt-card{position:relative;padding:16px;border-radius:var(--r-lg);background:var(--surface-1);box-shadow:inset 0 0 0 1px var(--line)}
 .pt-h3{font:600 16px/1.3 var(--sans);color:var(--text)}
 :lang(zh) .pt-h3{letter-spacing:.15em}
+.pt-h4{font:400 12px/1.4 var(--sans);color:var(--muted);letter-spacing:.12em}
+:is(:lang(en),:lang(es)) .pt-h4{letter-spacing:.02em}
+.pt-link{font-size:12px;color:var(--text-2);padding:2px 4px;border-radius:var(--r-sm)}
+.pt-link::after{content:" ›"}
+.pt-link:hover{color:var(--text)}
+.pt-cnt{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
 .pt-sub{font-size:12px;line-height:1.6;color:var(--muted);margin-top:4px}
 .pt-sub.bad,.pt .bad{color:color-mix(in srgb,var(--danger) 86%,var(--text))}
 .pt .muted{color:var(--muted)}
 .pt .up{color:var(--ok)}.pt .down{color:color-mix(in srgb,var(--danger) 86%,var(--text))}.pt .zero{color:var(--muted)}
 .pt-chd{display:flex;align-items:center;justify-content:space-between;gap:8px;position:relative}
-/* 成员行（分镜 r3.5 组排页静止态：名字最大；我 = 紫标记条 + "你"布标 + 平针圈） */
-.pt-mems{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(272px,100%),1fr));gap:8px;margin-top:12px}   /* R203 M4：卡片窄于 272 时一列占满，不溢出 */
-.pt-mem{position:relative;display:flex;align-items:center;gap:12px;min-width:0;min-height:56px;padding:8px 12px;border-radius:var(--r-md);background:var(--surface-2)}
-.pt-mem.me::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:3px;border-radius:2px;background:var(--lavender)}
-.pt-mem.none .pt-mname b,.pt-mem.old .pt-mname b{color:var(--muted)}
-.pt-mem.slot{background:transparent;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--chalk) 55%,transparent);border:0;outline:1px dashed color-mix(in srgb,var(--chalk) 70%,transparent);outline-offset:-1px;color:var(--muted);font-size:13px}
+/* 量体台（主角）：五列等宽布片，我永远第一列（紫标记条 + "你"布标 + 平针圈） */
+.pt-squad{padding:0;background:none;box-shadow:none}
+.pt-mems{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.pt-mem{position:relative;display:flex;flex-direction:column;align-items:flex-start;min-width:0;min-height:208px;padding:14px 14px 12px;border-radius:var(--r-lg);background:var(--surface-2)}
+.pt-mem .pt-av{margin:12px 0 10px;width:44px;height:44px}
+.pt-mem .pt-av .ring{width:44px;height:44px}
+.pt-pos{font-size:11px;letter-spacing:.14em;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+:is(:lang(en),:lang(es)) .pt-pos{letter-spacing:.04em}
+.pt-ondot{position:absolute;right:14px;top:16px;width:8px;height:8px;border-radius:50%;background:var(--ok)}
+.pt-mem.me{background:color-mix(in srgb,var(--lavender) 7%,var(--surface-2))}
+.pt-mem.me::before{content:"";position:absolute;left:0;top:14px;bottom:14px;width:3px;border-radius:0 2px 2px 0;background:var(--lavender)}
+.pt-mem.none{background:transparent;box-shadow:inset 0 0 0 1px var(--line-strong)}
+.pt-mem.none .pt-mname b,.pt-mem.old .pt-mname b{color:var(--text-2)}
+.pt-mem.slot{background:transparent;box-shadow:none;outline:1px dashed color-mix(in srgb,var(--chalk) 70%,transparent);outline-offset:-1px;color:var(--muted);font-size:13px}
 .pt-mem.slot .pt-av{opacity:.7}
-.pt-mtx{min-width:0;flex:1}
-.pt-mname{display:flex;align-items:center;gap:8px;min-width:0}
-.pt-mname b{font:600 19px/1.25 var(--sans);color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.pt-mem.skel{background:linear-gradient(color-mix(in srgb,var(--surface-2) var(--weave-veil,82%),transparent) 0 0),url(assets/tex/weave.png) 0 0/96px,var(--surface-2)}
+.pt-chalk{grid-column:span 4;flex-direction:row;align-items:center;gap:24px;flex-wrap:wrap;padding:24px}
+.pt-chalk.k-error{grid-column:1/-1;min-height:120px}
+.pt-rings{display:flex;gap:10px}
+.pt-rings .pt-av{margin:0}
+.pt-ctx{flex:1;min-width:200px}
+.pt-ctx b{display:block;font-size:15px;color:var(--text);font-weight:600}
+.pt-ctx p{font-size:13px;line-height:1.6;color:var(--muted);margin-top:2px}
+.pt-mtx{min-width:0;max-width:100%}
+.pt-mname{display:flex;align-items:center;gap:6px;min-width:0}
+.pt-mname b{font:700 18px/1.25 var(--sans);color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .pt-mem.me .pt-mname b{color:var(--gwen-hi)}
-@media (min-width:1280px){.pt-mname b{font-size:22px}}
-.pt-msub{font-size:12px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pt-you{flex:none;font-size:11px;line-height:1;padding:3px 6px;border-radius:var(--r-sm);color:var(--bg-deep);background:var(--lavender)}
-.pt-flag{flex:none;font-size:11px;line-height:1;padding:3px 6px;border-radius:var(--r-sm);white-space:nowrap}
+@media (min-width:2200px){.pt-mname b{font-size:19px}.pt-mem .pt-av{width:52px;height:52px}.pt-mem .pt-av .ring{width:52px;height:52px}}
+.pt-msub{font-size:12px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.pt-you{flex:none;font-size:11px;line-height:1;padding:3px 6px;border-radius:var(--r-sm);color:var(--bg-deep);background:var(--lavender);font-weight:700}
+.pt-flag{flex:none;font-size:11px;line-height:1.3;padding:3px 6px;border-radius:var(--r-sm)}
 .pt-flag.chalk{color:var(--muted);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--chalk) 60%,transparent)}
-.pt-flag.warn{color:var(--warn);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--warn) 50%,transparent)}
-.pt-mright{display:flex;align-items:center;gap:12px;flex:none}
-.pt-aff{display:flex;flex-direction:column;align-items:flex-end;gap:4px;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.pt-flag.warn{padding:0;color:var(--muted)}
+/* 称号只上名字下的缎带（BL 2-1）；同排 · 默契在最下 */
+#pt .pt-mem .pt-mright{margin-top:auto;padding-top:10px;display:flex;flex-direction:column;align-items:flex-start;gap:8px;max-width:100%;min-width:0;flex:none}
+#pt .pt-mem.fm-has .pt-mtx{min-width:0}
+#pt .pt-mem.fm-has .pt-rb{order:0;justify-content:flex-start;max-width:100%}
+#pt .pt-mem .pt-rb .fm-rb{align-items:flex-start}
+#pt .pt-mem.fm-has.rb-wrap{flex-wrap:nowrap}
+#pt .pt-mem.fm-has.rb-wrap .pt-mright{display:flex}
+.pt-aff{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.pt-aff b{color:var(--text-2);font-weight:600}
 .pt-rb:empty{display:none}
+@media (max-width:1100px){.pt-mem{min-height:184px;padding:12px 10px 10px}.pt-mname b{font-size:16px}}
 .pt-seam .todo{stroke:var(--line-strong);stroke-width:1.2;stroke-dasharray:3 2.4}
 .pt-seam .done{stroke:var(--gwen);stroke-width:1.6;stroke-linecap:round}
 .pt-seam{overflow:visible}
+/* 没连中转：一条行动带（主按钮在右） */
+.pt-setup{display:flex;align-items:center;gap:12px;padding:16px;border-radius:var(--r-lg);background:var(--surface-1);box-shadow:inset 0 0 0 1px var(--line)}
+.pt-setup .tx{flex:1;min-width:0}
+.pt-setup b{font-size:15px;color:var(--text)}
+.pt-setup p{font-size:13px;line-height:1.6;color:var(--muted);margin-top:2px}
+.pt-setup .more{color:var(--text-2)}
+.pt-setup .btn{flex:none;white-space:nowrap}
+.pt-setup .btn.fill{background:var(--gwen-hi);color:var(--bg);border-color:transparent;font-weight:600}
+@media (max-width:1100px){.pt-setup{flex-wrap:wrap}.pt-setup .tx{flex-basis:100%}}
+/* 账本：余额 32px + 今日净额；今天还能赚；币榜 */
+.pt-lgtop{display:flex;align-items:baseline;gap:8px}
+.pt-big{font:800 32px/1.1 var(--sans);letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--text)}
+.pt-unit{font-size:12px;color:var(--muted)}
+.pt-tdn{margin-left:auto;font-size:13px;color:var(--text-2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.pt-lgh{margin-top:16px}
+.pt-reset{margin-top:6px;font-size:11px;color:var(--faint)}
+.pt-board{margin-top:16px}
+.pt-board[hidden]{display:none}
+.pt-brow .bal .td{min-width:40px;text-align:right;font-weight:400;font-size:12px}
 /* 头像布补丁 */
 .pt-av{position:relative;flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center}
 .pt-av .pf{position:absolute;inset:3px;border-radius:50%;background:linear-gradient(color-mix(in srgb,var(--surface-3) var(--weave-veil,82%),transparent) 0 0),url(assets/tex/weave.png) 0 0/96px,var(--surface-3)}
@@ -1074,7 +1222,13 @@ css.textContent = `
 .pt-pill.s-open{color:var(--text);box-shadow:inset 0 0 0 1px var(--gwen)}
 .pt-pill.s-error{color:var(--danger);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--danger) 60%,transparent)}
 .pt-pill.s-closed{border:0;box-shadow:none;outline:1px dashed color-mix(in srgb,var(--chalk) 70%,transparent);outline-offset:-1px;background:transparent}
-.pt-bline{flex:1;min-width:200px;font-size:14px;line-height:1.6;color:var(--text)}
+.pt-bline{flex:1;min-width:200px;font-size:13px;line-height:1.6;color:var(--text-2)}
+.pt-btt{font:700 16px/1.3 var(--sans);color:var(--text)}
+.pt-bets.one{padding:12px 16px}
+.pt-bets.one .pt-btt{font-size:14px}
+.pt-tl{position:relative;height:2px;margin:10px 0 0;border-top:1px dotted var(--chalk)}
+.pt-tl i{position:absolute;left:0;right:0;top:-1px;height:2px;background:var(--gwen);transform-origin:0 50%;transform:scaleX(0)}
+.pt-tl.warn{border-top-color:var(--warn)}
 .pt-timer{flex:none;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
 .pt-closed{display:flex;flex-direction:column;align-items:center;gap:12px;padding:24px 12px 12px;text-align:center}
 .pt-closed .pt-ctext{max-width:480px;font-size:13px;line-height:1.7;color:var(--text-2)}
@@ -1189,24 +1343,16 @@ css.textContent = `
 .pt-pin .ln{stroke:var(--warn);stroke-width:.8;stroke-linecap:round;opacity:.8}
 .pt-pin .pin{fill:none;stroke:var(--silver);stroke-width:1.1;stroke-linecap:round}
 .pt-pin .head{fill:var(--silver-lo);stroke:var(--silver);stroke-width:.6}
-/* 好友 */
-.pt-frl{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;max-height:340px;overflow-y:auto;overscroll-behavior:contain}   /* 约 5 行；好友多时在卡内滚，今日赚币不被压到很远 */
-.pt-frl li+li{border-top:1px solid var(--line)}
-.pt-fr{display:grid;grid-template-columns:40px minmax(0,1fr) auto;grid-template-rows:auto auto;column-gap:12px;row-gap:4px;align-items:center;width:100%;padding:8px 4px;text-align:left;border-radius:var(--r-sm)}
-.pt-fr:hover{background:var(--surface-2)}
-.pt-frl .pt-fr:focus-visible{outline-offset:-2px}   /* 列表会在卡内滚动：焦点环画在里面，不被裁掉 */
-.pt-fr .pt-av{grid-row:1/3}
-.pt-fr .tx{display:flex;flex-direction:column;min-width:0}
-.pt-fr .nm{display:flex;align-items:center;gap:6px;min-width:0}
-.pt-fr .nm b{font-size:14px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pt-fr.off .nm b{color:var(--muted)}
-.pt-fr .sb{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pt-fr .st{display:flex;gap:12px;text-align:center}
-.pt-fr .st span{display:flex;flex-direction:column;align-items:center}
-.pt-fr .st b{font-size:14px;color:var(--text);font-variant-numeric:tabular-nums}
-.pt-fr .st small{font-size:10px;color:var(--muted)}
-.pt-fr .pt-seam.wide{grid-column:2/4;width:100%}
-@media (max-width:1180px){.pt-fr .st{gap:8px}.pt-fr .st b{font-size:13px}.pt-aff .pt-seam{width:48px}.pt-mright{gap:8px}}
+/* 常一起排的人：头像胶囊 */
+.pt-frl{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:8px}
+.pt-fr{display:flex;align-items:center;gap:8px;height:36px;max-width:100%;padding:0 12px 0 4px;border-radius:18px;background:var(--surface-2);font-size:13px;color:var(--text);text-align:left}
+.pt-fr:hover{background:var(--surface-3)}
+.pt-fr .a{position:relative;flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--surface-3);font:600 12px/1 var(--sans);color:var(--text-2)}
+.pt-fr .a i{position:absolute;right:-1px;bottom:-1px;width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 2px var(--surface-2)}
+.pt-fr.off .a i{background:transparent;outline:1px dotted var(--chalk);box-shadow:none}
+.pt-fr .nm{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pt-fr.off .nm{color:var(--text-2)}
+.pt-fr small{flex:none;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
 .pt-empty{padding:12px 0;font-size:12px;line-height:1.7;color:var(--muted)}
 /* 抽屉 */
 .pt-dw{position:fixed;inset:0;z-index:80}
