@@ -437,14 +437,15 @@ class Client:
                 self.fails = 0
                 log.info("OP.GG 连续失败，暂停 %d 分钟", BREAK_S // 60)
 
-    def _space(self) -> None:
-        """相邻两次请求开始之间至少隔 SPACING 秒。"""
+    def _space(self) -> float:
+        """相邻两次请求开始之间至少隔 SPACING 秒。返回这次请求排到的开始时刻（monotonic）。"""
         with self.lock:
             now = time.monotonic()
             at = max(now, self.next_at)
             self.next_at = at + SPACING
         if at > now:
             time.sleep(at - now)
+        return at
 
     def _post(self, body: dict):
         """带硬时限的一次请求：传输在 DEADLINE + HARD_GRACE 内没回来就不等了（那条线程自己收场，结果丢掉）。"""

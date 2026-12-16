@@ -217,12 +217,23 @@ def test_requests_name_the_app_and_nothing_else_two_at_a_time_with_spacing(fx, m
             with lock:
                 active[0] -= 1
     c = opgg.Client(str(tmp_path / "c.json"), post=post)
+    slots = []                                                                 # the start times the client reserved
+    real_space = c._space
+
+    def space():
+        at = real_space()
+        slots.append(at)
+        return at
+    c._space = space
     jobs = [opgg.job_meta()] + [opgg.job_analysis(x, "mid", "gold") for x in ("VIKTOR", "YONE", "AHRI", "LUX", "ZED")]
     c.gather(jobs, "16.24", 0.0)
     wait_idle(c)
     assert opgg.WORKERS == 2 and peak[0] <= 2 and len(starts) == 6
-    gaps = [b - a for a, b in zip(sorted(starts), sorted(starts)[1:])]
-    assert min(gaps) >= 0.15                                                   # thread start-up jitter on CI runners
+    # Measured gaps between real starts depend on how late each thread wakes (slow CI runners wake 100 ms+ late),
+    # so check the schedule itself: reserved slots are SPACING apart and no request starts before its slot.
+    sl = sorted(slots)
+    assert len(sl) == 6 and min(b - a for a, b in zip(sl, sl[1:])) >= opgg.SPACING - 1e-6
+    assert all(st >= slot - 1e-3 for st, slot in zip(sorted(starts), sl))
     for b in net.bodies:
         assert b["params"]["arguments"]["client_app"] == f"Seamstress/{APP_VERSION}"
     assert opgg.UA == f"Seamstress/{APP_VERSION}"
