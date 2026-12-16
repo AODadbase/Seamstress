@@ -148,14 +148,29 @@ The same report opens in the app on the **Party** screen, where you can expand e
 
 Bot mode needs the relay. If you deployed your relay before 2.1.0, deploy it once more (**Settings → Party sync**, press **Deploy**) to get the line menu and the per-player pages; an older relay keeps posting the card and the default trends image.
 
+### Fairer ratings (2.1.1)
+
+Since 2.1.1 the rating takes into account the champion you played, the rank of the lobby and your lane matchup, so a support, a tank or someone stuck in a hard matchup is judged fairly next to everyone else.
+
+- **Optional OP.GG reference data.** After a game Seamstress can look up public statistics for the champions and matchups in that game on OP.GG. Only champion and matchup names are sent, never player names or IDs. Turn it off under **Settings → Report / Overlay**.
+- **Local data stays local.** Seamstress also keeps anonymous running totals on your computer to calibrate ratings. Older data fades out with each patch, and anything older than a year is cleared automatically. You can turn this off in the same place.
+
 ### Post-game voice in Discord (2.1.2)
 
-With **Settings → Report / Overlay → Post-game voice** turned on, your bot joins the Discord voice channel you are in after each game, speaks a 10–20 second recap, and leaves. A win praises the MVP and calls out whoever finished last; a loss calls out whoever finished last and feels for the best player who got dragged down (or reads the team line when everyone played badly). It reads the same comments and titles as the report card.
+With **Settings → Report / Overlay → Post-game voice** turned on, your bot joins the Discord voice channel you are in after each game, speaks a 10–20 second recap, and leaves. A win praises the MVP and calls out whoever finished last; a loss calls out whoever finished last and feels for the best player who got dragged down (or reads the team line when everyone played badly). When the bottom two both played badly, both get called out. It reads the same comments and titles as the report card, and it stops at once if a new game starts or you quit Seamstress.
 
 - It only happens while Seamstress is open, using the bot you already set up for bot mode. Nothing runs on a server.
-- Speech comes from your computer's own voices (Windows speech voices, macOS Spoken Content). It is free and works offline. If there is no Chinese voice on the computer, the recap is spoken in English and Settings tells you how to add one.
-- The bot needs **Connect** and **Speak**: Settings has a button that copies an invite link with those permissions. No privileged intents are needed.
-- It finds you by your Discord user ID. **Read from Discord** gets it from the Discord desktop app on the same computer, or you can paste it. If you are not in a voice channel on a server the bot is in, nothing happens.
+- Speech comes from your computer's own voices, so it is free and works offline: Windows speech voices (for Chinese, Huihui, or add one under **Settings → Time & language → Speech → Add voices → Chinese (Simplified, China)**) and macOS Spoken Content voices (Tingting, Meijia, Samantha, …; add more under **System Settings → Accessibility → Spoken Content → System voice → Manage Voices**). If Chinese was wanted but there is no Chinese voice, the recap is spoken in English and Settings tells you how to add one.
+
+To set it up:
+
+1. Set up the Discord bot for bot mode first (same bot, same token).
+2. In Settings, press **Copy invite link (with Connect and Speak)**, open it in a browser, pick your server and authorize again. The link asks for View Channel, Send Messages, Embed Links, Attach Files, Connect and Speak, nothing else. No privileged intents are needed.
+3. If your voice channel has its own permissions, allow the bot View Channel, Connect and Speak there.
+4. Fill in your Discord user ID: **Read from Discord** gets it from the Discord desktop app on the same computer, or paste it (Developer Mode → right-click your name → Copy User ID).
+5. Turn on **Post-game voice**, save, join a voice channel and press **Broadcast now**.
+
+If you are not in a voice channel on a server the bot is in, nothing happens. Redeploy your relay once (**Settings → Party sync → Deploy**) so that, when several friends have voice turned on, only one of them speaks per game.
 
 ### Automatic updates
 
