@@ -457,16 +457,27 @@ class VoiceCast:
         lang, why = script_lang(g, vs)
         return eng, tts.pick(vs, lang, settings(g)["voice"]), lang, why
 
+    def _synth(self, text: str, voice, eng, volume: float, rate: int = 0):
+        """合成；这个声音合成不了（例如某些 OneCore 声音）→ 同一语言的下一个声音再试一次。"""
+        try:
+            return tts.synth(text, voice, eng, volume, rate)
+        except Exception:
+            alt = [v for v in self.voices() if v.id != voice.id and tts.lang_group(v.lang) == tts.lang_group(voice.lang)]
+            if not alt:
+                raise
+            log.info("声音 %s 合成失败，改用 %s", voice.name, alt[0].name, exc_info=True)
+            return tts.synth(text, alt[0], eng, volume, rate)
+
     def make_clip(self, rep, lang: str, eng, voice, volume: float) -> tuple:
         """台词 → 声音；实测超过 20 秒 → 按实测语速收紧预算重排一次；仍超 → 语速 +2 再合成一次。→ (script, clip)"""
         if isinstance(rep, _SampleRep):
             text = SAMPLE[lang]
-            return {"text": text, "ids": {}, "skip": ""}, tts.synth(text, voice, eng, volume)
+            return {"text": text, "ids": {}, "skip": ""}, self._synth(text, voice, eng, volume)
         sp = self.speed.get(voice.id, 1.0)
         script = VS.build(rep, lang, speed=sp)
         if script["skip"] or not script["text"]:
             return script, None
-        clip = tts.synth(script["text"], voice, eng, volume)
+        clip = self._synth(script["text"], voice, eng, volume)
         if script["est"] > 0 and clip.seconds > 0:
             ratio = (script["est"] * sp) / clip.seconds        # 估计（不带校正）÷ 实测
             self.speed[voice.id] = max(0.5, min(2.0, 0.5 * sp + 0.5 * ratio))
@@ -474,9 +485,9 @@ class VoiceCast:
             sp2 = self.speed.get(voice.id, sp)
             script2 = VS.build(rep, lang, speed=sp2, budget_s=VS.TARGET_S * VS.MAX_S / clip.seconds)
             if script2["text"] and script2["text"] != script["text"]:
-                script, clip = script2, tts.synth(script2["text"], voice, eng, volume)
+                script, clip = script2, self._synth(script2["text"], voice, eng, volume)
             if clip.seconds > VS.MAX_S:
-                clip = tts.synth(script["text"], voice, eng, volume, rate=2)
+                clip = self._synth(script["text"], voice, eng, volume, rate=2)
         return script, clip
 
     # ---- 状态（设置页那一行）
@@ -612,7 +623,7 @@ class VoiceCast:
             script = VS.build(rep, lang) if rep is not None else {"skip": "nobody"}
             if script.get("skip") or not script.get("text"):
                 text = SAMPLE[lang]
-                clip = tts.synth(text, voice, eng, s["volume"])
+                clip = self._synth(text, voice, eng, s["volume"])
             else:
                 script, clip = self.make_clip(rep, lang, eng, voice, s["volume"])
                 text = script["text"]

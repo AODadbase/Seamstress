@@ -168,10 +168,11 @@ class SapiEngine(Engine):
             sp.Voice = tok
             sp.Rate = max(-10, min(10, int(rate)))
             sp.Volume = 100
-            fmt = cc.CreateObject("SAPI.SpAudioFormat")
-            fmt.Type = 38                                   # SAFT48kHz16BitMono
             stream = cc.CreateObject("SAPI.SpFileStream")
-            stream.Format = fmt
+            try:
+                stream.Format.Type = 38                     # SAFT48kHz16BitMono（设不上就用默认格式，后面统一重采样）
+            except Exception:
+                log.debug("SAPI 输出格式设不上，用默认格式", exc_info=True)
             stream.Open(path, 3, False)                     # SSFMCreateForWrite
             try:
                 sp.AudioOutputStream = stream
