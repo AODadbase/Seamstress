@@ -36,11 +36,13 @@ SUB_IDS8 = {k: [m.id for m in S8.METRICS if m.dim == k] for k in AXES8}
 BT = ("main_carry", "the_wall", "lifeline", "tempo_player", "cs_machine", "map_awareness", "engage_tank", "kda_master",
       "siege_engine", "assist_master", "glass_cannon", "rampage", "sustain", "cc_core", "economy_core", "ward_hunter")
 # R210 rework：一句话评价（夹具自己的固定句子，不跑 commentary）
-CM = (("这把你是真在打，队友是真在看。", "You played the game; the rest watched it."),
-      ("伤害不低，就是都打在了坦克身上。", "Plenty of damage, all of it into the tank."),
-      ("稳，但稳得像没来过。", "Steady. So steady nobody noticed you."),
-      ("视野做得比对面打野还熟。", "You know their jungle better than their jungler."),
-      ("死得很有节奏感。", "Your deaths kept a beat."))
+# 每人一句短评（ui-spec v6：中文 ≤ 18 字 / 英文 ≤ 36 字符；只有自家人有）
+CM = (("下路收费站开张，过路先交人头。", "Bot lane toll booth: pay in kills."),
+      ("野区常客，龙坑比自家泉水还熟。", "Lives in the dragon pit now."),
+      ("护盾不要钱，全队血条焊死了。", "Shields so thick nobody saw HP move."),
+      ("被单杀四次还在硬打，下把换个英雄吧。", "Solo-killed 4x, still forcing top."),
+      ("最后离开泉水，最先交出闪现。", "Last out of base, first to Flash."))
+assert all(len(z) <= 18 and len(e) <= 36 for z, e in CM)
 
 
 def _raw8(mid, role, score):
@@ -540,14 +542,15 @@ def build_game(*, mode="CLASSIC", length=1854, with_thread=True, v=3, arena=Fals
               "bets": bets_out, "fame": {P_ME: "hf_shears", P_SONA: "hf_shears", P_JINX: "hf_velvet"}, "duels": duels_out})
     if with_thread:
         g["thread"] = thread if timeline else None
-        for t in g["teams"]:                      # WS3：子指标拆解只在战报副本里
-            for p in t["players"]:
+        for ti, t in enumerate(g["teams"]):       # WS3：子指标拆解只在战报副本里
+            for pi, p in enumerate(t["players"]):
                 ids = SUB_IDS8 if v >= 3 else SUB_IDS
                 if v >= 3:                        # 原值取真实量级（score8 的分路基线 × 与得分相称的倍数；D21）
                     p["sub"] = {k: [[m, _raw8(m, p.get("pos") or "", max(0, p["six"][k] - 7 * j)), max(0, p["six"][k] - 7 * j)]
                                     for j, m in enumerate(ids[k]) if m not in S8.ARENA_ONLY or mode == "CHERRY"]
                                 for k in axes if k not in na}
-                    p["cm"] = {"zh": CM[p["six"]["kda"] % len(CM)][0], "en": CM[p["six"]["kda"] % len(CM)][1]}
+                    if ti == 0:
+                        p["cm"] = {"zh": CM[pi % len(CM)][0], "en": CM[pi % len(CM)][1]}
                 else:
                     p["sub"] = {k: [[m, round(p["six"][k] * 1.7 / (j + 1), 3), max(0, p["six"][k] - 7 * j)]
                                     for j, m in enumerate(ids[k])] for k in axes if k not in na}
@@ -575,8 +578,6 @@ def build_game(*, mode="CLASSIC", length=1854, with_thread=True, v=3, arena=Fals
                                          {"t": 771, "kind": "first_tower", "mine": True}, {"t": 1195, "kind": "herald", "mine": True},
                                          {"t": 1510, "kind": "baron", "mine": False}][:max(1, n // 5)],
                               "status": "ok"}
-            # 一局一句（Discord 整卡底部 / 战报面板 / 语音播报同一句）
-            g["line"] = {"zh": "Sona酱：全程挂在别人身上，评分倒是比被挂的人还高。", "en": "Sona: rode someone else all game and still out-scored the ride."}
     if not timeline:
         g["kill_tl"], g["events"] = [], []
     return g

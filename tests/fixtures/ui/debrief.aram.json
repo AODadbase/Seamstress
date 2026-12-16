@@ -316,8 +316,8 @@
         ]
        },
        "cm": {
-        "zh": "伤害不低，就是都打在了坦克身上。",
-        "en": "Plenty of damage, all of it into the tank."
+        "zh": "下路收费站开张，过路先交人头。",
+        "en": "Bot lane toll booth: pay in kills."
        }
       },
       {
@@ -612,8 +612,8 @@
         ]
        },
        "cm": {
-        "zh": "这把你是真在打，队友是真在看。",
-        "en": "You played the game; the rest watched it."
+        "zh": "野区常客，龙坑比自家泉水还熟。",
+        "en": "Lives in the dragon pit now."
        }
       },
       {
@@ -908,8 +908,8 @@
         ]
        },
        "cm": {
-        "zh": "稳，但稳得像没来过。",
-        "en": "Steady. So steady nobody noticed you."
+        "zh": "护盾不要钱，全队血条焊死了。",
+        "en": "Shields so thick nobody saw HP move."
        }
       },
       {
@@ -1204,8 +1204,8 @@
         ]
        },
        "cm": {
-        "zh": "视野做得比对面打野还熟。",
-        "en": "You know their jungle better than their jungler."
+        "zh": "被单杀四次还在硬打，下把换个英雄吧。",
+        "en": "Solo-killed 4x, still forcing top."
        }
       },
       {
@@ -1500,8 +1500,8 @@
         ]
        },
        "cm": {
-        "zh": "伤害不低，就是都打在了坦克身上。",
-        "en": "Plenty of damage, all of it into the tank."
+        "zh": "最后离开泉水，最先交出闪现。",
+        "en": "Last out of base, first to Flash."
        }
       }
      ]
@@ -1803,10 +1803,6 @@
           68
          ]
         ]
-       },
-       "cm": {
-        "zh": "稳，但稳得像没来过。",
-        "en": "Steady. So steady nobody noticed you."
        }
       },
       {
@@ -2099,10 +2095,6 @@
           69
          ]
         ]
-       },
-       "cm": {
-        "zh": "稳，但稳得像没来过。",
-        "en": "Steady. So steady nobody noticed you."
        }
       },
       {
@@ -2395,10 +2387,6 @@
           70
          ]
         ]
-       },
-       "cm": {
-        "zh": "视野做得比对面打野还熟。",
-        "en": "You know their jungle better than their jungler."
        }
       },
       {
@@ -2691,10 +2679,6 @@
           69
          ]
         ]
-       },
-       "cm": {
-        "zh": "视野做得比对面打野还熟。",
-        "en": "You know their jungle better than their jungler."
        }
       },
       {
@@ -2987,10 +2971,6 @@
           71
          ]
         ]
-       },
-       "cm": {
-        "zh": "这把你是真在打，队友是真在看。",
-        "en": "You played the game; the rest watched it."
        }
       }
      ]
@@ -4391,11 +4371,7 @@
      {}
     ]
    ],
-   "curve": null,
-   "line": {
-    "zh": "Sona酱：全程挂在别人身上，评分倒是比被挂的人还高。",
-    "en": "Sona: rode someone else all game and still out-scored the ride."
-   }
+   "curve": null
   },
   "me_pid": "a1b2c3d4e5f60718",
   "relay": {

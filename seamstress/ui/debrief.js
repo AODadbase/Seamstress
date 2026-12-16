@@ -475,9 +475,15 @@ function buildBody(body, M) {
   const pairC = h('div', 'db-pair c');
   if (M.sv >= 3) {
     const fc = mk('rankchart', t('db_rankchart'), t('db_rankchart_sum', {n: M.mates.length}), b => buildChart(b, M, 'rank'));
-    const fv = mk('curve', t('db_curve'), M.six.curve ? t('db_curve_sum') : t('db_curve_none'), b => buildChart(b, M, 'curve'));
-    pairC.append(fc.el, fv.el);
-    extra.push(fc, fv);
+    pairC.append(fc.el);
+    extra.push(fc);
+    // 领先曲线只有召唤师峡谷有；大乱斗 / 斗魂不显示这一块（峡谷缺时间线 → 折页里写粉笔批注）
+    const prof = ((M.g.s8 || {}).profile) || (M.arena ? 'arena' : 'sr');
+    if (prof === 'sr') {
+      const fv = mk('curve', t('db_curve'), M.six.curve ? t('db_curve_sum') : t('db_curve_none'), b => buildChart(b, M, 'curve'));
+      pairC.append(fv.el);
+      extra.push(fv);
+    }
   }
   const fa = M.sv >= 3 ? mk('rank_all', t('db_rank_all'), t('db_rank_all_sum', {n: M.n}), b => buildRankAll(b, M)) : null;
   const nAch = M.mates.reduce((n, m) => n + (m.state === 'ok' ? (m.ach || []).length + (m.ach_more || 0) : 0), 0);
@@ -511,21 +517,24 @@ function summary(M) {
       M.sv >= 3 && num((M.six.total || [])[m.idx]) != null ? t('db_total', {v: R().disp(M.six.total[m.idx]), r: (M.six.trank || [])[m.idx] || '–'})
         : num(s.rank_sum) != null ? t('db_rank_sum', {n: s.rank_sum}) : '', alive ? al : '']);
     const mid = h('div', 'mid'); mid.append(nm, sub);
+    // 这名玩家的短评（和 Discord 整卡上他那一行、语音播报是同一句）：行内第三层，一行，放不下省略、悬停看全文；没有就不出这一层
+    const cm = String((p.cm || {})[typeof LANG !== 'undefined' && LANG === 'zh' ? 'zh' : 'en'] || '').trim();
+    if (cm) {
+      const c = h('div', 'db-cm'), q = h('i', 'q', '“'); q.setAttribute('aria-hidden', 'true');
+      const tx = h('span', 'tx', cm); c.title = cm; c.append(q, tx); mid.append(c);
+    }
     const end = h('div', 'end');
     const coinShown = m.coin != null || (num(s.net) || 0) !== 0;
     if (coinShown) { const n = coinAmt(num(s.net) || 0); n.classList.add('net'); n.title = t('db_net_tip'); end.append(n); }
     if (m.state === 'ok') end.append(h('small', null, t('db_counts', {a: s.ach_n || 0, b: s.title_n || 0})));
     const bar = h('i', 'db-bar');
     row.append(bar, button(m.slot, m.me, 24), mid, end);
-    row.setAttribute('aria-label', `${m.name}${m.me ? ' · ' + t('rc_you') : ''} · ${sub.textContent}${coinShown ? ' · ' + F().sgn(s.net || 0) : ''}`);
+    row.setAttribute('aria-label', `${m.name}${m.me ? ' · ' + t('rc_you') : ''} · ${sub.textContent}${cm ? ' · ' + cm : ''}${coinShown ? ' · ' + F().sgn(s.net || 0) : ''}`);
     const go = () => setFocus(S.focus === m.idx ? null : m.idx);
     row.onclick = go; row.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } };
     list.append(row);
   });
   box.append(list);
-  // 一句话评价（和 Discord 整卡底部、语音播报同一句）：排名下面一行，最多两行，悬停看全文；没有就不出这一行
-  const ln = M.g.line && (M.g.line[typeof LANG !== 'undefined' && LANG === 'zh' ? 'zh' : 'en'] || '');
-  if (ln) { const q = h('p', 'db-line', ln); q.title = ln; box.append(q); }
   box.append(firsts(M));
   return box;
 }
@@ -573,7 +582,8 @@ function firsts(M) {
 function myIdx(M) { return M.me ? M.me.idx : -1; }
 function radarSum(M) {
   const r = (M.six.ranks || [])[myIdx(M)]; if (!r) return t('db_radar_sum0', {n: M.mates.length});
-  let j = 0; r.forEach((x, i) => { if (x < r[j]) j = i; });
+  let j = -1; r.forEach((x, i) => { if (x > 0 && (j < 0 || x < r[j])) j = i; });          // 名次 0 = 本局不计的维
+  if (j < 0) return t('db_radar_sum0', {n: M.mates.length});
   return t('db_radar_sum', {n: M.mates.length, ax: R().axisName(M.axes[j], M.nv), r: r[j]});
 }
 function ranksSum(M) {
@@ -1264,6 +1274,8 @@ css.textContent = `
 .db-num,.db .num{font-variant-numeric:tabular-nums}
 /* 面板头（高 40）：小标签 · 紧凑结果条 · 今日第 a / b 局 · 全部展开 · 收起 */
 .db-hd{display:flex;align-items:center;gap:16px;min-height:40px}
+.db-hd .rc-res .wl,.db-hd .rc-res .score{flex:none;white-space:nowrap}
+@container db (max-width:700px){.db-hd{flex-wrap:wrap;row-gap:4px}.db-hd .db-res{order:5;flex:1 1 100%}.db-hd .db-idx{margin-left:auto}}
 .db-hd .rc-res.compact .score{font-size:18px}.db-hd .rc-res.compact .score .tb{height:18px}   /* 名字 22px 是全面板最大的字（§3a），比分让一档 */
 .db-tag{flex:none;font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;outline:none}
 .db-res{flex:1;min-width:0}
@@ -1330,8 +1342,9 @@ css.textContent = `
 .db-btn.me .rim{stroke-dasharray:3 2.4}
 .db-btn .no{font:600 10px/1 var(--sans);fill:var(--text-2)}
 /* 全场第一（第 1 名 = 唯一用金的地方：一格金底 "1"，同记分板六维格） */
-.db-line{margin:12px 0 0;padding-left:12px;border-left:2px solid var(--line-strong);font-size:14px;line-height:1.6;color:var(--text-2);
-  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.db-cm{display:flex;align-items:baseline;gap:4px;min-width:0;margin-top:2px;font-size:13px;line-height:1.5;color:var(--text-2)}
+.db-cm .q{flex:none;font-style:normal;font-weight:600;color:var(--silver)}
+.db-cm .tx{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .db-firsts{margin-top:12px;padding-top:12px;border-top:1px dashed var(--line-strong)}
 .db-fh{display:flex;align-items:center;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
 .db-fh .k{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.06em}
