@@ -1,150 +1,3566 @@
 [
-{"id": "any_t_mvp_01", "mode": "any", "band": "top", "result": "win", "trigger": "mvp", "zh": "这把你带的，其他人记得道谢。", "en": "You carried. They owe you thanks."},
-{"id": "any_t_mvp_02", "mode": "any", "band": "top", "result": "win", "trigger": "mvp", "zh": "{k}/{d}/{a}，队友跟着走就行。", "en": "{k}/{d}/{a}. Team just followed."},
-{"id": "any_t_mvp_03", "mode": "any", "band": "top", "result": "win", "trigger": "mvp", "zh": "手感在线，对面下把先禁你。", "en": "Hot hands. They'll ban you next."},
-{"id": "any_t_mvp_04", "mode": "any", "band": "top", "result": "win", "trigger": "mvp", "zh": "该杀的杀，该活的活，教科书。", "en": "Kill, survive, repeat. Textbook."},
-{"id": "any_t_mvp_05", "mode": "any", "band": "top", "result": "win", "trigger": "mvp", "zh": "剧本是你写的，别人演配角。", "en": "Your script. Everyone else: extras."},
-{"id": "any_t_mvp_06", "mode": "any", "band": "top", "result": "win", "trigger": "mvp", "zh": "从头压到尾，对面没敢想翻盘。", "en": "Ahead all game. No comeback allowed."},
-{"id": "any_t_mvp_07", "mode": "any", "band": "top", "result": "win", "trigger": "mvp", "zh": "全票最佳，评委席没人反对。", "en": "Best on the team. Nobody objected."},
-{"id": "any_t_lost_but_best_01", "mode": "any", "band": "top", "result": "loss", "trigger": "lost_but_best", "zh": "{k}/{d}/{a} 还是输了，不赖你。", "en": "{k}/{d}/{a}, still lost. Not on you."},
-{"id": "any_t_lost_but_best_02", "mode": "any", "band": "top", "result": "loss", "trigger": "lost_but_best", "zh": "尽力了，赛后清点一下队友。", "en": "Did your part. Audit the teammates."},
-{"id": "any_t_lost_but_best_03", "mode": "any", "band": "top", "result": "loss", "trigger": "lost_but_best", "zh": "拉满也带不动，这局算工伤。", "en": "Maxed out, still lost. Work injury."},
-{"id": "any_t_lost_but_best_04", "mode": "any", "band": "top", "result": "loss", "trigger": "lost_but_best", "zh": "你在打比赛，队友在体验生活。", "en": "You came to play. They toured."},
-{"id": "any_b_carried_01", "mode": "any", "band": "bottom", "result": "win", "trigger": "carried", "zh": "恭喜上分，贡献是没有掉线。", "en": "Your contribution: staying online."},
-{"id": "any_b_carried_02", "mode": "any", "band": "bottom", "result": "win", "trigger": "carried", "zh": "垫底也能赢，队友是真的强。", "en": "Last on the team, won anyway. Nice."},
-{"id": "any_b_carried_03", "mode": "any", "band": "bottom", "result": "win", "trigger": "carried", "zh": "跟着大部队走，走着走着赢了。", "en": "Followed the group into a win."},
-{"id": "any_b_carried_04", "mode": "any", "band": "bottom", "result": "win", "trigger": "carried", "zh": "胜利有你一份，最小的那份。", "en": "You get a share. The smallest one."},
-{"id": "any_b_carried_05", "mode": "any", "band": "bottom", "result": "win", "trigger": "carried", "zh": "队友带飞，你负责系好安全带。", "en": "They flew. You wore the seatbelt."},
-{"id": "any_b_carried_06", "mode": "any", "band": "bottom", "result": "win", "trigger": "carried", "zh": "{k}/{d}/{a} 也能赢，划算。", "en": "{k}/{d}/{a} and a win. Great value."},
-{"id": "sr_b_dragged_down_01", "mode": "sr", "band": "bottom", "result": "loss", "trigger": "dragged_down", "zh": "{k}/{d}/{a}，对面打野想加你。", "en": "{k}/{d}/{a}. Their jungler says hi."},
-{"id": "any_b_dragged_down_01", "mode": "any", "band": "bottom", "result": "loss", "trigger": "dragged_down", "zh": "全队最低，这口锅尺寸刚好。", "en": "Lowest on the team. The blame fits."},
-{"id": "any_b_dragged_down_02", "mode": "any", "band": "bottom", "result": "loss", "trigger": "dragged_down", "zh": "和对面的配合比和队友默契。", "en": "Better synergy with their team."},
-{"id": "any_b_dragged_down_03", "mode": "any", "band": "bottom", "result": "loss", "trigger": "dragged_down", "zh": "输了不全怪你，但你出了大力。", "en": "Not all on you. You helped a lot."},
-{"id": "any_b_dragged_down_04", "mode": "any", "band": "bottom", "result": "loss", "trigger": "dragged_down", "zh": "下把换位置或换英雄，或都换。", "en": "New role or new champ. Or both."},
-{"id": "any_b_dragged_down_05", "mode": "any", "band": "bottom", "result": "loss", "trigger": "dragged_down", "zh": "都尽力了，你的方向不太一样。", "en": "Everyone tried. You, the other way."},
-{"id": "any_b_dragged_down_06", "mode": "any", "band": "bottom", "result": "loss", "trigger": "dragged_down", "zh": "像在给对面上新手教程。", "en": "Played like their tutorial bot."},
-{"id": "any_b_dragged_down_07", "mode": "any", "band": "bottom", "result": "loss", "trigger": "dragged_down", "zh": "短板找到了，量了一下，是你。", "en": "Found the weak seam. It's you."},
-{"id": "any_t_kda_clean_01", "mode": "any", "band": "top", "result": "any", "trigger": "kda_clean", "zh": "KDA {kda}，进场收割出场干净。", "en": "{kda} KDA. In clean, out cleaner."},
-{"id": "any_t_kda_clean_02", "mode": "any", "band": "top", "result": "any", "trigger": "kda_clean", "zh": "{k} 杀 {d} 死，这账算得明白。", "en": "{k} kills, {d} deaths. Good math."},
-{"id": "any_t_kda_clean_03", "mode": "any", "band": "top", "result": "any", "trigger": "kda_clean", "zh": "每波都有你，每波你都活着。", "en": "In every fight, alive after each."},
-{"id": "any_t_carry_damage_01", "mode": "any", "band": "top", "result": "any", "trigger": "carry_damage", "zh": "全队 {share}% 的伤害是你打的。", "en": "{share}% of team damage was yours."},
-{"id": "any_t_carry_damage_02", "mode": "any", "band": "top", "result": "any", "trigger": "carry_damage", "zh": "对面血条见了你自觉变短。", "en": "Their HP bars shrank on sight."},
-{"id": "any_t_carry_damage_03", "mode": "any", "band": "top", "result": "any", "trigger": "carry_damage", "zh": "技能没白放，下下打在人身上。", "en": "Nothing wasted. Every spell landed."},
-{"id": "any_t_frontline_01", "mode": "any", "band": "top", "result": "any", "trigger": "frontline", "zh": "技能全吃了还没死，标准前排。", "en": "Ate every spell, lived. Frontline."},
-{"id": "any_t_frontline_02", "mode": "any", "band": "top", "result": "any", "trigger": "frontline", "zh": "对面的技能都交给你保管了。", "en": "They gave you every cooldown."},
-{"id": "any_t_frontline_03", "mode": "any", "band": "top", "result": "any", "trigger": "frontline", "zh": "脸接技能还能走回家，皮厚。", "en": "Face-tanked it all, walked home."},
-{"id": "sr_t_farm_lead_01", "mode": "sr", "band": "top", "result": "any", "trigger": "farm_lead", "zh": "分均 {cs} 刀，小兵见你绕路。", "en": "{cs} CS a minute. Minions detour."},
-{"id": "sr_t_farm_lead_02", "mode": "sr", "band": "top", "result": "any", "trigger": "farm_lead", "zh": "装备永远比对面早一件。", "en": "Always one item ahead of them."},
-{"id": "sr_t_farm_lead_03", "mode": "sr", "band": "top", "result": "any", "trigger": "farm_lead", "zh": "线上的钱没漏，野区的也没放过。", "en": "Lane gold, jungle gold, all yours."},
-{"id": "any_t_support_enable_01", "mode": "any", "band": "top", "result": "any", "trigger": "support_enable", "zh": "哪里打架哪里有你，参团 {kp}%。", "en": "Every fight had you in it. {kp}% KP."},
-{"id": "any_t_support_enable_02", "mode": "any", "band": "top", "result": "any", "trigger": "support_enable", "zh": "队友被抓时，你总在路上。", "en": "Lane dived? You were on the way."},
-{"id": "sr_t_support_enable_01", "mode": "sr", "band": "top", "result": "any", "trigger": "support_enable", "zh": "三条路都去过，都记你的好。", "en": "All three lanes remember you fondly."},
-{"id": "any_t_engage_cc_01", "mode": "any", "band": "top", "result": "any", "trigger": "engage_cc", "zh": "控制链接上了，对面动弹不得。", "en": "CC chain held. They couldn't move."},
-{"id": "any_t_engage_cc_02", "mode": "any", "band": "top", "result": "any", "trigger": "engage_cc", "zh": "你一出手，对面就原地罚站。", "en": "You press a key, someone stops."},
-{"id": "any_t_engage_cc_03", "mode": "any", "band": "top", "result": "any", "trigger": "engage_cc", "zh": "先手找得准，团战从你开始赢。", "en": "Clean engages won those fights."},
-{"id": "sr_t_vision_obj_01", "mode": "sr", "band": "top", "result": "any", "trigger": "vision_obj", "zh": "眼位铺满地图，对面打野裸奔。", "en": "Wards everywhere. No hiding spots."},
-{"id": "sr_t_vision_obj_02", "mode": "sr", "band": "top", "result": "any", "trigger": "vision_obj", "zh": "龙坑像你家后院，想进就进。", "en": "The dragon pit was your backyard."},
-{"id": "sr_t_vision_obj_03", "mode": "sr", "band": "top", "result": "any", "trigger": "vision_obj", "zh": "资源团次次在场，一个没丢。", "en": "At every objective. None given up."},
-{"id": "any_t_survivor_01", "mode": "any", "band": "top", "result": "any", "trigger": "survivor", "zh": "全场只倒 {d} 次，命比谁都硬。", "en": "Only {d} deaths. Hard to kill."},
-{"id": "any_t_survivor_02", "mode": "any", "band": "top", "result": "any", "trigger": "survivor", "zh": "对面抓你抓得很没成就感。", "en": "Ganking you was a waste of time."},
-{"id": "any_t_survivor_03", "mode": "any", "band": "top", "result": "any", "trigger": "survivor", "zh": "该走就走，绝不多送，稳。", "en": "Left on time. Donated nothing."},
-{"id": "any_b_feed_01", "mode": "any", "band": "bottom", "result": "any", "trigger": "feed", "zh": "{k}/{d}/{a}，这战绩别截图。", "en": "{k}/{d}/{a}. Don't screenshot it."},
-{"id": "any_b_feed_02", "mode": "any", "band": "bottom", "result": "any", "trigger": "feed", "zh": "死的次数比杀的还勤快。", "en": "Better at dying than at killing."},
-{"id": "any_b_feed_03", "mode": "any", "band": "bottom", "result": "any", "trigger": "feed", "zh": "打架第一个到，也第一个倒。", "en": "First into fights, first out too."},
-{"id": "any_b_no_damage_01", "mode": "any", "band": "bottom", "result": "any", "trigger": "no_damage", "zh": "伤害只占 {share}%，在刮痧吗？", "en": "{share}% of team damage. A massage?"},
-{"id": "sr_b_no_damage_01", "mode": "sr", "band": "bottom", "result": "any", "trigger": "no_damage", "zh": "技能是不是都放给小兵了？", "en": "Did every spell go into minions?"},
-{"id": "any_b_no_damage_02", "mode": "any", "band": "bottom", "result": "any", "trigger": "no_damage", "zh": "打了一整局，对面血条没感觉。", "en": "Their HP bars barely noticed you."},
-{"id": "any_b_useless_tank_01", "mode": "any", "band": "bottom", "result": "any", "trigger": "useless_tank", "zh": "团战站得比后排还靠后。", "en": "Stood behind the backline."},
-{"id": "any_b_useless_tank_02", "mode": "any", "band": "bottom", "result": "any", "trigger": "useless_tank", "zh": "一下都不肯挨，队友替你挨了。", "en": "Took no hits. Your team took them."},
-{"id": "any_b_useless_tank_03", "mode": "any", "band": "bottom", "result": "any", "trigger": "useless_tank", "zh": "前排空着，你在后面看得认真。", "en": "Frontline empty. You watched it."},
-{"id": "sr_b_no_farm_01", "mode": "sr", "band": "bottom", "result": "any", "trigger": "no_farm", "zh": "分均 {cs} 刀，小兵寿终正寝。", "en": "{cs} CS/min. Minions died old."},
-{"id": "sr_b_no_farm_02", "mode": "sr", "band": "bottom", "result": "any", "trigger": "no_farm", "zh": "对面两件套了，你还在攒首件。", "en": "They had two items. You had hopes."},
-{"id": "sr_b_no_farm_03", "mode": "sr", "band": "bottom", "result": "any", "trigger": "no_farm", "zh": "补刀漏的比补的多，全靠工资。", "en": "Missed more CS than you hit."},
-{"id": "any_b_absent_01", "mode": "any", "band": "bottom", "result": "any", "trigger": "absent", "zh": "参团 {kp}%，打架的时候你在哪？", "en": "{kp}% KP. Where were you in fights?"},
-{"id": "any_b_absent_02", "mode": "any", "band": "bottom", "result": "any", "trigger": "absent", "zh": "全程单机，网线倒是没断。", "en": "Single-player mode, good ping."},
-{"id": "any_b_absent_03", "mode": "any", "band": "bottom", "result": "any", "trigger": "absent", "zh": "团战打完你才到，来收尸的？", "en": "Arrived after the fight. Cleanup?"},
-{"id": "sr_b_no_vision_obj_01", "mode": "sr", "band": "bottom", "result": "any", "trigger": "no_vision_obj", "zh": "饰品栏是摆着好看的吗？", "en": "Is the trinket slot decoration?"},
-{"id": "sr_b_no_vision_obj_02", "mode": "sr", "band": "bottom", "result": "any", "trigger": "no_vision_obj", "zh": "一个眼都舍不得，全队摸黑打。", "en": "Zero wards. Team played in the dark."},
-{"id": "sr_b_no_vision_obj_03", "mode": "sr", "band": "bottom", "result": "any", "trigger": "no_vision_obj", "zh": "龙和先锋刷了几轮，你都没到。", "en": "Dragons spawned. You never came."},
-{"id": "any_b_feed_04", "mode": "any", "band": "bottom", "result": "any", "trigger": "feed", "zh": "{d} 次阵亡，读秒够泡碗面了。", "en": "{d} deaths. Timers add up to lunch."},
-{"id": "any_b_feed_05", "mode": "any", "band": "bottom", "result": "any", "trigger": "feed", "zh": "泉水的地板都被你躺热了。", "en": "You kept the fountain floor warm."},
-{"id": "any_b_feed_06", "mode": "any", "band": "bottom", "result": "any", "trigger": "feed", "zh": "黑屏 {dead} 分钟，观战视角很熟。", "en": "{dead} min gray screen. Nice view?"},
-{"id": "sr_b_feed_01", "mode": "sr", "band": "bottom", "result": "any", "trigger": "feed", "zh": "{d} 次阵亡，对面打野靠你发家。", "en": "{d} deaths. Their jungler got rich."},
-{"id": "sr_b_feed_02", "mode": "sr", "band": "bottom", "result": "any", "trigger": "feed", "zh": "{d} 次阵亡，泉水给你留了床位。", "en": "{d} deaths. The fountain kept a bed."},
-{"id": "sr_b_feed_03", "mode": "sr", "band": "bottom", "result": "any", "trigger": "feed", "zh": "倒了 {d} 次，复活点比线上熟。", "en": "{d} deaths. Spawn is home now."},
-{"id": "sr_b_feed_04", "mode": "sr", "band": "bottom", "result": "any", "trigger": "feed", "zh": "送了 {d} 次，对面该给你分红。", "en": "{d} deaths. Ask them for a cut."},
-{"id": "any_b_absent_04", "mode": "any", "band": "bottom", "result": "any", "trigger": "absent", "zh": "参团 {kp}%，这局你在打单机。", "en": "{kp}% KP. A single-player game?"},
-{"id": "any_b_absent_05", "mode": "any", "band": "bottom", "result": "any", "trigger": "absent", "zh": "队友打团，你在别处补兵。", "en": "Team fought. You farmed elsewhere."},
-{"id": "any_t_support_enable_03", "mode": "any", "band": "top", "result": "any", "trigger": "support_enable", "zh": "参团 {kp}%，哪波都少不了你。", "en": "{kp}% KP. No fight without you."},
-{"id": "any_t_support_enable_04", "mode": "any", "band": "top", "result": "any", "trigger": "support_enable", "zh": "人头助攻全有份，劳模。", "en": "In on every kill. Model worker."},
-{"id": "any_t_carry_damage_04", "mode": "any", "band": "top", "result": "any", "trigger": "carry_damage", "zh": "{share}% 的伤害你包了，队友省心。", "en": "{share}% of the damage. Team relaxed."},
-{"id": "any_t_carry_damage_05", "mode": "any", "band": "top", "result": "any", "trigger": "carry_damage", "zh": "伤害一个人打了快一半。", "en": "Nearly half the damage, alone."},
-{"id": "any_t_carry_damage_06", "mode": "any", "band": "top", "result": "any", "trigger": "carry_damage", "zh": "队友负责喊，你负责打。", "en": "They made calls. You made damage."},
-{"id": "sr_b_no_damage_02", "mode": "sr", "band": "bottom", "result": "any", "trigger": "no_damage", "zh": "核心位伤害 {share}%，核心在哪？", "en": "{share}% damage from a carry role?"},
-{"id": "sr_b_no_damage_03", "mode": "sr", "band": "bottom", "result": "any", "trigger": "no_damage", "zh": "这输出，辅助看了都想换位置。", "en": "Even the support wants your role."},
-{"id": "sr_b_no_damage_04", "mode": "sr", "band": "bottom", "result": "any", "trigger": "no_damage", "zh": "伤害垫底的核心，装备白出了。", "en": "Carry items, support damage."},
-{"id": "any_t_frontline_04", "mode": "any", "band": "top", "result": "any", "trigger": "frontline", "zh": "全队 {tshare}% 的伤害是你扛的。", "en": "Took {tshare}% of the team's beating."},
-{"id": "any_t_frontline_05", "mode": "any", "band": "top", "result": "any", "trigger": "frontline", "zh": "技能都往你身上招呼，你还站着。", "en": "Every spell aimed at you. Still up."},
-{"id": "sr_t_lane_win_01", "mode": "sr", "band": "top", "result": "any", "trigger": "lane_win", "zh": "对线压着打，线权一直归你。", "en": "Won lane hard. Priority was yours."},
-{"id": "sr_t_lane_win_02", "mode": "sr", "band": "top", "result": "any", "trigger": "lane_win", "zh": "对线把对面压得只能喝经验。", "en": "Lane opponent lived on XP alone."},
-{"id": "sr_b_lane_lost_01", "mode": "sr", "band": "bottom", "result": "any", "trigger": "lane_lost", "zh": "对线被压惨了，塔下很忙吧。", "en": "Lost lane badly. Busy under tower?"},
-{"id": "sr_b_lane_lost_02", "mode": "sr", "band": "bottom", "result": "any", "trigger": "lane_lost", "zh": "对线期补刀让对面笑出了声。", "en": "Your lane CS made them smile."},
-{"id": "sr_b_no_vision_obj_04", "mode": "sr", "band": "bottom", "result": "any", "trigger": "no_vision_obj", "zh": "视野全靠队友，饰品忘了按？", "en": "Vision by teammates. Trinket key?"},
-{"id": "sr_b_no_vision_obj_05", "mode": "sr", "band": "bottom", "result": "any", "trigger": "no_vision_obj", "zh": "眼位稀缺，草丛里全是惊喜。", "en": "Few wards. Every bush a surprise."},
-{"id": "sr_t_vision_obj_04", "mode": "sr", "band": "top", "result": "any", "trigger": "vision_obj", "zh": "资源团次次到，龙见你就躺。", "en": "At every objective. Dragons fold."},
-{"id": "sr_t_vision_obj_05", "mode": "sr", "band": "top", "result": "any", "trigger": "vision_obj", "zh": "龙和先锋像是按你的日程刷的。", "en": "Objectives spawned on your schedule."},
-{"id": "sr_b_no_vision_obj_06", "mode": "sr", "band": "bottom", "result": "any", "trigger": "no_vision_obj", "zh": "龙团总缺个打野，惩戒留着过年？", "en": "Dragon fights missed a jungler."},
-{"id": "sr_b_no_vision_obj_07", "mode": "sr", "band": "bottom", "result": "any", "trigger": "no_vision_obj", "zh": "龙团总缺席，野区上班不打卡。", "en": "Skipped objectives. Clocked out?"},
-{"id": "sr_t_roam_gank_01", "mode": "sr", "band": "top", "result": "any", "trigger": "roam_gank", "zh": "前期抓个不停，线上都记得。", "en": "Early ganks nonstop. Lanes remember."},
-{"id": "sr_t_roam_gank_02", "mode": "sr", "band": "top", "result": "any", "trigger": "roam_gank", "zh": "前期到处串门，三路都受益。", "en": "Early visits paid off in every lane."},
-{"id": "any_b_invisible_01", "mode": "any", "band": "bottom", "result": "any", "trigger": "invisible", "zh": "零击杀打完全场，和平主义者。", "en": "Zero kills all game. A pacifist."},
-{"id": "any_b_invisible_02", "mode": "any", "band": "bottom", "result": "any", "trigger": "invisible", "zh": "人头数是零，慈善局打满全场。", "en": "0 kills. Charity work, full game."},
-{"id": "any_t_support_enable_05", "mode": "any", "band": "top", "result": "any", "trigger": "support_enable", "zh": "奶量 {heal}，队友血条你来续。", "en": "{heal} healed. Team HP on you."},
-{"id": "any_t_support_enable_06", "mode": "any", "band": "top", "result": "any", "trigger": "support_enable", "zh": "治疗量够把全队再奶活一遍。", "en": "Enough healing to revive the team."},
-{"id": "any_t_engage_cc_04", "mode": "any", "band": "top", "result": "any", "trigger": "engage_cc", "zh": "控了对面 {cc} 秒，够他们泡杯茶。", "en": "{cc}s of CC. Time for their tea."},
-{"id": "any_t_engage_cc_05", "mode": "any", "band": "top", "result": "any", "trigger": "engage_cc", "zh": "对面一半时间在看自己被控。", "en": "They spent half the game stunned."},
-{"id": "any_b_afk_like_01", "mode": "any", "band": "bottom", "result": "any", "trigger": "afk_like", "zh": "人在泉水，心在别处。", "en": "Body in fountain, mind elsewhere."},
-{"id": "any_b_afk_like_02", "mode": "any", "band": "bottom", "result": "any", "trigger": "afk_like", "zh": "这局缺席，下把记得上线。", "en": "Absent this game. Show up next."},
-{"id": "any_b_afk_like_03", "mode": "any", "band": "bottom", "result": "any", "trigger": "afk_like", "zh": "挂机一局，队友多打了一份工。", "en": "AFK. The team covered your shift."},
-{"id": "any_t_solid_01", "mode": "any", "band": "top", "result": "win", "trigger": "solid", "zh": "中规中矩，赢了就好。", "en": "Did the job. A win is a win."},
-{"id": "any_t_solid_02", "mode": "any", "band": "top", "result": "win", "trigger": "solid", "zh": "没拖后腿，也没抢戏，稳。", "en": "No drag, no spotlight. Steady."},
-{"id": "any_t_solid_03", "mode": "any", "band": "top", "result": "win", "trigger": "solid", "zh": "不功不过，胜利照单全收。", "en": "Nothing flashy. Win collected."},
-{"id": "any_t_solid_04", "mode": "any", "band": "top", "result": "win", "trigger": "solid", "zh": "存在感一般，好在方向没错。", "en": "Quiet game, right direction."},
-{"id": "any_t_solid_05", "mode": "any", "band": "top", "result": "win", "trigger": "solid", "zh": "该到的都到了，赢得踏实。", "en": "Showed up where needed. Solid win."},
-{"id": "sr_t_solid_01", "mode": "sr", "band": "top", "result": "win", "trigger": "solid", "zh": "打得不亮眼，但这局不缺你。", "en": "Not flashy, still needed."},
-{"id": "any_t_solid_06", "mode": "any", "band": "top", "result": "loss", "trigger": "solid", "zh": "打得还行，离翻盘差一口气。", "en": "Decent. One step from a comeback."},
-{"id": "any_t_solid_07", "mode": "any", "band": "top", "result": "loss", "trigger": "solid", "zh": "不是你的锅，也没到背功的份。", "en": "Not your fault, not your credit."},
-{"id": "any_t_solid_08", "mode": "any", "band": "top", "result": "loss", "trigger": "solid", "zh": "中游水平，输得不冤也不亏。", "en": "Mid-table game. Fair loss."},
-{"id": "any_t_solid_09", "mode": "any", "band": "top", "result": "loss", "trigger": "solid", "zh": "尽了本分，这局缺的不是你。", "en": "Did your part. Others were missing."},
-{"id": "any_t_solid_10", "mode": "any", "band": "top", "result": "loss", "trigger": "solid", "zh": "没犯大错，可惜也没出奇迹。", "en": "No big errors, no miracles."},
-{"id": "any_t_solid_11", "mode": "any", "band": "top", "result": "loss", "trigger": "solid", "zh": "输了，你这份答卷勉强及格。", "en": "A loss. Your paper barely passed."},
-{"id": "aram_t_carry_damage_01", "mode": "aram", "band": "top", "result": "any", "trigger": "carry_damage", "zh": "大乱斗伤害王，技能没停过。", "en": "ARAM damage king. Never stopped."},
-{"id": "aram_t_carry_damage_02", "mode": "aram", "band": "top", "result": "any", "trigger": "carry_damage", "zh": "桥上数你最吵，伤害也最高。", "en": "Loudest on the bridge. Top damage."},
-{"id": "aram_t_frontline_01", "mode": "aram", "band": "top", "result": "any", "trigger": "frontline", "zh": "肚子装过全队，前排沙包合格。", "en": "Soaked it all. Proper frontline."},
-{"id": "aram_b_no_damage_01", "mode": "aram", "band": "bottom", "result": "any", "trigger": "no_damage", "zh": "桥这么窄，伤害还能打这么少。", "en": "Narrow bridge, damage still missed."},
-{"id": "aram_t_mediocre_01", "mode": "aram", "band": "top", "result": "any", "trigger": "mediocre", "zh": "桥上混战一局，戏份中等。", "en": "A bridge brawl. Medium screen time."},
-{"id": "aram_t_mediocre_02", "mode": "aram", "band": "top", "result": "any", "trigger": "mediocre", "zh": "雪球扔了不少，命中看缘分。", "en": "Many snowballs. Hits by luck."},
-{"id": "aram_b_feed_01", "mode": "aram", "band": "bottom", "result": "any", "trigger": "feed", "zh": "倒了 {d} 次，桥头成了打卡点。", "en": "{d} deaths. Bridge check-in point."},
-{"id": "aram_b_feed_02", "mode": "aram", "band": "bottom", "result": "any", "trigger": "feed", "zh": "复活就冲，冲了就倒，循环。", "en": "Respawn, charge, die. Repeat."},
-{"id": "arena_t_arena_first_01", "mode": "arena", "band": "top", "result": "any", "trigger": "arena_first", "zh": "一路赢到底，决赛都没悬念。", "en": "Won every round. No suspense."},
-{"id": "arena_t_arena_first_02", "mode": "arena", "band": "top", "result": "any", "trigger": "arena_first", "zh": "这把斗魂，你们队说了算。", "en": "This arena belonged to your team."},
-{"id": "arena_t_arena_top_half_01", "mode": "arena", "band": "top", "result": "any", "trigger": "arena_top_half", "zh": "活到后半程，输出大半是你的。", "en": "Deep run, mostly your damage."},
-{"id": "arena_t_arena_top_half_02", "mode": "arena", "band": "top", "result": "any", "trigger": "arena_top_half", "zh": "带着队友走到后面，辛苦了。", "en": "Carried the team deep. Good work."},
-{"id": "arena_t_mediocre_01", "mode": "arena", "band": "top", "result": "any", "trigger": "mediocre", "zh": "走到半程稳了，再往上差点增幅。", "en": "Solid run. One augment short."},
-{"id": "arena_t_mediocre_02", "mode": "arena", "band": "top", "result": "any", "trigger": "mediocre", "zh": "不上不下，这把增幅没选对。", "en": "Mid finish. Wrong augments?"},
-{"id": "arena_b_arena_early_out_01", "mode": "arena", "band": "bottom", "result": "any", "trigger": "arena_early_out", "zh": "早早出局，这把下班真早。", "en": "Out early. Short shift today."},
-{"id": "arena_b_arena_early_out_02", "mode": "arena", "band": "bottom", "result": "any", "trigger": "arena_early_out", "zh": "没撑过几轮，下把换个组合。", "en": "Out early. Try a new combo."},
-{"id": "arena_b_arena_passenger_01", "mode": "arena", "band": "bottom", "result": "any", "trigger": "arena_passenger", "zh": "队友在打，你在旁边加油。", "en": "Teammates fought. You cheered."},
-{"id": "any_t_mediocre_01", "mode": "any", "band": "top", "result": "any", "trigger": "mediocre", "zh": "一局平淡的比赛，平淡的发挥。", "en": "Plain game, plain performance."},
-{"id": "any_b_invisible_03", "mode": "any", "band": "bottom", "result": "any", "trigger": "invisible", "zh": "像没来过，结算上倒是有你。", "en": "Barely seen, yet on the scoreboard."},
-{"id": "any_b_invisible_04", "mode": "any", "band": "bottom", "result": "any", "trigger": "invisible", "zh": "回放看了一遍，没找到镜头。", "en": "Replay checked. No highlights."},
-{"id": "any_t_mediocre_02", "mode": "any", "band": "top", "result": "any", "trigger": "mediocre", "zh": "没出彩，也没出错，过。", "en": "Nothing great, nothing broken."},
-{"id": "any_b_invisible_05", "mode": "any", "band": "bottom", "result": "any", "trigger": "invisible", "zh": "这局的你，主打一个陪伴。", "en": "This game you provided company."},
-{"id": "any_t_mediocre_03", "mode": "any", "band": "top", "result": "any", "trigger": "mediocre", "zh": "表现中等，记忆点有待开发。", "en": "Average. Memorable parts pending."},
-{"id": "any_b_decent_but_last_01", "mode": "any", "band": "bottom", "result": "any", "trigger": "decent_but_last", "zh": "打得不差，只是队友更猛。", "en": "Played fine. Teammates were better."},
-{"id": "any_b_decent_but_last_02", "mode": "any", "band": "bottom", "result": "any", "trigger": "decent_but_last", "zh": "垫底也不丢人，这队太卷。", "en": "Last, but no shame. Tough team."},
-{"id": "any_b_decent_but_last_03", "mode": "any", "band": "bottom", "result": "any", "trigger": "decent_but_last", "zh": "数据在线，排名只怪队友卷。", "en": "Good numbers. Blame the strong team."},
-{"id": "arena_b_arena_passenger_02", "mode": "arena", "band": "bottom", "result": "any", "trigger": "arena_passenger", "zh": "跟着队友混到后面，票没白买。", "en": "Rode along deep. Ticket well spent."},
-{"id": "any_t_lost_but_best_05", "mode": "any", "band": "top", "result": "any", "trigger": "lost_but_best", "zh": "输了，但这局最不该背锅的是你。", "en": "Lost, but the blame is not yours."},
-{"id": "any_b_invisible_06", "mode": "any", "band": "bottom", "result": "loss", "trigger": "invisible", "zh": "输得安静，从头到尾没什么动静。", "en": "A quiet loss. Not much happened."}
+ {
+  "id": "any-top-mvp-01",
+  "mode": "any",
+  "band": "top",
+  "result": "win",
+  "trigger": "mvp",
+  "zh": "这把是你一个人打赢的。",
+  "en": "You won this one by yourself."
+ },
+ {
+  "id": "any-top-mvp-02",
+  "mode": "any",
+  "band": "top",
+  "result": "win",
+  "trigger": "mvp",
+  "zh": "队友欠你一顿饭。",
+  "en": "The team owes you dinner."
+ },
+ {
+  "id": "any-top-mvp-03",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mvp",
+  "zh": "全场最佳，没什么好争的。",
+  "en": "Best in the game. No debate."
+ },
+ {
+  "id": "any-top-mvp-04",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mvp",
+  "zh": "这把属于你，别人是陪跑。",
+  "en": "Your game. Everyone else jogged."
+ },
+ {
+  "id": "any-top-mvp-05",
+  "mode": "any",
+  "band": "top",
+  "result": "win",
+  "trigger": "mvp",
+  "zh": "对面赛后大概在查你战绩。",
+  "en": "They're checking your profile now."
+ },
+ {
+  "id": "any-top-mvp-06",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mvp",
+  "zh": "含金量很高的一把。",
+  "en": "This one had real weight to it."
+ },
+ {
+  "id": "any-top-mvp-07",
+  "mode": "any",
+  "band": "top",
+  "result": "win",
+  "trigger": "mvp",
+  "zh": "上分车司机，队友坐稳就行。",
+  "en": "You drove. The rest had seatbelts."
+ },
+ {
+  "id": "any-top-mvp-08",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mvp",
+  "zh": "从头到尾都是你的节奏。",
+  "en": "Your tempo, start to finish."
+ },
+ {
+  "id": "sr-top-mvp-01",
+  "mode": "sr",
+  "band": "top",
+  "result": "win",
+  "trigger": "mvp",
+  "zh": "一个人打出了一支队伍的量。",
+  "en": "One player, a whole team's output."
+ },
+ {
+  "id": "any-top-mvp-09",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mvp",
+  "zh": "硬实力，没话说。",
+  "en": "Just better. Nothing to add."
+ },
+ {
+  "id": "aram-top-mvp-01",
+  "mode": "aram",
+  "band": "top",
+  "result": "win",
+  "trigger": "mvp",
+  "zh": "这条桥今天归你管。",
+  "en": "You owned the bridge today."
+ },
+ {
+  "id": "aram-top-mvp-02",
+  "mode": "aram",
+  "band": "top",
+  "result": "any",
+  "trigger": "mvp",
+  "zh": "大乱斗打成了个人秀。",
+  "en": "Turned ARAM into a solo show."
+ },
+ {
+  "id": "any-top-mvp-10",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mvp",
+  "zh": "这种表现，录像值得留着。",
+  "en": "Save the replay. This one's good."
+ },
+ {
+  "id": "sr-top-mvp-02",
+  "mode": "sr",
+  "band": "top",
+  "result": "win",
+  "trigger": "mvp",
+  "zh": "哪路有你哪路赢。",
+  "en": "Whichever lane you visited, won."
+ },
+ {
+  "id": "any-top-carry-damage-01",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "carry_damage",
+  "zh": "伤害你包了，队友负责看。",
+  "en": "You dealt it. They watched."
+ },
+ {
+  "id": "any-top-carry-damage-02",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "carry_damage",
+  "zh": "输出拉满，对面前排像纸。",
+  "en": "Their frontline folded like paper."
+ },
+ {
+  "id": "any-top-carry-damage-03",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "carry_damage",
+  "zh": "这伤害，对面看了想投。",
+  "en": "Damage that makes people surrender."
+ },
+ {
+  "id": "any-top-carry-damage-04",
+  "mode": "any",
+  "band": "top",
+  "result": "win",
+  "trigger": "carry_damage",
+  "zh": "对面血条是你一个人清的。",
+  "en": "You cleared their HP bars solo."
+ },
+ {
+  "id": "any-top-carry-damage-05",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "carry_damage",
+  "zh": "谁露头谁没，输出稳。",
+  "en": "Anyone who peeked got deleted."
+ },
+ {
+  "id": "any-top-carry-damage-06",
+  "mode": "any",
+  "band": "top",
+  "result": "loss",
+  "trigger": "carry_damage",
+  "zh": "伤害打满了，输不怪你。",
+  "en": "Damage was there. Loss isn't on you."
+ },
+ {
+  "id": "any-top-carry-damage-07",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "carry_damage",
+  "zh": "输出环境是自己打出来的。",
+  "en": "Made your own room to deal damage."
+ },
+ {
+  "id": "sr-top-carry-damage-01",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "carry_damage",
+  "zh": "团战站得住，伤害灌得满。",
+  "en": "Stood your ground, emptied the clip."
+ },
+ {
+  "id": "aram-top-carry-damage-01",
+  "mode": "aram",
+  "band": "top",
+  "result": "any",
+  "trigger": "carry_damage",
+  "zh": "技能没停过，对面没站住过。",
+  "en": "Nonstop spells. Nobody could stand."
+ },
+ {
+  "id": "any-top-carry-damage-08",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "carry_damage",
+  "zh": "伤害榜上你一骑绝尘。",
+  "en": "Top of the damage chart, by a mile."
+ },
+ {
+  "id": "any-top-carry-damage-09",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "carry_damage",
+  "zh": "手是真的热，谁来谁化。",
+  "en": "Hot hands. Everything melted."
+ },
+ {
+  "id": "any-top-carry-damage-10",
+  "mode": "any",
+  "band": "top",
+  "result": "win",
+  "trigger": "carry_damage",
+  "zh": "输出位该有的样子。",
+  "en": "This is what a carry looks like."
+ },
+ {
+  "id": "any-top-kda-clean-01",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "kda_clean",
+  "zh": "该杀的杀了，没多送一次。",
+  "en": "Got the kills, gave nothing back."
+ },
+ {
+  "id": "any-top-kda-clean-02",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "kda_clean",
+  "zh": "战绩干净，截图可以发。",
+  "en": "Clean scoreline. Screenshot-worthy."
+ },
+ {
+  "id": "any-top-kda-clean-03",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "kda_clean",
+  "zh": "只进不出，对面亏麻了。",
+  "en": "All profit. They got nothing back."
+ },
+ {
+  "id": "any-top-kda-clean-04",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "kda_clean",
+  "zh": "打得很省，一条命用很久。",
+  "en": "Efficient. One life lasted ages."
+ },
+ {
+  "id": "any-top-kda-clean-05",
+  "mode": "any",
+  "band": "top",
+  "result": "win",
+  "trigger": "kda_clean",
+  "zh": "赢得干净，没给对面机会。",
+  "en": "Clean win. No openings given."
+ },
+ {
+  "id": "any-top-kda-clean-06",
+  "mode": "any",
+  "band": "top",
+  "result": "loss",
+  "trigger": "kda_clean",
+  "zh": "输了，但你这战绩挑不出错。",
+  "en": "Lost, but your scoreline is clean."
+ },
+ {
+  "id": "any-top-kda-clean-07",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "kda_clean",
+  "zh": "人头拿了，命也留着。",
+  "en": "Took the kills, kept the life."
+ },
+ {
+  "id": "sr-top-kda-clean-01",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "kda_clean",
+  "zh": "对面抓了几次，都空手回去。",
+  "en": "They ganked you. Left empty-handed."
+ },
+ {
+  "id": "aram-top-kda-clean-01",
+  "mode": "aram",
+  "band": "top",
+  "result": "any",
+  "trigger": "kda_clean",
+  "zh": "混战里还能这么干净，少见。",
+  "en": "This clean in an ARAM brawl? Rare."
+ },
+ {
+  "id": "any-top-kda-clean-08",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "kda_clean",
+  "zh": "不上头不白给，打得成熟。",
+  "en": "No tilt, no freebies. Grown-up play."
+ },
+ {
+  "id": "any-top-kda-clean-09",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "kda_clean",
+  "zh": "每次出手都有赚头。",
+  "en": "Every trade came out ahead."
+ },
+ {
+  "id": "any-top-frontline-01",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "frontline",
+  "zh": "伤害你扛了，队友才敢输出。",
+  "en": "You tanked so they could shoot."
+ },
+ {
+  "id": "any-top-frontline-02",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "frontline",
+  "zh": "顶在最前面，没退过。",
+  "en": "Stood in front. Never backed off."
+ },
+ {
+  "id": "any-top-frontline-03",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "frontline",
+  "zh": "对面技能全交你身上了。",
+  "en": "They spent every spell on you."
+ },
+ {
+  "id": "any-top-frontline-04",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "frontline",
+  "zh": "这身肉装没白出。",
+  "en": "Those tank items earned their keep."
+ },
+ {
+  "id": "any-top-frontline-05",
+  "mode": "any",
+  "band": "top",
+  "result": "win",
+  "trigger": "frontline",
+  "zh": "这把赢在你扛得住。",
+  "en": "Won because you didn't fall over."
+ },
+ {
+  "id": "any-top-frontline-06",
+  "mode": "any",
+  "band": "top",
+  "result": "loss",
+  "trigger": "frontline",
+  "zh": "该扛的都扛了，后面没接上。",
+  "en": "You held the line. Nobody followed."
+ },
+ {
+  "id": "sr-top-frontline-01",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "frontline",
+  "zh": "团战你先进，最后一个出来。",
+  "en": "First into the fight, last one out."
+ },
+ {
+  "id": "aram-top-frontline-01",
+  "mode": "aram",
+  "band": "top",
+  "result": "any",
+  "trigger": "frontline",
+  "zh": "桥就这么宽，你堵了一半。",
+  "en": "Narrow bridge. You were the wall."
+ },
+ {
+  "id": "any-top-frontline-07",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "frontline",
+  "zh": "挨打挨得很有价值。",
+  "en": "Every hit you took was worth it."
+ },
+ {
+  "id": "any-top-frontline-08",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "frontline",
+  "zh": "对面打你打到没脾气。",
+  "en": "They hit you until they gave up."
+ },
+ {
+  "id": "any-top-frontline-09",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "frontline",
+  "zh": "前排该干的活，全干了。",
+  "en": "Did the whole frontline job."
+ },
+ {
+  "id": "sr-top-frontline-02",
+  "mode": "sr",
+  "band": "top",
+  "result": "win",
+  "trigger": "frontline",
+  "zh": "你站在那，后排就是安全的。",
+  "en": "With you there, the backline lived."
+ },
+ {
+  "id": "sr-top-farm-lead-01",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "farm_lead",
+  "zh": "补刀压了对面一大截。",
+  "en": "Miles ahead in CS."
+ },
+ {
+  "id": "sr-top-farm-lead-02",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "farm_lead",
+  "zh": "兵线吃得干净，一个不漏。",
+  "en": "Ate every wave. Left no crumbs."
+ },
+ {
+  "id": "sr-top-farm-lead-03",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "farm_lead",
+  "zh": "发育好，装备领先一个身位。",
+  "en": "Farmed up. A full step ahead."
+ },
+ {
+  "id": "sr-top-farm-lead-04",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "farm_lead",
+  "zh": "刷得快，对面跟不上节奏。",
+  "en": "Outfarmed them. Never caught up."
+ },
+ {
+  "id": "sr-top-farm-lead-05",
+  "mode": "sr",
+  "band": "top",
+  "result": "win",
+  "trigger": "farm_lead",
+  "zh": "钱没白刷，后期全兑现了。",
+  "en": "All that gold paid off late."
+ },
+ {
+  "id": "sr-top-farm-lead-06",
+  "mode": "sr",
+  "band": "top",
+  "result": "loss",
+  "trigger": "farm_lead",
+  "zh": "经济是领先的，可惜没用上。",
+  "en": "Gold lead was there. Never got used."
+ },
+ {
+  "id": "any-top-farm-lead-01",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "farm_lead",
+  "zh": "全队最富，装备说明一切。",
+  "en": "Richest on the team. Items show it."
+ },
+ {
+  "id": "any-top-farm-lead-02",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "farm_lead",
+  "zh": "经济碾压，装备就是道理。",
+  "en": "Gold gap. The items did the talking."
+ },
+ {
+  "id": "any-top-farm-lead-03",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "farm_lead",
+  "zh": "钱赚得比谁都快。",
+  "en": "Nobody made gold faster."
+ },
+ {
+  "id": "any-top-farm-lead-04",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "farm_lead",
+  "zh": "装备成型早，打架就有底气。",
+  "en": "Early items, easy fights."
+ },
+ {
+  "id": "aram-top-farm-lead-01",
+  "mode": "aram",
+  "band": "top",
+  "result": "any",
+  "trigger": "farm_lead",
+  "zh": "小兵都能吃这么肥，会过日子。",
+  "en": "Got rich off ARAM minions. Thrifty."
+ },
+ {
+  "id": "aram-top-farm-lead-02",
+  "mode": "aram",
+  "band": "top",
+  "result": "any",
+  "trigger": "farm_lead",
+  "zh": "桥上经济第一，装备好看。",
+  "en": "Top gold on the bridge. Nice build."
+ },
+ {
+  "id": "aram-top-farm-lead-03",
+  "mode": "aram",
+  "band": "top",
+  "result": "any",
+  "trigger": "farm_lead",
+  "zh": "架没少打，钱也没少捡。",
+  "en": "Fought and still picked up the gold."
+ },
+ {
+  "id": "sr-top-roam-gank-01",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "roam_gank",
+  "zh": "前期节奏全是你带起来的。",
+  "en": "The early game ran through you."
+ },
+ {
+  "id": "sr-top-roam-gank-02",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "roam_gank",
+  "zh": "哪路有难你到哪路。",
+  "en": "Wherever it burned, you showed up."
+ },
+ {
+  "id": "sr-top-roam-gank-03",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "roam_gank",
+  "zh": "游走抓得准，线上队友舒服。",
+  "en": "Sharp roams. Your laners lived easy."
+ },
+ {
+  "id": "sr-top-roam-gank-04",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "roam_gank",
+  "zh": "对面线上总觉得草里有你。",
+  "en": "They saw you in every bush."
+ },
+ {
+  "id": "sr-top-roam-gank-05",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "roam_gank",
+  "zh": "抓一次成一次，不白跑。",
+  "en": "Every gank landed. No wasted trips."
+ },
+ {
+  "id": "sr-top-roam-gank-06",
+  "mode": "sr",
+  "band": "top",
+  "result": "win",
+  "trigger": "roam_gank",
+  "zh": "前期的优势是你给的。",
+  "en": "The early lead was your doing."
+ },
+ {
+  "id": "sr-top-roam-gank-07",
+  "mode": "sr",
+  "band": "top",
+  "result": "loss",
+  "trigger": "roam_gank",
+  "zh": "前期帮起来了，后面没守住。",
+  "en": "Got them ahead early. Didn't hold."
+ },
+ {
+  "id": "sr-top-roam-gank-08",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "roam_gank",
+  "zh": "对面打野被你反得没法玩。",
+  "en": "Their jungler had a miserable game."
+ },
+ {
+  "id": "sr-top-roam-gank-09",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "roam_gank",
+  "zh": "支援到得早，架就好打。",
+  "en": "Got there first. Fights were easy."
+ },
+ {
+  "id": "sr-top-roam-gank-10",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "roam_gank",
+  "zh": "你一动，对面三条线都缩。",
+  "en": "You moved, every lane backed off."
+ },
+ {
+  "id": "sr-top-roam-gank-11",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "roam_gank",
+  "zh": "地图上到处是你的脚印。",
+  "en": "Your footprints all over the map."
+ },
+ {
+  "id": "any-top-engage-cc-01",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "engage_cc",
+  "zh": "控制给得准，队友跟得舒服。",
+  "en": "Clean CC. Easy to follow up."
+ },
+ {
+  "id": "any-top-engage-cc-02",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "engage_cc",
+  "zh": "谁被你点到谁就走不了。",
+  "en": "Whoever you tagged stayed put."
+ },
+ {
+  "id": "any-top-engage-cc-03",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "engage_cc",
+  "zh": "先手开得好，架就赢了一半。",
+  "en": "Good engage. Fight was half won."
+ },
+ {
+  "id": "any-top-engage-cc-04",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "engage_cc",
+  "zh": "对面这把大半时间动不了。",
+  "en": "They spent the game standing still."
+ },
+ {
+  "id": "any-top-engage-cc-05",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "engage_cc",
+  "zh": "控制链接得上，没浪费。",
+  "en": "Chained the CC. Nothing wasted."
+ },
+ {
+  "id": "any-top-engage-cc-06",
+  "mode": "any",
+  "band": "top",
+  "result": "win",
+  "trigger": "engage_cc",
+  "zh": "关键控制都中了，赢得不冤。",
+  "en": "Landed the ones that mattered."
+ },
+ {
+  "id": "any-top-engage-cc-07",
+  "mode": "any",
+  "band": "top",
+  "result": "loss",
+  "trigger": "engage_cc",
+  "zh": "人你留住了，队友没杀掉。",
+  "en": "You held them down. Nobody finished."
+ },
+ {
+  "id": "sr-top-engage-cc-01",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "engage_cc",
+  "zh": "团战第一个技能就定了调。",
+  "en": "First spell set the whole fight."
+ },
+ {
+  "id": "aram-top-engage-cc-01",
+  "mode": "aram",
+  "band": "top",
+  "result": "any",
+  "trigger": "engage_cc",
+  "zh": "桥上没处躲，你的控制全中。",
+  "en": "Nowhere to dodge. You hit them all."
+ },
+ {
+  "id": "any-top-engage-cc-08",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "engage_cc",
+  "zh": "对面后排看见你就想闪现。",
+  "en": "Their backline flashed on sight."
+ },
+ {
+  "id": "any-top-engage-cc-09",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "engage_cc",
+  "zh": "开团这事交给你放心。",
+  "en": "You can be trusted with the engage."
+ },
+ {
+  "id": "sr-top-vision-obj-01",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "vision_obj",
+  "zh": "视野做得细，对面没法偷。",
+  "en": "Careful vision. No sneaking past it."
+ },
+ {
+  "id": "sr-top-vision-obj-02",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "vision_obj",
+  "zh": "资源一个没让，节奏稳。",
+  "en": "Gave up no objectives. Steady hands."
+ },
+ {
+  "id": "sr-top-vision-obj-03",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "vision_obj",
+  "zh": "对面打野走哪你都知道。",
+  "en": "Their jungler never surprised you."
+ },
+ {
+  "id": "sr-top-vision-obj-04",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "vision_obj",
+  "zh": "龙团前的眼位是你铺的。",
+  "en": "The dragon setup was your wards."
+ },
+ {
+  "id": "sr-top-vision-obj-05",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "vision_obj",
+  "zh": "排眼插眼，脏活都是你干。",
+  "en": "Wards, sweeps: you did the chores."
+ },
+ {
+  "id": "sr-top-vision-obj-06",
+  "mode": "sr",
+  "band": "top",
+  "result": "win",
+  "trigger": "vision_obj",
+  "zh": "地图是亮的，这把才好打。",
+  "en": "Map was lit. That's why it was easy."
+ },
+ {
+  "id": "sr-top-vision-obj-07",
+  "mode": "sr",
+  "band": "top",
+  "result": "loss",
+  "trigger": "vision_obj",
+  "zh": "视野给足了，队友没看小地图。",
+  "en": "Vision was there. Nobody looked."
+ },
+ {
+  "id": "sr-top-vision-obj-08",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "vision_obj",
+  "zh": "每条龙都有你的份。",
+  "en": "Had a hand in every dragon."
+ },
+ {
+  "id": "sr-top-vision-obj-09",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "vision_obj",
+  "zh": "控图控得对面不敢进野区。",
+  "en": "They feared their own jungle."
+ },
+ {
+  "id": "sr-top-vision-obj-10",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "vision_obj",
+  "zh": "大龙视野压得死，对面摸黑。",
+  "en": "Baron was dark for them all game."
+ },
+ {
+  "id": "sr-top-vision-obj-11",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "vision_obj",
+  "zh": "拆塔拿龙都不落下。",
+  "en": "Towers, dragons, never missed one."
+ },
+ {
+  "id": "any-top-survivor-01",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "survivor",
+  "zh": "命是真硬，对面杀不动。",
+  "en": "Hard to kill. They stopped trying."
+ },
+ {
+  "id": "any-top-survivor-02",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "survivor",
+  "zh": "知道什么时候该撤。",
+  "en": "Knew exactly when to leave."
+ },
+ {
+  "id": "any-top-survivor-03",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "survivor",
+  "zh": "残血跑掉的次数有点气人。",
+  "en": "Escaped on low HP. Infuriating."
+ },
+ {
+  "id": "any-top-survivor-04",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "survivor",
+  "zh": "对面集火你，白忙一场。",
+  "en": "They focused you. Wasted effort."
+ },
+ {
+  "id": "any-top-survivor-05",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "survivor",
+  "zh": "很少倒下，一直在场上。",
+  "en": "Rarely down. Always on the field."
+ },
+ {
+  "id": "any-top-survivor-06",
+  "mode": "any",
+  "band": "top",
+  "result": "win",
+  "trigger": "survivor",
+  "zh": "活着才有输出，你一直活着。",
+  "en": "Alive is useful. You stayed alive."
+ },
+ {
+  "id": "any-top-survivor-07",
+  "mode": "any",
+  "band": "top",
+  "result": "loss",
+  "trigger": "survivor",
+  "zh": "输了，但你没怎么黑过屏。",
+  "en": "Lost, but barely saw a gray screen."
+ },
+ {
+  "id": "sr-top-survivor-01",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "survivor",
+  "zh": "对面来抓，你早就走了。",
+  "en": "Gank arrived. You'd already left."
+ },
+ {
+  "id": "aram-top-survivor-01",
+  "mode": "aram",
+  "band": "top",
+  "result": "any",
+  "trigger": "survivor",
+  "zh": "大乱斗里活这么久，不容易。",
+  "en": "Hard to stay alive in ARAM. You did."
+ },
+ {
+  "id": "any-top-survivor-08",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "survivor",
+  "zh": "位置站得好，摸不到你。",
+  "en": "Good spacing. Couldn't touch you."
+ },
+ {
+  "id": "any-top-survivor-09",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "survivor",
+  "zh": "滑得很，对面抓了个寂寞。",
+  "en": "Slippery. They grabbed at air."
+ },
+ {
+  "id": "sr-top-lane-win-01",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "lane_win",
+  "zh": "对线把对面打穿了。",
+  "en": "Ran your lane opponent over."
+ },
+ {
+  "id": "sr-top-lane-win-02",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "lane_win",
+  "zh": "线上优势大，对面在塔下坐牢。",
+  "en": "They spent laning phase under tower."
+ },
+ {
+  "id": "sr-top-lane-win-03",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "lane_win",
+  "zh": "对面这条线打得很委屈。",
+  "en": "Their laner had a rough time."
+ },
+ {
+  "id": "sr-top-lane-win-04",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "lane_win",
+  "zh": "线权一直在手，想走就走。",
+  "en": "Had prio all lane. Moved at will."
+ },
+ {
+  "id": "sr-top-lane-win-05",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "lane_win",
+  "zh": "对位差距看得出来。",
+  "en": "The lane gap was obvious."
+ },
+ {
+  "id": "sr-top-lane-win-06",
+  "mode": "sr",
+  "band": "top",
+  "result": "win",
+  "trigger": "lane_win",
+  "zh": "线上赢的，团战接着赢。",
+  "en": "Won lane, then won everything else."
+ },
+ {
+  "id": "sr-top-lane-win-07",
+  "mode": "sr",
+  "band": "top",
+  "result": "loss",
+  "trigger": "lane_win",
+  "zh": "你这路是赢的，别的路不归你管。",
+  "en": "You won your lane. Others didn't."
+ },
+ {
+  "id": "sr-top-lane-win-08",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "lane_win",
+  "zh": "对面叫了几次人，还是打不过。",
+  "en": "They called for help. Still lost."
+ },
+ {
+  "id": "sr-top-lane-win-09",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "lane_win",
+  "zh": "压着打，对面补刀都难。",
+  "en": "Bullied them off the wave."
+ },
+ {
+  "id": "sr-top-lane-win-10",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "lane_win",
+  "zh": "对线期就把话说明白了。",
+  "en": "Settled the matchup early."
+ },
+ {
+  "id": "sr-top-lane-win-11",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "lane_win",
+  "zh": "这条线，对面不想再打一遍。",
+  "en": "They don't want that lane again."
+ },
+ {
+  "id": "any-top-support-enable-01",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "support_enable",
+  "zh": "队友敢上，是因为你在后面。",
+  "en": "They went in because you had them."
+ },
+ {
+  "id": "any-top-support-enable-02",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "support_enable",
+  "zh": "奶量护盾给得及时。",
+  "en": "Heals and shields, right on time."
+ },
+ {
+  "id": "any-top-support-enable-03",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "support_enable",
+  "zh": "该保的人都保住了。",
+  "en": "Kept the right people alive."
+ },
+ {
+  "id": "any-top-support-enable-04",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "support_enable",
+  "zh": "助攻拿满，哪波都有你。",
+  "en": "An assist on nearly everything."
+ },
+ {
+  "id": "any-top-support-enable-05",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "support_enable",
+  "zh": "不抢戏，但少了你不行。",
+  "en": "Low-key. It all ran through you."
+ },
+ {
+  "id": "any-top-support-enable-06",
+  "mode": "any",
+  "band": "top",
+  "result": "win",
+  "trigger": "support_enable",
+  "zh": "输出位打得舒服，功劳有你一半。",
+  "en": "Carry had it easy. Half is on you."
+ },
+ {
+  "id": "any-top-support-enable-07",
+  "mode": "any",
+  "band": "top",
+  "result": "loss",
+  "trigger": "support_enable",
+  "zh": "该给的都给了，带不动。",
+  "en": "Gave everything. Couldn't lift it."
+ },
+ {
+  "id": "sr-top-support-enable-01",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "support_enable",
+  "zh": "保排做得细，后排没被切。",
+  "en": "Peel was tight. Backline untouched."
+ },
+ {
+  "id": "aram-top-support-enable-01",
+  "mode": "aram",
+  "band": "top",
+  "result": "any",
+  "trigger": "support_enable",
+  "zh": "桥上续航全靠你。",
+  "en": "The bridge ran on your sustain."
+ },
+ {
+  "id": "any-top-support-enable-08",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "support_enable",
+  "zh": "工具人当得明明白白。",
+  "en": "Played the utility role properly."
+ },
+ {
+  "id": "any-top-support-enable-09",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "support_enable",
+  "zh": "脏活累活，都是你干的。",
+  "en": "All the dirty work was yours."
+ },
+ {
+  "id": "any-top-support-enable-10",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "support_enable",
+  "zh": "队友的血条是你在管。",
+  "en": "You managed everyone's HP bars."
+ },
+ {
+  "id": "any-top-solid-01",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "solid",
+  "zh": "中规中矩，没毛病。",
+  "en": "Solid. Nothing to complain about."
+ },
+ {
+  "id": "any-top-solid-02",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "solid",
+  "zh": "正常发挥，该做的做了。",
+  "en": "Normal game. Did what was needed."
+ },
+ {
+  "id": "any-top-solid-03",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "solid",
+  "zh": "不亮眼，但也没掉链子。",
+  "en": "Not flashy. Didn't drop the ball."
+ },
+ {
+  "id": "any-top-solid-04",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "solid",
+  "zh": "稳定，挑不出大问题。",
+  "en": "Steady. No real mistakes."
+ },
+ {
+  "id": "any-top-solid-05",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "solid",
+  "zh": "稳稳当当打完了一把。",
+  "en": "A steady game, start to finish."
+ },
+ {
+  "id": "any-top-solid-06",
+  "mode": "any",
+  "band": "top",
+  "result": "win",
+  "trigger": "solid",
+  "zh": "这把你是合格的队友。",
+  "en": "A proper teammate this game."
+ },
+ {
+  "id": "any-top-solid-07",
+  "mode": "any",
+  "band": "top",
+  "result": "win",
+  "trigger": "solid",
+  "zh": "赢了，你出了该出的力。",
+  "en": "Won, and you pulled your weight."
+ },
+ {
+  "id": "any-top-solid-08",
+  "mode": "any",
+  "band": "top",
+  "result": "loss",
+  "trigger": "solid",
+  "zh": "输了，但锅不在你这。",
+  "en": "Lost, but it's not on you."
+ },
+ {
+  "id": "any-top-solid-09",
+  "mode": "any",
+  "band": "top",
+  "result": "loss",
+  "trigger": "solid",
+  "zh": "你这边没出问题。",
+  "en": "Nothing went wrong on your end."
+ },
+ {
+  "id": "sr-top-solid-01",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "solid",
+  "zh": "线上没亏，团战在场，可以。",
+  "en": "Even lane, showed up. Fine."
+ },
+ {
+  "id": "aram-top-solid-01",
+  "mode": "aram",
+  "band": "top",
+  "result": "any",
+  "trigger": "solid",
+  "zh": "大乱斗里算靠谱的那个。",
+  "en": "One of the reliable ones in ARAM."
+ },
+ {
+  "id": "any-top-solid-10",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "solid",
+  "zh": "没高光也没黑点。",
+  "en": "No highlights. No lowlights."
+ },
+ {
+  "id": "any-top-solid-11",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "solid",
+  "zh": "属于放心的那种队友。",
+  "en": "The kind of teammate you trust."
+ },
+ {
+  "id": "any-top-lost-but-best-01",
+  "mode": "any",
+  "band": "top",
+  "result": "loss",
+  "trigger": "lost_but_best",
+  "zh": "尽力局，你是真尽力了。",
+  "en": "Did all you could. Really did."
+ },
+ {
+  "id": "any-top-lost-but-best-02",
+  "mode": "any",
+  "band": "top",
+  "result": "loss",
+  "trigger": "lost_but_best",
+  "zh": "输了，但只有你在打。",
+  "en": "Lost, but you were the one playing."
+ },
+ {
+  "id": "any-top-lost-but-best-03",
+  "mode": "any",
+  "band": "top",
+  "result": "loss",
+  "trigger": "lost_but_best",
+  "zh": "带不动，不是你的问题。",
+  "en": "Couldn't carry it. Not your fault."
+ },
+ {
+  "id": "any-top-lost-but-best-04",
+  "mode": "any",
+  "band": "top",
+  "result": "loss",
+  "trigger": "lost_but_best",
+  "zh": "这把你值得一场胜利。",
+  "en": "You deserved the win here."
+ },
+ {
+  "id": "any-top-lost-but-best-05",
+  "mode": "any",
+  "band": "top",
+  "result": "loss",
+  "trigger": "lost_but_best",
+  "zh": "队友沉得比你拉得快。",
+  "en": "They sank faster than you pulled."
+ },
+ {
+  "id": "any-top-lost-but-best-06",
+  "mode": "any",
+  "band": "top",
+  "result": "loss",
+  "trigger": "lost_but_best",
+  "zh": "能做的都做了，剩下的看队友。",
+  "en": "Did your part. Rest wasn't yours."
+ },
+ {
+  "id": "any-top-lost-but-best-07",
+  "mode": "any",
+  "band": "top",
+  "result": "loss",
+  "trigger": "lost_but_best",
+  "zh": "这把输得最冤的是你。",
+  "en": "Nobody deserved this loss less."
+ },
+ {
+  "id": "sr-top-lost-but-best-01",
+  "mode": "sr",
+  "band": "top",
+  "result": "loss",
+  "trigger": "lost_but_best",
+  "zh": "一个人守不住三条路。",
+  "en": "One player can't hold three lanes."
+ },
+ {
+  "id": "sr-top-lost-but-best-02",
+  "mode": "sr",
+  "band": "top",
+  "result": "loss",
+  "trigger": "lost_but_best",
+  "zh": "你赢了自己那份，别的份没人管。",
+  "en": "Won your share. Nobody won theirs."
+ },
+ {
+  "id": "aram-top-lost-but-best-01",
+  "mode": "aram",
+  "band": "top",
+  "result": "loss",
+  "trigger": "lost_but_best",
+  "zh": "桥上就你一个人在认真打。",
+  "en": "The only one trying on the bridge."
+ },
+ {
+  "id": "aram-top-lost-but-best-02",
+  "mode": "aram",
+  "band": "top",
+  "result": "loss",
+  "trigger": "lost_but_best",
+  "zh": "大乱斗也有带不动的时候。",
+  "en": "Even ARAM has uncarriable games."
+ },
+ {
+  "id": "any-top-lost-but-best-08",
+  "mode": "any",
+  "band": "top",
+  "result": "loss",
+  "trigger": "lost_but_best",
+  "zh": "虽败犹荣这词今天能用。",
+  "en": "Lost with honor, for once literally."
+ },
+ {
+  "id": "any-top-lost-but-best-09",
+  "mode": "any",
+  "band": "top",
+  "result": "loss",
+  "trigger": "lost_but_best",
+  "zh": "下把换批队友，你能赢。",
+  "en": "Same game, new team: you win."
+ },
+ {
+  "id": "aram-top-lost-but-best-03",
+  "mode": "aram",
+  "band": "top",
+  "result": "loss",
+  "trigger": "lost_but_best",
+  "zh": "输出打够了，桥还是丢了。",
+  "en": "Did the damage. Lost the bridge."
+ },
+ {
+  "id": "any-top-mediocre-01",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "矮子里拔出来的。",
+  "en": "Tallest of a short bunch."
+ },
+ {
+  "id": "any-top-mediocre-02",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "排名靠前，全靠同行衬托。",
+  "en": "Ranked high. Thank the competition."
+ },
+ {
+  "id": "any-top-mediocre-03",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "说不上好，只是没更差。",
+  "en": "Not good. Just not the worst."
+ },
+ {
+  "id": "any-top-mediocre-04",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "这名次别太当真。",
+  "en": "Don't read much into the ranking."
+ },
+ {
+  "id": "any-top-mediocre-05",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "表现一般，位置倒是不低。",
+  "en": "Average game, generous placement."
+ },
+ {
+  "id": "any-top-mediocre-06",
+  "mode": "any",
+  "band": "top",
+  "result": "win",
+  "trigger": "mediocre",
+  "zh": "赢了，你大概也出了点力。",
+  "en": "Won. You probably helped a bit."
+ },
+ {
+  "id": "any-top-mediocre-07",
+  "mode": "any",
+  "band": "top",
+  "result": "win",
+  "trigger": "mediocre",
+  "zh": "跟着赢的，别太骄傲。",
+  "en": "Won along with them. Stay humble."
+ },
+ {
+  "id": "any-top-mediocre-08",
+  "mode": "any",
+  "band": "top",
+  "result": "loss",
+  "trigger": "mediocre",
+  "zh": "输的这把，你也没多干净。",
+  "en": "Lost, and you weren't spotless."
+ },
+ {
+  "id": "any-top-mediocre-09",
+  "mode": "any",
+  "band": "top",
+  "result": "loss",
+  "trigger": "mediocre",
+  "zh": "排前面，不代表没责任。",
+  "en": "Top half doesn't mean blameless."
+ },
+ {
+  "id": "any-top-mediocre-10",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "发挥平平，排名是意外。",
+  "en": "Flat game. The rank's a fluke."
+ },
+ {
+  "id": "any-top-mediocre-11",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "平平无奇，过。",
+  "en": "Unremarkable. Next."
+ },
+ {
+  "id": "sr-top-mediocre-01",
+  "mode": "sr",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "线上小亏，团战小混，还行。",
+  "en": "Lost a little, hid a little. Okay."
+ },
+ {
+  "id": "aram-top-mediocre-01",
+  "mode": "aram",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "桥上打了个存在感，仅此。",
+  "en": "Present on the bridge. That's all."
+ },
+ {
+  "id": "any-top-mediocre-12",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "谈不上带，也不算坑。",
+  "en": "Didn't carry. Didn't int. Fine."
+ },
+ {
+  "id": "any-top-mediocre-13",
+  "mode": "any",
+  "band": "top",
+  "result": "any",
+  "trigger": "mediocre",
+  "zh": "队友太拉，才显得你还行。",
+  "en": "Looked okay next to that team."
+ },
+ {
+  "id": "arena-top-arena-first-01",
+  "mode": "arena",
+  "band": "top",
+  "result": "any",
+  "trigger": "arena_first",
+  "zh": "第一名，从头打到尾。",
+  "en": "First place, wire to wire."
+ },
+ {
+  "id": "arena-top-arena-first-02",
+  "mode": "arena",
+  "band": "top",
+  "result": "any",
+  "trigger": "arena_first",
+  "zh": "全场打穿，没人拦得住。",
+  "en": "Ran the whole lobby. Unstoppable."
+ },
+ {
+  "id": "arena-top-arena-first-03",
+  "mode": "arena",
+  "band": "top",
+  "result": "any",
+  "trigger": "arena_first",
+  "zh": "海克斯选得对，人也打得对。",
+  "en": "Right augments, right plays."
+ },
+ {
+  "id": "arena-top-arena-first-04",
+  "mode": "arena",
+  "band": "top",
+  "result": "any",
+  "trigger": "arena_first",
+  "zh": "最后站着的是你们。",
+  "en": "Last ones standing."
+ },
+ {
+  "id": "arena-top-arena-first-05",
+  "mode": "arena",
+  "band": "top",
+  "result": "any",
+  "trigger": "arena_first",
+  "zh": "每一轮都赢得明明白白。",
+  "en": "Won every round with room to spare."
+ },
+ {
+  "id": "arena-top-arena-first-06",
+  "mode": "arena",
+  "band": "top",
+  "result": "any",
+  "trigger": "arena_first",
+  "zh": "登顶，没什么悬念。",
+  "en": "Took first. Never in doubt."
+ },
+ {
+  "id": "arena-top-arena-first-07",
+  "mode": "arena",
+  "band": "top",
+  "result": "any",
+  "trigger": "arena_first",
+  "zh": "决赛轮打得比前面还轻松。",
+  "en": "The final was the easiest round."
+ },
+ {
+  "id": "arena-top-arena-first-08",
+  "mode": "arena",
+  "band": "top",
+  "result": "any",
+  "trigger": "arena_first",
+  "zh": "这把斗魂是你的主场。",
+  "en": "This arena was your home turf."
+ },
+ {
+  "id": "arena-top-arena-top-half-01",
+  "mode": "arena",
+  "band": "top",
+  "result": "any",
+  "trigger": "arena_top_half",
+  "zh": "前半区，不亏。",
+  "en": "Top half. No complaints."
+ },
+ {
+  "id": "arena-top-arena-top-half-02",
+  "mode": "arena",
+  "band": "top",
+  "result": "any",
+  "trigger": "arena_top_half",
+  "zh": "差一口气登顶，可以了。",
+  "en": "A step short of first. Still good."
+ },
+ {
+  "id": "arena-top-arena-top-half-03",
+  "mode": "arena",
+  "band": "top",
+  "result": "any",
+  "trigger": "arena_top_half",
+  "zh": "打到后面才出局，有东西。",
+  "en": "Lasted deep. Decent stuff."
+ },
+ {
+  "id": "arena-top-arena-top-half-04",
+  "mode": "arena",
+  "band": "top",
+  "result": "any",
+  "trigger": "arena_top_half",
+  "zh": "名次过得去，血量没白掉。",
+  "en": "Decent finish. HP well spent."
+ },
+ {
+  "id": "arena-top-arena-top-half-05",
+  "mode": "arena",
+  "band": "top",
+  "result": "any",
+  "trigger": "arena_top_half",
+  "zh": "稳进前排，就是没摸到第一。",
+  "en": "Solid run. First was out of reach."
+ },
+ {
+  "id": "arena-top-arena-top-half-06",
+  "mode": "arena",
+  "band": "top",
+  "result": "any",
+  "trigger": "arena_top_half",
+  "zh": "该赢的轮次都赢了。",
+  "en": "Won the rounds you should have."
+ },
+ {
+  "id": "arena-top-arena-top-half-07",
+  "mode": "arena",
+  "band": "top",
+  "result": "any",
+  "trigger": "arena_top_half",
+  "zh": "上分了，见好就收。",
+  "en": "Points gained. Take it and go."
+ },
+ {
+  "id": "any-bot-feed-01",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "feed",
+  "zh": "对面的经济，你出了大头。",
+  "en": "You bankrolled their whole build."
+ },
+ {
+  "id": "any-bot-feed-02",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "feed",
+  "zh": "人形提款机，随取随有。",
+  "en": "A walking ATM. No withdrawal limit."
+ },
+ {
+  "id": "any-bot-feed-03",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "feed",
+  "zh": "你是真敢死啊。",
+  "en": "Fearless about dying, I'll say that."
+ },
+ {
+  "id": "any-bot-feed-04",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "feed",
+  "zh": "对面看见你就像看见钱。",
+  "en": "They looked at you and saw gold."
+ },
+ {
+  "id": "any-bot-feed-05",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "feed",
+  "zh": "送得比外卖还准时。",
+  "en": "More punctual than food delivery."
+ },
+ {
+  "id": "sr-bot-feed-01",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "feed",
+  "zh": "这把你是对面的第六人。",
+  "en": "Their sixth player was you."
+ },
+ {
+  "id": "any-bot-feed-06",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "feed",
+  "zh": "黑白电视看了大半场。",
+  "en": "Watched most of it in grayscale."
+ },
+ {
+  "id": "any-bot-feed-07",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "feed",
+  "zh": "复活，出门，倒下，循环。",
+  "en": "Respawn, walk out, die. On loop."
+ },
+ {
+  "id": "any-bot-feed-08",
+  "mode": "any",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "feed",
+  "zh": "送成这样还能赢，队友真硬。",
+  "en": "Fed that hard and won. Thank them."
+ },
+ {
+  "id": "any-bot-feed-09",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "feed",
+  "zh": "对面赢，你的功劳不小。",
+  "en": "They won. You helped a lot."
+ },
+ {
+  "id": "any-bot-feed-10",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "feed",
+  "zh": "对面能起飞，燃料是你加的。",
+  "en": "They took off. You were the fuel."
+ },
+ {
+  "id": "sr-bot-feed-02",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "feed",
+  "zh": "峡谷慈善家，名不虚传。",
+  "en": "The Rift's leading philanthropist."
+ },
+ {
+  "id": "sr-bot-feed-03",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "feed",
+  "zh": "泉水到线上这段路你最熟。",
+  "en": "You know the walk from base well."
+ },
+ {
+  "id": "sr-bot-feed-04",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "feed",
+  "zh": "对面打野抓你抓出了感情。",
+  "en": "Their jungler misses you already."
+ },
+ {
+  "id": "aram-bot-feed-01",
+  "mode": "aram",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "feed",
+  "zh": "桥上的自助餐，对面吃饱了。",
+  "en": "Bridge buffet. They ate well."
+ },
+ {
+  "id": "aram-bot-feed-02",
+  "mode": "aram",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "feed",
+  "zh": "冲得比小兵还快，倒得也是。",
+  "en": "Beat the minions in. Died first."
+ },
+ {
+  "id": "any-bot-feed-11",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "feed",
+  "zh": "每次都觉得能打，每次都没了。",
+  "en": "Liked your odds. Every single time."
+ },
+ {
+  "id": "any-bot-feed-12",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "feed",
+  "zh": "对面打你不用商量。",
+  "en": "Killing you needed no discussion."
+ },
+ {
+  "id": "any-bot-feed-13",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "feed",
+  "zh": "白给大师，稳定输出人头。",
+  "en": "Consistent output: free kills."
+ },
+ {
+  "id": "any-bot-no-damage-01",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_damage",
+  "zh": "这伤害，是在给对面刮痧。",
+  "en": "That damage was a spa treatment."
+ },
+ {
+  "id": "any-bot-no-damage-02",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_damage",
+  "zh": "对面的血条全程很安全。",
+  "en": "Their HP bars felt very safe."
+ },
+ {
+  "id": "any-bot-no-damage-03",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_damage",
+  "zh": "技能放了，伤害没到。",
+  "en": "Spells went out. Damage didn't."
+ },
+ {
+  "id": "any-bot-no-damage-04",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_damage",
+  "zh": "人体描边大师。",
+  "en": "Hit everything except the target."
+ },
+ {
+  "id": "any-bot-no-damage-05",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_damage",
+  "zh": "打了一把，像没打一样。",
+  "en": "Played a whole game of tickling."
+ },
+ {
+  "id": "any-bot-no-damage-06",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_damage",
+  "zh": "伤害榜上要往下翻才有你。",
+  "en": "Scroll down the chart to find you."
+ },
+ {
+  "id": "any-bot-no-damage-07",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_damage",
+  "zh": "对面可能没发现你在输出。",
+  "en": "They may not know you hit them."
+ },
+ {
+  "id": "any-bot-no-damage-08",
+  "mode": "any",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "no_damage",
+  "zh": "输出是队友打的，你是气氛组。",
+  "en": "Team did the damage. You did vibes."
+ },
+ {
+  "id": "any-bot-no-damage-09",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "no_damage",
+  "zh": "这伤害输了真不冤。",
+  "en": "With that damage, the loss is fair."
+ },
+ {
+  "id": "any-bot-no-damage-10",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "no_damage",
+  "zh": "要输出的时候找不到你的伤害。",
+  "en": "Needed damage. Yours never came."
+ },
+ {
+  "id": "sr-bot-no-damage-01",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_damage",
+  "zh": "团战打完，对面没掉多少血。",
+  "en": "Fight over. They barely lost HP."
+ },
+ {
+  "id": "aram-bot-no-damage-01",
+  "mode": "aram",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_damage",
+  "zh": "大乱斗都打不出伤害，少见。",
+  "en": "Low damage in ARAM. That takes work."
+ },
+ {
+  "id": "aram-bot-no-damage-02",
+  "mode": "aram",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_damage",
+  "zh": "随便扔技能都有伤害的模式，你没有。",
+  "en": "Spam works in ARAM. Yours didn't."
+ },
+ {
+  "id": "any-bot-no-damage-11",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_damage",
+  "zh": "装备买了，伤害没跟着来。",
+  "en": "Items arrived. Damage didn't."
+ },
+ {
+  "id": "any-bot-no-damage-12",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_damage",
+  "zh": "输出手法偏养生。",
+  "en": "A very gentle damage profile."
+ },
+ {
+  "id": "any-bot-no-damage-13",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_damage",
+  "zh": "你的伤害对面靠回血就够了。",
+  "en": "They out-regenerated your damage."
+ },
+ {
+  "id": "sr-bot-no-farm-01",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_farm",
+  "zh": "补刀数像是在线上散步。",
+  "en": "CS like you went for a walk in lane."
+ },
+ {
+  "id": "sr-bot-no-farm-02",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_farm",
+  "zh": "兵线来了又走，你没伸手。",
+  "en": "Waves came and went. You waved back."
+ },
+ {
+  "id": "sr-bot-no-farm-03",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_farm",
+  "zh": "炮车都能漏，是真不缺钱。",
+  "en": "Missed cannons. Too rich to care?"
+ },
+ {
+  "id": "sr-bot-no-farm-04",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_farm",
+  "zh": "这经济，像是出门没带钱包。",
+  "en": "Left the wallet in the fountain."
+ },
+ {
+  "id": "sr-bot-no-farm-05",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_farm",
+  "zh": "野怪和小兵都跟你不熟。",
+  "en": "Minions and camps barely know you."
+ },
+ {
+  "id": "sr-bot-no-farm-06",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "no_farm",
+  "zh": "穷成这样也赢了，队友养的。",
+  "en": "Broke all game. Team paid the bill."
+ },
+ {
+  "id": "sr-bot-no-farm-07",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "no_farm",
+  "zh": "装备没起来，打架就是少个人。",
+  "en": "No items. Every fight a player down."
+ },
+ {
+  "id": "any-bot-no-farm-01",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_farm",
+  "zh": "全队最穷，没有之一。",
+  "en": "Poorest on the team. By a margin."
+ },
+ {
+  "id": "any-bot-no-farm-02",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_farm",
+  "zh": "这把的装备栏有点冷清。",
+  "en": "A lonely-looking inventory."
+ },
+ {
+  "id": "any-bot-no-farm-03",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_farm",
+  "zh": "别人出装，你出席。",
+  "en": "They brought items. You brought you."
+ },
+ {
+  "id": "any-bot-no-farm-04",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_farm",
+  "zh": "钱都去哪了？哦，没赚到。",
+  "en": "Where's the gold? Oh. Never earned."
+ },
+ {
+  "id": "any-bot-no-farm-05",
+  "mode": "any",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "no_farm",
+  "zh": "一身散件也能躺到结算。",
+  "en": "Won in half-finished items."
+ },
+ {
+  "id": "any-bot-no-farm-06",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "no_farm",
+  "zh": "经济垫底，后面想打也打不动。",
+  "en": "Bottom gold. No fighting on that."
+ },
+ {
+  "id": "aram-bot-no-farm-01",
+  "mode": "aram",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_farm",
+  "zh": "桥上人人有钱，除了你。",
+  "en": "Whole bridge got rich. Except you."
+ },
+ {
+  "id": "aram-bot-no-farm-02",
+  "mode": "aram",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_farm",
+  "zh": "大乱斗都能穷，有点本事。",
+  "en": "Broke in ARAM. Almost a skill."
+ },
+ {
+  "id": "aram-bot-no-farm-03",
+  "mode": "aram",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_farm",
+  "zh": "打了一把，装备还停在开局。",
+  "en": "Game over. Build never got going."
+ },
+ {
+  "id": "any-bot-absent-01",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "absent",
+  "zh": "查无此人。",
+  "en": "Player not found."
+ },
+ {
+  "id": "any-bot-absent-02",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "absent",
+  "zh": "每次都差那么几步路。",
+  "en": "Always a few steps too late."
+ },
+ {
+  "id": "any-bot-absent-03",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "absent",
+  "zh": "这把你像在打另一局。",
+  "en": "You seemed to be in another game."
+ },
+ {
+  "id": "any-bot-absent-04",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "absent",
+  "zh": "全程逛街，风景看够了吧。",
+  "en": "Sightseeing all game. Nice views?"
+ },
+ {
+  "id": "any-bot-absent-05",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "absent",
+  "zh": "梦游一整把，醒了没？",
+  "en": "Sleepwalked the game. Awake yet?"
+ },
+ {
+  "id": "any-bot-absent-06",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "absent",
+  "zh": "队友数人头，总是少你一个。",
+  "en": "Head count always came up one short."
+ },
+ {
+  "id": "any-bot-absent-07",
+  "mode": "any",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "absent",
+  "zh": "赢了，跟你关系不大。",
+  "en": "Won. Not much to do with you."
+ },
+ {
+  "id": "any-bot-absent-08",
+  "mode": "any",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "absent",
+  "zh": "架没打几场，胜利照领。",
+  "en": "Missed the fights. Kept the W."
+ },
+ {
+  "id": "any-bot-absent-09",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "absent",
+  "zh": "队友一直少打多，输得合理。",
+  "en": "They fought short-handed. Fair loss."
+ },
+ {
+  "id": "any-bot-absent-10",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "absent",
+  "zh": "输的那几波，你都不在。",
+  "en": "The fights that lost it? You missed."
+ },
+ {
+  "id": "sr-bot-absent-01",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "absent",
+  "zh": "团战信号响半天，你在刷野。",
+  "en": "Pings everywhere. You kept farming."
+ },
+ {
+  "id": "sr-bot-absent-02",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "absent",
+  "zh": "单带带了个寂寞。",
+  "en": "Split-pushed to nowhere."
+ },
+ {
+  "id": "sr-bot-absent-03",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "absent",
+  "zh": "队友这把一直在四打五。",
+  "en": "Team played four-versus-five."
+ },
+ {
+  "id": "aram-bot-absent-01",
+  "mode": "aram",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "absent",
+  "zh": "一条路的图也能缺席，佩服。",
+  "en": "Only one path. Still missed it."
+ },
+ {
+  "id": "aram-bot-absent-02",
+  "mode": "aram",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "absent",
+  "zh": "桥就这么长，你到底在哪？",
+  "en": "The bridge isn't that long. Where?"
+ },
+ {
+  "id": "aram-bot-absent-03",
+  "mode": "aram",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "absent",
+  "zh": "站得太靠后，架都够不着。",
+  "en": "Stood so far back you missed fights."
+ },
+ {
+  "id": "any-bot-absent-11",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "absent",
+  "zh": "存在感全靠计分板。",
+  "en": "Only the scoreboard knew you played."
+ },
+ {
+  "id": "sr-bot-lane-lost-01",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "lane_lost",
+  "zh": "对线被打穿，塔下坐牢。",
+  "en": "Lane got blown open. Tower jail."
+ },
+ {
+  "id": "sr-bot-lane-lost-02",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "lane_lost",
+  "zh": "线上这课，学费交了不少。",
+  "en": "Got schooled in lane. Paid tuition."
+ },
+ {
+  "id": "sr-bot-lane-lost-03",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "lane_lost",
+  "zh": "对位那个，把你当兵线推了。",
+  "en": "Your laner pushed you like a wave."
+ },
+ {
+  "id": "sr-bot-lane-lost-04",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "lane_lost",
+  "zh": "这条线是对面的提款点。",
+  "en": "Your lane was their gold mine."
+ },
+ {
+  "id": "sr-bot-lane-lost-05",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "lane_lost",
+  "zh": "对线期像在求生。",
+  "en": "Laning phase was a survival game."
+ },
+ {
+  "id": "sr-bot-lane-lost-06",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "lane_lost",
+  "zh": "被压得经验都难吃到。",
+  "en": "Zoned off the wave, XP and all."
+ },
+ {
+  "id": "sr-bot-lane-lost-07",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "lane_lost",
+  "zh": "线崩了还能赢，谢谢另外几路。",
+  "en": "Lost lane, won anyway. Thank them."
+ },
+ {
+  "id": "sr-bot-lane-lost-08",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "lane_lost",
+  "zh": "线上输光，靠队友翻的本。",
+  "en": "Lost lane. Team bought it back."
+ },
+ {
+  "id": "sr-bot-lane-lost-09",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "lane_lost",
+  "zh": "崩盘是从你这条线开始的。",
+  "en": "The collapse started in your lane."
+ },
+ {
+  "id": "sr-bot-lane-lost-10",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "lane_lost",
+  "zh": "对面这路养出来，谁都挡不住。",
+  "en": "Your lane grew a monster."
+ },
+ {
+  "id": "sr-bot-lane-lost-11",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "lane_lost",
+  "zh": "对线差距，隔着屏幕都能看见。",
+  "en": "A lane gap you could see from orbit."
+ },
+ {
+  "id": "sr-bot-lane-lost-12",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "lane_lost",
+  "zh": "线权没摸到过一次。",
+  "en": "Never had prio. Not once."
+ },
+ {
+  "id": "sr-bot-lane-lost-13",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "lane_lost",
+  "zh": "对面想推就推，想走就走。",
+  "en": "They shoved and roamed at will."
+ },
+ {
+  "id": "sr-bot-lane-lost-14",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "lane_lost",
+  "zh": "打野来帮，结果多送一个。",
+  "en": "Jungler came to help. Both died."
+ },
+ {
+  "id": "sr-bot-no-vision-obj-01",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_vision_obj",
+  "zh": "眼放得比高光还少。",
+  "en": "Fewer wards than highlights."
+ },
+ {
+  "id": "sr-bot-no-vision-obj-02",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_vision_obj",
+  "zh": "全程摸黑，全凭感觉。",
+  "en": "Played blind. Pure vibes."
+ },
+ {
+  "id": "sr-bot-no-vision-obj-03",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_vision_obj",
+  "zh": "抢龙的时候，你在回城。",
+  "en": "Dragon fight on. You were recalling."
+ },
+ {
+  "id": "sr-bot-no-vision-obj-04",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_vision_obj",
+  "zh": "地图上黑的那块是你负责的。",
+  "en": "The dark part of the map was yours."
+ },
+ {
+  "id": "sr-bot-no-vision-obj-05",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_vision_obj",
+  "zh": "对面眼位安逸，没人排。",
+  "en": "Their wards lived long, happy lives."
+ },
+ {
+  "id": "sr-bot-no-vision-obj-06",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_vision_obj",
+  "zh": "扫描出了也不开。",
+  "en": "Had a sweeper. Never swept."
+ },
+ {
+  "id": "sr-bot-no-vision-obj-07",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "no_vision_obj",
+  "zh": "视野和资源，全靠队友操心。",
+  "en": "Left vision to everyone else."
+ },
+ {
+  "id": "sr-bot-no-vision-obj-08",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "no_vision_obj",
+  "zh": "赢了，但小地图你没看过。",
+  "en": "Won without glancing at the minimap."
+ },
+ {
+  "id": "sr-bot-no-vision-obj-09",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "no_vision_obj",
+  "zh": "资源一条条丢，你都没到场。",
+  "en": "Objectives fell. You weren't at any."
+ },
+ {
+  "id": "sr-bot-no-vision-obj-10",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "no_vision_obj",
+  "zh": "对面拿龙像拿快递，没人拦。",
+  "en": "They picked up dragons like mail."
+ },
+ {
+  "id": "sr-bot-no-vision-obj-11",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_vision_obj",
+  "zh": "草里有没有人，你用脸探。",
+  "en": "Checked every bush with your face."
+ },
+ {
+  "id": "sr-bot-no-vision-obj-12",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_vision_obj",
+  "zh": "大龙被偷，你还在清兵线。",
+  "en": "Baron fell. You were clearing waves."
+ },
+ {
+  "id": "sr-bot-no-vision-obj-13",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "no_vision_obj",
+  "zh": "先锋和龙，你一个没碰过。",
+  "en": "Herald, dragons: never touched one."
+ },
+ {
+  "id": "any-bot-useless-tank-01",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "useless_tank",
+  "zh": "伤害全吃了，然后呢？",
+  "en": "Ate all the damage. And then?"
+ },
+ {
+  "id": "any-bot-useless-tank-02",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "useless_tank",
+  "zh": "扛是扛了，扛了个寂寞。",
+  "en": "Tanked plenty. For nobody."
+ },
+ {
+  "id": "any-bot-useless-tank-03",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "useless_tank",
+  "zh": "先手把自己开没了。",
+  "en": "Engaged. Deleted yourself."
+ },
+ {
+  "id": "any-bot-useless-tank-04",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "useless_tank",
+  "zh": "冲进去的时候回头看过吗？",
+  "en": "Did you look back before going in?"
+ },
+ {
+  "id": "any-bot-useless-tank-05",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "useless_tank",
+  "zh": "一身肉装，倒得比脆皮快。",
+  "en": "Full tank, dropped like a squishy."
+ },
+ {
+  "id": "any-bot-useless-tank-06",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "useless_tank",
+  "zh": "你进场，队友还在路上。",
+  "en": "You went in. Team was still walking."
+ },
+ {
+  "id": "any-bot-useless-tank-07",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "useless_tank",
+  "zh": "挨打挨了全场，没换来东西。",
+  "en": "Took a beating. Got nothing for it."
+ },
+ {
+  "id": "any-bot-useless-tank-08",
+  "mode": "any",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "useless_tank",
+  "zh": "白挨了不少打，好在赢了。",
+  "en": "Took hits for nothing. Won anyway."
+ },
+ {
+  "id": "any-bot-useless-tank-09",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "useless_tank",
+  "zh": "前排先倒，后面就不用打了。",
+  "en": "Frontline fell first. Fight over."
+ },
+ {
+  "id": "any-bot-useless-tank-10",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "useless_tank",
+  "zh": "对面打你像热身。",
+  "en": "They used you as a warm-up."
+ },
+ {
+  "id": "sr-bot-useless-tank-01",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "useless_tank",
+  "zh": "开团开在对面五个人中间。",
+  "en": "Engaged into all five. Alone."
+ },
+ {
+  "id": "sr-bot-useless-tank-02",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "useless_tank",
+  "zh": "团战沙包，对面打得尽兴。",
+  "en": "A punching bag. They had fun."
+ },
+ {
+  "id": "aram-bot-useless-tank-01",
+  "mode": "aram",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "useless_tank",
+  "zh": "桥头送肉，一趟接一趟。",
+  "en": "Meat delivery to the bridge. Again."
+ },
+ {
+  "id": "aram-bot-useless-tank-02",
+  "mode": "aram",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "useless_tank",
+  "zh": "冲得很勇，没人跟。",
+  "en": "Brave charge. Zero followers."
+ },
+ {
+  "id": "aram-bot-useless-tank-03",
+  "mode": "aram",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "useless_tank",
+  "zh": "顶在前面只是为了先倒。",
+  "en": "Stood in front just to die first."
+ },
+ {
+  "id": "any-bot-useless-tank-11",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "useless_tank",
+  "zh": "承伤数据好看，全是无效的。",
+  "en": "Lots of damage taken. All wasted."
+ },
+ {
+  "id": "any-bot-invisible-01",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "invisible",
+  "zh": "这把你出场了吗？",
+  "en": "Were you in this game?"
+ },
+ {
+  "id": "any-bot-invisible-02",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "invisible",
+  "zh": "找不到夸的，也懒得骂。",
+  "en": "Nothing to praise or roast."
+ },
+ {
+  "id": "any-bot-invisible-03",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "invisible",
+  "zh": "打了一把，没留下任何痕迹。",
+  "en": "Played a full game. Left no trace."
+ },
+ {
+  "id": "any-bot-invisible-04",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "invisible",
+  "zh": "路人甲，戏份不多。",
+  "en": "Background extra. Few lines."
+ },
+ {
+  "id": "any-bot-invisible-05",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "invisible",
+  "zh": "各项数据都很谦虚。",
+  "en": "Humble numbers across the board."
+ },
+ {
+  "id": "any-bot-invisible-06",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "invisible",
+  "zh": "录像里找你得靠暂停。",
+  "en": "Pause the replay to even spot you."
+ },
+ {
+  "id": "any-bot-invisible-07",
+  "mode": "any",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "invisible",
+  "zh": "赢了，你是见证人。",
+  "en": "Won. You were a witness."
+ },
+ {
+  "id": "any-bot-invisible-08",
+  "mode": "any",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "invisible",
+  "zh": "混到结算，深藏功与名。",
+  "en": "Coasted to the end screen. Quietly."
+ },
+ {
+  "id": "any-bot-invisible-09",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "invisible",
+  "zh": "输了，你像个旁观的。",
+  "en": "Lost. You watched from inside."
+ },
+ {
+  "id": "any-bot-invisible-10",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "invisible",
+  "zh": "存在感和胜利一起没了。",
+  "en": "Your presence left with the win."
+ },
+ {
+  "id": "sr-bot-invisible-01",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "invisible",
+  "zh": "从对线到团战都没什么动静。",
+  "en": "Quiet in lane. Quieter in fights."
+ },
+ {
+  "id": "aram-bot-invisible-01",
+  "mode": "aram",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "invisible",
+  "zh": "桥上挤了那么多人，就你透明。",
+  "en": "Crowded bridge. You were invisible."
+ },
+ {
+  "id": "aram-bot-invisible-02",
+  "mode": "aram",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "invisible",
+  "zh": "大乱斗都能隐身，是种本事。",
+  "en": "Going unseen in ARAM takes talent."
+ },
+ {
+  "id": "any-bot-invisible-11",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "invisible",
+  "zh": "像个电脑，还是简单难度。",
+  "en": "Played like a bot. Beginner setting."
+ },
+ {
+  "id": "any-bot-invisible-12",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "invisible",
+  "zh": "什么都沾一点，什么都不够。",
+  "en": "A little of everything. Too little."
+ },
+ {
+  "id": "any-bot-invisible-13",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "invisible",
+  "zh": "队友赛后可能想不起你。",
+  "en": "The team may forget you were there."
+ },
+ {
+  "id": "any-bot-carried-01",
+  "mode": "any",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "carried",
+  "zh": "这把躺得很平。",
+  "en": "Lay flat. Got the win delivered."
+ },
+ {
+  "id": "any-bot-carried-02",
+  "mode": "any",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "carried",
+  "zh": "上分车坐得舒服吗？",
+  "en": "Comfy ride on the win bus?"
+ },
+ {
+  "id": "any-bot-carried-03",
+  "mode": "any",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "carried",
+  "zh": "腿部挂件，挂得很牢。",
+  "en": "Backpack. Firmly strapped on."
+ },
+ {
+  "id": "any-bot-carried-04",
+  "mode": "any",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "carried",
+  "zh": "赢了，记得谢谢带你的人。",
+  "en": "Won. Thank whoever carried you."
+ },
+ {
+  "id": "any-bot-carried-05",
+  "mode": "any",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "carried",
+  "zh": "这把的胜利你是领的，不是打的。",
+  "en": "Collected the win. Didn't earn it."
+ },
+ {
+  "id": "any-bot-carried-06",
+  "mode": "any",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "carried",
+  "zh": "队友带飞，你负责系安全带。",
+  "en": "They flew the plane. You buckled up."
+ },
+ {
+  "id": "any-bot-carried-07",
+  "mode": "any",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "carried",
+  "zh": "躺赢也是赢，就是别出声。",
+  "en": "A carried win counts. Keep it quiet."
+ },
+ {
+  "id": "any-bot-carried-08",
+  "mode": "any",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "carried",
+  "zh": "混子当得很专业。",
+  "en": "A very professional freeloader."
+ },
+ {
+  "id": "any-bot-carried-09",
+  "mode": "any",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "carried",
+  "zh": "今天的分是队友打的。",
+  "en": "Today's points came from the team."
+ },
+ {
+  "id": "sr-bot-carried-01",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "carried",
+  "zh": "四个人把你抬过了终点线。",
+  "en": "Four players carried you home."
+ },
+ {
+  "id": "sr-bot-carried-02",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "carried",
+  "zh": "水晶炸了，你的功劳是在场。",
+  "en": "Nexus fell. Your credit: attendance."
+ },
+ {
+  "id": "aram-bot-carried-01",
+  "mode": "aram",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "carried",
+  "zh": "桥是队友推的，你是跟着走的。",
+  "en": "They pushed. You tagged along."
+ },
+ {
+  "id": "aram-bot-carried-02",
+  "mode": "aram",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "carried",
+  "zh": "大乱斗躺赢，躺得心安理得。",
+  "en": "Carried in ARAM. Totally at peace."
+ },
+ {
+  "id": "aram-bot-carried-03",
+  "mode": "aram",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "carried",
+  "zh": "队友乱杀，你乱逛。",
+  "en": "They ran the game. You ran around."
+ },
+ {
+  "id": "any-bot-carried-10",
+  "mode": "any",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "carried",
+  "zh": "这把赢了，战绩就别晒了。",
+  "en": "Post the win, not the scoreline."
+ },
+ {
+  "id": "any-bot-carried-11",
+  "mode": "any",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "carried",
+  "zh": "全程观赛席，位置不错。",
+  "en": "Front-row seat to your own win."
+ },
+ {
+  "id": "any-bot-dragged-down-01",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "dragged_down",
+  "zh": "这把的锅，你背大头。",
+  "en": "Most of this loss is yours to carry."
+ },
+ {
+  "id": "any-bot-dragged-down-02",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "dragged_down",
+  "zh": "队里最强的那个被你拖沉了。",
+  "en": "You sank the best player you had."
+ },
+ {
+  "id": "any-bot-dragged-down-03",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "dragged_down",
+  "zh": "有人在带，可惜带的是你。",
+  "en": "Someone carried. You weighed a lot."
+ },
+ {
+  "id": "any-bot-dragged-down-04",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "dragged_down",
+  "zh": "船锚当得很称职，船沉了。",
+  "en": "Good anchor. The ship went down."
+ },
+ {
+  "id": "any-bot-dragged-down-05",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "dragged_down",
+  "zh": "大腿都被你抱断了。",
+  "en": "Clung to the carry. Both sank."
+ },
+ {
+  "id": "any-bot-dragged-down-06",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "dragged_down",
+  "zh": "队友尽力了，你尽兴了。",
+  "en": "They tried hard. You had fun."
+ },
+ {
+  "id": "any-bot-dragged-down-07",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "dragged_down",
+  "zh": "输这把，你是头号功臣。",
+  "en": "MVP of this loss."
+ },
+ {
+  "id": "any-bot-dragged-down-08",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "dragged_down",
+  "zh": "带你的人，赛后需要静一静。",
+  "en": "Your carry needs a quiet moment."
+ },
+ {
+  "id": "any-bot-dragged-down-09",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "dragged_down",
+  "zh": "一个人的努力抵不过你。",
+  "en": "One player's effort, undone by you."
+ },
+ {
+  "id": "any-bot-dragged-down-10",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "dragged_down",
+  "zh": "短板就是你，水全漏了。",
+  "en": "The leak in the bucket was you."
+ },
+ {
+  "id": "sr-bot-dragged-down-01",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "dragged_down",
+  "zh": "一带四里最沉的那个四。",
+  "en": "One carried four. You weighed most."
+ },
+ {
+  "id": "sr-bot-dragged-down-02",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "dragged_down",
+  "zh": "别人补窟窿，你挖窟窿。",
+  "en": "They patched holes. You dug them."
+ },
+ {
+  "id": "sr-bot-dragged-down-03",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "dragged_down",
+  "zh": "你这路一崩，全图跟着塌。",
+  "en": "Your side fell. So did the map."
+ },
+ {
+  "id": "aram-bot-dragged-down-01",
+  "mode": "aram",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "dragged_down",
+  "zh": "有人在桥上拼命，你在拖后腿。",
+  "en": "One fought for the bridge. Not you."
+ },
+ {
+  "id": "aram-bot-dragged-down-02",
+  "mode": "aram",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "dragged_down",
+  "zh": "大乱斗也能把大腿拖垮。",
+  "en": "Even in ARAM you sank the carry."
+ },
+ {
+  "id": "aram-bot-dragged-down-03",
+  "mode": "aram",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "dragged_down",
+  "zh": "队友的高光全被你对冲掉了。",
+  "en": "Canceled out every play they made."
+ },
+ {
+  "id": "any-bot-dragged-down-11",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "dragged_down",
+  "zh": "这把复盘，从你开始。",
+  "en": "The review starts with you."
+ },
+ {
+  "id": "any-bot-dragged-down-12",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "dragged_down",
+  "zh": "最强的那位这把白打了。",
+  "en": "The best player's game: wasted."
+ },
+ {
+  "id": "any-bot-decent-but-last-01",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "打得不差，只是队友更狠。",
+  "en": "Played fine. The others went harder."
+ },
+ {
+  "id": "any-bot-decent-but-last-02",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "垫底不丢人，这队太卷。",
+  "en": "Last, but look at this team."
+ },
+ {
+  "id": "any-bot-decent-but-last-03",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "总得有人垫底，轮到你了。",
+  "en": "Someone has to be last. Your turn."
+ },
+ {
+  "id": "any-bot-decent-but-last-04",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "正常发挥，输给了内卷。",
+  "en": "Normal game. Lost to overachievers."
+ },
+ {
+  "id": "any-bot-decent-but-last-05",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "最后一名，但没拖后腿。",
+  "en": "Last place. Not dead weight though."
+ },
+ {
+  "id": "any-bot-decent-but-last-06",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "队友太猛，显得你很低调。",
+  "en": "Team popped off. You looked modest."
+ },
+ {
+  "id": "any-bot-decent-but-last-07",
+  "mode": "any",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "decent_but_last",
+  "zh": "赢了，名次就别计较了。",
+  "en": "It's a win. Ignore the ranking."
+ },
+ {
+  "id": "any-bot-decent-but-last-08",
+  "mode": "any",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "decent_but_last",
+  "zh": "神仙打架，你是最凡的神仙。",
+  "en": "Among gods, the most mortal one."
+ },
+ {
+  "id": "any-bot-decent-but-last-09",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "decent_but_last",
+  "zh": "输了，但你这名次有点冤。",
+  "en": "Lost, and last place is a bit harsh."
+ },
+ {
+  "id": "any-bot-decent-but-last-10",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "decent_but_last",
+  "zh": "都打得不差，总要排个末位。",
+  "en": "All decent. Somebody ranks last."
+ },
+ {
+  "id": "sr-bot-decent-but-last-01",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "该做的都做了，别人做得更多。",
+  "en": "Did your job. Others did overtime."
+ },
+ {
+  "id": "aram-bot-decent-but-last-01",
+  "mode": "aram",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "桥上都是狠人，你是正常人。",
+  "en": "A normal player on a cracked team."
+ },
+ {
+  "id": "aram-bot-decent-but-last-02",
+  "mode": "aram",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "发挥在线，排名不在线。",
+  "en": "Good game. Unlucky placement."
+ },
+ {
+  "id": "any-bot-decent-but-last-11",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "这个倒数，含金量挺高。",
+  "en": "A high-quality last place."
+ },
+ {
+  "id": "any-bot-decent-but-last-12",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "换个队伍，你能排中间。",
+  "en": "On another team you're mid-table."
+ },
+ {
+  "id": "any-bot-decent-but-last-13",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "decent_but_last",
+  "zh": "名次是末位，表现不是。",
+  "en": "Last on the list, not in the game."
+ },
+ {
+  "id": "any-bot-afk-like-01",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "afk_like",
+  "zh": "人在，号像是挂着的。",
+  "en": "Present. Possibly on autopilot."
+ },
+ {
+  "id": "any-bot-afk-like-02",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "afk_like",
+  "zh": "网线还好吗？",
+  "en": "Everything okay with your internet?"
+ },
+ {
+  "id": "any-bot-afk-like-03",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "afk_like",
+  "zh": "这把是用脚打的吗？",
+  "en": "Played this one with your feet?"
+ },
+ {
+  "id": "any-bot-afk-like-04",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "afk_like",
+  "zh": "中途是去接水了吗？",
+  "en": "Stepped out for a drink mid-game?"
+ },
+ {
+  "id": "any-bot-afk-like-05",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "afk_like",
+  "zh": "操作量很节能。",
+  "en": "Very energy-efficient inputs."
+ },
+ {
+  "id": "any-bot-afk-like-06",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "afk_like",
+  "zh": "像在托管，还是低配版。",
+  "en": "Like autopilot, the budget model."
+ },
+ {
+  "id": "any-bot-afk-like-07",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "afk_like",
+  "zh": "鼠标动过，但不多。",
+  "en": "The mouse moved. Not much."
+ },
+ {
+  "id": "any-bot-afk-like-08",
+  "mode": "any",
+  "band": "bottom",
+  "result": "win",
+  "trigger": "afk_like",
+  "zh": "你歇着，队友替你赢了。",
+  "en": "You rested. The team won for you."
+ },
+ {
+  "id": "any-bot-afk-like-09",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "afk_like",
+  "zh": "少一个人的局，不好打。",
+  "en": "Hard to win a player short."
+ },
+ {
+  "id": "any-bot-afk-like-10",
+  "mode": "any",
+  "band": "bottom",
+  "result": "loss",
+  "trigger": "afk_like",
+  "zh": "你要是在，也许能赢。",
+  "en": "If you'd been there, maybe a win."
+ },
+ {
+  "id": "sr-bot-afk-like-01",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "afk_like",
+  "zh": "泉水风景好，舍不得走？",
+  "en": "Nice view from the fountain?"
+ },
+ {
+  "id": "sr-bot-afk-like-02",
+  "mode": "sr",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "afk_like",
+  "zh": "这把像四打五加一个吉祥物。",
+  "en": "Four versus five, plus a mascot."
+ },
+ {
+  "id": "aram-bot-afk-like-01",
+  "mode": "aram",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "afk_like",
+  "zh": "站在桥尾，像在等下一把。",
+  "en": "Waiting at the back for next game."
+ },
+ {
+  "id": "aram-bot-afk-like-02",
+  "mode": "aram",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "afk_like",
+  "zh": "大乱斗不用动脑，但得动手。",
+  "en": "ARAM needs no brain. Hands though."
+ },
+ {
+  "id": "aram-bot-afk-like-03",
+  "mode": "aram",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "afk_like",
+  "zh": "桥上最安静的那个。",
+  "en": "The quietest player on the bridge."
+ },
+ {
+  "id": "any-bot-afk-like-11",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "afk_like",
+  "zh": "下把记得把手放键盘上。",
+  "en": "Next game, hands on the keyboard."
+ },
+ {
+  "id": "any-bot-afk-like-12",
+  "mode": "any",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "afk_like",
+  "zh": "这把你是来签到的。",
+  "en": "You just came to clock in."
+ },
+ {
+  "id": "arena-bot-arena-early-out-01",
+  "mode": "arena",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "arena_early_out",
+  "zh": "热身还没完，人已经出局。",
+  "en": "Out before the warm-up finished."
+ },
+ {
+  "id": "arena-bot-arena-early-out-02",
+  "mode": "arena",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "arena_early_out",
+  "zh": "全场最早下班。",
+  "en": "First to clock out."
+ },
+ {
+  "id": "arena-bot-arena-early-out-03",
+  "mode": "arena",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "arena_early_out",
+  "zh": "观战时间比上场时间长。",
+  "en": "Spectated longer than you played."
+ },
+ {
+  "id": "arena-bot-arena-early-out-04",
+  "mode": "arena",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "arena_early_out",
+  "zh": "海克斯还没凑齐就回大厅了。",
+  "en": "Back in lobby before the build came."
+ },
+ {
+  "id": "arena-bot-arena-early-out-05",
+  "mode": "arena",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "arena_early_out",
+  "zh": "血条掉得比轮次快。",
+  "en": "HP dropped faster than the rounds."
+ },
+ {
+  "id": "arena-bot-arena-early-out-06",
+  "mode": "arena",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "arena_early_out",
+  "zh": "这把斗魂主要在看别人打。",
+  "en": "Mostly watched others play arena."
+ },
+ {
+  "id": "arena-bot-arena-early-out-07",
+  "mode": "arena",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "arena_early_out",
+  "zh": "出局太早，装备都没捂热。",
+  "en": "Out early. Items still in wrapping."
+ },
+ {
+  "id": "arena-bot-arena-early-out-08",
+  "mode": "arena",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "arena_early_out",
+  "zh": "每轮都像在给对面送分。",
+  "en": "Every round was a gift to them."
+ },
+ {
+  "id": "arena-bot-arena-passenger-01",
+  "mode": "arena",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "arena_passenger",
+  "zh": "名次是队友打的，你是搭车的。",
+  "en": "Your team earned it. You rode."
+ },
+ {
+  "id": "arena-bot-arena-passenger-02",
+  "mode": "arena",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "arena_passenger",
+  "zh": "队友在斗魂，你在观光。",
+  "en": "They fought the arena. You toured."
+ },
+ {
+  "id": "arena-bot-arena-passenger-03",
+  "mode": "arena",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "arena_passenger",
+  "zh": "全程被拎着走。",
+  "en": "Carried around like luggage."
+ },
+ {
+  "id": "arena-bot-arena-passenger-04",
+  "mode": "arena",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "arena_passenger",
+  "zh": "队友负责打，你负责鼓掌。",
+  "en": "They did the fighting. You clapped."
+ },
+ {
+  "id": "arena-bot-arena-passenger-05",
+  "mode": "arena",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "arena_passenger",
+  "zh": "这名次你是蹭的。",
+  "en": "Hitchhiked to this placement."
+ },
+ {
+  "id": "arena-bot-arena-passenger-06",
+  "mode": "arena",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "arena_passenger",
+  "zh": "队友的腰，这把辛苦了。",
+  "en": "Somebody's back hurts from this one."
+ },
+ {
+  "id": "arena-bot-arena-passenger-07",
+  "mode": "arena",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "arena_passenger",
+  "zh": "斗魂场的挂件，稳稳挂到最后。",
+  "en": "An arena backpack, to the very end."
+ },
+ {
+  "id": "arena-bot-arena-passenger-08",
+  "mode": "arena",
+  "band": "bottom",
+  "result": "any",
+  "trigger": "arena_passenger",
+  "zh": "队友打架，你是加油的。",
+  "en": "They fought. You cheered."
+ }
 ]

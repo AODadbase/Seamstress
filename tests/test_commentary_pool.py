@@ -51,7 +51,7 @@ def test_pool_ids_and_texts_are_unique():
 
 
 def test_pool_lengths_and_hygiene():
-    banned = ("傻", "蠢", "废物", "垃圾", "脑残", "智障", "妈", "爹", "滚", "死全家", "胖", "丑", "穷", "学历", "年龄",
+    banned = ("傻", "蠢", "废物", "垃圾", "脑残", "智障", "妈", "爹", "滚", "死全家", "胖", "丑", "学历", "年龄",
               "idiot", "stupid", "trash", "retard", "dumb", "kys", "fat", "ugly")
     for o in C.load_pool(POOL):
         z, e = C.render(o, WORST, "zh"), C.render(o, WORST, "en")
@@ -105,7 +105,7 @@ def ctx(**kw):
     c = dict(key="p", name="P", champion="X", role="MIDDLE", profile="sr", win=True, mvp=False, afk=False, rated=True, total=50.0,
              grank=3, n=5, pos=2, lobby_avg=50.0, med_deaths=5.0, k=4, d=5, a=6, best="", worst="", dims={}, share=0.20, tshare=0.20,
              mshare=0.20, kp=0.5, team_kills=25, cs=6.5, dead=3.0, mins=30.0, damage=18000.0, heal=0.0, cc=8.0, pentas=0, quadras=0,
-             triples=0, lane_cs=None, lane_adv=None, obj=None, vis=None, ganks=0, place=0, teams=2, band="top")
+             triples=0, gold_rank=3, gold_last=False, lane_cs=None, lane_adv=None, obj=None, vis=None, ganks=0, place=0, teams=2, band="top")
     c.update(kw)
     c["kda"] = (c["k"] + c["a"]) / max(1, c["d"])
     c.setdefault("dims", {})

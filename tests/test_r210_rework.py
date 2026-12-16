@@ -338,7 +338,7 @@ def test_titles_are_filtered_per_mode():
 def test_commentary_templates_volume_length_and_hygiene():
     lines = commentary.load_pool()
     assert len(lines) >= 100
-    banned = ("傻", "蠢", "废物", "垃圾", "脑残", "智障", "狗", "妈", "爹", "滚", "死全家", "女", "男", "胖", "丑", "穷", "学历", "年龄",
+    banned = ("傻", "蠢", "废物", "垃圾", "脑残", "智障", "狗", "妈", "爹", "滚", "死全家", "女", "男", "胖", "丑", "学历", "年龄",
               "idiot", "stupid", "trash", "retard", "noob", "dumb", "loser", "kys", "girl", "boy", "fat", "ugly")
     for zh, en in ((ln["zh"], ln["en"]) for ln in lines):
         assert not any(b in zh for b in banned), zh

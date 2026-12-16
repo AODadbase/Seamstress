@@ -54,14 +54,14 @@ TOP_TRIGGERS = ("mvp", "carry_damage", "kda_clean", "frontline", "farm_lead", "r
 BOTTOM_TRIGGERS = ("feed", "no_damage", "no_farm", "absent", "lane_lost", "no_vision_obj", "useless_tank", "invisible", "carried",
                    "dragged_down", "decent_but_last", "afk_like", "arena_early_out", "arena_passenger")
 TRIGGER_BAND = {**{t: "top" for t in TOP_TRIGGERS}, **{t: "bottom" for t in BOTTOM_TRIGGERS}}
-SR_ONLY = frozenset({"roam_gank", "vision_obj", "lane_win", "lane_lost", "no_vision_obj", "farm_lead", "no_farm"})
+SR_ONLY = frozenset({"roam_gank", "vision_obj", "lane_win", "lane_lost", "no_vision_obj"})
 ARENA_ONLY = frozenset({"arena_first", "arena_top_half", "arena_early_out", "arena_passenger"})
-NOT_ARENA = frozenset({"absent"})                     # 斗魂每一轮全队都在场：没有"不参团"
+NOT_ARENA = frozenset({"absent", "farm_lead", "no_farm"})   # 斗魂每一轮全队都在场、经济人人一样：没有"不参团"和"发育"
 WIN_ONLY = frozenset({"mvp", "carried"})              # 只在赢的时候成立
 LOSS_ONLY = frozenset({"lost_but_best", "dragged_down"})
 # 只有峡谷才说得通的词：大乱斗 / 斗魂的句子里不许出现（mode = any 的句子带了这些词 → 运行时只在峡谷用）
 SR_WORDS_ZH = ("打野", "对线", "龙", "塔", "补刀", "兵线", "视野", "线上")
-SR_WORDS_EN = re.compile(r"\b(jungl\w*|lan(?:e|es|ing|er|ers)|dragons?|drakes?|baron|towers?|turrets?|wards?|minions?|cs|vision)\b", re.I)
+SR_WORDS_EN = re.compile(r"\b(jungl\w*|lan(?:e|es|ing|er|ers)|dragons?|drakes?|baron|towers?|turrets?|wards?|cs|vision)\b", re.I)
 ARENA_BAN = ("你们俩", "duo", "双人")                 # 斗魂每队人数按数据，句子里不许写死两个人
 PLACEHOLDERS = ("k", "d", "a", "kda", "share", "kp", "cs", "dead", "tshare", "cc", "min", "dmgk", "heal")
 _PH_RE = re.compile(r"\{(\w*)\}")
@@ -240,6 +240,7 @@ def player_context(p, rep) -> dict:
         "vis": next((r[2] for r in (p.subs or {}).get("map", []) if r[0] == "vis_pm"), None),
         "ganks": sum(v for z, v in (getattr(p, "gank_lanes", None) or {}).items() if z != "OBJ"),
         "place": int(getattr(p, "place", 0) or 0),
+        "gold_rank": 1 + sum(1 for q in team if q.gold > p.gold), "gold_last": all(q.gold >= p.gold for q in team),
         "teams": len({(q.sub or q.team) for q in rep.players}) if arena else 2,
     }
     c["band"] = bands(rep).get(p.key, "top") if p in sq else "top"
@@ -266,6 +267,8 @@ def _values(c: dict) -> dict:
 
 # ---------------------------------------------------------------- 触发词：按真实数据
 HI = 58.0                    # 内部分：明显高于平均（MVP 夸奖的绝对门槛）
+LANERS = ("TOP", "MIDDLE", "BOTTOM", "UTILITY")       # 有"对线"可言的位置（打野没有）
+NEAR = 1.0                   # 和全场平均差不到这么多（显示上约 0.1）= 就在平均上，不算"低于平均"
 DECENT = 55.0                # bottom 档里到这个水平 = 打得不差，只是队友更强
 FEED_FLOOR = {"sr": 7, "aram": 11, "arena": 7}        # "送"的死亡数下限（大乱斗死十来次是常态）
 
@@ -278,7 +281,7 @@ def _top_triggers(c: dict) -> list:
     out = []
     if arena and c["place"] == 1:
         out.append((1.0, "arena_first"))
-    if total < avg:
+    if total < avg - NEAR:
         return out + [(0.3, "mediocre")]
     if arena and c["place"] and 1 < c["place"] <= max(1, c["teams"] // 2):
         out.append((0.6, "arena_top_half"))
@@ -294,14 +297,14 @@ def _top_triggers(c: dict) -> list:
         out.append((0.65 + (0.15 if c["d"] == 0 else 0.0), "kda_clean"))
     if n >= 2 and c["tshare"] >= min(0.6, 1.4 / n) and dims.get("tank", 0) >= 60 and c["d"] <= max(3.0, c["med_deaths"] * 1.3):
         out.append((0.6, "frontline"))
+    if not arena and n >= 3 and c.get("gold_rank") == 1 and dims.get("farm", 0) >= 62 and not (sr and role == "UTILITY"):
+        out.append((0.5, "farm_lead"))                       # 全队经济第一、发育维也确实高
     if sr:
-        if role and role != "UTILITY" and c["cs"] >= (6.0 if role == "JUNGLE" else 7.5) and dims.get("farm", 0) >= 62:
-            out.append((0.5, "farm_lead"))
         if role in ("JUNGLE", "MIDDLE", "UTILITY") and c["ganks"] >= 4 and dims.get("support", 0) >= 55:
             out.append((0.55 + min(0.2, (c["ganks"] - 4) * 0.05), "roam_gank"))
-        if dims.get("map", 0) >= 65 and ((c["obj"] or 0) >= 0.6 or (c["vis"] or 0) >= 0.7):
+        if dims.get("map", 0) >= 65 and (c["obj"] or 0) >= 0.6 and (c["vis"] or 0) >= 0.6:       # 视野和资源都得好（句子两样都会说）
             out.append((0.5, "vision_obj"))
-        if (c["lane_cs"] or 0) >= 20 or (c["lane_adv"] or 0) >= 1200:
+        if role in LANERS and ((c["lane_cs"] or 0) >= 20 or (c["lane_adv"] or 0) >= 1200):
             out.append((0.5 + min(0.2, max((c["lane_cs"] or 0) / 200.0, (c["lane_adv"] or 0) / 12000.0)), "lane_win"))
     if c["cc"] >= 25 and c["cc"] / mins >= 1.0 and dims.get("cc", 0) >= 62:
         out.append((0.55 + min(0.2, (c["cc"] / mins - 1.0) * 0.1), "engage_cc"))
@@ -320,7 +323,7 @@ def _bottom_triggers(c: dict) -> list:
     prof, n, total, avg = c["profile"], max(1, c["n"]), c["total"], c["lobby_avg"]
     sr, arena = prof == "sr", prof == "arena"
     dims, mins, role = c["dims"], c["mins"], c["role"]
-    if total >= min(avg, DECENT):
+    if total >= min(avg - NEAR, DECENT):
         return [(0.9, "decent_but_last")]
     out = []
     if total <= 12 or (mins >= 10 and c["kp"] <= 0.12 and c["share"] <= 0.06 and not arena):
@@ -331,19 +334,21 @@ def _bottom_triggers(c: dict) -> list:
         out.append((0.7 + min(0.2, (c["d"] / med - 1.35) * 0.3), "feed"))
     if n >= 2 and c["share"] <= 0.6 / n and dims.get("dmg", 100) <= 42 and not (sr and role == "UTILITY"):
         out.append((0.6 + min(0.2, (0.6 / n - c["share"]) * 3), "no_damage"))
+    if not arena and n >= 3 and mins >= 12 and c.get("gold_last") and dims.get("farm", 100) <= 40 \
+            and (not sr or role in ("TOP", "MIDDLE", "BOTTOM", "JUNGLE")):
+        out.append((0.5, "no_farm"))                         # 全队最穷（峡谷不算辅助）、发育维也确实低
     if sr:
-        if mins >= 12 and role in ("TOP", "MIDDLE", "BOTTOM", "JUNGLE") and c["cs"] < (3.8 if role == "JUNGLE" else 5.0) \
-                and dims.get("farm", 100) <= 40:
-            out.append((0.5, "no_farm"))
-        if (c["lane_cs"] is not None and c["lane_cs"] <= -20) or (c["lane_adv"] is not None and c["lane_adv"] <= -1200):
+        if role in LANERS and ((c["lane_cs"] is not None and c["lane_cs"] <= -20)
+                               or (c["lane_adv"] is not None and c["lane_adv"] <= -1200)):
             out.append((0.5 + min(0.2, max(-(c["lane_cs"] or 0) / 200.0, -(c["lane_adv"] or 0) / 12000.0)), "lane_lost"))
-        low_vis = role in ("UTILITY", "JUNGLE") and c["vis"] is not None and c["vis"] < 0.25
-        low_obj = role == "JUNGLE" and c["obj"] is not None and c["obj"] <= 0.35
-        if (low_vis or low_obj) and dims.get("map", 100) <= 40:
+        low_vis = c["vis"] is not None and c["vis"] < 0.3
+        low_obj = c["obj"] is None or c["obj"] <= 0.4
+        if role in ("UTILITY", "JUNGLE") and low_vis and low_obj and dims.get("map", 100) <= 40:   # 该做视野的位置，视野和资源都差
             out.append((0.55, "no_vision_obj"))
     if not arena and c["team_kills"] >= 12 and c["kp"] <= (0.33 if sr else 0.45):
         out.append((0.6 + min(0.2, ((0.33 if sr else 0.45) - c["kp"])), "absent"))
-    tanky = n >= 2 and (c["tshare"] >= 1.3 / n or c["mshare"] >= 1.5 / n) and (not sr or role in ("TOP", "JUNGLE", "UTILITY"))
+    # "肉"：既扛得多、自身减免也高（刺客 / 战士挨打多但减免低，不算）；峡谷里还得是上 / 野 / 辅
+    tanky = n >= 2 and c["tshare"] >= 1.3 / n and c["mshare"] >= 1.5 / n and (not sr or role in ("TOP", "JUNGLE", "UTILITY"))
     if tanky and total <= 45 and (c["d"] > med or dims.get("tank", 100) <= 45):
         out.append((0.55, "useless_tank"))
     if arena and c["place"]:

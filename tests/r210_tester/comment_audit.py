@@ -57,16 +57,18 @@ def audit() -> tuple[int, dict, collections.Counter, list]:
         seen[mid].add(zh)
         if ln and ln["band"] != c["band"]:
             flags["line from the other band"].append(tag)
-        if t in PRAISE and c["total"] < c["lobby_avg"]:
+        if t in PRAISE and c["total"] < c["lobby_avg"] - C.NEAR:
             flags["praise on a below-average game"].append(tag)
         if t == "mvp" and (c["total"] < C.HI or c["kda"] < 2):
             flags["mvp praise without an mvp game"].append(tag)
-        if t in ROAST and (c["total"] >= C.DECENT or c["total"] >= c["lobby_avg"]):
+        if t in ROAST and (c["total"] >= C.DECENT or c["total"] >= c["lobby_avg"] - C.NEAR):
             flags["roast on an above-average game"].append(tag)
         if t == "engage_cc" and c["cc"] < 25:
             flags["cc praise with ~no cc"].append(tag)
         if t == "feed" and (c["d"] < 7 or c["kda"] >= 1.6):
             flags["feed without feeding"].append(tag)
+        if t in ("lane_win", "lane_lost") and c["role"] == "JUNGLE":
+            flags["lane line on a jungler"].append(tag)
         if prof != "sr" and (t in C.SR_ONLY or C.sr_worded(zh, en)):
             flags["Rift trigger / wording outside the Rift"].append(tag)
         if prof != "arena" and t in C.ARENA_ONLY:

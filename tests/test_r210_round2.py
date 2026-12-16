@@ -401,6 +401,17 @@ SCALE_PHRASES = ("0–100", "0-100", "0~100", "/ 100", "/100", "3.0–16.0", "3.
                  "AI 点评", "AI comment", "AI 评价")
 
 
+# 短评池里的日常说法（不是在解释评分口径）：扫描前先拿掉。池子本身另有测试（tests/test_commentary_pool.py）禁止写评分 / 名次数字。
+IDIOMS = ("real weight to it", "pulled your weight", "dead weight")
+
+
+def _scan(s: str) -> list:
+    low = s.lower()
+    for i in IDIOMS:
+        low = low.replace(i, "")
+    return [p for p in SCALE_PHRASES if p.lower() in low]
+
+
 def visible_strings(rep, lang):
     """一局战报里别人看得到的全部文字：机器人三代主消息、下拉 / 按钮回执、Webhook V2、embed 降级、文字兜底、替代文字。"""
     out = []
@@ -420,13 +431,14 @@ def test_no_scoring_standard_in_anything_others_can_see(lang):
     reps = [rift(), rift(5, timeline=False), other(2, "ARAM"), other(3, "CHERRY"), P.sample_report()]
     for rep in reps:
         for s in visible_strings(rep, lang):
-            low = s.lower()
-            hit = [p for p in SCALE_PHRASES if p.lower() in low]
+            hit = _scan(s)
             assert not hit, (hit, s[:300])
     # 图里画的固定文字（charts.TEXT / 轴名 / 分路）和短评模板
     fixed = json.dumps([charts.TEXT, charts.AXIS_SHORT, charts.ROLE_SHORT, D.BTEXT, [[ln["zh"], ln["en"]] for ln in C.load_pool()]], ensure_ascii=False).lower()
     fixed = fixed.replace("短评（ai 生成）", "").replace("(ai-generated)", "")
-    assert not [p for p in SCALE_PHRASES if p.lower() in fixed] and "平均" not in fixed and "average" not in fixed.replace("average. memorable", "")
+    assert not _scan(fixed) and "平均" not in fixed, [w for w in ("平均",) if w in fixed] + _scan(fixed)
+    # "average" 只许出现在短评里形容这个人这一局（"an average game"），不许出现在图的固定文字里
+    assert "average" not in json.dumps([charts.TEXT, charts.AXIS_SHORT, charts.ROLE_SHORT, D.BTEXT]).lower()
 
 
 def test_no_scoring_standard_in_the_app_panel_strings():
