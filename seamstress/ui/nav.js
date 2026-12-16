@@ -134,7 +134,8 @@ function cutTL() {
   }
   ph.push({t0: t, t1: t + D.snip, th: 0, e: E.out, w: 1.6, close: 1, last: 1});
   const fin = t + D.snip, open = fin + D.revealHold;
-  return {ph, fin, open, end: open + D.reveal, fade0: fin + a, fade1: fin + a + D.fold, ring: fin + D.stagger};
+  // 雾环（次要动作，晚 --stagger）跟着剪刀和衬里一起收：open + --d-fold 前退完，不压在揭示后半段的新屏上
+  return {ph, fin, open, end: open + D.reveal, fade0: fin + a, fade1: fin + a + D.fold, ring: fin + D.stagger, ringEnd: open + D.fold};
 }
 
 // ---------- 画面（.mo-layer 上的一组节点；结束即删） ----------
@@ -363,7 +364,7 @@ function cutAlong(from, to, P, o) {
                   flash: flash * op, fx: x, fy: y, fs: .55 + .5 * E.out(seg(tt, T.fin - D.anticip / 4, T.fin + D.anticip)), flare};
     st.paint(sOut);
     st.bits(bits, tt);
-    if (tt >= T.ring) st.mist(sOut, D.mist);                               // M1：雾环 --d-mist（跟着剪刀退场，揭示后半段前收完，不压在新屏上）
+    if (tt >= T.ring) st.mist(sOut, T.ringEnd - T.ring);                   // M1 雾环：ring → open + --d-fold（520–680ms），揭示后半段前已收完，不压在新屏上
     let k = 0;
     if (tt >= T.fin) {
       lay();

@@ -514,6 +514,8 @@ def test_final_snip_effects_are_strong_and_clean(app, w, h):
     rings = [f for f in fr if f["ring"]]
     assert rings and .75 <= rings[0]["ring"] / c["sh"] <= .85, (rings[:1], c["sh"])          # 雾环 ≈ 0.8 × 剪刀身长（原 0.43）
     assert max(f["ringOp"] for f in rings) > .7
+    ring_end = c["open"] + a.js("() => MO.D.fold")                                          # 雾环 open + --d-fold 前收完（review r1 #1：原来拖到 880ms，压在新屏上）
+    assert all(not f["ring"] for f in fr if f["t"] >= ring_end + 8), [f["t"] for f in rings][-3:]
     assert max(f["bits"] for f in fr if f["t"] > fin) >= 18
     a.adv(16)
     assert not a.state()["busy"]
