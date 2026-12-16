@@ -52,6 +52,8 @@ READY_S = 10.0               # 登录 + 收到服务器列表
 CONNECT_S = 10.0             # 进语音频道
 DAVE_WAIT_S = 4.0            # 进频道后最多等端到端加密就绪这么久
 LEAVE_S = 3.0
+QUIT_LEAVE_S = 0.6           # 退出软件时：离开频道 / 关网关各最多等这么久（整个收尾约 2 秒内，机器人不会留在频道里）
+ABORT_PHASES = ("ChampSelect", "GameStart", "InProgress")   # 新的一局开始了（选英雄 / 载入 / 游戏中）→ 正在播的立刻停
 MIN_GAP_S = 8.0              # 两次播报之间至少隔这么久（试播按钮连点）
 STAGGER_S = 3.0              # 同一局里有几个人都开着播报：按名单顺序各晚这么久，先到的播，后到的看到机器人已在频道里就跳过
 STAGGER_MAX = 6.0
@@ -61,7 +63,7 @@ WHEN = ("both", "win", "loss")
 # 一次播报的结果代码（设置页"上一次："那一行按它取文案；skip:原因 一律显示成 skip）
 RESULTS = ("ok", "not_in_voice", "busy", "no_permission", "bad_token", "timeout", "connect_failed", "play_failed", "gateway_error",
            "no_opus", "no_deps", "no_discord", "no_user", "no_voice", "no_token", "tts_failed", "too_soon", "error", "skip", "running",
-           "not_first")
+           "not_first", "aborted")
 CLAIM_S = 5.0                # 向中转认领语音频道最多等这么久（等不到 → 照常播）
 LANGS = ("auto", "zh", "en")
 # Discord 权限位：查看频道 1024 + 连接 1048576 + 说话 2097152；加上文字战报原有的 发送消息 2048 + 嵌入链接 16384 + 附加文件 32768
@@ -283,10 +285,12 @@ async def _wait_ready(client) -> None:
             await asyncio.sleep(0.05)
 
 
-async def session(lib, token: str, user_id: int, pcm: bytes, seconds: float, deadline: float, claim=None) -> str:
+async def session(lib, token: str, user_id: int, pcm: bytes, seconds: float, deadline: float, claim=None, ctl=None) -> str:
     """连网关 → 找人 → 进频道 → 放 → 离开。返回结果代码（ok / not_in_voice / busy / no_permission / bad_token / timeout /
     connect_failed / play_failed / gateway_error / no_opus / not_first）。deadline = time.monotonic() 的截止时刻。
-    claim(语音频道 id) → False = 这一局别人已经在这个频道播了（安静跳过）；在确认有权限之后、进频道之前问（同步函数，放到线程里跑）。"""
+    claim(语音频道 id) → False = 这一局别人已经在这个频道播了（安静跳过）；在确认有权限之后、进频道之前问（同步函数，放到线程里跑）。
+    ctl：`broadcast` 的控制字典；中途被取消（`VoiceCast.abort`）时 finally 照样停播、离开频道、关网关，等待上限是 ctl["leave_s"]。"""
+    ctl = ctl if ctl is not None else {}
     def left() -> float:
         return max(0.1, deadline - time.monotonic())
 
@@ -298,6 +302,7 @@ async def session(lib, token: str, user_id: int, pcm: bytes, seconds: float, dea
     client = lib.Client(intents=intents)
     runner = asyncio.ensure_future(client.start(token))
     vc = None
+    playing = False
     try:
         ready = asyncio.ensure_future(_wait_ready(client))
         done, _p = await asyncio.wait({ready, runner}, timeout=min(READY_S, left()), return_when=asyncio.FIRST_COMPLETED)
@@ -354,12 +359,15 @@ async def session(lib, token: str, user_id: int, pcm: bytes, seconds: float, dea
             loop.call_soon_threadsafe(finished.set)
         try:
             vc.play(lib.PCMAudio(io.BytesIO(pcm)), after=after)
+            playing = True
         except Exception as e:
             log.info("语音播报：放不出来：%r", e)
             return "play_failed"
         try:
             await asyncio.wait_for(finished.wait(), timeout=max(0.1, min(seconds + 3.0, left() - 1.0)))
+            playing = False
         except asyncio.TimeoutError:
+            playing = False
             try:
                 vc.stop()
             except Exception:
@@ -371,33 +379,47 @@ async def session(lib, token: str, user_id: int, pcm: bytes, seconds: float, dea
         return "ok"
     finally:
         if vc is not None:
+            if playing:
+                try:
+                    vc.stop()                                  # 被取消（中止）时还在放：先停声音，再离开
+                except Exception:
+                    pass
             try:
-                await asyncio.wait_for(vc.disconnect(force=True), timeout=LEAVE_S)
-            except Exception:
+                await asyncio.wait_for(vc.disconnect(force=True), timeout=ctl.get("leave_s", LEAVE_S))
+            except BaseException:
                 log.debug("离开语音频道出错", exc_info=True)
         try:
-            await asyncio.wait_for(client.close(), timeout=LEAVE_S)
-        except Exception:
+            await asyncio.wait_for(client.close(), timeout=ctl.get("leave_s", LEAVE_S))
+        except BaseException:
             log.debug("关闭网关连接出错", exc_info=True)
         if not runner.done():
             runner.cancel()
         try:
-            await asyncio.wait_for(asyncio.gather(runner, return_exceptions=True), timeout=1.0)
-        except Exception:
+            await asyncio.wait_for(asyncio.gather(runner, return_exceptions=True), timeout=min(1.0, ctl.get("leave_s", LEAVE_S)))
+        except BaseException:
             pass
 
 
-def broadcast(token: str, user_id, pcm: bytes, seconds: float, deadline: float, lib=None, claim=None) -> str:
-    """在当前线程里新开一个事件循环跑一次 `session`，到 deadline 为止。"""
+def broadcast(token: str, user_id, pcm: bytes, seconds: float, deadline: float, lib=None, claim=None, ctl=None) -> str:
+    """在当前线程里新开一个事件循环跑一次 `session`，到 deadline 为止。
+    ctl（可选）：{"abort": threading.Event}；这里把事件循环和任务登记进去（"loop" / "task"），别的线程用 `cancel(ctl)` 叫停 → "aborted"。"""
     if lib is None:
         try:
             import discord as lib
         except Exception:
             return "no_discord"
+    ctl = ctl if ctl is not None else {}
     loop = asyncio.new_event_loop()
     try:
-        return loop.run_until_complete(asyncio.wait_for(session(lib, token, int(user_id), pcm, seconds, deadline, claim),
-                                                        timeout=max(0.5, deadline - time.monotonic())))
+        task = loop.create_task(session(lib, token, int(user_id), pcm, seconds, deadline, claim, ctl))
+        ctl["loop"], ctl["task"] = loop, task
+        ev = ctl.get("abort")
+        if ev is not None and ev.is_set():                 # 登记之前就被叫停了
+            task.cancel()
+        return loop.run_until_complete(asyncio.wait_for(task, timeout=max(0.5, deadline - time.monotonic())))
+    except asyncio.CancelledError:
+        log.info("语音播报：已中止（%s）", ctl.get("why") or "abort")
+        return "aborted"
     except asyncio.TimeoutError:
         return "timeout"
     except Exception:
@@ -409,10 +431,33 @@ def broadcast(token: str, user_id, pcm: bytes, seconds: float, deadline: float, 
             for t in pending:
                 t.cancel()
             if pending:
-                loop.run_until_complete(asyncio.wait(pending, timeout=1.0))
-        except Exception:
+                loop.run_until_complete(asyncio.wait(pending, timeout=min(1.0, ctl.get("leave_s", LEAVE_S))))
+        except BaseException:
             pass
+        ctl.pop("task", None)
+        ctl.pop("loop", None)
         loop.close()
+
+
+def cancel(ctl: dict, why: str = "", quick: bool = False) -> bool:
+    """从别的线程叫停 `broadcast`：取消会话任务（finally 里停播、离开频道、关网关）。quick = 退出软件：收尾等待缩短到约 2 秒。
+    → 有没有正在跑的会话。"""
+    if not ctl:
+        return False
+    ctl["why"] = why
+    if quick:
+        ctl["leave_s"] = QUIT_LEAVE_S
+    ev = ctl.get("abort")
+    if ev is not None:
+        ev.set()
+    loop, task = ctl.get("loop"), ctl.get("task")
+    if loop is None or task is None:
+        return False
+    try:
+        loop.call_soon_threadsafe(task.cancel)
+        return True
+    except RuntimeError:                                   # 循环已经关了：会话刚好结束
+        return False
 
 
 # ---------------------------------------------------------------- 设置与编排
@@ -450,7 +495,7 @@ class VoiceCast:
         self._save = save                 # (dict) -> None：把学到的用户 ID 存进设置
         self.lock = threading.Lock()
         # 共享状态（`view()` 出来的副本也读写同一份）：最近一次 {"t", "code", "text", "game_id", "seconds"}、是否在播、上次开播时刻
-        self.state: dict = {"last": {}, "running": False, "t_last": 0.0}
+        self.state: dict = {"last": {}, "running": False, "t_last": 0.0, "ctl": {}}
         self.speed: dict = {}             # 声音 id → 实测语速系数（念得比估计快 > 1）
         self.caps = None                  # 测试注入：relay → /ping 的能力 {"voice": bool}；None = 真的去问中转
 
@@ -562,6 +607,28 @@ class VoiceCast:
                 log.debug("保存 Discord 用户 ID 失败", exc_info=True)
         return u
 
+    # ---- 中止（R212 fix：新的一局开始 / 退出软件）
+    def abort(self, why: str = "", wait: float = 0.0, quick: bool = False) -> bool:
+        """叫停正在进行的播报（合成中、错开等待中、连接中、播放中都行）：停声音 → 离开频道 → 关网关。
+        wait > 0：最多等这么久，直到收尾完成（退出软件时用，约 2 秒）。→ 当时有没有在播。没在播 = 什么也不做。"""
+        if not self.running:
+            return False
+        ctl = self.state.get("ctl") or {}
+        cancel(ctl, why, quick)
+        log.info("语音播报：中止（%s）", why or "abort")
+        if wait > 0 and self.lock.acquire(timeout=wait):
+            self.lock.release()
+        return True
+
+    def on_phase(self, phase: str) -> None:
+        """Watcher 的阶段变化：进入选英雄 / 载入 / 游戏中 → 中止正在播的（不再在新一局开头说话）。"""
+        if phase in ABORT_PHASES:
+            self.abort("phase:" + str(phase))
+
+    def _aborted(self) -> bool:
+        ev = (self.state.get("ctl") or {}).get("abort")
+        return ev is not None and ev.is_set()
+
     # ---- 一局结束后
     def wanted(self, rep) -> str:
         """这一局要不要播："" = 要；否则原因（off / filtered / 台词的 skip 原因）。"""
@@ -626,6 +693,7 @@ class VoiceCast:
         """一次完整播报（在调用者的线程里跑；after_game / 设置页的"现在试播"用后台线程调）。"""
         if not self.lock.acquire(blocking=False):
             return self._done("running", rep)
+        self.state["ctl"] = ctl = {"abort": threading.Event()}
         self.state["running"] = True
         try:
             t0 = time.monotonic()
@@ -659,10 +727,10 @@ class VoiceCast:
             if clip is None:
                 return self._done("skip:" + str(script.get("skip") or "empty"), rep)
             wait = 0.0 if test else self._stagger(rep)
-            if wait:
-                time.sleep(wait)
+            if (wait and ctl["abort"].wait(wait)) or self._aborted():
+                return self._done("aborted", rep)
             self.state["t_last"] = time.monotonic()
-            code = broadcast(s["token"], user, clip.pcm, clip.seconds, deadline, lib=self.lib, claim=claim)
+            code = broadcast(s["token"], user, clip.pcm, clip.seconds, deadline, lib=self.lib, claim=claim, ctl=ctl)
             if code == "ok" and not test:
                 VS.remember(rep, script)
             log.info("语音播报：%s（%.1f 秒，%s，%s）", code, clip.seconds, voice.name, lang)

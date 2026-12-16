@@ -469,7 +469,15 @@ class App:
                 self.overlay.set_game(b)
             except Exception:
                 log.exception("对局小窗出错")
-        self.watcher = Watcher(self.cfg, self.director.on_phase, self.director.on_moment,
+        def on_phase(ph):
+            self.director.on_phase(ph)
+            v = getattr(self, "voice", None)              # R212 fix：新的一局开始（选英雄 / 载入 / 游戏中）→ 正在播的语音立刻停
+            if v is not None:
+                try:
+                    v.on_phase(ph)
+                except Exception:
+                    log.debug("中止语音播报出错", exc_info=True)
+        self.watcher = Watcher(self.cfg, on_phase, self.director.on_moment,
                                lambda d: self.status.update(d), on_loaded,
                                on_postgame=self.postgame.handle,
                                on_lcu=lambda lcu: wire_catalog(self.postgame, lcu, watcher=self.watcher))
@@ -1226,6 +1234,11 @@ class App:
             netease.uncloak_all("退出 Seamstress")   # 先恢复网易云窗口：后面万一卡住，网易云也不会一直看不见
         except Exception:
             pass
+        try:                                         # R212 fix：正在语音播报 → 停播、离开频道、关网关（约 2 秒内），机器人不留在频道里
+            if getattr(self, "voice", None) is not None:
+                self.voice.abort("quit", wait=2.5, quick=True)
+        except Exception:
+            log.debug("退出时中止语音播报出错", exc_info=True)
         self.director.shutdown()
         self.party.stop()
         # 先让音频线程收尾（暂停 / 关闭网易云），再恢复游戏设置；给足时间，别在关网易云的半路就退出了

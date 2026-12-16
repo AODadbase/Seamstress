@@ -91,6 +91,5 @@ def test_mac_auto_voice_prefers_standard_voices():
     assert tts.pick(vs, "zh").name == "Tingting"
 
 
-@pytest.mark.xfail(strict=True, reason="S: no way to abort a running broadcast (new game / champ select / app quit)")
 def test_voicecast_can_be_aborted():
     assert any(hasattr(V.VoiceCast, n) for n in ("abort", "cancel", "stop"))
