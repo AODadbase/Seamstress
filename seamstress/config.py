@@ -120,6 +120,14 @@ DEFAULT_GENERAL = {
     "voice_lang": "auto",         # auto（跟界面语言）/ zh / en
     "voice_volume": 0.8,          # 0–1
     "voice_when": "both",         # both / win / loss
+    # ---- 2.1.4（R214）：AI 赛后语音（可切换；key 只存在本机设置里，不进预设、不进日志）----
+    "voice_engine_mode": "classic",   # classic（句子池 + 系统声音，免费）/ ai（DeepSeek 写词 + Azure 配音，自备 key）
+    "ai_deepseek_key": "",
+    "ai_azure_key": "",
+    "ai_azure_region": "",            # eastasia / eastus …
+    "ai_azure_voice": "",             # Azure 声音的 ShortName；空 = 按台词语言用默认声音
+    "ai_daily_cap": 30,               # 每天最多几局用 AI（真实对局；0 = 不限，最多 200）
+    "ai_deepseek_model": "",          # 隐藏：只在 config.toml 里改；空 = ai_voice.DEEPSEEK_MODEL
 }
 
 # WS3：默认隐藏的团战时刻（show_<id> 开关）
@@ -139,6 +147,10 @@ NEW_GENERAL_KEYS_2_1_1 = ("opgg_ref", "score_learn")
 # 2.1.2（R212）：赛后语音播报
 NEW_GENERAL_KEYS_2_1_2 = ("voice_enabled", "voice_user_id", "voice_name", "voice_lang", "voice_volume", "voice_when")
 
+# 2.1.4（R214）：AI 赛后语音（ai_deepseek_model 是隐藏的，不在设置页）
+NEW_GENERAL_KEYS_2_1_4 = ("voice_engine_mode", "ai_deepseek_key", "ai_azure_key", "ai_azure_region", "ai_azure_voice",
+                          "ai_daily_cap")
+
 # 2.0.2 新增的设置键（A.4 末）；预设白名单（H.1）按需从这里取
 NEW_GENERAL_KEYS_2_0_2 = ("bets_enabled", "discord_coins", "loan_confirm", "share_balance", "discord_radar",
                           "fame_announce", "onboard_v", "nav_page", "motion_level", "debrief_auto")
@@ -156,7 +168,7 @@ SETTINGS_GENERAL_KEYS = ("fade_out_ms", "fade_in_ms", "music_volume", "min_play_
                          "discord_report", "discord_webhook", "discord_enemy", "discord_hooks", "discord_target",
                          "overlay", "overlay_clickthrough", "overlay_opacity", "overlay_x", "overlay_y") \
     + NEW_GENERAL_KEYS_2_0_2 + NEW_GENERAL_KEYS_2_0_3 + NEW_GENERAL_KEYS_2_1_0_UI + NEW_GENERAL_KEYS_2_1_0_STATE + NEW_GENERAL_KEYS_2_1_1 \
-    + NEW_GENERAL_KEYS_2_1_2
+    + NEW_GENERAL_KEYS_2_1_2 + NEW_GENERAL_KEYS_2_1_4
 SETTINGS_MOMENT_KEYS = ("enabled", "team", "game_volume", "cooldown")
 
 DEFAULT_MOMENT = {
@@ -374,6 +386,17 @@ def _clean_general(k: str, v):
         return str(v or "").strip()[:300]
     if k == "voice_enabled":
         return bool(v)
+    if k == "voice_engine_mode":                          # R214
+        return v if v in ("classic", "ai") else "classic"
+    if k in ("ai_deepseek_key", "ai_azure_key", "ai_azure_voice"):
+        return "".join(str(v or "").split())[:300]
+    if k == "ai_azure_region":
+        return "".join(str(v or "").split()).lower()[:40]
+    if k == "ai_daily_cap":
+        try:
+            return max(0, min(200, int(v)))
+        except (TypeError, ValueError):
+            return 30
     return v
 
 
