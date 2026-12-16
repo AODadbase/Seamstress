@@ -312,3 +312,43 @@ def test_voice_list_errors_are_not_cached():
     e = Flaky()
     assert tts.voices(e) == []
     assert [v.id for v in tts.voices(e)] == ["a"]
+
+
+# ================================================================ S5："从 Discord 读取"有超时，卡住也不挡播报
+def _ready_pipe():
+    return T.FakePipe(T.frame(1, {"evt": "READY", "data": {"user": {"id": T.USER, "username": "aod"}}}))
+
+
+def test_ipc_lookup_that_hangs_returns_within_the_timeout_and_recovers():
+    release = threading.Event()
+
+    def hanging(path):                       # Windows：open() 在被占着的管道上一直不返回
+        release.wait(10)
+        raise OSError("gone")
+    t0 = time.monotonic()
+    assert V.ipc_user("123456789012345678", opener=hanging, timeout=5.0) == {}
+    assert time.monotonic() - t0 < V.IPC_TIMEOUT_S + 0.5                   # 超时上限 2 秒（传更大的也不行）
+    t0 = time.monotonic()
+    assert V.ipc_user("123456789012345678", opener=lambda p: _ready_pipe()) == {}   # 上一次还卡着：立刻返回
+    assert time.monotonic() - t0 < 0.2
+    release.set()
+    assert _wait_for(lambda: not V._ipc_busy.is_set())
+    assert V.ipc_user("123456789012345678", opener=lambda p: _ready_pipe()) == {"id": T.USER, "name": "aod"}
+
+
+def test_hanging_auto_lookup_never_blocks_later_broadcasts(monkeypatch):
+    release = threading.Event()
+    real = V.ipc_user
+
+    def hanging(path):
+        release.wait(10)
+        raise OSError("gone")
+    monkeypatch.setattr(V, "ipc_user", lambda cid, timeout=V.IPC_TIMEOUT_S, opener=None: real(cid, timeout, opener=hanging))
+    vc = T.cast({"voice_user_id": ""})
+    t0 = time.monotonic()
+    assert vc.run(T.rift(8, win=True)) == "no_user"
+    assert time.monotonic() - t0 < V.IPC_TIMEOUT_S + 1.0 and not vc.running
+    vc.state["t_last"] = 0.0
+    assert vc.view({"voice_user_id": T.USER}).run(T.rift(7, win=True)) == "ok"      # 锁已经放了：下一局照常播
+    release.set()
+    _wait_for(lambda: not V._ipc_busy.is_set())

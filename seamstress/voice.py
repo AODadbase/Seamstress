@@ -214,10 +214,40 @@ def _frame(op: int, payload: dict) -> bytes:
     return struct.pack("<II", op, len(b)) + b
 
 
-def ipc_user(client_id: str, timeout: float = 2.0, opener=None) -> dict:
-    """问本机的 Discord 桌面版当前登录的是谁 → {"id", "name"}；没开 / 问不到 → {}。只做握手（不授权、不改状态），读完就断开。"""
+IPC_TIMEOUT_S = 2.0          # "从 Discord 读取"整个过程最多等这么久（含 Windows 命名管道的阻塞打开 / 读）
+_ipc_busy = threading.Event()  # 上一次读取还卡在后台：不再叠新的线程，直接当"读不到"
+
+
+def ipc_user(client_id: str, timeout: float = IPC_TIMEOUT_S, opener=None) -> dict:
+    """问本机的 Discord 桌面版当前登录的是谁 → {"id", "name"}；没开 / 问不到 / 超时 → {}。只做握手（不授权、不改状态），读完就断开。
+    R212 fix S5：Windows 的命名管道用阻塞的 open() / read()，被别的程序（arRPC 之类）占着又不回话时会一直卡住 → 整个读取放到
+    后台线程里，最多等 timeout（≤ 2 秒）；卡住的那个线程留在后台自生自灭，之后的读取在它结束前直接返回 {}，播报不会被挡住。"""
     if not SNOWFLAKE_RE.match(str(client_id or "")):
         return {}
+    timeout = max(0.1, min(IPC_TIMEOUT_S, float(timeout or IPC_TIMEOUT_S)))
+    if _ipc_busy.is_set():
+        log.info("Discord 本地接口上一次读取还没结束，这次跳过")
+        return {}
+    out: list = []
+
+    def work():
+        try:
+            out.append(_ipc_user(client_id, timeout, opener))
+        except Exception:
+            log.debug("Discord 本地接口读取出错", exc_info=True)
+        finally:
+            _ipc_busy.clear()
+    _ipc_busy.set()
+    th = threading.Thread(target=work, name="discord-ipc", daemon=True)
+    th.start()
+    th.join(timeout + 0.2)
+    if th.is_alive():
+        log.info("Discord 本地接口 %.1f 秒内没有回应，跳过", timeout)
+        return {}
+    return out[0] if out else {}
+
+
+def _ipc_user(client_id: str, timeout: float, opener=None) -> dict:
     custom = opener is not None
     opener = opener or (lambda p: _Pipe(p, timeout))
     t_end = time.monotonic() + timeout
