@@ -619,6 +619,7 @@ header{gap:16px}
 .scard .vc-ai-use{font-variant-numeric:tabular-nums}
 .scard .vc-ai-st:empty,.scard .vc-ai-use:empty,.scard .vc-ai-vnote:empty{display:none}
 .guide .vc-perms{display:block;font-size:12px;line-height:1.5;color:var(--muted);margin-top:6px}
+.guide + .scard{margin-top:14px}
 .guide{margin-top:6px;border-radius:14px;padding:18px 20px;border:1px solid rgba(232,199,122,.25);
   background:linear-gradient(160deg,rgba(232,199,122,.08),rgba(255,255,255,.02))}
 .guide h4{margin:0;font-size:14.5px;color:#FFE6A8;letter-spacing:.06em}
@@ -2224,7 +2225,7 @@ function renderSettings() {
     // ---- WS3：Discord 机器人（带"六维图 / 详情"按钮；经你部署的中转发送，失败时退回上面的 Webhook）----
     card();
     row(t('dc_mode'), selCtl([['webhook', t('dc_mode_webhook')], ['bot', t('dc_mode_bot')]], g.discord_mode || 'webhook',
-                             v => { g.discord_mode = v; renderSettings(); }), t('dc_mode_d'));
+                             v => { g.discord_mode = v; renderSettings(); }), t((g.discord_mode || 'webhook') === 'bot' ? 'dc_mode_d' : 'dc_mode_wh_d'));
     // ---- 多个 Discord 频道（R214：只在 Webhook 模式显示，放在发送方式下面；机器人模式下已存的网址保留，仍作发送失败时的退路）----
     if ((g.discord_mode || 'webhook') === 'webhook') {
     g.discord_hooks = (g.discord_hooks || []).map(h => ({...h}));
@@ -2365,7 +2366,8 @@ function voiceStatusText(g, st) {
   if (m.includes('token')) return t('vc_st_token');
   if (m.includes('voice')) return t('vc_st_voice') + ' ' + t('vc_how_' + (SET.platform === 'darwin' ? 'mac' : 'win'));
   if (m.includes('user')) return t('vc_st_user');
-  return t('vc_st_ready', {v: (st.voice || {}).name || '', l: t('vc_lang_' + (st.lang === 'zh' ? 'zh' : 'en'))});
+  const az = g.voice_engine_mode === 'ai' && st.ai && st.ai.tts_ready;          // AI 版由 Azure 念：报 Azure 的声音
+  return t('vc_st_ready', {v: az ? st.ai.voice || '' : (st.voice || {}).name || '', l: t('vc_lang_' + (st.lang === 'zh' ? 'zh' : 'en'))});
 }
 function voiceCard(g, card, row, sec) {
   card();
@@ -2390,7 +2392,7 @@ function voiceCard(g, card, row, sec) {
   };
   const refresh = async () => { st = await api('voice_status', {general: voiceDraft(g)}).catch(() => null); paint(); };
   vs.onchange = () => { g.voice_name = vs.value; refresh(); };
-  row(t('vc_on'), swCtl(() => g.voice_enabled, v => { g.voice_enabled = v; refresh(); }), t('vc_on_d'));
+  const onRow = row(t('vc_on'), swCtl(() => g.voice_enabled, v => { g.voice_enabled = v; refresh(); }), t('vc_on_d'));
   const sr = row(t('vc_status'), null, null); sr.classList.add('col'); sr.append(stl, note, last);
   // ---- R214：播报版本（经典 / AI 版）。AI 的字段只在 AI 版显示；经典版的界面一行不少。
   const aiSt = el('small', 'vc-ai-st'); const aiUse = el('small', 'vc-ai-use'); sr.append(aiSt, aiUse);
@@ -2398,6 +2400,24 @@ function voiceCard(g, card, row, sec) {
   const seg = el('div', 'seg vc-seg'); seg.setAttribute('role', 'radiogroup'); seg.setAttribute('aria-label', t('vc_mode'));
   const modeRow = row(t('vc_mode'), seg, ''); modeRow.classList.add('vc-mode'); const modeD = modeRow.querySelector('.lb small') || el('small');
   if (!modeD.parentNode) modeRow.querySelector('.lb').append(modeD);
+  const uid = el('input', 'field'); uid.value = g.voice_user_id || ''; uid.placeholder = '123456789012345678'; uid.inputMode = 'numeric';
+  uid.oninput = () => { g.voice_user_id = uid.value.replace(/\D/g, ''); };
+  uid.onchange = refresh;
+  const det = el('button', 'btn', t('vc_detect'));
+  det.onclick = async () => {
+    det.disabled = true;
+    const r = await api('voice_detect_user', {general: voiceDraft(g)}).catch(() => ({ok: false}));
+    det.disabled = false;
+    if (r && r.ok) { g.voice_user_id = r.id; uid.value = r.id; toast(t('vc_detect_ok', {n: r.name || r.id})); refresh(); }
+    else toast(t('vc_detect_bad'), true);
+  };
+  const ur = row(t('vc_user'), null, t('vc_user_d')); ur.classList.add('col'); const ul = el('div', 'inl'); ul.append(uid, det); ur.append(ul);
+  row(t('vc_when'), selCtl([['both', t('vc_when_both')], ['win', t('vc_when_win')], ['loss', t('vc_when_loss')]], g.voice_when || 'both', v => g.voice_when = v));
+  row(t('vc_lang'), selCtl([['auto', t('vc_lang_auto')], ['zh', t('vc_lang_zh')], ['en', t('vc_lang_en')]], g.voice_lang || 'auto',
+                           v => { g.voice_lang = v; g.voice_name = ''; refresh(); }), t('vc_lang_d'));
+  const voiceRow = row(t('vc_voice'), vsel, t('vc_voice_d'));
+  row(t('vc_volume'), rngCtl(g.voice_volume ?? .8, v => g.voice_volume = v));
+  // ---- R214：AI 版的几行放在音量下面、试听 / 试播上面（QA m10）
   const aiRows = [];
   const aiRow = (label, ctl, desc, col) => { const r = row(label, col ? null : ctl, desc); r.classList.add('vc-ai'); if (col) { r.classList.add('col'); r.append(ctl); } aiRows.push(r); return r; };
   const link = (href, txt) => { const a = el('a', 'vc-link', txt); a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; };
@@ -2447,10 +2467,14 @@ function voiceCard(g, card, row, sec) {
     const ai = isAi(); const a = (st && st.ai) || null;
     seg.querySelectorAll('button').forEach(b => { const on = (b.dataset.m === 'ai') === ai; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; });
     modeD.textContent = t(ai ? 'vc_mode_ai_d' : 'vc_mode_classic_d');
+    onRow.querySelector('.lb small').textContent = t(ai ? 'vc_on_ai_d' : 'vc_on_d');
+    voiceRow.querySelector('.lb b').textContent = t(ai ? 'vc_voice_fb' : 'vc_voice');
     aiRows.forEach(r => { r.hidden = !ai; });
     aiSt.textContent = ''; aiUse.textContent = '';
     if (ai && a) {
-      const fb = a.last_fallback && !(st.last && String(st.last.code || '').startsWith('ai_fallback')) ? ' ' + t('vc_ai_fb_last', {x: aiErr(a.last_fallback)}) : '';
+      const lf = a.last_fallback;
+      const fb = lf && !(st.last && String(st.last.code || '').startsWith('ai_fallback'))
+        ? ' ' + t(lf.sys ? 'vc_ai_fb_tts' : 'vc_ai_fb_last', {x: aiErr(lf.reason || lf)}) : '';
       aiSt.textContent = (!a.text_ready ? t('vc_ai_st_text') : !a.tts_ready ? t('vc_ai_st_tts') : t('vc_ai_st_ready', {v: a.voice || ''})) + fb;
       aiSt.classList.toggle('warn', !a.text_ready || !a.tts_ready);
       const c = (+a.est_cny_today || 0).toFixed(2);
@@ -2474,23 +2498,6 @@ function voiceCard(g, card, row, sec) {
   });
   paintAi();
   if (isAi()) loadVoices();
-  const uid = el('input', 'field'); uid.value = g.voice_user_id || ''; uid.placeholder = '123456789012345678'; uid.inputMode = 'numeric';
-  uid.oninput = () => { g.voice_user_id = uid.value.replace(/\D/g, ''); };
-  uid.onchange = refresh;
-  const det = el('button', 'btn', t('vc_detect'));
-  det.onclick = async () => {
-    det.disabled = true;
-    const r = await api('voice_detect_user', {general: voiceDraft(g)}).catch(() => ({ok: false}));
-    det.disabled = false;
-    if (r && r.ok) { g.voice_user_id = r.id; uid.value = r.id; toast(t('vc_detect_ok', {n: r.name || r.id})); refresh(); }
-    else toast(t('vc_detect_bad'), true);
-  };
-  const ur = row(t('vc_user'), null, t('vc_user_d')); ur.classList.add('col'); const ul = el('div', 'inl'); ul.append(uid, det); ur.append(ul);
-  row(t('vc_when'), selCtl([['both', t('vc_when_both')], ['win', t('vc_when_win')], ['loss', t('vc_when_loss')]], g.voice_when || 'both', v => g.voice_when = v));
-  row(t('vc_lang'), selCtl([['auto', t('vc_lang_auto')], ['zh', t('vc_lang_zh')], ['en', t('vc_lang_en')]], g.voice_lang || 'auto',
-                           v => { g.voice_lang = v; g.voice_name = ''; refresh(); }), t('vc_lang_d'));
-  row(t('vc_voice'), vsel, t('vc_voice_d'));
-  row(t('vc_volume'), rngCtl(g.voice_volume ?? .8, v => g.voice_volume = v));
   const res = el('small', 'vc-res');
   const pv = el('button', 'btn', t('vc_preview'));
   pv.onclick = async () => {

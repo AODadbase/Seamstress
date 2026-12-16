@@ -4100,3 +4100,28 @@ const I18N_R214 = {
        vc_ai_e_error: 'AI 오류(로그 참고)'},
 };
 for (const k in I18N_R214) Object.assign(I18N[k], I18N_R214[k]);
+
+// R214 QA：AI 版的说明 / 备用声音 / Azure 失败改用系统声音；发送方式按模式说明
+const I18N_R214_QA = {
+  zh: {vc_on_ai_d: '每局结束后，你的机器人进入你所在的 Discord 语音频道，念 10–20 秒的赛后点评，念完就离开。只在 Seamstress 开着时进行。',
+       vc_voice_fb: '备用声音（AI 出错时）',
+       vc_ai_fb_tts: '上一局 Azure 没念成（{x}），改用系统声音念 AI 台词',
+       dc_mode_wh_d: 'Webhook 方式：填好频道的 Webhook 地址就能发，不用部署中转。'},
+  en: {vc_on_ai_d: 'After each game your bot joins the Discord voice channel you are in, speaks a 10–20 second recap, then leaves. Only while Seamstress is open.',
+       vc_voice_fb: 'Backup voice (if AI fails)',
+       vc_ai_fb_tts: 'Last game: Azure failed ({x}), so the system voice read the AI text',
+       dc_mode_wh_d: 'Webhook mode: paste a channel webhook URL and it posts. No relay needed.'},
+  es: {vc_on_ai_d: 'Al terminar cada partida, tu bot entra en el canal de voz de Discord en el que estás, dice un resumen de 10–20 segundos y se va. Solo con Seamstress abierto.',
+       vc_voice_fb: 'Voz de respaldo (si falla la IA)',
+       vc_ai_fb_tts: 'Última partida: Azure falló ({x}); la voz del sistema leyó el texto de la IA',
+       dc_mode_wh_d: 'Modo webhook: pega la URL del webhook del canal y publica. No necesita relé.'},
+  ja: {vc_on_ai_d: '試合が終わるたびに、あなたのボットがあなたのいる Discord ボイスチャンネルに入り、10～20 秒の振り返りを話して退出します。Seamstress を開いている間だけ動きます。',
+       vc_voice_fb: '予備の声（AI が失敗したとき）',
+       vc_ai_fb_tts: '前の試合：Azure が失敗（{x}）、システムの声で AI のセリフを読みました',
+       dc_mode_wh_d: 'Webhook 方式：チャンネルの Webhook URL を貼るだけで送れます。リレーは不要です。'},
+  ko: {vc_on_ai_d: '게임이 끝날 때마다 봇이 내가 있는 Discord 음성 채널에 들어와 10~20초 동안 리뷰를 말하고 나갑니다. Seamstress가 켜져 있을 때만 동작합니다.',
+       vc_voice_fb: '예비 음성(AI 실패 시)',
+       vc_ai_fb_tts: '지난 게임: Azure 실패({x}), 시스템 음성이 AI 대사를 읽었습니다',
+       dc_mode_wh_d: '웹후크 방식: 채널 웹후크 URL만 넣으면 전송됩니다. 릴레이가 필요 없습니다.'},
+};
+for (const k in I18N_R214_QA) Object.assign(I18N[k], I18N_R214_QA[k]);

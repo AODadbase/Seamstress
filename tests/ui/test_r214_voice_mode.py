@@ -92,6 +92,22 @@ def test_ai_mode_fields_keys_voices_and_usage(env):
     P.close()
 
 
+def test_ai_mode_order_and_copy(env):
+    """QA m9 / m10：AI 那几行在音量下面、试听上面；系统声音改叫备用声音；说明不再写"不收费"；状态行报 Azure 的声音。"""
+    P = open_voice(env, mode="ai")
+    P.p.wait_for_function("() => document.querySelector('.vc-ai-use').textContent.length > 0")
+    labels = P.js(VIS)["labels"]
+    assert labels.index("音量") < labels.index("DeepSeek API Key") < labels.index("试听 · 现在试播")
+    assert labels.index("你的 Discord 用户 ID") < labels.index("DeepSeek API Key")
+    assert "备用声音（AI 出错时）" in labels and "声音" not in labels
+    c = P.js("() => document.querySelector('.vc-seg').closest('.scard').textContent")
+    assert "不收费" not in c and "Huihui" not in P.js("() => document.querySelector('.scard .status').textContent")
+    P.p.click(".vc-seg [data-m=classic]")
+    labels = P.js(VIS)["labels"]
+    assert "声音" in labels and "不收费" in P.js("() => document.querySelector('.vc-seg').closest('.scard').textContent")
+    P.close()
+
+
 @pytest.mark.parametrize("code,want", [("bad_key", "密钥无效"), ("cap", "今天已到上限"), ("quota", "额度用完"), ("weird", "AI 出错")])
 def test_ai_test_errors_map_to_short_messages(env, code, want):
     P = open_voice(env, mode="ai", voice_ai_test={"ok": True, "data": {"ok": False, "error": code}})
