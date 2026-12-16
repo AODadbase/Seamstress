@@ -1,0 +1,673 @@
+"""赛后语音播报（2.1.2 R212）：一局结束后，你自己的 Discord 机器人进到**你当前所在的语音频道**，念 10–20 秒，然后离开。
+
+只在软件开着的时候发生（软件里的后台线程按需连一次 Discord，播完就断开；没有常驻服务）。不用付费 AI、不用付费语音：
+台词来自句子池（`voice_script.py`），声音来自系统自带的语音（`tts.py`）。
+
+流程（`VoiceCast.after_game`，整个过程在后台线程里，不挡战报，任何一步失败都只是这一局不播）：
+1. 设置里开了"语音播报"、这一局符合"只在胜利 / 失败 / 都播"、这一局有评分（不是重开 / 训练模式）；
+2. 生成台词 → 用系统声音合成 → 48 kHz 双声道 PCM（合成后实测超过 20 秒 → 收紧预算重排一次，再超就加快语速）；
+3. 用设置里的机器人 token 连一次 Discord 网关（意图只要 GUILDS + GUILD_VOICE_STATES，都不是特权意图），在机器人所在的服务器里
+   找你（Discord 用户 ID）现在在哪个语音频道；你不在语音里 → 安静跳过；
+4. 机器人已经在那个服务器的语音频道里（队友的 Seamstress 用同一个机器人正在播）→ 跳过；没有"连接 / 说话"权限 → 跳过并在设置页说明；
+5. 进频道（自己闭麦听不见别人：self_deaf）→ 等 DAVE 端到端加密就绪 → 放完 → 离开 → 断开网关。
+   整个过程最多 `DEADLINE_S` 秒（含连接），超时就断开。
+
+Discord 语音从 2026-03-01 起只支持端到端加密（DAVE）：用 discord.py ≥ 2.7 + `davey`（DAVE 的实现）+ PyNaCl（传输加密）+ libopus
+（编码；直接用 pygame-ce 安装包里自带的那一份）。这些都是可选依赖：缺任何一个，语音播报在设置页显示"缺少组件"，其余功能照常。
+
+你的 Discord 用户 ID：设置页有"从 Discord 读取"按钮——向本机正在运行的 Discord 桌面版（本地 IPC，和"正在玩"状态用的是同一个
+接口）问一下当前登录的是谁，只读用户 ID，不需要授权、不改任何东西；没装桌面版 / 用网页版时手动粘贴（开发者模式 → 右键头像 → 复制用户 ID）。
+开着语音播报但还没填 ID 的时候，第一次播报前也会自动问一次。
+"""
+from __future__ import annotations
+
+import asyncio
+import base64
+import ctypes.util
+import glob
+import io
+import json
+import logging
+import os
+import re
+import socket
+import struct
+import sys
+import threading
+import time
+import uuid
+
+from . import tts, voice_script as VS
+
+log = logging.getLogger(__name__)
+
+DEADLINE_S = 40.0            # 一次播报（含合成、连网关、进频道、念完、离开）最多这么久
+READY_S = 10.0               # 登录 + 收到服务器列表
+CONNECT_S = 10.0             # 进语音频道
+DAVE_WAIT_S = 4.0            # 进频道后最多等端到端加密就绪这么久
+LEAVE_S = 3.0
+MIN_GAP_S = 8.0              # 两次播报之间至少隔这么久（试播按钮连点）
+STAGGER_S = 3.0              # 同一局里有几个人都开着播报：按名单顺序各晚这么久，先到的播，后到的看到机器人已在频道里就跳过
+STAGGER_MAX = 6.0
+SNOWFLAKE_RE = re.compile(r"^\d{15,21}$")
+TOKEN_RE = re.compile(r"^[\w.-]{20,200}$")
+WHEN = ("both", "win", "loss")
+# 一次播报的结果代码（设置页"上一次："那一行按它取文案；skip:原因 一律显示成 skip）
+RESULTS = ("ok", "not_in_voice", "busy", "no_permission", "bad_token", "timeout", "connect_failed", "play_failed", "gateway_error",
+           "no_opus", "no_deps", "no_discord", "no_user", "no_voice", "no_token", "tts_failed", "too_soon", "error", "skip", "running")
+LANGS = ("auto", "zh", "en")
+# Discord 权限位：查看频道 1024 + 连接 1048576 + 说话 2097152；加上文字战报原有的 发送消息 2048 + 嵌入链接 16384 + 附加文件 32768
+VOICE_PERMS = 1024 + 1048576 + 2097152
+INVITE_PERMS = VOICE_PERMS + 2048 + 16384 + 32768
+
+
+# ---------------------------------------------------------------- 依赖
+def _opus_candidates() -> list:
+    """libopus 在哪：安装包里的 voice/（spec 从 pygame-ce 复制）→ pygame-ce 自带的那份 → discord.py 自带的（Windows）→ 系统的。"""
+    from . import config
+    out = []
+    base = config.resource_dir()
+    for pat in ("libopus*.dll", "opus*.dll", "libopus*.dylib", "libopus*.so*"):
+        out += sorted(glob.glob(os.path.join(base, "voice", pat)))
+    try:
+        import importlib.util
+        spec = importlib.util.find_spec("pygame")
+        if spec and spec.origin:
+            pg = os.path.dirname(spec.origin)
+            for pat in (os.path.join(pg, "libopus*.dll"), os.path.join(pg, ".dylibs", "libopus*.dylib"),
+                        os.path.join(os.path.dirname(pg), "pygame_ce.libs", "libopus*.so*"), os.path.join(base, "libopus*.dll")):
+                out += sorted(glob.glob(pat))
+    except Exception:
+        pass
+    try:
+        import importlib.util
+        spec = importlib.util.find_spec("discord")
+        if spec and spec.origin:
+            out += sorted(glob.glob(os.path.join(os.path.dirname(spec.origin), "bin", "libopus-0.x64.dll" if sys.maxsize > 2 ** 32
+                                                 else "libopus-0.x86.dll")))
+    except Exception:
+        pass
+    sysopus = ctypes.util.find_library("opus")
+    if sysopus:
+        out.append(sysopus)
+    return list(dict.fromkeys(out))
+
+
+def load_opus(lib) -> bool:
+    try:
+        if lib.opus.is_loaded():
+            return True
+    except Exception:
+        return False
+    for path in _opus_candidates():
+        try:
+            lib.opus.load_opus(path)
+            if lib.opus.is_loaded():
+                log.info("语音编码库：%s", os.path.basename(path))
+                return True
+        except Exception:
+            log.debug("libopus 加载失败：%s", path, exc_info=True)
+    return False
+
+
+def deps() -> dict:
+    """{discord, nacl, davey, opus}: 能不能用。只检查、不连网。"""
+    out = {"discord": False, "nacl": False, "davey": False, "opus": False}
+    try:
+        import discord                                     # noqa: F401
+        out["discord"] = tuple(int(x) for x in re.findall(r"\d+", discord.__version__)[:2]) >= (2, 7)
+    except Exception:
+        return out
+    try:
+        import nacl.secret                                 # noqa: F401
+        out["nacl"] = True
+    except Exception:
+        pass
+    try:
+        import davey                                       # noqa: F401
+        out["davey"] = True
+    except Exception:
+        pass
+    try:
+        import discord
+        out["opus"] = load_opus(discord)
+    except Exception:
+        pass
+    return out
+
+
+# ---------------------------------------------------------------- 本机 Discord 客户端：当前登录的用户 ID（本地 IPC）
+def app_id_from_token(token: str) -> str:
+    """机器人 token 的第一段是机器人用户 ID 的 base64；机器人用户 ID = 应用 ID。"""
+    head = str(token or "").strip().split(".")[0]
+    try:
+        s = base64.b64decode(head + "=" * (-len(head) % 4), validate=False).decode("ascii", "ignore")
+    except Exception:
+        return ""
+    return s if SNOWFLAKE_RE.match(s) else ""
+
+
+def _ipc_paths() -> list:
+    if sys.platform == "win32":
+        return [rf"\\?\pipe\discord-ipc-{i}" for i in range(10)]
+    bases = [os.environ.get(k) for k in ("XDG_RUNTIME_DIR", "TMPDIR", "TMP", "TEMP")]
+    if sys.platform == "darwin":                     # 从访达启动时 TMPDIR 可能没传进来：直接问系统的用户临时目录
+        try:
+            bases.append(os.confstr("CS_DARWIN_USER_TEMP_DIR"))
+        except (ValueError, OSError, AttributeError):
+            pass
+    bases.append("/tmp")
+    out = []
+    for b in [b for b in bases if b]:
+        for sub in ("", "app/com.discordapp.Discord", "snap.discord"):
+            for i in range(10):
+                out.append(os.path.join(b, sub, f"discord-ipc-{i}"))
+    return list(dict.fromkeys(out))
+
+
+class _Pipe:
+    """Windows 命名管道 / Unix 套接字的最小读写封装。"""
+
+    def __init__(self, path: str, timeout: float):
+        self.sock = self.f = None
+        if sys.platform == "win32":
+            self.f = open(path, "r+b", buffering=0)
+        else:
+            self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self.sock.settimeout(timeout)
+            self.sock.connect(path)
+
+    def write(self, b: bytes) -> None:
+        if self.f is not None:
+            self.f.write(b)
+        else:
+            self.sock.sendall(b)
+
+    def read(self, n: int) -> bytes:
+        out = b""
+        while len(out) < n:
+            chunk = self.f.read(n - len(out)) if self.f is not None else self.sock.recv(n - len(out))
+            if not chunk:
+                raise EOFError
+            out += chunk
+        return out
+
+    def close(self) -> None:
+        try:
+            (self.f or self.sock).close()
+        except Exception:
+            pass
+
+
+def _frame(op: int, payload: dict) -> bytes:
+    b = json.dumps(payload).encode("utf-8")
+    return struct.pack("<II", op, len(b)) + b
+
+
+def ipc_user(client_id: str, timeout: float = 2.0, opener=None) -> dict:
+    """问本机的 Discord 桌面版当前登录的是谁 → {"id", "name"}；没开 / 问不到 → {}。只做握手（不授权、不改状态），读完就断开。"""
+    if not SNOWFLAKE_RE.match(str(client_id or "")):
+        return {}
+    custom = opener is not None
+    opener = opener or (lambda p: _Pipe(p, timeout))
+    t_end = time.monotonic() + timeout
+    for path in _ipc_paths():
+        if time.monotonic() > t_end:
+            break
+        if sys.platform != "win32" and not custom and not os.path.exists(path):
+            continue
+        try:
+            pipe = opener(path)
+        except Exception:
+            continue
+        try:
+            pipe.write(_frame(0, {"v": 1, "client_id": str(client_id), "nonce": str(uuid.uuid4())}))
+            op, n = struct.unpack("<II", pipe.read(8))
+            data = json.loads(pipe.read(n).decode("utf-8")) if 0 < n < 1 << 20 else {}
+            user = ((data or {}).get("data") or {}).get("user") or {}
+            if op == 1 and data.get("evt") == "READY" and SNOWFLAKE_RE.match(str(user.get("id") or "")):
+                name = str(user.get("global_name") or user.get("username") or "")
+                return {"id": str(user["id"]), "name": name}
+            log.info("Discord 本地接口没有给出用户（op %s）", op)
+            return {}
+        except Exception:
+            log.debug("Discord 本地接口读取失败：%s", path, exc_info=True)
+        finally:
+            try:
+                pipe.write(_frame(2, {}))
+            except Exception:
+                pass
+            pipe.close()
+    return {}
+
+
+# ---------------------------------------------------------------- 一次语音连接（asyncio；lib = discord 模块或测试用的假模块）
+def find_channel(guilds, user_id: int):
+    """机器人所在的服务器里，这个用户现在在哪个语音频道 → (guild, channel)；不在 → (None, None)。"""
+    for g in guilds or ():
+        vs = None
+        try:
+            vs = g._voice_state_for(user_id)
+        except Exception:
+            m = g.get_member(user_id) if hasattr(g, "get_member") else None
+            vs = getattr(m, "voice", None)
+        ch = getattr(vs, "channel", None)
+        if ch is not None:
+            return g, ch
+    return None, None
+
+
+def _bot_busy(guild, bot_id: int) -> bool:
+    try:
+        vs = guild._voice_state_for(bot_id)
+    except Exception:
+        vs = getattr(getattr(guild, "me", None), "voice", None)
+    return getattr(vs, "channel", None) is not None
+
+
+async def _wait_ready(client) -> None:
+    """discord.py 在 start() 里登录时才建好"就绪"事件；在那之前调 wait_until_ready 会抛 RuntimeError → 稍等再试。"""
+    while True:
+        try:
+            await client.wait_until_ready()
+            return
+        except RuntimeError:
+            await asyncio.sleep(0.05)
+
+
+async def session(lib, token: str, user_id: int, pcm: bytes, seconds: float, deadline: float) -> str:
+    """连网关 → 找人 → 进频道 → 放 → 离开。返回结果代码（ok / not_in_voice / busy / no_permission / bad_token / timeout /
+    connect_failed / play_failed / gateway_error / no_opus）。deadline = time.monotonic() 的截止时刻。"""
+    def left() -> float:
+        return max(0.1, deadline - time.monotonic())
+
+    if not load_opus(lib):
+        return "no_opus"
+    intents = lib.Intents.none()
+    intents.guilds = True
+    intents.voice_states = True
+    client = lib.Client(intents=intents)
+    runner = asyncio.ensure_future(client.start(token))
+    vc = None
+    try:
+        ready = asyncio.ensure_future(_wait_ready(client))
+        done, _p = await asyncio.wait({ready, runner}, timeout=min(READY_S, left()), return_when=asyncio.FIRST_COMPLETED)
+        if ready not in done:
+            ready.cancel()
+            if runner in done:
+                exc = runner.exception()
+                if isinstance(exc, getattr(lib, "LoginFailure", ())):
+                    return "bad_token"
+                log.info("语音播报：网关连接失败：%r", exc)
+                return "gateway_error"
+            return "timeout"
+        guild, ch = find_channel(client.guilds, int(user_id))
+        if ch is None:
+            return "not_in_voice"
+        if _bot_busy(guild, client.user.id):
+            return "busy"
+        try:
+            perms = ch.permissions_for(guild.me)
+            if not (perms.connect and perms.speak):
+                return "no_permission"
+        except Exception:
+            log.debug("读不到语音频道权限", exc_info=True)
+        try:
+            vc = await asyncio.wait_for(ch.connect(timeout=min(CONNECT_S, left()), reconnect=False, self_deaf=True),
+                                        timeout=min(CONNECT_S + 1, left()))
+        except asyncio.TimeoutError:
+            return "timeout"
+        except Exception as e:
+            log.info("语音播报：进不了语音频道：%r", e)
+            return "connect_failed"
+        t_dave = time.monotonic() + min(DAVE_WAIT_S, left())
+        conn = getattr(vc, "_connection", None)
+        while conn is not None and time.monotonic() < t_dave:
+            if not getattr(conn, "dave_protocol_version", 0) or getattr(conn, "can_encrypt", True):
+                break
+            await asyncio.sleep(0.1)
+        loop = asyncio.get_running_loop()
+        finished = asyncio.Event()
+        err: list = []
+
+        def after(e=None):
+            if e:
+                err.append(e)
+            loop.call_soon_threadsafe(finished.set)
+        try:
+            vc.play(lib.PCMAudio(io.BytesIO(pcm)), after=after)
+        except Exception as e:
+            log.info("语音播报：放不出来：%r", e)
+            return "play_failed"
+        try:
+            await asyncio.wait_for(finished.wait(), timeout=max(0.1, min(seconds + 3.0, left() - 1.0)))
+        except asyncio.TimeoutError:
+            try:
+                vc.stop()
+            except Exception:
+                pass
+            return "timeout"
+        if err:
+            log.info("语音播报：播放出错：%r", err[0])
+            return "play_failed"
+        return "ok"
+    finally:
+        if vc is not None:
+            try:
+                await asyncio.wait_for(vc.disconnect(force=True), timeout=LEAVE_S)
+            except Exception:
+                log.debug("离开语音频道出错", exc_info=True)
+        try:
+            await asyncio.wait_for(client.close(), timeout=LEAVE_S)
+        except Exception:
+            log.debug("关闭网关连接出错", exc_info=True)
+        if not runner.done():
+            runner.cancel()
+        try:
+            await asyncio.wait_for(asyncio.gather(runner, return_exceptions=True), timeout=1.0)
+        except Exception:
+            pass
+
+
+def broadcast(token: str, user_id, pcm: bytes, seconds: float, deadline: float, lib=None) -> str:
+    """在当前线程里新开一个事件循环跑一次 `session`，到 deadline 为止。"""
+    if lib is None:
+        try:
+            import discord as lib
+        except Exception:
+            return "no_discord"
+    loop = asyncio.new_event_loop()
+    try:
+        return loop.run_until_complete(asyncio.wait_for(session(lib, token, int(user_id), pcm, seconds, deadline),
+                                                        timeout=max(0.5, deadline - time.monotonic())))
+    except asyncio.TimeoutError:
+        return "timeout"
+    except Exception:
+        log.warning("语音播报出错", exc_info=True)
+        return "error"
+    finally:
+        try:
+            pending = [t for t in asyncio.all_tasks(loop) if not t.done()]
+            for t in pending:
+                t.cancel()
+            if pending:
+                loop.run_until_complete(asyncio.wait(pending, timeout=1.0))
+        except Exception:
+            pass
+        loop.close()
+
+
+# ---------------------------------------------------------------- 设置与编排
+def settings(g: dict) -> dict:
+    """设置页的语音键 → 收好形状的值。"""
+    g = g or {}
+    vol = g.get("voice_volume", 0.8)
+    try:
+        vol = max(0.0, min(1.0, float(vol)))
+    except (TypeError, ValueError):
+        vol = 0.8
+    return {"on": bool(g.get("voice_enabled")), "user": str(g.get("voice_user_id") or "").strip(),
+            "voice": str(g.get("voice_name") or ""), "volume": vol,
+            "when": g.get("voice_when") if g.get("voice_when") in WHEN else "both",
+            "lang": g.get("voice_lang") if g.get("voice_lang") in LANGS else "auto",
+            "token": str(g.get("discord_bot_token") or "").strip()}
+
+
+def script_lang(g: dict, vs: list | None = None) -> tuple:
+    """台词用什么语言 → (lang, 原因)。auto = 跟界面语言（中文界面 → 中文；其他 → 英文）；中文没有可用的声音 → 英文（原因 no_zh）。"""
+    s = settings(g)
+    want = s["lang"] if s["lang"] != "auto" else ("zh" if str((g or {}).get("language") or "zh").startswith("zh") else "en")
+    if vs is not None and want == "zh" and tts.pick(vs, "zh") is None and s["lang"] == "auto" and tts.pick(vs, "en") is not None:
+        return "en", "no_zh"
+    return want, ""
+
+
+class VoiceCast:
+    """App 里唯一的语音播报实例。after_game 在 PostGame.handle 里调；其余给设置页。"""
+
+    def __init__(self, cfg, lib=None, engine=None, save=None):
+        self.cfg = cfg
+        self.lib = lib                    # 测试注入的假 discord；None = 用到时再导入
+        self._engine = engine             # 测试注入的假 TTS 引擎
+        self._save = save                 # (dict) -> None：把学到的用户 ID 存进设置
+        self.lock = threading.Lock()
+        # 共享状态（`view()` 出来的副本也读写同一份）：最近一次 {"t", "code", "text", "game_id", "seconds"}、是否在播、上次开播时刻
+        self.state: dict = {"last": {}, "running": False, "t_last": 0.0}
+        self.speed: dict = {}             # 声音 id → 实测语速系数（念得比估计快 > 1）
+
+    VIEW_KEYS = ("voice_enabled", "voice_user_id", "voice_name", "voice_lang", "voice_volume", "voice_when", "discord_bot_token",
+                 "discord_app_id", "language")
+
+    def view(self, over: dict | None):
+        """设置页还没保存的值（草稿）叠在当前设置上的副本：试听 / 状态 / 试播用；锁、语速、最近结果和原对象共用。"""
+        over = {k: v for k, v in (over or {}).items() if k in self.VIEW_KEYS}
+        if not over:
+            return self
+        import copy
+        import types
+        v = copy.copy(self)
+        v.cfg = types.SimpleNamespace(general={**self.cfg.general, **over})
+        return v
+
+    @property
+    def last(self) -> dict:
+        return self.state["last"]
+
+    @property
+    def running(self) -> bool:
+        return self.state["running"]
+
+    # ---- 声音
+    def engine(self):
+        return self._engine if self._engine is not None else tts.engine()
+
+    def voices(self) -> list:
+        eng = self.engine()
+        return tts.voices(eng) if self._engine is None else list(eng.voices())
+
+    def choose(self) -> tuple:
+        """(引擎, 声音, 台词语言, 原因)。没有可用的声音 → 声音为 None。"""
+        g = self.cfg.general
+        eng = self.engine()
+        vs = self.voices() if eng is not None else []
+        lang, why = script_lang(g, vs)
+        return eng, tts.pick(vs, lang, settings(g)["voice"]), lang, why
+
+    def _synth(self, text: str, voice, eng, volume: float, rate: int = 0):
+        """合成；这个声音合成不了（例如某些 OneCore 声音）→ 同一语言的下一个声音再试一次。"""
+        try:
+            return tts.synth(text, voice, eng, volume, rate)
+        except Exception:
+            alt = [v for v in self.voices() if v.id != voice.id and tts.lang_group(v.lang) == tts.lang_group(voice.lang)]
+            if not alt:
+                raise
+            log.info("声音 %s 合成失败，改用 %s", voice.name, alt[0].name, exc_info=True)
+            return tts.synth(text, alt[0], eng, volume, rate)
+
+    def make_clip(self, rep, lang: str, eng, voice, volume: float) -> tuple:
+        """台词 → 声音；实测超过 20 秒 → 按实测语速收紧预算重排一次；仍超 → 语速 +2 再合成一次。→ (script, clip)"""
+        if isinstance(rep, _SampleRep):
+            text = SAMPLE[lang]
+            return {"text": text, "ids": {}, "skip": ""}, self._synth(text, voice, eng, volume)
+        sp = self.speed.get(voice.id, 1.0)
+        script = VS.build(rep, lang, speed=sp)
+        if script["skip"] or not script["text"]:
+            return script, None
+        clip = self._synth(script["text"], voice, eng, volume)
+        if script["est"] > 0 and clip.seconds > 0:
+            ratio = (script["est"] * sp) / clip.seconds        # 估计（不带校正）÷ 实测
+            self.speed[voice.id] = max(0.5, min(2.0, 0.5 * sp + 0.5 * ratio))
+        if clip.seconds > VS.MAX_S:
+            sp2 = self.speed.get(voice.id, sp)
+            script2 = VS.build(rep, lang, speed=sp2, budget_s=VS.TARGET_S * VS.MAX_S / clip.seconds)
+            if script2["text"] and script2["text"] != script["text"]:
+                script, clip = script2, self._synth(script2["text"], voice, eng, volume)
+            if clip.seconds > VS.MAX_S:
+                clip = self._synth(script["text"], voice, eng, volume, rate=2)
+        return script, clip
+
+    # ---- 状态（设置页那一行）
+    def status(self) -> dict:
+        g = self.cfg.general
+        s = settings(g)
+        eng = self.engine()
+        vs = self.voices() if eng is not None else []
+        lang, why = script_lang(g, vs)
+        v = tts.pick(vs, lang, s["voice"])
+        d = deps() if self.lib is None else {"discord": True, "nacl": True, "davey": True, "opus": True}
+        missing = []
+        if not TOKEN_RE.match(s["token"]):
+            missing.append("token")
+        if not SNOWFLAKE_RE.match(s["user"]):
+            missing.append("user")
+        if not all(d.values()):
+            missing.append("deps")
+        if v is None:
+            missing.append("voice")
+        return {"on": s["on"], "ready": s["on"] and not missing, "missing": missing, "deps": d,
+                "engine": getattr(eng, "name", ""), "voices": [x.to_json() for x in vs], "voice": v.to_json() if v else None,
+                "lang": lang, "lang_note": why, "no_zh": tts.pick(vs, "zh") is None, "user": s["user"],
+                "invite_perms": INVITE_PERMS, "last": dict(self.last), "running": self.running}
+
+    # ---- 用户 ID
+    def detect_user(self, save: bool = True) -> dict:
+        g = self.cfg.general
+        cid = str(g.get("discord_app_id") or "").strip()
+        if not SNOWFLAKE_RE.match(cid):
+            cid = app_id_from_token(settings(g)["token"])
+        u = ipc_user(cid)
+        if u and save and self._save is not None:
+            try:
+                self._save({"voice_user_id": u["id"]})
+            except Exception:
+                log.debug("保存 Discord 用户 ID 失败", exc_info=True)
+        return u
+
+    # ---- 一局结束后
+    def wanted(self, rep) -> str:
+        """这一局要不要播："" = 要；否则原因（off / filtered / 台词的 skip 原因）。"""
+        s = settings(self.cfg.general)
+        if not s["on"]:
+            return "off"
+        if rep is None:
+            return "nobody"
+        if (s["when"] == "win" and not rep.win) or (s["when"] == "loss" and rep.win):
+            return "filtered"
+        return VS.eligible(rep)
+
+    def after_game(self, rep, wait: bool = False) -> threading.Thread | None:
+        """PostGame.handle 调：要播就开后台线程（不等它），立即返回。"""
+        why = self.wanted(rep)
+        if why:
+            if why not in ("off", "filtered"):
+                log.info("语音播报：这一局不播（%s）", why)
+            return None
+        th = threading.Thread(target=self.run, args=(rep,), name="voice-cast", daemon=True)
+        th.start()
+        if wait:
+            th.join()
+        return th
+
+    def _stagger(self, rep) -> float:
+        peers = sorted(str(x) for x in (getattr(rep, "peers", None) or ()) if x)
+        me = next((p for p in rep.players if getattr(p, "me", False)), None)
+        mine = str(getattr(me, "key", "") or "")
+        if len(peers) < 2 or mine not in peers:
+            return 0.0
+        return min(STAGGER_MAX, STAGGER_S * peers.index(mine))
+
+    def run(self, rep, test: bool = False) -> str:
+        """一次完整播报（在调用者的线程里跑；after_game / 设置页的"现在试播"用后台线程调）。"""
+        if not self.lock.acquire(blocking=False):
+            return self._done("running", rep)
+        self.state["running"] = True
+        try:
+            t0 = time.monotonic()
+            deadline = t0 + DEADLINE_S
+            if self.state["t_last"] and t0 - self.state["t_last"] < MIN_GAP_S:
+                return self._done("too_soon", rep)
+            s = settings(self.cfg.general)
+            if not TOKEN_RE.match(s["token"]):
+                return self._done("no_token", rep)
+            user = s["user"]
+            if not SNOWFLAKE_RE.match(user):
+                user = (self.detect_user() or {}).get("id", "")
+                if not user:
+                    return self._done("no_user", rep)
+            eng, voice, lang, _why = self.choose()
+            if eng is None or voice is None:
+                return self._done("no_voice", rep)
+            if self.lib is None and not all(deps().values()):
+                return self._done("no_deps", rep)
+            try:
+                script, clip = self.make_clip(rep, lang, eng, voice, s["volume"])
+            except Exception:
+                log.warning("语音合成失败", exc_info=True)
+                return self._done("tts_failed", rep)
+            if clip is None:
+                return self._done("skip:" + str(script.get("skip") or "empty"), rep)
+            wait = 0.0 if test else self._stagger(rep)
+            if wait:
+                time.sleep(wait)
+            self.state["t_last"] = time.monotonic()
+            code = broadcast(s["token"], user, clip.pcm, clip.seconds, deadline, lib=self.lib)
+            if code == "ok" and not test:
+                VS.remember(rep, script)
+            log.info("语音播报：%s（%.1f 秒，%s，%s）", code, clip.seconds, voice.name, lang)
+            return self._done(code, rep, script["text"], clip.seconds)
+        except Exception:
+            log.warning("语音播报出错", exc_info=True)
+            return self._done("error", rep)
+        finally:
+            self.state["running"] = False
+            self.lock.release()
+
+    def _done(self, code: str, rep, text: str = "", seconds: float = 0.0) -> str:
+        if code != "running":
+            self.state["last"] = {"t": time.time(), "code": code, "text": text, "seconds": round(seconds, 1),
+                                  "game_id": getattr(rep, "game_id", None)}
+        return code
+
+    # ---- 设置页
+    def preview(self, rep=None) -> dict:
+        """试听：用最近一局（没有就用固定的示例句）合成一遍，在本机放出来。→ {"ok", "text", "seconds", "voice", "error"}"""
+        s = settings(self.cfg.general)
+        eng, voice, lang, _why = self.choose()
+        if eng is None or voice is None:
+            return {"ok": False, "error": "no_voice"}
+        try:
+            script = VS.build(rep, lang) if rep is not None else {"skip": "nobody"}
+            if script.get("skip") or not script.get("text"):
+                text = SAMPLE[lang]
+                clip = self._synth(text, voice, eng, s["volume"])
+            else:
+                script, clip = self.make_clip(rep, lang, eng, voice, s["volume"])
+                text = script["text"]
+        except Exception:
+            log.info("试听合成失败", exc_info=True)
+            return {"ok": False, "error": "tts_failed"}
+        ok = tts.play_local(clip.pcm)
+        return {"ok": ok, "text": text, "seconds": round(clip.seconds, 1), "voice": voice.name, "error": "" if ok else "play_failed"}
+
+    def test(self, rep=None) -> dict:
+        """设置页"现在试播一次"：后台线程走完整流程（不等）；结果看 status()["last"]。"""
+        if self.running:
+            return {"ok": False, "error": "running"}
+        target = rep if rep is not None and not VS.eligible(rep) else _SampleRep(self.cfg)
+        threading.Thread(target=self.run, args=(target, True), name="voice-test", daemon=True).start()
+        return {"ok": True}
+
+
+SAMPLE = {"zh": "语音播报测试。如果你在语音频道里听到这句话，说明机器人可以正常进频道说话了。",
+          "en": "Voice broadcast test. If you can hear this in your voice channel, the bot can join and speak."}
+
+
+class _SampleRep:
+    """"现在试播"在还没有任何对局时用的假对局：只念固定的测试句。"""
+    game_id = 0
+    win = True
+    peers = None
+    players: list = []
+
+    def __init__(self, cfg):
+        self.cfg = cfg

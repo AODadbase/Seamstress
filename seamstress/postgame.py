@@ -2950,6 +2950,7 @@ class PostGame:
         self.music_sec = lambda: 0.0       # P4d：本局期间实际放歌的秒数（App 的计时器；Report.music_sec，gate P4b）
         self.on_recorded = None            # P4d：记完成就之后调用 on_recorded(rep)（party_game / unlocks）
         self.before_record = None          # P6：记成就之前调用 before_record(rep)（压注 / 单挑结算、Report.peers、好友）
+        self.voice = None                  # R212：语音播报（voice.VoiceCast；App 设置）。after_game 只开后台线程，不等
         try:                               # R211：评分期望修正（OP.GG 缓存 + 本机校准数据，和名人堂放一起）
             from . import adjust
             self.adjuster = adjust.Adjuster(cfg, os.path.dirname(os.path.abspath(path)) if path else None)
@@ -3031,6 +3032,11 @@ class PostGame:
         if me:
             log.info("本局战报：%s %d/%d/%d，伤害 %s，承伤 %s，治疗 %s，称号 %s %s", me.champion, me.kills, me.deaths,
                      me.assists, _fmt(me.damage), _fmt(me.taken), _fmt(me.heal), me.title, ",".join(me.hidden))
+        if self.voice is not None:             # R212：语音播报在自己的后台线程里；出任何错都只是这一局不播
+            try:
+                self.voice.after_game(rep)
+            except Exception:
+                log.warning("语音播报启动出错", exc_info=True)
         g = self.cfg.general
         if g.get("discord_report") and rep.mode not in ("PRACTICETOOL", "TUTORIAL"):
             try:

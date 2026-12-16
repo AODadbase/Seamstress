@@ -113,6 +113,13 @@ DEFAULT_GENERAL = {
     "discord_app_id": "",
     "discord_public_key": "",
     "discord_channel_id": "",
+    # ---- 2.1.2（R212）：赛后语音播报（机器人进你所在的语音频道念 10–20 秒；只在软件开着时）----
+    "voice_enabled": False,       # 默认关：用户在设置里打开
+    "voice_user_id": "",          # 你的 Discord 用户 ID（"从 Discord 读取"或手动粘贴）
+    "voice_name": "",             # 系统声音的 id；空 = 按台词语言自动挑
+    "voice_lang": "auto",         # auto（跟界面语言）/ zh / en
+    "voice_volume": 0.8,          # 0–1
+    "voice_when": "both",         # both / win / loss
 }
 
 # WS3：默认隐藏的团战时刻（show_<id> 开关）
@@ -128,6 +135,9 @@ NEW_GENERAL_KEYS_2_1_0_STATE = ("report_trends_visible",)
 
 # 2.1.1（R211）：评分期望修正的两个开关
 NEW_GENERAL_KEYS_2_1_1 = ("opgg_ref", "score_learn")
+
+# 2.1.2（R212）：赛后语音播报
+NEW_GENERAL_KEYS_2_1_2 = ("voice_enabled", "voice_user_id", "voice_name", "voice_lang", "voice_volume", "voice_when")
 
 # 2.0.2 新增的设置键（A.4 末）；预设白名单（H.1）按需从这里取
 NEW_GENERAL_KEYS_2_0_2 = ("bets_enabled", "discord_coins", "loan_confirm", "share_balance", "discord_radar",
@@ -145,7 +155,8 @@ SETTINGS_GENERAL_KEYS = ("fade_out_ms", "fade_in_ms", "music_volume", "min_play_
                          "party_sync", "party_relay", "netease_bg", "stream_only",
                          "discord_report", "discord_webhook", "discord_enemy", "discord_hooks", "discord_target",
                          "overlay", "overlay_clickthrough", "overlay_opacity", "overlay_x", "overlay_y") \
-    + NEW_GENERAL_KEYS_2_0_2 + NEW_GENERAL_KEYS_2_0_3 + NEW_GENERAL_KEYS_2_1_0_UI + NEW_GENERAL_KEYS_2_1_0_STATE + NEW_GENERAL_KEYS_2_1_1
+    + NEW_GENERAL_KEYS_2_0_2 + NEW_GENERAL_KEYS_2_0_3 + NEW_GENERAL_KEYS_2_1_0_UI + NEW_GENERAL_KEYS_2_1_0_STATE + NEW_GENERAL_KEYS_2_1_1 \
+    + NEW_GENERAL_KEYS_2_1_2
 SETTINGS_MOMENT_KEYS = ("enabled", "team", "game_volume", "cooldown")
 
 DEFAULT_MOMENT = {
@@ -350,6 +361,19 @@ def _clean_general(k: str, v):
     """界面自己记的状态：存之前收一下形状（设置文件可能被手改）。"""
     if k == "report_trends_visible":                      # None = 默认视图；否则最多 12 个 slot 名字
         return [str(x)[:24] for x in v if isinstance(x, str)][:12] if isinstance(v, list) else None
+    if k == "voice_volume":                               # R212：0–1
+        try:
+            return max(0.0, min(1.0, float(v)))
+        except (TypeError, ValueError):
+            return 0.8
+    if k == "voice_when":
+        return v if v in ("both", "win", "loss") else "both"
+    if k == "voice_lang":
+        return v if v in ("auto", "zh", "en") else "auto"
+    if k in ("voice_user_id", "voice_name"):
+        return str(v or "").strip()[:300]
+    if k == "voice_enabled":
+        return bool(v)
     return v
 
 

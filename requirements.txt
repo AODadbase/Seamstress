@@ -6,3 +6,7 @@ Pillow>=10.0
 pycaw>=20240210; sys_platform == "win32"
 comtypes>=1.2; sys_platform == "win32"
 tomli>=2.0; python_version < "3.11"
+# R212 赛后语音播报（可选：缺了只是不能播；DAVE 端到端加密要 discord.py ≥ 2.7 + davey）
+discord.py>=2.7.1,<2.8
+PyNaCl>=1.5,<1.6
+davey>=0.2.1,<0.3

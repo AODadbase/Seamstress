@@ -81,7 +81,8 @@ def third_party_imports() -> set:
 
 # requirements.txt 的发行包名 → 导入名；build_*.command / .bat 另装 pywebview（Windows 带 pythonnet，macOS 带 pyobjc）
 DIST_TO_MOD = {"requests": "requests", "psutil": "psutil", "websocket-client": "websocket", "pygame-ce": "pygame", "Pillow": "PIL",
-               "pycaw": "pycaw", "comtypes": "comtypes", "tomli": "tomli"}
+               "pycaw": "pycaw", "comtypes": "comtypes", "tomli": "tomli",
+               "discord.py": "discord", "PyNaCl": "nacl", "davey": "davey"}          # R212 语音播报
 BUILD_EXTRA = {"webview", "clr", "System", "objc", "PyObjCTools", "AppKit", "Foundation", "Quartz", "CoreAudio"}
 
 
@@ -94,7 +95,8 @@ def test_spec_hiddenimports_and_every_import_is_installed_by_the_build(bundle):
     req = open(os.path.join(ROOT, "requirements.txt"), encoding="utf-8").read()
     dists = {re.split(r"[<>=;\s]", ln.strip())[0] for ln in req.splitlines() if ln.strip() and not ln.startswith("#")}
     assert dists <= set(DIST_TO_MOD), dists - set(DIST_TO_MOD)
-    provided = {DIST_TO_MOD[d] for d in dists} | BUILD_EXTRA | {"urllib3"}          # urllib3 随 requests 装上
+    # urllib3 随 requests 装上；audioop：3.12 是标准库，3.13 起由 discord.py 依赖的 audioop-lts 提供（tts.py 没有它也能用）
+    provided = {DIST_TO_MOD[d] for d in dists} | BUILD_EXTRA | {"urllib3", "audioop"}
     assert not sorted(third_party_imports() - provided), sorted(third_party_imports() - provided)
     assert "pywebview" in open(os.path.join(ROOT, "packaging", "build_windows.bat"), encoding="utf-8").read()
     assert "pywebview" in open(os.path.join(ROOT, "packaging", "build_mac.command"), encoding="utf-8").read()

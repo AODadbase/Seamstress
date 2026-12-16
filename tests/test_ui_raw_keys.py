@@ -89,6 +89,11 @@ DYNAMIC = {
     # WS3：Discord 机器人设置页（错误码 = discord_bot.ERRORS；设置步骤 1–6）
     "dc_err_": lambda: set(__import__("seamstress.discord_bot", fromlist=["ERRORS"]).ERRORS),
     "dc_bot_s": lambda: {"1", "2", "3", "4", "5", "6"},
+    # R212：语音播报（结果代码 = voice.RESULTS；没有中文语音时的系统设置路径；台词语言；设置步骤 1–5）
+    "vc_r_": lambda: set(__import__("seamstress.voice", fromlist=["RESULTS"]).RESULTS),
+    "vc_how_": lambda: {"win", "mac"},
+    "vc_lang_": lambda: {"zh", "en", "auto"},
+    "vc_guide_s": lambda: {"1", "2", "3", "4", "5"},
 }
 
 
