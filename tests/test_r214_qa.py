@@ -78,7 +78,7 @@ def test_scenarios_ai_path(http, usage, kind):
     if kind == "aram":
         assert "大乱斗" in sys_p and "对线" in sys_p                  # 规则里点名禁止
     if kind == "arena":
-        assert "斗魂竞技场" in sys_p and "两人小队" in sys_p
+        assert "斗魂竞技场" in sys_p and "两人小队" not in sys_p  # 竞技场现在三人一队，队伍人数从对局数据读，不写死
         assert ("小队第" in user_p) == bool(VS._place_text(rep, "zh"))
     for r in AV.facts(rep, "zh"):
         assert r["call"] in user_p

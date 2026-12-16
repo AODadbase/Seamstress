@@ -428,9 +428,9 @@ SYSTEM = {
 }
 MODE_RULE = {
     "zh": {"sr": "", "aram": "\n8. 这是大乱斗：不要用对线、打野、小龙、峡谷这类词。",
-           "arena": "\n8. 这是斗魂竞技场（两人小队）：不要用对线、打野、小龙、峡谷这类词，也不要说几个人。"},
+           "arena": "\n8. 这是斗魂竞技场：不要用对线、打野、小龙、峡谷这类词，也不要说几个人。"},
     "en": {"sr": "", "aram": "\n8. This is ARAM: no laning, jungle, dragon or Rift words.",
-           "arena": "\n8. This is Arena (duo squads): no laning, jungle, dragon or Rift words, and no head counts."},
+           "arena": "\n8. This is Arena: no laning, jungle, dragon or Rift words, and no head counts."},
 }
 MODE_NAME = {"zh": {"sr": "召唤师峡谷", "aram": "大乱斗", "arena": "斗魂竞技场"}, "en": {"sr": "Summoner's Rift", "aram": "ARAM",
                                                                                  "arena": "Arena"}}
