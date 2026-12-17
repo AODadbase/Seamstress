@@ -13,6 +13,14 @@
 - RIOT_RATE       Riot 限流窗口，"次数:秒,次数:秒"（默认个人密钥 "20:1,100:120"；换生产密钥后改大）
 - MEMBERS_INTENT  1 = 申请 Server Members 意图（默认 1；在线状态要靠成员缓存才收得到）。
                   0 时进语音事件里的成员常常没有在线状态：main 只在有 activity 时才顺手喂（空列表不当成"关了游戏"，REVIEW-1 建议 1）
+- AI 版语音（和软件里"播报版本 = AI 版"同一套；不填 = 经典版）：
+  DEEPSEEK_API_KEY     DeepSeek 写这一局的台词（sk-…）
+  AZURE_SPEECH_KEY     Azure 语音资源的密钥（F0 免费档够用）
+  AZURE_SPEECH_REGION  Azure 语音资源的区域（eastus / eastasia …）
+  AZURE_VOICE          可选：Azure 声音名（例如 zh-CN-XiaoxiaoNeural；默认按语言挑）
+  AI_DAILY_CAP         可选：每天最多几局用 AI（默认 30，0 = 不限，最多 200；用量记在数据目录的 ai_usage.json）
+  VOICE_AI             可选：0 = 填了密钥也只用经典版
+  只填 DeepSeek → AI 台词、espeak-ng 念；只填 Azure → 题库台词、Azure 念；都填 → 全 AI。AI 出错 → 这一局用经典版。
 - LOG_LEVEL       INFO / DEBUG（默认 INFO）。DEBUG 只放开 cloudbot.* 自己的日志；discord.py（含 'discord.gateway' 的原始网关事件）
                   和 urllib3 固定 INFO 以上，不会把没绑定的人的事件 / 带 puuid 的请求地址写进日志（main.setup_logging，REVIEW-1 S3）
 """
@@ -45,6 +53,16 @@ class Config:
     riot_limits: tuple = riot.PERSONAL_LIMITS
     members_intent: bool = True
     log_level: str = "INFO"
+    deepseek_key: str = ""
+    azure_key: str = ""
+    azure_region: str = ""
+    azure_voice: str = ""
+    ai_daily_cap: int = 30
+    voice_ai: bool = True
+
+    @property
+    def ai_on(self) -> bool:
+        return bool(self.voice_ai and (self.deepseek_key or (self.azure_key and self.azure_region)))
 
     def missing(self) -> list:
         out = [k for k, v in (("DISCORD_TOKEN", self.discord_token), ("RELAY_URL", self.relay_url),
@@ -62,7 +80,11 @@ class Config:
                 "discord_card_layout": "wide", "commentary_provider": "template",
                 # voice.classic_clip 读的语音设置
                 "voice_enabled": self.voice, "voice_lang": "auto", "voice_name": "", "voice_volume": self.voice_volume,
-                "voice_when": "both"}
+                "voice_when": "both",
+                # voice.cloud_clip 读的 AI 版设置（ai_voice.settings）
+                "voice_engine_mode": "ai" if self.ai_on else "classic", "ai_deepseek_key": self.deepseek_key,
+                "ai_azure_key": self.azure_key, "ai_azure_region": self.azure_region, "ai_azure_voice": self.azure_voice,
+                "ai_daily_cap": self.ai_daily_cap}
 
 
 def load(env=None) -> Config:
@@ -73,8 +95,15 @@ def load(env=None) -> Config:
     except ValueError:
         vol = 0.8
     lang = get("LANGUAGE", "zh").lower()
+    try:
+        cap = max(0, min(200, int(get("AI_DAILY_CAP", "30"))))
+    except ValueError:
+        cap = 30
     return Config(discord_token=get("DISCORD_TOKEN"), relay_url=get("RELAY_URL").rstrip("/"), cloud_secret=get("CLOUD_SECRET"),
                   riot_key=get("RIOT_API_KEY"), default_region=riot.platform_of(get("DEFAULT_REGION", "na1")),
                   language="zh" if lang.startswith("zh") else "en", voice=_flag(env.get("VOICE"), True), voice_volume=vol,
                   riot_limits=riot.parse_limits(get("RIOT_RATE", "20:1,100:120")),
-                  members_intent=_flag(env.get("MEMBERS_INTENT"), True), log_level=get("LOG_LEVEL", "INFO").upper())
+                  members_intent=_flag(env.get("MEMBERS_INTENT"), True), log_level=get("LOG_LEVEL", "INFO").upper(),
+                  deepseek_key=get("DEEPSEEK_API_KEY"), azure_key=get("AZURE_SPEECH_KEY"),
+                  azure_region=get("AZURE_SPEECH_REGION").lower(), azure_voice=get("AZURE_VOICE"), ai_daily_cap=cap,
+                  voice_ai=_flag(env.get("VOICE_AI"), True))

@@ -18,7 +18,7 @@
 - 只给"我"的称号（titles 里 `p.me` 才判的那些）：云端没有"我"，不发。
 - 对局平均段位（rep.avg_rank，客户端读 LCU ranked-stats）：要 10 次 league-v4 请求，云端不查 → 整卡上没有段位那一行。
 - 评分期望修正（adjust：OP.GG 缓存 + 本机校准）：不用，按默认基线评分。
-- 短评只用模板（commentary provider = template；AI 短评要用户自己的 key）。
+- 战报卡上的短评只用模板（commentary provider = template）。语音可以用 AI 版（env 里的 DeepSeek / Azure 密钥，voice.cloud_clip）。
 - Live Client 事件里才有的：偷龙 / 偷大龙（`Stolen`）→ 一律当没偷；被防御塔 / 小兵处决（timeline 里 killerId = 0，分不出来）
   → 只当"死了"，不计 by_turret / by_minion；Ace 只在 timeline 有 KILL_ACE 时才有。
 - 位置：用 V5 的 teamPosition / individualPosition（客户端还有选人阶段的位置，这里没有）。
