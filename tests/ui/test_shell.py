@@ -320,7 +320,7 @@ def test_header_never_overflows(env, w, lang):
         if stress:
             P.js(STRESS)
         P.p.wait_for_timeout(150)
-        r = P.js("""() => { const hd = document.querySelector('header'), v = hd.lastElementChild.getBoundingClientRect();
+        r = P.js("""() => { const hd = document.querySelector('header'), v = document.querySelector('#hdr-sw').getBoundingClientRect();
             return {sw: document.documentElement.scrollWidth, hsw: hd.scrollWidth, hcw: hd.clientWidth, right: v.right,
                     np: !!document.querySelector('#np'),
                     sw_label: document.querySelector('#hdr-sw').getAttribute('aria-label')}; }""")
@@ -338,8 +338,9 @@ def test_lights_only_chips_show_full_text_on_hover_and_focus(env, lang):
     悬停和键盘聚焦时可见的提示（data-tip）；战报芯片 = 状态 + 频道名（title 再换行接用法）；纯状态芯片有 role、能 Tab 到。"""
     P = page(env, w=960, h=640, lang=lang)
     P.js(STRESS)
-    # N1：顶栏切换器删除后，960 加压只到 5 档；补一块 140px 的占位（≈ 原切换器）把顶栏压到 6 档，"只留灯"的提示仍然要测到
-    P.js("() => { const i = document.createElement('i'); i.style.cssText = 'flex:none;width:140px'; document.querySelector('header .brand').after(i); }")
+    # N1：顶栏切换器删除后，960 加压只到 5 档；补一块占位把顶栏压到 6 档，"只留灯"的提示仍然要测到。
+    # 2.2.x 顶栏"正在播放"胶囊（≈ 380px）也删了：占位 = 140（原切换器）+ 380
+    P.js("() => { const i = document.createElement('i'); i.style.cssText = 'flex:none;width:520px'; document.querySelector('header .brand').after(i); }")
     P.p.wait_for_timeout(200)
     assert P.js("() => document.querySelector('header').dataset.chips") == "dot"      # WS2：芯片整组只留灯
     want = {"zh": {"c-phase": "客户端 · " + P.js("() => phaseName('ChampSelect')"), "c-dc": "战报 · Friday squad"},

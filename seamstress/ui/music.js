@@ -126,7 +126,12 @@ function setVis(on) {
     }
     S.seamW = el.seam.clientWidth; S.nx = NaN; waveFit();
   } else {
+    const hadFocus = r.contains(document.activeElement);
     r.inert = true; r.setAttribute('aria-hidden', 'true');
+    if (hadFocus) {                 // 焦点在主角条里（如刚按了暂停）：别掉回 <body>，交给第一张场景卡（没有就是 #groups）
+      const g = $('#groups'), c = g && g.querySelector('.card button:not([disabled])');
+      const to = c || g; if (to) { if (!c && !to.hasAttribute('tabindex')) to.setAttribute('tabindex', '-1'); to.focus({preventScroll: true}); }
+    }
     finishJob();
     const done = () => { if (seq === S.visSeq) { r.hidden = true; } };
     if (L === 'off' || !S.seen) { r.classList.add('ms-snap'); r.classList.remove('on'); void r.offsetHeight; r.classList.remove('ms-snap'); done(); }
@@ -452,7 +457,7 @@ html:not([data-motion=full]) .card.active .name i::after{opacity:.35}
 html[data-motion=off] .card.active .glow{transform:scale(1.6)}
 `;
 document.head.append(css);
-document.addEventListener('i18n:applied', () => { if (el) { el.segs.textContent = ''; render(); } });
+document.addEventListener('i18n:applied', () => { WV.col = null; if (el) { el.segs.textContent = ''; render(); } });   // 换语言 / 主题后重读针脚颜色
 document.addEventListener('nav:change', finishJob);
 build(); render();
 

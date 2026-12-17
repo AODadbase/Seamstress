@@ -300,7 +300,9 @@ def test_strip_show_hide_is_smooth_full(env):
     P.adv(16, 16)
     assert abs(P.js(H) - mid) < 30
     P.adv(600, 16)
-    assert abs(P.js(H) - full) < 1 and not P.js("() => document.querySelector('#mstrip').hidden")
+    # 行高过渡是 CSS transition（真实时间）：机器忙时晚几帧到终点，等它落定再比（最多 3 秒）
+    P.p.wait_for_function("(f) => { document.getAnimations().forEach(a => a.finish()); return Math.abs(document.querySelector('#mstrip').getBoundingClientRect().height - f) < 1; }", arg=full, timeout=3000)
+    assert not P.js("() => document.querySelector('#mstrip').hidden")
     P.close()
 
 

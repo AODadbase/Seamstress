@@ -92,6 +92,8 @@ class Playback:
     client: bool = False                     # 场景里没有能后台放的歌：这次允许用网易云客户端（窗口会被藏起来）
     loading_since: float = 0.0
     guard_at: float = 0.0                    # 塔罗单曲循环：下次检查网易云是不是自己跳到别的歌的时间
+    reloop_at: float = 0.0                   # 单曲循环（macOS 读不到网易云窗口标题）：放完后再补发一次同一首的时间
+    guard_miss: int = 0                      # 单曲循环：连续几次拉回后标题仍对不上（曲名和窗口标题写法不同）→ 不再拉回
 
 
 class AudioEngine(threading.Thread):
@@ -602,16 +604,32 @@ class AudioEngine(threading.Thread):
         name = self.library.name(pb.song or pb.netease[1])
         if not title or not name:
             return
-        if "".join(title.lower().split()).startswith("".join(name.lower().split()) + "-"):
+        def same(n):
+            return bool(n) and "".join(title.lower().split()).startswith("".join(n.lower().split()) + "-")
+        if same(name):
+            pb.guard_miss = 0
             return
         if self._loops(pb):
+            pb.guard_miss += 1
+            if pb.guard_miss > 3:
+                if pb.guard_miss == 4:
+                    log.info("♫ 拉回了几次，网易云的标题「%s」还是对不上「%s」（可能是曲名写法不同），不再拉回", title, name)
+                return
             log.info("♫ 网易云自己换到了「%s」，拉回单曲循环「%s」", title, name)
             self._netease_play(pb)
-        else:
-            real = title.rsplit(" - ", 1)[0].strip()
-            if real and real != pb.label:
-                log.info("♫ 网易云自己换到了「%s」", title)
-                pb.label = real
+            return
+        # 不循环的场景里网易云自己换了歌：歌名、进度都改成它真正在放的那首（George 2026-12-17：显示必须和正在放的一致）
+        sid = next((t for t in self.library.scene_tracks(pb.cfg.id) if t.isdigit() and same(self.library.name(t))), None)
+        if sid and sid != pb.song:
+            log.info("♫ 网易云自己换到了「%s」", title)
+            pb.song, pb.netease, pb.label = sid, ("song", sid), self.library.name(sid)
+            self._arm_track_end(pb)           # 刚发现时这首大约才开始几秒：从现在算结束时间
+            return
+        real = title.rsplit(" - ", 1)[0].strip()
+        if not sid and real and real != pb.label:
+            log.info("♫ 网易云自己换到了场景以外的「%s」", title)
+            pb.label = real
+            pb.track_end = None               # 不知道这首多长：进度条显示"未知时长"，也不按旧歌的时间切歌
 
     def _pick_client(self, scene: str, avoid: str | None = None) -> str | None:
         """后台放不了时的退路：场景里网易云的歌（包括会员 / 版权受限的），交给客户端放。"""
@@ -785,7 +803,7 @@ class AudioEngine(threading.Thread):
         gap = time.monotonic() - self.paused_at
         self.paused_at = None
         # 暂停的这段时间不算：歌曲结束 / 场景结束的时间都往后挪
-        for f in ("started_at", "end_at", "track_end", "last_sound", "loading_since", "guard_at"):
+        for f in ("started_at", "end_at", "track_end", "last_sound", "loading_since", "guard_at", "reloop_at"):
             v = getattr(pb, f)
             if v:
                 setattr(pb, f, v + gap)
@@ -941,9 +959,18 @@ class AudioEngine(threading.Thread):
                 and not self.pending:
             # 单曲循环（塔罗歌 / 单曲场景）：同一首再发一次给网易云，它在这首还没放完时会忽略，所以等它放完再发
             # （原来只有塔罗歌这样等：单曲场景提前 0.3 秒重发被忽略，网易云就自己跳到队列里别的歌，界面却还显示这一首）
-            lag = 0.5 if self._loops(pb) else -0.3
-            if now >= pb.track_end + lag:
-                self._next_song(pb)
+            # 只有网易云会忽略重放；Spotify / Apple Music 照旧提前 0.3 秒。_loops 只在快放完时才算（它要复制场景曲目表）
+            if now >= pb.track_end - 0.3:
+                loop = bool(pb.netease) and self._loops(pb)
+                if now >= pb.track_end + (0.5 if loop else -0.3):
+                    self._next_song(pb)
+                    if loop and sys.platform != "win32" and self.current is pb and pb.netease:
+                        pb.reloop_at = now + 5    # macOS 没法读网易云在放什么：5 秒后再补发一次（还在放这首时会被忽略，无害）
+        if pb.reloop_at and now >= pb.reloop_at and not pb.stopping and not self.pending:
+            pb.reloop_at = 0.0
+            if pb.external and pb.netease and pb.netease[0] == "song" and self.current is pb:
+                from . import netease
+                netease.play(*pb.netease)
         if pb.cfg.phase:
             self._tarot_guard(pb, now)
 

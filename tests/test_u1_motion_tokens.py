@@ -92,7 +92,7 @@ process.stdout.write(JSON.stringify(res));""" % (json.dumps(tok), jump, kf)
 
 def test_whole_motion_js_and_nav_js_use_tokens():
     """gate U2 → U3 条件 1：mistRing 以外的旧动效（needle / sew / hoverIn / stitchCard / setupProgress / buttonSwitch /
-    scissors / knot / fallBits / setupSongCut）和 nav.js 都不写字面毫秒、cubic-bezier、CSS 缓动关键字。
+    scissors / knot / fallBits；setupSongCut 随顶栏播放胶囊在 2.2.x 删除）和 nav.js 都不写字面毫秒、cubic-bezier、CSS 缓动关键字。
     例外只能是由 token 推出、写了注释的编排偏移（这些写成 D.x 的表达式，本扫描不会命中）。"""
     for name in ("motion.js", "nav.js", "shears.js"):                # WS1：启动画面的剪刀（shears.js）同样只读 token
         path = os.path.join(UI, name)

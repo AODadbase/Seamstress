@@ -165,13 +165,6 @@ label.sw.mo-sw,.fr label.sw.mo-sw{width:58px;height:30px}
   background-image:repeating-linear-gradient(0deg,rgba(255,255,255,.035) 0 1px,transparent 1px 3px),repeating-linear-gradient(90deg,rgba(255,255,255,.03) 0 1px,transparent 1px 3px)}
 .toast.mo .ic{width:16px;height:16px;flex:none}
 .toast.mo .sh{position:absolute;left:8%;right:8%;bottom:-10px;height:12px;border-radius:50%;background:rgba(0,0,0,.45);filter:blur(5px);z-index:-1}
-@keyframes moDropL{to{transform:translate(-26px,30px) rotate(-14deg);opacity:0}}
-@keyframes moDropR{to{transform:translate(26px,30px) rotate(14deg);opacity:0}}
-/* gate U1 第 8 条（U3）：moSnip 不再无限循环。剪刀横过的 --d-cut 里开合 4 次（8 个半程 = --d-cut / 8），剪完就停 */
-@keyframes moAcross{0%{opacity:1}75%{opacity:1}100%{transform:translateX(var(--w));opacity:0}}
-@keyframes moSnip{from{transform:rotate(-14deg)}to{transform:rotate(2deg)}}
-@keyframes moSnip2{from{transform:rotate(14deg)}to{transform:rotate(-2deg)}}
-@keyframes moSewIn{from{opacity:0;transform:translateY(-12px) rotate(-2deg)}to{opacity:1;transform:none}}
 `;
 document.head.append(css);
 

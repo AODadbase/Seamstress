@@ -409,4 +409,49 @@ def test_playlist_label_follows_what_netease_really_plays(monkeypatch):
     n = len(played)
     monkeypatch.setattr(netease, "now_playing_title", lambda: "Legends Never Die - Against The Current")
     eng._tarot_guard(pb, time.monotonic())
-    assert len(played) == n and pb.label == "Legends Never Die"
+    assert len(played) == n and pb.label == "Legends Never Die" and pb.track_end is None   # 场景外的歌：时长未知
+    pb.guard_at = 0
+    monkeypatch.setattr(netease, "now_playing_title", lambda: "song3 - 歌手")              # 场景里的另一首：歌名和进度都跟过去
+    eng._tarot_guard(pb, time.monotonic())
+    assert len(played) == n and pb.song == "3" and pb.label == "song3" and pb.track_end and eng.progress()[1] == 200
+
+
+def test_single_song_pullback_gives_up_on_title_mismatch(monkeypatch):
+    eng, cfg, played = make(monkeypatch)
+    eng.library.tracks["lobby"] = ["5"]
+    eng._cmd_play(cfg.moments["lobby"])
+    pb = eng.current
+    pb.started_at -= 10
+    monkeypatch.setattr(netease, "now_playing_title", lambda: "Awaken (feat. X) - Riot")
+    n = len(played)
+    for _ in range(6):
+        pb.guard_at = 0
+        eng._tarot_guard(pb, time.monotonic())
+    assert len(played) == n + 3
+
+
+def test_single_song_mac_resends_again(monkeypatch):
+    eng, cfg, played = make(monkeypatch)
+    monkeypatch.setattr(audio.sys, "platform", "darwin")
+    eng.library.tracks["lobby"] = ["5"]
+    eng._cmd_play(cfg.moments["lobby"])
+    pb = eng.current
+    t = pb.track_end + 0.6
+    eng._tick(0.03, t)
+    n = len(played)
+    assert pb.reloop_at
+    pb.track_end = t + 200                # 重发后这首从头放（测试里的 t 是假时间）
+    eng._tick(0.03, t + 5.1)
+    assert len(played) == n + 1 and played[-1] == ("song", "5") and not pb.reloop_at
+
+
+def test_spotify_single_song_keeps_early_restart(monkeypatch):
+    eng, cfg, played = make(monkeypatch)
+    eng.library.tracks["lobby"] = ["5"]
+    eng._cmd_play(cfg.moments["lobby"])
+    pb = eng.current
+    pb.netease = None                     # 不是网易云：不用等放完
+    called = []
+    monkeypatch.setattr(eng, "_next_song", lambda p: called.append(p))
+    eng._tick(0.03, pb.track_end - 0.2)
+    assert called

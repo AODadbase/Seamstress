@@ -1223,12 +1223,11 @@ function snipAt(ev, color) { const r = ev.currentTarget.getBoundingClientRect();
 function stitch(card) {}
 // “停止”只是暂停：歌停在原处，按钮变成“继续”，按“继续”从停下的地方接着放
 let PAUSED = false;
-// 2.2.x：顶栏"正在播放"胶囊已删（配乐屏主角条 #mstrip 已经是唯一的播放控件）；暂停态由主角条按轮询画
-function renderNpBtn() {}
+// 2.2.x：顶栏"正在播放"胶囊（和它的暂停按钮）已删，配乐屏主角条 #mstrip 是唯一的播放控件，暂停态由它按轮询画
 function stopMusic(ev) {
-  if (PAUSED) { PAUSED = false; renderNpBtn(); flowKick(); api('resume'); return; }
+  if (PAUSED) { PAUSED = false; flowKick(); api('resume'); return; }
   if (!playing) return;
-  PAUSED = true; renderNpBtn(); flowKick(true);
+  PAUSED = true; flowKick(true);
   snipAt(ev, getComputedStyle(document.documentElement).getPropertyValue('--accent'));
   api('pause');
 }
@@ -2472,7 +2471,7 @@ function playerPicker(g, rerender, onTest) {
   return wrap;
 }
 function setLang(l) {
-  LANG = l || 'en'; applyI18n(); renderNpBtn(); renderDc(); toggleLog(true); loadMoments(); if (target) openDrawer(target);
+  LANG = l || 'en'; applyI18n(); renderDc(); toggleLog(true); loadMoments(); if (target) openDrawer(target);
   $('#phase').textContent = phaseText();
 }
 
@@ -2634,7 +2633,7 @@ async function poll() {
     $('#c-phase').classList.toggle('on', !!s.lcu);
     $('#c-phase').classList.toggle('game', !!s.game);
     lastPhase = s.phase; lastLcu = !!s.lcu; lastGame = !!s.game; setText($('#phase'), phaseText());
-    if (!!s.paused !== PAUSED) { PAUSED = !!s.paused; renderNpBtn(); flowKick(true); }
+    if (!!s.paused !== PAUSED) { PAUSED = !!s.paused; flowKick(true); }
     bpm = s.bpm || 0;
     targetEnergy = s.playing ? (s.level ? Math.min(1, Math.sqrt(s.level) * 1.2) : 0.55) : 0.15;
     const newAccent = COLOR[s.playing] || '#E8C77A';
