@@ -92,9 +92,10 @@ DEFAULT_GENERAL = {
     "discord_hooks": [],          # 多个 Discord 频道：[{"name": "开黑群", "url": "https://discord.com/api/webhooks/..."}]
     "discord_target": "",         # 战报发到哪一个（名字）；空 = 第一个
     # ---- 对局中的透明小窗 ----
-    "overlay": True,              # 对局中显示透明小窗（实时估算自己的承伤 / 治疗）
-    "overlay_clickthrough": False,  # 鼠标穿透：点到小窗上的操作直接给游戏（打开后要在设置里关掉才能再拖动）
-    "overlay_opacity": 0.85,      # 小窗不透明度 0.3~1
+    "overlay": True,              # 赛后弹出战报小窗（八维雷达卡 + 每人评分走势；进入下一次英雄选择或到时间后关）
+    "overlay_secs": 60,           # 赛后小窗自动关闭的秒数：30 / 60 / 120（鼠标停在小窗上时暂停）
+    "overlay_clickthrough": False,  # 2.2.1 起不再生效（赛后小窗要能点 ×）；保留键名兼容旧设置 / 预设
+    "overlay_opacity": 0.85,      # 2.2.1 起不再生效（图半透明看不清）；保留键名兼容旧设置 / 预设
     "overlay_x": None,
     "overlay_y": None,
     "discord_enemy": True,        # 战报里也列出对面的数据
@@ -239,7 +240,7 @@ SETTINGS_GENERAL_KEYS = ("fade_out_ms", "fade_in_ms", "music_volume", "min_play_
                          "auto_update", "league_path", "language", "music_fade", "rules_v", "debug_mode",
                          "party_sync", "party_relay", "netease_bg", "stream_only",
                          "discord_report", "discord_webhook", "discord_enemy", "discord_hooks", "discord_target",
-                         "overlay", "overlay_clickthrough", "overlay_opacity", "overlay_x", "overlay_y") \
+                         "overlay", "overlay_secs", "overlay_clickthrough", "overlay_opacity", "overlay_x", "overlay_y") \
     + NEW_GENERAL_KEYS_2_0_2 + NEW_GENERAL_KEYS_2_0_3 + NEW_GENERAL_KEYS_2_1_0_UI + NEW_GENERAL_KEYS_2_1_0_STATE + NEW_GENERAL_KEYS_2_1_1 \
     + NEW_GENERAL_KEYS_2_1_2 + NEW_GENERAL_KEYS_2_1_4 + NEW_GENERAL_KEYS_2_2
 SETTINGS_MOMENT_KEYS = ("enabled", "team", "game_volume", "cooldown")

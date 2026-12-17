@@ -99,11 +99,11 @@ function undoToast(msg, token, after) {
 // 差异写成人话："音乐音量 60% → 80%"、"五杀 · 启用：关 → 开"、"大龙：歌单 A → 歌单 B"
 const GEN_LABEL = {music_volume: 'music_vol', fade_out_ms: 'fade_out', fade_in_ms: 'fade_in', music_fade: 'music_fade', min_play_seconds: 'min_play',
   event_max_delay: 'event_delay', phase_cut_max_wait: 'phase_wait', beat_sync: 'beat_sync', mute_game_music: 'mute_game', netease_bg: 'stream',
-  stream_only: 'stream_only', overlay: 'ov_on', overlay_clickthrough: 'ov_click', overlay_opacity: 'ov_opacity', discord_report: 'dc_report',
+  stream_only: 'stream_only', overlay: 'ov_on', overlay_secs: 'ov_close', overlay_clickthrough: 'ov_click', overlay_opacity: 'ov_opacity', discord_report: 'dc_report',
   discord_enemy: 'dc_enemy', discord_target: 'set_dc_target', party_sync: 'party_sync', bets_enabled: 'set_bets_enabled', discord_coins: 'set_discord_coins',
   fame_announce: 'set_fame_announce', motion_level: 'motion_level', discord_radar: 'set_discord_radar', loan_confirm: 'set_loan_confirm', debrief_auto: 'set_debrief_auto'};
 const MOM_LABEL = {enabled: 'scene_enabled', team: 'team', game_volume: 'game_vol', cooldown: 'set_cooldown'};
-const PCT = new Set(['music_volume', 'overlay_opacity', 'game_volume']), MS = new Set(['fade_out_ms', 'fade_in_ms']), SEC = new Set(['min_play_seconds', 'event_max_delay', 'phase_cut_max_wait', 'cooldown']);
+const PCT = new Set(['music_volume', 'overlay_opacity', 'game_volume']), MS = new Set(['fade_out_ms', 'fade_in_ms']), SEC = new Set(['min_play_seconds', 'event_max_delay', 'phase_cut_max_wait', 'cooldown', 'overlay_secs']);
 function val(field, v) {
   if (v === true) return t('val_on');
   if (v === false) return t('val_off');

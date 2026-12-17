@@ -24,7 +24,7 @@ UI = os.path.join(ROOT, "seamstress", "ui")
 H1_GENERAL = ("fade_out_ms fade_in_ms music_volume music_fade min_play_seconds event_max_delay phase_cut_max_wait "
               "beat_sync mute_game_music netease_bg stream_only overlay overlay_clickthrough overlay_opacity "
               "discord_report discord_enemy discord_target party_sync bets_enabled discord_coins fame_announce "
-              "motion_level discord_radar loan_confirm debrief_auto").split()          # gate P9 裁定 1：25 个
+              "motion_level discord_radar loan_confirm debrief_auto overlay_secs").split()   # gate P9 裁定 1：25 个；2.2.1 加赛后小窗秒数
 H1_EXCLUDE = ("language player player_confirmed league_path discord_hooks discord_webhook party_relay overlay_x overlay_y "
               "auto_update debug_mode rules_v onboard_v nav_page share_balance nav_hint_v "     # N1：一次性提示布片的版本
               "show_solo_kill show_double_kill show_triple_kill show_quadra_kill fight_v "     # WS3：团战时刻显示开关
@@ -97,7 +97,7 @@ def err(r, code):
 
 # ---------------------------------------------------------------- 白名单
 def test_include_equals_h1_table():
-    assert list(PR.INCLUDE["general"]) == H1_GENERAL and len(H1_GENERAL) == 25
+    assert list(PR.INCLUDE["general"]) == H1_GENERAL and len(H1_GENERAL) == 26
     assert set(PR.INCLUDE["moments"]) == {"enabled", "team", "game_volume", "cooldown"}
     assert set(PR.INCLUDE["scenes"]) == {"type", "ref"}
     assert set(PR.EXCLUDE) == set(H1_EXCLUDE) and not set(PR.EXCLUDE) & set(PR.GENERAL)
@@ -434,7 +434,7 @@ def test_diff_fixture_rows_match_real_shape(env):
 # ---------------------------------------------------------------- 版本号（gate P8 条件 7）
 def test_version_is_2_1_2_everywhere(env):
     v = app_mod.APP_VERSION
-    assert v == version_mod.APP_VERSION == "2.2.0"
+    assert v == version_mod.APP_VERSION == "2.2.1"
     spec = open(os.path.join(ROOT, "packaging", "Seamstress_mac.spec"), encoding="utf-8").read()
     assert re.search(r'"CFBundleShortVersionString":\s*"([^"]+)"', spec).group(1) == v
     iss = open(os.path.join(ROOT, "packaging", "seamstress.iss"), encoding="utf-8-sig").read()

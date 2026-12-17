@@ -39,7 +39,8 @@ DEFAULT_NAME = "我的预设"
 GENERAL = ("fade_out_ms", "fade_in_ms", "music_volume", "music_fade", "min_play_seconds", "event_max_delay",
            "phase_cut_max_wait", "beat_sync", "mute_game_music", "netease_bg", "stream_only", "overlay",
            "overlay_clickthrough", "overlay_opacity", "discord_report", "discord_enemy", "discord_target", "party_sync",
-           "bets_enabled", "discord_coins", "fame_announce", "motion_level", "discord_radar", "loan_confirm", "debrief_auto")
+           "bets_enabled", "discord_coins", "fame_announce", "motion_level", "discord_radar", "loan_confirm", "debrief_auto",
+           "overlay_secs")                       # 2.2.1：赛后小窗自动关闭秒数
 MOMENT = tuple(config_mod.SETTINGS_MOMENT_KEYS)          # enabled team game_volume cooldown
 INCLUDE = {"general": GENERAL, "moments": MOMENT, "scenes": ("type", "ref")}
 # 设置页能改、但不进预设的键（H.1 "不包含"列；理由见那张表）
