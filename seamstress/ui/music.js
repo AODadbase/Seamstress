@@ -100,7 +100,7 @@ function render() {
   e.pp.setAttribute('aria-label', tr(S.paused ? 'resume_play' : 'pause_play'));
   e.pp.title = tr(S.paused ? 'resume_play' : 'pause_play');
   setT(e.sw, tr('change_song'));
-  e.seam.classList.toggle('ind', !(S.dur > 0));
+  e.seam.classList.toggle('ind', !(S.dur > 0)); e.bar.classList.toggle('ind', !(S.dur > 0));
   setT(e.p1, S.dur > 0 ? mmss(S.dur) : '');
   e.seam.setAttribute('aria-label', tr('ms_progress'));
   renderSegs();
@@ -219,12 +219,12 @@ function waveDraw(a) {
   const ni = ind ? -99 : nx / (WV.w * dpr) * WV.n;
   for (let pass = 0; pass < 2; pass++) {          // 0 = 未缝（粉笔细针脚），1 = 已缝（--gwen 实针脚）；每遍只换一次色
     const done = pass === 1;
-    c.fillStyle = done ? WV.col.done : WV.col.todo; c.globalAlpha = done ? (ind ? .8 : 1) : .42;
+    c.fillStyle = done ? WV.col.done : WV.col.todo; c.globalAlpha = done ? 1 : (ind ? .7 : .42);      // 不知道时长：整排粉笔针脚（不画成"已缝完"）
     const bw = done ? wDone : wTodo;
     for (let i = 0; i < WV.n; i++) {
       const x = WV.x[i];
       if (!ind && x >= g0 && x <= g1) continue;          // 针身两侧留空
-      if ((ind || x < nx) !== done) continue;
+      if ((!ind && x < nx) !== done) continue;
       let v;
       if (a) {
         const osc = Math.abs(Math.sin(a.t * WV.fq[i] - WV.ph[i]));
@@ -420,6 +420,7 @@ html[data-motion=off] #mstrip,html[data-motion=off] .ms-in,html[data-motion=off]
 html:not([data-motion=full]) .ms-needle{transform:translate(calc(var(--nx,0px) - 13px),-50%)}
 .ms-needle .nb{fill:var(--silver);stroke:var(--silver-lo);stroke-width:.4}.ms-needle .ne{fill:var(--bg-deep)}.ms-needle .nt{fill:var(--mist)}
 .ms-seam.ind .ms-done{display:none}
+.ms-seam.ind .ms-needle,.ms-bar.ind .ms-pos{visibility:hidden}   /* 不知道时长（外部播放器）：没有位置可指，针和 0:00 都不画 */
 .ms-game{grid-column:1 / -1;display:flex;align-items:center;gap:10px;margin-top:6px;font-size:12px;color:var(--muted);min-width:0}
 .ms-game[hidden]{display:none}
 .ms-gk{flex:none;color:var(--text-2)}

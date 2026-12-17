@@ -599,6 +599,8 @@ class AudioEngine(threading.Thread):
                 and not self.pending and now >= pb.guard_at and now - pb.started_at > 5):
             return
         pb.guard_at = now + 4
+        if pb.track_end and pb.track_end - 1 <= now < pb.track_end + 3:
+            return                          # 一首放完前后几秒：网易云自己接下一首、我们重发都在这时，别把过渡当成"跑掉了"
         from . import netease
         title = netease.now_playing_title()
         name = self.library.name(pb.song or pb.netease[1])
@@ -608,6 +610,10 @@ class AudioEngine(threading.Thread):
             return bool(n) and "".join(title.lower().split()).startswith("".join(n.lower().split()) + "-")
         if same(name):
             pb.guard_miss = 0
+            if pb.label != name or not pb.track_end:          # 跑到场景外又回来了：歌名、时长都恢复
+                pb.label = name
+                if not pb.track_end:
+                    self._arm_track_end(pb)
             return
         if self._loops(pb):
             pb.guard_miss += 1

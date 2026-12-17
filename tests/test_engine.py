@@ -403,6 +403,7 @@ def test_single_song_pulled_back_when_netease_wanders(monkeypatch):
 def test_playlist_label_follows_what_netease_really_plays(monkeypatch):
     """歌单场景里网易云自己换了歌：界面歌名要跟着改成真正在放的那首。"""
     eng, cfg, played = make(monkeypatch)
+    monkeypatch.setattr(audio.random, "choice", lambda xs: xs[0])     # 固定先放 "1"
     eng._cmd_play(cfg.moments["rift"])
     pb = eng.current
     pb.started_at -= 10
@@ -455,3 +456,30 @@ def test_spotify_single_song_keeps_early_restart(monkeypatch):
     monkeypatch.setattr(eng, "_next_song", lambda p: called.append(p))
     eng._tick(0.03, pb.track_end - 0.2)
     assert called
+
+
+def test_label_and_length_come_back_after_offscene_detour(monkeypatch):
+    """网易云跑到场景外的歌又回到原来那首：歌名、时长都要恢复（否则歌单场景再也不换歌）。"""
+    eng, cfg, played = make(monkeypatch)
+    monkeypatch.setattr(audio.random, "choice", lambda xs: xs[0])
+    eng._cmd_play(cfg.moments["rift"])
+    pb = eng.current
+    pb.started_at -= 10
+    monkeypatch.setattr(netease, "now_playing_title", lambda: "Outside - X")
+    eng._tarot_guard(pb, time.monotonic())
+    assert pb.label == "Outside" and pb.track_end is None
+    pb.guard_at = 0
+    monkeypatch.setattr(netease, "now_playing_title", lambda: "song1 - 歌手")
+    eng._tarot_guard(pb, time.monotonic())
+    assert pb.label == "song1" and pb.track_end
+
+
+def test_guard_ignores_the_seconds_around_track_end(monkeypatch):
+    eng, cfg, played = make(monkeypatch)
+    eng._cmd_play(cfg.moments["rift"])
+    pb = eng.current
+    pb.started_at -= 10
+    label = pb.label
+    monkeypatch.setattr(netease, "now_playing_title", lambda: "Outside - X")
+    eng._tarot_guard(pb, pb.track_end + 1)
+    assert pb.label == label
