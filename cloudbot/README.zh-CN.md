@@ -321,7 +321,9 @@ https://discord.com/oauth2/authorize?client_id=应用ID&scope=bot&permissions=31
    看到 `语音播报：AI 版（DeepSeek 写词 + Azure 配音）` 就对了。打完一局后日志是 `语音播报：ok（ai）`。
 
 - 只填 DeepSeek → AI 台词、espeak-ng 念；只填 Azure → 题库台词、Azure 念。
-- 任何一边出错（密钥错、余额不够、超时）→ 这一局自动用经典版，日志里 `语音播报：ok（ai_fallback:原因，错误码）`。
+- 任何一边出错（密钥错、余额不够、超时）→ 这一局自动用经典版，日志里 `语音播报：ok（ai_fallback:原因，错误码）`；
+  只有 Azure 出错、DeepSeek 台词已经写好 → espeak-ng 念 AI 台词，日志 `语音播报：ok（ai_text，错误码）`。
+  启动日志写 AI 版、但每局都是 `ai_fallback:no_key`：密钥格式不对（多了空格 / 引号），重新粘一次。
 - 可选：`AZURE_VOICE=zh-CN-XiaoxiaoNeural`（换声音）、`AI_DAILY_CAP=30`（每天最多几局用 AI，0 = 不限，最多 200；
   用量记在 `/var/lib/seamstress-cloudbot/ai_usage.json`）、`VOICE_AI=0`（填了密钥也先用经典版）。
 

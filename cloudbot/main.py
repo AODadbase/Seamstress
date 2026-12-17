@@ -324,6 +324,7 @@ class CloudBot:
                 log.warning("语音合成出错", exc_info=True)
                 return "tts_failed"
             if clip is None:
+                await loop.run_in_executor(self.work_pool, settle, "skip")
                 log.info("这一局不播（%s）", script.get("skip") or "no_clip")
                 return "skip"
             mid = adapter.match_id(rep)
@@ -335,7 +336,7 @@ class CloudBot:
                 code = await voice.play_in(self.lib, guild, ch, self.client.user.id, clip.pcm, clip.seconds,
                                            time.monotonic() + VOICE_DEADLINE_S, claim=claim)
             finally:
-                settle(code)
+                await loop.run_in_executor(self.work_pool, settle, code)     # 写用量文件（可能等文件锁）：不占事件循环
             ai = script.get("ai") or "classic"
             log.info("语音播报：%s（%s%s）", code, ai, "，" + script["ai_error"] if script.get("ai_error") else "")
             return code
