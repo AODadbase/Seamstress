@@ -309,47 +309,118 @@ def test_strip_show_hide_is_smooth_full(env):
 WAVE = """() => { const c = document.querySelector('#ms-wave'); if (!c || !c.width) return null;
   const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, W = c.width, H = c.height;
   const col = []; for (let x = 0; x < W; x++) { let n = 0; for (let y = 0; y < H; y++) if (d[(y * W + x) * 4 + 3]) n++; col.push(n); }
-  return {w: W, h: H, cw: c.clientWidth, ch: c.clientHeight, cols: col}; }"""
+  return {w: W, h: H, cw: c.clientWidth, ch: c.clientHeight, cols: col, draws: MUSIC._WV.draws}; }"""
+# 停掉 index.html 的 rAF（flowGate 见到 .modal.on 就不再排帧），由测试自己按 16.7ms 喂 MUSIC.tick：确定性的"1 秒音乐"
+HOLD = "() => { const m = document.createElement('div'); m.className = 'modal on'; m.style.display = 'none'; document.body.append(m); }"
+DRIVE = """([n, en]) => { const fr = []; window.__t = Math.max(window.__t || 0, performance.now() - n * 16.7);
+  for (let i = 0; i < n; i++) { const t = (window.__t += 16.7), ph = t / 1000 * 2 * Math.PI * 2;      // 120 BPM
+    MUSIC.tick(t, {energy: en, pulse: .5 + .5 * Math.pow(Math.max(0, Math.cos(ph)), 8), accent: '#E8C77A'}); fr.push(Array.from(MUSIC._WV.h)); }
+  return fr; }"""
+# 按色相分桶（30°/桶），只数不透明的像素；返回 {桶: 像素数}、平均 alpha
+HUES = """([x0, x1]) => { const c = document.querySelector('#ms-wave'), W = c.width, H = c.height; x0 = Math.max(0, Math.round(x0 * W)); x1 = Math.min(W, Math.round(x1 * W));
+  const d = c.getContext('2d').getImageData(x0, 0, Math.max(1, x1 - x0), H).data, bins = {}; let n = 0, a = 0;
+  for (let i = 0; i < d.length; i += 4) { if (!d[i + 3]) continue; n++; a += d[i + 3]; if (d[i + 3] < 200) continue;
+    const r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    if (mx - mn < .12) continue; let h = mx === r ? ((g - b) / (mx - mn)) % 6 : mx === g ? (b - r) / (mx - mn) + 2 : (r - g) / (mx - mn) + 4;
+    h = (h * 60 + 360) % 360; const k = Math.floor(h / 30); bins[k] = (bins[k] || 0) + 1; }
+  return {bins, n, alpha: n ? a / n : 0}; }"""
+
+
+def wave_page(env, motion="full", **st):
+    s = playing_state()
+    s["data"].update(st)
+    P = open_page(env, motion=motion, state=s)
+    P.p.wait_for_function("() => document.querySelector('#mstrip').classList.contains('on')")
+    P.p.wait_for_timeout(500)
+    return P, s
 
 
 def test_wave_on_seam_follows_music(env):
-    """缝线上的音浪：放歌（full）时 #ms-wave 有针脚、每帧在变；暂停 = 静态低平针脚（不再变）；画布按 DPR 设尺寸。"""
-    st = playing_state()
-    P = open_page(env, motion="full", state=st)
-    P.p.wait_for_function("() => document.querySelector('#mstrip').classList.contains('on')")
-    P.p.wait_for_timeout(600)
+    """DJ 音浪（George 2026-12-17）：缝线 60px（镜像柱，中线 30px），放歌（full）时每帧在变（index.html 那一个 rAF 驱动）；暂停 = 一张定格频谱（中等高度，不是低平针脚），不再重画。"""
+    P, st = wave_page(env)
     a = P.js(WAVE)
-    assert a and a["w"] == round(a["cw"]) and a["h"] == a["ch"] == 28, {k: a[k] for k in "w h cw ch".split()}
+    assert a and a["w"] == round(a["cw"]) and a["h"] == a["ch"] == 60, {k: a[k] for k in "w h cw ch".split()}
     lit = [n for n in a["cols"] if n]
-    assert len(lit) > 150 and max(lit) >= 10, (len(lit), max(lit))      # 一排针脚，跟着 energy 有高有低
+    assert len(lit) > 400 and max(lit) >= 24, (len(lit), max(lit))       # 一排粗柱（≥ 3px 宽），放歌时够高
+    assert 60 <= P.js("() => MUSIC._WV.n") <= 110
     P.p.wait_for_timeout(300)
     b = P.js(WAVE)
-    assert a["cols"] != b["cols"]                                        # 在动（由 index.html 那一个 rAF 驱动）
-    # 已缝（针左边）= --gwen 实针脚；未缝 = 粉笔细针脚
-    px = P.js("""() => { const c = document.querySelector('#ms-wave'), x = c.getContext('2d'), k = MUSIC._S.k, W = c.width, H = c.height;
-        const at = (x0, x1) => { const d = x.getImageData(x0, 0, x1 - x0, H).data; let r = 0, b = 0, n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200) { r += d[i]; b += d[i + 2]; n++; } return [n, n ? Math.round(r / n) : 0, n ? Math.round(b / n) : 0]; };
-        return [at(0, Math.floor(k * W) - 20), at(Math.ceil(k * W) + 6, W)]; }""")
-    assert px[0][0] > 0 and px[0][2] > px[0][1] + 60, px                 # --gwen #7BA4F0：蓝明显大于红
-    assert px[1][0] == 0, px                                             # 未缝针脚是半透明粉笔（alpha < 200）
+    assert a["cols"] != b["cols"] and b["draws"] > a["draws"]
     st["data"].update(paused=True)
     P.p.wait_for_function("() => MUSIC._S.paused")
     P.p.wait_for_timeout(200)
     c = P.js(WAVE)
-    P.p.wait_for_timeout(300)
+    P.p.wait_for_timeout(400)
     d = P.js(WAVE)
-    assert c["cols"] == d["cols"] and max(c["cols"]) <= 8, max(c["cols"])
+    assert c["cols"] == d["cols"] and c["draws"] == d["draws"], "暂停后不再重画"
+    hs = P.js("() => Array.from(MUSIC._WV.h)")
+    assert .15 <= max(hs) <= .62 and min(hs) >= .1, (min(hs), max(hs))    # 定格频谱：中等高度、不是平的
+    P.close()
+
+
+def test_wave_dj_dynamics(env):
+    """起伏要剧烈（review 2026-12-17 r2）：energy .8 时柱高中位数 ≥ 45%、P10 ≥ 15%、低频踩拍砸到 ≥ 85%；1 秒内每柱极差（中位数）≥ 40%；
+    柱子不齐步（同帧相邻柱差得开）；包络在走（隔 4 帧整排形状明显变）；安静段明显更低。"""
+    P, _ = wave_page(env)
+    P.js(HOLD)
+    P.p.wait_for_timeout(100)
+    P.js(DRIVE, [60, .8])
+    fr = P.js(DRIVE, [60, .8])
+    n = len(fr[0])
+    rng = sorted(max(f[i] for f in fr) - min(f[i] for f in fr) for i in range(n))
+    assert rng[n // 2] >= .4, rng[n // 2]
+    spread = [max(f) - min(f) for f in fr]                                 # 同一帧里柱与柱差得开（不是整排一起涨落）
+    assert min(spread) >= .25, min(spread)
+    allv = sorted(v for f in fr for v in f)
+    assert allv[len(allv) // 2] >= .45 and allv[len(allv) // 10] >= .15, (allv[len(allv) // 2], allv[len(allv) // 10])
+    assert max(max(f[: n // 4]) for f in fr) >= .85                        # 底鼓那一下低频砸到顶
+    adj = sum(abs(f[i] - f[i - 1]) for f in fr for i in range(1, n)) / (len(fr) * (n - 1))
+    assert adj >= .06, adj                                                 # 不是一把整齐的梳子
+    d4 = sum(abs(fr[k][i] - fr[k - 4][i]) for k in range(4, len(fr), 4) for i in range(n)) / (n * len(range(4, len(fr), 4)))
+    assert d4 >= .07, d4                                                   # 形状每几帧就变
+    p90 = lambda frs: sorted(v for f in frs for v in f)[int(.9 * n * len(frs))]
+    loud = p90(fr)
+    P.js(DRIVE, [60, .2])
+    quiet = p90(P.js(DRIVE, [60, .2]))
+    assert loud >= .6 and quiet <= loud * .5, (loud, quiet)
+    P.close()
+
+
+def test_wave_colors_played_vs_unplayed(env):
+    """颜色：已缝部分 ≥ 3 种色相（横向色带 金→热粉→紫→格温蓝→青）；未缝 = 同样的柱子但明显更暗（alpha）。"""
+    P, _ = wave_page(env, pos=110)
+    P.js(HOLD)
+    P.p.wait_for_timeout(100)
+    P.js(DRIVE, [90, .85])
+    k = P.js("() => MUSIC._S.k")
+    done = P.js(HUES, [0, k - .02])
+    todo = P.js(HUES, [k + .02, 1])
+    big = [b for b, v in done["bins"].items() if v >= .02 * done["n"]]
+    assert len(big) >= 3, done["bins"]
+    assert todo["n"] > 0 and todo["alpha"] < done["alpha"] * .6, (todo["alpha"], done["alpha"])
+    P.close()
+
+
+def test_wave_unknown_duration_full_colour(env):
+    """不知道时长（dur = 0）：整排全彩，不分已缝 / 未缝，针不画。"""
+    P, _ = wave_page(env, dur=0, pos=0)
+    P.js(HOLD)
+    P.p.wait_for_timeout(100)
+    P.js(DRIVE, [60, .8])
+    l, r = P.js(HUES, [0, .5]), P.js(HUES, [.5, 1])
+    assert r["alpha"] > l["alpha"] * .8 and r["alpha"] > 200, (l["alpha"], r["alpha"])
+    assert P.js("() => getComputedStyle(document.querySelector('.ms-needle')).visibility") == "hidden"
     P.close()
 
 
 @pytest.mark.parametrize("motion", ["lite", "off"])
 def test_wave_static_when_reduced(env, motion):
-    P = open_page(env, motion=motion, state=playing_state())
-    P.p.wait_for_function("() => document.querySelector('#mstrip').classList.contains('on')")
-    P.p.wait_for_timeout(400)
+    P, _ = wave_page(env, motion=motion)
     a = P.js(WAVE)
     P.p.wait_for_timeout(400)
     b = P.js(WAVE)
-    assert sum(1 for n in a["cols"] if n) > 100 and a["cols"] == b["cols"]
+    assert sum(1 for n in a["cols"] if n) > 400 and a["cols"] == b["cols"] and a["draws"] == b["draws"]
+    assert max(a["cols"]) >= 8                                           # 定格频谱，不是低平针脚
     P.close()
 
 
@@ -361,11 +432,23 @@ def test_wave_dpr_and_pixel_aligned(env):
     P.p.wait_for_function("() => document.querySelector('#mstrip').classList.contains('on')")
     P.p.wait_for_timeout(400)
     a = P.js(WAVE)
-    assert a["w"] == round(a["cw"] * 1.25) and a["h"] == 35
-    # 每一列要么全空要么至少一整设备像素宽：没有半透明的抗锯齿边（fillRect 落在整数设备像素上）
-    edge = P.js("""() => { const c = document.querySelector('#ms-wave'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
-        const al = new Set(); for (let i = 3; i < d.length; i += 4) if (d[i]) al.add(d[i]); return [...al]; }""")
-    assert len(edge) <= 2, edge                                         # 只有"已缝"与"未缝"两种不透明度
+    assert a["w"] == round(a["cw"] * 1.25) and a["h"] == 75
+    # 已缝那段：每一列要么全空，要么有整块不透明的柱身（柱子落在整数设备像素上，没有半透明的左右抗锯齿边）
+    edge = P.js("""() => { const c = document.querySelector('#ms-wave'), W = c.width, H = c.height, d = c.getContext('2d').getImageData(0, 0, W, H).data;
+        const x1 = Math.floor(MUSIC._S.k * W) - 20, bad = []; for (let x = 0; x < x1; x++) { let m = 0; for (let y = 0; y < H; y++) m = Math.max(m, d[(y * W + x) * 4 + 3]);
+        if (m && m < 230) bad.push([x, m]); } return bad; }""")
+    assert edge == [], edge[:8]
+    P.close()
+
+
+def test_wave_labels_and_needle_clear(env):
+    """时间字和针：字不压柱子、和缝线（音浪中线 y = 30）对齐；针身两侧不画柱子。"""
+    P, _ = wave_page(env)
+    r = P.js("""() => { const s = document.querySelector('.ms-seam').getBoundingClientRect(), p0 = document.querySelector('.ms-pos').getBoundingClientRect(),
+        p1 = document.querySelector('.ms-dur').getBoundingClientRect(), n = document.querySelector('.ms-needle').getBoundingClientRect();
+        return {s: [s.left, s.right, s.top], p0: [p0.right, (p0.top + p0.bottom) / 2], p1: p1.left, ny: (n.top + n.bottom) / 2}; }""")
+    assert r["p0"][0] <= r["s"][0] and r["p1"] >= r["s"][1]
+    assert abs(r["p0"][1] - (r["s"][2] + 30)) <= 2 and abs(r["ny"] - (r["s"][2] + 30)) <= 2, r
     P.close()
 
 
