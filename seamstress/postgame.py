@@ -2951,6 +2951,9 @@ class PostGame:
         self.on_recorded = None            # P4d：记完成就之后调用 on_recorded(rep)（party_game / unlocks）
         self.before_record = None          # P6：记成就之前调用 before_record(rep)（压注 / 单挑结算、Report.peers、好友）
         self.voice = None                  # R212：语音播报（voice.VoiceCast；App 设置）。after_game 只开后台线程，不等
+        # 2.2 fix R2-S1：赛后自动战报没发出去（被限流 / 连不上…）→ {"seq", "error", "scope", "t"}；App 的 state 带给界面（顶栏芯片 + toast）
+        self.report_fail: dict | None = None
+        self._fail_seq = 0
         try:                               # R211：评分期望修正（OP.GG 缓存 + 本机校准数据，和名人堂放一起）
             from . import adjust
             self.adjuster = adjust.Adjuster(cfg, os.path.dirname(os.path.abspath(path)) if path else None)
@@ -3034,16 +3037,38 @@ class PostGame:
                      me.assists, _fmt(me.damage), _fmt(me.taken), _fmt(me.heal), me.title, ",".join(me.hidden))
         g = self.cfg.general
         if g.get("discord_report") and rep.mode not in ("PRACTICETOOL", "TUTORIAL"):
-            try:
-                self.send(rep, auto=True)
-            except Exception:                      # 发战报出错不能丢掉这一局（称号 / SS币已经记了，面板还要用 rep）
-                log.warning("发送 Discord 战报出错", exc_info=True)
+            self._auto_send(rep)
         if self.voice is not None:             # R212：主消息发完之后才开始（从不拖战报）；在自己的后台线程里，出任何错都只是这一局不播
             try:
                 self.voice.after_game(rep)
             except Exception:
                 log.warning("语音播报启动出错", exc_info=True)
         return rep
+
+    def _auto_send(self, rep: Report) -> None:
+        """赛后自动发战报。出错不能丢掉这一局（称号 / SS币已经记了，面板还要用 rep）；没发出去 → report_fail（R2-S1）。"""
+        try:
+            ok, err = self.send(rep, auto=True)
+        except Exception:
+            log.warning("发送 Discord 战报出错", exc_info=True)
+            ok, err = False, "bundle"
+        if not ok:
+            self._report_failed(rep, err)
+        else:
+            self.report_fail = None            # 这一局发出去了：顶栏芯片恢复
+
+    def _report_failed(self, rep: Report, err: str) -> None:
+        """R2-S1：这一局的战报确实没发出去 → 记下来给界面（日志之外）。机器人的错误码优先（退回 Webhook 也失败时，
+        用户更想知道的是"发得太快"而不是 Webhook 的错）。什么都没配（没有机器人也没有 Webhook）→ 不算失败，不提示。"""
+        from . import discord_bot
+        g = self.cfg.general
+        if not discord_bot.configured(g) and not target_hook(g):
+            return
+        msg = rep.report_msg if isinstance(rep.report_msg, dict) else {}
+        code = str(msg.get("bot_err") or err or "unknown").split(":")[0].strip() or "unknown"
+        self._fail_seq = getattr(self, "_fail_seq", 0) + 1
+        self.report_fail = {"seq": self._fail_seq, "error": code, "scope": str(msg.get("bot_scope") or ""), "t": time.time()}
+        log.warning("这一局的战报没发出去（%s）", code)
 
     def send(self, rep: Report, url: str | None = None, auto: bool = False) -> tuple[bool, str]:
         """WS3：机器人模式（设置齐全）→ 经中转发带按钮的战报；没配好 / 发送失败 → 退回 Webhook（有的话）。
@@ -3076,6 +3101,9 @@ class PostGame:
                         self._edit_later(rep)
                 return True, ""
             log.info("Discord 机器人发送失败（%s），改用 Webhook", err)
+            rep.report_msg["bot_err"] = err
+            if info.get("scope"):
+                rep.report_msg["bot_scope"] = info["scope"]
         hook = {"name": "Discord", "url": url} if url else target_hook(g)
         if not hook:
             return False, err or "bad_url"

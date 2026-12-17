@@ -17,6 +17,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import coins as coins_mod
@@ -150,7 +151,13 @@ def wire_catalog(postgame, lcu=None, app_dir: str | None = None, watcher=None):
 COIN_APIS = ("coins", "loan_repay")
 # 2.2 flow：设置页的一步连接 / 剪贴板识别（App._flow_api）
 FLOW_APIS = ("discord_setup", "discord_official_start", "discord_official_poll", "discord_official_channels", "clip_peek",
-             "discord_official_link", "discord_official_unlink")       # 2.2 fix：发给管理员的链接 / 换服务器时吊销 key
+             "discord_official_link", "discord_official_unlink",       # 2.2 fix：发给管理员的链接 / 换服务器时吊销 key
+             "discord_official_pending", "discord_official_pending_drop")   # 2.2 fix R2-S4：等管理员授权的待办存在后端（重启后接着等）
+# R2-S4：发给管理员后等他点链接的待办（verifier + 开始时间）存在数据目录的小文件里，1 小时过期；不进 settings / 预设 / 日志。
+OFFICIAL_PENDING_FILE = "official_pending.json"
+OFFICIAL_PENDING_S = 3600
+# 轮询官方授权时，这些错误再等也不会变好：界面立刻停下来说人话（QA-2 N1）
+OFFICIAL_POLL_FATAL = ("bad_verifier", "official_not_enabled", "no_relay", "old_relay", "bad_state", "expired")
 VOICE_APIS = ("voice_status", "voice_preview", "voice_test", "voice_detect_user",          # R212：设置 › 战报 › 语音播报
               "voice_ai_voices", "voice_ai_test")                                       # R214：AI 版（Azure 声音列表 / 测试 AI）
 
@@ -679,6 +686,38 @@ class App:
         log.info("【%s】换成%s「%s」", mom[sid].name, "歌单" if k == "playlist" else "", label)
         return self._moment_json(mom[sid])
 
+    # ---------- 2.2 fix R2-S4：等管理员授权的待办（verifier 只在本机这个小文件里，不写日志）----------
+    def _off_pending_path(self) -> str:
+        return os.path.join(config_mod.app_dir(), OFFICIAL_PENDING_FILE)
+
+    def _off_pending(self) -> dict | None:
+        """→ {"verifier", "t0"（秒）} | None（没有 / 过期 / 读不懂；过期的顺手删掉）。"""
+        from . import discord_bot
+        path = self._off_pending_path()
+        try:
+            with open(path, encoding="utf-8") as f:
+                p = json.load(f)
+        except (OSError, ValueError):
+            return None
+        ok = (isinstance(p, dict) and discord_bot.VERIFIER_RE.match(str(p.get("verifier") or ""))
+              and isinstance(p.get("t0"), (int, float)) and 0 <= time.time() - p["t0"] < OFFICIAL_PENDING_S)
+        if not ok:
+            self._off_pending_set(None)
+            return None
+        return {"verifier": str(p["verifier"]), "t0": float(p["t0"])}
+
+    def _off_pending_set(self, verifier: str | None) -> None:
+        from . import atomic
+        path = self._off_pending_path()
+        if not verifier:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+            return
+        if not atomic.write_text(path, json.dumps({"verifier": verifier, "t0": time.time()})):
+            log.warning("等管理员授权的待办没存上（重启后需要重新发链接）")
+
     # ---------- 2.2 flow：一步连接（Discord）/ 剪贴板识别 ----------
     def _flow_api(self, name: str, a: dict):
         from . import discord_bot
@@ -706,9 +745,22 @@ class App:
             if name == "discord_official_start":
                 webbrowser.open(url)
                 return {"ok": True, "verifier": verifier}
+            self._off_pending_set(verifier)     # R2-S4：管理员可能一小时后才点：重启软件也接着等
             return {"ok": True, "verifier": verifier, "url": url}
+        if name == "discord_official_pending":
+            p = self._off_pending()
+            return {"ok": True, "pending": bool(p), **({"verifier": p["verifier"], "t0": int(p["t0"] * 1000)} if p else {})}
+        if name == "discord_official_pending_drop":
+            self._off_pending_set(None)
+            return {"ok": True}
         if name == "discord_official_poll":
-            out = discord_bot.official_poll(off_relay, str(a.get("verifier") or "").strip().lower())
+            verifier = str(a.get("verifier") or "").strip().lower()
+            out = discord_bot.official_poll(off_relay, verifier)
+            p = self._off_pending()
+            if p and p["verifier"] == verifier and (out.get("ok") or out.get("error") in OFFICIAL_POLL_FATAL):
+                self._off_pending_set(None)     # 拿到 key 了 / 这个待办再等也没用 → 清掉
+            if out.get("ok") is False and out.get("error") in OFFICIAL_POLL_FATAL:
+                out["fatal"] = True
             if out.get("ok") and discord_bot.LINK_RE.match(str(out.get("key") or "")):
                 # key 只给这一次：马上存下（之后发战报 / 换频道都用它）。频道由界面选（优先系统频道）
                 config_mod.save_settings(self.cfg, {"discord_link_key": out["key"],
@@ -905,6 +957,7 @@ class App:
                     "install": self.installer.state,
                     "sync": self.sync,
                     "party": self.party.state(), "party_rev": getattr(self.party, "party_rev", 0),
+                    "report_fail": getattr(getattr(self, "postgame", None), "report_fail", None),     # 2.2 fix R2-S1：赛后战报没发出去
                     "seq": seq, "logs": lines, **self.coinhub.state_view(a.get("cseq")),
                     **self._debrief_state()}
         if name == "relay_open":

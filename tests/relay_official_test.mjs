@@ -368,27 +368,46 @@ await t("link_message_whitelist", async () => {
 });
 
 await t("link_rate_limits", async () => {
+  // R2-S1：每把 key 每分钟 10 条（只数真正发出的），每个频道每小时 40 条；dup 不计
   const env = OFFICIAL();
   const {key} = await link(env);
-  for (let i = 0; i < 6; i++) ok((await postJ(env, "/discord/post", bundle({match_id: "k" + i}), "Link " + key)).status === 200, "post " + i);
-  let r = await postJ(env, "/discord/post", bundle({match_id: "k6"}), "Link " + key);
+  for (let i = 0; i < 10; i++) ok((await postJ(env, "/discord/post", bundle({match_id: "k" + i}), "Link " + key)).status === 200, "post " + i);
+  let r = await postJ(env, "/discord/post", bundle({match_id: "k10"}), "Link " + key);
   let j = await r.json();
-  ok(r.status === 429 && j.error === "rate_limited" && j.retry_after > 0 && j.retry_after <= 60, "7th in a minute: " + JSON.stringify(j));
+  ok(r.status === 429 && j.error === "rate_limited" && j.scope === "key" && j.limit === 10 && j.retry_after > 0 && j.retry_after <= 60,
+     "11th in a minute: " + JSON.stringify(j));
+  // 被限流的那一局没有被认领：下一分钟同一局还能发（队友补发不会被当成 dup 吞掉）
   now += 61000;
-  ok((await postJ(env, "/discord/post", bundle({match_id: "k7"}), "Link " + key)).status === 200, "next minute ok");
-  // 每个服务器每小时 60 条（两把 key 连到同一个服务器也合计）
+  r = await postJ(env, "/discord/post", bundle({match_id: "k10"}), "Link " + key);
+  j = await r.json();
+  ok(r.status === 200 && !j.dup, "rate-limited match was released: " + JSON.stringify(j));
+  // 同一局 5 个队友都来发：只有第一条计数，dup 不计
+  const envD = OFFICIAL();
+  const d = await link(envD);
+  for (let m = 0; m < 10; m++) {
+    for (let p = 0; p < 5; p++) {
+      const rr = await postJ(envD, "/discord/post", bundle({match_id: "five" + m}), "Link " + d.key);
+      const jj = await rr.json();
+      ok(rr.status === 200 && (p === 0 ? !jj.dup : jj.dup === true), `match ${m} teammate ${p}: ` + JSON.stringify(jj));
+    }
+  }
+  // 每个频道每小时 40 条（两把 key 发到同一个频道也合计）；别的频道不受影响
   const env2 = OFFICIAL();
   const a = await link(env2), b = await link(env2, "d".repeat(64));
   let sent = 0;
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 40; i++) {
     now += 11000;
     const rr = await postJ(env2, "/discord/post", bundle({match_id: "g" + i}), "Link " + (i % 2 ? a.key : b.key));
     if (rr.status === 200) sent++;
+    for (let p = 0; p < 4; p++) await postJ(env2, "/discord/post", bundle({match_id: "g" + i}), "Link " + (p % 2 ? a.key : b.key));  // 队友的 dup
   }
-  ok(sent === 60, "60 in the hour: " + sent);
+  ok(sent === 40, "40 in the hour for the channel (dups not counted): " + sent);
   now += 11000;
-  r = await postJ(env2, "/discord/post", bundle({match_id: "g60"}), "Link " + a.key);
-  ok(r.status === 429 && (await r.json()).error === "rate_limited", "61st in the hour for the guild");
+  r = await postJ(env2, "/discord/post", bundle({match_id: "g40"}), "Link " + a.key);
+  j = await r.json();
+  ok(r.status === 429 && j.error === "rate_limited" && j.scope === "channel" && j.limit === 40 && j.per === "hour", "41st in the hour for the channel: " + JSON.stringify(j));
+  r = await postJ(env2, "/discord/post", bundle({match_id: "g41", channel_id: "300000000000000003"}), "Link " + a.key);
+  ok(r.status === 200, "another channel in the same guild still has room: " + r.status);
   // 自带机器人不限
   ok((await postJ(env2, "/discord/post", bundle({match_id: "own"}), OWN)).status === 200, "own bot not limited");
 });

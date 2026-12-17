@@ -376,10 +376,13 @@ const STATE_RE = /^[0-9a-f]{32}$/;
 const STATE_TTL_MS = 60 * 60 * 1000;          // OAuth 回调结果等软件来取，最多 1 小时
 const VERIFIER_RE = /^[0-9a-f]{64}$/;         // 2.2 fix B1：poll 只认 verifier（state = sha256(verifier) 前 32 hex，链接里只有 state）
 const LINK_IDLE_MS = 365 * 86400000;          // Link key 一年没用过就清掉（每用一次往后顺延）
-// 2.2 fix B2：Link（官方机器人）限流。每把 key 每分钟 6 条 /post、每个服务器每小时 60 条；
+// 2.2 fix B2 / R2-S1：Link（官方机器人）限流。只数真正发给 Discord 的战报（去重命中 dup 不算）：
+// 每把 key 每分钟 10 条、每个频道每小时 40 条（按频道而不是服务器：同一服务器里几个车队各用各的频道互不挤占；
+// 同一频道里 3–4 个车队同时打大乱斗 ≈ 每小时 12–16 局，也够用）。
 // 同一把 key 一小时里 20 次频道核对失败（channel_not_linked）→ 这一小时里先封掉。计数在 Durable Object 里（"rl:…" 实例）。
-const RL_KEY = {limit: 6, ms: 60 * 1000};
-const RL_GUILD = {limit: 60, ms: 60 * 60 * 1000};
+// 界面文案（i18n dc_err_rate_limited*）要和这里的数字一致。
+const RL_KEY = {limit: 10, ms: 60 * 1000};
+const RL_CHANNEL = {limit: 40, ms: 60 * 60 * 1000};
 const RL_BAD = {limit: 20, ms: 60 * 60 * 1000};
 const CHG_TTL_MS = 86400000;                  // 频道 → 服务器 的核对结果缓存 1 天（"chg:<频道>" 实例）
 const LINK_TEXT_MAX = 4000;                   // Link 主消息里文字的总量上限
@@ -479,8 +482,6 @@ async function postReport(req, env, url) {
     if (!msg) return jres({error: "bad_payload"}, 400);
     d.message = msg;
     linkTexts(d);
-    const lim = await linkLimit(env, link);
-    if (lim) return lim;
   }
   // 1) 用 token 问 Discord：这是哪个应用、公钥是什么（设置里填了就核对）
   let app;
@@ -507,6 +508,10 @@ async function postReport(req, env, url) {
     if (c.status === 409) return jres({ok: true, dup: true});
   }
   const unclaim = async () => { if (claimName) await storeCall(env, claimName, "/drop", {}); };
+  if (link) {                                   // R2-S1：认领成功（这一局确实要由这条请求发出）以后才计数；超了就放掉认领，队友稍后还能补发
+    const lim = await linkLimit(env, link, channel);
+    if (lim) { await unclaim(); return lim; }
+  }
   // 3) 存本局：每位玩家的名字、详情文字（收起 / 展开）、雷达卡
   const key = randHex(24);
   const ttl = Math.max(1, Math.min(TTL_DAYS_MAX, Number(d.ttl_days) || TTL_DAYS_DEFAULT));
@@ -599,15 +604,19 @@ async function linkChannel(env, auth, link, channel) {
   return null;
 }
 
-// 2.2 fix B2：Link 限流（/post）。超了 → 429 rate_limited（retry_after 秒）
-async function linkLimit(env, link) {
-  for (const [name, rl] of [["rl:key:" + link.key, RL_KEY], ["rl:guild:" + link.guild_id, RL_GUILD]]) {
-    const r = await storeCall(env, name, "/hit", {limit: rl.limit, ms: rl.ms});
+// 2.2 fix B2 / R2-S1：Link 限流（/post）。超了 → 429 {error: rate_limited, scope: "key"|"channel", retry_after 秒}。
+// 先两个都只看（peek），都没满才一起记，免得一边满了另一边白记一次。
+async function linkLimit(env, link, channel) {
+  const lims = [["key", "rl:key:" + link.key, RL_KEY], ["channel", "rl:ch:" + channel, RL_CHANNEL]];
+  for (const [scope, name, rl] of lims) {
+    const r = await storeCall(env, name, "/hit", {limit: rl.limit, ms: rl.ms, peek: true});
     if (r.status === 429) {
       const j = await r.json().catch(() => ({}));
-      return jres({error: "rate_limited", retry_after: Number(j.retry_after) || 60}, 429);
+      return jres({error: "rate_limited", scope, limit: rl.limit, per: rl.ms >= 3600000 ? "hour" : "minute",
+                   retry_after: Number(j.retry_after) || 60}, 429);
     }
   }
+  for (const [, name, rl] of lims) await storeCall(env, name, "/hit", {limit: rl.limit, ms: rl.ms});
   return null;
 }
 

@@ -62,7 +62,8 @@ EXCLUDE = ("language", "player", "player_confirmed", "league_path", "discord_hoo
            # 2.2 flow：中转模式是这台电脑的选择；Link key 是机密；服务器 / 频道名跟着机器人设置走
            "relay_mode", "discord_link_key", "discord_guild_name", "discord_channel_name",
            # 2.2 fix：官方机器人自己的一套频道 + 拆分迁移标记
-           "discord_official_channel_id", "discord_official_channel_name", "discord_official_guild_name", "discord_split_v")
+           "discord_official_channel_id", "discord_official_channel_name", "discord_official_guild_name", "discord_split_v",
+           "relay_off_asked")             # R2-S3：官方中转上线提示问过没有（界面状态）
 
 
 class PresetError(LookupError):

@@ -36,7 +36,7 @@ H1_EXCLUDE = ("language player player_confirmed league_path discord_hooks discor
               "title_frame manage_hint_v "
               "voice_engine_mode ai_deepseek_key ai_azure_key ai_azure_region ai_azure_voice ai_daily_cap "
               "relay_mode discord_link_key discord_guild_name discord_channel_name "
-              "discord_official_channel_id discord_official_channel_name discord_official_guild_name discord_split_v").split()  # 2.2 flow：中转模式（本机）/ Link key（机密）  # R212：语音播报（本机选择）；round 4：面板走势开关（界面状态）；R211：联网查询 / 本机数据开关；R210 round 2：跟频道走；WS3：机器人（机密）
+              "discord_official_channel_id discord_official_channel_name discord_official_guild_name discord_split_v relay_off_asked").split()  # 2.2 flow：中转模式（本机）/ Link key（机密）  # R212：语音播报（本机选择）；round 4：面板走势开关（界面状态）；R211：联网查询 / 本机数据开关；R210 round 2：跟频道走；WS3：机器人（机密）
 SECRET_HOOK = "https://discord.com/api/webhooks/123/SECRET-TOKEN"
 SECRET_RELAY = "https://relay-secret.example.workers.dev"
 

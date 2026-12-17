@@ -795,6 +795,8 @@ def post_info(g: dict, data: dict, timeout: float = 20, session=None, players=No
     err = str(j.get("error") or f"HTTP {r.status_code}")
     if err == "discord" and j.get("status"):
         err = f"discord {j['status']}"
+    if err == "rate_limited":                         # R2-S1：限流按 key（每分钟）还是按频道（每小时）；界面据此说话
+        return False, err, {"scope": str(j.get("scope") or ""), "retry_after": int(j.get("retry_after") or 0)}
     return False, err, {}
 
 

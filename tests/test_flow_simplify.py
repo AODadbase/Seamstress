@@ -231,7 +231,7 @@ def test_discord_official_start_poll_channels(appdir, official, monkeypatch):
     assert r["verifier"] not in opened[0]
     assert call(a, "discord_official_poll", {"verifier": r["verifier"]})["data"] == {"pending": True}
     key = relay.authorize(st, GUILD)
-    assert call(a, "discord_official_poll", {"state": st})["data"] == {"ok": False, "error": "bad_verifier"}   # 拿 state 抢不到
+    assert call(a, "discord_official_poll", {"state": st})["data"] == {"ok": False, "error": "bad_verifier", "fatal": True}   # 拿 state 抢不到
     j = call(a, "discord_official_poll", {"verifier": r["verifier"]})["data"]
     assert j["ok"] and j["key"] == key and [c["id"] for c in j["channels"]] == [CH, CH2]
     assert a.cfg.general["discord_link_key"] == key and a.cfg.general["discord_official_guild_name"] == "Tea"     # 存下了
@@ -462,7 +462,7 @@ def test_official_link_for_an_admin_keeps_the_verifier_local(appdir, official, m
     assert call(a, "discord_official_poll", {"verifier": "f" * 64})["data"] == {"pending": True}     # 别人的 verifier：什么都没有
     j = call(a, "discord_official_poll", {"verifier": v.upper()})["data"]
     assert j["ok"] and j["key"] == key and a.cfg.general["discord_link_key"] == key
-    assert call(a, "discord_official_poll", {"verifier": "xyz"})["data"] == {"ok": False, "error": "bad_verifier"}
+    assert call(a, "discord_official_poll", {"verifier": "xyz"})["data"] == {"ok": False, "error": "bad_verifier", "fatal": True}
     two = {call(a, "discord_official_link")["data"]["verifier"] for _ in range(3)}
     assert len(two) == 3                                                      # 每次都是新的
 

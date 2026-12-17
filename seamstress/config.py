@@ -81,6 +81,8 @@ DEFAULT_GENERAL = {
     "discord_official_channel_name": "",
     "discord_official_guild_name": "",
     "discord_split_v": 0,         # 1 = 老配置已按上面拆分过（官方模式时的 discord_channel_* 挪到 discord_official_*）
+    # 2.2 fix R2-S3：官方中转上线后，对"用自己的中转"的人提示一次"改回官方 / 保留"。记下已经问过的官方地址（换了地址会再问一次）
+    "relay_off_asked": "",
     # ---- 赛后战报 ----
     "discord_report": False,      # 每局结束后把战报（伤害/承伤/治疗 + 称号 + 成就）发到 Discord
     "discord_webhook": "",        # 旧版：只有一个 Webhook（会自动迁移到 discord_hooks）
@@ -177,7 +179,7 @@ NEW_GENERAL_KEYS_2_1_4 = ("voice_engine_mode", "ai_deepseek_key", "ai_azure_key"
 # 2.2 flow：官方中转 / 官方机器人（接在 UI 刷新那两个键后面，两边合并成一个元组）
 NEW_GENERAL_KEYS_2_2 = NEW_GENERAL_KEYS_2_2 + ("relay_mode", "discord_link_key", "discord_guild_name", "discord_channel_name",
                         "discord_official_channel_id", "discord_official_channel_name", "discord_official_guild_name",
-                        "discord_split_v")
+                        "discord_split_v", "relay_off_asked")
 RELAY_MODES = ("official", "custom")
 DISCORD_MODES = ("webhook", "bot", "official")
 
@@ -542,6 +544,9 @@ def _clean_general(k: str, v):
     if k == "discord_official_channel_id":
         v = str(v or "").strip()
         return v if v.isdigit() and 15 <= len(v) <= 21 else ""
+    if k == "relay_off_asked":                            # R2-S3：问过的官方中转地址（只认 https://）
+        v = str(v or "").strip()[:200]
+        return v if v.startswith("https://") else ""
     if k == "discord_split_v":
         try:
             return max(0, int(v))
@@ -613,7 +618,8 @@ def save_settings(cfg: "Config", general: dict | None = None, moments: dict | No
         _merge_settings(cfg, data, general, moments)
         if not atomic.write_text(path, json.dumps(data, ensure_ascii=False, indent=2)):
             raise OSError("settings.json 写不进去")
-    apply_settings(cfg, data)
+        # REVIEW-2 建议 3：apply 也在锁里——两个线程同时保存时，后写盘的那个不会先 apply、让内存少掉另一个线程刚写的键
+        apply_settings(cfg, data)
 
 
 def _merge_settings(cfg: "Config", data: dict, general: dict | None, moments: dict | None) -> None:
