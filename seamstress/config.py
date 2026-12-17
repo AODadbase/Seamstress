@@ -189,7 +189,7 @@ DISCORD_MODES = ("webhook", "bot", "official")
 
 # 官方中转地址（George 部署后填，例如 https://seamstress-relay.<子域>.workers.dev）。空 = 还没有官方中转：
 # relay_url() 在 official 模式下返回 ""，界面退回"用自己的中转"。
-OFFICIAL_RELAY = ""
+OFFICIAL_RELAY = "https://seamstress-relay.aodadbase.workers.dev"
 
 
 def relay_mode_of(g: dict | None) -> str:
