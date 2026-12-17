@@ -135,7 +135,6 @@ header::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;ba
 .aura .w3{stroke-width:3.5;opacity:.35;filter:blur(3px)}
 .aura .sp{fill:var(--mist);opacity:.6}
 .brand h1{font-family:var(--display);font-size:22px;letter-spacing:.24em;font-weight:700;color:var(--text)}   /* U3：品牌字彩虹 slide 删除 */
-:is(:lang(en),:lang(es)) .np-text .k{letter-spacing:.06em}   /* SKILL §2.4：拉丁文字距 ≤ .08em（U8，外壳） */
 #c-phase:has(#phase:empty){display:none}                       /* 没连上客户端时阶段芯片没有字：不留一颗空灯 */
 .chips{display:flex;gap:8px;flex-wrap:wrap}
 .chip{display:flex;align-items:center;gap:8px;padding:6px 12px;font-size:12px;border-radius:20px;
@@ -145,7 +144,6 @@ header::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;ba
 .chip.dc{cursor:pointer;font:inherit;font-size:12px}
 .chip.dc.on{color:#C9D0FF;border-color:rgba(88,101,242,.55);background:rgba(88,101,242,.16)}
 .chip.dc.on .dot{background:#7B86FF;box-shadow:0 0 8px #7B86FF}
-#np-btn.paused{background:linear-gradient(135deg,#3DDC97,#2BB37A);color:#06231A;border-color:transparent}
 .dcwrap{position:relative}
 .dcpop{display:none;position:absolute;top:calc(100% + 8px);left:0;z-index:60;min-width:230px;padding:6px;border-radius:12px;
   background:#121a3d;border:1px solid rgba(255,255,255,.12);box-shadow:0 18px 40px rgba(0,0,0,.5)}
@@ -170,13 +168,6 @@ header::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;ba
 .prow .nm{flex:1;min-width:0}.prow .nm b{display:block}.prow .nm small{color:var(--muted)}
 .prow.lead{border-color:rgba(232,199,122,.6);background:rgba(232,199,122,.07)}
 .chip.on .dot{background:var(--ok);box-shadow:0 0 10px var(--ok)}   /* U3：pulse 循环删除，连上 = 静态亮点 */
-.np{margin-left:auto;display:flex;align-items:center;gap:14px;padding:8px 10px 8px 14px;min-width:360px;border-radius:12px;position:relative;
-  background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 16%,transparent),rgba(12,18,36,.6));border:1px solid color-mix(in srgb,var(--accent) 45%,transparent);transition:background-color var(--d-seam) var(--ease-out),border-color var(--d-seam) var(--ease-out)}
-#npwave{width:120px;height:36px;flex:none}
-.np-text{flex:1;min-width:0}
-.np-text .k{font-size:11px;color:var(--muted);letter-spacing:.15em;display:flex;gap:8px}
-.np-text .k b{font-weight:400;color:var(--accent)}
-.np-text .v{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* ---------- 按钮 ---------- */
 .btn{position:relative;padding:8px 16px;font-size:13px;letter-spacing:.08em;border-radius:8px;
@@ -401,11 +392,6 @@ footer.open .log{height:180px;padding-bottom:10px}
 .thread-bit{position:fixed;height:3px;border-radius:2px;pointer-events:none;z-index:49;animation:fall 1s ease-in forwards}
 @keyframes fall{to{transform:translate(var(--dx),70px) rotate(var(--r));opacity:0}}
 /* 停止：线被剪断 */
-.np .cutline{position:absolute;left:12px;right:12px;top:50%;height:2px;pointer-events:none;display:flex;gap:0}
-.np .cutline i{flex:1;background:linear-gradient(90deg,transparent,var(--accent));animation:cutL .8s ease-in forwards}
-.np .cutline i+i{background:linear-gradient(90deg,var(--accent),transparent);animation-name:cutR}
-@keyframes cutL{0%{transform:none;opacity:1}100%{transform:translate(-30px,18px) rotate(-12deg);opacity:0}}
-@keyframes cutR{0%{transform:none;opacity:1}100%{transform:translate(30px,18px) rotate(12deg);opacity:0}}
 /* 抽屉打开：左边缘一条缝线从上缝到下 */
 .drawer .edge{position:absolute;left:-1px;top:0;width:3px;height:100%;pointer-events:none;
   background:repeating-linear-gradient(180deg,var(--dc,#E8C77A) 0 10px,transparent 10px 18px);transform-origin:top;transform:scaleY(0)}
@@ -517,7 +503,6 @@ footer::before{content:"";position:absolute;left:0;right:0;top:-10px;height:10px
              radial-gradient(circle at 100% 0,rgba(220,230,255,.18) 0 22px,transparent 22.5px)}
 .badge{background:rgba(255,255,255,.08)}
 .chip{background:rgba(255,255,255,.05)}
-.np{background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 18%,transparent),rgba(26,36,74,.7))}
 .drawer{background:linear-gradient(180deg,rgba(22,32,70,.96),rgba(13,20,48,.97))}
 .toast{background:rgba(26,36,74,.96)}
 #splash .half{background:#0D1430;background-image:repeating-linear-gradient(45deg,rgba(255,255,255,.03) 0 2px,transparent 2px 6px)}
@@ -637,7 +622,7 @@ body.native .wc.on{display:flex}
 .wc.mac button{width:13px;height:13px;border-radius:50%;font-size:9px;line-height:13px;color:transparent;text-align:center;padding:0}
 .wc.mac button:nth-child(1){background:#FF5F57}.wc.mac button:nth-child(2){background:#FEBC2E}.wc.mac button:nth-child(3){background:#28C840}
 .wc.mac:hover button{color:rgba(0,0,0,.6)}
-.wc.win{margin-left:6px;gap:2px;align-self:flex-start;margin-top:-6px;margin-right:-14px}
+.wc.win{margin-left:auto;gap:2px;align-self:flex-start;margin-top:-6px;margin-right:-14px}
 .wc.win button{width:40px;height:30px;font-size:14px;color:var(--muted);border-radius:6px}
 .wc.win button:hover{background:rgba(255,255,255,.08);color:var(--text)}
 .wc.win button.x:hover{background:#E81123;color:#fff}
@@ -647,7 +632,6 @@ body:not(.debug) .dbg{display:none!important}
 body:not(.debug) footer .bar .sp{flex:1}
 header{gap:16px}
 .chips{flex-wrap:nowrap;flex:none}
-.np{min-width:280px;flex:0 1 380px}
 /* N1：顶栏切换器删除，U3 为它加的"≤ 1360 宽先收副标题、正在播放让位"一并删除；腾出的位置交给品牌字与芯片，收不收由 fitHeader 按实际宽度决定 */
 #upd{display:none;position:relative;z-index:2;align-items:center;gap:12px;padding:8px 26px;font-size:13px;
   background:linear-gradient(90deg,rgba(157,184,255,.22),rgba(255,179,207,.18));border-bottom:1px solid rgba(157,184,255,.35)}
@@ -986,7 +970,7 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
 .hdr-sw .i{fill:var(--gwen-lo);opacity:.85}
 .hdr-sw:hover{border-color:var(--line-strong);color:var(--text);background:rgba(255,255,255,.03)}
 .hdr-sw:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
-@media (max-width:1040px){#npwave{width:44px}header{padding:14px 16px}.chips{gap:6px}.chip{padding:6px 9px}.np{min-width:140px}}
+@media (max-width:1040px){header{padding:14px 16px}.chips{gap:6px}.chip{padding:6px 9px}}
 /* 接缝把手（分镜 8.0）：96px --silver-lo 平针 + 正中针眼；热区 --seam-hit × 120。N1：滑动固定"从左往右"，两屏的把手都在左缘，距边 8px */
 .seam-handle{position:absolute;top:50%;left:0;width:var(--seam-hit);height:120px;margin-top:-60px;z-index:4;cursor:grab;padding:0;border-radius:var(--r-sm)}
 /* Tester 13：热区整块落在视口内；平针仍在离边 8px 处——热区贴边，svg 往边上挪 --seam-hit / 2 − 8px */
@@ -1055,11 +1039,6 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
     <div class="chip" id="c-phase"><span class="dot"></span><span id="phase"></span></div>
     <button class="chip party" id="c-party" onclick="openParty()"><span class="dot"></span><span id="party-l"></span></button>
     <div class="dcwrap"><button class="chip dc" id="c-dc"><span class="dot"></span><span id="dc-l"></span></button><div class="dcpop" id="dcpop"></div></div>
-  </div>
-  <div class="np" id="np">
-    <canvas id="npwave" width="240" height="72"></canvas>
-    <div class="np-text"><div class="k"><span data-i18n="now_playing"></span> <b id="np-bpm"></b></div><div class="v" id="np-v">—</div></div>
-    <button class="btn" id="np-btn" onclick="stopMusic(event)" data-i18n="stop"></button>
   </div>
   <div class="wc win" id="wc-win"><button onclick="winCtl('min')" data-i18n-title="win_min">—</button><button onclick="winCtl('max')" data-i18n-title="win_max">▢</button><button class="x" onclick="winCtl('close')" data-i18n-title="win_close">✕</button></div>
 </header>
@@ -1244,16 +1223,13 @@ function snipAt(ev, color) { const r = ev.currentTarget.getBoundingClientRect();
 function stitch(card) {}
 // “停止”只是暂停：歌停在原处，按钮变成“继续”，按“继续”从停下的地方接着放
 let PAUSED = false;
-function renderNpBtn() { const b = $('#np-btn'); if (b) { b.textContent = t(PAUSED ? 'resume_play' : 'stop'); b.classList.toggle('paused', PAUSED); } }
+// 2.2.x：顶栏"正在播放"胶囊已删（配乐屏主角条 #mstrip 已经是唯一的播放控件）；暂停态由主角条按轮询画
+function renderNpBtn() {}
 function stopMusic(ev) {
   if (PAUSED) { PAUSED = false; renderNpBtn(); flowKick(); api('resume'); return; }
   if (!playing) return;
   PAUSED = true; renderNpBtn(); flowKick(true);
   snipAt(ev, getComputedStyle(document.documentElement).getPropertyValue('--accent'));
-  if (!MO.reduced()) {
-    const np = $('#np'); const c = el('div', 'cutline'); c.append(el('i'), el('i')); np.append(c);
-    setTimeout(() => c.remove(), 850);
-  }
   api('pause');
 }
 
@@ -1280,7 +1256,6 @@ function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.
 
 // ---------- 流动的音乐线条背景 ----------
 const flow = $('#flow'), fx = flow.getContext('2d');
-const npw = $('#npwave'), nx = npw.getContext('2d');
 let energy = .25, targetEnergy = .25, accent = '#E8C77A', bpm = 0, beatPhase = 0;
 const PALETTE = ['#5B8CFF', '#B26BFF', '#FF4D8D', '#FFB347', '#3DDC97', '#2FE0D0'];
 // SKILL §8：Canvas 的 DPR 上限 2。WS2：背景线是柔和的光带，按半分辨率画、CSS 拉满窗口——每帧清屏 + 重画的像素少 4 倍，看上去几乎一样
@@ -1303,7 +1278,7 @@ const flowGate = () => {
 function flowKick(settle) {
   if (flowRaf) return;
   if (flowGate() !== 'off') { last = performance.now(); tickAt = 0; flowRaf = requestAnimationFrame(frame); }
-  else if (settle) frame(performance.now(), true);          // 停下的那一刻补画一帧静态（顶栏小波形回到安静的空线轴）
+  else if (settle) frame(performance.now(), true);          // 停下的那一刻补画一帧静态（缝线音浪回到安静的一排短针）
 }
 window.flowKick = flowKick;
 document.addEventListener('visibilitychange', () => flowKick());
@@ -1327,7 +1302,8 @@ function frame(now, once) {
   // WS2：只写在读它们的元素（正在播放的卡）上。写在 :root 上，继承的自定义属性会让整棵树每帧重算样式（放歌时全应用掉帧的主因）
   const bp = (bpm || 96) > 150 ? beatPhase / 2 : beatPhase;
   beatVars(playing ? Math.pow(Math.max(0, Math.cos(bp)), 8).toFixed(3) : '0', energy.toFixed(3));
-  if (window.MUSIC && !once) MUSIC.tick(now);           // 2.2：缝线进度在两次轮询之间插值（只在这一个 rAF 里，不另开循环）
+  // 2.2：缝线进度在两次轮询之间插值 + 缝线上的音浪（只在这一个 rAF 里，不另开循环）。once = 停下时补画的那一帧静态
+  if (window.MUSIC) MUSIC.tick(now, {energy, pulse, accent, once: !!once});
   const W = flow.width, H = flow.height, t = now / 1000;
   fx.clearRect(0, 0, W, H);
   fx.globalCompositeOperation = 'lighter';
@@ -1352,18 +1328,6 @@ function frame(now, once) {
     fx.stroke();
   }
   fx.globalAlpha = 1; fx.globalCompositeOperation = 'source-over';
-  // 顶栏小波形
-  const w = npw.width, h = npw.height;
-  nx.clearRect(0, 0, w, h);
-  const bars = 28;
-  for (let i = 0; i < bars; i++) {
-    const v = playing ? (0.25 + 0.75 * Math.abs(Math.sin(i * 0.7 + t * (3 + (i % 5)) )) * (0.35 + energy) * (0.6 + 0.4 * pulse)) : 0.06;
-    const bh = Math.max(3, Math.min(h, v * h));
-    const g = nx.createLinearGradient(0, h, 0, 0); g.addColorStop(0, accent); g.addColorStop(1, PALETTE[i % PALETTE.length]);
-    nx.fillStyle = g; nx.globalAlpha = playing ? .95 : .35;
-    nx.fillRect(i * (w / bars) + 1, (h - bh) / 2, w / bars - 3, bh);
-  }
-  nx.globalAlpha = 1;
   if (!once && flowGate() !== 'off') flowRaf = requestAnimationFrame(frame);
 }
 frame(performance.now(), true);                 // 启动时画一帧静态背景
@@ -2670,9 +2634,7 @@ async function poll() {
     $('#c-phase').classList.toggle('on', !!s.lcu);
     $('#c-phase').classList.toggle('game', !!s.game);
     lastPhase = s.phase; lastLcu = !!s.lcu; lastGame = !!s.game; setText($('#phase'), phaseText());
-    setText($('#np-v'), s.playing ? (sceneName(s.playing) + (s.track ? ' · ' + s.track : '')) : '—');
     if (!!s.paused !== PAUSED) { PAUSED = !!s.paused; renderNpBtn(); flowKick(true); }
-    setText($('#np-bpm'), s.bpm ? s.bpm + ' BPM' : '');
     bpm = s.bpm || 0;
     targetEnergy = s.playing ? (s.level ? Math.min(1, Math.sqrt(s.level) * 1.2) : 0.55) : 0.15;
     const newAccent = COLOR[s.playing] || '#E8C77A';
@@ -2812,8 +2774,8 @@ function setupWindow() {
   $('#wc-mac').classList.toggle('on', mac); $('#wc-win').classList.toggle('on', !mac);
 }
 // 顶栏是拖动窗口的区域；按钮、正在播放面板不能触发拖动
-document.querySelectorAll('header button, header .np').forEach(e => e.addEventListener('mousedown', ev => ev.stopPropagation()));
-document.querySelector('header').addEventListener('dblclick', ev => { if (ev.target.closest('button,.np')) return; if (window.pywebview) winCtl('max'); });
+document.querySelectorAll('header button').forEach(e => e.addEventListener('mousedown', ev => ev.stopPropagation()));
+document.querySelector('header').addEventListener('dblclick', ev => { if (ev.target.closest('button')) return; if (window.pywebview) winCtl('max'); });
 
 async function init() {
   try { SET = await api('settings_get'); } catch (e) { SET = null; }

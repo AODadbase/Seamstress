@@ -26,7 +26,6 @@ STRESS = """() => {
   document.querySelector('#phase').textContent = phaseName('ChampSelect');
   document.querySelector('#c-party').classList.add('show'); document.querySelector('#party-l').textContent = t('party_chip') + ' · Leader · 4';
   document.querySelector('#c-dc').classList.add('on'); document.querySelector('#dc-l').textContent = t('dc_chip_on', {x: 'Friday squad'});
-  document.querySelector('#np-v').textContent = 'Legends Never Die (Worlds 2017 Orchestral) — Against The Current';
 }"""
 
 
@@ -321,11 +320,12 @@ def test_header_never_overflows(env, w, lang):
         if stress:
             P.js(STRESS)
         P.p.wait_for_timeout(150)
-        r = P.js("""() => { const hd = document.querySelector('header'), v = document.querySelector('#np-v').getBoundingClientRect();
-            return {sw: document.documentElement.scrollWidth, hsw: hd.scrollWidth, hcw: hd.clientWidth, title: v.width, right: v.right,
+        r = P.js("""() => { const hd = document.querySelector('header'), v = hd.lastElementChild.getBoundingClientRect();
+            return {sw: document.documentElement.scrollWidth, hsw: hd.scrollWidth, hcw: hd.clientWidth, right: v.right,
+                    np: !!document.querySelector('#np'),
                     sw_label: document.querySelector('#hdr-sw').getAttribute('aria-label')}; }""")
         assert r["sw"] == w and r["hsw"] <= r["hcw"] + 1, (stress, r)
-        assert r["right"] <= w and (not stress or r["title"] >= 150), (stress, r)     # 歌名至少看得见 150px
+        assert r["right"] <= w and not r["np"], (stress, r)     # 2.2.x：顶栏"正在播放"胶囊已删（主角条 #mstrip 是唯一的播放控件）
         assert r["sw_label"] == {"zh": "针织成就", "en": "Stitchwork"}[lang]
     if lang == "en":
         assert "战报" not in P.js("() => document.querySelector('header').innerText")

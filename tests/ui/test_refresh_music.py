@@ -225,14 +225,158 @@ def test_plb_slot_hosts_basket(env):
 
 
 # ---------------- 主角条 ----------------
-def test_strip_shows_playing_and_idle(env):
+def test_strip_shows_playing(env):
     P = open_page(env, motion="off", state=playing_state())
     P.p.wait_for_function("() => document.querySelector('#mstrip')?.dataset.state === 'play'")
     t = P.js("() => document.querySelector('#mstrip').innerText")
     assert "Song 0" in t and "120 BPM" in t and "游戏声" in t and "0:40" in t
+    assert P.js("() => { const r = document.querySelector('#mstrip'); return [r.hidden, r.inert, r.getAttribute('aria-hidden'), r.classList.contains('on')]; }") == [False, False, None, True]
     P.close()
-    P = open_page(env, motion="off")
-    assert P.js("() => document.querySelector('#mstrip').dataset.state") == "idle"
+
+
+STRIP = """() => { const r = document.querySelector('#mstrip'), g = document.querySelector('#groups .group');
+  return {hidden: r.hidden, inert: r.inert, aria: r.getAttribute('aria-hidden'), h: r.getBoundingClientRect().height,
+          top: g.getBoundingClientRect().top, txt: r.innerText.trim()}; }"""
+
+
+@pytest.mark.parametrize("motion", ["full", "off"])
+def test_strip_hidden_when_idle(env, motion):
+    """George 2026-12-17：没进大厅 / 没在试听 = 整条不出现（不再有"还没开始缝"）。首次加载直接收起、不播动画；不占位、不可聚焦。"""
+    P = open_page(env, motion=motion)
+    r = P.js(STRIP)
+    assert r["hidden"] and r["inert"] and r["aria"] == "true" and r["h"] == 0 and r["txt"] == "", r
+    assert P.js("() => document.getAnimations().filter(a => a.effect.target && a.effect.target.closest && a.effect.target.closest('#mstrip')).length") == 0
+    P.js("() => document.querySelector('#mstrip').remove()")      # 收起 = 和没有这条完全一样（0 占位）
+    assert abs(P.js("() => document.querySelector('#groups .group').getBoundingClientRect().top") - r["top"]) < .5
+    assert "还没开始缝" not in P.text()
+    P.close()
+
+
+@pytest.mark.parametrize("motion", ["full", "lite", "off"])
+def test_strip_hides_after_stop_and_goes_quiet(env, motion):
+    """放歌 → 停：收起（full 行高 + 透明度，lite 只透明度，off 瞬时），收完 hidden + inert；之后 3 秒零循环、零订阅（SKILL §3.5）。再放 = 重新展开。"""
+    import test_idle_f3 as I
+    st = playing_state()
+    P = open_page(env, motion=motion, state=st)
+    P.p.wait_for_function("() => document.querySelector('#mstrip').classList.contains('on')")
+    top_on = P.js(STRIP)["top"]
+    st["data"].update(playing="")
+    P.p.wait_for_function("() => document.querySelector('#mstrip').hidden", timeout=3000)
+    r = P.js(STRIP)
+    assert r["inert"] and r["aria"] == "true" and r["h"] == 0 and r["top"] < top_on - 100, r
+    P.p.mouse.move(2, 600)
+    P.p.wait_for_timeout(3200)
+    assert P.js(I.IDLE) == I.QUIET
+    st["data"].update(playing="lobby")
+    P.p.wait_for_function("() => !document.querySelector('#mstrip').hidden && !document.querySelector('#mstrip').inert")
+    P.p.wait_for_timeout(700)
+    assert abs(P.js(STRIP)["top"] - top_on) < 1
+    P.close()
+
+
+def test_strip_show_hide_is_smooth_full(env):
+    """full：展开 --d-slow、收起 --d-base（进比出慢），逐 32ms 帧高度单调、每帧推移 ≤ 60px（不跳版）；中途反向从当前高度折返。"""
+    st = playing_state()
+    st["data"]["playing"] = ""
+    P = open_page(env, motion="full", state=st)
+    P.js("() => { window.__moManual = true; }")
+    st["data"]["playing"] = "lobby"
+    H = "() => document.querySelector('#mstrip').getBoundingClientRect().height"
+    P.js("(d) => { MUSIC.onState(d); document.getAnimations().forEach(a => a.pause()); }", st["data"])
+    hs = []
+    for _ in range(14):
+        hs.append(P.js(H))
+        P.adv(32, 16)
+    assert hs[0] < 2 and hs[-1] > 100, hs
+    assert all(b >= a - .5 for a, b in zip(hs, hs[1:])) and max(b - a for a, b in zip(hs, hs[1:])) <= 60, hs
+    full = hs[-1]
+    st["data"]["playing"] = ""
+    P.js("(d) => { MUSIC.onState(d); document.getAnimations().forEach(a => a.pause()); }", st["data"])
+    P.adv(96, 16)
+    mid = P.js(H)
+    assert 0 < mid < full
+    st["data"]["playing"] = "lobby"                    # 收到一半又放：从当前高度折返，不先跳回 0 / 满
+    P.js("(d) => { MUSIC.onState(d); document.getAnimations().forEach(a => a.pause()); }", st["data"])
+    P.adv(16, 16)
+    assert abs(P.js(H) - mid) < 30
+    P.adv(600, 16)
+    assert abs(P.js(H) - full) < 1 and not P.js("() => document.querySelector('#mstrip').hidden")
+    P.close()
+
+
+WAVE = """() => { const c = document.querySelector('#ms-wave'); if (!c || !c.width) return null;
+  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, W = c.width, H = c.height;
+  const col = []; for (let x = 0; x < W; x++) { let n = 0; for (let y = 0; y < H; y++) if (d[(y * W + x) * 4 + 3]) n++; col.push(n); }
+  return {w: W, h: H, cw: c.clientWidth, ch: c.clientHeight, cols: col}; }"""
+
+
+def test_wave_on_seam_follows_music(env):
+    """缝线上的音浪：放歌（full）时 #ms-wave 有针脚、每帧在变；暂停 = 静态低平针脚（不再变）；画布按 DPR 设尺寸。"""
+    st = playing_state()
+    P = open_page(env, motion="full", state=st)
+    P.p.wait_for_function("() => document.querySelector('#mstrip').classList.contains('on')")
+    P.p.wait_for_timeout(600)
+    a = P.js(WAVE)
+    assert a and a["w"] == round(a["cw"]) and a["h"] == a["ch"] == 28, {k: a[k] for k in "w h cw ch".split()}
+    lit = [n for n in a["cols"] if n]
+    assert len(lit) > 150 and max(lit) >= 10, (len(lit), max(lit))      # 一排针脚，跟着 energy 有高有低
+    P.p.wait_for_timeout(300)
+    b = P.js(WAVE)
+    assert a["cols"] != b["cols"]                                        # 在动（由 index.html 那一个 rAF 驱动）
+    # 已缝（针左边）= --gwen 实针脚；未缝 = 粉笔细针脚
+    px = P.js("""() => { const c = document.querySelector('#ms-wave'), x = c.getContext('2d'), k = MUSIC._S.k, W = c.width, H = c.height;
+        const at = (x0, x1) => { const d = x.getImageData(x0, 0, x1 - x0, H).data; let r = 0, b = 0, n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200) { r += d[i]; b += d[i + 2]; n++; } return [n, n ? Math.round(r / n) : 0, n ? Math.round(b / n) : 0]; };
+        return [at(0, Math.floor(k * W) - 20), at(Math.ceil(k * W) + 6, W)]; }""")
+    assert px[0][0] > 0 and px[0][2] > px[0][1] + 60, px                 # --gwen #7BA4F0：蓝明显大于红
+    assert px[1][0] == 0, px                                             # 未缝针脚是半透明粉笔（alpha < 200）
+    st["data"].update(paused=True)
+    P.p.wait_for_function("() => MUSIC._S.paused")
+    P.p.wait_for_timeout(200)
+    c = P.js(WAVE)
+    P.p.wait_for_timeout(300)
+    d = P.js(WAVE)
+    assert c["cols"] == d["cols"] and max(c["cols"]) <= 8, max(c["cols"])
+    P.close()
+
+
+@pytest.mark.parametrize("motion", ["lite", "off"])
+def test_wave_static_when_reduced(env, motion):
+    P = open_page(env, motion=motion, state=playing_state())
+    P.p.wait_for_function("() => document.querySelector('#mstrip').classList.contains('on')")
+    P.p.wait_for_timeout(400)
+    a = P.js(WAVE)
+    P.p.wait_for_timeout(400)
+    b = P.js(WAVE)
+    assert sum(1 for n in a["cols"] if n) > 100 and a["cols"] == b["cols"]
+    P.close()
+
+
+def test_wave_dpr_and_pixel_aligned(env):
+    b, port = env
+    st = T.stubs(**{"tarot": TAROT, "library": copy.deepcopy(LIB)})
+    st["state"] = playing_state(paused=True)
+    P = E.Page(b, port, None, w=1280, h=720, motion="full", stub=st, page="music", dpr=1.25)
+    P.p.wait_for_function("() => document.querySelector('#mstrip').classList.contains('on')")
+    P.p.wait_for_timeout(400)
+    a = P.js(WAVE)
+    assert a["w"] == round(a["cw"] * 1.25) and a["h"] == 35
+    # 每一列要么全空要么至少一整设备像素宽：没有半透明的抗锯齿边（fillRect 落在整数设备像素上）
+    edge = P.js("""() => { const c = document.querySelector('#ms-wave'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+        const al = new Set(); for (let i = 3; i < d.length; i += 4) if (d[i]) al.add(d[i]); return [...al]; }""")
+    assert len(edge) <= 2, edge                                         # 只有"已缝"与"未缝"两种不透明度
+    P.close()
+
+
+def test_scene_change_handoff_still_runs(env):
+    st = playing_state()
+    P = open_page(env, motion="full", state=st)
+    P.p.wait_for_function("() => document.querySelector('#mstrip').classList.contains('on')")
+    P.p.wait_for_timeout(500)
+    st["data"].update(playing="matchmaking", track="Song 1")
+    P.p.wait_for_function("() => MUSIC._S.playing === 'matchmaking'")
+    assert P.js("() => !!MUSIC._S.job")
+    P.p.wait_for_timeout(1500)
+    assert P.js("() => [MUSIC._S.job, document.querySelectorAll('.ms-ghost, .ms-thread').length, document.querySelector('#mstrip .ms-title').textContent]") == [None, 0, "Song 1"]
     P.close()
 
 
