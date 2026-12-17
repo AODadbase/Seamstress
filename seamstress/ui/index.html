@@ -324,8 +324,6 @@ html[data-motion=off] :is(.drawer,.drawer.open,.pick-scrim){transition:none}
 /* 减少动效：托盘本身不滑、箭头直接转到位（!important 压过全局 lite 规则）；悬停变色按全局 lite（只剩颜色 / 透明度、--d-lite） */
 html:not([data-motion=full]) #plb-slot.plb-ext,html:not([data-motion=full]) #plb-slot.plb-ext .plb-chev{transition:none!important}
 /* 托盘露出时列表至少留 3 行（--plb-list-min 由 fit() 按实际行高算）；矮面板展开托盘时先收起"现在用的"卡片和提示行 */
-.drawer.plb-on #pick:has(> #plb-slot.plb-ext) > .pk-body{min-height:var(--plb-list-min,144px)}
-.drawer.plb-tight #pick:has(> #plb-slot.plb-ext) > :is(.pk-cur,.pk-hint){display:none}
 /* 行尾 ＋：一枚 28px 纽扣开关。平时淡显（plbasket.js 的 .45 / 托盘露出时全亮）；放进去 = 实心纽扣 + ✓（不只靠颜色），aria-pressed=true */
 #pick .pk-acts .pk-plb-add{flex:none;width:28px;min-width:28px;height:28px;padding:0;border-radius:50%;border:1px solid var(--line-strong);background:none;
   color:var(--text-2);font:500 15px/1 var(--sans);letter-spacing:0;box-shadow:none;

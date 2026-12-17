@@ -64,7 +64,7 @@ def names(P):
 def test_slot_is_ext_and_ui_styles_win_over_builtin(env, builtin):
     P = page(env, pre=("s1",))
     if not builtin:
-        P.js("() => { document.getElementById('plbasket-css').sheet.disabled = true; }")
+        P.js("() => { document.getElementById('plbasket-skin').sheet.disabled = true; }")
     drawer(P)
     g = P.js("""() => { const s = document.querySelector('#plb-slot'), cs = getComputedStyle(s), b = document.querySelector('#plb-slot .plb');
       return {ext: s.classList.contains('plb-ext'), host: s.classList.contains('plb-host'), state: s.dataset.state, pos: cs.position, tf: cs.transform,
@@ -405,7 +405,7 @@ def test_no_transition_all_on_new_parts(env):
 def test_open_tray_fits_and_keeps_three_rows(env, w, h, builtin):
     P = page(env, w=w, h=h, pre=("s0", "s1", "s2", "s3", "s4", "s5"))
     if not builtin:
-        P.js("() => { document.getElementById('plbasket-css').sheet.disabled = true; }")
+        P.js("() => { document.getElementById('plbasket-skin').sheet.disabled = true; }")
     drawer(P)
     P.js("() => PICK.showView('lib')")
     P.p.wait_for_selector("#pk-lib .pk-row")
