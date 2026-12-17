@@ -62,6 +62,9 @@ class CloudBot:
         self.voice_lock: dict = {}
         self.auth_failed = False
         self.tasks: set = set()                       # 建议 2：后台任务留着引用（asyncio 只弱引用任务，没人引用可能被回收）
+        # REVIEW-2 R5：从什么时候开始"看不见"（断线 / 某个服务器 unavailable）。重连后才发现离开语音的人，离开时刻按这个算
+        self.disconnected_at: float | None = None
+        self.unavailable_at: dict = {}
         intents = lib.Intents.none()
         intents.guilds = True
         intents.voice_states = True
@@ -78,12 +81,33 @@ class CloudBot:
         async def on_ready():
             log.info("已连上 Discord：%s，%d 个服务器", c.user, len(c.guilds))
             for g in c.guilds:
-                await self.scan_guild(g)
+                if getattr(g, "unavailable", False) and self.disconnected_at is not None:
+                    self.unavailable_at.setdefault(str(g.id), self.disconnected_at)   # 恢复时离开时刻还按断线的时刻算
+                await self.scan_guild(g)               # N1：还 unavailable 的服务器跳过，等 on_guild_available
+            self.disconnected_at = None
             if not getattr(self, "_ticker", None):
                 self._ticker = asyncio.ensure_future(self.tick_loop())
 
         @c.event
+        async def on_disconnect():
+            if self.disconnected_at is None:
+                self.disconnected_at = time.monotonic()
+
+        @c.event
+        async def on_resumed():
+            self.disconnected_at = None                # RESUME 成功：Discord 会补发断线期间的事件，不用重建
+
+        @c.event
         async def on_guild_join(guild):
+            await self.scan_guild(guild)
+
+        @c.event
+        async def on_guild_unavailable(guild):
+            self.unavailable_at.setdefault(str(guild.id), time.monotonic())
+
+        @c.event
+        async def on_guild_available(guild):
+            # N1：服务器从 unavailable 恢复（Discord 部分故障，或者 READY 之后迟到的 GUILD_CREATE）：这时才有它的语音 / 在线状态
             await self.scan_guild(guild)
 
         @c.event
@@ -125,7 +149,15 @@ class CloudBot:
     async def scan_guild(self, guild) -> None:
         """启动 / 新加入服务器 / Gateway 完整重连（RESUME 失败后重新 READY，discord.py 会再调 on_ready）时：按 GUILD_CREATE 带来的
         voice_states / presences（discord.py 的缓存）重建这个服务器的状态（只看绑定了的）：
-        语音频道里有的人 → 补上频道和在线状态；S5：状态机以为在语音、现在不在的人 → 当成离开了语音，再按缓存里的在线状态喂一次。"""
+        语音频道里有的人 → 补上频道和在线状态；S5：状态机以为在语音、现在不在的人 → 当成离开了语音，再按缓存里的在线状态喂一次。
+        REVIEW-2 N1：unavailable 的服务器（READY 里的空壳，没有频道）什么都不做——否则会把这个服务器里所有人当成离开了语音；
+        它恢复时 discord.py 触发 on_guild_available，再扫。
+        R6：和 on_voice_state_update 一样，缓存里没有 activity 就不喂在线状态（空列表不代表关了游戏，会提前结束富状态对局）。"""
+        if getattr(guild, "unavailable", False):
+            return
+        gid = str(guild.id)
+        blind = [t for t in (self.disconnected_at, self.unavailable_at.get(gid)) if t is not None]
+        blind_since = min(blind) if blind else None
         present = set()
         for ch in list(getattr(guild, "voice_channels", ()) or ()) + list(getattr(guild, "stage_channels", ()) or ()):
             for m in list(getattr(ch, "members", ()) or ()):
@@ -137,14 +169,17 @@ class CloudBot:
                     continue
                 now = time.monotonic()
                 self.machine.voice(guild.id, m.id, ch.id, link, now)
-                self.machine.presence(guild.id, m.id, [act_dict(a) for a in getattr(m, "activities", ()) or ()], link, now)
-        for uid in self.machine.left_voice_except(guild.id, present, time.monotonic()):
+                acts = [act_dict(a) for a in getattr(m, "activities", ()) or ()]
+                if acts:
+                    self.machine.presence(guild.id, m.id, acts, link, now)
+        for uid in self.machine.left_voice_except(guild.id, present, time.monotonic(), blind_since=blind_since):
             get = getattr(guild, "get_member", None)
             mem = get(int(uid)) if get else None
-            rec = self.machine.members.get((str(guild.id), uid))
-            if mem is not None and rec is not None:
-                self.machine.presence(guild.id, uid, [act_dict(a) for a in getattr(mem, "activities", ()) or ()], rec.link,
-                                      time.monotonic())
+            rec = self.machine.members.get((gid, uid))
+            acts = [act_dict(a) for a in getattr(mem, "activities", ()) or ()] if mem is not None else []
+            if rec is not None and acts:
+                self.machine.presence(guild.id, uid, acts, rec.link, time.monotonic())
+        self.unavailable_at.pop(gid, None)
 
     # ---------------------------------------------------------------- 调度
     async def tick_loop(self) -> None:
@@ -321,10 +356,36 @@ def scrub_env(env=None) -> None:
         env.pop(k, None)
 
 
+CODE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def code_dir_problem(root: str = CODE_ROOT) -> str:
+    """REVIEW-2 N3：代码目录能被服务用户（运行这个进程的用户）改，或者关键文件不归 root → 返回说明；没问题 → ""。
+    老版本 install.sh（db44a06）把 /opt/seamstress 交给了服务用户，老 update.sh 拉了新代码以后也还是这样：
+    启动时在日志里喊一声，让管理员重跑安装命令。"""
+    if os.name != "posix" or os.geteuid() == 0:
+        return ""                                       # 开发机 / root 直接跑：不适用
+    paths = [root, os.path.join(root, "cloudbot"), os.path.join(root, "cloudbot", "update.sh"), os.path.join(root, ".venv", "bin")]
+    for p in paths:
+        try:
+            st = os.lstat(p)
+        except OSError:
+            continue
+        if st.st_uid != 0:
+            return f"{p} 不归 root"
+        if os.access(p, os.W_OK):
+            return f"{p} 可以被服务用户写入"
+    return ""
+
+
 def main() -> int:
     cfg = config_mod.load()
     scrub_env()
     setup_logging(cfg.log_level)
+    bad = code_dir_problem()
+    if bad:
+        log.error("代码目录可被服务用户写入（%s）：这是老版本安装脚本留下的，不安全。请按 cloudbot/README.zh-CN.md 第 3 步"
+                  "重新运行安装命令（curl … | sudo bash），不要运行本地的 update.sh", bad)
     miss = cfg.missing()
     if miss:
         log.error("缺少设置：%s（写在 /etc/seamstress-cloudbot.env 里，见 cloudbot/README.zh-CN.md）", "、".join(miss))

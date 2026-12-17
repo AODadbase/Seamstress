@@ -447,10 +447,9 @@ await t("s4_client_guild_claim_is_checked", async () => {
   ok(j.ok, JSON.stringify(j));
   [, j] = await post(env, "Bot " + OFF_TOKEN, {channel_id: VC, match_id: "5300000003", guild_id: GUILD, skip_if_guild_posted: true});
   ok(j.ok && !j.dup, "cloud still posts: " + JSON.stringify(j));
-  // 没带 guild_id / 没有 match_id（手动重发）→ 不记
-  [, j] = await post(env, "Bot " + CLI_TOKEN, {channel_id: TXT, match_id: "5300000004"});
-  [, j] = await post(env, "Bot " + OFF_TOKEN, {channel_id: VC, match_id: "5300000004", guild_id: GUILD, skip_if_guild_posted: true});
-  ok(j.ok && !j.dup, JSON.stringify(j));
+  // 没有 match_id（手动重发）→ 不记
+  [, j] = await post(env, "Bot " + CLI_TOKEN, {channel_id: TXT});
+  ok(j.ok && ![...env.DISCORD.objs.entries()].some(([k, o]) => k.startsWith("dg:") && o.state.data.size), "no dg without match id");
   // 客户端发失败（Discord 拒绝）→ 不记
 });
 
@@ -466,6 +465,69 @@ await t("s4_official_link_client_marks_its_guild", async () => {
   // 别的服务器的云端帖子不受影响
   [s, j] = await post(env, "Bot " + OFF_TOKEN, {channel_id: TXT2, match_id: "5300000005", guild_id: GUILD2, skip_if_guild_posted: true});
   ok(j.ok && !j.dup, JSON.stringify(j));
+});
+
+// REVIEW-2 R1：老客户端（自带机器人、没带 guild_id）→ 中转自己查频道所在的服务器，云端照样让路
+await t("r1_old_client_without_guild_id_still_marks_its_guild", async () => {
+  const env = ENV();
+  let [s, j] = await post(env, "Bot " + CLI_TOKEN, {channel_id: TXT, match_id: "5300000004"});
+  ok(s === 200 && j.ok && !j.dup, JSON.stringify(j));
+  ok(calls.filter(c => c.url.endsWith("/channels/" + TXT) && c.method === "GET").length === 1, "one channel lookup");
+  [s, j] = await post(env, "Bot " + OFF_TOKEN, {channel_id: VC, match_id: "5300000004", guild_id: GUILD, skip_if_guild_posted: true});
+  ok(j.dup === true && j.reason === "guild_posted", JSON.stringify(j));
+  // 别的服务器的云端帖子不受影响
+  [s, j] = await post(env, "Bot " + OFF_TOKEN, {channel_id: TXT2, match_id: "5300000004", guild_id: GUILD2, skip_if_guild_posted: true});
+  ok(j.ok && !j.dup, JSON.stringify(j));
+  // 频道 → 服务器有 1 天缓存：同一频道下一局不再问 Discord
+  [s, j] = await post(env, "Bot " + CLI_TOKEN, {channel_id: TXT, match_id: "5300000006"});
+  ok(j.ok && calls.filter(c => c.url.endsWith("/channels/" + TXT) && c.method === "GET").length === 1, "cached");
+  // 查不到（机器人看不到这个频道的元数据）→ 不记，发帖照常
+  api.chanGuild[TXT] = undefined;
+  env.DISCORD.objs.delete("chg:" + TXT);
+  [s, j] = await post(env, "Bot " + CLI_TOKEN, {channel_id: TXT, match_id: "5300000007"});
+  ok(j.ok, JSON.stringify(j));
+  [s, j] = await post(env, "Bot " + OFF_TOKEN, {channel_id: VC, match_id: "5300000007", guild_id: GUILD, skip_if_guild_posted: true});
+  ok(j.ok && !j.dup, JSON.stringify(j));
+});
+
+// REVIEW-2 R2：服务器每小时 60 次，但每个人最多占 10 次（两个人用不完整个服务器的额度）
+await t("r2_one_user_cannot_use_up_the_guild_link_budget", async () => {
+  const env = ENV();
+  const tries = async user => (await (await interact(env, cmd("绑定", {riot_id: "Faker#KR1"}, user))).json()).data.content;
+  let okN = 0;
+  for (let round = 0; round < 3; round++) {          // 每人每 10 分钟 5 次 → 30 分钟里能试 15 次，但服务器额度里只能占 10 次
+    for (let i = 0; i < 5; i++) if (!(await tries(USER)).includes("太频繁")) okN++;
+    now += 10 * 60 * 1000 + 1000;
+  }
+  ok(okN === 10, "one user gets 10 of the guild's 60: " + okN);
+  const n = calls.filter(c => c.url.includes("riotgames.com")).length;
+  ok((await tries(USER)).includes("太频繁") && calls.filter(c => c.url.includes("riotgames.com")).length === n, "no Riot call");
+  // 别人还能用
+  ok(!(await tries(USER2)).includes("太频繁"), "other users still can link");
+  // 服务器额度只记了 USER 的 10 次（被挡掉的不记，per-user 计数器也退回了）
+  const w = env.DISCORD.objs.get("rl:lkg:" + GUILD).state.data.get("w");
+  ok(w.n === 11 && w.u[USER] === 10 && w.u[USER2] === 1, JSON.stringify(w));
+  // 一小时后恢复
+  now += 60 * 60 * 1000;
+  ok(!(await tries(USER)).includes("太频繁"), "after an hour");
+});
+
+// REVIEW-2 R3：并发请求不会一起钻过最后一个名额（检查并记在 DO 里是一整段）；被挡下的不占别的计数器
+await t("r3_link_limits_are_atomic_under_concurrency", async () => {
+  const env = ENV();
+  const users = Array.from({length: 70}, (_, i) => String(700000000000002000n + BigInt(i)));
+  const res = await Promise.all(users.map(u => interact(env, cmd("绑定", {riot_id: "Faker#KR1"}, u)).then(r => r.json())));
+  const limited = res.filter(j => j.data.content.includes("太频繁")).length;
+  ok(limited === 10, "exactly 60 pass: " + limited);
+  ok(env.DISCORD.objs.get("rl:lkg:" + GUILD).state.data.get("w").n === 60, "guild counter = 60");
+  const held = users.filter(u => (env.DISCORD.objs.get("rl:lku:" + u).state.data.get("w") || {n: 0}).n === 1).length;
+  ok(held === 60, "limited users' own counters were given back: " + held);
+  // 直接打同一个计数器：70 个并发的"检查并记"只放过 60 个
+  const stub = env.DISCORD.get("rl:raw");
+  const hit = () => stub.fetch(new Request("https://store/hit", {method: "POST", body: JSON.stringify({limit: 60, ms: 3600000}),
+                                                                 headers: {"content-type": "application/json"}}));
+  const st = await Promise.all(Array.from({length: 70}, hit).map(p => p.then(r => r.status)));
+  ok(st.filter(x => x === 200).length === 60 && env.DISCORD.objs.get("rl:raw").state.data.get("w").n === 60, JSON.stringify(st));
 });
 
 process.stdout.write(JSON.stringify({pass, fail}));

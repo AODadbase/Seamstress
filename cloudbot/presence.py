@@ -25,8 +25,12 @@
 1. 他**此刻**在某个语音频道里 → 发到这个频道（一个人同一时间只能在一个语音频道里，所以这也就是"他当前所在的服务器"）；
 2. 否则，他在**结束前 `REPORT_WINDOW_S`（10 分钟）内**离开过某个语音频道 → 发到最后离开的那个（同样只取他最近待过的那一个服务器）；
 3. 都不是（这局根本没进语音、或者早就走了）→ 他**不触发**发送，也不算进"本局已绑定的人"。
-"最后待过的频道"带离开时刻，只在它自己的服务器里有效，超过 `LAST_CHANNEL_TTL_S`（15 分钟）直接清掉，永远不会拿几天前的频道。
+"最后待过的频道"带离开时刻，只在它自己的服务器里有效，超过 `LAST_CHANNEL_TTL_S`（15 分钟）直接清掉，永远不会拿几天前的频道
+（REVIEW-2 N2：挂在**还没结束**的对局上的人不清，等对局结束判定完再清）。
+"结束前 10 分钟"的"结束"（REVIEW-2 N2）：轮询的对局 = 最后一次 spectator 确认这局还在打的时刻 + `FAST_S`（Riot 长时间出错、
+很晚才发现结束时，窗口不会被出错的那段时间吃掉）；富状态 = 富状态说结束的时刻。
 所有人都不满足 → 这局不查 match-v5、不发。每个语音频道发一份（中转按 match_id + 频道去重）。
+同一个人结束前从服务器 G 的语音跳到 G2 的语音：按"此刻在哪就发哪"，G2 发他一份；G 里还在语音的队友照样触发 G 的那一份。
 
 **Riot 出错（REVIEW-1 B1）**：只有 Riot 明确回 404 才算"不在对局里 / 对局结束"。5xx、连不上、429 重试用完 = `UNKNOWN`：
 什么都不改，按原来的节奏再问（对局中 60 秒，没在对局里 10 分钟）；连续 `UNKNOWN` 超过 `UNKNOWN_MAX_S`（30 分钟）才放弃
@@ -118,6 +122,7 @@ class Member:
     joined_at: float = 0.0        # 进 channel 的时刻
     last_channel: str = ""        # 最后离开的语音频道（只在这个服务器里；结束前 10 分钟内离开的才用，15 分钟后清掉）
     left_at: float | None = None  # 离开 last_channel 的时刻
+    seen_at: float = 0.0          # 最后一次确认他在语音里的时刻（重连后才发现他走了：left_at 用这个，REVIEW-2 R5）
     unknown_since: float | None = None   # spectator 连续"不确定"从什么时候开始
     lol: bool = False
     rich: str = ""                # "ingame" / "pregame" / ""
@@ -160,6 +165,7 @@ class Game:
     linked: set = field(default_factory=set)      # 结束时这一局里已绑定、且触发了发送（在语音里）的人的 puuid
     queue_id: int = 0
     unknown_since: float | None = None            # Riot 连续"不确定"从什么时候开始
+    last_alive: float | None = None               # REVIEW-2 N2：spectator 最后一次确认这局还在打的时刻（轮询的对局）
     reason: str = ""                              # 放弃的原因："no_match"（四次 404）/ "unknown"（Riot 一直出错）
 
 
@@ -208,29 +214,34 @@ class Machine:
             m.link = dict(link)
         return m
 
-    def voice(self, guild, user, channel, link: dict | None, now: float) -> None:
-        """VOICE_STATE_UPDATE：channel = 现在所在的语音频道 id（离开语音 = "" / None）。"""
+    def voice(self, guild, user, channel, link: dict | None, now: float, left_at: float | None = None) -> None:
+        """VOICE_STATE_UPDATE：channel = 现在所在的语音频道 id（离开语音 = "" / None）。
+        left_at：真正离开的时刻不是 now 时（重连后才发现他走了）由调用方给出。"""
         m = self._member(guild, user, link)
         if m is None:
             return
         new = str(channel or "")
         if m.channel and not new:                            # 离开语音：记下离开的频道和时刻（B2：带时间戳，只在这个服务器里）
-            m.last_channel, m.left_at = m.channel, now
+            m.last_channel, m.left_at = m.channel, (now if left_at is None else min(now, left_at))
         elif new and new != m.channel:
             m.joined_at = now
         if new:
             m.last_channel, m.left_at = "", None             # 在语音里：用 channel，不看 last_channel
+            m.seen_at = now
         m.channel = new
         self._reeval(m, now)
 
-    def left_voice_except(self, guild, present, now: float) -> list:
+    def left_voice_except(self, guild, present, now: float, blind_since: float | None = None) -> list:
         """S5：Gateway 重连后（新的 READY + GUILD_CREATE）：这个服务器里状态机以为在语音、但现在不在 present（用户 id 集合）里的人
-        → 当成离开了语音。返回这些人的用户 id。"""
+        → 当成离开了语音。返回这些人的用户 id。
+        REVIEW-2 R5：离开时刻不是 now（那是重连的时刻），而是最后一次确认他还在语音里的时刻：他自己的 seen_at，
+        和 blind_since（断线 / 服务器 unavailable 的时刻：在那之前没收到他离开的事件 = 他那时还在）里较晚的那个。"""
         gone = []
         for m in list(self.members.values()):
             if m.guild == str(guild) and m.channel and m.user not in present:
                 gone.append(m.user)
-                self.voice(m.guild, m.user, "", m.link, now)
+                t = max(m.seen_at, m.joined_at, blind_since or 0.0)
+                self.voice(m.guild, m.user, "", m.link, now, left_at=t)
         return gone
 
     def in_game(self, guild, user) -> bool:
@@ -242,6 +253,8 @@ class Machine:
         m = self._member(guild, user, link)
         if m is None:
             return
+        if m.channel:
+            m.seen_at = now                                  # 连接正常、没收到离开事件 → 他此刻还在语音里
         act = lol_activity(activities)
         was_lol, was_rich = m.lol, m.rich
         m.lol = act is not None
@@ -325,8 +338,8 @@ class Machine:
                                 match_id=match_id_of(g.platform, g.game_id) if g.game_id else "", start_epoch=g.start_epoch,
                                 age=now - g.started))
         for m in self.members.values():
-            if m.left_at is not None and now - m.left_at > LAST_CHANNEL_TTL_S:
-                m.last_channel, m.left_at = "", None         # B2：离开语音 15 分钟以上 → 忘掉
+            if m.left_at is not None and now - m.left_at > LAST_CHANNEL_TTL_S and m.game is None:
+                m.last_channel, m.left_at = "", None         # B2：离开语音 15 分钟以上 → 忘掉（N2：还在对局里的等结束判定完）
             if m.game is None and not m.inflight and m.next_check is not None and m.next_check <= now:
                 m.next_check = None
                 if m.puuid in asked:
@@ -399,6 +412,7 @@ class Machine:
             return
         if cur and int(cur.get("gameId") or 0) == g.game_id:
             self._attach(g, cur)
+            g.last_alive = now
             g.next_poll = now + FAST_S
         else:
             self._end(g, now)
@@ -418,6 +432,7 @@ class Machine:
             m.next_check = (now + SLOW_S) if (m.eligible() and not m.rich) else None
             return
         g.next_poll = now + FAST_S
+        g.last_alive = now
         g.members.add(m.key)
         m.game = key
         self._attach(g, cur)
@@ -431,6 +446,7 @@ class Machine:
             g.key, g.platform, g.game_id = key, key[0], key[1]
             g.start_epoch = float(cur.get("gameStartTime") or 0) / 1000.0
             g.queue_id = int(cur.get("gameQueueConfigId") or 0)
+            g.last_alive = now
             self.games[key] = real = g
         else:
             real.members |= g.members
@@ -468,9 +484,14 @@ class Machine:
             m.game = None
             m.rich_done = m.rich == "ingame"
             m.next_check = (now + SLOW_S) if (m.eligible() and not m.rich) else None
+        # N2："结束前 10 分钟"从哪一刻往前算：轮询的对局 = 最后一次确认还在打 + 一个轮询间隔（Riot 长时间出错时，
+        # 发现结束的 now 可能比真正结束晚很多）；富状态 = 富状态说结束的这一刻
+        base = now
+        if g.mode == "poll" and g.last_alive is not None:
+            base = min(now, g.last_alive + FAST_S)
         chans: dict = {}
         for user, ms in sorted(by_user.items()):
-            pick = self.report_channel(ms, now)
+            pick = self.report_channel(ms, base)
             if pick is None:
                 continue                                     # B2：这局没在语音里（或早就走了）→ 他不触发发送
             g.linked.add(pick[2])

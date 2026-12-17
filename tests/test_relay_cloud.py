@@ -21,7 +21,10 @@ EXPECTED = {"oauth_start_redirects_with_connections_scope", "oauth_callback_link
             "s7_link_token_is_bound_to_the_user", "s7_state_take_is_atomic", "s7_only_verified_riot_connections",
             "s7_guild_link_cap", "s2_link_commands_are_rate_limited", "s2_guild_wide_link_limit", "s2_riot_429_is_respected",
             "verify_key_lookup_is_not_amplified", "s4_cloud_yields_when_the_client_posted_in_the_guild",
-            "s4_client_guild_claim_is_checked", "s4_official_link_client_marks_its_guild"}
+            "s4_client_guild_claim_is_checked", "s4_official_link_client_marks_its_guild",
+            # REVIEW-2：R1 老客户端也让路；R2 每人最多占服务器额度的 10 次；R3 限流原子
+            "r1_old_client_without_guild_id_still_marks_its_guild", "r2_one_user_cannot_use_up_the_guild_link_budget",
+            "r3_link_limits_are_atomic_under_concurrency"}
 
 
 @pytest.mark.skipif(not NODE, reason="no node")

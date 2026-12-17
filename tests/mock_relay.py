@@ -550,8 +550,13 @@ class FakeHttpRelay:
                 return _Resp(200, {"ok": True, "key": "a" * 24, "message_id": "345678901234567890", "app_id": "500000000000000001"})
             if not TOKEN_RE.match(auth):
                 return _Resp(401, {"error": "bad_token"})
-            # 自带机器人：guild_id 要核对（频道确实在这个服务器里）；云端带 skip 时只影响自己，不核对
-            guild = want if (skip or ch in {c["id"] for c in (self.guilds.get(want) or {}).get("channels", [])}) else ""
+            # 自带机器人：guild_id 要核对（频道确实在这个服务器里）；云端带 skip 时只影响自己，不核对。
+            # REVIEW-2 R1：没带 guild_id（老客户端）→ 按频道查出它所在的服务器
+            real = next((g for g, info in self.guilds.items() if ch in {c["id"] for c in info.get("channels", [])}), "")
+            if skip:
+                guild = want
+            else:
+                guild = real if (not want or real == want) else ""
             if skip and mid and guild and (guild, mid) in self.guild_posts:
                 return _Resp(200, {"ok": True, "dup": True, "reason": "guild_posted"})
             self.posts.append((guild, ch))

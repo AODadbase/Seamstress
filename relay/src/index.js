@@ -512,14 +512,19 @@ async function postReport(req, env, url) {
   // 2) 去重：同一局（match_id）在同一个频道只发第一条。认领是一个 Durable Object 里的单线程操作，先到先得。
   const matchId = MATCH_ID_RE.test(String(d.match_id || "")) ? String(d.match_id) : "";
   // 云端机器人 S4：同一服务器里软件（客户端）已经发过这一局 → 云端让路。
-  // - 客户端发帖（不带 skip_if_guild_posted）成功后记 dg:<服务器>:<局>。服务器：Link → key 绑定的服务器；自带机器人 → 包里的
-  //   guild_id，并核对频道确实在这个服务器里（频道 → 服务器缓存 1 天）；Webhook 不经过这里，拿不到服务器就不记。
+  // - 客户端发帖（不带 skip_if_guild_posted）成功后记 dg:<服务器>:<局>。服务器：Link → key 绑定的服务器；自带机器人 → 频道实际所在
+  //   的服务器（频道 → 服务器缓存 1 天）；包里带了 guild_id 就必须一致，没带（老客户端）就用查到的；Webhook 不经过这里，不记。
   // - 云端发帖带 guild_id + skip_if_guild_posted: true → dg 已有 → {ok, dup: true, reason: "guild_posted"}，不发。
   //   这个标记只会让调用方自己的这条战报不发，不用核对是谁；云端自己的帖子不记 dg（同一局同一服务器的两个语音频道都要发）。
   const skipIfGuild = d.skip_if_guild_posted === true;
   const wantGuild = SNOWFLAKE_RE.test(String(d.guild_id || "")) ? String(d.guild_id) : "";
   let postGuild = link ? link.guild_id : "";
-  if (!link && wantGuild && matchId) postGuild = skipIfGuild ? wantGuild : ((await channelGuild(env, auth, channel)) === wantGuild ? wantGuild : "");
+  // REVIEW-2 R1：自带机器人的客户端没带 guild_id（老版本 / 升级后没打开过设置）→ 中转自己用 channelGuild 查（1 天缓存）补上
+  if (!link && matchId && skipIfGuild) postGuild = wantGuild;
+  else if (!link && matchId) {
+    const real = await channelGuild(env, auth, channel);
+    postGuild = !wantGuild || real === wantGuild ? real : "";
+  }
   const guildMark = matchId && postGuild ? `dg:${postGuild}:${matchId}` : "";
   if (skipIfGuild && guildMark) {
     const seen = await storeCall(env, guildMark, "/claimed");
@@ -643,19 +648,13 @@ async function linkChannel(env, auth, link, channel) {
 }
 
 // 2.2 fix B2 / R2-S1：Link 限流（/post）。超了 → 429 {error: rate_limited, scope: "key"|"channel", retry_after 秒}。
-// 先两个都只看（peek），都没满才一起记，免得一边满了另一边白记一次。
+// 每个计数器原子地检查并记；后一个满了就把前一个退回（REVIEW-2 R3，同 linkLimits），免得一边满了另一边白记一次。
 async function linkLimit(env, link, channel) {
-  const lims = [["key", "rl:key:" + link.key, RL_KEY], ["channel", "rl:ch:" + channel, RL_CHANNEL]];
-  for (const [scope, name, rl] of lims) {
-    const r = await storeCall(env, name, "/hit", {limit: rl.limit, ms: rl.ms, peek: true});
-    if (r.status === 429) {
-      const j = await r.json().catch(() => ({}));
-      return jres({error: "rate_limited", scope, limit: rl.limit, per: rl.ms >= 3600000 ? "hour" : "minute",
-                   retry_after: Number(j.retry_after) || 60}, 429);
-    }
-  }
-  for (const [, name, rl] of lims) await storeCall(env, name, "/hit", {limit: rl.limit, ms: rl.ms});
-  return null;
+  const lim = await linkLimits(env, [["key", "rl:key:" + link.key, RL_KEY], ["channel", "rl:ch:" + channel, RL_CHANNEL]]);
+  if (!lim) return null;
+  const rl = lim.scope === "key" ? RL_KEY : RL_CHANNEL;
+  return jres({error: "rate_limited", scope: lim.scope, limit: rl.limit, per: rl.ms >= 3600000 ? "hour" : "minute",
+               retry_after: lim.retry_after || 60}, 429);
 }
 
 // 2.2 fix B2：Link 调用的主消息白名单。只认战报用到的 Components V2 结构：
@@ -1470,7 +1469,8 @@ const LINK_TOKEN_RE = /^(\d{15,21})\.(\d{15,21})\.(\d{9,12})\.([0-9a-f]{64})$/;
 const RL_LINK_USER = {limit: 5, ms: 10 * 60 * 1000};       // S2：/绑定 riot_id + OAuth 回调（会打 Riot）
 const RL_LINK_BUTTON = {limit: 10, ms: 10 * 60 * 1000};    // S2："我换好了"
 const RL_LINK_COOL = {limit: 1, ms: 5000};                 // S2："我换好了"两次之间
-const RL_LINK_GUILD = {limit: 60, ms: 60 * 60 * 1000};     // S2：每个服务器（以上加起来）
+// S2 / REVIEW-2 R2：每个服务器（以上加起来）每小时 60 次，但每个人最多占其中 10 次（以前两个人就能把整个服务器的额度用完）
+const RL_LINK_GUILD = {limit: 60, ms: 60 * 60 * 1000, per_user: 10};
 const RL_LINK_START = {limit: 10, ms: 10 * 60 * 1000};     // S7：/link/start（每次建一个 state）
 const RL_LINK_WRITE = {limit: 10, ms: 60 * 60 * 1000};     // S7：每个用户写绑定
 const RIOT_COOL_DEFAULT_S = 10;
@@ -1512,13 +1512,23 @@ async function linkTokenCheck(env, t) {              // → {guild, user} | null
   return {guild: m[1], user: m[2]};
 }
 
-// ---- S2：限流（先都只看，都没满才一起记）。→ null | {scope, retry_after}
+// ---- S2：限流。list = [[scope, 计数器名, {limit, ms, per_user?}, 用户?]…] → null | {scope, retry_after}
+// REVIEW-2 R3：每个计数器在自己的 Durable Object 里原子地"检查并记"（/hit，DO 里串行）；后面某个满了 → 把前面已经记上的退回
+// （/unhit，只退同一个窗口里的那一次）。并发时不会多放过（以前先 peek 再 hit，几个请求能一起钻过最后一个名额），
+// 最坏只是并发的那几次里有一次被多挡了一下。
 async function linkLimits(env, list) {
-  for (const [scope, name, rl] of list) {
-    const r = await storeCall(env, name, "/hit", {limit: rl.limit, ms: rl.ms, peek: true});
-    if (r.status === 429) return {scope, retry_after: Number((await r.json().catch(() => ({}))).retry_after) || Math.ceil(rl.ms / 1000)};
+  const took = [];
+  for (const [scope, name, rl, user] of list) {
+    const body = {limit: rl.limit, ms: rl.ms};
+    if (user && rl.per_user) Object.assign(body, {user, per_user: rl.per_user});
+    const r = await storeCall(env, name, "/hit", body);
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 429) {
+      for (const [n, t, u] of took) await storeCall(env, n, "/unhit", {t, user: u});
+      return {scope, retry_after: Number(j.retry_after) || Math.ceil(rl.ms / 1000)};
+    }
+    took.push([name, j.t, body.user || ""]);
   }
-  for (const [, name, rl] of list) await storeCall(env, name, "/hit", {limit: rl.limit, ms: rl.ms});
   return null;
 }
 const waitText = s => s >= 90 ? [`${Math.ceil(s / 60)} 分钟`, `${Math.ceil(s / 60)} min`] : [`${Math.max(1, s)} 秒`, `${Math.max(1, s)} s`];
@@ -1616,7 +1626,7 @@ async function linkCallback(env, url) {
                             "or go back to the server and use <b>/link riot_id:Name#TAG</b>.", 200);
   const rc = (Array.isArray(conns) ? conns : []).find(c => c && c.type === "riotgames" && c.revoked !== true && c.verified === true);
   if (!rc) return noRiot();
-  const lim = await linkLimits(env, [["user", "rl:lku:" + user, RL_LINK_USER], ["guild", "rl:lkg:" + guild, RL_LINK_GUILD]]);
+  const lim = await linkLimits(env, [["user", "rl:lku:" + user, RL_LINK_USER], ["guild", "rl:lkg:" + guild, RL_LINK_GUILD, user]]);
   if (lim) { const w = waitText(lim.retry_after); return page(`操作太频繁了，请 ${w[0]}后再试。`, `Too many attempts. Try again in ${w[1]}.`, 429); }
   // Riot ID：关联的 name 应该是 "名字#tag"（未验证；没有 # → 试着把关联 id 当 puuid 问 account-v1）
   let acc = null, busy = false;
@@ -1689,7 +1699,7 @@ async function slashCommand(d, env, url) {
   }
   const m = rid.match(RIOT_ID_RE);
   if (!m) return say(d, "Riot ID 的格式是 名字#tag，例如 Faker#KR1。", "A Riot ID looks like Name#TAG, e.g. Faker#KR1.");
-  const lim = await linkLimits(env, [["user", "rl:lku:" + user, RL_LINK_USER], ["guild", "rl:lkg:" + guild, RL_LINK_GUILD]]);
+  const lim = await linkLimits(env, [["user", "rl:lku:" + user, RL_LINK_USER], ["guild", "rl:lkg:" + guild, RL_LINK_GUILD, user]]);
   if (lim) return sayLimited(d, lim);
   const acc = await riotAccount(env, m[1].trim(), m[2]);
   if (acc.status === 429) return sayBusy(d, acc.retry_after);
@@ -1724,7 +1734,7 @@ async function linkButton(d, env) {
   const p = (await r.json().catch(() => ({}))).rec || {};
   const again = more => Object.assign({embeds: [{title: `#${p.icon}`, image: {url: iconUrl(p.icon)}}], components: confirmRow(d)}, more || {});
   const lim = await linkLimits(env, [["cool", "rl:lkc:" + user, RL_LINK_COOL], ["button", "rl:lkb:" + user, RL_LINK_BUTTON],
-                                     ["guild", "rl:lkg:" + guild, RL_LINK_GUILD]]);
+                                     ["guild", "rl:lkg:" + guild, RL_LINK_GUILD, user]]);
   if (lim) return sayLimited(d, lim, (dd, zh, en) => upd(zh, en, lim.scope === "cool" ? again() : {}));
   const cur = await riotIcon(env, p.region, p.puuid);
   if (cur.status === 429) return sayBusy(d, cur.retry_after, (dd, zh, en) => upd(zh, en, again()));
@@ -1745,6 +1755,14 @@ async function linkButton(d, env) {
 export class DiscordStore {
   constructor(state, env) {
     this.state = state;
+    this.chain = Promise.resolve();
+  }
+
+  // 同一个实例里串行执行（Durable Object 的输入门已经挡住了大部分交错；这里再明确排一次队，读-判断-写一定是一整段）
+  serial(fn) {
+    const run = this.chain.then(fn, fn);
+    this.chain = run.catch(() => {});
+    return run;
   }
 
   async fetch(req) {
@@ -1772,15 +1790,36 @@ export class DiscordStore {
       return jres({guild_id: l.guild_id, guild_name: l.guild_name});
     }
     if (p === "/hit" && body) {                        // 2.2 fix B2：限流计数（"rl:…" 实例，固定窗口）。peek = 只看不记
-      const limit = Math.max(1, Number(body.limit) || 1), ms = Math.max(1000, Number(body.ms) || 60000);
-      let w = await st.get("w");
-      if (!w || Date.now() - w.t >= ms) w = {t: Date.now(), n: 0};
-      if (w.n >= limit) return jres({error: "rate_limited", retry_after: Math.ceil((w.t + ms - Date.now()) / 1000)}, 429);
-      if (body.peek) return jres({ok: true, n: w.n});
-      w.n += 1;
-      await st.put("w", w);
-      await st.setAlarm(w.t + ms);
-      return jres({ok: true, n: w.n});
+      // REVIEW-2 R3：检查和记数在同一个串行段里（serial），并发请求不会一起钻过最后一个名额。
+      // R2：带 user + per_user → 同一个窗口里这个人最多占 per_user 次（服务器级额度不会被一两个人用完）。
+      return this.serial(async () => {
+        const limit = Math.max(1, Number(body.limit) || 1), ms = Math.max(1000, Number(body.ms) || 60000);
+        const user = SNOWFLAKE_RE.test(String(body.user || "")) ? String(body.user) : "";
+        const perUser = Math.max(0, Number(body.per_user) || 0);
+        let w = await st.get("w");
+        if (!w || Date.now() - w.t >= ms) w = {t: Date.now(), n: 0};
+        const wait = Math.ceil((w.t + ms - Date.now()) / 1000);
+        if (w.n >= limit) return jres({error: "rate_limited", retry_after: wait}, 429);
+        if (user && perUser && ((w.u || {})[user] || 0) >= perUser) return jres({error: "rate_limited", per_user: true, retry_after: wait}, 429);
+        if (body.peek) return jres({ok: true, n: w.n, t: w.t});
+        w.n += 1;
+        if (user && perUser) { w.u = w.u || {}; w.u[user] = (w.u[user] || 0) + 1; }
+        await st.put("w", w);
+        await st.setAlarm(w.t + ms);
+        return jres({ok: true, n: w.n, t: w.t});
+      });
+    }
+    if (p === "/unhit" && body) {                      // R3：linkLimits 后面的计数器满了 → 退回这里刚记的一次（只退同一个窗口）
+      return this.serial(async () => {
+        const w = await st.get("w");
+        if (w && w.t === Number(body.t) && w.n > 0) {
+          w.n -= 1;
+          const user = String(body.user || "");
+          if (user && w.u && w.u[user]) { w.u[user] -= 1; if (!w.u[user]) delete w.u[user]; }
+          await st.put("w", w);
+        }
+        return jres({ok: true});
+      });
     }
     if (p === "/chg") {                                // 2.2 fix B2："chg:<频道>" 实例：频道属于哪个服务器（缓存 1 天）
       if (body) {

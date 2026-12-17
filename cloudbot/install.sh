@@ -52,12 +52,19 @@ main() {
 
   say "3/6 拉代码到 ${DIR}（${REF}）"
   # 以前的版本把代码目录交给了服务用户：那份代码（.git/config、hooks、.venv）不能再信任 → 挪走，重新拉一份全新的
-  if [ -e "$DIR" ] && [ -n "$(find "$DIR" -xdev \( ! -user root -o -perm -0002 \) -print -quit 2>/dev/null)" ]; then
+  # 不归 root，或者属组 / 其他人可写（REVIEW-2 R4）→ 不可信。符号链接本身的权限永远是 777（chmod 改不了，也不起作用），
+  # 只看它的属主（.venv/bin/python 这类链接归 root 就行）。
+  if [ -e "$DIR" ] && [ -n "$(find "$DIR" -xdev \( ! -user root -o \( ! -type l -perm /0022 \) \) -print -quit 2>/dev/null)" ]; then
     local OLD="${DIR}.untrusted.$(date +%s)"
     echo "  ${DIR} 里有不属于 root 的文件：挪到 ${OLD}（确认没用后可以删掉），重新拉代码"
     systemctl stop "$SVC" 2>/dev/null || true
     mv "$DIR" "$OLD"
     chown -R root:root "$OLD"; chmod -R go-rwx "$OLD"
+  fi
+  # REVIEW-2 N3：老版本（db44a06）的 install.sh / update.sh 往 root 的 git 配置里加过 safe.directory=/opt/seamstress。
+  # 只删这一条（值正好是 /opt/seamstress），管理员自己加的其他 safe.directory 不动；没有就什么都不做。
+  if [ -f /root/.gitconfig ]; then
+    git config --file /root/.gitconfig --unset-all safe.directory '^/opt/seamstress/?$' 2>/dev/null || true
   fi
   local GIT=(git -c core.fsmonitor=false -c core.hooksPath=/dev/null)
   # 私有仓库先 clone 到本机某个目录、SEAMSTRESS_REPO 指向它时：那份是你（管理员）自己的，允许 root 从它拉（只对这一条命令）

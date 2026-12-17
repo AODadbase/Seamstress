@@ -9,7 +9,9 @@ set -euo pipefail
 main() {
   local DIR=/opt/seamstress SVC=seamstress-cloudbot REF_FILE=/etc/seamstress-cloudbot.ref
   [ "$(id -u)" -eq 0 ] || { echo "要用 sudo 运行" >&2; exit 1; }
-  if [ -n "$(find "$DIR" -xdev \( ! -user root -o -perm -0002 \) -print -quit 2>/dev/null)" ]; then
+  # 不归 root，或者属组 / 其他人可写（REVIEW-2 R4）→ 不可信。符号链接本身的权限永远是 777（chmod 改不了，也不起作用），
+  # 只看它的属主（.venv/bin/python 这类链接归 root 就行）。
+  if [ -n "$(find "$DIR" -xdev \( ! -user root -o \( ! -type l -perm /0022 \) \) -print -quit 2>/dev/null)" ]; then
     echo "出错：${DIR} 里有不属于 root 的文件（老版本 install.sh 装的）。重新运行一次 install.sh（见 cloudbot/README.zh-CN.md），它会重新拉一份干净的代码。" >&2
     exit 1
   fi

@@ -290,7 +290,7 @@ def test_s5_scan_guild_rebuilds_from_the_gateway_cache():
     asyncio.run(bot.scan_guild(guild))
     sa, sb = bot.machine.members[(G, A)], bot.machine.members[(G, B)]
     assert sa.channel == VC1 and sa.lol
-    assert sb.channel == "" and not sb.lol and not sb.eligible()
+    assert sb.channel == "" and not sb.eligible()          # REVIEW-2 R6：缓存里没有 activity 不喂（lol 留着，不在语音就不满足条件）
 
 
 # ======================================================================= 建议 1 / 2 / 3 / 8 / 9
@@ -531,7 +531,7 @@ def test_s1_scripts_are_wrapped_in_main_against_truncation(name):
 @pytest.mark.parametrize("name", ["update.sh", "register.sh"])
 def test_s1_root_scripts_refuse_a_code_dir_not_owned_by_root(name):
     src = _read(name)
-    assert '! -user root -o -perm -0002' in src and "exit 1" in src
+    assert '! -user root -o \\( ! -type l -perm /0022 \\)' in src and "exit 1" in src   # REVIEW-2 R4：属组 / 其他人可写也拒绝
     if name == "update.sh":
         assert "chown -R seamstress" not in src and "core.hooksPath=/dev/null" in src
         assert "/etc/seamstress-cloudbot.ref" in src
