@@ -86,6 +86,7 @@ def test_main_no_endpoint_flag(tmp_path, monkeypatch):
     s = _S()
     monkeypatch.setattr(RC, "requests", s)
     monkeypatch.delenv("DISCORD_TOKEN", raising=False)
+    monkeypatch.delenv("RELAY_URL", raising=False)
     assert RC.main(["--env-file", str(env), "--no-endpoint"]) == 0
     assert not any(c[0] == "PATCH" for c in s.calls)
 
@@ -97,3 +98,14 @@ def test_main_endpoint_failure_exit_code(tmp_path, monkeypatch):
     monkeypatch.delenv("DISCORD_TOKEN", raising=False)
     monkeypatch.delenv("RELAY_URL", raising=False)
     assert RC.main(["--env-file", str(env)]) == 3
+
+
+def test_main_without_relay_url_skips_endpoint(tmp_path, monkeypatch):
+    env = tmp_path / "env"
+    env.write_text("DISCORD_TOKEN=tok\n", encoding="utf-8")
+    s = _S()
+    monkeypatch.setattr(RC, "requests", s)
+    monkeypatch.delenv("DISCORD_TOKEN", raising=False)
+    monkeypatch.delenv("RELAY_URL", raising=False)
+    assert RC.main(["--env-file", str(env)]) == 0
+    assert not any(c[0] == "PATCH" for c in s.calls)

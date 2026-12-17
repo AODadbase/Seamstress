@@ -18,7 +18,7 @@ export default {
                                        discord_voice: env.DISCORD ? 1 : 0,
                                        // 2.2 flow：official = 这个中转配了官方机器人（/discord/official/*、Authorization: Link）；
                                        // setup_v = 有 /discord/setup（自带机器人一步连接）
-                                       official: !!(env.DISCORD && env.OFFICIAL_BOT_TOKEN), setup_v: env.DISCORD ? SETUP_V : 0}),
+                                       official: officialOn(env), setup_v: env.DISCORD ? SETUP_V : 0}),
         {headers: {"content-type": "application/json"}});
     }
     if (url.pathname.startsWith("/discord/")) return discordRoute(req, env, url);

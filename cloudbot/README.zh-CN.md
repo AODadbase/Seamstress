@@ -137,7 +137,8 @@ ssh -i ~/Downloads/ssh-key-日期.key ubuntu@公网IP
 ```
 
 第一次连会问 `Are you sure you want to continue connecting`，输入 `yes`。登录进去以后执行（`REF` 换成最新的版本 tag，
-在 <https://github.com/AODadbase/seamstress/tags> 看；要包含这份说明对应的改动，至少是 `v2.2.1`）：
+在 <https://github.com/AODadbase/seamstress/tags> 看；要包含这份说明对应的改动，至少是 `v2.2.1`。还没有 `v2.2.1` 的话，
+填 main 上最新一次提交的 40 位 commit）：
 
 ```bash
 REF=v2.2.1
@@ -168,6 +169,7 @@ curl -fsSL "https://raw.githubusercontent.com/AODadbase/seamstress/${REF}/cloudb
 npx --yes wrangler@3 secret put CLOUD_SECRET     # 粘贴服务器上打印的那串
 ```
 
+在这之前机器人日志里会有 `取绑定表失败（HTTP 501）`，正常；设好以后一分钟内自己就好了（还在报就 `sudo systemctl restart seamstress-cloudbot`）。
 设好以后在 ssh 窗口输入 `clear` 清屏（以后要再看：`sudo grep CLOUD_SECRET /etc/seamstress-cloudbot.env`）。
 `CLOUD_SECRET` 也用来给 `/绑定` 的授权按钮签名，所以一定要设。想单独用一串签名密钥也可以：`wrangler secret put LINK_TOKEN_SECRET`（可选）。
 
@@ -240,7 +242,7 @@ https://discord.com/oauth2/authorize?client_id=应用ID&scope=bot&permissions=31
 | 绑定页面报 redirect_uri 错误 | 第 1 步 OAuth2 › Redirects 少了 `/link/callback` 那条 |
 | 日志里有 `privileged intents`，服务一直重启 | 第 1 步的 PRESENCE / SERVER MEMBERS 两个开关没开或没 Save |
 | 日志里 `Riot 密钥无效或过期` | 开发密钥过了 24 小时：两处都换（见「日常维护」） |
-| 日志里 `取绑定表失败（HTTP 401）` | 服务器和中转的 `CLOUD_SECRET` 不一样（第 6 步） |
+| 日志里 `取绑定表失败（HTTP 403）` / `（HTTP 501）` | 403 = 服务器和中转的 `CLOUD_SECRET` 不一样；501 = 中转里还没设 `CLOUD_SECRET` 或 `RIOT_API_KEY`（第 6 步、第 3 步） |
 | 战报发了但机器人不进语音 | 语音频道里 Seamstress 没有"连接 / 说话"（第 8 步） |
 
 ### 最后（可选）：让 Seamstress 软件也用上官方中转
