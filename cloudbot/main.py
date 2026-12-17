@@ -3,9 +3,11 @@
 一条常驻的 Discord 网关连接（discord.py），意图：GUILDS、GUILD_VOICE_STATES、GUILD_PRESENCES（特权）、GUILD_MEMBERS（特权，
 MEMBERS_INTENT=0 可关；关了以后只有缓存里的成员的在线状态收得到）。
 
-- 语音状态 / 在线状态推送 → 先查绑定表（links.py，5 分钟缓存）：**没绑定的人直接丢掉，不进状态机、不写日志**；
+- 语音状态 / 在线状态推送 → 先查绑定表（links.py，60 秒缓存）：**没绑定的人直接丢掉，不进状态机、不写日志**；
   绑定了的 → presence.Machine。
 - 每 `TICK_S` 秒取一次 `Machine.due()`：Riot 请求在一条工作线程里排队（riot.py 自己限流 / 退避），结果喂回状态机。
+- 日志（REVIEW-1 S3）：LOG_LEVEL=DEBUG 只作用于 cloudbot.*；discord.py（尤其 'discord.gateway'，DEBUG 时会把每个网关事件的
+  完整 payload——包括没绑定的人的在线状态 / 语音状态——写进日志）和 urllib3（DEBUG 时记请求地址，里面有 puuid）固定 INFO 以上。
 - 对局详情到了 → adapter.build_report → 每个语音频道：`discord_bot.bundle(dedup=True)` → 中转 /discord/post（Bot <官方 token>，
   按钮 / 交互 / 去重都由中转处理）→ 每人的图后补（/discord/players）→ 语音播报（voice.play_in，用这条常驻连接，不另开）。
 """
@@ -59,6 +61,7 @@ class CloudBot:
         self.poster = poster or self._post
         self.voice_lock: dict = {}
         self.auth_failed = False
+        self.tasks: set = set()                       # 建议 2：后台任务留着引用（asyncio 只弱引用任务，没人引用可能被回收）
         intents = lib.Intents.none()
         intents.guilds = True
         intents.voice_states = True
@@ -92,9 +95,12 @@ class CloudBot:
                 return                                  # 没绑定：不处理、不记日志
             ch = getattr(after, "channel", None)
             self.machine.voice(member.guild.id, member.id, getattr(ch, "id", "") or "", link, time.monotonic())
-            # 进语音时顺手带上他现在的在线状态（之前的 PRESENCE_UPDATE 可能是在进语音之前来的）
-            self.machine.presence(member.guild.id, member.id, [act_dict(a) for a in getattr(member, "activities", ()) or ()],
-                                  link, time.monotonic())
+            # 进语音时顺手带上他现在的在线状态（之前的 PRESENCE_UPDATE 可能是在进语音之前来的）。
+            # 建议 1：只在缓存里**有** activity 时才喂：MEMBERS_INTENT=0 时成员缓存里常常没有在线状态，空列表不代表他关了游戏，
+            # 喂进去会把富状态的对局提前结束；真的关了游戏会有自己的 PRESENCE_UPDATE。
+            acts = [act_dict(a) for a in getattr(member, "activities", ()) or ()]
+            if acts:
+                self.machine.presence(member.guild.id, member.id, acts, link, time.monotonic())
 
         @c.event
         async def on_presence_update(before, after):
@@ -117,17 +123,28 @@ class CloudBot:
         return rec
 
     async def scan_guild(self, guild) -> None:
-        """启动 / 新加入服务器时：语音频道里已经有人的，按现在的状态补一遍（只看绑定了的）。"""
+        """启动 / 新加入服务器 / Gateway 完整重连（RESUME 失败后重新 READY，discord.py 会再调 on_ready）时：按 GUILD_CREATE 带来的
+        voice_states / presences（discord.py 的缓存）重建这个服务器的状态（只看绑定了的）：
+        语音频道里有的人 → 补上频道和在线状态；S5：状态机以为在语音、现在不在的人 → 当成离开了语音，再按缓存里的在线状态喂一次。"""
+        present = set()
         for ch in list(getattr(guild, "voice_channels", ()) or ()) + list(getattr(guild, "stage_channels", ()) or ()):
             for m in list(getattr(ch, "members", ()) or ()):
                 if getattr(m, "bot", False):
                     continue
+                present.add(str(m.id))
                 link = await self.link_of(guild.id, m.id)
                 if link is None:
                     continue
                 now = time.monotonic()
                 self.machine.voice(guild.id, m.id, ch.id, link, now)
                 self.machine.presence(guild.id, m.id, [act_dict(a) for a in getattr(m, "activities", ()) or ()], link, now)
+        for uid in self.machine.left_voice_except(guild.id, present, time.monotonic()):
+            get = getattr(guild, "get_member", None)
+            mem = get(int(uid)) if get else None
+            rec = self.machine.members.get((str(guild.id), uid))
+            if mem is not None and rec is not None:
+                self.machine.presence(guild.id, uid, [act_dict(a) for a in getattr(mem, "activities", ()) or ()], rec.link,
+                                      time.monotonic())
 
     # ---------------------------------------------------------------- 调度
     async def tick_loop(self) -> None:
@@ -151,16 +168,24 @@ class CloudBot:
                 ready = self.machine.on_match(job, res[0], res[1], t)
                 if ready is not None:
                     out.append(ready)
-                    asyncio.ensure_future(self.deliver(ready))
-                for g in self.machine.gave_up:
-                    log.warning("对局 %s 结束 8 分钟了还查不到对局详情，放弃这一局的战报", g.game_id or "?")
-                self.machine.gave_up.clear()
+                    task = asyncio.ensure_future(self.deliver(ready))
+                    self.tasks.add(task)
+                    task.add_done_callback(self.tasks.discard)
             else:
                 self.machine.on_spectator(job, res, t)
+            for g in self.machine.gave_up:
+                if g.reason == "unknown":
+                    log.warning("对局 %s：Riot 连续 30 分钟出错（不是 404），放弃这一局", g.game_id or "?")
+                else:
+                    log.warning("对局 %s 结束 8 分钟了还查不到对局详情，放弃这一局的战报", g.game_id or "?")
+            self.machine.gave_up.clear()
         return out
 
     def run_job(self, job: presence.Job):
-        """在 Riot 工作线程里：spectator → CurrentGameInfo | None；match → (MatchDto | None, TimelineDto | None)。"""
+        """在 Riot 工作线程里：spectator → CurrentGameInfo | None（404）| UNKNOWN；
+        match → (MatchDto | None（404）| UNKNOWN, TimelineDto | None)。
+        B1：只有 Riot 明确 404 才是 None；5xx / 连不上 / 429 用完 / 密钥失效 / 其他异常一律 UNKNOWN（状态机按原节奏再问）。"""
+        unknown = (presence.UNKNOWN, None) if job.kind == "match" else presence.UNKNOWN
         try:
             if job.kind == "match":
                 mid = job.match_id
@@ -172,17 +197,25 @@ class CloudBot:
                 m = self.riot.match(mid, job.platform)
                 if not m:
                     return None, None
-                return m, self.riot.timeline(mid, job.platform)
-            return self.riot.active_game(job.puuid, job.platform)
+                try:
+                    tl = self.riot.timeline(mid, job.platform)
+                except riot_mod.RiotUnavailable:
+                    tl = None                        # 时间线拿不到：战报照发（adapter 只用对局详情）
+                return m, tl
+            got = self.riot.active_game(job.puuid, job.platform)
+            self.auth_failed = False
+            return got
+        except riot_mod.RiotUnavailable:
+            return unknown
         except riot_mod.RiotAuthError as e:
             if not self.auth_failed:
                 log.error("Riot 密钥无效或过期（%s）：在 /etc/seamstress-cloudbot.env 里换新的 RIOT_API_KEY，再 "
                           "sudo systemctl restart seamstress-cloudbot", e)
             self.auth_failed = True
-            return (None, None) if job.kind == "match" else None
+            return unknown
         except Exception:
             log.warning("Riot 请求出错", exc_info=True)
-            return (None, None) if job.kind == "match" else None
+            return unknown
 
     # ---------------------------------------------------------------- 发战报 + 语音
     async def deliver(self, ready: presence.Ready) -> None:
@@ -198,22 +231,31 @@ class CloudBot:
             return
         if rep.mode in ("PRACTICETOOL", "TUTORIAL"):
             return
+        remake = bool((getattr(rep, "score8", None) or {}).get("remake"))
         for (guild_id, channel_id), users in sorted(ready.channels.items()):
-            ok = await loop.run_in_executor(self.work_pool, self.poster, rep, channel_id)
-            if ok and self.cfg.voice:
+            ok = await loop.run_in_executor(self.work_pool, self.poster, rep, channel_id, guild_id)
+            if ok and self.cfg.voice and not remake:     # 建议 9：重开局只有一张文字卡，不进语音念
                 await self.speak(rep, guild_id, channel_id)
 
-    def _post(self, rep, channel_id: str) -> bool:
-        """一个语音频道发一份（和客户端同一个 bundle；中转按 match_id + 频道去重）。→ 发出去了（不含 dup）。"""
+    def _post(self, rep, channel_id: str, guild_id: str = "") -> bool:
+        """一个语音频道发一份（和客户端同一个 bundle；中转按 match_id + 频道去重）。→ 发出去了（不含 dup）。
+        S4：带 guild_id + skip_if_guild_posted：同一服务器里客户端已经发过这一局（中转记了 dg:<服务器>:<局>）→ 中转回
+        {ok, dup: true, reason: "guild_posted"}，云端让路（不发、不念）。客户端结算时立刻发，云端最早结束后 60 秒，时序天然支持。"""
         from seamstress import discord_bot
         g = self.cfg.report_settings(channel_id)
         data = discord_bot.bundle(rep, g, None, dedup=True, player_images=False)
+        if str(guild_id or "").isdigit():
+            data["guild_id"] = str(guild_id)
+        data["skip_if_guild_posted"] = True
         ok, err, info = discord_bot.post_info(g, data, players=lambda: discord_bot.player_pack(rep, g))
         if not ok:
             log.warning("对局 %s 的战报没发出去（%s）", rep.game_id, err)
             return False
         if err == "duplicate":
-            log.info("对局 %s 已经有人发到这个频道了，不重复发", rep.game_id)
+            if info.get("reason") == "guild_posted":
+                log.info("对局 %s 这个服务器里已经有软件发过了，云端不再发", rep.game_id)
+            else:
+                log.info("对局 %s 已经有人发到这个频道了，不重复发", rep.game_id)
             return False
         log.info("对局 %s 的战报已发出", rep.game_id)
         if info.get("late"):
@@ -256,10 +298,33 @@ class CloudBot:
         self.client.run(self.cfg.discord_token, log_handler=None)
 
 
+# S3：这些 logger 无论 LOG_LEVEL 是什么都不低于 INFO（DEBUG 时它们会写原始网关事件 / 请求地址）
+QUIET_LOGGERS = ("discord", "discord.gateway", "discord.client", "discord.state", "discord.http", "discord.voice_state",
+                 "urllib3", "requests")
+
+
+def setup_logging(level_name: str) -> None:
+    level = getattr(logging, str(level_name or "INFO").upper(), logging.INFO)
+    if not isinstance(level, int):
+        level = logging.INFO
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.getLogger().setLevel(max(level, logging.INFO))          # 根 logger（第三方库）最低 INFO
+    logging.getLogger("cloudbot").setLevel(level)                    # DEBUG 只给自己的代码
+    for name in QUIET_LOGGERS:
+        logging.getLogger(name).setLevel(max(level, logging.INFO))
+
+
+def scrub_env(env=None) -> None:
+    """建议 6：密钥读进 Config 以后从环境变量里删掉，子进程（espeak-ng、ffmpeg）不继承。"""
+    env = os.environ if env is None else env
+    for k in config_mod.REQUIRED:
+        env.pop(k, None)
+
+
 def main() -> int:
     cfg = config_mod.load()
-    logging.basicConfig(level=getattr(logging, cfg.log_level, logging.INFO),
-                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    scrub_env()
+    setup_logging(cfg.log_level)
     miss = cfg.missing()
     if miss:
         log.error("缺少设置：%s（写在 /etc/seamstress-cloudbot.env 里，见 cloudbot/README.zh-CN.md）", "、".join(miss))

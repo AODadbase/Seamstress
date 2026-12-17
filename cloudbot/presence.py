@@ -19,11 +19,24 @@
    没在对局里时英雄联盟消失 → 也立刻问一次（George 的方案），之后不再问。
 
 **组排**：spectator 返回的参赛名单（participants[].puuid）里所有已绑定的人（任何服务器）都挂到同一局上，不各自再轮询；
-同一局只按其中一个人的 puuid 问。对局结束时按每个人**当时所在**的语音频道（不在语音 → 对局中最后待过的那个）分组，
-每个语音频道发一份（中转按 match_id + 频道去重）。
+同一局只按其中一个人的 puuid 问。
+
+**战报发到哪里（REVIEW-1 B2）**——对局结束时，对每个挂在这局上的 Discord 用户（同一个人可能在几个服务器里都绑定了）：
+1. 他**此刻**在某个语音频道里 → 发到这个频道（一个人同一时间只能在一个语音频道里，所以这也就是"他当前所在的服务器"）；
+2. 否则，他在**结束前 `REPORT_WINDOW_S`（10 分钟）内**离开过某个语音频道 → 发到最后离开的那个（同样只取他最近待过的那一个服务器）；
+3. 都不是（这局根本没进语音、或者早就走了）→ 他**不触发**发送，也不算进"本局已绑定的人"。
+"最后待过的频道"带离开时刻，只在它自己的服务器里有效，超过 `LAST_CHANNEL_TTL_S`（15 分钟）直接清掉，永远不会拿几天前的频道。
+所有人都不满足 → 这局不查 match-v5、不发。每个语音频道发一份（中转按 match_id + 频道去重）。
+
+**Riot 出错（REVIEW-1 B1）**：只有 Riot 明确回 404 才算"不在对局里 / 对局结束"。5xx、连不上、429 重试用完 = `UNKNOWN`：
+什么都不改，按原来的节奏再问（对局中 60 秒，没在对局里 10 分钟）；连续 `UNKNOWN` 超过 `UNKNOWN_MAX_S`（30 分钟）才放弃
+（对局 → `gave_up`，reason = "unknown"，调用方写日志）。
 
 对局结束后按结束时刻 + `MATCH_DELAYS`（60、120、240、480 秒）查 match-v5（+ timeline），拿到就返回 `Ready`；
-四次都没有 → 放弃（`on_match` 返回 None，`gave_up` 里记下，调用方写日志）。
+四次都是 404 → 放弃（`on_match` 返回 None，`gave_up` 里记下，调用方写日志）；查的时候 Riot 出错不算次数，60 秒后再查（同样 30 分钟上限）。
+同一局（平台 + gameId）6 小时内只交出一次 `Ready`（富状态下两个队友各自没问到 gameId 时会各查一遍，REVIEW-1 建议 3）。
+
+云顶之弈（TFT）也挂在英雄联盟客户端下面：富状态文字里有 TFT / 云顶 → 当成没在玩英雄联盟（spectator-v5 查不到它，白花请求）。
 """
 from __future__ import annotations
 
@@ -37,6 +50,23 @@ MATCH_DELAYS = (60.0, 120.0, 240.0, 480.0)   # 对局结束后这些时刻查 ma
 RICH_RETRY_S = 60.0            # 富状态说"游戏中"但 spectator 还没有这局（载入中）：隔这么久再问
 RICH_LOOKUPS = 5
 GAME_MAX_S = 2 * 3600.0        # 一局最长算 2 小时：超过还没结束 → 当它结束了（防止某个状态卡住一直轮询）
+UNKNOWN_MAX_S = 30 * 60.0      # Riot 连续出错（不是 404）这么久才放弃
+MATCH_RETRY_S = 60.0           # 查 match-v5 时 Riot 出错：隔这么久再查（不算次数）
+REPORT_WINDOW_S = 10 * 60.0    # 结束前这么久之内还在语音里的人才算"在语音里打的"
+LAST_CHANNEL_TTL_S = 15 * 60.0 # 离开语音超过这么久：忘掉他最后待过的频道
+DELIVERED_KEEP_S = 6 * 3600.0  # 同一局只交出一次 Ready
+
+
+class _Unknown:
+    """Riot 这次没有给出确定的答案（5xx / 连不上 / 429 重试用完）。和 None（= 404，确定没有）区分开。"""
+    def __repr__(self):
+        return "UNKNOWN"
+
+    def __bool__(self):
+        return False
+
+
+UNKNOWN = _Unknown()
 
 LOL_NAMES = ("league of legends", "英雄联盟", "英雄聯盟", "리그 오브 레전드", "リーグ・オブ・レジェンド")
 # Discord 给英雄联盟的应用 id（未验证：只作为名字之外的补充判断）
@@ -48,6 +78,8 @@ PRE_GAME_RE = re.compile(r"champ(ion)? ?select|in queue|in lobby|lobby|looking f
                          r"选择英雄|英雄选择|队列|排队|房间|大厅|選擇英雄|伫列|佇列|대기열|챔피언 선택|チャンピオン選択|"
                          r"selección de campeón|en cola|sélection|file d'attente|warteschlange|champion-auswahl|"
                          r"seleção|na fila|w kolejce|выбор чемпиона|в очереди|şampiyon seçimi|sırada", re.I)
+# 云顶之弈 / 其他不是峡谷类对局的模式（同一个 Riot 客户端、同一个 Discord activity）：spectator-v5（LoL）查不到，忽略
+NOT_LOL_RE = re.compile(r"teamfight|\btft\b|云顶|雲頂|전략적 팀 전투|チームファイト|combate tático|combates tácticos", re.I)
 
 
 def lol_activity(activities) -> dict | None:
@@ -57,6 +89,8 @@ def lol_activity(activities) -> dict | None:
             continue
         name = str(a.get("name") or "").strip().lower()
         if name in LOL_NAMES or str(a.get("application_id") or "") in LOL_APP_IDS:
+            if NOT_LOL_RE.search(" ".join(str(a.get(k) or "") for k in ("state", "details"))):
+                return None                     # 云顶之弈：不是英雄联盟对局
             return a
     return None
 
@@ -81,7 +115,10 @@ class Member:
     user: str
     link: dict
     channel: str = ""             # 现在所在的语音频道（"" = 不在语音）
-    last_channel: str = ""        # 最后待过的语音频道（对局结束时人已经离开语音 → 发到这里）
+    joined_at: float = 0.0        # 进 channel 的时刻
+    last_channel: str = ""        # 最后离开的语音频道（只在这个服务器里；结束前 10 分钟内离开的才用，15 分钟后清掉）
+    left_at: float | None = None  # 离开 last_channel 的时刻
+    unknown_since: float | None = None   # spectator 连续"不确定"从什么时候开始
     lol: bool = False
     rich: str = ""                # "ingame" / "pregame" / ""
     next_check: float | None = None
@@ -120,8 +157,10 @@ class Game:
     attempts: int = 0
     next_fetch: float | None = None
     channels: dict = field(default_factory=dict)  # (服务器, 语音频道) → [用户]
-    linked: set = field(default_factory=set)      # 结束时这一局里已绑定的人的 puuid
+    linked: set = field(default_factory=set)      # 结束时这一局里已绑定、且触发了发送（在语音里）的人的 puuid
     queue_id: int = 0
+    unknown_since: float | None = None            # Riot 连续"不确定"从什么时候开始
+    reason: str = ""                              # 放弃的原因："no_match"（四次 404）/ "unknown"（Riot 一直出错）
 
 
 @dataclass
@@ -150,7 +189,8 @@ class Machine:
         self.default_region = default_region
         self.members: dict = {}
         self.games: dict = {}
-        self.gave_up: list = []                 # 放弃的对局（调用方写日志）
+        self.gave_up: list = []                 # 放弃的对局（调用方写日志；Game.reason）
+        self.delivered: dict = {}               # (平台, gameId) → 交出 Ready 的时刻（同一局只交一次）
         self._seq = itertools.count(1)
 
     # ---------------------------------------------------------------- 输入：Discord 推送
@@ -173,10 +213,29 @@ class Machine:
         m = self._member(guild, user, link)
         if m is None:
             return
-        m.channel = str(channel or "")
-        if m.channel:
-            m.last_channel = m.channel
+        new = str(channel or "")
+        if m.channel and not new:                            # 离开语音：记下离开的频道和时刻（B2：带时间戳，只在这个服务器里）
+            m.last_channel, m.left_at = m.channel, now
+        elif new and new != m.channel:
+            m.joined_at = now
+        if new:
+            m.last_channel, m.left_at = "", None             # 在语音里：用 channel，不看 last_channel
+        m.channel = new
         self._reeval(m, now)
+
+    def left_voice_except(self, guild, present, now: float) -> list:
+        """S5：Gateway 重连后（新的 READY + GUILD_CREATE）：这个服务器里状态机以为在语音、但现在不在 present（用户 id 集合）里的人
+        → 当成离开了语音。返回这些人的用户 id。"""
+        gone = []
+        for m in list(self.members.values()):
+            if m.guild == str(guild) and m.channel and m.user not in present:
+                gone.append(m.user)
+                self.voice(m.guild, m.user, "", m.link, now)
+        return gone
+
+    def in_game(self, guild, user) -> bool:
+        m = self.members.get((str(guild), str(user)))
+        return bool(m is not None and m.game is not None)
 
     def presence(self, guild, user, activities, link: dict | None, now: float) -> None:
         """PRESENCE_UPDATE：activities = [{name, type, state, details, application_id, start}]（main.act_dict）。"""
@@ -235,6 +294,7 @@ class Machine:
     def due(self, now: float) -> list:
         jobs: list = []
         asked: set = set()
+        pending_chans: set = set()
         for g in list(self.games.values()):
             if g.inflight:
                 continue
@@ -253,6 +313,11 @@ class Machine:
                 jobs.append(Job(kind, puuid=who.puuid, platform=g.platform, game=g.key))
                 asked.add(who.puuid)
             elif g.ended is not None and g.next_fetch is not None and g.next_fetch <= now:
+                if not g.game_id and set(g.channels) & pending_chans:
+                    g.next_fetch = now + 30.0                 # 建议 3：同频道的另一份 pending 正在查：等它查到就并进去
+                    continue
+                if not g.game_id:
+                    pending_chans |= set(g.channels)
                 g.inflight, g.next_fetch = True, None
                 from .riot import match_id_of
                 who = self._asker(g, any_member=True)
@@ -260,6 +325,8 @@ class Machine:
                                 match_id=match_id_of(g.platform, g.game_id) if g.game_id else "", start_epoch=g.start_epoch,
                                 age=now - g.started))
         for m in self.members.values():
+            if m.left_at is not None and now - m.left_at > LAST_CHANNEL_TTL_S:
+                m.last_channel, m.left_at = "", None         # B2：离开语音 15 分钟以上 → 忘掉
             if m.game is None and not m.inflight and m.next_check is not None and m.next_check <= now:
                 m.next_check = None
                 if m.puuid in asked:
@@ -274,13 +341,26 @@ class Machine:
         return ms[0] if ms else None
 
     # ---------------------------------------------------------------- 输入：Riot 的结果
-    def on_spectator(self, job: Job, cur: dict | None, now: float) -> None:
-        """cur = spectator-v5 的 CurrentGameInfo；None = 不在对局里（404）或查失败。"""
+    def on_spectator(self, job: Job, cur, now: float) -> None:
+        """cur = spectator-v5 的 CurrentGameInfo；None = 不在对局里（Riot 明确 404）；UNKNOWN = 这次查失败（5xx / 连不上 / 429 用完）。"""
         if job.kind == "spectator":
             m = self.members.get(job.member)
             if m is None:
                 return
             m.inflight = False
+            if cur is UNKNOWN:                               # B1：不确定 → 什么都不改，按原节奏再问
+                if m.unknown_since is None:
+                    m.unknown_since = now
+                if now - m.unknown_since > UNKNOWN_MAX_S:
+                    m.unknown_since, m.oneshot = None, False # 30 分钟都不确定：最后一次检查不做了，回到普通节奏
+                if m.oneshot:
+                    m.next_check = now + FAST_S
+                elif m.eligible() and not m.rich:
+                    m.next_check = now + SLOW_S
+                else:
+                    m.next_check = None
+                return
+            m.unknown_since = None
             m.oneshot = False
             if cur and cur.get("gameId"):
                 self._start(cur, now, m)
@@ -293,6 +373,20 @@ class Machine:
         if g is None:
             return
         g.inflight = False
+        if cur is UNKNOWN:                                   # B1：不确定 ≠ 结束
+            if g.unknown_since is None:
+                g.unknown_since = now
+            if g.ended is not None:
+                return
+            if now - g.unknown_since > UNKNOWN_MAX_S:
+                if job.kind == "lookup":
+                    g.next_poll = None                       # 富状态：不再找 gameId（结束时按 puuid 找最近一局）
+                else:
+                    self._give_up(g, now, "unknown")
+                return
+            g.next_poll = now + (RICH_RETRY_S if job.kind == "lookup" else FAST_S)
+            return
+        g.unknown_since = None
         if job.kind == "lookup":
             g.lookups += 1
             if cur and cur.get("gameId"):
@@ -320,7 +414,8 @@ class Machine:
             g = self.games[key] = Game(key=key, platform=key[0], game_id=key[1], mode="poll", started=now)
             g.start_epoch = float(cur.get("gameStartTime") or 0) / 1000.0
             g.queue_id = int(cur.get("gameQueueConfigId") or 0)
-        if g.ended is not None:
+        if g.ended is not None:                             # S6：这局已经结束、在等 match-v5 → 别把他挂住，按普通节奏接着检测
+            m.next_check = (now + SLOW_S) if (m.eligible() and not m.rich) else None
             return
         g.next_poll = now + FAST_S
         g.members.add(m.key)
@@ -364,36 +459,109 @@ class Machine:
         g.attempts = 0
         g.next_fetch = now + MATCH_DELAYS[0]
         g.next_poll = None
-        chans: dict = {}
+        by_user: dict = {}
         for k in sorted(g.members):
             m = self.members.get(k)
             if m is None:
                 continue
-            g.linked.add(m.puuid)
-            ch = m.channel or m.last_channel
-            if ch:
-                chans.setdefault((m.guild, ch), []).append(m.user)
+            by_user.setdefault(m.user, []).append(m)
             m.game = None
             m.rich_done = m.rich == "ingame"
             m.next_check = (now + SLOW_S) if (m.eligible() and not m.rich) else None
+        chans: dict = {}
+        for user, ms in sorted(by_user.items()):
+            pick = self.report_channel(ms, now)
+            if pick is None:
+                continue                                     # B2：这局没在语音里（或早就走了）→ 他不触发发送
+            g.linked.add(pick[2])
+            chans.setdefault((pick[0], pick[1]), []).append(user)
         g.channels = chans
+        if not chans:                                        # 谁都不在语音里：不查、不发
+            self.games.pop(g.key, None)
 
-    def on_match(self, job: Job, match: dict | None, timeline: dict | None, now: float) -> Ready | None:
+    @staticmethod
+    def report_channel(ms: list, now: float):
+        """B2：同一个 Discord 用户在几个服务器里的 Member → (服务器, 语音频道, puuid) | None。
+        现在在语音里 → 那个频道；否则结束前 REPORT_WINDOW_S 内离开的、最近离开的那个；都没有 → None。"""
+        cur = [m for m in ms if m.channel]
+        if cur:
+            m = max(cur, key=lambda x: x.joined_at)
+            return m.guild, m.channel, m.puuid
+        recent = [m for m in ms if m.last_channel and m.left_at is not None and now - m.left_at <= REPORT_WINDOW_S]
+        if recent:
+            m = max(recent, key=lambda x: x.left_at)
+            return m.guild, m.last_channel, m.puuid
+        return None
+
+    def _give_up(self, g: Game, now: float, reason: str) -> None:
+        """放弃这一局（不发）：成员回到可检测状态，调用方从 gave_up 里写日志。"""
+        g.reason = reason
+        self.games.pop(g.key, None)
+        self.gave_up.append(g)
+        for k in g.members:
+            m = self.members.get(k)
+            if m is not None and m.game == g.key:
+                m.game = None
+                m.next_check = (now + SLOW_S) if (m.eligible() and not m.rich) else None
+        self._release(g, now)
+
+    def _release(self, g: Game, now: float) -> None:
+        """S6：一局处理完（发了 / 放弃了）以后，名单里还空着没人排检查的人 → 马上可以再检测。"""
+        for m in self.members.values():
+            if (m.puuid in g.puuids and m.game is None and not m.inflight and m.next_check is None
+                    and m.eligible() and not m.rich):
+                m.next_check = now
+
+    def on_match(self, job: Job, match, timeline: dict | None, now: float) -> Ready | None:
+        """match = MatchDto；None = 404（还没有）；UNKNOWN = Riot 出错（不算次数）。"""
         g = self.games.get(job.game)
         if g is None:
             return None
         g.inflight = False
-        if match and (match.get("info") or {}).get("participants"):
+        if match is UNKNOWN:
+            if g.unknown_since is None:
+                g.unknown_since = now
+            if now - g.unknown_since > UNKNOWN_MAX_S:
+                self._give_up(g, now, "unknown")
+            else:
+                g.next_fetch = now + MATCH_RETRY_S
+            return None
+        g.unknown_since = None
+        info = (match or {}).get("info") or {} if isinstance(match, dict) else {}
+        if info.get("participants"):
             self.games.pop(g.key, None)
             if not g.game_id:
-                g.game_id = int((match.get("info") or {}).get("gameId") or 0)
-            return Ready(g, match, timeline, dict(g.channels), sorted(g.linked))
+                g.game_id = int(info.get("gameId") or 0)
+            self._release(g, now)
+            for k, (t, _c) in list(self.delivered.items()):
+                if now - t > DELIVERED_KEEP_S:
+                    self.delivered.pop(k, None)
+            chans = {c: list(u) for c, u in g.channels.items()}
+            linked = set(g.linked)
+            # 建议 3：队友各自的 pending 富状态对局（没问到 gameId）也是这一局 → 并进来，不再各查一遍 match-v5
+            pp = {str(p.get("puuid")) for p in info.get("participants") or [] if isinstance(p, dict)}
+            for og in list(self.games.values()):
+                if og.ended is None or og.game_id or og.inflight or not og.linked or not og.linked <= pp:
+                    continue
+                self.games.pop(og.key, None)
+                linked |= og.linked
+                for c, us in og.channels.items():
+                    chans.setdefault(c, [])
+                    chans[c] += [u for u in us if u not in chans[c]]
+            g.linked = linked
+            dk = (str(info.get("platformId") or g.platform).lower(), int(info.get("gameId") or g.game_id or 0))
+            if dk[1]:
+                done = self.delivered.get(dk, (now, set()))[1]
+                chans = {c: u for c, u in chans.items() if c not in done}
+                if not chans:
+                    return None                              # 建议 3：同一局已经交出过（队友那份 pending 也查到了它），频道也一样
+                self.delivered[dk] = (now, done | set(chans))
+            return Ready(g, match, timeline, chans, sorted(g.linked))
         g.attempts += 1
         if g.attempts < len(MATCH_DELAYS):
             g.next_fetch = g.ended + MATCH_DELAYS[g.attempts]
         else:
-            self.games.pop(g.key, None)
-            self.gave_up.append(g)
+            self._give_up(g, now, "no_match")
         return None
 
     # ---------------------------------------------------------------- 给日志 / 测试看

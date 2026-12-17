@@ -94,7 +94,7 @@ def make_bot(links=None, riot=None, poster=None):
     posted = []
     bot = M.CloudBot(cfg(), lib=fake_lib(), riot=riot or FakeRiot(),
                      links=links or FakeLinks({str(G): {str(A): {"riot_id": "Sona#NA1", "puuid": PA, "region": "na1"}}}),
-                     poster=poster or (lambda rep, ch: posted.append((rep.game_id, ch)) or True))
+                     poster=poster or (lambda rep, ch, gid="": posted.append((rep.game_id, ch)) or True))
     return bot, posted
 
 
@@ -127,7 +127,7 @@ def test_full_cycle_with_fake_riot_and_relay():
         me = member(A, [LOL])
         await bot.client.on_voice_state_update(me, None, types.SimpleNamespace(channel=types.SimpleNamespace(id=VC)))
         assert bot.machine.members[(str(G), str(A))].eligible()
-        t = 10_000.0
+        t = time.monotonic() + 10_000.0                    # 事件用的是 time.monotonic()（机器开机久了会大于 10000）
         assert await bot.tick(t) == [] and riot.calls == [("spectator", PA, "na1")]
         riot.game = {"gameId": 5300000001, "platformId": "NA1", "participants": [{"puuid": PA}]}
         await bot.tick(t + PR.SLOW_S)
@@ -223,12 +223,13 @@ def test_link_cache_ttl_and_stale_on_error():
     assert lc.peek(G) is None
     assert set(lc.get(G)) == {str(A)} and lc.user(G, A)["puuid"] == PA
     lc.get(G)
-    assert s.n == 1                                     # 5 分钟内用缓存
-    now[0] = 301
+    assert s.n == 1                                     # 60 秒内用缓存（建议 5：/解绑 最多 1 分钟生效）
+    assert L.TTL_S == 60.0
+    now[0] = 61
     s.fail = True
     assert set(lc.get(G)) == {str(A)} and s.n == 2       # 中转连不上：继续用旧表
     assert lc.get(G) and s.n == 2                        # 1 分钟后再试
-    now[0] = 362
+    now[0] = 122
     lc.get(G)
     assert s.n == 3
 
@@ -274,7 +275,7 @@ def test_register_puts_the_whole_list():
 def test_install_scripts_are_safe():
     d = os.path.join(ROOT, "cloudbot")
     ins = open(os.path.join(d, "install.sh"), encoding="utf-8").read()
-    assert "chmod 600" in ins and "/etc/seamstress-cloudbot.env" in ins and "systemctl enable --now" in ins
+    assert "chmod 600" in ins and "/etc/seamstress-cloudbot.env" in ins and 'systemctl enable "${SVC}"' in ins
     for pkg in ("ffmpeg", "libopus0", "espeak-ng", "python3-venv"):
         assert pkg in ins
     assert "< /dev/tty" in ins                             # curl | bash 时从终端读密钥

@@ -5,6 +5,8 @@
   发出去的请求永远不超过这两个窗口；生产密钥的额度更大，用 RIOT_RATE 环境变量改（见 config.py）。
 - 429：按 `Retry-After`（秒）整体暂停（所有请求一起等），然后重试；没有这个头 → 指数退避 1、2、4 秒。最多重试 `MAX_RETRIES` 次。
 - 5xx / 连不上：退避后重试同样次数；404 = 没有（不在对局里 / 对局详情还没出来）→ None。
+- REVIEW-1 B1：重试完还不行（5xx、连不上、429 用完、200 但不是 JSON）→ `RiotUnavailable`，**不**返回 None：
+  调用方要能分清"Riot 明确说没有"（404）和"这次不知道"，后者不能当成对局结束。
 - 401 / 403：密钥无效或过期（个人密钥 24 小时过期）→ `RiotAuthError`，调用方记一次日志。
 
 不记任何请求地址里的 puuid（日志只写接口名和状态码）。
@@ -35,6 +37,10 @@ TIMEOUT = 10.0
 
 class RiotAuthError(Exception):
     """密钥无效 / 过期（401、403）。"""
+
+
+class RiotUnavailable(Exception):
+    """这次没拿到确定的答案（5xx / 连不上 / 429 重试用完）：不等于 404。"""
 
 
 def platform_of(region: str, default: str = "na1") -> str:
@@ -110,7 +116,7 @@ class RiotClient:
         self.calls = 0                       # 真正发出去的请求数（测试 / 日志）
 
     def _get(self, host: str, path: str, what: str, params: dict | None = None):
-        """→ JSON | None（404）。429 / 5xx / 连不上 → 退避重试；重试完还不行 → None（这次当没查到，下次再说）。"""
+        """→ JSON | None（404）。429 / 5xx / 连不上 → 退避重试；重试完还不行 → RiotUnavailable（B1：不当成 404）。"""
         url = f"https://{host}.api.riotgames.com{path}"
         for attempt in range(self.retries + 1):
             self.limiter.acquire()
@@ -127,7 +133,10 @@ class RiotClient:
                 try:
                     return r.json()
                 except ValueError:
-                    return None
+                    log.info("Riot %s 返回的不是 JSON", what)
+                    if attempt < self.retries:
+                        self.sleep(2 ** attempt)
+                    continue
             if code == 404:
                 return None
             if code in (401, 403):
@@ -144,11 +153,12 @@ class RiotClient:
             log.info("Riot %s HTTP %s", what, code)
             if attempt < self.retries:
                 self.sleep(2 ** attempt)
-        return None
+        raise RiotUnavailable(what)
 
     # ---- 接口
     def active_game(self, puuid: str, platform: str):
-        """spectator-v5：正在进行的对局（CurrentGameInfo：gameId、platformId、participants[].puuid …）；不在对局里 → None。"""
+        """spectator-v5：正在进行的对局（CurrentGameInfo：gameId、platformId、participants[].puuid …）；不在对局里（404）→ None；
+        Riot 出错 → RiotUnavailable。"""
         return self._get(platform_of(platform), f"/lol/spectator/v5/active-games/by-summoner/{quote(puuid, safe='')}", "spectator")
 
     def match(self, match_id: str, platform: str):

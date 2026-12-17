@@ -11,8 +11,10 @@
 - VOICE           1 = 战报发完进语音念一段（经典版，espeak-ng）；0 = 不念（默认 1）
 - VOICE_VOLUME    0–1（默认 0.8）
 - RIOT_RATE       Riot 限流窗口，"次数:秒,次数:秒"（默认个人密钥 "20:1,100:120"；换生产密钥后改大）
-- MEMBERS_INTENT  1 = 申请 Server Members 意图（默认 1；在线状态要靠成员缓存才收得到）
-- LOG_LEVEL       INFO / DEBUG（默认 INFO）
+- MEMBERS_INTENT  1 = 申请 Server Members 意图（默认 1；在线状态要靠成员缓存才收得到）。
+                  0 时进语音事件里的成员常常没有在线状态：main 只在有 activity 时才顺手喂（空列表不当成"关了游戏"，REVIEW-1 建议 1）
+- LOG_LEVEL       INFO / DEBUG（默认 INFO）。DEBUG 只放开 cloudbot.* 自己的日志；discord.py（含 'discord.gateway' 的原始网关事件）
+                  和 urllib3 固定 INFO 以上，不会把没绑定的人的事件 / 带 puuid 的请求地址写进日志（main.setup_logging，REVIEW-1 S3）
 """
 from __future__ import annotations
 

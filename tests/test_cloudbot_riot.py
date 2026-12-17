@@ -91,7 +91,8 @@ def test_429_honours_retry_after_for_everyone():
 
 def test_429_without_header_backs_off_exponentially_then_gives_up():
     c, s, ck = client([Resp(429)] * 10)
-    assert c.active_game("p", "na1") is None
+    with pytest.raises(R.RiotUnavailable):                 # B1：重试用完 ≠ 404
+        c.active_game("p", "na1")
     ts = [t for t, *_ in s.calls]
     assert len(ts) == R.MAX_RETRIES + 1
     gaps = [round(b - a, 3) for a, b in zip(ts, ts[1:])]
@@ -102,7 +103,19 @@ def test_server_errors_and_network_retry_then_none():
     c, s, ck = client([Resp(503), requests.ConnectionError("x"), Resp(200, {"ok": 1})])
     assert c.match("NA1_1", "na1") == {"ok": 1}
     c2, s2, _ = client([Resp(500)] * 10)
-    assert c2.match("NA1_1", "na1") is None and len(s2.calls) == R.MAX_RETRIES + 1
+    with pytest.raises(R.RiotUnavailable):
+        c2.match("NA1_1", "na1")
+    assert len(s2.calls) == R.MAX_RETRIES + 1
+    c3, s3, _ = client([requests.ConnectionError("x")] * 10)
+    with pytest.raises(R.RiotUnavailable):
+        c3.active_game("p", "na1")
+
+
+def test_only_404_means_not_found():
+    c, _s, _ = client([Resp(404)])
+    assert c.active_game("p", "na1") is None
+    c, _s, _ = client([Resp(200, None), Resp(200, {"gameId": 3})])      # 200 但不是 JSON：重试，不当 404
+    assert c.active_game("p", "na1") == {"gameId": 3}
 
 
 def test_bad_key_raises():

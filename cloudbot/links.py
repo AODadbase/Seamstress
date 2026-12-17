@@ -1,5 +1,6 @@
 """绑定表：Discord 用户 → {riot_id, puuid, region}。绑定 / 解绑都在中转（斜杠命令、OAuth），这里只读：
-GET <RELAY_URL>/cloud/links?guild=<服务器 id>，`Authorization: Bearer <CLOUD_SECRET>`。每个服务器缓存 5 分钟；
+GET <RELAY_URL>/cloud/links?guild=<服务器 id>，`Authorization: Bearer <CLOUD_SECRET>`。每个服务器缓存 60 秒（REVIEW-1 建议 5：
+/解绑 最多 1 分钟后云端就不再带上他；中转不推送变更，60 秒一次的请求量很小）；
 中转连不上时继续用旧表（没有旧表 → 当没人绑定），1 分钟后再试。绑定表只在内存里，不写盘、不进日志。"""
 from __future__ import annotations
 
@@ -12,7 +13,7 @@ import requests
 
 log = logging.getLogger(__name__)
 
-TTL_S = 300.0
+TTL_S = 60.0
 RETRY_S = 60.0
 SNOWFLAKE_RE = re.compile(r"^\d{15,21}$")
 
