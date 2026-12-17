@@ -14,8 +14,8 @@ NODE = shutil.which("node")
 
 EXPECTED = {"oauth_start_redirects_with_connections_scope", "oauth_callback_links_the_riot_connection",
             "oauth_callback_without_riot_connection_points_to_slash_command", "cloud_links_requires_the_shared_secret",
-            "slash_link_with_riot_id_requires_icon_change", "slash_link_pending_expires_after_two_minutes",
-            "slash_link_errors_and_oauth_button", "slash_unlink", "official_app_key_fetched_for_slash_commands",
+            "slash_link_with_riot_id_requires_icon_change", "slash_link_pending_expires_after_ten_minutes",
+            "slash_link_errors_and_riot_id_hint", "slash_unlink", "official_app_key_fetched_for_slash_commands",
             "report_buttons_still_work",
             # REVIEW-1：S7 token / 原子 state / 只认 verified / 每服务器上限；S2 限流 / 429；建议 4；S4 云端让路
             "s7_link_token_is_bound_to_the_user", "s7_state_take_is_atomic", "s7_only_verified_riot_connections",
