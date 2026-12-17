@@ -1,13 +1,15 @@
 """注册官方 Seamstress 机器人的斜杠命令：/绑定 /link（riot_id、region 两个可选项）、/解绑 /unlink。
 
-命令由中转处理（官方应用的交互端点 = <官方中转>/discord/interactions，见 relay/src/index.js 的 slashCommand）；这里只是告诉 Discord
-"有这几个命令"。改了命令的定义才需要再跑一次（PUT 整组覆盖，重复跑没有副作用）。
+命令由中转处理（官方应用的交互端点 = <官方中转>/discord/interactions，见 relay/src/index.js 的 slashCommand）；这里告诉 Discord
+"有这几个命令"，并且 env 里有 RELAY_URL 时顺手把官方应用的交互端点（Interactions Endpoint URL）指到中转——没指过去的话
+/绑定 和战报上的按钮都没反应。改了命令的定义才需要再跑一次（PUT 整组覆盖，重复跑没有副作用）。
 
 用法（在服务器上，install.sh 装好之后）：
     sudo /opt/seamstress/cloudbot/register.sh            # 读 /etc/seamstress-cloudbot.env 里的 DISCORD_TOKEN
 或者在任何装了 Python + requests 的电脑上（仓库根目录）：
     DISCORD_TOKEN=… python -m cloudbot.register_commands [--guild 服务器id] [--dry-run]
 --guild：只注册到这个服务器（立刻生效，测试用）；不带 = 全局命令（所有服务器）。
+--no-endpoint：不动交互端点。
 """
 from __future__ import annotations
 
@@ -79,22 +81,58 @@ def register(token: str, guild: str = "", session=None) -> list:
     return r.json()
 
 
+def set_endpoint(token: str, relay_url: str, session=None) -> tuple[bool, str]:
+    """把官方应用的交互端点指到 <中转>/discord/interactions。已经是 → (True, "already")；改成功 → (True, "set")；
+    失败 → (False, 原因)。Discord 保存前会向这个地址发一次签名 PING，中转（OFFICIAL_APP_ID / OFFICIAL_BOT_TOKEN 已设）会回 PONG。"""
+    s = session or requests
+    relay = str(relay_url or "").strip().rstrip("/")
+    if not relay.startswith("https://"):
+        return False, "RELAY_URL 不是 https:// 开头"
+    endpoint = relay + "/discord/interactions"
+    h = {"Authorization": "Bot " + token}
+    r = s.get(API + "/applications/@me", headers=h, timeout=15)
+    r.raise_for_status()
+    if str(r.json().get("interactions_endpoint_url") or "") == endpoint:
+        return True, "already"
+    r = s.patch(API + "/applications/@me", headers=h, json={"interactions_endpoint_url": endpoint}, timeout=30)
+    if r.status_code >= 400:
+        return False, f"Discord HTTP {r.status_code}: {r.text[:300]}"
+    return True, "set"
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--guild", default="", help="只注册到这个服务器（立即生效）")
     ap.add_argument("--dry-run", action="store_true", help="只打印要注册的命令")
     ap.add_argument("--env-file", default=ENV_FILE)
+    ap.add_argument("--no-endpoint", action="store_true", help="不设置交互端点（Interactions Endpoint URL）")
     a = ap.parse_args(argv)
     if a.dry_run:
         print(json.dumps(commands(), ensure_ascii=False, indent=2))
         return 0
-    token = os.environ.get("DISCORD_TOKEN") or read_env_file(a.env_file).get("DISCORD_TOKEN", "")
+    env = read_env_file(a.env_file)
+    token = os.environ.get("DISCORD_TOKEN") or env.get("DISCORD_TOKEN", "")
     if not token:
         print(f"没有 DISCORD_TOKEN（环境变量或 {a.env_file}）", file=sys.stderr)
         return 2
     done = register(token, a.guild)
     print("已注册：" + "、".join("/" + c.get("name", "?") for c in done))
-    return 0
+    relay = os.environ.get("RELAY_URL") or env.get("RELAY_URL", "")
+    if a.no_endpoint or not relay:
+        if not a.no_endpoint:
+            print("没有 RELAY_URL：交互端点没动。到开发者后台 › General Information › Interactions Endpoint URL 填 <官方中转>/discord/interactions")
+        return 0
+    try:
+        ok, why = set_endpoint(token, relay)
+    except Exception as e:   # noqa: BLE001 — 命令已经注册好了，端点失败只提示
+        ok, why = False, str(e)[:300]
+    endpoint = relay.rstrip("/") + "/discord/interactions"
+    if ok:
+        print(("交互端点已经是 " if why == "already" else "交互端点已设为 ") + endpoint)
+        return 0
+    print(f"交互端点没设上（{why}）。确认中转已经 wrangler deploy、OFFICIAL_APP_ID / OFFICIAL_BOT_TOKEN 都设了，"
+          f"再跑一次；或者到开发者后台 › General Information › Interactions Endpoint URL 手动填 {endpoint}", file=sys.stderr)
+    return 3
 
 
 if __name__ == "__main__":

@@ -188,7 +188,7 @@ await t("official_start_redirects_to_discord", async () => {
   const loc = new URL(r.headers.get("Location"));
   ok(loc.origin + loc.pathname === "https://discord.com/oauth2/authorize", loc.href);
   const q = Object.fromEntries(loc.searchParams);
-  ok(q.client_id === OFF_APP && q.scope === "bot" && q.permissions === "52224" && q.response_type === "code" && q.state === STATE, JSON.stringify(q));
+  ok(q.client_id === OFF_APP && q.scope === "bot" && q.permissions === "3197952" && q.response_type === "code" && q.state === STATE, JSON.stringify(q));
   ok(q.redirect_uri === ORIGIN + "/discord/official/callback", q.redirect_uri);
   ok(!loc.href.includes(OFF_SECRET) && !loc.href.includes(OFF_TOKEN), "no secrets in the URL");
   ok((await get(env, "/discord/official/start?state=xyz")).status === 400, "bad state");

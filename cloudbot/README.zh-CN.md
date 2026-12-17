@@ -15,26 +15,96 @@
 
 ---
 
-## 你（George）要做的事，一共 8 步
+## 你（George）要做的事：从零开始，一共 9 步
 
-> ⚠️ **关于旧版（`db44a06`）**：目前**还没有人装过**旧版云端机器人，正常按下面 8 步全新安装就行，这一条可以跳过。
-> 但凡有哪台机器是用 `db44a06` 的安装脚本装过的：**不要运行那台机器上本地的 `/opt/seamstress/cloudbot/update.sh`**
-> （那份还是旧脚本，归服务用户所有、没有任何检查，以 root 运行它不安全，也不会把服务换成加固版），**直接重跑第 3 步的 `curl` 命令**。
-> 安装脚本会把旧目录挪走、重新拉一份归 root 的代码、换上加固的 systemd 服务，并删掉旧版往 `/root/.gitconfig` 里加的
-> `safe.directory=/opt/seamstress`。如果已经误跑了旧的 `update.sh`，机器人启动时日志里会有一行
-> `代码目录可被服务用户写入……`：照样重跑第 3 步的命令就好。
+> 这一版按"什么都还没有"的顺序写：先建 Discord 应用 → 拿 Riot 密钥 → 部署官方中转 → 开 Oracle 服务器装机器人 → 注册命令 → 拉进服务器 → 试。
+> 已经做过的步骤（比如已经有官方 Seamstress 应用、已经部署过中转）直接跳过，按里面写的"检查"核对一下就行。
+> 全部做完大约 1 小时（不算等 Riot 批长期密钥的时间）。**标 ✋ 的是只能你自己动手的**（要登录你的账号、绑卡、点授权）。
 
-下面每一步都写了点哪里。全部做完大约 40 分钟（不算等 Riot 批密钥的时间）。
+**先准备一个记事本**，下面会陆续拿到这些值，都记进去（除了最后两列，其余都是机密，别发到群里）：
 
-### 第 1 步：注册 Oracle Cloud 永久免费账号
+| 名字 | 在哪拿 | 用在哪 |
+|---|---|---|
+| Application ID（应用 ID） | 第 1 步 | 中转 `wrangler.toml` 的 `OFFICIAL_APP_ID`、邀请链接 |
+| Bot Token | 第 1 步 | 中转 `OFFICIAL_BOT_TOKEN` + 服务器 `DISCORD_TOKEN`（同一个） |
+| Client Secret | 第 1 步 | 中转 `OFFICIAL_CLIENT_SECRET` |
+| Riot API 密钥 `RGAPI-…` | 第 2 步 | 中转 `RIOT_API_KEY` + 服务器 `RIOT_API_KEY` |
+| 官方中转地址 `https://seamstress-relay.….workers.dev` | 第 3 步 | 服务器 `RELAY_URL`、Discord 的 Redirect、软件 |
+| CLOUD_SECRET | 第 6 步自动生成 | 中转 + 服务器（同一串） |
+| 服务器公网 IP | 第 5 步 | ssh 登录 |
+
+> ⚠️ **关于旧版（`db44a06`）**：目前**还没有人装过**旧版云端机器人，这一条可以跳过。用 `db44a06` 的安装脚本装过的机器：
+> **不要运行那台机器上本地的 `/opt/seamstress/cloudbot/update.sh`**（旧脚本、没有任何检查），**直接重跑第 6 步的 `curl` 命令**——
+> 它会把旧目录挪走、重新拉一份归 root 的代码、换上加固的 systemd 服务，并删掉旧版加的 `safe.directory=/opt/seamstress`。
+
+### 第 1 步 ✋：Discord 开发者后台，建（或检查）官方 Seamstress 应用
+
+打开 <https://discord.com/developers/applications> ，用你的 Discord 账号登录。
+
+1. 还没有应用：右上角 **New Application** → 名字填 `Seamstress` → 勾同意 → **Create**。已经有了就点进去。
+2. 左边 **General Information**：复制 **Application ID**，记下来。（**Interactions Endpoint URL** 先不用管，第 7 步脚本会自动填。）
+   顺便可以上传头像（仓库里 `assets/` 有图标）。
+3. 左边 **Bot**：
+   - **Reset Token** → 确认 → 复制 Token，记下来（只显示这一次；以后重置了，旧的立刻失效，中转和服务器两处都要换）。
+     如果中转里已经设过 `OFFICIAL_BOT_TOKEN`、你手上还有那个 token，就别重置，直接用它。
+   - **Public Bot**：想让别人也能把机器人拉进他们的服务器就开着；只给自己的服务器用可以关掉。
+   - 往下找到 **Privileged Gateway Intents**，打开 **PRESENCE INTENT** 和 **SERVER MEMBERS INTENT** → 页面底部 **Save Changes**。
+     （**MESSAGE CONTENT INTENT** 不用开。语音状态 Voice States 不是特权意图，不用在这里开。）
+     100 个服务器以内直接开就能用；超过 100 个服务器 Discord 要求做应用验证（Verification）并单独申请这两个意图。
+4. 左边 **OAuth2**：
+   - **Client Secret** → **Reset Secret** → 复制，记下来。（Client ID 就是 Application ID。）
+   - **Redirects** → **Add Redirect**，加**两条**（第 3 步拿到中转地址后再回来填也行）：
+     `https://<官方中转地址>/discord/official/callback`（软件里"一键加官方机器人"用）
+     `https://<官方中转地址>/link/callback`（`/绑定` 用 Discord 关联绑定 Riot 账号用）
+     → **Save Changes**。
+
+### 第 2 步 ✋：申请 Riot API 密钥
+
+1. 打开 <https://developer.riotgames.com> ，右上角 **LOGIN** 用你的 Riot 账号登录。
+2. 首页（Dashboard）就有 **Development API Key**：点 **Regenerate API Key** → 复制 `RGAPI-…`。**这个 24 小时就过期**，先拿来把整套装起来、测试。
+3. 长期用：上面菜单 **Register Product** → 选 **Personal API Key** → 写产品名（Seamstress Discord Bot）和用途
+   （"Discord bot for my own community: after a game ends, fetch match-v5 / spectator-v5 for players who linked their Riot ID, to post a match summary"）→ 提交。
+   批下来以后在 **Apps** 里能看到不过期的密钥，到时候按「日常维护 › 换 Riot 密钥」两处都换掉。个人密钥的额度是每秒 20 次、每 2 分钟 100 次，机器人默认就按这个限流。
+   用户多了（同时在线打游戏的绑定用户超过几十人）要申请 **Production API Key**，批下来后在 `/etc/seamstress-cloudbot.env` 加一行
+   `RIOT_RATE=500:10,30000:600`（按批给你的额度填）。
+4. 能再登记一个产品（例如 "Seamstress Relay (linking)"）的话，**中转和服务器用两把不同的密钥更好**：Riot 额度按密钥算，
+   玩家刷 `/绑定` 挤不到云端查战报的额度。拿不到第二把就用同一把（中转那边已经限流，遇到 429 也会整体停下来等）。
+
+### 第 3 步：部署官方中转（Cloudflare Workers，免费）
+
+在**你自己的电脑**上做。要先装 **Node.js LTS**（<https://nodejs.org>）和 git，有一个 Cloudflare 账号（免费的就行，✋ 注册在 <https://dash.cloudflare.com/sign-up>）。
+
+1. 拿到代码并进 `relay` 目录：
+   ```bash
+   git clone https://github.com/AODadbase/seamstress.git
+   cd seamstress/relay
+   ```
+2. 用记事本 / VS Code 打开 `relay/wrangler.toml`，把 `OFFICIAL_APP_ID = ""` 改成你的 Application ID，例如 `OFFICIAL_APP_ID = "1234567890123456789"`；
+   `DEFAULT_REGION = "na1"` 改成你们大多数人在的服（`na1` / `euw1` / `kr` / `jp1` / `oc1` / `sg2` …）。保存。
+3. 登录 Cloudflare 并设机密（每条命令回车后提示 `Enter a secret value`，粘贴对应的值再回车；输入时不显示）：
+   ```bash
+   npx --yes wrangler@3 login                              # ✋ 浏览器里登录 Cloudflare、点 Allow
+   npx --yes wrangler@3 deploy                             # 第一次部署（先把 Worker 建出来，才能设机密）
+   npx --yes wrangler@3 secret put OFFICIAL_BOT_TOKEN      # 第 1 步的 Bot Token
+   npx --yes wrangler@3 secret put OFFICIAL_CLIENT_SECRET  # 第 1 步的 Client Secret
+   npx --yes wrangler@3 secret put RIOT_API_KEY            # 第 2 步的 RGAPI-…（中转用的那把）
+   ```
+   `wrangler deploy` 最后会打印 `https://seamstress-relay.<你的子域>.workers.dev`：这就是**官方中转地址**，记下来。
+   第一次用 Workers 时 Cloudflare 会让你起一个 `workers.dev` 子域，随便起。
+4. **检查**：浏览器打开 `https://<官方中转地址>/ping`，看到 `"official":true` 就对了。是 `false` → 机密没设上或 `OFFICIAL_APP_ID` 没改，重做 2–3。
+5. 回到第 1 步的 OAuth2 › Redirects，把两条地址填好保存（如果刚才没填）。
+
+`CLOUD_SECRET` 先不设，第 6 步服务器会生成一串，再回来设。
+
+### 第 4 步 ✋：注册 Oracle Cloud 永久免费账号
 
 1. 打开 <https://www.oracle.com/cloud/free/> ，点 **Start for free**。
 2. 填邮箱、国家 / 地区，验证邮箱；设置密码、账户名（Cloud Account Name，随便起，例如 `seamstress`）。
 3. **Home Region（主区域）选了就不能改**：选离你的玩家近、容量比较多的，例如 `US West (San Jose)`、`US East (Ashburn)`、`Japan East (Tokyo)`。
-4. 填地址、手机，最后一步要绑信用卡做身份验证（**不会扣钱**：只用 Always Free 的东西就不会产生费用）。
-5. 等几分钟，收到 "Your Oracle Cloud account is fully provisioned" 邮件后登录 <https://cloud.oracle.com> 。
+4. 填地址、手机，最后一步要绑信用卡做身份验证（**不会扣钱**：只用标了 Always Free 的东西就不会产生费用；账户保持 Free Tier，不要点 Upgrade）。
+5. 等几分钟到几小时，收到 "Your Oracle Cloud account is fully provisioned" 邮件后登录 <https://cloud.oracle.com> 。
 
-### 第 2 步：建一台永久免费的服务器（实例）
+### 第 5 步 ✋：建一台永久免费的服务器（实例）
 
 1. 登录后点左上角 **☰ → Compute（计算）→ Instances（实例）**，左边 **Compartment** 用默认（root），点 **Create instance**。
 2. **Name**：`seamstress-bot`。
@@ -47,7 +117,10 @@
 5. **Add SSH keys**：选 **Generate a key pair for me**，点 **Save private key** 把私钥（`ssh-key-日期.key`）存好——丢了就登录不上了。
 6. **Boot volume** 不用改。点最下面 **Create**。等状态变成绿色 **RUNNING**，记下右边的 **Public IP address**。
 
-### 第 3 步：ssh 上去，执行一条命令
+> Oracle 会回收"长期闲置"的免费实例（7 天里 CPU、网络、内存都很低）。机器人一直连着 Discord，正常不会被判闲置；
+> 万一收到回收预警邮件，回到这里看看实例还在不在。
+
+### 第 6 步：ssh 上去，执行一条命令装机器人
 
 **Windows**（PowerShell）：
 
@@ -63,90 +136,51 @@ chmod 600 ~/Downloads/ssh-key-日期.key
 ssh -i ~/Downloads/ssh-key-日期.key ubuntu@公网IP
 ```
 
-第一次连会问 `Are you sure you want to continue connecting`，输入 `yes`。登录进去以后执行：
+第一次连会问 `Are you sure you want to continue connecting`，输入 `yes`。登录进去以后执行（`REF` 换成最新的版本 tag，
+在 <https://github.com/AODadbase/seamstress/tags> 看；要包含这份说明对应的改动，至少是 `v2.2.1`）：
 
 ```bash
-REF=<版本 tag 或完整 commit，例如 v2.2.0>
+REF=v2.2.1
 curl -fsSL "https://raw.githubusercontent.com/AODadbase/seamstress/${REF}/cloudbot/install.sh" | sudo SEAMSTRESS_REF="$REF" bash
 ```
 
 > **固定到一个 tag 或 commit**（不要用 `main`）：下载的安装脚本和它拉下来的代码是同一份，之后 `update.sh` 也默认跟着这个版本，
 > 要升级时明确换一个新的 tag / commit（见「日常维护」）。commit 在 GitHub 上点开那次提交，地址栏里那串 40 位的就是。
-> 这个功能还没合进 main 时，用分支：`REF=flow/cloudbot`（分支会变，只在测试时用）。
 > 仓库如果是私有的，raw 链接打不开：先 `git clone` 到服务器（用 GitHub 的个人访问令牌），`git -C /home/ubuntu/seamstress checkout <tag或commit>`，
 > 再 `sudo SEAMSTRESS_REPO=/home/ubuntu/seamstress SEAMSTRESS_REF=<tag或commit> bash /home/ubuntu/seamstress/cloudbot/install.sh`。
-> 安装脚本整个包在一个函数里、最后一行才执行：下载到一半断了不会执行半截。
 
-脚本会自己装好 Python、ffmpeg、libopus、espeak-ng，把代码放到 `/opt/seamstress`，然后**依次问你**（密钥输入时不显示）：
+脚本会自己装好 Python、ffmpeg、libopus、espeak-ng，把代码放到 `/opt/seamstress`（几分钟），然后**依次问你**（密钥输入时不显示，粘贴后直接回车）：
 
 | 问什么 | 填什么 |
 |---|---|
-| 官方 Seamstress 机器人的 Token | 和中转里 `OFFICIAL_BOT_TOKEN` 是同一个（见第 4 步） |
-| 官方中转地址 | 例如 `https://seamstress-relay.你的子域.workers.dev` |
-| CLOUD_SECRET | **直接回车**让它生成一串；屏幕上会打印出来，第 6 步要用（设好以后输入 `clear` 清屏） |
-| Riot API 密钥 | `RGAPI-…`（第 5 步；最好和中转用的不是同一把） |
-| 默认服务器 | 你们大多数人在的服：`na1`（北美）/ `euw1` / `kr` / `jp1` / `oc1` / `sg2` … |
+| 官方 Seamstress 机器人的 Token | 第 1 步的 Bot Token（和中转里 `OFFICIAL_BOT_TOKEN` 同一个） |
+| 官方中转地址 | 第 3 步的 `https://seamstress-relay.….workers.dev` |
+| CLOUD_SECRET | **直接回车**让它生成一串；屏幕上会打印出来，马上要用 |
+| Riot API 密钥 | 第 2 步的 `RGAPI-…`（最好和中转用的不是同一把） |
+| 默认服务器 | 和第 3 步 `DEFAULT_REGION` 一样 |
 | 战报语言 | `zh` 或 `en` |
 
 这些写进 `/etc/seamstress-cloudbot.env`（只有 root 能读，权限 600）。最后脚本装好 systemd 服务 `seamstress-cloudbot`（开机自启，挂了 10 秒后自动重启）。
 
-安全上做了这些（不用你管，知道就行）：代码目录 `/opt/seamstress`（含 `.venv` 和这几个脚本）归 root，机器人进程用的 `seamstress`
-用户只能读；它唯一能写的是 `/var/lib/seamstress-cloudbot` 和自己的临时目录。systemd 里开了 `ProtectSystem=strict`、`ProtectHome`、
-`NoNewPrivileges`、`PrivateTmp`、`PrivateDevices`、不给任何特权等。（新版的）`update.sh` / `register.sh` 用 sudo 运行，但只执行 root 自己的文件；
-如果发现代码目录里有不属于 root、或者属组 / 其他人可写的文件，它们会拒绝运行，让你重新跑一次安装命令（会把旧目录挪走、重新拉一份干净的）。
-**注意**：这个检查只在新版脚本里有。用 `db44a06` 装过的机器上，磁盘上的 `update.sh` 还是旧的——见本节开头的提示，直接重跑上面的 `curl` 命令。
-
-还没准备好密钥也没关系：随便填，之后 `sudo nano /etc/seamstress-cloudbot.env` 改，改完 `sudo systemctl restart seamstress-cloudbot`；
-或者重新问一遍：`curl … | sudo RECONFIGURE=1 bash`。
-
-### 第 4 步：Discord 开发者后台（官方 Seamstress 应用）
-
-打开 <https://discord.com/developers/applications> → 点官方 Seamstress 应用：
-
-1. 左边 **Bot**：
-   - 往下找到 **Privileged Gateway Intents**，打开 **PRESENCE INTENT** 和 **SERVER MEMBERS INTENT** 两个开关 → 页面底部 **Save Changes**。
-     机器人在 100 个服务器以内直接打开就能用；超过 100 个服务器 Discord 要求做应用验证（Verification）并单独申请这两个意图。
-   - **Token**：用中转里 `OFFICIAL_BOT_TOKEN` 那一个。找不到了才点 **Reset Token**——重置后旧 token 立刻失效，
-     要同时更新中转（`npx wrangler secret put OFFICIAL_BOT_TOKEN`）和服务器（`/etc/seamstress-cloudbot.env`）。
-2. 左边 **OAuth2** → **Redirects** → **Add Redirect**，填 `<官方中转地址>/link/callback`（例如 `https://seamstress-relay.xxx.workers.dev/link/callback`）→ **Save Changes**。
-   （原来的 `<官方中转>/discord/official/callback` 保留。）
-3. **语音权限**：现在的"加到服务器"链接只有发消息的权限。要在语音频道的聊天里发战报、进语音念，机器人在**语音频道**里要有
-   **查看频道、发送消息、连接、说话**。已经加过机器人的服务器：服务器设置 › 角色 › Seamstress 角色勾上 **连接 / 说话**；
-   或者让管理员用这个链接重新授权一次（把 `应用ID` 换成官方应用的 Application ID）：
-   `https://discord.com/oauth2/authorize?client_id=应用ID&scope=bot&permissions=3197952`
-
-### 第 5 步：申请 Riot API 密钥
-
-1. 打开 <https://developer.riotgames.com> ，右上角 **LOGIN** 用你的 Riot 账号登录。
-2. 首页（Dashboard）就有 **Development API Key**：点 **Regenerate API Key** → 复制 `RGAPI-…`。**这个 24 小时就过期**，先拿来测试。
-3. 长期用：上面菜单 **Register Product** → 选 **Personal API Key** → 写产品名（Seamstress Discord Bot）和用途
-   （"Discord bot for my own community: after a game ends, fetch match-v5 / spectator-v5 for players who linked their Riot ID, to post a match summary"）→ 提交。
-   批下来以后在 **Apps** 里能看到不过期的密钥。个人密钥的额度是每秒 20 次、每 2 分钟 100 次，机器人默认就按这个限流。
-   用户多了（同时在线打游戏的绑定用户超过几十人）要申请 **Production API Key**（Register Product → Production），批下来后在
-   `/etc/seamstress-cloudbot.env` 加一行 `RIOT_RATE=500:10,30000:600`（按批给你的额度填）。
-4. 密钥要放两处：服务器（第 3 步问过的 `RIOT_API_KEY`）和中转（第 6 步）。换密钥时两处都换。
-5. **建议中转和服务器用两把不同的密钥**（如果 Riot 允许你再登记一个产品，例如再 Register Product 一个 "Seamstress Relay (linking)"）：
-   Riot 的额度按密钥算，中转只在有人 `/绑定` 时用一点点，分开以后玩家刷绑定命令也挤不到云端查战报的额度。
-   拿不到第二把就用同一把：中转那边已经限流（每人每 10 分钟 5 次；每个服务器每小时 60 次，其中每个人最多占 10 次，一两个人刷不完整个服务器的额度），
-   遇到 Riot 的 429 也会整体停下来等。
-
-### 第 6 步：中转里设两个机密，重新部署中转
-
-在你自己电脑上，进仓库的 `relay` 目录（之前部署官方中转的地方）：
+**接着马上**回到你电脑上第 3 步的 `relay` 目录，把屏幕上打印的那串设进中转：
 
 ```bash
-cd relay
-npx wrangler secret put RIOT_API_KEY     # 粘贴 RGAPI-…，回车
-npx wrangler secret put CLOUD_SECRET     # 粘贴第 3 步屏幕上打印的那串（和服务器上 /etc/seamstress-cloudbot.env 里的一样）
-npx wrangler deploy                      # 部署新版中转（带 /link 和 /cloud/links）
+npx --yes wrangler@3 secret put CLOUD_SECRET     # 粘贴服务器上打印的那串
 ```
 
-`RIOT_API_KEY` 这里填第 5 步说的"中转用的那把"（只有一把就填同一把）。`CLOUD_SECRET` 现在还用来给 `/绑定` 的授权按钮签名
-（按钮只对点命令的那个人有效、10 分钟过期），所以一定要设。想单独用一串签名密钥也可以：`npx wrangler secret put LINK_TOKEN_SECRET`（可选）。
+设好以后在 ssh 窗口输入 `clear` 清屏（以后要再看：`sudo grep CLOUD_SECRET /etc/seamstress-cloudbot.env`）。
+`CLOUD_SECRET` 也用来给 `/绑定` 的授权按钮签名，所以一定要设。想单独用一串签名密钥也可以：`wrangler secret put LINK_TOKEN_SECRET`（可选）。
 
-可选：`wrangler.toml` 的 `[vars]` 里 `DEFAULT_REGION = "na1"` 改成你们的服（查不到玩家在哪个服时用）。
+还没准备好某个密钥也没关系：随便填，之后 `sudo nano /etc/seamstress-cloudbot.env` 改，改完 `sudo systemctl restart seamstress-cloudbot`；
+或者重新问一遍：`curl … | sudo RECONFIGURE=1 SEAMSTRESS_REF="$REF" bash`。
 
-### 第 7 步：注册斜杠命令
+安全上做了这些（不用你管，知道就行）：代码目录 `/opt/seamstress`（含 `.venv` 和这几个脚本）归 root，机器人进程用的 `seamstress`
+用户只能读；它唯一能写的是 `/var/lib/seamstress-cloudbot` 和自己的临时目录。systemd 里开了 `ProtectSystem=strict`、`ProtectHome`、
+`NoNewPrivileges`、`PrivateTmp`、`PrivateDevices`、不给任何特权等。`update.sh` / `register.sh` 用 sudo 运行，但只执行 root 自己的文件；
+如果发现代码目录里有不属于 root、或者属组 / 其他人可写的文件，它们会拒绝运行，让你重新跑一次安装命令（会把旧目录挪走、重新拉一份干净的）。
+安装脚本整个包在一个函数里、最后一行才执行：下载到一半断了不会执行半截。
+
+### 第 7 步：注册斜杠命令 + 交互端点
 
 回到 ssh 窗口：
 
@@ -154,30 +188,71 @@ npx wrangler deploy                      # 部署新版中转（带 /link 和 /c
 sudo /opt/seamstress/cloudbot/register.sh
 ```
 
-看到 `已注册：/link、/绑定、/unlink、/解绑` 就好了。Discord 客户端里可能要过一两分钟（或者重开 Discord）才看得到。
-想先在一个服务器里试：`sudo /opt/seamstress/cloudbot/register.sh --guild 服务器ID`（立刻生效）。
+看到这两行就好了：
 
-### 第 8 步：试一下
+```
+已注册：/link、/绑定、/unlink、/解绑
+交互端点已设为 https://seamstress-relay.….workers.dev/discord/interactions
+```
 
-1. 在服务器里输入 `/绑定`，不填参数 → 点 **用 Discord 关联绑定** → 浏览器里授权 → 页面写"已绑定 名字#tag"。
+第二行是把官方应用的 **Interactions Endpoint URL** 指到中转（`/绑定` 和战报上的按钮、下拉框都靠它；Discord 保存前会先 ping 一下中转）。
+如果第二行报"交互端点没设上"：确认第 3 步的 `/ping` 是 `"official":true`，再跑一次；还不行就到开发者后台 › General Information ›
+**Interactions Endpoint URL** 手动填那个地址 → **Save Changes**。
+
+斜杠命令在 Discord 客户端里可能要过一两分钟（或者重开 Discord）才看得到。想先在一个服务器里试：
+`sudo /opt/seamstress/cloudbot/register.sh --guild 服务器ID`（立刻生效）。
+
+### 第 8 步 ✋：把机器人拉进你的 Discord 服务器
+
+浏览器打开（`应用ID` 换成第 1 步的 Application ID），选服务器 → **授权**：
+
+```
+https://discord.com/oauth2/authorize?client_id=应用ID&scope=bot&permissions=3197952
+```
+
+`3197952` = 查看频道、发送消息、嵌入链接、附加文件、**连接、说话**。机器人在**语音频道**里要有这些权限才能在语音频道的聊天里发战报、进来念。
+（软件里"一键加官方机器人"走的也是这套权限。）已经用旧链接（只有文字权限）加过的服务器：服务器设置 › 角色 › Seamstress，勾上 **连接** 和 **说话**，
+或者用上面的链接再授权一次。语音频道单独设了权限的，记得那个频道里也给 Seamstress 角色放开。
+
+### 第 9 步：试一下
+
+1. **检查机器人在线**：Discord 成员列表里 Seamstress 是绿点。服务器上看日志：
+   ```bash
+   sudo journalctl -u seamstress-cloudbot -n 50 --no-pager
+   ```
+   有 `已连上 Discord：Seamstress#…，N 个服务器` 就对了。
+2. **绑定**：在服务器里输入 `/绑定`，不填参数 → 点 **用 Discord 关联绑定** → 浏览器里授权 → 页面写"已绑定 名字#tag"。
    - Discord 里没关联 Riot 账号（用户设置 › 关联 › 英雄联盟）的人：用 `/绑定 riot_id:名字#tag`，按提示把召唤师头像换成指定的默认头像，
      2 分钟内点 **我换好了**（防止冒充别人；绑定后可以换回去）。
    - 不想要了：`/解绑`。
-2. 进一个语音频道，开一局英雄联盟。打完后 1–8 分钟，语音频道的聊天里出现战报，机器人进来念一段再离开。
-3. 看日志：
+3. **打一局**：进一个语音频道，开一局英雄联盟（不是云顶）。打完后 1–8 分钟，**语音频道自带的文字聊天**里出现战报，机器人进来念一段再离开。
+4. 实时看日志（Ctrl+C 退出）：
+   ```bash
+   sudo journalctl -u seamstress-cloudbot -f
+   ```
+   打完一局后应该有 `对局 … 的战报已发出`、`语音播报：ok`。
 
-```bash
-sudo journalctl -u seamstress-cloudbot -f            # 实时（Ctrl+C 退出）
-sudo journalctl -u seamstress-cloudbot -n 200 --no-pager
-```
+**出问题先看这几条：**
 
-正常的日志：`已连上 Discord：Seamstress#…，N 个服务器`；打完一局后 `对局 … 的战报已发出`、`语音播报：ok`。
+| 现象 | 多半是 |
+|---|---|
+| `/绑定` 打出来没反应 / "此交互失败" | 交互端点没设（第 7 步第二行）或中转里 `OFFICIAL_*` 机密没设（`/ping` 不是 `official:true`） |
+| 绑定页面报 redirect_uri 错误 | 第 1 步 OAuth2 › Redirects 少了 `/link/callback` 那条 |
+| 日志里有 `privileged intents`，服务一直重启 | 第 1 步的 PRESENCE / SERVER MEMBERS 两个开关没开或没 Save |
+| 日志里 `Riot 密钥无效或过期` | 开发密钥过了 24 小时：两处都换（见「日常维护」） |
+| 日志里 `取绑定表失败（HTTP 401）` | 服务器和中转的 `CLOUD_SECRET` 不一样（第 6 步） |
+| 战报发了但机器人不进语音 | 语音频道里 Seamstress 没有"连接 / 说话"（第 8 步） |
+
+### 最后（可选）：让 Seamstress 软件也用上官方中转
+
+软件里"官方中转 / 官方机器人"要知道中转地址：把 `seamstress/config.py` 里的 `OFFICIAL_RELAY = ""` 填成第 3 步的地址，发一个新版本。
+不填的话，软件里"官方"选项显示"即将推出"，用户继续用自己的中转 / Webhook；云端机器人照样能用（它只认服务器上的 `RELAY_URL`）。
 
 ---
 
 ## 日常维护
 
-> ⚠️ 用 `db44a06` 装过的机器（目前还没有）：**不要运行本地的 `update.sh`**，直接重跑第 3 步的 `curl` 命令（见第 1 步前的提示）。
+> ⚠️ 用 `db44a06` 装过的机器（目前还没有）：**不要运行本地的 `update.sh`**，直接重跑第 6 步的 `curl` 命令（见第 1 步前的提示）。
 > 下面的 `update.sh` 只适用于用新版安装脚本装的机器。
 
 | 要做的 | 命令 |
@@ -186,6 +261,8 @@ sudo journalctl -u seamstress-cloudbot -n 200 --no-pager
 | 升级到新版本 | `sudo SEAMSTRESS_REF=<新 tag 或 commit> /opt/seamstress/cloudbot/update.sh`（记下来，之后的 update.sh 都跟着它） |
 | 重启 / 停止 / 状态 | `sudo systemctl restart seamstress-cloudbot` / `stop` / `status` |
 | 改密钥 | `sudo nano /etc/seamstress-cloudbot.env`，然后重启 |
+| 换 Riot 密钥（开发密钥 24 小时过期 / 长期密钥批下来） | 服务器：`sudo nano /etc/seamstress-cloudbot.env` 改 `RIOT_API_KEY` 再重启；电脑上 `relay` 目录：`npx --yes wrangler@3 secret put RIOT_API_KEY` |
+| 改了 `wrangler.toml` / 中转代码 | 电脑上 `relay` 目录：`npx --yes wrangler@3 deploy` |
 | 关掉语音播报 | env 文件里 `VOICE=0`，然后重启 |
 | 看日志 | `sudo journalctl -u seamstress-cloudbot -f` |
 
@@ -243,3 +320,7 @@ sudo journalctl -u seamstress-cloudbot -n 200 --no-pager
   每人最多占 10 次（R2）；限流计数在 Durable Object 里原子地检查并记（R3）；所有权检查也拒绝属组 / 其他人可写的文件，并且不再因为 `.venv`
   里的符号链接（权限位永远是 777）误判（R4）；重连后离开时刻用最后一次看到在语音的时刻（R5）；重建时空的在线状态不喂（R6）；跨服务器两边各一份的说明（R7）。
   **部署步骤的变化**：没有新步骤；中转要重新 `npx wrangler deploy` 一次（第 6 步）。
+- 2026-12-17 部署说明重写（从零开始）：按"Discord 应用 → Riot 密钥 → 官方中转 → Oracle → 安装 → 注册命令 → 拉进服务器 → 试"重排成 9 步（上面两条记录里的"第 N 步"是旧编号）。
+  补上了之前漏的：部署官方中转本身（`OFFICIAL_APP_ID`、`OFFICIAL_BOT_TOKEN`、`OFFICIAL_CLIENT_SECRET`）、`/discord/official/callback` redirect、
+  交互端点（`register.sh` 现在会自动把 Interactions Endpoint URL 指到 `<中转>/discord/interactions`，`--no-endpoint` 跳过）、
+  官方 OAuth 加机器人的权限加上 连接 / 说话（`OFFICIAL_PERMS` 52224 → 3197952）、排错表。
