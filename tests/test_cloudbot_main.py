@@ -295,4 +295,14 @@ def test_install_adds_swap_on_small_memory():
     assert "/proc/meminfo" in ins and "/proc/swaps" in ins
     assert "fallocate -l 2G /swapfile" in ins and "mkswap /swapfile" in ins and "swapon /swapfile" in ins
     assert "grep -qE '^/swapfile[[:space:]]' /etc/fstab" in ins
-    assert ins.index("mkswap /swapfile") < ins.index("apt-get install")
+    assert ins.index("mkswap /swapfile") < ins.index('"${APT[@]}" install')
+
+
+def test_install_waits_for_apt_lock():
+    """新开的云主机开机时 unattended-upgrades 占着 apt 锁：先等锁，apt-get 也带 Lock::Timeout。"""
+    d = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "cloudbot")
+    ins = open(os.path.join(d, "install.sh"), encoding="utf-8").read()
+    assert "DPkg::Lock::Timeout=" in ins and "/var/lib/apt/lists/lock" in ins
+    body = ins[ins.index("main() {"):]
+    assert "\n  apt-get " not in body and "\n    apt-get " not in body   # 都走 "${APT[@]}"
+    assert body.index("wait_apt\n") < body.index('"${APT[@]}" update')

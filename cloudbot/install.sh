@@ -51,12 +51,27 @@ main() {
 
   say "1/6 安装系统依赖（git、Python、ffmpeg、libopus、espeak-ng）"
   export DEBIAN_FRONTEND=noninteractive
-  apt-get update -y
-  apt-get install -y git ca-certificates curl python3 python3-venv python3-pip ffmpeg libopus0 espeak-ng
+  # 新开的云主机（Google Cloud / Oracle）开机后几分钟内 unattended-upgrades 会占着 apt 的锁 → 等它放开（最多 15 分钟），
+  # apt-get 自己也带 DPkg::Lock::Timeout 再等。中途失败重跑整条安装命令是安全的。
+  local APT=(apt-get -o DPkg::Lock::Timeout=900)
+  wait_apt() {
+    local i=0 locks=(/var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/lib/apt/lists/lock /var/cache/apt/archives/lock)
+    command -v fuser >/dev/null || return 0
+    while fuser "${locks[@]}" >/dev/null 2>&1; do
+      [ "$i" -eq 0 ] && echo "  系统正在自动更新（apt 被占用），等它结束……（通常 1–5 分钟）"
+      i=$((i + 1)); [ "$i" -ge 180 ] && die "等了 15 分钟 apt 还被占用：过一会儿重新运行这条安装命令"
+      sleep 5
+    done
+  }
+  wait_apt
+  "${APT[@]}" update -y
+  wait_apt
+  "${APT[@]}" install -y git ca-certificates curl python3 python3-venv python3-pip ffmpeg libopus0 espeak-ng
   local PY=python3
   if ! python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)'; then
     # Ubuntu 22.04 自带 3.10；Seamstress 要 3.11+（universe 里有）
-    apt-get install -y python3.11 python3.11-venv
+    wait_apt
+    "${APT[@]}" install -y python3.11 python3.11-venv
     PY=python3.11
   fi
 
