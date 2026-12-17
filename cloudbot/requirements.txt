@@ -1,0 +1,9 @@
+# 云端机器人（Linux 服务器）用的依赖；install.sh 装进 /opt/seamstress/.venv。
+# 不需要客户端的 pygame-ce / psutil / pycaw / websocket-client（那些是本机放歌 / 读客户端用的）。
+requests>=2.31
+Pillow>=10.0
+tomli>=2.0; python_version < "3.11"
+# 网关 + 语音（DAVE 端到端加密要 discord.py ≥ 2.7 + davey；传输加密 PyNaCl；编码 libopus 用系统的 libopus0）
+discord.py>=2.7.1,<2.8
+PyNaCl>=1.5,<1.6
+davey>=0.2.1,<0.3
