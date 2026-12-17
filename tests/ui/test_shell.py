@@ -26,7 +26,6 @@ STRESS = """() => {
   document.querySelector('#phase').textContent = phaseName('ChampSelect');
   document.querySelector('#c-party').classList.add('show'); document.querySelector('#party-l').textContent = t('party_chip') + ' · Leader · 4';
   document.querySelector('#c-dc').classList.add('on'); document.querySelector('#dc-l').textContent = t('dc_chip_on', {x: 'Friday squad'});
-  document.querySelector('#np-v').textContent = 'Legends Never Die (Worlds 2017 Orchestral) — Against The Current';
 }"""
 
 
@@ -321,11 +320,12 @@ def test_header_never_overflows(env, w, lang):
         if stress:
             P.js(STRESS)
         P.p.wait_for_timeout(150)
-        r = P.js("""() => { const hd = document.querySelector('header'), v = document.querySelector('#np-v').getBoundingClientRect();
-            return {sw: document.documentElement.scrollWidth, hsw: hd.scrollWidth, hcw: hd.clientWidth, title: v.width, right: v.right,
+        r = P.js("""() => { const hd = document.querySelector('header'), v = document.querySelector('#hdr-sw').getBoundingClientRect();
+            return {sw: document.documentElement.scrollWidth, hsw: hd.scrollWidth, hcw: hd.clientWidth, right: v.right,
+                    np: !!document.querySelector('#np'),
                     sw_label: document.querySelector('#hdr-sw').getAttribute('aria-label')}; }""")
         assert r["sw"] == w and r["hsw"] <= r["hcw"] + 1, (stress, r)
-        assert r["right"] <= w and (not stress or r["title"] >= 150), (stress, r)     # 歌名至少看得见 150px
+        assert r["right"] <= w and not r["np"], (stress, r)     # 2.2.x：顶栏"正在播放"胶囊已删（主角条 #mstrip 是唯一的播放控件）
         assert r["sw_label"] == {"zh": "针织成就", "en": "Stitchwork"}[lang]
     if lang == "en":
         assert "战报" not in P.js("() => document.querySelector('header').innerText")
@@ -338,8 +338,9 @@ def test_lights_only_chips_show_full_text_on_hover_and_focus(env, lang):
     悬停和键盘聚焦时可见的提示（data-tip）；战报芯片 = 状态 + 频道名（title 再换行接用法）；纯状态芯片有 role、能 Tab 到。"""
     P = page(env, w=960, h=640, lang=lang)
     P.js(STRESS)
-    # N1：顶栏切换器删除后，960 加压只到 5 档；补一块 140px 的占位（≈ 原切换器）把顶栏压到 6 档，"只留灯"的提示仍然要测到
-    P.js("() => { const i = document.createElement('i'); i.style.cssText = 'flex:none;width:140px'; document.querySelector('header .brand').after(i); }")
+    # N1：顶栏切换器删除后，960 加压只到 5 档；补一块占位把顶栏压到 6 档，"只留灯"的提示仍然要测到。
+    # 2.2.x 顶栏"正在播放"胶囊（≈ 380px）也删了：占位 = 140（原切换器）+ 380
+    P.js("() => { const i = document.createElement('i'); i.style.cssText = 'flex:none;width:520px'; document.querySelector('header .brand').after(i); }")
     P.p.wait_for_timeout(200)
     assert P.js("() => document.querySelector('header').dataset.chips") == "dot"      # WS2：芯片整组只留灯
     want = {"zh": {"c-phase": "客户端 · " + P.js("() => phaseName('ChampSelect')"), "c-dc": "战报 · Friday squad"},

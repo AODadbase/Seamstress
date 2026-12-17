@@ -159,7 +159,7 @@ def test_viewport_and_track_cannot_be_scrolled(env):
     r = P.js("""() => { document.documentElement.scrollLeft = 300; window.scrollTo(300, 0); document.body.scrollLeft = 300;
         const s = document.querySelector('#screens'); s.scrollLeft = 500;
         const far = document.querySelector('#scr-party button'); if (far) far.scrollIntoView({inline: 'start'});   // 不在屏上的那一屏
-        document.querySelector('#np-btn').focus();
+        document.querySelector('#hdr-sw').focus();
         return new Promise(res => requestAnimationFrame(() => res({x: scrollX, doc: document.documentElement.scrollLeft, body: document.body.scrollLeft,
             screens: s.scrollLeft, hd: Math.round(document.querySelector('header').getBoundingClientRect().left),
             groups: Math.round(document.querySelector('#groups').getBoundingClientRect().left)}))); }""")
@@ -184,7 +184,6 @@ STRESS = """() => {
   document.querySelector('#phase').textContent = phaseName('ChampSelect');
   document.querySelector('#c-party').classList.add('show'); document.querySelector('#party-l').textContent = t('party_chip') + ' · Leader · 4';
   document.querySelector('#c-dc').classList.add('on'); document.querySelector('#dc-l').textContent = t('dc_chip_on', {x: 'Friday squad'});
-  document.querySelector('#np-v').textContent = 'Legends Never Die (Worlds 2017 Orchestral) — Against The Current';
 }"""
 
 

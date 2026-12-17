@@ -165,21 +165,6 @@ label.sw.mo-sw,.fr label.sw.mo-sw{width:58px;height:30px}
   background-image:repeating-linear-gradient(0deg,rgba(255,255,255,.035) 0 1px,transparent 1px 3px),repeating-linear-gradient(90deg,rgba(255,255,255,.03) 0 1px,transparent 1px 3px)}
 .toast.mo .ic{width:16px;height:16px;flex:none}
 .toast.mo .sh{position:absolute;left:8%;right:8%;bottom:-10px;height:12px;border-radius:50%;background:rgba(0,0,0,.45);filter:blur(5px);z-index:-1}
-.np .mo-old{position:absolute;white-space:nowrap;pointer-events:none;font-size:15px}
-.np .mo-old span{display:inline-block}
-.np .mo-old.cut .l{animation:moDropL var(--d-base) var(--d-fold) var(--ease-exit) forwards}
-.np .mo-old.cut .r{animation:moDropR var(--d-base) var(--d-fold) var(--ease-exit) forwards}
-@keyframes moDropL{to{transform:translate(-26px,30px) rotate(-14deg);opacity:0}}
-@keyframes moDropR{to{transform:translate(26px,30px) rotate(14deg);opacity:0}}
-.np .mo-sc{position:absolute;width:44px;height:32px;margin-top:-16px;pointer-events:none;animation:moAcross var(--d-cut) var(--ease-in-out) forwards}
-/* gate U1 第 8 条（U3）：moSnip 不再无限循环。剪刀横过的 --d-cut 里开合 4 次（8 个半程 = --d-cut / 8），剪完就停 */
-.np .mo-sc .a{transform-origin:16px 16px;animation:moSnip calc(var(--d-cut) / 8) var(--ease-in-out) 8 alternate}
-.np .mo-sc .b{transform-origin:16px 16px;animation:moSnip2 calc(var(--d-cut) / 8) var(--ease-in-out) 8 alternate}
-@keyframes moAcross{0%{opacity:1}75%{opacity:1}100%{transform:translateX(var(--w));opacity:0}}
-@keyframes moSnip{from{transform:rotate(-14deg)}to{transform:rotate(2deg)}}
-@keyframes moSnip2{from{transform:rotate(14deg)}to{transform:rotate(-2deg)}}
-#np-v.mo-in{position:relative;animation:moSewIn var(--d-enter) var(--ease-out) both}
-@keyframes moSewIn{from{opacity:0;transform:translateY(-12px) rotate(-2deg)}to{opacity:1;transform:none}}
 `;
 document.head.append(css);
 
@@ -585,39 +570,6 @@ async function cutRows(rows) {
   await p;
 }
 
-// ---------- 8 换歌：剪开，再缝上 ----------
-function setupSongCut() {
-  const v = q('#np-v'), np = q('#np');
-  if (!v || !np) return;
-  let prev = v.textContent, busy = false;
-  new MutationObserver(() => {
-    const now = v.textContent;
-    if (now === prev) return;
-    const old = prev; prev = now;
-    if (!full() || busy || !old || old === '—' || !now || now === '—') return;
-    busy = true;
-    const nr = np.getBoundingClientRect(), vr = v.getBoundingClientRect();
-    const o = document.createElement('div'); o.className = 'mo-old';
-    const h = Math.ceil(old.length / 2), l = document.createElement('span'), r = document.createElement('span');
-    l.className = 'l'; r.className = 'r'; l.textContent = old.slice(0, h); r.textContent = old.slice(h);
-    o.append(l, r); o.style.left = (vr.left - nr.left) + 'px'; o.style.top = (vr.top - nr.top) + 'px';
-    o.style.maxWidth = vr.width + 'px';
-    np.append(o);
-    const sc = document.createElement('div'); sc.className = 'mo-sc';
-    sc.innerHTML = '<svg viewBox="0 0 44 32"><g class="a"><path d="M16 16 L43 13" stroke="#e8ecf4" stroke-width="2.6" stroke-linecap="round"/><circle cx="8" cy="9.5" r="5" fill="none" stroke="var(--accent)" stroke-width="2.2"/></g><g class="b"><path d="M16 16 L43 19" stroke="#c9ced8" stroke-width="2.6" stroke-linecap="round"/><circle cx="8" cy="22.5" r="5" fill="none" stroke="var(--accent)" stroke-width="2.2"/></g></svg>';
-    sc.style.left = (vr.left - nr.left - 30) + 'px'; sc.style.top = (vr.top - nr.top + vr.height / 2) + 'px';
-    sc.style.setProperty('--w', (Math.min(vr.width, o.offsetWidth) + 40) + 'px');
-    np.append(sc);
-    v.style.visibility = 'hidden';
-    requestAnimationFrame(() => o.classList.add('cut'));
-    // SKILL §4 #8：剪 --d-cut + 缝 --d-enter。走共享时钟（__moAdv 可逐帧推进），不用 setTimeout
-    wait(D.cut).then(() => {
-      v.style.visibility = ''; v.classList.remove('mo-in'); void v.offsetWidth; v.classList.add('mo-in');
-      return wait(D.enter);
-    }).then(() => { o.remove(); sc.remove(); v.classList.remove('mo-in'); busy = false; });
-  }).observe(v, {childList: true, characterData: true, subtree: true});
-}
-
 // ---------- 接到软件上 ----------
 // 钩子一律挂上，每次触发时再问 MO.level()（设置页改档位后立即生效，不用重启）
 {
@@ -654,7 +606,6 @@ function setupSongCut() {
     await api('lib_remove_song', {ids: [...sel]}); sel.clear(); await loadLib(); renderDrawer(); loadMoments();
   };
   setupProgress();
-  setupSongCut();
 }
 window.__mo = {cutRow, stitchCard, clothToast, buttonSwitch, hoverIn, hoverOut};
 }

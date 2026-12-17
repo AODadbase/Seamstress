@@ -355,3 +355,131 @@ def test_pause_keeps_song_and_resume_continues(monkeypatch):
     eng._resume()
     assert not eng.paused and eng.backend.plays >= 1 and pb.netease == song and len(played) == n_played
     assert pb.track_end >= end + 29              # 歌曲结束时间往后挪了
+
+
+def test_single_song_scene_loops_after_track_end(monkeypatch):
+    """单曲场景（如大厅只设了 Awaken）：放完要等网易云真的放完再重发同一首，不能提前 0.3 秒重发（会被忽略，网易云自己跳到别的歌）。"""
+    eng, cfg, played = make(monkeypatch)
+    eng.library.tracks["lobby"] = ["5"]
+    eng._cmd_play(cfg.moments["lobby"])
+    pb = eng.current
+    assert pb.netease == ("song", "5") and eng._loops(pb)
+    n = len(played)
+    eng._tick(0.03, pb.track_end - 0.2)          # 还没放完：不重发
+    assert len(played) == n
+    eng._tick(0.03, pb.track_end + 0.6)          # 放完了：重发同一首
+    assert played[-1] == ("song", "5") and len(played) == n + 1 and eng.current.netease == ("song", "5")
+
+
+def test_single_song_still_loops_when_marked_bad(monkeypatch):
+    eng, cfg, played = make(monkeypatch)
+    eng.library.tracks["lobby"] = ["5"]
+    eng._cmd_play(cfg.moments["lobby"])
+    pb = eng.current
+    eng.bad_songs.add("5")
+    n = len(played)
+    eng._tick(0.03, pb.track_end + 0.6)
+    assert played[-1] == ("song", "5") and len(played) == n + 1
+
+
+def test_playlist_scene_is_not_a_loop(monkeypatch):
+    eng, cfg, played = make(monkeypatch)
+    eng._cmd_play(cfg.moments["rift"])
+    assert not eng._loops(eng.current)
+
+
+def test_single_song_pulled_back_when_netease_wanders(monkeypatch):
+    eng, cfg, played = make(monkeypatch)
+    eng.library.tracks["lobby"] = ["5"]
+    eng._cmd_play(cfg.moments["lobby"])
+    pb = eng.current
+    pb.started_at -= 10
+    n = len(played)
+    monkeypatch.setattr(netease, "now_playing_title", lambda: "Legends Never Die - Against The Current")
+    eng._tarot_guard(pb, time.monotonic())
+    assert played[-1] == ("song", "5") and len(played) == n + 1 and pb.label == "song5"
+
+
+def test_playlist_label_follows_what_netease_really_plays(monkeypatch):
+    """歌单场景里网易云自己换了歌：界面歌名要跟着改成真正在放的那首。"""
+    eng, cfg, played = make(monkeypatch)
+    monkeypatch.setattr(audio.random, "choice", lambda xs: xs[0])     # 固定先放 "1"
+    eng._cmd_play(cfg.moments["rift"])
+    pb = eng.current
+    pb.started_at -= 10
+    n = len(played)
+    monkeypatch.setattr(netease, "now_playing_title", lambda: "Legends Never Die - Against The Current")
+    eng._tarot_guard(pb, time.monotonic())
+    assert len(played) == n and pb.label == "Legends Never Die" and pb.track_end is None   # 场景外的歌：时长未知
+    pb.guard_at = 0
+    monkeypatch.setattr(netease, "now_playing_title", lambda: "song3 - 歌手")              # 场景里的另一首：歌名和进度都跟过去
+    eng._tarot_guard(pb, time.monotonic())
+    assert len(played) == n and pb.song == "3" and pb.label == "song3" and pb.track_end and eng.progress()[1] == 200
+
+
+def test_single_song_pullback_gives_up_on_title_mismatch(monkeypatch):
+    eng, cfg, played = make(monkeypatch)
+    eng.library.tracks["lobby"] = ["5"]
+    eng._cmd_play(cfg.moments["lobby"])
+    pb = eng.current
+    pb.started_at -= 10
+    monkeypatch.setattr(netease, "now_playing_title", lambda: "Awaken (feat. X) - Riot")
+    n = len(played)
+    for _ in range(6):
+        pb.guard_at = 0
+        eng._tarot_guard(pb, time.monotonic())
+    assert len(played) == n + 3
+
+
+def test_single_song_mac_resends_again(monkeypatch):
+    eng, cfg, played = make(monkeypatch)
+    monkeypatch.setattr(audio.sys, "platform", "darwin")
+    eng.library.tracks["lobby"] = ["5"]
+    eng._cmd_play(cfg.moments["lobby"])
+    pb = eng.current
+    t = pb.track_end + 0.6
+    eng._tick(0.03, t)
+    n = len(played)
+    assert pb.reloop_at
+    pb.track_end = t + 200                # 重发后这首从头放（测试里的 t 是假时间）
+    eng._tick(0.03, t + 5.1)
+    assert len(played) == n + 1 and played[-1] == ("song", "5") and not pb.reloop_at
+
+
+def test_spotify_single_song_keeps_early_restart(monkeypatch):
+    eng, cfg, played = make(monkeypatch)
+    eng.library.tracks["lobby"] = ["5"]
+    eng._cmd_play(cfg.moments["lobby"])
+    pb = eng.current
+    pb.netease = None                     # 不是网易云：不用等放完
+    called = []
+    monkeypatch.setattr(eng, "_next_song", lambda p: called.append(p))
+    eng._tick(0.03, pb.track_end - 0.2)
+    assert called
+
+
+def test_label_and_length_come_back_after_offscene_detour(monkeypatch):
+    """网易云跑到场景外的歌又回到原来那首：歌名、时长都要恢复（否则歌单场景再也不换歌）。"""
+    eng, cfg, played = make(monkeypatch)
+    monkeypatch.setattr(audio.random, "choice", lambda xs: xs[0])
+    eng._cmd_play(cfg.moments["rift"])
+    pb = eng.current
+    pb.started_at -= 10
+    monkeypatch.setattr(netease, "now_playing_title", lambda: "Outside - X")
+    eng._tarot_guard(pb, time.monotonic())
+    assert pb.label == "Outside" and pb.track_end is None
+    pb.guard_at = 0
+    monkeypatch.setattr(netease, "now_playing_title", lambda: "song1 - 歌手")
+    eng._tarot_guard(pb, time.monotonic())
+    assert pb.label == "song1" and pb.track_end
+
+
+def test_guard_ignores_the_seconds_around_track_end(monkeypatch):
+    eng, cfg, played = make(monkeypatch)
+    eng._cmd_play(cfg.moments["rift"])
+    pb = eng.current
+    pb.started_at -= 10
+    label = pb.label
+    monkeypatch.setattr(netease, "now_playing_title", lambda: "Outside - X")
+    eng._tarot_guard(pb, pb.track_end + 1)
+    assert pb.label == label
