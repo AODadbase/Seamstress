@@ -15,6 +15,8 @@ import types
 
 import pytest
 
+POSIX_ONLY = pytest.mark.skipif(os.name != "posix", reason="Linux 服务器上的部署脚本 / 权限检查：需要 POSIX bash 和 os.geteuid，Windows runner 上不适用")
+
 from cloudbot import config as C, main as M, presence as PR, riot as R
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -515,6 +517,7 @@ def test_s1_install_keeps_code_root_owned_and_hardens_the_unit():
     assert "clear" in ins                                    # CLOUD_SECRET 打印后提示清屏
 
 
+@POSIX_ONLY
 @pytest.mark.parametrize("name", ["install.sh", "update.sh", "register.sh"])
 def test_s1_scripts_are_wrapped_in_main_against_truncation(name):
     src = _read(name).rstrip()

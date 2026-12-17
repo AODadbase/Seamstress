@@ -14,6 +14,8 @@ import types
 
 import pytest
 
+POSIX_ONLY = pytest.mark.skipif(os.name != "posix", reason="Linux 服务器上的部署脚本 / 权限检查：需要 POSIX bash 和 os.geteuid，Windows runner 上不适用")
+
 from cloudbot import main as M, presence as PR
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -170,6 +172,7 @@ def test_r6_scan_guild_does_not_feed_empty_activities():
 
 
 # ======================================================================= N3 / R4 / R7
+@POSIX_ONLY
 def test_n3_startup_logs_an_error_when_the_code_dir_is_writable(monkeypatch, tmp_path, caplog):
     (tmp_path / "cloudbot").mkdir()
     (tmp_path / "cloudbot" / "update.sh").write_text("#!/bin/sh\n")
@@ -199,6 +202,7 @@ def _read(name):
     return open(os.path.join(ROOT, "cloudbot", name), encoding="utf-8").read()
 
 
+@POSIX_ONLY
 def test_n3_install_removes_only_our_old_safe_directory(tmp_path):
     ins = _read("install.sh")
     line = next(x.strip() for x in ins.splitlines() if "--unset-all safe.directory" in x)
@@ -218,6 +222,7 @@ def test_n3_install_removes_only_our_old_safe_directory(tmp_path):
 FIND = '\\( ! -user root -o \\( ! -type l -perm /0022 \\) \\)'
 
 
+@POSIX_ONLY
 @pytest.mark.parametrize("name", ["install.sh", "update.sh", "register.sh"])
 def test_r4_ownership_check_rejects_group_and_world_writable(name, tmp_path):
     src = _read(name)
