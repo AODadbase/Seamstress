@@ -225,6 +225,7 @@ function render() {
   renderPhase(v);
   renderMembers(v);
   renderSetup(v);
+  if (W.FLOW && FLOW.partySplit) try { FLOW.partySplit(els.setup); } catch (e) { console.error(e); }   // 2.2 fix R2-S3："没看到队友？"（flowset.js）
   renderBets(v);
   renderBoard(); renderEarn(); renderFriends(); renderDebt();
   renderKnot(v);

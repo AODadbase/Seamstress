@@ -39,8 +39,9 @@ function clear(quiet) {
     toast(t('plx_cleared', {n: was.length}), false, {label: t('undo'), run: () => { S.items = was; S.name = nm; S.named = named; persist(); changed('add'); }});
 }
 function count() { return S.items.length; }
+// 2.2 fix（QA-2 F4）：选歌面板的“新建歌单”= 打开托盘（起好名字、空状态给“去歌曲库 / 去搜索”），不再先建一个空歌单
 function open() {
-  S.forced = true; S.open = true; paint();
+  S.forced = true; S.open = true; suggest(); paint();
   if (D) setTimeout(() => { (S.items.length ? D.name : D.go1).focus(); }, 0);
 }
 
@@ -62,13 +63,21 @@ async function suggest() {
     const r = await api('pl_suggest_name', {scene: sc, base: t('plx_auto', {x: scName(sc)})});
     const n = typeof r === 'string' ? r : r && r.name;
     if (n && my === S.seq && !S.named) { S.name = n; paintName(); }
-  } catch (e) { /* 后端还没有这个接口：用本地名 */ }
+  } catch (e) {
+    // 后端没有这个接口 / 出错：用本地名。2.2 fix（QA-2 F2）：刚启动时歌曲库可能还没读回来（openDrawer 里的 loadLib 还在路上），
+    // 本地去重用的是空列表 → 等歌曲库读完再算一次
+    try { if (typeof loadLib === 'function') await loadLib(); } catch (e2) {}
+    if (my === S.seq && !S.named) { S.name = localName(sc); paintName(); }
+  }
 }
 
 // ---------- 保存：缺的歌先进歌曲库，再建歌单并套用到场景 ----------
 async function save() {
   if (S.busy || !S.items.length) return;
-  const scene = S.scene, name = (D && D.name.value.trim()) || S.name || localName(scene);
+  const scene = S.scene;
+  let name = (D && D.name.value.trim()) || S.name || localName(scene);
+  // QA-2 F2：没手改过的自动名和现有歌单重名（起名时歌曲库还没读到）→ 按现在的歌曲库重新加序号
+  if (!S.named && Object.values(lib().playlists || {}).some(p => p.name === name)) name = localName(scene);
   S.busy = true; S.err = ''; paint();
   try {
     const L = lib();
@@ -116,7 +125,11 @@ function build(host) {
   tt.append(ttl, sub);
   const chev = el('i', 'plb-chev');
   head.append(spool, tt, chev);
-  head.onclick = () => { S.open = !S.open; if (!S.open && !S.items.length) S.forced = false; paint(); };
+  head.onclick = () => {
+    const was = S.open;
+    S.open = !S.open; if (!S.open && !S.items.length) S.forced = false;
+    if (was && !S.open) leave(() => paint()); else paint();
+  };
   const go = el('button', 'btn fill plb-go', ''); go.type = 'button'; go.onclick = save;
   bar.append(head, go);
   const body = el('div', 'plb-body');
@@ -145,14 +158,69 @@ function build(host) {
   body.append(nameRow, list, empty, err, ft);
   root.append(bar, body);
   host.append(root);
-  D = {host, root, head, n, pre, post, sub, go, body, name, list, empty, err, ft, go1};
+  D = {host, root, head, bar, n, pre, post, sub, go, body, name, list, empty, err, ft, go1};
+  // 面板大小变了（窗口缩放、DPR、列表重画）→ 重新算托盘能占多高
+  if (window.ResizeObserver) { const ro = new ResizeObserver(fitSoon); const dr = host.closest('.drawer'); ro.observe(dr || host); }
 }
+// ---------- 展开 / 收起的过渡（R2-S2）：和设置页换面板一样——opacity + 6px 上移（--d-base / --ease-out）；
+// lite 只淡入淡出（--d-lite，无位移）；off 瞬时。高度本身不做动画（托盘走文档流，列表让位一帧到位，不抖）
+function swap(node, out) {
+  const L = lvl(); if (L === 'off' || !node || !node.animate) return null;
+  const Dm = (window.MO && MO.D) || {}, EC = (window.MO && MO.EC) || {};
+  const kf = L === 'full' ? [{opacity: 0, transform: 'translateY(6px)'}, {opacity: 1, transform: 'none'}] : [{opacity: 0}, {opacity: 1}];
+  return node.animate(out ? kf.slice().reverse() : kf,
+    {duration: L === 'full' ? (out ? (Dm.fast || 160) : (Dm.base || 220)) : (Dm.lite || 150), easing: (out ? EC.in : EC.out) || 'ease-out'});
+}
+let leaving = null;
+function leave(done) {
+  const a = D && D.host.dataset.state === 'open' ? swap(D.body, true) : null;
+  if (!a) { done(); return; }
+  leaving = a;
+  a.onfinish = a.oncancel = () => { if (leaving === a) leaving = null; done(); };
+}
+
+// ---------- 托盘高度按可用空间算（R2-S2 / QA-2 G4）：960x640、1280x720@1.25 下展开托盘不能把选歌列表挤没、也不能越出面板 ----------
+// 列表（.pk-body）至少留 3 行；托盘 body 的 max-height = 面板里剩下的高度。还不够 → 面板加 plb-tight（收起"现在用的"卡片和提示行）再算一次
+const LIST_ROWS = 3;
+function fit() {
+  if (!D) return;
+  const host = D.host, dr = host.closest('.drawer');
+  if (!host.classList.contains('pk-plb') || !dr) { D.body.style.removeProperty('--plb-max'); return; }
+  const pick = host.parentElement, body = pick && pick.querySelector('.pk-body');
+  if (!body) return;
+  const st = host.dataset.state;
+  dr.style.setProperty('--plb-list-min', listMin(pick) + 'px');
+  if (st !== 'open') { dr.classList.remove('plb-tight'); D.body.style.removeProperty('max-height'); return; }
+  const calc = () => {
+    const ps = getComputedStyle(pick);
+    const bottom = Math.min(pick.getBoundingClientRect().bottom - parseFloat(ps.paddingBottom || 0),
+                            dr.getBoundingClientRect().bottom - parseFloat(ps.paddingBottom || 0));
+    const br = body.getBoundingClientRect(), hr = host.getBoundingClientRect();
+    const between = hr.top - br.bottom;                       // .pk-foot（含外边距）+ 托盘的 margin-top
+    const bar = D.bar.offsetHeight + 2;                       // 托盘头 + 上下边框
+    return Math.floor(bottom - br.top - listMin(pick) - between - bar);
+  };
+  dr.classList.remove('plb-tight');
+  let room = calc();
+  if (room < 132) { dr.classList.add('plb-tight'); room = calc(); }
+  D.body.style.maxHeight = Math.max(72, Math.min(room, 320)) + 'px';
+}
+function listMin(pick) {
+  const row = pick.querySelector('.pk-view.on .pk-row');
+  const h = row ? row.getBoundingClientRect().height : 0;
+  return Math.ceil((h > 20 && h < 90 ? h : 48) * LIST_ROWS);
+}
+let fitRaf = 0;
+const fitSoon = () => { cancelAnimationFrame(fitRaf); fitRaf = requestAnimationFrame(fit); };
+window.addEventListener('resize', fitSoon);
+
 function paintName() { if (D && document.activeElement !== D.name) D.name.value = S.name; }
 function paint() {
   if (!D) return;
   const c = S.items.length;
   const vis = c > 0 || S.forced;
-  D.host.dataset.state = !vis ? 'hidden' : S.open ? 'open' : 'peek';
+  const prev = D.host.dataset.state, next = !vis ? 'hidden' : S.open ? 'open' : 'peek';
+  D.host.dataset.state = next;
   const dr = D.host.closest('.drawer'); if (dr) dr.classList.toggle('plb-on', vis);
   D.host.inert = !vis; D.host.setAttribute('aria-hidden', String(!vis));
   const parts = t('plx_tray_n', {n: '\u0000'}).split('\u0000');      // 数字单独一个 span（放进一首时它弹一下）
@@ -188,6 +256,8 @@ function paint() {
     li.querySelector('.plb-k').textContent = String(i + 1);
     if (D.list.children[i] !== li) D.list.insertBefore(li, D.list.children[i] || null);
   });
+  fit();
+  if (next === 'open' && prev !== 'open' && prev) swap(D.body, false);
 }
 function changed() { paint(); }
 function mount(host, o) {
@@ -216,6 +286,13 @@ html:not([data-motion=full]) .plb-host{transition:none!important}   /* 2.2 fix�
 .pk-plb.plb-host .plb{border:1px solid var(--line-strong);border-radius:var(--r-md);box-shadow:none;overflow:hidden}
 .pk-plb.plb-host .plb-bar{height:52px;padding:0 10px 0 6px}
 .pk-plb.plb-host .plb-body{padding:4px 12px 12px;max-height:min(40vh,320px)}
+/* R2-S2：托盘露出时列表至少留 3 行（--plb-list-min 由 fit() 按实际行高算）；托盘 body 的 max-height 由 fit() 按剩余高度写 */
+.drawer.plb-on .pk-body{min-height:var(--plb-list-min,144px)}
+/* 矮面板里展开托盘：先收起"现在用的"卡片和提示行，给列表和托盘让地方 */
+.drawer.plb-tight :is(.pk-cur,.pk-hint){display:none}
+/* QA-2 F4 / REVIEW-2 建议 4：托盘露出来时（含"新建歌单"打开的空托盘），每行的 ＋ 常显；平时也淡淡地看得见（悬停 / 选中时全亮） */
+#pick .pk-row .pk-plb-add{opacity:.45}
+.drawer.plb-on #pick .pk-row .pk-plb-add,#pick .pk-row:is(:hover,.hl,:focus-within) .pk-plb-add{opacity:1}
 .plb{background:var(--surface-3);border-top:1px solid var(--line-strong);box-shadow:0 -14px 28px color-mix(in srgb,var(--bg-deep) 60%,transparent)}
 .plb-bar{display:flex;align-items:center;gap:12px;height:var(--plb-bar,60px);padding:0 20px 0 12px}
 .plb-head{flex:1;min-width:0;display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:var(--r-md);color:var(--text);text-align:left;

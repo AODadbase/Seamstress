@@ -2531,6 +2531,7 @@ async function poll() {
     if (window.PARTYUI) try { PARTYUI.onState(s); } catch (e) { console.error(e); }   // U5：组排页、币胶囊、粉色线结
     if (window.DEBRIEF) try { DEBRIEF.onState(s); } catch (e) { console.error(e); }   // U7：组队战报（自动展开 / 未读线结 / 选人时收起）
     if (window.MUSIC) try { MUSIC.onState(s); } catch (e) { console.error(e); }       // 2.2：配乐屏主角条 / 缝线进度 / 本局配乐线 / 换场景飞线
+    if (window.FLOW && FLOW.onState) try { FLOW.onState(s); } catch (e) { console.error(e); }   // 2.2 flow：战报没发出去 / 组排页中转提示 / 官方中转上线提示
     if (s.logs.length) {
       const log = $('#log');
       for (const l of s.logs) log.append(el('div', null, l));

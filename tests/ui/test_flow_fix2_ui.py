@@ -48,14 +48,14 @@ def test_admin_wait_can_check_later_or_stop(env):
     TS.open_sec(P, "report")
     P.p.click("#setbody .fx-offbox .btn.ghost")                       # 发给管理员
     P.p.wait_for_selector("#setbody .fx-offbox .fx-st[data-k=wait]")
-    pend = P.js("() => JSON.parse(localStorage.getItem('dcx_pend'))")
-    assert pend["verifier"] == "b" * 64                                # 本机只记 verifier
+    # R2-S4：待办存在后端（discord_official_link 时记下），不再放 localStorage
+    assert P.state["pend"]["verifier"] == "b" * 64 and not P.js("() => localStorage.getItem('dcx_pend')")
     labels = P.js("() => [...document.querySelectorAll('#setbody .fx-offbox .fx-acts .btn')].map(b => b.textContent)")
     assert labels == ["稍后再查", "我自己来加", "不等了"]
     P.p.click("text=稍后再查")
     P.p.wait_for_selector("#setbody .fx-offbox .btn.fill")
     t = txt(P, "#setbody .fx-offbox")
-    assert "已发给管理员" in t and "继续等待" in t and P.js("() => !!localStorage.getItem('dcx_pend')")
+    assert "已发给管理员" in t and "继续等待" in t and P.state.get("pend")
     n = len(calls(P, "discord_official_poll"))
     P.js("() => window.dispatchEvent(new Event('focus'))")             # 回到窗口：悄悄查一次
     P.p.wait_for_timeout(200)
@@ -64,7 +64,7 @@ def test_admin_wait_can_check_later_or_stop(env):
     P.p.wait_for_selector("#setbody .fx-offbox .fx-st[data-k=wait]")
     P.p.click("text=不等了")
     P.p.wait_for_selector("#fx-note.on")
-    assert "不会连上" in txt(P, "#fx-note") and not P.js("() => localStorage.getItem('dcx_pend')")
+    assert "不会连上" in txt(P, "#fx-note") and not P.state.get("pend") and calls(P, "discord_official_pending_drop")
     assert not P.errs
     P.close()
 
@@ -73,13 +73,13 @@ def test_admin_pending_resumes_and_links_with_system_channel(env):
     done = {"ok": True, "data": {"ok": True, "key": "k" * 32, "guild_id": "g1", "guild_name": "Friday Squad",
                                  "channels": F.GUILDS[0]["channels"], "system_channel_id": "c3"}}
     P = F.page(env, general={"discord_mode": "official"}, discord_official_poll=done)
-    P.js("() => localStorage.setItem('dcx_pend', JSON.stringify({verifier: 'd'.repeat(64), t0: Date.now()}))")
+    import time
+    P.state["pend"] = {"ok": True, "pending": True, "verifier": "d" * 64, "t0": int(time.time() * 1000)}   # 后端记着的待办（重启后）
     TS.open_sec(P, "report")
     P.p.wait_for_selector("#setbody .fx-offbox select", timeout=8000)
     assert calls(P, "discord_official_poll")[0] == {"verifier": "d" * 64}
     assert P.js("() => document.querySelector('#setbody .fx-offbox select').value") == "c3"          # 系统频道优先
     assert wait_patch(P, "general.discord_official_channel_id", "c3")
-    assert not P.js("() => localStorage.getItem('dcx_pend')")
     P.close()
 
 
@@ -110,7 +110,7 @@ def test_party_status_names_the_relay_and_split_note(env):
     P.js("() => { PARTY = {enabled: true, connected: true, role: 'solo', peers: [], relay_split: true, lobby: 3}; }")
     TS.open_sec(P, "party")
     t = txt(P, "#setbody")
-    assert "现在用的是官方中转" in t and "队友可能用的是自己的中转" in t
+    assert "现在用的是官方中转" in t and "没看到队友？可能他们没装 Seamstress，或用的是另一个中转" in t
     P.js("() => { window.__copied = []; navigator.clipboard.writeText = s => { __copied.push(s); return Promise.resolve(); }; }")
     P.p.click("#setbody .fx-split .btn.fill")
     P.p.wait_for_timeout(100)
@@ -121,7 +121,7 @@ def test_party_status_names_the_relay_and_split_note(env):
     P.js("() => { PARTY = {enabled: true, connected: true, role: 'solo', peers: [], relay_split: true, lobby: 2}; }")
     TS.open_sec(P, "party")
     t = txt(P, "#setbody")
-    assert "mine.example.workers.dev" in t and "队友可能还在用官方中转" in t
+    assert "mine.example.workers.dev" in t and "没看到队友？可能他们没装 Seamstress，或用的是另一个中转" in t
     P.p.click("#setbody .fx-split .btn.ghost")                          # 改回官方中转
     assert wait_patch(P, "general.relay_mode", "official")
     P.close()

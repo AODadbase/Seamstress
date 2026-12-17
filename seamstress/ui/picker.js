@@ -519,6 +519,10 @@ function renderSelbar() {
 }
 // 歌单编辑器：改名 / 排序 / 移出，每一步自动保存（移出可撤销）；非自建歌单只读
 async function newPlaylist(songs) {
+  // 2.2 fix（QA-2 F4）：“新建歌单”按钮 = 打开歌单托盘（起好名字，边搜边往里放，“保存并用于”一次建好）；
+  // 歌曲库勾选框“用选中的歌建歌单”带着歌，仍走下面原来的路
+  const B = PLB();
+  if (B && typeof B.open === 'function' && !(Array.isArray(songs) && songs.length)) { mountPLB(); B.open(); return; }
   try {
     const p = await W.api('pl_create', {name: tr('pk_new_pl_name'), songs: Array.isArray(songs) ? songs : []});
     sel.clear(); await W.loadLib(); openEditor(p.id, true); W.loadMoments();

@@ -112,7 +112,17 @@ FLOW.flush = flush;
 FLOW.pending = () => AS.pend.size > 0 || !!AS.busy;
 // 2.2 fix（REVIEW-1 S2 / QA-1 #4）：窗口关掉 / 退出时防抖里还没发出去的改动。
 // takePending()：交出全部待保存的 [path, value] 并清空队列（pywebview 的 closing 事件里由后端取走直接写，见 app._pull_ui_pending）。
+// 2.2 fix（QA-2 N4）：中转地址框敲好了还没离开（没触发 change）就关窗口 → 地址像样（https://….workers.dev）才一起存；
+// 测不了的地址（要 relay_check）关窗口时来不及测，不存
+function addrDraft() {
+  const i = document.querySelector('#setbody .fx-addr input'); if (!i || !i.isConnected) return;
+  const v = i.value.trim().replace(/\/+$/, ''); const g = genG();
+  if (!v || !RELAY_ADDR_RE.test(v + '/')) return;
+  if (v !== g.party_relay || g.relay_mode !== 'custom') { setG('party_relay', v); setG('relay_mode', 'custom'); }
+}
+FLOW.addrDraft = addrDraft;
 function takePending() {
+  addrDraft();
   clearTimeout(AS.timer); AS.timer = 0;
   const items = [...AS.pend].map(([p, v]) => [p, JSON.parse(JSON.stringify((typeof v === 'function' ? v() : v) ?? null))])
     .filter(([p, v]) => !same(v, serverVal(p)));
@@ -136,7 +146,7 @@ FLOW.beaconFlush = beaconFlush;
 window.addEventListener('pagehide', beaconFlush);
 window.addEventListener('beforeunload', beaconFlush);
 // 窗口被隐藏（最小化到托盘、切走）：页面还在，正常 flush（不用等 600ms）
-document.addEventListener('visibilitychange', () => { if (document.hidden && AS.pend.size) flush(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { addrDraft(); if (AS.pend.size) flush(); } });
 function retry() { const f = AS.failed.splice(0); f.forEach(([p, v]) => AS.pend.set(p, v)); flush(); }
 // 与原来 saveSettings() 相同的副作用：战报芯片、调试模式、动效档位、语言、场景卡
 function after(paths, lang0) {
@@ -226,10 +236,27 @@ const randHex = n => [...crypto.getRandomValues(new Uint8Array(n / 2))].map(b =>
 // 2. 组排同步 › 中转
 // ======================================================================
 const RELAY = {open: false, status: 'idle', token: '', step: '', err: '', reason: '', message: '', detail: '', manual: false, did1: false, did2: false, paint: null, test: ''};
+// 组排页（party.js 的 render() 里调一次，挂在"设置中转"那块后面）：同一个提示；PARTY.relay_split 变了由 FLOW.onState 刷新
+FLOW.partySplit = anchor => {
+  anchor = anchor || document.querySelector('#pt .pt-setup');
+  if (!anchor || !anchor.parentNode) return;
+  let box = anchor.parentNode.querySelector(':scope > .fx-psplit');
+  const on = !!(typeof PARTY !== 'undefined' && PARTY && PARTY.enabled && PARTY.relay_split) && !!S();
+  const key = on ? relayMode(genG()) + '|' + relayUrl(genG()) + '|' + LANG : '';
+  if (!on) { if (box) box.remove(); return; }
+  if (box && box.dataset.key === key) return;
+  if (!box) { box = el('section', 'fx-psplit'); anchor.after(box); }
+  box.dataset.key = key;
+  box.replaceChildren(splitNote(genG()));
+  // party.js 的 render() 会把页面里所有 [data-k] 的文字换成 t(data-k)：状态行的 data-k 改名，免得被冲掉
+  box.querySelectorAll('[data-k]').forEach(e => { e.dataset.fk = e.dataset.k; e.removeAttribute('data-k'); });
+};
 FLOW.party = (sec, g, ctx) => {
   const {card, row, sw} = ctx;
   row(t('party_sync'), sw('party_sync'), t('party_sync_d'));
-  const st = el('div', 'status'); st.append(el('span', 'dot'), el('span', null, partyText(PARTY)));
+  // REVIEW-1 视觉 5：开关开着、但还没组上排时不写"未开启"（挨着打开的开关很矛盾）→ "还没组排"
+  const pOn = !!(PARTY && PARTY.enabled);
+  const st = el('div', 'status'); st.append(el('span', 'dot'), el('span', null, g.party_sync && !pOn ? t('party_st_idle') : partyText(PARTY)));
   st.classList.toggle('on', !!(PARTY && (PARTY.role === 'leader' || PARTY.role === 'follower')));
   // 2.2 fix S3：组排状态下面写清现在连的是哪个中转；客户端里有队友、中转房间里却只有自己 → 多半两边中转不一样，给一键处理
   const using = relayMode(g) === 'official' ? t('relay2_using_off') : t('relay2_using_at', {x: hostOf(relayUrl(g)) || '—'});
@@ -247,15 +274,18 @@ FLOW.party = (sec, g, ctx) => {
   row(t('set_share_balance'), sw('share_balance'), t('set_share_balance_d'));
   row(t('set_debrief_auto'), sw('debrief_auto'), t('set_debrief_auto_d'));
 };
+// 2.2 fix R2-S3：客户端里有队友、中转房间里只有自己 ≥ 30 秒。可能是队友没装 / 没开 Seamstress，也可能是用了另一个中转——
+// 文案两种都说；设置页和组排页（FLOW.partySplit）用同一块
 function splitNote(g) {
   const w = el('div', 'fx-split');
   const mode = relayMode(g), off = official();
-  w.append(status('warn', t(mode === 'official' ? 'relay2_split_off' : 'relay2_split_own')));
+  w.append(status('warn', t('relay2_split2')));
   const a = el('div', 'fx-acts');
   const inv = FLOW.inviteText(g);
   if (inv) a.append(btn(t('relay2_split_copy'), 'fill', async () => { await copy(inv); note(t('relay2_copied')); }));
   if (mode === 'custom' && off) a.append(btn(t('relay2_use_official'), 'ghost', async () => {
-    setG('relay_mode', 'official'); RELAY.open = false; await flush(); renderSettings(); }));
+    setG('relay_mode', 'official'); RELAY.open = false; await flush();
+    if ($s('#settings.on')) renderSettings(); else { note(t('clip_relay_ok')); FLOW.partySplit(); } }));
   w.append(a);
   return w;
 }
@@ -406,9 +436,11 @@ window.openRelaySetup = FLOW.openRelaySetup = openRelaySetup;
 // ======================================================================
 // 3. 战报 › 发送方式（三张卡）
 // ======================================================================
-const OFF = {status: 'idle', verifier: '', by: '', t0: 0, timer: 0, err: '', channels: null, chErr: '', chLoading: false, paint: null};
+const OFF = {status: 'idle', verifier: '', by: '', t0: 0, timer: 0, err: '', channels: null, chErr: '', chLoading: false, paint: null,
+             pend: undefined, fresh: false};     // pend：后端记的"等管理员"待办（undefined = 还没问过后端）；fresh：刚连上（显示"不是这个服务器？"）
 const BOT = {status: 'idle', res: null, err: '', guild: '', paint: null, auto: false};
-const OFF_PEND = 'dcx_pend';                // 发给管理员后等他点链接：本机记 1 小时
+// 发给管理员后等他点链接：待办（verifier + 开始时间，1 小时）存在后端（2.2 fix R2-S4：打包版的 WebView 不一定保留 localStorage）
+const POLL_FATAL = ['bad_verifier', 'official_not_enabled', 'no_relay', 'old_relay', 'bad_state', 'expired'];   // QA-2 N1：再等也没用
 // 没配过任何发送方式的人（REVIEW-1 建议 1）：官方中转可用时默认就是官方机器人（推荐那张卡）
 const untouched = g => (g.discord_mode || 'webhook') === 'webhook' && !(g.discord_hooks || []).some(h => h && h.url) && !g.discord_webhook
   && !g.discord_bot_token && !g.discord_link_key;
@@ -554,15 +586,20 @@ function officialPanel(host, g, {card}) {
   const box = card(); box.classList.add('fx-offbox');
   const inner = el('div', 'fx-pad'); box.append(inner);
   OFF.paint = () => { if (inner.isConnected) paintOfficial(inner, g); };
-  resumeAdminWait();
   paintOfficial(inner, g);
+  resumeAdminWait();
+}
+async function loadPending() {
+  let r = null; try { r = await api('discord_official_pending'); } catch (e) {}
+  OFF.pend = r && r.pending && r.verifier ? {verifier: r.verifier, t0: +r.t0 || Date.now()} : null;
+  return OFF.pend;
 }
 function adminPending() {
-  let p = null; try { p = JSON.parse(localStorage.getItem(OFF_PEND) || 'null'); } catch (e) {}
+  const p = OFF.pend;
   if (p && p.verifier && Date.now() - p.t0 < 3600e3) return p;
-  if (p) { try { localStorage.removeItem(OFF_PEND); } catch (e) {} }
   return null;
 }
+function dropPending() { OFF.pend = null; api('discord_official_pending_drop').catch(() => {}); }
 function paintOfficial(host, g) {
   host.replaceChildren();
   if (OFF.status === 'wait') {
@@ -583,6 +620,7 @@ function paintOfficial(host, g) {
     if (pend) host.append(status('idle', t('dcx_admin_pending')));
     if (OFF.status === 'timeout') host.append(status('err', t('dcx_timeout')));
     if (OFF.status === 'error') host.append(status('err', OFF.err));
+    if (OFF.status === 'not_this') host.append(status('idle', t('dcx_not_this_done')));
     const a = el('div', 'fx-acts');
     const go = btn(t('dcx_add'), 'fill', () => startOfficial(go));
     a.append(go);
@@ -595,18 +633,16 @@ function paintOfficial(host, g) {
   // 已连接：服务器名 + 频道下拉
   const top = el('div', 'fx-row');
   top.append(status('ok', t('dcx_linked', {x: g[OFF_KEYS.guild] || '?'})));
-  const ch = btn(t('dcx_change_server'), 'ghost', async () => {
-    // 换服务器：先请中转吊销旧 key（REVIEW-1 建议 4），本机的 key / 官方频道一起清掉
-    busy(ch, true);
-    let r = null; try { r = await api('discord_official_unlink'); } catch (e) {}
-    busy(ch, false);
-    OFF.channels = null; OFF.status = 'idle';
-    if (r && r.general) SET = r;
-    ['discord_link_key', OFF_KEYS.id, OFF_KEYS.name, OFF_KEYS.guild].forEach(k => setG(k, ''));
-    await flush(); OFF.paint();
-  });
-  top.append(ch);
+  const ch = btn(t('dcx_change_server'), 'ghost', () => unlinkOfficial(ch, 'idle'));
+  if (!OFF.fresh) top.append(ch);
   host.append(top);
+  // REVIEW-2 建议 1：刚连上时说清楚连的是哪个服务器；不对 → 吊销这把 key、从头来（别人抢先用了链接里的 state 时也能发现）
+  if (OFF.fresh) {
+    const chk = el('div', 'fx-row fx-notthis');
+    chk.append(el('small', 'fx-quiet', t('dcx_not_this_q', {x: g[OFF_KEYS.guild] || '?'})));
+    const nb = btn(t('dcx_not_this'), 'ghost', () => unlinkOfficial(nb, 'not_this'));
+    chk.append(nb); host.append(chk);
+  }
   host.append(channelPicker(g, OFF_KEYS, {
     list: () => OFF.channels, loading: () => OFF.chLoading, err: () => OFF.chErr,
     reload: () => loadOfficialChannels(g, true),
@@ -614,6 +650,16 @@ function paintOfficial(host, g) {
   if (!OFF.channels && !OFF.chLoading && !OFF.chErr) loadOfficialChannels(g);
   host.append(testRow(g));
   host.append(officialVoiceNote(g));
+}
+// 换服务器 / 不是这个服务器：先请中转吊销旧 key（REVIEW-1 建议 4），本机的 key / 官方频道一起清掉，回到"加到服务器"
+async function unlinkOfficial(b, to) {
+  busy(b, true);
+  let r = null; try { r = await api('discord_official_unlink'); } catch (e) {}
+  busy(b, false);
+  OFF.channels = null; OFF.status = to || 'idle'; OFF.fresh = false;
+  if (r && r.general) SET = r;
+  ['discord_link_key', OFF_KEYS.id, OFF_KEYS.name, OFF_KEYS.guild].forEach(k => setG(k, ''));
+  await flush(); OFF.paint && OFF.paint();
 }
 // 官方机器人做不了语音播报（语音在本机用自己机器人的 token 连网关）：voice_status 的 official_no_voice = true 时说一声。
 // 开着语音播报 → 警告色；没开 → 一行灰字。
@@ -656,14 +702,17 @@ async function startOfficial(b) {
 async function adminOfficialMsg() {
   const r = await api('discord_official_link');
   if (!r || !r.ok || !r.url || !r.verifier) throw new Error((r && r.error) || 'link');
-  try { localStorage.setItem(OFF_PEND, JSON.stringify({verifier: r.verifier, t0: Date.now()})); } catch (e) {}
+  OFF.pend = {verifier: r.verifier, t0: Date.now()};      // 后端（discord_official_link）已经记下，重启后也能接着等
   waitOfficial(r.verifier, 'admin');
   return t('dcx_admin_off_msg', {u: r.url});
 }
-function resumeAdminWait() {
+async function resumeAdminWait() {
+  if (OFF.status === 'wait' || OFF.status === 'later') return;
+  await loadPending();
   if (OFF.status === 'wait' || OFF.status === 'later') return;
   const p = adminPending();
   if (p && !genG().discord_link_key) { OFF.t0 = p.t0; waitOfficial(p.verifier, 'admin', p.t0); }
+  else if (p) OFF.paint && OFF.paint();
 }
 function waitOfficial(verifier, by, t0) {
   clearTimeout(OFF.timer);
@@ -681,6 +730,10 @@ function waitOfficial(verifier, by, t0) {
     try { r = await api('discord_official_poll', {verifier}); } catch (e) { r = {pending: true}; }
     if (OFF.status !== 'wait' || OFF.verifier !== verifier) return;
     if (r && r.ok && r.key) { linkDone(r); return; }
+    // QA-2 N1：bad_verifier / official_not_enabled / no_relay 等再等也不会好 → 马上停，说人话（不再转圈到超时）
+    if (r && r.ok === false && (r.fatal || POLL_FATAL.includes(String(r.error || '')))) {
+      OFF.err = dcErr(r.error); stopOfficialWait('error', true); return;
+    }
     // 退避：1.5s → 3s → 5s（REVIEW-1 建议 5，少打中转）
     n++;
     OFF.timer = setTimeout(tick, n < 20 ? 1500 : n < 60 ? 3000 : 5000);
@@ -689,8 +742,8 @@ function waitOfficial(verifier, by, t0) {
 }
 function linkDone(r) {
   clearTimeout(OFF.timer);
-  try { localStorage.removeItem(OFF_PEND); } catch (e) {}
-  OFF.status = 'idle'; OFF.verifier = ''; OFF.channels = r.channels || []; OFF.chErr = '';
+  OFF.pend = null;                                   // 后端在 poll 拿到 key 时已经清掉了待办
+  OFF.status = 'idle'; OFF.verifier = ''; OFF.channels = r.channels || []; OFF.chErr = ''; OFF.fresh = true;
   setG('discord_link_key', r.key); setG(OFF_KEYS.guild, r.guild_name || ''); setG('discord_mode', 'official');
   const c = pickChannel(OFF.channels, r.system_channel_id);
   setG(OFF_KEYS.id, c ? c.id : ''); setG(OFF_KEYS.name, c ? c.name : '');
@@ -698,16 +751,19 @@ function linkDone(r) {
 }
 // "稍后再查"之后：回到窗口时悄悄查一次（不进入等待状态）
 async function checkPendingOnce() {
+  if (OFF.status === 'wait' || !S() || genG().discord_link_key) return;
+  if (OFF.pend === undefined) await loadPending();
   const p = adminPending();
-  if (!p || OFF.status === 'wait' || genG().discord_link_key) return;
+  if (!p || OFF.status === 'wait') return;
   let r = null; try { r = await api('discord_official_poll', {verifier: p.verifier}); } catch (e) { return; }
   if (r && r.ok && r.key && OFF.status !== 'wait') linkDone(r);
+  else if (r && r.ok === false && (r.fatal || POLL_FATAL.includes(String(r.error || '')))) { dropPending(); OFF.paint && OFF.paint(); }
 }
 FLOW.checkPendingOnce = checkPendingOnce;
 // drop = 连同"发给管理员"的待办一起丢掉（管理员之后再点链接，这边也收不到了——调用方负责提示）
 function stopOfficialWait(to, drop) {
   clearTimeout(OFF.timer); OFF.status = to; OFF.verifier = '';
-  if (drop) { try { localStorage.removeItem(OFF_PEND); } catch (e) {} }
+  if (drop) dropPending();
   OFF.paint && OFF.paint();
 }
 // keys = 存到哪一套（OFF_KEYS / BOT_KEYS）；src.guild() = 选中频道所在服务器的名字（选频道时一起存，QA-1 #7）
@@ -857,8 +913,10 @@ async function botLinks(g) {
   return l.invite;
 }
 async function connectBot(g, token, b) {
+  token = String(token || '').trim();
   if (!token) { BOT.status = 'err'; BOT.err = t('dcx_err_no_token'); BOT.paint && BOT.paint(); return; }
-  if (token.length < 30) { BOT.status = 'err'; BOT.err = t('dcx_err_bad_token'); BOT.paint && BOT.paint(); return; }
+  // REVIEW-1 视觉 4：太短 = 多半没复制全，不是"Token 不对"
+  if (token.length < 30) { BOT.status = 'err'; BOT.err = t('dcx_err_short_token'); BOT.paint && BOT.paint(); return; }
   if (BOT.status === 'busy') return;
   BOT.status = 'busy'; BOT.err = ''; BOT.paint && BOT.paint();
   let r;
@@ -942,6 +1000,54 @@ window.addEventListener('focus', () => {
 });
 
 // ======================================================================
+// 4b. 每次 state 轮询（index.html poll() 调 FLOW.onState(s)）：
+//   · 赛后战报没发出去（R2-S1：被限流 / 连不上…）→ toast 一次 + 顶栏战报芯片标出来，直到下一局发出去
+//   · 组排页的"没看到队友？"提示跟着 PARTY.relay_split 刷新（R2-S3）
+//   · 官方中转上线后，对还在用自己中转的人提示一次"改回官方 / 保留"（R2-S3 ①）
+// ======================================================================
+const ST = {failSeen: 0, offAsked: false};
+function failText(f) {
+  if (!f) return '';
+  return f.error === 'rate_limited' ? t('report_fail_rate') : t('report_fail', {x: dcErr(f.error)});
+}
+function paintFail(f) {
+  const c = $s('#c-dc'); if (!c) return;
+  let tag = c.querySelector('.fx-fail');
+  c.classList.toggle('fail', !!f);
+  if (!f) { if (tag) tag.remove(); c.removeAttribute('data-fail'); return; }
+  if (!tag) { tag = el('span', 'fx-fail'); c.append(tag); }
+  tag.textContent = ' · ' + t('report_fail_chip');
+  c.dataset.fail = failText(f);
+  c.title = failText(f) + '\n' + t('dc_chip_tip');
+}
+FLOW.onState = s => {
+  if (!s) return;
+  const f = s.report_fail || null;
+  if (f && f.seq && f.seq !== ST.failSeen) {
+    ST.failSeen = f.seq;
+    if (Date.now() / 1000 - (+f.t || 0) < 600) toast(failText(f), true);     // 很久以前的（窗口刚打开）只标芯片，不弹
+  }
+  paintFail(f);
+  if (document.querySelector('#pt')) FLOW.partySplit();
+  offLivePrompt();
+};
+function offLivePrompt() {
+  if (ST.offAsked || !S()) return;
+  const g = S().general || {}, off = official();
+  if (!off) return;
+  ST.offAsked = true;
+  if (!ownRelay(g) || g.relay_off_asked === off) return;
+  setG('relay_off_asked', off);                        // 只问一次（换了官方地址会再问）
+  toast(t('relay2_off_live', {x: hostOf(ownRelay(g))}), false, {label: t('relay2_use_official'), run: async () => {
+    setG('relay_mode', 'official'); setG('party_sync', true); await flush(); toast(t('clip_relay_ok'));
+    if ($s('#settings.on') && curSec === 'party') renderSettings();
+  }});
+  const tt = $s('#toast');
+  if (tt) { const k = el('button', 'toast-act fx-keep', t('relay2_keep_own')); k.type = 'button';
+    k.onclick = () => { tt.className = 'toast'; tt.querySelectorAll('.toast-act').forEach(b => b.remove()); }; tt.append(' ', k); }
+}
+
+// ======================================================================
 // 5. 样式（只用 :root token；挂在 <head>，组件之间互不依赖，UI 线程挪位置不受影响）
 // ======================================================================
 const css = `
@@ -949,7 +1055,8 @@ const css = `
 .fx-foot{display:flex;align-items:center;gap:12px;margin-left:auto;min-width:0}
 #fx-note{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text-2);opacity:0;transform:translateY(4px);pointer-events:none;
   transition:opacity var(--d-base) var(--ease-out),transform var(--d-base) var(--ease-out);min-width:0}
-#fx-note>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* QA-2 G5：提示最多两行（英文长句不再被省略号截掉） */
+#fx-note>span{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.45;overflow-wrap:anywhere}
 #fx-note.on{opacity:1;transform:none;pointer-events:auto}
 #fx-note[data-k=err]{color:color-mix(in srgb,var(--danger) 60%,var(--text))}
 #fx-saved{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);min-width:0;opacity:0;transition:opacity var(--d-base) var(--ease-out)}
@@ -1085,6 +1192,16 @@ html:not([data-motion=full]) .fx-ld{animation:fx-ld-in var(--d-lite) linear 400m
   .fx-pad{padding:12px 0}
 }
 .fx-split{padding:0 0 12px;border-bottom:1px solid var(--line)}
+/* 组排页上的同一块提示（R2-S3）：和"设置中转"行动带同一种底 */
+.fx-psplit{padding:12px 16px;border-radius:var(--r-lg);background:var(--surface-1);box-shadow:inset 0 0 0 1px var(--line)}
+.fx-psplit .fx-split{padding:0;border-bottom:0}
+.fx-psplit .fx-st{margin-top:0}
+.fx-psplit .fx-st[data-fk=warn] .dot{background:var(--warn);border-radius:1px;transform:rotate(45deg)}
+.fx-notthis{margin-top:6px}
+.fx-notthis>small{flex:1;min-width:200px;font-size:12.5px;line-height:1.55;color:var(--text-2)}
+/* R2-S1：赛后战报没发出去时，顶栏战报芯片标成警告色 */
+.chip.dc.fail{color:#FFD9A0;border-color:rgba(255,190,90,.4);background:rgba(255,190,90,.08)}
+.chip.dc.fail .dot{background:#FFBE5A;box-shadow:none}
 .fx-split .fx-acts{margin-top:8px}
 .fx-ep .fx-epurl{margin:6px 0 0 15px;font-size:12px;color:var(--text-2);overflow-wrap:anywhere}
 .fx-ep .fx-epurl code{font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;background:var(--surface-3);border:1px solid var(--line);border-radius:var(--r-sm);padding:1px 6px}
