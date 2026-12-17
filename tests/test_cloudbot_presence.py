@@ -250,3 +250,70 @@ def test_stuck_rich_game_is_not_restarted_while_still_in_game():
     m.presence(G, A, rich("In Lobby"), LA, t + 3)
     m.presence(G, A, rich("In Game"), LA, t + 4)    # 真的新开了一局
     assert kinds(m.due(t + 4)) == ["lookup"]
+
+
+# ---------------------------------------------------------------- voice_poll：Discord 不显示"正在玩"也能触发
+def test_voice_poll_without_presence_full_game():
+    m = PR.Machine(voice_poll=True)
+    m.voice(G, A, VC1, LA, 0)                     # 只进语音，在线状态里没有英雄联盟
+    j = m.due(0)
+    assert kinds(j) == ["spectator"]
+    m.on_spectator(j[0], None, 1)                 # 还没开局
+    assert m.due(1 + PR.VOICE_POLL_S - 1) == []
+    j = m.due(1 + PR.VOICE_POLL_S)                # 5 分钟后再问
+    assert kinds(j) == ["spectator"]
+    t = 1 + PR.VOICE_POLL_S
+    m.on_spectator(j[0], cur(5300000001, "puuid-a"), t)
+    j = m.due(t + PR.FAST_S)                      # 进了对局：每 60 秒
+    assert kinds(j) == ["poll"]
+    m.on_spectator(j[0], None, t + PR.FAST_S)     # 结束
+    j = m.due(t + 2 * PR.FAST_S)
+    assert kinds(j) == ["match"]
+    ready = m.on_match(j[0], MATCH, {"info": {}}, t + 2 * PR.FAST_S)
+    assert ready is not None and ready.channels == {(G, VC1): [A]}
+    tn = t + 2 * PR.FAST_S
+    assert kinds(m.due(tn + PR.VOICE_POLL_S)) == ["spectator"]     # 还在语音：接着每 5 分钟看下一局
+
+
+def test_voice_poll_stops_when_leaving_voice():
+    m = PR.Machine(voice_poll=True)
+    m.voice(G, A, VC1, LA, 0)
+    j = m.due(0)
+    m.on_spectator(j[0], None, 1)
+    m.voice(G, A, "", LA, 10)                     # 离开语音
+    for t in range(10, 7200, 30):
+        assert m.due(t) == []
+
+
+def test_voice_poll_off_keeps_old_behaviour():
+    m = PR.Machine()                              # 默认关：没在线状态就不查
+    m.voice(G, A, VC1, LA, 0)
+    assert m.due(0) == [] and m.due(3600) == []
+
+
+def test_voice_poll_presence_still_uses_slow_gap_and_rich():
+    m = PR.Machine(voice_poll=True)
+    m.voice(G, A, VC1, LA, 0)
+    m.presence(G, A, LOL, LA, 0)                  # 有"正在玩"：还是 10 分钟一次
+    j = m.due(0)
+    m.on_spectator(j[0], None, 1)
+    assert m.due(1 + PR.VOICE_POLL_S) == [] and kinds(m.due(1 + PR.SLOW_S)) == ["spectator"]
+    m2 = PR.Machine(voice_poll=True)
+    m2.voice(G, B, VC1, LB, 0)
+    m2.presence(G, B, rich("In Lobby"), LB, 0)    # 富状态房间里：等它说"游戏中"，不轮询
+    assert m2.due(0) == []
+    m2.presence(G, B, rich("In Game"), LB, 5)
+    assert kinds(m2.due(5)) == ["lookup"]
+
+
+def test_voice_poll_ten_people_one_request_per_game():
+    """组排：一个人查到对局后，名单里其他人挂上去，不各自再问。"""
+    m = PR.Machine(voice_poll=True)
+    m.voice(G, A, VC1, LA, 0)
+    m.voice(G, B, VC1, LB, 0)
+    j = m.due(0)
+    assert sorted(x.puuid for x in j) == ["puuid-a", "puuid-b"]
+    m.on_spectator(j[0], cur(5300000001, "puuid-a", "puuid-b"), 1)
+    m.on_spectator(j[1], cur(5300000001, "puuid-a", "puuid-b"), 1)
+    assert len(m.games) == 1
+    assert kinds(m.due(1 + PR.FAST_S)) == ["poll"]

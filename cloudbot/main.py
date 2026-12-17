@@ -55,7 +55,7 @@ class CloudBot:
         self.lib = lib
         self.riot = riot or riot_mod.RiotClient(cfg.riot_key, limiter=riot_mod.RateLimiter(cfg.riot_limits))
         self.links = links or links_mod.LinkCache(cfg.relay_url, cfg.cloud_secret)
-        self.machine = machine or presence.Machine(cfg.default_region)
+        self.machine = machine or presence.Machine(cfg.default_region, voice_poll=cfg.voice_poll)
         self.riot_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="riot")      # 一条线程：限流好算
         self.work_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="report")
         self.poster = poster or self._post

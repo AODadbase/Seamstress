@@ -21,6 +21,8 @@
   AI_DAILY_CAP         可选：每天最多几局用 AI（默认 30，0 = 不限，最多 200；用量记在数据目录的 ai_usage.json）
   VOICE_AI             可选：0 = 填了密钥也只用经典版
   只填 DeepSeek → AI 台词、espeak-ng 念；只填 Azure → 题库台词、Azure 念；都填 → 全 AI。AI 出错 → 这一局用经典版。
+- VOICE_POLL      1 = 已绑定的人在语音里就每 5 分钟查一次 Riot 有没有在对局（默认 1；不依赖 Discord 显示"正在玩英雄联盟"）；
+                  0 = 只在 Discord 在线状态里有英雄联盟时才查
 - LOG_LEVEL       INFO / DEBUG（默认 INFO）。DEBUG 只放开 cloudbot.* 自己的日志；discord.py（含 'discord.gateway' 的原始网关事件）
                   和 urllib3 固定 INFO 以上，不会把没绑定的人的事件 / 带 puuid 的请求地址写进日志（main.setup_logging，REVIEW-1 S3）
 """
@@ -59,6 +61,7 @@ class Config:
     azure_voice: str = ""
     ai_daily_cap: int = 30
     voice_ai: bool = True
+    voice_poll: bool = True
 
     @property
     def ai_on(self) -> bool:
@@ -106,4 +109,4 @@ def load(env=None) -> Config:
                   members_intent=_flag(env.get("MEMBERS_INTENT"), True), log_level=get("LOG_LEVEL", "INFO").upper(),
                   deepseek_key=get("DEEPSEEK_API_KEY"), azure_key=get("AZURE_SPEECH_KEY"),
                   azure_region=get("AZURE_SPEECH_REGION").lower(), azure_voice=get("AZURE_VOICE"), ai_daily_cap=cap,
-                  voice_ai=_flag(env.get("VOICE_AI"), True))
+                  voice_ai=_flag(env.get("VOICE_AI"), True), voice_poll=_flag(env.get("VOICE_POLL"), True))

@@ -40,6 +40,11 @@
 四次都是 404 → 放弃（`on_match` 返回 None，`gave_up` 里记下，调用方写日志）；查的时候 Riot 出错不算次数，60 秒后再查（同样 30 分钟上限）。
 同一局（平台 + gameId）6 小时内只交出一次 `Ready`（富状态下两个队友各自没问到 gameId 时会各查一遍，REVIEW-1 建议 3）。
 
+**只在语音里也查（voice_poll，云端默认开）**：有些人的 Discord 不显示"正在玩英雄联盟"（新版客户端没有"已注册的游戏"入口、
+或者关了活动状态），在线状态这条路永远叫不醒。开了 voice_poll 后：已绑定 + 在语音里就算满足条件（不再要求在线状态里有英雄联盟），
+没有在线状态的人每 `VOICE_POLL_S`（5 分钟）问一次 spectator；进了对局照样每 60 秒问到结束；离开语音就不再问。
+有在线状态（富状态 / 只有名字）的人还按上面两种方式（更快、更省请求）。Riot 请求量 = 语音里的绑定人数 ÷ 5 分钟，远低于个人密钥的额度。
+
 云顶之弈（TFT）也挂在英雄联盟客户端下面：富状态文字里有 TFT / 云顶 → 当成没在玩英雄联盟（spectator-v5 查不到它，白花请求）。
 """
 from __future__ import annotations
@@ -49,6 +54,7 @@ import re
 from dataclasses import dataclass, field
 
 SLOW_S = 600.0                 # 满足条件、还没进对局：每 10 分钟问一次 spectator
+VOICE_POLL_S = 300.0           # voice_poll：在语音里、但 Discord 没显示在玩英雄联盟的人：每 5 分钟问一次
 FAST_S = 60.0                  # 在对局里：每 60 秒问一次，直到查不到
 MATCH_DELAYS = (60.0, 120.0, 240.0, 480.0)   # 对局结束后这些时刻查 match-v5
 RICH_RETRY_S = 60.0            # 富状态说"游戏中"但 spectator 还没有这局（载入中）：隔这么久再问
@@ -191,8 +197,9 @@ class Ready:
 
 
 class Machine:
-    def __init__(self, default_region: str = "na1"):
+    def __init__(self, default_region: str = "na1", voice_poll: bool = False):
         self.default_region = default_region
+        self.voice_poll = voice_poll            # True = 在语音里就查（不要求在线状态里有英雄联盟）
         self.members: dict = {}
         self.games: dict = {}
         self.gave_up: list = []                 # 放弃的对局（调用方写日志；Game.reason）
@@ -281,7 +288,7 @@ class Machine:
     def _reeval(self, m: Member, now: float) -> None:
         if m.game is not None:
             return
-        if m.eligible():
+        if self._eligible(m):
             if m.rich == "ingame" and not m.rich_done:      # 富状态"游戏中"（刚开局，或者打到一半才进语音）
                 self._rich_start(m, now)
                 return
@@ -349,6 +356,13 @@ class Machine:
                 jobs.append(Job("spectator", puuid=m.puuid, platform=self._platform(m), member=m.key))
         return jobs
 
+    def _eligible(self, m: Member) -> bool:
+        return m.eligible() or bool(self.voice_poll and m.puuid and m.channel)
+
+    def _gap(self, m: Member) -> float:
+        """没在对局里时多久问一次：在线状态里有英雄联盟 → SLOW_S；只是在语音里（voice_poll）→ VOICE_POLL_S。"""
+        return SLOW_S if m.lol else VOICE_POLL_S
+
     def _asker(self, g: Game, any_member: bool = False) -> Member | None:
         ms = [self.members[k] for k in sorted(g.members) if k in self.members]
         return ms[0] if ms else None
@@ -368,8 +382,8 @@ class Machine:
                     m.unknown_since, m.oneshot = None, False # 30 分钟都不确定：最后一次检查不做了，回到普通节奏
                 if m.oneshot:
                     m.next_check = now + FAST_S
-                elif m.eligible() and not m.rich:
-                    m.next_check = now + SLOW_S
+                elif self._eligible(m) and not m.rich:
+                    m.next_check = now + self._gap(m)
                 else:
                     m.next_check = None
                 return
@@ -377,8 +391,8 @@ class Machine:
             m.oneshot = False
             if cur and cur.get("gameId"):
                 self._start(cur, now, m)
-            elif m.eligible() and not m.rich:
-                m.next_check = now + SLOW_S
+            elif self._eligible(m) and not m.rich:
+                m.next_check = now + self._gap(m)
             else:
                 m.next_check = None
             return
@@ -429,7 +443,7 @@ class Machine:
             g.start_epoch = float(cur.get("gameStartTime") or 0) / 1000.0
             g.queue_id = int(cur.get("gameQueueConfigId") or 0)
         if g.ended is not None:                             # S6：这局已经结束、在等 match-v5 → 别把他挂住，按普通节奏接着检测
-            m.next_check = (now + SLOW_S) if (m.eligible() and not m.rich) else None
+            m.next_check = (now + self._gap(m)) if (self._eligible(m) and not m.rich) else None
             return
         g.next_poll = now + FAST_S
         g.last_alive = now
@@ -483,7 +497,7 @@ class Machine:
             by_user.setdefault(m.user, []).append(m)
             m.game = None
             m.rich_done = m.rich == "ingame"
-            m.next_check = (now + SLOW_S) if (m.eligible() and not m.rich) else None
+            m.next_check = (now + self._gap(m)) if (self._eligible(m) and not m.rich) else None
         # N2："结束前 10 分钟"从哪一刻往前算：轮询的对局 = 最后一次确认还在打 + 一个轮询间隔（Riot 长时间出错时，
         # 发现结束的 now 可能比真正结束晚很多）；富状态 = 富状态说结束的这一刻
         base = now
@@ -523,14 +537,14 @@ class Machine:
             m = self.members.get(k)
             if m is not None and m.game == g.key:
                 m.game = None
-                m.next_check = (now + SLOW_S) if (m.eligible() and not m.rich) else None
+                m.next_check = (now + self._gap(m)) if (self._eligible(m) and not m.rich) else None
         self._release(g, now)
 
     def _release(self, g: Game, now: float) -> None:
         """S6：一局处理完（发了 / 放弃了）以后，名单里还空着没人排检查的人 → 马上可以再检测。"""
         for m in self.members.values():
             if (m.puuid in g.puuids and m.game is None and not m.inflight and m.next_check is None
-                    and m.eligible() and not m.rich):
+                    and self._eligible(m) and not m.rich):
                 m.next_check = now
 
     def on_match(self, job: Job, match, timeline: dict | None, now: float) -> Ready | None:
@@ -587,7 +601,7 @@ class Machine:
 
     # ---------------------------------------------------------------- 给日志 / 测试看
     def snapshot(self) -> dict:
-        return {"members": {f"{k[0]}/{k[1]}": {"eligible": m.eligible(), "rich": m.rich, "next": m.next_check,
+        return {"members": {f"{k[0]}/{k[1]}": {"eligible": self._eligible(m), "rich": m.rich, "next": m.next_check,
                                                 "game": m.game is not None} for k, m in self.members.items()},
                 "games": [{"game_id": g.game_id, "mode": g.mode, "ended": g.ended is not None, "attempts": g.attempts,
                            "members": len(g.members)} for g in self.games.values()]}

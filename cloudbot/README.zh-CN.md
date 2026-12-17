@@ -329,7 +329,8 @@ https://discord.com/oauth2/authorize?client_id=应用ID&scope=bot&permissions=31
 
 ## 它是怎么判断的（给以后改代码的人）
 
-- 只处理**绑定过的人**的语音 / 在线状态；其他人的事件直接丢掉，不记日志（`LOG_LEVEL=DEBUG` 也一样）。没有人"已绑定 + 在语音 + 在玩英雄联盟"时不发任何 Riot 请求。
+- **不依赖 Discord 显示"正在玩"**（`VOICE_POLL=1`，默认开）：绑定过的人只要在语音里，就每 5 分钟问一次 Riot spectator 有没有在对局；进了对局每 60 秒问到结束；离开语音就不问。Discord 能显示"正在玩英雄联盟"的人还按下面在线状态的方式（富状态更快）。刚 `/绑定` 时已经坐在语音里的人：退出语音再进一次（或等机器人重启），机器人才知道他在语音里。
+- 只处理**绑定过的人**的语音 / 在线状态；其他人的事件直接丢掉，不记日志（`LOG_LEVEL=DEBUG` 也一样）。没有绑定的人在语音里时不发任何 Riot 请求（`VOICE_POLL=0` 时还要求在线状态里有英雄联盟）。
   绑定表每个服务器缓存 60 秒：`/解绑` 最多 1 分钟后生效。
 - 云顶之弈（富状态文字里有 TFT / 云顶）不算英雄联盟，不查。
 - Discord 在线状态里英雄联盟那一项**带富状态**（关联了 Riot 账号的人会显示"游戏中 / 选择英雄"这类文字）→ 看文字变化判断开始 / 结束，
@@ -384,3 +385,4 @@ https://discord.com/oauth2/authorize?client_id=应用ID&scope=bot&permissions=31
   Standard persistent disk 30 GB、Standard 网络层级；公网 IPv4 每月约 3.65 美元不在免费层），Oracle 收进折叠的备选；第 6 步加网页 SSH。
   `install.sh`：内存不到 2 GB 且 swap 不到 1 GB 时自动建 2 GB `/swapfile` 并写 `/etc/fstab`。安装命令的 REF 要用 v2.2.2 之后的 tag 或 commit。
 - 2026-12-17 云端语音支持 AI 版：env 里填 `DEEPSEEK_API_KEY` / `AZURE_SPEECH_KEY` + `AZURE_SPEECH_REGION` 就用（`voice.cloud_clip`，和客户端同一套 `make_clip`），出错这一局退回经典版；每日上限 `AI_DAILY_CAP`，用量在服务数据目录。
+- 2026-12-17 不依赖 Discord「正在玩」：新版 Discord 没有「已注册的游戏」入口，很多人不显示在玩英雄联盟。`VOICE_POLL`（默认 1）：已绑定 + 在语音里就每 5 分钟查一次 spectator（`presence.VOICE_POLL_S`），有在线状态的人照旧。
