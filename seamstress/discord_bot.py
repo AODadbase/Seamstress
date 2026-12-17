@@ -595,6 +595,11 @@ def bundle(rep: P.Report, g: dict, hof_found: int | None = None, with_images: bo
         out["trend"] = trend
     if dedup and rep.game_id and not rep.sample:
         out["match_id"] = str(rep.game_id)
+        # 云端机器人 S4：带上所选频道所在的服务器，中转记 dg:<服务器>:<局>（Link 模式中转按 key 自己知道；自带机器人中转会核对频道）。
+        # 同一服务器里云端机器人随后发同一局时让路。Webhook 拿不到服务器：不带（云端照发）。
+        gid = config_mod.discord_guild(g)
+        if gid and str(g.get("discord_mode") or "") in ("bot", "official"):
+            out["guild_id"] = gid
     if player_images and gg["discord_radar"]:
         merge_players(out, player_pack(rep, gg))
     return out
@@ -788,8 +793,10 @@ def post_info(g: dict, data: dict, timeout: float = 20, session=None, players=No
         if j.get("endpoint_set") is False:              # 2.2 fix S4：中转没能把交互端点改成自己（按钮可能点不了）
             log.warning("战报发出去了，但没能把机器人的交互端点指到这个中转：按钮可能用不了（设置 › 战报 › 重新连接一次）")
         # dup：这一局别人已经发到这个频道了（没有再发）
-        return True, "duplicate" if j.get("dup") else "", dict({k: str(j.get(k) or "") for k in ("key", "message_id")},
-                                                              v=int(data.get("v") or 1), late=late and not j.get("dup"))
+        info = dict({k: str(j.get(k) or "") for k in ("key", "message_id")}, v=int(data.get("v") or 1), late=late and not j.get("dup"))
+        if j.get("dup") and j.get("reason"):            # 云端机器人 S4：guild_posted = 同一服务器里软件已经发过这一局
+            info["reason"] = str(j["reason"])
+        return True, "duplicate" if j.get("dup") else "", info
     if r.status_code == 404 and not j:
         return False, "discord_not_enabled", {}      # 旧中转：没有 /discord/ 路由（需要重新部署）
     err = str(j.get("error") or f"HTTP {r.status_code}")

@@ -24,3 +24,7 @@ new_sqlite_classes = ["DiscordStore"]
 # 三个都没设 = 普通自部署中转（/ping 的 official = false），行为和以前一样。
 [vars]
 OFFICIAL_APP_ID = ""
+# 云端机器人（cloudbot/）：Riot ID 绑定。DEFAULT_REGION = 查不到玩家所在服务器时用的平台（na1 / euw1 / kr …）。
+# 机密用 wrangler secret put RIOT_API_KEY / wrangler secret put CLOUD_SECRET 设置（CLOUD_SECRET 和服务器上
+# /etc/seamstress-cloudbot.env 里的一样），不写在这里。两个都没设 = 没有绑定功能（/link/* 和 /cloud/links 回 501）。
+DEFAULT_REGION = "na1"

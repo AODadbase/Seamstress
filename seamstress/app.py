@@ -765,6 +765,7 @@ class App:
                 # key 只给这一次：马上存下（之后发战报 / 换频道都用它）。频道由界面选（优先系统频道）
                 config_mod.save_settings(self.cfg, {"discord_link_key": out["key"],
                                                     "discord_official_guild_name": str(out.get("guild_name") or ""),
+                                                    "discord_official_guild_id": str(out.get("guild_id") or ""),
                                                     "discord_official_channel_id": "", "discord_official_channel_name": ""}, None)
                 log.info("官方机器人已连接到服务器")
             return out
@@ -775,7 +776,8 @@ class App:
             key = str(g.get("discord_link_key") or "")
             out = discord_bot.official_unlink(off_relay, key) if key else {"ok": True}
             config_mod.save_settings(self.cfg, {"discord_link_key": "", "discord_official_channel_id": "",
-                                                "discord_official_channel_name": "", "discord_official_guild_name": ""}, None)
+                                                "discord_official_channel_name": "", "discord_official_guild_name": "",
+                                                "discord_official_guild_id": ""}, None)
             return {"ok": True, "revoked": bool(out.get("ok"))}
         if name == "clip_peek":             # 窗口拿到焦点时：剪贴板里是不是设置要填的东西（同一个值只报一次）
             if getattr(self, "_clip", None) is None:

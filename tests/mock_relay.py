@@ -459,6 +459,7 @@ class FakeHttpRelay:
         self.states: dict = {}          # state → {key, guild_id, guild_name}
         self.calls: list = []           # (method, path, Authorization)
         self.posts: list = []           # (guild id | "", channel id)
+        self.guild_posts: set = set()   # 云端机器人 S4：(服务器, match_id) = Worker 的 dg:<服务器>:<局>
         self._n = 0
 
     # ---- 模拟 OAuth 回调
@@ -527,7 +528,15 @@ class FakeHttpRelay:
                 return _Resp(501, {"error": "official_no_voice"})
             return _Resp(200, {"ok": True, "speak": True})
         if u.path == "/discord/post" and method == "POST":
-            ch = str((json or {}).get("channel_id") or "")
+            body = json or {}
+            ch = str(body.get("channel_id") or "")
+            mid = str(body.get("match_id") or "")
+            skip = body.get("skip_if_guild_posted") is True
+            want = str(body.get("guild_id") or "") if SNOWFLAKE_RE.match(str(body.get("guild_id") or "")) else ""
+
+            def mark(guild):                    # S4：客户端发成功 → 记 dg；云端（skip）的帖子不记
+                if mid and guild and not skip:
+                    self.guild_posts.add((guild, mid))
             if auth.startswith("Link "):
                 if not self.official:
                     return _Resp(501, {"error": "official_not_enabled"})
@@ -537,9 +546,20 @@ class FakeHttpRelay:
                 if ch not in {c["id"] for c in self.guilds[gid]["channels"]}:
                     return _Resp(403, {"error": "channel_not_linked"})
                 self.posts.append((gid, ch))
+                mark(gid)
                 return _Resp(200, {"ok": True, "key": "a" * 24, "message_id": "345678901234567890", "app_id": "500000000000000001"})
             if not TOKEN_RE.match(auth):
                 return _Resp(401, {"error": "bad_token"})
-            self.posts.append(("", ch))
+            # 自带机器人：guild_id 要核对（频道确实在这个服务器里）；云端带 skip 时只影响自己，不核对。
+            # REVIEW-2 R1：没带 guild_id（老客户端）→ 按频道查出它所在的服务器
+            real = next((g for g, info in self.guilds.items() if ch in {c["id"] for c in info.get("channels", [])}), "")
+            if skip:
+                guild = want
+            else:
+                guild = real if (not want or real == want) else ""
+            if skip and mid and guild and (guild, mid) in self.guild_posts:
+                return _Resp(200, {"ok": True, "dup": True, "reason": "guild_posted"})
+            self.posts.append((guild, ch))
+            mark(guild)
             return _Resp(200, {"ok": True, "key": "b" * 24, "message_id": "345678901234567891", "app_id": "600000000000000001"})
         return _Resp(404, "not found")
