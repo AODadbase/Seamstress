@@ -318,7 +318,7 @@ html:not([data-motion=full]) .plb-host{transition:none!important}   /* 2.2 fixï¼
 .plb-list[hidden],.plb-empty[hidden],.plb-ft[hidden],.plb-err[hidden]{display:none}
 .plb-row{display:flex;align-items:center;gap:10px;padding:6px 4px;border-radius:var(--r-sm)}
 .plb-row+.plb-row{border-top:1px solid var(--line)}
-.plb-k{flex:none;width:20px;text-align:right;font-size:11px;color:var(--faint);font-variant-numeric:tabular-nums}
+.plb-k{flex:none;width:20px;text-align:right;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
 .plb-i{flex:1;min-width:0;display:flex;flex-direction:column}
 .plb-i b{font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .plb-i small{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

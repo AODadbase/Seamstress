@@ -1133,7 +1133,7 @@ html:not([data-motion=full]) .fx-ld{animation:fx-ld-in var(--d-lite) linear 400m
   background:var(--surface-3);border:1px solid var(--line-strong);white-space:nowrap}
 .fx-chips{display:flex;flex-wrap:wrap;align-items:center;gap:6px 0;margin-top:6px}
 .fx-chip{display:inline-flex;align-items:center;white-space:nowrap}
-.fx-arr{margin:0 6px;color:var(--faint);font-size:12px}
+.fx-arr{margin:0 6px;color:var(--muted);font-size:12px}
 .fx-pad .fx-acts>.btn.ghost:first-child{margin-left:-16px}
 .fx-s3{margin-top:4px}
 .fx-s3>.btn.fx-disc{margin-top:10px}
