@@ -93,7 +93,7 @@
   --ease-pop:cubic-bezier(.3,1.5,.5,1); --ease-spring:var(--ease-pop);
   /* 间距、圆角 */
   --r-sm:6px; --r-md:10px; --r-lg:14px; --r-xl:18px; --cut:14px;
-  --ov-pad:8px; --ov-head:36px; --ov-img-h:324px;   /* 赛后战报小窗 overlay.html（与 overlay.py PAD / HEAD / IMG_H 同一组数；页面里抄一份） */
+  --ov-pad:8px; --ov-head:36px; --ov-img-w:420px; --ov-img-h:264px;   /* 赛后战报小窗 overlay.html（与 overlay.py PAD / HEAD / IMG_W / IMG_H 同一组数；页面里抄一份） */
   /* WS1：划线剪开的剪刀身长（蝴蝶结顶 → 刃尖）= 内容区（#screens，container-type:size）高 × 24%，比 2.0.2 的 15%（72–128）大一圈 */
   --shears-cut:clamp(136px,26cqh,200px); --seam-hit:24px;
   /* 字体：--sans 正文与玩家名字（22px 600）；--display 只给品牌字与标题；--chalk-font 只给"粉笔批注"（雷达轴、封口提示、空状态说明） */
@@ -2206,6 +2206,9 @@ function renderSettings() {
     row(t('ov_on'), sw('overlay'), t('ov_on_d'));
     row(t('ov_close'), selCtl([['30', t('ov_close_30')], ['60', t('ov_close_60')], ['120', t('ov_close_120')]], String(g.overlay_secs || 60),
       v => g.overlay_secs = +v), t('ov_close_d'));
+    const opc = rngCtl(g.overlay_opacity ?? .85, v => g.overlay_opacity = Math.max(.4, v));
+    opc.querySelector('input').min = 40;                  // 小窗最低 40%（再透图就看不清；后端也按 0.4 夹）
+    row(t('ov_opacity'), opc, t('ov_opacity_d'));
     const pv = el('button', 'btn', t('ov_preview'));
     pv.onclick = async () => { const ok = await api('overlay_preview').catch(() => false); toast(t(ok ? 'ov_preview_ok' : 'ov_preview_bad'), !ok); };
     row(t('ov_pos'), pv, t('ov_pos_d'));

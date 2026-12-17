@@ -79,9 +79,7 @@ def test_report_has_both_charts_on_the_rift(rep):
 def test_no_timeline_means_radar_only_and_a_narrow_window():
     rp = OV.build_report(rift(timeline=False), "en")
     assert rp and rp["radar"] and not rp["trends"] and rp["card"]       # 没有时间线：右边只有排名整卡（没有页签）
-    assert OV._sized(rp) == (1008, 368) and OV._sized(dict(rp, card=None)) == (448, 368)
-    assert OV.size_for(True, False) == (448, 368)
-    assert OV.size_for(True, True) == (1008, 368) == OV.size_for(False, False)
+    assert OV._sized(rp) == OV._sized(dict(rp, card=None)) == OV._sized(None) == (436, 308)   # 一格三切换：大小固定
 
 
 def test_unrated_game_does_not_pop_up(rep, monkeypatch):
@@ -92,7 +90,7 @@ def test_unrated_game_does_not_pop_up(rep, monkeypatch):
 def test_pops_up_after_the_game_and_closes_when_champ_select_starts(ov, rep):
     ov.on_report(rep)
     ov._on_loaded()
-    assert len(ov.made) == 1 and ov.made[0].kw["width"] == 1008 and ov.made[0].kw["on_top"] and ov.made[0].kw["focus"] is False
+    assert len(ov.made) == 1 and ov.made[0].kw["width"] == 436 and ov.made[0].kw["on_top"] and ov.made[0].kw["focus"] is False
     s = ov.state(full=True)
     assert s["state"] == "report" and s["radar"] and s["trends"] and s["card"] and 59 < s["secs_left"] <= 60 and s["secs_total"] == 60
     assert "radar" not in ov.state()                     # 每秒的轮询不带图
@@ -144,7 +142,7 @@ def test_user_close_is_idempotent(ov, rep):
 def test_preview_without_a_game_is_the_empty_state(ov):
     assert ov.preview()
     s = ov.state(full=True)
-    assert s["state"] == "empty" and s["preview"] and s["secs_total"] == OV.PREVIEW_SECS and ov.made[0].kw["width"] == 1008
+    assert s["state"] == "empty" and s["preview"] and s["secs_total"] == OV.PREVIEW_SECS and ov.made[0].kw["width"] == 436
 
 
 def test_new_report_while_preview_is_open_reloads_the_same_window(ov, rep):
@@ -159,10 +157,9 @@ def test_new_report_while_preview_is_open_reloads_the_same_window(ov, rep):
 def test_position_is_clamped_to_the_screen(ov, monkeypatch):
     ov.app.cfg.general.update(overlay_x=1800, overlay_y=900)
     sys.modules["webview"].screens = [types.SimpleNamespace(x=0, y=0, width=1920, height=1080)]
-    assert ov._place(1008, 368) == (1920 - 1008, 1080 - 368)
-    assert ov._place(448, 368) == (1920 - 448, 1080 - 368)
+    assert ov._place(436, 308) == (1920 - 436, 1080 - 308)
     ov.app.cfg.general.update(overlay_x=600, overlay_y=40)
-    assert ov._place(1008, 368) == (600, 40)                           # 放得下就不动
+    assert ov._place(436, 308) == (600, 40)                           # 放得下就不动
 
 
 def test_secs_setting_only_takes_the_offered_choices():
@@ -208,3 +205,11 @@ def test_preview_does_not_cut_a_real_report_short(ov, rep):
 def test_practice_tool_never_makes_a_report(rep, monkeypatch):
     monkeypatch.setattr(rep, "mode", "PRACTICETOOL")
     assert OV.build_report(rep, "zh") is None
+
+
+def test_opacity_setting_reaches_the_page(ov, rep):
+    ov.show(OV.build_report(rep, "zh"), 60)
+    assert ov.state()["opacity"] == 0.85
+    ov.app.cfg.general["overlay_opacity"] = 0.1
+    assert ov.state()["opacity"] == 0.4
+    assert ov.made[0].kw["transparent"] is True
