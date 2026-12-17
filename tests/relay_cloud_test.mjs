@@ -119,10 +119,9 @@ async function t(name, fn) {
 }
 function ok(c, m) { if (!c) throw new Error(m || "assert"); }
 
-// S7：OAuth 按钮的链接来自 /绑定（不带 riot_id）的回复，带签名 token
+// S7：OAuth 链接带签名 token（/绑定 不再发这个按钮：Discord 不把 Riot 关联开放给第三方应用；/link/* 保留，token 直接签）
 async function startUrl(env, user = USER) {
-  const j = await (await interact(env, cmd("绑定", {}, user))).json();
-  return j.data.components[0].components[0].url.slice(ORIGIN.length);
+  return `/link/start?t=${await mod.linkToken(env, GUILD, user, now)}`;
 }
 
 await t("oauth_start_redirects_with_connections_scope", async () => {
@@ -215,28 +214,27 @@ await t("slash_link_with_riot_id_requires_icon_change", async () => {
   // 待确认已删：再点 = 超时
   now += 5000;
   j = await (await interact(env, btn())).json();
-  ok(j.data.content.includes("2 分钟"), "pending dropped");
+  ok(j.data.content.includes("10 分钟"), "pending dropped");
 });
 
-await t("slash_link_pending_expires_after_two_minutes", async () => {
+await t("slash_link_pending_expires_after_ten_minutes", async () => {
   const env = ENV();
   const j = await (await interact(env, cmd("link", {riot_id: "Faker#KR1"}, USER, "en-US"))).json();
   ok(j.data.content.includes("Done"), j.data.content);
-  now += 2 * 60 * 1000 + 1;
+  now += 10 * 60 * 1000 + 1;
   const b = await (await interact(env, btn(USER, "en-US"))).json();
-  ok(b.type === 7 && b.data.content.includes("2 minutes"), JSON.stringify(b));
+  ok(b.type === 7 && b.data.content.includes("10 minutes"), JSON.stringify(b));
   // 别人点不到我的待确认
   now -= 60 * 1000;
   await interact(env, cmd("link", {riot_id: "Faker#KR1"}));
   const other = await (await interact(env, btn(USER2))).json();
-  ok(other.data.content.includes("2 分钟"), "other user has no pending");
+  ok(other.data.content.includes("10 分钟"), "other user has no pending");
 });
 
-await t("slash_link_errors_and_oauth_button", async () => {
+await t("slash_link_errors_and_riot_id_hint", async () => {
   const env = ENV();
   let j = await (await interact(env, cmd("绑定"))).json();
-  const b = j.data.components[0].components[0];
-  ok(b.style === 5 && new RegExp(`^${ORIGIN}/link/start\\?t=${GUILD}\\.${USER}\\.\\d+\\.[0-9a-f]{64}$`).test(b.url), JSON.stringify(j));
+  ok(j.data.content.includes("riot_id:名字#tag") && !(j.data.components || []).length, JSON.stringify(j));   // 不带 riot_id：教手动绑定，没有按钮
   j = await (await interact(env, cmd("绑定", {riot_id: "no-tag"}))).json();
   ok(j.data.content.includes("名字#tag"), j.data.content);
   j = await (await interact(env, cmd("绑定", {riot_id: "Nobody#000"}))).json();

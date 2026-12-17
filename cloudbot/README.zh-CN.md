@@ -55,7 +55,7 @@
    - **Client Secret** → **Reset Secret** → 复制，记下来。（Client ID 就是 Application ID。）
    - **Redirects** → **Add Redirect**，加**两条**（第 3 步拿到中转地址后再回来填也行）：
      `https://<官方中转地址>/discord/official/callback`（软件里"一键加官方机器人"用）
-     `https://<官方中转地址>/link/callback`（`/绑定` 用 Discord 关联绑定 Riot 账号用）
+     `https://<官方中转地址>/link/callback`（Discord 关联绑定用；目前 Discord 不返回 Riot 关联，这条留着备用）
      → **Save Changes**。
 
 ### 第 2 步 ✋：申请 Riot API 密钥
@@ -251,9 +251,9 @@ https://discord.com/oauth2/authorize?client_id=应用ID&scope=bot&permissions=31
    sudo journalctl -u seamstress-cloudbot -n 50 --no-pager
    ```
    有 `已连上 Discord：Seamstress#…，N 个服务器` 就对了。
-2. **绑定**：在服务器里输入 `/绑定`，不填参数 → 点 **用 Discord 关联绑定** → 浏览器里授权 → 页面写"已绑定 名字#tag"。
-   - Discord 里没关联 Riot 账号（用户设置 › 关联 › 英雄联盟）的人：用 `/绑定 riot_id:名字#tag`，按提示把召唤师头像换成指定的默认头像，
-     2 分钟内点 **我换好了**（防止冒充别人；绑定后可以换回去）。
+2. **绑定**：在服务器里输入 `/绑定 riot_id:名字#tag`，按提示在英雄联盟客户端里把召唤师头像换成指定的默认头像，
+   **等 1–3 分钟**（Riot 接口要这么久才看到新头像）再在 10 分钟内点 **我换好了**（防止冒充别人；绑定后可以换回去）。
+   - 不填 riot_id 会提示你填。以前的"用 Discord 关联一键绑定"用不了：Discord 不把 Riot 关联开放给第三方应用（实测只返回 Steam 等）。
    - 不想要了：`/解绑`。
 3. **打一局**：进一个语音频道，开一局英雄联盟（不是云顶）。打完后 1–8 分钟，**语音频道自带的文字聊天**里出现战报，机器人进来念一段再离开。
 4. 实时看日志（Ctrl+C 退出）：

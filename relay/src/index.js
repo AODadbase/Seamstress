@@ -1448,7 +1448,7 @@ async function interactions(req, env, url) {
 //   并发重放只有一个能拿到），用 code 换 token，**授权的 Discord 账号必须就是 token 里的那个人**，读他的关联账号里
 //   type = riotgames、**verified = true** 的那一个（name = "名字#tag"）→ account-v1 换 puuid → region/by-game/lol 拿服务器。
 // - 斜杠命令（cloudbot/register_commands.py 注册）：/绑定（/link）riot_id:名字#tag [region] → 要求把召唤师头像换成指定的默认图标，
-//   2 分钟内点"我换好了"（summoner-v4 读 profileIconId 核对，防止冒充别人）；不带 riot_id → 给 OAuth 按钮。/解绑（/unlink）。回复都是仅自己可见。
+//   10 分钟内点"我换好了"（summoner-v4 读 profileIconId 核对，防止冒充别人）；不带 riot_id → 给 OAuth 按钮。/解绑（/unlink）。回复都是仅自己可见。
 // - GET /cloud/links?guild=…[&user=…]，Authorization: Bearer <CLOUD_SECRET>：云端机器人取绑定表（它自己缓存 60 秒，这里不推送）。
 // - 限流（REVIEW-1 S2，计数在 "rl:…" DO 里）：会打 Riot 的操作——/绑定 riot_id、OAuth 回调——每个用户每 10 分钟 5 次；
 //   "我换好了"每个用户每 10 分钟 10 次、两次之间至少 5 秒；以上加起来每个服务器每小时 60 次；/link/start 每个用户每 10 分钟 10 次；
@@ -1457,11 +1457,11 @@ async function interactions(req, env, url) {
 //   中转和云端最好用两把不同的 Riot 密钥（见 cloudbot/README.zh-CN.md），互不挤占额度。
 // 机密：RIOT_API_KEY、CLOUD_SECRET（wrangler secret put）；token 的签名密钥 = LINK_TOKEN_SECRET，没设就从 CLOUD_SECRET（再没有就
 // OFFICIAL_CLIENT_SECRET）派生。存的：每个服务器一份 {Discord 用户 id: {riot_id, puuid, region, via, t}}（"lk:<服务器>" 实例，解绑即删）；
-// 手动绑定的待确认 2 分钟（"lp:<服务器>:<用户>"）；OAuth 的 state 1 小时（"ls:<state>"）。
+// 手动绑定的待确认 10 分钟（"lp:<服务器>:<用户>"）；OAuth 的 state 1 小时（"ls:<state>"）。
 // =====================================================================================================
 const RIOT_PLATFORMS = ["na1", "br1", "la1", "la2", "euw1", "eun1", "tr1", "ru", "me1", "kr", "jp1", "oc1", "ph2", "sg2", "th2", "tw2", "vn2"];
 const RIOT_ACCOUNT_HOST = "https://americas.api.riotgames.com";   // account-v1 在任何一个大区都能查全球账号
-const LINK_PENDING_MS = 2 * 60 * 1000;
+const LINK_PENDING_MS = 10 * 60 * 1000;           // Riot 的 summoner-v4 换头像后要 1–3 分钟才更新，2 分钟不够
 const LINK_ICONS = 29;                              // 默认头像 0–28（每个账号都有，不用买）
 const LINKS_MAX = 2000;                             // 每个服务器最多这么多条绑定
 const LINK_TOKEN_MS = 10 * 60 * 1000;               // S7：/link/start 的 token 有效期
@@ -1625,7 +1625,14 @@ async function linkCallback(env, url) {
                             "Your Discord account has no verified Riot connection. Link it in Discord Settings › Connections and try again, " +
                             "or go back to the server and use <b>/link riot_id:Name#TAG</b>.", 200);
   const rc = (Array.isArray(conns) ? conns : []).find(c => c && c.type === "riotgames" && c.revoked !== true && c.verified === true);
-  if (!rc) return noRiot();
+  if (!rc) {                                       // 诊断：只列类型和标记（不含名字 / id），方便看出 Discord 实际返回了什么
+    const seen = (Array.isArray(conns) ? conns : []).map(c => `${esc(String((c && c.type) || "?"))}(verified=${esc(String(c && c.verified))}` +
+                 `${c && c.revoked ? ",revoked" : ""})`).join(", ") || "-";
+    return page("你的 Discord 没有关联（已验证的）Riot 账号。可以在 Discord 设置 › 关联 里关联英雄联盟账号后再试；或者回到服务器，用 " +
+                "<b>/绑定 riot_id:名字#tag</b> 手动绑定。", "Your Discord account has no verified Riot connection. Link it in Discord " +
+                "Settings › Connections and try again, or go back to the server and use <b>/link riot_id:Name#TAG</b>." +
+                `<br><small>connections: ${seen}</small>`, 200);
+  }
   const lim = await linkLimits(env, [["user", "rl:lku:" + user, RL_LINK_USER], ["guild", "rl:lkg:" + guild, RL_LINK_GUILD, user]]);
   if (lim) { const w = waitText(lim.retry_after); return page(`操作太频繁了，请 ${w[0]}后再试。`, `Too many attempts. Try again in ${w[1]}.`, 429); }
   // Riot ID：关联的 name 应该是 "名字#tag"（未验证；没有 # → 试着把关联 id 当 puuid 问 account-v1）
@@ -1688,14 +1695,10 @@ async function slashCommand(d, env, url) {
   if (name !== "link" && name !== "绑定") return say(d, "—", "—");
   if (!linkOn(env)) return say(d, "这个中转没有开启 Riot 绑定。", "Riot linking is not enabled on this relay.");
   const rid = optOf(d, "riot_id").trim();
-  if (!rid) {                                          // 不带 riot_id：用 Discord 关联（OAuth）。S7：链接带签名 token，只对点命令的人有效
-    const t = await linkToken(env, guild, user);
-    return say(d, "点下面的按钮，用你在 Discord 里关联的 Riot 账号绑定（只读用户名和关联账号）。链接只给你自己用，10 分钟内有效。" +
-               "没关联过的话，用 /绑定 riot_id:名字#tag。",
-               "Press the button to link the Riot account connected to your Discord (reads only your username and connections). " +
-               "The link is only for you and works for 10 minutes. No connection? Use /link riot_id:Name#TAG.",
-               {components: [{type: 1, components: [{type: 2, style: 5, label: zhOf(d) ? "用 Discord 关联绑定" : "Link via Discord",
-                                                      url: `${url.origin}/link/start?t=${t}`}]}]});
+  if (!rid) {                                          // 不带 riot_id：Discord 不把 Riot 关联开放给第三方应用（实测只返回 Steam 等），一键绑定拿不到，直接教手动绑定
+    return say(d, "请带上你的 Riot ID：/绑定 riot_id:名字#tag（例如 Faker#KR1，在英雄联盟客户端右上角能看到）。之后按提示换一下召唤师头像确认是你本人。",
+               "Add your Riot ID: /link riot_id:Name#TAG (e.g. Faker#KR1, shown at the top right of the League client). " +
+               "Then switch your summoner icon as asked to confirm it's you.");
   }
   const m = rid.match(RIOT_ID_RE);
   if (!m) return say(d, "Riot ID 的格式是 名字#tag，例如 Faker#KR1。", "A Riot ID looks like Name#TAG, e.g. Faker#KR1.");
@@ -1719,9 +1722,9 @@ async function slashCommand(d, env, url) {
   if (icon === cur.icon) icon = (icon + 1) % LINK_ICONS;
   const riotId = `${acc.j.gameName || m[1].trim()}#${acc.j.tagLine || m[2]}`;
   await storeCall(env, `lp:${guild}:${user}`, "/pend", {rec: {riot_id: riotId, puuid, region, icon}, ms: LINK_PENDING_MS});
-  return say(d, `为了确认 ${riotId} 是你的：在英雄联盟客户端里把召唤师头像换成下图这个默认头像（#${icon}），然后 2 分钟内点「我换好了」。绑定后可以换回去。`,
+  return say(d, `为了确认 ${riotId} 是你的：在英雄联盟客户端里把召唤师头像换成下图这个默认头像（#${icon}），Riot 那边要 1–3 分钟才更新，等一下再在 10 分钟内点「我换好了」。绑定后可以换回去。`,
              `To prove ${riotId} is yours: set your summoner icon in the League client to this default icon (#${icon}), then press "Done" ` +
-             "within 2 minutes. You can change it back afterwards.",
+             "within 10 minutes (Riot takes 1–3 minutes to see the change). You can change it back afterwards.",
              {embeds: [{title: `#${icon}`, image: {url: iconUrl(icon)}}], components: confirmRow(d)});
 }
 
@@ -1730,7 +1733,7 @@ async function linkButton(d, env) {
   const upd = (zh, en, more) => jres({type: 7, data: Object.assign({content: zhOf(d) ? zh : en, embeds: [], components: [], allowed_mentions: {parse: []}}, more || {})});
   if (!SNOWFLAKE_RE.test(guild) || !SNOWFLAKE_RE.test(user) || !linkOn(env)) return upd("—", "—");
   const r = await storeCall(env, `lp:${guild}:${user}`, "/pend");
-  if (!r.ok) return upd("超过 2 分钟了，请重新用 /绑定。", "That took more than 2 minutes. Use /link again.");
+  if (!r.ok) return upd("超过 10 分钟了，请重新用 /绑定。", "That took more than 10 minutes. Use /link again.");
   const p = (await r.json().catch(() => ({}))).rec || {};
   const again = more => Object.assign({embeds: [{title: `#${p.icon}`, image: {url: iconUrl(p.icon)}}], components: confirmRow(d)}, more || {});
   const lim = await linkLimits(env, [["cool", "rl:lkc:" + user, RL_LINK_COOL], ["button", "rl:lkb:" + user, RL_LINK_BUTTON],
@@ -1740,8 +1743,8 @@ async function linkButton(d, env) {
   if (cur.status === 429) return sayBusy(d, cur.retry_after, (dd, zh, en) => upd(zh, en, again()));
   if (cur.icon === null) return upd("Riot 暂时查不了，请稍后再点一次。", "Riot is not answering. Press again in a moment.", again());
   if (cur.icon !== p.icon) {
-    return upd(`现在的头像还是 #${cur.icon}，换成 #${p.icon}（下图）后再点「我换好了」。客户端里换完可能要等几秒才生效。`,
-               `Your icon is still #${cur.icon}. Switch to #${p.icon} (below) and press "Done" again. It can take a few seconds to update.`, again());
+    return upd(`现在的头像还是 #${cur.icon}，换成 #${p.icon}（下图）后再点「我换好了」。Riot 那边换完要 1–3 分钟才更新，等一下再点。`,
+               `Your icon is still #${cur.icon}. Switch to #${p.icon} (below) and press "Done" again. Riot takes 1–3 minutes to see the change, so wait a little.`, again());
   }
   const saved = await saveLink(env, guild, user, {riot_id: p.riot_id, puuid: p.puuid, region: p.region, via: "manual", t: Date.now()});
   if (saved === "full") return upd("这个服务器的绑定人数已满。", "This server has reached its link limit.");
@@ -1890,7 +1893,7 @@ export class DiscordStore {
       }
       return jres({until: (await st.get("cool")) || 0});
     }
-    if (p === "/pend") {                               // 云端机器人："lp:<服务器>:<用户>" 实例：手动绑定待确认（2 分钟）
+    if (p === "/pend") {                               // 云端机器人："lp:<服务器>:<用户>" 实例：手动绑定待确认（10 分钟）
       if (body) {
         await st.put("pend", {rec: body.rec || {}, ts: Date.now(), ms: Number(body.ms) || LINK_PENDING_MS});
         await st.setAlarm(Date.now() + (Number(body.ms) || LINK_PENDING_MS));
