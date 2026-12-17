@@ -79,7 +79,7 @@ html:not([data-motion=full]) .sw-tabs .patch{transition:none}
 .sw-tb button{height:32px;padding:0 10px;border-radius:var(--r-md);border:1px solid var(--line);font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;
   transition:color var(--d-fast) var(--ease-out),border-color var(--d-fast) var(--ease-out),background-color var(--d-fast) var(--ease-out)}
 .sw-tb button[aria-pressed=true]{color:var(--text);border-color:var(--gwen-hi);background:var(--surface-2)}
-.sw-tb button em,.sw-bar option em{font-style:normal;color:var(--faint);font-variant-numeric:tabular-nums}
+.sw-tb button em,.sw-bar option em{font-style:normal;color:var(--muted);font-variant-numeric:tabular-nums}
 .sw-tb button[aria-pressed=true] em{color:var(--muted)}
 .sw-tb button i{width:8px;height:8px;border-radius:50%;background:var(--metal-silver)}
 .sw-tb button.t-gold i{background:var(--metal-gold)}.sw-tb button.t-prism i{background:var(--metal-prism);box-shadow:inset 0 0 0 1.5px var(--lavender)}

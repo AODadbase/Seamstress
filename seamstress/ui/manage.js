@@ -273,6 +273,7 @@ function seenHint() { const S = setting(); if (S && (S.general.manage_hint_v || 
 
 // ---------- 进 / 出 ----------
 function finishBusy() { const b = M.busy; if (!b) return; M.busy = null; b.dead = true; for (const a of b.anims) try { a.finish(); } catch (_) {} for (const n of b.nodes) n.remove(); if (b.done) b.done(); }
+const under = () => [$('#scr-music > main')];        // 接缝把手在管理层之上（切屏即关），不挡
 function cover(L, cx, cy) { const r = L.getBoundingClientRect(); return Math.ceil(Math.max(Math.hypot(cx, cy), Math.hypot(r.width - cx, cy), Math.hypot(cx, r.height - cy), Math.hypot(r.width - cx, r.height - cy))) + 2; }
 function open(o = {}) {
   if (M.open) { if (o.focus) focusCard(o.focus); return; }
@@ -284,6 +285,7 @@ function open(o = {}) {
   render(); refreshAll();
   const groups = $('#groups'); if (groups) M.el.inner.scrollTop = groups.scrollTop;
   L.hidden = false; document.documentElement.classList.add('mg-on');
+  if (W.LAYER) LAYER.hide('manage', under());      // qa-1 #6：层盖住了配乐屏，后面的控件不能再被 Tab 到
   const lr = L.getBoundingClientRect();
   let cx, cy, r0 = 0;
   if (o.circle) { cx = o.circle.cx - lr.left; cy = o.circle.cy - lr.top; r0 = o.circle.r; }
@@ -320,6 +322,7 @@ function close(o = {}) {
   const fin = () => {
     L.hidden = true; L.style.removeProperty('clip-path'); L.style.removeProperty('opacity'); L.style.removeProperty('will-change');
     document.documentElement.classList.remove('mg-on');
+    if (W.LAYER) LAYER.show('manage', under());
     if (M.dirty) { M.dirty = false; W.loadMoments(); }
     const pf = M.prevFocus; M.prevFocus = null;
     if (!o.silent && pf && pf.isConnected && !pf.closest('#manage')) pf.focus({preventScroll: true});
@@ -491,7 +494,7 @@ html.mg-on #scr-music .seam-handle{z-index:21}   /* 接缝把手留在管理层�
 .mg-tt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .mg-tt b{font-size:19px;font-weight:700;line-height:1.3}
 .mg-tt small{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mg-q{flex:none;width:22px;height:22px;border-radius:50%;border:1px solid var(--line-strong);color:var(--text-2);font-size:12px;line-height:1;display:grid;place-items:center}
+.mg-q{flex:none;width:24px;height:24px;border-radius:50%;border:1px solid var(--line-strong);color:var(--text-2);font-size:12px;line-height:1;display:grid;place-items:center}
 .mg-q:hover{border-color:var(--gwen-hi);color:var(--text)}
 .mg-q:focus-visible,.mc-more:focus-visible,.gs-b:focus-visible,.mc-show:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
 .mg-qt{flex:0 1 auto;min-width:0;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:340px}
