@@ -96,7 +96,8 @@ SAME_OK = {
           "db_kda", "rc_c_kda", "six_kda", "rc_kda_ratio", "hof_c_cs", "rc_c_cs", "rc_mvp", "six_cc", "nobg_vip",
           "pt_lv", "pt_mode_aram", "pt_mode_urf", "ms_unit",                # 游戏 / 通用缩写（KDA、CS、MVP、CC、VIP、Lv、ARAM、URF、ms）
           "party_relay_ph", "as_bgm"},                                             # 示例 URL
-    "es": {"local", "pt_mode_arena", "rc_cs_min", "rc_m3", "sec_general", "sec_unit", "sw_dur_h", "sw_dur_m", "tarot_badge"},
+    "es": {"local", "pt_mode_arena", "rc_cs_min", "rc_m3", "sec_general", "sec_unit", "sw_dur_h", "sw_dur_m", "tarot_badge",
+           "ov_close_30", "ov_close_120"},                                         # 赛后小窗秒数："30 s" / "2 min"
     "ja": {"rc_pos_s_top", "rc_pos_s_jg", "rc_pos_s_mid", "rc_pos_s_bot", "rc_pos_s_sup"},   # 日服通用 TOP / JG / MID / BOT / SUP
     "ko": set(),
 }

@@ -514,10 +514,8 @@ class App:
             self.coinhub.start()                  # 开张礼 / 老裁缝礼包（只一次）+ 今日开张
         except Exception:
             log.warning("SS币启动出错", exc_info=True)
-        from .livestats import LiveStats, LiveSampler
         from .overlay import Overlay
-        self.live = LiveStats()
-        self.overlay = Overlay(self)
+        self.overlay = Overlay(self)              # 赛后战报小窗（2.2.1 起不再显示对局中的实时承伤 / 治疗）
 
         def on_loaded(b):
             self.director.on_loaded(b)
@@ -527,6 +525,10 @@ class App:
                 log.exception("对局小窗出错")
         def on_phase(ph):
             self.director.on_phase(ph)
+            try:
+                self.overlay.on_phase(ph)                 # 进入下一次英雄选择 → 赛后小窗让开
+            except Exception:
+                log.debug("赛后小窗出错", exc_info=True)
             v = getattr(self, "voice", None)              # R212 fix：新的一局开始（选英雄 / 载入 / 游戏中）→ 正在播的语音立刻停
             if v is not None:
                 try:
@@ -538,7 +540,6 @@ class App:
                                on_postgame=self.postgame.handle,
                                on_lcu=lambda lcu: wire_catalog(self.postgame, lcu, watcher=self.watcher))
         self.watcher.on_postgame_early = self.postgame.warm      # R211 fix：OP.GG 取数和等对局详情同时进行
-        self.sampler = LiveSampler(self.live, lambda: self.watcher.loaded)
         from .riot import LcuClient
         self.party = party_mod.PartySync(self.cfg, self.lib, self.engine, self.director,
                                          lambda: LcuClient(self.cfg.general["league_path"]), APP_VERSION,
@@ -572,7 +573,8 @@ class App:
         return d.state_view() if d is not None else {"debrief_rev": 0, "debrief_new": ""}
 
     def _on_recorded(self, rep):
-        """赛后（HallOfFame.record 之后）：先发币（party_game / 本局解锁），再生成组队战报并发本机 debrief 消息。"""
+        """赛后（HallOfFame.record 之后）：先发币（party_game / 本局解锁），再生成组队战报并发本机 debrief 消息；
+        赛后战报小窗在自己的线程里画图、弹出（不拖 Discord 战报）。"""
         try:
             self.coinhub.after_game(rep)
         finally:
@@ -580,6 +582,16 @@ class App:
                 self.debrief.on_game(rep)
             except Exception:
                 log.warning("生成组队战报出错", exc_info=True)
+            ov = getattr(self, "overlay", None)
+            if ov is not None and hasattr(ov, "on_report"):
+                threading.Thread(target=self._overlay_report, args=(ov, rep), daemon=True, name="overlay").start()
+
+    @staticmethod
+    def _overlay_report(ov, rep):
+        try:
+            ov.on_report(rep)
+        except Exception:
+            log.warning("赛后战报小窗出错", exc_info=True)
 
     def _lib_for(self, pid: str):
         if pid not in players.PLAYERS:
@@ -598,13 +610,12 @@ class App:
                 log.debug("换成新绑定的音乐失败", exc_info=True)
 
     def _after_settings(self):
-        """设置改了以后的副作用（与 settings_save 同一份）：对局小窗显示 / 穿透。"""
+        """设置改了以后的副作用（与 settings_save 同一份）：关掉赛后小窗开关 → 正开着的小窗马上关。"""
         try:
-            if self.overlay.in_game:
-                (self.overlay.show if self.cfg.general.get("overlay", True) else self.overlay.hide)()
-            self.overlay.apply_clickthrough()
+            if self.overlay.in_game and not self.cfg.general.get("overlay", True):
+                self.overlay.hide()
         except Exception:
-            log.debug("更新对局小窗失败", exc_info=True)
+            log.debug("更新赛后小窗失败", exc_info=True)
 
     def _save_settings(self, general: dict | None, moments: dict | None) -> dict:
         """settings_save / settings_patch 共用：落盘 → 副作用（小窗、换播放器）→ 新的 SET。"""
@@ -1018,11 +1029,14 @@ class App:
             import webbrowser
             webbrowser.open("https://discord.com/developers/applications")
             return True
-        if name == "live":
-            g = self.cfg.general
-            return {**self.live.to_json(), "opacity": float(g.get("overlay_opacity", 0.85) or 0.85),
-                    "clickthrough": bool(g.get("overlay_clickthrough")), "in_game": bool(self.watcher.loaded),
-                    "lang": g.get("language") or "zh"}
+        if name == "overlay_report":         # 赛后小窗页面：full=True 带图（加载时一次），否则每秒取倒计时 / 退场状态
+            return self.overlay.state(bool(a.get("full")), bool(a.get("hover")))
+        if name == "overlay_hold":           # 鼠标停在小窗上 → 暂停计时
+            self.overlay.hold(bool(a.get("on")))
+            return True
+        if name == "overlay_close":          # 点 ×
+            self.overlay.close("user")
+            return True
         if name == "overlay_preview":
             return self.overlay.preview()
         if name == "score_data_clear":       # R211：设置 › 战报 ›"清除积累数据"（本机评分校准数据 + OP.GG 缓存）
@@ -1519,7 +1533,6 @@ class App:
             log.debug("保存 SS币失败", exc_info=True)
         self.watcher.restore_game_music()
         self.watcher.stop()
-        self.sampler.stop()
         self.overlay.hide()
 
     def _app_browser(self):
@@ -1567,7 +1580,6 @@ class App:
         self.engine.start()
         self.director.start()
         self.watcher.start()
-        self.sampler.start()
         self.party.start()
         threading.Thread(target=self._coin_ticker, daemon=True, name="coins").start()
         threading.Thread(target=self._background_sync, daemon=True).start()

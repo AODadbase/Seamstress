@@ -551,7 +551,7 @@ def test_flow_error_codes_are_in_errors_and_translated():
 
 
 def test_settings_patch_has_the_same_side_effects_as_settings_save(appdir, monkeypatch):
-    """自动保存（settings_patch）与 settings_save 走同一个 _save_settings：落盘、对局小窗显示 / 穿透、换播放器（换后端 + 换歌曲库）。
+    """自动保存（settings_patch）与 settings_save 走同一个 _save_settings：落盘、赛后小窗（关掉开关 → 正开着的马上关）、换播放器（换后端 + 换歌曲库）。
     语言 / 动效 / 调试模式是界面自己的副作用（flowset.js after()，与原 saveSettings() 同一组）。"""
     for api, args in (("settings_patch", {"path": "general.player", "value": "spotify"}),
                       ("settings_save", {"general": {"player": "spotify"}})):
@@ -565,7 +565,7 @@ def test_settings_patch_has_the_same_side_effects_as_settings_save(appdir, monke
         a._activate_library = lambda: seen.append("lib")
         out = call(a, api, args)["data"]
         assert out["general"]["player"] == "spotify", api
-        assert seen == ["show", "click", ("player", "spotify"), "lib"], (api, seen)
+        assert seen == [("player", "spotify"), "lib"], (api, seen)          # 2.2.1：小窗开着、开关没变 → 不碰它
         seen.clear()
         call(a, api, {"path": "overlay", "value": False} if api == "settings_patch" else {"general": {"overlay": False}})
-        assert seen == ["hide", "click"], (api, seen)
+        assert seen == ["hide"], (api, seen)

@@ -2,81 +2,220 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>Seamstress Live</title>
+<title>Seamstress Report</title>
 <style>
-:root{--gold:#E8C77A;--sans:"PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif}
+/* 赛后战报小窗（2.2.1）。独立页面，不载入 index.html：下面的 token 是 index.html :root 的子集，值一字不改；
+   --ov-* 三个尺寸先登记在 index.html :root，再抄到这里（与 overlay.py 的 PAD / HEAD / IMG_H 同一组数）。 */
+:root{
+  --bg:#0D1430; --bg-deep:#070B1C; --surface-2:rgba(40,54,104,.72); --surface-3:#141D45;
+  --line:rgba(255,255,255,.08); --line-strong:rgba(255,255,255,.16);
+  --text:#F5F7FF; --text-2:#C9D2EE; --muted:#9AA6CC; --chalk:var(--muted);
+  --gwen-hi:#B4CCFF; --silver:#C7CFDF; --silver-lo:#7D879C;
+  --d-snip:60ms; --d-instant:80ms; --d-fold:120ms; --d-fast:140ms; --d-lite:150ms; --d-base:220ms; --d-slow:320ms; --d-ring-sm:360ms; --stagger:40ms;
+  --ease-out:cubic-bezier(.23,1,.32,1); --ease-exit:cubic-bezier(.3,0,.8,.15); --ease-sew:cubic-bezier(.6,.1,.3,1);
+  --r-sm:6px; --cut:14px;
+  --ov-pad:8px; --ov-head:36px; --ov-img-h:324px;
+  --sans:"PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Noto Sans SC","Noto Sans CJK SC","Hiragino Sans","Malgun Gothic",system-ui,sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,"Cascadia Mono",Consolas,monospace;
+  --chalk-font:"Seamstress Chalk",var(--sans);
+}
+@font-face{font-family:"Seamstress Chalk";src:url("assets/fonts/wenkai-subset.ttf") format("truetype");font-display:swap}
 *{box-sizing:border-box;margin:0;padding:0}
-html,body{background:transparent;overflow:hidden;height:100%;user-select:none;cursor:move}
-body{font-family:var(--sans);color:#F3ECDD;padding:6px}
-.card{height:100%;border-radius:14px;padding:10px 14px 9px;position:relative;overflow:hidden;
-  background:linear-gradient(160deg,rgba(20,28,64,var(--a)),rgba(8,12,30,var(--a)));
-  border:1px solid rgba(232,199,122,.35);box-shadow:0 6px 22px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,230,168,.12)}
-.card::before{content:"";position:absolute;inset:0 0 auto 0;height:2px;background:linear-gradient(90deg,transparent,#E8C77A,#FF9AC1,#9FB8FF,transparent)}
-.top{display:flex;align-items:center;gap:8px;font-size:10.5px;letter-spacing:.18em;color:#B9C2DE}
-.top b{font-family:"Cinzel","Times New Roman",serif;color:var(--gold);letter-spacing:.22em;font-size:11px}
-.top .tm{margin-left:auto;font-variant-numeric:tabular-nums;letter-spacing:.05em;color:#fff;font-size:12px}
-.top .tag{font-size:9.5px;letter-spacing:.05em;padding:1px 6px;border-radius:6px;background:rgba(232,199,122,.2);color:#FFE6A8}
-.dead .top .tm{color:#FF8A8A}
-.big{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
-.st{display:flex;align-items:center;gap:9px;padding:6px 8px;border-radius:10px;background:rgba(255,255,255,.05)}
-.gi{width:24px;height:24px;flex:none;-webkit-mask:var(--m) center/contain no-repeat;mask:var(--m) center/contain no-repeat;
-  background:linear-gradient(160deg,#fff,var(--gc) 65%)}
-.st .v{font-size:20px;font-weight:700;line-height:1.05;font-variant-numeric:tabular-nums;text-shadow:0 1px 6px rgba(0,0,0,.6)}
-.st .k{font-size:10px;color:#9AA6CC;letter-spacing:.06em}
-.st.tk .v{color:#FFC4A8}.st.hl .v{color:#9CF2C2}
-.row{display:flex;gap:12px;margin-top:8px;font-size:12px;color:#C9D2EE;font-variant-numeric:tabular-nums}
-.row b{color:#fff;font-weight:600}
-.row .note{margin-left:auto;font-size:9.5px;color:#6F7AA0;align-self:center}
-.hp{position:absolute;left:0;bottom:0;height:2px;background:linear-gradient(90deg,#3DDC97,#9CF2C2);transition:width .2s}
+html,body{background:transparent;overflow:hidden;height:100%;user-select:none;-webkit-user-select:none;cursor:default}
+body{font-family:var(--sans);color:var(--text)}
+/* 外框：一块底布，只剪右上一个角；描边 = 外层 --line-strong + 内层内缩 1px 的 --surface-3（两层 clip，visual-language §2.2） */
+.card{position:absolute;inset:0;opacity:0;
+  clip-path:polygon(0 0,calc(100% - var(--cut)) 0,100% var(--cut),100% 100%,0 100%);background:var(--line-strong)}
+.card::before{content:"";position:absolute;inset:1px;background:var(--surface-3);
+  clip-path:polygon(0 0,calc(100% - var(--cut) + .4px) 0,100% calc(var(--cut) - .4px),100% 100%,0 100%)}
+.card>*{position:relative}
+/* 头条 = 信息条：主角是两张图 */
+.hd{height:var(--ov-head);display:flex;align-items:center;gap:8px;padding:0 8px 0 16px;position:relative}
+.res{font-size:14px;font-weight:700;letter-spacing:.04em;color:var(--text);flex:none}
+.res.lose{color:var(--muted)}
+.meta{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.meta .n{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.sp{flex:1}
+.left{font:12px/1 var(--mono);font-variant-numeric:tabular-nums;color:var(--muted);flex:none;min-width:3.2em;text-align:right}
+.left.held{color:var(--text-2)}
+.x{width:24px;height:24px;flex:none;display:grid;place-items:center;border:0;border-radius:var(--r-sm);background:transparent;
+  color:var(--text-2);cursor:pointer;transition:background-color var(--d-fast) var(--ease-out),transform var(--d-instant) var(--ease-out)}
+.x:hover{background:var(--surface-2)}
+.x:active{transform:scale(.97)}
+.x:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:1px}
+.x svg{width:12px;height:12px;stroke:currentColor;stroke-width:1.5;stroke-linecap:round}
+/* 倒计时 = 头条底边一根银色平针，整根匀速往左抽走（只动 transform / opacity）。
+   针脚用 SVG stroke-dasharray 画（渐变条纹在 DPR 1.25 下会糊成 ||||）；整数像素的针距 3 / 3 */
+.thread{position:absolute;left:16px;right:16px;bottom:0;height:2px;overflow:hidden;opacity:0}
+.thread svg{position:absolute;left:0;top:0;width:100%;height:2px;display:block;overflow:visible}
+.thread line{stroke:var(--silver);stroke-width:2;stroke-dasharray:3 3;shape-rendering:crispEdges}
+.body{display:flex;gap:var(--ov-pad);padding:0 var(--ov-pad) var(--ov-pad)}
+.fig{height:var(--ov-img-h);flex:none;opacity:0}
+.fig img{display:block;width:100%;height:100%;-webkit-user-drag:none}
+.fig.radar{width:432px}.fig.trends{width:552px}
+/* 空状态（设置里"显示小窗"，还没有战报）：粉笔点线框 */
+.fig.ph{border:1px dashed var(--chalk);border-radius:var(--r-sm);display:grid;place-items:center}
+.fig.ph span{font:13px/1.4 var(--chalk-font);color:var(--chalk);padding:0 16px;text-align:center}
+.card>.sr{position:absolute;left:0;top:0;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 </style>
 </head>
 <body>
-<div class="card" id="card">
-  <div class="top"><b>SEAMSTRESS</b><span class="tag" id="tag" style="display:none"></span><span class="tm" id="tm">0:00</span></div>
-  <div class="big">
-    <div class="st tk"><i class="gi" id="i-tk"></i><div><div class="v" id="tk">0</div><div class="k" id="tk-k"></div></div></div>
-    <div class="st hl"><i class="gi" id="i-hl"></i><div><div class="v" id="hl">0</div><div class="k" id="hl-k"></div></div></div>
+<div class="card" id="card" role="dialog" aria-label="Seamstress">
+  <div class="hd">
+    <span class="res" id="res"></span><span class="meta" id="meta"></span><span class="sp"></span>
+    <span class="left" id="left" aria-hidden="true"></span>
+    <button type="button" class="x" id="x" aria-label="关闭战报 / Close report"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg></button>
+    <div class="thread" id="thread" aria-hidden="true"><svg id="spool" preserveAspectRatio="none"><line x1="0" y1="1" x2="100%" y2="1"/></svg></div>
   </div>
-  <div class="row"><span><b id="kda">0/0/0</b></span><span id="kp"></span><span id="cs"></span><span class="note" id="note"></span></div>
-  <div class="hp" id="hp"></div>
+  <div class="body" id="body"></div>
+  <div class="sr" id="live" aria-live="polite"></div>
 </div>
-<script src="hof_icons.js"></script>
 <script>
+(() => {
 const $ = s => document.querySelector(s);
 const T = {
-  zh: {taken: '承伤', healed: '治疗', pm: '/分', kp: '参团', cs: '补刀', note: '估算·不含护盾', preview: '预览', dead: '阵亡'},
-  en: {taken: 'Taken', healed: 'Healed', pm: '/min', kp: 'KP', cs: 'CS', note: 'Estimate · no shields', preview: 'Preview', dead: 'Dead'},
+  zh: {win: '胜利', lose: '失利', place: '第 {n} 名', close: '关闭战报', left: '{n} 秒后关闭', sec: '{n} 秒', preview: '预览 · 拖到想放的位置',
+       empty: '下一局结束后，战报缝在这里', radar: '八维雷达', trends: '每人走势', rank: '#{r}/{n}'},
+  en: {win: 'Victory', lose: 'Defeat', place: 'Place {n}', close: 'Close report', left: 'Closes in {n}s', sec: '{n}s', preview: 'Preview · drag it into place',
+       empty: 'Your report lands here after your next game', radar: '8-stat radar', trends: 'Rating by minute', rank: '#{r}/{n}'},
+  es: {win: 'Victoria', lose: 'Derrota', place: 'Puesto {n}', close: 'Cerrar informe', left: 'Se cierra en {n} s', sec: '{n} s', preview: 'Vista previa · arrástrala a su sitio',
+       empty: 'Tu informe aparecerá aquí tras la próxima partida', radar: 'Radar de 8 estadísticas', trends: 'Valoración por minuto', rank: '#{r}/{n}'},
+  ja: {win: '勝利', lose: '敗北', place: '{n} 位', close: 'レポートを閉じる', left: 'あと {n} 秒で閉じます', sec: '{n} 秒', preview: 'プレビュー · 好きな位置へドラッグ',
+       empty: '次の試合が終わると、ここにレポートが表示されます', radar: '8 項目レーダー', trends: '評価の推移', rank: '#{r}/{n}'},
+  ko: {win: '승리', lose: '패배', place: '{n}위', close: '리포트 닫기', left: '{n}초 후 닫힘', sec: '{n}초', preview: '미리 보기 · 원하는 곳으로 끌어 놓기',
+       empty: '다음 게임이 끝나면 여기에 리포트가 표시됩니다', radar: '8개 지표 레이더', trends: '분당 평점', rank: '#{r}/{n}'},
 };
-function icon(el, id, c) {
-  const b = (typeof HOF_ICONS !== 'undefined') && HOF_ICONS[id];
-  if (b) el.style.setProperty('--m', `url("data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">' + b + '</svg>')}")`);
-  el.style.setProperty('--gc', c);
+let L = T.zh;
+const tr = (k, v = {}) => L[k].replace(/\{(\w+)\}/g, (_, x) => v[x] ?? '');
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const ms = n => parseFloat(css(n)) || 0;
+const api = (name, body = {}) => fetch('/api/' + name, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
+  .then(r => r.json()).then(j => (j && j.ok ? j.data : null));
+const clock = s => { s = Math.max(0, Math.round(+s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+
+let S = null, level = 'full', gen = -1, pull = null, leaving = false, entered = false, hover = false, poller = 0;
+const card = $('#card'), spool = $('#spool'), thread = $('#thread');
+
+function motion(m) {
+  const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  level = m === 'off' ? 'off' : (m === 'lite' || reduce) ? 'lite' : 'full';
 }
-icon($('#i-tk'), '_taken', '#FF9F7A'); icon($('#i-hl'), '_heal', '#5BE39B');
-const k = n => n >= 10000 ? (n / 1000).toFixed(1) + 'k' : n.toLocaleString();
-const SAMPLE = {active: true, taken: 18420, healed: 6230, taken_pm: 920, healed_pm: 311, hp: 1450, max_hp: 2100, k: 7, d: 2, a: 11, cs: 64, kp: 72, time: 1203};
-async function tick() {
-  let j;
-  try {
-    const r = await fetch('/api/live', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
-    j = (await r.json()).data;
-  } catch (e) { return; }
-  const L = T[(j.lang || 'zh').startsWith('zh') ? 'zh' : 'en'];
-  const demo = !j.in_game && !j.active;
-  const d = demo ? {...SAMPLE, lang: j.lang, opacity: j.opacity} : j;
-  document.documentElement.style.setProperty('--a', Math.max(.3, Math.min(1, d.opacity || .85)));
-  document.body.style.cursor = j.clickthrough ? 'default' : 'move';
-  $('#tag').style.display = demo || d.dead ? '' : 'none';
-  $('#tag').textContent = demo ? L.preview : L.dead;
-  $('#card').classList.toggle('dead', !!d.dead);
-  $('#tm').textContent = `${Math.floor(d.time / 60)}:${String(d.time % 60).padStart(2, '0')}`;
-  $('#tk').textContent = k(d.taken); $('#hl').textContent = k(d.healed);
-  $('#tk-k').textContent = `${L.taken} · ${d.taken_pm}${L.pm}`; $('#hl-k').textContent = `${L.healed} · ${d.healed_pm}${L.pm}`;
-  $('#kda').textContent = `${d.k}/${d.d}/${d.a}`; $('#kp').textContent = `${L.kp} ${d.kp}%`; $('#cs').textContent = `${L.cs} ${d.cs}`;
-  $('#note').textContent = L.note;
-  $('#hp').style.width = (d.max_hp ? d.hp / d.max_hp * 100 : 0) + '%';
+function head(s) {
+  const h = s.head;
+  const res = $('#res'), meta = $('#meta');
+  meta.textContent = '';
+  if (!h) { res.textContent = ''; res.className = 'res'; meta.textContent = tr('preview'); card.setAttribute('aria-label', tr('preview')); return; }
+  res.textContent = h.place ? tr('place', {n: h.place}) : tr(h.win ? 'win' : 'lose');
+  res.className = 'res' + (h.win ? '' : ' lose');           // 斗魂：前几名 = 赢（后端 rep.win 已按这个算）
+  // 数字在前、模式名在后：窄窗口 / 长队列名被省略号截掉的是模式名，不是 K/D/A
+  const parts = [['n', `${h.k}/${h.d}/${h.a}`], ['n', clock(h.len)]];
+  if (!s.radar && h.total != null) parts.push(h.champion, ['n', String(h.total)], ['n', tr('rank', {r: h.trank, n: h.n_all})]);
+  parts.push(h.mode);
+  parts.filter(Boolean).forEach((p, i) => {
+    if (i) meta.append(' · ');
+    if (Array.isArray(p)) { const b = document.createElement('span'); b.className = 'n'; b.textContent = p[1]; meta.append(b); }
+    else meta.append(p);
+  });
 }
-tick(); setInterval(tick, 500);
+function figs(s) {
+  const body = $('#body'); body.textContent = '';
+  const out = [];
+  if (s.state !== 'report') {
+    ['radar', 'trends'].forEach(k => { const f = document.createElement('div'); f.className = 'fig ph ' + k;
+      if (k === 'trends') { const t = document.createElement('span'); t.textContent = tr('empty'); f.append(t); }
+      body.append(f); out.push({el: f, ready: Promise.resolve()}); });
+    return out;
+  }
+  ['radar', 'trends'].forEach(k => {
+    if (!s[k]) return;
+    const f = document.createElement('div'); f.className = 'fig ' + k;
+    const img = new Image(); img.alt = tr(k); img.decoding = 'async'; img.draggable = false; img.src = s[k];
+    f.append(img); body.append(f);
+    out.push({el: f, ready: (img.decode ? img.decode() : Promise.resolve()).catch(() => {})});
+  });
+  return out;
+}
+// ---- 倒计时：WAAPI，一根线按剩余秒数匀速抽走；悬停暂停；每秒按后端校准一次
+function threadAt(s) {
+  const total = Math.max(1, +s.secs_total || 1) * 1000, left = Math.max(0, +s.secs_left || 0) * 1000;
+  if (!pull) {
+    if (level === 'full') pull = spool.animate([{transform: 'translateX(0)'}, {transform: 'translateX(-100%)'}],
+      {duration: total, easing: 'linear', fill: 'forwards'});
+  }
+  if (pull) {
+    const want = total - left;
+    if (Math.abs((pull.currentTime || 0) - want) > 400) pull.currentTime = want;
+    if (s.held || hover) pull.pause(); else if (pull.playState !== 'running' && !leaving) pull.play();
+  } else {
+    // lite / off：每秒按剩余比例跳一格
+    spool.style.transform = `translateX(${-(1 - left / total) * 100}%)`;
+  }
+  const n = Math.ceil(left / 1000);
+  $('#left').textContent = tr('sec', {n});
+  $('#left').classList.toggle('held', !!(s.held || hover));
+}
+function enter(items) {
+  entered = true;
+  if (level === 'off') { card.style.opacity = 1; items.forEach(i => { i.el.style.opacity = 1; }); thread.style.opacity = 1; return; }
+  if (level === 'lite') {
+    const d = ms('--d-lite');
+    card.animate([{opacity: 0}, {opacity: 1}], {duration: d, easing: css('--ease-out'), fill: 'forwards'});
+    items.forEach(i => i.el.animate([{opacity: 0}, {opacity: 1}], {duration: d, fill: 'forwards'}));
+    thread.style.opacity = 1;
+    return;
+  }
+  const slow = ms('--d-slow'), st = ms('--stagger'), eo = css('--ease-out');
+  // 窗口和卡片一样大：卡片只淡入（位移会被窗口边裁掉），位移只给里面的两张图
+  card.animate([{opacity: 0}, {opacity: 1}], {duration: slow, easing: eo, fill: 'forwards'});
+  items.forEach((i, k) => i.el.animate([{opacity: 0, transform: 'translateY(6px)'}, {opacity: 1, transform: 'none'}],
+    {duration: slow, delay: st * (2 + k), easing: eo, fill: 'forwards'}));
+  thread.animate([{opacity: 0}, {opacity: 1}], {duration: ms('--d-fold'), delay: slow, easing: eo, fill: 'forwards'});
+}
+// 退场：到时间 / 点 × = 下沉淡出；进入英雄选择 = 只淡出、更快（不位移）。正在进入就从当前帧接着退（不重播）
+window.ovClose = why => {
+  if (leaving) return; leaving = true;
+  clearInterval(poller);
+  if (pull) pull.pause();
+  card.getAnimations({subtree: true}).forEach(a => { if (a !== pull) a.finish(); });
+  if (!entered || level === 'off') { card.style.opacity = 0; return; }
+  if (why === 'user' && level === 'full') thread.animate([{opacity: 1}, {opacity: 0}], {duration: ms('--d-snip'), fill: 'forwards'});
+  const d = why === 'phase' ? ms('--d-fold') : level === 'lite' ? ms('--d-lite') : ms('--d-base');
+  card.animate([{opacity: 1}, {opacity: 0}],
+    {duration: d, delay: why === 'user' && level === 'full' ? ms('--d-snip') : 0, easing: css('--ease-exit'), fill: 'forwards'});
+};
+// 后端换了内容（同样大小的窗口重新显示）：整页重来
+window.ovReload = () => location.reload();
+
+async function poll() {
+  const s = await api('overlay_report', hover ? {hover: true} : {}).catch(() => null);   // 悬停要每秒续上（后端 3 秒不续就当移开）
+  if (!s) return;
+  if (s.gen !== gen) { window.ovReload(); return; }
+  if (s.closing) { window.ovClose(s.closing); return; }
+  S = Object.assign(S, s);
+  threadAt(S);
+}
+async function boot() {
+  const s = await api('overlay_report', {full: true}).catch(() => null);
+  if (!s) { setTimeout(boot, 500); return; }
+  S = s; gen = s.gen;
+  L = T[String(s.lang || 'zh').slice(0, 2)] || T.en;
+  document.documentElement.lang = s.lang || 'zh';
+  motion(s.motion);
+  head(s);
+  const items = figs(s);
+  $('#live').textContent = [$('#res').textContent, $('#meta').textContent].filter(Boolean).join(' · ');
+  await Promise.all(items.map(i => i.ready));          // 图解码完再进场：第一帧前整张卡是透明的
+  if (s.closing || leaving) return;                      // 解码期间已经被叫关了：别再淡入
+  threadAt(s);
+  enter(items);
+  poller = setInterval(poll, 1000);
+}
+$('#x').onclick = () => { window.ovClose('user'); api('overlay_close').catch(() => {}); };
+card.addEventListener('mouseenter', () => { hover = true; if (pull) pull.pause(); $('#left').classList.add('held'); api('overlay_hold', {on: true}).catch(() => {}); });
+card.addEventListener('mouseleave', () => { hover = false; if (pull && !leaving) pull.play(); $('#left').classList.remove('held'); api('overlay_hold', {on: false}).catch(() => {}); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') $('#x').click(); });
+boot();
+})();
 </script>
 </body>
 </html>
