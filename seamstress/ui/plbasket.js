@@ -262,6 +262,7 @@ function paint() {
 function changed() { paint(); }
 function mount(host, o) {
   if (!host) return;
+  skinSync(host);
   if (!D || D.host !== host || !host.contains(D.root)) build(host);
   setScene(o && o.scene !== undefined ? o.scene : S.scene);
   paint();
@@ -293,6 +294,9 @@ html:not([data-motion=full]) .plb-host{transition:none!important}   /* 2.2 fix�
 /* QA-2 F4 / REVIEW-2 建议 4：托盘露出来时（含"新建歌单"打开的空托盘），每行的 ＋ 常显；平时也淡淡地看得见（悬停 / 选中时全亮） */
 #pick .pk-row .pk-plb-add{opacity:.45}
 .drawer.plb-on #pick .pk-row .pk-plb-add,#pick .pk-row:is(:hover,.hl,:focus-within) .pk-plb-add{opacity:1}
+`;
+// plb-ext：UI 设计线程在 #plb-slot 上加 class plb-ext 时接管托盘视觉，下面这份"外观"样式整体停用；上面的"结构"样式（显隐、限高、让位、动效档位）始终生效
+const cssSkin = `
 .plb{background:var(--surface-3);border-top:1px solid var(--line-strong);box-shadow:0 -14px 28px color-mix(in srgb,var(--bg-deep) 60%,transparent)}
 .plb-bar{display:flex;align-items:center;gap:12px;height:var(--plb-bar,60px);padding:0 20px 0 12px}
 .plb-head{flex:1;min-width:0;display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:var(--r-md);color:var(--text);text-align:left;
@@ -338,6 +342,8 @@ html:not([data-motion=full]) .plb-host{transition:none!important}   /* 2.2 fix�
 .plb-ft .btn{padding:5px 10px;font-size:12px}
 `;
 const st = document.createElement('style'); st.id = 'plbasket-css'; st.textContent = css; document.head.append(st);
+const stSkin = document.createElement('style'); stSkin.id = 'plbasket-skin'; stSkin.textContent = cssSkin; document.head.append(stSkin);
+function skinSync(host) { stSkin.disabled = !!(host && host.classList.contains('plb-ext')); }
 
 // ======================================================================
 // 导入链接：window.importLink(url, scene) → Promise（给 UI 设计线程的选歌抽屉 / 粘贴框用）
