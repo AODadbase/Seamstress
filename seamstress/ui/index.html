@@ -259,6 +259,34 @@ main{flex:1;display:flex;min-height:0}
 html:not([data-motion=full]) .drawer{transform:none;opacity:0;transition:opacity var(--d-lite) var(--ease-out),visibility 0s linear var(--d-lite)}
 html:not([data-motion=full]) .drawer.open{opacity:1;transition:opacity var(--d-lite) var(--ease-out),visibility 0s}
 html[data-motion=off] :is(.drawer,.drawer.open,.pick-scrim){transition:none}
+/* 2.2 歌单托盘外框（SKILL §5.14；里面由 plbasket.js 画）：钉在面板底部的一条布——上缘一道静止的 --silver-lo 平针（布边），
+   两端各一枚大头针（白名单：格温的工具）把布钉住；标题是粉笔字（--chalk-font，"还没缝好的草稿"），数字纽扣 = 已放进几首。
+   收起 = 只剩这一条；展开 = #plb-host 出现（full：opacity + 6px，--d-base；lite：只淡入；off：瞬时，见 picker.js trayAnim）。高度不做动画，常驻不动。 */
+.pk-tray{flex:none;position:relative;margin-top:10px;padding:0 10px 2px;border-radius:var(--r-md) var(--r-md) var(--r-sm) var(--r-sm);
+  background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--line)}
+.pk-tray[hidden]{display:none}
+.pk-tray::before{content:"";position:absolute;left:18px;right:18px;top:5px;height:0;border-top:1px dashed var(--silver-lo);opacity:.8;pointer-events:none}
+.pk-pin{position:absolute;top:1px;width:9px;height:9px;border-radius:50%;background:var(--silver);box-shadow:inset -2px -2px 0 var(--silver-lo),0 1px 0 var(--bg-deep);pointer-events:none}
+.pk-pin::after{content:"";position:absolute;left:4px;top:7px;width:1px;height:7px;background:var(--silver-lo);transform:rotate(18deg);transform-origin:top}
+.pk-pin.l{left:6px}.pk-pin.r{right:6px}.pk-pin.r::after{transform:rotate(-18deg)}
+.pk-tray-hd{display:flex;align-items:center;gap:8px;width:100%;min-height:36px;padding:10px 4px 6px;background:none;border:0;color:var(--text-2);
+  font:inherit;text-align:left;cursor:pointer;border-radius:var(--r-sm)}
+.pk-tray-hd:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
+.pk-tray-l{flex:none;font:600 15px/1.2 var(--chalk-font);color:var(--text-2);letter-spacing:.02em}
+.pk-tray-n{flex:none;min-width:22px;height:22px;padding:0 6px;border-radius:11px;display:inline-flex;align-items:center;justify-content:center;
+  font:600 12px/1 var(--mono);font-variant-numeric:tabular-nums;color:var(--text);background:var(--surface-3);box-shadow:inset 0 0 0 1px var(--line-strong)}
+.pk-tray.empty .pk-tray-n{color:var(--muted);background:none;box-shadow:none;outline:1px dashed var(--chalk);outline-offset:-1px}
+.pk-tray-e{flex:1;min-width:0;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pk-tray-chev{flex:none;width:16px;height:16px;fill:none;stroke:var(--muted);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;
+  transition:transform var(--d-fast) var(--ease-out)}
+.pk-tray-hd[aria-expanded=true] .pk-tray-chev{transform:rotate(180deg)}
+.pk-tray-hd:hover .pk-tray-l,.pk-tray-hd:hover .pk-tray-chev{color:var(--text);stroke:var(--text)}
+.pk-tray-bd{padding:0 2px 8px}
+.pk-tray:not(.open) .pk-tray-bd{display:none}
+.pk-tray-err{display:flex;align-items:center;gap:8px;padding:0 4px 8px;font-size:12px;color:var(--danger)}
+.pk-tray-err[hidden]{display:none}
+.pk-tray-err .btn{padding:2px 8px;font-size:12px;min-height:24px}
+html:not([data-motion=full]) .pk-tray-chev{transition:none}
 .drawer h3{font-size:12px;letter-spacing:.35em;color:var(--muted)}
 .drawer .for{font-size:22px;font-weight:700;margin:6px 0 16px}
 .drawer .for span{color:var(--dc,#E8C77A);text-shadow:0 0 18px var(--dc,#E8C77A)}
@@ -1003,6 +1031,19 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
     <div class="drawer-in" id="pick">
       <div id="syncbar"><div class="l"><span id="sync-l"></span><span id="sync-n"></span></div><div class="pbar"><i id="sync-p"></i></div></div>
       <input type="file" id="localfile" accept=".mp3,.ogg,.wav,.flac" multiple hidden>
+      <!-- 2.2 歌单托盘的外框（SKILL §5.14）：一条用两枚大头针钉在面板底部的布条，粉笔写着"正在编的歌单" + 数字纽扣 + 收起 / 展开。
+           托盘里面（列表、名字、"保存并用于"）由流程线的 ui/plbasket.js 画进 #plb-host（PLBasket.mount）；没有 PLBasket 时整条不出现。 -->
+      <section class="pk-tray" id="pk-tray" hidden>
+        <i class="pk-pin l" aria-hidden="true"></i><i class="pk-pin r" aria-hidden="true"></i>
+        <button type="button" class="pk-tray-hd" id="pk-tray-tg" aria-expanded="false" aria-controls="plb-host">
+          <span class="pk-tray-l" id="pk-tray-l"></span>
+          <span class="pk-tray-n" id="pk-tray-n" aria-hidden="true">0</span>
+          <span class="pk-tray-e" id="pk-tray-e"></span>
+          <svg class="pk-tray-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 10l4-4 4 4"/></svg>
+        </button>
+        <div class="pk-tray-err" id="pk-tray-err" role="alert" hidden></div>
+        <div class="pk-tray-bd" id="plb-host" role="region" aria-labelledby="pk-tray-l"></div>
+      </section>
     </div>
   </aside>
 </main>

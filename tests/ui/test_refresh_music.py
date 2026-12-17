@@ -211,14 +211,14 @@ def test_click_previews_double_click_uses(env):
     P.close()
 
 
-def test_plb_slot_hidden_without_basket(env):
+def test_plb_host_hidden_without_basket(env):
     P = open_page(env, motion="off")
     P.js("() => openDrawer('lobby')")
     P.p.wait_for_selector("#drawer.open")
     P.p.fill("#q", "Song")
     P.p.wait_for_selector("#pk-main .pk-row[data-sid]")
     assert P.js("() => [...document.querySelectorAll('.pk-plb-add')].every(b => b.hidden)")
-    assert P.js("() => !!document.querySelector('#plb-slot')")
+    assert P.js("() => !!document.querySelector('#plb-host') && document.querySelector('#pk-tray').hidden")
     P.close()
 
 

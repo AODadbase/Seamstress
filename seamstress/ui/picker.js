@@ -2,8 +2,11 @@
 // 歌单 / 歌曲库 / 网易云 / 粘贴链接全在同一个框里；三个标签页、"歌曲 / 歌单"段控件、独立的粘贴框和同步框、两块"导入为 BGM / 音效"大按钮都删了。
 // George：**单击 = 试听，双击（或 Enter）= 用于这个场景**（"使用"按钮是同义的可见提示）。用了之后 5 秒内可撤销。
 // 拖文件进面板 = 导入（新行上内联选 BGM / 音效）；底部留一个小的"导入本地文件…"。歌单编辑器每一步自动保存（没有保存 / 取消）。
-// 给"简化流程"那边留的槽（他们提供 ui/plbasket.js）：每首歌行尾一个 ＋（window.PLB.add(id)，没有 PLB 时隐藏）；面板底部 #plb-slot（PLB.mount(el)）；
-// 粘贴链接优先交给 PLB.importLink(url, scene)，没有时走原来的 add_link。
+// 歌单托盘（"边搜边收"；托盘内容由流程线的 ui/plbasket.js 画，接口 window.PLBasket，见 SKILL §5.14）：每首歌行尾一个 ＋（toggle，aria-pressed，
+// PLBasket.toggle / add({id,name,artist,dur}) / remove(id)；没有 PLBasket 时隐藏）；面板底部钉一条托盘外框（index.html #pk-tray），
+// PLBasket.mount(#plb-host, {scene}) 只挂一次，之后每次打开面板 PLBasket.setScene(scene)。
+// 粘贴链接：识别后一行"导入歌单 / 导入单曲 · 用于「场景」"，交给 window.importLink(url, scene)（它不弹 toast，这里按 code 给人话）；
+// 没有 importLink 时走原来的 add_link（导入并使用 / 只加入歌曲库）。
 // 动效：面板只动 transform（index.html .drawer）；本地结果打字即出、不做动画（每天上百次）；网易云结果首次出现 stagger ≤ 8 行；二级视图右推进入。
 'use strict';
 {
@@ -28,7 +31,14 @@ const ICON = {
 };
 
 const P = {open: false, view: 'main', q: '', rows: [], pv: '', ne: {q: '', songs: null, pls: null, err: '', loading: false, shown: false},
-           neT: 0, loadT: 0, edit: null, imported: [], menu: null, built: false, plbMounted: false, from: null};
+           neT: 0, loadT: 0, edit: null, imported: [], menu: null, built: false, from: null,
+           trayMounted: false, trayErr: false, trayN: null, trayGen: 0, trayUser: null, trayQ: false,
+           lk: {url: '', busy: false, err: '', code: ''}};
+try { const v = localStorage.getItem('pk_tray'); P.trayUser = v === '1' ? true : v === '0' ? false : null; } catch (_) {}
+// 托盘接口（流程线 ui/plbasket.js）：mount + add 都在才算有；其余方法逐个探测
+const PB = () => { const b = W.PLBasket; return b && typeof b.mount === 'function' && typeof b.add === 'function' ? b : null; };
+const hasImport = () => typeof W.importLink === 'function';
+const LK0 = () => ({url: '', busy: false, err: '', code: ''});
 let E = null;
 // 双击保护：网易云结果 / "正在搜"在 --d-doherty 之后异步回来，会整表重画。重画把指针下那一行换成新节点，第二下的 mousedown 和 mouseup
 // 就落在两个节点上（旧节点一被移出 DOM，浏览器就丢掉这次点击），click / dblclick 都不发，双击丢了。所以：列表里按着键时、
@@ -68,14 +78,25 @@ function build() {
   const imp = h('button', 'btn ghost pk-imp'); imp.type = 'button'; imp.onclick = () => W.pickLocal('bgm');
   const dh = h('span', 'pk-dh'); const st = h('span', 'pk-st'); st.id = 'imp-st'; st.setAttribute('role', 'status');
   foot.append(imp, dh, st);
-  const slot = h('div', 'pk-plb'); slot.id = 'plb-slot';
+  const tray = $('#pk-tray');            // 外框在 index.html（布条 + 大头针 + 粉笔字 + 数字纽扣），挪到面板最底下
   const drop = h('div', 'pk-drop'); drop.setAttribute('aria-hidden', 'true'); drop.append(h('span'));
   const sync = $('#syncbar');
   root.prepend(hd, cur, note, sb, hint);
   if (sync) hint.after(sync);
-  root.append(body, foot, slot, drop);
-  E = {root, dr, forEl, cur, note, q, hint, main, libv, edit, foot, imp, dh, st, slot, drop, body};
-  q.addEventListener('input', () => { P.q = q.value; P.rows = []; if (P.view === 'edit') showView('main'); schedNe(); render(); });
+  root.append(body, foot, tray, drop);
+  E = {root, dr, forEl, cur, note, q, hint, main, libv, edit, foot, imp, dh, st, drop, body,
+       tray, host: $('#plb-host'), trayTg: $('#pk-tray-tg'), trayL: $('#pk-tray-l'), trayN: $('#pk-tray-n'), trayE: $('#pk-tray-e'), trayErrEl: $('#pk-tray-err')};
+  E.trayTg.addEventListener('click', () => {
+    const o = !tray.classList.contains('open');
+    P.trayUser = o; try { localStorage.setItem('pk_tray', o ? '1' : '0'); } catch (_) {}
+    setTray(o, true); trayRefresh();
+  });
+  // 托盘里自己改了内容（移出、清空、保存）→ 行尾 ＋ 的状态和数字跟着变。只在真的有变动时触发，空闲时不跑
+  new MutationObserver(trayQueue).observe(E.host, {childList: true, subtree: true, characterData: true});
+  q.addEventListener('input', () => {
+    P.q = q.value; P.rows = []; if (P.lk.url && !P.lk.busy && !P.q.includes(P.lk.url)) P.lk = LK0();
+    if (P.view === 'edit') showView('main'); schedNe(); render();
+  });
   q.addEventListener('keydown', onKey);
   body.addEventListener('pointerdown', () => { press.down = true; }, true);
   document.addEventListener('pointerup', () => { if (press.down) { press.down = false; press.upAt = performance.now(); } }, true);
@@ -95,7 +116,6 @@ function build() {
   dr.addEventListener('drop', e => { if (!files(e)) return; e.preventDefault(); depth = 0; drop.classList.remove('on'); W.importFiles(e.dataTransfer.files, 'bgm'); });
   document.addEventListener('pointerdown', e => { if (P.menu && !P.menu.contains(e.target)) closeMenu(); }, true);
   P.built = true;
-  mountPLB();
   return E;
 }
 function dropOn(e) {
@@ -103,9 +123,97 @@ function dropOn(e) {
   E.drop.firstChild.textContent = tr('pk_drop', {n: n || '…'});
   E.drop.classList.add('on');
 }
-function mountPLB() {
-  if (P.plbMounted || !E || !W.PLB || typeof W.PLB.mount !== 'function') return;
-  try { W.PLB.mount(E.slot); P.plbMounted = true; } catch (e) { console.error(e); }
+// ---------- 歌单托盘（外框归这里，内容归 plbasket.js） ----------
+function mountBasket(id) {
+  if (!E) return;
+  const B = PB();
+  if (B && !P.trayMounted) {
+    try { B.mount(E.host, {scene: id || scene()}); P.trayMounted = true; P.trayErr = false; }
+    catch (e) { console.error(e); P.trayErr = true; }
+  } else if (B && id && typeof B.setScene === 'function') {
+    try { B.setScene(id); } catch (e) { console.error(e); }
+  }
+  trayErrLine();
+  trayRefresh();
+  if (B && P.trayMounted) setTray(P.trayUser != null ? P.trayUser : P.trayN > 0, false);
+}
+function trayErrLine() {
+  const el = E.trayErrEl; el.textContent = '';
+  el.hidden = !P.trayErr;
+  if (!P.trayErr) return;
+  const rb = h('button', 'btn ghost', tr('pt_retry')); rb.type = 'button'; rb.onclick = () => mountBasket(scene());
+  el.append(h('span', null, tr('pk_tray_err')), rb);
+}
+const safe = (f, d) => { try { return f(); } catch (_) { return d; } };
+function trayQueue() {                          // 同一轮里多次变动只算一次
+  if (P.trayQ) return; P.trayQ = true;
+  queueMicrotask(() => { P.trayQ = false; trayRefresh(); });
+}
+function setPlus(b, on) {
+  b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
+  b.textContent = on ? '✓' : '＋';
+  const lab = tr(on ? 'pk_plb_rm' : 'pk_plb_add', {x: b._name || ''}); b.setAttribute('aria-label', lab); b.title = lab;
+}
+function trayRefresh() {
+  if (!E) return;
+  const B = PB(), T = E.tray;
+  T.hidden = !B;
+  E.dr.classList.toggle('plb-has', !!B);
+  E.root.querySelectorAll('.pk-plb-add').forEach(b => { b.hidden = !B; if (B) { const on = !!safe(() => B.has && B.has(b._sid), false); if (b.classList.contains('on') !== on || !b.hasAttribute('aria-pressed')) setPlus(b, on); } });
+  if (!B) { E.dr.classList.remove('plb-on'); P.trayN = null; return; }
+  const n = Math.max(0, +safe(() => B.count(), 0) || 0), prev = P.trayN;
+  P.trayN = n;
+  E.trayL.textContent = tr('pk_tray');
+  if (E.trayN.textContent !== String(n)) E.trayN.textContent = String(n);
+  T.classList.toggle('empty', !n);
+  E.trayE.textContent = n ? '' : tr('pk_tray_empty');
+  if (n && !prev && prev != null && P.trayUser == null) setTray(true, true);      // 第一次放进歌：自己展开（用户收起过就不再自作主张）
+  const open = T.classList.contains('open');
+  E.trayTg.setAttribute('aria-label', tr('pk_tray_aria', {n}) + ' · ' + tr(open ? 'pk_tray_close' : 'pk_tray_open'));
+  E.dr.classList.toggle('plb-on', n > 0 || open);
+  if (prev != null && n !== prev && P.open) badgeAnim(n > prev);
+}
+// 动效：只动 transform / opacity，时长全是 token；full / lite / off 三档；一次性，做完即静止
+function setTray(open, anim) {
+  const T = E.tray, g = ++P.trayGen, L = lvl();
+  E.trayTg.setAttribute('aria-expanded', String(open));
+  E.host.getAnimations().forEach(a => a.cancel());
+  if (open) {
+    if (T.classList.contains('open')) return;
+    T.classList.add('open');
+    if (anim && L !== 'off') E.host.animate(L === 'full' ? [{opacity: 0, transform: 'translateY(6px)'}, {opacity: 1, transform: 'none'}] : [{opacity: 0}, {opacity: 1}],
+                                           {duration: L === 'full' ? D.base : D.lite, easing: EC.out});
+    return;
+  }
+  if (!T.classList.contains('open')) return;
+  if (!anim || L === 'off') { T.classList.remove('open'); return; }
+  E.host.animate([{opacity: 1}, {opacity: 0}], {duration: Math.min(D.fast, D.lite), easing: EC.out, fill: 'forwards'});
+  MO.wait(Math.min(D.fast, D.lite)).then(() => { if (g !== P.trayGen) return; E.host.getAnimations().forEach(a => a.cancel()); T.classList.remove('open'); });
+}
+function badgeAnim(up) {
+  const L = lvl(), b = E.trayN; if (L === 'off') return;
+  b.getAnimations().forEach(a => a.cancel());
+  if (L === 'full' && up) b.animate([{transform: 'scale(.8)'}, {transform: 'none'}], {duration: D.pop, easing: EC.pop});   // 纽扣弹一下（小实体，允许过冲）
+  else b.animate([{opacity: .4}, {opacity: 1}], {duration: L === 'full' ? D.fast : D.lite, easing: EC.out});
+}
+function plusAnim(b, on) {
+  const L = lvl(); if (L === 'off') return;
+  b.getAnimations().forEach(a => a.cancel());
+  b.animate(L === 'full' && on ? [{opacity: .6, transform: 'scale(.82)'}, {opacity: 1, transform: 'none'}] : [{opacity: .5}, {opacity: 1}],
+            {duration: L === 'full' ? D.pop : D.lite, easing: EC.out});
+}
+const songObj = d => ({id: d.id, name: d.name, artist: (d.item && d.item.artist) || '', dur: (d.item && (d.kind === 'ne-song' ? d.item.duration : d.item.dur)) || d.dur || 0});
+async function plbToggle(d, b) {
+  const B = PB(); if (!B) return;
+  const s = songObj(d);
+  try {
+    if (typeof B.toggle === 'function') await B.toggle(s);
+    else if (safe(() => B.has(s.id), false)) await B.remove(s.id);
+    else await B.add(s);
+  } catch (e) { W.toast((e && e.message) || tr('pk_tray_err'), true); return; }
+  const on = typeof B.has === 'function' ? !!safe(() => B.has(s.id), false) : !b.classList.contains('on');
+  if (b.isConnected) { setPlus(b, on); plusAnim(b, on); }
+  trayRefresh();
 }
 const inField = el => !!(el && el.closest && el.closest('input, textarea, select'));
 
@@ -120,7 +228,8 @@ function open(id) {
   E.dr.style.setProperty('--dc', (typeof COLOR !== 'undefined' && COLOR[id]) || '#E8C77A');
   E.dr.classList.add('open'); $('#pick-scrim').classList.add('on');
   if (W.LAYER) LAYER.hide('picker', under());          // qa-1 #7：遮罩挡住了后面的点击，Tab 也不能走到后面去
-  applyPlayer(); mountPLB();
+  if (!P.lk.busy) P.lk = LK0();
+  applyPlayer(); mountBasket(id);
   render();
   E.q.focus({preventScroll: true});
 }
@@ -149,6 +258,7 @@ function applyPlayer() {
   E.q.placeholder = tr(c.search && pid === 'netease' ? 'pick_ph' : c.search ? 'pick_ph_search' : c.links ? 'pick_ph_link' : 'pick_ph_local');
   E.q.setAttribute('aria-label', E.q.placeholder);
   E.imp.textContent = tr('import_local'); E.dh.textContent = tr('drop_hint');
+  E.trayL.textContent = tr('pk_tray');
 }
 
 // ---------- 数据 → 行 ----------
@@ -225,7 +335,23 @@ function renderMain() {
   }
   if (link) {
     section(box, tr('pk_link'));
-    addRow(box, {key: 'link', kind: 'link', id: link[0], name: link[0], sub: tr('pk_link_d')});
+    const url = link[0];
+    if (!hasImport()) {
+      addRow(box, {key: 'link', kind: 'link', id: url, name: url, sub: tr('pk_link_d')});
+      return finishRows(box, keep);
+    }
+    // 一行：导入歌单 / 导入单曲 · 用于「场景」；导入中 / 出错都在这一行里说
+    const lk = P.lk.url === url ? P.lk : LK0(), k = linkKind(url), sn = W.sceneName(scene());
+    const r = addRow(box, {key: 'link', kind: 'link', id: url, lk: k, busy: lk.busy,
+                           name: tr(k === 'pl' ? 'pk_lk_pl' : k === 'song' ? 'pk_lk_song' : 'pk_lk_any', {s: sn}),
+                           sub: lk.busy ? tr('pk_lk_busy') : url});
+    r.querySelector('.n').title = url;
+    if (lk.err) {
+      const e = h('div', 'hint pk-err pk-lk-err'); e.setAttribute('role', 'alert');
+      e.append(h('span', null, lk.err));
+      if (retryable(lk.code)) { const rb = h('button', 'btn ghost', tr('pt_retry')); rb.type = 'button'; rb.onclick = () => doLink(url); e.append(rb); }
+      box.append(e);
+    }
     return finishRows(box, keep);
   }
   if (!q) {
@@ -235,7 +361,7 @@ function renderMain() {
       rc.forEach(x => addRow(box, x.type === 'song' ? songRow(L.songs[x.ref]) : plRow(L.playlists[x.ref]), 'recent'));
     }
     const pls = plSorted();
-    const nb = h('button', 'btn ghost pk-new', tr('pk_new_pl')); nb.type = 'button'; nb.onclick = newPlaylist;
+    const nb = h('button', 'btn ghost pk-new', tr('pk_new_pl')); nb.type = 'button'; nb.onclick = () => newFromButton();
     section(box, tr('pk_pls'), nb);
     const pl = h('div', 'pk-list'); pl.id = 'pl-list'; box.append(pl);
     pls.forEach(p => addRow(pl, plRow(p)));
@@ -318,18 +444,23 @@ function addRow(box, d, tag) {
     acts.append(seg);
   }
   if (d.kind === 'link') {
-    if (W.PLB && typeof W.PLB.importLink === 'function') {
-      acts.append(actBtn(tr('pk_import'), () => importLink(d.id, 'plb'), 'fill'));
+    if (hasImport()) {
+      const b = actBtn(tr(d.busy ? 'pk_lk_busy' : 'pk_lk_go'), () => doLink(d.id), 'fill pk-lk-go');
+      b.disabled = !!d.busy; if (d.busy) r.setAttribute('aria-busy', 'true');
+      acts.append(b);
     } else {
-      acts.append(actBtn(tr('use_this'), () => importLink(d.id, 'use'), 'fill'), actBtn(tr('pk_add_lib'), () => importLink(d.id, 'add')));
+      acts.append(actBtn(tr('use_this'), () => importLinkOld(d.id, 'use'), 'fill'), actBtn(tr('pk_add_lib'), () => importLinkOld(d.id, 'add')));
     }
   } else if (d.kind !== 'all') {
     const pv = h('span', 'pk-pvi', tr('pk_previewing')); acts.append(pv);
     if (inuse) acts.append(h('span', 'tag', tr('in_use')));
     else acts.append(actBtn(tr('use_this'), () => use(d), 'fill use'));
-    if (d.kind === 'song' || d.kind === 'ne-song') {     // 歌单篮（简化流程那边的 ui/plbasket.js）：没有 PLB 时隐藏
-      const pb = actBtn('＋', async () => { if (d.kind === 'ne-song') await W.addSong(d.item, true); if (W.PLB && W.PLB.add) W.PLB.add(d.id); }, 'pk-plb-add');
-      pb.title = tr('pk_plb'); pb.setAttribute('aria-label', tr('pk_plb')); pb.hidden = !(W.PLB && typeof W.PLB.add === 'function');
+    if ((d.kind === 'song' || d.kind === 'ne-song') && !d.noPlb) {   // 歌单托盘的 ＋（toggle）：没有 PLBasket 时隐藏；不在库里的歌由托盘保存时补进库
+      const B = PB();
+      const pb = actBtn('＋', e => plbToggle(d, e.currentTarget), 'pk-plb-add');
+      pb._sid = d.id; pb._name = d.name; pb.dataset.sid = d.id;
+      setPlus(pb, !!(B && safe(() => B.has && B.has(d.id), false)));
+      pb.hidden = !B;
       acts.append(pb);
     }
     if (d.kind === 'song' || d.kind === 'pl') { const m = actBtn('⋯', e => openMenu(d, e.currentTarget), 'pk-more'); m.setAttribute('aria-label', tr('pk_more')); m.title = tr('pk_more'); acts.append(m); }
@@ -387,13 +518,56 @@ async function use(d) {
     else if (d.kind === 'pl') await W.setScene('playlist', d.id, d.name);
     else if (d.kind === 'ne-song') { await W.addSong(d.item, true); await W.setScene('song', d.id, d.name); }
     else if (d.kind === 'ne-pl') await W.startSync('pl_sync', {id: d.id, name: d.name, scene: scene()});
-    else if (d.kind === 'link') await importLink(d.id, W.PLB && W.PLB.importLink ? 'plb' : 'use');
+    else if (d.kind === 'link') await (hasImport() ? doLink(d.id) : importLinkOld(d.id, 'use'));
     else if (d.kind === 'all') showView('lib');
   } catch (e) { W.toast(e.message, true); }
 }
-async function importLink(url, how) {
+// 粘贴链接 → window.importLink(url, scene)（流程线）。它不弹 toast：这里给进度（> --d-doherty 才出）/ 成功 / 按 code 的人话错误
+const LK_ERR = {empty: 'pk_lk_e_empty', bad_link: 'pk_lk_e_bad_link', wrong_player: 'pk_lk_e_wrong_player', album: 'pk_lk_e_album', sync_busy: 'pk_lk_e_sync_busy'};
+const retryable = c => !c || c === 'sync_busy' || !LK_ERR[c];
+function linkKind(u) {
+  if (/album/i.test(u)) return 'any';
+  if (/playlist|spotify:playlist|\/pl\//i.test(u)) return 'pl';
+  if (/song|track/i.test(u)) return 'song';
+  return 'any';
+}
+function lkErr(e) {
+  const c = e && e.code;
+  if (LK_ERR[c]) return tr(LK_ERR[c], {p: W.playerName(W.curPlayer())});
+  return (e && e.message) || tr('pk_lk_e_other');
+}
+function shakeSearch() {
+  if (lvl() === 'full') E.q.parentElement.animate([{transform: 'none'}, {transform: 'translateX(-4px)'}, {transform: 'translateX(4px)'}, {transform: 'translateX(-4px)'}, {transform: 'translateX(4px)'}, {transform: 'none'}], {duration: D.shake, easing: 'linear'});
+}
+async function doLink(url) {
   const id = scene();
-  if (how === 'plb' && W.PLB && typeof W.PLB.importLink === 'function') { W.PLB.importLink(url, id); return; }
+  if (!id) return;
+  if (!hasImport()) return importLinkOld(url, 'use');
+  if (P.lk.busy) return;
+  const lk = P.lk = {url, busy: true, err: '', code: ''};
+  render();
+  const slow = setTimeout(() => { if (P.lk === lk && lk.busy) W.toast(tr('pk_lk_ing')); }, D.doherty);
+  try {
+    const r = await W.importLink(url, id);
+    clearTimeout(slow);
+    if (P.lk === lk) P.lk = LK0();
+    if (E.q.value.includes(url)) { E.q.value = ''; P.q = ''; }
+    if (r && r.type === 'song') W.toast(tr('pk_lk_ok_song', {x: (r.item && r.item.name) || '', s: W.sceneName(r.scene || id)}));
+    else W.toast(tr('pk_lk_ok_pl', {s: W.sceneName(id)}));
+    try { await Promise.all([W.loadLib(), W.loadMoments ? W.loadMoments() : null]); } catch (_) {}
+    if (r && r.type === 'song' && r.item && r.item.id) remember('song', r.item.id);
+    render();
+  } catch (e) {
+    clearTimeout(slow);
+    const msg = lkErr(e), code = (e && e.code) || '';
+    if (P.lk === lk) P.lk = {url, busy: false, err: msg, code};
+    render();
+    W.toast(msg, true, retryable(code) ? {label: tr('pt_retry'), run: () => doLink(url)} : null);
+    shakeSearch();
+  }
+}
+async function importLinkOld(url, how) {          // 没有 window.importLink 时：原来的 add_link
+  const id = scene();
   if (typeof SYNC !== 'undefined' && SYNC && SYNC.active) { W.toast(tr('sync_busy'), true); return; }
   try {
     const r = await W.api('add_link', how === 'use' ? {url, scene: id} : {url});
@@ -404,7 +578,7 @@ async function importLink(url, how) {
     } else if (r.job) { SYNC = {active: true, seq: r.job.seq, name: '', done: 0, total: 0}; W.renderSync(); render(); }
   } catch (e) {
     W.toast(e.message === 'sync_busy' ? tr('sync_busy') : e.message, true);
-    if (lvl() === 'full') E.q.parentElement.animate([{transform: 'none'}, {transform: 'translateX(-4px)'}, {transform: 'translateX(4px)'}, {transform: 'translateX(-4px)'}, {transform: 'translateX(4px)'}, {transform: 'none'}], {duration: D.shake, easing: 'linear'});
+    shakeSearch();
   }
 }
 
@@ -449,11 +623,14 @@ function onKey(e) {
     const r = i >= 0 ? rows[i] : null;
     if (r) { use(r._d); return; }
     const q = P.q.trim(), m = caps().links && q.match(LINK);
-    if (m) importLink(m[0], W.PLB && W.PLB.importLink ? 'plb' : 'use');
+    if (m) { if (hasImport()) doLink(m[0]); else importLinkOld(m[0], 'use'); }
     else if (q) searchNe(true);
-  } else if (e.key === ' ' && e.target.closest && e.target.closest('.pk-row')) {
+  } else if ((e.key === '+' || e.key === '=') && e.target !== E.q && e.target.closest && e.target.closest('.pk-row')) {
+    const b = e.target.closest('.pk-row').querySelector('.pk-plb-add:not([hidden])');   // 行上按 + = 放进 / 拿出托盘
+    if (b) { e.preventDefault(); b.click(); }
+  } else if (e.key === ' ' && e.target.closest && e.target.closest('.pk-row') && !e.target.closest('button, input')) {   // 行内按钮上的空格 = 按这个按钮
     e.preventDefault(); const r = e.target.closest('.pk-row'); preview(r._d, r);
-  } else if (e.target !== E.q && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && e.key !== '/' && !inField(e.target)) {
+  } else if (e.target !== E.q && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && e.key !== '/' && !inField(e.target) && !(e.key === ' ' && e.target.closest && e.target.closest('button'))) {
     E.q.focus();                          // 在行上直接打字 = 回到搜索框接着打
   }
 }
@@ -512,6 +689,16 @@ function renderSelbar() {
   const clr = h('button', 'btn ghost', tr('clear_sel')); clr.type = 'button'; clr.onclick = () => { sel.clear(); render(); };
   bar.append(mk, dd, del, clr);
 }
+// "新建歌单"：有托盘 = 打开托盘（PLBasket.open，边搜边收）；没有 = 原来的建空歌单进编辑器
+function newFromButton() {
+  const B = PB();
+  if (B && P.trayMounted && typeof B.open === 'function') {
+    try { B.open(); } catch (e) { console.error(e); }
+    setTray(true, true); trayRefresh(); E.tray.scrollIntoView({block: 'nearest'});
+    return;
+  }
+  newPlaylist();
+}
 // 歌单编辑器：改名 / 排序 / 移出，每一步自动保存（移出可撤销）；非自建歌单只读
 async function newPlaylist(songs) {
   try {
@@ -557,7 +744,7 @@ function renderEditor() {
   if (!p.songs.length) list.append(h('div', 'hint', tr('empty_pl')));
   p.songs.forEach((sid, i) => {
     const s = L.songs[sid] || {id: sid, name: sid};
-    const r = addRow(list, songRow(s));
+    const r = addRow(list, Object.assign(songRow(s), {noPlb: true}));
     r.prepend(h('span', 'pk-no', String(i + 1)));
     if (editable) {
       const acts = r.querySelector('.pk-acts');
@@ -651,9 +838,22 @@ css.textContent = `
 .pk-acts .btn.ghost{padding:5px 8px}
 .pk-acts .use{opacity:0;transition:opacity var(--d-fast) var(--ease-out)}
 .pk-row:hover .use,.pk-row.hl .use,.pk-row:focus-visible .use,.pk-row:focus-within .use{opacity:1}
-.pk-more,.pk-plb-add{opacity:.0;transition:opacity var(--d-fast) var(--ease-out)}
-.pk-row:hover :is(.pk-more,.pk-plb-add),.pk-row.hl :is(.pk-more,.pk-plb-add),.pk-row:focus-within :is(.pk-more,.pk-plb-add){opacity:1}
+.pk-more{opacity:.0;transition:opacity var(--d-fast) var(--ease-out)}
+.pk-row:hover .pk-more,.pk-row.hl .pk-more,.pk-row:focus-within .pk-more{opacity:1}
+/* 托盘的 ＋：一枚 28px 纽扣。平时淡显 .45（空状态文案"点歌旁边的 ＋"要指得到），悬停 / 选中 / 托盘露出时全亮；
+   放进去 = 实心纽扣 + ✓（不只靠颜色），aria-pressed=true */
+.pk-acts .pk-plb-add{flex:none;width:28px;min-width:28px;height:28px;padding:0;border-radius:50%;border:1px solid var(--line-strong);background:none;
+  color:var(--text-2);font:500 15px/1 var(--sans);letter-spacing:0;box-shadow:none;opacity:.45;
+  transition:opacity var(--d-fast) var(--ease-out),background-color var(--d-fast) var(--ease-out),color var(--d-fast) var(--ease-out),border-color var(--d-fast) var(--ease-out)}
+.pk-row:hover .pk-plb-add,.pk-row.hl .pk-plb-add,.pk-row:focus-within .pk-plb-add,.drawer.plb-on .pk-plb-add,.pk-acts .pk-plb-add.on{opacity:1}
+.pk-acts .pk-plb-add:hover{color:var(--text);border-color:var(--silver-lo);background:var(--surface-2);box-shadow:none}
+.pk-acts .pk-plb-add.on{background:var(--surface-3);color:var(--text);border-color:var(--silver-lo);box-shadow:inset 0 0 0 1px var(--line-strong)}
+.pk-acts .pk-plb-add:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px;opacity:1}
 .pk-plb-add[hidden]{display:none}
+html[data-motion=off] .pk-acts .pk-plb-add{transition:none}
+.pk-lk-err{display:flex;align-items:center;gap:8px;margin:2px 8px 0 52px;color:var(--danger);font-size:12px}
+.pk-lk-err .btn{padding:2px 8px;min-height:24px;font-size:12px}
+.pk-row[aria-busy=true] .s{color:var(--text-2)}
 .pk-pvi{display:none;font-size:11px;color:var(--gwen-hi)}
 .pk-row.pv .pk-pvi{display:inline}
 .pk-row.pv .pk-ic{color:var(--gwen-hi);box-shadow:inset 0 0 0 1px var(--gwen)}
@@ -674,8 +874,6 @@ css.textContent = `
 .pk-imp{padding:5px 8px;font-size:12.5px;color:var(--text-2)}
 .pk-dh{flex:1;min-width:0;text-align:right}
 .pk-st:empty{display:none}
-.pk-plb:empty{display:none}
-.pk-plb{margin-top:8px}
 .pk-drop{position:absolute;inset:8px;z-index:5;display:flex;align-items:center;justify-content:center;pointer-events:none;opacity:0;
   border:2px dashed var(--gwen-hi);border-radius:var(--r-lg);background:color-mix(in srgb,var(--bg-deep) 70%,transparent);font-size:15px;color:var(--text);
   transition:opacity var(--d-fast) var(--ease-out)}
@@ -693,7 +891,10 @@ document.head.append(css);
 document.addEventListener('i18n:applied', () => { if (P.open) { applyPlayer(); render(); } });
 // 切屏即关（同管理模式）：面板留在配乐屏上开着，会让组排页 / 针织成就页的横划全部失效（nav.js 把 .drawer.open 当成浮层）
 document.addEventListener('nav:change', () => { if (P.open) W.closeDrawer(); });
-W.addEventListener('plb:ready', mountPLB);
+// plbasket.js 晚于本文件加载时发 plb:ready；托盘内容变了可以发 plb:change（没发也行：#plb-host 上有 MutationObserver）
+W.addEventListener('plb:ready', () => { if (P.open) mountBasket(scene()); else if (E) trayRefresh(); });
+W.addEventListener('plb:change', () => { if (E) trayQueue(); });
+document.addEventListener('i18n:applied', () => { if (E) { trayErrLine(); trayRefresh(); } });
 
-W.PICK = {open, close, render, applyPlayer, remember, status, imported, mountPLB, isOpen: () => P.open, _P: P, LINK};
+W.PICK = {open, close, render, applyPlayer, remember, status, imported, mountBasket, trayRefresh, isOpen: () => P.open, _P: P, LINK};
 }
