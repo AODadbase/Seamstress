@@ -92,6 +92,8 @@ class Playback:
     client: bool = False                     # 场景里没有能后台放的歌：这次允许用网易云客户端（窗口会被藏起来）
     loading_since: float = 0.0
     guard_at: float = 0.0                    # 塔罗单曲循环：下次检查网易云是不是自己跳到别的歌的时间
+    reloop_at: float = 0.0                   # 单曲循环（macOS 读不到网易云窗口标题）：放完后再补发一次同一首的时间
+    guard_miss: int = 0                      # 单曲循环：连续几次拉回后标题仍对不上（曲名和窗口标题写法不同）→ 不再拉回
 
 
 class AudioEngine(threading.Thread):
@@ -505,6 +507,8 @@ class AudioEngine(threading.Thread):
         tarot = self._tarot(pb.cfg.id)
         if not sid and tarot and pb.external and self._use_netease() and tarot.isdigit():
             sid = tarot                     # 塔罗那首：就算之前被判成放不了也接着循环，不让网易云自己跳回原歌单
+        if not sid and pb.song and self._loops(pb) and pb.external and self._use_netease() and pb.song.isdigit():
+            sid = pb.song                   # 单曲场景：同理，接着循环这一首
         if not sid:
             pb.track_end = None
             if not pb.external:
@@ -575,22 +579,63 @@ class AudioEngine(threading.Thread):
         except Exception:
             return None
 
+    def _loops(self, pb: Playback) -> bool:
+        """这一首要单曲循环：今天的塔罗歌，或者场景只设了这一首（单曲场景）。"""
+        sid = pb.song or (pb.netease[1] if pb.netease and pb.netease[0] == "song" else None)
+        if not sid or self.library is None:
+            return False
+        if sid == self._tarot(pb.cfg.id):
+            return True
+        try:
+            bgm = [t for t in self.library.scene_tracks(pb.cfg.id) if not self.library.is_sfx(t)]
+        except Exception:
+            return False
+        return bgm == [sid]
+
     def _tarot_guard(self, pb: Playback, now: float):
-        """塔罗单曲循环：网易云客户端一首放完会自己接着放它队列里的歌（往往是原来的歌单），发现了就拉回塔罗那首。"""
+        """单曲循环（塔罗歌 / 单曲场景）：网易云客户端一首放完会自己接着放它队列里的歌（往往是原来的歌单），发现了就拉回这一首。
+        不循环的场景里网易云自己换了歌：界面上的歌名改成它真正在放的那首（George 2026-12-17：歌名必须和正在放的一致）。"""
         if not (pb.external and pb.netease and pb.netease[0] == "song" and not pb.remote and not pb.stopping
                 and not self.pending and now >= pb.guard_at and now - pb.started_at > 5):
             return
         pb.guard_at = now + 4
-        if pb.netease[1] != self._tarot(pb.cfg.id):
-            return
+        if pb.track_end and pb.track_end - NETEASE_LOAD_SECS <= now < pb.track_end + 3:
+            return                          # 一首放完前后几秒：网易云自己接下一首、我们重发都在这时，别把过渡当成"跑掉了"
         from . import netease
         title = netease.now_playing_title()
         name = self.library.name(pb.song or pb.netease[1])
         if not title or not name:
             return
-        if not "".join(title.lower().split()).startswith("".join(name.lower().split()) + "-"):
-            log.info("♫ 网易云自己换到了「%s」，拉回塔罗歌「%s」", title, name)
+        def same(n):
+            return bool(n) and "".join(title.lower().split()).startswith("".join(n.lower().split()) + "-")
+        if same(name):
+            pb.guard_miss = 0
+            if pb.label != name or not pb.track_end:          # 跑到场景外又回来了：歌名、时长都恢复
+                pb.label = name
+                if not pb.track_end and self.library.dur(pb.song or pb.netease[1]):
+                    self._arm_track_end(pb)
+            return
+        if self._loops(pb):
+            pb.guard_miss += 1
+            if pb.guard_miss > 3:
+                if pb.guard_miss == 4:
+                    log.info("♫ 拉回了几次，网易云的标题「%s」还是对不上「%s」（可能是曲名写法不同），不再拉回", title, name)
+                return
+            log.info("♫ 网易云自己换到了「%s」，拉回单曲循环「%s」", title, name)
             self._netease_play(pb)
+            return
+        # 不循环的场景里网易云自己换了歌：歌名、进度都改成它真正在放的那首（George 2026-12-17：显示必须和正在放的一致）
+        sid = next((t for t in self.library.scene_tracks(pb.cfg.id) if t.isdigit() and same(self.library.name(t))), None)
+        if sid and sid != pb.song:
+            log.info("♫ 网易云自己换到了「%s」", title)
+            pb.song, pb.netease, pb.label = sid, ("song", sid), self.library.name(sid)
+            self._arm_track_end(pb)           # 刚发现时这首大约才开始几秒：从现在算结束时间
+            return
+        real = title.rsplit(" - ", 1)[0].strip()
+        if not sid and real and real != pb.label:
+            log.info("♫ 网易云自己换到了场景以外的「%s」", title)
+            pb.label = real
+            pb.track_end = None               # 不知道这首多长：进度条显示"未知时长"，也不按旧歌的时间切歌
 
     def _pick_client(self, scene: str, avoid: str | None = None) -> str | None:
         """后台放不了时的退路：场景里网易云的歌（包括会员 / 版权受限的），交给客户端放。"""
@@ -764,7 +809,7 @@ class AudioEngine(threading.Thread):
         gap = time.monotonic() - self.paused_at
         self.paused_at = None
         # 暂停的这段时间不算：歌曲结束 / 场景结束的时间都往后挪
-        for f in ("started_at", "end_at", "track_end", "last_sound", "loading_since", "guard_at"):
+        for f in ("started_at", "end_at", "track_end", "last_sound", "loading_since", "guard_at", "reloop_at"):
             v = getattr(pb, f)
             if v:
                 setattr(pb, f, v + gap)
@@ -918,10 +963,20 @@ class AudioEngine(threading.Thread):
 
         if pb.cfg.phase and pb.external and pb.song and pb.track_end and not pb.remote and not pb.stopping \
                 and not self.pending:
-            # 塔罗单曲循环：同一首再发一次给网易云，它在这首还没放完时会忽略，所以等它放完再发
-            lag = 0.5 if pb.song == self._tarot(pb.cfg.id) else -0.3
-            if now >= pb.track_end + lag:
-                self._next_song(pb)
+            # 单曲循环（塔罗歌 / 单曲场景）：同一首再发一次给网易云，它在这首还没放完时会忽略，所以等它放完再发
+            # （原来只有塔罗歌这样等：单曲场景提前 0.3 秒重发被忽略，网易云就自己跳到队列里别的歌，界面却还显示这一首）
+            # 只有网易云会忽略重放；Spotify / Apple Music 照旧提前 0.3 秒。_loops 只在快放完时才算（它要复制场景曲目表）
+            if now >= pb.track_end - 0.3:
+                loop = bool(pb.netease) and self._loops(pb)
+                if now >= pb.track_end + (0.5 if loop else -0.3):
+                    self._next_song(pb)
+                    if loop and sys.platform != "win32" and self.current is pb and pb.netease:
+                        pb.reloop_at = now + 5    # macOS 没法读网易云在放什么：5 秒后再补发一次（还在放这首时会被忽略，无害）
+        if pb.reloop_at and now >= pb.reloop_at and not pb.stopping and not self.pending:
+            pb.reloop_at = 0.0
+            if pb.external and pb.netease and pb.netease[0] == "song" and self.current is pb:
+                from . import netease
+                netease.play(*pb.netease)
         if pb.cfg.phase:
             self._tarot_guard(pb, now)
 
