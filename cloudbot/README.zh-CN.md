@@ -9,8 +9,9 @@
 
 玩家要做的只有一次：在服务器里用 `/绑定`（英文 `/link`）。不用装软件、不用开着电脑。
 
-> 和软件自己发的战报是同一个 `match_id`（对局的纯数字 gameId），发到同一个频道时中转只留第一条；
-> 软件发到它设置的文字频道、云端发到语音频道的聊天里，这两处是不同的频道，所以都会有（见文末「已知限制」）。
+> 和软件自己发的战报是同一个 `match_id`（对局的纯数字 gameId），发到同一个频道时中转只留第一条。
+> **同一个服务器里软件已经发过这一局，云端就不发**（也不进语音念）：软件结算时立刻发，云端最早在结束后 60 秒才发，
+> 中转记下"这个服务器发过这一局"，云端来的时候让路。软件那份更完整（成就、名人堂、押注……）。例外见文末「已知限制」。
 
 ---
 
@@ -58,11 +59,16 @@ ssh -i ~/Downloads/ssh-key-日期.key ubuntu@公网IP
 第一次连会问 `Are you sure you want to continue connecting`，输入 `yes`。登录进去以后执行：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/AODadbase/seamstress/main/cloudbot/install.sh | sudo bash
+REF=<版本 tag 或完整 commit，例如 v2.2.0>
+curl -fsSL "https://raw.githubusercontent.com/AODadbase/seamstress/${REF}/cloudbot/install.sh" | sudo SEAMSTRESS_REF="$REF" bash
 ```
 
-> 这个功能还没合进 main 时，用分支：`curl -fsSL https://raw.githubusercontent.com/AODadbase/seamstress/flow/cloudbot/cloudbot/install.sh | sudo SEAMSTRESS_BRANCH=flow/cloudbot bash`
-> 仓库如果是私有的，raw 链接打不开：先 `git clone` 到服务器（用 GitHub 的个人访问令牌），再 `sudo SEAMSTRESS_REPO=/home/ubuntu/seamstress bash /home/ubuntu/seamstress/cloudbot/install.sh`。
+> **固定到一个 tag 或 commit**（不要用 `main`）：下载的安装脚本和它拉下来的代码是同一份，之后 `update.sh` 也默认跟着这个版本，
+> 要升级时明确换一个新的 tag / commit（见「日常维护」）。commit 在 GitHub 上点开那次提交，地址栏里那串 40 位的就是。
+> 这个功能还没合进 main 时，用分支：`REF=flow/cloudbot`（分支会变，只在测试时用）。
+> 仓库如果是私有的，raw 链接打不开：先 `git clone` 到服务器（用 GitHub 的个人访问令牌），`git -C /home/ubuntu/seamstress checkout <tag或commit>`，
+> 再 `sudo SEAMSTRESS_REPO=/home/ubuntu/seamstress SEAMSTRESS_REF=<tag或commit> bash /home/ubuntu/seamstress/cloudbot/install.sh`。
+> 安装脚本整个包在一个函数里、最后一行才执行：下载到一半断了不会执行半截。
 
 脚本会自己装好 Python、ffmpeg、libopus、espeak-ng，把代码放到 `/opt/seamstress`，然后**依次问你**（密钥输入时不显示）：
 
@@ -70,12 +76,17 @@ curl -fsSL https://raw.githubusercontent.com/AODadbase/seamstress/main/cloudbot/
 |---|---|
 | 官方 Seamstress 机器人的 Token | 和中转里 `OFFICIAL_BOT_TOKEN` 是同一个（见第 4 步） |
 | 官方中转地址 | 例如 `https://seamstress-relay.你的子域.workers.dev` |
-| CLOUD_SECRET | **直接回车**让它生成一串；屏幕上会打印出来，第 6 步要用 |
-| Riot API 密钥 | `RGAPI-…`（第 5 步） |
+| CLOUD_SECRET | **直接回车**让它生成一串；屏幕上会打印出来，第 6 步要用（设好以后输入 `clear` 清屏） |
+| Riot API 密钥 | `RGAPI-…`（第 5 步；最好和中转用的不是同一把） |
 | 默认服务器 | 你们大多数人在的服：`na1`（北美）/ `euw1` / `kr` / `jp1` / `oc1` / `sg2` … |
 | 战报语言 | `zh` 或 `en` |
 
 这些写进 `/etc/seamstress-cloudbot.env`（只有 root 能读，权限 600）。最后脚本装好 systemd 服务 `seamstress-cloudbot`（开机自启，挂了 10 秒后自动重启）。
+
+安全上做了这些（不用你管，知道就行）：代码目录 `/opt/seamstress`（含 `.venv` 和这几个脚本）归 root，机器人进程用的 `seamstress`
+用户只能读；它唯一能写的是 `/var/lib/seamstress-cloudbot` 和自己的临时目录。systemd 里开了 `ProtectSystem=strict`、`ProtectHome`、
+`NoNewPrivileges`、`PrivateTmp`、`PrivateDevices`、不给任何特权等。`update.sh` / `register.sh` 用 sudo 运行，但只执行 root 自己的文件；
+如果发现代码目录里有不属于 root 的文件（老版本安装脚本装的），它们会拒绝运行，让你重新跑一次安装命令（会把旧目录挪走、重新拉一份干净的）。
 
 还没准备好密钥也没关系：随便填，之后 `sudo nano /etc/seamstress-cloudbot.env` 改，改完 `sudo systemctl restart seamstress-cloudbot`；
 或者重新问一遍：`curl … | sudo RECONFIGURE=1 bash`。
@@ -106,6 +117,9 @@ curl -fsSL https://raw.githubusercontent.com/AODadbase/seamstress/main/cloudbot/
    用户多了（同时在线打游戏的绑定用户超过几十人）要申请 **Production API Key**（Register Product → Production），批下来后在
    `/etc/seamstress-cloudbot.env` 加一行 `RIOT_RATE=500:10,30000:600`（按批给你的额度填）。
 4. 密钥要放两处：服务器（第 3 步问过的 `RIOT_API_KEY`）和中转（第 6 步）。换密钥时两处都换。
+5. **建议中转和服务器用两把不同的密钥**（如果 Riot 允许你再登记一个产品，例如再 Register Product 一个 "Seamstress Relay (linking)"）：
+   Riot 的额度按密钥算，中转只在有人 `/绑定` 时用一点点，分开以后玩家刷绑定命令也挤不到云端查战报的额度。
+   拿不到第二把就用同一把：中转那边已经限流（每人每 10 分钟 5 次、每个服务器每小时 60 次），遇到 Riot 的 429 也会整体停下来等。
 
 ### 第 6 步：中转里设两个机密，重新部署中转
 
@@ -117,6 +131,9 @@ npx wrangler secret put RIOT_API_KEY     # 粘贴 RGAPI-…，回车
 npx wrangler secret put CLOUD_SECRET     # 粘贴第 3 步屏幕上打印的那串（和服务器上 /etc/seamstress-cloudbot.env 里的一样）
 npx wrangler deploy                      # 部署新版中转（带 /link 和 /cloud/links）
 ```
+
+`RIOT_API_KEY` 这里填第 5 步说的"中转用的那把"（只有一把就填同一把）。`CLOUD_SECRET` 现在还用来给 `/绑定` 的授权按钮签名
+（按钮只对点命令的那个人有效、10 分钟过期），所以一定要设。想单独用一串签名密钥也可以：`npx wrangler secret put LINK_TOKEN_SECRET`（可选）。
 
 可选：`wrangler.toml` 的 `[vars]` 里 `DEFAULT_REGION = "na1"` 改成你们的服（查不到玩家在哪个服时用）。
 
@@ -153,7 +170,8 @@ sudo journalctl -u seamstress-cloudbot -n 200 --no-pager
 
 | 要做的 | 命令 |
 |---|---|
-| 更新到仓库最新代码并重启 | `sudo /opt/seamstress/cloudbot/update.sh` |
+| 更新并重启（同一个 tag / 分支） | `sudo /opt/seamstress/cloudbot/update.sh` |
+| 升级到新版本 | `sudo SEAMSTRESS_REF=<新 tag 或 commit> /opt/seamstress/cloudbot/update.sh`（记下来，之后的 update.sh 都跟着它） |
 | 重启 / 停止 / 状态 | `sudo systemctl restart seamstress-cloudbot` / `stop` / `status` |
 | 改密钥 | `sudo nano /etc/seamstress-cloudbot.env`，然后重启 |
 | 关掉语音播报 | env 文件里 `VOICE=0`，然后重启 |
@@ -161,18 +179,43 @@ sudo journalctl -u seamstress-cloudbot -n 200 --no-pager
 
 日志里出现 `Riot 密钥无效或过期`：开发密钥 24 小时过期了，换成新的（服务器 env 文件 + `wrangler secret put RIOT_API_KEY`）。
 
+`LOG_LEVEL=DEBUG` 只会让机器人自己的日志更详细；Discord 库和网络库的日志固定在 INFO 以上（DEBUG 时它们会把每个网关事件、
+包括没绑定的人的在线状态原样写进日志，所以关掉了）。
+
 ## 它是怎么判断的（给以后改代码的人）
 
-- 只处理**绑定过的人**的语音 / 在线状态；其他人的事件直接丢掉，不记日志。没有人"已绑定 + 在语音 + 在玩英雄联盟"时不发任何 Riot 请求。
+- 只处理**绑定过的人**的语音 / 在线状态；其他人的事件直接丢掉，不记日志（`LOG_LEVEL=DEBUG` 也一样）。没有人"已绑定 + 在语音 + 在玩英雄联盟"时不发任何 Riot 请求。
+  绑定表每个服务器缓存 60 秒：`/解绑` 最多 1 分钟后生效。
+- 云顶之弈（富状态文字里有 TFT / 云顶）不算英雄联盟，不查。
 - Discord 在线状态里英雄联盟那一项**带富状态**（关联了 Riot 账号的人会显示"游戏中 / 选择英雄"这类文字）→ 看文字变化判断开始 / 结束，
   开局只问一次 spectator（拿对局 id 和名单）；**没有富状态** → 每 10 分钟问一次 spectator，进了对局改成每 60 秒，英雄联盟从状态里消失也立刻问一次。
-- 同一局里所有绑定了的人只问一次（spectator 的参赛名单 = 组排）；结束后每个人所在的语音频道各发一份。
-- 对局结束后第 60、120、240、480 秒查 match-v5，拿到就发，四次都没有就放弃（日志里有一行）。
+- 同一局里所有绑定了的人只问一次（spectator 的参赛名单 = 组排）。
+- **发到哪里**：对局结束时，每个绑定了的人——**此刻在某个语音频道里** → 那个频道；不在语音、但**结束前 10 分钟内**从某个语音频道离开 →
+  那个频道；都不是（这局根本没进语音、或者早走了）→ 他不触发发送。一个人在几个服务器都绑定了，只算他**当前（或最近）所在**的那个服务器，
+  其他服务器什么都不会收到。"最后待过的频道"离开 15 分钟就忘掉。每个语音频道发一份；谁都不在语音里 → 这局不查也不发。
+- 同一服务器里软件已经发过这一局 → 云端让路（见开头）。
+- **Riot 出错**：只有 Riot 明确回"查不到"（404）才算对局结束。Riot 偶尔出 5xx、连不上、被限流时当"不知道"，按原来的节奏接着问
+  （对局中 60 秒一次）；连续 30 分钟都是"不知道"才放弃这一局（日志里有一行）。
+- 对局结束后第 60、120、240、480 秒查 match-v5，拿到就发，四次都是"还没有"就放弃（日志里有一行）；查的时候 Riot 出错不算次数。
+- 重开局（提前投降）只发一张文字卡，不进语音念。
 - 代码：`cloudbot/presence.py`（状态机）、`riot.py`（限流 / 429 退避）、`adapter.py`（match-v5 → 战报数据，降级清单在文件开头）、
   `main.py`（入口）；中转里的绑定在 `relay/src/index.js` 的「云端机器人」一段。
 
 ## 已知限制
 
-- 软件（官方机器人模式）把战报发到它设置的**文字频道**，云端发到**语音频道的聊天**；中转按「频道 + 对局」去重，所以两处都会出现一份。
+- 云端让路只对**新版软件 + 官方中转**有效：软件要在战报里带上频道所在的服务器（新版打开一次 设置 › Discord 战报 就会在后台记下），
+  用 Webhook 发、用旧版软件、或者软件用的是自己部署的中转（云端看不到那边的记录）时，同一局在文字频道和语音频道聊天里还是会各有一份。
 - 云端拿不到的（只有本机软件才有）：成就、名人堂、SS币、押注 / 单挑、平均段位、本机评分修正、AI 短评、偷龙标记。详见 `adapter.py` 开头。
 - 富状态的真实文字（"In Game" 等）是按 Riot 客户端的说法猜的；认不出的文字会退回 10 分钟轮询，不会漏，只是慢一点。
+- 手动绑定（换头像确认）仍是 2 分钟：summoner-v4 的头像有缓存，换完可能要等一会儿才变；按钮会提示"再点一次"，等真机实测后再决定要不要放宽到 5 分钟。
+- 斗魂（Arena）对局数据里偶尔缺 `playerSubteamId` 时，整卡不出（只有八维对比），不会崩；Riot 正常都带这个字段，暂不处理。
+- systemd 没加 `MemoryDenyWriteExecute`：语音用到的 PyNaCl（cffi）和 ctypes 回调需要可写可执行的内存，加了会让语音播报失败。
+
+## 修订记录
+
+- 2026-12-17 审查第 1 轮（CLOUDBOT-REVIEW-1）修复：Riot 临时错误不再当成对局结束（B1）；战报只发到结束时（或结束前 10 分钟内）真的在语音里的人的频道，
+  不跨服务器（B2）；安装脚本代码目录归 root、systemd 加固、固定 tag / commit 安装（S1）；中转 `/绑定` 和「我换好了」限流、尊重 Riot 429（S2）；
+  DEBUG 日志不写原始网关事件（S3）；同一服务器里软件发过的局云端让路（S4）；Gateway 重连后按缓存重建语音状态（S5）；对局结束待查时不把人挂住（S6）；
+  `/绑定` 授权按钮带签名 token、只认已验证的 Riot 关联、state 一次性（S7）；绑定表缓存 60 秒、TFT 跳过、重开局不念等。
+  **部署步骤的变化**：第 3 步改成带 `SEAMSTRESS_REF` 的固定版本安装命令；第 5 步建议中转和服务器各用一把 Riot 密钥；第 6 步 `CLOUD_SECRET` 现在必须设
+  （给授权按钮签名），可选 `LINK_TOKEN_SECRET`；「日常维护」里升级要带新的 `SEAMSTRESS_REF`。已经用老脚本装过的服务器：重新跑一次第 3 步的命令。
