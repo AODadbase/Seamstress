@@ -335,7 +335,8 @@ async def session(lib, token: str, user_id: int, pcm: bytes, seconds: float, dea
     """连网关 → 找人 → 进频道 → 放 → 离开。返回结果代码（ok / not_in_voice / busy / no_permission / bad_token / timeout /
     connect_failed / play_failed / gateway_error / no_opus / not_first）。deadline = time.monotonic() 的截止时刻。
     claim(语音频道 id) → False = 这一局别人已经在这个频道播了（安静跳过）；在确认有权限之后、进频道之前问（同步函数，放到线程里跑）。
-    ctl：`broadcast` 的控制字典；中途被取消（`VoiceCast.abort`）时 finally 照样停播、离开频道、关网关，等待上限是 ctl["leave_s"]。"""
+    ctl：`broadcast` 的控制字典；中途被取消（`VoiceCast.abort`）时 finally 照样停播、离开频道、关网关，等待上限是 ctl["leave_s"]。
+    云端机器人（cloudbot/，常驻、已经连着网关）不走这里：直接调 `play_in`（进频道 → 放 → 离开那一段，和这里同一份代码）。"""
     ctl = ctl if ctl is not None else {}
     def left() -> float:
         return max(0.1, deadline - time.monotonic())
@@ -347,8 +348,6 @@ async def session(lib, token: str, user_id: int, pcm: bytes, seconds: float, dea
     intents.voice_states = True
     client = lib.Client(intents=intents)
     runner = asyncio.ensure_future(client.start(token))
-    vc = None
-    playing = False
     try:
         ready = asyncio.ensure_future(_wait_ready(client))
         done, _p = await asyncio.wait({ready, runner}, timeout=min(READY_S, left()), return_when=asyncio.FIRST_COMPLETED)
@@ -364,7 +363,34 @@ async def session(lib, token: str, user_id: int, pcm: bytes, seconds: float, dea
         guild, ch = find_channel(client.guilds, int(user_id))
         if ch is None:
             return "not_in_voice"
-        if _bot_busy(guild, client.user.id):
+        return await play_in(lib, guild, ch, client.user.id, pcm, seconds, deadline, claim, ctl)
+    finally:
+        try:
+            await asyncio.wait_for(client.close(), timeout=ctl.get("leave_s", LEAVE_S))
+        except BaseException:
+            log.debug("关闭网关连接出错", exc_info=True)
+        if not runner.done():
+            runner.cancel()
+        try:
+            await asyncio.wait_for(asyncio.gather(runner, return_exceptions=True), timeout=min(1.0, ctl.get("leave_s", LEAVE_S)))
+        except BaseException:
+            pass
+
+
+async def play_in(lib, guild, ch, bot_id: int, pcm: bytes, seconds: float, deadline: float, claim=None, ctl=None) -> str:
+    """已经连着网关时的一次播报：机器人已在这个服务器的语音里 → busy；没有"连接 / 说话"权限 → no_permission；
+    claim（可选）→ False = not_first；进频道（self_deaf）→ 等 DAVE 就绪 → 放完 → 离开（finally 里一定离开）。
+    客户端的 `session` 和云端机器人（cloudbot/main.py，用常驻的那条网关连接，不再新开）共用。返回结果代码同 `session`。"""
+    ctl = ctl if ctl is not None else {}
+    def left() -> float:
+        return max(0.1, deadline - time.monotonic())
+
+    if not load_opus(lib):
+        return "no_opus"
+    vc = None
+    playing = False
+    try:
+        if _bot_busy(guild, bot_id):
             return "busy"
         try:
             perms = ch.permissions_for(guild.me)
@@ -435,16 +461,6 @@ async def session(lib, token: str, user_id: int, pcm: bytes, seconds: float, dea
                 await asyncio.wait_for(vc.disconnect(force=True), timeout=ctl.get("leave_s", LEAVE_S))
             except BaseException:
                 log.debug("离开语音频道出错", exc_info=True)
-        try:
-            await asyncio.wait_for(client.close(), timeout=ctl.get("leave_s", LEAVE_S))
-        except BaseException:
-            log.debug("关闭网关连接出错", exc_info=True)
-        if not runner.done():
-            runner.cancel()
-        try:
-            await asyncio.wait_for(asyncio.gather(runner, return_exceptions=True), timeout=min(1.0, ctl.get("leave_s", LEAVE_S)))
-        except BaseException:
-            pass
 
 
 def broadcast(token: str, user_id, pcm: bytes, seconds: float, deadline: float, lib=None, claim=None, ctl=None) -> str:
@@ -1080,3 +1096,15 @@ class _SampleRep:
 
     def __init__(self, cfg):
         self.cfg = cfg
+
+
+def classic_clip(g: dict, rep, engine=None) -> tuple:
+    """云端机器人（cloudbot/）用的经典版合成：按设置 g（language / voice_lang / voice_name / voice_volume）
+    挑系统声音（Linux = espeak-ng）→ 台词 → 声音，和客户端 `VoiceCast._classic_clip` 同一套（含超过 20 秒重排）。
+    → (script, clip | None)；没有可用的声音 → ({"skip": "no_voice", ...}, None)。AI 版不在这里（云端没有用户的 key）。"""
+    import types
+    vc = VoiceCast(types.SimpleNamespace(general=dict(g or {})), engine=engine)
+    eng, voice, lang, _why = vc._choose_classic()
+    if eng is None or voice is None:
+        return {"text": "", "ids": {}, "skip": "no_voice"}, None
+    return vc._classic_clip(rep, lang, eng, voice, settings(g)["volume"])
