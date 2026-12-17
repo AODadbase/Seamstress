@@ -17,7 +17,7 @@
 
 ## 你（George）要做的事：从零开始，一共 9 步
 
-> 这一版按"什么都还没有"的顺序写：先建 Discord 应用 → 拿 Riot 密钥 → 部署官方中转 → 开 Oracle 服务器装机器人 → 注册命令 → 拉进服务器 → 试。
+> 这一版按"什么都还没有"的顺序写：先建 Discord 应用 → 拿 Riot 密钥 → 部署官方中转 → 开一台免费云服务器（Google Cloud）装机器人 → 注册命令 → 拉进服务器 → 试。
 > 已经做过的步骤（比如已经有官方 Seamstress 应用、已经部署过中转）直接跳过，按里面写的"检查"核对一下就行。
 > 全部做完大约 1 小时（不算等 Riot 批长期密钥的时间）。**标 ✋ 的是只能你自己动手的**（要登录你的账号、绑卡、点授权）。
 
@@ -31,7 +31,7 @@
 | Riot API 密钥 `RGAPI-…` | 第 2 步 | 中转 `RIOT_API_KEY` + 服务器 `RIOT_API_KEY` |
 | 官方中转地址 `https://seamstress-relay.….workers.dev` | 第 3 步 | 服务器 `RELAY_URL`、Discord 的 Redirect、软件 |
 | CLOUD_SECRET | 第 6 步自动生成 | 中转 + 服务器（同一串） |
-| 服务器公网 IP | 第 5 步 | ssh 登录 |
+| （Oracle 才需要）服务器公网 IP、ssh 私钥 | 第 5 步 | 自己电脑上 ssh 登录 |
 
 > ⚠️ **关于旧版（`db44a06`）**：目前**还没有人装过**旧版云端机器人，这一条可以跳过。用 `db44a06` 的安装脚本装过的机器：
 > **不要运行那台机器上本地的 `/opt/seamstress/cloudbot/update.sh`**（旧脚本、没有任何检查），**直接重跑第 6 步的 `curl` 命令**——
@@ -96,31 +96,57 @@
 
 `CLOUD_SECRET` 先不设，第 6 步服务器会生成一串，再回来设。
 
-### 第 4 步 ✋：注册 Oracle Cloud 永久免费账号
+### 第 4 步 ✋：注册 Google Cloud（免费层）
 
-1. 打开 <https://www.oracle.com/cloud/free/> ，点 **Start for free**。
-2. 填邮箱、国家 / 地区，验证邮箱；设置密码、账户名（Cloud Account Name，随便起，例如 `seamstress`）。
-3. **Home Region（主区域）选了就不能改**：选离你的玩家近、容量比较多的，例如 `US West (San Jose)`、`US East (Ashburn)`、`Japan East (Tokyo)`。
-4. 填地址、手机，最后一步要绑信用卡做身份验证（**不会扣钱**：只用标了 Always Free 的东西就不会产生费用；账户保持 Free Tier，不要点 Upgrade）。
-5. 等几分钟到几小时，收到 "Your Oracle Cloud account is fully provisioned" 邮件后登录 <https://cloud.oracle.com> 。
+> 推荐 Google Cloud：注册审核比 Oracle 宽松。免费层的 **e2-micro**（2 个共享 vCPU、1 GB 内存、x86）够跑机器人：安装脚本发现内存不到 2 GB，
+> 会自动加一个 2 GB 的交换文件（swap），装依赖和运行时都不会被内存撑爆。Oracle 的做法放在本节最后，作为备选。
 
-### 第 5 步 ✋：建一台永久免费的服务器（实例）
+1. 打开 <https://cloud.google.com/free> ，点 **Get started for free**（开始免费使用），用你的 Google 账号登录。
+2. 选国家 / 地区、同意条款；填地址和信用卡（**身份验证用**）。新账号送 **300 美元、90 天**的试用额度。
+3. 进到控制台 <https://console.cloud.google.com> 后，它会自动建一个项目（`My First Project`），用它就行。
+4. **90 天试用结束前要点一次升级**：控制台顶上横幅（或 **Billing › Overview**）点 **Upgrade / Activate full account**。
+   不升级的话，试用到期后 Google 会**停掉并在 30 天后删掉**这台机器。升级后免费层照样免费，只按超出部分收费。
 
-1. 登录后点左上角 **☰ → Compute（计算）→ Instances（实例）**，左边 **Compartment** 用默认（root），点 **Create instance**。
-2. **Name**：`seamstress-bot`。
-3. **Image and shape** 这一栏点 **Edit**：
-   - **Image** → **Change image** → 选 **Canonical Ubuntu** → 版本选 **24.04**（22.04 也行）→ **Select image**。
-   - **Shape** → **Change shape** → **Ampere** → 勾 **VM.Standard.A1.Flex**，OCPU 填 **1**、内存填 **6 GB**（有 "Always Free-eligible" 标签）→ **Select shape**。
-     如果提示 *Out of capacity*：过几个小时再试，或者换一个 **Availability domain**；实在不行选 **Specialty and previous generation → VM.Standard.E2.1.Micro**（AMD，也是永久免费，慢一些但够用）。
-4. **Networking**：用默认的（会新建一个 VCN 和公共子网），确认 **Assign a public IPv4 address** 是选中的（只为了你能 ssh 上去）。
-   **不需要开任何入站端口**：机器人只往外连 Discord / Riot / 中转；默认安全规则只开了 22（ssh），不用改。
-5. **Add SSH keys**：选 **Generate a key pair for me**，点 **Save private key** 把私钥（`ssh-key-日期.key`）存好——丢了就登录不上了。
-6. **Boot volume** 不用改。点最下面 **Create**。等状态变成绿色 **RUNNING**，记下右边的 **Public IP address**。
+**会花的钱（说清楚）**：e2-micro 本身、30 GB 标准硬盘都在永久免费层里；但 **公网 IPv4 地址不在免费层**，约 **0.005 美元 / 小时 ≈ 每月 3.65 美元**。
+机器人要往外连 Discord / Riot，这个地址省不掉（不用公网地址就得买 Cloud NAT，更贵）。前 90 天由 300 美元额度抵掉，之后每月 3–4 美元。
+下面第 5 步里的几个选项**一定要按写的选**（地区、硬盘类型、网络层级），选错了会多花钱。
 
-> Oracle 会回收"长期闲置"的免费实例（7 天里 CPU、网络、内存都很低）。机器人一直连着 Discord，正常不会被判闲置；
-> 万一收到回收预警邮件，回到这里看看实例还在不在。
+### 第 5 步 ✋：建一台免费的虚拟机（VM）
 
-### 第 6 步：ssh 上去，执行一条命令装机器人
+1. 控制台左上角 **☰ → Compute Engine → VM instances**。第一次会让你 **Enable**（启用）Compute Engine API，点了等一两分钟。
+2. 点 **Create instance**（创建实例）：
+   - **Name**：`seamstress-bot`
+   - **Region**：只能选这三个之一，其他地区不免费：`us-west1`（俄勒冈，离北美西岸玩家近）、`us-central1`（爱荷华）、`us-east1`（南卡罗来纳）。**Zone** 随便。
+   - **Machine configuration**：系列选 **E2**，类型选 **e2-micro**（右边价格估算会写 free tier / 每月 X 美元都没关系，免费额度在账单里抵）。
+3. 左边 **OS and storage**（或 **Boot disk**）点 **Change**：
+   - **Operating system**：`Ubuntu`；**Version**：**Ubuntu 24.04 LTS**（选 **x86/64** 的那个，不要选带 Pro 的，也不要选 Arm64）。
+   - **Boot disk type**：改成 **Standard persistent disk**（默认的 Balanced 不免费，每月约 1–3 美元）。
+   - **Size**：`30` GB（免费上限）。→ **Select**。
+4. 左边 **Networking**：
+   - 防火墙的 **Allow HTTP / HTTPS traffic** 都**不要勾**（机器人只往外连，不需要开任何端口）。
+   - **Network interfaces** 展开 `default` → **Network Service Tier** 改成 **Standard**（流量免费额度大很多）。External IPv4 address 保持 **Ephemeral**。
+5. 其他都不用动（**Data protection / 备份快照**如果默认勾了就取消：快照不免费）。点最下面 **Create**。
+6. 等一会儿列表里出现绿色勾 ✅，就建好了。
+
+> 不需要自己管 ssh 密钥：Google 在网页里就能直接登录（第 6 步）。
+
+<details>
+<summary>备选：Oracle Cloud（注册被风控拒了就别折腾，用上面的 Google Cloud）</summary>
+
+1. 打开 <https://www.oracle.com/cloud/free/> → **Start for free**，填邮箱、国家、密码、账户名；**Home Region 选了不能改**；绑信用卡验证（不扣钱）。
+2. 登录后 **☰ → Compute → Instances → Create instance**：Image 选 **Canonical Ubuntu 24.04**；Shape 选 **Ampere › VM.Standard.A1.Flex**（1 OCPU、6 GB），
+   没容量就换 Availability domain 或选 **VM.Standard.E2.1.Micro**；Networking 默认、勾 **Assign a public IPv4 address**；
+   SSH keys 选 **Generate a key pair for me** 并 **Save private key**；**Create**，记下 Public IP。
+3. 第 6 步用"自己电脑上 ssh"的方式登录（用户名 `ubuntu`）。Oracle 会回收长期闲置的免费实例，机器人常驻一般不会被判闲置。
+
+</details>
+
+### 第 6 步：登录服务器，执行一条命令装机器人
+
+**Google Cloud（最简单）**：在 **VM instances** 列表里，`seamstress-bot` 那一行右边点 **SSH**，浏览器弹出一个黑色终端窗口（第一次要点 **Authorize**）。
+用户名是你 Google 账号的名字，可以直接用 `sudo`。
+
+**或者用自己电脑上的 ssh**（Oracle 必须这样；`ssh-key-日期.key` 是第 5 步存的私钥）：
 
 **Windows**（PowerShell）：
 
@@ -136,12 +162,14 @@ chmod 600 ~/Downloads/ssh-key-日期.key
 ssh -i ~/Downloads/ssh-key-日期.key ubuntu@公网IP
 ```
 
-第一次连会问 `Are you sure you want to continue connecting`，输入 `yes`。登录进去以后执行（`REF` 换成最新的版本 tag，
-在 <https://github.com/AODadbase/seamstress/tags> 看；要包含这份说明对应的改动，至少是 `v2.2.1`。还没有 `v2.2.1` 的话，
-填 main 上最新一次提交的 40 位 commit）：
+第一次连会问 `Are you sure you want to continue connecting`，输入 `yes`。
+
+登录进去以后（两种方式都一样）执行（`REF` 换成最新的版本 tag，
+在 <https://github.com/AODadbase/seamstress/tags> 看；要包含这份说明对应的改动，小内存机器自动加 swap 是 `v2.2.2` **之后**才合进来的：比 `v2.2.2` 新的 tag 还没出来时，
+填 main 上最新一次提交的 40 位 commit，在 <https://github.com/AODadbase/seamstress/commits/main> 点右边的复制按钮）：
 
 ```bash
-REF=v2.2.1
+REF=<最新的 tag，或者 main 上最新的 40 位 commit>
 curl -fsSL "https://raw.githubusercontent.com/AODadbase/seamstress/${REF}/cloudbot/install.sh" | sudo SEAMSTRESS_REF="$REF" bash
 ```
 
@@ -150,7 +178,7 @@ curl -fsSL "https://raw.githubusercontent.com/AODadbase/seamstress/${REF}/cloudb
 > 仓库如果是私有的，raw 链接打不开：先 `git clone` 到服务器（用 GitHub 的个人访问令牌），`git -C /home/ubuntu/seamstress checkout <tag或commit>`，
 > 再 `sudo SEAMSTRESS_REPO=/home/ubuntu/seamstress SEAMSTRESS_REF=<tag或commit> bash /home/ubuntu/seamstress/cloudbot/install.sh`。
 
-脚本会自己装好 Python、ffmpeg、libopus、espeak-ng，把代码放到 `/opt/seamstress`（几分钟），然后**依次问你**（密钥输入时不显示，粘贴后直接回车）：
+脚本会先看内存（不到 2 GB 就自动建 2 GB 的 `/swapfile`），再装好 Python、ffmpeg、libopus、espeak-ng，把代码放到 `/opt/seamstress`（几分钟），然后**依次问你**（密钥输入时不显示，粘贴后直接回车）：
 
 | 问什么 | 填什么 |
 |---|---|
@@ -326,3 +354,6 @@ https://discord.com/oauth2/authorize?client_id=应用ID&scope=bot&permissions=31
   补上了之前漏的：部署官方中转本身（`OFFICIAL_APP_ID`、`OFFICIAL_BOT_TOKEN`、`OFFICIAL_CLIENT_SECRET`）、`/discord/official/callback` redirect、
   交互端点（`register.sh` 现在会自动把 Interactions Endpoint URL 指到 `<中转>/discord/interactions`，`--no-endpoint` 跳过）、
   官方 OAuth 加机器人的权限加上 连接 / 说话（`OFFICIAL_PERMS` 52224 → 3197952）、排错表。
+- 2026-12-17 服务器换成 Google Cloud（Oracle 注册被风控拒）：第 4–5 步改成 Google Cloud 免费层 e2-micro（us-west1 / us-central1 / us-east1、
+  Standard persistent disk 30 GB、Standard 网络层级；公网 IPv4 每月约 3.65 美元不在免费层），Oracle 收进折叠的备选；第 6 步加网页 SSH。
+  `install.sh`：内存不到 2 GB 且 swap 不到 1 GB 时自动建 2 GB `/swapfile` 并写 `/etc/fstab`。安装命令的 REF 要用 v2.2.2 之后的 tag 或 commit。

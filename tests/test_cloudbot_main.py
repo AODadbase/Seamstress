@@ -286,3 +286,13 @@ def test_install_scripts_are_safe():
     lines = [x for x in req.splitlines() if x.strip() and not x.startswith("#")]
     assert any(x.startswith("discord.py") for x in lines) and any(x.startswith("davey") for x in lines)
     assert not any(x.startswith(("pygame", "psutil")) for x in lines)
+
+
+def test_install_adds_swap_on_small_memory():
+    """Google Cloud e2-micro（1 GB）：内存不到 2 GB 且 swap 不够时建 2 GB /swapfile，写 fstab，且在装依赖之前。"""
+    d = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "cloudbot")
+    ins = open(os.path.join(d, "install.sh"), encoding="utf-8").read()
+    assert "/proc/meminfo" in ins and "/proc/swaps" in ins
+    assert "fallocate -l 2G /swapfile" in ins and "mkswap /swapfile" in ins and "swapon /swapfile" in ins
+    assert "grep -qE '^/swapfile[[:space:]]' /etc/fstab" in ins
+    assert ins.index("mkswap /swapfile") < ins.index("apt-get install")
