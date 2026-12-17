@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Seamstress 云端机器人：一条命令装好（Ubuntu 22.04 / 24.04，ARM 或 x86）。
+# Seamstress 云端机器人：一条命令装好（Ubuntu 22.04 / 24.04、Debian 12，ARM 或 x86；Google Cloud e2-micro / Oracle A1 都行）。
 #   推荐固定到一个 tag / commit（下载的脚本和拉下来的代码是同一份）：
 #   curl -fsSL https://raw.githubusercontent.com/AODadbase/seamstress/<tag或commit>/cloudbot/install.sh | sudo SEAMSTRESS_REF=<tag或commit> bash
 # 可选环境变量：SEAMSTRESS_REPO（默认 GitHub 上的仓库）、SEAMSTRESS_REF（分支 / tag / 完整 commit，默认 main；
@@ -31,6 +31,23 @@ main() {
   [ "$(id -u)" -eq 0 ] || die "要用 root 运行：curl … | sudo bash"
   command -v apt-get >/dev/null || die "这个脚本只支持 Ubuntu / Debian（apt）"
   case "$REF" in -*|*[!A-Za-z0-9._/-]*) die "SEAMSTRESS_REF 不合法：$REF";; esac
+
+  # 小内存机器（Google Cloud e2-micro 1 GB、Oracle E2.1.Micro 1 GB）：pip 装依赖和机器人运行时可能被 OOM 杀掉 →
+  # 内存不到 2 GB 且现有 swap 不到 1 GB 时，建一个 2 GB 的 /swapfile 并写进 /etc/fstab（开机自动挂上）。重复运行不重复建。
+  local MEM_KB SWAP_KB
+  MEM_KB=$(awk '/^MemTotal:/{print $2}' /proc/meminfo)
+  SWAP_KB=$(awk 'NR>1{s+=$3} END{print s+0}' /proc/swaps)
+  if [ "${MEM_KB:-0}" -lt 2000000 ] && [ "${SWAP_KB:-0}" -lt 1000000 ]; then
+    say "0/6 内存只有 $((MEM_KB / 1024)) MB：加一个 2 GB 的交换文件 /swapfile"
+    if [ ! -f /swapfile ]; then
+      fallocate -l 2G /swapfile 2>/dev/null || dd if=/dev/zero of=/swapfile bs=1M count=2048 status=none
+      chmod 600 /swapfile
+      mkswap /swapfile >/dev/null
+    fi
+    swapon /swapfile 2>/dev/null || true
+    grep -qE '^/swapfile[[:space:]]' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+    swapon --show || true
+  fi
 
   say "1/6 安装系统依赖（git、Python、ffmpeg、libopus、espeak-ng）"
   export DEBIAN_FRONTEND=noninteractive
