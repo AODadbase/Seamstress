@@ -174,8 +174,8 @@ NEW_GENERAL_KEYS_2_2 = ("title_frame", "manage_hint_v")
 NEW_GENERAL_KEYS_2_1_4 = ("voice_engine_mode", "ai_deepseek_key", "ai_azure_key", "ai_azure_region", "ai_azure_voice",
                           "ai_daily_cap")
 
-# 2.2 flow：官方中转 / 官方机器人
-NEW_GENERAL_KEYS_2_2 = ("relay_mode", "discord_link_key", "discord_guild_name", "discord_channel_name",
+# 2.2 flow：官方中转 / 官方机器人（接在 UI 刷新那两个键后面，两边合并成一个元组）
+NEW_GENERAL_KEYS_2_2 = NEW_GENERAL_KEYS_2_2 + ("relay_mode", "discord_link_key", "discord_guild_name", "discord_channel_name",
                         "discord_official_channel_id", "discord_official_channel_name", "discord_official_guild_name",
                         "discord_split_v")
 RELAY_MODES = ("official", "custom")
