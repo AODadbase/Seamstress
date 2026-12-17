@@ -67,3 +67,16 @@ Worker 本身由 `tests/relay_official_test.mjs`（`tests/test_relay_official.py
 | `/discord/voice`（`Link <key>`） | 501 `official_no_voice`（语音只能用自己的机器人） | `link_voice_is_501` |
 | `/discord/post`（`Link <key>`，2.2 fix B2） | 主消息只放行战报结构（Container / 文字 / 本局图片 / 分隔 / 按钮行：非链接按钮、`ss\|{K}\|…` 的 custom_id、下拉），不收 content / embeds，`flags` 只留 V2，`allowed_mentions {parse: []}`，文字去掉链接和 @everyone / @here；不合规 → 400 `bad_payload`。每把 key 每分钟 6 条、每个服务器每小时 60 条 → 429 `rate_limited`；频道 → 服务器缓存 1 天；同一把 key 一小时 20 次 `channel_not_linked` → 429 `link_blocked` | `link_message_whitelist`、`link_rate_limits`、`link_channel_cache_and_block` |
 | `/discord/post`（`Bot <token>`，2.2 fix S4） | 应用的交互端点不是本中转 → PATCH 成本中转；失败照发，回执 `endpoint_set:false` | `bot_post_repoints_interactions_endpoint` |
+
+**云端机器人（cloudbot/）的绑定路由**只在 Worker 里（`tests/relay_cloud_test.mjs`，`tests/test_relay_cloud.py` 调起）；
+mock_relay 不需要（Python 侧只有云端机器人调 `/cloud/links`，`tests/test_cloudbot_main.py` 用假 session）。
+
+| 路由 | 行为 | node 测试 |
+|---|---|---|
+| `GET /link/start?guild=` | 302 → Discord 授权（scope `identify connections`，redirect `<origin>/link/callback`，state 存 1 小时）；没配官方机器人或没有 `RIOT_API_KEY` → 501 `link_not_enabled` | `oauth_start_redirects_with_connections_scope` |
+| `GET /link/callback` | code 换 token → /users/@me + /users/@me/connections → `riotgames` 关联的 `name#tag` → account-v1 → puuid，account-v1 region/by-game/lol → 服务器（没有 → `DEFAULT_REGION`）；存 `lk:<服务器>`（via oauth）；没有 Riot 关联 → 页面引导 /绑定；state 一次性 | `oauth_callback_*` |
+| `GET /cloud/links?guild=[&user=]` | `Authorization: Bearer <CLOUD_SECRET>`（比哈希），错 → 403；没设 → 501 `cloud_not_enabled`；→ `{ok, guild, links:[{user_id, riot_id, puuid, region, via, t}]}` | `cloud_links_requires_the_shared_secret` |
+| 交互 type 2：`/绑定` `/link` | 不带 riot_id → OAuth 按钮；带 → account-v1 + summoner-v4（region 选项或自动判断）→ 指定 0–28 号默认头像，存待确认 2 分钟（`lp:<服务器>:<用户>`），按钮 `lk\|c`；全部仅自己可见 | `slash_link_*` |
+| 交互 type 3：`lk\|c` | summoner-v4 头像 = 指定的 → 存（via manual）、删待确认；不是 → 原地更新提示；超时 → 让重新 /绑定 | `slash_link_with_riot_id_requires_icon_change` |
+| 交互 type 2：`/解绑` `/unlink` | 删 `lk:<服务器>` 里这个人 | `slash_unlink` |
+| 交互签名 | 没有 `DISCORD_PUBLIC_KEY`、"apps" 里也没有，且 application_id = `OFFICIAL_APP_ID` → 用官方 token 问一次公钥并存 | `official_app_key_fetched_for_slash_commands` |

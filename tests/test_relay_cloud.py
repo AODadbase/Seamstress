@@ -1,0 +1,43 @@
+"""云端机器人：中转 Worker 的 Riot ID 绑定（/link/start、/link/callback）、斜杠命令（/绑定 /link /解绑 /unlink，手动绑定要换头像确认）、
+/cloud/links（CLOUD_SECRET）。在 node 里跑 tests/relay_cloud_test.mjs；没有 node 时 skip。"""
+import json
+import os
+import shutil
+import subprocess
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+JS = os.path.join(ROOT, "relay", "src", "index.js")
+SCRIPT = os.path.join(ROOT, "tests", "relay_cloud_test.mjs")
+NODE = shutil.which("node")
+
+EXPECTED = {"oauth_start_redirects_with_connections_scope", "oauth_callback_links_the_riot_connection",
+            "oauth_callback_without_riot_connection_points_to_slash_command", "cloud_links_requires_the_shared_secret",
+            "slash_link_with_riot_id_requires_icon_change", "slash_link_pending_expires_after_two_minutes",
+            "slash_link_errors_and_oauth_button", "slash_unlink", "official_app_key_fetched_for_slash_commands",
+            "report_buttons_still_work"}
+
+
+@pytest.mark.skipif(not NODE, reason="no node")
+def test_worker_cloud_links():
+    r = subprocess.run([NODE, SCRIPT, JS], capture_output=True, text=True, timeout=120)
+    try:
+        res = json.loads(r.stdout)
+    except ValueError:
+        pytest.fail(f"harness crashed: {r.stdout[-2000:]} {r.stderr[-2000:]}")
+    assert not res["fail"], "\n\n".join(f"{n}: {e}" for n, e in res["fail"])
+    assert set(res["pass"]) == EXPECTED
+
+
+def test_secrets_stay_out_of_wrangler_toml():
+    toml = open(os.path.join(ROOT, "relay", "wrangler.toml"), encoding="utf-8").read()
+    assert "RIOT_API_KEY =" not in toml and "CLOUD_SECRET =" not in toml
+
+
+def test_commands_handled_by_the_relay_match_the_registered_ones():
+    from cloudbot import register_commands as RC
+    src = open(JS, encoding="utf-8").read()
+    for c in RC.commands():
+        assert f'"{c["name"]}"' in src, c["name"]
+    assert 'optOf(d, "riot_id")' in src and 'optOf(d, "region")' in src

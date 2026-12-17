@@ -22,6 +22,14 @@ export default {
         {headers: {"content-type": "application/json"}});
     }
     if (url.pathname.startsWith("/discord/")) return discordRoute(req, env, url);
+    // 云端机器人：Riot ID 绑定（OAuth / 斜杠命令）与绑定表（见下面"云端机器人"一段）
+    if (url.pathname === "/link/start" || url.pathname === "/link/callback" || url.pathname === "/cloud/links") {
+      if (!env.DISCORD) return jres({error: "discord_not_enabled"}, 501);
+      if (url.pathname === "/link/start" && req.method === "GET") return linkStart(env, url);
+      if (url.pathname === "/link/callback" && req.method === "GET") return linkCallback(env, url);
+      if (url.pathname === "/cloud/links" && req.method === "GET") return cloudLinks(req, env, url);
+      return jres({error: "not_found"}, 404);
+    }
     const m = url.pathname.match(/^\/room\/([a-f0-9]{16,64})$/);
     if (!m) return new Response("not found", {status: 404});
     if (req.headers.get("Upgrade") !== "websocket") return new Response("expected websocket", {status: 426});
@@ -347,6 +355,7 @@ export class Room {
 //   否则 403 channel_not_linked）；/edit、/players 另外要求这条战报是同一个服务器的 Link 发的（meta.guild）。
 //   /discord/voice 对 Link 一律 501 official_no_voice：语音播报是软件在本机拿机器人 token 连网关，官方 token 不出中转。
 // 存的只有：显示名、英雄名、本局数字和图片；没有 puuid、token、Webhook。Link key 只对应 {服务器 id, 服务器名}。
+// 例外（云端机器人）：用户自己用 /绑定 或 OAuth 绑定的 {Riot ID, puuid, 服务器} 按 Discord 服务器存（"lk:<服务器>"），/解绑 即删。
 // =====================================================================================================
 const DISCORD_API = "https://discord.com/api/v10";
 const DISCORD_V = 5;                          // 5 = 走势下拉（按所选的线在这里合成图，round 4）
@@ -1322,11 +1331,16 @@ async function interactions(req, env, url) {
     const r = await storeCall(env, "apps", "/app/" + d.application_id);
     if (r.ok) key = String((await r.json()).key || "");
   }
+  if (!key && d && env.OFFICIAL_BOT_TOKEN && String(d.application_id || "") === String(env.OFFICIAL_APP_ID || "")) {
+    key = await officialVerifyKey(env);           // 云端机器人：官方应用的斜杠命令可能比第一条战报先到（"apps" 里还没有它的公钥）
+  }
   if (!key || !(await verifyDiscord(key, sig, ts, raw))) return new Response("invalid request signature", {status: 401});
   if (!d || typeof d !== "object") return jres({error: "bad_json"}, 400);
   if (d.type === 1) return jres({type: 1});                                       // PING → PONG
+  if (d.type === 2) return slashCommand(d, env, url);                             // 云端机器人：/绑定 /link /解绑 /unlink
   if (d.type !== 3) return jres({type: 4, data: {flags: F_EPHEMERAL, content: "—"}});
   const cid = String((d.data || {}).custom_id || "");
+  if (cid.startsWith("lk|")) return linkButton(d, env);                           // 云端机器人：手动绑定的"我换好了"
   const m = cid.match(/^ss\|([0-9a-f]{24})\|(\d{1,2})\|([rdfctamxsvl])$/);
   const expired = "This report has expired. · 这条战报的数据已过期。";
   if (!m) return ephemeral(textBox(expired));
@@ -1395,6 +1409,212 @@ async function interactions(req, env, url) {
   return ephemeral(card(pl.short, L.expand, "f"), true);                      // "c" 收起
 }
 
+
+// =====================================================================================================
+// 云端机器人（cloudbot/）：不开软件也自动发战报。官方 Seamstress 机器人另有一个常驻进程（George 的服务器上），它要知道
+// "哪个 Discord 用户 = 哪个 Riot 账号"。绑定只在这里做（官方应用的交互端点指向本中转，斜杠命令只能由这里处理）：
+// - OAuth：GET /link/start?guild=<服务器 id> → Discord 授权（scope identify connections）→ GET /link/callback 读这个人的
+//   Discord 关联账号里 type = riotgames 的那一个（name = "名字#tag"），用 Riot account-v1 换 puuid，再问一次 account-v1 的
+//   region/by-game/lol 拿到服务器（拿不到 → DEFAULT_REGION / na1）。OAuth 来的不需要验证头像（关联是 Discord 验证过的）。
+// - 斜杠命令（cloudbot/register_commands.py 注册）：/绑定（/link）riot_id:名字#tag [region] → 要求把召唤师头像换成指定的默认图标，
+//   2 分钟内点"我换好了"（summoner-v4 读 profileIconId 核对，防止冒充别人）；不带 riot_id → 给 OAuth 按钮。/解绑（/unlink）。回复都是仅自己可见。
+// - GET /cloud/links?guild=…[&user=…]，Authorization: Bearer <CLOUD_SECRET>：云端机器人取绑定表（它自己缓存 5 分钟，这里不推送）。
+// 机密：RIOT_API_KEY、CLOUD_SECRET（wrangler secret put）。存的：每个服务器一份 {Discord 用户 id: {riot_id, puuid, region, via, t}}
+// （"lk:<服务器>" 实例，解绑即删）；手动绑定的待确认 2 分钟（"lp:<服务器>:<用户>"）；OAuth 的 state 1 小时（"ls:<state>"）。
+// =====================================================================================================
+const RIOT_PLATFORMS = ["na1", "br1", "la1", "la2", "euw1", "eun1", "tr1", "ru", "me1", "kr", "jp1", "oc1", "ph2", "sg2", "th2", "tw2", "vn2"];
+const RIOT_ACCOUNT_HOST = "https://americas.api.riotgames.com";   // account-v1 在任何一个大区都能查全球账号
+const LINK_PENDING_MS = 2 * 60 * 1000;
+const LINK_ICONS = 29;                              // 默认头像 0–28（每个账号都有，不用买）
+const LINKS_MAX = 2000;                             // 每个服务器最多这么多条绑定
+const RIOT_ID_RE = /^([^#\n]{1,32})#([^\s#]{2,8})$/u;
+const linkOn = env => officialOn(env) && !!env.RIOT_API_KEY;
+const iconUrl = id => `https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/v1/profile-icons/${id}.jpg`;
+
+async function officialVerifyKey(env) {
+  try {
+    const r = await fetch(DISCORD_API + "/applications/@me", {headers: {Authorization: "Bot " + env.OFFICIAL_BOT_TOKEN}});
+    if (!r.ok) return "";
+    const app = await r.json().catch(() => ({}));
+    const id = String(app.id || ""), key = String(app.verify_key || "").toLowerCase();
+    if (!SNOWFLAKE_RE.test(id) || !HEX64_RE.test(key)) return "";
+    await storeCall(env, "apps", "/app", {id, key});
+    return key;
+  } catch (e) { return ""; }
+}
+
+async function riotGet(env, url) {                 // → {status, j}；连不上 status = 0
+  try {
+    const r = await fetch(url, {headers: {"X-Riot-Token": String(env.RIOT_API_KEY || "")}});
+    return {status: r.status, j: r.ok ? await r.json().catch(() => null) : null};
+  } catch (e) { return {status: 0, j: null}; }
+}
+async function riotAccount(env, name, tag) {
+  return riotGet(env, `${RIOT_ACCOUNT_HOST}/riot/account/v1/accounts/by-riot-id/${encodeURIComponent(name)}/${encodeURIComponent(tag)}`);
+}
+async function riotRegion(env, puuid) {             // → "na1" … | ""
+  const r = await riotGet(env, `${RIOT_ACCOUNT_HOST}/riot/account/v1/region/by-game/lol/by-puuid/${encodeURIComponent(puuid)}`);
+  const reg = String(((r.j || {}).region) || "").toLowerCase();
+  return RIOT_PLATFORMS.includes(reg) ? reg : "";
+}
+async function riotIcon(env, platform, puuid) {     // → profileIconId | null（不在这个服务器 → null）
+  const r = await riotGet(env, `https://${platform}.api.riotgames.com/lol/summoner/v4/summoners/by-puuid/${encodeURIComponent(puuid)}`);
+  return r.j && Number.isInteger(r.j.profileIconId) ? r.j.profileIconId : null;
+}
+const defaultRegion = env => RIOT_PLATFORMS.includes(String(env.DEFAULT_REGION || "").toLowerCase()) ? String(env.DEFAULT_REGION).toLowerCase() : "na1";
+
+async function saveLink(env, guild, user, rec) {
+  return storeCall(env, "lk:" + guild, "/ulinks", {op: "set", user, rec});
+}
+
+// GET /link/start?guild=<服务器 id> → 302 到 Discord 授权（identify connections）
+async function linkStart(env, url) {
+  if (!linkOn(env)) return jres({error: "link_not_enabled"}, 501);
+  const guild = url.searchParams.get("guild") || "";
+  if (!SNOWFLAKE_RE.test(guild)) return jres({error: "bad_guild"}, 400);
+  const state = randHex(32);
+  await storeCall(env, "ls:" + state, "/state", {key: "", guild_id: guild, guild_name: ""});
+  const q = new URLSearchParams({client_id: String(env.OFFICIAL_APP_ID), scope: "identify connections", response_type: "code",
+                                 redirect_uri: url.origin + "/link/callback", state, prompt: "consent"});
+  return new Response(null, {status: 302, headers: {Location: "https://discord.com/oauth2/authorize?" + q.toString(), "cache-control": "no-store"}});
+}
+
+// GET /link/callback?code&state → 读 Discord 关联里的 Riot 账号 → 绑定
+async function linkCallback(env, url) {
+  if (!linkOn(env)) return page("这个中转没有开启 Riot 绑定。", "Riot linking is not enabled on this relay.", 501);
+  const sp = url.searchParams, state = sp.get("state") || "", code = sp.get("code") || "";
+  if (sp.get("error")) return page("已取消。", "Cancelled.", 200);
+  if (!STATE_RE.test(state) || !/^[\w-]{6,200}$/.test(code)) return page("链接不完整，请在服务器里重新用 /绑定。",
+                                                                         "This link is incomplete. Use /link again in your server.", 400);
+  const st = await storeCall(env, "ls:" + state, "/state");
+  if (!st.ok) return page("这个链接已经过期或用过了，请在服务器里重新用 /绑定。", "This link expired or was already used. Use /link again.", 409);
+  const guild = String((await st.json().catch(() => ({}))).guild_id || "");
+  await storeCall(env, "ls:" + state, "/drop", {});                     // 一次性
+  let tok;
+  try {
+    const r = await fetch(DISCORD_API + "/oauth2/token", {method: "POST", headers: {"content-type": "application/x-www-form-urlencoded"},
+      body: new URLSearchParams({grant_type: "authorization_code", code, redirect_uri: url.origin + "/link/callback",
+                                 client_id: String(env.OFFICIAL_APP_ID), client_secret: String(env.OFFICIAL_CLIENT_SECRET)}).toString()});
+    if (!r.ok) return page("Discord 没有确认这次授权（可能已过期），请重新用 /绑定。", "Discord did not confirm this authorization. Use /link again.", 502);
+    tok = await r.json().catch(() => ({}));
+  } catch (e) { return page("连不上 Discord，请稍后再试。", "Can't reach Discord. Try again later.", 502); }
+  const bearer = {Authorization: "Bearer " + String((tok || {}).access_token || "")};
+  let me, conns;
+  try {
+    const [a, b] = await Promise.all([fetch(DISCORD_API + "/users/@me", {headers: bearer}), fetch(DISCORD_API + "/users/@me/connections", {headers: bearer})]);
+    if (!a.ok || !b.ok) return page("Discord 没有返回你的账号信息，请重新用 /绑定。", "Discord did not return your account. Use /link again.", 502);
+    me = await a.json().catch(() => ({}));
+    conns = await b.json().catch(() => []);
+  } catch (e) { return page("连不上 Discord，请稍后再试。", "Can't reach Discord. Try again later.", 502); }
+  const user = String((me || {}).id || "");
+  if (!SNOWFLAKE_RE.test(user)) return page("Discord 没有返回你的账号信息，请重新用 /绑定。", "Discord did not return your account. Use /link again.", 502);
+  const noRiot = () => page("你的 Discord 没有关联 Riot 账号。可以在 Discord 设置 › 关联 里关联英雄联盟账号后再试；或者回到服务器，用 " +
+                            "<b>/绑定 riot_id:名字#tag</b> 手动绑定。",
+                            "Your Discord account has no linked Riot account. Link it in Discord Settings › Connections and try again, " +
+                            "or go back to the server and use <b>/link riot_id:Name#TAG</b>.", 200);
+  const rc = (Array.isArray(conns) ? conns : []).find(c => c && c.type === "riotgames" && c.revoked !== true);
+  if (!rc) return noRiot();
+  // Riot ID：关联的 name 应该是 "名字#tag"（未验证；没有 # → 试着把关联 id 当 puuid 问 account-v1）
+  let acc = null;
+  const m = String(rc.name || "").trim().match(RIOT_ID_RE);
+  if (m) acc = (await riotAccount(env, m[1], m[2])).j;
+  if (!acc && rc.id) acc = (await riotGet(env, `${RIOT_ACCOUNT_HOST}/riot/account/v1/accounts/by-puuid/${encodeURIComponent(String(rc.id))}`)).j;
+  if (!acc || !acc.puuid) return noRiot();
+  const region = (await riotRegion(env, acc.puuid)) || defaultRegion(env);
+  const riotId = `${acc.gameName || (m ? m[1] : "")}#${acc.tagLine || (m ? m[2] : "")}`;
+  await saveLink(env, guild, user, {riot_id: riotId, puuid: String(acc.puuid), region, via: "oauth", t: Date.now()});
+  return page(`已绑定 <b>${esc(riotId)}</b>（${esc(region.toUpperCase())}）。在这个服务器的语音频道里打英雄联盟，结束后战报会自动发到语音频道的聊天里。`,
+              `Linked <b>${esc(riotId)}</b> (${esc(region.toUpperCase())}). Play League while in a voice channel on this server and ` +
+              "the report will be posted in that voice channel's chat after the game.", 200,
+              ["不想要了：在服务器里用 /解绑。", "To stop: use /unlink in the server."]);
+}
+
+// GET /cloud/links?guild=…[&user=…]（云端机器人）
+async function cloudLinks(req, env, url) {
+  if (!env.CLOUD_SECRET) return jres({error: "cloud_not_enabled"}, 501);
+  const h = req.headers.get("Authorization") || "";
+  const [a, b] = await Promise.all([sha256Hex(h), sha256Hex("Bearer " + env.CLOUD_SECRET)]);   // 比哈希：不按字符提前返回
+  if (a !== b) return jres({error: "forbidden"}, 403);
+  const guild = url.searchParams.get("guild") || "", only = url.searchParams.get("user") || "";
+  if (!SNOWFLAKE_RE.test(guild) || (only && !SNOWFLAKE_RE.test(only))) return jres({error: "bad_guild"}, 400);
+  const r = await storeCall(env, "lk:" + guild, "/ulinks");
+  const all = r.ok ? ((await r.json().catch(() => ({}))).links || {}) : {};
+  const links = Object.entries(all).filter(([u]) => !only || u === only)
+    .map(([user_id, x]) => ({user_id, riot_id: x.riot_id, puuid: x.puuid, region: x.region, via: x.via, t: x.t}));
+  return jres({ok: true, guild, links});
+}
+
+// ---- 斜杠命令
+const zhOf = d => String(d.locale || "").startsWith("zh");
+const say = (d, zh, en, extra) => jres({type: 4, data: Object.assign({flags: F_EPHEMERAL, content: zhOf(d) ? zh : en, allowed_mentions: {parse: []}}, extra || {})});
+const optOf = (d, name) => { const o = ((d.data || {}).options || []).find(x => x && x.name === name); return o ? String(o.value == null ? "" : o.value) : ""; };
+const confirmRow = d => [{type: 1, components: [{type: 2, style: 1, custom_id: "lk|c", label: zhOf(d) ? "我换好了" : "Done"}]}];
+
+async function slashCommand(d, env, url) {
+  const name = String((d.data || {}).name || "");
+  const guild = String(d.guild_id || ""), user = String((((d.member || {}).user) || {}).id || "");
+  if (!SNOWFLAKE_RE.test(guild) || !SNOWFLAKE_RE.test(user)) return say(d, "请在服务器里用这个命令。", "Use this command in a server.");
+  if (name === "unlink" || name === "解绑") {
+    const r = await storeCall(env, "lk:" + guild, "/ulinks", {op: "del", user});
+    const had = r.ok && (await r.json().catch(() => ({}))).removed;
+    return had ? say(d, "已解绑。之后不会再为你自动发战报。", "Unlinked. No more automatic reports for you.")
+               : say(d, "你在这个服务器里还没有绑定。", "You are not linked in this server.");
+  }
+  if (name !== "link" && name !== "绑定") return say(d, "—", "—");
+  if (!linkOn(env)) return say(d, "这个中转没有开启 Riot 绑定。", "Riot linking is not enabled on this relay.");
+  const rid = optOf(d, "riot_id").trim();
+  if (!rid) {                                          // 不带 riot_id：用 Discord 关联（OAuth）
+    return say(d, "点下面的按钮，用你在 Discord 里关联的 Riot 账号绑定（只读用户名和关联账号）。没关联过的话，用 /绑定 riot_id:名字#tag。",
+               "Press the button to link the Riot account connected to your Discord (reads only your username and connections). " +
+               "No connection? Use /link riot_id:Name#TAG.",
+               {components: [{type: 1, components: [{type: 2, style: 5, label: zhOf(d) ? "用 Discord 关联绑定" : "Link via Discord",
+                                                      url: `${url.origin}/link/start?guild=${guild}`}]}]});
+  }
+  const m = rid.match(RIOT_ID_RE);
+  if (!m) return say(d, "Riot ID 的格式是 名字#tag，例如 Faker#KR1。", "A Riot ID looks like Name#TAG, e.g. Faker#KR1.");
+  const acc = await riotAccount(env, m[1].trim(), m[2]);
+  if (acc.status === 404 || (acc.status === 200 && !(acc.j || {}).puuid)) return say(d, `找不到 ${rid}。检查一下名字和 # 后面的 tag。`, `Can't find ${rid}. Check the name and tag.`);
+  if (!acc.j) return say(d, "Riot 暂时查不了，请稍后再试。", "Riot is not answering right now. Try again later.");
+  const puuid = String(acc.j.puuid);
+  const want = optOf(d, "region").toLowerCase();
+  const region = RIOT_PLATFORMS.includes(want) ? want : ((await riotRegion(env, puuid)) || defaultRegion(env));
+  const cur = await riotIcon(env, region, puuid);
+  if (cur === null) return say(d, `在 ${region.toUpperCase()} 服务器上找不到这个账号。用 region 选项选对服务器再试。`,
+                               `This account isn't on ${region.toUpperCase()}. Pick the right server with the region option.`);
+  const b = new Uint8Array(1);
+  crypto.getRandomValues(b);
+  let icon = b[0] % LINK_ICONS;
+  if (icon === cur) icon = (icon + 1) % LINK_ICONS;
+  const riotId = `${acc.j.gameName || m[1].trim()}#${acc.j.tagLine || m[2]}`;
+  await storeCall(env, `lp:${guild}:${user}`, "/pend", {rec: {riot_id: riotId, puuid, region, icon}, ms: LINK_PENDING_MS});
+  return say(d, `为了确认 ${riotId} 是你的：在英雄联盟客户端里把召唤师头像换成下图这个默认头像（#${icon}），然后 2 分钟内点「我换好了」。绑定后可以换回去。`,
+             `To prove ${riotId} is yours: set your summoner icon in the League client to this default icon (#${icon}), then press "Done" ` +
+             "within 2 minutes. You can change it back afterwards.",
+             {embeds: [{title: `#${icon}`, image: {url: iconUrl(icon)}}], components: confirmRow(d)});
+}
+
+async function linkButton(d, env) {
+  const guild = String(d.guild_id || ""), user = String((((d.member || {}).user) || {}).id || "");
+  const upd = (zh, en, more) => jres({type: 7, data: Object.assign({content: zhOf(d) ? zh : en, embeds: [], components: [], allowed_mentions: {parse: []}}, more || {})});
+  if (!SNOWFLAKE_RE.test(guild) || !SNOWFLAKE_RE.test(user) || !linkOn(env)) return upd("—", "—");
+  const r = await storeCall(env, `lp:${guild}:${user}`, "/pend");
+  if (!r.ok) return upd("超过 2 分钟了，请重新用 /绑定。", "That took more than 2 minutes. Use /link again.");
+  const p = (await r.json().catch(() => ({}))).rec || {};
+  const cur = await riotIcon(env, p.region, p.puuid);
+  if (cur === null) return upd("Riot 暂时查不了，请稍后再点一次。", "Riot is not answering. Press again in a moment.",
+                               {embeds: [{title: `#${p.icon}`, image: {url: iconUrl(p.icon)}}], components: confirmRow(d)});
+  if (cur !== p.icon) {
+    return upd(`现在的头像还是 #${cur}，换成 #${p.icon}（下图）后再点「我换好了」。客户端里换完可能要等几秒才生效。`,
+               `Your icon is still #${cur}. Switch to #${p.icon} (below) and press "Done" again. It can take a few seconds to update.`,
+               {embeds: [{title: `#${p.icon}`, image: {url: iconUrl(p.icon)}}], components: confirmRow(d)});
+  }
+  await saveLink(env, guild, user, {riot_id: p.riot_id, puuid: p.puuid, region: p.region, via: "manual", t: Date.now()});
+  await storeCall(env, `lp:${guild}:${user}`, "/drop", {});
+  return upd(`已绑定 ${p.riot_id}（${String(p.region).toUpperCase()}）。头像可以换回去了。在这个服务器的语音频道里打英雄联盟，结束后战报会自动发到语音频道的聊天里。`,
+             `Linked ${p.riot_id} (${String(p.region).toUpperCase()}). You can change your icon back. Play League while in a voice channel ` +
+             "here and the report will be posted in that channel's chat after the game.");
+}
+
 export class DiscordStore {
   constructor(state, env) {
     this.state = state;
@@ -1454,6 +1674,33 @@ export class DiscordStore {
       }
       const s = await st.get("state");
       return s && Date.now() - s.ts < STATE_TTL_MS ? jres(s) : jres({error: "unknown"}, 404);
+    }
+    if (p === "/ulinks") {                             // 云端机器人："lk:<服务器>" 实例：{用户 id: 绑定记录}（永久，解绑即删）
+      const all = (await st.get("links")) || {};
+      if (!body) return jres({links: all});
+      const user = String(body.user || "");
+      if (!SNOWFLAKE_RE.test(user)) return jres({error: "bad"}, 400);
+      if (body.op === "del") {
+        const removed = user in all;
+        delete all[user];
+        await st.put("links", all);
+        return jres({ok: true, removed});
+      }
+      const x = body.rec || {};
+      if (!x.puuid || Object.keys(all).length >= LINKS_MAX && !(user in all)) return jres({error: "bad"}, 400);
+      all[user] = {riot_id: String(x.riot_id || "").slice(0, 64), puuid: String(x.puuid).slice(0, 100), region: String(x.region || "").slice(0, 8),
+                   via: x.via === "oauth" ? "oauth" : "manual", t: Number(x.t) || Date.now()};
+      await st.put("links", all);
+      return jres({ok: true});
+    }
+    if (p === "/pend") {                               // 云端机器人："lp:<服务器>:<用户>" 实例：手动绑定待确认（2 分钟）
+      if (body) {
+        await st.put("pend", {rec: body.rec || {}, ts: Date.now(), ms: Number(body.ms) || LINK_PENDING_MS});
+        await st.setAlarm(Date.now() + (Number(body.ms) || LINK_PENDING_MS));
+        return jres({ok: true});
+      }
+      const x = await st.get("pend");
+      return x && Date.now() - x.ts < x.ms ? jres({rec: x.rec}) : jres({error: "unknown"}, 404);
     }
     let m = p.match(/^\/app\/(\d{15,21})$/);
     if (m) {
