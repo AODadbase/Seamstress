@@ -317,7 +317,9 @@ def test_send_bot_test_uses_unsaved_values(tmp_path, monkeypatch):
     g, data = seen[0]
     assert g["discord_mode"] == "bot" and data["channel_id"] == CHAN and pg.cfg.general["discord_mode"] == "webhook"
     assert pg.send_bot_test({"party_relay": ""}) == (False, "no_relay")
-    assert pg.send_bot_test({"party_relay": RELAY}) == (False, "bad_settings")
+    # 2.2 flow：缺什么就报什么（没 token → bad_token；没频道 → bad_channel），界面翻成对应的人话
+    assert pg.send_bot_test({"party_relay": RELAY}) == (False, "bad_token")
+    assert pg.send_bot_test({"party_relay": RELAY, "discord_bot_token": BOT["discord_bot_token"]}) == (False, "bad_channel")
 
 
 def test_bot_settings_not_in_presets():

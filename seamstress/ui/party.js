@@ -225,6 +225,7 @@ function render() {
   renderPhase(v);
   renderMembers(v);
   renderSetup(v);
+  if (W.FLOW && FLOW.partySplit) try { FLOW.partySplit(els.setup); } catch (e) { console.error(e); }   // 2.2 fix R2-S3："没看到队友？"（flowset.js）
   renderBets(v);
   renderBoard(); renderEarn(); renderFriends(); renderDebt();
   renderKnot(v);
@@ -1054,9 +1055,10 @@ function onClick(e) {
   } else if (act === 'relay-what') { const m = els.setup.querySelector('.more'); m.hidden = !m.hidden; a.setAttribute('aria-expanded', String(!m.hidden)); }
   else if (act === 'mates') { S.frAll = !S.frAll; renderFriends(); root.querySelector('[data-act=mates]')?.focus(); }
   else if (act === 'invite') {
-    const u = (GEN() || {}).party_relay;
-    if (!u) { if (typeof openSettings === 'function') openSettings('party'); return; }
-    (navigator.clipboard ? navigator.clipboard.writeText(t('relay_invite', {u})) : Promise.reject()).then(() => W.toast && toast(t('pt_copied')), () => W.toast && toast(u));
+    // 2.2 fix（REVIEW-1 S3）：按生效的中转（官方 / 自己的）生成邀请话术（FLOW.inviteText，总带中转地址）；都没有才去设置页
+    const txt = W.FLOW && FLOW.inviteText ? FLOW.inviteText(GEN() || {}) : ((GEN() || {}).party_relay ? t('relay_invite', {u: GEN().party_relay}) : '');
+    if (!txt) { if (typeof openSettings === 'function') openSettings('party'); return; }
+    (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => W.toast && toast(t('pt_copied')), () => W.toast && toast(txt));
   } else if (act === 'ledger') openDrawer('ledger', null, a);
   else if (act === 'friend') openDrawer('friend', a.dataset.pid, a);
   else if (act === 'share') shareMenu(a);

@@ -17,6 +17,7 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 
 from seamstress.app import ach_api, envelope  # noqa: E402
+from seamstress.version import APP_VERSION  # noqa: E402
 
 GROUPS = [("client", ["lobby", "champ_select"]), ("rift", ["rift", "dragon"]), ("result", ["victory", "defeat"])]
 MOMENTS = [{"group": g, "items": [{"id": i, "enabled": True, "local": False, "phase": "", "type": "", "ref": "", "label": "",
@@ -87,7 +88,7 @@ class Page:
         self.hof, self.stub, self.errs, self.calls = hof, dict(stub or {}), [], []
         self.p.on("pageerror", lambda e: self.errs.append(str(e)))
         S = {"general": {"language": lang, "player_confirmed": True, "motion_level": motion, "platform": "linux", "nav_page": page},
-             "moments": {}, "groups": [], "players": [], "version": "2.0.2"}
+             "moments": {}, "groups": [], "players": [], "version": APP_VERSION}   # 2.2 fix：设置底栏显示真实版本
         self.S = S
 
         def route(r):
@@ -101,6 +102,13 @@ class Page:
                 body = {"ok": True, "data": S}
             elif name == "settings_save":
                 S["general"].update(a.get("general") or {})
+                body = {"ok": True, "data": S}
+            elif name == "settings_patch":            # 2.2 fix：设置页自动保存按键落盘
+                ks = str(a.get("path") or "").split(".")
+                o = S
+                for k in ks[:-1]:
+                    o = o.setdefault(k, {})
+                o[ks[-1]] = a.get("value")
                 body = {"ok": True, "data": S}
             elif name == "moments":
                 body = {"ok": True, "data": MOMENTS}

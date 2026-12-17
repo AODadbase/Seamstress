@@ -152,6 +152,12 @@ const dirty = () => !!(draft && SET) && JSON.stringify(draft) !== JSON.stringify
 const nameErr = v => { const n = v.trim(); return !n || [...n].length > 20 ? t('preset_bad_name') : ''; };
 // 有没保存的修改：先问"保存修改后再继续？"（gate P9 偏离 1 的三个交互问题之一）。保存后撤销点会包含这些修改
 async function saveFirst(opener) {
+  // 2.2 fix（REVIEW-1 建议 3）：设置页已经自动保存，不再问"先保存？"——把还在防抖里的改动直接存下
+  if (window.FLOW && FLOW.flush) {
+    await FLOW.flush();
+    if (typeof SET !== 'undefined' && SET) draft = JSON.parse(JSON.stringify({general: SET.general, moments: SET.moments}));
+    return true;
+  }
   if (!dirty()) return true;
   const ok = await ASK({title: t('preset_dirty_title'), text: t('preset_dirty_q'), go: t('preset_dirty_go'), opener});
   if (!ok) return false;
@@ -480,7 +486,7 @@ document.head.append(css);
 async function askQuit(btn) { if (await ASK({title: t('quit'), text: t('quit_confirm'), go: t('quit'), opener: btn})) api('quit'); }
 
 Object.assign(W, {ASK, undoToast, presetCard, dangerZone, fitHeader, askQuit});
-W.SHELL = {ASK, undoToast, presetCard, dangerZone, fitHeader, diffLine, PRESET};
+W.SHELL = {ASK, undoToast, presetCard, dangerZone, fitHeader, diffLine, PRESET, saveFirst};
 guardZoom();
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watchHeader); else watchHeader();
 })();

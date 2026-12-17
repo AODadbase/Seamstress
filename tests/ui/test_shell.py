@@ -226,13 +226,11 @@ def test_apply_lists_at_most_seven_changes_in_plain_words_then_undo(env):
 
 
 def test_unsaved_changes_are_saved_first(env):
+    # 2.2 fix（REVIEW-1 建议 3）：设置页自动保存，不再弹"有未保存的修改"——还在防抖里的改动先落盘，再问名字
     P = page(env)
     open_sec(P, "general")
-    P.js("() => { draft.general.motion_level = 'lite'; }")          # 改了还没按"保存"
+    P.js("() => FLOW.setG('motion_level', 'lite')")                # 改了，600ms 防抖还没到
     P.p.click(".pset-hd .btn")
-    a = ask(P)
-    assert a["title"] == "有未保存的修改" and a["go"] == "保存修改并继续"
-    P.p.click(".modal.ask .ft .btn:last-child")
     P.p.wait_for_selector(".modal.ask .ask-in")
     assert P.js("() => document.activeElement.classList.contains('ask-in')")
     assert P.js("() => document.querySelector('.ask-in').value") == "我的预设 2"     # 默认名不和已有的重名
@@ -242,8 +240,8 @@ def test_unsaved_changes_are_saved_first(env):
     P.p.fill(".ask-in", "排位")
     P.p.keyboard.press("Enter")
     P.p.wait_for_function("() => document.querySelector('#toast').innerText.includes('已保存为我的预设')")
-    order = [n for n in names(P) if n in ("settings_save", "preset_save")]
-    assert order == ["settings_save", "preset_save"] and ("preset_save", {"name": "排位"}) in P.calls
+    order = [n for n in names(P) if n in ("settings_patch", "preset_save")]
+    assert order == ["settings_patch", "preset_save"] and ("settings_patch", {"path": "general.motion_level", "value": "lite"}) in P.calls and ("preset_save", {"name": "排位"}) in P.calls
     P.close()
 
 
@@ -407,34 +405,46 @@ def test_header_wide_keeps_everything(env):
 
 
 
-# ---------------- WS3：设置 › Discord › 机器人方式 ----------------
+# ---------------- 设置 › 战报 › 自己的机器人（2.2 flow：只要一个 Token） ----------------
 @pytest.mark.parametrize("lang", ["zh", "en"])
 def test_discord_bot_settings(env, lang):
-    P = page(env, lang=lang, discord_bot_links={"ok": True, "data": {"invite": "https://discord.com/oauth2/authorize?client_id=1&scope=bot&permissions=52224",
-                                                                     "endpoint": "https://r.example.workers.dev/discord/interactions", "perms": 52224}},
+    """2.2 flow 新设计（详见 tests/ui/test_flow_ui.py）：三张卡里选"自己的机器人" → 只填 Token → 连接（discord_setup，中转查应用、
+    列服务器 / 频道）→ 只有一个频道时自动选上 → "发一条试试"（discord_bot_test 带 discord_mode / relay）。
+    旧的 App ID / Public Key / 频道 ID 输入框、复制交互端点地址、6 步指南都没有了。"""
+    guild = {"id": "111122223333444455", "name": "Friday Squad", "channels": [{"id": "234567890123456789", "name": "post-game"}]}
+    P = page(env, lang=lang,
+             settings_patch=lambda a: {"ok": True, "data": P.S},
+             discord_setup={"ok": True, "data": {"ok": True, "app_id": "600000000000000001", "bot_name": "Needle", "endpoint_set": True,
+                                                 "guilds": [guild]}},
+             discord_bot_links={"ok": True, "data": {"invite": "https://discord.com/oauth2/authorize?client_id=1&scope=bot&permissions=52224",
+                                                     "endpoint": "https://r.example.workers.dev/discord/interactions", "perms": 52224}},
              discord_bot_test={"ok": True, "data": {"ok": False, "error": "bad_token"}})
+    P.S["official_relay"] = ""
+    P.S["general"].update({"relay_mode": "custom", "party_relay": "https://r.example.workers.dev", "discord_mode": "webhook",
+                           "discord_hooks": [], "discord_report": True, "discord_bot_token": "", "discord_channel_id": ""})
     open_sec(P, "report")
-    P.js("""() => { const s = [...document.querySelectorAll('#setbody select')].find(x => [...x.options].some(o => o.value === 'bot'));
-                    s.value = 'bot'; s.dispatchEvent(new Event('change')); }""")
+    P.p.click("#setbody .fx-opt[data-m=bot]")
+    P.p.wait_for_selector("#setbody .fx-botbox .fx-tok input")
     r = P.js("""() => ({txt: document.querySelector('#setbody').innerText,
                       pw: [...document.querySelectorAll('#setbody input[type=password]')].filter(i => i.getClientRects().length).length,   // R214：经典版里隐藏的 AI 密钥框不算
                       steps: [...document.querySelectorAll('#setbody .guide ol li')].map(li => li.textContent)})""")
     zh = lang == "zh"
-    for k in (("机器人 Token", "Application ID", "Public Key", "频道 ID", "复制邀请链接", "复制交互端点地址") if zh else
-              ("Bot token", "Application ID", "Public key", "Channel ID", "Copy invite link", "Copy interactions URL")):
-        assert k in r["txt"], k
-    assert r["pw"] == 1                                    # token 输入框不明文显示
-    six = [s for s in r["steps"] if "Developer Portal" in s or "Interactions Endpoint" in s or ("测试" if zh else "test") in s]
-    assert len(six) >= 3                                   # R214：机器人模式下不再显示 Webhook 指南（它的"测试"一步原先也被算进来）
-    # 先测试发送（把应用登记到中转），再填交互端点地址（Discord 立即验证）
-    i_test = next(i for i, s in enumerate(r["steps"]) if ("机器人测试发送" if zh else "Send bot test") in s)
-    i_ep = next(i for i, s in enumerate(r["steps"]) if "Interactions Endpoint URL" in s)
-    assert i_test < i_ep
-    btn = "机器人测试发送" if zh else "Send bot test"
-    P.p.get_by_role("button", name=btn).click()
-    want = "发送失败：Token 无效" if zh else "Could not send: "
+    assert ("机器人 Token" if zh else "Bot token") in r["txt"]
+    for gone in ("Application ID", "Public Key", "Public key", "频道 ID", "Channel ID", "复制交互端点地址", "Copy interactions URL"):
+        assert gone not in r["txt"], gone
+    assert r["pw"] == 1                                    # 只有一个 token 框，且不明文显示
+    assert not any("Interactions Endpoint" in s or "Developer Portal ›" in s for s in r["steps"])     # 旧的 6 步指南没了
+    P.p.fill("#setbody .fx-tok input", "M" * 72)
+    P.p.click("#setbody .fx-tok .btn")
+    P.p.wait_for_selector("#setbody .fx-botbox select")
+    assert [a for n, a in P.calls if n == "discord_setup"] == [{"token": "M" * 72}]
+    assert P.js("() => document.querySelector('#setbody .fx-botbox select').value") == "234567890123456789"   # 唯一的频道自动选上
+    P.p.get_by_role("button", name="发一条试试" if zh else "Send a test").click()
+    want = "没发出去：Token 不对" if zh else "Didn't send: That token doesn't work"
     P.p.wait_for_function("w => document.body.innerText.includes(w)", arg=want)
-    assert any(c[0] == "discord_bot_test" for c in P.calls)
+    sent = [a for n, a in P.calls if n == "discord_bot_test"][-1]
+    assert sent["discord_mode"] == "bot" and sent["discord_bot_token"] == "M" * 72 and sent["relay"] == "https://r.example.workers.dev"
+    assert sent["discord_channel_id"] == "234567890123456789"
     assert not P.dialogs
     P.close()
 

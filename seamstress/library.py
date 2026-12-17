@@ -10,6 +10,7 @@
 - 本地文件也是 songs 里的一首（id 以 local: 开头，文件复制在 音乐/Seamstress/music/imported 里），分两种：
     bgm  和网易云的歌一样参与选歌、切换、进歌单
     sfx  音效：触发时立刻放，压低正在放的 BGM，放完再恢复（只用于事件，不当阶段音乐）
+- 2.2 flow：歌单托盘（ui/plbasket.js）一次交一批歌：add_items() 把不在库里的先加进库；unique_name() 给建议的歌单名去重。
 """
 from __future__ import annotations
 
@@ -238,6 +239,38 @@ class Library:
             self.playlists[pid] = p
             self.save()
             return p
+
+    def unique_name(self, base: str) -> str:
+        """2.2 flow：不和已有歌单重名的名字：base → base 2 → base 3 …"""
+        base = str(base or "").strip() or "我的歌单"
+        with _lock:
+            names = {str(p.get("name") or "") for p in self.playlists.values()}
+        if base not in names:
+            return base
+        n = 2
+        while f"{base} {n}" in names:
+            n += 1
+        return f"{base} {n}"
+
+    def add_items(self, items) -> list[str]:
+        """2.2 flow：歌单托盘交上来的歌 [{id, name, artist, dur}]：不在库里的先加进库（已在库里的不动）。返回这些歌的 id（按顺序、去重）。"""
+        out: list[str] = []
+        for it in items or []:
+            if not isinstance(it, dict):
+                continue
+            sid = str(it.get("id") or "").strip()
+            if not sid or sid in out:
+                continue
+            if sid not in self.songs:
+                if sid.startswith("local:"):          # 本地文件只能经 import_local 进库
+                    continue
+                try:
+                    dur = int(it.get("dur") or 0)
+                except (TypeError, ValueError):
+                    dur = 0
+                self.add_song(sid, str(it.get("name") or "")[:200], str(it.get("artist") or "")[:200], dur)
+            out.append(sid)
+        return out
 
     def update_playlist(self, pid: str, name: str | None = None, song_ids: list[str] | None = None):
         with _lock:

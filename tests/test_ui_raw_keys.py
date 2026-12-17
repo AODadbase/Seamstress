@@ -49,11 +49,6 @@ def _relay_steps() -> set:
     return set(re.findall(r'step\("([a-z_]+)"\)', src))
 
 
-def _relay_errors() -> set:
-    src = open(os.path.join(ROOT, "seamstress", "relay_deploy.py"), encoding="utf-8").read()
-    return set(re.findall(r'DeployError\("([a-z_]+)"', src)) | {"api"}          # app._relay_deploy 兜底写 api
-
-
 # 动态前缀 → 后端 / 界面可能给出的全部取值（新增前缀必须登记在这里）
 DYNAMIC = {
     "rar_": lambda: {A.SIL, A.GLD, A.PRM} | {T.rarity(t[0]) for t in T.TITLES + T.HIDDEN + T.PARTY} - {""},
@@ -66,9 +61,7 @@ DYNAMIC = {
     "team_": _team_opts,
     "motion_": lambda: {"full", "lite", "off"},                          # U8 预设差异行：motion_level 的取值（shell.js val()）
     "relay_step_": _relay_steps,
-    "relay_err_": _relay_errors,
     "dc_guide_": lambda: {"1", "2", "3", "4"},
-    "relay_s2_": lambda: {"1", "2", "3", "4"},
     "six_": lambda: set(postgame.SIX) | {"survive"},
     "sw_size_": lambda: {str(n) for n in A.SIZES.values()},             # 组队称号卡第二行的人数（2 / 3 / 5）
     # U5 组排页（party.js）：A.4 #2 bets.state / reason、盘口 id、币榜 relay、位置
@@ -89,9 +82,10 @@ DYNAMIC = {
     "db_multi_": lambda: {"2", "3", "4", "5"},
     "db_obj_": lambda: {"drake", "elder", "baron", "herald", "horde", "tower", "inhib"},
     "db_fs_": lambda: {"active", "contested", "challenging", "lost"},
-    # WS3：Discord 机器人设置页（错误码 = discord_bot.ERRORS；设置步骤 1–6）
+    # WS3：Discord 机器人设置页的错误码 = discord_bot.ERRORS（2.2 flow 起含 ERRORS_2_2）。
+    # 2.2 flow 删掉了旧的 6 步机器人指南（dc_bot_s1..6）、旧中转向导（relay_s2_1..4）和部署错误键（relay_err_*，
+    # 部署错误改由 relay_deploy.explain() 在后端给人话），这些前缀不再登记。
     "dc_err_": lambda: set(__import__("seamstress.discord_bot", fromlist=["ERRORS"]).ERRORS),
-    "dc_bot_s": lambda: {"1", "2", "3", "4", "5", "6"},
     # R212：语音播报（结果代码 = voice.RESULTS；没有中文语音时的系统设置路径；台词语言；设置步骤 1–5）
     "vc_r_": lambda: set(__import__("seamstress.voice", fromlist=["RESULTS"]).RESULTS),
     "vc_how_": lambda: {"win", "mac"},

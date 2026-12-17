@@ -26,6 +26,10 @@ Discord 语音从 2026-03-01 起只支持端到端加密（DAVE）：用 discord
 你的 Discord 用户 ID：设置页有"从 Discord 读取"按钮——向本机正在运行的 Discord 桌面版（本地 IPC，和"正在玩"状态用的是同一个
 接口）问一下当前登录的是谁，只读用户 ID，不需要授权、不改任何东西；没装桌面版 / 用网页版时手动粘贴（开发者模式 → 右键头像 → 复制用户 ID）。
 开着语音播报但还没填 ID 的时候，第一次播报前也会自动问一次。
+
+2.2 flow：战报可以改用官方机器人（discord_mode = "official"），但**官方机器人做不了语音**——语音是这里在本机用机器人 token
+连网关，官方 token 只在官方中转里。官方模式下没填自己的机器人 token → status() 的 official_no_voice = True（设置页据此说明
+"语音播报要用自己的机器人"），run() 照旧是 no_token。中转那边 /discord/voice 对 Link 一律 501 official_no_voice。
 """
 from __future__ import annotations
 
@@ -544,7 +548,7 @@ class VoiceCast:
         self._usage = usage               # R214：AI 版的每日用量（ai_voice.Usage）；None = 数据目录里那一份（进程里共用一个对象）
 
     VIEW_KEYS = ("voice_enabled", "voice_user_id", "voice_name", "voice_lang", "voice_volume", "voice_when", "discord_bot_token",
-                 "discord_app_id", "language",
+                 "discord_app_id", "language", "discord_mode",
                  "voice_engine_mode", "ai_deepseek_key", "ai_azure_key", "ai_azure_region", "ai_azure_voice", "ai_daily_cap")
 
     def view(self, over: dict | None):
@@ -785,7 +789,9 @@ class VoiceCast:
         return {"on": s["on"], "ready": s["on"] and not missing, "missing": missing, "deps": d,
                 "engine": getattr(eng, "name", ""), "voices": [x.to_json() for x in vs], "voice": v.to_json() if v else None,
                 "lang": lang, "lang_note": why, "no_zh": tts.pick(vs, "zh") is None, "user": s["user"],
-                "invite_perms": INVITE_PERMS, "last": dict(self.last), "running": self.running, "ai": self.ai_status(lang)}
+                "invite_perms": INVITE_PERMS, "last": dict(self.last), "running": self.running, "ai": self.ai_status(lang),
+                # 2.2 flow：战报用官方机器人、又没有自己的机器人 token → 语音播报做不了（官方机器人不做语音）
+                "official_no_voice": str(g.get("discord_mode") or "") == "official" and not TOKEN_RE.match(s["token"])}
 
     def ai_status(self, lang: str = "zh") -> dict:
         """设置页 AI 那几行：开没开、两边 key 齐不齐、今天用了多少。**不含任何 key。**"""
@@ -876,7 +882,8 @@ class VoiceCast:
         if not gid or getattr(rep, "sample", False):
             return False, None
         g = self.cfg.general
-        relay = str(g.get("party_relay") or "").strip().rstrip("/")
+        from .config import relay_url
+        relay = relay_url(g)                       # 2.2 flow：官方中转也接受自带机器人的语音认领（Bot token）
         voice_ok = False
         if relay.startswith("https://"):
             try:

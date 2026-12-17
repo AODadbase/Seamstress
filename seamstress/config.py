@@ -1,4 +1,9 @@
-"""读取 config.toml，并补齐默认值。"""
+"""读取 config.toml，并补齐默认值。
+
+2.2 flow：组队中转默认用官方中转（OFFICIAL_RELAY），自部署是备选（relay_mode = custom）；**所有读中转地址的地方都走
+relay_url(g)**，不要再直接读 party_relay。老配置里填过 party_relay 的 → 第一次加载时迁移成 relay_mode = custom。
+Discord 战报多了 discord_mode = "official"（官方机器人：只存一把 Link key，见 relay/src/index.js 的 /discord/official/*）。
+"""
 from __future__ import annotations
 
 import copy
@@ -63,7 +68,21 @@ DEFAULT_GENERAL = {
     "language": "",               # zh / en；空 = 第一次打开时询问
     # ---- 组队同步 ----
     "party_sync": True,           # 同一个 party 里都开着 Seamstress 时一起放同一首歌（需要填中转地址）
-    "party_relay": "",            # 你部署的中转地址，例如 https://seamstress-relay.xxx.workers.dev
+    "party_relay": "",            # 你部署的中转地址，例如 https://seamstress-relay.xxx.workers.dev（2.2 flow：relay_mode = custom 时才用）
+    # ---- 2.2 flow：官方中转 + 官方机器人（默认），自部署备选 ----
+    # official（OFFICIAL_RELAY）/ custom（party_relay）；"" = 还没选过：按 relay_mode_of() 算（新用户 = official，
+    # 填过 party_relay 的老配置 = custom，第一次加载时写进 settings.json）
+    "relay_mode": "",
+    "discord_link_key": "",       # 官方机器人：OAuth 换来的 Link key（32 hex，只对应一个服务器；机密，不进预设）
+    "discord_guild_name": "",     # 自带机器人：所选服务器的名字（只给设置页显示）
+    "discord_channel_name": "",   # 自带机器人：所选频道的名字（只给设置页显示；发消息只认 discord_channel_id）
+    # 2.2 fix（QA-1 #1）：官方机器人自己一套频道，和自带机器人的 discord_channel_id 分开存，来回切模式不串
+    "discord_official_channel_id": "",
+    "discord_official_channel_name": "",
+    "discord_official_guild_name": "",
+    "discord_split_v": 0,         # 1 = 老配置已按上面拆分过（官方模式时的 discord_channel_* 挪到 discord_official_*）
+    # 2.2 fix R2-S3：官方中转上线后，对"用自己的中转"的人提示一次"改回官方 / 保留"。记下已经问过的官方地址（换了地址会再问一次）
+    "relay_off_asked": "",
     # ---- 赛后战报 ----
     "discord_report": False,      # 每局结束后把战报（伤害/承伤/治疗 + 称号 + 成就）发到 Discord
     "discord_webhook": "",        # 旧版：只有一个 Webhook（会自动迁移到 discord_hooks）
@@ -108,7 +127,7 @@ DEFAULT_GENERAL = {
     # ---- 2.1.1（R211）：评分期望修正的两个开关（设置 › 战报）----
     "opgg_ref": True,             # 使用 OP.GG 参考数据（赛后只查本局出现的英雄 / 对位；不带任何玩家信息）
     "score_learn": True,          # 本机评分校准数据（匿名累计，只在本机，按版本淡出，最多一年）
-    "discord_mode": "webhook",    # webhook / bot
+    "discord_mode": "webhook",    # webhook / bot / official（2.2 flow：官方机器人，经官方中转、Authorization: Link）
     "discord_bot_token": "",
     "discord_app_id": "",
     "discord_public_key": "",
@@ -156,6 +175,51 @@ NEW_GENERAL_KEYS_2_2 = ("title_frame", "manage_hint_v")
 # 2.1.4（R214）：AI 赛后语音（ai_deepseek_model 是隐藏的，不在设置页）
 NEW_GENERAL_KEYS_2_1_4 = ("voice_engine_mode", "ai_deepseek_key", "ai_azure_key", "ai_azure_region", "ai_azure_voice",
                           "ai_daily_cap")
+
+# 2.2 flow：官方中转 / 官方机器人（接在 UI 刷新那两个键后面，两边合并成一个元组）
+NEW_GENERAL_KEYS_2_2 = NEW_GENERAL_KEYS_2_2 + ("relay_mode", "discord_link_key", "discord_guild_name", "discord_channel_name",
+                        "discord_official_channel_id", "discord_official_channel_name", "discord_official_guild_name",
+                        "discord_split_v", "relay_off_asked")
+RELAY_MODES = ("official", "custom")
+DISCORD_MODES = ("webhook", "bot", "official")
+
+# 官方中转地址（George 部署后填，例如 https://seamstress-relay.<子域>.workers.dev）。空 = 还没有官方中转：
+# relay_url() 在 official 模式下返回 ""，界面退回"用自己的中转"。
+OFFICIAL_RELAY = ""
+
+
+def relay_mode_of(g: dict | None) -> str:
+    """2.2 flow：生效的中转模式。relay_mode 没选过（""）→ 填了 party_relay 就是 custom（老配置），否则 official（新用户默认）。"""
+    g = g or {}
+    mode = str(g.get("relay_mode") or "")
+    if mode in RELAY_MODES:
+        return mode
+    return "custom" if str(g.get("party_relay") or "").strip() else "official"
+
+
+def official_relay() -> str:
+    """官方中转地址（不带结尾斜杠）；"" = 还没有官方中转。settings_get 里作为 official_relay 给界面。"""
+    return str(OFFICIAL_RELAY or "").strip().rstrip("/")
+
+
+def relay_url(g: dict | None) -> str:
+    """2.2 flow：当前该连的中转地址（不带结尾斜杠）。custom 且填了 party_relay → party_relay；否则 → OFFICIAL_RELAY（可能是 ""）。"""
+    g = g or {}
+    custom = str(g.get("party_relay") or "").strip().rstrip("/")
+    if relay_mode_of(g) == "custom" and custom:
+        return custom
+    return official_relay()
+
+
+def discord_relay(g: dict | None) -> str:
+    """战报机器人该找的中转。官方机器人（discord_mode = official）只住在官方中转里（OFFICIAL_BOT_TOKEN 在那边），
+    所以组排用自己的中转时，官方机器人的授权 / 轮询 / 发战报仍然走 OFFICIAL_RELAY；还没有官方中转 → 退回 relay_url(g)
+    （自己部署、自己配了官方机器人的中转）。自带机器人 / Webhook → relay_url(g)。"""
+    g = g or {}
+    if str(g.get("discord_mode") or "") == "official" and official_relay():
+        return official_relay()
+    return relay_url(g)
+
 
 # 2.0.2 新增的设置键（A.4 末）；预设白名单（H.1）按需从这里取
 NEW_GENERAL_KEYS_2_0_2 = ("bets_enabled", "discord_coins", "loan_confirm", "share_balance", "discord_radar",
@@ -341,6 +405,8 @@ def load(path: str | None = None) -> Config:
     cfg = Config(general=general, moments=moments, path=path)
     apply_settings(cfg, load_settings())
     _migrate_rules(cfg)
+    _migrate_relay(cfg)
+    _migrate_discord_split(cfg)
     return cfg
 
 
@@ -361,18 +427,79 @@ def _migrate_rules(cfg: "Config") -> None:
         cfg.general.update(new)
 
 
+def _migrate_relay(cfg: "Config") -> None:
+    """2.2 flow：还没选过 relay_mode、又填过 party_relay（settings.json 或 config.toml）的老用户 → 写一次 custom。
+    新用户什么都不写（relay_mode 留空 = official，见 relay_mode_of）。之后只由用户自己改。"""
+    if cfg.general.get("relay_mode") in RELAY_MODES or not str(cfg.general.get("party_relay") or "").strip():
+        return
+    mode = "custom"
+    try:
+        save_settings(cfg, {"relay_mode": mode})
+    except OSError:
+        cfg.general["relay_mode"] = mode
+
+
+def _migrate_discord_split(cfg: "Config") -> None:
+    """2.2 fix（QA-1 #1）：官方机器人和自带机器人以前共用 discord_channel_id / _name / discord_guild_name。只做一次（discord_split_v → 1）：
+    当时用的是官方机器人（discord_mode = official）→ 这套频道是官方的，挪到 discord_official_*，自带机器人那套清空；
+    否则这套留给自带机器人，官方那套空着（下次连官方时再选）。"""
+    g = cfg.general
+    if int(g.get("discord_split_v") or 0) >= 1:
+        return
+    new: dict = {"discord_split_v": 1}
+    if str(g.get("discord_mode") or "") == "official" and not str(g.get("discord_official_channel_id") or "").strip():
+        new.update(discord_official_channel_id=str(g.get("discord_channel_id") or ""),
+                   discord_official_channel_name=str(g.get("discord_channel_name") or ""),
+                   discord_official_guild_name=str(g.get("discord_guild_name") or ""),
+                   discord_channel_id="", discord_channel_name="", discord_guild_name="")
+    try:
+        save_settings(cfg, new)
+    except OSError:
+        g.update(new)
+
+
+def discord_channel(g: dict | None) -> str:
+    """2.2 fix：当前发送方式该用的频道 id（官方机器人 → discord_official_channel_id；自带机器人 → discord_channel_id）。"""
+    g = g or {}
+    k = "discord_official_channel_id" if str(g.get("discord_mode") or "") == "official" else "discord_channel_id"
+    return str(g.get(k) or "").strip()
+
+
 # ---------- 设置页面保存的内容（settings.json，优先于 config.toml） ----------
 def settings_path() -> str:
     return os.path.join(app_dir(), "settings.json")
 
 
-def load_settings() -> dict:
+class SettingsCorrupt(ValueError):
+    """settings.json 在，但不是合法 JSON（手改坏了 / 磁盘出错）。"""
+
+
+def _read_settings(strict: bool) -> dict:
     import json
+    from . import atomic
     try:
-        with open(settings_path(), encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
+        text = atomic.read_text(settings_path())
+    except FileNotFoundError:
         return {}
+    except OSError:
+        if strict:
+            raise
+        return {}
+    try:
+        data = json.loads(text)
+        if not isinstance(data, dict):
+            raise ValueError("not an object")
+        return data
+    except ValueError:
+        if strict:
+            raise SettingsCorrupt(settings_path()) from None
+        import logging
+        logging.getLogger(__name__).warning("settings.json 读不懂（已忽略，用默认设置）")
+        return {}
+
+
+def load_settings() -> dict:
+    return _read_settings(strict=False)
 
 
 def _clean_general(k: str, v):
@@ -405,6 +532,26 @@ def _clean_general(k: str, v):
         return "".join(str(v or "").split())[:300]
     if k == "ai_azure_region":
         return "".join(str(v or "").split()).lower()[:40]
+    if k == "relay_mode":                                 # 2.2 flow（"" = 还没选过）
+        return v if v in RELAY_MODES else ""
+    if k == "discord_mode":
+        return v if v in DISCORD_MODES else "webhook"
+    if k == "discord_link_key":
+        v = str(v or "").strip().lower()
+        return v if len(v) == 32 and all(c in "0123456789abcdef" for c in v) else ""
+    if k in ("discord_guild_name", "discord_channel_name", "discord_official_channel_name", "discord_official_guild_name"):
+        return str(v or "").strip()[:100]
+    if k == "discord_official_channel_id":
+        v = str(v or "").strip()
+        return v if v.isdigit() and 15 <= len(v) <= 21 else ""
+    if k == "relay_off_asked":                            # R2-S3：问过的官方中转地址（只认 https://）
+        v = str(v or "").strip()[:200]
+        return v if v.startswith("https://") else ""
+    if k == "discord_split_v":
+        try:
+            return max(0, int(v))
+        except (TypeError, ValueError):
+            return 0
     if k == "ai_daily_cap":
         try:
             return max(0, min(200, int(v)))
@@ -434,20 +581,60 @@ def apply_settings(cfg: "Config", data: dict) -> None:
     apply_to_general(cfg.general)
 
 
+def _settings_from_memory(cfg: "Config") -> dict:
+    """settings.json 坏了的时候的底稿：本进程里已经生效的设置（和默认值不同的部分），而不是一份空设置。"""
+    gen = {k: cfg.general.get(k) for k in SETTINGS_GENERAL_KEYS
+           if k in cfg.general and cfg.general.get(k) != DEFAULT_GENERAL.get(k, object())}
+    mm = {}
+    for mid, m in cfg.moments.items():
+        d = dict(DEFAULT_MOMENT)
+        d.update(MOMENT_DEFAULT_OVERRIDES.get(mid, {}))
+        diff = {k: getattr(m, k) for k in SETTINGS_MOMENT_KEYS if getattr(m, k, None) != d.get(k)}
+        if diff:
+            mm[mid] = diff
+    return {"general": gen, "moments": mm}
+
+
 def save_settings(cfg: "Config", general: dict | None = None, moments: dict | None = None) -> None:
+    """2.2 fix（REVIEW-1 S1）：读-改-写整个过程拿一把锁（本进程线程 + 跨进程），写用独立临时文件 + 原子替换（seamstress/atomic.py）：
+    自动保存、部署线程、一步连接同时写也不会互相覆盖、不会读到半个文件。settings.json 坏了（读不懂）→ 先留一份 .corrupt 备份，
+    再以本进程里已经生效的设置为底稿写——绝不拿一份空设置覆盖掉 token 等。写不进去 → OSError。"""
     import json
-    data = load_settings()
+    import shutil
+    import time as _time
+    from . import atomic
+    path = settings_path()
+    with atomic.file_lock(path + ".rmw"):
+        try:
+            data = _read_settings(strict=True)
+        except SettingsCorrupt:
+            import logging
+            logging.getLogger(__name__).warning("settings.json 读不懂：备份成 .corrupt，用当前生效的设置重写")
+            try:
+                shutil.copy2(path, f"{path}.corrupt-{int(_time.time())}")
+            except OSError:
+                pass
+            data = _settings_from_memory(cfg)
+        _merge_settings(cfg, data, general, moments)
+        if not atomic.write_text(path, json.dumps(data, ensure_ascii=False, indent=2)):
+            raise OSError("settings.json 写不进去")
+        # REVIEW-2 建议 3：apply 也在锁里——两个线程同时保存时，后写盘的那个不会先 apply、让内存少掉另一个线程刚写的键
+        apply_settings(cfg, data)
+
+
+def _merge_settings(cfg: "Config", data: dict, general: dict | None, moments: dict | None) -> None:
     g = data.setdefault("general", {})
-    for k, v in (general or {}).items():
+    general = dict(general or {})
+    # 2.2 flow：填了自己的中转地址（旧界面 / "加入朋友的中转"）又没说模式 → 就是要用它
+    if str(general.get("party_relay") or "").strip() and "relay_mode" not in general:
+        general["relay_mode"] = "custom"
+    for k, v in general.items():
         if k in SETTINGS_GENERAL_KEYS:
             g[k] = _clean_general(k, v)
     mm = data.setdefault("moments", {})
     for mid, d in (moments or {}).items():
         if mid in cfg.moments:
             mm.setdefault(mid, {}).update({k: v for k, v in d.items() if k in SETTINGS_MOMENT_KEYS})
-    with open(settings_path(), "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-    apply_settings(cfg, data)
 
 
 # ---------- 网易云链接（界面里粘贴的内容保存在 links.json） ----------

@@ -15,6 +15,8 @@
 - `relay_enabled`（配了中转地址就连）与 `sync_enabled`（同步放歌）拆开：关掉同步放歌照样能压注。
 
 只有网易云能精确同步放歌（按歌曲 ID 播放）；其他播放器的人只能看到房间，不跟随。
+
+2.2 flow：中转地址走 config.relay_url（默认官方中转；relay_mode = custom 才用自己填的 party_relay）。
 """
 from __future__ import annotations
 
@@ -27,6 +29,8 @@ import re
 import threading
 import time
 import uuid
+
+from .config import relay_url as config_relay_url
 
 log = logging.getLogger(__name__)
 
@@ -212,7 +216,7 @@ class PartySync(threading.Thread):
     @property
     def relay_enabled(self) -> bool:
         """配了中转地址就连（决定 WebSocket 是否建立、hello/profile/bet/duel/bal 是否收发；E.7 v4 M6）。"""
-        return bool(str(self.cfg.general.get("party_relay") or "").strip())
+        return bool(config_relay_url(self.cfg.general))          # 2.2 flow：官方中转或自己的中转
 
     @property
     def sync_enabled(self) -> bool:
@@ -240,11 +244,26 @@ class PartySync(threading.Thread):
             return "leader"
         return "follower" if self._my_player() == "netease" else "unsupported"
 
+    SPLIT_SECS = 30
+
+    def relay_split(self, role: str | None = None) -> bool:
+        """2.2 fix（REVIEW-1 S3）：客户端里已经组了队（≥ 2 人），中转房间里却一直只有自己（≥ 30 秒）→ 队友多半连的是另一个中转
+        （一个官方、一个自己的；或者各自的）。界面据此提示"把你的中转地址发给他 / 都改回官方"。"""
+        role = role or self.role
+        now = self.clock()
+        if role == "solo" and self.party_size >= 2 and self.ws is not None:
+            if not getattr(self, "_split_t", 0):
+                self._split_t = now
+            return now - self._split_t >= self.SPLIT_SECS
+        self._split_t = 0
+        return False
+
     def state(self) -> dict:
         role = self.role
         lead = next((p for p in self.peers if p["id"] == self.leader), None)
         mine = self.fingerprint()
         return {"enabled": self.enabled, "relay": self.relay_enabled, "connected": bool(self.ws), "role": role,
+                "lobby": int(self.party_size or 0), "relay_split": self.relay_split(role),       # 2.2 fix S3
                 "me": self.me, "leader": self.leader or "", "leader_name": (lead or {}).get("name", ""),
                 "same": len({p.get("setup") for p in self.peers}) <= 1,
                 "peers": [{"id": p["id"], "name": p.get("name") or "?", "player": p.get("player", ""),
@@ -484,7 +503,7 @@ class PartySync(threading.Thread):
     def _ensure_connection(self, now: float):
         want = ""
         if self.relay_enabled and self.party_id and self.party_size >= 2:
-            want = relay_ws_url(self.cfg.general.get("party_relay", ""), room_code(self.party_id))
+            want = relay_ws_url(config_relay_url(self.cfg.general), room_code(self.party_id))
         elif self.relay_enabled and self.party_id and self.ws is not None and self.party_size >= 1:
             want = self.ws_url      # 对局中读不到人数：保持已有连接
         if self.ws is not None and want != self.ws_url:

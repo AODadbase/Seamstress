@@ -2951,6 +2951,9 @@ class PostGame:
         self.on_recorded = None            # P4d：记完成就之后调用 on_recorded(rep)（party_game / unlocks）
         self.before_record = None          # P6：记成就之前调用 before_record(rep)（压注 / 单挑结算、Report.peers、好友）
         self.voice = None                  # R212：语音播报（voice.VoiceCast；App 设置）。after_game 只开后台线程，不等
+        # 2.2 fix R2-S1：赛后自动战报没发出去（被限流 / 连不上…）→ {"seq", "error", "scope", "t"}；App 的 state 带给界面（顶栏芯片 + toast）
+        self.report_fail: dict | None = None
+        self._fail_seq = 0
         try:                               # R211：评分期望修正（OP.GG 缓存 + 本机校准数据，和名人堂放一起）
             from . import adjust
             self.adjuster = adjust.Adjuster(cfg, os.path.dirname(os.path.abspath(path)) if path else None)
@@ -3034,16 +3037,38 @@ class PostGame:
                      me.assists, _fmt(me.damage), _fmt(me.taken), _fmt(me.heal), me.title, ",".join(me.hidden))
         g = self.cfg.general
         if g.get("discord_report") and rep.mode not in ("PRACTICETOOL", "TUTORIAL"):
-            try:
-                self.send(rep, auto=True)
-            except Exception:                      # 发战报出错不能丢掉这一局（称号 / SS币已经记了，面板还要用 rep）
-                log.warning("发送 Discord 战报出错", exc_info=True)
+            self._auto_send(rep)
         if self.voice is not None:             # R212：主消息发完之后才开始（从不拖战报）；在自己的后台线程里，出任何错都只是这一局不播
             try:
                 self.voice.after_game(rep)
             except Exception:
                 log.warning("语音播报启动出错", exc_info=True)
         return rep
+
+    def _auto_send(self, rep: Report) -> None:
+        """赛后自动发战报。出错不能丢掉这一局（称号 / SS币已经记了，面板还要用 rep）；没发出去 → report_fail（R2-S1）。"""
+        try:
+            ok, err = self.send(rep, auto=True)
+        except Exception:
+            log.warning("发送 Discord 战报出错", exc_info=True)
+            ok, err = False, "bundle"
+        if not ok:
+            self._report_failed(rep, err)
+        else:
+            self.report_fail = None            # 这一局发出去了：顶栏芯片恢复
+
+    def _report_failed(self, rep: Report, err: str) -> None:
+        """R2-S1：这一局的战报确实没发出去 → 记下来给界面（日志之外）。机器人的错误码优先（退回 Webhook 也失败时，
+        用户更想知道的是"发得太快"而不是 Webhook 的错）。什么都没配（没有机器人也没有 Webhook）→ 不算失败，不提示。"""
+        from . import discord_bot
+        g = self.cfg.general
+        if not discord_bot.configured(g) and not target_hook(g):
+            return
+        msg = rep.report_msg if isinstance(rep.report_msg, dict) else {}
+        code = str(msg.get("bot_err") or err or "unknown").split(":")[0].strip() or "unknown"
+        self._fail_seq = getattr(self, "_fail_seq", 0) + 1
+        self.report_fail = {"seq": self._fail_seq, "error": code, "scope": str(msg.get("bot_scope") or ""), "t": time.time()}
+        log.warning("这一局的战报没发出去（%s）", code)
 
     def send(self, rep: Report, url: str | None = None, auto: bool = False) -> tuple[bool, str]:
         """WS3：机器人模式（设置齐全）→ 经中转发带按钮的战报；没配好 / 发送失败 → 退回 Webhook（有的话）。
@@ -3076,6 +3101,9 @@ class PostGame:
                         self._edit_later(rep)
                 return True, ""
             log.info("Discord 机器人发送失败（%s），改用 Webhook", err)
+            rep.report_msg["bot_err"] = err
+            if info.get("scope"):
+                rep.report_msg["bot_scope"] = info["scope"]
         hook = {"name": "Discord", "url": url} if url else target_hook(g)
         if not hook:
             return False, err or "bad_url"
@@ -3165,14 +3193,35 @@ class PostGame:
         return self._post_hook(self.last or sample_report(), url)
 
     def send_bot_test(self, overrides: dict | None = None) -> tuple[bool, str]:
-        """WS3 设置页"机器人测试发送"：用正在编辑（还没保存）的机器人设置发上一局 / 示例数据，不退回 Webhook。"""
+        """设置页"发一条试试"：用正在编辑（可能还没落盘）的机器人设置发上一局 / 示例数据，不退回 Webhook。
+        2.2 flow：overrides 可带 discord_mode（"official" = 官方机器人，用 Link key；否则按自带机器人，只要 token + 频道，
+        不再要求 app_id / public_key）、discord_link_key、relay（界面算好的中转地址：official → 官方中转，自带 → relay_url）。
+        出错码：no_relay / bad_link（官方没连上）/ bad_token（自带没填 token）/ bad_channel（没选频道），其余见 discord_bot.ERRORS。"""
         from . import discord_bot
+        from .config import discord_relay, official_relay
         g = dict(self.cfg.general)
-        g.update({k: v for k, v in (overrides or {}).items()
-                  if k in ("discord_bot_token", "discord_app_id", "discord_public_key", "discord_channel_id", "party_relay")})
-        g["discord_mode"] = "bot"
+        over = overrides or {}
+        g.update({k: v for k, v in over.items()
+                  if k in ("discord_bot_token", "discord_app_id", "discord_public_key", "discord_channel_id", "party_relay",
+                           "relay_mode", "discord_link_key", "discord_official_channel_id")})   # 2.2 flow：官方机器人 / 中转模式
+        # 2.2 flow：草稿里选的是官方机器人（或已保存的是）→ 用 Link key 发；否则按自带机器人
+        mode = over.get("discord_mode") if over.get("discord_mode") in ("bot", "official") else g.get("discord_mode")
+        g["discord_mode"] = "official" if mode == "official" else "bot"
+        relay = str(over.get("relay") or "").strip().rstrip("/")
+        if relay.startswith("https://") and relay != discord_relay(g):
+            # 界面给了别的中转（还没落盘的"用自己的中转"）：按它发。官方中转本身走 relay_mode = official 那条路
+            if relay == official_relay():
+                g["relay_mode"] = "official"
+            else:
+                g.update(relay_mode="custom", party_relay=relay)
+        if not discord_relay(g).startswith("https://"):
+            return False, "no_relay"
+        if not discord_bot.auth_header(g):
+            return False, "bad_link" if g["discord_mode"] == "official" else "bad_token"
+        if not discord_bot.SNOWFLAKE_RE.match(discord_bot.channel_id(g)):
+            return False, "bad_channel"
         if not discord_bot.configured(g):
-            return False, "no_relay" if not str(g.get("party_relay") or "").startswith("https://") else "bad_settings"
+            return False, "bad_settings"
         rep = self.last or sample_report()
         ok, err, info = discord_bot.post_info(g, discord_bot.bundle(rep, g, self.hof.found(), player_images=False),
                                               players=lambda: discord_bot.player_pack(rep, g))

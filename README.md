@@ -124,12 +124,13 @@ If friends in your League party also run Seamstress, everyone hears the same son
 - The leader's Seamstress picks songs as usual. When it switches or stops, everyone else switches or stops with it. If the leader leaves, the others go back to their own setup.
 - Following needs NetEase Cloud Music, because songs are matched by NetEase song ID. Friends on other players stay in the room but play their own music.
 
-Party sync goes through a tiny relay that you host for free on your own Cloudflare account, with nothing to install. Only one person in the group does this, once, and **Settings → Party sync** walks you through it:
+Party sync goes through a tiny relay. **By default Seamstress uses its official relay, so there is nothing to set up**; friends who keep the default settings connect automatically. You can also use your own relay (in builds where the official relay isn't open yet, party sync uses your own relay). It runs for free on your own Cloudflare account with nothing to install, only one person in the group needs to do it, once, and **Settings → Party sync → Use my own relay** takes three steps:
 
-1. Press **Open Cloudflare** and make a free account.
-2. Press **Open the token page**, create a token from the **Edit Cloudflare Workers** template, and copy it.
-3. Paste the token back into Seamstress and press **Deploy**. The address is filled in and saved for you (the token is used once and not stored).
-4. Press **Copy for friends** and send it. Friends paste the address in the same place and press Save.
+1. **Sign up for Cloudflare**: press **Open Cloudflare** and make a free account.
+2. **Get a token**: press **Open the token page**. The template is already filled in for you; click **Continue to summary → Create Token → Copy**.
+3. **Switch back to Seamstress**: the token on your clipboard is recognized (only its last 4 characters are shown); press **Deploy**. If the clipboard can't be read, paste it by hand. The address is filled in and saved for you (the token is used once and not stored).
+
+Then press **Copy for friends**. What you send is a short message with the relay address; when a friend copies it and switches back to Seamstress, it offers to join your relay in one click. Settings save as you change them; there is no Save button. If the Party screen says "Don't see your teammates? They may not have Seamstress, or they're on a different relay", send them the invite.
 
 If you prefer the command line, `relay/deploy_windows.bat` and `relay/deploy_mac.command` still work (they need Node.js).
 
@@ -137,7 +138,13 @@ For party sync, the relay only sees a hash of the party ID, a random per-launch 
 
 ### Post-game report on Discord
 
-After a game, Seamstress can post a report to a Discord channel: through a webhook, or in bot mode through your own relay (set it up under **Settings → Report / Overlay**). Since 2.1.0 the report is:
+After a game, Seamstress can post a report to a Discord channel. **Settings → Report / Overlay** offers three ways to send it; pick one card:
+
+- **Report image only (webhook)**: create a webhook in the channel settings and paste its address (copying it and switching back to Seamstress also works). No menus or buttons.
+- **Report with buttons (official bot, recommended)**: press **Add Seamstress to a server**, pick the server in Discord and authorize. The channel is picked for you; press **Send a test** and you're done. You need the server's "Manage Server" permission; if you don't have it, press **Send to an admin** and send them the link. Once they click it, this connects by itself (it keeps waiting across restarts; the link is valid for an hour). The server's name is shown once connected; if it's the wrong one, press **Not this server?** and start over. The official bot posts up to 40 reports an hour per channel and 10 a minute per link (teammates posting the same game don't count); if a game's report is rate limited, the report chip in the header says it wasn't posted.
+- **Your own bot**: create an application in the Discord Developer Portal, paste the bot token and press **Connect**; servers and channels are listed for you. Only this option can do post-game voice.
+
+Since 2.1.0 the report is:
 
 - **One card for the game.** Your team in ranking order, each player with a rating and a title for this game, next to the lead curve.
 - **A comment and a title for every player.** Each teammate gets one short line on the card. Whoever finished at the bottom and really did play badly gets a roast line and a roast title instead; if the whole team lost badly, the team gets a line too. Comments can be turned off in Settings.
@@ -146,7 +153,7 @@ After a game, Seamstress can post a report to a Discord channel: through a webho
 
 The same report opens in the app on the **Party** screen, where you can expand each player's dimensions and switch trend lines on and off.
 
-Bot mode needs the relay. If you deployed your relay before 2.1.0, deploy it once more (**Settings → Party sync**, press **Deploy**) to get the line menu and the per-player pages; an older relay keeps posting the card and the default trends image.
+Both button options go through a relay: the official bot through the official relay, your own bot through the relay party sync uses. If you deployed your own relay before 2.1.0, deploy it once more (**Settings → Party sync → Use my own relay**, press **Deploy again**) to get the line menu and the per-player pages; an older relay keeps posting the card and the default trends image.
 
 ### Fairer ratings (2.1.1)
 
@@ -170,7 +177,7 @@ To set it up:
 4. Fill in your Discord user ID: **Read from Discord** gets it from the Discord desktop app on the same computer, or paste it (Developer Mode → right-click your name → Copy User ID).
 5. Turn on **Post-game voice**, save, join a voice channel and press **Broadcast now**.
 
-If you are not in a voice channel on a server the bot is in, nothing happens. Redeploy your relay once (**Settings → Party sync → Deploy**) so that, when several friends have voice turned on, only one of them speaks per game.
+If you are not in a voice channel on a server the bot is in, nothing happens. Redeploy your relay once (**Settings → Party sync → Use my own relay → Deploy again**) so that, when several friends have voice turned on, only one of them speaks per game.
 
 ### AI post-game voice (2.1.4, optional)
 
@@ -275,7 +282,7 @@ Open **⚙ Settings** at the bottom of the window.
 | Switching rules | Minimum play time, how long to wait for a cut point after an event or a phase change, whether to switch on the beat |
 | Sound | Game volume fade-out / fade-in times, local music volume, whether to turn off League's own music |
 | Scenes | Turn each moment on or off (switched-off moments show as dark red cards), who triggers it (either team / my team / enemy / me), and the game volume while it plays |
-| Party sync | On/off, relay URL, copy for friends, step-by-step relay setup |
+| Party sync | On/off, official relay by default, your own relay (3-step setup or a friend's address), copy for friends |
 | Updates | Automatic update check, **Check now** |
 | Advanced | League install folder (only needed if it isn't found automatically), **Debug mode** (shows the log and diagnostics in the bottom bar), open the raw config file |
 

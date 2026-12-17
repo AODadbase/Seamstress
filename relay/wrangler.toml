@@ -18,3 +18,9 @@ new_sqlite_classes = ["Room"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["DiscordStore"]
+
+# 2.2 flow：官方中转（只有 George 部署的那一份要填）。OFFICIAL_APP_ID = 官方 Seamstress 机器人的 Application ID；
+# 另外两个是机密，用 wrangler secret put OFFICIAL_BOT_TOKEN / wrangler secret put OFFICIAL_CLIENT_SECRET 设置，不写在这里。
+# 三个都没设 = 普通自部署中转（/ping 的 official = false），行为和以前一样。
+[vars]
+OFFICIAL_APP_ID = ""

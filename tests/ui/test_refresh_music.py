@@ -211,14 +211,16 @@ def test_click_previews_double_click_uses(env):
     P.close()
 
 
-def test_plb_slot_hidden_without_basket(env):
+def test_plb_slot_hosts_basket(env):
+    # 简化流程合进来后：plbasket.js 已加载，＋ 可见；#plb-slot 就是托盘宿主（只有这一个）
     P = open_page(env, motion="off")
     P.js("() => openDrawer('lobby')")
     P.p.wait_for_selector("#drawer.open")
     P.p.fill("#q", "Song")
     P.p.wait_for_selector("#pk-main .pk-row[data-sid]")
-    assert P.js("() => [...document.querySelectorAll('.pk-plb-add')].every(b => b.hidden)")
-    assert P.js("() => !!document.querySelector('#plb-slot')")
+    assert P.js("() => [...document.querySelectorAll('.pk-plb-add')].every(b => !b.hidden)")
+    assert P.js("() => !!document.querySelector('#plb-slot .plb')")
+    assert P.js("() => document.querySelectorAll('.plb-host').length") == 1
     P.close()
 
 
