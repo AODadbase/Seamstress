@@ -573,8 +573,9 @@ function webhookPanel(host, g, {card, row}) {
 // ---------- 官方机器人 ----------
 // 2.2 fix（QA-1 #1）：官方机器人自己一套频道（discord_official_channel_id / _name / discord_official_guild_name），
 // 和自己的机器人的 discord_channel_id / _name / discord_guild_name 分开存：切换发送方式不串号。
-const OFF_KEYS = {id: 'discord_official_channel_id', name: 'discord_official_channel_name', guild: 'discord_official_guild_name'};
-const BOT_KEYS = {id: 'discord_channel_id', name: 'discord_channel_name', guild: 'discord_guild_name'};
+// gid = 所选频道所在服务器的 id（云端机器人 S4：发战报时带给中转，同一服务器里云端机器人让路）
+const OFF_KEYS = {id: 'discord_official_channel_id', name: 'discord_official_channel_name', guild: 'discord_official_guild_name', gid: 'discord_official_guild_id'};
+const BOT_KEYS = {id: 'discord_channel_id', name: 'discord_channel_name', guild: 'discord_guild_name', gid: 'discord_guild_id'};
 // 自动选频道（REVIEW-1 建议 2）：服务器的系统消息频道 → 名字像战报 / 综合的 → 只有一个时就是它；都不行 → 让用户选
 const CH_HINT = /战报|report|lol|league|综合|一般|general|chat|聊天/i;
 function pickChannel(list, sys) {
@@ -658,7 +659,7 @@ async function unlinkOfficial(b, to) {
   busy(b, false);
   OFF.channels = null; OFF.status = to || 'idle'; OFF.fresh = false;
   if (r && r.general) SET = r;
-  ['discord_link_key', OFF_KEYS.id, OFF_KEYS.name, OFF_KEYS.guild].forEach(k => setG(k, ''));
+  ['discord_link_key', OFF_KEYS.id, OFF_KEYS.name, OFF_KEYS.guild, OFF_KEYS.gid].forEach(k => setG(k, ''));
   await flush(); OFF.paint && OFF.paint();
 }
 // 官方机器人做不了语音播报（语音在本机用自己机器人的 token 连网关）：voice_status 的 official_no_voice = true 时说一声。
@@ -680,6 +681,7 @@ async function loadOfficialChannels(g, force) {
     if (r && r.ok === false) throw Object.assign(new Error(r.error || 'discord'), {code: r.error});
     OFF.channels = (r && r.channels) || [];
     if (r && r.guild_name && r.guild_name !== g[OFF_KEYS.guild]) setG(OFF_KEYS.guild, r.guild_name);
+    if (r && r.guild_id && r.guild_id !== g[OFF_KEYS.gid]) setG(OFF_KEYS.gid, r.guild_id);
     const cur = g[OFF_KEYS.id];
     if (!cur || !OFF.channels.some(c => c.id === cur)) {
       const c = pickChannel(OFF.channels, r && r.system_channel_id);
@@ -744,7 +746,7 @@ function linkDone(r) {
   clearTimeout(OFF.timer);
   OFF.pend = null;                                   // 后端在 poll 拿到 key 时已经清掉了待办
   OFF.status = 'idle'; OFF.verifier = ''; OFF.channels = r.channels || []; OFF.chErr = ''; OFF.fresh = true;
-  setG('discord_link_key', r.key); setG(OFF_KEYS.guild, r.guild_name || ''); setG('discord_mode', 'official');
+  setG('discord_link_key', r.key); setG(OFF_KEYS.guild, r.guild_name || ''); setG(OFF_KEYS.gid, r.guild_id || ''); setG('discord_mode', 'official');
   const c = pickChannel(OFF.channels, r.system_channel_id);
   setG(OFF_KEYS.id, c ? c.id : ''); setG(OFF_KEYS.name, c ? c.name : '');
   flush(); OFF.paint && OFF.paint();
@@ -783,6 +785,7 @@ function channelPicker(g, keys, src) {
     const c = (list || []).find(x => x.id === s.value);
     setG(keys.id, s.value); setG(keys.name, c ? c.name : '');
     if (src.guild && src.guild()) setG(keys.guild, src.guild());
+    if (src.guildId && src.guildId()) setG(keys.gid, src.guildId());
   };
   const rf = btn(t('dcx_refresh'), 'ghost'); rf.onclick = () => src.reload();
   if (src.loading()) busy(rf, true);
@@ -833,6 +836,14 @@ function botPanel(host, g, mk) {
   voiceCard(g, mk.card, mk.row, host);
   const tg = el('div', 'guide fx-quiet'); host.append(tg); tg.append(el('p', null, t('dc_titles_d')));
   if (g.discord_bot_token && !g[BOT_KEYS.id] && BOT.status === 'idle' && !BOT.auto) { BOT.auto = true; connectBot(g, g.discord_bot_token); }
+  // 云端机器人 S4：以前连好的、还没记下频道所在服务器 id 的 → 后台悄悄查一次补上（界面不变）
+  else if (g.discord_bot_token && g[BOT_KEYS.id] && !g[BOT_KEYS.gid] && !BOT.gidTried) {
+    BOT.gidTried = true;
+    api('discord_setup', {token: g.discord_bot_token}).then(r => {
+      const gg = ((r && r.guilds) || []).find(x => (x.channels || []).some(c => c.id === g[BOT_KEYS.id]));
+      if (gg && gg.id) { setG(BOT_KEYS.gid, gg.id); flush(); }
+    }).catch(() => {});
+  }
 }
 // 2.2 fix（REVIEW-1 S10 / QA-1 #5）：交互端点没设上 → 一句人话 + 下一步（开发者后台 › General Information 填哪个地址）+ 复制地址 / 重新连接；
 // Discord 的原始错误只在悬停提示里
@@ -892,9 +903,11 @@ function paintBot(host, g) {
       }
       const gg = gs.find(x => x.id === BOT.guild);
       host.append(channelPicker(g, BOT_KEYS, {list: () => gg.channels || [], loading: () => false, err: () => '',
-                                              reload: () => connectBot(g, g.discord_bot_token), guild: () => gg.name}));
+                                              reload: () => connectBot(g, g.discord_bot_token), guild: () => gg.name,
+                                              guildId: () => gg.id}));
       const o = (gg.channels || []).find(c => c.id === g[BOT_KEYS.id]);
       if (o && g[BOT_KEYS.guild] !== gg.name) setG(BOT_KEYS.guild, gg.name);
+      if (o && gg.id && g[BOT_KEYS.gid] !== gg.id) setG(BOT_KEYS.gid, gg.id);
       host.append(testRow(g, adminBtn(async () => { const l = await botLinks(g); return l ? t('dcx_admin_bot_msg', {u: l}) : ''; }, t('dcx_admin_copied_bot'))));
     }
   } else if (g[BOT_KEYS.id] && BOT.status !== 'busy') {
@@ -926,11 +939,12 @@ async function connectBot(g, token, b) {
   if (g.discord_bot_token !== token) setG('discord_bot_token', token);
   if (r.app_id && g.discord_app_id !== r.app_id) setG('discord_app_id', r.app_id);
   const gs = r.guilds || [];
-  const all = gs.flatMap(x => (x.channels || []).map(c => ({...c, guild: x.name})));
+  const all = gs.flatMap(x => (x.channels || []).map(c => ({...c, guild: x.name, gid: x.id})));
   if (!all.some(c => c.id === g[BOT_KEYS.id])) {
     // 自动选：只有一个服务器 → 它的系统频道 / 像战报的频道 / 唯一的频道；多个服务器 → 只有全部只剩一个频道时才自动
     const one = gs.length === 1 ? pickChannel(gs[0].channels, gs[0].system_channel_id) : (all.length === 1 ? all[0] : null);
-    if (one) { setG(BOT_KEYS.id, one.id); setG(BOT_KEYS.name, one.name); setG(BOT_KEYS.guild, gs.length === 1 ? gs[0].name : one.guild); }
+    if (one) { setG(BOT_KEYS.id, one.id); setG(BOT_KEYS.name, one.name); setG(BOT_KEYS.guild, gs.length === 1 ? gs[0].name : one.guild);
+               setG(BOT_KEYS.gid, gs.length === 1 ? gs[0].id : (one.gid || '')); }
   }
   BOT.paint && BOT.paint();
 }

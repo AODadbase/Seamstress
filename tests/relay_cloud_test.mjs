@@ -10,6 +10,8 @@ const worker = mod.default, {DiscordStore} = mod;
 const ORIGIN = "https://relay.example.workers.dev";
 const OFF_APP = "500000000000000001", OFF_TOKEN = "o".repeat(30) + ".off.tok", OFF_SECRET = "s3cret-s3cret";
 const GUILD = "111122223333444455", USER = "700000000000000001", USER2 = "700000000000000002";
+const GUILD2 = "111122223333444466", TXT = "800000000000000001", VC = "800000000000000002", VC2 = "800000000000000003", TXT2 = "800000000000000004";
+const CLI_TOKEN = "c".repeat(30) + ".cli.tok", CLI_APP = "600000000000000009";
 const SECRET = "cloud-secret-123", RIOT_KEY = "RGAPI-test";
 
 let now = 1700000000000;
@@ -54,6 +56,8 @@ function reset() {
     region: {"puuid-sona": "na1", "puuid-faker": "kr"},
     icons: {"na1|puuid-sona": 4000, "kr|puuid-faker": 588},
     appMe: {id: OFF_APP, verify_key: PUB},
+    chanGuild: {[TXT]: GUILD, [VC]: GUILD, [VC2]: GUILD, [TXT2]: GUILD2},
+    riot429: 0,                                  // > 0：Riot 回 429（Retry-After = 这个数）
   };
 }
 globalThis.fetch = async (url, init = {}) => {
@@ -66,11 +70,17 @@ globalThis.fetch = async (url, init = {}) => {
     if (p === "/oauth2/token") return J(api.token.status, api.token.body);
     if (p === "/users/@me" && h.Authorization === "Bearer user-at") return J(200, api.me);
     if (p === "/users/@me/connections" && h.Authorization === "Bearer user-at") return J(200, api.conns);
-    if (p === "/applications/@me" && h.Authorization === "Bot " + OFF_TOKEN) return J(200, api.appMe);
+    if (p === "/applications/@me" && method === "GET" && h.Authorization === "Bot " + OFF_TOKEN) return J(200, api.appMe);
+    if (p === "/applications/@me" && method === "GET" && h.Authorization === "Bot " + CLI_TOKEN) return J(200, {id: CLI_APP, verify_key: PUB});
+    let cm = p.match(/^\/channels\/(\d+)$/);
+    if (cm && method === "GET" && /^Bot /.test(h.Authorization || "")) return api.chanGuild[cm[1]] ? J(200, {id: cm[1], guild_id: api.chanGuild[cm[1]], type: 0}) : J(404, {});
+    cm = p.match(/^\/channels\/(\d+)\/messages$/);
+    if (cm && method === "POST") return J(200, {id: "900000000000000" + String(calls.length).padStart(3, "0"), channel_id: cm[1]});
     return J(404, {});
   }
   if (!/^https:\/\/[a-z0-9]+\.api\.riotgames\.com\//.test(u)) throw new Error("unexpected fetch " + u);
   if (h["X-Riot-Token"] !== RIOT_KEY) return J(401, {});
+  if (api.riot429) return new Response("{}", {status: 429, headers: {"Retry-After": String(api.riot429)}});
   let m = u.match(/\/riot\/account\/v1\/accounts\/by-riot-id\/([^/]+)\/([^/]+)$/);
   if (m) {
     const a = api.accounts[(decodeURIComponent(m[1]) + "#" + decodeURIComponent(m[2])).toLowerCase()];
@@ -109,9 +119,15 @@ async function t(name, fn) {
 }
 function ok(c, m) { if (!c) throw new Error(m || "assert"); }
 
+// S7：OAuth 按钮的链接来自 /绑定（不带 riot_id）的回复，带签名 token
+async function startUrl(env, user = USER) {
+  const j = await (await interact(env, cmd("绑定", {}, user))).json();
+  return j.data.components[0].components[0].url.slice(ORIGIN.length);
+}
+
 await t("oauth_start_redirects_with_connections_scope", async () => {
   const env = ENV();
-  const r = await get(env, `/link/start?guild=${GUILD}`);
+  const r = await get(env, await startUrl(env));
   ok(r.status === 302, "status " + r.status);
   const loc = new URL(r.headers.get("Location"));
   const q = Object.fromEntries(loc.searchParams);
@@ -119,14 +135,14 @@ await t("oauth_start_redirects_with_connections_scope", async () => {
   ok(q.client_id === OFF_APP && q.scope === "identify connections" && q.response_type === "code", JSON.stringify(q));
   ok(q.redirect_uri === ORIGIN + "/link/callback" && /^[0-9a-f]{32}$/.test(q.state), JSON.stringify(q));
   ok(!loc.href.includes(OFF_SECRET) && !loc.href.includes(RIOT_KEY), "no secrets in URL");
-  ok((await get(env, "/link/start?guild=abc")).status === 400, "bad guild");
+  ok((await get(env, `/link/start?guild=${GUILD}`)).status === 403, "S7: no token → 403");
   const off = await get(ENV({RIOT_API_KEY: ""}), `/link/start?guild=${GUILD}`);
   ok(off.status === 501 && (await off.json()).error === "link_not_enabled", "needs RIOT_API_KEY");
   ok((await get({}, `/link/start?guild=${GUILD}`)).status === 501, "no DISCORD binding");
 });
 
-async function oauth(env) {
-  const r = await get(env, `/link/start?guild=${GUILD}`);
+async function oauth(env, user = USER) {
+  const r = await get(env, await startUrl(env, user));
   const state = new URL(r.headers.get("Location")).searchParams.get("state");
   return get(env, `/link/callback?code=abcdef123&state=${state}`);
 }
@@ -189,13 +205,15 @@ await t("slash_link_with_riot_id_requires_icon_change", async () => {
   j = await (await interact(env, btn())).json();
   ok(j.type === 7 && j.data.content.includes("#588") && j.data.components.length === 1, JSON.stringify(j));
   ok((await (await links(env)).json()).links.length === 0, "not linked yet");
-  // 换好了 → 绑定
+  // 换好了 → 绑定（两次点按钮之间至少 5 秒，S2）
   api.icons["kr|puuid-faker"] = icon;
+  now += 5000;
   j = await (await interact(env, btn())).json();
   ok(j.type === 7 && j.data.content.includes("Faker#KR1") && j.data.components.length === 0, JSON.stringify(j));
   const l = (await (await links(env)).json()).links[0];
   ok(l.puuid === "puuid-faker" && l.region === "kr" && l.via === "manual", JSON.stringify(l));
   // 待确认已删：再点 = 超时
+  now += 5000;
   j = await (await interact(env, btn())).json();
   ok(j.data.content.includes("2 分钟"), "pending dropped");
 });
@@ -218,7 +236,7 @@ await t("slash_link_errors_and_oauth_button", async () => {
   const env = ENV();
   let j = await (await interact(env, cmd("绑定"))).json();
   const b = j.data.components[0].components[0];
-  ok(b.style === 5 && b.url === `${ORIGIN}/link/start?guild=${GUILD}`, JSON.stringify(j));
+  ok(b.style === 5 && new RegExp(`^${ORIGIN}/link/start\\?t=${GUILD}\\.${USER}\\.\\d+\\.[0-9a-f]{64}$`).test(b.url), JSON.stringify(j));
   j = await (await interact(env, cmd("绑定", {riot_id: "no-tag"}))).json();
   ok(j.data.content.includes("名字#tag"), j.data.content);
   j = await (await interact(env, cmd("绑定", {riot_id: "Nobody#000"}))).json();
@@ -268,6 +286,186 @@ await t("report_buttons_still_work", async () => {
   const env = ENV();
   const j = await (await interact(env, {type: 3, application_id: OFF_APP, data: {custom_id: `ss|${"a".repeat(24)}|0|t`}})).json();
   ok(j.type === 4 && JSON.stringify(j).includes("expired"), JSON.stringify(j));
+});
+
+// ---------------- REVIEW-1 修复
+await t("s7_link_token_is_bound_to_the_user", async () => {
+  const env = ENV();
+  const url = await startUrl(env);
+  // 改了 token 里的用户 / 服务器 → 签名不对
+  const forged = url.replace(USER, USER2);
+  ok((await get(env, forged)).status === 403, "forged user");
+  ok((await get(env, url.replace(GUILD, "999988887777666655"))).status === 403, "forged guild");
+  ok((await get(env, url.slice(0, -1) + (url.endsWith("0") ? "1" : "0"))).status === 403, "bad signature");
+  // 别的 CLOUD_SECRET 签的 → 不认
+  ok((await get(ENV({CLOUD_SECRET: "other"}), url)).status === 403, "other secret");
+  // 10 分钟过期
+  now += 10 * 60 * 1000 + 1000;
+  ok((await get(env, url)).status === 403, "expired");
+  now -= 10 * 60 * 1000 + 1000;
+  // 授权的人 ≠ 点命令的人 → 不绑定
+  api.me = {id: USER2, username: "other"};
+  const r = await oauth(env, USER);
+  const html = await r.text();
+  ok(r.status === 403 && html.includes("不是同一个人"), html);
+  ok((await (await links(env)).json()).links.length === 0, "nothing saved");
+  // start 不写绑定、只为合法 token 建 state
+  api.me = {id: USER, username: "sona"};
+  ok((await oauth(env, USER)).status === 200, "own account works");
+});
+
+await t("s7_state_take_is_atomic", async () => {
+  const env = ENV();
+  const r = await get(env, await startUrl(env));
+  const state = new URL(r.headers.get("Location")).searchParams.get("state");
+  const res = await Promise.all([1, 2, 3].map(() => get(env, `/link/callback?code=abcdef123&state=${state}`)));
+  const codes = res.map(x => x.status).sort();
+  ok(JSON.stringify(codes) === JSON.stringify([200, 409, 409]), JSON.stringify(codes));
+  ok(calls.filter(c => c.url.endsWith("/oauth2/token")).length === 1, "one token exchange");
+});
+
+await t("s7_only_verified_riot_connections", async () => {
+  const env = ENV();
+  api.conns = [{type: "riotgames", name: "Sona#NA1", id: "riot-conn-id", verified: false}];
+  const html = await (await oauth(env)).text();
+  ok(html.includes("/绑定") && html.includes("已验证"), html);
+  ok((await (await links(env)).json()).links.length === 0, "nothing saved");
+  api.conns = [{type: "riotgames", name: "Sona#NA1", id: "riot-conn-id"}];       // 没有 verified 字段也不认
+  await oauth(env);
+  ok((await (await links(env)).json()).links.length === 0, "missing verified");
+});
+
+await t("s7_guild_link_cap", async () => {
+  const env = ENV();
+  env.DISCORD.get("lk:" + GUILD);
+  const full = {};
+  for (let i = 0; i < 2000; i++) full[String(800000000000000000n + BigInt(i))] = {riot_id: "x#1", puuid: "p" + i, region: "na1", via: "manual", t: 1};
+  env.DISCORD.objs.get("lk:" + GUILD).state.data.set("links", full);
+  const html = await (await oauth(env)).text();
+  ok(html.includes("已满"), html);
+});
+
+await t("s2_link_commands_are_rate_limited", async () => {
+  const env = ENV();
+  for (let i = 0; i < 5; i++) {
+    const j = await (await interact(env, cmd("绑定", {riot_id: "Faker#KR1"}))).json();
+    ok(j.data.content.includes("#"), "attempt " + i + ": " + j.data.content);
+  }
+  const before = calls.filter(c => c.url.includes("riotgames.com")).length;
+  const j = await (await interact(env, cmd("绑定", {riot_id: "Faker#KR1"}))).json();
+  ok(j.data.content.includes("太频繁") && (j.data.flags & 64), j.data.content);
+  ok(calls.filter(c => c.url.includes("riotgames.com")).length === before, "no Riot calls when limited");
+  // 另一个人不受影响
+  const o = await (await interact(env, cmd("绑定", {riot_id: "Faker#KR1"}, USER2))).json();
+  ok(!o.data.content.includes("太频繁"), o.data.content);
+  // 按钮：两次之间至少 5 秒
+  let b = await (await interact(env, btn(USER2))).json();
+  ok(b.type === 7 && b.data.content.includes("#588"), JSON.stringify(b));
+  b = await (await interact(env, btn(USER2))).json();
+  ok(b.data.content.includes("太频繁") && b.data.components.length === 1, JSON.stringify(b));
+  now += 5000;
+  b = await (await interact(env, btn(USER2))).json();
+  ok(b.data.content.includes("#588"), JSON.stringify(b));
+  // 10 分钟后恢复
+  now += 10 * 60 * 1000;
+  const k = await (await interact(env, cmd("绑定", {riot_id: "Faker#KR1"}))).json();
+  ok(!k.data.content.includes("太频繁"), k.data.content);
+});
+
+await t("s2_guild_wide_link_limit", async () => {
+  const env = ENV();
+  let limited = 0;
+  for (let i = 0; i < 70; i++) {
+    const u = String(700000000000001000n + BigInt(i));
+    const j = await (await interact(env, cmd("绑定", {riot_id: "Faker#KR1"}, u))).json();
+    if (j.data.content.includes("太频繁")) limited++;
+  }
+  ok(limited === 10, "60 per guild per hour: " + limited);
+});
+
+await t("s2_riot_429_is_respected", async () => {
+  const env = ENV();
+  api.riot429 = 30;
+  let j = await (await interact(env, cmd("绑定", {riot_id: "Faker#KR1"}))).json();
+  ok(j.data.content.includes("Riot") && j.data.content.includes("30 秒"), j.data.content);
+  api.riot429 = 0;
+  const n = calls.filter(c => c.url.includes("riotgames.com")).length;
+  j = await (await interact(env, cmd("绑定", {riot_id: "Faker#KR1"}, USER2))).json();
+  ok(j.data.content.includes("Riot") && calls.filter(c => c.url.includes("riotgames.com")).length === n, "cooldown: no Riot calls");
+  now += 31 * 1000;
+  j = await (await interact(env, cmd("绑定", {riot_id: "Faker#KR1"}, USER2))).json();
+  ok(j.data.content.includes("#") && !j.data.content.includes("请求太多"), j.data.content);
+});
+
+await t("verify_key_lookup_is_not_amplified", async () => {
+  const env = ENV();
+  api.appMe = {id: OFF_APP, verify_key: "zz"};          // Discord 给的不对（或者出错）
+  for (let i = 0; i < 20; i++) await interact(env, cmd("解绑"), {pub: false});
+  ok(calls.filter(c => c.url.endsWith("/applications/@me")).length === 1, "at most one lookup, then 60 s back-off");
+  now += 61 * 1000;
+  api.appMe = {id: OFF_APP, verify_key: PUB};
+  ok((await interact(env, cmd("解绑"), {pub: false})).status === 200, "recovers after back-off");
+  // OFFICIAL_APP_ID 没配（"" === ""）：根本不问
+  calls = [];
+  const bare = ENV({OFFICIAL_APP_ID: ""});
+  const r = await interact(bare, Object.assign(cmd("解绑"), {application_id: ""}), {pub: false});
+  ok(r.status === 401 && !calls.some(c => c.url.endsWith("/applications/@me")), "no official app id");
+});
+
+// S4：同一服务器里软件已经发过这一局 → 云端（skip_if_guild_posted）让路
+const MSG = {flags: 1 << 15, components: [{type: 17, components: [{type: 10, content: "report"}]}]};
+async function post(env, auth, body) {
+  const r = await worker.fetch(new Request(ORIGIN + "/discord/post", {method: "POST", body: JSON.stringify(Object.assign({message: MSG, players: []}, body)),
+    headers: {Authorization: auth, "content-type": "application/json"}}), env);
+  return [r.status, await r.json()];
+}
+const sent = () => calls.filter(c => /\/channels\/\d+\/messages$/.test(c.url) && c.method === "POST").map(c => c.url.match(/channels\/(\d+)/)[1]);
+
+await t("s4_cloud_yields_when_the_client_posted_in_the_guild", async () => {
+  const env = ENV();
+  // 客户端（自带机器人）发到文字频道，带 guild_id
+  let [s, j] = await post(env, "Bot " + CLI_TOKEN, {channel_id: TXT, match_id: "5300000001", guild_id: GUILD});
+  ok(s === 200 && j.ok && !j.dup, JSON.stringify(j));
+  // 云端发到同服务器的语音频道：让路
+  [s, j] = await post(env, "Bot " + OFF_TOKEN, {channel_id: VC, match_id: "5300000001", guild_id: GUILD, skip_if_guild_posted: true});
+  ok(s === 200 && j.ok && j.dup === true && j.reason === "guild_posted", JSON.stringify(j));
+  ok(JSON.stringify(sent()) === JSON.stringify([TXT]), JSON.stringify(sent()));
+  // 另一局（客户端没发）：云端照发；云端自己的帖子不记 dg → 同一局另一个语音频道也照发
+  [s, j] = await post(env, "Bot " + OFF_TOKEN, {channel_id: VC, match_id: "5300000002", guild_id: GUILD, skip_if_guild_posted: true});
+  ok(j.ok && !j.dup, JSON.stringify(j));
+  [s, j] = await post(env, "Bot " + OFF_TOKEN, {channel_id: VC2, match_id: "5300000002", guild_id: GUILD, skip_if_guild_posted: true});
+  ok(j.ok && !j.dup, JSON.stringify(j));
+  // 不带 skip 的老云端：照发（只是同频道去重）
+  [s, j] = await post(env, "Bot " + OFF_TOKEN, {channel_id: VC2, match_id: "5300000001", guild_id: GUILD});
+  ok(j.ok && !j.dup, JSON.stringify(j));
+});
+
+await t("s4_client_guild_claim_is_checked", async () => {
+  const env = ENV();
+  // 客户端声称频道在 GUILD，实际在 GUILD2 → 不记 dg（不能替别的服务器压掉云端战报）
+  let [, j] = await post(env, "Bot " + CLI_TOKEN, {channel_id: TXT2, match_id: "5300000003", guild_id: GUILD});
+  ok(j.ok, JSON.stringify(j));
+  [, j] = await post(env, "Bot " + OFF_TOKEN, {channel_id: VC, match_id: "5300000003", guild_id: GUILD, skip_if_guild_posted: true});
+  ok(j.ok && !j.dup, "cloud still posts: " + JSON.stringify(j));
+  // 没带 guild_id / 没有 match_id（手动重发）→ 不记
+  [, j] = await post(env, "Bot " + CLI_TOKEN, {channel_id: TXT, match_id: "5300000004"});
+  [, j] = await post(env, "Bot " + OFF_TOKEN, {channel_id: VC, match_id: "5300000004", guild_id: GUILD, skip_if_guild_posted: true});
+  ok(j.ok && !j.dup, JSON.stringify(j));
+  // 客户端发失败（Discord 拒绝）→ 不记
+});
+
+await t("s4_official_link_client_marks_its_guild", async () => {
+  const env = ENV();
+  const key = "ab".repeat(16);
+  env.DISCORD.get("link:" + key);
+  env.DISCORD.objs.get("link:" + key).state.data.set("link", {guild_id: GUILD, guild_name: "G", used: now});
+  let [s, j] = await post(env, "Link " + key, {channel_id: TXT, match_id: "5300000005"});
+  ok(s === 200 && j.ok, JSON.stringify(j));
+  [s, j] = await post(env, "Bot " + OFF_TOKEN, {channel_id: VC, match_id: "5300000005", guild_id: GUILD, skip_if_guild_posted: true});
+  ok(j.dup === true && j.reason === "guild_posted", JSON.stringify(j));
+  // 别的服务器的云端帖子不受影响
+  [s, j] = await post(env, "Bot " + OFF_TOKEN, {channel_id: TXT2, match_id: "5300000005", guild_id: GUILD2, skip_if_guild_posted: true});
+  ok(j.ok && !j.dup, JSON.stringify(j));
 });
 
 process.stdout.write(JSON.stringify({pass, fail}));

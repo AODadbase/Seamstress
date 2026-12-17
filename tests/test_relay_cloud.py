@@ -16,7 +16,12 @@ EXPECTED = {"oauth_start_redirects_with_connections_scope", "oauth_callback_link
             "oauth_callback_without_riot_connection_points_to_slash_command", "cloud_links_requires_the_shared_secret",
             "slash_link_with_riot_id_requires_icon_change", "slash_link_pending_expires_after_two_minutes",
             "slash_link_errors_and_oauth_button", "slash_unlink", "official_app_key_fetched_for_slash_commands",
-            "report_buttons_still_work"}
+            "report_buttons_still_work",
+            # REVIEW-1：S7 token / 原子 state / 只认 verified / 每服务器上限；S2 限流 / 429；建议 4；S4 云端让路
+            "s7_link_token_is_bound_to_the_user", "s7_state_take_is_atomic", "s7_only_verified_riot_connections",
+            "s7_guild_link_cap", "s2_link_commands_are_rate_limited", "s2_guild_wide_link_limit", "s2_riot_429_is_respected",
+            "verify_key_lookup_is_not_amplified", "s4_cloud_yields_when_the_client_posted_in_the_guild",
+            "s4_client_guild_claim_is_checked", "s4_official_link_client_marks_its_guild"}
 
 
 @pytest.mark.skipif(not NODE, reason="no node")

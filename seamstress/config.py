@@ -80,6 +80,9 @@ DEFAULT_GENERAL = {
     "discord_official_channel_id": "",
     "discord_official_channel_name": "",
     "discord_official_guild_name": "",
+    # 云端机器人 S4：所选频道所在服务器的 id（发战报时带给中转，中转记 dg:<服务器>:<局>，同一服务器里云端机器人让路）
+    "discord_guild_id": "",       # 自带机器人
+    "discord_official_guild_id": "",   # 官方机器人（中转按 Link key 自己也知道，这里只是一并带上）
     "discord_split_v": 0,         # 1 = 老配置已按上面拆分过（官方模式时的 discord_channel_* 挪到 discord_official_*）
     # 2.2 fix R2-S3：官方中转上线后，对"用自己的中转"的人提示一次"改回官方 / 保留"。记下已经问过的官方地址（换了地址会再问一次）
     "relay_off_asked": "",
@@ -179,7 +182,7 @@ NEW_GENERAL_KEYS_2_1_4 = ("voice_engine_mode", "ai_deepseek_key", "ai_azure_key"
 # 2.2 flow：官方中转 / 官方机器人（接在 UI 刷新那两个键后面，两边合并成一个元组）
 NEW_GENERAL_KEYS_2_2 = NEW_GENERAL_KEYS_2_2 + ("relay_mode", "discord_link_key", "discord_guild_name", "discord_channel_name",
                         "discord_official_channel_id", "discord_official_channel_name", "discord_official_guild_name",
-                        "discord_split_v", "relay_off_asked")
+                        "discord_split_v", "relay_off_asked", "discord_guild_id", "discord_official_guild_id")
 RELAY_MODES = ("official", "custom")
 DISCORD_MODES = ("webhook", "bot", "official")
 
@@ -458,6 +461,14 @@ def _migrate_discord_split(cfg: "Config") -> None:
         g.update(new)
 
 
+def discord_guild(g: dict | None) -> str:
+    """云端机器人 S4：当前发送方式所选频道所在服务器的 id（官方 → discord_official_guild_id；自带机器人 → discord_guild_id）；不知道 → ""。"""
+    g = g or {}
+    k = "discord_official_guild_id" if str(g.get("discord_mode") or "") == "official" else "discord_guild_id"
+    v = str(g.get(k) or "").strip()
+    return v if v.isdigit() and 15 <= len(v) <= 21 else ""
+
+
 def discord_channel(g: dict | None) -> str:
     """2.2 fix：当前发送方式该用的频道 id（官方机器人 → discord_official_channel_id；自带机器人 → discord_channel_id）。"""
     g = g or {}
@@ -541,7 +552,7 @@ def _clean_general(k: str, v):
         return v if len(v) == 32 and all(c in "0123456789abcdef" for c in v) else ""
     if k in ("discord_guild_name", "discord_channel_name", "discord_official_channel_name", "discord_official_guild_name"):
         return str(v or "").strip()[:100]
-    if k == "discord_official_channel_id":
+    if k in ("discord_official_channel_id", "discord_guild_id", "discord_official_guild_id"):
         v = str(v or "").strip()
         return v if v.isdigit() and 15 <= len(v) <= 21 else ""
     if k == "relay_off_asked":                            # R2-S3：问过的官方中转地址（只认 https://）

@@ -67,16 +67,18 @@ Worker 本身由 `tests/relay_official_test.mjs`（`tests/test_relay_official.py
 | `/discord/voice`（`Link <key>`） | 501 `official_no_voice`（语音只能用自己的机器人） | `link_voice_is_501` |
 | `/discord/post`（`Link <key>`，2.2 fix B2） | 主消息只放行战报结构（Container / 文字 / 本局图片 / 分隔 / 按钮行：非链接按钮、`ss\|{K}\|…` 的 custom_id、下拉），不收 content / embeds，`flags` 只留 V2，`allowed_mentions {parse: []}`，文字去掉链接和 @everyone / @here；不合规 → 400 `bad_payload`。每把 key 每分钟 6 条、每个服务器每小时 60 条 → 429 `rate_limited`；频道 → 服务器缓存 1 天；同一把 key 一小时 20 次 `channel_not_linked` → 429 `link_blocked` | `link_message_whitelist`、`link_rate_limits`、`link_channel_cache_and_block` |
 | `/discord/post`（`Bot <token>`，2.2 fix S4） | 应用的交互端点不是本中转 → PATCH 成本中转；失败照发，回执 `endpoint_set:false` | `bot_post_repoints_interactions_endpoint` |
+| `/discord/post`：同一服务器里云端机器人让路（CLOUDBOT-REVIEW-1 S4） | 包里新字段 `guild_id`（客户端：所选频道所在服务器；`discord_guild_id` / `discord_official_guild_id`）、`skip_if_guild_posted`（只有云端机器人带）。服务器怎么定：Link → key 绑定的服务器（不看包里的）；`Bot` + `skip_if_guild_posted` → 直接用包里的 `guild_id`（只影响自己这条）；`Bot` 不带 skip → 包里的 `guild_id` 要和频道实际所在服务器一致（`chg:<频道>` 缓存 / GET /channels），不一致就当不知道。**不带 skip 的帖子发成功**（且有 `match_id`、知道服务器）→ 记 `dg:<服务器>:<局>`（24 小时）；**带 skip** 且 `dg` 已有 → `{ok:true, dup:true, reason:"guild_posted"}`，不认领 `dd`、不发；带 skip 的帖子自己不记 `dg`。Webhook 不经过中转，不记。mock：`FakeHttpRelay.guild_posts` | `s4_*`（`tests/relay_cloud_test.mjs`） |
 
 **云端机器人（cloudbot/）的绑定路由**只在 Worker 里（`tests/relay_cloud_test.mjs`，`tests/test_relay_cloud.py` 调起）；
 mock_relay 不需要（Python 侧只有云端机器人调 `/cloud/links`，`tests/test_cloudbot_main.py` 用假 session）。
 
 | 路由 | 行为 | node 测试 |
 |---|---|---|
-| `GET /link/start?guild=` | 302 → Discord 授权（scope `identify connections`，redirect `<origin>/link/callback`，state 存 1 小时）；没配官方机器人或没有 `RIOT_API_KEY` → 501 `link_not_enabled` | `oauth_start_redirects_with_connections_scope` |
-| `GET /link/callback` | code 换 token → /users/@me + /users/@me/connections → `riotgames` 关联的 `name#tag` → account-v1 → puuid，account-v1 region/by-game/lol → 服务器（没有 → `DEFAULT_REGION`）；存 `lk:<服务器>`（via oauth）；没有 Riot 关联 → 页面引导 /绑定；state 一次性 | `oauth_callback_*` |
+| `GET /link/start?t=<token>` | CLOUDBOT-REVIEW-1 S7：token = `<服务器>.<用户>.<过期秒>.<HMAC-SHA256 hex>`，只由 `/绑定`（不带 riot_id）的回复签发（密钥 `LINK_TOKEN_SECRET`，没设就由 `CLOUD_SECRET` / `OFFICIAL_CLIENT_SECRET` 派生），10 分钟有效；验签失败 / 过期 → 403 页面；每用户每 10 分钟 10 次。通过 → state（`ls:<state>`：服务器 + 用户，1 小时）→ 302 Discord 授权（scope `identify connections`，redirect `<origin>/link/callback`）；没配官方机器人或没有 `RIOT_API_KEY` → 501 `link_not_enabled` | `oauth_start_redirects_with_connections_scope`、`s7_link_token_is_bound_to_the_user` |
+| `GET /link/callback` | state **取出即删**（`/ltake`，DO 内串行，并发重放只有一个 200，其余 409）→ code 换 token → /users/@me 必须 = token 里的用户（否则 403 页面）+ /users/@me/connections → `riotgames` 且 **`verified: true`** 的关联的 `name#tag` → account-v1 → puuid，account-v1 region/by-game/lol → 服务器（没有 → `DEFAULT_REGION`）；存 `lk:<服务器>`（via oauth；每用户每小时 10 次写入，每服务器 2000 条上限 → 「已满」）；没有已验证的 Riot 关联 → 页面引导 /绑定 | `oauth_callback_*`、`s7_*` |
 | `GET /cloud/links?guild=[&user=]` | `Authorization: Bearer <CLOUD_SECRET>`（比哈希），错 → 403；没设 → 501 `cloud_not_enabled`；→ `{ok, guild, links:[{user_id, riot_id, puuid, region, via, t}]}` | `cloud_links_requires_the_shared_secret` |
-| 交互 type 2：`/绑定` `/link` | 不带 riot_id → OAuth 按钮；带 → account-v1 + summoner-v4（region 选项或自动判断）→ 指定 0–28 号默认头像，存待确认 2 分钟（`lp:<服务器>:<用户>`），按钮 `lk\|c`；全部仅自己可见 | `slash_link_*` |
-| 交互 type 3：`lk\|c` | summoner-v4 头像 = 指定的 → 存（via manual）、删待确认；不是 → 原地更新提示；超时 → 让重新 /绑定 | `slash_link_with_riot_id_requires_icon_change` |
+| 交互 type 2：`/绑定` `/link` | 不带 riot_id → OAuth 按钮（链接带 S7 token）；带 → 限流（S2：每用户每 10 分钟 5 次，和 OAuth 回调共用；每服务器每小时 60 次，和按钮共用）→ account-v1 + summoner-v4（region 选项或自动判断）→ 指定 0–28 号默认头像，存待确认 2 分钟（`lp:<服务器>:<用户>`），按钮 `lk\|c`；全部仅自己可见 | `slash_link_*`、`s2_*` |
+| 交互 type 3：`lk\|c` | 限流（两次之间 5 秒、每用户每 10 分钟 10 次、服务器共用 60 次 / 小时）→ summoner-v4 头像 = 指定的 → 存（via manual）、删待确认；不是 → 原地更新提示；超时 → 让重新 /绑定 | `slash_link_with_riot_id_requires_icon_change`、`s2_link_commands_are_rate_limited` |
+| Riot 429（中转侧） | 按 `Retry-After`（没有 → 10 秒）记全局冷却（`riotcool`），冷却中不打 Riot，回"Riot 现在请求太多，请 N 秒后再试" | `s2_riot_429_is_respected` |
 | 交互 type 2：`/解绑` `/unlink` | 删 `lk:<服务器>` 里这个人 | `slash_unlink` |
-| 交互签名 | 没有 `DISCORD_PUBLIC_KEY`、"apps" 里也没有，且 application_id = `OFFICIAL_APP_ID` → 用官方 token 问一次公钥并存 | `official_app_key_fetched_for_slash_commands` |
+| 交互签名 | 没有 `DISCORD_PUBLIC_KEY`、"apps" 里也没有，且 application_id = `OFFICIAL_APP_ID`（必须是真的 id）→ 用官方 token 问一次公钥并存；两次之间至少 5 秒，失败后 60 秒内不再问（"apps" 里 `/ovk`） | `official_app_key_fetched_for_slash_commands`、`verify_key_lookup_is_not_amplified` |
