@@ -18,7 +18,7 @@ export default {
                                        discord_voice: env.DISCORD ? 1 : 0,
                                        // 2.2 flow：official = 这个中转配了官方机器人（/discord/official/*、Authorization: Link）；
                                        // setup_v = 有 /discord/setup（自带机器人一步连接）
-                                       official: !!(env.DISCORD && env.OFFICIAL_BOT_TOKEN), setup_v: env.DISCORD ? SETUP_V : 0}),
+                                       official: officialOn(env), setup_v: env.DISCORD ? SETUP_V : 0}),
         {headers: {"content-type": "application/json"}});
     }
     if (url.pathname.startsWith("/discord/")) return discordRoute(req, env, url);
@@ -395,7 +395,7 @@ const RL_CHANNEL = {limit: 40, ms: 60 * 60 * 1000};
 const RL_BAD = {limit: 20, ms: 60 * 60 * 1000};
 const CHG_TTL_MS = 86400000;                  // 频道 → 服务器 的核对结果缓存 1 天（"chg:<频道>" 实例）
 const LINK_TEXT_MAX = 4000;                   // Link 主消息里文字的总量上限
-const OFFICIAL_PERMS = 52224;                 // 查看频道 1024 + 发送消息 2048 + 嵌入链接 16384 + 附加文件 32768（= discord_bot.INVITE_PERMS）
+const OFFICIAL_PERMS = 3197952;               // 查看频道 1024 + 发送消息 2048 + 嵌入链接 16384 + 附加文件 32768 + 连接 1048576 + 说话 2097152（= voice.INVITE_PERMS；云端机器人要进语音念、在语音频道的聊天里发）
 
 const jres = (obj, status = 200) => new Response(JSON.stringify(obj), {status, headers: {"content-type": "application/json"}});
 
