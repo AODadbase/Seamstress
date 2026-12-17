@@ -259,6 +259,83 @@ main{flex:1;display:flex;min-height:0}
 html:not([data-motion=full]) .drawer{transform:none;opacity:0;transition:opacity var(--d-lite) var(--ease-out),visibility 0s linear var(--d-lite)}
 html:not([data-motion=full]) .drawer.open{opacity:1;transition:opacity var(--d-lite) var(--ease-out),visibility 0s}
 html[data-motion=off] :is(.drawer,.drawer.open,.pick-scrim){transition:none}
+/* 2.2 选歌面板 · 歌单托盘外观（UI 线，SKILL §5.14，2026-12-17）。托盘的 DOM / 行为归流程线 plbasket.js（#plb-slot 里的 .plb），
+   picker.js 给 #plb-slot 加 .plb-ext：plbasket.js 自带的托盘样式只管 #plb-slot:not(.plb-ext)，这里整套重写（id 选择器，两边都在时也是这里赢）。
+   形态：钉在面板底部的一条布——两枚大头针（白名单：格温的工具）钉住两角，上缘一道静止的 --silver-lo 平针（布边），
+   标题是粉笔字（--chalk-font，"还没缝好的草稿"）；数字只出现一次：托盘自己的"新歌单 · N 首"。收起 = 只剩这一条，展开 = .plb-body。
+   高度不做动画；矮窗口：列表至少留 3 行、托盘 body 的 max-height 由 plbasket.js fit() 按剩余空间写（行内样式），不够再收 .pk-cur / .pk-hint。
+   动效：展开 / 收起的淡入位移由 plbasket.js swap() 按 full / lite / off 做；这里只有箭头 / 悬停的 --d-fast 过渡，减少动效时全关。 */
+#plb-slot.plb-ext{position:relative;left:auto;bottom:auto;width:auto;min-width:0;z-index:auto;flex:none;margin-top:12px;
+  transform:none;transition:none;pointer-events:auto;--plb-bar:auto}
+#plb-slot.plb-ext[data-state=hidden]{display:none}
+#plb-slot.plb-ext::before,#plb-slot.plb-ext::after{content:"";position:absolute;z-index:1;top:-2px;width:9px;height:9px;border-radius:50%;pointer-events:none;
+  background:var(--silver);box-shadow:inset -2px -2px 0 var(--silver-lo),0 1px 0 var(--bg-deep)}
+#plb-slot.plb-ext::before{left:7px}#plb-slot.plb-ext::after{right:7px}
+#plb-slot.plb-ext .plb{position:relative;pointer-events:auto;background:var(--surface-2);border:0;border-radius:var(--r-md) var(--r-md) var(--r-sm) var(--r-sm);
+  box-shadow:inset 0 0 0 1px var(--line);overflow:hidden}
+#plb-slot.plb-ext .plb::before{content:"";position:absolute;left:20px;right:20px;top:4px;border-top:1px dashed var(--silver-lo);opacity:.85;pointer-events:none}
+/* 针身：从针帽斜插进布里 */
+#plb-slot.plb-ext .plb-bar::before,#plb-slot.plb-ext .plb-bar::after{content:"";position:absolute;top:5px;width:1px;height:7px;background:var(--silver-lo);pointer-events:none;transform-origin:top}
+#plb-slot.plb-ext .plb-bar::before{left:11px;transform:rotate(18deg)}#plb-slot.plb-ext .plb-bar::after{right:11px;transform:rotate(-18deg)}
+#plb-slot.plb-ext .plb-bar{display:flex;align-items:center;gap:10px;height:auto;min-height:50px;padding:10px 10px 4px 6px}
+#plb-slot.plb-ext .plb-head{flex:1;min-width:0;display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:var(--r-sm);color:var(--text-2);text-align:left;
+  background:none;transition:background-color var(--d-fast) var(--ease-out),color var(--d-fast) var(--ease-out)}
+@media (hover:hover) and (pointer:fine){#plb-slot.plb-ext .plb-head:hover{background:var(--surface-3);color:var(--text)}}
+#plb-slot.plb-ext .plb-head:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
+#plb-slot.plb-ext .plb-spool{width:18px;height:18px;flex:none}
+#plb-slot.plb-ext .plb-spool rect{fill:var(--silver-lo)}
+#plb-slot.plb-ext .plb-spool .th{fill:none;stroke:var(--silver);stroke-width:1.6;stroke-linecap:round}
+#plb-slot.plb-ext .plb-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+#plb-slot.plb-ext .plb-t b{font:600 15px/1.25 var(--chalk-font);letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#plb-slot.plb-ext .plb-n{display:inline-block;font-variant-numeric:tabular-nums;color:var(--gwen-hi);transform-origin:50% 60%}
+#plb-slot.plb-ext .plb-t small{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+#plb-slot.plb-ext .plb-chev{flex:none;width:7px;height:7px;border-left:1.5px solid currentColor;border-top:1.5px solid currentColor;color:var(--muted);
+  transform:translateY(2px) rotate(45deg);transition:transform var(--d-fast) var(--ease-out)}
+#plb-slot.plb-ext[data-state=open] .plb-chev{transform:translateY(-2px) rotate(225deg)}
+#plb-slot.plb-ext .plb-go{flex:none;max-width:56%;padding:6px 12px;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;--c:var(--dc,var(--gold))}
+#plb-slot.plb-ext .plb-body{display:flex;flex-direction:column;gap:10px;padding:4px 12px 12px;max-height:min(40vh,320px)}
+#plb-slot.plb-ext[data-state=peek] .plb-body{display:none}
+#plb-slot.plb-ext .plb-nm{display:flex;align-items:center;gap:12px;font-size:12px;color:var(--muted)}
+#plb-slot.plb-ext .plb-nm span{flex:none}
+#plb-slot.plb-ext .plb-nm .field{flex:1;min-width:0;padding:7px 10px;font-size:13px}
+#plb-slot.plb-ext .plb-list{list-style:none;margin:0 -6px;padding:0 6px;overflow-y:auto;min-height:0;flex:1;scrollbar-width:thin}
+#plb-slot.plb-ext :is(.plb-list,.plb-empty,.plb-ft,.plb-err)[hidden]{display:none}
+#plb-slot.plb-ext .plb-row{display:flex;align-items:center;gap:10px;padding:6px 4px;border-radius:var(--r-sm)}
+#plb-slot.plb-ext .plb-row+.plb-row{border-top:1px dashed var(--line)}
+#plb-slot.plb-ext .plb-k{flex:none;width:20px;text-align:right;font:11px var(--mono);color:var(--muted);font-variant-numeric:tabular-nums}
+#plb-slot.plb-ext .plb-i{flex:1;min-width:0;display:flex;flex-direction:column}
+#plb-slot.plb-ext .plb-i b{font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#plb-slot.plb-ext .plb-i small{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#plb-slot.plb-ext .plb-i small:empty{display:none}
+#plb-slot.plb-ext .plb-d{flex:none;font:12px var(--mono);color:var(--muted);font-variant-numeric:tabular-nums}
+#plb-slot.plb-ext .plb-rm{flex:none;width:28px;height:28px;border-radius:var(--r-sm);display:grid;place-items:center;color:var(--muted);
+  transition:color var(--d-fast) var(--ease-out),background-color var(--d-fast) var(--ease-out)}
+#plb-slot.plb-ext .plb-rm svg{width:14px;height:14px}
+#plb-slot.plb-ext .plb-rm path{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
+#plb-slot.plb-ext .plb-rm:hover{color:var(--text);background:var(--surface-3)}
+#plb-slot.plb-ext .plb-rm:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:1px}
+#plb-slot.plb-ext .plb-empty{display:flex;flex-direction:column;gap:10px;padding:2px 0}
+#plb-slot.plb-ext .plb-empty p{margin:0;font:13.5px/1.55 var(--chalk-font);color:var(--text-2)}
+#plb-slot.plb-ext .plb-ea{display:flex;gap:8px;flex-wrap:wrap}
+#plb-slot.plb-ext .plb-ea .btn{padding:6px 12px;font-size:12px}
+#plb-slot.plb-ext .plb-err{font-size:12.5px;line-height:1.5;color:color-mix(in srgb,var(--danger) 55%,var(--text))}
+#plb-slot.plb-ext .plb-ft{display:flex;justify-content:flex-end}
+#plb-slot.plb-ext .plb-ft .btn{padding:5px 10px;font-size:12px}
+/* 减少动效：托盘本身不滑、箭头直接转到位（!important 压过全局 lite 规则）；悬停变色按全局 lite（只剩颜色 / 透明度、--d-lite） */
+html:not([data-motion=full]) #plb-slot.plb-ext,html:not([data-motion=full]) #plb-slot.plb-ext .plb-chev{transition:none!important}
+/* 托盘露出时列表至少留 3 行（--plb-list-min 由 fit() 按实际行高算）；矮面板展开托盘时先收起"现在用的"卡片和提示行 */
+/* 行尾 ＋：一枚 28px 纽扣开关。平时淡显（plbasket.js 的 .45 / 托盘露出时全亮）；放进去 = 实心纽扣 + ✓（不只靠颜色），aria-pressed=true */
+#pick .pk-acts .pk-plb-add{flex:none;width:28px;min-width:28px;height:28px;padding:0;border-radius:50%;border:1px solid var(--line-strong);background:none;
+  color:var(--text-2);font:500 15px/1 var(--sans);letter-spacing:0;box-shadow:none;
+  transition:opacity var(--d-fast) var(--ease-out),background-color var(--d-fast) var(--ease-out),color var(--d-fast) var(--ease-out),border-color var(--d-fast) var(--ease-out)}
+#pick .pk-acts .pk-plb-add:hover{color:var(--text);border-color:var(--silver-lo);background:var(--surface-2);box-shadow:none}
+#pick .pk-row .pk-acts .pk-plb-add.on{opacity:1;background:var(--surface-3);color:var(--text);border-color:var(--silver-lo);box-shadow:inset 0 0 0 1px var(--line-strong)}
+#pick .pk-row .pk-acts .pk-plb-add:focus-visible{opacity:1;outline:2px solid var(--gwen-hi);outline-offset:2px}
+html[data-motion=off] #pick .pk-acts .pk-plb-add{transition:none}
+/* 粘贴链接那一行：导入中 / 出错（按 code 的人话 + 可重试的带"重试"） */
+#pick .pk-lk-err{display:flex;align-items:center;gap:8px;margin:2px 8px 0 52px;font-size:12px;line-height:1.5;color:color-mix(in srgb,var(--danger) 55%,var(--text))}
+#pick .pk-lk-err .btn{flex:none;padding:2px 8px;min-height:24px;font-size:12px}
+#pick .pk-row[aria-busy=true] .s{color:var(--text-2)}
 .drawer h3{font-size:12px;letter-spacing:.35em;color:var(--muted)}
 .drawer .for{font-size:22px;font-weight:700;margin:6px 0 16px}
 .drawer .for span{color:var(--dc,#E8C77A);text-shadow:0 0 18px var(--dc,#E8C77A)}
