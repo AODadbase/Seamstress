@@ -30,7 +30,8 @@ SKIP_MODES = ("PRACTICETOOL", "TUTORIAL")
 
 
 def size_for(radar: bool, trends: bool) -> tuple[int, int]:
-    """窗口大小（逻辑像素）。两张图都没有 = 预览 / 空状态，用两张图时的大小（摆位置时看到的就是真实大小）。"""
+    """窗口大小（逻辑像素）。trends = 右边那一格有没有图（走势 / 排名整卡，可切换，同一格）。
+    两边都没有 = 预览 / 空状态，用两张图时的大小（摆位置时看到的就是真实大小）。"""
     if radar and not trends:
         w = PAD * 2 + RADAR_W
     elif trends and not radar:
@@ -52,8 +53,10 @@ def _uri(png: bytes | None) -> str | None:
     return ("data:image/png;base64," + base64.b64encode(png).decode()) if png else None
 
 
-def build_report(rep, lang: str = "zh") -> dict | None:
-    """赛后小窗的内容：{"head", "radar", "trends"}（图是 data URI）。没有评分（重开 / 练习）或两张图都画不出 → None。"""
+def build_report(rep, lang: str = "zh", comments: bool = True) -> dict | None:
+    """赛后小窗的内容：{"head", "radar", "trends", "card"}（图是 data URI）。左边雷达；右边一格在"走势"和"排名"
+    （Discord 排名整卡：排名 + 领先曲线 + 短评）之间切换。没有评分（重开 / 练习）或一张图都画不出 → None。
+    comments = 整卡画不画短评（设置开着、并且短评已经到了）。"""
     from . import charts, postgame as P
     if rep is None or getattr(rep, "sample", False) or rep.mode in SKIP_MODES or not P.rated(rep) \
             or (rep.score8 or {}).get("remake"):
@@ -62,7 +65,7 @@ def build_report(rep, lang: str = "zh") -> dict | None:
     if me is None:
         return None
     lang = charts._lang(lang)
-    radar = trends = None
+    radar = trends = card = None
     total = trank = n_all = None
     try:
         rows_all = charts.rank_rows_from_report(rep, "all", lang)
@@ -80,20 +83,34 @@ def build_report(rep, lang: str = "zh") -> dict | None:
             radar = charts.render_radar_card(row, rows, head["axes"], lang)
     except Exception:
         log.warning("赛后小窗：雷达卡生成失败", exc_info=True)
-    if rep.mode != "CHERRY" and rows_all:
+    arena = rep.mode == "CHERRY"
+    curve = None
+    if not arena and rows_all:
         try:
             curve = P.curve_of(rep)
             if curve and curve.get("players"):
                 trends = charts.render_trends(rows_all, curve, lang)
         except Exception:
             log.warning("赛后小窗：走势图生成失败", exc_info=True)
-    if not radar and not trends:
+    try:                                                  # 排名整卡（与 Discord 主图同一个渲染器；斗魂 = 全场）
+        crows = rows_all if arena else charts.rank_rows_from_report(rep, "mine", lang)
+        card = charts.render_card(crows, charts.head_from_report(rep, lang), lang, curve, "wide",
+                                  comments=bool(comments and P.comments_ready(rep)))
+    except Exception:
+        log.warning("赛后小窗：排名整卡生成失败", exc_info=True)
+    if not radar and not trends and not card:
         return None
     head = {"win": bool(rep.win), "place": int(getattr(me, "place", 0) or 0) if rep.mode == "CHERRY" else 0,
             "mode": P.queue_label(rep, lang), "len": round(rep.length or 0),
             "champion": me.champion, "k": me.kills, "d": me.deaths, "a": me.assists,
             "total": total, "trank": trank, "n_all": n_all}
-    return {"head": head, "radar": _uri(radar), "trends": _uri(trends), "game_id": rep.game_id}
+    return {"head": head, "radar": _uri(radar), "trends": _uri(trends), "card": _uri(card), "game_id": rep.game_id}
+
+
+def _sized(rp: dict | None) -> tuple[int, int]:
+    if not rp:
+        return size_for(False, False)
+    return size_for(bool(rp.get("radar")), bool(rp.get("trends") or rp.get("card")))
 
 
 class Overlay:
@@ -118,6 +135,13 @@ class Overlay:
     @property
     def g(self) -> dict:
         return self.app.cfg.general
+
+    def _comments(self) -> bool:
+        try:
+            from . import postgame as P
+            return P.comments_setting(self.g)
+        except Exception:
+            return True
 
     # 兼容旧调用（设置页 / 测试替身只看这两个）
     @property
@@ -150,7 +174,7 @@ class Overlay:
             return
         lang = str(self.g.get("language") or "zh")
         t0 = time.monotonic()
-        rp = build_report(rep, lang)
+        rp = build_report(rep, lang, self._comments())
         if rp is None:
             log.info("赛后小窗：这一局没有评分图，不弹出")
             return
@@ -174,14 +198,14 @@ class Overlay:
         last = getattr(getattr(self.app, "postgame", None), "last", None)
         if last is not None:                             # 每次按当前语言重画（换了语言也对）
             try:
-                rp = build_report(last, str(self.g.get("language") or "zh"))
+                rp = build_report(last, str(self.g.get("language") or "zh"), self._comments())
             except Exception:
                 rp = None
         return self.show(rp, int(secs), preview=True)
 
     # ---- 窗口 ----
     def show(self, rp: dict | None, secs: int, preview: bool = False) -> bool:
-        size = size_for(bool(rp and rp.get("radar")), bool(rp and rp.get("trends"))) if rp else size_for(False, False)
+        size = _sized(rp)
         old = None
         with self.lock:
             if not preview and self.phase in CLOSE_PHASES:  # 画图期间已经进了下一次英雄选择
@@ -400,7 +424,7 @@ class Overlay:
                    "lang": str(g.get("language") or "zh"), "motion": str(g.get("motion_level") or "full")}
             if full:
                 rp = self.report or {}
-                out.update({"head": rp.get("head"), "radar": rp.get("radar"), "trends": rp.get("trends")})
+                out.update({"head": rp.get("head"), "radar": rp.get("radar"), "trends": rp.get("trends"), "card": rp.get("card")})
         return out
 
     # ---- 鼠标穿透：赛后小窗要能点 × 和悬停暂停，所以一律关掉（旧设置 overlay_clickthrough 不再生效） ----

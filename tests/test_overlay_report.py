@@ -69,6 +69,7 @@ def ov(monkeypatch):
 def test_report_has_both_charts_on_the_rift(rep):
     rp = OV.build_report(rep, "zh")
     assert rp and rp["radar"].startswith("data:image/png;base64,") and rp["trends"].startswith("data:image/png;base64,")
+    assert rp["card"].startswith("data:image/png;base64,")             # 排名整卡（右边一格可切换）
     h = rp["head"]
     me = next(p for p in rep.players if p.me)
     assert (h["k"], h["d"], h["a"]) == (me.kills, me.deaths, me.assists) and h["win"] == rep.win
@@ -77,7 +78,8 @@ def test_report_has_both_charts_on_the_rift(rep):
 
 def test_no_timeline_means_radar_only_and_a_narrow_window():
     rp = OV.build_report(rift(timeline=False), "en")
-    assert rp and rp["radar"] and not rp["trends"]
+    assert rp and rp["radar"] and not rp["trends"] and rp["card"]       # 没有时间线：右边只有排名整卡（没有页签）
+    assert OV._sized(rp) == (1008, 368) and OV._sized(dict(rp, card=None)) == (448, 368)
     assert OV.size_for(True, False) == (448, 368)
     assert OV.size_for(True, True) == (1008, 368) == OV.size_for(False, False)
 
@@ -92,7 +94,7 @@ def test_pops_up_after_the_game_and_closes_when_champ_select_starts(ov, rep):
     ov._on_loaded()
     assert len(ov.made) == 1 and ov.made[0].kw["width"] == 1008 and ov.made[0].kw["on_top"] and ov.made[0].kw["focus"] is False
     s = ov.state(full=True)
-    assert s["state"] == "report" and s["radar"] and s["trends"] and 59 < s["secs_left"] <= 60 and s["secs_total"] == 60
+    assert s["state"] == "report" and s["radar"] and s["trends"] and s["card"] and 59 < s["secs_left"] <= 60 and s["secs_total"] == 60
     assert "radar" not in ov.state()                     # 每秒的轮询不带图
     ov.on_phase("ChampSelect")
     time.sleep(0.05)                                     # evaluate_js 在自己的线程里（不占 watcher 线程）
