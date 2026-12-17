@@ -312,7 +312,13 @@ def test_keyboard_plus_key_enter_and_space_on_button(env):
     P.p.keyboard.press("+")
     assert P.js("() => PLBasket.has('s2')") and plus(P, "s2").get_attribute("aria-pressed") == "true"
     assert P.p.input_value("#q") == "Song 2"                      # + 没有跑进搜索框
-    plus(P, "s2").focus()
+    # 用 Tab 走到 ＋（键盘来的焦点才算 :focus-visible；脚本 .focus() 的焦点环取决于上一个焦点，负载高时不稳定）
+    P.js("() => document.querySelector('#pk-main .pk-row[data-sid=s2]').focus()")
+    for _ in range(6):
+        if P.js("() => document.activeElement.classList.contains('pk-plb-add')"):
+            break
+        P.p.keyboard.press("Tab")
+    assert P.js("() => document.activeElement.classList.contains('pk-plb-add') && document.activeElement.closest('.pk-row').dataset.sid") == "s2"
     P.p.keyboard.press("Enter")
     assert not P.js("() => PLBasket.has('s2')")
     P.calls.clear()
@@ -321,7 +327,8 @@ def test_keyboard_plus_key_enter_and_space_on_button(env):
     assert P.js("() => document.activeElement.classList.contains('pk-plb-add')")
     P.p.wait_for_timeout(200)
     assert "preview" not in names(P)
-    assert P.js("() => getComputedStyle(document.activeElement).outlineStyle") != "none"
+    # 焦点环：并行负载下样式重算可能晚一帧，最多等 1s（若真的没有焦点环，这里照样失败）
+    P.p.wait_for_function("() => getComputedStyle(document.activeElement).outlineStyle !== 'none'", timeout=1000)
     # 行本身上的空格照旧 = 试听
     P.p.keyboard.press("Shift+Tab")
     P.js("() => document.querySelector('#pk-main .pk-row[data-sid=s2]').focus()")
@@ -438,3 +445,25 @@ def test_new_keys_in_five_languages_and_unused_removed():
     src = "".join(open(os.path.join(root, f), encoding="utf-8").read() for f in ("picker.js", "index.html", "plbasket.js"))
     unused = [k for k in NEW_KEYS if f"'{k}'" not in src and k not in ("pk_lk_e_empty", "pk_lk_e_bad_link", "pk_lk_e_wrong_player", "pk_lk_e_album", "pk_lk_e_sync_busy")]
     assert not unused, unused
+
+
+def test_rerender_keeps_keyboard_focus_on_row_control(env):
+    """异步重画（网易云结果、曲库刷新）把行换成新节点时，焦点落回同一行的同一控件，不掉到 body。"""
+    P = page(env)
+    drawer(P)
+    P.p.fill("#q", "Song 2")
+    plus(P, "s2").wait_for()
+    P.p.keyboard.press("ArrowDown")
+    for _ in range(6):
+        if P.js("() => document.activeElement.classList.contains('pk-plb-add')"):
+            break
+        P.p.keyboard.press("Tab")
+    old = P.js("() => { window.__old = document.activeElement; return document.activeElement.closest('.pk-row').dataset.sid; }")
+    assert old == "s2"
+    P.js("() => PICK.render()")
+    assert P.js("() => document.activeElement !== window.__old && document.activeElement.classList.contains('pk-plb-add')"
+                " && document.activeElement.closest('.pk-row').dataset.sid === 's2'")
+    P.js("() => document.querySelector('#pk-main .pk-row[data-sid=s2]').focus()")
+    P.js("() => PICK.render()")
+    assert P.js("() => document.activeElement.classList.contains('pk-row') && document.activeElement.dataset.sid === 's2'")
+    P.close()

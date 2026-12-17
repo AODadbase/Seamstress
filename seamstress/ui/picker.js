@@ -236,10 +236,31 @@ function render() {
   clearTimeout(press.t);
   if (!E || !P.open) return;
   const id = scene(); if (!id) return;
+  const keep = focusKey();
   renderHead(id);
   if (P.view === 'lib') renderLibView();
   else if (P.view === 'edit') renderEditor();
   renderMain();
+  refocus(keep);
+}
+// 异步结果（网易云、曲库刷新）重画列表时，键盘焦点所在的行 / 行内按钮会被换成新节点，焦点掉回 body，键盘用户就“迷路”了。
+// 重画前记下焦点在哪一行、哪个控件，重画后焦点若已丢失，就落回新节点上的同一位置。
+function focusKey() {
+  const a = document.activeElement;
+  if (!a || !E.root.contains(a)) return null;
+  const row = a.closest && a.closest('.pk-row');
+  if (!row || !row.dataset.sid) return null;
+  const ctl = a === row ? '' : ['pk-plb-add', 'pk-more'].find(c => a.classList.contains(c)) || '';
+  return {sid: row.dataset.sid, ctl};
+}
+function refocus(k) {
+  if (!k) return;
+  const a = document.activeElement;
+  if (a && a !== document.body && a.isConnected) return;
+  const row = [...E.root.querySelectorAll('.pk-row')].find(r => r.dataset.sid === k.sid);
+  if (!row) return;
+  const t = k.ctl ? row.querySelector('.' + k.ctl + ':not([hidden])') : row;
+  if (t) t.focus({preventScroll: true});
 }
 function renderHead(id) {
   const parts = tr('drawer_for', {x: '\u0000'}).split('\u0000');
