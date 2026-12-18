@@ -2501,7 +2501,7 @@ function openWizard(replay) {
 }
 // George 2026-12-18："确保用户一定有跳过的权利"：每一页左下角都有「跳过引导」，Esc 也算；跳过 = 保留当前的语言和播放器默认值、记为已看过（以后不再弹），
 // 设置 › 通用里可以「再看一遍」
-const wzOpen = () => $('#wizard').classList.contains('on');
+const wzOpen = () => !!$('#wizard')?.classList.contains('on');   // 测试环境会摘掉 #wizard
 async function skipWizard() {
   if (wzStep === 1) api('player_stop', {player: wzG.player}).catch(() => {});
   $('#wizard').classList.remove('on');

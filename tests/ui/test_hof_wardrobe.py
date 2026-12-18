@@ -4,6 +4,7 @@ George 2026-12-18："保留侧边栏但是只调整已有，购买需要整页�
 夹具和 test_fame_ui 共用（真实 104 个称号目录）。拖拽用真实鼠标 + 真实时钟（手感的最终判断留给 George 真机，WKWebView 这边录不了）。
 """
 import os
+import re
 import sys
 
 import pytest
@@ -178,4 +179,26 @@ def test_any_of_condition_row(env):
     P.p.wait_for_timeout(900)
     row = P.js("(id) => document.querySelector('.fm-card[data-id=' + id + '] .fm-rq.any').innerText", c["id"])
     assert "任一：甲 / 乙 / 丙" in row and "7 / 10" in row, row                              # 进度 = 最接近完成的一项
+    P.close()
+
+
+def test_source_line_wording_and_pull_hit_area_and_hint_once(env):
+    """PM 一审：中文来源行只有 1 项写「由「X」解锁」，多项写「由「X」等 N 项解锁」（N = 总数）；拉片可点热区 ≥ 24px；
+    第一次看到某一层时拉片探出一次（记在本机），之后不再提示。"""
+    P = side_open(env)
+    srcs = P.js("() => [...document.querySelectorAll('.fm-side .fm-src .tx')].map(s => s.textContent)")
+    assert srcs and not any("等 1 项" in s or "项条件" in s for s in srcs), srcs
+    assert P.js("() => localStorage.getItem('fm_pull_hint_side')") == "1"
+    P.js("() => FAME.setMode('page')")
+    P.p.wait_for_timeout(900)
+    assert P.js("() => localStorage.getItem('fm_pull_hint_page')") == "1"
+    assert P.js("() => document.querySelector('.fm-panel > .fm-pull svg').getAnimations().length") == 1
+    for sel in (".fm-panel > .fm-pull", ".fm-side > .fm-pull"):
+        w = P.js("(s) => document.querySelector(s).getBoundingClientRect().width", sel)
+        assert w >= 24, (sel, w)
+    srcs = P.js("() => [...document.querySelectorAll('.fm-panel .fm-src .tx')].map(s => s.textContent)")
+    assert any(re.search(r"等 [2-9] 项", s) for s in srcs) and not any("等 1 项" in s for s in srcs), srcs[:5]
+    P.p.keyboard.press("Escape"); P.p.wait_for_timeout(700)
+    P.js("() => FAME.setMode('page')"); P.p.wait_for_timeout(900)
+    assert P.js("() => document.querySelector('.fm-panel > .fm-pull svg').getAnimations().length") == 0   # 只提示一次
     P.close()
