@@ -247,8 +247,12 @@ def test_every_title_mounts_a_banner(env):
           const nz = parseFloat(row.style.getPropertyValue('--tfx-nz'));
           out[id] = [e && e.tier, e && e.fam, !!row.querySelector(':scope > .tfx-svg'), nz > 40 && nz < row.clientWidth]; }
         return out; }""", list(FC.IDS))
-    assert len(res) == 104
+    assert len(res) == len(FC.IDS)                 # PR 51 四档目录：105 个（新增乱斗之王）
+    no_fx = {tid for tid, r in res.items() if r[0] is None}
+    assert no_fx <= set(FC.PENDING), no_fx        # 还没生成横幅参数的只能是待立项称号（乱斗之王），等 tools/gen_tfx_map.py 补上
     for tid, (tier, fam, svg, nz_ok) in res.items():
+        if tid in no_fx:
+            continue
         assert tier == FC.rarity(tid) and fam and svg and nz_ok, (tid, tier, fam, svg, nz_ok)
     P.close()
 
@@ -274,7 +278,11 @@ def test_last_frame_equals_static_all_titles(env, motion, trig):
     def dmax(a, b):
         return max(hi for lo, hi in ImageChops.difference(a, b).getextrema())
     bad = []
+    no_fx = set(P.js("(ids) => ids.filter(id => !TFX_MAP.T[id])", list(FC.IDS)))
+    assert no_fx <= set(FC.PENDING), no_fx        # 还没生成横幅参数的只能是待立项称号（如乱斗之王），等 tools/gen_tfx_map.py 补上
     for tid in FC.IDS:
+        if tid in no_fx:
+            continue
         P.js("(id) => TFX.mount(document.querySelector('#pt .pt-mem.me'), id, {})", tid)
         P.adv(20, 20)
         st = shot()
@@ -318,7 +326,7 @@ def test_banner_flashes_at_most_three_per_second(env):
     P.close()
 
 
-def test_equip_plays_from_ribbon_with_mist_ring(env):
+def test_equip_plays_from_ribbon(env):
     box = {}
 
     def equip(a):                                  # 后端：换装后 fame_view 变；组排页随后重新拉 party_view，我的成员卡换成新称号
@@ -332,10 +340,8 @@ def test_equip_plays_from_ribbon_with_mist_ring(env):
     P.p.wait_for_function("() => document.querySelector('#pt .pt-mem.me')._tfx && document.querySelector('#pt .pt-mem.me')._tfx.id === 'hf_couture'")
     assert ("fame_equip", {"id": "hf_couture"}) in P.calls
     assert P.js("() => document.querySelector('#pt .pt-mem.me').classList.contains('tfx-equip')")
-    P.adv(700)
-    assert P.js("() => document.querySelectorAll('.mo-mist').length") >= 1                 # 雾环 = 生效那一刻
-    settle(P)
-    assert P.js(TFX_ANIMS) == 0 and P.js("() => document.querySelectorAll('.mo-mist').length") == 0
+    settle(P)                                       # R-004 P1：雾环并进黑铁"穿上"时间线（equip_fx.js），这里只看成员卡特效收干净
+    assert P.js(TFX_ANIMS) == 0
     P.close()
 
 
@@ -356,7 +362,7 @@ def test_drawer_segments_render_clean(env, w, lang):
         assert P.js("() => { const d = document.querySelector('.fm-dw .fm-main'); return d.scrollWidth <= d.clientWidth + 1; }"), seg
         # 风味句换行、不截断
         assert P.js("() => [...document.querySelectorAll('.fm-dw .fm-fl')].every(p => getComputedStyle(p).textOverflow !== 'ellipsis' && p.scrollWidth <= p.clientWidth + 1)")
-    assert counts["owned"] == 3 and counts["buy"] + counts["locked"] + counts["owned"] == 104
+    assert counts["owned"] == 3 and counts["buy"] + counts["locked"] + counts["owned"] == len(FC.IDS)
     assert P.js("() => document.querySelector('.fm-dw [data-seg=owned]').getAttribute('aria-selected')") == "true"
     P.close()
 

@@ -69,6 +69,7 @@ const D_NAMES = ['anticip', 'snip', 'instant', 'fold', 'fast', 'lite', 'base', '
   'track', 'cloth', 'enter', 'flight', 'ring', 'seam', 'edge', 'hero', 'tfx-prism', 'tfx-stagger', 'hold', 'toast', 'toast-act',
   'coin-merge', 'splash', 'wizard-at', 'wheel-gap', 'wheel-cool', 'flick', 'nav-burst', 'hint', 'reveal-hold', 'reveal', 'seen'];
 D_NAMES.push('cutout', 'mode-in', 'mode-out', 'handoff', 'circle-max', 'doherty', 'dblclick');   // 2.2 UI 刷新 A：配乐屏换场景飞线、场景管理模式（剪圈 / 扩开 / 收回）、画圈时间窗
+D_NAMES.push('eq-put', 'eq-fx', 'eq-frame', 'eq-master', 'eq-burst');   // R-004 P1 名人堂换称号
 const D = {};
 const readD = () => {
   const cs = getComputedStyle(document.documentElement);
