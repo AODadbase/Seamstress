@@ -936,16 +936,25 @@ def _rows_rift(cv: _Cv, rows: list, y0: float, g: dict, lang: str, n_all: int = 
         tail = "".join(" · " + x for x in (role, tx["them"] if foe else "") if x)
         # 英雄 · 分路：分路写全称后（Support / Jungle）常比名字栏宽一点 → 可以用到称号栏前 4u（两栏之间本来留 14u）
         title = r["title"] if r["scored"] else tx["unscored"]
-        cap = _capsule_layout(cv, g, r, title, xs, title_r - g["title_x"])
         champ_r = max(nr, min(g.get("title_x", nr) - 4, title_r))
-        if cap:                                                 # 胶囊比文字宽：英雄名让开胶囊左缘
-            champ_r = min(champ_r, g["title_x"] - cap["left"] - 3)
         champ = ty.fit(r["champion"] or "", xs, champ_r - nx - ty.width(tail, xs), keep=2)
-        cv.text(nx, y + q["y2"], champ + tail if champ else tail.lstrip(" ·"), xs, muted)
+        cw = cv.text(nx, y + q["y2"], champ + tail if champ else tail.lstrip(" ·"), xs, muted)
         if title:
+            tx_ = g["title_x"]
+            cap = _capsule_layout(cv, g, r, title, xs, title_r - tx_)
+            if cap:
+                # 英雄名优先：胶囊左缘（文字左缘 − cap["left"]）压到名字 / 英雄那两层的实际墨迹上时，整枚胶囊右移，
+                # 称号少用一点宽度（重新折行，放不下末尾 …）。不挤的行（绝大多数）胶囊文字仍和纯文字行对齐在 title_x。
+                need = max(nx + w + tag_w, nx + cw) + CAP_GAP
+                if tx_ - cap["left"] < need:
+                    shift = need - (tx_ - cap["left"])
+                    cap = _capsule_layout(cv, g, r, title, xs, title_r - tx_ - shift)
+                    if cap:
+                        tx_ = max(tx_, need + cap["left"])
             lines = cap["lines"] if cap else _wrap2(ty, title, xs, title_r - g["title_x"])
             cys = [y + cy for cy in ([q["y_mid"]] if len(lines) == 1 else [q["y1"], q["y2"]])]
-            if not (cap and _capsule(cv, cap, g["title_x"], cys, g["capsule"]["lose"])):
+            clip = (y, y + (q["y_cm"] - q["cm_u"] / 2 if cm else row))      # 胶囊外辉只在本行、短评之上
+            if not (cap and _capsule(cv, cap, tx_, cys, g["capsule"]["lose"], clip)):
                 for ln, cy in zip(lines, cys):
                     cv.text(g["title_x"], cy, ln, xs, text2 if r["scored"] else muted)
         cv.text(g["score_r"], y + q["y_score"], _sc(r["total"]) if r["scored"] else "–", md,
@@ -1299,7 +1308,9 @@ def _geo_split() -> dict:
 
 # 战报皮肤钩子（名人堂分层战报；None = 不改任何东西，输出逐字节不变）。
 # skin.ground(cv, rows, head)：横版画布刚建好、还没画任何内容时调用（底纹 / 材质）。
-# skin.frame(cv, w, h, cut)：横版已定高、导出前调用（外框装饰 / 表头特效）。钩子出错只记日志，照常出卡。
+# skin.frame(cv, w, h, cut)：横版已定高、导出前调用（外框装饰 / 表头特效）；画布上有 cv.head（这张卡的 head）和
+# cv.mark_span（结果字标墨迹的左右，u）。钩子出错只记日志，这张卡整张按默认卡出：ground 出错 → frame 也不调；
+# frame 出错 → 不带皮重画。
 # 皮肤按次传入（render_card(..., skin=report_skin.skin_for(rows))）：云端机器人会并发出卡，不能靠改全局；
 # 模块级 SKIN 只是没传 skin（None）时的默认值（测试 / 调试用）；skin=False = 这一张强制不换皮。
 SKIN = None
@@ -1320,6 +1331,9 @@ def _skin_call(name: str, cv, *args, skin=None) -> bool:
         return False
 
 
+CAP_GAP = 3            # 名人堂胶囊左缘离名字 / 英雄墨迹的最小距离（u）
+
+
 def _capsule_layout(cv: _Cv, g: dict, r: dict, title: str, u: float, maxw: float) -> dict | None:
     """这一行要不要画名人堂胶囊（只有横版整卡的 g 带 "capsule"，且这名玩家装备了名人堂称号、有本局称号）→ 胶囊排字。
     出错 → None（照旧画纯文字）。"""
@@ -1333,16 +1347,16 @@ def _capsule_layout(cv: _Cv, g: dict, r: dict, title: str, u: float, maxw: float
         return None
 
 
-def _capsule(cv: _Cv, cap: dict, x: float, cys: list, lose: bool) -> bool:
-    """画胶囊和字；出错 → 撤掉这一枚（只回滚胶囊那一小块）并返回 False，调用方照旧画纯文字。"""
+def _capsule(cv: _Cv, cap: dict, x: float, cys: list, lose: bool, clip: tuple | None = None) -> bool:
+    """画胶囊和字；出错 → 撤掉这一枚（只回滚胶囊连外辉那一块，report_skin.bounds）并返回 False，调用方照旧画纯文字。"""
     from . import report_skin
     from PIL import ImageDraw
     k = cv.k
-    box = (max(0, math.floor((x - cap["left"] - 2) * k)), max(0, math.floor((cys[0] - cap["half"] - 2) * k)),
-           math.ceil((x + cap["w"] + cap["right"] + 2) * k), math.ceil((cys[-1] + cap["half"] + 2) * k))
+    x0, y0, x1, y1 = report_skin.bounds(cap, x, cys)
+    box = (max(0, math.floor(x0 * k) - 1), max(0, math.floor(y0 * k) - 1), math.ceil(x1 * k) + 1, math.ceil(y1 * k) + 1)
     keep = cv.img.crop(box)
     try:
-        report_skin.capsule(cv, cap, x, cys, lose)
+        report_skin.capsule(cv, cap, x, cys, lose, clip)
         return True
     except Exception:
         log.warning("名人堂胶囊出错，按纯文字画", exc_info=True)
@@ -1357,10 +1371,11 @@ def _card_wide(rows, head, lang, curve, skin=None):
     行上带 "fame" 的画名人堂胶囊（和 skin 无关：每枚胶囊跟那名玩家自己的称号走）。"""
     w = S["wide"]
     cv = _Cv(WIDE_W, w["max_h"] + 120, "surface3")
-    cv.lang = lang
+    cv.lang, cv.head = lang, head
     if not _skin_call("ground", cv, rows, head, skin=skin):   # 画了一半的底纹整张扔掉（此时画布上还没有别的）
         cv = _Cv(WIDE_W, w["max_h"] + 120, "surface3")
-        cv.lang = lang
+        cv.lang, cv.head = lang, head
+        cv.skin_off = True                                    # 这张卡整张不带皮：render_card 不再调 frame
     cap = None
     if any(r.get("fame") for r in rows):
         from . import report_skin
@@ -1371,6 +1386,7 @@ def _card_wide(rows, head, lang, curve, skin=None):
     # 页眉：字标（展示字 30u）+ 右侧一行信息条，与字标同基线
     hy = w["head_y"]
     ww = _result_mark(cv, xl, hy, head, lang, lg)
+    cv.mark_span = (xl, xl + ww)                                       # 皮肤的页眉接缝在字标下方断开
     lim = xl + ww + 20
     ink = REPORT_FONTS["ink"]
     by = hy + lg * ink["display"] - xs * ink["num"]                    # 信息条 / 全队一句话：与字标同基线
@@ -1512,7 +1528,7 @@ def render_card(rows: list, head: dict | None, lang: str = "zh", curve: dict | N
     if info is not None:
         info.update({"w": w, "h": h, "layout": "wide" if wide else "tall", "comment_rows": cv.cm_rows,
                      "rev": "cm" if cv.cm_rows else "base", "roast": bool(getattr(cv, "roast", False))})
-    if wide and not _skin_call("frame", cv, w, h, cut, skin=skin):
+    if wide and not getattr(cv, "skin_off", False) and not _skin_call("frame", cv, w, h, cut, skin=skin):
         try:                                                   # 外框装饰出错：这张卡不带皮重画（底纹也不要了）
             cv, w, h, cut = _card_wide(rows, head, lang, curve, skin=False)
         except Exception:
@@ -1535,7 +1551,17 @@ def _framed(cv: _Cv, w: float, h: float, cut: float = 6, colors: int = 0) -> byt
     cv.img = cv.img.crop((0, 0, cv.img.size[0], round(h * cv.k)))
     cv.h = h
     cv.d = ImageDraw.Draw(cv.img)
-    cv.poly([(2, 2), (w - cut - 1, 2), (w - 2, cut + 1), (w - 2, h - 2), (2, h - 2)], outline=cv.a("white", S["line_a"]), w=1)
+    pts = [(2, 2), (w - cut - 1, 2), (w - 2, cut + 1), (w - 2, h - 2), (2, h - 2)]
+    top = getattr(cv, "line_blend", 0)                         # 皮肤卡：页眉这一段（y < top）的明线真半透明，不压成一道藏青线
+    under = cv.img.crop((0, 0, cv.img.width, math.ceil(top * cv.k))) if top else None
+    cv.poly(pts, outline=cv.a("white", S["line_a"]), w=1)
+    if under is not None:
+        from PIL import Image
+        ov = Image.new("RGBA", under.size, (0, 0, 0, 0))
+        ImageDraw.Draw(ov).line([(x * cv.k, y * cv.k) for x, y in pts + pts[:1]], fill=(255, 255, 255, round(255 * S["line_a"])),
+                                width=max(1, round(cv.k)), joint="curve")
+        under.alpha_composite(ov)
+        cv.img.paste(under, (0, 0))
     return cv.png(clip=[(0, 0), (w - cut, 0), (w, cut), (w, h), (0, h)], colors=colors)
 
 

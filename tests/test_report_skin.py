@@ -125,7 +125,8 @@ def test_tall_layout_has_no_skin(reps):
 
 # ================================================================ 皮肤只在页眉 / 外框，不压任何选手行
 def test_decoration_stays_in_header_and_frame(reps, monkeypatch):
-    """同一份行数据（不带胶囊）：有皮 vs 无皮的全彩导出图（调色板之前），差别只在页眉区（y < 47u）、外框 1.5u 细边和右上织唛里。"""
+    """同一份行数据（不带胶囊）：有皮 vs 无皮的全彩导出图（调色板之前），差别只在页眉区（页眉布 + 接缝 + 滚边，y < 48u）、
+    外框 1.5u 细边和右上织唛里。"""
     rep = reps["win"]
     rows = charts.rank_rows_from_report(rep, "mine", "zh")
     head, curve = charts.head_from_report(rep, "zh"), P.curve_of(rep)
@@ -142,7 +143,7 @@ def test_decoration_stays_in_header_and_frame(reps, monkeypatch):
         a, b = cvs[-2].out, cvs[-1].out
         k = charts.SCALE
         edge = round(3 * k) if TIER_OF[tid] in RS.METAL_TIERS else 0       # 细边 1.5u + 缩放（Lanczos）的拖尾
-        box = (edge, round((RS.HEAD["h"] + RS.HEAD["seam"] + 1) * k), a.width - edge, a.height - edge)
+        box = (edge, round((RS.HEAD["h"] + RS.HEAD["seam"] + RS.HEAD["piping"] + 1) * k), a.width - edge, a.height - edge)
         assert a.crop(box).tobytes() == b.crop(box).tobytes(), tid
 
 
@@ -166,8 +167,8 @@ def test_every_title_win_and_lose(reps, monkeypatch, capsys):
     seen, cvs = [], []
     cap0, mark0 = RS.capsule, charts._result_mark
 
-    def cap(cv, lay, x, cys, lose):
-        c = cap0(cv, lay, x, cys, lose)
+    def cap(cv, lay, x, cys, lose, clip=None):
+        c = cap0(cv, lay, x, cys, lose, clip)
         seen.append((lay["tid"], bool(lay["face"]), c))
         return c
 
@@ -250,9 +251,9 @@ def test_capsule_only_for_equipped_players(reps):
     seen = []
     cap0 = RS.capsule
 
-    def cap(cv, lay, x, cys, lose):
+    def cap(cv, lay, x, cys, lose, clip=None):
         seen.append((lay["tid"], bool(lay["face"])))
-        return cap0(cv, lay, x, cys, lose)
+        return cap0(cv, lay, x, cys, lose, clip)
     me = next(i for i, p in enumerate(P.squad(rep)) if p.me)
     fames = [None] * 5
     fames[me] = "hf_quilt_wall"                                     # 守护族 → 思源宋
@@ -287,18 +288,156 @@ def test_family_fonts_cover_every_title():
         assert not sorted(c for c in need if ord(c) not in cmap), fam
 
 
-def test_hook_error_keeps_default_card(reps, monkeypatch):
-    """皮肤或胶囊出错：整卡退回默认的样子（胶囊那一行退回纯文字），不丢卡。"""
-    rep = reps["win"]
+def _plain(reps, which):
+    rep = reps[which]
     rows = charts.rank_rows_from_report(rep, "mine", "zh")
     head, curve = charts.head_from_report(rep, "zh"), P.curve_of(rep)
-    base = charts.render_card(rows, head, "zh", curve)
+    return rows, head, curve, charts.render_card(rows, head, "zh", curve, skin=False)
 
-    def boom(*a, **k):
-        raise RuntimeError("x")
-    monkeypatch.setattr(RS, "_tag", boom)
-    monkeypatch.setattr(RS, "_mark_span", boom)
+
+def boom(*a, **k):
+    raise RuntimeError("x")
+
+
+@pytest.mark.parametrize("which", ["win", "lose"])
+def test_ground_error_drops_whole_skin(reps, monkeypatch, which):
+    """只有 ground 出错：整张卡不带皮（frame 也不调——不然会在默认卡上画出接缝、织唛、细边，半套皮肤），逐字节等于默认卡。"""
+    rows, head, curve, base = _plain(reps, which)
+    framed = []
+    monkeypatch.setattr(RS.Skin, "ground", boom)
+    monkeypatch.setattr(RS.Skin, "frame", lambda self, *a: framed.append(a))
     assert charts.render_card(rows, head, "zh", curve, skin=RS.Skin("hf_scissor_dance")) == base
+    assert framed == []
+
+
+@pytest.mark.parametrize("which", ["win", "lose"])
+def test_frame_error_redraws_without_skin(reps, monkeypatch, which):
+    """只有 frame 出错（ground 已经铺了页眉布）：不带皮重画，逐字节等于默认卡。"""
+    rows, head, curve, base = _plain(reps, which)
+    monkeypatch.setattr(RS, "_tag", boom)
+    assert charts.render_card(rows, head, "zh", curve, skin=RS.Skin("hf_scissor_dance")) == base
+    monkeypatch.setattr(RS.Skin, "frame", boom)
+    assert charts.render_card(rows, head, "zh", curve, skin=RS.Skin("hf_thimble")) == base
+
+
+def test_frame_reads_result_from_head():
+    """frame 的输赢按 lost(cv.head) 现算，不靠 ground 留下的 cv.skin（ground 没跑过也不会把负场画成胜场的颜色）。"""
+    cases = (({"result": "lose"}, True), ({"result": "win"}, False), ({"result": "place", "place": 6, "win_cut": 4}, True))
+    for head, lose in cases:
+        cv = charts._Cv(charts.WIDE_W, 120, "surface3")
+        cv.lang, cv.head = "zh", head
+        RS.Skin("hf_scissor_dance").frame(cv, charts.WIDE_W, 120, 6)
+        assert cv.skin_tag["ink"] == RS.tokens("hf_scissor_dance", lose)["ink"], head
+        assert not hasattr(cv, "skin")
+
+
+def test_capsule_error_falls_back_to_text(reps, monkeypatch):
+    """胶囊出错：那一行退回纯文字（连外辉那一块一起回滚），整卡和没装备称号时一样。"""
+    rows, head, curve, _ = _plain(reps, "win")
+    base = charts.render_card(rows, head, "zh", curve)
     monkeypatch.setattr(RS, "_paint", boom)
-    fame_rows = charts.rank_rows_from_report(rep, "mine", "zh", fame=equip(rep, ["hf_spark"] * 5))
+    fame_rows = charts.rank_rows_from_report(reps["win"], "mine", "zh", fame=equip(reps["win"], ["hf_spark"] * 5))
     assert charts.render_card(fame_rows, head, "zh", curve) == base
+
+
+# ================================================================ 看图修正（REVIEW 第 2 轮）
+def test_tag_hangs_from_top_seam(reps):
+    """织唛：15u 字、20u 高，顶边贴卡边（从顶缝垂下来），右缘对齐页眉边距（和信息条同一条右线）。"""
+    rep = reps["win"]
+    cvs = []
+    tag0 = RS._tag
+
+    def tag(cv, *a):
+        tag0(cv, *a)
+        cvs.append(cv)
+    RS._tag = tag
+    try:
+        card(rep, equip(rep, [None, "hf_scissor_dance", None, None, None]))
+    finally:
+        RS._tag = tag0
+    _x0, y0, x1, y1 = cvs[-1].skin_tag["box"]
+    assert (y0, y1 - y0, cvs[-1].skin_tag["u"]) == (0, 20, 15)
+    assert x1 == charts.S["wide"]["margin"][1]
+
+
+LONG_CHAMPS = ["Nunu & Willump", "Aurelion Sol", "Miss Fortune", "Renata Glasc", "Twisted Fate"]
+
+
+def test_capsule_never_cuts_champion_name(reps, monkeypatch):
+    """英文卡、最长的英雄名 + 很长的本局称号：有没有胶囊，英雄那一层画出来的字完全一样（英雄名优先）；
+    胶囊左缘离英雄 / 名字的墨迹 ≥ CAP_GAP，右缘不越过称号栏；称号放不下时折两行、末尾 …。"""
+    rep = reps["win"]
+    text0, cap0 = charts._Cv.text, RS.capsule
+    drawn: dict = {}
+    caps: list = []
+    st = {"key": ""}
+
+    def text(self, x, y, s, u, *a, **k):
+        w = text0(self, x, y, s, u, *a, **k)
+        drawn.setdefault(st["key"], []).append((round(x, 2), s, w))
+        return w
+
+    def cap(cv, lay, x, cys, lose, clip=None):
+        caps.append((lay, x, cys))
+        return cap0(cv, lay, x, cys, lose, clip)
+    for tiers in (["T0"] * 5, ["T1"] * 5, ["T3"] * 5):
+        fames = [next(t for t in F.IDS if TIER_OF[t] == tiers[0])] * 5
+        rows0 = charts.rank_rows_from_report(rep, "mine", "en", fame=equip(rep, fames))
+        drawn.clear()
+        caps.clear()
+        monkeypatch.setattr(charts._Cv, "text", text)
+        monkeypatch.setattr(RS, "capsule", cap)
+        for key, fame in (("plain", False), ("cap", True)):
+            st["key"] = key
+            rows = [dict(r, champion=LONG_CHAMPS[i], title="Damage Leader in a Very Long Victory",
+                         fame=r["fame"] if fame else None) for i, r in enumerate(rows0)]
+            charts.render_card(rows, charts.head_from_report(rep, "en"), "en", P.curve_of(rep), skin=False)
+        monkeypatch.undo()
+
+        def champ(s):
+            return any(s.startswith(c[:4]) for c in LONG_CHAMPS)
+        champs = {k: [s for _x, s, _w in v if champ(s)] for k, v in drawn.items()}
+        assert champs["cap"] == champs["plain"] and len(champs["cap"]) == 5, (tiers, champs)
+        ends = [x + w for x, s, w in drawn["cap"] if champ(s)]
+        assert len(caps) == 5
+        for (lay, x, cys), end in zip(caps, ends):
+            assert x - lay["left"] >= end + charts.CAP_GAP - .01, (tiers, lay["lines"])
+            assert len(lay["lines"]) == 2 and lay["lines"][-1].endswith("…")
+
+
+def test_glow_stays_inside_clip():
+    """宗师外辉裁在 clip 里（本行、短评之上），clip 外一个像素都不动；钻石 / 宗师不叠内细线，只有宗师有外辉。"""
+    t0 = next(t for t in F.IDS if TIER_OF[t] == "T0")
+    cv = charts._Cv(200, 90, "surface3")
+    lay = RS.layout(cv, t0, "三项登顶", 13, 120, False)
+    before = cv.img.copy()
+    RS.capsule(cv, lay, 60, [40], False, clip=(28, 52))
+    k = cv.k
+    for box in ((0, 0, cv.img.width, round(28 * k)), (0, round(52 * k), cv.img.width, cv.img.height)):
+        assert cv.img.crop(box).tobytes() == before.crop(box).tobytes()
+    assert RS.GLOW_TIERS == ("T0",) and "T1" not in RS.HAIR_TIERS and "T0" not in RS.HAIR_TIERS
+    assert "tab" not in RS.SHAPE["T0"]
+
+
+def test_two_line_capsule_clears_comment(reps):
+    """两行胶囊（三层行）：下沿压到 half2，离短评那一行的字顶留得出空；英文降部不压到胶囊边。"""
+    rep = reps["win"]
+    caps = []
+    cap0 = RS.capsule
+
+    def cap(cv, lay, x, cys, lose, clip=None):
+        caps.append((cv, lay, cys, clip))
+        return cap0(cv, lay, x, cys, lose, clip)
+    RS.capsule = cap
+    try:
+        card(rep, equip(rep, ["hf_pin", "hf_embroider", None, "hf_runway", None]), "en")
+    finally:
+        RS.capsule = cap0
+    two = [(cv, lay, cys, clip) for cv, lay, cys, clip in caps if len(lay["lines"]) == 2]
+    assert two
+    for cv, lay, cys, clip in two:
+        bot = cys[-1] + lay["down"]
+        assert bot <= clip[1] - 1, (lay["lines"], bot, clip)
+        need = RS._ink(cv, lay["face"], lay["lines"][-1], lay["u"])[1] + RS.CAP["bw_min"]
+        assert lay["down"] >= min(need, lay["u"] * RS.CAP["half2_max"])
+        assert lay["u"] * RS.CAP["half2"] <= lay["down"] <= lay["u"] * RS.CAP["half2_max"]
