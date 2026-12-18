@@ -1051,6 +1051,27 @@
    "c2pa": false,
    "notes": "subset of Chakra Petch Bold Italic v1.000 (digits and numeric punctuation) by tools/subset_font.py; renamed 'Seamstress Report Num'; copyright notices and OFL text shipped as seamstress/ui/assets/licenses/FONTS-NOTICE.txt",
    "sha256": "a913079b920fda1c10d032d12aff20a31a7da3af7a943c151f891c8d3237e982"
+  },
+  {
+   "file": "seamstress/ui/assets/charges/gi.json",
+   "source_url": "https://game-icons.net",
+   "author": "Delapouite, Skoll",
+   "license": "CC-BY-3.0",
+   "sha256": "b9d2377b0ba974f331e2c9d0445218188a3567a4376ed81fdeed0ddee99e6639",
+   "modified": true,
+   "c2pa": false,
+   "notes": "title charges for the T3 (iron) titles derived from @iconify-json/game-icons 1.2.4: chess-pawn (Skoll), eagle-head, shaking-hands, stone-bridge (Delapouite); each fitted to a 70u box on the 96 badge grid, closed r2u / opened r3u (min stroke 6u, min gap 4u at 24px), retraced as polygons; pawn and bridge carry Seamstress-drawn parts (road, snow); icon-pilot SPEC v0.3 §2.1"
+  },
+  {
+   "file": "seamstress/ui/assets/charges/seam.json",
+   "source_url": "",
+   "author": "Seamstress",
+   "license": "LicenseRef-Seamstress-Original",
+   "sha256": "5df17f32569537b6c8d05bd7f77b845b2c2bf9b1f5cab2dff9ffd1adf45f8c94",
+   "modified": false,
+   "c2pa": false,
+   "ai_generated": true,
+   "notes": "41 Seamstress-drawn title charges for the T3 (iron) titles (icon-pilot SPEC v0.3, CONCEPTS.md v2), run through the same close/open pipeline as the game-icons charges"
   }
  ]
 }

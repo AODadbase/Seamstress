@@ -33,53 +33,55 @@ def R(tier, family, palette, emblem, fx=None, material=None, story=""):
 
 
 # id: R(档位, 族, 色板[主色, 辅色, …], (纹章, 参数), fx=特效 id, material=钻石底布, story=名字讲的是)
+# 黑铁 45 个的纹章是剪影冲章 ("path", {"src": "seam:… | gi:…"})，路径在 ui/assets/charges/（icon-pilot SPEC v0.3，T3 批 2026-12-18）；
+# 其余档位仍是 emblem.py 的程序化纹章，等各自那一批换。
 TITLES: dict[str, Row] = {
-    "hf_thimble": R("T3", "rally", ["#4F8FC0", "#C7CFDF"], ("thimble_star", {}), fx=None, material=None, story=""),  # 峡谷新兵
-    "hf_basting": R("T3", "blade", ["#4FC4D0", "#EEF3FF"], ("comet", {}), fx=None, material=None, story=""),  # 新锐
-    "hf_spool": R("T3", "rally", ["#3F7FC8", "#A8C8F0"], ("lanes_walk", {}), fx=None, material=None, story=""),  # 兵线行者
-    "hf_patch": R("T3", "epic", ["#5CC48C", "#C9F0D8"], ("phoenix", {}), fx=None, material=None, story=""),  # 再起
-    "hf_pin": R("T3", "ward", ["#8FAE3E", "#DDE8B8"], ("scope", {}), fx=None, material=None, story=""),  # 斥候
-    "hf_hem": R("T3", "ward", ["#4CB3D6", "#B4CCFF"], ("shield", {"kind": "tower"}), fx=None, material=None, story=""),  # 守线人
-    "hf_button": R("T3", "ward", ["#2E9FC0", "#B8E8F0"], ("sentry", {}), fx=None, material=None, story=""),  # 河道哨兵
-    "hf_tape": R("T3", "arcane", ["#C0B24A", "#EEF3C8"], ("hourglass", {}), fx=None, material=None, story=""),  # 计时者
-    "hf_chalk": R("T3", "rally", ["#8FB08A", "#E6EEDD"], ("path", {}), fx=None, material=None, story=""),  # 开路者
-    "hf_knot": R("T3", "bond", ["#60B196", "#C9B8F0"], ("links", {"n": 2}), fx=None, material=None, story=""),  # 战友
-    "hf_lint": R("T3", "blade", ["#A770A5", "#E0D0EC"], ("wavebreak", {}), fx=None, material=None, story=""),  # 清线手
-    "hf_apron": R("T3", "rally", ["#D0607A", "#F1C8D2"], ("ready", {}), fx=None, material=None, story=""),  # 枕戈待旦
-    "hf_tailor": R("T3", "rally", ["#4FB08A", "#2E6E8E"], ("lanes", {}), fx=None, material=None, story=""),  # 峡谷老兵
-    "hf_shears": R("T3", "blade", ["#9E3A4A", "#C7CFDF"], ("axe", {}), fx=None, material=None, story=""),  # 行刑者
-    "hf_silk": R("T3", "rally", ["#C25A9C", "#E9B3D8"], ("grit", {}), fx=None, material=None, story=""),  # 坚毅
-    "hf_denim": R("T3", "ward", ["#5E7290", "#A8B4C8"], ("bricks", {}), fx=None, material=None, story=""),  # 铁壁
-    "hf_velvet": R("T3", "arcane", ["#8E2E52", "#C07090"], ("hand", {}), fx=None, material=None, story=""),  # 奥术之手
-    "hf_needle": R("T3", "blade", ["#D9465A", "#F0B0B8"], ("claws", {"n": 3}), fx=None, material=None, story=""),  # 嗜血者
-    "hf_seam": R("T3", "bond", ["#82972F", "#D0D8FF"], ("compass", {}), fx=None, material=None, story=""),  # 团战支点
+    "hf_thimble": R("T3", "rally", ["#4F8FC0", "#C7CFDF"], ("path", {"src": "seam:sprout-chevron"}), fx=None, material=None, story=""),  # 峡谷新兵
+    "hf_basting": R("T3", "blade", ["#4FC4D0", "#EEF3FF"], ("path", {"src": "seam:tied-diploma"}), fx=None, material=None, story=""),  # 新锐
+    "hf_spool": R("T3", "rally", ["#3F7FC8", "#A8C8F0"], ("path", {"src": "gi:chess-pawn"}), fx=None, material=None, story=""),  # 兵线行者
+    "hf_patch": R("T3", "epic", ["#5CC48C", "#C9F0D8"], ("path", {"src": "seam:roly-poly"}), fx=None, material=None, story=""),  # 再起
+    "hf_pin": R("T3", "ward", ["#8FAE3E", "#DDE8B8"], ("path", {"src": "seam:cut-ward"}), fx=None, material=None, story=""),  # 斥候
+    "hf_hem": R("T3", "ward", ["#4CB3D6", "#B4CCFF"], ("path", {"src": "seam:shield-on-line"}), fx=None, material=None, story=""),  # 守线人
+    "hf_button": R("T3", "ward", ["#2E9FC0", "#B8E8F0"], ("path", {"src": "seam:ward-on-river"}), fx=None, material=None, story=""),  # 河道哨兵
+    "hf_tape": R("T3", "arcane", ["#C0B24A", "#EEF3C8"], ("path", {"src": "seam:stopwatch-early"}), fx=None, material=None, story=""),  # 计时者
+    "hf_chalk": R("T3", "rally", ["#8FB08A", "#E6EEDD"], ("path", {"src": "seam:flag-by-tower"}), fx=None, material=None, story=""),  # 开路者
+    "hf_knot": R("T3", "bond", ["#60B196", "#C9B8F0"], ("path", {"src": "gi:shaking-hands"}), fx=None, material=None, story=""),  # 战友
+    "hf_lint": R("T3", "blade", ["#A770A5", "#E0D0EC"], ("path", {"src": "seam:broom-dots"}), fx=None, material=None, story=""),  # 清线手
+    "hf_apron": R("T3", "rally", ["#D0607A", "#F1C8D2"], ("path", {"src": "seam:dagger-axe-moon"}), fx=None, material=None, story=""),  # 枕戈待旦
+    "hf_tailor": R("T3", "rally", ["#4FB08A", "#2E6E8E"], ("path", {"src": "seam:dented-helm-chevrons"}), fx=None, material=None, story=""),  # 峡谷老兵
+    "hf_shears": R("T3", "blade", ["#9E3A4A", "#C7CFDF"], ("path", {"src": "seam:broad-axe"}), fx=None, material=None, story=""),  # 行刑者
+    "hf_silk": R("T3", "rally", ["#C25A9C", "#E9B3D8"], ("path", {"src": "seam:pine-in-rock"}), fx=None, material=None, story=""),  # 坚毅
+    "hf_denim": R("T3", "ward", ["#5E7290", "#A8B4C8"], ("path", {"src": "seam:riveted-plate"}), fx=None, material=None, story=""),  # 铁壁
+    "hf_velvet": R("T3", "arcane", ["#8E2E52", "#C07090"], ("path", {"src": "seam:palm-orb"}), fx=None, material=None, story=""),  # 奥术之手
+    "hf_needle": R("T3", "blade", ["#D9465A", "#F0B0B8"], ("path", {"src": "seam:fang-cord"}), fx=None, material=None, story=""),  # 嗜血者
+    "hf_seam": R("T3", "bond", ["#82972F", "#D0D8FF"], ("path", {"src": "seam:seesaw"}), fx=None, material=None, story=""),  # 团战支点
     "hf_loom": R("T1", "arcane", ["#A644A0", "#D8B8F0"], ("chain", {"n": 5}), fx=None, material=None, story="控制、锁链"),  # 束缚者
-    "hf_lace": R("T3", "ward", ["#5FC8A8", "#DDF5EE"], ("lantern", {}), fx=None, material=None, story=""),  # 掌灯人
-    "hf_bobbin": R("T3", "rally", ["#7FCB4A", "#D9F0B0"], ("bolt", {}), fx=None, material=None, story=""),  # 闪影
-    "hf_seam_ripper": R("T3", "blade", ["#8C694E", "#C7CFDF"], ("tower", {}), fx=None, material=None, story=""),  # 破城者
-    "hf_pincushion": R("T3", "epic", ["#6777D3", "#D6DCFF"], ("flame", {"n": 1}), fx=None, material=None, story=""),  # 复生者
-    "hf_overlock": R("T3", "blade", ["#5FB86A", "#CDE8C0"], ("blade", {"n": 5, "spread": 0.55}), fx=None, material=None, story=""),  # 千刃
-    "hf_buttonhole": R("T3", "ward", ["#4E6FE0", "#B4CCFF"], ("eye", {"rays": 5}), fx=None, material=None, story=""),  # 远见
-    "hf_dart": R("T3", "blade", ["#7088B8", "#C7CFDF"], ("crossed", {}), fx=None, material=None, story=""),  # 双刃
-    "hf_selvage": R("T3", "ward", ["#9AA04A", "#D0D8A8"], ("ridge", {}), fx=None, material=None, story=""),  # 上路守望
-    "hf_weft": R("T3", "blade", ["#3F8F5A", "#9ED3A5"], ("leaves", {"n": 3}), fx=None, material=None, story=""),  # 丛林猎手
-    "hf_warp": R("T3", "blade", ["#089AC7", "#A8D4F5"], ("reticle", {}), fx=None, material=None, story=""),  # 鹰眼
-    "hf_lining": R("T3", "ward", ["#B49CE8", "#E6D9FF"], ("shield", {"kind": "heater", "boss": True}), fx=None, material=None, story=""),  # 执盾者
-    "hf_snow_stitch": R("T3", "arcane", ["#A9D8F0", "#EEF3FF"], ("snow", {"n": 3}), fx=None, material=None, story=""),  # 深渊行者
-    "hf_hexknit": R("T3", "arcane", ["#2BB3B1", "#E8C77A"], ("hexes", {"n": 7}), fx=None, material=None, story=""),  # 海克斯狂徒
-    "hf_arena_cuff": R("T3", "rally", ["#D04FB0", "#F0B8E0"], ("arena", {}), fx=None, material=None, story=""),  # 斗魂宿将
-    "hf_dragon_thread": R("T3", "epic", ["#E0693A", "#F4B860"], ("claws", {"n": 4}), fx=None, material=None, story=""),  # 猎龙者
-    "hf_baron_hem": R("T3", "epic", ["#7B4FB5", "#B794E0"], ("void", {"n": 5}), fx=None, material=None, story=""),  # 虚空猎手
-    "hf_purse": R("T3", "fortune", ["#D0A848", "#8C6A3A"], ("coins", {"n": 4}), fx=None, material=None, story=""),  # 聚金者
-    "hf_bandage": R("T3", "ward", ["#8FCBB8", "#E3F2EC"], ("cross", {"pulse": True}), fx=None, material=None, story=""),  # 战地医者
-    "hf_bubble": R("T3", "ward", ["#6FD0F0", "#C9B8F0"], ("bubble", {}), fx=None, material=None, story=""),  # 神盾
-    "hf_mender": R("T3", "rally", ["#2E8C8C", "#E39A6B"], ("wave", {"n": 3, "amp": 0.22}), fx=None, material=None, story=""),  # 力挽狂澜
-    "hf_quickstitch": R("T3", "stitch", ["#9DBA5A", "#E0ECC0"], ("stopwatch", {}), fx=None, material=None, story=""),  # 闪击
-    "hf_long_thread": R("T3", "stitch", ["#6FA3E0", "#B4D0F5"], ("gear", {}), fx=None, material=None, story=""),  # 百炼
-    "hf_friend_knot": R("T3", "bond", ["#E05A78", "#F4C0CC"], ("links", {"n": 3}), fx=None, material=None, story=""),  # 百战之交
-    "hf_dice": R("T3", "fortune", ["#3CB88A", "#E3F5EC"], ("dice", {"faces": [6, 1]}), fx=None, material=None, story=""),  # 豪赌客
-    "hf_metronome": R("T3", "arcane", ["#86BC3E", "#D6E4FF"], ("staff", {"notes": 3}), fx=None, material=None, story=""),  # 战歌
-    "hf_tarot_pin": R("T3", "arcane", ["#4B3C8C", "#E8C77A"], ("tarot", {}), fx=None, material=None, story=""),  # 占卜师
+    "hf_lace": R("T3", "ward", ["#5FC8A8", "#DDF5EE"], ("path", {"src": "seam:lantern"}), fx=None, material=None, story=""),  # 掌灯人
+    "hf_bobbin": R("T3", "rally", ["#7FCB4A", "#D9F0B0"], ("path", {"src": "seam:winged-boot"}), fx=None, material=None, story=""),  # 闪影
+    "hf_seam_ripper": R("T3", "blade", ["#8C694E", "#C7CFDF"], ("path", {"src": "seam:ram-gate"}), fx=None, material=None, story=""),  # 破城者
+    "hf_pincushion": R("T3", "epic", ["#6777D3", "#D6DCFF"], ("path", {"src": "seam:butterfly-cocoon"}), fx=None, material=None, story=""),  # 复生者
+    "hf_overlock": R("T3", "blade", ["#5FB86A", "#CDE8C0"], ("path", {"src": "seam:blade-fan"}), fx=None, material=None, story=""),  # 千刃
+    "hf_buttonhole": R("T3", "ward", ["#4E6FE0", "#B4CCFF"], ("path", {"src": "seam:spyglass"}), fx=None, material=None, story=""),  # 远见
+    "hf_dart": R("T3", "blade", ["#7088B8", "#C7CFDF"], ("path", {"src": "seam:crossed-daggers"}), fx=None, material=None, story=""),  # 双刃
+    "hf_selvage": R("T3", "ward", ["#9AA04A", "#D0D8A8"], ("path", {"src": "seam:peak-flag"}), fx=None, material=None, story=""),  # 上路守望
+    "hf_weft": R("T3", "blade", ["#3F8F5A", "#9ED3A5"], ("path", {"src": "seam:leaves-arrow"}), fx=None, material=None, story=""),  # 丛林猎手
+    "hf_warp": R("T3", "blade", ["#089AC7", "#A8D4F5"], ("path", {"src": "gi:eagle-head"}), fx=None, material=None, story=""),  # 鹰眼
+    "hf_lining": R("T3", "ward", ["#B49CE8", "#E6D9FF"], ("path", {"src": "seam:round-shield-boss"}), fx=None, material=None, story=""),  # 执盾者
+    "hf_snow_stitch": R("T3", "arcane", ["#A9D8F0", "#EEF3FF"], ("path", {"src": "gi:stone-bridge"}), fx=None, material=None, story=""),  # 深渊行者
+    "hf_hexknit": R("T3", "arcane", ["#2BB3B1", "#E8C77A"], ("path", {"src": "seam:nested-hexes"}), fx=None, material=None, story=""),  # 海克斯狂徒
+    "hf_arena_cuff": R("T3", "rally", ["#D04FB0", "#F0B8E0"], ("path", {"src": "seam:arena-arches"}), fx=None, material=None, story=""),  # 斗魂宿将
+    "hf_dragon_thread": R("T3", "epic", ["#E0693A", "#F4B860"], ("path", {"src": "seam:dragon-claw"}), fx=None, material=None, story=""),  # 猎龙者
+    "hf_baron_hem": R("T3", "epic", ["#7B4FB5", "#B794E0"], ("path", {"src": "seam:horn-spear"}), fx=None, material=None, story=""),  # 虚空猎手
+    "hf_purse": R("T3", "fortune", ["#D0A848", "#8C6A3A"], ("path", {"src": "seam:coin-stack"}), fx=None, material=None, story=""),  # 聚金者
+    "hf_bandage": R("T3", "ward", ["#8FCBB8", "#E3F2EC"], ("path", {"src": "seam:bandage-roll"}), fx=None, material=None, story=""),  # 战地医者
+    "hf_bubble": R("T3", "ward", ["#6FD0F0", "#C9B8F0"], ("path", {"src": "seam:dome"}), fx=None, material=None, story=""),  # 神盾
+    "hf_mender": R("T3", "rally", ["#2E8C8C", "#E39A6B"], ("path", {"src": "seam:anchor-wave"}), fx=None, material=None, story=""),  # 力挽狂澜
+    "hf_quickstitch": R("T3", "stitch", ["#9DBA5A", "#E0ECC0"], ("path", {"src": "seam:bolt-dash"}), fx=None, material=None, story=""),  # 闪击
+    "hf_long_thread": R("T3", "stitch", ["#6FA3E0", "#B4D0F5"], ("path", {"src": "seam:anvil-hammer"}), fx=None, material=None, story=""),  # 百炼
+    "hf_friend_knot": R("T3", "bond", ["#E05A78", "#F4C0CC"], ("path", {"src": "seam:crossed-flags"}), fx=None, material=None, story=""),  # 百战之交
+    "hf_dice": R("T3", "fortune", ["#3CB88A", "#E3F5EC"], ("path", {"src": "seam:coin-toss"}), fx=None, material=None, story=""),  # 豪赌客
+    "hf_metronome": R("T3", "arcane", ["#86BC3E", "#D6E4FF"], ("path", {"src": "seam:war-horn"}), fx=None, material=None, story=""),  # 战歌
+    "hf_tarot_pin": R("T3", "arcane", ["#4B3C8C", "#E8C77A"], ("path", {"src": "seam:moon-card"}), fx=None, material=None, story=""),  # 占卜师
     "hf_couture": R("T1", "rally", ["#077836", "#FFE6A8", "#F5F7FF"], ("bigstar", {}), fx="t1.couture", material="brocade", story="全场最亮的那个人"),  # 峡谷之星
     "hf_brocade": R("T2", "rally", ["#9A1C36", "#E8C77A", "#5E2A4F"], ("encircle", {}), fx="bolt", material=None, story=""),  # 合围
     "hf_embroider": R("T2", "fortune", ["#1F7A72", "#E8C77A", "#8A6420"], ("suits", {}), fx="bolt", material=None, story=""),  # 神算

@@ -1,13 +1,20 @@
-"""名人堂称号纹章：线稿画笔 + 约 100 个纹章。
+"""名人堂称号纹章：线稿画笔 + 程序化纹章，以及剪影冲章（kind "path"）和通用容器 frame()。
+
+黑铁 45 个已换成剪影冲章（icon-pilot SPEC v0.3，2026-12-18），路径在 ui/assets/charges/；
+其余档位还用下面的程序化纹章，按批次替换，被替换的画法同批删掉。
 
 同一套绘制函数有两个出口，保证软件（SVG）和战报（Pillow）是同一张脸：
 - 位图：`P(ImageDraw.Draw(mask), cx, cy, r, k)` 画到 L 通道遮罩上（值 = 不透明度）；
 - 矢量：`svg(kind, params)` 用 `SvgDraw` 记录同样的图元，输出 viewBox 96 的 SVG。
 
 每个纹章函数在单位坐标 [-1, 1]（y 向下）里画，`P` 负责缩放、旋转和线宽。
-称号 → 纹章的对应关系在 `title_visual.py`。纯标准库，不依赖 numpy。
+称号 → 纹章的对应关系在 `title_visual.py`。纯标准库 + Pillow，不依赖 numpy。
 """
+import json
 import math
+import os
+import re
+
 TAU = math.tau
 
 class P:
@@ -90,12 +97,6 @@ def eye(p, rays=0, **k):
         t = -math.pi / 2 + (i - (rays - 1) / 2) * .38
         p.line([(math.cos(t) * .72, math.sin(t) * .72), (math.cos(t) * .98, math.sin(t) * .98)], 1.4)
 
-def lantern(p, **k):
-    p.line([(-.25, -.92), (.25, -.92)], 1.6); p.arc(0, -.92, .14, math.pi, TAU, 1.4)
-    p.poly([(-.4, -.75), (.4, -.75), (.5, .55), (-.5, .55)], 50, 1.8)
-    p.line([(-.62, .55), (.62, .55), (.5, .75), (-.5, .75)], 1.6, close=True)
-    p.poly([(0, -.35), (.16, 0), (0, .35), (-.16, 0)], 170, 1.0)
-
 def beacon(p, **k):
     p.poly([(-.35, .95), (.35, .95), (.2, -.1), (-.2, -.1)], 55, 1.6)
     p.line([(-.42, -.1), (.42, -.1)], 1.8)
@@ -172,12 +173,6 @@ def runes(p, rings=2, ticks=12, tri=True, **k):
         p.line(pts, 1.4, 255, True)
     p.circ(0, 0, .1, 0, fill=220)
 
-def hand(p, **k):
-    runes(p, ticks=8, tri=False)
-    for i in range(5):
-        t = -math.pi / 2 + (i - 2) * .34
-        p.line([(math.cos(t) * .1, math.sin(t) * .1 + .25), (math.cos(t) * .55, math.sin(t) * .55 + .25)], 2.2 - abs(i - 2) * .3)
-
 def spiral(p, turns=2.5, **k):
     pts = [(math.cos(t) * t / (turns * TAU) * .95, math.sin(t) * t / (turns * TAU) * .95) for t in [i / 120 * turns * TAU for i in range(121)]]
     p.line(pts, 1.6)
@@ -185,26 +180,6 @@ def spiral(p, turns=2.5, **k):
     for i in range(3):
         t = i * TAU / 3
         p.star(math.cos(t) * .95, math.sin(t) * .95, .12, .04, 4, wu=.8, fill=200)
-
-def coins(p, n=4, **k):
-    for i in range(n):
-        y = .7 - i * .26
-        p.d.ellipse  # noqa
-        pts = [(math.cos(t) * .62 + (i % 2) * .05, y + math.sin(t) * .16) for t in [j / 32 * TAU for j in range(32)]]
-        p.poly(pts, 60, 1.4)
-        p.line([(-.62 + (i % 2) * .05, y), (-.62 + (i % 2) * .05, y + .1)], 1.4)
-        p.line([(.62 + (i % 2) * .05, y), (.62 + (i % 2) * .05, y + .1)], 1.4)
-    p.circ(.55, -.55, .32, 1.6, fill=70); p.line([(.55, -.72), (.55, -.38)], 1.2, 200)
-
-def dice(p, faces=(5, 3), **k):
-    for j, f in enumerate(faces):
-        cx, cy, rr, ang = (-.38, .15, .48, -.25) if j == 0 else (.42, -.25, .4, .3)
-        sq = _rpts([(-rr, -rr), (rr, -rr), (rr, rr), (-rr, rr)], ang)
-        p.poly([(x + cx, y + cy) for x, y in sq], 55, 1.6)
-        pos = {1: [(0, 0)], 2: [(-.5, -.5), (.5, .5)], 3: [(-.5, -.5), (0, 0), (.5, .5)], 4: [(-.5, -.5), (.5, -.5), (-.5, .5), (.5, .5)],
-               5: [(-.5, -.5), (.5, -.5), (0, 0), (-.5, .5), (.5, .5)], 6: [(-.5, -.5), (.5, -.5), (-.5, 0), (.5, 0), (-.5, .5), (.5, .5)]}[f]
-        for x, y in _rpts([(x * rr, y * rr) for x, y in pos], ang):
-            p.circ(x + cx, y + cy, rr * .14, 0, fill=220)
 
 def suits(p, **k):
     # 黑桃 + 方块 + 红心 + 梅花 四个小符号
@@ -237,11 +212,6 @@ def tower(p, fallen=False, **k):
             p.poly([(x, .95), (x + .12, .78), (x + .24, .95)], 90, 1.0)
         p.line([(-.2, -.2), (.05, .2), (-.1, .45), (.15, .8)], 1.2, 220)
 
-def wave(p, n=3, amp=.16, **k):
-    for i in range(n):
-        y = -.5 + i * (1.0 / max(1, n - 1)) if n > 1 else 0
-        p.line([(-1 + j * .05, y + math.sin(j * .45 + i * 1.2) * amp) for j in range(41)], 1.8 - i * .3, 255 - i * 45)
-
 def surge(p, **k):
     for i in range(4):
         x0 = -.9 + i * .45
@@ -253,13 +223,6 @@ def chevrons(p, n=3, **k):
     for i in range(n):
         y = -.55 + i * .42
         p.poly([(-.85, y + .3), (0, y - .2), (.85, y + .3), (.85, y + .48), (0, y), (-.85, y + .48)], 80 - i * 15, 1.4)
-
-def flag(p, tails=True, **k):
-    p.line([(-.7, -1), (-.7, 1)], 2.0)
-    pts = [(-.7, -.9), (.9, -.75), (.55, -.35) if tails else (.9, -.3), (.9, .05) if tails else (.9, .05), (-.7, -.05)]
-    if tails: pts = [(-.7, -.9), (.9, -.85), (.6, -.45), (.9, -.05), (-.7, -.05)]
-    p.poly(pts, 60, 1.6)
-    p.circ(-.7, -1.02, .08, 0, fill=220)
 
 def pennants(p, n=3, **k):
     for i in range(n):
@@ -290,9 +253,6 @@ def knot(p, **k):
         p.line([(-1 + j * .05, math.sin(j * .3 + ph) * .45) for j in range(41)], 1.8, a)
     p.circ(0, 0, .14, 1.4, fill=160)
 
-def bolt(p, **k):
-    p.poly([(.2, -1), (-.45, .1), (-.05, .1), (-.25, 1), (.5, -.2), (.08, -.2), (.35, -1)], 80, 1.6)
-
 def flame(p, n=1, **k):
     for i in range(n):
         x = (i - (n - 1) / 2) * .55
@@ -302,11 +262,6 @@ def flame(p, n=1, **k):
         outline = [(x, s * -.95), (x + s * .18, s * -.45), (x + s * .5, s * -.1), (x + s * .48, s * .45), (x + s * .2, s * .9), (x - s * .2, s * .9), (x - s * .48, s * .45), (x - s * .38, s * .05), (x - s * .2, s * .25), (x - s * .15, s * -.3)]
         p.poly(outline, 60, 1.6)
         p.poly([(x, s * .1), (x + s * .18, s * .45), (x + s * .1, s * .8), (x - s * .1, s * .8), (x - s * .18, s * .45)], 150, 1.0)
-
-def ridge(p, **k):
-    p.poly([(-1, .8), (-.45, -.35), (-.2, .05), (.2, -.85), (.65, .0), (.8, -.2), (1, .8)], 55, 1.8)
-    p.line([(.2, -.85), (.08, -.45), (.24, -.35), (.12, .0)], 1.0, 180)
-    p.line([(-1, .8), (1, .8)], 1.0, 160)
 
 def leaves(p, n=3, **k):
     for i in range(n):
@@ -335,21 +290,6 @@ def cross(p, pulse=True, **k):
     if pulse:
         p.line([(-1.1, .0), (-.4, .0), (-.25, -.45), (-.05, .5), (.12, -.2), (.25, .0), (1.1, .0)], 1.4, 230)
 
-def clock(p, hands=(-1.2, .3), **k):
-    p.circ(0, 0, .85, 1.8, fill=40)
-    for i in range(12):
-        t = i / 12 * TAU
-        p.line([(math.cos(t) * .68, math.sin(t) * .68), (math.cos(t) * (.78 if i % 3 else .6), math.sin(t) * (.78 if i % 3 else .6))], 1.0, 200)
-    p.line([(0, 0), (math.cos(hands[0]) * .5, math.sin(hands[0]) * .5)], 2.0)
-    p.line([(0, 0), (math.cos(hands[1]) * .7, math.sin(hands[1]) * .7)], 1.2)
-    p.line([(-.12, -.95), (.12, -.95)], 2.0); p.line([(0, -.95), (0, -.86)], 1.6)
-
-def hourglass(p, **k):
-    p.line([(-.6, -.95), (.6, -.95)], 2.0); p.line([(-.6, .95), (.6, .95)], 2.0)
-    p.line([(-.5, -.95), (-.5, -.6), (-.08, 0), (-.5, .6), (-.5, .95)], 1.4)
-    p.line([(.5, -.95), (.5, -.6), (.08, 0), (.5, .6), (.5, .95)], 1.4)
-    p.poly([(-.3, .95), (.3, .95), (0, .55)], 150); p.poly([(-.25, -.5), (.25, -.5), (0, -.15)], 110)
-
 def staff(p, notes=3, **k):
     for i in range(5):
         y = -.4 + i * .2
@@ -360,13 +300,6 @@ def staff(p, notes=3, **k):
         p.circ(x, y, .12, 1.2, fill=220)
         p.line([(x + .11, y), (x + .11, y - .7)], 1.4)
     if notes >= 2: p.line([(xs[0] + .11, .25 - .7), (xs[-1] + .11, .25 - ((notes - 1) % 3) * .2 - .7)], 2.2)
-
-def tarot(p, **k):
-    p.poly([(-.55, -.95), (.55, -.95), (.55, .95), (-.55, .95)], 45, 1.8)
-    p.line([(-.42, -.82), (.42, -.82), (.42, .82), (-.42, .82)], .9, 170, True)
-    p.star(0, -.1, .36, .1, 4, wu=1.2, fill=160)
-    p.arc(0, .45, .22, math.pi, TAU, 1.2)
-    p.circ(0, -.1, .55, .8, 120)
 
 def masks(p, **k):
     for sgn, t in ((-1, -.2), (1, .2)):
@@ -403,15 +336,6 @@ def hexes(p, n=1, **k):
     else:
         for (x, y) in [(0, 0), (.6, .35), (-.6, .35), (0, -.7), (.6, -.35), (-.6, -.35), (0, .7)][:n]:
             hx(x, y, .34, 220, 40, 1.2)
-
-def arena(p, **k):
-    for i, r in enumerate((.95, .72, .5)):
-        p.arc(0, .35, r, math.pi, TAU, 1.6 - i * .3)
-    for i in range(7):
-        t = math.pi + (i + .5) / 7 * math.pi
-        p.line([(math.cos(t) * .5, .35 + math.sin(t) * .5), (math.cos(t) * .95, .35 + math.sin(t) * .95)], 1.0, 170)
-    p.line([(-1, .35), (1, .35)], 1.6)
-    crossed(P(p.d, p.cx, p.cy + p.r * .55, p.r * .35, p.k))
 
 def shears(p, **k):
     for sgn in (-1, 1):
@@ -500,12 +424,6 @@ def fist(p, **k):  # 战意：三道斜擦痕 + 拳印圆
     for i in range(3):
         p.line([(-.8 + i * .3, .8), (-.1 + i * .3, -.8)], 3.0 - i * .6)
     p.circ(.45, .2, .35, 1.4, fill=40)
-
-def compass(p, **k):
-    p.circ(0, 0, .85, 1.6); p.circ(0, 0, .65, .8, 150)
-    p.poly([(0, -1), (.15, 0), (0, 1), (-.15, 0)], 60, 1.4)
-    p.poly([(-1, 0), (0, .12), (1, 0), (0, -.12)], 30, 1.0)
-    p.poly([(0, -1), (.15, 0), (-.15, 0)], 200)
 
 def moon(p, **k):
     pts = [(math.cos(t) * .8, math.sin(t) * .8) for t in [math.pi * .35 + i / 30 * math.pi * 1.3 for i in range(31)]]
@@ -598,80 +516,11 @@ def denticle(p, **k):
         x = -.85 + i * .4
         p.poly([(x, -.98), (x + .14, -.75), (x + .28, -.98)], 140, .8)
 
-def comet(p, **k):
-    p.circ(.55, -.45, .2, 1.6, fill=180)
-    for i in range(4):
-        off = (i - 1.5) * .1
-        p.line([(.42 + off * .5, -.3 + off), (-.95 + off * .4, .7 + off)], 1.4 - abs(i - 1.5) * .3, 220 - abs(i - 1.5) * 50)
-
-def lanes(p, **k):
-    p.line([(-.95, .95), (-.95, -.6), (-.6, -.95), (.95, -.95)], 2.0)
-    p.line([(-.95, .95), (.95, -.95)], 2.0)
-    p.line([(-.6, .95), (.95, .95), (.95, -.6)], 2.0)
-    for (x, y) in ((-.95, -.95), (.95, .95)): p.circ(x * .82, y * .82, .1, 0, fill=200)
-
-def gear(p, teeth=10, **k):
-    pts = []
-    for i in range(teeth * 2):
-        t = i / (teeth * 2) * TAU
-        r = .92 if i % 2 == 0 else .74
-        pts += [(math.cos(t - .12) * r, math.sin(t - .12) * r), (math.cos(t + .12) * r, math.sin(t + .12) * r)]
-    p.poly(pts, 50, 1.4)
-    p.circ(0, 0, .38, 1.4); clock(P(p.d, p.cx, p.cy, p.r * .3, p.k))
-
-def scope(p, **k):  # 斥候：望远镜视野弧
-    p.arc(0, .9, 1.6, -math.pi * .7, -math.pi * .3, 1.2, 160)
-    p.arc(0, .9, 1.1, -math.pi * .75, -math.pi * .25, 1.6)
-    eye(P(p.d, p.cx, p.cy - p.r * .05, p.r * .45, p.k))
-
-def bubble(p, **k):
-    p.circ(0, 0, .92, 2.0, fill=25)
-    p.arc(0, 0, .72, math.pi * 1.1, math.pi * 1.45, 2.4, 230)
-    p.circ(.55, -.55, .1, 0, fill=200)
-    shield(P(p.d, p.cx, p.cy + p.r * .05, p.r * .42, p.k), inner=False)
-
 def bastion(p, **k):
     p.poly([(-.9, .9), (-.9, -.5), (-.6, -.5), (-.6, -.75), (-.3, -.75), (-.3, -.5), (.3, -.5), (.3, -.75), (.6, -.75), (.6, -.5), (.9, -.5), (.9, .9)], 50, 1.8)
     p.arc(0, .9, .32, math.pi, TAU, 1.6)
     for y in (-.15, .3):
         p.line([(-.9, y), (.9, y)], .8, 140)
-
-def thimble_star(p, **k):  # 峡谷新兵：一颗新星 + 起点线
-    p.star(0, -.15, .55, .2, 4, wu=1.6, fill=120)
-    p.line([(-1, .7), (1, .7)], 1.6); p.line([(-.4, .55), (-.4, .85)], 1.0); p.line([(.4, .55), (.4, .85)], 1.0)
-
-def path(p, **k):  # 开路者：虚线小径 + 旗
-    pts = [(-1, .9), (-.6, .55), (-.4, .65), (0, .2), (.3, .3), (.55, -.1)]
-    for i in range(len(pts) - 1):
-        a, b = pts[i], pts[i + 1]
-        p.line([a, ((a[0] * 2 + b[0]) / 3, (a[1] * 2 + b[1]) / 3)], 1.4)
-    flag(P(p.d, p.cx + p.r * .7, p.cy - p.r * .5, p.r * .45, p.k))
-
-def ready(p, **k):  # 枕戈待旦：竖起的剑 + 地平线日出
-    p.arc(0, .55, .55, math.pi, TAU, 1.4, 200)
-    for i in range(5):
-        t = math.pi + (i + .5) / 5 * math.pi
-        p.line([(math.cos(t) * .65, .55 + math.sin(t) * .65), (math.cos(t) * .85, .55 + math.sin(t) * .85)], 1.0, 170)
-    p.line([(-1, .55), (1, .55)], 1.6)
-    blade(P(p.d, p.cx, p.cy - p.r * .15, p.r * .7, p.k))
-
-def sentry(p, **k):  # 河道哨兵：眼 + 水纹
-    eye(P(p.d, p.cx, p.cy - p.r * .3, p.r * .55, p.k))
-    wave(P(p.d, p.cx, p.cy + p.r * .55, p.r * .9, p.k), n=2, amp=.12)
-
-
-def wavebreak(p, **k):  # 清线手：一刀横扫兵线（小方块被切开）
-    for i in range(6):
-        x = -.85 + i * .34
-        p.poly([(x - .1, -.1), (x + .1, -.1), (x + .1, .1), (x - .1, .1)], 150, 1.0)
-    p.line([(-1, .45), (1, -.45)], 2.4)
-    p.arc(0, 0, 1.0, -math.pi * .25, -math.pi * .05, 1.2, 170)
-
-def lanes_walk(p, **k):  # 兵线行者：三条路线箭头
-    for i, y in enumerate((-.55, 0, .55)):
-        p.line([(-1, y), (.6, y)], 1.6 - abs(i - 1) * .3)
-        p.poly([(.95, y), (.6, y - .16), (.6, y + .16)], 200)
-
 
 def ace(p, **k):  # 全歼：五个划掉的标记
     for i in range(5):
@@ -701,32 +550,6 @@ def undying(p, **k):  # 不灭：裂开但未碎的圆盾 + 中间一线光
     p.line([(0, -.88), (.1, -.4), (-.08, 0), (.12, .45), (0, .88)], 1.4, 230)
     p.circ(0, 0, .55, .9, 150)
 
-def grit(p, **k):  # 坚毅：深扎的旗杆 + 风
-    p.line([(-.2, -1), (-.2, .95)], 2.2)
-    p.poly([(-.2, -.9), (.85, -.7), (.6, -.45), (.85, -.2), (-.2, -.25)], 60, 1.4)
-    p.line([(-.7, .95), (.3, .95)], 2.0)
-    for i in range(3):
-        y = .1 + i * .25
-        p.line([(.15, y), (.95, y - .05)], 1.0, 170 - i * 40)
-
-def stopwatch(p, **k):  # 闪击
-    clock(P(p.d, p.cx, p.cy + p.r * .08, p.r * .85, p.k), hands=(-1.57, -.9))
-    for i in range(3):
-        y = -.2 + i * .25
-        p.line([(-1, y), (-.75, y)], 1.4, 220 - i * 50)
-
-
-def bricks(p, **k):  # 铁壁
-    for r in range(4):
-        y = -.8 + r * .42
-        off = .25 if r % 2 else 0
-        for i in range(-2, 3):
-            x = i * .5 + off - .25
-            if x < -1.05 or x + .46 > 1.25: continue
-            p.poly([(max(-1, x), y), (min(1, x + .46), y), (min(1, x + .46), y + .36), (max(-1, x), y + .36)], 50 if (r + i) % 2 else 90, 1.2)
-
-
-
 def blade(p, n=1, spread=.5, **k):
     if n == 1:
         pts = [(0, -1), (.09, -.78), (.09, .42), (-.09, .42), (-.09, -.78)]
@@ -735,18 +558,6 @@ def blade(p, n=1, spread=.5, **k):
     else:
         _fan(p, n, spread, True)
 
-
-def axe(p, **k):
-    p.line([(-.7, .95), (.45, -.75)], 2.2)
-    p.poly([(.1, -.55), (.35, -1.0), (.85, -.45), (.75, .05), (.35, -.1)], 70, 1.6)
-    p.arc(.35, -.45, .45, -.6, 1.0, 1.0, 170)
-
-def claws(p, n=3, **k):
-    for i in range(n):
-        x = (i - (n - 1) / 2) * .38
-        top, bot = (x + .22, -.95), (x - .22, .95)
-        p.poly([top, (x + .06, -.1), bot, (x - .02, .0)], 120, 1.0)
-    if n == 3: p.poly([(.75, .45), (.85, .7), (.75, .8), (.65, .7)], 200)
 
 def dragon(p, **k):
     p.poly([(-.95, 0), (0, -.62), (.95, 0), (0, .62)], 45, 1.8)
@@ -774,13 +585,6 @@ def _fan(p, n, spread, guard):
         p.poly(q, 70, 1.2)
     if guard: p.arc(pv[0], pv[1] + .05, .3, math.pi * 1.05, math.pi * 1.95, 1.8)
     p.circ(pv[0], pv[1] + .12, .09, 1.2, fill=200)
-
-def phoenix(p, **k):
-    for sgn in (-1, 1):
-        w = [(0, .25), (sgn * .35, -.1), (sgn * .75, -.85), (sgn * .7, -.45), (sgn * 1.0, -.55), (sgn * .8, -.15), (sgn * 1.0, -.1), (sgn * .55, .2)]
-        p.poly(w, 60, 1.4)
-    flame(P(p.d, p.cx, p.cy + p.r * .35, p.r * .5, p.k))
-
 
 def encircle(p, n=8, **k):  # 合围：一圈向内的箭头围住中心
     p.circ(0, 0, .16, 1.4, fill=200)
@@ -848,6 +652,9 @@ def _path(pts, close=False) -> str:
 def svg(kind: str, params: dict | None = None, small: bool = False) -> str:
     """纹章的 SVG（viewBox 0 0 96 96，currentColor 着色）。small=True：≤24px 用的简化版，
     去掉细线（线宽 < 1u 且不透明度 < 200 的装饰线），其余线加粗 1.4 倍，小图上不糊。"""
+    if kind == "path":                                    # 剪影冲章：大小两款同一条路径（本身就按 24px 的粗细画）
+        return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">'
+                f'<path d="{charge_d(params)}" fill="currentColor" fill-rule="evenodd"/></svg>')
     d = SvgDraw()
     DRAW[kind](P(d, 48, 48, 44, 1), **(params or {}))
     out = []
@@ -877,6 +684,148 @@ def svg(kind: str, params: dict | None = None, small: bool = False) -> str:
 def render(kind: str, params: dict | None, size: int, ss: int = 4):
     """位图出口：size×size 的 L 遮罩（纹章居中，半径 = size × 44/96），ss 倍超采样。"""
     from PIL import Image, ImageDraw
+    if kind == "path":
+        return _path_mask(charge_d(params), size, size / 96, ss=ss).resize((size, size), Image.LANCZOS)
     m = Image.new("L", (size * ss, size * ss), 0)
     DRAW[kind](P(ImageDraw.Draw(m), size / 2, size / 2, size * 44 / 96, ss), **(params or {}))
     return m.resize((size, size), Image.LANCZOS)
+
+
+# ---------------------------------------------------------------- 剪影冲章（kind "path"）+ 通用容器 frame()（icon-pilot SPEC v0.3 §1 / §2 / §6）
+# 冲章是 96 网格里的实心多边形（evenodd，镂空 ≤ 2），由 icon-pilot 管线统一到同一粗细（24px 下最小笔画 ≥ 6u、最小镂空 ≥ 4u）。
+# params = {"src": "seam:<名字>" | "gi:<game-icons 名字>"}；路径数据按许可分两份存（自绘 / game-icons CC BY 3.0 派生）：
+#   seamstress/ui/assets/charges/seam.json、seamstress/ui/assets/charges/gi.json，{src: {"d": ..., ...}}。
+_CHARGE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui", "assets", "charges")
+_CHARGES: dict | None = None
+
+
+def charges() -> dict:
+    """src → {"d", "author", "license", ...}（两份文件合并，按需读一次）。"""
+    global _CHARGES
+    if _CHARGES is None:
+        out = {}
+        for fn in ("seam.json", "gi.json"):
+            p = os.path.join(_CHARGE_DIR, fn)
+            if os.path.exists(p):
+                with open(p, encoding="utf-8") as f:
+                    out.update(json.load(f)["charges"])
+        _CHARGES = out
+    return _CHARGES
+
+
+def charge_d(params: dict) -> str:
+    return charges()[params["src"]]["d"]
+
+
+def _subpaths(d: str) -> list[list[tuple[float, float]]]:
+    """只认我们自己写出的 "Mx yLx y…Z" 多边形路径。"""
+    out = []
+    for sub in re.findall(r"M([^Z]*)Z", d):
+        nums = [float(v) for v in re.findall(r"-?\d+(?:\.\d+)?", sub)]
+        out.append(list(zip(nums[0::2], nums[1::2])))
+    return out
+
+
+KINDS = set(DRAW) | {"path"}
+
+# 黑铁 T3 容器：方形，右上切一个角，哑光钢边，平涂（SPEC §1）。铂金 / 钻石 / 宗师的容器等各自那一批再加。
+T3_OUTER = ((8, 8), (72, 8), (88, 24), (88, 88), (8, 88))
+T3_INNER = ((13, 13), (70, 13), (83, 26), (83, 83), (13, 83))
+IRON = "#5A606B"
+# 珐琅底色 / 冲章色：家族色相锚点（OKLCH）+ 每个称号在本家族里 ±10° 均匀铺开（按 fame_catalog 目录顺序）。
+# enamel L .44 C .11 / ink L .95 C .035（SPEC §3.2）。三色 token 正式落在 title_visual.colors() 之后改读那里。
+HUE = {"blade": 25, "epic": 55, "fortune": 92, "stitch": 140, "ward": 190, "rally": 250, "arcane": 300, "bond": 350,
+       "hallowed": 230, "weave": 70}
+ENAMEL, INK = (.44, .11), (.95, .035)
+
+
+def oklch(L: float, C: float, h: float) -> str:
+    a, b = C * math.cos(math.radians(h)), C * math.sin(math.radians(h))
+    l_, m_, s_ = L + .3963377774 * a + .2158037573 * b, L - .1055613458 * a - .0638541728 * b, L - .0894841775 * a - 1.2914855480 * b
+    l, m, s = l_ ** 3, m_ ** 3, s_ ** 3
+    lin = (4.0767416621 * l - 3.3077115913 * m + .2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - .3413193965 * s,
+           -.0041960863 * l - .7034186147 * m + 1.7076147010 * s)
+
+    def enc(v):
+        v = min(1.0, max(0.0, v))
+        return round(255 * (12.92 * v if v <= .0031308 else 1.055 * v ** (1 / 2.4) - .055))
+    return "#%02X%02X%02X" % tuple(enc(v) for v in lin)
+
+
+def title_hue(title_id: str) -> float:
+    from . import fame_catalog as F, title_visual as V
+    fam = V.TITLES[title_id].family
+    ids = [t for t in F.IDS if V.TITLES[t].family == fam]
+    n, i = len(ids), ids.index(title_id)
+    return HUE[fam] + (0 if n == 1 else -10 + 20 * i / (n - 1))
+
+
+def frame_colors(title_id: str) -> dict:
+    h = title_hue(title_id)
+    return {"rim": IRON, "enamel": oklch(*ENAMEL, h), "ink": oklch(*INK, h)}
+
+
+def _charge_tf(px: int) -> tuple[float, float]:
+    """冲章缩放和中心 y：≤ 28px 放大到压边（~95%），40 / 48 ~80%，≥ 64 留出边。"""
+    if px <= 28:
+        return 1.08, 48.0
+    if px < 64:
+        return .98, 48.0
+    return .90, 46.0
+
+
+def _poly(pts) -> str:
+    return "M" + "L".join(f"{_f(x)} {_f(y)}" for x, y in pts) + "Z"
+
+
+def frame(tier: str, family: str, title_id: str, px: int, src: dict | None = None) -> str:
+    """整枚徽章的 SVG（容器 + 珐琅底 + 冲章），颜色已算好。目前只有黑铁 T3。
+    src 缺省 = title_visual 里这个称号的冲章（必须是 kind "path"）。"""
+    if tier != "T3":
+        raise NotImplementedError(f"{tier} 容器还没定稿（SPEC §1，按批次铺开）")
+    if src is None:
+        from . import title_visual as V
+        kind, src = V.TITLES[title_id].emblem
+        assert kind == "path", title_id
+    c = frame_colors(title_id)
+    field = (f'<path d="{_poly(T3_OUTER)}" fill="{c["enamel"]}" transform="translate(48 48) scale(.9) translate(-48 -48)"/>'
+             if px <= 28 else f'<path d="{_poly(T3_INNER)}" fill="{c["enamel"]}"/>')
+    sc, cy = _charge_tf(px)
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{px}" height="{px}" viewBox="-4 -4 104 104">'
+            f'<path d="{_poly(T3_OUTER)}" fill="{c["rim"]}"/>{field}'
+            f'<path d="{charge_d(src)}" fill="{c["ink"]}" fill-rule="evenodd" '
+            f'transform="translate(48 {_f(cy)}) scale({_f(sc)}) translate(-48 -48)"/></svg>')
+
+
+def _path_mask(d: str, size: int, k: float, ox: float = 0, oy: float = 0, sc: float = 1, cy: float = 48, ss: int = 4):
+    """把剪影路径栅格化成 L 遮罩（evenodd：逐个子路径异或）。坐标：96 网格 → 像素 = ((x-48)*sc+48+ox)*k。"""
+    from PIL import Image, ImageChops, ImageDraw
+    big = size * ss
+    m = Image.new("L", (big, big), 0)
+    for pts in _subpaths(d):
+        one = Image.new("L", (big, big), 0)
+        ImageDraw.Draw(one).polygon([(((x - 48) * sc + 48 + ox) * k * ss, ((y - 48) * sc + cy + oy) * k * ss) for x, y in pts], fill=255)
+        m = ImageChops.logical_xor(m.convert("1"), one.convert("1")).convert("L")
+    return m
+
+
+def badge(title_id: str, px: int, ss: int = 4):
+    """frame() 的 Pillow 出口：px×px RGBA，和 SVG 同一套几何、同一组颜色（战报用）。"""
+    from PIL import Image, ImageDraw
+    from . import title_visual as V
+    r = V.TITLES[title_id]
+    if r.tier != "T3" or r.emblem[0] != "path":
+        raise NotImplementedError(title_id)
+    c = frame_colors(title_id)
+    k = px / 104                                      # viewBox -4 -4 104 104
+    big = px * ss
+    im = Image.new("RGBA", (big, big), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    tr = lambda pts, s=1.0: [(((x - 48) * s + 48 + 4) * k * ss, ((y - 48) * s + 48 + 4) * k * ss) for x, y in pts]
+    d.polygon(tr(T3_OUTER), fill=c["rim"])
+    d.polygon(tr(T3_OUTER, .9) if px <= 28 else tr(T3_INNER), fill=c["enamel"])
+    sc, cy = _charge_tf(px)
+    mask = _path_mask(charge_d(r.emblem[1]), px, k, ox=4, oy=4, sc=sc, cy=cy, ss=ss)
+    ink = Image.new("RGBA", (big, big), c["ink"])
+    im.paste(ink, (0, 0), mask)
+    return im.resize((px, px), Image.LANCZOS)

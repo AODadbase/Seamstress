@@ -13,7 +13,8 @@ These files are bundled with Seamstress but are **not** licensed under the GPL. 
 the "Credits" section of [README.md](README.md#credits) (generated from `assets/manifest.json` by `tools/gen_credits.py`):
 
 - Fonts in `seamstress/ui/assets/fonts/` (SIL Open Font License 1.1).
-- Icons from game-icons.net in `seamstress/ui/hof_icons.js` (CC BY 3.0).
+- Icons from game-icons.net in `seamstress/ui/hof_icons.js` and the title charges derived from them in
+  `seamstress/ui/assets/charges/gi.json` (also emitted into `seamstress/ui/title_emblems.js`) (CC BY 3.0; per-icon authors in the file).
 - Rider–Waite–Smith tarot images in `seamstress/ui/tarot/` (public domain).
 - Textures in `seamstress/ui/assets/tex/` (CC0 1.0).
 - The Gwen illustration used for the app icon and logo (author unknown), and the hand-drawn Gwen's scissors in

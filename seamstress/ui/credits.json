@@ -2,6 +2,17 @@
  "v": 1,
  "credits": [
   {
+   "author": "Delapouite, Skoll",
+   "license": "CC-BY-3.0",
+   "license_name": "CC BY 3.0",
+   "license_zh": "CC BY 3.0",
+   "license_url": "https://creativecommons.org/licenses/by/3.0/",
+   "source_url": "https://game-icons.net",
+   "files": [
+    "seamstress/ui/assets/charges/gi.json"
+   ]
+  },
+  {
    "author": "Lorc, Delapouite and contributors",
    "license": "CC-BY-3.0",
    "license_name": "CC BY 3.0",

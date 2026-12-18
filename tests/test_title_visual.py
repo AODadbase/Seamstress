@@ -33,7 +33,7 @@ def test_tier_counts_and_tier_rules():
     for tid in V.TITLES:
         v = V.visual(tid)
         assert v["family"] in V.FAMILIES and v["badge"]["shape"] == V.BADGE[v["tier"]]
-        assert v["emblem"]["kind"] in E.DRAW
+        assert v["emblem"]["kind"] in E.KINDS
         if v["tier"] in ("T1", "T0"):
             assert v["story"], tid                                 # 高档位都有一句来历
         if v["tier"] == "T3":
@@ -85,6 +85,14 @@ def _raster(svg: str, size: int, ss: int = 4):
                 d.ellipse((x - r - sw / 2, y - r - sw / 2, x + r + sw / 2, y + r + sw / 2), outline=255, width=max(1, round(sw)))
             else:
                 d.ellipse((x - r, y - r, x + r, y + r), fill=255)
+            continue
+        if A.get("fill-rule") == "evenodd":                   # 剪影冲章：逐个子路径异或
+            from PIL import ImageChops
+            for sub in re.findall(r"M([^Z]*)Z", A["d"]):
+                one = Image.new("L", im.size, 0)
+                ImageDraw.Draw(one).polygon([(float(a) * k, float(b) * k) for a, b in re.findall(r"(-?[\d.]+) (-?[\d.]+)", sub)], fill=255)
+                im = ImageChops.logical_xor(im.convert("1"), one.convert("1")).convert("L")
+            d = ImageDraw.Draw(im)
             continue
         pts = [(float(a) * k, float(b) * k) for a, b in re.findall(r"(-?[\d.]+) (-?[\d.]+)", A["d"])]
         if A.get("fill") == "none":
@@ -185,7 +193,89 @@ def test_skin_hooks_called_and_errors_fall_back(card_args, monkeypatch):
 
 
 def test_unused_emblem_kinds_still_draw():
-    """表里暂时没用到的纹章图元也要能两条出口都画（以后换纹章不踩坑）。"""
+    """表里没直接引用的图元（别的纹章的部件、PR 47 留下的备用图元）也要能两条出口都画。"""
     used = {V.visual(t)["emblem"]["kind"] for t in V.TITLES}
     for kind in sorted(set(E.DRAW) - used):
         assert _iou(_raster(E.svg(kind), 96), E.render(kind, None, 96)) >= .8, kind
+
+
+# PR 47 留下的、从没被任何称号引用过的备用图元。不属于黑铁换冲章的范围，留给 PM 决定去留（icons-t3 交审说明）。
+SPARE = {"fist", "ingots", "lattice", "sprigs", "stars"}
+
+
+def test_every_kind_is_used():
+    """SPEC §6：被冲章替换掉的程序化画法同批删掉。每个图元要么被某一行引用，要么是被引用图元的部件，要么在 SPARE 里。"""
+    import inspect
+    used = {V.visual(t)["emblem"]["kind"] for t in V.TITLES} - {"path"}
+    reach, todo = set(used), list(used)
+    while todo:
+        body = inspect.getsource(E.DRAW[todo.pop()]).split("\n", 1)[1]
+        for k in E.DRAW:
+            if k not in reach and re.search(r"\b%s\(" % k, body):
+                reach.add(k)
+                todo.append(k)
+    assert set(E.DRAW) - reach == SPARE
+
+
+# ================================================================ 剪影冲章（kind "path"）+ 通用容器（icon-pilot SPEC v0.3）
+def _area(p):
+    return sum(p[i][0] * p[i - 1][1] - p[i - 1][0] * p[i][1] for i in range(len(p))) / 2
+
+
+def test_t3_all_path_charges():
+    """黑铁 45 个全是剪影冲章；冲章 src 唯一（不两个称号共用一个图形）；都能在两份冲章文件里找到。"""
+    t3 = V.by_tier("T3")
+    assert len(t3) == 45 and all(V.TITLES[t].emblem[0] == "path" for t in t3)
+    srcs = [V.TITLES[t].emblem[1]["src"] for t in t3]
+    assert len(set(srcs)) == 45
+    assert set(srcs) == set(E.charges())                        # 文件里没有用不到的冲章
+    assert all(V.TITLES[t].emblem[0] != "path" for t in V.TITLES if t not in t3)
+
+
+def test_charge_files_split_by_license():
+    """自绘和 game-icons 派生分两份文件：前缀和许可对得上；game-icons 的每个冲章都记了图标名、作者、来源。"""
+    import json as _j
+    for fn, pre, lic in (("seam.json", "seam:", "LicenseRef-Seamstress-Original"), ("gi.json", "gi:", "CC-BY-3.0")):
+        with open(os.path.join(UI, "assets", "charges", fn), encoding="utf-8") as f:
+            doc = _j.load(f)
+        assert doc["license"] == lic and doc["grid"] == 96
+        for src, c in doc["charges"].items():
+            assert src.startswith(pre), src
+            assert re.fullmatch(r"(M-?[\d.]+ -?[\d.]+(L-?[\d.]+ -?[\d.]+)+Z)+", c["d"]), src
+            if pre == "gi:":
+                assert c["icon"] == src[3:] and c["author"] and c["source_url"].startswith("https://game-icons.net/"), src
+
+
+def test_charge_geometry():
+    """冲章在 70u 框里（24px ×1.08 后最多压边约 3u）；镂空 ≤ 2（子路径方向和外轮廓相反的就是镂空）。"""
+    for t in V.by_tier("T3"):
+        subs = E._subpaths(E.charge_d(V.TITLES[t].emblem[1]))
+        xs = [x for p in subs for x, _ in p]
+        ys = [y for p in subs for _, y in p]
+        assert min(xs) >= 12.5 and max(xs) <= 83.5 and min(ys) >= 12.5 and max(ys) <= 83.5, t
+        signs = [_area(p) > 0 for p in subs]
+        outer = max(set(signs), key=signs.count)
+        assert sum(1 for g in signs if g != outer) <= 2, t
+
+
+def test_frame_svg_and_badge():
+    """frame()：黑铁切角方容器 + 珐琅底 + 冲章，颜色由家族色相算出（enamel L .44 / ink L .95）；badge() 是同一张脸的 Pillow 出口。"""
+    for t in ("hf_shears", "hf_lace", "hf_warp"):
+        r = V.TITLES[t]
+        c = E.frame_colors(t)
+        for px in (24, 40, 96):
+            s = E.frame("T3", r.family, t, px)
+            assert s.startswith("<svg") and f'width="{px}"' in s and c["enamel"] in s and c["ink"] in s and E.IRON in s
+        im = E.badge(t, 96)
+        assert im.size == (96, 96) and im.mode == "RGBA"
+        assert im.getpixel((4, 48))[3] == 0                    # 容器外透明
+        want = tuple(int(c["enamel"][i:i + 2], 16) for i in (1, 3, 5))
+        assert max(abs(a - b) for a, b in zip(im.getpixel((18, 78))[:3], want)) <= 3   # LANCZOS 缩小差 1–2
+    with pytest.raises(NotImplementedError):
+        E.frame("T2", "blade", "hf_steel_needle", 40)
+
+
+def test_frame_hues_stay_in_family_band():
+    """SPEC §3：称号色相在本家族锚点 ±10° 内（称号之间靠冲章区分，不靠颜色；蓝族在 sRGB 边界上会夹成几乎同色，这是预期）。"""
+    for t in V.by_tier("T3"):
+        assert abs(E.title_hue(t) - E.HUE[V.TITLES[t].family]) <= 10, t
