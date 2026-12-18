@@ -60,6 +60,7 @@ class CloudBot:
         self.work_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="report")
         self.poster = poster or self._post
         self.voice_lock: dict = {}
+        self._ai_usage = None
         self.auth_failed = False
         self.tasks: set = set()                       # 建议 2：后台任务留着引用（asyncio 只弱引用任务，没人引用可能被回收）
         # REVIEW-2 R5：从什么时候开始"看不见"（断线 / 某个服务器 unavailable）。重连后才发现离开语音的人，离开时刻按这个算
@@ -80,6 +81,10 @@ class CloudBot:
         @c.event
         async def on_ready():
             log.info("已连上 Discord：%s，%d 个服务器", c.user, len(c.guilds))
+            cfg = self.cfg
+            if cfg.voice:
+                ai = [n for n, v in (("DeepSeek 写词", cfg.deepseek_key), ("Azure 配音", cfg.azure_key and cfg.azure_region)) if v]
+                log.info("语音播报：%s", ("AI 版（" + " + ".join(ai) + "）") if cfg.ai_on else "经典版（espeak-ng）")
             for g in c.guilds:
                 if getattr(g, "unavailable", False) and self.disconnected_at is not None:
                     self.unavailable_at.setdefault(str(g.id), self.disconnected_at)   # 恢复时离开时刻还按断线的时刻算
@@ -300,7 +305,8 @@ class CloudBot:
         return True
 
     async def speak(self, rep, guild_id, channel_id) -> str:
-        """经典版语音播报：用这条常驻网关连接进频道念完离开（voice.play_in）。同一服务器同一时间只播一个。"""
+        """语音播报：用这条常驻网关连接进频道念完离开（voice.play_in）。同一服务器同一时间只播一个。
+        env 里填了 DeepSeek / Azure 密钥 → AI 版（voice.cloud_clip；出错这一局退回经典版），否则经典版（espeak-ng）。"""
         from seamstress import discord_bot, voice
         guild = self.client.get_guild(int(guild_id))
         ch = guild.get_channel(int(channel_id)) if guild else None
@@ -313,21 +319,37 @@ class CloudBot:
         async with lock:
             g = self.cfg.report_settings(channel_id)
             try:
-                script, clip = await loop.run_in_executor(self.work_pool, voice.classic_clip, g, rep)
+                script, clip, settle = await loop.run_in_executor(self.work_pool, voice.cloud_clip, g, rep, self.ai_usage())
             except Exception:
                 log.warning("语音合成出错", exc_info=True)
                 return "tts_failed"
             if clip is None:
+                await loop.run_in_executor(self.work_pool, settle, "skip")
                 log.info("这一局不播（%s）", script.get("skip") or "no_clip")
                 return "skip"
             mid = adapter.match_id(rep)
 
             def claim(ch_id, gid=""):
                 return discord_bot.voice_claim(self.cfg.relay_url, self.cfg.discord_token, ch_id, mid, guild_id=gid)
-            code = await voice.play_in(self.lib, guild, ch, self.client.user.id, clip.pcm, clip.seconds,
-                                       time.monotonic() + VOICE_DEADLINE_S, claim=claim)
-            log.info("语音播报：%s", code)
+            code = "error"
+            try:
+                code = await voice.play_in(self.lib, guild, ch, self.client.user.id, clip.pcm, clip.seconds,
+                                           time.monotonic() + VOICE_DEADLINE_S, claim=claim)
+            finally:
+                await loop.run_in_executor(self.work_pool, settle, code)     # 写用量文件（可能等文件锁）：不占事件循环
+            ai = script.get("ai") or "classic"
+            log.info("语音播报：%s（%s%s）", code, ai, "，" + script["ai_error"] if script.get("ai_error") else "")
             return code
+
+    def ai_usage(self):
+        """AI 版每日用量：记在服务的数据目录（systemd StateDirectory = /var/lib/seamstress-cloudbot）。经典版 → None。"""
+        if not self.cfg.ai_on:
+            return None
+        if self._ai_usage is None:
+            from seamstress import ai_voice
+            d = os.environ.get("STATE_DIRECTORY") or os.environ.get("HOME") or "/tmp"
+            self._ai_usage = ai_voice.shared_usage(os.path.join(d.split(":")[0], ai_voice.USAGE_FILE))
+        return self._ai_usage
 
     def run(self) -> None:
         self.client.run(self.cfg.discord_token, log_handler=None)

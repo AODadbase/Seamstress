@@ -1108,3 +1108,20 @@ def classic_clip(g: dict, rep, engine=None) -> tuple:
     if eng is None or voice is None:
         return {"text": "", "ids": {}, "skip": "no_voice"}, None
     return vc._classic_clip(rep, lang, eng, voice, settings(g)["volume"])
+
+
+def cloud_clip(g: dict, rep, usage=None, engine=None) -> tuple:
+    """云端机器人用：按设置 g 合成这一局 → (script, clip | None, settle)。
+    g 里 voice_engine_mode = ai 时走和客户端同一套 AI 版（`VoiceCast.make_clip`：DeepSeek 写词、Azure 念；只填一个也行；
+    任何失败 → 这一局用经典版 espeak-ng，原因在 script["ai"]），否则就是 `classic_clip`。
+    usage：AI 每日用量（ai_voice.Usage，云端放在自己的数据目录里）；settle(code) 在播完后调，没播出去就撤回预记的那一局。"""
+    import types
+    vc = VoiceCast(types.SimpleNamespace(general=dict(g or {})), engine=engine, usage=usage)
+    if not vc.ai_on():
+        script, clip = classic_clip(g, rep, engine=engine)
+        return script, clip, (lambda code: None)
+    eng, voice, lang, _why = vc.choose()
+    if (eng is None or voice is None) and not vc._ai_speaks():
+        return {"text": "", "ids": {}, "skip": "no_voice"}, None, (lambda code: None)
+    script, clip = vc.make_clip(rep, lang, eng, voice, settings(g)["volume"], kind="game")
+    return script, clip, (lambda code: vc._settle(script, code))

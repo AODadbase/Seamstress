@@ -178,17 +178,17 @@ def test_speak_reuses_the_gateway_connection():
     bot.client.get_guild = lambda gid: guild if gid == G else None
     rep = adapter.build_report(FIX["match"], FIX["timeline"], [PA])
     clip = tts.Clip(pcm=b"\0" * 3840, seconds=0.05, voice=tts.Voice("x", "x", "en-US", "fake"), text="hi")
-    orig = V.classic_clip
-    claims = []
+    orig = V.cloud_clip
+    claims, settled = [], []
     import seamstress.discord_bot as D
     orig_claim = D.voice_claim
-    V.classic_clip = lambda g, r: ({"text": "hi", "skip": ""}, clip)
+    V.cloud_clip = lambda g, r, u: ({"text": "hi", "skip": ""}, clip, settled.append)
     D.voice_claim = lambda relay, token, ch_id, mid, **kw: claims.append((ch_id, mid, kw.get("guild_id"))) or True
     try:
         code = asyncio.run(bot.speak(rep, G, VC))
     finally:
-        V.classic_clip, D.voice_claim = orig, orig_claim
-    assert code == "ok"
+        V.cloud_clip, D.voice_claim = orig, orig_claim
+    assert code == "ok" and settled == ["ok"]
     assert [e[0] for e in lib.log] == ["join", "play", "leave"]       # 没有新开网关（没有 client / login）
     assert claims == [(str(VC), "5300000001", str(G))]
 
