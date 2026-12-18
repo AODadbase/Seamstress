@@ -45,58 +45,73 @@ Open [Releases](../../releases/latest) and download from **Assets**:
 | Your computer | Download |
 |---|---|
 | Windows 10 / 11 | `Seamstress-Setup.exe` |
-| Mac (M1 / M2 / M3 / M4 chip, macOS 14.2 or later) | `Seamstress.dmg` |
+| Mac with an M-series chip, macOS 14.2+ | `Seamstress.dmg` |
 
 ### 2. Install
 
-- **Windows**: double-click the installer and keep pressing Next. If "Windows protected your PC" appears, press **More info → Run anyway**.
-- **Mac**: drag Seamstress into Applications. If it won't open, **right-click → Open**. When asked about "System Audio Recording", press **Allow**.
+**Windows**
+- Double-click the installer. Keep pressing Next.
+- If "Windows protected your PC" appears: press **More info → Run anyway**.
 
-### 3. First launch
+**Mac**
+- Drag Seamstress into Applications.
+- If it won't open: right-click Seamstress → **Open**.
+- When asked about "System Audio Recording": press **Allow**.
 
-A setup guide opens. Only the first two pages matter:
+### 3. First launch: a 5-page guide
 
-1. **Language**: pick one.
-2. **Music player**: pick the app you listen with and press **Test**. If you hear a song, press **I can hear it, use this player**.
+| Page | What it is | What to do | What you get |
+|---|---|---|---|
+| Language | The app's language | Pick one, Next | The app uses it |
+| Player | The app that plays music | Pick one, press **Test** | Hear it? Press **I can hear it, use this player** |
+| Moments | When the music changes | Nothing, Next | All stay on |
+| Switching rules | When to switch songs | Nothing, Next | Defaults are used |
+| Playing with friends | Party sync and reports | Press **Done** | You hear the same song as your party |
 
-On the other pages just press **Skip this step** / **Maybe later**; you can change everything later. At the end press **Start**.
+On the last page press **Start**. You can change everything later in **⚙ Settings**.
 
 ### 4. Play
 
-Open League and play as usual. Just leave Seamstress open.
+- Open League and play as usual.
+- Just leave Seamstress open.
+- The "Client" light at the top turns green: connected.
+- League's own background music is turned off.
+- You may still hear it in your first game. From the next game it's gone.
+- Quit Seamstress and League's music comes back.
 
-- The "Client" light at the top turns green = connected.
-- League's own background music is turned off and comes back when you quit Seamstress. You may still hear it in your first game; from the next game it's gone.
-
-### 5. The 5 things you need to know
+### 5. Only 5 things to know
 
 **Change a song**
-- What it is: each card is a moment (champ select, first blood, Baron, pentakill, victory, …) and shows what plays then.
-- How: click the card → pick a playlist or a song on the right.
-- What happens: next time that moment comes, your pick plays.
+- What: each card is a moment, like first blood or Baron.
+- How: click the card. Pick a playlist or song on the right.
+- Result: next time, that moment plays your pick.
 
 **Turn a moment off**
-- What it is: you don't want the music to change at some moment.
-- How: press **Manage scenes** (or `Ctrl+E`), switch that moment off, then press **Done**.
-- What happens: at that moment the music doesn't change; the current song keeps playing.
+- What: you don't want music to change at some moment.
+- How: press **Manage scenes**, or `Ctrl+E`.
+- Switch that moment off. Press **Done**.
+- Result: the music no longer changes then.
 
 **Change the player**
-- What it is: which app plays the music.
-- How: **⚙ Settings → Player**, pick one and press **Test**.
-- What happens: from then on it plays everything. Each player keeps its own playlists, so nothing is lost if you switch back.
+- What: the app that plays your music.
+- How: **⚙ Settings → Player**, then press **Test**.
+- Result: it plays everything from now on.
 
 **Listen with friends**
-- What it is: when friends with Seamstress are in your party, you all hear the same song at the same time.
-- How: it's on by default. To turn it off: **⚙ Settings → Party sync**.
-- What happens: when off, you only hear your own music.
+- What: your whole party hears the same song.
+- How: it's on by default. Turn it off in **⚙ Settings → Party sync**.
+- Result: when off, you only hear your own music.
+- Your friends need Seamstress too.
 
 **Discord reports**
-- What it is: after each game, a report image is posted to a Discord channel.
-- How: **⚙ Settings → Report / Overlay → Report with buttons**, press **Add Seamstress to a server**, pick the server, authorize, then pick a channel.
-- What happens: after every game, the report appears in that channel.
-- No admin rights on the server? See [Post-game report on Discord](#post-game-report-on-discord): use `/connect`, or send the link to an admin.
+- What: a report is posted to a channel after each game.
+- How to turn it on:
+  1. **⚙ Settings → Report / Overlay**, pick **Report with buttons**.
+  2. Press **Add Seamstress to a server**. Pick the server, authorize.
+  3. Back in the app, pick a channel. Press **Send a test**.
+- No admin rights? See [Post-game report on Discord](#post-game-report-on-discord).
 
-You can ignore everything else; the defaults work. For more, see [Features](#features).
+You can ignore everything else. The defaults work.
 
 ---
 
