@@ -553,6 +553,7 @@ select.field option{background:#16204a;color:#fff}
 .modal .hd b{letter-spacing:.15em;font-size:16px}
 .modal .bd{flex:1;overflow:auto;padding:8px 22px 18px}
 .modal .ft{display:flex;justify-content:flex-end;gap:10px;padding:14px 22px;border-top:1px solid var(--line)}
+#wzft .wz-skip{margin-right:auto}   /* 「跳过引导」固定在左下角，每页同一位置 */
 .set{display:flex;gap:0;min-height:0;flex:1}
 .set nav{width:170px;flex:none;padding:14px 10px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:4px}
 .set nav button{text-align:left;padding:9px 12px;border-radius:8px;color:var(--muted);font-size:13px;letter-spacing:.08em}
@@ -2171,6 +2172,9 @@ function renderSettings() {
     row(t('language'), selCtl(Object.entries(LANGS), g.language || LANG, v => g.language = v), t('lang_d'));
     row(t('motion_level'), selCtl([['full', t('motion_full')], ['lite', t('motion_lite')], ['off', t('motion_off')]], g.motion_level || 'full', v => g.motion_level = v), t('motion_level_d'));
     row(t('title_frame'), selCtl([['on', t('title_frame_on')], ['ribbon', t('title_frame_ribbon')], ['off', t('title_frame_off')]], g.title_frame || 'on', v => g.title_frame = v), t('title_frame_d'));
+    const rw = el('button', 'btn', t('wz_replay_go')); rw.type = 'button';
+    rw.onclick = () => { closeSettings(); openWizard(true); };
+    row(t('wz_replay'), rw, t('wz_replay_d'));
     presetCard(card()); box = null;
   } else if (curSec === 'player') {
     card().append(playerPicker(g, () => renderSettings()));
@@ -2489,10 +2493,19 @@ function guessLang() {
 }
 // 向导只给新用户：没选过语言，或者没确认过播放器。老用户（两样都有）升级后不会再弹
 function wizardNeeded(s) { return !!(s && s.general && (!s.general.language || !s.general.player_confirmed)); }
-function openWizard() {
+function openWizard(replay) {
   wzG = {language: SET.general.language || 'en', player: SET.general.player || 'netease'};
   if (!SET.general.language) { LANG = wzG.language; applyI18n(); toggleLog(true); loadMoments(); }
-  wzStep = SET.general.language ? 1 : 0; renderWizard(); $('#wizard').classList.add('on');
+  wzStep = SET.general.language && !replay ? 1 : 0; renderWizard(); $('#wizard').classList.add('on');
+}
+// George 2026-12-18："确保用户一定有跳过的权利"：每一页左下角都有「跳过引导」，Esc 也算；跳过 = 保留当前的语言和播放器默认值、记为已看过（以后不再弹），
+// 设置 › 通用里可以「再看一遍」
+const wzOpen = () => $('#wizard').classList.contains('on');
+async function skipWizard() {
+  if (wzStep === 1) api('player_stop', {player: wzG.player}).catch(() => {});
+  $('#wizard').classList.remove('on');
+  SET = await api('settings_save', {general: {player_confirmed: true, language: wzG.language}});
+  setLang(wzG.language); loadMoments();
 }
 // 2.2.x 向导 4 页（George 2026-12-18：只讲一定要知道的，每件事三短句：干什么 / 怎么改 / 改了会）。
 // 场景开关页、切歌规则页去掉了：新手直接用默认值（和以前一路点"下一步"得到的设置一样）。
@@ -2515,6 +2528,7 @@ function renderWizard() {
   if (wzStep < WZ_STEPS) b.append(el('div', 'step', t('wz_step', {a: wzStep + 1, b: WZ_STEPS})));
   const btn = (txt, cls, fn) => { const x = el('button', 'btn ' + cls, txt); x.onclick = fn; f.append(x); return x; };
   const back = () => btn(t('back'), 'ghost', () => { wzStep--; renderWizard(); });
+  if (wzStep < WZ_STEPS) btn(t('wz_skip_all'), 'ghost wz-skip', skipWizard);
   if (wzStep === 0) {
     b.append(el('h2', null, t('wz_lang')));
     const g = el('div', 'langs');
@@ -2563,7 +2577,6 @@ function renderWizard() {
     opt(t('wzx_dc'), wzTrio(t('wzx_dc_what'), t('wzx_dc_how'), t('wzx_dc_then')), '', dc);
     b.append(box);
     back();
-    btn(t('wzx_skip'), 'ghost', () => finishWizard());
     btn(t('wzx_done'), 'fill', () => finishWizard({party_sync: !!wzG.party_sync}));
   } else {
     b.append(el('h2', null, t('wz_done')));
@@ -2713,7 +2726,8 @@ async function poll() {
 }
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
-  if ($('#settings').classList.contains('on')) closeSettings();
+  if (wzOpen()) { if (wzStep < WZ_STEPS) skipWizard(); else $('#wizard').classList.remove('on'); }
+  else if ($('#settings').classList.contains('on')) closeSettings();
   else if ($('#diag').classList.contains('on')) $('#diag').classList.remove('on');
   else if ($('#party').classList.contains('on')) closeParty();
   else closeDrawer();

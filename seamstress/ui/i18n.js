@@ -4197,7 +4197,6 @@ const I18N_FLOW = {
     wzx_party_own: "需要一个中转，在 设置 › 组排同步 里 3 步就好。",
     wzx_dc: "Discord 战报",
     wzx_dc_go: "完成后去设置",
-    wzx_skip: "以后再说",
     wzx_done: "完成"},
   en: {
     relay2_title: "Relay",
@@ -4338,7 +4337,6 @@ const I18N_FLOW = {
     wzx_party_own: "Needs a relay: three steps in Settings › Party sync.",
     wzx_dc: "Discord reports",
     wzx_dc_go: "Set up after this",
-    wzx_skip: "Maybe later",
     wzx_done: "Done"},
   es: {
     relay2_title: "Relé",
@@ -4479,7 +4477,6 @@ const I18N_FLOW = {
     wzx_party_own: "Necesita un relé: tres pasos en Ajustes › Sincronización de grupo.",
     wzx_dc: "Informes en Discord",
     wzx_dc_go: "Configurar después",
-    wzx_skip: "Quizá luego",
     wzx_done: "Listo"},
   ja: {
     relay2_title: "リレー",
@@ -4620,7 +4617,6 @@ const I18N_FLOW = {
     wzx_party_own: "リレーが必要です：設定 › パーティー同期 で 3 ステップ。",
     wzx_dc: "Discord レポート",
     wzx_dc_go: "このあと設定する",
-    wzx_skip: "あとで",
     wzx_done: "完了"},
   ko: {
     relay2_title: "릴레이",
@@ -4761,7 +4757,6 @@ const I18N_FLOW = {
     wzx_party_own: "릴레이가 필요합니다: 설정 › 파티 동기화에서 3단계.",
     wzx_dc: "Discord 리포트",
     wzx_dc_go: "이어서 설정",
-    wzx_skip: "나중에",
     wzx_done: "완료"},
 };
 for (const k in I18N_FLOW) Object.assign(I18N[k], I18N_FLOW[k]);
@@ -5206,7 +5201,8 @@ for (const k in I18N_UPD) Object.assign(I18N[k], I18N_UPD[k]);
 // 2.2.x 新手向导 4 页（George 2026-12-18："只讲一定要知道的，短句说干什么、怎么改、改了会怎样"）。
 // 每件事三行：wz_l_* 是行首小标签；wz_p_* = 播放器页；wz_k*_ = "只需要知道这 3 件事"页；wzx_*_what/how/then = 和朋友一起玩页的两行。
 const I18N_WZ4 = {
-  zh: {wz_l_what: '干什么', wz_l_how: '怎么改', wz_l_then: '改了会',
+  zh: {wz_skip_all: '跳过引导', wz_replay: '新手引导', wz_replay_d: '从头再看一遍开头的几步。', wz_replay_go: '再看一遍',
+       wz_l_what: '干什么', wz_l_how: '怎么改', wz_l_then: '改了会',
        wz_p_what: '用哪个软件放歌。', wz_p_how: '选一个，点「试播」，听到就确认。', wz_p_then: '之后的歌都由它来放。',
        wz_k_title: '只需要知道这 3 件事',
        wz_k1_t: '换歌', wz_k1_what: '每张卡片是一个场景，比如第一滴血、大龙。', wz_k1_how: '点卡片，在右边选歌单或歌。', wz_k1_then: '下次这个场景就放你选的。',
@@ -5215,7 +5211,8 @@ const I18N_WZ4 = {
        wzx_sub: '这一页可以跳过，以后都能改。',
        wzx_party_what: '组队时，大家听同一首歌。', wzx_party_how: '用右边的开关。朋友也要装 Seamstress。', wzx_party_then: '关掉后只放你自己的歌。',
        wzx_dc_what: '每局打完，频道里发一张战报。', wzx_dc_how: '点「现在设置」，按提示选好频道。', wzx_dc_then: '之后每局自动发。'},
-  en: {wz_l_what: 'What', wz_l_how: 'How', wz_l_then: 'Then',
+  en: {wz_skip_all: 'Skip guide', wz_replay: 'Beginner guide', wz_replay_d: 'Go through the first steps again.', wz_replay_go: 'Show again',
+       wz_l_what: 'What', wz_l_how: 'How', wz_l_then: 'Then',
        wz_p_what: 'The app that plays your music.', wz_p_how: 'Pick one, press Test, confirm if you hear it.', wz_p_then: 'It plays all your music from now on.',
        wz_k_title: 'Only 3 things to know',
        wz_k1_t: 'Change a song', wz_k1_what: 'Each card is a moment, like First Blood or Baron.', wz_k1_how: 'Press a card, pick a playlist or song.', wz_k1_then: 'That moment plays your pick.',
@@ -5224,7 +5221,8 @@ const I18N_WZ4 = {
        wzx_sub: 'You can skip this page and change it later.',
        wzx_party_what: 'Your party hears the same song.', wzx_party_how: 'Use the switch. Friends need Seamstress too.', wzx_party_then: 'Off: you only hear your own music.',
        wzx_dc_what: 'A report is posted after each game.', wzx_dc_how: 'Press Set up now and pick a channel.', wzx_dc_then: 'Every game is posted automatically.'},
-  es: {wz_l_what: 'Qué', wz_l_how: 'Cómo', wz_l_then: 'Luego',
+  es: {wz_skip_all: 'Saltar guía', wz_replay: 'Guía de inicio', wz_replay_d: 'Vuelve a ver los primeros pasos.', wz_replay_go: 'Ver otra vez',
+       wz_l_what: 'Qué', wz_l_how: 'Cómo', wz_l_then: 'Luego',
        wz_p_what: 'La app que pone tu música.', wz_p_how: 'Elige una, pulsa Probar y confirma si suena.', wz_p_then: 'Desde ahora pone toda tu música.',
        wz_k_title: 'Solo 3 cosas que saber',
        wz_k1_t: 'Cambiar una canción', wz_k1_what: 'Cada tarjeta es un momento: Primera sangre, Barón…', wz_k1_how: 'Pulsa una tarjeta y elige lista o canción.', wz_k1_then: 'Ese momento sonará con tu elección.',
@@ -5233,7 +5231,8 @@ const I18N_WZ4 = {
        wzx_sub: 'Puedes saltar esta página y cambiarlo luego.',
        wzx_party_what: 'Todo el grupo oye la misma canción.', wzx_party_how: 'Usa el interruptor; tus amigos necesitan Seamstress.', wzx_party_then: 'Apagado: solo oyes tu música.',
        wzx_dc_what: 'Tras cada partida se publica un informe.', wzx_dc_how: 'Pulsa Configurar ahora y elige un canal.', wzx_dc_then: 'Cada partida se publica sola.'},
-  ja: {wz_l_what: '何をする', wz_l_how: '変え方', wz_l_then: '変えると',
+  ja: {wz_skip_all: 'ガイドをスキップ', wz_replay: 'はじめてガイド', wz_replay_d: '最初の手順をもう一度見る。', wz_replay_go: 'もう一度見る',
+       wz_l_what: '何をする', wz_l_how: '変え方', wz_l_then: '変えると',
        wz_p_what: '曲を流すアプリ。', wz_p_how: '選んで「テスト再生」、聞こえたら決定。', wz_p_then: 'これからはこのアプリで流れる。',
        wz_k_title: '知っておくのはこの 3 つだけ',
        wz_k1_t: '曲を変える', wz_k1_what: 'カード 1 枚が 1 つのシーン。ファーストブラッドなど。', wz_k1_how: 'カードを押して、プレイリストか曲を選ぶ。', wz_k1_then: '次からそのシーンで選んだ曲が流れる。',
@@ -5242,7 +5241,8 @@ const I18N_WZ4 = {
        wzx_sub: 'このページは飛ばせます。あとで変えられます。',
        wzx_party_what: 'パーティー全員で同じ曲を聞く。', wzx_party_how: '右のスイッチ。仲間にも Seamstress が必要。', wzx_party_then: 'オフにすると自分の曲だけ。',
        wzx_dc_what: '毎試合のあと、チャンネルにレポートを投稿。', wzx_dc_how: '「今すぐ設定」でチャンネルを選ぶ。', wzx_dc_then: '以後は毎試合自動で投稿。'},
-  ko: {wz_l_what: '무엇', wz_l_how: '바꾸는 법', wz_l_then: '바꾸면',
+  ko: {wz_skip_all: '가이드 건너뛰기', wz_replay: '처음 가이드', wz_replay_d: '처음 단계를 다시 봅니다.', wz_replay_go: '다시 보기',
+       wz_l_what: '무엇', wz_l_how: '바꾸는 법', wz_l_then: '바꾸면',
        wz_p_what: '음악을 틀어 줄 앱.', wz_p_how: '하나 골라 테스트 재생, 들리면 확인.', wz_p_then: '앞으로 이 앱이 음악을 틀어요.',
        wz_k_title: '이 3가지만 알면 돼요',
        wz_k1_t: '곡 바꾸기', wz_k1_what: '카드 하나가 한 장면이에요. 첫 번째 킬 같은.', wz_k1_how: '카드를 눌러 플레이리스트나 곡을 고르세요.', wz_k1_then: '다음부터 그 장면에 고른 곡이 나와요.',
