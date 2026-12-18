@@ -360,6 +360,9 @@ const EMB = {
     K.p(wave(K.r0, K.x1, K.h - 5, 1.4, 16), 'draw', .3, .5, {st: K.d1, sw: 1, so: .7})],
   hf_little_seamstress: K => [K.f(HEART, 'fade', .35, .3, K.d1, .3) + K.p(HEART, 'draw', .05, .45, {st: K.mist, sw: 1.1, so: .9}) + K.p('M6.6 9.2 C8 7.6 10 9 10 10.6 C10 12.2 12 12.6 13.4 11.2', 'draw', .3, .3, {st: K.lav, sw: .9})
     + K.g(K.star4(16, 4, 2.4, K.mist), 'pop', .55, .2), ''],
+  // 乱斗之王：冰原上唯一一条长桥（桥拱 + 桥面），桥心上方一顶小冠落定
+  hf_aram_king: K => [K.p('M1 16.6 H19', 'draw', .02, .25, {st: K.d1, sw: 1.2}) + K.p('M2.4 16.6 Q10 9.4 17.6 16.6', 'draw', .1, .3, {st: K.LC, sw: 1.1})
+    + K.f('M6.6 8.2 L7.4 3.8 L9 6 L10 2.6 L11 6 L12.6 3.8 L13.4 8.2Z', 'drop', .4, .25, K.gold, .85) + K.c(10, 11.4, .9, 'pop', .62, .12, {fill: K.mist}), ''],
 
 };
 

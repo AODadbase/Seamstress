@@ -172,6 +172,7 @@ T = {
  "hf_mind_reader": ("arcane", "#8A4FD8 #F4A9C8 #EEF3FF #2BB3B1", "rune", "film", "none", "ripple", "hem", "薄纱上三圈涟漪一圈圈荡开"),
  "hf_twin_souls": ("bond", "#5AC0D0 #E07AA0 #EEF3FF #C9B8F0", "none", "film", "none", "none", "twin", "两根线绕着彼此转，合成一颗心"),
  "hf_round_table": ("bond", "#E8C77A #7BA4F0 #7FB685 #C9B8F0 #E39A6B", "none", "film", "none", "none", "frame", "五根线从五个方向来，围成一张圆桌"),
+ "hf_aram_king": ("arcane", "#A9D8F0 #3E6FA8 #EEF3FF #1E3550", "lanes", "film", "snow", "sweep", "corner", "冰原上唯一的一条长桥，雪落定在桥尽头"),
  "hf_thousand_threads": ("bond", "#3FB0A0 #C9B8F0 #D97ACF #EEF3FF", "ranks", "film", "none", "none", "wash", "五道军线从五个方向汇向一颗心；布上是军阵"),
  "hf_grandmaster": ("rally", "#E8C77A #3E5FAE #EEF3FF #8A6420", "laurel", "film", "none", "sweep", "yoke", "月桂叶从两边一片片向上长，合成环"),
  "hf_pantheon":  ("arcane", "#D8B860 #EEF3FF #9DB8FF #C9B8F0", "columns", "film", "none", "rays", "stripes", "神殿的柱子一根根立起来，山花盖上"),
@@ -323,7 +324,7 @@ def layout_css(layout, stops, ang):
     raise ValueError(layout)
 
 
-PENDING = {"hf_aram_king"}     # 名人堂分层新加、横幅设计还没出的称号（R-004 补上后删）
+PENDING: set = set()          # 名人堂分层新加、横幅设计还没出的称号（R-004 补上后删）
 
 
 def build(repo):
