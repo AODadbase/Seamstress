@@ -585,6 +585,8 @@ select.field option{background:#16204a;color:#fff}
 .langs{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin:16px 0}
 .langs button{padding:16px 0;border-radius:12px;border:1px solid rgba(255,255,255,.14);font-size:15px}
 .langs button.on{border-color:#9DB8FF;background:rgba(157,184,255,.16)}
+/* 向导各页高矮不一：框体顶边固定在同一位置（按最高的第 3 页约 560px 居中），翻页时只往下长，不上下跳 */
+.modal.wz{align-items:flex-start;padding-top:max(16px,calc((100vh - 560px) / 2))}
 .wz .bd{padding:26px 30px}
 .wz h2{font-size:22px;letter-spacing:.06em;margin-bottom:6px}
 .wz .step{font-size:11px;color:var(--muted);letter-spacing:.2em}
