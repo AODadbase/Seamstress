@@ -190,3 +190,21 @@ def test_upgrade_backfills_first_tiers_once(tmp_path):
 def test_fresh_install_has_nothing_to_backfill(tmp_path):
     h = HallOfFame(str(tmp_path / "hall_of_fame.json"))
     assert h.std_pending() == []
+
+
+def test_upgrade_waits_until_me_is_known(tmp_path):
+    path = str(tmp_path / "hall_of_fame.json")
+    old_save(path, {"games": 12, "kills": 80, "wins": 6})
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    data["players"]["me#1"]["me"] = False                                            # 还没认出本人
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f)
+    h = HallOfFame(path)
+    assert h.std_pending() == [] and "std" not in h.data                             # 不提前标记
+    h._save()                                                                        # 别处触发保存也不丢补记
+    data["players"]["me#1"]["me"] = True
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f)
+    again = HallOfFame(path)
+    assert {"games_3", "kills_10", "wins_1"} <= set(again.std_pending()) and again.data["std"] == S.V
