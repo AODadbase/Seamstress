@@ -492,20 +492,20 @@ html.mg-on #scr-music .seam-handle{z-index:21}   /* 接缝把手留在管理层�
 .mg-bar{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:12px;margin:0 -26px 18px;padding:14px 26px;
   background:color-mix(in srgb,var(--bg) 94%,transparent);border-bottom:1px solid var(--line)}
 .mg-tt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
-.mg-tt b{font-size:19px;font-weight:700;line-height:1.3}
+.mg-tt b{font-size:var(--fs-2xl);font-weight:700;line-height:1.3}
 .mg-tt small{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mg-q{flex:none;width:24px;height:24px;border-radius:50%;border:1px solid var(--line-strong);color:var(--text-2);font-size:12px;line-height:1;display:grid;place-items:center}
+.mg-q{flex:none;width:24px;height:24px;border-radius:50%;border:1px solid var(--line-strong);color:var(--text-2);font-size:var(--fs-sm);line-height:1;display:grid;place-items:center}
 .mg-q:hover{border-color:var(--gwen-hi);color:var(--text)}
 .mg-q:focus-visible,.mc-more:focus-visible,.gs-b:focus-visible,.mc-show:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
-.mg-qt{flex:0 1 auto;min-width:0;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:340px}
-.mg-cnt{flex:none;font-size:13px;color:var(--text-2);font-variant-numeric:tabular-nums}
+.mg-qt{flex:0 1 auto;min-width:0;font-size:var(--fs-sm);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:340px}
+.mg-cnt{flex:none;font-size:var(--fs-md);color:var(--text-2);font-variant-numeric:tabular-nums}
 .mg-done{flex:none;padding:8px 18px}
-.mg-hint{display:flex;align-items:center;gap:12px;margin:-6px 0 18px;padding:8px 12px;border-radius:var(--r-md);border:1px dashed var(--chalk);color:var(--text-2);font-size:13px;font-family:var(--chalk-font)}
+.mg-hint{display:flex;align-items:center;gap:12px;margin:-6px 0 18px;padding:8px 12px;border-radius:var(--r-md);border:1px dashed var(--chalk);color:var(--text-2);font-size:var(--fs-md);font-family:var(--chalk-font)}
 .mg-hint[hidden]{display:none}
-.mg-hint .btn{padding:4px 10px;font-size:12px;margin-left:auto}
+.mg-hint .btn{padding:4px 10px;font-size:var(--fs-sm);margin-left:auto}
 .mg-hc{width:28px;height:28px;flex:none}.mg-hc path{stroke:var(--lace);stroke-width:2;stroke-linecap:round}
 .mg-group{margin-bottom:24px}
-.mg-gh{font-size:13px;font-weight:600;color:var(--text-2);margin:0 0 10px 2px}
+.mg-gh{font-size:var(--fs-md);font-weight:var(--fw-semibold);color:var(--text-2);margin:0 0 10px 2px}
 :lang(zh) .mg-gh{letter-spacing:.3em}
 .mcard{--c:var(--gold);position:relative;display:flex;flex-direction:column;gap:10px;padding:14px 16px;border-radius:var(--r-lg);
   background:var(--surface-3);border:1px solid var(--line-strong);box-shadow:inset 0 2px 0 var(--c)}
@@ -514,9 +514,9 @@ html.mg-on #scr-music .seam-handle{z-index:21}   /* 接缝把手留在管理层�
 .mc-name{flex:1;min-width:0;font-size:17px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mc-state{font-size:11.5px;color:var(--muted);white-space:nowrap}
 .mc-row{display:flex;align-items:center;gap:8px;min-width:0}
-.mc-k{flex:none;width:72px;font-size:12px;color:var(--muted)}
+.mc-k{flex:none;width:72px;font-size:var(--fs-sm);color:var(--muted)}
 .gs{display:flex;flex:1;min-width:0;border:1px solid var(--line-strong);border-radius:var(--r-sm);overflow:hidden}
-.gs-b{flex:1;min-width:0;padding:5px 6px;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:background-color var(--d-fast) var(--ease-out),color var(--d-fast) var(--ease-out)}
+.gs-b{flex:1;min-width:0;padding:5px 6px;font-size:var(--fs-sm);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:background-color var(--d-fast) var(--ease-out),color var(--d-fast) var(--ease-out)}
 .gs-b+.gs-b{border-left:1px solid var(--line)}
 .gs-b:hover{color:var(--text);background:var(--surface-1)}
 .gs-b.on{color:var(--text);background:var(--surface-2);box-shadow:inset 0 -2px 0 var(--gwen-hi)}
@@ -528,17 +528,17 @@ html.mg-on #scr-music .seam-handle{z-index:21}   /* 接缝把手留在管理层�
 .mc-row{flex-wrap:wrap;row-gap:4px}
 .mc-k{width:100%}
 .gs-b{flex:1 1 auto;padding:5px 4px}
-.mc-more{flex:none;width:26px;height:26px;border-radius:var(--r-sm);color:var(--muted);font-size:14px;line-height:1}
+.mc-more{flex:none;width:26px;height:26px;border-radius:var(--r-sm);color:var(--muted);font-size:var(--fs-lg);line-height:1}
 .mc-more:hover{background:var(--surface-1);color:var(--text)}
 .mcard .selw{flex:1;min-width:0}.mcard .selw select{width:100%}
 .mcard.off .mc-name,.mcard.off .mc-row{opacity:.5}
 .mcard.off{box-shadow:inset 0 2px 0 var(--off)}
 html[data-motion=full] .mcard .mc-name,html[data-motion=full] .mcard .mc-row{transition:opacity var(--d-fast) var(--ease-out)}
 .mcard.hid{background:transparent;border:1.5px dashed var(--chalk);box-shadow:none}
-.mcard.hid .mc-name{color:var(--muted);font-weight:600}
+.mcard.hid .mc-name{color:var(--muted);font-weight:var(--fw-semibold)}
 .mcard.hid .mc-dia{opacity:.5}
-.mc-hid{font-size:12px;color:var(--muted);font-family:var(--chalk-font)}
-.mc-show{flex:none;padding:4px 10px;font-size:12px;color:var(--text-2);border:1px solid var(--line-strong)}
+.mc-hid{font-size:var(--fs-sm);color:var(--muted);font-family:var(--chalk-font)}
+.mc-show{flex:none;padding:4px 10px;font-size:var(--fs-sm);color:var(--text-2);border:1px solid var(--line-strong)}
 .mg-pop{position:absolute;z-index:5;width:min(340px,calc(100% - 16px));padding:12px 14px;border-radius:var(--r-md);background:var(--surface-3);
   border:1px solid var(--line-strong);box-shadow:0 14px 34px -14px var(--bg-deep);font-size:12.5px;line-height:1.65;color:var(--text-2)}
 .mg-pop b{display:block;color:var(--text);margin-bottom:4px}

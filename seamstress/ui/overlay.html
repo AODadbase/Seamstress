@@ -13,6 +13,9 @@
   --gwen-hi:#B4CCFF; --silver:#C7CFDF; --silver-lo:#7D879C;
   --d-snip:60ms; --d-instant:80ms; --d-fold:120ms; --d-fast:140ms; --d-lite:150ms; --d-base:220ms; --d-slow:320ms; --d-ring-sm:360ms; --stagger:40ms;
   --ease-out:cubic-bezier(.23,1,.32,1); --ease-exit:cubic-bezier(.3,0,.8,.15); --ease-sew:cubic-bezier(.6,.1,.3,1);
+  /* 字阶 · 字重 · 阴影（R-007 v0 草案 2026-12-18；定稿后冻结，改值或新增要 George 同意，见 seamstress-ui-skill 开头冻结规则） */
+  --fs-xs:11px; --fs-sm:12px; --fs-md:13px; --fs-lg:14px; --fs-xl:16px; --fs-2xl:19px; --fs-3xl:22px; --fs-4xl:28px;
+  --fw-regular:400; --fw-medium:500; --fw-semibold:600;
   --r-sm:6px; --cut:14px;
   --ov-pad:8px; --ov-head:36px; --ov-img-w:420px; --ov-img-h:264px;
   --sans:"PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Noto Sans SC","Noto Sans CJK SC","Hiragino Sans","Malgun Gothic",system-ui,sans-serif;
@@ -31,12 +34,12 @@ body{font-family:var(--sans);color:var(--text)}
 .card>*{position:relative}
 /* 头条 = 信息条：主角是那一格图 */
 .hd{height:var(--ov-head);display:flex;align-items:center;gap:8px;padding:0 8px 0 16px;position:relative}
-.res{font-size:14px;font-weight:700;letter-spacing:.04em;color:var(--text);flex:none}
+.res{font-size:var(--fs-lg);font-weight:700;letter-spacing:.04em;color:var(--text);flex:none}
 .res.lose{color:var(--muted)}
-.meta{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.meta{font-size:var(--fs-sm);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .meta .n{font-family:var(--mono);font-variant-numeric:tabular-nums}
 .sp{flex:1}
-.left{font:12px/1 var(--mono);font-variant-numeric:tabular-nums;color:var(--muted);flex:none;min-width:3.2em;text-align:right}
+.left{font:var(--fs-sm)/1 var(--mono);font-variant-numeric:tabular-nums;color:var(--muted);flex:none;min-width:3.2em;text-align:right}
 .left.held{color:var(--text-2)}
 .x{width:24px;height:24px;flex:none;display:grid;place-items:center;border:0;border-radius:var(--r-sm);background:transparent;
   color:var(--text-2);cursor:pointer;transition:background-color var(--d-fast) var(--ease-out),transform var(--d-instant) var(--ease-out)}
@@ -57,7 +60,7 @@ body{font-family:var(--sans);color:var(--text)}
 .fig.one img.off{opacity:0;pointer-events:none}
 /* 切换：三个文字页签，选中 = --gwen-hi 下划线（skill §2.1 "选中下划线"） */
 .tabs{display:flex;gap:0;flex:none}
-.tab{height:24px;padding:0 6px;border:0;border-radius:var(--r-sm);background:transparent;color:var(--muted);font:12px/24px var(--sans);
+.tab{height:24px;padding:0 6px;border:0;border-radius:var(--r-sm);background:transparent;color:var(--muted);font:var(--fs-sm)/24px var(--sans);
   cursor:pointer;position:relative;transition:color var(--d-fast) var(--ease-out),background-color var(--d-fast) var(--ease-out)}
 .tab:hover{color:var(--text-2);background:var(--surface-2)}
 .tab[aria-selected=true]{color:var(--text)}
@@ -67,7 +70,7 @@ body{font-family:var(--sans);color:var(--text)}
 .tab:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:1px}
 /* 空状态（设置里"显示小窗"，还没有战报）：粉笔点线框 */
 .fig.ph{border:1px dashed var(--chalk);border-radius:var(--r-sm);display:grid;place-items:center}
-.fig.ph span{font:13px/1.4 var(--chalk-font);color:var(--chalk);padding:0 16px;text-align:center}
+.fig.ph span{font:var(--fs-md)/1.4 var(--chalk-font);color:var(--chalk);padding:0 16px;text-align:center}
 .card>.sr{position:absolute;left:0;top:0;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 </style>
 </head>

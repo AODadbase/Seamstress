@@ -238,7 +238,7 @@ css.textContent = `
 .coin>svg{display:block;overflow:visible}
 .coin-svg{overflow:visible}
 .coin-cap{position:relative;isolation:isolate;display:inline-flex;align-items:center;gap:6px;height:calc(var(--cap-half) * 2px);padding:0 18px 0 8px;color:var(--text);
-  font:600 13px/1 var(--sans);font-variant-numeric:tabular-nums}
+  font:var(--fw-semibold) var(--fs-md)/1 var(--sans);font-variant-numeric:tabular-nums}
 /* 燕尾剪口只裁底布（::before / ::after），"+N / −N" 文字在胶囊下方不被裁掉（U1 联系表 F3-coin-spend r1）。
    BACKLOG-2.2 0-c（ui-skill §2.3）：clip-path 会把 inset box-shadow 描边一起裁掉（右边被裁没、燕尾两条斜边从来没有边），
    所以描边 = 两层之差：::before 用描边色、和外形同一个燕尾 polygon；::after 是底布，inset 1px（= 描边宽），燕尾各顶点按斜边法线内缩 1px。
@@ -256,7 +256,7 @@ css.textContent = `
 .coin-cap .coin-svg{flex:none}
 .coin-num{position:relative;min-width:2ch;text-align:right}
 .coin-num::after{content:"";position:absolute;left:0;right:0;bottom:-4px;border-bottom:1.5px dashed var(--gwen);opacity:.9}
-.coin-delta{position:absolute;right:-2px;top:100%;margin-top:3px;font:600 11px/1 var(--sans);font-style:normal;opacity:0;pointer-events:none;white-space:nowrap}
+.coin-delta{position:absolute;right:-2px;top:100%;margin-top:3px;font:var(--fw-semibold) var(--fs-xs)/1 var(--sans);font-style:normal;opacity:0;pointer-events:none;white-space:nowrap}
 .coin-delta.up{color:var(--ok)}.coin-delta.down{color:color-mix(in srgb,var(--danger) 86%,var(--text))}   /* −N 在 --surface-2 上 ≥ 4.5（Tester 一般 10） */
 .coin-live{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 `;

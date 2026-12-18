@@ -479,22 +479,22 @@ html[data-motion=lite] .ms-in,html[data-motion=lite] #mstrip.on .ms-in{transitio
 html[data-motion=off] #mstrip,html[data-motion=off] .ms-in,html[data-motion=off] #mstrip.on .ms-in,#mstrip.ms-snap,#mstrip.ms-snap .ms-in{transition:none}
 @container (min-height:600px){#mstrip{position:sticky;top:-22px}}
 .ms-in>*{min-width:0}
-.ms-k{grid-column:1;display:flex;align-items:center;gap:8px;font-size:12px;line-height:1.3;color:var(--muted)}
+.ms-k{grid-column:1;display:flex;align-items:center;gap:8px;font-size:var(--fs-sm);line-height:1.3;color:var(--muted)}
 :lang(zh) .ms-k{letter-spacing:.08em}
 .ms-dia{width:8px;height:8px;border-radius:2px;transform:rotate(45deg);background:var(--ms-c);flex:none}
 .ms-sc{color:var(--text-2)}
 .ms-sc:not(:empty)::before{content:"·";margin-right:8px;color:var(--faint)}
 .ms-btns{grid-column:2;grid-row:1 / span 3;display:flex;align-items:center;gap:8px}
 .ms-btns .btn{padding:7px 12px;white-space:nowrap}
-.ms-pp{min-width:40px;font-size:12px;letter-spacing:0}
+.ms-pp{min-width:40px;font-size:var(--fs-sm);letter-spacing:0}
 .ms-mg{display:inline-flex;align-items:center;gap:6px;color:var(--text-2)}
 .ms-mg svg{width:15px;height:15px;flex:none;fill:none;stroke:var(--chalk);stroke-width:1.4;stroke-dasharray:2.4 2}
 .ms-t{grid-column:1;position:relative;display:flex;align-items:center;gap:10px;min-width:0}
-.ms-title{font-size:28px;font-weight:800;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.ms-ghost{position:absolute;left:0;top:0;font-size:28px;font-weight:800;line-height:1.2;white-space:nowrap;pointer-events:none}
-.ms-m{grid-column:1;font-size:13px;line-height:1.4;color:var(--text-2);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ms-title{font-size:var(--fs-4xl);font-weight:800;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.ms-ghost{position:absolute;left:0;top:0;font-size:var(--fs-4xl);font-weight:800;line-height:1.2;white-space:nowrap;pointer-events:none}
+.ms-m{grid-column:1;font-size:var(--fs-md);line-height:1.4;color:var(--text-2);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ms-m:empty{display:none}
-.ms-bar{grid-column:1 / -1;display:flex;align-items:flex-end;gap:10px;margin-top:2px;max-width:1400px;font:12px/1 var(--mono);color:var(--muted);font-variant-numeric:tabular-nums}
+.ms-bar{grid-column:1 / -1;display:flex;align-items:flex-end;gap:10px;margin-top:2px;max-width:1400px;font:var(--fs-sm)/1 var(--mono);color:var(--muted);font-variant-numeric:tabular-nums}
 .ms-bar[hidden]{display:none}
 .ms-pos,.ms-dur{flex:none;min-width:34px;margin-bottom:calc(60px - var(--wv-cy,30px) - 6px)}   /* 时间字的中线对齐缝线（音浪中线） */.ms-dur{text-align:right}
 .ms-seam{position:relative;flex:1;height:60px;min-width:0}   /* DJ 音浪：镜像柱以 y = --wv-cy（30px）的缝线为中线上下长，底边 3px 卷尺刻口 */
@@ -510,12 +510,12 @@ html:not([data-motion=full]) .ms-needle{transform:translate(calc(var(--nx,0px) -
 .ms-needle .nb{fill:var(--silver);stroke:var(--silver-lo);stroke-width:.4}.ms-needle .ne{fill:var(--bg-deep)}.ms-needle .nt{fill:var(--mist)}
 .ms-seam.ind .ms-done{display:none}
 .ms-seam.ind .ms-needle,.ms-bar.ind .ms-pos{visibility:hidden}   /* 不知道时长（外部播放器）：没有位置可指，针和 0:00 都不画 */
-.ms-game{grid-column:1 / -1;display:flex;align-items:center;gap:10px;margin-top:6px;font-size:12px;color:var(--muted);min-width:0}
+.ms-game{grid-column:1 / -1;display:flex;align-items:center;gap:10px;margin-top:6px;font-size:var(--fs-sm);color:var(--muted);min-width:0}
 .ms-game[hidden]{display:none}
 .ms-gk{flex:none;color:var(--text-2)}
 .ms-segs{display:flex;align-items:center;gap:8px;min-width:0;flex:1;overflow:hidden;white-space:nowrap}
 .ms-seg{display:inline-flex;align-items:baseline;gap:6px;flex:none}
-.ms-seg b{font-weight:500;color:var(--text-2)}
+.ms-seg b{font-weight:var(--fw-medium);color:var(--text-2)}
 .ms-seg:last-child b{color:var(--text)}
 .ms-seg .ms-tt{font-family:var(--mono);font-variant-numeric:tabular-nums;color:var(--muted)}   /* qa-1 #9：--faint 只有 2.6–3.0:1，可读文字一律 --muted */
 .ms-dash{flex:none;width:18px;height:0;border-top:1px dashed var(--silver-lo);opacity:.8}

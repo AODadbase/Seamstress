@@ -170,7 +170,7 @@ css.textContent = `
 .tf-plate{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:8px;max-width:min(560px,80vw);
   padding:16px 28px;border-radius:var(--r-lg);background:var(--surface-3);box-shadow:inset 0 0 0 1px var(--line-strong);opacity:0;text-align:center}
 .tf-name{font:800 clamp(22px,5vh,44px)/1.15 var(--sans);letter-spacing:-.01em;color:var(--text);overflow-wrap:anywhere}
-.tf-info{font:500 13px/1.4 var(--sans);color:var(--text-2)}
+.tf-info{font:var(--fw-medium) var(--fs-md)/1.4 var(--sans);color:var(--text-2)}
 .tf-info .mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
 .tf-trim{position:absolute;background:var(--tf-line);opacity:0}
 .tf-trim.t{left:0;right:0;top:0;height:var(--tf-w)}.tf-trim.b{left:0;right:0;bottom:0;height:var(--tf-w)}

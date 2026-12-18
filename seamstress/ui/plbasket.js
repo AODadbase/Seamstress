@@ -307,27 +307,27 @@ const cssSkin = `
 .plb-spool rect{fill:var(--silver-lo)}
 .plb-spool .th{fill:none;stroke:var(--silver);stroke-width:1.6;stroke-linecap:round}
 .plb-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
-.plb-t b{font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.plb-t b{font-size:13.5px;font-weight:var(--fw-semibold);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .plb-n{display:inline-block;font-variant-numeric:tabular-nums;color:var(--gwen-hi);transform-origin:50% 60%}
-.plb-t small{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.plb-t small{font-size:var(--fs-sm);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 .plb-chev{flex:none;width:7px;height:7px;border-left:1.5px solid var(--muted);border-top:1.5px solid var(--muted);transform:translateY(2px) rotate(45deg);
   transition:transform var(--d-fast) var(--ease-out)}
 .plb-host[data-state=open] .plb-chev{transform:translateY(-2px) rotate(225deg)}
 .plb-go{flex:none;max-width:56%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;--c:var(--dc,var(--gold))}
 .plb-body{padding:4px 20px 16px;display:flex;flex-direction:column;gap:10px;max-height:min(46vh,360px)}
-.plb-nm{display:flex;align-items:center;gap:12px;font-size:12px;color:var(--muted)}
+.plb-nm{display:flex;align-items:center;gap:12px;font-size:var(--fs-sm);color:var(--muted)}
 .plb-nm span{flex:none}
-.plb-nm .field{padding:8px 12px;font-size:13px}
+.plb-nm .field{padding:8px 12px;font-size:var(--fs-md)}
 .plb-list{list-style:none;margin:0 -6px;padding:0 6px;overflow-y:auto;min-height:0;flex:1;scrollbar-width:thin}
 .plb-list[hidden],.plb-empty[hidden],.plb-ft[hidden],.plb-err[hidden]{display:none}
 .plb-row{display:flex;align-items:center;gap:10px;padding:6px 4px;border-radius:var(--r-sm)}
 .plb-row+.plb-row{border-top:1px solid var(--line)}
-.plb-k{flex:none;width:20px;text-align:right;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.plb-k{flex:none;width:20px;text-align:right;font-size:var(--fs-xs);color:var(--muted);font-variant-numeric:tabular-nums}
 .plb-i{flex:1;min-width:0;display:flex;flex-direction:column}
-.plb-i b{font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.plb-i b{font-size:var(--fs-md);font-weight:var(--fw-medium);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .plb-i small{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .plb-i small:empty{display:none}
-.plb-d{flex:none;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.plb-d{flex:none;font-size:var(--fs-sm);color:var(--muted);font-variant-numeric:tabular-nums}
 .plb-rm{flex:none;width:28px;height:28px;border-radius:var(--r-sm);display:grid;place-items:center;color:var(--muted);
   transition:color var(--d-fast) var(--ease-out),background-color var(--d-fast) var(--ease-out)}
 .plb-rm svg{width:14px;height:14px}.plb-rm path{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
@@ -336,10 +336,10 @@ const cssSkin = `
 .plb-empty{display:flex;flex-direction:column;gap:10px;padding:4px 0 2px}
 .plb-empty p{margin:0;font-size:12.5px;line-height:1.6;color:var(--text-2)}
 .plb-ea{display:flex;gap:8px}
-.plb-ea .btn{padding:6px 12px;font-size:12px}
+.plb-ea .btn{padding:6px 12px;font-size:var(--fs-sm)}
 .plb-err{font-size:12.5px;line-height:1.5;color:color-mix(in srgb,var(--danger) 55%,var(--text))}
 .plb-ft{display:flex;justify-content:flex-end}
-.plb-ft .btn{padding:5px 10px;font-size:12px}
+.plb-ft .btn{padding:5px 10px;font-size:var(--fs-sm)}
 `;
 const st = document.createElement('style'); st.id = 'plbasket-css'; st.textContent = css; document.head.append(st);
 const stSkin = document.createElement('style'); stSkin.id = 'plbasket-skin'; stSkin.textContent = cssSkin; document.head.append(stSkin);
