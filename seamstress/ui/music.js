@@ -6,9 +6,9 @@
 //      （--d-enter --ease-emph）→ 新卡缝一圈（#3）。250ms 内又换 = 上一次直接跳终态，只播最后一次。
 //   3. 场景卡保持原样（George：不改卡片外观、保留试听按钮），只让卡上的光点动起来：正在播放的卡 —— 右上角光斑沿卡顶随播放进度漂移、
 //      随 --beat 轻微放大（≤ 4%）、菱形光点和两枚十字绣随拍亮一下；其他卡只在悬停时轻轻回应（过渡，不循环）。
-//   4. 缝线上的音浪（George 2026-12-17："下面的进度条上把音浪效果做回来"）：#ms-wave 一张 canvas 垫在针下面，整条缝线上一排竖针脚，
-//      高度跟 energy / pulse 走；已缝 = --gwen 2px 实针脚，未缝 = 粉笔 1px 细针脚（灰度下靠粗细分得开）；针附近随拍鼓起一点。
-//      只在 index.html 那一个 rAF 的 MUSIC.tick 里画（full + 放歌）；暂停 / lite / off = 静态低平针脚，状态变化时补画一次。
+//   4. 缝线上的 DJ 音浪（George 2026-12-17："随着音乐起伏剧烈、颜色不一样的 dj 式音浪"）：#ms-wave 一张 canvas，缝线高 60px，
+//      ≤ 104 根镜像频谱柱以缝线为中线上下长（左低频踩拍猛砸、中军鼓、右高频快抖，一条跟拍游走的包络；快起快落、无峰值帽），
+//      横向色带 金→热粉→紫→格温蓝→青（token 提饱和）+ 柱尖提亮 + 场景色轻染；已缝全彩、未缝去饱和 40%。只在 index.html 那一个 rAF 的 MUSIC.tick 里画（full + 放歌）；暂停 / lite / off = 一张定格频谱，变化时补画一次。
 //   5. 没在放歌就整条收起（George 2026-12-17："没进大厅或者主动试听就隐藏"）：grid-template-rows 1fr ↔ 0fr，进 --d-slow、出 --d-base；
 //      收完 hidden + inert + aria-hidden，不占位、不可聚焦。首次加载没在放 = 直接隐藏，不播动画。
 // 档位：full 全部；lite 只有 opacity / 颜色（无飞线、无下扎、无位移），进度按轮询跳；off 瞬时。空闲（没放歌）零循环：这里没有任何常驻订阅。
@@ -170,79 +170,168 @@ function paintProgress(force, now = performance.now()) {
   }
 }
 
-// ---------- 缝线上的音浪（#ms-wave） ----------
-// 一排竖针脚，垂直居中跨在缝线上。每针高度 = 逐针的细小粗细差 × 现场的 energy / 拍点（沿缝线递进的相位读得出"浪"）。
-// 已缝（针左边）= --gwen、2px；未缝 = 粉笔、1px、半透明；不知道时长 = 全部按"在缝"画，不分左右。针身两侧留空，针始终看得清。
-// 像素对齐：位置、宽、高都取整到设备像素（≥ 1 设备 px），DPR 上限 2。每帧 = 1 次 clearRect + ≤ WAVE_MAX 次 fillRect、2 次换色，不建渐变。
-const WAVE_PITCH = 7, WAVE_MAX = 128, WAVE_HALF = 12, WAVE_GAP_L = 15, WAVE_GAP_R = 3;
-const WV = {dpr: 0, w: 0, hgt: 0, n: 0, x: [], base: [], ph: [], fq: [], seed: '', col: null, live: false};
+// ---------- 缝线上的音浪（#ms-wave）：DJ 式频谱（George 2026-12-17："随着音乐起伏剧烈、颜色不一样的 dj 式音浪"） ----------
+// 镜像柱：每根柱从缝线（中线 y = --wv-cy）同时向上、向下长（DJ 台 / 广播 EQ 那种），同样高度里视觉振幅翻倍；针就扎在中线上。
+// 左 = 低频（每拍猛砸到顶）、中 = 军鼓（2、4 拍）、右 = 高频（快速抖）；再叠一条跟着拍子横向游走的包络（"浪"）。没有 FFT：
+// 由 energy（后端真实响度）+ 拍点 + 逐柱噪声合成，逐柱快起快落。不画峰值帽（短柱上浮着的帽像一排碎屑，review 2026-12-17）。
+// 颜色（George 点名"颜色不一样"）：横向一条色带（低频 金 → 热粉、中频 紫、高频 格温蓝 → 青），都由 token 提饱和得到（vivid()），
+//   不是通用彩虹（没有红 / 绿）；竖向越靠柱尖越亮（雾白），中线附近略压暗出厚度；场景色轻染 10%。
+// 已缝（针左）= 全彩；未缝 = 同一排柱照样跳，但用去饱和色带 + 40% 不透明（灰度下也分得开）；不知道时长 = 整排全彩、不画针。
+// 像素对齐：x / 宽 / 高取整到设备像素，DPR 上限 2；渐变只在尺寸 / 场景色 / 主题变化时重建。每帧 = 1 clear + 2 次 fill（已缝 / 未缝各一条路径）+ 2 个整幅合成矩形。
+const WAVE_MAX = 104, WAVE_PITCH = 6, WAVE_H = 60, WAVE_PAD = 4, WAVE_GAP_L = 15, WAVE_GAP_R = 3;
+const WV = {dpr: 0, w: 0, hgt: 0, n: 0, x: [], bw: 0, u: [], base: [], f1: [], f2: [], p1: [], p2: [], hr: [], hp: [], hv: [], hs: null, ks: [],
+  h: null, seed: '', col: null, gk: '', g: null, t: NaN, bPrev: 0, beats: 0, bAt: NaN, bPer: .5, kick: 0, snare: 0, kAmp: 1, draws: 0};
+const waveCy = () => WAVE_H / 2;          // 中线：柱子上下对称地从这里长出去
+function hexRgb(s) {
+  s = String(s).trim(); let m = /^#([0-9a-f]{3,8})$/i.exec(s);
+  if (m) { let x = m[1]; if (x.length < 6) x = [...x.slice(0, 3)].map(c => c + c).join(''); return [0, 2, 4].map(i => parseInt(x.slice(i, i + 2), 16)); }
+  m = /rgba?\(([^)]+)\)/.exec(s); return m ? m[1].split(/[ ,/]+/).slice(0, 3).map(Number) : [154, 166, 204];
+}
+function hsl([r, g, b]) {
+  r /= 255; g /= 255; b /= 255; const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  if (!d) return [0, 0, l];
+  const s = d / (1 - Math.abs(2 * l - 1)), h = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h * 60, s, l];
+}
+const hslCss = (h, s, l, a = 1) => `hsla(${h.toFixed(1)},${(Math.min(1, s) * 100).toFixed(1)}%,${(l * 100).toFixed(1)}%,${a})`;
+// 由 token 派生的"鲜艳版"：同色相，饱和度拉满一截、亮度压到 .62 左右（粉彩 token 在深底上太淡，一排看过去全是浅蓝）
+const vivid = (c, s = .9, l = .63, dh = 0) => { const [h, s0] = hsl(hexRgb(c)); return hslCss(h + dh, Math.max(s0, s), l); };
+const muted = (c) => { const [h, s0] = hsl(hexRgb(c)); return hslCss(h, s0 * .45, .62); };      // 未缝：色相还认得出，但灰下去一大截
 function waveCols() {
-  const cs = getComputedStyle(document.documentElement), g = n => cs.getPropertyValue(n).trim();
-  WV.col = {done: g('--gwen') || '#7BA4F0', todo: g('--chalk') || '#9AA6CC'};
+  const cs = getComputedStyle(document.documentElement), g = (n, d) => cs.getPropertyValue(n).trim() || d;
+  const C = {gold: g('--gold', '#E8C77A'), pink: g('--stitch-pink', '#F4A9C8'), lav: g('--lavender', '#C9B8F0'), gwen: g('--gwen', '#7BA4F0'),
+    teal: g('--cat-games', '#7FD1C7'), mist: g('--mist', '#EEF3FF'), chalk: g('--chalk', '#9AA6CC'), bg: g('--bg-deep', '#070B1C')};
+  // 色带：0 金（超低频）→ .2 热粉 → .45 紫（--lavender 往紫拧 8°）→ .7 格温蓝 → 1 青
+  C.band = [[0, vivid(C.gold, .9, .6)], [.2, vivid(C.pink, .92, .64)], [.45, vivid(C.lav, .78, .68, 8)], [.7, vivid(C.gwen, .88, .64)], [1, vivid(C.teal, .7, .58)]];
+  C.bandMuted = [[0, muted(C.gold)], [.2, muted(C.pink)], [.45, muted(C.lav)], [.7, muted(C.gwen)], [1, muted(C.teal)]];
+  WV.col = C; WV.gk = '';
 }
 function waveFit() {               // 尺寸 / DPR 变了才重设画布（重设会清空，调用方随后补画）
   if (!el) return false;
-  const dpr = Math.min(2, W.devicePixelRatio || 1), w = el.seam.clientWidth, hc = el.wave.clientHeight || 28;
+  const dpr = Math.min(2, W.devicePixelRatio || 1), w = el.seam.clientWidth, hc = el.wave.clientHeight || WAVE_H;
   if (!(w > 0)) return false;
   if (dpr === WV.dpr && w === WV.w && hc === WV.hgt) return true;
   WV.dpr = dpr; WV.w = w; WV.hgt = hc;
   el.wave.width = Math.round(w * dpr); el.wave.height = Math.round(hc * dpr);
-  const n = Math.max(2, Math.min(WAVE_MAX, Math.floor(w / WAVE_PITCH))), step = w / n;
-  WV.n = n; WV.x = Array.from({length: n}, (_, i) => Math.round((i + .5) * step * dpr));
-  WV.seed = ''; waveSeed();
+  const n = Math.max(8, Math.min(WAVE_MAX, Math.floor(w / WAVE_PITCH))), pd = w * dpr / n;
+  const gap = Math.round(2 * dpr), bw = Math.max(1, Math.min(Math.floor(pd) - gap, Math.max(Math.round(3 * dpr), Math.round(pd * .62))));
+  WV.n = n; WV.bw = bw; WV.x = Array.from({length: n}, (_, i) => Math.round(i * pd + (pd - bw) / 2));
+  WV.seed = ''; WV.gk = ''; waveSeed();
   return true;
 }
-function waveSeed() {              // 每针自己的长短差（0.75–1，逐针独立，没有低频包络——不假装是这首歌的真实波形）、抖动频率与相位；按歌名 + 场景播种，换歌才变
-  const key = (S.track || '') + '|' + (S.playing || '');
-  if (key === WV.seed && WV.base.length === WV.n) return;
+function waveSeed() {              // 每柱自己的噪声频率 / 相位 / 高频抖动节奏；按歌名 + 场景播种，换歌才变
+  const key = (S.track || '') + '|' + (S.playing || '') + '|' + WV.n;
+  if (key === WV.seed) return;
   WV.seed = key;
   let hsh = 2166136261; for (let i = 0; i < key.length; i++) { hsh ^= key.charCodeAt(i); hsh = Math.imul(hsh, 16777619); }
   const rnd = () => { hsh = Math.imul(hsh ^ (hsh >>> 15), 2246822507); hsh = Math.imul(hsh ^ (hsh >>> 13), 3266489909); hsh ^= hsh >>> 16; return (hsh >>> 0) / 4294967296; };
-  WV.base = []; WV.ph = []; WV.fq = [];
-  for (let i = 0; i < WV.n; i++) {
-    WV.base.push(.75 + .25 * rnd());
-    WV.ph.push(i * .55 + rnd() * .8); WV.fq.push(2.6 + rnd() * 1.8);     // 相位沿缝线递进（读得出"浪"），每针 0.4–0.7 Hz，略错开
+  const n = WV.n;
+  for (const k of ['u', 'base', 'f1', 'f2', 'p1', 'p2', 'hr', 'hp', 'hv', 'ks']) WV[k] = new Float32Array(n);
+  WV.hs = new Int32Array(n).fill(-1);
+  for (let i = 0; i < n; i++) {
+    const u = n > 1 ? i / (n - 1) : 0;
+    WV.u[i] = u; WV.base[i] = .82 + .18 * rnd();
+    WV.f1[i] = (.9 + 2.2 * u) * (.8 + .4 * rnd()) * 6.283; WV.p1[i] = rnd() * 6.283;      // 逐柱抖动：低频 ~1 Hz，高频到 ~3 Hz
+    WV.f2[i] = (2.2 + 5 * u) * (.8 + .4 * rnd()) * 6.283; WV.p2[i] = rnd() * 6.283;
+    WV.hr[i] = 8 + 8 * rnd(); WV.hp[i] = rnd(); WV.hv[i] = rnd();                           // 高频 sample & hold：每柱 8–16 Hz 换一次值
+    WV.ks[i] = .7 + .3 * rnd();                                                            // 同一拍每柱吃到的力度略有不同，不齐步
   }
+  WV.h = new Float32Array(n);
+  for (let i = 0; i < n; i++) WV.h[i] = waveRest(i);
+  WV.t = NaN;
 }
 const waveLive = () => !!S.playing && !S.paused && lvl() === 'full';
-// a = null → 静态低平针脚（暂停 / lite / off / 停下那一帧）；否则 {t 秒, energy 0–1, beat 0–1}
+const sstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+function waveRest(i) {             // 静止帧（暂停 / lite / off）：一张定格的频谱，20–60%（看得出是频谱、又明显比放歌时安静），低频鼓包 + 中频鼓包 + 逐柱长短
+  const u = WV.u[i];
+  return WV.base[i] * (.2 + .24 * Math.exp(-(((u - .1) / .18) ** 2)) + .14 * Math.exp(-(((u - .52) / .14) ** 2)) + .16 * WV.hv[i] * (.4 + .6 * u));
+}
+function waveSim(a) {              // 推进一帧：目标高度 → 快起快落
+  const t = a.t, dt = Number.isFinite(WV.t) ? Math.max(0, Math.min(.05, t - WV.t)) : 0; WV.t = t;
+  const en = Math.max(0, Math.min(1, a.energy)), bt = Math.max(0, Math.min(1, a.beat));
+  if (bt > .6 && WV.bPrev <= .6) {                    // 拍点上沿：底鼓；2、4 拍加军鼓；每小节第一拍最重。顺手量拍长，让包络按拍子走
+    if (Number.isFinite(WV.bAt)) { const p = t - WV.bAt; if (p > .25 && p < 1.5) WV.bPer += (p - WV.bPer) * .5; }
+    WV.bAt = t;
+    const k = WV.beats++ & 3;
+    WV.kick = 1; WV.kAmp = k === 0 ? 1.1 : .92;
+    if (k & 1) WV.snare = 1;
+  }
+  WV.bPrev = bt;
+  WV.kick *= Math.exp(-dt * 7); WV.snare *= Math.exp(-dt * 8);
+  const gain = .1 + 1.32 * Math.pow(en, 1.15);
+  const bph = WV.beats + (Number.isFinite(WV.bAt) ? Math.min(1, (t - WV.bAt) / WV.bPer) : t * 2);     // 拍子相位（连续）
+  const kick = WV.kick * WV.kAmp, sn = WV.snare, P2 = 6.283;
+  for (let i = 0; i < WV.n; i++) {
+    const u = WV.u[i], kw = Math.exp(-((u / .2) ** 2)), sw = Math.exp(-(((u - .46) / .15) ** 2)), hw = sstep(.55, .95, u);
+    // 包络：两条正弦沿缝线游走（一条每 2 拍向右走一个波长，一条慢慢往回漂），叠起来形状每几帧就变
+    const env = .5 + .3 * Math.sin(P2 * (1.7 * u - bph * .5)) + .2 * Math.sin(P2 * (.8 * u + bph * .19) + 1.3);
+    const osc = .5 + .5 * Math.sin(t * WV.f1[i] + WV.p1[i]) * Math.sin(t * WV.f2[i] + WV.p2[i] + u);
+    const step = Math.floor(t * WV.hr[i] + WV.hp[i]);
+    if (step !== WV.hs[i]) { WV.hs[i] = step; WV.hv[i] = ((Math.sin(step * 12.9898 + i * 78.233) * 43758.5453) % 1 + 1) % 1; }
+    const hv = WV.hv[i];
+    const jit = .62 + .38 * hv;                                   // 逐柱 sample & hold：相邻柱长短错开，不是一把整齐的梳子
+    const tg = Math.min(1, gain * WV.base[i] * ((.21 + .72 * env * env * (.45 + .55 * osc) + .26 * osc * osc) * jit
+      + kw * kick * (.7 + .3 * hv) * WV.ks[i] + sw * sn * .8 * WV.ks[i] * jit + hw * hv * .45 + .04 * bt));
+    let h = WV.h[i];
+    h += (tg - h) * Math.min(1, dt * (tg > h ? 40 : 10 + 6 * u));      // 快起（≈ 25ms）快落（低频 ≈ 100ms、高频 ≈ 60ms）：起伏才剧烈
+    WV.h[i] = h;
+  }
+}
+function waveGrad() {              // 渐变缓存：只在尺寸 / 场景色 / 主题 / 模式变化时重建
+  const C = WV.col, sc = (typeof COLOR !== 'undefined' && COLOR[S.playing]) || C.gold;
+  const key = [WV.dpr, WV.w, WV.hgt, sc].join();
+  if (key === WV.gk && WV.g) return WV.g;
+  WV.gk = key;
+  const c = el.wx, d = WV.dpr, Wd = el.wave.width, H = el.wave.height, cy = Math.round(waveCy() * d);
+  const band = (stops) => { const g = c.createLinearGradient(0, 0, Wd, 0); for (const [o, col] of stops) g.addColorStop(o, col); return g; };
+  const [mr, mg, mb] = hexRgb(C.mist), [br, bg_, bb] = hexRgb(C.bg), mist = a => `rgba(${mr},${mg},${mb},${a})`, deep = a => `rgba(${br},${bg_},${bb},${a})`;
+  const tip = c.createLinearGradient(0, 0, 0, H);         // 竖向：柱尖亮（雾白），中线附近略压暗（厚度）
+  const f = y => Math.max(0, Math.min(1, y / H));
+  tip.addColorStop(f(WAVE_PAD * d), mist(.62)); tip.addColorStop(f(cy - (cy - WAVE_PAD * d) * .55), mist(0));
+  tip.addColorStop(f(cy), deep(.14)); tip.addColorStop(f(cy + (cy - WAVE_PAD * d) * .55), mist(0)); tip.addColorStop(f(H - WAVE_PAD * d), mist(.62));
+  return (WV.g = {vivid: band(C.band), muted: band(C.bandMuted), tip, sc});
+}
+// a = null → 静止帧（暂停 / lite / off）；否则 {t 秒, energy 0–1, beat 0–1}
 function waveDraw(a) {
   if (!el || !WV.n || el.root.hidden) return;
   if (!WV.col) waveCols();
   waveSeed();
-  const c = el.wx, dpr = WV.dpr, H = el.wave.height, cy = Math.round(H / 2);
-  c.clearRect(0, 0, el.wave.width, H);
-  const ind = !(S.dur > 0), nx = ind ? -1 : (S.k || 0) * WV.w * dpr;
-  const g0 = nx - WAVE_GAP_L * dpr, g1 = nx + WAVE_GAP_R * dpr;
-  const half = WAVE_HALF * dpr, wDone = Math.max(1, Math.round(2 * dpr)), wTodo = Math.max(1, Math.round(1.5 * dpr));
-  const en = a ? Math.max(0, Math.min(1, a.energy)) : 0, bt = a ? Math.max(0, Math.min(1, a.beat)) : 0;
-  const ni = ind ? -99 : nx / (WV.w * dpr) * WV.n;
-  for (let pass = 0; pass < 2; pass++) {          // 0 = 未缝（粉笔细针脚），1 = 已缝（--gwen 实针脚）；每遍只换一次色
-    const done = pass === 1;
-    c.fillStyle = done ? WV.col.done : WV.col.todo; c.globalAlpha = done ? 1 : (ind ? .7 : .42);      // 不知道时长：整排粉笔针脚（不画成"已缝完"）
-    const bw = done ? wDone : wTodo;
-    for (let i = 0; i < WV.n; i++) {
-      const x = WV.x[i];
-      if (!ind && x >= g0 && x <= g1) continue;          // 针身两侧留空
-      if ((!ind && x < nx) !== done) continue;
-      let v;
-      if (a) {
-        const osc = Math.abs(Math.sin(a.t * WV.fq[i] - WV.ph[i]));
-        const d = i - ni, near = Math.exp(-d * d / 18);      // 针附近（σ ≈ 3 针）随拍鼓起
-        v = WV.base[i] * (.7 + .3 * en) * (.25 + .75 * osc) * (.88 + .12 * bt) + .25 * bt * near;
-      } else v = .12 + .16 * WV.base[i];        // 静态：低平针脚（总高 6–7px），逐针略有长短，像手缝
-      const hh = Math.max(done ? Math.round(dpr) + 1 : 1, Math.round(Math.min(1, v) * half));   // 已缝针脚至少比 2px 线上下各露 1 设备 px
-      c.fillRect(x - (bw >> 1), cy - hh, bw, hh * 2);
-    }
+  if (a) waveSim(a); else for (let i = 0; i < WV.n; i++) WV.h[i] = waveRest(i);
+  WV.draws++;
+  const c = el.wx, d = WV.dpr, Wd = el.wave.width, H = el.wave.height, G = waveGrad();
+  const cy = Math.round(waveCy() * d), pad = Math.round(WAVE_PAD * d), span = cy - pad, dn = H - pad - cy;
+  const bw = WV.bw, r = Math.min(bw >> 1, Math.round(1.5 * d)), minH = Math.max(1, Math.round(1.5 * d));
+  const ind = !(S.dur > 0), nx = ind ? -1 : Math.round((S.k || 0) * WV.w * d);
+  const g0 = nx - WAVE_GAP_L * d, g1 = nx + WAVE_GAP_R * d, live = !!a;
+  c.clearRect(0, 0, Wd, H);
+  const done = new Path2D(), todo = new Path2D();
+  for (let i = 0; i < WV.n; i++) {
+    const x = WV.x[i];
+    if (!ind && x + bw >= g0 && x <= g1) continue;           // 针身两侧留空，针始终看得清
+    const v = Math.min(1, WV.h[i]), up = Math.max(minH, Math.round(v * span)), lo = Math.max(minH, Math.round(v * dn));
+    const p = ind || x < nx ? done : todo;
+    if (p.roundRect) p.roundRect(x, cy - up, bw, up + lo, r); else p.rect(x, cy - up, bw, up + lo);
   }
-  c.globalAlpha = 1;
+  c.globalAlpha = 1; c.fillStyle = G.vivid; c.fill(done);
+  c.globalAlpha = .42; c.fillStyle = G.muted; c.fill(todo);
+  c.globalCompositeOperation = 'source-atop';                // 只改已画的柱：场景色轻染 + 柱尖提亮
+  c.globalAlpha = .1; c.fillStyle = G.sc; c.fillRect(0, 0, Wd, H);
+  c.globalAlpha = 1; c.fillStyle = G.tip; c.fillRect(0, 0, Wd, H);
+  c.globalCompositeOperation = 'source-over';
+  if (!ind && nx > 0) {                                      // 播放头：一条 1 设备 px 的雾白竖线，针上下各留一截
+    c.globalAlpha = live ? .7 : .45; c.fillStyle = WV.col.mist;
+    const lw = Math.max(1, Math.round(d)), gapN = Math.round(7 * d);
+    c.fillRect(nx, pad, lw, Math.max(0, cy - gapN - pad));
+    c.fillRect(nx, cy + gapN, lw, Math.max(0, H - pad - cy - gapN));
+    c.globalAlpha = 1;
+  }
 }
 function waveStill(force) {        // 不在动的时候：状态 / 尺寸 / 分界变了才补画一次静态
   if (!el || !S.playing) return;
   if (!waveFit()) return;
   if (waveLive() && !force) return;
   if (waveLive() && WV.last) { waveDraw(WV.last); return; }        // 在放：重设尺寸后按最后一帧补上，等下一次 tick
-  const key = [S.k, WV.n, S.dur > 0, WV.seed, WV.dpr].join();
+  const key = [S.k, WV.n, S.dur > 0, WV.seed, WV.dpr, S.playing].join();
   if (!force && key === WV.stillKey) return;
   WV.stillKey = key; WV.last = null; waveDraw(null);
 }
@@ -405,18 +494,18 @@ html[data-motion=off] #mstrip,html[data-motion=off] .ms-in,html[data-motion=off]
 .ms-ghost{position:absolute;left:0;top:0;font-size:28px;font-weight:800;line-height:1.2;white-space:nowrap;pointer-events:none}
 .ms-m{grid-column:1;font-size:13px;line-height:1.4;color:var(--text-2);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ms-m:empty{display:none}
-.ms-bar{grid-column:1 / -1;display:flex;align-items:center;gap:10px;margin-top:10px;max-width:1400px;font:12px/1 var(--mono);color:var(--muted);font-variant-numeric:tabular-nums}
+.ms-bar{grid-column:1 / -1;display:flex;align-items:flex-end;gap:10px;margin-top:2px;max-width:1400px;font:12px/1 var(--mono);color:var(--muted);font-variant-numeric:tabular-nums}
 .ms-bar[hidden]{display:none}
-.ms-pos,.ms-dur{flex:none;min-width:34px}.ms-dur{text-align:right}
-.ms-seam{position:relative;flex:1;height:28px;min-width:0}
-.ms-chalk{position:absolute;left:0;right:0;top:13px;height:2px;opacity:.22;background:var(--chalk)}   /* 粉笔引线：未缝的"点"现在就是音浪的粉笔针脚，引线只留一道淡实线，不再和针脚叠成两层点 */
-/* 每小节一个刻口：移到缝线下沿，像软尺的刻度，不和音浪针脚抢 */
+.ms-pos,.ms-dur{flex:none;min-width:34px;margin-bottom:calc(60px - var(--wv-cy,30px) - 6px)}   /* 时间字的中线对齐缝线（音浪中线） */.ms-dur{text-align:right}
+.ms-seam{position:relative;flex:1;height:60px;min-width:0}   /* DJ 音浪：镜像柱以 y = --wv-cy（30px）的缝线为中线上下长，底边 3px 卷尺刻口 */
+.ms-chalk{position:absolute;left:0;right:0;top:calc(var(--wv-cy,30px) - 1px);height:2px;opacity:.22;background:var(--chalk)}   /* 粉笔引线：柱子之间露出的那道淡实线 */
+/* 每小节一个刻口：在缝线下沿，像软尺的刻度，不和音浪抢 */
 .ms-notch{position:absolute;left:0;right:0;bottom:0;height:3px;opacity:.85;background:repeating-linear-gradient(90deg,var(--silver-lo) 0 1px,transparent 1px var(--bar,40px))}
 .ms-notch[hidden]{display:none}
-.ms-done{position:absolute;left:0;top:12px;width:100%;height:4px;transform-origin:0 50%;transform:scaleX(0);
+.ms-done{position:absolute;left:0;top:calc(var(--wv-cy,30px) - 2px);width:100%;height:4px;transform-origin:0 50%;transform:scaleX(0);
   background:linear-gradient(var(--gwen),var(--gwen)) 0 50%/100% 2px no-repeat,var(--bg)}
 .ms-wave{position:absolute;left:0;top:0;width:100%;height:100%;display:block;pointer-events:none}
-.ms-needle{position:absolute;left:0;top:50%;overflow:visible;transform:translate(calc(var(--nx,0px) - 13px),calc(-50% + var(--beat,0) * var(--stab)))}
+.ms-needle{position:absolute;left:0;top:var(--wv-cy,30px);overflow:visible;transform:translate(calc(var(--nx,0px) - 13px),calc(-50% + var(--beat,0) * var(--stab)))}
 html:not([data-motion=full]) .ms-needle{transform:translate(calc(var(--nx,0px) - 13px),-50%)}
 .ms-needle .nb{fill:var(--silver);stroke:var(--silver-lo);stroke-width:.4}.ms-needle .ne{fill:var(--bg-deep)}.ms-needle .nt{fill:var(--mist)}
 .ms-seam.ind .ms-done{display:none}
@@ -462,5 +551,5 @@ document.addEventListener('i18n:applied', () => { WV.col = null; if (el) { el.se
 document.addEventListener('nav:change', finishJob);
 build(); render();
 
-W.MUSIC = {onState, onCards, tick, beatEls: () => (el && S.playing ? [el.nd] : []), gsKey, gsLabel, GS, finishJob, _S: S};
+W.MUSIC = {onState, onCards, tick, beatEls: () => (el && S.playing ? [el.nd] : []), gsKey, gsLabel, GS, finishJob, _S: S, _WV: WV};
 }
