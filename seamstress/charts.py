@@ -193,7 +193,6 @@ class _Type:
         self.system = [f for f in REPORT_FONTS["system"][_plat()] if os.path.exists(f)]
         self._fonts: dict = {}
         self._miss: dict = {}
-        self._last = None
         if not fonts_ok():                                   # 包坏了（不该发生）：全部退到系统字体，图照出
             log.warning("战报图字体子集缺失，改用系统字体")
             if not self.system:
@@ -307,25 +306,6 @@ class _Type:
         if bad / max(1, len(s)) > 0.3:
             return TEXT[lang]["player"].format(c=champion or "?"), True
         return s, False
-
-    def wrap(self, s: str, u: float, maxw: float, font: str = "sans", weight: int = 400) -> list:
-        """按实测宽度折行；不在拉丁单词中间断开。"""
-        lines, cur = [], ""
-        for ch in str(s or ""):
-            if self.width(cur + ch, u, font, weight) > maxw and cur:
-                j = len(cur)
-                if ch.isascii() and ch.isalnum():
-                    while j > 0 and cur[j - 1].isascii() and (cur[j - 1].isalnum() or cur[j - 1] in "'’-"):
-                        j -= 1
-                if 0 < j < len(cur):
-                    lines.append(cur[:j].rstrip())
-                    cur = cur[j:] + ch
-                else:
-                    lines.append(cur.rstrip())
-                    cur = ch.lstrip()
-            else:
-                cur += ch
-        return [ln for ln in lines + [cur.rstrip()] if ln] or [""]
 
 
 class _Cv:
@@ -1333,7 +1313,7 @@ def _card_wide(rows, head, lang, curve):
     _skin_call("ground", cv, rows, head)
     ty, tx = cv.ty, TEXT[lang]
     xl, xr = w["margin"]
-    xs, sm, md, lg = w["xs"], w["sm"], w["md"], w["lg"]
+    xs, sm, lg = w["xs"], w["sm"], w["lg"]
     # 页眉：字标（展示字 30u）+ 右侧一行信息条，与字标同基线
     hy = w["head_y"]
     ww = _result_mark(cv, xl, hy, head, lang, lg)
@@ -1401,7 +1381,7 @@ def _card_tall(rows, head, lang, curve):
     cv = _Cv(W, c_["max_h"] + 240, "surface3")
     ty, tx = cv.ty, TEXT[lang]
     xl, xr = c_["margin"]
-    xs, sm, md, lg = S["xs"], S["sm"], S["md"], S["lg"]
+    xs, sm, lg = S["xs"], S["sm"], S["lg"]
     lim = xl + _result_mark(cv, xl, 28, head, lang, lg) + 14
     l1, l2 = list(head.get("l1") or []), list(head.get("l2") or [])
     if len(l1) > 1 and head.get("profile") != "arena" and xr - ty.width(" · ".join(l1), xs, "num") < lim:
@@ -1735,7 +1715,7 @@ def render_radar_card(row: dict, team: list, axes: list, lang: str = "zh") -> by
                 cv.line(pts[i][0], pts[i][1], pts[j][0], pts[j][1], col, 2)
         for (px, py), v in zip(pts, vals):
             if v is not None:
-                cv.dot(px, py, 1.5 if False else 2.0, col)
+                cv.dot(px, py, 2.0, col)
     tops = team_tops(team or [row], axes)
     for i, (a, ax) in enumerate(zip(ang, axes)):
         c, s = math.cos(a), math.sin(a)

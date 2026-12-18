@@ -1941,11 +1941,6 @@ def _bar(v: float, top: float, width: int = 8) -> str:
     return "▰" * full + "▱" * (width - full)
 
 
-def _title_text(p: PlayerLine, lang: str) -> str:
-    s = btitle_text(p, lang)
-    return ("👑 MVP · " + s) if p.mvp else s
-
-
 def btitle_text(p: PlayerLine, lang: str, bold: bool = False) -> str:
     """WS3：播报称号（broadcast.py）；没有（旧数据）时退回 2.0.2 的普通称号。"""
     from . import broadcast
@@ -2701,7 +2696,6 @@ def discord_payload(rep: Report, lang: str = "zh", show_enemy: bool = True, hof_
     return enforce_webhook({"username": "Seamstress", "embeds": es, "allowed_mentions": {"parse": []}})
 
 
-WEBHOOK_MAX = 6000          # Discord：一条消息所有 embed 的文字合计上限
 WEBHOOK_DESC = 4096
 
 
