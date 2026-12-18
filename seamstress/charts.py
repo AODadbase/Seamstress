@@ -785,6 +785,32 @@ def _result_mark(cv: "_Cv", x: float, y: float, head: dict, lang: str, u: float)
     return cv.ty.width(word, u, "display", ls=1)
 
 
+def _semantic_rgb() -> list:
+    """承担含义的颜色（REPORT_STYLE 里所有色 token：位置色 p1–p5 / 平均、"我"的薰衣草、金色、正文白…，再加纯白）。
+    GIF 调色板必须给它们各留一格：小面积色块（位置色条）在中位切分里会被并进大色块，变成灰褐 / 灰蓝（PM 审 PR 42）。"""
+    out = []
+    for v in S.values():
+        if isinstance(v, str) and v.startswith("#") and len(v) == 7 and _rgb(v) not in out:
+            out.append(_rgb(v))
+    return out + [(255, 255, 255)] if (255, 255, 255) not in out else out
+
+
+def _gif_palette(sheet, first):
+    """GIF 用的一张固定调色板（所有帧共用，帧间不闪色）：语义色 → 首帧里最常见的平涂色 → 其余交给中位切分，共 255 色（255 号留给透明）。"""
+    from PIL import Image
+    cols = _semantic_rgb()
+    common = sorted(first.getcolors(first.width * first.height) or [], reverse=True)
+    for _, c in common[:48]:
+        if c not in cols:
+            cols.append(c)
+    rest = sheet.quantize(255 - len(cols), method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE).getpalette()[:3 * (255 - len(cols))]
+    flat = [v for c in cols for v in c] + rest
+    flat += list(cols[0]) * ((768 - len(flat)) // 3)          # 空位（含透明的 255 号）重复第一色：最近色永远先落到前面
+    pal = Image.new("P", (1, 1))
+    pal.putpalette(flat)
+    return pal
+
+
 def _motion(cv: "_Cv", fmt: str) -> bytes | None:
     """整卡动图：导出尺寸的整卡（cv.out）上逐帧叠字标扫光（+ 胜利的外发光呼吸）。fmt = gif（Discord）/ webp（App 小窗）。"""
     from PIL import Image
@@ -820,7 +846,7 @@ def _motion(cv: "_Cv", fmt: str) -> bytes | None:
     sheet.paste(frames[0].convert("RGB"), (0, 0))
     for j, c in enumerate(crops):
         sheet.paste(c, (0, base.height + j * ch))
-    pal = sheet.quantize(255, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+    pal = _gif_palette(sheet, frames[0].convert("RGB"))
     q = []
     for fr in frames:
         im = fr.convert("RGB").quantize(palette=pal, dither=Image.Dither.NONE)
