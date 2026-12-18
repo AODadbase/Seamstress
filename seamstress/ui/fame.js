@@ -613,7 +613,7 @@ function bindPull(b) {
     const sx = sideX(), base = F.mode === 'page' ? 0 : sx;
     // lite / off：不跟手；松手（哪怕拖出了拉片）= 一次点击
     F.drag = {id: e.pointerId, x0: e.clientX, base, sx, on: false, lite: lvl() !== 'full', pts: [[e.timeStamp, e.clientX]]};
-    b.setPointerCapture(e.pointerId);
+    try { b.setPointerCapture(e.pointerId); } catch (err) { /* 合成事件没有真实指针 */ }
   });
   b.addEventListener('pointermove', e => {
     const g = F.drag; if (!g || g.id !== e.pointerId) return;

@@ -601,7 +601,9 @@ def test_new_markers_survive_opening_and_clear_only_after_seen(env):
     seen = P.js("() => JSON.parse(localStorage.getItem('fm_seen'))")
     assert set(b) <= set(seen["b"]) and o not in seen["o"]
     P.js("() => FAME.setMode('side')")
-    P.adv(1600, 50)
+    P.adv(600, 50)
+    P.p.wait_for_timeout(150)                                                          # IntersectionObserver 的回调走真实时间
+    P.adv(1300, 50)
     seen = P.js("() => JSON.parse(localStorage.getItem('fm_seen'))")
     assert o in seen["o"]
     assert set(P.js(KNOTS)) == set(got)

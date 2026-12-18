@@ -113,12 +113,10 @@ def test_drag_follows_pointer_reverses_and_settles_by_position_and_speed(env):
     m.up()
     P.p.wait_for_timeout(700)
     assert P.js(MODE) == ["side", False]
-    # 快速一甩（短距离、高速度）= 拉开
-    x, y = _pull(P, ".fm-side .fm-pull")
-    m.move(x, y); m.down()
-    for i in range(1, 7):                                                                   # 120px，远不到一半：只能是速度判的
-        m.move(x - 20 * i, y)
-    m.up()
+    # 快速一甩（120px，远不到一半：只能是速度判的）。同一帧里连发指针事件，速度不受机器负载影响
+    P.js("""() => { const b = document.querySelector('.fm-side .fm-pull'), r = b.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+        const ev = (t, dx) => b.dispatchEvent(new PointerEvent(t, {pointerId: 7, button: 0, bubbles: true, clientX: x + dx, clientY: y}));
+        ev('pointerdown', 0); for (let i = 1; i <= 6; i++) ev('pointermove', -20 * i); ev('pointerup', -120); }""")
     P.p.wait_for_timeout(900)
     assert P.js(MODE) == ["page", True]
     assert P.js("() => getComputedStyle(document.querySelector('.fm-panel')).transform") in ("none", "matrix(1, 0, 0, 1, 0, 0)")
