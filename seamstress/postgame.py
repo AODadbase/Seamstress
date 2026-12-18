@@ -1342,8 +1342,9 @@ class HallOfFame:
                 e = self._entry(aid)
                 if e.get("kind") == "friend":
                     continue
-                if e.get("rarity") in out:
-                    out[e["rarity"]] += 1
+                r = A.econ_rarity(e)        # 主线 3 ①：额度按原档位，改档位标签不动经济
+                if r in out:
+                    out[r] += 1
         return out[A.SIL], out[A.GLD], out[A.PRM]
 
     def _me(self) -> dict | None:
@@ -1381,8 +1382,9 @@ class HallOfFame:
             return e
         base, _sep, _who = aid.partition("@")
         g = A.GENERIC_BY_BASE.get(base)
-        if g is not None:
-            return {"id": aid, "kind": "champion", "rarity": g[1], "hidden": False}
+        if g is not None:                   # 显示档位按难度标准（主线 3 ①），发币 / 额度按原档位 rarity0
+            from . import ach_standard as S
+            return {"id": aid, "kind": "champion", "rarity": S.CHAMP_RELABEL.get(base, g[1]), "rarity0": g[1], "hidden": False}
         if base in ("cs_sig", "cs_feat", A.EGG):
             return {"id": aid, "kind": "champion", "rarity": A.PRM if base == A.EGG else A.GLD, "hidden": base == A.EGG}
         return {"id": aid, "kind": A.kind_of(T.ACH_CAT.get(base, "")), "rarity": T.rarity(base), "hidden": False}
@@ -1981,7 +1983,8 @@ def _ach_info(key: str, champ_name: str = "") -> dict:
     g = A.GENERIC_BY_BASE.get(base)
     if g is not None and g[4] is not None:
         f = lambda s: s.replace("{champ}", champ)        # noqa: E731
-        return {"zh": f(g[4]), "en": f(g[5]), "dzh": f(g[6]), "den": f(g[7]), "rarity": g[1]}
+        from . import ach_standard as S
+        return {"zh": f(g[4]), "en": f(g[5]), "dzh": f(g[6]), "den": f(g[7]), "rarity": S.CHAMP_RELABEL.get(base, g[1])}
     a = T.ACH_BY_ID.get(base)
     if a is not None:
         return {"zh": a[2].format(champ=champ), "en": a[3].format(champ=champ), "dzh": a[7], "den": a[8],
