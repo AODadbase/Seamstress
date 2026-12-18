@@ -248,11 +248,7 @@ def test_every_title_mounts_a_banner(env):
           out[id] = [e && e.tier, e && e.fam, !!row.querySelector(':scope > .tfx-svg'), nz > 40 && nz < row.clientWidth]; }
         return out; }""", list(FC.IDS))
     assert len(res) == len(FC.IDS)                 # PR 51 四档目录：105 个（新增乱斗之王）
-    no_fx = {tid for tid, r in res.items() if r[0] is None}
-    assert no_fx <= set(FC.PENDING), no_fx        # 还没生成横幅参数的只能是待立项称号（乱斗之王），等 tools/gen_tfx_map.py 补上
     for tid, (tier, fam, svg, nz_ok) in res.items():
-        if tid in no_fx:
-            continue
         assert tier == FC.rarity(tid) and fam and svg and nz_ok, (tid, tier, fam, svg, nz_ok)
     P.close()
 
@@ -278,11 +274,7 @@ def test_last_frame_equals_static_all_titles(env, motion, trig):
     def dmax(a, b):
         return max(hi for lo, hi in ImageChops.difference(a, b).getextrema())
     bad = []
-    no_fx = set(P.js("(ids) => ids.filter(id => !TFX_MAP.T[id])", list(FC.IDS)))
-    assert no_fx <= set(FC.PENDING), no_fx        # 还没生成横幅参数的只能是待立项称号（如乱斗之王），等 tools/gen_tfx_map.py 补上
     for tid in FC.IDS:
-        if tid in no_fx:
-            continue
         P.js("(id) => TFX.mount(document.querySelector('#pt .pt-mem.me'), id, {})", tid)
         P.adv(20, 20)
         st = shot()
