@@ -40,7 +40,7 @@ def test_constants_equal_e6c_final_table():
     assert (coins.LOAN_CAP, coins.LOAN_FEE, coins.LOAN_RATE, coins.LOAN_INTEREST_CAP) == (1500, 1, 0.10, 0.5)
     assert (coins.AUTO_REPAY, coins.ONE_LOAN) == (0.5, True)
     assert (coins.LEGACY_BASE, coins.LEGACY_CAP, coins.RESET_HOUR, coins.LOG_MAX) == (1200, 2000, 7, 200)
-    assert coins.FAME_TOTAL == 104
+    assert coins.FAME_TOTAL == 105
 
 
 def test_constants_equal_econ_sim_final(sim):
@@ -58,7 +58,8 @@ def test_constants_equal_econ_sim_final(sim):
     assert p["interest_cap_on_orig"] is True                       # 封顶按原始本金（E.6b v4）
     assert p["interest_cap_total"] is True                         # 按累计已计利息封顶（Amendment 7 / gate P2）
     assert p["auto_repay"] == coins.AUTO_REPAY and p["fee"] == coins.LOAN_FEE and p["one_loan"] is coins.ONE_LOAN
-    assert sim.TITLE_COUNT == (46, 36, 22) and sum(sim.TITLE_COUNT) == coins.FAME_TOTAL
+    assert sim.TITLE_COUNT == (46, 36, 22)                         # final：E.10 三档时代的 104 个（对照组）
+    assert sum(sim.SETS["hof4"]["title_count"]) == coins.FAME_TOTAL  # 名人堂分层：四档 105 个
 
 
 def test_loan_rules_match_sim(sim):

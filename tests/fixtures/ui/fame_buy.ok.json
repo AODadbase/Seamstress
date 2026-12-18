@@ -10,15 +10,17 @@
    "counts": {
     "owned": 2,
     "unlocked": 31,
-    "total": 104
+    "total": 105
    },
    "catalog": [
     {
      "id": "hf_shears",
      "zh": "行刑者",
      "en": "Executioner",
+     "tier": "T3",
      "rarity": "silver",
      "price": 300,
+     "free": false,
      "owned": true,
      "unlocked": true,
      "req": []
@@ -27,8 +29,10 @@
      "id": "hf_velvet",
      "zh": "奥术之手",
      "en": "Arcane Hand",
+     "tier": "T3",
      "rarity": "silver",
      "price": 300,
+     "free": false,
      "owned": false,
      "unlocked": true,
      "req": []
@@ -37,8 +41,10 @@
      "id": "hf_first_stitch",
      "zh": "嗜血者",
      "en": "Bloodletter",
+     "tier": "T2",
      "rarity": "gold",
      "price": 800,
+     "free": false,
      "owned": true,
      "unlocked": true,
      "req": [
@@ -59,8 +65,10 @@
      "id": "hf_throne_week",
      "zh": "加冕者",
      "en": "The Crowned",
+     "tier": "T2",
      "rarity": "gold",
      "price": 800,
+     "free": false,
      "owned": false,
      "unlocked": true,
      "req": [
@@ -81,8 +89,10 @@
      "id": "hf_prism_crown",
      "zh": "虚空之冠",
      "en": "Crown of the Void",
+     "tier": "T1",
      "rarity": "prism",
      "price": 2400,
+     "free": false,
      "owned": false,
      "unlocked": true,
      "req": [

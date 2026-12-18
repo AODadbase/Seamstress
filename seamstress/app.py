@@ -258,7 +258,9 @@ class CoinHub:
         """E.6b 额度来源：称号部分 = 拥有的名人堂称号按档（P5）；成就部分 = 我已解锁成就按档计数（含隐藏，不含每好友里程碑）。
         由 Coins.limit() 在币的锁里调用，所以直接读 coins.data（RLock，同一线程）。"""
         from . import fame
-        return fame.owned_tiers(self.coins.data["fame"].get("owned") or ()), self.hof.ach_tiers()
+        f = self.coins.data["fame"]
+        gifts = set(f.get("gifts") or ())                # 发的免费称号不算额度
+        return fame.owned_tiers([t for t in f.get("owned") or () if t not in gifts]), self.hof.ach_tiers()
 
     def _friends(self) -> tuple[dict, int]:
         if self.friends is not None:
@@ -321,8 +323,37 @@ class CoinHub:
                 self.hof.claim_std()                       # 先标记再发币：中途崩溃最多少发几十币，不会重复发
                 got += self.coins.unlocks([self.hof.unlock_item(a) for a in std], source="meta")
             got += self.coins.launch()
+            self.free_titles()
             self.settle()
             return got
+
+    def free_titles(self) -> list:
+        """免费黑铁称号（名人堂分层，George 2026-12-18 08:38）：峡谷新兵装上就有；新锐 = 走完新手教程（onboard_v ≥ 1，
+        跳过不算；老存档升级时已确认过播放器的直接发）；兵线行者 = 记录到第 1 局。幂等，启动 / 每局 / 设置改了都调。
+        存档迁移（fame.v 1 → 2）：已拥有的称号一律保留，不退币也不补差价（战友等改成付费的照旧在手）。"""
+        from . import fame_catalog as FC
+        g = self.general or {}
+        with self.hof.lock:                              # 取锁顺序 CoinHub.lock → hof.lock（start / after_game 已持有 CoinHub.lock）
+            me = self.hof._me() or {}
+            games = int((me.get("counters") or {}).get("games", 0) or 0)
+        with self.lock:
+            want = [FC.FREE_INSTALL]
+            migrate = self.coins.fame_migrated() < 2
+            if int(g.get("onboard_v", 0) or 0) >= 1 or (migrate and g.get("player_confirmed")):
+                want.append(FC.FREE_TUTORIAL)
+            if games >= 1:
+                want.append(FC.FREE_FIRST_GAME)
+            names = {t: (FC.BY_ID[t]["zh"], FC.BY_ID[t]["en"]) for t in want}
+            try:
+                new = self.coins.grant_titles(want, names)
+                if migrate:
+                    self.coins.mark_fame_migrated(2)
+            except Exception:
+                log.warning("发免费名人堂称号失败", exc_info=True)
+                return []
+            if new:
+                log.info("发免费名人堂称号：%s", ", ".join(new))
+            return new
 
     def flush(self) -> None:
         with self.lock:
@@ -365,6 +396,7 @@ class CoinHub:
                 items += [{"id": t, "kind": "personal", "rarity": T.rarity(t), "handwritten": False} for t in rep.new_party]
             if items:
                 got += self.coins.unlocks(items)
+            self.free_titles()
             self.settle()
             return got
 
@@ -629,6 +661,9 @@ class App:
         old_player = players.current(self.cfg.general)
         config_mod.save_settings(self.cfg, general, moments)
         self._after_settings()
+        if general and "onboard_v" in general:          # 走完新手教程（含「再看一遍」走完；向导走 settings_save）→ 新锐
+            if self.coinhub.free_titles():
+                self.coinhub.settle()                     # 称号数类 META（名人堂全集等）马上结算
         new_player = players.current(self.cfg.general)
         if new_player != old_player:
             self._set_backend_player(new_player)

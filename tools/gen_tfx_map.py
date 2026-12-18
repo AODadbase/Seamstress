@@ -323,12 +323,18 @@ def layout_css(layout, stops, ang):
     raise ValueError(layout)
 
 
+PENDING = {"hf_aram_king"}     # 名人堂分层新加、横幅设计还没出的称号（R-004 补上后删）
+
+
 def build(repo):
     sys.path.insert(0, repo)
     from seamstress import fame_catalog as F
     tier_of = {F.SIL: "silver", F.GLD: "gold", F.PRM: "prism"}
     out = []
-    for tid, zh, en, rar, req in F.TITLES:
+    for tid, zh, en, _tier, req in F.TITLES:
+        if tid not in T:                                  # 分层版新称号（乱斗之王）：横幅设计等 R-004，tfx.js 查不到就不画特效
+            continue
+        rar = F.rarity(tid)
         fam, pal, tex, edge, part, light, layout, note = T[tid]
         tier = tier_of[rar]; tp = TIERS[tier]; pal = pal.split()
         ang = 100 + seed(tid) % 50                        # 100-149deg: always leaning the same way (left-top -> right-bottom)
@@ -412,7 +418,8 @@ def check(rows, rep):
     sys.path.insert(0, ROOT)
     from seamstress import fame_catalog as F
     errs = []
-    if [r["id"] for r in rows] != list(F.IDS): errs.append("ids != fame_catalog.IDS")
+    if [r["id"] for r in rows] != [t for t in F.IDS if t in T]: errs.append("ids != fame_catalog.IDS")
+    if set(F.IDS) - set(T) - PENDING: errs.append(f"no banner design: {sorted(set(F.IDS) - set(T) - PENDING)}")
     for k in ("dup_signature", "dup_primary_tex", "contrast_fail", "grey_stop", "silver_gold_edge"):
         if rep.get(k): errs.append(f"{k}: {rep[k]}")
     for tid in ("hf_crowned", "hf_seamstress", "hf_prism_thread", "hf_unbroken", "hf_little_seamstress", "hf_eternal"):

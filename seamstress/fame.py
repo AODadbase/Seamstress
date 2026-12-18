@@ -17,9 +17,10 @@ PRICE, DUEL_BASE, REMATCH_CAP = FC.PRICE, FC.DUEL_BASE, FC.REMATCH_CAP
 TIER_IX = {A.SIL: 0, A.GLD: 1, A.PRM: 2}
 HIDDEN_ZH, HIDDEN_EN = "一个隐藏成就（解锁后显示）", "A hidden achievement (shown once unlocked)"
 COUNT_NAMES = {"personal": ("个人成就", "personal achievements"), "team": ("组排成就", "party achievements"),
-               "champion": ("英雄成就", "champion achievements"), "hidden": ("隐藏成就", "hidden achievements"),
+               "champion": ("英雄成就", "champion achievements"), "hidden": ("隐藏成就", "hidden achievements"), "gold": ("黄金成就", "Gold achievements"),
                "prism": ("棱彩成就", "Prismatic achievements"), "all": ("成就", "achievements")}
 TIER_NAMES = {A.SIL: ("白银", "Silver"), A.GLD: ("黄金", "Gold"), A.PRM: ("棱彩", "Prismatic")}
+FAME_TIER_NAMES = {FC.T3: ("黑铁", "Iron"), FC.T2: ("铂金", "Platinum"), FC.T1: ("钻石", "Diamond"), FC.T0: ("宗师", "Master")}
 
 
 # ---------------------------------------------------------------- 成就状态（条件求值的输入）
@@ -56,20 +57,29 @@ class AchCtx:
                     n[k] += 1
                 if e.get("hidden"):
                     n["hidden"] += 1
-                if A.econ_rarity(e) == A.PRM:      # 按原档位（主线 3 ①：改标签不改名人堂条件难度）
+                r0 = A.econ_rarity(e)              # 按原档位（主线 3 ①：改标签不改名人堂条件难度）
+                if r0 == A.PRM:
                     n["prism"] += 1
+                elif r0 == A.GLD:
+                    n["gold"] += 1
             self._counts = n
         return self._counts
 
 
 def owned_tiers(owned) -> tuple[int, int, int]:
-    """拥有的名人堂称号按档 (白银, 黄金, 棱彩)：贷款额度的称号部分（E.6b）与 `own:` 条件共用。"""
+    """拥有的名人堂称号按 E.10 旧三档 (白银, 黄金, 棱彩)（FC.rarity，老称号保持原值）：贷款额度的称号部分（E.6b）。"""
     out = [0, 0, 0]
     for tid in owned or ():
         r = FC.rarity(tid)
         if r in TIER_IX:
             out[TIER_IX[r]] += 1
     return out[0], out[1], out[2]
+
+
+def owned_at_least(owned, tier: str) -> int:
+    """拥有的名人堂称号里档位 ≥ tier 的个数（`own:` 条件）。"""
+    k = FC.FAME_TIERS.index(tier)
+    return sum(1 for tid in set(owned or ()) if FC.tier(tid) and FC.FAME_TIERS.index(FC.tier(tid)) >= k)
 
 
 def _ach_row(e: dict, ctx: AchCtx, **head) -> dict:
@@ -112,10 +122,10 @@ def req_row(cond: str, ctx: AchCtx, owned=()) -> dict:
         return {"kind": "count", "what": q["what"], "zh": f"解锁 {q['need']:,} 个{zh}", "en": f"Unlock {q['need']:,} {en}",
                 "got": have >= q["need"], "have": min(have, q["need"]), "need": q["need"]}
     if k == "own":
-        have = owned_tiers(owned)[TIER_IX[q["tier"]]]
-        zh, en = TIER_NAMES[q["tier"]]
-        return {"kind": "own", "tier": q["tier"], "zh": f"拥有 {q['need']} 个{zh}名人堂称号",
-                "en": f"Own {q['need']} {en} Hall of Fame titles", "got": have >= q["need"],
+        have = owned_at_least(owned, q["tier"])
+        zh, en = FAME_TIER_NAMES[q["tier"]]
+        return {"kind": "own", "tier": q["tier"], "zh": f"拥有 {q['need']} 个{zh}或更高档的名人堂称号",
+                "en": f"Own {q['need']} {en}-tier or higher Hall of Fame titles", "got": have >= q["need"],
                 "have": min(have, q["need"]), "need": q["need"]}
     # cs:<alias> —— 某英雄的彩蛋（按 alias 找 cid；没有英雄目录时不满足，名字退回 alias）
     cid = ctx.cat.champs.cid_of(q["alias"]) if ctx.cat.champs is not None else 0
@@ -125,13 +135,29 @@ def req_row(cond: str, ctx: AchCtx, owned=()) -> dict:
             "got": got, "have": int(got), "need": 1}
 
 
+FREE_HOW = {FC.FREE_INSTALL: ("install", "装上 Seamstress 就有", "Yours from install"),
+            FC.FREE_TUTORIAL: ("tutorial", "走完新手教程获得（可在 设置 › 通用 › 再看一遍）", "Finish the tutorial (Settings › General › Replay)"),
+            FC.FREE_FIRST_GAME: ("first_game", "记录到第 1 局对局时获得", "Play your first recorded game")}
+
+
 def req_rows(tid: str, ctx: AchCtx, owned=()) -> list:
+    """免费称号只有一行 `kind = free`（how = install / tutorial / first_game），got = 已经发到；不能买。"""
     t = FC.get(tid)
-    return [req_row(c, ctx, owned) for c in (t["req"] if t else ())]
+    if t and t["free"]:
+        how, zh, en = FREE_HOW[tid]
+        got = tid in set(owned or ())
+        return [{"kind": "free", "how": how, "zh": zh, "en": en, "got": got, "have": int(got), "need": 1}]
+    rows = [req_row(c, ctx, owned) for c in (t["req"] if t else ())]
+    if t and t["pending"]:                     # 条件待开放：占位条件照常显示进度，另加一行永远不满足的说明
+        rows.append({"kind": "pending", "zh": "条件待开放", "en": "Requirements coming soon", "got": False, "have": 0, "need": 1})
+    return rows
 
 
 def is_unlocked(tid: str, ctx: AchCtx, owned=()) -> bool:
-    """解锁条件全部满足（没有条件的起步称号永远满足）= 可以买。"""
+    """解锁条件全部满足 = 可以买（免费称号不卖：发到了就是已拥有）。"""
+    t = FC.get(tid)
+    if t and t["free"]:
+        return False
     return all(r["got"] for r in req_rows(tid, ctx, owned))
 
 
@@ -144,9 +170,10 @@ def view(fame: dict, balance: int, debt: int, day: str, ctx: AchCtx, status: dic
     for tid in FC.IDS:
         t = FC.BY_ID[tid]
         req = req_rows(tid, ctx, owned)
-        unlocked = all(r["got"] for r in req)
+        unlocked = all(r["got"] for r in req)            # 免费称号：发到了才算解锁
         n_unlocked += unlocked
-        catalog.append({"id": tid, "zh": t["zh"], "en": t["en"], "rarity": t["rarity"], "price": t["price"],
+        catalog.append({"id": tid, "zh": t["zh"], "en": t["en"], "tier": t["tier"], "rarity": t["rarity"], "price": t["price"],
+                        "free": t["free"],
                         "owned": tid in own, "unlocked": unlocked, "req": req})
     return {"balance": int(balance), "day": day, "equipped": str(fame.get("equipped") or ""),
             "blocked": "debt" if debt > 0 else "",
@@ -222,7 +249,7 @@ def auto_stake(title: str, balance: int, enabled: bool = True) -> int:
     """强制单挑的自动注 = min(基础注(稀有度), 余额)；`bets_enabled=false` 或余额 0 → 0（照样参加争夺）。不借款。"""
     if not enabled:
         return 0
-    return max(0, min(DUEL_BASE.get(FC.rarity(title), 0), int(balance or 0)))
+    return max(0, min(DUEL_BASE.get(FC.tier(title), 0), int(balance or 0)))
 
 
 # ---------------------------------------------------------------- 冲突判定（E.11 resolve）

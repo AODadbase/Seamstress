@@ -1,12 +1,12 @@
-"""名人堂称号目录（E.10 v3：104 个，白银 46 / 黄金 36 / 棱彩 22）与解锁条件 DSL。
+"""名人堂称号目录（分层版：105 个，黑铁 45 / 铂金 33 / 钻石 18 / 宗师 9；E.10 v3 是 104 个三档）与解锁条件 DSL。
 
 只放数据和解析：购买 / 装备 / 冲突判定 / 单挑在 `fame.py`，钱在 `coins.py`。
 
 解锁条件 DSL（多个条件 = 全部满足；`req()` 展开成 A.4 #12 `fame_view.catalog[].req` 的人话行）：
 - `a:<id>`                       解锁了某个成就（隐藏成就在触发前只显示"一个隐藏成就（解锁后显示）"）；
 - `f:<family>:<silver|gold|prism>` 该族里**第一个**（门槛最低的）达到该档的成就；
-- `n:<personal|team|champion|hidden|prism|all>:<k>` 已解锁的该类成就数 ≥ k；
-- `own:<gold|prism>:<k>`         已拥有该档名人堂称号 ≥ k；
+- `n:<personal|team|champion|hidden|gold|prism|all>:<k>` 已解锁的该类成就数 ≥ k（gold / prism 按原档位）；
+- `own:<T3|T2|T1|T0>:<k>`        已拥有该档（或更高档）名人堂称号 ≥ k；
 - `cs:<alias>`                   某英雄的彩蛋（`cs_secret@<cid>`，按 alias 找 cid；没有英雄目录时不满足）；
 - `any(<条件>|<条件>[|…])`        任一组（主线 3 ①b，George 2026-12-18）：2–4 个上面的条件，满足任一即可；不嵌套。
 
@@ -23,127 +23,142 @@ from . import achgen as A
 from .coins import FAME_TOTAL, MAX_STAKE
 
 SIL, GLD, PRM = A.SIL, A.GLD, A.PRM
-TIERS = (SIL, GLD, PRM)
-PRICE = {SIL: 300, GLD: 800, PRM: 2400}          # E.10 / E.6c
-DUEL_BASE = {SIL: 30, GLD: 80, PRM: 150}         # 强制单挑的基础注
+ACH_TIERS = (SIL, GLD, PRM)                      # 成就档位（`f:` 条件用）；名人堂称号自己的档位是下面四档
+TIERS = ACH_TIERS                                # 旧名，`f:` 条件的档位
+T3, T2, T1, T0 = "T3", "T2", "T1", "T0"          # 黑铁 / 铂金 / 钻石 / 宗师（名人堂分层，George 2026-12-18）
+FAME_TIERS = (T3, T2, T1, T0)
+# 每档基准价（econ_sim 第四档定，REGROUP.md「价格和免费称号」）：档内可以浮动，但不越过相邻档（_self_check 核对）
+PRICE = {T3: 300, T2: 900, T1: 2400, T0: 4800}
+PRICE_OF: dict = {}                              # 单个称号的价格（不填 = 档位基准价）
+DUEL_BASE = {T3: 30, T2: 90, T1: 150, T0: 240}   # 强制单挑的基础注（单盘仍封顶 MAX_STAKE）
 REMATCH_CAP = MAX_STAKE                          # 重赛注封顶 300 = 单盘上限
-COUNT_KINDS = ("personal", "team", "champion", "hidden", "prism", "all")
+# 旧三档口径 rarity（E.10 白银 / 黄金 / 棱彩）：贷款额度 E.6b 的称号部分、横幅特效 tfx_map、名人堂界面在 R-004 换四档之前的
+# 筛选和配色都还读它。老称号保持 E.10 原值（分层不改老用户的额度和横幅）；默认按档位推：黑铁 → 白银、铂金 → 黄金、钻石 / 宗师 → 棱彩
+LEGACY = {T3: SIL, T2: GLD, T1: PRM, T0: PRM}
+RARITY_E10 = {"hf_loom": SIL, "hf_couture": GLD, "hf_dragon_robe": GLD, "hf_baron_mantle": GLD}   # 升档的 4 个：E.10 原值
+COUNT_KINDS = ("personal", "team", "champion", "hidden", "gold", "prism", "all")
+# 免费黑铁 3 个（George 2026-12-18 08:38）：装上就有 / 走完新手教程（onboard_v ≥ 1，跳过不算）/ 记录到第 1 局。由 CoinHub.free_titles 发
+FREE_INSTALL, FREE_TUTORIAL, FREE_FIRST_GAME = "hf_thimble", "hf_basting", "hf_spool"
+FREE = (FREE_INSTALL, FREE_TUTORIAL, FREE_FIRST_GAME)
 
-# (id, zh, en, rarity, (条件…))。2.0.3 WS4：称号改为英雄联盟主题命名，去掉每个称号的一句话描述；id 不变（已拥有的称号与横幅特效照旧对应）。
+# (id, zh, en, 档位 T3 黑铁 / T2 铂金 / T1 钻石 / T0 宗师, (条件…))。名人堂分层（REGROUP.md，George 2026-12-18）：四档 45 / 33 / 18 / 9；
+# id 和顺序不变（已拥有的称号、横幅特效和界面排序照旧对应；乱斗之王排最后）。★ = 还等成就线第 ④ 期新造的成就，先用现有成就占位（REGROUP.md「和成就线对齐」）。
 TITLES = (
-    # ---- 白银 · 起步 12 个（无条件）
-    ("hf_thimble", "峡谷新兵", "Rift Recruit", SIL, ()),
-    ("hf_basting", "新锐", "Fresh Blade", SIL, ()),
-    ("hf_spool", "兵线行者", "Wave Walker", SIL, ()),
-    ("hf_patch", "再起", "Second Wind", SIL, ()),
-    ("hf_pin", "斥候", "The Scout", SIL, ()),
-    ("hf_hem", "守线人", "Line Holder", SIL, ()),
-    ("hf_button", "河道哨兵", "River Sentry", SIL, ()),
-    ("hf_tape", "计时者", "Timekeeper", SIL, ()),
-    ("hf_chalk", "开路者", "Pathfinder", SIL, ()),
-    ("hf_knot", "战友", "Comrade-in-Arms", SIL, ()),
-    ("hf_lint", "清线手", "Wavebreaker", SIL, ()),
-    ("hf_apron", "枕戈待旦", "Battle-Ready", SIL, ()),
-    # ---- 白银 · 有条件 34 个
-    ("hf_tailor", "峡谷老兵", "Rift Veteran", SIL, ("f:rift:gold",)),
-    ("hf_shears", "行刑者", "Executioner", SIL, ("f:kills:gold",)),
-    ("hf_silk", "坚毅", "Indomitable", SIL, ("f:spree:gold",)),
-    ("hf_denim", "铁壁", "Ironclad", SIL, ("f:taken:gold",)),
-    ("hf_velvet", "奥术之手", "Arcane Hand", SIL, ("f:magic:gold",)),
-    ("hf_needle", "嗜血者", "Bloodletter", SIL, ("f:fb:gold",)),
-    ("hf_seam", "团战支点", "Linchpin", SIL, ("f:kp:gold",)),
-    ("hf_loom", "束缚者", "The Binder", SIL, ("f:ccgame:gold",)),
-    ("hf_lace", "掌灯人", "Lightkeeper", SIL, ("f:wards:gold",)),
-    ("hf_bobbin", "闪影", "Flashpoint", SIL, ("f:flash:gold",)),
-    ("hf_seam_ripper", "破城者", "Siegebreaker", SIL, ("f:turrets:gold",)),
-    ("hf_pincushion", "复生者", "Revenant", SIL, ("f:deaths:gold",)),
-    ("hf_overlock", "千刃", "Myriad Blades", SIL, ("f:cs:gold",)),
-    ("hf_buttonhole", "远见", "Farsight", SIL, ("f:vision:gold",)),
-    ("hf_dart", "双刃", "Twin Blades", SIL, ("f:double:gold",)),
-    ("hf_selvage", "上路守望", "Top Lane Warden", SIL, ("f:role_top:gold",)),
-    ("hf_weft", "丛林猎手", "Wildstalker", SIL, ("f:role_jungle:gold",)),
-    ("hf_warp", "鹰眼", "Hawkeye", SIL, ("f:role_bottom:gold",)),
-    ("hf_lining", "执盾者", "Shieldbearer", SIL, ("f:role_utility:gold",)),
-    ("hf_snow_stitch", "深渊行者", "Abyss Walker", SIL, ("f:aram:gold",)),
-    ("hf_hexknit", "海克斯狂徒", "Hextech Maverick", SIL, ("f:kiwi:gold",)),
-    ("hf_arena_cuff", "斗魂宿将", "Arena Veteran", SIL, ("f:arena:gold",)),
-    ("hf_dragon_thread", "猎龙者", "Drakehunter", SIL, ("f:drakes:gold",)),
-    ("hf_baron_hem", "虚空猎手", "Voidhunter", SIL, ("f:barons:gold",)),
-    ("hf_purse", "聚金者", "Goldhoarder", SIL, ("f:gold:gold",)),
-    ("hf_bandage", "战地医者", "Field Medic", SIL, ("f:hteam:gold",)),
-    ("hf_bubble", "神盾", "Shieldwarden", SIL, ("f:shield:gold",)),
-    ("hf_mender", "力挽狂澜", "Tide-Turner", SIL, ("f:comebacks:gold",)),
-    ("hf_quickstitch", "闪击", "Blitz", SIL, ("f:quick:gold",)),
-    ("hf_long_thread", "百炼", "Tempered", SIL, ("f:long:gold",)),
-    ("hf_friend_knot", "百战之交", "Battle-Tested", SIL, ("f:fr_games:gold",)),
-    ("hf_dice", "豪赌客", "High Roller", SIL, ("f:coin_bets:gold",)),
-    ("hf_metronome", "战歌", "Warsong", SIL, ("f:app_music:gold",)),
-    ("hf_tarot_pin", "占卜师", "The Diviner", SIL, ("f:app_tarot:gold",)),
-    # ---- 黄金 36 个
-    ("hf_couture", "峡谷之星", "Star of the Rift", GLD, ("f:mvp:gold", "f:wins:gold")),
-    ("hf_brocade", "合围", "Encirclement", GLD, ("f:pg_five_w:gold",)),
-    ("hf_embroider", "神算", "Sure Bet", GLD, ("f:coin_won:gold",)),
-    ("hf_cape", "不灭", "Unkillable", GLD, ("f:deathless:gold",)),
-    ("hf_runway", "中路主宰", "Mid Lane Sovereign", GLD, ("f:role_middle:gold",)),
-    ("hf_tapestry", "全歼", "Annihilator", GLD, ("f:aces:gold", "f:pg_aces:gold")),
-    ("hf_scissor_dance", "五杀之刃", "Pentablade", GLD, ("f:pentas:gold",)),
-    ("hf_quilt_wall", "不破之壁", "The Bulwark", GLD, ("f:bulwark:gold", "f:taken:prism")),
-    ("hf_archweaver", "奥术主宰", "Arcane Sovereign", GLD, ("f:magic:gold", "f:truedmg:gold")),
-    ("hf_steel_needle", "致命锋刃", "Lethal Edge", GLD, ("f:phys:gold", "f:crit:gold")),
-    ("hf_lighthouse", "烽火", "Beacon", GLD, ("a:sp_lighthouse", "f:visgame:gold")),
-    ("hf_harvest", "收割者", "Harvester", GLD, ("a:sp_cs_machine",)),
-    ("hf_iron_thimble", "铁卫", "Ironguard", GLD, ("f:ttank:gold",)),
-    ("hf_red_thread", "誓约", "Sworn Bond", GLD, ("f:fr_aff:gold",)),
-    ("hf_convoy", "战团", "Warband", GLD, ("f:pg_duo_w:gold", "f:pg_trio_w:gold")),
-    ("hf_five_spools", "五人同心", "Five as One", GLD, ("a:fr_five_1", "f:pg_five:gold")),
-    ("hf_dragon_robe", "远古之怒", "Elder's Wrath", GLD, ("f:drakes:gold", "f:elders:gold")),
-    ("hf_baron_mantle", "双龙之主", "Lord of Both Pits", GLD, ("f:barons:gold", "a:sp_double_dragon")),
-    ("hf_vanguard", "先锋", "Vanguard", GLD, ("f:ftower:gold", "f:heralds:gold")),
-    ("hf_all_rounder", "五路全能", "Every Lane", GLD, ("a:role_all_20",)),
-    ("hf_one_trick", "看家本领", "Signature Pick", GLD, ("a:cm_open_5",)),
-    ("hf_hundred_faces", "千面", "Many-Faced", GLD, ("f:champs:gold",)),
-    ("hf_sharpshooter", "神射", "Sharpshooter", GLD, ("a:cm_tag_marksman_5",)),
-    ("hf_magister", "法术宗师", "Magister", GLD, ("a:cm_tag_mage_5",)),
-    ("hf_hidden_sleeve", "影刃", "Shadowblade", GLD, ("a:cm_tag_assassin_5",)),
-    ("hf_war_kilt", "战将", "Warlord", GLD, ("a:cm_tag_fighter_5",)),
-    ("hf_plate_lining", "堡垒", "Bastion", GLD, ("a:cm_tag_tank_5",)),
-    ("hf_heartguard", "护心之盾", "Heartguard", GLD, ("a:cm_tag_support_5",)),
-    ("hf_bookmaker", "庄家", "The House", GLD, ("f:coin_won:gold", "f:coin_gain:gold")),
-    ("hf_iou", "借势", "Leverage", GLD, ("a:loan_clean_10",)),
-    ("hf_dueling_glove", "决斗者", "The Duelist", GLD, ("a:fame_duel_10",)),
-    ("hf_night_owl", "夜行者", "Nightwalker", GLD, ("f:night:gold",)),
-    ("hf_streak_ribbon", "势不可挡", "Momentum", GLD, ("f:streak:gold",)),
-    ("hf_spark", "燎原", "Wildfire", GLD, ("f:pg_pentas:gold",)),
-    ("hf_secret_keeper", "知秘者", "Keeper of Secrets", GLD, ("n:hidden:15",)),
-    ("hf_collector", "功勋", "Decorated", GLD, ("f:ach_found:gold",)),
-    # ---- 棱彩 22 个
-    ("hf_spindle", "命运编织者", "Fateweaver", PRM, ("a:app_tarot_100", "n:hidden:20")),
-    ("hf_fleece", "五杀之王", "Penta King", PRM, ("f:pentas:prism",)),
-    ("hf_crowned", "加冕者", "The Crowned", PRM, ("a:fame_hold_7", "own:gold:3")),
-    ("hf_seamstress", "终裁之剪", "The Final Cut", PRM, ("n:all:1000", "a:fame_buy_30")),
-    ("hf_prism_thread", "棱光", "Prismlight", PRM, ("n:prism:25",)),
-    ("hf_hexweave", "六维至臻", "The Sixfold", PRM, ("a:sp_hexagon",)),
-    ("hf_midnight", "午夜之刃", "Midnight Blade", PRM, ("a:sp_midnight_penta",)),
-    ("hf_mind_reader", "读心者", "Mind Reader", PRM, ("a:coin_perfect", "f:coin_won:prism")),
-    ("hf_twin_souls", "灵魂羁绊", "Bound Souls", PRM, ("a:fr_aff_100", "f:fr_games:prism")),
-    ("hf_round_table", "五王议会", "Council of Five", PRM, ("a:tx_every_lane", "f:pg_five_w:gold")),
-    ("hf_thousand_threads", "万军之心", "Heart of the Legion", PRM, ("n:team:500",)),
-    ("hf_grandmaster", "宗师", "Grandmaster", PRM, ("a:cm_open_20",)),
-    ("hf_pantheon", "秘闻守护者", "Lorekeeper", PRM, ("a:cm_secret_5",)),
-    ("hf_dragon_cloak", "龙魂之主", "Dragonsoul Lord", PRM, ("f:drakes:prism",)),
-    ("hf_baron_crown", "虚空之冠", "Crown of the Void", PRM, ("f:barons:prism",)),
-    ("hf_tower_tailor", "塔陨", "Towerfall", PRM, ("a:turrets_1000",)),
-    ("hf_eternal", "永恒", "Eternal", PRM, ("a:app_launch_100", "a:sp_anniversary")),
-    ("hf_quartet", "四杀安魂曲", "Quadra Requiem", PRM, ("f:quadras:prism",)),
-    ("hf_vestments", "圣愈", "Lifebinder", PRM, ("f:heal:prism", "f:hteam:prism")),
-    ("hf_unbroken", "不败", "Undefeated", PRM, ("f:streak:prism",)),
-    ("hf_sharkskin", "赌桌之鲨", "The Shark", PRM, ("a:loan_comeback",)),
-    ("hf_little_seamstress", "圣雾之心", "Heart of the Mist", PRM, ("cs:Gwen",)),
+    ("hf_thimble", "峡谷新兵", "Rift Recruit", T3, ()),
+    ("hf_basting", "新锐", "Fresh Blade", T3, ()),
+    ("hf_spool", "兵线行者", "Wave Walker", T3, ()),
+    ("hf_patch", "再起", "Second Wind", T3, ("a:comebacks_1",)),
+    ("hf_pin", "斥候", "The Scout", T3, ("a:wkill_50",)),
+    ("hf_hem", "守线人", "Line Holder", T3, ("a:taken_100k",)),
+    ("hf_button", "河道哨兵", "River Sentry", T3, ("a:vision_1000",)),
+    ("hf_tape", "计时者", "Timekeeper", T3, ("a:quick_1",)),
+    ("hf_chalk", "开路者", "Pathfinder", T3, ("a:ftower_1",)),
+    ("hf_knot", "战友", "Comrade-in-Arms", T3, ("a:party_3",)),
+    ("hf_lint", "清线手", "Wavebreaker", T3, ("a:cs_1000",)),
+    ("hf_apron", "枕戈待旦", "Battle-Ready", T3, ("a:games_10",)),
+    ("hf_tailor", "峡谷老兵", "Rift Veteran", T3, ("f:rift:gold",)),
+    ("hf_shears", "行刑者", "Executioner", T3, ("f:kills:gold",)),
+    ("hf_silk", "坚毅", "Indomitable", T3, ("f:spree:gold",)),
+    ("hf_denim", "铁壁", "Ironclad", T3, ("f:taken:gold",)),
+    ("hf_velvet", "奥术之手", "Arcane Hand", T3, ("f:magic:gold",)),
+    ("hf_needle", "嗜血者", "Bloodletter", T3, ("f:fb:gold",)),
+    ("hf_seam", "团战支点", "Linchpin", T3, ("f:kp:gold",)),
+    ("hf_loom", "束缚者", "The Binder", T1, ("a:ccgame_50", "a:cc_36k", "a:tcc_50")),  # 控制类 3 个（成就线 2026-12-18 确认）
+    ("hf_lace", "掌灯人", "Lightkeeper", T3, ("f:wards:gold",)),
+    ("hf_bobbin", "闪影", "Flashpoint", T3, ("f:flash:gold",)),
+    ("hf_seam_ripper", "破城者", "Siegebreaker", T3, ("f:turrets:gold",)),
+    ("hf_pincushion", "复生者", "Revenant", T3, ("f:deaths:gold",)),
+    ("hf_overlock", "千刃", "Myriad Blades", T3, ("f:cs:gold",)),
+    ("hf_buttonhole", "远见", "Farsight", T3, ("f:vision:gold",)),
+    ("hf_dart", "双刃", "Twin Blades", T3, ("f:double:gold",)),
+    ("hf_selvage", "上路守望", "Top Lane Warden", T3, ("f:role_top:gold",)),
+    ("hf_weft", "丛林猎手", "Wildstalker", T3, ("f:role_jungle:gold",)),
+    ("hf_warp", "鹰眼", "Hawkeye", T3, ("f:role_bottom:gold",)),
+    ("hf_lining", "执盾者", "Shieldbearer", T3, ("f:role_utility:gold",)),
+    ("hf_snow_stitch", "深渊行者", "Abyss Walker", T3, ("f:aram:gold",)),
+    ("hf_hexknit", "海克斯狂徒", "Hextech Maverick", T3, ("f:kiwi:gold",)),
+    ("hf_arena_cuff", "斗魂宿将", "Arena Veteran", T3, ("f:arena:gold",)),
+    ("hf_dragon_thread", "猎龙者", "Drakehunter", T3, ("f:drakes:gold",)),
+    ("hf_baron_hem", "虚空猎手", "Voidhunter", T3, ("f:barons:gold",)),
+    ("hf_purse", "聚金者", "Goldhoarder", T3, ("f:gold:gold",)),
+    ("hf_bandage", "战地医者", "Field Medic", T3, ("f:hteam:gold",)),
+    ("hf_bubble", "神盾", "Shieldwarden", T3, ("f:shield:gold",)),
+    ("hf_mender", "力挽狂澜", "Tide-Turner", T3, ("f:comebacks:gold",)),
+    ("hf_quickstitch", "闪击", "Blitz", T3, ("f:quick:gold",)),
+    ("hf_long_thread", "百炼", "Tempered", T3, ("f:long:gold",)),
+    ("hf_friend_knot", "百战之交", "Battle-Tested", T3, ("f:fr_games:gold",)),
+    ("hf_dice", "豪赌客", "High Roller", T3, ("f:coin_bets:gold",)),
+    ("hf_metronome", "战歌", "Warsong", T3, ("f:app_music:gold",)),
+    ("hf_tarot_pin", "占卜师", "The Diviner", T3, ("f:app_tarot:gold",)),
+    ("hf_couture", "峡谷之星", "Star of the Rift", T1, ("a:mvp_30", "a:top3six_50", "a:wins_50")),
+    ("hf_brocade", "合围", "Encirclement", T2, ("f:pg_five_w:gold", "a:aces_10")),
+    ("hf_embroider", "神算", "Sure Bet", T2, ("f:coin_won:gold", "a:coin_bets_1")),
+    ("hf_cape", "不灭", "Unkillable", T2, ("f:deathless:gold", "a:alive_25")),
+    ("hf_runway", "中路主宰", "Mid Lane Sovereign", T2, ("f:role_middle:gold", "a:share_10")),
+    ("hf_tapestry", "全歼", "Annihilator", T2, ("f:aces:gold", "f:pg_aces:gold")),
+    ("hf_scissor_dance", "五杀之刃", "Pentablade", T2, ("f:pentas:gold", "a:triples_10")),
+    ("hf_quilt_wall", "不破之壁", "The Bulwark", T2, ("f:bulwark:gold", "f:taken:prism")),
+    ("hf_archweaver", "奥术主宰", "Arcane Sovereign", T2, ("f:magic:gold", "f:truedmg:gold")),
+    ("hf_steel_needle", "致命锋刃", "Lethal Edge", T2, ("f:phys:gold", "f:crit:gold")),
+    ("hf_lighthouse", "烽火", "Beacon", T2, ("a:sp_lighthouse", "f:visgame:gold")),
+    ("hf_harvest", "收割者", "Harvester", T2, ("a:sp_cs_machine", "a:cs_10k")),
+    ("hf_iron_thimble", "铁卫", "Ironguard", T2, ("f:ttank:gold", "a:taken_1m")),
+    ("hf_red_thread", "誓约", "Sworn Bond", T2, ("f:fr_aff:gold", "a:fr_games_10")),
+    ("hf_convoy", "战团", "Warband", T2, ("f:pg_duo_w:gold", "f:pg_trio_w:gold")),
+    ("hf_five_spools", "五人同心", "Five as One", T2, ("a:fr_five_1", "f:pg_five:gold")),  # ★
+    ("hf_dragon_robe", "远古之怒", "Elder's Wrath", T1, ("f:drakes:gold", "a:elders_10", "a:objdmg_10m")),  # ★
+    ("hf_baron_mantle", "双龙之主", "Lord of Both Pits", T1, ("f:barons:gold", "a:sp_double_dragon", "a:bsteal_1")),
+    ("hf_vanguard", "先锋", "Vanguard", T2, ("f:ftower:gold", "f:heralds:gold")),
+    ("hf_all_rounder", "五路全能", "Every Lane", T2, ("a:role_all_20", "a:champs_50")),
+    ("hf_one_trick", "看家本领", "Signature Pick", T2, ("a:cm_open_5", "a:sp_one_trick5")),
+    ("hf_hundred_faces", "千面", "Many-Faced", T2, ("f:champs:gold", "a:modes_5")),
+    ("hf_sharpshooter", "神射", "Sharpshooter", T2, ("a:cm_tag_marksman_5", "a:role_bottom_20")),
+    ("hf_magister", "法术宗师", "Magister", T2, ("a:cm_tag_mage_5", "a:magic_1m")),
+    ("hf_hidden_sleeve", "影刃", "Shadowblade", T2, ("a:cm_tag_assassin_5", "a:kills_1000")),
+    ("hf_war_kilt", "战将", "Warlord", T2, ("a:cm_tag_fighter_5", "a:role_top_20")),
+    ("hf_plate_lining", "堡垒", "Bastion", T2, ("a:cm_tag_tank_5", "a:bulwark_10")),
+    ("hf_heartguard", "护心之盾", "Heartguard", T2, ("a:cm_tag_support_5", "a:role_utility_20")),
+    ("hf_bookmaker", "庄家", "The House", T2, ("f:coin_won:gold", "f:coin_gain:gold")),
+    ("hf_iou", "借势", "Leverage", T2, ("a:loan_clean_10", "a:coin_won_10")),
+    ("hf_dueling_glove", "决斗者", "The Duelist", T2, ("a:fame_duel_10", "a:wins_50")),
+    ("hf_night_owl", "夜行者", "Nightwalker", T2, ("f:night:gold", "a:streak_3")),
+    ("hf_streak_ribbon", "势不可挡", "Momentum", T2, ("f:streak:gold", "a:wins_50")),
+    ("hf_spark", "燎原", "Wildfire", T2, ("f:pg_pentas:gold", "a:party_50")),
+    ("hf_secret_keeper", "知秘者", "Keeper of Secrets", T2, ("n:hidden:15", "a:hidden_10")),
+    ("hf_collector", "功勋", "Decorated", T2, ("f:ach_found:gold", "a:ptitles_10")),
+    ("hf_spindle", "命运编织者", "Fateweaver", T0, ("a:hx_fated", "a:app_tarot_100", "n:hidden:20")),
+    ("hf_fleece", "五杀之王", "Penta King", T0, ("a:hx_flawless_penta", "a:pentas_10")),  # ★
+    ("hf_crowned", "加冕者", "The Crowned", T1, ("a:fame_hold_7", "own:T2:3", "a:fame_duel_10")),
+    ("hf_seamstress", "终裁之剪", "The Final Cut", T1, ("a:sp_five_titles", "n:all:1000", "a:fame_buy_30")),
+    ("hf_prism_thread", "棱光", "Prismlight", T1, ("n:prism:25", "n:gold:150", "a:ach_found_300")),
+    ("hf_hexweave", "八维至臻", "The Eightfold", T0, ("a:sp_hexagon", "a:top3six_10", "a:mvp_100")),
+    ("hf_midnight", "午夜之刃", "Midnight Blade", T0, ("a:sp_midnight_penta", "a:pentas_5", "a:night_10")),  # ★
+    ("hf_mind_reader", "读心者", "Mind Reader", T1, ("a:coin_perfect", "f:coin_won:prism", "a:coin_gain_5k")),
+    ("hf_twin_souls", "灵魂羁绊", "Bound Souls", T1, ("a:fr_aff_90", "f:fr_games:prism", "a:pwins_100")),
+    ("hf_round_table", "五王议会", "Council of Five", T1, ("a:tx_every_lane", "f:pg_five_w:gold", "a:role_all_20")),
+    ("hf_thousand_threads", "万军之心", "Heart of the Legion", T1, ("n:team:500", "a:party_500", "a:ptitles_30")),
+    ("hf_grandmaster", "百相", "The Myriad", T1, ("a:cm_open_20", "a:champs_100", "a:mvp_100")),
+    ("hf_pantheon", "秘闻守护者", "Lorekeeper", T1, ("a:cm_secret_1", "n:hidden:30", "a:hidden_30")),
+    ("hf_dragon_cloak", "龙魂之主", "Dragonsoul Lord", T0, ("a:hx_dragonslayer", "a:drakes_100", "a:elders_10")),
+    ("hf_baron_crown", "虚空之冠", "Crown of the Void", T0, ("a:barons_100", "a:bsteal_5")),  # ★
+    ("hf_tower_tailor", "塔陨", "Towerfall", T1, ("a:turrets_1000", "a:inhib_200", "a:towers3_50")),
+    ("hf_eternal", "永恒", "Eternal", T1, ("a:app_launch_100", "a:sp_anniversary", "a:games_1000")),
+    ("hf_quartet", "四杀安魂曲", "Quadra Requiem", T1, ("f:quadras:prism", "a:triples_50")),  # ★
+    ("hf_vestments", "圣愈", "Lifebinder", T1, ("f:heal:prism", "a:hteam_1m", "a:medic_50")),
+    ("hf_unbroken", "不败", "Undefeated", T1, ("a:streak_7", "a:wins_300", "a:deathless_10")),
+    ("hf_sharkskin", "赌桌之鲨", "The Shark", T0, ("a:loan_comeback", "a:loan_clean_10")),  # ★
+    ("hf_little_seamstress", "圣雾之心", "Heart of the Mist", T0, ("cs:Gwen", "a:cm_secret_5")),
+    ("hf_aram_king", "乱斗之王", "Lord of the Abyss", T0, ("a:aram_500", "a:kiwi_100")),  # ★
 )
 
+# 条件待开放（PM 2026-12-18）：★ 里占位条件可能比最终条件容易的 5 个先锁住，界面显示「条件待开放」，成就线第 ④ 期新成就
+# 到了、条件换成最终版后从这里删掉。另外 3 个 ★（五人同心、五杀之王、午夜之刃）占位条件不比最终容易（最终是在占位上加
+# 任一组的另一条路），照常开放。已经拥有的不受影响。
+PENDING = frozenset({"hf_dragon_robe", "hf_quartet", "hf_baron_crown", "hf_sharkskin", "hf_aram_king"})
+
 IDS = tuple(t[0] for t in TITLES)
-BY_ID = {t[0]: {"id": t[0], "zh": t[1], "en": t[2], "rarity": t[3], "req": tuple(t[4]), "price": PRICE[t[3]],
-                "duel_base": DUEL_BASE[t[3]]} for t in TITLES}
+BY_ID = {t[0]: {"id": t[0], "zh": t[1], "en": t[2], "tier": t[3], "rarity": RARITY_E10.get(t[0], LEGACY[t[3]]), "req": tuple(t[4]),
+                "price": PRICE_OF.get(t[0], PRICE[t[3]]), "duel_base": DUEL_BASE[t[3]], "free": t[0] in FREE, "pending": t[0] in PENDING} for t in TITLES}
 
 
 def get(tid: str) -> dict | None:
@@ -151,8 +166,15 @@ def get(tid: str) -> dict | None:
 
 
 def rarity(tid: str) -> str:
+    """旧三档口径（silver / gold / prism）：贷款额度、单挑之外的旧界面用。"""
     e = BY_ID.get(str(tid or ""))
     return e["rarity"] if e else ""
+
+
+def tier(tid: str) -> str:
+    """名人堂档位 T3 / T2 / T1 / T0；不认识的 id → ""。"""
+    e = BY_ID.get(str(tid or ""))
+    return e["tier"] if e else ""
 
 
 # ---------------------------------------------------------------- DSL
@@ -184,7 +206,7 @@ def parse(cond: str) -> dict:
         return {"kind": "family", "family": parts[0], "tier": parts[1]}
     if head == "n" and len(parts) == 2 and parts[0] in COUNT_KINDS and parts[1].isdigit():
         return {"kind": "count", "what": parts[0], "need": int(parts[1])}
-    if head == "own" and len(parts) == 2 and parts[0] in (GLD, PRM) and parts[1].isdigit():
+    if head == "own" and len(parts) == 2 and parts[0] in FAME_TIERS and parts[1].isdigit():
         return {"kind": "own", "tier": parts[0], "need": int(parts[1])}
     if head == "cs" and len(parts) == 1 and parts[0]:
         return {"kind": "secret", "alias": parts[0]}
@@ -257,8 +279,16 @@ def _self_check() -> None:
     if any(not t.startswith("hf_") for t in IDS):
         raise RuntimeError("fame ids must start with hf_")
     for t in TITLES:
+        if t[3] not in FAME_TIERS:
+            raise RuntimeError(f"{t[0]}: tier {t[3]!r}")
         for c in t[4]:
             parse(c)
+    for tid, p in PRICE_OF.items():                # 档内浮动不越过相邻档
+        i = FAME_TIERS.index(BY_ID[tid]["tier"])
+        lo = PRICE[FAME_TIERS[i - 1]] if i else 0
+        hi = PRICE[FAME_TIERS[i + 1]] if i + 1 < len(FAME_TIERS) else float("inf")
+        if not lo < p < hi:
+            raise RuntimeError(f"{tid}: price {p} crosses a neighbouring tier")
     A.check_unique(extra={"fame": list(IDS)})
 
 

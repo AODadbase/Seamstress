@@ -27,8 +27,9 @@ def test_ids_match_fame_catalog():
 
 
 def test_tier_counts_and_tier_rules():
-    """REGROUP：黑铁 45 / 铂金 33 / 钻石 18 / 宗师 8（乱斗之王在 ①b 加进来后宗师 = 9）。"""
-    assert {t: len(V.by_tier(t)) for t in V.TIERS} == {"T3": 45, "T2": 33, "T1": 18, "T0": 8}
+    """REGROUP：黑铁 45 / 铂金 33 / 钻石 18 / 宗师 9；视觉表的档位和 fame_catalog 一致。"""
+    assert {t: len(V.by_tier(t)) for t in V.TIERS} == {"T3": 45, "T2": 33, "T1": 18, "T0": 9}
+    assert all(V.visual(t)["tier"] == F.tier(t) for t in F.IDS)
     for tid in V.TITLES:
         v = V.visual(tid)
         assert v["family"] in V.FAMILIES and v["badge"]["shape"] == V.BADGE[v["tier"]]
@@ -47,7 +48,8 @@ def _tfx_map() -> dict:
 def test_palette_follows_tfx_map():
     """表里的 palette 和 ui/tfx_map.js 逐项相同（主色 / 字色 / 高光都由它推出），名人堂横幅和战报同一种颜色。"""
     T = _tfx_map()
-    for tid in V.TITLES:
+    assert set(V.TITLES) - set(T) == {"hf_aram_king"}             # 乱斗之王的横幅特效等 UI 线程（R-004）补
+    for tid in set(V.TITLES) & set(T):
         fam, _tier, pal = T[tid][0], T[tid][1], T[tid][2]
         assert V.visual(tid)["family"] == fam, tid
         assert [x.upper() for x in V.TITLES[tid].palette] == [x.upper() for x in pal], tid

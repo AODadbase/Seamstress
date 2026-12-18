@@ -1638,7 +1638,8 @@ META = {
     "app_tarot_run": lambda st, ctx: _coin(ctx, "tarot_run"),
     "app_launch_run": lambda st, ctx: _coin(ctx, "launch_run"),
     "fame_owned": lambda st, ctx: _coin(ctx, "fame_bought"),
-    "fame_all": lambda st, ctx: int(_coin(ctx, "fame_bought") >= _fame_total()),     # 名人堂目录总数只认 coins.FAME_TOTAL
+    # 拥有全部：发的免费称号也算（fame_owned）；旧快照没有 fame_owned 时退回 fame_bought
+    "fame_all": lambda st, ctx: int(max(_coin(ctx, "fame_owned"), _coin(ctx, "fame_bought")) >= _fame_total()),     # 名人堂目录总数只认 coins.FAME_TOTAL
     "fame_duels": lambda st, ctx: _coin(ctx, "fame_won"),
     "fame_hold_days": lambda st, ctx: _coin(ctx, "fame_hold_days"),
     # B.12.3（loan.stats）
