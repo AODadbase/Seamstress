@@ -5259,7 +5259,7 @@ const I18N_HOF4 = {
        fm_try: '试穿', fm_take_off: '卸下', fm_near: '差一点',
        fm_tier_T0: '宗师', fm_tier_T1: '钻石', fm_tier_T2: '铂金', fm_tier_T3: '黑铁',
        fm_collect: '收藏 {a} / {b}', fm_tf_label: '按档位筛选', fm_tier_empty: '选中的档位在这一栏还没有称号。', fm_show_all: '看全部档位', fm_any: '任一：{x}',
-       fm_buy: '买下', fm_owned_equip: '穿上', fm_equipped: '已穿上', fm_unequip_tip: '再点一次卸下', fm_seg_locked: '进行中', fm_src_buy_starter: '免费 · 新手起步'},
+       fm_src_owned_n: '由「{a}」等 {m} 项解锁', fm_src_buy_n: '已达成「{a}」等 {m} 项，可以购买', fm_buy: '买下', fm_owned_equip: '穿上', fm_equipped: '已穿上', fm_unequip_tip: '再点一次卸下', fm_seg_locked: '进行中', fm_src_buy_starter: '免费 · 新手起步'},
   en: {fm_pull_page: 'Pull open the full wardrobe (or click, or press ←)', fm_pull_side: 'Back to the side panel (or click, or press → / Esc)', fm_go_wardrobe: 'Shop titles in the wardrobe', fm_go_wardrobe_n: '{n} to buy →', fm_cur: 'Wearing', fm_cur_slot: 'Empty', fm_cur_none: 'No title on yet. Pick Wear on any title under Owned and it shows here and on your ID.',
        fm_try: 'Try on', fm_take_off: 'Take off', fm_near: 'Almost there',
        fm_tier_T0: 'Master', fm_tier_T1: 'Diamond', fm_tier_T2: 'Platinum', fm_tier_T3: 'Iron',
