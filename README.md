@@ -480,7 +480,8 @@ Third-party artwork bundled with Seamstress (generated from `assets/manifest.jso
 - Seamstress (hand redraw of Riot Games' design of Gwen's scissors): [Riot Games "Legal Jibber Jabber" fan content policy](https://www.riotgames.com/en/legal) (`seamstress/ui/assets/shears/gwen-scissors-r35.svg`)
 - Gwen illustration (app icon and logo): supplied by the user, author unknown (`assets/Seamstress.icns`, `assets/Seamstress.ico`, `assets/icon-source.jpg`, `assets/icon-1024.png`, `assets/icon-128.png`, `assets/icon-256.png`, `seamstress/ui/logo.png`)
 - Adobe; Google (Noto Sans SC): [SIL Open Font License 1.1](https://openfontlicense.org/) — <https://github.com/notofonts/noto-cjk> (`seamstress/ui/assets/fonts/report-sans-400.ttf`)
-- LXGW; The Klee Project Authors: [SIL Open Font License 1.1](https://openfontlicense.org/) — <https://github.com/lxgw/LxgwWenKai> (`seamstress/ui/assets/fonts/wenkai-subset.ttf`)
+- Adobe; Google (Noto Serif SC): [SIL Open Font License 1.1](https://openfontlicense.org/) — <https://github.com/notofonts/noto-cjk> (`seamstress/ui/assets/fonts/report-serif.otf`)
+- LXGW; The Klee Project Authors: [SIL Open Font License 1.1](https://openfontlicense.org/) — <https://github.com/lxgw/LxgwWenKai> (`seamstress/ui/assets/fonts/report-kai.ttf`, `seamstress/ui/assets/fonts/wenkai-subset.ttf`)
 - The Chakra Petch Project Authors: [SIL Open Font License 1.1](https://openfontlicense.org/) — <https://github.com/m4rc1e/Chakra-Petch> (`seamstress/ui/assets/fonts/report-num.ttf`)
 - atelierAnchor: [SIL Open Font License 1.1](https://openfontlicense.org/) — <https://github.com/atelier-anchor/smiley-sans> (`seamstress/ui/assets/fonts/report-display.ttf`, `seamstress/ui/assets/fonts/report-name.ttf`)
 

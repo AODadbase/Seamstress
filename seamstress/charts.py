@@ -15,6 +15,7 @@
 """
 from __future__ import annotations
 
+import functools
 import io
 import logging
 import math
@@ -438,16 +439,21 @@ def _team_ranks(rows: list) -> None:
 
 
 def _row(name, champion, role, title, total, trank, n_all, me, mvp, scored, six, ranks, group=0, place=0, mine=True,
-         how="", bot=False) -> dict:
-    return {"name": name, "champion": champion, "role": role or "", "title": title or "", "how": how or "",
-            "total": float(total or 0), "trank": int(trank or 0), "n_all": n_all, "me": bool(me), "mvp": bool(mvp),
-            "scored": bool(scored), "mine": bool(mine), "six": dict(six or {}), "ranks": dict(ranks or {}), "group": group,
-            "place": int(place or 0), "rank": 0, "bot": bool(bot), "comment": "", "color": ""}
+         how="", bot=False, fame=None) -> dict:
+    """fame = 这名玩家装备的名人堂称号 id（只有"我"和开黑队友有）：有才带 "fame" 键，整卡上这一行的本局称号画成胶囊。"""
+    row = {"name": name, "champion": champion, "role": role or "", "title": title or "", "how": how or "",
+           "total": float(total or 0), "trank": int(trank or 0), "n_all": n_all, "me": bool(me), "mvp": bool(mvp),
+           "scored": bool(scored), "mine": bool(mine), "six": dict(six or {}), "ranks": dict(ranks or {}), "group": group,
+           "place": int(place or 0), "rank": 0, "bot": bool(bot), "comment": "", "color": ""}
+    if fame:
+        row["fame"] = fame
+    return row
 
 
-def rank_rows_from_report(rep, scope: str = "mine", lang: str = "zh") -> list:
-    """scope = "mine"（我们这一队，`postgame.squad` 的顺序）/ "all"（全场，按总分）。"""
-    from . import broadcast, postgame as P
+def rank_rows_from_report(rep, scope: str = "mine", lang: str = "zh", fame: dict | None = None) -> list:
+    """scope = "mine"（我们这一队，`postgame.squad` 的顺序）/ "all"（全场，按总分）。
+    fame = rep.fame（{pid: 名人堂称号 id}，只有"我"和开黑队友）：传了才给自家行带上称号（整卡胶囊）；不传 = 和以前一样。"""
+    from . import bets, broadcast, postgame as P
     lang = _lang(lang)
     ok = P.rated(rep)
     arena = rep.mode == "CHERRY"
@@ -456,7 +462,8 @@ def rank_rows_from_report(rep, scope: str = "mine", lang: str = "zh") -> list:
     rows = [_row(p.name, p.champion, getattr(p, "role", ""), broadcast.text(p.btitle, lang), p.total, p.trank, len(rep.players),
                  p.me, p.mvp, ok and not getattr(p, "afk", False), p.six, p.ranks,
                  group=(p.sub if arena and p.sub else p.team), place=getattr(p, "place", 0), mine=id(p) in mine,
-                 how=broadcast.how(p.btitle, lang) if p.btitle else "") for p in ps]
+                 how=broadcast.how(p.btitle, lang) if p.btitle else "",
+                 fame=(fame or {}).get(bets.default_pid_of(p)) if fame and id(p) in mine else None) for p in ps]
     for r, p in zip(rows, ps):
         r["key"] = p.key
         if r["mine"] and r["scored"]:                        # 短评只给自家人（斗魂 = 我方小队）；对面 / 挂机没有
@@ -928,13 +935,19 @@ def _rows_rift(cv: _Cv, rows: list, y0: float, g: dict, lang: str, n_all: int = 
         role = tx["bot"] if r.get("bot") else ROLE_SHORT[lang].get(r["role"], "")
         tail = "".join(" · " + x for x in (role, tx["them"] if foe else "") if x)
         # 英雄 · 分路：分路写全称后（Support / Jungle）常比名字栏宽一点 → 可以用到称号栏前 4u（两栏之间本来留 14u）
-        champ = ty.fit(r["champion"] or "", xs, max(nr, min(g.get("title_x", nr) - 4, title_r)) - nx - ty.width(tail, xs), keep=2)
-        cv.text(nx, y + q["y2"], champ + tail if champ else tail.lstrip(" ·"), xs, muted)
         title = r["title"] if r["scored"] else tx["unscored"]
+        cap = _capsule_layout(cv, g, r, title, xs, title_r - g["title_x"])
+        champ_r = max(nr, min(g.get("title_x", nr) - 4, title_r))
+        if cap:                                                 # 胶囊比文字宽：英雄名让开胶囊左缘
+            champ_r = min(champ_r, g["title_x"] - cap["left"] - 3)
+        champ = ty.fit(r["champion"] or "", xs, champ_r - nx - ty.width(tail, xs), keep=2)
+        cv.text(nx, y + q["y2"], champ + tail if champ else tail.lstrip(" ·"), xs, muted)
         if title:
-            lines = _wrap2(ty, title, xs, title_r - g["title_x"])
-            for ln, cy in zip(lines, [q["y_mid"]] if len(lines) == 1 else [q["y1"], q["y2"]]):
-                cv.text(g["title_x"], y + cy, ln, xs, text2 if r["scored"] else muted)
+            lines = cap["lines"] if cap else _wrap2(ty, title, xs, title_r - g["title_x"])
+            cys = [y + cy for cy in ([q["y_mid"]] if len(lines) == 1 else [q["y1"], q["y2"]])]
+            if not (cap and _capsule(cv, cap, g["title_x"], cys, g["capsule"]["lose"])):
+                for ln, cy in zip(lines, cys):
+                    cv.text(g["title_x"], cy, ln, xs, text2 if r["scored"] else muted)
         cv.text(g["score_r"], y + q["y_score"], _sc(r["total"]) if r["scored"] else "–", md,
                 gold if first else (text if r["scored"] else muted), "num", 600, "r")
         if r["scored"] and r["trank"]:
@@ -1284,33 +1297,74 @@ def _geo_split() -> dict:
             "y_field": 36, "y_seam": S["row_h"] - 3.5, "strip": (34, 34 + S["id_strip"])}
 
 
-# 战报皮肤钩子（名人堂分层战报，report_skin 挂上来；None = 不改任何东西，输出逐字节不变）。
-# SKIN.ground(cv, rows, head)：横版画布刚建好、还没画任何内容时调用（底纹 / 材质）。
-# SKIN.frame(cv, w, h, cut)：横版已定高、导出前调用（外框装饰 / 表头特效）。钩子出错只记日志，照常出卡。
+# 战报皮肤钩子（名人堂分层战报；None = 不改任何东西，输出逐字节不变）。
+# skin.ground(cv, rows, head)：横版画布刚建好、还没画任何内容时调用（底纹 / 材质）。
+# skin.frame(cv, w, h, cut)：横版已定高、导出前调用（外框装饰 / 表头特效）。钩子出错只记日志，照常出卡。
+# 皮肤按次传入（render_card(..., skin=report_skin.skin_for(rows))）：云端机器人会并发出卡，不能靠改全局；
+# 模块级 SKIN 只是没传 skin（None）时的默认值（测试 / 调试用）；skin=False = 这一张强制不换皮。
 SKIN = None
 
 
-def _skin_call(name: str, cv, *args) -> None:
-    """钩子出错 → 画布退回调用前的样子（画了一半的也撤掉），照常出默认卡。竖版不调钩子。"""
-    fn = getattr(SKIN, name, None) if SKIN is not None else None
+def _skin_call(name: str, cv, *args, skin=None) -> bool:
+    """调钩子；出错只记日志、返回 False，由调用方退回默认卡（ground → 换一张新画布；frame → 不带皮重画这张卡）。
+    不预先拷贝整张画布：出错才付重画的代价（名人堂 ② 期：整图拷贝占了有皮卡多出时间的三分之一）。竖版不调钩子。"""
+    hook = SKIN if skin is None else skin
+    fn = getattr(hook, name, None) if hook else None
     if fn is None:
-        return
-    from PIL import ImageDraw
-    keep = cv.img.copy()
+        return True
     try:
         fn(cv, *args)
+        return True
     except Exception:
         log.warning("战报皮肤 %s 出错，按默认卡出图", name, exc_info=True)
-        cv.img = keep
+        return False
+
+
+def _capsule_layout(cv: _Cv, g: dict, r: dict, title: str, u: float, maxw: float) -> dict | None:
+    """这一行要不要画名人堂胶囊（只有横版整卡的 g 带 "capsule"，且这名玩家装备了名人堂称号、有本局称号）→ 胶囊排字。
+    出错 → None（照旧画纯文字）。"""
+    if not (g.get("capsule") and r.get("fame") and r["scored"] and title):
+        return None
+    try:
+        from . import report_skin
+        return report_skin.layout(cv, r["fame"], title, u, maxw, r["me"])
+    except Exception:
+        log.warning("名人堂胶囊排字出错，按纯文字画", exc_info=True)
+        return None
+
+
+def _capsule(cv: _Cv, cap: dict, x: float, cys: list, lose: bool) -> bool:
+    """画胶囊和字；出错 → 撤掉这一枚（只回滚胶囊那一小块）并返回 False，调用方照旧画纯文字。"""
+    from . import report_skin
+    from PIL import ImageDraw
+    k = cv.k
+    box = (max(0, math.floor((x - cap["left"] - 2) * k)), max(0, math.floor((cys[0] - cap["half"] - 2) * k)),
+           math.ceil((x + cap["w"] + cap["right"] + 2) * k), math.ceil((cys[-1] + cap["half"] + 2) * k))
+    keep = cv.img.crop(box)
+    try:
+        report_skin.capsule(cv, cap, x, cys, lose)
+        return True
+    except Exception:
+        log.warning("名人堂胶囊出错，按纯文字画", exc_info=True)
+        cv.img.paste(keep, box[:2])
         cv.d = ImageDraw.Draw(cv.img)
+        return False
 
 
-def _card_wide(rows, head, lang, curve):
+def _card_wide(rows, head, lang, curve, skin=None):
     """横版整卡（v6 版式 B）：页眉横跨全宽 → 左栏排名（有短评的行三层）| 右栏领先曲线。无曲线（大乱斗 / 斗魂 / 没时间线）
-    → 排名占满全宽。卡底没有任何评价带。"""
+    → 排名占满全宽。卡底没有任何评价带。skin = 名人堂整卡皮肤（report_skin.Skin，None = 默认卡）；
+    行上带 "fame" 的画名人堂胶囊（和 skin 无关：每枚胶囊跟那名玩家自己的称号走）。"""
     w = S["wide"]
     cv = _Cv(WIDE_W, w["max_h"] + 120, "surface3")
-    _skin_call("ground", cv, rows, head)
+    cv.lang = lang
+    if not _skin_call("ground", cv, rows, head, skin=skin):   # 画了一半的底纹整张扔掉（此时画布上还没有别的）
+        cv = _Cv(WIDE_W, w["max_h"] + 120, "surface3")
+        cv.lang = lang
+    cap = None
+    if any(r.get("fame") for r in rows):
+        from . import report_skin
+        cap = {"lose": report_skin.lost(head)}
     ty, tx = cv.ty, TEXT[lang]
     xl, xr = w["margin"]
     xs, sm, lg = w["xs"], w["sm"], w["lg"]
@@ -1348,7 +1402,7 @@ def _card_wide(rows, head, lang, curve):
     c = curve_view(curve) if not arena else None
     if arena:
         ar = w["arena"]
-        rg = _geo_wide(xl, xr, True)
+        rg = dict(_geo_wide(xl, xr, True), capsule=cap)
         rg["three"] = dict(rg["three"], row=ar["row3"], y_cm=ar["y_cm"], y_seam=ar["y_seam"])
         g = {"xs": xs, "sm": sm, "rift": rg, "other": "inline", "other_h": ar["other_h"], "gap": ar["gap"],
              "cell_gap": ar["cell_gap"], "pair_gap": ar["pair_gap"], "rank_cx": xl + 12, "cell_x": xl + 28, "cell_r": xr,
@@ -1359,7 +1413,7 @@ def _card_wide(rows, head, lang, curve):
         ink_y = _rows_arena(cv, rows, y0, g, lang, cut_, pair, n_all)
     elif c:
         col_r, cl = w["rank_col"][1], w["curve_col"][0]
-        ink_y = _rows_rift(cv, rows, y0, _geo_wide(xl, col_r, False), lang, n_all)
+        ink_y = _rows_rift(cv, rows, y0, dict(_geo_wide(xl, col_r, False), capsule=cap), lang, n_all)
         ybot = max(ink_y, y0 + 3 * (w["row"] + w["row_gap"]) - w["row_gap"])       # 人数少时曲线栏也至少三行高
         cv.line(w["seam_x"], y0, w["seam_x"], ybot, cv.a("white", S["line_a"]), 1)
         cv.text(cl, y0 + 7, tx["curve_seam"], xs, cv.c("muted"), "num")
@@ -1371,7 +1425,7 @@ def _card_wide(rows, head, lang, curve):
                       "lw": (2.4, 2), "short_ev": lang != "zh", "unit_x": None, "lane_gap": 6}, lang)
         ink_y = ybot
     else:
-        ink_y = _rows_rift(cv, rows, y0, _geo_wide(xl, xr, True), lang, n_all)
+        ink_y = _rows_rift(cv, rows, y0, dict(_geo_wide(xl, xr, True), capsule=cap), lang, n_all)
     return cv, WIDE_W, math.ceil(ink_y + 12), 6
 
 
@@ -1418,13 +1472,14 @@ def _no_comments(rows: list) -> list:
 
 
 def render_card(rows: list, head: dict | None, lang: str = "zh", curve: dict | None = None, layout: str = "wide",
-                info: dict | None = None, comments: bool = True, motion: str = "") -> bytes | None:
+                info: dict | None = None, comments: bool = True, motion: str = "", skin=None) -> bytes | None:
     """整卡 card.png。rows = rank_rows_*（峡谷 / 大乱斗：自家；斗魂：全场；每行的 "comment" = 这名玩家的短评，空 = 两层行），
     head = head_from_*，curve = postgame.curve_of（None = 不画）。comments = False → 不画短评（首发的无短评卡 / 设置关）。
     info（可选的字典）里写回 {"w", "h", "layout", "comment_rows", "rev"}（规格 `card.*`；rev = "cm" 画了短评 / "base" 没有）。
     超过高度上限 → 去掉短评重画；仍超 → None（调用方走文字版）。
     motion = "gif" / "webp"（2.2.x）：另出一份同一张卡的动图（只有胜 / 负字标在扫光），写进 info["motion"]（出不来 = None；
-    返回值仍是静态 PNG）。"""
+    返回值仍是静态 PNG）。
+    skin（名人堂整卡皮肤，report_skin.skin_for(rows)）：只换横版；None = 用模块级 SKIN（默认也是 None = 默认卡），False = 不换皮。"""
     try:
         import PIL  # noqa: F401
     except ImportError:
@@ -1435,7 +1490,7 @@ def render_card(rows: list, head: dict | None, lang: str = "zh", curve: dict | N
     lang = _lang(lang)
     wide = layout != "tall"
     max_h = S["wide"]["max_h"] if wide else S["card"]["max_h"]
-    fn = _card_wide if wide else _card_tall
+    fn = functools.partial(_card_wide, skin=skin) if wide else _card_tall
     if not comments:                                           # 不带短评的卡也不带全队那一句（同一个开关、同一批到）
         rows = _no_comments(rows)
         head = dict(head, roast="")
@@ -1446,7 +1501,8 @@ def render_card(rows: list, head: dict | None, lang: str = "zh", curve: dict | N
             cv, w, h, cut = fn(rows, head, lang, curve)
         if h > max_h and cv.cm_rows:
             log.info("整卡 %du 超过上限 %du，去掉短评重画", h, max_h)
-            cv, w, h, cut = fn(_no_comments(rows), head, lang, curve)
+            rows = _no_comments(rows)
+            cv, w, h, cut = fn(rows, head, lang, curve)
         if h > max_h:
             log.info("整卡 %du 超过上限 %du", h, max_h)
             return None
@@ -1456,8 +1512,12 @@ def render_card(rows: list, head: dict | None, lang: str = "zh", curve: dict | N
     if info is not None:
         info.update({"w": w, "h": h, "layout": "wide" if wide else "tall", "comment_rows": cv.cm_rows,
                      "rev": "cm" if cv.cm_rows else "base", "roast": bool(getattr(cv, "roast", False))})
-    if wide:
-        _skin_call("frame", cv, w, h, cut)
+    if wide and not _skin_call("frame", cv, w, h, cut, skin=skin):
+        try:                                                   # 外框装饰出错：这张卡不带皮重画（底纹也不要了）
+            cv, w, h, cut = _card_wide(rows, head, lang, curve, skin=False)
+        except Exception:
+            log.warning("整卡渲染出错", exc_info=True)
+            return None
     png = _framed(cv, w, h, cut)
     if motion and info is not None:
         info["motion"] = None

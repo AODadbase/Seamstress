@@ -2518,7 +2518,7 @@ def card_bundle(rep: Report, lang: str = "zh", g: dict | None = None, comments: 
      "status": 规格的 comments.status, "curve": 整卡失败时的曲线分图 | None, "matrix": bytes | None,
      "best": (自家各维最高, 全场各维最高)}。设置 `discord_radar` 关 / 没评分 → 图都是空的。
     comments：None = 按设置 `discord_comments` 且短评已到；False = 强制不画（首发的无短评卡）。"""
-    from . import charts, commentary
+    from . import charts, commentary, report_skin
     g = g or {}
     lang = _lang(lang)
     on = comments_setting(g)
@@ -2550,9 +2550,10 @@ def card_bundle(rep: Report, lang: str = "zh", g: dict | None = None, comments: 
             log.info("每人走势图生成失败：%s", e)
     try:
         head = charts.head_from_report(rep, lang)
-        rows = charts.rank_rows_from_report(rep, "all" if arena else "mine", lang)
+        rows = charts.rank_rows_from_report(rep, "all" if arena else "mine", lang, fame=rep.fame)
         info: dict = {}
-        png = charts.render_card(rows, head, lang, curve, layout, info, comments=say, motion="gif")
+        # 名人堂分层战报：整卡皮肤跟"我"装备的称号，每行胶囊跟那名玩家自己的称号（rep.fame 只有我和开黑队友）
+        png = charts.render_card(rows, head, lang, curve, layout, info, comments=say, motion="gif", skin=report_skin.skin_for(rows))
         gif = info.pop("motion", None)
         if png and len(png) <= IMG_MAX:
             out["card"], out["info"] = png, info

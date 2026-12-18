@@ -175,6 +175,8 @@ def check() -> list[str]:
 #   正文 400                Noto Sans SC Regular              → report-sans-400.ttf
 #   名字（正文 500）        Smiley Sans Oblique 得意黑        → report-name.ttf（2.2.x 战报字体 P1：名字和字标一个气质）
 #   数字                    Chakra Petch Bold Italic          → report-num.ttf（2.2.x P1：机甲斜体数字；500 / 600 同一个文件）
+#   名人堂族字体（宋）       Noto Serif SC SemiBold            → report-serif.otf（织唛 /「我」那一行的胶囊：守护、财运、羁绊）
+#   名人堂族字体（楷）       LXGW WenKai Medium 霞鹜文楷       → report-kai.ttf（奥术、针线、殿堂、织网；粉笔字体 wenkai-subset 另是一份）
 # 用法：python3 tools/subset_font.py --report-src <放着原版 ttf 的目录>      # 生成子集（目录里没有原版的那一项跳过，保留已提交的文件）
 #       python3 tools/subset_font.py --check                                   # 连同粉笔字体一起校验
 # OFL：都是 SIL OFL 1.1。得意黑的 OFL.txt 声明保留名 "Smiley" / "得意黑"，思源 / Noto 的版权行带保留名 "Source"，
@@ -187,8 +189,11 @@ REPORT = {
     "report-sans-400.ttf": ("NotoSansSC-400.ttf", "Seamstress Report Sans", "Regular", 2400 * 1024, "sans400_chars"),
     "report-name.ttf": ("SmileySans-Oblique.ttf", "Seamstress Report Name", "Regular", 2000 * 1024, "sans500_chars"),
     "report-num.ttf": ("ChakraPetch-BoldItalic.ttf", "Seamstress Report Num", "Regular", 40 * 1024, "num_chars"),
+    # 名人堂战报皮肤的族字体（得意黑一族直接用 report-name，它已经收了全部 GB2312 和本局称号）
+    "report-serif.otf": ("NotoSerifSC-SemiBold.otf", "Seamstress Report Serif", "Regular", 400 * 1024, "skin_chars"),
+    "report-kai.ttf": ("LXGWWenKai-Medium.ttf", "Seamstress Report Kai", "Regular", 400 * 1024, "skin_chars"),
 }
-REPORT_RESERVED = ("Smiley", "得意黑", "Source", "Noto", "Chakra")      # 改名后的 name 表里不该再出现的名字（版权 / 许可行除外）
+REPORT_RESERVED = ("Smiley", "得意黑", "Source", "Noto", "Chakra") + RESERVED      # 改名后的 name 表里不该再出现的名字（版权 / 许可行除外）
 LATIN = "".join(chr(c) for c in range(0x20, 0x7F)) + "".join(chr(c) for c in range(0xA0, 0x180))
 CJK_PUNCT = ("".join(chr(c) for c in range(0x3000, 0x3100)) + "".join(chr(c) for c in range(0xFF01, 0xFFEF))
              + "—…·“”‘’−–×•‥※→←↑↓°‰€")
@@ -256,6 +261,16 @@ def num_chars() -> str:
     return LATIN[:95] + "−–·…×"
 
 
+def skin_chars() -> str:
+    """名人堂战报皮肤的族字体（织唛 / "我"那一行的胶囊）：105 个称号名 + 全部本局称号（播报称号，中英）+ 档位名 + ASCII。"""
+    sys.path.insert(0, ROOT)
+    from seamstress import broadcast, fame_catalog, title_visual      # noqa: PLC0415
+    words = [fame_catalog.BY_ID[t][lang] for t in fame_catalog.IDS for lang in ("zh", "en")]
+    words += [broadcast.text(t.id, lang) for t in list(broadcast.TITLES) + list(broadcast.roast_titles().values()) for lang in ("zh", "en")]
+    words += list(title_visual.TIER_ZH.values())
+    return "".join(sorted(set(LATIN[:95]) | set("·…—「」“”") | set("".join(words)) - {"\n", "\r", "\t"}))
+
+
 def _rename(font, family: str, style: str, note: str) -> None:
     name = font["name"]
     ver = name.getDebugName(5) or ""
@@ -264,6 +279,8 @@ def _rename(font, family: str, style: str, note: str) -> None:
     for nid, val in ((1, family), (2, style), (3, f"{family}:{ver}"), (4, family), (5, ver), (6, ps), (10, note)):
         name.setName(val, nid, 3, 1, 0x409)
         name.setName(val, nid, 1, 0, 0)
+    if "CFF " in font:                                              # 思源宋是 CFF：CFF 里的字体名也要改
+        font["CFF "].cff.fontNames = [ps]
 
 
 def build_report(src_dir: str) -> None:
@@ -329,6 +346,11 @@ def check_report() -> list[str]:
     miss = sorted(c for c in "0123456789#/:+−-–.%·…" if ord(c) not in cmaps["report-num.ttf"])
     if miss:
         errs.append("report-num 缺字：" + "".join(miss))
+    need = set(skin_chars()) - {" "}
+    for out in ("report-serif.otf", "report-kai.ttf", "report-name.ttf"):           # 名人堂族字体（得意黑一族 = report-name）
+        miss = sorted(c for c in need if ord(c) not in cmaps[out])
+        if miss:
+            errs.append(f"{out} 缺称号用字：" + "".join(miss))
     return errs
 
 

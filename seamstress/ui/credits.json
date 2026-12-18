@@ -152,6 +152,17 @@
    ]
   },
   {
+   "author": "Adobe; Google (Noto Serif SC)",
+   "license": "OFL-1.1",
+   "license_name": "SIL Open Font License 1.1",
+   "license_zh": "SIL Open Font License 1.1",
+   "license_url": "https://openfontlicense.org/",
+   "source_url": "https://github.com/notofonts/noto-cjk",
+   "files": [
+    "seamstress/ui/assets/fonts/report-serif.otf"
+   ]
+  },
+  {
    "author": "LXGW; The Klee Project Authors",
    "license": "OFL-1.1",
    "license_name": "SIL Open Font License 1.1",
@@ -159,6 +170,7 @@
    "license_url": "https://openfontlicense.org/",
    "source_url": "https://github.com/lxgw/LxgwWenKai",
    "files": [
+    "seamstress/ui/assets/fonts/report-kai.ttf",
     "seamstress/ui/assets/fonts/wenkai-subset.ttf"
    ]
   },

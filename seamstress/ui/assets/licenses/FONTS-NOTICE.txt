@@ -1,7 +1,7 @@
 Fonts used in Seamstress report images (card.png, rank.png, curve.png, radar and comparison images)
 =====================================================================================================
 
-The files seamstress/ui/assets/fonts/report-*.ttf are subsets of the typefaces below, built by tools/subset_font.py.
+The files seamstress/ui/assets/fonts/report-*.ttf / report-*.otf are subsets of the typefaces below, built by tools/subset_font.py.
 Each is a Modified Version under the SIL Open Font License 1.1 and has been renamed ("Seamstress Report ...")
 so that no Reserved Font Name is used. The fonts are bundled with the app only to draw report images; they are
 not sold by themselves. The original, complete fonts are available from the links below.
@@ -20,6 +20,17 @@ not sold by themselves. The original, complete fonts are available from the link
    Subset of Chakra Petch Bold Italic, version 1.000
    Copyright 2018 The Chakra Petch Project Authors (https://github.com/m4rc1e/Chakra-Petch)
    https://github.com/m4rc1e/Chakra-Petch
+
+4. report-serif.otf   (family name: Seamstress Report Serif)
+   Subset of Noto Serif SC SemiBold, version 2.003
+   (c) 2017-2024 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.
+   https://github.com/notofonts/noto-cjk
+
+5. report-kai.ttf   (family name: Seamstress Report Kai)
+   Subset of LXGW WenKai (霞鹜文楷) Medium, version 1.520
+   Copyright 2021-2025 LXGW (https://github.com/lxgw/LxgwWenKai), Copyright 2020 The Klee Project Authors,
+   with Reserved Font Names "霞鹜", "霞鶩", "落霞孤鹜", "落霞孤鶩" and "LXGW".
+   https://github.com/lxgw/LxgwWenKai
 
 These Font Software are licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
