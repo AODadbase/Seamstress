@@ -633,5 +633,29 @@ await t("r212_voice_claim_only_from_a_bot_that_can_see_the_channel", async () =>
   ok(!env.DISCORD.objs.has(`vc:${GUILD}:${VC}:7002`) && !env.DISCORD.objs.has(`vc:${GUILD}:${VC}:7003`), "refused claims took nothing");
 });
 
+// ---- 2026-12-18：成就按钮按看的人挑——/绑定 过、Riot ID 对得上 → 自己的成就在最前；没绑定 / 别人 / 旧包 → 默认版
+await t("ach_button_per_viewer", async () => {
+  const env = {DISCORD: makeNs()};
+  const G = "111122223333444455", ME = "500000000000000001", OTHER = "500000000000000002";
+  const msg = {flags: 1 << 15, components: [{type: 17, components: [{type: 10, content: "hi"},
+    {type: 1, components: [{type: 2, style: 2, label: "成就", custom_id: "ss|{K}|0|a"}]}]}]};
+  const by = {"Ako #NA1": "**本局成就 · 3**\n\n**⭐ 你的成就 · 1**", "bad": 5};
+  for (let i = 0; i < 12; i++) by["x" + i + "#1"] = "t" + i;
+  const j = await (await post(env, bundle({v: 2, message: msg, ach: "**本局成就 · 3**\n\n**🎭 隐藏称号 · 1**", ach_by: by}))).json();
+  ok(j.ok, JSON.stringify(j));
+  env.DISCORD.get("lk:" + G);
+  env.DISCORD.objs.get("lk:" + G).state.data.set("links", {[ME]: {riot_id: "ako#na1", puuid: "p", region: "na1", via: "manual", t: 1}});
+  const ask = async (extra) => (await (await interact(env, {type: 3, application_id: APP_ID, data: {custom_id: `ss|${j.key}|0|a`}, token: "itok", ...extra})).json())
+    .data.components[0].components[0].content;
+  ok((await ask({guild_id: G, member: {user: {id: ME}}})).includes("你的成就"), "bound viewer sees their own first");
+  ok((await ask({guild_id: G, member: {user: {id: OTHER}}})).includes("隐藏称号 · 1"), "unbound viewer → default");
+  ok((await ask({user: {id: ME}})).includes("隐藏称号 · 1"), "no guild (DM) → default");
+  const stored = env.DISCORD.objs.get("g:" + j.key).state.data.get("achby");
+  ok(Object.keys(stored).length <= 10 && !("bad" in stored) && "ako#na1" in stored, JSON.stringify(Object.keys(stored)));
+  const old = await (await post(env, bundle({v: 2, message: msg, ach: "**本局成就 · 1**"}))).json();
+  const k = await (await interact(env, {type: 3, application_id: APP_ID, data: {custom_id: `ss|${old.key}|0|a`}, token: "itok", guild_id: G, member: {user: {id: ME}}})).json();
+  ok(k.data.components[0].components[0].content === "**本局成就 · 1**", "bundle without ach_by → default");
+});
+
 process.stdout.write(JSON.stringify({pass, fail}));
 process.exit(fail.length ? 1 : 0);

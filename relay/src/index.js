@@ -561,6 +561,7 @@ async function postReport(req, env, url) {
   const put = await storeCall(env, "g:" + key, "/put", {ttl_days: ttl, labels, players, images, app: appId, guild: link ? link.guild_id : "",
                                                          trend: trendOf(d.trend),
                                                          board: String(d.board || "").slice(0, 3900), ach: String(d.ach || "").slice(0, 3900),
+                                                         ach_by: achByOf(d.ach_by),
                                                          extra: String(d.extra || "").slice(0, 3900),
                                                          mtext: String(d.mtext || "").slice(0, 900)});
   if (!put.ok) { await unclaim(); return jres({error: "store_failed"}, 500); }
@@ -665,6 +666,32 @@ async function linkLimit(env, link, channel) {
 // 链接去掉。结构不对 → null（400 bad_payload）。
 const CID_RE = /^ss\|\{K\}\|\d{1,2}\|[a-z]$/;
 const IMG_URL_RE = new RegExp("^\\{IMG\\}/" + IMG_SLOT + "\\.png$");
+// 2026-12-18："成就"按钮的每人版 {Riot ID 小写（去空白）: 文字}：最多 10 份、键 ≤ 64、文字 ≤ 3900；点按钮的人在这个服务器
+// /绑定 过、Riot ID 对得上 → 给他自己的成就在最前的那份；没绑定 / 对不上 / 私信里 → 默认版 meta.ach。
+const ACH_BY_MAX = 10;
+function achRid(s) { return String(s || "").replace(/\s+/g, "").toLowerCase(); }
+function achByOf(v) {
+  const out = {};
+  if (!v || typeof v !== "object" || Array.isArray(v)) return out;
+  for (const [k, t] of Object.entries(v).slice(0, ACH_BY_MAX)) {
+    const rid = achRid(k);
+    if (rid && rid.length <= 64 && typeof t === "string" && t) out[rid] = t.slice(0, 3900);
+  }
+  return out;
+}
+async function achFor(env, d, key, meta) {
+  if (!meta || !meta.achn) return "";
+  const guild = String((d || {}).guild_id || ""), user = String((((d || {}).member || {}).user || {}).id || "");
+  if (!SNOWFLAKE_RE.test(guild) || !SNOWFLAKE_RE.test(user)) return "";
+  try {
+    const r = await storeCall(env, "lk:" + guild, "/ulinks");
+    const rec = r.ok ? (((await r.json().catch(() => ({}))).links || {})[user]) : null;
+    if (!rec || !rec.riot_id) return "";
+    const a = await storeCall(env, "g:" + key, "/achby");
+    const by = a.ok ? ((await a.json().catch(() => ({}))).by || {}) : {};
+    return String(by[achRid(rec.riot_id)] || "");
+  } catch (e) { return ""; }
+}
 function cleanText(s, max = 4000) {
   return String(s == null ? "" : s).slice(0, max)
     .replace(/\[([^\]\n]{0,200})\]\(\s*<?[a-z][a-z0-9+.-]*:[^)\s]*>?\s*\)/gi, "$1")       // [文字](链接) → 文字
@@ -752,6 +779,7 @@ function linkMessage(m) {
 // 按钮之后"仅你可见"的文字 / 回执也是官方机器人发的：同样去掉链接和 @everyone；回执组件不合规 → 不要（走文字版）
 function linkTexts(d) {
   for (const k of ["board", "ach", "extra", "mtext"]) if (typeof d[k] === "string") d[k] = cleanText(d[k], 3900);
+  if (d.ach_by && typeof d.ach_by === "object") for (const k of Object.keys(d.ach_by)) d.ach_by[k] = cleanText(d.ach_by[k], 3900);
   if (d.labels && typeof d.labels === "object") for (const k of Object.keys(d.labels)) d.labels[k] = cleanText(d.labels[k], 80);
   for (const pl of d.players) {
     if (!pl || typeof pl !== "object") continue;
@@ -1387,7 +1415,7 @@ async function interactions(req, env, url) {
   const meta = await r.json();
   const L = meta.labels || {};
   if (m[3] === "t") return ephemeral(textBox(meta.board || L.expired || expired));        // 全场评分排名（10 人）
-  if (m[3] === "a") return ephemeral(textBox(meta.ach || L.expired || expired));          // 本局成就（收在最后）
+  if (m[3] === "a") return ephemeral(textBox((await achFor(env, d, m[1], meta)) || meta.ach || L.expired || expired));   // 本局成就：自己的在前（绑定了的话）
   if (m[3] === "x") return ephemeral(textBox(meta.extra || L.expired || expired));        // 押注 · 单挑
   if (m[3] === "m") {                                                                     // 八维对比表（整局图 matrix）
     if (!(meta.imgs || {}).matrix) return ephemeral(textBox(meta.mtext || L.no_image || expired));
@@ -1987,6 +2015,9 @@ export class DiscordStore {
         }
         meta.trend = t2;
       }
+      const achBy = achByOf(body.ach_by);              // 每人版"成就"单独一个键（meta 单值上限 128 KiB）
+      meta.achn = Object.keys(achBy).length;
+      if (meta.achn) await st.put("achby", achBy);
       await st.put("meta", meta);
       await st.setAlarm(Date.now() + (Number(body.ttl_days) || TTL_DAYS_DEFAULT) * 86400000);
       return jres({ok: true});
@@ -2091,6 +2122,7 @@ export class DiscordStore {
       const meta = await st.get("meta");
       return meta ? jres(meta) : jres({error: "expired"}, 404);
     }
+    if (p === "/achby") return jres({by: (await st.get("achby")) || {}});
     m = p.match(/^\/reply\/(\d{1,2})$/);
     if (m) {
       const s = await st.get(`reply:${Number(m[1])}`);
