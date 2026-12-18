@@ -14,7 +14,7 @@ SIZES = ((960, 640), (1440, 900))
 # sw_env 打开页面后会删掉 #wizard（别的测试不想看到它）；这里放回原来的结构再打开最后一页
 WIZ = """() => { if (!document.querySelector('#wizard')) document.body.insertAdjacentHTML('beforeend',
   '<div class="modal wz" id="wizard"><div class="box" style="width:min(720px,92vw)"><div class="bd" id="wzbody"></div><div class="ft" id="wzft"></div></div></div>');
-  openWizard(); wzStep = 4; renderWizard(); }"""
+  openWizard(); wzStep = WZ_STEPS - 1; renderWizard(); }"""
 
 
 def scroll_to(P, sel, block="start"):

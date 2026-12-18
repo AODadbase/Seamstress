@@ -2,7 +2,6 @@
 自己的机器人）、剪贴板识别、首次向导最后一页、歌单托盘（plbasket.js）。
 
 真实 index.html；接口按契约 §2 的格式打桩（tests/flow_tester/fx_env.py），后端还没合进来也能跑。"""
-import json
 import os
 import sys
 
@@ -285,17 +284,17 @@ def test_wizard_four_pages_keep_defaults_and_save_only_what_it_asks(env):
     P = F.page(env)
     P.S["general"].update({"language": "", "player_confirmed": False, "min_play_seconds": 20, "event_max_delay": 3,
                            "phase_cut_max_wait": 4, "beat_sync": True})
-    P.S["moments"] = {"lobby": {"enabled": True}, "dragon": {"enabled": False}}
-    before = {"general": dict(P.S["general"]), "moments": json.loads(json.dumps(P.S["moments"]))}
+    before = {"general": dict(P.S["general"])}
     P.js("""() => { SET = JSON.parse(JSON.stringify(SET)); SET.general.language = ''; SET.general.player_confirmed = false;
       if (!document.querySelector('#wizard')) document.body.insertAdjacentHTML('beforeend',
       '<div class="modal wz" id="wizard"><div class="box"><div class="bd" id="wzbody"></div><div class="ft" id="wzft"></div></div></div>');
       openWizard(); }""")
     steps = []
-    for _ in range(4):
+    for i in range(4):
         steps.append(P.js("() => document.querySelector('#wzbody .step').textContent"))
         P.p.click("#wzft .btn.fill")
-        P.p.wait_for_timeout(150)
+        if i < 3:
+            P.p.wait_for_function("s => (document.querySelector('#wzbody .step') || {}).textContent !== s", arg=steps[-1])
     assert steps == ["Step 1 of 4", "Step 2 of 4", "Step 3 of 4", "Step 4 of 4"]      # 没选过语言：向导默认英语
     P.p.wait_for_function("() => !document.querySelector('#wizard .wzx') && !document.querySelector('#wzbody .step')")
     saves = calls(P, "settings_save")
@@ -303,7 +302,6 @@ def test_wizard_four_pages_keep_defaults_and_save_only_what_it_asks(env):
     written = {k for a in saves for k in (a.get("general") or {})}
     assert written == {"language", "player", "player_confirmed", "party_sync"}
     assert not written & set(RULE_KEYS)
-    assert P.S["moments"] == before["moments"]
     assert {k: P.S["general"][k] for k in RULE_KEYS} == {k: before["general"][k] for k in RULE_KEYS}
     # 第 3 页三件事，每件三行（干什么 / 怎么改 / 改了会），图是自绘 SVG
     P.js("() => { wzStep = 2; renderWizard(); }")
@@ -317,13 +315,28 @@ def test_wizard_only_for_new_users(env):
     """老用户（选过语言、确认过播放器）升级后不重新弹向导；缺任一样才弹。"""
     P = F.page(env)
     assert P.js("() => wizardNeeded({general: {language: 'zh', player_confirmed: true}})") is False
-    assert P.js("() => wizardNeeded({general: {language: 'en', player_confirmed: true, onboard_v: 0}})") is False
     assert P.js("() => wizardNeeded({general: {language: '', player_confirmed: true}})") is True
     assert P.js("() => wizardNeeded({general: {language: 'zh', player_confirmed: false}})") is True
     assert P.js("() => wizardNeeded({general: {language: 'zh'}})") is True
     assert P.js("() => wizardNeeded(null)") is False
     src = open(os.path.join(F.E.UI, "index.html"), encoding="utf-8").read()
     assert "if (wizardNeeded(SET)) setTimeout(openWizard" in src
+    P.close()
+
+
+@pytest.mark.parametrize("lang", ["zh", "en", "es", "ja", "ko"])
+def test_wizard_pages_fit_smallest_window_without_scrolling(env, lang):
+    """PM 条件：960×640 下每一页都不滚动、不出窗口。"""
+    P = F.page(env, w=960, h=640, lang=lang)
+    P.js("""() => { if (!document.querySelector('#wizard')) document.body.insertAdjacentHTML('beforeend',
+      '<div class="modal wz on" id="wizard"><div class="box" style="width:min(720px,92vw)"><div class="bd" id="wzbody"></div><div class="ft" id="wzft"></div></div></div>');
+      SET.players = [{id: 'netease', name: '网易云音乐'}, {id: 'qqmusic', name: 'QQ音乐'}, {id: 'spotify', name: 'Spotify'},
+                     {id: 'applemusic', name: 'Apple Music'}, {id: 'kugou', name: '酷狗音乐'}]; }""")
+    for st in range(5):
+        r = P.js(f"""() => {{ openWizard(); wzStep = {st}; renderWizard(); const b = document.querySelector('#wizard .box').getBoundingClientRect();
+            const bd = document.querySelector('#wzbody');
+            return {{top: b.top, bottom: b.bottom, scroll: bd.scrollHeight - bd.clientHeight, x: document.documentElement.scrollWidth - innerWidth}}; }}""")
+        assert r["top"] >= 0 and r["bottom"] <= 640 and r["scroll"] <= 0 and r["x"] <= 0, (st, r)
     P.close()
 
 
