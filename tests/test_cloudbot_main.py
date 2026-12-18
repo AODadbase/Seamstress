@@ -307,3 +307,19 @@ def test_install_waits_for_apt_lock():
     body = ins[ins.index("main() {"):]
     assert "\n  apt-get " not in body and "\n    apt-get " not in body   # 都走 "${APT[@]}"
     assert body.index("wait_apt\n") < body.index('"${APT[@]}" update')
+
+
+def test_update_sh_auto_update_and_short_sha():
+    """2026-12-18：update.sh --enable-auto 装每日 timer（跟 main）；--auto 远端没变就不动；短 SHA 先在 main 里解析成完整的；
+    更新后顺手重新注册斜杠命令。"""
+    import subprocess
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    src = open(os.path.join(root, "cloudbot", "update.sh"), encoding="utf-8").read()
+    for s in ("--enable-auto)", "--disable-auto)", "seamstress-cloudbot-update.timer", "Persistent=true",
+              "Environment=SEAMSTRESS_REF=main", "ExecStart=${DIR}/cloudbot/update.sh --auto"):
+        assert s in src, s
+    assert '[ "$MODE" = "--auto" ] && [ "$NEW" = "$OLD" ]' in src
+    assert "^[0-9a-f]{7,39}$" in src and 'rev-parse -q --verify "${REF}^{commit}"' in src
+    assert src.index('cloudbot/register.sh"') < src.index('systemctl restart "$SVC"')
+    r = subprocess.run(["bash", "-n", os.path.join(root, "cloudbot", "update.sh")], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr

@@ -295,6 +295,7 @@ https://discord.com/oauth2/authorize?client_id=应用ID&scope=bot&permissions=31
 | 重启 / 停止 / 状态 | `sudo systemctl restart seamstress-cloudbot` / `stop` / `status` |
 | 改密钥 | `sudo nano /etc/seamstress-cloudbot.env`，然后重启 |
 | 换 Riot 密钥（开发密钥 24 小时过期 / 长期密钥批下来） | 服务器：`sudo nano /etc/seamstress-cloudbot.env` 改 `RIOT_API_KEY` 再重启；电脑上 `relay` 目录：`npx --yes wrangler@3 secret put RIOT_API_KEY` |
+| 让服务器自己每天更新（跟 main） | `sudo /opt/seamstress/cloudbot/update.sh --enable-auto`：每天北京时间 4–5 点检查 main，有新提交就更新、重新注册斜杠命令、重启；关掉用 `--disable-auto`；记录 `journalctl -u seamstress-cloudbot-update -n 30` |
 | 改了 `wrangler.toml` / 中转代码 | 电脑上 `relay` 目录：`npx --yes wrangler@3 deploy` |
 | 关掉语音播报 | env 文件里 `VOICE=0`，然后重启 |
 | 语音改用 AI 版（DeepSeek 写词 + Azure 配音） | 见下面「AI 版语音」 |
@@ -367,6 +368,8 @@ https://discord.com/oauth2/authorize?client_id=应用ID&scope=bot&permissions=31
 - systemd 没加 `MemoryDenyWriteExecute`：语音用到的 PyNaCl（cffi）和 ctypes 回调需要可写可执行的内存，加了会让语音播报失败。
 
 ## 修订记录
+
+- 2026-12-18 `update.sh`：更新后自动重新注册斜杠命令；支持短 SHA（在 main 最近 300 个提交里解析）；`--enable-auto` 装每日自动更新的 systemd timer（跟 main），`--auto` 远端没变就不动。
 
 - 2026-12-18 新增 `/连接软件`（`/connect`）：机器人已经在服务器里时，任何成员不用管理员再授权，就能把自己的桌面软件连上官方机器人（见第 9 步）。
   连接码 = 软件里 `sha256(verifier)` 前 32 位（和"加机器人"链接里的 state 一样，verifier 不出本机）；拿到的 Link key 只绑定发命令的频道，
