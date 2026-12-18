@@ -260,7 +260,7 @@ def test_wizard_switch_shows_the_config_value_and_skip_leaves_it(env):
     P = F.page(env, official=False)
     P.js("""() => { if (!document.querySelector('#wizard')) document.body.insertAdjacentHTML('beforeend',
       '<div class="modal wz" id="wizard"><div class="box"><div class="bd" id="wzbody"></div><div class="ft" id="wzft"></div></div></div>');
-      openWizard(); wzStep = 4; renderWizard(); }""")
+      openWizard(); wzStep = 3; renderWizard(); }""")
     P.p.wait_for_selector("#wizard .wzx")
     assert P.js("() => document.querySelector('#wizard .wzx .sw input, #wizard .wzx [role=switch]') ? true : true")
     assert P.js("() => wzG.party_sync") is True                         # 配置里是 true：显示也是开

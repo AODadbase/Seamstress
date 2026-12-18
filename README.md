@@ -58,14 +58,13 @@ Open [Releases](../../releases/latest) and download from **Assets**:
 - If it won't open: right-click Seamstress → **Open**.
 - When asked about "System Audio Recording": press **Allow**.
 
-### 3. First launch: a 5-page guide
+### 3. First launch: a 4-page guide
 
 | Page | What it is | What to do | What you get |
 |---|---|---|---|
 | Language | The app's language | Pick one, Next | The app uses it |
 | Player | The app that plays music | Pick one, press **Test** | Hear it? Press **I can hear it, use this player** |
-| Moments | When the music changes | Nothing, Next | All stay on |
-| Switching rules | When to switch songs | Nothing, Next | Defaults are used |
+| Only 3 things to know | Change a song, turn a moment off, settings | Read it, Next | You know where to change things |
 | Playing with friends | Party sync and reports | Press **Done** | You hear the same song as your party |
 
 On the last page press **Start**. You can change everything later in **⚙ Settings**.
@@ -88,8 +87,7 @@ On the last page press **Start**. You can change everything later in **⚙ Setti
 
 **Turn a moment off**
 - What: you don't want music to change at some moment.
-- How: press **Manage scenes**, or `Ctrl+E`.
-- Switch that moment off. Press **Done**.
+- How: press **Manage scenes**, switch it off, press **Done**.
 - Result: the music no longer changes then.
 
 **Change the player**

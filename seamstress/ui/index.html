@@ -606,16 +606,16 @@ select.field option{background:#16204a;color:#fff}
 .card.off .name{color:#E6B3B9}
 .card.off .track .t{color:#C99AA0}
 .card.off .tag.off{color:#FF8A96;border:1px solid rgba(255,120,135,.45);padding:1px 8px;border-radius:9px;background:rgba(255,80,100,.12)}
-/* 新手教程 */
-.tgroups{display:flex;flex-direction:column;gap:14px;margin:16px 0 4px}
-.tgroups .gl{font-size:11px;letter-spacing:.25em;color:var(--muted);margin-bottom:6px}
-.tchips{display:flex;flex-wrap:wrap;gap:8px}
-.tchip{--c:#9DB8FF;display:flex;align-items:center;gap:8px;padding:7px 12px;border-radius:18px;font-size:13px;
-  border:1px solid color-mix(in srgb,var(--c) 55%,transparent);background:color-mix(in srgb,var(--c) 14%,transparent);transition:color var(--d-fast) var(--ease-out),background-color var(--d-fast) var(--ease-out),border-color var(--d-fast) var(--ease-out),box-shadow var(--d-fast) var(--ease-out)}
-.tchip i{width:8px;height:8px;border-radius:2px;transform:rotate(45deg);background:var(--c)}
-.tchip.off{--c:#8E2A35;color:#C99AA0;text-decoration:line-through}
-.rules .fr label b{display:block;font-weight:500}
-.rules .fr label small{display:block;font-size:12px;color:var(--muted);margin-top:3px;line-height:1.5}
+/* 新手教程（4 页）：每件事三短句 干什么 / 怎么改 / 改了会 */
+.wz-trio{display:grid;grid-template-columns:max-content 1fr;column-gap:12px;row-gap:3px;margin:8px 0 0;font-size:13px;line-height:1.55}
+.wz-trio dt{color:var(--muted);font-size:11.5px;letter-spacing:.08em;padding-top:1px}
+.wz-trio dd{margin:0;color:var(--text-2)}
+.wz-keys{list-style:none;margin:14px 0 0;padding:0}
+.wz-keys li{display:grid;grid-template-columns:28px 1fr;column-gap:16px;padding:12px 0;border-top:1px solid var(--line)}
+.wz-keys li:first-child{border-top:0;padding-top:6px}
+.wz-keys b{display:block;font-size:14px;font-weight:600;color:var(--text)}
+.wz-ic{width:28px;height:28px;margin-top:1px;fill:none;stroke:var(--gold);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.wzx-row .wz-trio{font-size:12.5px;margin-top:6px}
 /* 无边框窗口：自己画的窗口按钮 */
 .wc{display:none;gap:8px;align-items:center;flex:none}
 body.native .wc.on{display:flex}
@@ -643,7 +643,7 @@ header{gap:16px}
 #settings .box{width:min(900px,94vw);background:linear-gradient(160deg,#141d45,#0f1636 60%,#141a3c);
   box-shadow:0 30px 80px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.06)}
 #settings .hd b{font-family:var(--display);letter-spacing:.3em}
-:is(:lang(en),:lang(es)) :is(.group h2,.drawer h3,.editor h4,.scn .gh td,.wz .step,.tgroups .gl,.ghd,.tslots h4){letter-spacing:.06em}   /* U8：中文短标签的宽字距不带到拉丁文字 */
+:is(:lang(en),:lang(es)) :is(.group h2,.drawer h3,.editor h4,.scn .gh td,.wz .step,.ghd,.tslots h4){letter-spacing:.06em}   /* U8：中文短标签的宽字距不带到拉丁文字 */
 .set nav{width:190px;padding:16px 12px;background:rgba(0,0,0,.14);min-height:0;overflow-y:auto;scrollbar-width:thin}   /* WS2：矮窗口时导航自己滚，不压到底栏 */
 .set nav button{flex:none}
 .set nav button{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;position:relative;transition:color var(--d-fast) var(--ease-out),background-color var(--d-fast) var(--ease-out)}
@@ -2485,31 +2485,43 @@ function guessLang() {
   const n = (navigator.language || 'en').toLowerCase();
   return n.startsWith('zh') ? 'zh' : n.startsWith('es') ? 'es' : n.startsWith('ja') ? 'ja' : n.startsWith('ko') ? 'ko' : 'en';
 }
+// 向导只给新用户：没选过语言，或者没确认过播放器。老用户（两样都有）升级后不会再弹
+function wizardNeeded(s) { return !!(s && s.general && (!s.general.language || !s.general.player_confirmed)); }
 function openWizard() {
   wzG = {language: SET.general.language || 'en', player: SET.general.player || 'netease'};
-  wzM = {};
-  for (const id in SET.moments) wzM[id] = {enabled: SET.moments[id].enabled};
-  wzR = {min_play_seconds: SET.general.min_play_seconds, event_max_delay: SET.general.event_max_delay,
-         phase_cut_max_wait: SET.general.phase_cut_max_wait, beat_sync: SET.general.beat_sync};
   if (!SET.general.language) { LANG = wzG.language; applyI18n(); toggleLog(true); loadMoments(); }
   wzStep = SET.general.language ? 1 : 0; renderWizard(); $('#wizard').classList.add('on');
 }
-let wzM = {}, wzR = {};
-const WZ_STEPS = 5;                 // flow simplify：最后加一页“和朋友一起玩？”（可跳过）
+// 2.2.x 向导 4 页（George 2026-12-18：只讲一定要知道的，每件事三短句：干什么 / 怎么改 / 改了会）。
+// 场景开关页、切歌规则页去掉了：新手直接用默认值（和以前一路点"下一步"得到的设置一样）。
+const WZ_STEPS = 4;
+const wzTrio = (what, how, then) => {
+  const d = el('dl', 'wz-trio');
+  for (const [k, v] of [['wz_l_what', what], ['wz_l_how', how], ['wz_l_then', then]]) d.append(el('dt', null, t(k)), el('dd', null, v));
+  return d;
+};
+// "只需要知道这 3 件事"的三枚小图：自绘线稿，跟随文字色，不用图标库
+const WZ_ICON = {
+  song: '<rect x="4" y="5" width="20" height="18" rx="2"/><path d="M11 10.5v7l6-3.5z"/><path d="M4 26.5h20" stroke-dasharray="2 2"/>',
+  off: '<rect x="3" y="8.5" width="22" height="11" rx="5.5"/><circle cx="8.5" cy="14" r="3"/><path d="M15 14h6" stroke-dasharray="1.5 2"/>',
+  spool: '<path d="M8 5h12M8 23h12"/><path d="M10 5v18M18 5v18"/><path d="M10 9l8 2M10 13l8 2M10 17l8 2"/><path d="M18 19c3 0 5 2 6 5"/>',
+};
+const wzIcon = k => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('viewBox', '0 0 28 28'); s.setAttribute('aria-hidden', 'true'); s.classList.add('wz-ic'); s.innerHTML = WZ_ICON[k]; return s; };
 function renderWizard() {
   const b = $('#wzbody'), f = $('#wzft'); b.innerHTML = ''; f.innerHTML = '';
   if (wzStep < WZ_STEPS) b.append(el('div', 'step', t('wz_step', {a: wzStep + 1, b: WZ_STEPS})));
   const btn = (txt, cls, fn) => { const x = el('button', 'btn ' + cls, txt); x.onclick = fn; f.append(x); return x; };
   const back = () => btn(t('back'), 'ghost', () => { wzStep--; renderWizard(); });
   if (wzStep === 0) {
-    b.append(el('h2', null, t('wz_welcome')), el('div', 'small', t('wz_lang')));
+    b.append(el('h2', null, t('wz_lang')));
     const g = el('div', 'langs');
     for (const k in LANGS) { const x = el('button', wzG.language === k ? 'on' : '', LANGS[k]);
       x.onclick = () => { wzG.language = k; LANG = k; applyI18n(); toggleLog(true); renderWizard(); }; g.append(x); }
     b.append(g);
     btn(t('next'), 'fill', async () => { await api('settings_save', {general: {language: wzG.language}}); setLang(wzG.language); wzStep = 1; renderWizard(); });
   } else if (wzStep === 1) {
-    b.append(el('h2', null, t('wz_player')), el('div', 'small', t('wz_player_hint')));
+    b.append(el('h2', null, t('wz_player')), wzTrio(t('wz_p_what'), t('wz_p_how'), t('wz_p_then')));
     b.append(playerPicker(wzG, () => renderWizard()));
     back();
     btn(t('wz_not_heard'), '', () => { api('player_stop', {player: wzG.player}).catch(() => {}); toast(t('test_fail', {p: playerName(wzG.player)}), true); });
@@ -2519,61 +2531,33 @@ function renderWizard() {
       wzStep = 2; renderWizard();
     });
   } else if (wzStep === 2) {
-    b.append(el('h2', null, t('tut_scenes_title')), el('div', 'small', t('tut_scenes_body')));
-    const box = el('div', 'tgroups');
-    for (const grp of SET.groups) {
-      const g = el('div'); g.append(el('div', 'gl', t('grp_' + grp.group)));
-      const chips = el('div', 'tchips');
-      for (const id of grp.ids) {
-        const c = el('button', 'tchip' + (wzM[id].enabled ? '' : ' off'));
-        c.style.setProperty('--c', COLOR[id] || '#9DB8FF');
-        if (!wzM[id].enabled) c.style.removeProperty('--c');
-        c.append(el('i'), document.createTextNode(sceneName(id)));
-        c.onclick = () => { wzM[id].enabled = !wzM[id].enabled; renderWizard(); };
-        chips.append(c);
-      }
-      g.append(chips); box.append(g);
+    b.append(el('h2', null, t('wz_k_title')));
+    const list = el('ul', 'wz-keys');
+    for (const [n, ic] of [[1, 'song'], [2, 'off'], [3, 'spool']]) {
+      const li = el('li'), tx = el('div');
+      tx.append(el('b', null, t(`wz_k${n}_t`)), wzTrio(t(`wz_k${n}_what`), t(`wz_k${n}_how`), t(`wz_k${n}_then`)));
+      li.append(wzIcon(ic), tx); list.append(li);
     }
-    b.append(box);
+    b.append(list);
     back();
-    btn(t('skip_step'), 'ghost', () => { wzStep = 3; renderWizard(); });
-    btn(t('next'), 'fill', async () => {
-      SET = await api('settings_save', {moments: wzM}); loadMoments(); wzStep = 3; renderWizard();
-    });
+    btn(t('next'), 'fill', () => { wzStep = 3; renderWizard(); });
   } else if (wzStep === 3) {
-    b.append(el('h2', null, t('tut_rules_title')), el('div', 'small', t('tut_rules_body')));
-    const box = el('div', 'rules');
-    const row = (k, title, desc, unit) => {
-      const r = el('div', 'fr'); const l = el('label'); l.append(el('b', null, title), el('small', null, desc)); r.append(l);
-      if (unit === null) r.append(swCtl(() => wzR[k], v => wzR[k] = v));
-      else { const i = el('input', 'field'); i.type = 'number'; i.min = 0; i.value = wzR[k]; i.onchange = () => wzR[k] = Math.max(0, +i.value || 0);
-             r.append(i, el('span', 'unit', unit)); }
-      box.append(r);
-    };
-    row('min_play_seconds', t('min_play'), t('rule_min_desc'), t('sec_unit'));
-    row('event_max_delay', t('event_delay'), t('rule_event_desc'), t('sec_unit'));
-    row('phase_cut_max_wait', t('phase_wait'), t('rule_phase_desc'), t('sec_unit'));
-    row('beat_sync', t('beat_sync'), t('rule_beat_desc'), null);
-    b.append(box);
-    back();
-    btn(t('skip_step'), 'ghost', () => { wzStep = 4; renderWizard(); });
-    btn(t('next'), 'fill', async () => { SET = await api('settings_save', {general: wzR}); wzStep = 4; renderWizard(); });
-  } else if (wzStep === 4) {
-    // 和朋友一起玩？组排同步默认走官方中转（免配置）；没有官方中转时只说明去哪里 3 步设好。Discord 战报留到设置里选方式
+    // 和朋友一起玩？组排同步默认走官方中转（免配置）；没有官方中转时多一句去哪里 3 步设好。Discord 战报留到设置里选方式
     const off = window.FLOW && FLOW.official();
     // 2.2 fix（QA-1 A4）：开关显示的就是配置里的值（"以后再说"不写 party_sync，显示和实际一致）
     if (wzG.party_sync === undefined) wzG.party_sync = SET.general.party_sync !== false;
     b.append(el('h2', null, t('wzx_title')), el('div', 'small', t('wzx_sub')));
     const box = el('div', 'wzx');
-    const opt = (title, desc, note, ctl) => {
+    const opt = (title, trio, note, ctl) => {
       const r = el('div', 'wzx-row'); const l = el('div', 'lb');
-      l.append(el('b', null, title), el('small', null, desc)); if (note) l.append(el('small', 'wzx-note', note));
+      l.append(el('b', null, title), trio); if (note) l.append(el('small', 'wzx-note', note));
       r.append(l, ctl); box.append(r); return r;
     };
-    opt(t('wzx_party'), t('wzx_party_d'), off ? t('wzx_party_off') : t('wzx_party_own'), swCtl(() => wzG.party_sync, v => { wzG.party_sync = v; }));
+    opt(t('wzx_party'), wzTrio(t('wzx_party_what'), t('wzx_party_how'), t('wzx_party_then')), off ? '' : t('wzx_party_own'),
+        swCtl(() => wzG.party_sync, v => { wzG.party_sync = v; }));
     const dc = el('button', 'btn', t('wzx_dc_go')); dc.type = 'button';
     dc.onclick = async () => { await finishWizard({party_sync: !!wzG.party_sync}); $('#wizard').classList.remove('on'); openSettings('report'); };
-    opt(t('wzx_dc'), t('wzx_dc_d'), '', dc);
+    opt(t('wzx_dc'), wzTrio(t('wzx_dc_what'), t('wzx_dc_how'), t('wzx_dc_then')), '', dc);
     b.append(box);
     back();
     btn(t('wzx_skip'), 'ghost', () => finishWizard());
@@ -2846,7 +2830,7 @@ async function init() {
   await loadMoments();
   loadTarot();
   poll();
-  if (SET && (!SET.general.language || !SET.general.player_confirmed)) setTimeout(openWizard, MO.reduced() ? 0 : tokMs('--d-wizard-at'));
+  if (wizardNeeded(SET)) setTimeout(openWizard, MO.reduced() ? 0 : tokMs('--d-wizard-at'));
 }
 init();
 </script>

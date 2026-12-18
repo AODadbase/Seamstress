@@ -2,6 +2,7 @@
 自己的机器人）、剪贴板识别、首次向导最后一页、歌单托盘（plbasket.js）。
 
 真实 index.html；接口按契约 §2 的格式打桩（tests/flow_tester/fx_env.py），后端还没合进来也能跑。"""
+import json
 import os
 import sys
 
@@ -258,20 +259,71 @@ def test_clipboard_relay_offers_join_and_patches(env):
 # ---------------- 首次向导最后一页 ----------------
 WIZ = """() => { if (!document.querySelector('#wizard')) document.body.insertAdjacentHTML('beforeend',
   '<div class="modal wz" id="wizard"><div class="box"><div class="bd" id="wzbody"></div><div class="ft" id="wzft"></div></div></div>');
-  openWizard(); wzStep = 3; renderWizard(); }"""
+  openWizard(); wzStep = 2; renderWizard(); }"""
 
 
 def test_wizard_ends_with_friends_page_that_can_be_skipped(env):
     P = F.page(env)
     P.js(WIZ)
-    P.p.click("#wzft .btn.fill")                         # 第 4 步"下一步"
+    P.p.click("#wzft .btn.fill")                         # 第 3 步"下一步"
     P.p.wait_for_selector("#wizard .wzx")
-    assert P.js("() => document.querySelector('#wzbody .step').textContent") == "第 5 / 5 步"
+    assert P.js("() => document.querySelector('#wzbody .step').textContent") == "第 4 / 4 步"
     assert "和朋友一起玩？" in P.js("() => document.querySelector('#wzbody').innerText")
     P.p.click("#wzft .btn.fill")                         # 完成
     P.p.wait_for_function("() => !document.querySelector('#wizard .wzx')")
     last = calls(P, "settings_save")[-1]["general"]
     assert last["player_confirmed"] is True and last["party_sync"] is True
+    P.close()
+
+
+RULE_KEYS = ("min_play_seconds", "event_max_delay", "phase_cut_max_wait", "beat_sync")
+
+
+def test_wizard_four_pages_keep_defaults_and_save_only_what_it_asks(env):
+    """2.2.x 向导 4 页：场景开关页、切歌规则页去掉了。一路走完，设置和以前一路点"下一步"一样：
+    场景不写、切歌规则不写，只写语言 / 播放器 / 确认过播放器 / 组排同步。"""
+    P = F.page(env)
+    P.S["general"].update({"language": "", "player_confirmed": False, "min_play_seconds": 20, "event_max_delay": 3,
+                           "phase_cut_max_wait": 4, "beat_sync": True})
+    P.S["moments"] = {"lobby": {"enabled": True}, "dragon": {"enabled": False}}
+    before = {"general": dict(P.S["general"]), "moments": json.loads(json.dumps(P.S["moments"]))}
+    P.js("""() => { SET = JSON.parse(JSON.stringify(SET)); SET.general.language = ''; SET.general.player_confirmed = false;
+      if (!document.querySelector('#wizard')) document.body.insertAdjacentHTML('beforeend',
+      '<div class="modal wz" id="wizard"><div class="box"><div class="bd" id="wzbody"></div><div class="ft" id="wzft"></div></div></div>');
+      openWizard(); }""")
+    steps = []
+    for _ in range(4):
+        steps.append(P.js("() => document.querySelector('#wzbody .step').textContent"))
+        P.p.click("#wzft .btn.fill")
+        P.p.wait_for_timeout(150)
+    assert steps == ["Step 1 of 4", "Step 2 of 4", "Step 3 of 4", "Step 4 of 4"]      # 没选过语言：向导默认英语
+    P.p.wait_for_function("() => !document.querySelector('#wizard .wzx') && !document.querySelector('#wzbody .step')")
+    saves = calls(P, "settings_save")
+    assert saves and all("moments" not in a for a in saves)
+    written = {k for a in saves for k in (a.get("general") or {})}
+    assert written == {"language", "player", "player_confirmed", "party_sync"}
+    assert not written & set(RULE_KEYS)
+    assert P.S["moments"] == before["moments"]
+    assert {k: P.S["general"][k] for k in RULE_KEYS} == {k: before["general"][k] for k in RULE_KEYS}
+    # 第 3 页三件事，每件三行（干什么 / 怎么改 / 改了会），图是自绘 SVG
+    P.js("() => { wzStep = 2; renderWizard(); }")
+    assert P.js("() => document.querySelectorAll('#wzbody .wz-keys li').length") == 3
+    assert P.js("() => [...document.querySelectorAll('#wzbody .wz-keys .wz-trio')].map(d => d.querySelectorAll('dd').length)") == [3, 3, 3]
+    assert P.js("() => document.querySelectorAll('#wzbody .wz-keys svg.wz-ic').length") == 3
+    P.close()
+
+
+def test_wizard_only_for_new_users(env):
+    """老用户（选过语言、确认过播放器）升级后不重新弹向导；缺任一样才弹。"""
+    P = F.page(env)
+    assert P.js("() => wizardNeeded({general: {language: 'zh', player_confirmed: true}})") is False
+    assert P.js("() => wizardNeeded({general: {language: 'en', player_confirmed: true, onboard_v: 0}})") is False
+    assert P.js("() => wizardNeeded({general: {language: '', player_confirmed: true}})") is True
+    assert P.js("() => wizardNeeded({general: {language: 'zh', player_confirmed: false}})") is True
+    assert P.js("() => wizardNeeded({general: {language: 'zh'}})") is True
+    assert P.js("() => wizardNeeded(null)") is False
+    src = open(os.path.join(F.E.UI, "index.html"), encoding="utf-8").read()
+    assert "if (wizardNeeded(SET)) setTimeout(openWizard" in src
     P.close()
 
 
