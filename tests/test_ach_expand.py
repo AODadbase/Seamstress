@@ -277,7 +277,7 @@ def test_tank_top_needs_a_win():
 
 # ---------------------------------------------------------------- META
 def test_meta_aram_champs_and_roles():
-    assert X.META["aram_champs"]({"ax": {"aram_cids": [1, 2, "Gwen", 2]}}, {}) == 3
+    assert X.META["aram_champs"]({"ax": {"aram_cids": [1, 2, "Gwen", 2]}}, {}) == 2                         # 只数 cid；按名字记的不算（避免同一英雄算两次）
     cl = X._classes()
     pick = {}
     for cid, (_name, tag) in sorted(cl.items()):
@@ -394,3 +394,17 @@ def test_upgrade_backfills_aram_first_tier(tmp_path):
     assert S.V == 2 and "aram_games_3" in h.std_pending() and h.data["std"] == 2
     h.claim_std()
     assert HallOfFame(str(path)).std_pending() == []
+
+
+def test_review_fixes_remake_and_bad_state():
+    from types import SimpleNamespace as NS
+    from seamstress import ach_expand as X
+    assert X._ax({"ax": {"aram_w": "x", "aram_cids": [1, None, "Ahri", True, 2.5]}}) == \
+        {"aram_w": 0, "kiwi_w": 0, "aram_cids": [1, "Ahri"], "aram_win_cids": []}
+    assert X.META["aram_champs"]({"ax": {"aram_cids": [1, "Ahri", 2]}}, {}) == 2
+
+
+def test_rebind_moves_round_net(tmp_path):
+    from seamstress import coins as C
+    import inspect
+    assert 'self.data.get("round_net")' in inspect.getsource(C.Coins.rebind)

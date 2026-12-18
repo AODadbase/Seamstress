@@ -161,7 +161,7 @@ def mark_casts(p) -> int:
     sp = list(getattr(p, "spells", None) or [])
     for i in (1, 2):
         if len(sp) >= i and isinstance(sp[i - 1], (int, float)) and int(sp[i - 1]) == MARK:
-            return int(T.s0(p, f"SUMMON_SPELL{i}_CAST"))
+            return int(T.s0(p, f"SUMMON_SPELL{i}_CAST", f"summoner{i}Casts"))
     return 0
 
 
@@ -178,11 +178,31 @@ def _installed_in_party(p, g) -> int:
     return sum(1 for q in T._party(g) if T.installed(q, g))
 
 
+def _int(v) -> int:
+    try:
+        return max(0, int(v or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _keys(v) -> list:
+    """存档里的英雄列表：只留 int（cid）和 str（名字），坏数据不让整局计数出错。"""
+    return [x for x in v if isinstance(x, (int, str)) and not isinstance(x, bool)] if isinstance(v, list) else []
+
+
 def _ax(st) -> dict:
     a = (st or {}).get("ax")
     a = a if isinstance(a, dict) else {}
-    return {"aram_w": int(a.get("aram_w", 0) or 0), "kiwi_w": int(a.get("kiwi_w", 0) or 0),
-            "aram_cids": list(a.get("aram_cids") or []), "aram_win_cids": list(a.get("aram_win_cids") or [])}
+    return {"aram_w": _int(a.get("aram_w")), "kiwi_w": _int(a.get("kiwi_w")),
+            "aram_cids": _keys(a.get("aram_cids")), "aram_win_cids": _keys(a.get("aram_win_cids"))}
+
+
+def _real(g) -> bool:
+    """不是重开 / 早投（对面重开时我方也会记成胜利）。"""
+    if g is None:
+        return True
+    from .ach_hidden import _early_surrender
+    return not _early_surrender(g)
 
 
 def _champ_key(p):
@@ -191,12 +211,12 @@ def _champ_key(p):
 
 
 COUNTERS = {
-    "aram_wins": lambda p, g: int(_aram(g) and p.win),
+    "aram_wins": lambda p, g: int(_aram(g) and _real(g) and p.win),
     "aram_kills20": lambda p, g: int(_aram(g) and p.kills >= 20),
     "aram_heal20k": lambda p, g: int(_aram(g) and p.heal_team >= 20_000),
     "aram_tank_top": lambda p, g: int(_aram(g) and p.win and T.is_top(p, g.all, "taken")),
     "aram_mvp": lambda p, g: int(_aram(g) and bool(p.mvp)),
-    "kiwi_wins": lambda p, g: int(_kiwi(g) and p.win),
+    "kiwi_wins": lambda p, g: int(_kiwi(g) and _real(g) and p.win),
     "kiwi_mvp": lambda p, g: int(_kiwi(g) and bool(p.mvp)),
     "fr_sync": lambda p, g: int(_installed_in_party(p, g) >= 3),
 }
@@ -212,12 +232,12 @@ SPECIAL = {
     "hx_midnight_quadra": lambda p, g, st: _quadra_plus(p) and T._local(g).tm_hour < 5,      # 同 sp_midnight_penta：按结束时间
     "hx_double_baron": lambda p, g, st: int(p.tl.get("barons", 0) or 0) >= 2,
     "aram_ka_40": lambda p, g, st: _aram(g) and p.kills + p.assists >= 40,
-    "aram_deathless_w": lambda p, g, st: _aram(g) and p.win and p.deaths == 0,
+    "aram_deathless_w": lambda p, g, st: _aram(g) and _real(g) and p.win and p.deaths == 0,
     "aram_eight_90": lambda p, g, st: _aram(g) and _high_dims(p) >= 4,
-    "aram_quick": lambda p, g, st: _aram(g) and p.win and 0 < float(g.length or 0) < 720,
+    "aram_quick": lambda p, g, st: _aram(g) and _real(g) and p.win and 0 < float(g.length or 0) < 720,
     "aram_penta": lambda p, g, st: _aram(g) and p.pentas >= 1,
-    "aram_streak_5": lambda p, g, st: _aram(g) and p.win and _ax(st)["aram_w"] + 1 >= 5,
-    "kiwi_streak_3": lambda p, g, st: _kiwi(g) and p.win and _ax(st)["kiwi_w"] + 1 >= 3,
+    "aram_streak_5": lambda p, g, st: _aram(g) and _real(g) and p.win and _ax(st)["aram_w"] + 1 >= 5,
+    "kiwi_streak_3": lambda p, g, st: _kiwi(g) and _real(g) and p.win and _ax(st)["kiwi_w"] + 1 >= 3,
     "kiwi_dmg_80k": lambda p, g, st: _kiwi(g) and p.damage >= 80_000,
     "kiwi_penta": lambda p, g, st: _kiwi(g) and p.pentas >= 1,
     "hx_aram_pacifist": lambda p, g, st: _aram(g) and p.win and p.kills == 0 and p.assists >= 30,
@@ -243,7 +263,7 @@ def _aram_roles(st, ctx) -> int:
 
 
 META = {
-    "aram_champs": lambda st, ctx: len(set(map(str, _ax(st)["aram_cids"]))),
+    "aram_champs": lambda st, ctx: len({c for c in _ax(st)["aram_cids"] if isinstance(c, int)}),
     "aram_roles": _aram_roles,
     "coin_round_1k": lambda st, ctx: T._coin(ctx, "round_1k"),     # coins.Coins：一局押注 + 单挑净赢 ≥ 1,000 的局数
 }
@@ -258,6 +278,8 @@ def advance(st, p, g) -> dict:
     {"aram_w": 大乱斗当前连胜, "kiwi_w": 海克斯大乱斗当前连胜, "aram_cids": 大乱斗用过的英雄, "aram_win_cids": 大乱斗赢过的英雄}
     英雄按 cid（没有 cid 时按名字）；连胜只在本模式的局里更新。"""
     ax = _ax(st)
+    if not _real(g):                 # 重开 / 早投：连胜不延续也不清零，英雄不记
+        return ax
     if _aram(g):
         ax["aram_w"] = ax["aram_w"] + 1 if p.win else 0
         k = _champ_key(p)
