@@ -647,12 +647,10 @@ function paintOfficial(host, g) {
     a.append(go);
     if (pend) a.append(btn(t('dcx_keep_wait'), '', () => waitOfficial(pend.verifier, 'admin', pend.t0, pend.code)),
                        btn(t('dcx_stop_wait'), 'ghost', () => { stopOfficialWait('idle', true); note(t('dcx_admin_dropped')); }));
-    else a.append(adminBtn(adminOfficialMsg, t('dcx_admin_copied')));
-    host.append(a);
-    // 机器人已经在服务器里（之前让管理员加过）：自己在服务器里发 /连接软件，不用再找管理员
-    if (!pend) {
-      const c = el('div', 'fx-acts');
-      const cb = btn(t('dcx_cmd'), 'ghost');
+    else {
+      // 机器人已经在服务器里（之前让管理员加过）：自己在服务器里发 /连接软件，不用再找管理员。
+      // George 2026-12-18：和"加到服务器""发给管理员"放同一排，用普通按钮（fill 只留给"加到服务器"）
+      const cb = btn(t('dcx_cmd'), '');
       cb.onclick = async () => {
         busy(cb, true); let txt = '', err = '';
         try { txt = await connectCmd(); } catch (e) { err = String((e && e.message) || ''); }
@@ -660,9 +658,10 @@ function paintOfficial(host, g) {
         if (!txt) { note(dcErr(err || 'network'), 'err'); return; }
         copyCode(txt);
       };
-      c.append(cb);
-      host.append(el('p', 'fx-hint', t('dcx_cmd_d')), c);
+      a.append(cb, adminBtn(adminOfficialMsg, t('dcx_admin_copied')));
     }
+    host.append(a);
+    if (!pend) host.append(el('p', 'fx-hint', t('dcx_cmd_d')));
     return;
   }
   // 已连接：服务器名 + 频道下拉
