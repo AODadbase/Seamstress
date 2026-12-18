@@ -244,8 +244,14 @@ class CloudBot:
             return unknown
         except riot_mod.RiotAuthError as e:
             if not self.auth_failed:
-                log.error("Riot 密钥无效或过期（%s）：在 /etc/seamstress-cloudbot.env 里换新的 RIOT_API_KEY，再 "
-                          "sudo systemctl restart seamstress-cloudbot", e)
+                if "403" in str(e):
+                    # 403 不一定是过期：已批准的 Personal key 也会因为没有某个接口的权限被拒（2026-12 Riot 收紧了 Development / Personal key 的接口）
+                    log.error("Riot 拒绝了这个请求（%s）：可能是开发密钥过期，也可能是这把密钥没有这个接口的权限。"
+                              "到 developer.riotgames.com 你的应用页 › APIS 看有没有 MATCH-V5；换密钥：改 /etc/seamstress-cloudbot.env 的 "
+                              "RIOT_API_KEY，再 sudo systemctl restart seamstress-cloudbot", e)
+                else:
+                    log.error("Riot 密钥无效或过期（%s）：在 /etc/seamstress-cloudbot.env 里换新的 RIOT_API_KEY，再 "
+                              "sudo systemctl restart seamstress-cloudbot", e)
             self.auth_failed = True
             return unknown
         except Exception:
