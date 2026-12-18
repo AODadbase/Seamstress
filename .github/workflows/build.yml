@@ -97,6 +97,13 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: out
+      # 更新说明：docs/release-notes/<版本>.md 有就放在前面，下载说明固定放最后
+      - name: Release notes
+        run: |
+          f="docs/release-notes/${{ steps.ver.outputs.v }}.md"
+          { if [ -f "$f" ]; then cat "$f"; printf '\n---\n\n'; fi
+            echo '下载：Windows 用 Seamstress-Setup.exe，Mac 用 Seamstress.dmg。可选的 Pengu 自动启动插件：Seamstress-Pengu-Plugin.zip（使用前请看 README 里的风险提示）。'
+          } > release-notes.md
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.ver.outputs.v }}
@@ -104,8 +111,7 @@ jobs:
           target_commitish: ${{ github.sha }}
           # legacy：由 GitHub 按创建时间和版本号挑 latest。旧提交的构建晚完成、更新旧版本的 release 时，不会把它重新标成 latest
           make_latest: legacy
-          body: |
-            下载：Windows 用 Seamstress-Setup.exe，Mac 用 Seamstress.dmg。可选的 Pengu 自动启动插件：Seamstress-Pengu-Plugin.zip（使用前请看 README 里的风险提示）。
+          body_path: release-notes.md
           files: |
             out/Seamstress-Windows/Seamstress-Setup.exe
             out/Seamstress-Windows/Seamstress-Windows-portable.zip
