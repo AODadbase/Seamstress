@@ -1196,12 +1196,13 @@ class HallOfFame:
         if int(self.data.get("std", 0) or 0) >= S.V:
             return False
         me = self._me()
-        if me is not None:
-            new = self._unlock_plain(me, int(time.time()), 0)
-            if new:
-                self.data["std_pending"] = list(self.data.get("std_pending") or []) + new
+        if me is None:                       # 还不知道是谁：不标记，等有了本人再补记，避免别处保存后永远跳过
+            return False
+        new = self._unlock_plain(me, int(time.time()), 0)
+        if new:
+            self.data["std_pending"] = list(self.data.get("std_pending") or []) + new
         self.data["std"] = S.V
-        return me is not None
+        return True
 
     def std_pending(self) -> list:
         """难度标准升级时补记、还没发币的成就 id。"""
