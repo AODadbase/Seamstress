@@ -326,17 +326,20 @@ def test_wizard_only_for_new_users(env):
 
 @pytest.mark.parametrize("lang", ["zh", "en", "es", "ja", "ko"])
 def test_wizard_pages_fit_smallest_window_without_scrolling(env, lang):
-    """PM 条件：960×640 下每一页都不滚动、不出窗口。"""
+    """PM 条件：960×640 下每一页都不滚动、不出窗口，框体顶边每页都在同一位置。"""
     P = F.page(env, w=960, h=640, lang=lang)
     P.js("""() => { if (!document.querySelector('#wizard')) document.body.insertAdjacentHTML('beforeend',
       '<div class="modal wz on" id="wizard"><div class="box" style="width:min(720px,92vw)"><div class="bd" id="wzbody"></div><div class="ft" id="wzft"></div></div></div>');
       SET.players = [{id: 'netease', name: '网易云音乐'}, {id: 'qqmusic', name: 'QQ音乐'}, {id: 'spotify', name: 'Spotify'},
                      {id: 'applemusic', name: 'Apple Music'}, {id: 'kugou', name: '酷狗音乐'}]; }""")
+    tops = set()
     for st in range(5):
         r = P.js(f"""() => {{ openWizard(); wzStep = {st}; renderWizard(); const b = document.querySelector('#wizard .box').getBoundingClientRect();
             const bd = document.querySelector('#wzbody');
             return {{top: b.top, bottom: b.bottom, scroll: bd.scrollHeight - bd.clientHeight, x: document.documentElement.scrollWidth - innerWidth}}; }}""")
         assert r["top"] >= 0 and r["bottom"] <= 640 and r["scroll"] <= 0 and r["x"] <= 0, (st, r)
+        tops.add(round(r["top"]))
+    assert len(tops) == 1, tops                     # 各页高矮不一，框体顶边不动：翻页时不上下跳
     P.close()
 
 
