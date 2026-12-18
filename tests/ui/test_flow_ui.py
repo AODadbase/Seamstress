@@ -324,6 +324,54 @@ def test_wizard_only_for_new_users(env):
     P.close()
 
 
+WZ_SHELL = """() => { SET = JSON.parse(JSON.stringify(SET)); SET.general.language = ''; SET.general.player_confirmed = false;
+  if (!document.querySelector('#wizard')) document.body.insertAdjacentHTML('beforeend',
+  '<div class="modal wz" id="wizard"><div class="box" style="width:min(720px,92vw)"><div class="bd" id="wzbody"></div><div class="ft" id="wzft"></div></div></div>'); }"""
+
+
+@pytest.mark.parametrize("how", ["button", "esc"])
+@pytest.mark.parametrize("step", [0, 1, 2, 3])
+def test_wizard_every_page_can_be_skipped(env, step, how):
+    """George 2026-12-18："确保用户一定有跳过的权利"。每一页（含语言、播放器）左下角都有「跳过引导」，
+    键盘能 Tab 到；点它或按 Esc 都直接关掉向导，记为看过（下次不再弹），语言 / 播放器保持当前默认，不写别的设置。"""
+    P = F.page(env, w=960, h=640, lang="es")
+    P.js(WZ_SHELL)
+    P.js(f"() => {{ openWizard(); wzStep = {step}; renderWizard(); }}")
+    sk = P.js("""() => { const b = document.querySelector('#wzft .wz-skip'); if (!b) return null; const r = b.getBoundingClientRect();
+        const ft = document.querySelector('#wzft').getBoundingClientRect();
+        return {first: b === document.querySelector('#wzft').firstElementChild, tab: b.tabIndex, dis: b.disabled, w: r.width, h: r.height,
+                inside: r.left >= ft.left && r.right <= ft.right, oneRow: [...document.querySelectorAll('#wzft .btn')].every(x => Math.abs(x.getBoundingClientRect().top - r.top) < 2)}; }""")
+    assert sk and sk["first"] and sk["tab"] >= 0 and not sk["dis"] and sk["w"] > 0 and sk["h"] > 0 and sk["inside"] and sk["oneRow"], sk
+    n0 = len(calls(P, "settings_save"))
+    if how == "button":
+        P.p.focus("#wzft .wz-skip"); P.p.keyboard.press("Enter")
+    else:
+        P.p.keyboard.press("Escape")
+    P.p.wait_for_function("() => !document.querySelector('#wizard').classList.contains('on')")
+    P.p.wait_for_timeout(50)
+    saves = calls(P, "settings_save")[n0:]
+    assert saves and saves[-1]["general"]["player_confirmed"] is True
+    assert set(saves[-1]["general"]) == {"player_confirmed", "language"}
+    assert P.js("() => wizardNeeded(SET)") is False                      # 跳过 = 看过，下次启动不再弹
+    P.close()
+
+
+def test_wizard_can_be_replayed_from_settings(env):
+    """跳过以后能在 设置 › 通用 里「再看一遍」，从第 1 页（语言）开始。"""
+    P = F.page(env)
+    P.js("""() => { if (!document.querySelector('#wizard')) document.body.insertAdjacentHTML('beforeend',
+      '<div class="modal wz" id="wizard"><div class="box"><div class="bd" id="wzbody"></div><div class="ft" id="wzft"></div></div></div>'); }""")
+    P.js("() => openSettings('general')")
+    P.p.wait_for_selector("#settings.on")
+    btn = P.p.locator("#setbody button", has_text=P.js("() => t('wz_replay_go')"))
+    assert btn.count() == 1
+    btn.click()
+    P.p.wait_for_selector("#wizard.on")
+    assert P.js("() => wzStep") == 0
+    assert not P.js("() => document.querySelector('#settings').classList.contains('on')")
+    P.close()
+
+
 @pytest.mark.parametrize("lang", ["zh", "en", "es", "ja", "ko"])
 def test_wizard_pages_fit_smallest_window_without_scrolling(env, lang):
     """PM 条件：960×640 下每一页都不滚动、不出窗口，框体顶边每页都在同一位置。"""

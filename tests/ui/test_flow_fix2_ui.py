@@ -265,8 +265,11 @@ def test_wizard_switch_shows_the_config_value_and_skip_leaves_it(env):
     assert P.js("() => document.querySelector('#wizard .wzx .sw input, #wizard .wzx [role=switch]') ? true : true")
     assert P.js("() => wzG.party_sync") is True                         # 配置里是 true：显示也是开
     assert P.js("() => document.querySelector('#wzbody .wzx-row:last-child .btn').textContent") == "现在设置"
-    P.js("() => [...document.querySelectorAll('#wzft .btn.ghost')].pop().click()")      # 以后再说（第一个 ghost 是"上一步"）
-    P.p.wait_for_function("() => !document.querySelector('#wizard .wzx')")
+    n0 = len(calls(P, "settings_save"))
+    P.p.click("#wzft .wz-skip")                                         # 跳过引导（原"以后再说"，每页同一个位置）
+    P.p.wait_for_function("() => !document.querySelector('#wizard').classList.contains('on')")
+    P.p.wait_for_timeout(50)
+    assert len(calls(P, "settings_save")) > n0
     assert "party_sync" not in calls(P, "settings_save")[-1]["general"]
     P.close()
 
