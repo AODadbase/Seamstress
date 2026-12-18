@@ -20,6 +20,7 @@ from __future__ import annotations
 import math
 
 from . import ach_hidden as H
+from . import ach_standard as S
 from . import champs as C
 from . import titles as T
 from .titles import RESERVED          # noqa: F401  re-export（P1 偏离 1：titles.RESERVED 是唯一一份，这里不再抄）
@@ -364,6 +365,19 @@ def _b14_static() -> list:
 # =====================================================================================================
 # 汇总
 # =====================================================================================================
+def _std_first() -> list:
+    """主线 3 ①：新手首档（ach_standard.FIRST_TIERS）。新 id = tier_id(族, 门槛)；说明沿用该族的模板。"""
+    out = []
+    for fam, need, zh, en in S.FIRST_TIERS:
+        if fam == "flash":
+            cat, counter, zd, ed = S.FLASH_META
+        else:
+            cat, _icon, counter, zd, ed = T.FAMILY_META[fam]
+        out.append(_e(T.tier_id(fam, need), fam, cat, SIL, zh, en, zd.format(n=T.need_text(counter, need, "zh")),
+                      T.en_count(ed, need, T.need_text(counter, need, "en")), counter, need, src="S.1"))
+    return out
+
+
 def _legacy() -> list:
     """2.0.1 的 141 个非 per_champ 条目（id / 计数项 / 门槛不变；turrets_* 已改指 turret_kills）。"""
     out = []
@@ -396,7 +410,7 @@ _STATIC: list | None = None
 def _static() -> list:
     global _STATIC
     if _STATIC is None:
-        _STATIC = _legacy() + _v2() + _b12() + _b13() + _b14_static()
+        _STATIC = _legacy() + _v2() + _b12() + _b13() + _b14_static() + _std_first()
     return _STATIC
 
 
@@ -408,6 +422,8 @@ class Catalog:
         entries = [dict(e) for e in _static()]
         for cid in self.champs.ids():
             entries.extend(_champ_entries(self.champs, cid))
+        for e in entries:                    # 主线 3 ①：档位标签 / mode / sub / stateless / beyond（rarity0 = 原档位）
+            S.apply(e)
         _number(entries)
         self.entries = entries
         self.by_id = {e["id"]: e for e in entries}

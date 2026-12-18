@@ -1185,8 +1185,33 @@ class HallOfFame:
         if me is not None and "hx" not in me:
             self._prefill_hx(me)
             dirty = True
+        dirty = self._std_upgrade() or dirty
         if dirty:
             self._save()
+
+    def _std_upgrade(self) -> bool:
+        """主线 3 ①：难度标准加了新手首档（新 id，门槛更低）。老存档第一次加载时按现有计数补记一次，
+        记进 data["std_pending"]，由 App.start() 一次发币（非对局解锁，一条流水），不算任何一局、不进 Discord。"""
+        from . import ach_standard as S
+        if int(self.data.get("std", 0) or 0) >= S.V:
+            return False
+        me = self._me()
+        if me is not None:
+            new = self._unlock_plain(me, int(time.time()), 0)
+            if new:
+                self.data["std_pending"] = list(self.data.get("std_pending") or []) + new
+        self.data["std"] = S.V
+        return me is not None
+
+    def std_pending(self) -> list:
+        """难度标准升级时补记、还没发币的成就 id。"""
+        with self.lock:
+            return [a for a in self.data.get("std_pending") or [] if isinstance(a, str)]
+
+    def claim_std(self) -> None:
+        with self.lock:
+            if self.data.pop("std_pending", None) is not None:
+                self._save()
 
     # ---------------------------------------------------------------- 英雄目录
     def _set_cat(self, champs) -> None:
