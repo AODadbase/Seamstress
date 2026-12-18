@@ -157,8 +157,6 @@ METRICS: dict[str, tuple] = {
         M("life_max", 0.25, True, _longest, "最长存活", "Longest life", "s"),
     ),
 }
-DIM_NAMES = {"zh": {"kda": "KDA", "dmg": "输出", "tank": "承伤", "farm": "发育", "cc": "控制", "vision": "视野", "survive": "存活"},
-             "en": {"kda": "KDA", "dmg": "Damage", "tank": "Tank", "farm": "Farm", "cc": "CC", "vision": "Vision", "survive": "Survival"}}
 BY_ID = {m.id: m for ms in METRICS.values() for m in ms}
 
 

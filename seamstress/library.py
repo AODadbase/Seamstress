@@ -43,10 +43,6 @@ def imported_dir() -> str:
     return os.path.join(config_mod.app_dir(), "music", "imported")
 
 
-def is_local(sid: str) -> bool:
-    return str(sid).startswith("local:")
-
-
 DEFAULTS_V = 2          # 2.0.3：大厅 / 五杀新默认（_migrate_defaults）
 
 

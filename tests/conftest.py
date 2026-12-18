@@ -20,3 +20,19 @@ def _no_official_relay(monkeypatch):
     leave the suite). Tests about the official relay set their own fake address with monkeypatch."""
     from seamstress import config
     monkeypatch.setattr(config, "OFFICIAL_RELAY", "")
+
+
+@pytest.fixture(autouse=True)
+def _settings_in_tmp(monkeypatch, tmp_path):
+    """Run from source, the app keeps settings.json in the repo root. Tests that call config.load() would rewrite it
+    (migrations save it back) and would read whatever a developer has there, so a path in the repo root is sent to the
+    test's tmp_path instead. Tests that point app_dir somewhere else keep their own path."""
+    import os
+    from seamstress import config
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    orig = config.settings_path
+
+    def settings_path():
+        p = orig()
+        return str(tmp_path / "settings.json") if os.path.dirname(os.path.abspath(p)) == root else p
+    monkeypatch.setattr(config, "settings_path", settings_path)

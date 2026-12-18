@@ -16,7 +16,6 @@ import sys
 
 log = logging.getLogger(__name__)
 
-TYPES = ("song", "playlist", "album")
 TYPE_NAMES = {"song": "歌曲", "playlist": "歌单", "album": "专辑"}
 
 # 赛事经典曲目预设（ID 已在网易云核实存在）
@@ -100,17 +99,6 @@ def lookup_name(kind: str, id_: str) -> str:
     except Exception as e:
         log.debug("查询名称失败：%s", e)
     return ""
-
-
-def song_duration(id_: str) -> int:
-    try:
-        import requests
-        d = requests.get("https://music.163.com/api/song/detail", params={"ids": f"[{id_}]"},
-                         headers=_H, timeout=5).json()
-        return int(d["songs"][0].get("duration", 0) / 1000)
-    except Exception as e:
-        log.debug("查询时长失败：%s", e)
-        return 0
 
 
 # ---------- “当前这首在不在新歌单里” ----------
@@ -815,13 +803,6 @@ def _suppress_windows(prev, prev_name: str, prefix: str = "cloudmusic", hide: bo
     if count[0]:
         log.info("%s 换歌时想弹出窗口：已%s %d 次，焦点留在%s", prefix, "藏回托盘" if hide else "放回后面", count[0],
                  "游戏" if "league of legends" in prev_name else (prev_name or "原来的窗口"))
-
-
-def _netease_window_visible_now() -> bool:
-    try:
-        return bool(_netease_windows())
-    except Exception:
-        return True
 
 
 _H = {"Referer": "https://music.163.com/", "User-Agent": "Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/120 Safari/537.36"}

@@ -29,7 +29,6 @@ from __future__ import annotations
 
 import math
 import random
-import statistics
 import sys
 from dataclasses import dataclass, field
 
@@ -338,7 +337,6 @@ def play_game(rng, pl: Player, p, day, party: bool):
 
 
 def run_bets(rng, party: list[Player], p, day, stats):
-    k = len(party)
     # per-game performance: higher skill -> more often top
     dmg = {pl.pid: math.exp(rng.gauss(pl.skill_dmg, 0.45)) for pl in party}
     tank = {pl.pid: math.exp(rng.gauss(pl.skill_tank, 0.45)) for pl in party}

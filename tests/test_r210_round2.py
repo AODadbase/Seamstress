@@ -390,7 +390,7 @@ def test_edit_retries_once_on_429_and_gives_up_after_120_seconds(tmp_path, monke
 
 def test_comments_setting_and_migration():
     from seamstress import config
-    assert config.DEFAULTS["general"]["discord_comments"] == "on" if "general" in getattr(config, "DEFAULTS", {}) else True
+    assert config.DEFAULT_GENERAL["discord_comments"] == "on"
     assert P.comments_setting({}) and not P.comments_setting({"discord_comments": "off"})
     assert not P.comments_setting({"discord_ai_line": "off"}) and P.comments_setting({"discord_ai_line": "off", "discord_comments": "on"})
     rep = rift()

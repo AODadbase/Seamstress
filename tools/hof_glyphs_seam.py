@@ -354,16 +354,6 @@ BANNED = (
 # 小尺寸徽章的纹章框放大到 54 / 96（40px 下 22.5px）后，字形按 22px 剪影来画：一个主体、粗线 ≥ 44、间隙 ≥ 40，
 # 不靠内部细节分辨。REDRAW = 旧部件 → 新字形（同一个旧部件在所有系列里一起换，系列标记不变，同族保持成组）；
 # R2_KEYS = 只换某个键（旧部件还被别的、意思不同的族用着）。
-def _doll(x, y, s=1.0):
-    """姜饼人式的布娃娃：头 + 身 + 张开的手 + 两条腿（克隆大作战）。"""
-    t = f"translate({x} {y}) scale({s})"
-    body = (circ(0, -132, 58) + '<rect x="-52" y="-76" width="104" height="138" rx="40" fill="#000"/>'
-            + ln("M-104 -40L104 -40", 50) + ln("M-30 40L-66 150M30 40L66 150", 52))
-    halo = body.replace('fill="#000"', 'fill="#fff" stroke="#fff" stroke-width="56"').replace(
-        'stroke="#000" stroke-width="50"', 'stroke="#fff" stroke-width="106"').replace('stroke="#000" stroke-width="52"', 'stroke="#fff" stroke-width="108"')
-    return g(halo + body, t)
-
-
 def _star4(x, y, r, k=.42):
     return fill(f"M{x} {y - r}Q{x + r * k:.0f} {y - r * k:.0f} {x + r} {y}Q{x + r * k:.0f} {y + r * k:.0f} {x} {y + r}"
                 f"Q{x - r * k:.0f} {y + r * k:.0f} {x - r} {y}Q{x - r * k:.0f} {y - r * k:.0f} {x} {y - r}Z")

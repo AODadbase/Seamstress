@@ -161,7 +161,6 @@ class PartySync(threading.Thread):
         self.out: queue.Queue = queue.Queue()
         self.peers: list[dict] = []
         self.leader: str | None = None
-        self.last_play: dict | None = None    # 领队：最近一次发出去的歌；跟随者：最近一次收到的
         self.error = ""
         self.proto = 0                        # 本进程最近一次握手得到的中转版本（0 = 还没连上过）
         self._halt = threading.Event()
@@ -206,7 +205,6 @@ class PartySync(threading.Thread):
         self.bal_pre: dict = {}               # pid -> 他下注前最后一条 bal（m13：战报币榜的 before）
         self._my_pre: int | None = None       # 我第一次扣 escrow 之前的余额
         self.settle_ctx: dict = {}            # gameId -> 结算时给组队战报留的上下文（debrief.py 读，最多 4 局）
-        self._last_tick = 0.0
 
     # ---------- 对外：开关 ----------
     def stop(self):
@@ -280,14 +278,12 @@ class PartySync(threading.Thread):
             return
         msg = {"type": "play", "scene": pb.cfg.id, "kind": pb.netease[0], "id": str(pb.netease[1]),
                "label": pb.label or ""}
-        self.last_play = msg
         self._send(msg)
 
     def on_stop(self, pb):
         """音频线程：领队这边停了。"""
         if self.role != "leader" or getattr(pb, "remote", False):
             return
-        self.last_play = None
         self._send({"type": "stop"})
 
     @property
@@ -588,10 +584,8 @@ class PartySync(threading.Thread):
             log.info("组队同步：统一使用【%s】的设置", lead.get("name") or "?")
             self._after_change(new_peer=True)
         elif t == "play" and self.role == "follower" and d.get("from") == self.leader:
-            self.last_play = d
             self._follow_play(d)
         elif t == "stop" and self.role == "follower" and d.get("from") == self.leader:
-            self.last_play = None
             log.info("组队同步：领队停了")
             self.engine.stop_music(notify=False)
         elif t == "bet_snapshot":

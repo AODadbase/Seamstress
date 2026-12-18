@@ -162,9 +162,6 @@ DEFAULT_GENERAL = {
 # WS3：默认隐藏的团战时刻（show_<id> 开关）
 HIDEABLE_MOMENTS = ("solo_kill", "double_kill", "triple_kill", "quadra_kill")
 
-# 2.1.0 新增的设置键（R210 rework）：一句话评价的来源。只在 config.yaml 里改（设置页没有这一项）；
-# "template" = 内置模板；"ai" = 模型生成的接口（2.1.0 只有空实现，退回模板）
-NEW_GENERAL_KEYS_2_1_0 = ("commentary_provider",)
 # R210 round 2：设置页能改的 Discord 战报开关
 NEW_GENERAL_KEYS_2_1_0_UI = ("discord_comments", "discord_achievements", "discord_card_layout")
 # R210 round 4：面板自己记的界面状态（不在设置页里，不进预设）
@@ -177,18 +174,17 @@ NEW_GENERAL_KEYS_2_1_1 = ("opgg_ref", "score_learn")
 NEW_GENERAL_KEYS_2_1_2 = ("voice_enabled", "voice_user_id", "voice_name", "voice_lang", "voice_volume", "voice_when")
 
 # 2.2 UI 修 bug 轮次 2：称号外框开关；2.2 UI 刷新：场景管理模式的一次性画圈提示
-NEW_GENERAL_KEYS_2_2 = ("title_frame", "manage_hint_v")
+NEW_GENERAL_KEYS_2_2 = ("title_frame", "manage_hint_v",
+                        # 2.2 flow：官方中转 / 官方机器人
+                        "relay_mode", "discord_link_key", "discord_guild_name", "discord_channel_name",
+                        "discord_official_channel_id", "discord_official_channel_name", "discord_official_guild_name",
+                        "discord_split_v", "relay_off_asked", "discord_guild_id", "discord_official_guild_id")
 # 2.1.4（R214）：AI 赛后语音（ai_deepseek_model 是隐藏的，不在设置页）
 NEW_GENERAL_KEYS_2_1_4 = ("voice_engine_mode", "ai_deepseek_key", "ai_azure_key", "ai_azure_region", "ai_azure_voice",
                           "ai_daily_cap")
 
 # AI 战报短评（设置 › 战报 › 战报内容）
 NEW_GENERAL_KEYS_AI_COMMENTS = ("report_ai_comments",)
-
-# 2.2 flow：官方中转 / 官方机器人（接在 UI 刷新那两个键后面，两边合并成一个元组）
-NEW_GENERAL_KEYS_2_2 = NEW_GENERAL_KEYS_2_2 + ("relay_mode", "discord_link_key", "discord_guild_name", "discord_channel_name",
-                        "discord_official_channel_id", "discord_official_channel_name", "discord_official_guild_name",
-                        "discord_split_v", "relay_off_asked", "discord_guild_id", "discord_official_guild_id")
 RELAY_MODES = ("official", "custom")
 DISCORD_MODES = ("webhook", "bot", "official")
 
@@ -681,10 +677,3 @@ def apply_links(moments: dict) -> None:
             m.netease_dur = 0
 
 
-def save_link(m: "MomentConfig") -> None:
-    import json
-    data = load_links()
-    data[m.id] = ({"type": m.netease_type, "id": m.netease_id, "name": m.netease_name, "dur": m.netease_dur}
-                  if m.netease_id else {})
-    with open(links_path(), "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
