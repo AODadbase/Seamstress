@@ -321,5 +321,6 @@ def test_update_sh_auto_update_and_short_sha():
     assert '[ "$MODE" = "--auto" ] && [ "$NEW" = "$OLD" ]' in src
     assert "^[0-9a-f]{7,39}$" in src and 'rev-parse -q --verify "${REF}^{commit}"' in src
     assert src.index('cloudbot/register.sh"') < src.index('systemctl restart "$SVC"')
-    r = subprocess.run(["bash", "-n", os.path.join(root, "cloudbot", "update.sh")], capture_output=True, text=True)
-    assert r.returncode == 0, r.stderr
+    if os.name != "nt":                      # Windows 上的 bash（WSL 启动器）不能直接读 Windows 路径：语法检查只在 POSIX 上做
+        r = subprocess.run(["bash", "-n", os.path.join(root, "cloudbot", "update.sh")], capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
