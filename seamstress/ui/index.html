@@ -2533,9 +2533,10 @@ function renderWizard() {
   } else if (wzStep === 2) {
     b.append(el('h2', null, t('wz_k_title')));
     const list = el('ul', 'wz-keys');
-    for (const [n, ic] of [[1, 'song'], [2, 'off'], [3, 'gear']]) {
+    for (const [ic, k] of [['song', ['wz_k1_t', 'wz_k1_what', 'wz_k1_how', 'wz_k1_then']], ['off', ['wz_k2_t', 'wz_k2_what', 'wz_k2_how', 'wz_k2_then']],
+                           ['gear', ['wz_k3_t', 'wz_k3_what', 'wz_k3_how', 'wz_k3_then']]]) {
       const li = el('li'), tx = el('div');
-      tx.append(el('b', null, t(`wz_k${n}_t`)), wzTrio(t(`wz_k${n}_what`), t(`wz_k${n}_how`), t(`wz_k${n}_then`)));
+      tx.append(el('b', null, t(k[0])), wzTrio(t(k[1]), t(k[2]), t(k[3])));
       li.append(wzIcon(ic), tx); list.append(li);
     }
     b.append(list);

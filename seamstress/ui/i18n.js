@@ -5220,7 +5220,7 @@ const I18N_WZ4 = {
        wz_k_title: 'Only 3 things to know',
        wz_k1_t: 'Change a song', wz_k1_what: 'Each card is a moment, like First Blood or Baron.', wz_k1_how: 'Press a card, pick a playlist or song.', wz_k1_then: 'That moment plays your pick.',
        wz_k2_t: 'Turn a moment off', wz_k2_what: 'You don’t want the music to change there.', wz_k2_how: 'Right-click its card, switch it off.', wz_k2_then: 'The music stays as it is at that moment.',
-       wz_k3_t: 'Change settings', wz_k3_what: 'Player, party and reports are all in Settings.', wz_k3_how: 'Press Settings, bottom right.', wz_k3_then: 'Changes apply at once. No Save button.',
+       wz_k3_t: 'Change settings', wz_k3_what: 'Settings holds the player, party and reports.', wz_k3_how: 'Press Settings, bottom right.', wz_k3_then: 'Changes apply at once. No Save button.',
        wzx_sub: 'You can skip this page and change it later.',
        wzx_party_what: 'Your party hears the same song.', wzx_party_how: 'Use the switch. Friends need Seamstress too.', wzx_party_then: 'Off: you only hear your own music.',
        wzx_dc_what: 'A report is posted after each game.', wzx_dc_how: 'Press Set up now and pick a channel.', wzx_dc_then: 'Every game is posted automatically.'},
