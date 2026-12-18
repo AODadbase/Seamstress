@@ -1304,11 +1304,33 @@ def _geo_split() -> dict:
             "y_field": 36, "y_seam": S["row_h"] - 3.5, "strip": (34, 34 + S["id_strip"])}
 
 
+# 战报皮肤钩子（名人堂分层战报，report_skin 挂上来；None = 不改任何东西，输出逐字节不变）。
+# SKIN.ground(cv, rows, head)：横版画布刚建好、还没画任何内容时调用（底纹 / 材质）。
+# SKIN.frame(cv, w, h, cut)：横版已定高、导出前调用（外框装饰 / 表头特效）。钩子出错只记日志，照常出卡。
+SKIN = None
+
+
+def _skin_call(name: str, cv, *args) -> None:
+    """钩子出错 → 画布退回调用前的样子（画了一半的也撤掉），照常出默认卡。竖版不调钩子。"""
+    fn = getattr(SKIN, name, None) if SKIN is not None else None
+    if fn is None:
+        return
+    from PIL import ImageDraw
+    keep = cv.img.copy()
+    try:
+        fn(cv, *args)
+    except Exception:
+        log.warning("战报皮肤 %s 出错，按默认卡出图", name, exc_info=True)
+        cv.img = keep
+        cv.d = ImageDraw.Draw(cv.img)
+
+
 def _card_wide(rows, head, lang, curve):
     """横版整卡（v6 版式 B）：页眉横跨全宽 → 左栏排名（有短评的行三层）| 右栏领先曲线。无曲线（大乱斗 / 斗魂 / 没时间线）
     → 排名占满全宽。卡底没有任何评价带。"""
     w = S["wide"]
     cv = _Cv(WIDE_W, w["max_h"] + 120, "surface3")
+    _skin_call("ground", cv, rows, head)
     ty, tx = cv.ty, TEXT[lang]
     xl, xr = w["margin"]
     xs, sm, md, lg = w["xs"], w["sm"], w["md"], w["lg"]
@@ -1454,6 +1476,8 @@ def render_card(rows: list, head: dict | None, lang: str = "zh", curve: dict | N
     if info is not None:
         info.update({"w": w, "h": h, "layout": "wide" if wide else "tall", "comment_rows": cv.cm_rows,
                      "rev": "cm" if cv.cm_rows else "base", "roast": bool(getattr(cv, "roast", False))})
+    if wide:
+        _skin_call("frame", cv, w, h, cut)
     png = _framed(cv, w, h, cut)
     if motion and info is not None:
         info["motion"] = None
