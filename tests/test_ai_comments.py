@@ -179,7 +179,7 @@ def test_one_call_replaces_every_line(ds, usage):
 def test_lines_fit_the_pool_budget(ds, usage):
     rep = rift(4)
     n = len(C.eligible(rep))
-    exact = {f"p{i + 1}": {"zh": ("好" * (C.MAX_LEN["zh"] - 1)) + chr(0x4e00 + i), "en": ("x" * (C.MAX_LEN["en"] - 1)) + chr(97 + i)}
+    exact = {f"p{i + 1}": {"zh": chr(0x4e00 + i) + ("好" * (C.MAX_LEN["zh"] - 1)), "en": chr(97 + i) + ("x" * (C.MAX_LEN["en"] - 1))}
              for i in range(n)}
     ds.reply = exact
     assert AC.apply(rep, gen(), usage) == "ok"
@@ -304,6 +304,66 @@ def test_bad_line_falls_back_for_that_player_only(ds, usage, bad, why):
             assert rep.comments["zh"][p.key] == ZH[i]
 
 
+# ---------------------------------------------------------------- AI 腔：命中 → 这个人退回句子池
+@pytest.mark.parametrize("bad", [
+    {"zh": "这把展现了强大的输出", "en": "Big damage all game."},
+    {"zh": "表现令人印象深刻", "en": "Big damage all game."},
+    {"zh": "继续加油，下把更好", "en": "Big damage all game."},
+    {"zh": "虽然死得多但是伤害高", "en": "Big damage all game."},
+    {"zh": "尽管输了还是很猛", "en": "Big damage all game."},
+    {"zh": "手是真的热", "en": "Showcased great mechanics."},
+    {"zh": "手是真的热", "en": "Truly MVP worthy."},
+    {"zh": "手是真的热", "en": "Solid  game, keep it up!"},
+    {"zh": "手是真的热", "en": "Rough game, but hey."},
+])
+def test_ai_ese_line_falls_back_for_that_player(ds, usage, bad):
+    rep = rift(3)
+    ps = C.eligible(rep)
+    before = pool_of(rep)
+    r = good_reply(rep)
+    r["p2"] = bad
+    ds.reply = r
+    assert AC.apply(rep, gen(), usage) == "partial"
+    assert rep.comments["zh"][ps[1].key] == before["zh"][ps[1].key] and rep.comments["en"][ps[1].key] == before["en"][ps[1].key]
+    assert rep.comments["zh"][ps[0].key] == ZH[0]
+
+
+def test_ai_ese_list_is_shared_and_every_entry_rejected():
+    assert AC.AI is AV and not hasattr(AC, "AI_ESE_ZH")                            # 只有一份：ai_voice 里
+    for w in AV.AI_ESE_ZH:
+        with pytest.raises(AC._Bad, match="ai_ese"):
+            AC.check("这把" + w + "了啊", "zh", 40)
+        assert AV.ai_ese("这局" + w)
+    for w in AV.AI_ESE_EN:
+        with pytest.raises(AC._Bad, match="ai_ese"):
+            AC.check(("Wow " + w + " here")[:60], "en", 60)
+    # 普通玩家说法不误伤
+    for ok in ("手是真的热", "对面看见你就像看见钱。", "Player not found.", "Overcommitted? No.", "Trulyx"):
+        assert AV.ai_ese(ok) == "", ok
+    assert len(AV.AI_ESE_ZH) >= 40 and len(AV.AI_ESE_EN) >= 30
+
+
+def _pool_file(name):
+    with open(os.path.join(ROOT, "seamstress", name), encoding="utf-8") as f:
+        return json.load(f)
+
+
+# 池子里反着用的两句（自嘲 / 反讽），模型写这两个词基本是正经套话，所以 AI 输出照样拦
+# 辛苦了 / 加油 / 建议 / 拿到手软（评审要求加进黑名单）：池子里这几句是反着用的
+POOL_IRONIC = {"any-top-lost-but-best-08", "sr-bot-feed-02", "arena-bot-arena-passenger-06", "arena-bot-arena-passenger-08",
+               "rt-arena-passenger-07", "tr-all-bad-08", "tr-stomped-10", "tr-all-feed-04"}
+
+
+def test_ai_ese_pool_lines_are_clean():
+    """句子池本身（George 认可的语气）不该被当成 AI 腔：黑名单不能误伤池子里的句子（反讽的两句除外）。"""
+    hits = set()
+    for f in ("commentary_pool.json", "team_roast.json", "roast_titles.json"):
+        for ln in _pool_file(f):
+            if AV.ai_ese(ln["zh"]) or AV.ai_ese(ln["en"]):
+                hits.add(ln["id"])
+    assert hits <= POOL_IRONIC, hits - POOL_IRONIC
+
+
 def test_missing_player_and_duplicates_fall_back(ds, usage):
     rep = rift(3)
     ps = C.eligible(rep)
@@ -389,12 +449,109 @@ def test_prompt_has_no_scale(ds, usage):
             assert f"：{v}" not in user and f": {v}" not in user
     for w in ("权重", "基线", "baseline", "weight", "lobby", "平均"):
         assert w not in user
-    assert "权重" not in system.replace("不提评分、分数、打分、权重、维度、标准", "")
+    assert not VS.has_score_words(system)                                         # 连"不提评分"这种禁令也不写
     assert DS_KEY not in user + system
     ps = C.eligible(rep)
     for i, p in enumerate(ps, 1):                                                  # 名字、英雄、队内先后、KDA、语气都在
         assert f"p{i} · 队内第 {i}" in user and f"{p.kills}/{p.deaths}/{p.assists}" in user
     assert "结果：输了" in user and "模式：召唤师峡谷" in user
+
+
+# ---------------------------------------------------------------- 提示词：人设、语气参考、AI 腔黑名单
+def _pool_lines():
+    out = set()
+    for f in ("commentary_pool.json", "team_roast.json"):
+        for ln in _pool_file(f):
+            out.add((ln["zh"], ln["en"]))
+    return out
+
+
+def test_style_examples_come_from_the_pool_and_fit_every_mode():
+    pool = _pool_lines()
+    tones = {t for t, *_ in AV.STYLE}
+    assert {"praise", "tease", "roast", "team"} <= tones and 12 <= len(AV.STYLE) <= 24
+    for tone, mode, zh, en in AV.STYLE:
+        assert (zh, en) in pool, zh                                                # 原样取自句子池
+        assert not AV.ai_ese(zh + " " + en) and not VS.has_score_words(zh + en)
+        for prof in (("sr", "aram", "arena") if mode == "any" else (mode,)):
+            assert VS.mode_ok({"zh": zh, "en": en, "mode": "any"}, prof), (zh, prof)
+
+
+@pytest.mark.parametrize("make,prof", [(lambda: rift(3), "sr"), (lambda: other(2, "ARAM"), "aram"), (lambda: arena3(), "arena")])
+def test_prompt_persona_examples_and_ban_list(make, prof):
+    rep = make()
+    rows = AC.facts(rep, C.eligible(rep))
+    system, user = AC.prompt(rep, rows, False)
+    for w in ("损友", "虎扑", "B 站", "抗压背锅吧", "LPL"):                          # 人设具体
+        assert w in system
+    for w in ("夸", "轻损", "毒舌", "先夸后损", "不鼓励", "虽然……但是", "「这把」起句", "连着两句都用问号",
+              "句尾单独补一个评价词", "至少三种", "最多一句用问号", "不硬夸"):        # 分档 + 不三明治、不说教 + 句式禁令
+        assert w in system, w
+    for w in ("白给", "下饭", "送温暖", "带飞", "躺赢", "梦游", "挂机", "稳如老狗", "抗压"):   # 黑话
+        assert w in system, w
+    shown_c = AV.contrast(rep.game_id)                                             # 坏句 / 好句对照：这一局那一组
+    assert shown_c in system and shown_c.count("✗") >= 5 and shown_c.count("✓") >= 4
+    assert "{" not in AV.CONTRAST_ALL and "}" not in AV.CONTRAST_ALL
+    for w in ("辛苦了", "加油", "建议"):
+        assert w in AV.AI_ESE_ZH[:AV.BAN_SHOWN["zh"]]
+    assert AV.BAN_SHOWN == {"zh": 12, "en": 10}
+    for w in AV.AI_ESE_ZH[:AV.BAN_SHOWN["zh"]] + AV.AI_ESE_EN[:AV.BAN_SHOWN["en"]]:
+        assert w in system, w
+    shown = AV.style_examples(prof, "zh", per=AV.STYLE_SHOWN)
+    assert 7 <= len(shown) <= 9 and len(AV.style_examples(prof, "zh")) >= 12
+    if prof != "sr":                                                               # 这个模式专用的那句优先给
+        assert any(m == prof and zh in system for _t, m, zh, _en in AV.STYLE)
+    for _t, zh, en in shown:
+        assert f"{zh} / {en}" in system
+    for tone, mode, zh, _en in AV.STYLE:                                           # 别的模式的例句不给
+        if mode not in ("any", prof):
+            assert zh not in system
+    assert "全队：" not in system                                                 # 没有全队一句时不给全队例句
+    assert not VS.has_score_words(system + user)
+    for _t, zh, en in shown:
+        assert VS.mode_ok({"zh": zh, "en": en, "mode": "any"}, prof)
+    assert len(system) < 3400                                                      # 提示词别无限长
+
+
+def test_prompt_team_examples_only_with_team_line(ds, usage):
+    rep = loss_with_team()
+    system, _ = AC.prompt(rep, AC.facts(rep, C.eligible(rep)), True)
+    assert "全队：比烂大赛，全员进决赛。" in system and "\"team\"" in system
+
+
+def test_mode_rules_in_prompt():
+    for make, prof in ((lambda: other(2, "ARAM"), "aram"), (lambda: arena3(), "arena")):
+        rep = make()
+        system, _ = AC.prompt(rep, AC.facts(rep, C.eligible(rep)), False)
+        for w in ("对线", "打野", "补刀", "峡谷", "jungle", "Rift"):                    # 点名不许的峡谷词
+            assert w in system
+        assert ("几个人" in system and "duo" in system) == (prof == "arena")         # 斗魂人数不写死
+        assert "大乱斗" in system if prof == "aram" else "斗魂竞技场" in system
+    rep = rift(3)
+    system, _ = AC.prompt(rep, AC.facts(rep, C.eligible(rep)), False)
+    assert "大乱斗" not in system and "斗魂" not in system and "几个人" not in system
+
+
+def test_arena_squad_placed_well_gets_no_roast():
+    """斗魂小队名次在前一半：排最后的也只轻损（和毒舌称号同一个 VS.poor）；垫底的小队才有毒舌。"""
+    from seamstress import roast
+
+    def placed(n):
+        rep = arena3()
+        me = C.eligible(rep)[0]
+        for p in rep.players:
+            p.me = p is me
+            if p.sub == me.sub:
+                p.place = n
+        C.assign(rep)
+        roast.assign_titles(rep)
+        return rep, me
+    rep, _me = placed(1)
+    tones = [r["tone"] for r in AC.facts(rep, C.eligible(rep))]
+    assert "roast" not in tones and tones[0] == "praise"
+    rep, _me = placed(6)
+    for p in C.eligible(rep):
+        assert (AC._tone(rep, p) == "roast") == VS.poor(rep, p)
 
 
 def test_tone_follows_bands(ds, usage):
@@ -516,3 +673,213 @@ def test_postgame_handle_runs_ai_before_recording(monkeypatch):
 def test_cloudbot_untouched():
     src = open(os.path.join(ROOT, "cloudbot", "adapter.py"), encoding="utf-8").read()
     assert "ai_comments" not in src and 'commentary.set_provider("template")' in src
+
+
+# ================================================================ 评审修复轮：句式、整批、参数
+def test_request_uses_json_mode_and_temperature(ds, usage):
+    rep = rift(3)
+    ds.reply = good_reply(rep)
+    assert AC.apply(rep, gen(), usage) == "ok"
+    body = ds.calls[-1]["body"]
+    assert body["response_format"] == {"type": "json_object"} and body["temperature"] == AC.TEMPERATURE == 1.3
+    assert "JSON" in body["messages"][0]["content"]                                 # JSON 模式要求提示词里有这个词
+
+
+@pytest.mark.parametrize("raw", ['好的，下面是短评：\n{body}\n希望喜欢', '```json\n{body}\n```', '{body}'])
+def test_parse_is_tolerant(ds, usage, raw):
+    rep = rift(3)
+    ds.reply = raw.replace("{body}", json.dumps(good_reply(rep), ensure_ascii=False))
+    assert AC.apply(rep, gen(), usage) == "ok"
+
+
+@pytest.mark.parametrize("raw", ["", "   ", "not json at all", "{broken"])
+def test_empty_or_broken_json_mode_reply_keeps_pool(ds, usage, raw):
+    rep = rift(3)
+    before = pool_of(rep)
+    ds.reply = raw
+    assert AC.apply(rep, gen(), usage) == "fallback:comments_bad_json" and pool_of(rep) == before
+
+
+@pytest.mark.parametrize("zh,en,tone,why", [
+    ("狐狸打得挺好，就是队友更凶", "Team was just meaner.", "praise", "sandwich"),
+    ("伤害打了，可惜没人跟", "Big damage, nobody followed.", "praise", "sandwich"),
+    ("八次白给，不过人还在", "Eight deaths. Still here.", "roast", "sandwich"),
+    ("十个助攻就死一次", "3/1/10 Leona. Spotless.", "praise", "tag_word"),
+    ("小法师偷了几个头", "Tiny wizard, tiny damage. Cute.", "tease", "tag_word"),
+    ("零杀零死", "Lux split-pushing. Bold call.", "roast", "tag_word"),
+    ("一直在送", "Died a lot, but the damage was real.", "roast", "sandwich"),
+])
+def test_shape_rules(zh, en, tone, why):
+    with pytest.raises(AC._Bad, match=why):
+        AC.pair({"zh": zh, "en": en}, AC.LEN, "sr", tone=tone)
+
+
+def test_tease_may_turn_softly():
+    assert AC.pair({"zh": "车坐得稳，就是没碰方向盘", "en": "Comfy seat, never drove though."}, AC.LEN, "sr", tone="tease")
+    for zh, en in (("狐狸打得挺好，就是队友更凶", "Team was just meaner."), ("打野", "Fine game, but the team was meaner.")):
+        with pytest.raises(AC._Bad, match="sandwich"):                                  # 先夸后损：轻损也不行
+            AC.pair({"zh": zh, "en": en}, AC.LEN, "sr", tone="tease")
+
+
+def test_sandwich_falls_back_for_that_player(ds, usage):
+    rep = rift(3)
+    ps = C.eligible(rep)
+    before = pool_of(rep)
+    rows = AC.facts(rep, ps)
+    i = next(n for n, r in enumerate(rows) if r["tone"] == "praise")
+    r = good_reply(rep)
+    r[f"p{i + 1}"] = {"zh": "打得挺好，就是队友更凶", "en": "Fine game. Team was meaner."}
+    ds.reply = r
+    assert AC.apply(rep, gen(), usage) == "partial"
+    assert rep.comments["zh"][ps[i].key] == before["zh"][ps[i].key]
+
+
+# 都不搬写法对照里的好句（ai_voice.copied 连半句都查）
+VARIED = [("对面砍了一整局，没砍动", "They kept swinging. Nothing broke."), ("十个头的辅助，谁在打C", "Ten kills. On support."),
+          ("睡得挺香，全程没醒", "Slept through the whole thing."), ("八次倒地，在给对面加血吧", "Eight deaths. Healing them?"),
+          ("单机模式开得挺久", "Single-player mode, apparently.")]
+
+
+def _reply(rep, lines):
+    return {f"p{i + 1}": {"zh": zh, "en": en} for i, (zh, en) in enumerate(lines[:len(C.eligible(rep))])}
+
+
+def test_batch_varied_lines_all_pass(ds, usage):
+    rep = rift(3)
+    ds.reply = _reply(rep, VARIED)
+    assert AC.apply(rep, gen(), usage) == "ok"
+
+
+def test_batch_second_question_falls_back(ds, usage):
+    rep = rift(3)
+    ps = C.eligible(rep)
+    before = pool_of(rep)
+    lines = list(VARIED)
+    lines[1] = ("十个头的辅助，谁才是C？", "Ten kills on support. Who's C?")
+    ds.reply = _reply(rep, lines)                                                  # p2 和 p4 都是问句（「吧」结尾也算）
+    assert AC.apply(rep, gen(), usage) == "partial"
+    assert rep.comments["zh"][ps[1].key] == lines[1][0]
+    assert rep.comments["zh"][ps[3].key] == before["zh"][ps[3].key]
+
+
+def test_batch_zhe_ba_opener_only_once(ds, usage):
+    rep = rift(3)
+    ps = C.eligible(rep)
+    before = pool_of(rep)
+    lines = [("这把唯一在打游戏的是他", "Only one playing the game."), ("对面砍了一整局，没砍动", "They kept swinging. Nothing broke."),
+             ("这局睡得挺香，全程没醒", "Slept through the whole thing."), ("单机模式开得挺久", "Single-player mode."),
+             ("零个头，八次灰屏", "Grey screen all game.")]
+    ds.reply = _reply(rep, lines)
+    assert AC.apply(rep, gen(), usage) == "partial"
+    assert rep.comments["zh"][ps[0].key] == lines[0][0]
+    assert rep.comments["zh"][ps[2].key] == before["zh"][ps[2].key]
+
+
+def test_batch_same_start_more_than_half_falls_back(ds, usage):
+    rep = rift(3)
+    ps = C.eligible(rep)
+    before = pool_of(rep)
+    lines = [("石头人零死，敲不动", "Rock never cracked."), ("石头人十个助攻", "Ten assists on the rock."),
+             ("石头人哪都有", "Rock was everywhere."), ("单机模式开得挺久", "Single-player mode."), ("零个头，八次灰屏", "Grey screen all game.")]
+    ds.reply = _reply(rep, lines)
+    assert AC.apply(rep, gen(), usage) == "partial"
+    assert rep.comments["zh"][ps[0].key] == lines[0][0]
+    for i in (1, 2):
+        assert rep.comments["zh"][ps[i].key] == before["zh"][ps[i].key]
+    assert rep.comments["zh"][ps[3].key] == lines[3][0]
+    # 两句一样开头（没过半）不算
+    assert AC.batch({"a": {"zh": "石头人零死", "en": "A"}, "b": {"zh": "石头人能扛", "en": "B"},
+                     "c": {"zh": "单机版", "en": "C"}, "d": {"zh": "灰屏", "en": "D"}, "e": {"zh": "躺平", "en": "E"}}, 5) == {}
+
+
+def test_batch_english_same_first_word():
+    got = {k: {"zh": zh, "en": "Zero " + en} for k, zh, en in
+           (("a", "甲", "kills."), ("b", "乙", "assists."), ("c", "丙", "deaths."))}
+    assert AC.batch(got, 3) == {"b": "batch_same_start", "c": "batch_same_start"}
+
+
+def test_no_forced_praise_for_ugly_stats_in_a_loss():
+    rep = rift(3, win=False)
+    rep.win = False
+    for p in C.eligible(rep):
+        meta = rep.comments["meta"][p.key]
+        if meta.get("band") != "bottom":
+            p.kills, p.deaths, p.assists = 0, 8, 9
+            assert AV.ugly(p) and AV.tone_of(rep, p) == "tease"
+            p.kills, p.deaths, p.assists = 7, 9, 7                                   # 拿命换头：不算难看，照夸
+            assert not AV.ugly(p) and AV.tone_of(rep, p) == "praise"
+            p.kills, p.deaths, p.assists = 0, 3, 2
+            assert AV.tone_of(rep, p) == "tease"
+            p.kills, p.deaths, p.assists = 2, 7, 8                                   # 死了一堆、头没几个
+            assert AV.tone_of(rep, p) == "tease"
+            p.kills, p.deaths, p.assists = 3, 6, 5
+            assert AV.tone_of(rep, p) == "praise"
+            rep.win = True                                                           # 赢了：排在前面照夸
+            assert AV.tone_of(rep, p) == "praise"
+            return
+    pytest.skip("no top-band player")
+
+
+def test_new_ban_words_rejected():
+    for w in ("辛苦了", "加油", "建议", "表现不错", "表现亮眼", "拿到手软", "不容小觑", "全力以赴", "不得不说"):
+        with pytest.raises(AC._Bad, match="ai_ese"):
+            AC.check("今天" + w, "zh", 40)
+    for w in ("amazing", "incredible", "fantastic", "phenomenal", "masterclass", "props to", "shoutout"):
+        with pytest.raises(AC._Bad, match="ai_ese"):
+            AC.check("What " + w + " here", "en", 60)
+    assert AV.ai_ese("队友尽力了，你尽兴了。") == ""                                   # 池子里的句子不误伤
+
+
+@pytest.mark.parametrize("zh,en", [("瞎子零杀零死，躺得挺平", "Lee Sin took a nap."), ("零杀零死", "Zero kills. Mostly grey screen."),
+                                   ("锅太多，一人领一口", "Blame buffet. Everyone ate."),
+                                   ("锤哥十个头，C位在旁边看戏", "Ten kills on Thresh."),              # 只换了主语（评审 sr_win p2）
+                                   ("破败王就死一次，对面敲了一整局", "Died once."),                 # 半句搬
+                                   ("人头全让了，十二个助攻", "Twelve assists."),                   # 换了数也算
+                                   ("劫零助攻", "Zero assists. They swung all game.")])            # 英文半句搬
+def test_copying_the_contrast_examples_is_rejected(zh, en):
+    with pytest.raises(AC._Bad, match="copied"):
+        AC.pair({"zh": zh, "en": en}, AC.TEAM_LEN if "锅" in zh else AC.LEN, "sr", tone="tease")
+
+
+def test_copied_checks_both_sets_whatever_this_game_got():
+    """不管这局发的是哪组，两组的好句都查（下一局换组了，上一组的词照样不许搬）。"""
+    sets = {AV.contrast(f"g{i}") for i in range(20)}
+    assert len(sets) == 2                                                          # 真的在轮换
+    for m in AV._GOOD_RE.finditer(AV.CONTRAST_ALL):
+        assert AV.copied(m.group(1), "") or AV.copied("", m.group(2)), m.group(0)
+
+
+@pytest.mark.parametrize("zh,en", [("女警五次白给，体验卡到期了", "Five deaths. Free trial's over."),
+                                   ("娜美奶了八次对面，送温暖专业户", "Eight deaths. Heals for the enemy."),
+                                   ("八次白给", "Eight deaths."), ("零杀零死，石头人躺赢", "Zero kills, zero deaths, free win."),
+                                   ("劫零助攻，桥上单机", "Single-player mode."), ("躺平的一局", "Comfy seat."),
+                                   ("锅太多了", "Grey screen all game.")])
+def test_copied_spares_normal_slang(zh, en):
+    """黑话、数据本身谁都会说：用一次不算照搬（白给、送温暖、单机、零杀零死、"single-player mode"、"comfy seat"）。"""
+    assert not AV.copied(zh, en)
+
+
+def test_copied_never_hits_the_pool():
+    hits = [ln["id"] for f in ("commentary_pool.json", "team_roast.json", "roast_titles.json") for ln in _pool_file(f)
+            if AV.copied(ln["zh"], ln["en"])]
+    assert hits == []
+
+
+def test_contrast_examples_carry_no_kda_numbers():
+    """对照左边的数据只写说法，不写 10/2/4 这种具体数据（数据刚好对上时模型会整句照搬）。"""
+    import re as _re
+    assert not _re.search(r"\d+/\d+/\d+", AV.CONTRAST_ALL)
+    for seed in ("a", "b", "c", 1, 2, None):
+        assert AV.contrast(seed) == AV.contrast(seed)                              # 同一局固定
+
+
+def test_same_slang_in_more_than_two_lines_falls_back():
+    good = {"a": {"zh": "女警五次白给。", "en": "Five deaths."}, "b": {"zh": "球女九次白给。", "en": "Nine deaths."},
+            "c": {"zh": "日女上去就白给。", "en": "Went in, fell over."}, "d": {"zh": "瞎子送温暖。", "en": "Free gold."},
+            "e": {"zh": "锤哥带飞。", "en": "Thresh carried."}}
+    assert AC.batch(good, 5) == {"c": "batch_slang"}
+    en3 = {"a": {"zh": "一号。", "en": "Mostly grey screen."}, "b": {"zh": "二号。", "en": "Grey screens all game."},
+           "c": {"zh": "三号。", "en": "Gray screen gang."}}
+    assert AC.batch(en3, 3) == {"c": "batch_slang"}
+    two = {"a": {"zh": "女警白给。", "en": "x"}, "b": {"zh": "球女白给。", "en": "y"}, "c": {"zh": "瞎子送温暖。", "en": "z"}}
+    assert AC.batch(two, 3) == {}                                                  # 两句以内照用

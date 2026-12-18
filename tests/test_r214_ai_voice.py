@@ -288,6 +288,8 @@ def test_bad_json_falls_back(http, usage, raw, reason):
     ("", "text_empty"),
     ("这局中路评分最高，因为输出权重大。", "text_score_words"),
     ("Mid was great this game, nice job everyone.", "text_lang"),
+    ("这把中路展现了统治级的实力，令人印象深刻。下路继续加油。", "text_ai_ese"),
+    ("中路虽然死了好几次，但是伤害真的很高。下路就别说了。", "text_ai_ese"),
 ])
 def test_bad_output_falls_back(http, usage, text, reason):
     http.text = text
@@ -447,6 +449,57 @@ def test_prompt_has_no_scale_and_names_everyone(lang):
             assert ("斗魂" if lang == "zh" else "Arena") in system
 
 
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_prompt_persona_tone_examples_and_ban_list(lang):
+    for mode, rep in games():
+        if VS.eligible(rep):
+            continue
+        system, user = AV.prompt(rep, lang)
+        assert AV.PERSONA[lang] in system
+        for w in AV.AI_ESE_ZH[:AV.BAN_SHOWN["zh"]] if lang == "zh" else AV.AI_ESE_EN[:AV.BAN_SHOWN["en"]]:
+            assert w in system, w
+        shown = AV.style_examples(mode, lang, per=AV.STYLE_SHOWN)
+        assert 7 <= len(shown) <= 9
+        for _t, zh, en in shown:
+            assert (zh if lang == "zh" else en) in system
+            assert VS.mode_ok({"zh": zh, "en": en, "mode": "any"}, mode)
+        if lang == "en":
+            assert not re.search(r"[㐀-鿿]", system)                                  # 英文提示词里不夹中文例句
+        else:
+            assert " / They" not in system                                          # 中文语音只给中文例句
+        # 每个人带自己的语气；不再写死"前三夸、后两个毒舌"（斗魂小队人数按数据）
+        rows = AV.facts(rep, lang)
+        key = "语气：" if lang == "zh" else "tone: "
+        assert user.count(key) == len(rows)
+        assert "前三" not in system and "first three" not in system and "last two" not in system
+        for r in rows:
+            assert r["tone"] in ("praise", "tease", "roast")
+        if mode == "arena":
+            assert ("说几个人" if lang == "zh" else "how many players") in system
+
+
+def test_voice_tone_matches_the_report_comment_tone():
+    from seamstress import ai_comments as AC
+    for _mode, rep in games():
+        if VS.eligible(rep):
+            continue
+        rows = AV.facts(rep, "zh")
+        ps = C.eligible(rep)
+        assert len(rows) == len(ps)
+        for r, p in zip(rows, ps):
+            assert r["tone"] == AC._tone(rep, p) == AV.tone_of(rep, p)
+
+
+def test_clean_rejects_ai_ese():
+    for bad, lang in [("中路这把发挥稳定，功不可没。", "zh"), ("总的来说，这把大家都辛苦了。", "zh"), ("大家下把加油。", "zh"),
+                      ("Amazing game from mid.", "en"),
+                      ("Great teamwork overall, keep it up!", "en"), ("A truly impressive performance from mid.", "en")]:
+        with pytest.raises(AV.AIError) as e:
+            AV.clean(bad, lang)
+        assert e.value.detail == "text_ai_ese", bad
+    assert AV.clean(ZH_TEXT, "zh") == ZH_TEXT and AV.clean(EN_TEXT, "en") == EN_TEXT
+
+
 def test_prompt_team_line_only_on_bad_loss():
     rep = rift(3, win=False)
     rep.team_comment = {"zh": "全队梦游的一局。", "en": "A team-wide sleepwalk."}
@@ -551,3 +604,139 @@ def test_preview_in_ai_mode_uses_ai_path(http, usage, monkeypatch):
     assert r["ok"] and r["text"] == V.SAMPLE["zh"] and r["voice"] == "zh-CN-YunxiNeural" and r["ai"] == "ai_voice"
     r = cast({}, usage).preview(None)                                          # 经典版：和以前一样
     assert r["ok"] and "ai" not in r and r["voice"] == "Huihui"
+
+
+# ================================================================ 评审修复轮：一口气的解说，不是点名册
+FLOW_ZH = ("输得不冤。星妈奶了一整局，奶不过对面；洛每次先冲进去，回头一看没人。烬伤害打了，人头全归别人。"
+           "最离谱的是劫，零助攻，单机版。石头人死了十次，碎成沙了。")
+
+
+def test_voice_request_temperature(http, usage):
+    http.text = ZH_TEXT
+    vc = cast(ai_general(), usage)
+    assert vc.run(rift(5, win=True)) == "ok"
+    body = json.loads(http.of("text")[0]["body"])
+    assert body["temperature"] == AV.TEMPERATURE == 1.3 and "response_format" not in body          # 评审第 2 轮：先 1.3
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_voice_prompt_is_one_flowing_bit(lang):
+    for mode, rep in games():
+        if VS.eligible(rep):
+            continue
+        system, user = AV.prompt(rep, lang)
+        assert AV.flow(lang, rep.game_id) in system and AV.FLOW_BAD[lang] in system
+        assert sum(x in system for x in AV.FLOW_EXAMPLE[lang]) == 1                  # 每局只给一套
+        if lang == "zh":
+            for w in ("不是点名", "每个人至少提到一次", "包袱", "别原样念", "最离谱的是"):
+                assert w in system, w
+            assert "每人就一句" not in system and "十个字上下" not in system
+        else:
+            for w in ("not reading a roll call", "Each player needs one mention", "punchline", "riff on it"):
+                assert w in system, w
+            assert "one short line per player" not in system
+        for p in C.eligible(rep):                                                     # 称呼变短：不再给"某某的某某"
+            if VS.who(p, lang) != VS.champ_spoken(p.champion, lang, getattr(p, "champion_id", 0) or 0):
+                assert VS.who(p, lang) not in user
+        for r in AV.facts(rep, lang):
+            assert len(r["call"]) <= VS.NAME_MAX["zh" if lang == "zh" else "en"] or r["call"] == r["champ"]
+            if r["line"]:
+                assert r["line"] in user and (f"卡片：{r['line']}" in user if lang == "zh" else f"card: {r['line']}" in user)
+        assert ("别原样念" in system) if lang == "zh" else ("don't read it out" in system)
+
+
+def test_rollcall_is_rejected_and_flow_passes(monkeypatch):
+    monkeypatch.setattr(AV, "flow_copied", lambda *a: 0)    # 这里只测其他检查；示范本身当然"照抄了示范"
+    names = ["老王", "索拉卡", "小鱼", "洛", "大饼", "烬", "豆豆", "劫", "阿杰", "墨菲特"]
+    roll = "输了。老王的索拉卡奶不住。小鱼的洛没人跟。大饼的烬零杀。豆豆的劫单机。阿杰的墨菲特碎了。"
+    with pytest.raises(AV.AIError) as e:
+        AV.clean(roll, "zh", names=names)
+    assert e.value.detail == "text_rollcall"
+    assert AV.clean(FLOW_ZH, "zh", names=names) == FLOW_ZH
+    en_roll = "We lost. AOD on Soraka healed. Rakan went in. Jhin had zero kills. Zed had zero assists. Malphite died."
+    with pytest.raises(AV.AIError):
+        AV.clean(en_roll, "en", names=["AOD", "Soraka", "Rakan", "Jhin", "Zed", "Malphite"])
+    assert AV.clean(EN_TEXT, "en", names=["AOD", "Soraka"]) == EN_TEXT                # 没名字起句：照过
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_flow_examples_pass_the_checks_themselves(lang, monkeypatch):
+    """示范不能教模型写出会被拦下的东西：每一套都要过 clean（含点名册检查），英文英雄名起句不超过 2 句，没有固定口头禅。"""
+    monkeypatch.setattr(AV, "flow_copied", lambda *a: 0)    # 这里只测其他检查；示范本身当然"照抄了示范"
+    assert len(AV.FLOW_EXAMPLE[lang]) == 2
+    for ex, names in zip(AV.FLOW_EXAMPLE[lang], AV.FLOW_NAMES[lang]):
+        body = ex.split("\n")[1]
+        assert AV.clean(body, lang, names=names) == body
+        for prof in ("sr", "aram", "arena"):
+            assert VS.mode_ok({"zh": body, "en": body, "mode": "any"}, prof), prof
+        sents = [m.group(0).strip() for m in AV._SENT_RE[lang].finditer(body)]
+        starts = sum(1 for x in sents if any(x.startswith(n) for n in names))
+        assert not AV.rollcall(body, lang, names)
+        assert (starts + 1) / (len(sents) + 1) < AV.ROLLCALL_SHARE                    # 模型照着写、再加一句英雄名起句也过得去
+        if lang == "en":
+            assert starts <= 2 and len(sents) >= 6, (starts, sents)
+        for w in ("散会", "某某", "的劫", "的石头人"):
+            assert w not in body
+    roll = AV.FLOW_BAD[lang].split("：" if lang == "zh" else "): ", 1)[1].strip()
+    names = ("老王", "索拉卡", "小鱼", "洛", "大饼", "烬", "豆豆", "劫", "阿杰", "墨菲特") if lang == "zh" else \
+        ("AOD", "Soraka", "Rakan", "Jhin", "Zed", "Malphite")
+    assert AV.rollcall(roll, lang, names)                                            # 反例确实是点名册
+
+
+def test_flow_example_rotates_by_game():
+    picks = {AV.flow("zh", f"NA1_{i}") for i in range(20)}
+    assert len(picks) == 2 and AV.flow("zh", "NA1_7") == AV.flow("zh", "NA1_7")
+
+
+def test_parroting_the_card_is_rejected(monkeypatch):
+    monkeypatch.setattr(AV, "flow_copied", lambda *a: 0)    # 这里只测其他检查；示范本身当然"照抄了示范"
+    card = ["劫零助攻，桥上单机玩得挺开心。", "石头人死了十次，碎成沙了。", "星妈奶到最后。"]
+    parrot = "输了。劫零助攻，桥上单机玩得挺开心。石头人死了十次，碎成沙了。就这样。"
+    with pytest.raises(AV.AIError) as e:
+        AV.clean(parrot, "zh", card=card)
+    assert e.value.detail == "text_parrot"
+    assert AV.clean(FLOW_ZH, "zh", card=card) == FLOW_ZH                             # 接着梗说、不原样念：照过
+    one = "输了。劫零助攻，桥上单机玩得挺开心。别的不说了。"
+    assert AV.clean(one, "zh", card=card) == one                                      # 只撞一句：不算
+
+
+def test_ai_script_feeds_card_and_names_to_the_checks(http, usage):
+    rep = rift(5, win=False)
+    rows = AV.facts(rep, "zh")
+    lines = [r["line"] for r in rows if len(r["line"]) >= 5][:2]
+    if len(lines) < 2:
+        pytest.skip("not enough card lines")
+    http.text = "输了。" + "".join(VS._ensure_end(x, "zh") for x in lines) + "散会。"
+    vc = cast(ai_general(), usage)
+    assert vc.run(rep) == "ok" and vc.last["ai"] == "ai_fallback:text_parrot"
+
+
+def test_arena_count_guard_ignores_stat_counts():
+    """斗魂不许写人数，但"死了五次 / 五个人头 / five deaths"是数据，不是人数（中档模型常这么写，以前整段被当成人数退回）。"""
+    for ok in ("Died five times. As a backpack.", "Five deaths, two kills.", "Lulu died five times."):
+        assert not VS.ARENA_COUNT_EN.search(ok), ok
+    for bad in ("The two of you carried.", "A duo that never fought.", "Three players, one brain."):
+        assert VS.ARENA_COUNT_EN.search(bad), bad
+    assert not VS.ARENA_COUNT_ZH.search("拿了五个人头") and VS.ARENA_COUNT_ZH.search("你们两个人打得不错")
+
+
+def test_voice_script_copying_the_examples_is_rejected_but_one_shared_phrase_is_fine():
+    """语音示范被整段搬（换几个名字也算）→ text_copied；和示范撞一个普通短语不拦。"""
+    import pytest
+    from seamstress import ai_voice as A
+    for lg in ("zh", "en"):
+        for ex in A.FLOW_EXAMPLE[lg]:
+            assert A.flow_copied(ex.split("\n", 1)[1], lg) >= 2
+    assert A.flow_copied("赢得轻松。盖伦一次没死，金克丝收人头，璐璐的盾全队都吃到了。最惨的是瞎子，七次白给。", "zh") == 0
+    assert A.flow_copied("Clean win. Garen never died, and Jinx kept picking up kills. Lee Sin though, seven deaths.", "en") <= 1
+    near = "Easy one, and Garen's fists did most of it: one death. Jinx trailed, picking up kills. Nobody's getting off this bus."
+    with pytest.raises(A.AIError) as e:
+        A.clean(near, "en")
+    assert e.value.detail == "text_copied"
+
+
+def test_voice_copy_check_ignores_phrases_that_only_name_the_same_champion():
+    """这局正好有石头人 / 星妈：正常说他们的稿子不能因为示范里也有这俩英雄就被整段退回。"""
+    from seamstress import ai_voice as A
+    assert A.flow_copied("赢了。石头人死了三次，星妈奶了一整局，瞎子一直在野区转。", "zh") == 0
+    assert A.flow_copied("Malphite took ten deaths and Soraka healed all game; we still won.", "en") <= 1

@@ -13,6 +13,11 @@ DeepSeek 客户端、密钥、每日用量都和 AI 语音（`ai_voice`）共用
 
 发给 DeepSeek 的只有战报本来就显示的东西：显示名、英雄、队内先后、称号、强项 / 短板（维度名，不带数值）、
 击杀 / 死亡 / 助攻、模式、胜负。评分口径（量纲、权重、基线、分数）一律不发，输出里也不许出现。
+
+提示词（人设、按语气分档、语气参考句、AI 腔黑名单）和 AI 语音共用 `ai_voice` 里那一份，短评另加写法对照
+（`ai_voice.contrast(局号)`：两组轮换，相邻局错开）。
+AI 腔、先夸后损、英文句尾单词评语、照搬对照里的好句（两组都查，半句也算）在 `pair` 里拦下；整批一个模子（第二个问句、
+第二个「这把」起句、过半的句子同一个开头、同一个黑话用了两句以上）在 `batch` 里拦下：都是那个人退回句子池。
 """
 from __future__ import annotations
 
@@ -29,7 +34,9 @@ log = logging.getLogger(__name__)
 SETTING = "report_ai_comments"
 TIMEOUT_S = 8.0                    # 整个请求的硬上限：到点不等了，这一局用句子池（战报最多晚这么久）
 MAX_TOKENS = 700
-TEMPERATURE = 1.0
+# DeepSeek 官方建议（https://api-docs.deepseek.com/quick_start/parameter_settings）：对话 1.3、创作 1.5。
+# 短评要的是 JSON（格式要稳），用 1.3；再开 JSON 输出（`response_format`），解析照样宽松
+TEMPERATURE = 1.3
 LEN = C.MAX_LEN                    # 每句的可见字符上限：和句子池同一个（中文 18 / 英文 36，ui-spec §2.6）
 PROMPT_LEN = C.PROMPT_LEN          # 提示词里写的上限（留余量）
 TEAM_LEN = {"zh": 16, "en": 34}    # 全队那一句（roast.TEAM_MAX）
@@ -41,32 +48,38 @@ _CJK_RE = re.compile(r"[㐀-鿿豈-﫿]")
 _FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.S | re.I)
 
 MODE_NAME = AI.MODE_NAME["zh"]
+_RIFT = AI.RIFT_WORDS["zh"] + "；" + AI.RIFT_WORDS["en"]
 MODE_RULE = {
     "sr": "",
-    "aram": "这是大乱斗：中英文都不许用峡谷才有的词（对线、打野、补刀、兵线、视野、小龙、塔、峡谷；"
-            "lane、jungle、cs、vision、ward、dragon、tower、baron、Rift）。",
-    "arena": "这是斗魂竞技场：中英文都不许用峡谷才有的词（对线、打野、补刀、兵线、视野、小龙、塔、峡谷；"
-             "lane、jungle、cs、vision、ward、dragon、tower、baron、Rift），也不许写几个人（两个人、三人、duo、two、three 之类）。",
+    "aram": "这是大乱斗：就一条桥、从头打到尾。中英文都不许用峡谷才有的词（" + _RIFT + "）；可以用桥、桥头、复活读秒这类说法。",
+    "arena": "这是斗魂竞技场：一轮一轮小队对打。中英文都不许用峡谷才有的词（" + _RIFT + "）；可以用轮次、海克斯、出局这类说法；"
+             "也不许写几个人（两个人、三人、双人、duo、two、three 之类）。",
 }
-TONE = {"praise": "夸", "tease": "轻损", "roast": "毒舌"}
+TONE = AI.TONE_NAME["zh"]
 
 SYSTEM = (
-    "你是英雄联盟赛后战报的解说，风格像虎扑、B 站弹幕：口语、有梗、短、损友语气。\n"
-    "给下面每位队友各写一句赛后短评，中文一句、英文一句（意思一样），画在战报里他自己那一行的下面。\n"
+    AI.PERSONA["zh"] + "\n"
+    "这局刚打完，给下面每位队友各写一句赛后短评：中文一句、英文一句，意思一样，画在战报里他自己那一行的下面。"
+    "英文要像英文玩家自己会说的话，别逐字翻译。\n"
     "规则：\n"
-    "1. 中文每句不超过 {zh} 个字，英文每句不超过 {en} 个字符；就一句话。\n"
-    "2. 不写玩家名字，不用 emoji、@、网址、Markdown、引号、括号注释。\n"
-    "3. 按每个人的「语气」写：夸 = 真心夸，夸他这局具体做得好的事；轻损 = 他打得不差只是排在后面，调侃一下就好；"
-    "毒舌 = 可以狠狠吐槽（虎扑 / B 站味儿），但不许脏话、不许骂人、不许人身攻击，不碰现实身份（地域、民族、性别、外貌、家人等）。\n"
-    "4. 除了击杀 / 死亡 / 助攻，不写任何数字和名次；不提评分、分数、打分、权重、维度、标准，也不解释先后是怎么排的。\n"
-    "5. 只说给出的信息里有的事，不编造。每个人的句子都不一样。\n"
-    "{mode_rule}"
+    "1. 中文每句不超过 {zh} 个字，英文每句不超过 {en} 个字符；就一句话，越短越狠越好。\n"
+    "2. 按每个人的「语气」写：\n" + AI.TONE_GUIDE["zh"] +
+    "3. " + AI.VOICE_RULES["zh"] +
+    "   英文同样不许 AI 腔，比如：{ban_en}。\n"
+    "4. 不写玩家名字，不用 emoji、@、网址、Markdown、引号、括号注释。\n"
+    "5. 不许脏话、不许骂人，不碰现实身份（地域、民族、性别、外貌、家人等）；损的是这局的操作，不是这个人。\n"
+    "6. 除了击杀/死亡/助攻，不写任何数字；不提名次、第几，不解释先后是怎么排的。\n"
+    "7. 只说给出的信息里有的事，不编这局没发生的细节（比如哪一波团、哪个技能空了）。"
+    "整批读下来要像随口说的，不是一个模子：一局里至少三种句子长相（数据起句、画面起句、直接下结论、反问……，人少的局每句都不一样），"
+    "起句的头两个字别重复，英雄名或外号起句的不超过一半，整批最多一句用问号。\n"
+    "{mode_rule}{contrast}"
+    "语气参考（学这个味道，别照抄）：\n{examples}\n"
     "{team_rule}"
     "只输出一个 JSON 对象，不要代码块、不要任何解释，键就是给出的编号："
     "{{\"p1\": {{\"zh\": \"…\", \"en\": \"…\"}}, \"p2\": …}}{team_key}"
 )
 TEAM_RULE = ("另外这局输了而且全队都打得差：再写一句冲着全队的吐槽（键 \"team\"，同样中英各一句；"
-             "中文不超过 {zh} 个字，英文不超过 {en} 个字符；规则同上）。\n")
+             "中文不超过 {zh} 个字，英文不超过 {en} 个字符；规则同上，毒舌那一档）。\n")
 
 
 class _Bad(Exception):
@@ -80,10 +93,7 @@ def enabled(g: dict) -> bool:
 
 
 def _tone(rep, p) -> str:
-    meta = ((rep.comments or {}).get("meta") or {}).get(p.key) or {}
-    if meta.get("band") != "bottom":
-        return "praise"
-    return "tease" if str(meta.get("trigger") or "") in VS.MILD_TRIGGERS else "roast"
+    return AI.tone_of(rep, p)
 
 
 def _name(p) -> str:
@@ -118,7 +128,10 @@ def prompt(rep, rows: list, team: bool) -> tuple:
     """→ (system, user)。只带战报本来就公开的东西；不带分数、权重、基线。"""
     prof = AI._profile(rep)
     rule = MODE_RULE.get(prof, "")
-    system = SYSTEM.format(zh=PROMPT_LEN["zh"], en=PROMPT_LEN["en"], mode_rule=f"6. {rule}\n" if rule else "",
+    tones = ("praise", "tease", "roast", "team") if team else ("praise", "tease", "roast")
+    system = SYSTEM.format(zh=PROMPT_LEN["zh"], en=PROMPT_LEN["en"], ban=AI._ban_text("zh"), ban_en=AI._ban_text("en"),
+                           mode_rule=f"8. {rule}\n" if rule else "", contrast=AI.contrast(getattr(rep, "game_id", "")),
+                           examples=AI._style_text(prof, "zh", tones, both=True),
                            team_rule=TEAM_RULE.format(zh=TEAM_PROMPT_LEN["zh"], en=TEAM_PROMPT_LEN["en"]) if team else "",
                            team_key="，再加 \"team\": {\"zh\": \"…\", \"en\": \"…\"}" if team else "")
     place = VS._place_text(rep, "zh") if prof == "arena" else ""
@@ -143,6 +156,7 @@ def prompt(rep, rows: list, team: bool) -> tuple:
 
 # ---------------------------------------------------------------- 输出检查
 def parse(text) -> dict:
+    """模型的回复 → dict。宽松：代码块、前后多了几句话都行（取第一个 { 到最后一个 }）；JSON 模式偶尔回空 → 坏 JSON。"""
     s = str(text or "").strip()
     m = _FENCE_RE.match(s)
     if m:
@@ -150,7 +164,13 @@ def parse(text) -> dict:
     try:
         d = json.loads(s)
     except ValueError:
-        raise AI.AIError("bad_output", "comments_bad_json") from None
+        a, b = s.find("{"), s.rfind("}")
+        try:
+            d = json.loads(s[a:b + 1]) if 0 <= a < b else None
+        except ValueError:
+            d = None
+        if d is None:
+            raise AI.AIError("bad_output", "comments_bad_json") from None
     if not isinstance(d, dict):
         raise AI.AIError("bad_output", "comments_bad_json")
     return d
@@ -172,20 +192,92 @@ def check(s, lang: str, limit: int, name: str = "") -> str:
         raise _Bad("score_words")
     if any(w in out for w in AI._BLOCK_ZH + _BLOCK_ZH_EXTRA) or AI._BLOCK_EN.search(out) or _BLOCK_EN_EXTRA.search(out):
         raise _Bad("tone")
+    if AI.ai_ese(out):
+        raise _Bad("ai_ese")
     cjk = len(_CJK_RE.findall(out))
     if (lang == "en" and cjk) or (lang == "zh" and cjk < 2):
         raise _Bad("lang")
     return out
 
 
-def pair(obj, limit: dict, profile: str, name: str = "") -> dict:
-    """{"zh", "en"} 两句都合格才要（两种语言说的是同一句）；模式规矩按两句一起查（和句子池同一套 `mode_ok`）。"""
+def pair(obj, limit: dict, profile: str, name: str = "", tone: str = "") -> dict:
+    """{"zh", "en"} 两句都合格才要（两种语言说的是同一句）；模式规矩按两句一起查（和句子池同一套 `mode_ok`）。
+    tone = 这个人的语气：夸 / 毒舌不许转折（三明治）；英文不许句尾补一个单词评语（`ai_voice.bad_shape`）；
+    不许搬提示词里写法对照的好句（两组都查，搬半句也算：`ai_voice.copied`）。"""
     if not isinstance(obj, dict):
         raise _Bad("shape")
     got = {lg: check(obj.get(lg), lg, limit[lg], name) for lg in ("zh", "en")}
+    for lg in ("zh", "en"):
+        why = AI.bad_shape(got[lg], lg, tone)
+        if why:
+            raise _Bad(why)
+    if AI.copied(got["zh"], got["en"]):
+        raise _Bad("copied")
     if not VS.mode_ok({"zh": got["zh"], "en": got["en"], "mode": "any"}, profile):
         raise _Bad("mode")
     return got
+
+
+_QUESTION_ZH_RE = re.compile(r"(？|\?|吧[。！!]?)\s*$")
+OPENERS = ("这把", "这局")
+# 黑话 / 口头禅：一局里同一个词最多用在 SLANG_MAX 句（中英算同一句）；再多的那几个人退回句子池。
+# 只管短评（一局一批，便宜）；语音是一整段，不在这里查。提示词黑话表 + 评审数出来的高频词（灰屏、单机）
+SLANG_MAX = 2
+SLANG_ZH = ("白给", "送温暖", "提款机", "梦游", "下饭", "挂机", "带飞", "躺赢", "抗压", "稳如老狗", "灰屏", "单机", "蹭车", "气氛组")
+_SLANG_EN = {w: re.compile(r"\b" + p + r"\b", re.I) for w, p in (
+    ("int", r"int(?:ing|ed|er)?"), ("gapped", r"gapped"), ("diff", r"diff"), ("carried", r"carr(?:ied|y|ying)"),
+    ("along for the ride", r"along\s+for\s+the\s+ride"), ("free gold", r"free\s+gold"), ("unkillable", r"unkillable"),
+    ("grey screen", r"gr[ae]y\s+screens?"), ("single-player", r"single[\s-]player"), ("atm", r"atm"),
+    ("free delivery", r"free\s+delivery"), ("passenger", r"passengers?"))}
+
+
+def slang(zh: str, en: str) -> set:
+    """这一句（中英两句一起）用了哪些黑话。"""
+    out = {w for w in SLANG_ZH if w in (zh or "")}
+    out |= {"en:" + w for w, rx in _SLANG_EN.items() if rx.search(en or "")}
+    return out
+
+
+def _first_word(s: str) -> str:
+    m = re.match(r"\W*(\w+)", s or "")
+    return m.group(1).lower() if m else ""
+
+
+def batch(good: dict, n: int) -> dict:
+    """每句单独都合格以后，整批再查一遍（按先后，前面的留下，后面的退回句子池）→ {key: 原因}：
+    问号（含「吧」结尾）最多一句；「这把 / 这局」起句最多一句；同一个黑话最多 SLANG_MAX 句；
+    超过一半的句子起句的头两个字一样（英文：第一个词一样）→ 只留第一句。"""
+    out: dict = {}
+    q = op = 0
+    used: dict = {}
+    for k, got in good.items():
+        zh, en = got["zh"], got["en"]
+        if _QUESTION_ZH_RE.search(zh) or en.rstrip().endswith("?"):
+            q += 1
+            if q > 1:
+                out[k] = "batch_question"
+                continue
+        if zh.startswith(OPENERS):
+            op += 1
+            if op > 1:
+                out[k] = "batch_opener"
+                continue
+        words = slang(zh, en)
+        if any(used.get(w, 0) >= SLANG_MAX for w in words):
+            out[k] = "batch_slang"
+            continue
+        for w in words:
+            used[w] = used.get(w, 0) + 1
+    for lg, head in (("zh", lambda s: s[:2]), ("en", _first_word)):
+        groups: dict = {}
+        for k, got in good.items():
+            if k not in out:
+                groups.setdefault(head(got[lg]), []).append(k)
+        for h, ks in groups.items():
+            if h and len(ks) > n / 2:
+                for k in ks[1:]:
+                    out[k] = "batch_same_start"
+    return out
 
 
 # ---------------------------------------------------------------- 请求（硬上限）
@@ -196,7 +288,7 @@ def _ask(s: dict, system: str, user: str, timeout: float) -> dict:
 
     def run():
         try:
-            box["r"] = AI.deepseek_chat(s, system, user, deadline, max_tokens=MAX_TOKENS, temperature=TEMPERATURE)
+            box["r"] = AI.deepseek_chat(s, system, user, deadline, max_tokens=MAX_TOKENS, temperature=TEMPERATURE, json_mode=True)
         except BaseException as e:            # noqa: BLE001 —— 交给调用方
             box["e"] = e
     th = threading.Thread(target=run, name="ai-comments", daemon=True)
@@ -271,7 +363,7 @@ def _apply(rep, g: dict, usage, timeout: float) -> str:
     good, bad, seen = {}, {}, set()
     for row in rows:
         try:
-            got = pair(d.get(row["id"]), LEN, prof, row["name"])
+            got = pair(d.get(row["id"]), LEN, prof, row["name"], row["tone"])
         except _Bad as e:
             bad[row["id"]] = str(e)
             continue
@@ -280,6 +372,10 @@ def _apply(rep, g: dict, usage, timeout: float) -> str:
             continue
         seen.add((got["zh"], got["en"]))
         good[row["key"]] = got
+    id_of = {row["key"]: row["id"] for row in rows}
+    for k, why in batch(good, len(rows)).items():      # 整批一个模子：后面几个用池里那句
+        good.pop(k, None)
+        bad[id_of[k]] = why
     if bad:
         log.info("AI 短评：%d 句不合格，这几个人用句子池（%s）", len(bad), ", ".join(sorted(set(bad.values()))))
     for k, got in good.items():
