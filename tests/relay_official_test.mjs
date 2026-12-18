@@ -371,8 +371,9 @@ await t("link_achievements_text_survives_sanitizing", async () => {
   // 2026-12-18 成就段：表情档位、`-#` 说明小字、**粗体**、Markdown 转义、"成就"按钮（ss|{K}|0|a）都要原样过官方模式，ach_by 也只清链接
   const env = OFFICIAL();
   const {key} = await link(env);
-  const ach = "**本局成就 · 4**\n\n**🎭 隐藏称号 · 1**\n🩸 **第一滴血** · 🥇 黄金 · Max\\_CC#NA1 · 🆕 首次\n-# 拿到本局第一个人头\n" +
-              "-# 另有 2 项\n\n**🎖️ 本局解锁 · 1**\n🎮 **百战老兵** · 🥈 白银 · AOD#NA1\n-# 累计 ≥100 局\n\n**👥 组排称号 · 1** · A、B\n🤝 **同心** · 🌈 棱彩\n-# 队友合计 ≥30 杀";
+  const ach = "**本局成就 · 4**\n\n**🎭 隐藏称号 · 1**\n🩸 **第一滴血** · 🥇 · Max\\_CC#NA1 · 🆕 首次\n-# 拿到本局第一个人头\n" +
+              "-# 另有 2 项\n\n**🔓 本局解锁 · 1**\n🎮 **百战老兵** · 🥈 · AOD#NA1\n-# 打满 100 局\n\n**👥 组排称号 · 4** · A、B\n🤝 **同心** · 🌈\n-# 队友合计 30 杀以上\n" +
+              "惨痛逆转、一小时之战、零封";
   const by = {"p:0123456789abcdef": ach.replace("**🎭 隐藏称号 · 1**", "**⭐ 你的成就 · 1**") + " https://evil.example @everyone"};
   const msg = {flags: 1 << 15, components: [{type: 17, components: [{type: 10, content: "hi"},
     {type: 1, components: [{type: 2, style: 2, label: "🏅 成就 · 4", custom_id: "ss|{K}|0|a"}]}]}]};
@@ -387,7 +388,7 @@ await t("link_achievements_text_survives_sanitizing", async () => {
   ok(st.get("meta").ach === ach, "ach text unchanged by the sanitizer: " + JSON.stringify(st.get("meta").ach));
   ok(st.get("meta").achn === 1, "achn stored");
   const v = st.get("achby")["p:0123456789abcdef"];
-  ok(v.startsWith("**本局成就 · 4**\n\n**⭐ 你的成就 · 1**\n🩸 **第一滴血** · 🥇 黄金") && v.includes("-# 拿到本局第一个人头"), "ach_by text kept: " + v);
+  ok(v.startsWith("**本局成就 · 4**\n\n**⭐ 你的成就 · 1**\n🩸 **第一滴血** · 🥇 · ") && v.includes("-# 拿到本局第一个人头"), "ach_by text kept: " + v);
   ok(!/https?:|@everyone/.test(v), "ach_by links / mentions washed: " + v);
 });
 

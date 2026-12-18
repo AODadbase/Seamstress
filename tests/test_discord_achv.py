@@ -13,7 +13,9 @@ from seamstress import discord_bot as D  # noqa: E402
 from seamstress import postgame as P  # noqa: E402
 from seamstress import titles as T  # noqa: E402
 
-TIERS = {"zh": ("🌈 棱彩", "🥇 黄金", "🥈 白银"), "en": ("🌈 Prismatic", "🥇 Gold", "🥈 Silver")}
+TIERS = ("🌈", "🥇", "🥈")
+TIER_WORDS = {"zh": r"棱彩|黄金|白银", "en": r"\b(?:Prismatic|Gold|Silver)\b"}
+MEDALS = ("🏅", "🎖", "🥇", "🥈", "🥉", "🏆", "🏵")          # 奖牌类：成就段里一行最多一个（= 档位）
 BOT = {"discord_mode": "bot", "discord_bot_token": "MTA" + "a" * 40 + ".Gx_yz-1", "discord_channel_id": "234567890123456789"}
 
 
@@ -52,16 +54,28 @@ def test_order_tiers_and_explanations(lang):
     assert i_h < i_u < i_p                                     # 隐藏称号最前 → 本局解锁 → 组排称号
     assert s.startswith(f"**{P.DTEXT[lang]['ach_title'].format(n=P.ach_count(rep))}**")
     its = items_of(s)
-    assert its and all(any(t in ln for t in TIERS[lang]) for ln in its)        # 每项都有档位表情
-    bare = r"(?<!🥇 )黄金|(?<!🥈 )白银|(?<!🌈 )棱彩" if lang == "zh" else r"(?<!🥇 )\bGold\b|(?<!🥈 )\bSilver\b|(?<!🌈 )\bPrismatic\b"
-    assert not re.search(bare, "\n".join(its))                 # 没有只剩文字的档位
+    assert its and all(sum(ln.count(t) for t in TIERS) == 1 for ln in its)     # 每项正好一个档位表情
+    assert not re.search(TIER_WORDS[lang], "\n".join(its))     # 档位只出表情，不写"黄金 / Gold"
     lines = s.split("\n")
-    for ln in its:                                             # 每项下面一行说明（-# 小字），说明短
+    for ln in lines:                                           # 奖牌只有档位那一个（图标、段标题都不用奖牌类表情）
+        assert sum(ln.count(m) for m in MEDALS) <= 1, ln
+    for ln in its:                                             # 每项下面一行说明（-# 小字），说明短、白话（不用 ≥ / ≤）
         expl = lines[lines.index(ln) + 1][3:]
         assert expl and len(expl) <= (24 if lang == "zh" else 60), expl
-    assert "、" not in "".join(ln for ln in lines if ln.startswith("-# ")) or lang == "en"   # 不再有一长串顿号名单
+    assert not re.search(r"[≥≤]", s)
+    assert "、" not in "".join(ln for ln in lines if ln.startswith("-# ")) or lang == "en"   # 说明里没有顿号名单
     assert "…" not in s and "||" not in s
-    assert re.search(r"-# 另有 \d+ 项" if lang == "zh" else r"-# \+\d+ more", s)              # 25 个组排称号 → 列几项 + 另有 N 项
+    # 组排称号：前 3 项带说明，其余一行名字（"、"连，不带说明 / 档位），1500 字放得下 → 不写"另有 N 项"
+    party = s[s.index(P.ACH_TX[lang]["party"]):].split("\n")
+    assert len(items_of("\n".join(party))) == 3
+    names = party[-1]
+    sep = P.TEXT[lang]["sep"]
+    want = [T.PARTY_BY_ID[t][2 if lang == "zh" else 3] for t in sorted(rep.party_titles, key=lambda t: (t not in rep.new_party, P._ACH_ORDER[T.rarity(t)]))]
+    assert names == sep.join(P.md_escape(n) for n in want[3:])
+    assert not names.startswith("-# ") and not any(t in names for t in TIERS)
+    assert not re.search(r"-# 另有 \d+ 项" if lang == "zh" else r"-# \+\d+ more", s)
+    tight = P.ach_text(rep, lang, 450)                         # 放不下名字行 → 才退回"另有 N 项"
+    assert re.search(r"-# 另有 \d+ 项" if lang == "zh" else r"-# \+\d+ more", tight) and len(tight) <= 450
 
 
 def test_explanations_are_short_for_the_whole_catalog():
@@ -70,7 +84,12 @@ def test_explanations_are_short_for_the_whole_catalog():
     zh = [t[4] for t in T.HIDDEN] + [t[4] for t in T.PARTY] + [e["dzh"] for e in cat.entries]
     ls = [len(P.ach_explain(x, "zh")) for x in zh]
     assert sum(n <= 18 for n in ls) / len(ls) >= 0.9 and max(ls) <= 32
-    assert P.ach_explain("被同一个敌人杀了 5 次以上") == "被同一敌人杀了 ≥5 次"
+    assert P.ach_explain("被同一个敌人杀了 5 次以上") == "被同一敌人杀了 5 次以上"
+    assert P.ach_explain("落后 8 个人头以上后翻盘获胜") == "落后 8 个人头以上后翻盘获胜"
+    assert P.ach_explain("0 死且击杀 + 助攻 ≥ 10") == "0 死且击杀 + 助攻至少 10"
+    assert P.ach_explain("有死亡但 KDA ≥ 15") == "有死亡但 KDA 至少 15"
+    assert P.ach_explain("Lost with a KDA ≥ 5", "en") == "Lost with a KDA at least 5"
+    assert not any(re.search(r"[≥≤]", P.ach_explain(x, "zh")) for x in zh)
     assert P.ach_explain("每位组排成员助攻都是击杀的两倍以上（10 助攻以上）") == "每人助攻都是击杀的两倍以上"
     assert P.ach_explain("累计对英雄伤害 1,000,000") == "累计伤害 100 万"
     assert P.ach_explain("Won after being 8+ kills behind (ARAM 6+)", "en") == "Won after being 8+ kills behind"
@@ -207,3 +226,19 @@ def test_relay_mock_picks_the_same_view_as_the_worker():
     junk = {"Ako #NA1": "a", "bad": 5, **{f"x{i}#1": "t" for i in range(12)}}
     got = M.ach_by_of(junk)
     assert len(got) == 10 and "ako#na1" in got and "bad" not in got
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_randoms_hidden_titles_absent_from_detail_view(lang):
+    """路人不记（端到端）：discord_full 我方阵容每人一段（机器人详情 / 押注按钮的来源）里，路人的隐藏称号不出；队友的照出。"""
+    rep = george_rep()
+    li = 2 if lang == "zh" else 3
+    full = P.discord_full(rep, lang, False, None)
+    team = next(e for e in full["embeds"] if e.get("title") == P.DTEXT[lang]["team"])["description"]
+    rnd = team[team.index("### We Win Those"):]
+    assert T.HIDDEN_BY_ID["bully"][li] not in rnd and T.HIDDEN_BY_ID["nemesis"][li] not in rnd
+    assert T.HIDDEN_BY_ID["penta"][li] in team and T.HIDDEN_BY_ID["nemesis"][li] in team    # 开黑队友的照出
+    hl = json.dumps(full["embeds"], ensure_ascii=False)
+    assert "— **We Win Those**" not in hl                                                     # 路人的解锁也不出
+    d = D.detail
+    assert callable(d)
