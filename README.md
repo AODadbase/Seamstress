@@ -69,6 +69,8 @@ Open [Releases](../../releases/latest) and download from **Assets**:
 
 On the last page press **Start**. You can change everything later in **⚙ Settings**.
 
+Don't want it? Every page has **Skip guide** at the bottom left (Esc works too), and it won't come back. To see it again: **Settings → General → Beginner guide → Show again**.
+
 ### 4. Play
 
 - Open League and play as usual.
@@ -274,12 +276,15 @@ The AI version has a **Daily limit** (games): 30 by default, 0 = no limit. The s
 
 ### Automatic updates
 
-On startup Seamstress checks GitHub Releases for a newer version and shows a banner when one is available. Press **Download & install**:
+Each time you open Seamstress it checks for a new version. When there is one:
 
-- **Windows:** the installer is downloaded and runs silently, and Seamstress restarts on the new version.
-- **Mac:** the new `.dmg` is downloaded and opened; drag Seamstress into Applications to replace the old one.
+- Press **Download & install** on the banner, or **Update to x.x.x** in **Settings → Updates**.
+- **Windows:** it downloads, installs and reopens by itself.
+- **Mac:** it replaces the old app and reopens (the app must be in Applications). If it can't, it opens the `.dmg`: drag Seamstress into Applications.
+- No prompts and no installs during a game. It waits until you are back in the lobby.
+- If it fails, the button turns into **Retry**. Still failing? Download it from [Releases](https://github.com/AODadbase/Seamstress/releases/latest). Your settings and playlists live in Music/Seamstress and stay.
 
-You can turn the check off, or check by hand, under **Settings → Updates**.
+Updating from 2.2.5 to 2.2.6 still uses the old way (drag by hand on Mac). The new way starts with the next update. You can turn the check off, or press **Check now**, under **Settings → Updates**.
 
 ---
 
