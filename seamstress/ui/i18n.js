@@ -5282,3 +5282,11 @@ const I18N_HOF4 = {
        fm_buy: '구매', fm_owned_equip: '착용', fm_equipped: '착용 중', fm_unequip_tip: '한 번 더 누르면 벗어요', fm_seg_locked: '진행 중', fm_src_buy_starter: '무료 · 시작 칭호'},
 };
 for (const k in I18N_HOF4) Object.assign(I18N[k], I18N_HOF4[k]);
+const I18N_HOF5 = {   // R-004 P1：整页页头的"当前称号"小缎带（点它 = 回侧边栏）
+  zh: {fm_pg_cur: '当前称号「{t}」· 点一下回到侧边栏', fm_pg_cur_none: '还没穿称号 · 点一下回到侧边栏'},
+  en: {fm_pg_cur: 'Current title “{t}” · click to go back to the side panel', fm_pg_cur_none: 'No title on · click to go back to the side panel'},
+  es: {fm_pg_cur: 'Título actual «{t}» · haz clic para volver al panel lateral', fm_pg_cur_none: 'Sin título · haz clic para volver al panel lateral'},
+  ja: {fm_pg_cur: '現在の称号「{t}」· クリックでサイドパネルに戻る', fm_pg_cur_none: '称号なし · クリックでサイドパネルに戻る'},
+  ko: {fm_pg_cur: '현재 칭호 「{t}」 · 클릭하면 사이드 패널로 돌아가기', fm_pg_cur_none: '착용한 칭호 없음 · 클릭하면 사이드 패널로 돌아가기'},
+};
+for (const k in I18N_HOF5) Object.assign(I18N[k], I18N_HOF5[k]);

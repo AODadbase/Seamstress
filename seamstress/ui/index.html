@@ -65,6 +65,8 @@
   --d-reveal-hold:80ms; --d-reveal:400ms;
   --reveal-gap:10px;                   /* 停顿时两片布之间的缝（6–10px），缝里是 --lining */
   --reveal-scale:1.02; --reveal-veil:.2;   /* 揭示：新屏 scale(1.02 → 1)、--bg-deep 遮罩 opacity .2 → 0（ui-skill §4.1） */
+  /* 名人堂换称号（R-004 P1，PLAN §4.8）：黑铁穿上 / 铂金特效段 / 钻石整段 / 宗师信封上限 / 连点窗口 / 钻石布带厚度 */
+  --d-eq-put:200ms; --d-eq-fx:440ms; --d-eq-frame:var(--d-hero); --d-eq-master:var(--d-hold); --d-eq-burst:1200ms; --eq-band:8px;
   --stagger:40ms; --d-hold:1600ms; --d-toast:2400ms; --d-toast-act:5000ms; --idle-after:3000ms;
   --weave-veil:82%;                    /* 经纬布叠在卡片 / 顶栏 / 币胶囊上：同色面纱盖住 82%，织纹只透出约 3–4%（Improver §3） */
   --d-coin-merge:1000ms;               /* 1 秒内连赚合并成一个 "+N"（COIN.earn） */
@@ -1165,6 +1167,7 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
 <script src="tfx_map.js"></script>
 <script src="tfx.js"></script>
 <script src="tframe.js"></script>
+<script src="equip_fx.js"></script>
 <script src="fame.js"></script>
 <script src="debrief.js"></script>
 <script>
