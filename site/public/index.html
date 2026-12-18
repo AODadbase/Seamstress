@@ -158,7 +158,7 @@
           <h3>Mac</h3>
           <ol class="steps">
             <li><span data-t="m1">下载 <b>Seamstress.dmg</b>，打开后把 Seamstress 拖进“应用程序”。</span></li>
-            <li><span data-t="m2">打不开时：右键 Seamstress → <b>打开</b>。</span></li>
+            <li><span data-t="m2">第一次打开被拦截时：去 <b>系统设置 → 隐私与安全性</b>，往下翻，点 Seamstress 旁边的 <b>仍要打开</b>。</span></li>
             <li><span data-t="m3">询问“录制系统音频”时：点 <b>允许</b>。</span></li>
           </ol>
         </div>
@@ -225,7 +225,7 @@
       shotAlt:"Seamstress 主界面", install:"安装",
       w1:"下载 <b>Seamstress-Setup.exe</b>，双击运行。", w2:"一路点“下一步”完成安装。",
       w3:"如果弹出“Windows 已保护你的电脑”：点 <b>更多信息</b> → <b>仍要运行</b>。",
-      m1:"下载 <b>Seamstress.dmg</b>，打开后把 Seamstress 拖进“应用程序”。", m2:"打不开时：右键 Seamstress → <b>打开</b>。",
+      m1:"下载 <b>Seamstress.dmg</b>，打开后把 Seamstress 拖进“应用程序”。", m2:"第一次打开被拦截时：去 <b>系统设置 → 隐私与安全性</b>，往下翻，点 Seamstress 旁边的 <b>仍要打开</b>。",
       m3:"询问“录制系统音频”时：点 <b>允许</b>。",
       req:"系统要求", thSys:"系统", thNeed:"要求", thFile:"文件", thUse:"用途", thSize:"大小",
       macReq:"Apple 芯片（M 系列），macOS 14.2 或更高",
@@ -243,7 +243,7 @@
       shotAlt:"Seamstress main screen", install:"Install",
       w1:"Download <b>Seamstress-Setup.exe</b> and double-click it.", w2:"Keep pressing Next to finish.",
       w3:"If “Windows protected your PC” appears: press <b>More info</b> → <b>Run anyway</b>.",
-      m1:"Download <b>Seamstress.dmg</b>, open it and drag Seamstress into Applications.", m2:"If it won’t open: right-click Seamstress → <b>Open</b>.",
+      m1:"Download <b>Seamstress.dmg</b>, open it and drag Seamstress into Applications.", m2:"If macOS blocks it the first time: go to <b>System Settings → Privacy &amp; Security</b>, scroll down and press <b>Open Anyway</b> next to Seamstress.",
       m3:"When asked about “System Audio Recording”: press <b>Allow</b>.",
       req:"Requirements", thSys:"System", thNeed:"Needs", thFile:"File", thUse:"What it is", thSize:"Size",
       macReq:"Apple silicon (M-series), macOS 14.2 or later",
@@ -297,7 +297,15 @@
     if (rel) {
       var a = rel.assets[mainKey];
       var d = new Date(rel.published).toLocaleDateString(lang === "zh" ? "zh-CN" : "en-US", {year:"numeric", month:lang === "zh" ? "long" : "short", day:"numeric"});
-      meta.innerHTML = t.latest + " v" + rel.version + '<span class="sep">·</span>' + (both ? "" : fmtSize(a && a.size) + '<span class="sep">·</span>') + (lang === "zh" ? d + t.released : t.released + " " + d);
+      // 网络数据一律走 textContent，分隔点是独立节点
+      var parts = [t.latest + " v" + rel.version];
+      if (!both) parts.push(fmtSize(a && a.size));
+      parts.push(lang === "zh" ? d + t.released : t.released + " " + d);
+      meta.textContent = "";
+      parts.forEach(function(txt, i){
+        if (i) { var sep = document.createElement("span"); sep.className = "sep"; sep.textContent = "·"; meta.appendChild(sep); }
+        meta.appendChild(document.createTextNode(txt));
+      });
       document.querySelectorAll("[data-size]").forEach(function(el){ var x = rel.assets[el.getAttribute("data-size")]; el.textContent = fmtSize(x && x.size); });
       document.querySelectorAll("[data-sha]").forEach(function(el){ var x = rel.assets[el.getAttribute("data-sha")]; el.textContent = x && x.sha ? "SHA-256 " + x.sha : ""; el.hidden = !(x && x.sha); });
     }
