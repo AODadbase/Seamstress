@@ -29,10 +29,10 @@ PRISM = tuple(charts._rgb(charts.S[k]) for k in ("gwen", "lavender", "mist")) + 
 NEED = 4.5                                          # 胶囊字、织唛字的对比度下限
 
 # ---------------------------------------------------------------- 页眉布
-HEAD = {"h": 45, "mix": .30, "mix_lose": .28, "seam": 2, "gap": 3}     # gap = 接缝在字标两侧多让出的 u
+HEAD = {"h": 45, "L": .315, "C": .065, "L_lose": .29, "C_lose": .025, "seam": 2, "gap": 3}   # 页眉布 = 称号色相上的固定 OKLCH 明度 / 彩度，不随底色漂     # gap = 接缝在字标两侧多让出的 u
 
 # ---------------------------------------------------------------- 织唛
-TAG = {"u": 15, "h": 20, "pad": 7, "right": 14, "stroke": 1, "face": .70, "slot": 18.5}   # face = enamel 占比（其余是 DEEP）
+TAG = {"u": 14, "h": 18, "top": 2, "pad": 7, "right": 14, "stroke": 1, "face": .70, "slot": 18.5}   # face = enamel 占比（其余是 DEEP）
 
 # ---------------------------------------------------------------- 铂金细边
 METAL = {"w": 1.5, "hi": (0xD9, 0xE1, 0xEA), "lo": (0x8E, 0x9A, 0xA8)}
@@ -40,7 +40,7 @@ METAL_TIERS = ("T2", "T1", "T0")                    # 钻石 / 宗师的整卡�
 
 # ---------------------------------------------------------------- 胶囊（SHARED-DATA §4；u = 当前字号）
 CAP = {"h": 1.52, "pad": .46, "cut": .3, "bw": .09, "bw_min": 1.2 / charts.SCALE, "hair": 2.6, "hair_a": .18,
-       "point": .62, "tab": .3, "tab_w": .16, "glow_blur": .35, "glow_a": 80, "half2": .66, "bl": .7}
+       "point": .62, "tab": .3, "tab_w": .16, "glow_blur": .22, "glow_a": 44, "half2": .66, "bl": .7}
 # 面（竖向三段，各是 (底, enamel 占比)）、边（斜向两端）、外辉；None = 没有
 FACE = {"T3": ((STEEL, 0),),
         "T2": ((NAVY, .34), (NAVY, .22), (DEEP, .20)),
@@ -254,7 +254,8 @@ class Skin:
     def ground(self, cv, rows, head) -> None:
         lose = lost(head)
         tok = tokens(self.tid, lose)
-        band = _mix(cv.face, tok["enamel"], HEAD["mix_lose" if lose else "mix"])
+        L, C = (HEAD["L_lose"], HEAD["C_lose"]) if lose else (HEAD["L"], HEAD["C"])
+        band = charts._rgb(V.oklch(L, C, V.HUES[self.tid]))
         cv.skin = {"lose": lose, "band": band}
         H, sw = HEAD["h"], HEAD["seam"]
         cv.rect(0, 0, cv.w, H, band)
@@ -296,16 +297,17 @@ def _tag(cv, tid: str, tok: dict, x1: float, emblem_slot) -> None:
     slot = TAG["slot"] if emblem_slot else 0
     x0 = x1 - slot - pad - tw - pad
     body = _mix(DEEP, tok["enamel"], TAG["face"])
-    cv.rect(x0, 0, x1, th, tok["accent"])
-    cv.rect(x0 + sw, 0, x1 - sw, th - sw, body)       # 顶边贴着卡边：描边画在签里面，顶上那条就是卡边
+    y0 = TAG["top"]                                    # 离开卡边：整枚签完整可见，四边都有描边，不被外框线切
+    cv.rect(x0, y0, x1, y0 + th, tok["accent"])
+    cv.rect(x0 + sw, y0 + sw, x1 - sw, y0 + th - sw, body)
     if emblem_slot:
-        emblem_slot(cv, x0 + sw, 0, x0 + slot, th - sw)
-    tx, cy = x0 + slot + pad, (th - sw) / 2
+        emblem_slot(cv, x0 + sw, y0 + sw, x0 + slot, y0 + th - sw)
+    tx, cy = x0 + slot + pad, y0 + th / 2
     if face:
         face.draw(tx, cy, name, u, tok["ink"])
     else:
         cv.text(tx, cy, name, u, tok["ink"])
-    cv.skin_tag = {"box": (x0, 0, x1, th), "face": body, "ink": tok["ink"]}
+    cv.skin_tag = {"box": (x0, y0, x1, y0 + th), "face": body, "ink": tok["ink"]}
 
 
 def _title_name(tid: str, lang: str) -> str:
