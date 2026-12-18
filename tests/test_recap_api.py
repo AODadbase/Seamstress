@@ -33,7 +33,8 @@ def _src(p):
 
 
 def _node(script, *args):
-    out = subprocess.run([NODE, "-e", script, *args], capture_output=True, text=True, timeout=30, check=True).stdout
+    # 60 秒：Windows runner 上 node 冷启动偶尔很慢（5163fd7 那次 CI 超过 30 秒，之前之后同一测试都在 1 秒内过），不是脚本本身的问题
+    out = subprocess.run([NODE, "-e", script, *args], capture_output=True, text=True, timeout=60, check=True).stdout
     return json.loads(out)
 
 

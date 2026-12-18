@@ -243,6 +243,8 @@ def test_mac_app_path():
     assert updater.mac_app_path("/Applications/Seamstress.app/Contents/MacOS/Seamstress", frozen=False) == ""
 
 
+# 只在 POSIX 上跑：mac_can_replace 只在 sys.platform == "darwin" 时被调用（updater._launch），测试里还用到 os.geteuid / chmod 权限位，Windows 没有
+@pytest.mark.skipif(os.name != "posix", reason="Mac 原地替换的权限检查：需要 POSIX 的 os.geteuid 和权限位")
 def test_mac_can_replace(tmp_path):
     app = tmp_path / "Seamstress.app"
     app.mkdir()
