@@ -83,8 +83,18 @@ def test_tarot_idle_with_card_selected(env):
     P.js("() => openTarot()")
     P.p.wait_for_selector("#tarot.on .tcard")
     P.p.wait_for_timeout(1500)
-    P.p.click("#tarot .tspread .tcard")
-    assert P.js("() => !!document.querySelector('#tarot .tcard.sel .torbit')")
+    # 背面的牌：单击 = 翻开，正面的牌：单击 = 选中。发牌结束后"之前翻过的牌"会自己翻过来，
+    # 所以 1.5 秒时第一张可能还是背面，也可能正在自动翻 —— 原来直接点一下再断言选中，会偶发失败。
+    # 这里先等翻面结束；还是背面就点一下翻开，再点一下选中。
+    card = "#tarot .tspread .tcard"
+    settled = f"() => {{ const c = document.querySelector('{card}'); return c && !c.classList.contains('flipping'); }}"
+    for _ in range(3):
+        P.p.wait_for_function(settled)
+        if P.js("() => !!document.querySelector('#tarot .tcard.sel .torbit')"):
+            break
+        P.p.click(card)
+        P.p.wait_for_timeout(100)
+    P.p.wait_for_selector("#tarot .tcard.sel .torbit")
     assert idle(P, 3600) == QUIET
     P.close()
 

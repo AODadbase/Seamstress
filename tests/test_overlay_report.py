@@ -87,12 +87,27 @@ def test_unrated_game_does_not_pop_up(rep, monkeypatch):
     assert OV.build_report(rep, "zh") is None
 
 
-def test_pops_up_after_the_game_and_closes_when_champ_select_starts(ov, rep):
+class _FrozenTime:
+    """只冻结 overlay 模块看到的 time.monotonic（倒计时用它）；sleep 等照常。CI 的 Mac runner 画图慢，
+    从弹出到取状态可能超过 1 秒，用真时钟断言 59 < secs_left 会偶发失败。"""
+    def __init__(self):
+        self.now = time.monotonic()
+
+    def monotonic(self):
+        return self.now
+
+    def __getattr__(self, k):
+        return getattr(time, k)
+
+
+def test_pops_up_after_the_game_and_closes_when_champ_select_starts(ov, rep, monkeypatch):
+    clock = _FrozenTime()
+    monkeypatch.setattr(OV, "time", clock)
     ov.on_report(rep)
     ov._on_loaded()
     assert len(ov.made) == 1 and ov.made[0].kw["width"] == 436 and ov.made[0].kw["on_top"] and ov.made[0].kw["focus"] is False
     s = ov.state(full=True)
-    assert s["state"] == "report" and s["radar"] and s["trends"] and s["card"] and 59 < s["secs_left"] <= 60 and s["secs_total"] == 60
+    assert s["state"] == "report" and s["radar"] and s["trends"] and s["card"] and s["secs_left"] == 60 and s["secs_total"] == 60
     assert "radar" not in ov.state()                     # 每秒的轮询不带图
     ov.on_phase("ChampSelect")
     time.sleep(0.05)                                     # evaluate_js 在自己的线程里（不占 watcher 线程）
