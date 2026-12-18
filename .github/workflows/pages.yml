@@ -1,0 +1,43 @@
+name: Download site
+
+# 下载网站（site/public）→ GitHub Pages：https://aodadbase.github.io/Seamstress/
+# 只在网站文件或这里用到的截图改动时运行，和 Build / Release 互不影响。
+# 下载按钮指向 releases/latest/download/<固定资产名>，发新版不需要重新部署。
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - "docs/main.jpg"
+      - "docs/main-zh.jpg"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assemble site
+        run: |
+          mkdir -p _site
+          cp -R site/public/. _site/
+          cp docs/main.jpg docs/main-zh.jpg _site/
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4

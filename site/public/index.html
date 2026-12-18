@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Seamstress · 下载</title>
+<meta name="description" content="Seamstress：英雄联盟关键时刻配乐。下载 Windows 与 Mac 版。">
+<link rel="icon" href="favicon.png">
+<style>
+  :root{
+    --ink:#0A0A0A; --ink-2:#3A3A3A; --ink-3:#6B6B6B; --rule:#D9D9D9; --rule-2:#0A0A0A;
+    --paper:#FFFFFF; --paper-2:#F4F4F4;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+    --mono:ui-monospace,"SF Mono",Menlo,"Cascadia Mono",Consolas,monospace;
+    --w:1080px; --pad:clamp(20px,5vw,48px);
+    --ease:cubic-bezier(.2,.7,.2,1);
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.65 var(--sans);-webkit-font-smoothing:antialiased}
+  a{color:inherit}
+  .wrap{max-width:var(--w);margin:0 auto;padding:0 var(--pad)}
+  .mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+  /* 顶栏 */
+  header{border-bottom:1px solid var(--rule)}
+  header .wrap{display:flex;align-items:center;justify-content:space-between;height:60px}
+  .mark{font-weight:700;letter-spacing:-.01em;font-size:16px;text-decoration:none}
+  nav{display:flex;gap:28px;align-items:center;font-size:14px}
+  nav a{text-decoration:none;color:var(--ink-2)}
+  nav a:hover{color:var(--ink);text-decoration:underline;text-underline-offset:4px}
+  .lang{font:inherit;font-size:13px;background:none;border:1px solid var(--rule);border-radius:2px;padding:3px 9px;color:var(--ink-2);cursor:pointer}
+  .lang:hover{border-color:var(--ink);color:var(--ink)}
+  @media (max-width:640px){ nav .opt{display:none} }
+
+  /* 首屏 */
+  .hero{padding:clamp(48px,9vw,104px) 0 clamp(40px,6vw,64px)}
+  .eyebrow{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3);margin:0 0 20px}
+  h1{font-size:clamp(44px,8.4vw,88px);line-height:1;letter-spacing:-.035em;font-weight:700;margin:0 0 24px}
+  .lede{font-size:clamp(17px,2vw,20px);line-height:1.6;color:var(--ink-2);max-width:34em;margin:0 0 40px}
+
+  .dl{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center}
+  .btn{display:inline-flex;align-items:center;gap:12px;height:52px;padding:0 26px;border:1px solid var(--ink);border-radius:2px;
+       font-size:16px;font-weight:600;text-decoration:none;transition:background-color .16s var(--ease),color .16s var(--ease)}
+  .btn.primary{background:var(--ink);color:var(--paper)}
+  .btn.primary:hover{background:var(--paper);color:var(--ink)}
+  .btn.secondary{background:var(--paper);color:var(--ink)}
+  .btn.secondary:hover{background:var(--ink);color:var(--paper)}
+  .btn:focus-visible,.lang:focus-visible,a:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+  .btn svg{width:16px;height:16px;flex:none}
+  .alt{font-size:14px;color:var(--ink-2)}
+  .alt a{text-underline-offset:4px}
+  .meta{margin:20px 0 0;font-size:13px;color:var(--ink-3);min-height:1.65em}
+  .meta .sep{padding:0 .5em}
+  .note{margin:20px 0 0;padding:12px 16px;border-left:2px solid var(--ink);background:var(--paper-2);font-size:14px;color:var(--ink-2);max-width:40em}
+  [hidden]{display:none!important}
+
+  /* 截图 */
+  .shot{margin:0;border:1px solid var(--ink);line-height:0;background:var(--paper-2)}
+  .shot img{width:100%;height:auto;display:block}
+  .cap{font-size:13px;color:var(--ink-3);margin:12px 0 0}
+
+  /* 正文区块 */
+  section{padding:clamp(56px,8vw,88px) 0 0}
+  .sec-head{display:grid;grid-template-columns:200px 1fr;gap:24px;border-top:1px solid var(--rule-2);padding-top:20px}
+  .sec-head h2{font-size:13px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;margin:0}
+  @media (max-width:760px){ .sec-head{grid-template-columns:1fr;gap:16px} }
+
+  .cols{display:grid;grid-template-columns:1fr 1fr;gap:clamp(24px,4vw,56px)}
+  @media (max-width:760px){ .cols{grid-template-columns:1fr} }
+  h3{font-size:18px;margin:0 0 14px;letter-spacing:-.01em}
+  ol.steps{margin:0;padding:0;list-style:none;counter-reset:s}
+  ol.steps li{counter-increment:s;display:grid;grid-template-columns:32px 1fr;padding:12px 0;border-top:1px solid var(--rule)}
+  ol.steps li:last-child{border-bottom:1px solid var(--rule)}
+  ol.steps li::before{content:counter(s);font-family:var(--mono);font-size:13px;color:var(--ink-3);padding-top:2px}
+  b{font-weight:600}
+
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:12px 16px 12px 0;border-bottom:1px solid var(--rule);vertical-align:top}
+  th{font-weight:600;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);border-bottom-color:var(--ink)}
+  td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--ink-2)}
+  td a{text-underline-offset:4px}
+  .sha{display:block;margin-top:4px;font-size:11px;line-height:1.5;color:var(--ink-3);word-break:break-all;user-select:all}
+  .files td:first-child{width:46%}
+  .files td:first-child>a{white-space:nowrap}
+  @media (max-width:640px){
+    .dl .btn{width:100%;justify-content:center}
+    table.stack thead{display:none}
+    table.stack tr{display:block;padding:14px 0;border-bottom:1px solid var(--rule)}
+    table.stack tr:first-child{border-top:1px solid var(--ink)}
+    table.stack td{display:block;border:0;padding:2px 0;width:auto!important}
+    table.stack td.num{color:var(--ink-3)}
+    .files td:first-child>a{white-space:normal;word-break:break-all;font-weight:600}
+  }
+  .scroll{overflow-x:auto}
+
+  footer{margin-top:clamp(72px,10vw,120px);border-top:1px solid var(--rule);padding:28px 0 48px;font-size:13px;color:var(--ink-3)}
+  footer .row{display:flex;flex-wrap:wrap;gap:8px 24px;margin-bottom:16px}
+  footer a{color:var(--ink-2);text-underline-offset:4px}
+  footer p{margin:0;max-width:52em}
+
+  @media (prefers-reduced-motion:reduce){ .btn{transition:none} }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <a class="mark" href="./">Seamstress</a>
+    <nav>
+      <a class="opt" href="#install" data-t="navInstall">安装说明</a>
+      <a class="opt" href="#requirements" data-t="navReq">系统要求</a>
+      <a href="https://github.com/AODadbase/Seamstress" rel="noopener">GitHub</a>
+      <button class="lang" type="button" id="lang" aria-label="Switch language">English</button>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="hero">
+    <p class="eyebrow" data-t="eyebrow">英雄联盟配乐 · 免费 · 开源</p>
+    <h1>Seamstress</h1>
+    <p class="lede" data-t="lede">在你玩英雄联盟时，从选英雄、一血、大龙到胜利结算，每到一个关键时刻，自动换上你为这个时刻挑的歌。</p>
+
+    <div class="dl">
+      <a class="btn primary" id="dl-main" href="https://github.com/AODadbase/Seamstress/releases/latest/download/Seamstress-Setup.exe">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1v10M3.5 6.5 8 11l4.5-4.5M2 14.5h12" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+        <span data-t="dlWin">下载 Windows 版</span>
+      </a>
+      <a class="btn secondary" id="dl-second" href="https://github.com/AODadbase/Seamstress/releases/latest/download/Seamstress.dmg" hidden>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1v10M3.5 6.5 8 11l4.5-4.5M2 14.5h12" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+        <span data-t="dlMac">下载 Mac 版</span>
+      </a>
+      <span class="alt" id="alt"><a href="https://github.com/AODadbase/Seamstress/releases/latest/download/Seamstress.dmg" data-t="altMac">Mac 版（Apple 芯片）</a></span>
+    </div>
+    <p class="meta mono" id="meta" aria-live="polite"></p>
+    <p class="note" id="note-mobile" hidden data-t="mobile">Seamstress 是电脑软件。请在 Windows 或 Mac 电脑上打开本页下载。</p>
+    <p class="note" id="note-other" hidden data-t="other">Seamstress 目前只支持 Windows 和 Mac。</p>
+  </div>
+
+  <figure class="shot">
+    <noscript><img src="main-zh.jpg" width="1920" height="1230" alt="Seamstress"></noscript>
+    <img id="shot" width="1920" height="1230" alt="Seamstress 主界面" data-t-alt="shotAlt">
+  </figure>
+
+  <section id="install">
+    <div class="sec-head">
+      <h2 data-t="install">安装</h2>
+      <div class="cols">
+        <div>
+          <h3>Windows</h3>
+          <ol class="steps">
+            <li><span data-t="w1">下载 <b>Seamstress-Setup.exe</b>，双击运行。</span></li>
+            <li><span data-t="w2">一路点“下一步”完成安装。</span></li>
+            <li><span data-t="w3">如果弹出“Windows 已保护你的电脑”：点 <b>更多信息</b> → <b>仍要运行</b>。</span></li>
+          </ol>
+        </div>
+        <div>
+          <h3>Mac</h3>
+          <ol class="steps">
+            <li><span data-t="m1">下载 <b>Seamstress.dmg</b>，打开后把 Seamstress 拖进“应用程序”。</span></li>
+            <li><span data-t="m2">打不开时：右键 Seamstress → <b>打开</b>。</span></li>
+            <li><span data-t="m3">询问“录制系统音频”时：点 <b>允许</b>。</span></li>
+          </ol>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="requirements">
+    <div class="sec-head">
+      <h2 data-t="req">系统要求</h2>
+      <div class="scroll">
+        <table class="stack">
+          <thead><tr><th data-t="thSys">系统</th><th data-t="thNeed">要求</th><th data-t="thFile">安装包</th></tr></thead>
+          <tbody>
+            <tr><td>Windows</td><td>Windows 10 / 11</td><td class="num">Seamstress-Setup.exe</td></tr>
+            <tr><td>macOS</td><td data-t="macReq">Apple 芯片（M 系列），macOS 14.2 或更高</td><td class="num">Seamstress.dmg</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="files">
+    <div class="sec-head">
+      <h2 data-t="files">全部文件</h2>
+      <div class="scroll">
+        <table class="stack files">
+          <thead><tr><th data-t="thFile">文件</th><th data-t="thUse">用途</th><th data-t="thSize">大小</th></tr></thead>
+          <tbody>
+            <tr><td><a href="https://github.com/AODadbase/Seamstress/releases/latest/download/Seamstress-Setup.exe">Seamstress-Setup.exe</a><span class="sha mono" data-sha="windows" hidden></span></td><td data-t="fWin">Windows 安装包（推荐）</td><td class="num" data-size="windows">—</td></tr>
+            <tr><td><a href="https://github.com/AODadbase/Seamstress/releases/latest/download/Seamstress.dmg">Seamstress.dmg</a><span class="sha mono" data-sha="mac" hidden></span></td><td data-t="fMac">Mac 安装包</td><td class="num" data-size="mac">—</td></tr>
+            <tr><td><a href="https://github.com/AODadbase/Seamstress/releases/latest/download/Seamstress-Windows-portable.zip">Seamstress-Windows-portable.zip</a><span class="sha mono" data-sha="portable" hidden></span></td><td data-t="fPort">Windows 免安装版，解压即用</td><td class="num" data-size="portable">—</td></tr>
+            <tr><td><a href="https://github.com/AODadbase/Seamstress/releases/latest/download/Seamstress-Pengu-Plugin.zip">Seamstress-Pengu-Plugin.zip</a><span class="sha mono" data-sha="pengu" hidden></span></td><td data-t="fPengu">可选：配合 Pengu Loader 随客户端自动启动。Pengu 会注入客户端，有违反 Riot 条款的风险，使用前请看说明。</td><td class="num" data-size="pengu">—</td></tr>
+          </tbody>
+        </table>
+        <p class="cap"><a href="https://github.com/AODadbase/Seamstress/releases" rel="noopener" data-t="allRel">历史版本与更新说明（GitHub）</a></p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="row">
+      <a href="https://github.com/AODadbase/Seamstress" rel="noopener" data-t="src">源代码</a>
+      <a href="https://github.com/AODadbase/Seamstress#readme" rel="noopener" data-t="docs">使用说明</a>
+      <a href="https://github.com/AODadbase/Seamstress/blob/main/LICENSE" rel="noopener">GPL-3.0</a>
+    </div>
+    <p data-t="legal">Seamstress 是个人非商业的粉丝项目，依据 Riot Games 的 “Legal Jibber Jabber” 政策制作，使用了 Riot Games 拥有的素材。Riot Games 不认可也不赞助本项目。英雄联盟及相关名称是 Riot Games 的商标。Seamstress 不包含任何受版权保护的音乐。</p>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var REPO = "https://github.com/AODadbase/Seamstress/releases/latest/download/";
+  var FILES = {windows:"Seamstress-Setup.exe", mac:"Seamstress.dmg", portable:"Seamstress-Windows-portable.zip", pengu:"Seamstress-Pengu-Plugin.zip"};
+  var DL = {}; Object.keys(FILES).forEach(function(k){ DL[k] = REPO + FILES[k]; });
+  var T = {
+    zh:{
+      title:"Seamstress · 下载", navInstall:"安装说明", navReq:"系统要求", eyebrow:"英雄联盟配乐 · 免费 · 开源",
+      lede:"在你玩英雄联盟时，从选英雄、一血、大龙到胜利结算，每到一个关键时刻，自动换上你为这个时刻挑的歌。",
+      dlWin:"下载 Windows 版", dlMac:"下载 Mac 版", altMac:"Mac 版（Apple 芯片）", altWin:"Windows 版",
+      mobile:"Seamstress 是电脑软件。请在 Windows 或 Mac 电脑上打开本页下载。", other:"Seamstress 目前只支持 Windows 和 Mac。",
+      shotAlt:"Seamstress 主界面", install:"安装",
+      w1:"下载 <b>Seamstress-Setup.exe</b>，双击运行。", w2:"一路点“下一步”完成安装。",
+      w3:"如果弹出“Windows 已保护你的电脑”：点 <b>更多信息</b> → <b>仍要运行</b>。",
+      m1:"下载 <b>Seamstress.dmg</b>，打开后把 Seamstress 拖进“应用程序”。", m2:"打不开时：右键 Seamstress → <b>打开</b>。",
+      m3:"询问“录制系统音频”时：点 <b>允许</b>。",
+      req:"系统要求", thSys:"系统", thNeed:"要求", thFile:"文件", thUse:"用途", thSize:"大小",
+      macReq:"Apple 芯片（M 系列），macOS 14.2 或更高",
+      files:"全部文件", fWin:"Windows 安装包（推荐）", fMac:"Mac 安装包", fPort:"Windows 免安装版，解压即用",
+      fPengu:"可选：配合 Pengu Loader 随客户端自动启动。Pengu 会注入客户端，有违反 Riot 条款的风险，使用前请看说明。",
+      allRel:"历史版本与更新说明（GitHub）", src:"源代码", docs:"使用说明",
+      legal:"Seamstress 是个人非商业的粉丝项目，依据 Riot Games 的 “Legal Jibber Jabber” 政策制作，使用了 Riot Games 拥有的素材。Riot Games 不认可也不赞助本项目。英雄联盟及相关名称是 Riot Games 的商标。Seamstress 不包含任何受版权保护的音乐。",
+      released:"发布", latest:"最新版", lang:"English", shot:"main-zh.jpg"
+    },
+    en:{
+      title:"Seamstress · Download", navInstall:"Install", navReq:"Requirements", eyebrow:"Music for League of Legends · Free · Open source",
+      lede:"While you play League of Legends, Seamstress switches to the song you picked for each key moment: champ select, first blood, Baron, victory and more.",
+      dlWin:"Download for Windows", dlMac:"Download for Mac", altMac:"Mac (Apple silicon)", altWin:"Windows",
+      mobile:"Seamstress is a desktop app. Open this page on a Windows PC or a Mac to download it.", other:"Seamstress runs on Windows and Mac only.",
+      shotAlt:"Seamstress main screen", install:"Install",
+      w1:"Download <b>Seamstress-Setup.exe</b> and double-click it.", w2:"Keep pressing Next to finish.",
+      w3:"If “Windows protected your PC” appears: press <b>More info</b> → <b>Run anyway</b>.",
+      m1:"Download <b>Seamstress.dmg</b>, open it and drag Seamstress into Applications.", m2:"If it won’t open: right-click Seamstress → <b>Open</b>.",
+      m3:"When asked about “System Audio Recording”: press <b>Allow</b>.",
+      req:"Requirements", thSys:"System", thNeed:"Needs", thFile:"File", thUse:"What it is", thSize:"Size",
+      macReq:"Apple silicon (M-series), macOS 14.2 or later",
+      files:"All files", fWin:"Windows installer (recommended)", fMac:"Mac installer", fPort:"Windows portable build, unzip and run",
+      fPengu:"Optional: starts Seamstress with the League client through Pengu Loader. Pengu injects code into the client and may break Riot’s Terms of Service; read the notes first.",
+      allRel:"Older versions and release notes (GitHub)", src:"Source code", docs:"Documentation",
+      legal:"Seamstress is a personal, non-commercial fan project, created under Riot Games’ “Legal Jibber Jabber” policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project. League of Legends and related names are trademarks of Riot Games. Seamstress does not include any copyrighted music.",
+      released:"Released", latest:"Latest", lang:"中文", shot:"main.jpg"
+    }
+  };
+
+  // 系统识别：Windows / Mac / 手机平板 / 其他
+  var ua = navigator.userAgent || "", plat = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
+  var touchMac = /Mac/.test(plat) && navigator.maxTouchPoints > 1;          // iPadOS 伪装成 Mac
+  var os = /Android|iPhone|iPad|iPod/i.test(ua) || touchMac || (navigator.userAgentData && navigator.userAgentData.mobile) ? "mobile"
+         : /Win/i.test(plat) || /Windows/.test(ua) ? "windows"
+         : /Mac/i.test(plat) || /Macintosh/.test(ua) ? "mac" : "other";
+
+  var lang = (function(){
+    var q = new URLSearchParams(location.search).get("lang");
+    if (q === "zh" || q === "en") return q;
+    try { var s = localStorage.getItem("ss-lang"); if (s === "zh" || s === "en") return s; } catch(e){}
+    return /^zh/i.test(navigator.language || "") ? "zh" : "en";
+  })();
+  var rel = null;
+
+  function fmtSize(b){ return !b ? "—" : b < 1048576 ? Math.max(1, Math.round(b/1024)) + " KB" : (b/1048576).toFixed(1) + " MB"; }
+
+  function render(){
+    var t = T[lang];
+    document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+    document.title = t.title;
+    document.querySelectorAll("[data-t]").forEach(function(el){ var k = el.getAttribute("data-t"); if (t[k] != null) el.innerHTML = t[k]; });
+    document.querySelectorAll("[data-t-alt]").forEach(function(el){ el.alt = t[el.getAttribute("data-t-alt")]; });
+    var img = document.getElementById("shot"); if (img.getAttribute("src") !== t.shot) img.src = t.shot;
+    document.getElementById("lang").textContent = t.lang;
+
+    var main = document.getElementById("dl-main"), second = document.getElementById("dl-second"), alt = document.getElementById("alt");
+    var mainKey = os === "mac" ? "mac" : "windows";
+    main.href = DL[mainKey];
+    main.querySelector("span").innerHTML = mainKey === "mac" ? t.dlMac : t.dlWin;
+    var both = os === "mobile" || os === "other";
+    second.hidden = !both;
+    alt.hidden = both;
+    if (!both) alt.innerHTML = mainKey === "mac" ? '<a href="https://github.com/AODadbase/Seamstress/releases/latest/download/Seamstress-Setup.exe">' + t.altWin + '</a>' : '<a href="https://github.com/AODadbase/Seamstress/releases/latest/download/Seamstress.dmg">' + t.altMac + '</a>';
+    if (both) { main.className = "btn secondary"; }
+    document.getElementById("note-mobile").hidden = os !== "mobile";
+    document.getElementById("note-other").hidden = os !== "other";
+
+    var meta = document.getElementById("meta");
+    if (rel) {
+      var a = rel.assets[mainKey];
+      var d = new Date(rel.published).toLocaleDateString(lang === "zh" ? "zh-CN" : "en-US", {year:"numeric", month:lang === "zh" ? "long" : "short", day:"numeric"});
+      meta.innerHTML = t.latest + " v" + rel.version + '<span class="sep">·</span>' + (both ? "" : fmtSize(a && a.size) + '<span class="sep">·</span>') + (lang === "zh" ? d + t.released : t.released + " " + d);
+      document.querySelectorAll("[data-size]").forEach(function(el){ var x = rel.assets[el.getAttribute("data-size")]; el.textContent = fmtSize(x && x.size); });
+      document.querySelectorAll("[data-sha]").forEach(function(el){ var x = rel.assets[el.getAttribute("data-sha")]; el.textContent = x && x.sha ? "SHA-256 " + x.sha : ""; el.hidden = !(x && x.sha); });
+    }
+  }
+
+  document.getElementById("lang").addEventListener("click", function(){
+    lang = lang === "zh" ? "en" : "zh";
+    try { localStorage.setItem("ss-lang", lang); } catch(e){}
+    render();
+  });
+
+  render();
+  // 版本号、大小、SHA-256 从 GitHub API 读；失败（限额 / 网络）只是不显示，下载链接不受影响
+  fetch("https://api.github.com/repos/AODadbase/Seamstress/releases/latest", {headers:{Accept:"application/vnd.github+json"}})
+    .then(function(r){ return r.ok ? r.json() : null; })
+    .then(function(j){
+      if (!j || !j.tag_name) return;
+      var by = {}; (j.assets || []).forEach(function(a){ by[a.name] = a; });
+      var assets = {};
+      Object.keys(FILES).forEach(function(k){ var a = by[FILES[k]]; if (a) assets[k] = {size:a.size, sha:(a.digest || "").replace(/^sha256:/, "")}; });
+      rel = {version:j.tag_name.replace(/^v/, ""), published:j.published_at, assets:assets};
+      render();
+    }).catch(function(){});
+})();
+</script>
+</body>
+</html>
