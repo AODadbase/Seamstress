@@ -405,6 +405,27 @@ def test_capsule_never_cuts_champion_name(reps, monkeypatch):
             assert len(lay["lines"]) == 2 and lay["lines"][-1].endswith("…")
 
 
+def test_capsules_share_one_column(reps, monkeypatch):
+    """同一张卡上所有胶囊的文字起点相同：某一行英雄名长到要让位时，整卡带胶囊的行一起右移（混档、混长短名）。"""
+    rep = reps["win"]
+    cap0 = RS.capsule
+    xs: list = []
+
+    def cap(cv, lay, x, cys, lose, clip=None):
+        xs.append(x)
+        return cap0(cv, lay, x, cys, lose, clip)
+    monkeypatch.setattr(RS, "capsule", cap)
+    pick = {t: next(f for f in F.IDS if TIER_OF[f] == t) for t in ("T0", "T1", "T2", "T3")}
+    for lang, champs in (("en", ["Nunu & Willump", "Ahri", "Aurelion Sol", "Zed", "Lux"]),
+                         ("zh", ["努努和威朗普", "阿狸", "奥瑞利安·索尔", "劫", "拉克丝"])):
+        fames = [pick[t] for t in ("T0", "T3", "T1", "T2", "T3")]
+        rows0 = charts.rank_rows_from_report(rep, "mine", lang, fame=equip(rep, fames))
+        rows = [dict(r, champion=champs[i]) for i, r in enumerate(rows0)]
+        xs.clear()
+        charts.render_card(rows, charts.head_from_report(rep, lang), lang, P.curve_of(rep), skin=False)
+        assert len(xs) == 5 and max(xs) - min(xs) < .01, (lang, xs)
+
+
 def test_glow_stays_inside_clip():
     """宗师外辉裁在 clip 里（本行、短评之上），clip 外一个像素都不动；钻石 / 宗师不叠内细线，只有宗师有外辉。"""
     t0 = next(t for t in F.IDS if TIER_OF[t] == "T0")
