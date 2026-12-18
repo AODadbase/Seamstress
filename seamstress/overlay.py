@@ -18,9 +18,9 @@ from . import config as config_mod
 
 log = logging.getLogger(__name__)
 
-# 逻辑像素（分镜：头条 36 + 图高 324 + 内边距 8；雷达 432×324、走势 552×324、间距 8）
-PAD, HEAD, IMG_H, GAP = 8, 36, 324, 8
-RADAR_W, TRENDS_W = 432, 552
+# 逻辑像素（分镜：头条 36 + 一格图 420×264 + 内边距 8）
+# 2.2.4：一次只显示一张（排名 / 八维 / 走势 三者切换），一格 420×264，窗口 436×308（George："不小，可以三者切换把小窗变小"）
+PAD, HEAD, IMG_W, IMG_H = 8, 36, 420, 264
 PREVIEW_SECS = 20
 SECS_CHOICES = (30, 60, 120)
 CLOSE_PHASES = ("ChampSelect", "GameStart", "InProgress")      # 进入下一次 BP / 已经开局：赛后小窗让开
@@ -29,16 +29,9 @@ HOLD_TTL = 3.0                 # 悬停要靠页面每秒的轮询续上；3 秒
 SKIP_MODES = ("PRACTICETOOL", "TUTORIAL")
 
 
-def size_for(radar: bool, trends: bool) -> tuple[int, int]:
-    """窗口大小（逻辑像素）。trends = 右边那一格有没有图（走势 / 排名整卡，可切换，同一格）。
-    两边都没有 = 预览 / 空状态，用两张图时的大小（摆位置时看到的就是真实大小）。"""
-    if radar and not trends:
-        w = PAD * 2 + RADAR_W
-    elif trends and not radar:
-        w = PAD * 2 + TRENDS_W
-    else:
-        w = PAD * 2 + RADAR_W + GAP + TRENDS_W
-    return w, HEAD + IMG_H + PAD
+def size_for(*_a) -> tuple[int, int]:
+    """窗口大小（逻辑像素）：一格图 + 页头，和有几张图无关（切换都在同一格里）。"""
+    return PAD * 2 + IMG_W, HEAD + IMG_H + PAD
 
 
 def secs_setting(g: dict) -> int:
@@ -47,6 +40,15 @@ def secs_setting(g: dict) -> int:
     except (TypeError, ValueError):
         v = 60
     return v if v in SECS_CHOICES else 60
+
+
+def opacity_setting(g: dict) -> float:
+    """小窗不透明度（设置 overlay_opacity，0.4–1，默认 0.85）：整张卡（底布 + 图）一起透。"""
+    try:
+        v = float(g.get("overlay_opacity", 0.85) or 0.85)
+    except (TypeError, ValueError):
+        v = 0.85
+    return round(max(0.4, min(1.0, v)), 2)
 
 
 def _uri(png: bytes | None) -> str | None:
@@ -108,9 +110,7 @@ def build_report(rep, lang: str = "zh", comments: bool = True) -> dict | None:
 
 
 def _sized(rp: dict | None) -> tuple[int, int]:
-    if not rp:
-        return size_for(False, False)
-    return size_for(bool(rp.get("radar")), bool(rp.get("trends") or rp.get("card")))
+    return size_for()
 
 
 class Overlay:
@@ -125,7 +125,7 @@ class Overlay:
         self.held_at = 0.0                     # 鼠标停在小窗上（暂停计时）的开始时刻；0 = 没停
         self.closing = ""                      # "" / phase / timeout / user
         self.phase = ""
-        self.size = size_for(False, False)
+        self.size = size_for()
         self._timer: threading.Timer | None = None
         self._move_timer: threading.Timer | None = None
         self._gen = 0                          # 每次显示 / 关闭 +1：旧的定时器 / 销毁 / 正在建的窗口都作废
@@ -239,7 +239,7 @@ class Overlay:
             win = webview.create_window(
                 "Seamstress Report", self.app.url + "overlay.html", width=w, height=h, x=x, y=y,
                 resizable=False, frameless=True, easy_drag=True, on_top=True, focus=False,
-                transparent=True, background_color="#070B1C", shadow=False)
+                transparent=True, background_color="#000000", shadow=False)
         except Exception:
             log.exception("赛后小窗创建失败")
             return False
@@ -421,7 +421,8 @@ class Overlay:
             out = {"state": "report" if self.report else "empty", "preview": self.preview_mode,
                    "secs_left": max(0.0, round(left, 2)), "secs_total": self.total, "held": bool(self.held_at),
                    "closing": self.closing, "gen": self._gen,
-                   "lang": str(g.get("language") or "zh"), "motion": str(g.get("motion_level") or "full")}
+                   "lang": str(g.get("language") or "zh"), "motion": str(g.get("motion_level") or "full"),
+                   "opacity": opacity_setting(g)}
             if full:
                 rp = self.report or {}
                 out.update({"head": rp.get("head"), "radar": rp.get("radar"), "trends": rp.get("trends"), "card": rp.get("card")})
