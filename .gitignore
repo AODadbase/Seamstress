@@ -37,3 +37,4 @@ links.json
 relay/.wrangler/
 node_modules/
 .DS_Store
+/update_pending.json

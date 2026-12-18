@@ -203,15 +203,32 @@ def test_debug_env_uses_local_package(monkeypatch, tmp_path):
 
 
 # ---------------- Windows：等旧进程退出，再跑 /SILENT 安装器 ----------------
-def test_windows_command_waits_then_runs_silent_installer():
-    cmd = updater.win_command(r"C:\Users\A'B\AppData\Local\Temp\Seamstress-Setup.exe", 4321, r"C:\T\u.log")
-    ps = cmd[-1]
-    assert cmd[0] == "powershell" and "Hidden" in cmd
-    assert ps.index("Wait-Process -Id 4321") < ps.index("Start-Process")
-    assert "/SILENT" in ps and "/VERYSILENT" not in ps                 # 有进度窗，不像闪退
-    assert "A''B" in ps                                                # 路径里的单引号已转义
-    ps2 = updater.win_command(r"C:\T\Setup.exe", 1, r"C:\T\u.log", relaunch=r"C:\Apps\Seamstress.exe")[-1]
-    assert "-Wait" in ps2 and "ExitCode -ne 0" in ps2 and "Seamstress.exe'" in ps2   # 装失败 / 取消 → 重开旧版
+def test_windows_installer_runs_directly_without_script_host():
+    cmd = updater.win_command(r"C:\Users\A B\AppData\Local\Temp\seamstress-update.exe", r"C:\T\u.log")
+    assert cmd[0].endswith("seamstress-update.exe")                   # 直接起安装器，不经过 powershell / cmd
+    assert not any(x.lower() in ("powershell", "cmd", "cmd.exe") for x in cmd)
+    assert "/SILENT" in cmd and "/VERYSILENT" not in cmd and "/CLOSEAPPLICATIONS" in cmd   # 有进度窗，不像闪退
+    assert cmd[-1] == r"/LOG=C:\T\u.log"
+
+
+def test_windows_installer_starts_only_after_cleanup(monkeypatch, tmp_path):
+    """_launch 只登记；shutdown 清理全部做完后 launch_pending 才真正起安装器，且只起一次。"""
+    plat(monkeypatch, "win32")
+    started = []
+    monkeypatch.setattr(updater.subprocess, "Popen", lambda cmd, **k: started.append(cmd))
+    assert updater.Installer()._launch(str(tmp_path / "seamstress-update.exe"), str(tmp_path / "u.log")) is True
+    assert started == []
+    assert updater.launch_pending() is True and started[0][0].endswith("seamstress-update.exe")
+    assert updater.launch_pending() is False and len(started) == 1
+
+
+def test_shutdown_launches_installer_last():
+    import inspect
+    from seamstress import app as app_mod
+    src = inspect.getsource(app_mod.App.shutdown)
+    body = src[src.index("_hard_exit)"):]                              # 正常路径（不算超时兜底里那一处）
+    assert body.rstrip().endswith("updater.launch_pending()                     # R-001：Windows 更新——清理全做完，最后一步起安装器，随后进程结束")
+    assert body.index("restore_game_music") < body.index("launch_pending") and body.index("coinhub.flush") < body.index("launch_pending")
 
 
 def test_iss_relaunches_after_silent_install():
@@ -248,7 +265,8 @@ if [ -n "$FAIL" ] && [ "$(basename "$0")" = "${FAIL%%:*}" ]; then
   case "$FAIL" in *:*) [[ "$*" == ${FAIL#*:} ]] && exit 1 ;; *) exit 1 ;; esac
 fi
 case "$(basename "$0")" in
-  hdiutil) if [ "$1" = attach ]; then mnt="${@: -2:1}"; [ "$NOAPP" = 1 ] || { mkdir -p "$mnt/Seamstress.app/Contents"; echo new > "$mnt/Seamstress.app/Contents/v"; }; fi ;;
+  hdiutil) if [ "$1" = attach ]; then mnt="${@: -2:1}"; n="${DMG_APP:-Seamstress.app}"
+           [ "$NOAPP" = 1 ] || { mkdir -p "$mnt/$n/Contents"; echo new > "$mnt/$n/Contents/v"; [ "$NOPLIST" = 1 ] || touch "$mnt/$n/Contents/Info.plist"; }; fi ;;
   ditto) mkdir -p "$2"; cp -R "$1/." "$2/" ;;
   mv) exec /bin/mv "$@" ;;
 esac
@@ -319,6 +337,8 @@ def test_mac_script_success_replaces_and_relaunches(mac_env):
 @pytest.mark.parametrize("fail,env", [
     ("attach", {"FAIL": "hdiutil:attach*"}),
     ("noapp", {"NOAPP": "1"}),
+    ("noapp", {"DMG_APP": "Other.app"}),                  # dmg 里只有别的 app：不拷
+    ("noapp", {"NOPLIST": "1"}),                          # Seamstress.app 缺 Info.plist：不是完整的 app
     ("copy", {"FAIL": "ditto"}),
     ("move_old", {"FAIL": "mv:*Seamstress.app *Seamstress.app.old"}),   # 旧 app 改名失败
     ("move_new", {"FAIL": "mv:*Seamstress.app.new *Seamstress.app"}),   # 新 app 就位失败：旧的已经改名，必须还原
@@ -335,7 +355,7 @@ def test_mac_script_failure_restores_old_app_and_opens_dmg(mac_env, fail, env):
 
 
 # ---------------- App：启动检查不等歌单同步；对局中 state 不下发、update_install 拒绝 ----------------
-def _app(monkeypatch, check):
+def _app(monkeypatch, check, tmp_path):
     from types import SimpleNamespace
     from seamstress import app as app_mod
     monkeypatch.setattr(updater, "check", check)
@@ -346,11 +366,13 @@ def _app(monkeypatch, check):
     a.status = {"phase": "Lobby", "game": False}
     a.installer = updater.Installer()
     monkeypatch.setattr(app_mod.App, "lib", property(lambda self: None))
+    from seamstress import config as config_mod
+    monkeypatch.setattr(config_mod, "app_dir", lambda: str(tmp_path))      # update_pending.json 不写进仓库
     return a
 
 
-def test_startup_check_does_not_wait_for_playlist_sync(monkeypatch):
-    a = _app(monkeypatch, lambda v: {"current": v, "latest": "9.0.0", "newer": True})
+def test_startup_check_does_not_wait_for_playlist_sync(monkeypatch, tmp_path):
+    a = _app(monkeypatch, tmp_path=tmp_path, check=lambda v: {"current": v, "latest": "9.0.0", "newer": True})
     sync_gate = threading.Event()
 
     class Lib:
@@ -377,15 +399,15 @@ def test_background_sync_no_longer_checks_updates():
     assert "_start_update_check()" in run
 
 
-def test_auto_update_off_skips_startup_check(monkeypatch):
+def test_auto_update_off_skips_startup_check(monkeypatch, tmp_path):
     calls = []
-    a = _app(monkeypatch, lambda v: calls.append(v) or {"newer": False})
+    a = _app(monkeypatch, tmp_path=tmp_path, check=lambda v: calls.append(v) or {"newer": False})
     a.cfg.general["auto_update"] = False
     assert a._start_update_check() is None and calls == []
 
 
-def test_in_game_update_hidden_and_install_refused(monkeypatch):
-    a = _app(monkeypatch, lambda v: {"current": v, "latest": "9.0.0", "newer": True, "asset": "https://github.com/x.exe"})
+def test_in_game_update_hidden_and_install_refused(monkeypatch, tmp_path):
+    a = _app(monkeypatch, tmp_path=tmp_path, check=lambda v: {"current": v, "latest": "9.0.0", "newer": True, "asset": "https://github.com/x.exe"})
     a.update_info = {"current": "2.2.6", "latest": "9.0.0", "newer": True, "asset": "https://github.com/x.exe"}
     started = []
     monkeypatch.setattr(a.installer, "start", lambda *x, **k: started.append(x))
@@ -394,3 +416,18 @@ def test_in_game_update_hidden_and_install_refused(monkeypatch):
     assert a.api("update_check", {})["hold"] is True
     a.status = {"phase": "Lobby", "game": False}
     assert a.api("update_install", {}) == {"started": True} and started
+
+
+def test_pending_marker_goes_to_app_dir_not_repo(monkeypatch, tmp_path):
+    a = _app(monkeypatch, tmp_path=tmp_path, check=lambda v: {"newer": False})
+    a.update_info = {"current": "2.2.6", "latest": "9.0.0", "newer": True, "asset": "https://github.com/x.exe"}
+    got = {}
+    monkeypatch.setattr(a.installer, "start", lambda url, name, on_ready, **k: got.update(ready=on_ready))
+    a.api("update_install", {})
+    monkeypatch.setattr(updater.threading, "Timer", lambda *x, **k: type("T", (), {"start": lambda self: None})())
+    got["ready"]()
+    assert (tmp_path / updater.PENDING).exists()
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    assert not os.path.exists(os.path.join(root, updater.PENDING))
+    gi = open(os.path.join(root, ".gitignore"), encoding="utf-8").read().split()
+    assert "/" + updater.PENDING in gi

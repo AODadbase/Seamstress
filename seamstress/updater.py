@@ -2,9 +2,10 @@
 
 - 版本号先读 github.com/…/releases/latest 的跳转（不占 API 限额），失败再用 API。
 - 启动检查（StartupCheck）单独一个线程，最多 3 次，之后不再查；不做定期轮询。
-- 安装：App 先正常退出（要恢复游戏音量、关网易云），由一个等旧进程退出的小脚本接手：
-  Windows 跑静默安装器（.iss 里 `Check: WizardSilent` 那行装完拉起 Seamstress）；
-  Mac 挂载 dmg → 替换正在运行的 .app → 打开新版，任何一步失败都退回"打开 dmg"。
+- 安装：App 先正常退出（要恢复游戏音量、关网易云、落盘），之后——
+  Windows：退出清理的最后一步直接起静默安装器（不经过脚本解释器），随后进程结束；
+           .iss 里 `Check: WizardSilent` 那行装完拉起 Seamstress。
+  Mac：一个等旧进程退出的 bash 脚本挂载 dmg → 替换正在运行的 .app → 打开新版，任何一步失败都退回"打开 dmg"。
 """
 from __future__ import annotations
 
@@ -195,8 +196,8 @@ fallback() {
 }
 kill -0 "$PID" 2>/dev/null && fallback still_running      # 旧版 30 秒还没退：不在它脚下换文件
 hdiutil attach "$DMG" -nobrowse -readonly -noautoopen -mountpoint "$MNT" -quiet || fallback attach
-SRC="$(ls -d "$MNT"/*.app 2>/dev/null | head -n 1)"
-[ -n "$SRC" ] || fallback noapp
+SRC="$MNT/Seamstress.app"                            # 只认 Seamstress.app，不拷 dmg 里别的 app
+[ -f "$SRC/Contents/Info.plist" ] || fallback noapp
 rm -rf "$NEW" "$OLD"
 ditto "$SRC" "$NEW" || fallback copy
 mv "$APP" "$OLD" || fallback move_old
@@ -211,19 +212,36 @@ open "$APP"
 """
 
 
-def win_command(installer: str, pid: int, log_path: str, relaunch: str = "") -> list:
-    """等旧进程退出（最多 30 秒）再跑安装器；装完由 .iss 的 `Check: WizardSilent` 那行拉起 Seamstress。
+WIN_ARGS = ["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS"]
+_pending_installer: list | None = None
+
+
+def win_command(installer: str, log_path: str) -> list:
+    """装完由 .iss 的 `Check: WizardSilent` 那行拉起 Seamstress。
 
     用 /SILENT（不是 /VERYSILENT）：退出到重新拉起之间有安装进度窗，用户不会以为闪退。
+    不经过 PowerShell / cmd 之类的脚本解释器（未签名程序起隐藏的脚本再跑安装包，是杀毒软件最常拦的模式）。
+    """
+    return [installer, *WIN_ARGS, f"/LOG={log_path}"]
+
+
+def launch_pending():
+    """Windows：退出清理全部做完后、进程结束前的最后一步，才启动安装器（之后立刻 os._exit）。
+
     旧版是"先起安装器、1.5 秒后退出"，安装器和正在收尾的 Seamstress 抢文件，可能装失败、也就不会拉起。
     """
-    q = lambda s: "'" + s.replace("'", "''") + "'"          # PowerShell 单引号字符串
-    args = f'/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /LOG="{log_path}"'
-    ps = (f"try {{ Wait-Process -Id {int(pid)} -Timeout 30 -ErrorAction Stop }} catch {{}}; "
-          f"$p = Start-Process -FilePath {q(installer)} -ArgumentList {q(args)} -PassThru -Wait")
-    if relaunch:                                 # 安装失败 / 被取消：把旧版重新打开，别让软件"消失"
-        ps += f"; if ($p.ExitCode -ne 0) {{ Start-Process -FilePath {q(relaunch)} }}"
-    return ["powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ps]
+    global _pending_installer
+    cmd, _pending_installer = _pending_installer, None
+    if not cmd:
+        return False
+    try:
+        subprocess.Popen(cmd, close_fds=True,
+                         creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+        log.info("已启动安装器：%s", cmd[0])
+        return True
+    except Exception as e:
+        log.warning("启动安装器失败：%s", e)
+        return False
 
 
 def _ok_url(url: str) -> bool:
@@ -300,10 +318,8 @@ class Installer:
     def _launch(self, dest: str, log_path: str) -> bool:
         """交给外部脚本；True = 接下来 App 要退出。"""
         if sys.platform == "win32":
-            # 不开控制台窗口；独立进程组，Seamstress 退出后它接着跑
-            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-            relaunch = sys.executable if getattr(sys, "frozen", False) else ""
-            subprocess.Popen(win_command(dest, os.getpid(), log_path, relaunch), close_fds=True, creationflags=flags)
+            global _pending_installer
+            _pending_installer = win_command(dest, log_path)   # App 退出清理完再起（launch_pending）
             return True
         if sys.platform == "darwin":
             app = mac_app_path()
