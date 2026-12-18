@@ -443,8 +443,10 @@ def test_e2e_report_images_and_order(fx):
     v2, files = P.webhook_v2(rep, "zh", {})
     assert v2["flags"] == P.F_V2 and v2["allowed_mentions"] == {"parse": []}
     tr = f"trends-{rep.game_id}.png"                                        # round 3：每人走势 = 第二张图
-    assert [n for n, _b in files] == [f"card-{rep.game_id}.png", tr, "matrix.png"] and all(b[:8] == PNG and len(b) < 1024 * 1024 for _n, b in files)
-    card = f"card-{rep.game_id}.png"
+    # 2.2.x：整卡附件是动图（胜 / 负字标扫光）；其余仍是 PNG
+    assert [n for n, _b in files] == [f"card-{rep.game_id}.gif", tr, "matrix.png"] and all(len(b) < 1024 * 1024 for _n, b in files)
+    assert files[0][1][:6] == b"GIF89a" and all(b[:8] == PNG for _n, b in files[1:])
+    card = f"card-{rep.game_id}.gif"
     assert [(x["id"], x["filename"]) for x in v2["attachments"]] == [(0, card), (1, tr), (2, "matrix.png")]
     a, b, c = v2["components"]
     assert a["accent_color"] == P.accent(rep) and not any("spoiler" in x for x in (a, b, c))   # 2026-12-18：不再剧透

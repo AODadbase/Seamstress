@@ -172,23 +172,23 @@ def check() -> list[str]:
 # 战报图字体（R210 round 2）：owner 觉得系统字体（雅黑 / 苹方）生硬，而且 Win / Mac 不一样 → 三套 OFL 字体的子集随包走，
 # 两个平台画出来完全相同。角色与文件登记在 `seamstress/charts.py` 的 REPORT_FONTS（改字体只改那张表 + 重新跑本工具）。
 #   展示字（只画结果字标）  Smiley Sans Oblique 得意黑        → report-display.ttf
-#   正文 400 / 500          Noto Sans SC Regular / Medium     → report-sans-400.ttf / report-sans-500.ttf
-#   数字 500 / 600          Barlow Semi Condensed Medium / SemiBold → report-num-500.ttf / report-num-600.ttf
-# 用法：python3 tools/subset_font.py --report-src <放着原版 ttf 的目录>      # 生成 5 个子集
+#   正文 400                Noto Sans SC Regular              → report-sans-400.ttf
+#   名字（正文 500）        Smiley Sans Oblique 得意黑        → report-name.ttf（2.2.x 战报字体 P1：名字和字标一个气质）
+#   数字                    Chakra Petch Bold Italic          → report-num.ttf（2.2.x P1：机甲斜体数字；500 / 600 同一个文件）
+# 用法：python3 tools/subset_font.py --report-src <放着原版 ttf 的目录>      # 生成子集（目录里没有原版的那一项跳过，保留已提交的文件）
 #       python3 tools/subset_font.py --check                                   # 连同粉笔字体一起校验
-# OFL：三套都是 SIL OFL 1.1。得意黑的 OFL.txt 声明保留名 "Smiley" / "得意黑"，思源 / Noto 的版权行带保留名 "Source"，
-# Barlow 没有保留名。子集是修改版 → 一律改名为 "Seamstress Report …"（name 表只留版权 0 与许可 13 / 14 原文），
+# OFL：都是 SIL OFL 1.1。得意黑的 OFL.txt 声明保留名 "Smiley" / "得意黑"，思源 / Noto 的版权行带保留名 "Source"，
+# Chakra Petch 没有保留名。子集是修改版 → 一律改名为 "Seamstress Report …"（name 表只留版权 0 与许可 13 / 14 原文），
 # 文件名也不含保留名。各自的版权行 + OFL 全文在 `seamstress/ui/assets/licenses/`（OFL-1.1.txt 与 FONTS-NOTICE.txt）。
 # =====================================================================================================
 REPORT = {
     # 输出文件: (原版文件名, 家族名, 样式, 预算字节, 字符集函数名)
     "report-display.ttf": ("SmileySans-Oblique.ttf", "Seamstress Report Display", "Regular", 40 * 1024, "display_chars"),
     "report-sans-400.ttf": ("NotoSansSC-400.ttf", "Seamstress Report Sans", "Regular", 2400 * 1024, "sans400_chars"),
-    "report-sans-500.ttf": ("NotoSansSC-500.ttf", "Seamstress Report Sans Medium", "Regular", 1400 * 1024, "sans500_chars"),
-    "report-num-500.ttf": ("BarlowSemiCondensed-Medium.ttf", "Seamstress Report Num Medium", "Regular", 24 * 1024, "num_chars"),
-    "report-num-600.ttf": ("BarlowSemiCondensed-SemiBold.ttf", "Seamstress Report Num SemiBold", "Regular", 24 * 1024, "num_chars"),
+    "report-name.ttf": ("SmileySans-Oblique.ttf", "Seamstress Report Name", "Regular", 2000 * 1024, "sans500_chars"),
+    "report-num.ttf": ("ChakraPetch-BoldItalic.ttf", "Seamstress Report Num", "Regular", 40 * 1024, "num_chars"),
 }
-REPORT_RESERVED = ("Smiley", "得意黑", "Source", "Noto", "Barlow")      # 改名后的 name 表里不该再出现的名字（版权 / 许可行除外）
+REPORT_RESERVED = ("Smiley", "得意黑", "Source", "Noto", "Chakra")      # 改名后的 name 表里不该再出现的名字（版权 / 许可行除外）
 LATIN = "".join(chr(c) for c in range(0x20, 0x7F)) + "".join(chr(c) for c in range(0xA0, 0x180))
 CJK_PUNCT = ("".join(chr(c) for c in range(0x3000, 0x3100)) + "".join(chr(c) for c in range(0xFF01, 0xFFEF))
              + "—…·“”‘’−–×•‥※→←↑↓°‰€")
@@ -246,8 +246,10 @@ def sans400_chars() -> str:
 
 
 def sans500_chars() -> str:
-    """名字用的 Medium：GB2312 一级字 + 假名 + 拉丁；不在里面的字先回退到 400 子集（全 GB2312），再回退系统字体。"""
-    return "".join(sorted(set(LATIN) | set(CJK_PUNCT) | set(_gb2312(False)) | set(EXTRA_HAN)))
+    """名字 / 称号（report-name，得意黑）：全部 GB2312（一级 + 二级）+ 我们自己写的每个字 + 拉丁。
+    George 2026-12-18：「无瑕」的「瑕」是二级字，以前只收一级 → 这一个字回退到正文字体，字形不一致。
+    得意黑没有假名 / 谚文：那种名字整串改用正文字体（charts._Type.runs 的整串回退），不会一串里混两种字体。"""
+    return "".join(sorted(set(LATIN) | set(CJK_PUNCT) | set(_gb2312(True)) | set(EXTRA_HAN) | set("".join(report_strings()))))
 
 
 def num_chars() -> str:
@@ -269,6 +271,9 @@ def build_report(src_dir: str) -> None:
     from fontTools.ttLib import TTFont
     os.makedirs(OUT_DIR, exist_ok=True)
     for out, (src, family, style, _budget, fn) in REPORT.items():
+        if not os.path.exists(os.path.join(src_dir, src)):
+            print(f"{out}: 跳过（{src_dir} 里没有 {src}，保留已提交的文件）")
+            continue
         chars = globals()[fn]()
         opts = subset.Options()
         opts.layout_features = ["kern", "locl"]
@@ -287,7 +292,7 @@ def build_report(src_dir: str) -> None:
 
 
 def check_report() -> list[str]:
-    """战报图字体：5 个子集都在、不超预算、改过名、我们自己写的每个字都有字形。"""
+    """战报图字体：4 个子集都在、不超预算、改过名、我们自己写的每个字都有字形。"""
     from fontTools.ttLib import TTFont
     errs = []
     cmaps = {}
@@ -311,13 +316,19 @@ def check_report() -> list[str]:
     miss = sorted(c for c in need if ord(c) not in cmaps["report-sans-400.ttf"])
     if miss:
         errs.append("report-sans-400 缺字：" + "".join(miss))
+    miss = sorted(c for c in need if ord(c) not in cmaps["report-name.ttf"] and c not in CJK_PUNCT and ord(c) > 0x2E7F
+                  and not ("\u3040" <= c <= "\u30ff"))                # 名字 / 称号字体：我们写的汉字都要有（假名除外，整串回退）
+    if miss:
+        errs.append("report-name 缺字：" + "".join(miss))
+    miss = sorted(c for c in _gb2312(True) if ord(c) not in cmaps["report-name.ttf"])
+    if miss:
+        errs.append("report-name 缺 GB2312 字：" + "".join(miss[:40]))
     miss = sorted(c for c in display_chars() if not c.isspace() and ord(c) not in cmaps["report-display.ttf"])
     if miss:
         errs.append("report-display 缺字：" + "".join(miss))
-    for out in ("report-num-500.ttf", "report-num-600.ttf"):
-        miss = sorted(c for c in "0123456789#/:+−-–.%·…" if ord(c) not in cmaps[out])
-        if miss:
-            errs.append(f"{out} 缺字：" + "".join(miss))
+    miss = sorted(c for c in "0123456789#/:+−-–.%·…" if ord(c) not in cmaps["report-num.ttf"])
+    if miss:
+        errs.append("report-num 缺字：" + "".join(miss))
     return errs
 
 
@@ -325,7 +336,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--src", help="LXGWWenKai-Regular.ttf（原版，开发期下载，不进仓库）")
     ap.add_argument("--check", action="store_true")
-    ap.add_argument("--report-src", help="放着 SmileySans / NotoSansSC / BarlowSemiCondensed 原版 ttf 的目录（开发期下载，不进仓库）")
+    ap.add_argument("--report-src", help="放着 SmileySans / NotoSansSC / ChakraPetch 原版 ttf 的目录（开发期下载，不进仓库）")
     a = ap.parse_args()
     if a.report_src:
         build_report(a.report_src)

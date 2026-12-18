@@ -36,10 +36,10 @@ BANNED_SOURCE = ("communitydragon", "ddragon.leagueoflegends.com")
 BANNED_SOURCE_CI = ("communitydragon", "ddragon")          # test_10 用：小写后做子串匹配
 BUDGET = 1_500_000          # ⑦ 新增素材合计（字节）；战报图字体另算（见下）
 # R210 round 2（George 2026-12-15："字体有点生硬，换个更好看的字体"）：战报图不再读系统字体，改带 OFL 字体子集
-# （得意黑字标 + Noto Sans SC 400 / 500 + Barlow Semi Condensed 500 / 600，Win / Mac 出图逐像素相同）。中文正文字体两个字重
+# （得意黑字标 / 名字 + Noto Sans SC 400 + Chakra Petch 数字（2.2.x 战报字体 P1），Win / Mac 出图逐像素相同）。中文正文字体加名字字体
 # 就超过了 ⑦ 的 1.5 MB，所以单独给一个上限；其余新增素材仍按 BUDGET 算。
 REPORT_FONT_PREFIX = "seamstress/ui/assets/fonts/report-"
-REPORT_FONT_BUDGET = 3_700_000
+REPORT_FONT_BUDGET = 4_400_000      # 2.2.x：名字 / 称号字体（得意黑）收全部 GB2312，不再缺二级字
 SOURCE_EXT = (".html", ".js", ".css")
 
 

@@ -1020,7 +1020,7 @@
    "modified": true,
    "c2pa": false,
    "notes": "subset of Smiley Sans Oblique v2.0.1 (result wordmark only) by tools/subset_font.py; renamed 'Seamstress Report Display' (OFL Reserved Font Names: Smiley / 得意黑); copyright notices and OFL text shipped as seamstress/ui/assets/licenses/FONTS-NOTICE.txt",
-   "sha256": "62e2ac4ad8c5e47c8fa60d7f1a3a9f1d5b88b28c4804d610952fbed9385ffad6"
+   "sha256": "d1be1283cd4112acf8d5d6a895b67f905817fc5086ee99d10ec4caa2d2598f24"
   },
   {
    "file": "seamstress/ui/assets/fonts/report-sans-400.ttf",
@@ -1033,34 +1033,24 @@
    "sha256": "b24aebd2a4f250d9ca9c2313e5c69670b17183fac57ea75cabbc7d1e6fc3cb0f"
   },
   {
-   "file": "seamstress/ui/assets/fonts/report-sans-500.ttf",
-   "source_url": "https://github.com/notofonts/noto-cjk",
-   "author": "Adobe; Google (Noto Sans SC)",
+   "file": "seamstress/ui/assets/fonts/report-name.ttf",
+   "source_url": "https://github.com/atelier-anchor/smiley-sans",
+   "author": "atelierAnchor",
    "license": "OFL-1.1",
    "modified": true,
    "c2pa": false,
-   "notes": "subset of Noto Sans SC Medium v2.004 (GB2312 level 1 + kana + Latin) by tools/subset_font.py; renamed 'Seamstress Report Sans Medium' (OFL Reserved Font Name: Source); copyright notices and OFL text shipped as seamstress/ui/assets/licenses/FONTS-NOTICE.txt",
-   "sha256": "06ad6238e764f659fd4933e0d10dfc0275b5c68075d4ae39d0fc4055a7f5e9bb"
+   "notes": "subset of Smiley Sans Oblique v2.0.1 (GB2312 + Latin; player names and titles on report images) by tools/subset_font.py; renamed 'Seamstress Report Name' (OFL Reserved Font Names: Smiley / 得意黑); copyright notices and OFL text shipped as seamstress/ui/assets/licenses/FONTS-NOTICE.txt",
+   "sha256": "0a9347c5a5301239148ba7e7f69cff1352f3a37dec3b1ed49a6cd8c1115dd30c"
   },
   {
-   "file": "seamstress/ui/assets/fonts/report-num-500.ttf",
-   "source_url": "https://github.com/jpt/barlow",
-   "author": "The Barlow Project Authors",
+   "file": "seamstress/ui/assets/fonts/report-num.ttf",
+   "source_url": "https://github.com/m4rc1e/Chakra-Petch",
+   "author": "The Chakra Petch Project Authors",
    "license": "OFL-1.1",
    "modified": true,
    "c2pa": false,
-   "notes": "subset of Barlow Semi Condensed Medium v1.408 (digits and numeric punctuation) by tools/subset_font.py; renamed 'Seamstress Report Num Medium'; copyright notices and OFL text shipped as seamstress/ui/assets/licenses/FONTS-NOTICE.txt",
-   "sha256": "af786bf1879aaca8003448ca36aabe2f71858affa234b62a9e527a238c79ed7f"
-  },
-  {
-   "file": "seamstress/ui/assets/fonts/report-num-600.ttf",
-   "source_url": "https://github.com/jpt/barlow",
-   "author": "The Barlow Project Authors",
-   "license": "OFL-1.1",
-   "modified": true,
-   "c2pa": false,
-   "notes": "subset of Barlow Semi Condensed SemiBold v1.408 (digits and numeric punctuation) by tools/subset_font.py; renamed 'Seamstress Report Num SemiBold'; copyright notices and OFL text shipped as seamstress/ui/assets/licenses/FONTS-NOTICE.txt",
-   "sha256": "86ba22017dbfa3784c1685ff79c45307bfda2e712d846e161142e05d113d9a96"
+   "notes": "subset of Chakra Petch Bold Italic v1.000 (digits and numeric punctuation) by tools/subset_font.py; renamed 'Seamstress Report Num'; copyright notices and OFL text shipped as seamstress/ui/assets/licenses/FONTS-NOTICE.txt",
+   "sha256": "a913079b920fda1c10d032d12aff20a31a7da3af7a943c151f891c8d3237e982"
   }
  ]
 }

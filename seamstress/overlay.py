@@ -51,12 +51,13 @@ def opacity_setting(g: dict) -> float:
     return round(max(0.4, min(1.0, v)), 2)
 
 
-def _uri(png: bytes | None) -> str | None:
-    return ("data:image/png;base64," + base64.b64encode(png).decode()) if png else None
+def _uri(png: bytes | None, mime: str = "image/png") -> str | None:
+    return (f"data:{mime};base64," + base64.b64encode(png).decode()) if png else None
 
 
 def build_report(rep, lang: str = "zh", comments: bool = True) -> dict | None:
-    """赛后小窗的内容：{"head", "radar", "trends", "card"}（图是 data URI）。左边雷达；右边一格在"走势"和"排名"
+    """赛后小窗的内容：{"head", "radar", "trends", "card", "card_motion"}（图是 data URI；card_motion = 同一张整卡的动态 WebP，
+    胜 / 负字标扫光，页面在动效"完整"时用它）。左边雷达；右边一格在"走势"和"排名"
     （Discord 排名整卡：排名 + 领先曲线 + 短评）之间切换。没有评分（重开 / 练习）或一张图都画不出 → None。
     comments = 整卡画不画短评（设置开着、并且短评已经到了）。"""
     from . import charts, postgame as P
@@ -67,7 +68,7 @@ def build_report(rep, lang: str = "zh", comments: bool = True) -> dict | None:
     if me is None:
         return None
     lang = charts._lang(lang)
-    radar = trends = card = None
+    radar = trends = card = moving = None
     total = trank = n_all = None
     try:
         rows_all = charts.rank_rows_from_report(rep, "all", lang)
@@ -96,8 +97,10 @@ def build_report(rep, lang: str = "zh", comments: bool = True) -> dict | None:
             log.warning("赛后小窗：走势图生成失败", exc_info=True)
     try:                                                  # 排名整卡（与 Discord 主图同一个渲染器；斗魂 = 全场）
         crows = rows_all if arena else charts.rank_rows_from_report(rep, "mine", lang)
-        card = charts.render_card(crows, charts.head_from_report(rep, lang), lang, curve, "wide",
-                                  comments=bool(comments and P.comments_ready(rep)))
+        info: dict = {}
+        card = charts.render_card(crows, charts.head_from_report(rep, lang), lang, curve, "wide", info,
+                                  comments=bool(comments and P.comments_ready(rep)), motion="webp")
+        moving = info.get("motion")
     except Exception:
         log.warning("赛后小窗：排名整卡生成失败", exc_info=True)
     if not radar and not trends and not card:
@@ -106,7 +109,8 @@ def build_report(rep, lang: str = "zh", comments: bool = True) -> dict | None:
             "mode": P.queue_label(rep, lang), "len": round(rep.length or 0),
             "champion": me.champion, "k": me.kills, "d": me.deaths, "a": me.assists,
             "total": total, "trank": trank, "n_all": n_all}
-    return {"head": head, "radar": _uri(radar), "trends": _uri(trends), "card": _uri(card), "game_id": rep.game_id}
+    return {"head": head, "radar": _uri(radar), "trends": _uri(trends), "card": _uri(card),
+            "card_motion": _uri(moving, "image/webp") if card else None, "game_id": rep.game_id}
 
 
 def _sized(rp: dict | None) -> tuple[int, int]:
@@ -425,7 +429,8 @@ class Overlay:
                    "opacity": opacity_setting(g)}
             if full:
                 rp = self.report or {}
-                out.update({"head": rp.get("head"), "radar": rp.get("radar"), "trends": rp.get("trends"), "card": rp.get("card")})
+                out.update({"head": rp.get("head"), "radar": rp.get("radar"), "trends": rp.get("trends"), "card": rp.get("card"),
+                            "card_motion": rp.get("card_motion")})
         return out
 
     # ---- 鼠标穿透：赛后小窗要能点 × 和悬停暂停，所以一律关掉（旧设置 overlay_clickthrough 不再生效） ----

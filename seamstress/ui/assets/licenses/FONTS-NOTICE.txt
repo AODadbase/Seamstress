@@ -6,20 +6,20 @@ Each is a Modified Version under the SIL Open Font License 1.1 and has been rena
 so that no Reserved Font Name is used. The fonts are bundled with the app only to draw report images; they are
 not sold by themselves. The original, complete fonts are available from the links below.
 
-1. report-display.ttf   (family name: Seamstress Report Display)
-   Subset of Smiley Sans (得意黑) Oblique, version 2.0.1
+1. report-display.ttf, report-name.ttf   (family names: Seamstress Report Display, Seamstress Report Name)
+   Subsets of Smiley Sans (得意黑) Oblique, version 2.0.1
    Copyright (c) 2022-2024 atelierAnchor (https://atelier-anchor.com), with Reserved Font Name "Smiley" and "得意黑".
    https://github.com/atelier-anchor/smiley-sans
 
-2. report-sans-400.ttf, report-sans-500.ttf   (family names: Seamstress Report Sans, Seamstress Report Sans Medium)
-   Subsets of Noto Sans SC Regular / Medium, version 2.004
+2. report-sans-400.ttf   (family name: Seamstress Report Sans)
+   Subset of Noto Sans SC Regular, version 2.004
    (c) 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.
    https://github.com/notofonts/noto-cjk
 
-3. report-num-500.ttf, report-num-600.ttf   (family names: Seamstress Report Num Medium, Seamstress Report Num SemiBold)
-   Subsets of Barlow Semi Condensed Medium / SemiBold, version 1.408
-   Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow)
-   https://github.com/jpt/barlow
+3. report-num.ttf   (family name: Seamstress Report Num)
+   Subset of Chakra Petch Bold Italic, version 1.000
+   Copyright 2018 The Chakra Petch Project Authors (https://github.com/m4rc1e/Chakra-Petch)
+   https://github.com/m4rc1e/Chakra-Petch
 
 These Font Software are licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

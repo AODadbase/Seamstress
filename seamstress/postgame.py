@@ -2467,15 +2467,21 @@ def ach_views(rep: Report, lang: str = "zh", limit: int = 1500) -> dict:
     return out
 
 
-def card_name(rep: Report, rev: str = "base") -> str:
-    """整卡附件的文件名：`card-<match>.png`；短评晚到、编辑替换后 `card-<match>-cm.png`（换名字 Discord 才会换图）。"""
+def _mime(name: str) -> str:
+    """附件的 content-type：整卡动图是 .gif，其余都是 PNG。"""
+    return "image/gif" if str(name).lower().endswith(".gif") else "image/png"
+
+
+def card_name(rep: Report, rev: str = "base", ext: str = "png") -> str:
+    """整卡附件的文件名：`card-<match>.png`；短评晚到、编辑替换后 `card-<match>-cm.png`（换名字 Discord 才会换图）。
+    ext = "gif"：动态字标版（2.2.x）。"""
     mid = re.sub(r"[^0-9A-Za-z]", "", str(rep.game_id or "")) or "0"
-    return f"card-{mid}{'-cm' if rev == 'cm' else ''}.png"
+    return f"card-{mid}{'-cm' if rev == 'cm' else ''}.{ext}"
 
 
 def card_bundle(rep: Report, lang: str = "zh", g: dict | None = None, comments: bool | None = None) -> dict:
     """整局图（机器人和 Webhook 共用，只画一次）：
-    {"card": bytes | None, "alt": 替代文字, "info": {"w","h","layout","comment_rows","rev"}, "comments": 这次画不画短评,
+    {"card": bytes | None, "motion": 同一张卡的 GIF 动图 | None（2.2.x）, "alt": 替代文字, "info": {"w","h","layout","comment_rows","rev"}, "comments": 这次画不画短评,
      "status": 规格的 comments.status, "curve": 整卡失败时的曲线分图 | None, "matrix": bytes | None,
      "best": (自家各维最高, 全场各维最高)}。设置 `discord_radar` 关 / 没评分 → 图都是空的。
     comments：None = 按设置 `discord_comments` 且短评已到；False = 强制不画（首发的无短评卡）。"""
@@ -2484,7 +2490,7 @@ def card_bundle(rep: Report, lang: str = "zh", g: dict | None = None, comments: 
     lang = _lang(lang)
     on = comments_setting(g)
     say = on and comments_ready(rep) and comments is not False
-    out = {"card": None, "alt": "", "info": {}, "comments": say, "status": commentary.status(rep, on), "curve": None,
+    out = {"card": None, "motion": None, "alt": "", "info": {}, "comments": say, "status": commentary.status(rep, on), "curve": None,
            "matrix": None, "best": ("", ""), "trends": None, "trends_alt": "", "layout": "wide", "trend": None}
     if not rated(rep) or (rep.score8 or {}).get("remake"):
         return out
@@ -2513,9 +2519,11 @@ def card_bundle(rep: Report, lang: str = "zh", g: dict | None = None, comments: 
         head = charts.head_from_report(rep, lang)
         rows = charts.rank_rows_from_report(rep, "all" if arena else "mine", lang)
         info: dict = {}
-        png = charts.render_card(rows, head, lang, curve, layout, info, comments=say)
+        png = charts.render_card(rows, head, lang, curve, layout, info, comments=say, motion="gif")
+        gif = info.pop("motion", None)
         if png and len(png) <= IMG_MAX:
             out["card"], out["info"] = png, info
+            out["motion"] = gif if gif and len(gif) <= IMG_MAX else None      # 2.2.x：同一张卡的动图（胜 / 负字标扫光）
             out["alt"] = charts.card_alt(rows, head, lang, curve, by_ai=(rep.comments or {}).get("by") == "ai",
                                          comments=bool(info.get("comment_rows")))
     except Exception as e:                       # 画图失败不能影响战报本身
@@ -2588,9 +2596,10 @@ def webhook_v2(rep: Report, lang: str = "zh", g: dict | None = None, pack: dict 
         pack = pack or card_bundle(rep, lang, g)
         a = []
         if pack["card"]:
-            name = card_name(rep, rev)                         # 首发 card-<match>.png；短评晚到、编辑替换时 rev = "cm"
+            moving = pack.get("motion")                        # 2.2.x：有动图就发动图（Discord 里自动播放）
+            name = card_name(rep, rev, "gif" if moving else "png")   # 首发 card-<match>.png；短评晚到、编辑替换时 rev = "cm"
             a.append(gal(name, pack["alt"]))
-            files.append((name, pack["card"]))
+            files.append((name, moving or pack["card"]))
         else:
             a.append(text(text_fallback(rep, lang, pack["comments"])))
             if pack["curve"]:
@@ -2994,7 +3003,7 @@ V2_FALLBACK = (400, 403, 405, 413, 415, 422)      # V2 请求被拒（消息没�
 def _multipart(url: str, payload: dict, files: list, timeout: float):
     if files:
         return requests.post(url, data={"payload_json": json.dumps(payload, ensure_ascii=False)},
-                             files={f"files[{i}]": (n, b, "image/png") for i, (n, b) in enumerate(files)}, timeout=max(timeout, 15))
+                             files={f"files[{i}]": (n, b, _mime(n)) for i, (n, b) in enumerate(files)}, timeout=max(timeout, 15))
     return requests.post(url, json=payload, timeout=timeout)
 
 
@@ -3020,7 +3029,7 @@ def edit_discord(url: str, message_id: str, payload: dict, files: list, v2: bool
     try:
         for attempt in (0, 1):
             r = requests.patch(target, data={"payload_json": json.dumps(payload, ensure_ascii=False)},
-                               files={f"files[{i}]": (n, b, "image/png") for i, (n, b) in enumerate(files)}, timeout=timeout)
+                               files={f"files[{i}]": (n, b, _mime(n)) for i, (n, b) in enumerate(files)}, timeout=timeout)
             if r.status_code != 429 or attempt:
                 break
             try:
