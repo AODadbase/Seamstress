@@ -7,7 +7,12 @@
 - `f:<family>:<silver|gold|prism>` 该族里**第一个**（门槛最低的）达到该档的成就；
 - `n:<personal|team|champion|hidden|prism|all>:<k>` 已解锁的该类成就数 ≥ k；
 - `own:<gold|prism>:<k>`         已拥有该档名人堂称号 ≥ k；
-- `cs:<alias>`                   某英雄的彩蛋（`cs_secret@<cid>`，按 alias 找 cid；没有英雄目录时不满足）。
+- `cs:<alias>`                   某英雄的彩蛋（`cs_secret@<cid>`，按 alias 找 cid；没有英雄目录时不满足）；
+- `any(<条件>|<条件>[|…])`        任一组（主线 3 ①b，George 2026-12-18）：2–4 个上面的条件，满足任一即可；不嵌套。
+
+长期目标规则（主线 3，George 2026-12-18）：成就目录里 `beyond` 的成就（ach_standard.BEYOND，预计 > 3,000 局）
+不得作为单独条件出现；可以出现在任一组里，但同组至少一项不是 beyond；同组的可选项不能是同一族（同一条成就链）的不同档。
+`check()` 逐条核对；`BEYOND_ALLOW` 是改条件之前暂时放过的旧引用（名人堂线程改 REGROUP.md 结论时删掉）。
 
 位置族按 Amendment 7 / gate P4a 第 3 条用小写（`role_top` 等；E.10 表里写的是 `role_TOP`）。
 import 时：数量 == `coins.FAME_TOTAL`、id 稳定且以 `hf_` 开头、条件逐条能解析、`achgen.check_unique(extra={"fame": …})`。
@@ -151,9 +156,27 @@ def rarity(tid: str) -> str:
 
 
 # ---------------------------------------------------------------- DSL
+ANY_MIN, ANY_MAX = 2, 4
+
+# 改条件之前暂时放过的 beyond 引用：(称号 id, 条件原文)。名人堂线程按 REGROUP.md 结论改条件后删掉对应行。
+BEYOND_ALLOW = frozenset({
+    ("hf_five_spools", "a:fr_five_1"),
+    ("hf_midnight", "a:sp_midnight_penta"),
+})
+
+
 def parse(cond: str) -> dict:
-    """一条条件 → {"kind": ach|family|count|own|secret, …}。写错 → ValueError（import 时就报）。"""
-    head, _sep, rest = str(cond).partition(":")
+    """一条条件 → {"kind": ach|family|count|own|secret|any, …}。写错 → ValueError（import 时就报）。"""
+    cond = str(cond)
+    if cond.startswith("any(") and cond.endswith(")"):
+        items = cond[4:-1].split("|")
+        if not ANY_MIN <= len(items) <= ANY_MAX:
+            raise ValueError(f"bad fame condition (any needs {ANY_MIN}-{ANY_MAX} items): {cond!r}")
+        subs = [parse(x) for x in items]
+        if any(q["kind"] == "any" for q in subs):
+            raise ValueError(f"bad fame condition (nested any): {cond!r}")
+        return {"kind": "any", "items": subs, "conds": items}
+    head, _sep, rest = cond.partition(":")
     parts = rest.split(":") if rest else []
     if head == "a" and len(parts) == 1 and parts[0]:
         return {"kind": "ach", "id": parts[0]}
@@ -169,12 +192,13 @@ def parse(cond: str) -> dict:
 
 
 def family_first(cat, family: str, tier: str) -> dict | None:
-    """该族里第一个（门槛最低的）达到该档的成就定义。索引按目录对象缓存（目录只读，换英雄目录会换对象）。"""
+    """该族里第一个（门槛最低的）达到该档的成就定义。索引按目录对象缓存（目录只读，换英雄目录会换对象）。
+    档位按 `rarity0`（主线 3 ① 改标签之前的原档位）：改标签不改变名人堂条件指向哪一条成就。"""
     idx = getattr(cat, "_fame_first", None)
     if idx is None:
         idx = {}
         for e in cat.entries:
-            k = (e["family"], e["rarity"])
+            k = (e["family"], e.get("rarity0", e["rarity"]))
             cur = idx.get(k)
             if cur is None or (e.get("need", 0), e["id"]) < (cur.get("need", 0), cur["id"]):
                 idx[k] = e
@@ -185,8 +209,23 @@ def family_first(cat, family: str, tier: str) -> dict | None:
     return idx.get((family, tier))
 
 
+def target(cat, q: dict) -> dict | None:
+    """一条（非 any）条件指向的成就定义：a: → 那条；f: → 族里第一个达到该档的；其余（计数 / 称号 / 彩蛋）→ None。"""
+    if q["kind"] == "ach":
+        return cat.get(q["id"])
+    if q["kind"] == "family":
+        return family_first(cat, q["family"], q["tier"])
+    return None
+
+
+def _beyond(cat, q: dict) -> bool:
+    e = target(cat, q)
+    return bool(e and e.get("beyond"))
+
+
 def check(cat=None) -> list:
-    """逐条解析并核对引用（id / family / 档位存在）；返回问题列表（空 = 全对）。cs: 只核对写法（英雄目录运行时才有）。"""
+    """逐条解析并核对引用（id / family / 档位存在）和长期目标规则；返回问题列表（空 = 全对）。
+    cs: 只核对写法（英雄目录运行时才有；彩蛋不是 beyond）。"""
     cat = cat if cat is not None else A.build()
     bad = []
     for tid, _zh, _en, _r, conds in TITLES:
@@ -196,10 +235,19 @@ def check(cat=None) -> list:
             except ValueError as e:
                 bad.append(f"{tid}: {e}")
                 continue
-            if q["kind"] == "ach" and cat.get(q["id"]) is None:
-                bad.append(f"{tid}: unknown achievement {q['id']}")
-            elif q["kind"] == "family" and family_first(cat, q["family"], q["tier"]) is None:
-                bad.append(f"{tid}: no {q['tier']} tier in family {q['family']}")
+            for sub in (q["items"] if q["kind"] == "any" else [q]):
+                if sub["kind"] == "ach" and cat.get(sub["id"]) is None:
+                    bad.append(f"{tid}: unknown achievement {sub['id']}")
+                elif sub["kind"] == "family" and family_first(cat, sub["family"], sub["tier"]) is None:
+                    bad.append(f"{tid}: no {sub['tier']} tier in family {sub['family']}")
+            if q["kind"] == "any":
+                if all(_beyond(cat, sub) for sub in q["items"]):
+                    bad.append(f"{tid}: every option of {c} is a long-term (beyond) achievement")
+                fams = [e["family"] for e in (target(cat, sub) for sub in q["items"]) if e]
+                if len(fams) != len(set(fams)):
+                    bad.append(f"{tid}: options of {c} are tiers of the same achievement chain")
+            elif _beyond(cat, q) and (tid, c) not in BEYOND_ALLOW:
+                bad.append(f"{tid}: {c} is a long-term (beyond) achievement; put it in any(...) with a reachable option")
     return bad
 
 

@@ -117,7 +117,7 @@ def test_every_condition_parses_and_references_exist():
 def test_family_first_is_lowest_threshold_of_tier():
     cat = A.build()
     e = FC.family_first(cat, "kills", A.GLD)
-    golds = [x for x in cat.entries if x["family"] == "kills" and x["rarity"] == A.GLD]
+    golds = [x for x in cat.entries if x["family"] == "kills" and x["rarity0"] == A.GLD]   # 按原档位（主线 3 ①）
     assert e["need"] == min(x["need"] for x in golds)
     assert FC.family_first(cat, "nope", A.GLD) is None
 

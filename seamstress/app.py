@@ -316,6 +316,10 @@ class CoinHub:
             got += self.coins.welcome(backfill)            # 已领过（legacy_done）→ 0；backfill None → 开张礼 1200；补解锁不逐个发币
             if backfill is not None:
                 self.hof.claim_legacy()                    # welcome 成功以后（或 coins.json 早已领过）才标记
+            std = self.hof.std_pending()                   # 主线 3 ①：难度标准升级补记的新手首档，一条流水
+            if std:
+                got += self.coins.unlocks([self.hof.unlock_item(a) for a in std], source="meta")
+                self.hof.claim_std()
             got += self.coins.launch()
             self.settle()
             return got

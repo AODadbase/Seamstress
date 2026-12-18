@@ -84,6 +84,14 @@ def req_row(cond: str, ctx: AchCtx, owned=()) -> dict:
     没触发的隐藏成就只给"一个隐藏成就（解锁后显示）"，不给 id、名字和提示（E.10 / B.0.9）。"""
     q = FC.parse(cond)
     k = q["kind"]
+    if k == "any":
+        # 任一组（主线 3 ①b）：options = 每个可选项自己的行；got = 任一满足；have / need / best = 离完成最近的那一项
+        opts = [req_row(c, ctx, owned) for c in q["conds"]]
+        best = max(range(len(opts)), key=lambda i: (opts[i]["got"], opts[i]["have"] / max(1, opts[i]["need"])))
+        b = opts[best]
+        return {"kind": "any", "options": opts, "best": best, "got": any(o["got"] for o in opts),
+                "have": b["have"], "need": b["need"], "zh": "任一：" + " / ".join(o["zh"] for o in opts),
+                "en": "Any of: " + " / ".join(o["en"] for o in opts)}
     if k == "family":
         e = FC.family_first(ctx.cat, q["family"], q["tier"])
         if e is None:                       # 目录里没有（不会发生：import 时已核对）→ 当作不满足

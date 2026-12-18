@@ -705,6 +705,7 @@ def need_text(counter: str, need: int, lang: str) -> str:
 # 英文计数说明的单数句（2.0.3 复核 M3）：n = 1 时 "Steal Baron 1 times" 这类复数模板改用这里的句子；
 # 键是复数模板原文，其余 n 照旧套模板。tests/test_copy_names.py 断言 n = 1 的英文说明里没有复数。
 EN_ONE = {
+    "Win {n} games": "Win a game",
     "{n} pentakills in total": "Get a pentakill",
     "{n} quadra kills in total": "Get a quadra kill",
     "{n} triple kills in total": "Get a triple kill",
