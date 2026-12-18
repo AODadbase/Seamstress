@@ -366,7 +366,7 @@ def ach_text(rep: P.Report, lang: str) -> str:
 
 
 def ach_views(rep: P.Report, lang: str) -> dict:
-    """"成就"按钮的每人版：{Riot ID 小写: 自己的成就在最前的文字}（postgame.ach_views）。最多 10 份、每份 ≤ 1500 字。"""
+    """"成就"按钮的每人版：{ach_vid（puuid 哈希；没有 puuid → Riot ID 小写）: 自己的成就在最前的文字}（postgame.ach_views）。最多 10 份、每份 ≤ 1500 字。"""
     return dict(list(P.ach_views(rep, P._lang(lang), 1500).items())[:10])
 
 
@@ -589,7 +589,7 @@ def bundle(rep: P.Report, g: dict, hof_found: int | None = None, with_images: bo
            "images": {k: base64.b64encode(v).decode() for k, v in imgs.items()},
            "board": board_text(rep, lang)[:3900] if ok and rep.mode != "CHERRY" else "",
            "ach": ach_text(rep, lang)[:3900] if ach_on else "", "extra": extra[:3900],
-           # 2026-12-18：每人版"成就"回执 {Riot ID 小写: 文字}——中转按点按钮的人的 /绑定 挑；没绑定 / 别人 → 上面的默认版
+           # 2026-12-18：每人版"成就"回执 {ach_vid: 文字}（键 = p:pid(puuid)，没有 puuid 才用 Riot ID 小写）——中转按点按钮的人的 /绑定 挑；没绑定 / 别人 → 上面的默认版
            "ach_by": ach_views(rep, lang) if ach_on else {},
            "mtext": "\n".join("-# " + x for x in best if x)[:900], "has_ach": bool(ach_count(rep)) and ach_on,
            # 每人一句短评在 players[].comment（整卡上画的同一句；给语音 / 2.1.2 用）；comments = 这一批的状态

@@ -2294,6 +2294,17 @@ def ach_rid(p: PlayerLine) -> str:
     return re.sub(r"\s+", "", str(rid)).lower()
 
 
+_PUUID_RE = re.compile(r"^[A-Za-z0-9_-]{40,100}$")
+
+
+def ach_vid(p: PlayerLine) -> str:
+    """"成就"每人版的键：有 puuid → `p:` + friends.pid(puuid)（16 hex，中转用绑定表里的 puuid 算同一个值对上；改名也对得上、
+    中转不存 Riot ID / puuid）；没有 puuid（键是名字）→ ach_rid（中转按绑定的 riot_id 对）。"""
+    from .friends import pid as _pid
+    k = str(p.key or "")
+    return "p:" + _pid(k) if _PUUID_RE.match(k) and k != str(p.name) else ach_rid(p)
+
+
 def _ach_people(rep: Report) -> list:
     ps = squad(rep) if rep.mode == "CHERRY" else sorted(rep.mine, key=team_order_key)
     return [p for p in ps if ach_shown(p, rep)]
@@ -2400,7 +2411,7 @@ def ach_text(rep: Report, lang: str = "zh", limit: int = 1500, viewer: str | Non
     """成就段（永远在最后；机器人"成就"按钮 / Webhook 最后一段，两边同一个函数）：
     `**本局成就 · n**` → 隐藏称号 → 本局解锁 → 组排称号。每项一行（图标 **名字** · 🥇 黄金 · 玩家）+ 一行 `-#` 说明；
     每段最多 ACH_CAP 项、按 首次 → 档位 → 队内名次 排，其余写"另有 N 项"。不剧透、不带 `||`。
-    viewer = 看的人的 ach_rid：他自己的隐藏称号 / 解锁放到最前面的"你的成就"段（后面各段不再重复他）；对不上 / 没有 → 默认版。
+    viewer = 看的人的 ach_vid：他自己的隐藏称号 / 解锁放到最前面的"你的成就"段（后面各段不再重复他）；对不上 / 没有 → 默认版。
     没有成就 → ""。"""
     lang = _lang(lang)
     tx, at = DTEXT[lang], ACH_TX[lang]
@@ -2412,7 +2423,7 @@ def ach_text(rep: Report, lang: str = "zh", limit: int = 1500, viewer: str | Non
     secs = []
     rows = {k: [(it, None) for it in v] for k, v in items.items()}
     if viewer:
-        isme = lambda p: ach_rid(p) == viewer                     # noqa: E731
+        isme = lambda p: ach_vid(p) == viewer                     # noqa: E731
         own = [it for k in ("hid", "unl") for it in items[k] if any(isme(p) for p in it["whos"])]
         if own:
             mine = [(_ach_l1(it, lang, [], at["kind_h"] if it["kind"] == "hid" else ""), it["l2"]) for it in own]
@@ -2428,12 +2439,12 @@ def ach_text(rep: Report, lang: str = "zh", limit: int = 1500, viewer: str | Non
 
 
 def ach_views(rep: Report, lang: str = "zh", limit: int = 1500) -> dict:
-    """云端 / 机器人"成就"按钮的每人版本：{ach_rid: 文字}，只给本局有自己隐藏称号 / 解锁的人（我 / 开黑队友 / 绑定者）。
+    """云端 / 机器人"成就"按钮的每人版本：{ach_vid: 文字}，只给本局有自己隐藏称号 / 解锁的人（我 / 开黑队友 / 绑定者）。
     中转按点按钮的人的绑定（/绑定 的 Riot ID）挑一份；没绑定 / 对不上 → 默认版 `ach`。"""
     out = {}
     for p in _ach_people(rep):
         if any(h in T.HIDDEN_BY_ID for h in p.hidden) or p.unlocked:
-            rid = ach_rid(p)
+            rid = ach_vid(p)
             if rid and rid not in out:
                 t = ach_text(rep, lang, limit, viewer=rid)
                 if t:

@@ -655,6 +655,19 @@ await t("ach_button_per_viewer", async () => {
   const old = await (await post(env, bundle({v: 2, message: msg, ach: "**本局成就 · 1**"}))).json();
   const k = await (await interact(env, {type: 3, application_id: APP_ID, data: {custom_id: `ss|${old.key}|0|a`}, token: "itok", guild_id: G, member: {user: {id: ME}}})).json();
   ok(k.data.components[0].components[0].content === "**本局成就 · 1**", "bundle without ach_by → default");
+  // 键 = "p:" + sha256("seamstress-pid:" + puuid) 前 16 hex（friends.pid）：按绑定的 puuid 对上，改了名（riot_id 旧了）也对得上
+  const {createHash} = await import("node:crypto");
+  const pk = "p:" + createHash("sha256").update("seamstress-pid:PUUID-ME").digest("hex").slice(0, 16);
+  const byP = {[pk]: "**本局成就 · 2**\n\n**⭐ 你的成就 · 1**", "ako#na1": "**本局成就 · 2**\n\nWRONG"};
+  const jp = await (await post(env, bundle({v: 2, message: msg, ach: "**本局成就 · 2**\n\n**🎭 隐藏称号 · 2**", ach_by: byP}))).json();
+  env.DISCORD.objs.get("lk:" + G).state.data.set("links", {[ME]: {riot_id: "OldName#NA1", puuid: "PUUID-ME", region: "na1", via: "manual", t: 1},
+                                                          [OTHER]: {riot_id: "ako#na1", puuid: "PUUID-OTHER", region: "na1", via: "manual", t: 1}});
+  const askP = async (id) => (await (await interact(env, {type: 3, application_id: APP_ID, data: {custom_id: `ss|${jp.key}|0|a`}, token: "itok",
+                                                         guild_id: G, member: {user: {id}}})).json()).data.components[0].components[0].content;
+  ok((await askP(ME)).includes("你的成就"), "matched by puuid hash despite a stale riot_id");
+  ok((await askP(OTHER)) === "**本局成就 · 2**\n\nWRONG", "falls back to riot_id when the puuid key is absent");
+  const st2 = env.DISCORD.objs.get("g:" + jp.key).state.data.get("achby");
+  ok(!JSON.stringify(st2).includes("PUUID-ME"), "relay never stores the puuid");
 });
 
 process.stdout.write(JSON.stringify({pass, fail}));
