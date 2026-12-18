@@ -645,7 +645,8 @@ def test_voice_prompt_is_one_flowing_bit(lang):
         assert ("别原样念" in system) if lang == "zh" else ("don't read it out" in system)
 
 
-def test_rollcall_is_rejected_and_flow_passes():
+def test_rollcall_is_rejected_and_flow_passes(monkeypatch):
+    monkeypatch.setattr(AV, "flow_copied", lambda *a: 0)    # 这里只测其他检查；示范本身当然"照抄了示范"
     names = ["老王", "索拉卡", "小鱼", "洛", "大饼", "烬", "豆豆", "劫", "阿杰", "墨菲特"]
     roll = "输了。老王的索拉卡奶不住。小鱼的洛没人跟。大饼的烬零杀。豆豆的劫单机。阿杰的墨菲特碎了。"
     with pytest.raises(AV.AIError) as e:
@@ -659,8 +660,9 @@ def test_rollcall_is_rejected_and_flow_passes():
 
 
 @pytest.mark.parametrize("lang", ["zh", "en"])
-def test_flow_examples_pass_the_checks_themselves(lang):
+def test_flow_examples_pass_the_checks_themselves(lang, monkeypatch):
     """示范不能教模型写出会被拦下的东西：每一套都要过 clean（含点名册检查），英文英雄名起句不超过 2 句，没有固定口头禅。"""
+    monkeypatch.setattr(AV, "flow_copied", lambda *a: 0)    # 这里只测其他检查；示范本身当然"照抄了示范"
     assert len(AV.FLOW_EXAMPLE[lang]) == 2
     for ex, names in zip(AV.FLOW_EXAMPLE[lang], AV.FLOW_NAMES[lang]):
         body = ex.split("\n")[1]
@@ -686,7 +688,8 @@ def test_flow_example_rotates_by_game():
     assert len(picks) == 2 and AV.flow("zh", "NA1_7") == AV.flow("zh", "NA1_7")
 
 
-def test_parroting_the_card_is_rejected():
+def test_parroting_the_card_is_rejected(monkeypatch):
+    monkeypatch.setattr(AV, "flow_copied", lambda *a: 0)    # 这里只测其他检查；示范本身当然"照抄了示范"
     card = ["劫零助攻，桥上单机玩得挺开心。", "石头人死了十次，碎成沙了。", "星妈奶到最后。"]
     parrot = "输了。劫零助攻，桥上单机玩得挺开心。石头人死了十次，碎成沙了。就这样。"
     with pytest.raises(AV.AIError) as e:
@@ -715,3 +718,18 @@ def test_arena_count_guard_ignores_stat_counts():
     for bad in ("The two of you carried.", "A duo that never fought.", "Three players, one brain."):
         assert VS.ARENA_COUNT_EN.search(bad), bad
     assert not VS.ARENA_COUNT_ZH.search("拿了五个人头") and VS.ARENA_COUNT_ZH.search("你们两个人打得不错")
+
+
+def test_voice_script_copying_the_examples_is_rejected_but_one_shared_phrase_is_fine():
+    """语音示范被整段搬（换几个名字也算）→ text_copied；和示范撞一个普通短语不拦。"""
+    import pytest
+    from seamstress import ai_voice as A
+    for lg in ("zh", "en"):
+        for ex in A.FLOW_EXAMPLE[lg]:
+            assert A.flow_copied(ex.split("\n", 1)[1], lg) >= 2
+    assert A.flow_copied("赢得轻松。盖伦一次没死，金克丝收人头，璐璐的盾全队都吃到了。最惨的是瞎子，七次白给。", "zh") == 0
+    assert A.flow_copied("Clean win. Garen never died, and Jinx kept picking up kills. Lee Sin though, seven deaths.", "en") <= 1
+    near = "Easy one, and Garen's fists did most of it: one death. Jinx trailed, picking up kills. Nobody's getting off this bus."
+    with pytest.raises(A.AIError) as e:
+        A.clean(near, "en")
+    assert e.value.detail == "text_copied"

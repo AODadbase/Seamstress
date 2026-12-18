@@ -694,6 +694,30 @@ FLOW_NAMES = {
 }
 
 
+_FLOW_KEYS: dict = {}
+
+
+def _flow_keys(lg: str) -> tuple:
+    """两套语音示范（只要正文，不要开头那行说明）拆出来的关键短语；和短评的照抄检查同一套拆法。"""
+    if lg not in _FLOW_KEYS:
+        ks = set()
+        for ex in FLOW_EXAMPLE[lg]:
+            body = ex.split("\n", 1)[1] if "\n" in ex else ex
+            ks.update(_keys_zh(body) if lg == "zh" else _keys_en(body)[:-1] if _keys_en(body) else ())
+        _FLOW_KEYS[lg] = tuple(sorted(k for k in ks if k))
+    return _FLOW_KEYS[lg]
+
+
+def flow_copied(text: str, lang: str) -> int:
+    """语音稿里原样搬了几段示范里的关键短语（两套都查）。搬了两段以上 → 不要（text_copied）；一段算撞车，放过。"""
+    lg = "zh" if lang == "zh" else "en"
+    if lg == "zh":
+        a = _NUM_ZH_RE.sub("", _norm(text))
+        return sum(1 for k in _flow_keys(lg) if k in a)
+    b = " " + " ".join(_WORD_EN_RE.findall(str(text or "").lower())) + " "
+    return sum(1 for k in _flow_keys(lg) if f" {k} " in b)
+
+
 def flow(lang: str, seed) -> str:
     """这一局的语音示范：好的一段（按局号挑一套）+ 点名册的反例。"""
     lg = "zh" if lang == "zh" else "en"
@@ -950,6 +974,8 @@ def clean(text, lang: str, budget_s: float = VS.MAX_S, profile: str = "", cut: b
         raise AIError("bad_output", "text_parrot")
     if rollcall(s, lg, names):
         raise AIError("bad_output", "text_rollcall")
+    if flow_copied(s, lg) >= 2:
+        raise AIError("bad_output", "text_copied")
     if profile and not VS.mode_ok({"zh": s, "en": s, "mode": "any"}, profile):
         raise AIError("bad_output", "text_mode")
     cjk = len(_CJK_RE.findall(s))
