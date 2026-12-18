@@ -293,7 +293,7 @@ def test_ach_get_first_and_pruned(hof):
 
 # ---------------------------------------------------------------- 性能
 def test_ach_list_p95_under_60ms(hof):
-    assert len(hof.cat) == 5815
+    assert len(hof.cat) == 5850
     rnd = random.Random(1)
     queries = []
     for _ in range(80):
@@ -309,5 +309,5 @@ def test_ach_list_p95_under_60ms(hof):
         assert r["ok"]
     times.sort()
     p95 = times[int(len(times) * 0.95) - 1]
-    print(f"\nach_list（5815 条）p95 = {p95 * 1000:.1f} ms，中位数 {statistics.median(times) * 1000:.1f} ms")
+    print(f"\nach_list（5850 条）p95 = {p95 * 1000:.1f} ms，中位数 {statistics.median(times) * 1000:.1f} ms")
     assert p95 < 0.060

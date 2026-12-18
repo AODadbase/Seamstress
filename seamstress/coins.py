@@ -51,6 +51,7 @@ FLAGSHIP_IDS = ("games_2000", "pentas_50", "champs_150", "role_all_100", "ach_fo
                 "coin_perfect", "app_launch_100", "sp_anniversary", "fame_buy_all")
 MIN_STAKE = 10
 MAX_STAKE = 300                   # 单盘本金上限
+ROUND_NET_1K = 1000              # 主线 3 ④a coin_round_1k：一局（押注 + 单挑）净赢门槛
 MARKETS = ("dmg", "tank", "both")
 BET_FEE = 0.05                    # 每个赢家每个盘口净赢的 5%，向下取整，最少 1，不超过净赢（单挑共用）
 BET_FEE_MIN = 1
@@ -276,6 +277,8 @@ def _empty(day: str) -> dict:
             "escrow": _empty_escrow(),
             "stats": {"bets": 0, "won": 0, "gain": 0, "both_won": 0, "refunds": 0, "fees": 0},
             "today_net": {"day": day, "bets": 0, "duels": 0},
+            # 主线 3 ④a（coin_round_1k）：当前 round 的押注 + 单挑净额（扣手续费后），round 收尾时 ≥ 1,000 记一次
+            "round_net": {"round": "", "net": 0, "hit": False, "n1k": 0},
             "log": [],
             "legacy_done": False,
             "loan": _empty_loan(),
@@ -796,6 +799,11 @@ class Coins:
     def _acc(self, rnd: str, back: int, net: int, void: bool) -> None:
         """本 round 的一部分（押注 / 单挑）结算完：有借款时累加 back / net，等 _finish 一次收尾；
         没有借款时，净赢照常按 50% 自动还旧欠款（有欠款就不可能有本局借款，ONE_LOAN）。"""
+        rn = self.data["round_net"]
+        if rn.get("round") != rnd:
+            rn.update(round=rnd, net=0, hit=False)
+        if not void:
+            rn["net"] = int(rn.get("net", 0) or 0) + int(net)
         if self._pending_for(rnd):
             a = self.data.get("round_acc")
             if not isinstance(a, dict) or a.get("round") != rnd:
@@ -817,6 +825,10 @@ class Coins:
 
     def _finish(self, rnd: str) -> dict | None:
         d = self.data
+        rn = d["round_net"]
+        if rn.get("round") == rnd and not rn.get("hit") and int(rn.get("net", 0) or 0) >= ROUND_NET_1K:
+            rn["hit"] = True                       # 同一 round 只记一次（finish_round 可能被叫两次）
+            rn["n1k"] = int(rn.get("n1k", 0) or 0) + 1
         a = d.get("round_acc")
         L = self._pending_for(rnd)
         if not L or not isinstance(a, dict) or a.get("round") != rnd:
@@ -1271,7 +1283,9 @@ class Coins:
                 # P4b（B.12.4 手写隐藏的 META）
                 "music_today_sec": int(self.data["today"].get("music_sec", 0)),
                 "tarot_fated": int(self._fated()), "tarot_midnight": int(sk.get("tarot_midnight", 0) or 0),
-                "rags": int(bool(self.data["rags"]["done"]))}
+                "rags": int(bool(self.data["rags"]["done"])),
+                # 主线 3 ④a：一局押注 + 单挑净赢 ≥ 1,000 的局数（coin_round_1k）
+                "round_1k": int(self.data["round_net"].get("n1k", 0) or 0)}
 
     def _fated(self) -> bool:
         """连续 3 天（07:00 界，截至今天）都发到过同一张大阿卡纳。"""

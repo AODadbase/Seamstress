@@ -153,7 +153,9 @@ def _new_tl() -> dict:
             # P4b（B.12.4 手写隐藏）：偷到的远古龙、无助攻的大龙、前 10 分钟阵亡数、是不是本局第二个击杀事件的受害者
             "elder_steals": 0, "solo_barons": 0, "early_deaths": 0, "second_victim": False,
             # WS3：没有助攻的击杀（六维 KDA 的"单杀"子指标；只有 Live Client 事件时才有）
-            "solo_kills": 0}
+            "solo_kills": 0,
+            # 主线 3 ④a（双远古）：参与击杀的远古龙条数（最后一击或助攻；只有 Live Client 事件时才有）
+            "elder_takes": 0}
 
 
 @dataclass
@@ -582,6 +584,8 @@ def apply_timeline(rep: Report, events: list | None, live_players: list | None) 
                 if dtype == "elder":
                     p.tl["elders"] += 1
                     p.tl["elder_steals"] += int(stolen)
+                    for q in {id(x): x for x in [p] + [who(n) for n in (e.get("Assisters") or [])] if x}.values():
+                        q.tl["elder_takes"] = q.tl.get("elder_takes", 0) + 1
                 else:
                     p.tl["drakes"] += 1
             elif name == "HeraldKill":
@@ -1298,7 +1302,7 @@ class HallOfFame:
                 champ[name] = keep
             st["champ"] = champ
             if not st.get("me"):
-                for k in ("hx", "hist", "champ_c", "days"):
+                for k in ("hx", "ax", "hist", "champ_c", "days"):
                     st.pop(k, None)
                 for name, rec in champ.items():
                     champ[name] = {k: v for k, v in rec.items() if k in MATE_CHAMP or k == "cid"}
@@ -1644,6 +1648,11 @@ class HallOfFame:
             st["hx"] = H.advance(st, p, g)
         except Exception:
             log.warning("hx 状态更新出错", exc_info=True)
+        try:                                          # 主线 3 ④a：大乱斗连胜 / 用过和赢过的英雄（ach_expand）
+            from . import ach_expand as X
+            st["ax"] = X.advance(st, p, g)
+        except Exception:
+            log.warning("ax 状态更新出错", exc_info=True)
         # ---- 解锁（本局的 first = {t, game}）
         t = int(time.time())
         new = self._unlock_me(st, t, rep.game_id, cids=[cid])
