@@ -38,79 +38,65 @@ Seamstress follows what happens in your League client and in your game. Lobby, q
 
 ## Quick start
 
-First time? Follow these steps; it takes about 5 minutes. Each step says what you should see when it's done, so you know it worked before moving on.
+### 1. Download
 
-### Step 1: Download
-
-Open the [Releases](../../releases/latest) page, scroll down to **Assets** and download the file for your computer:
+Open [Releases](../../releases/latest) and download from **Assets**:
 
 | Your computer | Download |
 |---|---|
-| Windows 10 / 11 | `Seamstress-Setup.exe` (recommended) |
-| Windows, without installing | `Seamstress-Windows-portable.zip` |
-| Mac with Apple silicon (M1 / M2 / M3 / M4), macOS 14.2 or later | `Seamstress.dmg` |
+| Windows 10 / 11 | `Seamstress-Setup.exe` |
+| Mac (M1 / M2 / M3 / M4 chip, macOS 14.2 or later) | `Seamstress.dmg` |
 
-> Not sure which chip your Mac has? Click the Apple logo in the top-left corner → **About This Mac**. If "Chip" starts with Apple M, you're good.
+### 2. Install
 
-### Step 2: Install
+- **Windows**: double-click the installer and keep pressing Next. If "Windows protected your PC" appears, press **More info → Run anyway**.
+- **Mac**: drag Seamstress into Applications. If it won't open, **right-click → Open**. When asked about "System Audio Recording", press **Allow**.
 
-**Windows**
+### 3. First launch
 
-1. Double-click `Seamstress-Setup.exe` and keep pressing Next. No administrator rights needed.
-2. If a blue "Windows protected your PC" box appears, press **More info** → **Run anyway**. (Seamstress is a personal project without a paid code-signing certificate, so Windows doesn't recognize it.)
-3. Portable version: unzip it into any folder and double-click `Seamstress.exe` inside.
+A setup guide opens. Only the first two pages matter:
 
-**Mac**
+1. **Language**: pick one.
+2. **Music player**: pick the app you listen with and press **Test**. If you hear a song, press **I can hear it, use this player**.
 
-1. Double-click `Seamstress.dmg` and drag the Seamstress icon onto the Applications folder next to it.
-2. If the first launch says the developer can't be verified: **right-click** Seamstress in Applications → **Open** → **Open** again.
-   On newer macOS without that button: **System Settings → Privacy & Security**, scroll down and press **Open Anyway** next to Seamstress.
-3. When macOS asks for "System Audio Recording" (or "Screen & System Audio Recording"), press **Allow**. Seamstress only uses it to set volumes and hear the beat; it records nothing.
+On the other pages just press **Skip this step** / **Maybe later**; you can change everything later. At the end press **Start**.
 
-**You should see**: a dark blue window, a short opening animation, then the setup guide.
+### 4. Play
 
-### Step 3: Click through the 5-page setup guide
+Open League and play as usual. Just leave Seamstress open.
 
-From page 2 on you can go **Back**, and you can skip the last three pages (**Skip this step** / **Maybe later**). Everything can be changed later in **⚙ Settings**.
+- The "Client" light at the top turns green = connected.
+- League's own background music is turned off and comes back when you quit Seamstress. You may still hear it in your first game; from the next game it's gone.
 
-1. **Language**: pick one and press Next.
-2. **Music player**: pick the app you normally listen with (NetEase Cloud Music can do the most), then press **Test**.
-   - If you hear a song, press **I can hear it, use this player**.
-   - If not: make sure that player is installed and you've signed in once; QQ Music and Kugou need you to open them and play any song first. If it still fails, pick another player. Local music files work with every player.
-3. **Moments**: every moment that switches the music (lobby, champ select, first blood, Baron, pentakill, victory, …). Click one to grey it out and turn it off. If unsure, leave them all on.
-4. **Switching rules**: when to switch and how long to wait. If it doesn't make sense yet, just press Next; the defaults are good.
-5. **Playing with friends?**
-   - **Party sync**: leave it on. When friends with Seamstress are in your League party, you all hear the same song. Nothing to fill in.
-   - **Discord reports**: if you want post-game reports in Discord, press **Set up after this** and see step 5 below; otherwise press **Done**.
+### 5. The 5 things you need to know
 
-The last page says setup is complete; press **Start**.
+**Change a song**
+- What it is: each card is a moment (champ select, first blood, Baron, pentakill, victory, …) and shows what plays then.
+- How: click the card → pick a playlist or a song on the right.
+- What happens: next time that moment comes, your pick plays.
 
-**You should see**: the main screen, a row of moment cards, each showing the song it will play.
+**Turn a moment off**
+- What it is: you don't want the music to change at some moment.
+- How: press **Manage scenes** (or `Ctrl+E`), switch that moment off, then press **Done**.
+- What happens: at that moment the music doesn't change; the current song keeps playing.
 
-### Step 4: Play a game
+**Change the player**
+- What it is: which app plays the music.
+- How: **⚙ Settings → Player**, pick one and press **Test**.
+- What happens: from then on it plays everything. Each player keeps its own playlists, so nothing is lost if you switch back.
 
-Open and sign in to the League client as usual. Leave Seamstress open; you don't need to touch it.
+**Listen with friends**
+- What it is: when friends with Seamstress are in your party, you all hear the same song at the same time.
+- How: it's on by default. To turn it off: **⚙ Settings → Party sync**.
+- What happens: when off, you only hear your own music.
 
-- The **Client** light at the top turns green when it's connected.
-- From then on, the music follows you through lobby, queue, champ select and the game.
-- While Seamstress runs, it turns off only the "Music" slider in League's sound settings (abilities, voices and ambience stay) and restores it when you quit. **The very first time, this takes effect from the next game**, so hearing League's own music in that first game is normal.
+**Discord reports**
+- What it is: after each game, a report image is posted to a Discord channel.
+- How: **⚙ Settings → Report / Overlay → Report with buttons**, press **Add Seamstress to a server**, pick the server, authorize, then pick a channel.
+- What happens: after every game, the report appears in that channel.
+- No admin rights on the server? See [Post-game report on Discord](#post-game-report-on-discord): use `/connect`, or send the link to an admin.
 
-To change a song, click any card; the song picker opens on the right. See [Picking music](#picking-music).
-
-### Step 5 (optional): Send reports to Discord
-
-After each game Seamstress can post a report image (everyone's rating, title, a one-line comment and a trends chart) to your Discord channel. The easiest way:
-
-1. Open **⚙ Settings → Report / Overlay** and pick the **Report with buttons (official bot)** card.
-2. Press **Add Seamstress to a server**. Discord opens in your browser: pick your server and press **Authorize**.
-3. Back in Seamstress, pick the channel for reports and press **Send a test**. A test message in the channel means it worked.
-
-Authorizing needs the server's "Manage Server" permission. If you don't have it, you don't need to chase anyone:
-
-- **The bot is already in the server** (someone added it before): press **Copy code** in Settings, go to the text channel you want reports in, type `/connect` (`/连接软件` in Chinese), paste the code into `code` and send it. Seamstress connects by itself.
-- **The bot isn't in the server yet**: press **Send to an admin** and send them the copied message. Once they click the link, you're connected.
-
-More options (webhook, your own bot, post-game voice) and **reports without the app open, via `/link`**, are in [Post-game report on Discord](#post-game-report-on-discord).
+You can ignore everything else; the defaults work. For more, see [Features](#features).
 
 ---
 
@@ -405,6 +391,12 @@ The plugin doesn't change the client's interface and doesn't read or touch anyth
 ---
 
 ## FAQ
+
+**Right-click → Open still doesn't open it on my Mac.**
+On newer macOS go to **System Settings → Privacy & Security**, scroll down and press **Open Anyway** next to Seamstress.
+
+**Can I use it on Windows without installing?**
+Download `Seamstress-Windows-portable.zip`, unzip it and double-click `Seamstress.exe`.
 
 **The "Client" light stays grey.**
 Make sure the League client is open and you are signed in. Then press **Diagnostics** and copy the result into a bug report.
