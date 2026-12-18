@@ -22,7 +22,7 @@ const ACTIVE = new Set(['active', 'none']);          // 'none' = 有称号但没
 
 const F = {view: null, by: {}, loading: null, err: '', seg: 'buy', dw: null, dlg: null, played: new Set(), prevUnlocked: null,
   pendingEquip: '', duelPrev: new Map(), timer: null, swIO: null, condOpen: new Set(), stayOwned: new Set(), under: false,
-  seen: null, sess: new Set(), rdIO: null};
+  seen: null, sess: new Set(), rdIO: null, tf: new Set(), mode: 'side', drag: null, sideOpen: new Set(), sideShut: new Set()};
 const cat = id => F.by[id] || (typeof FAME_CAT !== 'undefined' && FAME_CAT && FAME_CAT[id]) || null;
 const nameOf = id => { const c = cat(id); return c ? (zh() ? c.zh : c.en) || c.en || c.zh : ''; };
 const memName = (v, pid) => { const m = ((v && v.members) || []).find(x => x.pid === pid); return m ? m.name : ''; };
@@ -92,7 +92,7 @@ function knot(n) {
 function watchNew(root) {
   if (F.rdIO) F.rdIO.disconnect();
   const els = root.querySelectorAll('[data-new]'); if (!els.length) return;
-  const ok = el => el._fmIn && el.isConnected && !document.hidden && F.dw && F.dw.classList.contains('on') && !F.under && !F.dlg && !(W.TFRAME && TFRAME._S.job);
+  const ok = el => el._fmIn && el.isConnected && !!el.closest(F.mode === 'page' ? '.fm-panel' : '.fm-side') && !document.hidden && F.dw && F.dw.classList.contains('on') && !F.under && !F.dlg && !(W.TFRAME && TFRAME._S.job);
   const arm = el => { const tk = el._fmTk = {}; MO.wait(D().seen).then(() => { if (el._fmTk !== tk || !el._fmIn || !el.isConnected) return; if (ok(el)) markSeen(el.dataset.new); else arm(el); }); };
   const io = W.IntersectionObserver ? new IntersectionObserver(es => es.forEach(e => { const el = e.target; el._fmIn = e.isIntersecting && e.intersectionRatio >= .6; if (el._fmIn) arm(el); else el._fmTk = null; }), {root, threshold: [0, .6, 1]}) : null;
   if (io) { F.rdIO = io; els.forEach(el => io.observe(el)); }
@@ -104,7 +104,9 @@ function segKnots(sg) {
     if (!c) { if (k) k.remove(); return; } if (!k) { k = knot(c); k.className = 'fm-new fm-segk'; b.append(k); } else k.querySelector('b').textContent = fmt(c); });
 }
 // 段内排序（visual-language §4.3）：新 → 已装备 → 已拥有 → 可购买（买得起在前）→ 进行中（进度倒序）→ 未解锁；同档保持目录顺序
-function prog(c) { const r = c.req || []; return r.length ? r.reduce((a, x) => a + Math.min(1, (num(x.have) || 0) / (num(x.need) || 1)), 0) / r.length : 0; }
+// "任一组"（kind 'any'，of = 2–4 条，满足一条即可）：进度取组内最接近完成的一项
+const frac = x => x.got ? 1 : Math.min(1, (num(x.have) || 0) / (num(x.need) || 1));
+function prog(c) { const r = c.req || []; return r.length ? r.reduce((a, x) => a + (x.kind === 'any' ? Math.max(frac(x), ...(x.of || []).map(frac)) : frac(x)), 0) / r.length : 0; }
 function rank(c, v) {
   if (showsNew(c)) return 0;
   if (c.id === v.equipped) return 1;
@@ -182,7 +184,7 @@ function ensureEntry() {
   entry = h('button', 'fm-entry'); entry.type = 'button';
   entry.innerHTML = '<span class="fm-ebow" aria-hidden="true"></span><span class="fm-etx"><b></b><small></small></span><i class="fm-knot" hidden><svg viewBox="0 0 12 12" aria-hidden="true"><path class="tl" d="M6 7.2l2 3.8M6 7.2l-.8 4"/><circle class="kn" cx="6" cy="5" r="3.2"/></svg><b></b></i>';
   if (W.RECAP) entry.querySelector('.fm-ebow').append(RECAP.bow(.72));
-  entry.onclick = () => openDrawer('buy', entry);
+  entry.onclick = () => openDrawer('owned', entry);
   head.append(entry);
   return entry;
 }
@@ -495,64 +497,220 @@ function shake(el) {
 }
 
 // ---------------------------------------------------------------- 名人堂抽屉（E.10；分镜 §6）
+// ---------------------------------------------------------------- 名人堂：侧边栏（已有称号 + 当前称号槽）⇄ 整页衣橱（购买 / 四档 / 条件）
+// George 2026-12-18："保留侧边栏但是只调整已有，购买需要整页界面，侧边栏界面在边缘往左拉开或点击边缘切换整页，往右拉再切回去"。
+// 两层都挂在 #screens 里（顶栏不动）：侧边栏从右滑入；整页盖在侧边栏上面，左缘有一块"拉片"（布边 + 平针）。
+// 切换三种入口一样：拖拉片（跟手、可中途反向、松手按速度和位置判去向）/ 点拉片 / 键盘（拉片上 ← →，整页里 Esc 回侧边栏）。
+// lite / off：拖拽退化为点击切换（lite 淡入淡出，off 直接切）。函数名 openDrawer / closeDrawer、外层 .fm-dw 保留（nav.js / debrief.js 认它）。
+const PULL_SVG = '<svg viewBox="0 0 16 64" aria-hidden="true"><path class="pf" d="M16 2H6Q2 2 2 6V58Q2 62 6 62H16"/><path class="ps" d="M7 12V52"/><circle class="pk" cx="9.5" cy="32" r="1.4"/></svg>';
 function ensureDrawer() {
   if (F.dw) return F.dw;
   const dw = h('div', 'fm-dw'); dw.hidden = true;
-  dw.innerHTML = '<div class="fm-scrim"></div><aside class="fm-panel" role="dialog" aria-modal="true" aria-labelledby="fm-dw-h"><svg class="fm-edge" aria-hidden="true" preserveAspectRatio="none"><line x1="2" y1="0" x2="2" y2="100%"/></svg>'
-    + '<div class="fm-hd"><div class="fm-hdt"><h3 id="fm-dw-h"></h3><span class="fm-hsub"></span></div><button type="button" class="btn ghost fm-x"></button></div><div class="fm-bd"></div></aside>';
-  document.body.append(dw);
+  dw.innerHTML = '<div class="fm-scrim"></div>'
+    + '<aside class="fm-side" role="dialog" aria-modal="true" aria-labelledby="fm-side-h"><button type="button" class="fm-pull" data-to="page"></button>'
+    + '<div class="fm-shd"><h3 id="fm-side-h"></h3><span class="fm-col"></span><button type="button" class="btn ghost fm-x"></button></div><div class="fm-sbd"></div><div class="fm-sft"></div></aside>'
+    + '<section class="fm-panel" role="dialog" aria-modal="true" aria-labelledby="fm-dw-h" hidden><button type="button" class="fm-pull" data-to="side"></button><div class="fm-in">'
+    + '<div class="fm-hd"><div class="fm-hdt"><h3 id="fm-dw-h"></h3><span class="fm-hsub"></span></div><div class="fm-hst"></div><button type="button" class="btn ghost fm-x"></button></div>'
+    + '<p class="fm-info"></p><div class="fm-main"></div></div></section>';
+  (document.getElementById('screens') || document.body).append(dw);
   dw.querySelector('.fm-scrim').onclick = () => closeDrawer();
-  dw.querySelector('.fm-x').onclick = () => closeDrawer();
+  dw.querySelectorAll('.fm-x').forEach(b => { b.onclick = () => closeDrawer(); });
+  dw.querySelectorAll('.fm-pull').forEach(b => { b.innerHTML = PULL_SVG; bindPull(b); });
   F.dw = dw;
   return dw;
 }
+const inertTrack = on => { const tk = document.getElementById('track'); if (tk) tk.inert = on; };
+const surf = () => F.dw && F.dw.querySelector(F.mode === 'page' ? '.fm-panel' : '.fm-side');
 function openDrawer(seg, opener) {
-  const dw = ensureDrawer(), panel = dw.querySelector('.fm-panel'), was = !dw.hidden;
-  F.opener = opener || document.activeElement; if (seg) F.seg = seg;
+  const dw = ensureDrawer(), side = dw.querySelector('.fm-side'), was = !dw.hidden && dw.classList.contains('on');
+  const to = seg && seg !== 'owned' ? 'page' : 'side';
+  F.opener = opener || document.activeElement; if (seg && seg !== 'owned') F.seg = seg;
   F.stayOwned.clear(); F.condOpen.clear();
-  if (was && !dw.classList.contains('on')) [panel, dw.querySelector('.fm-scrim')].forEach(e => e && e.getAnimations().forEach(a => a.cancel()));   // 收起途中又打开：直接回到打开状态
+  [side, dw.querySelector('.fm-scrim')].forEach(e => e.getAnimations().forEach(a => a.cancel()));   // 收起途中又打开：直接回到打开状态
   dw.hidden = false; dw.classList.add('on'); F.under = false; dw.classList.remove('under');
-  renderDrawer();
+  inertTrack(true);
   if (!was) {
+    F.mode = 'side'; setMode('side', {instant: true});
+    renderDrawer();
     const lv = lvl(), d = D(), ec = EC();
     if (lv === 'full') {
-      panel.animate([{transform: 'translateX(100%)'}, {transform: 'none'}], {duration: d.slow, easing: ec.drawer});
+      side.animate([{transform: 'translateX(100%)'}, {transform: 'none'}], {duration: d.slow, easing: ec.drawer});
       dw.querySelector('.fm-scrim').animate([{opacity: 0}, {opacity: 1}], {duration: d.base, easing: ec.out});
-      dw.querySelector('.fm-edge').animate([{clipPath: 'inset(0 -4px 100% -4px)'}, {clipPath: 'inset(0 -4px 100% -4px)', offset: 100 / (100 + d.edge), easing: ec.sew}, {clipPath: 'inset(0 -4px 0 -4px)'}], {duration: 100 + d.edge, easing: 'linear'});
-    } else if (lv === 'lite') [panel, dw.querySelector('.fm-scrim')].forEach(e => e.animate([{opacity: 0}, {opacity: 1}], {duration: d.lite, easing: 'linear'}));
-  }
+    } else if (lv === 'lite') [side, dw.querySelector('.fm-scrim')].forEach(e => e.animate([{opacity: 0}, {opacity: 1}], {duration: d.lite, easing: 'linear'}));
+  } else renderDrawer();
+  if (to === 'page') setMode('page', {instant: !was});
   load();
-  const first = dw.querySelector('.fm-seg [aria-selected=true]') || dw.querySelector('.fm-x');
-  first.focus({preventScroll: true});
+  focusFirst();
   // 进门即消：入口线结上的数字清零（a）；卡片上的线结不动，等各自在视口里停够 --d-seen 才算看过（watchNew）
   if (F.seen) { unread().forEach(c => F.seen.a.add(newKey(c))); seenSave(); renderEntry(); }
 }
+function focusFirst() {
+  const s = surf(); if (!s) return;
+  const f = F.mode === 'page' ? s.querySelector('.fm-seg [aria-selected=true]') : s.querySelector('.fm-sbd .fm-eqb, .fm-sft .btn') || s.querySelector('.fm-x');
+  (f || s.querySelector('.fm-x')).focus({preventScroll: true});
+}
 function closeDrawer() {
   const dw = F.dw; if (!dw || dw.hidden || !dw.classList.contains('on')) return false;
-  const panel = dw.querySelector('.fm-panel'), lv = lvl(), d = D();
-  dw.classList.remove('on');
-  F.sess.clear(); if (F.rdIO) F.rdIO.disconnect();       // 离开抽屉才拿掉看过的线结（下次打开不再显示）
-  // 收起动画用 fill:forwards 停在末帧，等共享时钟走完再藏起并取消（取消后不会残留到下一次打开）
-  const done = () => { if (!dw.classList.contains('on')) { dw.hidden = true; if (F.swIO) F.swIO.disconnect(); [panel, dw.querySelector('.fm-scrim')].forEach(e => e && e.getAnimations().forEach(a => a.cancel())); } };
-  if (lv === 'full') { panel.animate([{transform: 'none'}, {transform: 'translateX(100%)'}], {duration: d.base, easing: EC().exit, fill: 'forwards'}); MO.wait(d.base).then(done); dw.querySelector('.fm-scrim').animate([{opacity: 1}, {opacity: 0}], {duration: d.base, easing: 'linear'}); }
-  else if (lv === 'lite') { panel.animate([{opacity: 1}, {opacity: 0}], {duration: d.lite, easing: 'linear', fill: 'forwards'}); MO.wait(d.lite).then(done); }
+  const side = dw.querySelector('.fm-side'), panel = dw.querySelector('.fm-panel'), scrim = dw.querySelector('.fm-scrim'), lv = lvl(), d = D();
+  dw.classList.remove('on'); inertTrack(false); F.drag = null;
+  F.sess.clear(); if (F.rdIO) F.rdIO.disconnect();       // 离开才拿掉看过的线结（下次打开不再显示）
+  // 收起动画 fill:forwards 停在末帧，等共享时钟走完再藏起并取消（取消后不会残留到下一次打开）
+  const els = [side, panel, scrim];
+  const done = () => { if (!dw.classList.contains('on')) { dw.hidden = true; els.forEach(e => e.getAnimations().forEach(a => a.cancel())); } };
+  if (lv === 'full') {
+    const top = F.mode === 'page' ? panel : side;
+    top.animate(F.mode === 'page' ? [{opacity: 1, transform: getComputedStyle(panel).transform === 'none' ? 'none' : getComputedStyle(panel).transform}, {opacity: 0, transform: 'translateY(12px)'}] : [{transform: 'none'}, {transform: 'translateX(100%)'}],
+      {duration: d.base, easing: EC().exit, fill: 'forwards'});
+    if (F.mode === 'page') side.animate([{opacity: 0}, {opacity: 0}], {duration: d.base, fill: 'forwards'});
+    scrim.animate([{opacity: 1}, {opacity: 0}], {duration: d.base, easing: 'linear', fill: 'forwards'});
+    MO.wait(d.base).then(done);
+  } else if (lv === 'lite') { els.forEach(e => e.animate([{opacity: 1}, {opacity: 0}], {duration: d.lite, easing: 'linear', fill: 'forwards'})); MO.wait(d.lite).then(done); }
   else done();
   let op = F.opener; if (!op || !op.isConnected) op = ensureEntry();
   if (op) op.focus({preventScroll: true});
   return true;
 }
+
+// ---- 侧边栏 ⇄ 整页
+// 整页在侧边栏模式下藏在右侧（hidden）；切换时它的左缘从侧边栏左缘（sx）走到 0，透明度在前 12% 路程里从 0 到 1（不在窄条里露出半张整页）。
+const sideX = () => { const s = F.dw.querySelector('.fm-side'), r = s.getBoundingClientRect(), p = F.dw.getBoundingClientRect(); return Math.max(0, r.left - p.left); };
+const pageAt = (x, sx) => ({transform: `translateX(${Math.round(x)}px)`, opacity: String(Math.min(1, Math.max(0, (sx - x) / Math.max(1, sx * .12))))});
+function setMode(to, o = {}) {
+  const dw = ensureDrawer(), panel = dw.querySelector('.fm-panel'), side = dw.querySelector('.fm-side'), from = F.mode;
+  const lv = o.instant ? 'off' : lvl(), d = D();
+  panel.getAnimations().forEach(a => a.cancel());
+  F.mode = to; dw.dataset.mode = to;
+  side.inert = to === 'page'; panel.inert = to !== 'page';
+  if (to === 'page') { panel.hidden = false; renderPage(); }
+  const tok = F.modeTok = {};
+  const fin = () => {
+    if (F.mode !== to || F.modeTok !== tok) return;
+    panel.getAnimations().forEach(a => a.cancel());
+    panel.style.transform = panel.style.opacity = '';
+    if (to === 'side') panel.hidden = true;
+    if (!o.keepFocus && dw.classList.contains('on')) focusFirst();
+    watchNew(to === 'page' ? dw.querySelector('.fm-main') : dw.querySelector('.fm-sbd'));
+  };
+  if (lv === 'off' || (from === to && o.fromX == null)) { fin(); return; }
+  const sx = sideX(), x0 = o.fromX != null ? o.fromX : to === 'page' ? sx : 0, x1 = to === 'page' ? 0 : sx;
+  if (lv === 'lite') { panel.animate([{opacity: to === 'page' ? 0 : 1}, {opacity: to === 'page' ? 1 : 0}], {duration: d.lite, easing: 'linear', fill: 'forwards'}); MO.wait(d.lite).then(fin); return; }
+  // 剩余路程越短越快（跟手松开后不拖泥带水），最短 --d-fast
+  const k = Math.abs(x1 - x0) / Math.max(1, sx), dur = Math.max(d.fast, Math.round((to === 'page' ? d.slow : d.base) * Math.min(1, k)));
+  panel.style.transform = pageAt(x1, sx).transform; panel.style.opacity = pageAt(x1, sx).opacity;
+  panel.animate([pageAt(x0, sx), pageAt(x1, sx)], {duration: dur, easing: o.fromX != null ? EC().out : EC().drawer});
+  MO.wait(dur).then(fin);          // 共享时钟收尾（__moAdv 可推进）；中途又切了方向 → fin 里 F.mode !== to 直接放弃
+}
+// 拉片：pointerdown → 移动超过 4px 才算拖（否则是点击）→ 整页左缘跟手 → 松手：速度 > 0.5px/ms 按方向，否则过半路程就去，不到就回
+function bindPull(b) {
+  const to = b.dataset.to;
+  b.onclick = e => { if (b._dragged) { b._dragged = false; return; } setMode(to); };
+  b.onkeydown = e => {
+    if (e.key === 'ArrowLeft' && F.mode === 'side') { e.preventDefault(); setMode('page'); }
+    else if (e.key === 'ArrowRight' && F.mode === 'page') { e.preventDefault(); setMode('side'); }
+  };
+  b.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    const sx = sideX(), base = F.mode === 'page' ? 0 : sx;
+    // lite / off：不跟手；松手（哪怕拖出了拉片）= 一次点击
+    F.drag = {id: e.pointerId, x0: e.clientX, base, sx, on: false, lite: lvl() !== 'full', pts: [[e.timeStamp, e.clientX]]};
+    b.setPointerCapture(e.pointerId);
+  });
+  b.addEventListener('pointermove', e => {
+    const g = F.drag; if (!g || g.id !== e.pointerId) return;
+    const dx = e.clientX - g.x0;
+    if (g.lite) { if (Math.abs(dx) >= 4) g.moved = true; return; }
+    if (!g.on) { if (Math.abs(dx) < 4) return; g.on = true; b._dragged = true; F.modeTok = {}; const p = F.dw.querySelector('.fm-panel'); p.getAnimations().forEach(a => a.cancel()); if (p.hidden) { p.hidden = false; renderPage(); } F.dw.classList.add('dragging'); }
+    g.x = Math.min(g.sx, Math.max(0, g.base + dx));
+    const st = pageAt(g.x, g.sx), p = F.dw.querySelector('.fm-panel'); p.style.transform = st.transform; p.style.opacity = st.opacity;
+    g.pts.push([e.timeStamp, e.clientX]); while (g.pts.length > 2 && e.timeStamp - g.pts[0][0] > 100) g.pts.shift();
+  });
+  const end = e => {
+    const g = F.drag; if (!g || g.id !== e.pointerId) return; F.drag = null; F.dw.classList.remove('dragging');
+    if (g.lite) { if (g.moved && e.type === 'pointerup') { b._dragged = true; setMode(to); setTimeout(() => { b._dragged = false; }, 0); } return; }
+    if (!g.on) return;
+    const [t0, x0] = g.pts[0], [t1, x1] = g.pts[g.pts.length - 1], v = t1 > t0 ? (x1 - x0) / (t1 - t0) : 0;
+    const go = Math.abs(v) > .5 ? (v < 0 ? 'page' : 'side') : g.x < g.sx / 2 ? 'page' : 'side';
+    if (e.type === 'pointercancel') { setMode(F.mode, {fromX: g.x}); return; }
+    setMode(go, {fromX: g.x});
+    setTimeout(() => { b._dragged = false; }, 0);
+  };
+  b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end);
+}
 function segOf(c) { return c.owned ? 'owned' : c.unlocked ? 'buy' : 'locked'; }
-function renderDrawer() {
-  const dw = ensureDrawer(), bd = dw.querySelector('.fm-bd'), v = F.view;
+
+// ---------------------------------------------------------------- 四档（R-002 / REGROUP：黑铁 T3 · 铂金 T2 · 钻石 T1 · 宗师 T0）
+// 后端给了 c.tier（T0–T3）就直接用；还没给时（P0）用这张夹具推：白银 → 黑铁，黄金 → 铂金，棱彩 → 钻石；下面两组是 REGROUP 的升降档。
+// seamstress/title_visual.py 落地后由它供 tier / family / color / emblem，这里的夹具删掉。
+const TIER4 = ['T0', 'T1', 'T2', 'T3'];             // 页面上从高到低
+// 2026-12-18 George：终裁之剪（hf_seamstress）让出宗师 → 钻石；宗师新增「乱斗之王」（目录里还没有，后端加了自然进来）
+const FX_T0 = new Set(['hf_fleece', 'hf_midnight', 'hf_hexweave', 'hf_little_seamstress', 'hf_baron_crown', 'hf_dragon_cloak', 'hf_sharkskin', 'hf_spindle']);
+const FX_T1 = new Set(['hf_seamstress', 'hf_couture', 'hf_dragon_robe', 'hf_baron_mantle', 'hf_crowned', 'hf_prism_thread', 'hf_mind_reader', 'hf_twin_souls', 'hf_round_table',
+  'hf_thousand_threads', 'hf_grandmaster', 'hf_pantheon', 'hf_tower_tailor', 'hf_eternal', 'hf_quartet', 'hf_vestments', 'hf_unbroken']);
+function tier4(c) {
+  if (!c) return 'T3';
+  if (TIER4.includes(c.tier)) return c.tier;
+  if (FX_T0.has(c.id)) return 'T0';
+  if (FX_T1.has(c.id)) return 'T1';
+  return c.rarity === 'gold' ? 'T2' : c.rarity === 'prism' ? 'T1' : 'T3';
+}
+const tierName = k => t('fm_tier_' + k);
+// 称号色：tfx_map 的 palette（SHARED-DATA §3 的规则；title_visual.py 落地后直接读表里的 main / hi）
+const lum = hex => { const n = parseInt(String(hex).slice(1), 16); if (!Number.isFinite(n)) return .5; const f = v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; };
+  return .2126 * f(n >> 16 & 255) + .7152 * f(n >> 8 & 255) + .0722 * f(n & 255); };
+function tone(id) {
+  const m = W.TFX_MAP && TFX_MAP.T[id], p = (m && m[2]) || [];
+  const a = p[0] || 'var(--silver-lo)', b = p[1] || 'var(--silver)';
+  const main = lum(a) < .05 ? `color-mix(in srgb, ${a} 65%, ${b})` : a;      // 太暗的主色和第二色混一下（深底上看得见）
+  return {main, hi: `color-mix(in srgb, ${main} 55%, var(--metal-prism-hi))`};
+}
+// 档位徽记（PLAN §3.3）：黑铁 = 右上一个剪角；铂金 = 右上 + 左下；钻石 = 两个剪角 + 左侧色标；宗师 = 钻石 + 双线边（宗师接口提供前的默认）
+const TB = {T3: 'M1.5 1.5H14.5L18.5 5.5V12.5H1.5Z', T2: 'M1.5 1.5H14.5L18.5 5.5V12.5H5.5L1.5 8.5Z'};
+function tierBadge(k, color) {
+  const s = sv('svg', {viewBox: '0 0 20 14', class: 'fm-tb k-' + k, 'aria-hidden': 'true'});
+  if (color) s.style.setProperty('--tc', color);
+  sv('path', {d: TB[k === 'T3' ? 'T3' : 'T2'], class: 'o'}, s);
+  if (k === 'T1' || k === 'T0') sv('path', {d: 'M4 3.5V9', class: 'st'}, s);
+  if (k === 'T0') sv('path', {d: 'M3.6 3.6H13.6L16.4 6.4V10.4H6.4L3.6 7.6Z', class: 'in'}, s);
+  return s;
+}
+// 纹章（夹具）：族 → 现有刺绣字形。皮肤线的 emblem SVG（title_visual.js）到了以后换成每个称号自己的纹章
+const FAM_GLYPH = {blade: 'crossed-swords', ward: 'checked-shield', arcane: 'crystal-wand', rally: 'laurel-crown', epic: 'dragon-head', bond: 'linked-rings',
+  fortune: 'coins', stitch: 'knot', hallowed: 'imperial-crown', weave: 'cut-diamond'};
+function emblem(id, size, chalk) {
+  const m = W.TFX_MAP && TFX_MAP.T[id], g = typeof HOF_GLYPHS !== 'undefined' && HOF_GLYPHS[FAM_GLYPH[m && m[0]] || 'knot'];
+  const s = sv('svg', {viewBox: '0 0 48 48', width: size, height: size, class: 'fm-emb' + (chalk ? ' chalk' : ''), 'aria-hidden': 'true'});
+  if (!chalk) { const tn = tone(id); s.style.setProperty('--tc', tn.main); s.style.setProperty('--th', tn.hi); }
+  sv('path', {d: 'M6 2H42L46 6V42L42 46H6L2 42V6Z', class: 'pl'}, s);
+  if (g) sv('path', {d: g[size <= 40 ? 1 : 0], class: 'gl', transform: 'translate(10 10) scale(' + (28 / 512) + ')', 'fill-rule': 'evenodd'}, s);
+  return s;
+}
+function tierCounts(v) {
+  const o = {}; TIER4.forEach(k => { o[k] = {a: 0, b: 0}; });
+  v.catalog.forEach(c => { const x = o[tier4(c)]; x.b++; if (c.owned) x.a++; });
+  return o;
+}
+
+function renderDrawer() { renderSide(); if (F.mode === 'page') renderPage(); }
+function renderPage() {
+  const dw = ensureDrawer(), main = dw.querySelector('.fm-main'), v = F.view;
   dw.querySelector('#fm-dw-h').textContent = t('fame_shop_title');
   dw.querySelector('.fm-hsub').textContent = t('fm_entry_sub');
   const x = dw.querySelector('.fm-x'); x.textContent = '✕'; x.setAttribute('aria-label', t('pt_drawer_close')); x.title = t('pt_drawer_close');
-  const keepFocus = document.activeElement && bd.contains(document.activeElement) ? focusSel(document.activeElement) : null, top = bd.scrollTop;
+  const keepFocus = document.activeElement && main.closest('.fm-panel').contains(document.activeElement) ? focusSel(document.activeElement) : null, top = main.scrollTop;
+  const hst = dw.querySelector('.fm-hst'), info = dw.querySelector('.fm-info');
   if (!v) {
-    if (F.err) { const e = h('div', 'fm-empty'); e.append(h('p', 'bad', t('fm_load_err'))); const b = h('button', 'btn', t('pt_retry')); b.type = 'button'; b.onclick = () => { F.err = ''; renderDrawer(); load(); }; e.append(b); bd.replaceChildren(e); }
-    else bd.replaceChildren(skeleton());
+    hst.replaceChildren(); info.textContent = '';
+    if (F.err) { const e = h('div', 'fm-empty'); e.setAttribute('role', 'alert'); e.append(h('p', 'bad', t('fm_load_err'))); const b = h('button', 'btn', t('pt_retry')); b.type = 'button'; b.onclick = () => { F.err = ''; renderDrawer(); load(); }; e.append(b); main.replaceChildren(e); }
+    else main.replaceChildren(skeleton());
     return;
   }
+  // 页头右侧：收藏 a / b · 余额（档位总数只在信息条出现一次）
+  const own = v.catalog.filter(c => c.owned).length, bal = h('span', 'fm-bal');
+  if (W.COIN) bal.append(COIN.el(14)); bal.append(h('b', null, fmt(v.balance || 0)));
+  hst.replaceChildren(h('span', 'fm-col', t('fm_collect', {a: fmt(own), b: fmt(v.catalog.length)})), bal);
+  const tc = tierCounts(v);
+  info.textContent = TIER4.map(k => tierName(k) + ' ' + fmt(tc[k].a) + ' / ' + fmt(tc[k].b)).join(' · ');
+
   const out = [];
   // 欠款布条（--warn）：有欠款时不能买（E.6b），给"去还款"
   if (v.blocked === 'debt') {
@@ -561,89 +719,181 @@ function renderDrawer() {
     const b = h('button', 'btn sm', t('fm_go_repay')); b.type = 'button'; b.onclick = () => { closeDrawer(); if (PARTYUI.openDrawer) PARTYUI.openDrawer('ledger', null, document.querySelector('#pt-cap')); };
     s.append(b); out.push(s);
   }
-  // 我的称号：装备中的那条带 --gwen 平针框 + 左端蝴蝶结；其余是我的（蝴蝶结），点一下装备
-  const mine = v.catalog.filter(c => c.owned), sec = h('section', 'fm-mine'); sec.setAttribute('aria-labelledby', 'fm-mine-h');
-  const mh = h('h4', null, t('fm_mine')); mh.id = 'fm-mine-h'; sec.append(mh);
-  const st = v.status;
-  if (!mine.length) sec.append(h('p', 'fm-sub', t('fm_mine_none')));
-  else {
-    const row = h('div', 'fm-mrow'); row.setAttribute('role', 'list');
-    // 太多时只摆装备中的 + 前 7 个，其余收起（"还有 N 个"展开）；装备中的永远排第一
-    const ord = sortCards(mine, v), CAP = 8;          // 新 → 装备中 → 其余（visual-language §4.3）
-    const shown = F.mineAll || ord.length <= CAP ? ord : ord.slice(0, CAP - 1);
-    shown.forEach(c => {
-      const eq = c.id === v.equipped, state = eq && st && st.title === c.id ? st.state : 'active';
-      const b = h('button', 'fm-mb' + (eq ? ' on' : '')); b.type = 'button'; b.dataset.id = c.id;
-      b.setAttribute('aria-pressed', String(eq));
-      b.append(ribbon(c.id, {mine: true, state: eq ? state : 'active', frame: eq}));
-      if (!eq) b.querySelector('.fm-frame')?.remove();
-      b.setAttribute('aria-label', nameOf(c.id) + '，' + (eq ? t('fm_equipped') : t('fame_equip_btn')));
-      b.onclick = () => equip(eq ? '' : c.id, b);
-      b.title = eq ? t('fm_unequip_tip') : t('fame_equip_btn');
-      const li = h('span', 'fm-mli'); li.setAttribute('role', 'listitem'); li.append(b, srcLine(c));
-      if (showsNew(c)) { F.sess.add(newKey(c)); li.dataset.new = newKey(c); b.append(knot()); b.setAttribute('aria-label', b.getAttribute('aria-label') + '，' + t('fm_new')); }
-      row.append(li);
-    });
-    if (ord.length > CAP) {
-      const mb = h('button', 'fm-more', F.mineAll ? t('fm_conds_less') : t('fm_mine_more', {n: ord.length - shown.length})); mb.type = 'button';
-      mb.setAttribute('aria-expanded', String(!!F.mineAll));
-      mb.onclick = () => { F.mineAll = !F.mineAll; renderDrawer(); const nb = F.dw.querySelector('.fm-mrow + .fm-more, .fm-mrow .fm-more'); if (nb) nb.focus({preventScroll: true}); };
-      row.append(mb);
-    }
-    sec.append(row);
-    if (st && st.title && st.state) {
-      const nm = nameOf(st.title), hn = st.holder ? st.holder.name : '';
-      sec.append(h('p', 'fm-status', st.state === 'lost' ? t('fm_status_lost', {t: nm, n: hn || '—'}) : st.state === 'challenging' ? t('fm_status_challenging', {t: nm}) : t('fm_status_contested', {t: nm})));
-    }
-  }
-  out.push(sec);
-  // 分段：可购买 | 未解锁 | 已拥有（滑动布片）
-  const segs = {buy: [], locked: [], owned: []};
+  // 筛选条（吸顶）：状态分段 已拥有 | 可购买 | 进行中（数字只在这里）+ 档位筛选（多选，不带数字）
+  const segs = {owned: [], buy: [], locked: []};
   v.catalog.forEach(c => { const s = F.stayOwned.has(c.id) ? 'buy' : segOf(c); segs[s].push(c); });
+  const bar = h('div', 'fm-bar');
   const sg = h('div', 'fm-seg'); sg.setAttribute('role', 'tablist'); sg.setAttribute('aria-label', t('fame_shop_title'));
   const pill = h('i', 'fm-pill'); sg.append(pill);
-  ['buy', 'locked', 'owned'].forEach(k => {
+  const KS = ['owned', 'buy', 'locked'];
+  KS.forEach(k => {
     const b = h('button', null); b.type = 'button'; b.setAttribute('role', 'tab'); b.id = 'fm-tab-' + k; b.setAttribute('aria-controls', 'fm-grid');
     b.setAttribute('aria-selected', String(F.seg === k)); b.tabIndex = F.seg === k ? 0 : -1; b.dataset.seg = k;
     b.append(h('span', null, t({buy: 'fm_seg_buy', locked: 'fm_seg_locked', owned: 'fm_seg_owned'}[k])), h('small', null, fmt(segs[k].length)));
     b.onclick = () => setSeg(k);
-    b.onkeydown = e => { const ks = ['buy', 'locked', 'owned'], i = ks.indexOf(k); if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); const n = ks[(i + (e.key === 'ArrowRight' ? 1 : 2)) % 3]; setSeg(n); sg.querySelector(`[data-seg=${n}]`).focus(); } };
+    b.onkeydown = e => { const i = KS.indexOf(k); if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); const n = KS[(i + (e.key === 'ArrowRight' ? 1 : 2)) % 3]; setSeg(n); F.dw.querySelector(`.fm-seg [data-seg=${n}]`).focus(); } };
     sg.append(b);
   });
-  out.push(sg);
+  const tf = h('div', 'fm-tf'); tf.setAttribute('role', 'group'); tf.setAttribute('aria-label', t('fm_tf_label'));
+  TIER4.forEach(k => {
+    const b = h('button', 'fm-tfb k-' + k); b.type = 'button'; b.dataset.tf = k; b.setAttribute('aria-pressed', String(F.tf.has(k)));
+    b.append(tierBadge(k), h('span', null, tierName(k)));
+    b.onclick = () => { if (F.tf.has(k)) F.tf.delete(k); else F.tf.add(k); renderDrawer(); };
+    tf.append(b);
+  });
+  bar.append(sg, tf); out.push(bar);
+
   const grid = h('div', 'fm-grid'); grid.id = 'fm-grid'; grid.setAttribute('role', 'tabpanel'); grid.setAttribute('aria-labelledby', 'fm-tab-' + F.seg);
-  const list = segs[F.seg];
-  if (!list.length) grid.append(emptyState(F.seg, segs));
-  else {
-    // 新的放在本段最上面一组（跨档位；visual-language §4.3"新"排第一），其余按档分组、组内再排序
+  const all = segs[F.seg], list = F.tf.size ? all.filter(c => F.tf.has(tier4(c))) : all;
+  if (!all.length) grid.append(emptyState(F.seg, segs));
+  else if (!list.length) {
+    const e = h('div', 'fm-empty'); e.append(h('p', null, t('fm_tier_empty')));
+    const b = h('button', 'btn', t('fm_show_all')); b.type = 'button'; b.onclick = () => { F.tf.clear(); renderDrawer(); const s2 = F.dw.querySelector('.fm-seg [aria-selected=true]'); if (s2) s2.focus({preventScroll: true}); };
+    e.append(b); grid.append(e);
+  } else {
+    // 新的放在本段最上面一组（跨档位；visual-language §4.3"新"排第一），其余按档分组：宗师 → 钻石 → 铂金 → 黑铁，组内再排序
     const fresh = list.filter(showsNew);
     if (fresh.length) {
-      const g = h('section', 'fm-tier t-new'); const hd = h('h5', null, t('fm_new') + ' · ' + fmt(fresh.length)); g.append(hd);
+      const g = h('section', 'fm-tier t-new'); g.append(h('h5', null, h('span', null, t('fm_new') + ' · ' + fmt(fresh.length))));
       const cards = h('div', 'fm-cards'); sortCards(fresh, v).forEach(c => cards.append(card(c, v))); g.append(cards); grid.append(g);
     }
-    TIERS.forEach(tr => {
-    const xs = list.filter(c => c.rarity === tr && !fresh.includes(c)); if (!xs.length) return;
-    const g = h('section', 'fm-tier t-' + tr); g.append(h('h5', null, t('rar_' + tr) + ' · ' + fmt(xs.length)));
-    const cards = h('div', 'fm-cards'); sortCards(xs, v).forEach(c => cards.append(card(c, v))); g.append(cards); grid.append(g);
-  });
+    TIER4.forEach(k => {
+      const xs = list.filter(c => tier4(c) === k && !fresh.includes(c)); if (!xs.length) return;
+      const g = h('section', 'fm-tier k-' + k), hd = h('h5');
+      hd.append(tierBadge(k), h('span', null, tierName(k)), h('small', null, fmt(tc[k].a) + ' / ' + fmt(tc[k].b)));
+      g.append(hd);
+      const cards = h('div', 'fm-cards'); sortCards(xs, v).forEach(c => cards.append(card(c, v))); g.append(cards); grid.append(g);
+    });
   }
   out.push(grid);
-  bd.replaceChildren(...out);
-  bd.scrollTop = top;
+  main.replaceChildren(...out);
+  main.scrollTop = top;
   placePill(sg, false);
   segKnots(sg);
-  fit(bd);
-  watchSwatches(bd);
-  watchNew(bd);
-  if (keepFocus) { const e = bd.querySelector(keepFocus); if (e) e.focus({preventScroll: true}); }
+  fit(dw);
+  if (F.mode === 'page') watchNew(main);
+  if (keepFocus) { const e = dw.querySelector(keepFocus); if (e) e.focus({preventScroll: true}); }
+}
+// 侧边栏：当前称号槽 + 已有称号（按档分组：宗师 → 钻石 → 铂金 → 黑铁）+ 底部"去衣橱"。只做查看和切换装备，购买在整页。
+// 已有 > 30 个时分组可折叠：默认只展开装备中那一档和最近新得的那一档，其余收成一行"钻石 · 12"（点开）；分组标题吸顶。
+const SIDE_FOLD = 30;
+function renderSide() {
+  const dw = ensureDrawer(), side = dw.querySelector('.fm-side'), bd = side.querySelector('.fm-sbd'), ft = side.querySelector('.fm-sft'), v = F.view;
+  side.querySelector('#fm-side-h').textContent = t('fame_shop_title');
+  dw.querySelectorAll('.fm-x').forEach(x => { x.textContent = '✕'; x.setAttribute('aria-label', t('pt_drawer_close')); x.title = t('pt_drawer_close'); });
+  dw.querySelectorAll('.fm-pull').forEach(b => { const k = b.dataset.to === 'page' ? 'fm_pull_page' : 'fm_pull_side'; b.setAttribute('aria-label', t(k)); b.title = t(k); });
+  const keep = document.activeElement && side.contains(document.activeElement) ? focusSel(document.activeElement) : null, top = bd.scrollTop;
+  if (!v) {
+    side.querySelector('.fm-col').textContent = ''; ft.replaceChildren();
+    if (F.err) { const e = h('div', 'fm-empty'); e.setAttribute('role', 'alert'); e.append(h('p', 'bad', t('fm_load_err'))); const b = h('button', 'btn', t('pt_retry')); b.type = 'button'; b.onclick = () => { F.err = ''; renderDrawer(); load(); }; e.append(b); bd.replaceChildren(e); }
+    else bd.replaceChildren(skeleton());
+    return;
+  }
+  const mine = v.catalog.filter(c => c.owned);
+  side.querySelector('.fm-col').textContent = t('fm_collect', {a: fmt(mine.length), b: fmt(v.catalog.length)});
+  const out = [], stage = h('section', 'fm-stage'); stage.setAttribute('aria-labelledby', 'fm-cur-h'); stage.append(...renderStage(v)); out.push(stage);
+  const sec = h('section', 'fm-mine'); sec.setAttribute('aria-labelledby', 'fm-mine-h');
+  const mh = h('h4', null, t('fm_mine')); mh.id = 'fm-mine-h'; sec.append(mh);
+  if (!mine.length) sec.append(h('p', 'fm-sub', t('fm_mine_none')));
+  const fold = mine.length > SIDE_FOLD;
+  TIER4.forEach(k => {
+    const xs = sortCards(mine.filter(c => tier4(c) === k), v); if (!xs.length) return;
+    const g = h('div', 'fm-sg k-' + k), open = !fold || F.sideOpen.has(k) || xs.some(c => c.id === v.equipped || showsNew(c));
+    const hd = fold ? h('button', 'fm-sgh') : h('h5', 'fm-sgh');
+    hd.append(tierBadge(k), h('span', null, tierName(k)), h('small', null, fmt(xs.length)));
+    if (fold) { hd.type = 'button'; hd.dataset.fold = k; hd.setAttribute('aria-expanded', String(open)); hd.onclick = () => { if (open) F.sideOpen.delete(k); else F.sideOpen.add(k); if (open) F.sideShut.add(k); renderSide(); const nb = F.dw.querySelector(`.fm-side [data-fold=${k}]`); if (nb) nb.focus({preventScroll: true}); }; }
+    g.append(hd);
+    if (open && !(fold && F.sideShut.has(k) && !F.sideOpen.has(k))) {
+      const ul = h('ul', 'fm-mrow'); xs.forEach(c => ul.append(mineRow(c, v))); g.append(ul);
+    } else if (fold) hd.setAttribute('aria-expanded', 'false');
+    sec.append(g);
+  });
+  out.push(sec);
+  bd.replaceChildren(...out);
+  bd.scrollTop = top;
+  // 底部：去衣橱（整页）。数字 = 现在能买的个数（只在这里和整页的分段上出现）
+  const nb = v.catalog.filter(c => c.unlocked && !c.owned).length, go = h('button', 'btn fill fm-go'); go.type = 'button';
+  go.append(h('span', null, t('fm_go_wardrobe')), h('small', null, t('fm_go_wardrobe_n', {n: fmt(nb)})));
+  go.onclick = () => { if (F.seg === 'owned') F.seg = 'buy'; setMode('page'); };
+  ft.replaceChildren(go);
+  fit(side);
+  if (F.mode !== 'page') watchNew(bd);
+  if (keep) { const e = dw.querySelector(keep); if (e) e.focus({preventScroll: true}); }
+}
+function mineRow(c, v) {
+  const eq = c.id === v.equipped, k = tier4(c);
+  const li = h('li', 'fm-mli' + (eq ? ' eq' : '')); li.dataset.id = c.id;
+  const em = h('button', 'fm-em pv'); em.type = 'button'; em.title = t('fm_try') + ' · ' + t('fm_preview', {t: nameOf(c.id)}); em.setAttribute('aria-label', t('fm_preview', {t: nameOf(c.id)}));
+  em.onclick = () => preview(c.id, em); em.append(emblem(c.id, 32));
+  const tx = h('div', 'fm-mtx'); tx.append(h('span', 'fm-mnm', nameOf(c.id)), srcLine(c));
+  const b = h('button', 'btn fm-eqb' + (eq ? ' on' : ' fill'), eq ? t('fm_equipped') : t('fm_owned_equip')); b.type = 'button';
+  b.setAttribute('aria-label', nameOf(c.id) + '，' + tierName(k) + '，' + (eq ? t('fm_equipped') + '，' + t('fm_unequip_tip') : t('fm_owned_equip')));
+  if (eq) { b.setAttribute('aria-pressed', 'true'); b.title = t('fm_unequip_tip'); b.onclick = () => equip('', b); } else b.onclick = () => equip(c.id, b);
+  li.append(em, tx, b);
+  if (showsNew(c)) { F.sess.add(newKey(c)); li.dataset.new = newKey(c); li.append(knot()); b.setAttribute('aria-label', b.getAttribute('aria-label') + '，' + t('fm_new')); }
+  return li;
+}
+
+// 侧边栏顶部 = 主角：当前称号槽（称号切换动画 P1 起在这里演；钻石窗口画框、宗师全屏也从这里发起）
+function renderStage(v) {
+  const out = [], hd = h('h4', null, t('fm_cur')); hd.id = 'fm-cur-h'; out.push(hd);
+  const eq = v.equipped && cat(v.equipped), st = v.status;
+  const slot = h('div', 'fm-cur' + (eq ? '' : ' none'));
+  if (eq) {
+    const k = tier4(eq), state = st && st.title === eq.id ? st.state || 'active' : 'active';
+    slot.classList.add('k-' + k);
+    // 大号缎带 = 成员卡上的同一条（--gwen 平针框 = 我的 / 生效中，全页只有这一圈和已穿上那张卡）
+    const rb = h('div', 'fm-mb on fm-curb'); rb.dataset.id = eq.id; rb.append(ribbon(eq.id, {mine: true, state}));
+    const meta = h('div', 'fm-curm'), tx = h('div', 'fm-curt');
+    const tl = h('p', 'fm-ctier'); tl.append(tierBadge(k, tone(eq.id).main), h('span', null, tierName(k)));
+    tx.append(tl, h('h5', 'fm-curn', nameOf(eq.id)), srcLine(Object.assign({}, eq, {owned: true})));
+    meta.append(emblem(eq.id, 64), tx);
+    const acts = h('div', 'fm-acts');
+    const tr = h('button', 'btn ghost', t('fm_try')); tr.type = 'button'; tr.dataset.act = 'try'; tr.title = t('fm_preview', {t: nameOf(eq.id)}); tr.onclick = () => preview(eq.id, tr);
+    const off = h('button', 'btn', t('fm_take_off')); off.type = 'button'; off.dataset.act = 'off'; off.onclick = () => equip('', off);
+    acts.append(tr, off);
+    slot.append(rb, meta, acts);
+    if (st && st.title && st.state && st.state !== 'active' && st.state !== 'none') {
+      const nm = nameOf(st.title), hn = st.holder ? st.holder.name : '';
+      slot.append(h('p', 'fm-status', st.state === 'lost' ? t('fm_status_lost', {t: nm, n: hn || '—'}) : st.state === 'challenging' ? t('fm_status_challenging', {t: nm}) : t('fm_status_contested', {t: nm})));
+    }
+  } else {
+    const rb = h('div', 'fm-curb'); rb.append(ribbon('', {name: t('fm_cur_slot'), chalk: true}));
+    slot.append(rb, h('p', 'fm-sub', t('fm_cur_none')));
+  }
+  out.push(slot);
+  return out;
+}
+// 最接近完成的一条（"任一组"取组内最接近的一项）
+function bestReq(c) {
+  let best = null, k = -1;
+  (c.req || []).forEach(r => { if (r.got) return; const x = r.kind === 'any' ? anyBest(r) : r; if (!x || r.kind === 'hidden') return;
+    const need = num(x.need) || 1, have = Math.min(need, num(x.have) || 0), f = have / need; if (need > 1 && f > k) { k = f; best = {have, need}; } });
+  return best;
+}
+const anyBest = r => (r.of || []).reduce((a, x) => (!a || (num(x.have) || 0) / (num(x.need) || 1) > (num(a.have) || 0) / (num(a.need) || 1) ? x : a), null);
+function seamProg(have, need) {
+  const pr = h('span', 'pg'); const w = 56, k = need ? have / need : 0, x = 2 + (w - 12) * k;
+  const s = sv('svg', {viewBox: `0 0 ${w} 8`, width: w, height: 8, class: 'fm-seamp', 'aria-hidden': 'true'}, pr);
+  sv('line', {x1: 2, y1: 4, x2: w - 2, y2: 4, class: 'todo'}, s); sv('line', {x1: 2, y1: 4, x2: x.toFixed(1), y2: 4, class: 'done'}, s);
+  if (W.RECAP && k < 1) RECAP.needleHead(s, x, 4, .7);
+  pr.append(h('small', null, big(have) + ' / ' + big(need)));
+  return pr;
 }
 function focusSel(el) {
-  const c = el.closest('[data-id]'); const s = el.dataset.seg ? `[data-seg=${el.dataset.seg}]` : el.classList.contains('fm-x') ? '.fm-x' : null;
-  if (s) return s; if (c) return `[data-id="${CSS.escape(c.dataset.id)}"] ${el.tagName.toLowerCase()}${el.className ? '.' + [...el.classList].join('.') : ''}`; return null;
+  if (el.dataset.seg) return `.fm-seg [data-seg=${el.dataset.seg}]`;
+  if (el.dataset.tf) return `.fm-tf [data-tf=${el.dataset.tf}]`;
+  if (el.dataset.act) return `.fm-acts [data-act=${el.dataset.act}]`;
+  if (el.classList.contains('fm-x')) return (el.closest('.fm-side') ? '.fm-side' : '.fm-panel') + ' .fm-x';
+  if (el.classList.contains('fm-go')) return '.fm-go';
+  const c = el.closest('[data-id]');
+  const pre = el.closest('.fm-side') ? '.fm-side' : '.fm-panel';
+  if (c) return `${pre} [data-id="${CSS.escape(c.dataset.id)}"] ${el.tagName.toLowerCase()}${el.className && typeof el.className === 'string' ? '.' + [...el.classList].join('.') : ''}`;
+  return null;
 }
 function skeleton() {
   const s = h('div', 'fm-skel'); s.setAttribute('aria-busy', 'true'); s.setAttribute('aria-label', t('pt_loading'));
-  for (let i = 0; i < 4; i++) s.append(h('div', 'fm-sk'));
+  for (let i = 0; i < 6; i++) s.append(h('div', 'fm-sk'));
   return s;
 }
 function placePill(sg, anim) {
@@ -656,12 +906,12 @@ function setSeg(k) {
   if (F.seg === k) return;
   const sg = F.dw.querySelector('.fm-seg'), prevX = sg && sg.querySelector('.fm-pill')._x;
   F.seg = k; F.stayOwned.clear(); F.condOpen.clear();
+  F.dw.querySelector('.fm-main').scrollTop = 0;
   renderDrawer();
   const sg2 = F.dw.querySelector('.fm-seg'), pill = sg2.querySelector('.fm-pill');
   if (prevX != null) { pill._x = prevX; placePill(sg2, true); }
   const grid = F.dw.querySelector('.fm-grid');
   if (lvl() === 'full') grid.animate([{opacity: 0}, {opacity: 1}], {duration: D().fold, easing: 'linear'});
-  F.dw.querySelector('.fm-bd').scrollTop = 0;
 }
 function emptyState(seg, segs) {
   const e = h('div', 'fm-empty');
@@ -684,36 +934,39 @@ function emptyState(seg, segs) {
   } else e.append(h('p', null, t('fm_empty_locked')));
   return e;
 }
+// 卡片（横排档案版式，PLAN §3.1"卡片解剖"）：档位徽记 + 档位名 → 纹章 40 + 名字 + 来源行 / 条件 → 价格 + 一个按钮。
+// 称号主色只在纹章（和钻石 / 宗师徽记的色标）上；卡上没有满幅彩色横幅。已穿上那张卡边 = --gwen 平针（全页只有它和当前称号槽）。
 function card(c, v) {
-  const s = segOf(c), owned = c.owned, eq = c.id === v.equipped, bal = v.balance || 0;
-  const el = h('article', 'fm-card s-' + s + ' t-' + c.rarity); el.dataset.id = c.id;
-  el.setAttribute('aria-label', nameOf(c.id) + '，' + t('rar_' + c.rarity));
-  // 布样：已解锁 / 已拥有 = 这个称号横幅的静态标志样式（同一套 TFX，悬停预演一次）；未解锁 = 样板纸上的粉笔缎带
-  const sw = h('div', 'fm-sw' + (s === 'locked' ? ' paper' : '')); sw.dataset.tfx = s === 'locked' ? '' : c.id;
-  const rb = ribbon(c.id, {mine: owned, chalk: s === 'locked', state: 'active'});
-  if (owned && !eq) rb.querySelector('.fm-frame')?.remove();
-  const rw = h('div', 'fm-swr'); rw.append(rb); sw.append(rw);
-  if (showsNew(c)) { F.sess.add(newKey(c)); el.dataset.new = newKey(c); sw.append(knot()); el.setAttribute('aria-label', el.getAttribute('aria-label') + '，' + t('fm_new')); }
-  if (s !== 'locked') {                          // 布样 = 预览按钮：点一下在整个窗口上演一次这个称号的外框（不装备）
-    sw.classList.add('pv'); sw.tabIndex = 0; sw.setAttribute('role', 'button'); sw.setAttribute('aria-label', t('fm_preview', {t: nameOf(c.id)})); sw.title = t('fm_preview', {t: nameOf(c.id)});
-    sw.onclick = () => preview(c.id, sw); sw.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); preview(c.id, sw); } };
-  }
-  el.append(sw);
-  el.append(h('h5', 'fm-nm', nameOf(c.id)));      // 卡片标题 = 称号名（缎带上的字太小，不能只靠它认）
+  const s = segOf(c), owned = c.owned, eq = c.id === v.equipped, bal = v.balance || 0, k = tier4(c);
+  const el = h('article', 'fm-card s-' + s + ' t-' + c.rarity + ' k-' + k + (eq ? ' eq' : '')); el.dataset.id = c.id;
+  el.setAttribute('aria-label', nameOf(c.id) + '，' + tierName(k) + (eq ? '，' + t('fm_equipped') : ''));
+  const ct = h('div', 'fm-ct'); ct.append(tierBadge(k, s === 'locked' ? '' : tone(c.id).main), h('span', 'fm-tn', tierName(k)));
+  el.append(ct);
+  if (showsNew(c)) { F.sess.add(newKey(c)); el.dataset.new = newKey(c); el.append(knot()); el.setAttribute('aria-label', el.getAttribute('aria-label') + '，' + t('fm_new')); }
+  const cm = h('div', 'fm-cm');
+  // 纹章 = 试穿按钮（已拥有 / 可购买）：点一下在整个窗口上预览这个称号的外框（不装备）；未解锁 = 粉笔纹章，不能试穿
+  let em;
+  if (s !== 'locked') {
+    em = h('button', 'fm-em pv'); em.type = 'button'; em.setAttribute('aria-label', t('fm_preview', {t: nameOf(c.id)})); em.title = t('fm_try') + ' · ' + t('fm_preview', {t: nameOf(c.id)});
+    em.onclick = () => preview(c.id, em);
+  } else em = h('span', 'fm-em');
+  em.append(emblem(c.id, 40, s === 'locked'));
+  const cx = h('div', 'fm-cx'); cx.append(h('h5', 'fm-nm', nameOf(c.id)));
+  cm.append(em, cx); el.append(cm);
   if (s === 'locked') {
     const req = c.req || [], ul = h('ul', 'fm-req'), open = F.condOpen.has(c.id) || req.length <= 3;
-    const hd = h('p', 'fm-reqh', t('fm_conds')); el.append(hd);
+    ul.setAttribute('aria-label', t('fm_conds'));
     req.forEach((r, i) => { if (!open && i >= 3) return; ul.append(reqRow(r)); });
-    el.append(ul);
+    cx.append(ul);
     if (req.length > 3) {
       const b = h('button', 'fm-more', open ? t('fm_conds_less') : t('fm_conds_more', {n: req.length - 3})); b.type = 'button'; b.setAttribute('aria-expanded', String(open));
-      b.onclick = () => { if (open) F.condOpen.delete(c.id); else F.condOpen.add(c.id); renderDrawer(); const nb = F.dw.querySelector(`[data-id="${CSS.escape(c.id)}"] .fm-more`); if (nb) nb.focus({preventScroll: true}); };
-      el.append(b);
+      b.onclick = () => { if (open) F.condOpen.delete(c.id); else F.condOpen.add(c.id); renderDrawer(); const nb = F.dw.querySelector(`.fm-grid [data-id="${CSS.escape(c.id)}"] .fm-more`); if (nb) nb.focus({preventScroll: true}); };
+      cx.append(b);
     }
     const pr = h('div', 'fm-buy'); pr.append(price(c.price)); el.append(pr);
     return el;
   }
-  el.append(srcLine(c));
+  cx.append(srcLine(c));
   const row = h('div', 'fm-buy'); row.append(price(c.price, owned));
   if (owned) {
     const b = h('button', 'btn' + (eq ? '' : ' fill'), eq ? t('fm_equipped') : t('fm_owned_equip')); b.type = 'button';
@@ -737,26 +990,23 @@ function price(p, owned) {
 // 进度数字：五位以上用紧凑写法（497万 / 4.97M），一行放得下
 const big = n => (n >= 100000 ? new Intl.NumberFormat(zh() ? 'zh-CN' : 'en', {notation: 'compact', maximumFractionDigits: n >= 1e6 ? 2 : 1}).format(n) : fmt(n));
 function reqRow(r) {
-  const li = h('li', 'fm-rq' + (r.got ? ' got' : ''));
-  const name = (zh() ? r.zh : r.en) || r.en || r.zh || '';
-  const lab = r.kind === 'hidden' ? t('fm_req_hidden') : name;
-  const inner = (r.kind === 'family' || r.kind === 'ach') && r.id ? h('button', 'fm-rqb') : h('span', 'fm-rqb');
-  if (inner.tagName === 'BUTTON') { inner.type = 'button'; inner.onclick = () => openAch(r.id, inner); inner.title = t('fm_req_open'); }
+  const any = r.kind === 'any' && Array.isArray(r.of) && r.of.length, best = any ? anyBest(r) : r;
+  const got = !!(r.got || (any && r.of.some(x => x.got)));
+  const li = h('li', 'fm-rq' + (got ? ' got' : '') + (any ? ' any' : ''));
+  const name = x => (zh() ? x.zh : x.en) || x.en || x.zh || '';
+  const lab = any ? t('fm_any', {x: r.of.map(x => x.kind === 'hidden' ? t('fm_req_hidden') : name(x)).join(' / ')}) : r.kind === 'hidden' ? t('fm_req_hidden') : name(r);
+  const jump = !any && (r.kind === 'family' || r.kind === 'ach') && r.id;
+  const inner = jump ? h('button', 'fm-rqb') : h('span', 'fm-rqb');
+  if (jump) { inner.type = 'button'; inner.onclick = () => openAch(r.id, inner); inner.title = t('fm_req_open'); }
+  else if (any) inner.title = lab;
   // 已满足 = 两针勾（--gwen）；未满足 = 粉笔空针眼
-  const tk = sv('svg', {viewBox: '0 0 14 14', class: 'fm-tk' + (r.got ? ' on' : ''), 'aria-hidden': 'true'});
-  if (r.got) { sv('path', {d: 'M2.5 7.5 5.5 10.5', class: 's1'}, tk); sv('path', {d: 'M5.5 10.5 11.5 3.5', class: 's2'}, tk); } else sv('circle', {cx: 7, cy: 7, r: 4.2, class: 'eye'}, tk);
+  const tk = sv('svg', {viewBox: '0 0 14 14', class: 'fm-tk' + (got ? ' on' : ''), 'aria-hidden': 'true'});
+  if (got) { sv('path', {d: 'M2.5 7.5 5.5 10.5', class: 's1'}, tk); sv('path', {d: 'M5.5 10.5 11.5 3.5', class: 's2'}, tk); } else sv('circle', {cx: 7, cy: 7, r: 4.2, class: 'eye'}, tk);
   inner.append(tk, h('span', 'nm', lab));
-  const need = num(r.need) || 1, have = Math.min(need, num(r.have) || 0);
-  if (need > 1) {
-    const pr = h('span', 'pg'); const w = 56, k = have / need, x = 2 + (w - 12) * k;
-    const s = sv('svg', {viewBox: `0 0 ${w} 8`, width: w, height: 8, class: 'fm-seamp', 'aria-hidden': 'true'}, pr);
-    sv('line', {x1: 2, y1: 4, x2: w - 2, y2: 4, class: 'todo'}, s); sv('line', {x1: 2, y1: 4, x2: x.toFixed(1), y2: 4, class: 'done'}, s);
-    if (W.RECAP && !r.got) RECAP.needleHead(s, x, 4, .7);
-    pr.append(h('small', null, big(have) + ' / ' + big(need)));
-    inner.append(pr);
-  }
+  const need = num(best && best.need) || 1, have = got && any ? need : Math.min(need, num(best && best.have) || 0);
+  if (need > 1) inner.append(seamProg(have, need));
   li.append(inner);
-  li.setAttribute('aria-label', lab + '，' + (r.got ? t('fm_req_done') : need > 1 ? big(have) + ' / ' + big(need) : t('fm_req_todo')));
+  li.setAttribute('aria-label', lab + '，' + (got ? t('fm_req_done') : need > 1 ? big(have) + ' / ' + big(need) : t('fm_req_todo')));
   return li;
 }
 // 点条件行 → 针织成就详情叠在上面（最多两层）：抽屉先收到下面（不可见、不可聚焦），针织成就关掉后回来，焦点回到被点的条件行（T24）
@@ -768,19 +1018,10 @@ function openAch(id, btn) {
 document.addEventListener('sw:change', e => {
   if (e.detail && e.detail.open === false && F.under && F.dw) {
     F.under = false; F.dw.classList.remove('under');
+    if (F.dw.classList.contains('on')) inertTrack(true);        // 针织成就关掉时会放开 #track：整页还开着就再锁上
     const b = F.underFrom; F.underFrom = null; if (b && b.isConnected) b.focus({preventScroll: true});
   }
 });
-// 布样：进入视口才建（104 张卡不一次性建 SVG）；悬停预演一次（同横幅的规则）
-function watchSwatches(root) {
-  if (!W.TFX) return;
-  const go = el => { if (el._tfx || !el.dataset.tfx) return; TFX.mount(el, el.dataset.tfx, {swatch: true}); TFX.bindHover(el); };
-  if (!W.IntersectionObserver) { root.querySelectorAll('.fm-sw[data-tfx]').forEach(go); return; }
-  if (F.swIO) F.swIO.disconnect();
-  F.swIO = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { go(e.target); F.swIO.unobserve(e.target); } }), {root: root, rootMargin: '120px 0px'});
-  root.querySelectorAll('.fm-sw[data-tfx]').forEach(el => { if (el.dataset.tfx) F.swIO.observe(el); });
-}
-
 // ---------------------------------------------------------------- 购买 / 装备
 function dialog(o) {
   const m = h('div', 'modal fm-dlg'), box = h('div', 'box'); m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true'); m.setAttribute('aria-labelledby', 'fm-dlg-h');
@@ -841,9 +1082,10 @@ async function buy(c, btn) {
 }
 // "查看 →"：打开（或切到）"已拥有"分段，滚到并聚焦这张卡
 function viewOwned(id) {
-  if (!F.dw || F.dw.hidden || !F.dw.classList.contains('on')) openDrawer('owned', ensureEntry()); else setSeg('owned');
-  const c = F.dw.querySelector(`.fm-card[data-id="${CSS.escape(id)}"]`); if (!c) return;
-  c.scrollIntoView({block: 'nearest'}); const b = c.querySelector('.fm-buy .btn') || c; if (b.tabIndex < 0 && b === c) c.tabIndex = -1; b.focus({preventScroll: true});
+  if (!F.dw || F.dw.hidden || !F.dw.classList.contains('on')) openDrawer('owned', ensureEntry()); else if (F.mode === 'page') setMode('side', {keepFocus: true});
+  const k = tier4(cat(id)); F.sideOpen.add(k); F.sideShut.delete(k); renderSide();
+  const r = F.dw.querySelector(`.fm-side .fm-mli[data-id="${CSS.escape(id)}"]`); if (!r) return;
+  r.scrollIntoView({block: 'nearest'}); r.querySelector('.fm-eqb').focus({preventScroll: true});
 }
 async function equip(id, btn) {
   const prevEq = F.view && F.view.equipped;
@@ -857,15 +1099,18 @@ async function equip(id, btn) {
       ghost.animate([{opacity: 1}, {opacity: 0}], {duration: D().base, easing: EC().out, fill: 'forwards'}); MO.wait(D().base).then(() => ghost.remove()); }
     renderDrawer();
     const nb = id && F.dw.querySelector(`.fm-mb[data-id="${CSS.escape(id)}"]`);
+    // 焦点：从卡片穿上 = 留在这张卡的按钮上；从当前称号槽卸下 = 回到状态分段
+    const S0 = surf(), cb = id && S0 && S0.querySelector(`[data-id="${CSS.escape(id)}"] .fm-buy .btn, [data-id="${CSS.escape(id)}"] .fm-eqb`);
+    if (cb) cb.focus({preventScroll: true});
+    else if (!id) focusFirst();
     if (nb) {
-      nb.focus({preventScroll: true});
       const fr = nb.querySelector('.fm-frame'), lv = lvl();
       if (fr && lv === 'full') {
         const rc = fr.querySelector('rect'), L = rc ? rc.getTotalLength() : 0;
         if (rc && L) { rc.style.strokeDasharray = `${L} ${L}`; rc.style.strokeDashoffset = L;
           MO.wait(D().base).then(() => MO.tween(D().ringSm, k => { rc.style.strokeDashoffset = (L * (1 - k)).toFixed(1); }, MO.E.sew)).then(() => { rc.style.strokeDasharray = ''; rc.style.strokeDashoffset = ''; const bw = nb.querySelector('.rc-bow'); if (bw) MO.mistRing(bw); }); }
       } else if (fr && lv === 'lite') fr.animate([{opacity: 0}, {opacity: 1}], {duration: D().lite, easing: 'linear'});
-    } else { const f = F.dw && F.dw.querySelector('.fm-seg [aria-selected=true]'); if (f && btn && !btn.isConnected) f.focus({preventScroll: true}); }
+    }
     if (W.toast) toast(id ? t('fm_equipped_toast', {t: nameOf(id)}) : t('fm_unequipped'));
     // 称号外框（0-d）：装备那一刻在整个窗口上演一次，然后收成常驻滚边；卸下 = 拿掉滚边
     if (W.TFRAME) { if (id && cat(id)) TFRAME.show(id, {name: nameOf(id), info: plateInfo(cat(id)), rest: id, trigger: 'equip', say: t('tf_say_equip', {t: nameOf(id)})}); else TFRAME.rest(''); }
@@ -886,10 +1131,10 @@ function higher() {
   const ms = [...document.querySelectorAll('.modal.on')].filter(m => !(F.dlg && m === F.dlg.el));
   return ms.length > 0 || !!document.querySelector('.pt-dw.on, .pt-dlg');
 }
-function layer() { if (F.dlg) return F.dlg.el; if (!F.dw || F.dw.hidden || !F.dw.classList.contains('on') || F.under || higher()) return null; return F.dw.querySelector('.fm-panel'); }
+function layer() { if (F.dlg) return F.dlg.el; if (!F.dw || F.dw.hidden || !F.dw.classList.contains('on') || F.under || higher()) return null; return surf(); }
 document.addEventListener('keydown', e => {
   const L = layer(); if (!L) return;
-  if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); if (F.dlg) F.dlg.close(false); else closeDrawer(); return; }
+  if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); if (F.dlg) F.dlg.close(false); else if (F.mode === 'page') setMode('side'); else closeDrawer(); return; }
   if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
     const list = [...L.querySelectorAll(FOCUSABLE)].filter(x => x.getClientRects().length && !x.closest('[hidden],[inert]'));
     if (!list.length) { e.preventDefault(); return; }
@@ -995,100 +1240,199 @@ css.textContent = `
 .fm-seam .ln{stroke:var(--silver);stroke-width:1.6;stroke-linecap:round;stroke-dasharray:6 4;vector-effect:non-scaling-stroke}
 .fm-duel .fm-dlace{position:absolute;left:12px;right:12px;bottom:-5px;width:calc(100% - 24px)}
 .fm-duel.s-void .fm-vs{opacity:.7}
-/* ---- 抽屉（480px，translateX；左缘缝线；焦点陷阱让位给更高的弹窗） ---- */
-.fm-dw{position:fixed;inset:0;z-index:80}
+/* ---- 名人堂整页"衣橱"（R-004 P0；PLAN §3.1）：页头 → 信息条 → 左栏当前称号（主角）+ 右栏筛选条 / 四档卡片 ---- */
+/* ---- 名人堂：侧边栏（已有）⇄ 整页衣橱（购买）；R-004 P0 ---- */
+.fm-dw{position:absolute;inset:0;z-index:7;overflow:hidden}
 .fm-dw[hidden]{display:none}
 .fm-dw.under{visibility:hidden}
 .fm-dw [hidden]{display:none!important}
 .fm-scrim{position:absolute;inset:0;background:color-mix(in srgb,var(--bg-deep) 60%,transparent)}
-.fm-panel{position:absolute;right:0;top:0;bottom:0;width:min(480px,100vw);display:flex;flex-direction:column;background:var(--surface-3);box-shadow:-20px 0 48px rgba(0,0,0,.45)}
-.fm-edge{position:absolute;left:0;top:0;width:4px;height:100%;overflow:visible}
-.fm-edge line{stroke:var(--silver);stroke-width:1.2;stroke-dasharray:4 3}
-.fm-hd{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px 12px;border-bottom:1px solid var(--line)}
-.fm-hdt{display:flex;align-items:baseline;gap:12px;min-width:0}
-.fm-hd h3{font:600 22px/1.3 var(--display);color:var(--text);white-space:nowrap}
+/* 侧边栏：左缘一道布边（虚线平针）+ 一块拉片；拉片 = "这里能拉开"（裁缝的拉片 / 布边，不靠文字） */
+.fm-side{position:absolute;z-index:1;align-items:stretch;right:0;top:0;bottom:0;width:min(440px,calc(100% - 56px));display:flex;flex-direction:column;background:var(--surface-3);box-shadow:-20px 0 48px rgba(0,0,0,.45)}
+.fm-side::before{content:"";position:absolute;left:3px;top:0;bottom:0;border-left:1.2px dashed var(--silver-lo);pointer-events:none}
+.fm-pull{position:absolute;top:50%;z-index:5;width:18px;height:72px;margin-top:-36px;padding:4px 0;display:grid;place-items:center;cursor:grab;touch-action:none;
+  transition:transform var(--d-fast) var(--ease-out)}
+.fm-pull svg{width:16px;height:64px;overflow:visible}
+.fm-pull .pf{fill:var(--surface-3);stroke:var(--line-strong);stroke-width:1.2}
+.fm-pull .ps{stroke:var(--silver);stroke-width:1.3;stroke-dasharray:3 2.4;stroke-linecap:round}
+.fm-pull .pk{fill:var(--silver)}
+.fm-side > .fm-pull{left:-17px}
+.fm-panel > .fm-pull{left:0}
+.fm-panel > .fm-pull svg{transform:scaleX(-1)}
+@media (hover:hover) and (pointer:fine){.fm-side > .fm-pull:hover{transform:translateX(-3px)}.fm-panel > .fm-pull:hover{transform:translateX(3px)}.fm-pull:hover .pf{stroke:var(--silver)}}
+.fm-dw.dragging,.fm-dw.dragging *{cursor:grabbing!important;user-select:none}
+.fm-shd{flex:none;display:flex;align-items:center;gap:12px;padding:16px 20px 12px 24px;border-bottom:1px solid var(--line)}
+.fm-shd h3{font:600 22px/1.3 var(--display);color:var(--text);white-space:nowrap}
+:lang(en) .fm-shd h3{letter-spacing:.06em}
+.fm-shd .fm-col{margin-left:auto;font-size:12px;color:var(--muted)}
+.fm-sbd{flex:1;min-height:0;overflow:auto;padding:16px 20px 20px 24px;display:flex;flex-direction:column;gap:20px;overscroll-behavior:contain}
+.fm-sft{flex:none;padding:12px 20px 16px 24px;border-top:1px solid var(--line)}
+.fm-go{width:100%;justify-content:space-between;display:flex;align-items:center;gap:8px;padding:9px 14px;font-size:14px}
+.fm-go small{font-size:12px;opacity:.85}
+/* 整页：盖在侧边栏上面；侧边栏模式下藏起（hidden），切换时左缘从侧边栏左缘走到 0 */
+.fm-panel{position:absolute;inset:0;z-index:2;align-items:stretch;display:flex;flex-direction:column;background:var(--bg);color:var(--text);overflow:hidden;box-shadow:-20px 0 48px rgba(0,0,0,.45)}
+.fm-in{flex:1;min-height:0;width:100%;max-width:2240px;margin:0 auto;display:flex;flex-direction:column}
+.fm-hd{flex:none;display:flex;align-items:center;gap:16px;min-height:56px;padding:8px 24px 0 32px}
+.fm-hdt{display:flex;align-items:baseline;gap:12px;min-width:0;flex:1}
+.fm-hd h3{font:600 24px/1.25 var(--display);color:var(--text);white-space:nowrap}
 :lang(en) .fm-hd h3{letter-spacing:.06em}
-.fm-hsub{font-size:12px;color:var(--muted)}
-.fm-bd{flex:1;overflow:auto;padding:16px 20px 24px;display:flex;flex-direction:column;gap:16px;overscroll-behavior:contain}
-.fm-debt{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:8px 12px;border-radius:var(--r-md);font-size:13px;line-height:1.5;color:var(--text);
+.fm-hsub{font-size:12px;color:var(--muted);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fm-hst{display:flex;align-items:center;gap:16px;flex:none;font-size:13px;color:var(--text-2)}
+.fm-col{font-variant-numeric:tabular-nums}
+.fm-bal{display:inline-flex;align-items:center;gap:5px}.fm-bal b{font:600 13px/1 var(--mono);color:var(--text)}
+.fm-info{flex:none;margin:0;padding:2px 24px 12px 32px;font:12px/1.4 var(--mono);color:var(--muted);border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 当前称号槽（侧边栏顶部；称号切换动画的舞台，P1 起） */
+.fm-stage{display:flex;flex-direction:column;gap:10px}
+.fm-stage h4,.fm-mine h4{font:600 13px/1.3 var(--sans);color:var(--text-2);margin:0}
+.fm-cur{position:relative;display:flex;flex-direction:column;gap:14px;padding:16px;border-radius:var(--r-lg);background:var(--surface-1);box-shadow:inset 0 0 0 1px var(--line)}
+.fm-cur.none{background:transparent;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--chalk) 40%,transparent)}
+.fm-curb{display:flex;min-width:0}
+.fm-curb .fm-rb{max-width:100%}
+.fm-curm{display:flex;align-items:center;gap:14px;min-width:0}
+.fm-curt{display:flex;flex-direction:column;gap:4px;min-width:0}
+.fm-ctier{display:flex;align-items:center;gap:6px;margin:0;font-size:12px;color:var(--text-2)}
+.fm-cur .fm-srcb .tx{white-space:normal}
+.fm-curn{font-size:18px;line-height:1.3;font-weight:600;color:var(--text);margin:0;overflow-wrap:anywhere}
+.fm-acts{display:flex;gap:8px}
+.fm-acts .btn{flex:1;justify-content:center;padding:6px 12px;font-size:13px}
+/* 已有称号：按档分组，> 30 个时分组可折叠，分组标题吸顶 */
+.fm-mine{display:flex;flex-direction:column;gap:8px}
+.fm-sg{display:flex;flex-direction:column}
+.fm-sgh{position:sticky;top:-16px;z-index:2;display:flex;align-items:center;gap:8px;width:100%;margin:0;padding:8px 0 6px;background:var(--surface-3);font:600 13px/1.3 var(--sans);color:var(--text);text-align:left}
+.fm-sgh small{font:12px var(--mono);color:var(--muted)}
+button.fm-sgh::after{content:"";margin-left:auto;width:7px;height:7px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(45deg) translate(-2px,-2px);transition:transform var(--d-fast) var(--ease-out)}
+button.fm-sgh[aria-expanded=false]::after{transform:rotate(-45deg)}
+.fm-mrow{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+.fm-mli{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;min-height:52px;padding:4px 6px 4px 2px;border-radius:var(--r-md)}
+@media (hover:hover) and (pointer:fine){.fm-mli:hover{background:var(--surface-1)}}
+.fm-mli.eq{background:var(--surface-1)}
+.fm-mli.eq::after{content:"";position:absolute;inset:2px;border-radius:calc(var(--r-md) - 2px);border:1.2px dashed var(--gwen);pointer-events:none}
+.fm-mli .fm-em{width:36px;height:36px;margin:0}
+.fm-mtx{display:flex;flex-direction:column;gap:0;min-width:0}
+.fm-mnm{font-size:14px;line-height:1.35;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fm-mtx .fm-srcb{min-height:20px;padding:0 4px}
+.fm-eqb{padding:5px 12px;font-size:12px;position:relative;z-index:1}
+.fm-eqb.on{box-shadow:inset 0 0 0 1px var(--gwen)}
+.fm-mli > .fm-new{right:auto;left:30px;top:2px}
+/* 右栏 */
+.fm-main{flex:1;min-height:0;overflow:auto;padding:0 24px 32px 32px;display:flex;flex-direction:column;gap:16px;overscroll-behavior:contain}
+.fm-bar{position:sticky;top:0;z-index:4;display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;padding:16px 0 12px;background:var(--bg)}
+.fm-debt{display:flex;align-items:center;gap:12px;justify-content:space-between;margin-top:16px;padding:8px 12px;border-radius:var(--r-md);font-size:13px;line-height:1.5;color:var(--text);
   background:color-mix(in srgb,var(--warn) 12%,var(--surface-3));box-shadow:inset 3px 0 0 var(--warn)}
-.fm-mine h4,.fm-tier h5,.fm-reqh{font:600 13px/1.3 var(--sans);color:var(--text-2);margin:0 0 8px}
-.fm-mrow{display:flex;flex-direction:column;gap:6px;padding:4px 2px}
-.fm-mli{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:12px;min-width:0}
-.fm-mrow > .fm-more{align-self:flex-start}
-.fm-mb{display:inline-flex;max-width:100%;padding:4px;border-radius:var(--r-sm)}
-.fm-mb:active{transform:scale(.97)}
-.fm-mb:focus-visible,.fm-card button:focus-visible,.fm-seg button:focus-visible,.fm-rqb:focus-visible,.fm-x:focus-visible,.fm-how:focus-visible,.fm-btns .btn:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
-@media (hover:hover) and (pointer:fine){.fm-mb:not(.on):hover .rc-rib .f{box-shadow:inset 0 0 0 1px var(--gwen-hi)}}
-.fm-status{font-size:12px;line-height:1.6;color:var(--muted);margin:8px 0 0}
-.fm-sub{font-size:13px;color:var(--muted);margin:0}
-.fm-seg{position:relative;display:grid;grid-template-columns:repeat(3,1fr);padding:3px;border-radius:var(--r-md);background:var(--surface-1);box-shadow:inset 0 0 0 1px var(--line)}
+.fm-debt + .fm-bar{padding-top:8px}
+.fm-seg{position:relative;display:grid;grid-template-columns:repeat(3,auto);padding:3px;border-radius:var(--r-md);background:var(--surface-1);box-shadow:inset 0 0 0 1px var(--line)}
 .fm-pill{position:absolute;left:0;top:3px;bottom:3px;border-radius:calc(var(--r-md) - 3px);background:var(--surface-2);box-shadow:inset 0 -2px 0 var(--gwen-hi)}
-.fm-seg button{position:relative;z-index:1;height:34px;display:flex;align-items:center;justify-content:center;gap:6px;font-size:13px;color:var(--muted);border-radius:calc(var(--r-md) - 3px);transition:color var(--d-fast) var(--ease-out)}
+.fm-seg button{position:relative;z-index:1;height:34px;padding:0 16px;display:flex;align-items:center;justify-content:center;gap:6px;font-size:13px;color:var(--muted);border-radius:calc(var(--r-md) - 3px);transition:color var(--d-fast) var(--ease-out)}
 :lang(zh) .fm-seg button span{letter-spacing:.15em}
 .fm-seg button[aria-selected=true]{color:var(--text)}
-.fm-seg small{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
-.fm-grid{display:flex;flex-direction:column;gap:20px}
-.fm-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-@media (max-width:520px){.fm-cards{grid-template-columns:1fr}}
-.fm-card{position:relative;display:flex;flex-direction:column;gap:8px;padding:8px 8px 12px;border-radius:var(--r-lg);background:var(--surface-1);box-shadow:inset 0 0 0 1px var(--line)}
+.fm-seg small{font:11px var(--mono);color:var(--muted)}
+.fm-tf{display:flex;flex-wrap:wrap;gap:6px}
+.fm-tfb{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px 0 8px;border-radius:var(--r-md);font-size:12px;color:var(--muted);box-shadow:inset 0 0 0 1px var(--line);transition:color var(--d-fast) var(--ease-out),box-shadow var(--d-fast) var(--ease-out)}
+.fm-tfb[aria-pressed=true]{color:var(--text);background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--line-strong)}
+@media (hover:hover) and (pointer:fine){.fm-tfb:hover{color:var(--text-2);box-shadow:inset 0 0 0 1px var(--line-strong)}}
+.fm-tfb:active{transform:scale(.97)}
+.fm-grid{display:flex;flex-direction:column;gap:28px}
+.fm-tier > h5{display:flex;align-items:center;gap:8px;margin:0 0 12px;font:600 14px/1.3 var(--sans);color:var(--text)}
+.fm-tier > h5::after{content:"";flex:1;height:1px;background:var(--line);margin-left:4px}
+.fm-tier > h5 small{font:12px var(--mono);color:var(--muted)}
+:lang(zh) .fm-tier > h5 > span{letter-spacing:.12em}
+.fm-tier.t-new > h5{color:var(--stitch-pink)}
+.fm-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(272px,1fr));gap:12px}
+/* 档位徽记：形状一形一义（灰度下靠剪角数 / 色标 / 双线分开），颜色 = 档位色；钻石 / 宗师的色标 = 称号主色 */
+.fm-tb{width:20px;height:14px;flex:none;overflow:visible;--k:var(--tier-iron)}
+.fm-tb.k-T2{--k:var(--tier-plat)}.fm-tb.k-T1{--k:var(--tier-dia)}.fm-tb.k-T0{--k:var(--tier-master)}
+.fm-tb .o{fill:color-mix(in srgb,var(--k) 22%,transparent);stroke:var(--k);stroke-width:1.3;stroke-linejoin:round}
+.fm-tb .st{stroke:var(--tc,var(--k));stroke-width:2.4;stroke-linecap:round}
+.fm-tb .in{fill:none;stroke:var(--k);stroke-width:.8;stroke-linejoin:round;opacity:.8}
+/* 卡片 */
+.fm-card{position:relative;display:flex;flex-direction:column;gap:10px;padding:12px 14px 12px;border-radius:var(--r-lg);background:var(--surface-1);box-shadow:inset 0 0 0 1px var(--line);transition:background var(--d-fast) var(--ease-out)}
+@media (hover:hover) and (pointer:fine){.fm-card:not(.s-locked):hover{background:var(--surface-2)}}
 .fm-card.s-locked{background:transparent;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--chalk) 40%,transparent)}
-.fm-sw{position:relative;height:44px;border-radius:var(--r-md);background:var(--surface-2);display:flex;align-items:center;padding:0 10px}
-.fm-sw.paper{background:var(--bg);background-image:linear-gradient(color-mix(in srgb,var(--gwen) 10%,transparent) 1px,transparent 1px),linear-gradient(90deg,color-mix(in srgb,var(--gwen) 10%,transparent) 1px,transparent 1px);background-size:12px 12px}
-.fm-swr{position:relative;z-index:2;min-width:0;max-width:100%;display:flex}
+.fm-card.eq{box-shadow:inset 0 0 0 1px var(--line)}
+.fm-card.eq::after{content:"";position:absolute;inset:3px;border-radius:calc(var(--r-lg) - 3px);border:1.2px dashed var(--gwen);pointer-events:none}
+.fm-card:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
+.fm-ct{display:flex;align-items:center;gap:6px;min-height:16px;font-size:11px;line-height:1;color:var(--text-2)}
+:lang(zh) .fm-tn{letter-spacing:.1em}
+.fm-card.s-locked .fm-ct{color:var(--muted)}
+.fm-cm{display:flex;align-items:flex-start;gap:12px;min-width:0}
+.fm-em{flex:none;display:grid;place-items:center;width:44px;height:44px;margin:-2px;border-radius:var(--r-md)}
+.fm-em.pv{cursor:pointer}
+@media (hover:hover) and (pointer:fine){.fm-em.pv:hover{background:var(--surface-2)}}
+.fm-em.pv:active{transform:scale(.96)}
+.fm-emb{overflow:visible}
+.fm-emb .pl{fill:color-mix(in srgb,var(--tc) 18%,var(--surface-3));stroke:color-mix(in srgb,var(--tc) 70%,transparent);stroke-width:1.2;stroke-linejoin:round}
+.fm-emb .gl{fill:var(--th)}
+.fm-emb.chalk .pl{fill:none;stroke:var(--chalk);stroke-width:1.3;stroke-dasharray:.1 3;stroke-linecap:round}
+.fm-emb.chalk .gl{fill:color-mix(in srgb,var(--chalk) 45%,transparent)}
+.fm-cx{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1}
+.fm-nm{font-size:15px;line-height:1.35;font-weight:600;color:var(--text);margin:0;overflow-wrap:anywhere}
+.fm-card.s-locked .fm-nm{color:var(--text-2)}
 /* NEW = 粉色线结 + "新"字织唛（visual-language §4.3：两者一起出现；--stitch-pink 对 --surface-3 约 9:1） */
-.fm-new{position:absolute;right:6px;top:6px;z-index:3;display:inline-flex;align-items:center;gap:3px;height:18px;padding:0 6px 0 3px;border-radius:var(--r-sm);
+.fm-new{position:absolute;right:10px;top:10px;z-index:3;display:inline-flex;align-items:center;gap:3px;height:18px;padding:0 6px 0 3px;border-radius:var(--r-sm);
   background:var(--surface-3);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--stitch-pink) 55%,transparent);pointer-events:none}
 .fm-new svg{width:12px;height:12px;overflow:visible}
 .fm-new b{font:700 11px/1 var(--sans);color:var(--stitch-pink);letter-spacing:.04em;font-variant-numeric:tabular-nums}
-.fm-mb .fm-new{position:static;margin-left:8px;align-self:center}
-.fm-tier.t-new > h5{color:var(--stitch-pink)}
-.fm-sw > .fm-new.fm-new{position:absolute}      /* 布样挂了横幅后 .tfx > :not(.tfx-l) 会把子元素改成 relative */
 .fm-segk{position:static;height:16px;padding:0 4px 0 2px;margin-left:2px}
-.fm-sw.pv{cursor:pointer}
-.fm-sw.pv:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
-@media (hover:hover) and (pointer:fine){.fm-sw.pv:hover{box-shadow:inset 0 0 0 1px var(--line-strong)}}
 /* 来源行：一行，放不下截断（title 有全文）；能跳成就的是按钮 */
 .fm-src{margin:0;min-width:0;display:flex}
-.fm-srcb{display:flex;align-items:center;min-width:0;max-width:100%;min-height:24px;padding:2px 4px;margin:0 -2px;border-radius:var(--r-sm);font-size:12px;line-height:1.4;color:var(--text-2);text-align:left}
+.fm-srcb{display:flex;align-items:center;min-width:0;max-width:100%;min-height:24px;padding:2px 4px;margin:0 -4px;border-radius:var(--r-sm);font-size:12px;line-height:1.4;color:var(--text-2);text-align:left}
 .fm-srcb .tx{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .fm-card.s-buy .fm-srcb{color:var(--muted)}
 button.fm-srcb{cursor:pointer}
 button.fm-srcb .tx{text-decoration:underline;text-decoration-color:var(--line-strong);text-underline-offset:3px}
 @media (hover:hover) and (pointer:fine){button.fm-srcb:hover{background:var(--surface-2)}}
-button.fm-srcb:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
-.fm-nm{font-size:15px;line-height:1.35;font-weight:600;color:var(--text);margin:2px 2px 0;overflow-wrap:anywhere}
-.fm-buy{margin-top:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:0 2px}
-.fm-buy .btn{margin-left:auto;padding:5px 12px;font-size:12px}
+.fm-buy{margin-top:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-top:10px;border-top:1px solid var(--line)}
+.fm-buy .btn{margin-left:auto;padding:5px 14px;font-size:12px}
 .fm-buy .btn.on{box-shadow:inset 0 0 0 1px var(--gwen)}
-.fm-price{display:inline-flex;align-items:center;gap:4px;font:600 13px/1 var(--sans);color:var(--text);font-variant-numeric:tabular-nums}
+.fm-price{display:inline-flex;align-items:center;gap:4px;font:600 13px/1 var(--mono);color:var(--text)}
 .fm-price.paid b{color:var(--muted);font-weight:400}
 .fm-why{font-size:11px;color:var(--muted);width:100%;order:3}
-.fm-req{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
-.fm-rqb{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;width:100%;min-height:24px;padding:2px 4px;border-radius:var(--r-sm);font-size:12px;line-height:1.4;color:var(--text-2);text-align:left}
+.fm-req{list-style:none;margin:2px 0 0;padding:0;display:flex;flex-direction:column;gap:2px}
+.fm-rqb{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;width:100%;min-height:24px;padding:2px 4px;margin:0 -4px;border-radius:var(--r-sm);font-size:12px;line-height:1.4;color:var(--text-2);text-align:left}
 button.fm-rqb{cursor:pointer}
 @media (hover:hover) and (pointer:fine){button.fm-rqb:hover{background:var(--surface-2)}}
 .fm-rqb .nm{flex:1 1 5em;min-width:5em;overflow-wrap:anywhere}
 .fm-rq.got .fm-rqb{color:var(--muted)}
 .fm-rqb .pg{display:inline-flex;align-items:center;gap:4px;flex:none;margin-left:auto}
-.fm-rqb .pg small{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.fm-rqb .pg small{font:11px var(--mono);color:var(--muted)}
 .fm-tk{width:14px;height:14px;flex:none;overflow:visible}
 .fm-tk .s1,.fm-tk .s2{stroke:var(--gwen);stroke-width:1.6;stroke-linecap:round;fill:none}
 .fm-tk .eye{fill:none;stroke:var(--chalk);stroke-width:1.4;stroke-dasharray:.1 2.6;stroke-linecap:round}
 .fm-seamp{overflow:visible}.fm-seamp .todo{stroke:var(--line-strong);stroke-width:1.2;stroke-dasharray:2 2}.fm-seamp .done{stroke:var(--gwen);stroke-width:1.4}
-.fm-more{align-self:flex-start;font-size:12px;color:var(--gwen-hi);padding:2px 4px;border-radius:var(--r-sm)}
-.fm-empty{display:flex;flex-direction:column;align-items:center;gap:12px;padding:24px 8px;text-align:center;font-size:13px;line-height:1.7;color:var(--text-2)}
+.fm-more{align-self:flex-start;font-size:12px;color:var(--gwen-hi);padding:2px 4px;margin-left:-4px;border-radius:var(--r-sm)}
+.fm-status{font-size:12px;line-height:1.6;color:var(--muted);margin:0}
+.fm-sub{font-size:13px;line-height:1.6;color:var(--muted);margin:0}
+.fm-empty{display:flex;flex-direction:column;align-items:center;gap:12px;padding:40px 8px;text-align:center;font-size:13px;line-height:1.7;color:var(--text-2)}
 .fm-empty .bad{color:color-mix(in srgb,var(--danger) 86%,var(--text))}
 .fm-ill{width:120px;height:44px}.fm-ill .ch{fill:none;stroke:var(--chalk);stroke-width:1.4;stroke-dasharray:.1 3.4;stroke-linecap:round}.fm-ill .ch2{stroke:var(--chalk);stroke-width:1.2;stroke-dasharray:.1 3;stroke-linecap:round;opacity:.7}
-.fm-skel{display:flex;flex-direction:column;gap:12px}
-.fm-sk{height:72px;border-radius:var(--r-lg);background:var(--surface-1)}
+.fm-skel{display:grid;grid-template-columns:repeat(auto-fill,minmax(272px,1fr));gap:12px;padding-top:16px}
+.fm-sk{height:132px;border-radius:var(--r-lg);background:var(--surface-1)}
+.fm-dw button:focus-visible,.fm-dw [tabindex]:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
+.fm-btns .btn:focus-visible,.fm-how:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
+@media (max-width:640px){.fm-cards{grid-template-columns:1fr}}
+@media (max-width:1100px){.fm-hsub{display:none}}
+/* 矮窗（≤ 760px 高，如 960×680）：当前称号槽收成一行（纹章 40 + 档位 / 名字 + 试穿 / 卸下），已有列表拿到大部分高度 */
+@media (max-height:760px){
+  .fm-sbd{gap:14px;padding-top:12px}
+  .fm-stage > h4{display:none}
+  .fm-cur{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 12px;padding:10px 12px}
+  .fm-cur.none{display:flex}
+  .fm-cur .fm-curb,.fm-cur .fm-curt .fm-src,.fm-cur .fm-status{display:none}
+  .fm-cur .fm-curm{gap:10px}
+  .fm-cur .fm-curm .fm-emb{width:40px;height:40px}
+  .fm-curn{font-size:15px}
+  .fm-acts{flex-direction:column;gap:4px}
+  .fm-acts .btn{padding:4px 12px;font-size:12px}
+}
+html[data-motion=off] .fm-seg button,html[data-motion=off] .fm-tfb,html[data-motion=off] .fm-card,html[data-motion=off] .fm-pull,html[data-motion=off] .fm-sgh::after{transition:none}
+html[data-motion=lite] .fm-tfb:active,html[data-motion=lite] .fm-em.pv:active,html[data-motion=lite] .fm-nr:active{transform:none}
 .fm-dlg .box{width:min(440px,92vw)}
 .fm-dlgp{font-size:14px;line-height:1.7;color:var(--text);padding:8px 0 12px}
 .fm-dlgrb{display:flex;padding-top:12px}
-html[data-motion=off] .fm-seg button,html[data-motion=off] .fm-entry{transition:none}
-html[data-motion=lite] .fm-entry:active,html[data-motion=lite] .fm-mb:active{transform:none}
+html[data-motion=off] .fm-entry{transition:none}
+html[data-motion=lite] .fm-entry:active{transform:none}
 `;
 document.head.append(css);
 
-W.FAME = {ribbon, load, openDrawer, closeDrawer, onMembers, replay, fit, preview, source, _F: F};
+W.FAME = {ribbon, load, openDrawer, closeDrawer, setMode, onMembers, replay, fit, preview, source, _F: F};
 }

@@ -328,7 +328,7 @@ def test_equip_plays_from_ribbon_with_mist_ring(env):
     settle(P)
     P.js("() => FAME.openDrawer('owned')")
     P.adv(800)
-    P.js("() => document.querySelector('.fm-dw .fm-card[data-id=hf_couture] .fm-buy .btn').click()")
+    P.js("() => document.querySelector('.fm-dw .fm-mli[data-id=hf_couture] .fm-eqb').click()")
     P.p.wait_for_function("() => document.querySelector('#pt .pt-mem.me')._tfx && document.querySelector('#pt .pt-mem.me')._tfx.id === 'hf_couture'")
     assert ("fame_equip", {"id": "hf_couture"}) in P.calls
     assert P.js("() => document.querySelector('#pt .pt-mem.me').classList.contains('tfx-equip')")
@@ -353,7 +353,7 @@ def test_drawer_segments_render_clean(env, w, lang):
         counts[seg] = P.js("() => document.querySelectorAll('.fm-dw .fm-card').length")
         txt = P.js("() => document.querySelector('.fm-dw').innerText")
         assert not RAW.search(txt), (seg, RAW.search(txt).group(0))
-        assert P.js("() => { const d = document.querySelector('.fm-dw .fm-bd'); return d.scrollWidth <= d.clientWidth + 1; }"), seg
+        assert P.js("() => { const d = document.querySelector('.fm-dw .fm-main'); return d.scrollWidth <= d.clientWidth + 1; }"), seg
         # 风味句换行、不截断
         assert P.js("() => [...document.querySelectorAll('.fm-dw .fm-fl')].every(p => getComputedStyle(p).textOverflow !== 'ellipsis' && p.scrollWidth <= p.clientWidth + 1)")
     assert counts["owned"] == 3 and counts["buy"] + counts["locked"] + counts["owned"] == 104
@@ -370,17 +370,17 @@ def test_buy_flow_confirm_then_buy(env):
     P = open_page(env, stubs(fame_buy=buy), manual=False)
     P.js("() => FAME.openDrawer('buy')")
     P.p.wait_for_timeout(700)
-    tid = P.js("() => { const c = document.querySelector('.fm-dw .fm-card.s-buy'); c.querySelector('.fm-buy .btn.fill').click(); return c.dataset.id; }")
+    tid = P.js("() => { const c = document.querySelector('.fm-dw .fm-card.s-buy .fm-buy .btn.fill:not([disabled])').closest('.fm-card'); c.querySelector('.fm-buy .btn.fill').click(); return c.dataset.id; }")
     P.p.wait_for_selector(".fm-dlg.on")
     assert P.js("() => document.activeElement.textContent") == "取消"                     # 默认焦点在取消
-    assert "300" in P.js("() => document.querySelector('.fm-dlg').innerText")
+    assert P.js("(id) => document.querySelector('.fm-dw .fm-card[data-id=' + id + '] .fm-price b').textContent", tid) in P.js("() => document.querySelector('.fm-dlg').innerText")
     P.p.keyboard.press("Escape")                                                       # Esc 只关确认框，抽屉还在
     P.p.wait_for_function("() => !document.querySelector('.fm-dlg')", timeout=3000)     # 真实时钟：全量并发时退场动画会慢一点
     assert not P.js("() => !!document.querySelector('.fm-dlg')") and P.js("() => !document.querySelector('.fm-dw').hidden")
     P.js("(id) => document.querySelector('.fm-dw .fm-card[data-id=' + id + '] .fm-buy .btn.fill').click()", tid)
     P.p.wait_for_selector(".fm-dlg.on")
     P.js("() => document.querySelector('.fm-dlg .ft .btn.fill').click()")
-    P.p.wait_for_function("(id) => { const c = document.querySelector('.fm-dw .fm-card[data-id=' + id + ']'); return c && c.querySelector('.fm-buy .btn') && /拥有/.test(c.innerText); }", arg=tid)
+    P.p.wait_for_function("(id) => { const c = document.querySelector('.fm-dw .fm-card[data-id=' + id + ']'); return c && c.querySelector('.fm-buy .btn') && /穿上/.test(c.innerText); }", arg=tid)
     assert bought == {"id": tid}
     P.p.wait_for_timeout(2500)
     assert P.js("() => document.querySelectorAll('.coin-fly, .fm-sew').length") == 0     # 飞币 / 缝圈播完即清
@@ -394,7 +394,7 @@ def test_buy_double_click_opens_one_dialog_and_toast_has_view(env):
     P = open_page(env, stubs(fame_buy=buy), manual=False)
     P.js("() => FAME.openDrawer('buy')")
     P.p.wait_for_timeout(700)
-    tid = P.js("() => { const c = document.querySelector('.fm-dw .fm-card.s-buy'); const b = c.querySelector('.fm-buy .btn.fill'); b.click(); b.click(); return c.dataset.id; }")
+    tid = P.js("() => { const b = document.querySelector('.fm-dw .fm-card.s-buy .fm-buy .btn.fill:not([disabled])'), c = b.closest('.fm-card'); b.click(); b.click(); return c.dataset.id; }")
     P.p.wait_for_selector(".fm-dlg.on")
     assert P.js("() => document.querySelectorAll('.fm-dlg').length") == 1
     P.js("() => { const b = document.querySelector('.fm-dlg .ft .btn.fill'); b.click(); b.click(); }")
@@ -405,8 +405,8 @@ def test_buy_double_click_opens_one_dialog_and_toast_has_view(env):
     assert [c for c in P.calls if c[0] == "fame_buy"] == [("fame_buy", {"id": tid})]
     P.js("() => document.querySelector('#toast .toast-act').click()")
     P.p.wait_for_timeout(400)
-    assert P.js("() => document.querySelector('.fm-dw [data-seg=owned]').getAttribute('aria-selected')") == "true"
-    assert P.js("(id) => document.activeElement.closest('.fm-card') && document.activeElement.closest('.fm-card').dataset.id", tid) == tid
+    assert P.js("() => FAME._F.mode") == "side"                                       # "查看 →" = 回到侧边栏（已有称号），聚焦这一行的"穿上"
+    assert P.js("(id) => document.activeElement.closest('.fm-mli') && document.activeElement.closest('.fm-mli').dataset.id", tid) == tid
     P.close()
 
 
@@ -431,7 +431,7 @@ def test_error_texts_never_leak_placeholders(env, lang):
             msg = P.js("() => document.querySelector('#pt-duels .fm-merr').innerText")
         P.js("() => FAME.openDrawer('buy')")
         P.p.wait_for_timeout(600)
-        P.js("() => document.querySelector('.fm-dw .fm-card.s-buy .fm-buy .btn.fill').click()")
+        P.js("() => document.querySelector('.fm-dw .fm-card.s-buy .fm-buy .btn.fill:not([disabled])').click()")
         P.p.wait_for_selector(".fm-dlg.on")
         P.js("() => document.querySelector('.fm-dlg .ft .btn.fill').click()")
         P.p.wait_for_timeout(600)
@@ -584,7 +584,7 @@ def test_new_markers_survive_opening_and_clear_only_after_seen(env):
     assert P.js("() => document.querySelector('#pt .fm-entry .fm-knot').hidden")          # 进门即消
     got = P.js(KNOTS)
     assert set(got) == {"b:" + x for x in b} | {"o:" + o}, got
-    assert P.js("() => document.querySelector('.fm-dw .fm-mli').dataset.new") == "o:" + o          # 我的称号：新的排第一
+    assert P.js("() => { const li = document.querySelector('.fm-dw .fm-side .fm-mli[data-new]'); return li && li === li.parentElement.firstElementChild && li.dataset.new; }") == "o:" + o   # 侧边栏已有称号：新的排在本档第一
     assert P.js("() => [...document.querySelectorAll('.fm-dw .fm-grid .fm-card')].slice(0, 2).map(c => c.dataset.new).sort()") == sorted("b:" + x for x in b)
     assert P.js("() => document.querySelector('.fm-dw [data-seg=buy] .fm-segk b').textContent") == "2"
     txt = P.js("() => document.querySelector('.fm-dw').innerText")
@@ -596,10 +596,14 @@ def test_new_markers_survive_opening_and_clear_only_after_seen(env):
     P.js("() => FAME.openDrawer('buy')")
     P.adv(300)
     assert set(P.js(KNOTS)) == set(got)
-    # 停够 1s：已读写进本机，但线结留在眼前直到关抽屉
+    # 停够 1s：已读写进本机，但线结留在眼前直到关掉。侧边栏压在整页下面时不算看过（R-004 两层）
     P.adv(1300, 50)
     seen = P.js("() => JSON.parse(localStorage.getItem('fm_seen'))")
-    assert set(b) <= set(seen["b"]) and o in seen["o"]
+    assert set(b) <= set(seen["b"]) and o not in seen["o"]
+    P.js("() => FAME.setMode('side')")
+    P.adv(1600, 50)
+    seen = P.js("() => JSON.parse(localStorage.getItem('fm_seen'))")
+    assert o in seen["o"]
     assert set(P.js(KNOTS)) == set(got)
     P.js("() => FAME.closeDrawer()")
     P.adv(400)
@@ -732,7 +736,7 @@ def test_equip_plays_title_frame(env):
     settle(P)
     P.js("() => FAME.openDrawer('owned')")
     P.adv(800)
-    P.js("() => document.querySelector('.fm-dw .fm-card[data-id=hf_couture] .fm-buy .btn').click()")
+    P.js("() => document.querySelector('.fm-dw .fm-mli[data-id=hf_couture] .fm-eqb').click()")
     P.p.wait_for_function("() => document.querySelector('#tframe').classList.contains('show')")
     assert P.js("() => document.querySelector('#tframe .tf-name').textContent") == "峡谷之星"
     settle(P)
