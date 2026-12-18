@@ -416,35 +416,173 @@ def est_cny(day: dict) -> float:
     return round(usd * CNY_PER_USD, 2)
 
 
-# ---------------------------------------------------------------- 提示词（文案：国内解说 / 虎扑 / B 站味儿）
+# ---------------------------------------------------------------- 提示词（文案：开黑语音里的损友 / LPL 解说 / 虎扑 / B 站 / 抗压背锅吧）
+# AI 腔：模型最爱写、玩家一看就知道是 AI 的套话。提示词里点名不许用，输出检查里见到就不要（AI 短评 / AI 语音共用这一份）。
+AI_ESE_ZH = (
+    # 前 BAN_SHOWN["zh"] 个会写进提示词（最典型的）；后面的只在输出检查里拦
+    "展现了", "令人印象深刻", "可圈可点", "不可或缺", "值得一提", "出色", "再接再厉", "继续加油", "相信下次",
+    "总的来说", "堪称", "功不可没", "发挥稳定", "稳定发挥", "彰显", "诠释", "大放异彩", "淋漓尽致", "游刃有余", "无可挑剔",
+    "当之无愧", "实至名归", "中流砥柱", "关键作用", "为团队", "下次加油", "别灰心", "虽败犹荣", "别往心里去",
+    "展现出", "展示了", "印象深刻", "值得肯定", "值得称赞", "出色发挥", "精彩的表现", "精彩表现", "熠熠生辉", "恰到好处",
+    "有目共睹", "不负众望", "毋庸置疑", "无疑是", "可谓", "坚实的后盾", "发挥了重要", "至关重要", "重要贡献", "做出了贡献",
+    "团队的胜利", "继续努力", "希望下次", "期待你", "不要灰心", "仍需努力", "还需努力", "有待提高", "提升空间", "胜败乃兵家常事",
+    "总而言之", "综上", "让我们", "开个玩笑", "开玩笑的", "名不虚传",
+)
+AI_ESE_EN = (
+    "showcased", "impressive", "keep it up", "solid game", "solid performance", "MVP-worthy", "stellar", "outstanding",
+    "excellent", "remarkable", "commendable", "well played", "great job", "testament to", "instrumental", "played a key role",
+    "unsung hero", "truly", "overall", "room for improvement", "keep your head up", "better luck next", "no offense",
+    "showcase", "showcasing", "keep up the", "solid showing", "kudos", "good job", "nice work", "great work", "pivotal",
+    "key role", "valuable", "contribution", "at the end of the day", "it's worth noting", "notably", "don't give up",
+    "chin up", "next time you'll", "you'll get them", "there's always next", "just kidding", "all in good fun", "but hey",
+    "let's break",
+)
+BAN_SHOWN = {"zh": 29, "en": 23}             # 提示词里点名的个数（全写进去太长，还容易把词"提醒"给模型）
+# "虽然……但是……" / "尽管……还是……"：先夸后损（或先损后找补）的三明治句式
+_AI_ESE_ZH_RE = re.compile(r"虽然[^。！？!?]{0,16}(但|可是|不过|却)|尽管[^。！？!?]{0,16}(但|仍|还是|却)")
+_AI_ESE_EN_RE = re.compile(r"(?<![A-Za-z])(" + "|".join(re.escape(w).replace(r"\ ", r"\s+").replace(r"\-", r"[\s-]?")
+                                                     for w in sorted(AI_ESE_EN, key=len, reverse=True)) + r")(?![A-Za-z])", re.I)
+
+
+def ai_ese(text) -> str:
+    """这段话里的 AI 腔套话（第一个命中的）；没有 → ""。中英文都查（中文句子里夹英文也算）。"""
+    s = str(text or "")
+    for w in AI_ESE_ZH:
+        if w in s:
+            return w
+    m = _AI_ESE_ZH_RE.search(s) or _AI_ESE_EN_RE.search(s)
+    return m.group(0) if m else ""
+
+
+# 语气参考：全部原样取自句子池（commentary_pool.json / team_roast.json，测试会核对），学味道不照抄。
+# (语气, 模式, 中文, 英文)；模式 any = 都能给，sr / aram / arena = 只在那个模式的提示词里出现。
+STYLE = (
+    ("praise", "any", "对面赛后大概在查你战绩。", "They're checking your profile now."),
+    ("praise", "any", "谁露头谁没，输出稳。", "Anyone who peeked got deleted."),
+    ("praise", "any", "队友敢上，是因为你在后面。", "They went in because you had them."),
+    ("praise", "any", "滑得很，对面抓了个寂寞。", "Slippery. They grabbed at air."),
+    ("praise", "any", "队友沉得比你拉得快。", "They sank faster than you pulled."),
+    ("praise", "aram", "这条桥今天归你管。", "You owned the bridge today."),
+    ("praise", "arena", "海克斯选得对，人也打得对。", "Right augments, right plays."),
+    ("tease", "any", "神仙打架，你是最凡的神仙。", "Among gods, the most mortal one."),
+    ("tease", "any", "各项数据都很谦虚。", "Humble numbers across the board."),
+    ("tease", "any", "上分车坐得舒服吗？", "Comfy ride on the win bus?"),
+    ("roast", "any", "对面看见你就像看见钱。", "They looked at you and saw gold."),
+    ("roast", "any", "人体描边大师。", "Hit everything except the target."),
+    ("roast", "any", "队友尽力了，你尽兴了。", "They tried hard. You had fun."),
+    ("roast", "any", "先手把自己开没了。", "Engaged. Deleted yourself."),
+    ("roast", "any", "查无此人。", "Player not found."),
+    ("roast", "sr", "对面打野抓你抓出了感情。", "Their jungler misses you already."),
+    ("roast", "aram", "冲得比小兵还快，倒得也是。", "Beat the minions in. Died first."),
+    ("roast", "arena", "队友负责打，你负责鼓掌。", "They did the fighting. You clapped."),
+    ("team", "any", "比烂大赛，全员进决赛。", "Race to the bottom. Everyone won."),
+    ("team", "any", "你们是来打架还是来上供的。", "Here to fight, or to pay tribute?"),
+)
+TONE_NAME = {"zh": {"praise": "夸", "tease": "轻损", "roast": "毒舌", "team": "全队"},
+             "en": {"praise": "praise", "tease": "tease", "roast": "roast", "team": "whole team"}}
+
+
+def style_examples(profile: str, lang: str, tones=("praise", "tease", "roast")) -> list:
+    """这个模式能给的语气参考 → [(语气, 中文, 英文)]（按 tones 的顺序）。"""
+    return [(t, zh, en) for tone in tones for (t, m, zh, en) in STYLE if t == tone and m in ("any", profile)]
+
+
+def tone_of(rep, p) -> str:
+    """这个人在 AI 文案里的语气：排在前面 → 夸；排在后面但打得不差（或者斗魂小队名次在前一半）→ 轻损；真打得差 → 毒舌。"""
+    meta = ((rep.comments or {}).get("meta") or {}).get(p.key) or {}
+    if meta.get("band") != "bottom":
+        return "praise"
+    return "roast" if VS.poor(rep, p) else "tease"
+
+
+PERSONA = {
+    "zh": "你是这帮人开黑语音里那个嘴最碎的损友，懂游戏，说话是 LPL 解说的骚话、虎扑步行街的锐评、B 站弹幕、抗压背锅吧老哥的混合味儿。",
+    "en": "You're the trash-talking friend in the team's Discord voice call: knows the game, dry and deadpan, "
+          "talks like a League caster crossed with r/leagueoflegends and Twitch chat.",
+}
+TONE_GUIDE = {
+    "zh": ("   - 夸：抓住他这局一件具体的事夸（称号、强项、击杀/死亡/助攻、英雄的外号或招牌技能），像朋友真服了，一句到位，不吹成神。\n"
+           "   - 轻损：他其实打得不差，只是排在后面。调侃一下，带笑，不扎心。\n"
+           "   - 毒舌：这把是真拉。直接损，要有画面、好笑、一针见血（比喻、反话、阴阳怪气都行）；不先夸后损，结尾不找补、不安慰。\n"),
+    "en": ("   - praise: pin it on one concrete thing from this game (title, strength, kills/deaths/assists, the champion's "
+           "signature thing). A friend who's actually impressed, in one breath. No hype words.\n"
+           "   - tease: they played fine, just ranked low. A light jab with a grin.\n"
+           "   - roast: they were genuinely bad. Sharp, visual, funny, deadpan. No compliment first, no softening after.\n"),
+}
+VOICE_RULES = {
+    "zh": ("像人说话：口语、短句，能省主语就省；梗点到为止，不硬凹；少用成语，不写排比，不连用感叹号。"
+           "不讲道理、不说教、不鼓励、不展望下一把。\n"
+           "   称号、强项、短板是素材，别原样念（别写“地图控制出色”“不愧是某某称号”），换成玩家的说法："
+           "存活 → 命硬、滑；发育 → 钱多、肥；承伤 → 扛得住；控制 → 控得死；支援 → 哪都有你；输出 → 手热、伤害爆。"
+           "英雄可以用外号和定位开玩笑（锤哥、瞎子、猫咪挂件），但不说这局哪个技能中没中。\n"
+           "   不许出现 AI 腔，比如：{ban}；也不要“虽然……但是……”这种先夸后损的句式。\n"),
+    "en": ("Sound like a person: short, casual, contractions; one meme at most, never explain the joke; no hype adjectives. "
+           "No lessons, no moralising, no encouragement, no 'next game'.\n"
+           "   Title, strengths and weak spot are raw material, not lines to recite (never 'great map control' or "
+           "'lived up to the title'). Say it like a player: Survival → hard to kill, slippery; Economy → rich, fed; "
+           "Tank → ate the damage; Control → locked them down; Support → always there; Damage → hot hands. "
+           "Champion nicknames and identity jokes are fine; don't claim a specific skill hit or missed.\n"
+           "   No AI-sounding phrases, e.g. {ban}. No 'X, but Y' compliment sandwiches.\n"),
+}
+
+
+def _ban_text(lang: str) -> str:
+    return "、".join(AI_ESE_ZH[:BAN_SHOWN["zh"]]) if lang == "zh" else ", ".join(AI_ESE_EN[:BAN_SHOWN["en"]])
+
+
+def _style_text(profile: str, lang: str, tones=("praise", "tease", "roast"), both: bool = False) -> str:
+    """语气参考那几行。both = 中文提示词里中英一起给（AI 短评两种语言都要写）。"""
+    rows = style_examples(profile, lang, tones)
+    if lang == "zh":
+        return "\n".join(f"{TONE_NAME['zh'][t]}：{zh}" + (f" / {en}" if both else "") for t, zh, en in rows)
+    return "\n".join(f"{TONE_NAME['en'][t]}: {en}" for t, _zh, en in rows)
+
+
 SYSTEM = {
-    "zh": ("你是英雄联盟赛后语音解说，风格像国内解说加虎扑、B 站弹幕：口语、有梗、节奏快，像在语音频道里对着队友说话。\n"
+    "zh": ("{persona}\n"
+           "这局刚打完，你在语音里给我们这一队来一段赛后点评，会直接用语音念出来。\n"
            "规则：\n"
            "1. 只输出要念的台词本身：一段纯文本，不要标题、列表、引号、括号注释、表情符号。\n"
            "2. 全长不超过 {chars} 个汉字（大约 {sec} 秒能念完）。\n"
-           "3. 按给出的先后顺序，把我们这一队的每个人都点到（用给出的称呼），排前面的先说。\n"
-           "4. 排在前三的真心夸，夸具体的事（用给出的称号、强项、短评、战绩）；最后两个可以毒舌吐槽，"
-           "但不许脏话、不许人身攻击，不碰现实身份（地域、性别、外貌、家人等），网络梗点到为止。\n"
-           "5. 如果写了全队都打得差，加一句冲着全队的吐槽。\n"
-           "6. 除了击杀、死亡、助攻，不念任何数字和名次；不解释排名是怎么来的。\n"
-           "7. 只说给出的信息里有的事，不编造。{mode_rule}"),
-    "en": ("You are a League of Legends post-game voice caster: punchy, playful, meme-aware, talking to the team in voice chat.\n"
+           "3. 按给出的先后顺序，把我们这一队的每个人都点到（用给出的称呼），排前面的先说。开头一句定调，最后一句收住，不总结陈词。"
+           "字数很紧：每人就一句、十个字上下，点到就走；超了字数，排在后面的人会被整句截掉。\n"
+           "4. 按每个人的「语气」说：\n{tone_guide}"
+           "5. {voice_rules}"
+           "6. 如果写了全队都打得差，加一句冲着全队的吐槽。\n"
+           "7. 不许脏话、不许骂人，不碰现实身份（地域、民族、性别、外貌、家人等）；损的是这局的操作，不是这个人。\n"
+           "8. 除了击杀、死亡、助攻，不念任何数字；不说名次、第几，不解释先后是怎么排的。\n"
+           "9. 只说给出的信息里有的事，不编这局没发生的细节（比如哪一波团、哪个技能空了）。{mode_rule}\n"
+           "语气参考（学这个味道，别照抄）：\n{examples}"),
+    "en": ("{persona}\n"
+           "The game just ended. Give our team a quick post-game rundown in voice chat; it will be read out loud.\n"
            "Rules:\n"
            "1. Output only the lines to be spoken: one paragraph of plain English text. No headings, lists, quotes, "
            "stage directions, emoji or Chinese characters.\n"
            "2. At most {words} words (about {sec} seconds).\n"
-           "3. Mention every player on our team, in the order given, using the given call names.\n"
-           "4. Genuinely praise the first three with specifics (titles, strengths, short notes, kills/deaths/assists). "
-           "The last two may be roasted, but no profanity, no personal attacks, nothing about real-world identity.\n"
-           "5. If the whole team played badly, add one jab at the whole team.\n"
-           "6. Apart from kills, deaths and assists, say no numbers or placements, and never explain how the order was decided.\n"
-           "7. Only use facts given below; do not invent events.{mode_rule}"),
+           "3. Mention every player on our team, in the order given, using the given call names. "
+           "Open with one line that sets the mood, close with one line. No wrap-up summary. "
+           "Words are tight: one short line per player, about six words; go over and the last players get cut off.\n"
+           "4. Match each player's tone:\n{tone_guide}"
+           "5. {voice_rules}"
+           "6. If the whole team played badly, add one jab at the whole team.\n"
+           "7. Keep it clean: no profanity, no slurs, nothing about real-world identity (race, gender, looks, family, where they're from). "
+           "Roast the play, not the person.\n"
+           "8. Apart from kills, deaths and assists, say no numbers or placements, and never explain how the order was decided.\n"
+           "9. Only use facts given below; don't invent moments (a specific fight, a missed skill).{mode_rule}\n"
+           "Tone references (copy the flavour, not the lines):\n{examples}"),
 }
+RIFT_WORDS = {"zh": "对线、打野、补刀、兵线、视野、插眼、小龙、大龙、先锋、塔、野区、峡谷",
+              "en": "lane, laning, jungle, gank, CS, farm, vision, ward, dragon, drake, baron, herald, tower, turret, Rift"}
 MODE_RULE = {
-    "zh": {"sr": "", "aram": "\n8. 这是大乱斗：不要用对线、打野、小龙、峡谷这类词。",
-           "arena": "\n8. 这是斗魂竞技场：不要用对线、打野、小龙、峡谷这类词，也不要说几个人。"},
-    "en": {"sr": "", "aram": "\n8. This is ARAM: no laning, jungle, dragon or Rift words.",
-           "arena": "\n8. This is Arena: no laning, jungle, dragon or Rift words, and no head counts."},
+    "zh": {"sr": "",
+           "aram": "\n10. 这是大乱斗：就一条桥、从头打到尾。不要用峡谷才有的词（" + RIFT_WORDS["zh"] + "）；可以用桥、桥头、复活读秒这类大乱斗的说法。",
+           "arena": "\n10. 这是斗魂竞技场：一轮一轮小队对打。不要用峡谷才有的词（" + RIFT_WORDS["zh"] + "）；可以用轮次、海克斯、出局这类说法；"
+                    "也不要说几个人（两个人、三人、双人之类）。"},
+    "en": {"sr": "",
+           "aram": "\n10. This is ARAM: one bridge, nonstop fighting. No Rift-only words (" + RIFT_WORDS["en"] + "); "
+                   "bridge, respawn timer and the like are fine.",
+           "arena": "\n10. This is Arena: squads fight round by round. No Rift-only words (" + RIFT_WORDS["en"] + "); "
+                    "rounds, augments, getting knocked out are fine. Never state how many players there are (duo, two, three…)."},
 }
 MODE_NAME = {"zh": {"sr": "召唤师峡谷", "aram": "大乱斗", "arena": "斗魂竞技场"}, "en": {"sr": "Summoner's Rift", "aram": "ARAM",
                                                                                  "arena": "Arena"}}
@@ -482,7 +620,7 @@ def facts(rep, lang: str) -> list:
         good, weak = _strengths(p, dims, lg)
         t = VS._title(rep, p, lg)
         c = str(((rep.comments or {}).get(lg) or {}).get(p.key) or "").strip()
-        out.append({"call": VS.who(p, lg), "champ": champ, "kda": f"{p.kills}/{p.deaths}/{p.assists}",
+        out.append({"call": VS.who(p, lg), "champ": champ, "kda": f"{p.kills}/{p.deaths}/{p.assists}", "tone": tone_of(rep, p),
                     "title": "" if VS.has_score_words(t) else t, "good": good, "weak": weak,
                     "line": "" if VS.has_score_words(c) else c, "mvp": bool(getattr(p, "mvp", False))})
     return out
@@ -498,18 +636,22 @@ def prompt(rep, lang: str, budget_s: float = VS.TARGET_S, recent: list | None = 
     lg = "zh" if lang == "zh" else "en"
     prof = _profile(rep)
     n = budget_chars(lg, budget_s)
-    system = SYSTEM[lg].format(chars=n, words=n, sec=int(budget_s), mode_rule=MODE_RULE[lg][prof])
     rows = facts(rep, lg)
     team_line = str((rep.team_comment or {}).get(lg) or "").strip() if not rep.win else ""
     if VS.has_score_words(team_line):
         team_line = ""
     all_bad = bool(team_line)                          # 输了而且全队都打得差：战报结果旁边那一句（roast.assign_team）就有
+    tones = ("praise", "tease", "roast") + (("team",) if all_bad else ())
+    system = SYSTEM[lg].format(persona=PERSONA[lg], chars=n, words=n, sec=int(budget_s), tone_guide=TONE_GUIDE[lg],
+                               voice_rules=VOICE_RULES[lg].format(ban=_ban_text(lg)), mode_rule=MODE_RULE[lg][prof],
+                               examples=_style_text(prof, lg, tones))
     place = VS._place_text(rep, lg) if prof == "arena" else ""
     if lg == "zh":
         lines = [f"模式：{MODE_NAME[lg][prof]}", f"结果：{'赢了' if rep.win else '输了'}" + (f"（小队第 {place}）" if place else ""),
                  f"我们这一队 {len(rows)} 人，按表现从好到差："]
         for i, r in enumerate(rows, 1):
-            bits = [f"称呼：{r['call']}", f"英雄：{r['champ'] or '未知'}", f"击杀/死亡/助攻：{r['kda']}"]
+            bits = [f"称呼：{r['call']}", f"语气：{TONE_NAME['zh'][r['tone']]}", f"英雄：{r['champ'] or '未知'}",
+                    f"击杀/死亡/助攻：{r['kda']}"]
             if r["mvp"]:
                 bits.append("本局最佳")
             if r["title"]:
@@ -530,7 +672,8 @@ def prompt(rep, lang: str, budget_s: float = VS.TARGET_S, recent: list | None = 
         lines = [f"Mode: {MODE_NAME[lg][prof]}", f"Result: {'win' if rep.win else 'loss'}" + (f" (squad finished {place})" if place else ""),
                  f"Our team, {len(rows)} players, best to worst:"]
         for i, r in enumerate(rows, 1):
-            bits = [f"call name: {r['call']}", f"champion: {r['champ'] or 'unknown'}", f"kills/deaths/assists: {r['kda']}"]
+            bits = [f"call name: {r['call']}", f"tone: {TONE_NAME['en'][r['tone']]}", f"champion: {r['champ'] or 'unknown'}",
+                    f"kills/deaths/assists: {r['kda']}"]
             if r["mvp"]:
                 bits.append("MVP")
             if r["title"]:
@@ -568,7 +711,7 @@ _SENT_RE = {"zh": re.compile(r"[^。！？!?…]+[。！？!?…]+[”’]?"), "
 
 def clean(text, lang: str, budget_s: float = VS.MAX_S, profile: str = "", cut: bool = False) -> str:
     """模型的输出 → 能念的台词；不合格抛 AIError("bad_output")：
-    纯文本（不许列表 / 标题 / 链接 / 标签；加粗记号去掉）、去掉 emoji 和控制字符、语言对得上、不碰评分类的词、
+    纯文本（不许列表 / 标题 / 链接 / 标签；加粗记号去掉）、去掉 emoji 和控制字符、语言对得上、不碰评分类的词、没有 AI 腔（`ai_ese`）、
     合这个模式的规矩（profile = sr / aram / arena，和句子池同一套 `mode_ok`）、念得完（超了在句末截，截不出来就不要）。
     cut = 模型写到一半被截断：只留完整的句子。"""
     from . import commentary as C
@@ -588,6 +731,8 @@ def clean(text, lang: str, budget_s: float = VS.MAX_S, profile: str = "", cut: b
         raise AIError("bad_output", "text_score_words")
     if any(w in s for w in _BLOCK_ZH) or _BLOCK_EN.search(s):
         raise AIError("bad_output", "text_tone")
+    if ai_ese(s):
+        raise AIError("bad_output", "text_ai_ese")
     if profile and not VS.mode_ok({"zh": s, "en": s, "mode": "any"}, profile):
         raise AIError("bad_output", "text_mode")
     cjk = len(_CJK_RE.findall(s))

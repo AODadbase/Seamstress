@@ -13,6 +13,9 @@ DeepSeek 客户端、密钥、每日用量都和 AI 语音（`ai_voice`）共用
 
 发给 DeepSeek 的只有战报本来就显示的东西：显示名、英雄、队内先后、称号、强项 / 短板（维度名，不带数值）、
 击杀 / 死亡 / 助攻、模式、胜负。评分口径（量纲、权重、基线、分数）一律不发，输出里也不许出现。
+
+提示词（人设、按语气分档、语气参考句、AI 腔黑名单）和 AI 语音共用 `ai_voice` 里那一份；AI 腔的句子在 `check` 里拦下，
+那个人退回句子池。
 """
 from __future__ import annotations
 
@@ -41,32 +44,36 @@ _CJK_RE = re.compile(r"[㐀-鿿豈-﫿]")
 _FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.S | re.I)
 
 MODE_NAME = AI.MODE_NAME["zh"]
+_RIFT = AI.RIFT_WORDS["zh"] + "；" + AI.RIFT_WORDS["en"]
 MODE_RULE = {
     "sr": "",
-    "aram": "这是大乱斗：中英文都不许用峡谷才有的词（对线、打野、补刀、兵线、视野、小龙、塔、峡谷；"
-            "lane、jungle、cs、vision、ward、dragon、tower、baron、Rift）。",
-    "arena": "这是斗魂竞技场：中英文都不许用峡谷才有的词（对线、打野、补刀、兵线、视野、小龙、塔、峡谷；"
-             "lane、jungle、cs、vision、ward、dragon、tower、baron、Rift），也不许写几个人（两个人、三人、duo、two、three 之类）。",
+    "aram": "这是大乱斗：就一条桥、从头打到尾。中英文都不许用峡谷才有的词（" + _RIFT + "）；可以用桥、桥头、复活读秒这类说法。",
+    "arena": "这是斗魂竞技场：一轮一轮小队对打。中英文都不许用峡谷才有的词（" + _RIFT + "）；可以用轮次、海克斯、出局这类说法；"
+             "也不许写几个人（两个人、三人、双人、duo、two、three 之类）。",
 }
-TONE = {"praise": "夸", "tease": "轻损", "roast": "毒舌"}
+TONE = AI.TONE_NAME["zh"]
 
 SYSTEM = (
-    "你是英雄联盟赛后战报的解说，风格像虎扑、B 站弹幕：口语、有梗、短、损友语气。\n"
-    "给下面每位队友各写一句赛后短评，中文一句、英文一句（意思一样），画在战报里他自己那一行的下面。\n"
+    AI.PERSONA["zh"] + "\n"
+    "这局刚打完，给下面每位队友各写一句赛后短评：中文一句、英文一句，意思一样，画在战报里他自己那一行的下面。"
+    "英文要像英文玩家自己会说的话，别逐字翻译。\n"
     "规则：\n"
-    "1. 中文每句不超过 {zh} 个字，英文每句不超过 {en} 个字符；就一句话。\n"
-    "2. 不写玩家名字，不用 emoji、@、网址、Markdown、引号、括号注释。\n"
-    "3. 按每个人的「语气」写：夸 = 真心夸，夸他这局具体做得好的事；轻损 = 他打得不差只是排在后面，调侃一下就好；"
-    "毒舌 = 可以狠狠吐槽（虎扑 / B 站味儿），但不许脏话、不许骂人、不许人身攻击，不碰现实身份（地域、民族、性别、外貌、家人等）。\n"
-    "4. 除了击杀 / 死亡 / 助攻，不写任何数字和名次；不提评分、分数、打分、权重、维度、标准，也不解释先后是怎么排的。\n"
-    "5. 只说给出的信息里有的事，不编造。每个人的句子都不一样。\n"
+    "1. 中文每句不超过 {zh} 个字，英文每句不超过 {en} 个字符；就一句话，越短越狠越好。\n"
+    "2. 按每个人的「语气」写：\n" + AI.TONE_GUIDE["zh"] +
+    "3. " + AI.VOICE_RULES["zh"] +
+    "   英文同样不许 AI 腔，比如：{ban_en}。\n"
+    "4. 不写玩家名字，不用 emoji、@、网址、Markdown、引号、括号注释。\n"
+    "5. 不许脏话、不许骂人，不碰现实身份（地域、民族、性别、外貌、家人等）；损的是这局的操作，不是这个人。\n"
+    "6. 除了击杀/死亡/助攻，不写任何数字；不提名次、第几，不解释先后是怎么排的。\n"
+    "7. 只说给出的信息里有的事，不编这局没发生的细节（比如哪一波团、哪个技能空了）。每个人的句子都不一样，句式也别重复。\n"
     "{mode_rule}"
+    "语气参考（学这个味道，别照抄）：\n{examples}\n"
     "{team_rule}"
     "只输出一个 JSON 对象，不要代码块、不要任何解释，键就是给出的编号："
     "{{\"p1\": {{\"zh\": \"…\", \"en\": \"…\"}}, \"p2\": …}}{team_key}"
 )
 TEAM_RULE = ("另外这局输了而且全队都打得差：再写一句冲着全队的吐槽（键 \"team\"，同样中英各一句；"
-             "中文不超过 {zh} 个字，英文不超过 {en} 个字符；规则同上）。\n")
+             "中文不超过 {zh} 个字，英文不超过 {en} 个字符；规则同上，毒舌那一档）。\n")
 
 
 class _Bad(Exception):
@@ -80,10 +87,7 @@ def enabled(g: dict) -> bool:
 
 
 def _tone(rep, p) -> str:
-    meta = ((rep.comments or {}).get("meta") or {}).get(p.key) or {}
-    if meta.get("band") != "bottom":
-        return "praise"
-    return "tease" if str(meta.get("trigger") or "") in VS.MILD_TRIGGERS else "roast"
+    return AI.tone_of(rep, p)
 
 
 def _name(p) -> str:
@@ -118,7 +122,9 @@ def prompt(rep, rows: list, team: bool) -> tuple:
     """→ (system, user)。只带战报本来就公开的东西；不带分数、权重、基线。"""
     prof = AI._profile(rep)
     rule = MODE_RULE.get(prof, "")
-    system = SYSTEM.format(zh=PROMPT_LEN["zh"], en=PROMPT_LEN["en"], mode_rule=f"6. {rule}\n" if rule else "",
+    tones = ("praise", "tease", "roast", "team") if team else ("praise", "tease", "roast")
+    system = SYSTEM.format(zh=PROMPT_LEN["zh"], en=PROMPT_LEN["en"], ban=AI._ban_text("zh"), ban_en=AI._ban_text("en"),
+                           mode_rule=f"8. {rule}\n" if rule else "", examples=AI._style_text(prof, "zh", tones, both=True),
                            team_rule=TEAM_RULE.format(zh=TEAM_PROMPT_LEN["zh"], en=TEAM_PROMPT_LEN["en"]) if team else "",
                            team_key="，再加 \"team\": {\"zh\": \"…\", \"en\": \"…\"}" if team else "")
     place = VS._place_text(rep, "zh") if prof == "arena" else ""
@@ -172,6 +178,8 @@ def check(s, lang: str, limit: int, name: str = "") -> str:
         raise _Bad("score_words")
     if any(w in out for w in AI._BLOCK_ZH + _BLOCK_ZH_EXTRA) or AI._BLOCK_EN.search(out) or _BLOCK_EN_EXTRA.search(out):
         raise _Bad("tone")
+    if AI.ai_ese(out):
+        raise _Bad("ai_ese")
     cjk = len(_CJK_RE.findall(out))
     if (lang == "en" and cjk) or (lang == "zh" and cjk < 2):
         raise _Bad("lang")

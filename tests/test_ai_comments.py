@@ -304,6 +304,64 @@ def test_bad_line_falls_back_for_that_player_only(ds, usage, bad, why):
             assert rep.comments["zh"][p.key] == ZH[i]
 
 
+# ---------------------------------------------------------------- AI 腔：命中 → 这个人退回句子池
+@pytest.mark.parametrize("bad", [
+    {"zh": "这把展现了强大的输出", "en": "Big damage all game."},
+    {"zh": "表现令人印象深刻", "en": "Big damage all game."},
+    {"zh": "继续加油，下把更好", "en": "Big damage all game."},
+    {"zh": "虽然死得多但是伤害高", "en": "Big damage all game."},
+    {"zh": "尽管输了还是很猛", "en": "Big damage all game."},
+    {"zh": "手是真的热", "en": "Showcased great mechanics."},
+    {"zh": "手是真的热", "en": "Truly MVP worthy."},
+    {"zh": "手是真的热", "en": "Solid  game, keep it up!"},
+    {"zh": "手是真的热", "en": "Rough game, but hey."},
+])
+def test_ai_ese_line_falls_back_for_that_player(ds, usage, bad):
+    rep = rift(3)
+    ps = C.eligible(rep)
+    before = pool_of(rep)
+    r = good_reply(rep)
+    r["p2"] = bad
+    ds.reply = r
+    assert AC.apply(rep, gen(), usage) == "partial"
+    assert rep.comments["zh"][ps[1].key] == before["zh"][ps[1].key] and rep.comments["en"][ps[1].key] == before["en"][ps[1].key]
+    assert rep.comments["zh"][ps[0].key] == ZH[0]
+
+
+def test_ai_ese_list_is_shared_and_every_entry_rejected():
+    assert AC.AI is AV and not hasattr(AC, "AI_ESE_ZH")                            # 只有一份：ai_voice 里
+    for w in AV.AI_ESE_ZH:
+        with pytest.raises(AC._Bad, match="ai_ese"):
+            AC.check("这把" + w + "了啊", "zh", 40)
+        assert AV.ai_ese("这局" + w)
+    for w in AV.AI_ESE_EN:
+        with pytest.raises(AC._Bad, match="ai_ese"):
+            AC.check(("Wow " + w + " here")[:60], "en", 60)
+    # 普通玩家说法不误伤
+    for ok in ("手是真的热", "对面看见你就像看见钱。", "Player not found.", "Overcommitted? No.", "Trulyx"):
+        assert AV.ai_ese(ok) == "", ok
+    assert len(AV.AI_ESE_ZH) >= 40 and len(AV.AI_ESE_EN) >= 30
+
+
+def _pool_file(name):
+    with open(os.path.join(ROOT, "seamstress", name), encoding="utf-8") as f:
+        return json.load(f)
+
+
+# 池子里反着用的两句（自嘲 / 反讽），模型写这两个词基本是正经套话，所以 AI 输出照样拦
+POOL_IRONIC = {"any-top-lost-but-best-08", "sr-bot-feed-02"}
+
+
+def test_ai_ese_pool_lines_are_clean():
+    """句子池本身（George 认可的语气）不该被当成 AI 腔：黑名单不能误伤池子里的句子（反讽的两句除外）。"""
+    hits = set()
+    for f in ("commentary_pool.json", "team_roast.json", "roast_titles.json"):
+        for ln in _pool_file(f):
+            if AV.ai_ese(ln["zh"]) or AV.ai_ese(ln["en"]):
+                hits.add(ln["id"])
+    assert hits <= POOL_IRONIC, hits - POOL_IRONIC
+
+
 def test_missing_player_and_duplicates_fall_back(ds, usage):
     rep = rift(3)
     ps = C.eligible(rep)
@@ -389,12 +447,98 @@ def test_prompt_has_no_scale(ds, usage):
             assert f"：{v}" not in user and f": {v}" not in user
     for w in ("权重", "基线", "baseline", "weight", "lobby", "平均"):
         assert w not in user
-    assert "权重" not in system.replace("不提评分、分数、打分、权重、维度、标准", "")
+    assert not VS.has_score_words(system)                                         # 连"不提评分"这种禁令也不写
     assert DS_KEY not in user + system
     ps = C.eligible(rep)
     for i, p in enumerate(ps, 1):                                                  # 名字、英雄、队内先后、KDA、语气都在
         assert f"p{i} · 队内第 {i}" in user and f"{p.kills}/{p.deaths}/{p.assists}" in user
     assert "结果：输了" in user and "模式：召唤师峡谷" in user
+
+
+# ---------------------------------------------------------------- 提示词：人设、语气参考、AI 腔黑名单
+def _pool_lines():
+    out = set()
+    for f in ("commentary_pool.json", "team_roast.json"):
+        for ln in _pool_file(f):
+            out.add((ln["zh"], ln["en"]))
+    return out
+
+
+def test_style_examples_come_from_the_pool_and_fit_every_mode():
+    pool = _pool_lines()
+    tones = {t for t, *_ in AV.STYLE}
+    assert {"praise", "tease", "roast", "team"} <= tones and 12 <= len(AV.STYLE) <= 24
+    for tone, mode, zh, en in AV.STYLE:
+        assert (zh, en) in pool, zh                                                # 原样取自句子池
+        assert not AV.ai_ese(zh + " " + en) and not VS.has_score_words(zh + en)
+        for prof in (("sr", "aram", "arena") if mode == "any" else (mode,)):
+            assert VS.mode_ok({"zh": zh, "en": en, "mode": "any"}, prof), (zh, prof)
+
+
+@pytest.mark.parametrize("make,prof", [(lambda: rift(3), "sr"), (lambda: other(2, "ARAM"), "aram"), (lambda: arena3(), "arena")])
+def test_prompt_persona_examples_and_ban_list(make, prof):
+    rep = make()
+    rows = AC.facts(rep, C.eligible(rep))
+    system, user = AC.prompt(rep, rows, False)
+    for w in ("损友", "虎扑", "B 站", "抗压背锅吧", "LPL"):                          # 人设具体
+        assert w in system
+    for w in ("夸", "轻损", "毒舌", "不先夸后损", "不鼓励", "虽然……但是"):        # 分档 + 不三明治、不说教
+        assert w in system
+    for w in AV.AI_ESE_ZH[:AV.BAN_SHOWN["zh"]] + AV.AI_ESE_EN[:AV.BAN_SHOWN["en"]]:
+        assert w in system, w
+    shown = AV.style_examples(prof, "zh")
+    assert 12 <= len(shown) <= 16
+    for _t, zh, en in shown:
+        assert f"{zh} / {en}" in system
+    for tone, mode, zh, _en in AV.STYLE:                                           # 别的模式的例句不给
+        if mode not in ("any", prof):
+            assert zh not in system
+    assert "全队：" not in system                                                 # 没有全队一句时不给全队例句
+    assert not VS.has_score_words(system + user)
+    for _t, zh, en in shown:
+        assert VS.mode_ok({"zh": zh, "en": en, "mode": "any"}, prof)
+    assert len(system) < 2600                                                      # 提示词别无限长
+
+
+def test_prompt_team_examples_only_with_team_line(ds, usage):
+    rep = loss_with_team()
+    system, _ = AC.prompt(rep, AC.facts(rep, C.eligible(rep)), True)
+    assert "全队：比烂大赛，全员进决赛。" in system and "\"team\"" in system
+
+
+def test_mode_rules_in_prompt():
+    for make, prof in ((lambda: other(2, "ARAM"), "aram"), (lambda: arena3(), "arena")):
+        rep = make()
+        system, _ = AC.prompt(rep, AC.facts(rep, C.eligible(rep)), False)
+        for w in ("对线", "打野", "补刀", "峡谷", "jungle", "Rift"):                    # 点名不许的峡谷词
+            assert w in system
+        assert ("几个人" in system and "duo" in system) == (prof == "arena")         # 斗魂人数不写死
+        assert "大乱斗" in system if prof == "aram" else "斗魂竞技场" in system
+    rep = rift(3)
+    system, _ = AC.prompt(rep, AC.facts(rep, C.eligible(rep)), False)
+    assert "大乱斗" not in system and "斗魂" not in system and "几个人" not in system
+
+
+def test_arena_squad_placed_well_gets_no_roast():
+    """斗魂小队名次在前一半：排最后的也只轻损（和毒舌称号同一个 VS.poor）；垫底的小队才有毒舌。"""
+    from seamstress import roast
+
+    def placed(n):
+        rep = arena3()
+        me = C.eligible(rep)[0]
+        for p in rep.players:
+            p.me = p is me
+            if p.sub == me.sub:
+                p.place = n
+        C.assign(rep)
+        roast.assign_titles(rep)
+        return rep, me
+    rep, _me = placed(1)
+    tones = [r["tone"] for r in AC.facts(rep, C.eligible(rep))]
+    assert "roast" not in tones and tones[0] == "praise"
+    rep, _me = placed(6)
+    for p in C.eligible(rep):
+        assert (AC._tone(rep, p) == "roast") == VS.poor(rep, p)
 
 
 def test_tone_follows_bands(ds, usage):

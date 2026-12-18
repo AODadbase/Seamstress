@@ -288,6 +288,8 @@ def test_bad_json_falls_back(http, usage, raw, reason):
     ("", "text_empty"),
     ("这局中路评分最高，因为输出权重大。", "text_score_words"),
     ("Mid was great this game, nice job everyone.", "text_lang"),
+    ("这把中路展现了统治级的实力，令人印象深刻。下路继续加油。", "text_ai_ese"),
+    ("中路虽然死了好几次，但是伤害真的很高。下路就别说了。", "text_ai_ese"),
 ])
 def test_bad_output_falls_back(http, usage, text, reason):
     http.text = text
@@ -445,6 +447,54 @@ def test_prompt_has_no_scale_and_names_everyone(lang):
             assert ("大乱斗" if lang == "zh" else "ARAM") in system
         if mode == "arena":
             assert ("斗魂" if lang == "zh" else "Arena") in system
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_prompt_persona_tone_examples_and_ban_list(lang):
+    for mode, rep in games():
+        if VS.eligible(rep):
+            continue
+        system, user = AV.prompt(rep, lang)
+        assert AV.PERSONA[lang] in system
+        for w in AV.AI_ESE_ZH[:AV.BAN_SHOWN["zh"]] if lang == "zh" else AV.AI_ESE_EN[:AV.BAN_SHOWN["en"]]:
+            assert w in system, w
+        shown = AV.style_examples(mode, lang)
+        assert 12 <= len(shown) <= 16
+        for _t, zh, en in shown:
+            assert (zh if lang == "zh" else en) in system
+            assert VS.mode_ok({"zh": zh, "en": en, "mode": "any"}, mode)
+        if lang == "en":
+            assert not re.search(r"[㐀-鿿]", system)                                  # 英文提示词里不夹中文例句
+        else:
+            assert " / They" not in system                                          # 中文语音只给中文例句
+        # 每个人带自己的语气；不再写死"前三夸、后两个毒舌"（斗魂小队人数按数据）
+        rows = AV.facts(rep, lang)
+        key = "语气：" if lang == "zh" else "tone: "
+        assert user.count(key) == len(rows)
+        assert "前三" not in system and "first three" not in system and "last two" not in system
+        for r in rows:
+            assert r["tone"] in ("praise", "tease", "roast")
+        if mode == "arena":
+            assert ("说几个人" if lang == "zh" else "how many players") in system
+
+
+def test_voice_tone_matches_the_report_comment_tone():
+    from seamstress import ai_comments as AC
+    for _mode, rep in games():
+        if VS.eligible(rep):
+            continue
+        by_call = {r["call"]: r["tone"] for r in AV.facts(rep, "zh")}
+        for p in C.eligible(rep):
+            assert by_call[VS.who(p, "zh")] == AC._tone(rep, p) == AV.tone_of(rep, p)
+
+
+def test_clean_rejects_ai_ese():
+    for bad, lang in [("中路这把发挥稳定，功不可没。", "zh"), ("总的来说，这把大家都辛苦了。", "zh"),
+                      ("Great teamwork overall, keep it up!", "en"), ("A truly impressive performance from mid.", "en")]:
+        with pytest.raises(AV.AIError) as e:
+            AV.clean(bad, lang)
+        assert e.value.detail == "text_ai_ese", bad
+    assert AV.clean(ZH_TEXT, "zh") == ZH_TEXT and AV.clean(EN_TEXT, "en") == EN_TEXT
 
 
 def test_prompt_team_line_only_on_bad_loss():
