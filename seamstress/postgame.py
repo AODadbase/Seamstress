@@ -2242,13 +2242,17 @@ def best_text(rep: Report, lang: str = "zh") -> tuple[str, str]:
 
 # ---------- Discord「本局成就」段（2026-12-18 George 反馈重做：tier 带表情、每项一句说明、隐藏称号最前、不剧透、路人不记）----------
 ACH_TX = {
-    "zh": {"you": "⭐ 你的成就", "hid": "🎭 隐藏称号", "unl": "🎖️ 本局解锁", "party": "👥 组排称号", "more": "-# 另有 {n} 项",
+    "zh": {"you": "⭐ 你的成就", "hid": "🎭 隐藏称号", "unl": "🔓 本局解锁", "party": "👥 组排称号", "more": "-# 另有 {n} 项",
            "new": "🆕 首次", "kind_h": "隐藏称号", "none_you": "-# 你本局没有新成就，下面是全队的。"},
-    "en": {"you": "⭐ Your achievements", "hid": "🎭 Hidden titles", "unl": "🎖️ Unlocked this game", "party": "👥 Party titles",
+    "en": {"you": "⭐ Your achievements", "hid": "🎭 Hidden titles", "unl": "🔓 Unlocked this game", "party": "👥 Party titles",
            "more": "-# +{n} more", "new": "🆕 New", "kind_h": "hidden title", "none_you": "-# Nothing new for you this game; here is the team's."},
 }
 ACH_CAP = {"hid": 5, "unl": 5, "party": 3}      # 每段最多列几项（其余"另有 N 项"）；再按字数 / 行数预算往下减
+#   组排称号：前 3 项带说明，其余只把名字用"、"连成一行（旧版写法）；只有整段放不下时才写"另有 N 项"
 _ACH_ORDER = {"prism": 0, "gold": 1, "silver": 2}
+ACH_TIER = {"prism": "🌈", "gold": "🥇", "silver": "🥈"}   # 成就段只出档位表情，不写"棱彩 / 黄金 / 白银"（PM 2026-12-18）
+# 档位奖牌是一行里唯一的奖牌：成就 / 称号自己的图标是奖牌类的，在成就段里换成别的（目录不动）
+ACH_NO_MEDAL = {"🏅": "🎉", "🎖️": "📜", "🎖": "📜", "🥇": "🎉", "🥈": "🎉", "🥉": "🎉", "🏆": "🏁", "🏵️": "🌸", "🏵": "🌸"}
 
 
 def _ach_wan(m) -> str:
@@ -2261,17 +2265,17 @@ def _ach_wan(m) -> str:
 
 _ACH_ZH = [
     (r"（[^）]*）", ""), (r"\([^)]*\)", ""),
-    (r"\d{1,3}(?:,\d{3})+|\d{5,}", _ach_wan), (r"个人头", "人头"),
-    (r"(?<![\d,.])(\d[\d,.]*(?: 万)?)\s*(%|人头|个|次|杀|局|分钟|座|条|名|级|倍)?\s*以上",
-     lambda m: "≥" + m.group(1) + (" " + m.group(2) if m.group(2) and m.group(2) != "%" else (m.group(2) or "") + " ")),
+    (r"\d{1,3}(?:,\d{3})+|\d{5,}", _ach_wan),
+    (r"(?<=[A-Za-z0-9])\s*≥\s*", " 至少 "), (r"\s*≥\s*", "至少 "),
+    (r"(?<=[A-Za-z0-9])\s*≤\s*", " 不超过 "), (r"\s*≤\s*", "不超过 "),               # 符号写成白话（PM 2026-12-18：不用 ≥ / ≤）
     (r" (?=[，。、）])", ""),
-    (r"万 (?=[次个局杀条])", "万"),
+    (r"万 (?=[次个局杀条以金])", "万"),
     (r"每位组排成员", "每人"), (r"组排队友加起来", "队友合计"), (r"组排队友", "队友"), (r"组排成员", "队友"),
     (r"加起来", "合计"), (r"的对局", "对局"), (r"召唤师峡谷", "峡谷"), (r"在峡谷 / 快速匹配", "峡谷"),
     (r"凌晨 0 点到 5 点之间", "凌晨 0–5 点"), (r"累计对英雄", "累计"),
-    (r"，并且", "，"), (r"，而且", "且"), (r"并且", "且"), (r"同一个", "同一"), (r"一个", "一"),
+    (r"，并且", "，"), (r"，而且", "且"), (r"并且", "且"), (r"同一个", "同一"), (r"(?<![\d落领另])一个(?!人头|队友)", "一"),
 ]
-_ACH_EN = [(r"\s*\([^)]*\)", ""), (r"\bparty members\b", "party"), (r"\bat least\b", "≥")]
+_ACH_EN = [(r"\s*\([^)]*\)", ""), (r"^party members\b", "Party"), (r"\s*≥\s*", " at least "), (r"\s*≤\s*", " at most ")]
 
 
 def ach_explain(s: str, lang: str = "zh") -> str:
@@ -2311,13 +2315,13 @@ def _ach_people(rep: Report) -> list:
 
 
 def _ach_items(rep: Report, lang: str) -> dict:
-    """{"hid": [...], "unl": [...], "party": [...]}，每项 {"id", "whos": [PlayerLine…], "head": [图标 **名字**, 档位表情 档位],
+    """{"hid": [...], "unl": [...], "party": [...]}，每项 {"id", "whos": [PlayerLine…], "head": [图标 **名字**, 档位表情],
     "tail": [🆕 首次], "l2": 说明, "kind", "key": 排序键}。同一个隐藏称号 / 成就几个人同时拿到 → 合成一项，名字并列。
     排序：首次 → 档位（棱彩 → 黄金 → 白银）→ 队内名次。"""
     lang = _lang(lang)
     at = ACH_TX[lang]
     li = 2 if lang == "zh" else 3
-    tag = RARITY_TAG[lang]
+    tag = ACH_TIER
     people = _ach_people(rep)
     order = {id(p): i for i, p in enumerate(people)}
     out: dict = {"hid": [], "unl": [], "party": []}
@@ -2333,8 +2337,8 @@ def _ach_items(rep: Report, lang: str) -> dict:
                 it["key"] = (False,) + it["key"][1:]
             return
         it = seen[(kind, iid)] = {
-            "id": iid, "whos": [who] if who is not None else [], "head": [f"{icon} **{md_escape(name)}**".strip(), tag.get(rar, tag["silver"])],
-            "tail": [at["new"]] if new else [], "l2": ach_explain(desc, lang), "kind": kind,
+            "id": iid, "whos": [who] if who is not None else [], "head": [f"{ACH_NO_MEDAL.get(icon, icon)} **{md_escape(name)}**".strip(), tag.get(rar, tag["silver"])],
+            "tail": [at["new"]] if new else [], "l2": ach_explain(desc, lang), "kind": kind, "name": md_escape(name),
             "key": (not new, _ACH_ORDER.get(rar, 3), order.get(id(who), 0) if who is not None else 0)}
         out[kind].append(it)
 
@@ -2346,7 +2350,7 @@ def _ach_items(rep: Report, lang: str) -> dict:
         for a in p.unlocked:
             ad = _ach_info(a, p.champion)
             leg = T.ACH_BY_ID.get(a.partition("@")[0])
-            add("unl", a, p, leg[1] if leg else "🎖️", ad["zh"] if lang == "zh" else ad["en"], ad["rarity"],
+            add("unl", a, p, leg[1] if leg else "🔓", ad["zh"] if lang == "zh" else ad["en"], ad["rarity"],
                 ad["dzh"] if lang == "zh" else ad["den"], False)
     if len([p for p in rep.party if ach_shown(p, rep)]) >= 2:
         for tid in rep.party_titles or ():
@@ -2369,21 +2373,24 @@ def ach_count(rep: Report) -> int:
     return sum(len(v) for v in _ach_items(rep, "zh").values())
 
 
-def _ach_render(head: str, secs: list, limit: int, lines: int | None) -> str:
-    """secs = [(标题行, [(第一行, 说明)], 上限, "另有 N 项")]。轮流往每段里放一项（先满足靠前的段），每项两行：
-    第一行 + `-# 说明`；放不下的记进"另有 N 项"。整段 ≤ limit 字、≤ lines 行，不会在列表中间截断出"…"。"""
+def _ach_render(head: str, secs: list, limit: int, lines: int | None, sep: str = "、") -> str:
+    """secs = [(标题行, [(第一行, 说明[, 短名字])], 上限, "另有 N 项")]。轮流往每段里放一项（先满足靠前的段），每项两行：
+    第一行 + `-# 说明`；放不下的记进"另有 N 项"。带短名字的段（组排称号）放满上限后，其余写成一行名字（用 sep 连起来、
+    不带说明）；这一行放不下才退回"另有 N 项"。整段 ≤ limit 字、≤ lines 行，不会在列表中间截断出"…"。"""
     take = [0] * len(secs)
+    tail = [False] * len(secs)
 
-    def build(tk) -> str:
+    def build(tk, tl=None) -> str:
+        tl = tail if tl is None else tl
         rows = [head]
-        for (title, items, _cap, more), n in zip(secs, tk):
+        for (title, items, _cap, more), n, t in zip(secs, tk, tl):
             rows += ["", title]
-            for l1, l2 in items[:n]:
-                rows.append(l1)
-                if l2:
-                    rows.append("-# " + l2)
+            for it in items[:n]:
+                rows.append(it[0])
+                if it[1]:
+                    rows.append("-# " + it[1])
             if len(items) > n:
-                rows.append(more.format(n=len(items) - n))
+                rows.append(sep.join(it[2] for it in items[n:]) if t else more.format(n=len(items) - n))
         return "\n".join(rows)
 
     def ok(tk) -> bool:
@@ -2392,6 +2399,7 @@ def _ach_render(head: str, secs: list, limit: int, lines: int | None) -> str:
 
     while secs and not ok(take):                      # 连标题都放不下：从最后一段起整段不出
         secs, take = secs[:-1], take[:-1]
+    tail = tail[:len(secs)]
     full = [False] * len(secs)
     while not all(full):
         for i, (_t, items, cap, _m) in enumerate(secs):
@@ -2404,13 +2412,19 @@ def _ach_render(head: str, secs: list, limit: int, lines: int | None) -> str:
             if not ok(take):
                 take[i] -= 1
                 full[i] = True
+    for i, (_t, items, cap, _m) in enumerate(secs):          # 名字行：段放满了上限、后面还有、每项都有短名字
+        if take[i] >= min(cap, len(items)) and len(items) > take[i] and all(len(it) > 2 for it in items):
+            tail[i] = True
+            if not ok(take):
+                tail[i] = False
     return build(take) if secs else head
 
 
 def ach_text(rep: Report, lang: str = "zh", limit: int = 1500, viewer: str | None = None, lines: int | None = None) -> str:
     """成就段（永远在最后；机器人"成就"按钮 / Webhook 最后一段，两边同一个函数）：
-    `**本局成就 · n**` → 隐藏称号 → 本局解锁 → 组排称号。每项一行（图标 **名字** · 🥇 黄金 · 玩家）+ 一行 `-#` 说明；
-    每段最多 ACH_CAP 项、按 首次 → 档位 → 队内名次 排，其余写"另有 N 项"。不剧透、不带 `||`。
+    `**本局成就 · n**` → 隐藏称号 → 本局解锁 → 组排称号。每项一行（图标 **名字** · 🥇 · 玩家）+ 一行 `-#` 说明；
+    档位只出表情（🌈 / 🥇 / 🥈，不写档位名），一行里只有这一个奖牌。每段最多 ACH_CAP 项、按 首次 → 档位 → 队内名次 排，
+    其余写"另有 N 项"；组排称号前 3 项带说明，其余一行名字（"、"连）。不剧透、不带 `||`。
     viewer = 看的人的 ach_vid：他自己的隐藏称号 / 解锁放到最前面的"你的成就"段（后面各段不再重复他）；对不上 / 没有 → 默认版。
     没有成就 → ""。"""
     lang = _lang(lang)
@@ -2434,8 +2448,9 @@ def ach_text(rep: Report, lang: str = "zh", limit: int = 1500, viewer: str | Non
     for k in ("hid", "unl", "party"):
         if rows[k]:
             title = f"**{at[k]} · {len(rows[k])}**" + (f" · {names}" if k == "party" and names else "")
-            secs.append((title, [(_ach_l1(it, lang, w), it["l2"]) for it, w in rows[k]], ACH_CAP[k], at["more"]))
-    return _ach_render(head, secs, limit, lines)
+            secs.append((title, [(_ach_l1(it, lang, w), it["l2"]) + ((it["name"],) if k == "party" else ()) for it, w in rows[k]],
+                         ACH_CAP[k], at["more"]))
+    return _ach_render(head, secs, limit, lines, TEXT[lang]["sep"])
 
 
 def ach_views(rep: Report, lang: str = "zh", limit: int = 1500) -> dict:
@@ -2736,7 +2751,7 @@ def discord_full(rep: Report, lang: str = "zh", show_enemy: bool = True, hof_fou
                 f"　🛡️ `{_k(p.taken)}`　💚 `{_k(p.heal)}`")
         if p.ranks:
             line += f"\n-# {tx['six']}　{_six_line(p, rep.mode, lang)}"
-        for hid in p.hidden:
+        for hid in (p.hidden if ach_shown(p, rep) else ()):       # 路人不记：路人的隐藏称号不出（成就段同一规则）
             ht = T.HIDDEN_BY_ID[hid]
             line += (f"\n> {ht[1]} **{ht[li]}**　{RARITY_TAG[lang][T.rarity(hid)]}"
                      + (f"　{tx['new']}" if hid in p.new_hidden else ""))
@@ -2756,7 +2771,7 @@ def discord_full(rep: Report, lang: str = "zh", show_enemy: bool = True, hof_fou
             hl.append(f"{t[1]} **{t[li]}**　{RARITY_TAG[lang][T.rarity(tid)]}" + (f"　{tx['new']}" if tid in rep.new_party else ""))
         if len(pts) > 6:
             hl.append(TEXT[lang]["sep"].join(f"{T.PARTY_BY_ID[tid][1]} {T.PARTY_BY_ID[tid][li]}" for tid in pts[6:]))
-    unlocks = [(p, a) for p in mine for a in p.unlocked]
+    unlocks = [(p, a) for p in mine if ach_shown(p, rep) for a in p.unlocked]
     if unlocks:
         if hl:
             hl.append("")
