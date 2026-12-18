@@ -92,10 +92,10 @@ DEFAULT_GENERAL = {
     "discord_hooks": [],          # 多个 Discord 频道：[{"name": "开黑群", "url": "https://discord.com/api/webhooks/..."}]
     "discord_target": "",         # 战报发到哪一个（名字）；空 = 第一个
     # ---- 对局中的透明小窗 ----
-    "overlay": True,              # 赛后弹出战报小窗（八维雷达卡 + 每人评分走势；进入下一次英雄选择或到时间后关）
+    "overlay": True,              # 赛后弹出战报小窗（排名 / 八维 / 走势 三者切换；进入下一次英雄选择或到时间后关）
     "overlay_secs": 60,           # 赛后小窗自动关闭的秒数：30 / 60 / 120（鼠标停在小窗上时暂停）
     "overlay_clickthrough": False,  # 2.2.1 起不再生效（赛后小窗要能点 ×）；保留键名兼容旧设置 / 预设
-    "overlay_opacity": 0.85,      # 2.2.1 起不再生效（图半透明看不清）；保留键名兼容旧设置 / 预设
+    "overlay_opacity": 0.85,      # 赛后小窗不透明度 0.4~1（2.2.4 起重新生效：整张卡一起透）
     "overlay_x": None,
     "overlay_y": None,
     "discord_enemy": True,        # 战报里也列出对面的数据

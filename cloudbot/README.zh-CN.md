@@ -295,14 +295,41 @@ https://discord.com/oauth2/authorize?client_id=应用ID&scope=bot&permissions=31
 | 重启 / 停止 / 状态 | `sudo systemctl restart seamstress-cloudbot` / `stop` / `status` |
 | 改密钥 | `sudo nano /etc/seamstress-cloudbot.env`，然后重启 |
 | 换 Riot 密钥（开发密钥 24 小时过期 / 长期密钥批下来） | 服务器：`sudo nano /etc/seamstress-cloudbot.env` 改 `RIOT_API_KEY` 再重启；电脑上 `relay` 目录：`npx --yes wrangler@3 secret put RIOT_API_KEY` |
+| 让服务器自己每天更新（跟 main） | `sudo /opt/seamstress/cloudbot/update.sh --enable-auto`：每天北京时间 4–5 点检查 main，有新提交就更新、重新注册斜杠命令、重启；关掉用 `--disable-auto`；记录 `journalctl -u seamstress-cloudbot-update -n 30` |
 | 改了 `wrangler.toml` / 中转代码 | 电脑上 `relay` 目录：`npx --yes wrangler@3 deploy` |
 | 关掉语音播报 | env 文件里 `VOICE=0`，然后重启 |
+| 语音改用 AI 版（DeepSeek 写词 + Azure 配音） | 见下面「AI 版语音」 |
 | 看日志 | `sudo journalctl -u seamstress-cloudbot -f` |
 
 日志里出现 `Riot 密钥无效或过期`：开发密钥 24 小时过期了，换成新的（服务器 env 文件 + `wrangler secret put RIOT_API_KEY`）。
 
 `LOG_LEVEL=DEBUG` 只会让机器人自己的日志更详细；Discord 库和网络库的日志固定在 INFO 以上（DEBUG 时它们会把每个网关事件、
 包括没绑定的人的在线状态原样写进日志，所以关掉了）。
+
+### AI 版语音（可选）
+
+和软件里「播报版本 = AI 版」同一套：DeepSeek 按这一局的数据写台词，Azure 用真人感的声音念。不填就是经典版（题库台词 + espeak-ng）。
+
+1. 拿密钥：
+   - DeepSeek：<https://platform.deepseek.com/api_keys> → **创建 API key**（`sk-…`），账户里充一点余额（一局不到一分钱）。
+   - Azure 语音：<https://portal.azure.com> → 创建资源 **Speech**（语音服务），**Pricing tier 选 Free F0**，区域选 `East US` 之类；
+     建好后在资源的 **Keys and Endpoint** 页复制 **KEY 1** 和 **Location/Region**（例如 `eastus`）。
+2. 服务器上打开 env 文件：`sudo nano /etc/seamstress-cloudbot.env`，在最后加（换成你的值）：
+   ```
+   DEEPSEEK_API_KEY=sk-...
+   AZURE_SPEECH_KEY=...
+   AZURE_SPEECH_REGION=eastus
+   ```
+   `Ctrl+O` 回车保存，`Ctrl+X` 退出。
+3. `sudo systemctl restart seamstress-cloudbot`，再 `sudo journalctl -u seamstress-cloudbot -n 20 --no-pager`：
+   看到 `语音播报：AI 版（DeepSeek 写词 + Azure 配音）` 就对了。打完一局后日志是 `语音播报：ok（ai）`。
+
+- 只填 DeepSeek → AI 台词、espeak-ng 念；只填 Azure → 题库台词、Azure 念。
+- 任何一边出错（密钥错、余额不够、超时）→ 这一局自动用经典版，日志里 `语音播报：ok（ai_fallback:原因，错误码）`；
+  只有 Azure 出错、DeepSeek 台词已经写好 → espeak-ng 念 AI 台词，日志 `语音播报：ok（ai_text，错误码）`。
+  启动日志写 AI 版、但每局都是 `ai_fallback:no_key`：密钥格式不对（多了空格 / 引号），重新粘一次。
+- 可选：`AZURE_VOICE=zh-CN-XiaoxiaoNeural`（换声音）、`AI_DAILY_CAP=30`（每天最多几局用 AI，0 = 不限，最多 200；
+  用量记在 `/var/lib/seamstress-cloudbot/ai_usage.json`）、`VOICE_AI=0`（填了密钥也先用经典版）。
 
 ## 它是怎么判断的（给以后改代码的人）
 
@@ -333,13 +360,16 @@ https://discord.com/oauth2/authorize?client_id=应用ID&scope=bot&permissions=31
 - 云端让路只对**经官方中转发的软件战报**有效：官方机器人（Link）模式中转从 key 知道服务器；自带机器人模式软件没带服务器 id 时
   （旧版软件、升级后没打开过设置），中转自己查频道属于哪个服务器（每个频道每天最多问 Discord 一次）。
   用 Webhook 发、软件用的是自己部署的中转（云端看不到那边的记录）、或者软件比云端发得晚时，同一局在文字频道和语音频道聊天里还是会各有一份。
-- 云端拿不到的（只有本机软件才有）：成就、名人堂、SS币、押注 / 单挑、平均段位、本机评分修正、AI 短评、偷龙标记。详见 `adapter.py` 开头。
+- 云端拿不到的（只有本机软件才有）：成就、名人堂、SS币、押注 / 单挑、平均段位、本机评分修正、战报卡上的 AI 短评、偷龙标记（语音的 AI 版可以用，见「AI 版语音」）。详见 `adapter.py` 开头。
 - 富状态的真实文字（"In Game" 等）是按 Riot 客户端的说法猜的；认不出的文字会退回 10 分钟轮询，不会漏，只是慢一点。
 - 手动绑定：2026-12-18 起改成展示这个 Riot ID 当前的头像、本人点「是我，绑定」即可（换头像核对因为 summoner-v4 要 1–3 分钟才更新、很多人过不了，已去掉）。
 - 斗魂（Arena）对局数据里偶尔缺 `playerSubteamId` 时，整卡不出（只有八维对比），不会崩；Riot 正常都带这个字段，暂不处理。
+- **海克斯大乱斗等轮换模式云端发不了战报**：Riot 对这类对局的 match-v5 详情返回 403（2026-12-18 实测：同一把 Personal key 读排位 200、读海克斯大乱斗 403），换密钥也没用。云端记一条「Riot 不给对局 … 的详情（403）」警告后跳过；开着桌面软件的话软件照发（数据来自本机客户端）。
 - systemd 没加 `MemoryDenyWriteExecute`：语音用到的 PyNaCl（cffi）和 ctypes 回调需要可写可执行的内存，加了会让语音播报失败。
 
 ## 修订记录
+
+- 2026-12-18 `update.sh`：更新后自动重新注册斜杠命令；支持短 SHA（在 main 最近 300 个提交里解析）；`--enable-auto` 装每日自动更新的 systemd timer（跟 main），`--auto` 远端没变就不动。
 
 - 2026-12-18 新增 `/连接软件`（`/connect`）：机器人已经在服务器里时，任何成员不用管理员再授权，就能把自己的桌面软件连上官方机器人（见第 9 步）。
   连接码 = 软件里 `sha256(verifier)` 前 32 位（和"加机器人"链接里的 state 一样，verifier 不出本机）；拿到的 Link key 只绑定发命令的频道，
@@ -366,3 +396,4 @@ https://discord.com/oauth2/authorize?client_id=应用ID&scope=bot&permissions=31
 - 2026-12-17 服务器换成 Google Cloud（Oracle 注册被风控拒）：第 4–5 步改成 Google Cloud 免费层 e2-micro（us-west1 / us-central1 / us-east1、
   Standard persistent disk 30 GB、Standard 网络层级；公网 IPv4 每月约 3.65 美元不在免费层），Oracle 收进折叠的备选；第 6 步加网页 SSH。
   `install.sh`：内存不到 2 GB 且 swap 不到 1 GB 时自动建 2 GB `/swapfile` 并写 `/etc/fstab`。安装命令的 REF 要用 v2.2.2 之后的 tag 或 commit。
+- 2026-12-17 云端语音支持 AI 版：env 里填 `DEEPSEEK_API_KEY` / `AZURE_SPEECH_KEY` + `AZURE_SPEECH_REGION` 就用（`voice.cloud_clip`，和客户端同一套 `make_clip`），出错这一局退回经典版；每日上限 `AI_DAILY_CAP`，用量在服务数据目录。

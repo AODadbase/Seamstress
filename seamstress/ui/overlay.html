@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <title>Seamstress Report</title>
 <style>
-/* 赛后战报小窗（2.2.1）。独立页面，不载入 index.html：下面的 token 是 index.html :root 的子集，值一字不改；
-   --ov-* 三个尺寸先登记在 index.html :root，再抄到这里（与 overlay.py 的 PAD / HEAD / IMG_H 同一组数）。 */
+/* 赛后战报小窗（2.2.1；2.2.4 改成一格三切换：排名 / 八维 / 走势，窗口 436×308，整卡按设置半透明）。独立页面，不载入 index.html：下面的 token 是 index.html :root 的子集，值一字不改；
+   --ov-* 四个尺寸先登记在 index.html :root，再抄到这里（与 overlay.py 的 PAD / HEAD / IMG_W / IMG_H 同一组数）。 */
 :root{
   --bg:#0D1430; --bg-deep:#070B1C; --surface-2:rgba(40,54,104,.72); --surface-3:#141D45;
   --line:rgba(255,255,255,.08); --line-strong:rgba(255,255,255,.16);
@@ -14,7 +14,7 @@
   --d-snip:60ms; --d-instant:80ms; --d-fold:120ms; --d-fast:140ms; --d-lite:150ms; --d-base:220ms; --d-slow:320ms; --d-ring-sm:360ms; --stagger:40ms;
   --ease-out:cubic-bezier(.23,1,.32,1); --ease-exit:cubic-bezier(.3,0,.8,.15); --ease-sew:cubic-bezier(.6,.1,.3,1);
   --r-sm:6px; --cut:14px;
-  --ov-pad:8px; --ov-head:36px; --ov-img-h:324px;
+  --ov-pad:8px; --ov-head:36px; --ov-img-w:420px; --ov-img-h:264px;
   --sans:"PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Noto Sans SC","Noto Sans CJK SC","Hiragino Sans","Malgun Gothic",system-ui,sans-serif;
   --mono:ui-monospace,"SF Mono",Menlo,"Cascadia Mono",Consolas,monospace;
   --chalk-font:"Seamstress Chalk",var(--sans);
@@ -29,7 +29,7 @@ body{font-family:var(--sans);color:var(--text)}
 .card::before{content:"";position:absolute;inset:1px;background:var(--surface-3);
   clip-path:polygon(0 0,calc(100% - var(--cut) + .4px) 0,100% calc(var(--cut) - .4px),100% 100%,0 100%)}
 .card>*{position:relative}
-/* 头条 = 信息条：主角是两张图 */
+/* 头条 = 信息条：主角是那一格图 */
 .hd{height:var(--ov-head);display:flex;align-items:center;gap:8px;padding:0 8px 0 16px;position:relative}
 .res{font-size:14px;font-weight:700;letter-spacing:.04em;color:var(--text);flex:none}
 .res.lose{color:var(--muted)}
@@ -50,20 +50,18 @@ body{font-family:var(--sans);color:var(--text)}
 .thread svg{position:absolute;left:0;top:0;width:100%;height:2px;display:block;overflow:visible}
 .thread line{stroke:var(--silver);stroke-width:2;stroke-dasharray:3 3;shape-rendering:crispEdges}
 .body{display:flex;gap:var(--ov-pad);padding:0 var(--ov-pad) var(--ov-pad)}
-.fig{height:var(--ov-img-h);flex:none;opacity:0}
-.fig img{display:block;width:100%;height:100%;-webkit-user-drag:none}
-.fig.radar{width:432px}.fig.trends,.fig.right{width:552px}
-/* 右边一格：走势 / 排名整卡叠在一起，切换只改 opacity（--d-fast）；整卡比例不同 → contain 居中 */
-.fig.right{position:relative}
-.fig.right img{position:absolute;inset:0;object-fit:contain;transition:opacity var(--d-fast) var(--ease-out)}
-.fig.right img.off{opacity:0;pointer-events:none}
-/* 切换：两个文字页签，选中 = --gwen-hi 下划线（skill §2.1 "选中下划线"） */
-.tabs{display:flex;gap:4px;flex:none}
-.tab{height:24px;padding:0 8px;border:0;border-radius:var(--r-sm);background:transparent;color:var(--muted);font:12px/24px var(--sans);
+.fig{width:var(--ov-img-w);height:var(--ov-img-h);flex:none;opacity:0;position:relative}
+.fig img{display:block;-webkit-user-drag:none}
+/* 一格：排名整卡 / 八维雷达卡 / 走势叠在一起，切换只改 opacity（--d-fast）；三张比例不同 → contain 居中 */
+.fig.one img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transition:opacity var(--d-fast) var(--ease-out)}
+.fig.one img.off{opacity:0;pointer-events:none}
+/* 切换：三个文字页签，选中 = --gwen-hi 下划线（skill §2.1 "选中下划线"） */
+.tabs{display:flex;gap:0;flex:none}
+.tab{height:24px;padding:0 6px;border:0;border-radius:var(--r-sm);background:transparent;color:var(--muted);font:12px/24px var(--sans);
   cursor:pointer;position:relative;transition:color var(--d-fast) var(--ease-out),background-color var(--d-fast) var(--ease-out)}
 .tab:hover{color:var(--text-2);background:var(--surface-2)}
 .tab[aria-selected=true]{color:var(--text)}
-.tab::after{content:"";position:absolute;left:8px;right:8px;bottom:1px;height:2px;background:var(--gwen-hi);
+.tab::after{content:"";position:absolute;left:6px;right:6px;bottom:1px;height:2px;background:var(--gwen-hi);
   transform:scaleX(0);transition:transform var(--d-fast) var(--ease-out)}
 .tab[aria-selected=true]::after{transform:none}
 .tab:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:1px}
@@ -90,15 +88,15 @@ body{font-family:var(--sans);color:var(--text)}
 const $ = s => document.querySelector(s);
 const T = {
   zh: {win: '胜利', lose: '失利', place: '第 {n} 名', close: '关闭战报', left: '{n} 秒后关闭', sec: '{n} 秒', preview: '预览 · 拖到想放的位置',
-       empty: '下一局结束后，战报缝在这里', radar: '八维雷达', trends: '每人走势', t_trends: '走势', t_card: '排名', card: '排名整卡', rank: '#{r}/{n}'},
+       empty: '下一局结束后，战报缝在这里', radar: '八维雷达', trends: '每人走势', t_trends: '走势', t_card: '排名', t_radar: '八维', card: '排名整卡', rank: '#{r}/{n}'},
   en: {win: 'Victory', lose: 'Defeat', place: 'Place {n}', close: 'Close report', left: 'Closes in {n}s', sec: '{n}s', preview: 'Preview · drag it into place',
-       empty: 'Your report lands here after your next game', radar: '8-stat radar', trends: 'Rating by minute', t_trends: 'Trend', t_card: 'Ranking', card: 'Ranking card', rank: '#{r}/{n}'},
+       empty: 'Your report lands here after your next game', radar: '8-stat radar', trends: 'Rating by minute', t_trends: 'Trend', t_card: 'Ranking', t_radar: 'Stats', card: 'Ranking card', rank: '#{r}/{n}'},
   es: {win: 'Victoria', lose: 'Derrota', place: 'Puesto {n}', close: 'Cerrar informe', left: 'Se cierra en {n} s', sec: '{n} s', preview: 'Vista previa · arrástrala a su sitio',
-       empty: 'Tu informe aparecerá aquí tras la próxima partida', radar: 'Radar de 8 estadísticas', trends: 'Valoración por minuto', t_trends: 'Evolución', t_card: 'Clasificación', card: 'Tarjeta de clasificación', rank: '#{r}/{n}'},
+       empty: 'Tu informe aparecerá aquí tras la próxima partida', radar: 'Radar de 8 estadísticas', trends: 'Valoración por minuto', t_trends: 'Evolución', t_card: 'Puestos', t_radar: 'Radar', card: 'Tarjeta de clasificación', rank: '#{r}/{n}'},
   ja: {win: '勝利', lose: '敗北', place: '{n} 位', close: 'レポートを閉じる', left: 'あと {n} 秒で閉じます', sec: '{n} 秒', preview: 'プレビュー · 好きな位置へドラッグ',
-       empty: '次の試合が終わると、ここにレポートが表示されます', radar: '8 項目レーダー', trends: '評価の推移', t_trends: '推移', t_card: '順位', card: '順位カード', rank: '#{r}/{n}'},
+       empty: '次の試合が終わると、ここにレポートが表示されます', radar: '8 項目レーダー', trends: '評価の推移', t_trends: '推移', t_card: '順位', t_radar: '8 項目', card: '順位カード', rank: '#{r}/{n}'},
   ko: {win: '승리', lose: '패배', place: '{n}위', close: '리포트 닫기', left: '{n}초 후 닫힘', sec: '{n}초', preview: '미리 보기 · 원하는 곳으로 끌어 놓기',
-       empty: '다음 게임이 끝나면 여기에 리포트가 표시됩니다', radar: '8개 지표 레이더', trends: '분당 평점', t_trends: '추이', t_card: '순위', card: '순위 카드', rank: '#{r}/{n}'},
+       empty: '다음 게임이 끝나면 여기에 리포트가 표시됩니다', radar: '8개 지표 레이더', trends: '분당 평점', t_trends: '추이', t_card: '순위', t_radar: '8개 지표', card: '순위 카드', rank: '#{r}/{n}'},
 };
 let L = T.zh;
 const tr = (k, v = {}) => L[k].replace(/\{(\w+)\}/g, (_, x) => v[x] ?? '');
@@ -108,6 +106,7 @@ const api = (name, body = {}) => fetch('/api/' + name, {method: 'POST', headers:
   .then(r => r.json()).then(j => (j && j.ok ? j.data : null));
 const clock = s => { s = Math.max(0, Math.round(+s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
+let A = 0.85;                                             // 整卡的不透明度（设置 overlay_opacity）：进场淡到它为止
 let S = null, level = 'full', gen = -1, pull = null, leaving = false, entered = false, hover = false, poller = 0;
 const card = $('#card'), spool = $('#spool'), thread = $('#thread');
 
@@ -136,24 +135,23 @@ function figs(s) {
   const body = $('#body'); body.textContent = '';
   const out = [];
   if (s.state !== 'report') {
-    ['radar', 'trends'].forEach(k => { const f = document.createElement('div'); f.className = 'fig ph ' + k;
-      if (k === 'trends') { const t = document.createElement('span'); t.textContent = tr('empty'); f.append(t); }
-      body.append(f); out.push({el: f, ready: Promise.resolve()}); });
+    const f = document.createElement('div'); f.className = 'fig ph';
+    const t = document.createElement('span'); t.textContent = tr('empty'); f.append(t);
+    body.append(f); out.push({el: f, ready: Promise.resolve()});
     return out;
   }
   const pic = (k, f) => { const img = new Image(); img.alt = tr(k); img.decoding = 'async'; img.draggable = false; img.src = s[k]; img.dataset.k = k;
     f.append(img); return (img.decode ? img.decode() : Promise.resolve()).catch(() => {}); };
-  if (s.radar) { const f = document.createElement('div'); f.className = 'fig radar'; body.append(f); out.push({el: f, ready: pic('radar', f)}); }
-  // 右边一格：走势 / 排名整卡（两张都有 → 页签切换；只有一张 → 没有页签）
-  const right = ['trends', 'card'].filter(k => s[k]);
-  if (right.length) {
-    const f = document.createElement('div'); f.className = 'fig right'; body.append(f);
-    out.push({el: f, ready: Promise.all(right.map(k => pic(k, f)))});
-    tabs(right, f);
+  // 一格三切换：排名 / 八维 / 走势（有几张出几个页签；只有一张 → 没有页签）
+  const keys = ['card', 'radar', 'trends'].filter(k => s[k]);
+  if (keys.length) {
+    const f = document.createElement('div'); f.className = 'fig one'; body.append(f);
+    out.push({el: f, ready: Promise.all(keys.map(k => pic(k, f)))});
+    tabs(keys, f);
   }
   return out;
 }
-// ---- 走势 / 排名切换（选过哪个记在本机，下一局沿用）
+// ---- 排名 / 八维 / 走势切换（选过哪个记在本机，下一局沿用）
 function tabs(keys, fig) {
   const box = $('#tabs'); box.textContent = '';
   let cur; try { cur = localStorage.getItem('ov_tab'); } catch (e) { cur = null; }
@@ -201,17 +199,17 @@ function threadAt(s) {
 }
 function enter(items) {
   entered = true;
-  if (level === 'off') { card.style.opacity = 1; items.forEach(i => { i.el.style.opacity = 1; }); thread.style.opacity = 1; return; }
+  if (level === 'off') { card.style.opacity = A; items.forEach(i => { i.el.style.opacity = 1; }); thread.style.opacity = 1; return; }
   if (level === 'lite') {
     const d = ms('--d-lite');
-    card.animate([{opacity: 0}, {opacity: 1}], {duration: d, easing: css('--ease-out'), fill: 'forwards'});
+    card.animate([{opacity: 0}, {opacity: A}], {duration: d, easing: css('--ease-out'), fill: 'forwards'});
     items.forEach(i => i.el.animate([{opacity: 0}, {opacity: 1}], {duration: d, fill: 'forwards'}));
     thread.style.opacity = 1;
     return;
   }
   const slow = ms('--d-slow'), st = ms('--stagger'), eo = css('--ease-out');
-  // 窗口和卡片一样大：卡片只淡入（位移会被窗口边裁掉），位移只给里面的两张图
-  card.animate([{opacity: 0}, {opacity: 1}], {duration: slow, easing: eo, fill: 'forwards'});
+  // 窗口和卡片一样大：卡片只淡入（位移会被窗口边裁掉），位移只给里面的那一格图
+  card.animate([{opacity: 0}, {opacity: A}], {duration: slow, easing: eo, fill: 'forwards'});
   items.forEach((i, k) => i.el.animate([{opacity: 0, transform: 'translateY(6px)'}, {opacity: 1, transform: 'none'}],
     {duration: slow, delay: st * (2 + k), easing: eo, fill: 'forwards'}));
   thread.animate([{opacity: 0}, {opacity: 1}], {duration: ms('--d-fold'), delay: slow, easing: eo, fill: 'forwards'});
@@ -225,7 +223,7 @@ window.ovClose = why => {
   if (!entered || level === 'off') { card.style.opacity = 0; return; }
   if (why === 'user' && level === 'full') thread.animate([{opacity: 1}, {opacity: 0}], {duration: ms('--d-snip'), fill: 'forwards'});
   const d = why === 'phase' ? ms('--d-fold') : level === 'lite' ? ms('--d-lite') : ms('--d-base');
-  card.animate([{opacity: 1}, {opacity: 0}],
+  card.animate([{opacity: A}, {opacity: 0}],
     {duration: d, delay: why === 'user' && level === 'full' ? ms('--d-snip') : 0, easing: css('--ease-exit'), fill: 'forwards'});
 };
 // 后端换了内容（同样大小的窗口重新显示）：整页重来
@@ -237,6 +235,9 @@ async function poll() {
   if (s.gen !== gen) { window.ovReload(); return; }
   if (s.closing) { window.ovClose(s.closing); return; }
   S = Object.assign(S, s);
+  const a = Math.max(0.4, Math.min(1, +s.opacity || A));  // 设置里拖不透明度：开着的小窗跟着变
+  if (entered && !leaving && a !== A) { A = a; card.getAnimations().forEach(x => x.finish()); card.style.opacity = A;
+    card.getAnimations().forEach(x => x.cancel()); }
   threadAt(S);
 }
 async function boot() {
@@ -246,6 +247,7 @@ async function boot() {
   L = T[String(s.lang || 'zh').slice(0, 2)] || T.en;
   document.documentElement.lang = s.lang || 'zh';
   motion(s.motion);
+  A = Math.max(0.4, Math.min(1, +s.opacity || 0.85));
   head(s);
   const items = figs(s);
   $('#live').textContent = [$('#res').textContent, $('#meta').textContent].filter(Boolean).join(' · ');

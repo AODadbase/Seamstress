@@ -178,17 +178,17 @@ def test_speak_reuses_the_gateway_connection():
     bot.client.get_guild = lambda gid: guild if gid == G else None
     rep = adapter.build_report(FIX["match"], FIX["timeline"], [PA])
     clip = tts.Clip(pcm=b"\0" * 3840, seconds=0.05, voice=tts.Voice("x", "x", "en-US", "fake"), text="hi")
-    orig = V.classic_clip
-    claims = []
+    orig = V.cloud_clip
+    claims, settled = [], []
     import seamstress.discord_bot as D
     orig_claim = D.voice_claim
-    V.classic_clip = lambda g, r: ({"text": "hi", "skip": ""}, clip)
+    V.cloud_clip = lambda g, r, u: ({"text": "hi", "skip": ""}, clip, settled.append)
     D.voice_claim = lambda relay, token, ch_id, mid, **kw: claims.append((ch_id, mid, kw.get("guild_id"))) or True
     try:
         code = asyncio.run(bot.speak(rep, G, VC))
     finally:
-        V.classic_clip, D.voice_claim = orig, orig_claim
-    assert code == "ok"
+        V.cloud_clip, D.voice_claim = orig, orig_claim
+    assert code == "ok" and settled == ["ok"]
     assert [e[0] for e in lib.log] == ["join", "play", "leave"]       # 没有新开网关（没有 client / login）
     assert claims == [(str(VC), "5300000001", str(G))]
 
@@ -307,3 +307,19 @@ def test_install_waits_for_apt_lock():
     body = ins[ins.index("main() {"):]
     assert "\n  apt-get " not in body and "\n    apt-get " not in body   # 都走 "${APT[@]}"
     assert body.index("wait_apt\n") < body.index('"${APT[@]}" update')
+
+
+def test_update_sh_auto_update_and_short_sha():
+    """2026-12-18：update.sh --enable-auto 装每日 timer（跟 main）；--auto 远端没变就不动；短 SHA 先在 main 里解析成完整的；
+    更新后顺手重新注册斜杠命令。"""
+    import subprocess
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    src = open(os.path.join(root, "cloudbot", "update.sh"), encoding="utf-8").read()
+    for s in ("--enable-auto)", "--disable-auto)", "seamstress-cloudbot-update.timer", "Persistent=true",
+              "Environment=SEAMSTRESS_REF=main", "ExecStart=${DIR}/cloudbot/update.sh --auto"):
+        assert s in src, s
+    assert '[ "$MODE" = "--auto" ] && [ "$NEW" = "$OLD" ]' in src
+    assert "^[0-9a-f]{7,39}$" in src and 'rev-parse -q --verify "${REF}^{commit}"' in src
+    assert src.index('cloudbot/register.sh"') < src.index('systemctl restart "$SVC"')
+    r = subprocess.run(["bash", "-n", os.path.join(root, "cloudbot", "update.sh")], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
