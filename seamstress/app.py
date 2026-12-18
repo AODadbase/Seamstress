@@ -318,8 +318,8 @@ class CoinHub:
                 self.hof.claim_legacy()                    # welcome 成功以后（或 coins.json 早已领过）才标记
             std = self.hof.std_pending()                   # 主线 3 ①：难度标准升级补记的新手首档，一条流水
             if std:
+                self.hof.claim_std()                       # 先标记再发币：中途崩溃最多少发几十币，不会重复发
                 got += self.coins.unlocks([self.hof.unlock_item(a) for a in std], source="meta")
-                self.hof.claim_std()
             got += self.coins.launch()
             self.settle()
             return got

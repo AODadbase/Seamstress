@@ -49,15 +49,35 @@ def test_tables_reference_real_ids(cat):
     assert len(S.BEYOND) == 256
 
 
-def test_beyond_keeps_original_tier_and_relabel_applies(cat):
+ORDER = {"silver": 0, "gold": 1, "prism": 2}
+
+
+def test_beyond_never_drops_and_relabel_applies(cat):
     for e in cat.entries:
         if e["beyond"]:
-            assert e["rarity"] == e["rarity0"], e["id"]
+            assert ORDER[e["rarity"]] >= ORDER[e["rarity0"]], e["id"]          # 只会为了链条单调被抬平
         elif e["id"] in S.RELABEL:
             assert e["rarity"] == S.RELABEL[e["id"]], e["id"]
     g = cat.get("champ_games_200@1")
     assert (g["rarity0"], g["rarity"]) == ("prism", "gold")
     assert cat.get("cs_sig@1")["rarity"] == cat.get("cs_sig@1")["rarity0"]          # 招牌门槛因英雄而异，不动
+
+
+def test_chains_never_go_down_in_tier(cat):
+    chains = {}
+    for e in cat.entries:
+        chains.setdefault((e["family"], e["cid"], e["counter"]), []).append(e)
+    for g in chains.values():
+        g.sort(key=lambda e: (e["need"], e["id"]))
+        if any(e["beyond"] for e in g):
+            tiers = [ORDER[e["rarity"]] for e in g]
+            assert tiers == sorted(tiers), [(e["id"], e["rarity"]) for e in g]
+
+
+def test_economy_uses_original_tier(cat):
+    e = cat.get("champ_games_200@1")
+    assert A.unlock_item(e)["rarity"] == "prism"                                  # 发币按原档位
+    assert A.econ_rarity(e) == "prism" and e["rarity"] == "gold"                  # 显示按新标签
 
 
 def test_flagship_stays_prism(cat):

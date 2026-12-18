@@ -424,6 +424,7 @@ class Catalog:
             entries.extend(_champ_entries(self.champs, cid))
         for e in entries:                    # 主线 3 ①：档位标签 / mode / sub / stateless / beyond（rarity0 = 原档位）
             S.apply(e)
+        S.monotone(entries)
         _number(entries)
         self.entries = entries
         self.by_id = {e["id"]: e for e in entries}
@@ -825,9 +826,15 @@ def reward(e: dict) -> int:
     return unlock_reward(e["kind"], e["rarity"], handwritten=e["id"] in HIDDEN_LIST, ach_id=e["id"])
 
 
+def econ_rarity(e: dict) -> str:
+    """经济口径的档位（发币、贷款额度、名人堂 n:prism 计数）= 原档位 rarity0。
+    主线 3 ① 只改显示的档位标签；经济要不要跟着改，等 econ_sim 跑过、PM 批了再说（SPEC §3.4）。"""
+    return e.get("rarity0") or e.get("rarity", "")
+
+
 def unlock_item(e: dict) -> dict:
-    """coins.unlocks() / welcome() 的条目格式。"""
-    return {"id": e["id"], "kind": e["kind"], "rarity": e["rarity"], "handwritten": e["id"] in HIDDEN_LIST}
+    """coins.unlocks() / welcome() 的条目格式（档位按经济口径 econ_rarity）。"""
+    return {"id": e["id"], "kind": e["kind"], "rarity": econ_rarity(e), "handwritten": e["id"] in HIDDEN_LIST}
 
 
 def got_of(st) -> dict:

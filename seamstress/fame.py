@@ -56,7 +56,7 @@ class AchCtx:
                     n[k] += 1
                 if e.get("hidden"):
                     n["hidden"] += 1
-                if e.get("rarity") == A.PRM:
+                if A.econ_rarity(e) == A.PRM:      # 按原档位（主线 3 ①：改标签不改名人堂条件难度）
                     n["prism"] += 1
             self._counts = n
         return self._counts

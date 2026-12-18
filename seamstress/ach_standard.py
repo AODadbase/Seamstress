@@ -308,6 +308,25 @@ hx_sunrise hx_lunch hx_leap_day hx_six_same hx_barefoot
 """.split())
 
 
+_ORDER = {SIL: 0, GLD: 1, PRM: 2}
+
+
+def monotone(entries: list) -> None:
+    """同一条链（同族、同英雄、同计数项）按门槛从低到高，beyond 档的标签不低于它下面最高的那一档：
+    下面的档改标签升上去了，beyond 档保留原档位就会出现「更难的反而档位更低」，这里把它抬平。只抬不降。"""
+    chains: dict = {}
+    for e in entries:
+        chains.setdefault((e["family"], e.get("cid", 0), e.get("counter")), []).append(e)
+    for g in chains.values():
+        g.sort(key=lambda e: (e["need"], e["id"]))
+        top = -1
+        for e in g:
+            r = _ORDER.get(e["rarity"], 0)
+            if e.get("beyond") and r < top:
+                e["rarity"] = next(k for k, v in _ORDER.items() if v == top)
+            top = max(top, _ORDER.get(e["rarity"], 0))
+
+
 def apply(e: dict) -> None:
     """就地给一条目录条目加 rarity0 / mode / sub / stateless / beyond，并按标准改档位标签。"""
     aid = e["id"]
