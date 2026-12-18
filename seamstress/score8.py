@@ -227,7 +227,7 @@ class GV:
         self.profile_id = profile_of(self.mode, self.queue, int(_num(info.get("mapId"))), sizes)
         self.rift = self.profile_id == "sr" and len(self.pvs) == 10
         if self.rift:
-            _infer_roles(self.pvs)
+            _infer_roles(self.pvs, timeline)
         else:
             for pv in self.pvs:
                 pv.role = ""                           # 没有分路的模式：位置字段（斗魂 / 大乱斗偶尔会带）一律不用
@@ -278,11 +278,76 @@ def _find(parts: list, p):
     return hit[0] if len(hit) == 1 else None
 
 
-def _infer_roles(pvs: list) -> None:
-    """峡谷缺位置时按队补：带惩戒（或打野怪最多）= 打野；剩下补刀最少 = 辅助。其余仍未知（用通用基线）。"""
+LANE_WIN = (90_000, 600_000)       # 按站位推分路：1:30–10:00 的每分钟坐标
+LANE_SHARE = 0.4                   # 每人在自己那条路（野区）待的帧占比至少这么多，才算"位置对得上"
+LANE_SAMPLES = 4                   # 每人至少这么多个有效坐标帧
+ZONE_ROLE = {"TOP": "TOP", "JG": "JUNGLE", "MID": "MIDDLE", "BOT": "BOT"}   # BOT 两个人：补刀少的是辅助
+
+
+def _zone_shares(pv, frames: list) -> dict | None:
+    """对线期站位分布 {TOP/JG/MID/BOT: 占比}；泉水不算。有效帧不够 → None。"""
+    c: Counter = Counter()
+    for f in frames:
+        t = _num(f.get("timestamp"))
+        if LANE_WIN[0] <= t <= LANE_WIN[1]:
+            xy = _pos(_pf(f, pv.pid))
+            z = zone(*xy) if xy else ""
+            if z in ZONE_ROLE:
+                c[z] += 1
+    n = sum(c.values())
+    return {z: c[z] / n for z in ZONE_ROLE} if n >= LANE_SAMPLES else None
+
+
+def _lanes_from_timeline(team: list, frames: list) -> bool:
+    """自定义等没有位置的峡谷局：按对线期站位给一队补齐 5 个位置。已知位置不动；
+    只有补出来正好上 / 野 / 中 / 下 / 辅各一人、且每人都在自己那条路待够 LANE_SHARE 才写入，否则一个都不改。"""
+    from itertools import permutations
+    free = [pv for pv in team if not pv.role]
+    if len(team) != 5 or not free or not all(pv.pid for pv in team):
+        return False
+    known_bot = [pv for pv in team if pv.role in ("BOTTOM", "UTILITY")]
+    slots = [r for r in ("TOP", "JUNGLE", "MIDDLE") if r not in {pv.role for pv in team}] + ["BOT"] * (2 - len(known_bot))
+    if len(slots) != len(free):
+        return False                                   # 已知位置有重复（两个上单之类）：不猜
+    shares = {pv.pid: _zone_shares(pv, frames) for pv in free}
+    if any(v is None for v in shares.values()):
+        return False
+    home = {"TOP": "TOP", "JUNGLE": "JG", "MIDDLE": "MID", "BOT": "BOT"}
+
+    def fit(pv, r):
+        s = shares[pv.pid][home[r]]
+        if r == "JUNGLE" and 11 in (getattr(pv.p, "spells", None) or []):
+            s += 1.0                                   # 惩戒 = 打野，几乎不会错
+        return s
+
+    best = max(set(permutations(slots)), key=lambda perm: sum(fit(pv, r) for pv, r in zip(free, perm)))
+    if any(shares[pv.pid][home[r]] < LANE_SHARE and not (r == "JUNGLE" and fit(pv, r) >= 1.0)
+           for pv, r in zip(free, best)):
+        return False
+    got = dict(zip((pv.pid for pv in free), best))
+    bots = [pv for pv in free if got[pv.pid] == "BOT"] + known_bot
+    cs = lambda q: q.f.get("totalMinionsKilled", 0) + q.f.get("neutralMinionsKilled", 0)
+    if len(bots) == 2 and not known_bot:
+        sup, adc = sorted(bots, key=cs)
+        got[sup.pid], got[adc.pid] = "UTILITY", "BOTTOM"
+    elif len(bots) == 2:
+        k = known_bot[0]
+        other = next(pv for pv in bots if pv is not k)
+        got[other.pid] = "UTILITY" if k.role == "BOTTOM" else "BOTTOM"
+    for pv in free:
+        pv.role = got[pv.pid]
+    return True
+
+
+def _infer_roles(pvs: list, timeline=None) -> None:
+    """峡谷缺位置时按队补。有时间线（自定义也有）→ 先按对线期站位补齐整队（_lanes_from_timeline，对不上就不改）；
+    补不齐 → 老规则：带惩戒（或打野怪最多）= 打野；剩下补刀最少 = 辅助。其余仍未知（用通用基线）。"""
+    frames = ((timeline or {}).get("info") or {}).get("frames") if isinstance(timeline, dict) else None
     for g in {pv.group for pv in pvs}:
         team = [pv for pv in pvs if pv.group == g]
         if all(pv.role for pv in team):
+            continue
+        if isinstance(frames, list) and frames and _lanes_from_timeline(team, frames):
             continue
         have = {pv.role for pv in team if pv.role}
         free = [pv for pv in team if not pv.role]

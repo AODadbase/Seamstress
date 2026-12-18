@@ -590,3 +590,40 @@ def test_broadcast_titles_on_eight_dims(fx):
     rep = rated(fx)
     ids = [p.btitle for p in rep.players if p.btitle]
     assert len(ids) == len(set(ids)) == 10                                # 全场每人一个、不重复
+
+
+# ---------- 自定义峡谷：客户端不给位置 → 按对线期站位补齐整队，对不上就退回通用档案
+def _no_pos(fx, keep=()):
+    import copy
+    rep = P.parse(fx["eog"])
+    P.attach_match(rep, {"match": fx["match"], "timeline": fx["timeline"]})
+    for i, p in enumerate(rep.players):
+        if i not in keep:
+            p.pos = ""
+    m = copy.deepcopy(rep.match)
+    for q in m["info"]["participants"]:
+        q.pop("teamPosition", None)
+        q.pop("individualPosition", None)
+    return rep, m
+
+
+def test_custom_rift_infers_lanes_from_timeline(fx):
+    want = [pv.role for pv in gv_of(fx).pvs]
+    for keep in ((), (0, 3), (4, 9)):
+        rep, m = _no_pos(fx, keep)
+        gv = S.GV(rep, m, rep.timeline)
+        assert [pv.role for pv in gv.pvs] == want and gv.role_based and gv.profile_id == "sr", keep
+
+
+def test_custom_rift_unclear_positions_fall_back_to_generic(fx):
+    import copy
+    rep, m = _no_pos(fx)
+    tl = copy.deepcopy(rep.timeline)
+    for f in tl["info"]["frames"]:                     # 所有人整个对线期都挤在中路：分不出位置
+        for pf in (f.get("participantFrames") or {}).values():
+            pf["position"] = {"x": 7400, "y": 7400}
+    gv = S.GV(rep, m, tl)
+    assert not gv.role_based and gv.profile_id == "generic"
+    rep, m = _no_pos(fx)
+    gv = S.GV(rep, m, None)                            # 没时间线：老规则只补打野 / 辅助 → 不够 8 人
+    assert not gv.role_based and gv.profile_id == "generic"
