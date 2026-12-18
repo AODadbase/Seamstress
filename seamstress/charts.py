@@ -891,6 +891,29 @@ def _comment(cv: _Cv, x: float, y: float, s: str, u: float, maxw: float, qu: flo
     cv.cm_rows += 1
 
 
+def _left_ink(cv: _Cv, g: dict, r: dict, lang: str, scope: str, title_r: float) -> tuple:
+    """排名行左栏两层（名字 [+我] / 英雄 · 分路）的文字和墨迹右缘。画和量共用，保证胶囊让位按真实墨迹算。
+    返回 (名字, 名字是否为替代名, 英雄行文字, 「我」签宽, 两层墨迹最右 x)。"""
+    ty, tx = cv.ty, TEXT[lang]
+    xs, sm = g["xs"], g["sm"]
+    nwt = REPORT_FONTS["name_weight"]
+    foe = scope == "all" and not r["mine"]
+    nx, nr = g["name_x"], g["name_r"]
+    name, alt = ty.name(r["name"], r["champion"], lang)
+    if r.get("bot"):
+        name, alt = r["champion"] or name, False
+    tag_w = ty.width(tx["me"], xs) + 8 + 6 if r["me"] else 0
+    name = ty.fit(name, sm, nr - nx - tag_w, weight=nwt)
+    role = tx["bot"] if r.get("bot") else ROLE_SHORT[lang].get(r["role"], "")
+    tail = "".join(" · " + x for x in (role, tx["them"] if foe else "") if x)
+    # 英雄 · 分路：分路写全称后（Support / Jungle）常比名字栏宽一点 → 可以用到称号栏前 4u（两栏之间本来留 14u）
+    champ_r = max(nr, min(g.get("title_x", nr) - 4, title_r))
+    champ = ty.fit(r["champion"] or "", xs, champ_r - nx - ty.width(tail, xs), keep=2)
+    champ_s = champ + tail if champ else tail.lstrip(" ·")
+    ink = max(nx + ty.width(name, sm, weight=nwt) + tag_w, nx + ty.width(champ_s, xs))
+    return name, alt, champ_s, tag_w, ink
+
+
 def _rows_rift(cv: _Cv, rows: list, y0: float, g: dict, lang: str, n_all: int = 10, scope: str = "mine",
                slot: int | None = None) -> float:
     """排名行（峡谷 / 大乱斗）：名次 | 名字 [+我] / 英雄 · 分路 | 称号 | 评分 / 全场名次；行底缝线 = (评分 − 3) / 13。
@@ -904,6 +927,14 @@ def _rows_rift(cv: _Cv, rows: list, y0: float, g: dict, lang: str, n_all: int = 
     rw = max(ty.width(f"#{n_all}/{n_all}", xs, "num"), ty.width("16.0", md, "num", 600) if g.get("score_col") else 0)
     title_r = math.floor(g["score_r"] - rw - 14)
     face0 = cv.face
+    # 英雄名优先 + 同列对齐：先量出整张卡里最挤的那一行胶囊要右移多少，所有带胶囊的行一起移，文字起点仍在同一列。
+    cap_x = g.get("title_x")
+    if cap_x is not None:
+        for r in rows:
+            title = r["title"] if r["scored"] else ""
+            cap = title and _capsule_layout(cv, g, r, title, xs, title_r - g["title_x"])
+            if cap:
+                cap_x = max(cap_x, _left_ink(cv, g, r, lang, scope, title_r)[4] + CAP_GAP + cap["left"])
     y = y0
     gap = g["gap"]
     for r in rows:
@@ -923,34 +954,20 @@ def _rows_rift(cv: _Cv, rows: list, y0: float, g: dict, lang: str, n_all: int = 
         if r.get("color") and r["scored"] and g.get("strip"):   # 身份色条：只跨名字 + 英雄两层，不跨短评；整行 / 名字不染色
             cv.rect(g["strip"][0], y + q["y1"] - sm / 2 - 1, g["strip"][1], y + q["y2"] + xs / 2 + 1, cv.c(r["color"]))
         foe = scope == "all" and not r["mine"]
-        nx, nr = g["name_x"], g["name_r"]
-        name, alt = ty.name(r["name"], r["champion"], lang)
-        if r.get("bot"):
-            name, alt = r["champion"] or name, False
-        tag_w = ty.width(tx["me"], xs) + 8 + 6 if r["me"] else 0
-        name = ty.fit(name, sm, nr - nx - tag_w, weight=nwt)
+        nx = g["name_x"]
+        name, alt, champ_s, tag_w, _ = _left_ink(cv, g, r, lang, scope, title_r)
         w = cv.text(nx, y + q["y1"], name, sm, muted if alt else (cv.c("gwen_hi") if r["me"] else (text2 if foe else text)), weight=nwt)
         if r["me"]:
             _me_tag(cv, nx + w + 6, y + q["y1"], tx["me"], xs, g["tag_h"], face)
-        role = tx["bot"] if r.get("bot") else ROLE_SHORT[lang].get(r["role"], "")
-        tail = "".join(" · " + x for x in (role, tx["them"] if foe else "") if x)
-        # 英雄 · 分路：分路写全称后（Support / Jungle）常比名字栏宽一点 → 可以用到称号栏前 4u（两栏之间本来留 14u）
+        cv.text(nx, y + q["y2"], champ_s, xs, muted)
         title = r["title"] if r["scored"] else tx["unscored"]
-        champ_r = max(nr, min(g.get("title_x", nr) - 4, title_r))
-        champ = ty.fit(r["champion"] or "", xs, champ_r - nx - ty.width(tail, xs), keep=2)
-        cw = cv.text(nx, y + q["y2"], champ + tail if champ else tail.lstrip(" ·"), xs, muted)
         if title:
             tx_ = g["title_x"]
             cap = _capsule_layout(cv, g, r, title, xs, title_r - tx_)
-            if cap:
-                # 英雄名优先：胶囊左缘（文字左缘 − cap["left"]）压到名字 / 英雄那两层的实际墨迹上时，整枚胶囊右移，
-                # 称号少用一点宽度（重新折行，放不下末尾 …）。不挤的行（绝大多数）胶囊文字仍和纯文字行对齐在 title_x。
-                need = max(nx + w + tag_w, nx + cw) + CAP_GAP
-                if tx_ - cap["left"] < need:
-                    shift = need - (tx_ - cap["left"])
-                    cap = _capsule_layout(cv, g, r, title, xs, title_r - tx_ - shift)
-                    if cap:
-                        tx_ = max(tx_, need + cap["left"])
+            if cap and cap_x > tx_:
+                # 整卡统一右移（见循环前）：称号少用一点宽度，重新折行，放不下末尾 …
+                tx_ = cap_x
+                cap = _capsule_layout(cv, g, r, title, xs, title_r - tx_)
             lines = cap["lines"] if cap else _wrap2(ty, title, xs, title_r - g["title_x"])
             cys = [y + cy for cy in ([q["y_mid"]] if len(lines) == 1 else [q["y1"], q["y2"]])]
             clip = (y, y + (q["y_cm"] - q["cm_u"] / 2 if cm else row))      # 胶囊外辉只在本行、短评之上

@@ -268,13 +268,14 @@ def capsule(cv, lay: dict, x: float, cys: list, lose: bool, clip: tuple | None =
         hair.paste(0, (0, 0, *size), Image.eval(inner, lambda v: 255 - v))
         layer.paste(WHITE, (0, 0, *size), hair.point(lambda v: round(v * CAP["hair_a"])))
     region = cv.img.crop((ox, oy, ox + size[0], oy + size[1]))
-    if tier in GLOW_TIERS:                            # 外辉：宗师薰衣草，很克制；裁在本行里，不漏进短评
+    if tier in GLOW_TIERS:                            # 外辉：宗师薰衣草，很克制；裁在本行里、胶囊左缘外 1u 内，不漏进短评和英雄栏
         glow = outer.filter(ImageFilter.GaussianBlur(u * CAP["glow_blur"] * k)).point(lambda v: v * CAP["glow_a"] // 255)
         if clip:
             top, bot = max(0, round(clip[0] * k) - oy), min(size[1], round(clip[1] * k) - oy)
+            left = max(0, round((X0 - 1) * k) - ox)       # 左边也裁：不盖到英雄栏的字（降部）
             keep = Image.new("L", size, 0)
-            if bot > top:
-                keep.paste(255, (0, top, size[0], bot))
+            if bot > top and size[0] > left:
+                keep.paste(255, (left, top, size[0], bot))
             glow = Image.composite(glow, keep, keep)
         region.paste(LAVENDER + (255,), (0, 0, *size), glow)
     region.paste(layer, (0, 0), outer)

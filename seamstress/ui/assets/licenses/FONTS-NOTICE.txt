@@ -27,7 +27,8 @@ not sold by themselves. The original, complete fonts are available from the link
    https://github.com/notofonts/noto-cjk
    Source file used for the subset: NotoSerifSC-SemiBold.otf, 11,771,476 bytes,
    sha256 517d9736136b3b4e9aea742a7e1acda1922aea91a4425bd8db79281934055bf5
-   (the unmodified OFL release file; the npm package it was taken from was not recorded when the subset was made).
+   the unmodified OFL release file from tag Serif2.003:
+   https://raw.githubusercontent.com/notofonts/noto-cjk/Serif2.003/Serif/SubsetOTF/SC/NotoSerifSC-SemiBold.otf
 
 5. report-kai.ttf   (family name: Seamstress Report Kai)
    Subset of LXGW WenKai (霞鹜文楷) Medium, version 1.520
