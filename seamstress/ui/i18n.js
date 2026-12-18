@@ -5217,3 +5217,28 @@ const I18N_PK2 = {
        pk_lk_e_other: '가져오지 못했어요. 연결을 확인하고 다시 시도하세요'},
 };
 for (const k in I18N_PK2) Object.assign(I18N[k], I18N_PK2[k]);
+
+// R-001 更新流程（2.2.6）：设置 › 更新那一行的按钮 / 进度，对局中不更新，更新后第一屏的提示
+const I18N_UPD = {
+  zh: {update_to: '更新到 {v}', update_retry: '重试', update_in_game: '对局结束后可以更新',
+       update_wait_game: '已下载，回到大厅后自动安装', update_restarting: '正在安装，Seamstress 会自动重新打开',
+       update_manual_mac: '已打开安装包：把 Seamstress 拖进“应用程序”，再重新打开',
+       updated_ok: '已更新到 {v}', updated_mac: '已更新到 {v}。如果对局里游戏声音没被压低，到 系统设置 › 隐私与安全性 › 屏幕与系统录音 里重新允许 Seamstress'},
+  en: {update_to: 'Update to {v}', update_retry: 'Retry', update_in_game: 'You can update after this game',
+       update_wait_game: 'Downloaded; installs when you’re back in the lobby', update_restarting: 'Installing; Seamstress will reopen by itself',
+       update_manual_mac: 'The installer is open: drag Seamstress into Applications, then open it again',
+       updated_ok: 'Updated to {v}', updated_mac: 'Updated to {v}. If game sound isn’t lowered in matches, allow Seamstress again in System Settings › Privacy & Security › Screen & System Audio Recording'},
+  es: {update_to: 'Actualizar a {v}', update_retry: 'Reintentar', update_in_game: 'Podrás actualizar al terminar la partida',
+       update_wait_game: 'Descargada; se instalará al volver a la sala', update_restarting: 'Instalando; Seamstress se volverá a abrir sola',
+       update_manual_mac: 'El instalador está abierto: arrastra Seamstress a Aplicaciones y vuelve a abrirla',
+       updated_ok: 'Actualizado a {v}', updated_mac: 'Actualizado a {v}. Si el sonido del juego no baja en partida, vuelve a permitir Seamstress en Ajustes del Sistema › Privacidad y seguridad › Grabación de pantalla y audio del sistema'},
+  ja: {update_to: '{v} に更新', update_retry: '再試行', update_in_game: '試合が終わったら更新できます',
+       update_wait_game: 'ダウンロード済み。ロビーに戻ったらインストールします', update_restarting: 'インストール中。Seamstress は自動でもう一度開きます',
+       update_manual_mac: 'インストーラーを開きました。Seamstress を「アプリケーション」にドラッグして、もう一度開いてください',
+       updated_ok: '{v} に更新しました', updated_mac: '{v} に更新しました。試合中にゲーム音が下がらない場合は、システム設定 › プライバシーとセキュリティ › 画面収録とシステムオーディオ録音 で Seamstress をもう一度許可してください'},
+  ko: {update_to: '{v}(으)로 업데이트', update_retry: '다시 시도', update_in_game: '게임이 끝나면 업데이트할 수 있어요',
+       update_wait_game: '다운로드 완료. 로비로 돌아가면 설치해요', update_restarting: '설치 중이에요. Seamstress가 자동으로 다시 열려요',
+       update_manual_mac: '설치 파일을 열었어요. Seamstress를 응용 프로그램으로 끌어다 놓고 다시 열어 주세요',
+       updated_ok: '{v}(으)로 업데이트했어요', updated_mac: '{v}(으)로 업데이트했어요. 게임 중 게임 소리가 줄지 않으면 시스템 설정 › 개인정보 보호 및 보안 › 화면 및 시스템 오디오 녹음에서 Seamstress를 다시 허용해 주세요'},
+};
+for (const k in I18N_UPD) Object.assign(I18N[k], I18N_UPD[k]);

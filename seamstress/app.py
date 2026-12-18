@@ -494,6 +494,8 @@ class App:
             log.warning("团战时刻显示开关迁移失败", exc_info=True)
         self.installer = updater.Installer()
         self.update_info: dict = {}
+        self.update_checker = None
+        self.just_updated = self._just_updated()
         self.sync_lock = threading.Lock()
         self.sync = {"active": False, "seq": 0, "name": "", "done": 0, "total": 0, "error": "", "result": None}
         self.director = Director(self.cfg, self.engine)
@@ -971,8 +973,10 @@ class App:
                     "level": round(self.engine.level, 3) if cur else 0,
                     "bpm": round(60 / info["period"]) if info.get("period") and info.get("confidence", 0) >= 1.6 else 0,
                     "waiting": w[0].id if w else "",
-                    "update": upd if upd.get("newer") else None,
+                    "update": upd if upd.get("newer") and not self._update_busy() else None,   # R-001：对局中不提示
+                    "update_hold": upd if upd.get("newer") and self._update_busy() else None,   # 对局中：只给设置页那一行（置灰 + 原因）
                     "install": self.installer.state,
+                    "just_updated": getattr(self, "just_updated", None),
                     "sync": self.sync,
                     "party": self.party.state(), "party_rev": getattr(self.party, "party_rev", 0),
                     "report_fail": getattr(getattr(self, "postgame", None), "report_fail", None),     # 2.2 fix R2-S1：赛后战报没发出去
@@ -1269,22 +1273,36 @@ class App:
             return True
         # ---------- 更新 ----------
         if name == "update_check":
-            self.update_info = updater.check(APP_VERSION)
-            return self.update_info
+            info = updater.check(APP_VERSION)
+            if not info.get("error") or not self.update_info.get("newer"):
+                self.update_info = info
+            return {**info, "hold": bool(info.get("newer")) and self._update_busy()}
         if name == "update_install":
-            info = self.update_info or updater.check(APP_VERSION)
+            info = self.update_info if self.update_info.get("newer") else updater.check(APP_VERSION)
             if not info.get("newer"):
                 return {"started": False}
+            if self._update_busy():                       # 对局中不允许点更新（会断歌）
+                return {"started": False, "reason": "in_game"}
             if not info.get("asset"):
                 import webbrowser
                 webbrowser.open(info.get("url") or updater.PAGE)
                 return {"started": False, "opened": True}
 
             def _ready():
-                log.info("正在安装新版本，Seamstress 会先退出")
-                threading.Timer(1.5, lambda: self.api("quit", {})).start()
-            self.installer.start(info["asset"], info.get("asset_name", ""), _ready)
+                log.info("正在安装新版本，Seamstress 先退出，装完会自动重新打开")
+                try:
+                    with open(os.path.join(config_mod.app_dir(), updater.PENDING), "w", encoding="utf-8") as f:
+                        json.dump({"from": APP_VERSION, "to": info.get("latest", "")}, f)
+                except Exception:
+                    log.debug("写更新标记失败", exc_info=True)
+                threading.Timer(0.3, lambda: self.api("quit", {})).start()
+            self.installer.start(info["asset"], info.get("asset_name", ""), _ready,
+                                 can_apply=lambda: not self._update_busy(), stop=self.quit_event,
+                                 expect_size=int(info.get("size") or 0))
             return {"started": True}
+        if name == "update_seen":
+            self.just_updated = None
+            return True
         if name == "open_release":
             import webbrowser
             webbrowser.open((self.update_info or {}).get("url") or updater.PAGE)
@@ -1480,8 +1498,36 @@ class App:
                 self.lib.refresh_stale()
         except Exception:
             log.exception("同步歌单出错")
-        if self.cfg.general.get("auto_update", True):
-            self.update_info = updater.check(APP_VERSION)
+
+    def _start_update_check(self):
+        """R-001：启动时单独线程查更新，不等歌单同步；失败共 3 次就停，不做定期轮询。"""
+        if not self.cfg.general.get("auto_update", True):
+            return None
+        def _got(info):
+            if not self.update_info.get("newer"):          # 用户已经手动查过 → 不覆盖
+                self.update_info = info
+        self.update_checker = updater.StartupCheck(APP_VERSION, _got, self.quit_event).start()
+        return self.update_checker
+
+    def _update_busy(self) -> bool:
+        return updater.busy(getattr(self, "status", None) or {})
+
+    def _just_updated(self):
+        """上次是退出去更新的 → 新版第一屏给一次提示（Mac 可能要重新允许"录制系统音频"）。"""
+        p = os.path.join(config_mod.app_dir(), updater.PENDING)
+        try:
+            with open(p, encoding="utf-8") as f:
+                old = (json.load(f) or {}).get("from", "")
+            os.remove(p)
+        except FileNotFoundError:
+            return None
+        except Exception:
+            log.debug("读更新标记失败", exc_info=True)
+            return None
+        if old and old != APP_VERSION:
+            log.info("已从 %s 更新到 %s", old, APP_VERSION)
+            return {"from": old, "to": APP_VERSION, "mac": sys.platform == "darwin"}
+        return None
 
     def _coin_ticker(self):
         """每秒一次：播放器真正在播放（不是暂停 / 停止 / 淡出中）→ music_tick(1)；对局中放歌的秒数给 Report.music_sec。"""
@@ -1588,6 +1634,7 @@ class App:
         self.party.start()
         threading.Thread(target=self._coin_ticker, daemon=True, name="coins").start()
         threading.Thread(target=self._background_sync, daemon=True).start()
+        self._start_update_check()
         server = self.make_server()
         threading.Thread(target=server.serve_forever, daemon=True).start()
         url = f"http://127.0.0.1:{server.server_address[1]}/"
