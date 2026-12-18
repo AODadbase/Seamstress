@@ -426,6 +426,39 @@ def state_of(verifier: str) -> str:
     import hashlib
     return hashlib.sha256(verifier.encode()).hexdigest()[:32]
 SNOWFLAKE_RE = re.compile(r"^\d{15,21}$")
+ACH_BY_MAX = 10
+
+
+def ach_rid(s) -> str:
+    """= Worker 的 achRid：Riot ID 去空白、小写。"""
+    return re.sub(r"\s+", "", str(s or "")).lower()
+
+
+def ach_by_of(v) -> dict:
+    """= Worker 的 achByOf（2026-12-18 每人版"成就"）：键 ach_rid、≤ 64；值是非空字符串、截到 3900；最多 10 份（先看前 40 个键）。"""
+    out: dict = {}
+    if not isinstance(v, dict):
+        return out
+    for k, t in list(v.items())[:4 * ACH_BY_MAX]:
+        rid = ach_rid(k)
+        if rid and len(rid) <= 64 and isinstance(t, str) and t:
+            out[rid] = t[:3900]
+        if len(out) >= ACH_BY_MAX:
+            break
+    return out
+
+
+def ach_for(by: dict, rec: dict | None) -> str:
+    """= Worker 的 achFor 的挑选：点按钮的人在这个服务器的绑定 rec {riot_id, puuid} → 先按 "p:" + friends.pid(puuid)，
+    再按 ach_rid(riot_id)；对不上 → ""（中转回默认版 meta.ach）。"""
+    import hashlib
+    if not rec:
+        return ""
+    pu, rid = str(rec.get("puuid") or ""), str(rec.get("riot_id") or "")
+    pk = "p:" + hashlib.sha256(("seamstress-pid:" + pu).encode()).hexdigest()[:16] if pu else ""
+    return str((pk and by.get(pk)) or (rid and by.get(ach_rid(rid))) or "")
+
+
 TOKEN_RE = re.compile(r"^Bot [\w.-]{20,200}$")
 
 
@@ -460,6 +493,7 @@ class FakeHttpRelay:
         self.calls: list = []           # (method, path, Authorization)
         self.posts: list = []           # (guild id | "", channel id)
         self.guild_posts: set = set()   # 云端机器人 S4：(服务器, match_id) = Worker 的 dg:<服务器>:<局>
+        self.ach_by: dict = {}          # 每条成功的 /discord/post 的 match_id → ach_by_of(包里的 ach_by)（Worker 存在 DO 的 "achby" 键）
         self._n = 0
 
     # ---- 模拟 OAuth 回调
@@ -537,6 +571,7 @@ class FakeHttpRelay:
             def mark(guild):                    # S4：客户端发成功 → 记 dg；云端（skip）的帖子不记
                 if mid and guild and not skip:
                     self.guild_posts.add((guild, mid))
+                self.ach_by[mid] = ach_by_of(body.get("ach_by"))
             if auth.startswith("Link "):
                 if not self.official:
                     return _Resp(501, {"error": "official_not_enabled"})

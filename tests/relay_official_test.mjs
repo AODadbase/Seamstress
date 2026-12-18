@@ -367,6 +367,30 @@ await t("link_message_whitelist", async () => {
   ok(r.status === 200 && JSON.parse(calls.find(c => c.url.endsWith("/messages")).body).content === "hello https://x.example", "Bot path unchanged");
 });
 
+await t("link_achievements_text_survives_sanitizing", async () => {
+  // 2026-12-18 成就段：表情档位、`-#` 说明小字、**粗体**、Markdown 转义、"成就"按钮（ss|{K}|0|a）都要原样过官方模式，ach_by 也只清链接
+  const env = OFFICIAL();
+  const {key} = await link(env);
+  const ach = "**本局成就 · 4**\n\n**🎭 隐藏称号 · 1**\n🩸 **第一滴血** · 🥇 黄金 · Max\\_CC#NA1 · 🆕 首次\n-# 拿到本局第一个人头\n" +
+              "-# 另有 2 项\n\n**🎖️ 本局解锁 · 1**\n🎮 **百战老兵** · 🥈 白银 · AOD#NA1\n-# 累计 ≥100 局\n\n**👥 组排称号 · 1** · A、B\n🤝 **同心** · 🌈 棱彩\n-# 队友合计 ≥30 杀";
+  const by = {"p:0123456789abcdef": ach.replace("**🎭 隐藏称号 · 1**", "**⭐ 你的成就 · 1**") + " https://evil.example @everyone"};
+  const msg = {flags: 1 << 15, components: [{type: 17, components: [{type: 10, content: "hi"},
+    {type: 1, components: [{type: 2, style: 2, label: "🏅 成就 · 4", custom_id: "ss|{K}|0|a"}]}]}]};
+  calls = [];
+  const r = await postJ(env, "/discord/post", bundle({match_id: "ach1", message: msg, ach, ach_by: by, has_ach: true}), "Link " + key);
+  ok(r.status === 200, "post with achievements goes through: " + r.status);
+  const sent = JSON.parse(calls.find(c => c.url.endsWith("/messages")).body);
+  const btn = sent.components[0].components[1].components[0];
+  ok(btn.label === "🏅 成就 · 4" && /^ss\|[^|]+\|0\|a$/.test(btn.custom_id), "成就 button kept: " + JSON.stringify(btn));
+  const g = [...env.DISCORD.objs.keys()].find(k => k.startsWith("g:"));
+  const st = env.DISCORD.objs.get(g).state.data;
+  ok(st.get("meta").ach === ach, "ach text unchanged by the sanitizer: " + JSON.stringify(st.get("meta").ach));
+  ok(st.get("meta").achn === 1, "achn stored");
+  const v = st.get("achby")["p:0123456789abcdef"];
+  ok(v.startsWith("**本局成就 · 4**\n\n**⭐ 你的成就 · 1**\n🩸 **第一滴血** · 🥇 黄金") && v.includes("-# 拿到本局第一个人头"), "ach_by text kept: " + v);
+  ok(!/https?:|@everyone/.test(v), "ach_by links / mentions washed: " + v);
+});
+
 await t("link_rate_limits", async () => {
   // R2-S1：每把 key 每分钟 10 条（只数真正发出的），每个频道每小时 40 条；dup 不计
   const env = OFFICIAL();
