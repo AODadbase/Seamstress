@@ -367,6 +367,38 @@ await t("link_message_whitelist", async () => {
   ok(r.status === 200 && JSON.parse(calls.find(c => c.url.endsWith("/messages")).body).content === "hello https://x.example", "Bot path unchanged");
 });
 
+// 2026-12-18 线上 bug：/ping 报 discord_gif = 1 → 客户端把整卡写成 {IMG}/card.gif（编辑时 cardcm.gif），
+// 但 Link 白名单只认 .png → 400 bad_payload（"战报格式无效"）。白名单要和取图路由（png | gif）一致。
+await t("link_gif_card_post_and_edit", async () => {
+  const env = OFFICIAL();
+  const {key} = await link(env);
+  const withImg = url => ({components: [{type: 17, components: [{type: 10, content: "hi"},
+    {type: 12, items: [{media: {url}}]},
+    {type: 1, components: [{type: 2, style: 2, label: "d", custom_id: "ss|{K}|0|d"}]}]}]});
+  calls = [];
+  let r = await postJ(env, "/discord/post", bundle({message: withImg("{IMG}/card.gif")}), "Link " + key);
+  const posted = await r.json();
+  ok(r.status === 200 && posted.ok, "gif card post: " + r.status + " " + JSON.stringify(posted));
+  const sent = JSON.parse(calls.find(c => c.url.endsWith("/messages")).body);
+  ok(sent.components[0].components[1].items[0].media.url === `${ORIGIN}/discord/img/${posted.key}/card.gif`, "gif url kept: " + JSON.stringify(sent));
+  // 编辑：换成带短评的 cardcm.gif
+  calls = [];
+  r = await postJ(env, "/discord/edit", {key: posted.key, channel_id: CH, message_id: posted.message_id, message: withImg("{IMG}/cardcm.gif"),
+    card: Buffer.from("GIF89a").toString("base64"), players: []}, "Link " + key);
+  ok(r.status === 200 && (await r.json()).ok, "gif card edit: " + r.status);
+  const patch = calls.find(c => c.method === "PATCH");
+  ok(patch && JSON.parse(patch.body).components[0].components[1].items[0].media.url.endsWith("/cardcm.gif"), "edited with gif url");
+  // 其他后缀 / 外链 / 路径花样仍然拒
+  for (const [why, url] of [["jpg", "{IMG}/card.jpg"], ["webp", "{IMG}/card.webp"], ["double ext", "{IMG}/card.gif.png.exe"],
+                            ["gif then png", "{IMG}/card.png.gif"], ["no ext", "{IMG}/card"], ["path", "{IMG}/../card.gif"],
+                            ["foreign gif", "https://evil.example/a.gif"]]) {
+    calls = [];
+    r = await postJ(env, "/discord/post", bundle({match_id: "g-" + why, message: withImg(url)}), "Link " + key);
+    ok(r.status === 400 && (await r.json()).error === "bad_payload", "rejected: " + why);
+    ok(!calls.some(c => c.url.endsWith("/messages")), "nothing sent: " + why);
+  }
+});
+
 await t("link_achievements_text_survives_sanitizing", async () => {
   // 2026-12-18 成就段：表情档位、`-#` 说明小字、**粗体**、Markdown 转义、"成就"按钮（ss|{K}|0|a）都要原样过官方模式，ach_by 也只清链接
   const env = OFFICIAL();
