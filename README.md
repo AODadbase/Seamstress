@@ -87,7 +87,7 @@ On the last page press **Start**. You can change everything later in **⚙ Setti
 
 **Turn a moment off**
 - What: you don't want music to change at some moment.
-- How: press **Manage scenes**, switch it off, press **Done**.
+- How: right-click its card, switch it off, press **Done**.
 - Result: the music no longer changes then.
 
 **Change the player**
