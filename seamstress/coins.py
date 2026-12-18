@@ -962,6 +962,9 @@ class Coins:
             a = self.data.get("round_acc")
             if isinstance(a, dict) and a.get("round") == old:
                 a["round"], hit = new, True
+            rn = self.data.get("round_net")
+            if isinstance(rn, dict) and rn.get("round") == old:
+                rn["round"], hit = new, True
             for e in self.data["log"]:
                 if e.get("round") == old:
                     e["round"] = new
