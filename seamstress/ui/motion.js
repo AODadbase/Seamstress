@@ -432,18 +432,22 @@ function buttonSwitch(get, set) {
     if (x === tg && v === 0 && sq === 1) { live = false; return false; }   // 停稳就退订（空闲零订阅）
   };
   const wake = () => { if (!live) { live = true; run(upd); } };
+  // 2026-12-18（George 2.2.6 真机：开着的开关点一下关掉，纽扣不动，重开设置才对）：upd 停稳就退订，
+  // 之后再改 tg 必须重新订阅，否则没人推纽扣。开→关是先抽线、等 D.fast 后才改 tg，那时 upd 早已退订。
+  // 所以 tg 只经 aim() 改，改了就 wake()，不靠调用顺序碰巧还订着。
+  const aim = v => { tg = v; wake(); };
   upd(0, 0);
   inp.onchange = async () => {
-    set(inp.checked); const my = ++gen; wake();
-    if (!full()) { tg = x = inp.checked ? R : L; cross(inp.checked ? 1 : 0); return; }
+    set(inp.checked); const my = ++gen;
+    if (!full()) { x = inp.checked ? R : L; aim(x); cross(inp.checked ? 1 : 0); return; }
     if (inp.checked) {
-      cross(0); tg = R;
+      cross(0); aim(R);
       await wait(D.base); if (my !== gen) return;          // 纽扣先滚到位（弹簧约 --d-base）
       await tween(D.pop, k => cross(k), E.out); if (my !== gen) return;      // SKILL §4 #5：--d-pop
       await tween(D.base, k => { sq = 1 - .07 * Math.sin(Math.PI * k); wake(); }, E.inOut); sq = 1;
     } else {
       await tween(D.fast, k => cross(1 - k), E.exit); if (my !== gen) return;
-      tg = L;
+      aim(L);
     }
   };
   return l;
