@@ -401,20 +401,20 @@ css.textContent = `
 .ask .hd b{letter-spacing:.04em}
 :lang(zh) .ask .hd b{letter-spacing:.12em}
 .ask .bd{padding:14px 22px 18px}
-.ask-p{margin:0;font-size:14px;line-height:1.7;color:var(--text-2)}
+.ask-p{margin:0;font-size:var(--fs-lg);line-height:1.7;color:var(--text-2)}
 .ask .btn.fill{--c:var(--gwen)}
-.ask-in{width:100%;margin-top:12px;font-size:14px}
+.ask-in{width:100%;margin-top:12px;font-size:var(--fs-lg)}
 .ask-in[aria-invalid]{border-color:color-mix(in srgb,var(--danger) 70%,transparent)}
-.ask-err{min-height:18px;margin-top:6px;font-size:12px;color:#FF9AA6}
+.ask-err{min-height:18px;margin-top:6px;font-size:var(--fs-sm);color:#FF9AA6}
 .ask-diff{list-style:none;margin:12px 0 0;padding:10px 12px;border-radius:var(--r-md);background:rgba(255,255,255,.03);border:1px solid var(--line);
-  display:grid;gap:7px;font-size:13px}
+  display:grid;gap:7px;font-size:var(--fs-md)}
 .ask-diff li{display:flex;align-items:baseline;justify-content:space-between;gap:16px;min-width:0}
 .ask-diff .k{color:var(--text-2);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ask-diff .v{flex:none;display:inline-flex;gap:6px;align-items:baseline;font-variant-numeric:tabular-nums;max-width:60%}
 .ask-diff .v s{text-decoration:none;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:9em}
 .ask-diff .v i{font-style:normal;color:var(--faint)}
-.ask-diff .v b{font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:9em}
-.ask-diff .more{color:var(--muted);font-size:12px}
+.ask-diff .v b{font-weight:var(--fw-semibold);color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:9em}
+.ask-diff .more{color:var(--muted);font-size:var(--fs-sm)}
 /* 危险按钮：--danger 描边版，不用实心红（SKILL §5.1） */
 .btn.danger{--c:var(--danger);border-color:color-mix(in srgb,var(--danger) 55%,transparent);color:#FFB8C0;background:none}
 .btn.danger:hover{background:color-mix(in srgb,var(--danger) 12%,transparent);box-shadow:none;color:#FFD3D8}
@@ -424,12 +424,12 @@ css.textContent = `
 .toast .ttl{position:absolute;left:14px;right:14px;bottom:5px;height:1px;background:var(--gwen);opacity:.7;transform-origin:0 50%;pointer-events:none}
 /* 我的预设 */
 .pset .pset-hd{align-items:flex-start}
-.pset-n{flex:none;align-self:center;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.pset-n{flex:none;align-self:center;font-size:var(--fs-sm);color:var(--muted);font-variant-numeric:tabular-nums}
 .pset-list{padding-bottom:4px}
 .pset-row{position:relative;display:flex;align-items:center;gap:12px;padding:11px 0;border-top:1px solid rgba(255,255,255,.06)}
 .pset-row .lb{flex:1;min-width:0}
-.pset-row .lb b{display:block;font-size:14px;font-weight:500;color:#E9EEFF;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pset-row .lb small{display:block;font-size:12px;color:var(--muted);margin-top:3px;font-variant-numeric:tabular-nums}
+.pset-row .lb b{display:block;font-size:var(--fs-lg);font-weight:var(--fw-medium);color:#E9EEFF;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pset-row .lb small{display:block;font-size:var(--fs-sm);color:var(--muted);margin-top:3px;font-variant-numeric:tabular-nums}
 .pset-row .btn{flex:none;padding:6px 12px;font-size:12.5px}
 /* 与当前设置完全一致的那一份 = "正在生效"：名字下面一道 --gwen 平针 3 / 2.4（G.5 一形一义） */
 .pset-row.cur .lb b{display:inline-block;max-width:100%;padding-bottom:3px;
@@ -439,7 +439,7 @@ css.textContent = `
 .pset-more:hover,.pset-more[aria-expanded=true]{background:rgba(255,255,255,.06);color:var(--text)}
 .pset-menu{position:absolute;right:0;top:calc(100% - 4px);z-index:3;min-width:180px;padding:4px;border-radius:var(--r-md);background:var(--surface-3);
   border:1px solid var(--line-strong);box-shadow:0 12px 30px rgba(0,0,0,.45);display:flex;flex-direction:column;transform-origin:100% 0}
-.pset-menu button{text-align:left;padding:8px 12px;border-radius:var(--r-sm);font-size:13px;color:var(--text-2)}
+.pset-menu button{text-align:left;padding:8px 12px;border-radius:var(--r-sm);font-size:var(--fs-md);color:var(--text-2)}
 .pset-menu button:hover,.pset-menu button:focus-visible{background:rgba(255,255,255,.06);color:var(--text)}
 .pset-menu button.bad{color:#FFA3AE}
 .pset-empty{display:flex;align-items:center;gap:12px;padding:12px 0 10px;border-top:1px solid rgba(255,255,255,.06);font-size:12.5px;color:var(--muted)}
@@ -447,7 +447,7 @@ css.textContent = `
 .pset-empty.bad{color:#FF9AA6}
 /* 危险操作：放在 设置 › 高级 最底部，和上面隔开 */
 .dz{margin-top:28px}
-.dz h4{margin:0 0 10px;font-size:12px;font-weight:600;letter-spacing:.06em;color:color-mix(in srgb,var(--danger) 70%,var(--muted))}
+.dz h4{margin:0 0 10px;font-size:var(--fs-sm);font-weight:var(--fw-semibold);letter-spacing:.06em;color:color-mix(in srgb,var(--danger) 70%,var(--muted))}
 :lang(zh) .dz h4{letter-spacing:.2em}
 .dz-card{border-color:color-mix(in srgb,var(--danger) 28%,transparent);background:color-mix(in srgb,var(--danger) 3%,rgba(255,255,255,.02))}
 /* 顶栏逐级收起（fitHeader）。先收装饰，再收说明（2.2.x 起顶栏没有"正在播放"了）。芯片整组同档（data-chips = full / short / dot，WS2） */
@@ -469,7 +469,7 @@ header :is(.chip,.hdr-sw){position:relative}
 header[data-chips="dot"] .hdr-sw[data-tip]:is(:hover,:focus-visible)::after,
 header:not([data-chips="full"]) .chip[data-tip]:is(:hover,:focus-visible)::after{
   content:attr(data-tip);position:absolute;left:0;top:calc(100% + 6px);z-index:61;padding:5px 9px;border-radius:var(--r-sm);white-space:nowrap;
-  font:500 12px/1.3 var(--sans);color:var(--text);background:rgba(10,16,34,.97);border:1px solid var(--line-strong);pointer-events:none}
+  font:var(--fw-medium) var(--fs-sm)/1.3 var(--sans);color:var(--text);background:rgba(10,16,34,.97);border:1px solid var(--line-strong);pointer-events:none}
 header .chips > :last-child .chip[data-tip]::after,header .chips > .chip:last-child[data-tip]::after{left:auto;right:0}   /* 最右边的芯片：提示向左展开，不伸出窗口 */
 header .dcwrap:has(.dcpop.on) .chip::after{display:none}
 header #c-phase:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}

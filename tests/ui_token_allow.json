@@ -1,0 +1,5 @@
+{
+  "_doc": "R-007 token 棘轮的豁免名单。改这份文件要 PM 批（seamstress-ui-skill 开头的冻结规则）。files = 整个文件不扫（数据表）；selectors = 这些选择器里的裸值不计（图标字形、display 字号）。",
+  "files": ["tfx_map.js", "hof_icons.js", "hof_icons_seam.js", "i18n.js", "credits.json"],
+  "selectors": [".wc.mac button", "#splash .word text", ".pt-big"]
+}
