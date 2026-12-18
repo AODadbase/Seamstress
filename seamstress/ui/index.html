@@ -2584,8 +2584,10 @@ function renderWizard() {
     btn(t('finish'), 'fill', () => $('#wizard').classList.remove('on'));
   }
 }
+// 走完向导（含设置里「再看一遍」走完）记 onboard_v = 当前教程版本；名人堂称号「新锐」按它发。跳过（skipWizard）不记
+const ONBOARD_V = 1;
 async function finishWizard(extra) {
-  SET = await api('settings_save', {general: {player_confirmed: true, language: wzG.language, ...(extra || {})}});
+  SET = await api('settings_save', {general: {player_confirmed: true, language: wzG.language, onboard_v: Math.max(ONBOARD_V, +SET.general.onboard_v || 0), ...(extra || {})}});
   wzStep = WZ_STEPS; renderWizard(); loadMoments();
 }
 

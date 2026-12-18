@@ -300,7 +300,8 @@ def test_wizard_four_pages_keep_defaults_and_save_only_what_it_asks(env):
     saves = calls(P, "settings_save")
     assert saves and all("moments" not in a for a in saves)
     written = {k for a in saves for k in (a.get("general") or {})}
-    assert written == {"language", "player", "player_confirmed", "party_sync"}
+    assert written == {"language", "player", "player_confirmed", "party_sync", "onboard_v"}
+    assert saves[-1]["general"]["onboard_v"] >= 1                     # 走完 = 教程完成（名人堂「新锐」按它发）
     assert not written & set(RULE_KEYS)
     assert {k: P.S["general"][k] for k in RULE_KEYS} == {k: before["general"][k] for k in RULE_KEYS}
     # 第 3 页三件事，每件三行（干什么 / 怎么改 / 改了会），图是自绘 SVG
@@ -351,7 +352,7 @@ def test_wizard_every_page_can_be_skipped(env, step, how):
     P.p.wait_for_timeout(50)
     saves = calls(P, "settings_save")[n0:]
     assert saves and saves[-1]["general"]["player_confirmed"] is True
-    assert set(saves[-1]["general"]) == {"player_confirmed", "language"}
+    assert set(saves[-1]["general"]) == {"player_confirmed", "language"}   # 跳过不写 onboard_v：跳过不算完成
     assert P.js("() => wizardNeeded(SET)") is False                      # 跳过 = 看过，下次启动不再弹
     P.close()
 
