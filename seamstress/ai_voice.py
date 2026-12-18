@@ -704,7 +704,9 @@ def _flow_keys(lg: str) -> tuple:
         for ex in FLOW_EXAMPLE[lg]:
             body = ex.split("\n", 1)[1] if "\n" in ex else ex
             ks.update(_keys_zh(body) if lg == "zh" else _keys_en(body)[:-1] if _keys_en(body) else ())
-        _FLOW_KEYS[lg] = tuple(sorted(k for k in ks if k))
+        # 带英雄称呼的短语不算（「石头人死了次」「星妈奶了整局」：这局正好有这个英雄就会误伤正常的稿子）
+        names = {str(x).lower() for grp in FLOW_NAMES[lg] for x in grp}
+        _FLOW_KEYS[lg] = tuple(sorted(k for k in ks if k and not any(nm in k for nm in names)))
     return _FLOW_KEYS[lg]
 
 

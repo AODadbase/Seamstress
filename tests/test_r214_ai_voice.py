@@ -733,3 +733,10 @@ def test_voice_script_copying_the_examples_is_rejected_but_one_shared_phrase_is_
     with pytest.raises(A.AIError) as e:
         A.clean(near, "en")
     assert e.value.detail == "text_copied"
+
+
+def test_voice_copy_check_ignores_phrases_that_only_name_the_same_champion():
+    """这局正好有石头人 / 星妈：正常说他们的稿子不能因为示范里也有这俩英雄就被整段退回。"""
+    from seamstress import ai_voice as A
+    assert A.flow_copied("赢了。石头人死了三次，星妈奶了一整局，瞎子一直在野区转。", "zh") == 0
+    assert A.flow_copied("Malphite took ten deaths and Soraka healed all game; we still won.", "en") <= 1
