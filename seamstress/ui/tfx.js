@@ -624,7 +624,6 @@ html[data-motion=full] .tfx-play[data-family=fortune]:not(.tfx-equip) .tfx-bgw{-
 .tfx-play .v-rot{animation-name:tfx-rot;animation-timing-function:var(--ease-in-out)}
 .tfx-play .v-swing{animation-name:tfx-swing;animation-timing-function:linear}
 .tfx-play .v-press{animation-name:tfx-press}
-.tfx-play .v-tight{animation-name:tfx-tight}
 .tfx-play .v-tilt{animation-name:tfx-tilt}
 .tfx-play .v-gy,.tfx-play .v-gyt{animation-name:tfx-gy}
 .tfx-play .v-gx{animation-name:tfx-gx}
@@ -635,7 +634,6 @@ html[data-motion=full] .tfx-play[data-family=fortune]:not(.tfx-equip) .tfx-bgw{-
 .tfx-play .v-toss{animation-name:tfx-toss}
 .tfx-play .v-twirl{animation-name:tfx-twirl;animation-timing-function:var(--ease-in-out)}
 .tfx-play .v-ring{animation-name:tfx-ring}
-.tfx-play .v-drain{animation-name:tfx-drain;animation-timing-function:var(--ease-in-out)}
 .tfx-play .a-mv{animation-name:tfx-mv;animation-timing-function:var(--ease-sew)}
 .tfx-equip .a-mv{animation-name:tfx-mv-r}
 .tfx-play .a-dr{animation-name:tfx-dr}
@@ -669,7 +667,6 @@ html[data-motion=full] .tfx-play[data-family=fortune]:not(.tfx-equip) .tfx-bgw{-
 @keyframes tfx-rot{from{transform:rotate(var(--r,-30deg))}to{transform:none}}
 @keyframes tfx-swing{0%{transform:rotate(-18deg)}30%{transform:rotate(14deg)}55%{transform:rotate(-8deg)}78%{transform:rotate(3deg)}100%{transform:none}}
 @keyframes tfx-press{0%{opacity:0;transform:scale(1.6)}45%{opacity:1}100%{opacity:1;transform:none}}
-@keyframes tfx-tight{from{transform:scaleX(var(--sx,1.15))}to{transform:none}}
 @keyframes tfx-tilt{0%{opacity:0;transform:rotate(14deg) translateY(-3px)}40%{opacity:1}100%{opacity:1;transform:none}}
 @keyframes tfx-gy{0%{opacity:0;transform:scaleY(.3)}40%{opacity:1}100%{opacity:1;transform:none}}
 @keyframes tfx-gx{0%{opacity:0;transform:scaleX(.2)}30%{opacity:1}100%{opacity:1;transform:none}}
@@ -680,7 +677,6 @@ html[data-motion=full] .tfx-play[data-family=fortune]:not(.tfx-equip) .tfx-bgw{-
 @keyframes tfx-toss{0%{opacity:0;transform:translate(-8px,-10px) rotate(-150deg)}35%{opacity:1}100%{opacity:1;transform:none}}
 @keyframes tfx-twirl{0%,50%,100%{transform:none}25%,75%{transform:scaleX(.35)}}
 @keyframes tfx-ring{0%{opacity:0;transform:scale(.55)}40%{opacity:1}100%{opacity:1;transform:none}}
-@keyframes tfx-drain{from{transform:translateY(var(--dy,-20px))}to{transform:none}}
 @keyframes tfx-mv{0%{opacity:0;transform:translate(var(--ax),var(--ay))}15%{opacity:1}85%{opacity:1}100%{opacity:0;transform:translate(var(--bx),var(--by))}}
 @keyframes tfx-mv-r{0%{opacity:0;transform:translate(var(--bx),var(--by))}15%{opacity:1}85%{opacity:1}100%{opacity:0;transform:translate(var(--ax),var(--ay))}}
 @keyframes tfx-dr{0%{opacity:0;transform:none}20%{opacity:1}100%{opacity:0;transform:translate(var(--dx),var(--dy))}}
