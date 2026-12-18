@@ -25,12 +25,20 @@ not sold by themselves. The original, complete fonts are available from the link
    Subset of Noto Serif SC SemiBold, version 2.003
    (c) 2017-2024 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.
    https://github.com/notofonts/noto-cjk
+   Source file used for the subset: NotoSerifSC-SemiBold.otf, 11,771,476 bytes,
+   sha256 517d9736136b3b4e9aea742a7e1acda1922aea91a4425bd8db79281934055bf5
+   (the unmodified OFL release file; the npm package it was taken from was not recorded when the subset was made).
 
 5. report-kai.ttf   (family name: Seamstress Report Kai)
    Subset of LXGW WenKai (霞鹜文楷) Medium, version 1.520
    Copyright 2021-2025 LXGW (https://github.com/lxgw/LxgwWenKai), Copyright 2020 The Klee Project Authors,
    with Reserved Font Names "霞鹜", "霞鶩", "落霞孤鹜", "落霞孤鶩" and "LXGW".
    https://github.com/lxgw/LxgwWenKai
+   Source file used for the subset: LXGWWenKai-Medium.ttf from the npm package @fontpkg/lxgw-wen-kai@1.520.0
+   (https://registry.npmjs.org/@fontpkg/lxgw-wen-kai/-/lxgw-wen-kai-1.520.0.tgz), 24,289,708 bytes,
+   sha256 d7a98ff8898087f019e5617d026c3f83158926ec9e657184920dc4bc7d7d97c8 (name table: Version 1.520).
+   report-kai.ttf is separate from wenkai-subset.ttf (LXGW WenKai Regular, the app's chalk font): different weight
+   and character set.
 
 These Font Software are licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
