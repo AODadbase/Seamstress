@@ -2225,15 +2225,12 @@ function renderSettings() {
     row(t('set_learn_clear'), scl, t('set_learn_clear_d'));
   } else if (curSec === 'update') {
     row(t('auto_update'), sw('auto_update'), t('auto_update_d'));
-    const b = el('button', 'btn', t('check_now')); const res = el('small');
-    b.onclick = async () => {
-      res.textContent = t('checking');
-      const r = await api('update_check');
-      if (r.error) res.textContent = t('update_failed', {x: r.error});
-      else if (r.newer) { res.textContent = t('update_available', {v: r.latest}); showUpd(r); }
-      else res.textContent = t('up_to_date', {v: r.current});
-    };
+    // R-001：查到新版时"立即检查"原地换成"更新到 vX"，进度 / 对局中 / 出错都写在同一行的小字里（updRowPaint）
+    const b = el('button', 'btn', t('check_now')); b.id = 'upd-row-btn';
+    const res = el('small'); res.id = 'upd-row-msg';
+    b.onclick = updRowClick;
     const rr = row(t('current_version', {v: SET.version}), b); rr.querySelector('.lb').append(res);
+    updRowPaint();
     const ab = el('div', 'guide'); sec.append(ab);
     ab.append(el('h4', null, t('about_title')), el('p', null, t('about_d', {v: SET.version})),
               el('p', null, t('hof_credit')), el('p', null, t('about_tarot')),
@@ -2592,19 +2589,76 @@ async function finishWizard(extra) {
 }
 
 // ---------- 更新 ----------
-let updDismissed = '';
+// UPD：最近一次知道的新版（启动检查 / 手动检查）；UPD_HOLD：对局中（不提示、不能装）；UPD_ST：安装状态；UPD_MSG：手动检查的结果
+let updDismissed = '', UPD = null, UPD_HOLD = false, UPD_ST = {stage: 'idle'}, UPD_MSG = '', updJustSeen = false;
+const UPD_BUSY = ['downloading', 'waiting', 'installing', 'restarting', 'manual'];
 function showUpd(u) {
   if (!u || updDismissed === u.latest) return;
   $('#upd').classList.add('on'); $('#upd-m').textContent = t('update_available', {v: u.latest});
 }
-function dismissUpd() { updDismissed = ($('#upd-m').textContent); $('#upd').classList.remove('on'); }
-async function installUpdate() { $('#upd-go').disabled = true; try { await api('update_install'); } catch (e) { toast(e.message, true); } }
+function dismissUpd() { updDismissed = UPD ? UPD.latest : ''; $('#upd').classList.remove('on'); }
+async function installUpdate() {
+  $('#upd-go').disabled = true;
+  try {
+    const r = await api('update_install');
+    if (r && r.reason === 'in_game') { UPD_HOLD = true; toast(t('update_in_game')); $('#upd-go').disabled = false; }
+  } catch (e) { toast(e.message, true); $('#upd-go').disabled = false; }
+  updRowPaint();
+}
+function installMsg(st) {
+  if (st.stage === 'downloading') return t('downloading_pct', {n: st.total ? Math.round(st.done * 100 / st.total) : 0});
+  if (st.stage === 'waiting') return t('update_wait_game');
+  if (st.stage === 'installing' || st.stage === 'restarting') return t('update_restarting');
+  if (st.stage === 'manual') return t('update_manual_mac');
+  if (st.stage === 'error') return t('update_failed', {x: st.error});
+  return '';
+}
 function showInstall(st) {
+  UPD_ST = st || {stage: 'idle'};
+  updRowPaint();
   if (!st || st.stage === 'idle') return;
+  // 对局中不显示横幅（进度只在设置页那一行）；点过"以后再说"的也不再弹回来
+  if (UPD_HOLD || (UPD && updDismissed === UPD.latest)) { $('#upd').classList.remove('on'); return; }
   $('#upd').classList.add('on');
-  if (st.stage === 'downloading') $('#upd-m').textContent = t('downloading_pct', {n: st.total ? Math.round(st.done * 100 / st.total) : 0});
-  else if (st.stage === 'installing') $('#upd-m').textContent = t('installing');
-  else if (st.stage === 'error') { $('#upd-m').textContent = t('update_failed', {x: st.error}); $('#upd-go').disabled = false; }
+  $('#upd-m').textContent = installMsg(st);
+  $('#upd-go').disabled = st.stage !== 'error';
+}
+function updRowPaint() {
+  const b = $('#upd-row-btn'), m = $('#upd-row-msg');
+  if (!b || !m) return;
+  const st = UPD_ST.stage, newer = !!(UPD && UPD.newer);
+  let label = t('check_now'), fill = false, off = false, msg = UPD_MSG;
+  if (UPD_BUSY.includes(st)) { label = t('update_to', {v: UPD ? UPD.latest : ''}); fill = true; off = true; msg = installMsg(UPD_ST); }
+  else if (st === 'error') { label = t('update_retry'); fill = true; msg = installMsg(UPD_ST); }
+  else if (newer) { label = t('update_to', {v: UPD.latest}); fill = true; off = UPD_HOLD; msg = UPD_HOLD ? t('update_in_game') : t('update_available', {v: UPD.latest}); }
+  setText(b, label); b.classList.toggle('fill', fill); b.disabled = off;
+  setText(m, msg);
+}
+async function updRowClick() {
+  if (UPD_ST.stage === 'error' || (UPD && UPD.newer && !UPD_HOLD)) return installUpdate();
+  const b = $('#upd-row-btn'); if (b) b.disabled = true;
+  UPD_MSG = t('checking'); updRowPaint();
+  try {
+    const r = await api('update_check');
+    if (r.error) UPD_MSG = t('update_failed', {x: r.error});
+    else if (r.newer) { UPD = r; UPD_HOLD = !!r.hold; UPD_MSG = ''; if (!r.hold) showUpd(r); }
+    else UPD_MSG = t('up_to_date', {v: r.current});
+  } catch (e) { UPD_MSG = t('update_failed', {x: e.message}); }
+  if (b) b.disabled = false;
+  updRowPaint();
+}
+function updPoll(s) {
+  UPD_HOLD = !!s.update_hold;
+  if (s.update || s.update_hold) UPD = s.update || s.update_hold;
+  const idle = !s.install || s.install.stage === 'idle';
+  if (s.update && s.update.latest !== updShown && idle) { updShown = s.update.latest; showUpd(s.update); }
+  if (!s.update && idle && UPD_HOLD) { $('#upd').classList.remove('on'); updShown = ''; }   // 对局中收起横幅，回大厅再出来
+  showInstall(s.install);
+  if (s.just_updated && !updJustSeen) {
+    updJustSeen = true;
+    toast(t(s.just_updated.mac ? 'updated_mac' : 'updated_ok', {v: s.just_updated.to}));
+    api('update_seen').catch(() => {});
+  }
 }
 
 // ---------- 诊断 ----------
@@ -2647,8 +2701,7 @@ async function poll() {
     if (newAccent !== accent) { accent = newAccent; document.documentElement.style.setProperty('--accent', accent); }
     if (s.playing !== playing || s.waiting !== waiting) { playing = s.playing; waiting = s.waiting; markActive(); flowKick(true); }
     else if (playing && !flowRaf) flowKick();            // WS2：模态框关上以后接着画（门在模态框打开时关掉了背景线）
-    if (s.update && s.update.latest !== updShown && s.install.stage === 'idle') { updShown = s.update.latest; showUpd(s.update); }
-    showInstall(s.install);
+    updPoll(s);
     if (s.sync) {
       const was = SYNC && SYNC.active;
       SYNC = s.sync; renderSync();
