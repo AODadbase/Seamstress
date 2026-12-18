@@ -351,7 +351,7 @@ function setupProgress() {
   if (!bar || !box) return;
   bar.classList.add('mo');
   const s = sv('svg', {}, bar);
-  let W = 0, st = null, sts, th, nd, idx, cur, lastX, shown, vel, target, on = false, wasOn = false;
+  let W = 0, sts, th, nd, idx, cur, lastX, shown, vel, target, on = false, wasOn = false;
   const y0 = 12, bh = 14, sy = y0 + bh / 2, per = 12, dash = 6;
   const build = () => {
     W = bar.clientWidth; s.setAttribute('viewBox', `0 0 ${W} 34`); s.innerHTML = '';
@@ -607,5 +607,5 @@ async function cutRows(rows) {
   };
   setupProgress();
 }
-window.__mo = {cutRow, stitchCard, clothToast, buttonSwitch, hoverIn, hoverOut};
+window.__mo = {cutRow};
 }

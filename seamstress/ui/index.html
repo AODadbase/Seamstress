@@ -1169,7 +1169,7 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
 <script src="debrief.js"></script>
 <script>
 const $ = s => document.querySelector(s);
-let target = null, kind = 'song', logSeq = 0, playing = null, waiting = '', logOpen = false;
+let target = null, logSeq = 0, playing = null, waiting = '', logOpen = false;
 let SET = null, LIB = {songs:{}, playlists:{}, scenes:{}}, moments = {}, GROUPS = [];
 const sel = new Set();
 // 每个场景一种颜色
@@ -1344,7 +1344,6 @@ window.flowReady = true;
 
 
 function fmt(s) { return s ? Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') : ''; }
-function isNetease() { return !SET || (SET.general.player || 'netease') === 'netease'; }
 
 // ================= 每日塔罗：专属歌单里每天抽最多 22 首，藏在大阿卡纳牌背后 =================
 // 牌面：Rider–Waite–Smith（1909，Pamela Colman Smith 绘，公有领域），见 ui/tarot/README.txt
@@ -2016,7 +2015,6 @@ async function openDrawer(id) {
   await loadLib(); renderDrawer();
 }
 function curPlayer() { return (SET && SET.general.player) || 'netease'; }
-function applyPlayerUI() { if (window.PICK) PICK.applyPlayer(); }
 function closeDrawer() {
   if (!target && !$('#drawer').classList.contains('open')) return;
   const was = target; target = null;
@@ -2024,7 +2022,6 @@ function closeDrawer() {
   document.querySelectorAll('.card').forEach(c => c.classList.remove('target'));
 }
 function renderDrawer() { if (target && window.PICK) PICK.render(); }
-function renderLib() { if (window.PICK) PICK.render(); }
 function scenesUsing(type, ref) {
   return Object.entries(LIB.scenes).filter(([k, v]) => v.type === type && v.ref === ref && moments[k]).map(([k]) => sceneName(k));
 }
@@ -2493,10 +2490,6 @@ function setLang(l) {
 
 // ---------- 首次打开向导 ----------
 let wzStep = 0, wzG = null;
-function guessLang() {
-  const n = (navigator.language || 'en').toLowerCase();
-  return n.startsWith('zh') ? 'zh' : n.startsWith('es') ? 'es' : n.startsWith('ja') ? 'ja' : n.startsWith('ko') ? 'ko' : 'en';
-}
 // 向导只给新用户：没选过语言，或者没确认过播放器。老用户（两样都有）升级后不会再弹
 function wizardNeeded(s) { return !!(s && s.general && (!s.general.language || !s.general.player_confirmed)); }
 function openWizard(replay) {

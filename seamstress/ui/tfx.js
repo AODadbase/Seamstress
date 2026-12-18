@@ -137,7 +137,6 @@ function kit(G, t, T, rnd) {
   K.bx = x => K.cx + (x - 10) * K.s; K.by = y => K.cy + (y - 10) * K.s;          // 绣章框坐标 → 卡片坐标
   return K;
 }
-const zig = (x0, x1, y, a, step) => { let d = `M${f1(x0)} ${f1(y)}`; for (let x = x0 + step, i = 1; x <= x1; x += step, i++) d += ` L${f1(x)} ${f1(y + (i % 2 ? -a : a))}`; return d; };
 const wave = (x0, x1, y, a, per) => { let d = `M${f1(x0)} ${f1(y)}`; for (let x = x0; x < x1; x += per) d += ` q${f1(per / 4)} ${-a} ${f1(per / 2)} 0 q${f1(per / 4)} ${a} ${f1(per / 2)} 0`; return d; };
 const HEART = 'M10 17 C3 12 3 6 7 5 C9 4.5 10 6 10 7 C10 6 11 4.5 13 5 C17 6 17 12 10 17Z';
 const HEX = (x, y, r) => `M${f1(x)} ${f1(y - r)} L${f1(x + r * .866)} ${f1(y - r / 2)} L${f1(x + r * .866)} ${f1(y + r / 2)} L${f1(x)} ${f1(y + r)} L${f1(x - r * .866)} ${f1(y + r / 2)} L${f1(x - r * .866)} ${f1(y - r / 2)}Z`;
@@ -699,5 +698,5 @@ html[data-motion=off] .tfx-play *{animation:none!important}
 `;
 document.head.append(css);
 
-W.TFX = {mount, play, stop, bindHover, resetHover, stagger, entry, measure, EMB};
+W.TFX = {mount, play, stop, bindHover, resetHover, stagger, entry};
 }

@@ -2,7 +2,7 @@
 // 问题：“新建歌单”打开的编辑器里加不了歌。做法：选歌面板（picker.js）每首歌行尾一个 ＋，把歌放进面板底部的托盘；托盘自动起名，
 // “保存并用于这个场景”一次建好歌单并套用到当前场景。
 // 托盘是独立模块：只认 mount 时给的宿主元素（picker.js 的 #plb-slot），自己带样式；行里的 ＋ 由 picker.js 画，调 add()。
-//   window.PLBasket = {mount(el, {scene}), add(song), remove(id), toggle(song), has(id), clear(), count(), open()}（window.PLB 是别名）
+//   window.PLBasket = {mount(el, {scene}), add(song), remove(id), has(id), clear(), count(), open()}（window.PLB 是别名）
 //   window.importLink(url, scene) → Promise：粘贴的网易云 / Spotify 链接导入并套用到场景（文件末尾有完整说明）
 //   song = {id, name, artist, dur}
 // 依赖 index.html 的全局（调用时才读）：api、t、el、LIB、target、sceneName、fmt、loadLib、loadMoments、renderDrawer、stitch、toast、MO；PICK（picker.js）。
@@ -30,7 +30,6 @@ function remove(id) {
   const i = S.items.findIndex(x => x.id === String(id)); if (i < 0) return false;
   S.items.splice(i, 1); persist(); changed('remove'); return true;
 }
-function toggle(song) { return has(song.id) ? (remove(song.id), false) : (add(song), true); }
 function clear(quiet) {
   const was = S.items.slice(), nm = S.name, named = S.named;
   S.items = []; S.named = false; S.name = ''; S.err = ''; S.forced = false; S.open = false; persist(); changed('clear');
@@ -417,7 +416,7 @@ async function importLink(url, scene) {
 }
 
 window.importLink = importLink;
-window.PLBasket = {mount, add, remove, toggle, has, clear, count, open, setScene, importLink, linkKind,
+window.PLBasket = {mount, add, remove, has, clear, count, open, setScene, importLink, linkKind,
   _state: S};
 window.PLB = window.PLBasket;                       // 别名兜底（picker.js 早期按 PLB 写的）
 window.dispatchEvent(new Event('plb:ready'));       // picker.js 先加载：通知它把托盘挂进 #plb-slot
