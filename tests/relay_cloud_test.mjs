@@ -190,22 +190,17 @@ await t("cloud_links_requires_the_shared_secret", async () => {
   ok(other.ok && other.links.length === 0, "per guild");
 });
 
-await t("slash_link_with_riot_id_requires_icon_change", async () => {
+await t("slash_link_with_riot_id_shows_current_icon_and_confirms", async () => {
   const env = ENV();
   let r = await interact(env, cmd("绑定", {riot_id: "Faker#KR1"}));
   let j = await r.json();
   ok(j.type === 4 && (j.data.flags & 64) === 64, "ephemeral: " + JSON.stringify(j));
-  const icon = Number((j.data.content.match(/#(\d+)/g) || []).map(x => x.slice(1)).find(x => Number(x) !== 588 && Number(x) < 29));
-  ok(Number.isInteger(icon) && icon >= 0 && icon < 29 && icon !== 588, j.data.content);
-  ok(j.data.embeds[0].image.url.endsWith(`/${icon}.jpg`), "icon picture");
+  ok(j.data.content.includes("Faker#KR1") && j.data.content.includes("KR"), j.data.content);
+  ok(j.data.embeds[0].thumbnail.url.endsWith("/588.jpg"), "current icon picture: " + JSON.stringify(j.data.embeds));
   ok(j.data.components[0].components[0].custom_id === "lk|c", "confirm button");
   ok(calls.some(c => c.url.startsWith("https://kr.api.riotgames.com/lol/summoner/v4/")), "summoner-v4 on the detected server");
-  // 还没换 → 原地更新，提示还是旧头像
-  j = await (await interact(env, btn())).json();
-  ok(j.type === 7 && j.data.content.includes("#588") && j.data.components.length === 1, JSON.stringify(j));
-  ok((await (await links(env)).json()).links.length === 0, "not linked yet");
-  // 换好了 → 绑定（两次点按钮之间至少 5 秒，S2）
-  api.icons["kr|puuid-faker"] = icon;
+  ok((await (await links(env)).json()).links.length === 0, "not linked before confirming");
+  // 点「是我」→ 直接绑定（不核对头像有没有变）
   now += 5000;
   j = await (await interact(env, btn())).json();
   ok(j.type === 7 && j.data.content.includes("Faker#KR1") && j.data.components.length === 0, JSON.stringify(j));
@@ -220,7 +215,7 @@ await t("slash_link_with_riot_id_requires_icon_change", async () => {
 await t("slash_link_pending_expires_after_ten_minutes", async () => {
   const env = ENV();
   const j = await (await interact(env, cmd("link", {riot_id: "Faker#KR1"}, USER, "en-US"))).json();
-  ok(j.data.content.includes("Done"), j.data.content);
+  ok(j.data.content.includes("That's me"), j.data.content);
   now += 10 * 60 * 1000 + 1;
   const b = await (await interact(env, btn(USER, "en-US"))).json();
   ok(b.type === 7 && b.data.content.includes("10 minutes"), JSON.stringify(b));
@@ -358,12 +353,13 @@ await t("s2_link_commands_are_rate_limited", async () => {
   ok(!o.data.content.includes("太频繁"), o.data.content);
   // 按钮：两次之间至少 5 秒
   let b = await (await interact(env, btn(USER2))).json();
-  ok(b.type === 7 && b.data.content.includes("#588"), JSON.stringify(b));
+  ok(b.type === 7 && b.data.content.includes("已绑定"), JSON.stringify(b));
+  await interact(env, cmd("绑定", {riot_id: "Faker#KR1"}, USER2));             // 再来一次：新的待确认，马上点 → 冷却
   b = await (await interact(env, btn(USER2))).json();
   ok(b.data.content.includes("太频繁") && b.data.components.length === 1, JSON.stringify(b));
   now += 5000;
   b = await (await interact(env, btn(USER2))).json();
-  ok(b.data.content.includes("#588"), JSON.stringify(b));
+  ok(b.data.content.includes("已绑定"), JSON.stringify(b));
   // 10 分钟后恢复
   now += 10 * 60 * 1000;
   const k = await (await interact(env, cmd("绑定", {riot_id: "Faker#KR1"}))).json();

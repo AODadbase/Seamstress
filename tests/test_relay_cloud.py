@@ -1,4 +1,4 @@
-"""云端机器人：中转 Worker 的 Riot ID 绑定（/link/start、/link/callback）、斜杠命令（/绑定 /link /解绑 /unlink，手动绑定要换头像确认）、
+"""云端机器人：中转 Worker 的 Riot ID 绑定（/link/start、/link/callback）、斜杠命令（/绑定 /link /解绑 /unlink，手动绑定展示当前头像、本人确认）、
 /cloud/links（CLOUD_SECRET）。在 node 里跑 tests/relay_cloud_test.mjs；没有 node 时 skip。"""
 import json
 import os
@@ -14,7 +14,7 @@ NODE = shutil.which("node")
 
 EXPECTED = {"oauth_start_redirects_with_connections_scope", "oauth_callback_links_the_riot_connection",
             "oauth_callback_without_riot_connection_points_to_slash_command", "cloud_links_requires_the_shared_secret",
-            "slash_link_with_riot_id_requires_icon_change", "slash_link_pending_expires_after_ten_minutes",
+            "slash_link_with_riot_id_shows_current_icon_and_confirms", "slash_link_pending_expires_after_ten_minutes",
             "slash_link_errors_and_riot_id_hint", "slash_unlink", "official_app_key_fetched_for_slash_commands",
             "report_buttons_still_work",
             # REVIEW-1：S7 token / 原子 state / 只认 verified / 每服务器上限；S2 限流 / 429；建议 4；S4 云端让路

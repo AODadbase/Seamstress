@@ -1368,7 +1368,7 @@ async function interactions(req, env, url) {
   if (d.type === 2) return slashCommand(d, env, url);                             // 云端机器人：/绑定 /link /解绑 /unlink
   if (d.type !== 3) return jres({type: 4, data: {flags: F_EPHEMERAL, content: "—"}});
   const cid = String((d.data || {}).custom_id || "");
-  if (cid.startsWith("lk|")) return linkButton(d, env);                           // 云端机器人：手动绑定的"我换好了"
+  if (cid.startsWith("lk|")) return linkButton(d, env);                           // 云端机器人：手动绑定的"是我，绑定"
   const m = cid.match(/^ss\|([0-9a-f]{24})\|(\d{1,2})\|([rdfctamxsvl])$/);
   const expired = "This report has expired. · 这条战报的数据已过期。";
   if (!m) return ephemeral(textBox(expired));
@@ -1447,11 +1447,11 @@ async function interactions(req, env, url) {
 //   → Discord 授权（scope identify connections）→ GET /link/callback：state **原子地取出并删除**（同一个 DO 里串行执行，
 //   并发重放只有一个能拿到），用 code 换 token，**授权的 Discord 账号必须就是 token 里的那个人**，读他的关联账号里
 //   type = riotgames、**verified = true** 的那一个（name = "名字#tag"）→ account-v1 换 puuid → region/by-game/lol 拿服务器。
-// - 斜杠命令（cloudbot/register_commands.py 注册）：/绑定（/link）riot_id:名字#tag [region] → 要求把召唤师头像换成指定的默认图标，
-//   10 分钟内点"我换好了"（summoner-v4 读 profileIconId 核对，防止冒充别人）；不带 riot_id → 给 OAuth 按钮。/解绑（/unlink）。回复都是仅自己可见。
+// - 斜杠命令（cloudbot/register_commands.py 注册）：/绑定（/link）riot_id:名字#tag [region] →
+//   展示这个 Riot ID 现在的头像，10 分钟内点"是我，绑定"就绑上（2026-12-18 起不再要求换头像核对）；不带 riot_id → 提示填 riot_id。/解绑（/unlink）。回复都是仅自己可见。
 // - GET /cloud/links?guild=…[&user=…]，Authorization: Bearer <CLOUD_SECRET>：云端机器人取绑定表（它自己缓存 60 秒，这里不推送）。
 // - 限流（REVIEW-1 S2，计数在 "rl:…" DO 里）：会打 Riot 的操作——/绑定 riot_id、OAuth 回调——每个用户每 10 分钟 5 次；
-//   "我换好了"每个用户每 10 分钟 10 次、两次之间至少 5 秒；以上加起来每个服务器每小时 60 次；/link/start 每个用户每 10 分钟 10 次；
+//   "是我，绑定"每个用户每 10 分钟 10 次、两次之间至少 5 秒；以上加起来每个服务器每小时 60 次；/link/start 每个用户每 10 分钟 10 次；
 //   绑定写入每个用户每小时 10 次；每个服务器最多 LINKS_MAX 条绑定。/解绑 不限（随时都能删掉自己的数据）。
 // - Riot 429：按 Retry-After（没有就 10 秒）记一个全局冷却（"riotcool" DO），冷却期间中转不再打 Riot，直接告诉用户稍后再试。
 //   中转和云端最好用两把不同的 Riot 密钥（见 cloudbot/README.zh-CN.md），互不挤占额度。
@@ -1461,14 +1461,13 @@ async function interactions(req, env, url) {
 // =====================================================================================================
 const RIOT_PLATFORMS = ["na1", "br1", "la1", "la2", "euw1", "eun1", "tr1", "ru", "me1", "kr", "jp1", "oc1", "ph2", "sg2", "th2", "tw2", "vn2"];
 const RIOT_ACCOUNT_HOST = "https://americas.api.riotgames.com";   // account-v1 在任何一个大区都能查全球账号
-const LINK_PENDING_MS = 10 * 60 * 1000;           // Riot 的 summoner-v4 换头像后要 1–3 分钟才更新，2 分钟不够
-const LINK_ICONS = 29;                              // 默认头像 0–28（每个账号都有，不用买）
+const LINK_PENDING_MS = 10 * 60 * 1000;           // 手动绑定：展示头像后等本人点确认的时限
 const LINKS_MAX = 2000;                             // 每个服务器最多这么多条绑定
 const LINK_TOKEN_MS = 10 * 60 * 1000;               // S7：/link/start 的 token 有效期
 const LINK_TOKEN_RE = /^(\d{15,21})\.(\d{15,21})\.(\d{9,12})\.([0-9a-f]{64})$/;
 const RL_LINK_USER = {limit: 5, ms: 10 * 60 * 1000};       // S2：/绑定 riot_id + OAuth 回调（会打 Riot）
-const RL_LINK_BUTTON = {limit: 10, ms: 10 * 60 * 1000};    // S2："我换好了"
-const RL_LINK_COOL = {limit: 1, ms: 5000};                 // S2："我换好了"两次之间
+const RL_LINK_BUTTON = {limit: 10, ms: 10 * 60 * 1000};    // S2："是我，绑定"
+const RL_LINK_COOL = {limit: 1, ms: 5000};                 // S2："是我，绑定"两次之间
 // S2 / REVIEW-2 R2：每个服务器（以上加起来）每小时 60 次，但每个人最多占其中 10 次（以前两个人就能把整个服务器的额度用完）
 const RL_LINK_GUILD = {limit: 60, ms: 60 * 60 * 1000, per_user: 10};
 const RL_LINK_START = {limit: 10, ms: 10 * 60 * 1000};     // S7：/link/start（每次建一个 state）
@@ -1672,7 +1671,7 @@ async function cloudLinks(req, env, url) {
 const zhOf = d => String(d.locale || "").startsWith("zh");
 const say = (d, zh, en, extra) => jres({type: 4, data: Object.assign({flags: F_EPHEMERAL, content: zhOf(d) ? zh : en, allowed_mentions: {parse: []}}, extra || {})});
 const optOf = (d, name) => { const o = ((d.data || {}).options || []).find(x => x && x.name === name); return o ? String(o.value == null ? "" : o.value) : ""; };
-const confirmRow = d => [{type: 1, components: [{type: 2, style: 1, custom_id: "lk|c", label: zhOf(d) ? "我换好了" : "Done"}]}];
+const confirmRow = d => [{type: 1, components: [{type: 2, style: 3, custom_id: "lk|c", label: zhOf(d) ? "是我，绑定" : "That's me, link it"}]}];
 const sayBusy = (d, s, upd) => {
   const w = waitText(s);
   return (upd || say)(d, `Riot 现在请求太多，请 ${w[0]}后再试。`, `Riot is rate limiting right now. Try again in ${w[1]}.`);
@@ -1716,16 +1715,12 @@ async function slashCommand(d, env, url) {
   if (cur.icon === null && cur.status !== 404) return say(d, "Riot 暂时查不了，请稍后再试。", "Riot is not answering right now. Try again later.");
   if (cur.icon === null) return say(d, `在 ${region.toUpperCase()} 服务器上找不到这个账号。用 region 选项选对服务器再试。`,
                                     `This account isn't on ${region.toUpperCase()}. Pick the right server with the region option.`);
-  const b = new Uint8Array(1);
-  crypto.getRandomValues(b);
-  let icon = b[0] % LINK_ICONS;
-  if (icon === cur.icon) icon = (icon + 1) % LINK_ICONS;
+  // George 2026-12-18：不再要求换头像验证（Riot 更新慢、很多人过不了）。展示这个 Riot ID 现在的头像，本人看一眼点「是我」就绑定。
   const riotId = `${acc.j.gameName || m[1].trim()}#${acc.j.tagLine || m[2]}`;
-  await storeCall(env, `lp:${guild}:${user}`, "/pend", {rec: {riot_id: riotId, puuid, region, icon}, ms: LINK_PENDING_MS});
-  return say(d, `为了确认 ${riotId} 是你的：在英雄联盟客户端里把召唤师头像换成下图这个默认头像（#${icon}），Riot 那边要 1–3 分钟才更新，等一下再在 10 分钟内点「我换好了」。绑定后可以换回去。`,
-             `To prove ${riotId} is yours: set your summoner icon in the League client to this default icon (#${icon}), then press "Done" ` +
-             "within 10 minutes (Riot takes 1–3 minutes to see the change). You can change it back afterwards.",
-             {embeds: [{title: `#${icon}`, image: {url: iconUrl(icon)}}], components: confirmRow(d)});
+  await storeCall(env, `lp:${guild}:${user}`, "/pend", {rec: {riot_id: riotId, puuid, region, icon: cur.icon}, ms: LINK_PENDING_MS});
+  return say(d, `找到了 ${riotId}（${region.toUpperCase()}），下面是它现在的召唤师头像。是你的号就点「是我，绑定」（10 分钟内有效）。`,
+             `Found ${riotId} (${region.toUpperCase()}). This is its current summoner icon. If it's your account, press "That's me, link it" (within 10 minutes).`,
+             {embeds: [{title: riotId, description: `${region.toUpperCase()} · #${cur.icon}`, thumbnail: {url: iconUrl(cur.icon)}}], components: confirmRow(d)});
 }
 
 async function linkButton(d, env) {
@@ -1735,23 +1730,16 @@ async function linkButton(d, env) {
   const r = await storeCall(env, `lp:${guild}:${user}`, "/pend");
   if (!r.ok) return upd("超过 10 分钟了，请重新用 /绑定。", "That took more than 10 minutes. Use /link again.");
   const p = (await r.json().catch(() => ({}))).rec || {};
-  const again = more => Object.assign({embeds: [{title: `#${p.icon}`, image: {url: iconUrl(p.icon)}}], components: confirmRow(d)}, more || {});
+  const again = more => Object.assign({embeds: [{title: String(p.riot_id || ""), thumbnail: {url: iconUrl(p.icon)}}], components: confirmRow(d)}, more || {});
   const lim = await linkLimits(env, [["cool", "rl:lkc:" + user, RL_LINK_COOL], ["button", "rl:lkb:" + user, RL_LINK_BUTTON],
                                      ["guild", "rl:lkg:" + guild, RL_LINK_GUILD, user]]);
   if (lim) return sayLimited(d, lim, (dd, zh, en) => upd(zh, en, lim.scope === "cool" ? again() : {}));
-  const cur = await riotIcon(env, p.region, p.puuid);
-  if (cur.status === 429) return sayBusy(d, cur.retry_after, (dd, zh, en) => upd(zh, en, again()));
-  if (cur.icon === null) return upd("Riot 暂时查不了，请稍后再点一次。", "Riot is not answering. Press again in a moment.", again());
-  if (cur.icon !== p.icon) {
-    return upd(`现在的头像还是 #${cur.icon}，换成 #${p.icon}（下图）后再点「我换好了」。Riot 那边换完要 1–3 分钟才更新，等一下再点。`,
-               `Your icon is still #${cur.icon}. Switch to #${p.icon} (below) and press "Done" again. Riot takes 1–3 minutes to see the change, so wait a little.`, again());
-  }
   const saved = await saveLink(env, guild, user, {riot_id: p.riot_id, puuid: p.puuid, region: p.region, via: "manual", t: Date.now()});
   if (saved === "full") return upd("这个服务器的绑定人数已满。", "This server has reached its link limit.");
   if (saved !== "ok") return upd("绑定得太频繁了，请过一会儿再试。", "Too many link changes. Try again later.");
   await storeCall(env, `lp:${guild}:${user}`, "/drop", {});
-  return upd(`已绑定 ${p.riot_id}（${String(p.region).toUpperCase()}）。头像可以换回去了。在这个服务器的语音频道里打英雄联盟，结束后战报会自动发到语音频道的聊天里。`,
-             `Linked ${p.riot_id} (${String(p.region).toUpperCase()}). You can change your icon back. Play League while in a voice channel ` +
+  return upd(`已绑定 ${p.riot_id}（${String(p.region).toUpperCase()}）。在这个服务器的语音频道里打英雄联盟，结束后战报会自动发到语音频道的聊天里。`,
+             `Linked ${p.riot_id} (${String(p.region).toUpperCase()}). Play League while in a voice channel ` +
              "here and the report will be posted in that channel's chat after the game.");
 }
 
