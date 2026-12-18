@@ -10,6 +10,7 @@ const worker = mod.default, {DiscordStore} = mod;
 const ORIGIN = "https://relay.example.workers.dev";
 const OFF_APP = "500000000000000001", OFF_TOKEN = "o".repeat(30) + ".off.tok", OFF_SECRET = "s3cret-s3cret";
 const GUILD = "111122223333444455", USER = "700000000000000001", USER2 = "700000000000000002";
+const ANN = "800000000000000009";
 const GUILD2 = "111122223333444466", TXT = "800000000000000001", VC = "800000000000000002", VC2 = "800000000000000003", TXT2 = "800000000000000004";
 const CLI_TOKEN = "c".repeat(30) + ".cli.tok", CLI_APP = "600000000000000009";
 const SECRET = "cloud-secret-123", RIOT_KEY = "RGAPI-test";
@@ -68,6 +69,9 @@ globalThis.fetch = async (url, init = {}) => {
   if (u.startsWith("https://discord.com/api/v10/")) {
     const p = u.slice("https://discord.com/api/v10".length);
     if (p === "/oauth2/token") return J(api.token.status, api.token.body);
+    if (p === "/guilds/" + GUILD && method === "GET" && h.Authorization === "Bot " + OFF_TOKEN) return J(200, {id: GUILD, name: "测试服"});
+    if (p === "/guilds/" + GUILD + "/channels" && method === "GET" && h.Authorization === "Bot " + OFF_TOKEN)
+      return J(200, [{id: TXT, type: 0, name: "战报", position: 1}, {id: ANN, type: 0, name: "公告", position: 0}, {id: VC, type: 2, name: "语音"}]);
     if (p === "/users/@me" && h.Authorization === "Bearer user-at") return J(200, api.me);
     if (p === "/users/@me/connections" && h.Authorization === "Bearer user-at") return J(200, api.conns);
     if (p === "/applications/@me" && method === "GET" && h.Authorization === "Bot " + OFF_TOKEN) return J(200, api.appMe);
@@ -522,6 +526,74 @@ await t("r3_link_limits_are_atomic_under_concurrency", async () => {
                                                                  headers: {"content-type": "application/json"}}));
   const st = await Promise.all(Array.from({length: 70}, hit).map(p => p.then(r => r.status)));
   ok(st.filter(x => x === 200).length === 60 && env.DISCORD.objs.get("rl:raw").state.data.get("w").n === 60, JSON.stringify(st));
+});
+
+// /连接软件 code:<state>：机器人已经在服务器里，成员自己把软件连上（不用管理员再授权）
+const SENDER = String((1n << 10n) | (1n << 11n));
+const ccmd = (name, opts, extra = {}) => {
+  const c = cmd(name, opts, extra.user || USER, extra.locale || "zh-CN");
+  c.channel_id = extra.channel || TXT; c.channel = {id: c.channel_id, type: extra.type === undefined ? 0 : extra.type};
+  c.member.permissions = extra.perms === undefined ? SENDER : extra.perms;
+  return c;
+};
+const codeOf = async verifier => (await import("node:crypto")).createHash("sha256").update(verifier).digest("hex").slice(0, 32);
+
+await t("connect_command_issues_link_key_for_state", async () => {
+  const env = ENV();
+  const verifier = "ab".repeat(32), state = await codeOf(verifier);
+  let j = await (await get(env, "/discord/official/poll?verifier=" + verifier)).json();
+  ok(j.pending === true, "pending before: " + JSON.stringify(j));
+  j = await (await interact(env, ccmd("连接软件", {code: state}))).json();
+  ok(j.type === 4 && (j.data.flags & 64) && j.data.content.includes("测试服"), JSON.stringify(j));
+  j = await (await get(env, "/discord/official/poll?verifier=" + verifier)).json();
+  ok(j.ok && j.guild_id === GUILD && j.guild_name === "测试服", "poll: " + JSON.stringify(j));
+  // 只给发命令的那个频道（公告频道不出现）
+  ok(JSON.stringify(j.channels.map(c => c.id)) === JSON.stringify([TXT]) && j.system_channel_id === TXT, JSON.stringify(j.channels));
+  const key = j.key;
+  // 这把 key 只能发到 TXT
+  let [s, r] = await post(env, "Link " + key, {channel_id: TXT, match_id: "5300000011"});
+  ok(s === 200 && r.ok, JSON.stringify(r));
+  [s, r] = await post(env, "Link " + key, {channel_id: ANN, match_id: "5300000012"});
+  ok(s === 403 && r.error === "channel_not_linked", JSON.stringify(r));
+  // 换频道列表也只有 TXT
+  const ch = await (await worker.fetch(new Request(ORIGIN + "/discord/official/channels", {method: "POST", body: JSON.stringify({key})}), env)).json();
+  ok(ch.ok && ch.channels.length === 1 && ch.channels[0].id === TXT, JSON.stringify(ch));
+  // 取走以后同一个码不能再用
+  j = await (await interact(env, ccmd("连接软件", {code: state}))).json();
+  ok(j.data.content.includes("用过"), j.data.content);
+  // 码不对 / 英文命令 / 别人的应用
+  j = await (await interact(env, ccmd("connect", {code: "xyz"}, {locale: "en-US"}))).json();
+  ok(j.data.content.includes("isn't valid"), j.data.content);
+  j = await (await interact(env, Object.assign(ccmd("connect", {code: "cd".repeat(16)}), {application_id: "500000000000000009"}))).json();
+  ok(j.data.content.includes("不能用来连接"), j.data.content);
+  ok(!env.DISCORD.objs.get("st:" + "cd".repeat(16)), "other app's command stores nothing");
+  j = await (await interact(ENV({OFFICIAL_CLIENT_SECRET: ""}), ccmd("连接软件", {code: "ef".repeat(16)}))).json();
+  ok(j.data.content.includes("不能用来连接"), j.data.content);
+});
+
+await t("connect_command_needs_send_rights_in_a_text_channel", async () => {
+  const env = ENV();
+  const code = await codeOf("cd".repeat(32));
+  let j = await (await interact(env, ccmd("连接软件", {code}, {channel: ANN, perms: String(1n << 10n)}))).json();
+  ok(j.data.content.includes("不能发言"), j.data.content);
+  j = await (await interact(env, ccmd("连接软件", {code}, {channel: VC, type: 2}))).json();
+  ok(j.data.content.includes("文字频道"), j.data.content);
+  ok(!env.DISCORD.objs.get("st:" + code) || ![...env.DISCORD.objs.get("st:" + code).state.data.keys()].length, "nothing stored");
+  j = await (await interact(env, ccmd("连接软件", {code}, {perms: "0"}))).json();
+  ok(j.data.content.includes("不能发言"), j.data.content);
+  j = await (await interact(env, ccmd("连接软件", {code}, {perms: "8"}))).json();     // 管理员：放行
+  ok(j.data.content.includes("测试服"), j.data.content);
+});
+
+await t("connect_command_code_is_claimed_once", async () => {
+  const env = ENV();
+  const code = await codeOf("ef".repeat(32));
+  const res = await Promise.all([USER, USER2].map(u => interact(env, ccmd("连接软件", {code}, {user: u})).then(r => r.json())));
+  const won = res.filter(j => j.data.content.includes("测试服"));
+  ok(won.length === 1 && res.filter(j => j.data.content.includes("用过")).length === 1, JSON.stringify(res.map(j => j.data.content)));
+  const links = [...env.DISCORD.objs.keys()].filter(k => k.startsWith("link:"))
+    .filter(k => env.DISCORD.objs.get(k).state.data.get("link"));
+  ok(links.length === 1, "one link key: " + links.length);
 });
 
 process.stdout.write(JSON.stringify({pass, fail}));

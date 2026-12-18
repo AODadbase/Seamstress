@@ -221,7 +221,7 @@ sudo /opt/seamstress/cloudbot/register.sh
 看到这两行就好了：
 
 ```
-已注册：/link、/绑定、/unlink、/解绑
+已注册：/link、/绑定、/unlink、/解绑、/connect、/连接软件
 交互端点已设为 https://seamstress-relay.….workers.dev/discord/interactions
 ```
 
@@ -255,6 +255,9 @@ https://discord.com/oauth2/authorize?client_id=应用ID&scope=bot&permissions=31
    （不再要求换头像验证；理论上可以绑别人的号，只影响战报发给谁，不涉及账号安全。）
    - 不填 riot_id 会提示你填。以前的"用 Discord 关联一键绑定"用不了：Discord 不把 Riot 关联开放给第三方应用（实测只返回 Steam 等）。
    - 不想要了：`/解绑`。
+   - **用桌面软件发带按钮的战报，但机器人早就被管理员加进来了、自己又没有"管理服务器"权限**：软件 设置 › 战报 › 带按钮的战报 里点
+     **复制连接码**，到服务器里**要发战报的那个文字频道**输入 `/连接软件`（英文 `/connect`），把连接码粘到 `code` 里发出去，软件会自动连上。
+     这样连上的只能往这个频道发（发命令的人自己在这个频道要能发言），所以普通成员没法借机器人往公告之类的频道发。连接码 1 小时内有效、只能用一次。
 3. **打一局**：进一个语音频道，开一局英雄联盟（不是云顶）。打完后 1–8 分钟，**语音频道自带的文字聊天**里出现战报，机器人进来念一段再离开。
 4. 实时看日志（Ctrl+C 退出）：
    ```bash
@@ -337,6 +340,12 @@ https://discord.com/oauth2/authorize?client_id=应用ID&scope=bot&permissions=31
 - systemd 没加 `MemoryDenyWriteExecute`：语音用到的 PyNaCl（cffi）和 ctypes 回调需要可写可执行的内存，加了会让语音播报失败。
 
 ## 修订记录
+
+- 2026-12-18 新增 `/连接软件`（`/connect`）：机器人已经在服务器里时，任何成员不用管理员再授权，就能把自己的桌面软件连上官方机器人（见第 9 步）。
+  连接码 = 软件里 `sha256(verifier)` 前 32 位（和"加机器人"链接里的 state 一样，verifier 不出本机）；拿到的 Link key 只绑定发命令的频道，
+  发命令的人在该频道要有查看 + 发言权限；连接码先到先得、取走后到期前不能再用（OAuth 回调也改成先占 state 再建 key）。
+  **部署步骤的变化**：中转重新 `npx --yes wrangler@3 deploy`（`relay` 目录）；服务器按「日常维护」升级到带这次改动的 REF 后，
+  再跑一次 `sudo /opt/seamstress/cloudbot/register.sh`（多出 `/connect`、`/连接软件`）。软件端要发新版才有「复制连接码」按钮。
 
 - 2026-12-17 审查第 1 轮（CLOUDBOT-REVIEW-1）修复：Riot 临时错误不再当成对局结束（B1）；战报只发到结束时（或结束前 10 分钟内）真的在语音里的人的频道，
   不跨服务器（B2）；安装脚本代码目录归 root、systemd 加固、固定 tag / commit 安装（S1）；中转 `/绑定` 和「我换好了」限流、尊重 Riot 429（S2）；

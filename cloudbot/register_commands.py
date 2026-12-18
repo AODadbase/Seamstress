@@ -31,11 +31,11 @@ GUILD_ONLY = {"contexts": [0], "integration_types": [0]}          # 只在服务
 
 def _options(zh: bool) -> list:
     return [
-        {"type": 3, "name": "riot_id", "required": False, "max_length": 40,
-         "description": "名字#tag，例如 Faker#KR1；不填 = 用 Discord 里关联的 Riot 账号" if zh else
-                        "Name#TAG, e.g. Faker#KR1. Leave empty to use the Riot account connected to your Discord",
-         **({} if zh else {"description_localizations": {"zh-CN": "名字#tag，例如 Faker#KR1；不填 = 用 Discord 里关联的 Riot 账号",
-                                                           "zh-TW": "名字#tag，例如 Faker#KR1；不填 = 用 Discord 裡連結的 Riot 帳號"}})},
+        {"type": 3, "name": "riot_id", "required": True, "max_length": 40,
+         "description": "名字#tag，例如 Faker#KR1（英雄联盟客户端右上角）" if zh else
+                        "Name#TAG, e.g. Faker#KR1 (top right of the League client)",
+         **({} if zh else {"description_localizations": {"zh-CN": "名字#tag，例如 Faker#KR1（英雄联盟客户端右上角）",
+                                                           "zh-TW": "名字#tag，例如 Faker#KR1（英雄聯盟客戶端右上角）"}})},
         {"type": 3, "name": "region", "required": False,
          "description": "服务器（不填会自动判断）" if zh else "Server (detected automatically if empty)",
          "choices": [{"name": r.upper(), "value": r} for r in REGIONS]},
@@ -51,6 +51,16 @@ def commands() -> list:
         {"name": "unlink", "type": 1, "description": "Stop automatic match reports for you",
          "description_localizations": {"zh-CN": "解绑：不再为你自动发战报", "zh-TW": "解除綁定：不再為你自動發戰報"}, **GUILD_ONLY},
         {"name": "解绑", "type": 1, "description": "解绑：不再为你自动发战报", **GUILD_ONLY},
+        # 机器人已经在服务器里：成员在要发战报的频道里发命令，把自己的 Seamstress 软件连上官方机器人（不用管理员再授权；只绑这个频道）
+        {"name": "connect", "type": 1, "description": "Connect your Seamstress app; reports go to this channel",
+         "description_localizations": {"zh-CN": "把你的 Seamstress 软件连到机器人，战报发到这个频道", "zh-TW": "把你的 Seamstress 軟體連到機器人，戰報發到這個頻道"},
+         "options": [{"type": 3, "name": "code", "required": True, "min_length": 32, "max_length": 32,
+                      "description": "Code from Seamstress › Settings › Reports",
+                      "description_localizations": {"zh-CN": "Seamstress 设置 › 战报 里复制的连接码", "zh-TW": "Seamstress 設定 › 戰報 裡複製的連接碼"}}],
+         **GUILD_ONLY},
+        {"name": "连接软件", "type": 1, "description": "把你的 Seamstress 软件连到机器人，战报发到这个频道",
+         "options": [{"type": 3, "name": "code", "required": True, "min_length": 32, "max_length": 32,
+                      "description": "Seamstress 设置 › 战报 里复制的连接码"}], **GUILD_ONLY},
     ]
 
 
