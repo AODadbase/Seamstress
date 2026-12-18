@@ -14,6 +14,7 @@
   <a href="../../releases/latest">Download</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#features">Features</a> ·
+  <a href="#post-game-report-on-discord">Discord reports</a> ·
   <a href="#picking-music">Picking music</a> ·
   <a href="#settings">Settings</a> ·
   <a href="#using-it-with-pengu-loader">Pengu Loader</a> ·
@@ -37,34 +38,77 @@ Seamstress follows what happens in your League client and in your game. Lobby, q
 
 ## Quick start
 
-### 1. Install
+First time? Follow these steps; it takes about 5 minutes. Each step says what you should see when it's done, so you know it worked before moving on.
 
-Download from [Releases](../../releases/latest):
+### Step 1: Download
 
-| System | File | How |
-|---|---|---|
-| Windows 10 / 11 | `Seamstress-Setup.exe` | Double-click to install. No admin rights needed. |
-| Windows (portable) | `Seamstress-Windows-portable.zip` | Unzip and run `Seamstress.exe`. |
-| macOS 14.2+ (Apple silicon) | `Seamstress.dmg` | Drag Seamstress into Applications. If macOS blocks the first launch, right-click → Open. |
+Open the [Releases](../../releases/latest) page, scroll down to **Assets** and download the file for your computer:
 
-### 2. First launch
+| Your computer | Download |
+|---|---|
+| Windows 10 / 11 | `Seamstress-Setup.exe` (recommended) |
+| Windows, without installing | `Seamstress-Windows-portable.zip` |
+| Mac with Apple silicon (M1 / M2 / M3 / M4), macOS 14.2 or later | `Seamstress.dmg` |
 
-The first time you open Seamstress, a short tutorial walks you through four steps:
+> Not sure which chip your Mac has? Click  in the top-left corner → **About This Mac**. If "Chip" starts with Apple M, you're good.
 
-1. **Language.** English is selected by default; pick any of the five. You can change it later in Settings.
-2. **Music player.** Pick the player you listen with and press **Test**. Seamstress opens it in the background and plays a song. If you can hear it, press **I hear it, use this**. Seamstress remembers the choice and uses that player from then on.
-3. **Moments** (can be skipped). An overview of every moment that switches the music. Click a moment to turn it off.
-4. **Switching rules** (can be skipped). What each rule does, with the defaults ready to adjust.
+### Step 2: Install
 
-![First-run setup](docs/wizard.jpg)
+**Windows**
 
-On a Mac, also allow the "system audio recording" permission when asked. Seamstress uses it to adjust volume and detect the beat.
+1. Double-click `Seamstress-Setup.exe` and keep pressing Next. No administrator rights needed.
+2. If a blue "Windows protected your PC" box appears, press **More info** → **Run anyway**. (Seamstress is a personal project without a paid code-signing certificate, so Windows doesn't recognize it.)
+3. Portable version: unzip it into any folder and double-click `Seamstress.exe` inside.
 
-### 3. Play
+**Mac**
 
-Open the League client as usual. When the **Client** light at the top turns green, Seamstress is connected. Go into a lobby, queue up and play; the music follows on its own.
+1. Double-click `Seamstress.dmg` and drag the Seamstress icon onto the Applications folder next to it.
+2. If the first launch says the developer can't be verified: **right-click** Seamstress in Applications → **Open** → **Open** again.
+   On newer macOS without that button: **System Settings → Privacy & Security**, scroll down and press **Open Anyway** next to Seamstress.
+3. When macOS asks for "System Audio Recording" (or "Screen & System Audio Recording"), press **Allow**. Seamstress only uses it to set volumes and hear the beat; it records nothing.
 
-> While Seamstress runs it turns off only the **Music** slider in League's sound settings. Ability sounds, voice and ambience stay on, and the setting is restored when you quit.
+**You should see**: a dark blue window, a short opening animation, then the setup guide.
+
+### Step 3: Click through the 5-page setup guide
+
+You can go **Back** on any page, and skip the last three ("Skip this step" / "Maybe later"). Everything can be changed later in **⚙ Settings**.
+
+1. **Language**: pick one and press Next.
+2. **Music player**: pick the app you normally listen with (NetEase Cloud Music can do the most), then press **Test**.
+   - If you hear a song, press **I can hear it, use this player**.
+   - If not: make sure that player is installed and you've signed in once; QQ Music and KuGou need you to open them and play any song first. If it still fails, pick another player. Local music files work with every player.
+3. **Moments**: every moment that switches the music (lobby, champ select, first blood, Baron, pentakill, victory, …). Click one to grey it out and turn it off. If unsure, leave them all on.
+4. **Switching rules**: when to switch and how long to wait. If it doesn't make sense yet, just press Next; the defaults are good.
+5. **Playing with friends?**
+   - **Party sync**: leave it on. When friends with Seamstress are in your League party, you all hear the same song. Nothing to fill in.
+   - **Discord reports**: if you want post-game reports in Discord, press **Set up after this** and see step 5 below; otherwise press **Done**.
+
+**You should see**: the main screen, a row of moment cards, each showing the song it will play.
+
+### Step 4: Play a game
+
+Open and sign in to the League client as usual. Leave Seamstress open; you don't need to touch it.
+
+- The **Client** light at the top turns green when it's connected.
+- From then on, the music follows you through lobby, queue, champ select and the game.
+- While Seamstress runs, it turns off only the "Music" slider in League's sound settings (abilities, voices and ambience stay) and restores it when you quit. **The very first time, this takes effect from the next game**, so hearing League's own music in that first game is normal.
+
+To change a song, click any card; the song picker opens on the right. See [Picking music](#picking-music).
+
+### Step 5 (optional): Send reports to Discord
+
+After each game Seamstress can post a report image (everyone's rating, title, a one-line comment and a trends chart) to your Discord channel. The easiest way:
+
+1. Open **⚙ Settings → Report / Overlay** and pick the **Report with buttons (official bot)** card.
+2. Press **Add Seamstress to a server**. Discord opens in your browser: pick your server and press **Authorize**.
+3. Back in Seamstress, pick the channel for reports and press **Send a test**. A test message in the channel means it worked.
+
+Authorizing needs the server's "Manage Server" permission. If you don't have it, you don't need to chase anyone:
+
+- **The bot is already in the server** (someone added it before): press **Copy code** in Settings, go to the text channel you want reports in, type `/connect` (`/连接软件` in Chinese), paste the code into `code` and send it. Seamstress connects by itself.
+- **The bot isn't in the server yet**: press **Send to an admin** and send them the copied message. Once they click the link, you're connected.
+
+More options (webhook, your own bot, post-game voice) and **reports without the app open, via `/link`**, are in [Post-game report on Discord](#post-game-report-on-discord).
 
 ---
 
@@ -138,31 +182,68 @@ For party sync, the relay only sees a hash of the party ID, a random per-launch 
 
 ### Post-game report on Discord
 
-After a game, Seamstress can post a report to a Discord channel. **Settings → Report / Overlay** offers three ways to send it; pick one card:
+When a game ends, a report can appear in Discord automatically. There are two ways; use either or both:
 
-- **Report image only (webhook)**: create a webhook in the channel settings and paste its address (copying it and switching back to Seamstress also works). No menus or buttons.
-- **Report with buttons (official bot, recommended)**: press **Add Seamstress to a server**, pick the server in Discord and authorize. The channel is picked for you; press **Send a test** and you're done. You need the server's "Manage Server" permission; if you don't have it, press **Send to an admin** and send them the link. Once they click it, this connects by itself (it keeps waiting across restarts; the link is valid for an hour). The server's name is shown once connected; if it's the wrong one, press **Not this server?** and start over. The official bot posts up to 40 reports an hour per channel and 10 a minute per link (teammates posting the same game don't count); if a game's report is rate limited, the report chip in the header says it wasn't posted.
-- **Your own bot**: create an application in the Discord Developer Portal, paste the bot token and press **Connect**; servers and channels are listed for you. Only this option can do post-game voice.
+| | Sent by the Seamstress app | Without the app: cloud bot `/link` |
+|---|---|---|
+| What you do | Pick a sending option in Settings → Report / Overlay (one of three below) | Send `/link` once in your server |
+| When it posts | As soon as the end-of-game screen appears | 1–8 minutes after the game |
+| What's in it | Everything: achievements, Hall of Fame, SS coins, bets, AI comments | Ratings, titles, comments, trends and dimensions; none of the local-only extras |
+| Game modes | Every League mode, including ARAM: Mayhem | Rotating modes such as ARAM: Mayhem can't be reported (see "Cloud limits" below) |
 
-Since 2.1.0 the report is:
+When both post the same game in the same server (and the app sends through the official bot or your own bot), only the app's report is kept, so nothing is doubled.
+
+#### From the app: three options
+
+In **Settings → Report / Overlay**, pick one card:
+
+- **Report with buttons (official bot, recommended)**: press **Add Seamstress to a server**, pick the server in Discord and authorize, then pick a channel back in the app and press **Send a test**.
+  - You need the server's "Manage Server" permission. If you don't have it, press **Send to an admin** and send them the link. Once they click it, this connects by itself (it keeps waiting across restarts; the link is valid for an hour).
+  - **The bot is already in the server** (someone added it): no admin needed. Press **Copy code**, type `/connect` (`/连接软件` in Chinese) in the text channel you want reports in, paste the code into `code` and send it. Seamstress connects by itself, and can post only to the channel where you sent the command. A code is valid for an hour and works once.
+  - The server's name is shown once connected; if it's the wrong one, press **Not this server?** and start over.
+  - The official bot posts up to 40 reports an hour per channel and 10 a minute per link (teammates posting the same game don't count). If a game's report is rate limited, the report chip in the header says it wasn't posted.
+- **Report image only (webhook)**: create a webhook in the channel's settings → Integrations → Webhooks and paste its address (copying it and switching back to Seamstress also works). No menus or buttons.
+- **Your own bot**: create an application in the Discord Developer Portal, paste the bot token and press **Connect**; servers and channels are listed for you. Only this option can do [post-game voice](#post-game-voice-in-discord).
+
+#### Without the app: `/link`
+
+When the official Seamstress bot is in your server, anyone can link their Riot ID to it. After that, whenever you play League **while in one of the server's voice channels**, a report is posted after the game even if Seamstress isn't running on your computer.
+
+1. In any channel of the server, type `/link` (`/绑定` in Chinese) and fill `riot_id` with `Name#TAG` (shown at the top right of the League client, e.g. `Faker#KR1`). Leave `region` empty to detect it automatically.
+2. The bot shows the account's current summoner icon. If it's yours, press **That's me, link it** within 10 minutes.
+3. Join a voice channel and play. 1–8 minutes after the game, the report appears in **the voice channel's own text chat**, and the bot joins the voice channel to read a short recap, then leaves.
+
+To stop: type `/unlink` (`/解绑`).
+
+#### Cloud limits
+
+The cloud bot can only get data from Riot's official API, so:
+
+- **Rotating modes such as ARAM: Mayhem can't be reported**: Riot doesn't give third parties the details of those games. If you have the Seamstress app open, it still posts them (its data comes from your own client).
+- Teamfight Tactics isn't reported.
+- Things only the app on your computer has are missing: achievements, Hall of Fame, SS coins, bets / duels, average rank, the AI comments on the report card.
+- It's slower than the app: at least 1 minute and up to about 8 minutes after the game.
+- It only posts while you are in one of that server's voice channels.
+
+#### What's in a report
 
 - **One card for the game.** Your team in ranking order, each player with a rating and a title for this game, next to the lead curve.
-- **A comment and a title for every player.** Each teammate gets one short line on the card. Whoever finished at the bottom and really did play badly gets a roast line and a roast title instead; if the whole team lost badly, the team gets a line too. Comments can be turned off in Settings.
-- **Trends.** A second image shows every player's rating through the game. In bot mode a menu under it lets anyone pick which lines to show; the redrawn chart is visible only to the person who picked.
-- **Per-player dimensions.** In bot mode, pick a player from the menu to see their radar and the breakdown of each dimension, again visible only to you.
+- **A comment and a title for every player.** Whoever finished at the bottom and really did play badly gets a roast line and a roast title instead; if the whole team lost badly, the team gets a line too. Comments can be turned off in Settings.
+- **Trends.** A second image shows every player's rating through the game. Reports with buttons have a menu under it that lets anyone pick which lines to show; the redrawn chart is visible only to the person who picked.
+- **Per-player dimensions.** In reports with buttons, pick a player from the menu to see their radar and the breakdown of each dimension, again visible only to you.
 
 The same report opens in the app on the **Party** screen, where you can expand each player's dimensions and switch trend lines on and off.
 
-Both button options go through a relay: the official bot through the official relay, your own bot through the relay party sync uses. If you deployed your own relay before 2.1.0, deploy it once more (**Settings → Party sync → Use my own relay**, press **Deploy again**) to get the line menu and the per-player pages; an older relay keeps posting the card and the default trends image.
+Both button options go through a relay: the official bot through the official relay, your own bot through the relay party sync uses. If you deployed your own relay before 2.1.0, deploy it once more (**Settings → Party sync → Use my own relay**, press **Deploy again**) to get the line menu and the per-player pages.
 
-### Fairer ratings (2.1.1)
+### Fairer ratings
 
-Since 2.1.1 the rating takes into account the champion you played, the rank of the lobby and your lane matchup, so a support, a tank or someone stuck in a hard matchup is judged fairly next to everyone else.
+The rating takes into account the champion you played, the rank of the lobby and your lane matchup, so a support, a tank or someone stuck in a hard matchup is judged fairly next to everyone else.
 
 - **Optional OP.GG reference data.** After a game Seamstress can look up public statistics for the champions and matchups in that game on OP.GG. Only champion and matchup names are sent, never player names or IDs. Turn it off under **Settings → Report / Overlay**.
 - **Local data stays local.** Seamstress also keeps anonymous running totals on your computer to calibrate ratings. Older data fades out with each patch, and anything older than a year is cleared automatically. You can turn this off in the same place.
 
-### Post-game voice in Discord (2.1.2)
+### Post-game voice in Discord
 
 With **Settings → Report / Overlay → Post-game voice** turned on, your bot joins the Discord voice channel you are in after each game, speaks a 10–20 second recap, and leaves. A win praises the MVP and calls out whoever finished last; a loss calls out whoever finished last and feels for the best player who got dragged down (or reads the team line when everyone played badly). When the bottom two both played badly, both get called out. It reads the same comments and titles as the report card, and it stops at once if a new game starts or you quit Seamstress.
 
@@ -179,16 +260,14 @@ To set it up:
 
 If you are not in a voice channel on a server the bot is in, nothing happens. Redeploy your relay once (**Settings → Party sync → Use my own relay → Deploy again**) so that, when several friends have voice turned on, only one of them speaks per game.
 
-### AI post-game voice (2.1.4, optional)
+### AI post-game voice (optional)
 
 **Settings → Report / Overlay → Post-game voice → Voice version** switches between two versions:
 
-- **Classic** (the default) works as in 2.1.2: pool lines read by your computer's own voice, free and offline.
+- **Classic** (the default): pool lines read by your computer's own voice, free and offline.
 - **AI** has DeepSeek write a fresh line-up and an Azure neural voice read it. You enter your own keys. They stay on your computer and never go into the installer or the logs. Calls are billed to your own accounts at a few cents per game, and Azure's free tier covers 500K characters a month.
 
 The AI version has a **Daily limit** (games): 30 by default, 0 = no limit. The settings page shows today's usage and an approximate cost. If anything goes wrong, that game falls back to Classic automatically: a missing or wrong key, a timeout, an exhausted quota or the daily limit. With only a DeepSeek key, your system voice reads the AI text.
-
-The Discord settings were also tidied up. The **Discord channels (webhooks)** list shows only when delivery is set to Webhook. Voice broadcast needs the bot, so it shows only in bot mode.
 
 ### Automatic updates
 
@@ -335,6 +414,12 @@ Some NetEase songs can't be played in every region (licensing) or need a VIP acc
 **I still hear League's own background music.**
 The music setting takes effect from your **next** game.
 
+**I used `/link` but no report shows up after a game.**
+Check three things: you were in one of that server's **voice channels** while playing; the game wasn't a rotating mode such as ARAM: Mayhem (the cloud can't get its data, see [Cloud limits](#cloud-limits)); and your Discord activity status is shared (User Settings → Activity Privacy → Share my activity). The report usually appears in the voice channel's own text chat 1–8 minutes after the game.
+
+**I sent `/connect` but the app didn't react.**
+A code is valid for an hour and works once. Go back to **Settings → Report / Overlay**, press **Copy code again** and send the new code. You must be able to post in the channel where you send the command.
+
 **Can I pick songs per moment with Spotify?**
 Yes. In Spotify, right-click a song, album or playlist → Share → Copy link, then paste it in **Add songs** or **Playlists**. Spotify must be installed and signed in; without Premium, Spotify itself may refuse to play a chosen song.
 
@@ -355,9 +440,15 @@ Packaging:
 - Windows: `pyinstaller packaging/Seamstress_win.spec`, then compile `packaging/seamstress.iss` with Inno Setup.
 - Mac: `swiftc mac/lolduck.swift -o mac/lolduck`, then `pyinstaller packaging/Seamstress_mac.spec`.
 
-Every push to `main` builds Windows and Mac packages on GitHub Actions and publishes a Release named after `APP_VERSION` in `seamstress/app.py`.
+Every push to `main` builds Windows and Mac packages on GitHub Actions and publishes a Release named after `APP_VERSION` in `seamstress/version.py`.
 
 ---
+
+## License
+
+Seamstress's source code is released under the [GNU General Public License, version 3 (GPL-3.0)](LICENSE). You may use, change and share it freely, but if you share a modified version, it must also be GPL-3.0 and come with its source code.
+
+Fonts, icons, tarot images, the Gwen artwork and the scissors are not covered by the GPL; each keeps its own license. See [Credits](#credits) below and [NOTICE.md](NOTICE.md).
 
 ## Disclaimer
 
