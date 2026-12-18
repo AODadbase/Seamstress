@@ -447,7 +447,7 @@ def test_e2e_report_images_and_order(fx):
     card = f"card-{rep.game_id}.png"
     assert [(x["id"], x["filename"]) for x in v2["attachments"]] == [(0, card), (1, tr), (2, "matrix.png")]
     a, b, c = v2["components"]
-    assert a["accent_color"] == P.accent(rep) and "spoiler" not in a and b["spoiler"] is True and c["spoiler"] is True
+    assert a["accent_color"] == P.accent(rep) and not any("spoiler" in x for x in (a, b, c))   # 2026-12-18：不再剧透
     assert [x["type"] for x in a["components"]] == [12, 12] and a["components"][0]["items"][0]["media"]["url"] == "attachment://" + card
     assert a["components"][1]["items"][0]["media"]["url"] == "attachment://" + tr
     alt = a["components"][0]["items"][0]["description"]
@@ -462,7 +462,8 @@ def test_e2e_report_images_and_order(fx):
     assert c["components"][0]["content"].startswith("**本局成就 · ")
     assert v2["components"][-1] is c                                         # 成就永远最后
     s = json.dumps(v2, ensure_ascii=False)
-    assert not P.EMOJI_RE.search(s) and '"type": 2' not in s and '"type": 3' not in s      # Webhook 发不了按钮 / 下拉框
+    assert '"type": 2' not in s and '"type": 3' not in s                     # Webhook 发不了按钮 / 下拉框
+    assert not P.EMOJI_RE.search(json.dumps(v2["components"][:-1], ensure_ascii=False))   # emoji 只在成就段（2026-12-18 例外）
     assert len(P.webhook_v2(rep, "zh", {"discord_achievements": "off"})[0]["components"]) == 2
     # ---- embed 降级
     pl = P.discord_payload(rep, "zh")
@@ -472,8 +473,8 @@ def test_e2e_report_images_and_order(fx):
     assert len(lines) == 1 + len(squad)
     for p, ln, cm in zip(squad, lines[1:], cms):                            # 名次顺序；称号、评分、短评都在
         assert ln.startswith(f"`{p.grank}` **{P.name_text(p.name)}**") and ln.endswith(f" · {S.disp_text(p.total)} · 「{P.md_escape(cm)}」")
-    assert pl["embeds"][1]["title"] == "全场 10 人 · 各维最高" and pl["embeds"][1]["description"].startswith("||`#1 ")
-    assert pl["embeds"][2]["title"].startswith("本局成就 · ") and pl["embeds"][2]["description"].endswith("||")
+    assert pl["embeds"][1]["title"] == "全场 10 人 · 各维最高" and pl["embeds"][1]["description"].startswith("`#1 ")   # 不再剧透
+    assert pl["embeds"][2]["title"].startswith("本局成就 · ") and "||" not in pl["embeds"][2]["description"]
     assert not any("footer" in e or "author" in e for e in pl["embeds"])
     full = P.discord_full(rep, "zh")                                        # 完整分段只给按钮用：成就永远最后
     assert [x.get("title") for x in full["embeds"]][-2:] == ["📋 全场评分排名", "✨ 本局高光"]

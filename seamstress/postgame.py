@@ -253,6 +253,7 @@ class Report:
     team_comment: dict = field(default_factory=dict)  # round 4：全队一句话 {"zh", "en", "id", "trigger", "by"}（roast.assign_team；没有 = {}）
     comments: dict = field(default_factory=dict)      # R210：{"zh": {玩家 key: 短评}, "en": {...}, "status", "by", "at"}（commentary.assign）
     report_msg: dict = field(default_factory=dict)    # R210 round 2：首发消息（短评晚到时编辑它）{"t0", "bot" | "hook", "id", "attachment", "rev"}
+    bound: set = field(default_factory=set)          # 云端机器人：绑定了的玩家 key（puuid）；Discord 成就段只显示"我 / 开黑队友 / 绑定者"（ach_shown）
 
     @property
     def mine(self) -> list:
@@ -850,7 +851,7 @@ def _detail_player(p: PlayerLine, rep: Report, team_k: int, team_dmg: float) -> 
     s = p.s
     mins = rep.length / 60 if rep.length > 0 else 0
     d = {"key": p.key, "name": p.name, "champion": p.champion, "cid": p.champion_id,
-         "me": p.me, "party": p.party, "mvp": p.mvp, "title": p.title, "hidden": list(p.hidden),
+         "me": p.me, "party": p.party, "mvp": p.mvp, "title": p.title, "hidden": list(p.hidden) if p.tracked else [],   # 路人不记隐藏称号（2026-12-18）
          "bt": p.btitle,
          "k": p.kills, "d": p.deaths, "a": p.assists, "dmg": round(p.damage), "taken": round(p.taken),
          "heal": round(p.heal), "gold": round(p.gold), "cs": round(p.cs),
@@ -2166,7 +2167,7 @@ def comments_ready(rep: Report) -> bool:
 
 
 def ach_setting(g: dict | None, bot: bool) -> str:
-    """设置 `discord_achievements`：button（机器人：最后一个按钮）/ bottom（Webhook：最后一段剧透）/ off。两种写法在另一条通道上等价于"开"。"""
+    """设置 `discord_achievements`：button（机器人：最后一个按钮）/ bottom（Webhook：最后一段）/ off。两种写法在另一条通道上等价于"开"。"""
     v = str((g or {}).get("discord_achievements") or "")
     if v == "off":
         return "off"
@@ -2239,37 +2240,205 @@ def best_text(rep: Report, lang: str = "zh") -> tuple[str, str]:
     return a[:200], b[:240]
 
 
-def ach_count(rep: Report) -> int:
-    ps = squad(rep) if rep.mode == "CHERRY" else rep.mine
-    return len(rep.party_titles or ()) + sum(len(p.unlocked) for p in rep.mine) + sum(len(p.hidden) for p in ps)
+# ---------- Discord「本局成就」段（2026-12-18 George 反馈重做：tier 带表情、每项一句说明、隐藏称号最前、不剧透、路人不记）----------
+ACH_TX = {
+    "zh": {"you": "⭐ 你的成就", "hid": "🎭 隐藏称号", "unl": "🎖️ 本局解锁", "party": "👥 组排称号", "more": "-# 另有 {n} 项",
+           "new": "🆕 首次", "kind_h": "隐藏称号", "none_you": "-# 你本局没有新成就，下面是全队的。"},
+    "en": {"you": "⭐ Your achievements", "hid": "🎭 Hidden titles", "unl": "🎖️ Unlocked this game", "party": "👥 Party titles",
+           "more": "-# +{n} more", "new": "🆕 New", "kind_h": "hidden title", "none_you": "-# Nothing new for you this game; here is the team's."},
+}
+ACH_CAP = {"hid": 5, "unl": 5, "party": 3}      # 每段最多列几项（其余"另有 N 项"）；再按字数 / 行数预算往下减
+_ACH_ORDER = {"prism": 0, "gold": 1, "silver": 2}
 
 
-def ach_text(rep: Report, lang: str = "zh", limit: int = 1500) -> str:
-    """成就段（永远在最后）：`**本局成就 · n**` + 组队称号 / 成就解锁 / 隐藏称号；没有 → ""。不带 emoji。"""
-    from . import titles as T
+def _ach_wan(m) -> str:
+    n = int(m.group(0).replace(",", ""))
+    if n < 10000:
+        return m.group(0)
+    v = n / 10000
+    return f"{v:g} 万" if v < 10000 else f"{v / 10000:g} 亿"
+
+
+_ACH_ZH = [
+    (r"（[^）]*）", ""), (r"\([^)]*\)", ""),
+    (r"\d{1,3}(?:,\d{3})+|\d{5,}", _ach_wan), (r"个人头", "人头"),
+    (r"(?<![\d,.])(\d[\d,.]*(?: 万)?)\s*(%|人头|个|次|杀|局|分钟|座|条|名|级|倍)?\s*以上",
+     lambda m: "≥" + m.group(1) + (" " + m.group(2) if m.group(2) and m.group(2) != "%" else (m.group(2) or "") + " ")),
+    (r" (?=[，。、）])", ""),
+    (r"万 (?=[次个局杀条])", "万"),
+    (r"每位组排成员", "每人"), (r"组排队友加起来", "队友合计"), (r"组排队友", "队友"), (r"组排成员", "队友"),
+    (r"加起来", "合计"), (r"的对局", "对局"), (r"召唤师峡谷", "峡谷"), (r"在峡谷 / 快速匹配", "峡谷"),
+    (r"凌晨 0 点到 5 点之间", "凌晨 0–5 点"), (r"累计对英雄", "累计"),
+    (r"，并且", "，"), (r"，而且", "且"), (r"并且", "且"), (r"同一个", "同一"), (r"一个", "一"),
+]
+_ACH_EN = [(r"\s*\([^)]*\)", ""), (r"\bparty members\b", "party"), (r"\bat least\b", "≥")]
+
+
+def ach_explain(s: str, lang: str = "zh") -> str:
+    """成就 / 称号的条件文案 → 战报里的一句说明（尽量 ≤ 16 个汉字 / 40 个字母）：去括号里的补充、数字写成"万"、
+    "以上"写成 ≥、"组排队友 / 每位组排成员"写成"队友 / 每人"。只改写法，不改条件；改不短的照原文（宁长勿错）。"""
+    s = str(s or "")
+    for a, b in (_ACH_ZH if _lang(lang) == "zh" else _ACH_EN):
+        s = re.sub(a, b, s, flags=re.I)
+    return md_escape(re.sub(r"\s+", " ", s).strip(" ，,"))
+
+
+def ach_shown(p: PlayerLine, rep: Report) -> bool:
+    """Discord 成就段只给"我 / 开黑队友"（名人堂也只记他们）和云端机器人的绑定者；路人（随机匹配的队友）不显示。"""
+    return bool(p.tracked or (p.key and p.key in (rep.bound or ())))
+
+
+def ach_rid(p: PlayerLine) -> str:
+    """按 Riot ID 认人（中转用绑定表里的 riot_id 对上）：`名字#tag` 去空白、小写。"""
+    rid = p.name if "#" in str(p.name) or not p.tag else f"{p.name}#{p.tag}"
+    return re.sub(r"\s+", "", str(rid)).lower()
+
+
+def _ach_people(rep: Report) -> list:
+    ps = squad(rep) if rep.mode == "CHERRY" else sorted(rep.mine, key=team_order_key)
+    return [p for p in ps if ach_shown(p, rep)]
+
+
+def _ach_items(rep: Report, lang: str) -> dict:
+    """{"hid": [...], "unl": [...], "party": [...]}，每项 {"id", "whos": [PlayerLine…], "head": [图标 **名字**, 档位表情 档位],
+    "tail": [🆕 首次], "l2": 说明, "kind", "key": 排序键}。同一个隐藏称号 / 成就几个人同时拿到 → 合成一项，名字并列。
+    排序：首次 → 档位（棱彩 → 黄金 → 白银）→ 队内名次。"""
     lang = _lang(lang)
-    tx = DTEXT[lang]
-    n = ach_count(rep)
-    if not n:
-        return ""
-    hook = discord_full(rep, lang, False, None, coins=False, fame=False)
-    hl = next((e for e in hook["embeds"] if e.get("title") == tx["hl"]), None)
-    rows = [hl["description"]] if hl else []
+    at = ACH_TX[lang]
     li = 2 if lang == "zh" else 3
-    hid = []
-    for p in squad(rep) if rep.mode == "CHERRY" else sorted(rep.mine, key=team_order_key):
+    tag = RARITY_TAG[lang]
+    people = _ach_people(rep)
+    order = {id(p): i for i, p in enumerate(people)}
+    out: dict = {"hid": [], "unl": [], "party": []}
+    seen: dict = {}
+
+    def add(kind, iid, who, icon, name, rar, desc, new):
+        it = seen.get((kind, iid))
+        if it is not None:
+            if who is not None:
+                it["whos"].append(who)
+            if new and not it["tail"]:
+                it["tail"] = [at["new"]]
+                it["key"] = (False,) + it["key"][1:]
+            return
+        it = seen[(kind, iid)] = {
+            "id": iid, "whos": [who] if who is not None else [], "head": [f"{icon} **{md_escape(name)}**".strip(), tag.get(rar, tag["silver"])],
+            "tail": [at["new"]] if new else [], "l2": ach_explain(desc, lang), "kind": kind,
+            "key": (not new, _ACH_ORDER.get(rar, 3), order.get(id(who), 0) if who is not None else 0)}
+        out[kind].append(it)
+
+    for p in people:
         for h in p.hidden:
             ht = T.HIDDEN_BY_ID.get(h)
             if ht:
-                hid.append(f"**{ht[li]}** · {RARITY_TAG[lang][T.rarity(h)]} · {riot_id(p)}" + (f" {tx['new']}" if h in p.new_hidden else ""))
-    if hid and not (hl and any(h.split(" · ")[0] in hl["description"] for h in hid)):
-        rows.append(f"**{tx['hidden']}**\n" + "\n".join(hid))
-    body = no_emoji("\n\n".join(rows)).replace("　", " ")
-    body = re.sub(r" {2,}", " ", body)
-    head = f"**{tx['ach_title'].format(n=n)}**\n"
-    if len(head) + len(body) > limit:
-        body = body[:limit - len(head) - 1].rsplit("\n", 1)[0] + "\n…"
-    return head + body
+                add("hid", h, p, ht[1], ht[li], T.rarity(h), ht[4 if lang == "zh" else 5], h in p.new_hidden)
+        for a in p.unlocked:
+            ad = _ach_info(a, p.champion)
+            leg = T.ACH_BY_ID.get(a.partition("@")[0])
+            add("unl", a, p, leg[1] if leg else "🎖️", ad["zh"] if lang == "zh" else ad["en"], ad["rarity"],
+                ad["dzh"] if lang == "zh" else ad["den"], False)
+    if len([p for p in rep.party if ach_shown(p, rep)]) >= 2:
+        for tid in rep.party_titles or ():
+            t = T.PARTY_BY_ID.get(tid)
+            if t:
+                add("party", tid, None, t[1], t[li], T.rarity(tid), t[4 if lang == "zh" else 5], tid in rep.new_party)
+    for k in out:
+        out[k].sort(key=lambda x: x["key"])
+    return out
+
+
+def _ach_l1(it: dict, lang: str, whos=None, kind_tag: str = "") -> str:
+    whos = it["whos"] if whos is None else whos
+    names = TEXT[lang]["sep"].join(riot_id(p) for p in whos)
+    return " · ".join(it["head"] + ([kind_tag] if kind_tag else []) + ([names] if names else []) + it["tail"])
+
+
+def ach_count(rep: Report) -> int:
+    """成就按钮上的数字 = 成就段的总项数（同一项几个人拿到算一项）；路人不算。"""
+    return sum(len(v) for v in _ach_items(rep, "zh").values())
+
+
+def _ach_render(head: str, secs: list, limit: int, lines: int | None) -> str:
+    """secs = [(标题行, [(第一行, 说明)], 上限, "另有 N 项")]。轮流往每段里放一项（先满足靠前的段），每项两行：
+    第一行 + `-# 说明`；放不下的记进"另有 N 项"。整段 ≤ limit 字、≤ lines 行，不会在列表中间截断出"…"。"""
+    take = [0] * len(secs)
+
+    def build(tk) -> str:
+        rows = [head]
+        for (title, items, _cap, more), n in zip(secs, tk):
+            rows += ["", title]
+            for l1, l2 in items[:n]:
+                rows.append(l1)
+                if l2:
+                    rows.append("-# " + l2)
+            if len(items) > n:
+                rows.append(more.format(n=len(items) - n))
+        return "\n".join(rows)
+
+    def ok(tk) -> bool:
+        s = build(tk)
+        return len(s) <= limit and (lines is None or s.count("\n") + 1 <= lines)
+
+    while secs and not ok(take):                      # 连标题都放不下：从最后一段起整段不出
+        secs, take = secs[:-1], take[:-1]
+    full = [False] * len(secs)
+    while not all(full):
+        for i, (_t, items, cap, _m) in enumerate(secs):
+            if full[i]:
+                continue
+            if take[i] >= min(cap, len(items)):
+                full[i] = True
+                continue
+            take[i] += 1
+            if not ok(take):
+                take[i] -= 1
+                full[i] = True
+    return build(take) if secs else head
+
+
+def ach_text(rep: Report, lang: str = "zh", limit: int = 1500, viewer: str | None = None, lines: int | None = None) -> str:
+    """成就段（永远在最后；机器人"成就"按钮 / Webhook 最后一段，两边同一个函数）：
+    `**本局成就 · n**` → 隐藏称号 → 本局解锁 → 组排称号。每项一行（图标 **名字** · 🥇 黄金 · 玩家）+ 一行 `-#` 说明；
+    每段最多 ACH_CAP 项、按 首次 → 档位 → 队内名次 排，其余写"另有 N 项"。不剧透、不带 `||`。
+    viewer = 看的人的 ach_rid：他自己的隐藏称号 / 解锁放到最前面的"你的成就"段（后面各段不再重复他）；对不上 / 没有 → 默认版。
+    没有成就 → ""。"""
+    lang = _lang(lang)
+    tx, at = DTEXT[lang], ACH_TX[lang]
+    items = _ach_items(rep, lang)
+    n = sum(len(v) for v in items.values())
+    if not n:
+        return ""
+    head = f"**{tx['ach_title'].format(n=n)}**"
+    secs = []
+    rows = {k: [(it, None) for it in v] for k, v in items.items()}
+    if viewer:
+        isme = lambda p: ach_rid(p) == viewer                     # noqa: E731
+        own = [it for k in ("hid", "unl") for it in items[k] if any(isme(p) for p in it["whos"])]
+        if own:
+            mine = [(_ach_l1(it, lang, [], at["kind_h"] if it["kind"] == "hid" else ""), it["l2"]) for it in own]
+            secs.append((f"**{at['you']} · {len(own)}**", mine, ACH_CAP["hid"] + ACH_CAP["unl"], at["more"]))
+            rows = {k: [(it, [p for p in it["whos"] if not isme(p)]) for it in v if not (it in own and len(it["whos"]) == 1)]
+                    for k, v in items.items()}
+    names = TEXT[lang]["sep"].join(riot_id(p) for p in rep.party if ach_shown(p, rep))
+    for k in ("hid", "unl", "party"):
+        if rows[k]:
+            title = f"**{at[k]} · {len(rows[k])}**" + (f" · {names}" if k == "party" and names else "")
+            secs.append((title, [(_ach_l1(it, lang, w), it["l2"]) for it, w in rows[k]], ACH_CAP[k], at["more"]))
+    return _ach_render(head, secs, limit, lines)
+
+
+def ach_views(rep: Report, lang: str = "zh", limit: int = 1500) -> dict:
+    """云端 / 机器人"成就"按钮的每人版本：{ach_rid: 文字}，只给本局有自己隐藏称号 / 解锁的人（我 / 开黑队友 / 绑定者）。
+    中转按点按钮的人的绑定（/绑定 的 Riot ID）挑一份；没绑定 / 对不上 → 默认版 `ach`。"""
+    out = {}
+    for p in _ach_people(rep):
+        if any(h in T.HIDDEN_BY_ID for h in p.hidden) or p.unlocked:
+            rid = ach_rid(p)
+            if rid and rid not in out:
+                t = ach_text(rep, lang, limit, viewer=rid)
+                if t:
+                    out[rid] = t
+    return out
 
 
 def card_name(rep: Report, rev: str = "base") -> str:
@@ -2365,6 +2534,7 @@ def trends_name(rep: Report) -> str:
 IMG_MAX = 1024 * 1024       # 单张图的硬上限（超过就当没有）
 F_V2 = 1 << 15              # IS_COMPONENTS_V2
 V2_TEXT_MAX = 2000          # Webhook V2：所有 Text Display 合计（ui-spec §2.3；Discord 上限 4000）
+ACH_HOOK_MAX = 900          # Webhook 成就段（V2 Container C / embed E4）的字数上限；实际再按整条消息剩下的预算减
 
 
 def text_fallback(rep: Report, lang: str = "zh", comments: bool = True) -> str:
@@ -2376,8 +2546,8 @@ def text_fallback(rep: Report, lang: str = "zh", comments: bool = True) -> str:
 
 def webhook_v2(rep: Report, lang: str = "zh", g: dict | None = None, pack: dict | None = None, rev: str = "base") -> tuple[dict, list]:
     """Webhook 的 Components V2 版（ui-spec §2.3；请求要带 `?wait=true&with_components=true`）→ (payload, [(文件名, bytes)])：
-    Container A = 整卡（画不出来 → 文字 + 曲线分图）；Container B（剧透）= 全场文字列表 + 维度对比图 + 各维最高；
-    Container C（剧透，最后）= 成就。没有按钮 / 下拉（Webhook 发不了）。重开 = 一行。"""
+    Container A = 整卡（画不出来 → 文字 + 曲线分图）；Container B = 全场文字列表 + 维度对比图 + 各维最高；
+    Container C（最后）= 成就。2026-12-18 起 B / C 不再剧透（George："战报不需要模糊化的防止剧透处理"）。没有按钮 / 下拉（Webhook 发不了）。重开 = 一行。"""
     lang = _lang(lang)
     g = g or {}
     tx = DTEXT[lang]
@@ -2415,10 +2585,11 @@ def webhook_v2(rep: Report, lang: str = "zh", g: dict | None = None, pack: dict 
         if pack["best"][0]:
             b.append(text("-# " + pack["best"][0]))
         if b:
-            comps.append({"type": 17, "accent_color": ACCENT["none"], "spoiler": True, "components": b})
-        ach = ach_text(rep, lang, 600) if ach_setting(g, False) != "off" else ""
+            comps.append({"type": 17, "accent_color": ACCENT["none"], "components": b})      # 2026-12-18：不再剧透（George）
+        used = sum(len(c["content"]) for box in comps for c in box["components"] if c["type"] == 10)
+        ach = ach_text(rep, lang, max(300, min(ACH_HOOK_MAX, V2_TEXT_MAX - used))) if ach_setting(g, False) != "off" else ""
         if ach:
-            comps.append({"type": 17, "accent_color": ACCENT["none"], "spoiler": True, "components": [text(ach)]})
+            comps.append({"type": 17, "accent_color": ACCENT["none"], "components": [text(ach)]})
     payload = {"username": "Seamstress", "flags": F_V2, "components": comps, "allowed_mentions": {"parse": []}}
     if files:
         payload["attachments"] = [dict({"id": i, "filename": n}, **({"description": pack["alt"][:1000]} if n.startswith("card-") and pack.get("alt") else
@@ -2431,7 +2602,7 @@ def discord_payload(rep: Report, lang: str = "zh", show_enemy: bool = True, hof_
                     coins: bool = True, fame: bool = True, g: dict | None = None, comments: bool | None = None) -> dict:
     """Webhook 的 embed 降级版（V2 请求被拒时发；ui-spec §2.3 (b)）的文字骨架：
     E1 = 标题行 + 我们这一队一人一行（行末 `· 「短评」`；with_images 挂上排名图后，E1 只留图、短评挪到带曲线的 E2，每人一行）；
-    E3（剧透）= 全场文字列表 + 各维最高；E4（剧透，最后）= 成就。重开 = 一行。没有页脚、没有署名。
+    E3 = 全场文字列表 + 各维最高；E4（最后）= 成就（2026-12-18 起都不剧透）。重开 = 一行。没有页脚、没有署名。
     show_enemy / hof_found / coins / fame 只为兼容旧调用（Webhook 不带这些段落）。"""
     lang = _lang(lang)
     g = g or {}
@@ -2452,11 +2623,15 @@ def discord_payload(rep: Report, lang: str = "zh", show_enemy: bool = True, hof_
             body = ([board_text(rep, lang)] if rep.mode != "CHERRY" else []) + ([best] if best else [])
             if body:
                 title = tx["board_best"].format(n=len(rep.players)) if rep.mode != "CHERRY" else tx["best_title"]
-                es.append({"color": ACCENT["none"], "title": title, "description": "||" + "\n".join(body)[:1200] + "||"})
-            ach = ach_text(rep, lang, 600) if ach_setting(g, False) != "off" else ""
-            if ach:
-                head, _, rest = ach.partition("\n")
-                es.append({"color": ACCENT["none"], "title": head.strip("*"), "description": "||" + rest + "||"})
+                es.append({"color": ACCENT["none"], "title": title, "description": "\n".join(body)[:1200]})   # 2026-12-18：不再剧透
+            if ach_setting(g, False) != "off":
+                # 预算：整条 embed 文字 ≤ EMBED_TEXT、≤ EMBED_LINES 行（with_images 把 E1 换成图 + ≤ 400 字短评，按大的那个算）
+                used = _total(es) + max(0, 400 - len(es[0].get("description", "")))
+                left = sum(e.get("description", "").count("\n") + 1 for e in es)
+                ach = ach_text(rep, lang, max(200, min(ACH_HOOK_MAX, EMBED_TEXT - used - 40)), lines=max(4, EMBED_LINES - left + 1))
+                if ach:
+                    head, _, rest = ach.partition("\n")
+                    es.append({"color": ACCENT["none"], "title": head.strip("*"), "description": rest.lstrip("\n")})
     if rep.sample:
         es[-1]["footer"] = {"text": tx["sample"]}
     return enforce_webhook({"username": "Seamstress", "embeds": es, "allowed_mentions": {"parse": []}})
@@ -2750,21 +2925,23 @@ def with_images(rep: Report, payload: dict, lang: str = "zh", radar_on: bool = T
 
 
 EMBED_LINES = 40            # embed 降级版所有说明合计的行数上限（R210-review 必修 7）
+EMBED_TEXT = 2200           # embed 降级版文字合计（ui-spec A6）
 
 
 def cap_lines(es: list, limit: int = EMBED_LINES) -> None:
-    """行数超了 → 从最后一个剧透段（成就）的末尾起一行一行去掉，末行换成 …。"""
+    """行数超了 → 从最后一个带标题的段（成就，其次全场列表）的末尾起一行一行去掉，末行换成 …。
+    兜底用：成就段按预算生成（ach_text 的 lines），正常不会走到这里。2026-12-18 起这两段不再是 `||剧透||`。"""
     count = lambda: sum(e.get("description", "").count("\n") + 1 for e in es)      # noqa: E731
     for e in reversed(es):
         d = e.get("description", "")
-        if not (d.startswith("||") and d.endswith("||")):
+        if not e.get("title") or not d:
             continue
-        lines = d[2:-2].split("\n")
+        lines = d.split("\n")
         while count() > limit and len(lines) > 2:
             lines.pop()
             if lines[-1] != "…":
                 lines[-1] = "…"
-            e["description"] = "||" + "\n".join(lines) + "||"
+            e["description"] = "\n".join(lines)
         if count() <= limit:
             return
 

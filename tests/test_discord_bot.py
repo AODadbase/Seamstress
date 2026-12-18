@@ -97,7 +97,8 @@ def test_main_message_clean_and_within_limits(lang, seed, mode):
     for o, r in zip(sel[0]["options"], rows):
         assert o["description"].endswith(score8.disp_text(r["total"])) and r["title"] in o["description"] and len(o["description"]) <= 100
     btns = [c for c in walk(msg["components"]) if c.get("type") == 2]
-    assert [b["custom_id"] for b in btns] == ([] if arena else ["ss|{K}|0|t"]) + ["ss|{K}|0|a"]    # 没有图 → 没有"八维对比"；成就永远最后
+    # 没有图 → 没有"八维对比"；成就永远最后（2026-12-18：路人的隐藏称号不算，"我"没有成就时不出这个按钮）
+    assert [b["custom_id"] for b in btns] == ([] if arena else ["ss|{K}|0|t"]) + (["ss|{K}|0|a"] if P.ach_count(rep) else [])
     n = len(rep.players)
     if not arena:
         assert btns[0]["label"] == (f"全场 {n} 人" if lang == "zh" else f"All {n}")
@@ -108,7 +109,7 @@ def test_main_message_clean_and_within_limits(lang, seed, mode):
     inner = m2["components"][0]["components"]
     assert [c["type"] for c in inner] == [12, 1, 1] and D.text_total(m2) == 0
     assert inner[0]["items"] == [{"media": {"url": "{IMG}/card.png"}, "description": "ALT"}]
-    assert [b["custom_id"][-1] for b in walk(m2["components"]) if b.get("type") == 2] == ([] if arena else ["t"]) + ["m", "x", "a"]
+    assert [b["custom_id"][-1] for b in walk(m2["components"]) if b.get("type") == 2] == ([] if arena else ["t"]) + ["m", "x"] + (["a"] if P.ach_count(rep) else [])
     assert D.message(rep, lang, images=("card",), ach=False)["components"][0]["components"][-1]["components"][-1]["custom_id"][-1] != "a"
     # 整卡失败但曲线分图画出来了：文字版 + 曲线
     m3 = D.message(rep, lang, images=("curve",))

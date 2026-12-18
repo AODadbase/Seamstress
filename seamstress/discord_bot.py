@@ -360,9 +360,14 @@ def detail(r: dict, p, rep: P.Report, lang: str, team: list, comment: str = "") 
 
 
 def ach_text(rep: P.Report, lang: str) -> str:
-    """"成就"按钮：组队称号 + 本局成就 + 隐藏称号（postgame.ach_text）；没有 → 一句"没有新成就"。"""
+    """"成就"按钮（默认版）：隐藏称号 → 本局解锁 → 组排称号（postgame.ach_text，和 Webhook 同一个函数）；没有 → 一句"没有新成就"。"""
     lang = P._lang(lang)
     return P.ach_text(rep, lang, 1500) or BTEXT[lang]["no_ach"]
+
+
+def ach_views(rep: P.Report, lang: str) -> dict:
+    """"成就"按钮的每人版：{Riot ID 小写: 自己的成就在最前的文字}（postgame.ach_views）。最多 10 份、每份 ≤ 1500 字。"""
+    return dict(list(P.ach_views(rep, P._lang(lang), 1500).items())[:10])
 
 
 def extra_text(rep: P.Report, lang: str, coins: bool = True, fame: bool = True) -> str:
@@ -584,6 +589,8 @@ def bundle(rep: P.Report, g: dict, hof_found: int | None = None, with_images: bo
            "images": {k: base64.b64encode(v).decode() for k, v in imgs.items()},
            "board": board_text(rep, lang)[:3900] if ok and rep.mode != "CHERRY" else "",
            "ach": ach_text(rep, lang)[:3900] if ach_on else "", "extra": extra[:3900],
+           # 2026-12-18：每人版"成就"回执 {Riot ID 小写: 文字}——中转按点按钮的人的 /绑定 挑；没绑定 / 别人 → 上面的默认版
+           "ach_by": ach_views(rep, lang) if ach_on else {},
            "mtext": "\n".join("-# " + x for x in best if x)[:900], "has_ach": bool(ach_count(rep)) and ach_on,
            # 每人一句短评在 players[].comment（整卡上画的同一句；给语音 / 2.1.2 用）；comments = 这一批的状态
            "comments": {"status": pack["status"], "lang": lang}, "card": dict(pack["info"]),
@@ -653,8 +660,8 @@ def relay_v(relay: str, session=None) -> int | None:
     return relay_caps(relay, session)["v"]
 
 
-V_DROP = {1: ("images", "board", "ach", "has_ach", "extra", "mtext", "match_id", "trend"), 2: ("extra", "mtext", "match_id", "trend"),
-          3: ("trend",), 4: ("trend",)}
+V_DROP = {1: ("images", "board", "ach", "ach_by", "has_ach", "extra", "mtext", "match_id", "trend"),
+          2: ("extra", "mtext", "match_id", "trend", "ach_by"), 3: ("trend", "ach_by"), 4: ("trend", "ach_by")}
 V_OPS = {1: "rdfc", 2: "rdfcta", 3: "rdfctamxs", 4: "rdfctamxsv"}  # 各代中转认识的按钮
 V_IMG_DROP = {2: ("matrix", "trends"), 3: (), 4: ()}     # 各代中转不存 / 主消息里不引用的整局图
 

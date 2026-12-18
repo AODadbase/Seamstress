@@ -160,6 +160,7 @@ def build_report(match: dict, timeline: dict | None, linked_puuids, language: st
         return None
     linked = {str(x) for x in linked_puuids or () if x}
     P.mark_party(rep, {"puuids": [p.key for p in rep.mine if p.key in linked]})
+    rep.bound = {p.key for p in rep.mine if p.key in linked}      # 成就段只给绑定者（路人不显示；一个人绑定也算）
     try:
         P.apply_timeline(rep, live_events(timeline, match) if timeline else None, None)
     except Exception:
