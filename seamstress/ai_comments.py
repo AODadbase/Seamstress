@@ -1,0 +1,313 @@
+"""AI 写的赛后每人一句短评（设置 › 战报 `report_ai_comments`，默认关；填了 DeepSeek 密钥才生效）。
+
+做法：句子池先照常给每个人挑好一句（`commentary.assign`，同时定好档位 / 触发词、毒舌称号、全队那一句），然后
+`apply()` 用**一次** DeepSeek 请求给这一局所有有短评的人（`commentary.eligible`：峡谷 / 大乱斗 = 我们这一队，
+斗魂 = 我的小队，人数按数据）各写中英一句，有全队那一句时连它一起写；逐句检查，合格的替换池里的句子，不合格的那个人
+（或者整局）保留池里的句子。所以战报**永远照发**，最多晚 `TIMEOUT_S` 秒。
+
+在 `PostGame.handle` 里、记名人堂 / 组队战报 / 发 Discord / 语音播报之前调：整卡、App 面板、组队战报存档和语音播报
+（`voice_script._comment`、`ai_voice.facts`）读到的都是同一句。云端机器人（`cloudbot/`）不走这里，仍用句子池。
+
+DeepSeek 客户端、密钥、每日用量都和 AI 语音（`ai_voice`）共用：同一个 `ai_deepseek_key`、同一个 `ai_usage.json`、
+同一个每日上限（一局 AI 短评记一次 `reports`，和语音的 `games` 加起来不超过 `ai_daily_cap`）。
+
+发给 DeepSeek 的只有战报本来就显示的东西：显示名、英雄、队内先后、称号、强项 / 短板（维度名，不带数值）、
+击杀 / 死亡 / 助攻、模式、胜负。评分口径（量纲、权重、基线、分数）一律不发，输出里也不许出现。
+"""
+from __future__ import annotations
+
+import json
+import logging
+import re
+import threading
+import time
+
+from . import ai_voice as AI, commentary as C, voice_script as VS
+
+log = logging.getLogger(__name__)
+
+SETTING = "report_ai_comments"
+TIMEOUT_S = 8.0                    # 整个请求的硬上限：到点不等了，这一局用句子池（战报最多晚这么久）
+MAX_TOKENS = 700
+TEMPERATURE = 1.0
+LEN = C.MAX_LEN                    # 每句的可见字符上限：和句子池同一个（中文 18 / 英文 36，ui-spec §2.6）
+PROMPT_LEN = C.PROMPT_LEN          # 提示词里写的上限（留余量）
+TEAM_LEN = {"zh": 16, "en": 34}    # 全队那一句（roast.TEAM_MAX）
+TEAM_PROMPT_LEN = {"zh": 14, "en": 30}
+# 句子池那份屏蔽词之外再兜一层脏话（提示词里已经不许）
+_BLOCK_ZH_EXTRA = ("他妈", "妈的", "操你", "草你", "尼玛", "你妈", "狗日", "滚蛋", "废物东西")
+_BLOCK_EN_EXTRA = re.compile(r"\b(fuck\w*|shit\w*|bitch\w*|cunt\w*|dick\w*|asshole\w*|bastard\w*)\b", re.I)
+_CJK_RE = re.compile(r"[㐀-鿿豈-﫿]")
+_FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.S | re.I)
+
+MODE_NAME = AI.MODE_NAME["zh"]
+MODE_RULE = {
+    "sr": "",
+    "aram": "这是大乱斗：中英文都不许用峡谷才有的词（对线、打野、补刀、兵线、视野、小龙、塔、峡谷；"
+            "lane、jungle、cs、vision、ward、dragon、tower、baron、Rift）。",
+    "arena": "这是斗魂竞技场：中英文都不许用峡谷才有的词（对线、打野、补刀、兵线、视野、小龙、塔、峡谷；"
+             "lane、jungle、cs、vision、ward、dragon、tower、baron、Rift），也不许写几个人（两个人、三人、duo、two、three 之类）。",
+}
+TONE = {"praise": "夸", "tease": "轻损", "roast": "毒舌"}
+
+SYSTEM = (
+    "你是英雄联盟赛后战报的解说，风格像虎扑、B 站弹幕：口语、有梗、短、损友语气。\n"
+    "给下面每位队友各写一句赛后短评，中文一句、英文一句（意思一样），画在战报里他自己那一行的下面。\n"
+    "规则：\n"
+    "1. 中文每句不超过 {zh} 个字，英文每句不超过 {en} 个字符；就一句话。\n"
+    "2. 不写玩家名字，不用 emoji、@、网址、Markdown、引号、括号注释。\n"
+    "3. 按每个人的「语气」写：夸 = 真心夸，夸他这局具体做得好的事；轻损 = 他打得不差只是排在后面，调侃一下就好；"
+    "毒舌 = 可以狠狠吐槽（虎扑 / B 站味儿），但不许脏话、不许骂人、不许人身攻击，不碰现实身份（地域、民族、性别、外貌、家人等）。\n"
+    "4. 除了击杀 / 死亡 / 助攻，不写任何数字和名次；不提评分、分数、打分、权重、维度、标准，也不解释先后是怎么排的。\n"
+    "5. 只说给出的信息里有的事，不编造。每个人的句子都不一样。\n"
+    "{mode_rule}"
+    "{team_rule}"
+    "只输出一个 JSON 对象，不要代码块、不要任何解释，键就是给出的编号："
+    "{{\"p1\": {{\"zh\": \"…\", \"en\": \"…\"}}, \"p2\": …}}{team_key}"
+)
+TEAM_RULE = ("另外这局输了而且全队都打得差：再写一句冲着全队的吐槽（键 \"team\"，同样中英各一句；"
+             "中文不超过 {zh} 个字，英文不超过 {en} 个字符；规则同上）。\n")
+
+
+class _Bad(Exception):
+    pass
+
+
+def enabled(g: dict) -> bool:
+    """开关开着、而且填了能用的 DeepSeek 密钥。"""
+    g = g or {}
+    return bool(g.get(SETTING)) and AI.text_ready(AI.settings(g))
+
+
+def _tone(rep, p) -> str:
+    meta = ((rep.comments or {}).get("meta") or {}).get(p.key) or {}
+    if meta.get("band") != "bottom":
+        return "praise"
+    return "tease" if str(meta.get("trigger") or "") in VS.MILD_TRIGGERS else "roast"
+
+
+def _name(p) -> str:
+    return C.scrub(str(getattr(p, "name", "") or "").split("#")[0]).strip()[:24]
+
+
+def facts(rep, ps: list) -> list:
+    """[{id, key, name, champ, rank, n, tone, title, good, weak, kda, mvp}]：每个人能公开说的东西（不带任何数值评分）。"""
+    from . import score8
+    prof = AI._profile(rep)
+    dims = getattr(score8.PROFILES.get(prof), "dims", score8.DIMS)
+    out = []
+    for i, p in enumerate(ps, 1):
+        zh = VS.champ_spoken(getattr(p, "champion", ""), "zh", getattr(p, "champion_id", 0) or 0)
+        en = VS.champ_spoken(getattr(p, "champion", ""), "en", getattr(p, "champion_id", 0) or 0)
+        champ = zh if not en or en == zh else f"{zh or en}（{en}）"
+        good, weak = AI._strengths(p, dims, "zh")
+        t = VS._title(rep, p, "zh")
+        out.append({"id": f"p{i}", "key": p.key, "name": _name(p), "champ": champ or str(getattr(p, "champion", "") or ""),
+                    "rank": i, "n": len(ps), "tone": _tone(rep, p), "title": "" if VS.has_score_words(t) else t,
+                    "good": good, "weak": weak, "kda": f"{p.kills}/{p.deaths}/{p.assists}", "mvp": bool(getattr(p, "mvp", False))})
+    return out
+
+
+def want_team(rep) -> bool:
+    """全队那一句只在句子池也给了的时候写（输了而且全队都打得差，`roast.assign_team`）。"""
+    tc = getattr(rep, "team_comment", None) or {}
+    return bool(not rep.win and (tc.get("zh") or tc.get("en")))
+
+
+def prompt(rep, rows: list, team: bool) -> tuple:
+    """→ (system, user)。只带战报本来就公开的东西；不带分数、权重、基线。"""
+    prof = AI._profile(rep)
+    rule = MODE_RULE.get(prof, "")
+    system = SYSTEM.format(zh=PROMPT_LEN["zh"], en=PROMPT_LEN["en"], mode_rule=f"6. {rule}\n" if rule else "",
+                           team_rule=TEAM_RULE.format(zh=TEAM_PROMPT_LEN["zh"], en=TEAM_PROMPT_LEN["en"]) if team else "",
+                           team_key="，再加 \"team\": {\"zh\": \"…\", \"en\": \"…\"}" if team else "")
+    place = VS._place_text(rep, "zh") if prof == "arena" else ""
+    lines = [f"模式：{MODE_NAME.get(prof, MODE_NAME['sr'])}",
+             f"结果：{'赢了' if rep.win else '输了'}" + (f"（小队第 {place} 名）" if place else ""),
+             f"我们这一队 {len(rows)} 人，按这局表现从好到差："]
+    for r in rows:
+        bits = [r["id"], f"队内第 {r['rank']}", f"语气：{TONE[r['tone']]}", f"名字：{r['name'] or '无'}",
+                f"英雄：{r['champ'] or '未知'}", f"击杀/死亡/助攻：{r['kda']}"]
+        if r["mvp"]:
+            bits.append("本局最佳")
+        if r["title"]:
+            bits.append(f"称号：{r['title']}")
+        if r["good"]:
+            bits.append("强项：" + "、".join(r["good"]))
+        if r["weak"]:
+            bits.append("短板：" + r["weak"])
+        lines.append(" · ".join(bits))
+    lines.append("写这局每个人的赛后短评。" + ("再写全队那一句。" if team else ""))
+    return system, "\n".join(lines)
+
+
+# ---------------------------------------------------------------- 输出检查
+def parse(text) -> dict:
+    s = str(text or "").strip()
+    m = _FENCE_RE.match(s)
+    if m:
+        s = m.group(1)
+    try:
+        d = json.loads(s)
+    except ValueError:
+        raise AI.AIError("bad_output", "comments_bad_json") from None
+    if not isinstance(d, dict):
+        raise AI.AIError("bad_output", "comments_bad_json")
+    return d
+
+
+def check(s, lang: str, limit: int, name: str = "") -> str:
+    """一句 → 清洗后的成品；不合格抛 _Bad(原因)。"""
+    if not isinstance(s, str):
+        raise _Bad("type")
+    raw = AI._CTRL_RE.sub("", s).strip()
+    if AI._MD_RE.search(raw) or AI._EMPH_RE.search(raw):
+        raise _Bad("markdown")
+    out = C.scrub(raw, name).strip().strip("\"'“”‘’「」『』").strip()
+    if not out:
+        raise _Bad("empty")
+    if len(out) > limit:
+        raise _Bad("length")
+    if VS.has_score_words(out):
+        raise _Bad("score_words")
+    if any(w in out for w in AI._BLOCK_ZH + _BLOCK_ZH_EXTRA) or AI._BLOCK_EN.search(out) or _BLOCK_EN_EXTRA.search(out):
+        raise _Bad("tone")
+    cjk = len(_CJK_RE.findall(out))
+    if (lang == "en" and cjk) or (lang == "zh" and cjk < 2):
+        raise _Bad("lang")
+    return out
+
+
+def pair(obj, limit: dict, profile: str, name: str = "") -> dict:
+    """{"zh", "en"} 两句都合格才要（两种语言说的是同一句）；模式规矩按两句一起查（和句子池同一套 `mode_ok`）。"""
+    if not isinstance(obj, dict):
+        raise _Bad("shape")
+    got = {lg: check(obj.get(lg), lg, limit[lg], name) for lg in ("zh", "en")}
+    if not VS.mode_ok({"zh": got["zh"], "en": got["en"], "mode": "any"}, profile):
+        raise _Bad("mode")
+    return got
+
+
+# ---------------------------------------------------------------- 请求（硬上限）
+def _ask(s: dict, system: str, user: str, timeout: float) -> dict:
+    """在小线程里发请求，最多等 timeout 秒（urllib 的超时只管单次读写；这里管整个请求）。"""
+    box: dict = {}
+    deadline = time.monotonic() + timeout
+
+    def run():
+        try:
+            box["r"] = AI.deepseek_chat(s, system, user, deadline, max_tokens=MAX_TOKENS, temperature=TEMPERATURE)
+        except BaseException as e:            # noqa: BLE001 —— 交给调用方
+            box["e"] = e
+    th = threading.Thread(target=run, name="ai-comments", daemon=True)
+    th.start()
+    th.join(timeout + 0.3)
+    if th.is_alive():
+        raise AI.AIError("timeout", "comments_timeout")
+    if "e" in box:
+        e = box["e"]
+        raise e if isinstance(e, AI.AIError) else AI.AIError("net", "comments_error")
+    return box["r"]
+
+
+def apply(rep, g: dict, usage=None, timeout: float = TIMEOUT_S) -> str:
+    """把句子池的短评换成 AI 写的（能换几个换几个）。→ 结果短码（也记在 `rep.comments["ai"]`）：
+    off / no_key / skip / cap / ok / partial / fallback:<原因>。出任何错都不抛，池里的句子原样留着。"""
+    try:
+        return _apply(rep, g or {}, usage, timeout)
+    except Exception:
+        log.warning("AI 短评出错，这一局用句子池", exc_info=True)
+        _note(rep, "fallback:error", 0)
+        return "fallback:error"
+
+
+def _note(rep, code: str, n: int) -> None:
+    st = getattr(rep, "comments", None)
+    if isinstance(st, dict):
+        st["ai"] = {"code": code, "n": n}
+
+
+def _apply(rep, g: dict, usage, timeout: float) -> str:
+    if not g.get(SETTING):
+        return "off"
+    s = AI.settings(g)
+    if not AI.text_ready(s):
+        _note(rep, "no_key", 0)
+        return "no_key"
+    st = getattr(rep, "comments", None)
+    ps = C.eligible(rep)
+    if getattr(rep, "sample", False) or not isinstance(st, dict) or not ps or not (st.get("zh") and st.get("en")):
+        return "skip"
+    u = usage if usage is not None else AI.shared_usage(AI.usage_path())
+    hold = u.try_reserve("report", s["cap"])
+    if hold is None:
+        log.info("AI 短评：今天的 AI 次数用完了（%d），这一局用句子池", s["cap"])
+        _note(rep, "cap", 0)
+        return "cap"
+    prof = AI._profile(rep)
+    rows = facts(rep, ps)
+    team = want_team(rep)
+    system, user = prompt(rep, rows, team)
+    try:
+        r = _ask(s, system, user, timeout)
+    except AI.AIError as e:
+        # 没拿到 200 的错误（没花钱）→ 撤回这一次；超时可能已经花了钱，照算
+        if e.code in ("no_key", "bad_key", "quota", "net") or e.detail == "text_http_400":
+            u.release("report", hold)
+        log.info("AI 短评：%s（key %s），这一局用句子池", e.detail, AI.mask(s["ds_key"]))
+        _note(rep, "fallback:" + e.detail, 0)
+        return "fallback:" + e.detail
+    try:
+        u.add(tok_in=r["tok_in"], tok_out=r["tok_out"])
+    except Exception:
+        log.debug("AI 用量记不了", exc_info=True)
+    try:
+        d = parse(r["text"])
+    except AI.AIError as e:
+        log.info("AI 短评：输出不是 JSON，这一局用句子池")
+        _note(rep, "fallback:" + e.detail, 0)
+        return "fallback:" + e.detail
+    by_key = {p.key: p for p in ps}
+    good, bad, seen = {}, {}, set()
+    for row in rows:
+        try:
+            got = pair(d.get(row["id"]), LEN, prof, row["name"])
+        except _Bad as e:
+            bad[row["id"]] = str(e)
+            continue
+        if (got["zh"], got["en"]) in seen:              # 同一局两个人一模一样的句子：后一个用池里那句
+            bad[row["id"]] = "duplicate"
+            continue
+        seen.add((got["zh"], got["en"]))
+        good[row["key"]] = got
+    if bad:
+        log.info("AI 短评：%d 句不合格，这几个人用句子池（%s）", len(bad), ", ".join(sorted(set(bad.values()))))
+    for k, got in good.items():
+        st["zh"][k] = got["zh"]
+        st["en"][k] = got["en"]
+        by_key[k].comment = got["zh"]
+    done = list(good)
+    team_ok = False
+    if team:
+        try:
+            got = pair(d.get("team"), TEAM_LEN, prof)
+            tc = rep.team_comment
+            old = tc.get("id")
+            tc.update(zh=got["zh"], en=got["en"], id="", by="ai")
+            if old:
+                from . import roast
+                C.forget(rep, [roast.HIST_TEAM])
+            team_ok = True
+        except _Bad as e:
+            log.info("AI 短评：全队那一句不合格（%s），用句子池", e)
+    if done:
+        st["by"] = "ai"
+        ids = st.get("ids") or {}
+        for k in done:
+            ids.pop(k, None)
+        C.forget(rep, done)                             # 池里那一句最后没用上：别算进"最近用过"
+    code = "ok" if len(done) == len(ps) and (team_ok or not team) else ("partial" if done or team_ok else "fallback:bad_output")
+    _note(rep, code, len(done))
+    log.info("AI 短评：%d/%d 人%s", len(done), len(ps), "，含全队一句" if team_ok else "")
+    return code
+

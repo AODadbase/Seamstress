@@ -155,6 +155,8 @@ DEFAULT_GENERAL = {
     "ai_azure_voice": "",             # Azure 声音的 ShortName；空 = 按台词语言用默认声音
     "ai_daily_cap": 30,               # 每天最多几局用 AI（真实对局；0 = 不限，最多 200）
     "ai_deepseek_model": "",          # 隐藏：只在 config.toml 里改；空 = ai_voice.DEEPSEEK_MODEL
+    # ---- AI 战报短评（ai_comments.py）：DeepSeek 写每人一句（和 AI 语音共用 ai_deepseek_key 和每日上限）；没有密钥 = 句子池 ----
+    "report_ai_comments": False,
 }
 
 # WS3：默认隐藏的团战时刻（show_<id> 开关）
@@ -179,6 +181,9 @@ NEW_GENERAL_KEYS_2_2 = ("title_frame", "manage_hint_v")
 # 2.1.4（R214）：AI 赛后语音（ai_deepseek_model 是隐藏的，不在设置页）
 NEW_GENERAL_KEYS_2_1_4 = ("voice_engine_mode", "ai_deepseek_key", "ai_azure_key", "ai_azure_region", "ai_azure_voice",
                           "ai_daily_cap")
+
+# AI 战报短评（设置 › 战报 › 战报内容）
+NEW_GENERAL_KEYS_AI_COMMENTS = ("report_ai_comments",)
 
 # 2.2 flow：官方中转 / 官方机器人（接在 UI 刷新那两个键后面，两边合并成一个元组）
 NEW_GENERAL_KEYS_2_2 = NEW_GENERAL_KEYS_2_2 + ("relay_mode", "discord_link_key", "discord_guild_name", "discord_channel_name",
@@ -242,7 +247,7 @@ SETTINGS_GENERAL_KEYS = ("fade_out_ms", "fade_in_ms", "music_volume", "min_play_
                          "discord_report", "discord_webhook", "discord_enemy", "discord_hooks", "discord_target",
                          "overlay", "overlay_secs", "overlay_clickthrough", "overlay_opacity", "overlay_x", "overlay_y") \
     + NEW_GENERAL_KEYS_2_0_2 + NEW_GENERAL_KEYS_2_0_3 + NEW_GENERAL_KEYS_2_1_0_UI + NEW_GENERAL_KEYS_2_1_0_STATE + NEW_GENERAL_KEYS_2_1_1 \
-    + NEW_GENERAL_KEYS_2_1_2 + NEW_GENERAL_KEYS_2_1_4 + NEW_GENERAL_KEYS_2_2
+    + NEW_GENERAL_KEYS_2_1_2 + NEW_GENERAL_KEYS_2_1_4 + NEW_GENERAL_KEYS_2_2 + NEW_GENERAL_KEYS_AI_COMMENTS
 SETTINGS_MOMENT_KEYS = ("enabled", "team", "game_volume", "cooldown")
 
 DEFAULT_MOMENT = {
@@ -536,7 +541,7 @@ def _clean_general(k: str, v):
         return v if v in ("auto", "zh", "en") else "auto"
     if k in ("voice_user_id", "voice_name"):
         return str(v or "").strip()[:300]
-    if k == "voice_enabled":
+    if k in ("voice_enabled", "report_ai_comments"):
         return bool(v)
     if k == "voice_engine_mode":                          # R214
         return v if v in ("classic", "ai") else "classic"

@@ -197,7 +197,7 @@ def test_ai_full_path(http, usage, tmp_path):
     assert "zh-CN-YunxiNeural" in az["body"].decode("utf-8") and az["timeout"] <= AV.TTS_TIMEOUT_S
     assert vc.lib.log[-4:][1][0] == "play"
     d = usage.day()
-    assert d == {"games": 1, "preview": 0, "tok_in": 900, "tok_out": 120, "chars": len(ZH_TEXT)}
+    assert d == {"games": 1, "preview": 0, "tok_in": 900, "tok_out": 120, "chars": len(ZH_TEXT), "reports": 0}
     st = vc.status()["ai"]
     assert st["used_today"] == 1 and st["est_cny_today"] > 0 and st["text_ready"] and st["tts_ready"]
     assert st["voice"] == "zh-CN-YunxiNeural" and st["last_fallback"] is None
@@ -374,7 +374,7 @@ def test_day_rollover_and_pruning(tmp_path):
     u = AV.Usage(str(tmp_path / "ai_usage.json"), today=day)
     u.add("game", tok_in=10, tok_out=5, chars=30)
     u.add("", chars=20)
-    assert u.day() == {"games": 1, "preview": 0, "tok_in": 10, "tok_out": 5, "chars": 50}
+    assert u.day() == {"games": 1, "preview": 0, "tok_in": 10, "tok_out": 5, "chars": 50, "reports": 0}
     day.d = "2026-12-17"                                                      # 过了午夜：新的一天从 0 开始
     assert u.day()["games"] == 0 and u.allowed("game", 1)
     for i in range(10):

@@ -1,0 +1,518 @@
+"""AI 战报短评（`seamstress/ai_comments.py`）：DeepSeek 一次写全队每人一句，失败按人 / 整局退回句子池。
+
+全部离线：HTTP 换成假的（`ai_voice.transport`），用量文件放在 pytest 的临时目录；不碰真实数据目录。
+覆盖：默认关、缺 key、正常替换（含全队一句）、退回矩阵（HTTP 错误 / 超时 / 连不上 / 坏 JSON / 慢到超过硬上限）、
+逐句检查（缺人、超长、Markdown、评分词、屏蔽词、语言、模式词、重复）、每日上限（和 AI 语音共用一个）、
+提示词不带评分口径、大乱斗 / 斗魂的规矩（斗魂人数按数据）、语音读到的是 AI 那一句、设置键。"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import socket
+import sys
+import time
+import urllib.error
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from seamstress import ai_comments as AC, ai_voice as AV, commentary as C, config as config_mod, presets  # noqa: E402
+from seamstress import postgame as P, score8, voice_script as VS  # noqa: E402
+from tests.test_r212_voice import other, rift  # noqa: E402
+
+DS_KEY = "sk-deepseek-SECRET-0123456789abcdef"
+
+ZH = ["这波输出拉满，全场最亮", "团战进场时机太准了", "前排扛得稳稳当当", "人在场上，魂在泉水", "这局纯纯观光旅游"]
+EN = ["Damage maxed, brightest star.", "Perfect engage timing.", "Held the front like a wall.", "Body here, soul at base.",
+      "Pure sightseeing this game."]
+
+
+@pytest.fixture(autouse=True)
+def _no_history():
+    C.set_history(None)
+    yield
+    C.set_history(None)
+
+
+class Day:
+    def __call__(self):
+        return "2026-12-18"
+
+
+@pytest.fixture
+def usage(tmp_path):
+    return AV.Usage(str(tmp_path / "ai_usage.json"), today=Day())
+
+
+class FakeDS:
+    """假的 DeepSeek：reply = 回复内容（dict → JSON；str → 原样）；status / exc / delay 模拟各种失败。"""
+
+    def __init__(self):
+        self.calls = []
+        self.reply = None
+        self.status = 200
+        self.exc = None
+        self.delay = 0.0
+        self.raw = None
+
+    def __call__(self, method, url, headers, body, timeout):
+        self.calls.append({"url": url, "headers": dict(headers), "body": json.loads(body.decode("utf-8")), "timeout": timeout})
+        if self.delay:
+            time.sleep(self.delay)
+        if self.exc is not None:
+            raise self.exc
+        if self.status != 200:
+            return self.status, b'{"error":{"message":"nope"}}'
+        if self.raw is not None:
+            return 200, self.raw
+        content = self.reply if isinstance(self.reply, str) else json.dumps(self.reply, ensure_ascii=False)
+        return 200, json.dumps({"choices": [{"message": {"content": content}, "finish_reason": "stop"}],
+                                "usage": {"prompt_tokens": 800, "completion_tokens": 300}}).encode("utf-8")
+
+    def user(self):
+        return self.calls[-1]["body"]["messages"][1]["content"]
+
+    def system(self):
+        return self.calls[-1]["body"]["messages"][0]["content"]
+
+
+@pytest.fixture
+def ds(monkeypatch):
+    h = FakeDS()
+    monkeypatch.setattr(AV, "transport", h)
+    return h
+
+
+def gen(**over):
+    g = {"report_ai_comments": True, "ai_deepseek_key": DS_KEY, "ai_daily_cap": 30}
+    g.update(over)
+    return g
+
+
+def good_reply(rep, team=False, zh=ZH, en=EN):
+    n = len(C.eligible(rep))
+    out = {f"p{i + 1}": {"zh": zh[i % len(zh)] + ("" if i < len(zh) else str(i)), "en": en[i % len(en)]} for i in range(n)}
+    if team:
+        out["team"] = {"zh": "全队集体梦游了", "en": "Whole team sleepwalked."}
+    return out
+
+
+def pool_of(rep):
+    st = rep.comments
+    return {lg: dict(st[lg]) for lg in ("zh", "en")}
+
+
+def loss_with_team(seed=3):
+    rep = rift(seed, win=False)
+    rep.win = False
+    rep.team_comment = {"zh": "全队一起摆烂", "en": "Team-wide nap.", "id": "team_x", "trigger": "all_bad", "by": "template"}
+    return rep
+
+
+def arena3(seed=1):
+    """斗魂 3 人小队（现在的版本）：从 2 人小队的模拟数据改成每队 3 人，再重新评一遍。"""
+    from tests import ws3_games as G
+    rep = G.game(seed, "CHERRY")
+    for i, p in enumerate(rep.players):
+        p.sub = i // 3 + 1
+        p.team = 100 if p.sub <= 3 else 200
+        p.mine = p.sub == 1
+    me = rep.players[0]
+    for p in rep.players:
+        p.win = p.sub == me.sub
+    rep.win = True
+    P.assign_titles(rep)
+    return rep
+
+
+# ================================================================ 设置
+def test_setting_defaults_off_and_is_a_local_setting():
+    assert config_mod.DEFAULT_GENERAL["report_ai_comments"] is False
+    assert "report_ai_comments" in config_mod.SETTINGS_GENERAL_KEYS
+    assert "report_ai_comments" in presets.EXCLUDE and "report_ai_comments" not in presets.GENERAL
+    assert config_mod._clean_general("report_ai_comments", 1) is True
+    assert config_mod._clean_general("report_ai_comments", "") is False
+    assert not AC.enabled({}) and not AC.enabled({"report_ai_comments": True})          # 没有密钥 = 不生效
+    assert AC.enabled(gen()) and not AC.enabled(gen(report_ai_comments=False))
+
+
+def test_off_and_no_key_never_call(ds, usage):
+    rep = rift(3)
+    before = pool_of(rep)
+    assert AC.apply(rep, {"ai_deepseek_key": DS_KEY}, usage) == "off"
+    assert AC.apply(rep, gen(ai_deepseek_key=""), usage) == "no_key"
+    assert AC.apply(rep, gen(ai_deepseek_key="short"), usage) == "no_key"
+    assert ds.calls == [] and pool_of(rep) == before and usage.day()["reports"] == 0
+
+
+def test_sample_report_is_skipped(ds, usage):
+    rep = rift(3)
+    rep.sample = True
+    assert AC.apply(rep, gen(), usage) == "skip" and ds.calls == []
+
+
+# ================================================================ 正常路径
+def test_one_call_replaces_every_line(ds, usage):
+    rep = rift(3, win=True)
+    ps = C.eligible(rep)
+    assert 2 <= len(ps) <= 5
+    ds.reply = good_reply(rep)
+    assert AC.apply(rep, gen(), usage) == "ok"
+    assert len(ds.calls) == 1                                                      # 一局一次请求
+    body = ds.calls[0]["body"]
+    assert body["model"] == AV.DEEPSEEK_MODEL and body["thinking"] == {"type": "disabled"} and body["stream"] is False
+    assert ds.calls[0]["headers"]["Authorization"] == "Bearer " + DS_KEY
+    assert ds.calls[0]["timeout"] <= AC.TIMEOUT_S
+    for i, p in enumerate(ps):
+        assert rep.comments["zh"][p.key] == ZH[i] and rep.comments["en"][p.key] == EN[i]
+        assert p.comment == ZH[i]
+    assert rep.comments["by"] == "ai" and rep.comments["status"] == "ok" and rep.comments["ai"]["code"] == "ok"
+    assert C.wait(rep, 0.0)                                                        # 不是 pending：发战报不用再等
+    day = usage.day()
+    assert day["reports"] == 1 and day["games"] == 0 and day["tok_in"] == 800 and day["tok_out"] == 300
+
+
+def test_lines_fit_the_pool_budget(ds, usage):
+    rep = rift(4)
+    n = len(C.eligible(rep))
+    exact = {f"p{i + 1}": {"zh": ("好" * (C.MAX_LEN["zh"] - 1)) + chr(0x4e00 + i), "en": ("x" * (C.MAX_LEN["en"] - 1)) + chr(97 + i)}
+             for i in range(n)}
+    ds.reply = exact
+    assert AC.apply(rep, gen(), usage) == "ok"
+    assert all(len(s) <= C.MAX_LEN["zh"] for s in rep.comments["zh"].values())
+    assert all(len(s) <= C.MAX_LEN["en"] for s in rep.comments["en"].values())
+
+
+def test_team_line_written_too(ds, usage):
+    rep = loss_with_team()
+    ds.reply = good_reply(rep, team=True)
+    assert AC.apply(rep, gen(), usage) == "ok"
+    assert "team" in ds.system() and "全队" in ds.user()
+    assert rep.team_comment["zh"] == "全队集体梦游了" and rep.team_comment["by"] == "ai" and rep.team_comment["id"] == ""
+
+
+def test_no_team_line_when_pool_has_none(ds, usage):
+    rep = rift(3, win=True)
+    rep.team_comment = {}
+    ds.reply = good_reply(rep, team=True)                                          # 模型多给了也不用
+    assert AC.apply(rep, gen(), usage) == "ok"
+    assert '"team"' not in ds.system() and rep.team_comment == {}
+
+
+def test_bad_team_line_keeps_pool_team_line(ds, usage):
+    rep = loss_with_team()
+    r = good_reply(rep)
+    r["team"] = {"zh": "**全队**梦游", "en": "Team asleep."}
+    ds.reply = r
+    assert AC.apply(rep, gen(), usage) == "ok" or rep.comments["ai"]["code"] == "partial"
+    assert rep.team_comment["zh"] == "全队一起摆烂" and rep.team_comment["id"] == "team_x"
+
+
+def test_fenced_json_is_accepted(ds, usage):
+    rep = rift(3)
+    ds.reply = "```json\n" + json.dumps(good_reply(rep), ensure_ascii=False) + "\n```"
+    assert AC.apply(rep, gen(), usage) == "ok"
+
+
+# ================================================================ 退回句子池（整局）
+@pytest.mark.parametrize("setup, code, released", [
+    (lambda h: setattr(h, "status", 401), "fallback:text_http_401", True),
+    (lambda h: setattr(h, "status", 402), "fallback:text_http_402", True),
+    (lambda h: setattr(h, "status", 429), "fallback:text_http_429", True),
+    (lambda h: setattr(h, "status", 500), "fallback:text_http_500", True),
+    (lambda h: setattr(h, "status", 400), "fallback:text_http_400", True),
+    (lambda h: setattr(h, "exc", socket.timeout("slow")), "fallback:text_timeout", False),
+    (lambda h: setattr(h, "exc", urllib.error.URLError(OSError("down"))), "fallback:text_net", True),
+    (lambda h: setattr(h, "exc", ConnectionResetError()), "fallback:text_net", True),
+    (lambda h: setattr(h, "raw", b"not json"), "fallback:text_bad_json", False),
+    (lambda h: setattr(h, "reply", "我不想写 JSON。"), "fallback:comments_bad_json", False),
+    (lambda h: setattr(h, "reply", "[1, 2, 3]"), "fallback:comments_bad_json", False),
+    (lambda h: setattr(h, "reply", {"p9": {"zh": "没有这个人", "en": "Nobody."}}), "fallback:bad_output", False),
+])
+def test_fallback_matrix_keeps_pool(ds, usage, setup, code, released):
+    rep = rift(5)
+    before = pool_of(rep)
+    by = rep.comments["by"]
+    setup(ds)
+    got = AC.apply(rep, gen(), usage)
+    assert got == code
+    assert pool_of(rep) == before and rep.comments["by"] == by and rep.comments["status"] in ("ok", "partial")
+    assert rep.comments["ai"]["code"] == code
+    assert usage.day()["reports"] == (0 if released else 1)                        # 没拿到回复的不算一次
+
+
+def test_hard_timeout_does_not_hold_the_report(ds, usage):
+    rep = rift(6)
+    before = pool_of(rep)
+    ds.reply = good_reply(rep)
+    ds.delay = 2.0                                                                 # 服务器一直不回
+    t0 = time.monotonic()
+    assert AC.apply(rep, gen(), usage, timeout=0.4) == "fallback:comments_timeout"
+    assert time.monotonic() - t0 < 1.5
+    assert pool_of(rep) == before
+    time.sleep(2.0)                                                                # 迟到的回复不会再改动战报
+    assert pool_of(rep) == before
+
+
+def test_default_timeout_is_short():
+    assert AC.TIMEOUT_S <= 8.0 and C.WAIT_S >= AC.TIMEOUT_S
+
+
+def test_unexpected_error_never_raises(ds, usage, monkeypatch):
+    rep = rift(3)
+    before = pool_of(rep)
+    monkeypatch.setattr(AC, "facts", lambda *a: 1 / 0)
+    assert AC.apply(rep, gen(), usage) == "fallback:error" and pool_of(rep) == before
+
+
+# ================================================================ 逐句检查：不合格的人用句子池
+@pytest.mark.parametrize("bad, why", [
+    ({"zh": "这句话写得实在是太长了已经超过了十八个字的上限", "en": "Too long."}, "length"),
+    ({"zh": "好", "en": "This English line is way longer than thirty-six characters."}, "length"),
+    ({"zh": "**输出**拉满", "en": "Damage maxed."}, "markdown"),
+    ({"zh": "- 输出拉满", "en": "Damage maxed."}, "markdown"),
+    ({"zh": "[点我](http://x.y)", "en": "Click."}, "markdown"),
+    ({"zh": "评分垫底还好意思", "en": "Bottom of the board."}, "score"),
+    ({"zh": "输出拉满", "en": "Top score, well done."}, "score"),
+    ({"zh": "权重最高的那位", "en": "Heavy hitter."}, "score"),
+    ({"zh": "你这傻逼操作", "en": "Bad plays."}, "slur"),
+    ({"zh": "打得像个废物", "en": "You absolute fucking clown."}, "profanity"),
+    ({"zh": "Great game", "en": "Great game."}, "lang"),
+    ({"zh": "打得真好", "en": "打得真好"}, "lang"),
+    ({"zh": "", "en": "Empty zh."}, "empty"),
+    ({"zh": "打得真好"}, "missing en"),
+    ("打得真好", "not an object"),
+    ({"zh": 5, "en": "x"}, "type"),
+])
+def test_bad_line_falls_back_for_that_player_only(ds, usage, bad, why):
+    rep = rift(3)
+    ps = C.eligible(rep)
+    before = pool_of(rep)
+    r = good_reply(rep)
+    r["p2"] = bad
+    ds.reply = r
+    assert AC.apply(rep, gen(), usage) == "partial", why
+    for i, p in enumerate(ps):
+        if i == 1:
+            assert rep.comments["zh"][p.key] == before["zh"][p.key] and rep.comments["en"][p.key] == before["en"][p.key]
+            assert p.comment == before["zh"][p.key]
+        else:
+            assert rep.comments["zh"][p.key] == ZH[i]
+
+
+def test_missing_player_and_duplicates_fall_back(ds, usage):
+    rep = rift(3)
+    ps = C.eligible(rep)
+    before = pool_of(rep)
+    r = good_reply(rep)
+    del r["p1"]
+    r["p3"] = dict(r["p2"])                                                        # 和 p2 一模一样
+    ds.reply = r
+    assert AC.apply(rep, gen(), usage) == "partial"
+    assert rep.comments["zh"][ps[0].key] == before["zh"][ps[0].key]
+    assert rep.comments["zh"][ps[1].key] == ZH[1]
+    assert rep.comments["zh"][ps[2].key] == before["zh"][ps[2].key]
+
+
+def test_all_lines_bad_is_wholesale_fallback(ds, usage):
+    rep = rift(3)
+    before = pool_of(rep)
+    ds.reply = {k: {"zh": "评分", "en": "score"} for k in good_reply(rep)}
+    assert AC.apply(rep, gen(), usage) == "fallback:bad_output"
+    assert pool_of(rep) == before and rep.comments["by"] != "ai"
+
+
+def test_leading_name_is_scrubbed(ds, usage):
+    rep = rift(3)
+    p = C.eligible(rep)[0]
+    nm = str(p.name).split("#")[0]
+    r = good_reply(rep)
+    r["p1"] = {"zh": f"{nm}：输出拉满", "en": f"{nm}: damage maxed."}
+    ds.reply = r
+    AC.apply(rep, gen(), usage)
+    assert rep.comments["zh"][p.key] == "输出拉满"
+
+
+# ================================================================ 每日上限（和 AI 语音共用一个）
+def test_cap_reached_uses_pool_without_calling(ds, usage):
+    rep = rift(3)
+    before = pool_of(rep)
+    assert usage.try_reserve("game", 2) and usage.try_reserve("report", 2)          # 语音一局 + 短评一局 = 2
+    ds.reply = good_reply(rep)
+    assert AC.apply(rep, gen(ai_daily_cap=2), usage) == "cap"
+    assert ds.calls == [] and pool_of(rep) == before and rep.comments["ai"]["code"] == "cap"
+
+
+def test_reports_count_against_the_voice_cap(ds, usage):
+    rep = rift(3)
+    ds.reply = good_reply(rep)
+    assert AC.apply(rep, gen(ai_daily_cap=1), usage) == "ok"
+    assert not usage.allowed("game", 1) and not usage.allowed("report", 1)
+    assert usage.allowed("game", 0)                                                # 0 = 不限
+    assert AV.Usage.used(usage.day()) == 1
+
+
+def test_cap_zero_is_unlimited(ds, usage):
+    for seed in (3, 4, 5):
+        rep = rift(seed)
+        ds.reply = good_reply(rep)
+        assert AC.apply(rep, gen(ai_daily_cap=0), usage) == "ok"
+    assert usage.day()["reports"] == 3
+
+
+def test_old_usage_file_without_reports_field(tmp_path):
+    path = tmp_path / "ai_usage.json"
+    path.write_text(json.dumps({"days": {"2026-12-18": {"games": 3, "preview": 1}}}), encoding="utf-8")
+    u = AV.Usage(str(path), today=Day())
+    assert u.day()["reports"] == 0 and u.allowed("report", 4) and not u.allowed("report", 3)
+    key = u.try_reserve("report", 4)
+    assert key and u.day()["reports"] == 1
+    u.release("report", key)
+    assert u.day() == {"games": 3, "preview": 1, "tok_in": 0, "tok_out": 0, "chars": 0, "reports": 0}
+
+
+# ================================================================ 提示词：不带评分口径
+def test_prompt_has_no_scale(ds, usage):
+    rep = loss_with_team()
+    ds.reply = good_reply(rep, team=True)
+    AC.apply(rep, gen(), usage)
+    user, system = ds.user(), ds.system()
+    assert not VS.has_score_words(user)
+    for p in rep.players:
+        for x in (str(score8.disp(p.total)), f"{float(p.total or 0):.1f}", f"{float(p.total or 0):.2f}"):
+            assert x not in user
+        for v in (p.six or {}).values():
+            assert f"：{v}" not in user and f": {v}" not in user
+    for w in ("权重", "基线", "baseline", "weight", "lobby", "平均"):
+        assert w not in user
+    assert "权重" not in system.replace("不提评分、分数、打分、权重、维度、标准", "")
+    assert DS_KEY not in user + system
+    ps = C.eligible(rep)
+    for i, p in enumerate(ps, 1):                                                  # 名字、英雄、队内先后、KDA、语气都在
+        assert f"p{i} · 队内第 {i}" in user and f"{p.kills}/{p.deaths}/{p.assists}" in user
+    assert "结果：输了" in user and "模式：召唤师峡谷" in user
+
+
+def test_tone_follows_bands(ds, usage):
+    rep = rift(3)
+    rows = AC.facts(rep, C.eligible(rep))
+    meta = rep.comments["meta"]
+    for r in rows:
+        if meta[r["key"]]["band"] == "top":
+            assert r["tone"] == "praise"
+        else:
+            assert r["tone"] in ("tease", "roast")
+    if len(rows) == 5:
+        assert [r["tone"] for r in rows[:3]] == ["praise"] * 3
+
+
+# ================================================================ 模式规矩
+def test_aram_rules_and_rift_words_rejected(ds, usage):
+    rep = other(2, "ARAM")
+    ps = C.eligible(rep)
+    before = pool_of(rep)
+    r = good_reply(rep)
+    r["p1"] = {"zh": "对线把人打穿了", "en": "Won lane hard."}
+    r["p2"] = {"zh": "输出拉满", "en": "Great vision control."}
+    ds.reply = r
+    assert AC.apply(rep, gen(), usage) == "partial"
+    assert "大乱斗" in ds.system() and "对线" in ds.system() and "模式：大乱斗" in ds.user()
+    assert rep.comments["zh"][ps[0].key] == before["zh"][ps[0].key]
+    assert rep.comments["zh"][ps[1].key] == before["zh"][ps[1].key]
+    assert rep.comments["zh"][ps[2].key] == ZH[2]
+
+
+def test_rift_words_fine_on_rift(ds, usage):
+    rep = rift(3)
+    r = good_reply(rep)
+    r["p1"] = {"zh": "对线把人打穿了", "en": "Won lane hard."}
+    ds.reply = r
+    assert AC.apply(rep, gen(), usage) == "ok"
+    assert "大乱斗" not in ds.system() and "竞技场" not in ds.system()
+
+
+def test_arena_three_person_squad_from_data(ds, usage):
+    rep = arena3()
+    ps = C.eligible(rep)
+    assert len(ps) == 3 and C._profile(rep) == "arena"
+    before = pool_of(rep)
+    r = good_reply(rep)
+    r["p2"] = {"zh": "我们三人里最稳的", "en": "Steadiest of the three."}            # 写死人数：不要
+    r["p3"] = {"zh": "补刀全靠运气", "en": "CS by pure luck."}                        # 峡谷词：不要
+    ds.reply = r
+    assert AC.apply(rep, gen(), usage) == "partial"
+    user = ds.user()
+    assert "我们这一队 3 人" in user and "模式：斗魂竞技场" in user and "p4" not in user
+    assert "斗魂竞技场" in ds.system() and "几个人" in ds.system()
+    assert rep.comments["zh"][ps[0].key] == ZH[0]
+    assert rep.comments["zh"][ps[1].key] == before["zh"][ps[1].key]
+    assert rep.comments["zh"][ps[2].key] == before["zh"][ps[2].key]
+
+
+def test_arena_two_person_squad_also_works(ds, usage):
+    rep = other(1, "CHERRY")
+    ps = C.eligible(rep)
+    ds.reply = good_reply(rep)
+    assert AC.apply(rep, gen(), usage) == "ok"
+    assert f"我们这一队 {len(ps)} 人" in ds.user()
+
+
+# ================================================================ 语音读同一句
+def test_voice_script_reads_ai_comment(ds, usage):
+    rep = rift(3)
+    ps = C.eligible(rep)
+    ds.reply = good_reply(rep)
+    AC.apply(rep, gen(), usage)
+    for i, p in enumerate(ps):
+        assert VS._comment(rep, p, "zh") == ZH[i] and VS._comment(rep, p, "en") == EN[i]
+    sc = VS.build(rep, "zh")
+    lines = [t for k, t in sc["parts"] if k.endswith("_line")]
+    assert lines and all(any(t.startswith(z) for z in ZH) for t in lines)
+    facts = AV.facts(rep, "zh")                                                    # AI 语音的提示词也读同一句
+    assert {f["line"] for f in facts if f["line"]} <= set(ZH)
+
+
+def test_history_forgets_replaced_pool_lines(ds, usage, tmp_path):
+    path = str(tmp_path / "commentary_history.json")
+    rep = rift(7)
+    rep.game_id = 777
+    C.set_history(path)
+    C.assign(rep)
+    ps = C.eligible(rep)
+    assert all(C.recent_ids(778, p.key) for p in ps)                                # 池里的句子记上了
+    r = good_reply(rep)
+    r["p1"] = {"zh": "评分第一", "en": "Top score."}                                  # 这个人还用池里那句：照记
+    ds.reply = r
+    assert AC.apply(rep, gen(), usage) == "partial"
+    assert C.recent_ids(778, ps[0].key)
+    assert all(not C.recent_ids(778, p.key) for p in ps[1:])
+    with open(path, encoding="utf-8") as f:
+        assert ps[0].key in json.load(f)
+
+
+def test_key_never_logged(ds, usage, caplog):
+    rep = rift(3)
+    ds.status = 401
+    with caplog.at_level(logging.DEBUG):
+        AC.apply(rep, gen(), usage)
+    assert DS_KEY not in caplog.text and AV.mask(DS_KEY) in caplog.text
+
+
+# ================================================================ PostGame 接线
+def test_postgame_handle_runs_ai_before_recording(monkeypatch):
+    src = open(os.path.join(ROOT, "seamstress", "postgame.py"), encoding="utf-8").read()
+    i_titles = src.index("        assign_titles(rep)\n        try:                                   # 2.2.x：AI")
+    i_ai = src.index("ai_comments.apply(rep, self.cfg.general)")
+    i_rec = src.index("self.hof.record(rep)", i_ai)
+    i_send = src.index("self._auto_send(rep)", i_ai)
+    i_voice = src.index("self.voice.after_game(rep)", i_ai)
+    assert i_titles < i_ai < i_rec < i_send < i_voice
+
+
+def test_cloudbot_untouched():
+    src = open(os.path.join(ROOT, "cloudbot", "adapter.py"), encoding="utf-8").read()
+    assert "ai_comments" not in src and 'commentary.set_provider("template")' in src
