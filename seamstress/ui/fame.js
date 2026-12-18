@@ -125,7 +125,7 @@ function source(c) {
   if (!req.length) return {text: t(c.owned ? 'fm_src_starter' : 'fm_src_buy_starter'), r: null};
   const r = req.find(x => (x.kind === 'ach' || x.kind === 'family') && x.id) || req[0], n = req.length - 1;
   const k = c.owned ? (n ? 'fm_src_owned_n' : 'fm_src_owned') : (n ? 'fm_src_buy_n' : 'fm_src_buy');
-  return {text: t(k, {a: reqName(r), n: fmt(n)}), r: (r.kind === 'ach' || r.kind === 'family') && r.id ? r : null};
+  return {text: t(k, {a: reqName(r), n: fmt(n), m: fmt(n + 1)}), r: (r.kind === 'ach' || r.kind === 'family') && r.id ? r : null};
 }
 function srcLine(c) {
   const {text, r} = source(c), p = h('p', 'fm-src'), el = r ? h('button', 'fm-srcb') : h('span', 'fm-srcb');
@@ -585,6 +585,7 @@ function setMode(to, o = {}) {
   const tok = F.modeTok = {};
   const fin = () => {
     if (F.mode !== to || F.modeTok !== tok) return;
+    pullHint(to);
     panel.getAnimations().forEach(a => a.cancel());
     panel.style.transform = panel.style.opacity = '';
     if (to === 'side') panel.hidden = true;
@@ -599,6 +600,17 @@ function setMode(to, o = {}) {
   panel.style.transform = pageAt(x1, sx).transform; panel.style.opacity = pageAt(x1, sx).opacity;
   panel.animate([pageAt(x0, sx), pageAt(x1, sx)], {duration: dur, easing: o.fromX != null ? EC().out : EC().drawer});
   MO.wait(dur).then(fin);          // 共享时钟收尾（__moAdv 可推进）；中途又切了方向 → fin 里 F.mode !== to 直接放弃
+}
+// 第一次看到某一层时，拉片轻轻探出两下（只一次，记在本机；不加说明文字）。lite = 亮一下，off = 不提示
+function pullHint(mode) {
+  const key = 'fm_pull_hint_' + mode;
+  try { if (localStorage.getItem(key)) return; localStorage.setItem(key, '1'); } catch (e) { return; }
+  const b = F.dw && F.dw.querySelector(mode === 'page' ? '.fm-panel > .fm-pull' : '.fm-side > .fm-pull'), lv = lvl(), d = D(); if (!b || lv === 'off') return;
+  const dx = mode === 'page' ? 6 : -6;
+  if (lv === 'full') b.querySelector('svg').animate([{transform: (mode === 'page' ? 'scaleX(-1) ' : '') + 'translateX(0)'}, {transform: (mode === 'page' ? 'scaleX(-1) ' : '') + `translateX(${-Math.abs(dx)}px)`, offset: .25},
+    {transform: (mode === 'page' ? 'scaleX(-1) ' : '') + 'translateX(0)', offset: .5}, {transform: (mode === 'page' ? 'scaleX(-1) ' : '') + `translateX(${-Math.abs(dx)}px)`, offset: .75}, {transform: (mode === 'page' ? 'scaleX(-1) ' : '') + 'translateX(0)'}],
+    {duration: d.slow * 2, delay: d.base, easing: EC().inOut});
+  else b.animate([{opacity: 1}, {opacity: .5}, {opacity: 1}], {duration: d.lite * 2, delay: d.base, easing: 'linear'});
 }
 // 拉片：pointerdown → 移动超过 4px 才算拖（否则是点击）→ 整页左缘跟手 → 松手：速度 > 0.5px/ms 按方向，否则过半路程就去，不到就回
 function bindPull(b) {
@@ -849,7 +861,7 @@ function renderStage(v) {
     tx.append(tl, h('h5', 'fm-curn', nameOf(eq.id)), srcLine(Object.assign({}, eq, {owned: true})));
     meta.append(emblem(eq.id, 64), tx);
     const acts = h('div', 'fm-acts');
-    const tr = h('button', 'btn ghost', t('fm_try')); tr.type = 'button'; tr.dataset.act = 'try'; tr.title = t('fm_preview', {t: nameOf(eq.id)}); tr.onclick = () => preview(eq.id, tr);
+    const tr = h('button', 'btn', t('fm_try')); tr.type = 'button'; tr.dataset.act = 'try'; tr.title = t('fm_preview', {t: nameOf(eq.id)}); tr.onclick = () => preview(eq.id, tr);
     const off = h('button', 'btn', t('fm_take_off')); off.type = 'button'; off.dataset.act = 'off'; off.onclick = () => equip('', off);
     acts.append(tr, off);
     slot.append(rb, meta, acts);
@@ -1250,15 +1262,16 @@ css.textContent = `
 /* 侧边栏：左缘一道布边（虚线平针）+ 一块拉片；拉片 = "这里能拉开"（裁缝的拉片 / 布边，不靠文字） */
 .fm-side{position:absolute;z-index:1;align-items:stretch;right:0;top:0;bottom:0;width:min(440px,calc(100% - 56px));display:flex;flex-direction:column;background:var(--surface-3);box-shadow:-20px 0 48px rgba(0,0,0,.45)}
 .fm-side::before{content:"";position:absolute;left:3px;top:0;bottom:0;border-left:1.2px dashed var(--silver-lo);pointer-events:none}
-.fm-pull{position:absolute;top:50%;z-index:5;width:18px;height:72px;margin-top:-36px;padding:4px 0;display:grid;place-items:center;cursor:grab;touch-action:none;
+.fm-pull{position:absolute;top:50%;z-index:5;width:24px;height:80px;margin-top:-40px;padding:4px 0;display:grid;place-items:center;cursor:grab;touch-action:none;
   transition:transform var(--d-fast) var(--ease-out)}
 .fm-pull svg{width:16px;height:64px;overflow:visible}
 .fm-pull .pf{fill:var(--surface-3);stroke:var(--line-strong);stroke-width:1.2}
 .fm-pull .ps{stroke:var(--silver);stroke-width:1.3;stroke-dasharray:3 2.4;stroke-linecap:round}
 .fm-pull .pk{fill:var(--silver)}
-.fm-side > .fm-pull{left:-17px}
+.fm-side > .fm-pull{left:-20px}
 .fm-panel > .fm-pull{left:0}
 .fm-panel > .fm-pull svg{transform:scaleX(-1)}
+.fm-panel > .fm-pull::after{content:"";position:absolute;left:0;top:4px;bottom:4px;border-left:1.2px dashed var(--silver-lo)}
 @media (hover:hover) and (pointer:fine){.fm-side > .fm-pull:hover{transform:translateX(-3px)}.fm-panel > .fm-pull:hover{transform:translateX(3px)}.fm-pull:hover .pf{stroke:var(--silver)}}
 .fm-dw.dragging,.fm-dw.dragging *{cursor:grabbing!important;user-select:none}
 .fm-shd{flex:none;display:flex;align-items:center;gap:12px;padding:16px 20px 12px 24px;border-bottom:1px solid var(--line)}
