@@ -666,16 +666,18 @@ async function linkLimit(env, link, channel) {
 // 链接去掉。结构不对 → null（400 bad_payload）。
 const CID_RE = /^ss\|\{K\}\|\d{1,2}\|[a-z]$/;
 const IMG_URL_RE = new RegExp("^\\{IMG\\}/" + IMG_SLOT + "\\.png$");
-// 2026-12-18："成就"按钮的每人版 {Riot ID 小写（去空白）: 文字}：最多 10 份、键 ≤ 64、文字 ≤ 3900；点按钮的人在这个服务器
-// /绑定 过、Riot ID 对得上 → 给他自己的成就在最前的那份；没绑定 / 对不上 / 私信里 → 默认版 meta.ach。
+// 2026-12-18："成就"按钮的每人版 {键: 文字}，键 = "p:" + pid(puuid)（16 hex，同 friends.pid；没有 puuid 时退回 Riot ID 小写去空白）：
+// 最多 10 份、键 ≤ 64、文字 ≤ 3900；点按钮的人在这个服务器 /绑定 过、puuid（或 Riot ID）对得上 → 给他自己的成就在最前的那份；
+// 没绑定 / 对不上 / 私信里 → 默认版 meta.ach。不存 puuid。
 const ACH_BY_MAX = 10;
 function achRid(s) { return String(s || "").replace(/\s+/g, "").toLowerCase(); }
 function achByOf(v) {
   const out = {};
   if (!v || typeof v !== "object" || Array.isArray(v)) return out;
-  for (const [k, t] of Object.entries(v).slice(0, ACH_BY_MAX)) {
+  for (const [k, t] of Object.entries(v).slice(0, 4 * ACH_BY_MAX)) {
     const rid = achRid(k);
     if (rid && rid.length <= 64 && typeof t === "string" && t) out[rid] = t.slice(0, 3900);
+    if (Object.keys(out).length >= ACH_BY_MAX) break;
   }
   return out;
 }
@@ -686,10 +688,12 @@ async function achFor(env, d, key, meta) {
   try {
     const r = await storeCall(env, "lk:" + guild, "/ulinks");
     const rec = r.ok ? (((await r.json().catch(() => ({}))).links || {})[user]) : null;
-    if (!rec || !rec.riot_id) return "";
+    if (!rec || (!rec.puuid && !rec.riot_id)) return "";
     const a = await storeCall(env, "g:" + key, "/achby");
     const by = a.ok ? ((await a.json().catch(() => ({}))).by || {}) : {};
-    return String(by[achRid(rec.riot_id)] || "");
+    // 先按 puuid 对（客户端的键 = "p:" + friends.pid(puuid)；改名也对得上），再按绑定时的 Riot ID（报告里没有 puuid 时）
+    const pk = rec.puuid ? "p:" + (await sha256Hex("seamstress-pid:" + rec.puuid)).slice(0, 16) : "";
+    return String((pk && by[pk]) || (rec.riot_id && by[achRid(rec.riot_id)]) || "");
   } catch (e) { return ""; }
 }
 function cleanText(s, max = 4000) {
