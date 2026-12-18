@@ -665,11 +665,11 @@ async function linkLimit(env, link, channel) {
 }
 
 // 2.2 fix B2：Link 调用的主消息白名单。只认战报用到的 Components V2 结构：
-// Container(17) / 文字(10) / 图(12，地址只能是本局图片 {IMG}/<名>.png) / 分隔(14) / 按钮行(1)：按钮(2，非链接样式，custom_id 必须是 ss|{K}|…) /
+// Container(17) / 文字(10) / 图(12，地址只能是本局图片 {IMG}/<名>.png 或 .gif) / 分隔(14) / 按钮行(1)：按钮(2，非链接样式，custom_id 必须是 ss|{K}|…) /
 // 下拉(3，custom_id 同上)。不收 content / embeds / 附件；flags 只留 V2；allowed_mentions 一律 {parse: []}；文字里的 @everyone / @here /
 // 链接去掉。结构不对 → null（400 bad_payload）。
 const CID_RE = /^ss\|\{K\}\|\d{1,2}\|[a-z]$/;
-const IMG_URL_RE = new RegExp("^\\{IMG\\}/" + IMG_SLOT + "\\.png$");
+const IMG_URL_RE = new RegExp("^\\{IMG\\}/" + IMG_SLOT + "\\.(png|gif)$");   // 和取图路由一致：discord_gif = 1 时整卡是 .gif
 // 2026-12-18："成就"按钮的每人版 {键: 文字}，键 = "p:" + pid(puuid)（16 hex，同 friends.pid；没有 puuid 时退回 Riot ID 小写去空白）：
 // 最多 10 份、键 ≤ 64、文字 ≤ 3900；点按钮的人在这个服务器 /绑定 过、puuid（或 Riot ID）对得上 → 给他自己的成就在最前的那份；
 // 没绑定 / 对不上 / 私信里 → 默认版 meta.ach。不存 puuid。
@@ -779,7 +779,7 @@ function linkComponents(list, budget) {
   for (const c of list) { const v = linkComponent(c, 0, budget); if (!v) return null; out.push(v); }
   return out;
 }
-function linkMessage(m) {
+export function linkMessage(m) {      // export：tests/test_relay_link_gif.py 拿客户端真实主消息过一遍白名单
   if (!m || typeof m !== "object") return null;
   const components = linkComponents(m.components, {n: LINK_TEXT_MAX});
   return components ? {flags: F_V2, components, allowed_mentions: {parse: []}} : null;
