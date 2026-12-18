@@ -419,10 +419,10 @@ Some NetEase songs can't be played in every region (licensing) or need a VIP acc
 The music setting takes effect from your **next** game.
 
 **I used `/link` but no report shows up after a game.**
-Check three things: you were in one of that server's **voice channels** while playing; the game wasn't a rotating mode such as ARAM: Mayhem (the cloud can't get its data, see [Cloud limits](#cloud-limits)); and the Discord desktop app was open on your gaming PC with activity sharing turned on (User Settings → Activity Privacy). The report usually appears in the voice channel's own text chat 1–8 minutes after the game.
+Check three things: you were in one of that server's **voice channels** while playing; the game wasn't a rotating mode such as ARAM: Mayhem (the cloud can't get its data, see [Cloud limits](#cloud-limits)); and the Discord desktop app was open on your gaming PC with activity sharing turned on (User Settings → Activity Privacy) and your status not set to Invisible. The report usually appears in the voice channel's own text chat 1–8 minutes after the game.
 
 **I sent `/connect` but the app didn't react.**
-First read the bot's reply (only you can see it); it says what went wrong. A code is valid for an hour and works once: to get a new one, go back to **Settings → Report / Overlay**, press **Stop waiting**, then **Copy code**. You must be able to post in the channel where you send the command.
+First read the bot's reply (only you can see it); it says what went wrong. A code is valid for an hour and works once: to get a new one, go back to **Settings → Report / Overlay**, press **Stop waiting** (if it's shown), then **Copy code**. You must be able to post in the channel where you send the command.
 
 **Can I pick songs per moment with Spotify?**
 Yes. In Spotify, right-click a song, album or playlist → Share → Copy link, then paste it in **Add songs** or **Playlists**. Spotify must be installed and signed in; without Premium, Spotify itself may refuse to play a chosen song.
