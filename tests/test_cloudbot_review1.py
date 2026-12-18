@@ -178,6 +178,18 @@ def test_b1_run_job_maps_errors_to_unknown():
     bot = M.CloudBot(TM.cfg(), lib=TM.fake_lib(), riot=Riot(val={"info": {}}), links=TM.FakeLinks({}))
     assert bot.run_job(mj) == ({"info": {}}, None)                              # 时间线出错：照发
 
+    # 2026-12-18：密钥查进行中对局正常、只有这一局详情 403（某些轮换模式不开放）→ 当成查不到，不是 UNKNOWN、不报"密钥过期"
+    class Split(Riot):
+        def active_game(self, *a):
+            return None
+
+        def match(self, *a):
+            raise R.RiotAuthError("match: HTTP 403")
+    bot = M.CloudBot(TM.cfg(), lib=TM.fake_lib(), riot=Split(), links=TM.FakeLinks({}))
+    assert bot.run_job(mj) == (PR.UNKNOWN, None)                                # 还没确认过密钥是好的：照旧
+    assert bot.run_job(spec) is None
+    assert bot.run_job(mj) == (None, None) and bot.auth_failed is False
+
 
 # ======================================================================= B2
 def test_b2_stale_channel_in_another_guild_is_not_used():

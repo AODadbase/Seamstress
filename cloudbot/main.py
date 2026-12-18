@@ -62,6 +62,7 @@ class CloudBot:
         self.voice_lock: dict = {}
         self._ai_usage = None
         self.auth_failed = False
+        self.spectator_ok = False                # 同一把密钥最近查进行中对局成功过（区分"密钥坏了"和"只有这一局 403"）
         self.tasks: set = set()                       # 建议 2：后台任务留着引用（asyncio 只弱引用任务，没人引用可能被回收）
         # REVIEW-2 R5：从什么时候开始"看不见"（断线 / 某个服务器 unavailable）。重连后才发现离开语音的人，离开时刻按这个算
         self.disconnected_at: float | None = None
@@ -215,9 +216,9 @@ class CloudBot:
                 self.machine.on_spectator(job, res, t)
             for g in self.machine.gave_up:
                 if g.reason == "unknown":
-                    log.warning("对局 %s：Riot 连续 30 分钟出错（不是 404），放弃这一局", g.game_id or "?")
+                    log.warning("对局 %s（队列 %s）：Riot 连续 30 分钟出错（不是 404），放弃这一局", g.game_id or "?", g.queue_id)
                 else:
-                    log.warning("对局 %s 结束 8 分钟了还查不到对局详情，放弃这一局的战报", g.game_id or "?")
+                    log.warning("对局 %s（队列 %s）结束 8 分钟了还查不到对局详情，放弃这一局的战报", g.game_id or "?", g.queue_id)
             self.machine.gave_up.clear()
         return out
 
@@ -234,7 +235,15 @@ class CloudBot:
                     mid = self.riot.last_match_id(job.puuid, job.platform, start - 120)
                 if not mid:
                     return None, None
-                m = self.riot.match(mid, job.platform)
+                try:
+                    m = self.riot.match(mid, job.platform)
+                except riot_mod.RiotAuthError as e:
+                    if "403" not in str(e) or not self.spectator_ok:
+                        raise
+                    # 同一把密钥查进行中对局是好的，只有这一局的详情 403：Riot 不开放这一局（某些轮换模式等），不是密钥问题。
+                    # 当成"查不到"：按 404 的节奏再问几次后放弃，不刷"密钥过期"的错误日志
+                    log.warning("Riot 不给对局 %s 的详情（403，密钥查进行中对局正常）：可能是这个模式不开放数据", mid)
+                    return None, None
                 if not m:
                     return None, None
                 try:
@@ -244,14 +253,23 @@ class CloudBot:
                 return m, tl
             got = self.riot.active_game(job.puuid, job.platform)
             self.auth_failed = False
+            self.spectator_ok = True
             return got
         except riot_mod.RiotUnavailable:
             return unknown
         except riot_mod.RiotAuthError as e:
             if not self.auth_failed:
-                log.error("Riot 密钥无效或过期（%s）：在 /etc/seamstress-cloudbot.env 里换新的 RIOT_API_KEY，再 "
-                          "sudo systemctl restart seamstress-cloudbot", e)
+                if "403" in str(e):
+                    # 403 不一定是过期：已批准的 Personal key 也会因为没有某个接口的权限被拒（2026-12 Riot 收紧了 Development / Personal key 的接口）
+                    log.error("Riot 拒绝了这个请求（%s）：可能是开发密钥过期，也可能是这把密钥没有这个接口的权限。"
+                              "到 developer.riotgames.com 你的应用页 › APIS 看有没有 MATCH-V5；换密钥：改 /etc/seamstress-cloudbot.env 的 "
+                              "RIOT_API_KEY，再 sudo systemctl restart seamstress-cloudbot", e)
+                else:
+                    log.error("Riot 密钥无效或过期（%s）：在 /etc/seamstress-cloudbot.env 里换新的 RIOT_API_KEY，再 "
+                              "sudo systemctl restart seamstress-cloudbot", e)
             self.auth_failed = True
+            if job.kind != "match":
+                self.spectator_ok = False
             return unknown
         except Exception:
             log.warning("Riot 请求出错", exc_info=True)

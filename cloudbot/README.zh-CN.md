@@ -363,6 +363,7 @@ https://discord.com/oauth2/authorize?client_id=应用ID&scope=bot&permissions=31
 - 富状态的真实文字（"In Game" 等）是按 Riot 客户端的说法猜的；认不出的文字会退回 10 分钟轮询，不会漏，只是慢一点。
 - 手动绑定：2026-12-18 起改成展示这个 Riot ID 当前的头像、本人点「是我，绑定」即可（换头像核对因为 summoner-v4 要 1–3 分钟才更新、很多人过不了，已去掉）。
 - 斗魂（Arena）对局数据里偶尔缺 `playerSubteamId` 时，整卡不出（只有八维对比），不会崩；Riot 正常都带这个字段，暂不处理。
+- **海克斯大乱斗等轮换模式云端发不了战报**：Riot 对这类对局的 match-v5 详情返回 403（2026-12-18 实测：同一把 Personal key 读排位 200、读海克斯大乱斗 403），换密钥也没用。云端记一条「Riot 不给对局 … 的详情（403）」警告后跳过；开着桌面软件的话软件照发（数据来自本机客户端）。
 - systemd 没加 `MemoryDenyWriteExecute`：语音用到的 PyNaCl（cffi）和 ctypes 回调需要可写可执行的内存，加了会让语音播报失败。
 
 ## 修订记录
