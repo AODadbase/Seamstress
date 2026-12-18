@@ -467,6 +467,23 @@ def test_official_link_for_an_admin_keeps_the_verifier_local(appdir, official, m
     assert len(two) == 3                                                      # 每次都是新的
 
 
+def test_official_code_for_the_connect_command(appdir, official, monkeypatch):
+    """机器人已经在服务器里：discord_official_code 给 {verifier, code}（code = state，用户在服务器里发 /连接软件 code:<code>），
+    不开浏览器；记下待连接（重启也接着等）；本机用 verifier 轮询拿 key。"""
+    relay = use(monkeypatch, fake_relay())
+    monkeypatch.setattr("webbrowser.open", lambda u: pytest.fail("code must not open a browser"))
+    a = make_app(appdir)
+    r = call(a, "discord_official_code")["data"]
+    assert r["ok"] and len(r["verifier"]) == 64 and r["code"] == state_of(r["verifier"]) and "url" not in r
+    pend = call(a, "discord_official_pending")["data"]
+    assert pend["verifier"] == r["verifier"] and pend["code"] == r["code"]   # 重启后界面还能显示连接码
+    assert call(make_app(appdir), "discord_official_pending")["data"]["code"] == r["code"]
+    assert call(a, "discord_official_poll", {"verifier": r["verifier"]})["data"] == {"pending": True}
+    key = relay.authorize(r["code"], GUILD)                  # = 中转收到 /连接软件 code:<code>
+    j = call(a, "discord_official_poll", {"verifier": r["verifier"]})["data"]
+    assert j["ok"] and j["key"] == key and a.cfg.general["discord_link_key"] == key
+
+
 def test_official_bot_stays_on_the_official_relay_when_party_uses_its_own(appdir, official, monkeypatch):
     """组排用自己的中转（relay_mode = custom）时，官方机器人的授权 / 轮询 / 频道 / 发战报仍然找官方中转（官方 token 只在那边）。"""
     relay = use(monkeypatch, fake_relay())

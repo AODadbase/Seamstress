@@ -605,7 +605,8 @@ async function linkOf(env, key) {
   if (!r.ok) return null;
   const j = await r.json().catch(() => null);
   if (!j || !SNOWFLAKE_RE.test(String(j.guild_id || ""))) return null;
-  return {key, guild_id: String(j.guild_id), guild_name: String(j.guild_name || "")};
+  return {key, guild_id: String(j.guild_id), guild_name: String(j.guild_name || ""),
+          channel_id: SNOWFLAKE_RE.test(String(j.channel_id || "")) ? String(j.channel_id) : ""};
 }
 
 // 频道 → 服务器（"chg:<频道>" 缓存 1 天；没缓存 → 用调用者的 token GET /channels/<id>）；不知道 → ""（S4 用，失败不影响发帖）
@@ -630,6 +631,7 @@ async function linkChannel(env, auth, link, channel) {
   const blocked = await storeCall(env, badName, "/hit", {limit: RL_BAD.limit, ms: RL_BAD.ms, peek: true});
   if (blocked.status === 429) return jres({error: "link_blocked"}, 429);
   const fail = async () => { await storeCall(env, badName, "/hit", {limit: RL_BAD.limit, ms: RL_BAD.ms}); return jres({error: "channel_not_linked"}, 403); };
+  if (link.channel_id && channel !== link.channel_id) return fail();     // /连接软件 拿到的 key 只能发到发命令的那个频道
   let gid = "";
   const hit = await storeCall(env, "chg:" + channel, "/chg");
   if (hit.ok) gid = String((await hit.json().catch(() => ({}))).guild_id || "");
@@ -822,6 +824,13 @@ async function textChannels(auth, guildId) {
   } catch (e) { return {status: 0}; }
 }
 
+// /连接软件 拿到的 key 绑在发命令的那个频道：频道列表只留它（机器人在那儿发不了言 → 空列表）
+function onlyChannel(ch, channelId) {
+  if (!ch.channels || !SNOWFLAKE_RE.test(String(channelId || ""))) return ch;
+  const out = ch.channels.filter(c => c.id === String(channelId));
+  return {channels: out, system_channel_id: out.length ? out[0].id : ""};
+}
+
 // POST /discord/setup（2.2 flow）：自带机器人一步连接。Authorization: Bot <token>，没有请求体。
 // → {ok, app_id, bot_name, endpoint_set, [endpoint_error], guilds: [{id, name, channels: [{id, name}]}]}
 async function setupBot(req, env, url) {
@@ -924,8 +933,9 @@ async function officialCallback(env, url) {
   if (!SNOWFLAKE_RE.test(gid)) return page("Discord 没有返回服务器信息。回到 Seamstress 再试一次。",
                                            "Discord returned no server. Try again from Seamstress.", 502);
   const key = randHex(32);
+  const claim = await storeCall(env, "st:" + state, "/state", {key, guild_id: gid, guild_name: gname});   // 先占 state（先到先得），再建 key
+  if (!claim.ok) return page("这个链接已经用过了。回到 Seamstress 选频道即可。", "This link was already used. Go back to Seamstress.", 409);
   await storeCall(env, "link:" + key, "/link", {guild_id: gid, guild_name: gname});
-  await storeCall(env, "st:" + state, "/state", {key, guild_id: gid, guild_name: gname});
   // 2.2 fix B1：告诉点链接的管理员，这一步授权给了谁、能做什么
   return page(`已连接到 <b>${esc(gname || gid)}</b>，回到 Seamstress 选频道。`,
               `Connected to <b>${esc(gname || gid)}</b>. Go back to Seamstress and pick a channel.`, 200,
@@ -945,9 +955,9 @@ async function officialPoll(env, url) {
   const r = await storeCall(env, "st:" + state, "/state");
   if (!r.ok) return jres({pending: true});
   const st = await r.json().catch(() => ({}));
-  const ch = await textChannels("Bot " + env.OFFICIAL_BOT_TOKEN, String(st.guild_id || ""));
+  const ch = onlyChannel(await textChannels("Bot " + env.OFFICIAL_BOT_TOKEN, String(st.guild_id || "")), st.channel_id);
   if (!ch.channels) return jres(ch.status ? {error: "discord", status: ch.status} : {error: "discord_unreachable"}, 502);   // 不删：软件可以再取
-  await storeCall(env, "st:" + state, "/drop", {});
+  await storeCall(env, "st:" + state, "/stdone", {});
   return jres({ok: true, key: String(st.key), guild_id: String(st.guild_id), guild_name: String(st.guild_name || ""), channels: ch.channels,
                system_channel_id: ch.system_channel_id || ""});
 }
@@ -959,7 +969,7 @@ async function officialChannels(req, env) {
   try { d = JSON.parse((await req.text()).slice(0, 4096)); } catch (e) { return jres({error: "bad_json"}, 400); }
   const link = await linkOf(env, String((d || {}).key || ""));
   if (!link) return jres({error: "bad_link"}, 401);
-  const ch = await textChannels("Bot " + env.OFFICIAL_BOT_TOKEN, link.guild_id);
+  const ch = onlyChannel(await textChannels("Bot " + env.OFFICIAL_BOT_TOKEN, link.guild_id), link.channel_id);
   if (!ch.channels) return jres(ch.status ? {error: "discord", status: ch.status} : {error: "discord_unreachable"}, 502);
   return jres({ok: true, guild_id: link.guild_id, guild_name: link.guild_name, channels: ch.channels, system_channel_id: ch.system_channel_id || ""});
 }
@@ -1691,6 +1701,7 @@ async function slashCommand(d, env, url) {
     return had ? say(d, "已解绑。之后不会再为你自动发战报（云端机器人最多 1 分钟后生效）。", "Unlinked. No more automatic reports for you (takes effect within a minute).")
                : say(d, "你在这个服务器里还没有绑定。", "You are not linked in this server.");
   }
+  if (name === "connect" || name === "连接软件") return connectCommand(d, env, guild, user);
   if (name !== "link" && name !== "绑定") return say(d, "—", "—");
   if (!linkOn(env)) return say(d, "这个中转没有开启 Riot 绑定。", "Riot linking is not enabled on this relay.");
   const rid = optOf(d, "riot_id").trim();
@@ -1721,6 +1732,43 @@ async function slashCommand(d, env, url) {
   return say(d, `找到了 ${riotId}（${region.toUpperCase()}），下面是它现在的召唤师头像。是你的号就点「是我，绑定」（10 分钟内有效）。`,
              `Found ${riotId} (${region.toUpperCase()}). This is its current summoner icon. If it's your account, press "That's me, link it" (within 10 minutes).`,
              {embeds: [{title: riotId, description: `${region.toUpperCase()} · #${cur.icon}`, thumbnail: {url: iconUrl(cur.icon)}}], components: confirmRow(d)});
+}
+
+// /连接软件（/connect）code:<32 hex>：机器人已经在服务器里时，任何成员都能把自己的 Seamstress 连上官方机器人，不用再找管理员授权。
+// code = 软件生成的 state（sha256(verifier) 前 32 hex，和"发给管理员"的链接同一种）：这里像 officialCallback 一样按 state 存一把 Link key，
+// 软件拿 verifier 轮询 /discord/official/poll 取走（看到命令的旁人只有 state，取不到 key）。服务器 = 交互自带的 guild_id（Discord 签过名）。
+// 只认官方应用的交互（别人自带的机器人也可能把交互端点指到这个中转）。限流：每个用户每 10 分钟 RL_LINK_START 次。
+// /连接软件 code:<连接码>（机器人已经在服务器里，发命令的人不需要"管理服务器"权限）：
+// 连接码 = 软件里 sha256(verifier) 前 32 hex，和 OAuth 链接里的 state 一样；中转照 OAuth 回调发一把 Link key，软件照常 poll 取走。
+// 这把 key 只绑定发命令的那个频道，而且发命令的人自己在这个频道里要能看、能发言：普通成员不能借机器人往公告等频道发。
+async function connectCommand(d, env, guild, user) {
+  if (!officialOn(env) || String(d.application_id || "") !== String(env.OFFICIAL_APP_ID || ""))
+    return say(d, "这个机器人不能用来连接 Seamstress。", "This bot can't be used to connect Seamstress.");
+  const code = optOf(d, "code").trim().toLowerCase();
+  if (!STATE_RE.test(code)) return say(d, "连接码不对。回到 Seamstress 设置 › 战报，点「复制连接码」重新复制。",
+                                       "That code isn't valid. In Seamstress, open Settings › Reports and copy the code again.");
+  const channel = String(d.channel_id || ((d.channel || {}).id) || ""), ctype = Number((d.channel || {}).type);
+  if (!SNOWFLAKE_RE.test(channel) || (d.channel && ctype !== 0 && ctype !== 5))
+    return say(d, "请在要发战报的文字频道里发这条命令。", "Send this command in the text channel where reports should go.");
+  let mine = 0n;
+  try { mine = BigInt(String((d.member || {}).permissions || "0")); } catch (e) { mine = 0n; }
+  if (!(mine & P_ADMIN) && ((mine & P_VIEW) !== P_VIEW || (mine & P_SEND) !== P_SEND))
+    return say(d, "你在这个频道不能发言。换一个你能发言的频道再发这条命令。",
+               "You can't send messages in this channel. Use a channel where you can.");
+  const lim = await linkLimits(env, [["user", "rl:cnu:" + user, RL_LINK_START], ["guild", "rl:cng:" + guild, RL_LINK_GUILD, user]]);
+  if (lim) return sayLimited(d, lim);
+  let gname = "";
+  try {
+    const r = await fetch(DISCORD_API + "/guilds/" + guild, {headers: {Authorization: "Bot " + env.OFFICIAL_BOT_TOKEN}});
+    if (r.ok) gname = String(((await r.json().catch(() => ({}))) || {}).name || "").slice(0, 100);
+  } catch (e) { gname = ""; }
+  const key = randHex(32);
+  const claim = await storeCall(env, "st:" + code, "/state", {key, guild_id: guild, guild_name: gname, channel_id: channel});
+  if (!claim.ok) return say(d, "这个连接码已经用过了。需要的话回到 Seamstress 重新复制一个。",
+                            "This code was already used. Copy a new one in Seamstress if needed.");
+  await storeCall(env, "link:" + key, "/link", {guild_id: guild, guild_name: gname, channel_id: channel});
+  return say(d, `已把你的 Seamstress 连到 ${gname || "这个服务器"}，战报会发到这个频道。回到 Seamstress 看一眼就好。`,
+             `Your Seamstress is now connected to ${gname || "this server"}; reports will go to this channel. Check Seamstress to confirm.`);
 }
 
 async function linkButton(d, env) {
@@ -1767,7 +1815,8 @@ export class DiscordStore {
     if (p === "/link") {                               // 2.2 flow："link:<key>" 实例：Link key → 服务器（永久）
       if (body) {
         if (!SNOWFLAKE_RE.test(String(body.guild_id || ""))) return jres({error: "bad"}, 400);
-        await st.put("link", {guild_id: String(body.guild_id), guild_name: String(body.guild_name || "").slice(0, 100), used: Date.now()});
+        await st.put("link", {guild_id: String(body.guild_id), guild_name: String(body.guild_name || "").slice(0, 100), used: Date.now(),
+                              ...(SNOWFLAKE_RE.test(String(body.channel_id || "")) ? {channel_id: String(body.channel_id)} : {})});
         await st.setAlarm(Date.now() + LINK_IDLE_MS);
         return jres({ok: true});
       }
@@ -1778,7 +1827,7 @@ export class DiscordStore {
         await st.put("link", l);
         await st.setAlarm(Date.now() + LINK_IDLE_MS);
       }
-      return jres({guild_id: l.guild_id, guild_name: l.guild_name});
+      return jres({guild_id: l.guild_id, guild_name: l.guild_name, channel_id: l.channel_id || ""});
     }
     if (p === "/hit" && body) {                        // 2.2 fix B2：限流计数（"rl:…" 实例，固定窗口）。peek = 只看不记
       // REVIEW-2 R3：检查和记数在同一个串行段里（serial），并发请求不会一起钻过最后一个名额。
@@ -1823,12 +1872,15 @@ export class DiscordStore {
       return c && Date.now() - c.ts < 86400000 ? jres(c) : jres({error: "unknown"}, 404);
     }
     if (p === "/state") {                              // 2.2 flow："st:<state>" 实例：OAuth 回调结果，1 小时后清空
-      if (body) {
+      if (body) return this.serial(async () => {
+        // 先到先得：这个 state 在有效期里已经被用过（包括 poll 取走后留下的 used 记号）→ 409，不覆盖
+        const old = (await st.get("state")) || (await st.get("used"));
+        if (old && Date.now() - old.ts < STATE_TTL_MS) return jres({error: "used"}, 409);
         await st.put("state", {key: String(body.key || ""), guild_id: String(body.guild_id || ""), guild_name: String(body.guild_name || ""),
-                               ts: Date.now()});
+                               channel_id: SNOWFLAKE_RE.test(String(body.channel_id || "")) ? String(body.channel_id) : "", ts: Date.now()});
         await st.setAlarm(Date.now() + STATE_TTL_MS);
         return jres({ok: true});
-      }
+      });
       const s = await st.get("state");
       return s && Date.now() - s.ts < STATE_TTL_MS ? jres(s) : jres({error: "unknown"}, 404);
     }
@@ -2020,6 +2072,12 @@ export class DiscordStore {
       return jres({ok: true});
     }
     if (p === "/drop") { await st.deleteAll(); return jres({ok: true}); }
+    if (p === "/stdone") {                             // "st:" 实例被 poll 取走：删掉 key，留一个 used 记号到原有效期结束（同一个码不能再用）
+      const s0 = await st.get("state");
+      await st.delete("state");
+      if (s0) await st.put("used", {ts: s0.ts});
+      return jres({ok: true});
+    }
     if (p === "/claimed") {                            // S4（dg:服务器:对局）：只看有没有认领过（200 / 404），不认领
       return (await st.get("claimed")) ? jres({ok: true}) : jres({error: "unknown"}, 404);
     }

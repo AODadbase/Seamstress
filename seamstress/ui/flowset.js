@@ -592,7 +592,7 @@ function officialPanel(host, g, {card}) {
 }
 async function loadPending() {
   let r = null; try { r = await api('discord_official_pending'); } catch (e) {}
-  OFF.pend = r && r.pending && r.verifier ? {verifier: r.verifier, t0: +r.t0 || Date.now()} : null;
+  OFF.pend = r && r.pending && r.verifier ? {verifier: r.verifier, t0: +r.t0 || Date.now(), code: String(r.code || '')} : null;
   return OFF.pend;
 }
 function adminPending() {
@@ -604,9 +604,16 @@ function dropPending() { OFF.pend = null; api('discord_official_pending_drop').c
 function paintOfficial(host, g) {
   host.replaceChildren();
   if (OFF.status === 'wait') {
-    host.append(status('wait', t(OFF.by === 'admin' ? 'dcx_wait_admin' : 'dcx_waiting')));
+    host.append(status('wait', OFF.code ? t('dcx_wait_cmd') : t(OFF.by === 'admin' ? 'dcx_wait_admin' : 'dcx_waiting')));
+    // 连接码明文摆出来（可选中）：剪贴板不可用时也能手动抄
+    if (OFF.code) host.append(el('code', 'fx-code', OFF.code));
     const a = el('div', 'fx-acts');
-    if (OFF.by === 'admin') {
+    if (OFF.code) {
+      // /连接软件：等用户自己在服务器里发命令（不需要管理员，所以没有"我自己来加"）
+      a.append(btn(t('dcx_later'), '', () => { clearTimeout(OFF.timer); OFF.status = 'later'; OFF.paint(); }),
+               btn(t('dcx_cmd_again'), 'ghost', async () => copyCode(OFF.code)),
+               btn(t('dcx_stop_wait'), 'ghost', () => { stopOfficialWait('idle', true); note(t('dcx_admin_dropped')); }));
+    } else if (OFF.by === 'admin') {
       // 2.2 fix：发给管理员以后，可以先去干别的（"稍后再查"：链接 1 小时内有效，回到这里会自动再查），也可以明确"不等了"
       const self = btn(t('dcx_add_self'), 'ghost', () => startOfficial(self));
       a.append(btn(t('dcx_later'), '', () => { clearTimeout(OFF.timer); OFF.status = 'later'; OFF.paint(); }), self,
@@ -625,10 +632,24 @@ function paintOfficial(host, g) {
     const a = el('div', 'fx-acts');
     const go = btn(t('dcx_add'), 'fill', () => startOfficial(go));
     a.append(go);
-    if (pend) a.append(btn(t('dcx_keep_wait'), '', () => waitOfficial(pend.verifier, 'admin', pend.t0)),
+    if (pend) a.append(btn(t('dcx_keep_wait'), '', () => waitOfficial(pend.verifier, 'admin', pend.t0, pend.code)),
                        btn(t('dcx_stop_wait'), 'ghost', () => { stopOfficialWait('idle', true); note(t('dcx_admin_dropped')); }));
     else a.append(adminBtn(adminOfficialMsg, t('dcx_admin_copied')));
     host.append(a);
+    // 机器人已经在服务器里（之前让管理员加过）：自己在服务器里发 /连接软件，不用再找管理员
+    if (!pend) {
+      const c = el('div', 'fx-acts');
+      const cb = btn(t('dcx_cmd'), 'ghost');
+      cb.onclick = async () => {
+        busy(cb, true); let txt = '', err = '';
+        try { txt = await connectCmd(); } catch (e) { err = String((e && e.message) || ''); }
+        busy(cb, false);
+        if (!txt) { note(dcErr(err || 'network'), 'err'); return; }
+        copyCode(txt);
+      };
+      c.append(cb);
+      host.append(el('p', 'fx-hint', t('dcx_cmd_d')), c);
+    }
     return;
   }
   // 已连接：服务器名 + 频道下拉
@@ -708,17 +729,30 @@ async function adminOfficialMsg() {
   waitOfficial(r.verifier, 'admin');
   return t('dcx_admin_off_msg', {u: r.url});
 }
+// 机器人已经在服务器里：软件生成连接码（= state，verifier 留在本机），用户在服务器里发 /连接软件 code:<码>，中转按 state 发 key，
+// 这里和"发给管理员"一样轮询（1 小时内有效，重启也接着等）
+async function connectCmd() {
+  const r = await api('discord_official_code');
+  if (!r || !r.ok || !r.code || !r.verifier) throw new Error((r && r.error) || 'code');
+  OFF.pend = {verifier: r.verifier, t0: Date.now(), code: r.code};
+  waitOfficial(r.verifier, 'admin', 0, r.code);
+  return t('dcx_cmd_text', {c: r.code});
+}
+async function copyCode(c) {
+  if (await copy(c)) note(t('dcx_cmd_copied'));
+  else note(t('dcx_cmd_copy_fail'), 'err');
+}
 async function resumeAdminWait() {
   if (OFF.status === 'wait' || OFF.status === 'later') return;
   await loadPending();
   if (OFF.status === 'wait' || OFF.status === 'later') return;
   const p = adminPending();
-  if (p && !genG().discord_link_key) { OFF.t0 = p.t0; waitOfficial(p.verifier, 'admin', p.t0); }
+  if (p && !genG().discord_link_key) { OFF.t0 = p.t0; waitOfficial(p.verifier, 'admin', p.t0, p.code); }
   else if (p) OFF.paint && OFF.paint();
 }
-function waitOfficial(verifier, by, t0) {
+function waitOfficial(verifier, by, t0, code) {          // code：等 /连接软件 时的连接码（界面上显示）
   clearTimeout(OFF.timer);
-  Object.assign(OFF, {status: 'wait', verifier, by, t0: t0 || Date.now(), err: ''});
+  Object.assign(OFF, {status: 'wait', verifier, by, t0: t0 || Date.now(), err: '', code: code || ''});
   OFF.paint && OFF.paint();
   const LIMIT = by === 'admin' ? 3600e3 : 600e3;
   let n = 0;
@@ -1114,6 +1148,9 @@ html:not([data-motion=full]) .fx-ld{animation:fx-ld-in var(--d-lite) linear 400m
 .fx-row>.fx-st{flex:1;margin-top:0;min-width:200px}
 .fx-pad{padding:16px 0}
 .fx-lead{margin:0;font-size:13px;line-height:1.65;color:var(--text-2)}
+.fx-hint{margin:14px 0 0;font-size:12px;line-height:1.6;color:var(--text-3,var(--text-2))}
+.fx-code{display:block;margin:10px 0 2px;font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.04em;
+  color:var(--text-1,var(--text));user-select:all;-webkit-user-select:all;word-break:break-all}
 /* 折叠按钮（▸） */
 .btn.fx-disc{display:inline-flex;align-items:center;gap:8px;padding:6px 10px;margin:2px 0 10px -10px;letter-spacing:.02em}
 .fx-chev{width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);

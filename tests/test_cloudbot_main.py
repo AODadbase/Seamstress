@@ -237,7 +237,7 @@ def test_link_cache_ttl_and_stale_on_error():
 def test_slash_command_definitions():
     cmds = RC.commands()
     names = [c["name"] for c in cmds]
-    assert names == ["link", "绑定", "unlink", "解绑"]
+    assert names == ["link", "绑定", "unlink", "解绑", "connect", "连接软件"]
     name_re = re.compile(r"^[-_\w]{1,32}$", re.U)
     for c in cmds:
         assert name_re.match(c["name"]) and 1 <= len(c["description"]) <= 100
@@ -245,7 +245,8 @@ def test_slash_command_definitions():
         for loc in (c.get("description_localizations") or {}).values():
             assert len(loc) <= 100
         for o in c.get("options") or []:
-            assert name_re.match(o["name"]) and len(o["description"]) <= 100 and o["required"] is False
+            assert name_re.match(o["name"]) and len(o["description"]) <= 100
+            assert o["required"] is (o["name"] in ("riot_id", "code"))      # 必填的在前面（Discord 要求）
             for loc in (o.get("description_localizations") or {}).values():
                 assert len(loc) <= 100
             assert len(o.get("choices") or []) <= 25
@@ -267,7 +268,7 @@ def test_register_puts_the_whole_list():
             return types.SimpleNamespace(status_code=200, json=lambda: json, text="")
     s = S()
     RC.register("tok", session=s)
-    assert s.put_url == "https://discord.com/api/v10/applications/500000000000000001/commands" and len(s.body) == 4
+    assert s.put_url == "https://discord.com/api/v10/applications/500000000000000001/commands" and len(s.body) == 6
     RC.register("tok", guild="111111111111111111", session=s)
     assert s.put_url.endswith("/guilds/111111111111111111/commands")
 

@@ -152,6 +152,7 @@ COIN_APIS = ("coins", "loan_repay")
 # 2.2 flow：设置页的一步连接 / 剪贴板识别（App._flow_api）
 FLOW_APIS = ("discord_setup", "discord_official_start", "discord_official_poll", "discord_official_channels", "clip_peek",
              "discord_official_link", "discord_official_unlink",       # 2.2 fix：发给管理员的链接 / 换服务器时吊销 key
+             "discord_official_code",                                    # 机器人已在服务器里：/连接软件 的连接码
              "discord_official_pending", "discord_official_pending_drop")   # 2.2 fix R2-S4：等管理员授权的待办存在后端（重启后接着等）
 # R2-S4：发给管理员后等他点链接的待办（verifier + 开始时间）存在数据目录的小文件里，1 小时过期；不进 settings / 预设 / 日志。
 OFFICIAL_PENDING_FILE = "official_pending.json"
@@ -702,7 +703,7 @@ class App:
         return os.path.join(config_mod.app_dir(), OFFICIAL_PENDING_FILE)
 
     def _off_pending(self) -> dict | None:
-        """→ {"verifier", "t0"（秒）} | None（没有 / 过期 / 读不懂；过期的顺手删掉）。"""
+        """→ {"verifier", "t0"（秒）, "code"} | None（没有 / 过期 / 读不懂；过期的顺手删掉）。code 非空 = 等 /连接软件。"""
         from . import discord_bot
         path = self._off_pending_path()
         try:
@@ -715,9 +716,10 @@ class App:
         if not ok:
             self._off_pending_set(None)
             return None
-        return {"verifier": str(p["verifier"]), "t0": float(p["t0"])}
+        code = str(p.get("code") or "")
+        return {"verifier": str(p["verifier"]), "t0": float(p["t0"]), "code": code if discord_bot.STATE_RE.match(code) else ""}
 
-    def _off_pending_set(self, verifier: str | None) -> None:
+    def _off_pending_set(self, verifier: str | None, code: str = "") -> None:
         from . import atomic
         path = self._off_pending_path()
         if not verifier:
@@ -726,7 +728,7 @@ class App:
             except OSError:
                 pass
             return
-        if not atomic.write_text(path, json.dumps({"verifier": verifier, "t0": time.time()})):
+        if not atomic.write_text(path, json.dumps({"verifier": verifier, "t0": time.time(), **({"code": code} if code else {})})):
             log.warning("等管理员授权的待办没存上（重启后需要重新发链接）")
 
     # ---------- 2.2 flow：一步连接（Discord）/ 剪贴板识别 ----------
@@ -742,7 +744,7 @@ class App:
                 # 顺手记下应用 id（邀请链接 / 语音"从 Discord 读取"用；不再让用户填）
                 config_mod.save_settings(self.cfg, {"discord_app_id": str(out["app_id"])}, None)
             return out
-        if name in ("discord_official_start", "discord_official_link"):
+        if name in ("discord_official_start", "discord_official_link", "discord_official_code"):
             # 官方机器人（2.2 fix B1，PKCE 式）：本机生成 verifier，链接里只放 state = sha256(verifier) 前 32 hex；
             # 轮询必须带 verifier（只在这台电脑上），看到链接的旁人拿不到 key。
             # start = 用系统浏览器打开授权页（自己是管理员）；link = 只给链接（"发给管理员"，界面复制成一段话）。
@@ -756,11 +758,14 @@ class App:
             if name == "discord_official_start":
                 webbrowser.open(url)
                 return {"ok": True, "verifier": verifier}
+            if name == "discord_official_code":  # 机器人已经在服务器里：自己在服务器里发 /连接软件 code:<state>，不用管理员
+                self._off_pending_set(verifier, state)   # 连接码也记下：重启后还显示"等 /连接软件"
+                return {"ok": True, "verifier": verifier, "code": state}
             self._off_pending_set(verifier)     # R2-S4：管理员可能一小时后才点：重启软件也接着等
             return {"ok": True, "verifier": verifier, "url": url}
         if name == "discord_official_pending":
             p = self._off_pending()
-            return {"ok": True, "pending": bool(p), **({"verifier": p["verifier"], "t0": int(p["t0"] * 1000)} if p else {})}
+            return {"ok": True, "pending": bool(p), **({"verifier": p["verifier"], "t0": int(p["t0"] * 1000), "code": p["code"]} if p else {})}
         if name == "discord_official_pending_drop":
             self._off_pending_set(None)
             return {"ok": True}
