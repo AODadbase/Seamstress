@@ -114,6 +114,16 @@ SETS["stress_allin"] = dict(SETS["final"], bet_frac=(0.15, 0.35), gambler_frac=(
 # collusion probe: every party member stakes the maximum on "both" every game (the B4 farming pattern)
 SETS["stress_both_farm"] = dict(SETS["final"], farm_both=True)
 SETS["stress_both_farm_v4a"] = dict(SETS["v4a"], farm_both=True)
+# 名人堂分层（REGROUP.md，George 2026-12-18）：四档 黑铁 / 铂金 / 钻石 / 宗师 45 / 33 / 18 / 9，3 个免费黑铁（装上就有 /
+# 走完教程 / 第 1 局，不花钱、不算额度），价格 300 / 900 / 2,400 / 4,800，单挑基础注 30 / 90 / 150 / 240。贷款额度的
+# 称号部分按 E.10 旧三档（黑铁 20 / 铂金 60 / 钻石和宗师 150）。其余同 final。
+SETS["hof4"] = dict(SETS["final"], tiers4=True, price=(300, 900, 2400, 4800), duel_base=(30, 90, 150, 240),
+                    loan_per_title=(20, 60, 150, 150), title_count=(45, 33, 18, 9), free_titles=3, tutorial_share=0.7)
+# 成就重标（主线 3：棱彩约 254 → 843 条）：ach_rarity="new" 时解锁档位按新占比抽（achgen.tier_shares 的新 / 旧比值）
+SETS["final_new"] = dict(SETS["final"], ach_rarity="new")
+SETS["hof4_new"] = dict(SETS["hof4"], ach_rarity="new")
+# achgen.tier_shares("new") / tier_shares("old")，按条数（tests/test_econ_p5.py 核对和仓库一致）：(黄金, 棱彩)
+RARITY_RATIO = {"personal": (1.0102, 2.4731), "team": (1.0022, 6.0857)}
 
 MARKETS = ("dmg", "tank", "both")
 SRC: dict = {}
@@ -216,6 +226,7 @@ class Player:
     n_ach: list = field(default_factory=lambda: [0, 0, 0])   # unlocked by tier (all kinds)
     titles: list = field(default_factory=lambda: [0, 0, 0])
     first_title_day: list = field(default_factory=lambda: [None, None, None])
+    free: int = 0                 # hof4：发的免费黑铁（不花钱、不算额度）
     music_today: int = 0
     party_today: int = 0
     # stats
@@ -275,7 +286,7 @@ class Player:
 def make_group(rng, p, gid):
     out = []
     for i in range(5):
-        out.append(Player(
+        out.append(_tiers4(rng, p, Player(
             pid=gid * 10 + i,
             gambler=rng.random() < p["gambler_share"],
             games_mean=rng.choice([1.5, 2, 3, 3, 4, 5]),
@@ -284,8 +295,17 @@ def make_group(rng, p, gid):
             skill_tank=rng.gauss(0, 0.35),
             bal=p["start"],
             collector=rng.random() < 0.4,
-        ))
+        )))
     return out
+
+
+def _tiers4(rng, p, pl: Player) -> Player:
+    """hof4：四档的计数，峡谷新兵装上就有，新锐按走完教程的比例发（新锐的抽签只在 hof4 里耗随机数）。"""
+    if p.get("tiers4"):
+        pl.titles, pl.first_title_day = [0, 0, 0, 0], [None] * 4
+        pl.owned = {0: set(), 1: set(), 2: set(), 3: set()}
+        pl.free = 1 + (rng.random() < p["tutorial_share"])
+    return pl
 
 
 def unlock(pl: Player, kind: str, tier: int, p, day):
@@ -293,14 +313,25 @@ def unlock(pl: Player, kind: str, tier: int, p, day):
     pl.income(p["unlock"][kind][tier], p, "unlock_" + kind)
 
 
-def tier_draw(rng, frac_done):
+def tier_draw(rng, frac_done, ratio=None):
     pp = 0.06 + 0.12 * frac_done
     pg = 0.28 + 0.10 * frac_done
+    if ratio:                                          # ach_rarity="new"：黄金 / 棱彩按新旧占比放大，合计封顶 .95
+        pg, pp = pg * ratio[0], pp * ratio[1]
+        if pp + pg > .95:
+            k = .95 / (pp + pg)
+            pg, pp = pg * k, pp * k
     r = rng.random()
     return 2 if r < pp else 1 if r < pp + pg else 0
 
 
+def _ratio(p, kind):
+    return RARITY_RATIO[kind] if p.get("ach_rarity", "old") == "new" else None
+
+
 def play_game(rng, pl: Player, p, day, party: bool):
+    if p.get("tiers4") and pl.games == 0 and pl.free < p["free_titles"]:
+        pl.free += 1                                   # 兵线行者：第 1 局
     pl.games += 1
     if party:
         pl.pgames += 1
@@ -324,12 +355,12 @@ def play_game(rng, pl: Player, p, day, party: bool):
     target = 330 * (1 - math.exp(-pl.games / 450)) + 4 * (1 - math.exp(-pl.games / 6))
     while pl.u_personal + 1 <= target:
         pl.u_personal += 1
-        unlock(pl, "personal", tier_draw(rng, pl.u_personal / 420), p, day)
+        unlock(pl, "personal", tier_draw(rng, pl.u_personal / 420, _ratio(p, "personal")), p, day)
     if party:
         target = 520 * (1 - math.exp(-pl.pgames / 380)) + 3 * (1 - math.exp(-pl.pgames / 4))
         while pl.u_team + 1 <= target:
             pl.u_team += 1
-            unlock(pl, "team", tier_draw(rng, pl.u_team / 1100), p, day)
+            unlock(pl, "team", tier_draw(rng, pl.u_team / 1100, _ratio(p, "team")), p, day)
     # hidden (personal + team hand-written): ~0.03/game decaying
     if pl.u_hidden < 103 and rng.random() < 0.035 * (1 - pl.u_hidden / 103):
         pl.u_hidden += 1
@@ -506,7 +537,7 @@ def run_duels(rng, party: list[Player], p, day, holds: dict, stats):
                 if rng.random() < (0.5 if pl.gambler else 0.15) and pl.bal >= cost:
                     challengers.append(pl)
                 elif rng.random() < 0.3:                            # switch to another owned title
-                    others = [(t, i) for t in range(3) for i in pl.owned[t] if (t, i) != title]
+                    others = [(t, i) for t in range(len(pl.titles)) for i in pl.owned[t] if (t, i) != title]
                     if others:
                         pl.equip = rng.choice(others)
             if not challengers:
@@ -553,7 +584,56 @@ def eligible(pl: Player):
     return (min(46, 12 + u // 12), min(36, max(0, (u - 120) // 15)), min(22, max(0, (u - 300) // 30)))
 
 
+def eligible4(pl: Player):
+    """hof4：每档已满足条件、可以买的称号数（不含 3 个免费黑铁）。黑铁每个 1 个白银成就；铂金 / 钻石沿用 final 的黄金 /
+    棱彩曲线（条件难度相当：REGROUP 的铂金 2–3 个成就 ≈ 旧黄金，钻石 3 个 ≈ 旧棱彩）；宗师还要至少 1 个隐藏成就，起点更晚。"""
+    u = pl.ach_total()
+    t0 = min(9, max(0, (u - 450) // 60)) if pl.u_hidden >= 1 else 0
+    return (min(42, 9 + u // 12), min(33, max(0, (u - 120) // 15)), min(18, max(0, (u - 300) // 30)), t0)
+
+
+def shop4(rng, pl: Player, p, day):
+    """hof4 的购买：先高档（要已有下一档的称号），收藏型玩家为高档攒钱；黑铁有软上限（前期不把钱全花在黑铁上）。"""
+    if pl.debt > 0:
+        if pl.bal >= pl.debt + 150:
+            pl.bal -= pl.debt
+            pl._repay(pl.debt)
+        else:
+            return
+    el = eligible4(pl)
+    pr = p["price"]
+    t = None
+    for k in (3, 2):                                   # 宗师 / 钻石：要已有下一档
+        if el[k] > pl.titles[k] and pl.titles[k - 1] >= 1:
+            if pl.bal >= pr[k] + 150 and rng.random() < 0.6:
+                t = k
+                break
+            if pl.collector:
+                return                                 # 攒钱
+    if t is None:
+        if el[1] > pl.titles[1] and pl.bal >= pr[1] + 150 and rng.random() < 0.5:
+            t = 1
+        elif el[0] > pl.titles[0] and pl.titles[0] < 3 + day // 15 and pl.bal >= pr[0] + 200 and rng.random() < 0.35:
+            t = 0
+        else:
+            return
+    pl.bal -= pr[t]
+    SRC["-titles"] = SRC.get("-titles", 0) + pr[t]
+    pl.titles[t] += 1
+    n_cat = p["title_count"][t]
+    free = [i for i in range(n_cat) if i not in pl.owned[t]]
+    if free and p.get("duels"):
+        idx = rng.choices(free, weights=[1.0 / (i + 1) for i in free])[0]
+        pl.owned[t].add(idx)
+        if pl.equip is None or t >= pl.equip[0] or rng.random() < 0.3:
+            pl.equip = (t, idx)
+    if pl.first_title_day[t] is None:
+        pl.first_title_day[t] = day
+
+
 def shop(rng, pl: Player, p, day):
+    if p.get("tiers4"):
+        return shop4(rng, pl, p, day)
     if pl.debt > 0:
         # manual repay when comfortably able
         if pl.bal >= pl.debt + 150:
@@ -637,6 +717,8 @@ def simulate(p, groups=300, days=200, seed=1):
             for pl in grp:
                 if pl.bal < p["min_stake"] and pl.loan_room(p) < p["min_stake"]:
                     pl.dry_days += 1
+                if day == 30 and p.get("tiers4"):
+                    stats.setdefault("owned30", []).append(sum(pl.titles) + pl.free)
                 if day in snap:
                     snap[day].append(pl.bal)
                     debt_snap[day].append(pl.debt)
@@ -666,8 +748,9 @@ def report(name, p, groups, days, seed):
         lines.append(f"| {d} | {pct(b, .1):.0f} | {pct(b, .5):.0f} | {pct(b, .9):.0f} | "
                      f"{100 * len(debtors) / n:.1f}% | {pct(debtors, .5) if debtors else 0:.0f} |")
     stake = [pl.stake_sum / pl.bets for pl in players if pl.bets]
-    ft = [[pl.first_title_day[t] for pl in players if pl.first_title_day[t] is not None] for t in range(3)]
-    owned = [sum(pl.titles) for pl in players]
+    nt = len(players[0].titles)
+    ft = [[pl.first_title_day[t] for pl in players if pl.first_title_day[t] is not None] for t in range(nt)]
+    owned = [sum(pl.titles) + pl.free for pl in players]
     ach = [pl.ach_total() for pl in players]
     lines += ["",
               f"- coins per bet (avg stake per market entry): median {pct(stake, .5):.0f}, p10 {pct(stake, .1):.0f}, p90 {pct(stake, .9):.0f}",
@@ -677,9 +760,11 @@ def report(name, p, groups, days, seed):
               f"- player-days 'dry' (balance < min stake and no loan room): {100 * sum(pl.dry_days for pl in players) / (n * days):.2f}%",
               "- first title day (median / p90 / % who ever bought): " + "; ".join(
                   f"{nm} {pct(ft[t], .5):.0f} / {pct(ft[t], .9):.0f} / {100 * len(ft[t]) / n:.0f}%" if ft[t] else f"{nm} - / - / 0%"
-                  for t, nm in enumerate(("silver", "gold", "prismatic"))),
+                  for t, nm in enumerate(("silver", "gold", "prismatic") if nt == 3 else ("iron", "platinum", "diamond", "master"))),
               "- flows per player per day: " + ", ".join(f"{k} {v / (n * days):.2f}" for k, v in sorted(SRC.items())),
               f"- titles owned at day {days}: median {pct(owned, .5):.0f}, p90 {pct(owned, .9):.0f}; achievements unlocked: median {pct(ach, .5):.0f}",
+              *([f"- titles owned at day 30 (incl. free): median {pct(stats['owned30'], .5):.0f}, p10 {pct(stats['owned30'], .1):.0f}, p90 {pct(stats['owned30'], .9):.0f}"]
+                if stats.get("owned30") else []),
               f"- duels: {stats['duels']} duel stakes ({stats['duels'] / (n * days):.3f} per player-day); "
               f"players who ever duelled {100 * sum(1 for pl in players if pl.duels) / n:.0f}%; "
               f"median duel stake {pct([pl.duel_stake_sum / pl.duels for pl in players if pl.duels], .5) if any(pl.duels for pl in players) else 0:.0f}",
@@ -720,12 +805,19 @@ def main(argv):
         return
     names = [a for a in argv if not a.startswith("--")]
     kw = {"groups": 300, "days": 200, "seed": 1}
+    rarity = None
     for i, a in enumerate(argv):
         if a.startswith("--") and i + 1 < len(argv):
-            kw[a[2:]] = int(argv[i + 1])
+            if a == "--ach-rarity":                    # old | new：成就重标前 / 后的档位占比（套到所有选中的 set 上）
+                rarity = argv[i + 1]
+                if rarity not in ("old", "new"):
+                    raise SystemExit("--ach-rarity old|new")
+            else:
+                kw[a[2:]] = int(argv[i + 1])
             names = [x for x in names if x != argv[i + 1]]
     for nm in names or list(SETS):
-        print(report(nm, SETS[nm], kw["groups"], kw["days"], kw["seed"]))
+        p = SETS[nm] if rarity is None else dict(SETS[nm], ach_rarity=rarity)
+        print(report(nm + (f" / ach-rarity {rarity}" if rarity else ""), p, kw["groups"], kw["days"], kw["seed"]))
 
 
 if __name__ == "__main__":

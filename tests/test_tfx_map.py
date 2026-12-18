@@ -24,7 +24,7 @@ def _rows():
 def test_generator_self_check_passes():
     rows, rep = _rows()
     assert G.check(rows, rep) == []
-    assert rep["count"] == len(FC.IDS) == 104
+    assert rep["count"] == len(FC.IDS) - len(G.PENDING) == 104
 
 
 def test_committed_map_is_up_to_date():
@@ -38,7 +38,7 @@ def test_map_ids_and_tiers_match_catalog():
         src = f.read()
     body = src[src.index("T:{") + 2: src.rindex("}}")]
     T = json.loads(body + "}")
-    assert list(T) == list(FC.IDS)
+    assert list(T) == [t for t in FC.IDS if t not in G.PENDING] and G.PENDING <= set(FC.IDS)
     F = json.loads(re.search(r"F:(\[[^\]]*\])", src).group(1))
     ti = F.index("tier")
     for tid, row in T.items():

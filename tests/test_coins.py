@@ -306,7 +306,7 @@ def test_state_view_and_coin_events(tmp_path):
 
 
 def test_meta_view_and_fame_total(tmp_path):
-    assert coins.FAME_TOTAL == 104
+    assert coins.FAME_TOTAL == 105
     c, _ = mk(tmp_path)
     c.welcome()
     c.buy_title("hf_pin", 300, "斥候", "The Scout")
@@ -315,7 +315,7 @@ def test_meta_view_and_fame_total(tmp_path):
     assert e.value.code == "owned"
     m = c.meta_view()
     assert m == {"balance": 900, "peak": 1200, "peak_earned": 0, "loan": {"loans": 0, "clean": 0, "max_hits": 0, "capped": 0, "comeback": 0},
-                 "fame_bought": 1, "fame_won": 0, "fame_hold_days": 0, "music_sec": 0,      # P4a：META 用的字段
+                 "fame_bought": 1, "fame_owned": 1, "fame_won": 0, "fame_hold_days": 0, "music_sec": 0,      # P4a：META 用的字段
                  "tarot_days": 0, "tarot_run": 0, "launch_run": 0,
                  "music_today_sec": 0, "tarot_fated": 0, "tarot_midnight": 0, "rags": 0}    # P4b：手写隐藏的 META
     m["loan"]["loans"] = 99                                     # 只读：返回的是拷贝
@@ -329,3 +329,24 @@ def test_coin_error_goes_through_api_envelope():
     def f():
         raise coins.CoinError("insufficient", need=40, loan_room=420)
     assert app.envelope(f) == {"ok": False, "error": "insufficient", "extra": {"need": 40, "loan_room": 420}}
+
+
+def test_grant_titles_free_and_not_counted_as_bought(tmp_path):
+    """名人堂分层：发的免费称号进 owned 和 fame.gifts，0 币流水、不动余额；幂等；不算"买的"（称号数成就、贷款额度），
+    "拥有全部"照算（fame_owned）。以前花钱买过的同一个称号不会被记成"发的"。"""
+    c, _ = mk(tmp_path)
+    c.welcome()
+    bal = c.balance
+    assert c.grant_titles(["hf_thimble", "hf_basting"]) == ["hf_thimble", "hf_basting"]
+    assert c.grant_titles(["hf_thimble"]) == []
+    f = c.fame_state()
+    assert f["owned"] == ["hf_thimble", "hf_basting"] and f["gifts"] == ["hf_thimble", "hf_basting"] and c.balance == bal
+    rows = [e for e in c.data["log"] if e["kind"] == "fame_gift"]
+    assert len(rows) == 2 and all(e["amount"] == 0 for e in rows)
+    c.buy_title("hf_spool", 300, "兵线行者", "Wave Walker")            # 老用户以前买过
+    assert c.grant_titles(["hf_spool"]) == [] and "hf_spool" not in c.fame_state()["gifts"]
+    m = c.meta_view()
+    assert m["fame_bought"] == 1 and m["fame_owned"] == 3
+    assert c.fame_migrated() == 1
+    c.mark_fame_migrated()
+    assert c.fame_migrated() == 2

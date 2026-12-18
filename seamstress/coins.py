@@ -64,7 +64,7 @@ LOAN_INTEREST_CAP = 0.5           # × 原始本金 orig
 LOAN_GRACE_SEC = 3600             # 欠款形成不足 1 小时的那次换日不计息
 AUTO_REPAY = 0.5                  # 正收入的 50% 先还欠款
 ONE_LOAN = True                   # 有欠款不能再借
-FAME_TOTAL = 104                  # 名人堂称号总数（E.10；fame_catalog 数量一致性测试在 P5）
+FAME_TOTAL = 105                  # 名人堂称号总数（分层版加了乱斗之王；fame_catalog 数量一致性在 import 时核对）
 LOG_MAX = 200
 EVENTS_MAX = 50
 
@@ -1133,6 +1133,36 @@ class Coins:
             self._save()
             return self.data["balance"]
 
+    def grant_titles(self, title_ids, names: dict | None = None) -> list:
+        """免费名人堂称号（名人堂分层：装上就有 / 走完教程 / 第 1 局）：没有的加进 owned 并记进 fame.gifts，0 币流水，
+        不动余额。已有的跳过（幂等；以前花钱买的照旧算买的）；返回这次新发的 id。names = {id: (zh, en)}（流水文字）。
+        发的称号不算"买的"：不计入称号数成就（fame_bought）和贷款额度（CoinHub.limit_source），"拥有全部"照算。"""
+        names = names or {}
+        with self.lock:
+            self._begin()
+            f = self.data["fame"]
+            new = [t for t in dict.fromkeys(title_ids or ()) if t and t not in f["owned"]]
+            for t in new:
+                zh, en = names.get(t, (t, t))
+                f["owned"].append(t)
+                f.setdefault("gifts", []).append(t)
+                self._log("fame_gift", 0, f"获得名人堂称号「{zh}」", f'Received Hall of Fame title "{en}"', event=False)
+            if new:
+                self._save()
+            return new
+
+    def fame_migrated(self) -> int:
+        """名人堂存档版本：缺省 = 1（三档时代）；分层迁移做完写 2。"""
+        with self.lock:
+            self._begin()
+            return int(self.data["fame"].get("v", 1) or 1)
+
+    def mark_fame_migrated(self, v: int = 2) -> None:
+        with self.lock:
+            self._begin()
+            self.data["fame"]["v"] = int(v)
+            self._save()
+
     # ---- 读接口 ----
     @property
     def balance(self) -> int:
@@ -1231,7 +1261,8 @@ class Coins:
         return {"balance": self.data["balance"], "peak": self.data.get("peak", 0),
                 "peak_earned": int(self.data.get("peak_earned", 0) or 0),
                 "loan": dict(self.data["loan"]["stats"]),
-                "fame_bought": len(f["owned"]),
+                "fame_bought": len(set(f["owned"]) - set(f.get("gifts") or ())),     # 发的免费称号不算
+                "fame_owned": len(f["owned"]),
                 # P4a（B.9 / B.12.3 META）：单挑胜场、占有天数、陪伴类计数
                 "fame_won": int(f["stats"].get("won", 0)), "fame_hold_days": len(f["stats"].get("hold_days") or []),
                 "music_sec": int(self.data.get("music_total_sec", 0)),

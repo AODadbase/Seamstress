@@ -170,7 +170,7 @@ def test_app_api_branches(tmp_path):
 def test_start_fresh_install_welcome_1200(tmp_path):
     hub, clk = mk(tmp_path)
     assert hub.start() == 1210
-    assert kinds(hub) == ["start", "launch"] and hub.coins.data["welcome"] == "start"
+    assert kinds(hub) == ["start", "launch", "fame_gift"] and hub.coins.data["welcome"] == "start"   # 峡谷新兵：装上就有
     assert hub.coins.data["gift"] == 1200 and hub.coins.data["peak_earned"] == 10
     assert "coin_peak_1000" not in ((hub.hof._me() or {}).get("ach") or {})           # gate P4d 条件 2：开张礼不算"赚到"
     again = reopen(tmp_path, clk)                         # 已领过：同一天重启什么都不发

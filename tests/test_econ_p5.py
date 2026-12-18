@@ -10,7 +10,7 @@ from collections import Counter
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from seamstress import coins, fame  # noqa: E402
+from seamstress import achgen as A, coins, fame  # noqa: E402
 from seamstress import fame_catalog as FC  # noqa: E402
 from seamstress.postgame import PlayerLine, Report  # noqa: E402
 
@@ -27,13 +27,18 @@ def sim():
 
 
 def test_fame_catalog_count_equals_fame_total():
-    assert len(FC.TITLES) == len(FC.BY_ID) == coins.FAME_TOTAL == 104
+    assert len(FC.TITLES) == len(FC.BY_ID) == coins.FAME_TOTAL == 105
 
 
 def test_constants_match_final(sim):
+    """名人堂分层：价格 / 单挑基础注 == econ_sim `hof4`（四档）；其余经济常量仍是 `final`。"""
+    p = sim.SETS["hof4"]
+    assert tuple(FC.PRICE[t] for t in FC.FAME_TIERS) == tuple(p["price"]) == (300, 900, 2400, 4800)
+    assert tuple(FC.DUEL_BASE[t] for t in FC.FAME_TIERS) == tuple(p["duel_base"]) == (30, 90, 150, 240)
+    assert len(FC.FREE) == p["free_titles"] == 3
+    assert {k: v for k, v in p.items() if k not in sim.SETS["final"] or k in ("price", "duel_base", "loan_per_title")} == \
+        {k: p[k] for k in ("tiers4", "price", "duel_base", "loan_per_title", "title_count", "free_titles", "tutorial_share")}
     p = sim.SETS["final"]
-    assert tuple(FC.PRICE[t] for t in FC.TIERS) == tuple(p["price"]) == (300, 800, 2400)
-    assert tuple(FC.DUEL_BASE[t] for t in FC.TIERS) == tuple(p["duel_base"]) == (30, 80, 150)
     assert FC.REMATCH_CAP == p["rematch_cap"] == coins.MAX_STAKE == 300
     assert fame.PRICE is FC.PRICE and fame.DUEL_BASE is FC.DUEL_BASE and fame.REMATCH_CAP == FC.REMATCH_CAP
     assert (coins.BET_FEE, coins.BET_FEE_MIN) == (p["fee_rate"], p["fee_min"]) == (0.05, 1)
@@ -41,10 +46,24 @@ def test_constants_match_final(sim):
 
 
 def test_tier_counts_match_sim_shop(sim):
-    c = Counter(FC.rarity(t) for t in FC.IDS)
+    c = Counter(FC.tier(t) for t in FC.IDS)
+    assert tuple(sim.SETS["hof4"]["title_count"]) == tuple(c[t] for t in FC.FAME_TIERS) == (45, 33, 18, 9)
     big = sim.Player.__new__(sim.Player)
     big.ach_total = lambda: 10 ** 6
-    assert sim.eligible(big) == (c["silver"], c["gold"], c["prism"]) == (46, 36, 22)
+    big.u_hidden = 1
+    assert sim.eligible4(big) == (c["T3"] - len(FC.FREE), c["T2"], c["T1"], c["T0"])     # 免费的 3 个不卖
+    # 贷款额度按 E.10 旧三档：econ_sim 的每档额度 == coins.LOAN_PER_TITLE 按旧档位展开
+    legacy = {FC.T3: "silver", FC.T2: "gold", FC.T1: "prism", FC.T0: "prism"}
+    per = dict(zip(("silver", "gold", "prism"), coins.LOAN_PER_TITLE))
+    assert tuple(sim.SETS["hof4"]["loan_per_title"]) == tuple(per[legacy[t]] for t in FC.FAME_TIERS)
+
+
+def test_rarity_ratio_matches_achgen(sim):
+    """econ_sim 不 import 仓库（设计目录里也要能跑），新旧档位比值是抄进去的：和 achgen.tier_shares 一致。"""
+    old, new = A.tier_shares("old"), A.tier_shares("new")
+    for kind in ("personal", "team"):
+        want = (new[kind][1] / old[kind][1], new[kind][2] / old[kind][2])
+        assert all(abs(a - b) < 1e-3 for a, b in zip(sim.RARITY_RATIO[kind], want)), (kind, want)
 
 
 def _pl(pid, ranks, me=False):

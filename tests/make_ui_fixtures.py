@@ -947,15 +947,16 @@ def fame_catalog(owned=(), unlocked_all=False):
                                  "en": "A Thousand Cuts", "got": unlocked_all, "have": 1000 if unlocked_all else 812, "need": 1000}]
         if id_ == "hf_prism_crown":
             req.append({"kind": "hidden", "zh": "？？？", "en": "???", "got": unlocked_all, "have": 1 if unlocked_all else 0, "need": 1})
-        rows.append({"id": id_, "zh": zh, "en": en, "rarity": rar, "price": price, "owned": id_ in owned,
-                     "unlocked": start or unlocked_all, "req": req})
+        tier = {"silver": "T3", "gold": "T2", "prism": "T1"}[rar]      # 名人堂分层：tier 是四档，rarity 是 E.10 旧三档
+        rows.append({"id": id_, "zh": zh, "en": en, "tier": tier, "rarity": rar, "price": price, "free": False,
+                     "owned": id_ in owned, "unlocked": start or unlocked_all, "req": req})
     return rows
 
 
 def fame_view(owned=("hf_shears",), equipped="hf_shears", balance=1240, blocked="", status=None, unlocked_all=False):
     cat = fame_catalog(owned, unlocked_all)
     return {"balance": balance, "day": DAY, "equipped": equipped, "blocked": blocked,
-            "counts": {"owned": len(owned), "unlocked": sum(1 for c in cat if c["unlocked"]) + 26, "total": 104},
+            "counts": {"owned": len(owned), "unlocked": sum(1 for c in cat if c["unlocked"]) + 26, "total": 105},
             "catalog": cat, "status": status}
 
 

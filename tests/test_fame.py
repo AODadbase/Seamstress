@@ -73,19 +73,34 @@ def same_keys(mine, want, path="data"):
 
 # ---------------------------------------------------------------- 目录
 def test_catalog_counts_prices_and_starters():
-    assert len(FC.TITLES) == len(FC.IDS) == len(set(FC.IDS)) == coins.FAME_TOTAL == 104
-    by = {r: [t for t in FC.TITLES if t[3] == r] for r in FC.TIERS}
-    assert [len(by[r]) for r in FC.TIERS] == [46, 36, 22]
+    """名人堂分层（REGROUP.md）：105 个，黑铁 45 / 铂金 33 / 钻石 18 / 宗师 9；只有 3 个免费黑铁没有条件，其余都要先达成再买。"""
+    assert len(FC.TITLES) == len(FC.IDS) == len(set(FC.IDS)) == coins.FAME_TOTAL == 105
+    by = {r: [t for t in FC.TITLES if t[3] == r] for r in FC.FAME_TIERS}
+    assert [len(by[r]) for r in FC.FAME_TIERS] == [45, 33, 18, 9]
     starters = [t[0] for t in FC.TITLES if not t[4]]
-    assert len(starters) == 12 and all(FC.rarity(t) == A.SIL for t in starters)
-    assert sum(1 for t in FC.TITLES if t[4]) == 92
-    assert starters == ["hf_thimble", "hf_basting", "hf_spool", "hf_patch", "hf_pin", "hf_hem", "hf_button", "hf_tape",
-                        "hf_chalk", "hf_knot", "hf_lint", "hf_apron"]
+    assert starters == list(FC.FREE) == ["hf_thimble", "hf_basting", "hf_spool"]
+    assert all(FC.tier(t) == FC.T3 and FC.get(t)["free"] for t in starters)
+    assert FC.get("hf_knot")["req"] and not FC.get("hf_knot")["free"]          # 战友改成付费（组排一档）
     for tid in FC.IDS:
         e = FC.get(tid)
-        assert tid.startswith("hf_") and e["price"] == {"silver": 300, "gold": 800, "prism": 2400}[e["rarity"]]
-        assert e["duel_base"] == {"silver": 30, "gold": 80, "prism": 150}[e["rarity"]]
+        assert tid.startswith("hf_") and e["price"] == {"T3": 300, "T2": 900, "T1": 2400, "T0": 4800}[e["tier"]]
+        assert e["duel_base"] == {"T3": 30, "T2": 90, "T1": 150, "T0": 240}[e["tier"]]
+        if e["tier"] == FC.T2:
+            assert len(e["req"]) >= 2, tid                                    # 铂金 2–3 个成就
     assert FC.REMATCH_CAP == coins.MAX_STAKE == 300
+    # 老称号的 E.10 三档（贷款额度、横幅特效还读它）不变：升档的 4 个保持原值，乱斗之王按档位推出棱彩
+    assert [FC.rarity(t) for t in ("hf_loom", "hf_couture", "hf_dragon_robe", "hf_baron_mantle", "hf_aram_king")] == \
+        [A.SIL, A.GLD, A.GLD, A.GLD, A.PRM]
+    assert FC.check() == []
+
+
+def test_price_may_float_within_tier_but_not_cross(monkeypatch):
+    """档内可以浮动，越过相邻档的基准价 → import 自检报错。"""
+    monkeypatch.setattr(FC, "PRICE_OF", {"hf_cape": 1200})
+    FC._self_check()
+    monkeypatch.setattr(FC, "PRICE_OF", {"hf_cape": 2400})
+    with pytest.raises(RuntimeError):
+        FC._self_check()
 
 
 def test_names_do_not_clash_with_achievements_or_titles():
@@ -132,20 +147,24 @@ def test_conditions_satisfied_unsatisfied_and_progress(tmp_path):
     r = fame.req_rows("hf_shears", ctx)[0]
     assert r == {"kind": "family", "family": "kills", "tier": "gold", "id": e["id"], "zh": e["zh"], "en": e["en"],
                  "got": False, "have": e["need"] - 1, "need": e["need"]}
-    assert not fame.is_unlocked("hf_shears", ctx) and fame.is_unlocked("hf_pin", ctx)
+    assert not fame.is_unlocked("hf_shears", ctx) and not fame.is_unlocked("hf_pin", ctx)
+    grant(hof, "wkill_50")                                     # 斥候：排眼新手
+    assert fame.is_unlocked("hf_pin", fame.AchCtx.of(hof))
     grant(hof, e["id"], counters={e["counter"]: e["need"] + 5})
     ctx = fame.AchCtx.of(hof)
     assert fame.req_rows("hf_shears", ctx)[0]["got"] and fame.is_unlocked("hf_shears", ctx)
-    # own:gold:3 + a:fame_hold_7
-    assert [x["got"] for x in fame.req_rows("hf_crowned", ctx, ["hf_couture", "hf_cape"])] == [False, False]
-    grant(hof, "fame_hold_7")
+    # a:fame_hold_7 + own:T2:3（铂金或更高档）+ a:fame_duel_10
+    assert [x["got"] for x in fame.req_rows("hf_crowned", ctx, ["hf_couture", "hf_cape"])] == [False, False, False]
+    grant(hof, "fame_hold_7", "fame_duel_10")
     ctx = fame.AchCtx.of(hof)
-    assert not fame.is_unlocked("hf_crowned", ctx, ["hf_couture", "hf_cape", "hf_pin"])
-    assert fame.is_unlocked("hf_crowned", ctx, ["hf_couture", "hf_cape", "hf_runway"])
+    assert not fame.is_unlocked("hf_crowned", ctx, ["hf_couture", "hf_cape", "hf_pin"])       # 黑铁不算
+    assert fame.is_unlocked("hf_crowned", ctx, ["hf_couture", "hf_cape", "hf_runway"])        # 钻石 + 铂金 ×2
     # cs:Gwen —— 格温的彩蛋（按 alias 找 cid）
     sec = fame.req_rows("hf_little_seamstress", ctx)[0]
     assert sec["kind"] == "secret" and sec["cid"] == GWEN and sec["zh"] == "格温的彩蛋" and not sec["got"]
     grant(hof, f"cs_secret@{GWEN}")
+    assert not fame.is_unlocked("hf_little_seamstress", fame.AchCtx.of(hof))   # 宗师：还要彩蛋猎人 5
+    grant(hof, "cm_secret_5")
     assert fame.is_unlocked("hf_little_seamstress", fame.AchCtx.of(hof))
     # n:hidden:15
     hid = sorted(A.HIDDEN_LIST)[:15]
@@ -202,13 +221,16 @@ def test_fame_view_shape_matches_fixture(tmp_path):
     hid_w = next(x for c in want["catalog"] for x in c["req"] if x["kind"] == "hidden")
     hid = next(x for c in v["catalog"] for x in c["req"] if x["kind"] == "hidden")
     assert set(hid) == set(hid_w)
-    assert v["counts"] == {"owned": 0, "unlocked": 12, "total": 104} and v["blocked"] == "" and v["status"] is None
+    assert v["counts"] == {"owned": 1, "unlocked": 1, "total": 105} and v["blocked"] == "" and v["status"] is None
     assert [c["id"] for c in v["catalog"]] == list(FC.IDS) and v["balance"] == 1210
+    first = v["catalog"][0]                                    # 峡谷新兵：装上就有，免费、不能买
+    assert first["owned"] and first["free"] and first["tier"] == "T3" and first["req"][0]["kind"] == "free"
 
 
 def test_buy_errors_and_atomic_write(tmp_path):
     hub, clk = mk(tmp_path)
     hub.start()
+    grant(hub.hof, "wkill_50", "taken_100k")                   # 斥候、守线人的条件
     assert call(hub, "fame_buy", {"id": "hf_nope"}) == fx("fame_buy.unknown")
     assert call(hub, "fame_buy", {"id": "hf_shears"}) == fx("fame_buy.locked")
     ok = call(hub, "fame_buy", {"id": "hf_pin"})
@@ -233,12 +255,13 @@ def test_buy_errors_and_atomic_write(tmp_path):
     ln.update(principal=50, orig=50, since=int(clk()) - 7200, last_charge_day=hub.coins.data["day"])
     assert call(hub, "fame_buy", {"id": "hf_hem"}) == fx("fame_buy.in_debt")
     v = call(hub, "fame_view")["data"]
-    assert v["blocked"] == "debt" and v["counts"]["owned"] == 1
+    assert v["blocked"] == "debt" and v["counts"]["owned"] == 2              # 斥候 + 免费的峡谷新兵
 
 
 def test_equip_and_unequip(tmp_path):
     hub, _ = mk(tmp_path)
     hub.start()
+    grant(hub.hof, "wkill_50")
     assert call(hub, "fame_equip", {"id": "hf_pin"}) == fx("fame_equip.not_owned")
     call(hub, "fame_buy", {"id": "hf_pin"})
     r = call(hub, "fame_equip", {"id": "hf_pin"})
@@ -409,7 +432,8 @@ def test_rematch_cost_doubles_and_caps():
     assert chain == [60, 120, 240, 300, 300]
     assert fame.rematch_cost("hf_fleece", {"stake": 150}) == 300
     assert fame.rematch_cost("hf_pin", {"stake": 0}) == 0
-    assert fame.auto_stake("hf_couture", 1000) == 80 and fame.auto_stake("hf_couture", 25) == 25
+    assert fame.auto_stake("hf_cape", 1000) == 90 and fame.auto_stake("hf_cape", 25) == 25
+    assert fame.auto_stake("hf_couture", 1000) == 150 and fame.auto_stake("hf_aram_king", 1000) == 240
     assert fame.auto_stake("hf_fleece", 1000, enabled=False) == 0 and fame.auto_stake("hf_pin", 0) == 0
 
 
@@ -480,6 +504,7 @@ def test_duel_void_refunds_and_loss(tmp_path):
 def test_rematch_endpoint(tmp_path):
     hub, _ = mk(tmp_path)
     hub.start()
+    grant(hub.hof, "wkill_50")
     call(hub, "fame_buy", {"id": "hf_pin"})
     call(hub, "fame_equip", {"id": "hf_pin"})
     assert call(hub, "fame_rematch", {"title": "hf_pin"}) == fx("fame_rematch.no_duel")
@@ -605,11 +630,11 @@ def test_titles_have_names_only(tmp_path):
     assert not hasattr(FC, "FLAVOR") and not hasattr(FC, "flavor")
     zh = [FC.get(t)["zh"] for t in FC.IDS]
     en = [FC.get(t)["en"] for t in FC.IDS]
-    assert len(set(zh)) == len(set(en)) == 104
+    assert len(set(zh)) == len(set(en)) == 105
     assert all(z.strip() and len(z) <= 6 for z in zh) and all(e.strip() and len(e) <= 22 for e in en)
     hub, _ = mk(tmp_path)
     cards = hub.fame_view()["catalog"]
-    assert len(cards) == 104 and not any(k.startswith("flavor") for c in cards for k in c)
+    assert len(cards) == 105 and not any(k.startswith("flavor") for c in cards for k in c)
 
 
 def test_bookmaker_named_the_house():
@@ -642,3 +667,105 @@ def test_hold_stake_only_counts_present_duelists(tmp_path):
     fame.apply_result(hub.coins, res, "me", day)
     h = fame.holds_today(hub.coins.fame_state()["holds"], day)["hf_shears"]
     assert h["stake"] == 30 and fame.rematch_cost("hf_shears", h) == 60
+
+
+# ---------------------------------------------------------------- 免费黑铁与存档迁移（名人堂分层）
+def test_free_titles_install_tutorial_first_game(tmp_path):
+    hub, _ = mk(tmp_path)
+    hub.start()
+    f = hub.coins.fame_state()
+    assert f["owned"] == [FC.FREE_INSTALL] and f["v"] == 2               # 装上就有；新用户也写迁移版本
+    assert hub.coins.limit()[1]["titles"] == 0                           # 发的不算贷款额度
+    assert call(hub, "fame_buy", {"id": FC.FREE_TUTORIAL}) == fx("fame_buy.locked")   # 免费称号不卖
+    hub.general = {"player_confirmed": True}                             # 跳过教程：确认过播放器也不给（迁移之后）
+    assert hub.free_titles() == []
+    hub.general = {"onboard_v": 1}                                       # 走完教程（含「再看一遍」走完）
+    assert hub.free_titles() == [FC.FREE_TUTORIAL]
+    grant(hub.hof, counters={"games": 1})                                # 记录到第 1 局
+    assert hub.free_titles() == [FC.FREE_FIRST_GAME] and hub.free_titles() == []
+    assert "fame_buy_1" not in (hub.hof._me().get("ach") or {})          # 发的不算"拥有 1 个称号"（没买过）
+
+
+def test_migration_keeps_owned_and_gives_tutorial_to_confirmed_players(tmp_path):
+    """老存档（三档时代，fame 没有 v）：已拥有的一律保留，不退币也不补差价；确认过播放器的老用户直接发新锐。"""
+    hub, clk = mk(tmp_path)
+    hub.coins.welcome()
+    hub.coins.data["fame"]["owned"] = ["hf_knot", "hf_seamstress"]      # 战友（现在要买）、终裁之剪（宗师降钻石）
+    hub.coins.data["fame"]["equipped"] = "hf_seamstress"
+    hub.coins._save()
+    bal = hub.coins.balance
+    hub2 = CoinHub(coins.Coins(str(tmp_path / "coins.json"), clock=clk), hub.hof, str(tmp_path / "friends.json"))
+    hub2.general = {"player_confirmed": True}
+    hub2.start()
+    f = hub2.coins.fame_state()
+    assert f["owned"][:2] == ["hf_knot", "hf_seamstress"] and f["equipped"] == "hf_seamstress"
+    assert set(f["owned"]) == {"hf_knot", "hf_seamstress", FC.FREE_INSTALL, FC.FREE_TUTORIAL} and f["v"] == 2
+    assert not [e for e in hub2.coins.data["log"] if e["kind"] in ("fame_refund", "refund") and e["amount"] > 0]
+    assert hub2.coins.balance >= bal                                     # 只多了今日开张，没有退币
+    assert hub2.coins.limit()[1]["titles"] == 20 + 150                   # 买过的照算额度（E.10 档位：战友白银、终裁之剪棱彩）
+
+
+def test_tutorial_title_via_settings_save_like_the_wizard(tmp_path, monkeypatch):
+    """向导走完时 index.html 调 settings_save {general: {player_confirmed, language, onboard_v}}（新手教程线程 PR #50）；
+    跳过只写 player_confirmed。走同一个 App._save_settings 路径：走完 → 新锐，跳过 → 没有。"""
+    import types
+    from seamstress import config as config_mod
+    from seamstress.app import App
+    monkeypatch.setattr(config_mod, "app_dir", lambda: str(tmp_path))
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    a = App.__new__(App)
+    a.cfg, a.libs = config_mod.load(os.path.join(root, "config.toml")), {}
+    a.engine = types.SimpleNamespace(current_id=None, _music_path=lambda m: "", play=lambda *x, **k: None)
+    a.overlay = types.SimpleNamespace(in_game=False, apply_clickthrough=lambda: None)
+    hub, _ = mk(tmp_path)
+    hub.general = a.cfg.general
+    a.coinhub = hub
+    hub.start()                                                   # 新装：迁移时还没确认播放器 → 只有峡谷新兵
+    assert envelope(a.api, "settings_save", {"general": {"player_confirmed": True, "language": "zh"}})["ok"]   # 跳过
+    assert FC.FREE_TUTORIAL not in hub.coins.fame_state()["owned"]
+    assert envelope(a.api, "settings_save", {"general": {"player_confirmed": True, "language": "zh", "onboard_v": 1}})["ok"]
+    assert FC.FREE_TUTORIAL in hub.coins.fame_state()["owned"]
+
+
+@pytest.mark.parametrize("state", ["plain", "debt", "duel_escrow", "equipped_moved", "equipped_renamed"])
+def test_migration_old_three_tier_saves(tmp_path, state):
+    """PM 正式审 a：老三档存档在各种状态下升级（fame.v 1 → 2）：已拥有 / 已装备的不丢，不退不补，余额和欠款不变；
+    重复加载不重复发新锐；升档 / 改名的称号 id 不变照常装备。"""
+    hub, clk = mk(tmp_path)
+    hub.coins.welcome()
+    f = hub.coins.data["fame"]
+    f["owned"] = ["hf_pin", "hf_couture", "hf_grandmaster", "hf_basting"]    # 新锐以前花钱买过
+    f["equipped"] = {"equipped_moved": "hf_couture", "equipped_renamed": "hf_grandmaster"}.get(state, "hf_pin")
+    f.pop("v", None)
+    if state == "debt":
+        hub.coins.data["loan"].update(principal=80, orig=80, since=int(clk()) - 3600, last_charge_day=hub.coins.data["day"])
+    hub.coins._save()
+    if state == "duel_escrow":
+        hub.coins.duel_stake("77", "hf_pin", 30)
+    before = json.load(open(tmp_path / "coins.json", encoding="utf-8"))
+    for _ in range(2):                                                   # 升级后启动两次
+        h = CoinHub(coins.Coins(str(tmp_path / "coins.json"), clock=clk), hub.hof, str(tmp_path / "friends.json"))
+        h.general = {"player_confirmed": True}
+        h.start()
+    after = json.load(open(tmp_path / "coins.json", encoding="utf-8"))
+    fa = after["fame"]
+    assert fa["v"] == 2 and fa["equipped"] == before["fame"]["equipped"]
+    assert fa["owned"][:4] == before["fame"]["owned"] and len(fa["owned"]) == len(set(fa["owned"])) == 5   # + 峡谷新兵
+    assert fa.get("gifts") == [FC.FREE_INSTALL]                         # 新锐是买的，不算发的，也不重复发
+    assert after["loan"]["principal"] <= before["loan"]["principal"] and fa.get("escrow") == before["fame"].get("escrow")   # 只有开张收入的自动还款
+    gained = after["balance"] - before["balance"]
+    assert 0 <= gained <= 20 and not [e for e in after["log"] if "refund" in e["kind"]]     # 只有今日开张，没退没补
+    assert FC.get("hf_grandmaster")["zh"] == "百相" and FC.tier("hf_couture") == FC.T1
+
+
+def test_pending_titles_locked_with_reason(tmp_path):
+    """PM 正式审 b：占位条件可能比最终容易的 ★ 称号锁住，显示「条件待开放」；其余 ★ 照常开放。"""
+    hof = HallOfFame(str(tmp_path / "h.json"))
+    for tid in FC.PENDING:
+        grant(hof, *[c[2:] for c in FC.get(tid)["req"] if c.startswith("a:")])
+    ctx = fame.AchCtx.of(hof)
+    for tid in FC.PENDING:
+        rows = fame.req_rows(tid, ctx)
+        assert rows[-1]["kind"] == "pending" and rows[-1]["zh"] == "条件待开放" and not fame.is_unlocked(tid, ctx), tid
+    assert FC.PENDING == {"hf_dragon_robe", "hf_quartet", "hf_baron_crown", "hf_sharkskin", "hf_aram_king"}
+    assert not any(FC.get(t)["pending"] for t in ("hf_five_spools", "hf_fleece", "hf_midnight", "hf_loom"))

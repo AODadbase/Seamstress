@@ -121,16 +121,17 @@ TITLES: dict[str, Row] = {
     "hf_crowned": R("T1", "rally", ["#B0476A", "#E8C77A", "#7BA4F0", "#C9B8F0"], ("crown", {"pts": 5}), fx=None, material=None, story="在单挑里赢来的王冠"),  # 加冕者
     "hf_seamstress": R("T1", "hallowed", ["#7BA4F0", "#3FC4D8", "#C9B8F0", "#EEF3FF", "#F4A9C8"], ("shears", {}), fx=None, material=None, story="给整场比赛定稿的人"),  # 终裁之剪
     "hf_prism_thread": R("T1", "stitch", ["#D97ACF", "#3FB0C8", "#C9B8F0", "#E8C77A"], ("prism", {}), fx=None, material=None, story="收集所有的光"),  # 棱光
-    "hf_hexweave": R("T0", "weave", ["#2B9FB8", "#7BA4F0", "#E8C77A", "#C9B8F0"], ("hexes", {"n": 1}), fx=None, material=None, story="八维全满"),  # 六维至臻
+    "hf_hexweave": R("T0", "weave", ["#2B9FB8", "#7BA4F0", "#E8C77A", "#C9B8F0"], ("hexes", {"n": 1}), fx=None, material=None, story="八维全满"),  # 八维至臻（原名六维至臻）
     "hf_midnight": R("T0", "blade", ["#070B1C", "#2E4A9E", "#C9B8F0", "#EEF3FF"], ("midnight", {}), fx=None, material=None, story="深夜里的五杀"),  # 午夜之刃
     "hf_mind_reader": R("T1", "arcane", ["#8A4FD8", "#F4A9C8", "#EEF3FF", "#2BB3B1"], ("eye", {"rays": 7}), fx=None, material=None, story="读透对局，押什么中什么"),  # 读心者
     "hf_twin_souls": R("T1", "bond", ["#5AC0D0", "#E07AA0", "#EEF3FF", "#C9B8F0"], ("twinflame", {}), fx="t1.twin_souls", material="linen", story="我和一个固定搭档"),  # 灵魂羁绊
     "hf_round_table": R("T1", "bond", ["#E8C77A", "#7BA4F0", "#7FB685", "#C9B8F0", "#E39A6B"], ("round_table", {}), fx=None, material=None, story="五个位置各有其主"),  # 五王议会
     "hf_thousand_threads": R("T1", "bond", ["#3FB0A0", "#C9B8F0", "#D97ACF", "#EEF3FF"], ("ranks", {"rows": 3}), fx=None, material=None, story="和一大群人一起打"),  # 万军之心
-    "hf_grandmaster": R("T1", "rally", ["#E8C77A", "#3E5FAE", "#EEF3FF", "#8A6420"], ("laurel_star", {}), fx=None, material=None, story="什么英雄都精通"),  # 宗师
+    "hf_grandmaster": R("T1", "rally", ["#E8C77A", "#3E5FAE", "#EEF3FF", "#8A6420"], ("laurel_star", {}), fx=None, material=None, story="什么英雄都精通"),  # 百相（原名宗师）
     "hf_pantheon": R("T1", "arcane", ["#D8B860", "#EEF3FF", "#9DB8FF", "#C9B8F0"], ("columns", {"n": 4}), fx=None, material=None, story="守着彩蛋和秘密"),  # 秘闻守护者
     "hf_dragon_cloak": R("T0", "epic", ["#C8603A", "#2BB3B1", "#7FB685", "#9DB8FF"], ("soul_scales", {}), fx=None, material=None, story="元素龙"),  # 龙魂之主
     "hf_baron_crown": R("T0", "epic", ["#7B4FB5", "#E8C77A", "#B794E0", "#2A1846"], ("void_crown", {}), fx=None, material=None, story="大龙（虚空生物）"),  # 虚空之冠
+    "hf_aram_king": R("T0", "arcane", ["#A9D8F0", "#3E6FA8", "#EEF3FF", "#1E3550"], ("snow", {"n": 5}), fx=None, material=None, story="冰原长桥上的王（大乱斗）"),  # 乱斗之王（分层版新称号；tfx_map 还没有它）
     "hf_tower_tailor": R("T1", "rally", ["#5A9AB8", "#E8C77A", "#8A7FD0", "#EEF3FF"], ("crenel", {}), fx="t1.tower_tailor", material="stone", story="推塔"),  # 塔陨
     "hf_eternal": R("T1", "arcane", ["#B57BE0", "#9DB8FF", "#EEF3FF", "#E8C77A"], ("infinity", {}), fx=None, material=None, story="时间"),  # 永恒
     "hf_quartet": R("T1", "arcane", ["#7FB685", "#E8C77A", "#C9B8F0", "#7BA4F0"], ("staff", {"notes": 4}), fx=None, material=None, story="四杀"),  # 四杀安魂曲
