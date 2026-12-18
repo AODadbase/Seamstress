@@ -2283,6 +2283,8 @@ function voiceStatusText(g, st) {
   const az = g.voice_engine_mode === 'ai' && st.ai && st.ai.tts_ready;          // AI 版由 Azure 念：报 Azure 的声音
   return t('vc_st_ready', {v: az ? st.ai.voice || '' : (st.voice || {}).name || '', l: t('vc_lang_' + (st.lang === 'zh' ? 'zh' : 'en'))});
 }
+// DeepSeek 密钥在战报页可能有两个框（AI 语音 / AI 短评），存的是同一个 ai_deepseek_key：一个改了另一个跟着变
+function syncDsKey(src) { document.querySelectorAll('input.ds-key').forEach(x => { if (x !== src) x.value = src.value; }); }
 function voiceCard(g, card, row, sec) {
   card();
   let st = null;
@@ -2337,7 +2339,8 @@ function voiceCard(g, card, row, sec) {
   const link = (href, txt) => { const a = el('a', 'vc-link', txt); a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; };
   const secret = (k, ph) => {           // 密钥：密码框 + 显示 / 隐藏
     const w = el('div', 'inl vc-key'); const i = el('input', 'field'); i.type = 'password'; i.autocomplete = 'off'; i.spellcheck = false;
-    i.value = g[k] || ''; i.placeholder = ph; i.oninput = () => { g[k] = i.value.trim(); };
+    i.value = g[k] || ''; i.placeholder = ph; i.oninput = () => { g[k] = i.value.trim(); if (k === 'ai_deepseek_key') syncDsKey(i); };
+    if (k === 'ai_deepseek_key') i.classList.add('ds-key');
     const b = el('button', 'btn ghost vc-eye', t('vc_ai_show')); b.type = 'button'; b.setAttribute('aria-pressed', 'false');
     b.onclick = () => { const show = i.type === 'password'; i.type = show ? 'text' : 'password'; b.textContent = t(show ? 'vc_ai_hide' : 'vc_ai_show');
                         b.setAttribute('aria-pressed', String(show)); };

@@ -57,6 +57,7 @@ EXCLUDE = ("language", "player", "player_confirmed", "league_path", "discord_hoo
            "manage_hint_v",              # 2.2：场景管理模式一次性提示看过没有（界面状态）
            # R214：AI 语音（key 是机密，绝不进预设；版本 / 区域 / 声音 / 上限也是这台电脑的选择）
            "voice_engine_mode", "ai_deepseek_key", "ai_azure_key", "ai_azure_region", "ai_azure_voice", "ai_daily_cap",
+           "report_ai_comments",         # AI 战报短评：要这台电脑上的 DeepSeek 密钥，跟着密钥走
            # WS3：团战时刻显示开关 + 迁移标记 + Discord 机器人（token 等是机密，绝不进预设）
            "show_solo_kill", "show_double_kill", "show_triple_kill", "show_quadra_kill", "fight_v",
            "discord_mode", "discord_bot_token", "discord_app_id", "discord_public_key", "discord_channel_id",

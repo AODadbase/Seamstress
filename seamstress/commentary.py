@@ -472,6 +472,27 @@ class History:
             self.data[k] = (rows + [[gid, lid]])[-HISTORY_N:]            # pop + 重新放 = 最近用的排最后
         while len(self.data) > self.KEYS_MAX:
             self.data.pop(next(iter(self.data)))
+        self._save()
+
+    def forget(self, game_id, keys) -> None:
+        """撤回这一局给这些键记下的句子（最后没用上：AI 短评替换了池里的那一句，`ai_comments`）。"""
+        gid = str(game_id)
+        hit = False
+        for k in keys:
+            rows = self.data.get(k)
+            if not rows:
+                continue
+            keep = [r for r in rows if str(r[0]) != gid]
+            if len(keep) != len(rows):
+                hit = True
+                if keep:
+                    self.data[k] = keep
+                else:
+                    self.data.pop(k, None)
+        if hit:
+            self._save()
+
+    def _save(self) -> None:
         if self.path:
             try:
                 tmp = self.path + ".tmp"
@@ -504,6 +525,12 @@ def remember(rep, ids: dict) -> None:
     """记下这一局用掉的句子 / 称号（示例数据、没有对局 id 的不记）。"""
     if _history is not None and ids and rep.game_id and not getattr(rep, "sample", False):
         _history.add(rep.game_id, ids)
+
+
+def forget(rep, keys) -> None:
+    """`remember` 的反操作：这一局这些键最后没用池里的句子（AI 短评替换了）。"""
+    if _history is not None and keys and rep.game_id:
+        _history.forget(rep.game_id, list(keys))
 
 
 def set_history(path: str | None) -> None:

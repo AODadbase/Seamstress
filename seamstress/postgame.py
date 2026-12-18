@@ -3012,6 +3012,12 @@ class PostGame:
         except Exception:
             log.debug("设置评价 provider 失败", exc_info=True)
         assign_titles(rep)
+        try:                                   # 2.2.x：AI 写的每人短评（设置开着 + 有 DeepSeek 密钥）；最多等 ai_comments.TIMEOUT_S，失败用句子池
+            from . import ai_comments
+            if self.cfg.general.get(ai_comments.SETTING):
+                ai_comments.apply(rep, self.cfg.general)
+        except Exception:
+            log.warning("AI 短评出错，用句子池", exc_info=True)
         try:
             rep.music_sec = float(self.music_sec() or 0)
         except Exception:

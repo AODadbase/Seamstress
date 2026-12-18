@@ -817,7 +817,7 @@ class VoiceCast:
         except Exception:
             day = {k: 0 for k in AI.Usage.FIELDS}
         return {"mode": a["mode"], "text_ready": AI.text_ready(a), "tts_ready": AI.tts_ready(a), "cap": a["cap"],
-                "used_today": day["games"], "preview_used_today": day["preview"], "preview_cap": AI.PREVIEW_CAP,
+                "used_today": AI.Usage.used(day), "reports_today": day.get("reports", 0), "preview_used_today": day["preview"], "preview_cap": AI.PREVIEW_CAP,
                 "est_cny_today": AI.est_cny(day), "voice": AI.voice_for(a, lang),
                 "last_fallback": dict(self.state["ai_fallback"]) if self.state.get("ai_fallback") else None}
 

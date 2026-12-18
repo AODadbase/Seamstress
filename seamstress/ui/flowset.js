@@ -1,6 +1,6 @@
 // Seamstress · flow simplify（CONTRACT §3）：设置自动保存、组排同步的中转（官方 / 自己的 3 步）、战报发送方式三张卡、
 // 剪贴板识别。renderSettings（index.html）的 party / report 两个分支只调这里的 FLOW.party / FLOW.report。
-// 依赖 index.html 的全局：api、t、el、SET、draft、toast、swCtl、selCtl、renderSettings、openSettings、curSec、voiceCard、
+// 依赖 index.html 的全局：api、t、el、SET、draft、toast、swCtl、selCtl、renderSettings、openSettings、curSec、voiceCard、syncDsKey、
 // partyText、PARTY、MO、applyDebug、renderDc、loadMoments、setLang、ASK。只在调用时读，所以加载顺序不要紧。
 (function () {
 'use strict';
@@ -502,6 +502,19 @@ FLOW.report = (sec, g, ctx) => {
   row(t('set_discord_coins'), sw('discord_coins'), t('set_discord_coins_d'));
   row(t('set_fame_announce'), sw('fame_announce'), t('set_fame_announce_d'));
   row(t('set_dc_ai'), swCtl(() => g.discord_comments !== 'off', v => g.discord_comments = v ? 'on' : 'off'), t('set_dc_ai_d'));
+  // AI 战报短评：DeepSeek 写每人一句（和 AI 语音共用密钥 / 每日上限）。开着才显示密钥框；没有密钥 = 句子池
+  const aiKey = el('input', 'field ds-key'); aiKey.type = 'password'; aiKey.autocomplete = 'off'; aiKey.spellcheck = false;
+  aiKey.value = g.ai_deepseek_key || ''; aiKey.placeholder = 'sk-…'; aiKey.setAttribute('aria-label', t('vc_ai_ds_key'));
+  const aiNote = el('small', 'vc-ai-st warn');
+  const paintAiGen = () => { keyRow.hidden = !g.report_ai_comments;
+    aiNote.textContent = g.report_ai_comments && !String(g.ai_deepseek_key || '').trim() ? t('set_dc_ai_gen_nokey') : ''; };
+  aiKey.oninput = () => { g.ai_deepseek_key = aiKey.value.trim(); syncDsKey(aiKey); paintAiGen(); };
+  const genRow = row(t('set_dc_ai_gen'), swCtl(() => !!g.report_ai_comments, v => { g.report_ai_comments = v; paintAiGen(); }), t('set_dc_ai_gen_d'));
+  genRow.id = 'dc-ai-gen';
+  const keyRow = row(t('vc_ai_ds_key'), null, t('vc_ai_ds_key_d') + ' '); keyRow.classList.add('col', 'dc-ai-key');
+  const kl = el('a', 'vc-link', t('vc_ai_ds_link')); kl.href = 'https://platform.deepseek.com/api_keys'; kl.target = '_blank'; kl.rel = 'noopener noreferrer';
+  keyRow.querySelector('.lb small').append(kl); keyRow.append(aiKey, aiNote);
+  paintAiGen();
   row(t('set_dc_ach'), swCtl(() => g.discord_achievements !== 'off', v => g.discord_achievements = v ? 'button' : 'off'), t('set_dc_ach_d'));
   row(t('set_dc_layout'), selCtl([['wide', t('dc_layout_wide')], ['tall', t('dc_layout_tall')]], g.discord_card_layout || 'wide', v => g.discord_card_layout = v), t('set_dc_layout_d'));
 };

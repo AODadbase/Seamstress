@@ -193,13 +193,15 @@ def _http_error(side: str, status: int) -> AIError:
 
 
 # ---------------------------------------------------------------- DeepSeek
-def deepseek_chat(s: dict, system: str, user: str, deadline: float | None = None) -> dict:
-    """一次对话补全 → {"text", "tok_in", "tok_out", "cut"}；cut = 写到 max_tokens 被截断了（finish_reason == "length"）。"""
+def deepseek_chat(s: dict, system: str, user: str, deadline: float | None = None, max_tokens: int = MAX_TOKENS,
+                  temperature: float = TEMPERATURE) -> dict:
+    """一次对话补全 → {"text", "tok_in", "tok_out", "cut"}；cut = 写到 max_tokens 被截断了（finish_reason == "length"）。
+    max_tokens / temperature：赛后短评（`ai_comments`）一次写全队，用自己的值。"""
     if not text_ready(s):
         raise AIError("no_key", "text_no_key")
     body = {"model": s.get("model") or DEEPSEEK_MODEL, "messages": [{"role": "system", "content": system},
                                                                     {"role": "user", "content": user}],
-            "max_tokens": MAX_TOKENS, "temperature": TEMPERATURE, "stream": False, **DEEPSEEK_THINKING_OFF}
+            "max_tokens": int(max_tokens), "temperature": float(temperature), "stream": False, **DEEPSEEK_THINKING_OFF}
     headers = {"Authorization": "Bearer " + s["ds_key"], "Content-Type": "application/json", "Accept": "application/json",
                "User-Agent": UA}
     status, data = _call("text", "POST", DEEPSEEK_URL, headers, json.dumps(body, ensure_ascii=False).encode("utf-8"),
@@ -306,10 +308,13 @@ def shared_usage(path: str) -> "Usage":
 
 
 class Usage:
-    """{"days": {"YYYY-MM-DD": {"games", "preview", "tok_in", "tok_out", "chars"}}}，按本机日期，最多留 KEEP_DAYS 天。
+    """{"days": {"YYYY-MM-DD": {"games", "preview", "tok_in", "tok_out", "chars", "reports"}}}，按本机日期，最多留 KEEP_DAYS 天。
+    kind：game = 一局 AI 语音；report = 一局 AI 战报短评（`ai_comments`，各记各的字段）；preview = 试听 / 测试。
+    game 和 report **共用一个每日上限**（`ai_daily_cap`：两者加起来不超过它）；preview 另有 PREVIEW_CAP。
     today 可注入（测试换日）。读写失败都不影响播报：读不到当 0，写不了只记日志。
     读 → 改 → 写都在这个文件的进程级锁里；"查上限 + 记一局"是一步（`try_reserve`）。"""
-    FIELDS = ("games", "preview", "tok_in", "tok_out", "chars")
+    FIELDS = ("games", "preview", "tok_in", "tok_out", "chars", "reports")
+    KINDS = {"game": "games", "report": "reports", "preview": "preview"}
 
     def __init__(self, path: str, today=None):
         self.path = path
@@ -345,11 +350,20 @@ class Usage:
     def day(self) -> dict:
         return self._row(self._load(), self.today())
 
+    @classmethod
+    def _field(cls, kind: str) -> str:
+        return cls.KINDS.get(kind, "preview")
+
     @staticmethod
     def _ok(row: dict, kind: str, cap: int) -> bool:
-        if kind == "game":
-            return cap <= 0 or row["games"] < cap
+        if kind in ("game", "report"):                   # 语音和战报短评共用一个上限
+            return cap <= 0 or row["games"] + row["reports"] < cap
         return row["preview"] < PREVIEW_CAP
+
+    @staticmethod
+    def used(row: dict) -> int:
+        """今天算进每日上限的局数（语音 + 战报短评）。"""
+        return int(row.get("games", 0) or 0) + int(row.get("reports", 0) or 0)
 
     def allowed(self, kind: str, cap: int) -> bool:
         return self._ok(self.day(), kind, cap)
@@ -362,7 +376,7 @@ class Usage:
             row = self._row(data, key)
             if not self._ok(row, kind, cap):
                 return None
-            row["games" if kind == "game" else "preview"] += 1
+            row[self._field(kind)] += 1
             data["days"][key] = row
             self._save(data)
             return key
@@ -374,19 +388,19 @@ class Usage:
             if key not in data["days"]:
                 return
             row = self._row(data, key)
-            f = "games" if kind == "game" else "preview"
+            f = self._field(kind)
             row[f] = max(0, row[f] - 1)
             data["days"][key] = row
             self._save(data)
 
     def add(self, kind: str = "", **n) -> None:
-        """kind = game / preview → 这一类的局数 +1；n = tok_in / tok_out / chars 累加。"""
+        """kind = game / report / preview → 这一类的局数 +1；n = tok_in / tok_out / chars 累加。"""
         with self.lock:
             data = self._load()
             key = self.today()
             row = self._row(data, key)
-            if kind in ("game", "preview"):
-                row["games" if kind == "game" else "preview"] += 1
+            if kind in self.KINDS:
+                row[self._field(kind)] += 1
             for k in ("tok_in", "tok_out", "chars"):
                 try:
                     row[k] += max(0, int(n.get(k) or 0))
