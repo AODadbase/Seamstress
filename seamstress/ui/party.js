@@ -357,7 +357,7 @@ function lightUp(row, delay = 0) {
   const lv = lvl(), d = D(), ec = EC(), av = row.querySelector('.pt-av'), b = row.querySelector('.pt-mname b');
   if (lv === 'off' || !av) return;
   if (lv === 'lite') { [av, b].forEach(x => x.animate([{opacity: .35}, {opacity: 1}], {duration: d.lite, easing: 'linear'})); return; }
-  const ring = av.querySelector('.ring'), base = ring.querySelector('.r0');
+  const ring = av.querySelector('.ring');
   const C = 2 * Math.PI * 18.5, st = sv('circle', {cx: 20, cy: 20, r: 18.5, class: 'r1', transform: 'rotate(-90 20 20)', 'stroke-dasharray': `${C.toFixed(2)} ${C.toFixed(2)}`, 'stroke-dashoffset': C.toFixed(2)}, ring);
   const ndl = W.RECAP ? RECAP.needleHead(ring, 20, 1.5, .85, 0) : null;
   av.classList.add('lighting');
@@ -1094,7 +1094,7 @@ function onFocusIn(e) {
 }
 // nav.js 的 anyOverlay() 也认这两个（抽屉 / 借款框开着时不切屏）
 build();
-W.PARTYUI = Object.assign(W.PARTYUI || {}, {onState, cseq, load, render, openDrawer, closeDrawer, glyphs: {spool, looseEnd}, expectSpend: n => { S.expect += n; }, isOpen: () => !!(S.dlg || (drawer && !drawer.hidden)), _S: S});
+W.PARTYUI = Object.assign(W.PARTYUI || {}, {onState, cseq, load, openDrawer, closeDrawer, glyphs: {spool, looseEnd}, expectSpend: n => { S.expect += n; }, _S: S});
 
 const css = document.createElement('style');
 css.textContent = `

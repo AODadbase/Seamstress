@@ -479,7 +479,7 @@ document.head.append(css);
 async function askQuit(btn) { if (await ASK({title: t('quit'), text: t('quit_confirm'), go: t('quit'), opener: btn})) api('quit'); }
 
 Object.assign(W, {ASK, undoToast, presetCard, dangerZone, fitHeader, askQuit});
-W.SHELL = {ASK, undoToast, presetCard, dangerZone, fitHeader, diffLine, PRESET, saveFirst};
+W.SHELL = {PRESET, saveFirst};
 guardZoom();
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watchHeader); else watchHeader();
 })();

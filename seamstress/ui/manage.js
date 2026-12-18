@@ -344,7 +344,6 @@ function close(o = {}) {
   b.anims.push(a);
   a.finished.then(() => { if (M.busy === b) { M.busy = null; a.cancel(); fin(); } }).catch(() => {});
 }
-function toggle(o) { if (M.open) close(o); else open(o); }
 
 // ================= 画圈：和横划切屏共用 #screens 的 pointer 管线 =================
 const screens = $('#screens');
@@ -550,5 +549,5 @@ html[data-motion=full] .mcard .mc-name,html[data-motion=full] .mcard .mc-row{tra
 `;
 document.head.append(css);
 
-W.MANAGE = {open, close, toggle, isOpen: () => M.open, busy: () => !!M.busy, judge, analyze, claimable, CIRCLE, _M: M, flushAll};
+W.MANAGE = {open, isOpen: () => M.open, judge, analyze, claimable, _M: M};
 }

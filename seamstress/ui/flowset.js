@@ -230,7 +230,6 @@ function setG(k, v) {
   queue('general.' + k, v);                // draft 被 shell.js 换成没包 Proxy 的对象时也照样排队
 }
 FLOW.setG = setG;
-const randHex = n => [...crypto.getRandomValues(new Uint8Array(n / 2))].map(b => b.toString(16).padStart(2, '0')).join('');
 
 // ======================================================================
 // 2. 组排同步 › 中转

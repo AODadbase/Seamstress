@@ -835,5 +835,5 @@ document.addEventListener('nav:change', () => { if (P.open) W.closeDrawer(); });
 W.addEventListener('plb:ready', () => { mountPLB(); plusSync(); });
 W.addEventListener('plb:change', plusQueue);      // plbasket.js 以后若发这个事件就直接用；没有也行（#plb-slot 上有 MutationObserver）
 
-W.PICK = {open, close, render, applyPlayer, remember, status, imported, mountPLB, showView, isOpen: () => P.open, _P: P, LINK};
+W.PICK = {open, close, render, applyPlayer, remember, status, imported, showView, _P: P};
 }

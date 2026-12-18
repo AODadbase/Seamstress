@@ -8,7 +8,6 @@
 // 颜色只来自 token；时长只来自 MO.D（:root 的 --d-*）；档位只问 MO.level()。不做翻面、扫光、闪金（I8 / I10–I12）。
 {
 const NS = 'http://www.w3.org/2000/svg';
-const SIZES = [14, 18, 28, 64];
 const f2 = n => Math.round(n * 100) / 100;
 const tr = (k, a) => (typeof t === 'function' ? t(k, a) : k);
 
@@ -262,5 +261,5 @@ css.textContent = `
 `;
 document.head.append(css);
 
-window.COIN = {svg, el, capsule, earn, spend, settle, fly, SIZES, ensureDefs};
+window.COIN = {el, capsule, earn, spend, fly};
 }

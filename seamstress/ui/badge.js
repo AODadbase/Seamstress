@@ -403,5 +403,5 @@ async function reveal(host, o, {ringOnly = false} = {}) {
   stop();
 }
 
-window.BADGE = {svg, el, label, reveal, ensureDefs, glyphId, glyphName, TIERS, STATES, lodOf};
+window.BADGE = {svg, el, reveal, glyphId};
 }

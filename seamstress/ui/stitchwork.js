@@ -7,7 +7,7 @@
 //   网格内无任何循环动画；动效接 WAAPI 或 MO 共享时钟（__moAdv 可冻结逐帧推进）；页面静止后 MO.activeCount() == 0。
 // 虚拟网格：固定卡高 132（行距 144）、列数 = floor((宽 − 48) / 168)、只渲染可视行 ± 2 行、节点池复用（只改徽章 SVG、文字、class）。
 {
-const W = window, NS = 'http://www.w3.org/2000/svg';
+const W = window;
 const lang = () => (typeof LANG !== 'undefined' ? LANG : 'en');
 const zh = () => lang() === 'zh';
 const lvl = () => (W.MO && MO.level ? MO.level() : 'off');
@@ -22,7 +22,6 @@ const qty = (v, unit) => unit !== 's' ? num(v) : v >= 3600 || !v ? t('sw_dur_h',
   : t('sw_dur_m', {n: num(Math.floor(v / 60))});
 const num = n => { const l = lang() === 'zh' ? 'zh-CN' : 'en-US'; return (NF[l] || (NF[l] = new Intl.NumberFormat(l))).format(Math.round(+n || 0)); };
 const date = ts => (ts ? new Date(ts * 1000).toLocaleDateString({zh: 'zh-CN', en: 'en-US', es: 'es', ja: 'ja', ko: 'ko'}[lang()] || 'en-US') : '');
-const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 const TIERS = ['silver', 'gold', 'prism'], TIER_RANK = {silver: 0, gold: 1, prism: 2};
 const tierName = r => t('rar_' + (TIERS.includes(r) ? r : 'silver'));
 const KINDS = ['personal', 'team', 'champion', 'titles'];
@@ -255,7 +254,7 @@ function champAv(c, size = 72) {
 }
 
 // ---------------------------------------------------------------- 状态
-const S = W.SW_STATE = {
+const S = {
   open: false, kind: 'personal', q: '', cat: '', tiers: [], status: 'all', sort: 'near', collapse: true,
   total: 0, items: [], facets: null, gen: 0, err: null, loading: false, pending: new Set(),
   cols: 1, focus: 0, champ: null, ctag: '', csort: 'games', hof: null, titles: null, fame: null,

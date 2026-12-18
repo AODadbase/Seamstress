@@ -551,5 +551,5 @@ document.addEventListener('i18n:applied', () => { WV.col = null; if (el) { el.se
 document.addEventListener('nav:change', finishJob);
 build(); render();
 
-W.MUSIC = {onState, onCards, tick, beatEls: () => (el && S.playing ? [el.nd] : []), gsKey, gsLabel, GS, finishJob, _S: S, _WV: WV};
+W.MUSIC = {onState, onCards, tick, beatEls: () => (el && S.playing ? [el.nd] : []), gsKey, gsLabel, GS, _S: S, _WV: WV};
 }

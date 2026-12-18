@@ -190,6 +190,6 @@ html[data-tframe=off] #pt .pt-mem > .tfx-l{display:none}
 `;
 document.head.append(css);
 
-W.TFRAME = {show, rest, sync, mode, finish: () => finish(true), styleOf, _S: S};
+W.TFRAME = {show, rest, sync, styleOf, _S: S};
 document.documentElement.dataset.tframe = mode();
 }
