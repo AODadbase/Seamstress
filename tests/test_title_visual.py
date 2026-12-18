@@ -46,7 +46,7 @@ def _tfx_map() -> dict:
 
 
 def test_palette_follows_tfx_map():
-    """表里的 palette 和 ui/tfx_map.js 逐项相同（主色 / 字色 / 高光都由它推出），名人堂横幅和战报同一种颜色。"""
+    """表里的 palette 和 ui/tfx_map.js 逐项相同（横幅特效还在读它）；称号色另由三色 token 给出（见 test_report_skin）。"""
     T = _tfx_map()
     assert set(V.TITLES) == set(T)                                 # 乱斗之王的横幅参数已补（② 期）
     for tid in set(V.TITLES) & set(T):
@@ -54,7 +54,7 @@ def test_palette_follows_tfx_map():
         assert V.visual(tid)["family"] == fam, tid
         assert [x.upper() for x in V.TITLES[tid].palette] == [x.upper() for x in pal], tid
         c = V.colors(tid)
-        assert all(re.fullmatch(r"#[0-9A-Fa-f]{6}", c[k]) for k in ("main", "hi", "ink")), tid
+        assert all(re.fullmatch(r"#[0-9A-F]{6}", c[k]) for k in ("enamel", "accent", "ink")), tid
 
 
 # ================================================================ 生成物

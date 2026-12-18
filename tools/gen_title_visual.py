@@ -1,12 +1,14 @@
 """名人堂称号视觉数据生成器（R-004 / 名人堂战报换皮 ①a 期）。
 
 读 seamstress/title_visual.py（唯一来源），写：
-  - seamstress/ui/title_visual.js   每个称号的档位、族、配色（预先算好）、胶囊形状、字体、特效、钻石材质、故事
+  - seamstress/ui/title_visual.js   每个称号的档位、族、三色 token（color = enamel / accent / ink，预先算好）、胶囊形状、字体、
+                                     特效、钻石材质、故事
   - seamstress/ui/title_emblems.js  每个称号的纹章 SVG：完整版（viewBox 96）+ ≤24px 简化版
 和 seamstress/emblem.py 的 Pillow 出口是同一套图元，软件和战报同一张脸。
 
 用法：python3 tools/gen_title_visual.py [--check] [--sheet out.png]
-  --check  只比对仓库里的 JS 和生成结果，不一致就退出码 1（测试用）
+  --check  只比对仓库里的 JS 和生成结果，并量三色对比度（accent 对面板、ink 对 enamel，胜负都量，≥ 4.5），
+           不一致或不达标就退出码 1（测试用）
   --sheet  另存一张 24px / 48px 纹章检查图（人眼过一遍简化版，不进仓库）
 """
 import json
@@ -57,8 +59,10 @@ def main(argv) -> int:
         bad = [n for n, s in out.items() if not os.path.exists(os.path.join(UI, n)) or open(os.path.join(UI, n), encoding="utf-8").read() != s]
         if bad:
             print("out of date:", ", ".join(bad), "- run python3 tools/gen_title_visual.py")
-            return 1
-        return 0
+        low = V.check_colors()
+        for x in low:
+            print("contrast < %.1f:" % V.NEED, x)
+        return 1 if bad or low else 0
     for n, s in out.items():
         with open(os.path.join(UI, n), "w", encoding="utf-8", newline="\n") as f:
             f.write(s)

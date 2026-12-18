@@ -1051,6 +1051,26 @@
    "c2pa": false,
    "notes": "subset of Chakra Petch Bold Italic v1.000 (digits and numeric punctuation) by tools/subset_font.py; renamed 'Seamstress Report Num'; copyright notices and OFL text shipped as seamstress/ui/assets/licenses/FONTS-NOTICE.txt",
    "sha256": "a913079b920fda1c10d032d12aff20a31a7da3af7a943c151f891c8d3237e982"
+  },
+  {
+   "file": "seamstress/ui/assets/fonts/report-serif.otf",
+   "source_url": "https://github.com/notofonts/noto-cjk",
+   "author": "Adobe; Google (Noto Serif SC)",
+   "license": "OFL-1.1",
+   "modified": true,
+   "c2pa": false,
+   "notes": "subset of Noto Serif SC SemiBold v2.003 (Hall of Fame title names, in-game titles, tier names + ASCII; woven tag and my row's title capsule on report cards, ward / fortune / bond families) by tools/subset_font.py; renamed 'Seamstress Report Serif' (OFL Reserved Font Name: Source); copyright notices and OFL text shipped as seamstress/ui/assets/licenses/FONTS-NOTICE.txt",
+   "sha256": "233b270eb766a4cdbb1e2992e33adbf76db9751841958bed1fbbf2de2bce8c77"
+  },
+  {
+   "file": "seamstress/ui/assets/fonts/report-kai.ttf",
+   "source_url": "https://github.com/lxgw/LxgwWenKai",
+   "author": "LXGW; The Klee Project Authors",
+   "license": "OFL-1.1",
+   "modified": true,
+   "c2pa": false,
+   "notes": "subset of LXGW WenKai Medium v1.520 (Hall of Fame title names, in-game titles, tier names + ASCII; woven tag and my row's title capsule on report cards, arcane / stitch / hallowed / weave families) by tools/subset_font.py; renamed 'Seamstress Report Kai' (OFL Reserved Font Names: 霞鹜 / 霞鶩 / 落霞孤鹜 / 落霞孤鶩 / LXGW); copyright notices and OFL text shipped as seamstress/ui/assets/licenses/FONTS-NOTICE.txt",
+   "sha256": "aa451e499c9b76c5ce79eaf53eb337737aee9037a78b47748594170358a31b01"
   }
  ]
 }

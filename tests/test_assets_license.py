@@ -40,6 +40,7 @@ BUDGET = 1_500_000          # ⑦ 新增素材合计（字节）；战报图字�
 # 就超过了 ⑦ 的 1.5 MB，所以单独给一个上限；其余新增素材仍按 BUDGET 算。
 REPORT_FONT_PREFIX = "seamstress/ui/assets/fonts/report-"
 REPORT_FONT_BUDGET = 4_400_000      # 2.2.x：名字 / 称号字体（得意黑）收全部 GB2312，不再缺二级字
+REPORT_FONT_BUDGET += 560_000       # 名人堂战报皮肤 ② 期：族字体子集思源宋 SemiBold（221 KB）+ 霞鹜文楷 Medium（295 KB）
 SOURCE_EXT = (".html", ".js", ".css")
 
 

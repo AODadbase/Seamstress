@@ -5,10 +5,12 @@
 
 档位（REGROUP.md 定稿，George 2026-12-18）：T3 黑铁 / T2 铂金 / T1 钻石 / T0 宗师。
 解锁条件和价格不在这里（fame_catalog）；这张表只管"长什么样"。
-`palette` 和 ui/tfx_map.js 的 palette 必须一致（测试保证），等 tfx 改读本表后去掉重复。
+`palette` 和 ui/tfx_map.js 的 palette 必须一致（测试保证），等 tfx 改读本表后去掉重复；战报和名人堂界面的称号色
+改读三色 token（`colors()`：enamel / accent / ink，由家族色相 + 称号偏移在 OKLCH 里算出），palette 只剩横幅特效在用。
 """
 from __future__ import annotations
 
+import math
 from collections import namedtuple
 
 TIERS = ("T3", "T2", "T1", "T0")
@@ -142,32 +144,89 @@ TITLES: dict[str, Row] = {
 }
 
 
-# ---------------------------------------------------------------- 派生值（规则写死在这里，JS 由生成器预先算好）
+# ---------------------------------------------------------------- 称号三色 token（icon-pilot SPEC §3 / §3.2，取代 SHARED-DATA §3 的旧规则）
+# 家族定色相（OKLCH 色相锚点），同档同明度、同彩度；每个称号在本家族里按目录顺序均匀铺在 ±10° 内（确定性）。
+# enamel = 大面积铺色（徽章底、页眉布、胶囊面）；accent = 面板上的字、细线、描边（界面"称号色"文字和线条只许用它）；
+# ink = enamel 上的字（冲章、织唛字）。殿堂 / 织网不占色相，用低彩度的雾白 / 亚麻。负场在渲染时去饱和（C × LOSE_C，明度不变）。
+HUE = {"blade": 25, "epic": 55, "fortune": 92, "stitch": 140, "ward": 190, "rally": 250, "arcane": 300, "bond": 350,
+       "hallowed": 230, "weave": 70}
+LOW_C = {"hallowed": .03, "weave": .03}                   # 不占色相的两族：彩度上限
+TOKEN = {"enamel": (.44, .11), "accent": (.76, .11), "ink": (.95, .035)}     # (L, C)
+SPREAD = 10                                               # 同族称号的色相偏移范围 ±10°
+LOSE_C = .4
+# --check 的对比度门槛：accent 对最亮的两个界面面板和战报底 ≥ 4.5，ink 对 enamel ≥ 4.5
+PANELS = ("#28292B", "#2F2C2A", "#141D45")
+NEED = 4.5
+
+
+def oklch(L: float, C: float, h: float) -> str:
+    """OKLCH → sRGB 十六进制（Björn Ottosson 的 OKLab 矩阵）；超出色域的通道夹到 0–1。"""
+    a, b = C * math.cos(math.radians(h)), C * math.sin(math.radians(h))
+    l_, m_, s_ = L + .3963377774 * a + .2158037573 * b, L - .1055613458 * a - .0638541728 * b, L - .0894841775 * a - 1.2914855480 * b
+    l, m, s = l_ ** 3, m_ ** 3, s_ ** 3
+    lin = (4.0767416621 * l - 3.3077115913 * m + .2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - .3413193965 * s,
+           -.0041960863 * l - .7034186147 * m + 1.7076147010 * s)
+
+    def enc(v):
+        v = min(1.0, max(0.0, v))
+        return round(255 * (12.92 * v if v <= .0031308 else 1.055 * v ** (1 / 2.4) - .055))
+    return "#%02X%02X%02X" % tuple(enc(v) for v in lin)
+
+
 def _rgb(h: str) -> tuple:
     h = h.lstrip("#")
     return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
 
 
-def _hex(c) -> str:
-    return "#%02X%02X%02X" % tuple(c)
+def luminance(hex_or_rgb) -> float:
+    """WCAG 相对亮度。"""
+    c = _rgb(hex_or_rgb) if isinstance(hex_or_rgb, str) else hex_or_rgb
+
+    def ch(v):
+        v = v / 255
+        return v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4
+    return .2126 * ch(c[0]) + .7152 * ch(c[1]) + .0722 * ch(c[2])
 
 
-def _mix(a, b, t: float) -> tuple:
-    return tuple(round(a[i] * (1 - t) + b[i] * t) for i in range(3))
+def contrast(a, b) -> float:
+    la, lb = luminance(a), luminance(b)
+    return (max(la, lb) + .05) / (min(la, lb) + .05)
 
 
-def _lum(c) -> float:
-    return (.2126 * c[0] + .7152 * c[1] + .0722 * c[2]) / 255
+def _hues() -> dict:
+    """称号 → 色相：家族锚点 + 按 fame_catalog 目录顺序均匀铺开的偏移（只有一个 = 0）。"""
+    from . import fame_catalog as F
+    fams: dict = {}
+    for t in F.IDS:
+        fams.setdefault(TITLES[t].family, []).append(t)
+    out = {}
+    for fam, ids in fams.items():
+        n = len(ids)
+        for i, t in enumerate(ids):
+            out[t] = HUE[fam] + (0 if n == 1 else -SPREAD + 2 * SPREAD * i / (n - 1))
+    return out
 
 
-def colors(tid: str) -> dict:
-    """main：palette[0]，太暗（亮度 < .28）就向 palette[1] 混 .35；ink：palette[1] 够亮（> .55）直接用，否则混白 .45；
-    hi：main 混白 .45。负场去饱和在渲染时做（report_skin.lose_color）。"""
-    p = TITLES[tid].palette
-    c1, c2 = _rgb(p[0]), _rgb(p[1])
-    main = _mix(c1, c2, .35) if _lum(c1) < .28 else c1
-    ink = c2 if _lum(c2) > .55 else _mix(c2, (255, 255, 255), .45)
-    return {"main": _hex(main), "hi": _hex(_mix(main, (255, 255, 255), .45)), "ink": _hex(ink)}
+HUES = _hues()
+
+
+def colors(tid: str, lose: bool = False) -> dict:
+    """{"enamel", "accent", "ink"}（#RRGGBB）。lose = 负场：彩度 × LOSE_C，明度不变。"""
+    fam = TITLES[tid].family
+    k = LOSE_C if lose else 1
+    return {name: oklch(L, min(C, LOW_C.get(fam, C)) * k, HUES[tid]) for name, (L, C) in TOKEN.items()}
+
+
+def check_colors() -> list[str]:
+    """生成器 --check 的对比度门槛（胜负两种都量）。"""
+    bad = []
+    for tid in TITLES:
+        for lose in (False, True):
+            c = colors(tid, lose)
+            bad += [f"{tid} accent {c['accent']} : {p} = {contrast(c['accent'], p):.2f}" for p in PANELS if contrast(c["accent"], p) < NEED]
+            if contrast(c["ink"], c["enamel"]) < NEED:
+                bad.append(f"{tid} ink {c['ink']} : enamel {c['enamel']} = {contrast(c['ink'], c['enamel']):.2f}")
+    return bad
 
 
 def visual(tid: str) -> dict:
