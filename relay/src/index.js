@@ -15,7 +15,7 @@ export default {
     if (url.pathname === "/" || url.pathname === "/ping") {
       return new Response(JSON.stringify({app: "seamstress-relay", ok: true, proto: PROTO, discord: !!env.DISCORD,
                                        discord_v: env.DISCORD ? DISCORD_V : 0, discord_late: env.DISCORD ? 1 : 0,
-                                       discord_voice: env.DISCORD ? 1 : 0,
+                                       discord_voice: env.DISCORD ? 1 : 0, discord_gif: env.DISCORD ? 1 : 0,
                                        // 2.2 flow：official = 这个中转配了官方机器人（/discord/official/*、Authorization: Link）；
                                        // setup_v = 有 /discord/setup（自带机器人一步连接）
                                        official: officialOn(env), setup_v: env.DISCORD ? SETUP_V : 0}),
@@ -323,6 +323,7 @@ export class Room {
 // - POST /discord/interactions：Discord 的交互端点（Developer Portal 里填）。先校验 Ed25519 签名（不对 → 401），
 //   PING → PONG；按钮 → 只给点击者看的（ephemeral）六维图 / 详情；详情里"展开全部 / 收起"原地更新这条消息。
 // - GET /discord/img/<钥匙>/<i>.png：八维图图片（ephemeral 消息里的图片地址）；/<钥匙>/<名>.png：整局图
+//   （2.2.x，/ping 的 discord_gif = 1：整卡也可以是 /<钥匙>/card.gif、cardcm.gif——GIF 动图，content-type 按字节认）
 //   （R210：评分排名图 rank、全队评分曲线 curve，主消息媒体画廊的地址，软件写成 `{IMG}/rank.png`，这里换成真实地址）。
 // - R210 按钮：`t` = 全场评分排名（10 人）、`a` = 本局成就（成就收在最后的按钮里）；文字随 /discord/post 一起存。
 // - R210 rework（discord_v 3）：主消息只有核心（排名图 + 每人一句 + 领先曲线），其余都在交互后面：
@@ -454,7 +455,7 @@ async function discordRoute(req, env, url) {
   if (p === "/discord/official/poll" && req.method === "GET") return officialPoll(env, url);
   if (p === "/discord/official/channels" && req.method === "POST") return officialChannels(req, env);
   if (p === "/discord/official/unlink" && req.method === "POST") return officialUnlink(req, env);
-  const m = p.match(new RegExp("^/discord/img/([0-9a-f]{24})/" + IMG_SLOT + "\\.png$"));
+  const m = p.match(new RegExp("^/discord/img/([0-9a-f]{24})/" + IMG_SLOT + "\\.(png|gif)$"));
   if (m && req.method === "GET") {
     // 走势重画图（t + 3 个字母 = 所选线的位图）是现算的：同一组选择 10 分钟内直接用边缘缓存
     const drawn = TREND_SLOT_RE.test(m[2]);
@@ -465,7 +466,10 @@ async function discordRoute(req, env, url) {
     }
     const r = await storeCall(env, "g:" + m[1], "/img/" + m[2]);
     if (!r.ok) return new Response("not found", {status: 404});
-    const res = new Response(r.body, {headers: {"content-type": "image/png", "cache-control": drawn ? "public, max-age=600" : "public, max-age=86400"}});
+    // 2.2.x（/ping 的 discord_gif = 1）：整卡可以是 GIF 动图（胜 / 负字标扫光）。类型按存的字节认，不按地址后缀
+    const bytes = new Uint8Array(await r.arrayBuffer());
+    const gif = bytes.length > 3 && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46;
+    const res = new Response(bytes, {headers: {"content-type": gif ? "image/gif" : "image/png", "cache-control": drawn ? "public, max-age=600" : "public, max-age=86400"}});
     if (cache) await cache.put(req, res.clone()).catch(() => {});
     return res;
   }

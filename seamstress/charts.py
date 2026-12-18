@@ -87,14 +87,16 @@ S = REPORT_STYLE
 # ---------------------------------------------------------------- 字体表（唯一登记处）
 # 角色 → {字重: 文件}（文件在 ui/assets/fonts/，tools/subset_font.py 生成，许可见 ui/assets/licenses/FONTS-NOTICE.txt）。
 #   display：结果字标（胜利 / 失利 / 第 n 名 / VICTORY…）—— 得意黑 Smiley Sans 的子集
-#   sans   ：名字、称号、英雄、一句话、标签 —— Noto Sans SC 400 / 500 的子集（GB2312 + 假名 + 拉丁）
-#   num    ：数字与数字标点（评分、名次、刻度、时长、比分），以及正文里的 `·` `…` —— Barlow Semi Condensed 500 / 600 的子集
+#   sans   ：称号、英雄、一句话、标签 —— Noto Sans SC 400 的子集（GB2312 + 假名 + 拉丁）；
+#            500 = 名字 —— 得意黑的子集（report-name，GB2312 一级字 + 拉丁；2.2.x 战报字体 P1）
+#   num    ：数字与数字标点（评分、名次、刻度、时长、比分），以及正文里的 `·` `…` —— Chakra Petch Bold Italic 的子集
+#            （2.2.x P1：机甲斜体；500 / 600 同一个文件）
 # ink = 墨迹中心在基线上方的 em 比例（y 参数是墨迹的垂直中心）。名字里子集没有的字逐字符回退到 system（各平台的系统字体）。
 REPORT_FONTS = {
     "display": {400: "report-display.ttf"},
-    "sans": {400: "report-sans-400.ttf", 500: "report-sans-500.ttf"},
-    "num": {500: "report-num-500.ttf", 600: "report-num-600.ttf"},
-    "ink": {"display": 0.36, "sans": 0.37, "num": 0.35},
+    "sans": {400: "report-sans-400.ttf", 500: "report-name.ttf"},
+    "num": {500: "report-num.ttf", 600: "report-num.ttf"},
+    "ink": {"display": 0.36, "sans": 0.37, "num": 0.36},
     "name_weight": 500,                # 名字的字重
     "system": {"win32": [r"C:\Windows\Fonts\msyh.ttc", r"C:\Windows\Fonts\segoeui.ttf", r"C:\Windows\Fonts\malgun.ttf",
                          r"C:\Windows\Fonts\YuGothR.ttc", r"C:\Windows\Fonts\LeelawUI.ttf", r"C:\Windows\Fonts\seguisym.ttf"],
@@ -108,7 +110,7 @@ REPORT_FONTS = {
 
 DISPLAY_KEYS = ("win", "lose", "end", "place", "remake")       # TEXT 里用展示字画的键（子集工具据此收字）
 TEXT = {
-    "zh": {"win": "胜利", "lose": "失利", "end": "结束", "place": "第 {n} 名", "remake": "重开", "me": "我", "unscored": "未计分",
+    "zh": {"win": "胜利", "lose": "战败", "end": "结束", "place": "第 {n} 名", "remake": "重开", "me": "我", "unscored": "未计分",
            "eog": "仅结算", "kills": "人头 {a} : {b}",
            "curve": "领先曲线", "curve_note": "我方 − 敌方 · 每分钟", "curve_seam": "领先曲线 · 我方 − 敌方",
            "us": "我方", "them": "敌方", "min": "分",
@@ -238,6 +240,12 @@ class _Type:
         sans = self._path("sans", sw)
         sans_lo = self._path("sans", 400)
         disp = self._path("display", 400)
+        need = [ch for ch in str(s or "") if ch not in MONO_CH and ch not in LATIN_PUNCT and not ch.isspace()
+                and not (font == "display" and not self.missing(disp, ch))]
+        if any(self.missing(sans, ch) for ch in need):
+            # 整串回退（George 2026-12-18「无瑕」）：缺一个字 → 这一串整体换成第一个字字都有的字体（正文字体，再系统字体），
+            # 不在一串中间换字形；哪个都不全 → 才逐字回退
+            sans = next((f for f in [sans_lo] + self.system if f and not any(self.missing(f, ch) for ch in need)), sans)
         out: list = []
         for ch in str(s or ""):
             if font == "display" and not self.missing(disp, ch):
@@ -412,6 +420,7 @@ class _Cv:
         else:
             img = img.convert("RGB")
         out = img.resize((round(self.w * SCALE), round(self.h * SCALE)), Image.LANCZOS)
+        self.out = out                                         # 导出尺寸的全彩图（动态字标在它上面逐帧叠扫光）
         buf = io.BytesIO()
         out.save(buf, "PNG", compress_level=6)
         data = buf.getvalue()
@@ -607,6 +616,218 @@ def _result_word(head: dict, lang: str) -> str:
             return f"{n}{'TH' if 10 <= n % 100 <= 20 else {1: 'ST', 2: 'ND', 3: 'RD'}.get(n % 10, 'TH')}"
         return tx["place"].format(n=n)
     return tx.get(head.get("result") or "", tx["end"])
+
+
+# ---------------------------------------------------------------- 结果字标（2.2.x 战报字体 P1）
+# 胜利：得意黑加粗 + 一道 Z 字闪电劈开错位 + 亮金渐变（中间一条折光）+ 暖金外发光 + 一道斜向扫光；
+# 战败 / DEFEAT：同一字形，灰白渐变 + 大理石纹（George 2026-12-18："失败延续胜利的灵感，灰白渐变，闪电质感换成大理石"）。
+# 其余（结束 / 第 n 名 / 重开）仍是平涂展示字。全部按字号的 1/30 当单位（m），所以任何字号比例都一样；随机纹理用固定种子，
+# 同样的输入出同样的像素。机器人发的整卡另出一份动图（render_card(motion=…)）：只有字标在动，扫光 + 外发光呼吸。
+MARK = {
+    "size": 1.12,                    # 字标字号 = 展示字字号 × size（效果描边会吃掉一点视觉大小）
+    "bold": 0.45, "outline": 0.8, "shadow": 1.1,                       # 单位 m = 字号 / 30
+    "cut": {"y0": 0.60, "y1": 0.40, "off": (1.8, 0.7), "w": 1.8},     # Z 字劈口：左右高度（字高比例）、下半截错开、切口宽
+    "gold": ((0, (255, 251, 214)), (0.22, (255, 230, 96)), (0.46, (255, 201, 24)), (0.50, (255, 247, 196)),
+             (0.55, (255, 188, 0)), (1, (226, 132, 0))),
+    "glow": ((255, 196, 20), 0.59, 1.0, 2.2),                         # 颜色、强度、外扩 m、模糊 m
+    "marble": ((0, (250, 250, 252)), (0.55, (214, 217, 224)), (1, (150, 154, 166))),
+    "vein": (92, 98, 116),
+    "ink": (7, 11, 28),
+    "frames": 18, "frame_ms": 45, "hold_ms": 1800,                    # 动图：扫一遍 18 帧 × 45 ms，停 1.8 s
+}
+
+
+def _grad(size, stops):
+    from PIL import Image
+    w, h = size
+    col = Image.new("RGB", (1, max(1, h)))
+    for y in range(h):
+        t = y / max(1, h - 1)
+        for (a, ca), (b, cb) in zip(stops, stops[1:]):
+            if a <= t <= b:
+                f = (t - a) / ((b - a) or 1)
+                col.putpixel((0, y), tuple(int(ca[i] + (cb[i] - ca[i]) * f) for i in range(3)))
+                break
+    return col.resize(size)
+
+
+def _grow(m, r: int):
+    from PIL import ImageFilter
+    return m.filter(ImageFilter.MaxFilter(r * 2 + 1)) if r > 0 else m
+
+
+def _zcut(m, mu: float):
+    """一道 Z 字闪电把字劈开：切口透明，下半截错开。"""
+    from PIL import Image, ImageChops, ImageDraw
+    c = MARK["cut"]
+    w, h = m.size
+    y0, y1 = c["y0"], c["y1"]
+    pts = [(-4, h * y0), (w * .36, h * (y0 - .05)), (w * .30, h * (y1 + .14)), (w * .70, h * (y1 + .08)),
+           (w * .64, h * (y1 - .04)), (w + 4, h * (y1 - .10))]
+    below = Image.new("L", m.size, 0)
+    ImageDraw.Draw(below).polygon(pts + [(w + 4, h), (-4, h)], fill=255)
+    lower = ImageChops.multiply(m, below)
+    upper = ImageChops.subtract(m, lower)
+    lower = ImageChops.offset(lower, int(c["off"][0] * mu), int(c["off"][1] * mu))
+    cut = Image.new("L", m.size, 0)
+    ImageDraw.Draw(cut).line(pts, fill=255, width=max(2, int(c["w"] * mu)))
+    return ImageChops.subtract(ImageChops.lighter(upper, lower), cut)
+
+
+def _marble(size, mu: float):
+    """大理石纹理（L：0 = 无纹，255 = 纹心）。半分辨率算、再放大（纹理本来就是软的）；固定种子。"""
+    import random
+    from PIL import Image, ImageFilter
+    w, h = max(2, size[0] // 2), max(2, size[1] // 2)
+    rnd = random.Random(7)
+    u = mu / 2
+
+    def noise(sc):
+        sc = max(2, int(sc))
+        n = Image.new("L", (max(2, w // sc), max(2, h // sc)))
+        n.putdata([rnd.randrange(256) for _ in range(n.size[0] * n.size[1])])
+        return n.resize((w, h), Image.BICUBIC).filter(ImageFilter.GaussianBlur(sc / 3))
+    a, b = noise(9 * u).load(), noise(3 * u).load()
+    out = Image.new("L", (w, h))
+    px = out.load()
+    for y in range(h):
+        for x in range(w):
+            t = (x * .9 + y * 1.6) / (7.5 * u) + a[x, y] / 255 * 5.5 + b[x, y] / 255 * 1.2
+            v = abs(math.sin(t))
+            px[x, y] = 0 if v > .16 else int(255 * (1 - v / .16) ** 1.6)
+    return out.resize(size, Image.BICUBIC)
+
+
+def _streak(m, mu: float, t: float = 0.0, a: int = 200):
+    """斜向扫光（RGBA，只在字面上）。t = 0 → 停在左侧的那一道（静态图）；动图里 t 从 0 走到 1 扫过整个字。"""
+    from PIL import Image, ImageChops, ImageDraw, ImageFilter
+    w, h = m.size
+    x0 = w * (.18 if t <= 0 else -.3 + t * 1.6)
+    band = Image.new("L", m.size, 0)
+    ImageDraw.Draw(band).polygon([(x0, 0), (x0 + w * .12, 0), (x0 + w * .12 - h * .35, h), (x0 - h * .35, h)], fill=255)
+    band = ImageChops.multiply(band.filter(ImageFilter.GaussianBlur(1.4 * mu)), m)
+    o = Image.new("RGBA", m.size, (255, 255, 240, 255))
+    o.putalpha(band.point(lambda v: v * a // 255))
+    return o
+
+
+def _glow(m, mu: float, k: float = 1.0):
+    from PIL import Image, ImageFilter
+    col, a, grow, blur = MARK["glow"]
+    g = _grow(m, int(grow * mu)).filter(ImageFilter.GaussianBlur(blur * mu))
+    o = Image.new("RGBA", m.size, col + (255,))
+    o.putalpha(g.point(lambda v: int(v * a * k)))
+    return o
+
+
+def mark_layers(word: str, px: int, lose: bool, font: str | None = None) -> dict | None:
+    """结果字标 → {"img": RGBA（静态成品）, "mask": L（字面，动图扫光用）, "ink": (左, 上, 右, 下) 墨迹框, "mu": 单位像素}。
+    px = 字号像素。画不出来（没有 PIL / 字体）→ None。"""
+    try:
+        from PIL import Image, ImageChops, ImageDraw, ImageFont
+    except ImportError:
+        return None
+    font = font or font_path("display", 400)
+    if not font:
+        return None
+    mu = px / 30
+    pad = int(px * .35)
+    f = ImageFont.truetype(font, px)
+    l, t, r, b = f.getbbox(word)
+    m = Image.new("L", (r - l + pad * 2, b - t + pad * 2), 0)
+    ImageDraw.Draw(m).text((pad - l, pad - t), word, font=f, fill=255)
+    m = _grow(m, max(1, int(MARK["bold"] * mu)))
+    if not lose:
+        m = _zcut(m, mu)
+    w, h = m.size
+    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    if not lose:
+        img.alpha_composite(_glow(m, mu))
+    ow, sh = max(2, int(MARK["outline"] * mu)), int(MARK["shadow"] * mu)
+    edge = _grow(m, ow)
+    shadow = Image.new("RGBA", (w, h), (0, 0, 0, 255))
+    shadow.putalpha(ImageChops.offset(edge, sh, sh).point(lambda v: v * 150 // 255))
+    img.alpha_composite(shadow)
+    ink = Image.new("RGBA", (w, h), MARK["ink"] + (255,))
+    ink.putalpha(edge)
+    img.alpha_composite(ink)
+    if lose:
+        fill = Image.composite(Image.new("RGB", (w, h), MARK["vein"]), _grad((w, h), MARK["marble"]),
+                               _marble((w, h), mu).point(lambda v: v * 170 // 255))
+    else:
+        fill = _grad((w, h), MARK["gold"])
+    face = fill.convert("RGBA")
+    face.putalpha(m)
+    img.alpha_composite(face)
+    if not lose:
+        img.alpha_composite(_streak(m, mu))
+    box = edge.getbbox() or (0, 0, w, h)
+    return {"img": img, "mask": m, "ink": box, "mu": mu}
+
+
+def _result_mark(cv: "_Cv", x: float, y: float, head: dict, lang: str, u: float) -> float:
+    """页眉的结果字标：胜 / 负 → mark_layers（左对齐 x、墨迹垂直中心 y）；其余 → 平涂展示字。返回宽度（u）。"""
+    word = _result_word(head, lang)
+    res = head.get("result")
+    if res in ("win", "lose"):
+        lay = None
+        try:
+            lay = mark_layers(word, round(u * MARK["size"] * cv.k), res == "lose")
+        except Exception:
+            log.warning("结果字标渲染出错，改用平涂", exc_info=True)
+        if lay:
+            l, t, r, b = lay["ink"]
+            px, py = round(x * cv.k) - l, round(y * cv.k - (t + b) / 2)
+            cv.img.alpha_composite(lay["img"], (max(0, px), max(0, py)))
+            cv.mark = dict(lay, pos=(max(0, px), max(0, py)), lose=res == "lose")
+            return (r - l) / cv.k
+    cv.text(x, y, word, u, cv.c("text2" if res == "lose" else "text"), "display", ls=1)
+    return cv.ty.width(word, u, "display", ls=1)
+
+
+def _motion(cv: "_Cv", fmt: str) -> bytes | None:
+    """整卡动图：导出尺寸的整卡（cv.out）上逐帧叠字标扫光（+ 胜利的外发光呼吸）。fmt = gif（Discord）/ webp（App 小窗）。"""
+    from PIL import Image
+    mk, base = getattr(cv, "mark", None), getattr(cv, "out", None)
+    if not mk or base is None:
+        return None
+    f = 1 / SS
+    mask = mk["mask"].resize((max(1, round(mk["mask"].width * f)), max(1, round(mk["mask"].height * f))), Image.LANCZOS)
+    mu = mk["mu"] * f
+    pos = (round(mk["pos"][0] * f), round(mk["pos"][1] * f))
+    base = base.convert("RGBA")
+    n = MARK["frames"]
+    frames = []
+    for i in range(n):
+        t = i / (n - 1)
+        fr = base.copy()
+        if not mk["lose"]:
+            fr.alpha_composite(_glow(mask, mu, .5 * max(0.0, 1 - abs(t - .5) * 2)), pos)
+        fr.alpha_composite(_streak(mask, mu, max(t, 1e-3), 230), pos)
+        frames.append(fr)
+    durs = [MARK["frame_ms"]] * (n - 1) + [MARK["hold_ms"]]
+    buf = io.BytesIO()
+    if fmt == "webp":
+        frames[0].save(buf, "WEBP", save_all=True, append_images=frames[1:], duration=durs, loop=0, quality=88, method=4)
+        return buf.getvalue()
+    alpha = base.getchannel("A").point(lambda v: 255 if v < 128 else 0)      # 外框剪口：GIF 只有一位透明
+    # 调色板：整卡大片是几种平涂色，金色渐变 + 扫光要的颜色多 → 把字标区域（几帧的）拼在整卡下面一起取 255 色，
+    # 字标区域重复几遍，中位切分才会把颜色分给它（否则金色出色带）
+    box = (pos[0], pos[1], min(base.width, pos[0] + mask.width), min(base.height, pos[1] + mask.height))
+    crops = [frames[i].convert("RGB").crop(box) for i in (0, n // 4, n // 2, 3 * n // 4) for _ in range(3)]
+    cw, ch = box[2] - box[0], box[3] - box[1]
+    sheet = Image.new("RGB", (max(base.width, cw), base.height + ch * len(crops)))
+    sheet.paste(frames[0].convert("RGB"), (0, 0))
+    for j, c in enumerate(crops):
+        sheet.paste(c, (0, base.height + j * ch))
+    pal = sheet.quantize(255, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+    q = []
+    for fr in frames:
+        im = fr.convert("RGB").quantize(palette=pal, dither=Image.Dither.NONE)
+        im.paste(255, mask=alpha)
+        q.append(im)
+    q[0].save(buf, "GIF", save_all=True, append_images=q[1:], duration=durs, loop=0, transparency=255, disposal=1)
+    return buf.getvalue()
 
 
 # ---------------------------------------------------------------- 共用部件
@@ -1067,9 +1288,7 @@ def _card_wide(rows, head, lang, curve):
     xs, sm, md, lg = w["xs"], w["sm"], w["md"], w["lg"]
     # 页眉：字标（展示字 30u）+ 右侧一行信息条，与字标同基线
     hy = w["head_y"]
-    word = _result_word(head, lang)
-    cv.text(xl, hy, word, lg, cv.c("text2" if head.get("result") == "lose" else "text"), "display", ls=1)
-    ww = ty.width(word, lg, "display", ls=1)
+    ww = _result_mark(cv, xl, hy, head, lang, lg)
     lim = xl + ww + 20
     ink = REPORT_FONTS["ink"]
     by = hy + lg * ink["display"] - xs * ink["num"]                    # 信息条 / 全队一句话：与字标同基线
@@ -1135,9 +1354,7 @@ def _card_tall(rows, head, lang, curve):
     ty, tx = cv.ty, TEXT[lang]
     xl, xr = c_["margin"]
     xs, sm, md, lg = S["xs"], S["sm"], S["md"], S["lg"]
-    word = _result_word(head, lang)
-    cv.text(xl, 28, word, lg, cv.c("text2" if head.get("result") == "lose" else "text"), "display", ls=1)
-    lim = xl + ty.width(word, lg, "display", ls=1) + 14
+    lim = xl + _result_mark(cv, xl, 28, head, lang, lg) + 14
     l1, l2 = list(head.get("l1") or []), list(head.get("l2") or [])
     if len(l1) > 1 and head.get("profile") != "arena" and xr - ty.width(" · ".join(l1), xs, "num") < lim:
         l2.insert(0, l1.pop())                                # 段位挪到第 2 行最前
@@ -1173,11 +1390,13 @@ def _no_comments(rows: list) -> list:
 
 
 def render_card(rows: list, head: dict | None, lang: str = "zh", curve: dict | None = None, layout: str = "wide",
-                info: dict | None = None, comments: bool = True) -> bytes | None:
+                info: dict | None = None, comments: bool = True, motion: str = "") -> bytes | None:
     """整卡 card.png。rows = rank_rows_*（峡谷 / 大乱斗：自家；斗魂：全场；每行的 "comment" = 这名玩家的短评，空 = 两层行），
     head = head_from_*，curve = postgame.curve_of（None = 不画）。comments = False → 不画短评（首发的无短评卡 / 设置关）。
     info（可选的字典）里写回 {"w", "h", "layout", "comment_rows", "rev"}（规格 `card.*`；rev = "cm" 画了短评 / "base" 没有）。
-    超过高度上限 → 去掉短评重画；仍超 → None（调用方走文字版）。"""
+    超过高度上限 → 去掉短评重画；仍超 → None（调用方走文字版）。
+    motion = "gif" / "webp"（2.2.x）：另出一份同一张卡的动图（只有胜 / 负字标在扫光），写进 info["motion"]（出不来 = None；
+    返回值仍是静态 PNG）。"""
     try:
         import PIL  # noqa: F401
     except ImportError:
@@ -1209,7 +1428,15 @@ def render_card(rows: list, head: dict | None, lang: str = "zh", curve: dict | N
     if info is not None:
         info.update({"w": w, "h": h, "layout": "wide" if wide else "tall", "comment_rows": cv.cm_rows,
                      "rev": "cm" if cv.cm_rows else "base", "roast": bool(getattr(cv, "roast", False))})
-    return _framed(cv, w, h, cut)
+    png = _framed(cv, w, h, cut)
+    if motion and info is not None:
+        info["motion"] = None
+        if png:
+            try:
+                info["motion"] = _motion(cv, motion)
+            except Exception:
+                log.warning("整卡动图渲染出错，只发静态图", exc_info=True)
+    return png
 
 
 def _framed(cv: _Cv, w: float, h: float, cut: float = 6, colors: int = 0) -> bytes | None:
@@ -1269,9 +1496,7 @@ def _split_head(cv: _Cv, head: dict | None, lang: str, hh: float) -> None:
     if not head.get("result"):
         return
     ty = cv.ty
-    word = _result_word(head, lang)
-    cv.text(10, hh / 2 - 1, word, S["lg"], cv.c("text2" if head.get("result") == "lose" else "text"), "display", ls=1)
-    lim = 10 + ty.width(word, S["lg"], "display", ls=1) + 14
+    lim = 10 + _result_mark(cv, 10, hh / 2 - 1, head, lang, S["lg"]) + 14
     l1, l2 = list(head.get("l1") or []), list(head.get("l2") or [])
     if head.get("profile") != "arena" and len(l1) > 1 and 390 - ty.width(" · ".join(l1), S["xs"], "num") < lim:
         l2.insert(0, l1.pop())

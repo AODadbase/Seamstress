@@ -342,8 +342,9 @@ def test_webhook_edit_replaces_the_attachment(tmp_path, monkeypatch, slow):
     m, url, kw = calls[0]
     assert m == "POST" and url == HOOK + "?wait=true&with_components=true"
     first = json.loads(kw["data"]["payload_json"])
-    name = f"card-{rep.game_id}.png"
+    name = f"card-{rep.game_id}.gif"                                    # 2.2.x：整卡附件是动图
     tr = f"trends-{rep.game_id}.png"
+    assert kw["files"]["files[0]"][2] == "image/gif" and kw["files"]["files[1]"][2] == "image/png"
     assert [a["filename"] for a in first["attachments"]] == [name, tr, "matrix.png"] and "「" not in first["attachments"][0]["description"]
     assert rep.report_msg["id"] == MID and rep.report_msg["v2"] is True
     slow.gate.set()
@@ -353,7 +354,7 @@ def test_webhook_edit_replaces_the_attachment(tmp_path, monkeypatch, slow):
     m, url, kw = calls[1]
     assert m == "PATCH" and url == f"{HOOK}/messages/{MID}?with_components=true"
     pl = json.loads(kw["data"]["payload_json"])
-    cm = f"card-{rep.game_id}-cm.png"
+    cm = f"card-{rep.game_id}-cm.gif"
     assert pl["allowed_mentions"] == {"parse": []} and pl["flags"] == P.F_V2 and "username" not in pl
     assert [a["filename"] for a in pl["attachments"]] == [cm, tr, "matrix.png"] and name not in json.dumps(pl)  # 只列新图 → 旧整卡被删；走势还在
     assert pl["components"][0]["components"][1]["items"][0]["media"]["url"] == "attachment://" + tr

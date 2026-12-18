@@ -140,7 +140,9 @@ function figs(s) {
     body.append(f); out.push({el: f, ready: Promise.resolve()});
     return out;
   }
-  const pic = (k, f) => { const img = new Image(); img.alt = tr(k); img.decoding = 'async'; img.draggable = false; img.src = s[k]; img.dataset.k = k;
+  // 排名整卡：动效"完整"时用动态 WebP（胜 / 负字标扫光，2.2.x）；简化 / 关 / 系统减少动态效果 → 静态 PNG
+  const src = k => (k === 'card' && level === 'full' && s.card_motion) ? s.card_motion : s[k];
+  const pic = (k, f) => { const img = new Image(); img.alt = tr(k); img.decoding = 'async'; img.draggable = false; img.src = src(k); img.dataset.k = k;
     f.append(img); return (img.decode ? img.decode() : Promise.resolve()).catch(() => {}); };
   // 一格三切换：排名 / 八维 / 走势（有几张出几个页签；只有一张 → 没有页签）
   const keys = ['card', 'radar', 'trends'].filter(k => s[k]);

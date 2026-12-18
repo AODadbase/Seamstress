@@ -148,8 +148,7 @@
    "license_url": "https://openfontlicense.org/",
    "source_url": "https://github.com/notofonts/noto-cjk",
    "files": [
-    "seamstress/ui/assets/fonts/report-sans-400.ttf",
-    "seamstress/ui/assets/fonts/report-sans-500.ttf"
+    "seamstress/ui/assets/fonts/report-sans-400.ttf"
    ]
   },
   {
@@ -164,15 +163,14 @@
    ]
   },
   {
-   "author": "The Barlow Project Authors",
+   "author": "The Chakra Petch Project Authors",
    "license": "OFL-1.1",
    "license_name": "SIL Open Font License 1.1",
    "license_zh": "SIL Open Font License 1.1",
    "license_url": "https://openfontlicense.org/",
-   "source_url": "https://github.com/jpt/barlow",
+   "source_url": "https://github.com/m4rc1e/Chakra-Petch",
    "files": [
-    "seamstress/ui/assets/fonts/report-num-500.ttf",
-    "seamstress/ui/assets/fonts/report-num-600.ttf"
+    "seamstress/ui/assets/fonts/report-num.ttf"
    ]
   },
   {
@@ -183,7 +181,8 @@
    "license_url": "https://openfontlicense.org/",
    "source_url": "https://github.com/atelier-anchor/smiley-sans",
    "files": [
-    "seamstress/ui/assets/fonts/report-display.ttf"
+    "seamstress/ui/assets/fonts/report-display.ttf",
+    "seamstress/ui/assets/fonts/report-name.ttf"
    ]
   }
  ],

@@ -28,6 +28,7 @@ Link key（OAuth 换来的，对应一个服务器），发包时带 `Authorizat
 from __future__ import annotations
 
 import base64
+import json
 import logging
 import re
 import threading
@@ -587,6 +588,8 @@ def bundle(rep: P.Report, g: dict, hof_found: int | None = None, with_images: bo
            "ttl_days": TTL_DAYS, "message": msg, "players": players,
            # 整局图（主消息的整卡 + "八维对比"按钮）、按钮后面的文字
            "images": {k: base64.b64encode(v).decode() for k, v in imgs.items()},
+           # 2.2.x：整卡的 GIF 动图（胜 / 负字标扫光）。只交给认得它的中转（/ping 的 discord_gif）：_for_relay() 换进 images["card"]
+           "motion": base64.b64encode(pack["motion"]).decode() if imgs.get("card") and pack.get("motion") else "",
            "board": board_text(rep, lang)[:3900] if ok and rep.mode != "CHERRY" else "",
            "ach": ach_text(rep, lang)[:3900] if ach_on else "", "extra": extra[:3900],
            # 2026-12-18：每人版"成就"回执 {ach_vid: 文字}（键 = p:pid(puuid)，没有 puuid 才用 Riot ID 小写）——中转按点按钮的人的 /绑定 挑；没绑定 / 别人 → 上面的默认版
@@ -630,7 +633,8 @@ def relay_caps(relay: str, session=None) -> dict:
         return {"v": 0, "late": False}
     v = int(j.get("discord_v") or 1)
     return {"v": v, "late": bool(j.get("discord_late")) and v >= 5, "voice": bool(j.get("discord_voice")),
-            "official": j.get("official") is True, "setup": int(j.get("setup_v") or 0)}       # 2.2 flow
+            "official": j.get("official") is True, "setup": int(j.get("setup_v") or 0),       # 2.2 flow
+            "gif": bool(j.get("discord_gif")) and v >= 5}                                     # 2.2.x：整卡动图
 
 
 def voice_claim(relay: str, token: str, channel_id: str, match_id: str, timeout: float = 4.0, session=None,
@@ -671,7 +675,7 @@ def downgrade(data: dict, v: int = 1) -> dict:
     （别处拼的）→ 就地去掉那一代不认识的组件（媒体画廊、下拉框、不认识的按钮）。**两条路最后都过 enforce()**，
     所以降级后的消息一定在 Discord 上限内（D1：以前把成就段塞回主消息、没有重新排版，会超过 4000 字被拒）。"""
     v = min(4, max(1, int(v)))
-    out = {k: val for k, val in data.items() if k != "alt"}
+    out = {k: val for k, val in data.items() if k not in ("alt", "motion")}     # 旧中转不认整卡动图
     if isinstance(out.get("players"), list) and v < 4:       # 旧中转不认识每人的明细图 / 整条回执：不发（省流量）
         out["players"] = [{k: val for k, val in pl.items() if k not in ("pages", "reply")} if isinstance(pl, dict) else pl
                           for pl in out["players"]]
@@ -706,13 +710,28 @@ def downgrade(data: dict, v: int = 1) -> dict:
 def _for_relay(relay: str, data: dict, session=None, caps: dict | None = None) -> dict:
     """按中转代数选主消息；任何情况下发出去的包都不带 `alt`，主消息都过 enforce()。caps = 已经问过的 /ping（不再问一遍）。"""
     have = int(data.get("v", 1) or 1)
-    v = (caps["v"] if caps is not None else relay_v(relay, session)) if have >= 2 else None
+    if have >= 2 and caps is None:
+        caps = relay_caps(relay, session)
+    v = caps["v"] if have >= 2 else None
+    motion = data.get("motion") or ""
+    data = {k: val for k, val in data.items() if k != "motion"}
     if v is not None and 0 < v < have:
         return downgrade(data, v)
     out = {k: val for k, val in data.items() if k != "alt"}
+    if motion and (caps or {}).get("gif") and isinstance(out.get("images"), dict) and out["images"].get("card"):
+        out["images"] = dict(out["images"], card=motion)
+        out["message"] = gif_card(out.get("message"), "card")
     if isinstance(out.get("message"), dict):
         out["message"] = enforce(out["message"])
     return out
+
+
+def gif_card(msg, name: str):
+    """主消息里整卡的地址 `{IMG}/<name>.png` → `.gif`（中转按字节给 content-type；换了后缀 Discord 才按动图播）。"""
+    if not isinstance(msg, dict):
+        return msg
+    s = json.dumps(msg, ensure_ascii=False).replace(f'"{{IMG}}/{name}.png"', f'"{{IMG}}/{name}.gif"')
+    return json.loads(s)
 
 
 def post(g: dict, data: dict, timeout: float = 20, session=None) -> tuple[bool, str]:
@@ -743,6 +762,9 @@ def edit(g: dict, rep: P.Report, msg: dict, timeout: float = 20, session=None) -
                                trend_options=[{k: o[k] for k in ("value", "label", "description", "default")}
                                               for o in (data.get("trend") or {}).get("options") or []] or None, **kw), "card": card,
             "players": [{"short": pl["short"], "full": pl["full"]} for pl in data["players"]]}
+    if data.get("motion") and relay_caps(relay, session).get("gif"):     # 2.2.x：换进去的整卡也是动图
+        body["card"] = data["motion"]
+        body["message"] = gif_card(body["message"], "cardcm")
     try:
         r = (session or requests).post(relay + "/discord/edit", json=body, timeout=timeout, headers={"Authorization": auth})
     except requests.RequestException as e:
