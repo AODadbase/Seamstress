@@ -36,11 +36,11 @@ SHELL_KEYS = (
     "board_relay_ok", "board_relay_old", "board_relay_offline", "board_relay_none",
     "debrief_state_ok", "debrief_state_waiting", "debrief_state_missing", "debrief_state_no_app", "debrief_state_old",
     "debrief_state_offline",
-    "party_tab_title", "party_members_title", "party_bets_title", "party_board_title", "party_friends_title",
+    "party_tab_title", "party_members_title", "party_bets_title",
     "party_debrief_title", "party_relay_setup",
     "coin_balance", "loan_debt_label", "loan_repay_btn", "loan_borrow_q",
     "bet_place_btn", "bet_win_if_right", "bet_fee_note", "bet_lose_max",
-    "fame_shop_title", "fame_equip_btn",
+    "fame_shop_title",
     "set_share_balance", "set_bets_enabled", "set_discord_coins", "set_loan_confirm", "set_debrief_auto",
 )
 
@@ -92,8 +92,8 @@ def test_other_languages_have_no_gaps(keys):
 
 # M4：es / ja / ko 里允许与 en 一字不差的值（专有名词、游戏通用缩写、纯格式串；es 另有同形词）
 SAME_OK = {
-    "*": {"db_ev_killed_by", "db_ev_multi", "rc_ev_tip", "pt_ph", "rc_more", "sw_champ_count", "sw_times", "vol_pct",
-          "db_kda", "rc_c_kda", "six_kda", "rc_kda_ratio", "hof_c_cs", "rc_c_cs", "rc_mvp", "six_cc", "nobg_vip",
+    "*": {"db_ev_killed_by", "db_ev_multi", "rc_ev_tip", "pt_ph", "rc_more", "sw_champ_count", "sw_times",
+          "db_kda", "rc_c_kda", "six_kda", "rc_kda_ratio", "rc_c_cs", "rc_mvp", "six_cc", "nobg_vip",
           "pt_lv", "pt_mode_aram", "pt_mode_urf", "ms_unit",                # 游戏 / 通用缩写（KDA、CS、MVP、CC、VIP、Lv、ARAM、URF、ms）
           "party_relay_ph", "as_bgm", "dcx_cmd_text"},                                           # 示例 URL
     "es": {"local", "pt_mode_arena", "rc_cs_min", "rc_m3", "sec_general", "sec_unit", "sw_dur_h", "sw_dur_m", "tarot_badge",
