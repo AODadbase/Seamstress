@@ -826,10 +826,31 @@ def reward(e: dict) -> int:
     return unlock_reward(e["kind"], e["rarity"], handwritten=e["id"] in HIDDEN_LIST, ach_id=e["id"])
 
 
-def econ_rarity(e: dict) -> str:
-    """经济口径的档位（发币、贷款额度、名人堂 n:prism 计数）= 原档位 rarity0。
-    主线 3 ① 只改显示的档位标签；经济要不要跟着改，等 econ_sim 跑过、PM 批了再说（SPEC §3.4）。"""
+ECON_RARITY = "old"     # 经济口径开关："old" = 原档位 rarity0；"new" = 新显示档位 rarity。econ_sim 第四档的 --ach-rarity 由名人堂 ①b 接
+
+
+def econ_rarity(e: dict, mode: str | None = None) -> str:
+    """经济口径的档位（发币、贷款额度、名人堂 n:prism 计数）。默认按原档位 rarity0。
+    主线 3 ① 只改显示的档位标签；经济要不要跟着改，等 econ_sim 第四档（2×2：价格 × 本开关）跑过、PM 批了再说。"""
+    if (mode or ECON_RARITY) == "new":
+        return e.get("rarity", "")
     return e.get("rarity0") or e.get("rarity", "")
+
+
+def tier_shares(mode: str, kinds=("personal", "team")) -> dict:
+    """各 kind 可达成就（不含 beyond）按经济口径的档位占比 {kind: (白银, 黄金, 棱彩)}，按条数算、不按解锁频率加权。
+    供 econ_sim --ach-rarity new 缩放 tier_draw 的黄金 / 棱彩概率（新占比 / 旧占比）。"""
+    cat = build(None)
+    out = {}
+    for k in kinds:
+        n = [0, 0, 0]
+        for e in cat.entries:
+            if e["kind"] == k and not e.get("beyond"):
+                r = econ_rarity(e, mode)
+                n[{"silver": 0, "gold": 1, "prism": 2}.get(r, 0)] += 1
+        tot = sum(n) or 1
+        out[k] = tuple(x / tot for x in n)
+    return out
 
 
 def unlock_item(e: dict) -> dict:

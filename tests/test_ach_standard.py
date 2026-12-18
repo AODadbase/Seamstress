@@ -208,3 +208,11 @@ def test_upgrade_waits_until_me_is_known(tmp_path):
         json.dump(data, f)
     again = HallOfFame(path)
     assert {"games_3", "kills_10", "wins_1"} <= set(again.std_pending()) and again.data["std"] == S.V
+
+
+def test_econ_rarity_switch():
+    e = {"rarity": "prism", "rarity0": "silver"}
+    assert A.econ_rarity(e) == "silver" and A.econ_rarity(e, "new") == "prism"
+    old, new = A.tier_shares("old"), A.tier_shares("new")
+    assert set(old) == {"personal", "team"} and all(abs(sum(v) - 1) < 1e-9 for v in (*old.values(), *new.values()))
+
