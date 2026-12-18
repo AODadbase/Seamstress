@@ -50,7 +50,7 @@ Open the [Releases](../../releases/latest) page, scroll down to **Assets** and d
 | Windows, without installing | `Seamstress-Windows-portable.zip` |
 | Mac with Apple silicon (M1 / M2 / M3 / M4), macOS 14.2 or later | `Seamstress.dmg` |
 
-> Not sure which chip your Mac has? Click  in the top-left corner → **About This Mac**. If "Chip" starts with Apple M, you're good.
+> Not sure which chip your Mac has? Click the Apple logo in the top-left corner → **About This Mac**. If "Chip" starts with Apple M, you're good.
 
 ### Step 2: Install
 
@@ -71,17 +71,19 @@ Open the [Releases](../../releases/latest) page, scroll down to **Assets** and d
 
 ### Step 3: Click through the 5-page setup guide
 
-You can go **Back** on any page, and skip the last three ("Skip this step" / "Maybe later"). Everything can be changed later in **⚙ Settings**.
+From page 2 on you can go **Back**, and you can skip the last three pages (**Skip this step** / **Maybe later**). Everything can be changed later in **⚙ Settings**.
 
 1. **Language**: pick one and press Next.
 2. **Music player**: pick the app you normally listen with (NetEase Cloud Music can do the most), then press **Test**.
    - If you hear a song, press **I can hear it, use this player**.
-   - If not: make sure that player is installed and you've signed in once; QQ Music and KuGou need you to open them and play any song first. If it still fails, pick another player. Local music files work with every player.
+   - If not: make sure that player is installed and you've signed in once; QQ Music and Kugou need you to open them and play any song first. If it still fails, pick another player. Local music files work with every player.
 3. **Moments**: every moment that switches the music (lobby, champ select, first blood, Baron, pentakill, victory, …). Click one to grey it out and turn it off. If unsure, leave them all on.
 4. **Switching rules**: when to switch and how long to wait. If it doesn't make sense yet, just press Next; the defaults are good.
 5. **Playing with friends?**
    - **Party sync**: leave it on. When friends with Seamstress are in your League party, you all hear the same song. Nothing to fill in.
    - **Discord reports**: if you want post-game reports in Discord, press **Set up after this** and see step 5 below; otherwise press **Done**.
+
+The last page says setup is complete; press **Start**.
 
 **You should see**: the main screen, a row of moment cards, each showing the song it will play.
 
@@ -191,7 +193,7 @@ When a game ends, a report can appear in Discord automatically. There are two wa
 | What's in it | Everything: achievements, Hall of Fame, SS coins, bets, AI comments | Ratings, titles, comments, trends and dimensions; none of the local-only extras |
 | Game modes | Every League mode, including ARAM: Mayhem | Rotating modes such as ARAM: Mayhem can't be reported (see "Cloud limits" below) |
 
-When both post the same game in the same server (and the app sends through the official bot or your own bot), only the app's report is kept, so nothing is doubled.
+When both post the same game in the same server, usually only the app's report is kept. You can still get two copies if the app sends by webhook or through a relay you deployed yourself, or if the app posts later than the cloud bot.
 
 #### From the app: three options
 
@@ -209,6 +211,8 @@ In **Settings → Report / Overlay**, pick one card:
 
 When the official Seamstress bot is in your server, anyone can link their Riot ID to it. After that, whenever you play League **while in one of the server's voice channels**, a report is posted after the game even if Seamstress isn't running on your computer.
 
+The bot knows you're playing from your Discord "Playing" status, so the **Discord desktop app** must be open on the PC you play on, with activity sharing turned on under **User Settings → Activity Privacy**.
+
 1. In any channel of the server, type `/link` (`/绑定` in Chinese) and fill `riot_id` with `Name#TAG` (shown at the top right of the League client, e.g. `Faker#KR1`). Leave `region` empty to detect it automatically.
 2. The bot shows the account's current summoner icon. If it's yours, press **That's me, link it** within 10 minutes.
 3. Join a voice channel and play. 1–8 minutes after the game, the report appears in **the voice channel's own text chat**, and the bot joins the voice channel to read a short recap, then leaves.
@@ -223,7 +227,7 @@ The cloud bot can only get data from Riot's official API, so:
 - Teamfight Tactics isn't reported.
 - Things only the app on your computer has are missing: achievements, Hall of Fame, SS coins, bets / duels, average rank, the AI comments on the report card.
 - It's slower than the app: at least 1 minute and up to about 8 minutes after the game.
-- It only posts while you are in one of that server's voice channels.
+- It only posts while you are in one of that server's voice channels and the Discord desktop app shows you as playing League.
 
 #### What's in a report
 
@@ -415,10 +419,10 @@ Some NetEase songs can't be played in every region (licensing) or need a VIP acc
 The music setting takes effect from your **next** game.
 
 **I used `/link` but no report shows up after a game.**
-Check three things: you were in one of that server's **voice channels** while playing; the game wasn't a rotating mode such as ARAM: Mayhem (the cloud can't get its data, see [Cloud limits](#cloud-limits)); and your Discord activity status is shared (User Settings → Activity Privacy → Share my activity). The report usually appears in the voice channel's own text chat 1–8 minutes after the game.
+Check three things: you were in one of that server's **voice channels** while playing; the game wasn't a rotating mode such as ARAM: Mayhem (the cloud can't get its data, see [Cloud limits](#cloud-limits)); and the Discord desktop app was open on your gaming PC with activity sharing turned on (User Settings → Activity Privacy). The report usually appears in the voice channel's own text chat 1–8 minutes after the game.
 
 **I sent `/connect` but the app didn't react.**
-A code is valid for an hour and works once. Go back to **Settings → Report / Overlay**, press **Copy code again** and send the new code. You must be able to post in the channel where you send the command.
+First read the bot's reply (only you can see it); it says what went wrong. A code is valid for an hour and works once: to get a new one, go back to **Settings → Report / Overlay**, press **Stop waiting**, then **Copy code**. You must be able to post in the channel where you send the command.
 
 **Can I pick songs per moment with Spotify?**
 Yes. In Spotify, right-click a song, album or playlist → Share → Copy link, then paste it in **Add songs** or **Playlists**. Spotify must be installed and signed in; without Premium, Spotify itself may refuse to play a chosen song.

@@ -20,12 +20,14 @@ links.json
 /friends.json
 /debriefs.json
 /my_presets.json
+/my_presets.json.bak
 /cloak.json
 /ai_usage.json
 /official_pending.json
 /champions.json
 /items.json
 /score_accum.json
+/score_accum.json.*
 /opgg_cache.json
 /commentary_history.json
 /cache/
