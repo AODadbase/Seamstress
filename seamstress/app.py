@@ -1551,6 +1551,7 @@ class App:
         # 兜底：不管哪一步卡住，15 秒后强制结束进程，免得进程残留导致下次打不开
         def _hard_exit():
             log.warning("退出超时，强制结束进程")
+            updater.launch_pending()                 # 收尾卡住也照样去装（安装器 /CLOSEAPPLICATIONS 兜底）
             for h in logging.getLogger().handlers:
                 try:
                     h.flush()
@@ -1585,6 +1586,7 @@ class App:
         self.watcher.restore_game_music()
         self.watcher.stop()
         self.overlay.hide()
+        updater.launch_pending()                     # R-001：Windows 更新——清理全做完，最后一步起安装器，随后进程结束
 
     def _app_browser(self):
         """找一个支持 --app 独立窗口模式的浏览器（Edge 在 Windows 10/11 上自带）。"""
