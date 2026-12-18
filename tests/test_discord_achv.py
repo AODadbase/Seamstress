@@ -172,3 +172,38 @@ def test_per_viewer_puts_their_own_first_and_default_otherwise():
     assert b["ach"] == default and b["ach_by"] == views
     for v in (1, 2, 3, 4):                                                                    # 旧中转不认识 → 不发
         assert "ach_by" not in D.downgrade(b, v)
+
+
+def test_per_viewer_keys_by_puuid_hash_when_known():
+    """有 puuid → 键是 "p:" + friends.pid(puuid)（中转按绑定表的 puuid 算同一个值；改名也对得上、不存 Riot ID）。"""
+    from seamstress.friends import pid
+    rep = george_rep()
+    for i, p in enumerate(rep.mine):
+        p.key = f"puuid-{i}-" + "x" * 70
+    views = P.ach_views(rep, "zh")
+    want = {"p:" + pid(p.key) for p in rep.mine[:4]}
+    assert set(views) == want and not any("#" in k for k in views)
+    mx = rep.mine[2]
+    v = views["p:" + pid(mx.key)]
+    assert "⭐ 你的成就 · 2" in v
+    mx.name = "RenamedLater"                                                     # 改名：键不变
+    assert P.ach_vid(mx) == "p:" + pid(mx.key)
+    assert P.ach_text(rep, "zh", viewer="maxccfordinner#na1") == P.ach_text(rep, "zh")
+
+
+def test_relay_mock_picks_the_same_view_as_the_worker():
+    """tests/mock_relay.ach_by_of / ach_for（= Worker 的 achByOf / achFor，relay_parity.md §4）：客户端发的键原样能存下，
+    按绑定表的 puuid 挑到本人那份；绑定的 riot_id 旧了也不影响；没绑定 → ""（默认版）。"""
+    import mock_relay as M
+    rep = george_rep()
+    for i, p in enumerate(rep.mine):
+        p.key = f"puuid-{i}-" + "x" * 70
+    b = D.bundle(rep, {**BOT, "language": "zh"})
+    by = M.ach_by_of(b["ach_by"])
+    assert by == b["ach_by"]
+    me = rep.mine[2]
+    assert "⭐ 你的成就" in M.ach_for(by, {"puuid": me.key, "riot_id": "OldName#NA1"})
+    assert M.ach_for(by, {"puuid": "someone-else", "riot_id": "nobody#na1"}) == "" and M.ach_for(by, None) == ""
+    junk = {"Ako #NA1": "a", "bad": 5, **{f"x{i}#1": "t" for i in range(12)}}
+    got = M.ach_by_of(junk)
+    assert len(got) == 10 and "ako#na1" in got and "bad" not in got
