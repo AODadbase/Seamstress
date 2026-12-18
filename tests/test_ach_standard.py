@@ -10,6 +10,7 @@ import json
 
 import pytest
 
+from seamstress import ach_expand as X
 from seamstress import ach_standard as S
 from seamstress import achgen as A
 from seamstress import fame
@@ -26,7 +27,7 @@ def cat():
 
 
 def test_existing_ids_and_thresholds_unchanged(cat):
-    old = [e for e in cat.entries if e["src"] != "S.1"]
+    old = [e for e in cat.entries if e["src"] not in ("S.1", "S.4")]          # S.1 新手首档、S.4 ④a 新成就都是新 id
     lines = sorted(f"{e['id']}:{e['need']}" for e in old)
     assert len(lines) == BEFORE_N
     assert hashlib.sha256("\n".join(lines).encode()).hexdigest() == BEFORE_SHA
@@ -46,7 +47,8 @@ def test_tables_reference_real_ids(cat):
     ids = {e["id"] for e in cat.entries}
     assert set(S.RELABEL) <= ids and S.BEYOND <= ids and S.STATELESS <= ids
     assert not set(S.RELABEL) & S.BEYOND
-    assert len(S.BEYOND) == 256
+    assert len(S.BEYOND) == 257 and X.BEYOND == {"loan_comeback_3"} and X.BEYOND <= S.BEYOND     # 256 条 + ④a 以借翻盘 ×3
+    assert len(S.BEYOND - X.BEYOND) == 256
 
 
 ORDER = {"silver": 0, "gold": 1, "prism": 2}
