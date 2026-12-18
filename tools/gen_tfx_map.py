@@ -241,7 +241,6 @@ def deep_stops(pal, tier, tid=None):
     # dyed zones), each half keeps the dye's hue while L and C fall toward the navy.
     BG = oklch(C['bg'])
     def lab(q): return (q[0], q[1]*math.cos(math.radians(q[2])), q[1]*math.sin(math.radians(q[2])))
-    def unlab(L, a, b): return (L, math.hypot(a, b), math.degrees(math.atan2(b, a)) % 360)
     out = []
     for i in range(len(base)-1):
         q0, q1 = base[i], base[i+1]

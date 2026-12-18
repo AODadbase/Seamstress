@@ -139,7 +139,6 @@ TITLES = (
 IDS = tuple(t[0] for t in TITLES)
 BY_ID = {t[0]: {"id": t[0], "zh": t[1], "en": t[2], "rarity": t[3], "req": tuple(t[4]), "price": PRICE[t[3]],
                 "duel_base": DUEL_BASE[t[3]]} for t in TITLES}
-_ORDER = {tid: i for i, tid in enumerate(IDS)}
 
 
 def get(tid: str) -> dict | None:

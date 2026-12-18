@@ -415,6 +415,3 @@ def assign_team(rep) -> dict:
     return out
 
 
-def team_text(rep, lang: str = "zh") -> str:
-    tc = getattr(rep, "team_comment", None) or {}
-    return str(tc.get("zh" if str(lang).startswith("zh") else "en") or "")

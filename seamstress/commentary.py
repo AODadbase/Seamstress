@@ -555,7 +555,6 @@ class TemplateProvider(Provider):
         c, g = player_ctx, game_ctx
         used = g.setdefault("used", set())
         used_t = g.setdefault("used_triggers", set())
-        lang = g.get("lang") or "zh"
         prof = c.get("profile") or g.get("profile") or "sr"
         band = c.get("band") or "top"
         result = "win" if c.get("win") else "loss"

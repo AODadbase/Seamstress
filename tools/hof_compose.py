@@ -7,7 +7,6 @@
 """
 from __future__ import annotations
 
-import math
 
 INK, PAPER = "#000", "#fff"
 HALO = 34                    # 标记四周的纸色晕边（512 网格）
@@ -15,11 +14,6 @@ HALO = 34                    # 标记四周的纸色晕边（512 网格）
 
 def _ln(d, w, c=INK):
     return f'<path d="{d}" fill="none" stroke="{c}" stroke-width="{w}" stroke-linecap="round" stroke-linejoin="round"/>'
-
-
-def _halo(shape_ink: str, shape_outline: str) -> str:
-    """shape_outline 是同一形状、用来画晕边的版本（fill + stroke 纸色）。"""
-    return shape_outline + shape_ink
 
 
 # ---- 标记（中心在 (cx, cy)，大小 s = 1 时约 150 见方） ----

@@ -279,7 +279,7 @@ def _panel(img, d, fonts, rep, p, i, ox, oy, k, lang, top):
     from PIL import Image, ImageDraw
     S = RADAR_STYLE
     s = lambda v: v * k                 # noqa: E731  逻辑 → 绘制像素
-    bg, panel, deep = _rgb(S["bg"]), _rgb(S["panel"]), _rgb(S["bg_deep"])
+    panel, deep = _rgb(S["panel"]), _rgb(S["bg_deep"])
     text, muted, dim, gold = _rgb(S["text"]), _rgb(S["muted"]), _rgb(S["dim"]), _rgb(S["gold"])
     col = _rgb(S["threads"][i % len(S["threads"])])
     W, H, inset = S["panel_w"], S["panel_h"], S["border_inset"]

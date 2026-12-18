@@ -734,7 +734,7 @@ def test_adjuster_never_raises(tmp_path, monkeypatch):
 
     class Boom:
         general = property(lambda self: 1 / 0)
-    assert A.Adjuster(Boom(), None).prepare(rep) is None or True     # 设置读不了也不抛
+    A.Adjuster(Boom(), None).prepare(rep)                         # 设置读不了也不抛
 
 
 def test_postgame_handle_adjusts_then_learns_and_survives_a_broken_adjuster(tmp_path, monkeypatch):

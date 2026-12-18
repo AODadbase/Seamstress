@@ -41,8 +41,6 @@ DROP_ORDER = ("silver", "gold", "prism")          # 超长时先删白银、再�
 MSG_KEYS = ("round", "ach", "ach_more", "titles", "fame", "coin", "duo_seen")     # 发出的 debrief 消息字段白名单
 ACH_KEYS = ("id", "family", "zh", "en", "rarity", "kind", "hidden", "tier", "tiers")
 COIN_KEYS = ("before", "after", "delta", "fee")
-FAME_KEYS = ("id", "state", "hold")
-STATES = ("ok", "waiting", "missing", "no_app", "old", "offline")
 V = 1
 
 
@@ -208,7 +206,6 @@ def six_block(game: dict) -> dict:
         best = [i for i, r in enumerate(ranks) if r[j] == 1]
         if best:
             first[k] = best[0] if len(best) == 1 else best
-    n_mine = len((game.get("teams") or [{}])[0].get("players") or [])
     mode = game.get("mode", "")
     sv = int(game.get("sv") or 0)
     s8 = game.get("s8") or {}

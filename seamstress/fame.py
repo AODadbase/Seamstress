@@ -14,7 +14,6 @@ from . import coins as C
 from . import fame_catalog as FC
 
 PRICE, DUEL_BASE, REMATCH_CAP = FC.PRICE, FC.DUEL_BASE, FC.REMATCH_CAP
-STATES = ("active", "contested", "lost", "challenging", "none")
 TIER_IX = {A.SIL: 0, A.GLD: 1, A.PRM: 2}
 HIDDEN_ZH, HIDDEN_EN = "一个隐藏成就（解锁后显示）", "A hidden achievement (shown once unlocked)"
 COUNT_NAMES = {"personal": ("个人成就", "personal achievements"), "team": ("组排成就", "party achievements"),

@@ -417,11 +417,6 @@ def pcm_seconds(pcm: bytes) -> float:
     return len(pcm) / float(RATE * CHANNELS * 2)
 
 
-def wav_seconds(wav: bytes) -> float:
-    with wave.open(io.BytesIO(wav), "rb") as w:
-        return w.getnframes() / float(w.getframerate() or 1)
-
-
 def pcm_to_wav(pcm: bytes) -> bytes:
     """48 kHz 双声道 PCM → WAV 字节（试听 / 样例文件）。"""
     buf = io.BytesIO()
