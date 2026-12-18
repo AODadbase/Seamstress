@@ -14,8 +14,9 @@ DeepSeek 客户端、密钥、每日用量都和 AI 语音（`ai_voice`）共用
 发给 DeepSeek 的只有战报本来就显示的东西：显示名、英雄、队内先后、称号、强项 / 短板（维度名，不带数值）、
 击杀 / 死亡 / 助攻、模式、胜负。评分口径（量纲、权重、基线、分数）一律不发，输出里也不许出现。
 
-提示词（人设、按语气分档、语气参考句、AI 腔黑名单）和 AI 语音共用 `ai_voice` 里那一份；AI 腔的句子在 `check` 里拦下，
-那个人退回句子池。
+提示词（人设、按语气分档、语气参考句、AI 腔黑名单）和 AI 语音共用 `ai_voice` 里那一份，短评另加写法对照（`ai_voice.CONTRAST`）。
+AI 腔、先夸后损、英文句尾单词评语、照搬对照原句的句子在 `pair` 里拦下；整批一个模子（第二个问句、第二个「这把」起句、
+过半的句子同一个开头）在 `batch` 里拦下：都是那个人退回句子池。
 """
 from __future__ import annotations
 
@@ -32,7 +33,9 @@ log = logging.getLogger(__name__)
 SETTING = "report_ai_comments"
 TIMEOUT_S = 8.0                    # 整个请求的硬上限：到点不等了，这一局用句子池（战报最多晚这么久）
 MAX_TOKENS = 700
-TEMPERATURE = 1.0
+# DeepSeek 官方建议（https://api-docs.deepseek.com/quick_start/parameter_settings）：对话 1.3、创作 1.5。
+# 短评要的是 JSON（格式要稳），用 1.3；再开 JSON 输出（`response_format`），解析照样宽松
+TEMPERATURE = 1.3
 LEN = C.MAX_LEN                    # 每句的可见字符上限：和句子池同一个（中文 18 / 英文 36，ui-spec §2.6）
 PROMPT_LEN = C.PROMPT_LEN          # 提示词里写的上限（留余量）
 TEAM_LEN = {"zh": 16, "en": 34}    # 全队那一句（roast.TEAM_MAX）
@@ -65,8 +68,10 @@ SYSTEM = (
     "4. 不写玩家名字，不用 emoji、@、网址、Markdown、引号、括号注释。\n"
     "5. 不许脏话、不许骂人，不碰现实身份（地域、民族、性别、外貌、家人等）；损的是这局的操作，不是这个人。\n"
     "6. 除了击杀/死亡/助攻，不写任何数字；不提名次、第几，不解释先后是怎么排的。\n"
-    "7. 只说给出的信息里有的事，不编这局没发生的细节（比如哪一波团、哪个技能空了）。每个人的句子都不一样，句式也别重复。\n"
-    "{mode_rule}"
+    "7. 只说给出的信息里有的事，不编这局没发生的细节（比如哪一波团、哪个技能空了）。"
+    "整批读下来要像随口说的，不是一个模子：一局里至少三种句子长相（数据起句、画面起句、直接下结论、反问……，人少的局每句都不一样），"
+    "起句的头两个字别重复，英雄名或外号起句的不超过一半，整批最多一句用问号。\n"
+    "{mode_rule}" + AI.CONTRAST["zh"] +
     "语气参考（学这个味道，别照抄）：\n{examples}\n"
     "{team_rule}"
     "只输出一个 JSON 对象，不要代码块、不要任何解释，键就是给出的编号："
@@ -149,6 +154,7 @@ def prompt(rep, rows: list, team: bool) -> tuple:
 
 # ---------------------------------------------------------------- 输出检查
 def parse(text) -> dict:
+    """模型的回复 → dict。宽松：代码块、前后多了几句话都行（取第一个 { 到最后一个 }）；JSON 模式偶尔回空 → 坏 JSON。"""
     s = str(text or "").strip()
     m = _FENCE_RE.match(s)
     if m:
@@ -156,7 +162,13 @@ def parse(text) -> dict:
     try:
         d = json.loads(s)
     except ValueError:
-        raise AI.AIError("bad_output", "comments_bad_json") from None
+        a, b = s.find("{"), s.rfind("}")
+        try:
+            d = json.loads(s[a:b + 1]) if 0 <= a < b else None
+        except ValueError:
+            d = None
+        if d is None:
+            raise AI.AIError("bad_output", "comments_bad_json") from None
     if not isinstance(d, dict):
         raise AI.AIError("bad_output", "comments_bad_json")
     return d
@@ -186,14 +198,59 @@ def check(s, lang: str, limit: int, name: str = "") -> str:
     return out
 
 
-def pair(obj, limit: dict, profile: str, name: str = "") -> dict:
-    """{"zh", "en"} 两句都合格才要（两种语言说的是同一句）；模式规矩按两句一起查（和句子池同一套 `mode_ok`）。"""
+def pair(obj, limit: dict, profile: str, name: str = "", tone: str = "") -> dict:
+    """{"zh", "en"} 两句都合格才要（两种语言说的是同一句）；模式规矩按两句一起查（和句子池同一套 `mode_ok`）。
+    tone = 这个人的语气：夸 / 毒舌不许转折（三明治）；英文不许句尾补一个单词评语（`ai_voice.bad_shape`）；
+    不许原样搬提示词里写法对照的好句（`ai_voice.copied`）。"""
     if not isinstance(obj, dict):
         raise _Bad("shape")
     got = {lg: check(obj.get(lg), lg, limit[lg], name) for lg in ("zh", "en")}
+    for lg in ("zh", "en"):
+        why = AI.bad_shape(got[lg], lg, tone)
+        if why:
+            raise _Bad(why)
+    if AI.copied(got["zh"], got["en"]):
+        raise _Bad("copied")
     if not VS.mode_ok({"zh": got["zh"], "en": got["en"], "mode": "any"}, profile):
         raise _Bad("mode")
     return got
+
+
+_QUESTION_ZH_RE = re.compile(r"(？|\?|吧[。！!]?)\s*$")
+OPENERS = ("这把", "这局")
+
+
+def _first_word(s: str) -> str:
+    m = re.match(r"\W*(\w+)", s or "")
+    return m.group(1).lower() if m else ""
+
+
+def batch(good: dict, n: int) -> dict:
+    """每句单独都合格以后，整批再查一遍（按先后，前面的留下，后面的退回句子池）→ {key: 原因}：
+    问号（含「吧」结尾）最多一句；「这把 / 这局」起句最多一句；超过一半的句子起句的头两个字一样（英文：第一个词一样）→ 只留第一句。"""
+    out: dict = {}
+    q = op = 0
+    for k, got in good.items():
+        zh, en = got["zh"], got["en"]
+        if _QUESTION_ZH_RE.search(zh) or en.rstrip().endswith("?"):
+            q += 1
+            if q > 1:
+                out[k] = "batch_question"
+                continue
+        if zh.startswith(OPENERS):
+            op += 1
+            if op > 1:
+                out[k] = "batch_opener"
+    for lg, head in (("zh", lambda s: s[:2]), ("en", _first_word)):
+        groups: dict = {}
+        for k, got in good.items():
+            if k not in out:
+                groups.setdefault(head(got[lg]), []).append(k)
+        for h, ks in groups.items():
+            if h and len(ks) > n / 2:
+                for k in ks[1:]:
+                    out[k] = "batch_same_start"
+    return out
 
 
 # ---------------------------------------------------------------- 请求（硬上限）
@@ -204,7 +261,7 @@ def _ask(s: dict, system: str, user: str, timeout: float) -> dict:
 
     def run():
         try:
-            box["r"] = AI.deepseek_chat(s, system, user, deadline, max_tokens=MAX_TOKENS, temperature=TEMPERATURE)
+            box["r"] = AI.deepseek_chat(s, system, user, deadline, max_tokens=MAX_TOKENS, temperature=TEMPERATURE, json_mode=True)
         except BaseException as e:            # noqa: BLE001 —— 交给调用方
             box["e"] = e
     th = threading.Thread(target=run, name="ai-comments", daemon=True)
@@ -279,7 +336,7 @@ def _apply(rep, g: dict, usage, timeout: float) -> str:
     good, bad, seen = {}, {}, set()
     for row in rows:
         try:
-            got = pair(d.get(row["id"]), LEN, prof, row["name"])
+            got = pair(d.get(row["id"]), LEN, prof, row["name"], row["tone"])
         except _Bad as e:
             bad[row["id"]] = str(e)
             continue
@@ -288,6 +345,10 @@ def _apply(rep, g: dict, usage, timeout: float) -> str:
             continue
         seen.add((got["zh"], got["en"]))
         good[row["key"]] = got
+    id_of = {row["key"]: row["id"] for row in rows}
+    for k, why in batch(good, len(rows)).items():      # 整批一个模子：后面几个用池里那句
+        good.pop(k, None)
+        bad[id_of[k]] = why
     if bad:
         log.info("AI 短评：%d 句不合格，这几个人用句子池（%s）", len(bad), ", ".join(sorted(set(bad.values()))))
     for k, got in good.items():

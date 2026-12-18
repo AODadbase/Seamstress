@@ -458,8 +458,8 @@ def test_prompt_persona_tone_examples_and_ban_list(lang):
         assert AV.PERSONA[lang] in system
         for w in AV.AI_ESE_ZH[:AV.BAN_SHOWN["zh"]] if lang == "zh" else AV.AI_ESE_EN[:AV.BAN_SHOWN["en"]]:
             assert w in system, w
-        shown = AV.style_examples(mode, lang)
-        assert 12 <= len(shown) <= 16
+        shown = AV.style_examples(mode, lang, per=AV.STYLE_SHOWN)
+        assert 7 <= len(shown) <= 9
         for _t, zh, en in shown:
             assert (zh if lang == "zh" else en) in system
             assert VS.mode_ok({"zh": zh, "en": en, "mode": "any"}, mode)
@@ -483,13 +483,16 @@ def test_voice_tone_matches_the_report_comment_tone():
     for _mode, rep in games():
         if VS.eligible(rep):
             continue
-        by_call = {r["call"]: r["tone"] for r in AV.facts(rep, "zh")}
-        for p in C.eligible(rep):
-            assert by_call[VS.who(p, "zh")] == AC._tone(rep, p) == AV.tone_of(rep, p)
+        rows = AV.facts(rep, "zh")
+        ps = C.eligible(rep)
+        assert len(rows) == len(ps)
+        for r, p in zip(rows, ps):
+            assert r["tone"] == AC._tone(rep, p) == AV.tone_of(rep, p)
 
 
 def test_clean_rejects_ai_ese():
-    for bad, lang in [("中路这把发挥稳定，功不可没。", "zh"), ("总的来说，这把大家都辛苦了。", "zh"),
+    for bad, lang in [("中路这把发挥稳定，功不可没。", "zh"), ("总的来说，这把大家都辛苦了。", "zh"), ("大家下把加油。", "zh"),
+                      ("Amazing game from mid.", "en"),
                       ("Great teamwork overall, keep it up!", "en"), ("A truly impressive performance from mid.", "en")]:
         with pytest.raises(AV.AIError) as e:
             AV.clean(bad, lang)
@@ -601,3 +604,85 @@ def test_preview_in_ai_mode_uses_ai_path(http, usage, monkeypatch):
     assert r["ok"] and r["text"] == V.SAMPLE["zh"] and r["voice"] == "zh-CN-YunxiNeural" and r["ai"] == "ai_voice"
     r = cast({}, usage).preview(None)                                          # 经典版：和以前一样
     assert r["ok"] and "ai" not in r and r["voice"] == "Huihui"
+
+
+# ================================================================ 评审修复轮：一口气的解说，不是点名册
+FLOW_ZH = ("输得不冤。星妈奶了一整局，奶不过对面的刀；洛每次先冲进去，回头一看没人。烬伤害打了，人头全归别人。"
+           "最离谱的是劫，零助攻，单机版。石头人死了十次，碎成沙了，散会。")
+
+
+def test_voice_request_uses_creative_temperature(http, usage):
+    http.text = ZH_TEXT
+    vc = cast(ai_general(), usage)
+    assert vc.run(rift(5, win=True)) == "ok"
+    body = json.loads(http.of("text")[0]["body"])
+    assert body["temperature"] == AV.TEMPERATURE == 1.5 and "response_format" not in body
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_voice_prompt_is_one_flowing_bit(lang):
+    for mode, rep in games():
+        if VS.eligible(rep):
+            continue
+        system, user = AV.prompt(rep, lang)
+        assert AV.FLOW_EXAMPLE[lang] in system
+        if lang == "zh":
+            for w in ("不是点名", "每个人至少提到一次", "包袱", "别原样念", "最离谱的是"):
+                assert w in system, w
+            assert "每人就一句" not in system and "十个字上下" not in system
+        else:
+            for w in ("not reading a roll call", "Each player needs one mention", "punchline", "riff on it"):
+                assert w in system, w
+            assert "one short line per player" not in system
+        for p in C.eligible(rep):                                                     # 称呼变短：不再给"某某的某某"
+            if VS.who(p, lang) != VS.champ_spoken(p.champion, lang, getattr(p, "champion_id", 0) or 0):
+                assert VS.who(p, lang) not in user
+        for r in AV.facts(rep, lang):
+            assert len(r["call"]) <= VS.NAME_MAX["zh" if lang == "zh" else "en"] or r["call"] == r["champ"]
+            if r["line"]:
+                assert r["line"] in user and (f"卡片：{r['line']}" in user if lang == "zh" else f"card: {r['line']}" in user)
+        assert ("别原样念" in system) if lang == "zh" else ("don't read it out" in system)
+
+
+def test_rollcall_is_rejected_and_flow_passes():
+    names = ["老王", "索拉卡", "小鱼", "洛", "大饼", "烬", "豆豆", "劫", "阿杰", "墨菲特"]
+    roll = "输了。老王的索拉卡奶不住。小鱼的洛没人跟。大饼的烬零杀。豆豆的劫单机。阿杰的墨菲特碎了。"
+    with pytest.raises(AV.AIError) as e:
+        AV.clean(roll, "zh", names=names)
+    assert e.value.detail == "text_rollcall"
+    assert AV.clean(FLOW_ZH, "zh", names=names) == FLOW_ZH
+    en_roll = "We lost. AOD on Soraka healed. Rakan went in. Jhin had zero kills. Zed had zero assists. Malphite died."
+    with pytest.raises(AV.AIError):
+        AV.clean(en_roll, "en", names=["AOD", "Soraka", "Rakan", "Jhin", "Zed", "Malphite"])
+    assert AV.clean(EN_TEXT, "en", names=["AOD", "Soraka"]) == EN_TEXT                # 没名字起句：照过
+
+
+def test_parroting_the_card_is_rejected():
+    card = ["劫零助攻，桥上单机玩得挺开心。", "石头人死了十次，碎成沙了。", "星妈奶到最后。"]
+    parrot = "输了。劫零助攻，桥上单机玩得挺开心。石头人死了十次，碎成沙了。就这样。"
+    with pytest.raises(AV.AIError) as e:
+        AV.clean(parrot, "zh", card=card)
+    assert e.value.detail == "text_parrot"
+    assert AV.clean(FLOW_ZH, "zh", card=card) == FLOW_ZH                             # 接着梗说、不原样念：照过
+    one = "输了。劫零助攻，桥上单机玩得挺开心。别的不说了。"
+    assert AV.clean(one, "zh", card=card) == one                                      # 只撞一句：不算
+
+
+def test_ai_script_feeds_card_and_names_to_the_checks(http, usage):
+    rep = rift(5, win=False)
+    rows = AV.facts(rep, "zh")
+    lines = [r["line"] for r in rows if len(r["line"]) >= 5][:2]
+    if len(lines) < 2:
+        pytest.skip("not enough card lines")
+    http.text = "输了。" + "".join(VS._ensure_end(x, "zh") for x in lines) + "散会。"
+    vc = cast(ai_general(), usage)
+    assert vc.run(rep) == "ok" and vc.last["ai"] == "ai_fallback:text_parrot"
+
+
+def test_arena_count_guard_ignores_stat_counts():
+    """斗魂不许写人数，但"死了五次 / 五个人头 / five deaths"是数据，不是人数（中档模型常这么写，以前整段被当成人数退回）。"""
+    for ok in ("Died five times. As a backpack.", "Five deaths, two kills.", "Lulu died five times."):
+        assert not VS.ARENA_COUNT_EN.search(ok), ok
+    for bad in ("The two of you carried.", "A duo that never fought.", "Three players, one brain."):
+        assert VS.ARENA_COUNT_EN.search(bad), bad
+    assert not VS.ARENA_COUNT_ZH.search("拿了五个人头") and VS.ARENA_COUNT_ZH.search("你们两个人打得不错")

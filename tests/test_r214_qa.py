@@ -152,7 +152,7 @@ def test_over_long_output_is_cut_at_a_sentence_or_rejected(http, usage):
 
 
 def test_emoji_and_quotes_are_stripped(http, usage):
-    http.text = "“这局中路打得太漂亮了🔥🔥，打野也很给力👍，最后两位下把加油！”"
+    http.text = "“这局中路打得太漂亮了🔥🔥，打野也很给力👍，最后两位多少有点下饭！”"
     vc = cast(ai_general(), usage)
     assert vc.run(rift(5, win=True)) == "ok" and vc.last["ai"] == "ai"
     assert "🔥" not in vc.last["text"] and "👍" not in vc.last["text"] and "“" not in vc.last["text"]
@@ -371,14 +371,14 @@ def test_corrupt_row_does_not_disable_the_cap(tmp_path):
 
 
 def test_aram_output_with_rift_words_is_rejected(http, usage):
-    http.text = "这局峡谷打得真好，中路的兄弟节奏带满，打野全程在帮忙。最后两位兄弟，下把加油好吗？"
+    http.text = "这局峡谷打得真好，中路的兄弟节奏带满，打野全程在帮忙。最后两位兄弟，下把别送了好吗？"
     vc = cast(ai_general(), usage)
     rep = eligible_other("ARAM")
     assert vc.run(rep) == "ok" and vc.last["ai"] == "ai_fallback:text_mode"
 
 
 def test_control_chars_are_removed_before_ssml():
-    out = AV.clean("中路打得\x01好，大家\x0b辛苦了。", "zh")
+    out = AV.clean("中路打得\x01好，大家\x0b都在梦游。", "zh")
     ET.fromstring(AV.ssml(out, "zh-CN-YunxiNeural"))
 
 

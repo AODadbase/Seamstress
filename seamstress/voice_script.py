@@ -47,8 +47,10 @@ NO_SCORE_ZH = ("评分", "分数", "打分", "得分", "权重", "维度", "八�
 NO_SCORE_EN = re.compile(r"\b(scor\w*|rating\w*|rated|weight\w*|percentile\w*|points?|dimension\w*)\b", re.I)
 SR_WORDS_ZH_EXTRA = ("峡谷",)
 SR_WORDS_EN_EXTRA = re.compile(r"\bRift\b")
-ARENA_COUNT_ZH = re.compile(r"[两二三四五]个人|五人|四人|三人|双人|你们俩|我们俩")
-ARENA_COUNT_EN = re.compile(r"\b(two|three|four|five|duo|both of)\b", re.I)
+# 斗魂不写人数（小队几个人按数据）。数字后面跟的是击杀 / 死亡 / 次数（"died five times"、"五个人头"）不算人数
+ARENA_COUNT_ZH = re.compile(r"[两二三四五]个人(?!头)|五人|四人|三人|双人|你们俩|我们俩")
+ARENA_COUNT_EN = re.compile(r"\b(two|three|four|five|duo|both of)\b"
+                            r"(?!\s+(kills?|deaths?|assists?|times|grey|respawns?|rounds?|augments?)\b)", re.I)
 
 
 def _lang(lang) -> str:
