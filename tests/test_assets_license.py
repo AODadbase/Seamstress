@@ -40,7 +40,9 @@ BUDGET = 1_500_000          # ⑦ 新增素材合计（字节）；战报图字�
 # 就超过了 ⑦ 的 1.5 MB，所以单独给一个上限；其余新增素材仍按 BUDGET 算。
 REPORT_FONT_PREFIX = "seamstress/ui/assets/fonts/report-"
 REPORT_FONT_BUDGET = 4_400_000      # 2.2.x：名字 / 称号字体（得意黑）收全部 GB2312，不再缺二级字
-REPORT_FONT_BUDGET += 560_000       # 名人堂战报皮肤 ② 期：族字体子集思源宋 SemiBold（221 KB）+ 霞鹜文楷 Medium（295 KB）
+REPORT_FONT_BUDGET += 520_000       # 名人堂战报皮肤 ② 期：族字体子集思源宋 SemiBold（221,100 B）+ 霞鹜文楷 Medium（295,452 B）= 516,552 B
+# 霞鹜文楷有两份：wenkai-subset.ttf（Regular，界面粉笔字 + 雷达图，不以 report- 开头、不算在这里）和 report-kai.ttf（Medium，
+# 只给战报的名人堂织唛 / 胶囊）。字重不同，字表也不同（粉笔字表不该为 105 个称号名变大），所以不合并。
 SOURCE_EXT = (".html", ".js", ".css")
 
 
