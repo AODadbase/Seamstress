@@ -607,16 +607,16 @@ def test_preview_in_ai_mode_uses_ai_path(http, usage, monkeypatch):
 
 
 # ================================================================ 评审修复轮：一口气的解说，不是点名册
-FLOW_ZH = ("输得不冤。星妈奶了一整局，奶不过对面的刀；洛每次先冲进去，回头一看没人。烬伤害打了，人头全归别人。"
-           "最离谱的是劫，零助攻，单机版。石头人死了十次，碎成沙了，散会。")
+FLOW_ZH = ("输得不冤。星妈奶了一整局，奶不过对面；洛每次先冲进去，回头一看没人。烬伤害打了，人头全归别人。"
+           "最离谱的是劫，零助攻，单机版。石头人死了十次，碎成沙了。")
 
 
-def test_voice_request_uses_creative_temperature(http, usage):
+def test_voice_request_temperature(http, usage):
     http.text = ZH_TEXT
     vc = cast(ai_general(), usage)
     assert vc.run(rift(5, win=True)) == "ok"
     body = json.loads(http.of("text")[0]["body"])
-    assert body["temperature"] == AV.TEMPERATURE == 1.5 and "response_format" not in body
+    assert body["temperature"] == AV.TEMPERATURE == 1.3 and "response_format" not in body          # 评审第 2 轮：先 1.3
 
 
 @pytest.mark.parametrize("lang", ["zh", "en"])
@@ -625,7 +625,8 @@ def test_voice_prompt_is_one_flowing_bit(lang):
         if VS.eligible(rep):
             continue
         system, user = AV.prompt(rep, lang)
-        assert AV.FLOW_EXAMPLE[lang] in system
+        assert AV.flow(lang, rep.game_id) in system and AV.FLOW_BAD[lang] in system
+        assert sum(x in system for x in AV.FLOW_EXAMPLE[lang]) == 1                  # 每局只给一套
         if lang == "zh":
             for w in ("不是点名", "每个人至少提到一次", "包袱", "别原样念", "最离谱的是"):
                 assert w in system, w
@@ -655,6 +656,34 @@ def test_rollcall_is_rejected_and_flow_passes():
     with pytest.raises(AV.AIError):
         AV.clean(en_roll, "en", names=["AOD", "Soraka", "Rakan", "Jhin", "Zed", "Malphite"])
     assert AV.clean(EN_TEXT, "en", names=["AOD", "Soraka"]) == EN_TEXT                # 没名字起句：照过
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_flow_examples_pass_the_checks_themselves(lang):
+    """示范不能教模型写出会被拦下的东西：每一套都要过 clean（含点名册检查），英文英雄名起句不超过 2 句，没有固定口头禅。"""
+    assert len(AV.FLOW_EXAMPLE[lang]) == 2
+    for ex, names in zip(AV.FLOW_EXAMPLE[lang], AV.FLOW_NAMES[lang]):
+        body = ex.split("\n")[1]
+        assert AV.clean(body, lang, names=names) == body
+        for prof in ("sr", "aram", "arena"):
+            assert VS.mode_ok({"zh": body, "en": body, "mode": "any"}, prof), prof
+        sents = [m.group(0).strip() for m in AV._SENT_RE[lang].finditer(body)]
+        starts = sum(1 for x in sents if any(x.startswith(n) for n in names))
+        assert not AV.rollcall(body, lang, names)
+        assert (starts + 1) / (len(sents) + 1) < AV.ROLLCALL_SHARE                    # 模型照着写、再加一句英雄名起句也过得去
+        if lang == "en":
+            assert starts <= 2 and len(sents) >= 6, (starts, sents)
+        for w in ("散会", "某某", "的劫", "的石头人"):
+            assert w not in body
+    roll = AV.FLOW_BAD[lang].split("：" if lang == "zh" else "): ", 1)[1].strip()
+    names = ("老王", "索拉卡", "小鱼", "洛", "大饼", "烬", "豆豆", "劫", "阿杰", "墨菲特") if lang == "zh" else \
+        ("AOD", "Soraka", "Rakan", "Jhin", "Zed", "Malphite")
+    assert AV.rollcall(roll, lang, names)                                            # 反例确实是点名册
+
+
+def test_flow_example_rotates_by_game():
+    picks = {AV.flow("zh", f"NA1_{i}") for i in range(20)}
+    assert len(picks) == 2 and AV.flow("zh", "NA1_7") == AV.flow("zh", "NA1_7")
 
 
 def test_parroting_the_card_is_rejected():

@@ -489,8 +489,9 @@ def test_prompt_persona_examples_and_ban_list(make, prof):
         assert w in system, w
     for w in ("白给", "下饭", "送温暖", "带飞", "躺赢", "梦游", "挂机", "稳如老狗", "抗压"):   # 黑话
         assert w in system, w
-    assert AV.CONTRAST["zh"] in system and system.count("✗") >= 8 and system.count("✓") >= 8   # 坏句 / 好句对照
-    assert "{" not in AV.CONTRAST["zh"] and "}" not in AV.CONTRAST["zh"]
+    shown_c = AV.contrast(rep.game_id)                                             # 坏句 / 好句对照：这一局那一组
+    assert shown_c in system and shown_c.count("✗") >= 5 and shown_c.count("✓") >= 4
+    assert "{" not in AV.CONTRAST_ALL and "}" not in AV.CONTRAST_ALL
     for w in ("辛苦了", "加油", "建议"):
         assert w in AV.AI_ESE_ZH[:AV.BAN_SHOWN["zh"]]
     assert AV.BAN_SHOWN == {"zh": 12, "en": 10}
@@ -733,9 +734,10 @@ def test_sandwich_falls_back_for_that_player(ds, usage):
     assert rep.comments["zh"][ps[i].key] == before["zh"][ps[i].key]
 
 
-VARIED = [("对面砍了一整局，没砍动", "They kept swinging. Nothing broke."), ("十个头的辅助，C位在旁边看戏", "Ten kills. On support."),
-          ("躺得挺平，全程没醒", "Slept through the whole thing."), ("八次倒地，奶的是对面吧", "Eight deaths. Healing them?"),
-          ("单机版玩得挺开心", "Single-player mode, apparently.")]
+# 都不搬写法对照里的好句（ai_voice.copied 连半句都查）
+VARIED = [("对面砍了一整局，没砍动", "They kept swinging. Nothing broke."), ("十个头的辅助，谁在打C", "Ten kills. On support."),
+          ("睡得挺香，全程没醒", "Slept through the whole thing."), ("八次倒地，在给对面加血吧", "Eight deaths. Healing them?"),
+          ("单机模式开得挺久", "Single-player mode, apparently.")]
 
 
 def _reply(rep, lines):
@@ -765,8 +767,8 @@ def test_batch_zhe_ba_opener_only_once(ds, usage):
     ps = C.eligible(rep)
     before = pool_of(rep)
     lines = [("这把唯一在打游戏的是他", "Only one playing the game."), ("对面砍了一整局，没砍动", "They kept swinging. Nothing broke."),
-             ("这局躺得挺平，全程没醒", "Slept through the whole thing."), ("单机版玩得挺开心", "Single-player mode."),
-             ("零个头，八次灰屏", "Mostly grey screen.")]
+             ("这局睡得挺香，全程没醒", "Slept through the whole thing."), ("单机模式开得挺久", "Single-player mode."),
+             ("零个头，八次灰屏", "Grey screen all game.")]
     ds.reply = _reply(rep, lines)
     assert AC.apply(rep, gen(), usage) == "partial"
     assert rep.comments["zh"][ps[0].key] == lines[0][0]
@@ -778,7 +780,7 @@ def test_batch_same_start_more_than_half_falls_back(ds, usage):
     ps = C.eligible(rep)
     before = pool_of(rep)
     lines = [("石头人零死，敲不动", "Rock never cracked."), ("石头人十个助攻", "Ten assists on the rock."),
-             ("石头人哪都有", "Rock was everywhere."), ("单机版玩得挺开心", "Single-player mode."), ("零个头，八次灰屏", "Mostly grey screen.")]
+             ("石头人哪都有", "Rock was everywhere."), ("单机模式开得挺久", "Single-player mode."), ("零个头，八次灰屏", "Grey screen all game.")]
     ds.reply = _reply(rep, lines)
     assert AC.apply(rep, gen(), usage) == "partial"
     assert rep.comments["zh"][ps[0].key] == lines[0][0]
@@ -829,8 +831,55 @@ def test_new_ban_words_rejected():
 
 
 @pytest.mark.parametrize("zh,en", [("瞎子零杀零死，躺得挺平", "Lee Sin took a nap."), ("零杀零死", "Zero kills. Mostly grey screen."),
-                                   ("锅太多，一人领一口", "Blame buffet. Everyone ate.")])
+                                   ("锅太多，一人领一口", "Blame buffet. Everyone ate."),
+                                   ("锤哥十个头，C位在旁边看戏", "Ten kills on Thresh."),              # 只换了主语（评审 sr_win p2）
+                                   ("破败王就死一次，对面敲了一整局", "Died once."),                 # 半句搬
+                                   ("人头全让了，十二个助攻", "Twelve assists."),                   # 换了数也算
+                                   ("劫零助攻", "Zero assists. They swung all game.")])            # 英文半句搬
 def test_copying_the_contrast_examples_is_rejected(zh, en):
     with pytest.raises(AC._Bad, match="copied"):
         AC.pair({"zh": zh, "en": en}, AC.TEAM_LEN if "锅" in zh else AC.LEN, "sr", tone="tease")
-    assert not AV.copied("躺得挺平的一局", "Comfy.")                                  # 只撞几个字：不算
+
+
+def test_copied_checks_both_sets_whatever_this_game_got():
+    """不管这局发的是哪组，两组的好句都查（下一局换组了，上一组的词照样不许搬）。"""
+    sets = {AV.contrast(f"g{i}") for i in range(20)}
+    assert len(sets) == 2                                                          # 真的在轮换
+    for m in AV._GOOD_RE.finditer(AV.CONTRAST_ALL):
+        assert AV.copied(m.group(1), "") or AV.copied("", m.group(2)), m.group(0)
+
+
+@pytest.mark.parametrize("zh,en", [("女警五次白给，体验卡到期了", "Five deaths. Free trial's over."),
+                                   ("娜美奶了八次对面，送温暖专业户", "Eight deaths. Heals for the enemy."),
+                                   ("八次白给", "Eight deaths."), ("零杀零死，石头人躺赢", "Zero kills, zero deaths, free win."),
+                                   ("劫零助攻，桥上单机", "Single-player mode."), ("躺平的一局", "Comfy seat."),
+                                   ("锅太多了", "Grey screen all game.")])
+def test_copied_spares_normal_slang(zh, en):
+    """黑话、数据本身谁都会说：用一次不算照搬（白给、送温暖、单机、零杀零死、"single-player mode"、"comfy seat"）。"""
+    assert not AV.copied(zh, en)
+
+
+def test_copied_never_hits_the_pool():
+    hits = [ln["id"] for f in ("commentary_pool.json", "team_roast.json", "roast_titles.json") for ln in _pool_file(f)
+            if AV.copied(ln["zh"], ln["en"])]
+    assert hits == []
+
+
+def test_contrast_examples_carry_no_kda_numbers():
+    """对照左边的数据只写说法，不写 10/2/4 这种具体数据（数据刚好对上时模型会整句照搬）。"""
+    import re as _re
+    assert not _re.search(r"\d+/\d+/\d+", AV.CONTRAST_ALL)
+    for seed in ("a", "b", "c", 1, 2, None):
+        assert AV.contrast(seed) == AV.contrast(seed)                              # 同一局固定
+
+
+def test_same_slang_in_more_than_two_lines_falls_back():
+    good = {"a": {"zh": "女警五次白给。", "en": "Five deaths."}, "b": {"zh": "球女九次白给。", "en": "Nine deaths."},
+            "c": {"zh": "日女上去就白给。", "en": "Went in, fell over."}, "d": {"zh": "瞎子送温暖。", "en": "Free gold."},
+            "e": {"zh": "锤哥带飞。", "en": "Thresh carried."}}
+    assert AC.batch(good, 5) == {"c": "batch_slang"}
+    en3 = {"a": {"zh": "一号。", "en": "Mostly grey screen."}, "b": {"zh": "二号。", "en": "Grey screens all game."},
+           "c": {"zh": "三号。", "en": "Gray screen gang."}}
+    assert AC.batch(en3, 3) == {"c": "batch_slang"}
+    two = {"a": {"zh": "女警白给。", "en": "x"}, "b": {"zh": "球女白给。", "en": "y"}, "c": {"zh": "瞎子送温暖。", "en": "z"}}
+    assert AC.batch(two, 3) == {}                                                  # 两句以内照用

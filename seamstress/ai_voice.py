@@ -30,6 +30,7 @@ import time
 import urllib.error
 import urllib.request
 import wave
+import zlib
 
 from . import atomic, tts, voice_script as VS
 from .version import APP_VERSION
@@ -46,8 +47,9 @@ DEEPSEEK_MODEL = "deepseek-flash"            # V4.1 Flash；设置里有隐藏�
 # OpenAI 格式的请求体用 "thinking": {"type": "disabled"}；模型 id 是 deepseek-flash。不发 reasoning_effort。
 DEEPSEEK_THINKING_OFF = {"thinking": {"type": "disabled"}}
 MAX_TOKENS = 400
-# DeepSeek 官方建议（https://api-docs.deepseek.com/quick_start/parameter_settings）：对话 1.3、创作 1.5。语音稿是创作 → 1.5
-TEMPERATURE = 1.5
+# DeepSeek 官方建议（https://api-docs.deepseek.com/quick_start/parameter_settings）：对话 1.3、创作 1.5。
+# 语音稿规则多、字数硬，整段不合格就整段退回经典版：先 1.3；20 局 A/B 退回率不高于 1.3 再上 1.5
+TEMPERATURE = 1.3
 
 # ---- Azure 语音
 AZURE_TTS_URL = "https://{region}.tts.speech.microsoft.com/cognitiveservices/v1"
@@ -423,7 +425,7 @@ def est_cny(day: dict) -> float:
 # ---------------------------------------------------------------- 提示词（文案：开黑语音里的损友 / LPL 解说 / 虎扑 / B 站 / 抗压背锅吧）
 # AI 腔：模型最爱写、玩家一看就知道是 AI 的套话。提示词里点名不许用，输出检查里见到就不要（AI 短评 / AI 语音共用这一份）。
 AI_ESE_ZH = (
-    # 前 BAN_SHOWN["zh"] 个会写进提示词（最典型的）；后面的只在输出检查里拦。结构问题（三明治、一个模子）靠 CONTRAST 和句式禁令
+    # 前 BAN_SHOWN["zh"] 个会写进提示词（最典型的）；后面的只在输出检查里拦。结构问题（三明治、一个模子）靠写法对照（contrast）和句式禁令
     "展现了", "令人印象深刻", "可圈可点", "出色", "表现亮眼", "高光时刻", "再接再厉", "加油", "辛苦了", "建议", "总的来说", "功不可没",
     "不可或缺", "值得一提", "继续加油", "相信下次", "堪称", "发挥稳定", "稳定发挥", "彰显", "诠释", "大放异彩", "淋漓尽致", "游刃有余",
     "无可挑剔", "当之无愧", "实至名归", "中流砥柱", "关键作用", "为团队", "下次加油", "别灰心", "虽败犹荣", "别往心里去",
@@ -511,7 +513,7 @@ TONE_NAME = {"zh": {"praise": "夸", "tease": "轻损", "roast": "毒舌", "team
              "en": {"praise": "praise", "tease": "tease", "roast": "roast", "team": "whole team"}}
 
 
-# 提示词里每种语气给几句（这个模式专用的排前面）。有了 CONTRAST 的数据 → 成句对照，语气参考只留几句定味道，省 token
+# 提示词里每种语气给几句（这个模式专用的排前面）。有了写法对照（contrast），语气参考只留几句定味道，省 token
 STYLE_SHOWN = {"praise": 3, "tease": 2, "roast": 3, "team": 1}
 
 
@@ -584,44 +586,118 @@ VOICE_RULES = {
            "   Champion nicknames only if you're sure; don't claim a specific skill hit or missed.\n"
            "   No AI-sounding phrases, e.g. {ban}.\n"),
 }
-# 写法对照（短评专用）：数据 → 成句，坏句和好句并排。三种模式通用（没有峡谷词、不写人数），不含花括号（ai_comments.SYSTEM 整体 .format()）
-CONTRAST = {
-    "zh": ("写法对照（左边是数据，✗ 是 AI 腔，✓ 是要的味道；学怎么从数据想到这句，别照抄原句）：\n"
-           "夸｜锤石 10/2/4 ✗ 锤石表现出色，击杀数亮眼。 ✓ 辅助十个头，C位在旁边看戏。 / Support with ten kills. Who's carrying who?\n"
-           "夸｜一次没死 ✗ 全场零死亡，生存能力很强。 ✓ 对面敲了一整局，没敲开。 / They swung all game. Nothing.\n"
-           "夸｜1/1/12 ✗ 助攻拿到手软，团队意识出色。 ✓ 人头全让了，十二个助攻，菩萨。 / Twelve assists, zero greed.\n"
-           "轻损｜赢了，0/0/8 ✗ 打得挺好，就是队友更强。 ✓ 零杀零死，躺得挺平。 / Zero kills, zero deaths. Comfy seat.\n"
-           "轻损｜输了，0/8/9 ✗ 虽然零杀，但承伤也很重要。 ✓ 零个头，八次灰屏，存在感全靠黑白画面。 / Zero kills. Mostly grey screen.\n"
-           "毒舌｜1/8/1 ✗ 死亡有点多，建议注意走位。 ✓ 八次白给，奶的是对面吧。 / Eight deaths. Healing the other team?\n"
-           "毒舌｜8/12/0 ✗ 参与度较低，需要多配合。 ✓ 零助攻，单机版玩得挺开心。 / Zero assists. Single-player mode.\n"
-           "全队 ✗ 大家都辛苦了，下次加油！ ✓ 锅太多，一人领一口。 / Blame buffet. Everyone ate.\n"
-           "整批别一个模子。✗ 石头人零死，干净。／瞎子就死一次，稳。／日女十个助攻，舒服。 ✓ 对面敲了一整局没敲开。／就死一次，滑得跟泥鳅一样。／十个助攻的日女，哪波没她？\n"),
-}
+# 写法对照（短评专用）：数据 → 成句，坏句和好句并排。三种模式通用（没有峡谷词、不写人数）。
+# 两组轮换（按局号固定，相邻局错开）：只有一套、每局都发，中档模型会把 ✓ 里最显眼的词当成每局的口头禅。
+# 左边的数据只写成说法（"辅助拿了一堆击杀"），不写具体的击杀 / 死亡 / 助攻：数据刚好对上时模型会整句照搬。
+_CONTRAST_HEAD = "写法对照（✗ 是 AI 腔，✓ 是要的味道；学怎么从数据想到这句，✓ 的原词一个也别用）：\n"
+_CONTRAST_SETS = (
+    ("夸｜辅助拿了一堆击杀 ✗ 锤石表现出色，击杀数亮眼。 ✓ 辅助十个头，C位在旁边看戏。 / Support with ten kills. Who's carrying who?\n"
+     "轻损｜赢了，零杀零死 ✗ 打得挺好，就是队友更强。 ✓ 零杀零死，躺得挺平。 / Zero kills, zero deaths. Comfy seat.\n"
+     "毒舌｜死得最多 ✗ 死亡有点多，建议注意走位。 ✓ 八次白给，奶的是对面吧。 / Eight deaths. Healing the other team?\n"),
+    ("夸｜一次没死 ✗ 全场零死亡，生存能力很强。 ✓ 对面敲了一整局，没敲开。 / They swung all game. Nothing.\n"
+     "夸｜助攻多、几乎不拿头 ✗ 助攻拿到手软，团队意识出色。 ✓ 人头全让了，菩萨。 / All assists, zero greed.\n"
+     "轻损｜输了，零杀死得多 ✗ 虽然零杀，但承伤也很重要。 ✓ 存在感全靠黑白画面。 / Mostly grey screen.\n"
+     "毒舌｜零助攻 ✗ 参与度较低，需要多配合。 ✓ 单机版玩得挺开心。 / Single-player mode.\n"),
+)
+_CONTRAST_TAIL = ("全队 ✗ 大家都辛苦了，下次加油！ ✓ 锅太多，一人领一口。 / Blame buffet. Everyone ate.\n"
+                  "整批别一个模子：✗ 石头人零死，干净。／瞎子就死一次，稳。／日女十个助攻，舒服。\n")
+CONTRAST_ALL = "".join(_CONTRAST_SETS) + _CONTRAST_TAIL      # copied() 查这个：两组都算
+
+
+def _pick(seed, n: int) -> int:
+    """按局号挑第几套示范（同一局固定，相邻局错开；不用 hash()：每次启动会变）。"""
+    return zlib.crc32(str(seed if seed is not None else "").encode("utf-8")) % n
+
+
+def contrast(seed) -> str:
+    """这一局给哪一组写法对照（按局号固定）。不含花括号。"""
+    return _CONTRAST_HEAD + _CONTRAST_SETS[_pick(seed, len(_CONTRAST_SETS))] + _CONTRAST_TAIL
+
+
 _GOOD_RE = re.compile(r"✓ ([^/／✗✓]+?)。? / ([^\n]+)")
+_CLAUSE_RE = re.compile(r"[，,。.!！?？；;：:]+")
+_NUM_ZH_RE = re.compile(r"[零一二两三四五六七八九十百几\d]")
+_STAT_ZH_RE = re.compile(r"[零一二两三四五六七八九十百几\d个次杀死头助攻倒]")
+_WORD_EN_RE = re.compile(r"[a-z']+(?:-[a-z']+)*")
+# 中文关键短语：至少 KEY_ZH 个字，而且去掉数字和数据词（个、次、杀、死、头、助攻）还剩 KEY_ZH_REST 个字。
+# 「八次白给」「零杀零死」「辅助十个头」「锅太多」不算：黑话 / 数据本身谁都会这么说，拦了等于不许用黑话
+KEY_ZH, KEY_ZH_REST = 4, 3
+KEY_EN = 3                     # 英文关键短语：至少这么多个词（"Comfy seat"、"Single-player mode" 是普通说法，不算）
+
+
+def _keys_zh(line: str) -> list:
+    out = [_norm(c) for c in _CLAUSE_RE.split(line)]
+    return [_NUM_ZH_RE.sub("", k) for k in out if len(k) >= KEY_ZH and len(_STAT_ZH_RE.sub("", k)) >= KEY_ZH_REST]
+
+
+def _keys_en(line: str) -> list:
+    out = [" ".join(_WORD_EN_RE.findall(c.lower())) for c in _CLAUSE_RE.split(line)]
+    whole = " ".join(_WORD_EN_RE.findall(line.lower()))
+    return [k for k in out + [whole] if len(k.split()) >= KEY_EN]
+
+
+_COPY_KEYS = None
+
+
+def _copy_keys() -> tuple:
+    global _COPY_KEYS
+    if _COPY_KEYS is None:
+        zh, en = set(), set()
+        for m in _GOOD_RE.finditer(CONTRAST_ALL):
+            zh.update(_keys_zh(m.group(1)))
+            en.update(_keys_en(m.group(2)))
+        _COPY_KEYS = (tuple(sorted(zh)), tuple(sorted(en)))
+    return _COPY_KEYS
 
 
 def copied(zh: str, en: str) -> bool:
-    """把 CONTRAST 里 ✓ 的例句原样搬了（数据刚好对得上时中档模型最爱这么干）→ 这句不要。"""
-    a, b = _PUNCT_RE.sub("", zh or "").lower(), _PUNCT_RE.sub("", en or "").lower()
-    for m in _GOOD_RE.finditer(CONTRAST["zh"]):
-        gz, ge = (_PUNCT_RE.sub("", x).lower() for x in m.groups())
-        if (len(gz) >= 6 and gz in a) or (len(ge) >= 12 and ge in b):
-            return True
-    return False
+    """搬了写法对照（两组都查，不管这局给的是哪组）里 ✓ 的关键短语 → 这句不要。
+    不只拦整句：好句按标点拆成短语，任何一个够长的短语原样出现就算（「锤哥十个头，C位在旁边看戏」只换了主语，照样拦）。
+    中文去掉数字再比（换个数也算照搬）；太短、或者只是数据 + 黑话的短语不算（「八次白给」「零杀零死」：谁都能这么说）；
+    英文按词比，不到 KEY_EN 个词的短语不算。"""
+    kz, ke = _copy_keys()
+    a = _NUM_ZH_RE.sub("", _norm(zh))
+    b = " " + " ".join(_WORD_EN_RE.findall(str(en or "").lower())) + " "
+    return any(k in a for k in kz) or any(f" {k} " in b for k in ke)
 
 
-# AI 语音：一段好的样子和点名册的样子（只学节奏和串法）
+# AI 语音：一段好的样子（两套轮换，按局号固定）和点名册的样子（只学节奏和串法）。
+# 示范里不放固定的口头禅（散会、某某的某某）；英文示范拿英雄名起句的不超过 2 句，不然是在教模型写出会被 rollcall 拦下的东西
 FLOW_EXAMPLE = {
-    "zh": ("一段好的样子（只学节奏和串法；人数、名字、内容都按这局来，别照抄）：\n"
-           "输得不冤。星妈奶了一整局，奶不过对面的刀；洛每次先冲进去，回头一看没人。烬伤害打了，人头全归别人。"
-           "最离谱的是豆豆的劫，零助攻，单机版。阿杰的石头人死了十次，碎成沙了，散会。\n"
-           "不要的样子（点名册）：输了。老王的索拉卡奶不住。小鱼的洛没人跟。大饼的烬零杀。豆豆的劫单机。阿杰的墨菲特碎了。\n"),
-    "en": ("What good sounds like (copy the flow only; player count, names and content come from this game):\n"
-           "We earned this one. Soraka healed all game and still lost the race. Rakan dove, turned around, nobody home. "
-           "Jhin did the damage, somebody else took the kills. Zed? Zero assists, single-player. Malphite died ten times. Gravel now.\n"
-           "What bad sounds like (roll call): We lost. AOD on Soraka healed. Rakan went in. Jhin had zero kills. Zed had zero assists. "
-           "Malphite died.\n"),
+    "zh": (
+        "一段好的样子（只学节奏和串法；人数、名字、内容按这局来，示范里的词一个也别用）：\n"
+        "输得不冤。星妈奶了一整局，奶不过对面；洛每次先冲进去，回头一看没人。烬伤害打了，人头全归别人。"
+        "最离谱的是劫，零助攻，单机版。石头人死了十次，碎成沙了。\n",
+        "一段好的样子（只学节奏和串法；人数、名字、内容按这局来，示范里的词一个也别用）：\n"
+        "这局没悬念。瑟提就倒一次；薇恩跟在后面捡人头。十五个助攻全是娜美唱出来的。亚索一次没送，像借了别人的号；"
+        "至于牛头，零杀，一块路障。这车太稳，没人想下。\n",
+    ),
+    "en": (
+        "What good sounds like (copy the flow only; player count, names and content come from this game; don't reuse its words):\n"
+        "We earned this one. Soraka healed all game and still lost the race, while Rakan dove, turned around, nobody home. "
+        "Jhin did the damage; somebody else took the kills. And Zed? Zero assists. Ten deaths on Malphite. He's gravel.\n",
+        "What good sounds like (copy the flow only; player count, names and content come from this game; don't reuse its words):\n"
+        "Easy one, and Sett's fists did most of it: one death. Vayne trailed, picking up kills. "
+        "Fifteen assists, all Nami. Yasuo didn't int; check the account. And Alistar, zero kills, a speed bump. "
+        "Nobody's getting off this bus.\n",
+    ),
 }
+FLOW_BAD = {
+    "zh": "不要的样子（点名册）：输了。老王的索拉卡奶不住。小鱼的洛没人跟。大饼的烬零杀。豆豆的劫单机。阿杰的墨菲特碎了。\n",
+    "en": "What bad sounds like (roll call): We lost. AOD on Soraka healed. Rakan went in. Jhin had zero kills. Zed had zero assists. "
+          "Malphite died.\n",
+}
+# 示范里每个人的称呼（测试用：示范自己不能过不了点名册检查）
+FLOW_NAMES = {
+    "zh": (("星妈", "索拉卡", "洛", "烬", "劫", "石头人", "墨菲特"), ("瑟提", "薇恩", "娜美", "亚索", "牛头", "阿利斯塔")),
+    "en": (("Soraka", "Rakan", "Jhin", "Zed", "Malphite"), ("Sett", "Vayne", "Nami", "Yasuo", "Alistar")),
+}
+
+
+def flow(lang: str, seed) -> str:
+    """这一局的语音示范：好的一段（按局号挑一套）+ 点名册的反例。"""
+    lg = "zh" if lang == "zh" else "en"
+    return FLOW_EXAMPLE[lg][_pick(seed, len(FLOW_EXAMPLE[lg]))] + FLOW_BAD[lg]
 
 
 def _ban_text(lang: str) -> str:
@@ -755,7 +831,7 @@ def prompt(rep, lang: str, budget_s: float = VS.TARGET_S, recent: list | None = 
     tones = ("praise", "tease", "roast") + (("team",) if all_bad else ())
     system = SYSTEM[lg].format(persona=PERSONA[lg], chars=n, words=n, sec=int(budget_s), tone_guide=TONE_GUIDE[lg],
                                voice_rules=VOICE_RULES[lg].format(ban=_ban_text(lg)), mode_rule=MODE_RULE[lg][prof],
-                               flow=FLOW_EXAMPLE[lg], examples=_style_text(prof, lg, tones))
+                               flow=flow(lg, getattr(rep, "game_id", "")), examples=_style_text(prof, lg, tones))
     place = VS._place_text(rep, lg) if prof == "arena" else ""
     if lg == "zh":
         lines = [f"模式：{MODE_NAME[lg][prof]}", f"结果：{'赢了' if rep.win else '输了'}" + (f"（小队第 {place}）" if place else ""),

@@ -14,9 +14,10 @@ DeepSeek 客户端、密钥、每日用量都和 AI 语音（`ai_voice`）共用
 发给 DeepSeek 的只有战报本来就显示的东西：显示名、英雄、队内先后、称号、强项 / 短板（维度名，不带数值）、
 击杀 / 死亡 / 助攻、模式、胜负。评分口径（量纲、权重、基线、分数）一律不发，输出里也不许出现。
 
-提示词（人设、按语气分档、语气参考句、AI 腔黑名单）和 AI 语音共用 `ai_voice` 里那一份，短评另加写法对照（`ai_voice.CONTRAST`）。
-AI 腔、先夸后损、英文句尾单词评语、照搬对照原句的句子在 `pair` 里拦下；整批一个模子（第二个问句、第二个「这把」起句、
-过半的句子同一个开头）在 `batch` 里拦下：都是那个人退回句子池。
+提示词（人设、按语气分档、语气参考句、AI 腔黑名单）和 AI 语音共用 `ai_voice` 里那一份，短评另加写法对照
+（`ai_voice.contrast(局号)`：两组轮换，相邻局错开）。
+AI 腔、先夸后损、英文句尾单词评语、照搬对照里的好句（两组都查，半句也算）在 `pair` 里拦下；整批一个模子（第二个问句、
+第二个「这把」起句、过半的句子同一个开头、同一个黑话用了两句以上）在 `batch` 里拦下：都是那个人退回句子池。
 """
 from __future__ import annotations
 
@@ -71,7 +72,7 @@ SYSTEM = (
     "7. 只说给出的信息里有的事，不编这局没发生的细节（比如哪一波团、哪个技能空了）。"
     "整批读下来要像随口说的，不是一个模子：一局里至少三种句子长相（数据起句、画面起句、直接下结论、反问……，人少的局每句都不一样），"
     "起句的头两个字别重复，英雄名或外号起句的不超过一半，整批最多一句用问号。\n"
-    "{mode_rule}" + AI.CONTRAST["zh"] +
+    "{mode_rule}{contrast}"
     "语气参考（学这个味道，别照抄）：\n{examples}\n"
     "{team_rule}"
     "只输出一个 JSON 对象，不要代码块、不要任何解释，键就是给出的编号："
@@ -129,7 +130,8 @@ def prompt(rep, rows: list, team: bool) -> tuple:
     rule = MODE_RULE.get(prof, "")
     tones = ("praise", "tease", "roast", "team") if team else ("praise", "tease", "roast")
     system = SYSTEM.format(zh=PROMPT_LEN["zh"], en=PROMPT_LEN["en"], ban=AI._ban_text("zh"), ban_en=AI._ban_text("en"),
-                           mode_rule=f"8. {rule}\n" if rule else "", examples=AI._style_text(prof, "zh", tones, both=True),
+                           mode_rule=f"8. {rule}\n" if rule else "", contrast=AI.contrast(getattr(rep, "game_id", "")),
+                           examples=AI._style_text(prof, "zh", tones, both=True),
                            team_rule=TEAM_RULE.format(zh=TEAM_PROMPT_LEN["zh"], en=TEAM_PROMPT_LEN["en"]) if team else "",
                            team_key="，再加 \"team\": {\"zh\": \"…\", \"en\": \"…\"}" if team else "")
     place = VS._place_text(rep, "zh") if prof == "arena" else ""
@@ -201,7 +203,7 @@ def check(s, lang: str, limit: int, name: str = "") -> str:
 def pair(obj, limit: dict, profile: str, name: str = "", tone: str = "") -> dict:
     """{"zh", "en"} 两句都合格才要（两种语言说的是同一句）；模式规矩按两句一起查（和句子池同一套 `mode_ok`）。
     tone = 这个人的语气：夸 / 毒舌不许转折（三明治）；英文不许句尾补一个单词评语（`ai_voice.bad_shape`）；
-    不许原样搬提示词里写法对照的好句（`ai_voice.copied`）。"""
+    不许搬提示词里写法对照的好句（两组都查，搬半句也算：`ai_voice.copied`）。"""
     if not isinstance(obj, dict):
         raise _Bad("shape")
     got = {lg: check(obj.get(lg), lg, limit[lg], name) for lg in ("zh", "en")}
@@ -218,6 +220,22 @@ def pair(obj, limit: dict, profile: str, name: str = "", tone: str = "") -> dict
 
 _QUESTION_ZH_RE = re.compile(r"(？|\?|吧[。！!]?)\s*$")
 OPENERS = ("这把", "这局")
+# 黑话 / 口头禅：一局里同一个词最多用在 SLANG_MAX 句（中英算同一句）；再多的那几个人退回句子池。
+# 只管短评（一局一批，便宜）；语音是一整段，不在这里查。提示词黑话表 + 评审数出来的高频词（灰屏、单机）
+SLANG_MAX = 2
+SLANG_ZH = ("白给", "送温暖", "提款机", "梦游", "下饭", "挂机", "带飞", "躺赢", "抗压", "稳如老狗", "灰屏", "单机", "蹭车", "气氛组")
+_SLANG_EN = {w: re.compile(r"\b" + p + r"\b", re.I) for w, p in (
+    ("int", r"int(?:ing|ed|er)?"), ("gapped", r"gapped"), ("diff", r"diff"), ("carried", r"carr(?:ied|y|ying)"),
+    ("along for the ride", r"along\s+for\s+the\s+ride"), ("free gold", r"free\s+gold"), ("unkillable", r"unkillable"),
+    ("grey screen", r"gr[ae]y\s+screens?"), ("single-player", r"single[\s-]player"), ("atm", r"atm"),
+    ("free delivery", r"free\s+delivery"), ("passenger", r"passengers?"))}
+
+
+def slang(zh: str, en: str) -> set:
+    """这一句（中英两句一起）用了哪些黑话。"""
+    out = {w for w in SLANG_ZH if w in (zh or "")}
+    out |= {"en:" + w for w, rx in _SLANG_EN.items() if rx.search(en or "")}
+    return out
 
 
 def _first_word(s: str) -> str:
@@ -227,9 +245,11 @@ def _first_word(s: str) -> str:
 
 def batch(good: dict, n: int) -> dict:
     """每句单独都合格以后，整批再查一遍（按先后，前面的留下，后面的退回句子池）→ {key: 原因}：
-    问号（含「吧」结尾）最多一句；「这把 / 这局」起句最多一句；超过一半的句子起句的头两个字一样（英文：第一个词一样）→ 只留第一句。"""
+    问号（含「吧」结尾）最多一句；「这把 / 这局」起句最多一句；同一个黑话最多 SLANG_MAX 句；
+    超过一半的句子起句的头两个字一样（英文：第一个词一样）→ 只留第一句。"""
     out: dict = {}
     q = op = 0
+    used: dict = {}
     for k, got in good.items():
         zh, en = got["zh"], got["en"]
         if _QUESTION_ZH_RE.search(zh) or en.rstrip().endswith("?"):
@@ -241,6 +261,13 @@ def batch(good: dict, n: int) -> dict:
             op += 1
             if op > 1:
                 out[k] = "batch_opener"
+                continue
+        words = slang(zh, en)
+        if any(used.get(w, 0) >= SLANG_MAX for w in words):
+            out[k] = "batch_slang"
+            continue
+        for w in words:
+            used[w] = used.get(w, 0) + 1
     for lg, head in (("zh", lambda s: s[:2]), ("en", _first_word)):
         groups: dict = {}
         for k, got in good.items():
