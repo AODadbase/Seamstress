@@ -5,6 +5,11 @@ on:
     branches: [main]
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      force_release:
+        description: "强制重发：覆盖已存在的同版本 Release（资产和正文）。默认关"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -85,7 +90,9 @@ jobs:
           path: dist/Seamstress.dmg
 
   release:
-    # main 分支每次构建成功都会按 seamstress/version.py 里的 APP_VERSION 发布 / 更新对应的 Release
+    # main 每次构建成功都会跑到这里，但同一个版本号只发布一次（tools/release_gate.py）：
+    # v{APP_VERSION} 的 Release 已存在就跳过，资产和正文都不动；要发新版必须先改版本号。
+    # 手动运行（workflow_dispatch）勾选 force_release 才会覆盖已存在的 Release。
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     needs: [windows, mac]
     runs-on: ubuntu-latest
@@ -94,17 +101,25 @@ jobs:
       - name: Read version
         id: ver
         run: echo "v=$(grep -oP 'APP_VERSION = "\K[^"]+' seamstress/version.py)" >> "$GITHUB_OUTPUT"
+      - name: Release gate
+        id: gate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 tools/release_gate.py --repo "${{ github.repository }}" --version "${{ steps.ver.outputs.v }}" --force "${{ github.event_name == 'workflow_dispatch' && inputs.force_release }}"
       - uses: actions/download-artifact@v4
+        if: steps.gate.outputs.publish == 'true'
         with:
           path: out
       # 更新说明：docs/release-notes/<版本>.md 有就放在前面，下载说明固定放最后
       - name: Release notes
+        if: steps.gate.outputs.publish == 'true'
         run: |
           f="docs/release-notes/${{ steps.ver.outputs.v }}.md"
           { if [ -f "$f" ]; then cat "$f"; printf '\n---\n\n'; fi
             echo '下载：Windows 用 Seamstress-Setup.exe，Mac 用 Seamstress.dmg。可选的 Pengu 自动启动插件：Seamstress-Pengu-Plugin.zip（使用前请看 README 里的风险提示）。'
           } > release-notes.md
       - uses: softprops/action-gh-release@v2
+        if: steps.gate.outputs.publish == 'true'
         with:
           tag_name: v${{ steps.ver.outputs.v }}
           name: Seamstress ${{ steps.ver.outputs.v }}
