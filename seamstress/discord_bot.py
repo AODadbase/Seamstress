@@ -618,9 +618,46 @@ def bundle(rep: P.Report, g: dict, hof_found: int | None = None, with_images: bo
         gid = config_mod.discord_guild(g)
         if gid and str(g.get("discord_mode") or "") in ("bot", "official"):
             out["guild_id"] = gid
+    vt = voice_target(g)
+    if vt:                                       # George 2026-12-19：官方机器人「我所在的语音频道」（中转查不到就发 channel_id）
+        out.update(voice_first=True, voice_user_id=vt)
     if player_images and gg["discord_radar"]:
         merge_players(out, player_pack(rep, gg))
     return out
+
+
+def learn_voice_user(g: dict, save=None, session=None, ipc=None) -> str:
+    """「我所在的语音频道」要知道你的 Discord 用户 ID：还没有 → 用官方应用 id 向本机 Discord 桌面版问一次（本地 IPC，≤ 2 秒，
+    不授权、不改任何东西），问到就写进 g 并 save({"voice_user_id": …})。→ 用户 ID 或 ""（没开 / 网页版 / 问不到：这局照发原频道）。"""
+    if str((g or {}).get("discord_mode") or "") != "official" or not g.get("discord_official_voice_first"):
+        return ""
+    have = voice_target(g)
+    if have:
+        return have
+    app = relay_caps(config_mod.discord_relay(g), session).get("official_app_id") or ""
+    if not app:
+        return ""
+    if ipc is None:
+        from .voice import ipc_user as ipc
+    u = ipc(app) or {}
+    uid = str(u.get("id") or "")
+    if not SNOWFLAKE_RE.match(uid):
+        return ""
+    g["voice_user_id"] = uid
+    if save is not None:
+        try:
+            save({"voice_user_id": uid})
+        except Exception:
+            log.debug("保存 Discord 用户 ID 失败", exc_info=True)
+    return uid
+
+
+def voice_target(g: dict) -> str:
+    """官方机器人选了「我所在的语音频道」且知道你的 Discord 用户 ID → 用户 ID（中转据此查你此刻在哪个语音频道）；否则 ""。"""
+    if str((g or {}).get("discord_mode") or "") != "official" or not (g or {}).get("discord_official_voice_first"):
+        return ""
+    uid = str(g.get("voice_user_id") or "").strip()
+    return uid if SNOWFLAKE_RE.match(uid) else ""
 
 
 # 2.2 flow 新增的错误码（官方机器人 / 一步连接）。设置页的人话：dc_err_<码>（五种语言，tests/test_ui_raw_keys.py 查 zh / en）。
@@ -642,7 +679,9 @@ def relay_caps(relay: str, session=None) -> dict:
     v = int(j.get("discord_v") or 1)
     return {"v": v, "late": bool(j.get("discord_late")) and v >= 5, "voice": bool(j.get("discord_voice")),
             "official": j.get("official") is True, "setup": int(j.get("setup_v") or 0),       # 2.2 flow
-            "gif": bool(j.get("discord_gif")) and v >= 5}                                     # 2.2.x：整卡动图
+            "gif": bool(j.get("discord_gif")) and v >= 5,                                     # 2.2.x：整卡动图
+            # 2026-12-19：官方应用 id（向本机 Discord 问"你是谁"用；没有 → ""）
+            "official_app_id": str(j.get("official_app_id") or "") if SNOWFLAKE_RE.match(str(j.get("official_app_id") or "")) else ""}
 
 
 def voice_claim(relay: str, token: str, channel_id: str, match_id: str, timeout: float = 4.0, session=None,
@@ -765,7 +804,9 @@ def edit(g: dict, rep: P.Report, msg: dict, timeout: float = 20, session=None) -
     kw = dict(images=tuple(data["images"]), extra=bool(data.get("extra")), alt=_alt_of(data), comments=True, ach=P.ach_setting(g, True) != "off",
               trends_alt=_alt_of(data, 1), layout=layout, sign=P.sent_line(rep, lang))
     level = int(msg.get("v") or 3)                 # 和首发时同一代主消息（按钮 / 下拉文案不变）；没记下 → 按第 3 代
-    body = {"key": str(msg.get("key") or ""), "channel_id": data["channel_id"], "message_id": str(msg.get("id") or ""),
+    sent_to = str(msg.get("channel") or "")
+    body = {"key": str(msg.get("key") or ""), "channel_id": sent_to if SNOWFLAKE_RE.match(sent_to) else data["channel_id"],
+            "message_id": str(msg.get("id") or ""),
             "message": message(rep, lang, level=max(3, min(5, level)), card="cardcm",
                                trend_options=[{k: o[k] for k in ("value", "label", "description", "default")}
                                               for o in (data.get("trend") or {}).get("options") or []] or None, **kw), "card": card,
@@ -831,6 +872,10 @@ def post_info(g: dict, data: dict, timeout: float = 20, session=None, players=No
             log.warning("战报发出去了，但没能把机器人的交互端点指到这个中转：按钮可能用不了（设置 › 战报 › 重新连接一次）")
         # dup：这一局别人已经发到这个频道了（没有再发）
         info = dict({k: str(j.get(k) or "") for k in ("key", "message_id")}, v=int(data.get("v") or 1), late=late and not j.get("dup"))
+        # 实际发到的频道（「我所在的语音频道」时中转可能改发到语音频道）：之后的编辑 / 补图要用同一个频道
+        info["channel_id"] = str(j["channel_id"]) if SNOWFLAKE_RE.match(str(j.get("channel_id") or "")) else data["channel_id"]
+        if j.get("voice_channel"):
+            info["voice_channel"] = True
         if j.get("dup") and j.get("reason"):            # 云端机器人 S4：guild_posted = 同一服务器里软件已经发过这一局
             info["reason"] = str(j["reason"])
         return True, "duplicate" if j.get("dup") else "", info
@@ -855,7 +900,9 @@ def upload_players(g: dict, rep: P.Report, info: dict, timeout: float = 30, sess
     pack = player_pack(rep, g)
     if not any(pl.get("png") or pl.get("pages") for pl in pack):
         return True, ""
-    body = {"key": str(info["key"]), "channel_id": channel_id(g), "message_id": str(info["message_id"]),
+    sent_to = str(info.get("channel_id") or "")
+    body = {"key": str(info["key"]), "channel_id": sent_to if SNOWFLAKE_RE.match(sent_to) else channel_id(g),
+            "message_id": str(info["message_id"]),
             "players": [{"png": pl["png"], "pages": pl["pages"], "reply": pl["reply"] or []} for pl in pack]}
     try:
         r = (session or requests).post(relay + "/discord/players", json=body, timeout=timeout, headers={"Authorization": auth})

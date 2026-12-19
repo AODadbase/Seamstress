@@ -3392,6 +3392,9 @@ class PostGame:
         if url is None and discord_bot.configured(g):
             # R210 final：主消息（整卡 + 走势）先发；每人的雷达卡 / 维度明细图在后台画好再补（旧中转：post_info 里当场画好一起发）
             try:
+                if discord_bot.voice_target(g) == "" and g.get("discord_official_voice_first"):   # 「我所在的语音频道」还不知道你是谁
+                    from . import config as config_mod
+                    discord_bot.learn_voice_user(g, save=lambda d: config_mod.save_settings(self.cfg, d, None))
                 data = discord_bot.bundle(rep, g, self.hof.found(), dedup=auto, player_images=False)
                 ok, err, info = discord_bot.post_info(g, data, players=lambda: discord_bot.player_pack(rep, g))
             except Exception:
@@ -3402,7 +3405,8 @@ class PostGame:
                 if err == "duplicate":
                     rep.report_msg["dup"] = True       # R212 fix：旧中转时语音播报据此让发出战报的那台电脑来播
                 if not err and info.get("message_id") and info.get("key"):
-                    rep.report_msg.update(bot=True, id=info["message_id"], key=info["key"], attachment="card", rev="base", v=info.get("v") or 3)
+                    rep.report_msg.update(bot=True, id=info["message_id"], key=info["key"], attachment="card", rev="base", v=info.get("v") or 3,
+                                          channel=info.get("channel_id") or "")
                     if info.get("late"):
                         discord_bot.upload_players_later(g, rep, info)
                     if late:

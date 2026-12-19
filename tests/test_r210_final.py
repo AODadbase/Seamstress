@@ -412,7 +412,7 @@ def test_main_message_goes_out_before_the_player_images(rift_rep, monkeypatch):
     assert all(pl["png"] == "" and pl["pages"] == [] for pl in data["players"])
     assert all("{IMG}" not in json.dumps(pl["reply"]) for pl in data["players"])      # 首发的回执是文字版（不引用还没有的图）
     ok, err, info = D.post_info(BOT, data, session=relay, players=lambda: D.player_pack(rift_rep, BOT))
-    assert ok and err == "" and info == {"key": "a" * 24, "message_id": MID, "v": 5, "late": True}
+    assert ok and err == "" and info == {"key": "a" * 24, "message_id": MID, "v": 5, "late": True, "channel_id": data["channel_id"]}
     assert order == ["post"]                                                          # 主消息发出去的时候，每人的图还没开始画
     main = relay.calls[-1][2]
     assert main["images"].get("card") and main["images"].get("trends") and "trend" in main and "alt" not in main

@@ -66,7 +66,8 @@ EXCLUDE = ("language", "player", "player_confirmed", "league_path", "discord_hoo
            # 2.2 fix：官方机器人自己的一套频道 + 拆分迁移标记
            "discord_official_channel_id", "discord_official_channel_name", "discord_official_guild_name", "discord_split_v",
            "relay_off_asked",             # R2-S3：官方中转上线提示问过没有（界面状态）
-           "discord_guild_id", "discord_official_guild_id")   # 云端机器人 S4：所选服务器 id 跟着机器人设置走
+           "discord_guild_id", "discord_official_guild_id",   # 云端机器人 S4：所选服务器 id 跟着机器人设置走
+           "discord_official_voice_first")                    # 2026-12-19：发到我所在的语音频道（跟着官方机器人设置走）
 
 
 class PresetError(LookupError):

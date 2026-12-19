@@ -679,6 +679,7 @@ function paintOfficial(host, g) {
   host.append(channelPicker(g, OFF_KEYS, {
     list: () => OFF.channels, loading: () => OFF.chLoading, err: () => OFF.chErr,
     reload: () => loadOfficialChannels(g, true),
+    voice: true, repaint: () => OFF.paint && OFF.paint(),
   }));
   if (!OFF.channels && !OFF.chLoading && !OFF.chErr) loadOfficialChannels(g);
   host.append(testRow(g));
@@ -814,27 +815,58 @@ function stopOfficialWait(to, drop) {
   OFF.paint && OFF.paint();
 }
 // keys = 存到哪一套（OFF_KEYS / BOT_KEYS）；src.guild() = 选中频道所在服务器的名字（选频道时一起存，QA-1 #7）
-function channelPicker(g, keys, src) {
-  const w = el('div', 'fr col fx-ch'); const lb = el('div', 'lb'); lb.append(el('b', null, t('dcx_channel'))); w.append(lb);
-  const line = el('div', 'inl');
-  const list = src.list();
-  const wrap = el('div', 'selw'); const s = el('select'); s.setAttribute('aria-label', t('dcx_channel')); wrap.append(s);
+// George 2026-12-19：官方机器人的下拉多一项「我所在的语音频道」（src.voice）：选了以后下面多一行"不在语音里时发到"（还是存在 keys.id），
+// 发帖时中转查你此刻在哪个语音频道，在 → 发到那个语音频道的聊天；不在 / 查不到 → 发到这个频道
+const VOICE_OPT = '__voice__';
+function channelSelect(g, keys, src, list, label, withVoice) {
+  const wrap = el('div', 'selw'); const s = el('select'); s.setAttribute('aria-label', label); wrap.append(s);
   const ph = el('option', null, src.loading() ? t('dcx_loading_ch') : t('dcx_channel_ph')); ph.value = ''; ph.disabled = true; s.append(ph);
+  if (withVoice) { const o = el('option', null, t('dcx_ch_voice')); o.value = VOICE_OPT; s.append(o); }
   (list || []).forEach(c => { const o = el('option', null, '#' + c.name); o.value = c.id; s.append(o); });
   if (g[keys.id] && !list) {             // 列表还没读到：先显示已存的频道名
     const o = el('option', null, '#' + (g[keys.name] || g[keys.id])); o.value = g[keys.id]; s.append(o);
   }
   s.value = (list ? (list.some(c => c.id === g[keys.id]) ? g[keys.id] : '') : g[keys.id]) || '';
   s.disabled = src.loading();
-  s.onchange = () => {
-    const c = (list || []).find(x => x.id === s.value);
-    setG(keys.id, s.value); setG(keys.name, c ? c.name : '');
+  const setCh = id => {
+    const c = (list || []).find(x => x.id === id);
+    setG(keys.id, id); setG(keys.name, c ? c.name : '');
     if (src.guild && src.guild()) setG(keys.guild, src.guild());
     if (src.guildId && src.guildId()) setG(keys.gid, src.guildId());
   };
+  return {wrap, s, setCh};
+}
+function channelPicker(g, keys, src) {
+  const w = el('div', 'fr col fx-ch'); const lb = el('div', 'lb'); lb.append(el('b', null, t('dcx_channel'))); w.append(lb);
+  const line = el('div', 'inl');
+  const list = src.list();
+  const vf = !!(src.voice && g.discord_official_voice_first);
+  const main = channelSelect(g, keys, src, list, t('dcx_channel'), !!src.voice);
+  if (vf) main.s.value = VOICE_OPT;
+  main.s.onchange = () => {
+    if (main.s.value === VOICE_OPT) {
+      setG('discord_official_voice_first', true); g.discord_official_voice_first = true;
+      // 还没有"不在语音里时发到"的频道：先替他挑一个（和第一次连上时同一套规则）
+      if (!g[keys.id] || !(list || []).some(c => c.id === g[keys.id])) { const c = pickChannel(list); if (c) main.setCh(c.id); }
+    } else {
+      if (src.voice) { setG('discord_official_voice_first', false); g.discord_official_voice_first = false; }
+      main.setCh(main.s.value);
+    }
+    if (src.repaint && !!(src.voice && g.discord_official_voice_first) !== vf) src.repaint();   // 多一行 / 少一行"不在语音里时发到"
+  };
   const rf = btn(t('dcx_refresh'), 'ghost'); rf.onclick = () => src.reload();
   if (src.loading()) busy(rf, true);
-  line.append(wrap, rf); w.append(line);
+  line.append(main.wrap, rf); w.append(line);
+  if (vf) {
+    const fb = channelSelect(g, keys, src, list, t('dcx_ch_fallback'), false);
+    fb.s.onchange = () => fb.setCh(fb.s.value);
+    // 和上一行同宽：右边放一个看不见的"刷新"占位（各语言按钮宽度不同，用同一个按钮量最准）
+    const pad = btn(t('dcx_refresh'), 'ghost'); pad.tabIndex = -1; pad.setAttribute('aria-hidden', 'true'); pad.classList.add('fx-pad-btn');
+    const row = el('div', 'fx-ch-fb'); const sub = el('div', 'inl');
+    sub.append(fb.wrap, pad);
+    row.append(el('small', 'fx-quiet', t('dcx_ch_fallback')), sub);
+    w.append(row, el('p', 'fx-hint', t('dcx_ch_voice_d')));
+  }
   if (src.err()) w.append(status('err', src.err()));
   else if (list && !list.length) w.append(status('warn', t('dcx_no_ch')));
   return w;
@@ -1233,6 +1265,9 @@ html:not([data-motion=full]) .fx-ld{animation:fx-ld-in var(--d-lite) linear 400m
 .fx-panel{margin-bottom:6px}
 .fx-sub>.scard:first-child{margin-top:0}
 .fx-ch .inl .selw{flex:1;min-width:0}
+.fx-ch-fb{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.fx-ch .fx-pad-btn{visibility:hidden;pointer-events:none}
+.fx-ch .fx-hint{margin-top:8px}
 .fx-ch .inl .selw select{width:100%}
 .fx-tok .inl .field{font-variant-numeric:tabular-nums}
 .fx-pad>.fr{padding:12px 0;border-bottom:1px solid var(--line)}
