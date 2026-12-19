@@ -181,7 +181,7 @@ def _installed_in_party(p, g) -> int:
 def _int(v) -> int:
     try:
         return max(0, int(v or 0))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
 
 

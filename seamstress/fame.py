@@ -99,7 +99,8 @@ def req_row(cond: str, ctx: AchCtx, owned=()) -> dict:
         opts = [req_row(c, ctx, owned) for c in q["conds"]]
         best = max(range(len(opts)), key=lambda i: (opts[i]["got"], opts[i]["have"] / max(1, opts[i]["need"])))
         b = opts[best]
-        return {"kind": "any", "options": opts, "best": best, "got": any(o["got"] for o in opts),
+        return {"kind": "any", "options": opts, "of": opts,     # of：界面 fame.js 读这个名字
+                "best": best, "got": any(o["got"] for o in opts),
                 "have": b["have"], "need": b["need"], "zh": "任一：" + " / ".join(o["zh"] for o in opts),
                 "en": "Any of: " + " / ".join(o["en"] for o in opts)}
     if k == "family":
