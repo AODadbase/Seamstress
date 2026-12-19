@@ -433,3 +433,19 @@ def test_pending_marker_goes_to_app_dir_not_repo(monkeypatch, tmp_path):
     assert not os.path.exists(os.path.join(root, updater.PENDING))
     gi = open(os.path.join(root, ".gitignore"), encoding="utf-8").read().split()
     assert "/" + updater.PENDING in gi
+
+
+def test_version_compare_is_numeric_per_segment():
+    # 2.3.0 发版（PM 2026-12-19）：按数字段比较，不是字符串；次版本号进位、两位数段都要对
+    v = updater._ver
+    assert v("v2.3.0") > v("2.2.6") and v("2.3.0") > v("2.2.10") and v("2.10.0") > v("2.9.9")
+    assert v("v2.3.0") == v("2.3.0") and not v("2.3.0") > v("2.3.0")
+
+
+def test_minor_bump_is_offered_as_update(net, monkeypatch):
+    plat(monkeypatch, "win32")
+    net["routes"][("HEAD", updater.PAGE)] = R(302, {"Location": "https://github.com/AODadbase/seamstress/releases/tag/v2.3.0"})
+    exe = f"{updater.DOWNLOAD}/v2.3.0/Seamstress-Setup.exe"
+    net["routes"][("HEAD", exe)] = R(200, {"Content-Length": "4096"})
+    r = updater.check("2.2.6")
+    assert r["newer"] and r["latest"] == "2.3.0" and r["asset"] == exe
