@@ -195,8 +195,8 @@ M.update({
 "kiwi_wins": "seam-party-popper", "kiwi_mvp": "seam-electric-guitar", "kiwi_penta": "seam-balloons", "kiwi_streak_3": "seam-chain",
 "kiwi_dmg_80k": "seam-plug",
 # ④c-1 海克斯成就（seamstress/ach_expand3.py 的 PENDING_ROWS：图标先进来，条目随后由 ach_expand3 从 PENDING_ROWS 换进 ROWS）
-"kiwi_aug_collect": "seam-marble-jar", "kiwi_aug_same": "seam-two-tees", "kiwi_aug_loyal": "seam-diamond-ring",
-"hx_kiwi_four_same": "seam-jersey-4", "kiwi_three_win": "seam-traffic-light",
+"kiwi_aug_collect": "seam-marble-jar", "kiwi_aug_same": "seam-cherries", "kiwi_aug_loyal": "seam-diamond-ring",
+"hx_kiwi_four_same": "seam-pinwheel", "kiwi_three_win": "seam-traffic-light",
 })
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -205,9 +205,10 @@ M.update({
 # 第 6 轮按 ④b r5 盲测换了 7 个物件（翻饼锅→方向盘、龙→龙头、弹簧顶球→篮球、蔫花→电池、双人锯→手锯、空碗→鱼骨、系结剑→炸弹）。
 # ④c 按 ④b r6 盲测：保龄球 / 龙头 / 火炬重画剪影，长翅膀的钱→飞走的鸭子、躺椅→床。
 # ④c 第 2 轮按 r1 盲测：火炬→辣椒、邮票→一罐弹珠、四件 T 恤→印 4 的球衣，两件 T 恤改成并排。
+# ④c 第 3 轮按 r2 盲测：辣椒→往上走的柱状图、两件 T 恤→一对樱桃、4 号球衣→纸风车。
 M.update({
 # 排位
-"rk_games": "seam-compass", "rk_wins": "seam-chequered-flag", "rk_mvp": "seam-foam-finger", "rk_streak": "seam-chili",
+"rk_games": "seam-compass", "rk_wins": "seam-chequered-flag", "rk_mvp": "seam-foam-finger", "rk_streak": "seam-chart-up",
 "rk_flex5": "seam-open-hand", "rk_lane_win": "seam-tennis-racket", "rk_comeback": "seam-steering-wheel", "rk_clean": "seam-anchor",
 "hx_rk_promo": "seam-moon-star",
 # 战报八维
