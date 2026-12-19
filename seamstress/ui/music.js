@@ -446,15 +446,15 @@ function buildVol() {
   // 指针意图（B1 已知限制，PR B2 修）：桥只有喇叭那一列和弹层正下方（不能挡「本局」/ 管理场景），所以从喇叭沿很浅的斜线去弹层最左端，
   // 指针会先离开 .ms-vol。原来只有 full 档靠 visibility 晚 --d-fast 收起撑过去，off / lite 立刻收起。
   // 现在：离开时如果弹层开着，记下离开点 = 三角区顶点；之后每次移动只要还落在「离开点 + 弹层矩形」的凸包里（= 正朝弹层走），
-  // 就挂 .vhold 让弹层保持打开；走出凸包、停住超过 --d-slow、或在别处按下 → 立刻收起。三档动效同一套（不靠过渡时长）。
+  // 而且每一步都朝着弹层走，就挂 .vhold 让弹层保持打开；走出凸包、往回 / 横着走、停住（或原地晃）超过 --d-slow、总共超过 --d-hold、或在别处按下 → 收起。三档动效同一套（不靠过渡时长）。
   // 不加任何 DOM / 热区：「本局」和管理场景的点击照常落到按钮上（按下即结束 hold）。
-  const H = {on: false, ax: 0, ay: 0, t: 0};
-  const inHull = (x, y) => {                                   // 顶点 + 矩形四条边各成一个三角形，并集 = 凸包（顶点在矩形外）
+  const H = {on: false, ax: 0, ay: 0, px: 0, py: 0, t: 0, cap: 0};
+  const inHull = (x, y, ax, ay) => {                           // 顶点 (ax, ay) + 矩形四条边各成一个三角形，并集 = 凸包（顶点在矩形外）
     const r = pop.getBoundingClientRect(), pad = 4;            // 4px 容差：手抖 / 亚像素
     const c = [[r.left - pad, r.top - pad], [r.right + pad, r.top - pad], [r.right + pad, r.bottom + pad], [r.left - pad, r.bottom + pad]];
     if (x >= c[0][0] && x <= c[1][0] && y >= c[0][1] && y <= c[2][1]) return true;
     const s = (p, q, qx, qy) => (q[0] - p[0]) * (qy - p[1]) - (q[1] - p[1]) * (qx - p[0]);
-    const A = [H.ax, H.ay];
+    const A = [ax, ay];
     for (let i = 0; i < 4; i++) {
       const B = c[i], C = c[(i + 1) % 4], d1 = s(A, B, x, y), d2 = s(B, C, x, y), d3 = s(C, A, x, y);
       if (!((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0))) return true;
@@ -463,13 +463,22 @@ function buildVol() {
   };
   const holdEnd = close => {
     if (!H.on) return;
-    H.on = false; clearTimeout(H.t);
+    H.on = false; clearTimeout(H.t); clearTimeout(H.cap);
     document.removeEventListener('pointermove', holdMove, true); document.removeEventListener('pointerdown', holdDown, true);
     root.classList.remove('vhold');
     if (close && root.contains(document.activeElement)) popClose();     // 焦点还在里面（点过 / 拖过）：和直接移开一样收起
   };
   const holdArm = () => { clearTimeout(H.t); H.t = setTimeout(() => holdEnd(true), D.slow); };   // 停住不走 = 不是要去弹层
-  const holdMove = e => { if (e.pointerType !== 'mouse') return; if (inHull(e.clientX, e.clientY)) holdArm(); else holdEnd(true); };
+  // 方向（CHECK-1，review 建议 2）：光在离开点的凸包里还不够，每一步还要落在「上一个位置 + 弹层矩形」的凸包里（= 这一步朝着弹层走）。
+  // 往回走、横着出了这一步的锥形 → 立刻收起；< 3px 的抖动不算一步（不收、也不续时）→ 原地来回晃最多 --d-slow 就收。
+  // 再加一个总时长上限 --d-hold：正常从喇叭走到弹层远用不了这么久，怎么晃都不会一直开着。
+  const holdMove = e => {
+    if (e.pointerType !== 'mouse') return;
+    const x = e.clientX, y = e.clientY;
+    if ((x - H.px) ** 2 + (y - H.py) ** 2 < 9) return;
+    if (!inHull(x, y, H.ax, H.ay) || !inHull(x, y, H.px, H.py)) { holdEnd(true); return; }
+    H.px = x; H.py = y; holdArm();
+  };
   const holdDown = e => { if (!root.contains(e.target)) holdEnd(true); };
   root._holdOn = () => H.on;
   root._popClose = () => { holdEnd(false); popClose(); };     // Esc
@@ -477,7 +486,8 @@ function buildVol() {
     if (e.pointerType !== 'mouse' || V.drag || !NARROW.matches) return;
     // 离开前弹层一定是开着的（悬停 = 打开），除非被 Esc / 移开收起过（.vclosed）。此刻 :hover 已经失效，不能再读计算样式
     if (!root.classList.contains('vclosed') && el && el.root.classList.contains('on')) {
-      H.on = true; H.ax = e.clientX; H.ay = e.clientY; root.classList.add('vhold');
+      H.on = true; H.ax = H.px = e.clientX; H.ay = H.py = e.clientY; root.classList.add('vhold');
+      clearTimeout(H.cap); H.cap = setTimeout(() => holdEnd(true), D.hold);
       document.addEventListener('pointermove', holdMove, true); document.addEventListener('pointerdown', holdDown, true);
       holdArm();
       return;
