@@ -195,7 +195,6 @@ def build(cv, w: float, h: float, tok: dict, lose: bool):
         core.state(cv, "no_hero")
         return None
     cols = _cols(cv, lose)
-    slot = g["slot"]
     P = g["main"]
     W = ROPE["w"]
     # 没有绳的底：页眉那一条、页边那一条、评分条那一条（和搭档的），动图里每帧从这里切一块重画
