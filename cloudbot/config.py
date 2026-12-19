@@ -63,6 +63,10 @@ class Config:
     ai_daily_cap: int = 30
     voice_ai: bool = True
     voice_relay_queues: frozenset = frozenset({2400})
+    # /最近对战：Riot 额度（次, 秒）。不设 RECENT_BUDGET = RIOT_RATE 最长窗口的一半（个人密钥 → 50 次 / 120 秒）；
+    # 换生产密钥时改 RIOT_RATE（或直接设 RECENT_BUDGET）就能提速。RECENT_MAX = 场次上限（命令选项的 max_value 要一起改）。
+    recent_budget: tuple = (50, 120.0)
+    recent_max: int = 30
 
     @property
     def ai_on(self) -> bool:
@@ -113,10 +117,20 @@ def load(env=None) -> Config:
         cap = max(0, min(200, int(get("AI_DAILY_CAP", "30"))))
     except ValueError:
         cap = 30
+    limits = riot.parse_limits(get("RIOT_RATE", "20:1,100:120"))
+    n, s = max(limits, key=lambda x: x[1])
+    budget = (max(1, int(n) // 2), float(s))
+    b = riot.parse_limits(get("RECENT_BUDGET", "")) if get("RECENT_BUDGET") else None
+    if b and len(b) == 1:
+        budget = (int(b[0][0]), float(b[0][1]))
+    try:
+        rmax = max(5, min(100, int(get("RECENT_MAX", "30"))))
+    except ValueError:
+        rmax = 30
     return Config(discord_token=get("DISCORD_TOKEN"), relay_url=get("RELAY_URL").rstrip("/"), cloud_secret=get("CLOUD_SECRET"),
                   riot_key=get("RIOT_API_KEY"), default_region=riot.platform_of(get("DEFAULT_REGION", "na1")),
                   language="zh" if lang.startswith("zh") else "en", voice=_flag(env.get("VOICE"), True), voice_volume=vol,
-                  riot_limits=riot.parse_limits(get("RIOT_RATE", "20:1,100:120")),
+                  riot_limits=limits, recent_budget=budget, recent_max=rmax,
                   members_intent=_flag(env.get("MEMBERS_INTENT"), True), log_level=get("LOG_LEVEL", "INFO").upper(),
                   deepseek_key=get("DEEPSEEK_API_KEY"), azure_key=get("AZURE_SPEECH_KEY"),
                   azure_region=get("AZURE_SPEECH_REGION").lower(), azure_voice=get("AZURE_VOICE"), ai_daily_cap=cap,

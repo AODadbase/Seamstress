@@ -42,27 +42,36 @@ def _options(zh: bool) -> list:
     ]
 
 
-def _recent_options(zh: bool) -> list:
-    """/最近对战 /recent 的选项。模式表和 cloudbot/recent.py 的 MODES、中转的 RECENT_MODES 对应（海克斯大乱斗：Riot 不开放详情，暂不提供）。"""
+def _choice(zh: bool, value: str, zh_n: str, en_n: str, tw_n: str) -> dict:
+    return {"name": zh_n, "value": value} if zh else {"name": en_n, "value": value, "name_localizations": {"zh-CN": zh_n, "zh-TW": tw_n}}
+
+
+def _recent_options(zh: bool, max_count: int = 30) -> list:
+    """/最近对战 /recent 的选项。模式表和 cloudbot/recent.py 的 MODES、中转的 RECENT_MODES 对应（海克斯大乱斗：Riot 不开放详情，不提供）。
+    count 的上限 = RECENT_MAX（环境变量，默认 30；换生产密钥后可以调到 100）。"""
     def d(zh_text, en_text, tw_text):
         return {"description": zh_text} if zh else {"description": en_text,
                                                     "description_localizations": {"zh-CN": zh_text, "zh-TW": tw_text}}
     return [
-        {"type": 3, "name": "mode", "required": True, **d("排位（单双 + 灵活）或大乱斗；海克斯大乱斗 Riot 不开放数据",
-                                                          "Ranked (solo + flex) or ARAM; ARAM: Mayhem data isn't available from Riot",
-                                                          "排位（單雙 + 彈性）或大亂鬥；海克斯大亂鬥 Riot 不開放資料"),
-         "choices": [{"name": "排位" if zh else "Ranked", "value": "rank", **({} if zh else {"name_localizations": {"zh-CN": "排位", "zh-TW": "排位"}})},
-                     {"name": "大乱斗" if zh else "ARAM", "value": "aram", **({} if zh else {"name_localizations": {"zh-CN": "大乱斗", "zh-TW": "大亂鬥"}})}]},
+        {"type": 3, "name": "mode", "required": True, **d("排位（单双 + 灵活一起算）/ 单双排 / 灵活排位 / 大乱斗",
+                                                          "Ranked (solo + flex together) / Solo/Duo / Flex / ARAM",
+                                                          "排位（單雙 + 彈性一起算）/ 單雙排 / 彈性排位 / 大亂鬥"),
+         "choices": [_choice(zh, v, zh_n, en_n, tw_n) for v, zh_n, en_n, tw_n in
+                     (("rank", "排位（单双 + 灵活）", "Ranked (solo + flex)", "排位（單雙 + 彈性）"),
+                      ("solo", "单双排", "Solo/Duo", "單雙排"), ("flex", "灵活排位", "Flex", "彈性排位"),
+                      ("aram", "大乱斗", "ARAM", "大亂鬥"))]},
         {"type": 6, "name": "player", "required": False, **d("查谁（要已经 /绑定）；不填 = 你自己", "Whose games (must have used /link); empty = you",
                                                                "查誰（要已經 /綁定）；不填 = 你自己")},
         {"type": 3, "name": "riot_id", "required": False, "max_length": 40, **d("或者直接填 Riot ID：名字#tag", "Or a Riot ID: Name#TAG",
                                                                                   "或者直接填 Riot ID：名字#tag")},
+        {"type": 4, "name": "count", "required": False, "min_value": 5, "max_value": int(max_count),
+         **d(f"查多少场（5–{max_count}，默认 10）", f"How many games (5–{max_count}, default 10)", f"查多少場（5–{max_count}，預設 10）")},
         {"type": 5, "name": "public", "required": False, **d("发到频道让大家看（默认只有你自己看得到）", "Post it for everyone (default: only you can see it)",
                                                                "發到頻道讓大家看（預設只有你自己看得到）")},
     ]
 
 
-def commands() -> list:
+def commands(max_count: int = 30) -> list:
     return [
         {"name": "link", "type": 1, "description": "Link your Riot ID so match reports are posted automatically",
          "description_localizations": {"zh-CN": "绑定 Riot ID：在语音频道里打完英雄联盟自动发战报", "zh-TW": "綁定 Riot ID：在語音頻道裡打完自動發戰報"},
@@ -81,10 +90,10 @@ def commands() -> list:
         {"name": "连接软件", "type": 1, "description": "把你的 Seamstress 软件连到机器人，战报发到这个频道",
          "options": [{"type": 3, "name": "code", "required": True, "min_length": 32, "max_length": 32,
                       "description": "Seamstress 设置 › 战报 里复制的连接码"}], **GUILD_ONLY},
-        {"name": "recent", "type": 1, "description": "Summary of someone's last 10 ranked or ARAM games",
-         "description_localizations": {"zh-CN": "最近 10 场排位 / 大乱斗：胜负、KDA、常用英雄、八维评分", "zh-TW": "最近 10 場排位 / 大亂鬥：勝負、KDA、常用英雄、八維評分"},
-         "options": _recent_options(False), **GUILD_ONLY},
-        {"name": "最近对战", "type": 1, "description": "最近 10 场排位 / 大乱斗：胜负、KDA、常用英雄、八维评分", "options": _recent_options(True), **GUILD_ONLY},
+        {"name": "recent", "type": 1, "description": "Someone's recent ranked or ARAM games: record, ratings, trend chart",
+         "description_localizations": {"zh-CN": "最近的排位 / 大乱斗：胜负、八维评分、走势图", "zh-TW": "最近的排位 / 大亂鬥：勝負、八維評分、走勢圖"},
+         "options": _recent_options(False, max_count), **GUILD_ONLY},
+        {"name": "最近对战", "type": 1, "description": "最近的排位 / 大乱斗：胜负、八维评分、走势图", "options": _recent_options(True, max_count), **GUILD_ONLY},
     ]
 
 
@@ -102,14 +111,21 @@ def read_env_file(path: str) -> dict:
     return out
 
 
-def register(token: str, guild: str = "", session=None) -> list:
+def recent_max(env: dict) -> int:
+    try:
+        return max(5, min(100, int(os.environ.get("RECENT_MAX") or env.get("RECENT_MAX") or 30)))
+    except ValueError:
+        return 30
+
+
+def register(token: str, guild: str = "", session=None, max_count: int = 30) -> list:
     s = session or requests
     h = {"Authorization": "Bot " + token}
     r = s.get(API + "/applications/@me", headers=h, timeout=15)
     r.raise_for_status()
     app = str(r.json()["id"])
     url = f"{API}/applications/{app}" + (f"/guilds/{guild}" if guild else "") + "/commands"
-    r = s.put(url, headers=h, json=commands(), timeout=15)
+    r = s.put(url, headers=h, json=commands(max_count), timeout=15)
     if r.status_code >= 400:
         raise RuntimeError(f"Discord HTTP {r.status_code}: {r.text[:500]}")
     return r.json()
@@ -149,7 +165,7 @@ def main(argv=None) -> int:
     if not token:
         print(f"没有 DISCORD_TOKEN（环境变量或 {a.env_file}）", file=sys.stderr)
         return 2
-    done = register(token, a.guild)
+    done = register(token, a.guild, max_count=recent_max(env))
     print("已注册：" + "、".join("/" + c.get("name", "?") for c in done))
     relay = os.environ.get("RELAY_URL") or env.get("RELAY_URL", "")
     if a.no_endpoint or not relay:
