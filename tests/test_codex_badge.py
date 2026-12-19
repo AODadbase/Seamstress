@@ -2,7 +2,7 @@
 
 1. level ∈ {1, 2, 3} 在 ≥ 25px 画一块小牌（.bdg-lv），竖笔数 = 等级；≤ 24px 不画；封口不画；未解锁是粉笔版。
 2. 没有 level（或不是 1 / 2 / 3）时输出和加 level 之前逐字相同：tests/fixtures/badge_nolevel_golden.json 是改之前的
-   badge.js（PR 80 head f4c39e3）对同一组参数的 sha256。
+   badge.js（PR 80 head f4c39e3）对同一组参数的 sha256；PR B2 有意改了 25–40px 已解锁棱彩的彩膜和描边，那 72 组按新输出重写（其余逐字未变）。
 3. 小牌在 viewBox 里整屏幕像素对齐（40px 下坐标是 2.4 的整数倍），不出 96 方框，避开左上（隐藏燕尾布标）和右上（新线结）。
 4. label() 带上等级（i18n 键 badge_level，五种语言）；图鉴 id kiwi_aug_{赛季}_{海克斯}_{等级} 落到族 kiwi_aug 的字形。"""
 import hashlib

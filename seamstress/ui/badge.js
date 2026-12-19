@@ -117,6 +117,7 @@ function ensureDefs() {
 <radialGradient id="bdg-m-gold" cx=".35" cy=".3" r=".85">${st(0, '--metal-gold-hi')}${st(.55, '--metal-gold')}${st(1, '--metal-gold-lo')}</radialGradient>
 <radialGradient id="bdg-m-prism" cx=".35" cy=".3" r=".85">${st(0, '--metal-prism-hi')}${st(.55, '--metal-prism')}${st(1, '--metal-prism-lo')}</radialGradient>
 <linearGradient id="bdg-film" x1="0" y1="0" x2="96" y2="96" gradientUnits="userSpaceOnUse" spreadMethod="reflect">${st(0, '--prism-1')}${st(.3, '--prism-2')}${st(.55, '--prism-3')}${st(.78, '--prism-4')}${st(1, '--prism-5')}</linearGradient>
+<linearGradient id="bdg-film-s" x1="16" y1="16" x2="80" y2="80" gradientUnits="userSpaceOnUse">${st(0, '--prism-1')}${st(.36, '--prism-2')}${st(.66, '--prism-4')}${st(1, '--prism-5')}</linearGradient>
 <pattern id="bdg-grid" width="12" height="12" patternUnits="userSpaceOnUse"><path d="M12 0H0V12" fill="none" style="stroke:var(--gwen)" stroke-opacity=".12" stroke-width=".8"/></pattern>
 <pattern id="bdg-t-weave" width="40" height="40" patternUnits="userSpaceOnUse"><image href="assets/tex/weave.png" width="40" height="40"/></pattern>
 <pattern id="bdg-t-weave90" width="40" height="40" patternUnits="userSpaceOnUse" patternTransform="rotate(90 48 48)"><image href="assets/tex/weave.png" width="40" height="40"/></pattern>
@@ -213,9 +214,11 @@ const SM_STITCH = {silver: 'M13 48A35 35 0 1 0 83 48A35 35 0 1 0 13 48Z', gold: 
 function flatFace(o, tier, size, px) {
   const small = size <= 24, other = o.owner === 'other';
   const shape = tier === 'prism' && small ? SHAPE.prism8 : SHAPE[tier];
-  const outline = tier === 'gold' ? 'var(--metal-gold-lo)' : 'var(--silver-lo)';
+  // PR B2（盲测里 40px 棱彩被认成第二枚银）：25–40px 的棱彩彩膜换成紧凑色带 #bdg-film-s（--prism-1 → 2 → 4 → 5，去掉中间那条 --mist 白带，
+  // 只铺满徽章 16–80 这一段）、不透明度 .38 → .9，外缘描边用 --metal-prism-lo（紫）而不是和银同一个 --silver-lo。只改用法，不加 token；≤ 24px 不变。
+  const outline = tier === 'gold' ? 'var(--metal-gold-lo)' : tier === 'prism' && !small ? 'var(--metal-prism-lo)' : 'var(--silver-lo)';
   let s = `<g class="bdg-metal"><path d="${shape}" fill="url(#bdg-m-${tier})" stroke="${outline}" stroke-width="${f2(Math.max(1.3, .9 * px))}"/>`;
-  if (tier === 'prism') s += `<g clip-path="url(#bdg-c-prism${small ? '8' : ''})"><rect class="bdg-film" x="-96" y="-96" width="288" height="288" fill="url(#bdg-film)" opacity=".38"/></g>`;
+  if (tier === 'prism') s += `<g clip-path="url(#bdg-c-prism${small ? '8' : ''})"><rect class="bdg-film" x="-96" y="-96" width="288" height="288" fill="url(#bdg-film${small ? '' : '-s'})" opacity="${small ? '.38' : '.9'}"/></g>`;
   s += '</g>';
   // 唯一一道缝线：我的 = --gwen 平针（下垫 --bg-deep 阴影针），队友 = --silver 实线；≤ 24px 实线
   const rw = small ? 2.4 : Math.max(1.6, .9 * px), st = SM_STITCH[tier];
