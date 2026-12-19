@@ -1423,6 +1423,9 @@ MO.level = () => {
   return 'full';
 };
 MO.reduced = () => MO.level() !== 'full';
+// R-007 PR C（PM 裁定 3）：lite 是不是系统「减弱动态效果」降下来的（设置 = 完整 + 系统开了减弱）。用户自己选的 lite 返回 false。
+// 系统降级时 #flow 流线保持静止（全窗装饰位移正是这个系统设置要关的），缝线音浪仍可 12fps；手动 lite 两样都 12fps
+MO.liteBySystem = () => MO.level() === 'lite' && ((typeof SET !== 'undefined' && SET && SET.general && SET.general.motion_level) || 'full') === 'full';
 // 读 :root 的 token 值（给只认字面色的 SVG 属性用，例如 snip 的剪刀描边）
 const tok = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const tokMs = n => parseFloat(tok(n)) || 0;      // motion.js（MO.D）在页面末尾才加载；加载前用到的时长从这里读
@@ -1616,7 +1619,8 @@ let energy = .25, targetEnergy = .25, accent = '#E8C77A', bpm = 0, beatPhase = 0
 const PALETTE = ['#5B8CFF', '#B26BFF', '#FF4D8D', '#FFB347', '#3DDC97', '#2FE0D0'];
 // SKILL §8：Canvas 的 DPR 上限 2。WS2：背景线是柔和的光带，按半分辨率画、CSS 拉满窗口——每帧清屏 + 重画的像素少 4 倍，看上去几乎一样
 const flowDpr = () => Math.min(2, devicePixelRatio || 1) * .5;
-function resize() { flow.width = innerWidth * flowDpr(); flow.height = innerHeight * flowDpr(); }
+function resize() { flow.width = innerWidth * flowDpr(); flow.height = innerHeight * flowDpr(); flowDrawn = false; }
+let flowDrawn = false, flowT = 0;                // 系统降级的 lite：流线停在 flowT 那一刻（只在画布被清空时按同一时刻补画）
 addEventListener('resize', resize); resize();
 let last = performance.now(), flowRaf = 0;
 // WS2：机器跟不上 60 帧（rAF 间隔的滑动均值 > 22ms，如 4× 降速 / 软件渲染）时背景线隔帧画一次——省下一半的清屏 + 重画 + 上传，让交互先走
@@ -1669,7 +1673,12 @@ function frame(now, once) {
   beatVars(playing && !lite ? Math.pow(Math.max(0, Math.cos(bp)), 8).toFixed(3) : '0', energy.toFixed(3));
   // 2.2：缝线进度在两次轮询之间插值 + 缝线上的音浪（只在这一个 rAF 里，不另开循环）。once = 停下时补画的那一帧静态
   if (window.MUSIC) MUSIC.tick(now, {energy, pulse, accent, once: !!once});
-  const W = flow.width, H = flow.height, t = now / 1000;
+  // PM 裁定 3：系统「减弱动态效果」降到 lite 时 #flow 不动（音浪照常 12fps，上面 MUSIC.tick 已经画了）；画布被清空（改窗口大小）时按停住的那一刻补一帧
+  const still = lite && MO.liteBySystem();
+  if (still && flowDrawn) { if (!once && flowGate() !== 'off') flowNext(lite); return; }
+  if (!still) flowT = now / 1000;
+  const W = flow.width, H = flow.height, t = flowT;
+  flowDrawn = true;
   fx.clearRect(0, 0, W, H);
   fx.globalCompositeOperation = 'lighter';
   const lines = 7;
