@@ -178,25 +178,21 @@ M.update({
 })
 
 # ---------------------------------------------------------------------------------------------------------------
-# PR 65（成就扩充 ④a）的 28 个新族。系列标记：snow = 大乱斗（雪花），bolt = 海克斯大乱斗（闪电），x2 = 一局两次，
-# heart = 好友，coin = 币；gi:/seam: = 角标。基底沿用同一件事的已有字形（四杀针冠、大龙、远古龙、奖杯、王冠……），
-# 新物件是自绘的（tools/hof_glyphs_seam.py 的 PR 65 段）。game-icons 部件的作者（github.com/game-icons/icons 作者目录逐个核对）：
-#   dragon-breath / sea-serpent / trophy / crossed-sabres / checked-shield / crown / jigsaw-piece / heart-drop / moon：Lorc；
-#   peace-dove：Delapouite；flame：Carl Olsen；全部 CC BY 3.0（含它们的合成字形写进 hof_icons.js）。
+# PR 65（成就扩充 ④a）的 28 个新族（第 2 轮重画）：全部自绘（tools/hof_glyphs_seam.py 的 PR 65 段），没有 game-icons 部件，
+# 不用系列标记 / 角标。第 1 轮（基底 + 雪花 / 闪电 / ×2 / 光环）盲测 7/28，角标在 40px 读不出来；第 2 轮按 SPEC §5.1（甲 辨识 + 乙 贴切）
+# 一族一件物件，立意按解锁条件选；大乱斗 / 海克斯成对的初胜 / 之星 / 五杀是不同的物件（大乱斗 = 冰雪 / 深海，海克斯 = 派对 / 通电）。
 M.update({
 # 名人堂在等的
-"sp_double_elder": "dragon-breath+x2", "sp_quadra_deathless": "seam-pin-crown-4+seam:seam-mist-halo",
-"hx_double_quadra": "seam-pin-crown-4+x2", "hx_midnight_quadra": "seam-pin-crown-4+gi:moon", "hx_double_baron": "sea-serpent+x2",
-"coin_round_1k": "seam-coin-purse+coin", "fr_sync": "seam-spools-3+heart",
-# 大乱斗（雪花标记）
-"aram_wins": "trophy+snow", "aram_kills_20": "crossed-sabres+snow", "aram_ka_40": "seam-mace+snow",
-"aram_deathless_w": "seam-mist-halo+snow", "aram_heal_20k": "heart-drop+snow", "aram_tank_top": "checked-shield+snow",
-"aram_mvp": "crown+snow", "aram_champs": "jigsaw-piece+snow", "aram_roles": "seam-multitool+snow", "aram_eight_90": "seam-juggle+snow",
-"aram_quick": "seam-stopwatch+snow", "aram_penta": "seam-pin-crown+snow", "aram_streak_5": "flame+snow",
-"hx_aram_pacifist": "peace-dove+snow", "hx_aram_cold": "seam-mitten+snow", "hx_aram_snowstorm": "seam-snowballs+snow",
-# 海克斯大乱斗（闪电标记）
-"kiwi_wins": "trophy+bolt", "kiwi_mvp": "crown+bolt", "kiwi_streak_3": "seam-chain+bolt", "kiwi_dmg_80k": "seam-burst-seam+bolt",
-"kiwi_penta": "seam-pin-crown+bolt",
+"sp_double_elder": "seam-fire-bowl", "sp_quadra_deathless": "seam-hedgehog", "hx_double_quadra": "seam-drum",
+"hx_midnight_quadra": "seam-alarm-clock", "hx_double_baron": "seam-serpent", "coin_round_1k": "seam-money-bag", "fr_sync": "seam-metronome",
+# 大乱斗
+"aram_wins": "seam-snow-peak", "aram_mvp": "seam-snow-globe", "aram_penta": "seam-starfish", "aram_kills_20": "seam-scythe",
+"aram_ka_40": "seam-viking-helm", "aram_deathless_w": "seam-igloo", "aram_heal_20k": "seam-watering-can", "aram_tank_top": "seam-anvil",
+"aram_champs": "seam-hanger", "aram_roles": "seam-palette", "aram_eight_90": "seam-octopus", "aram_quick": "seam-ice-skate",
+"aram_streak_5": "seam-train", "hx_aram_pacifist": "seam-olive-branch", "hx_aram_cold": "seam-thermometer", "hx_aram_snowstorm": "seam-snow-shovel",
+# 海克斯大乱斗
+"kiwi_wins": "seam-party-popper", "kiwi_mvp": "seam-sheriff-star", "kiwi_penta": "seam-balloons", "kiwi_streak_3": "seam-chain",
+"kiwi_dmg_80k": "seam-plug",
 })
 
 # ---------------------------------------------------------------------------------------------------------------
