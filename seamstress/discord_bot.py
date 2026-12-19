@@ -1006,10 +1006,43 @@ def official_channels(relay: str, key: str, timeout: float = 10, session=None) -
     return _relay_call("POST", relay + "/discord/official/channels", timeout, session, json={"key": key})
 
 
-def relay_official(relay: str, session=None) -> bool:
-    """中转的 /ping 带 official = true（配了官方机器人）。"""
-    try:
-        j = (session or requests).get(str(relay or "").rstrip("/") + "/ping", timeout=5).json()
-    except Exception:
-        return False
-    return isinstance(j, dict) and j.get("app") == "seamstress-relay" and j.get("official") is True
+# 2026-12-19：/ping 连不上 ≠ 官方机器人没开。国内连 workers.dev 时通时不通，第一次 TLS 握手常常失败、再试就好。
+# 每次连接超时 3 秒（正常握手不到 1 秒，跨境 300ms RTT 也够）、读取超时 4 秒；最多 3 次，中间等 0.5 / 1.5 秒；
+# 整体不超过 12 秒（后面几次的超时按剩余时间收紧），用户等得起，又足够挨过一两次抖动。
+OFFICIAL_PING_TRIES = 3
+OFFICIAL_PING_BACKOFF = (0.5, 1.5)
+OFFICIAL_PING_DEADLINE = 12.0
+OFFICIAL_PING_TIMEOUT = (3.0, 4.0)       # (连接, 读取)
+
+
+def relay_official_status(relay: str, session=None, sleep=time.sleep, clock=time.monotonic) -> str:
+    """问中转的 /ping：→ "ok"（official = true）| "off"（中转明确回了、但没配官方机器人）| "unreachable"（连不上 / 超时 /
+    回的不是中转的 JSON，比如被运营商或代理拦成了网页）。只有中转亲口说没开才算 "off"。"""
+    url = str(relay or "").rstrip("/") + "/ping"
+    t0, tries = clock(), 0
+    for i in range(OFFICIAL_PING_TRIES):
+        left = OFFICIAL_PING_DEADLINE - (clock() - t0)
+        if left <= 0.5:
+            break
+        # 一次请求最坏是 连接 + 读取 两段超时都用满：两段加起来不超过剩余时间
+        c = min(OFFICIAL_PING_TIMEOUT[0], left / 2)
+        tmo = (c, min(OFFICIAL_PING_TIMEOUT[1], left - c))
+        tries += 1
+        try:
+            j = (session or requests).get(url, timeout=tmo).json()
+        except Exception:            # 连不上 / 超时 / 不是 JSON / 地址解析不了 … 都算连不上
+            j = None
+        if isinstance(j, dict) and j.get("app") == "seamstress-relay":
+            return "ok" if j.get("official") is True else "off"
+        if i + 1 < OFFICIAL_PING_TRIES:
+            wait = OFFICIAL_PING_BACKOFF[min(i, len(OFFICIAL_PING_BACKOFF) - 1)]
+            if OFFICIAL_PING_DEADLINE - (clock() - t0) - wait <= 0.5:
+                break
+            sleep(wait)
+    log.info("连不上 Seamstress 中转（/ping，试了 %d 次）", tries)
+    return "unreachable"
+
+
+def relay_official(relay: str, session=None, **kw) -> bool:
+    """中转的 /ping 带 official = true（配了官方机器人）。分不清"没开"和"连不上"时用 relay_official_status。"""
+    return relay_official_status(relay, session, **kw) == "ok"

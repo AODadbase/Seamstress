@@ -203,13 +203,13 @@ function checkSvg() {
 }
 // 设置弹窗里的一句话提示（toast 在模态框下面看不见）：底栏左侧，一次一条
 let noteHide = 0;
-function note(msg, kind, act) {
+function note(msg, kind, act, sticky) {      // sticky：不自动收起（"正在连接"这种由调用方收起）
   if (!$s('#settings.on')) { toast(msg, kind === 'err', act); return; }
   const n = $s('#fx-note'); if (!n) return;
   clearTimeout(noteHide);
   n.replaceChildren(el('span', null, msg)); n.dataset.k = kind || 'ok'; n.classList.add('on');
   if (act) { const b = el('button', 'fx-link', act.label); b.type = 'button'; b.onclick = () => { n.classList.remove('on'); act.run(); }; n.append(b); }
-  noteHide = setTimeout(() => n.classList.remove('on'), act ? tokMs('--d-toast-act') || 5000 : tokMs('--d-toast') || 2400);
+  if (!sticky) noteHide = setTimeout(() => n.classList.remove('on'), act ? tokMs('--d-toast-act') || 5000 : tokMs('--d-toast') || 2400);
 }
 FLOW.note = note;
 
@@ -543,10 +543,22 @@ function rowsIn(host) {
   };
   return {card, row};
 }
+// 2026-12-19：连官方中转前要先 /ping（连不上会自动重试，最长约 12 秒）。超过 1.2 秒还没回 → 在底部说一句"正在连接"，
+// 用户知道不是卡死（按钮本身是穿针的加载态，宽度不变、不能重复点）
+function slowHint(p) {
+  let shown = false;
+  const tm = setTimeout(() => { shown = true; note(t('dcx_relay_connecting'), 'ok', null, true); }, 1200);
+  return Promise.resolve(p).finally(() => {
+    clearTimeout(tm);
+    const n = $s('#fx-note');        // 连上 / 失败了：收起"正在连接"（后面的结果提示会自己再弹出来）
+    if (shown && n && n.textContent === t('dcx_relay_connecting')) n.classList.remove('on');
+  });
+}
 function adminBtn(make, doneMsg) {
   const b = btn(t('dcx_admin'), 'ghost');
-  b.onclick = async () => { busy(b, true); let txt = ''; try { txt = await make(); } catch (e) { txt = ''; } busy(b, false);
-    if (!txt) { note(t('dcx_err_other', {x: 'link'}), 'err'); return; }
+  b.onclick = async () => { busy(b, true); let txt = '', err = ''; try { txt = await slowHint(make()); } catch (e) { err = String((e && e.message) || ''); }
+    busy(b, false);
+    if (!txt) { note(dcErr(err || 'relay_unreachable'), 'err'); return; }
     await copy(txt); note(doneMsg); };
   return b;
 }
@@ -667,9 +679,9 @@ function paintOfficial(host, g) {
       const cb = btn(t('dcx_cmd'), '');
       cb.onclick = async () => {
         busy(cb, true); let txt = '', err = '';
-        try { txt = await connectCmd(); } catch (e) { err = String((e && e.message) || ''); }
+        try { txt = await slowHint(connectCmd()); } catch (e) { err = String((e && e.message) || ''); }
         busy(cb, false);
-        if (!txt) { note(dcErr(err || 'network'), 'err'); return; }
+        if (!txt) { note(dcErr(err || 'relay_unreachable'), 'err'); return; }
         copyCode(txt);
       };
       a.append(cb, adminBtn(adminOfficialMsg, t('dcx_admin_copied')));
@@ -741,7 +753,7 @@ async function loadOfficialChannels(g, force) {
 async function startOfficial(b) {
   busy(b, true);
   let r;
-  try { r = await api('discord_official_start'); }
+  try { r = await slowHint(api('discord_official_start')); }
   catch (e) { busy(b, false); OFF.status = 'error'; OFF.err = dcErr(e.code || e.message); OFF.paint(); return; }
   busy(b, false);
   if (!r || !r.verifier) { OFF.status = 'error'; OFF.err = dcErr((r && r.error) || 'official_not_enabled'); OFF.paint(); return; }
@@ -910,7 +922,10 @@ function testRow(g, extra) {
 // 错误码 → 人话。dc_err_<码>（discord_bot.ERRORS，已有）优先，新码用下面的表
 function dcErr(c) {
   const code = String(c || '').split(/[ :]/)[0];
+  // 2026-12-19：relay_unreachable = 这台电脑连不上官方中转（Seamstress 服务器，用户的网络）；network 还用于 Webhook 直连 Discord /
+  // 自建中转，保持原文案。网络问题只说网络，不说成"官方机器人没开"
   const M = {bad_token: () => t('dcx_err_bad_token'), discord_unreachable: () => t('dcx_err_net'), network: () => t('dcx_err_net'),
+    relay_unreachable: () => t('dcx_err_relay_net'),
     no_relay: () => t('dcx_err_relay'), official_not_enabled: () => t('dcx_err_not_enabled'), channel_not_linked: () => t('dcx_err_channel'),
     official_no_voice: () => t('dcx_err_no_voice')};
   if (M[code]) return M[code]();

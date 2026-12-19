@@ -866,7 +866,10 @@ class App:
             import webbrowser
             if not off_relay.startswith("https://"):
                 return {"ok": False, "error": "no_relay"}
-            if not discord_bot.relay_official(off_relay):
+            st = discord_bot.relay_official_status(off_relay)
+            if st == "unreachable":          # 2026-12-19：连不上中转（网络）≠ 官方机器人没开
+                return {"ok": False, "error": "relay_unreachable"}
+            if st != "ok":
                 return {"ok": False, "error": "official_not_enabled"}
             verifier, state = discord_bot.new_verifier()
             url = f"{off_relay}/discord/official/start?state={state}"
@@ -901,7 +904,9 @@ class App:
                 log.info("官方机器人已连接到服务器")
             return out
         if name == "discord_official_channels":
-            return discord_bot.official_channels(off_relay, str(g.get("discord_link_key") or ""))
+            out = discord_bot.official_channels(off_relay, str(g.get("discord_link_key") or ""))
+            # 2026-12-19：连不上官方中转 = 用户这边的网络，界面说"连不上 Seamstress 服务器"（network 留给 Webhook / 自建中转的文案）
+            return dict(out, error="relay_unreachable") if out.get("error") == "network" else out
         if name == "discord_official_unlink":
             # 2.2 fix（REVIEW-1 建议 4）："换服务器"：先请中转吊销旧 key（连不上也照样在本机清掉），再清本机的 key / 官方频道
             key = str(g.get("discord_link_key") or "")
