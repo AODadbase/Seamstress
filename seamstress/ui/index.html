@@ -723,10 +723,13 @@ header{gap:16px}
 .rail-idle{position:absolute;left:0;right:0;top:0;display:flex;flex-direction:column;gap:6px;padding:22px 24px;font-size:var(--fs-sm);color:var(--muted);
   transition:opacity var(--d-slow) var(--ease-out)}
 .rail-idle b{font-size:var(--fs-lg);font-weight:var(--fw-medium);color:var(--text-2)}
-.rail.playing .rail-idle{opacity:0;visibility:hidden;transition:opacity var(--d-fast) var(--ease-exit),visibility 0s linear var(--d-fast)}
+.rail.playing .rail-idle{opacity:0;visibility:hidden;transition:opacity var(--d-exit-bar) var(--ease-out),visibility 0s linear var(--d-exit-bar)}
+/* QA M2：退出比进入短、先退：空闲说明 --d-exit-bar --ease-out（前 1/4 就掉到一半以下），主角条晚 --d-enter-page-delay 才开始进（music.js）；
+   首次加载 / off 一起跳到终态（.rail-snap，music.js snap()） */
+.rail.rail-snap .rail-idle{transition:none}
 :where(html[data-theme="blue-white"]) .rail{background:var(--surface-2)}
 /* < 1100：右栏收成底栏（V4.1 §6）。没在放歌 = 整条不出现（George 2026-12-17：没在放就收起，不留空状态） */
-@media (max-width:1099px){
+@media (max-width:1099.98px){
   #scr-music main{flex-direction:column}
   .rail{width:auto;overflow:visible;border-left:0;border-top:1px solid var(--line);z-index:4}
   .rail:not(.playing){display:none}
@@ -1273,7 +1276,7 @@ html[data-theme="blue-white"] :is(.pset-row,.pset-empty){border-color:var(--line
     </div>
   </aside>
   <!-- R-007 B1（V4.1）：右栏。宽 ≥ 1100 时在右边（396px，≥ 1600 时 440px）；< 1100 时收成底栏。内容（正在播放、音量、本局）由 music.js 放进来 -->
-  <aside class="rail" id="rail" data-i18n-aria="now_sewing"><div class="rail-idle" id="rail-idle"><b data-i18n="rail_idle"></b><span data-i18n="rail_idle_d"></span></div></aside>
+  <aside class="rail" id="rail"><div class="rail-idle" id="rail-idle"><b data-i18n="rail_idle"></b><span data-i18n="rail_idle_d"></span></div></aside>
 </main>
   <button class="seam-handle" data-to="party"><svg viewBox="0 0 24 120" aria-hidden="true"><line class="st" x1="12" y1="12" x2="12" y2="108"/><path class="eye" d="M12 51 C15.2 55 15.2 65 12 69 C8.8 65 8.8 55 12 51Z"/><path class="eyeh" d="M12 55 C13 57 13 63 12 65 C11 63 11 57 12 55Z"/></svg></button>
 </section>
@@ -2456,11 +2459,12 @@ const TEAM_OPTS = {first_blood: ['any', 'ally', 'enemy', 'involved', 'self'], pe
   dragon: ['any', 'ally', 'enemy'], voidgrubs: ['any', 'ally', 'enemy'], baron: ['any', 'ally', 'enemy'], elder_dragon: ['any', 'ally', 'enemy']};
 async function openSettings(sec) {
   if (window.FLOW) await FLOW.flush();               // 上次没落盘的改动先存掉，再读最新的
+  if (window.MUSIC && MUSIC.volFlush) await MUSIC.volFlush();   // 播放条音量还没落盘的值也先存（配乐音量只有 MUSIC 一个保存入口，review B-1）
   SET = await api('settings_get');
   draft = JSON.parse(JSON.stringify({general: SET.general, moments: SET.moments}));
   curSec = sec || curSec; renderSettings(); $('#settings').classList.add('on');
 }
-function closeSettings() { if (window.FLOW) FLOW.flush(); $('#settings').classList.remove('on'); }
+function closeSettings() { if (window.FLOW) FLOW.flush(); if (window.MUSIC && MUSIC.volFlush) MUSIC.volFlush(); $('#settings').classList.remove('on'); }
 const SEC_ICON = {general: '◐', player: '♫', rules: '✂', sound: '♪', scenes: '✦', party: '⚑', report: '♛', update: '⟳', adv: '⚙'};
 function swCtl(get, set) {
   const l = el('label', 'sw'); const i = el('input'); i.type = 'checkbox'; i.checked = !!get();
@@ -2474,7 +2478,7 @@ function rngCtl(val, set, color, min = 0) {
     w.style.setProperty('--p', (f * 100) + '%'); w.style.setProperty('--pf', f); pill.textContent = r.value + '%'; };
   if (color) w.style.setProperty('--c', color);
   r.oninput = () => { paint(); set(r.value / 100); }; paint();
-  w._set = v => { r.value = Math.round(v * 100); paint(); };      // R-007 B1：外部（播放条音量）改了值时跟着画，不触发 set（不重复保存）
+  w._set = v => { r.value = Math.round(v * 100); paint(); };      // R-007 B1：外部（播放条音量）改了值时跟着画，不触发 set
   w.append(r, pill); return w;
 }
 function selCtl(opts, cur, set) {
@@ -2528,7 +2532,10 @@ function renderSettings() {
     row(t('phase_wait'), num('phase_cut_max_wait', t('sec_unit')), t('rule_phase_desc'));
     row(t('beat_sync'), sw('beat_sync'), t('rule_beat_desc'));
   } else if (curSec === 'sound') {
-    const mv = rngCtl(g.music_volume ?? .8, v => { g.music_volume = v; if (window.MUSIC && MUSIC.volSync) MUSIC.volSync(v); }); mv.id = 'set-music-vol';   // R-007 B1：和播放条音量双向同步
+    // R-007 B1 / review B-1：配乐音量只有一个保存入口（music.js 的 volCommit）。这里的滑条只交给 MUSIC（立即生效 + 停手后落盘），不写 g（不排自动保存）；
+    // 显示读 MUSIC 的当前值（draft 可能比播放条旧）。MUSIC 落盘后用 FLOW.quiet 把值悄悄写回 draft。
+    const hasM = window.MUSIC && MUSIC.volSync;
+    const mv = rngCtl(hasM ? MUSIC.volValue() : (g.music_volume ?? .8), v => { if (hasM) MUSIC.volSync(v); else g.music_volume = v; }); mv.id = 'set-music-vol';
     row(t('music_vol'), mv, t('music_vol_d'));
     row(t('mute_game'), sw('mute_game_music'), t('mute_game_d'));
     card();

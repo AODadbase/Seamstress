@@ -305,7 +305,8 @@ function renderMembers(v) {
     if (m.me) nm.append(h('span', 'pt-you', t('pt_you')));
     const sub = [m.level ? t('pt_lv', {n: m.level}) : '', m.me && m.version ? m.version : '', m.friend ? t('pb_friend') : '',
       kind === 'old' ? t('pb_ver_old', {v: m.version || '—'}) : '', kind === 'none' && !m.me ? (relay ? t('pt_no_app') : t('pb_after_relay')) : ''].filter(Boolean);
-    const ms = h('div', 'pt-msub', sub.join(' · ')); ms.title = ms.textContent; tx.append(nm, ms);
+    // QA L1：卡片在 1100–1599 宽时变窄（右栏 396）：副标题最多两行、只在"·"之后换行（不换在版本号中间），版本号不被省略号吃掉
+    const ms = h('div', 'pt-msub', sub.join('\u00a0· ')); ms.title = sub.join(' · '); tx.append(nm, ms);
     row.append(av, tx);
     const right = h('div', 'pt-mright');
     const rb = h('div', 'pt-rb'); rb.dataset.pid = m.pid || ''; right.append(rb);      // U6：称号缎带插在这里（只缎带，不整卡平铺，BL 2-1）
@@ -1124,8 +1125,8 @@ css.textContent = `
 .pt-grid{display:grid;grid-template-columns:minmax(0,1fr) 396px;gap:16px 24px;align-items:start;max-width:1760px}
 @media (min-width:1600px){.pt-grid{grid-template-columns:minmax(0,1fr) 440px}}
 .pt-main,.pt-side{display:flex;flex-direction:column;gap:16px;min-width:0}
-/* 960（窗口 < 1100）：右栏移到量体台下面，账本与"常一起排的人"两列并排；页面纵向滚动 */
-@media (max-width:1100px){.pt-grid{grid-template-columns:minmax(0,1fr)}.pt-side{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}}
+/* 960（窗口 < 1100，断点和配乐屏同一个值 1099.98px）：右栏移到量体台下面，账本与"常一起排的人"两列并排；页面纵向滚动 */
+@media (max-width:1099.98px){.pt-grid{grid-template-columns:minmax(0,1fr)}.pt-side{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}}
 .pt-card{position:relative;padding:16px;border-radius:var(--r-lg);background:var(--surface-1);box-shadow:inset 0 0 0 1px var(--line)}
 .pt-h4{font:var(--fw-regular) var(--fs-sm)/1.4 var(--sans);color:var(--muted);letter-spacing:.12em}
 :is(:lang(en),:lang(es)) .pt-h4{letter-spacing:.02em}
@@ -1166,7 +1167,7 @@ css.textContent = `
 .pt-mname b{font:700 18px/1.25 var(--sans);color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .pt-mem.me .pt-mname b{color:var(--gwen-hi)}
 @media (min-width:2200px){.pt-mname b{font-size:var(--fs-2xl)}.pt-mem .pt-av{width:52px;height:52px}.pt-mem .pt-av .ring{width:52px;height:52px}}
-.pt-msub{font-size:var(--fs-sm);color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.pt-msub{font-size:var(--fs-sm);color:var(--muted);margin-top:2px;max-width:100%;overflow:hidden;overflow-wrap:break-word;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 .pt-you{flex:none;font-size:var(--fs-xs);line-height:1;padding:3px 6px;border-radius:var(--r-sm);color:var(--bg-deep);background:var(--lavender);font-weight:700}
 .pt-flag{flex:none;font-size:var(--fs-xs);line-height:1.3;padding:3px 6px;border-radius:var(--r-sm)}
 .pt-flag.chalk{color:var(--muted);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--chalk) 60%,transparent)}
@@ -1181,7 +1182,7 @@ css.textContent = `
 .pt-aff{font-size:var(--fs-sm);color:var(--muted);font-variant-numeric:tabular-nums}
 .pt-aff b{color:var(--text-2);font-weight:var(--fw-semibold)}
 .pt-rb:empty{display:none}
-@media (max-width:1100px){.pt-mem{min-height:184px;padding:12px 10px 10px}.pt-mname b{font-size:var(--fs-xl)}}
+@media (max-width:1099.98px){.pt-mem{min-height:184px;padding:12px 10px 10px}.pt-mname b{font-size:var(--fs-xl)}}
 .pt-seam .todo{stroke:var(--line-strong);stroke-width:1.2;stroke-dasharray:3 2.4}
 .pt-seam .done{stroke:var(--gwen);stroke-width:1.6;stroke-linecap:round}
 .pt-seam{overflow:visible}
@@ -1193,7 +1194,7 @@ css.textContent = `
 .pt-setup .more{color:var(--text-2)}
 .pt-setup .btn{flex:none;white-space:nowrap}
 .pt-setup .btn.fill{background:var(--gwen-hi);color:var(--bg);border-color:transparent;font-weight:var(--fw-semibold)}
-@media (max-width:1100px){.pt-setup{flex-wrap:wrap}.pt-setup .tx{flex-basis:100%}}
+@media (max-width:1099.98px){.pt-setup{flex-wrap:wrap}.pt-setup .tx{flex-basis:100%}}
 /* 账本：余额 32px + 今日净额；今天还能赚；币榜 */
 .pt-lgtop{display:flex;align-items:baseline;gap:8px}
 .pt-big{font:800 32px/1.1 var(--sans);letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--text)}
