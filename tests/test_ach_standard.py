@@ -159,7 +159,7 @@ def test_any_req_row_picks_closest_option(cat):
     ctx = fame.AchCtx(cat, {"ach": {}, "counters": {"kills": 900, "pentas": 3}})
     row = fame.req_row("any(a:kills_1000|a:pentas_10)", ctx)
     assert row["kind"] == "any" and row["got"] is False and row["best"] == 0
-    assert (row["have"], row["need"]) == (900, 1000) and len(row["options"]) == 2
+    assert (row["have"], row["need"]) == (900, 1000) and len(row["options"]) == 2 and row["of"] is row["options"]   # 界面读 of
     assert row["zh"].startswith("任一：")
     ctx = fame.AchCtx(cat, {"ach": {"pentas_10": {"t": 1}}, "counters": {"kills": 900, "pentas": 10}})
     row = fame.req_row("any(a:kills_1000|a:pentas_10)", ctx)

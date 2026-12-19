@@ -116,11 +116,11 @@ ROWS = [
     ("rep_rise", "rep_rise", "a_flow", GLD, False, "触底反弹", "Bounce Back",
      "上一局队内垫底，这一局队内第一", "Rank last in your team one game and first the next", "rep_rise", 1),
     ("rep_all_round", "rep_all_round", "a_fight", GLD, False, "无短板", "No Weak Spot",
-     "八维里适用的每一项评分都在 10.8 以上", "Rated 10.8+ in every applicable stat of the 8 in a game", "rep_all_round", 1),
-    ("rep_score_95", "rep_score_95", "a_fight", PRM, False, "九五至尊", "Ninety-Five",
+     "一局里适用的每一项（至少 6 项）评分都在 10.8 以上", "Rate 10.8+ in every stat that applies (at least 6) in one game", "rep_all_round", 1),
+    ("rep_score_95", "rep_score_95", "a_fight", PRM, False, "近乎完美", "Near Perfect",
      "一局总评分 15.4 以上", "Overall rating of 15.4+ in a game", "rep_score_95", 1),
     ("rep_crush", "rep_crush", "a_role", GLD, False, "全面压制", "Across the Board",
-     "峡谷里 5 项八维评分高出对位 2.0", "On the Rift, out-rate your lane opponent by 2.0+ in 5 of the 8 stats", "rep_crush", 1),
+     "峡谷里 5 项以上八维评分高出对位 2.0", "On the Rift, out-rate your lane opponent by 2.0+ in 5 or more of the 8 stats", "rep_crush", 1),
     # ---- 惨剧 / 行为 §7.4（roast：损友式自嘲）----
     ("rs_throw_1", "rs_throw", "a_fun", SIL, False, "到手的又飞了 I", "Slipped Away I",
      "我方经济领先 3,000 以上达 3 分钟却输了", "Lose a Rift game after your team held a 3,000+ gold lead for 3 minutes",
@@ -136,7 +136,7 @@ ROWS = [
     ("rs_lucky_win_10", "rs_lucky_win", "a_fun", PRM, True, "躺着也赢 ×10", "Along for the Ride ×10",
      "10 局总评分不到 5.0 但赢了", "Your team wins 10 games while your overall rating is under 5.0", "rs_lucky_win", 10),
     ("rs_lane_bully", "rs_lane_bully", "a_fun", GLD, True, "对线噩梦", "Lane Nightmare",
-     "对线期（到第一座塔倒下）被对位单杀 2 次以上", "Get solo-killed by your lane opponent 2+ times during laning (until the first tower falls)",
+     "对线期（以战报里的对线期为准）被对位单杀 2 次以上", "Get solo-killed by your lane opponent 2+ times during laning (as shown in the post-game report)",
      "rs_lane_bully", 1),
     ("rs_again_3", "rs_again", "a_fun", GLD, True, "他又来了", "Here We Go Again",
      "连续 3 局峡谷对线期都被对位单杀过（只数有时间线的峡谷局）",
@@ -150,9 +150,9 @@ ROWS = [
      "你打野时对面偷走了龙或大龙（只算开着软件打的对局）",
      "You're the jungler and the enemy steals a dragon or Baron (only counts games played with the app open)",
      "rs_dragon_gone", 1),
-    ("rs_first_in_10", "rs_first_in", "a_fun", SIL, False, "冲锋号 I", "Bugle Call I",
+    ("rs_first_in_10", "rs_first_in", "a_fun", SIL, False, "冲锋号 I", "First In I",
      "累计 10 场团战是本方第一个倒下的", "Be your team's first death in a Rift teamfight 10 times", "rs_first_in", 10),
-    ("rs_first_in_50", "rs_first_in", "a_fun", GLD, False, "冲锋号 II", "Bugle Call II",
+    ("rs_first_in_50", "rs_first_in", "a_fun", GLD, False, "冲锋号 II", "First In II",
      "累计 50 场团战是本方第一个倒下的", "Be your team's first death in a Rift teamfight 50 times", "rs_first_in", 50),
     ("rs_first_in_3x", "rs_first_in_3x", "a_fun", GLD, True, "先走一步", "Gone Ahead",
      "一局里 3 场团战都是本方第一个倒下的", "Be your team's first death in 3 teamfights in one Rift game", "rs_first_in_3x", 1),
@@ -192,8 +192,8 @@ RIFT_COUNTERS = frozenset({
 STATELESS = frozenset({
     "rk_comeback",
     "rep_wire", "rep_seesaw", "rep_abyss", "rep_all_round", "rep_score_95", "rep_crush",
-    "rs_throw_1", "rs_throw_2", "rs_throw_3", "rs_lucky_win", "rs_lane_bully", "rs_first_in_3x", "rs_nemesis", "rs_grey",
-    "rs_fb_then", "rs_cs_behind", "rs_button_mash", "rs_no_ult"})
+    "rs_button_mash"})
+# 惨剧条目一律不进 STATELESS：云端 1.5 步还没有每人的「单人短评」开关，先不播报（reviewer 2026-12-19）
 # 长期目标（PM 2026-12-18 08:42 批）：连续 5 局被对线单杀，约 1/3,000 以上。隐藏；名人堂不引用（只能进任一组，实际不用）
 BEYOND = frozenset({"rs_again_5"})
 
@@ -390,7 +390,7 @@ COUNTERS = {
     "rk_mvp": lambda p, g: int(_ranked(g) and _real(g) and bool(p.mvp)),
     "rk_flex5": lambda p, g: int(_ranked(g) and queue_of(g) == 440 and _real(g) and p.win and T.party_size(p, g) == 5),
     "rk_lane_win": lambda p, g: int(_ranked(g) and _real(g) and "lane_total_diff" in _fx(p)
-                                    and _behind(_fx(p)["lane_total_diff"]) >= LANE_GAP - 1e-9),
+                                    and round(_behind(_fx(p)["lane_total_diff"]), 1) >= LANE_GAP - 1e-9),
     **{f"rep_dim_{d}": (lambda d: lambda p, g: _dim_hi(p, g, d))(d) for d in DIMS},
     "rs_lucky_win": lambda p, g: int(_rated(g) and _real(g) and p.win and not p.afk and _total_disp(p) < LOSER_FLOOR),
     "rs_first_in": lambda p, g: _int(_fx(p).get("fight_first")) if g is not None and g.rift else 0,
@@ -402,12 +402,12 @@ SPECIAL = {
     "rk_streak_5": lambda p, g, st: _ranked(g) and _real(g) and p.win and _ax2(st)["rk_w"] + 1 >= 5,
     "rk_streak_8": lambda p, g, st: _ranked(g) and _real(g) and p.win and _ax2(st)["rk_w"] + 1 >= 8,
     "rk_comeback": lambda p, g, st: (_ranked(g) and _real(g) and p.win and bool(_lead(g))
-                                     and min(_lead(g)) <= -RK_BACK + 1e-9),
+                                     and round(min(_lead(g)), 1) <= -RK_BACK + 1e-9),
     "rk_clean": lambda p, g, st: _ranked(g) and _real(g) and p.deaths <= 4 and _ax2(st)["rk_clean"] + 1 >= 10,
     "hx_rk_promo": lambda p, g, st: _ranked(g) and _real(g) and p.win and _promo(st, g),
     "rep_wire": lambda p, g, st: _real(g) and p.win and bool(_lead(g)) and min(_lead(g)) > 0,
     "rep_seesaw": lambda p, g, st: _real(g) and _flips(_lead(g)) >= 4,
-    "rep_abyss": lambda p, g, st: _real(g) and p.win and bool(_lead(g)) and min(_lead(g)) <= -ABYSS + 1e-9,
+    "rep_abyss": lambda p, g, st: _real(g) and p.win and bool(_lead(g)) and round(min(_lead(g)), 1) <= -ABYSS + 1e-9,
     "rep_rise": lambda p, g, st: _real(g) and _rank_scope(p, g) and p.grank == 1 and _ax2(st)["bottom"],
     "rep_all_round": lambda p, g, st: _all_round(p, g),
     "rep_score_95": lambda p, g, st: _rated(g) and not p.afk and _total_disp(p) >= SCORE_TOP - 1e-9,
