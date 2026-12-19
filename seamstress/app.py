@@ -1340,9 +1340,9 @@ class App:
                 return {"started": False}
             if self._update_busy():                       # 对局中不允许点更新（会断歌）
                 return {"started": False, "reason": "in_game"}
-            if not info.get("asset"):
+            if not info.get("asset") or not info.get("sha256"):   # 2.3.1：没有可校验的安装包 → 手动下载（不打开国内常打不开的 GitHub）
                 import webbrowser
-                webbrowser.open(info.get("url") or updater.PAGE)
+                webbrowser.open(updater.manual_url(info, self.cfg.general.get("language") or "zh"))
                 return {"started": False, "opened": True}
 
             def _ready():
@@ -1353,14 +1353,20 @@ class App:
                 except Exception:
                     log.debug("写更新标记失败", exc_info=True)
                 threading.Timer(0.3, lambda: self.api("quit", {})).start()
+            latest = str(info.get("latest") or "")
             self.installer.start(info["asset"], info.get("asset_name", ""), _ready,
                                  can_apply=lambda: not self._update_busy(), stop=self.quit_event,
-                                 expect_size=int(info.get("size") or 0))
+                                 expect_size=int(info.get("size") or 0), sha256=info["sha256"],
+                                 fallback=lambda: updater.relay_asset(latest))   # GitHub 下载失败 → 官方中转（哈希用中转那次响应的）
             return {"started": True}
         if name == "update_seen":
             if getattr(self, "browser_mode", False) and not self.window_ok:
                 self._fallback_seen = self.just_updated     # 兜底小窗看到的：它可能马上被关掉（见 _drop_fallback_window）
             self.just_updated = None
+            return True
+        if name == "update_manual":                       # 2.3.1：检查 / 更新失败时的"手动下载"（中转上的安装包或下载网站）
+            import webbrowser
+            webbrowser.open(updater.manual_url(self.update_info, self.cfg.general.get("language") or "zh"))
             return True
         if name == "open_release":
             import webbrowser

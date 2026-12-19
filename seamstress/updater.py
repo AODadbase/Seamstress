@@ -1,6 +1,10 @@
 """自动更新：启动时查 GitHub Releases 上的最新版本，用户确认后下载安装包，装完自动重启。
 
 - 版本号先读 github.com/…/releases/latest 的跳转（不占 API 限额），失败再用 API。
+- 2.3.1 国内网络：GitHub 时通时不通（DNS 污染）。连不上 GitHub → 问官方中转 /update/latest（中转代查 GitHub），
+  安装包从中转 /update/dl/ 下载（只放行官方仓库的两个安装包）。GitHub 下载失败也退到中转。
+- 2.3.1 完整性：安装包一律校验 sha256（GitHub 服务端算的 asset digest：直连时从 GitHub API 取，走中转时从同一次
+  /update/latest 响应取）。对不上 → 删掉、报错、不安装；拿不到哈希 → 不自动安装，只给"手动下载"。
 - 启动检查（StartupCheck）单独一个线程，最多 3 次，之后不再查；不做定期轮询。
 - 安装：App 先正常退出（要恢复游戏音量、关网易云、落盘），之后——
   Windows：退出清理的最后一步直接起静默安装器（不经过脚本解释器），随后进程结束；
@@ -9,6 +13,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import re
@@ -26,6 +31,9 @@ DOWNLOAD = f"https://github.com/{REPO}/releases/download"
 ASSET_WIN = "Seamstress-Setup.exe"
 ASSET_MAC = "Seamstress.dmg"
 UA = {"User-Agent": "Seamstress-updater"}
+SITE = "https://aodadbase.github.io/Seamstress/"   # 下载网站（手动下载入口）
+RELAY: str | None = None               # 官方中转地址；None = 用 config.OFFICIAL_RELAY（测试里可以改）
+SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 DEBUG_ENV = "SEAMSTRESS_UPDATE_DMG"    # 调试：指向本地安装包（Mac .dmg / Windows Setup.exe），不进设置页
 PENDING = "update_pending.json"        # 退出去更新前写下"从哪个版本更新"，新版启动时读出来给一次提示
 
@@ -75,48 +83,138 @@ def _latest_from_redirect() -> str:
     return m.group(1)
 
 
-def _asset_size(latest: str, name: str) -> int:
-    """确认按固定名字拼出的安装包真的存在（以后改名 → 抛错，check 退回 API）；返回字节数（不知道 → 0）。"""
+def _relay() -> str:
+    if RELAY is not None:
+        return RELAY.rstrip("/")
+    from . import config
+    return config.official_relay()
+
+
+def _plat_key() -> str:
+    return {"win32": "win", "darwin": "mac"}.get(sys.platform, "")
+
+
+def relay_dl_url(latest: str, name: str = "") -> str:
+    """中转上的安装包地址；没有官方中转 / 平台不支持 → ""。"""
+    base, name = _relay(), name or _asset_name()
+    if not base or not name or not re.fullmatch(r"\d+\.\d+\.\d+", latest or ""):
+        return ""
+    return f"{base}/update/dl/v{latest}/{name}"
+
+
+def _digest(a: dict | None) -> str:
+    m = re.fullmatch(r"sha256:([0-9a-f]{64})", str((a or {}).get("digest") or ""))
+    return m.group(1) if m else ""
+
+
+def _api_json() -> dict:
     import requests
-    r = requests.head(f"{DOWNLOAD}/v{latest}/{name}", allow_redirects=True, timeout=8, headers=UA)
-    if r.status_code != 200:
-        raise RuntimeError(f"asset {name} → {r.status_code}")
-    return int(r.headers.get("Content-Length") or 0)
+    r = requests.get(API, timeout=8, headers={"Accept": "application/vnd.github+json", **UA})
+    r.raise_for_status()
+    return r.json()
+
+
+def relay_latest() -> dict:
+    """问官方中转：{latest, url, notes, asset, asset_name, size, sha256, source: "relay"}。asset / sha256 只在本平台有带哈希的安装包时有值。"""
+    import requests
+    base = _relay()
+    if not base:
+        raise RuntimeError("no official relay")
+    r = requests.get(f"{base}/update/latest", timeout=8, headers=UA)
+    r.raise_for_status()
+    d = r.json()
+    latest = str(d.get("version") or "")
+    if not re.fullmatch(r"\d+\.\d+\.\d+", latest):
+        raise RuntimeError("bad relay answer")
+    a = (d.get("assets") or {}).get(_plat_key()) or {}
+    sha = str(a.get("sha256") or "")
+    ok = a.get("name") == _asset_name() and SHA_RE.match(sha)
+    return {"latest": latest, "url": f"https://github.com/{REPO}/releases/tag/v{latest}", "notes": str(d.get("notes") or "")[:4000],
+            "asset": relay_dl_url(latest) if ok else "", "asset_name": _asset_name() if ok else "",
+            "size": int(a.get("size") or 0) if ok else 0, "sha256": sha if ok else "", "source": "relay"}
+
+
+def relay_asset(latest: str) -> dict | None:
+    """GitHub 下载失败时的备用：中转上同一个版本的安装包 {asset, sha256, size}（哈希来自同一次 /update/latest）。"""
+    try:
+        d = relay_latest()
+    except Exception as e:
+        log.info("中转查版本失败：%s", e)
+        return None
+    if d["latest"] != latest or not d["asset"]:
+        return None
+    return {"asset": d["asset"], "sha256": d["sha256"], "size": d["size"]}
+
+
+def _from_github(current: str) -> dict:
+    d = None
+    try:
+        latest = _latest_from_redirect()
+    except Exception as e:
+        log.info("读 releases/latest 跳转失败（%s），改用 API", e)
+        d = _api_json()
+        latest = (d.get("tag_name") or d.get("name") or "").lstrip("vV")
+    info = {"latest": latest, "url": f"https://github.com/{REPO}/releases/tag/v{latest}", "notes": "",
+            "asset": "", "asset_name": "", "size": 0, "sha256": "", "source": "github"}
+    if not (_asset_name() and _ver(latest) > _ver(current)):
+        return info
+    try:                                                   # 有新版：要安装包地址和哈希（API 的 asset digest）
+        d = d if d is not None else _api_json()
+    except Exception as e:
+        log.info("GitHub API 失败（%s），哈希改问中转", e)
+        d = None
+    if d is not None and (d.get("tag_name") or "").lstrip("vV") == latest:
+        a = _asset_for_platform(d.get("assets") or []) or {}
+        info.update(notes=(d.get("body") or "")[:4000], url=d.get("html_url") or info["url"])
+        if a.get("browser_download_url") and _digest(a):
+            info.update(asset=a["browser_download_url"], asset_name=a.get("name") or "", size=int(a.get("size") or 0),
+                        sha256=_digest(a))
+    if not info["sha256"]:                                 # GitHub 没给哈希：中转同一个版本的哈希 + 中转下载
+        alt = relay_asset(latest)
+        if alt:
+            info.update(asset=alt["asset"], asset_name=_asset_name(), size=alt["size"], sha256=alt["sha256"], source="relay")
+    return info
 
 
 def check(current: str) -> dict:
-    """返回 {latest, current, newer, notes, url, asset, asset_name, size}。网络失败时 error 有值。"""
+    """返回 {latest, current, newer, notes, url, asset, asset_name, size, sha256, source}。网络失败时 error 有值。
+
+    asset 非空时 sha256 一定有值（没有哈希就不给 asset，界面退回"手动下载"）。"""
     local = os.environ.get(DEBUG_ENV, "")
     if local:                                    # 只给真机验收用：拿本地 dmg / exe 走同一套替换 + 重启
+        sha = ""
+        if os.path.exists(local):
+            with open(local, "rb") as f:
+                sha = hashlib.sha256(f.read()).hexdigest()
         return {"current": current, "latest": f"{current}-local", "newer": True, "notes": "", "url": PAGE,
                 "asset": "file://" + os.path.abspath(local), "asset_name": os.path.basename(local),
-                "size": os.path.getsize(local) if os.path.exists(local) else 0}
+                "size": os.path.getsize(local) if os.path.exists(local) else 0, "sha256": sha, "source": "local"}
     try:
-        latest = _latest_from_redirect()
-        name = _asset_name()
-        asset = None
-        if name and _ver(latest) > _ver(current):
-            asset = {"browser_download_url": f"{DOWNLOAD}/v{latest}/{name}", "name": name, "size": _asset_size(latest, name)}
-        url, notes = f"https://github.com/{REPO}/releases/tag/v{latest}", ""
+        info = _from_github(current)
     except Exception as e:
-        log.info("读 releases/latest 跳转失败（%s），改用 API", e)
-        import requests
+        log.info("GitHub 连不上（%s），改问官方中转", e)
         try:
-            r = requests.get(API, timeout=8, headers={"Accept": "application/vnd.github+json", **UA})
-            r.raise_for_status()
-            d = r.json()
+            info = relay_latest()
         except Exception as e2:
-            log.info("检查更新失败：%s", e2)
-            return {"current": current, "newer": False, "error": str(e2)}
-        latest = (d.get("tag_name") or d.get("name") or "").lstrip("vV")
-        asset = _asset_for_platform(d.get("assets") or [])
-        url, notes = d.get("html_url") or PAGE, (d.get("body") or "")[:4000]
-    newer = _ver(latest) > _ver(current)
+            log.info("检查更新失败：GitHub（%s）；中转（%s）", e, e2)
+            return {"current": current, "newer": False, "error": str(e)}
+    newer = _ver(info["latest"]) > _ver(current)
     if newer:
-        log.info("发现新版本 %s（当前 %s）", latest, current)
-    return {"current": current, "latest": latest, "newer": newer, "notes": notes, "url": url,
-            "asset": (asset or {}).get("browser_download_url", ""),
-            "asset_name": (asset or {}).get("name", ""), "size": (asset or {}).get("size", 0)}
+        log.info("发现新版本 %s（当前 %s，来源 %s%s）", info["latest"], current, info["source"],
+                 "" if info["sha256"] else "，没有哈希：只能手动下载")
+    if not info["sha256"]:
+        info.update(asset="", asset_name="", size=0)
+    return {"current": current, **info, "newer": newer}
+
+
+def manual_url(info: dict | None, lang: str = "") -> str:
+    """更新失败 / 不能自动装时给用户点的"手动下载"：已知新版且官方中转可用 → 中转上的安装包（国内也能下）；否则下载网站。"""
+    info = info or {}
+    if info.get("source") == "relay" and info.get("newer"):
+        u = relay_dl_url(str(info.get("latest") or ""))
+        if u:
+            return u
+    return SITE + ("?lang=zh" if str(lang).startswith("zh") else "?lang=en")
 
 
 class StartupCheck:
@@ -247,7 +345,15 @@ def launch_pending():
 def _ok_url(url: str) -> bool:
     if url.startswith("file://"):
         return bool(os.environ.get(DEBUG_ENV))
-    return url.startswith("https://github.com/") or url.startswith("https://objects.githubusercontent.com/")
+    if url.startswith("https://github.com/") or url.startswith("https://objects.githubusercontent.com/"):
+        return True
+    base = _relay()                                 # 官方中转：只认 /update/dl/v<X.Y.Z>/<本平台安装包>
+    m = re.fullmatch(re.escape(base) + r"/update/dl/v\d+\.\d+\.\d+/([A-Za-z0-9.-]+)", url) if base else None
+    return bool(m and m.group(1) == _asset_name())
+
+
+class HashMismatch(RuntimeError):
+    """下载下来的安装包 sha256 和发布时的不一样：不安装，也不换来源重试。"""
 
 
 class Installer:
@@ -265,41 +371,64 @@ class Installer:
         return bool(self._t and self._t.is_alive())
 
     def start(self, url: str, name: str, on_ready, can_apply=lambda: True, stop: threading.Event | None = None,
-              expect_size: int = 0):
+              expect_size: int = 0, sha256: str = "", fallback=None):
+        """sha256 必填（64 位小写十六进制）：下载完对不上就不装。fallback() → {asset, sha256, size} | None：
+        主地址下载失败（网络错误，不含哈希不符）时换的备用来源（官方中转），哈希用它自己那一次响应里的。"""
         if self.busy():
             return
         if not _ok_url(url):
             raise ValueError("bad url")
+        if not SHA_RE.match(sha256 or ""):
+            raise ValueError("no sha256")
         self.state = {"stage": "downloading", "done": 0, "total": 0, "error": ""}
         self._t = threading.Thread(target=self._run, args=(url, name, on_ready, can_apply, stop or threading.Event(),
-                                                           expect_size), daemon=True, name="update-install")
+                                                           expect_size, sha256, fallback), daemon=True, name="update-install")
         self._t.start()
 
-    def _download(self, url: str, dest: str, expect_size: int):
+    def _download(self, url: str, dest: str, expect_size: int, sha256: str):
+        self.state.update(done=0, total=0)
+        h = hashlib.sha256()
         if url.startswith("file://"):
             import shutil
             shutil.copyfile(url[7:], dest)
-            self.state["done"] = self.state["total"] = os.path.getsize(dest)
-            return
-        import requests
-        with requests.get(url, stream=True, timeout=30, headers=UA) as r:
-            r.raise_for_status()
-            self.state["total"] = total = int(r.headers.get("Content-Length") or 0) or expect_size
-            with open(dest, "wb") as f:
-                for chunk in r.iter_content(256 * 1024):
-                    f.write(chunk)
-                    self.state["done"] += len(chunk)
+            with open(dest, "rb") as f:
+                h.update(f.read())
+            self.state["done"] = self.state["total"] = total = os.path.getsize(dest)
+        else:
+            import requests
+            with requests.get(url, stream=True, timeout=30, headers=UA) as r:
+                r.raise_for_status()
+                self.state["total"] = total = int(r.headers.get("Content-Length") or 0) or expect_size
+                with open(dest, "wb") as f:
+                    for chunk in r.iter_content(256 * 1024):
+                        f.write(chunk)
+                        h.update(chunk)
+                        self.state["done"] += len(chunk)
         got = os.path.getsize(dest)
         if not got or (total and got != total):
             os.remove(dest)
             raise RuntimeError(f"incomplete download ({got}/{total})")
+        if h.hexdigest() != sha256:
+            os.remove(dest)
+            log.warning("安装包哈希不符：%s（应为 %s，来源 %s），不安装", h.hexdigest(), sha256, url)
+            raise HashMismatch("installer checksum mismatch")
 
-    def _run(self, url: str, name: str, on_ready, can_apply, stop: threading.Event, expect_size: int):
+    def _run(self, url: str, name: str, on_ready, can_apply, stop: threading.Event, expect_size: int,
+             sha256: str = "", fallback=None):
         try:
             tmp = tempfile.gettempdir()
             dest = os.path.join(tmp, "seamstress-update" + os.path.splitext(name or "")[1])   # 固定名字：不会和源文件同名
-            self._download(url, dest, expect_size)
-            log.info("新版本已下载：%s", dest)
+            try:
+                self._download(url, dest, expect_size, sha256)
+            except HashMismatch:
+                raise
+            except Exception as e:
+                alt = fallback() if fallback else None
+                if not alt or alt.get("asset") == url or not _ok_url(alt.get("asset") or "") or not SHA_RE.match(alt.get("sha256") or ""):
+                    raise
+                log.info("下载失败（%s），改从官方中转下载", e)
+                self._download(alt["asset"], dest, int(alt.get("size") or 0), alt["sha256"])
+            log.info("新版本已下载并通过 sha256 校验：%s", dest)
             while not can_apply():                       # 下载途中进了对局：装好等回大厅，不在对局里退出
                 if self.state["stage"] != "waiting":
                     log.info("对局中，回到大厅再安装")
@@ -313,7 +442,7 @@ class Installer:
             on_ready()
         except Exception as e:
             log.warning("更新失败：%s", e)
-            self.state.update(stage="error", error=str(e))
+            self.state.update(stage="error", error=str(e), code="hash" if isinstance(e, HashMismatch) else "")
 
     def _launch(self, dest: str, log_path: str) -> bool:
         """交给外部脚本；True = 接下来 App 要退出。"""
