@@ -2,7 +2,7 @@
 [Setup]
 AppName=Seamstress
 #ifndef AppVer
-#define AppVer "2.2.6"
+#define AppVer "2.3.0"
 #endif
 AppVersion={#AppVer}
 AppPublisher=Seamstress
