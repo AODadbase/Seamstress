@@ -139,7 +139,7 @@ ${pats}</defs>`;
 function glyphName(family) {
   const N = typeof HOF_ICON_NAMES !== 'undefined' ? HOF_ICON_NAMES : {};
   const k = String(family || '').split('@')[0];
-  return N[k] || N[k.replace(/_[0-9]+[mk]?$/, '')] || null;
+  return N[k] || N[k.replace(/_[0-9]+[mk]?$/, '')] || (/^kiwi_aug_.+_[123]$/.test(k) ? N.kiwi_aug : null) || null;   // 图鉴 id 没有专属字形时用族 kiwi_aug 的通用字形
 }
 function glyphId(family) {
   const G = typeof HOF_GLYPHS !== 'undefined' ? HOF_GLYPHS : {};
@@ -159,6 +159,31 @@ function glyphId(family) {
   return id;
 }
 const GLYPH_TONE = {silver: ['--metal-silver-hi', '--metal-silver-lo'], gold: ['--metal-gold-hi', '--metal-gold-lo'], prism: ['--metal-prism-hi', '--metal-prism-lo']};
+
+// ---------- 等级小牌（海克斯图鉴 I / II / III；o.level ∈ {1, 2, 3}，没有 = 不画，输出和以前逐字相同） ----------
+// 一块缝在外形右下角的尺码布标（和衣服上的尺码标同一种东西）：--bg-deep 包边 + --lace 布面 + --bg-deep 罗马数字。
+// 数字不用字体：竖笔 + 上下衬线横笔都是整屏幕像素的矩形（几何按屏幕像素算再 × px 换回 viewBox），40px DPR1 下 1px 笔画、2px 间隔，
+// I / II / III 靠竖笔数和布标宽度（7 / 10 / 13px）两条线索分开。右下角：避开左上的隐藏燕尾布标和右上的新线结；
+// ≤ 24px 不画；未解锁 = 粉笔版（--surface-3 布面、--chalk 包边和数字）；封口不画（封口不透露内容）。
+const LEVELS = [1, 2, 3], ROMAN = ['', 'I', 'II', 'III'];
+function levelOf(o) { const n = +o.level; return LEVELS.includes(n) ? n : 0; }
+function levelTab(n, size, chalk) {
+  const k = 96 / size, u = size < 72 ? 1 : Math.round(size / 48), ow = Math.max(1, Math.round(size / 80));
+  const g = 2 * u, numW = n * u + (n - 1) * g + 2 * u, numH = 6 * u, inset = ow + u, sew = u >= 2 ? 2 * u : 0;   // ≥ 72px：左边多留一道缝线的位置
+  const W = numW + 2 * inset + sew, H = numH + 2 * inset;
+  // 布标中心压在外形右下 45° 的外缘上（半在面上、半在外面 = 缝上去的），整屏幕像素对齐，不出 size 方框
+  const x0 = Math.min(size - W, Math.round(size * .8 - W / 2)), y0 = Math.min(size - H, Math.round(size * .83 - H / 2));
+  const R = (x, y, w, h, c) => `<rect x="${f2(x * k)}" y="${f2(y * k)}" width="${f2(w * k)}" height="${f2(h * k)}" fill="var(${c})"/>`;
+  const [edge, cloth, ink] = chalk ? ['--chalk', '--surface-3', '--chalk'] : ['--bg-deep', '--lace', '--bg-deep'];
+  const nx = x0 + inset + sew, ny = y0 + inset;
+  let s = `<rect x="${f2(x0 * k)}" y="${f2(y0 * k)}" width="${f2(W * k)}" height="${f2(H * k)}" rx="${f2(Math.min(u, ow + .5) * k)}" fill="var(${edge})"/>`
+    + R(x0 + ow, y0 + ow, W - 2 * ow, H - 2 * ow, cloth)
+    + R(nx, ny, numW, u, ink) + R(nx, ny + numH - u, numW, u, ink);
+  for (let i = 0; i < n; i++) s += R(nx + u + i * (u + g), ny + u, u, numH - 2 * u, ink);
+  // 缝上去的那一边（左）：一道 1px 平针（和隐藏燕尾布标的缝线同一种画法）
+  if (sew) s += `<path d="M${f2((x0 + ow + u + .5) * k)} ${f2((y0 + ow + u / 2) * k)}V${f2((y0 + H - ow - u / 2) * k)}" stroke="var(${ink})" stroke-opacity=".55" stroke-width="${f2(k)}" stroke-dasharray="${f2(1.5 * u * k)} ${f2(u * k)}"/>`;
+  return `<g class="bdg-lv">${s}</g>`;
+}
 
 // ---------- 小尺寸（≤ 40px）徽章：PM 终审 U4 r1 §1 ----------
 // 去掉布芯、内圈虚线和金属环：整枚外形 = 本档金属面（档位色），只留一道沿外缘的缝线；纹章框放大到 54 / 96（40px 下 22.5px，≥ 55%），
@@ -184,7 +209,7 @@ function flatFace(o, tier, size, px) {
 }
 
 // ---------- 一枚徽章 ----------
-// o = {rarity, state, hidden, isNew, family, cat, cid, size, lang, owner: 'me' | 'other'（默认 'me'）}
+// o = {rarity, state, hidden, isNew, family, cat, cid, size, lang, owner: 'me' | 'other'（默认 'me'）, level: 1 | 2 | 3（图鉴等级小牌，可选）}
 function lodOf(size) { return size <= 24 ? 's' : size <= 40 ? 'm' : size < 96 ? 'l' : 'xl'; }
 function svg(o) {
   ensureDefs();
@@ -266,7 +291,7 @@ function svg(o) {
       } else s += `<circle class="bdg-glyph" cx="48" cy="48" r="5" fill="var(${hi})"/>`;
     }
     // 附件：按英雄成就右下的英雄补丁（本机 /champ/<id>.png，只作数据标识；≥ 64px）
-    if (o.cid > 0 && (lod === 'l' || lod === 'xl'))
+    if (o.cid > 0 && !levelOf(o) && (lod === 'l' || lod === 'xl'))   // 图鉴（有等级小牌）不挂英雄补丁：两者都在右下
       s += `<g class="bdg-champ"><circle cx="76" cy="76" r="13" fill="var(--surface-3)" stroke="var(--silver-lo)" stroke-width="1.2"/>`
         + `<clipPath id="bdg-cid-${o.cid}"><circle cx="76" cy="76" r="11.5"/></clipPath><image href="/champ/${o.cid}.png" x="64.5" y="64.5" width="23" height="23" clip-path="url(#bdg-cid-${o.cid})"/></g>`;
   }
@@ -275,12 +300,15 @@ function svg(o) {
     s += `<g class="bdg-lace">${laceArc(lod, size, px)}</g>`;
     if (lod === 'xl') s += hiddenTag(px);
   }
+  const lv = levelOf(o);
+  if (lv && !small && state !== 'sealed') s += levelTab(lv, size, state !== 'unlocked');
   if (o.isNew && state === 'unlocked') s += lod === 'xl' ? pinkKnot(80, 13, 4.6, true) : pinkKnot(80, 13, small ? 11 : mid ? 9 : 6);   // ≤ 24px 结直径 ≥ 4px（Tester 一般 9）
   return `<svg class="bdg-svg" viewBox="0 0 96 96" width="${size}" height="${size}" aria-hidden="true" focusable="false">${s}</svg>`;
 }
 function label(o) {
   const tr = typeof t === 'function' ? t : k => k;
   const parts = [o.name || '', tr('rar_' + (TIERS.includes(o.rarity) ? o.rarity : 'silver'))];
+  if (levelOf(o)) parts.push(typeof t === 'function' ? t('badge_level', {n: ROMAN[levelOf(o)]}) : ROMAN[levelOf(o)]);
   parts.push(tr(o.state === 'locked' ? 'badge_st_locked' : o.state === 'sealed' ? 'badge_st_sealed' : 'badge_st_unlocked'));
   if (o.hidden) parts.push(tr('badge_st_hidden'));
   if (o.isNew) parts.push(tr('badge_st_new'));
@@ -349,7 +377,7 @@ async function reveal(host, o, {ringOnly = false} = {}) {
   const root = host.querySelector('svg');
   const chalk = new DOMParser().parseFromString(locked.replace('<svg ', `<svg xmlns="${NS}" `), 'image/svg+xml').documentElement;
   const cg = document.createElementNS(NS, 'g'); cg.setAttribute('class', 'bdg-rv-chalk'); cg.append(...chalk.childNodes); root.prepend(cg);
-  const parts = ['.bdg-tails', '.bdg-metal', '.bdg-core', '.bdg-glyph', '.bdg-lace', '.bdg-tag', '.bdg-new', '.bdg-champ'].map(q => root.querySelector(q)).filter(Boolean);
+  const parts = ['.bdg-tails', '.bdg-metal', '.bdg-core', '.bdg-glyph', '.bdg-lace', '.bdg-tag', '.bdg-new', '.bdg-champ', '.bdg-lv'].map(q => root.querySelector(q)).filter(Boolean);
   const ring = root.querySelector('.bdg-ring');
   const anims = [];
   let done = false;
@@ -377,7 +405,7 @@ async function reveal(host, o, {ringOnly = false} = {}) {
     }
     const tl = root.querySelector('.bdg-tails');
     if (tl) anims.push(tl.animate([{transform: 'translateY(-6px)'}, {transform: 'none'}], {duration: D.pop, delay: T.tails, easing: ease, fill: 'backwards'}));
-    parts.filter(p => /bdg-(lace|tag|new)/.test(p.getAttribute('class'))).forEach(p => anims.push(p.animate([{opacity: 0}, {opacity: 1}], {duration: D.base, delay: T.metal, easing: ease, fill: 'backwards'})));
+    parts.filter(p => /bdg-(lace|tag|new|lv)/.test(p.getAttribute('class'))).forEach(p => anims.push(p.animate([{opacity: 0}, {opacity: 1}], {duration: D.base, delay: T.metal, easing: ease, fill: 'backwards'})));
   }
   // 缝线圈：针头领路，--gwen 线随针出现（mask 里的弧长 = 缝到哪里）
   const mid = 'bdg-rv-' + Math.random().toString(36).slice(2, 8);
@@ -403,5 +431,5 @@ async function reveal(host, o, {ringOnly = false} = {}) {
   stop();
 }
 
-window.BADGE = {svg, el, reveal, glyphId};
+window.BADGE = {svg, el, reveal, glyphId, label};
 }

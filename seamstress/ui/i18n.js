@@ -4924,3 +4924,11 @@ const I18N_HOF5 = {   // R-004 P1：整页页头的"当前称号"小缎带（点
   ko: {fm_pg_cur: '현재 칭호 「{t}」 · 클릭하면 사이드 패널로 돌아가기', fm_pg_cur_none: '착용한 칭호 없음 · 클릭하면 사이드 패널로 돌아가기'},
 };
 for (const k in I18N_HOF5) Object.assign(I18N[k], I18N_HOF5[k]);
+const I18N_CODEX = {   // 海克斯图鉴：徽章等级小牌（badge.js label()；{n} = I / II / III）
+  zh: {badge_level: '等级 {n}'},
+  en: {badge_level: 'Level {n}'},
+  es: {badge_level: 'Nivel {n}'},
+  ja: {badge_level: 'レベル {n}'},
+  ko: {badge_level: '레벨 {n}'},
+};
+for (const k in I18N_CODEX) Object.assign(I18N[k], I18N_CODEX[k]);
