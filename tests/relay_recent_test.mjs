@@ -77,7 +77,7 @@ async function interact(env, body) {
   return worker.fetch(new Request(ORIGIN + "/discord/interactions", {method: "POST", body: raw,
     headers: {"X-Signature-Ed25519": sig, "X-Signature-Timestamp": ts, "content-type": "application/json"}}), env);
 }
-const TYPES = {mode: 3, player: 6, riot_id: 3, public: 5};
+const TYPES = {mode: 3, player: 6, riot_id: 3, public: 5, count: 4};
 const recent = (opts = {}, user = USER, locale = "zh-CN", name = "最近对战") => ({type: 2, application_id: OFF_APP, guild_id: GUILD, locale,
   token: ITOKEN, member: {user: {id: user}}, data: {name, options: Object.entries(opts).map(([n, v]) => ({name: n, type: TYPES[n], value: v}))}});
 async function connect(env, auth = "Bearer " + SECRET) {
@@ -167,7 +167,9 @@ await t("bad_options_are_rejected_without_a_job", async () => {
   const env = ENV();
   await connect(env);
   let j = await (await interact(env, recent({mode: "mayhem"}))).json();
-  ok(j.type === 4 && j.data.content.includes("排位或大乱斗"), "mayhem not offered: " + j.data.content);
+  ok(j.type === 4 && j.data.content.includes("大乱斗") && j.data.content.includes("灵活"), "mayhem not offered: " + j.data.content);
+  for (const c of [4, 101, 7.5])
+    ok((await (await interact(env, recent({mode: "rank", count: c}))).json()).data.content.includes("5 到 100"), "count " + c);
   j = await (await interact(env, recent({mode: "rank", riot_id: "nohash"}))).json();
   ok(j.data.content.includes("名字#tag"), j.data.content);
   j = await (await interact(env, recent({mode: "rank", riot_id: "A#B12", player: USER2}))).json();
@@ -235,6 +237,37 @@ await t("jobs_instance_never_touches_storage", async () => {
   ok(jobsObj(env).state.data.size === 0, "nothing stored");
   const other = Object.keys(writes).filter(k => k !== "lk:" + GUILD);
   ok(other.length === 0, "only the test's own link write: " + JSON.stringify(writes));
+});
+
+await t("solo_flex_and_count_reach_the_bot", async () => {
+  const env = ENV();
+  await link(env, USER, {puuid: "p1", region: "na1", riot_id: "Sona#NA1"});
+  await connect(env);
+  ok((await (await interact(env, recent({mode: "solo", count: 30}))).json()).type === 5, "solo");
+  ok((await (await interact(env, recent({mode: "flex"}))).json()).type === 5, "flex");
+  const [a, b] = server(env).sent;
+  ok(a.mode === "solo" && a.count === 30, JSON.stringify(a));
+  ok(b.mode === "flex" && !("count" in b), "no count → not sent (old bot / default 10): " + JSON.stringify(b));
+});
+
+await t("ack_extends_the_fallback_up_to_14_minutes", async () => {
+  const env = ENV();
+  await link(env, USER, {puuid: "p1", region: "na1", riot_id: "Sona#NA1"});
+  await connect(env);
+  await interact(env, recent({mode: "rank", count: 30}));
+  const id = server(env).sent[0].id, obj = jobsObj(env).obj;
+  await obj.webSocketMessage(server(env), JSON.stringify({t: "ack", id, ms: 180000}));
+  ok(timers.size === 1 && Math.abs([...timers.values()][0].ms - 180000) < 1000, "180 s: " + JSON.stringify([...timers.values()]));
+  await obj.webSocketMessage(server(env), JSON.stringify({t: "ack", id, ms: 5000}));
+  ok([...timers.values()][0].ms === 25000, "never shorter than 25 s");
+  await obj.webSocketMessage(server(env), JSON.stringify({t: "ack", id, ms: 3600000}));
+  const ms = [...timers.values()][0].ms;
+  ok(ms <= 14 * 60 * 1000 && ms > 13 * 60 * 1000, "capped at 14 min: " + ms);
+  await obj.webSocketMessage(server(env), JSON.stringify({t: "ack", id: "nope", ms: 1}));
+  await obj.webSocketMessage(server(env), JSON.stringify({t: "ack", id, ms: "x"}));
+  ok(timers.size === 1, "junk acks ignored");
+  await obj.webSocketMessage(server(env), JSON.stringify({t: "done", id}));
+  ok(timers.size === 0, "done clears");
 });
 
 process.stdout.write(JSON.stringify({pass, fail}));

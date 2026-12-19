@@ -1,17 +1,17 @@
-"""/最近对战（/recent）：某人最近 10 场排位 / 大乱斗的汇总（George 2026-12-19；PM 评估过的方案见 relay/src/index.js 的 recentCommand）。
+"""/最近对战（/recent）：某人最近 N 场（5–RECENT_MAX，默认 10）排位 / 单双 / 灵活 / 大乱斗的汇总 + 走势图（George 2026-12-19；
+v2 方案经 PM 评估：/mnt/project-files/recent-matches/plan-v2.md）。
 
 流程：中转收斜杠命令 → 回 deferred → 经 "cloudjobs" 那条 WebSocket（GET <RELAY_URL>/cloud/jobs，Bearer CLOUD_SECRET）把任务推到这里 →
-这里冷却 / 额度检查 → 找人（Riot ID 才要 account-v1）→ match-v5 最近 10 场 id → 10 场详情（不取 timeline）→ 每场
-`adapter.build_report` 跑八维评分 → 只取这个人那一行 → 汇总排版 → 用交互 token 改写那条回复 → 回中转 {"t":"done"}。
+这里冷却检查 → 找人（Riot ID 才要 account-v1）→ match-v5 最近 N 场 id → 每场**详情 + 时间线**（和自动战报同一份输入）→
+`adapter.build_report` 跑八维评分（同一局十个人的行一起算好、按对局 id 缓存）→ 汇总排版 + 合成图 → 用交互 token 改写那条回复 →
+回中转 {"t":"done"}。
 
-- **不落库**：数据即取即丢；对局详情在内存里缓存 5 分钟（同一局重复查不再打 Riot）。交互 token 不写日志。
-- **自动战报优先**：Riot 请求一个一个排进和自动战报同一条工作线程（riot_pool），之前排着的自动战报请求先跑；每发一个请求前看
-  限流器的余量，余量不到最大窗口额度的一半（RESERVE）就停下、回"稍后再试"。
-  最坏情况：每次最多 PER_JOB = 12 个请求（account 1 + ids 1 + 详情 10；@成员 / 自己 不要 account）；全局每个窗口最多
-  jobs_per_window = ⌊(n / 2) / 12⌋ 次（个人密钥 100 次 / 2 分钟 → 4 次，48 个请求；生产密钥按 RIOT_RATE 自动放大），
-  所以 /最近对战 在任何窗口里最多用掉一半额度，另一半永远留给自动战报。
-- **冷却**（内存，重启清零）：每人 60 秒一次；全局每个最大窗口 jobs_per_window 次。
-- 收尾时限 20 秒（中转那边 25 秒兜底）。
+- **不落库**：数据只在内存里。按对局 id 缓存这局十个人的评分行（LRU，最多 CACHE_MAX 局；对局结束后不会再变，不设过期）。交互 token 不写日志。
+- **额度**：/最近对战 自己一个限流器（RECENT_BUDGET，默认 = RIOT_RATE 最长窗口的一半 → 个人密钥 50 次 / 2 分钟；短窗口也只用一半），
+  在 asyncio 里等，不占 Riot 工作线程；另外全局限流器余量低于 reserve 时也等 → 自动战报永远有一半额度。换生产密钥只改环境变量。
+- **慢的任务分段回复**：预计超过 FIRST_REPLY_S 秒 → 先改成"正在查，预计 …"（超过 1 分钟写明分钟数）；之后每 PROGRESS_S 秒
+  把已算完的部分（标"已算 x/N 场"）发一次；最长 CAP_S（13 分钟，交互 token 15 分钟失效）就收尾。每次都给中转发 ack 延长兜底计时。
+- **冷却**（内存，重启清零）：按场次分档（COOLDOWN_TIERS）；每人同时只能有一个任务；超过 BIG 场的任务全局同时一个；全局同时 MAX_ACTIVE 个。
 """
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ import asyncio
 import collections
 import json
 import logging
+import math
 import random
 import time
 from collections import Counter
@@ -27,26 +28,34 @@ import requests
 
 from seamstress import score8
 
-from . import adapter, riot as riot_mod
+from . import adapter, recent_chart, riot as riot_mod
 
 log = logging.getLogger(__name__)
 
 DISCORD_API = "https://discord.com/api/v10"
 F_EPHEMERAL = 1 << 6
 F_V2 = 1 << 15
-COUNT = 10
-PER_JOB = 2 + COUNT                 # account + ids + 详情（最坏情况）
-USER_COOLDOWN_S = 60.0
-DEADLINE_S = 20.0
-CACHE_S = 300.0
-CACHE_MAX = 300
+COUNT = 10                          # 默认场次（旧中转不带 count）
+COUNT_MIN = 5
+PER_REQ_S = 0.35                    # 估算：一个 Riot 请求的往返
+FIRST_REPLY_S = 20.0                # 预计超过这么久 → 先回"正在查"
+PROGRESS_S = 120.0                  # 分段结果的间隔
+CAP_S = 13 * 60.0                   # 最长查这么久（交互 token 15 分钟失效）
+ACK_PAD_MS = 60_000                 # 告诉中转"还要多久"时多给的余量
+COOLDOWN_TIERS = ((10, 60), (20, 120), (30, 300), (50, 600), (100, 1200))   # 场次 ≤ n → 冷却秒数
+BIG = 20                            # 超过这么多场 = 大任务（全局同时一个）
+MAX_ACTIVE = 4
+CACHE_MAX = 3000
+STREAK_MAX = 20                     # 胜负条最多画几格
 PING_S = 30.0
 SILENT_S = 75.0                     # 这么久没收到任何消息（含 pong）→ 重连
 
-# 模式表（和中转的 RECENT_MODES、register_commands 的选项对应）。海克斯大乱斗（queue 2400）：Personal key 读详情 403，
-# 换上生产密钥后用 tools/riot_probe_match.py 复测，200 再加一行 "mayhem": {"queue": 2400, …}。
+# 模式表（和中转的 RECENT_MODES、register_commands 的选项对应）。rank = 单双 + 灵活一起算。
+# 海克斯大乱斗（queue 2400）：Personal key 读详情 403，George 12-19 决定不做。
 MODES = {
     "rank": {"type": "ranked", "zh": "排位", "en": "Ranked"},
+    "solo": {"queue": 420, "zh": "单双排", "en": "Solo/Duo"},
+    "flex": {"queue": 440, "zh": "灵活排位", "en": "Flex"},
     "aram": {"queue": 450, "zh": "大乱斗", "en": "ARAM"},
 }
 DIM_ORDER = ("kda", "dmg", "tank", "farm", "support", "cc", "map", "survive")
@@ -55,15 +64,19 @@ ROLE_NAMES = {"zh": {"TOP": "上路", "JUNGLE": "打野", "MIDDLE": "中路", "B
               "en": {"TOP": "Top", "JUNGLE": "Jungle", "MIDDLE": "Mid", "BOTTOM": "Bot", "UTILITY": "Support"}}
 
 TEXT = {
-    "cool_user": ("每人 60 秒只能查一次，请 {s} 秒后再试。", "One lookup per minute. Try again in {s}s."),
-    "cool_all": ("现在查的人太多了，请 {s} 秒后再试。", "Too many lookups right now. Try again in {s}s."),
-    "busy": ("Riot 查询正在给自动战报让路，请 1 分钟后再试。", "Riot lookups are busy with match reports. Try again in a minute."),
+    "cool_user": ("查 {n} 场的冷却是{cd}，请 {s} 秒后再试。", "Looking up {n} games has a {cd} cooldown. Try again in {s}s."),
+    "inflight": ("你上一次查询还没完成，等它出结果再查。", "Your last lookup is still running. Wait for it to finish."),
+    "big_busy": ("现在有人在查大量对局，请稍后再试，或者查 {b} 场以内。", "Someone is running a large lookup. Try later, or ask for {b} games or fewer."),
+    "cool_all": ("现在查的人太多了，请 1 分钟后再试。", "Too many lookups right now. Try again in a minute."),
     "auth": ("Riot 密钥无效，管理员更新后就能用。", "The Riot API key is invalid. It will work again once the admin updates it."),
     "down": ("Riot 暂时查不了，请稍后再试。", "Riot is not answering right now. Try again later."),
     "notfound": ("找不到 {rid}。检查一下名字和 # 后面的 tag。", "Can't find {rid}. Check the name and tag."),
     "none": ("{who} 最近没有{mode}对局。", "{who} has no recent {mode} games."),
     "timeout": ("这次查得太久了，请稍后再试。", "That took too long. Try again later."),
     "error": ("出了点问题，请稍后再试。", "Something went wrong. Try again later."),
+    "working": ("正在查 {who} 最近 {n} 场{mode}，预计{eta}。查完会更新这条消息。",
+                "Looking up {who}'s last {n} {mode} games, about {eta}. This message will update when it's done."),
+    "capped": ("查询时间到了，先给已算完的 {a}/{b} 场。", "Time's up. Showing the {a} of {b} games done so far."),
 }
 
 
@@ -72,39 +85,81 @@ def t(key: str, lang: str, **kw) -> str:
     return (zh if lang == "zh" else en).format(**kw)
 
 
-def jobs_per_window(limits) -> tuple[int, float]:
-    """→ (全局每个窗口最多几次, 窗口秒数)：取最长的那个窗口，只用它一半的额度。"""
-    n, s = max(limits, key=lambda x: x[1])
-    return max(1, (int(n) // 2) // PER_JOB), float(s)
+def eta_text(sec: float, lang: str) -> str:
+    if sec < 60:
+        return f" {max(5, int(math.ceil(sec / 5.0)) * 5)} 秒左右" if lang == "zh" else f"{max(5, int(math.ceil(sec / 5.0)) * 5)} seconds"
+    m = int(math.ceil(sec / 60.0))
+    return f" {m} 分钟左右" if lang == "zh" else f"{m} minute{'s' if m > 1 else ''}"
+
+
+def cooldown_of(n: int) -> int:
+    for top, sec in COOLDOWN_TIERS:
+        if n <= top:
+            return sec
+    return COOLDOWN_TIERS[-1][1]
+
+
+def _dur(sec: int, lang: str) -> str:
+    if sec % 60 == 0:
+        m = sec // 60
+        return f" {m} 分钟" if lang == "zh" else f"{m}-minute"
+    return f" {sec} 秒" if lang == "zh" else f"{sec}-second"
+
+
+def budget_limits(limits, budget) -> tuple:
+    """/最近对战 自己的限流窗口：比 budget 短的全局窗口各用一半，再加上 budget 本身。"""
+    n_b, s_b = int(budget[0]), float(budget[1])
+    out = [(max(1, int(n) // 2), float(s)) for n, s in limits if float(s) < s_b]
+    out.append((max(1, n_b), s_b))
+    return tuple(out)
 
 
 def reserve_of(limits) -> int:
-    """自动战报保底额度：每个窗口都至少留一半；返回最紧的那个（headroom 是各窗口里剩得最少的）。"""
+    """全局限流器里给自动战报留的底：最紧的窗口的一半（headroom 低于它 /最近对战 就等）。"""
     return max(1, min(int(n) for n, _s in limits) // 2)
 
 
-class Cooldown:
-    def __init__(self, limits, clock=time.monotonic, user_s: float = USER_COOLDOWN_S):
-        self.clock, self.user_s = clock, user_s
-        self.max_jobs, self.window = jobs_per_window(limits)
-        self.users: dict = {}
-        self.hist = collections.deque()
+def eta_of(reqs: int, room: int, budget) -> float:
+    """reqs 个请求大概要多久：room = 预算窗口现在还剩几次；超出的按整窗口等。"""
+    n, s = int(budget[0]), float(budget[1])
+    if reqs <= room:
+        return reqs * PER_REQ_S
+    return math.ceil((reqs - room) / max(1, n)) * s + reqs * PER_REQ_S
 
-    def check(self, user: str) -> tuple[str, int]:
-        """→ ("", 0) 放行（并记一次）；("cool_user" | "cool_all", 还要等几秒)。"""
+
+class Cooldown:
+    """按场次分档的个人冷却 + 每人同时一个任务 + 大任务全局一个 + 全局同时 MAX_ACTIVE 个。"""
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.users: dict = {}               # user → (开始时间, 冷却秒数)
+        self.active: set = set()
+        self.big = None
+
+    def check(self, user: str, n: int) -> tuple[str, dict]:
+        """→ ("", {}) 放行（记一次，之后必须 release）；否则 (文案 key, 参数)。"""
         now = self.clock()
+        if user in self.active:
+            return "inflight", {}
         last = self.users.get(user)
-        if last is not None and now - last < self.user_s:
-            return "cool_user", int(self.user_s - (now - last)) + 1
-        while self.hist and self.hist[0] <= now - self.window:
-            self.hist.popleft()
-        if len(self.hist) >= self.max_jobs:
-            return "cool_all", int(self.hist[0] + self.window - now) + 1
-        self.users[user] = now
-        self.hist.append(now)
+        if last is not None and now - last[0] < last[1]:
+            return "cool_user", {"s": max(1, int(math.ceil(last[1] - (now - last[0])))), "cd": last[1], "n": last[2]}
+        if len(self.active) >= MAX_ACTIVE:
+            return "cool_all", {}
+        if n > BIG and self.big is not None:
+            return "big_busy", {"b": BIG}
+        self.users[user] = (now, cooldown_of(n), n)
+        self.active.add(user)
+        if n > BIG:
+            self.big = user
         if len(self.users) > 5000:
-            self.users = {u: x for u, x in self.users.items() if now - x < self.user_s}
-        return "", 0
+            self.users = {u: x for u, x in self.users.items() if now - x[0] < x[1]}
+        return "", {}
+
+    def release(self, user: str) -> None:
+        self.active.discard(user)
+        if self.big == user:
+            self.big = None
 
 
 # ---------------------------------------------------------------- 每局 → 一行
@@ -118,32 +173,45 @@ def _raw_row(p: dict) -> dict:
             "total": None, "six": {}}
 
 
-def row_of(match: dict, puuid: str, lang: str = "zh") -> dict | None:
-    """一局 MatchDto → 这个人的一行 {win, k, d, a, champ, role, total, six, remake}；不在这局里 → None。
+def rows_of(match: dict, timeline: dict | None = None, lang: str = "zh") -> dict:
+    """一局 MatchDto（+ TimelineDto）→ {puuid: 行}，十个人一起算（缓存按对局存，谁再查这局都不用再算）。
+    行 = {win, k, d, a, champ, role, total, six, remake, t}。评分和自动战报同一条路：`adapter.build_report(match, timeline, …)`；
     评分失败 → 只有基础数据（total = None）。"""
     info = (match or {}).get("info") or {}
-    part = next((p for p in info.get("participants") or [] if isinstance(p, dict) and p.get("puuid") == puuid), None)
-    if part is None:
-        return None
-    row = _raw_row(part)
-    row["remake"] = bool(part.get("gameEndedInEarlySurrender"))
-    row["t"] = int(info.get("gameEndTimestamp") or info.get("gameCreation") or 0)
-    if row["role"] in ("", "Invalid", "NONE"):
-        row["role"] = ""
+    parts = [p for p in info.get("participants") or [] if isinstance(p, dict) and p.get("puuid")]
+    out = {}
+    end = int(info.get("gameEndTimestamp") or info.get("gameCreation") or 0)
+    for part in parts:
+        row = _raw_row(part)
+        row["remake"] = bool(part.get("gameEndedInEarlySurrender"))
+        row["t"] = end
+        if row["role"] in ("", "Invalid", "NONE"):
+            row["role"] = ""
+        out[str(part["puuid"])] = row
+    if not out:
+        return out
     try:
-        rep = adapter.build_report(match, None, [puuid], lang)
+        # 视角（linked）不影响评分（12-19 实测：同一局换视角总分 / 八维完全一样），这里随便取第一个人
+        rep = adapter.build_report(match, timeline, [next(iter(out))], lang)
     except Exception:
         log.warning("/最近对战：评分出错，这一局只用基础数据", exc_info=True)
         rep = None
-    pl = next((x for x in getattr(rep, "players", None) or [] if getattr(x, "puuid", "") == puuid or getattr(x, "key", "") == puuid), None)
-    if pl is not None and not getattr(pl, "afk", False):
+    for pl in getattr(rep, "players", None) or []:
+        row = out.get(getattr(pl, "puuid", "")) or out.get(getattr(pl, "key", ""))
+        if row is None or getattr(pl, "afk", False):
+            continue
         six = {k: _num(v) for k, v in (getattr(pl, "six", None) or {}).items() if k in DIM_ORDER and _num(v) is not None}
         total = _num(getattr(pl, "total", None))
         if total and total > 0:
             row["total"], row["six"] = total, six
         if getattr(pl, "role", "") and not row["role"]:
             row["role"] = pl.role
-    return row
+    return out
+
+
+def row_of(match: dict, puuid: str, lang: str = "zh", timeline: dict | None = None) -> dict | None:
+    """这个人在这局的一行；不在这局里 → None。"""
+    return rows_of(match, timeline, lang).get(puuid)
 
 
 # ---------------------------------------------------------------- 汇总 + 排版
@@ -183,13 +251,21 @@ def _game(r: dict) -> str:
     return f"{r['champ']} {r['k']}/{r['d']}/{r['a']}"
 
 
-def render(s: dict, who: str, mode: str, lang: str, missing: int = 0) -> str:
+def render(s: dict, who: str, mode: str, lang: str, missing: int = 0, partial: tuple | None = None, capped: bool = False) -> str:
+    """partial = (已算, 总数)：分段结果 / 时间到了收尾；capped = 13 分钟到了（最后一次，不再更新）。"""
     zh = lang == "zh"
     mname = MODES[mode]["zh" if zh else "en"]
     # 左旧右新（和走势图同一方向；George 12-19 真机反馈：原来最新在最左边；只标右端「最新」）
-    marks = "".join({"W": "🟩", "L": "🟥", "R": "⬜"}[x] for x in reversed(s["streak"]))
+    # 超过 STREAK_MAX 场只画最近的（手机上一行放得下；完整走势看图）
+    marks = "".join({"W": "🟩", "L": "🟥", "R": "⬜"}[x] for x in reversed(s["streak"][:STREAK_MAX]))
+    if len(s["streak"]) > STREAK_MAX:
+        marks = "… " + marks
     rate = round(100 * s["wins"] / s["n"]) if s["n"] else 0
     lines = [f"### {who} · {mname} · {'最近' if zh else 'last'} {s['n'] + s['remakes']} {'场' if zh else 'games'}",
+             *([("-# " + t("capped", lang, a=partial[0], b=partial[1])) if capped else
+                (f"-# 已算 {partial[0]}/{partial[1]} 场，还在继续，算完会更新这条消息" if zh else
+                 f"-# {partial[0]}/{partial[1]} games so far, still going. This message will update.")]
+               if partial else []),
              (f"**{s['wins']} 胜 {s['losses']} 负** · 胜率 {rate}%" if zh else f"**{s['wins']}W {s['losses']}L** · {rate}% win rate"),
              (f"{marks} 最新" if zh else f"{marks} latest"),
              (f"平均 KDA **{s['k']:.1f} / {s['d']:.1f} / {s['a']:.1f}**（{s['kda']:.2f}）" if zh else
@@ -221,19 +297,33 @@ def render(s: dict, who: str, mode: str, lang: str, missing: int = 0) -> str:
 
 
 # ---------------------------------------------------------------- Discord（交互 token 改写回复）
+IMG = "recent.png"
+
+
 class Discord:
     def __init__(self, session=None):
         self.s = session or requests.Session()
 
-    def edit(self, app: str, token: str, text: str, v2: bool = True) -> bool:
+    def edit(self, app: str, token: str, text: str, v2: bool = True, image: bytes | None = None) -> bool:
+        """改写 deferred 回复。image → 一起上传（Components v2 的媒体画廊引用 attachment://recent.png）；
+        每次改写都带完整的 attachments 列表 = 换掉上一张图。"""
         url = f"{DISCORD_API}/webhooks/{app}/{token}/messages/@original"
-        body = ({"flags": F_V2, "components": [{"type": 17, "components": [{"type": 10, "content": text[:3900]}]}]} if v2
-                else {"content": text[:1990]})
+        if v2:
+            inner = [{"type": 10, "content": text[:3900]}]
+            if image:
+                inner.append({"type": 12, "items": [{"media": {"url": f"attachment://{IMG}"}}]})
+            body = {"flags": F_V2, "components": [{"type": 17, "components": inner}]}
+        else:
+            body = {"content": text[:1990]}
         body["allowed_mentions"] = {"parse": []}
+        body["attachments"] = [{"id": 0, "filename": IMG}] if image else []
         try:
-            r = self.s.patch(url, json=body, timeout=10)
-            if r.status_code == 400 and v2:              # 万一 deferred 消息不让改成 Components v2：退回纯文字
-                return self.edit(app, token, text, v2=False)
+            if image:
+                r = self.s.patch(url, data={"payload_json": json.dumps(body)}, files={"files[0]": (IMG, image, "image/png")}, timeout=20)
+            else:
+                r = self.s.patch(url, json=body, timeout=10)
+            if r.status_code == 400 and v2:              # 万一 deferred 消息不让改成 Components v2：退回纯文字 + 图
+                return self.edit(app, token, text, v2=False, image=image)
             return r.status_code < 300
         except requests.RequestException:
             return False
@@ -249,110 +339,229 @@ class Discord:
             return False
 
 
-class Busy(Exception):
-    """额度不够，给自动战报让路。"""
+class Fail(Exception):
+    """查不下去了：args[0] = 要显示的文字。"""
 
 
 class Recent:
-    def __init__(self, riot, riot_pool, work_pool, limits, discord=None, clock=time.monotonic):
+    def __init__(self, riot, riot_pool, work_pool, limits, discord=None, clock=time.monotonic, budget=None, max_count=30,
+                 sleep=None):
         self.riot, self.riot_pool, self.work_pool = riot, riot_pool, work_pool
-        self.cool = Cooldown(limits, clock=clock)
+        limits = tuple(limits)
+        n, s = max(limits, key=lambda x: x[1])
+        self.budget = tuple(budget) if budget else (max(1, int(n) // 2), float(s))
+        self.lim = riot_mod.RateLimiter(budget_limits(limits, self.budget), clock=clock)
         self.reserve = reserve_of(limits)
+        self.max_count = max(COUNT_MIN, int(max_count))
+        self.cool = Cooldown(clock=clock)
         self.discord = discord or Discord()
-        self.cache: dict = {}
+        self.cache: collections.OrderedDict = collections.OrderedDict()
         self.clock = clock
+        self.sleep = sleep or asyncio.sleep
 
-    # ---- Riot（每个请求单独排进 riot_pool：之前排着的自动战报先跑）
-    async def _call(self, fn, *args):
-        if self.riot.limiter.headroom() < self.reserve:
-            raise Busy()
+    # ---- Riot：先在 asyncio 里等到 /最近对战 的额度和全局余量都够，再排进 riot_pool（之前排着的自动战报先跑）
+    async def _slot(self, until: float) -> None:
+        while True:
+            if self.riot.limiter.headroom() < self.reserve:
+                w = 1.0
+            else:
+                w = self.lim.try_acquire()
+                if w <= 0:
+                    return
+            if self.clock() + w > until:
+                raise asyncio.TimeoutError()
+            await self.sleep(min(w, 5.0))
+
+    async def _call(self, until: float, fn, *args):
+        await self._slot(until)
         return await asyncio.get_running_loop().run_in_executor(self.riot_pool, fn, *args)
 
-    async def _match(self, mid: str, platform: str):
-        now = self.clock()
+    def room(self) -> int:
+        lim = self.lim
+        with lim.lock:
+            now = lim.clock()
+            n, s = lim.limits[-1]
+            return max(0, n - sum(1 for x in lim.hist if x > now - s))
+
+    def _cached(self, mid: str):
         hit = self.cache.get(mid)
-        if hit and now - hit[0] < CACHE_S:
-            return hit[1]
+        if hit is not None:
+            self.cache.move_to_end(mid)
+        return hit
+
+    def _store(self, mid: str, rows: dict) -> None:
+        self.cache[mid] = rows
+        self.cache.move_to_end(mid)
+        while len(self.cache) > CACHE_MAX:
+            self.cache.popitem(last=False)
+
+    async def _game(self, mid: str, platform: str, lang: str, until: float):
+        """→ 这一局十个人的行（缓存）；这一局拿不到（403 / 404）→ None。"""
+        hit = self._cached(mid)
+        if hit is not None:
+            return hit
         try:
-            m = await self._call(self.riot.match, mid, platform)
+            m = await self._call(until, self.riot.match, mid, platform)
         except riot_mod.RiotAuthError:
             return None                       # 账号和列表都查到了，只有这一局 403：这个模式 / 这一局不开放，跳过
-        if m:
-            if len(self.cache) >= CACHE_MAX:
-                self.cache = {k: v for k, v in self.cache.items() if now - v[0] < CACHE_S}
-            self.cache[mid] = (now, m)
-        return m
-
-    async def compute(self, job: dict) -> str:
-        """→ 要显示的文字（结果或者大白话错误）。"""
-        lang = "zh" if job.get("lang") == "zh" else "en"
-        mode = job.get("mode")
-        if mode not in MODES:
-            return t("error", lang)
-        tgt = job.get("target") or {}
-        puuid, region, rid = str(tgt.get("puuid") or ""), str(tgt.get("region") or ""), str(tgt.get("riot_id") or "")
+        if not m:
+            return None
+        tl, tl_ok = None, True
         try:
-            if not puuid:
-                name, _, tag = rid.rpartition("#")
-                acc = await self._call(self.riot.account, name, tag)
-                if not acc or not acc.get("puuid"):
-                    return t("notfound", lang, rid=rid)
-                puuid = str(acc["puuid"])
-                rid = f"{acc.get('gameName') or name}#{acc.get('tagLine') or tag}"
-                region = await self._call(self.riot.lol_region, puuid)
-            platform = riot_mod.platform_of(region)
-            spec = MODES[mode]
-            ids = await self._call(self.riot.match_ids, puuid, platform, COUNT, spec.get("queue"), spec.get("type", ""))
-            who = rid or "?"
-            if not ids:
-                return t("none", lang, who=who, mode=spec["zh" if lang == "zh" else "en"])
-            matches = []
-            for mid in ids:
-                matches.append(await self._match(mid, platform))
-        except Busy:
-            return t("busy", lang)
-        except riot_mod.RiotAuthError:
-            return t("auth", lang)
-        except riot_mod.RiotUnavailable:
-            return t("down", lang)
-        loop = asyncio.get_running_loop()
-        rows = await loop.run_in_executor(self.work_pool, self._rows, matches, puuid, lang)
-        if not rid:
-            rid = who
-        if not rows:
-            return t("down", lang)
-        s = summarize(rows)
-        return render(s, rid, mode, lang, missing=len(ids) - len(rows))
+            tl = await self._call(until, self.riot.timeline, mid, platform)
+        except (riot_mod.RiotAuthError, riot_mod.RiotUnavailable):
+            tl_ok = False
+        if tl is None:
+            tl_ok = False                     # 没时间线 → 照样算（和战报一样退回只用详情），但不缓存，下次再试
+        rows = await asyncio.get_running_loop().run_in_executor(self.work_pool, rows_of, m, tl, lang)
+        if tl_ok and rows:
+            self._store(mid, rows)
+        return rows
 
-    @staticmethod
-    def _rows(matches: list, puuid: str, lang: str) -> list:
-        out = []
-        for m in matches:
-            r = row_of(m, puuid, lang) if m else None
-            if r is not None:
-                out.append(r)
-        return out
-
-    async def handle(self, job: dict) -> None:
+    # ---- 一次查询
+    async def run(self, job: dict, ack=None) -> None:
+        """查 + 分段改写回复。ack(ms) = 告诉中转还要多久（旧中转不认，忽略）。"""
         app, token = str(job.get("app") or ""), str(job.get("token") or "")
         lang = "zh" if job.get("lang") == "zh" else "en"
         loop = asyncio.get_running_loop()
-        why, wait = self.cool.check(str(job.get("user") or ""))
+        t0 = self.clock()
+        until = t0 + CAP_S
+
+        async def edit(text, image=None):
+            await loop.run_in_executor(self.work_pool, self.discord.edit, app, token, text, True, image)
+
+        async def tell(ms):
+            if ack:
+                try:
+                    await ack(int(ms))
+                except Exception:
+                    pass
+
+        mode = job.get("mode")
+        if mode not in MODES:
+            await edit(t("error", lang))
+            return
+        spec = MODES[mode]
+        mname = spec["zh" if lang == "zh" else "en"]
+        try:
+            n = int(job.get("count") or COUNT)
+        except (TypeError, ValueError):
+            n = COUNT
+        n = max(COUNT_MIN, min(self.max_count, n))
+        tgt = job.get("target") or {}
+        puuid, region, rid = str(tgt.get("puuid") or ""), str(tgt.get("region") or ""), str(tgt.get("riot_id") or "")
+        await tell(FIRST_REPLY_S * 1000 + ACK_PAD_MS)
+        stats = {"req0": 0, "hit": 0}
+        try:
+            if not puuid:
+                name, _, tag = rid.rpartition("#")
+                acc = await self._call(until, self.riot.account, name, tag)
+                if not acc or not acc.get("puuid"):
+                    raise Fail(t("notfound", lang, rid=rid))
+                puuid = str(acc["puuid"])
+                rid = f"{acc.get('gameName') or name}#{acc.get('tagLine') or tag}"
+                region = await self._call(until, self.riot.lol_region, puuid)
+            platform = riot_mod.platform_of(region)
+            who = rid or "?"
+            ids = await self._call(until, self.riot.match_ids, puuid, platform, n, spec.get("queue"), spec.get("type", ""))
+            if not ids:
+                raise Fail(t("none", lang, who=who, mode=mname))
+            todo = [x for x in ids if x not in self.cache]
+            eta = eta_of(2 * len(todo), self.room(), self.budget)
+            long_job = eta > FIRST_REPLY_S
+            if long_job:
+                await edit(t("working", lang, who=who, n=len(ids), mode=mname, eta=eta_text(min(eta, CAP_S), lang)))
+            await tell(min(eta, CAP_S) * 1000 + ACK_PAD_MS)
+            rows, missing, last = [], 0, self.clock()
+            capped = False
+            for i, mid in enumerate(ids):
+                if mid in self.cache:
+                    stats["hit"] += 1
+                try:
+                    g = await self._game(mid, platform, lang, until)
+                except asyncio.TimeoutError:
+                    capped = True
+                    break
+                r = (g or {}).get(puuid)
+                if r is None:
+                    missing += 1
+                else:
+                    rows.append(r)
+                if long_job and self.clock() - last >= PROGRESS_S and i + 1 < len(ids) and rows:
+                    last = self.clock()
+                    await self._show(edit, rows, who, mode, lang, missing, (i + 1, len(ids)), False)
+                    await tell(PROGRESS_S * 2000 + ACK_PAD_MS)
+            if not rows:
+                raise Fail(t("timeout" if capped else "down", lang))
+            done = len(rows) + missing
+            await self._show(edit, rows, who, mode, lang, missing, (done, len(ids)) if capped else None, capped)
+            log.info("/最近对战：%s %d 场（%d 局缓存命中）用时 %.1f 秒%s", mode, len(ids), stats["hit"], self.clock() - t0,
+                     "（时间到，收尾）" if capped else "")
+        except Fail as e:
+            await edit(str(e.args[0]))
+        except asyncio.TimeoutError:
+            await edit(t("timeout", lang))
+        except riot_mod.RiotAuthError:
+            await edit(t("auth", lang))
+        except riot_mod.RiotUnavailable:
+            await edit(t("down", lang))
+
+    async def _show(self, edit, rows, who, mode, lang, missing, partial, capped):
+        loop = asyncio.get_running_loop()
+        s = summarize(rows)
+        text = render(s, who, mode, lang, missing=missing, partial=partial, capped=capped)
+        image = await loop.run_in_executor(self.work_pool, recent_chart.render, [series_of(rows, who)], lang, partial)
+        await edit(text, image)
+
+    async def compute(self, job: dict) -> str:
+        """测试 / 调试用：跑一遍，返回最后一次改写的文字。"""
+        seen = []
+        real = self.discord
+
+        class _Cap:
+            def edit(self, app, token, text, v2=True, image=None):
+                seen.append(text)
+                return True
+        self.discord = _Cap()
+        try:
+            await self.run(job)
+        finally:
+            self.discord = real
+        return seen[-1] if seen else ""
+
+    async def handle(self, job: dict, ack=None) -> None:
+        app, token = str(job.get("app") or ""), str(job.get("token") or "")
+        lang = "zh" if job.get("lang") == "zh" else "en"
+        user = str(job.get("user") or "")
+        loop = asyncio.get_running_loop()
+        try:
+            n = max(COUNT_MIN, min(self.max_count, int(job.get("count") or COUNT)))
+        except (TypeError, ValueError):
+            n = COUNT
+        why, kw = self.cool.check(user, n)
         if why:
-            text = t(why, lang, s=wait)
+            if why == "cool_user":
+                kw["cd"] = _dur(int(kw["cd"]), lang)
+            text = t(why, lang, **kw)
             if job.get("private"):
                 await loop.run_in_executor(self.work_pool, self.discord.edit, app, token, text, False)
             else:
                 await loop.run_in_executor(self.work_pool, self.discord.private_note, app, token, text)
             return
         try:
-            text = await asyncio.wait_for(self.compute(job), DEADLINE_S)
-        except asyncio.TimeoutError:
-            text = t("timeout", lang)
+            await self.run(job, ack)
         except Exception:
             log.warning("/最近对战 出错", exc_info=True)
-            text = t("error", lang)
-        await loop.run_in_executor(self.work_pool, self.discord.edit, app, token, text, True)
+            await loop.run_in_executor(self.work_pool, self.discord.edit, app, token, t("error", lang), True)
+        finally:
+            self.cool.release(user)
+
+
+def series_of(rows: list, name: str, color: str = "gwen_hi") -> dict:
+    """rows（新的在前）→ 合成图的一组：games 旧 → 新（重开局不画），dims = 八维均分。"""
+    s = summarize(rows)
+    games = [{"total": r.get("total"), "win": r["win"]} for r in reversed(rows) if not r.get("remake")]
+    return {"name": name, "color": color, "games": games, "dims": s["dims"]}
 
 
 # ---------------------------------------------------------------- 领任务的 WebSocket
@@ -395,8 +604,10 @@ async def run_jobs(recent: Recent, relay: str, secret: str, session_factory=None
                             continue
 
                         async def one(j=job, sock=ws):
+                            async def ack(ms, jid=j["id"]):
+                                await sock.send_str(json.dumps({"t": "ack", "id": jid, "ms": int(ms)}))
                             try:
-                                await recent.handle(j)
+                                await recent.handle(j, ack)
                             finally:
                                 try:
                                     await sock.send_str(json.dumps({"t": "done", "id": j["id"]}))

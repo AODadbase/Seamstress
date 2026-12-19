@@ -101,6 +101,16 @@ class RateLimiter:
             self.sleep(w)
             waited += w
 
+    def try_acquire(self) -> float:
+        """不阻塞：能发 → 记一次、返回 0；不能 → 还要等几秒（> 0）。/最近对战 在 asyncio 里等，不占 Riot 工作线程。"""
+        with self.lock:
+            now = self.clock()
+            w = self._wait_for(now)
+            if w <= 0:
+                self.hist.append(now)
+                return 0.0
+            return w
+
     def headroom(self) -> int:
         """现在每个窗口里还剩几次（取最小的）；暂停中 → 0。/最近对战 用它给自动战报让路。"""
         with self.lock:
