@@ -539,3 +539,324 @@ def test_i18n_all_five_languages(env):
     for k in keys:
         assert "缝" not in P.js("(k) => I18N.zh[k]", k)
     P.close()
+
+
+# ================= CHECK-1：审查 / QA 回归 =================
+SWVIS = """() => [document.querySelector('#sw').classList.contains('cx-on'),
+  [...document.querySelector('#sw').children].filter(c => !c.classList.contains('cxp') && c.classList.contains('sw-head')).map(c => getComputedStyle(c).visibility + '/' + getComputedStyle(c).opacity)[0],
+  document.activeElement.className, document.querySelector('.cxp').classList.contains('on')]"""
+
+
+def sw_ready(P):
+    P.js("() => SW.open()")
+    P.p.wait_for_function("() => SW.isOpen() && document.querySelector('.sw-cxl').getClientRects().length")
+    P.p.wait_for_function("() => document.getAnimations().filter(a => a.playState === 'running' && a.effect.target.closest('#sw')).length === 0", timeout=5000)
+
+
+@pytest.mark.parametrize("motion,at", [("full", 40), ("full", 100), ("full", 300), ("full", 380), ("lite", 60), ("lite", 100)])
+def test_quick_back_keeps_page_and_focus(env, motion, at):
+    """QA Q1：进图鉴后 at ms 内返回（进场还没走完）→ 整页可见、焦点回入口；过渡逐帧不出现两段标题同时清晰。"""
+    P = C.page(env, big(), w=1280, h=800, motion=motion)
+    sw_ready(P)
+    P.js("() => { window.__moManual = true; }")
+    P.p.focus(".sw-cxl")
+    P.js("() => { CODEX.open({from: document.querySelector('.sw-cxl')}); }")
+    P.p.wait_for_function("() => CODEX.isOpen()")
+    frames = []
+    for _ in range(at // 20):
+        P.adv(20, 20); frames.append(P.js(VIS))
+    P.js("() => CODEX.close()")
+    for _ in range(40):
+        P.adv(20, 20); frames.append(P.js(VIS))
+    assert not [f for f in frames if f[0] > .5 and f[1] > .5], frames
+    r = P.js(SWVIS)
+    assert r[0] is False and r[1] == "visible/1" and r[3] is False, r
+    assert "sw-cxl" in r[2], r
+    P.js("() => { window.__moManual = false; }")
+    P.close()
+
+
+@pytest.mark.parametrize("motion", ["full", "lite", "off"])
+def test_rapid_open_close_settles(env, motion):
+    """QA Q1：连点进 / 出（30–120ms 间隔）→ 停下来后整页可见、没有残留的 cx-on 和动画。"""
+    P = C.page(env, big(), w=1280, h=800, motion=motion)
+    sw_ready(P)
+    for gap in (30, 60, 120):
+        for k in range(6):
+            if k % 2 == 0:
+                P.js("() => document.querySelector('.sw-cxl').click()")
+            else:
+                P.p.keyboard.press("Escape")
+            P.p.wait_for_timeout(gap)
+        P.p.wait_for_function("() => !document.querySelector('.cxp.on')", timeout=3000)
+        r = P.js(SWVIS)
+        assert r[0] is False and r[1] == "visible/1", (gap, r)
+        assert P.js("() => document.activeElement.classList.contains('sw-cxl')"), gap
+    # 反方向：出场中途再进 → 进场走完，cx-on 加上、图鉴完全可见
+    P.js("() => document.querySelector('.sw-cxl').click()")
+    P.p.wait_for_timeout(500)
+    P.p.keyboard.press("Escape")
+    P.p.wait_for_timeout(40)
+    P.js("() => document.querySelector('.sw-cxl').click()")
+    P.p.wait_for_function("() => document.querySelector('#sw').classList.contains('cx-on')", timeout=3000)
+    assert P.js("() => [+getComputedStyle(document.querySelector('.cxp')).opacity, document.querySelector('.cxp').inert]") == [1, False]
+    P.close()
+
+
+def test_slow_filter_swap_shows_skeleton(env):
+    """审查阻断 1 / QA Q2：切筛选请求 > 400ms → 列表区回到可见、骨架露出（full / off 都是）。"""
+    for motion in ("full", "off"):
+        cx = big()
+        P = C.page(env, cx, w=1280, h=800, motion=motion)
+        C.open_codex(P)
+        P.stub["aug_codex"] = lambda a: None if a.get("rarity") == "gold" else cx(a)
+        P.p.click(".cx-rar .t-gold")
+        P.p.wait_for_timeout(700)
+        r = P.js("""() => { const b = document.querySelector('.cx-body');
+            return [+getComputedStyle(b).opacity, b.classList.contains('cx-busy'),
+                    [...document.querySelectorAll('.cx-card.sk')].filter(c => getComputedStyle(c).visibility === 'visible' && c.getClientRects().length).length,
+                    document.querySelectorAll('.cx-card[data-i]').length, CODEX.state.hold]; }""")
+        assert r[0] == 1 and r[1] and r[2] >= P.js("() => CODEX.state.cols") and r[3] == 0 and r[4] is False, (motion, r)
+        P.stub["aug_codex"] = cx                                       # 新请求正常回：骨架换成黄金列表
+        P.p.click(".cx-rar .t-silver")
+        P.p.wait_for_function("() => CODEX.state.rarity === 'silver' && !CODEX.state.pend && CODEX.state.items.length && !document.querySelector('.cx-busy')")
+        P.close()
+
+
+def test_leaving_layer_takes_no_clicks(env):
+    """审查阻断 2：关闭过渡中，透明的图鉴层不接点击（inert + pointer-events:none），点到的是底下的整页。"""
+    cx = big()
+    P = C.page(env, cx, w=1280, h=800, motion="full")
+    sw_ready(P)
+    P.p.click(".sw-cxl")
+    P.p.wait_for_function("() => CODEX.isOpen() && CODEX.state.data && document.querySelector('#sw').classList.contains('cx-on')", timeout=5000)
+    box = P.p.locator(".cx-rar .t-gold").bounding_box()
+    n0 = len(cx.calls)
+    P.js("() => { window.__moManual = true; }")
+    P.p.keyboard.press("Escape")
+    P.adv(60, 20)
+    r = P.js("([x, y]) => { const c = document.querySelector('.cxp'); return [c.inert, getComputedStyle(c).pointerEvents, !!document.elementFromPoint(x, y).closest('.cxp'), c.classList.contains('on')]; }",
+             [box["x"] + 5, box["y"] + 5])
+    assert r == [True, "none", False, True], r
+    P.p.mouse.click(box["x"] + 5, box["y"] + 5)
+    assert cx.calls[n0:] == [] and P.js("() => [CODEX.state.rarity, CODEX.state.hold]") == ["", False]
+    P.js("() => { window.__moManual = false; }")
+    P.close()
+
+
+def test_roving_tabindex_follows_scroll(env):
+    """审查阻断 3：滚轮滚开（焦点不在网格）→ 仍有且只有一张 tabindex=0 的卡，在可视区内；从稀有度组按 Tab 进得来。"""
+    P = opened(env, big(), w=1280, h=800)
+    for y in (3000, 1200, 0):
+        P.js("(y) => { document.querySelector('.cx-scroll').scrollTop = y; }", y)
+        P.p.wait_for_timeout(150)
+        r = P.js("""() => { const s = document.querySelector('.cx-scroll').getBoundingClientRect(), z = [...document.querySelectorAll('.cx-card[tabindex="0"]')];
+            return [z.length, z.length ? (r => r.bottom > s.top && r.top < s.bottom)(z[0].getBoundingClientRect()) : false]; }""")
+        assert r == [1, True], (y, r)
+    P.js("() => { document.querySelector('.cx-scroll').scrollTop = 2000; }")
+    P.p.wait_for_timeout(150)
+    P.p.focus(".cx-rar button[aria-checked=true]")
+    P.p.keyboard.press("Tab")
+    assert P.js("() => document.activeElement.classList.contains('cx-card') && +document.activeElement.dataset.i > 0")
+    P.close()
+
+
+def test_request_timeout_shows_error_and_retry(env):
+    """QA Q3：接口一直不回 → 超时后出错 + 重试；重试成功后列表出来；迟到的旧响应不覆盖。"""
+    cx = big()
+    P = C.page(env, lambda a: None, w=1280, h=800, motion="off")
+    P.js("() => { CODEX.state.timeout = 600; }")
+    P.js("() => { CODEX.open(); }")
+    P.p.wait_for_function("() => document.querySelector('.cx-msg.on .cx-btn')", timeout=4000)
+    assert P.js("() => t('cx_err')") in text(P, ".cx-msg")
+    assert P.js("() => [CODEX.state.pend, document.querySelector('.cx-body').classList.contains('cx-busy')]") == [0, False]
+    P.stub["aug_codex"] = cx
+    P.p.click(".cx-msg .cx-btn")
+    P.p.wait_for_function("() => CODEX.state.items.length === 60 && !document.querySelector('.cx-msg.on')")
+    P.close()
+
+
+def test_resize_keeps_anchor_and_focus(env):
+    """QA Q4：改窗口宽度（列数变）→ 键盘焦点留在原来那张卡；没焦点时可视区顶部还是原来那批条目。"""
+    P = opened(env, big(), w=1920, h=900)
+    P.js("() => { document.querySelector('.cx-scroll').scrollTop = 8 + 3 * 144; }")
+    P.p.wait_for_timeout(150)
+    P.js("() => document.querySelector('.cx-card[data-i=\"40\"]').focus()")
+    c0 = P.js("() => CODEX.state.cols")
+    P.p.set_viewport_size({"width": 1500, "height": 900})
+    P.p.wait_for_function("(c) => CODEX.state.cols !== c", arg=c0)
+    P.p.wait_for_timeout(100)
+    assert P.js("() => document.activeElement.dataset.i") == "40"
+    assert P.js("""() => { const s = document.querySelector('.cx-scroll').getBoundingClientRect(), r = document.activeElement.getBoundingClientRect();
+        return r.top >= s.top - 1 && r.bottom <= s.bottom + 1; }""")
+    P.p.keyboard.press("ArrowRight")
+    assert P.js("() => document.activeElement.dataset.i") == "41"
+    # 无焦点：可视区第一行的第一条留在可视区顶部
+    P.js("() => document.querySelector('.cx-rar button').focus()")
+    P.js("() => { document.querySelector('.cx-scroll').scrollTop = 8 + 6 * 144; }")
+    P.p.wait_for_timeout(150)
+    a = P.js("() => 6 * CODEX.state.cols")
+    TOP = """(a) => { const s = document.querySelector('.cx-scroll').getBoundingClientRect(), c = document.querySelector('.cx-card[data-i="' + a + '"]');
+        return c ? Math.round(c.getBoundingClientRect().top - s.top) : null; }"""
+    t0 = P.js(TOP, a)
+    P.p.set_viewport_size({"width": 960, "height": 900})
+    P.p.wait_for_timeout(200)
+    top = P.js(TOP, a)
+    assert t0 is not None and top is not None and abs(top - t0) <= 1, (t0, top)
+    assert P.js("() => document.querySelector('.cx-scroll').scrollTop") > 8 + 6 * 144     # 列数变少：滚动位置跟着条目往下换算
+    P.close()
+
+
+@pytest.mark.parametrize("body", [None, [], "x", {"items": None, "seasons": None}])
+def test_bad_payload_tolerated(env, body):
+    """QA Q5：data 为 null / 数组 / 字符串 → 出错 + 重试；字段是 null → 空状态。不抛页面错误（P.close 检查）。"""
+    P = C.page(env, lambda a: {"ok": True, "data": body}, w=1280, h=800, motion="off")
+    P.js("() => { CODEX.open(); }")
+    P.p.wait_for_function("() => document.querySelector('.cx-msg.on')", timeout=3000)
+    want = "cx_empty" if isinstance(body, dict) else "cx_err"
+    assert P.js("(k) => t(k)", want) in text(P, ".cx-msg")
+    P.close()
+
+
+def test_icon_miss_cache_expires(env):
+    """审查建议 1：404 不永久——同一次打开里不重复请求；重新进图鉴、或客户端连接状态变了，再试一次，取到了就换成图标。"""
+    hits, gone = [], {"on": True}
+    P = C.page(env, big(), w=1280, h=800, missing=lambda aid: gone["on"], hits=hits)
+    P.js("() => { lastLcu = false; }")
+    C.open_codex(P)
+    P.p.wait_for_function("() => !document.querySelector('.cx-card[data-i] image')", timeout=5000)
+    n1 = len(hits)
+    P.js("() => { const s = document.querySelector('.cx-scroll'); s.scrollTop = 400; s.scrollTop = 0; }")
+    P.p.wait_for_timeout(200)
+    assert len(hits) == n1 and len(set(hits)) == n1, "同一次打开不重复请求"
+    gone["on"] = False                                                 # 客户端连上了：图标能取到
+    P.js("() => { lastLcu = true; document.querySelector('.cx-scroll').dispatchEvent(new Event('scroll')); }")
+    P.p.wait_for_function("() => document.querySelector('.cx-card[data-i] image')", timeout=5000)
+    assert len(hits) > n1
+    # 重新进图鉴：之前 404 的再试
+    P.js("() => CODEX.close({instant: true})")
+    gone["on"] = True
+    P.js("() => { lastLcu = false; }")
+    P.close()
+    hits2, gone2 = [], {"on": True}
+    P = C.page(env, big(), w=1280, h=800, missing=lambda aid: gone2["on"], hits=hits2)
+    C.open_codex(P)
+    P.p.wait_for_function("() => !document.querySelector('.cx-card[data-i] image')", timeout=5000)
+    P.js("() => CODEX.close()")
+    P.p.wait_for_function("() => !document.querySelector('.cxp.on')")
+    gone2["on"] = False
+    n2 = len(hits2)
+    C.open_codex(P)
+    P.p.wait_for_function("() => document.querySelector('.cx-card[data-i] image')", timeout=5000)
+    assert len(hits2) > n2
+    P.close()
+
+
+def test_head_hides_stale_numbers_on_error(env):
+    """审查建议 2：换季失败 → 页头不留旧季的「已收集」，稀有度按钮不带旧数。"""
+    cx = big()
+    P = opened(env, cx, w=1280, h=800)
+    assert P.js("() => document.querySelector('.cx-got b') !== null")
+    cx.fail = {0: 1}
+    P.p.select_option(".cx-season select", "16.20")
+    P.p.wait_for_function("() => document.querySelector('.cx-msg.on .cx-btn')")
+    assert P.js("() => [document.querySelector('.cx-got').innerText.trim(), document.querySelectorAll('.cx-rar em').length]") == ["", 0]
+    P.p.click(".cx-msg .cx-btn")
+    P.p.wait_for_function("() => CODEX.state.items.length && document.querySelector('.cx-got b')")
+    assert P.js("() => CODEX.state.data.season") == "16.20"
+    P.close()
+
+
+def test_a11y_and_copy_details(env):
+    """审查建议 3–5 / QA Q6–Q9：英文标题字距 ≤ .08em；aria-posinset / setsize；.cx-got 不挂 aria-label；骨架是正圆；
+    卡上按空格不滚；en 赛季不重复；脚注只在「全部」下；删掉的卡不留在 cells 里；详情按钮不用内联样式。"""
+    P = opened(env, big(lang="en", unknown=3), w=1280, h=800, lang="en")
+    ls = P.js("() => { const h = document.querySelector('#cx-h'), cs = getComputedStyle(h); return parseFloat(cs.letterSpacing) / parseFloat(cs.fontSize); }")
+    assert ls <= .08 + 1e-6, ls
+    r = P.js("() => { const c = document.querySelector('.cx-card[data-i=\"3\"]'); return [c.getAttribute('aria-posinset'), c.getAttribute('aria-setsize')]; }")
+    assert r == ["4", "-1"], r
+    assert P.js("() => document.querySelector('.cx-got').hasAttribute('aria-label')") is False
+    opts = P.js("() => [...document.querySelectorAll('.cx-season option')].map(o => o.textContent)")
+    assert opts == ["16.24", "16.20"], opts
+    assert "Season" not in P.js("() => document.querySelector('.cx-season').innerText.replace(/^Season/, '')")
+    # 空格
+    P.js("() => document.querySelector('.cx-card[data-i=\"0\"]').focus()")
+    P.p.keyboard.press(" ")
+    assert P.js("() => document.querySelector('.cx-scroll').scrollTop") == 0
+    # 脚注：全部下有，稀有度下没有
+    scroll_to_end(P)
+    assert P.js("() => document.querySelector('.cx-foot').hidden") is False
+    P.p.click(".cx-rar .t-gold")
+    P.p.wait_for_function("() => CODEX.state.rarity === 'gold' && !CODEX.state.pend")
+    scroll_to_end(P)
+    assert P.js("() => document.querySelector('.cx-foot').hidden") is True
+    # cells 不累积：反复切筛选、滚动后 cells 数 = DOM 里（含池里）的卡
+    for r_ in ("prism", "", "silver", ""):
+        P.p.click(".cx-rar ." + ("t-" + r_ if r_ else "all"))
+        P.p.wait_for_function("(r) => CODEX.state.rarity === r && !CODEX.state.pend", arg=r_)
+        scroll_to_end(P, rounds=3)
+    assert P.js("() => CODEX.cellCount()") <= dom_cap(P) + P.js("() => CODEX.state.cols") * 4
+    P.close()
+    # 骨架形状
+    P = C.page(env, lambda a: None, w=1280, h=800, motion="off")
+    P.js("() => { CODEX.open(); }")
+    P.p.wait_for_function("() => document.querySelector('.cx-body.cx-busy')", timeout=3000)
+    sk = P.js("""() => { const c = document.querySelector('.cx-card.sk'), a = getComputedStyle(c, '::before'), b = getComputedStyle(c, '::after');
+        return [a.width, a.height, b.height]; }""")
+    assert sk == ["64px", "64px", "10px"], sk
+    P.close()
+
+
+def test_ko_count_not_split(env):
+    """QA Q9：ko「{n}개 수집」——数字和「개」之间没有 flex 间隙。"""
+    P = opened(env, big(lang="en"), w=1280, h=800, lang="ko")
+    gap = P.js("""() => { const b = document.querySelector('.cx-got b'), r = document.createRange(); r.selectNodeContents(b.nextSibling); r.setEnd(b.nextSibling, 1);
+        return r.getBoundingClientRect().left - b.getBoundingClientRect().right; }""")
+    assert abs(gap) <= 1, gap
+    P.close()
+
+
+def test_close_focus_falls_back_to_entry(env):
+    """审查建议 5：打开它的那张卡已经不在了（被回收）→ 关闭后焦点回页签行的「海克斯图鉴 ›」，不落到 body。"""
+    P = C.page(env, big(), w=1280, h=800)
+    sw_ready(P)
+    P.js("() => { const b = document.createElement('button'); document.querySelector('.sw-body').append(b); CODEX.open({from: b}); }")
+    P.p.wait_for_function("() => CODEX.isOpen() && CODEX.state.data")
+    P.js("() => document.querySelector('.sw-body > button:last-child').remove()")
+    P.p.keyboard.press("Escape")
+    P.p.wait_for_function("() => !CODEX.isOpen()")
+    assert P.js("() => document.activeElement.classList.contains('sw-cxl')")
+    P.close()
+
+
+def test_level_label_boundaries(env):
+    """QA Q7：level 4 → 按 III 读；level 0 / null 且 next 为空 → 不说「已到最高级」，按 levels 补下一级；level "1" 同 1。"""
+    items = []
+    for i, (n, lv, nx) in enumerate([(2000, 4, None), (3, 0, None), (3, None, None), (7, "1", None), (100, 3, None)]):
+        items.append({"id": 6001 + i, "name": f"测试{i}", "rarity": "gold", "n": n, "w": 0, "level": lv, "next": nx, "icon": False})
+    cx = C.Codex([("16.24", "16.24", [])])
+
+    def stub(a):
+        d = cx(a)
+        d["data"]["items"] = items
+        d["data"]["total"] = len(items)
+        return d
+    P = opened(env, stub, w=1280, h=800)
+    labs = P.js("() => [...document.querySelectorAll('.cx-card[data-i]')].sort((a, b) => a.dataset.i - b.dataset.i).map(c => c.getAttribute('aria-label'))")
+    mx = P.js("() => t('cx_max')")
+    assert "等级 III" in labs[0] and mx in labs[0] and ", " not in labs[0]
+    for lab in labs[1:3]:
+        assert "还没收集" in lab and mx not in lab and "再选 2 次升到 I 级" in lab, lab
+    assert "等级 I " in labs[3] + " " and "再选 18 次升到 II 级" in labs[3] and mx not in labs[3]
+    assert mx in labs[4]
+    P.close()
+
+
+def test_detail_codex_button_no_inline_style(env):
+    P = C.page(env, big(), w=1440, h=900)
+    P.js("() => SW.open()")
+    P.p.wait_for_function("() => document.querySelectorAll('.sw-card[data-i] .bdg-svg').length >= 5")
+    P.p.click(".sw-card[data-i='1']")
+    P.p.wait_for_function("() => document.querySelector('.sw-dbd .sw-cxgo')")
+    assert P.js("() => [document.querySelector('.sw-cxgo').getAttribute('style'), getComputedStyle(document.querySelector('.sw-cxgo')).marginTop]") == [None, "12px"]
+    P.close()

@@ -189,6 +189,8 @@ html:not([data-motion=full]) .sw-tabs .patch{transition:none}
 .sw-lad .bdg{--bdg:40px;width:40px;height:40px;display:block}
 .sw-first{margin-top:12px;padding:12px;border-radius:var(--r-md);background:var(--surface-1);font-size:var(--fs-md);color:var(--text-2);line-height:1.6}
 .sw-first .note{font-family:var(--chalk-font);color:var(--chalk)}
+.sw-first .sw-btn{margin-top:8px}
+.sw-btn.sw-cxgo{margin-top:12px}
 .sw-slim{display:grid;grid-template-columns:32px 1fr auto;gap:4px 8px;align-items:center;margin-top:8px}
 .sw-slim img,.sw-slim .ph{width:28px;height:28px;border-radius:50%;background:var(--surface-3)}
 .sw-slim .me{color:var(--gwen-hi)}
@@ -595,7 +597,7 @@ function setMode(m) {
 }
 
 // ---------------------------------------------------------------- 虚拟网格
-const rows = new Map(), free = [], cells = [];
+const rows = new Map(), free = [], cells = new Set();     // cells：所有还挂在行上的卡（行缩短时删掉的卡同步移出，不累积）
 // 网格在滚动容器里的起点（banner 在它上面）：layout() 里量一次（那时已经为宽度刷过布局），banner 显隐时作废；
 // rAF 里补缓冲行不再读 scrollTop / offsetTop（gate U4 r2 长任务诊断：强制同步布局）
 let baseTop = null;
@@ -617,7 +619,7 @@ function newRow() {
 function newCell() {
   const c = h('div', 'sw-card'); c.setAttribute('role', 'gridcell'); c.tabIndex = -1;
   c._b = h('span', 'bdg'); c._n = h('b'); c._d = h('div', 'dots'); c._d.setAttribute('aria-hidden', 'true');
-  c.append(c._b, c._n, c._d); cells.push(c); return c;
+  c.append(c._b, c._n, c._d); cells.add(c); return c;
 }
 function vrender() {
   if (S.mode !== 'grid') return;
@@ -662,7 +664,7 @@ function placeRow(r) {
   el.setAttribute('aria-rowindex', String(r + 1));
   const n = Math.min(cols, S.total - r * cols);
   while (el.children.length < n) el.append(newCell());
-  while (el.children.length > n) el.lastChild.remove();
+  while (el.children.length > n) { const x = el.lastChild; if (x._b._rv) x._b._rv(); cells.delete(x); x.remove(); }   // 删掉的卡：亮相跳到终态、移出 cells
   for (let c = 0; c < n; c++) fillCell(el.children[c], r * cols + c);
 }
 function itemState(o) {
@@ -1000,7 +1002,7 @@ async function openAchDetail(o) {
     els.dbd.append(kv(t('sw_k_sizes'), r));
   }
   if (/^kiwi_(?:aug|tier_|codex)/.test(String(d.family || '')) && W.CODEX) {      // 「常客 / 图鉴」类成就：去海克斯图鉴看每个海克斯
-    const b = h('button', 'sw-btn ghost', t('cx_open')); b.type = 'button'; b.style.marginTop = '12px';
+    const b = h('button', 'sw-btn ghost sw-cxgo', t('cx_open')); b.type = 'button';
     b.onclick = () => { const from = lastCardFocus; closeDetail(); CODEX.open({from: from && from.isConnected ? from : els.cxl}); };
     els.dbd.append(b);
   }
@@ -1026,7 +1028,7 @@ function firstBlock(f, got) {
   const g = f.detail;
   box.append(h('div', null, gameLine(g)));
   if (g.slim) { box.append(h('div', 'note', t('sw_first_slim'))); box.append(slimBoard(g)); return box; }
-  const b = h('button', 'sw-btn', t('sw_view_game')); b.type = 'button'; b.style.marginTop = '8px';
+  const b = h('button', 'sw-btn', t('sw_view_game')); b.type = 'button';
   b.onclick = () => openGame(g, new Set(playersOf(g).filter(p => p.me).map(p => p.name)));
   box.append(b);
   return box;
@@ -1067,7 +1069,7 @@ function openTitleDetail(o) {
   if (o.first && o.first.game) {
     const box = h('div', 'sw-first'), mem = o.first.members || [o.first];
     box.append(h('div', null, t('sw_members') + ' · ' + mem.map(m => m.name).filter(Boolean).join('、')));
-    const b = h('button', 'sw-btn', t('sw_view_game')); b.type = 'button'; b.style.marginTop = '8px';
+    const b = h('button', 'sw-btn', t('sw_view_game')); b.type = 'button';
     b.onclick = async () => {
       let g = null; try { g = await callApi('hof_game', {id: o.first.game}); } catch (e) {}
       if (detailFor !== my) return;
