@@ -359,3 +359,31 @@ def test_augment_icon_miss_is_remembered(tmp_path, monkeypatch):
     fake = type("App", (), {"watcher": type("W", (), {"lcu": Lcu()})()})()
     assert app_mod.App.augment_icon(fake, 1) is None and len(calls) == 2
     assert app_mod.App.augment_icon(fake, 1) is None and len(calls) == 2         # 10 分钟内不再问
+
+
+def test_regroup_keeps_paid_past_season_and_shows_it_complete(tmp_path, monkeypatch):
+    """PM：新一期的季表行发出去之后，上一期已经发的成就永不收回；那些局改归新一期后，上一期已获得的条目显示完成态。"""
+    table()
+    hub, hof = _hub(tmp_path)
+    _record(hof, [[11, 21]] * 6, version="17.3.1")                              # 大更新后、发版加行前：先算在 k16.24
+    me = hof._me()
+    assert {"kiwi_tier_k16_24_gold_1", "kiwi_tier_k16_24_prism_1"} <= set(me["ach"])
+    rows = (("16.24", "17.2", "k16.24"), ("17.3", None, "k17.3"))
+    monkeypatch.setattr(AUG, "SEASONS", rows)
+    monkeypatch.setattr(X3, "ROWS", X3.BASE_ROWS + X3.season_rows(rows))
+    for k, fn in X3._season_meta(rows).items():
+        monkeypatch.setitem(X3.META, k, fn)
+    monkeypatch.setattr(A, "_STATIC", None)
+    try:
+        hub, hof = _hub(tmp_path)
+        new = hub.meta_now()
+        assert {"kiwi_tier_k17_3_gold_1", "kiwi_tier_k17_3_prism_1"} <= set(new)    # 新一期按这些局补发
+        me = hof._me()
+        assert {"kiwi_tier_k16_24_gold_1", "kiwi_tier_k16_24_prism_1"} <= set(me["ach"])   # 上一期的不收回
+        assert A.meta(me, {})["kiwi_tier_k16_24_gold"] == 0                         # 现算的上一期计数归零……
+        it = A.item(hof.cat.get("kiwi_tier_k16_24_gold_1"), me)
+        assert it["got"] and it["have"] >= it["need"]                               # ……但已获得的显示完成态
+        assert me["counters"]["kiwi_tier_k16_24_gold"] >= 5                         # 计数只增不减
+        assert hub.meta_now() == []
+    finally:
+        A._STATIC = None

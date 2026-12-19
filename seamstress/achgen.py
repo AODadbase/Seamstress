@@ -939,7 +939,8 @@ def item(e: dict, st, got=None) -> dict:
     rec = got.get(e["id"])
     return {"id": e["id"], "family": e["family"], "kind": e["kind"], "cat": e["cat"], "rarity": e["rarity"],
             "tier": e["tier"], "tiers": e["tiers"], "zh": e["zh"], "en": e["en"], "dzh": e["dzh"], "den": e["den"],
-            "have": have_of(e, st), "need": e["need"], "got": rec is not None,
+            # 已获得的一律显示完成态（④c-2 PM：局改归新一期后，上一期的进度不能「已获得但进度条退回去」）
+            "have": max(have_of(e, st), e["need"]) if rec is not None else have_of(e, st), "need": e["need"], "got": rec is not None,
             "t": int((rec or {}).get("t", 0) or 0), "hidden": e["hidden"], "special": is_special(e),
             "reward": reward(e), "cid": e["cid"], "unit": "s" if e["counter"] in T.SECONDS_COUNTERS else ""}
 
