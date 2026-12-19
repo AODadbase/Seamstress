@@ -1398,17 +1398,11 @@ def _gif_encode(cv: "_Cv", plan: list, order: list, scale: int, kinds: list | No
         under = base.crop(mbox)
         gc: dict = {}
 
-        # 钻石画布：字标框里压在字标上面的静态装饰（金属外框、绳）不参与扫光 / 外发光呼吸，逐帧保持静态图的像素
-        hold_fn = getattr(cv, "mark_hold", None)
-        hold = hold_fn(scale, mbox) if hold_fn else None
-
     def swept(t):
         fr = under.copy()
         if not mk["lose"]:
             fr.alpha_composite(_glow(mask, mu, .5 * max(0.0, 1 - abs(t - .5) * 2), gc).crop((0, 0) + fr.size))
         fr.alpha_composite(_streak(mask, mu, max(t, 1e-3), 230).crop((0, 0) + fr.size))
-        if hold is not None:
-            fr.paste(under, (0, 0), hold)
         return fr.convert("RGB")
 
     def sig_at(key):
@@ -1419,7 +1413,12 @@ def _gif_encode(cv: "_Cv", plan: list, order: list, scale: int, kinds: list | No
         return sims[key]
     # 调色板：整卡 + 雷达各状态（每个状态只贴一次）+ 字标扫光的几帧（重复几遍，中位切分才会把颜色分给它们）
     keepc = getattr(cv, "gif_colors", None)
-    pal = _gif_palette(_palette_sheet(rgb, plan, rd, mk, state, emph_of, skey, swept, **({"sig": sig_at} if sg else {})), rgb,
+    sample = rgb
+    for box, col in getattr(cv, "gif_flat", None) or ():       # 钻石画布：颜色已经留了格的大块构造，采样时当成平涂（见 report_diamond）
+        if sample is rgb:
+            sample = rgb.copy()
+        sample.paste(tuple(col), tuple(round(v * scale) for v in box))
+    pal = _gif_palette(_palette_sheet(sample, plan, rd, mk, state, emph_of, skey, swept, **({"sig": sig_at} if sg else {})), rgb,
                        **({"extra": keepc} if keepc else {}))
     q0 = rgb.quantize(palette=pal, dither=Image.Dither.NONE)
     qs: dict = {}

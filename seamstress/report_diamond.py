@@ -780,7 +780,6 @@ def seam(cv, tid: str, tok: dict, lose: bool) -> None:
     H, gap = RS.HEAD["h"], RS.HEAD["gap"]
     a, b = getattr(cv, "mark_span", (0, 0))
     y = ROPE["y"]
-    cv.mark_snap = _mark_snapshot(cv)                     # 从这里往后画的（接缝、外框、构造）在字标扫光时保持静态，见 structure
     mt = metal(tid, lose)
     spans = [(FW, a - gap), (b + gap, TAIL["cut"] + 2.5)]
     if CANVAS[tid].get("lane"):                           # 绳做接缝：字标左边那一小截不画（绳在字标后面，从左页边钻出来）；
@@ -1352,7 +1351,10 @@ def _dragon_build(cv, w: float, h: float, tid: str, tok: dict, lose: bool):
     cv.img.paste(_hem_strip(tid, lose, x1 - x0, k, base), (round(x0 * k), round(y0 * k)))
     _redraw(cv)
     cv.hem = {"box": (x0, y0, x1, yb), "water": yb - HEM["water"]}
-    _gif_keep(cv, *hem_colors(tok, lose)[1:3], tok["ink"])
+    _gif_keep(cv, *hem_colors(tok, lose), tok["ink"])
+    # 调色板采样时把下摆当成底色：它的几个平涂色已经原样留了格（上一行），再让中位切分看见这一大片铜 / 褐，会把更多色格
+    # 分到暖色里——字标的金色外发光被量化得更细，每个扫光帧多写约 0.4 KB（实测 5 张卡平均一张省 13 KB）
+    cv.gif_flat = [((x0, y0, x1, yb), base)]
     st = _Stage(cv, (x0, y0, x1, yb - HEM["water"] + 1), h)
     W, per = _swell_width(), 2 * HEM["scale_r"]
 
@@ -1382,38 +1384,11 @@ CANVAS = {
 PILOT = tuple(CANVAS)
 
 
-def _mark_snapshot(cv):
-    mk = getattr(cv, "mark", None)
-    if not mk:
-        return None
-    x, y = mk["pos"]
-    box = (max(0, x), max(0, y), min(cv.img.width, x + mk["img"].width), min(cv.img.height, y + mk["img"].height))
-    return box, cv.img.crop(box).convert("RGB")
-
-
 def structure(cv, w: float, h: float, cut: float, tid: str, tok: dict, lose: bool) -> None:
-    """外框 + 称号自己的构造 + 标志性瞬间（report_skin.Skin.frame 最后调）。动图要的东西记在 cv.sig；字标框里被接缝 / 外框 /
-    构造压住的像素记在 cv.mark_hold：扫光时这些像素保持静态图的样子（外发光叠在珠子 / 绳股这种细花纹上，每个扫光帧
-    都要把花纹重写一遍，实测最坏卡多 30 KB）。"""
-    from PIL import Image, ImageChops
-    snap = getattr(cv, "mark_snap", None)
+    """外框 + 称号自己的构造 + 标志性瞬间（report_skin.Skin.frame 最后调）。动图要的东西记在 cv.sig。
+    （字标的扫光 / 外发光实际不碰外框和接缝的像素——量过：按像素把它们保持成静态图，GIF 逐字节不变——所以不做任何保持。）"""
     frame(cv, w, h, cut, tid, tok, lose)
     spec = CANVAS[tid]["build"](cv, w, h, tid, tok, lose)
     _redraw(cv)
-    if snap:
-        box, before = snap
-        diff = ImageChops.difference(before, cv.img.crop(box).convert("RGB")).convert("L").point(lambda v: 255 if v else 0)
-        k = cv.k
-
-        def hold(scale: int, mbox: tuple):
-            """字标框（导出像素 mbox）里属于外框 / 构造的像素（L 遮罩）。"""
-            if not diff.getbbox():
-                return None
-            f = scale / k
-            small = diff.resize((max(1, round(diff.width * f)), max(1, round(diff.height * f))), Image.BOX).point(lambda v: 255 if v else 0)
-            m = Image.new("L", (mbox[2] - mbox[0], mbox[3] - mbox[1]), 0)
-            m.paste(small, (round(box[0] * f) - mbox[0], round(box[1] * f) - mbox[1]))
-            return m if m.getbbox() else None
-        cv.mark_hold = hold
     if spec:
         cv.sig = Moment(tid=tid, patches=spec["patches"], mate=spec.get("mate"), **{n: SIG[n] for n in _MOMENT_SIG})
