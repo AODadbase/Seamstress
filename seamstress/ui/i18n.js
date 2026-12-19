@@ -5011,3 +5011,11 @@ const I18N_CXP = {   // 海克斯图鉴整页（codex.js；后端 aug_codex）�
        cx_err: '증강 도감을 불러오지 못했어요.', cx_err_more: '나머지 증강을 불러오지 못했어요.', cx_unknown: '증강 {n}개는 아직 정보가 없어 목록에 없어요.', cx_open: '증강 도감 열기'},
 };
 for (const k in I18N_CXP) Object.assign(I18N[k], I18N_CXP[k]);
+const I18N_B2 = {   // R-007 PR B2：外接播放器时，本地音效音量的指路（review nit 9）。{p} = 设置 › 声音（由 settings / sec_sound 拼）
+  zh: {vol_ext_sfx: '本地音效的音量在「{p}」里调'},
+  en: {vol_ext_sfx: 'Local sound effects: set their volume in {p}'},
+  es: {vol_ext_sfx: 'Efectos de sonido locales: ajusta su volumen en {p}'},
+  ja: {vol_ext_sfx: 'ローカル効果音の音量は「{p}」で調整できます'},
+  ko: {vol_ext_sfx: '로컬 효과음 볼륨은 「{p}」에서 조절할 수 있습니다'},
+};
+for (const k in I18N_B2) Object.assign(I18N[k], I18N_B2[k]);
