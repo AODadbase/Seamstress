@@ -473,7 +473,7 @@ def test_per_game_and_meta_helpers():
     assert out["hx_zero_dmg_win"] == 1 and out["tx_first_collab"] == 1                # P4b：手写判定也走 per_game
     assert set(out) & set(H.IDS) <= set(H.SPECIAL)
     m = A.meta({}, {})
-    assert set(m) == set(T.META) | set(A.META) | set(H.META) | set(A.X.META) and set(m.values()) == {0}
+    assert set(m) == set(T.META) | set(A.META) | set(H.META) | set(A.X.META) | set(A.X3.META) and set(m.values()) == {0}
 
 
 # ---------------------------------------------------------------- 数据与三档稀有度

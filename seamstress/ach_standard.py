@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from . import ach_expand as _X
 from . import ach_expand2 as _X2
+from . import ach_expand3 as _X3
 
 V = 2                         # 存档里 data["std"]：老存档升级时补记新手首档只做一次（postgame.HallOfFame）；
                               # 2 = ④a 给「打 N 局大乱斗」族加了首档 aram_games_3，老存档再补记一次
@@ -268,8 +269,8 @@ FIRST_TIERS = (
 FLASH_META = ("a_fight", "flash_casts", "累计用闪现 {n} 次", "Flash {n} times in total")
 
 # ---------------------------------------------------------------- mode / sub
-ARAM_COUNTERS = frozenset({"aram", "kiwi", "sp_snowman"}) | _X.ARAM_COUNTERS          # ④a 大乱斗系列（ach_expand）
-MAYHEM_COUNTERS = frozenset({"kiwi"}) | _X.MAYHEM_COUNTERS
+ARAM_COUNTERS = frozenset({"aram", "kiwi", "sp_snowman"}) | _X.ARAM_COUNTERS | _X3.ARAM_COUNTERS          # ④a 大乱斗系列（ach_expand）
+MAYHEM_COUNTERS = frozenset({"kiwi"}) | _X.MAYHEM_COUNTERS | _X3.MAYHEM_COUNTERS     # ④c-1 海克斯成就（ach_expand3）
 RIFT_COUNTERS = frozenset({
     "rift", "vision", "wards", "ward_kills", "visgame", "drakes", "heralds", "barons", "elders", "baron_steals",
     "dragon_steals", "csmin8", "invade", "objdmg", "towers3", "ftower", "sp_lighthouse", "sp_cs_machine",

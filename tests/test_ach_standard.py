@@ -28,7 +28,7 @@ def cat():
 
 
 def test_existing_ids_and_thresholds_unchanged(cat):
-    old = [e for e in cat.entries if e["src"] not in ("S.1", "S.4", "S.5")]   # S.1 新手首档、S.4 ④a、S.5 ④b 新成就都是新 id
+    old = [e for e in cat.entries if e["src"] not in ("S.1", "S.4", "S.5", "S.6")]   # S.1 新手首档、S.4 ④a、S.5 ④b、S.6 ④c-1 新成就都是新 id
     lines = sorted(f"{e['id']}:{e['need']}" for e in old)
     assert len(lines) == BEFORE_N
     assert hashlib.sha256("\n".join(lines).encode()).hexdigest() == BEFORE_SHA

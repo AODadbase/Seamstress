@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 
 import requests
 
+from . import augments as AUG
 from . import titles as T
 
 log = logging.getLogger(__name__)
@@ -214,6 +215,7 @@ class PlayerLine:
     items: list = field(default_factory=list)        # 7 个物品 id
     spells: list = field(default_factory=list)       # [spell1Id, spell2Id]（闪现 = 4）
     afx: dict = field(default_factory=dict)          # 主线 3 ④b：成就用的时间线事实（score8.ach_facts；只在内存里，没有时间线 = {}）
+    augments: list = field(default_factory=list)     # 主线 3 ④c：海克斯大乱斗选的海克斯 id（结算 PLAYER_AUGMENT_1..6，0 = 空格；augments.from_stats）
 
     @property
     def tracked(self) -> bool:
@@ -394,6 +396,7 @@ def parse(eog: dict, champ_names: dict | None = None, pos_hint: dict | None = No
                 spree=int(_stat(s, "LARGEST_KILLING_SPREE", "largestKillingSpree")),
                 s=s, pos=pos, tag=tag, puuid=str(puuid), sub=_subteam(p), items=_items(p, s),
                 spells=[int(p.get("spell1Id") or 0), int(p.get("spell2Id") or 0)],
+                augments=AUG.from_stats(s),
             ))
     if not players:
         return None
@@ -1304,7 +1307,7 @@ class HallOfFame:
                 champ[name] = keep
             st["champ"] = champ
             if not st.get("me"):
-                for k in ("hx", "ax", "ax2", "hist", "champ_c", "days"):
+                for k in ("hx", "ax", "ax2", "kx", "hist", "champ_c", "days"):
                     st.pop(k, None)
                 for name, rec in champ.items():
                     champ[name] = {k: v for k, v in rec.items() if k in MATE_CHAMP or k == "cid"}
@@ -1660,6 +1663,11 @@ class HallOfFame:
             st["ax2"] = X2.advance(st, p, g)
         except Exception:
             log.warning("ax2 状态更新出错", exc_info=True)
+        try:                                          # 主线 3 ④c：海克斯大乱斗每季每个海克斯的选取 / 胜场（ach_expand3；④c-2 的图鉴从这里来）
+            from . import ach_expand3 as X3
+            st["kx"] = X3.advance(st, p, g)
+        except Exception:
+            log.warning("kx 状态更新出错", exc_info=True)
         # ---- 解锁（本局的 first = {t, game}）
         t = int(time.time())
         new = self._unlock_me(st, t, rep.game_id, cids=[cid])
@@ -3209,8 +3217,25 @@ def attach_match(rep: Report, live: dict | None) -> None:
         m = None
     rep.match = m
     rep.timeline = matchdata.normalize_timeline(live.get("timeline")) if m else None
+    fill_augments(rep)
     rk = live.get("rank")
     rep.avg_rank = rk if isinstance(rk, dict) and rk.get("tier") else None
+
+
+def fill_augments(rep: Report) -> None:
+    """主线 3 ④c：结算块里没有海克斯的人，用对局详情 participants（按 puuid 对上）的 playerAugment1..6 补上。"""
+    info = (rep.match or {}).get("info") if isinstance(rep.match, dict) else None
+    parts = (info or {}).get("participants") if isinstance(info, dict) else None
+    if not isinstance(parts, list):
+        return
+    by = {}
+    for q in parts:
+        if isinstance(q, dict) and q.get("puuid"):
+            st = q.get("stats") if isinstance(q.get("stats"), dict) else q
+            by[str(q["puuid"])] = AUG.from_stats(st)
+    for p in rep.players:
+        if not p.augments and p.puuid and by.get(p.puuid):
+            p.augments = list(by[p.puuid])
 
 
 class PostGame:
