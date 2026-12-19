@@ -13,7 +13,12 @@ import pytest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
-G = pytest.importorskip("gen_hof_icons")
+try:                                   # cairosvg 缺 libcairo 时抛 OSError 而不是 ImportError（Windows 常见）
+    import gen_hof_icons as G
+except (ImportError, OSError) as e:    # CI 的 macOS 任务设了 SEAMSTRESS_REQUIRE_ICON_CHECK=1：那里必须真跑，不许跳过
+    if os.environ.get("SEAMSTRESS_REQUIRE_ICON_CHECK") == "1":
+        raise
+    pytest.skip(f"gen_hof_icons 依赖不全：{e}", allow_module_level=True)
 
 
 def _file_glyphs(name):
