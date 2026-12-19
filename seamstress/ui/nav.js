@@ -616,14 +616,13 @@ function synthPath(g, y) {
 //   --d-enter-page-delay → +--d-enter-page：新屏 --ease-out 进（opacity 0 → 1；full 另从 16px 外移入）；lite 只有透明度、进场 --d-lite
 //   进场开始时旧屏已走完 90 / 110，透明度 ≈ .49；新屏第一次 > .05 时旧屏 < .45——两屏的字从不同时 > .5（tests/ui/test_c_motion.py 逐 16ms 帧量）。
 // 轨道一开始就放到终态（静止顺序），旧屏用反向的 translateX 留在原处，所以 90–110ms 两屏能同时在视口里；退完 visibility:hidden，收尾清掉行内样式。
-// 只写 opacity / transform（两屏各一个合成层，will-change 只在转场期间）。o0 = 打断时旧屏当时的透明度（从那里接着退）。
+// 只写 opacity / transform。不加 will-change：1920 宽实测（prC/frames）两整屏提前升层反而更慢（p95 66.7 → 50ms）。o0 = 打断时旧屏当时的透明度（从那里接着退）。
 function swapSwitch(from, to, opts, o0 = 1) {
   const a = scr[from], b = scr[to], lite = lvl() === 'lite';
   const W = screens.getBoundingClientRect().width, dir = to === 'party' ? 1 : -1;
   settleTrack();
   const comp = dir * W, out = D.exitPage, delay = D.enterPageDelay, enter = lite ? D.lite : D.enterPage;
   const dxOut = lite ? 0 : -10 * dir, dxIn = lite ? 0 : 16 * dir;
-  a.style.willChange = b.style.willChange = 'opacity, transform';
   const paint = tt => {
     const ko = E.exit(Math.min(1, tt / out)), ki = E.out(clamp((tt - delay) / enter, 0, 1));
     if (tt < out) { a.style.visibility = ''; a.style.opacity = (o0 * (1 - ko)).toFixed(3); a.style.transform = `translateX(${(comp + dxOut * ko).toFixed(2)}px)`; }
@@ -633,7 +632,7 @@ function swapSwitch(from, to, opts, o0 = 1) {
   };
   paint(0);
   const j = runJob(delay + enter, paint, () => {
-    for (const s of [a, b]) { s.style.opacity = ''; s.style.transform = ''; s.style.visibility = ''; s.style.willChange = ''; }
+    for (const s of [a, b]) { s.style.opacity = ''; s.style.transform = ''; s.style.visibility = ''; }
     handleReset(from); handleReset(to); focusAfter(to, opts);
   });
   j.swap = () => { const ob = +b.style.opacity, oa = a.style.visibility === 'hidden' ? 0 : +a.style.opacity;
