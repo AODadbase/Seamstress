@@ -191,17 +191,22 @@ def test_glow_drift_idle_is_quiet_in_real_time(env):
     P.close()
 
 
-def test_glow_drift_lite_is_12fps_and_half_amplitude(env):
-    P = manual(env, "lite")
+@pytest.mark.parametrize("start", ["lite", "full"])
+def test_glow_drift_lite_is_static_like_off(env, start):
+    """CHECK-1 B-2（SKILL §7：lite 只保留 opacity / 颜色）：lite 下光斑不位移、不订阅时钟；从 full 切到 lite 时已写的位置清掉。"""
+    P = manual(env, start)
     P.p.mouse.move(200, 300)
-    P.adv(16)
-    w0 = P.js("() => MUSIC._AMB.wrote")
-    P.adv(1000)
-    n = P.js("() => MUSIC._AMB.wrote") - w0
-    assert 10 <= n <= 13, n                                              # 1 秒 ≈ 12 帧
-    P.p.mouse.move(210, 300)
-    P.adv(2000)
-    assert all(abs(x) <= 7 and abs(y) <= 4 for x, y in map(_xy, P.js(POS)))
+    P.adv(800)
+    if start == "full":
+        assert any(P.js(POS))
+        P.js("() => { SET.general.motion_level = 'lite'; MO.sync(); }")
+        P.p.wait_for_timeout(50)
+    for i in range(3):
+        P.p.mouse.move(210 + i * 5, 300)
+        P.adv(500)
+        assert set(P.js(POS)) == {""}, P.js(POS)
+        assert P.js(AMB)[1] == 0
+    assert P.js("() => MUSIC._AMB.wrote") == 0
     P.close()
 
 
@@ -277,6 +282,120 @@ def test_glow_drift_leaves_active_card_to_beat(env):
     assert P.js("() => document.querySelector('#card-lobby').classList.contains('active')")
     assert P.js("() => document.querySelector('#card-lobby .glow').style.translate") == v0
     assert P.js("() => document.querySelector('#card-dragon .glow').style.translate") != v0
+    P.close()
+
+
+# ---- CHECK-1 M1–M3 / review 建议 1、4：光斑不跳。每张卡自己记漂移时间和相位，重新参与时从当前位置接上 ----
+MAXSTEP = .6     # 一帧（16ms）里光斑最多走多远：漂移本身 ≤ 0.1px / 帧，回位 / 缓入 ≤ 0.45px / 帧；QA 量到的跳变是 10–15px
+
+
+def _track(P, sel, frames, move=None):
+    """逐帧推进，记下 sel 光斑每帧的位置；move = 每隔几帧动一下指针（保持"在看"）。"""
+    seq = [_xy(P.js(f"() => document.querySelector('{sel}').style.translate"))]
+    for i in range(frames):
+        if move and i % 20 == 0:
+            P.p.mouse.move(move[0] + (i // 20) % 7, move[1])
+        P.adv(16)
+        seq.append(_xy(P.js(f"() => document.querySelector('{sel}').style.translate")))
+    return seq
+
+
+def _maxstep(seq):
+    return max(((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) ** .5 for a, b in zip(seq, seq[1:]))
+
+
+def test_glow_drift_scroll_in_no_jump(env):
+    """M1：卡片在视口外时位置停住、自己的时间不走；滚进视口后从原处（原位）缓起，不会一帧跳到"全局时钟现在该在的位置"。"""
+    P = manual(env, "full", w=1280, h=680)
+    P.p.wait_for_timeout(100)
+    last = P.js("() => [...document.querySelectorAll('#groups .card')].pop().id")
+    sel = f"#{last} .glow"
+    for i in range(6):
+        P.p.mouse.move(300 + i, 300)
+        P.adv(1000)
+    assert P.js(f"() => document.querySelector('{sel}').style.translate") == ""
+    P.js("() => { const s = [...document.querySelectorAll('#groups, #screens, .screen, main')].find(e => e.scrollHeight > e.clientHeight + 5 && getComputedStyle(e).overflowY != 'visible'); s.scrollTop = s.scrollHeight; }")
+    P.p.wait_for_function(f"() => MUSIC._AMB.seen.has(document.getElementById('{last}'))")
+    seq = _track(P, sel, 150, move=(310, 300))
+    assert _maxstep(seq) <= MAXSTEP, seq[:6]
+    assert seq[-1] != (0.0, 0.0)                                         # 之后照常漂
+    P.close()
+
+
+def test_glow_drift_redraw_keeps_position_and_phase(env):
+    """M2：loadMoments 重画（新 DOM）后，光斑在原来的位置上，相位不变（按卡 id 记账，不重新编号），之后接着同一条轨迹走。"""
+    P = manual(env, "full")
+    for i in range(3):
+        P.p.mouse.move(300 + i * 3, 330)
+        P.adv(1000)
+    st0 = P.js("() => MUSIC._AMB.st.get('card-dragon')")
+    pre = _xy(P.js("() => document.querySelector('#card-dragon .glow').style.translate"))
+    assert pre != (0.0, 0.0)
+    P.js("() => loadMoments()")
+    P.p.wait_for_function("() => MUSIC._AMB.seen.size > 0 && [...MUSIC._AMB.seen].every(c => c.isConnected)")
+    post = _xy(P.js("() => document.querySelector('#card-dragon .glow').style.translate"))
+    assert post == pre, (pre, post)                                      # 新 DOM 第一帧就在原处
+    assert P.js("() => MUSIC._AMB.st.get('card-dragon').ph") == st0["ph"]
+    seq = _track(P, "#card-dragon .glow", 120, move=(340, 330))
+    assert _maxstep([pre] + seq) <= MAXSTEP, seq[:6]
+    P.close()
+
+
+def test_glow_drift_stop_playing_no_jump(env):
+    """M3：正在播放的卡（光斑归进度 / --beat）停下后，漂移从原位缓起，不跳到全局时钟算出的位置。"""
+    P = manual(env, "full")
+    P.js("() => { playing = 'lobby'; markActive(); }")
+    for i in range(5):
+        P.p.mouse.move(300 + i * 3, 320)
+        P.adv(1000)
+    assert P.js("() => document.querySelector('#card-lobby .glow').style.translate") == ""
+    P.js("() => { playing = null; markActive(); }")
+    seq = _track(P, "#card-lobby .glow", 150, move=(330, 320))
+    assert _maxstep(seq) <= MAXSTEP, seq[:6]
+    assert seq[-1] != (0.0, 0.0)
+    P.close()
+
+
+@pytest.mark.parametrize("how", ["play", "disable"])
+def test_glow_drift_residual_eases_back_when_card_leaves_drift(env, how):
+    """review 建议 1：漂到一半的卡开始播放 / 被停用 → 残留偏移在 --d-hero 内平滑回到原位（不和进度写的 transform 叠着留下来），
+    之后共享时钟退订；不需要再有输入。"""
+    P = manual(env, "full")
+    P.p.mouse.move(200, 300)
+    P.adv(2000)
+    assert _xy(P.js("() => document.querySelector('#card-dragon .glow').style.translate")) != (0.0, 0.0)
+    P.adv(3200)                                                          # 先空闲下来：时钟已退订，光斑停在半路
+    assert P.js(AMB)[1] == 0
+    if how == "play":
+        P.js("() => { playing = 'dragon'; markActive(); }")
+    else:
+        P.js("() => document.querySelector('#card-dragon').classList.add('off')")
+    P.p.wait_for_function("() => MO.activeCount() === 1")              # 状态变化自己会起回位
+    hero = P.js("() => MO.D.hero")
+    seq = _track(P, "#card-dragon .glow", hero // 16 + 4)
+    assert _maxstep(seq) <= MAXSTEP, seq[:6]
+    assert P.js("() => document.querySelector('#card-dragon .glow').style.translate") == ""
+    P.adv(100)
+    assert P.js(AMB)[1] == 0
+    others = [v for v in P.js(POS)]
+    assert sum(1 for v in others if v) >= 5                              # 别的卡不受影响，停在原处
+    P.close()
+
+
+def test_glow_drift_recovers_after_frame_error(env):
+    """review 建议 4：帧回调抛错 → 共享时钟删掉任务，AMB.sub 也清掉；下一次输入能重新订阅、接着漂。"""
+    P = manual(env, "full")
+    P.p.mouse.move(200, 300)
+    P.adv(500)
+    assert P.js(AMB)[1] == 1
+    P.js("() => { const c = document.querySelector('#card-dragon'); window.__orig = c.closest; c.closest = () => { throw new Error('boom'); }; }")
+    P.adv(32)
+    assert P.js(AMB)[1] == 0 and P.js("() => MUSIC._AMB.sub") is None
+    P.js("() => { const c = document.querySelector('#card-dragon'); delete c.closest; }")
+    a = P.js(POS)
+    P.p.mouse.move(220, 300)
+    P.adv(500)
+    assert P.js(AMB)[1] == 1 and P.js(POS) != a
     P.close()
 
 
