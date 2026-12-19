@@ -489,9 +489,9 @@ def test_unscored_row_has_no_dims_block(reps):
 
 
 def test_arena_team_block_has_no_lavender_on_discord(reps):
-    """斗魂我方块左侧的薰衣草竖条 = 「我」的颜色：发到 Discord（me_mark 关）不画；本机小窗照旧。"""
+    """斗魂我方块左侧的竖条：发到 Discord（me_mark 关）是中性银、没有薰衣草（「我」的颜色）；本机小窗照旧薰衣草。"""
     rep = reps["arena"]
-    lav = C._rgb(C.S["lavender"])
+    lav, sil = C._rgb(C.S["lavender"]), C._rgb(C.S["silver"])
     for kw, want in ((DIMS, False), ({}, True)):
         got = []
         t0 = C._Cv.rect
@@ -505,6 +505,8 @@ def test_arena_team_block_has_no_lavender_on_discord(reps):
         finally:
             C._Cv.rect = t0
         assert (lav in got) == want, kw
+        if not want:
+            assert sil in got, kw
 
 
 def test_radar_transition_frames_all_visible():

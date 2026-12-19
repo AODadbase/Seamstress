@@ -1388,8 +1388,8 @@ def _rows_rift(cv: _Cv, rows: list, y0: float, g: dict, lang: str, n_all: int = 
                                  "name_end": nx + w + (tag_w if r["me"] else 0), "dims": bars["box"] if bars else None,
                                  "spare": bars["spare"] if bars else None})
         y += full + gap
-    if slot is not None and rows and g.get("slot_bar", True):   # 斗魂我方块的薰衣草竖条（发到 Discord 不画，见 _card_wide）
-        cv.rect(g["bar"][0], y0, g["bar"][1], y - gap, cv.c("lavender"))
+    if slot is not None and rows:   # 斗魂我方块的竖条：本机薰衣草（「我」的颜色）；发到 Discord 改中性银（见 _card_wide）
+        cv.rect(g["bar"][0], y0, g["bar"][1], y - gap, cv.c(g.get("slot_bar", "lavender")))
     return y - gap if rows else y0
 
 
@@ -2004,9 +2004,9 @@ def _card_wide(rows, head, lang, curve, skin=None, dims: bool = False, team: boo
         ar = w["arena"]
         rg = dict(_geo_wide(xl, xr, True), **extra)
         rg["three"] = dict(rg["three"], row=ar["row3"], y_cm=ar["y_cm"], y_seam=ar["y_seam"])
-        # 薰衣草是「我」的颜色（本机行的「我」标记条同色），读起来是第一人称；Discord 图（team）不画。
-        # 本队块本来就和其他队不同（展开成排名行 + 维度条），不靠这条区分。
-        rg["slot_bar"] = not team
+        # 薰衣草是「我」的颜色（本机行的「我」标记条同色），读起来是第一人称；Discord 图（team）改成中性银，
+        # 只标「发送者所在的这一队」，不指人（PM 12-19）。
+        rg["slot_bar"] = "silver" if team else "lavender"
         g = {"xs": xs, "sm": sm, "rift": rg, "other": "inline", "other_h": ar["other_h"], "gap": ar["gap"],
              "cell_gap": ar["cell_gap"], "pair_gap": ar["pair_gap"], "rank_cx": xl + 12, "cell_x": xl + 28, "cell_r": xr,
              "line_x": (xl, xr)}
