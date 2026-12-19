@@ -2170,7 +2170,7 @@ async function connectCommand(d, env, guild, user) {
 //   云端机器人拉数据、算分，用交互 token 改写这条回复（PATCH /webhooks/<app>/<token>/messages/@original）。
 // - 不落库：任务（含交互 token）只在请求体、DO 内存和 WebSocket 里走，"cloudjobs" 实例不调 storage；不写日志。
 // - 云端不在线 → 立刻回一句"机器人暂时离线"（仅自己可见）。推过去 JOB_TIMEOUT_MS 没收到 done → DO 自己把回复改成失败文案
-//   （云端预计超过 20 秒的任务会先回"正在查"并不断 ack；这一层只兜云端中途掉线 / 卡死）。WebSocket 断开时手上的任务立刻按失败收尾。
+//   （云端预计超过 20 秒的任务会先回"正在查"并不断 ack；这一层只兜云端中途掉线 / 卡死）。WebSocket 断开时给 90 秒重连宽限（新连接上的 ack / done 照认），之后按"断线"收尾。
 // - 冷却（按场次分档）和 Riot 额度让路在云端机器人内存里判（cloudbot/recent.py），重启清零。
 // - 海克斯大乱斗：Riot 不给 Personal key 这类对局的详情（403，见 cloudbot/README.zh-CN.md），不提供这个选项。
 // 模式表：和 cloudbot/recent.py 的 MODES 对应。海克斯大乱斗（"mayhem"，queue 2400）等生产密钥复测 match-v5 详情 200 后再加
@@ -2178,6 +2178,7 @@ async function connectCommand(d, env, guild, user) {
 const RECENT_MODES = ["rank", "solo", "flex", "aram"];
 const JOB_TIMEOUT_MS = 25000;
 const JOB_MAX_MS = 14 * 60 * 1000;                   // ack 最多延到这里（交互 token 15 分钟）
+const JOB_RECONNECT_MS = 90000;                      // 云端断线后等它重连的宽限
 const JOBS_MAX = 16;                                // 同时在途的任务上限（冷却之外的兜底）
 
 async function recentCommand(d, env, guild, user) {
@@ -2331,7 +2332,14 @@ export class DiscordStore {
   async jobsLost(ws) {
     try { ws.close(1011, "closed"); } catch (e) { /* 已经关了 */ }
     if (this.state.getWebSockets().some(w => w !== ws)) return;     // 被新连接顶掉的旧连接：手上的任务交给超时兜底（旧进程可能还会做完）
-    await Promise.all([...(this.jobs || new Map()).keys()].map(id => this.jobDone(id, "offline")));
+    // 断线：云端进程多半还活着、几秒内会重连，进行中的任务会在新连接上 ack / done（v2 任务最长 13 分钟）。
+    // 所以不立刻判失败，给 JOB_RECONNECT_MS 的重连宽限；宽限内没有 ack / done → 按"断线"收尾（同样不晚于开始后 JOB_MAX_MS）。
+    const now = Date.now();
+    for (const [id, j] of (this.jobs || new Map())) {
+      clearTimeout(j.timer);
+      const at = Math.min(now + JOB_RECONNECT_MS, j.t0 + JOB_MAX_MS);
+      j.timer = setTimeout(() => this.jobDone(id, "offline"), Math.max(0, at - now));
+    }
   }
 
   // 同一个实例里串行执行（Durable Object 的输入门已经挡住了大部分交错；这里再明确排一次队，读-判断-写一定是一整段）
