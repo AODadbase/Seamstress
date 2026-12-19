@@ -65,6 +65,32 @@ def test_unrelated_families_must_not_share_a_glyph():
         assert set(grp) <= fams and len(grp) == 2, grp
 
 
+def test_tier_only_exception_is_exactly_the_kiwi_tier_trio():
+    """PM 12-19：唯一的"只差档位"例外——海克斯常客三族共用银餐盖，档位交给徽章外形 + 颜色。只此一组、只此三族。"""
+    assert G.SHARED_OK_TIER_ONLY == (("kiwi_tier_silver", "kiwi_tier_gold", "kiwi_tier_prism"),)
+    trio = G.SHARED_OK_TIER_ONLY[0]
+    assert not set(trio) & {f for grp in G.SHARED_OK for f in grp}
+    km = G.keymap()
+    assert all(f in km for f in trio), "例外里的族必须是映射键"
+    assert {km[f] for f in trio} == {"seam-cloche"}, "三族必须共用同一枚字形（银餐盖）"
+    assert "seam-goldfish" not in km.values() and "seam-disco-ball" not in km.values()
+    # 族表里一旦有 kiwi_tier_*（成就 PR 96 合入后），三族都得在（去掉 @季 后缀再比）
+    from seamstress import achgen
+    fams = {f["family"].split("@")[0] for f in achgen.families(include_hidden=True)}
+    if any(f.startswith("kiwi_tier_") for f in fams):
+        assert set(trio) <= fams, set(trio) - fams
+
+
+def test_tier_only_exception_does_not_leak():
+    """例外只放这三族：带 @季 后缀的同族合并后放行；第四个 kiwi 族也用银餐盖 → 照样被抓。"""
+    names = {"kiwi_tier_silver": "seam-cloche", "kiwi_tier_gold": "seam-cloche", "kiwi_tier_prism": "seam-cloche"}
+    fams = ["kiwi_tier_silver@k16_24", "kiwi_tier_gold@k16_24", "kiwi_tier_prism@k16_24", "kiwi_tier_gold@k17_1"]
+    assert G.shared_unrelated(names, fams) == []
+    names["kiwi_codex"] = "seam-cloche"
+    assert G.shared_unrelated(names, fams + ["kiwi_codex@k16_24"]) == [
+        ("seam-cloche", ["kiwi_codex", "kiwi_tier_gold", "kiwi_tier_prism", "kiwi_tier_silver"])]
+
+
 def test_r2_redraws_are_seamstress_drawn():
     """U4 r2：盲测误读的部件全部换成自绘字形，旧部件不再出现在任何键里（只换某键的除外，见 R2_KEYS）。"""
     from hof_glyphs_seam import REDRAW, R2_KEYS
