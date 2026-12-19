@@ -2191,7 +2191,17 @@ async function recentCommand(d, env, guild, user) {
   if (cnt !== "" && !(Number.isInteger(count) && count >= 5 && count <= 100)) return say(d, "场次要在 5 到 100 之间。", "Pick between 5 and 100 games.");
   const rid = optOf(d, "riot_id").trim(), who = optOf(d, "player").trim();
   if (rid && who) return say(d, "@成员 和 Riot ID 只填一个。", "Use either a member or a Riot ID, not both.");
-  let target;
+  const withMe = optOf(d, "with_me") === "true";
+  let target, links = null;
+  const readLinks = async () => {
+    if (links === null) {
+      const r = await storeCall(env, "lk:" + guild, "/ulinks");
+      links = r.ok ? ((await r.json().catch(() => ({}))).links || {}) : {};
+    }
+    return links;
+  };
+  if (withMe && !rid && (!who || who === user))
+    return say(d, "「只看和我组排」要选另一个人（@成员 或 Riot ID）。", "\"With me\" needs another player (a member or a Riot ID).");
   if (rid) {
     const m = rid.match(RIOT_ID_RE);
     if (!m) return say(d, "Riot ID 的格式是 名字#tag，例如 Faker#KR1。", "A Riot ID looks like Name#TAG, e.g. Faker#KR1.");
@@ -2199,8 +2209,7 @@ async function recentCommand(d, env, guild, user) {
   } else {
     const uid = who || user;
     if (!SNOWFLAKE_RE.test(uid)) return say(d, "找不到这个成员。", "Can't find that member.");
-    const r = await storeCall(env, "lk:" + guild, "/ulinks");
-    const rec = r.ok ? ((await r.json().catch(() => ({}))).links || {})[uid] : null;
+    const rec = (await readLinks())[uid];
     if (!rec || !rec.puuid) {
       return uid === user
         ? say(d, "你还没有绑定 Riot ID。先用 /绑定，或者直接填 riot_id。", "You haven't linked a Riot ID. Use /link first, or fill in riot_id.")
@@ -2213,6 +2222,14 @@ async function recentCommand(d, env, guild, user) {
   const job = {t: "job", id: randHex(16), app: String(d.application_id), token: String(d.token || ""), lang: zhOf(d) ? "zh" : "en",
                guild, user, mode, target, private: priv};
   if (count) job.count = count;                     // 不填就不带：云端默认 10（旧云端也只会查 10 场）
+  if (withMe) {                                      // 第二期：只看目标和发命令的人同队的场次（发命令的人要绑定过）
+    const mine = (await readLinks())[user];
+    if (!mine || !mine.puuid)
+      return say(d, "「只看和我组排」要先用 /绑定 绑定你自己的 Riot ID。", "\"With me\" needs your own Riot ID. Use /link first.");
+    if (target.puuid && target.puuid === String(mine.puuid))
+      return say(d, "查的就是你自己，选另一个人再用「只看和我组排」。", "That's you. Pick another player for \"with me\".");
+    job.me = {puuid: String(mine.puuid), riot_id: String(mine.riot_id || "")};
+  }
   const r = await storeCall(env, "cloudjobs", "/jobs/push", job);
   if (r.status === 429) return say(d, "现在查的人太多了，请过一会儿再试。", "Too many lookups right now. Try again in a bit.");
   if (!r.ok) return say(d, "云端机器人暂时离线，请稍后再试。", "The cloud bot is offline right now. Try again later.");

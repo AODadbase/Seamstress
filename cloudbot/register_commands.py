@@ -66,6 +66,9 @@ def _recent_options(zh: bool, max_count: int = 30) -> list:
                                                                                   "或者直接填 Riot ID：名字#tag")},
         {"type": 4, "name": "count", "required": False, "min_value": 5, "max_value": int(max_count),
          **d(f"查多少场（5–{max_count}，默认 10）", f"How many games (5–{max_count}, default 10)", f"查多少場（5–{max_count}，預設 10）")},
+        {"type": 5, "name": "with_me", "required": False, **d("只看他和你同队的场次，算契合度（你要先 /绑定）",
+                                                               "Only games where you were on their team, with a synergy score (link yourself first)",
+                                                               "只看他和你同隊的場次，算契合度（你要先 /綁定）")},
         {"type": 5, "name": "public", "required": False, **d("发到频道让大家看（默认只有你自己看得到）", "Post it for everyone (default: only you can see it)",
                                                                "發到頻道讓大家看（預設只有你自己看得到）")},
     ]

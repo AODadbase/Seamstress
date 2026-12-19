@@ -64,7 +64,10 @@ DIM_NAMES = score8.NAMES              # 和战报同一套维度名
 ROLE_NAMES = {"zh": {"TOP": "上路", "JUNGLE": "打野", "MIDDLE": "中路", "BOTTOM": "下路", "UTILITY": "辅助"},
               "en": {"TOP": "Top", "JUNGLE": "Jungle", "MIDDLE": "Mid", "BOTTOM": "Bot", "UTILITY": "Support"}}
 
+DUO_MIN = 3                         # 共同场次少于这么多不出组排对比
 TEXT = {
+    "duo_few": ("在 {who} 最近 {n} 场{mode}里，你们同队只有 {k} 场（{w} 胜），太少了，算不出组排对比。把场次调大再试试。",
+                "In {who}'s last {n} {mode} games you were teammates in only {k} ({w} won). That's too few; try a larger count."),
     "cool_user": ("你刚查过 {n} 场，冷却{cd}，请{wait}后再试。", "You just looked up {n} games ({cd} cooldown). Try again in {wait}."),
     "inflight": ("你上一次查询还没完成，等它出结果再查。", "Your last lookup is still running. Wait for it to finish."),
     "big_busy": ("现在有人在查大量对局，请稍后再试，或者查 {b} 场以内。", "Someone is running a large lookup. Try later, or ask for {b} games or fewer."),
@@ -197,7 +200,7 @@ def _num(v):
 def _raw_row(p: dict) -> dict:
     return {"win": bool(p.get("win")), "k": int(p.get("kills") or 0), "d": int(p.get("deaths") or 0), "a": int(p.get("assists") or 0),
             "champ": str(p.get("championName") or "?"), "role": str(p.get("teamPosition") or p.get("individualPosition") or ""),
-            "total": None, "six": {}, "subs": {}}
+            "total": None, "six": {}, "subs": {}, "team": int(p.get("playerSubteamId") or p.get("teamId") or 0)}
 
 
 def rows_of(match: dict, timeline: dict | None = None, lang: str = "zh") -> dict:
@@ -509,6 +512,8 @@ class Recent:
         mname = spec["zh" if lang == "zh" else "en"]
         n = count_of(job, self.max_count)
         tgt = job.get("target") or {}
+        me_job = job.get("me") or {}
+        me, me_name = str(me_job.get("puuid") or ""), str(me_job.get("riot_id") or "") or ("你" if lang == "zh" else "you")
         puuid, region, rid = str(tgt.get("puuid") or ""), str(tgt.get("region") or ""), str(tgt.get("riot_id") or "")
         await tell(FIRST_REPLY_S * 1000 + ACK_PAD_MS)
         pinger = asyncio.ensure_future(keepalive())
@@ -536,6 +541,7 @@ class Recent:
                            t("working_cap", lang, who=who, n=len(ids), mode=mname))
             await tell(min(eta, CAP_S) * 1000 + ACK_PAD_MS)
             rows, missing, forbidden, last = [], 0, 0, self.clock()
+            mates: list = []                         # 和 rows 一一对应：发命令的人这一局同队的行 | None（只在 with_me 时）
             cut = None
             for i, mid in enumerate(ids):
                 if mid in self.cache:
@@ -553,6 +559,8 @@ class Recent:
                 if g is FORBIDDEN:
                     forbidden += 1
                 r = None if g is FORBIDDEN else (g or {}).get(puuid)
+                mr = None if (g is FORBIDDEN or r is None or not me) else (g or {}).get(me)
+                mates.append(mr if mr is not None and mr.get("team") == r.get("team") else None)
                 if r is None:
                     missing += 1
                     rows.append({"skip": True})          # 胜负条里占一格（⬛），"最新"不会落到更早的那局上
@@ -560,12 +568,15 @@ class Recent:
                     rows.append(r)
                 if long_job and self.clock() - last >= PROGRESS_S and i + 1 < len(ids) and len(rows) > missing:
                     last = self.clock()
-                    await self._show(edit, rows, who, mode, lang, missing, (i + 1, len(ids)), False)
+                    await self._show(edit, rows, who, mode, lang, missing, (i + 1, len(ids)), False, mates, me_name)
             if forbidden == len(ids):
                 raise Fail(t("noaccess", lang), refund=True)
             if len(rows) == missing:
                 raise Fail(t("timeout" if cut == "capped" else "down", lang))
-            await self._show(edit, rows, who, mode, lang, missing, (len(rows), len(ids)) if cut else None, cut or False)
+            if me and sum(1 for m_ in mates if m_ is not None) < DUO_MIN:
+                k = [(a_, b_) for a_, b_ in zip(rows, mates) if b_ is not None]
+                raise Fail(t("duo_few", lang, who=who, n=len(rows), mode=mname, k=len(k), w=sum(1 for a_, _b in k if a_["win"])))
+            await self._show(edit, rows, who, mode, lang, missing, (len(rows), len(ids)) if cut else None, cut or False, mates, me_name)
             log.info("/最近对战：%s %d 场（%d 局缓存命中）用时 %.1f 秒%s", mode, len(ids), hits, self.clock() - t0,
                      {"capped": "（时间到，收尾）", "down_mid": "（Riot 中途出错，收尾）"}.get(cut, ""))
         except Fail as e:
@@ -581,8 +592,15 @@ class Recent:
             pinger.cancel()
         return False
 
-    async def _show(self, edit, rows, who, mode, lang, missing, partial, capped):
+    async def _show(self, edit, rows, who, mode, lang, missing, partial, capped, mates=None, me_name=""):
         loop = asyncio.get_running_loop()
+        if mates and any(m is not None for m in mates):
+            pairs = [(a, b) for a, b in zip(rows, mates) if b is not None]
+            text = render_duo(pairs, rows, who, me_name, mode, lang, partial=partial, capped=capped)
+            main = await loop.run_in_executor(self.work_pool, recent_chart.render, duo_series(pairs, who, me_name), lang,
+                                              partial if partial and not capped else None)
+            await edit(text, [main] if main else None)
+            return
         s = summarize(rows)
         text = render(s, who, mode, lang, missing=missing, partial=partial, capped=capped)
         images = []
@@ -688,6 +706,106 @@ def series_of(rows: list, name: str, color: str = "gwen_hi") -> dict:
     s = summarize(rows)
     games = [{"total": r.get("total"), "win": r["win"]} for r in reversed(rows) if not r.get("remake") and not r.get("skip")]
     return {"name": name, "color": color, "games": games, "dims": s["dims"]}
+
+
+# ---------------------------------------------------------------- 第二期：只看和我组排 + 契合度
+def _clamp01(x: float) -> float:
+    return max(0.0, min(1.0, x))
+
+
+def synergy(pairs: list, rows: list) -> dict:
+    """契合度（0–100）。pairs = [(目标那一局的行, 发命令的人同一局的行)]（新的在前），rows = 目标这 N 场全部的行。
+    三项（权重 0.4 / 0.3 / 0.3）：
+    - win：组排胜率，往 50% 收 5 场（贝叶斯平滑），30% → 0、70% → 1；
+    - lift：目标组排时的平均分 − 同一批里没和你同队时的平均分（内部 0–100 分），−15 → 0、+15 → 1；没有对照局 → 0.5；
+    - fit：分工互补，两人八维均分各自减去自己的平均后的余弦相似度 c，(1 − c) / 2（一人弱的维度另一人强 → 高）。
+    → {"score", "win", "lift", "fit", "wr", "wr_s", "delta", "few"}。"""
+    games = [(a, b) for a, b in pairs if not a.get("remake")]
+    k = len(games)
+    w = sum(1 for a, _b in games if a["win"])
+    wr = w / k if k else 0.0
+    wr_s = (w + 2.5) / (k + 5)
+    win = _clamp01((wr_s - 0.3) / 0.4)
+    duo_ids = {id(a) for a, _b in games}
+    tot_duo = [a["total"] for a, _b in games if a.get("total") is not None]
+    tot_solo = [r["total"] for r in rows if id(r) not in duo_ids and not r.get("skip") and not r.get("remake")
+                and r.get("total") is not None]
+    delta = (sum(tot_duo) / len(tot_duo) - sum(tot_solo) / len(tot_solo)) if tot_duo and tot_solo else None
+    lift = 0.5 if delta is None else _clamp01((delta + 15) / 30)
+    da = summarize([a for a, _b in games])["dims"]
+    db = summarize([b for _a, b in games])["dims"]
+    keys = [d for d in DIM_ORDER if d in da and d in db]
+    fit = 0.5
+    if len(keys) >= 3:
+        ma, mb = sum(da[d] for d in keys) / len(keys), sum(db[d] for d in keys) / len(keys)
+        va, vb = [da[d] - ma for d in keys], [db[d] - mb for d in keys]
+        na_, nb_ = math.sqrt(sum(x * x for x in va)), math.sqrt(sum(x * x for x in vb))
+        if na_ > 1e-6 and nb_ > 1e-6:
+            fit = _clamp01((1 - sum(x * y for x, y in zip(va, vb)) / (na_ * nb_)) / 2)
+    score = round(100 * (0.4 * win + 0.3 * lift + 0.3 * fit))
+    return {"score": score, "win": win, "lift": lift, "fit": fit, "wr": wr, "wr_s": wr_s, "delta": delta, "few": k < 5}
+
+
+def synergy_word(score: int, lang: str) -> str:
+    zh = ("很合拍", "挺合拍", "还行", "一般", "不太搭")
+    en = ("great duo", "good duo", "decent", "so-so", "not a great fit")
+    i = 0 if score >= 80 else 1 if score >= 65 else 2 if score >= 50 else 3 if score >= 35 else 4
+    return (zh if lang == "zh" else en)[i]
+
+
+def duo_series(pairs: list, who: str, me_name: str) -> list:
+    """合成图的两组：目标（p1 色）和发命令的人（p2 色），只取这些共同场次。"""
+    a = series_of([x for x, _y in pairs], who, "p1")
+    b = series_of([y for _x, y in pairs], me_name, "p2")
+    return [a, b]
+
+
+def render_duo(pairs: list, rows: list, who: str, me_name: str, mode: str, lang: str, partial=None, capped=False) -> str:
+    zh = lang == "zh"
+    if capped is True:
+        capped = "capped"
+    mname = MODES[mode]["zh" if zh else "en"]
+    sa, sb = summarize([a for a, _b in pairs]), summarize([b for _a, b in pairs])
+    syn = synergy(pairs, rows)
+    k = sa["n"] + sa["remakes"]
+    n_all = len(rows)
+    rate = round(100 * sa["wins"] / sa["n"]) if sa["n"] else 0
+    marks = "".join({"W": "🟩", "L": "🟥", "R": "⬜"}[x] for x in reversed(sa["streak"][:STREAK_MAX]))
+    if len(sa["streak"]) > STREAK_MAX:
+        marks = "… " + marks
+    lines = [f"### {who} × {me_name} · {mname} · " + (f"组排 {k} 场" if zh else f"together in {_games_en(k)}")]
+    if partial:
+        lines.append("-# " + (t(capped, lang, a=partial[0], b=partial[1]) if capped else
+                              (f"已算 {partial[0]}/{partial[1]} 场，还在继续，算完会更新这条消息" if zh else
+                               f"{partial[0]}/{partial[1]} games so far, still going. This message will update.")))
+    lines.append(f"-# 从 {who} 最近 {n_all} 场{mname}里挑出你们同队的场次" if zh else
+                 f"-# Games where you were on {who}'s team, out of their last {_games_en(n_all)}")
+    lines += [(f"**{sa['wins']} 胜 {sa['losses']} 负** · 胜率 {rate}%" if zh else f"**{sa['wins']}W {sa['losses']}L** · {rate}% win rate"),
+              (f"{marks} 最新" if zh else f"{marks} latest")]
+    word = synergy_word(syn["score"], lang)
+    lines.append((f"**契合度 {syn['score']}** · {word}" if zh else f"**Synergy {syn['score']}** · {word}")
+                 + ((" · 样本少，仅供参考" if zh else " · small sample, take it lightly") if syn["few"] else ""))
+    parts = [(f"组排胜率 {round(syn['wr'] * 100)}%" if zh else f"win rate together {round(syn['wr'] * 100)}%")]
+    if syn["delta"] is not None:
+        dv = score8.disp(50 + syn["delta"]) - score8.disp(50)
+        sign = "+" if dv >= 0 else "−"
+        parts.append((f"{who.split('#')[0]} 和你同队时评分 {sign}{abs(dv):.1f}" if zh else
+                      f"{who.split('#')[0]} rates {sign}{abs(dv):.1f} with you"))
+    parts.append((f"分工互补 {round(syn['fit'] * 100)}" if zh else f"role fit {round(syn['fit'] * 100)}"))
+    lines.append("-# " + " · ".join(parts))
+    dn = DIM_NAMES["zh" if zh else "en"]
+    for nm, s in ((who, sa), (me_name, sb)):
+        if s["total"] is None:
+            continue
+        top = sorted(s["dims"].items(), key=lambda kv: -kv[1])[:2]
+        champs = ("，" if zh else ", ").join(c for c, _n, _w in s["champs"][:2])
+        lines.append(f"**{nm}** " + (f"综合 {score8.disp_text(s['total'])} · KDA {s['k']:.1f}/{s['d']:.1f}/{s['a']:.1f}" if zh else
+                                    f"overall {score8.disp_text(s['total'])} · KDA {s['k']:.1f}/{s['d']:.1f}/{s['a']:.1f}")
+                     + (f" · 强项 " if zh else " · best at ") + ("、" if zh else ", ").join(f"{dn[d]} {score8.disp_text(v)}" for d, v in top)
+                     + (f" · {champs}" if champs else ""))
+    lines.append("-# " + ("契合度 = 组排胜率 40% + 同队时的评分变化 30% + 八维分工互补 30%" if zh else
+                          "Synergy = win rate together 40% + rating change with you 30% + 8-dim role fit 30%"))
+    return "\n".join(lines)
 
 
 # ---------------------------------------------------------------- 领任务的 WebSocket
