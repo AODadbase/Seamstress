@@ -215,3 +215,61 @@ def test_show_refused_while_quitting():
     a.quit_event.set()
     assert a.api("show", {}) is False
     assert not w.calls and not opened
+
+
+@posix_only
+def test_stuck_old_instance_shows_dialog_and_logs(isolated, monkeypatch):
+    """老进程卡死（攥着锁、叫不应）：等满后不能静默退出 —— 写一条日志 + 弹系统提示框，告诉用户去结束它。"""
+    held = app._try_instance_lock()
+    boxes, logs = [], []
+    monkeypatch.setattr(app, "_message_box", lambda title, msg: boxes.append((title, msg)))
+    monkeypatch.setattr(app, "_crash_report", lambda text, name="crash.log": logs.append((name, text)) or "")
+    monkeypatch.setattr(app, "_ui_lang", lambda: "zh")
+    try:
+        assert app.claim_instance(wait=0.3, poll=0.05) is False
+    finally:
+        held.close()
+    assert len(boxes) == 1 and len(logs) == 1
+    assert logs[0][0] == "launch.log"
+    title, msg = boxes[0]
+    assert "没有响应" in msg and app.STUCK_TOOL.get(sys.platform, app.STUCK_TOOL["win32"])["zh"] in msg and "{tool}" not in msg
+
+
+def test_no_dialog_when_existing_window_comes_up(isolated, monkeypatch):
+    boxes = []
+    monkeypatch.setattr(app, "_message_box", lambda *a: boxes.append(a))
+    monkeypatch.setattr(app, "_try_instance_lock", lambda: None)
+    monkeypatch.setattr(app, "_ping_show", lambda timeout=1.0: True)
+    assert app.claim_instance(wait=5) is False
+    assert not boxes
+
+
+def test_stuck_message_all_languages():
+    for plat, tools in app.STUCK_TOOL.items():
+        for lang in ("zh", "en", "es", "ja", "ko"):
+            title, body = app.STUCK_MSG[lang]
+            text = body.format(tool=tools[lang])
+            assert title and "Seamstress" in text and tools[lang] in text
+
+
+def test_ui_lang_reads_settings_without_writing(tmp_path, monkeypatch):
+    p = tmp_path / "settings.json"
+    p.write_text(json.dumps({"language": "ja"}), encoding="utf-8")
+    monkeypatch.setattr(app.config_mod, "settings_path", lambda: str(p))
+    before = p.read_bytes()
+    assert app._ui_lang() == "ja"
+    assert p.read_bytes() == before
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="命名互斥量只在 Windows 上有")
+def test_windows_mutex(monkeypatch):
+    """Windows 分支：同名互斥量第二次拿 → None（已有一个在跑）；第一个关掉后能重新拿到。"""
+    import ctypes
+    monkeypatch.setattr(app, "LOCK_NAME", f"Local\\Seamstress-Test-{os.getpid()}")
+    h1 = app._try_instance_lock()
+    assert h1 not in (None, False)
+    assert app._try_instance_lock() is None
+    ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(h1))
+    h2 = app._try_instance_lock()
+    assert h2 not in (None, False)
+    ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(h2))

@@ -1897,8 +1897,65 @@ def claim_instance(wait: float = 20.0, poll: float = 0.25) -> bool:
         if _ping_show():
             return False
         if time.monotonic() >= deadline:
+            _stuck_instance(wait)
             return False
         time.sleep(poll)
+
+
+STUCK_MSG = {   # 老进程攥着锁但叫不应：用户点了没反应，必须告诉他为什么、怎么办
+    "zh": ("Seamstress 打不开", "Seamstress 已经在后台运行，但没有响应。\n\n请在{tool}里结束「Seamstress」，然后再打开。"),
+    "en": ("Seamstress can't open", "Seamstress is already running in the background but isn't responding.\n\n"
+                                    "Please end \"Seamstress\" in {tool}, then open it again."),
+    "es": ("Seamstress no se puede abrir", "Seamstress ya se está ejecutando en segundo plano, pero no responde.\n\n"
+                                           "Cierra «Seamstress» en {tool} y vuelve a abrirlo."),
+    "ja": ("Seamstress を開けません", "Seamstress はバックグラウンドで動いていますが、応答がありません。\n\n"
+                                    "{tool}で「Seamstress」を終了してから、もう一度開いてください。"),
+    "ko": ("Seamstress를 열 수 없습니다", "Seamstress가 백그라운드에서 실행 중이지만 응답하지 않습니다.\n\n"
+                                       "{tool}에서 'Seamstress'를 종료한 뒤 다시 열어 주세요."),
+}
+STUCK_TOOL = {
+    "win32": {"zh": "任务管理器", "en": "Task Manager", "es": "el Administrador de tareas", "ja": "タスク マネージャー",
+              "ko": "작업 관리자"},
+    "darwin": {"zh": "“活动监视器”", "en": "Activity Monitor", "es": "el Monitor de Actividad", "ja": "アクティビティモニタ",
+               "ko": "활성 상태 보기"},
+}
+
+
+def _ui_lang() -> str:
+    """弹框用的语言：先看设置里选的界面语言，没有就看系统语言，都认不出用英文。"""
+    try:
+        with open(config_mod.settings_path(), encoding="utf-8") as f:     # 只读，不走 load()（它会迁移、回写）
+            lang = str((json.load(f) or {}).get("language") or "")
+        if lang in STUCK_MSG:
+            return lang
+    except Exception:
+        pass
+    code = ""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            import locale
+            code = locale.windows_locale.get(ctypes.windll.kernel32.GetUserDefaultUILanguage(), "")
+        else:
+            import locale
+            code = os.environ.get("LANG", "") or (locale.getlocale()[0] or "")
+            if sys.platform == "darwin" and not code:
+                code = subprocess.run(["defaults", "read", "-g", "AppleLocale"], capture_output=True,
+                                      text=True, timeout=2).stdout
+    except Exception:
+        pass
+    code = code.strip().lower()[:2]
+    return code if code in STUCK_MSG else "en"
+
+
+def _stuck_instance(waited: float):
+    """等满了还叫不出老窗口：写日志 + 弹系统提示框，不能让用户点了没反应。"""
+    _crash_report(f"launch: another Seamstress holds the single-instance lock but did not answer /api/show "
+                  f"within {waited:.0f}s; this launch exits", name="launch.log")
+    lang = _ui_lang()
+    title, body = STUCK_MSG[lang]
+    tool = STUCK_TOOL.get(sys.platform, STUCK_TOOL["win32"])[lang]
+    _message_box(title, body.format(tool=tool))
 
 
 def register_url_scheme():
@@ -1917,14 +1974,14 @@ def register_url_scheme():
         log.debug("注册 seamstress:// 失败：%s", e)
 
 
-def _crash_report(exc_text: str) -> str:
+def _crash_report(exc_text: str, name: str = "crash.log") -> str:
     """把错误写进日志文件，返回文件路径。"""
     path = ""
     for d in (os.path.join(os.path.expanduser("~"), "Music", "Seamstress"),
               os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "Seamstress")):
         try:
             os.makedirs(d, exist_ok=True)
-            path = os.path.join(d, "crash.log")
+            path = os.path.join(d, name)
             with open(path, "a", encoding="utf-8") as f:
                 import time
                 f.write(f"\n===== {time.strftime('%Y-%m-%d %H:%M:%S')} =====\n{exc_text}\n")
@@ -1934,16 +1991,20 @@ def _crash_report(exc_text: str) -> str:
     return path
 
 
-def _error_dialog(msg: str):
+def _message_box(title: str, msg: str):
+    """系统原生提示框（Windows MessageBox / Mac osascript），出错就算了。"""
     try:
         if sys.platform == "win32":
             import ctypes
-            ctypes.windll.user32.MessageBoxW(None, msg, "Seamstress 启动失败", 0x10)
+            ctypes.windll.user32.MessageBoxW(None, msg, title, 0x10 | 0x10000)     # MB_ICONERROR | MB_SETFOREGROUND
         elif sys.platform == "darwin":
-            import subprocess
-            subprocess.run(["osascript", "-e", f'display alert "Seamstress 启动失败" message {json.dumps(msg)}'])
+            subprocess.run(["osascript", "-e", f'display alert {json.dumps(title)} message {json.dumps(msg)}'])
     except Exception:
         pass
+
+
+def _error_dialog(msg: str):
+    _message_box("Seamstress 启动失败", msg)
 
 
 def main():
