@@ -74,13 +74,14 @@ D_NAMES.push('eq-put', 'eq-fx', 'eq-frame', 'eq-master', 'eq-burst');   // R-004
 // R-007 PR A（V4.1 §7 冻结；区间拆成具名单值）：MO.D.exitPage / exitBar / exitTitle / enterPage / enterPageDelay / enterTitle /
 // enterTitleDelay / sew / link / linkReveal / breath。值只在 :root 的 --d-* 里（这里只登记名字，测试核对两边一一对应）
 D_NAMES.push('exit-page', 'exit-bar', 'exit-title', 'enter-page', 'enter-page-delay', 'enter-title', 'enter-title-delay', 'sew', 'link', 'link-reveal', 'breath');
+D_NAMES.push('theme');                    // R-007 PR A（B2）：主题底色交叉淡化 MO.D.theme（--d-theme 360ms；V4.1 的 360 不改 --d-slow）
 const D = {};
 const readD = () => {
   const cs = getComputedStyle(document.documentElement);
   const ms = v => { v = (v || '').trim(); const m = /^var\(--d-([a-z-]+)\)$/.exec(v); if (m) return ms(cs.getPropertyValue('--d-' + m[1]));
     return v.endsWith('ms') ? parseFloat(v) : v.endsWith('s') ? parseFloat(v) * 1000 : NaN; };
   for (const n of D_NAMES) D[n.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = ms(cs.getPropertyValue('--d-' + n));
-  D.stagger = ms(cs.getPropertyValue('--stagger')); D.idleAfter = ms(cs.getPropertyValue('--idle-after'));
+  D.stagger = ms(cs.getPropertyValue('--stagger')); D.staggerCard = ms(cs.getPropertyValue('--stagger-card')); D.idleAfter = ms(cs.getPropertyValue('--idle-after'));
   // WAAPI / CSS 用的缓动字符串，直接取 :root 的 --ease-*（Tester 重要 2：JS 里不再重写 cubic-bezier）
   for (const n of ['out', 'in-out', 'drawer', 'emph', 'exit', 'sew', 'pop', 'spring', 'link'])
     EC[n.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = (cs.getPropertyValue('--ease-' + n) || '').trim() || 'linear';
