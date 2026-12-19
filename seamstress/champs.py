@@ -102,6 +102,35 @@ def flash_slot(obj) -> int:
     return 0
 
 
+VARIANT_MIN_ID = 10000            # 正式英雄 id 都在这以下；客户端表里 6 万多的是同一英雄的模式变体（如怀旧服 Jade_Alistar = 60012）
+_VARIANTS: dict = {}               # 变体 id → 正式英雄 id（目录加载时更新；对局里出现变体 id 时按正式英雄记）
+
+
+def canonical(cid) -> int:
+    """英雄 id 规范化：模式变体（怀旧服等）→ 对应的正式英雄；别的原样。"""
+    try:
+        c = int(cid or 0)
+    except (TypeError, ValueError):
+        return 0
+    return _VARIANTS.get(c, c)
+
+
+def split_variants(rows: list) -> tuple:
+    """(正式英雄, {变体 id: 正式 id})。变体 = id ≥ VARIANT_MIN_ID，且能对上一个正式英雄（同名，或别名去掉前缀后相同）；
+    对不上的变体也不进目录（不会成为单独的英雄成就）。"""
+    base = [c for c in rows if c["id"] < VARIANT_MIN_ID]
+    by_name = {c["name"]: c["id"] for c in base}
+    by_alias = {c["alias"].lower(): c["id"] for c in base if c["alias"]}
+    var = {}
+    for c in rows:
+        if c["id"] < VARIANT_MIN_ID:
+            continue
+        b = by_name.get(c["name"]) or by_alias.get(c["alias"].split("_", 1)[-1].lower())
+        if b:
+            var[c["id"]] = b
+    return base, var
+
+
 def _clean(rows) -> list[dict]:
     out, seen = [], set()
     for c in rows or []:
@@ -124,8 +153,16 @@ def _clean(rows) -> list[dict]:
 class Catalog:
     """英雄目录（只读视图）。"""
 
-    def __init__(self, rows=(), source: str = "none", t: int = 0):
-        self.rows = _clean(rows)
+    def __init__(self, rows=(), source: str = "none", t: int = 0, variants=None):
+        self.rows, var = split_variants(_clean(rows))
+        for k, v in (variants or {}).items():       # 缓存里存的变体表（目录里已经没有变体行了）
+            try:
+                if int(v) in {c["id"] for c in self.rows}:
+                    var.setdefault(int(k), int(v))
+            except (TypeError, ValueError):
+                continue
+        self.variants = var
+        _VARIANTS.update(var)
         self.source = source          # lcu | cache | none
         self.t = t
         self.by_id = {c["id"]: c for c in self.rows}
@@ -195,7 +232,8 @@ def save_cache(path: str, cat: Catalog) -> None:
     with _lock:
         try:
             with open(tmp, "w", encoding="utf-8") as f:
-                json.dump({"v": 1, "t": cat.t, "champs": cat.rows}, f, ensure_ascii=False, separators=(",", ":"))
+                json.dump({"v": 1, "t": cat.t, "champs": cat.rows, "variants": {str(k): v for k, v in cat.variants.items()}},
+                          f, ensure_ascii=False, separators=(",", ":"))
             os.replace(tmp, path)
         except OSError:
             log.warning("保存英雄目录缓存失败", exc_info=True)
@@ -208,7 +246,8 @@ def load_cache(path: str) -> Catalog | None:
         rows = d.get("champs") if isinstance(d, dict) else None
         if not rows:
             return None
-        return Catalog(rows, "cache", int(d.get("t") or 0))
+        var = d.get("variants") if isinstance(d.get("variants"), dict) else None
+        return Catalog(rows, "cache", int(d.get("t") or 0), var)
     except Exception:
         return None
 
