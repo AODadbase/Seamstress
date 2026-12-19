@@ -3468,19 +3468,22 @@ def render_subdims(row: dict, dims: list, lang: str = "zh", info: dict | None = 
         ty = cv.ty
         text, text2, muted, gold = cv.c("text"), cv.c("text2"), cv.c("muted"), cv.c("gold")
         line, strong = cv.a("white", S["line_a"]), cv.a("white", S["line_strong_a"])
-        first = row["scored"] and row["rank"] == 1
+        first = bool(row["scored"] and row.get("rank") == 1)
         if row["me"]:
             cv.rect(3, 3, 6, D["head"] - 4, cv.c("lavender"))
-        cv.text(20, 15, str(row["rank"]) if row["scored"] and row["rank"] else "–", md, gold if first else text2, "num", 600, "m")
+        # rank = None：不是一局里的名次（/最近对战 的多局均值），不画名次栏，名字顶到左边
+        nx = 14 if row.get("rank") is None else 34
+        if row.get("rank") is not None:
+            cv.text(20, 15, str(row["rank"]) if row["scored"] and row["rank"] else "–", md, gold if first else text2, "num", 600, "m")
         page_lab = tx["subdims"] + (f" {pi + 1} / {len(pages)}" if len(pages) > 1 else "")
         wl = cv.text(536, 15, page_lab, xs, muted, "num", anchor="r")
         name, alt = ty.name(row["name"], row["champion"], lang)
         role = tx["bot"] if row.get("bot") else ROLE_SHORT[lang].get(row["role"], "")
         sub = " · ".join(x for x in (row["champion"], role) if x)
         tag_w = ty.width(tx["me"], xs) + 8 + 6 if row["me"] else 0
-        room = 536 - wl - 16 - 34
+        room = 536 - wl - 16 - nx
         nm = ty.fit(name, sm, max(60, room - tag_w - min(ty.width(sub, xs) + 10, 150)), weight=REPORT_FONTS["name_weight"])
-        x = 34 + cv.text(34, 15, nm, sm, muted if alt else (cv.c("gwen_hi") if row["me"] else text), weight=REPORT_FONTS["name_weight"])
+        x = nx + cv.text(nx, 15, nm, sm, muted if alt else (cv.c("gwen_hi") if row["me"] else text), weight=REPORT_FONTS["name_weight"])
         if row["me"]:
             x += 6 + _me_tag(cv, x + 6, 15, tx["me"], xs, 17, cv.face)
         if sub and 536 - wl - 16 - (x + 10) > 40:

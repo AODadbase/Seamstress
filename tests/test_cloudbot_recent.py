@@ -275,7 +275,8 @@ def test_full_lookup_member():
     run(s.handle(job()))
     (app, tok, text, v2, image), = s.discord.edits                 # 10 场：几秒钟，直接一条结果（不先回"正在查"）
     assert tok == "tok" and v2 and "Ahri#NA1 · 排位 · 最近 10 场" in text and "6 胜 4 负" in text and "综合评分" in text
-    assert image and image[:8] == b"\x89PNG\r\n\x1a\n" and len(image) <= 1 << 20
+    # 第一张 = 走势 + 雷达，后面 = 维度明细（峡谷两页）；每张 ≤ 1 MB
+    assert isinstance(image, list) and len(image) == 3 and all(x[:8] == b"\x89PNG\r\n\x1a\n" and len(x) <= 1 << 20 for x in image)
     assert ("ids", ME, "na1", 10, None, "ranked") in riot.calls and not any(c[0] == "account" for c in riot.calls)
     assert len([c for c in riot.calls if c[0] == "timeline"]) == 10            # 每局都取时间线（和战报同一份输入）
     # 同一局再查（任何人）：不再打 Riot
@@ -669,3 +670,40 @@ def test_reconnect_sends_ack_and_done_on_the_new_socket():
 
     asyncio.run(main())
     assert got["done"] == ["a" * 16] and got["conns"] == 2
+
+
+# ---------------------------------------------------------------- 雷达标分 + 小维度明细（George 12-19 晚）
+def test_subdims_are_averaged_over_games():
+    m, tl = FIX["match"], FIX["timeline"]
+    r1 = R.rows_of(copy.deepcopy(m), copy.deepcopy(tl), "zh")[ME]
+    r2 = copy.deepcopy(r1)
+    d0 = next(iter(r2["subs"]))
+    mid, v, sc = r2["subs"][d0][0]
+    r2["subs"][d0] = ((mid, v * 3, min(1.0, sc / 2)),) + tuple(r2["subs"][d0][1:])
+    avg = R.subs_avg([r1, r2, {"skip": True}, row(remake=True)])
+    got = next(x for x in avg[d0] if x[0] == mid)
+    assert got[1] == pytest.approx(v * 2) and got[2] == pytest.approx((sc + min(1.0, sc / 2)) / 2)
+    dims = R.dims_of([r1, r2], "zh")
+    assert [d["axis"] for d in dims] == [d for d in R.score8.DIMS if d in r1["subs"]]
+    assert all(sb["score_display"] is not None and sb["raw_text"] for d in dims for sb in d["subs"])
+
+
+def test_discord_edit_uploads_every_image_in_order():
+    class S:
+        def __init__(self):
+            self.calls = []
+
+        def patch(self, url, **kw):
+            self.calls.append(kw)
+
+            class Res:
+                status_code = 200
+            return Res()
+    sess = S()
+    assert R.Discord(sess).edit("1", "tok", "hi", True, [b"a", b"b", b"c"])
+    kw = sess.calls[0]
+    body = json.loads(kw["data"]["payload_json"])
+    assert [f[0] for f in kw["files"].values()] == ["recent-0.png", "recent-1.png", "recent-2.png"]
+    assert body["attachments"] == [{"id": i, "filename": f"recent-{i}.png"} for i in range(3)]
+    gal = [c for c in body["components"][0]["components"] if c["type"] == 12]
+    assert [g["items"][0]["media"]["url"] for g in gal] == [f"attachment://recent-{i}.png" for i in range(3)]

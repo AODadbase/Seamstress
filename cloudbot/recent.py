@@ -46,7 +46,7 @@ ACK_EVERY_S = 60.0                  # 任务进行中每隔这么久 ack 一次�
 COOLDOWN_TIERS = ((10, 60), (20, 120), (30, 300), (50, 600), (100, 1200))   # 场次 ≤ n → 冷却秒数
 BIG = 20                            # 超过这么多场 = 大任务（全局同时一个）
 MAX_ACTIVE = 4
-CACHE_MAX = 3000
+CACHE_MAX = 800                     # 每局十个人的行（含小维度，约 50 KB / 局）→ 最多约 40 MB
 STREAK_MAX = 20                     # 胜负条最多画几格
 PING_S = 30.0
 SILENT_S = 75.0                     # 这么久没收到任何消息（含 pong）→ 重连
@@ -197,7 +197,7 @@ def _num(v):
 def _raw_row(p: dict) -> dict:
     return {"win": bool(p.get("win")), "k": int(p.get("kills") or 0), "d": int(p.get("deaths") or 0), "a": int(p.get("assists") or 0),
             "champ": str(p.get("championName") or "?"), "role": str(p.get("teamPosition") or p.get("individualPosition") or ""),
-            "total": None, "six": {}}
+            "total": None, "six": {}, "subs": {}}
 
 
 def rows_of(match: dict, timeline: dict | None = None, lang: str = "zh") -> dict:
@@ -231,6 +231,9 @@ def rows_of(match: dict, timeline: dict | None = None, lang: str = "zh") -> dict
         total = _num(getattr(pl, "total", None))
         if total and total > 0:
             row["total"], row["six"] = total, six
+            # 小维度（维度明细图用）：{维: ((id, 原值, 0–1 分), …)}，元组省内存（缓存里每局十个人都存）
+            row["subs"] = {d: tuple((str(m), float(v), float(sc)) for m, v, sc in rows_)
+                           for d, rows_ in (getattr(pl, "subs", None) or {}).items() if d in DIM_ORDER and rows_}
         if getattr(pl, "role", "") and not row["role"]:
             row["role"] = pl.role
     return out
@@ -333,29 +336,34 @@ def render(s: dict, who: str, mode: str, lang: str, missing: int = 0, partial: t
 
 
 # ---------------------------------------------------------------- Discord（交互 token 改写回复）
-IMG = "recent.png"
+IMG = "recent-{i}.png"
+MAX_IMAGES = 4
 
 
 class Discord:
     def __init__(self, session=None):
         self.s = session or requests.Session()
 
-    def edit(self, app: str, token: str, text: str, v2: bool = True, image: bytes | None = None) -> bool:
-        """改写 deferred 回复。image → 一起上传（Components v2 的媒体画廊引用 attachment://recent.png）；
-        每次改写都带完整的 attachments 列表 = 换掉上一张图。"""
+    def edit(self, app: str, token: str, text: str, v2: bool = True, image=None) -> bool:
+        """改写 deferred 回复。image = 一张 PNG 或几张的列表（第一张 = 走势 + 雷达，后面 = 维度明细），一起上传，
+        Components v2 的媒体画廊按顺序引用 attachment://recent-<i>.png（一张一行，竖着排）；每次改写都带完整的
+        attachments 列表 = 换掉上一次的图。"""
         url = f"{DISCORD_API}/webhooks/{app}/{token}/messages/@original"
+        imgs = [x for x in (image if isinstance(image, (list, tuple)) else [image]) if x][:MAX_IMAGES]
+        names = [IMG.format(i=i) for i in range(len(imgs))]
         if v2:
             inner = [{"type": 10, "content": text[:3900]}]
-            if image:
-                inner.append({"type": 12, "items": [{"media": {"url": f"attachment://{IMG}"}}]})
+            for nm in names:                              # 每张单独一个画廊：竖着一张一张排（同一个画廊会拼成网格）
+                inner.append({"type": 12, "items": [{"media": {"url": f"attachment://{nm}"}}]})
             body = {"flags": F_V2, "components": [{"type": 17, "components": inner}]}
         else:
             body = {"content": text[:1990]}
         body["allowed_mentions"] = {"parse": []}
-        body["attachments"] = [{"id": 0, "filename": IMG}] if image else []
+        body["attachments"] = [{"id": i, "filename": nm} for i, nm in enumerate(names)]
         try:
-            if image:
-                r = self.s.patch(url, data={"payload_json": json.dumps(body)}, files={"files[0]": (IMG, image, "image/png")}, timeout=20)
+            if imgs:
+                files = {f"files[{i}]": (nm, b, "image/png") for i, (nm, b) in enumerate(zip(names, imgs))}
+                r = self.s.patch(url, data={"payload_json": json.dumps(body)}, files=files, timeout=30)
             else:
                 r = self.s.patch(url, json=body, timeout=10)
             if r.status_code == 400 and v2:              # 万一 deferred 消息不让改成 Components v2：退回纯文字 + 图
@@ -577,11 +585,12 @@ class Recent:
         loop = asyncio.get_running_loop()
         s = summarize(rows)
         text = render(s, who, mode, lang, missing=missing, partial=partial, capped=capped)
-        image = None
+        images = []
         if s["n"]:                                        # 全是重开 / 拿不到：只发一句话，不发空图
-            image = await loop.run_in_executor(self.work_pool, recent_chart.render, [series_of(rows, who)], lang,
-                                               partial if partial and not capped else None)
-        await edit(text, image)
+            main = await loop.run_in_executor(self.work_pool, recent_chart.render, [series_of(rows, who)], lang,
+                                              partial if partial and not capped else None)
+            images = ([main] if main else []) + await loop.run_in_executor(self.work_pool, subdims_png, rows, who, mode, lang)
+        await edit(text, images or None)
 
     async def compute(self, job: dict) -> str:
         """测试 / 调试用：跑一遍，返回最后一次改写的文字。"""
@@ -631,6 +640,47 @@ def count_of(job: dict, max_count: int) -> int:
     except (TypeError, ValueError):
         n = COUNT
     return max(COUNT_MIN, min(int(max_count), n))
+
+
+def subs_avg(rows: list) -> dict:
+    """rows → 每个小维度在有这一项的那些局里的平均：{维: [(id, 平均原值, 平均 0–1 分)]}（score8.METRICS 的顺序）。"""
+    acc: dict = {}
+    for r in rows:
+        if r.get("skip") or r.get("remake") or r.get("total") is None:
+            continue
+        for d, items in (r.get("subs") or {}).items():
+            for mid, v, sc in items:
+                a = acc.setdefault(d, {}).setdefault(mid, [0.0, 0.0, 0])
+                a[0] += v
+                a[1] += sc
+                a[2] += 1
+    order = {m.id: i for i, m in enumerate(score8.METRICS)}
+    return {d: [(mid, a[0] / a[2], a[1] / a[2]) for mid, a in sorted(ms.items(), key=lambda kv: order.get(kv[0], 99))]
+            for d, ms in acc.items()}
+
+
+def dims_of(rows: list, lang: str) -> list:
+    """维度明细图的输入（和战报的 players[].dims 同一个结构，score8.dims_detail 生成）：维度分 = 八维均分，小项 = 各局平均。"""
+    s = summarize(rows)
+    subs = subs_avg(rows)
+    axes = [d for d in score8.DIMS if d in s["dims"] and subs.get(d)]
+    return score8.dims_detail(subs, s["dims"], axes, (), lang)
+
+
+def subdims_png(rows: list, who: str, mode: str, lang: str) -> list:
+    """维度明细图（charts.render_subdims，和战报同一套版式）：峡谷一般 2 页、大乱斗 1 页；画不出来 → []。"""
+    from seamstress import charts
+    dims = dims_of(rows, lang)
+    if not dims:
+        return []
+    n = sum(1 for r in rows if not r.get("skip") and not r.get("remake"))
+    head = {"rank": None, "scored": False, "me": False, "name": who, "role": "",
+            "champion": (f"{MODES[mode]['zh']} · 最近 {n} 场均值" if lang == "zh" else f"{MODES[mode]['en']} · avg of {_games_en(n)}")}
+    try:
+        return charts.render_subdims(head, dims, lang) or []
+    except Exception:
+        log.warning("/最近对战：维度明细图出错", exc_info=True)
+        return []
 
 
 def series_of(rows: list, name: str, color: str = "gwen_hi") -> dict:
