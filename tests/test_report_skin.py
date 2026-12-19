@@ -149,7 +149,9 @@ def test_decoration_stays_in_header_and_frame(reps, monkeypatch, kw):
     monkeypatch.setattr(charts, "_result_mark", mark)
     for tid in ("hf_quilt_wall", "hf_scissor_dance", "hf_couture"):
         charts.render_card(rows, head, "zh", curve, skin=None, **kw)
-        charts.render_card(rows, head, "zh", curve, skin=RS.Skin(tid), **kw)
+        # ③a 期：试点钻石（hf_couture）在 Discord 横版上另有钻石画布（底布 / 外框，tests/test_report_diamond.py）；
+        # 这里量的是铂金画法（plain），本机小窗本来就是它
+        charts.render_card(rows, head, "zh", curve, skin=RS.Skin(tid, plain=True), **kw)
         a, b = cvs[-2].out, cvs[-1].out
         k = charts.SCALE
         edge = round(3 * k)                                                   # 细边 1.5u + 缩放（Lanczos）的拖尾
