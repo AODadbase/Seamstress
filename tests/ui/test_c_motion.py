@@ -64,6 +64,13 @@ def manual(P):
     P.js("() => { window.__moManual = true; }")
 
 
+# 状态由测试自己喂：index.html 每 250ms 的轮询也调 MUSIC.onState，在途的旧回包会在测试刚喂完新状态后把它改回去（偶发）。
+# 逐帧的用例把轮询入口换成空函数，测试直接调原来的 onState（index.html 自己的 playing 变量照常由轮询更新，卡片的 .active 不受影响）。
+OWN = "() => { if (!window.__os) { window.__os = MUSIC.onState; MUSIC.onState = () => {}; } }"
+FEED = "(d) => { (window.__os || MUSIC.onState)(d); document.getAnimations().forEach(a => a.pause()); }"
+FEED_RT = "(d) => (window.__os || MUSIC.onState)(d)"
+
+
 def frames(P, probe, n, step=16):
     """t = 0（触发后、暂停以后）起，每 step ms 取一次 probe；共 n + 1 帧。"""
     out = [P.js(probe)]
@@ -143,10 +150,10 @@ TITLE = """() => { const g = document.querySelector('#mstrip .ms-ghost'), t = do
 def test_title_switch_never_doubled(env, motion, kind):
     st = playing()
     P, _ = open_page(env, motion=motion, state=st)
-    manual(P)
+    manual(P); P.js(OWN)
     for n in range(1, 3):                               # 连换两次（第二次时上一次已经走完）
         st["data"].update(track=f"Song {n}", **({"playing": ["matchmaking", "lobby"][n - 1]} if kind == "scene" else {}))
-        P.js("(d) => { MUSIC.onState(d); document.getAnimations().forEach(a => a.pause()); }", st["data"])
+        P.js(FEED, st["data"])
         f0 = P.js(TITLE)
         assert f0["text"] == f"Song {n}" and f0["ghost"] == f"Song {n - 1}" and f0["old"] == 1 and f0["new"] == 0, f0
         fr = frames(P, TITLE, 40)
@@ -194,9 +201,10 @@ BR = """(t) => { MUSIC.tick(t, {energy: .5, pulse: .5, accent: '#E8C77A'}); cons
 def game_page(env, motion, w=1440):
     st = playing("lobby", game=True)
     P, _ = open_page(env, motion=motion, state=st, w=w)
+    P.js(OWN)
     for sc in ("rift", "dragon"):
         st["data"].update(playing=sc, track=sc)
-        P.js("(d) => MUSIC.onState(d)", st["data"])
+        P.js(FEED_RT, st["data"])
     P.p.wait_for_function("() => document.querySelectorAll('#mstrip .ms-seg').length === 3 && !document.querySelector('#ms-game').hidden")
     P.js(HOLD)                                                     # 停掉 index.html 的 rAF，由测试喂 MUSIC.tick（确定的时刻）
     P.p.wait_for_timeout(100)
@@ -215,7 +223,7 @@ def test_breath_full_scales_and_fades(env):
     assert all(f["op"] == 0 for f in fr[14:20])                          # 后 30% 不显示
     # 暂停：收起（rAF 停了，render 那一刻收）
     st["data"].update(paused=True)
-    P.js("(d) => MUSIC.onState(d)", st["data"])
+    P.js(FEED_RT, st["data"])
     r = P.js("() => { const b = document.querySelector('#mstrip .ms-seg:last-child .ms-br'); return [b.style.opacity, b.style.transform]; }")
     assert r == ["0", ""], r
     P.close()
@@ -255,9 +263,9 @@ LINK = """() => { const g = document.querySelector('.mo-layer .ms-link'); if (!g
 def test_link_from_card_to_rail_full(env):
     st = playing()
     P, _ = open_page(env, motion="full", state=st)
-    manual(P)
+    manual(P); P.js(OWN)
     st["data"].update(playing="dragon", track="Song 1")
-    P.js("(d) => { MUSIC.onState(d); document.getAnimations().forEach(a => a.pause()); }", st["data"])
+    P.js(FEED, st["data"])
     D = P.js("() => ({link: MO.D.link, rev: MO.D.linkReveal, fast: MO.D.fast})")
     fr = frames(P, LINK, D["link"] // 16 + 2)
     assert fr[0] and fr[0]["dash"] == "3 2.4"
@@ -281,8 +289,9 @@ def test_link_from_card_to_rail_full(env):
 def test_link_not_drawn_in_bottom_bar_layout(env, w):
     st = playing()
     P, _ = open_page(env, motion="full", state=st, w=w)
+    P.js(OWN)
     st["data"].update(playing="dragon", track="Song 1")
-    P.js("(d) => MUSIC.onState(d)", st["data"])
+    P.js(FEED_RT, st["data"])
     assert P.js(LINK) is None and P.js("() => !!MUSIC._S.job")         # 歌名照样先退后揭开，只是没有线
     P.close()
 
@@ -290,16 +299,17 @@ def test_link_not_drawn_in_bottom_bar_layout(env, w):
 def test_link_lite_opacity_only_off_none(env):
     st = playing()
     P, _ = open_page(env, motion="lite", state=st)
-    manual(P)
+    manual(P); P.js(OWN)
     st["data"].update(playing="dragon", track="Song 1")
-    P.js("(d) => { MUSIC.onState(d); document.getAnimations().forEach(a => a.pause()); }", st["data"])
+    P.js(FEED, st["data"])
     fr = [f for f in frames(P, LINK, 72) if f]
     assert len({f["w"] for f in fr}) == 1                                 # 不揭开
     assert fr[0]["op"] < .2 and max(f["op"] for f in fr) == 1 and fr[-1]["op"] < .2
     P.close()
     P, _ = open_page(env, motion="off", state=st)
+    P.js(OWN)
     st["data"].update(playing="lobby", track="Song 2")
-    P.js("(d) => MUSIC.onState(d)", st["data"])
+    P.js(FEED_RT, st["data"])
     assert P.js(LINK) is None
     P.close()
 
@@ -362,15 +372,15 @@ def actions(P, st):
     P.js("() => SW.open()"); P.adv(64)
     P.js("() => SW.close()"); P.adv(64)
     st["data"].update(playing="dragon", track="Song 1")
-    P.js("(d) => MUSIC.onState(d)", st["data"]); P.adv(64)
+    P.js(FEED_RT, st["data"]); P.adv(64)
     st["data"].update(track="Song 2")
-    P.js("(d) => MUSIC.onState(d)", st["data"]); P.adv(64)
+    P.js(FEED_RT, st["data"]); P.adv(64)
 
 
 def test_off_has_no_motion_at_all(env):
     st = playing()
     P, _ = open_page(env, motion="off", state=st)
-    manual(P)
+    manual(P); P.js(OWN)
     assert P.js(SCAN) == []
     P.js("() => NAV.go('party', 'key')")
     assert P.js(SCAN) == []
@@ -380,10 +390,10 @@ def test_off_has_no_motion_at_all(env):
     assert P.js(SCAN) == []
     P.js("() => SW.close()")
     st["data"].update(playing="dragon", track="Song 1")
-    P.js("(d) => MUSIC.onState(d)", st["data"])
+    P.js(FEED_RT, st["data"])
     assert P.js(SCAN) == []
     st["data"].update(track="Song 2")
-    P.js("(d) => MUSIC.onState(d)", st["data"])
+    P.js(FEED_RT, st["data"])
     assert P.js(SCAN) == []
     assert P.js("() => NAV.busy()") is False
     P.close()
@@ -418,9 +428,9 @@ TF = """() => Object.fromEntries(['#scr-music', '#scr-party', '#sw', '#mstrip .m
 def test_lite_has_no_movement(env):
     st = playing(game=True)
     P, _ = open_page(env, motion="lite", state=st)
-    manual(P)
+    manual(P); P.js(OWN)
     steps = [("() => NAV.go('party', 'key')", None), ("() => NAV.go('music', 'click')", None), ("() => SW.open()", None), ("() => SW.close()", None),
-             ("(d) => MUSIC.onState(d)", dict(st["data"], playing="dragon", track="Song 1")), ("(d) => MUSIC.onState(d)", dict(st["data"], playing="dragon", track="Song 2"))]
+             (FEED_RT, dict(st["data"], playing="dragon", track="Song 1")), (FEED_RT, dict(st["data"], playing="dragon", track="Song 2"))]
     for code, arg in steps:
         if arg:
             st["data"].update(arg)

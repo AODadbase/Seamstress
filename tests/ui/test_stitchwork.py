@@ -344,7 +344,10 @@ def test_flow_schedules_no_raf_unless_music_playing_full(page, state):
     pg.p.wait_for_timeout(1000)                                             # 转场 / 进入动画结束
     pg.js(COUNT_RAF)
     pg.p.wait_for_timeout(2000)
-    assert pg.js("() => window.__raf") == 0
+    if state == "music_lite":                                               # R-007 PR C：lite 放歌时流线 / 音浪按 12fps 走（每秒只排 12 个 rAF）
+        assert 12 <= pg.js("() => window.__raf") <= 30
+    else:
+        assert pg.js("() => window.__raf") == 0
     assert pg.js("() => MO.rafLive()") is False
 
 

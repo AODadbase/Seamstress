@@ -1618,7 +1618,7 @@ addEventListener('resize', resize); resize();
 let last = performance.now(), flowRaf = 0;
 // WS2：机器跟不上 60 帧（rAF 间隔的滑动均值 > 22ms，如 4× 降速 / 软件渲染）时背景线隔帧画一次——省下一半的清屏 + 重画 + 上传，让交互先走
 let tickAt = 0, tickEma = 16.7, tickSkip = false, liteAt = -1e9;
-const LITE_FPS = 12;                             // lite 档的画面帧率（V4.1 §7「简化档帧率 12fps」；是帧率不是时长）
+const LITE_FPS = 12;                             // lite 档的画面帧率（V4.1 §7「简化档帧率 12fps」；是帧率不是时长）：每秒只排 12 个 rAF
 let beatEls = [];
 function beatVars(b, e) { for (const c of beatEls) { c.style.setProperty('--beat', b); c.style.setProperty('--energy', e); } }
 // gate U3 → U4 条件 11（分镜 0.2）：#flow 只在"配乐屏可见 + 正在放歌 + MO.level() != 'off'"时排 rAF；其余时候一帧也不排，
@@ -1647,7 +1647,7 @@ function frame(now, once) {
   if (gate === 'wait') { last = now; flowRaf = requestAnimationFrame(frame); return; }
   const lite = MO.level() === 'lite';
   if (!once && lite) {                            // lite：rAF 照排（停 / 走由同一个门管），只每 1/12 秒画一帧
-    if (now - liteAt < 1000 / LITE_FPS - 4) { flowRaf = requestAnimationFrame(frame); return; }
+    if (now - liteAt < 1000 / LITE_FPS - 16) { flowNext(true); return; }   // rAF 的时间戳是帧开始，可能早于等待到点那一刻：留一帧余量
     liteAt = now;
   }
   if (!once && !lite) {
@@ -1689,7 +1689,12 @@ function frame(now, once) {
     fx.stroke();
   }
   fx.globalAlpha = 1; fx.globalCompositeOperation = 'source-over';
-  if (!once && flowGate() !== 'off') flowRaf = requestAnimationFrame(frame);
+  if (!once && flowGate() !== 'off') flowNext(lite);
+}
+// 下一帧：full = 下一个 rAF；lite = 先等到下一个 1/12 秒（setTimeout，中间不空转 rAF），再排一个 rAF 对齐刷新。flowRaf 只当"已经排了"的标记
+function flowNext(lite) {
+  if (!lite) { flowRaf = requestAnimationFrame(frame); return; }
+  flowRaf = setTimeout(() => { flowRaf = requestAnimationFrame(frame); }, Math.max(0, liteAt + 1000 / LITE_FPS - performance.now()));
 }
 frame(performance.now(), true);                 // 启动时画一帧静态背景
 window.flowReady = true;
