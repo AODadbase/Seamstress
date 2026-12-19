@@ -57,32 +57,100 @@ def test_range_fill_ratio_uses_min_and_max(env, theme):
     P.close()
 
 
+# ---------------- 像素实量（PM review：不许拿产品公式去验产品公式） ----------------
+# 只靠截图：① 测试专用样式把圆点（连同光晕）藏掉，截滑条元素，沿轨道竖直中线找「填充色 → 轨道色」的分界；
+# ② 圆点显示 / 隐藏各截一张同一区域的图，两张图的差就是圆点本身，按差值加权求质心 = 圆点中心。两边都不读 --pf、不套公式。
+HIDE_THUMB = "#setbody .rng input::-webkit-slider-thumb{opacity:0 !important;box-shadow:none !important}"
+
+
+def _png(b):
+    import io
+    from PIL import Image
+    return Image.open(io.BytesIO(b)).convert("RGB")
+
+
+def _d(a, b):
+    return sum((x - y) ** 2 for x, y in zip(a, b)) ** .5
+
+
+def _set(P, i, v):
+    """第 i 条滑条设成 v（触发 input），返回它在视口里的盒子；滑条不在可见分区里就返回 None。"""
+    return P.js("""([i, v]) => {
+      const r = document.querySelectorAll('#setbody .rng input')[i];
+      if (!r || !r.offsetParent) return null;
+      r.value = v; r.dispatchEvent(new Event('input', {bubbles: true}));
+      r.scrollIntoView({block: 'center'});
+      const b = r.getBoundingClientRect();
+      return {min: +r.min, max: +r.max, value: +r.value, x: b.x, y: b.y, w: b.width, h: b.height};
+    }""", [i, v])
+
+
+def _fill_end(P, i, ref, dpr):
+    """圆点藏起来时，中线那一行每个像素按「离填充色 L / 轨道色 R 的远近」折成填充覆盖率，加起来 = 填充终点（CSS px，含抗锯齿的亚像素）。"""
+    L, R = ref
+    img = _png(P.p.locator("#setbody .rng input").nth(i).screenshot(animations="disabled"))
+    y = img.height // 2
+    cov = 0.0
+    for x in range(img.width):
+        c = img.getpixel((x, y))
+        dl, dr = _d(c, L), _d(c, R)
+        cov += dr / (dl + dr) if dl + dr else 1.0
+    return cov / dpr
+
+
+def _thumb_center(P, box, dpr):
+    """同一块区域：圆点显示 / 隐藏各截一张，差值加权质心的 x（CSS px，相对滑条左边）。"""
+    pad = 24
+    clip = {"x": box["x"] - pad, "y": box["y"] + box["h"] / 2 - 14, "width": box["w"] + 2 * pad, "height": 28}
+    P.js("() => document.getElementById('__t_hide').disabled = true")
+    on = _png(P.p.screenshot(clip=clip, animations="disabled"))
+    P.js("() => document.getElementById('__t_hide').disabled = false")
+    off = _png(P.p.screenshot(clip=clip, animations="disabled"))
+    sw = sx = 0.0
+    for yy in range(on.height):
+        for x in range(on.width):
+            d = _d(on.getpixel((x, yy)), off.getpixel((x, yy)))
+            if d > 40:                       # 只要圆点本体（白盘 + 描边），淡光晕不进质心
+                sw += d
+                sx += d * x
+    assert sw > 0, "截图里没找到圆点"
+    return (sx / sw) / dpr - pad
+
+
+@pytest.mark.parametrize("dpr", [1, 2])
 @pytest.mark.parametrize("theme", THEMES)
-def test_opacity_slider_fill_ends_at_thumb_center(env, theme):
-    """在真实像素上量：截图里填充色结束的位置 ≈ 圆点中心（±2px）。"""
-    P = themed(env, theme)
-    found = False
+def test_slider_fill_ends_at_thumb_center_pixels(env, theme, dpr):
+    """在真实像素上量：每个百分比滑条（min=40 的小窗不透明度 + min=0 的音量类），填充色结束的位置 = 圆点中心（±2px）。"""
+    P = TS.page(env, motion="off", dpr=dpr)
+    if theme:
+        P.js("(v) => THEME.apply(v, {instant: true})", theme)
+    P.js("(css) => { const s = document.createElement('style'); s.id = '__t_hide'; s.textContent = css; document.head.append(s); }", HIDE_THUMB)
+    seen, bad = {}, []
     for sec in P.js("() => SECS"):
         TS.open_sec(P, sec)
-        idx = P.js("() => [...document.querySelectorAll('#setbody .rng input')].findIndex(r => +r.min === 40)")
-        if idx is None or idx < 0:
-            continue
-        found = True
-        for v in (40, 85, 100):
-            res = P.js("""([i, v]) => {
-              const r = document.querySelectorAll('#setbody .rng input')[i];
-              r.value = v; r.dispatchEvent(new Event('input', {bubbles: true}));
-              const w = r.getBoundingClientRect().width, f = (v - 40) / 60;
-              const css = getComputedStyle(r).backgroundImage;
-              return {css, w, thumb: 8 + (w - 16) * f};
-            }""", [idx, v])
-            # 渐变终点写成 calc(8px + (100% - 16px) * --pf)，浏览器解析后应等于圆点中心
-            assert "calc" in res["css"] or "px" in res["css"], res
-            assert "calc(" in res["css"] and "var(--p)" not in res["css"], res        # 每套主题都按 --pf 算终点（不是旧的 --p）
-            pf = P.js("(i) => +getComputedStyle(document.querySelectorAll('#setbody .rng input')[i].parentElement).getPropertyValue('--pf')", idx)
-            end = 8 + (res["w"] - 16) * pf
-            assert abs(end - res["thumb"]) < 2, (v, end, res)
-        break
-    assert found, "没找到 min=40 的「小窗不透明度」滑条"
+        n = P.js("() => document.querySelectorAll('#setbody .rng input').length")
+        for i in range(n):
+            box = _set(P, i, 50)
+            if box is None:
+                continue
+            lo, hi = box["min"], box["max"]
+            # 参考色：取中间值，两头一定一头是填充、一头是轨道（新旧代码都成立），各取中线上离圆角 3px 的像素
+            _set(P, i, (lo + hi) // 2)
+            img = _png(P.p.locator("#setbody .rng input").nth(i).screenshot(animations="disabled"))
+            y = img.height // 2
+            ref = (img.getpixel((3 * dpr, y)), img.getpixel((img.width - 1 - 3 * dpr, y)))
+            assert _d(*ref) > 20, (sec, i, ref)            # 填充色和轨道色要分得开，否则分界量不出来
+            vals = (40, 85, 100) if lo == 40 else (0, 50, 100)
+            for v in vals:
+                box = _set(P, i, v)
+                end = _fill_end(P, i, ref, dpr)
+                ctr = _thumb_center(P, box, dpr)
+                seen[(sec, i, lo)] = True
+                if abs(end - ctr) > 2:
+                    bad.append({"sec": sec, "i": i, "min": lo, "v": v, "fill_end": round(end, 2), "thumb": round(ctr, 2), "w": box["w"]})
+    assert not bad, bad
+    mins = {k[2] for k in seen}
+    assert 40 in mins, "没找到 min=40 的「小窗不透明度」滑条"
+    assert 0 in mins, "没找到 min=0 的滑条"
     assert not P.errs
     P.close()

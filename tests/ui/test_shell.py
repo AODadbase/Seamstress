@@ -39,13 +39,13 @@ def env():
     srv.terminate()
 
 
-def page(env, w=1440, h=900, lang="zh", motion="full", **stub):
+def page(env, w=1440, h=900, lang="zh", motion="full", dpr=1, **stub):
     b, port = env
     st = {"preset_list": T.fx("preset_list.one"), "preset_diff": T.fx("preset_diff.ok"), "preset_apply": T.fx("preset_apply.ok"),
           "preset_undo": T.fx("preset_undo.ok"), "preset_save": T.fx("preset_save.ok"), "preset_rename": T.fx("preset_rename.ok"),
           "preset_delete": T.fx("preset_delete.ok"), "reset": T.fx("reset.ok"), "library": {"ok": True, "data": {"songs": {}, "playlists": {}, "scenes": {}}}}
     st.update(stub)
-    P = E.Page(b, port, None, w=w, h=h, lang=lang, motion=motion, stub=st)
+    P = E.Page(b, port, None, w=w, h=h, lang=lang, motion=motion, stub=st, dpr=dpr)
     P.dialogs = []
     P.p.on("dialog", lambda d: (P.dialogs.append(d.message), d.dismiss()))      # 原生 confirm / prompt 一个都不许出现
     return P
