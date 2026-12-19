@@ -153,6 +153,7 @@ function after(paths, lang0) {
   try { renderDc(); } catch (e) {}
   try { applyDebug(); } catch (e) {}
   try { MO.sync(); } catch (e) {}
+  try { if (window.THEME) THEME.sync(); } catch (e) {}   // R-007 PR A：general.ui_theme（设置页已经先套上了，这里只对齐）
   try { if (window.TFRAME) TFRAME.sync(); } catch (e) {}   // 2.2 UI：称号外框（general.title_frame）
   if (paths.some(p => /^moments\.|^general\.(show_|player$|language$)/.test(p))) { try { loadMoments(); } catch (e) {} }
   if (paths.includes('general.language') && SET.general.language && SET.general.language !== lang0) {

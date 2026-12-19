@@ -62,6 +62,7 @@ const E = {
   // 与 :root 的 --ease-* 一一对应（SKILL §2.2）。U3 起旧动效 #1–#8 也只用这些名字（原来的 oc / ic / ioc / ios 已删除）
   out: bez(.23, 1, .32, 1), inOut: bez(.77, 0, .175, 1), drawer: bez(.32, .72, 0, 1), emph: bez(.05, .7, .1, 1),
   exit: bez(.3, 0, .8, .15), sew: bez(.6, .1, .3, 1), pop: bez(.3, 1.5, .5, 1),
+  link: bez(.65, 0, .35, 1),                // R-007 PR A（V4.1 §7）：卡片到右栏的连线揭开
 };
 E.spring = E.pop;
 // 时长：读 :root 的 --d-* token（分镜 0.3），JS 里不写字面毫秒。MO.D.fast === 140 等。
@@ -70,6 +71,9 @@ const D_NAMES = ['anticip', 'snip', 'instant', 'fold', 'fast', 'lite', 'base', '
   'coin-merge', 'splash', 'wizard-at', 'wheel-gap', 'wheel-cool', 'flick', 'nav-burst', 'hint', 'reveal-hold', 'reveal', 'seen'];
 D_NAMES.push('cutout', 'mode-in', 'mode-out', 'handoff', 'circle-max', 'doherty', 'dblclick');   // 2.2 UI 刷新 A：配乐屏换场景飞线、场景管理模式（剪圈 / 扩开 / 收回）、画圈时间窗
 D_NAMES.push('eq-put', 'eq-fx', 'eq-frame', 'eq-master', 'eq-burst');   // R-004 P1 名人堂换称号
+// R-007 PR A（V4.1 §7 冻结；区间拆成具名单值）：MO.D.exitPage / exitBar / exitTitle / enterPage / enterPageDelay / enterTitle /
+// enterTitleDelay / sew / link / linkReveal / breath。值只在 :root 的 --d-* 里（这里只登记名字，测试核对两边一一对应）
+D_NAMES.push('exit-page', 'exit-bar', 'exit-title', 'enter-page', 'enter-page-delay', 'enter-title', 'enter-title-delay', 'sew', 'link', 'link-reveal', 'breath');
 const D = {};
 const readD = () => {
   const cs = getComputedStyle(document.documentElement);
@@ -78,7 +82,7 @@ const readD = () => {
   for (const n of D_NAMES) D[n.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = ms(cs.getPropertyValue('--d-' + n));
   D.stagger = ms(cs.getPropertyValue('--stagger')); D.idleAfter = ms(cs.getPropertyValue('--idle-after'));
   // WAAPI / CSS 用的缓动字符串，直接取 :root 的 --ease-*（Tester 重要 2：JS 里不再重写 cubic-bezier）
-  for (const n of ['out', 'in-out', 'drawer', 'emph', 'exit', 'sew', 'pop', 'spring'])
+  for (const n of ['out', 'in-out', 'drawer', 'emph', 'exit', 'sew', 'pop', 'spring', 'link'])
     EC[n.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = (cs.getPropertyValue('--ease-' + n) || '').trim() || 'linear';
 };
 const EC = {};

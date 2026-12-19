@@ -4947,3 +4947,21 @@ const I18N_CODEX = {   // 海克斯图鉴：徽章等级小牌（badge.js label(
   ko: {badge_level: '레벨 {n}'},
 };
 for (const k in I18N_CODEX) Object.assign(I18N[k], I18N_CODEX[k]);
+const I18N_THEME = {   // R-007 PR A：设置 › 常规 › 界面主题（config.py ui_theme）+ 老用户的一次性提示（theme_hint_v）
+  zh: {ui_theme: '界面主题', ui_theme_d: '格温深蓝和墨白是深色，蓝白是浅色。', theme_gwen: '格温深蓝', theme_ink: '墨白', theme_bw: '蓝白',
+       theme_hint: '新主题「墨白」上线了：更安静的深色界面。', theme_hint_try: '试试墨白',
+       theme_hint_tried: '已换成墨白。想换回来，点这里，或去 设置 › 常规。', theme_hint_back: '换回格温深蓝', theme_hint_backed: '已换回格温深蓝。'},
+  en: {ui_theme: 'Theme', ui_theme_d: 'Gwen Navy and Ink are dark. Blue & White is light.', theme_gwen: 'Gwen Navy', theme_ink: 'Ink', theme_bw: 'Blue & White',
+       theme_hint: 'New theme: Ink, a calmer dark look.', theme_hint_try: 'Try Ink',
+       theme_hint_tried: 'Switched to Ink. To go back, click here or open Settings › General.', theme_hint_back: 'Back to Gwen Navy', theme_hint_backed: 'Switched back to Gwen Navy.'},
+  es: {ui_theme: 'Tema', ui_theme_d: 'Azul Gwen y Tinta son oscuros. Azul y blanco es claro.', theme_gwen: 'Azul Gwen', theme_ink: 'Tinta', theme_bw: 'Azul y blanco',
+       theme_hint: 'Nuevo tema: Tinta, un aspecto oscuro más sereno.', theme_hint_try: 'Probar Tinta',
+       theme_hint_tried: 'Ahora usas Tinta. Para volver, haz clic aquí o ve a Ajustes › General.', theme_hint_back: 'Volver a Azul Gwen', theme_hint_backed: 'Has vuelto a Azul Gwen.'},
+  ja: {ui_theme: 'テーマ', ui_theme_d: 'グウェンネイビーと墨白はダーク、青白はライトです。', theme_gwen: 'グウェンネイビー', theme_ink: '墨白', theme_bw: '青白',
+       theme_hint: '新しいテーマ「墨白」が使えます。落ち着いたダーク表示です。', theme_hint_try: '墨白を試す',
+       theme_hint_tried: '墨白に切り替えました。戻すにはここをクリックするか、設定 › 一般 で変更できます。', theme_hint_back: 'グウェンネイビーに戻す', theme_hint_backed: 'グウェンネイビーに戻しました。'},
+  ko: {ui_theme: '테마', ui_theme_d: '그웬 네이비와 먹백은 어두운 테마, 청백은 밝은 테마입니다.', theme_gwen: '그웬 네이비', theme_ink: '먹백', theme_bw: '청백',
+       theme_hint: '새 테마 ‘먹백’이 나왔어요. 더 차분한 어두운 화면입니다.', theme_hint_try: '먹백 써 보기',
+       theme_hint_tried: '먹백으로 바꿨어요. 되돌리려면 여기를 누르거나 설정 › 일반에서 바꾸세요.', theme_hint_back: '그웬 네이비로 되돌리기', theme_hint_backed: '그웬 네이비로 되돌렸어요.'},
+};
+for (const k in I18N_THEME) Object.assign(I18N[k], I18N_THEME[k]);

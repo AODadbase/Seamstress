@@ -151,6 +151,8 @@ DEFAULT_GENERAL = {
     # ---- 2.2 UI 刷新（配乐屏 / 场景管理模式）----
     # ---- 界面主题（reviewer 1219 先登记键名，设置页由界面线做）----
     "ui_theme": "",               # "" = 格温深蓝（现状）/ "ink" 墨白 / "blue-white" 蓝白（浅色，赛后小窗的图暂出格温深蓝）；旧值 "A" 读成 ink
+                                  # 这里的 "" 是老用户（升级上来）的值；新装的默认见 UI_THEME_NEW_INSTALL（只写在那一处）
+    "theme_hint_v": 0,            # R-007 PR A：看过的"新主题墨白"一次性提示版本（0 = 还没看过 → 老用户出一次；新装首次启动直接记 1，不出）
     "manage_hint_v": 0,           # 看过的"下次可以直接在配乐屏上画个圈"一次性提示版本（0 = 还没看过；第 2 次用按钮进入管理场景时出现一次）
     # ---- 2.1.4（R214）：AI 赛后语音（可切换；key 只存在本机设置里，不进预设、不进日志）----
     "voice_engine_mode": "classic",   # classic（句子池 + 系统声音，免费）/ ai（DeepSeek 写词 + Azure 配音，自备 key）
@@ -192,8 +194,11 @@ NEW_GENERAL_KEYS_2_1_4 = ("voice_engine_mode", "ai_deepseek_key", "ai_azure_key"
 # AI 战报短评（设置 › 战报 › 战报内容）
 NEW_GENERAL_KEYS_AI_COMMENTS = ("report_ai_comments",)
 # 界面主题（V4 墨白 / 蓝白；赛后小窗的图跟着换底色，overlay.theme_setting 读）
-NEW_GENERAL_KEYS_UI_THEME = ("ui_theme",)
+NEW_GENERAL_KEYS_UI_THEME = ("ui_theme", "theme_hint_v")
 UI_THEMES = ("", "ink", "blue-white")
+# R-007 PR A（PM 12-19）：2.4.0 起新装默认墨白；老用户保持 ""（格温深蓝），界面里给一次提示（theme_hint_v）。
+# 新装默认只写在这一处：George 不同意时把它改回 "" 即可（新装就和老用户一样是格温，提示也不会再对新装出现）。
+UI_THEME_NEW_INSTALL = "ink"
 UI_THEME_ALIASES = {"a": "ink", "inkwhite": "ink", "b": "blue-white", "gwen": ""}
 RELAY_MODES = ("official", "custom")
 DISCORD_MODES = ("webhook", "bot", "official")
@@ -392,6 +397,7 @@ class Config:
 
 def load(path: str | None = None) -> Config:
     path = path or os.path.join(app_dir(), "config.toml")
+    fresh = not os.path.exists(settings_path())     # 新装：设置页的 settings.json 还没有（老用户第一次启动时 _migrate_rules 就写过它）
     raw: dict = {}
     if os.path.exists(path):
         with open(path, "rb") as f:
@@ -423,7 +429,20 @@ def load(path: str | None = None) -> Config:
     _migrate_rules(cfg)
     _migrate_relay(cfg)
     _migrate_discord_split(cfg)
+    _first_run_theme(cfg, fresh)
     return cfg
+
+
+def _first_run_theme(cfg: "Config", fresh: bool) -> None:
+    """R-007 PR A：新装第一次启动 → ui_theme = UI_THEME_NEW_INSTALL，并把"新主题"提示记为看过（新装不出提示）。
+    老用户（settings.json 早就在）什么都不写：ui_theme 留 ""，theme_hint_v 留 0，界面出一次提示。"""
+    if not fresh:
+        return
+    new = {"ui_theme": UI_THEME_NEW_INSTALL, "theme_hint_v": 1}
+    try:
+        save_settings(cfg, new)
+    except OSError:
+        cfg.general.update({k: _clean_general(k, v) for k, v in new.items()})
 
 
 # 1.0.10 起换了更快的切歌规则：还停在旧默认值的，自动换成新默认值
@@ -543,7 +562,7 @@ def _clean_general(k: str, v):
         t = str(v or "").strip().lower()
         t = UI_THEME_ALIASES.get(t, t)
         return t if t in UI_THEMES else ""
-    if k == "manage_hint_v":                              # 2.2：一次性提示版本号（非负整数）
+    if k in ("manage_hint_v", "theme_hint_v"):            # 2.2 / R-007 PR A：一次性提示版本号（非负整数）
         try:
             return max(0, min(99, int(v)))
         except (TypeError, ValueError):

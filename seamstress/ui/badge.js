@@ -352,6 +352,9 @@ css.textContent = `
 .bdg[role=button]:active{transform:scale(.97)}
 .bdg:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
 html:not([data-motion=full]) .bdg .bdg-film{transform:none}
+/* R-007 PR A：浅色主题（蓝白）下隐藏布标的线迹字 / 蕾丝 / 描边改用 --muted（--lace 在浅底上读不出"隐"）；不新增 token */
+html[data-theme="blue-white"] .bdg .bdg-tag text{fill:var(--muted)}
+html[data-theme="blue-white"] .bdg .bdg-tag path{stroke:var(--muted)}
 html:not([data-motion=full]) .bdg .bdg-ring{transition:none}
 `;
 document.head.append(css);
