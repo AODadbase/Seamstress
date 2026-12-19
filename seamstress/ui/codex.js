@@ -9,6 +9,9 @@
 // 动效（V4.1 §7 / R-007 PR A 冻结的具名 token）：进出子页面 = 先退后进——旧内容 --d-exit-page 退，新内容晚 --d-enter-page-delay
 //   （退出已走完 3/4 以上）再 --d-enter-page 进；首屏卡片逐张晚 --stagger-card（最多 10 张）。lite 只 opacity（≤ --d-lite）；off 瞬时。
 //   换赛季 / 稀有度同样先退后进。只动 transform / opacity；收尾走 MO.wait（共享时钟，__moAdv 可推进），页面静止后没有运行中的动画。
+//   进 / 出整页是一个状态机（代号 pg）：新的过渡把进行中的那个**取消**、从当前看到的透明度接着走，不把它跳到终态（CHECK-1 #1：
+//   以前出场先撤 cx-on、再把进场 finish，进场收尾又把 cx-on 加回去 → 针织成就整页空白）。出场一开始图鉴层就 inert + 不接指针。
+// 加载：超过 S.timeout（12 s）没回 = 出错（可重试）；data 不是对象 = 出错；切筛选时退场走完数据还没到 → 列表区回到可见、画骨架（> 400ms 露出）。
 'use strict';
 {
 const W = window;
@@ -30,6 +33,7 @@ const iconUrl = id => `/aug/${id}.png`;
 const CSS = `
 .cxp{position:absolute;inset:0;z-index:10;display:none;flex-direction:column;background:var(--bg);color:var(--text);overflow:hidden}
 .cxp.on{display:flex}
+.cxp.cx-leaving{pointer-events:none}   /* 出场过渡中：透明的图鉴层不接点击（另加 inert） */
 .cxp [hidden]{display:none!important}
 /* 图鉴进场走完后，底下的整页不画也不进 Tab 顺序（整页是不透明底，盖住的部分不用再画） */
 .swp.cx-on > :not(.cxp){visibility:hidden}
@@ -38,11 +42,11 @@ const CSS = `
   transition:color var(--d-fast) var(--ease-out),border-color var(--d-fast) var(--ease-out)}
 .cx-back:hover{color:var(--text);border-color:var(--line-strong)}
 .cx-tt{flex:1;min-width:0}
-.cx-tt h2{font-family:var(--display);font-size:var(--fs-3xl);font-weight:var(--fw-semibold);letter-spacing:.2em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cx-tt h2{font-family:var(--display);font-size:var(--fs-3xl);font-weight:var(--fw-semibold);letter-spacing:.06em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}   /* 拉丁字母（大小写混排）≤ .08em（§2.4） */
 :lang(zh) .cx-tt h2{letter-spacing:.3em}
 :lang(ja) .cx-tt h2,:lang(ko) .cx-tt h2{letter-spacing:.12em}
 .cx-tt small{display:block;color:var(--muted);font-size:var(--fs-sm);margin-top:2px}
-.cx-got{flex:none;display:flex;align-items:baseline;gap:6px;font-size:var(--fs-md);color:var(--text-2);white-space:nowrap}
+.cx-got{flex:none;display:block;font-size:var(--fs-md);color:var(--text-2);white-space:nowrap}   /* 行内排：数字和量词之间的空格只来自文案（ko「127개」不断开） */
 .cx-got b{font-size:var(--fs-4xl);font-weight:var(--fw-semibold);color:var(--text);font-variant-numeric:tabular-nums}
 .cx-lace{height:8px;flex:none;margin:4px 24px 0;
   background:radial-gradient(circle at 4px 0,var(--lace) 0 1.4px,transparent 1.6px) 0 0/8px 8px repeat-x,
@@ -77,8 +81,9 @@ const CSS = `
 .cx-m svg{display:block;flex:none}
 .cx-card.sk{background-image:repeating-linear-gradient(90deg,color-mix(in srgb,var(--lace) 4%,transparent) 0 1px,transparent 1px 4px),
   repeating-linear-gradient(0deg,color-mix(in srgb,var(--lace) 4%,transparent) 0 1px,transparent 1px 4px);visibility:hidden}
-.cx-card.sk::before{content:"";width:64px;height:64px;border-radius:var(--r-pill);border:1.5px dashed var(--line-strong)}
-.cx-card.sk::after{content:"";width:60%;height:10px;border-radius:var(--r-sm);background:var(--line)}
+.cx-card.sk > *{display:none}
+.cx-card.sk::before{content:"";flex:none;width:64px;height:64px;box-sizing:border-box;border-radius:var(--r-pill);border:1.5px dashed var(--line-strong)}
+.cx-card.sk::after{content:"";flex:none;width:60%;height:10px;border-radius:var(--r-sm);background:var(--line)}
 .cx-busy .cx-card.sk{visibility:visible}
 .cxp button:focus-visible,.cxp select:focus-visible,.cx-card:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
 .cx-msg{position:absolute;left:24px;right:24px;top:40px;display:none;flex-direction:column;align-items:center;gap:12px;text-align:center;color:var(--text-2);font-size:var(--fs-lg)}
@@ -110,21 +115,28 @@ function progSvg(k, w) {
 const S = {
   open: false, hold: false, season: null, rarity: '', items: [], total: 0, done: false, data: null, err: null, moreErr: null,
   gen: 0, pend: 0, cols: 1, cellW: COLW, focus: 0, levels: [5, 25, 100],
+  timeout: 12000,                           // 一批超过这么久没回 = 读取失败（出错 + 重试）；测试可以调小
 };
-let host = null, root = null, els = {}, opener = null, job = null;
+let host = null, root = null, els = {}, opener = null, openSeq = 0;
 
-// ---------------------------------------------------------------- 官方图标：只从本机读；没有 / 404 → 占位字形。每个 id 只试一次
-const ICON = new Map();                     // id → 1 能用 / -1 不能用 / Promise 正在试
+// ---------------------------------------------------------------- 官方图标：只从本机读；没有 / 404 → 占位字形
+// 404 不是永久的（cd085ed：客户端没连上时后端也回 404，但不记缺失，连上后就能取到）：缺失只在「同一次打开、客户端连接状态没变、
+// ICON_MISS_MS 以内」有效；重新进图鉴、客户端连上 / 断开、或者过了时限，下次画到这张卡时再试一次。同一次打开里不重复请求。
+const ICON = new Map();                     // id → 1 能用 / {t, lcu, open} 不能用（负缓存）/ 'p' 第一次正在试
+const RETRY = new Set();                    // 负缓存过期、正在重试的 id（重试期间仍按占位画，不闪一下坏图）
+const ICON_MISS_MS = 60000;
+const lcuNow = () => { try { return typeof lastLcu !== 'undefined' ? !!lastLcu : null; } catch (e) { return null; } };   // index.html 轮询 state 记下的「客户端连上了」
+const missOk = v => v.open === openSeq && v.lcu === lcuNow() && Date.now() - v.t < ICON_MISS_MS;
 function probeIcon(id) {
-  if (ICON.has(id)) return;
+  const v = ICON.get(id);
+  if (v === 1 || v === 'p' || RETRY.has(id) || (v && missOk(v))) return;
   const im = new Image();
-  ICON.set(id, new Promise(res => {
-    im.onload = () => { ICON.set(id, 1); res(1); };
-    im.onerror = () => { ICON.set(id, -1); res(-1); repaintId(id); };   // 404：这张卡换成占位字形
-  }));
+  if (v) RETRY.add(id); else ICON.set(id, 'p');
+  im.onload = () => { RETRY.delete(id); ICON.set(id, 1); if (v) repaintId(id); };
+  im.onerror = () => { RETRY.delete(id); ICON.set(id, {t: Date.now(), lcu: lcuNow(), open: openSeq}); if (!v) repaintId(id); };   // 404：这张卡换成占位字形
   im.src = iconUrl(id);
 }
-const hasIcon = o => !!o.icon && ICON.get(o.id) !== -1;
+const hasIcon = o => { if (!o.icon) return false; const v = ICON.get(o.id); return !(v && typeof v === 'object'); };
 function repaintId(id) {
   if (!S.open) return;
   els.grid.querySelectorAll('.cx-card[data-i]').forEach(c => { const o = S.items[+c.dataset.i]; if (o && o.id === id) { c._key = ''; fillCell(c, +c.dataset.i); } });
@@ -174,8 +186,8 @@ function build() {
   els.scroll.addEventListener('scroll', () => vrender(), {passive: true});
   els.grid.addEventListener('keydown', gridKey);
   els.grid.addEventListener('focusin', e => { const c = e.target.closest('.cx-card[data-i]'); if (c) S.focus = +c.dataset.i; });
-  addEventListener('resize', () => { if (S.open) { layout(); vrender(); } });
-  document.addEventListener('i18n:applied', () => { if (S.open) { labels(); renderHead(); cells.forEach(c => (c._key = '')); vrender(); renderFoot(); } });
+  addEventListener('resize', () => { if (S.open) relayout(); });
+  document.addEventListener('i18n:applied', () => { if (S.open) { labels(); renderHead(true); cells.forEach(c => (c._key = '')); vrender(); renderFoot(); } });
   host.append(root);
 }
 function labels() {
@@ -188,15 +200,19 @@ function labels() {
   els.grid.setAttribute('aria-label', t('cx_title'));
 }
 // 页头：只有「已收集 N」（PM：不显示表里的总数）；稀有度按钮上的数字也是该稀有度的已收集数
-function renderHead() {
-  const d = S.data;
-  els.got.textContent = '';
-  if (d) {
-    const parts = t('cx_got', {n: '\u0000'}).split('\u0000');
-    els.got.append(parts[0] || '', h('b', null, num(d.collected || 0)), parts[1] || '');
-    els.got.setAttribute('aria-label', t('cx_got', {n: num(d.collected || 0)}));
+// 数字只在「数据就是当前这一季、而且这次没出错」时显示：换季等新数据、读取失败时不留旧季的数（CHECK-1 #9）
+const fresh = () => !!S.data && !S.err && (!S.season || S.data.season === S.season);
+function renderHead(force) {
+  const d = S.data, ok = fresh();
+  const key = ok ? `${lang()}|${d.collected || 0}` : '';
+  if (force || els.got._k !== key) {                                 // 没变就不重写：aria-live 不重复播报同一个数
+    els.got._k = key; els.got.textContent = '';
+    if (ok) {
+      const parts = t('cx_got', {n: '\u0000'}).split('\u0000');
+      els.got.append(parts[0] || '', h('b', null, num(d.collected || 0)), parts[1] || '');
+    }
   }
-  const seasons = (d && d.seasons) || [];
+  const seasons = (d && Array.isArray(d.seasons) ? d.seasons : []).filter(s => s && typeof s === 'object');
   els.season.hidden = !seasons.length;
   const many = seasons.length > 1;
   els.sel.hidden = !many; els.one.hidden = many;
@@ -211,9 +227,10 @@ function renderHead() {
     b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1;
     b.textContent = '';
     if (!r) { b.textContent = t('cx_rar_all'); b.removeAttribute('aria-label'); return; }
-    const n = d && d.counts && d.counts[r] ? d.counts[r][0] || 0 : 0;
-    b.append(h('i'), document.createTextNode(tierName(r)), h('em', null, num(n)));
-    b.setAttribute('aria-label', `${tierName(r)} · ${t('cx_got', {n: num(n)})}`);
+    const n = ok && d.counts && Array.isArray(d.counts[r]) ? +d.counts[r][0] || 0 : 0;
+    b.append(h('i'), document.createTextNode(tierName(r)));
+    if (ok) { b.append(h('em', null, num(n))); b.setAttribute('aria-label', `${tierName(r)} · ${t('cx_got', {n: num(n)})}`); }
+    else b.removeAttribute('aria-label');
   });
 }
 
@@ -232,14 +249,22 @@ async function load(reset) {
   S.pend = gen;
   const off = S.items.length;
   setBusy(true);
-  let d;
-  try { d = await callApi('aug_codex', {season: S.season, rarity: S.rarity || null, offset: off, limit: BATCH}); }
-  catch (e) { if (gen !== S.gen) return null; S.pend = 0; setBusy(false); return {error: e || new Error('error')}; }
+  let d, to = 0;
+  const late = new Promise((_, rej) => { to = setTimeout(() => rej(Object.assign(new Error('timeout'), {code: 'timeout'})), S.timeout); });
+  try { d = await Promise.race([callApi('aug_codex', {season: S.season, rarity: S.rarity || null, offset: off, limit: BATCH}), late]); }
+  catch (e) {
+    clearTimeout(to);
+    if (gen !== S.gen) return null;
+    if (e && e.code === 'timeout') S.gen++;                         // 超时：这一批作废，迟到的响应丢掉（重试从头再取）
+    S.pend = 0; setBusy(false); return {error: e || new Error('error')};
+  }
+  clearTimeout(to);
   if (gen !== S.gen) return null;
   S.pend = 0; setBusy(false);
+  if (!d || typeof d !== 'object' || Array.isArray(d)) return {error: new Error('bad data')};   // data:null 之类：按读取失败处理
   S.data = d; S.season = d.season || S.season;
   if (Array.isArray(d.levels) && d.levels.length === 3) S.levels = d.levels;
-  const items = d.items || [];
+  const items = (Array.isArray(d.items) ? d.items : []).filter(it => it && typeof it === 'object');
   const at = Number.isFinite(+d.offset) ? +d.offset : off;
   items.forEach((it, i) => { S.items[at + i] = it; });
   S.total = +d.total || 0;
@@ -249,11 +274,11 @@ async function load(reset) {
 // 第一批到了（或失败了）之后整页画一遍
 function render(d) {
   if (d && d.error) S.err = d.error;
-  labels(); renderHead(); layout(true); vrender(); renderFoot();
+  labels(); renderHead(); showMsg(null); layout(true); vrender(); renderFoot();
   if (S.err) showError(S.err); else emptyCheck();
 }
 function more() {
-  if (S.done || S.pend || S.err || S.moreErr || S.hold) return;
+  if (!S.open || S.done || S.pend || S.err || S.moreErr || S.hold) return;
   load(false).then(d => {
     if (!d || !S.open) return;
     if (d.error) S.moreErr = d.error;
@@ -275,7 +300,7 @@ function showMsg(text, art, btn) {
   if (btn) { const b = h('button', 'cx-btn', btn[0]); b.type = 'button'; b.onclick = btn[1]; els.msg.append(b); }
 }
 function showError(e) {
-  showMsg(t('cx_err'), null, [t('sw_retry'), () => swap(() => {})]);
+  showMsg(t('cx_err'), null, [t('sw_retry'), () => swap(() => { S.err = null; })]);
   const p = els.msg.querySelector('p'); if (p) p.title = (e && (e.message || e.code)) || '';
 }
 function renderFoot() {
@@ -285,12 +310,12 @@ function renderFoot() {
     const b = h('button', 'cx-btn', t('sw_retry')); b.type = 'button';
     b.onclick = () => { S.moreErr = null; renderFoot(); layout(); more(); };
     f.append(b);
-  } else if (S.done && S.data && S.data.unknown > 0 && S.items.length) f.append(h('span', null, t('cx_unknown', {n: num(S.data.unknown)})));
+  } else if (S.done && !S.rarity && S.data && S.data.unknown > 0 && S.items.length) f.append(h('span', null, t('cx_unknown', {n: num(S.data.unknown)})));
   f.hidden = !f.childNodes.length;
 }
 
 // ---------------------------------------------------------------- 虚拟网格
-const rows = new Map(), free = [], cells = [];
+const rows = new Map(), free = [], cells = new Set();    // cells：挂在行上的卡（行缩短时删掉的卡同步移出，不累积）
 let baseTop = 0;
 // 没取完 = 末尾多一行骨架（第一批之前两行；> 400ms 才露出来）
 const nrows = () => Math.ceil(S.items.length / S.cols) + (S.done || S.err || S.moreErr ? 0 : S.items.length ? 1 : 2);
@@ -316,6 +341,35 @@ function vrender() {
   for (const r of [...keep].sort((a, b) => a - b)) placeRow(r);
   // 可视区底边离已取到的末尾不到半屏：取下一批（"滚到底触发"，留半屏余量不让人看到骨架；首屏不满时会连着取，直到铺满）
   if (st + vh >= Math.ceil(S.items.length / cols) * ROW - vh / 2) more();
+  rove(st, vh);
+}
+// roving tabindex 跟着可见区：焦点不在网格里、而 S.focus 那张卡已被回收或滚出可视区时，改成第一行完整可见的第一张——
+// 列表始终有一张 tabindex=0 的卡，从稀有度组按 Tab 能进来（CHECK-1 #4）
+function rove(st, vh) {
+  if (!S.items.length) return;
+  const a = document.activeElement, inGrid = !!(a && els.grid.contains(a) && a.closest('.cx-card[data-i]'));
+  let c = cellEl(S.focus);
+  if (!inGrid) {
+    const fr = Math.floor(S.focus / S.cols), seen = fr * ROW + CARD_H > st && fr * ROW < st + vh;
+    if (!c || !seen) {
+      const i = Math.min(S.items.length - 1, Math.min(Math.ceil(st / ROW), Math.ceil(S.items.length / S.cols) - 1) * S.cols);
+      if (cellEl(i)) { S.focus = i; c = cellEl(i); }
+    }
+  }
+  for (const x of els.grid.querySelectorAll('.cx-card[tabindex="0"]')) if (x !== c) x.tabIndex = -1;
+  if (c && c.tabIndex !== 0) c.tabIndex = 0;
+}
+// 改窗口宽度：列数 / 列宽变了要重排。保住锚点（焦点卡在可视区就用它，否则用可视区第一行的第一条）离可视区顶边的距离和键盘焦点（CHECK-1 #6）
+function relayout() {
+  const oldCols = S.cols, st = Math.max(0, els.scroll.scrollTop - baseTop), vh = els.scroll.clientHeight;
+  const a = document.activeElement, hadFocus = !!(a && els.grid.contains(a) && a.closest('.cx-card[data-i]'));
+  const fr = Math.floor(S.focus / oldCols), focusSeen = hadFocus && fr * ROW + CARD_H > st && fr * ROW < st + vh;
+  const anchor = focusSeen ? S.focus : Math.min(Math.max(0, S.items.length - 1), Math.floor(st / ROW) * oldCols);
+  const off = Math.floor(anchor / oldCols) * ROW - st;
+  layout();
+  if (S.cols !== oldCols && S.items.length) els.scroll.scrollTop = baseTop + Math.max(0, Math.floor(anchor / S.cols) * ROW - off);
+  vrender();
+  if (hadFocus) { const c = cellEl(S.focus); if (c && document.activeElement !== c) { c.tabIndex = 0; c.focus({preventScroll: true}); } }
 }
 function placeRow(r) {
   const cols = S.cols;
@@ -325,18 +379,22 @@ function placeRow(r) {
   const last = Math.ceil(S.items.length / cols);
   const n = r < last ? Math.min(cols, S.items.length - r * cols) : cols;     // 骨架行：整行
   while (el.children.length < n) el.append(newCell());
-  while (el.children.length > n) el.lastChild.remove();
+  while (el.children.length > n) { cells.delete(el.lastChild); el.lastChild.remove(); }
   for (let c = 0; c < n; c++) fillCell(el.children[c], r * cols + c);
 }
 function newCell() {
   const c = h('div', 'cx-card'); c.setAttribute('role', 'listitem'); c.tabIndex = -1;
   c._b = h('span', 'bdg'); c._n = h('b'); c._m = h('div', 'cx-m'); c._m.setAttribute('aria-hidden', 'true');
-  c.append(c._b, c._n, c._m); cells.push(c); return c;
+  c.append(c._b, c._n, c._m); cells.add(c); return c;
 }
-function cellLabel(o) {
-  const lv = +o.level || 0, parts = [o.name, tierName(o.rarity), lv ? t('badge_level', {n: ROMAN[lv]}) : t('cx_locked'), t('cx_picks', {n: num(o.n)})];
+// 等级统一夹到 0–3（后端给 4 / "1" / null 也一样）；下一级的门槛缺了就按 levels 补；「已到最高级」只给 III（CHECK-1 #9）
+const lvOf = o => Math.max(0, Math.min(3, Math.floor(+o.level) || 0));
+const nextOf = (o, lv) => (lv >= 3 ? 0 : +o.next > 0 ? +o.next : +S.levels[lv] || 0);
+function cellLabel(o, lv) {
+  const nx = nextOf(o, lv), parts = [o.name, tierName(o.rarity), lv ? t('badge_level', {n: ROMAN[lv]}) : t('cx_locked'), t('cx_picks', {n: num(o.n)})];
   if (o.w) parts.push(t('cx_wins', {n: num(o.w)}));
-  parts.push(o.next ? t('cx_next', {n: num(o.next - o.n), lv: ROMAN[Math.min(3, lv + 1)]}) : t('cx_max'));
+  if (lv >= 3) parts.push(t('cx_max'));
+  else if (nx) parts.push(t('cx_next', {n: num(Math.max(1, nx - (+o.n || 0))), lv: ROMAN[lv + 1]}));
   return parts.join(' · ');
 }
 function fillCell(c, i) {
@@ -344,13 +402,14 @@ function fillCell(c, i) {
   c.style.width = (S.cellW - 12) + 'px';
   if (!o) {
     if (c._key !== 'sk') { c._key = 'sk'; c.className = 'cx-card sk'; c.removeAttribute('data-i'); c.tabIndex = -1; c._b.textContent = ''; c._n.textContent = ''; c._m.textContent = '';
-      c.setAttribute('aria-hidden', 'true'); c.removeAttribute('aria-label'); c.removeAttribute('title'); }
+      c.setAttribute('aria-hidden', 'true'); c.removeAttribute('aria-label'); c.removeAttribute('title'); c.removeAttribute('aria-posinset'); c.removeAttribute('aria-setsize'); }
     return;
   }
   c.dataset.i = i; c.tabIndex = i === S.focus ? 0 : -1;
+  c.setAttribute('aria-posinset', i + 1); c.setAttribute('aria-setsize', S.done ? S.items.length : -1);   // 虚拟列表：读屏报第几项（没取完 = 总数未知）
   if (o.icon) probeIcon(o.id);
-  const img = hasIcon(o), lv = Math.max(0, Math.min(3, +o.level || 0));
-  const key = `${o.id}|${lv}|${o.n}|${o.w}|${img}|${lang()}`;
+  const img = hasIcon(o), lv = lvOf(o);
+  const key = `${o.id}|${lv}|${o.n}|${o.w}|${o.next}|${img}|${lang()}`;
   if (c._key === key) return;
   c._key = key;
   c.removeAttribute('aria-hidden');
@@ -361,10 +420,12 @@ function fillCell(c, i) {
   c._b.className = `bdg t-${b.rarity} st-${b.state}` + (img ? ' img' : '');
   c._b.replaceChildren(badgeNode(b));
   c._n.textContent = o.name || '';
-  c._m.innerHTML = o.next ? progSvg(Math.min(1, (o.n || 0) / o.next), 40) : '';
+  const nx = nextOf(o, lv);
+  c._m.innerHTML = nx ? progSvg(Math.min(1, (+o.n || 0) / nx), 40) : '';
   c._m.append(t('cx_picks', {n: num(o.n)}));
-  c.setAttribute('aria-label', cellLabel(o));
-  c.title = cellLabel(o);
+  const lab = cellLabel(o, lv);
+  c.setAttribute('aria-label', lab);
+  c.title = lab;
 }
 const tpl = new Map();                      // 同一外观的徽章只解析一次 SVG，之后 cloneNode（滚动时比 innerHTML 快 3–4 倍）
 function badgeNode(b) {
@@ -393,53 +454,84 @@ function gridKey(e) {
   const c = S.cols, mv = {ArrowRight: 1, ArrowLeft: -1, ArrowDown: c, ArrowUp: -c, PageDown: c * 4, PageUp: -c * 4}[e.key];
   if (mv != null) { e.preventDefault(); focusCell(S.focus + mv); return; }
   if (e.key === 'Home') { e.preventDefault(); focusCell(0); return; }
-  if (e.key === 'End') { e.preventDefault(); focusCell(S.items.length - 1); }
+  if (e.key === 'End') { e.preventDefault(); focusCell(S.items.length - 1); return; }
+  if (e.key === ' ' && e.target.closest('.cx-card')) e.preventDefault();   // 卡片上按空格不让滚动区翻一屏（卡片本身没有动作）
 }
 
-// ---------------------------------------------------------------- 动效（先退后进；job 可被打断：新的过渡先把旧的跳到终态）
-function finishJob() { if (job) { const j = job; job = null; j.fin(); } }
-function runJob(anims, total, fin) {
-  finishJob();
-  const j = {anims, done: false, fin: () => { if (j.done) return; j.done = true; anims.forEach(a => a.cancel()); fin(); }};
-  job = j;
-  wait(total).then(() => { if (job === j) { job = null; j.fin(); } });
+// ---------------------------------------------------------------- 动效（先退后进）
+// 进 / 出整页 = 一个状态机：pg 是代号，pgAnims 是这一次过渡的动画。新的过渡先记下每个元素此刻的透明度 / 位移，
+// 再取消旧动画、从这个样子接着走（不 finish：finish 会把旧过渡的收尾——比如进场的 cx-on——在错误的时候执行）。
+// 收尾只在代号没变时执行。
+let pg = 0, pgAnims = [], enterT = -1;
+const clock = () => (W.MO && MO.now ? MO.now() : performance.now());
+function stopPage() {
+  const at = new Map();
+  for (const a of pgAnims) {
+    const el = a.effect && a.effect.target;
+    if (el && !at.has(el)) { const cs = getComputedStyle(el); at.set(el, {o: +cs.opacity, tf: cs.transform}); }
+  }
+  pgAnims.forEach(a => a.cancel()); pgAnims = [];
+  return at;
 }
 const swKids = () => (host ? [...host.children].filter(e => e !== root) : []);
 function enterPage() {
-  const lv = lvl(), kids = swKids();
-  if (lv === 'off') { finishJob(); host.classList.add('cx-on'); return; }
+  const my = ++pg, lv = lvl(), kids = swKids(), at = stopPage();
+  root.inert = false; root.classList.remove('cx-leaving');
+  enterT = clock();
+  if (lv === 'off') { enterT = -1; host.classList.add('cx-on'); return; }
   const ex = D('exitPage'), dl = D('enterPageDelay'), en = lv === 'full' ? D('enterPage') : D('lite');
-  const anims = kids.map(k => k.animate([{opacity: 1}, {opacity: 0}], {duration: ex, easing: EC('out'), fill: 'forwards'}));
-  anims.push(root.animate(lv === 'full' ? [{opacity: 0, transform: 'translateY(12px)'}, {opacity: 1, transform: 'none'}] : [{opacity: 0}, {opacity: 1}],
+  const o = (el, dflt) => (at.has(el) ? at.get(el).o : dflt);
+  // 底下的整页：从此刻的透明度退（进场完成过 = cx-on 已经藏住，不在 at 里 → 当作 1，正常从头退）
+  kids.forEach(k => pgAnims.push(k.animate([{opacity: o(k, 1)}, {opacity: 0}], {duration: ex, easing: EC('out'), fill: 'forwards'})));
+  const r0 = o(root, 0), tf0 = at.has(root) && at.get(root).tf !== 'none' ? at.get(root).tf : `translateY(${(12 * (1 - r0)).toFixed(1)}px)`;
+  pgAnims.push(root.animate(lv === 'full' ? [{opacity: r0, transform: tf0}, {opacity: 1, transform: 'none'}] : [{opacity: r0}, {opacity: 1}],
     {duration: en, delay: dl, easing: EC('out'), fill: 'backwards'}));
-  runJob(anims, dl + en, () => host.classList.add('cx-on'));
+  wait(dl + en).then(() => { if (my !== pg) return; stopPage(); enterT = -1; host.classList.add('cx-on'); });
 }
 function leavePage(done) {
-  const lv = lvl(), kids = swKids();
+  const my = ++pg, lv = lvl(), kids = swKids(), at = stopPage();
+  enterT = -1;
   host.classList.remove('cx-on');
-  if (lv === 'off') { finishJob(); done(); return; }
+  root.inert = true; root.classList.add('cx-leaving');                 // 一开始就不接输入：透明的图鉴层不吃点击（CHECK-1 #3）
+  if (lv === 'off') { done(); return; }
   const ex = D('exitPage'), dl = D('enterPageDelay'), en = lv === 'full' ? D('enterPage') : D('lite');
-  const anims = [root.animate([{opacity: 1}, {opacity: 0}], {duration: ex, easing: EC('out'), fill: 'forwards'})];
-  kids.forEach(k => anims.push(k.animate(lv === 'full' ? [{opacity: 0, transform: 'translateY(6px)'}, {opacity: 1, transform: 'none'}] : [{opacity: 0}, {opacity: 1}],
-    {duration: en, delay: dl, easing: EC('out'), fill: 'backwards'})));
-  runJob(anims, dl + en, done);
+  const r0 = at.has(root) ? at.get(root).o : 1;
+  pgAnims.push(root.animate([{opacity: r0}, {opacity: 0}], {duration: ex, easing: EC('out'), fill: 'forwards'}));
+  kids.forEach(k => {
+    const k0 = at.has(k) ? at.get(k).o : 0;                          // 进场完成过 = 整页被 cx-on 藏着，从 0 进
+    pgAnims.push(k.animate(lv === 'full' ? [{opacity: k0, transform: `translateY(${(6 * (1 - k0)).toFixed(1)}px)`}, {opacity: 1, transform: 'none'}] : [{opacity: k0}, {opacity: 1}],
+      {duration: en, delay: dl, easing: EC('out'), fill: 'backwards'}));
+  });
+  wait(dl + en).then(() => { if (my !== pg) return; stopPage(); done(); });
 }
 // 首屏卡片入场：前 10 张逐张晚 --stagger-card（只 opacity + 4px），跟在页面进入之后
-function cardsIn(delay) {
+function cardsIn() {
   if (lvl() !== 'full') return;
+  const delay = enterT < 0 ? 0 : Math.max(0, enterT + D('enterPageDelay') - clock());   // 跟页面进场的起点对齐，数据晚到不再多等一拍
   const cs = [...els.grid.querySelectorAll('.cx-card[data-i]')].sort((a, b) => a.dataset.i - b.dataset.i).slice(0, CARD_IN);
   cs.forEach((c, k) => c.animate([{opacity: 0, transform: 'translateY(4px)'}, {opacity: 1, transform: 'none'}],
     {duration: D('enterPage'), delay: delay + k * D('staggerCard'), easing: EC('out'), fill: 'backwards'}));
 }
 // 换赛季 / 稀有度：列表先退（--d-exit-page），新数据到了而且退出走完 3/4 以上（--d-enter-page-delay）才进
+// 数据比退场慢（> --d-enter-page-delay）：列表区先回到可见、清掉旧行、画骨架行（> 400ms 露出），新数据到了再进场（CHECK-1 #2）
 let swapTok = 0;
 async function swap(mut) {
+  if (!S.open) return;
   const tok = ++swapTok, lv = lvl();
   mut(); renderHead();                                             // 选中状态立刻变；列表和数字等新数据
   S.hold = true;                                                   // 退出期间不重画列表（旧内容整块淡出）
   els.body.getAnimations().forEach(a => a.cancel());
   const out = lv === 'off' ? null : els.body.animate([{opacity: 1}, {opacity: 0}], {duration: D('exitPage'), easing: EC('out'), fill: 'forwards'});
-  const [d] = await Promise.all([load(true), lv === 'off' ? null : wait(D('enterPageDelay'))]);
+  let got = false;
+  const p = load(true).then(d => { got = true; return d; });
+  if (lv !== 'off') await wait(D('enterPageDelay'));
+  if (tok !== swapTok || !S.open) return;
+  if (!got) {
+    S.hold = false; if (out) out.cancel();
+    els.scroll.scrollTop = 0; S.focus = 0;
+    showMsg(null); renderFoot(); layout(true); vrender();
+  }
+  const d = await p;
   if (tok !== swapTok || !S.open) return;
   S.hold = false;
   els.scroll.scrollTop = 0; S.focus = 0;
@@ -449,8 +541,8 @@ async function swap(mut) {
   els.body.animate(lv === 'full' ? [{opacity: 0, transform: 'translateY(6px)'}, {opacity: 1, transform: 'none'}] : [{opacity: 0}, {opacity: 1}],
     {duration: lv === 'full' ? D('enterPage') : D('lite'), easing: EC('out'), fill: 'backwards'});
 }
-function setRarity(r) { if (r === S.rarity) return; swap(() => { S.rarity = r; }); }
-function setSeason(k) { if (k === S.season) return; swap(() => { S.season = k; }); }
+function setRarity(r) { if (!S.open || r === S.rarity) return; swap(() => { S.rarity = r; }); }
+function setSeason(k) { if (!S.open || k === S.season) return; swap(() => { S.season = k; }); }
 
 // ---------------------------------------------------------------- 打开 / 关闭
 async function open(opts = {}) {
@@ -460,7 +552,7 @@ async function open(opts = {}) {
   host = SW.root();
   if (!root || !root.isConnected) build();
   opener = opts.from || document.activeElement;
-  S.open = true; S.hold = false; S.focus = 0; swapTok++;
+  S.open = true; S.hold = false; S.focus = 0; swapTok++; openSeq++;     // openSeq：图标负缓存只在这一次打开里有效
   if (opts.season) S.season = opts.season;
   root.classList.add('on');
   els.body.getAnimations().forEach(a => a.cancel());
@@ -473,7 +565,7 @@ async function open(opts = {}) {
   const d = await p;
   if (!S.open || !d) return;
   render(d);
-  if (!d.error) cardsIn(job ? D('enterPageDelay') : 0);
+  if (!d.error) cardsIn();
 }
 function close(opts = {}) {
   if (!S.open) return;
@@ -481,17 +573,20 @@ function close(opts = {}) {
   setBusy(false);
   const fin = () => {
     if (S.open) return;
-    root.classList.remove('on'); root.getAnimations().forEach(a => a.cancel());
+    root.classList.remove('on'); root.getAnimations({subtree: true}).forEach(a => a.cancel());
     for (const [r, el] of rows) { el.remove(); rows.delete(r); free.push(el); }
   };
-  if (opts.instant) { finishJob(); host.classList.remove('cx-on'); swKids().forEach(k => k.getAnimations().forEach(a => a.cancel())); fin(); }
-  else leavePage(fin);
-  if (!opts.instant) {
-    const back = [opener].find(x => x && x.isConnected && host.contains(x) && !root.contains(x));
+  if (opts.instant) {
+    pg++; stopPage(); enterT = -1;
+    host.classList.remove('cx-on'); root.inert = true; root.classList.add('cx-leaving');
+    swKids().forEach(k => k.getAnimations().forEach(a => a.cancel())); fin();
+  } else leavePage(fin);
+  if (!opts.instant) {                                             // 焦点回入口；入口不在了（详情里那张卡被回收）就回页签行的「海克斯图鉴 ›」
+    const back = [opener, host.querySelector('.sw-cxl')].find(x => x && x.isConnected && host.contains(x) && !root.contains(x));
     if (back) back.focus({preventScroll: true});
   }
   document.dispatchEvent(new CustomEvent('cx:change', {detail: {open: false}}));
 }
 W.CODEX = {open, close, isOpen: () => S.open, layer: () => (S.open ? root : null), state: S,
-  domCards: () => (root ? root.querySelectorAll('.cx-card').length : 0)};
+  domCards: () => (root ? root.querySelectorAll('.cx-card').length : 0), cellCount: () => cells.size};
 }
