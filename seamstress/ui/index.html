@@ -282,7 +282,8 @@ main{flex:1;display:flex;min-height:0}
 
 .card{--c:var(--gold);position:relative;padding:16px 16px 14px;border-radius:14px;overflow:hidden;
   background:linear-gradient(150deg,color-mix(in srgb,var(--c) 14%,var(--panel2)),var(--panel) 70%);
-  transition:transform .2s,box-shadow .3s}   /* 入场不再是每次重画都播的 CSS rise：见 sceneCardsIn（R-007 PR C） */
+  transition:transform var(--d-base) var(--ease-out),box-shadow var(--d-exit-bar) var(--ease-exit)}   /* 入场不再是每次重画都播的 CSS rise：见 sceneCardsIn（R-007 PR C） */
+/* R-007 PR C（PM 裁定 B）：换场景那一刻旧卡的高亮 --d-exit-bar 先退（上面那条 = 离开 .active / 悬停的方向），新卡同时 --d-base 亮起（下面两条 = 进入的方向） */
 /* WS2：卡片上不叠 backdrop-filter（SKILL §2.3）。放歌时 #flow 每帧都变，十几张卡每帧各模糊一次背景 = 全应用掉帧；改成不透明一点的底 */
 .card{background:linear-gradient(150deg,color-mix(in srgb,var(--c) 14%,var(--panel2)),var(--panel) 70%),rgba(10,15,36,.5)}
 .card::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;
@@ -292,9 +293,9 @@ main{flex:1;display:flex;min-height:0}
 /* U8（gate U1 第 8 条 / SKILL §3.5）：描边不再固定时钟旋转（空闲 = 零装饰循环）。正在播放的卡：亮度随 --beat（≤ 15%）；
    等切点：描边一次性转一圈，转速由 --d-* 决定，结束即静止（业务事件，不是循环） */
 @keyframes spin{to{--ang:360deg}}
-.card:hover{transform:translateY(-3px);box-shadow:0 10px 30px -10px color-mix(in srgb,var(--c) 50%,transparent)}
+.card:hover{transform:translateY(-3px);box-shadow:0 10px 30px -10px color-mix(in srgb,var(--c) 50%,transparent);transition:transform var(--d-base) var(--ease-out),box-shadow var(--d-slow) var(--ease-out)}
 .card:hover::before{opacity:1}
-.card.active{box-shadow:0 0 0 1px var(--c),0 0 40px -6px var(--c)}
+.card.active{box-shadow:0 0 0 1px var(--c),0 0 40px -6px var(--c);transition:transform var(--d-base) var(--ease-out),box-shadow var(--d-base) var(--ease-out)}
 .card.active::before{opacity:calc(.85 + .15 * var(--beat));transition:none;will-change:opacity}   /* WS2：--beat 每帧都变；带 transition 会每帧重起一个过渡，单独一层让透明度变化不重画遮罩描边 */
 .card.waiting::before{opacity:1;animation:spin var(--d-hero) var(--ease-in-out) 1}
 /* R-007 PR C（V4.1 §2.1）：正在播放的卡下沿一条 2px 进度线（--gwen = 已完成的进度）。music.js paintProgress 只写 transform:scaleX(进度)，
@@ -2363,6 +2364,9 @@ function card(m) {
   c.oncontextmenu = ev => { if (!window.MANAGE) return; ev.preventDefault(); MANAGE.open({how: 'card', focus: m.id, from: c}); };
   return c;
 }
+// R-007 PR C（PM 裁定 B）：MUSIC.onState 换场景前先对齐卡片高亮——连线只从"当前高亮的卡"出发。轮询里本来就是先 markActive 再 MUSIC.onState，
+// 这里只是保证别的入口（测试、以后的事件推送）也一样：高亮先换，再连线，最后歌名揭开
+window.markPlaying = id => { if (id && id !== playing) { playing = id; markActive(); flowKick(true); } };
 function markActive() {
   document.querySelectorAll('.card').forEach(c => {
     c.classList.toggle('active', c.id === 'card-' + playing);
