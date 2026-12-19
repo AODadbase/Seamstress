@@ -162,6 +162,9 @@ SWITCH_CASES = {"none": None, "platinum": [OTHER["T2"]], "couture": ["hf_couture
                 "dragon": ["hf_dragon_robe"], "row": [None, "hf_couture", "hf_twin_souls", "hf_dragon_robe"]}
 
 
+GIF_CASES = ("none", "platinum", "couture")                  # 这三张连 GIF 一起比；其余只比 PNG（GIF 在下一条和 main 的摘要比）
+
+
 def test_switch_is_off_by_default():
     """钻石层不得早于宗师上线：模块常量默认关，只有一个读法（enabled()）；suspended() 里按关着算。"""
     assert DEFAULT_SWITCH is False
@@ -180,18 +183,18 @@ def test_switch_off_never_reaches_diamond(reps, monkeypatch, which):
     base = {}
     for name, fam in SWITCH_CASES.items():
         info: dict = {}
-        png, _ = render(rep, fam, info=info, motion="gif")
-        assert png and info["motion"]
-        assert "diamond" not in info and not {"sig", "echo", "sig_error"} & set(info["gif"])
-        base[name] = (png, info["motion"])
+        png, _ = render(rep, fam, info=info, motion="gif" if name in GIF_CASES else "")
+        assert png and (info["motion"] if name in GIF_CASES else True)
+        assert "diamond" not in info and not {"sig", "echo", "sig_error"} & set(info.get("gif") or {})
+        base[name] = (png, info.get("motion"))
     for tid, name in (("hf_couture", "couture"), ("hf_dragon_robe", "dragon")):
         assert render(rep, SWITCH_CASES[name], skin=RS.Skin(tid, plain=True))[0] == base[name][0]
     for fn in DRAW:
         monkeypatch.setattr(RD, fn, boom)
     for name, fam in SWITCH_CASES.items():
         info = {}
-        png, _ = render(rep, fam, info=info, motion="gif")
-        assert (png, info["motion"]) == base[name], name
+        png, _ = render(rep, fam, info=info, motion="gif" if name in GIF_CASES else "")
+        assert (png, info.get("motion")) == base[name], name
 
 
 @pytest.mark.parametrize("which", ["win", "lose"])
