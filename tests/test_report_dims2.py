@@ -404,3 +404,18 @@ def test_radar_stats_counted_under_lock(reps):
     for t in ths:
         t.join()
     assert C.RADAR_STATS["hit"] + C.RADAR_STATS["miss"] - s1["hit"] - s1["miss"] == 2 * per
+
+
+def _lum(h):
+    c = [int(h.lstrip("#")[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    c = [x / 12.92 if x <= .04045 else ((x + .055) / 1.055) ** 2.4 for x in c]
+    return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]
+
+
+def test_ink_team_curve_contrast():
+    """墨白「本队」曲线 = --chart-ours #4F86D9，对墨白卡底 ≥ 3:1（图形门槛）；Discord 出图用的格温主题不受影响。"""
+    ink = C.REPORT_THEMES["ink"]
+    assert ink["team_us"] == C.CHART_TEAM_INK == "#4F86D9"
+    a, b = _lum(ink["team_us"]), _lum(ink["surface3"])                    # 墨白卡底 = surface-1 #151618
+    assert ink["surface3"] == "#151618" and (max(a, b) + .05) / (min(a, b) + .05) >= 3.0
+    assert C.REPORT_THEMES["gwen"] == {} and C.S["team_us"] == "#5A79B6"    # 格温（Discord 出图）不覆盖、沿用现值

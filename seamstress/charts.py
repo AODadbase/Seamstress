@@ -40,9 +40,9 @@ WIDE_W = 550                   # 横版整卡的逻辑宽（Discord 桌面单图
 # 默认 "gwen" = 格温深蓝（Discord 发出去的图永远是它）。"ink" = R-007 墨白（tokens/PR2-PLAN.md 的 17 个语义色）：只有本机小窗
 # 按主题传进来（overlay.build_report → charts.use_theme()）。主题只覆盖顶层色值，几何 / 字号不变；玩家身份色 p1–p5 是内容色，不换。
 # 用 ContextVar 而不是改全局：桌面端 Discord 出卡和小窗出图可能在两条线程上同时画，云端机器人并发出卡。
-# 墨白主题里领先曲线「本队」那条线的颜色：用现有 R-007 token `--brand-lo` #2460B7（界面线 12-19：新 token 要 George 同意，
-# 曲线是图形，对卡底 3.0:1 满足 3:1；线宽保持 ≥ 2px，现在是 2.4u / 3u）。#4F86D9 已记进 R-007 token 待定清单，定了以后只改这里。
-CHART_TEAM_INK = "#2460B7"
+# 墨白主题里领先曲线「本队」那条线的颜色 = R-007 token `--chart-ours`（PM 12-19 定：墨白 #4F86D9，对卡底 surface-1 #151618
+# 4.95:1；蓝白 #2159C7；格温沿用 team_us 现值）。之前用的 `--brand-lo` #2460B7 实测只有 2.96:1，不到图形 3:1。线宽 ≥ 2px（2.4u / 3u）。
+CHART_TEAM_INK = "#4F86D9"
 REPORT_THEMES = {
     "gwen": {},
     "ink": {"bg": "#0C0D0F", "surface3": "#151618", "surface2": "#28292B", "text": "#F0F2F4", "text2": "#C8CBCE",
