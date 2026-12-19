@@ -1117,13 +1117,21 @@ function fadeBody() {
   els.body.animate(lv === 'full' ? [{opacity: 0, transform: 'translateY(6px)'}, {opacity: 1, transform: 'none'}] : [{opacity: 0}, {opacity: 1}],
     {duration: lv === 'full' ? D('base') : D('lite'), easing: EC('out')});
 }
+// R-007 PR C：整页进出和切页一样"先退后进"（V4.1 §7）。打开：下层轨道 --d-exit-page 退（--ease-exit），整页晚 --d-enter-page-delay
+// 再 --d-enter-page 进（full：opacity + translateY 16 → 0，--ease-out；lite：只透明度 --d-lite）；整页进完、已经不透明地盖住下层后，
+// 下层的退场填充撤掉（剪刀从整页上剪开时，露出来的下层必须是看得见的）。关闭反过来：整页 --d-exit-page 退，下层晚 --d-enter-page-delay 再进。
+let trackAnim = null;
+const trackEl = () => document.getElementById('track');
+function trackStop() { if (trackAnim) { const a = trackAnim; trackAnim = null; a.cancel(); } }
 function enterAnim() {
-  const lv = lvl();
-  root.getAnimations().forEach(a => a.cancel());
+  const lv = lvl(), tk = trackEl();
+  root.getAnimations().forEach(a => a.cancel()); trackStop();
   if (lv === 'off') return;
-  if (lv === 'lite') { root.animate([{opacity: 0}, {opacity: 1}], {duration: D('lite'), easing: EC('out')}); return; }
-  // full：整页 translateY(24 → 0) + opacity --d-slow --ease-drawer；120ms 起首屏卡片淡入，前 8 张依次晚 --stagger
-  root.animate([{opacity: 0, transform: 'translateY(24px)'}, {opacity: 1, transform: 'none'}], {duration: D('slow'), easing: EC('drawer')});
+  const dl = D('enterPageDelay'), en = lv === 'full' ? D('enterPage') : D('lite');
+  if (tk) trackAnim = tk.animate([{opacity: 1}, {opacity: 0}], {duration: D('exitPage'), easing: EC('exit'), fill: 'forwards'});
+  const a = root.animate(lv === 'full' ? [{opacity: 0, transform: 'translateY(16px)'}, {opacity: 1, transform: 'none'}] : [{opacity: 0}, {opacity: 1}],
+    {duration: en, delay: dl, easing: EC('out'), fill: 'backwards'});
+  a.finished.then(() => { if (S.open) trackStop(); }, () => {});
 }
 function cardsIn() {
   if (lvl() !== 'full') return;
@@ -1160,9 +1168,17 @@ function close(opts = {}) {
   if (/^#ach/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
   const fin = () => { if (!S.open) { root.classList.remove('on'); root.getAnimations().forEach(a => a.cancel()); } };
   const lv = opts.instant ? 'off' : lvl();
+  // 先退后进（见 enterAnim）：整页从当前透明度 --d-exit-page 退，下层轨道晚 --d-enter-page-delay 再进
+  const r0 = +getComputedStyle(root).opacity, trk = trackEl(), k0 = trk ? +getComputedStyle(trk).opacity : 1;
+  root.getAnimations().forEach(a => a.cancel()); trackStop();
   if (lv === 'off') fin();
-  else root.animate(lv === 'full' ? [{opacity: 1, transform: 'none'}, {opacity: 0, transform: 'translateY(12px)'}] : [{opacity: 1}, {opacity: 0}],
-    {duration: lv === 'full' ? D('base') : D('lite'), easing: EC('exit'), fill: 'forwards'}).finished.then(fin, fin);
+  else {
+    root.animate(lv === 'full' ? [{opacity: r0, transform: 'none'}, {opacity: 0, transform: 'translateY(8px)'}] : [{opacity: r0}, {opacity: 0}],
+      {duration: D('exitPage'), easing: EC('exit'), fill: 'forwards'}).finished.then(fin, fin);
+    // 整页已经完全盖住下层（进场走完）：下层从 0 进；进场途中就关：从下层当时的透明度接着进
+    const from = r0 >= .999 ? 0 : k0;
+    if (trk && from < 1) trackAnim = trk.animate([{opacity: from}, {opacity: 1}], {duration: lv === 'full' ? D('enterPage') : D('lite'), delay: D('enterPageDelay'), easing: EC('out'), fill: 'backwards'});
+  }
   if (!opts.instant && opener && opener.isConnected) opener.focus({preventScroll: true});
   document.dispatchEvent(new CustomEvent('sw:change', {detail: {open: false}}));
 }
