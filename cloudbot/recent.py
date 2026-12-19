@@ -42,6 +42,7 @@ FIRST_REPLY_S = 20.0                # 预计超过这么久 → 先回"正在查
 PROGRESS_S = 120.0                  # 分段结果的间隔
 CAP_S = 13 * 60.0                   # 最长查这么久（交互 token 15 分钟失效）
 ACK_PAD_MS = 60_000                 # 告诉中转"还要多久"时多给的余量
+ACK_EVERY_S = 60.0                  # 任务进行中每隔这么久 ack 一次（不管有没有进度）
 COOLDOWN_TIERS = ((10, 60), (20, 120), (30, 300), (50, 600), (100, 1200))   # 场次 ≤ n → 冷却秒数
 BIG = 20                            # 超过这么多场 = 大任务（全局同时一个）
 MAX_ACTIVE = 4
@@ -64,7 +65,7 @@ ROLE_NAMES = {"zh": {"TOP": "上路", "JUNGLE": "打野", "MIDDLE": "中路", "B
               "en": {"TOP": "Top", "JUNGLE": "Jungle", "MIDDLE": "Mid", "BOTTOM": "Bot", "UTILITY": "Support"}}
 
 TEXT = {
-    "cool_user": ("查 {n} 场的冷却是{cd}，请 {s} 秒后再试。", "Looking up {n} games has a {cd} cooldown. Try again in {s}s."),
+    "cool_user": ("你刚查过 {n} 场，冷却{cd}，请{wait}后再试。", "You just looked up {n} games ({cd} cooldown). Try again in {wait}."),
     "inflight": ("你上一次查询还没完成，等它出结果再查。", "Your last lookup is still running. Wait for it to finish."),
     "big_busy": ("现在有人在查大量对局，请稍后再试，或者查 {b} 场以内。", "Someone is running a large lookup. Try later, or ask for {b} games or fewer."),
     "cool_all": ("现在查的人太多了，请 1 分钟后再试。", "Too many lookups right now. Try again in a minute."),
@@ -76,7 +77,12 @@ TEXT = {
     "error": ("出了点问题，请稍后再试。", "Something went wrong. Try again later."),
     "working": ("正在查 {who} 最近 {n} 场{mode}，预计{eta}。查完会更新这条消息。",
                 "Looking up {who}'s last {n} {mode} games, about {eta}. This message will update when it's done."),
+    "working_cap": ("正在查 {who} 最近 {n} 场{mode}。额度不够一次查完，最多查 13 分钟，到时先给已算完的部分。",
+                    "Looking up {who}'s last {n} {mode} games. That needs more quota than 13 minutes allow; you'll get what's done by then."),
     "capped": ("查询时间到了，先给已算完的 {a}/{b} 场。", "Time's up. Showing the {a} of {b} games done so far."),
+    "down_mid": ("Riot 中途出错了，先给已算完的 {a}/{b} 场。", "Riot stopped answering partway. Showing the {a} of {b} games done so far."),
+    "noaccess": ("Riot 不开放这些对局的详情，查不了。", "Riot doesn't share the details of these games."),
+    "all_out": ("这 {k} 场都是重开局或拿不到详情，没有可统计的对局。", "All {k} games were remakes or unavailable, so there's nothing to rate."),
 }
 
 
@@ -99,6 +105,19 @@ def cooldown_of(n: int) -> int:
     return COOLDOWN_TIERS[-1][1]
 
 
+def _games_en(k: int) -> str:
+    return f"{k} game" if k == 1 else f"{k} games"
+
+
+def _wait(sec: int, lang: str) -> str:
+    """还要等多久：≥ 1 分钟写成 "2 分 52 秒" / "2m 52s"。"""
+    sec = max(1, int(sec))
+    m, x = divmod(sec, 60)
+    if lang == "zh":
+        return f" {sec} 秒" if not m else (f" {m} 分钟" if not x else f" {m} 分 {x} 秒")
+    return f"{sec}s" if not m else (f"{m}m" if not x else f"{m}m {x}s")
+
+
 def _dur(sec: int, lang: str) -> str:
     if sec % 60 == 0:
         m = sec // 60
@@ -107,9 +126,11 @@ def _dur(sec: int, lang: str) -> str:
 
 
 def budget_limits(limits, budget) -> tuple:
-    """/最近对战 自己的限流窗口：比 budget 短的全局窗口各用一半，再加上 budget 本身。"""
+    """/最近对战 自己的限流窗口：**每个**全局窗口都只用一半（RECENT_BUDGET 设多大都越不过这条线，自动战报永远有一半），
+    再加上 budget 本身（只能更紧）；budget 放最后（room() / ETA 按它算）。"""
     n_b, s_b = int(budget[0]), float(budget[1])
-    out = [(max(1, int(n) // 2), float(s)) for n, s in limits if float(s) < s_b]
+    out = [(max(1, int(n) // 2), float(s)) for n, s in limits]
+    out = [w for w in out if w != (max(1, n_b), s_b)]
     out.append((max(1, n_b), s_b))
     return tuple(out)
 
@@ -132,7 +153,7 @@ class Cooldown:
 
     def __init__(self, clock=time.monotonic):
         self.clock = clock
-        self.users: dict = {}               # user → (开始时间, 冷却秒数)
+        self.users: dict = {}               # user → (开始 / 结束时间, 冷却秒数, 场次)
         self.active: set = set()
         self.big = None
 
@@ -156,10 +177,16 @@ class Cooldown:
             self.users = {u: x for u, x in self.users.items() if now - x[0] < x[1]}
         return "", {}
 
-    def release(self, user: str) -> None:
+    def release(self, user: str, refund: bool = False) -> None:
+        """任务结束：冷却从**结束**时算起（13 分钟的任务结束后也有完整冷却）；refund = 名字打错 / 没有对局，不扣冷却。"""
         self.active.discard(user)
         if self.big == user:
             self.big = None
+        last = self.users.get(user)
+        if refund:
+            self.users.pop(user, None)
+        elif last is not None:
+            self.users[user] = (self.clock(), last[1], last[2])
 
 
 # ---------------------------------------------------------------- 每局 → 一行
@@ -217,7 +244,8 @@ def row_of(match: dict, puuid: str, lang: str = "zh", timeline: dict | None = No
 # ---------------------------------------------------------------- 汇总 + 排版
 def summarize(rows: list) -> dict:
     """rows（新的在前）→ 汇总。重开局（提前投降）不计胜负 / 均分，只占一格。"""
-    games = [r for r in rows if not r.get("remake")]
+    games = [r for r in rows if not r.get("remake") and not r.get("skip")]
+    skipped = sum(1 for r in rows if r.get("skip"))
     n = len(games)
     wins = sum(1 for r in games if r["win"])
     k = sum(r["k"] for r in games)
@@ -239,10 +267,10 @@ def summarize(rows: list) -> dict:
             dims[dim] = sum(vals) / len(vals)
     best = max(scored, key=lambda r: r["total"]) if scored else None
     worst = min(scored, key=lambda r: r["total"]) if len(scored) > 1 else None
-    return {"n": n, "remakes": len(rows) - n, "wins": wins, "losses": n - wins,
+    return {"n": n, "remakes": len(rows) - n - skipped, "skipped": skipped, "wins": wins, "losses": n - wins,
             "k": k / n if n else 0, "d": d / n if n else 0, "a": a / n if n else 0,
             "kda": (k + a) / max(1, d), "champs": [(c, x["n"], x["w"]) for c, x in top],
-            "roles": roles.most_common(3), "streak": ["R" if r.get("remake") else ("W" if r["win"] else "L") for r in rows],
+            "roles": roles.most_common(3), "streak": ["X" if r.get("skip") else "R" if r.get("remake") else ("W" if r["win"] else "L") for r in rows],
             "total": sum(r["total"] for r in scored) / len(scored) if scored else None, "scored": len(scored),
             "dims": dims, "best": best, "worst": worst}
 
@@ -251,25 +279,33 @@ def _game(r: dict) -> str:
     return f"{r['champ']} {r['k']}/{r['d']}/{r['a']}"
 
 
-def render(s: dict, who: str, mode: str, lang: str, missing: int = 0, partial: tuple | None = None, capped: bool = False) -> str:
-    """partial = (已算, 总数)：分段结果 / 时间到了收尾；capped = 13 分钟到了（最后一次，不再更新）。"""
+def render(s: dict, who: str, mode: str, lang: str, missing: int = 0, partial: tuple | None = None, capped=False) -> str:
+    """partial = (已算, 总数)：分段结果 / 提前收尾；capped = 收尾原因（"capped" 13 分钟到了 / "down_mid" Riot 中途出错；
+    True 当 "capped"），这是最后一次，不再更新。拿不到详情的场次（skip 行）在胜负条里占一格 ⬛，不计入统计。"""
+    if capped is True:
+        capped = "capped"
     zh = lang == "zh"
     mname = MODES[mode]["zh" if zh else "en"]
     # 左旧右新（和走势图同一方向；George 12-19 真机反馈：原来最新在最左边；只标右端「最新」）
     # 超过 STREAK_MAX 场只画最近的（手机上一行放得下；完整走势看图）
-    marks = "".join({"W": "🟩", "L": "🟥", "R": "⬜"}[x] for x in reversed(s["streak"][:STREAK_MAX]))
+    marks = "".join({"W": "🟩", "L": "🟥", "R": "⬜", "X": "⬛"}[x] for x in reversed(s["streak"][:STREAK_MAX]))
     if len(s["streak"]) > STREAK_MAX:
         marks = "… " + marks
     rate = round(100 * s["wins"] / s["n"]) if s["n"] else 0
-    lines = [f"### {who} · {mname} · {'最近' if zh else 'last'} {s['n'] + s['remakes']} {'场' if zh else 'games'}",
-             *([("-# " + t("capped", lang, a=partial[0], b=partial[1])) if capped else
-                (f"-# 已算 {partial[0]}/{partial[1]} 场，还在继续，算完会更新这条消息" if zh else
-                 f"-# {partial[0]}/{partial[1]} games so far, still going. This message will update.")]
-               if partial else []),
-             (f"**{s['wins']} 胜 {s['losses']} 负** · 胜率 {rate}%" if zh else f"**{s['wins']}W {s['losses']}L** · {rate}% win rate"),
-             (f"{marks} 最新" if zh else f"{marks} latest"),
-             (f"平均 KDA **{s['k']:.1f} / {s['d']:.1f} / {s['a']:.1f}**（{s['kda']:.2f}）" if zh else
-              f"Avg KDA **{s['k']:.1f} / {s['d']:.1f} / {s['a']:.1f}** ({s['kda']:.2f})")]
+    k = s["n"] + s["remakes"] + s.get("skipped", 0)
+    lines = [f"### {who} · {mname} · " + (f"最近 {k} 场" if zh else f"last {_games_en(k)}")]
+    if partial:
+        lines.append("-# " + (t(capped, lang, a=partial[0], b=partial[1]) if capped else
+                              (f"已算 {partial[0]}/{partial[1]} 场，还在继续，算完会更新这条消息" if zh else
+                               f"{partial[0]}/{partial[1]} games so far, still going. This message will update.")))
+    streak = f"{marks} 最新" if zh else f"{marks} latest"
+    if not s["n"]:                                       # 全是重开 / 拿不到：不报 0 胜 0 负、0.0 KDA
+        lines += [streak, t("all_out", lang, k=k)]
+        return "\n".join(lines)
+    lines += [(f"**{s['wins']} 胜 {s['losses']} 负** · 胜率 {rate}%" if zh else f"**{s['wins']}W {s['losses']}L** · {rate}% win rate"),
+              streak,
+              (f"平均 KDA **{s['k']:.1f} / {s['d']:.1f} / {s['a']:.1f}**（{s['kda']:.2f}）" if zh else
+               f"Avg KDA **{s['k']:.1f} / {s['d']:.1f} / {s['a']:.1f}** ({s['kda']:.2f})")]
     if s["champs"]:
         sep = "，" if zh else ", "
         items = [(f"{c} {n} 场 {w} 胜" if zh else f"{c} {n} games {w}W") for c, n, w in s["champs"]]
@@ -291,7 +327,7 @@ def render(s: dict, who: str, mode: str, lang: str, missing: int = 0, partial: t
                              f" · Worst: {_game(s['worst'])} ({score8.disp_text(s['worst']['total'])})") if s["worst"] else ""))
     foot = "数据来自 Riot · 评分和战报同一套八维" if zh else "Data from Riot · same 8-dimension scoring as match reports"
     if missing:
-        foot += f" · {missing} 场拿不到详情" if zh else f" · {missing} game(s) unavailable"
+        foot += f" · ⬛ {missing} 场拿不到详情" if zh else f" · ⬛ {_games_en(missing)} unavailable"
     lines.append(f"-# {foot}")
     return "\n".join(lines)
 
@@ -340,7 +376,14 @@ class Discord:
 
 
 class Fail(Exception):
-    """查不下去了：args[0] = 要显示的文字。"""
+    """查不下去了：args[0] = 要显示的文字；refund = 不扣冷却（名字打错 / 没有对局 / Riot 不开放）。"""
+
+    def __init__(self, text: str, refund: bool = False):
+        super().__init__(text)
+        self.refund = refund
+
+
+FORBIDDEN = {"__forbidden__": True}           # _game：这一局 403
 
 
 class Recent:
@@ -349,8 +392,11 @@ class Recent:
         self.riot, self.riot_pool, self.work_pool = riot, riot_pool, work_pool
         limits = tuple(limits)
         n, s = max(limits, key=lambda x: x[1])
-        self.budget = tuple(budget) if budget else (max(1, int(n) // 2), float(s))
-        self.lim = riot_mod.RateLimiter(budget_limits(limits, self.budget), clock=clock)
+        b = (int(budget[0]), float(budget[1])) if budget else (max(1, int(n) // 2), float(s))
+        # 估算 ETA 用的有效额度：RECENT_BUDGET 设得比"一半"还大时以一半为准（budget_limits 里真正卡住的就是它）
+        cap = min([int(x) // 2 for x, sx in limits if float(sx) >= b[1]] or [b[0]])
+        self.budget = (max(1, min(b[0], cap)), b[1])
+        self.lim = riot_mod.RateLimiter(budget_limits(limits, b), clock=clock)
         self.reserve = reserve_of(limits)
         self.max_count = max(COUNT_MIN, int(max_count))
         self.cool = Cooldown(clock=clock)
@@ -373,8 +419,11 @@ class Recent:
             await self.sleep(min(w, 5.0))
 
     async def _call(self, until: float, fn, *args):
+        """额度到手后排进 riot_pool；连同排队、429 暂停、重试在内都不能超过 until（13 分钟收尾，交互 token 15 分钟失效）。
+        超时只是不再等这个结果（线程里那次请求会自己做完、结果丢掉）。"""
         await self._slot(until)
-        return await asyncio.get_running_loop().run_in_executor(self.riot_pool, fn, *args)
+        fut = asyncio.get_running_loop().run_in_executor(self.riot_pool, fn, *args)
+        return await asyncio.wait_for(fut, max(1.0, until - self.clock()))
 
     def room(self) -> int:
         lim = self.lim
@@ -402,8 +451,10 @@ class Recent:
             return hit
         try:
             m = await self._call(until, self.riot.match, mid, platform)
-        except riot_mod.RiotAuthError:
-            return None                       # 账号和列表都查到了，只有这一局 403：这个模式 / 这一局不开放，跳过
+        except riot_mod.RiotAuthError as e:
+            if "401" in str(e):
+                raise                         # 密钥中途失效：整体按"密钥无效"收尾，不当成这一局拿不到
+            return FORBIDDEN                  # 账号和列表都查到了，只有这一局 403：这个模式 / 这一局不开放，跳过
         if not m:
             return None
         tl, tl_ok = None, True
@@ -419,8 +470,8 @@ class Recent:
         return rows
 
     # ---- 一次查询
-    async def run(self, job: dict, ack=None) -> None:
-        """查 + 分段改写回复。ack(ms) = 告诉中转还要多久（旧中转不认，忽略）。"""
+    async def run(self, job: dict, ack=None) -> bool:
+        """查 + 分段改写回复。ack(ms) = 告诉中转还要多久（旧中转不认，忽略）。→ True = 不扣冷却。"""
         app, token = str(job.get("app") or ""), str(job.get("token") or "")
         lang = "zh" if job.get("lang") == "zh" else "en"
         loop = asyncio.get_running_loop()
@@ -437,80 +488,99 @@ class Recent:
                 except Exception:
                     pass
 
+        async def keepalive():                # 不管进度如何，每 ACK_EVERY_S 秒告诉中转"还在算"（排队等额度时也一样）
+            while True:
+                await asyncio.sleep(ACK_EVERY_S)
+                await tell(2 * ACK_EVERY_S * 1000 + ACK_PAD_MS)
+
         mode = job.get("mode")
         if mode not in MODES:
             await edit(t("error", lang))
-            return
+            return True
         spec = MODES[mode]
         mname = spec["zh" if lang == "zh" else "en"]
-        try:
-            n = int(job.get("count") or COUNT)
-        except (TypeError, ValueError):
-            n = COUNT
-        n = max(COUNT_MIN, min(self.max_count, n))
+        n = count_of(job, self.max_count)
         tgt = job.get("target") or {}
         puuid, region, rid = str(tgt.get("puuid") or ""), str(tgt.get("region") or ""), str(tgt.get("riot_id") or "")
         await tell(FIRST_REPLY_S * 1000 + ACK_PAD_MS)
-        stats = {"req0": 0, "hit": 0}
+        pinger = asyncio.ensure_future(keepalive())
+        hits = 0
         try:
             if not puuid:
                 name, _, tag = rid.rpartition("#")
                 acc = await self._call(until, self.riot.account, name, tag)
                 if not acc or not acc.get("puuid"):
-                    raise Fail(t("notfound", lang, rid=rid))
+                    raise Fail(t("notfound", lang, rid=rid), refund=True)
                 puuid = str(acc["puuid"])
                 rid = f"{acc.get('gameName') or name}#{acc.get('tagLine') or tag}"
                 region = await self._call(until, self.riot.lol_region, puuid)
             platform = riot_mod.platform_of(region)
             who = rid or "?"
             ids = await self._call(until, self.riot.match_ids, puuid, platform, n, spec.get("queue"), spec.get("type", ""))
+            ids = list(ids or [])[:n]
             if not ids:
-                raise Fail(t("none", lang, who=who, mode=mname))
+                raise Fail(t("none", lang, who=who, mode=mname), refund=True)
             todo = [x for x in ids if x not in self.cache]
             eta = eta_of(2 * len(todo), self.room(), self.budget)
             long_job = eta > FIRST_REPLY_S
             if long_job:
-                await edit(t("working", lang, who=who, n=len(ids), mode=mname, eta=eta_text(min(eta, CAP_S), lang)))
+                await edit(t("working", lang, who=who, n=len(ids), mode=mname, eta=eta_text(eta, lang)) if eta < CAP_S else
+                           t("working_cap", lang, who=who, n=len(ids), mode=mname))
             await tell(min(eta, CAP_S) * 1000 + ACK_PAD_MS)
-            rows, missing, last = [], 0, self.clock()
-            capped = False
+            rows, missing, forbidden, last = [], 0, 0, self.clock()
+            cut = None
             for i, mid in enumerate(ids):
                 if mid in self.cache:
-                    stats["hit"] += 1
+                    hits += 1
                 try:
                     g = await self._game(mid, platform, lang, until)
                 except asyncio.TimeoutError:
-                    capped = True
+                    cut = "capped"
                     break
-                r = (g or {}).get(puuid)
+                except riot_mod.RiotUnavailable:
+                    if not any(not x.get("skip") for x in rows):
+                        raise
+                    cut = "down_mid"          # 已经算了一些：先给这些
+                    break
+                if g is FORBIDDEN:
+                    forbidden += 1
+                r = None if g is FORBIDDEN else (g or {}).get(puuid)
                 if r is None:
                     missing += 1
+                    rows.append({"skip": True})          # 胜负条里占一格（⬛），"最新"不会落到更早的那局上
                 else:
                     rows.append(r)
-                if long_job and self.clock() - last >= PROGRESS_S and i + 1 < len(ids) and rows:
+                if long_job and self.clock() - last >= PROGRESS_S and i + 1 < len(ids) and len(rows) > missing:
                     last = self.clock()
                     await self._show(edit, rows, who, mode, lang, missing, (i + 1, len(ids)), False)
-                    await tell(PROGRESS_S * 2000 + ACK_PAD_MS)
-            if not rows:
-                raise Fail(t("timeout" if capped else "down", lang))
-            done = len(rows) + missing
-            await self._show(edit, rows, who, mode, lang, missing, (done, len(ids)) if capped else None, capped)
-            log.info("/最近对战：%s %d 场（%d 局缓存命中）用时 %.1f 秒%s", mode, len(ids), stats["hit"], self.clock() - t0,
-                     "（时间到，收尾）" if capped else "")
+            if forbidden == len(ids):
+                raise Fail(t("noaccess", lang), refund=True)
+            if len(rows) == missing:
+                raise Fail(t("timeout" if cut == "capped" else "down", lang))
+            await self._show(edit, rows, who, mode, lang, missing, (len(rows), len(ids)) if cut else None, cut or False)
+            log.info("/最近对战：%s %d 场（%d 局缓存命中）用时 %.1f 秒%s", mode, len(ids), hits, self.clock() - t0,
+                     {"capped": "（时间到，收尾）", "down_mid": "（Riot 中途出错，收尾）"}.get(cut, ""))
         except Fail as e:
             await edit(str(e.args[0]))
+            return e.refund
         except asyncio.TimeoutError:
             await edit(t("timeout", lang))
         except riot_mod.RiotAuthError:
             await edit(t("auth", lang))
         except riot_mod.RiotUnavailable:
             await edit(t("down", lang))
+        finally:
+            pinger.cancel()
+        return False
 
     async def _show(self, edit, rows, who, mode, lang, missing, partial, capped):
         loop = asyncio.get_running_loop()
         s = summarize(rows)
         text = render(s, who, mode, lang, missing=missing, partial=partial, capped=capped)
-        image = await loop.run_in_executor(self.work_pool, recent_chart.render, [series_of(rows, who)], lang, partial)
+        image = None
+        if s["n"]:                                        # 全是重开 / 拿不到：只发一句话，不发空图
+            image = await loop.run_in_executor(self.work_pool, recent_chart.render, [series_of(rows, who)], lang,
+                                               partial if partial and not capped else None)
         await edit(text, image)
 
     async def compute(self, job: dict) -> str:
@@ -534,33 +604,39 @@ class Recent:
         lang = "zh" if job.get("lang") == "zh" else "en"
         user = str(job.get("user") or "")
         loop = asyncio.get_running_loop()
-        try:
-            n = max(COUNT_MIN, min(self.max_count, int(job.get("count") or COUNT)))
-        except (TypeError, ValueError):
-            n = COUNT
-        why, kw = self.cool.check(user, n)
+        why, kw = self.cool.check(user, count_of(job, self.max_count))
         if why:
             if why == "cool_user":
-                kw["cd"] = _dur(int(kw["cd"]), lang)
+                kw["cd"], kw["wait"] = _dur(int(kw["cd"]), lang), _wait(kw.pop("s"), lang)
             text = t(why, lang, **kw)
             if job.get("private"):
                 await loop.run_in_executor(self.work_pool, self.discord.edit, app, token, text, False)
             else:
                 await loop.run_in_executor(self.work_pool, self.discord.private_note, app, token, text)
             return
+        refund = False
         try:
-            await self.run(job, ack)
+            refund = await self.run(job, ack)
         except Exception:
             log.warning("/最近对战 出错", exc_info=True)
             await loop.run_in_executor(self.work_pool, self.discord.edit, app, token, t("error", lang), True)
         finally:
-            self.cool.release(user)
+            self.cool.release(user, refund=bool(refund))
+
+
+def count_of(job: dict, max_count: int) -> int:
+    """任务里的场次 → 夹到 COUNT_MIN..max_count；没有（旧中转）/ 认不出 → COUNT。"""
+    try:
+        n = int(job.get("count") or COUNT)
+    except (TypeError, ValueError):
+        n = COUNT
+    return max(COUNT_MIN, min(int(max_count), n))
 
 
 def series_of(rows: list, name: str, color: str = "gwen_hi") -> dict:
-    """rows（新的在前）→ 合成图的一组：games 旧 → 新（重开局不画），dims = 八维均分。"""
+    """rows（新的在前）→ 合成图的一组：games 旧 → 新（重开局、拿不到的不画），dims = 八维均分。"""
     s = summarize(rows)
-    games = [{"total": r.get("total"), "win": r["win"]} for r in reversed(rows) if not r.get("remake")]
+    games = [{"total": r.get("total"), "win": r["win"]} for r in reversed(rows) if not r.get("remake") and not r.get("skip")]
     return {"name": name, "color": color, "games": games, "dims": s["dims"]}
 
 
@@ -575,11 +651,13 @@ async def run_jobs(recent: Recent, relay: str, secret: str, session_factory=None
     import aiohttp
     url, back = jobs_url(relay), 1.0
     tasks: set = set()
+    conn = {"ws": None}                       # 当前那条连接：断线重连后，进行中的任务把 ack / done 发到新连接上
     while True:
         try:
             async with (session_factory or aiohttp.ClientSession)() as http:
                 async with http.ws_connect(url, headers={"Authorization": "Bearer " + secret}, autoping=True) as ws:
                     log.info("/最近对战：已连上中转领任务")
+                    conn["ws"] = ws
                     back = 1.0
                     last = time.monotonic()
                     while True:
@@ -603,14 +681,14 @@ async def run_jobs(recent: Recent, relay: str, secret: str, session_factory=None
                         if not isinstance(job, dict) or job.get("t") != "job" or not job.get("id"):
                             continue
 
-                        async def one(j=job, sock=ws):
+                        async def one(j=job):
                             async def ack(ms, jid=j["id"]):
-                                await sock.send_str(json.dumps({"t": "ack", "id": jid, "ms": int(ms)}))
+                                await conn["ws"].send_str(json.dumps({"t": "ack", "id": jid, "ms": int(ms)}))
                             try:
                                 await recent.handle(j, ack)
                             finally:
                                 try:
-                                    await sock.send_str(json.dumps({"t": "done", "id": j["id"]}))
+                                    await conn["ws"].send_str(json.dumps({"t": "done", "id": j["id"]}))
                                 except Exception:
                                     pass
                         task = asyncio.ensure_future(one())
