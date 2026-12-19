@@ -427,6 +427,13 @@ def _pg(tmp_path):
     return P.PostGame(type("Cfg", (), {"general": {"language": "zh"}})(), str(tmp_path / "hall_of_fame.json"))
 
 
+def _join_augments():
+    import threading
+    for t in threading.enumerate():
+        if t.name == "augments":
+            t.join(5)
+
+
 @pytest.mark.parametrize("debug", [True, False])
 def test_wire_catalog_dumps_only_in_debug_mode(tmp_path, debug):
     from seamstress import ach_hidden as H
@@ -435,12 +442,14 @@ def test_wire_catalog_dumps_only_in_debug_mode(tmp_path, debug):
     try:
         lcu = FakeLcu()
         app.wire_catalog(_pg(tmp_path), lcu, str(tmp_path), debug=debug)
+        _join_augments()                                                       # 存表在英雄目录之后的单独线程里
         out = tmp_path / "debug" / AUG.DUMP_NAME
         assert out.exists() is debug
         assert AUG.client_version() == VER                                     # 客户端版本两种情况都读
         if not debug:
             assert not [c for c in lcu.calls if "augments" in c]
         app.wire_catalog(_pg(tmp_path), FakeLcu(fail_all=True), str(tmp_path / "x"), debug=debug)   # LCU 全挂：不抛
+        _join_augments()
         app.wire_catalog(_pg(tmp_path), None, str(tmp_path / "y"), debug=debug)                     # 启动时只读缓存：不碰 LCU
         assert not (tmp_path / "y" / "debug").exists()
     finally:

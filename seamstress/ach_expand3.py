@@ -5,8 +5,8 @@ PM 定案（覆盖 4c-PLAN）：
 - 海克斯图鉴（每个海克斯 I / II / III）本期**只做数据层**：每季每个海克斯的选取 / 胜场记在 st["kx"]，
   没有目录条目、没有解锁、界面上什么都不露。④c-2 拿到名字和稀有度后再出条目，并按这里的计数自动补发。
   任何地方都不从 id 的千位推测稀有度。
-- 「季」= augments.SEASONS 版本区间表（默认按大版本号 ≈ 按年），计数存在季 key 下。
-- 本期 5 条只用海克斯 id 的成就（mode aram，sub mayhem，只在本机判定，不进云端 stateless），src "S.6"。
+- 「季」= augments.SEASONS 版本区间表：海克斯大乱斗每期大更新一行（George 2026-12-19）；表里没覆盖的旧版本按大版本号兜底。计数存在季 key 下。
+- 本期 6 条只用海克斯 id 的成就（mode aram，sub mayhem，只在本机判定，不进云端 stateless），src "S.6"。
 
 数据：PlayerLine.augments（postgame.parse 从结算 PLAYER_AUGMENT_1..6 读；结算里没有时 attach_match 用对局详情补）。
 「撞款」「三人同款」要看全场 10 个人的海克斯；收藏 / 本命只记"我"。

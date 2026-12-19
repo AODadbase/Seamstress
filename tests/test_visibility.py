@@ -67,7 +67,7 @@ def test_untriggered_hidden_never_appear(cat):
     for e in vis:
         cats[e["cat"]] = cats.get(e["cat"], 0) + 1
     assert cats.get("a_special", 0) == 40 - 16 + 11 + 1                      # 名场面：24 个可见 + ④a 11 个 + ④c-1 三个就够；65 个 hx_* 都不算
-    # 548 / 1157（A.4 m2；主线 3 ① +20 新手首档；④a +34 个人其中 7 个隐藏、+1 组队；④b +69 个人其中 11 个隐藏；④c-1 +7 个人其中 2 个隐藏）
+    # 548 / 1157（A.4 m2；主线 3 ① +20 新手首档；④a +34 个人其中 7 个隐藏、+1 组队；④b +69 个人其中 11 个隐藏；④c-1 +6 个人其中 1 个隐藏）
     assert A.totals(cat, set()) == {"personal": 654 - 106, "team": 1168 - 11, "champion": 23}
     assert A.hidden_found(set()) == 0
 
