@@ -58,10 +58,13 @@ export const UPDATE_VER_RE = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
 const UPDATE_DL_RE = /^\/update\/dl\/v(\d{1,4}\.\d{1,4}\.\d{1,4})\/([A-Za-z0-9.-]{1,64})$/;
 const UPDATE_FRESH_MS = 10 * 60 * 1000;       // 10 分钟内直接用缓存
 const UPDATE_STALE_MS = 24 * 3600 * 1000;     // GitHub 暂时问不到（限流 / 出错）：一天内的旧结果照样给
-export const RL_UPDATE_IP = {limit: 6, ms: 60 * 60 * 1000};      // 每个 IP 每小时 6 次下载
+export const RL_UPDATE_IP = {limit: 20, ms: 60 * 60 * 1000};     // 每个 IP 每小时 20 次下载（国内运营商 / 校园网常有很多人共用一个出口 IP）
 export const RL_UPDATE_ALL = {limit: 300, ms: 60 * 60 * 1000};   // 所有人合计每小时 300 次
 const UPDATE_UA = {"User-Agent": "seamstress-relay-update"};
+const UPDATE_FAIL_MS = 2 * 60 * 1000;          // GitHub 失败后 2 分钟内不再去问（不把每个请求都打到 GitHub 上）
+const UPDATE_TIMEOUT_MS = 8000;
 let updateMem = null;                          // 本 isolate 内的缓存 {t, data}
+let updateFailT = 0;                           // 本 isolate 内最近一次问 GitHub 失败的时间
 
 function updateParse(rel) {                    // GitHub release JSON → {version, notes, url, assets: {win|mac: {name, size, sha256}}} | null
   const version = String((rel && rel.tag_name) || "").replace(/^[vV]/, "");
@@ -75,9 +78,12 @@ function updateParse(rel) {                    // GitHub release JSON → {versi
   return {version, notes: String(rel.body || "").slice(0, 4000), url: `https://github.com/${UPDATE_REPO}/releases/tag/v${version}`, assets};
 }
 
-async function updateFetch() {
+async function updateFetch(env) {
+  // 可选 GH_TOKEN（只读、只用于这个 API 请求；Workers 共用出口 IP，不带 token 容易被 GitHub 限流）。/update/dl 绝不带。
+  const auth = /^[A-Za-z0-9_]{20,255}$/.test(String(env.GH_TOKEN || "")) ? {"Authorization": "Bearer " + env.GH_TOKEN} : {};
   const r = await fetch(`https://api.github.com/repos/${UPDATE_REPO}/releases/latest`,
-                        {headers: {...UPDATE_UA, "Accept": "application/vnd.github+json"}});
+                        {headers: {...UPDATE_UA, "Accept": "application/vnd.github+json", ...auth},
+                         signal: AbortSignal.timeout(UPDATE_TIMEOUT_MS)});
   if (r.status !== 200) throw new Error("github " + r.status);
   const d = updateParse(await r.json());
   if (!d) throw new Error("bad release");
@@ -92,14 +98,21 @@ async function updateCached(env) {             // → {data, age} | null。内�
     try { const r = await storeCall(env, "upd", "/ucache"); if (r.status === 200) stored = await r.json(); } catch (e) { stored = null; }
     if (stored && stored.data && now - stored.t < UPDATE_FRESH_MS) { updateMem = stored; return {data: stored.data, age: now - stored.t}; }
   }
+  const old = () => [updateMem, stored].filter(x => x && x.data && now - x.t < UPDATE_STALE_MS).sort((a, b) => b.t - a.t)[0];
+  if (now - updateFailT < UPDATE_FAIL_MS || (stored && now - (Number(stored.failT) || 0) < UPDATE_FAIL_MS)) {
+    const o = old();
+    return o ? {data: o.data, age: now - o.t} : null;
+  }
   try {
-    const data = await updateFetch();
+    const data = await updateFetch(env);
     updateMem = {t: now, data};
     if (env.DISCORD) { try { await storeCall(env, "upd", "/ucache", updateMem); } catch (e) { /* 只是缓存 */ } }
     return {data, age: 0};
   } catch (e) {
-    const old = [updateMem, stored].filter(x => x && x.data && now - x.t < UPDATE_STALE_MS).sort((a, b) => b.t - a.t)[0];
-    return old ? {data: old.data, age: now - old.t} : null;
+    updateFailT = now;
+    if (env.DISCORD) { try { await storeCall(env, "upd", "/ucache", {fail: now}); } catch (e2) { /* 只是缓存 */ } }
+    const o = old();
+    return o ? {data: o.data, age: now - o.t} : null;
   }
 }
 
@@ -121,7 +134,10 @@ async function updateDownload(req, env, url) {
   if (lim) return new Response(JSON.stringify({error: "rate_limited", scope: lim.scope, retry_after: lim.retry_after}),
     {status: 429, headers: {"content-type": "application/json", "retry-after": String(lim.retry_after)}});
   const up = await fetch(`https://github.com/${UPDATE_REPO}/releases/download/v${ver}/${name}`, {headers: UPDATE_UA, redirect: "follow"});
-  if (up.status !== 200 || !up.body) return jres({error: "upstream", status: up.status}, up.status === 404 ? 404 : 502);
+  if (up.status !== 200 || !up.body) {
+    try { if (up.body) await up.body.cancel(); } catch (e) { /* 不要它 */ }
+    return jres({error: "upstream", status: up.status}, up.status === 404 ? 404 : 502);
+  }
   const h = {"content-type": "application/octet-stream", "content-disposition": `attachment; filename="${name}"`, "cache-control": "no-store"};
   const len = up.headers.get("content-length");
   if (len && /^\d+$/.test(len)) h["content-length"] = len;
@@ -2428,13 +2444,17 @@ export class DiscordStore {
       return jres({ok: true});
     }
     if (p === "/ucache") {                             // 2.3.1 自动更新："upd" 实例：最新版本信息的缓存 {t, data}
+      if (body && body.fail) {                         // 问 GitHub 失败：记下时间（其他 isolate 也先别去问），旧数据留着
+        await st.put("f", Number(body.fail) || Date.now());
+        return jres({ok: true});
+      }
       if (body) {
         if (!body.data || !UPDATE_VER_RE.test(String(body.data.version || ""))) return jres({error: "bad"}, 400);
         await st.put("u", {t: Number(body.t) || Date.now(), data: body.data});
         return jres({ok: true});
       }
-      const u = await st.get("u");
-      return u ? jres(u) : jres({error: "unknown"}, 404);
+      const u = await st.get("u"), f = await st.get("f");
+      return (u || f) ? jres({...(u || {}), failT: f || 0}) : jres({error: "unknown"}, 404);
     }
     if (p === "/drop") { await st.deleteAll(); return jres({ok: true}); }
     if (p === "/stdone") {                             // "st:" 实例被 poll 取走：删掉 key，留一个 used 记号到原有效期结束（同一个码不能再用）

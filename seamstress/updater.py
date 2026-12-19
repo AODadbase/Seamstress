@@ -154,6 +154,8 @@ def _from_github(current: str) -> dict:
         log.info("读 releases/latest 跳转失败（%s），改用 API", e)
         d = _api_json()
         latest = (d.get("tag_name") or d.get("name") or "").lstrip("vV")
+    if not re.fullmatch(r"\d+\.\d+\.\d+", latest or ""):
+        raise RuntimeError(f"bad version from GitHub: {latest[:40]!r}")      # 当成连不上：check 退到中转
     info = {"latest": latest, "url": f"https://github.com/{REPO}/releases/tag/v{latest}", "notes": "",
             "asset": "", "asset_name": "", "size": 0, "sha256": "", "source": "github"}
     if not (_asset_name() and _ver(latest) > _ver(current)):
@@ -396,14 +398,19 @@ class Installer:
             self.state["done"] = self.state["total"] = total = os.path.getsize(dest)
         else:
             import requests
-            with requests.get(url, stream=True, timeout=30, headers=UA) as r:
-                r.raise_for_status()
-                self.state["total"] = total = int(r.headers.get("Content-Length") or 0) or expect_size
-                with open(dest, "wb") as f:
-                    for chunk in r.iter_content(256 * 1024):
-                        f.write(chunk)
-                        h.update(chunk)
-                        self.state["done"] += len(chunk)
+            try:
+                with requests.get(url, stream=True, timeout=30, headers=UA) as r:
+                    r.raise_for_status()
+                    self.state["total"] = total = int(r.headers.get("Content-Length") or 0) or expect_size
+                    with open(dest, "wb") as f:
+                        for chunk in r.iter_content(256 * 1024):
+                            f.write(chunk)
+                            h.update(chunk)
+                            self.state["done"] += len(chunk)
+            except Exception:
+                if os.path.exists(dest):                 # 断在半路：不留半截文件
+                    os.remove(dest)
+                raise
         got = os.path.getsize(dest)
         if not got or (total and got != total):
             os.remove(dest)

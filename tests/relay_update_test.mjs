@@ -138,6 +138,27 @@ await t("bad_tag_or_prerelease_is_rejected", async () => {
   eq((await get("/update/latest")).status, 503);
 });
 
+await t("github_failure_is_not_retried_for_two_minutes", async () => {
+  gh = {status: 403, json: {}};
+  eq((await get("/update/latest")).status, 503);
+  eq((await get("/update/latest")).status, 503);
+  eq(ghCalls(), 1, "second request inside the backoff does not hit GitHub");
+  now += 3 * 60 * 1000;
+  gh = {status: 200, json: release()};
+  eq((await get("/update/latest")).status, 200);
+  eq(ghCalls(), 2);
+});
+
+await t("gh_token_only_on_api_call", async () => {
+  env.GH_TOKEN = "ghp_" + "x".repeat(36);
+  await get("/update/latest");
+  await get("/update/dl/v2.3.1/Seamstress-Setup.exe");
+  const api = calls.find(c => c.url.startsWith("https://api.github.com/")), dl = calls.find(c => c.url.startsWith("https://github.com/"));
+  eq(api.init.headers.Authorization, "Bearer " + env.GH_TOKEN);
+  ok(!JSON.stringify(dl.init).includes(env.GH_TOKEN), "token sent to download");
+  ok(api.init.signal, "api call has a timeout signal");
+});
+
 await t("latest_works_without_store", async () => {
   fresh(false);
   eq((await get("/update/latest")).status, 200);
