@@ -370,7 +370,8 @@ def _mid(a, scope=None):
 def _empty(a):
     assert a.js(LAYER_N) == 0 and a.js("() => document.querySelectorAll('.nav-mist, .mo-mist').length") == 0
     assert a.js(CLIPS) == "||;||" + (";||" if a.js("() => !!document.querySelector('#sw')") else "")
-    assert a.js("() => MO.activeCount()") == 0
+    # PR B2：用户在卡片区点 / 移动指针后，卡片光斑漂移会在共享时钟上挂 ≤ --idle-after 的一个任务（music.js AMB），那是新的活动，不是转场的残留
+    assert a.js("() => MO.activeCount() - (MUSIC._AMB.sub ? 1 : 0)") == 0
 
 
 def test_first_switch_is_full_cut_hero_then_layer_empty(app):
