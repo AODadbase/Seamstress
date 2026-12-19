@@ -2589,7 +2589,8 @@ def card_bundle(rep: Report, lang: str = "zh", g: dict | None = None, comments: 
     layout = out["layout"] = "tall" if str(g.get("discord_card_layout") or "wide") == "tall" else "wide"
     arena = rep.mode == "CHERRY"
     curve = None if arena else curve_of(rep)
-    if curve and curve.get("players"):           # 每人走势（v6.2）：只在峡谷且有时间线时有；画不出来 → 主消息里不出
+
+    def trends():                                # 每人走势（v6.2）：只在峡谷且有时间线时有；画不出来 → 主消息里不出
         try:
             every = charts.rank_rows_from_report(rep, "all", lang)
             layers = charts.trend_layers(every, curve, lang, me_mark=False)
@@ -2601,6 +2602,12 @@ def card_bundle(rep: Report, lang: str = "zh", g: dict | None = None, comments: 
                                 "y_range": [layers["view"]["lo"], layers["view"]["hi"]], "layers": layers}
         except Exception as e:
             log.info("每人走势图生成失败：%s", e)
+    # 走势图和整卡互不依赖：走势在旁边一条线程里画（Pillow 的缩放 / 编码不占 GIL），整卡照常在本线程画；返回前等它画完，
+    # 返回的内容和顺序画完全一样（出卡提速，第 2 个 PR）
+    side = None
+    if curve and curve.get("players"):
+        side = threading.Thread(target=trends, name="card-trends", daemon=True)
+        side.start()
     try:
         head = charts.head_from_report(rep, lang)
         rows = charts.rank_rows_from_report(rep, "all" if arena else "mine", lang, fame=rep.fame)
@@ -2608,7 +2615,7 @@ def card_bundle(rep: Report, lang: str = "zh", g: dict | None = None, comments: 
         # 名人堂分层战报：整卡皮肤跟"我"装备的称号，每行胶囊跟那名玩家自己的称号（rep.fame 只有我和开黑队友）
         skin = report_skin.skin_for(rows) or False              # 没装备称号 → False：不落到模块级 charts.SKIN
         png = charts.render_card(rows, head, lang, curve, layout, info, comments=say, motion="gif", skin=skin,
-                                 dims=layout == "wide", me_mark=False)
+                                 dims=True, me_mark=False)
         gif = info.pop("motion", None)
         info.pop("gif", None)
         if png and len(png) <= IMG_MAX:
@@ -2618,6 +2625,8 @@ def card_bundle(rep: Report, lang: str = "zh", g: dict | None = None, comments: 
                                          by_ai=(rep.comments or {}).get("by") == "ai", comments=bool(info.get("comment_rows")))
     except Exception as e:                       # 画图失败不能影响战报本身
         log.info("整卡生成失败：%s", e)
+    if side is not None:
+        side.join()
     if not out["card"] and curve:
         try:
             c = charts.render_curve(curve, lang, (rep.score8 or {}).get("lane_end"), me_mark=False)

@@ -51,11 +51,31 @@ def opacity_setting(g: dict) -> float:
     return round(max(0.4, min(1.0, v)), 2)
 
 
+# 小窗里图的底色跟主题走（第 2 个 PR；界面线 V4 小窗稿 DESIGN-MINIS.md §2）。主题设置还没有落地（V4 只有原型）：
+# 先读设置 `ui_theme`（"A" / "ink" / "inkwhite" = 墨白；其余 / 没有 = 现在的格温深蓝 "gwen"）。界面线落地主题开关时只要写这个键。
+# V4 的 B「蓝白」是浅色主题，图还没有浅色版：B 暂时也出格温深蓝（见 impl2/IMPL2.md）。
+THEME_KEYS = {"a": "ink", "ink": "ink", "inkwhite": "ink", "gwen": "gwen"}
+
+
+def theme_setting(g: dict) -> str:
+    return THEME_KEYS.get(str(g.get("ui_theme") or "").strip().lower(), "gwen")
+
+
 def _uri(png: bytes | None, mime: str = "image/png") -> str | None:
     return (f"data:{mime};base64," + base64.b64encode(png).decode()) if png else None
 
 
-def build_report(rep, lang: str = "zh", comments: bool = True) -> dict | None:
+def build_report(rep, lang: str = "zh", comments: bool = True, theme: str | None = None) -> dict | None:
+    """theme（"gwen" / "ink"）：这一次画的所有图（雷达卡、走势、排名整卡）用该主题的底色。"""
+    from . import charts
+    with charts.use_theme(theme or "gwen"):
+        rp = _build_report(rep, lang, comments)
+    if rp is not None:
+        rp["theme"] = theme or "gwen"
+    return rp
+
+
+def _build_report(rep, lang: str = "zh", comments: bool = True) -> dict | None:
     """赛后小窗的内容：{"head", "radar", "trends", "card", "card_motion"}（图是 data URI；card_motion = 同一张整卡的动态 WebP，
     胜 / 负字标扫光，页面在动效"完整"时用它）。左边雷达；右边一格在"走势"和"排名"
     （Discord 排名整卡：排名 + 领先曲线 + 短评）之间切换。没有评分（重开 / 练习）或一张图都画不出 → None。
@@ -98,8 +118,10 @@ def build_report(rep, lang: str = "zh", comments: bool = True) -> dict | None:
     try:                                                  # 排名整卡（与 Discord 主图同一个渲染器；斗魂 = 全场）
         crows = rows_all if arena else charts.rank_rows_from_report(rep, "mine", lang)
         info: dict = {}
+        # 第 2 个 PR：本机也带维度条 + 本队雷达（保留「我」：本机是给自己看的）；不画结果字标（小窗头条已经写了胜负），
+        # 所以字标扫光的 webp 没有了（card_motion = None，页面用静态图）
         card = charts.render_card(crows, charts.head_from_report(rep, lang), lang, curve, "wide", info,
-                                  comments=bool(comments and P.comments_ready(rep)), motion="webp")
+                                  comments=bool(comments and P.comments_ready(rep)), motion="webp", dims=True, mark=False)
         moving = info.get("motion")
     except Exception:
         log.warning("赛后小窗：排名整卡生成失败", exc_info=True)
@@ -178,7 +200,7 @@ class Overlay:
             return
         lang = str(self.g.get("language") or "zh")
         t0 = time.monotonic()
-        rp = build_report(rep, lang, self._comments())
+        rp = build_report(rep, lang, self._comments(), theme_setting(self.g))
         if rp is None:
             log.info("赛后小窗：这一局没有评分图，不弹出")
             return
@@ -202,7 +224,7 @@ class Overlay:
         last = getattr(getattr(self.app, "postgame", None), "last", None)
         if last is not None:                             # 每次按当前语言重画（换了语言也对）
             try:
-                rp = build_report(last, str(self.g.get("language") or "zh"), self._comments())
+                rp = build_report(last, str(self.g.get("language") or "zh"), self._comments(), theme_setting(self.g))
             except Exception:
                 rp = None
         return self.show(rp, int(secs), preview=True)
@@ -426,7 +448,7 @@ class Overlay:
                    "secs_left": max(0.0, round(left, 2)), "secs_total": self.total, "held": bool(self.held_at),
                    "closing": self.closing, "gen": self._gen,
                    "lang": str(g.get("language") or "zh"), "motion": str(g.get("motion_level") or "full"),
-                   "opacity": opacity_setting(g)}
+                   "opacity": opacity_setting(g), "theme": (self.report or {}).get("theme") or theme_setting(g)}
             if full:
                 rp = self.report or {}
                 out.update({"head": rp.get("head"), "radar": rp.get("radar"), "trends": rp.get("trends"), "card": rp.get("card"),

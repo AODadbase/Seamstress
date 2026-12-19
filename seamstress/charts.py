@@ -15,12 +15,15 @@
 """
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import functools
 import io
 import logging
 import math
 import os
 import sys
+import threading
 
 from . import palette as _pal
 
@@ -33,12 +36,55 @@ PALETTE_OVER = 400 * 1024
 W = 400                        # 分图 / 竖版整卡的逻辑宽
 WIDE_W = 550                   # 横版整卡的逻辑宽（Discord 桌面单图框 550 × 350）
 
-REPORT_STYLE = {
+# ---------------------------------------------------------------- 主题（图的底色跟本机小窗的主题走，第 2 个 PR）
+# 默认 "gwen" = 格温深蓝（Discord 发出去的图永远是它）。"ink" = R-007 墨白（tokens/PR2-PLAN.md 的 17 个语义色）：只有本机小窗
+# 按主题传进来（overlay.build_report → charts.use_theme()）。主题只覆盖顶层色值，几何 / 字号不变；玩家身份色 p1–p5 是内容色，不换。
+# 用 ContextVar 而不是改全局：桌面端 Discord 出卡和小窗出图可能在两条线程上同时画，云端机器人并发出卡。
+REPORT_THEMES = {
+    "gwen": {},
+    "ink": {"bg": "#0C0D0F", "surface3": "#151618", "surface2": "#28292B", "text": "#F0F2F4", "text2": "#C8CBCE",
+            "muted": "#8F9297", "faint": "#46484A", "gwen": "#609EFA", "gwen_hi": "#ABCDFE", "lavender": "#ABCDFE",
+            "silver": "#C8CBCE", "silver_lo": "#8F9297", "gold": "#E5BF6D", "team_us": "#4F86D9", "chalk": "#8F9297",
+            "mist": "#F0F2F4"},
+}
+_THEME = contextvars.ContextVar("report_theme", default="gwen")
+
+
+def theme_name() -> str:
+    return _THEME.get()
+
+
+@contextlib.contextmanager
+def use_theme(name: str | None):
+    """with charts.use_theme("ink"): … —— 这段里画的图用该主题的色值（本线程 / 本上下文有效）。未知主题 → gwen。"""
+    tok = _THEME.set(name if name in REPORT_THEMES else "gwen")
+    try:
+        yield
+    finally:
+        _THEME.reset(tok)
+
+
+class _Style(dict):
+    """REPORT_STYLE：普通 dict，只是顶层色值先看当前主题的覆盖表。"""
+
+    def __getitem__(self, k):
+        t = REPORT_THEMES.get(_THEME.get())
+        if t and k in t:
+            return t[k]
+        return dict.__getitem__(self, k)
+
+    def get(self, k, default=None):
+        return self[k] if k in self else default
+
+
+REPORT_STYLE = _Style({
     "w": W, "xs": 17, "sm": 20, "md": 26, "lg": 34,
     # 横版整卡的字号阶梯（1u = 桌面 1 px）
     # （ui-spec v6 §4 `REPORT_STYLE.card_wide`；"wide" 是同一张表的旧名字）
     "card_wide": {"w": WIDE_W, "max_h": 350, "scale": SCALE, "xs": 13, "sm": 15, "md": 21, "lg": 30, "sizes": (13, 15, 21, 30),
                   "margin": (14, 536), "content_x": 42, "head_y": 23, "body_y": 50, "row": 42, "row_gap": 3,
+                  # 不画结果字标（本机小窗：头条已有胜负）：信息条墨迹中心 by、正文起点 body_y
+                  "nomark": {"by": 17, "body_y": 34},
                   "rank_col": (14, 304), "seam_x": 315, "curve_col": (326, 536), "col_r": 304, "curve_l": 326,
                   # 每人短评：有短评的行 = 三层（row3），引号右对齐 quote_x，与短评同一中线
                   "comment": {"size": 13, "row3": 54, "row3_gap": 3, "quote_x": 39, "quote": 17, "max": {"zh": 18, "en": 36}},
@@ -57,7 +103,14 @@ REPORT_STYLE = {
     "card": {"max_h": 720, "margin": (10, 390), "gutter": (10, 44), "content_x": 50, "head_h": 56, "row": 52, "row_gap": 4,
              "seam_gap": 16, "seam_dash": (5, 4), "needle": 1.4,
              "comment": {"size": 17, "row3": 74, "row3_gap": 4, "quote_x": 47, "quote": 21, "line": 20},
-             "arena": {"other_h": 46, "gap": 4, "cell_gap": 12, "y1": 13, "y2": 34}},
+             "arena": {"other_h": 46, "gap": 4, "cell_gap": 12, "y1": 13, "y2": 34},
+             # 维度条版竖卡（第 2 个 PR，Discord 竖版 = 手机优先）：和横版同样两列（4 + 4 / 4 + 3 / 斗魂 3 + 3），块宽 = 名字栏到
+             # 评分右缘 340u；字大一档（15u，竖版最小字 17u），行距 = DIM_PITCH + 2。雷达在曲线下面（大乱斗：排名下面），
+             # 左雷达 + 右竖排图例。
+             "dims": {"max_h": 1500, "u": 15, "bw": 2.0, "dy": 7, "pad": 4, "w": 340, "colgap": 20, "lab_w": {"zh": 36, "en": 38},
+                      "val_w": 32, "fill_a": 0.72, "radar_gap": 22,
+                      "radar": {"R": 64, "lab_gap": 9, "lab_u": 15, "sub_u": 15, "lab_w": {"zh": 30, "en": 28}, "leg_gap": 16,
+                                "leg_lh": 36}}},
     # 分图：排名图
     "head_h": 44, "row_h": 52, "row_gap": 3, "row_x": (6, 394), "rank_cx": 23, "name_x": 42, "name_r": 194,
     "title_x": 208, "score_x": 390, "cut": 5,
@@ -89,13 +142,14 @@ REPORT_STYLE = {
             "muted": "--muted", "faint": "--faint", "gwen": "--gwen", "gwen_hi": "--gwen-hi", "lavender": "--lavender",
             "silver": "--silver", "silver_lo": "--silver-lo", "gold": "--gold", "team_us": "--team-us", "chalk": "--chalk",
             "mist": "--mist", "p1": "--p-1", "p2": "--p-2", "p3": "--p-3", "p4": "--p-4", "p5": "--p-5", "pavg": "--p-avg"},
-}
+})
 REPORT_STYLE["wide"] = REPORT_STYLE["card_wide"]
 S = REPORT_STYLE
 # 维度条的行距（u）。13 / 14 / 15 三档对比见 report-feedback-1218/impl/spacing-compare.png；PM 定档后只改这一个数。
 DIM_PITCH = 14
 DIM_GOLD_MIN = 3       # 维度条金条：本队计分人数 ≥ 3 才标「本队该维最高」（reviewer 1219：两人队几乎每维都金）
 S["wide"]["dims"]["pitch"] = DIM_PITCH
+S["card"]["dims"]["pitch"] = DIM_PITCH + 2     # 竖版字大一档（15u），行距跟着同一个常量走
 
 # ---------------------------------------------------------------- 字体表（唯一登记处）
 # 角色 → {字重: 文件}（文件在 ui/assets/fonts/，tools/subset_font.py 生成，许可见 ui/assets/licenses/FONTS-NOTICE.txt）。
@@ -213,15 +267,31 @@ def fonts_ok() -> bool:
     return all(font_path(r, w) for r in ("display", "sans", "num") for w in REPORT_FONTS[r])
 
 
+_FONT_TL = threading.local()
+_MISSING: dict = {}
+
+
+@functools.lru_cache(maxsize=4)
+def _system_fonts_for(plat: str) -> tuple:
+    return tuple(f for f in REPORT_FONTS["system"][plat] if os.path.exists(f))
+
+
+def _system_fonts() -> list:
+    return list(_system_fonts_for(_plat()))
+
+
 class _Type:
     """文字排版：按字段切字体（数字 → num，其余 → sans），逐字符回退，按实测像素宽截断。所有尺寸传 u；y = 墨迹垂直中心。"""
 
     def __init__(self, k: float):
         from PIL import ImageFont
         self.IF, self.k = ImageFont, k
-        self.system = [f for f in REPORT_FONTS["system"][_plat()] if os.path.exists(f)]
-        self._fonts: dict = {}
-        self._miss: dict = {}
+        self.system = _system_fonts()
+        # 字体对象 / 缺字表跨画布共用（动图每个雷达状态都新建一张小画布，每次重新载字体、重测缺字约 0.3 s）：
+        # 字体对象按线程各一份（FreeType 的 face 不保证线程安全），缺字表是纯数据、全局共用
+        tl = _FONT_TL.__dict__
+        self._fonts: dict = tl.setdefault("fonts", {})
+        self._miss: dict = _MISSING
         if not fonts_ok():                                   # 包坏了（不该发生）：全部退到系统字体，图照出
             log.warning("战报图字体子集缺失，改用系统字体")
             if not self.system:
@@ -230,7 +300,11 @@ class _Type:
                 self.system = [f] if f else []
 
     def _path(self, role: str, weight: int) -> str | None:
-        return font_path(role, weight) or (self.system[0] if self.system else None)
+        key = (role, weight)
+        pc = self.__dict__.setdefault("_pc", {})               # 每个字段都要查一次：同一张画布里记住（省掉上千次 stat）
+        if key not in pc:
+            pc[key] = font_path(role, weight) or (self.system[0] if self.system else None)
+        return pc[key]
 
     def font(self, path, u: float):
         key = (path, round(u * self.k))
@@ -400,11 +474,19 @@ class _Cv:
         polys = [p for p in polys if len(p) >= 3]
         if not polys:
             return
-        mask = Image.new("L", self.img.size, 0)
+        # 只在多边形的外接框里合成（整张画布大小的遮罩 + 色块每次要分配、合成几十 MB；平移整数像素，栅格化逐像素不变）
+        xs_ = [x * k for pts in polys for x, _y in pts]
+        ys_ = [y * k for pts in polys for _x, y in pts]
+        W_, H_ = self.img.size
+        bx0, by0 = max(0, math.floor(min(xs_)) - 2), max(0, math.floor(min(ys_)) - 2)
+        bx1, by1 = min(W_, math.ceil(max(xs_)) + 3), min(H_, math.ceil(max(ys_)) + 3)
+        if bx1 <= bx0 or by1 <= by0:
+            return
+        mask = Image.new("L", (bx1 - bx0, by1 - by0), 0)
         md = ImageDraw.Draw(mask)
         for pts in polys:
-            md.polygon([(x * k, y * k) for x, y in pts], fill=round(255 * alpha))
-        self.img.paste(Image.new("RGBA", self.img.size, tuple(color) + (255,)), (0, 0), mask)
+            md.polygon([(x * k - bx0, y * k - by0) for x, y in pts], fill=round(255 * alpha))
+        self.img.paste(Image.new("RGBA", mask.size, tuple(color) + (255,)), (bx0, by0), mask)
 
     def text(self, x, y, s, u, fill, font="sans", weight=400, anchor="l", ls=0) -> float:
         return self.ty.draw(self.d, x, y, s, u, fill, font, weight, anchor, ls)
@@ -418,7 +500,32 @@ class _Cv:
                   outline=_mix((255, 255, 255), S["line_a"], face), w=1)
         return face
 
-    def png(self, clip=None, colors: int = 0) -> bytes | None:
+    def png(self, clip=None, colors: int = 0, defer: bool = False):
+        """导出 PNG。defer = True：缩到导出尺寸（self.out，动图要用）之后，编码放到旁边一条线程里做，返回一个无参函数，
+        调用它等编码完拿到同样的字节（出卡提速：PNG 编码和动图编码同时进行，结果不变）。"""
+        if defer:
+            box: dict = {"out": threading.Event()}
+
+            def run():
+                try:
+                    box["v"] = self._png(clip, colors, box["out"])
+                except BaseException as e:                     # 原样交给调用方（和不 defer 时一样往外抛）
+                    box["e"] = e
+                finally:
+                    box["out"].set()
+            th = threading.Thread(target=run, name="card-png", daemon=True)
+            th.start()
+            box["out"].wait()                                  # 等缩放做完（self.out 就位），编码继续在线程里跑
+
+            def get():
+                th.join()
+                if "e" in box:
+                    raise box["e"]
+                return box.get("v")
+            return get
+        return self._png(clip, colors)
+
+    def _png(self, clip=None, colors: int = 0, ready=None) -> bytes | None:
         from PIL import Image
         img = self.img
         if clip:                                               # 外框剪口：剪掉的角透明
@@ -430,6 +537,8 @@ class _Cv:
             img = img.convert("RGB")
         out = img.resize((round(self.w * SCALE), round(self.h * SCALE)), Image.LANCZOS)
         self.out = out                                         # 导出尺寸的全彩图（动态字标在它上面逐帧叠扫光）
+        if ready is not None:
+            ready.set()
         buf = io.BytesIO()
         out.save(buf, "PNG", compress_level=6)
         data = buf.getvalue()
@@ -663,7 +772,11 @@ MARK_LOCAL = {"frame_ms": 45, "hold_ms": 1800}
 SPIN = {"seg": 5000, "tr": 4, "step": 60, "ease": (.6, .1, .3, 1),
         "fallback": ({"tr": 4, "sweeps": 0, "sweep_n": 18, "scale": 3}, {"tr": 2, "sweeps": 0, "sweep_n": 18, "scale": 3},
                      {"tr": 2, "sweeps": 1, "sweep_n": 18, "scale": 3}, {"tr": 2, "sweeps": 1, "sweep_n": 9, "scale": 3},
-                     {"tr": 4, "sweeps": 0, "sweep_n": 18, "scale": 2}, {"tr": 2, "sweeps": 1, "sweep_n": 9, "scale": 2})}
+                     {"tr": 4, "sweeps": 0, "sweep_n": 18, "scale": 2}, {"tr": 2, "sweeps": 1, "sweep_n": 9, "scale": 2}),
+        # 竖版带雷达（第 2 个 PR，约 1,060–1,290u 高）：×3 的第 0 帧就占了大半个 1 MB，英文峡谷胜在 ×3 下要减帧才放得下 →
+        # 竖版 GIF 默认 ×2 导出（800 px 宽，手机 280 pt × 3 ≈ 840 px），不减帧；静态 PNG 仍是 ×3。
+        "fallback_tall": ({"tr": 4, "sweeps": 0, "sweep_n": 18, "scale": 2}, {"tr": 2, "sweeps": 0, "sweep_n": 18, "scale": 2},
+                          {"tr": 2, "sweeps": 1, "sweep_n": 9, "scale": 2})}
 
 
 def _grad(size, stops):
@@ -740,10 +853,15 @@ def _streak(m, mu: float, t: float = 0.0, a: int = 200):
     return o
 
 
-def _glow(m, mu: float, k: float = 1.0):
+def _glow(m, mu: float, k: float = 1.0, cache: dict | None = None):
+    """外发光层。cache（同一张遮罩逐帧调用时传同一个 dict）：外扩 + 模糊只做一次，逐帧只改强度 k（结果逐像素相同）。"""
     from PIL import Image, ImageFilter
     col, a, grow, blur = MARK["glow"]
-    g = _grow(m, int(grow * mu)).filter(ImageFilter.GaussianBlur(blur * mu))
+    g = cache.get("g") if cache is not None else None
+    if g is None:
+        g = _grow(m, int(grow * mu)).filter(ImageFilter.GaussianBlur(blur * mu))
+        if cache is not None:
+            cache["g"] = g
     o = Image.new("RGBA", m.size, col + (255,))
     o.putalpha(g.point(lambda v: int(v * a * k)))
     return o
@@ -818,7 +936,8 @@ def _semantic_rgb() -> list:
     """承担含义的颜色（REPORT_STYLE 里所有色 token：位置色 p1–p5 / 平均、"我"的薰衣草、金色、正文白…，再加纯白）。
     GIF 调色板必须给它们各留一格：小面积色块（位置色条）在中位切分里会被并进大色块，变成灰褐 / 灰蓝（PM 审 PR 42）。"""
     out = []
-    for v in S.values():
+    for k in S:
+        v = S[k]
         if isinstance(v, str) and v.startswith("#") and len(v) == 7 and _rgb(v) not in out:
             out.append(_rgb(v))
     return out + [(255, 255, 255)] if (255, 255, 255) not in out else out
@@ -854,12 +973,13 @@ def _motion(cv: "_Cv", fmt: str) -> bytes | None:
     pos = (round(mk["pos"][0] * f), round(mk["pos"][1] * f))
     base = base.convert("RGBA")
     n = MARK["frames"]
+    gc: dict = {}
     frames = []
     for i in range(n):
         t = i / (n - 1)
         fr = base.copy()
         if not mk["lose"]:
-            fr.alpha_composite(_glow(mask, mu, .5 * max(0.0, 1 - abs(t - .5) * 2)), pos)
+            fr.alpha_composite(_glow(mask, mu, .5 * max(0.0, 1 - abs(t - .5) * 2), gc), pos)
         fr.alpha_composite(_streak(mask, mu, max(t, 1e-3), 230), pos)
         frames.append(fr)
     durs = [MARK_LOCAL["frame_ms"]] * (n - 1) + [MARK_LOCAL["hold_ms"]]
@@ -1024,7 +1144,7 @@ def _motion_gif(cv: "_Cv", budget: int = MAX_BYTES):
         ok = [i for i, r in enumerate(rd["rows"]) if r["scored"]]
         top = rd["top"] if rd["top"] in ok else (ok[0] if ok else 0)
         order = ok[ok.index(top):] + ok[:ok.index(top)] if top in ok else ok
-    tiers = SPIN["fallback"]
+    tiers = getattr(cv, "gif_tiers", None) or SPIN["fallback"]
     last = len(tiers) - 1
     plans = [spin_plan(len(order), c["tr"], c["sweeps"], c["sweep_n"], bool(mk)) for c in tiers]
     info = None
@@ -1061,6 +1181,8 @@ def _gif_encode(cv: "_Cv", plan: list, order: list, scale: int, kinds: list | No
     if scale != SCALE:
         base = base.resize((round(cv.w * scale), round(cv.h * scale)), Image.LANCZOS)
     alpha = base.getchannel("A").point(lambda v: 255 if v < 128 else 0)      # 外框剪口：GIF 只有一位透明
+    abox = alpha.getbbox()                                     # 透明只在剪角附近：每帧只贴这一小块（整帧贴遮罩每帧 ~10 ms）
+    acut = alpha.crop(abox) if abox else None
     rgb = base.convert("RGB")
     states: dict = {}
     rbox = None
@@ -1072,14 +1194,25 @@ def _gif_encode(cv: "_Cv", plan: list, order: list, scale: int, kinds: list | No
     def emph_of(e):
         return {order[k]: v for k, v in e.items() if v > 1e-4}
 
+    def skey(e):
+        return tuple(sorted((k, round(v, 4)) for k, v in e.items()))
+
     def state(e):
-        key = tuple(sorted((k, round(v, 4)) for k, v in e.items()))
+        key = skey(e)
         if key not in states:
             if key == ((top, 1.0),):                           # 首个置顶 = 静态图上的那一块，直接取导出图（帧 0 逐像素 = PNG）
                 states[key] = rgb.crop((rbox[0], rbox[1], rbox[0] + round((x1 - x0) * scale), rbox[1] + round((y1 - y0) * scale)))
             else:
                 states[key] = _radar_state(cv, e, scale)
         return states[key]
+    if rd:                                                     # 雷达各状态：先查缓存（首发和短评晚到的编辑之间共用），缺的并行画
+        want = {}
+        for e, _t, _d in plan:
+            if e is not None:
+                em = emph_of(e)
+                if skey(em) != ((top, 1.0),):
+                    want.setdefault(skey(em), em)
+        states.update(_radar_states(cv, list(want.values()), scale))
     if mk:
         f = scale / (SCALE * SS)
         mask = mk["mask"].resize((max(1, round(mk["mask"].width * f)), max(1, round(mk["mask"].height * f))), Image.LANCZOS)
@@ -1087,11 +1220,12 @@ def _gif_encode(cv: "_Cv", plan: list, order: list, scale: int, kinds: list | No
         pos = (round(mk["pos"][0] * f), round(mk["pos"][1] * f))
         mbox = (pos[0], pos[1], min(base.width, pos[0] + mask.width), min(base.height, pos[1] + mask.height))
         under = base.crop(mbox)
+        gc: dict = {}
 
     def swept(t):
         fr = under.copy()
         if not mk["lose"]:
-            fr.alpha_composite(_glow(mask, mu, .5 * max(0.0, 1 - abs(t - .5) * 2)).crop((0, 0) + fr.size))
+            fr.alpha_composite(_glow(mask, mu, .5 * max(0.0, 1 - abs(t - .5) * 2), gc).crop((0, 0) + fr.size))
         fr.alpha_composite(_streak(mask, mu, max(t, 1e-3), 230).crop((0, 0) + fr.size))
         return fr.convert("RGB")
     # 调色板：整卡 + 雷达各状态 + 字标扫光的几帧（重复几遍，中位切分才会把颜色分给它们）
@@ -1130,7 +1264,8 @@ def _gif_encode(cv: "_Cv", plan: list, order: list, scale: int, kinds: list | No
             fr.paste(qz(("r",) + tuple(sorted(em.items())), state(em)), rbox)
         if t is not None and mk:
             fr.paste(qz(("m", t), swept(t)), mbox[:2])
-        fr.paste(255, mask=alpha)
+        if abox:
+            fr.paste(255, abox, acut)
         passing = t is not None or (e is not None and sum(1 for v in e.values() if v > 1e-4) > 1)
         if frames and GIF_CARRY and passing:                   # 过渡 / 扫光中的帧：和上一帧几乎同色的像素沿用（见 GIF_CARRY）；
             for box in boxes:                                  # 要停留的帧（落定、扫完复原）逐像素精确
@@ -1246,12 +1381,12 @@ def _dim_font(lang: str, ax: str) -> str:
     return "num" if lang != "zh" or ax == "kda" else "sans"
 
 
-def dims_cfg(rows: list, head: dict, lang: str) -> dict | None:
-    """维度条版的配置（S["wide"]["dims"] + 本局的维度 + 本队各维最高）；本局没有维度 → None。"""
+def dims_cfg(rows: list, head: dict, lang: str, tall: bool = False) -> dict | None:
+    """维度条版的配置（S["wide"]["dims"]，竖版 S["card"]["dims"] + 本局的维度 + 本队各维最高）；本局没有维度 → None。"""
     axes = list((head or {}).get("axes") or [])
     if not axes:
         return None
-    d = dict(S["wide"]["dims"])
+    d = dict(S["card" if tall else "wide"]["dims"])
     mine = [r for r in rows if r["mine"]]
     # 金条 = 本队该维最高；参与比较（计分）的人少于 3 个时（斗魂两人队、只有一两人计分）「最高」没信息量 → 不上金
     tops = team_tops(mine, axes) if sum(1 for r in mine if r["scored"]) >= DIM_GOLD_MIN else {}
@@ -1332,8 +1467,6 @@ def _rows_rift(cv: _Cv, rows: list, y0: float, g: dict, lang: str, n_all: int = 
             if r is rows[0]:
                 cv.text(g["rank_cx"], y + q["y1"], str(slot), md, gold if slot == 1 else text, "num", 600, "m")
         else:
-            if r["me"]:
-                cv.rect(g["bar"][0], y, g["bar"][1], y + row, cv.c("lavender"))
             rk = str(r["rank"]) if r["scored"] else "–"
             cv.text(g["rank_cx"], y + q["y_rank"], rk, md, gold if first else (text2 if r["scored"] else muted), "num", 600, "m")
         if r.get("color") and r["scored"] and g.get("strip"):   # 身份色条：只跨名字 + 英雄两层，不跨短评；整行 / 名字不染色
@@ -1381,6 +1514,8 @@ def _rows_rift(cv: _Cv, rows: list, y0: float, g: dict, lang: str, n_all: int = 
         if d and r["mine"] and r["scored"]:                   # 维度条版：评分缝线下面两列维度条，行随之变高（没计分的行不画、不加高）
             bars = _dimbars(cv, r, d, a, sy + d["dy"], face, lang)
             full = q["y_seam"] + d["dy"] + dims_height(d) + d["pad"]
+        if r["me"] and slot is None:                          # 「我」的标记条：跨整行（本机维度条版连维度块一起）
+            cv.rect(g["bar"][0], y, g["bar"][1], y + full, cv.c("lavender"))
         # 行装饰位（钻石 / 宗师「自己那一行」③ 期用；这里只量，不画）：整行、信息区（不含维度条）、名字墨迹右缘、维度条块、
         # 7 维时右列空出的那一格。装饰不能压字和数据（维度条块只许加底纹，不许改填充色）。
         if hasattr(cv, "row_slots"):
@@ -1420,7 +1555,8 @@ def radar_stack(cv: _Cv, rows: list, axes: list, geo: dict, emph: dict, lang: st
     R = S["wide"]["dims"]["radar"]
     face = cv.face
     cx, cy, rad = geo["cx"], geo["cy"], geo["R"]
-    xs = S["wide"]["xs"]
+    xs = geo.get("xs", S["wide"]["xs"])                       # 竖版（第 2 个 PR）字号大一档：轴名 / 图例字号跟 geo 走
+    sm = geo.get("sm", S["wide"]["sm"])
     muted = cv.c("muted")
     n = len(axes)
     if n < 3:
@@ -1434,7 +1570,7 @@ def radar_stack(cv: _Cv, rows: list, axes: list, geo: dict, emph: dict, lang: st
         cv.line(cx, cy, cx + rad * math.cos(a), cy + rad * math.sin(a), ring_c, 0.6)
     for a, ax in zip(ang, axes):
         c, sn = math.cos(a), math.sin(a)
-        lx, ly = cx + (rad + R["lab_gap"]) * c, cy + (rad + R["lab_gap"]) * sn
+        lx, ly = cx + (rad + geo.get("lab_gap", R["lab_gap"])) * c, cy + (rad + geo.get("lab_gap", R["lab_gap"])) * sn
         anc = "m" if abs(c) < 0.3 else ("l" if c > 0 else "r")
         ly += -xs * .45 if sn < -0.9 else (xs * .45 if sn > 0.9 else 0)
         cv.text(lx, ly, DIM_LABEL[lang].get(ax, ax), xs, muted, _dim_font(lang, ax), anchor=anc)
@@ -1466,8 +1602,11 @@ def radar_stack(cv: _Cv, rows: list, axes: list, geo: dict, emph: dict, lang: st
             cv.dot(px, py, R["gold_r"][0], cv.c("gold"))
             cv.dot(px, py, R["gold_r"][1], _rgb(S[rows[i].get("color") or "p1"]))
     lx0, ly, lw = geo["lx"], geo["ly"], geo["lw"]
-    cw = lw / 5
     text = _rgb(S["text"])
+    if geo.get("legend") == "col":
+        _legend_col(cv, rows, emph, geo, lang, xs, sm)
+        return
+    cw = lw / 5
     for i, r in enumerate(rows[:5]):
         e = emph.get(i, 0.0)
         col = _rgb(S[r.get("color") or "p1"])
@@ -1482,10 +1621,61 @@ def radar_stack(cv: _Cv, rows: list, axes: list, geo: dict, emph: dict, lang: st
         a = 2 * e - 1
         nwt = REPORT_FONTS["name_weight"]
         nm, alt = cv.ty.name(r["name"], r["champion"], lang)
-        nm = cv.ty.fit(nm, S["wide"]["sm"], lw * 0.62, weight=nwt)
-        w = cv.text(lx0, ly + 30, nm, S["wide"]["sm"], _mix(_rgb(S["muted" if alt else "text"]), a, face), weight=nwt)
+        nm = cv.ty.fit(nm, sm, lw * 0.62, weight=nwt)
+        w = cv.text(lx0, ly + 30, nm, sm, _mix(_rgb(S["muted" if alt else "text"]), a, face), weight=nwt)
         sub = " · ".join(x for x in (r["champion"], geo.get("roles", ROLE_SHORT[lang]).get(r["role"], "")) if x)
         cv.text(lx0 + w + 8, ly + 30.5, cv.ty.fit(sub, xs, lw - w - 8, keep=2), xs, _mix(_rgb(S["muted"]), a, face))
+
+
+def _legend_col(cv: _Cv, rows: list, emph: dict, geo: dict, lang: str, xs: float, sm: float) -> None:
+    """竖版雷达右边的竖排图例：一人一格（身份色条 · 名次 · 名字 / 英雄 · 分路）。置顶的人全亮、色条加粗，其余压暗到 .5
+    （和雷达上的线一样跟着轮换）。"""
+    face = cv.face
+    lx0, ly, lw, lh = geo["lx"], geo["ly"], geo["lw"], geo["lh"]
+    nwt = REPORT_FONTS["name_weight"]
+    text, muted = _rgb(S["text"]), _rgb(S["muted"])
+    for i, r in enumerate(rows[:5]):
+        e = emph.get(i, 0.0)
+        col = _rgb(S[r.get("color") or "p1"])
+        y = ly + i * lh
+        a = 0.5 + 0.5 * e
+        cv.rect(lx0, y + 2, lx0 + S["id_strip"] + 1.5 * e, y + lh - 4, _mix(col, 0.7 + 0.3 * e, face))
+        rk = str(r["rank"]) if r["scored"] else "–"
+        cv.text(lx0 + 16, y + 10, rk, xs, _mix(text, a, face) if r["scored"] else muted, "num", 600, "m")
+        nm, alt = cv.ty.name(r["name"], r["champion"], lang)
+        x = lx0 + 28
+        nm = cv.ty.fit(nm, xs, lx0 + lw - x, weight=nwt)
+        cv.text(x, y + 10, nm, xs, _mix(_rgb(S["muted" if alt else "text"]), a, face), weight=nwt)
+        sub = " · ".join(v for v in (r["champion"], geo.get("roles", ROLE_SHORT[lang]).get(r["role"], "")) if v)
+        cv.text(x, y + 26, cv.ty.fit(sub, sm, lx0 + lw - x, keep=2), sm, _mix(muted, 0.6 + 0.4 * e, face))
+
+
+def _team_radar_tall(cv: _Cv, rows: list, axes: list, lang: str, x0: float, x1: float, y: float) -> float:
+    """竖版整卡底部的本队雷达块（第 2 个 PR）：段首缝线「八维叠图 · 本队」→ 左雷达 + 右竖排图例 → 「金色 = 本队该维最高」。
+    静态图置顶本队第 1 名；记下 cv.radar（动图逐帧重画，框 = 雷达 + 图例）。返回墨迹底 y。"""
+    tx = TEXT[lang]
+    D = S["card"]["dims"]
+    Rr = D["radar"]
+    xs = S["xs"]
+    nd = tx["n_dims"].get(len(axes), str(len(axes)))
+    _seam(cv, x0, x1, y, tx["radar_stack"].format(n=nd), xs)
+    rad = Rr["R"]
+    reach = rad + Rr["lab_gap"] + Rr["lab_w"][lang]            # 轴名最外缘离圆心
+    cx = round(x0 + reach)
+    cy = round(y + 22 + Rr["lab_u"] + Rr["lab_gap"] + rad)
+    lx = round(cx + reach + Rr["leg_gap"])
+    lh = Rr["leg_lh"]
+    ly = round(cy - lh * min(5, len(rows)) / 2)
+    geo = {"cx": cx, "cy": cy, "R": rad, "lx": lx, "ly": ly, "lw": x1 - lx, "lh": lh, "legend": "col", "xs": Rr["lab_u"],
+           "sm": Rr["sub_u"], "lab_gap": Rr["lab_gap"], "roles": ROLE_ABBR[lang]}
+    top = radar_top(rows)
+    radar_stack(cv, rows, axes, geo, {top: 1.0}, lang)
+    bot = max(cy + rad + Rr["lab_gap"] + Rr["lab_u"], ly + lh * min(5, len(rows)))
+    box = (math.floor(x0 - 4), math.floor(y + 9), math.ceil(x1 + 4), math.ceil(bot + 4))
+    cv.radar = {"box": box, "rows": rows, "axes": axes, "geo": geo, "lang": lang, "top": top}
+    note_y = bot + 4 + 14
+    cv.text(x0, note_y, tx["gold_note"], Rr["sub_u"], cv.c("muted"))
+    return note_y + Rr["sub_u"] / 2
 
 
 def _team_radar(cv: _Cv, rows: list, axes: list, lang: str, x0: float, x1: float, y: float) -> float:
@@ -1534,6 +1724,77 @@ def _best_list(cv: _Cv, rows: list, axes: list, lang: str, x0: float, x1: float,
         cv.text(x0 + lab + 8, yy, ty.fit(nm, sm, x1 - x0 - lab - 8 - vw - 10, weight=nwt), sm, cv.c("text"), weight=nwt)
         cv.text(x1, yy, val, xs, cv.c("gold"), "num", 500, "r")
     return yy + sm / 2
+
+
+# 雷达状态帧缓存（出卡提速，第 2 个 PR）：短评晚到时整卡要重画一遍，但雷达框的位置 / 大小不随短评变（峡谷曲线定高、
+# 大乱斗雷达贴栏顶），框里的内容只取决于本队各行的维度、名字、英雄、分路、名次、身份色、轴、语言、主题和导出倍率 →
+# 用这些做键，首发画好的各状态（导出尺寸的 RGB）留给编辑那一次直接用。最近 RADAR_CACHE_CARDS 张卡、RADAR_CACHE_TTL 秒。
+RADAR_CACHE_CARDS = 4          # 云端机器人 2 条出图线程 × 首发 / 编辑
+RADAR_CACHE_TTL = 180.0        # 秒：短评编辑窗口 commentary.EDIT_S = 120 s，留一点余量
+RADAR_WORKERS = 3              # 缺的状态并行画（缩放 / 合成在 Pillow 里不占 GIL）
+_RADAR_CACHE: dict = {}        # 卡键 → (时间, {状态键: Image})；按插入顺序淘汰
+_RADAR_LOCK = threading.Lock()
+RADAR_STATS = {"hit": 0, "miss": 0}       # 测试 / 量耗时用
+
+
+def radar_cache_key(cv: _Cv, scale: int) -> tuple:
+    """一张卡的雷达状态缓存键：框大小 + 框内几何（相对框）+ 本队各行画进雷达的字段 + 轴 / 语言 / 主题 / 导出倍率。"""
+    rd = cv.radar
+    x0, y0, x1, y1 = rd["box"]
+    g = dict(rd["geo"], cx=rd["geo"]["cx"] - x0, cy=rd["geo"]["cy"] - y0, lx=rd["geo"]["lx"] - x0, ly=rd["geo"]["ly"] - y0)
+    geo = tuple(sorted((k, tuple(sorted(v.items())) if isinstance(v, dict) else v) for k, v in g.items()))
+    rows = tuple((r.get("name"), r.get("champion"), r.get("role"), r.get("color"), r.get("rank"), bool(r.get("scored")),
+                  tuple(_dim(r, ax) for ax in rd["axes"])) for r in rd["rows"])
+    return (scale, x1 - x0, y1 - y0, geo, tuple(rd["axes"]), rd["lang"], theme_name(), rows)
+
+
+def _radar_states(cv: _Cv, emphs: list, scale: int) -> dict:
+    """{状态键: 导出尺寸的雷达框 RGB}：缓存里有的直接取，没有的（并行）画好再放回缓存。"""
+    import time as _time
+    if not emphs:
+        return {}
+    ck = radar_cache_key(cv, scale)
+    now = _time.monotonic()
+
+    def sk(e):
+        return tuple(sorted((k, round(v, 4)) for k, v in e.items()))
+    with _RADAR_LOCK:
+        for k in [k for k, (t, _v) in _RADAR_CACHE.items() if now - t > RADAR_CACHE_TTL]:
+            del _RADAR_CACHE[k]
+        have = dict(_RADAR_CACHE[ck][1]) if ck in _RADAR_CACHE else {}
+    need = [e for e in emphs if sk(e) not in have]
+    RADAR_STATS["hit"] += len(emphs) - len(need)
+    RADAR_STATS["miss"] += len(need)
+    if need:
+        ctx = contextvars.copy_context()                       # 主题（ContextVar）带进工作线程
+        if len(need) > 1 and RADAR_WORKERS > 1:
+            imgs = list(_radar_pool().map(lambda e: ctx.copy().run(_radar_state, cv, e, scale), need))
+        else:
+            imgs = [_radar_state(cv, e, scale) for e in need]
+        have.update({sk(e): im for e, im in zip(need, imgs)})
+        with _RADAR_LOCK:
+            _RADAR_CACHE.pop(ck, None)
+            _RADAR_CACHE[ck] = (now, have)
+            while len(_RADAR_CACHE) > RADAR_CACHE_CARDS:
+                del _RADAR_CACHE[next(iter(_RADAR_CACHE))]
+    return {sk(e): have[sk(e)] for e in emphs}
+
+
+_POOL: list = []
+
+
+def _radar_pool():
+    """常驻的小线程池（线程常驻 → 每条线程的字体对象只载一次）。"""
+    from concurrent.futures import ThreadPoolExecutor
+    with _RADAR_LOCK:
+        if not _POOL:
+            _POOL.append(ThreadPoolExecutor(max_workers=RADAR_WORKERS, thread_name_prefix="radar"))
+        return _POOL[0]
+
+
+def radar_cache_clear() -> None:
+    with _RADAR_LOCK:
+        _RADAR_CACHE.clear()
 
 
 def _radar_state(cv: _Cv, emph: dict, scale: int):
@@ -1934,7 +2195,7 @@ def _capsule(cv: _Cv, cap: dict, x: float, cys: list, lose: bool, clip: tuple | 
         return False
 
 
-def _card_wide(rows, head, lang, curve, skin=None, dims: bool = False, team: bool = False):
+def _card_wide(rows, head, lang, curve, skin=None, dims: bool = False, team: bool = False, mark: bool = True):
     """横版整卡（v6 版式 B）：页眉横跨全宽 → 左栏排名（有短评的行三层）| 右栏领先曲线。无曲线（大乱斗 / 斗魂 / 没时间线）
     → 排名占满全宽。卡底没有任何评价带。skin = 名人堂整卡皮肤（report_skin.Skin，None = 默认卡）；
     行上带 "fame" 的画名人堂胶囊（和 skin 无关：每枚胶囊跟那名玩家自己的称号走）。
@@ -1962,11 +2223,15 @@ def _card_wide(rows, head, lang, curve, skin=None, dims: bool = False, team: boo
     xs, sm, lg = w["xs"], w["sm"], w["lg"]
     # 页眉：字标（展示字 30u）+ 右侧一行信息条，与字标同基线
     hy = w["head_y"]
-    ww = _result_mark(cv, xl, hy, head, lang, lg)
-    cv.mark_span = (xl, xl + ww)                                       # 皮肤的页眉接缝在字标下方断开
-    lim = xl + ww + 20
     ink = REPORT_FONTS["ink"]
-    by = hy + lg * ink["display"] - xs * ink["num"]                    # 信息条 / 全队一句话：与字标同基线
+    if mark:
+        ww = _result_mark(cv, xl, hy, head, lang, lg)
+        by = hy + lg * ink["display"] - xs * ink["num"]                # 信息条 / 全队一句话：与字标同基线
+        gap_ = 12
+    else:                                                              # 本机小窗（第 2 个 PR）：头条已经写了胜负 → 图里不画字标，
+        ww, by, gap_ = 0, w["nomark"]["by"], 0                         # 页眉只剩一行信息条（一句话靠左），整张上移
+    cv.mark_span = (xl, xl + ww)                                       # 皮肤的页眉接缝在字标下方断开
+    lim = xl + ww + (20 if mark else 0)
     # 名人堂皮肤：织唛缝在信息条右边（ground 量好它占的宽 + 间距记在 cv.meta_reserve），信息条整体左移让出来；默认卡 = 0
     xm = xr - getattr(cv, "meta_reserve", 0)
     cv.meta_cy = by
@@ -1976,14 +2241,14 @@ def _card_wide(rows, head, lang, curve, skin=None, dims: bool = False, team: boo
         # 全队一句话：紧跟在结果字标右边，一行、不截断（截了就不好笑了）。信息条给它让位：先去段位、再去队列名 / 斗魂的队数
         # 人数；让到只剩时长和人头比还放不下 → 这张卡不画这一句（面板和替代文字里仍然有）。
         wr = ty.width(roast, xs)
-        need = xl + ww + 12 + wr + 16
+        need = xl + ww + gap_ + wr + 16
         keep = 1 if head.get("profile") == "arena" else 2
         ps = list(parts)
         while len(ps) > keep and xm - ty.width(" · ".join(ps), xs, "num") < need:
             ps.pop(1 if len(ps) > keep + 1 or head.get("profile") == "arena" else 0)
         if xm - ty.width(" · ".join(ps), xs, "num") >= need:
             parts = ps
-            cv.text(xl + ww + 12, by, roast, xs, cv.c("text2"))
+            cv.text(xl + ww + gap_, by, roast, xs, cv.c("text2"))
             lim = need
             cv.roast = True
     meta = " · ".join(parts)
@@ -1992,7 +2257,7 @@ def _card_wide(rows, head, lang, curve, skin=None, dims: bool = False, team: boo
         meta = " · ".join(parts)
     meta = ty.fit(meta, xs, xm - lim, "num", keep=6)
     cv.text(xm, by, meta, xs, cv.c("muted"), "num", anchor="r")
-    y0 = w["body_y"]
+    y0 = w["body_y"] if mark else w["nomark"]["body_y"]
     arena = head.get("profile") == "arena"
     n_all = max((r.get("n_all") or 0) for r in rows) or 10
     c = curve_view(curve) if not arena else None
@@ -2045,10 +2310,15 @@ def _card_wide(rows, head, lang, curve, skin=None, dims: bool = False, team: boo
     return cv, WIDE_W, math.ceil(ink_y + 12), 6
 
 
-def _card_tall(rows, head, lang, curve, team: bool = False):
-    """竖版整卡（设置 discord_card_layout = tall，手机优先）：页眉 → 排名（有短评的行三层）→ 领先曲线。"""
+def _card_tall(rows, head, lang, curve, team: bool = False, dims: bool = False):
+    """竖版整卡（设置 discord_card_layout = tall，手机优先）：页眉 → 排名（有短评的行三层）→ 领先曲线。
+    dims（第 2 个 PR，Discord 竖版）：自家每行评分缝线下两列维度条（同横版规则）；曲线下面（没有曲线 → 排名下面）接本队
+    雷达叠图 + 竖排图例；斗魂只给我方小队行加维度条、不画雷达，我方块竖条 team 时中性银。不换皮（竖版不走名人堂皮肤）。"""
     c_ = S["card"]
-    cv = _Cv(W, c_["max_h"] + 240, "surface3")
+    d = dims_cfg(rows, head, lang, tall=True) if dims else None
+    cv = _Cv(W, (d["max_h"] if d else c_["max_h"]) + 240, "surface3")
+    cv.lang, cv.head, cv.team = lang, head, team
+    cv.row_slots = []
     ty, tx = cv.ty, _tx(lang, team)
     xl, xr = c_["margin"]
     xs, sm, lg = S["xs"], S["sm"], S["lg"]
@@ -2067,10 +2337,15 @@ def _card_tall(rows, head, lang, curve, team: bool = False):
         cv.roast = True
     arena = head.get("profile") == "arena"
     n_all = max((r.get("n_all") or 0) for r in rows) or 10
+    rg = _geo_tall()
+    if d:
+        rg.update(dims=d, roles=ROLE_ABBR[lang])
     if arena:
-        ink_y = _rows_arena(cv, rows, y0, _geo_arena_tall(_geo_tall()), lang, int(head.get("win_cut") or 0), False, n_all)
+        ag = _geo_arena_tall(rg)
+        rg["slot_bar"] = "silver" if team else "lavender"
+        ink_y = _rows_arena(cv, rows, y0, ag, lang, int(head.get("win_cut") or 0), False, n_all)
     else:
-        ink_y = _rows_rift(cv, rows, y0, _geo_tall(), lang, n_all)
+        ink_y = _rows_rift(cv, rows, y0, rg, lang, n_all)
     c = curve_view(curve) if not arena else None
     if c:
         sy = ink_y + c_["seam_gap"]
@@ -2080,6 +2355,11 @@ def _card_tall(rows, head, lang, curve, team: bool = False):
                       "y1": py1, "y_them": py1 + 24, "y_axis": py1 + 50, "needle": c_["needle"], "end_gap": 8, "tick": 7,
                       "lw": (3, 2.4), "short_ev": False, "unit_x": 8, "team": team}, lang)
         ink_y = py1 + 59
+    if d and not arena:
+        mine = [r for r in rows if r["mine"]]
+        if any(r["scored"] for r in mine):
+            ink_y = _team_radar_tall(cv, mine, d["axes"], lang, xl, xr, ink_y + d["radar_gap"])
+            cv.gif_tiers = SPIN["fallback_tall"]
     return cv, W, math.ceil(ink_y + 14), 5
 
 
@@ -2089,7 +2369,7 @@ def _no_comments(rows: list) -> list:
 
 def render_card(rows: list, head: dict | None, lang: str = "zh", curve: dict | None = None, layout: str = "wide",
                 info: dict | None = None, comments: bool = True, motion: str = "", skin=None, dims: bool = False,
-                me_mark: bool = True) -> bytes | None:
+                me_mark: bool = True, mark: bool = True, theme: str | None = None) -> bytes | None:
     """整卡 card.png。rows = rank_rows_*（峡谷 / 大乱斗：自家；斗魂：全场；每行的 "comment" = 这名玩家的短评，空 = 两层行），
     head = head_from_*，curve = postgame.curve_of（None = 不画）。comments = False → 不画短评（首发的无短评卡 / 设置关）。
     info（可选的字典）里写回 {"w", "h", "layout", "comment_rows", "rev"}（规格 `card.*`；rev = "cm" 画了短评 / "base" 没有）。
@@ -2097,9 +2377,14 @@ def render_card(rows: list, head: dict | None, lang: str = "zh", curve: dict | N
     motion = "gif" / "webp"（2.2.x）：另出一份同一张卡的动图（只有胜 / 负字标在扫光），写进 info["motion"]（出不来 = None；
     返回值仍是静态 PNG）。
     skin（名人堂整卡皮肤，report_skin.skin_for(rows)）：只换横版；None = 用模块级 SKIN（默认也是 None = 默认卡），False = 不换皮。
-    dims（报告反馈 1218 方案乙；只横版）：每人维度条 + 右栏本队雷达叠图，高度上限 S["wide"]["dims"]["max_h"]；动图 = 字标扫光 +
+    dims（报告反馈 1218 方案乙）：每人维度条 + 右栏本队雷达叠图，高度上限 S["wide"]["dims"]["max_h"]；动图 = 字标扫光 +
     雷达轮换置顶，整张 ≤ MAX_BYTES（超了先减帧、再 ×2 导出），info["gif"] 写回实际用的帧数 / 一圈时长 / 倍率。
-    me_mark = False（发到 Discord）：图里不出现第一人称——不画「我」布标、薰衣草标记条、格温蓝虚线评分条，曲线栏写「本队」。"""
+    me_mark = False（发到 Discord）：图里不出现第一人称——不画「我」布标、薰衣草标记条、格温蓝虚线评分条，曲线栏写「本队」。
+    第 2 个 PR：dims 竖版也有（S["card"]["dims"]）；mark = False（本机小窗，头条已有胜负）→ 横版不画结果字标、页眉收成一行；
+    theme（"gwen" 默认 / "ink" 墨白，见 REPORT_THEMES）→ 这张卡用该主题的色值画（只给本机小窗用）。"""
+    if theme:
+        with use_theme(theme):
+            return render_card(rows, head, lang, curve, layout, info, comments, motion, skin, dims, me_mark, mark)
     try:
         import PIL  # noqa: F401
     except ImportError:
@@ -2109,12 +2394,13 @@ def render_card(rows: list, head: dict | None, lang: str = "zh", curve: dict | N
         return None
     lang = _lang(lang)
     wide = layout != "tall"
-    dims = bool(dims and wide)
+    dims = bool(dims)
     if not me_mark:
         rows = [dict(r, me=False) for r in rows]
-    max_h = (S["wide"]["dims"]["max_h"] if dims else S["wide"]["max_h"]) if wide else S["card"]["max_h"]
+    max_h = (S["wide"] if wide else S["card"])["dims"]["max_h"] if dims else (S["wide"]["max_h"] if wide else S["card"]["max_h"])
     team = not me_mark
-    fn = functools.partial(_card_wide, skin=skin, dims=dims, team=team) if wide else functools.partial(_card_tall, team=team)
+    fn = functools.partial(_card_wide, skin=skin, dims=dims, team=team, mark=mark) if wide else \
+        functools.partial(_card_tall, team=team, dims=dims)
     if not comments:                                           # 不带短评的卡也不带全队那一句（同一个开关、同一批到）
         rows = _no_comments(rows)
         head = dict(head, roast="")
@@ -2138,25 +2424,33 @@ def render_card(rows: list, head: dict | None, lang: str = "zh", curve: dict | N
                      "rev": "cm" if cv.cm_rows else "base", "roast": bool(getattr(cv, "roast", False))})
     if wide and not getattr(cv, "skin_off", False) and not _skin_call("frame", cv, w, h, cut, skin=skin):
         try:                                                   # 外框装饰出错：这张卡不带皮重画（底纹也不要了）
-            cv, w, h, cut = _card_wide(rows, head, lang, curve, skin=False, dims=dims, team=team)
+            cv, w, h, cut = _card_wide(rows, head, lang, curve, skin=False, dims=dims, team=team, mark=mark)
         except Exception:
             log.warning("整卡渲染出错", exc_info=True)
             return None
-    png = _framed(cv, w, h, cut)
-    if motion and info is not None:
-        info["motion"] = None
-        if png:
-            try:
-                if motion == "gif":
-                    info["motion"], info["gif"] = _motion_gif(cv)
-                else:
-                    info["motion"] = _motion(cv, motion)
-            except Exception:
-                log.warning("整卡动图渲染出错，只发静态图", exc_info=True)
+    if not (motion and info is not None):
+        return _framed(cv, w, h, cut)
+    # 有动图：静态 PNG 的编码放在旁边线程，和动图编码同时做（出卡提速；两份结果都和顺序做逐字节相同）
+    png_of = _framed(cv, w, h, cut, defer=True)
+    info["motion"] = None
+    mov, gi = None, None
+    if getattr(cv, "out", None) is not None:
+        try:
+            if motion == "gif":
+                mov, gi = _motion_gif(cv)
+            else:
+                mov = _motion(cv, motion)
+        except Exception:
+            log.warning("整卡动图渲染出错，只发静态图", exc_info=True)
+    png = png_of()
+    if png:                                                    # 静态图出不来（超上限）→ 动图也不要（和原来一样）
+        info["motion"] = mov
+        if motion == "gif":
+            info["gif"] = gi
     return png
 
 
-def _framed(cv: _Cv, w: float, h: float, cut: float = 6, colors: int = 0) -> bytes | None:
+def _framed(cv: _Cv, w: float, h: float, cut: float = 6, colors: int = 0, defer: bool = False):
     """裁到实际高度，画整卡同款外框（内侧 1u 明线 + 右上角单角剪口），导出。"""
     from PIL import ImageDraw
     cv.img = cv.img.crop((0, 0, cv.img.size[0], round(h * cv.k)))
@@ -2173,7 +2467,7 @@ def _framed(cv: _Cv, w: float, h: float, cut: float = 6, colors: int = 0) -> byt
                                 width=max(1, round(cv.k)), joint="curve")
         under.alpha_composite(ov)
         cv.img.paste(under, (0, 0))
-    return cv.png(clip=[(0, 0), (w - cut, 0), (w, cut), (w, h), (0, h)], colors=colors)
+    return cv.png(clip=[(0, 0), (w - cut, 0), (w, cut), (w, h), (0, h)], colors=colors, defer=defer)
 
 
 def card_alt(rows: list, head: dict | None, lang: str = "zh", curve: dict | None = None, by_ai: bool = False,

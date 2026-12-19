@@ -233,7 +233,7 @@ def test_bundle_has_images_and_no_secrets():
     assert nb["message"]["components"][0]["components"][0]["type"] == 10          # 关了图 → 文字版
     tall = D.bundle(rep, {**BOT, "discord_card_layout": "tall"})
     tw, th = Image.open(io.BytesIO(base64.b64decode(tall["images"]["card"]))).size
-    assert tw == 1200 and th <= 2160 and tall["card"]["layout"] == "tall"
+    assert tw == 1200 and th <= 3 * charts.S["card"]["dims"]["max_h"] and tall["card"]["layout"] == "tall"      # 竖版也带维度条（第 2 个 PR）
     off = D.bundle(rep, {**BOT, "discord_comments": "off", "discord_achievements": "off"})
     assert off["comments"]["status"] == "off" and off["card"]["comment_rows"] == 0 and off["card"]["rev"] == "base"
     assert off["card"]["h"] < b["card"]["h"] <= charts.REPORT_STYLE["card_wide"]["dims"]["max_h"] and off["ach"] == "" and off["has_ach"] is False
