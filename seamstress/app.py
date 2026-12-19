@@ -111,7 +111,7 @@ def envelope(fn, *args, **kw) -> dict:
         return {"ok": False, "error": str(e)}
 
 
-ACH_APIS = ("ach_list", "ach_champs", "ach_champ", "ach_get")
+ACH_APIS = ("ach_list", "ach_champs", "ach_champ", "ach_get", "aug_codex")       # aug_codex：④c-2 海克斯图鉴
 
 
 def ach_api(hof, name: str, a: dict):
@@ -119,6 +119,8 @@ def ach_api(hof, name: str, a: dict):
     a = a or {}
     if name == "ach_list":
         return hof.ach_list(a)
+    if name == "aug_codex":
+        return hof.aug_codex(a)
     if name == "ach_champs":
         return hof.ach_champs(a)
     if name == "ach_champ":
@@ -132,7 +134,7 @@ def ach_api(hof, name: str, a: dict):
     return out
 
 
-def wire_catalog(postgame, lcu=None, app_dir: str | None = None, watcher=None, debug: bool = False):
+def wire_catalog(postgame, lcu=None, app_dir: str | None = None, watcher=None, debug: bool = False, on_table=None):
     """英雄目录与 items.json（P4c，Amendment 7 / gate P1 + gate P4b 条件 5）：先问 LCU（成功写缓存），否则用缓存。
     目录 → HallOfFame（成就目录、@名字 → @cid）、ach_hidden.configure（五辅助 / 五射手）、赛后 parse 的英雄名；
     items → ach_hidden 的鞋表。lcu=None = 启动时只读缓存。
@@ -150,15 +152,21 @@ def wire_catalog(postgame, lcu=None, app_dir: str | None = None, watcher=None, d
             watcher.champ_names = {cid: cat.name(cid) for cid in cat.ids()}
     if lcu is not None:                  # 放在英雄目录之后、单独线程：客户端卡住时不拖慢目录加载（reviewer 2026-12-19）
         import threading
-        threading.Thread(target=wire_augments, args=(lcu, d, debug), name="augments", daemon=True).start()
+        threading.Thread(target=wire_augments, args=(lcu, d, debug, on_table), name="augments", daemon=True).start()
+    else:                                # ④c-2：启动时先用缓存的海克斯表
+        from . import augments
+        augments.load_cached(os.path.join(d, augments.TABLE_CACHE))
     return cat, items
 
 
-def wire_augments(lcu, app_dir: str, debug: bool = False) -> None:
-    """④c-1：客户端版本 + 调试模式下存候选增强符文表。任何出错只记日志，不影响英雄目录。"""
+def wire_augments(lcu, app_dir: str, debug: bool = False, on_table=None) -> None:
+    """④c-1：客户端版本 + 调试模式下存候选增强符文表；④c-2：读海克斯表（名字 / 稀有度 / 图标）并缓存，
+    读到后调 on_table()（跑一次 META：按档累计 / 集齐类的成就当场补发）。任何出错只记日志，不影响英雄目录。"""
     from . import augments
     try:
         augments.read_client_version(lcu)
+        if augments.load_table(lcu, os.path.join(app_dir, augments.TABLE_CACHE)) and on_table is not None:
+            on_table()
         if debug:
             augments.dump_tables(lcu, os.path.join(app_dir, "debug", augments.DUMP_NAME))
     except Exception:
@@ -311,6 +319,11 @@ class CoinHub:
             self.coins.unlocks([self.hof.unlock_item(a) for a in new], source="meta")   # 非对局解锁：不写"本局"
             ctx = None                    # 之后用发完币的最新值
         return got
+
+    def meta_now(self) -> list:
+        """不等币事件，马上跑一次 META 并发币（④c-2：读到海克斯表后，按档累计 / 集齐类当场补发；已解锁的不会重复发）。"""
+        with self.lock:
+            return self._pay_meta(None)
 
     def settle(self) -> list:
         """币有改动（落盘过）→ 跑 META；07:00 换日清零之前留的快照 → 先用旧一天的值跑一次（gate P4b）。"""
@@ -602,7 +615,8 @@ class App:
                                lambda d: self.status.update(d), on_loaded,
                                on_postgame=self.postgame.handle,
                                on_lcu=lambda lcu: wire_catalog(self.postgame, lcu, watcher=self.watcher,
-                                                                  debug=bool(self.cfg.general.get("debug_mode"))))
+                                                                  debug=bool(self.cfg.general.get("debug_mode")),
+                                                                  on_table=self._augments_loaded))
         self.watcher.on_postgame_early = self.postgame.warm      # R211 fix：OP.GG 取数和等对局详情同时进行
         from .riot import LcuClient
         self.party = party_mod.PartySync(self.cfg, self.lib, self.engine, self.director,
@@ -1468,7 +1482,49 @@ class App:
             return True
         raise KeyError(name)
 
+    def _augments_loaded(self) -> None:
+        hub = getattr(self, "coinhub", None)
+        if hub is not None:
+            try:
+                hub.meta_now()
+            except Exception:
+                log.debug("读到海克斯表后补发出错", exc_info=True)
+
     # ---------- 本地网页服务器 ----------
+    def augment_icon(self, aid: int) -> bytes | None:
+        """④c-2：海克斯官方图标，和英雄头像一样只从本机拿：先看本地缓存，再向本机客户端要（路径来自海克斯表）；
+        拿不到返回 None → 404，界面退回通用字形。不进仓库、不进安装包。"""
+        from . import augments
+        inf = augments.info(aid)
+        if not inf or not inf["icon"]:
+            return None
+        d = os.path.join(config_mod.app_dir(), "cache", "aug")
+        path = os.path.join(d, f"{int(aid)}.png")
+        try:
+            with open(path, "rb") as f:
+                return f.read()
+        except OSError:
+            pass
+        data = None
+        try:
+            lcu = self.watcher.lcu
+            if lcu.base or lcu.connect():
+                for p in dict.fromkeys((inf["icon"], inf["icon"].lower())):     # 客户端的 game-data 路径有时只认小写
+                    r = lcu.s.get(f"{lcu.base}{p}", timeout=3)
+                    if r.ok and r.content[:4] == b"\x89PNG":
+                        data = r.content
+                        break
+        except Exception:
+            pass
+        if data:
+            try:
+                os.makedirs(d, exist_ok=True)
+                with open(path, "wb") as f:
+                    f.write(data)
+            except OSError:
+                pass
+        return data
+
     def champion_icon(self, cid: int) -> bytes | None:
         """英雄头像：先看本地缓存，再向本机英雄联盟客户端要（C.0：不再从网上下载，都拿不到返回 None → 404，
         界面显示首字母布标）。"""
@@ -1520,6 +1576,12 @@ class App:
                     self.end_headers()
                     self.wfile.write(json.dumps({"app": APP_NAME}).encode())
                     return
+                m = re.match(r"^/aug/(\d{1,7})\.png$", self.path.split("?")[0])
+                if m:
+                    data = app.augment_icon(int(m.group(1)))
+                    if data:
+                        return self._send(200, data, "image/png")
+                    return self._send(404, b"", "text/plain")
                 m = re.match(r"^/champ/(\d{1,5})\.png$", self.path.split("?")[0])
                 if m:
                     data = app.champion_icon(int(m.group(1)))
