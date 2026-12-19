@@ -758,14 +758,13 @@ def test_migration_old_three_tier_saves(tmp_path, state):
     assert FC.get("hf_grandmaster")["zh"] == "百相" and FC.tier("hf_couture") == FC.T1
 
 
-def test_pending_titles_locked_with_reason(tmp_path):
-    """PM 正式审 b：占位条件可能比最终容易的 ★ 称号锁住，显示「条件待开放」；其余 ★ 照常开放。"""
-    hof = HallOfFame(str(tmp_path / "h.json"))
-    for tid in FC.PENDING:
-        grant(hof, *[c[2:] for c in FC.get(tid)["req"] if c.startswith("a:")])
-    ctx = fame.AchCtx.of(hof)
-    for tid in FC.PENDING:
-        rows = fame.req_rows(tid, ctx)
-        assert rows[-1]["kind"] == "pending" and rows[-1]["zh"] == "条件待开放" and not fame.is_unlocked(tid, ctx), tid
-    assert FC.PENDING == {"hf_dragon_robe", "hf_quartet", "hf_baron_crown", "hf_sharkskin", "hf_aram_king"}
-    assert not any(FC.get(t)["pending"] for t in ("hf_five_spools", "hf_fleece", "hf_midnight", "hf_loom"))
+def test_star_titles_unlocked_with_final_conditions(tmp_path):
+    """2026-12-19：成就线 ④a 的新成就到位，★ 称号换成最终条件后不再锁住（PENDING 清空）。"""
+    assert FC.PENDING == frozenset()
+    assert not any(FC.get(t)["pending"] for t in FC.IDS)
+    req = {t: FC.get(t)["req"] for t in ("hf_dragon_robe", "hf_quartet", "hf_baron_crown", "hf_sharkskin", "hf_aram_king")}
+    assert "any(a:hx_elder_heist|a:sp_double_elder)" in req["hf_dragon_robe"]
+    assert "any(a:hx_double_quadra|a:sp_quadra_deathless)" in req["hf_quartet"] and "a:quadras_20" in req["hf_quartet"]
+    assert "any(a:hx_solo_baron|a:hx_double_baron)" in req["hf_baron_crown"]
+    assert "any(a:loan_comeback_3|a:coin_round_1k)" in req["hf_sharkskin"]
+    assert req["hf_aram_king"] == ("a:aram_mvp_10", "a:aram_ka_40", "a:hx_aram_pacifist")

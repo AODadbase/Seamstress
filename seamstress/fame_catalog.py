@@ -42,7 +42,7 @@ FREE_INSTALL, FREE_TUTORIAL, FREE_FIRST_GAME = "hf_thimble", "hf_basting", "hf_s
 FREE = (FREE_INSTALL, FREE_TUTORIAL, FREE_FIRST_GAME)
 
 # (id, zh, en, 档位 T3 黑铁 / T2 铂金 / T1 钻石 / T0 宗师, (条件…))。名人堂分层（REGROUP.md，George 2026-12-18）：四档 45 / 33 / 18 / 9；
-# id 和顺序不变（已拥有的称号、横幅特效和界面排序照旧对应；乱斗之王排最后）。★ = 还等成就线第 ④ 期新造的成就，先用现有成就占位（REGROUP.md「和成就线对齐」）。
+# id 和顺序不变（已拥有的称号、横幅特效和界面排序照旧对应；乱斗之王排最后）。★ 占位已于 2026-12-19 按 REGROUP.md「和成就线对齐」换成成就线 ④a 的真实成就（乱斗之王的海克斯任一组待海克斯图鉴）。
 TITLES = (
     ("hf_thimble", "峡谷新兵", "Rift Recruit", T3, ()),
     ("hf_basting", "新锐", "Fresh Blade", T3, ()),
@@ -105,8 +105,8 @@ TITLES = (
     ("hf_iron_thimble", "铁卫", "Ironguard", T2, ("f:ttank:gold", "a:taken_1m")),
     ("hf_red_thread", "誓约", "Sworn Bond", T2, ("f:fr_aff:gold", "a:fr_games_10")),
     ("hf_convoy", "战团", "Warband", T2, ("f:pg_duo_w:gold", "f:pg_trio_w:gold")),
-    ("hf_five_spools", "五人同心", "Five as One", T2, ("a:fr_five_1", "f:pg_five:gold")),  # ★
-    ("hf_dragon_robe", "远古之怒", "Elder's Wrath", T1, ("f:drakes:gold", "a:elders_10", "a:objdmg_10m")),  # ★
+    ("hf_five_spools", "五人同心", "Five as One", T2, ("any(a:fr_five_1|a:fr_sync_20)", "f:pg_five:gold")),
+    ("hf_dragon_robe", "远古之怒", "Elder's Wrath", T1, ("any(a:hx_elder_heist|a:sp_double_elder)", "a:elders_10", "a:objdmg_10m")),
     ("hf_baron_mantle", "双龙之主", "Lord of Both Pits", T1, ("f:barons:gold", "a:sp_double_dragon", "a:bsteal_1")),
     ("hf_vanguard", "先锋", "Vanguard", T2, ("f:ftower:gold", "f:heralds:gold")),
     ("hf_all_rounder", "五路全能", "Every Lane", T2, ("a:role_all_20", "a:champs_50")),
@@ -127,12 +127,12 @@ TITLES = (
     ("hf_secret_keeper", "知秘者", "Keeper of Secrets", T2, ("n:hidden:15", "a:hidden_10")),
     ("hf_collector", "功勋", "Decorated", T2, ("f:ach_found:gold", "a:ptitles_10")),
     ("hf_spindle", "命运编织者", "Fateweaver", T0, ("a:hx_fated", "a:app_tarot_100", "n:hidden:20")),
-    ("hf_fleece", "五杀之王", "Penta King", T0, ("a:hx_flawless_penta", "a:pentas_10")),  # ★
+    ("hf_fleece", "五杀之王", "Penta King", T0, ("any(a:hx_flawless_penta|a:hx_penta_no_ult)", "a:pentas_10")),
     ("hf_crowned", "加冕者", "The Crowned", T1, ("a:fame_hold_7", "own:T2:3", "a:fame_duel_10")),
     ("hf_seamstress", "终裁之剪", "The Final Cut", T1, ("a:sp_five_titles", "n:all:1000", "a:fame_buy_30")),
     ("hf_prism_thread", "棱光", "Prismlight", T1, ("n:prism:25", "n:gold:150", "a:ach_found_300")),
     ("hf_hexweave", "八维至臻", "The Eightfold", T0, ("a:sp_hexagon", "a:top3six_10", "a:mvp_100")),
-    ("hf_midnight", "午夜之刃", "Midnight Blade", T0, ("a:sp_midnight_penta", "a:pentas_5", "a:night_10")),  # ★
+    ("hf_midnight", "午夜之刃", "Midnight Blade", T0, ("any(a:sp_midnight_penta|a:hx_midnight_quadra)", "a:pentas_5", "a:night_10")),
     ("hf_mind_reader", "读心者", "Mind Reader", T1, ("a:coin_perfect", "f:coin_won:prism", "a:coin_gain_5k")),
     ("hf_twin_souls", "灵魂羁绊", "Bound Souls", T1, ("a:fr_aff_90", "f:fr_games:prism", "a:pwins_100")),
     ("hf_round_table", "五王议会", "Council of Five", T1, ("a:tx_every_lane", "f:pg_five_w:gold", "a:role_all_20")),
@@ -140,21 +140,21 @@ TITLES = (
     ("hf_grandmaster", "百相", "The Myriad", T1, ("a:cm_open_20", "a:champs_100", "a:mvp_100")),
     ("hf_pantheon", "秘闻守护者", "Lorekeeper", T1, ("a:cm_secret_1", "n:hidden:30", "a:hidden_30")),
     ("hf_dragon_cloak", "龙魂之主", "Dragonsoul Lord", T0, ("a:hx_dragonslayer", "a:drakes_100", "a:elders_10")),
-    ("hf_baron_crown", "虚空之冠", "Crown of the Void", T0, ("a:barons_100", "a:bsteal_5")),  # ★
+    ("hf_baron_crown", "虚空之冠", "Crown of the Void", T0, ("a:barons_100", "a:bsteal_5", "any(a:hx_solo_baron|a:hx_double_baron)")),
     ("hf_tower_tailor", "塔陨", "Towerfall", T1, ("a:turrets_1000", "a:inhib_200", "a:towers3_50")),
     ("hf_eternal", "永恒", "Eternal", T1, ("a:app_launch_100", "a:sp_anniversary", "a:games_1000")),
-    ("hf_quartet", "四杀安魂曲", "Quadra Requiem", T1, ("f:quadras:prism", "a:triples_50")),  # ★
+    ("hf_quartet", "四杀安魂曲", "Quadra Requiem", T1, ("any(a:hx_double_quadra|a:sp_quadra_deathless)", "a:quadras_20", "a:triples_50")),
     ("hf_vestments", "圣愈", "Lifebinder", T1, ("f:heal:prism", "a:hteam_1m", "a:medic_50")),
     ("hf_unbroken", "不败", "Undefeated", T1, ("a:streak_7", "a:wins_300", "a:deathless_10")),
-    ("hf_sharkskin", "赌桌之鲨", "The Shark", T0, ("a:loan_comeback", "a:loan_clean_10")),  # ★
+    ("hf_sharkskin", "赌桌之鲨", "The Shark", T0, ("a:loan_comeback", "a:loan_clean_10", "any(a:loan_comeback_3|a:coin_round_1k)")),
     ("hf_little_seamstress", "圣雾之心", "Heart of the Mist", T0, ("cs:Gwen", "a:cm_secret_5")),
-    ("hf_aram_king", "乱斗之王", "Lord of the Abyss", T0, ("a:aram_500", "a:kiwi_100")),  # ★
+    ("hf_aram_king", "乱斗之王", "Lord of the Abyss", T0, ("a:aram_mvp_10", "a:aram_ka_40", "a:hx_aram_pacifist")),  # 海克斯图鉴子族到位后再加任一组
 )
 
 # 条件待开放（PM 2026-12-18）：★ 里占位条件可能比最终条件容易的 5 个先锁住，界面显示「条件待开放」，成就线第 ④ 期新成就
 # 到了、条件换成最终版后从这里删掉。另外 3 个 ★（五人同心、五杀之王、午夜之刃）占位条件不比最终容易（最终是在占位上加
 # 任一组的另一条路），照常开放。已经拥有的不受影响。
-PENDING = frozenset({"hf_dragon_robe", "hf_quartet", "hf_baron_crown", "hf_sharkskin", "hf_aram_king"})
+PENDING: frozenset = frozenset()       # 2026-12-19 成就线 ④a 的新成就已到位，5 个全部换成最终条件、解锁
 
 IDS = tuple(t[0] for t in TITLES)
 BY_ID = {t[0]: {"id": t[0], "zh": t[1], "en": t[2], "tier": t[3], "rarity": RARITY_E10.get(t[0], LEGACY[t[3]]), "req": tuple(t[4]),
@@ -181,10 +181,7 @@ def tier(tid: str) -> str:
 ANY_MIN, ANY_MAX = 2, 4
 
 # 改条件之前暂时放过的 beyond 引用：(称号 id, 条件原文)。名人堂线程按 REGROUP.md 结论改条件后删掉对应行。
-BEYOND_ALLOW = frozenset({
-    ("hf_five_spools", "a:fr_five_1"),
-    ("hf_midnight", "a:sp_midnight_penta"),
-})
+BEYOND_ALLOW: frozenset = frozenset()   # 2026-12-19：五人同心、午夜之刃已改成任一组，旧引用清空
 
 
 def parse(cond: str) -> dict:
