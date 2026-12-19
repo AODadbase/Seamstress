@@ -2161,27 +2161,33 @@ async function connectCommand(d, env, guild, user) {
 }
 
 // =====================================================================================================
-// /最近对战（/recent）mode:rank|aram [player:@成员] [riot_id:名字#tag] [public]：某人最近 10 场排位 / 大乱斗的汇总（胜负、KDA、常用英雄、
-// 分路、八维均分 + 总评均分）。George 2026-12-19；PM 评估：不加存储。
+// /最近对战（/recent）mode:rank|solo|flex|aram [player:@成员] [riot_id:名字#tag] [count:5–RECENT_MAX] [public]：某人最近 N 场
+// （默认 10）的汇总（胜负、KDA、常用英雄、分路、八维均分 + 总评均分）+ 走势图。George 2026-12-19；PM 评估：不加存储。
+// v2（12-19）：单双 / 灵活分开选（rank = 两个一起算）；count 场次（上限在云端 RECENT_MAX，这里只挡 5–100）；云端发
+// {"t":"ack","id","ms"} 说"还要多久"→ 这里把兜底计时延到 ms 之后（最长 JOB_MAX_MS，交互 token 15 分钟失效前一定收尾）。
 // - 斜杠命令只能由这里收，八维评分在云端机器人（Python，seamstress/score8.py）。中转只做：参数校验 → 找人（@成员 / 自己 = 绑定表，
 //   只读）→ 把任务经 "cloudjobs" 实例上的那条 WebSocket 推给云端机器人 → 回 deferred（type 5，George 2026-12-19 定：默认仅自己可见，public = 发到频道）。
 //   云端机器人拉数据、算分，用交互 token 改写这条回复（PATCH /webhooks/<app>/<token>/messages/@original）。
 // - 不落库：任务（含交互 token）只在请求体、DO 内存和 WebSocket 里走，"cloudjobs" 实例不调 storage；不写日志。
 // - 云端不在线 → 立刻回一句"机器人暂时离线"（仅自己可见）。推过去 JOB_TIMEOUT_MS 没收到 done → DO 自己把回复改成失败文案
-//   （云端自己 20 秒就会收尾；这一层只兜云端中途掉线 / 卡死）。WebSocket 断开时手上的任务立刻按失败收尾。
-// - 冷却（每人 60 秒、全局每 2 分钟 4 次）和 Riot 额度让路在云端机器人内存里判（cloudbot/recent.py），重启清零。
+//   （云端预计超过 20 秒的任务会先回"正在查"并不断 ack；这一层只兜云端中途掉线 / 卡死）。WebSocket 断开时手上的任务立刻按失败收尾。
+// - 冷却（按场次分档）和 Riot 额度让路在云端机器人内存里判（cloudbot/recent.py），重启清零。
 // - 海克斯大乱斗：Riot 不给 Personal key 这类对局的详情（403，见 cloudbot/README.zh-CN.md），不提供这个选项。
 // 模式表：和 cloudbot/recent.py 的 MODES 对应。海克斯大乱斗（"mayhem"，queue 2400）等生产密钥复测 match-v5 详情 200 后再加
 // （tools/riot_probe_match.py），同时加到 cloudbot/register_commands.py 的选项里。
-const RECENT_MODES = ["rank", "aram"];
+const RECENT_MODES = ["rank", "solo", "flex", "aram"];
 const JOB_TIMEOUT_MS = 25000;
+const JOB_MAX_MS = 14 * 60 * 1000;                   // ack 最多延到这里（交互 token 15 分钟）
 const JOBS_MAX = 16;                                // 同时在途的任务上限（冷却之外的兜底）
 
 async function recentCommand(d, env, guild, user) {
   if (!officialOn(env) || !env.CLOUD_SECRET || String(d.application_id || "") !== String(env.OFFICIAL_APP_ID || ""))
     return say(d, "这个机器人没有开启 /最近对战。", "/recent is not enabled on this bot.");
   const mode = optOf(d, "mode").toLowerCase();
-  if (!RECENT_MODES.includes(mode)) return say(d, "模式只能选排位或大乱斗。", "Pick ranked or ARAM.");
+  if (!RECENT_MODES.includes(mode)) return say(d, "模式只能选排位、单双排、灵活排位或大乱斗。", "Pick Ranked, Solo/Duo, Flex or ARAM.");
+  const cnt = optOf(d, "count");
+  const count = cnt === "" ? 0 : Number(cnt);
+  if (cnt !== "" && !(Number.isInteger(count) && count >= 5 && count <= 100)) return say(d, "场次要在 5 到 100 之间。", "Pick between 5 and 100 games.");
   const rid = optOf(d, "riot_id").trim(), who = optOf(d, "player").trim();
   if (rid && who) return say(d, "@成员 和 Riot ID 只填一个。", "Use either a member or a Riot ID, not both.");
   let target;
@@ -2205,6 +2211,7 @@ async function recentCommand(d, env, guild, user) {
   const priv = optOf(d, "public") !== "true";
   const job = {t: "job", id: randHex(16), app: String(d.application_id), token: String(d.token || ""), lang: zhOf(d) ? "zh" : "en",
                guild, user, mode, target, private: priv};
+  if (count) job.count = count;                     // 不填就不带：云端默认 10（旧云端也只会查 10 场）
   const r = await storeCall(env, "cloudjobs", "/jobs/push", job);
   if (r.status === 429) return say(d, "现在查的人太多了，请过一会儿再试。", "Too many lookups right now. Try again in a bit.");
   if (!r.ok) return say(d, "云端机器人暂时离线，请稍后再试。", "The cloud bot is offline right now. Try again later.");
@@ -2285,7 +2292,7 @@ export class DiscordStore {
       if (this.jobs.size >= JOBS_MAX) return jres({error: "busy"}, 429);
       try { ws.send(JSON.stringify(job)); } catch (e) { return jres({error: "offline"}, 503); }
       const timer = setTimeout(() => this.jobDone(job.id, "timeout"), JOB_TIMEOUT_MS);
-      this.jobs.set(job.id, {app: job.app, token: job.token, lang: job.lang, timer});
+      this.jobs.set(job.id, {app: job.app, token: job.token, lang: job.lang, timer, t0: Date.now()});
       return jres({ok: true});
     }
     return jres({error: "not_found"}, 404);
@@ -2305,6 +2312,17 @@ export class DiscordStore {
     if (!m || typeof m !== "object") return;
     if (m.t === "ping") { try { ws.send('{"t":"pong"}'); } catch (e) { /* 断了 */ } return; }
     if (m.t === "done" && typeof m.id === "string") this.jobDone(m.id, "");
+    if (m.t === "ack" && typeof m.id === "string") this.jobAck(m.id, Number(m.ms));
+  }
+
+  // 云端说"还要 ms 毫秒"：兜底计时改成 ms 之后（不短于 JOB_TIMEOUT_MS，不晚于任务开始后 JOB_MAX_MS）
+  jobAck(id, ms) {
+    const j = this.jobs && this.jobs.get(id);
+    if (!j || !Number.isFinite(ms)) return;
+    const now = Date.now();
+    const at = Math.min(now + Math.max(JOB_TIMEOUT_MS, ms), j.t0 + JOB_MAX_MS);
+    clearTimeout(j.timer);
+    j.timer = setTimeout(() => this.jobDone(id, "timeout"), Math.max(0, at - now));
   }
 
   async webSocketClose(ws) { await this.jobsLost(ws); }

@@ -94,27 +94,50 @@ def test_render_notes_missing_games():
 
 # ---------------------------------------------------------------- 冷却 / 额度
 def test_budget_follows_riot_rate():
-    assert R.jobs_per_window(riot_mod.PERSONAL_LIMITS) == (4, 120.0)          # 100 / 2 分钟 → 一半 50 → 4 次 × 12
-    assert R.reserve_of(riot_mod.PERSONAL_LIMITS) == 10                        # 每秒 20 次里留 10
+    assert R.budget_limits(riot_mod.PERSONAL_LIMITS, (50, 120.0)) == ((10, 1.0), (50, 120.0))   # 短窗口也只用一半
+    assert R.reserve_of(riot_mod.PERSONAL_LIMITS) == 10                        # 每秒 20 次里留 10 给自动战报
     prod = riot_mod.parse_limits("500:10,30000:600")
-    assert R.jobs_per_window(prod) == (1250, 600.0)
-    # 最坏情况：/最近对战 一个窗口里最多用最长窗口额度的一半
-    n, s = max(riot_mod.PERSONAL_LIMITS, key=lambda x: x[1])
-    assert R.jobs_per_window(riot_mod.PERSONAL_LIMITS)[0] * R.PER_JOB <= n // 2
+    assert R.budget_limits(prod, (15000, 600.0)) == ((250, 10.0), (15000, 600.0))
+    s = R.Recent(FakeRiot(), None, None, riot_mod.PERSONAL_LIMITS)
+    assert s.budget == (50, 120.0) and s.max_count == 30                       # 不给 budget：最长窗口的一半
 
 
-def test_cooldown_per_user_and_global():
+def test_config_budget_and_max_from_env():
+    from cloudbot import config
+    c = config.load({})
+    assert c.recent_budget == (50, 120.0) and c.recent_max == 30
+    assert config.load({"RIOT_RATE": "500:10,30000:600"}).recent_budget == (15000, 600.0)
+    assert config.load({"RECENT_BUDGET": "80:120"}).recent_budget == (80, 120.0)
+    assert config.load({"RECENT_MAX": "200"}).recent_max == 100 and config.load({"RECENT_MAX": "1"}).recent_max == 5
+    assert RC.recent_max({"RECENT_MAX": "50"}) == 50 and RC.recent_max({}) == 30
+
+
+def test_eta_and_tiers():
+    assert R.eta_of(20, 50, (50, 120.0)) < R.FIRST_REPLY_S                     # 10 场（20 个请求）几秒钟
+    assert 120 <= R.eta_of(60, 50, (50, 120.0)) <= 160                         # 30 场：多等一个窗口
+    assert R.eta_text(130, "zh") == " 3 分钟左右" and R.eta_text(12, "en") == "15 seconds"
+    assert [R.cooldown_of(n) for n in (5, 10, 11, 20, 30, 50, 100)] == [60, 60, 120, 120, 300, 600, 1200]
+
+
+def test_cooldown_tiers_inflight_and_big_jobs():
     now = [0.0]
-    c = R.Cooldown(riot_mod.PERSONAL_LIMITS, clock=lambda: now[0])
-    assert c.check("u1") == ("", 0)
-    why, wait = c.check("u1")
-    assert why == "cool_user" and 59 <= wait <= 61
-    for u in ("u2", "u3", "u4"):
-        assert c.check(u) == ("", 0)
-    why, wait = c.check("u5")
-    assert why == "cool_all" and 119 <= wait <= 121
-    now[0] = 121.0
-    assert c.check("u5") == ("", 0) and c.check("u1") == ("", 0)
+    c = R.Cooldown(clock=lambda: now[0])
+    assert c.check("u1", 10) == ("", {})
+    assert c.check("u1", 10)[0] == "inflight"                                 # 上一次还没完
+    c.release("u1")
+    why, kw = c.check("u1", 10)
+    assert why == "cool_user" and kw["s"] == 60 and kw["cd"] == 60
+    assert c.check("u2", 30) == ("", {})
+    assert c.check("u3", 25) == ("big_busy", {"b": R.BIG})                     # 大任务全局同时一个
+    assert c.check("u3", 20) == ("", {})                                       # 20 场以内不算大任务
+    assert c.check("u4", 5) == ("", {}) and c.check("u5", 5) == ("", {})
+    assert c.check("u6", 5) == ("cool_all", {})                                # 同时最多 MAX_ACTIVE 个
+    c.release("u2")
+    now[0] = 61.0
+    assert c.check("u1", 10) == ("", {})
+    c.release("u1")
+    now[0] = 200.0
+    assert c.check("u2", 30)[0] == "cool_user"                                 # 30 场冷却 5 分钟
 
 
 def test_limiter_headroom():
@@ -134,18 +157,21 @@ class FakeLimiter:
     def __init__(self, room=100):
         self.room = room
         self.limits = riot_mod.PERSONAL_LIMITS
+        self.asked = 0
 
     def headroom(self):
-        return self.room
+        self.asked += 1
+        return self.room() if callable(self.room) else self.room
 
 
 class FakeRiot:
-    def __init__(self, ids=None, matches=None, accounts=None, auth=False, down=False, forbid=()):
+    def __init__(self, ids=None, matches=None, accounts=None, auth=False, down=False, forbid=(), timelines=None):
         self.limiter = FakeLimiter()
         self.ids = ids if ids is not None else []
         self.matches = matches or {}
         self.accounts = accounts or {}
         self.auth, self.down, self.forbid = auth, down, set(forbid)
+        self.timelines = timelines                          # None → 每局都给样例时间线；dict → 只给里面有的
         self.calls = []
 
     def _chk(self):
@@ -172,21 +198,53 @@ class FakeRiot:
             raise riot_mod.RiotAuthError("match: HTTP 403")
         return copy.deepcopy(self.matches.get(mid))
 
+    def timeline(self, mid, platform):
+        self.calls.append(("timeline", mid))
+        if self.timelines is None:
+            return copy.deepcopy(FIX["timeline"]) if mid in self.matches else None
+        return copy.deepcopy(self.timelines.get(mid))
+
 
 class FakeDiscord:
     def __init__(self):
         self.edits, self.notes = [], []
 
-    def edit(self, app, token, text, v2=True):
-        self.edits.append((app, token, text, v2)); return True
+    def edit(self, app, token, text, v2=True, image=None):
+        self.edits.append((app, token, text, v2, image)); return True
 
     def private_note(self, app, token, text):
         self.notes.append((app, token, text)); return True
 
 
-def svc(riot):
+class Clock:
+    """假时钟：sleep 只把时间往前拨（额度等待、分段回复、13 分钟收尾都能瞬间跑完）。"""
+    def __init__(self):
+        self.now = 1000.0
+        self.slept = 0.0
+
+    def __call__(self):
+        return self.now
+
+    async def sleep(self, s):
+        self.now += s
+        self.slept += s
+        await asyncio.sleep(0)
+
+
+def svc(riot, budget=None, max_count=30, clock=None, per_req=0.0):
     pool = ThreadPoolExecutor(max_workers=1)
-    return R.Recent(riot, pool, pool, riot_mod.PERSONAL_LIMITS, discord=FakeDiscord())
+    clock = clock or Clock()
+    s = R.Recent(riot, pool, pool, riot_mod.PERSONAL_LIMITS, discord=FakeDiscord(), clock=clock, sleep=clock.sleep,
+                 budget=budget, max_count=max_count)
+    s.clock_obj = clock
+    if per_req:                                   # 每个 Riot 请求假装花 per_req 秒
+        real = s._call
+
+        async def slow(until, fn, *a):
+            clock.now += per_req
+            return await real(until, fn, *a)
+        s._call = slow
+    return s
 
 
 def job(**kw):
@@ -205,13 +263,15 @@ def test_full_lookup_member():
     riot = FakeRiot(ids=list(ms), matches=ms)
     s = svc(riot)
     run(s.handle(job()))
-    (app, tok, text, v2), = s.discord.edits
+    (app, tok, text, v2, image), = s.discord.edits                 # 10 场：几秒钟，直接一条结果（不先回"正在查"）
     assert tok == "tok" and v2 and "Ahri#NA1 · 排位 · 最近 10 场" in text and "6 胜 4 负" in text and "综合评分" in text
+    assert image and image[:8] == b"\x89PNG\r\n\x1a\n" and len(image) <= 1 << 20
     assert ("ids", ME, "na1", 10, None, "ranked") in riot.calls and not any(c[0] == "account" for c in riot.calls)
-    # 同一局 5 分钟内再查：不再打 Riot
-    before = len([c for c in riot.calls if c[0] == "match"])
+    assert len([c for c in riot.calls if c[0] == "timeline"]) == 10            # 每局都取时间线（和战报同一份输入）
+    # 同一局再查（任何人）：不再打 Riot
+    before = len([c for c in riot.calls if c[0] in ("match", "timeline")])
     run(s.compute(job()))
-    assert len([c for c in riot.calls if c[0] == "match"]) == before
+    assert len([c for c in riot.calls if c[0] in ("match", "timeline")]) == before
 
 
 def test_aram_uses_queue_450_and_riot_id_resolves():
@@ -238,10 +298,18 @@ def test_forbidden_match_is_skipped():
 
 
 def test_yields_to_auto_reports_when_budget_is_low():
+    """全局余量低于 reserve：等（不占 Riot 线程），余量回来再发；等到 13 分钟还不行 → 收尾说太久了。"""
     ms = {"NA1_5300000001": match()}
     riot = FakeRiot(ids=list(ms), matches=ms)
-    riot.limiter.room = R.reserve_of(riot_mod.PERSONAL_LIMITS) - 1
-    assert run(svc(riot).compute(job())) == R.t("busy", "zh") and riot.calls == []
+    s = svc(riot)
+    low = R.reserve_of(riot_mod.PERSONAL_LIMITS) - 1
+    riot.limiter.room = lambda: low if s.clock_obj.now < 1010 else 100
+    text = run(s.compute(job()))
+    assert "最近 1 场" in text and s.clock_obj.slept >= 10
+    riot2 = FakeRiot(ids=list(ms), matches=ms)
+    riot2.limiter.room = low
+    s2 = svc(riot2)
+    assert run(s2.compute(job())) == R.t("timeout", "zh") and riot2.calls == []
 
 
 def test_cooldown_reply_goes_only_to_the_user():
@@ -249,20 +317,21 @@ def test_cooldown_reply_goes_only_to_the_user():
     s = svc(FakeRiot(ids=list(ms), matches=ms))
     run(s.handle(job()))
     run(s.handle(job()))                                   # 60 秒内第二次：公开的 → 删掉思考中，仅自己可见一句
-    assert len(s.discord.edits) == 1 and len(s.discord.notes) == 1 and "60 秒" in s.discord.notes[0][2]
+    assert len(s.discord.edits) == 1 and len(s.discord.notes) == 1
+    assert s.discord.notes[0][2] == "查 10 场的冷却是 1 分钟，请 60 秒后再试。"
     run(s.handle(job(private=True)))                       # 仅自己可见的 → 直接改写
     assert "60 秒" in s.discord.edits[-1][2] and s.discord.edits[-1][3] is False
+    assert R.t("cool_user", "en", n=30, cd=R._dur(300, "en"), s=12) == "Looking up 30 games has a 5-minute cooldown. Try again in 12s."
 
 
-def test_deadline(monkeypatch):
-    monkeypatch.setattr(R, "DEADLINE_S", 0.05)
+def test_unexpected_error_still_answers(monkeypatch):
     s = svc(FakeRiot())
 
-    async def slow(_job):
-        await asyncio.sleep(1)
-    s.compute = slow
+    async def boom(_job, _ack=None):
+        raise RuntimeError("x")
+    s.run = boom
     run(s.handle(job()))
-    assert s.discord.edits[-1][2] == R.t("timeout", "zh")
+    assert s.discord.edits[-1][2] == R.t("error", "zh") and not s.cool.active   # 出错也会放掉"进行中"
 
 
 def test_jobs_url():
@@ -275,8 +344,10 @@ def test_register_recent_commands():
     for name in ("recent", "最近对战"):
         c = cmds[name]
         opts = {o["name"]: o for o in c["options"]}
-        assert set(opts) == {"mode", "player", "riot_id", "public"} and opts["mode"]["required"]
-        assert [x["value"] for x in opts["mode"]["choices"]] == list(R.MODES) == ["rank", "aram"]   # 没有海克斯大乱斗
+        assert set(opts) == {"mode", "player", "riot_id", "count", "public"} and opts["mode"]["required"]
+        assert [x["value"] for x in opts["mode"]["choices"]] == list(R.MODES) == ["rank", "solo", "flex", "aram"]   # 没有海克斯大乱斗
+        assert opts["count"]["type"] == 4 and opts["count"]["min_value"] == 5 and opts["count"]["max_value"] == 30
+        assert all(len(x["name"]) <= 100 for x in opts["mode"]["choices"])
         assert opts["player"]["type"] == 6 and opts["public"]["type"] == 5 and c["contexts"] == [0]
         assert all(len(o["description"]) <= 100 for o in c["options"]) and len(c["description"]) <= 100
 
@@ -285,7 +356,7 @@ def test_register_recent_commands():
 def test_run_jobs_end_to_end_over_websocket():
     from aiohttp import web
 
-    got = {"auth": None, "done": None}
+    got = {"auth": None, "done": None, "acks": []}
 
     async def main():
         done = asyncio.Event()
@@ -298,6 +369,8 @@ def test_run_jobs_end_to_end_over_websocket():
             await ws.send_str(json.dumps(job()))
             async for msg in ws:
                 d = json.loads(msg.data)
+                if d.get("t") == "ack":
+                    got["acks"].append(d)
                 if d.get("t") == "done":
                     got["done"] = d["id"]
                     done.set()
@@ -324,6 +397,7 @@ def test_run_jobs_end_to_end_over_websocket():
     s = asyncio.run(main())
     assert got["auth"] == "Bearer sek" and got["done"] == "a" * 16
     assert "Ahri#NA1" in s.discord.edits[0][2]
+    assert got["acks"] and all(a["id"] == "a" * 16 and a["ms"] >= 25000 for a in got["acks"])   # 每个任务开头先 ack
 
 
 def test_scores_use_the_report_display_scale():
@@ -340,3 +414,108 @@ def test_streak_reads_oldest_to_newest():
     s = R.summarize([row(win=True), row(win=False), row(win=False), row(win=False)])
     assert "🟥🟥🟥🟩 最新" in R.render(s, "X#1", "rank", "zh")
     assert "🟥🟥🟥🟩 latest" in R.render(s, "X#1", "rank", "en")
+
+
+# ---------------------------------------------------------------- v2：口径、模式、场次、分段回复、13 分钟收尾
+def test_same_scores_as_the_auto_report():
+    """PM 条件 2：同一局走 /最近对战 和走自动战报（adapter.build_report(match, timeline, 绑定的人)），八维和总分必须完全一样。"""
+    m, tl = FIX["match"], FIX["timeline"]
+    rows = R.rows_of(copy.deepcopy(m), copy.deepcopy(tl), "zh")
+    for viewer in [p["puuid"] for p in m["info"]["participants"]][:10:3]:
+        rep = R.adapter.build_report(copy.deepcopy(m), copy.deepcopy(tl), [viewer], "zh")
+        for pl in rep.players:
+            r = rows[pl.puuid]
+            if getattr(pl, "afk", False) or not pl.total:
+                continue
+            assert r["total"] == pl.total
+            assert r["six"] == {k: v for k, v in pl.six.items() if k in R.DIM_ORDER and v is not None}
+    # 带时间线和不带时间线不一样（所以必须取时间线）
+    assert R.rows_of(copy.deepcopy(m), None, "zh")[ME]["six"] != rows[ME]["six"]
+
+
+def test_solo_flex_queues_and_count_clamp():
+    ms = {f"NA1_{5300000001 + i}": match(i) for i in range(5)}
+    riot = FakeRiot(ids=list(ms), matches=ms)
+    s = svc(riot)
+    run(s.compute(job(mode="solo", count=3)))
+    run(s.compute(job(mode="flex", count=99)))
+    run(s.compute(job(mode="rank", count="x")))
+    ids = [c for c in riot.calls if c[0] == "ids"]
+    assert ids[0][3:] == (5, 420, "") and ids[1][3:] == (30, 440, "") and ids[2][3:] == (10, None, "ranked")
+    assert "单双排" in R.render(R.summarize([row()]), "X#1", "solo", "zh") and "Flex" in R.render(R.summarize([row()]), "X#1", "flex", "en")
+
+
+def test_old_relay_job_without_count_is_ten_games():
+    """旧中转（没有 count、不认 ack）+ 新云端：照旧查 10 场；ack 发出去被忽略也不影响。"""
+    ms = {f"NA1_{5300000001 + i}": match(i) for i in range(10)}
+    riot = FakeRiot(ids=list(ms), matches=ms)
+    s = svc(riot)
+    j = job()
+    j.pop("count", None)
+
+    async def ack(ms_):
+        raise RuntimeError("old relay closed?")             # 就算发 ack 出错也不影响结果
+    run(s.handle(j, ack))
+    assert [c for c in riot.calls if c[0] == "ids"][0][3] == 10 and "最近 10 场" in s.discord.edits[-1][2]
+
+
+def test_long_lookup_replies_in_stages_and_acks():
+    """30 场、每个请求 2 秒（Riot 慢）：先回"正在查，预计 …"，之后每 2 分钟发一次"已算 x/N 场"，最后一条是完整结果；
+    每次都 ack 中转。"""
+    ms = {f"NA1_{5300000001 + i}": match(i, win=i % 2 == 0) for i in range(30)}
+    riot = FakeRiot(ids=list(ms), matches=ms)
+    s = svc(riot, per_req=2.0)
+    acks = []
+
+    async def ack(ms_):
+        acks.append(ms_)
+    run(s.handle(job(count=30), ack))
+    texts = [e[2] for e in s.discord.edits]
+    assert "正在查 Ahri#NA1 最近 30 场排位，预计" in texts[0] and "分钟左右" in texts[0] and s.discord.edits[0][4] is None
+    mids = texts[1:-1]
+    assert mids and all("已算 " in x and "/30 场" in x for x in mids)
+    assert all(e[4] for e in s.discord.edits[1:])                      # 分段结果也带图
+    assert "最近 30 场" in texts[-1] and "已算" not in texts[-1]
+    assert len(acks) >= 2 + len(mids) and all(a <= R.CAP_S * 1000 + R.ACK_PAD_MS for a in acks)
+
+
+def test_thirteen_minute_cap_shows_what_is_done():
+    """额度很紧（每 10 分钟 6 次）：13 分钟到了就把已算的发出来，标"时间到了"。"""
+    ms = {f"NA1_{5300000001 + i}": match(i) for i in range(30)}
+    riot = FakeRiot(ids=list(ms), matches=ms)
+    s = svc(riot, budget=(6, 600.0))
+    run(s.handle(job(count=30)))
+    last = s.discord.edits[-1][2]
+    assert "查询时间到了，先给已算完的" in last and "/30 场" in last and s.clock_obj.now - 1000 <= R.CAP_S + 1
+    assert not s.cool.active
+
+
+def test_missing_timeline_scores_anyway_but_is_not_cached():
+    ms = {"NA1_5300000001": match(0)}
+    riot = FakeRiot(ids=list(ms), matches=ms, timelines={})
+    s = svc(riot)
+    assert "综合评分" in run(s.compute(job()))
+    assert not s.cache                                                  # 下次再试着取时间线
+    riot.timelines = None
+    run(s.compute(job()))
+    assert len(s.cache) == 1
+
+
+def test_cache_is_lru_and_shared_between_players(monkeypatch):
+    monkeypatch.setattr(R, "CACHE_MAX", 2)
+    ms = {f"NA1_{5300000001 + i}": match(i) for i in range(3)}
+    s = svc(FakeRiot(ids=list(ms), matches=ms))
+    run(s.compute(job()))
+    assert list(s.cache) == ["NA1_5300000002", "NA1_5300000003"]
+    other = next(p["puuid"] for p in FIX["match"]["info"]["participants"] if p["puuid"] != ME)
+    assert other in s.cache["NA1_5300000003"]                           # 同一局十个人都算好了
+
+
+def test_chart_renders_for_all_sizes():
+    from cloudbot import recent_chart
+    for n in (5, 30, 100):
+        rows = [row(total=30 + (i * 7) % 50, win=i % 3 != 0, six={d: 40 + i % 30 for d in R.DIM_ORDER}) for i in range(n)]
+        png = recent_chart.render([R.series_of(rows, "X#1")], "zh", (n // 2, n) if n == 30 else None)
+        assert png and len(png) <= 1 << 20
+    aram = [row(total=50, six={"kda": 50, "dmg": 60, "tank": 40, "cc": 30, "survive": 70}) for _ in range(5)]
+    assert recent_chart.render([R.series_of(aram, "X#1")], "en")

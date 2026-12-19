@@ -84,7 +84,9 @@ class CloudBot:
         self.vr_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="vr")      # 方案甲：取素材不和合成抢线程
         self.poster = poster or self._post
         # /最近对战：中转经 WebSocket 推任务，Riot 请求和自动战报共用 riot_pool + 限流器（recent.py 说明了让路规则）
-        self.recent = recent_mod.Recent(self.riot, self.riot_pool, self.work_pool, getattr(getattr(self.riot, "limiter", None), "limits", riot_mod.PERSONAL_LIMITS))
+        self.recent = recent_mod.Recent(self.riot, self.riot_pool, self.work_pool,
+                                        getattr(getattr(self.riot, "limiter", None), "limits", riot_mod.PERSONAL_LIMITS),
+                                        budget=getattr(cfg, "recent_budget", None), max_count=getattr(cfg, "recent_max", 30))
         self.voice_lock: dict = {}
         self._ai_usage = None
         self.auth_failed = False

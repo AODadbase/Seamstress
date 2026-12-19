@@ -220,9 +220,12 @@ The bot knows you're playing from your Discord "Playing" status, so the **Discor
 
 To stop: type `/unlink` (`/解绑`).
 
-To see how someone has been playing: type `/recent` (`/最近对战`) and pick ranked or ARAM in `mode`.
-Leave the player empty for yourself, pick a linked member in `player`, or type `Name#TAG` in `riot_id`.
-The bot posts the last 10 games: wins and losses, KDA, most played champions and scores. Only you see the result by default; to post it for everyone, set `public` to True. One lookup per person per minute.
+To see how someone has been playing: type `/recent` (`/最近对战`) and pick Ranked (solo + flex together), Solo/Duo, Flex or ARAM in `mode`.
+Leave the player empty for yourself, pick a linked member in `player`, or type `Name#TAG` in `riot_id`; `count` sets how many games (5–30, default 10).
+The bot posts wins and losses, KDA, most played champions and the same 8-dimension ratings as match reports, plus a chart: the rating of each game on the left, the average per dimension on the right.
+Only you see the result by default; to post it for everyone, set `public` to True.
+More games take longer: 10 games take seconds, 30 games about 2–3 minutes (the bot first says how long, then updates the message every 2 minutes).
+Cooldown depends on the count: 1 minute for up to 10 games, 2 minutes up to 20, 5 minutes for 30.
 
 To install Seamstress: type `/download` (`/下载`) and press **Download**. It picks the Windows or Mac version for your device. If it guesses wrong, press **Windows** or **Mac**.
 
