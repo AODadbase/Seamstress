@@ -702,8 +702,8 @@ def test_rail_texts_never_doubled_full(env):
     assert first == [0, 1], first                                    # 首帧：空闲说明不在已出现的主角条下面再淡出
     seqs = {}
     P.js("() => { MUSIC.onState({playing: ''}); document.getAnimations().forEach(a => a.pause()); }")
-    seqs["stop"] = _frames(P, 40)
-    assert seqs["stop"][-1] == [1, 0], seqs["stop"][-1]
+    seqs["stop"] = _frames(P, 48)                                   # 空闲说明现在晚 --d-enter-page-delay 才进，多取几帧
+    assert [round(x, 3) for x in seqs["stop"][-1]] == [1, 0], seqs["stop"][-1]
     P.js("() => { MUSIC.onState({playing: 'lobby', track: 'Welcome', bpm: 118, pos: 40, dur: 192, game: true}); document.getAnimations().forEach(a => a.pause()); }")
     seqs["start"] = _frames(P, 40)
     assert seqs["start"][-1] == [0, 1], seqs["start"][-1]
@@ -714,8 +714,31 @@ def test_rail_texts_never_doubled_full(env):
     st = seqs["start"]
     i = next(i for i, (a, b) in enumerate(st) if b > .05)
     assert st[i][0] < .1, st
+    # 反方向（停止，复核 RECHECK-1）：空闲说明第一次 > .05 时，主角条已经 < .5（进入等退出走完一半以上再开始）
+    sp = seqs["stop"]
+    i = next(i for i, (a, b) in enumerate(sp) if a > .05)
+    assert sp[i][1] < .5, sp
     P.close()
 
+
+def test_rail_texts_lite_exit_before_enter(env):
+    """lite 档（复核 RECHECK-1 建议）：两个方向也先退后进——进来的那段第一次 > .05 时，退出的那段已经 < .5。"""
+    P = page(env, w=1440, h=900, play=False, motion="lite")
+    P.js("() => { window.__moManual = true; }")
+    PLAY = "() => { MUSIC.onState({playing: 'lobby', track: 'Welcome', bpm: 118, pos: 40, dur: 192, game: true}); document.getAnimations().forEach(a => a.pause()); }"
+    P.js(PLAY)
+    P.js("() => { MUSIC.onState({playing: ''}); document.getAnimations().forEach(a => a.pause()); }")
+    sp = _frames(P, 30)
+    assert [round(x, 3) for x in sp[-1]] == [1, 0], sp[-1]
+    i = next(i for i, (a, b) in enumerate(sp) if a > .05)
+    assert sp[i][1] < .5, sp
+    P.js(PLAY)
+    st = _frames(P, 30)
+    assert [round(x, 3) for x in st[-1]] == [0, 1], st[-1]
+    i = next(i for i, (a, b) in enumerate(st) if b > .05)
+    assert st[i][0] < .5, st
+    assert not any(a > .5 and b > .5 for a, b in sp + st)
+    P.close()
 
 def test_settings_slider_shows_saved_volume_before_anything_played(env):
     """设置页的配乐音量显示 MUSIC 的值：从没放过歌时（播放条还没同步过）也要是盘上的值，不是默认 80。"""

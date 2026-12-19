@@ -671,7 +671,8 @@ css.textContent = `
 #mstrip[hidden]{display:none}
 .ms-in{position:relative;display:flex;flex-direction:column;padding:20px 22px 18px;opacity:0;transition:opacity var(--d-fast) var(--ease-out)}
 #mstrip.on .ms-in{opacity:1;transition:opacity var(--d-slow) var(--ease-out) var(--d-enter-page-delay)}
-html[data-motion=lite] .ms-in,html[data-motion=lite] #mstrip.on .ms-in{transition:opacity var(--d-lite) var(--ease-out)}
+html[data-motion=lite] .ms-in{transition:opacity var(--d-lite) var(--ease-out)}
+html[data-motion=lite] #mstrip.on .ms-in{transition:opacity var(--d-lite) var(--ease-out) var(--d-enter-page-delay)}
 html[data-motion=off] .ms-in,html[data-motion=off] #mstrip.on .ms-in,#mstrip.ms-snap .ms-in{transition:none}
 .ms-in>*{min-width:0}
 /* 右栏里的顺序（DOM 顺序给读屏：标签 → 按钮 → 歌名 …；看的顺序按 V4.1：歌名在上、控制在音浪下面） */
