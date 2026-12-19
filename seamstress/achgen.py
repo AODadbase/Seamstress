@@ -556,7 +556,7 @@ def status(e: dict, got) -> str:
     """B.0.9：absent（触发前完全不出现）/ sealed（英雄专属未拆封：只显示封口卡）/ visible。"""
     if e["id"] in got:
         return "visible"
-    if is_hidden(e["id"]):
+    if is_hidden(e["id"]) or e["id"] in X3.past_ids():       # ④c-2：往季没拿到的按档 / 集齐类不再出现
         return "absent"
     base = e["id"].partition("@")[0]
     if base in SEALED_BASES and not opened(got, e["cid"]):
@@ -915,6 +915,7 @@ def have_of(e: dict, st) -> int:
 def visible_fast(cat: Catalog, got, appeared=None, *, kind=None, cid=None) -> list:
     """与 visible() 同一规则（未触发的隐藏不出现、未拆封的专属不出现、英雄通用只列出现过的英雄），一次算完 opened。"""
     opened = opened_champs(got)
+    past = X3.past_ids()
     out = []
     for e in cat.entries:
         if kind and e["kind"] != kind:
@@ -922,7 +923,7 @@ def visible_fast(cat: Catalog, got, appeared=None, *, kind=None, cid=None) -> li
         if cid is not None and e["cid"] != cid:
             continue
         if e["id"] not in got:
-            if e["hidden"]:
+            if e["hidden"] or e["id"] in past:
                 continue
             c = e["cid"]
             if c and e["id"].partition("@")[0] in SEALED_BASES and c not in opened:

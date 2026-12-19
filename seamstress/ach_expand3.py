@@ -68,7 +68,7 @@ TIER_NAMES = {   # 稀有度 → (中文名, English, 中文档名, English 档�
     "gold": ("金光常客", "Gold Regular", "黄金", "Gold"),
     "prism": ("棱彩常客", "Prismatic Regular", "棱彩", "Prismatic"),
 }
-CODEX_ROWS = ((10, GLD, "图鉴小成", "Codex Taking Shape"), (30, PRM, "图鉴大成", "Codex Well Stocked"))
+CODEX_ROWS = ((10, GLD, "海克斯小有所成", "Augment Adept"), (30, PRM, "海克斯了然于胸", "Augment Savant"))
 
 
 def season_id(sk: str) -> str:
@@ -207,8 +207,14 @@ def _clean_ids(ids) -> dict:
     return clean
 
 
+LEGACY_KEYS = {"k16.24": "16.24"}     # 2.3.0 / 2.3.1 发出去的季 key → 起始补丁（季表以后改了也照这个迁）
+
+
 def _legacy_patch(sk: str) -> str:
-    """旧格式的季 key → 补丁：季表里有这个 key → 那一行的起始版本；纯数字（大版本兜底）→ "N.0"；别的 → ""。"""
+    """旧格式的季 key → 补丁：2.3.x 的已知 key → 固定映射；季表里有这个 key → 那一行的起始版本；
+    纯数字（大版本兜底）→ "N.0"；别的 → ""。"""
+    if sk in LEGACY_KEYS:
+        return LEGACY_KEYS[sk]
     for row in AUG.SEASONS:
         try:
             lo, _hi, key = row
@@ -242,19 +248,23 @@ def _kx(st) -> dict:
             patches[pk] = got
     old = a.get("s") if isinstance(a.get("s"), dict) else {}
     cur = a.get("cur") if isinstance(a.get("cur"), str) else ""
-    for sk, ids in old.items():                              # 旧格式迁移（并进同名补丁，放在前面 = 更早）
+    legacy: dict = {}
+    for sk, ids in old.items():                              # 旧格式迁移：保持原来的先后，整体放在新格式前面（= 更早）
         pk = _legacy_patch(sk) if isinstance(sk, str) and 0 < len(sk) <= 16 else ""
-        if not pk:
-            continue
-        got = _clean_ids(ids)
+        got = _clean_ids(ids) if pk else {}
         if not got:
             continue
-        if pk in patches:
-            _merge(got, patches.pop(pk))
-            got = _clean_ids(got)
-        patches = {pk: got, **patches}
+        if pk in legacy:
+            _merge(legacy[pk], got)
+        else:
+            legacy[pk] = got
         if cur == sk:
             cur = pk
+    for pk, got in legacy.items():                           # 同一补丁新旧都有：合并，位置按新格式（更近）
+        if pk in patches:
+            _merge(got, patches[pk])
+            patches[pk] = _clean_ids(got)
+    patches = {**{pk: _clean_ids(g) for pk, g in legacy.items() if pk not in patches}, **patches}
     patches = dict(list(patches.items())[-PATCHES_KEEP:])
     cur = cur if cur in patches else (next(reversed(patches)) if patches else "")
     return {"cur": cur, "v": patches}
@@ -302,8 +312,26 @@ def advance(st, p, g) -> dict:
     return {"cur": pk, "v": dict(list(patches.items())[-PATCHES_KEEP:])}
 
 
+_memo: dict = {"key": None, "raw": None, "val": None}
+
+
 def seasons(st) -> dict:
-    """按季汇总：{季 key: {海克斯 id: {"n", "w"}}}，季按最近玩过的补丁排序（最近的在最后）。"""
+    """按季汇总：{季 key: {海克斯 id: {"n", "w"}}}，季按最近玩过的补丁排序（最近的在最后）。
+    一次 META 会被每季 4 个计数项反复调：按（存档对象、季表）记住上一次的结果，存档换了（advance 返回新对象）就重算。"""
+    raw = (st or {}).get("kx")
+    if not isinstance(raw, dict):
+        return _seasons(st)
+    v = raw.get("v")
+    key = (id(AUG.SEASONS), raw.get("cur"), id(raw.get("s")),
+           tuple((k, len(x) if isinstance(x, dict) else -1) for k, x in v.items()) if isinstance(v, dict) else None)
+    if _memo["key"] == key and _memo.get("raw") is raw:                    # 同一个存档对象（advance 每局返回新对象）
+        return _memo["val"]
+    val = _seasons(st)
+    _memo.update(key=key, raw=raw, val=val)
+    return val
+
+
+def _seasons(st) -> dict:
     a = _kx(st)
     out: dict = {}
     order: dict = {}
@@ -381,6 +409,7 @@ def codex(st, season: str | None = None, rarity: str | None = None, offset=0, li
     """海克斯图鉴（PM 2026-12-19：只算收藏，不发币，不进成就分母，单独一页；只显示已收集数量，不显示表里的总数）。
     season 不给 = 最近一局所在的季；rarity = silver / gold / prism / None（全部）；按 级别 ↓、选取 ↓、名字 排。
     表里查不到的海克斯照常计数，只报个数（unknown），不出条目。"""
+    rarity = rarity if isinstance(rarity, str) else None
     all_s = seasons(st)
     sk = season if isinstance(season, str) and season in all_s else current_season(st)
     ids = all_s.get(sk) or {}
@@ -409,3 +438,23 @@ def codex(st, season: str | None = None, rarity: str | None = None, offset=0, li
             "levels": list(LEVELS), "counts": counts, "collected": sum(c[0] for c in counts.values()),
             "picked": len(rows) if rarity in TIER_NAMES else len(ids) - unknown, "unknown": unknown,
             "total": len(rows), "offset": off, "items": rows[off:off + lim]}
+
+
+_past: dict = {"key": None, "val": frozenset()}
+
+
+def past_ids() -> frozenset:
+    """往季（不是季表最后一行的季）的按档累计 / 集齐类成就 id：没拿到的不再出现、不进分母（往季计数不会再涨）；
+    拿到的照常显示。季表只有一行时为空。"""
+    key = (id(AUG.SEASONS), id(ROWS))
+    if _past["key"] != key:
+        rows = [r for r in AUG.SEASONS if isinstance(r, tuple) and len(r) == 3 and isinstance(r[2], str) and r[2]]
+        live = season_id(rows[-1][2]) if rows else ""
+        val = set()
+        for r in ROWS:
+            m = re.match(r"^kiwi_(?:tier|codex)_([a-z0-9_]+?)_(?:silver|gold|prism|\d+)", r[0])
+            fam_season = r[1].partition("@")[2]
+            if m and fam_season and fam_season != live:
+                val.add(r[0])
+        _past.update(key=key, val=frozenset(val))
+    return _past["val"]

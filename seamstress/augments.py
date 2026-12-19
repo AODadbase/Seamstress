@@ -57,6 +57,10 @@ def from_stats(s) -> list:
 # 版本按 (大, 小) 比较。新的一期 = 把上一行的结束版本填上、再加一行，不用改成就代码；旧期的计数和已解锁保留，不再增长。
 # 表里没覆盖的版本（更早的）按大版本号兜底（"16.10" → "16"）。
 # 当前这一期的起点 16.24 是 2026-12-19 第一次在真实对局里见到的版本，**未核实这一期实际从哪个版本开始**；核实后改这一行的起点。
+# 季 key（第三列）发出去就**永远不改、不删**：成就 id 里带它（kiwi_tier_k16_24_…），改了等于换一批新成就、同样的局再发一次币
+# （tests/test_ach_expand3_c2.py 的 SHIPPED_KEYS 钉住）。只能改起止版本、往后加行。
+# 新的一期：把上一行的结束版本填上再加一行。新一期开始后、发版加行之前打的局会先算在上一期（上一期的成就可能因此多拿），
+# 加行后这些局归到新一期、新一期的成就按它们补发（同一条成就不会发两次）。所以新一期的行最好在大更新那个版本之前就发出去。
 SEASONS: tuple = (("16.24", None, "k16.24"),)
 
 
@@ -229,9 +233,9 @@ def load_cached(path: str) -> int:
         with open(path, encoding="utf-8") as f:
             d = json.load(f)
         rows = d.get("rows") if isinstance(d, dict) else None
-        t = parse_table([{"id": int(k) if str(k).isdigit() else k, **v} for k, v in rows.items()
+        t = parse_table([{**v, "id": int(k) if str(k).isdigit() else k} for k, v in rows.items()
                          if isinstance(v, dict)] if isinstance(rows, dict) else None)
-    except (OSError, ValueError, TypeError):
+    except Exception:                    # 坏缓存（含超深嵌套的 RecursionError）：当没有
         return 0
     if t:
         set_table(t)

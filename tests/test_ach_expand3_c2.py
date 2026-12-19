@@ -263,3 +263,99 @@ def test_augment_icon_only_from_local_client(tmp_path, monkeypatch):
     assert app_mod.App.augment_icon(fake, 1) == data and Lcu.s.urls == []       # 第二次走本地缓存
     assert app_mod.App.augment_icon(fake, 12) is None and Lcu.s.urls == []      # 表里没有图标路径 → 不请求
     assert app_mod.App.augment_icon(fake, 99) is None                           # 表里没有
+
+
+# ---------------------------------------------------------------- review 修正
+SHIPPED_KEYS = ("k16.24",)     # 发出去的季 key：永远不改、不删（成就 id 里带它），只能往后加
+
+
+def test_shipped_season_keys_never_change():
+    import importlib
+    real = importlib.reload(AUG).SEASONS
+    keys = [r[2] for r in real]
+    assert keys[:len(SHIPPED_KEYS)] == list(SHIPPED_KEYS)
+    assert len({X3.season_id(k) for k in keys}) == len(keys)                    # 变成 id 后也不撞
+    assert X3.LEGACY_KEYS == {"k16.24": "16.24"}
+
+
+def test_legacy_migration_keeps_order_and_survives_season_table_change(monkeypatch):
+    old = {"s": {"16": {"5": {"n": 2, "w": 1}}, "k16.24": {"7": {"n": 3, "w": 2}}}}
+    a = X3._kx({"kx": old})
+    assert list(a["v"]) == ["16.0", "16.24"] and a["cur"] == "16.24"             # 原来的先后不变；没有 cur → 最近的
+    assert X3.current_season({"kx": old}) == "k16.24"
+    monkeypatch.setattr(AUG, "SEASONS", (("16.20", None, "k16.20"),))            # 季表以后改了：旧 key 照固定映射迁
+    assert X3._kx({"kx": old})["v"]["16.24"] == {"7": {"n": 3, "w": 2}}
+
+
+def test_past_season_unearned_rows_leave_the_denominator(monkeypatch):
+    rows = (("16.24", "17.2", "k16.24"), ("17.3", None, "k17.3"))
+    monkeypatch.setattr(AUG, "SEASONS", rows)
+    monkeypatch.setattr(X3, "ROWS", X3.BASE_ROWS + X3.season_rows(rows))
+    monkeypatch.setattr(A, "_STATIC", None)
+    try:
+        cat = A.build(A.synthetic_champs(3))
+        past = X3.past_ids()
+        assert len(past) == 11 and all("_k16_24_" in a for a in past)
+        got = {"kiwi_tier_k16_24_gold_1"}
+        vis = {e["id"] for e in A.visible(cat, got)}
+        assert "kiwi_tier_k16_24_gold_1" in vis and not (past - got) & vis          # 往季：拿到的照常显示，没拿到的不出现
+        assert "kiwi_tier_k17_3_gold_1" in vis                                     # 当季照常
+        fast = {e["id"] for e in A.visible_fast(cat, got)}
+        assert fast == vis
+        assert A.status(cat.get("kiwi_tier_k16_24_prism_3"), got) == "absent"
+    finally:
+        A._STATIC = None
+
+
+def test_codex_never_reports_table_size():
+    big = {i: {"name": f"N{i}", "rarity": ("silver", "gold", "prism")[i % 3], "icon": ""} for i in range(1, 501)}
+    AUG.set_table(big)
+    st = play({}, [[1, 2, 3]] * 6)
+    c = X3.codex(st)
+
+    def nums(o):
+        if isinstance(o, dict):
+            for v in o.values():
+                yield from nums(v)
+        elif isinstance(o, list):
+            for v in o:
+                yield from nums(v)
+        elif isinstance(o, int) and not isinstance(o, bool):
+            yield o
+    assert len(AUG.table()) not in set(nums(c)) and c["total"] == 3
+
+
+def test_codex_garbage_params_and_bad_cache(tmp_path):
+    table()
+    st = play({}, [[1, 11]] * 5)
+    for r in ([], {}, 5, None, "nope"):
+        assert X3.codex(st, rarity=r)["total"] == 2
+    path = tmp_path / AUG.TABLE_CACHE
+    path.write_text("[" * 100000)
+    assert AUG.load_cached(str(path)) == 0
+    path.write_text(json.dumps({"rows": {"5": {"id": 999, "nameTRA": "X", "rarity": "kGold"}}}))
+    assert AUG.load_cached(str(path)) == 1 and AUG.info(5)["name"] == "X" and AUG.info(999) is None   # 键为准
+
+
+def test_augment_icon_miss_is_remembered(tmp_path, monkeypatch):
+    from seamstress import app as app_mod
+    from seamstress import config as config_mod
+    monkeypatch.setattr(config_mod, "app_dir", lambda: str(tmp_path))
+    table()
+    calls = []
+
+    class Lcu:
+        base = "https://127.0.0.1:1"
+
+        class s:
+            @staticmethod
+            def get(url, timeout=None):
+                calls.append(url)
+                return type("R", (), {"ok": False, "content": b""})()
+
+        def connect(self):
+            return True
+
+    fake = type("App", (), {"watcher": type("W", (), {"lcu": Lcu()})()})()
+    assert app_mod.App.augment_icon(fake, 1) is None and len(calls) == 2
+    assert app_mod.App.augment_icon(fake, 1) is None and len(calls) == 2         # 10 分钟内不再问
