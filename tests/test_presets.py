@@ -33,7 +33,7 @@ H1_EXCLUDE = ("language player player_confirmed league_path discord_hooks discor
               "report_trends_visible "
               "opgg_ref score_learn "
               "voice_enabled voice_user_id voice_name voice_lang voice_volume voice_when "
-              "title_frame ui_theme manage_hint_v "
+              "title_frame ui_theme theme_hint_v manage_hint_v "
               "voice_engine_mode ai_deepseek_key ai_azure_key ai_azure_region ai_azure_voice ai_daily_cap report_ai_comments "
               "relay_mode discord_link_key discord_guild_name discord_channel_name "
               "discord_official_channel_id discord_official_channel_name discord_official_guild_name discord_split_v relay_off_asked "
