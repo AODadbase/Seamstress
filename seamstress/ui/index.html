@@ -2512,7 +2512,11 @@ function renderSettings() {
   const row = (label, ctl, desc) => {
     if (!box) card();
     const r = el('div', 'fr'); const l = el('div', 'lb'); l.append(el('b', null, label)); if (desc) l.append(el('small', null, desc));
-    r.append(l); if (ctl) r.append(ctl); box.append(r); return r;
+    r.append(l); if (ctl) r.append(ctl); box.append(r);
+    // PR B2 CHECK-1（QA L2）：滑条没有 <label for>，旁边的行标题不会自动关联 → 读屏只读「滑块 80」。用行标题（同一个文案键）做可访问名称
+    const rg = ctl && ctl.querySelector && ctl.querySelector('input[type=range]');
+    if (rg && !rg.hasAttribute('aria-label')) rg.setAttribute('aria-label', label);
+    return r;
   };
   const num = (k, unit) => { const w = el('div', 'numg'); const i = el('input'); i.type = 'number'; i.min = 0; i.value = Math.round(g[k] || 0);
                              i.onchange = () => g[k] = Math.max(0, +i.value || 0); w.append(i, el('span', null, unit)); return w; };

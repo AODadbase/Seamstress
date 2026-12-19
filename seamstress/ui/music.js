@@ -419,7 +419,9 @@ function buildVol() {
   const note = h('span', 'ms-vnote'); note.id = 'ms-vnote'; note.hidden = true;
   // review nit 9（PR B2）：外接播放器时，本地音效（audio.py _play_sfx）仍按「本地音乐音量」放，而播放条滑条已禁用 →
   // 说明后面加一句可点的指路，打开 设置 › 声音 并把焦点放到那条滑条上（路径名用 settings / sec_sound 两个现成的键拼，和设置页永远一致）
-  const noteT = h('span', 'ms-vnote-t'), link = h('button', 'ms-vlink'); link.type = 'button';
+  // 读屏（CHECK-1 / QA L3）：喇叭和轨道的 aria-describedby 只指向说明句（.ms-vnote-t），不把指路按钮的文字并进去；按钮自己在 Tab 顺序里，
+  // aria-label = 看得见的文字 + 「按下打开设置」（看得见的是陈述句，只读它听不出点了会跳转；名称以可见文字开头，语音控制照样点得到）
+  const noteT = h('span', 'ms-vnote-t'), link = h('button', 'ms-vlink'); link.type = 'button'; noteT.id = 'ms-vnote-t';
   link.addEventListener('click', () => volGoSettings());
   note.append(noteT, link);
   thw.append(th, tip); trk.append(h('i', 'ms-vln'), fl, thw); pop.append(trk, note);
@@ -589,8 +591,10 @@ function volRender() {                           // 每次 state：同步 SET �
   if (dis && document.activeElement === e.trk) e.mute.focus({preventScroll: true});
   e.trk.setAttribute('aria-label', tr('vol_label')); e.trk.setAttribute('aria-disabled', String(dis));
   e.mute.setAttribute('aria-disabled', String(dis));
-  setT(e.noteT, tr('vol_ext')); setT(e.link, tr('vol_ext_sfx', {p: tr('settings') + ' › ' + tr('sec_sound')})); e.note.hidden = !dis;
-  for (const n of [e.trk, e.mute]) { if (dis) n.setAttribute('aria-describedby', e.note.id); else n.removeAttribute('aria-describedby'); }
+  const path = tr('settings') + ' › ' + tr('sec_sound');
+  const sfx = tr('vol_ext_sfx', {p: path});
+  setT(e.noteT, tr('vol_ext')); setT(e.link, sfx); e.link.setAttribute('aria-label', tr('vol_ext_sfx_go', {s: sfx})); e.note.hidden = !dis;
+  for (const n of [e.trk, e.mute]) { if (dis) n.setAttribute('aria-describedby', e.noteT.id); else n.removeAttribute('aria-describedby'); }
   e.root.title = '';
   volPaint();
 }
@@ -606,13 +610,17 @@ function volPaint() {
   e.mute.setAttribute('aria-label', ml); e.mute.title = ml; e.mute.setAttribute('aria-pressed', String(V.muted));
 }
 // 指路：打开 设置 › 声音，焦点放到「本地音乐音量」滑条上，那一行挂 .goto 标一下（静态描边，三档动效一样；离开滑条或 --d-toast 后去掉）
+// 跳转失败（openSettings 抛错 / 没找到滑条）：焦点不能掉在 <body>（弹层收起时它随 visibility 一起没了）→ 交回喇叭（同一控件组，看得见）
 async function volGoSettings() {
-  if (typeof W.openSettings !== 'function') return;
+  const back = () => { const a = document.activeElement; if (el && (!a || a === document.body || !a.isConnected || !a.getClientRects().length || getComputedStyle(a).visibility !== 'visible')) el.vol.mute.focus({preventScroll: true}); };
+  if (typeof W.openSettings !== 'function') { back(); return; }
   const r0 = el && el.vol.root; if (r0 && r0._popClose && NARROW.matches) r0._popClose();
-  await W.openSettings('sound');
+  try { await W.openSettings('sound'); } catch (err) { console.error(err); }
   const w = document.getElementById('set-music-vol'), inp = w && w.querySelector('input'), row = w && w.closest('.fr');
-  if (!inp) return;
-  row.scrollIntoView({block: 'nearest'}); inp.focus({preventScroll: true});
+  if (!inp || !inp.getClientRects().length) { back(); return; }
+  if (row) row.scrollIntoView({block: 'nearest'});
+  inp.focus({preventScroll: true});
+  if (!row) return;
   row.classList.add('goto');
   const off = () => { row.classList.remove('goto'); clearTimeout(tm); inp.removeEventListener('blur', off); };
   const tm = setTimeout(off, D.toast); inp.addEventListener('blur', off);

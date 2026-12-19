@@ -355,7 +355,8 @@ def test_volume_disabled_for_external_player(env):
         let op = 1; for (let e = n; e; e = e.parentElement) op *= +getComputedStyle(e).opacity;
         return [v.classList.contains('dis'), t.tabIndex, t.getAttribute('aria-disabled'), m.getAttribute('aria-disabled'), t.getAttribute('aria-describedby'), m.getAttribute('aria-describedby'),
                 n.id, n.hidden, n.getBoundingClientRect().height > 0, n.querySelector('.ms-vnote-t').textContent, op, getComputedStyle(t).pointerEvents]; }""")
-    assert r == [True, -1, "true", "true", "ms-vnote", "ms-vnote", "ms-vnote", False, True, "外部播放器的音量请在播放器里调", 1, "none"], r
+    # CHECK-1（QA L3）：describedby 只指向说明句 .ms-vnote-t（指路按钮的文字不并进描述）
+    assert r == [True, -1, "true", "true", "ms-vnote-t", "ms-vnote-t", "ms-vnote", False, True, "外部播放器的音量请在播放器里调", 1, "none"], r
     P.calls.clear()
     t = rect(P, ".ms-vtr")
     P.p.mouse.click(t["x"] + t["w"] * .2, t["y"] + 10)
@@ -458,6 +459,43 @@ def test_external_player_sfx_link_opens_sound_settings(env, w, h):
     assert [a.get("value") for a in calls(P, "settings_patch") if a.get("path") == "general.music_volume"] == [1], P.calls
     P.p.keyboard.press("Tab")
     assert not P.js("() => document.querySelector('#set-music-vol').closest('.fr').classList.contains('goto')")
+    P.close()
+
+
+@pytest.mark.parametrize("lang", list(SFX_LINK))
+def test_external_player_sfx_link_accessible_name(env, lang):
+    """CHECK-1（QA L3 / review 建议 3）：指路按钮的可访问名称 = 看得见的文字（开头一致，WCAG 2.5.3）+「按下打开设置」；
+    喇叭 / 轨道的描述只有说明句，不含按钮文字。设置页「本地音乐音量」滑条有可访问名称（QA L2，复用 music_vol 文案键）。"""
+    P = page(env, w=1440, h=900, ext=True, lang=lang)
+    r = P.js("""() => { const a = document.querySelector('.ms-vlink'), d = document.getElementById(document.querySelector('.ms-mute').getAttribute('aria-describedby'));
+        return [a.getAttribute('aria-label'), a.textContent, d.textContent, t('vol_ext'), t('music_vol')]; }""")
+    name, vis, desc, ext, mv = r
+    assert name.startswith(vis) and len(name) > len(vis) + 3, r
+    assert desc == ext and vis not in desc, r
+    assert P.p.get_by_role("button", name=name, exact=True).count() == 1
+    P.p.click(".ms-vlink")
+    P.p.wait_for_function("() => document.activeElement && !!document.activeElement.closest('#set-music-vol')")
+    sl = P.p.get_by_role("slider", name=mv, exact=True)
+    assert sl.count() == 1
+    assert P.js("() => document.activeElement.getAttribute('aria-label')") == mv
+    P.close()
+
+
+@pytest.mark.parametrize("how", ["throw", "missing"])
+def test_external_player_sfx_link_focus_falls_back(env, how):
+    """CHECK-1（review 建议 3）：跳转失败（openSettings 抛错 / 打开了但没有那条滑条）时焦点不掉到 <body>，交回喇叭。< 1100 弹层同时收起。"""
+    P = page(env, w=960, h=680, ext=True)
+    if how == "throw":
+        P.js("() => { window.openSettings = async () => { throw new Error('nope'); }; }")
+    else:
+        P.js("() => { window.openSettings = async () => {}; }")
+    P.js("() => document.querySelector('.ms-mute').focus()")
+    P.p.wait_for_function("() => getComputedStyle(document.querySelector('.ms-vpop')).visibility === 'visible'")
+    P.p.keyboard.press("Tab")
+    assert P.js("() => document.activeElement.className") == "ms-vlink"
+    P.p.keyboard.press("Enter")
+    P.p.wait_for_timeout(200)
+    assert P.js("() => document.activeElement.className") == "ms-mute"
     P.close()
 
 
