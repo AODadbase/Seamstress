@@ -297,6 +297,11 @@ main{flex:1;display:flex;min-height:0}
 .card.active{box-shadow:0 0 0 1px var(--c),0 0 40px -6px var(--c)}
 .card.active::before{opacity:calc(.85 + .15 * var(--beat));transition:none;will-change:opacity}   /* WS2：--beat 每帧都变；带 transition 会每帧重起一个过渡，单独一层让透明度变化不重画遮罩描边 */
 .card.waiting::before{opacity:1;animation:spin var(--d-hero) var(--ease-in-out) 1}
+/* R-007 PR C（V4.1 §2.1）：正在播放的卡下沿一条 2px 进度线（--gwen = 已完成的进度）。music.js paintProgress 只写 transform:scaleX(进度)，
+   不触发布局、没有过渡（full 每帧插值，lite / off 按轮询跳）；出现 --d-base，离开 --d-exit-bar 淡出（出比进短）；暂停停在原处 */
+.card .prog{position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--gwen);transform-origin:0 50%;transform:scaleX(0);opacity:0;pointer-events:none;
+  transition:opacity var(--d-exit-bar) var(--ease-exit)}
+.card.active .prog{opacity:.85;transition:opacity var(--d-base) var(--ease-out)}
 .card.target{box-shadow:0 0 0 2px #fff,0 0 30px -6px #fff}
 .card .glow{position:absolute;right:-40px;top:-40px;width:140px;height:140px;border-radius:50%;
   background:radial-gradient(circle,color-mix(in srgb,var(--c) 35%,transparent),transparent 70%);pointer-events:none;transition:transform var(--d-enter) var(--ease-out),opacity var(--d-enter) var(--ease-out)}
@@ -1615,13 +1620,16 @@ function resize() { flow.width = innerWidth * flowDpr(); flow.height = innerHeig
 addEventListener('resize', resize); resize();
 let last = performance.now(), flowRaf = 0;
 // WS2：机器跟不上 60 帧（rAF 间隔的滑动均值 > 22ms，如 4× 降速 / 软件渲染）时背景线隔帧画一次——省下一半的清屏 + 重画 + 上传，让交互先走
-let tickAt = 0, tickEma = 16.7, tickSkip = false;
+let tickAt = 0, tickEma = 16.7, tickSkip = false, liteAt = -1e9;
+const LITE_FPS = 12;                             // lite 档的画面帧率（V4.1 §7「简化档帧率 12fps」；是帧率不是时长）
 let beatEls = [];
 function beatVars(b, e) { for (const c of beatEls) { c.style.setProperty('--beat', b); c.style.setProperty('--energy', e); } }
-// gate U3 → U4 条件 11（分镜 0.2）：#flow 只在"配乐屏可见 + 正在放歌 + MO.level() == 'full'"时排 rAF；其余时候一帧也不排，
+// gate U3 → U4 条件 11（分镜 0.2）：#flow 只在"配乐屏可见 + 正在放歌 + MO.level() != 'off'"时排 rAF；其余时候一帧也不排，
+// R-007 PR C（LANDING-PLAN C 节 / V4.1 §7）：lite 也排，但只按 12fps 画（流线、缝线音浪、呼吸圈；--beat 不写 = 卡片 / 针不随拍动），
+
 // 画面停在最后一帧（不清空）。主屏转场中（NAV.busy，≤ --d-seam）只跳过绘制、等转场结束；状态变化由 flowKick() 重新排。
 const flowGate = () => {
-  if (document.hidden || !playing || PAUSED || MO.level() !== 'full' || (window.SW && SW.isOpen())) return 'off';
+  if (document.hidden || !playing || PAUSED || MO.level() === 'off' || (window.SW && SW.isOpen())) return 'off';
   if (document.querySelector('.modal.on')) return 'off';        // WS2：模态框（塔罗、设置…）盖住了背景，背景线不画
   if (window.NAV && NAV.page !== 'music') return 'off';
   return window.NAV && NAV.busy() ? 'wait' : 'on';
@@ -1640,19 +1648,24 @@ function frame(now, once) {
   const gate = once ? 'on' : flowGate();
   if (gate === 'off') return;
   if (gate === 'wait') { last = now; flowRaf = requestAnimationFrame(frame); return; }
-  if (!once) {
+  const lite = MO.level() === 'lite';
+  if (!once && lite) {                            // lite：rAF 照排（停 / 走由同一个门管），只每 1/12 秒画一帧
+    if (now - liteAt < 1000 / LITE_FPS - 4) { flowRaf = requestAnimationFrame(frame); return; }
+    liteAt = now;
+  }
+  if (!once && !lite) {
     if (tickAt) tickEma += (Math.min(100, now - tickAt) - tickEma) * .1;
     tickAt = now;
     if (tickEma > 22 && (tickSkip = !tickSkip)) { flowRaf = requestAnimationFrame(frame); return; }
   }
-  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  const dt = Math.min(lite ? 1.5 / LITE_FPS : .05, (now - last) / 1000); last = now;     // lite 一帧 ≈ 83ms：别把拍子相位压慢
   energy += (targetEnergy - energy) * Math.min(1, dt * 6);
   const beatHz = (bpm || 96) / 60; beatPhase += dt * beatHz * Math.PI * 2;
   const pulse = playing ? (0.5 + 0.5 * Math.pow(Math.max(0, Math.cos(beatPhase)), 8)) : 0;
   // SKILL §3.6：--beat / --energy 只在这里写（每帧两次 setProperty）。BPM > 150 每两拍一次（§3.5）
   // WS2：只写在读它们的元素（正在播放的卡）上。写在 :root 上，继承的自定义属性会让整棵树每帧重算样式（放歌时全应用掉帧的主因）
   const bp = (bpm || 96) > 150 ? beatPhase / 2 : beatPhase;
-  beatVars(playing ? Math.pow(Math.max(0, Math.cos(bp)), 8).toFixed(3) : '0', energy.toFixed(3));
+  beatVars(playing && !lite ? Math.pow(Math.max(0, Math.cos(bp)), 8).toFixed(3) : '0', energy.toFixed(3));
   // 2.2：缝线进度在两次轮询之间插值 + 缝线上的音浪（只在这一个 rAF 里，不另开循环）。once = 停下时补画的那一帧静态
   if (window.MUSIC) MUSIC.tick(now, {energy, pulse, accent, once: !!once});
   const W = flow.width, H = flow.height, t = now / 1000;
@@ -2307,7 +2320,7 @@ function card(m) {
   const c = el('div', 'card'); c.id = 'card-' + m.id; c.style.setProperty('--c', COLOR[m.id] || '#E8C77A');
   if (target === m.id) c.classList.add('target');
   if (!m.enabled) c.classList.add('off');
-  c.append(el('div', 'glow'), el('div', 'lace'), el('div', 'seam'), el('i', 'xst a'), el('i', 'xst b'));
+  c.append(el('div', 'glow'), el('div', 'lace'), el('div', 'seam'), el('i', 'xst a'), el('i', 'xst b'), el('i', 'prog'));
   const top = el('div', 'top');
   // qa-1 #2：场景名是真按钮（Tab 到它，Enter / Space 打开选歌面板；ContextMenu 键 / Shift+F10 = 右键进管理模式）
   const nm = el('button', 'name'); nm.type = 'button'; nm.setAttribute('aria-label', t('pick_for_scene', {s: sceneName(m.id)}));

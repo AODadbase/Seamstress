@@ -92,6 +92,7 @@ function render() {
   const st = !S.playing ? 'idle' : S.paused ? 'pause' : S.waiting ? 'wait' : 'play';
   e.root.dataset.state = st;
   setVis(!!S.playing);
+  if (!S.playing || S.paused) breathe(0, false);          // R-007 PR C：停 / 暂停那一刻收起呼吸圈（rAF 已经不来了）
   if (!S.playing) return;            // 收起中：保留最后一首的样子淡出（不清空、不跳版）
   e.root.setAttribute('aria-label', tr('now_sewing'));
   e.mg.lastChild.textContent = tr('manage_scenes'); e.mg.setAttribute('aria-label', tr('manage_scenes')); e.mg.title = tr('manage_tip');
@@ -187,6 +188,9 @@ function paintProgress(force, now = performance.now()) {
   const p = mmss(pos); if (el.p0.textContent !== p) { el.p0.textContent = p; el.seam.setAttribute('aria-valuenow', Math.floor(pos)); el.seam.setAttribute('aria-valuemax', Math.floor(S.dur)); }
   // 正在播放的卡：右上角光斑沿卡顶随进度漂移（轮询节奏写一次，不每帧写）
   const c = document.getElementById('card-' + S.playing);
+  // R-007 PR C：卡片下沿的进度线（index.html .card .prog）——只写 transform（scaleX），不触发布局；三档都跟进度（lite / off 按轮询跳，不插值）
+  const pg = c && c.querySelector(':scope > .prog');
+  if (pg && (force || pg._k !== S.k)) { pg.style.transform = `scaleX(${S.k.toFixed(4)})`; pg._k = S.k; }
   if (c && lvl() !== 'off') {
     const gx = -Math.round(k * Math.max(0, c.clientWidth - 120));
     if (gx !== S.glow || force) { c.style.setProperty('--glow-x', gx + 'px'); S.glow = gx; }
@@ -263,7 +267,8 @@ function waveSeed() {              // 每柱自己的噪声频率 / 相位 / 高
   for (let i = 0; i < n; i++) WV.h[i] = waveRest(i);
   WV.t = NaN;
 }
-const waveLive = () => !!S.playing && !S.paused && lvl() === 'full';
+// R-007 PR C（LANDING-PLAN C 节）：lite 也走音浪，但只在 index.html 那个 rAF 里按 12fps 推（放歌时；§3.5 例外名单里的音浪 / 流线），off 静止
+const waveLive = () => !!S.playing && !S.paused && lvl() !== 'off';
 const sstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 function waveRest(i) {             // 静止帧（暂停 / lite / off）：一张定格的频谱，20–60%（看得出是频谱、又明显比放歌时安静），低频鼓包 + 中频鼓包 + 逐柱长短
   const u = WV.u[i];
@@ -369,7 +374,8 @@ function renderSegs() {
   el.segs.textContent = '';
   S.segs.forEach(g => {
     const s = h('span', 'ms-seg'); s.style.setProperty('--sc', (typeof COLOR !== 'undefined' && COLOR[g.id]) || 'var(--silver)');
-    s.append(h('span', 'ms-tt', mmss(g.t)), h('b', null, sceneName(g.id))); el.segs.append(s);
+    const br = h('i', 'ms-br'); br.setAttribute('aria-hidden', 'true');
+    s.append(h('span', 'ms-tt', mmss(g.t)), h('b', null, sceneName(g.id)), br); el.segs.append(s);
   });
   fitSegs();
 }
@@ -737,9 +743,27 @@ function onState(s) {
 }
 // 卡片重画之后（loadMoments）：光斑位置补一次
 function onCards() { S.glow = NaN; if (S.playing) paintProgress(true); else render(); ambWatch(); }
+// R-007 PR C（V4.1 §2.2）：本局时间轴当前节点（最后一段 = 正在放的场景）呼吸。节点外一圈 1px 线框（.ms-br），每 --d-breath 一次：
+//   full = 从 .5 倍扩到 1.6 倍同时淡出（前 70%，--ease-out），后 30% 不显示；lite = 原地明暗（只有透明度）；off / 暂停 / 停 / 看不见 = 不显示。
+//   不是 CSS 循环（放歌时 iterations = Infinity 的动画必须为 0，F.3）：只在 index.html 那一个 rAF 的 tick 里写一个元素的 transform / opacity，
+//   rAF 停（不在配乐页、窗口隐藏、模态框、暂停）它就停；停下那一帧（once）收起。
+function breathe(now, live) {
+  const r = el.segs.lastElementChild && el.segs.lastElementChild.querySelector('.ms-br');
+  if (!r) return;
+  const L = lvl(), seg = S.segs[S.segs.length - 1];
+  const on = live && L !== 'off' && !S.paused && !el.game.hidden && seg && seg.id === S.playing && (!NARROW.matches || el.root.classList.contains('gopen'));
+  if (!on) { if (r._on) { r._on = false; r.style.opacity = '0'; r.style.transform = ''; } return; }
+  r._on = true;
+  const p = (now % D.breath) / D.breath;
+  if (L === 'full') {
+    const k = Math.min(1, p / .7);
+    r.style.transform = `scale(${(.5 + 1.1 * E.out(k)).toFixed(3)})`; r.style.opacity = (.9 * (1 - k)).toFixed(3);
+  } else { r.style.transform = ''; r.style.opacity = (.2 + .6 * (.5 - .5 * Math.cos(p * 2 * Math.PI))).toFixed(3); }
+}
 // index.html 唯一的 rAF：full + 放歌时每帧调；停下 / 暂停 / 换档时 once = true 调一次（补画静态）。不另开时钟。
 function tick(now, a) {
   if (!S.playing || !el) return;
+  breathe(now, a && !a.once);
   if (!S.paused) paintProgress(false, now);
   if (!waveFit()) return;
   if (a && !a.once && waveLive()) {
@@ -954,6 +978,9 @@ html:not([data-motion=full]) .ms-needle{transform:translate(calc(var(--nx,0px) -
 .ms-seg .ms-tt{flex:none;width:40px;font-family:var(--mono);font-variant-numeric:tabular-nums;color:var(--muted)}   /* qa-1 #9：--faint 只有 2.6–3.0:1，可读文字一律 --muted */
 .ms-seg:not(.ms-first)::after{content:"";position:absolute;left:-13px;top:-9px;height:19px;border-left:1px dashed var(--silver-lo);opacity:.8}
 .ms-seg[hidden]{display:none}
+/* R-007 PR C：当前节点的呼吸圈（music.js breathe 只写 transform / opacity；静止时透明） */
+.ms-br{position:absolute;left:-16px;top:10px;width:7px;height:7px;outline:1px solid var(--ms-c,var(--gwen));outline-offset:2px;opacity:0;pointer-events:none;transform-origin:50% 50%}
+.ms-seg:not(:last-child) .ms-br{display:none}
 .ms-fold{flex:none;color:var(--muted);padding:0 0 4px}
 #mstrip[data-state=pause] .ms-title{color:var(--text-2)}
 /* ---- < 1100：底栏（V4.1 §6）。一行：标签 / 歌名（22px 单行）/ 元信息 · 按钮 · 音量图标；音浪隐藏；本局进「本局」按钮弹层 ---- */
