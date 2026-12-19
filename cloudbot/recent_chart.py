@@ -53,6 +53,12 @@ def render(series: list, lang: str = "zh", partial: tuple | None = None) -> byte
         return None
 
 
+def _vals(cv, x: float, y: float, vt: list, u: float, anc: str, step: float = 14) -> None:
+    """一个轴上的分数：单人一个数；组排两个数上下排（step > 0 往下、< 0 往上），各用自己那条线的颜色。"""
+    for i, (v, col) in enumerate(vt):
+        cv.text(x, y + i * step, v, u, col, "num", 600, anchor=anc)
+
+
 def _render(series: list, lang: str, partial) -> bytes | None:
     tx = TX[lang]
     cv = C._Cv(W, H)
@@ -126,17 +132,19 @@ def _render(series: list, lang: str, partial) -> bytes | None:
             ca, sa = math.cos(a), math.sin(a)
             lx_, ly_ = cx + (R + 9) * ca, cy + (R + 9) * sa
             anc = "m" if abs(ca) < .3 else ("l" if ca > 0 else "r")
-            v = dims0.get(d)
-            vt = score8.disp_text(v) if v is not None else "–"
+            vals = [((s_.get("dims") or {}).get(d), cv.c(s_.get("color") or "gwen_hi") if len(series) > 1 else text2)
+                    for s_ in series[:2]]
+            vt = [(score8.disp_text(v) if v is not None else "–", c_) for v, c_ in vals]
             if abs(ca) < .3 and sa < 0:                  # 顶端：分数在上、名字在下
                 cv.text(lx_, ly_ - 2, C.DIM_LABEL[lang].get(d, d), xs, muted, C._dim_font(lang, d), anchor=anc)
-                cv.text(lx_, ly_ - 16, vt, xs, text2, "num", 600, anchor=anc)
+                _vals(cv, lx_, ly_ - 16, vt, xs, anc, -14)
             elif abs(ca) < .3:                           # 底端：名字在上、分数在下
                 cv.text(lx_, ly_ + 2, C.DIM_LABEL[lang].get(d, d), xs, muted, C._dim_font(lang, d), anchor=anc)
-                cv.text(lx_, ly_ + 16, vt, xs, text2, "num", 600, anchor=anc)
+                _vals(cv, lx_, ly_ + 16, vt, xs, anc)
             else:                                        # 两侧：名字和分数上下两行，整体以端点为中心
-                cv.text(lx_, ly_ - 7, C.DIM_LABEL[lang].get(d, d), xs, muted, C._dim_font(lang, d), anchor=anc)
-                cv.text(lx_, ly_ + 7, vt, xs, text2, "num", 600, anchor=anc)
+                top_ = ly_ - 7 * len(vt)                 # 名字 + 1 或 2 行分数，整体以端点为中心
+                cv.text(lx_, top_, C.DIM_LABEL[lang].get(d, d), xs, muted, C._dim_font(lang, d), anchor=anc)
+                _vals(cv, lx_, top_ + 14, vt, xs, anc)
         for k, s in enumerate(series):
             col = cv.c(s.get("color") or "gwen_hi")
             dims = s.get("dims") or {}

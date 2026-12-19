@@ -17,7 +17,8 @@ EXPECTED = {"jobs_socket_needs_the_shared_secret", "new_connection_replaces_the_
             "bad_options_are_rejected_without_a_job", "done_clears_the_job_and_timeout_rewrites_the_reply",
             "socket_close_fails_pending_jobs", "ping_gets_pong", "too_many_jobs_in_flight", "jobs_instance_never_touches_storage",
             "solo_flex_and_count_reach_the_bot", "ack_extends_the_fallback_up_to_14_minutes",
-            "reconnected_bot_can_still_finish_the_job"}
+            "reconnected_bot_can_still_finish_the_job",
+            "with_me_sends_the_callers_puuid"}
 
 
 @pytest.mark.skipif(not NODE, reason="no node")

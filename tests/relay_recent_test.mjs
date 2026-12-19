@@ -77,7 +77,7 @@ async function interact(env, body) {
   return worker.fetch(new Request(ORIGIN + "/discord/interactions", {method: "POST", body: raw,
     headers: {"X-Signature-Ed25519": sig, "X-Signature-Timestamp": ts, "content-type": "application/json"}}), env);
 }
-const TYPES = {mode: 3, player: 6, riot_id: 3, public: 5, count: 4};
+const TYPES = {mode: 3, player: 6, riot_id: 3, public: 5, count: 4, with_me: 5};
 const recent = (opts = {}, user = USER, locale = "zh-CN", name = "最近对战") => ({type: 2, application_id: OFF_APP, guild_id: GUILD, locale,
   token: ITOKEN, member: {user: {id: user}}, data: {name, options: Object.entries(opts).map(([n, v]) => ({name: n, type: TYPES[n], value: v}))}});
 async function connect(env, auth = "Bearer " + SECRET) {
@@ -287,6 +287,29 @@ await t("ack_extends_the_fallback_up_to_14_minutes", async () => {
   ok(timers.size === 1, "junk acks ignored");
   await obj.webSocketMessage(server(env), JSON.stringify({t: "done", id}));
   ok(timers.size === 0, "done clears");
+});
+
+await t("with_me_sends_the_callers_puuid", async () => {
+  const env = ENV();
+  await link(env, USER, {puuid: "p1", region: "na1", riot_id: "Me#NA1"});
+  await link(env, USER2, {puuid: "p2", region: "na1", riot_id: "Mate#NA1"});
+  await connect(env);
+  let j = await (await interact(env, recent({mode: "flex", player: USER2, with_me: true}))).json();
+  ok(j.type === 5, JSON.stringify(j));
+  let job = server(env).sent.at(-1);
+  ok(job.me && job.me.puuid === "p1" && job.me.riot_id === "Me#NA1" && job.target.puuid === "p2", JSON.stringify(job));
+  j = await (await interact(env, recent({mode: "flex", riot_id: "Faker#KR1", with_me: true}))).json();
+  ok(j.type === 5 && server(env).sent.at(-1).me.puuid === "p1", "riot id + with_me");
+  j = await (await interact(env, recent({mode: "flex"}))).json();
+  ok(!("me" in server(env).sent.at(-1)), "no with_me → no me field (old bots unaffected)");
+  const n = server(env).sent.length;
+  j = await (await interact(env, recent({mode: "flex", with_me: true}))).json();
+  ok(j.type === 4 && j.data.content.includes("另一个人"), "self: " + j.data.content);
+  j = await (await interact(env, recent({mode: "flex", player: USER, with_me: true}))).json();
+  ok(j.type === 4 && j.data.content.includes("另一个人"), "self via player");
+  j = await (await interact(env, recent({mode: "flex", player: USER2, with_me: true}, USER3))).json();
+  ok(j.type === 4 && j.data.content.includes("/绑定"), "caller unlinked: " + j.data.content);
+  ok(server(env).sent.length === n, "nothing pushed for rejected ones");
 });
 
 process.stdout.write(JSON.stringify({pass, fail}));

@@ -357,7 +357,7 @@ def test_register_recent_commands():
     for name in ("recent", "最近对战"):
         c = cmds[name]
         opts = {o["name"]: o for o in c["options"]}
-        assert set(opts) == {"mode", "player", "riot_id", "count", "public"} and opts["mode"]["required"]
+        assert set(opts) == {"mode", "player", "riot_id", "count", "with_me", "public"} and opts["mode"]["required"]
         assert [x["value"] for x in opts["mode"]["choices"]] == list(R.MODES) == ["rank", "solo", "flex", "aram"]   # 没有海克斯大乱斗
         assert opts["count"]["type"] == 4 and opts["count"]["min_value"] == 5 and opts["count"]["max_value"] == 30
         assert all(len(x["name"]) <= 100 for x in opts["mode"]["choices"])
@@ -707,3 +707,40 @@ def test_discord_edit_uploads_every_image_in_order():
     assert body["attachments"] == [{"id": i, "filename": f"recent-{i}.png"} for i in range(3)]
     gal = [c for c in body["components"][0]["components"] if c["type"] == 12]
     assert [g["items"][0]["media"]["url"] for g in gal] == [f"attachment://recent-{i}.png" for i in range(3)]
+
+
+# ---------------------------------------------------------------- 第二期：只看和我组排 + 契合度
+MATE = next(p["puuid"] for p in FIX["match"]["info"]["participants"]
+            if p["puuid"] != ME and p["teamId"] == next(q["teamId"] for q in FIX["match"]["info"]["participants"] if q["puuid"] == ME))
+FOE = next(p["puuid"] for p in FIX["match"]["info"]["participants"]
+           if p["teamId"] != next(q["teamId"] for q in FIX["match"]["info"]["participants"] if q["puuid"] == ME))
+
+
+def test_with_me_keeps_only_same_team_games_and_scores_synergy():
+    ms = {f"NA1_{5300000001 + i}": match(i, win=i % 2 == 0) for i in range(8)}
+    riot = FakeRiot(ids=list(ms), matches=ms)
+    s = svc(riot)
+    run(s.handle(job(me={"puuid": MATE, "riot_id": "Mate#NA1"})))
+    text, image = s.discord.edits[-1][2], s.discord.edits[-1][4]
+    assert "Ahri#NA1 × Mate#NA1" in text and "组排 8 场" in text and "契合度 " in text and "4 胜 4 负" in text
+    assert isinstance(image, list) and len(image) == 1                     # 组排只发对比图
+
+
+def test_with_me_enemy_games_do_not_count():
+    ms = {f"NA1_{5300000001 + i}": match(i) for i in range(6)}
+    s = svc(FakeRiot(ids=list(ms), matches=ms))
+    run(s.handle(job(me={"puuid": FOE, "riot_id": "Foe#NA1"})))
+    assert "你们同队只有 0 场" in s.discord.edits[-1][2]
+
+
+def test_synergy_parts():
+    a = [row(win=True, total=70.0, six={"kda": 80, "dmg": 30, "tank": 50}) for _ in range(6)]
+    b = [row(win=True, total=60.0, six={"kda": 30, "dmg": 80, "tank": 50}) for _ in range(6)]
+    solo = [row(win=False, total=50.0) for _ in range(6)]
+    syn = R.synergy(list(zip(a, b)), a + solo)
+    assert syn["wr"] == 1.0 and syn["wr_s"] == pytest.approx(8.5 / 11) and syn["delta"] == pytest.approx(20.0)
+    assert syn["lift"] == 1.0 and syn["fit"] > 0.9 and syn["score"] >= 90 and not syn["few"]
+    same = R.synergy([(row(win=False, six={"kda": 80, "dmg": 30, "tank": 50}), row(win=False, six={"kda": 80, "dmg": 30, "tank": 50}))] * 3,
+                     [])
+    assert same["fit"] < 0.05 and same["lift"] == 0.5 and same["few"] and same["score"] < 40
+    assert R.synergy_word(85, "zh") == "很合拍" and R.synergy_word(20, "en") == "not a great fit"
