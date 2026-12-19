@@ -140,8 +140,6 @@ def wire_catalog(postgame, lcu=None, app_dir: str | None = None, watcher=None, d
     from . import ach_hidden
     from . import champs as champs_mod
     d = app_dir or config_mod.app_dir()
-    if lcu is not None:
-        wire_augments(lcu, d, debug)
     cat = champs_mod.load(lcu, os.path.join(d, "champions.json"))
     items = champs_mod.load_items(lcu, os.path.join(d, "items.json"))
     ach_hidden.configure(champs=cat if len(cat) else None, items=items)
@@ -149,6 +147,9 @@ def wire_catalog(postgame, lcu=None, app_dir: str | None = None, watcher=None, d
         postgame.hof.set_champs(cat)
         if watcher is not None:
             watcher.champ_names = {cid: cat.name(cid) for cid in cat.ids()}
+    if lcu is not None:                  # 放在英雄目录之后、单独线程：客户端卡住时不拖慢目录加载（reviewer 2026-12-19）
+        import threading
+        threading.Thread(target=wire_augments, args=(lcu, d, debug), name="augments", daemon=True).start()
     return cat, items
 
 
