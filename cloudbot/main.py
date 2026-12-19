@@ -24,7 +24,7 @@ if __package__ in (None, ""):                         # python cloudbot/main.py 
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     __package__ = "cloudbot"                          # noqa: A001
 
-from . import adapter, config as config_mod, links as links_mod, presence, riot as riot_mod  # noqa: E402
+from . import adapter, config as config_mod, links as links_mod, presence, recent as recent_mod, riot as riot_mod  # noqa: E402
 
 log = logging.getLogger("cloudbot")
 
@@ -59,6 +59,8 @@ class CloudBot:
         self.riot_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="riot")      # 一条线程：限流好算
         self.work_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="report")
         self.poster = poster or self._post
+        # /最近对战：中转经 WebSocket 推任务，Riot 请求和自动战报共用 riot_pool + 限流器（recent.py 说明了让路规则）
+        self.recent = recent_mod.Recent(self.riot, self.riot_pool, self.work_pool, getattr(getattr(self.riot, "limiter", None), "limits", riot_mod.PERSONAL_LIMITS))
         self.voice_lock: dict = {}
         self._ai_usage = None
         self.auth_failed = False
@@ -93,6 +95,8 @@ class CloudBot:
             self.disconnected_at = None
             if not getattr(self, "_ticker", None):
                 self._ticker = asyncio.ensure_future(self.tick_loop())
+            if not getattr(self, "_jobs", None):
+                self._jobs = asyncio.ensure_future(recent_mod.run_jobs(self.recent, cfg.relay_url, cfg.cloud_secret))
 
         @c.event
         async def on_disconnect():

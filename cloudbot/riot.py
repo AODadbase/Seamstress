@@ -101,6 +101,14 @@ class RateLimiter:
             self.sleep(w)
             waited += w
 
+    def headroom(self) -> int:
+        """现在每个窗口里还剩几次（取最小的）；暂停中 → 0。/最近对战 用它给自动战报让路。"""
+        with self.lock:
+            now = self.clock()
+            if self.until > now:
+                return 0
+            return min(n - sum(1 for t in self.hist if t > now - s) for n, s in self.limits)
+
     def pause(self, seconds: float) -> None:
         with self.lock:
             self.until = max(self.until, self.clock() + max(0.0, float(seconds)))
@@ -174,3 +182,24 @@ class RiotClient:
             params["startTime"] = int(start_time)
         ids = self._get(regional_of(platform), f"/lol/match/v5/matches/by-puuid/{quote(puuid, safe='')}/ids", "match ids", params)
         return str(ids[0]) if isinstance(ids, list) and ids else ""
+
+    # ---- /最近对战（cloudbot/recent.py）
+    def account(self, name: str, tag: str):
+        """account-v1：Riot ID → {puuid, gameName, tagLine} | None（404）。任何大区主机都能查全球账号。"""
+        return self._get("americas", f"/riot/account/v1/accounts/by-riot-id/{quote(name, safe='')}/{quote(tag, safe='')}", "account")
+
+    def lol_region(self, puuid: str) -> str:
+        """这个账号玩英雄联盟的服务器（na1 / kr …）；查不到 → ""。"""
+        r = self._get("americas", f"/riot/account/v1/region/by-game/lol/by-puuid/{quote(puuid, safe='')}", "region")
+        reg = str((r or {}).get("region") or "").lower()
+        return reg if reg in REGIONAL else ""
+
+    def match_ids(self, puuid: str, platform: str, count: int = 10, queue: int | None = None, type_: str = "") -> list:
+        """最近 count 局的 match-v5 id（新的在前）。queue = 队列号；type_ = ranked / normal …（Riot 的 type 参数）。"""
+        params = {"start": 0, "count": int(count)}
+        if queue:
+            params["queue"] = int(queue)
+        if type_:
+            params["type"] = type_
+        ids = self._get(regional_of(platform), f"/lol/match/v5/matches/by-puuid/{quote(puuid, safe='')}/ids", "match ids", params)
+        return [str(x) for x in ids] if isinstance(ids, list) else []

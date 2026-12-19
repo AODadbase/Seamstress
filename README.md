@@ -220,11 +220,15 @@ The bot knows you're playing from your Discord "Playing" status, so the **Discor
 
 To stop: type `/unlink` (`/解绑`).
 
+To see how someone has been playing: type `/recent` (`/最近对战`) and pick ranked or ARAM in `mode`.
+Leave the player empty for yourself, pick a linked member in `player`, or type `Name#TAG` in `riot_id`.
+The bot posts the last 10 games: wins and losses, KDA, most played champions and scores. To keep it to yourself, set `private` to True. One lookup per person per minute.
+
 #### Cloud limits
 
 The cloud bot can only get data from Riot's official API, so:
 
-- **Rotating modes such as ARAM: Mayhem can't be reported**: Riot doesn't give third parties the details of those games. If you have the Seamstress app open, it still posts them (its data comes from your own client).
+- **Rotating modes such as ARAM: Mayhem can't be reported or looked up with `/recent`**: Riot doesn't give third parties the details of those games. If you have the Seamstress app open, it still posts them (its data comes from your own client).
 - Teamfight Tactics isn't reported.
 - Things only the app on your computer has are missing: achievements, Hall of Fame, SS coins, bets / duels, average rank, the AI comments on the report card.
 - It's slower than the app: at least 1 minute and up to about 8 minutes after the game.

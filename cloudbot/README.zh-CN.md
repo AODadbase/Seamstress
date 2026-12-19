@@ -221,7 +221,7 @@ sudo /opt/seamstress/cloudbot/register.sh
 看到这两行就好了：
 
 ```
-已注册：/link、/绑定、/unlink、/解绑、/connect、/连接软件
+已注册：/link、/绑定、/unlink、/解绑、/connect、/recent、/最近对战、/连接软件
 交互端点已设为 https://seamstress-relay.….workers.dev/discord/interactions
 ```
 
@@ -352,6 +352,11 @@ https://discord.com/oauth2/authorize?client_id=应用ID&scope=bot&permissions=31
   （对局中 60 秒一次）；连续 30 分钟都是"不知道"才放弃这一局（日志里有一行）。
 - 对局结束后第 60、120、240、480 秒查 match-v5，拿到就发，四次都是"还没有"就放弃（日志里有一行）；查的时候 Riot 出错不算次数。
 - 重开局（提前投降）只发一张文字卡，不进语音念。
+- **`/最近对战`（`/recent`）**：中转收命令、回"正在思考"，经一条常驻 WebSocket（`<RELAY_URL>/cloud/jobs`，`CLOUD_SECRET` 鉴权，新连接顶掉旧的）
+  把任务推给云端机器人；云端拉这个人最近 10 场排位（单双 + 灵活）或大乱斗的详情（不取时间线），用和战报同一套八维评分算出胜负、KDA、
+  常用英雄、分路、八维均分和总评，再改写那条回复。数据即取即丢（对局详情内存缓存 5 分钟），中转那边任务只在内存里，不写存储。
+  冷却：每人 60 秒一次；全局每 2 分钟最多 4 次（按 `RIOT_RATE` 最长窗口额度的一半推算，换生产密钥后自动放宽）；Riot 额度剩不到一半时让给自动战报。
+  云端不在线 → 立刻回"暂时离线"；20 秒没算完 → 回"查得太久"（中转 25 秒兜底）。代码：`cloudbot/recent.py`、中转里的 `recentCommand`。
 - 代码：`cloudbot/presence.py`（状态机）、`riot.py`（限流 / 429 退避）、`adapter.py`（match-v5 → 战报数据，降级清单在文件开头）、
   `main.py`（入口）；中转里的绑定在 `relay/src/index.js` 的「云端机器人」一段。
 
@@ -364,10 +369,17 @@ https://discord.com/oauth2/authorize?client_id=应用ID&scope=bot&permissions=31
 - 富状态的真实文字（"In Game" 等）是按 Riot 客户端的说法猜的；认不出的文字会退回 10 分钟轮询，不会漏，只是慢一点。
 - 手动绑定：2026-12-18 起改成展示这个 Riot ID 当前的头像、本人点「是我，绑定」即可（换头像核对因为 summoner-v4 要 1–3 分钟才更新、很多人过不了，已去掉）。
 - 斗魂（Arena）对局数据里偶尔缺 `playerSubteamId` 时，整卡不出（只有八维对比），不会崩；Riot 正常都带这个字段，暂不处理。
+- `/最近对战` 只有排位和大乱斗：海克斯大乱斗的对局详情同样是 403（见下一条）。拿到生产密钥后可以用
+  `sudo /opt/seamstress/.venv/bin/python /opt/seamstress/tools/riot_probe_match.py <对局 id>` 复测（只读一局、不打印密钥），
+  返回 200 再把它加回模式表（`cloudbot/recent.py` 的 `MODES`、中转的 `RECENT_MODES`、`register_commands.py` 的选项）。
 - **海克斯大乱斗等轮换模式云端发不了战报**：Riot 对这类对局的 match-v5 详情返回 403（2026-12-18 实测：同一把 Personal key 读排位 200、读海克斯大乱斗 403），换密钥也没用。云端记一条「Riot 不给对局 … 的详情（403）」警告后跳过；开着桌面软件的话软件照发（数据来自本机客户端）。
 - systemd 没加 `MemoryDenyWriteExecute`：语音用到的 PyNaCl（cffi）和 ctypes 回调需要可写可执行的内存，加了会让语音播报失败。
 
 ## 修订记录
+
+- 2026-12-19 新增 `/最近对战`（`/recent`）：查某人（自己 / @成员 / Riot ID）最近 10 场排位或大乱斗的汇总，默认发到频道，`private` 选项仅自己可见。
+  **部署步骤的变化**：中转重新 `npx --yes wrangler@3 deploy`（`relay` 目录；没有新的机密、没有新的 Durable Object 迁移）；服务器自动更新拉到新版本后
+  会自动重新注册命令（多出 `/recent`、`/最近对战`），日志里出现「/最近对战：已连上中转领任务」就是连上了。
 
 - 2026-12-18 `update.sh`：更新后自动重新注册斜杠命令；支持短 SHA（在 main 最近 300 个提交里解析）；`--enable-auto` 装每日自动更新的 systemd timer（跟 main），`--auto` 远端没变就不动。
 
