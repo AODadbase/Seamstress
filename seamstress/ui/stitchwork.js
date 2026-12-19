@@ -24,6 +24,11 @@ const num = n => { const l = lang() === 'zh' ? 'zh-CN' : 'en-US'; return (NF[l] 
 const date = ts => (ts ? new Date(ts * 1000).toLocaleDateString({zh: 'zh-CN', en: 'en-US', es: 'es', ja: 'ja', ko: 'ko'}[lang()] || 'en-US') : '');
 const TIERS = ['silver', 'gold', 'prism'], TIER_RANK = {silver: 0, gold: 1, prism: 2};
 const tierName = r => t('rar_' + (TIERS.includes(r) ? r : 'silver'));
+// 等级牌（badge.js o.level，右下尺码布标）：「常客」三族（kiwi_tier_silver / gold / prism，每族三档同一档位）和图鉴进度 kiwi_codex（两档）
+// 按族里的第几档画 I / II / III——同一族的几档共用一枚字形、同一个档位外形，只靠等级牌分开。其余族不画。
+const LEVEL_FAM = /^kiwi_(?:tier_(?:silver|gold|prism)|codex)$/;
+const levelFam = f => LEVEL_FAM.test(String(f || '').split('@')[0]);
+const levelOf = o => (o && levelFam(o.family) && o.tier >= 1 && o.tier <= 3 ? o.tier : 0);
 const KINDS = ['personal', 'team', 'champion', 'titles'];
 const PAGE = 120, ROW = 144, CARD_H = 132, COLW = 168, GUTTER = 48, NEW_S = 86400, CACHE_MS = 60000, REVEAL_MAX = 6;
 const callApi = (n, a) => (typeof api === 'function' ? api(n, a) : Promise.reject(new Error('api')));
@@ -676,13 +681,14 @@ function fillCell(c, i) {
     if (c._key !== 'sk') { if (c._b._rv) c._b._rv(); c._key = 'sk'; c.className = 'sw-card sk'; c._b.innerHTML = ''; c._n.textContent = ''; c._d.innerHTML = ''; c.setAttribute('aria-label', t('sw_loading')); }
     return;
   }
-  const key = o.id + '|' + o.got + '|' + o.have + '|' + (o.sizes ? o.sizes.map(x => +x.got).join('') : '') + '|' + S.q + '|' + lang();
+  const key = o.id + '|' + o.got + '|' + o.have + '|' + levelOf(o) + '|' + (o.sizes ? o.sizes.map(x => +x.got).join('') : '') + '|' + S.q + '|' + lang();
   if (c._key === key) return;
   if (c._b._rv) c._b._rv();                                       // 节点复用：上一张的亮相直接跳到终态
   c._key = key;
   const state = itemState(o);
   c.className = 'sw-card' + (state === 'unlocked' ? '' : ' lock');
   const b = {rarity: o.rarity, state, hidden: !!o.hidden, isNew: isNew(o), family: o.family, cat: o.cat, cid: o.cid, size: 64};
+  if (levelOf(o)) b.level = levelOf(o);
   c._b.className = `bdg t-${TIERS.includes(o.rarity) ? o.rarity : 'silver'} st-${state}` + (o.hidden ? ' hid' : '') + (b.isNew ? ' new' : '');
   c._b.replaceChildren(badgeNode(b)); c._bo = b; c._b.style.removeProperty('--film-x');      // 复用节点：光膜回到原位
   highlight(c._n, nm(o) || t('sw_t_locked'));
@@ -703,7 +709,7 @@ function fillCell(c, i) {
 // 同一外观的徽章只解析一次 SVG，之后 cloneNode（滚动时比 innerHTML 快 3–4 倍；C.8"滚动无长任务"）
 const tpl = new Map();
 function badgeNode(b) {
-  const k = `${b.rarity}|${b.state}|${b.hidden}|${b.isNew}|${b.family}|${b.cat}|${b.cid}`;
+  const k = `${b.rarity}|${b.state}|${b.hidden}|${b.isNew}|${b.family}|${b.cat}|${b.cid}|${b.level || 0}`;
   let n = tpl.get(k);
   if (!n) {
     const w = document.createElement('span'); w.innerHTML = BADGE.svg(b); n = w.firstChild;
@@ -931,7 +937,7 @@ function closeDetail() {
 function kv(k, v) { const r = h('div', 'sw-kv'); const b = h('b'); if (v instanceof Node) b.append(v); else b.textContent = v; r.append(h('span', null, k), b); return r; }
 function dTop(o, state) {
   const top = h('div', 'sw-dtop');
-  const b = BADGE.el({rarity: o.rarity, state, hidden: !!o.hidden, isNew: isNew(o), family: o.family, cat: o.cat, cid: o.cid, size: 160, name: nm(o)});
+  const b = BADGE.el({rarity: o.rarity, state, hidden: !!o.hidden, isNew: isNew(o), family: o.family, cat: o.cat, cid: o.cid, size: 160, name: nm(o), level: levelOf(o) || undefined});
   const h3 = h('h3', null, nm(o) || t('sw_t_locked')); h3.id = 'sw-dh';
   const tags = h('div', 'sw-tags'); tags.append(h('span', 'sw-tag', tierName(o.rarity)));
   if (o.hidden) tags.append(h('span', 'sw-tag', t('badge_st_hidden')));
@@ -970,7 +976,7 @@ async function openAchDetail(o) {
     const L = h('div', 'sw-lad');
     lad.forEach((x, i) => {
       const r = h('div', x.id === d.id ? 'cur' : '');
-      r.append(BADGE.el({rarity: x.rarity, state: x.got ? 'unlocked' : 'locked', family: d.family, cat: d.cat, cid: d.cid, size: 40}),
+      r.append(BADGE.el({rarity: x.rarity, state: x.got ? 'unlocked' : 'locked', family: d.family, cat: d.cat, cid: d.cid, size: 40, level: levelFam(d.family) && i < 3 ? i + 1 : undefined}),
         h('b', null, t('sw_tier_n', {n: num(i + 1)})), h('span', null, num(x.need)));
       L.append(r);
     });
