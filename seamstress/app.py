@@ -1361,14 +1361,19 @@ class App:
             open_path(self.log_path)
             return True
         if name == "show":
+            if self.quit_event.is_set():
+                return False            # 正在退出：别再开窗口，让新启动的那个等锁放开后接手
             w = getattr(self, "window", None)
             if w and getattr(self, "window_ok", False):
                 try:
                     w.restore()
                     w.show()
+                    self._raise_window(w)
                     return True
                 except Exception:
                     pass
+            if not getattr(self, "browser_mode", False):
+                return True             # 窗口还在启动中，马上就会出来：不要另开一个浏览器窗口
             # 没有可用的窗口：重新打开独立窗口
             proc = getattr(self, "app_proc", None)
             if proc is None or proc.poll() is not None:
@@ -1627,6 +1632,15 @@ class App:
         self.overlay.hide()
         updater.launch_pending()                     # R-001：Windows 更新——清理全做完，最后一步起安装器，随后进程结束
 
+    @staticmethod
+    def _raise_window(w):
+        """把窗口抬到最前：Windows 对后台进程抢焦点有限制，置顶一下再取消最稳。"""
+        try:
+            w.on_top = True
+            w.on_top = False
+        except Exception:
+            pass
+
     def _app_browser(self):
         """找一个支持 --app 独立窗口模式的浏览器（Edge 在 Windows 10/11 上自带）。"""
         cands = []
@@ -1790,19 +1804,101 @@ def harden_winforms_close():
         log.debug("设置 WinForms 异常处理失败：%s", e)
 
 
-def already_running() -> bool:
-    """如果已经有一个 Seamstress 在运行，就把它的窗口叫到前面，自己退出。"""
+def _ping_show(timeout: float = 1.0) -> bool:
+    """问固定端口上的 Seamstress 要窗口：它确实是 Seamstress 并且把窗口叫出来了才算 True。"""
     import urllib.request
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/ping", timeout=1) as r:
+        with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/ping", timeout=timeout) as r:
             if json.loads(r.read()).get("app") != APP_NAME:
                 return False
         req = urllib.request.Request(f"http://127.0.0.1:{PORT}/api/show", data=b"{}",
                                      headers={"Content-Type": "application/json"})
-        urllib.request.urlopen(req, timeout=1).read()
-        return True
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            res = json.loads(r.read() or b"{}")
+        return bool(res.get("ok") and res.get("data"))
     except Exception:
         return False
+
+
+def already_running() -> bool:
+    """如果已经有一个 Seamstress 在运行，就把它的窗口叫到前面，自己退出。"""
+    return _ping_show()
+
+
+_instance_handle = None      # 单实例锁：进程活着就一直攥着，进程一退出系统自动释放（崩溃也不会留死锁）
+LOCK_NAME = "Local\\Seamstress-SingleInstance"
+
+
+def _try_instance_lock():
+    """抢单实例锁。抢到返回句柄（要一直留着）；别的 Seamstress 占着返回 None；锁本身用不了返回 False。"""
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            from ctypes import wintypes
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.CreateMutexW.restype = wintypes.HANDLE
+            k32.CreateMutexW.argtypes = (ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR)
+            h = k32.CreateMutexW(None, False, LOCK_NAME)
+            err = ctypes.get_last_error()
+            if not h:
+                return False
+            if err == 183:                      # ERROR_ALREADY_EXISTS：已经有一个在跑
+                k32.CloseHandle(wintypes.HANDLE(h))
+                return None
+            return h
+        except Exception as e:
+            log.debug("单实例锁不可用：%s", e)
+            return False
+    try:
+        import fcntl
+        import tempfile
+        path = os.path.join(tempfile.gettempdir(), f"seamstress-{os.getuid()}.lock")
+        f = open(path, "a+")
+        try:
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            f.close()
+            return None
+        return f
+    except Exception as e:
+        log.debug("单实例锁不可用：%s", e)
+        return False
+
+
+def _allow_foreground():
+    """Windows：允许已在运行的那个 Seamstress 把窗口抢到最前面（默认只有前台进程能这么做）。"""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        ctypes.windll.user32.AllowSetForegroundWindow(-1)     # ASFW_ANY
+    except Exception:
+        pass
+
+
+def claim_instance(wait: float = 20.0, poll: float = 0.25) -> bool:
+    """True = 这个进程就是唯一的 Seamstress，接着启动；False = 已有一个在跑（窗口已叫到前面），本进程该退出。
+
+    连点快捷方式时，第一个进程可能还在加载、端口还没开，单靠 ping 端口拦不住；
+    所以先抢系统级的锁（Windows 命名互斥量 / Mac 文件锁），抢不到就一直等，直到：
+    · 老的那个把窗口叫出来了 → 退出；
+    · 老的那个正好在退出（比如更新重启）、锁放开了 → 自己接手启动；
+    · 等了 wait 秒还没结果 → 也退出，宁可不开也不开第二个。"""
+    global _instance_handle
+    _allow_foreground()
+    deadline = time.monotonic() + wait
+    while True:
+        h = _try_instance_lock()
+        if h is False:                          # 锁用不了：退回旧办法，只看端口
+            return not already_running()
+        if h is not None:
+            _instance_handle = h
+            return not already_running()        # 兜底：没有这把锁的旧版本占着端口
+        if _ping_show():
+            return False
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(poll)
 
 
 def register_url_scheme():
@@ -1867,7 +1963,7 @@ def main():
     except Exception:
         pass
     try:
-        if already_running():
+        if not claim_instance():
             return
         register_url_scheme()
         try:
