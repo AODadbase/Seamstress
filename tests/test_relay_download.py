@@ -17,7 +17,7 @@ EXPECTED = {"device_detection", "windows_in_china_streams_exe_through_relay", "m
             "phone_gets_small_page_without_auto_download", "unknown_desktop_gets_page_in_english", "os_param_forces_platform",
             "os_param_cannot_inject", "no_version_falls_back_to_releases", "upstream_failure_falls_back_to_releases",
             "rate_limited_page_for_china", "shares_counter_with_auto_update", "no_store_without_counter_redirects",
-            "post_is_not_routed", "download_command_reply_shape"}
+            "post_is_not_routed", "download_command_reply_shape", "head_does_not_count_or_fetch"}
 
 
 @pytest.mark.skipif(not NODE, reason="no node")
