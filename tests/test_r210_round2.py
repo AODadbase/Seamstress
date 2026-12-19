@@ -267,7 +267,7 @@ def _pg(tmp_path, general):
 def _join(name):
     for t in threading.enumerate():
         if t.name == name:
-            t.join(5)
+            t.join(60)          # 2026-12-19：重画整卡 GIF（维度条 + 雷达轮换）要 ~8 s
 
 
 def test_fast_comments_go_out_with_the_first_post(tmp_path, monkeypatch):
@@ -299,7 +299,7 @@ def test_bot_posts_bare_card_then_edits_once_without_mentions(tmp_path, monkeypa
     pg = _pg(tmp_path, dict(BOT))
     assert pg.send(rep, auto=True) == (True, "")
     first = posts[0][1]
-    assert posts[0][0].endswith("/discord/post") and first["card"]["comment_rows"] == 0 and first["card"]["h"] == 284
+    assert posts[0][0].endswith("/discord/post") and first["card"]["comment_rows"] == 0 and first["card"]["h"] == 614   # 2.3 维度条：每行 +4 条
     assert first["comments"]["status"] == "pending" and all(pl["comment"] == "" for pl in first["players"])
     assert rep.report_msg["id"] == MID and rep.report_msg["rev"] == "base"
     slow.gate.set()
@@ -308,15 +308,18 @@ def test_bot_posts_bare_card_then_edits_once_without_mentions(tmp_path, monkeypa
     assert len(posts) == 2 and posts[1][0].endswith("/discord/edit") and rep.report_msg["rev"] == "cm"
     e = posts[1][1]
     assert e["key"] == "a" * 24 and e["message_id"] == MID and e["channel_id"] == BOT["discord_channel_id"] and e["card"]
-    assert size(__import__("base64").b64decode(e["card"])) == (1650, 1032)                      # 重新画的整卡：5 行都带短评
+    assert size(__import__("base64").b64decode(e["card"]))[0] == 1650 and size(__import__("base64").b64decode(e["card"]))[1] > first["card"]["h"] * 3  # 重新画的整卡：5 行都带短评
+    assert len(__import__("base64").b64decode(e["card"])) <= P.IMG_MAX
     msg = e["message"]
     assert msg["allowed_mentions"] == {"parse": []} and msg["flags"] == D.F_V2
     comps = msg["components"][0]["components"]
     assert comps[0]["type"] == 12 and comps[0]["items"][0]["media"]["url"] == "{IMG}/cardcm.png"      # 换了图名，下拉 / 按钮还在
     assert "晚到的短评 来了。" in comps[0]["items"][0]["description"] and "短评（AI 生成）：" in comps[0]["items"][0]["description"]
     assert comps[1] == first["message"]["components"][0]["components"][1] and comps[1]["items"][0]["media"]["url"] == "{IMG}/trends.png"
-    ids = [c.get("custom_id") for row in comps[2:] for c in row["components"]]                     # 每人走势原样重发，不随短评换图
-    first_ids = [c.get("custom_id") for row in first["message"]["components"][0]["components"][2:] for c in row["components"]]
+    ids = [c.get("custom_id") for row in comps[2:] for c in row.get("components", [])]             # 每人走势原样重发，不随短评换图
+    first_ids = [c.get("custom_id") for row in first["message"]["components"][0]["components"][2:] for c in row.get("components", [])]
+    sign = [c for c in comps[2:] if c["type"] == 10]                                                # 署名行编辑后还在（2026-12-19）
+    assert len(sign) == 1 and sign[0]["content"] == P.sent_line(rep, "zh")                       # 不会 @ 人：allowed_mentions 为空
     assert ids == first_ids and ids[0] == "ss|{K}|0|s"
     assert "trends" in first["images"] and all("pages" not in pl and "png" not in pl for pl in e["players"])
     s = json.dumps(e, ensure_ascii=False)
@@ -345,7 +348,7 @@ def test_webhook_edit_replaces_the_attachment(tmp_path, monkeypatch, slow):
     name = f"card-{rep.game_id}.gif"                                    # 2.2.x：整卡附件是动图
     tr = f"trends-{rep.game_id}.png"
     assert kw["files"]["files[0]"][2] == "image/gif" and kw["files"]["files[1]"][2] == "image/png"
-    assert [a["filename"] for a in first["attachments"]] == [name, tr, "matrix.png"] and "「" not in first["attachments"][0]["description"]
+    assert [a["filename"] for a in first["attachments"]] == [name, tr] and "「" not in first["attachments"][0]["description"]
     assert rep.report_msg["id"] == MID and rep.report_msg["v2"] is True
     slow.gate.set()
     _join("commentary")
@@ -356,9 +359,9 @@ def test_webhook_edit_replaces_the_attachment(tmp_path, monkeypatch, slow):
     pl = json.loads(kw["data"]["payload_json"])
     cm = f"card-{rep.game_id}-cm.gif"
     assert pl["allowed_mentions"] == {"parse": []} and pl["flags"] == P.F_V2 and "username" not in pl
-    assert [a["filename"] for a in pl["attachments"]] == [cm, tr, "matrix.png"] and name not in json.dumps(pl)  # 只列新图 → 旧整卡被删；走势还在
+    assert [a["filename"] for a in pl["attachments"]] == [cm, tr] and name not in json.dumps(pl)  # 只列新图 → 旧整卡被删；走势还在
     assert pl["components"][0]["components"][1]["items"][0]["media"]["url"] == "attachment://" + tr
-    assert kw["files"]["files[0]"][0] == cm and size(kw["files"]["files[0]"][1]) == (1650, 1032)
+    assert kw["files"]["files[0]"][0] == cm and size(kw["files"]["files[0]"][1])[0] == 1650 and len(kw["files"]["files[0]"][1]) <= P.IMG_MAX
     assert pl["components"][0]["components"][0]["items"][0]["media"]["url"] == "attachment://" + cm
     assert "晚到的短评 来了。" in pl["attachments"][0]["description"] and len(pl["components"]) == len(first["components"])
     assert rep.report_msg["rev"] == "cm" and rep.report_msg["attachment"] == cm

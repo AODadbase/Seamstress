@@ -2,10 +2,12 @@
 
 主消息（Components V2，`IS_COMPONENTS_V2`）一屏看完：一个 Container（色条 = 胜负）里
   整卡一张图 card.png（页眉 → 排名：名次 / 名字 / 本局称号 / 评分 / 这名玩家的短评 | 领先曲线）→ 下拉框"查看某人" →
-  一行按钮 [全场 N 人] [八维对比] [押注 · 单挑] [成就 · n]。没有文字标题、没有页脚、没有 emoji。
+  一行按钮 [全场排名] [押注] [成就 · n]。没有文字标题、没有页脚、没有 emoji。
+报告反馈 1218（2026-12-19，方案乙）：整卡每人带两列维度条 + 右栏本队雷达叠图（GIF 轮换置顶），图里不出现第一人称；
+图下一行署名小字「由 某某 的 Seamstress 发出」；删掉 [八维对比] 按钮和维度对比图。
 R210 round 3（ui-spec v6.2）：整卡下面第二张图 = 每人走势 trends.png（峡谷且有时间线；竖版设置下改成按钮 [每人走势]）。
 其余内容在下拉框 / 按钮后面（只给点击者看的 ephemeral 消息）：某人的雷达卡 + 维度明细图（每个大维度下的小项：名称 · 原始值 ·
-小项分；峡谷两页）+ 称号条件、全场文字列表、维度对比图 + 各维最高、押注与单挑、成就。整卡画不出来（关了图 / 出错）→ 文字版 + 曲线分图。
+小项分；峡谷两页）+ 称号条件、全场排名文字、押注与单挑、成就。整卡画不出来（关了图 / 出错）→ 文字版 + 曲线分图。
 评分一律是显示量纲（3.0–16.0，一位小数；换算只在 score8.disp），任何文字都不解释评分口径。
 
 软件不直接连 Discord：把 `bundle()` 打好的包交给 George 自己部署的中转（relay/src/index.js 的 /discord/post），
@@ -63,7 +65,9 @@ BTEXT = {
            "lines_fail": "这张图暂时画不出来，稍后再选一次。",
            "pick": "查看某人：雷达 · 八维 · 称号条件", "pick_n": {8: "查看某人：雷达 · 八维 · 称号条件", 7: "查看某人：雷达 · 七维 · 称号条件",
                                                     6: "查看某人：雷达 · 六维 · 称号条件"},
-           "board_n": "全场 {n} 人", "matrix": {8: "八维对比", 7: "七维对比", 6: "六维对比"}, "extra": "押注 · 单挑", "ach_n": "成就 · {n}",
+           # 报告反馈 1218：「全场 N 人」→「全场排名」、「押注 · 单挑」→「押注」；删掉「八 / 七维对比」按钮（维度条进了整卡）
+           # 五语文案登记在 report-feedback-1218/impl/IMPL.md（Discord 侧现在只有 zh / en）
+           "board": "全场排名", "extra": "押注", "ach_n": "成就 · {n}",
            "no_ach": "本局没有新成就。", "unrated": "本局未评分。", "team": "队内 {n}", "field": "全场 #{r}/{n}", "gank": "支援到",
            "dead_est": "存活时间按死亡次数估算（客户端未提供）。", "radar": "雷达", "radar_title": "雷达", "matrix_title": "维度对比"},
     "en": {"expand": "Show breakdown", "collapse": "Show less", "expired": "This report has expired.", "no_image": "No image for this game.",
@@ -71,7 +75,7 @@ BTEXT = {
            "lines": "Lines to show (multi-select)", "lines_picked": "Trends · {n} selected: ", "lines_none": "No lines selected.",
            "lines_fail": "Couldn't draw this chart just now. Pick again in a moment.",
            "pick": "Pick a player: radar · ratings · title", "pick_n": {},
-           "board_n": "All {n}", "matrix": {8: "Ratings", 7: "Ratings", 6: "Ratings"}, "extra": "Bets · duels", "ach_n": "Achievements · {n}",
+           "board": "Full ranking", "extra": "Bets", "ach_n": "Achievements · {n}",
            "no_ach": "No new achievements this game.", "unrated": "This game was not rated.", "team": "team {n}", "field": "game #{r}/{n}",
            "gank": "Helped", "dead_est": "Time alive is estimated from deaths (not reported by the client).", "radar": "Radar",
            "radar_title": "Radar", "matrix_title": "Ratings compared"},
@@ -201,11 +205,12 @@ def n_axes(rep: P.Report) -> int:
 def message(rep: P.Report, lang: str = "zh", show_enemy: bool = True, hof_found: int | None = None,
             coins: bool = True, fame: bool = True, images: tuple = (), level: int = 4, extra: bool = False,
             alt: str = "", comments: bool = True, ach: bool = True, card: str = "card", trends_alt: str = "",
-            layout: str = "wide", trend_options: list | None = None) -> dict:
+            layout: str = "wide", trend_options: list | None = None, sign: str = "") -> dict:
     """Components V2 主消息（ui-spec §2.2）。level = 中转代数（5 / 4 / 3 / 2 / 1）。level 5 且有 trend_options → 走势图下面一行多选下拉
     （选完由中转回一条仅你可见的消息，按所选的线重画；主消息永远是默认视图）。
     Container（色条 = 胜负）→ 整卡一张图（`card`；替代文字 = alt）→ 每人走势（`trends`，有才出；layout = "tall" 时不出图，
-    改成按钮行第一个 [每人走势]）→ 下拉框 → 一行按钮 [全场 N 人] [八维对比] [押注 · 单挑] [成就 · n]。
+    改成按钮行第一个 [每人走势]）→ 署名小字 sign（「-# 由 某某 的 Seamstress 发出」，写在文字里、不画进图；空 = 不出）→ 下拉框 →
+    一行按钮 [全场排名] [押注] [成就 · n]（2026-12-19 删掉 [八维对比]：维度条和雷达已在整卡里；中转的 `m` 路由留给旧客户端）。
     整卡画不出来（images 里没有 `card`）→ 文字版（标题行 + 一人一行，行末 `· 「短评」`）+ 曲线分图（有的话）。重开 = 一行。
     card = 整卡在中转里的图片名（首发 `card`；短评晚到、编辑替换后 `cardcm`——换了地址 Discord 才会换图）。
     custom_id：`ss|{K}|0|s` 下拉框（值 = 玩家序号）、`ss|{K}|<序号>|d` 详情、`ss|{K}|0|t|m|x|a|v`（v = 每人走势）；`{K}` 由中转换成本局随机钥匙，
@@ -230,6 +235,8 @@ def message(rep: P.Report, lang: str = "zh", show_enemy: bool = True, hof_found:
             comps.append(_gal("trends", trends_alt))
             if level >= 5 and trend_options:
                 comps.append(trend_select(trend_options, lang))
+        if sign and level >= 2:
+            comps.append(_text(sign))
         if rep.sample:
             comps.append(_text("-# " + tx["sample"]))
         rows = members_rows(rep, lang) if ok else []
@@ -243,9 +250,7 @@ def message(rep: P.Report, lang: str = "zh", show_enemy: bool = True, hof_found:
             if "trends" in images and level >= 4 and tall:
                 row.append(_btn(bt["trends"], "ss|{K}|0|v"))
             if rep.mode != "CHERRY":                       # 斗魂：整卡已经是全场每个人
-                row.append(_btn(bt["board_n"].format(n=len(rep.players)), "ss|{K}|0|t"))
-            if level >= 3 and "matrix" in images:
-                row.append(_btn(bt["matrix"].get(n_axes(rep), bt["matrix"][8]), "ss|{K}|0|m"))
+                row.append(_btn(bt["board"], "ss|{K}|0|t"))
             if level >= 3 and extra:
                 row.append(_btn(bt["extra"], "ss|{K}|0|x"))
             n = ach_count(rep)
@@ -391,7 +396,9 @@ def extra_text(rep: P.Report, lang: str, coins: bool = True, fame: bool = True) 
 
 
 def board_text(rep: P.Report, lang: str) -> str:
-    return P.board_text(rep, P._lang(lang))
+    """「全场排名」按钮后面仅自己可见的文字：标题 + 图例（粗体 = 发送者所在一方）+ 一人一行。"""
+    lang = P._lang(lang)
+    return f"**{BTEXT[lang]['board']}**\n" + P.board_text(rep, lang)
 
 
 def members(rep: P.Report) -> list:
@@ -402,7 +409,7 @@ def members(rep: P.Report) -> list:
 def radar_png(row: dict, team: list, axes: list, lang: str) -> bytes | None:
     try:
         from . import charts
-        data = charts.render_radar_card(row, team, axes, lang)
+        data = charts.render_radar_card(dict(row, me=False), [dict(r, me=False) for r in team], axes, lang)    # Discord：不画「我」
         return data if data and len(data) <= P.IMG_MAX else None
     except Exception as e:
         log.info("单人雷达卡生成失败：%s", e)
@@ -410,15 +417,16 @@ def radar_png(row: dict, team: list, axes: list, lang: str) -> bytes | None:
 
 
 def game_pngs(rep: P.Report, lang: str, g: dict | None = None, pack: dict | None = None) -> dict:
-    """整局图：{"card": 整卡, "trends": 每人走势, "matrix": 维度对比}；整卡画不出来 → {"curve": 曲线分图}（配文字版）。画不出来的不放。"""
+    """整局图：{"card": 整卡, "trends": 每人走势}；整卡画不出来 → {"curve": 曲线分图}（配文字版）。画不出来的不放。
+    2026-12-19 起不再有维度对比图 matrix（中转的 `m` 路由和 IMAGES_MAX 照旧，给旧客户端）。"""
     pack = pack or P.card_bundle(rep, P._lang(lang), g or {})
-    return {k: pack[k] for k in ("card", "curve", "trends", "matrix") if pack.get(k)}
+    return {k: pack[k] for k in ("card", "curve", "trends") if pack.get(k)}
 
 
 def subdims_pngs(row: dict, dims: list, lang: str) -> list:
     try:
         from . import charts
-        pages = charts.render_subdims(row, dims, lang) or []
+        pages = charts.render_subdims(dict(row, me=False), dims, lang) or []
         return pages if all(pg and len(pg) <= P.IMG_MAX for pg in pages) else []
     except Exception as e:
         log.info("维度明细图生成失败：%s", e)
@@ -533,7 +541,7 @@ def _trend_pack(rep: P.Report, tr: dict, lang: str) -> dict:
     every = charts.rank_rows_from_report(rep, "all", lang)
     curve = P.curve_of(rep)
     for ln in view["lines"]:
-        a = charts.trends_alt(every, curve, lang, [ln["slot"]])
+        a = charts.trends_alt(every, curve, lang, [ln["slot"]], me_mark=False)
         alts[ln["slot"]] = a[len(charts.TEXT[lang]["trends_alt"]):].rstrip("。")
     return {"pack": charts.trend_pack(tr["layers"]),
             "options": [dict(o, alt=alts.get(o["value"], "")[:200],
@@ -561,7 +569,7 @@ def bundle(rep: P.Report, g: dict, hof_found: int | None = None, with_images: bo
     extra = extra_text(rep, lang, coins, fame) if ok else ""
     ach_on = P.ach_setting(g, True) != "off"
     kw = dict(images=tuple(imgs), extra=bool(extra), alt=pack["alt"], comments=pack["comments"], ach=ach_on,
-              trends_alt=pack.get("trends_alt") or "", layout=pack.get("layout") or "wide")
+              trends_alt=pack.get("trends_alt") or "", layout=pack.get("layout") or "wide", sign=P.sent_line(rep, lang))
     tr = pack.get("trend") if imgs.get("trends") else None
     trend = None
     if tr:
@@ -581,13 +589,12 @@ def bundle(rep: P.Report, g: dict, hof_found: int | None = None, with_images: bo
             players.append({"name": _plain_name(r["name"], 32), "short": short, "full": full, "comment": cm, "png": "", "pages": [],
                             "reply": _reply(len(players), r, dims, lang, False, 0) or []})
     bt = BTEXT[lang]
-    best = pack["best"]
     own = str(g.get("discord_mode") or "") != "official"      # 2.2 flow：官方机器人不带自己应用的 id / 公钥（中转会拿来核对）
     out = {"v": 5, "channel_id": channel_id(g),
            "app_id": str(g.get("discord_app_id") or "").strip() if own else "",
            "public_key": str(g.get("discord_public_key") or "").strip().lower() if own else "",
            "ttl_days": TTL_DAYS, "message": msg, "players": players,
-           # 整局图（主消息的整卡 + "八维对比"按钮）、按钮后面的文字
+           # 整局图（主消息的整卡 + 每人走势）、按钮后面的文字
            "images": {k: base64.b64encode(v).decode() for k, v in imgs.items()},
            # 2.2.x：整卡的 GIF 动图（胜 / 负字标扫光）。只交给认得它的中转（/ping 的 discord_gif）：_for_relay() 换进 images["card"]
            "motion": base64.b64encode(pack["motion"]).decode() if imgs.get("card") and pack.get("motion") else "",
@@ -595,7 +602,7 @@ def bundle(rep: P.Report, g: dict, hof_found: int | None = None, with_images: bo
            "ach": ach_text(rep, lang)[:3900] if ach_on else "", "extra": extra[:3900],
            # 2026-12-18：每人版"成就"回执 {ach_vid: 文字}（键 = p:pid(puuid)，没有 puuid 才用 Riot ID 小写）——中转按点按钮的人的 /绑定 挑；没绑定 / 别人 → 上面的默认版
            "ach_by": ach_views(rep, lang) if ach_on else {},
-           "mtext": "\n".join("-# " + x for x in best if x)[:900], "has_ach": bool(ach_count(rep)) and ach_on,
+           "mtext": "", "has_ach": bool(ach_count(rep)) and ach_on,         # 2026-12-19：不再有各维最高两行（旧中转的 m 路由收空串）
            # 每人一句短评在 players[].comment（整卡上画的同一句；给语音 / 2.1.2 用）；comments = 这一批的状态
            "comments": {"status": pack["status"], "lang": lang}, "card": dict(pack["info"]),
            "labels": {k: bt[k] for k in ("radar_title", "radar", "expand", "collapse", "expired", "no_image", "matrix_title")},
@@ -756,7 +763,7 @@ def edit(g: dict, rep: P.Report, msg: dict, timeout: float = 20, session=None) -
     lang = P._lang(g.get("language") or "zh")
     layout = "tall" if str(g.get("discord_card_layout") or "wide") == "tall" else "wide"
     kw = dict(images=tuple(data["images"]), extra=bool(data.get("extra")), alt=_alt_of(data), comments=True, ach=P.ach_setting(g, True) != "off",
-              trends_alt=_alt_of(data, 1), layout=layout)
+              trends_alt=_alt_of(data, 1), layout=layout, sign=P.sent_line(rep, lang))
     level = int(msg.get("v") or 3)                 # 和首发时同一代主消息（按钮 / 下拉文案不变）；没记下 → 按第 3 代
     body = {"key": str(msg.get("key") or ""), "channel_id": data["channel_id"], "message_id": str(msg.get("id") or ""),
             "message": message(rep, lang, level=max(3, min(5, level)), card="cardcm",

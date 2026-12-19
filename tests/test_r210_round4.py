@@ -50,6 +50,12 @@ def layers(rep):
 
 
 @pytest.fixture(scope="module")
+def team_layers(rep):
+    """发到 Discord 的那套图层（2026-12-19 起没有「我」）——中转重画的就是它。"""
+    return charts.trend_layers(charts.rank_rows_from_report(rep, "all", "zh"), P.curve_of(rep), "zh", me_mark=False)
+
+
+@pytest.fixture(scope="module")
 def bundle(rep):
     return D.bundle(rep, dict(BOT))
 
@@ -282,6 +288,7 @@ def test_trend_select_options(rep, layers, bundle):
     sel = comps[2]["components"][0]
     assert sel["custom_id"] == "ss|{K}|0|l" and sel["min_values"] == 0 and sel["max_values"] == 12 and sel["placeholder"] == "走势图显示谁（可多选）"
     assert [o["value"] for o in sel["options"]] == [o["value"] for o in opts] and sum(bool(o.get("default")) for o in sel["options"]) == 7
+    assert sel["options"][0]["label"] == "本队平均" and not any("我" in o["label"] + o["description"] for o in sel["options"])  # 发到 Discord：不用第一人称
     assert D.count_components(bundle["message"]) <= 40
 
 
@@ -313,7 +320,7 @@ def _node():
     return node
 
 
-def test_relay_redraws_the_picked_lines_like_the_app_does(bundle, layers, tmp_path):
+def test_relay_redraws_the_picked_lines_like_the_app_does(bundle, team_layers, tmp_path):
     """中转按所选的线合成的 PNG = 软件自己画的那张（逐像素，误差 ≤ 3 级）；交互回执、缓存名、空选择、坏包都在 mjs 里断言。"""
     node = _node()
     src = tmp_path / "bundle.json"
@@ -326,7 +333,7 @@ def test_relay_redraws_the_picked_lines_like_the_app_does(bundle, layers, tmp_pa
     for name, d in out["draws"].items():
         got = Image.open(tmp_path / (name + ".png"))
         assert got.size == (1650, 969) and d["bytes"] <= 1024 * 1024
-        want = charts.trend_compose(layers, d["values"]).convert("RGB")
+        want = charts.trend_compose(team_layers, d["values"]).convert("RGB")
         ext = ImageChops.difference(got.convert("RGB"), want).getextrema()
         assert max(hi for _lo, hi in ext) <= 3, (name, ext)
     reply = out["replies"]["some"]["data"]["components"]

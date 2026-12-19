@@ -53,12 +53,16 @@ def equip(rep, fames: list) -> dict:
     return {bets.default_pid_of(p): t for p, t in zip(P.squad(rep), fames) if t}
 
 
-def card(rep, fame: dict | None, lang: str = "zh", layout: str = "wide", info: dict | None = None):
+def card(rep, fame: dict | None, lang: str = "zh", layout: str = "wide", info: dict | None = None, dims: bool = False):
+    """dims = True：Discord 整卡（方案乙，维度条 + 雷达，me_mark 关）；False：本机小窗的老调用。"""
     scope = "all" if rep.mode == "CHERRY" else "mine"
     rows = charts.rank_rows_from_report(rep, scope, lang, fame=fame)
     png = charts.render_card(rows, charts.head_from_report(rep, lang), lang, None if rep.mode == "CHERRY" else P.curve_of(rep),
-                             layout, info if info is not None else {}, skin=RS.skin_for(rows))
+                             layout, info if info is not None else {}, skin=RS.skin_for(rows), dims=dims, me_mark=not dims)
     return png, rows
+
+
+DIMS = {"dims": True, "me_mark": False}         # 方案乙的 Discord 整卡（每人维度条 + 右栏雷达，图里不出现「我」）
 
 
 def lum(px) -> float:
@@ -103,15 +107,19 @@ def test_no_title_is_byte_identical(reps, which):
     scope = "all" if rep.mode == "CHERRY" else "mine"
     head = charts.head_from_report(rep, "zh")
     curve = None if rep.mode == "CHERRY" else P.curve_of(rep)
+    # 2026-12-19（方案乙）：Discord 整卡 = dims + me_mark=False，基线跟着换成同一个调用；旧调用（本机小窗）在下面另比
+    kw = {"dims": True, "me_mark": False}
     ia: dict = {}
-    base = charts.render_card(charts.rank_rows_from_report(rep, scope, "zh"), head, "zh", curve, "wide", ia, motion="gif")
+    base = charts.render_card(charts.rank_rows_from_report(rep, scope, "zh"), head, "zh", curve, "wide", ia, motion="gif", **kw)
     assert base
     foe = next(p for p in rep.players if p not in P.squad(rep))
     for fame in ({}, {bets.default_pid_of(foe): "hf_spark"}, equip(rep, ["hf_not_a_title"])):
         ib: dict = {}
         rows = charts.rank_rows_from_report(rep, scope, "zh", fame=fame)
-        assert charts.render_card(rows, head, "zh", curve, "wide", ib, motion="gif", skin=RS.skin_for(rows)) == base
+        assert charts.render_card(rows, head, "zh", curve, "wide", ib, motion="gif", skin=RS.skin_for(rows), **kw) == base
         assert ib["motion"] == ia["motion"]
+        old = charts.render_card(rows, head, "zh", curve, "wide", {}, skin=RS.skin_for(rows))        # 本机小窗的调用
+        assert old == charts.render_card(charts.rank_rows_from_report(rep, scope, "zh"), head, "zh", curve, "wide", {})
     rep.fame = {}
     assert P.card_bundle(rep, "zh", {})["card"] == base
 
@@ -125,7 +133,8 @@ def test_tall_layout_has_no_skin(reps):
 
 
 # ================================================================ 皮肤只在页眉 / 外框，不压任何选手行
-def test_decoration_stays_in_header_and_frame(reps, monkeypatch):
+@pytest.mark.parametrize("kw", [{}, DIMS], ids=["local", "dims"])
+def test_decoration_stays_in_header_and_frame(reps, monkeypatch, kw):
     """同一份行数据（不带胶囊）：有皮 vs 无皮的全彩导出图（调色板之前），差别只在页眉区（页眉布 + 布纹 + 织唛 + 信息条左移 +
     接缝 + 滚边，y < 48u）和外框 1.5u 细边里。"""
     rep = reps["win"]
@@ -139,8 +148,8 @@ def test_decoration_stays_in_header_and_frame(reps, monkeypatch):
         return mark0(cv, *a)
     monkeypatch.setattr(charts, "_result_mark", mark)
     for tid in ("hf_quilt_wall", "hf_scissor_dance", "hf_couture"):
-        charts.render_card(rows, head, "zh", curve, skin=None)
-        charts.render_card(rows, head, "zh", curve, skin=RS.Skin(tid))
+        charts.render_card(rows, head, "zh", curve, skin=None, **kw)
+        charts.render_card(rows, head, "zh", curve, skin=RS.Skin(tid), **kw)
         a, b = cvs[-2].out, cvs[-1].out
         k = charts.SCALE
         edge = round(3 * k)                                                   # 细边 1.5u + 缩放（Lanczos）的拖尾
@@ -296,36 +305,38 @@ def test_family_fonts_cover_every_title():
         assert not sorted(c for c in need if ord(c) not in cmap), fam
 
 
-def _plain(reps, which):
+def _plain(reps, which, **kw):
     rep = reps[which]
     rows = charts.rank_rows_from_report(rep, "mine", "zh")
     head, curve = charts.head_from_report(rep, "zh"), P.curve_of(rep)
-    return rows, head, curve, charts.render_card(rows, head, "zh", curve, skin=False)
+    return rows, head, curve, charts.render_card(rows, head, "zh", curve, skin=False, **kw)
 
 
 def boom(*a, **k):
     raise RuntimeError("x")
 
 
+@pytest.mark.parametrize("kw", [{}, DIMS], ids=["local", "dims"])
 @pytest.mark.parametrize("which", ["win", "lose"])
-def test_ground_error_drops_whole_skin(reps, monkeypatch, which):
+def test_ground_error_drops_whole_skin(reps, monkeypatch, which, kw):
     """只有 ground 出错：整张卡不带皮（frame 也不调——不然会在默认卡上画出接缝、织唛、细边，半套皮肤），逐字节等于默认卡。"""
-    rows, head, curve, base = _plain(reps, which)
+    rows, head, curve, base = _plain(reps, which, **kw)
     framed = []
     monkeypatch.setattr(RS.Skin, "ground", boom)
     monkeypatch.setattr(RS.Skin, "frame", lambda self, *a: framed.append(a))
-    assert charts.render_card(rows, head, "zh", curve, skin=RS.Skin("hf_scissor_dance")) == base
+    assert charts.render_card(rows, head, "zh", curve, skin=RS.Skin("hf_scissor_dance"), **kw) == base
     assert framed == []
 
 
+@pytest.mark.parametrize("kw", [{}, DIMS], ids=["local", "dims"])
 @pytest.mark.parametrize("which", ["win", "lose"])
-def test_frame_error_redraws_without_skin(reps, monkeypatch, which):
-    """只有 frame 出错（ground 已经铺了页眉布）：不带皮重画，逐字节等于默认卡。"""
-    rows, head, curve, base = _plain(reps, which)
+def test_frame_error_redraws_without_skin(reps, monkeypatch, which, kw):
+    """只有 frame 出错（ground 已经铺了页眉布）：不带皮重画（方案乙：维度条、雷达照画），逐字节等于默认卡。"""
+    rows, head, curve, base = _plain(reps, which, **kw)
     monkeypatch.setattr(RS, "_tag", boom)
-    assert charts.render_card(rows, head, "zh", curve, skin=RS.Skin("hf_scissor_dance")) == base
+    assert charts.render_card(rows, head, "zh", curve, skin=RS.Skin("hf_scissor_dance"), **kw) == base
     monkeypatch.setattr(RS.Skin, "frame", boom)
-    assert charts.render_card(rows, head, "zh", curve, skin=RS.Skin("hf_brocade")) == base
+    assert charts.render_card(rows, head, "zh", curve, skin=RS.Skin("hf_brocade"), **kw) == base
 
 
 def test_frame_reads_result_from_head():
@@ -365,8 +376,9 @@ def _meta_ink(cv) -> tuple:
     return right / k, top / k, bot / k
 
 
+@pytest.mark.parametrize("dims", [False, True], ids=["local", "dims"])
 @pytest.mark.parametrize("lang", ["zh", "en"])
-def test_tag_gap_to_info_line(reps, monkeypatch, lang):
+def test_tag_gap_to_info_line(reps, monkeypatch, lang, dims):
     """织唛缝在信息条右边、同一中线：签左缘到信息条墨迹右缘 ≥ 6u（PM 第 3 轮）；签上下离卡顶 / 接缝都 ≥ 6u，右缘对齐页眉边距。
     胜 / 负、最长的中英称号名都量。"""
     cvs = []
@@ -380,7 +392,7 @@ def test_tag_gap_to_info_line(reps, monkeypatch, lang):
     for which in ("win", "lose"):
         rep = reps[which]
         for tid in ("hf_brocade", "hf_scissor_dance", longest):
-            card(rep, equip(rep, [tid, None, None, None, None]), lang)
+            card(rep, equip(rep, [tid, None, None, None, None]), lang, dims=dims)
             cv = cvs[-1]
             x0, y0, x1, y1 = cv.skin_tag["box"]
             right, _top, _bot = _meta_ink(cv)
@@ -516,8 +528,9 @@ def test_canvas_goes_to_team_first_platinum_and_up():
         RS.Skin(t3)
 
 
+@pytest.mark.parametrize("dims", [False, True], ids=["local", "dims"])
 @pytest.mark.parametrize("which", ["win", "lose"])
-def test_iron_first_is_default_card_plus_capsules(reps, monkeypatch, which):
+def test_iron_first_is_default_card_plus_capsules(reps, monkeypatch, which, dims):
     """第一名装备黑铁（第二名 / 我装备铂金）：不换皮。全彩导出图和没人装备称号的卡逐像素比，只有胶囊框里不一样。"""
     rep = reps[which]
     me = next(i for i, p in enumerate(P.squad(rep)) if p.me)
@@ -536,10 +549,10 @@ def test_iron_first_is_default_card_plus_capsules(reps, monkeypatch, which):
         return cap0(cv, lay, x, cys, lose, clip)
     monkeypatch.setattr(charts, "_result_mark", mark)
     monkeypatch.setattr(RS, "capsule", cap)
-    _png, rows = card(rep, equip(rep, fames))
+    _png, rows = card(rep, equip(rep, fames), dims=dims)
     assert RS.skin_for(rows) is None and not hasattr(cvs[-1], "skin") and len(boxes) >= 2
     a = cvs[-1].out.convert("RGB")
-    card(rep, None)
+    card(rep, None, dims=dims)
     b = cvs[-1].out.convert("RGB")
     assert a.size == b.size
     k = charts.SCALE
@@ -570,7 +583,8 @@ def test_cloth_every_family():
                 assert V.contrast(muted, c["hi"]) >= 3.5, (tid, lose)
 
 
-def test_cloth_knocked_out_around_text(reps, monkeypatch):
+@pytest.mark.parametrize("dims", [False, True], ids=["local", "dims"])
+def test_cloth_knocked_out_around_text(reps, monkeypatch, dims):
     """布纹按字形挖空：信息条的字周围（外扩 CLOTH_HALO 以内）都是平涂页眉布，没有纱线。"""
     rep = reps["win"]
     cvs = []
@@ -588,7 +602,7 @@ def test_cloth_knocked_out_around_text(reps, monkeypatch):
         weave0(cv, tid, lose)
         before["after"] = cv.img.copy()
     monkeypatch.setattr(RS, "_weave", weave)
-    card(rep, equip(rep, ["hf_scissor_dance", None, None, None, None]))
+    card(rep, equip(rep, ["hf_scissor_dance", None, None, None, None]), dims=dims)
     cv = cvs[-1]
     a, b = before["img"].convert("RGB"), before["after"].convert("RGB")
     band = cv.skin["band"]
@@ -599,3 +613,79 @@ def test_cloth_knocked_out_around_text(reps, monkeypatch):
     head = (0, 0, a.width, round(RS.HEAD["h"] * k))
     assert ImageChops.multiply(used, changed).crop(head).getbbox() is None       # 字的像素一个都没被织
     assert changed.crop(head).getbbox() is not None                              # 别处织了
+
+
+# ================================================================ 2026-12-19 方案乙：皮肤跟着新行高（维度条把每行加高）
+@pytest.mark.parametrize("which", ["win", "lose", "arena"])
+def test_dims_capsule_rollback_and_glow_stay_above_bars(reps, monkeypatch, which):
+    """每行多了两列维度条以后：胶囊的回滚框（report_skin.bounds，含宗师外辉留边）和外辉 clip 都还在本行的信息区里（名字 /
+    称号 / 短评那几层），不压到维度条块；维度条块在评分缝线下面、本行框里。5 枚胶囊（四档混装）最坏情况。"""
+    rep = reps[which]
+    cvs, caps = [], []
+    mark0, cap0 = charts._result_mark, RS.capsule
+
+    def mark(cv, *a):
+        cvs.append(cv)
+        return mark0(cv, *a)
+
+    def cap(cv, lay, x, cys, lose, clip=None):
+        caps.append((RS.bounds(lay, x, cys), clip))
+        return cap0(cv, lay, x, cys, lose, clip)
+    monkeypatch.setattr(charts, "_result_mark", mark)
+    monkeypatch.setattr(RS, "capsule", cap)
+    t = {x: next(f for f in F.IDS if TIER_OF[f] == x) for x in ("T0", "T1", "T2", "T3")}
+    card(rep, equip(rep, [t["T0"], t["T1"], t["T2"], t["T3"], t["T0"]]), dims=True)
+    slots = [s for s in cvs[-1].row_slots if s["dims"]]
+    assert caps and len(slots) == len([r for r in slots if r["row"]["mine"]])
+    for (x0, y0, x1, y1), clip in caps:
+        row = next(s for s in slots if s["info"][0] - .01 <= (y0 + y1) / 2 <= s["info"][1])
+        dx0, dy0, dx1, dy1 = row["dims"]
+        assert y1 <= dy0 and clip[1] <= dy0, (y1, clip, dy0)                     # 回滚框 / 外辉都在维度条上面
+        assert clip[0] >= row["box"][1] and row["info"][1] <= dy0                 # 外辉也没有越到上一行
+        assert row["box"][1] <= dy0 < dy1 <= row["box"][3]
+
+
+def test_dims_row_slots_for_row_decoration(reps):
+    """行装饰位（钻石 / 宗师「自己那一行」，③ 期用）：每个自家行都量好了——整行框、信息区、名字墨迹右缘、维度条块、
+    7 维时右列空出来的一格。行框首尾相接不重叠；画布主人（owner_row = 本队第一个计分的行）是第一格；名字后面到称号栏之间留着空。"""
+    for which in ("win", "lose"):
+        rep = reps[which]
+        rows = charts.rank_rows_from_report(rep, "mine", "zh")
+        cv, w, h, _cut = charts._card_wide(rows, charts.head_from_report(rep, "zh"), "zh", P.curve_of(rep), skin=False, dims=True)
+        slots = cv.row_slots
+        assert [s["row"]["name"] for s in slots] == [r["name"] for r in rows]
+        assert slots[0]["row"]["name"] == RS.owner_row(rows)["name"]
+        for a, b in zip(slots, slots[1:]):
+            assert a["box"][3] <= b["box"][1]
+        for s in slots:
+            x0, y0, x1, y1 = s["box"]
+            assert y1 <= h and s["info"][1] <= s["dims"][1] and s["dims"][3] <= y1
+            assert s["name_end"] < charts._geo_wide(14, 304, False)["title_x"]
+            assert s["spare"] is None                                          # 峡谷 8 维：没有空格
+    # 大乱斗 7 维：右列最后一格空着（4 + 3），在维度条块里、不和任何一条重叠
+    head = dict(charts.head_from_report(reps["win"], "zh"), axes=[a for a in charts.head_from_report(reps["win"], "zh")["axes"] if a != "map"])
+    rows = charts.rank_rows_from_report(reps["win"], "mine", "zh")
+    cv, *_ = charts._card_wide(rows, head, "zh", None, skin=False, dims=True)
+    for s in cv.row_slots:
+        sx0, sy0, sx1, sy1 = s["spare"]
+        dx0, dy0, dx1, dy1 = s["dims"]
+        assert dx0 < sx0 < sx1 <= dx1 and dy0 < sy0 < sy1 <= dy1 + .01
+
+
+def test_dims_skin_gif_under_limit(reps):
+    """铂金皮 + 5 枚胶囊（最坏情况）的 Discord 整卡 GIF 仍在 1 MB 内、没有退回静态图；第 0 帧 = 静态 PNG（调色板误差内）。"""
+    rep = reps["win"]
+    t = {x: next(f for f in F.IDS if TIER_OF[f] == x) for x in ("T0", "T1", "T2", "T3")}
+    info: dict = {}
+    rows = charts.rank_rows_from_report(rep, "mine", "zh", fame=equip(rep, [t["T2"], t["T0"], t["T1"], t["T3"], t["T0"]]))
+    png = charts.render_card(rows, charts.head_from_report(rep, "zh"), "zh", P.curve_of(rep), "wide", info, motion="gif",
+                             skin=RS.skin_for(rows), **DIMS)
+    assert RS.skin_for(rows) is not None
+    assert png and info["motion"] and len(info["motion"]) <= P.IMG_MAX, info.get("gif")
+    a = Image.open(io.BytesIO(info["motion"])).convert("RGB")
+    b = Image.open(io.BytesIO(png)).convert("RGBA")
+    from PIL import ImageChops
+    assert a.size == b.size
+    d = ImageChops.difference(a, b.convert("RGB")).convert("L")
+    d = ImageChops.multiply(d, b.getchannel("A").point(lambda v: 255 if v > 250 else 0))     # 外框剪口（透明）不比
+    assert d.getextrema()[1] <= 90                                       # 255 色量化误差（和现网字标 GIF 同量级）
