@@ -186,11 +186,12 @@ def _game(r: dict) -> str:
 def render(s: dict, who: str, mode: str, lang: str, missing: int = 0) -> str:
     zh = lang == "zh"
     mname = MODES[mode]["zh" if zh else "en"]
-    marks = "".join({"W": "🟩", "L": "🟥", "R": "⬜"}[x] for x in s["streak"])
+    # 左旧右新（和走势图同一方向；George 12-19 真机反馈：原来最新在最左边，箭头却指向右边）
+    marks = "".join({"W": "🟩", "L": "🟥", "R": "⬜"}[x] for x in reversed(s["streak"]))
     rate = round(100 * s["wins"] / s["n"]) if s["n"] else 0
     lines = [f"### {who} · {mname} · {'最近' if zh else 'last'} {s['n'] + s['remakes']} {'场' if zh else 'games'}",
              (f"**{s['wins']} 胜 {s['losses']} 负** · 胜率 {rate}%" if zh else f"**{s['wins']}W {s['losses']}L** · {rate}% win rate"),
-             f"{marks}  {'← 最新' if zh else '← newest'}",
+             (f"较早 {marks} 最新" if zh else f"older {marks} latest"),
              (f"平均 KDA **{s['k']:.1f} / {s['d']:.1f} / {s['a']:.1f}**（{s['kda']:.2f}）" if zh else
               f"Avg KDA **{s['k']:.1f} / {s['d']:.1f} / {s['a']:.1f}** ({s['kda']:.2f})")]
     if s["champs"]:

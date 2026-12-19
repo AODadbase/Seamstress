@@ -333,3 +333,10 @@ def test_scores_use_the_report_display_scale():
     assert "KDA " + R.score8.disp_text(40.0) in text and "输出 " + R.score8.disp_text(60.0) in text
     assert "（" + R.score8.disp_text(60.0) + "）" in text and " 40" not in text
     assert R.DIM_NAMES is R.score8.NAMES
+
+
+def test_streak_reads_oldest_to_newest():
+    # rows 是新的在前：最新一局赢、之前三局输 → 显示「较早 🟥🟥🟥🟩 最新」
+    s = R.summarize([row(win=True), row(win=False), row(win=False), row(win=False)])
+    assert "较早 🟥🟥🟥🟩 最新" in R.render(s, "X#1", "rank", "zh")
+    assert "older 🟥🟥🟥🟩 latest" in R.render(s, "X#1", "rank", "en")
