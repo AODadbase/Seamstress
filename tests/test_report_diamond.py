@@ -409,6 +409,13 @@ def test_contrast(tid, lose):
         if tid == "hf_dragon_robe":
             assert contrast(core.row_colors(tok)["body"], face) >= 3.0
             assert contrast(core.GOLD, RS._mix(core.DEEP, tok["enamel"], .5)) >= 4.5      # 补子里的名次
+    # D2：主角行里每一种字的对比度 ≥ 同一种字在默认卡（藏青底）上的 0.9 倍——名字栏的面和维度条的面都算
+    tint = {n: charts._rgb(hf_couture.TINT[n])[:3] for n in hf_couture.TINT} if tid == "hf_couture" else {}
+    for name in ("text", "text2", "muted", "gold", "silver"):
+        need = .9 * contrast(charts._rgb(S[name])[:3], NAVY)
+        assert contrast(tint.get(name) or charts._rgb(S[name])[:3], face) >= need, (name, need)
+        if tid == "hf_couture":
+            assert contrast(charts._rgb(S[name])[:3], apron) >= need, (name, need)
     assert core.grey(base) - core.grey(face if tid != "hf_couture" else hf_couture.APRON[lose]) >= metric.THRESHOLD + 2
     assert abs(core.grey(base) - core.grey(NAVY)) >= 2                     # D5：底色的明度和默认卡不同
     body = RS._mix(core.DEEP, tok["enamel"], .62)

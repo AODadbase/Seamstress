@@ -15,10 +15,11 @@ from .core import DEEP, GOLD, WHITE, Layer
 TID = "hf_couture"
 _mix = RS._mix
 GROUND = {"win": (.288, .118, 263.1), "lose": (.277, .058, 262.0)}
-IVORY = {False: (238, 232, 216), True: (218, 219, 216)}
+IVORY = {False: (238, 232, 216), True: (224, 225, 222)}
 APRON = {False: (4, 8, 24), True: (6, 8, 20)}       # 围布：比底色深 ≥ 24 级灰度（遮罩灰度里它仍是一块面，D4）
-# 织标上的字（深色字压浅色标；主角行的 muted ≥ 6.0）：charts.use_tint 的色值
-TINT = {"text": "#131B36", "text2": "#27324F", "muted": "#3D4866", "gold": "#624400", "silver": "#55607C", "chalk": "#3D4866",
+# 织标上的字（深色字压浅色标）：charts.use_tint 的色值。D2：每一种字的对比度 ≥ 同一种字在默认卡上的 0.9 倍（胜负都是），
+# muted ≥ 6.0——所以字色比「看着舒服」的那一档再深一档，金色压成深赭（tests/test_report_diamond.py 里逐个比）
+TINT = {"text": "#0A1024", "text2": "#1D2742", "muted": "#3D4866", "gold": "#4A3200", "silver": "#1D2742", "chalk": "#3D4866",
         "faint": "#8C8FA0", "gwen_hi": "#12558C"}
 # 主角行的版式（u，相对行顶）：名字 21u；row = 织标的下沿；评分条 = 软尺（中线 y_seam）；维度条块在围布上
 GEO = {"three": {"y1": 14.5, "y2": 31.0, "y_mid": 22.5, "y_score": 14.5, "y_field": 31.0, "y_cm": 46.0, "y_seam": 57.5, "row": 62.5,
