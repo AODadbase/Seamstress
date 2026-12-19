@@ -665,7 +665,9 @@ function handoff(from, to, scene = true) {          // scene = false：同一场
   const L = lvl(); if (L === 'off' || !el || (W.NAV && NAV.page !== 'music') || document.hidden) return;
   const j = S.job = {anims: [], nodes: [], dead: false};
   const t = el.title, full = L === 'full';
-  if (scene) linkThread(j, to, L);         // 先量歌名的位置（歌名的揭开带 6px 位移，开始以后再量会偏）
+  // 先量歌名的位置（歌名的揭开带 6px 位移，开始以后再量会偏）。切页进行中（NAV.busy：新屏正带着位移进场）不画线（QA 中-2）：
+  // 这时量到的卡和歌名都带着屏的位移，线又画在固定的 .mo-layer 上，不跟屏走；同一时刻一个主角，歌名照常交接
+  if (scene && !(W.NAV && NAV.busy && NAV.busy())) linkThread(j, to, L);
   if (S.prevTitle && S.prevTitle !== t.textContent) {
     const ghost = h('span', 'ms-ghost', S.prevTitle); ghost.setAttribute('aria-hidden', 'true');
     el.tl.append(ghost); j.nodes.push(ghost);
