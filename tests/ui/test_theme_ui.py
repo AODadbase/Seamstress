@@ -37,6 +37,16 @@ def page(env, motion="off", lang="zh", w=1440, **general):
     return P
 
 
+def _until(P, pred, timeout=3000):
+    """保存记录由桥接回调异步写入（settings_save / settings_patch 是异步发出的）：等到条件成立再断言，不在 DOM 变化的同一刻读。"""
+    waited = 0
+    while not pred():
+        assert waited < timeout, "等保存记录超时"
+        P.p.wait_for_timeout(20)
+        waited += 20
+    return True
+
+
 def theme(P):
     return P.js("() => [document.documentElement.dataset.theme || '', getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()]")
 
@@ -61,7 +71,7 @@ def test_settings_selector_switches_and_saves(env):
         P.p.select_option("#theme-sel", v)
         assert theme(P) == [v, BG[v]]                       # 立即生效，不等保存
         P.js("() => FLOW.flush()")
-        assert P.S["general"]["ui_theme"] == v              # 自动保存写 ui_theme
+        assert _until(P, lambda: P.S["general"]["ui_theme"] == v)   # 自动保存写 ui_theme
         TS.open_sec(P, "general")                            # 重开设置：选中项 = 保存的值
         P.js("() => { [...document.querySelectorAll('#setbody .fr select')].find(s => [...s.options].some(o => o.value === 'blue-white')).id = 'theme-sel'; }")
         assert P.js("() => document.querySelector('#theme-sel').value") == v
@@ -109,12 +119,12 @@ def test_existing_user_prompt_try_and_revert_once(env):
     assert theme(P)[0] == ""                                     # 不点不换
     P.p.click(".theme-hint .act")                                # 一键试墨白
     P.p.wait_for_function("() => document.documentElement.dataset.theme === 'ink'")
-    assert {"general": {"theme_hint_v": 1}} in P.saves           # 点了才记为看过
+    assert _until(P, lambda: {"general": {"theme_hint_v": 1}} in P.saves)   # 点了才记为看过
     P.p.wait_for_function("() => document.querySelector('.theme-hint .act').textContent.includes('换回')")
-    assert P.S["general"]["ui_theme"] == "ink"
+    assert _until(P, lambda: P.S["general"]["ui_theme"] == "ink")
     P.p.click(".theme-hint .act")                                # 一键换回
     P.p.wait_for_function("() => !document.documentElement.hasAttribute('data-theme')")
-    assert P.S["general"]["ui_theme"] == ""
+    assert _until(P, lambda: P.S["general"]["ui_theme"] == "")
     P.p.wait_for_function("() => !document.querySelector('.theme-hint')")
     n = len(_hint_saves(P))
     P.js("() => { THEME._p = false; THEME.promptMaybe(); }")     # 再来一次：theme_hint_v 已是 1，不再出
@@ -130,7 +140,7 @@ def test_prompt_dismiss_marks_seen_and_restores_focus(env):
     P.p.focus(".theme-hint .dis")
     P.p.keyboard.press("Enter")
     P.p.wait_for_function("() => !document.querySelector('.theme-hint')")
-    assert {"general": {"theme_hint_v": 1}} in P.saves and theme(P)[0] == ""
+    assert _until(P, lambda: {"general": {"theme_hint_v": 1}} in P.saves) and theme(P)[0] == ""
     assert P.js("() => document.activeElement === document.body || !document.activeElement.closest('.theme-hint')")
     P.close()
 
@@ -157,7 +167,7 @@ def test_prompt_marked_seen_after_visible_time_with_focus(env):
     P.js("() => { document.hasFocus = () => true; document.documentElement.style.setProperty('--d-toast-act', '100ms'); document.documentElement.style.setProperty('--d-hold', '50ms'); }")
     P.js("() => { clearInterval(THEME._tick); THEME._hint.remove(); THEME._hint = null; THEME.showHint(); }")
     P.p.wait_for_function("() => SET.general.theme_hint_v === 1", timeout=3000)
-    assert {"general": {"theme_hint_v": 1}} in P.saves
+    assert _until(P, lambda: {"general": {"theme_hint_v": 1}} in P.saves)
     assert P.js("() => !!document.querySelector('.theme-hint')")
     P.close()
 
@@ -266,7 +276,7 @@ def test_settings_theme_change_dismisses_prompt(env):
     P.js("() => { [...document.querySelectorAll('#setbody .fr select')].find(s => [...s.options].some(o => o.value === 'blue-white')).id = 'theme-sel'; }")
     P.p.select_option("#theme-sel", "blue-white")
     P.p.wait_for_function("() => !document.querySelector('.theme-hint')")
-    assert {"general": {"theme_hint_v": 1}} in P.saves and theme(P)[0] == "blue-white"
+    assert _until(P, lambda: {"general": {"theme_hint_v": 1}} in P.saves) and theme(P)[0] == "blue-white"
     P.close()
 
 
@@ -280,7 +290,7 @@ def test_prompt_revert_goes_to_theme_before_try(env):
     assert P.js("() => !!document.querySelector('.theme-hint .act')")
     P.p.click(".theme-hint .act")
     P.p.wait_for_function("() => document.documentElement.dataset.theme === 'blue-white'")
-    assert P.S["general"]["ui_theme"] == "blue-white"
+    assert _until(P, lambda: P.S["general"]["ui_theme"] == "blue-white")
     P.close()
 
 
