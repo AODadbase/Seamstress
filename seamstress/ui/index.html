@@ -2589,12 +2589,13 @@ function showInstall(st) {
   UPD_ST = st || {stage: 'idle'};
   updRowPaint();
   setText($('#upd-rel'), t(UPD_ST.stage === 'error' ? 'update_manual' : 'open_release'));
-  if (!st || st.stage === 'idle') return;
+  if (!st || st.stage === 'idle') { setText($('#upd-go'), t('update_btn')); return; }
   // 对局中不显示横幅（进度只在设置页那一行）；点过"以后再说"的也不再弹回来
   if (UPD_HOLD || (UPD && updDismissed === UPD.latest)) { $('#upd').classList.remove('on'); return; }
   $('#upd').classList.add('on');
   $('#upd-m').textContent = installMsg(st);
   $('#upd-go').disabled = st.stage !== 'error';
+  setText($('#upd-go'), t(st.stage === 'error' ? 'update_retry' : 'update_btn'));   // 2.3.1：出错时和设置页一样叫"重试"
 }
 function updRowPaint() {
   const b = $('#upd-row-btn'), m = $('#upd-row-msg');

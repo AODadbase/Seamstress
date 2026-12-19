@@ -115,8 +115,12 @@ await t("latest_serves_stale_when_github_fails", async () => {
   const j = await r.json();
   eq(j.version, "2.3.1");
   ok(j.age >= 3 * 3600, "age reported");
-  now += 25 * 3600 * 1000;
-  eq((await get("/update/latest")).status, 503, "too old → unavailable");
+  now += 6 * 86400 * 1000;
+  const j2 = await (await get("/update/latest")).json();
+  eq(j2.version, "2.3.1", "still served after 6 days");
+  ok(j2.age >= 6 * 86400, "age in seconds");
+  now += 2 * 86400 * 1000;
+  eq((await get("/update/latest")).status, 503, "older than 7 days → unavailable");
 });
 
 await t("latest_unavailable_without_any_data", async () => {
@@ -237,3 +241,4 @@ await t("repo_and_names_are_hardcoded", async () => {
 });
 
 process.stdout.write(JSON.stringify({pass, fail}));
+process.exit(fail.length ? 1 : 0);

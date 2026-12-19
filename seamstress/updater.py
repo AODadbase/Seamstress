@@ -210,9 +210,10 @@ def check(current: str) -> dict:
 
 
 def manual_url(info: dict | None, lang: str = "") -> str:
-    """更新失败 / 不能自动装时给用户点的"手动下载"：已知新版且官方中转可用 → 中转上的安装包（国内也能下）；否则下载网站。"""
+    """更新失败 / 不能自动装时给用户点的"手动下载"：已知新版本号且有官方中转 → 中转上的安装包直链（不论来源：这个按钮出现时多半
+    GitHub 不通；下载网站的按钮也链到 GitHub）；不知道版本号才去下载网站。"""
     info = info or {}
-    if info.get("source") == "relay" and info.get("newer"):
+    if info.get("newer"):
         u = relay_dl_url(str(info.get("latest") or ""))
         if u:
             return u
