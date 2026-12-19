@@ -426,7 +426,25 @@ def test_wave_unknown_duration_full_colour(env):
     P.close()
 
 
-@pytest.mark.parametrize("motion", ["lite", "off"])
+def test_wave_lite_runs_at_12fps_while_playing(env):
+    """R-007 PR C（LANDING-PLAN C 节 / V4.1 §7）：lite 放歌时音浪在走，但只按 12fps 画（index.html 那一个 rAF，每 1/12 秒一帧）；暂停 = 定格。"""
+    P, st = wave_page(env, motion="lite")
+    a = P.js(WAVE)
+    P.p.wait_for_timeout(1000)
+    b = P.js(WAVE)
+    n = b["draws"] - a["draws"]
+    assert 6 <= n <= 13, n                                               # 1 秒 ≈ 12 帧（headless 计时有抖动，给下限）
+    assert a["cols"] != b["cols"]
+    st["data"].update(paused=True)
+    P.p.wait_for_function("() => MUSIC._S.paused")
+    P.p.wait_for_timeout(300)
+    c = P.js(WAVE)
+    P.p.wait_for_timeout(400)
+    assert P.js(WAVE)["draws"] == c["draws"]
+    P.close()
+
+
+@pytest.mark.parametrize("motion", ["off"])
 def test_wave_static_when_reduced(env, motion):
     P, _ = wave_page(env, motion=motion)
     a = P.js(WAVE)
