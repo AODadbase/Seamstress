@@ -181,17 +181,18 @@ M.update({
 # PR 65（成就扩充 ④a）的 28 个新族（第 2 轮重画）：全部自绘（tools/hof_glyphs_seam.py 的 PR 65 段），没有 game-icons 部件，
 # 不用系列标记 / 角标。第 1 轮（基底 + 雪花 / 闪电 / ×2 / 光环）盲测 7/28，角标在 40px 读不出来；第 2 轮按 SPEC §5.1（甲 辨识 + 乙 贴切）
 # 一族一件物件，立意按解锁条件选；大乱斗 / 海克斯成对的初胜 / 之星 / 五杀是不同的物件（大乱斗 = 冰雪 / 深海，海克斯 = 派对 / 通电）。
+# 第 3 轮：午夜四杀换成夜色表盘的闹钟（seam-night-clock），海克斯之星的警长星章读成齿轮、换成电吉他（seam-electric-guitar）。
 M.update({
 # 名人堂在等的
 "sp_double_elder": "seam-fire-bowl", "sp_quadra_deathless": "seam-hedgehog", "hx_double_quadra": "seam-drum",
-"hx_midnight_quadra": "seam-alarm-clock", "hx_double_baron": "seam-serpent", "coin_round_1k": "seam-money-bag", "fr_sync": "seam-metronome",
+"hx_midnight_quadra": "seam-night-clock", "hx_double_baron": "seam-serpent", "coin_round_1k": "seam-money-bag", "fr_sync": "seam-metronome",
 # 大乱斗
 "aram_wins": "seam-snow-peak", "aram_mvp": "seam-snow-globe", "aram_penta": "seam-starfish", "aram_kills_20": "seam-scythe",
 "aram_ka_40": "seam-viking-helm", "aram_deathless_w": "seam-igloo", "aram_heal_20k": "seam-watering-can", "aram_tank_top": "seam-anvil",
 "aram_champs": "seam-hanger", "aram_roles": "seam-palette", "aram_eight_90": "seam-octopus", "aram_quick": "seam-ice-skate",
 "aram_streak_5": "seam-train", "hx_aram_pacifist": "seam-olive-branch", "hx_aram_cold": "seam-thermometer", "hx_aram_snowstorm": "seam-snow-shovel",
 # 海克斯大乱斗
-"kiwi_wins": "seam-party-popper", "kiwi_mvp": "seam-sheriff-star", "kiwi_penta": "seam-balloons", "kiwi_streak_3": "seam-chain",
+"kiwi_wins": "seam-party-popper", "kiwi_mvp": "seam-electric-guitar", "kiwi_penta": "seam-balloons", "kiwi_streak_3": "seam-chain",
 "kiwi_dmg_80k": "seam-plug",
 })
 
