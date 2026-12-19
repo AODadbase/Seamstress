@@ -74,7 +74,7 @@ class CloudBot:
         self.lib = lib
         self.riot = riot or riot_mod.RiotClient(cfg.riot_key, limiter=riot_mod.RateLimiter(cfg.riot_limits))
         self.links = links or links_mod.LinkCache(cfg.relay_url, cfg.cloud_secret)
-        self.machine = machine or presence.Machine(cfg.default_region)
+        self.machine = machine or presence.Machine(cfg.default_region, getattr(cfg, "voice_relay_queues", frozenset({2400})))
         self.riot_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="riot")      # 一条线程：限流好算
         self.work_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="report")
         self.poster = poster or self._post
@@ -226,6 +226,17 @@ class CloudBot:
         loop = asyncio.get_running_loop()
         out = []
         for job in self.machine.due(now):
+            if job.kind == "vr":                   # 方案甲：问中转，不占 Riot 线程
+                got = await loop.run_in_executor(self.work_pool, self.fetch_vr, job)
+                t = now if fixed else time.monotonic()
+                ready = self.machine.on_vr(job, got, t)
+                if ready is not None:
+                    out.append(ready)
+                    task = asyncio.ensure_future(self.deliver(ready))
+                    self.tasks.add(task)
+                    task.add_done_callback(self.tasks.discard)
+                self._log_gave_up()
+                continue
             res = await loop.run_in_executor(self.riot_pool, self.run_job, job)
             t = now if fixed else time.monotonic()
             if job.kind == "match":
@@ -237,12 +248,46 @@ class CloudBot:
                     task.add_done_callback(self.tasks.discard)
             else:
                 self.machine.on_spectator(job, res, t)
-            for g in self.machine.gave_up:
-                if g.reason == "unknown":
-                    log.warning("对局 %s（队列 %s）：Riot 连续 30 分钟出错（不是 404），放弃这一局", g.game_id or "?", g.queue_id)
-                else:
-                    log.warning("对局 %s（队列 %s）结束 8 分钟了还查不到对局详情，放弃这一局的战报", g.game_id or "?", g.queue_id)
-            self.machine.gave_up.clear()
+            self._log_gave_up()
+        return out
+
+    def _log_gave_up(self) -> None:
+        for g in self.machine.gave_up:
+            if g.reason == "unknown":
+                log.warning("对局 %s（队列 %s）：Riot 连续 30 分钟出错（不是 404），放弃这一局", g.game_id or "?", g.queue_id)
+            elif g.reason == "no_vr":
+                log.info("对局 %s（队列 %s）：Riot 不给详情，中转里也没有软件交的语音素材（没人开着软件 / 旧版本），这一局不念",
+                         g.game_id or "?", g.queue_id)
+            else:
+                log.warning("对局 %s（队列 %s）结束 8 分钟了还查不到对局详情，放弃这一局的战报", g.game_id or "?", g.queue_id)
+        self.machine.gave_up.clear()
+
+    def fetch_vr(self, job: presence.Job) -> dict:
+        """方案甲：到中转取这一局在各服务器的语音素材（GET /cloud/voice_report，读一次即删）→ {服务器: 规整后的包}。
+        取不到 / 出错 → 那个服务器不在结果里（状态机按节奏再取）。日志里不写 puuid 和名次。"""
+        from urllib.parse import urlencode
+
+        import requests
+        from seamstress import voice_relay
+        out = {}
+        for gid in job.guilds:
+            try:
+                q = urlencode({"guild": gid, "match": job.match_id})
+                r = requests.get(self.cfg.relay_url + "/cloud/voice_report?" + q,
+                                 headers={"Authorization": "Bearer " + self.cfg.cloud_secret}, timeout=5)
+                if r.status_code == 404:
+                    continue
+                if r.status_code != 200:
+                    log.info("取语音素材：中转回 %s", r.status_code)
+                    continue
+                got = voice_relay.parse((r.json() or {}).get("vr"))
+            except Exception as e:
+                log.info("取语音素材失败（%s）", e.__class__.__name__)
+                continue
+            if got is None:
+                log.info("对局 %s 的语音素材格式不对，丢掉", job.match_id)
+                continue
+            out[str(gid)] = got
         return out
 
     def run_job(self, job: presence.Job):
@@ -264,9 +309,9 @@ class CloudBot:
                     if "403" not in str(e) or not self.spectator_ok:
                         raise
                     # 同一把密钥查进行中对局是好的，只有这一局的详情 403：Riot 不开放这一局（某些轮换模式等），不是密钥问题。
-                    # 当成"查不到"：按 404 的节奏再问几次后放弃，不刷"密钥过期"的错误日志
-                    log.warning("Riot 不给对局 %s 的详情（403，密钥查进行中对局正常）：可能是这个模式不开放数据", mid)
-                    return None, None
+                    # 方案甲：状态机改去中转取软件交的语音素材（取不到再按 404 的节奏放弃），不刷"密钥过期"的错误日志
+                    log.warning("Riot 不给对局 %s 的详情（403，密钥查进行中对局正常）：可能是这个模式不开放数据，改用软件交的语音素材", mid)
+                    return presence.FORBIDDEN, None
                 if not m:
                     return None, None
                 try:
@@ -300,6 +345,9 @@ class CloudBot:
 
     # ---------------------------------------------------------------- 发战报 + 语音
     async def deliver(self, ready: presence.Ready) -> None:
+        if ready.vr is not None:
+            await self.deliver_vr(ready)
+            return
         loop = asyncio.get_running_loop()
         try:
             rep = await loop.run_in_executor(self.work_pool, adapter.build_report, ready.match, ready.timeline, ready.puuids,
@@ -320,6 +368,27 @@ class CloudBot:
             # 官方模式的客户端自己进不了语音，以前这里一起让路，结果开着软件反而没人念。重复念靠 voice_claim 去重。
             if (res is True or res in (POSTED, GUILD_POSTED)) and self.cfg.voice and not remake:   # 建议 9：重开局不念
                 await self.speak(rep, guild_id, channel_id, users=users, end_ms=end_ms)
+
+    async def deliver_vr(self, ready: presence.Ready) -> None:
+        """方案甲：Riot 不给详情的一局，用软件交的语音素材念（文字战报软件已经发了，云端不发）。
+        名字 / 英雄只用开局时 spectator 的名单；素材没通过合理性检查 → 这个服务器不念（voice_relay.rebuild）。
+        对局结束时刻：状态机发现结束的那一刻（真正结束最多早一个轮询间隔），时效照样按 VOICE_FRESH_S 查。"""
+        from seamstress import voice_relay
+        if not self.cfg.voice:
+            return
+        g = ready.game
+        end_ms = 0
+        if g.ended is not None:
+            end_ms = int((time.time() - max(0.0, time.monotonic() - g.ended)) * 1000)
+        for (guild_id, channel_id), users in sorted(ready.channels.items()):
+            vr = (ready.vr or {}).get(str(guild_id))
+            if not vr:
+                continue
+            rep, why = voice_relay.rebuild(vr, g.roster, g.game_id, g.queue_id, linked=ready.puuids)
+            if rep is None:
+                log.info("对局 %s 的语音素材没通过检查（%s），不念", g.game_id, why)
+                continue
+            await self.speak(rep, guild_id, channel_id, users=users, end_ms=end_ms, classic=True)
 
     def _post(self, rep, channel_id: str, guild_id: str = "") -> str:
         """一个语音频道发一份（和客户端同一个 bundle；中转按 match_id + 频道去重）。→ POSTED（发出去了）/ GUILD_POSTED（这个服务器里
@@ -366,10 +435,11 @@ class CloudBot:
             return "next_game"
         return ""
 
-    async def speak(self, rep, guild_id, channel_id, users=None, end_ms=None) -> str:
+    async def speak(self, rep, guild_id, channel_id, users=None, end_ms=None, classic=False) -> str:
         """语音播报：用这条常驻网关连接进频道念完离开（voice.play_in）。同一服务器同一时间只播一个。
         env 里填了 DeepSeek / Azure 密钥 → AI 版（voice.cloud_clip；出错这一局退回经典版），否则经典版（espeak-ng）。
-        users / end_ms（可选）：这一局在这个频道里的成员、对局结束的 epoch 毫秒 → 合成前和进频道前各查一次 `stale`。"""
+        users / end_ms（可选）：这一局在这个频道里的成员、对局结束的 epoch 毫秒 → 合成前和进频道前各查一次 `stale`。
+        classic = True（方案甲的语音素材）：只用经典版台词——素材里没有对局数据，AI 版写不出东西。"""
         from seamstress import discord_bot, voice
         guild = self.client.get_guild(int(guild_id))
         ch = guild.get_channel(int(channel_id)) if guild else None
@@ -390,7 +460,11 @@ class CloudBot:
                 return why
             g = self.cfg.report_settings(channel_id)
             try:
-                script, clip, settle = await loop.run_in_executor(self.work_pool, voice.cloud_clip, g, rep, self.ai_usage())
+                if classic:
+                    script, clip = await loop.run_in_executor(self.work_pool, voice.classic_clip, g, rep)
+                    settle = (lambda code: None)
+                else:
+                    script, clip, settle = await loop.run_in_executor(self.work_pool, voice.cloud_clip, g, rep, self.ai_usage())
             except Exception:
                 log.warning("语音合成出错", exc_info=True)
                 return "tts_failed"

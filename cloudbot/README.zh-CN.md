@@ -14,7 +14,9 @@
 > 中转记下"这个服务器发过这一局"，云端来的时候让路。软件那份更完整（成就、名人堂、押注……）。例外见文末「已知限制」。
 > **语音照常念**（2026-12-19 起）：官方机器人模式的软件自己进不了语音，所以由云端念；软件用自己的机器人已经念过这个频道 → 云端认领不到，不重复念。
 > 对局结束超过 3 分钟、这一局的人都离开了那个语音频道、或者都已经进了下一局，就不念。
-> Riot 不开放详情的模式（例如海克斯大乱斗）云端拿不到这一局，文字和语音都没有。
+> Riot 不开放详情的模式（例如海克斯大乱斗）云端拿不到这一局的数据，不发文字战报。**语音**（2026-12-19 起）：开着软件、用官方机器人模式的人
+> 发战报时会顺带一小包结构化结果（只有 puuid 和编号，没有文字），云端在对局结束后去中转取来念（经典版台词，名字用云端开局时记下的名单）；
+> 没人开着软件就不念。
 
 ---
 
@@ -375,7 +377,10 @@ https://discord.com/oauth2/authorize?client_id=应用ID&scope=bot&permissions=31
 - `/最近对战` 只有排位和大乱斗：海克斯大乱斗的对局详情同样是 403（见下一条）。拿到生产密钥后可以用
   `sudo /opt/seamstress/.venv/bin/python /opt/seamstress/tools/riot_probe_match.py <对局 id>` 复测（只读一局、不打印密钥），
   返回 200 再把它加回模式表（`cloudbot/recent.py` 的 `MODES`、中转的 `RECENT_MODES`、`register_commands.py` 的选项）。
-- **海克斯大乱斗等轮换模式云端发不了战报**：Riot 对这类对局的 match-v5 详情返回 403（2026-12-18 实测：同一把 Personal key 读排位 200、读海克斯大乱斗 403），换密钥也没用。云端记一条「Riot 不给对局 … 的详情（403）」警告后跳过；开着桌面软件的话软件照发（数据来自本机客户端）。
+- **海克斯大乱斗等轮换模式云端发不了文字战报**：Riot 对这类对局的 match-v5 详情返回 403（2026-12-18 实测：同一把 Personal key 读排位 200、读海克斯大乱斗 403），换密钥也没用。开着桌面软件的话软件照发（数据来自本机客户端）。
+  语音（2026-12-19 起）：`VOICE_RELAY_QUEUES`（默认 `2400`）里的队列结束后云端不等 match-v5，10 秒后去中转取软件交的语音素材，取不到每 15 秒再取，共 6 次，
+  之后安静放弃（日志一条 INFO「中转里也没有软件交的语音素材」）。其他队列碰到 403 也会退到这一路。哪天密钥能读这些对局的详情了，
+  在 `/etc/seamstress-cloudbot.env` 写 `VOICE_RELAY_QUEUES=`（空）再重启，就恢复完整战报。只对官方机器人模式的软件有效（自带机器人模式的软件自己念）。
 - systemd 没加 `MemoryDenyWriteExecute`：语音用到的 PyNaCl（cffi）和 ctypes 回调需要可写可执行的内存，加了会让语音播报失败。
 
 ## 修订记录
@@ -412,3 +417,6 @@ https://discord.com/oauth2/authorize?client_id=应用ID&scope=bot&permissions=31
   Standard persistent disk 30 GB、Standard 网络层级；公网 IPv4 每月约 3.65 美元不在免费层），Oracle 收进折叠的备选；第 6 步加网页 SSH。
   `install.sh`：内存不到 2 GB 且 swap 不到 1 GB 时自动建 2 GB `/swapfile` 并写 `/etc/fstab`。安装命令的 REF 要用 v2.2.2 之后的 tag 或 commit。
 - 2026-12-17 云端语音支持 AI 版：env 里填 `DEEPSEEK_API_KEY` / `AZURE_SPEECH_KEY` + `AZURE_SPEECH_REGION` 就用（`voice.cloud_clip`，和客户端同一套 `make_clip`），出错这一局退回经典版；每日上限 `AI_DAILY_CAP`，用量在服务数据目录。
+- 2026-12-19 海克斯大乱斗也能念（方案甲）：软件（官方机器人模式）随战报带结构化语音素材（`seamstress/voice_relay.py`），中转存 `vr:<服务器>:<局>`
+  15 分钟、先写为准、`GET /cloud/voice_report` 读一次即删；云端用开局时 spectator 的名单补名字 / 英雄，名次 / 人数 / MVP 不合理就整份不念。
+  **部署步骤的变化**：中转要重新 `npx wrangler deploy` 一次；云端 `update.sh`；软件要升级到带这个功能的版本。

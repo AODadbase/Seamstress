@@ -59,6 +59,14 @@ MATCH_RETRY_S = 60.0           # 查 match-v5 时 Riot 出错：隔这么久再�
 REPORT_WINDOW_S = 10 * 60.0    # 结束前这么久之内还在语音里的人才算"在语音里打的"
 LAST_CHANNEL_TTL_S = 15 * 60.0 # 离开语音超过这么久：忘掉他最后待过的频道
 DELIVERED_KEEP_S = 6 * 3600.0  # 同一局只交出一次 Ready
+# 方案甲（2026-12-19）：Riot 不给对局详情的模式（海克斯大乱斗 403）→ 去中转取客户端交的语音素材（vr）。
+# 时间线（PM 条件 3）：发现结束（富状态 = 当场；轮询 ≤ FAST_S）→ +VR_FIRST_S 第一次取 → 之后每 VR_RETRY_S 再取，共 VR_TRIES 次
+# （最后一次在发现结束后 85 秒）→ 合成 + 进频道几秒。客户端结算后几秒到几十秒内发战报，所以一般第一、二次就取到；
+# 最坏（轮询晚 60 秒发现 + 第 6 次才取到）≈ 结束后 150 秒，仍在语音的新鲜度门槛 VOICE_FRESH_S（180 秒）内。取不到 → 安静放弃。
+ARENA_QUEUES = frozenset({1700, 1710, 1750})   # 斗魂（小队名次另算）：不走语音素材这一路
+VR_FIRST_S = 10.0
+VR_RETRY_S = 15.0
+VR_TRIES = 6
 
 
 class _Unknown:
@@ -71,6 +79,18 @@ class _Unknown:
 
 
 UNKNOWN = _Unknown()
+
+
+class _Forbidden:
+    """match-v5 回 403（密钥查进行中对局正常）：Riot 不开放这一局的详情。on_match 收到它 → 改去中转取语音素材。"""
+    def __repr__(self):
+        return "FORBIDDEN"
+
+    def __bool__(self):
+        return False
+
+
+FORBIDDEN = _Forbidden()
 
 LOL_NAMES = ("league of legends", "英雄联盟", "英雄聯盟", "리그 오브 레전드", "リーグ・オブ・レジェンド")
 # Discord 给英雄联盟的应用 id（未验证：只作为名字之外的补充判断）
@@ -166,7 +186,10 @@ class Game:
     queue_id: int = 0
     unknown_since: float | None = None            # Riot 连续"不确定"从什么时候开始
     last_alive: float | None = None               # REVIEW-2 N2：spectator 最后一次确认这局还在打的时刻（轮询的对局）
-    reason: str = ""                              # 放弃的原因："no_match"（四次 404）/ "unknown"（Riot 一直出错）
+    reason: str = ""                              # 放弃的原因："no_match"（四次 404）/ "unknown"（Riot 一直出错）/ "no_vr"（没取到语音素材）
+    roster: dict = field(default_factory=dict)    # 方案甲：spectator 的参赛名单 {puuid: {champ, name, team}}（只在内存里）
+    vr: bool = False                              # 方案甲：这一局不查 match-v5，去中转取语音素材
+    vr_tries: int = 0
 
 
 @dataclass
@@ -179,6 +202,7 @@ class Job:
     match_id: str = ""            # kind = match：要查的 match-v5 id；"" = 不知道 gameId，按 puuid 找最近一局
     start_epoch: float = 0.0      # 对局开始（epoch 秒；0 = 不知道 → 调用方用 age 推算）
     age: float = 0.0              # 状态机看到对局开始到现在过了多少秒
+    guilds: tuple = ()            # kind = vr：去哪几个服务器取语音素材
 
 
 @dataclass
@@ -188,11 +212,13 @@ class Ready:
     timeline: dict | None
     channels: dict                # (服务器, 语音频道) → [用户 id]
     puuids: list                  # 这一局里已绑定的人
+    vr: dict | None = None        # 方案甲：{服务器: 规整后的语音素材}（这时 match = None）
 
 
 class Machine:
-    def __init__(self, default_region: str = "na1"):
+    def __init__(self, default_region: str = "na1", vr_queues=frozenset({2400})):
         self.default_region = default_region
+        self.vr_queues = frozenset(vr_queues or ())
         self.members: dict = {}
         self.games: dict = {}
         self.gave_up: list = []                 # 放弃的对局（调用方写日志；Game.reason）
@@ -325,6 +351,10 @@ class Machine:
                 g.inflight, g.next_poll = True, None
                 jobs.append(Job(kind, puuid=who.puuid, platform=g.platform, game=g.key))
                 asked.add(who.puuid)
+            elif g.ended is not None and g.next_fetch is not None and g.next_fetch <= now and g.vr:
+                g.inflight, g.next_fetch = True, None
+                jobs.append(Job("vr", platform=g.platform, game=g.key, match_id=str(g.game_id),
+                                guilds=tuple(sorted({c[0] for c in g.channels}))))
             elif g.ended is not None and g.next_fetch is not None and g.next_fetch <= now:
                 if not g.game_id and set(g.channels) & pending_chans:
                     g.next_fetch = now + 30.0                 # 建议 3：同频道的另一份 pending 正在查：等它查到就并进去
@@ -460,7 +490,11 @@ class Machine:
 
     def _attach(self, g: Game, cur: dict) -> None:
         """参赛名单里所有已绑定的人（任何服务器）挂到这一局上（组排），他们不再各自轮询。"""
-        g.puuids = {str(p.get("puuid")) for p in cur.get("participants") or [] if isinstance(p, dict) and p.get("puuid")}
+        parts = [p for p in cur.get("participants") or [] if isinstance(p, dict) and p.get("puuid")]
+        g.puuids = {str(p.get("puuid")) for p in parts}
+        g.roster = {str(p["puuid"]): {"champ": int(p.get("championId") or 0), "team": int(p.get("teamId") or 0),
+                                      "name": str(p.get("riotId") or p.get("summonerName") or "")}
+                    for p in parts if not p.get("bot")}
         for m in self.members.values():
             if m.puuid in g.puuids and m.game is None:
                 m.game, m.next_check = g.key, None
@@ -499,6 +533,8 @@ class Machine:
         g.channels = chans
         if not chans:                                        # 谁都不在语音里：不查、不发
             self.games.pop(g.key, None)
+        elif g.queue_id in self.vr_queues and g.game_id and g.roster:
+            g.vr, g.next_fetch = True, now + VR_FIRST_S      # 方案甲：已知 Riot 不给详情的模式，不等 match-v5
 
     @staticmethod
     def report_channel(ms: list, now: float):
@@ -539,6 +575,11 @@ class Machine:
         if g is None:
             return None
         g.inflight = False
+        if match is FORBIDDEN and g.game_id and g.roster and g.queue_id not in ARENA_QUEUES:
+            g.vr, g.vr_tries, g.next_fetch = True, 0, now   # 方案甲：Riot 不给这一局的详情 → 马上去中转取语音素材
+            return None
+        if match is FORBIDDEN:
+            match = None                                     # 不知道 gameId / 没名单 / 斗魂：按 404 的节奏
         if match is UNKNOWN:
             if g.unknown_since is None:
                 g.unknown_since = now
@@ -583,6 +624,30 @@ class Machine:
             g.next_fetch = g.ended + MATCH_DELAYS[g.attempts]
         else:
             self._give_up(g, now, "no_match")
+        return None
+
+    def on_vr(self, job: Job, got, now: float) -> Ready | None:
+        """方案甲：got = {服务器: 规整后的语音素材}（取到的）；None / {} / UNKNOWN = 这次没取到。
+        取到 → Ready(match=None, vr=got)；VR_TRIES 次都没取到 → 放弃（reason = "no_vr"，不念）。"""
+        g = self.games.get(job.game)
+        if g is None:
+            return None
+        g.inflight = False
+        if got:
+            self.games.pop(g.key, None)
+            self._release(g, now)
+            dk = (g.platform, int(g.game_id or 0))
+            done = self.delivered.get(dk, (now, set()))[1]
+            chans = {c: list(u) for c, u in g.channels.items() if c not in done and c[0] in got}
+            if not chans:
+                return None
+            self.delivered[dk] = (now, done | set(chans))
+            return Ready(g, None, None, chans, sorted(g.linked), vr=dict(got))
+        g.vr_tries += 1
+        if g.vr_tries < VR_TRIES:
+            g.next_fetch = now + VR_RETRY_S
+        else:
+            self._give_up(g, now, "no_vr")
         return None
 
     # ---------------------------------------------------------------- 给日志 / 测试看
