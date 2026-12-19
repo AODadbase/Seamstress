@@ -278,3 +278,38 @@ def test_windows_mutex(monkeypatch):
     h2 = app._try_instance_lock()
     assert h2 not in (None, False)
     ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(h2))
+
+
+class _Proc:
+    def __init__(self, alive=True):
+        self.alive, self.terminated = alive, False
+
+    def poll(self):
+        return None if self.alive else 0
+
+    def terminate(self):
+        self.terminated, self.alive = True, False
+
+
+def test_window_shows_after_fallback_closes_browser_window():
+    """2.3.0：连点时进程抢 CPU，窗口超过 15 秒 → 兜底开了 Edge 小窗，随后独立窗口也出来 = 两个 Seamstress。
+    现在独立窗口一出来就关掉兜底小窗。"""
+    a, _ = _bare_app(window_ok=True, browser_mode=True, app_proc=_Proc())
+    a._drop_fallback_window()
+    assert a.app_proc.terminated and a.browser_mode is False
+
+
+def test_drop_fallback_without_browser_window_is_noop():
+    a, _ = _bare_app(window_ok=True)
+    a._drop_fallback_window()                    # 没开过兜底：什么都不做、不报错
+    a.app_proc = _Proc(alive=False)
+    a._drop_fallback_window()
+    assert not a.app_proc.terminated
+
+
+def test_no_fallback_once_window_is_up():
+    a = app.App.__new__(app.App)
+    a.window_ok = True
+    a.url = "http://127.0.0.1:1/"
+    a._app_browser = lambda: (_ for _ in ()).throw(AssertionError("不该再开浏览器窗口"))
+    a.open_app_window()

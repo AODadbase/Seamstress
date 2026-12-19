@@ -1671,8 +1671,23 @@ class App:
                       "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"]
         return next((c for c in cands if os.path.exists(c)), None)
 
+    def _drop_fallback_window(self):
+        """独立窗口终于出来了，而 15 秒兜底已经开了 Edge/Chrome 小窗 → 关掉小窗，只留一个 Seamstress。
+
+        连点快捷方式时几个进程同时加载、抢 CPU，窗口很容易超过 15 秒，2.3.0 就会两个窗口都在。"""
+        proc = getattr(self, "app_proc", None)
+        self.browser_mode = False
+        if proc is not None and proc.poll() is None:
+            log.info("窗口已显示，关掉兜底的浏览器窗口（只留一个）")
+            try:
+                proc.terminate()
+            except Exception:
+                log.debug("关兜底浏览器窗口失败", exc_info=True)
+
     def open_app_window(self):
         import subprocess, webbrowser
+        if getattr(self, "window_ok", False):
+            return                      # 独立窗口已经在了：不再另开一个
         exe = self._app_browser()
         if not exe:
             webbrowser.open(self.url)
@@ -1700,6 +1715,8 @@ class App:
         threading.Thread(target=_wait, daemon=True).start()
 
     def run(self):
+        if _claim_info:
+            log.info("单实例：%s", _claim_info)
         self.engine.start()
         self.director.start()
         self.watcher.start()
@@ -1724,8 +1741,11 @@ class App:
                 self.window = webview.create_window("Seamstress", url, width=1180, height=860,
                                                     min_size=(960, 680), background_color="#0D1430",
                                                     frameless=True, easy_drag=False)
-                def _shown():
+                def _shown(*_):
+                    if self.window_ok:
+                        return
                     self.window_ok = True
+                    self._drop_fallback_window()
                 try:
                     self.window.events.shown += _shown
                     self.window.events.loaded += _shown
@@ -1842,6 +1862,7 @@ def already_running() -> bool:
     return _ping_show()
 
 
+_claim_info = ""             # 启动日志里记一行：这次是怎么拿到 / 没拿到单实例锁的（排查"又开了两个"用）
 _instance_handle = None      # 单实例锁：进程活着就一直攥着，进程一退出系统自动释放（崩溃也不会留死锁）
 LOCK_NAME = "Local\\Seamstress-SingleInstance"
 
@@ -1858,7 +1879,8 @@ def _try_instance_lock():
             h = k32.CreateMutexW(None, False, LOCK_NAME)
             err = ctypes.get_last_error()
             if not h:
-                return False
+                # ERROR_ACCESS_DENIED：互斥量已经存在，只是建它的进程权限比我们高（比如以管理员身份开的）→ 也算有人在跑
+                return None if err == 5 else False
             if err == 183:                      # ERROR_ALREADY_EXISTS：已经有一个在跑
                 k32.CloseHandle(wintypes.HANDLE(h))
                 return None
@@ -1901,15 +1923,18 @@ def claim_instance(wait: float = 20.0, poll: float = 0.25) -> bool:
     · 老的那个把窗口叫出来了 → 退出；
     · 老的那个正好在退出（比如更新重启）、锁放开了 → 自己接手启动；
     · 等了 wait 秒还没结果 → 也退出，宁可不开也不开第二个。"""
-    global _instance_handle
+    global _instance_handle, _claim_info
     _allow_foreground()
-    deadline = time.monotonic() + wait
+    t0 = time.monotonic()
+    deadline = t0 + wait
     while True:
         h = _try_instance_lock()
         if h is False:                          # 锁用不了：退回旧办法，只看端口
+            _claim_info = "锁不可用，只按端口判断"
             return not already_running()
         if h is not None:
             _instance_handle = h
+            _claim_info = f"拿到锁（等了 {time.monotonic() - t0:.1f} 秒）"
             return not already_running()        # 兜底：没有这把锁的旧版本占着端口
         if _ping_show():
             return False
