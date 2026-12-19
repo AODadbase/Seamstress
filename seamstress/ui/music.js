@@ -690,7 +690,8 @@ function handoff(from, to, scene = true) {          // scene = false：同一场
 //   本卡右边同一行没有卡时直接横走。拐角 6px 圆角。路线由 linkRoute 按当时的卡片 / 分组标题矩形算，tests/ui/test_c_motion.py 逐点核对不碰任何文字 / 按钮。
 //   时序（裁定 B）：高亮先换（轮询里 markActive 在 onState 之前；onState 也会先 markPlaying），晚 --d-anticip 线才出发，歌名晚 --d-enter-title-delay 揭开。
 //   full：--d-link-reveal --ease-link 沿路径揭开（每段一个裁切矩形按走过的长度伸长，挂共享时钟，逐帧可推进），终点方块在线到达时 --d-fast 淡入（不弹）；
-//         整条在 --d-link 的后 40% 淡出。lite：不揭开，整条只做透明度（--d-lite 进、停、--d-lite 出，总长 --d-link）。off：不画。
+//         整条在 --d-link 的最后 --d-exit-bar 淡出（出比进短：120 < 揭开 340）。lite：不揭开，整条只做透明度（--d-lite 进、停、--d-exit-bar 出，
+//         总长 --d-link）。off：不画。
 //   不画：< 1100（底栏布局）、不在配乐页、卡片不在卡片区可视范围里、窗口隐藏、高亮的卡不是 to。卡片区滚动 / 改窗口大小 = 线立刻拿掉（位置已经不对）。
 let linkSeq = 0;
 const GAP = 14;                                   // 卡片网格的列 / 行间距（index.html .cards gap），读不到时用
@@ -698,7 +699,16 @@ function linkRoute(b, x2, y2) {
   const g0 = $('#groups'), box = g0.getBoundingClientRect(), rb = b.getBoundingClientRect();
   const vt = Math.max(rb.top, box.top + 4), vb = Math.min(rb.bottom, box.bottom - 4);
   if (vb - vt < 24) return null;
-  const obs = [...g0.querySelectorAll('.card, .group > h2')].filter(e => e !== b).map(e => e.getBoundingClientRect()).filter(r => r.width > 0);
+  // 障碍：别的卡片整块；分组标题按"看得见的部分"算——子元素（蝴蝶结 / 字 / 缎带）各自的框，加上 ::after 那条居中的细线。
+  // 标题框下半截是空白（字和细线都垂直居中），按整个框算的话卡片和标题之间只剩 12px 的缝，线只能贴着卡片上沿 6px 走（QA 低-1）
+  const obs = [...g0.querySelectorAll('.card')].filter(e => e !== b).map(e => e.getBoundingClientRect());
+  for (const h2 of g0.querySelectorAll('.group > h2')) {
+    const hr = h2.getBoundingClientRect(); if (!(hr.width > 0)) continue;
+    for (const c of h2.children) obs.push(c.getBoundingClientRect());
+    const ah = parseFloat(getComputedStyle(h2, '::after').height) || 2, cy = hr.top + hr.height / 2;
+    obs.push({left: hr.left, right: hr.right, top: cy - ah / 2 - 1, bottom: cy + ah / 2 + 1, width: hr.width, height: ah + 2});
+  }
+  obs.splice(0, obs.length, ...obs.filter(r => r.width > 0));
   const right = Math.max(rb.right, ...[...g0.querySelectorAll('.card')].map(e => e.getBoundingClientRect().right));
   const xc = (right + x2) / 2;                    // 竖廊：最右一列卡片和右栏歌名之间
   if (x2 - right < 16) return null;
@@ -706,9 +716,9 @@ function linkRoute(b, x2, y2) {
   const hits = (xa, xb, ya, yb) => obs.some(r => r.right > xa && r.left < xb && r.bottom > ya && r.top < yb);
   const pts = [[x1, y1]];
   if (hits(x1 + 1, xc, y1 - 6, y1 + 6)) {          // 同一行右边还有卡：进列间空隙，竖走到上 / 下的行间空隙
-    const cs = getComputedStyle(b.parentElement), cg = parseFloat(cs.columnGap) || GAP;
+    const cs = getComputedStyle(b.parentElement), cg = parseFloat(cs.columnGap) || GAP, rg = parseFloat(cs.rowGap) || GAP;
     const xg = x1 + cg / 2;
-    const band = dir => {                         // dir = -1 上方空隙 / +1 下方空隙：[离卡近的一边, 离卡远的一边] 的中线
+    const band = dir => {                         // dir = -1 上方空隙 / +1 下方空隙：[离卡近的一边, 离卡远的一边] 的中线，c = 中线离两边的距离
       const near = dir < 0 ? rb.top : rb.bottom;
       let far = near + dir * 40;
       for (const r of obs) if (r.right > xg && r.left < xc) {
@@ -716,10 +726,15 @@ function linkRoute(b, x2, y2) {
         if (dir < 0 && r.bottom <= near + 1) far = Math.max(far, r.bottom);
       }
       const y = (near + far) / 2;
-      return y > box.top + 3 && y < box.bottom - 3 && Math.abs(far - near) >= 6 ? y : null;
+      return y > box.top + 3 && y < box.bottom - 3 && Math.abs(far - near) >= 6 ? {y, c: Math.abs(far - near) / 2} : null;
     };
+    // QA 低-1：线横走时离两边的卡（含同一行右边的卡）至少半个行距——行间空隙走中线；卡和分组标题之间那条窄缝（12px）不走，
+    // 否则线贴着右边卡片的上沿 6px 平行走，像在给那张卡描边。两条都够宽时取离歌名近的；都不够宽时取宽的那条
+    const ok = q => q && q.c >= rg / 2 - .01;
     const up = band(-1), dn = band(1);
-    const yb = up != null && (dn == null || Math.abs(up - y2) <= Math.abs(dn - y2)) ? up : dn;
+    const pick = ok(up) && ok(dn) ? (Math.abs(up.y - y2) <= Math.abs(dn.y - y2) ? up : dn) : ok(up) ? up : ok(dn) ? dn
+      : up && dn ? (up.c >= dn.c ? up : dn) : up || dn;
+    const yb = pick ? pick.y : null;
     if (yb == null) return null;
     pts.push([xg, y1], [xg, yb], [xc, yb]);
   } else pts.push([xc, y1]);
@@ -773,19 +788,19 @@ function linkThread(j, to, L) {
   sv('rect', {x: (x1 - 3).toFixed(1), y: (y1 - 3).toFixed(1), width: 6, height: 6, style: 'fill:var(--gwen)'}, line);
   const end = sv('rect', {x: (x2 - 3).toFixed(1), y: (y2 - 3).toFixed(1), width: 6, height: 6, style: 'fill:var(--gwen)', opacity: 0}, g);
   reveal(full ? 0 : 1);
-  const t0 = MO.now() + D.anticip, T = D.link, R = D.linkReveal, fadeAt = T * .6;
+  const t0 = MO.now() + D.anticip, T = D.link, R = D.linkReveal, X = D.exitBar, fadeAt = T - X;   // reviewer 建议 1：出比进短
   S.link = {g, x1, y1, x2, y2, card: b.id, st: g0.scrollTop, w: innerWidth, h: innerHeight};
   MO.run(v => {
     if (j.dead || !g.isConnected) return false;
     const tt = v - t0;
     if (tt < 0) return;                          // 高亮先换：线晚 --d-anticip 才出发
     if (full) {
-      g.setAttribute('opacity', (1 - E.out(Math.max(0, Math.min(1, (tt - fadeAt) / (T - fadeAt))))).toFixed(3));
+      g.setAttribute('opacity', (1 - E.exit(Math.max(0, Math.min(1, (tt - fadeAt) / X)))).toFixed(3));
       reveal(E.link(Math.min(1, tt / R)));
       end.setAttribute('opacity', (E.out(Math.max(0, Math.min(1, (tt - R) / D.fast)))).toFixed(3));
     } else {
       end.setAttribute('opacity', 1);
-      const op = tt < D.lite ? E.out(tt / D.lite) : tt > T - D.lite ? 1 - E.out((tt - (T - D.lite)) / D.lite) : 1;
+      const op = tt < D.lite ? E.out(tt / D.lite) : tt > fadeAt ? 1 - E.exit((tt - fadeAt) / X) : 1;
       g.setAttribute('opacity', Math.max(0, Math.min(1, op)).toFixed(3));
     }
     if (tt >= T) { g.remove(); return false; }
