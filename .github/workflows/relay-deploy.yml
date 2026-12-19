@@ -1,0 +1,61 @@
+name: Deploy relay
+
+# 官方中转（Cloudflare Worker：relay/）→ seamstress-relay.aodadbase.workers.dev。
+# 只能手动触发（Actions › Deploy relay › Run workflow，或 gh api …/dispatches），不随合并自动上线：上线前由 PM 确认。
+# 回滚 = 用 ref 填上一个线上版本的提交（例如 9a7c858）再跑一次。
+# 一次性设置：仓库 Settings › Secrets and variables › Actions 里加 CLOUDFLARE_API_TOKEN（Cloudflare 模板 "Edit Cloudflare Workers"）；
+# 账号下有不止一个 Cloudflare 账户时再加 CLOUDFLARE_ACCOUNT_ID。Worker 自己的机密（RIOT_API_KEY 等）不经过这里，还在 Cloudflare 上。
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "要部署的提交 / 分支 / tag（默认 main；回滚就填旧提交）"
+        default: main
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: relay-deploy
+  cancel-in-progress: false
+
+env:
+  RELAY_URL: https://seamstress-relay.aodadbase.workers.dev
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Check token
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::仓库还没有 CLOUDFLARE_API_TOKEN（Settings › Secrets and variables › Actions）"; exit 1
+          fi
+      - name: Relay tests
+        run: |
+          for t in tests/relay_cloud_test.mjs tests/relay_discord_test.mjs tests/relay_official_test.mjs tests/relay_recent_test.mjs; do
+            echo "== $t"; node "$t" relay/src/index.js > /tmp/out.json || { cat /tmp/out.json; exit 1; }
+          done
+      - name: Deploy
+        working-directory: relay
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@3 deploy
+      - name: Smoke check
+        run: |
+          sleep 10
+          curl -fsS "$RELAY_URL/ping" | tee /tmp/ping.json
+          grep -q '"official":true' /tmp/ping.json || { echo "::error::/ping 没有 official:true"; exit 1; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$RELAY_URL/cloud/jobs" -H 'Authorization: Bearer wrong' -H 'Upgrade: websocket')
+          echo "/cloud/jobs with a wrong secret → $code"
+          if grep -q 'cloudJobs' relay/src/index.js && [ "$code" != "403" ]; then echo "::error::/cloud/jobs 应该回 403"; exit 1; fi
