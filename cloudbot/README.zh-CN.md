@@ -226,7 +226,7 @@ sudo /opt/seamstress/cloudbot/register.sh
 看到这两行就好了：
 
 ```
-已注册：/link、/绑定、/unlink、/解绑、/connect、/recent、/最近对战、/连接软件
+已注册：/link、/绑定、/unlink、/解绑、/connect、/连接软件、/recent、/最近对战、/download、/下载
 交互端点已设为 https://seamstress-relay.….workers.dev/discord/interactions
 ```
 
@@ -385,6 +385,7 @@ https://discord.com/oauth2/authorize?client_id=应用ID&scope=bot&permissions=31
 
 ## 修订记录
 
+- 2026-12-19 新增 `/下载`（`/download`）：中转直接回一条只有本人可见的消息，按钮指向中转的 `/dl`（按设备给安装包；国内或判断不了地区经中转代下，其他地区 302 到 GitHub）。代码：中转里的 `downloadCommand`、`dlRoute`。
 - 2026-12-19 新增 `/最近对战`（`/recent`）：查某人（自己 / @成员 / Riot ID）最近 10 场排位或大乱斗的汇总，默认只有自己看得到，`public` 选项发到频道（George 12-19 定）。
   **部署步骤的变化**：中转重新 `npx --yes wrangler@3 deploy`（`relay` 目录；没有新的机密、没有新的 Durable Object 迁移）；服务器自动更新拉到新版本后
   会自动重新注册命令（多出 `/recent`、`/最近对战`），日志里出现「/最近对战：已连上中转领任务」就是连上了。

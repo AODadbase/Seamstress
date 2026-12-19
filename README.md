@@ -224,6 +224,8 @@ To see how someone has been playing: type `/recent` (`/最近对战`) and pick r
 Leave the player empty for yourself, pick a linked member in `player`, or type `Name#TAG` in `riot_id`.
 The bot posts the last 10 games: wins and losses, KDA, most played champions and scores. Only you see the result by default; to post it for everyone, set `public` to True. One lookup per person per minute.
 
+To install Seamstress: type `/download` (`/下载`) and press **Download**. It picks the Windows or Mac version for your device. If it guesses wrong, press **Windows** or **Mac**.
+
 #### Cloud limits
 
 The cloud bot can only get data from Riot's official API, so:
