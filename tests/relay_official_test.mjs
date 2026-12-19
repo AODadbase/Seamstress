@@ -707,6 +707,7 @@ await t("voice_report_rejects_malformed", async () => {
     P(1, {m: 1}), P(0, {m: 2}), P(0, {m: true}),                                       // 两个 MVP / 非 0/1
     P(0, {b: "mid"}), P(0, {t: "Bad Trigger"}), P(0, {c: "x".repeat(49)}), P(0, {h: "<b>"}), P(0, {c: {}}),
     VR({p: [{u: PU(1), r: 1, extra: "x".repeat(3000)}]}),                    // 超过 2KB
+    (() => { const v = VR(); v.p[0].m = 0; v.p[2].m = 1; return v; })(),   // MVP 排在最后（3 人：第 3 名）
   ];
   bad.forEach((b, i) => ok(f(b) === null, "should reject #" + i + " " + JSON.stringify(b).slice(0, 120)));
   // 多余字段不带进存储；缺省字段补空
@@ -719,6 +720,12 @@ await t("voice_report_rejects_malformed", async () => {
   const j = await r.json();
   ok(r.status === 200 && j.ok && !j.dup && !j.voice_report, "post still goes out: " + JSON.stringify(j));
   ok((await takeVr(env, GUILD, "88")).status === 404, "nothing stored");
+  // 先存后发：Discord 发帖失败也已经存上（15 分钟后自己过期）；取的时候带写入时刻 t
+  api.send = {status: 500, body: {}};
+  const r2 = await postJ(env, "/discord/post", bundle({match_id: "89", voice_report: VR()}), "Link " + key);
+  ok(r2.status === 502, "post failed: " + r2.status);
+  const got = await (await takeVr(env, GUILD, "89")).json();
+  ok(got.ok && got.t === now && got.vr.p.length === 3, "stored before the Discord post: " + JSON.stringify(got));
 });
 
 process.stdout.write(JSON.stringify({pass, fail}));

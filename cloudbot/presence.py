@@ -190,6 +190,7 @@ class Game:
     roster: dict = field(default_factory=dict)    # 方案甲：spectator 的参赛名单 {puuid: {champ, name, team}}（只在内存里）
     vr: bool = False                              # 方案甲：这一局不查 match-v5，去中转取语音素材
     vr_tries: int = 0
+    vr_done: set = field(default_factory=set)     # 方案甲：已经取到素材的服务器（多个服务器时其余的接着取）
 
 
 @dataclass
@@ -216,9 +217,10 @@ class Ready:
 
 
 class Machine:
-    def __init__(self, default_region: str = "na1", vr_queues=frozenset({2400})):
+    def __init__(self, default_region: str = "na1", vr_queues=frozenset({2400}), vr_on: bool = True):
         self.default_region = default_region
         self.vr_queues = frozenset(vr_queues or ())
+        self.vr_on = bool(vr_on)                  # 云端不念（VOICE=0）→ 不去取素材（取了就删，别白白吃掉）
         self.members: dict = {}
         self.games: dict = {}
         self.gave_up: list = []                 # 放弃的对局（调用方写日志；Game.reason）
@@ -354,7 +356,7 @@ class Machine:
             elif g.ended is not None and g.next_fetch is not None and g.next_fetch <= now and g.vr:
                 g.inflight, g.next_fetch = True, None
                 jobs.append(Job("vr", platform=g.platform, game=g.key, match_id=str(g.game_id),
-                                guilds=tuple(sorted({c[0] for c in g.channels}))))
+                                guilds=tuple(sorted({c[0] for c in g.channels} - g.vr_done))))
             elif g.ended is not None and g.next_fetch is not None and g.next_fetch <= now:
                 if not g.game_id and set(g.channels) & pending_chans:
                     g.next_fetch = now + 30.0                 # 建议 3：同频道的另一份 pending 正在查：等它查到就并进去
@@ -533,7 +535,7 @@ class Machine:
         g.channels = chans
         if not chans:                                        # 谁都不在语音里：不查、不发
             self.games.pop(g.key, None)
-        elif g.queue_id in self.vr_queues and g.game_id and g.roster:
+        elif self.vr_on and g.queue_id in self.vr_queues and g.game_id and g.roster:
             g.vr, g.next_fetch = True, now + VR_FIRST_S      # 方案甲：已知 Riot 不给详情的模式，不等 match-v5
 
     @staticmethod
@@ -575,7 +577,7 @@ class Machine:
         if g is None:
             return None
         g.inflight = False
-        if match is FORBIDDEN and g.game_id and g.roster and g.queue_id not in ARENA_QUEUES:
+        if match is FORBIDDEN and self.vr_on and g.game_id and g.roster and g.queue_id not in ARENA_QUEUES:
             g.vr, g.vr_tries, g.next_fetch = True, 0, now   # 方案甲：Riot 不给这一局的详情 → 马上去中转取语音素材
             return None
         if match is FORBIDDEN:
@@ -627,28 +629,36 @@ class Machine:
         return None
 
     def on_vr(self, job: Job, got, now: float) -> Ready | None:
-        """方案甲：got = {服务器: 规整后的语音素材}（取到的）；None / {} / UNKNOWN = 这次没取到。
-        取到 → Ready(match=None, vr=got)；VR_TRIES 次都没取到 → 放弃（reason = "no_vr"，不念）。"""
+        """方案甲：got = {服务器: 素材}（这次取到的）；None / {} / UNKNOWN = 这次一个都没取到。
+        取到的服务器 → Ready(match=None, vr=got)；还有服务器没取到 → 接着按节奏取（共 VR_TRIES 次），用完了安静放弃
+        （一个都没取到 → reason = "no_vr"）。"""
         g = self.games.get(job.game)
         if g is None:
             return None
         g.inflight = False
+        got = {k: v for k, v in (got or {}).items() if k not in g.vr_done} if isinstance(got, dict) else {}
+        ready = None
         if got:
-            self.games.pop(g.key, None)
-            self._release(g, now)
+            g.vr_done |= set(got)
             dk = (g.platform, int(g.game_id or 0))
             done = self.delivered.get(dk, (now, set()))[1]
             chans = {c: list(u) for c, u in g.channels.items() if c not in done and c[0] in got}
-            if not chans:
-                return None
-            self.delivered[dk] = (now, done | set(chans))
-            return Ready(g, None, None, chans, sorted(g.linked), vr=dict(got))
+            if chans:
+                self.delivered[dk] = (now, done | set(chans))
+                ready = Ready(g, None, None, chans, sorted(g.linked), vr=dict(got))
+        if {c[0] for c in g.channels} <= g.vr_done:
+            self.games.pop(g.key, None)                  # 每个服务器都取到了
+            self._release(g, now)
+            return ready
         g.vr_tries += 1
         if g.vr_tries < VR_TRIES:
             g.next_fetch = now + VR_RETRY_S
+        elif g.vr_done:
+            self.games.pop(g.key, None)                  # 有的服务器念了，其余的没等到：安静结束
+            self._release(g, now)
         else:
             self._give_up(g, now, "no_vr")
-        return None
+        return ready
 
     # ---------------------------------------------------------------- 给日志 / 测试看
     def snapshot(self) -> dict:

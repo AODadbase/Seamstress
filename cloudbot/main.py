@@ -32,6 +32,9 @@ TICK_S = 5.0
 VOICE_DEADLINE_S = 40.0
 VOICE_FRESH_S = 180.0          # 对局结束超过这么久就不念了（云端发现结束可能比客户端晚；人早散了 / 开下一局了）
 POSTED, GUILD_POSTED = "posted", "guild_posted"
+# 方案甲：语音素材的写入时刻早于"对局结束"这么多秒 → 当成伪造（对局中就写好的）不念。结束时刻按最后一次确认还在打算
+# （偏早），富状态有几秒延迟，两台机器的时钟也有差：给 30 秒余量
+VR_EARLY_S = 30
 
 
 def late_s(end_ms) -> str:
@@ -74,9 +77,11 @@ class CloudBot:
         self.lib = lib
         self.riot = riot or riot_mod.RiotClient(cfg.riot_key, limiter=riot_mod.RateLimiter(cfg.riot_limits))
         self.links = links or links_mod.LinkCache(cfg.relay_url, cfg.cloud_secret)
-        self.machine = machine or presence.Machine(cfg.default_region, getattr(cfg, "voice_relay_queues", frozenset({2400})))
+        self.machine = machine or presence.Machine(cfg.default_region, getattr(cfg, "voice_relay_queues", frozenset({2400})),
+                                                   vr_on=bool(cfg.voice))
         self.riot_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="riot")      # 一条线程：限流好算
         self.work_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="report")
+        self.vr_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="vr")      # 方案甲：取素材不和合成抢线程
         self.poster = poster or self._post
         # /最近对战：中转经 WebSocket 推任务，Riot 请求和自动战报共用 riot_pool + 限流器（recent.py 说明了让路规则）
         self.recent = recent_mod.Recent(self.riot, self.riot_pool, self.work_pool, getattr(getattr(self.riot, "limiter", None), "limits", riot_mod.PERSONAL_LIMITS))
@@ -227,7 +232,7 @@ class CloudBot:
         out = []
         for job in self.machine.due(now):
             if job.kind == "vr":                   # 方案甲：问中转，不占 Riot 线程
-                got = await loop.run_in_executor(self.work_pool, self.fetch_vr, job)
+                got = await loop.run_in_executor(self.vr_pool, self.fetch_vr, job)
                 t = now if fixed else time.monotonic()
                 ready = self.machine.on_vr(job, got, t)
                 if ready is not None:
@@ -263,7 +268,7 @@ class CloudBot:
         self.machine.gave_up.clear()
 
     def fetch_vr(self, job: presence.Job) -> dict:
-        """方案甲：到中转取这一局在各服务器的语音素材（GET /cloud/voice_report，读一次即删）→ {服务器: 规整后的包}。
+        """方案甲：到中转取这一局在各服务器的语音素材（GET /cloud/voice_report，读一次即删）→ {服务器: {"vr": 规整后的包, "t": 写入毫秒}}。
         取不到 / 出错 → 那个服务器不在结果里（状态机按节奏再取）。日志里不写 puuid 和名次。"""
         from urllib.parse import urlencode
 
@@ -274,20 +279,23 @@ class CloudBot:
             try:
                 q = urlencode({"guild": gid, "match": job.match_id})
                 r = requests.get(self.cfg.relay_url + "/cloud/voice_report?" + q,
-                                 headers={"Authorization": "Bearer " + self.cfg.cloud_secret}, timeout=5)
+                                 headers={"Authorization": "Bearer " + self.cfg.cloud_secret}, timeout=4)
                 if r.status_code == 404:
                     continue
                 if r.status_code != 200:
                     log.info("取语音素材：中转回 %s", r.status_code)
                     continue
-                got = voice_relay.parse((r.json() or {}).get("vr"))
+                body = r.json() or {}
+                got = voice_relay.parse(body.get("vr"))
+                t = body.get("t")
+                t = int(t) if type(t) in (int, float) and t > 0 else 0
             except Exception as e:
                 log.info("取语音素材失败（%s）", e.__class__.__name__)
                 continue
             if got is None:
                 log.info("对局 %s 的语音素材格式不对，丢掉", job.match_id)
                 continue
-            out[str(gid)] = got
+            out[str(gid)] = {"vr": got, "t": t}
         return out
 
     def run_job(self, job: presence.Job):
@@ -377,12 +385,18 @@ class CloudBot:
         if not self.cfg.voice:
             return
         g = ready.game
-        end_ms = 0
-        if g.ended is not None:
-            end_ms = int((time.time() - max(0.0, time.monotonic() - g.ended)) * 1000)
+        # 对局结束时刻（epoch 毫秒）：轮询的对局 = 最后一次确认还在打的时刻（真正结束在它之后一个轮询间隔内，按早的算，时效更严）；
+        # 富状态 = 富状态说结束的时刻
+        base = g.last_alive if (g.mode == "poll" and g.last_alive is not None) else g.ended
+        end_ms = int((time.time() - max(0.0, time.monotonic() - base)) * 1000) if base is not None else 0
         for (guild_id, channel_id), users in sorted(ready.channels.items()):
-            vr = (ready.vr or {}).get(str(guild_id))
+            item = (ready.vr or {}).get(str(guild_id)) or {}
+            vr = item.get("vr")
             if not vr:
+                continue
+            # 审查 S1：对局还没结束就写进来的包不是真软件发的（软件结算后才发）→ 不念。留 VR_EARLY_S 的余量
+            if end_ms and item.get("t") and item["t"] < end_ms - VR_EARLY_S * 1000:
+                log.info("对局 %s 的语音素材在对局结束前就写进来了，不念", g.game_id)
                 continue
             rep, why = voice_relay.rebuild(vr, g.roster, g.game_id, g.queue_id, linked=ready.puuids)
             if rep is None:
