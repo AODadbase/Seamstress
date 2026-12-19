@@ -35,19 +35,19 @@ def by_src(cat, src):
 
 def test_counts_table():
     # 主线 3 ①：+20 新手首档；④a：+34 个人（7 隐藏）+ 1 组队；④b：+69 个人（11 隐藏）；④c-1：+7 个人（2 隐藏）
-    assert A.counts(170) == {"personal": 654, "team": 1168, "champion": 4103, "hidden": 287}
-    assert sum(v for k, v in A.counts(170).items() if k != "hidden") == 5925          # 1846 + 24N
-    assert A.counts(0) == {"personal": 654, "team": 1168, "champion": 23, "hidden": 117}
+    assert A.counts(170) == {"personal": 665, "team": 1168, "champion": 4103, "hidden": 287}
+    assert sum(v for k, v in A.counts(170).items() if k != "hidden") == 5936          # 1857 + 24N
+    assert A.counts(0) == {"personal": 665, "team": 1168, "champion": 23, "hidden": 117}
     c171 = A.counts(171)
     assert c171["champion"] == 4103 + 24 and c171["hidden"] == 287 + 1
-    assert c171["personal"] == 654 and c171["team"] == 1168
+    assert c171["personal"] == 665 and c171["team"] == 1168
     for n in (1, 2, 57):
         assert A.counts(n)["champion"] == 24 * n + 23
 
 
 def test_counts_with_real_champion_fixture(real):
     assert len(real.champs) == 170
-    assert real.counts() == {"personal": 654, "team": 1168, "champion": 4103, "hidden": 287}
+    assert real.counts() == {"personal": 665, "team": 1168, "champion": 4103, "hidden": 287}
 
 
 # (来源, 种类, 数量, 其中隐藏)；B.11 逐行
@@ -63,7 +63,7 @@ ROWS = [
     ("S.1", "personal", 20, 0),                       # 主线 3 ①：新手首档
     ("S.4", "personal", 34, 7), ("S.4", "team", 1, 0),  # 主线 3 ④a：大乱斗系列 + 名人堂在等的成就（同步组排是组队）
     ("S.5", "personal", 69, 11),                      # 主线 3 ④b：排位 18 + 战报数据 31 + 惨剧 / 行为 20
-    ("S.6", "personal", 6, 1),                        # 主线 3 ④c-1：海克斯成就（每个海克斯的图鉴本期只记数，不出条目）
+    ("S.6", "personal", 17, 1),                       # 主线 3 ④c-1：海克斯成就 6 条；④c-2：每季 11 条（季表 1 行）
 ]
 
 
@@ -75,7 +75,7 @@ def test_b11_rows(cat170, src, kind, n, hidden):
 
 
 def test_rows_cover_everything(cat170):
-    assert sum(r[2] for r in ROWS) == len(cat170) == 5925
+    assert sum(r[2] for r in ROWS) == len(cat170) == 5936
     assert {(e["src"], e["kind"]) for e in cat170.entries} == {(r[0], r[1]) for r in ROWS}
 
 

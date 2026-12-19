@@ -1822,6 +1822,14 @@ class HallOfFame:
         with self.lock:
             return A.query_champ(self.cat, self._me_view(), cid)
 
+    def aug_codex(self, a: dict | None = None) -> dict:
+        """④c-2 海克斯图鉴（ach_expand3.codex）：{season, rarity, offset, limit}。"""
+        from . import ach_expand3 as X3
+        a = a or {}
+        with self.lock:
+            return X3.codex(self._me_view(), a.get("season"), a.get("rarity"), a.get("offset", 0),
+                            a.get("limit", X3.CODEX_PAGE))
+
     def ach_get(self, aid) -> dict | None:
         from . import achgen as A
         with self.lock:
