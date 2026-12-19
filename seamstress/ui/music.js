@@ -2,8 +2,8 @@
 //   1. 主角条「正在缝」（#mstrip，#groups 里第一个孩子，够高时 sticky）：歌名、场景、BPM、游戏声；缝线进度（已缝 = --gwen 实线 scaleX，
 //      未缝 = 粉笔点线，每小节一个粉笔刻口），针 = 进度，每拍下扎 --stab（同一个 --beat，挂进 index.html 的 beatEls，不另开时钟）；
 //      "本局"配乐线（只存在内存里，下一局开始清空）。
-//   2. 换场景的接棒（分镜 §1.4 A）：旧歌名剪下（--d-cut --ease-exit）→ 线从旧卡飞到新卡（--d-handoff --ease-sew，针领路）→ 新歌名从左缝入
-//      （--d-enter --ease-emph）→ 新卡缝一圈（#3）。250ms 内又换 = 上一次直接跳终态，只播最后一次。
+//   2. 换场景（R-007 PR C 改）：旧歌名 --d-exit-title 先退 → 新歌名晚 --d-enter-title-delay 再 --d-enter-title 揭开；被点的卡到右栏歌名
+//      一条 --gwen 虚线（--d-link-reveal 揭开，--d-link 内淡出）。再换 = 上一次直接跳终态，只播最后一次。
 //   3. 场景卡保持原样（George：不改卡片外观、保留试听按钮），只让卡上的光点动起来：正在播放的卡 —— 右上角光斑沿卡顶随播放进度漂移、
 //      随 --beat 轻微放大（≤ 4%）、菱形光点和两枚十字绣随拍亮一下；其他卡只在悬停时轻轻回应（过渡，不循环）。
 //   4. 缝线上的 DJ 音浪（George 2026-12-17："随着音乐起伏剧烈、颜色不一样的 dj 式音浪"）：#ms-wave 一张 canvas，缝线高 60px，
@@ -135,9 +135,9 @@ function setVis(on) {
     if (!S.seen || L === 'off') { snap(r, rail, () => r.classList.add('on')); }
     else {
       r.classList.add('on');
-      if (L === 'full') {           // 次要动作（晚 --d-anticip）：歌名从左缝入，和换场景接棒的缝入同一个隐喻
+      if (L === 'full') {           // 次要动作（晚 --d-enter-title-delay）：歌名从左揭开，和换场景的揭开同一个动作
         finishJob();
-        S.job = {anims: [el.title.animate([{clipPath: 'inset(0 100% 0 0)'}, {clipPath: 'inset(0 0 0 0)'}], {duration: D.enter, delay: D.anticip, easing: EC.emph, fill: 'backwards'})], nodes: [], dead: false};
+        S.job = {anims: [el.title.animate([{clipPath: 'inset(0 100% 0 0)'}, {clipPath: 'inset(0 0 0 0)'}], {duration: D.enterTitle, delay: D.enterTitleDelay, easing: EC.out, fill: 'backwards'})], nodes: [], dead: false};
       }
     }
     S.seamW = el.seam.clientWidth; S.nx = NaN; waveFit();
@@ -648,61 +648,73 @@ function finishJob() {
   for (const n of j.nodes) n.remove();
 }
 function visibleIn(r, box) { return r.width > 0 && r.bottom > box.top + 8 && r.top < box.bottom - 8; }
+// R-007 PR C（V4.1 §1 / §3 / §7）：换场景。
+//   歌名先退后揭开：旧歌名（.ms-ghost）--d-exit-title --ease-exit 退（opacity → 0，full 另上移 6px）；新歌名晚 --d-enter-title-delay
+//   再 --d-enter-title --ease-out 揭开（full：clip-path 从左往右 + opacity + 6px 上移归位；lite：只有 opacity，--d-lite）。
+//   新歌名开始时旧歌名已走完 120 / 130（< .1），两份从不同时 > .5（tests/ui/test_c_motion.py 逐 16ms 帧量）。
+//   连线：从被点的场景卡右沿中点到右栏歌名左侧一条 --gwen 虚线（"正在生效"），见 linkThread。
+//   原来的"旧卡飞线到新卡 + 新卡缝一圈 + 外发光"去掉：记忆点只留这一条线（staging：同一时刻一个主角）。
 function handoff(from, to) {
   finishJob();
   const L = lvl(); if (L === 'off' || !el || (W.NAV && NAV.page !== 'music') || document.hidden) return;
   const j = S.job = {anims: [], nodes: [], dead: false};
-  const t = el.title;
-  if (L === 'lite') {           // lite：歌名交叉淡入 ≤ --d-lite，无飞线、无缝圈
-    j.anims.push(t.animate([{opacity: 0}, {opacity: 1}], {duration: D.lite, easing: EC.out}));
-    return;
-  }
-  // 0：旧歌名剪下（--d-cut --ease-exit）
-  if (S.prevTitle) {
+  const t = el.title, full = L === 'full';
+  if (S.prevTitle && S.prevTitle !== t.textContent) {
     const ghost = h('span', 'ms-ghost', S.prevTitle); ghost.setAttribute('aria-hidden', 'true');
     el.tl.append(ghost); j.nodes.push(ghost);
-    j.anims.push(ghost.animate([{opacity: 1, transform: 'translateY(0)'}, {opacity: 0, transform: 'translateY(6px)'}], {duration: D.cut, easing: EC.exit, fill: 'forwards'}));
+    j.anims.push(ghost.animate(full ? [{opacity: 1, transform: 'none'}, {opacity: 0, transform: 'translateY(-6px)'}] : [{opacity: 1}, {opacity: 0}],
+      {duration: D.exitTitle, easing: EC.exit, fill: 'forwards'}));
   }
-  // --d-cut 起：新歌名从左缝入（clip-path，--d-enter --ease-emph）
-  j.anims.push(t.animate([{clipPath: 'inset(0 100% 0 0)'}, {clipPath: 'inset(0 0 0 0)'}], {duration: D.enter, delay: D.cut, easing: EC.emph, fill: 'backwards'}));
-  // 本局线末尾新的一节（opacity + translateX 8 → 0，--d-base）
+  j.anims.push(t.animate(full
+    ? [{opacity: 0, clipPath: 'inset(0 100% 0 0)', transform: 'translateY(6px)'}, {opacity: 1, clipPath: 'inset(0 0 0 0)', transform: 'none'}]
+    : [{opacity: 0}, {opacity: 1}],
+    {duration: full ? D.enterTitle : D.lite, delay: D.enterTitleDelay, easing: EC.out, fill: 'backwards'}));
+  // 本局线末尾新的一节：full 跟歌名同一拍进（opacity + translateX 8 → 0），lite 只淡入
   const last = el.segs.lastElementChild;
-  if (last && !el.game.hidden) j.anims.push(last.animate([{opacity: 0, transform: 'translateX(8px)'}, {opacity: 1, transform: 'none'}], {duration: D.base, delay: D.cut, easing: EC.out, fill: 'backwards'}));
-  // --d-anticip 起：线从旧卡飞到新卡（针领路）
-  const box = $('#groups').getBoundingClientRect();
-  const a = from && document.getElementById('card-' + from), b = document.getElementById('card-' + to);
-  let ra = a && a.getBoundingClientRect(), rb = b && b.getBoundingClientRect();
-  if (!ra || !visibleIn(ra, box)) ra = el.k.querySelector('.ms-dia').getBoundingClientRect();
-  if (rb && !visibleIn(rb, box)) { const hd = b.closest('.group') && b.closest('.group').querySelector('h2'); rb = hd ? hd.getBoundingClientRect() : null; if (rb && !visibleIn(rb, box)) rb = null; }
-  const layer = $('.mo-layer');
-  if (rb && layer) {
-    const x0 = ra.left + ra.width * .5, y0 = ra.top + Math.min(ra.height / 2, 24), x1 = rb.left + 14, y1 = rb.top + Math.min(rb.height / 2, 20);
-    const cx = (x0 + x1) / 2, cy = Math.min(y0, y1) - Math.max(24, Math.abs(x1 - x0) * .12);
-    const g = sv('g', {class: 'ms-thread'}, layer); j.nodes.push(g);
-    const p = sv('path', {d: `M${x0.toFixed(1)} ${y0.toFixed(1)} Q${cx.toFixed(1)} ${cy.toFixed(1)} ${x1.toFixed(1)} ${y1.toFixed(1)}`, fill: 'none', style: 'stroke:var(--silver)', 'stroke-width': 1.2, 'stroke-linecap': 'round'}, g);
-    const len = p.getTotalLength(); p.style.strokeDasharray = `${len} ${len}`; p.style.strokeDashoffset = len;
-    const nh = W.RECAP ? (RECAP.ensureCss && RECAP.ensureCss(), RECAP.needleHead(g, x0, y0, 1.2)) : null;
-    if (nh) nh.style.opacity = 0;
-    const t0 = MO.now() + D.anticip;
-    MO.run(v => {
-      if (j.dead) return false;
-      const kk = Math.max(0, Math.min(1, (v - t0) / D.handoff)), k = E.sew(kk);
-      p.style.strokeDashoffset = (len * (1 - k)).toFixed(1);
-      if (nh) {
-        const q = p.getPointAtLength(len * k), q2 = p.getPointAtLength(Math.min(len, len * k + 1));
-        nh.setAttribute('transform', `translate(${q.x.toFixed(1)} ${q.y.toFixed(1)}) rotate(${(Math.atan2(q2.y - q.y, q2.x - q.x) * 180 / Math.PI).toFixed(1)}) scale(1.2)`);
-        nh.style.opacity = v < t0 || kk >= 1 ? 0 : 1;
-      }
-      if (kk >= 1) {              // 线到了：新卡缝一圈（#3），线 --d-fast 淡出
-        j.anims.push(g.animate([{opacity: 1}, {opacity: 0}], {duration: D.fast, easing: EC.out, fill: 'forwards'}));
-        if (b && typeof W.stitch === 'function') W.stitch(b);
-        MO.wait(D.fast).then(() => g.remove());
-        return false;
-      }
-    });
-  } else if (b && typeof W.stitch === 'function') MO.wait(D.anticip + D.handoff).then(() => { if (!j.dead) W.stitch(b); });
-  // 收尾：全部走完后把剪下的旧歌名节点清掉、任务置空（不留看不见的 .ms-ghost）
-  MO.wait(Math.max(D.cut + D.enter, D.anticip + D.handoff + D.fast)).then(() => { if (S.job === j) finishJob(); });
+  if (last && !el.game.hidden) j.anims.push(last.animate(full ? [{opacity: 0, transform: 'translateX(8px)'}, {opacity: 1, transform: 'none'}] : [{opacity: 0}, {opacity: 1}],
+    {duration: full ? D.base : D.lite, delay: D.enterTitleDelay, easing: EC.out, fill: 'backwards'}));
+  linkThread(j, to, L);
+  // 收尾：全部走完后把旧歌名节点、连线清掉，任务置空（不留看不见的节点）
+  MO.wait(Math.max(D.enterTitleDelay + D.enterTitle, D.link)).then(() => { if (S.job === j) finishJob(); });
+}
+// 连线（V4.1 §3）：被点的场景卡右沿中点 → 右栏歌名左侧，三次贝塞尔，--gwen 1.5px 虚线（平针 3 2.4 = 正在生效）+ 两端 6px 方块。
+//   full：--d-link-reveal --ease-link 从左往右揭开（共享时钟上改裁切矩形的宽，逐帧可推进），终点方块在线到达时 --d-fast 淡入（不弹）；
+//         整条在 --d-link 的后 40% 淡出。lite：不揭开，整条只做透明度（--d-lite 进、停、--d-lite 出，总长 --d-link）。off：不画。
+//   不画：< 1100（底栏布局：底栏在卡片区下方，线会横穿一屏卡片，指向也不再是"右栏"）、不在配乐页、卡片不在卡片区可视范围里、窗口隐藏。
+let linkSeq = 0;
+function linkThread(j, to, L) {
+  const layer = $('.mo-layer'), b = document.getElementById('card-' + to), g0 = $('#groups');
+  if (!layer || !b || !g0 || NARROW.matches || !el || el.root.hidden) return null;
+  const rb = b.getBoundingClientRect(), rt = el.title.getBoundingClientRect();
+  if (!visibleIn(rb, g0.getBoundingClientRect()) || !(rt.width > 0)) return null;
+  const x1 = rb.right, y1 = rb.top + rb.height / 2, x2 = rt.left - 10, y2 = rt.top + Math.min(rt.height, 40) / 2;
+  if (x2 - x1 < 24) return null;
+  const dx = Math.max(40, (x2 - x1) * .5), id = 'ms-link-clip-' + (++linkSeq);
+  const g = sv('g', {class: 'ms-link', 'aria-hidden': 'true'}, layer); j.nodes.push(g);
+  const cp = sv('clipPath', {id}, g), cr = sv('rect', {x: x1 - 4, y: Math.min(y1, y2) - 8, width: 0, height: Math.abs(y2 - y1) + 16}, cp);
+  const line = sv('g', {'clip-path': `url(#${id})`}, g);
+  sv('path', {d: `M${x1.toFixed(1)} ${y1.toFixed(1)} C${(x1 + dx).toFixed(1)} ${y1.toFixed(1)} ${(x2 - dx).toFixed(1)} ${y2.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`,
+    fill: 'none', style: 'stroke:var(--gwen)', 'stroke-width': 1.5, 'stroke-dasharray': '3 2.4'}, line);
+  sv('rect', {x: (x1 - 3).toFixed(1), y: (y1 - 3).toFixed(1), width: 6, height: 6, style: 'fill:var(--gwen)'}, line);
+  const end = sv('rect', {x: (x2 - 3).toFixed(1), y: (y2 - 3).toFixed(1), width: 6, height: 6, style: 'fill:var(--gwen)', opacity: 0}, g);
+  const full = L === 'full', span = x2 - x1 + 8, t0 = MO.now(), T = D.link, R = D.linkReveal, fadeAt = T * .6;
+  if (!full) cr.setAttribute('width', span.toFixed(1));
+  S.link = {g, x1, y1, x2, y2};
+  MO.run(v => {
+    if (j.dead || !g.isConnected) return false;
+    const tt = v - t0;
+    if (full) {
+      cr.setAttribute('width', (span * E.link(Math.min(1, tt / R))).toFixed(1));
+      end.setAttribute('opacity', (E.out(Math.max(0, Math.min(1, (tt - R) / D.fast)))).toFixed(3));
+      g.setAttribute('opacity', (1 - E.out(Math.max(0, Math.min(1, (tt - fadeAt) / (T - fadeAt))))).toFixed(3));
+    } else {
+      end.setAttribute('opacity', 1);
+      const op = tt < D.lite ? E.out(tt / D.lite) : tt > T - D.lite ? 1 - E.out((tt - (T - D.lite)) / D.lite) : 1;
+      g.setAttribute('opacity', Math.max(0, Math.min(1, op)).toFixed(3));
+    }
+    if (tt >= T) { g.remove(); return false; }
+  });
+  return g;
 }
 
 // ---------- 状态 ----------
@@ -979,7 +991,7 @@ html:not([data-motion=full]) .ms-needle{transform:translate(calc(var(--nx,0px) -
   #mstrip.gopen .ms-game{opacity:1;visibility:visible;transform:none;transition:opacity var(--d-fast) var(--ease-out),transform var(--d-fast) var(--ease-out)}
   #mstrip.gopen .ms-gbtn{color:var(--text);background:var(--line)}
 }
-.ms-thread{pointer-events:none}
+.ms-link{pointer-events:none}
 /* 卡片光点（George 2026-12-16：卡片外观不改，光点要动）。光斑 = .glow，菱形光点 = .name i（+ 晕 ::after），十字绣 = .xst。
    只动 transform / opacity；正在播放 = 进度 + --beat 驱动（transition:none，--beat 每帧变）；其他卡只在悬停时过渡一次。空闲零循环。 */
 .card .name i{position:relative}
