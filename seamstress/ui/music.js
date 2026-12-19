@@ -11,6 +11,12 @@
 //      横向色带 金→热粉→紫→格温蓝→青（token 提饱和）+ 柱尖提亮 + 场景色轻染；已缝全彩、未缝去饱和 40%。只在 index.html 那一个 rAF 的 MUSIC.tick 里画（full + 放歌）；暂停 / lite / off = 一张定格频谱，变化时补画一次。
 //   5. 没在放歌就整条收起（George 2026-12-17："没进大厅或者主动试听就隐藏"）：grid-template-rows 1fr ↔ 0fr，进 --d-slow、出 --d-base；
 //      收完 hidden + inert + aria-hidden，不占位、不可聚焦。首次加载没在放 = 直接隐藏，不播动画。
+//   6. R-007 B1（V4.1 §4 / §6）：主角条从 #groups 顶上搬进右栏 #rail（≥ 1100 宽：竖排，歌名 → 元信息 → 音浪 → 按钮 → 音量 → 本局时间轴；
+//      < 1100 宽：右栏收成底栏，一行放 标签 / 歌名 / 元信息、按钮、音量图标，本局时间轴收进「本局」按钮的弹层）。出现 / 收起只做透明度
+//      （右栏里不再推开卡片，不用行高动画）；k 行文案「正在播放」（DESIGN-V4 §1）。
+//   7. 配乐音量滑块（DESIGN-V4 §4）：调的是 general.music_volume（内置播放器），和设置 › 声音 同一个值双向同步。拖动 / 点击 / 方向键 / PageUp·PageDown /
+//      Home·End / 滚轮；点喇叭静音、再点恢复静音前的音量（为 0 时恢复到 50）。填充和圆点由同一个 --v 推出（填充 scaleX(--v)、圆点所在层 translateX(--v × 100%)），
+//      填充终点 = 圆点中心（tests/ui/test_volume_slider.py 截图实量）。外接播放器（state.external）时禁用并提示。
 // 档位：full 全部；lite 只有 opacity / 颜色（无飞线、无下扎、无位移），进度按轮询跳；off 瞬时。空闲（没放歌）零循环：这里没有任何常驻订阅。
 'use strict';
 {
@@ -29,7 +35,7 @@ const gsKey = v => { v = +v; if (!isFinite(v)) v = 1; const m = GS.find(([, x]) 
 const gsLabel = v => { const k = gsKey(v); return k === 'custom' ? tr('gs_custom', {n: Math.round((+v || 0) * 100)}) : tr('gs_' + k); };
 
 const S = {playing: '', paused: false, waiting: '', track: '', bpm: 0, pos: 0, dur: 0, at: 0, game: false, segs: [], gameAt: 0,
-           seamW: 0, nx: NaN, k: NaN, glow: NaN, job: null, built: false, vis: false, visSeq: 0};
+           seamW: 0, nx: NaN, k: NaN, glow: NaN, job: null, built: false, vis: false, visSeq: 0, ext: false};
 let el = null;                      // 主角条的节点表
 
 function sceneGroup(id) {
@@ -40,7 +46,7 @@ const sceneName = id => (typeof W.sceneName === 'function' ? W.sceneName(id) : i
 
 // ---------- 主角条 ----------
 function build() {
-  const box = $('#groups'); if (!box) return null;
+  const box = $('#rail') || $('#groups'); if (!box) return null;
   let root = $('#mstrip');
   if (root && el) return el;
   root = h('div', 'ms'); root.id = 'mstrip'; root.setAttribute('role', 'region'); root.dataset.state = 'idle';
@@ -56,7 +62,12 @@ function build() {
   const mg = h('button', 'btn ghost ms-mg'); mg.type = 'button';
   mg.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.6"/></svg><span></span>';
   mg.onclick = () => { if (W.MANAGE) MANAGE.open({how: 'button', from: mg}); };
-  btns.append(pp, sw, mg);
+  // < 1100（底栏）：本局时间轴收进这个按钮的弹层（PM 小项：960 宽也能看到本局）。≥ 1100 时隐藏（时间轴直接在右栏里）
+  const gb = h('button', 'btn ghost ms-gbtn'); gb.type = 'button'; gb.setAttribute('aria-expanded', 'false'); gb.setAttribute('aria-controls', 'ms-game');
+  gb.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 4h8M5.5 8h8M5.5 12h8"/><circle cx="2.6" cy="4" r="1"/><circle cx="2.6" cy="8" r="1"/><circle cx="2.6" cy="12" r="1"/></svg><span></span>';
+  gb.onclick = () => gameOpen(!root.classList.contains('gopen'));
+  btns.append(pp, sw, mg, gb);
+  const vol = buildVol();
   const bar = h('div', 'ms-bar'), p0 = h('span', 'ms-pos'), p1 = h('span', 'ms-dur');
   const seam = h('div', 'ms-seam'), chalk = h('i', 'ms-chalk'), notch = h('i', 'ms-notch'), done = h('i', 'ms-done');
   const nd = sv('svg', {class: 'ms-needle', viewBox: '0 -2 11.2 4', width: 14, height: 5, 'aria-hidden': 'true'});
@@ -66,10 +77,10 @@ function build() {
   seam.append(chalk, notch, done, wave, nd);
   bar.append(p0, seam, p1);
   seam.setAttribute('role', 'progressbar'); seam.setAttribute('aria-valuemin', '0');
-  const game = h('div', 'ms-game'), gk = h('span', 'ms-gk'), segs = h('div', 'ms-segs'); game.append(gk, segs);
-  inner.append(k, btns, tl, meta, bar, game);
-  box.prepend(root);
-  el = {root, inner, k, kk, sc, title, tl, meta, pp, sw, mg, bar, p0, p1, seam, notch, done, nd, wave, wx: wave.getContext('2d'), game, gk, segs};
+  const game = h('div', 'ms-game'), gk = h('span', 'ms-gk'), segs = h('div', 'ms-segs'); game.append(gk, segs); game.id = 'ms-game';
+  inner.append(k, btns, tl, meta, bar, vol.root, game);
+  box.append(root);
+  el = {root, inner, k, kk, sc, title, tl, meta, pp, sw, mg, gb, bar, p0, p1, seam, notch, done, nd, wave, wx: wave.getContext('2d'), game, gk, segs, vol};
   if (W.ResizeObserver) new ResizeObserver(() => { S.seamW = seam.clientWidth; S.nx = NaN; layoutNotches(); paintProgress(); fitSegs(); waveFit(); waveStill(true); }).observe(seam);
   S.built = true;
   return el;
@@ -84,6 +95,8 @@ function render() {
   e.root.setAttribute('aria-label', tr('now_sewing'));
   e.mg.lastChild.textContent = tr('manage_scenes'); e.mg.setAttribute('aria-label', tr('manage_scenes')); e.mg.title = tr('manage_tip');
   e.gk.textContent = tr('this_game');
+  setT(e.gb.lastChild, tr('this_game')); e.gb.title = tr('ms_game_tip');
+  volRender();
   const m = (typeof moments !== 'undefined' ? moments : {})[S.playing] || {};
   setT(e.kk, S.paused ? tr('ms_paused') : S.waiting ? tr('ms_waiting', {x: sceneName(S.waiting)}) : tr('now_sewing'));
   setT(e.sc, [sceneGroup(S.playing), sceneName(S.playing)].filter(Boolean).join(' · '));
@@ -107,14 +120,16 @@ function render() {
   layoutNotches(); paintProgress(true);
   if (!waveLive()) waveStill(); else if (!WV.last) waveStill(true);     // 在放但 rAF 还没来（别的屏 / 模态框挡着）：先垫一帧静态，不留空白缝线
 }
-// 显示 / 收起（SKILL §3.2 进比出慢）：full = 行高 0fr ↔ 1fr + 外边距（--d-slow 进 / --d-base 出，--ease-out）+ 内容淡入淡出；
-// lite = 只有透明度（--d-lite），版面瞬时；off = 瞬时。收起一开始就 inert + aria-hidden，收完 hidden（不占位）。中途反向 = CSS 过渡从当前值折返。
+// 显示 / 收起（SKILL §3.2 进比出慢）。R-007 B1：主角条在右栏 / 底栏里，出现不推开任何东西，只做透明度：
+// full = 进 --d-slow（晚 --stagger）、出 --d-base（内容 --d-fast 先淡）；lite = --d-lite；off = 瞬时。收起一开始就 inert + aria-hidden，收完 hidden。
+// 右栏 .playing：≥ 1100 时右栏的空闲说明淡出 / 淡入；< 1100 时没在放歌整条底栏不出现。中途反向 = CSS 过渡从当前值折返。
 function setVis(on) {
-  const r = el.root;
+  const r = el.root, rail = r.parentElement && r.parentElement.id === 'rail' ? r.parentElement : null;
   if (on === S.vis) return;
   S.vis = on; const seq = ++S.visSeq, L = lvl();
   if (on) {
     r.inert = false; r.removeAttribute('aria-hidden');
+    if (rail) rail.classList.add('playing');
     if (r.hidden) { r.hidden = false; if (S.seen && L !== 'off') void r.offsetHeight; }     // 从 display:none 出来：先按收起态排一次版，过渡才有起点
     if (!S.seen || L === 'off') { r.classList.add('ms-snap'); r.classList.add('on'); void r.offsetHeight; r.classList.remove('ms-snap'); }
     else {
@@ -124,16 +139,17 @@ function setVis(on) {
         S.job = {anims: [el.title.animate([{clipPath: 'inset(0 100% 0 0)'}, {clipPath: 'inset(0 0 0 0)'}], {duration: D.enter, delay: D.anticip, easing: EC.emph, fill: 'backwards'})], nodes: [], dead: false};
       }
     }
-    S.seamW = el.seam.clientWidth; S.nx = NaN; waveFit();
+    S.seamW = el.seam.clientWidth; S.nx = NaN; waveFit(); volFit();
   } else {
     const hadFocus = r.contains(document.activeElement);
     r.inert = true; r.setAttribute('aria-hidden', 'true');
+    gameOpen(false);
     if (hadFocus) {                 // 焦点在主角条里（如刚按了暂停）：别掉回 <body>，交给第一张场景卡（没有就是 #groups）
       const g = $('#groups'), c = g && g.querySelector('.card button:not([disabled])');
       const to = c || g; if (to) { if (!c && !to.hasAttribute('tabindex')) to.setAttribute('tabindex', '-1'); to.focus({preventScroll: true}); }
     }
     finishJob();
-    const done = () => { if (seq === S.visSeq) { r.hidden = true; } };
+    const done = () => { if (seq === S.visSeq) { r.hidden = true; if (rail) rail.classList.remove('playing'); } };
     if (L === 'off' || !S.seen) { r.classList.add('ms-snap'); r.classList.remove('on'); void r.offsetHeight; r.classList.remove('ms-snap'); done(); }
     else { r.classList.remove('on'); MO.wait(L === 'full' ? D.base : D.lite).then(done); }
   }
@@ -340,30 +356,147 @@ function waveStill(force) {        // 不在动的时候：状态 / 尺寸 / 分
 function renderSegs() {
   if (!el) return;
   const show = S.segs.length > 0 && (S.game || !!S.playing);
-  el.game.hidden = !show;
-  if (!show) return;
+  el.game.hidden = !show; el.root.classList.toggle('has-game', show);
+  if (!show) { gameOpen(false); return; }
   if (el.segs.childElementCount === segCount(S.segs.length)) { fitSegs(); return; }
   el.segs.textContent = '';
   S.segs.forEach((g, i) => {
     if (i) el.segs.append(h('i', 'ms-dash'));
     const s = h('span', 'ms-seg'); s.style.setProperty('--sc', (typeof COLOR !== 'undefined' && COLOR[g.id]) || 'var(--silver)');
-    s.append(h('b', null, sceneName(g.id)), h('span', 'ms-tt', mmss(g.t))); el.segs.append(s);
+    s.append(h('span', 'ms-tt', mmss(g.t)), h('b', null, sceneName(g.id))); el.segs.append(s);
   });
   fitSegs();
 }
 const segCount = n => (n ? 2 * n - 1 : 0);
-function fitSegs() {                // 超出宽度：左侧折叠成"… 前 N 段"
+// R-007 B1：本局时间轴竖排（右栏 / 底栏弹层同一份），最多显示最近 6 段（窗口高 ≥ 960 时 9 段，V4.1 §4）；更早的折成"… 前 N 段"放在最上面
+const segMax = () => (innerHeight >= 960 ? 9 : 6);
+function fitSegs() {
   if (!el || el.game.hidden) return;
   const box = el.segs; box.querySelectorAll('.ms-fold').forEach(n => n.remove());
-  [...box.children].forEach(n => { n.hidden = false; });
-  let hid = 0;
-  const kids = [...box.children];
-  for (let i = 0; box.scrollWidth > box.clientWidth + 1 && i < kids.length - 1; i++) {
-    kids[i].hidden = true; if (kids[i].classList.contains('ms-seg')) hid++;
-  }
-  if (hid) { const f = h('span', 'ms-fold', tr('game_folded', {n: hid})); box.prepend(f); for (let i = 0; box.scrollWidth > box.clientWidth + 1 && i < kids.length - 1; i++) { if (!kids[i].hidden) { kids[i].hidden = true; if (kids[i].classList.contains('ms-seg')) hid++; } } f.textContent = tr('game_folded', {n: hid}); }
+  const kids = [...box.children], segs = kids.filter(n => n.classList.contains('ms-seg')), hid = Math.max(0, segs.length - segMax());
+  kids.forEach(n => { n.hidden = false; });
+  segs.forEach((n, i) => n.classList.toggle('ms-first', i === hid));
+  if (!hid) return;
+  const cut = kids.indexOf(segs[hid]);
+  for (let i = 0; i < cut; i++) kids[i].hidden = true;     // 被折掉的段和它后面那道连线
+  box.prepend(h('span', 'ms-fold', tr('game_folded', {n: hid})));
 }
+// < 1100 底栏：「本局」按钮的弹层。Esc / 点弹层外 / 切屏 / 主角条收起 = 关；焦点在弹层里时关掉还回按钮
+function gameOpen(on) {
+  if (!el) return;
+  on = !!on && !el.game.hidden;
+  if (el.root.classList.contains('gopen') === on) return;
+  el.root.classList.toggle('gopen', on); el.gb.setAttribute('aria-expanded', String(on));
+  if (on) fitSegs();
+}
+document.addEventListener('pointerdown', e => { if (el && el.root.classList.contains('gopen') && !el.game.contains(e.target) && !el.gb.contains(e.target)) gameOpen(false); }, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && el && el.root.classList.contains('gopen')) { e.stopPropagation(); const back = el.game.contains(document.activeElement); gameOpen(false); if (back || document.activeElement === el.gb) el.gb.focus(); } }, true);
 
+// ---------- 配乐音量（DESIGN-V4 §4，R-007 B1） ----------
+// V.v = 滑块位置（0–1，静音时也保留）；V.muted = 静音（实际音量 0）；V.pre = 静音前的音量（localStorage 记住，重启后点喇叭也能恢复）。
+// 生效：拖动 / 按键 / 滚轮时每 LIVE_MS 至多发一次 music_volume_live（后端只改内存里的值，内置播放器下一次循环就用上）；
+// 停手后（松开指针，或按键 / 滚轮停 --d-doherty）再 settings_patch 落盘一次。设置 › 声音 的滑条改了 → MUSIC.volSync(v)。
+const LIVE_MS = 60;                 // DESIGN-V4 §4："拖动时节流到 60ms 调一次"（是节流间隔，不是动画时长）
+const STEP = .05, PAGE = .1, PRE_KEY = 'music_vol_premute';
+const V = {v: .8, muted: false, pre: NaN, drag: false, sent: NaN, liveAt: 0, liveT: 0, saveT: 0, synced: false, touched: false};
+try { const p = parseFloat(localStorage.getItem(PRE_KEY)); if (p > 0 && p <= 1) V.pre = p; } catch (_) {}
+const SPK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path class="sp" d="M2.5 6.2h2.6L8.6 3.4v9.2L5.1 9.8H2.5z"/><path class="wv" d="M10.8 6a2.8 2.8 0 0 1 0 4M12.6 4.4a5 5 0 0 1 0 7.2"/><path class="mx" d="M10.6 6.1l3.6 3.8M14.2 6.1l-3.6 3.8"/></svg>';
+function buildVol() {
+  const root = h('div', 'ms-vol'), mute = h('button', 'ms-mute'), pop = h('div', 'ms-vpop'), trk = h('div', 'ms-vtr');
+  mute.type = 'button'; mute.innerHTML = SPK;
+  trk.tabIndex = 0; trk.setAttribute('role', 'slider'); trk.setAttribute('aria-valuemin', '0'); trk.setAttribute('aria-valuemax', '100');
+  const fl = h('i', 'ms-vfl'), thw = h('i', 'ms-vthw'), th = h('i', 'ms-vth'), tip = h('span', 'ms-vtip');
+  thw.append(th, tip); trk.append(h('i', 'ms-vln'), fl, thw); pop.append(trk);
+  const pct = h('span', 'ms-vpct');
+  root.append(mute, pop, pct);
+  const fromX = x => { const r = trk.getBoundingClientRect(); return r.width > 0 ? (x - r.left) / r.width : V.v; };
+  trk.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || root.classList.contains('dis')) return;
+    e.preventDefault(); trk.focus({preventScroll: true});
+    try { trk.setPointerCapture(e.pointerId); } catch (_) {}
+    V.drag = true; root.classList.add('drag'); volSet(fromX(e.clientX), 'drag');
+  });
+  trk.addEventListener('pointermove', e => { if (V.drag) volSet(fromX(e.clientX), 'drag'); });
+  const up = () => { if (!V.drag) return; V.drag = false; root.classList.remove('drag'); volCommit(); };
+  trk.addEventListener('pointerup', up); trk.addEventListener('pointercancel', up); trk.addEventListener('lostpointercapture', up);
+  root.addEventListener('wheel', e => {
+    if (root.classList.contains('dis') || !e.deltaY) return;
+    e.preventDefault(); volSet(V.cur() + (e.deltaY < 0 ? STEP : -STEP), 'wheel');
+  }, {passive: false});
+  trk.addEventListener('keydown', e => {
+    const k = e.key, d = {ArrowRight: STEP, ArrowUp: STEP, ArrowLeft: -STEP, ArrowDown: -STEP, PageUp: PAGE, PageDown: -PAGE}[k];
+    let v = null;
+    if (d !== undefined) v = V.cur() + d; else if (k === 'Home') v = 0; else if (k === 'End') v = 1;
+    if (v == null) return;
+    e.preventDefault(); volSet(v, 'key');
+  });
+  mute.addEventListener('click', () => volMute());
+  return {root, mute, pop, trk, fl, thw, th, tip, pct};
+}
+V.cur = () => (V.muted ? 0 : V.v);
+const q5 = v => Math.round(Math.max(0, Math.min(1, v)) * 100) / 100;    // 百分之一精度（设置页滑条也是整百分比）
+// how：drag / key / wheel / mute / sync（来自设置页）/ init（来自 SET）
+function volSet(v, how) {
+  v = q5(v);
+  V.touched = true;
+  if (how !== 'mute' && how !== 'init') {         // 用户自己定了一个值（含拖到 0）：静音前的记忆作废，之后点喇叭 = 0 时恢复到 50
+    V.muted = v === 0; V.v = v; V.pre = NaN;
+    try { localStorage.removeItem(PRE_KEY); } catch (_) {}
+  }
+  volPaint();
+  if (how === 'sync' || how === 'init') return;
+  volLive();
+  if (how !== 'drag') { clearTimeout(V.saveT); V.saveT = setTimeout(volCommit, D.doherty); }
+}
+function volMute() {
+  if (!el || el.vol.root.classList.contains('dis')) return;
+  if (V.muted || V.v === 0) {                    // 恢复：静音前的音量；没有（或本来就是 0）→ 50
+    const back = V.pre > 0 ? V.pre : V.v > 0 ? V.v : .5;
+    V.muted = false; V.v = back;
+  } else { V.pre = V.v; V.muted = true; }
+  try { if (V.muted) localStorage.setItem(PRE_KEY, String(V.pre)); } catch (_) {}
+  volSet(V.v, 'mute'); volCommit();
+}
+function volLive() {                             // 节流：最多每 LIVE_MS 一次，最后一次一定发出
+  const now = performance.now(), wait = V.liveAt + LIVE_MS - now;
+  clearTimeout(V.liveT);
+  const go = () => { V.liveAt = performance.now(); const v = V.cur(); if (v === V.sent) return; V.sent = v; if (typeof api === 'function') api('music_volume_live', {value: v}).catch(() => {}); };
+  if (wait <= 0) go(); else V.liveT = setTimeout(go, wait);
+}
+function volCommit() {
+  clearTimeout(V.saveT);
+  const v = V.cur();
+  if (typeof SET !== 'undefined' && SET && SET.general) {
+    if (SET.general.music_volume === v) return;
+    SET.general.music_volume = v;
+  }
+  volLive();
+  const rng = document.getElementById('set-music-vol'); if (rng && rng._set) rng._set(v);   // 设置页开着：它的滑条跟着走（不触发它的保存）
+  if (typeof api === 'function') api('settings_patch', {path: 'general.music_volume', value: v}).catch(() => {});
+}
+// 设置 › 声音 的滑条改了：这边跟着画，并且立刻生效（设置页自己 600ms 后落盘）
+function volSync(v) { volSet(v, 'sync'); V.sent = NaN; volLive(); }
+function volRender() {                           // 每次 state：同步 SET 里的值（还没碰过时）、外接播放器禁用
+  if (!el) return;
+  const g = typeof SET !== 'undefined' && SET && SET.general;
+  if (g && !V.touched && !V.synced && g.music_volume != null) { V.synced = true; const v = +g.music_volume; if (isFinite(v)) { V.muted = v === 0; V.v = v === 0 ? (V.pre > 0 ? V.pre : 0) : v; } }
+  const e = el.vol, dis = !!S.ext;
+  e.root.classList.toggle('dis', dis);
+  e.trk.setAttribute('aria-label', tr('vol_label')); e.trk.setAttribute('aria-disabled', String(dis));
+  e.root.title = dis ? tr('vol_ext') : '';
+  volPaint();
+}
+function volPaint() {
+  if (!el) return;
+  const e = el.vol, v = V.cur(), p = Math.round(v * 100);
+  e.root.style.setProperty('--v', v);
+  e.root.classList.toggle('muted', V.muted);
+  setT(e.pct, String(p)); setT(e.tip, String(p));
+  e.trk.setAttribute('aria-valuenow', String(p)); e.trk.setAttribute('aria-valuetext', p + '%');
+  const ml = tr(V.muted ? 'vol_unmute' : 'vol_mute');
+  e.mute.setAttribute('aria-label', ml); e.mute.title = ml; e.mute.setAttribute('aria-pressed', String(V.muted));
+}
+function volFit() {}
 // ---------- 换场景：接棒 ----------
 function finishJob() {
   const j = S.job; if (!j) return;
@@ -438,7 +571,7 @@ function onState(s) {
   const changed = (s.playing || '') !== prev;
   S.prevTitle = el ? el.title.textContent : '';
   S.playing = s.playing || ''; S.paused = !!s.paused; S.waiting = s.waiting || ''; S.track = s.track || '';
-  S.bpm = s.bpm || 0;
+  S.bpm = s.bpm || 0; S.ext = !!s.external;
   const dur = +s.dur || 0, pos = +s.pos || 0;
   S.dur = dur; S.pos = pos; S.at = now;
   if (changed && S.playing && S.game) S.segs.push({id: S.playing, t: (now - (S.gameAt || now)) / 1000});
@@ -462,42 +595,42 @@ function tick(now, a) {
 
 const css = document.createElement('style'); css.id = 'music-css';
 css.textContent = `
-/* 外层只管"占不占位"：grid-template-rows 0fr ↔ 1fr + 外边距（收起 = 0 占位）；内层 .ms-in 是原来那块布（底色、内边距、下边线）。
-   进 = --d-slow（内容淡入晚 --stagger），出 = --d-base（内容 --d-fast 先淡）；占位用 --ease-sew（--ease-in-out 实测中段一帧推 69px，太陡；--ease-out 头 32ms 就推一半），内容透明度 --ease-out（SKILL §3.2 进比出慢）。 */
-#mstrip{--ms-c:var(--gold);position:relative;z-index:3;display:grid;grid-template-rows:0fr;margin:0 -26px 0;
-  transition:grid-template-rows var(--d-base) var(--ease-sew),margin-top var(--d-base) var(--ease-sew),margin-bottom var(--d-base) var(--ease-sew)}
-#mstrip.on{grid-template-rows:1fr;margin:-22px -26px 18px;
-  transition:grid-template-rows var(--d-slow) var(--ease-sew),margin-top var(--d-slow) var(--ease-sew),margin-bottom var(--d-slow) var(--ease-sew)}
+/* R-007 B1：主角条在右栏 #rail 里（≥ 1100 竖排）/ 底栏（< 1100 横排）。出现 / 收起只做透明度：进 --d-slow（晚 --stagger），出 --d-fast（SKILL §3.2 进比出慢）。 */
+#mstrip{--ms-c:var(--gold);position:relative;z-index:1}
 #mstrip[hidden]{display:none}
-.ms-clip{min-height:0;overflow:hidden}
-.ms-in{padding:14px 26px 12px;display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:16px;row-gap:2px;align-items:center;
-  background:linear-gradient(180deg,color-mix(in srgb,var(--bg) 96%,transparent),color-mix(in srgb,var(--bg) 90%,transparent));border-bottom:1px solid var(--line);
-  opacity:0;transition:opacity var(--d-fast) var(--ease-out)}
+.ms-in{position:relative;display:flex;flex-direction:column;padding:20px 22px 18px;opacity:0;transition:opacity var(--d-fast) var(--ease-out)}
 #mstrip.on .ms-in{opacity:1;transition:opacity var(--d-slow) var(--ease-out) var(--stagger)}
-html[data-motion=lite] #mstrip{grid-template-rows:1fr;margin:-22px -26px 18px;transition:none}
 html[data-motion=lite] .ms-in,html[data-motion=lite] #mstrip.on .ms-in{transition:opacity var(--d-lite) var(--ease-out)}
-html[data-motion=off] #mstrip,html[data-motion=off] .ms-in,html[data-motion=off] #mstrip.on .ms-in,#mstrip.ms-snap,#mstrip.ms-snap .ms-in{transition:none}
-@container (min-height:600px){#mstrip{position:sticky;top:-22px}}
+html[data-motion=off] .ms-in,html[data-motion=off] #mstrip.on .ms-in,#mstrip.ms-snap .ms-in{transition:none}
 .ms-in>*{min-width:0}
-.ms-k{grid-column:1;display:flex;align-items:center;gap:8px;font-size:var(--fs-sm);line-height:1.3;color:var(--muted)}
+/* 右栏里的顺序（DOM 顺序给读屏：标签 → 按钮 → 歌名 …；看的顺序按 V4.1：歌名在上、控制在音浪下面） */
+.ms-k{order:0}.ms-t{order:1}.ms-m{order:2}.ms-bar{order:3}.ms-btns{order:4}.ms-vol{order:5}.ms-game{order:6}
+.ms-k{display:flex;align-items:center;gap:8px;font-size:var(--fs-sm);line-height:1.3;color:var(--muted)}
 :lang(zh) .ms-k{letter-spacing:.08em}
-.ms-dia{width:8px;height:8px;border-radius:2px;transform:rotate(45deg);background:var(--ms-c);flex:none}
-.ms-sc{color:var(--text-2)}
+.ms-kk{color:var(--gold);font-weight:var(--fw-medium);white-space:nowrap}
+.ms-dia{width:8px;height:8px;border-radius:0;transform:rotate(45deg) scale(.86);background:var(--ms-c);flex:none}
+.ms-sc{color:var(--text-2);min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ms-sc:not(:empty)::before{content:"·";margin-right:8px;color:var(--faint)}
-.ms-btns{grid-column:2;grid-row:1 / span 3;display:flex;align-items:center;gap:8px}
+.ms-t{position:relative;margin:12px 0 4px;min-width:0}
+.ms-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:var(--fs-4xl);font-weight:800;line-height:1.2;overflow-wrap:anywhere}
+.ms-ghost{position:absolute;left:0;right:0;top:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:var(--fs-4xl);font-weight:800;line-height:1.2;overflow-wrap:anywhere;pointer-events:none}
+.ms-m{font-size:var(--fs-md);line-height:1.4;color:var(--text-2);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ms-m:empty{display:none}
+.ms-btns{display:flex;align-items:center;gap:8px;margin-top:14px}
 .ms-btns .btn{padding:7px 12px;white-space:nowrap}
 .ms-pp{min-width:40px;font-size:var(--fs-sm);letter-spacing:0}
+.ms-sw{flex:1}
 .ms-mg{display:inline-flex;align-items:center;gap:6px;color:var(--text-2)}
 .ms-mg svg{width:15px;height:15px;flex:none;fill:none;stroke:var(--chalk);stroke-width:1.4;stroke-dasharray:2.4 2}
-.ms-t{grid-column:1;position:relative;display:flex;align-items:center;gap:10px;min-width:0}
-.ms-title{font-size:var(--fs-4xl);font-weight:800;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.ms-ghost{position:absolute;left:0;top:0;font-size:var(--fs-4xl);font-weight:800;line-height:1.2;white-space:nowrap;pointer-events:none}
-.ms-m{grid-column:1;font-size:var(--fs-md);line-height:1.4;color:var(--text-2);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ms-m:empty{display:none}
-.ms-bar{grid-column:1 / -1;display:flex;align-items:flex-end;gap:10px;margin-top:2px;max-width:1400px;font:var(--fs-sm)/1 var(--mono);color:var(--muted);font-variant-numeric:tabular-nums}
+.ms-gbtn{display:none;align-items:center;gap:6px;color:var(--text-2)}
+.ms-gbtn svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round}
+.ms-gbtn svg circle{fill:currentColor;stroke:none}
+.ms-bar{display:flex;align-items:flex-end;gap:10px;margin-top:14px;font:var(--fs-sm)/1 var(--mono);color:var(--muted);font-variant-numeric:tabular-nums}
 .ms-bar[hidden]{display:none}
-.ms-pos,.ms-dur{flex:none;min-width:34px;margin-bottom:calc(60px - var(--wv-cy,30px) - 6px)}   /* 时间字的中线对齐缝线（音浪中线） */.ms-dur{text-align:right}
-.ms-seam{position:relative;flex:1;height:60px;min-width:0}   /* DJ 音浪：镜像柱以 y = --wv-cy（30px）的缝线为中线上下长，底边 3px 卷尺刻口 */
+/* 右栏里音浪占满整宽（V4.1：波形在上，时间在下面两端）；时间字是第二行 */
+.ms-bar{flex-wrap:wrap;row-gap:6px}
+.ms-pos,.ms-dur{flex:none;min-width:34px;order:1}.ms-dur{text-align:right;margin-left:auto}
+.ms-seam{position:relative;flex:1 1 100%;order:0;height:60px;min-width:0}   /* DJ 音浪：镜像柱以 y = --wv-cy（30px）的缝线为中线上下长，底边 3px 卷尺刻口 */
 .ms-chalk{position:absolute;left:0;right:0;top:calc(var(--wv-cy,30px) - 1px);height:2px;opacity:.22;background:var(--chalk)}   /* 粉笔引线：柱子之间露出的那道淡实线 */
 /* 每小节一个刻口：在缝线下沿，像软尺的刻度，不和音浪抢 */
 .ms-notch{position:absolute;left:0;right:0;bottom:0;height:3px;opacity:.85;background:repeating-linear-gradient(90deg,var(--silver-lo) 0 1px,transparent 1px var(--bar,40px))}
@@ -510,19 +643,73 @@ html:not([data-motion=full]) .ms-needle{transform:translate(calc(var(--nx,0px) -
 .ms-needle .nb{fill:var(--silver);stroke:var(--silver-lo);stroke-width:.4}.ms-needle .ne{fill:var(--bg-deep)}.ms-needle .nt{fill:var(--mist)}
 .ms-seam.ind .ms-done{display:none}
 .ms-seam.ind .ms-needle,.ms-bar.ind .ms-pos{visibility:hidden}   /* 不知道时长（外部播放器）：没有位置可指，针和 0:00 都不画 */
-.ms-game{grid-column:1 / -1;display:flex;align-items:center;gap:10px;margin-top:6px;font-size:var(--fs-sm);color:var(--muted);min-width:0}
+/* ---- 配乐音量（DESIGN-V4 §4）：喇叭 · 轨道 · 数值。填充和圆点只由 --v 推出：填充 scaleX(--v)，圆点所在层（和轨道等宽）translateX(--v × 100%)，
+   圆点中心在这一层的左边线上 → 填充终点 = 圆点中心（像素实测见 tests/ui/test_volume_slider.py）。只动 transform。 ---- */
+.ms-vol{--v:.8;display:flex;align-items:center;gap:10px;margin-top:12px;color:var(--muted)}
+.ms-mute{flex:none;width:28px;height:28px;display:grid;place-items:center;border-radius:var(--r-sm);color:var(--text-2);transition:color var(--d-fast) var(--ease-out)}
+.ms-mute:hover{color:var(--text)}
+.ms-mute:focus-visible,.ms-vtr:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
+.ms-mute svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+.ms-mute .mx{display:none}
+.ms-vol.muted .ms-mute .wv{display:none}.ms-vol.muted .ms-mute .mx{display:inline}
+.ms-vpop{flex:1;min-width:0}
+.ms-vtr{position:relative;height:20px;cursor:pointer;touch-action:none;outline:none}
+.ms-vln,.ms-vfl{position:absolute;left:0;right:0;top:9px;height:2px;border-radius:var(--r-pill)}
+.ms-vln{background:var(--line-strong)}
+.ms-vfl{background:var(--text-2);transform-origin:0 50%;transform:scaleX(var(--v));transition:background-color var(--d-fast) var(--ease-out)}
+.ms-vthw{position:absolute;left:0;top:0;width:100%;height:100%;transform:translateX(calc(var(--v) * 100%));pointer-events:none}
+.ms-vth{position:absolute;left:-6px;top:4px;width:12px;height:12px;border-radius:var(--r-pill);background:var(--text);transform:scale(.75);
+  transition:transform var(--d-instant) var(--ease-out),background-color var(--d-fast) var(--ease-out)}
+.ms-vtip{position:absolute;left:0;bottom:20px;padding:3px 6px;border-radius:var(--r-sm);background:var(--text);color:var(--bg);font-size:var(--fs-xs);font-weight:var(--fw-medium);
+  font-variant-numeric:tabular-nums;white-space:nowrap;transform:translateX(-50%);opacity:0;pointer-events:none;transition:opacity var(--d-fast) var(--ease-out)}
+.ms-vtr:hover .ms-vth,.ms-vol.drag .ms-vth,.ms-vtr:focus-visible .ms-vth{transform:none}
+.ms-vtr:hover .ms-vfl,.ms-vol.drag .ms-vfl{background:var(--gwen)}
+.ms-vol.drag .ms-vtip,.ms-vtr:focus-visible .ms-vtip{opacity:1}
+.ms-vol.muted .ms-vfl,.ms-vol.muted .ms-vth{background:var(--faint)}
+.ms-vpct{flex:none;min-width:30px;text-align:right;font-size:var(--fs-sm);font-family:var(--mono);font-variant-numeric:tabular-nums;color:var(--muted)}
+.ms-vol.dis{opacity:.38}
+.ms-vol.dis .ms-mute,.ms-vol.dis .ms-vtr{pointer-events:none}
+/* ---- 本局时间轴（竖排；V4.1：节点之间用缝线连起来，当前节点实心） ---- */
+.ms-game{display:flex;flex-direction:column;gap:10px;margin:18px -22px 0;padding:14px 22px 0;border-top:1px solid var(--line);font-size:var(--fs-sm);color:var(--muted);min-width:0}
 .ms-game[hidden]{display:none}
-.ms-gk{flex:none;color:var(--text-2)}
-.ms-segs{display:flex;align-items:center;gap:8px;min-width:0;flex:1;overflow:hidden;white-space:nowrap}
-.ms-seg{display:inline-flex;align-items:baseline;gap:6px;flex:none}
-.ms-seg b{font-weight:var(--fw-medium);color:var(--text-2)}
+.ms-gk{flex:none;color:var(--text-2);font-weight:var(--fw-medium)}
+:lang(zh) .ms-gk{letter-spacing:.14em}
+.ms-segs{display:flex;flex-direction:column;min-width:0;padding-left:16px}
+.ms-seg{position:relative;display:flex;align-items:baseline;gap:12px;padding:4px 0;min-width:0}
+.ms-seg::before{content:"";position:absolute;left:-16px;top:10px;width:7px;height:7px;box-shadow:var(--ring-2);background:var(--bg)}
+.ms-seg:last-child::before{background:var(--ms-c);box-shadow:none}
+.ms-seg b{font-weight:var(--fw-medium);color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .ms-seg:last-child b{color:var(--text)}
-.ms-seg .ms-tt{font-family:var(--mono);font-variant-numeric:tabular-nums;color:var(--muted)}   /* qa-1 #9：--faint 只有 2.6–3.0:1，可读文字一律 --muted */
-.ms-dash{flex:none;width:18px;height:0;border-top:1px dashed var(--silver-lo);opacity:.8}
+.ms-seg .ms-tt{flex:none;width:40px;font-family:var(--mono);font-variant-numeric:tabular-nums;color:var(--muted)}   /* qa-1 #9：--faint 只有 2.6–3.0:1，可读文字一律 --muted */
+.ms-dash{display:none}   /* 横排时代的段间连线；竖排时连线是每段节点上方的 ::after */
+.ms-seg:not(.ms-first)::after{content:"";position:absolute;left:-13px;top:-9px;height:19px;border-left:1px dashed var(--silver-lo);opacity:.8}
 .ms-seg[hidden],.ms-dash[hidden]{display:none}
-.ms-fold{flex:none;color:var(--muted)}
+.ms-fold{flex:none;color:var(--muted);padding:0 0 4px}
 #mstrip[data-state=pause] .ms-title{color:var(--text-2)}
-@container (max-width:1000px){.ms-title,.ms-ghost{font-size:24px}.ms-mg span{display:none}.ms-btns .btn{padding:7px 10px}}
+/* ---- < 1100：底栏（V4.1 §6）。一行：标签 / 歌名（22px 单行）/ 元信息 · 按钮 · 音量图标；音浪隐藏；本局进「本局」按钮弹层 ---- */
+@media (max-width:1099px){
+  .ms-in{display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"k b v" "t b v" "m b v";column-gap:16px;row-gap:2px;align-items:center;padding:10px 20px 20px}   /* 下边多留 10px：页脚上缘的蕾丝花边挂进来 10px */
+  .ms-k{grid-area:k}.ms-t{grid-area:t;margin:0}.ms-m{grid-area:m;font-size:var(--fs-sm)}
+  .ms-btns{grid-area:b;margin:0}.ms-vol{grid-area:v;margin:0}
+  .ms-title,.ms-ghost{font-size:var(--fs-3xl);-webkit-line-clamp:1;white-space:nowrap;text-overflow:ellipsis;display:block}
+  .ms-bar{display:none}
+  .ms-mg span{display:none}
+  #mstrip.has-game .ms-gbtn{display:inline-flex}
+  .ms-vpct{display:none}
+  /* 音量收成喇叭：悬停 / 聚焦 / 拖动时在上方弹出横向轨道 */
+  .ms-vol{position:static}
+  .ms-vpop{position:absolute;right:12px;bottom:calc(100% + 8px);width:180px;flex:none;padding:10px 14px;border-radius:var(--r-md);background:var(--surface-3);box-shadow:var(--ring-2),var(--sh-2);
+    opacity:0;visibility:hidden;transform:translateY(4px);transition:opacity var(--d-fast) var(--ease-out),transform var(--d-fast) var(--ease-out),visibility 0s linear var(--d-fast)}
+  .ms-vpop::after{content:"";position:absolute;left:0;right:0;top:100%;height:48px}   /* 看不见的桥：指针从喇叭移到弹层的路上不算离开 */
+  .ms-vol:hover .ms-vpop,.ms-vol:focus-within .ms-vpop,.ms-vol.drag .ms-vpop{opacity:1;visibility:visible;transform:none;transition:opacity var(--d-fast) var(--ease-out),transform var(--d-fast) var(--ease-out)}
+  .ms-vol.dis .ms-vpop{display:none}
+  /* 本局弹层：按钮上方，右对齐 */
+  .ms-game{position:absolute;right:20px;bottom:calc(100% + 8px);width:min(340px,calc(100vw - 40px));max-height:min(420px,60vh);overflow:auto;margin:0;padding:14px 16px;
+    border:0;border-radius:var(--r-md);background:var(--surface-3);box-shadow:var(--ring-2),var(--sh-2);opacity:0;visibility:hidden;transform:translateY(4px);
+    transition:opacity var(--d-fast) var(--ease-out),transform var(--d-fast) var(--ease-out),visibility 0s linear var(--d-fast)}
+  #mstrip.gopen .ms-game{opacity:1;visibility:visible;transform:none;transition:opacity var(--d-fast) var(--ease-out),transform var(--d-fast) var(--ease-out)}
+  #mstrip.gopen .ms-gbtn{color:var(--text);background:var(--line)}
+}
 .ms-thread{pointer-events:none}
 /* 卡片光点（George 2026-12-16：卡片外观不改，光点要动）。光斑 = .glow，菱形光点 = .name i（+ 晕 ::after），十字绣 = .xst。
    只动 transform / opacity；正在播放 = 进度 + --beat 驱动（transition:none，--beat 每帧变）；其他卡只在悬停时过渡一次。空闲零循环。 */
@@ -548,8 +735,10 @@ html[data-motion=off] .card.active .glow{transform:scale(1.6)}
 `;
 document.head.append(css);
 document.addEventListener('i18n:applied', () => { WV.col = null; if (el) { el.segs.textContent = ''; render(); } });   // 换语言 / 主题后重读针脚颜色
-document.addEventListener('nav:change', finishJob);
+document.addEventListener('nav:change', () => { finishJob(); gameOpen(false); });
+addEventListener('resize', () => { if (el && el.root.classList.contains('gopen') && innerWidth >= 1100) gameOpen(false); fitSegs(); });
 build(); render();
 
-W.MUSIC = {onState, onCards, tick, beatEls: () => (el && S.playing ? [el.nd] : []), gsKey, gsLabel, GS, _S: S, _WV: WV};
+W.MUSIC = {onState, onCards, tick, beatEls: () => (el && S.playing ? [el.nd] : []), gsKey, gsLabel, GS, _S: S, _WV: WV,
+  volSync, volMute, _V: V, gameOpen};
 }

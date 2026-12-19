@@ -704,6 +704,33 @@ header{gap:16px}
   background:linear-gradient(90deg,rgba(157,184,255,.22),rgba(255,179,207,.18));border-bottom:1px solid rgba(157,184,255,.35)}
 #upd.on{display:flex}
 #upd .m{flex:1}
+/* ---------- R-007 B1：外壳（V4.1 顶栏页签 · 右栏 · 窄窗底栏）。本段只用现有 token ---------- */
+/* 顶栏页签：配乐 / 组排（组排入口）。下划线 = 一块 1px 宽的布条，nav.js 按选中页签的 offsetLeft / 宽度写 translateX + scaleX（只动 transform） */
+.hdr-tabs{position:relative;display:flex;align-items:center;gap:4px;flex:none}
+.hdr-tab{position:relative;height:32px;padding:0 12px;border-radius:var(--r-sm);font-size:var(--fs-lg);font-weight:var(--fw-medium);color:var(--muted);white-space:nowrap;
+  transition:color var(--d-fast) var(--ease-out),background-color var(--d-fast) var(--ease-out)}
+:lang(zh) .hdr-tab{letter-spacing:.15em}
+.hdr-tab:hover{color:var(--text);background:var(--line)}
+.hdr-tab.on{color:var(--text)}
+.hdr-tab:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
+.hdr-ink{position:absolute;left:0;bottom:-6px;width:1px;height:2px;background:var(--gwen-hi);transform-origin:0 50%;transform:scaleX(0);pointer-events:none;
+  transition:transform var(--d-base) var(--ease-in-out)}
+/* 右栏（≥ 1100）：396px，窗口 ≥ 1600 时 440px。没在放歌时只有一句安静的说明（右栏不收起：卡片网格不跟着跳） */
+#scr-music main{position:relative}
+.rail{position:relative;flex:none;width:396px;min-height:0;display:flex;flex-direction:column;overflow-x:hidden;overflow-y:auto;scrollbar-width:thin;
+  border-left:1px solid var(--line);background:var(--surface-1)}
+@media (min-width:1600px){.rail{width:440px}}
+.rail-idle{position:absolute;left:0;right:0;top:0;display:flex;flex-direction:column;gap:6px;padding:22px 24px;font-size:var(--fs-sm);color:var(--muted);
+  transition:opacity var(--d-slow) var(--ease-out)}
+.rail-idle b{font-size:var(--fs-lg);font-weight:var(--fw-medium);color:var(--text-2)}
+.rail.playing .rail-idle{opacity:0;visibility:hidden;transition:opacity var(--d-fast) var(--ease-exit),visibility 0s linear var(--d-fast)}
+:where(html[data-theme="blue-white"]) .rail{background:var(--surface-2)}
+/* < 1100：右栏收成底栏（V4.1 §6）。没在放歌 = 整条不出现（George 2026-12-17：没在放就收起，不留空状态） */
+@media (max-width:1099px){
+  #scr-music main{flex-direction:column}
+  .rail{width:auto;overflow:visible;border-left:0;border-top:1px solid var(--line);z-index:4}
+  .rail:not(.playing){display:none}
+}
 
 /* ---------- 设置（重新设计） ---------- */
 #settings .box{width:min(900px,94vw);background:linear-gradient(160deg,var(--surface-3),#0f1636 60%,#141a3c);
@@ -1094,9 +1121,8 @@ html.theme-xf body::before,html.theme-xf body::after{opacity:0;transition:none!i
    草稿称号框的布带）是深蓝岛。岛里把语义 token 指回 --bar-*（:root 登记，蓝白表给值），再把 :root 里用 var() 派生的别名
    （--mist / --lace / --silver / --silver-lo / --chalk / --lavender / --panel …）在这里重新声明一次——派生值在 <html> 上已经算好、按算好的值继承，
    不重新声明就还是浅色主题那一份（币、.hdr-sw 描边会深压深）。这一条只有 var()，不是 token 表（棘轮照常扫）。
-   #coin-defs：SS 币的珍珠渐变定义在 <body> 里的共享 <defs> 上，渐变色按 defs 所在位置取值（不是按币所在位置）——
-   币是实物（珍珠），蓝白下在哪儿都该是亮珍珠，所以 defs 也进这一组（QA M1）。 */
-html[data-theme="blue-white"] :is(header,footer,.db-tip,.db-pop,.rc-av .lv,.tf[data-style=draft] .tf-band,#coin-defs){color-scheme:dark;
+   SS 币（R-007 B1 起是四孔纽扣币，coin.js）不再用共享渐变 <defs>，币面 / 币边直接取 --gold / --gold-hi / --gold-lo，规则在 coin.js。 */
+html[data-theme="blue-white"] :is(header,footer,.db-tip,.db-pop,.rc-av .lv,.tf[data-style=draft] .tf-band){color-scheme:dark;
   --text:var(--bar-text); --text-2:var(--bar-text-2); --muted:var(--bar-muted); --faint:var(--bar-faint);
   --line:var(--bar-line); --line-strong:var(--bar-line-strong);
   --surface-1:var(--bar-surface-1); --surface-2:var(--bar-surface-2); --surface-3:var(--bar-surface-3); --surface-1-solid:var(--bar-surface-1);
@@ -1215,6 +1241,8 @@ html[data-theme="blue-white"] :is(.pset-row,.pset-empty){border-color:var(--line
     </svg><img src="logo.png" alt="" class="logo"></div>
     <div><h1>SEAMSTRESS</h1></div>
   </div>
+  <!-- R-007 B1（V4.1 顶栏）：配乐 / 组排两个页签 = 组排入口。点击走 NAV.go（和接缝把手同一条路）；下划线是一块滑动的布条（SKILL §5.5） -->
+  <nav class="hdr-tabs" id="hdr-tabs" data-i18n-aria="hdr_nav"><button class="hdr-tab on" type="button" data-to="music" aria-current="page" data-i18n="nav_music"></button><button class="hdr-tab" type="button" data-to="party" data-i18n="nav_party"></button><i class="hdr-ink" aria-hidden="true"></i></nav>
   <!-- 针织成就入口（gate U4 第 4 条：顶栏入口归 U8；Ctrl/⌘+3 同一入口）。窄时只留徽章字形（fitHeader） -->
   <button class="hdr-sw" id="hdr-sw" type="button" onclick="SW.open()" data-i18n-title="sw_sub"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="o" d="M8 1.6l5.5 3.2v6.4L8 14.4 2.5 11.2V4.8z"/><path class="i" d="M8 4.6l2.9 1.7v3.4L8 11.4 5.1 9.7V6.3z"/></svg><span data-i18n="sw_title"></span></button>
   <div class="chips">
@@ -1244,6 +1272,8 @@ html[data-theme="blue-white"] :is(.pset-row,.pset-empty){border-color:var(--line
       <input type="file" id="localfile" accept=".mp3,.ogg,.wav,.flac" multiple hidden>
     </div>
   </aside>
+  <!-- R-007 B1（V4.1）：右栏。宽 ≥ 1100 时在右边（396px，≥ 1600 时 440px）；< 1100 时收成底栏。内容（正在播放、音量、本局）由 music.js 放进来 -->
+  <aside class="rail" id="rail" data-i18n-aria="now_sewing"><div class="rail-idle" id="rail-idle"><b data-i18n="rail_idle"></b><span data-i18n="rail_idle_d"></span></div></aside>
 </main>
   <button class="seam-handle" data-to="party"><svg viewBox="0 0 24 120" aria-hidden="true"><line class="st" x1="12" y1="12" x2="12" y2="108"/><path class="eye" d="M12 51 C15.2 55 15.2 65 12 69 C8.8 65 8.8 55 12 51Z"/><path class="eyeh" d="M12 55 C13 57 13 63 12 65 C11 63 11 57 12 55Z"/></svg></button>
 </section>
@@ -2444,6 +2474,7 @@ function rngCtl(val, set, color, min = 0) {
     w.style.setProperty('--p', (f * 100) + '%'); w.style.setProperty('--pf', f); pill.textContent = r.value + '%'; };
   if (color) w.style.setProperty('--c', color);
   r.oninput = () => { paint(); set(r.value / 100); }; paint();
+  w._set = v => { r.value = Math.round(v * 100); paint(); };      // R-007 B1：外部（播放条音量）改了值时跟着画，不触发 set（不重复保存）
   w.append(r, pill); return w;
 }
 function selCtl(opts, cur, set) {
@@ -2497,7 +2528,8 @@ function renderSettings() {
     row(t('phase_wait'), num('phase_cut_max_wait', t('sec_unit')), t('rule_phase_desc'));
     row(t('beat_sync'), sw('beat_sync'), t('rule_beat_desc'));
   } else if (curSec === 'sound') {
-    row(t('music_vol'), rngCtl(g.music_volume ?? .8, v => g.music_volume = v), t('music_vol_d'));
+    const mv = rngCtl(g.music_volume ?? .8, v => { g.music_volume = v; if (window.MUSIC && MUSIC.volSync) MUSIC.volSync(v); }); mv.id = 'set-music-vol';   // R-007 B1：和播放条音量双向同步
+    row(t('music_vol'), mv, t('music_vol_d'));
     row(t('mute_game'), sw('mute_game_music'), t('mute_game_d'));
     card();
     row(t('fade_out'), num('fade_out_ms', t('ms_unit')), t('fade_out_d'));

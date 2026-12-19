@@ -254,7 +254,8 @@ def test_strip_hidden_when_idle(env, motion):
 
 @pytest.mark.parametrize("motion", ["full", "lite", "off"])
 def test_strip_hides_after_stop_and_goes_quiet(env, motion):
-    """放歌 → 停：收起（full 行高 + 透明度，lite 只透明度，off 瞬时），收完 hidden + inert；之后 3 秒零循环、零订阅（SKILL §3.5）。再放 = 重新展开。"""
+    """放歌 → 停：收起（R-007 B1 起主角条在右栏里：只做透明度，off 瞬时），收完 hidden + inert，右栏回到空闲说明；之后 3 秒零循环、零订阅（SKILL §3.5）。
+    再放 = 重新出现。卡片区不跟着跳（主角条不在 #groups 里了）。"""
     import test_idle_f3 as I
     st = playing_state()
     P = open_page(env, motion=motion, state=st)
@@ -263,7 +264,8 @@ def test_strip_hides_after_stop_and_goes_quiet(env, motion):
     st["data"].update(playing="")
     P.p.wait_for_function("() => document.querySelector('#mstrip').hidden", timeout=3000)
     r = P.js(STRIP)
-    assert r["inert"] and r["aria"] == "true" and r["h"] == 0 and r["top"] < top_on - 100, r
+    assert r["inert"] and r["aria"] == "true" and r["h"] == 0 and abs(r["top"] - top_on) < .5, r
+    assert P.js("() => document.querySelector('#rail').classList.contains('playing')") is False
     P.p.mouse.move(2, 600)
     P.p.wait_for_timeout(3200)
     assert P.js(I.IDLE) == I.QUIET
@@ -275,34 +277,36 @@ def test_strip_hides_after_stop_and_goes_quiet(env, motion):
 
 
 def test_strip_show_hide_is_smooth_full(env):
-    """full：展开 --d-slow、收起 --d-base（进比出慢），逐 32ms 帧高度单调、每帧推移 ≤ 60px（不跳版）；中途反向从当前高度折返。"""
+    """R-007 B1：主角条在右栏里，出现 / 收起不推开任何东西，只做透明度：full 进 --d-slow（晚 --stagger）、出 --d-fast（进比出慢），
+    逐 32ms 帧透明度单调；卡片区（#groups）一像素都不动；中途反向从当前透明度折返。（原来是行高 0fr ↔ 1fr，设计改了，测试随之改）"""
     st = playing_state()
     st["data"]["playing"] = ""
     P = open_page(env, motion="full", state=st)
     P.js("() => { window.__moManual = true; }")
+    O = "() => +getComputedStyle(document.querySelector('#mstrip .ms-in')).opacity"
+    G = "() => document.querySelector('#groups .group').getBoundingClientRect().top"
+    P.p.wait_for_timeout(600)                          # 卡片自己的入场先落定
+    g0 = P.js(G)
     st["data"]["playing"] = "lobby"
-    H = "() => document.querySelector('#mstrip').getBoundingClientRect().height"
-    P.js("(d) => { MUSIC.onState(d); document.getAnimations().forEach(a => a.pause()); }", st["data"])
-    hs = []
-    for _ in range(14):
-        hs.append(P.js(H))
-        P.adv(32, 16)
-    assert hs[0] < 2 and hs[-1] > 100, hs
-    assert all(b >= a - .5 for a, b in zip(hs, hs[1:])) and max(b - a for a, b in zip(hs, hs[1:])) <= 60, hs
-    full = hs[-1]
+    P.js("(d) => MUSIC.onState(d)", st["data"])
+    os_ = []
+    for _ in range(16):
+        os_.append(P.js(O))
+        P.p.wait_for_timeout(32)
+    assert os_[0] < .5 and os_[-1] > .99, os_
+    assert all(b >= a - .02 for a, b in zip(os_, os_[1:])), os_
+    assert abs(P.js(G) - g0) < .5
     st["data"]["playing"] = ""
-    P.js("(d) => { MUSIC.onState(d); document.getAnimations().forEach(a => a.pause()); }", st["data"])
-    P.adv(96, 16)
-    mid = P.js(H)
-    assert 0 < mid < full
-    st["data"]["playing"] = "lobby"                    # 收到一半又放：从当前高度折返，不先跳回 0 / 满
-    P.js("(d) => { MUSIC.onState(d); document.getAnimations().forEach(a => a.pause()); }", st["data"])
-    P.adv(16, 16)
-    assert abs(P.js(H) - mid) < 30
-    P.adv(600, 16)
-    # 行高过渡是 CSS transition（真实时间）：机器忙时晚几帧到终点，等它落定再比（最多 3 秒）
-    P.p.wait_for_function("(f) => { document.getAnimations().forEach(a => a.finish()); return Math.abs(document.querySelector('#mstrip').getBoundingClientRect().height - f) < 1; }", arg=full, timeout=3000)
+    P.js("(d) => MUSIC.onState(d)", st["data"])
+    P.p.wait_for_timeout(60)
+    mid = P.js(O)
+    assert 0 < mid < 1, mid
+    st["data"]["playing"] = "lobby"                    # 收到一半又放：从当前透明度折返，不先跳回 0 / 1
+    P.js("(d) => MUSIC.onState(d)", st["data"])
+    assert abs(P.js(O) - mid) < .2
+    P.p.wait_for_function("() => +getComputedStyle(document.querySelector('#mstrip .ms-in')).opacity > .99", timeout=3000)
     assert not P.js("() => document.querySelector('#mstrip').hidden")
+    assert abs(P.js(G) - g0) < .5
     P.close()
 
 
@@ -341,8 +345,8 @@ def test_wave_on_seam_follows_music(env):
     a = P.js(WAVE)
     assert a and a["w"] == round(a["cw"]) and a["h"] == a["ch"] == 60, {k: a[k] for k in "w h cw ch".split()}
     lit = [n for n in a["cols"] if n]
-    assert len(lit) > 400 and max(lit) >= 24, (len(lit), max(lit))       # 一排粗柱（≥ 3px 宽），放歌时够高
-    assert 60 <= P.js("() => MUSIC._WV.n") <= 110
+    assert len(lit) > .5 * a["w"] and max(lit) >= 24, (len(lit), a["w"], max(lit))   # 一排粗柱（≥ 3px 宽），放歌时够高
+    assert 50 <= P.js("() => MUSIC._WV.n") <= 110        # R-007 B1：音浪在右栏里（1440 宽时约 352px ≈ 58 根），原来横跨整屏 60–110 根
     P.p.wait_for_timeout(300)
     b = P.js(WAVE)
     assert a["cols"] != b["cols"] and b["draws"] > a["draws"]
@@ -419,7 +423,7 @@ def test_wave_static_when_reduced(env, motion):
     a = P.js(WAVE)
     P.p.wait_for_timeout(400)
     b = P.js(WAVE)
-    assert sum(1 for n in a["cols"] if n) > 400 and a["cols"] == b["cols"] and a["draws"] == b["draws"]
+    assert sum(1 for n in a["cols"] if n) > .5 * a["w"] and a["cols"] == b["cols"] and a["draws"] == b["draws"]   # R-007 B1：右栏里的音浪变窄，按画布宽度比
     assert max(a["cols"]) >= 8                                           # 定格频谱，不是低平针脚
     P.close()
 
@@ -442,13 +446,14 @@ def test_wave_dpr_and_pixel_aligned(env):
 
 
 def test_wave_labels_and_needle_clear(env):
-    """时间字和针：字不压柱子、和缝线（音浪中线 y = 30）对齐；针身两侧不画柱子。"""
+    """时间字和针：字不压柱子；R-007 B1 起音浪占满右栏整宽，时间字在音浪下面两端（V4.1）；针在缝线（音浪中线 y = 30）上。"""
     P, _ = wave_page(env)
     r = P.js("""() => { const s = document.querySelector('.ms-seam').getBoundingClientRect(), p0 = document.querySelector('.ms-pos').getBoundingClientRect(),
         p1 = document.querySelector('.ms-dur').getBoundingClientRect(), n = document.querySelector('.ms-needle').getBoundingClientRect();
         return {s: [s.left, s.right, s.top], p0: [p0.right, (p0.top + p0.bottom) / 2], p1: p1.left, ny: (n.top + n.bottom) / 2}; }""")
-    assert r["p0"][0] <= r["s"][0] and r["p1"] >= r["s"][1]
-    assert abs(r["p0"][1] - (r["s"][2] + 30)) <= 2 and abs(r["ny"] - (r["s"][2] + 30)) <= 2, r
+    s = P.js("() => { const s = document.querySelector('.ms-seam').getBoundingClientRect(), p0 = document.querySelector('.ms-pos').getBoundingClientRect(), p1 = document.querySelector('.ms-dur').getBoundingClientRect(); return [s.bottom, p0.top, p0.left, s.left, p1.right, s.right]; }")
+    assert s[1] >= s[0] and abs(s[2] - s[3]) <= 1 and abs(s[4] - s[5]) <= 1, s      # 时间在音浪下面，左右对齐音浪两端
+    assert abs(r["ny"] - (r["s"][2] + 30)) <= 2, r
     P.close()
 
 

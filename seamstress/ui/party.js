@@ -134,15 +134,16 @@ function build() {
   const cp = document.getElementById('c-party');
   if (cp) { cp.classList.add('pt-follow'); els.recon.after(cp); }
   root.addEventListener('click', onClick);
-  // 顶栏币胶囊（C.7：18px 珍珠币 + 余额 + 平针；有欠款时右侧别针 + 欠条 + 欠款数）
+  // 顶栏币胶囊（C.7；R-007 B1 起是 16px 四孔纽扣币 + 余额 + 平针；有欠款时右侧别针 + 欠条 + 欠款数）
   const hd = document.querySelector('header'), brand = hd && hd.querySelector('.brand');
   if (hd && W.COIN) {
     const b = h('button', 'pt-capbtn'); b.id = 'pt-cap'; b.type = 'button';
     els.cap = COIN.capsule(0); els.cap.removeAttribute('role');
     els.debt = h('span', 'pt-debt'); els.debt.hidden = true; els.debt.append(pinTag(), h('b'));
     b.append(els.cap, els.debt); b.onclick = () => openDrawer('ledger', null, b);
-    // 紧跟品牌字（N1：顶栏切换器删除后占它原来的位置）：币胶囊不能被挤出窗口
-    (brand ? brand.after(b) : hd.prepend(b));
+    // 紧跟品牌字之后的页签（R-007 B1：V4.1 顶栏的配乐 / 组排页签）；没有页签时紧跟品牌字。币胶囊不能被挤出窗口
+    const tabs = hd.querySelector('#hdr-tabs');
+    (tabs ? tabs.after(b) : brand ? brand.after(b) : hd.prepend(b));
     els.capbtn = b;
   }
   // 组排的活动标记：粉色线结（plan 696：压注开放 / 有单挑 / 队友上线；"新 / 未读"）。N1：切换器删除后挂在配乐屏左缘的接缝把手上，
@@ -1119,8 +1120,9 @@ css.textContent = `
 .pt-recon{font:var(--fs-sm) var(--chalk-font);color:var(--chalk)}
 .pt-head .chip.pt-follow{margin:0}
 .pt-head .chip.pt-follow:not(.show){display:none}
-.pt-grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px 24px;align-items:start;max-width:1760px}
-@media (min-width:1800px){.pt-grid{grid-template-columns:minmax(0,1fr) 380px}}
+/* R-007 B1（V4.1 §4 / §6）：右栏宽 396，窗口 ≥ 1600 宽时 440（和配乐屏的右栏同一组宽度；原来 340 / ≥ 1800 时 380） */
+.pt-grid{display:grid;grid-template-columns:minmax(0,1fr) 396px;gap:16px 24px;align-items:start;max-width:1760px}
+@media (min-width:1600px){.pt-grid{grid-template-columns:minmax(0,1fr) 440px}}
 .pt-main,.pt-side{display:flex;flex-direction:column;gap:16px;min-width:0}
 /* 960（窗口 < 1100）：右栏移到量体台下面，账本与"常一起排的人"两列并排；页面纵向滚动 */
 @media (max-width:1100px){.pt-grid{grid-template-columns:minmax(0,1fr)}.pt-side{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}}
