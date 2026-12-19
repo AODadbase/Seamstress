@@ -92,7 +92,7 @@ const CSS = `
 .cx-msg svg{width:96px;height:96px}
 .cx-btn{height:32px;padding:0 16px;border-radius:var(--r-md);border:1px solid var(--gwen);color:var(--text);font-size:var(--fs-md);white-space:nowrap;transition:background-color var(--d-fast) var(--ease-out)}
 .cx-btn:hover{background:var(--surface-2)}
-.cx-foot{display:flex;align-items:center;justify-content:center;gap:12px;min-height:32px;margin:8px 30px 0;font-size:var(--fs-sm);color:var(--muted);text-align:center}
+.cx-foot{display:flex;align-items:center;justify-content:center;gap:12px;min-height:32px;margin:8px calc(30px - var(--sb, 0px)) 0 30px;font-size:var(--fs-sm);color:var(--muted);text-align:center}
 @media (max-width:1099.98px){.cx-head{gap:12px}.cx-got b{font-size:var(--fs-3xl)}}
 `;
 
@@ -321,9 +321,9 @@ let baseTop = 0;
 const nrows = () => Math.ceil(S.items.length / S.cols) + (S.done || S.err || S.moreErr ? 0 : S.items.length ? 1 : 2);
 function layout(force) {
   baseTop = els.sizer.offsetTop;
-  const w = els.sizer.clientWidth || (els.scroll.clientWidth - GUTTER), cols = Math.max(1, Math.floor((els.scroll.clientWidth - GUTTER) / COLW));
-  const changed = cols !== S.cols || Math.floor(w / cols) !== S.cellW;
-  S.cols = cols; S.cellW = Math.floor(w / cols);
+  const {cols, cell} = W.SW.gridFit(els.scroll, els.sizer, COLW, GUTTER / 2);     // PR B2（QA Q9）：左右对称，和成就页同一个函数（stitchwork.js）
+  const changed = cols !== S.cols || cell !== S.cellW;
+  S.cols = cols; S.cellW = cell;
   els.sizer.style.height = nrows() * ROW + 'px';
   if (force || changed) for (const [r, el] of rows) { el.remove(); rows.delete(r); free.push(el); }
   if (changed) cells.forEach(c => (c._key = ''));

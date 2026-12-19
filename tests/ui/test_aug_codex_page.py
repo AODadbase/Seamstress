@@ -521,7 +521,7 @@ def test_widths_no_overflow(env, w, lang):
     P = opened(env, big(lang=lang), w=w, h=900 if w > 1000 else 680, lang=lang)
     assert P.js(OVER) == []
     cols = P.js("() => CODEX.state.cols")
-    assert cols == (w - 48 - 15) // 168 or cols == (w - 48) // 168            # 常规滚动条（scrollbar-gutter: stable）占宽
+    assert cols == (w - 48) // 168            # PR B2（QA Q9）：按面板宽排（含滚动条），左右对称；滚动条占宽从右外边距里扣
     # < 1100（B1 断点 1099.98）：页头数字收一号；≥ 1100 原样
     fs = P.js("() => getComputedStyle(document.querySelector('.cx-got b')).fontSize")
     want = P.js("(v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim()", "--fs-3xl" if w < 1100 else "--fs-4xl")
