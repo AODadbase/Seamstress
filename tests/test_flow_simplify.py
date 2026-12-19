@@ -361,7 +361,7 @@ def test_settings_patch(appdir):
         assert call(a, "settings_patch", {"path": bad, "value": 1}) == {"ok": False, "error": "bad_path"}, bad
 
 
-def test_relay_deploy_switches_to_custom(appdir, monkeypatch):
+def test_relay_deploy_switches_to_custom(appdir, monkeypatch, module_threading):
     a = make_app(appdir)
     a.relay_job = {"active": False}
     monkeypatch.setattr(relay_deploy, "deploy", lambda token, progress=None: MINE)
@@ -372,7 +372,7 @@ def test_relay_deploy_switches_to_custom(appdir, monkeypatch):
 
         def start(self):
             self.t()
-    monkeypatch.setattr(app_mod.threading, "Thread", T)
+    module_threading(app_mod, Thread=T)                 # 只换 app 看到的那一份，不动标准库
     a._relay_deploy("x" * 40)
     assert a.cfg.general["relay_mode"] == "custom" and config_mod.relay_url(a.cfg.general) == MINE
 

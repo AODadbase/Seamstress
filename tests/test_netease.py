@@ -25,7 +25,7 @@ def test_presets_applied():
     assert all(m.netease_id for m in cfg.moments.values())
 
 
-def test_client_switch_never_steals_focus(monkeypatch):
+def test_client_switch_never_steals_focus(monkeypatch, module_threading):
     """用网易云客户端换歌、你在游戏里：先把网易云所有窗口隐身、锁住前台，再发链接，然后盯着新窗口。"""
     import ctypes
     import types
@@ -44,7 +44,7 @@ def test_client_switch_never_steals_focus(monkeypatch):
     class SyncThread:
         def __init__(self, target, args=(), kwargs=None, **_): self.f, self.a, self.k = target, args, kwargs or {}
         def start(self): self.f(*self.a, **self.k)
-    monkeypatch.setattr("threading.Thread", SyncThread)
+    module_threading(ne, "_threading", Thread=SyncThread)         # 只换 netease 看到的那一份，不动标准库
 
     ne._play_windows_background("orpheus://x", fresh=False)
     assert calls == [("cloak", 7), ("cloak", 8), ("lock", True), "open", ("guard", ne.SUPPRESS_SECS, True)]

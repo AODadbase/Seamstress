@@ -269,23 +269,75 @@ def test_radar_cache_hits_on_edit_and_invalidates(reps, monkeypatch):
     assert C.RADAR_STATS["hit"] == s3["hit"]
 
 
-def test_bundle_same_content_as_serial(reps, monkeypatch):
-    """走势图并行画：结果和串行一样（同一个字节）。"""
+class Serial:
+    """在调用线程里直接跑完的「线程」。"""
+    def __init__(self, target, **kw):
+        self.t = target
+
+    def start(self):
+        self.t()
+
+    def join(self, *a):
+        pass
+
+
+def test_bundle_same_content_as_serial(reps, module_threading):
+    """走势图并行画：结果和串行一样（同一个字节）。只换 postgame 自己看到的 threading，不动标准库
+    （12-19 macOS CI：全进程换掉 Thread 后，雷达缓存的清理定时器正好到期 → Timer 建不起来 → 串行那次整卡丢了）。"""
     rep = reps["win"]
     a = P.card_bundle(rep, "zh", {}, comments=False)
-
-    class Serial:
-        def __init__(self, target, **kw):
-            self.t = target
-
-        def start(self):
-            self.t()
-
-        def join(self, *a):
-            pass
-    monkeypatch.setattr(P.threading, "Thread", Serial)
+    module_threading(P, Thread=Serial)
+    for tm in list(C._PRUNE_TIMER):                     # 最坏时序：串行那次出卡时没有待触发的清理定时器，要新建一个
+        tm.cancel()
+    C._PRUNE_TIMER.clear()
     b = P.card_bundle(rep, "zh", {}, comments=False)
+    assert threading.Thread is not Serial and all(b[k] for k in ("trends", "card", "motion")), {k: bool(b[k]) for k in b}
     assert a["trends"] == b["trends"] and a["card"] == b["card"] and a["motion"] == b["motion"]
+
+
+def test_prune_timer_failure_keeps_card(reps, module_threading, caplog):
+    """清理定时器建不起来（线程数打满之类）：只记日志，整张卡和动图照出；下一次出卡还会再试着排定时器。"""
+    def boom(*a, **kw):
+        raise RuntimeError("can't start new thread")
+    for tm in list(C._PRUNE_TIMER):
+        tm.cancel()
+    C._PRUNE_TIMER.clear()
+    module_threading(C, Timer=boom)
+    with caplog.at_level("WARNING"):
+        b = P.card_bundle(reps["win"], "zh", {}, comments=False)
+    assert b["card"] and b["motion"] and not C._PRUNE_TIMER
+    assert any("清理定时器" in r.getMessage() and r.exc_info for r in caplog.records)
+
+
+def test_bundle_failure_is_logged_with_traceback(reps, monkeypatch, caplog):
+    """整卡 / 走势图画不出来不影响战报，但要留下带堆栈的日志（12-19：整张卡丢了却没有痕迹）。"""
+    def boom(*a, **kw):
+        raise ValueError("boom-card")
+
+    def boom2(*a, **kw):
+        raise ValueError("boom-trends")
+    monkeypatch.setattr(C, "render_card", boom)
+    monkeypatch.setattr(C, "render_trends", boom2)
+    with caplog.at_level("WARNING"):
+        b = P.card_bundle(reps["win"], "zh", {}, comments=False)
+    assert b["card"] is None and b["trends"] is None
+    for word, exc in (("整卡生成失败", "boom-card"), ("每人走势图生成失败", "boom-trends")):
+        rec = [r for r in caplog.records if word in r.getMessage()]
+        assert rec and rec[0].exc_info and exc in str(rec[0].exc_info[1]), word
+
+
+def test_no_test_replaces_stdlib_thread():
+    """测试里不许把标准库的 threading.Thread 整个换掉（全进程生效，Timer / 线程池跟着坏）：用 conftest 的 module_threading。"""
+    import pathlib
+    import re
+    pat = re.compile(r"setattr\(\s*(\w+\.threading\s*,\s*|)[\"']" + r"(threading\.)?Thread[\"']")
+    bad = []
+    for f in sorted(pathlib.Path(__file__).parent.glob("test_*.py")):
+        for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+            m = pat.search(line)
+            if m and (m.group(1) or m.group(2)):
+                bad.append(f"{f.name}:{n}")
+    assert not bad, bad
 
 
 def test_gif_palette_sheet_dedups_radar_states(reps, monkeypatch):

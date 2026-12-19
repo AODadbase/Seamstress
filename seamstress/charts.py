@@ -1897,10 +1897,13 @@ def radar_cache_prune() -> int:
         left = len(_RADAR_CACHE)
         if left and not _PRUNE_TIMER:
             due = min(t for t, _v in _RADAR_CACHE.values()) + RADAR_CACHE_TTL - now
-            tm = threading.Timer(max(0.05, due + 0.05), _prune_fire)
-            tm.daemon = True
-            _PRUNE_TIMER.append(tm)
-            tm.start()
+            try:                                               # 定时器建不起来（线程数打满等）不能连累出卡：只记日志，
+                tm = threading.Timer(max(0.05, due + 0.05), _prune_fire)       # 下一次出卡结束时会再排
+                tm.daemon = True
+                tm.start()                                     # 先启动再登记：启动失败不留一个永远不触发的定时器占位
+                _PRUNE_TIMER.append(tm)
+            except Exception:
+                log.warning("雷达缓存的清理定时器建不起来，等下一次出卡再排", exc_info=True)
     return left
 
 

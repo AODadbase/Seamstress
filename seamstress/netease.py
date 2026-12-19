@@ -323,7 +323,6 @@ def play(kind: str, id_: str) -> None:
             subprocess.run(["open", "-g", "-j", url] if fresh else ["open", "-g", url], timeout=5)
         else:
             # 放到后台线程：启动网易云 / 枚举窗口可能要几百毫秒，不能卡住音频线程
-            import threading
 
             def _bg():
                 with _PLAY_LOCK:
@@ -331,7 +330,7 @@ def play(kind: str, id_: str) -> None:
                         _play_windows_background(url, fresh)
                     except Exception as e:
                         log.warning("打开网易云客户端失败（是否已安装？）：%s", e)
-            threading.Thread(target=_bg, daemon=True, name="netease-play").start()
+            _threading.Thread(target=_bg, daemon=True, name="netease-play").start()
     except Exception as e:
         log.warning("打开网易云客户端失败（是否已安装？）：%s", e)
 
@@ -577,7 +576,6 @@ def uncloak_all(reason: str = "") -> None:
 
 def _start_cloak_watch() -> None:
     """你自己去点开网易云（托盘图标 / 任务栏）时，它会停在前台：停够 1.5 秒（且不是 Seamstress 换歌那几秒）就恢复可见。"""
-    import threading
     import time
     if _WATCHING[0]:
         return
@@ -623,7 +621,7 @@ def _start_cloak_watch() -> None:
                     hits = 0
         finally:
             _WATCHING[0] = False
-    threading.Thread(target=run, daemon=True, name="netease-cloak").start()
+    _threading.Thread(target=run, daemon=True, name="netease-cloak").start()
 
 
 def _all_top_windows(prefix: str = "cloudmusic") -> list:
@@ -679,14 +677,13 @@ def _play_windows_background(url: str, fresh: bool = False) -> None:
     3. 再发换歌链接；接下来几秒里新冒出来的网易云窗口一创建就隐身，万一抢到前台就立刻还给游戏。
     你自己点开网易云时窗口会恢复可见。"""
     import ctypes
-    import threading
     u = _user32()
     prev = u.GetForegroundWindow()
     prev_name = _window_process_name(prev) if prev else ""
     if not prev or prev_name in _STEALERS:
         ctypes.windll.shell32.ShellExecuteW(None, "open", url, None, None, 7)
         if fresh:
-            threading.Thread(target=_minimize_when_shown, args=(prev,), daemon=True, name="netease-min").start()
+            _threading.Thread(target=_minimize_when_shown, args=(prev,), daemon=True, name="netease-min").start()
         return
     _SUPPRESSING[0] += 1
     try:
@@ -698,7 +695,7 @@ def _play_windows_background(url: str, fresh: bool = False) -> None:
     except Exception:
         _SUPPRESSING[0] -= 1
         raise
-    threading.Thread(target=_suppress_windows, args=(prev, prev_name),
+    _threading.Thread(target=_suppress_windows, args=(prev, prev_name),
                      kwargs={"secs": FRESH_SUPPRESS_SECS if fresh else SUPPRESS_SECS, "cloak": True, "locked": locked,
                              "counted": True},
                      daemon=True, name="netease-suppress").start()
@@ -711,7 +708,6 @@ FRESH_SUPPRESS_SECS = 25      # 新开网易云：启动画面、主窗口可能
 def play_uri_quietly(url: str, exe: str) -> None:
     """Windows：让别的播放器（比如 Spotify）打开一个链接并播放，同样不让它的窗口跳出来、不抢游戏焦点。"""
     import ctypes
-    import threading
     u = _user32()
     prev = u.GetForegroundWindow()
     prev_name = _window_process_name(prev) if prev else ""
@@ -721,7 +717,7 @@ def play_uri_quietly(url: str, exe: str) -> None:
         shown = True
     ctypes.windll.shell32.ShellExecuteW(None, "open", url, None, None, 7)
     if prev and not shown and prev_name not in (exe, "seamstress.exe"):
-        threading.Thread(target=_suppress_windows, args=(prev, prev_name, exe.rsplit(".", 1)[0]),
+        _threading.Thread(target=_suppress_windows, args=(prev, prev_name, exe.rsplit(".", 1)[0]),
                          daemon=True, name="player-suppress").start()
 
 
