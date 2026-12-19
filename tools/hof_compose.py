@@ -101,24 +101,7 @@ def m_no(cx=404, cy=404, s=1.0):
             f'<circle cx="{cx:.0f}" cy="{cy:.0f}" r="{r:.0f}" fill="none" stroke="{INK}" stroke-width="{36 * s:.0f}"/>' + _ln(d, 36 * s))
 
 
-def m_snow(cx=404, cy=404, s=1.0):
-    """大乱斗（PR 65 大乱斗系列 aram_* / hx_aram_*）：粗的六臂雪花（三道圆头粗线交叉），读成"雪地那张图"。"""
-    import math
-    r, w = 74 * s, 40 * s
-    d = "".join(f"M{cx - r * math.cos(math.radians(a)):.0f} {cy - r * math.sin(math.radians(a)):.0f}"
-                f"L{cx + r * math.cos(math.radians(a)):.0f} {cy + r * math.sin(math.radians(a)):.0f}" for a in (90, 30, 150))
-    return _ln(d, w + 2 * HALO, PAPER) + _ln(d, w)
-
-
-def m_bolt(cx=404, cy=404, s=1.0):
-    """海克斯大乱斗（PR 65 kiwi_*）：一道胖闪电（"乱斗 / 过载"），和大乱斗的雪花成对。"""
-    p = [(30, -100), (-62, 18), (-4, 18), (-34, 100), (66, -26), (8, -26), (50, -100)]
-    d = "M" + "L".join(f"{cx + x * s:.0f} {cy + y * s:.0f}" for x, y in p) + "Z"
-    return (f'<path d="{d}" fill="{PAPER}" stroke="{PAPER}" stroke-width="{2 * HALO + 20 * s:.0f}" stroke-linejoin="round"/>'
-            f'<path d="{d}" fill="{INK}" stroke="{INK}" stroke-width="{20 * s:.0f}" stroke-linejoin="round"/>')
-
-
-MARKS = {"no": m_no, "snow": m_snow, "bolt": m_bolt, "rise": m_rise, "heart": m_heart, "star": m_star, "squad": m_squad, "stack": m_stack, "coin": m_coin, "x2": _dots(2), "x3": _dots(3)}
+MARKS = {"no": m_no, "rise": m_rise, "heart": m_heart, "star": m_star, "squad": m_squad, "stack": m_stack, "coin": m_coin, "x2": _dots(2), "x3": _dots(3)}
 CORNER_K = .46               # gi:/seam: 角标的缩放
 
 
