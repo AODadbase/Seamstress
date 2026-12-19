@@ -247,8 +247,8 @@ def main(path: str, stats: bool = False) -> None:
 #      使以 w 为直径的圆盘做开运算削掉的墨、做闭运算填上的空白各 ≤ 墨量的 2%（线、孔、间隙同一个尺）。
 #      门槛 MIN_FEATURE = 1.5（gate U4 PM 裁定 2：≤ 40px 分级门槛，4.0 只是盲测的代理，以盲测为准）；没达到的逐个列出，退出码 1。
 #   4. 合成字形的部件不得是 BANNED（keymap() 里断言）。
-#   5. 无关族不同字形（U4 r2，PM 终审 U4 r1 §3）：同一个字形只能给 SHARED_OK 里同一组的族用；ptx_X / pts_X 是同一张卡
-#      （U4 8/n 折叠），先合并再比。不在白名单里的共用 → 列进 shared，退出码 1。
+#   5. 无关族不同字形（U4 r2，PM 终审 U4 r1 §3）：同一个字形只能给 SHARED_OK（或唯一的档位例外 SHARED_OK_TIER_ONLY）里
+#      同一组的族用；族名先去掉 @季 后缀，ptx_X / pts_X 是同一张卡（U4 8/n 折叠），先合并再比。不在白名单里的共用 → 列进 shared，退出码 1。
 #   3. 节点比（口径）：s 的路径段数 ÷ 源字形的路径段数（seg_count，game-icons 省略的命令字母按参数个数补齐）。
 #      自绘字形的源 = tools/hof_glyphs_seam.py 里的 SVG。需要 game-icons 的 icons.json（--icons 路径）才算得出保留字形的比；
 #      > 60% 的列出来（要逐个出 40px DPR1 灰度格）。40% 只是参考值。
@@ -267,14 +267,21 @@ SHARED_OK = (
     ("long", "ptx_party_marathon"), ("rift", "ptx_rift_squad"),
     ("pg_duo_w", "ptx_duo_win"), ("pg_trio_w", "ptx_trio_win"), ("sp_weekend15", "ptx_weekend_warriors"),
 )
+# 唯一的"只差档位"例外（PM 12-19 批准，仅此一组；不要往里加别的族）：海克斯常客三族 kiwi_tier_{silver,gold,prism}
+# 只差海克斯稀有度，每族的三级都落在同一个徽章档（silver = 圆、gold = 六边形、prism = 扇贝边），档位已经由徽章外形 + 颜色
+# 表达，所以字形只说"常客"这件事，三族共用银餐盖 seam-cloche。和 SHARED_OK 的"同义两族"分开放，不受每组 2 个的规则约束。
+SHARED_OK_TIER_ONLY = (
+    ("kiwi_tier_silver", "kiwi_tier_gold", "kiwi_tier_prism"),
+)
 
 
 def shared_unrelated(names: dict, fams: list) -> list:
-    """共用同一字形、又不在同一个 SHARED_OK 组里的族（ptx_X / pts_X 先合并）。返回 [(字形, [族…])]。"""
+    """共用同一字形、又不在同一个 SHARED_OK / SHARED_OK_TIER_ONLY 组里的族（先去掉 @季 后缀，ptx_X / pts_X 再合并）。
+    返回 [(字形, [族…])]。"""
     by = {}
     for f in fams:
-        by.setdefault(ui_glyph_name(names, f), set()).add(re.sub(r"^pts_", "ptx_", f))
-    ok = [set(g) for g in SHARED_OK]
+        by.setdefault(ui_glyph_name(names, f), set()).add(re.sub(r"^pts_", "ptx_", str(f or "").split("@")[0]))
+    ok = [set(g) for g in SHARED_OK + SHARED_OK_TIER_ONLY]
     return sorted((g, sorted(v)) for g, v in by.items() if g and len(v) > 1 and not any(v <= o for o in ok))
 
 
@@ -344,7 +351,7 @@ def check(icons: str | None = None, out: str | None = None) -> int:
         print("  MISSING", f)
     print(f"-s min feature (badge units, 2% open/close): min {mf[0]} median {mf[len(mf) // 2]} max {mf[-1]}; "
           f">= {MIN_FEATURE}: {len(mf) - len(thin)}/{len(mf)}")
-    print(f"unrelated families sharing a glyph: {len(shared)} (whitelist: {len(SHARED_OK)} synonym groups)")
+    print(f"unrelated families sharing a glyph: {len(shared)} (whitelist: {len(SHARED_OK)} synonym groups + {len(SHARED_OK_TIER_ONLY)} tier-only)")
     for g, v in shared:
         print("  SHARED", g, " ".join(v))
     print(f"node ratio > {NODE_FLAG:.0%}: {len(heavy)}" + ("" if icons else " (no --icons: game-icons ratios not computed)"))

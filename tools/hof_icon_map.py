@@ -199,8 +199,9 @@ M.update({
 "hx_kiwi_four_same": "seam-pinwheel", "kiwi_three_win": "seam-traffic-light",
 # 海克斯图鉴（codex）：族 kiwi_aug，id = kiwi_aug_{赛季}_{海克斯 id}_{等级}；专属字形到位前整族共用这枚通用占位
 "kiwi_aug": "seam-spark-crystal",
-# ④c-2 每季 11 条（族 = kiwi_tier_{稀有度}@季 / kiwi_codex@季；键不带 @季）：三族常客各点一种稀有度，图鉴集齐类是一本摊开的书
-"kiwi_tier_silver": "seam-cloche", "kiwi_tier_gold": "seam-goldfish", "kiwi_tier_prism": "seam-disco-ball", "kiwi_codex": "seam-open-book",
+# ④c-2 每季 11 条（族 = kiwi_tier_{稀有度}@季 / kiwi_codex@季；键不带 @季）：三族常客只差稀有度，共用银餐盖（PM 12-19：
+# 档位 = 稀有度，由徽章外形 + 颜色表达；gen_hof_icons.SHARED_OK_TIER_ONLY）；图鉴集齐类是一本摊开的书
+"kiwi_tier_silver": "seam-cloche", "kiwi_tier_gold": "seam-cloche", "kiwi_tier_prism": "seam-cloche", "kiwi_codex": "seam-open-book",
 })
 
 # ---------------------------------------------------------------------------------------------------------------
