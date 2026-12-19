@@ -687,10 +687,10 @@ def save_settings(cfg: "Config", general: dict | None = None, moments: dict | No
                 pass
             data = _settings_from_memory(cfg)
         _merge_settings(cfg, data, general, moments)
-        if general and "music_volume" in general and getattr(cfg, "live_music_volume", None) is not None:
-            cfg.live_music_volume = None              # 明确保存了配乐音量：实时值作废，以这次写的为准
         if not atomic.write_text(path, json.dumps(data, ensure_ascii=False, indent=2)):
-            raise OSError("settings.json 写不进去")
+            raise OSError("settings.json 写不进去")      # 写不进去：实时音量留着，关窗口时还能补写
+        if general and "music_volume" in general and getattr(cfg, "live_music_volume", None) is not None:
+            cfg.live_music_volume = None              # 明确保存了配乐音量且已落盘：实时值作废，以这次写的为准（要在 apply 之前清）
         # REVIEW-2 建议 3：apply 也在锁里——两个线程同时保存时，后写盘的那个不会先 apply、让内存少掉另一个线程刚写的键
         apply_settings(cfg, data)
 

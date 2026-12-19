@@ -721,11 +721,14 @@ header{gap:16px}
   border-left:1px solid var(--line);background:var(--surface-1)}
 @media (min-width:1600px){.rail{width:440px}}
 .rail-idle{position:absolute;left:0;right:0;top:0;display:flex;flex-direction:column;gap:6px;padding:22px 24px;font-size:var(--fs-sm);color:var(--muted);
-  transition:opacity var(--d-slow) var(--ease-out)}
+  transition:opacity var(--d-slow) var(--ease-out) var(--d-enter-page-delay)}
 .rail-idle b{font-size:var(--fs-lg);font-weight:var(--fw-medium);color:var(--text-2)}
 .rail.playing .rail-idle{opacity:0;visibility:hidden;transition:opacity var(--d-exit-bar) var(--ease-out),visibility 0s linear var(--d-exit-bar)}
 /* QA M2：退出比进入短、先退：空闲说明 --d-exit-bar --ease-out（前 1/4 就掉到一半以下），主角条晚 --d-enter-page-delay 才开始进（music.js）；
+   反方向（停止）同理：主角条 --d-fast 先退，空闲说明晚 --d-enter-page-delay 再进；lite 档两个方向一样先退后进；
    首次加载 / off 一起跳到终态（.rail-snap，music.js snap()） */
+html[data-motion=lite] .rail-idle{transition:opacity var(--d-lite) var(--ease-out) var(--d-enter-page-delay)}
+html[data-motion=lite] .rail.playing .rail-idle{transition:opacity var(--d-exit-bar) var(--ease-out),visibility 0s linear var(--d-exit-bar)}
 .rail.rail-snap .rail-idle{transition:none}
 :where(html[data-theme="blue-white"]) .rail{background:var(--surface-2)}
 /* < 1100：右栏收成底栏（V4.1 §6）。没在放歌 = 整条不出现（George 2026-12-17：没在放就收起，不留空状态） */
