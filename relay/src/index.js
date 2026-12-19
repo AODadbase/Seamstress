@@ -25,9 +25,11 @@ export default {
     }
     if (url.pathname.startsWith("/discord/")) return discordRoute(req, env, url);
     // 云端机器人：Riot ID 绑定（OAuth / 斜杠命令）与绑定表（见下面"云端机器人"一段）
-    if (url.pathname === "/link/start" || url.pathname === "/link/callback" || url.pathname === "/cloud/links" || url.pathname === "/cloud/jobs") {
+    if (url.pathname === "/link/start" || url.pathname === "/link/callback" || url.pathname === "/cloud/links" || url.pathname === "/cloud/jobs"
+        || url.pathname === "/cloud/voice_report") {
       if (!env.DISCORD) return jres({error: "discord_not_enabled"}, 501);
       if (url.pathname === "/cloud/jobs") return cloudJobs(req, env);
+      if (url.pathname === "/cloud/voice_report" && req.method === "GET") return cloudVoiceReport(req, env, url);
       if (url.pathname === "/link/start" && req.method === "GET") return linkStart(env, url);
       if (url.pathname === "/link/callback" && req.method === "GET") return linkCallback(env, url);
       if (url.pathname === "/cloud/links" && req.method === "GET") return cloudLinks(req, env, url);
@@ -398,6 +400,16 @@ const RL_KEY = {limit: 10, ms: 60 * 1000};
 const RL_CHANNEL = {limit: 40, ms: 60 * 60 * 1000};
 const RL_BAD = {limit: 20, ms: 60 * 60 * 1000};
 const CHG_TTL_MS = 86400000;                  // 频道 → 服务器 的核对结果缓存 1 天（"chg:<频道>" 实例）
+// George 2026-12-19（方案甲）：海克斯大乱斗这类 Riot 不给对局详情的模式，客户端随 Link 战报带一小包结构化结果（voice_report），
+// 存 "vr:<服务器>:<局>"：先写为准（之后的写入丢弃）、15 分钟过期、云端机器人 GET /cloud/voice_report 读一次即删。
+// 包里只有 puuid 和编号（名次、MVP、档位、触发词、句子 id、称号 id），没有自由文本；名字 / 英雄由云端用自己的参赛名单补。
+// 规则和 seamstress/voice_relay.py 的 parse() 一致。
+const VR_MAX = 2048;
+const VR_TTL_MS = 15 * 60 * 1000;
+const VR_PLAYERS = 5;
+const VR_PUUID_RE = /^[A-Za-z0-9_-]{40,100}$/;
+const VR_ID_RE = /^[A-Za-z0-9_.:-]{1,48}$/;
+const VR_TRIG_RE = /^[a-z_]{1,32}$/;
 const LINK_TEXT_MAX = 4000;                   // Link 主消息里文字的总量上限
 const OFFICIAL_PERMS = 3197952;               // 查看频道 1024 + 发送消息 2048 + 嵌入链接 16384 + 附加文件 32768 + 连接 1048576 + 说话 2097152（= voice.INVITE_PERMS；云端机器人要进语音念、在语音频道的聊天里发）
 
@@ -542,16 +554,21 @@ async function postReport(req, env, url) {
     const seen = await storeCall(env, guildMark, "/claimed");
     if (seen.ok) return jres({ok: true, dup: true, reason: "guild_posted"});
   }
+  // 方案甲：Link 战报带的 voice_report（只有 Link：key 绑定的服务器就是存放的服务器）。发出去了、或者队友先发了（dup）都存；先写为准
+  const vr = link && matchId ? voiceReportOf(d.voice_report) : null;
+  const saveVr = async () => vr ? (await storeCall(env, `vr:${link.guild_id}:${matchId}`, "/vput", {vr})).ok : false;
   const claimName = matchId ? `dd:${channel}:${matchId}` : "";
   if (claimName) {
     const c = await storeCall(env, claimName, "/claim", {hours: DEDUP_HOURS});
-    if (c.status === 409) return jres({ok: true, dup: true});
+    if (c.status === 409) return jres(Object.assign({ok: true, dup: true}, vr && await saveVr() ? {voice_report: true} : {}));
   }
   const unclaim = async () => { if (claimName) await storeCall(env, claimName, "/drop", {}); };
   if (link) {                                   // R2-S1：认领成功（这一局确实要由这条请求发出）以后才计数；超了就放掉认领，队友稍后还能补发
     const lim = await linkLimit(env, link, channel);
     if (lim) { await unclaim(); return lim; }
   }
+  // 方案甲：认领成功、没超限 → 先存语音素材再发 Discord（客户端画图 / 等短评慢时云端也能早点取到；发帖失败的话素材 15 分钟后自己过期）
+  const vrSaved = vr ? await saveVr() : false;
   // 3) 存本局：每位玩家的名字、详情文字（收起 / 展开）、雷达卡
   const key = randHex(24);
   const ttl = Math.max(1, Math.min(TTL_DAYS_MAX, Number(d.ttl_days) || TTL_DAYS_DEFAULT));
@@ -596,6 +613,7 @@ async function postReport(req, env, url) {
   if (guildMark && !skipIfGuild) await storeCall(env, guildMark, "/claim", {hours: DEDUP_HOURS});   // S4：这个服务器里已经有一份了
   const out = {ok: true, key, message_id: String(msg.id || ""), app_id: appId, edit: true, channel_id: channel};
   if (inVoice) out.voice_channel = true;
+  if (vrSaved) out.voice_report = true;
   if (!endpointSet) out.endpoint_set = false;
   return jres(out);
 }
@@ -828,6 +846,38 @@ function linkTexts(d) {
     pl.name = cleanText(pl.name, 64); pl.short = cleanText(pl.short, 3900); pl.full = cleanText(pl.full, 3900);
     if (Array.isArray(pl.reply)) pl.reply = linkComponents(pl.reply, {n: 8000}) || [];
   }
+}
+
+// voice_report → 规整后的包；不合规（任何一项）→ null（战报照发，只是不存）
+export function voiceReportOf(v) {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  let raw;
+  try { raw = JSON.stringify(v); } catch (e) { return null; }
+  if (raw.length > VR_MAX || v.v !== 1 || (v.w !== 0 && v.w !== 1)) return null;
+  const tc = v.tc == null ? "" : v.tc;
+  if (typeof tc !== "string" || (tc && !VR_ID_RE.test(tc))) return null;
+  if (!Array.isArray(v.p) || v.p.length < 1 || v.p.length > VR_PLAYERS) return null;
+  const n = v.p.length, out = [], us = new Set(), rs = new Set();
+  let mvps = 0;
+  const idOk = x => typeof x === "string" && (x === "" || VR_ID_RE.test(x));
+  for (const p of v.p) {
+    if (!p || typeof p !== "object" || Array.isArray(p)) return null;
+    const m = p.m == null ? 0 : p.m, b = p.b == null ? "" : p.b, t = p.t == null ? "" : p.t;
+    const c = p.c == null ? "" : p.c, h = p.h == null ? "" : p.h;
+    if (typeof p.u !== "string" || !VR_PUUID_RE.test(p.u) || us.has(p.u)) return null;
+    if (!Number.isInteger(p.r) || p.r < 1 || p.r > n || rs.has(p.r)) return null;
+    if (m !== 0 && m !== 1) return null;
+    if (b !== "" && b !== "top" && b !== "bottom") return null;
+    if (typeof t !== "string" || (t && !VR_TRIG_RE.test(t)) || !idOk(c) || !idOk(h)) return null;
+    us.add(p.u); rs.add(p.r); mvps += m;
+    out.push({u: p.u, r: p.r, m, b, t, c, h});
+  }
+  if (mvps > 1) return null;
+  // MVP 不能排在最后两名（会同时被夸和被点名垫底）：2 人时只能是第 1，3 人以上不能是倒数一、二
+  const mvp = out.find(p => p.m === 1);
+  if (mvp && n >= 2 && mvp.r > Math.max(1, n - 2)) return null;
+  out.sort((a, b) => a.r - b.r);
+  return {v: 1, w: v.w, tc, p: out};
 }
 
 // 2.2 fix S4：自带机器人的交互端点指向本中转；不是就 PATCH。→ 现在是不是本中转
@@ -1530,6 +1580,7 @@ async function interactions(req, env, url) {
 // - 斜杠命令（cloudbot/register_commands.py 注册）：/绑定（/link）riot_id:名字#tag [region] →
 //   展示这个 Riot ID 现在的头像，10 分钟内点"是我，绑定"就绑上（2026-12-18 起不再要求换头像核对）；不带 riot_id → 提示填 riot_id。/解绑（/unlink）。回复都是仅自己可见。
 // - GET /cloud/links?guild=…[&user=…]，Authorization: Bearer <CLOUD_SECRET>：云端机器人取绑定表（它自己缓存 60 秒，这里不推送）。
+// - GET /cloud/voice_report?guild=…&match=…，同一个 Bearer：取客户端随 Link 战报交的语音素材（vr:<服务器>:<局>，读一次即删，15 分钟过期；方案甲）。
 // - 限流（REVIEW-1 S2，计数在 "rl:…" DO 里）：会打 Riot 的操作——/绑定 riot_id、OAuth 回调——每个用户每 10 分钟 5 次；
 //   "是我，绑定"每个用户每 10 分钟 10 次、两次之间至少 5 秒；以上加起来每个服务器每小时 60 次；/link/start 每个用户每 10 分钟 10 次；
 //   绑定写入每个用户每小时 10 次；每个服务器最多 LINKS_MAX 条绑定。/解绑 不限（随时都能删掉自己的数据）。
@@ -1745,6 +1796,21 @@ async function cloudLinks(req, env, url) {
   const links = Object.entries(all).filter(([u]) => !only || u === only)
     .map(([user_id, x]) => ({user_id, riot_id: x.riot_id, puuid: x.puuid, region: x.region, via: x.via, t: x.t}));
   return jres({ok: true, guild, links});
+}
+
+// GET /cloud/voice_report?guild=…&match=…（云端机器人，方案甲）：取一次即删；没有 / 过期 → 404
+async function cloudVoiceReport(req, env, url) {
+  if (!env.CLOUD_SECRET) return jres({error: "cloud_not_enabled"}, 501);
+  const h = req.headers.get("Authorization") || "";
+  const [a, b] = await Promise.all([sha256Hex(h), sha256Hex("Bearer " + env.CLOUD_SECRET)]);
+  if (a !== b) return jres({error: "forbidden"}, 403);
+  const guild = url.searchParams.get("guild") || "", match = url.searchParams.get("match") || "";
+  if (!SNOWFLAKE_RE.test(guild) || !MATCH_ID_RE.test(match)) return jres({error: "bad_request"}, 400);
+  const r = await storeCall(env, `vr:${guild}:${match}`, "/vtake");
+  if (!r.ok) return jres({error: "unknown"}, 404);
+  const j = await r.json().catch(() => ({}));
+  // t = 写入时刻（毫秒）：云端丢掉对局结束之前就写进来的包（真软件只会在结算后发）
+  return j && j.vr ? jres({ok: true, vr: j.vr, t: Number(j.t || 0)}) : jres({error: "unknown"}, 404);
 }
 
 // ---- 斜杠命令
@@ -2282,6 +2348,22 @@ export class DiscordStore {
       await st.delete("state");
       if (s0) await st.put("used", {ts: s0.ts});
       return jres({ok: true});
+    }
+    if (p === "/vput" && body) {                        // 方案甲（vr:服务器:对局）：先写为准；取走以后也不再收
+      if (await st.get("vr") || await st.get("taken")) return jres({error: "exists"}, 409);
+      const vr = voiceReportOf(body.vr);
+      if (!vr) return jres({error: "bad"}, 400);
+      await st.put("vr", {vr, t: Date.now()});
+      await st.setAlarm(Date.now() + VR_TTL_MS);
+      return jres({ok: true});
+    }
+    if (p === "/vtake") {                              // 读一次即删（留一个 taken 记号到过期，之后的写入丢弃）
+      const x = await st.get("vr");
+      if (!x) return jres({error: "unknown"}, 404);
+      await st.delete("vr");
+      await st.put("taken", 1);
+      if (Date.now() - Number(x.t || 0) > VR_TTL_MS) return jres({error: "expired"}, 404);   // 闹钟还没来得及清
+      return jres({ok: true, vr: x.vr, t: Number(x.t || 0)});
     }
     if (p === "/claimed") {                            // S4（dg:服务器:对局）：只看有没有认领过（200 / 404），不认领
       return (await st.get("claimed")) ? jres({ok: true}) : jres({error: "unknown"}, 404);

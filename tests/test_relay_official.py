@@ -20,7 +20,9 @@ EXPECTED = {"ping_official_and_setup_v", "setup_lists_guilds_channels_and_sets_e
             "link_message_whitelist", "link_gif_card_post_and_edit", "link_achievements_text_survives_sanitizing", "link_rate_limits", "link_channel_cache_and_block", "bot_post_repoints_interactions_endpoint",
             "official_unlink", "channels_filtered_by_bot_permissions",
             # 2026-12-19：「我所在的语音频道」
-            "link_post_to_my_voice_channel", "link_voice_target_not_for_channel_locked_keys", "ping_gives_the_official_app_id"}
+            "link_post_to_my_voice_channel", "link_voice_target_not_for_channel_locked_keys", "ping_gives_the_official_app_id",
+            # 2026-12-19 方案甲：海克斯大乱斗的语音素材
+            "link_post_stores_voice_report_first_write_wins", "cloud_voice_report_requires_the_shared_secret", "voice_report_rejects_malformed"}
 
 
 @pytest.mark.skipif(not NODE, reason="no node")

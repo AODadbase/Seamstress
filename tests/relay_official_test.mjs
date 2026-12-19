@@ -638,5 +638,95 @@ await t("ping_gives_the_official_app_id", async () => {
   ok(!("official_app_id" in q), "self-hosted relay has none");
 });
 
+
+// ---- 方案甲（George 2026-12-19）：海克斯大乱斗的语音素材 voice_report
+const PU = i => "P".repeat(70) + String(i).padStart(8, "0");          // 78 字符，和真 puuid 一样长
+const VR = (extra = {}) => Object.assign({v: 1, w: 1, tc: "", p: [1, 2, 3].map(i => ({u: PU(i), r: i, m: i === 1 ? 1 : 0, b: i < 3 ? "top" : "bottom",
+                                                                               t: "solid", c: "any-top-mvp-01", h: "triple_crown"}))}, extra);
+const CLOUD = "c10ud-s3cret";
+const VR_TTL = 15 * 60 * 1000;
+const takeVr = (env, guild, match, auth = "Bearer " + CLOUD) =>
+  worker.fetch(req(`/cloud/voice_report?guild=${guild}&match=${match}`, {headers: auth ? {Authorization: auth} : {}}), env);
+
+await t("link_post_stores_voice_report_first_write_wins", async () => {
+  const env = Object.assign(OFFICIAL(), {CLOUD_SECRET: CLOUD});
+  const {key} = await link(env);
+  let r = await postJ(env, "/discord/post", bundle({match_id: "5701314065", voice_report: VR()}), "Link " + key);
+  let j = await r.json();
+  ok(r.status === 200 && j.voice_report === true, "stored with the post: " + JSON.stringify(j));
+  // 队友的客户端随后发同一局（同一频道 → dup）：带着另一份 → 不覆盖
+  r = await postJ(env, "/discord/post", bundle({match_id: "5701314065", voice_report: VR({w: 0})}), "Link " + key);
+  j = await r.json();
+  ok(j.dup === true && !j.voice_report, "second write dropped: " + JSON.stringify(j));
+  r = await takeVr(env, GUILD, "5701314065");
+  j = await r.json();
+  ok(r.status === 200 && j.vr.w === 1 && j.vr.p.length === 3 && j.vr.p[0].u === PU(1), "first write wins: " + JSON.stringify(j));
+  // 读一次即删；之后再写也不收
+  ok((await takeVr(env, GUILD, "5701314065")).status === 404, "read once");
+  now += 61000;
+  r = await postJ(env, "/discord/post", bundle({match_id: "5701314065", channel_id: CH, voice_report: VR()}), "Link " + key);
+  ok(!(await r.json()).voice_report, "no write after take");
+  // 只存在 key 绑定的服务器下面：别的服务器取不到
+  await postJ(env, "/discord/post", bundle({match_id: "5701314066", voice_report: VR()}), "Link " + key);
+  ok((await takeVr(env, GUILD2, "5701314066")).status === 404, "other guild sees nothing");
+  // 15 分钟过期
+  now += VR_TTL + 1000;
+  ok((await takeVr(env, GUILD, "5701314066")).status === 404, "expired after 15 minutes");
+  // 不是 Link（自带机器人）→ 不存
+  api.guilds[OWN] = [{id: GUILD, name: "Tea"}];
+  now += 61000;
+  r = await postJ(env, "/discord/post", bundle({match_id: "5701314067", voice_report: VR()}), OWN);
+  ok(!(await r.json()).voice_report && (await takeVr(env, GUILD, "5701314067")).status === 404, "bot posts never store");
+  // 没有 match_id（手动重发）→ 不存
+  r = await postJ(env, "/discord/post", Object.assign(bundle({voice_report: VR()}), {match_id: undefined}), "Link " + key);
+  ok(!(await r.json()).voice_report, "no match id, no store");
+});
+
+await t("cloud_voice_report_requires_the_shared_secret", async () => {
+  const env = Object.assign(OFFICIAL(), {CLOUD_SECRET: CLOUD});
+  const {key} = await link(env);
+  await postJ(env, "/discord/post", bundle({match_id: "77", voice_report: VR()}), "Link " + key);
+  ok((await takeVr(env, GUILD, "77", "")).status === 403, "no auth");
+  ok((await takeVr(env, GUILD, "77", "Bearer nope")).status === 403, "wrong secret");
+  ok((await takeVr(env, GUILD, "77", "Link " + key)).status === 403, "a link key is not the cloud");
+  ok((await takeVr(env, "abc", "77")).status === 400 && (await takeVr(env, GUILD, "a b")).status === 400, "bad params");
+  ok((await takeVr(env, GUILD, "77")).status === 200, "still there after the refused reads");
+  const off = OFFICIAL();
+  ok((await takeVr(off, GUILD, "77")).status === 501, "no CLOUD_SECRET → 501");
+});
+
+await t("voice_report_rejects_malformed", async () => {
+  const f = mod.voiceReportOf;
+  ok(f(VR()) && f(VR()).p.length === 3, "good one");
+  const P = (i, x) => { const v = VR(); Object.assign(v.p[i], x); return v; };
+  const bad = [
+    null, [], "x", 5, VR({v: 2}), VR({w: 2}), VR({w: true}), VR({tc: "a b"}), VR({tc: 5}), VR({p: []}), VR({p: "x"}),
+    VR({p: [1, 2, 3, 4, 5, 6].map(i => ({u: PU(i), r: i}))}),               // 超过 5 人
+    P(0, {u: "short"}), P(0, {u: PU(2)}), P(0, {u: 12}), P(0, {u: "P".repeat(101)}),   // puuid 格式 / 重复
+    P(0, {r: 2}), P(0, {r: 0}), P(0, {r: 4}), P(0, {r: 1.5}), P(0, {r: "1"}),          // 名次越界 / 重复 / 非整数
+    P(1, {m: 1}), P(0, {m: 2}), P(0, {m: true}),                                       // 两个 MVP / 非 0/1
+    P(0, {b: "mid"}), P(0, {t: "Bad Trigger"}), P(0, {c: "x".repeat(49)}), P(0, {h: "<b>"}), P(0, {c: {}}),
+    VR({p: [{u: PU(1), r: 1, extra: "x".repeat(3000)}]}),                    // 超过 2KB
+    (() => { const v = VR(); v.p[0].m = 0; v.p[2].m = 1; return v; })(),   // MVP 排在最后（3 人：第 3 名）
+  ];
+  bad.forEach((b, i) => ok(f(b) === null, "should reject #" + i + " " + JSON.stringify(b).slice(0, 120)));
+  // 多余字段不带进存储；缺省字段补空
+  const v = f({v: 1, w: 0, p: [{u: PU(1), r: 1, name: "Evil <@everyone>"}]});
+  ok(JSON.stringify(v) === JSON.stringify({v: 1, w: 0, tc: "", p: [{u: PU(1), r: 1, m: 0, b: "", t: "", c: "", h: ""}]}), JSON.stringify(v));
+  // 坏的包：战报照发，只是不存
+  const env = Object.assign(OFFICIAL(), {CLOUD_SECRET: CLOUD});
+  const {key} = await link(env);
+  const r = await postJ(env, "/discord/post", bundle({match_id: "88", voice_report: VR({w: 7})}), "Link " + key);
+  const j = await r.json();
+  ok(r.status === 200 && j.ok && !j.dup && !j.voice_report, "post still goes out: " + JSON.stringify(j));
+  ok((await takeVr(env, GUILD, "88")).status === 404, "nothing stored");
+  // 先存后发：Discord 发帖失败也已经存上（15 分钟后自己过期）；取的时候带写入时刻 t
+  api.send = {status: 500, body: {}};
+  const r2 = await postJ(env, "/discord/post", bundle({match_id: "89", voice_report: VR()}), "Link " + key);
+  ok(r2.status === 502, "post failed: " + r2.status);
+  const got = await (await takeVr(env, GUILD, "89")).json();
+  ok(got.ok && got.t === now && got.vr.p.length === 3, "stored before the Discord post: " + JSON.stringify(got));
+});
+
 process.stdout.write(JSON.stringify({pass, fail}));
 process.exit(fail.length ? 1 : 0);

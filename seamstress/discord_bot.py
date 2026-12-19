@@ -618,6 +618,13 @@ def bundle(rep: P.Report, g: dict, hof_found: int | None = None, with_images: bo
         gid = config_mod.discord_guild(g)
         if gid and str(g.get("discord_mode") or "") in ("bot", "official"):
             out["guild_id"] = gid
+        # George 2026-12-19（方案甲）：海克斯大乱斗这类 Riot 不给对局详情的模式，云端机器人自己念不出来 → 官方机器人模式顺带一小包
+        # 结构化结果（只有 puuid 和编号，没有文字），中转存 15 分钟给云端取一次。见 voice_relay.py
+        if str(g.get("discord_mode") or "") == "official":
+            from . import voice_relay
+            vr = voice_relay.pack(rep)
+            if vr:
+                out["voice_report"] = vr
     vt = voice_target(g)
     if vt:                                       # George 2026-12-19：官方机器人「我所在的语音频道」（中转查不到就发 channel_id）
         out.update(voice_first=True, voice_user_id=vt)
@@ -711,8 +718,9 @@ def relay_v(relay: str, session=None) -> int | None:
     return relay_caps(relay, session)["v"]
 
 
-V_DROP = {1: ("images", "board", "ach", "ach_by", "has_ach", "extra", "mtext", "match_id", "trend"),
-          2: ("extra", "mtext", "match_id", "trend", "ach_by"), 3: ("trend", "ach_by"), 4: ("trend", "ach_by")}
+V_DROP = {1: ("images", "board", "ach", "ach_by", "has_ach", "extra", "mtext", "match_id", "trend", "voice_report"),
+          2: ("extra", "mtext", "match_id", "trend", "ach_by", "voice_report"), 3: ("trend", "ach_by", "voice_report"),
+          4: ("trend", "ach_by", "voice_report")}
 V_OPS = {1: "rdfc", 2: "rdfcta", 3: "rdfctamxs", 4: "rdfctamxsv"}  # 各代中转认识的按钮
 V_IMG_DROP = {2: ("matrix", "trends"), 3: (), 4: ()}     # 各代中转不存 / 主消息里不引用的整局图
 
