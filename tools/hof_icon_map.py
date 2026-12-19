@@ -199,6 +199,8 @@ M.update({
 "hx_kiwi_four_same": "seam-pinwheel", "kiwi_three_win": "seam-traffic-light",
 # 海克斯图鉴（codex）：族 kiwi_aug，id = kiwi_aug_{赛季}_{海克斯 id}_{等级}；专属字形到位前整族共用这枚通用占位
 "kiwi_aug": "seam-spark-crystal",
+# ④c-2 每季 11 条（族 = kiwi_tier_{稀有度}@季 / kiwi_codex@季；键不带 @季）：三族常客各点一种稀有度，图鉴集齐类是一本摊开的书
+"kiwi_tier_silver": "seam-cloche", "kiwi_tier_gold": "seam-gold-ingot", "kiwi_tier_prism": "seam-rainbow", "kiwi_codex": "seam-open-book",
 })
 
 # ---------------------------------------------------------------------------------------------------------------

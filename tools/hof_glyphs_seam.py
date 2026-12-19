@@ -1144,3 +1144,50 @@ SEAM.update({
     # 海克斯图鉴（kiwi_aug_*）：通用占位，带火花的菱形晶片
     "seam-spark-crystal": _spark_crystal(),
 })
+
+
+
+# ---------- ④c-2（海克斯大乱斗每季 11 条，seamstress/ach_expand3.py season_rows）4 个新族的自绘字形 ----------
+# 族 kiwi_tier_{silver,gold,prism}@季 / kiwi_codex@季，映射按去掉 @季 的键。三个常客族只差海克斯稀有度（档位 = 稀有度），
+# 所以三枚字形各自点明一种稀有度（银 / 金 / 棱彩），乙 里三族互为干扰项也选得出来；单个 / 一对 / 一堆同款物件做不到这一点。
+# 都是一整块剪影，和 ④c-1 的弹珠罐 / 樱桃 / 钻戒 / 风车 / 红绿灯、图鉴占位晶片以及别的族的物件都不重复。设计记录：icons-ach-4c2/。
+
+
+def _cloche():
+    """银光常客（本季累计选 N 次白银海克斯）：银餐盖（餐厅常客的银器）。半球形盖子 + 顶上小钮 + 底下托盘；答「服务铃」也算对。"""
+    return fill("M60 380A196 196 0 0 1 452 380Z") + circ(256, 150, 40) + _rr(20, 396, 472, 56, 28)
+
+
+def _gold_ingot():
+    """金光常客（本季累计选 N 次黄金海克斯）：金元宝。船形底两头翘角，中间一个高圆顶，顶和底之间一道弧形纸色缝。
+    试过：翘角高而窄（读成猫头 / 维京头盔）、底做成方框（读成沙发 / 杯托）、圆顶整颗是圆（读成举手的人）。"""
+    base = fill("M6 150Q80 260 256 290Q432 260 506 150Q512 330 420 420Q340 480 256 480Q172 480 92 420Q0 330 6 150Z")
+    dome = "M128 302V262A128 150 0 0 1 384 262V302Z"
+    return base + f'<path d="{dome}" fill="{PAPER}" stroke="{PAPER}" stroke-width="80" stroke-linejoin="round"/>' + fill(dome)
+
+
+def _rainbow():
+    """棱彩常客（本季累计选 N 次棱彩海克斯）：彩虹（棱镜分出来的七彩）。三道同心半圆粗带 + 两脚各一朵云；
+    没有云时像 Wi-Fi 信号。三棱镜分光试过，22px 下光束像速度线，读成帆 / 喇叭。"""
+    s = "".join(f'<path d="M{256 - r} 380A{r} {r} 0 0 1 {256 + r} 380" fill="none" stroke="{INK}" stroke-width="56"/>' for r in (208, 112, 16))
+    cl = lambda x: circ(x - 50, 410, 50) + circ(x + 10, 380, 64) + circ(x + 64, 420, 44) + _rr(x - 100, 410, 210, 64, 32)
+    cloud = cl(60) + cl(400)
+    return s + cloud.replace(f'fill="{INK}"', f'fill="{PAPER}" stroke="{PAPER}" stroke-width="56"') + cloud
+
+
+def _open_book():
+    """海克斯小有所成 / 了然于胸（本季 10 / 30 个海克斯的图鉴到 I 级）：摊开的书（图鉴 = 一本图册，翻熟了）。
+    两页上缘向中缝下凹，中缝一道纸色线。和学士帽（升满级）、知识之礼（双手 + 书）分开。"""
+    return fill("M256 140Q160 70 30 90V400Q160 380 256 450Q352 380 482 400V90Q352 70 256 140Z") + ln("M256 150V440", 30, PAPER)
+
+
+SEAM.update({
+    # 银光常客：银餐盖（④c-2）
+    "seam-cloche": _cloche(),
+    # 金光常客：金元宝（④c-2）
+    "seam-gold-ingot": _gold_ingot(),
+    # 棱彩常客：彩虹（④c-2）
+    "seam-rainbow": _rainbow(),
+    # 海克斯小有所成 / 了然于胸：摊开的书（④c-2）
+    "seam-open-book": _open_book(),
+})
