@@ -23,8 +23,9 @@ export default {
     }
     if (url.pathname.startsWith("/discord/")) return discordRoute(req, env, url);
     // 云端机器人：Riot ID 绑定（OAuth / 斜杠命令）与绑定表（见下面"云端机器人"一段）
-    if (url.pathname === "/link/start" || url.pathname === "/link/callback" || url.pathname === "/cloud/links") {
+    if (url.pathname === "/link/start" || url.pathname === "/link/callback" || url.pathname === "/cloud/links" || url.pathname === "/cloud/jobs") {
       if (!env.DISCORD) return jres({error: "discord_not_enabled"}, 501);
+      if (url.pathname === "/cloud/jobs") return cloudJobs(req, env);
       if (url.pathname === "/link/start" && req.method === "GET") return linkStart(env, url);
       if (url.pathname === "/link/callback" && req.method === "GET") return linkCallback(env, url);
       if (url.pathname === "/cloud/links" && req.method === "GET") return cloudLinks(req, env, url);
@@ -1738,6 +1739,7 @@ async function slashCommand(d, env, url) {
                : say(d, "你在这个服务器里还没有绑定。", "You are not linked in this server.");
   }
   if (name === "connect" || name === "连接软件") return connectCommand(d, env, guild, user);
+  if (name === "recent" || name === "最近对战") return recentCommand(d, env, guild, user);
   if (name !== "link" && name !== "绑定") return say(d, "—", "—");
   if (!linkOn(env)) return say(d, "这个中转没有开启 Riot 绑定。", "Riot linking is not enabled on this relay.");
   const rid = optOf(d, "riot_id").trim();
@@ -1807,6 +1809,82 @@ async function connectCommand(d, env, guild, user) {
              `Your Seamstress is now connected to ${gname || "this server"}; reports will go to this channel. Check Seamstress to confirm.`);
 }
 
+// =====================================================================================================
+// /最近对战（/recent）mode:rank|aram [player:@成员] [riot_id:名字#tag] [private]：某人最近 10 场排位 / 大乱斗的汇总（胜负、KDA、常用英雄、
+// 分路、八维均分 + 总评均分）。George 2026-12-19；PM 评估：不加存储。
+// - 斜杠命令只能由这里收，八维评分在云端机器人（Python，seamstress/score8.py）。中转只做：参数校验 → 找人（@成员 / 自己 = 绑定表，
+//   只读）→ 把任务经 "cloudjobs" 实例上的那条 WebSocket 推给云端机器人 → 回 deferred（type 5，默认公开，private = 仅自己可见）。
+//   云端机器人拉数据、算分，用交互 token 改写这条回复（PATCH /webhooks/<app>/<token>/messages/@original）。
+// - 不落库：任务（含交互 token）只在请求体、DO 内存和 WebSocket 里走，"cloudjobs" 实例不调 storage；不写日志。
+// - 云端不在线 → 立刻回一句"机器人暂时离线"（仅自己可见）。推过去 JOB_TIMEOUT_MS 没收到 done → DO 自己把回复改成失败文案
+//   （云端自己 20 秒就会收尾；这一层只兜云端中途掉线 / 卡死）。WebSocket 断开时手上的任务立刻按失败收尾。
+// - 冷却（每人 60 秒、全局每 2 分钟 4 次）和 Riot 额度让路在云端机器人内存里判（cloudbot/recent.py），重启清零。
+// - 海克斯大乱斗：Riot 不给 Personal key 这类对局的详情（403，见 cloudbot/README.zh-CN.md），不提供这个选项。
+// 模式表：和 cloudbot/recent.py 的 MODES 对应。海克斯大乱斗（"mayhem"，queue 2400）等生产密钥复测 match-v5 详情 200 后再加
+// （tools/riot_probe_match.py），同时加到 cloudbot/register_commands.py 的选项里。
+const RECENT_MODES = ["rank", "aram"];
+const JOB_TIMEOUT_MS = 25000;
+const JOBS_MAX = 16;                                // 同时在途的任务上限（冷却之外的兜底）
+
+async function recentCommand(d, env, guild, user) {
+  if (!officialOn(env) || !env.CLOUD_SECRET || String(d.application_id || "") !== String(env.OFFICIAL_APP_ID || ""))
+    return say(d, "这个机器人没有开启 /最近对战。", "/recent is not enabled on this bot.");
+  const mode = optOf(d, "mode").toLowerCase();
+  if (!RECENT_MODES.includes(mode)) return say(d, "模式只能选排位或大乱斗。", "Pick ranked or ARAM.");
+  const rid = optOf(d, "riot_id").trim(), who = optOf(d, "player").trim();
+  if (rid && who) return say(d, "@成员 和 Riot ID 只填一个。", "Use either a member or a Riot ID, not both.");
+  let target;
+  if (rid) {
+    const m = rid.match(RIOT_ID_RE);
+    if (!m) return say(d, "Riot ID 的格式是 名字#tag，例如 Faker#KR1。", "A Riot ID looks like Name#TAG, e.g. Faker#KR1.");
+    target = {riot_id: `${m[1].trim()}#${m[2]}`};
+  } else {
+    const uid = who || user;
+    if (!SNOWFLAKE_RE.test(uid)) return say(d, "找不到这个成员。", "Can't find that member.");
+    const r = await storeCall(env, "lk:" + guild, "/ulinks");
+    const rec = r.ok ? ((await r.json().catch(() => ({}))).links || {})[uid] : null;
+    if (!rec || !rec.puuid) {
+      return uid === user
+        ? say(d, "你还没有绑定 Riot ID。先用 /绑定，或者直接填 riot_id。", "You haven't linked a Riot ID. Use /link first, or fill in riot_id.")
+        : say(d, `<@${uid}> 还没有绑定 Riot ID。让 TA 用 /绑定，或者直接填 riot_id。`,
+              `<@${uid}> hasn't linked a Riot ID. Ask them to use /link, or fill in riot_id.`);
+    }
+    target = {puuid: String(rec.puuid), region: String(rec.region || ""), riot_id: String(rec.riot_id || "")};
+  }
+  const priv = optOf(d, "private") === "true";
+  const job = {t: "job", id: randHex(16), app: String(d.application_id), token: String(d.token || ""), lang: zhOf(d) ? "zh" : "en",
+               guild, user, mode, target, private: priv};
+  const r = await storeCall(env, "cloudjobs", "/jobs/push", job);
+  if (r.status === 429) return say(d, "现在查的人太多了，请过一会儿再试。", "Too many lookups right now. Try again in a bit.");
+  if (!r.ok) return say(d, "云端机器人暂时离线，请稍后再试。", "The cloud bot is offline right now. Try again later.");
+  return jres({type: 5, data: {flags: priv ? F_EPHEMERAL : 0}});
+}
+
+// GET /cloud/jobs（WebSocket，Authorization: Bearer <CLOUD_SECRET>）：云端机器人领任务的常驻连接（新连接顶掉旧的）。
+async function cloudJobs(req, env) {
+  if (!env.CLOUD_SECRET) return jres({error: "cloud_not_enabled"}, 501);
+  const h = req.headers.get("Authorization") || "";
+  const [a, b] = await Promise.all([sha256Hex(h), sha256Hex("Bearer " + env.CLOUD_SECRET)]);
+  if (a !== b) return jres({error: "forbidden"}, 403);
+  if (req.headers.get("Upgrade") !== "websocket") return new Response("expected websocket", {status: 426});
+  return storeStub(env, "cloudjobs").fetch(new Request("https://store/jobs/ws", {headers: req.headers}));
+}
+
+const JOB_FAIL = {
+  timeout: ["这次查得太久了，请稍后再试。", "That took too long. Try again later."],
+  offline: ["云端机器人刚刚断线了，请稍后再试。", "The cloud bot just disconnected. Try again later."],
+};
+
+// 任务没收尾时 DO 自己改写那条 deferred 回复（交互 token 15 分钟有效，不需要机器人 token）
+async function jobFail(job, why) {
+  const t = JOB_FAIL[why] || JOB_FAIL.timeout;
+  try {
+    await fetch(`${DISCORD_API}/webhooks/${job.app}/${job.token}/messages/@original`, {
+      method: "PATCH", headers: {"content-type": "application/json"},
+      body: JSON.stringify({content: job.lang === "zh" ? t[0] : t[1], allowed_mentions: {parse: []}})});
+  } catch (e) { /* 改不了就算了：Discord 15 分钟后自己显示交互失败 */ }
+}
+
 async function linkButton(d, env) {
   const guild = String(d.guild_id || ""), user = String((((d.member || {}).user) || {}).id || "");
   const upd = (zh, en, more) => jres({type: 7, data: Object.assign({content: zhOf(d) ? zh : en, embeds: [], components: [], allowed_mentions: {parse: []}}, more || {})});
@@ -1833,6 +1911,60 @@ export class DiscordStore {
     this.chain = Promise.resolve();
   }
 
+  // ---- "cloudjobs" 实例（/最近对战）：云端机器人的那条 WebSocket + 在途任务。**只用内存**（PM 条件 3：不加存储），
+  // 交互 token 不写 storage、不写日志。在途任务挂着 setTimeout，DO 不会在任务收尾前休眠；没有任务时可以休眠（连接由运行时保持）。
+  async jobsRoute(req, p) {
+    if (p === "/jobs/ws") {
+      const pair = new WebSocketPair();
+      const [client, server] = Object.values(pair);
+      for (const old of this.state.getWebSockets()) {          // 只认一条连接：新的顶掉旧的
+        try { old.close(4000, "replaced"); } catch (e) { /* 已经断了 */ }
+      }
+      this.state.acceptWebSocket(server);
+      if (typeof this.state.setWebSocketAutoResponse === "function" && typeof WebSocketRequestResponsePair === "function")
+        this.state.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"t":"ping"}', '{"t":"pong"}'));   // 心跳不唤醒 DO
+      return new Response(null, {status: 101, webSocket: client});
+    }
+    if (p === "/jobs/push" && req.method === "POST") {
+      const job = await req.json().catch(() => null);
+      if (!job || !job.id || !job.token || !job.app) return jres({error: "bad"}, 400);
+      const ws = this.state.getWebSockets()[0];
+      if (!ws) return jres({error: "offline"}, 503);
+      this.jobs = this.jobs || new Map();
+      if (this.jobs.size >= JOBS_MAX) return jres({error: "busy"}, 429);
+      try { ws.send(JSON.stringify(job)); } catch (e) { return jres({error: "offline"}, 503); }
+      const timer = setTimeout(() => this.jobDone(job.id, "timeout"), JOB_TIMEOUT_MS);
+      this.jobs.set(job.id, {app: job.app, token: job.token, lang: job.lang, timer});
+      return jres({ok: true});
+    }
+    return jres({error: "not_found"}, 404);
+  }
+
+  jobDone(id, fail) {
+    const j = this.jobs && this.jobs.get(id);
+    if (!j) return null;
+    clearTimeout(j.timer);
+    this.jobs.delete(id);
+    return fail ? jobFail(j, fail) : null;
+  }
+
+  async webSocketMessage(ws, msg) {
+    let m = null;
+    try { m = JSON.parse(typeof msg === "string" ? msg : new TextDecoder().decode(msg)); } catch (e) { m = null; }
+    if (!m || typeof m !== "object") return;
+    if (m.t === "ping") { try { ws.send('{"t":"pong"}'); } catch (e) { /* 断了 */ } return; }
+    if (m.t === "done" && typeof m.id === "string") this.jobDone(m.id, "");
+  }
+
+  async webSocketClose(ws) { await this.jobsLost(ws); }
+  async webSocketError(ws) { await this.jobsLost(ws); }
+
+  async jobsLost(ws) {
+    try { ws.close(1011, "closed"); } catch (e) { /* 已经关了 */ }
+    if (this.state.getWebSockets().some(w => w !== ws)) return;     // 被新连接顶掉的旧连接：手上的任务交给超时兜底（旧进程可能还会做完）
+    await Promise.all([...(this.jobs || new Map()).keys()].map(id => this.jobDone(id, "offline")));
+  }
+
   // 同一个实例里串行执行（Durable Object 的输入门已经挡住了大部分交错；这里再明确排一次队，读-判断-写一定是一整段）
   serial(fn) {
     const run = this.chain.then(fn, fn);
@@ -1842,6 +1974,7 @@ export class DiscordStore {
 
   async fetch(req) {
     const url = new URL(req.url), p = url.pathname, st = this.state.storage;
+    if (p.startsWith("/jobs/")) return this.jobsRoute(req, p);           // "cloudjobs" 实例：只用内存，不碰 storage
     const body = req.method === "POST" ? await req.json().catch(() => ({})) : null;
     if (p === "/app" && body) {                        // "apps" 实例：应用 id → 公钥
       if (!SNOWFLAKE_RE.test(String(body.id || "")) || !HEX64_RE.test(String(body.key || ""))) return jres({error: "bad"}, 400);

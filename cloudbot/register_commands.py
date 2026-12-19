@@ -1,4 +1,4 @@
-"""注册官方 Seamstress 机器人的斜杠命令：/绑定 /link（riot_id、region 两个可选项）、/解绑 /unlink。
+"""注册官方 Seamstress 机器人的斜杠命令：/绑定 /link（riot_id、region 两个可选项）、/解绑 /unlink、/连接软件 /connect、/最近对战 /recent。
 
 命令由中转处理（官方应用的交互端点 = <官方中转>/discord/interactions，见 relay/src/index.js 的 slashCommand）；这里告诉 Discord
 "有这几个命令"，并且 env 里有 RELAY_URL 时顺手把官方应用的交互端点（Interactions Endpoint URL）指到中转——没指过去的话
@@ -42,6 +42,26 @@ def _options(zh: bool) -> list:
     ]
 
 
+def _recent_options(zh: bool) -> list:
+    """/最近对战 /recent 的选项。模式表和 cloudbot/recent.py 的 MODES、中转的 RECENT_MODES 对应（海克斯大乱斗：Riot 不开放详情，暂不提供）。"""
+    def d(zh_text, en_text, tw_text):
+        return {"description": zh_text} if zh else {"description": en_text,
+                                                    "description_localizations": {"zh-CN": zh_text, "zh-TW": tw_text}}
+    return [
+        {"type": 3, "name": "mode", "required": True, **d("排位（单双 + 灵活）或大乱斗；海克斯大乱斗 Riot 不开放数据",
+                                                          "Ranked (solo + flex) or ARAM; ARAM: Mayhem data isn't available from Riot",
+                                                          "排位（單雙 + 彈性）或大亂鬥；海克斯大亂鬥 Riot 不開放資料"),
+         "choices": [{"name": "排位" if zh else "Ranked", "value": "rank", **({} if zh else {"name_localizations": {"zh-CN": "排位", "zh-TW": "排位"}})},
+                     {"name": "大乱斗" if zh else "ARAM", "value": "aram", **({} if zh else {"name_localizations": {"zh-CN": "大乱斗", "zh-TW": "大亂鬥"}})}]},
+        {"type": 6, "name": "player", "required": False, **d("查谁（要已经 /绑定）；不填 = 你自己", "Whose games (must have used /link); empty = you",
+                                                               "查誰（要已經 /綁定）；不填 = 你自己")},
+        {"type": 3, "name": "riot_id", "required": False, "max_length": 40, **d("或者直接填 Riot ID：名字#tag", "Or a Riot ID: Name#TAG",
+                                                                                  "或者直接填 Riot ID：名字#tag")},
+        {"type": 5, "name": "private", "required": False, **d("只给自己看（默认发到频道里）", "Only you can see the result (default: everyone)",
+                                                                "只給自己看（預設發到頻道裡）")},
+    ]
+
+
 def commands() -> list:
     return [
         {"name": "link", "type": 1, "description": "Link your Riot ID so match reports are posted automatically",
@@ -61,6 +81,10 @@ def commands() -> list:
         {"name": "连接软件", "type": 1, "description": "把你的 Seamstress 软件连到机器人，战报发到这个频道",
          "options": [{"type": 3, "name": "code", "required": True, "min_length": 32, "max_length": 32,
                       "description": "Seamstress 设置 › 战报 里复制的连接码"}], **GUILD_ONLY},
+        {"name": "recent", "type": 1, "description": "Summary of someone's last 10 ranked or ARAM games",
+         "description_localizations": {"zh-CN": "最近 10 场排位 / 大乱斗：胜负、KDA、常用英雄、八维评分", "zh-TW": "最近 10 場排位 / 大亂鬥：勝負、KDA、常用英雄、八維評分"},
+         "options": _recent_options(False), **GUILD_ONLY},
+        {"name": "最近对战", "type": 1, "description": "最近 10 场排位 / 大乱斗：胜负、KDA、常用英雄、八维评分", "options": _recent_options(True), **GUILD_ONLY},
     ]
 
 
