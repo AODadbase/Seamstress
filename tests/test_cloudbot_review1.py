@@ -387,7 +387,7 @@ def test_suggestion9_remake_is_posted_but_not_spoken(monkeypatch):
                      poster=lambda rep, ch, gid="": True)
     spoke = []
 
-    async def speak(rep, gid, ch):
+    async def speak(rep, gid, ch, **kw):
         spoke.append(ch)
     bot.speak = speak
     rep = adapter.build_report(TM.FIX["match"], TM.FIX["timeline"], [TM.PA])
@@ -440,7 +440,7 @@ def test_s4_cloud_posts_with_guild_and_skip_flag_and_yields(monkeypatch):
     monkeypatch.setattr(D, "post_info", fake_post_info)
     bot = M.CloudBot(TM.cfg(), lib=TM.fake_lib(), riot=TM.FakeRiot(), links=TM.FakeLinks({}))
     rep = adapter.build_report(TM.FIX["match"], TM.FIX["timeline"], [TM.PA])
-    assert bot._post(rep, VC1, G) is False                  # 让路：不算发出去 → 也不念
+    assert bot._post(rep, VC1, G) == M.GUILD_POSTED        # 让路：不发文字（语音照常，见 test_cloud_voice_when_client_posted.py）
     assert seen[0]["guild_id"] == G and seen[0]["skip_if_guild_posted"] is True and seen[0]["match_id"] == "5300000001"
 
 
