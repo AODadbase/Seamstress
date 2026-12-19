@@ -396,3 +396,206 @@ def test_link_whitelist_takes_new_card_gif_post_and_edit(reps, monkeypatch):
         assert got is not None, f"Link whitelist rejects the {name} message"
         assert sorted(_urls(got)) == sorted(_urls(msg))
         assert any(c.get("type") == 10 and c["content"].startswith("-# 由 ") for c in got["components"][0]["components"]), name
+
+
+# ================================================================ reviewer 小修（2026-12-19）
+def test_gold_needs_three_scored_teammates(reps):
+    """金条 = 本队该维最高，只在本队计分人数 ≥ 3 时标：斗魂两人队、只有一两人计分的队不上金（两个人里「最高」没信息量）。"""
+    axes = ["kda", "dmg", "tank"]
+    six = [{"kda": 80, "dmg": 50, "tank": 50}, {"kda": 60, "dmg": 70, "tank": 30}, {"kda": 20, "dmg": 10, "tank": 95}]
+    rows = [C._row(f"P{i}", "Lux", "MIDDLE", "t", 50, i + 1, 10, False, False, True, s, {}) for i, s in enumerate(six)]
+    assert C.dims_cfg(rows, {"axes": axes}, "zh")["tops"] == {"kda": 80, "dmg": 70, "tank": 95}
+    assert C.dims_cfg(rows[:2], {"axes": axes}, "zh")["tops"] == {}
+    rows[2] = dict(rows[2], scored=False)                                    # 三人里只有两人计分 → 也不上金
+    assert C.dims_cfg(rows, {"axes": axes}, "zh")["tops"] == {}
+    ar = reps["arena"]
+    d = C.dims_cfg(rows_of(ar), C.head_from_report(ar, "zh"), "zh")
+    assert len([r for r in rows_of(ar) if r["mine"]]) == 2 and d["tops"] == {}
+    gold = C._rgb(C.S["gold"])
+    got = []
+    t0 = C._Cv.line
+
+    def line(self, x0, y0, x1, y1, fill, *a, **k):
+        got.append(tuple(fill))
+        return t0(self, x0, y0, x1, y1, fill, *a, **k)
+    C._Cv.line = line
+    try:
+        canvas(ar)
+    finally:
+        C._Cv.line = t0
+    assert gold not in got                                                   # 斗魂整卡：维度条一根金条都没有
+    w = C.dims_cfg(rows_of(reps["win"]), C.head_from_report(reps["win"], "zh"), "zh")
+    assert w["tops"]                                                         # 五人队照旧
+
+
+def test_gif_tier_jump_estimates_and_bounded_encodes(reps, monkeypatch):
+    """超过上限不逐档重编码：按第 0 档逐帧字节估算，直接跳到第一个估计放得下的档；估错再直接最省档。最坏 3 次编码。
+    估算和实测差 ≤ 8 %（峡谷 5 人，每一档）。"""
+    png, info = render(reps["win"], motion="gif")
+    grab = {}
+    t0 = C._motion_gif
+
+    def mg(c, budget=C.MAX_BYTES):
+        grab["cv"] = c
+        return t0(c, budget)
+    monkeypatch.setattr(C, "_motion_gif", mg)
+    render(reps["win"], motion="gif")
+    monkeypatch.undo()
+    cv = grab["cv"]
+    full = info["gif"]["bytes"]
+    order = [i for i, r in enumerate(cv.radar["rows"]) if r["scored"]]
+    tiers = C.SPIN["fallback"]
+    plans = [C.spin_plan(len(order), t["tr"], t["sweeps"], t["sweep_n"], True) for t in tiers]
+    kinds: list = []
+    data = C._gif_encode(cv, plans[0], order, tiers[0]["scale"], kinds)
+    assert len(data) == full
+    sizes = C._gif_frame_bytes(data)
+    assert sizes and len(sizes) == len(kinds) == info["gif"]["frames"] and sum(sizes) < len(data)
+    real = {}
+    for k in range(1, len(tiers)):
+        real[k] = len(C._gif_encode(cv, plans[k], order, tiers[k]["scale"]))
+        est = C.gif_estimate(kinds, sizes, full, tiers[0]["scale"], plans[k], tiers[k]["scale"])
+        assert abs(est / real[k] - 1) <= 0.08, (k, est, real[k])
+    calls = []
+    e0 = C._gif_encode
+
+    def enc(*a, **k):
+        calls.append(a[3])
+        return e0(*a, **k)
+    monkeypatch.setattr(C, "_gif_encode", enc)
+    for k in (2, 3, 5):                                                      # 小预算模拟：预算刚好放得下第 k 档
+        calls.clear()
+        g, inf = C._motion_gif(cv, budget=real[k] + 1000)
+        assert g and len(g) <= real[k] + 1000 and inf["encodes"] == len(calls) <= 3, (k, inf)
+        assert inf["plan"] >= k - 1 and inf["encodes"] == 2 or inf["plan"] == len(tiers) - 1, (k, inf)
+    calls.clear()
+    g, inf = C._motion_gif(cv, budget=1)                                     # 什么都放不下：第 0 档 → 最省档 → 静态
+    assert g is None and inf["encodes"] == len(calls) == 2 and inf["plan"] == len(tiers) - 1
+
+
+def test_unscored_row_has_no_dims_block(reps):
+    """没计分的行不画维度块（不画 8 条点线 + 「–」），行高也不加。"""
+    rows = [dict(r) for r in rows_of(reps["win"])]
+    rows[1]["scored"] = False
+    head = C.head_from_report(reps["win"], "zh")
+    cv, _w, h, _ = C._card_wide(rows, head, "zh", P.curve_of(reps["win"]), skin=False, dims=True, team=True)
+    sl = cv.row_slots
+    un = next(s for s in sl if not s["row"]["scored"])
+    assert un["dims"] is None and un["spare"] is None
+    assert un["box"][3] - un["box"][1] == un["info"][1] - un["info"][0]      # 行 = 信息区，没有维度块
+    assert all(s["dims"] for s in sl if s["row"]["scored"])
+    full = canvas(reps["win"])[0].row_slots                                 # 左栏：最后一行的底比全计分时高出 ≥ 一块维度条
+    assert full[-1]["box"][3] - sl[-1]["box"][3] >= C.dims_height(C.dims_cfg(rows, head, "zh"))
+
+
+def test_arena_team_block_has_no_lavender_on_discord(reps):
+    """斗魂我方块左侧的薰衣草竖条 = 「我」的颜色：发到 Discord（me_mark 关）不画；本机小窗照旧。"""
+    rep = reps["arena"]
+    lav = C._rgb(C.S["lavender"])
+    for kw, want in ((DIMS, False), ({}, True)):
+        got = []
+        t0 = C._Cv.rect
+
+        def rect(self, x0, y0, x1, y1, fill, *a, **k):
+            got.append(tuple(fill)[:3])
+            return t0(self, x0, y0, x1, y1, fill, *a, **k)
+        C._Cv.rect = rect
+        try:
+            C.render_card(rows_of(rep), C.head_from_report(rep, "zh"), "zh", None, "wide", {}, **kw)
+        finally:
+            C._Cv.rect = t0
+        assert (lav in got) == want, kw
+
+
+def test_radar_transition_frames_all_visible():
+    """换人过渡：每一帧（含落定帧）都比上一帧至少多走 0.15，单调、慢起慢收；2 帧档的中间帧在 0.4–0.7。"""
+    for tr in (4, 3):
+        ts = [0.0] + [C.trans_t(j, tr) for j in range(1, tr)] + [1.0]
+        steps = [b - a for a, b in zip(ts, ts[1:])]
+        assert min(steps) >= 0.15, (tr, ts)
+    ts = [0.0] + [C.trans_t(j, 4) for j in range(1, 4)] + [1.0]
+    steps = [b - a for a, b in zip(ts, ts[1:])]
+    assert steps[0] < max(steps) and steps[-1] < max(steps)
+    assert 0.4 <= C.trans_t(1, 2) <= 0.7
+    plan = C.spin_plan(5, 4, 0, 18, True)
+    mids = [e for e, _t, _d in plan if e and len(e) == 2]
+    assert len(mids) == 15 and all(round(max(e.values()) + min(e.values()), 6) == 1 for e in mids)
+
+
+def test_board_text_embed_has_no_small_marker(reps):
+    """embed 回退路径（discord_payload / discord_full）里不用 `-# `（旧客户端显示字面 -#）：图例 / 末行改斜体；组件 V2 照旧 -#。"""
+    rep = reps["win"]
+    s = P.board_text(rep, "zh", small=False)
+    assert "-#" not in s and s.split("\n")[0].startswith("_**粗体** = ") and s.split("\n")[0].endswith("_")
+    assert P.board_text(rep, "zh").split("\n")[0].startswith("-# **粗体** = ")
+    es = P.discord_payload(rep, "zh")
+    es = es.get("embeds", es) if isinstance(es, dict) else es
+    board = [e for e in es if e.get("title") == P.DTEXT["zh"]["board_title"]]
+    assert board and "-#" not in board[0]["description"]
+    payload, _f = P.webhook_v2(rep, "zh", {})
+    assert payload["components"][1]["components"][0]["content"].startswith("**全场排名**\n-# ")
+
+
+def test_local_webp_keeps_its_own_rhythm(reps, monkeypatch):
+    """本机小窗 webp（_motion）的节奏独立于 Discord GIF：扫光 45 ms/帧、扫完停 1.8 s（main 原值）；改 MARK 的 GIF 节奏不影响它。"""
+    assert (C.MARK_LOCAL["frame_ms"], C.MARK_LOCAL["hold_ms"]) == (45, 1800)
+    assert C.MARK["hold_ms"] == 10000
+    rep = reps["win"]
+    monkeypatch.setitem(C.MARK, "hold_ms", 12345)
+    monkeypatch.setitem(C.MARK, "frame_ms", 30)
+    info: dict = {}
+    seen = []
+    s0 = Image.Image.save
+
+    def save(self, fp, format=None, **kw):
+        if format == "WEBP":
+            seen.append(list(kw["duration"]))
+        return s0(self, fp, format, **kw)
+    monkeypatch.setattr(Image.Image, "save", save)
+    C.render_card(rows_of(rep), C.head_from_report(rep, "zh"), "zh", P.curve_of(rep), "wide", info, motion="webp")
+    assert info["motion"] and len(seen) == 1
+    durs = seen[0]
+    assert durs[-1] == 1800 and set(durs[:-1]) == {45}, durs
+
+
+def test_gif_carry_only_on_passing_frames(reps, monkeypatch):
+    """近色沿用（GIF_CARRY）只用在一闪而过的帧上：每个停留 ≥ 1 s 的帧和不沿用时逐像素相同；过渡 / 扫光帧误差 ≤ GIF_CARRY。"""
+    grab = {}
+    t0 = C._motion_gif
+
+    def mg(c, budget=C.MAX_BYTES):
+        grab["cv"] = c
+        return None, None
+    monkeypatch.setattr(C, "_motion_gif", mg)
+    render(reps["win"], motion="gif")
+    monkeypatch.undo()
+    cv = grab["cv"]
+    order = [i for i, r in enumerate(cv.radar["rows"]) if r["scored"]]
+    plan = C.spin_plan(len(order), 4, 0, 18, True)
+    with_carry = C._gif_encode(cv, plan, order, 3)
+    thr = C.GIF_CARRY
+    assert thr > 0
+    monkeypatch.setattr(C, "GIF_CARRY", 0)
+    exact = C._gif_encode(cv, plan, order, 3)
+    assert len(with_carry) < len(exact)
+
+    def timeline(g):
+        out, t = [], 0
+        for im, d in frames(g):
+            out.append((t, d, im))
+            t += d
+        return out
+    ex = timeline(exact)
+
+    def at(ms):
+        return next(im for a, d, im in ex if a <= ms < a + d)
+    holds = 0
+    for a, d, im in timeline(with_carry):
+        diff = ImageChops.difference(im, at(a)).getextrema()
+        worst = max(hi for _lo, hi in diff)
+        if d >= 1000:
+            holds += 1
+            assert worst == 0, (a, d)
+        else:
+            assert worst <= thr, (a, d, worst)
+    assert holds >= 5

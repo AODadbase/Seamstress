@@ -94,6 +94,7 @@ REPORT_STYLE["wide"] = REPORT_STYLE["card_wide"]
 S = REPORT_STYLE
 # 维度条的行距（u）。13 / 14 / 15 三档对比见 report-feedback-1218/impl/spacing-compare.png；PM 定档后只改这一个数。
 DIM_PITCH = 14
+DIM_GOLD_MIN = 3       # 维度条金条：本队计分人数 ≥ 3 才标「本队该维最高」（reviewer 1219：两人队几乎每维都金）
 S["wide"]["dims"]["pitch"] = DIM_PITCH
 
 # ---------------------------------------------------------------- 字体表（唯一登记处）
@@ -651,10 +652,14 @@ MARK = {
     # 字标不再每 2.5 s 抢一次戏）。lead = 首帧（静态 PNG 那一帧）先停多久再扫。
     "frames": 18, "frame_ms": 40, "hold_ms": 10000, "lead_ms": 300,
 }
+# 本机小窗（App 的 webp，_motion）的节奏独立于 Discord GIF：保持 ② 期原值（扫一遍 18 × 45 ms、停 1.8 s）。
+# MARK 的 frame_ms / hold_ms 只管 Discord 整卡 GIF（spin_plan），改它不许动到本机（reviewer 1219）。
+MARK_LOCAL = {"frame_ms": 45, "hold_ms": 1800}
 # 雷达叠图轮换（Discord 整卡 GIF，方案乙）：每人置顶停 seg ms（只写 1 帧、用帧延时停留，不写重复帧）；换人 = tr 帧 × step ms 的短过渡
 # （tr − 1 帧中间态 + 1 帧落定），缓动 --ease-sew。一圈 = 人数 × seg。字标在一圈里扫 sweeps 次（按「扫完停约 10 s」算），
 # 都落在某个人的停留段里、不和换人同时发生（ui-skill §3.3 同一时刻只让一个东西当主角）。
-# 超过 1 MB：按 fallback 依次减帧（过渡 4 → 2 帧、扫光 2 → 1 次、扫光 18 → 9 帧），最后才 ×2 导出；都不行才只发静态图。
+# 超过 1 MB：fallback 档从省帧到 ×2 导出依次变小（过渡 4 → 2 帧、扫光 2 → 1 次、扫光 18 → 9 帧、×2）；按第 0 档的逐帧字节估算
+# 直接跳到放得下的档，最多编码 3 次（_motion_gif）；都不行才只发静态图。
 SPIN = {"seg": 5000, "tr": 4, "step": 60, "ease": (.6, .1, .3, 1),
         "fallback": ({"tr": 4, "sweeps": 0, "sweep_n": 18, "scale": 3}, {"tr": 2, "sweeps": 0, "sweep_n": 18, "scale": 3},
                      {"tr": 2, "sweeps": 1, "sweep_n": 18, "scale": 3}, {"tr": 2, "sweeps": 1, "sweep_n": 9, "scale": 3},
@@ -827,7 +832,9 @@ def _gif_palette(sheet, first):
     for _, c in common[:48]:
         if c not in cols:
             cols.append(c)
-    rest = sheet.quantize(255 - len(cols), method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE).getpalette()[:3 * (255 - len(cols))]
+    # 中位切分只要颜色分布：采样图按 NEAREST 缩成一半再切（不混出新颜色；整卡出图 7.25 s → 4.5 s，第 0 帧误差不变，reviewer 1219）
+    small = sheet.resize((max(1, sheet.width // 2), max(1, sheet.height // 2)), Image.NEAREST)
+    rest = small.quantize(255 - len(cols), method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE).getpalette()[:3 * (255 - len(cols))]
     flat = [v for c in cols for v in c] + rest
     flat += list(cols[0]) * ((768 - len(flat)) // 3)          # 空位（含透明的 255 号）重复第一色：最近色永远先落到前面
     pal = Image.new("P", (1, 1))
@@ -855,7 +862,7 @@ def _motion(cv: "_Cv", fmt: str) -> bytes | None:
             fr.alpha_composite(_glow(mask, mu, .5 * max(0.0, 1 - abs(t - .5) * 2)), pos)
         fr.alpha_composite(_streak(mask, mu, max(t, 1e-3), 230), pos)
         frames.append(fr)
-    durs = [MARK["frame_ms"]] * (n - 1) + [MARK["hold_ms"]]
+    durs = [MARK_LOCAL["frame_ms"]] * (n - 1) + [MARK_LOCAL["hold_ms"]]
     buf = io.BytesIO()
     if fmt == "webp":
         frames[0].save(buf, "WEBP", save_all=True, append_images=frames[1:], duration=durs, loop=0, quality=88, method=4)
@@ -878,6 +885,14 @@ def _motion(cv: "_Cv", fmt: str) -> bytes | None:
         q.append(im)
     q[0].save(buf, "GIF", save_all=True, append_images=q[1:], duration=durs, loop=0, transparency=255, disposal=1)
     return buf.getvalue()
+
+
+def trans_t(j: int, tr: int) -> float:
+    """换人过渡第 j 帧（1 … tr − 1）的进度：时间均匀取 j / tr，进度 = 线性和 --ease-sew 各半。
+    纯缓动在 4 档里是 0.06 / 0.63 / 0.98（首帧、末帧几乎看不出变化），各半后 0.19 / 0.57 / 0.85：
+    每帧（含落定那一帧）都比上一帧多走 ≥ 0.15，仍是慢起慢收（reviewer 1219）。"""
+    x = j / tr
+    return (x + _ease(x)) / 2
 
 
 def spin_plan(n: int, tr: int, sweeps: int, sweep_n: int, mark: bool) -> list:
@@ -906,7 +921,7 @@ def spin_plan(n: int, tr: int, sweeps: int, sweep_n: int, mark: bool) -> list:
     def trans(a: int, b: int) -> list:
         out = []
         for j in range(1, tr):
-            t = _ease((j - 0.5) / (tr - 1))
+            t = trans_t(j, tr)
             out.append(({a: 1 - t, b: t}, None, step))
         return out
     out: list = []
@@ -926,10 +941,79 @@ def spin_plan(n: int, tr: int, sweeps: int, sweep_n: int, mark: bool) -> list:
     return out
 
 
+def _gif_frame_bytes(data: bytes) -> list | None:
+    """GIF 里每一帧占多少字节（图形控制扩展 + 图像描述 + 局部色表 + LZW 数据；第 0 帧另含文件头和全局色表）。解析失败 → None。"""
+    try:
+        i = 13
+        flags = data[10]
+        if flags & 0x80:
+            i += 3 * (2 << (flags & 7))
+        out, start = [], 0
+        while i < len(data):
+            b = data[i]
+            if b == 0x3B:
+                break
+            if b == 0x21:                                      # 扩展块：标签 + 子块链
+                i += 2
+                while data[i]:
+                    i += data[i] + 1
+                i += 1
+            elif b == 0x2C:                                    # 图像：描述 10 B（+ 局部色表）+ LZW 最小码长 + 子块链
+                fl = data[i + 9]
+                i += 10 + (3 * (2 << (fl & 7)) if fl & 0x80 else 0) + 1
+                while data[i]:
+                    i += data[i] + 1
+                i += 1
+                out.append(i - start)
+                start = i
+            else:
+                return None
+        return out or None
+    except IndexError:
+        return None
+
+
+def _plan_kinds(plan: list) -> list:
+    """plan 会写出的帧（按键去掉相邻重复）各换了什么：第 0 帧 "head"，之后 "radar"（雷达换状态）/ "mark"（只有字标变）。
+    逐像素相同、键不同的帧（扫光末尾）这里不去重 → 估算偏大一点（偏保守）。"""
+    out, prev = [], None
+    for e, t, _d in plan:
+        key = (tuple(sorted((e or {}).items())), t)
+        if prev is None:
+            out.append("head")
+        elif key != prev:
+            out.append("radar" if key[0] != prev[0] else "mark")
+        prev = key
+    return out
+
+
+def gif_estimate(kinds0: list, sizes: list | None, total: int, scale0: int, plan: list, scale: int) -> float:
+    """按已经出过的那一档（实际写出的帧种类 kinds0、逐帧字节 sizes、总字节 total、倍率 scale0）估另一档（plan / scale）的字节数：
+    每类帧（第 0 帧 / 换雷达 / 只换字标）取实测平均，按新档的帧种类加总；换导出倍率按面积比的 GIF_SCALE_EXP 次方。
+    逐帧对不上（解析失败）→ 按帧数比例粗估。"""
+    f1 = _plan_kinds(plan)
+    if sizes and len(sizes) == len(kinds0):
+        by: dict = {}
+        for k, b in zip(kinds0[1:], sizes[1:]):
+            by.setdefault(k, []).append(b)
+        avg = {k: sum(v) / len(v) for k, v in by.items()}
+        any_avg = sum(sizes[1:]) / max(1, len(sizes) - 1)
+        est = sizes[0] + sum(avg.get(k, any_avg) for k in f1[1:])
+    else:
+        est = total * len(f1) / max(1, len(kinds0))
+    return est * ((scale / scale0) ** 2) ** GIF_SCALE_EXP
+
+
+GIF_SCALE_EXP = 0.55       # 导出倍率 3 → 2 时 GIF 字节数 ≈ 面积比的 0.55 次方（实测峡谷 0.64×、斗魂 0.66×，面积比 0.44）
+GIF_EST_MARGIN = 0.97      # 估算跳档时留 3 % 余量
+
+
 def _motion_gif(cv: "_Cv", budget: int = MAX_BYTES):
     """Discord 整卡 GIF：字标扫光（胜 / 负）+ 雷达叠图轮换置顶（有 cv.radar 时）。所有帧共用一张固定调色板；帧 0 = 静态 PNG。
-    每帧只重画雷达框和字标框，其余像素直接用导出图（量化一次）。超过 budget → 按 SPIN["fallback"] 依次减帧、再 ×2 导出。
-    → (gif bytes | None, {"frames", "loop_ms", "scale", "plan", "bytes"})。"""
+    每帧只重画雷达框和字标框，其余像素直接用导出图（量化一次）。
+    超过 budget：不一档一档重编码，而是按第 0 档的逐帧字节估出每一档的大小，直接跳到第一个估计放得下的档；
+    估错了（仍超）→ 第 3 次编码固定用最省的一档。最坏 3 次编码（第 0 档 → 估算档 → 最省档），
+    都超 → None（调用方发静态 PNG）。→ (gif bytes | None, {"frames", "loop_ms", "scale", "plan", "bytes", "encodes"})。"""
     from PIL import Image
     mk, out = getattr(cv, "mark", None), getattr(cv, "out", None)
     rd = getattr(cv, "radar", None)
@@ -940,21 +1024,37 @@ def _motion_gif(cv: "_Cv", budget: int = MAX_BYTES):
         ok = [i for i, r in enumerate(rd["rows"]) if r["scored"]]
         top = rd["top"] if rd["top"] in ok else (ok[0] if ok else 0)
         order = ok[ok.index(top):] + ok[:ok.index(top)] if top in ok else ok
+    tiers = SPIN["fallback"]
+    last = len(tiers) - 1
+    plans = [spin_plan(len(order), c["tr"], c["sweeps"], c["sweep_n"], bool(mk)) for c in tiers]
     info = None
-    for pi, cfg in enumerate(SPIN["fallback"]):
-        plan = spin_plan(len(order), cfg["tr"], cfg["sweeps"], cfg["sweep_n"], bool(mk))
-        data = _gif_encode(cv, plan, order, cfg["scale"])
-        info = {"frames": None, "loop_ms": sum(d for _e, _t, d in plan), "scale": cfg["scale"], "plan": pi,
-                "bytes": len(data) if data else 0}
-        if data and len(data) <= budget:
-            from PIL import Image as _I
-            info["frames"] = getattr(_I.open(io.BytesIO(data)), "n_frames", 1)
+    pi, encodes = 0, 0
+    while True:
+        cfg, plan = tiers[pi], plans[pi]
+        kinds: list = []
+        data = _gif_encode(cv, plan, order, cfg["scale"], kinds)
+        encodes += 1
+        size = len(data) if data else 0
+        info = {"frames": None, "loop_ms": sum(d for _e, _t, d in plan), "scale": cfg["scale"], "plan": pi, "bytes": size,
+                "encodes": encodes}
+        if data and size <= budget:
+            info["frames"] = getattr(Image.open(io.BytesIO(data)), "n_frames", 1)
             return data, info
-        log.info("整卡动图 %d B 超过 %d B，减帧 / 缩小重出（第 %d 档）", len(data or b""), budget, pi + 1)
-    return None, info
+        if pi == last or not data:
+            log.info("整卡动图 %d B 超过 %d B，最省一档也放不下，只发静态图", size, budget)
+            return None, info
+        if encodes >= 2:                                       # 估算档也超了（估得不准）→ 直接最省一档，不再逐档试
+            nxt = last
+        else:                                                  # 第 0 档的逐帧字节 → 估每一档，跳到第一个估计放得下的
+            ref = (kinds, _gif_frame_bytes(data), size, cfg["scale"])
+            nxt = next((k for k in range(pi + 1, last + 1)
+                        if gif_estimate(*ref, plans[k], tiers[k]["scale"]) <= budget * GIF_EST_MARGIN), last)
+        log.info("整卡动图 %d B 超过 %d B，跳到第 %d 档", size, budget, nxt)
+        pi = nxt
 
 
-def _gif_encode(cv: "_Cv", plan: list, order: list, scale: int) -> bytes | None:
+def _gif_encode(cv: "_Cv", plan: list, order: list, scale: int, kinds: list | None = None) -> bytes | None:
+    """按 plan 出 GIF。kinds（可选）写回实际写出的每一帧换了什么（"head" / "radar" / "mark"），和 _gif_frame_bytes 一一对应。"""
     from PIL import Image
     mk, rd = getattr(cv, "mark", None), getattr(cv, "radar", None)
     base = cv.out.convert("RGBA")
@@ -1017,6 +1117,12 @@ def _gif_encode(cv: "_Cv", plan: list, order: list, scale: int) -> bytes | None:
             qs[key] = im.quantize(palette=pal, dither=Image.Dither.NONE)
         return qs[key]
     frames, durs = [], []
+    prev = None
+    boxes = []                                                 # 会动的区域（雷达框、字标框）：只在这里面做近色沿用
+    if rd:
+        boxes.append((rbox[0], rbox[1], rbox[0] + round((x1 - x0) * scale), rbox[1] + round((y1 - y0) * scale)))
+    if mk:
+        boxes.append(mbox)
     for e, t, d in plan:
         fr = q0.copy()
         if e is not None and rd:
@@ -1025,11 +1131,40 @@ def _gif_encode(cv: "_Cv", plan: list, order: list, scale: int) -> bytes | None:
         if t is not None and mk:
             fr.paste(qz(("m", t), swept(t)), mbox[:2])
         fr.paste(255, mask=alpha)
+        passing = t is not None or (e is not None and sum(1 for v in e.values() if v > 1e-4) > 1)
+        if frames and GIF_CARRY and passing:                   # 过渡 / 扫光中的帧：和上一帧几乎同色的像素沿用（见 GIF_CARRY）；
+            for box in boxes:                                  # 要停留的帧（落定、扫完复原）逐像素精确
+                _carry(fr, frames[-1], box)
+        key = (tuple(sorted((e or {}).items())), t)
+        raw = fr.tobytes()
+        if frames and raw == prev[1]:                          # 和上一帧逐像素相同（扫光扫出字面后的几帧）→ 并进上一帧的时长
+            durs[-1] += d
+            continue
+        if kinds is not None:                                  # 这一帧换了什么（估算降档用）：第 0 帧 = "head"
+            kinds.append("head" if not frames else ("radar" if key[0] != prev[0][0] else "mark"))
+        prev = (key, raw)
         frames.append(fr)
         durs.append(d)
     buf = io.BytesIO()
     frames[0].save(buf, "GIF", save_all=True, append_images=frames[1:], duration=durs, loop=0, transparency=255, disposal=1)
     return buf.getvalue()
+
+
+# GIF 近色沿用：只用于一闪而过的帧（雷达过渡中间帧 60 ms、字标扫光帧 40 ms）——动区里和「当前显示的上一帧」每个通道差
+# ≤ GIF_CARRY 的像素直接沿用上一帧的色号，Pillow 写帧时把它们当没变（透明、不重写）。误差只对显示中的上一帧算、不累积；
+# 要停留的帧（雷达落定、扫光后复原）不沿用，逐像素就是那个状态。雷达过渡帧（大片填充逐帧小变）和外发光呼吸省得最多
+# （reviewer 1219：过渡帧改成每帧都有明显变化后最坏卡体积 +5 %，用它抵回来）。
+GIF_CARRY = 10
+
+
+def _carry(fr, shown, box) -> None:
+    from PIL import ImageChops
+    a, b = fr.crop(box), shown.crop(box)
+    d = ImageChops.difference(a.convert("RGB"), b.convert("RGB"))
+    r, g, bl = d.split()
+    near = ImageChops.lighter(ImageChops.lighter(r, g), bl).point([255 if v <= GIF_CARRY else 0 for v in range(256)])
+    a.paste(b, mask=near)
+    fr.paste(a, box[:2])
 
 
 # ---------------------------------------------------------------- 共用部件
@@ -1117,7 +1252,10 @@ def dims_cfg(rows: list, head: dict, lang: str) -> dict | None:
     if not axes:
         return None
     d = dict(S["wide"]["dims"])
-    d.update(axes=axes, tops=team_tops([r for r in rows if r["mine"]], axes), lab=d["lab_w"][lang])
+    mine = [r for r in rows if r["mine"]]
+    # 金条 = 本队该维最高；参与比较（计分）的人少于 3 个时（斗魂两人队、只有一两人计分）「最高」没信息量 → 不上金
+    tops = team_tops(mine, axes) if sum(1 for r in mine if r["scored"]) >= DIM_GOLD_MIN else {}
+    d.update(axes=axes, tops=tops, lab=d["lab_w"][lang])
     return d
 
 
@@ -1181,7 +1319,7 @@ def _rows_rift(cv: _Cv, rows: list, y0: float, g: dict, lang: str, n_all: int = 
             title = r["title"] if r["scored"] else ""
             cap = title and _capsule_layout(cv, g, r, title, xs, title_r - g["title_x"])
             if cap:
-                cap_x = max(cap_x, _left_ink(cv, g, r, lang, scope, title_r)[4] + CAP_GAP + cap["left"])
+                cap_x = max(cap_x, _left_ink(cv, g, r, lang, scope, title_r)[4] + g.get("cap_gap", CAP_GAP) + cap["left"])
     y = y0
     gap = g["gap"]
     for r in rows:
@@ -1240,7 +1378,7 @@ def _rows_rift(cv: _Cv, rows: list, y0: float, g: dict, lang: str, n_all: int = 
         full = row
         bars = None
         d = g.get("dims")
-        if d and r["mine"]:                                   # 维度条版：评分缝线下面两列维度条，行随之变高
+        if d and r["mine"] and r["scored"]:                   # 维度条版：评分缝线下面两列维度条，行随之变高（没计分的行不画、不加高）
             bars = _dimbars(cv, r, d, a, sy + d["dy"], face, lang)
             full = q["y_seam"] + d["dy"] + dims_height(d) + d["pad"]
         # 行装饰位（钻石 / 宗师「自己那一行」③ 期用；这里只量，不画）：整行、信息区（不含维度条）、名字墨迹右缘、维度条块、
@@ -1250,7 +1388,7 @@ def _rows_rift(cv: _Cv, rows: list, y0: float, g: dict, lang: str, n_all: int = 
                                  "name_end": nx + w + (tag_w if r["me"] else 0), "dims": bars["box"] if bars else None,
                                  "spare": bars["spare"] if bars else None})
         y += full + gap
-    if slot is not None and rows:
+    if slot is not None and rows and g.get("slot_bar", True):   # 斗魂我方块的薰衣草竖条（发到 Discord 不画，见 _card_wide）
         cv.rect(g["bar"][0], y0, g["bar"][1], y - gap, cv.c("lavender"))
     return y - gap if rows else y0
 
@@ -1762,6 +1900,7 @@ def _skin_call(name: str, cv, *args, skin=None) -> bool:
 
 
 CAP_GAP = 3            # 名人堂胶囊左缘离名字 / 英雄墨迹的最小距离（u）
+CAP_GAP_DIMS = 6       # 维度条版（Discord 横版整卡）：英文分路缩写「· Sup」紧贴胶囊读不开，至少 6u（reviewer 1219）
 
 
 def _capsule_layout(cv: _Cv, g: dict, r: dict, title: str, u: float, maxw: float) -> dict | None:
@@ -1859,12 +1998,15 @@ def _card_wide(rows, head, lang, curve, skin=None, dims: bool = False, team: boo
     c = curve_view(curve) if not arena else None
     extra = {"capsule": cap}
     if d:
-        extra.update(dims=d, roles=ROLE_ABBR[lang])
+        extra.update(dims=d, roles=ROLE_ABBR[lang], cap_gap=CAP_GAP_DIMS)
     mine = [r for r in rows if r["mine"]]
     if arena:
         ar = w["arena"]
         rg = dict(_geo_wide(xl, xr, True), **extra)
         rg["three"] = dict(rg["three"], row=ar["row3"], y_cm=ar["y_cm"], y_seam=ar["y_seam"])
+        # 薰衣草是「我」的颜色（本机行的「我」标记条同色），读起来是第一人称；Discord 图（team）不画。
+        # 本队块本来就和其他队不同（展开成排名行 + 维度条），不靠这条区分。
+        rg["slot_bar"] = not team
         g = {"xs": xs, "sm": sm, "rift": rg, "other": "inline", "other_h": ar["other_h"], "gap": ar["gap"],
              "cell_gap": ar["cell_gap"], "pair_gap": ar["pair_gap"], "rank_cx": xl + 12, "cell_x": xl + 28, "cell_r": xr,
              "line_x": (xl, xr)}
