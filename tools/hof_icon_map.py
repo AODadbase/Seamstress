@@ -198,21 +198,21 @@ M.update({
 
 # ---------------------------------------------------------------------------------------------------------------
 # PR 71（成就扩充 ④b）的 38 个新族：全部自绘（tools/hof_glyphs_seam.py 的 PR 71 段），没有 game-icons 部件，也不用系列标记。
-# 立意按解锁条件选、一族一件物件（PR 70 盲测第 1 轮的教训：小角标在 40px 读不出来）。临时稿，等盲测。
+# 立意按解锁条件选、一族一件物件（PR 70 盲测第 1 轮的教训：小角标在 40px 读不出来）。第 2 轮按 ④b r2 盲测换了 16 个物件、重画 3 个（火把 / 翻饼锅 / 飞走的钱），等 r3 盲测。
 M.update({
 # 排位
-"rk_games": "seam-compass", "rk_wins": "seam-champ-belt", "rk_mvp": "seam-foam-finger", "rk_streak": "seam-torch",
-"rk_flex5": "seam-arrow-sheaf", "rk_lane_win": "seam-paddle", "rk_comeback": "seam-pan-flip", "rk_clean": "seam-anchor",
+"rk_games": "seam-compass", "rk_wins": "seam-chequered-flag", "rk_mvp": "seam-foam-finger", "rk_streak": "seam-torch",
+"rk_flex5": "seam-open-hand", "rk_lane_win": "seam-tennis-racket", "rk_comeback": "seam-pan-flip", "rk_clean": "seam-anchor",
 "hx_rk_promo": "seam-moon-star",
 # 战报八维
-"rep_dim_kda": "seam-abacus", "rep_dim_dmg": "seam-sledgehammer", "rep_dim_tank": "seam-breastplate", "rep_dim_farm": "seam-chest",
-"rep_dim_support": "seam-umbrella", "rep_dim_cc": "seam-marionette", "rep_dim_map": "seam-map-pin", "rep_dim_survive": "seam-lifebuoy",
+"rep_dim_kda": "seam-abacus", "rep_dim_dmg": "seam-sledgehammer", "rep_dim_tank": "seam-tank", "rep_dim_farm": "seam-shop-cart",
+"rep_dim_support": "seam-umbrella", "rep_dim_cc": "seam-birdcage", "rep_dim_map": "seam-map-pin", "rep_dim_survive": "seam-lifebuoy",
 # 战报曲线 / 总评
-"rep_wire": "seam-paper-plane", "rep_seesaw": "seam-crosscut-saw", "rep_abyss": "seam-rope-ladder", "rep_rise": "seam-spring-ball",
-"rep_all_round": "seam-barrel", "rep_score_95": "seam-gem", "rep_crush": "seam-rolling-pin",
+"rep_wire": "seam-paper-plane", "rep_seesaw": "seam-crosscut-saw", "rep_abyss": "seam-pit-ladder", "rep_rise": "seam-spring-ball",
+"rep_all_round": "seam-barrel", "rep_score_95": "seam-gem", "rep_crush": "seam-flat-iron",
 # 惨剧 / 行为
-"rs_throw": "seam-winged-coin", "rs_lucky_win": "seam-pillow", "rs_lane_bully": "seam-dreamcatcher", "rs_again": "seam-boomerang",
-"rs_dragon_gone": "seam-cracked-egg", "rs_first_in": "seam-bugle", "rs_first_in_3x": "seam-dominoes", "rs_nemesis": "seam-dummy",
-"rs_grey": "seam-rocking-chair", "rs_fb_then": "seam-dropped-cone", "rs_loss_mvp": "seam-captain-hat", "rs_cs_behind": "seam-empty-bowl",
+"rs_throw": "seam-winged-coin", "rs_lucky_win": "seam-deck-chair", "rs_lane_bully": "seam-bat", "rs_again": "seam-boomerang",
+"rs_dragon_gone": "seam-dragon-away", "rs_first_in": "seam-bugle", "rs_first_in_3x": "seam-bowling", "rs_nemesis": "seam-shark-fin",
+"rs_grey": "seam-tv-set", "rs_fb_then": "seam-wilted-flower", "rs_loss_mvp": "seam-sinking-ship", "rs_cs_behind": "seam-empty-bowl",
 "rs_button_mash": "seam-joystick", "rs_no_ult": "seam-sword-tied",
 })
