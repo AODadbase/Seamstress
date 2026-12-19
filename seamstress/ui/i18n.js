@@ -4832,6 +4832,21 @@ const I18N_UPD = {
 };
 for (const k in I18N_UPD) Object.assign(I18N[k], I18N_UPD[k]);
 
+// 2.3.1 国内网络更新：检查失败（GitHub 和官方中转都连不上）、手动下载按钮
+const I18N_UPD2 = {
+  zh: {update_check_failed: '连不上更新服务器，可以手动下载', update_manual: '手动下载',
+       update_bad_hash: '安装包校验没通过，已删除。可以重试或手动下载', auto_update_d: '启动时检查新版本。'},
+  en: {update_check_failed: 'Couldn’t reach the update server. You can download it yourself', update_manual: 'Download manually',
+       update_bad_hash: 'The download failed its integrity check and was deleted. Retry or download it yourself', auto_update_d: 'Checks for a new version at startup.'},
+  es: {update_check_failed: 'No se pudo conectar con el servidor de actualizaciones. Puedes descargarla tú', update_manual: 'Descargar a mano',
+       update_bad_hash: 'La descarga no pasó la verificación y se borró. Reintenta o descárgala tú', auto_update_d: 'Buscar una versión nueva al abrir.'},
+  ja: {update_check_failed: '更新サーバーに接続できません。手動でダウンロードできます', update_manual: '手動でダウンロード',
+       update_bad_hash: 'ダウンロードしたファイルの検証に失敗したため削除しました。再試行するか手動でダウンロードしてください', auto_update_d: '起動時に新しいバージョンを確認。'},
+  ko: {update_check_failed: '업데이트 서버에 연결할 수 없어요. 직접 내려받을 수 있어요', update_manual: '직접 내려받기',
+       update_bad_hash: '내려받은 파일이 검증을 통과하지 못해 삭제했어요. 다시 시도하거나 직접 내려받으세요', auto_update_d: '시작할 때 새 버전을 확인합니다.'},
+};
+for (const k in I18N_UPD2) Object.assign(I18N[k], I18N_UPD2[k]);
+
 // 2.2.x 新手向导 4 页（George 2026-12-18："只讲一定要知道的，短句说干什么、怎么改、改了会怎样"）。
 // 每件事三行：wz_l_* 是行首小标签；wz_p_* = 播放器页；wz_k*_ = "只需要知道这 3 件事"页；wzx_*_what/how/then = 和朋友一起玩页的两行。
 const I18N_WZ4 = {

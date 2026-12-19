@@ -7,6 +7,7 @@ import subprocess
 import sys
 import threading
 import time
+import hashlib
 
 import pytest
 
@@ -57,15 +58,34 @@ def plat(monkeypatch, name):
     monkeypatch.setattr(updater.sys, "platform", name)
 
 
+SHA = "e" * 64
+
+
+def api_release(ver, assets=None, body="notes"):
+    """GitHub API 的 release JSON；assets 默认两个安装包都带 digest。"""
+    if assets is None:
+        assets = [{"name": n, "size": 4096, "digest": "sha256:" + SHA,
+                   "browser_download_url": f"{updater.DOWNLOAD}/v{ver}/{n}"} for n in ("Seamstress-Setup.exe", "Seamstress.dmg")]
+    return R(200, js={"tag_name": "v" + ver, "body": body, "html_url": f"https://github.com/AODadbase/seamstress/releases/tag/v{ver}",
+                      "assets": assets})
+
+
 def test_version_from_redirect_and_asset_checked(net, monkeypatch):
     plat(monkeypatch, "win32")
     net["routes"][("HEAD", updater.PAGE)] = R(302, {"Location": "https://github.com/AODadbase/seamstress/releases/tag/v2.2.7"})
+    net["routes"][("GET", updater.API)] = api_release("2.2.7")
     exe = f"{updater.DOWNLOAD}/v2.2.7/Seamstress-Setup.exe"
-    net["routes"][("HEAD", exe)] = R(200, {"Content-Length": "4096"})
     r = updater.check("2.2.6")
     assert r["newer"] and r["latest"] == "2.2.7" and r["asset"] == exe and r["size"] == 4096
+    assert r["sha256"] == SHA and r["source"] == "github"                # 2.3.1：哈希来自 GitHub 的 asset digest
     assert ("HEAD", updater.PAGE, False) in net["calls"]                # 不跟随跳转：只读 Location
-    assert not any(u == updater.API for _, u, _ in net["calls"])      # 跳转成功就不碰 API
+
+
+def test_no_update_does_not_touch_api(net, monkeypatch):
+    plat(monkeypatch, "win32")
+    net["routes"][("HEAD", updater.PAGE)] = R(302, {"Location": "https://github.com/AODadbase/seamstress/releases/tag/v2.2.6"})
+    r = updater.check("2.2.6")
+    assert not r["newer"] and not any(u == updater.API for _, u, _ in net["calls"])   # 没有新版就不碰 API（不占限额）
 
 
 def test_same_version_does_not_probe_asset(net, monkeypatch):
@@ -81,10 +101,10 @@ def test_renamed_asset_falls_back_to_api(net, monkeypatch):
     net["routes"][("HEAD", updater.PAGE)] = R(302, {"Location": "https://github.com/x/y/releases/tag/v3.0.0"})
     net["routes"][("HEAD", f"{updater.DOWNLOAD}/v3.0.0/Seamstress.dmg")] = R(404)
     net["routes"][("GET", updater.API)] = R(200, js={"tag_name": "v3.0.0", "body": "notes", "html_url": "https://github.com/h",
-                                                    "assets": [{"name": "Seamstress-3.0.dmg", "size": 9,
+                                                    "assets": [{"name": "Seamstress-3.0.dmg", "size": 9, "digest": "sha256:" + SHA,
                                                                 "browser_download_url": "https://github.com/dl/Seamstress-3.0.dmg"}]})
     r = updater.check("2.2.6")
-    assert r["newer"] and r["asset"] == "https://github.com/dl/Seamstress-3.0.dmg" and r["notes"] == "notes"
+    assert r["newer"] and r["asset"] == "https://github.com/dl/Seamstress-3.0.dmg" and r["notes"] == "notes" and r["sha256"] == SHA
 
 
 def test_redirect_fails_api_used(net, monkeypatch):
@@ -151,7 +171,7 @@ def test_download_size_mismatch_is_error(net, monkeypatch, tmp_path):
     url = "https://github.com/dl/Seamstress-Setup.exe"
     net["routes"][("GET", url)] = lambda: R(200, {"Content-Length": "100"}, body=b"x" * 60)
     inst, ready = updater.Installer(), []
-    inst.start(url, "Seamstress-Setup.exe", lambda: ready.append(1))
+    inst.start(url, "Seamstress-Setup.exe", lambda: ready.append(1), sha256=SHA)
     inst._t.join(2)
     assert inst.state["stage"] == "error" and "incomplete" in inst.state["error"] and not ready
     assert not os.path.exists(tmp_path / "seamstress-update.exe")
@@ -168,7 +188,8 @@ def test_install_waits_for_lobby(net, monkeypatch, tmp_path):
     inst = updater.Installer()
     stop = threading.Event()
     monkeypatch.setattr(stop, "wait", lambda t=None: real_wait(stop, 0.01))
-    inst.start(url, "Seamstress-Setup.exe", lambda: ready.append(1), can_apply=lambda: not in_game["v"], stop=stop)
+    inst.start(url, "Seamstress-Setup.exe", lambda: ready.append(1), can_apply=lambda: not in_game["v"], stop=stop,
+               sha256=hashlib.sha256(b"abcd").hexdigest())
     deadline = time.time() + 2
     while inst.state["stage"] != "waiting" and time.time() < deadline:
         time.sleep(0.01)
@@ -197,7 +218,8 @@ def test_debug_env_uses_local_package(monkeypatch, tmp_path):
     monkeypatch.setattr(updater.tempfile, "gettempdir", lambda: str(out))
     monkeypatch.setattr(updater.Installer, "_launch", lambda self, dest, log: True)
     inst, ready = updater.Installer(), []
-    inst.start(r["asset"], r["asset_name"], lambda: ready.append(1))
+    assert r["sha256"] == hashlib.sha256(b"dmg!").hexdigest()
+    inst.start(r["asset"], r["asset_name"], lambda: ready.append(1), sha256=r["sha256"])
     inst._t.join(2)
     assert ready == [1] and (out / "seamstress-update.dmg").read_bytes() == b"dmg!"
 
@@ -409,8 +431,9 @@ def test_auto_update_off_skips_startup_check(monkeypatch, tmp_path):
 
 
 def test_in_game_update_hidden_and_install_refused(monkeypatch, tmp_path):
-    a = _app(monkeypatch, tmp_path=tmp_path, check=lambda v: {"current": v, "latest": "9.0.0", "newer": True, "asset": "https://github.com/x.exe"})
-    a.update_info = {"current": "2.2.6", "latest": "9.0.0", "newer": True, "asset": "https://github.com/x.exe"}
+    a = _app(monkeypatch, tmp_path=tmp_path, check=lambda v: {"current": v, "latest": "9.0.0", "newer": True, "asset": "https://github.com/x.exe",
+                                                       "sha256": SHA})
+    a.update_info = {"current": "2.2.6", "latest": "9.0.0", "newer": True, "asset": "https://github.com/x.exe", "sha256": SHA}
     started = []
     monkeypatch.setattr(a.installer, "start", lambda *x, **k: started.append(x))
     a.status = {"phase": "InProgress", "game": True}
@@ -422,7 +445,7 @@ def test_in_game_update_hidden_and_install_refused(monkeypatch, tmp_path):
 
 def test_pending_marker_goes_to_app_dir_not_repo(monkeypatch, tmp_path):
     a = _app(monkeypatch, tmp_path=tmp_path, check=lambda v: {"newer": False})
-    a.update_info = {"current": "2.2.6", "latest": "9.0.0", "newer": True, "asset": "https://github.com/x.exe"}
+    a.update_info = {"current": "2.2.6", "latest": "9.0.0", "newer": True, "asset": "https://github.com/x.exe", "sha256": SHA}
     got = {}
     monkeypatch.setattr(a.installer, "start", lambda url, name, on_ready, **k: got.update(ready=on_ready))
     a.api("update_install", {})
@@ -446,6 +469,201 @@ def test_minor_bump_is_offered_as_update(net, monkeypatch):
     plat(monkeypatch, "win32")
     net["routes"][("HEAD", updater.PAGE)] = R(302, {"Location": "https://github.com/AODadbase/seamstress/releases/tag/v2.3.0"})
     exe = f"{updater.DOWNLOAD}/v2.3.0/Seamstress-Setup.exe"
-    net["routes"][("HEAD", exe)] = R(200, {"Content-Length": "4096"})
+    net["routes"][("GET", updater.API)] = api_release("2.3.0")
     r = updater.check("2.2.6")
     assert r["newer"] and r["latest"] == "2.3.0" and r["asset"] == exe
+
+
+# ---------------- 2.3.1 国内网络：GitHub 连不上 → 官方中转；所有来源校验 sha256 ----------------
+RELAY = "https://relay.test"
+GOOD = b"installer-bytes"
+GOOD_SHA = hashlib.sha256(GOOD).hexdigest()
+
+
+def relay_latest(ver="2.3.1", win=True, mac=True, sha=GOOD_SHA):
+    assets = {}
+    if win:
+        assets["win"] = {"name": "Seamstress-Setup.exe", "size": len(GOOD), "sha256": sha}
+    if mac:
+        assets["mac"] = {"name": "Seamstress.dmg", "size": len(GOOD), "sha256": sha}
+    return R(200, js={"version": ver, "notes": "n", "assets": assets, "repo": "AODadbase/seamstress", "age": 0})
+
+
+@pytest.fixture
+def relay(net, monkeypatch):
+    monkeypatch.setattr(updater, "RELAY", RELAY)
+    return net
+
+
+def test_github_down_uses_relay(relay, monkeypatch):
+    plat(monkeypatch, "win32")
+    relay["routes"][("GET", RELAY + "/update/latest")] = relay_latest()
+    r = updater.check("2.2.6")
+    assert r["newer"] and r["latest"] == "2.3.1" and r["source"] == "relay" and not r.get("error")
+    assert r["asset"] == RELAY + "/update/dl/v2.3.1/Seamstress-Setup.exe" and r["sha256"] == GOOD_SHA
+    assert any(u == updater.PAGE for _, u, _ in relay["calls"])            # 先试过 GitHub
+
+
+def test_relay_without_hash_gives_no_asset(relay, monkeypatch):
+    plat(monkeypatch, "darwin")
+    relay["routes"][("GET", RELAY + "/update/latest")] = relay_latest(mac=False)
+    r = updater.check("2.2.6")
+    assert r["newer"] and r["asset"] == "" and r["sha256"] == ""             # 没哈希：不自动装，只能手动下载
+
+
+def test_relay_bad_hash_format_gives_no_asset(relay, monkeypatch):
+    plat(monkeypatch, "win32")
+    relay["routes"][("GET", RELAY + "/update/latest")] = relay_latest(sha="XYZ")
+    assert updater.check("2.2.6")["asset"] == ""
+
+
+def test_github_and_relay_down_is_error(relay, monkeypatch):
+    plat(monkeypatch, "win32")
+    r = updater.check("2.2.6")
+    assert r["error"] and not r["newer"]
+
+
+def test_github_without_digest_takes_relay_hash_for_same_version(relay, monkeypatch):
+    plat(monkeypatch, "win32")
+    relay["routes"][("HEAD", updater.PAGE)] = R(302, {"Location": "https://github.com/AODadbase/seamstress/releases/tag/v2.3.1"})
+    relay["routes"][("GET", updater.API)] = api_release("2.3.1", assets=[
+        {"name": "Seamstress-Setup.exe", "size": 9, "browser_download_url": f"{updater.DOWNLOAD}/v2.3.1/Seamstress-Setup.exe"}])
+    relay["routes"][("GET", RELAY + "/update/latest")] = relay_latest()
+    r = updater.check("2.2.6")
+    assert r["sha256"] == GOOD_SHA and r["asset"].startswith(RELAY + "/update/dl/") and r["source"] == "relay"
+
+
+def test_relay_hash_for_other_version_is_not_used(relay, monkeypatch):
+    plat(monkeypatch, "win32")
+    relay["routes"][("HEAD", updater.PAGE)] = R(302, {"Location": "https://github.com/AODadbase/seamstress/releases/tag/v2.3.2"})
+    relay["routes"][("GET", RELAY + "/update/latest")] = relay_latest("2.3.1")        # 中转缓存还是旧版本
+    r = updater.check("2.2.6")
+    assert r["newer"] and r["latest"] == "2.3.2" and r["asset"] == "" and r["sha256"] == ""
+
+
+def test_ok_url_allows_only_relay_installer_path(relay, monkeypatch):
+    plat(monkeypatch, "win32")
+    assert updater._ok_url(RELAY + "/update/dl/v2.3.1/Seamstress-Setup.exe")
+    for bad in (RELAY + "/update/dl/v2.3.1/Seamstress.dmg", RELAY + "/update/dl/v2.3.1/evil.exe", RELAY + "/room/abc",
+                RELAY + "/update/dl/v2.3.1/Seamstress-Setup.exe?x=1", "https://relay.test.evil.com/update/dl/v2.3.1/Seamstress-Setup.exe",
+                RELAY + "/update/dl/v2.3/Seamstress-Setup.exe"):
+        assert not updater._ok_url(bad), bad
+
+
+def test_install_requires_sha256(relay, monkeypatch):
+    with pytest.raises(ValueError):
+        updater.Installer().start(f"{updater.DOWNLOAD}/v2.3.1/Seamstress-Setup.exe", "Seamstress-Setup.exe", lambda: None)
+    with pytest.raises(ValueError):
+        updater.Installer().start(f"{updater.DOWNLOAD}/v2.3.1/Seamstress-Setup.exe", "Seamstress-Setup.exe", lambda: None, sha256="abc")
+
+
+def _run_install(net, monkeypatch, tmp_path, url, sha, fallback=None):
+    monkeypatch.setattr(updater.tempfile, "gettempdir", lambda: str(tmp_path))
+    launched, ready = [], []
+    monkeypatch.setattr(updater.Installer, "_launch", lambda self, dest, log: launched.append(open(dest, "rb").read()) or True)
+    inst = updater.Installer()
+    inst.start(url, "Seamstress-Setup.exe", lambda: ready.append(1), sha256=sha, fallback=fallback)
+    inst._t.join(3)
+    return inst, launched, ready
+
+
+def test_hash_mismatch_refuses_install(relay, monkeypatch, tmp_path):
+    plat(monkeypatch, "win32")
+    url = RELAY + "/update/dl/v2.3.1/Seamstress-Setup.exe"
+    relay["routes"][("GET", url)] = lambda: R(200, {"Content-Length": str(len(GOOD))}, body=b"tampered-bytes!")
+    fb = []
+    inst, launched, ready = _run_install(relay, monkeypatch, tmp_path, url, GOOD_SHA, fallback=lambda: fb.append(1))
+    assert inst.state["stage"] == "error" and "checksum" in inst.state["error"] and inst.state["code"] == "hash"
+    assert not launched and not ready and not fb                                   # 哈希不符：不装，也不换来源重试
+    assert not os.path.exists(tmp_path / "seamstress-update.exe")
+
+
+def test_github_download_also_checked(relay, monkeypatch, tmp_path):
+    url = f"{updater.DOWNLOAD}/v2.3.1/Seamstress-Setup.exe"
+    relay["routes"][("GET", url)] = lambda: R(200, {"Content-Length": str(len(GOOD))}, body=GOOD)
+    inst, launched, ready = _run_install(relay, monkeypatch, tmp_path, url, "0" * 64)
+    assert inst.state["stage"] == "error" and not launched
+    inst, launched, ready = _run_install(relay, monkeypatch, tmp_path, url, GOOD_SHA)
+    assert inst.state["stage"] == "restarting" and launched == [GOOD] and ready == [1]
+
+
+def test_github_download_fails_falls_back_to_relay(relay, monkeypatch, tmp_path):
+    plat(monkeypatch, "win32")
+    gh = f"{updater.DOWNLOAD}/v2.3.1/Seamstress-Setup.exe"                       # GitHub 没有路由 = 连不上
+    dl = RELAY + "/update/dl/v2.3.1/Seamstress-Setup.exe"
+    relay["routes"][("GET", RELAY + "/update/latest")] = relay_latest()
+    relay["routes"][("GET", dl)] = lambda: R(200, {"Content-Length": str(len(GOOD))}, body=GOOD)
+    inst, launched, ready = _run_install(relay, monkeypatch, tmp_path, gh, GOOD_SHA, fallback=lambda: updater.relay_asset("2.3.1"))
+    assert inst.state["stage"] == "restarting" and launched == [GOOD]
+    gets = [u for m, u, _ in relay["calls"] if m == "GET"]
+    assert gets == [gh, RELAY + "/update/latest", dl]                            # 哈希来自紧挨着的那次 /update/latest
+
+
+def test_fallback_uses_relay_hash_not_original(relay, monkeypatch, tmp_path):
+    plat(monkeypatch, "win32")
+    gh = f"{updater.DOWNLOAD}/v2.3.1/Seamstress-Setup.exe"
+    dl = RELAY + "/update/dl/v2.3.1/Seamstress-Setup.exe"
+    relay["routes"][("GET", RELAY + "/update/latest")] = relay_latest(sha="1" * 64)
+    relay["routes"][("GET", dl)] = lambda: R(200, {"Content-Length": str(len(GOOD))}, body=GOOD)
+    inst, launched, _ = _run_install(relay, monkeypatch, tmp_path, gh, GOOD_SHA, fallback=lambda: updater.relay_asset("2.3.1"))
+    assert inst.state["stage"] == "error" and not launched                       # 中转说的哈希对不上 → 不装
+
+
+def test_relay_asset_rejects_other_version(relay, monkeypatch):
+    plat(monkeypatch, "win32")
+    relay["routes"][("GET", RELAY + "/update/latest")] = relay_latest("2.3.0")
+    assert updater.relay_asset("2.3.1") is None
+
+
+def test_manual_url(relay, monkeypatch):
+    plat(monkeypatch, "win32")
+    assert updater.manual_url({"source": "relay", "newer": True, "latest": "2.3.1"}) == RELAY + "/update/dl/v2.3.1/Seamstress-Setup.exe"
+    assert updater.manual_url({"source": "github", "newer": True, "latest": "2.3.1"}, "zh") == updater.SITE + "?lang=zh"
+    assert updater.manual_url({}, "en") == updater.SITE + "?lang=en"
+    assert updater.manual_url(None, "ja") == updater.SITE + "?lang=en"
+
+
+def test_install_without_hash_opens_manual_download(monkeypatch, tmp_path):
+    import webbrowser
+    a = _app(monkeypatch, tmp_path=tmp_path, check=lambda v: {"newer": False})
+    a.update_info = {"current": "2.2.6", "latest": "9.0.0", "newer": True, "asset": "https://github.com/x.exe", "sha256": ""}
+    opened, started = [], []
+    monkeypatch.setattr(webbrowser, "open", lambda u: opened.append(u))
+    monkeypatch.setattr(a.installer, "start", lambda *x, **k: started.append(x))
+    assert a.api("update_install", {}) == {"started": False, "opened": True}
+    assert not started and opened == [updater.SITE + "?lang=zh"]
+
+
+def test_install_passes_hash_and_relay_fallback(monkeypatch, tmp_path):
+    a = _app(monkeypatch, tmp_path=tmp_path, check=lambda v: {"newer": False})
+    a.update_info = {"current": "2.2.6", "latest": "2.3.1", "newer": True, "asset": "https://github.com/x.exe", "sha256": SHA}
+    got = {}
+    monkeypatch.setattr(a.installer, "start", lambda url, name, on_ready, **k: got.update(k))
+    calls = []
+    monkeypatch.setattr(updater, "relay_asset", lambda v: calls.append(v) or None)
+    assert a.api("update_install", {}) == {"started": True}
+    assert got["sha256"] == SHA and got["fallback"]() is None and calls == ["2.3.1"]
+
+
+def test_update_manual_api_opens_relay_link(monkeypatch, tmp_path):
+    import webbrowser
+    monkeypatch.setattr(updater, "RELAY", RELAY)
+    plat(monkeypatch, "win32")
+    a = _app(monkeypatch, tmp_path=tmp_path, check=lambda v: {"newer": False})
+    a.update_info = {"current": "2.2.6", "latest": "2.3.1", "newer": True, "source": "relay"}
+    opened = []
+    monkeypatch.setattr(webbrowser, "open", lambda u: opened.append(u))
+    assert a.api("update_manual", {}) is True and opened == [RELAY + "/update/dl/v2.3.1/Seamstress-Setup.exe"]
+
+
+def test_official_relay_is_the_default_update_relay(monkeypatch):
+    from seamstress import config
+    monkeypatch.setattr(updater, "RELAY", None)
+    monkeypatch.setattr(config, "OFFICIAL_RELAY", "https://official.test/")
+    assert updater._relay() == "https://official.test"
+
+
+def test_check_failed_ui_has_manual_download():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    html = open(os.path.join(root, "seamstress", "ui", "index.html"), encoding="utf-8").read()
+    assert "api('update_manual')" in html and "'update_manual' : 'open_release'" in html

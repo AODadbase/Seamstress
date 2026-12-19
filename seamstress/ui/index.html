@@ -657,6 +657,8 @@ header{gap:16px}
 .fr .lb{flex:1;min-width:0}
 .fr .lb b{display:block;font-size:var(--fs-lg);font-weight:var(--fw-medium);color:#E9EEFF}
 .fr .lb small{display:block;font-size:var(--fs-sm);color:var(--muted);margin-top:4px;line-height:1.55;overflow-wrap:anywhere}
+.fr .upd-ctl{display:flex;align-items:center;gap:8px;flex:none}
+.fr .upd-ctl .btn[hidden]{display:none}
 /* 开关 */
 .fr label.sw{flex:none;width:42px}
 .sw{position:relative;flex:none;width:42px;height:24px;cursor:pointer;display:inline-block}
@@ -1015,7 +1017,7 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
   <div class="wc win" id="wc-win"><button onclick="winCtl('min')" data-i18n-title="win_min">—</button><button onclick="winCtl('max')" data-i18n-title="win_max">▢</button><button class="x" onclick="winCtl('close')" data-i18n-title="win_close">✕</button></div>
 </header>
 <div id="upd"><span class="m" id="upd-m"></span>
-  <button class="btn ghost" onclick="api('open_release')" data-i18n="open_release"></button>
+  <button class="btn ghost" id="upd-rel" onclick="updRelClick()" data-i18n="open_release"></button>
   <button class="btn fill" id="upd-go" onclick="installUpdate()" data-i18n="update_btn"></button>
   <button class="btn ghost" onclick="dismissUpd()" data-i18n="later"></button></div>
 
@@ -2201,7 +2203,11 @@ function renderSettings() {
     const b = el('button', 'btn', t('check_now')); b.id = 'upd-row-btn';
     const res = el('small'); res.id = 'upd-row-msg';
     b.onclick = updRowClick;
-    const rr = row(t('current_version', {v: SET.version}), b); rr.querySelector('.lb').append(res);
+    // 2.3.1：检查或更新失败时，按钮旁边多一个"手动下载"（updRowPaint 控制显示）
+    const man = el('button', 'btn ghost', t('update_manual')); man.id = 'upd-row-man'; man.type = 'button'; man.hidden = true;
+    man.onclick = () => api('update_manual').catch(() => {});
+    const ctl = el('div', 'upd-ctl'); ctl.append(man, b);
+    const rr = row(t('current_version', {v: SET.version}), ctl); rr.querySelector('.lb').append(res);
     updRowPaint();
     const ab = el('div', 'guide'); sec.append(ab);
     ab.append(el('h4', null, t('about_title')), el('p', null, t('about_d', {v: SET.version})),
@@ -2554,7 +2560,7 @@ async function finishWizard(extra) {
 
 // ---------- 更新 ----------
 // UPD：最近一次知道的新版（启动检查 / 手动检查）；UPD_HOLD：对局中（不提示、不能装）；UPD_ST：安装状态；UPD_MSG：手动检查的结果
-let updDismissed = '', UPD = null, UPD_HOLD = false, UPD_ST = {stage: 'idle'}, UPD_MSG = '', updJustSeen = false;
+let updDismissed = '', UPD = null, UPD_HOLD = false, UPD_ST = {stage: 'idle'}, UPD_MSG = '', updJustSeen = false, UPD_CHECK_FAILED = false;
 const UPD_BUSY = ['downloading', 'waiting', 'installing', 'restarting', 'manual'];
 function showUpd(u) {
   if (!u || updDismissed === u.latest) return;
@@ -2574,12 +2580,15 @@ function installMsg(st) {
   if (st.stage === 'waiting') return t('update_wait_game');
   if (st.stage === 'installing' || st.stage === 'restarting') return t('update_restarting');
   if (st.stage === 'manual') return t('update_manual_mac');
-  if (st.stage === 'error') return t('update_failed', {x: st.error});
+  if (st.stage === 'error') return st.code === 'hash' ? t('update_bad_hash') : t('update_failed', {x: st.error});
   return '';
 }
+// 2.3.1：更新出错时横幅的次按钮从"查看发布页"换成"手动下载"（国内常打不开 GitHub；打开中转上的安装包或下载网站）
+function updRelClick() { api(UPD_ST.stage === 'error' ? 'update_manual' : 'open_release').catch(() => {}); }
 function showInstall(st) {
   UPD_ST = st || {stage: 'idle'};
   updRowPaint();
+  setText($('#upd-rel'), t(UPD_ST.stage === 'error' ? 'update_manual' : 'open_release'));
   if (!st || st.stage === 'idle') return;
   // 对局中不显示横幅（进度只在设置页那一行）；点过"以后再说"的也不再弹回来
   if (UPD_HOLD || (UPD && updDismissed === UPD.latest)) { $('#upd').classList.remove('on'); return; }
@@ -2597,17 +2606,20 @@ function updRowPaint() {
   else if (newer) { label = t('update_to', {v: UPD.latest}); fill = true; off = UPD_HOLD; msg = UPD_HOLD ? t('update_in_game') : t('update_available', {v: UPD.latest}); }
   setText(b, label); b.classList.toggle('fill', fill); b.disabled = off;
   setText(m, msg);
+  const man = $('#upd-row-man');
+  if (man) man.hidden = !(st === 'error' || UPD_CHECK_FAILED);
 }
 async function updRowClick() {
   if (UPD_ST.stage === 'error' || (UPD && UPD.newer && !UPD_HOLD)) return installUpdate();
   const b = $('#upd-row-btn'); if (b) b.disabled = true;
   UPD_MSG = t('checking'); updRowPaint();
+  UPD_CHECK_FAILED = false;
   try {
     const r = await api('update_check');
-    if (r.error) UPD_MSG = t('update_failed', {x: r.error});
+    if (r.error) { UPD_MSG = t('update_check_failed'); UPD_CHECK_FAILED = true; }
     else if (r.newer) { UPD = r; UPD_HOLD = !!r.hold; UPD_MSG = ''; if (!r.hold) showUpd(r); }
     else UPD_MSG = t('up_to_date', {v: r.current});
-  } catch (e) { UPD_MSG = t('update_failed', {x: e.message}); }
+  } catch (e) { UPD_MSG = t('update_failed', {x: e.message}); UPD_CHECK_FAILED = true; }
   if (b) b.disabled = false;
   updRowPaint();
 }

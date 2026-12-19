@@ -18,11 +18,14 @@ export default {
                                        discord_voice: env.DISCORD ? 1 : 0, discord_gif: env.DISCORD ? 1 : 0,
                                        // 2.2 flow：official = 这个中转配了官方机器人（/discord/official/*、Authorization: Link）；
                                        // setup_v = 有 /discord/setup（自带机器人一步连接）
-                                       official: officialOn(env), setup_v: env.DISCORD ? SETUP_V : 0,
+                                       official: officialOn(env), setup_v: env.DISCORD ? SETUP_V : 0, update_v: UPDATE_V,
                                        // 2026-12-19：官方应用 id（公开信息，邀请链接里本来就有）：软件用它向本机 Discord 问"你是谁"
                                        ...(officialOn(env) && SNOWFLAKE_RE.test(String(env.OFFICIAL_APP_ID || "")) ? {official_app_id: String(env.OFFICIAL_APP_ID)} : {})}),
         {headers: {"content-type": "application/json"}});
     }
+    // 2.3.1：国内网络连不上 GitHub 时，软件经中转查最新版本、下载安装包（只认官方仓库的两个安装包，见下面"自动更新"一段）
+    if (url.pathname === "/update/latest" && req.method === "GET") return updateLatest(env);
+    if (url.pathname.startsWith("/update/dl/") && req.method === "GET") return updateDownload(req, env, url);
     if (url.pathname.startsWith("/discord/")) return discordRoute(req, env, url);
     // 云端机器人：Riot ID 绑定（OAuth / 斜杠命令）与绑定表（见下面"云端机器人"一段）
     if (url.pathname === "/link/start" || url.pathname === "/link/callback" || url.pathname === "/cloud/links" || url.pathname === "/cloud/jobs"
@@ -42,6 +45,88 @@ export default {
     return stub.fetch(req);
   },
 };
+
+// ---- 自动更新（2.3.1）：国内网络 github.com / api.github.com 时通时不通（DNS 污染），workers.dev 一般是通的。
+// /update/latest：官方仓库最新 Release 的版本号 + 两个安装包的 sha256（GitHub 服务端算的 asset digest，不改发版流程）。
+// /update/dl/v<X.Y.Z>/<文件名>：流式转发 GitHub 上的那个安装包。仓库、文件名、版本号格式全部写死，不是开放代理；
+// 转发时只带固定的 User-Agent，不带调用方的任何请求头、也不带中转自己的任何凭据。按 IP 限流 + 全局限流，保护免费额度。
+// 软件只在哈希对得上时安装：哈希来自同一次 /update/latest 响应（直连 GitHub 时来自 GitHub API）。
+export const UPDATE_V = 1;
+export const UPDATE_REPO = "AODadbase/seamstress";
+export const UPDATE_ASSETS = {win: "Seamstress-Setup.exe", mac: "Seamstress.dmg"};
+export const UPDATE_VER_RE = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
+const UPDATE_DL_RE = /^\/update\/dl\/v(\d{1,4}\.\d{1,4}\.\d{1,4})\/([A-Za-z0-9.-]{1,64})$/;
+const UPDATE_FRESH_MS = 10 * 60 * 1000;       // 10 分钟内直接用缓存
+const UPDATE_STALE_MS = 24 * 3600 * 1000;     // GitHub 暂时问不到（限流 / 出错）：一天内的旧结果照样给
+export const RL_UPDATE_IP = {limit: 6, ms: 60 * 60 * 1000};      // 每个 IP 每小时 6 次下载
+export const RL_UPDATE_ALL = {limit: 300, ms: 60 * 60 * 1000};   // 所有人合计每小时 300 次
+const UPDATE_UA = {"User-Agent": "seamstress-relay-update"};
+let updateMem = null;                          // 本 isolate 内的缓存 {t, data}
+
+function updateParse(rel) {                    // GitHub release JSON → {version, notes, url, assets: {win|mac: {name, size, sha256}}} | null
+  const version = String((rel && rel.tag_name) || "").replace(/^[vV]/, "");
+  if (!UPDATE_VER_RE.test(version) || rel.draft || rel.prerelease) return null;
+  const assets = {};
+  for (const [plat, name] of Object.entries(UPDATE_ASSETS)) {
+    const a = (rel.assets || []).find(x => x && x.name === name);
+    const m = /^sha256:([0-9a-f]{64})$/.exec(String((a && a.digest) || ""));
+    if (a && m) assets[plat] = {name, size: Math.max(0, Number(a.size) || 0), sha256: m[1]};
+  }
+  return {version, notes: String(rel.body || "").slice(0, 4000), url: `https://github.com/${UPDATE_REPO}/releases/tag/v${version}`, assets};
+}
+
+async function updateFetch() {
+  const r = await fetch(`https://api.github.com/repos/${UPDATE_REPO}/releases/latest`,
+                        {headers: {...UPDATE_UA, "Accept": "application/vnd.github+json"}});
+  if (r.status !== 200) throw new Error("github " + r.status);
+  const d = updateParse(await r.json());
+  if (!d) throw new Error("bad release");
+  return d;
+}
+
+async function updateCached(env) {             // → {data, age} | null。内存 → Durable Object（"upd" 实例）→ GitHub
+  const now = Date.now();
+  if (updateMem && now - updateMem.t < UPDATE_FRESH_MS) return {data: updateMem.data, age: now - updateMem.t};
+  let stored = null;
+  if (env.DISCORD) {
+    try { const r = await storeCall(env, "upd", "/ucache"); if (r.status === 200) stored = await r.json(); } catch (e) { stored = null; }
+    if (stored && stored.data && now - stored.t < UPDATE_FRESH_MS) { updateMem = stored; return {data: stored.data, age: now - stored.t}; }
+  }
+  try {
+    const data = await updateFetch();
+    updateMem = {t: now, data};
+    if (env.DISCORD) { try { await storeCall(env, "upd", "/ucache", updateMem); } catch (e) { /* 只是缓存 */ } }
+    return {data, age: 0};
+  } catch (e) {
+    const old = [updateMem, stored].filter(x => x && x.data && now - x.t < UPDATE_STALE_MS).sort((a, b) => b.t - a.t)[0];
+    return old ? {data: old.data, age: now - old.t} : null;
+  }
+}
+
+async function updateLatest(env) {
+  const c = await updateCached(env);
+  if (!c) return jres({error: "unavailable"}, 503);
+  return new Response(JSON.stringify({...c.data, repo: UPDATE_REPO, age: Math.round(c.age / 1000)}),
+    {headers: {"content-type": "application/json", "cache-control": "no-store"}});
+}
+
+async function updateDownload(req, env, url) {
+  const m = UPDATE_DL_RE.exec(url.pathname);
+  if (!m || !Object.values(UPDATE_ASSETS).includes(m[2])) return jres({error: "not_found"}, 404);
+  const [, ver, name] = m;
+  if (!env.DISCORD) return jres({error: "unavailable"}, 503);          // 没有计数器就不放行（不能不限流）
+  const ip = String(req.headers.get("CF-Connecting-IP") || "unknown").slice(0, 64);
+  const lim = await linkLimits(env, [["ip", "rl:upd:" + (await sha256Hex(ip)).slice(0, 32), RL_UPDATE_IP],
+                                     ["all", "rl:upd:all", RL_UPDATE_ALL]]);
+  if (lim) return new Response(JSON.stringify({error: "rate_limited", scope: lim.scope, retry_after: lim.retry_after}),
+    {status: 429, headers: {"content-type": "application/json", "retry-after": String(lim.retry_after)}});
+  const up = await fetch(`https://github.com/${UPDATE_REPO}/releases/download/v${ver}/${name}`, {headers: UPDATE_UA, redirect: "follow"});
+  if (up.status !== 200 || !up.body) return jres({error: "upstream", status: up.status}, up.status === 404 ? 404 : 502);
+  const h = {"content-type": "application/octet-stream", "content-disposition": `attachment; filename="${name}"`, "cache-control": "no-store"};
+  const len = up.headers.get("content-length");
+  if (len && /^\d+$/.test(len)) h["content-length"] = len;
+  return new Response(up.body, {status: 200, headers: h});
+}
 
 const MAX_PEERS = 8;
 const MAX_MSG = 8192;                       // 单条消息上限（JS 字符数）
@@ -2341,6 +2426,15 @@ export class DiscordStore {
       delete meta.prev;
       await st.put("meta", meta);
       return jres({ok: true});
+    }
+    if (p === "/ucache") {                             // 2.3.1 自动更新："upd" 实例：最新版本信息的缓存 {t, data}
+      if (body) {
+        if (!body.data || !UPDATE_VER_RE.test(String(body.data.version || ""))) return jres({error: "bad"}, 400);
+        await st.put("u", {t: Number(body.t) || Date.now(), data: body.data});
+        return jres({ok: true});
+      }
+      const u = await st.get("u");
+      return u ? jres(u) : jres({error: "unknown"}, 404);
     }
     if (p === "/drop") { await st.deleteAll(); return jres({ok: true}); }
     if (p === "/stdone") {                             // "st:" 实例被 poll 取走：删掉 key，留一个 used 记号到原有效期结束（同一个码不能再用）

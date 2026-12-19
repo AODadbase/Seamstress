@@ -167,3 +167,72 @@ def test_three_states_fit(env, lang, w, h):
         shot(P, f"{name}_{lang}_{w}x{h}")
         assert not P.errs
         P.ctx.close()
+
+
+# ---------------- 2.3.1 国内网络：检查 / 更新失败时的"手动下载" ----------------
+def man(P):
+    return P.js("""() => { const m = document.querySelector('#upd-row-man'), b = document.querySelector('#upd-row-btn');
+        const mr = m.getBoundingClientRect(), br = b.getBoundingClientRect();
+        return {shown: !m.hidden && mr.width > 0, label: m.textContent, sameLine: Math.abs(mr.top - br.top) < 2,
+                left: mr.right <= br.left + 1, over: m.scrollWidth > m.clientWidth + 1,
+                rel: document.querySelector('#upd-rel').textContent}; }""")
+
+
+def test_manual_hidden_normally(env):
+    P = page(env)
+    open_update(P)
+    assert not man(P)["shown"]
+    P = page(env, update=NEW)
+    settle(P)
+    open_update(P)
+    assert not man(P)["shown"] and man(P)["rel"] == "查看发布页"
+
+
+def test_check_failed_shows_manual_download(env):
+    P = page(env)
+    P.stub["update_check"] = lambda a: {"ok": True, "data": {"current": "2.2.6", "newer": False, "error": "HTTPSConnectionPool(...) getaddrinfo failed"}}
+    open_update(P)
+    P.p.click("#upd-row-btn")
+    P.p.wait_for_function("() => !document.querySelector('#upd-row-man').hidden")
+    r, m = row(P), man(P)
+    assert r["msg"] == "连不上更新服务器，可以手动下载" and "getaddrinfo" not in r["msg"]   # 不把英文报错甩给用户
+    assert m["shown"] and m["label"] == "手动下载" and m["sameLine"] and m["left"] and not m["over"]
+    P.p.click("#upd-row-man")
+    assert ("update_manual", {}) in P.calls
+    shot(P, "check_failed_zh_1440x900")
+    assert not P.errs
+
+
+def test_install_error_banner_and_row_offer_manual(env):
+    P = page(env, update=NEW, install={"stage": "error", "done": 0, "total": 0, "error": "installer checksum mismatch"})
+    settle(P)
+    rel = lambda: P.js("() => document.querySelector('#upd-rel').textContent")
+    assert row_banner(P) and rel() == "手动下载"                         # 横幅次按钮换成"手动下载"
+    P.p.click("#upd-rel")
+    assert ("update_manual", {}) in P.calls and ("open_release", {}) not in P.calls
+    open_update(P)
+    settle(P)
+    m = man(P)
+    assert m["shown"] and row(P)["label"] == "重试"
+    assert row(P)["msg"] == "更新失败：installer checksum mismatch"          # 没有 code 的旧错误照旧
+    P.live["install"] = {"stage": "error", "done": 0, "total": 0, "error": "installer checksum mismatch", "code": "hash"}
+    settle(P)
+    assert row(P)["msg"] == "安装包校验没通过，已删除。可以重试或手动下载"
+    P.live["install"] = {"stage": "idle", "done": 0, "total": 0, "error": ""}
+    settle(P)
+    assert rel() == "查看发布页"
+
+
+@pytest.mark.parametrize("lang,w,h", SIZES)
+def test_manual_fits(env, lang, w, h):
+    P = page(env, w=w, h=h, lang=lang, update=NEW, install={"stage": "error", "done": 0, "total": 0, "error": "installer checksum mismatch",
+                                                            "code": "hash"})
+    settle(P)
+    shot(P, f"error_banner_{lang}_{w}x{h}")
+    open_update(P)
+    settle(P, 400)
+    m = man(P)
+    assert m["shown"] and m["sameLine"] and m["left"] and not m["over"] and "{" not in m["label"], m
+    shot(P, f"error_row_{lang}_{w}x{h}")
+    assert not P.errs
+    P.ctx.close()
