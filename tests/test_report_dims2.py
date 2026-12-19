@@ -70,7 +70,8 @@ def test_tall_dims_two_columns_and_radar_placement(reps, key):
     else:
         bx0, by0, bx1, by1 = cv.radar["box"]
         assert by0 > max(s["box"][3] for s in cv.row_slots)            # 雷达在排名（峡谷：和曲线）下面
-        assert cv.radar["geo"]["legend"] == "col"
+        assert cv.radar["geo"]["legend"] == "side"                       # reviewer 1219：右栏单行色签图例（不再竖排 5 人）
+        assert cv.radar["geo"]["R"] >= 85 and cv.radar["geo"]["xs"] == C.S["card"]["dims"]["u"] == 17
     assert h <= S["max_h"]
 
 
@@ -135,9 +136,48 @@ def test_local_mini_theme_faces(reps, theme, face):
 def test_theme_setting_and_state(reps):
     assert O.theme_setting({}) == "gwen" and O.theme_setting({"ui_theme": "A"}) == "ink"
     assert O.theme_setting({"ui_theme": "ink"}) == "ink" and O.theme_setting({"ui_theme": "B"}) == "gwen"
+    # reviewer 1219：语义值 ink / blue-white（蓝白暂出格温深蓝），旧 "A" 兼容；设置键登记在 config 里，存的时候收成语义值
+    from seamstress import config, presets
+    assert O.theme_setting({"ui_theme": "blue-white"}) == "gwen" and O.theme_setting({"ui_theme": "nope"}) == "gwen"
+    assert "ui_theme" in config.SETTINGS_GENERAL_KEYS and config.DEFAULT_GENERAL["ui_theme"] == ""
+    assert "ui_theme" in presets.EXCLUDE
+    for raw, want in (("A", "ink"), ("ink", "ink"), ("blue-white", "blue-white"), ("B", "blue-white"), ("x", ""), (None, "")):
+        assert config._clean_general("ui_theme", raw) == want, raw
+    assert C.REPORT_THEMES["ink"]["team_us"] == C.CHART_TEAM_INK
+
+
+def _card_calls(monkeypatch):
+    calls = []
+    r0 = C.render_card
+
+    def spy(*a, **k):
+        calls.append(k)
+        return r0(*a, **k)
+    monkeypatch.setattr(C, "render_card", spy)
+    return calls
+
+
+def test_local_mini_default_no_dims(reps, monkeypatch):
+    """reviewer 1219：外壳改好之前，小窗排名整卡默认不带维度条（只换主题、去字标、保留「我」）；O.MINI_DIMS 一处打开。"""
+    assert O.MINI_DIMS is False
+    got = spy_texts(monkeypatch)
+    calls = _card_calls(monkeypatch)
+    m0 = C._result_mark
+    marks = []
+    monkeypatch.setattr(C, "_result_mark", lambda *a, **k: marks.append(1) or m0(*a, **k))
+    rp = O.build_report(reps["win"], "zh", True, "ink")
+    assert rp["card"] and not marks and rp["card_motion"] is None    # 不画「胜利」字标 → 没有扫光 webp
+    assert [k.get("dims") for k in calls] == [False] and calls[0].get("mark") is False
+    assert "我" in got
+    h_off = _png(rp["card"]).height
+    monkeypatch.setattr(O, "MINI_DIMS", True)
+    calls.clear()
+    rp2 = O.build_report(reps["win"], "zh", True, "ink")
+    assert [k.get("dims") for k in calls] == [True] and _png(rp2["card"]).height > h_off
 
 
 def test_local_mini_keeps_me_has_dims_and_no_result_word(reps, monkeypatch):
+    monkeypatch.setattr(O, "MINI_DIMS", True)
     got = spy_texts(monkeypatch)
     calls = []
     m0 = C._result_mark
@@ -269,3 +309,98 @@ def test_gif_palette_sheet_dedups_radar_states(reps, monkeypatch):
     sw, sh = got["state"]
     expect = got["px"] + got["n"] * sw * sh                          # 扫光块另算：上限按 12 块整卡宽估
     assert got["sheet"][0] == got["w"] and got["sheet"][0] * got["sheet"][1] < expect + 12 * got["w"] * 200 + got["w"]
+
+
+
+# ---------------------------------------------------------------- reviewer 1219：缓存稳健性
+def test_font_error_is_not_cached(monkeypatch):
+    """字体载入偶发出错：这一次退到默认字体，但不写进按线程的字体缓存，下一次重新载（不永久影响进程）。"""
+    ty = C._Type(C.SCALE * C.SS)
+    path = C.font_path("sans", 400)
+    u = 123.0 / ty.k                                                   # 一个别处不会用到的字号
+    key = (path, round(u * ty.k))
+    ty._fonts.pop(key, None)
+    t0 = ty.IF.truetype
+    boom = {"n": 1}
+
+    def flaky(*a, **k):
+        if boom["n"]:
+            boom["n"] -= 1
+            raise OSError("偶发")
+        return t0(*a, **k)
+    monkeypatch.setattr(ty.IF, "truetype", flaky)
+    f1 = ty.font(path, u)
+    assert key not in ty._fonts and f1 is not None
+    f2 = ty.font(path, u)
+    assert ty._fonts[key] is f2 and getattr(f2, "size", None) == key[1]
+
+
+def test_missing_glyph_error_is_not_cached(monkeypatch):
+    """缺字表：测的时候出错 / 字体这次没载成 → 这一次当缺字，不写进全局缺字表；下次正常测出「不缺」。"""
+    ty = C._Type(C.SCALE * C.SS)
+    path = C.font_path("sans", 400)
+    ch = "缝"
+    C._MISSING.pop((path, ch), None)
+    ty._fonts.pop((path, round(24 / ty.k * ty.k)), None)
+    t0 = ty.IF.truetype
+    boom = {"n": 1}
+
+    def flaky(*a, **k):
+        if boom["n"]:
+            boom["n"] -= 1
+            raise OSError("偶发")
+        return t0(*a, **k)
+    monkeypatch.setattr(ty.IF, "truetype", flaky)
+    assert ty.missing(path, ch) is True and (path, ch) not in C._MISSING
+    assert ty.missing(path, ch) is False and C._MISSING[(path, ch)] is False
+    from PIL import ImageDraw
+    C._MISSING.pop((path, "织"), None)
+    d0 = ImageDraw.Draw
+
+    def bad_draw(*a, **k):
+        raise RuntimeError("偶发")
+    monkeypatch.setattr(ImageDraw, "Draw", bad_draw)
+    assert ty.missing(path, "织") is True and (path, "织") not in C._MISSING
+    monkeypatch.setattr(ImageDraw, "Draw", d0)
+    assert ty.missing(path, "织") is False
+
+
+def test_radar_cache_pruned_after_card_and_when_idle(reps, monkeypatch):
+    """雷达缓存：出卡结束时清掉过期项；还有没过期的就排一个定时器，到期后没人出卡也会清（reviewer 1219）。
+    计数在锁里加。"""
+    C.radar_cache_clear()
+    rep = reps["win"]
+    P.card_bundle(rep, "zh", {}, comments=False)
+    assert len(C._RADAR_CACHE) == 1
+    with C._RADAR_LOCK:                                              # 人为把这一项放到「已过期」
+        k, (t, v) = next(iter(C._RADAR_CACHE.items()))
+        C._RADAR_CACHE[k] = (t - C.RADAR_CACHE_TTL - 1, v)
+    assert C.radar_cache_prune() == 0 and not C._RADAR_CACHE
+    # 空闲清理：TTL 调短，出一张卡后不再出卡，定时器到期把它清掉
+    monkeypatch.setattr(C, "RADAR_CACHE_TTL", 2.0)
+    for tm in list(C._PRUNE_TIMER):
+        tm.cancel()
+    C._PRUNE_TIMER.clear()
+    P.card_bundle(rep, "zh", {}, comments=False)
+    assert C._PRUNE_TIMER
+    deadline = time.monotonic() + 8
+    while C._RADAR_CACHE and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert not C._RADAR_CACHE
+
+
+def test_radar_stats_counted_under_lock(reps):
+    """两条线程同时出卡：命中 + 未命中的总数 = 两张卡请求的状态数（自增在锁里，不丢计数）。"""
+    rep = reps["win"]
+    C.radar_cache_clear()
+    s0 = dict(C.RADAR_STATS)
+    P.card_bundle(rep, "zh", {}, comments=False)
+    per = C.RADAR_STATS["hit"] + C.RADAR_STATS["miss"] - s0["hit"] - s0["miss"]
+    C.radar_cache_clear()
+    s1 = dict(C.RADAR_STATS)
+    ths = [threading.Thread(target=P.card_bundle, args=(rep, "zh", {}), kwargs={"comments": False}) for _ in range(2)]
+    for t in ths:
+        t.start()
+    for t in ths:
+        t.join()
+    assert C.RADAR_STATS["hit"] + C.RADAR_STATS["miss"] - s1["hit"] - s1["miss"] == 2 * per
