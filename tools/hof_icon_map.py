@@ -197,6 +197,8 @@ M.update({
 # ④c-1 海克斯成就（seamstress/ach_expand3.py 的 PENDING_ROWS：图标先进来，条目随后由 ach_expand3 从 PENDING_ROWS 换进 ROWS）
 "kiwi_aug_collect": "seam-marble-jar", "kiwi_aug_same": "seam-cherries", "kiwi_aug_loyal": "seam-diamond-ring",
 "hx_kiwi_four_same": "seam-pinwheel", "kiwi_three_win": "seam-traffic-light",
+# 海克斯图鉴（codex）：族 kiwi_aug，id = kiwi_aug_{赛季}_{海克斯 id}_{等级}；专属字形到位前整族共用这枚通用占位
+"kiwi_aug": "seam-spark-crystal",
 })
 
 # ---------------------------------------------------------------------------------------------------------------

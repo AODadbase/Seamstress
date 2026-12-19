@@ -1123,3 +1123,24 @@ SEAM.update({
     # 三个就够：红绿灯（三盏灯）
     "seam-traffic-light": _traffic_light(),
 })
+
+
+# ---------- 海克斯图鉴（codex，id = kiwi_aug_{赛季}_{海克斯 id}_{等级}，族 kiwi_aug）的通用占位字形 ----------
+# 每个海克斯的专属字形等海克斯表；在那之前整族共用这一枚。I / II / III 不靠字形区分，靠 badge.js 的等级小牌（o.level）。
+# 一整块剪影：斜立的长菱形晶片（左上一片纸色切面）+ 右上一颗分开的四芒星；和 seam-gem（宽的明亮式切割）、
+# seam-diamond-ring（戒圈 + 钻）、crystal-cluster（晶簇）、cut-diamond 的外轮廓都不同。没有竖条纹（不和等级小牌的罗马数字打架）。
+
+
+def _spark_crystal():
+    """海克斯图鉴（通用占位）：带一颗火花的晶片——一块海克斯能量结晶。设计记录：seamstress-design/codex-badge/。
+    两端尖的长菱形晶片斜立（-14°），左上一片纸色三角切面；右上一颗分开的四芒星（22px 下磨成小菱形火花）。
+    试过的：六棱晶柱 + 切面条（40px 读成眼睛）、三面棱线（裂成三根竖条，和等级小牌的罗马数字打架）、尖帽 V 线（读成笑脸）。"""
+    cx, hw = 212, 150
+    s = fill(f"M{cx} 8L{cx + hw} 250L{cx} 504L{cx - hw} 250Z") + fill(f"M{cx - 4} 92L{cx - 70} 236H{cx - 4}Z", PAPER)
+    return f'<g transform="rotate(-14 {cx} 256)">{s}</g>' + _star4c(432, 88, 96, .40)
+
+
+SEAM.update({
+    # 海克斯图鉴（kiwi_aug_*）：通用占位，带火花的菱形晶片
+    "seam-spark-crystal": _spark_crystal(),
+})
