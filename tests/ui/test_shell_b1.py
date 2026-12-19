@@ -687,6 +687,56 @@ def test_volume_popover_hold_esc_and_focus_case(env):
     P.close()
 
 
+@pytest.mark.parametrize("motion", ["off", "full"])
+def test_volume_popover_hold_needs_progress_toward_popover(env, motion):
+    """CHECK-1（review 建议 2）：三角区还要看方向。① 在三角区里朝弹层走一段再往回（离弹层变远）→ 立刻收起；
+    ② 在三角区里来回晃（离弹层不再变近）→ 计时器不续，最多 --d-slow 后收起，不会一直开着；
+    ③ 悬停区不挡按钮：hold 期间「本局」和管理场景的命中测试仍是按钮本身。"""
+    P = page(env, w=960, h=680, game=True, motion=motion)
+    slow = P.js("() => MO.D.slow")
+    x0, y0 = _speaker_open(P)
+    t = rect(P, ".ms-vtr")
+    tx, ty = t["x"] + 4, t["y"] + 10
+    pt = lambda k: (x0 + (tx - x0) * k, y0 + (ty - y0) * k)
+    P.p.mouse.move(*pt(.45), steps=6)
+    assert P.js("() => document.querySelector('.ms-vol').classList.contains('vhold')")
+    for name in (".ms-gbtn", ".ms-mg"):                                  # ③
+        g = rect(P, name)
+        assert P.js(f"() => document.elementFromPoint({g['x'] + g['w'] / 2}, {g['y'] + 3}).closest('{name}') !== null"), name
+    P.p.mouse.move(*pt(.25), steps=3)                                     # ① 往回走
+    P.p.wait_for_function("() => !document.querySelector('.ms-vol').classList.contains('vhold')", timeout=300)
+    P.p.wait_for_function("() => getComputedStyle(document.querySelector('.ms-vpop')).visibility === 'hidden'")
+    # ② 来回晃：每 40ms 一下，在 0.30 ↔ 0.34 之间往返（凸包内），持续 3 × --d-slow
+    P.p.mouse.move(5, 300)
+    x0, y0 = _speaker_open(P)
+    P.p.mouse.move(*pt(.34), steps=4)
+    assert P.js("() => document.querySelector('.ms-vol').classList.contains('vhold')")
+    t0 = P.js("() => performance.now()")
+    closed_at = None
+    for i in range(int(3 * slow / 40)):
+        a, b = pt(.32 + (.02 if i % 2 else -.02))
+        P.p.mouse.move(a + (3 if i % 2 else -3), b)                      # 横着、前后小幅晃
+        P.p.wait_for_timeout(40)
+        if not P.js("() => document.querySelector('.ms-vol').classList.contains('vhold')"):
+            closed_at = P.js("() => performance.now()") - t0
+            break
+    assert closed_at is not None and closed_at <= slow + 250, closed_at
+    P.close()
+
+
+def test_volume_popover_hold_through_left_edge_still_works_after_direction_rule(env):
+    """方向判断不误伤正常路线：从喇叭直接、慢速（每步 60ms）走到弹层左端，全程保持打开。"""
+    P = page(env, w=960, h=680, game=True, motion="off")
+    x0, y0 = _speaker_open(P)
+    t = rect(P, ".ms-vtr")
+    tx, ty = t["x"] + 4, t["y"] + 10
+    for i in range(1, 21):
+        P.p.mouse.move(x0 + (tx - x0) * i / 20, y0 + (ty - y0) * i / 20)
+        P.p.wait_for_timeout(60)
+        assert P.js(VSHOWN), i
+    P.close()
+
+
 def test_volume_popover_esc_and_leave(env):
     """QA M4 / review nit 6（WCAG 1.4.13）：Esc 关掉音量弹层（焦点留在喇叭）；离开再 Tab 回来重新弹出；鼠标拖完在外面松开，弹层收起、焦点交给喇叭。"""
     P = page(env, w=960, h=680)
