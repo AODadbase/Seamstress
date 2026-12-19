@@ -127,10 +127,11 @@ def plaque(cv, tid: str, tok: dict, lose: bool) -> None:
     L.commit()
     core.redraw(cv)
     tx, cy = x0 + PLAQUE["slot"] + 4.5, (y0 + y1) / 2
-    if face:
-        face.draw(tx, cy, name, u, tok["ink"])
-    else:
-        cv.text(tx, cy, name, u, tok["ink"])
+    with core.own_text():
+        if face:
+            face.draw(tx, cy, name, u, tok["ink"])
+        else:
+            cv.text(tx, cy, name, u, tok["ink"])
     cv.skin_tag = {"box": (x0, y0, x1, y1), "face": body, "ink": tok["ink"], "u": u}
     if u != PLAQUE["u"][0]:
         core.state(cv, "plaque_small", u=u)
@@ -185,6 +186,9 @@ def punch_pad(tid: str) -> tuple:
 
 def plat_frame(cv, w: float, h: float, cut: float, tid: str, tok: dict, lose: bool) -> None:
     """铂金基座的整卡部分（report_skin.Skin.frame 调，在织布纹之后、织唛和细边之前）：家族的接缝 + 左页边的家族边带。"""
+    if core.bare():                                       # 量装饰离字多远时：这一遍按原来的铂金接缝画
+        RS._seam(cv, tok)
+        return
     PLATINUM[tid].frame(cv, w, h, tok, lose)
     core.redraw(cv)
 

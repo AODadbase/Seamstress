@@ -1782,7 +1782,7 @@ def _rows_rift(cv: _Cv, rows: list, y0: float, g: dict, lang: str, n_all: int = 
                                  "spare": bars["spare"] if bars else None,
                                  # ③a 期：名字 / 名次数字的墨迹中线、总评分条（起点, 评分位置, 槽右端, y）和底槽色
                                  "name_cy": y + q["y1"], "rank_cy": y + q["y_rank"], "rank_cx": g["rank_cx"],
-                                 "bar": (a, xe, b, sy), "track": track,
+                                 "bar": (a, xe, b, sy + q.get("bar_dy", 0)), "track": track,
                                  # ③ 期第 3 轮：这一行实际用的版式（钻石主角行是另一套）、行顶 / 行高、有没有短评、名字的字号
                                  "q": q, "y": y, "full": full, "three": bool(cm), "name_u": sm, "name_x": nx, "first": first,
                                  "lang": lang})
@@ -2514,6 +2514,15 @@ def _skin_call(name: str, cv, *args, skin=None) -> bool:
         return False
 
 
+def _layers_off(cv):
+    """画布出错后重画那一张时用：原来那张带钻石层 / 铂金基座 → 这一段按开关关着画（行装饰也不画，整张 = main 的画法）；
+    原来那张本来就不带 → 什么都不做（开关关着时不碰 report_diamond）。"""
+    if not getattr(cv, "diamond_layers", False):
+        return contextlib.nullcontext()
+    from . import report_diamond
+    return report_diamond.suspended()
+
+
 def _skin_fallback(skin):
     """这张皮肤画坏了退到哪一张（③a 期：钻石画布 → 同一称号的铂金画法）；没有更低一级 → None（默认卡）。"""
     hook = SKIN if skin is None else skin
@@ -2615,6 +2624,7 @@ def _capsule(cv: _Cv, cap: dict, x: float, cys: list, lose: bool, clip: tuple | 
     keep = cv.img.crop(box)
     try:
         report_skin.capsule(cv, cap, x, cys, lose, clip)
+        cv.__dict__.setdefault("cap_boxes", []).append((x0, y0, x1, y1))      # 胶囊的框（量「遮住胶囊以后还剩什么结构」用）
         return True
     except Exception:
         log.warning("名人堂胶囊出错，按纯文字画", exc_info=True)
@@ -2647,8 +2657,10 @@ def _card_wide(rows, head, lang, curve, skin=None, dims: bool = False, team: boo
     cv.skin_used = skin                                       # render_card：frame 用的就是这张卡实际铺底的那张皮肤
     if not _skin_call("ground", cv, rows, head, skin=skin):   # 画了一半的底纹整张扔掉（此时画布上还没有别的）
         fb = _skin_fallback(skin)
-        if fb is not None:                                    # 钻石画布出错 → 同一称号的铂金画法整卡重来
-            return _card_wide(rows, head, lang, curve, skin=fb, dims=dims, team=team, mark=mark, compact=compact)
+        if fb is not None:                                    # 钻石画布出错 → 同一称号的铂金画法整卡重来（整张按开关关着画）
+            from . import report_diamond
+            with report_diamond.suspended():
+                return _card_wide(rows, head, lang, curve, skin=fb, dims=dims, team=team, mark=mark)
         cv = canvas()
         cv.skin_off = True                                    # 这张卡整张不带皮：render_card 不再调 frame
     cap = None
@@ -2889,8 +2901,9 @@ def render_card(rows: list, head: dict | None, lang: str = "zh", curve: dict | N
             break
         nxt = _skin_fallback(used)                             # 钻石画布出错 → 铂金画法重画；铂金也出错 → 不带皮重画
         try:
-            cv, w, h, cut = _card_wide(rows, head, lang, curve, skin=nxt if nxt is not None else False, dims=dims, team=team,
-                                       mark=mark)
+            with _layers_off(cv):                              # 画坏了的那张带钻石层 → 重画的这一张整张按开关关着（= main）
+                cv, w, h, cut = _card_wide(rows, head, lang, curve, skin=nxt if nxt is not None else False, dims=dims,
+                                           team=team, mark=mark)
         except Exception:
             log.warning("整卡渲染出错", exc_info=True)
             return None

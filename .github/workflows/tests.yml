@@ -108,3 +108,27 @@ jobs:
         with:
           path: ${{ github.workspace }}/.pw-browsers
           key: pw-chromium-1.66.0-${{ runner.os }}
+
+  # 名人堂 ③ 期：钻石层 / 铂金基座的开关关着时，出图必须和 main 逐字节相同（tests/test_report_diamond.py 的
+  # test_switch_off_is_byte_identical_to_main）。PNG / GIF 的字节跟 Pillow、FreeType、zlib 的版本走，上面的矩阵
+  # （Windows / macOS、Pillow>=10.0）对不上参照，那条测试在那边会跳过——所以单开一个钉死版本的 job 真跑它，
+  # 顺带跑这两个文件里标了 slow 的整套（GIF 预算、硬线、各状态的离字距离）。环境和参照不一致时这个 job 直接失败
+  # （SEAMSTRESS_REQUIRE_IDENTITY=1），不会悄悄跳过：升级 Pillow 时在 main 上重跑 `python tests/hof_identity.py` 更新参照。
+  hof-identity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Install dependencies (pinned Pillow)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest websockets fonttools
+          pip install "Pillow==13.0.0.post1"
+      - name: Byte identity with main + slow report-skin tests
+        env:
+          PYTHONUTF8: "1"
+          SEAMSTRESS_REQUIRE_IDENTITY: "1"
+        run: python -m pytest -q tests/test_report_diamond.py tests/test_report_skin.py --runslow

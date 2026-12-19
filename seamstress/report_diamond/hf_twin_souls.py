@@ -15,15 +15,20 @@ from .core import DEEP, GOLD, WHITE, Layer, Path
 TID = "hf_twin_souls"
 _mix = RS._mix
 GROUND = {"win": (.281, .084, 303.5), "lose": (.272, .044, 300.0)}
-PANEL = {False: (16, 8, 24), True: (14, 12, 24)}
+PANEL = {False: (14, 6, 20), True: (10, 8, 18)}
 GEO = {"three": {"y1": 14.0, "y2": 31.0, "y_mid": 22.0, "y_score": 14.0, "y_field": 31.0, "y_cm": 46.0, "y_seam": 59.5, "row": 65.0,
                  "dims_dy": 8.5, "dims_pad": 3.0, "gap": 5.0},
        "two": {"y1": 14.0, "y2": 31.5, "y_mid": 22.5, "y_score": 14.0, "y_field": 31.5, "y_seam": 45.5, "row": 51.0,
                "dims_dy": 8.5, "dims_pad": 3.0, "gap": 5.0}}
 # 绳：w = 绳粗；y = 页眉接缝的中线；turn / turn2 = 左上角和拐进评分条的弯的半径；loop = 等人的绳圈（中线半径）；
 # knot = 平结的半宽；num = 名次数字的中心（x, 相对行顶 y）
-ROPE = {"w": 6.4, "y": core.H0 + 1.7, "turn": 8.0, "turn2": 7.0, "loop": 9.4, "loop_w": 5.8, "knot": 5.0, "num": (27.0, 19.0),
+ROPE = {"w": 6.4, "y": core.H0 - .6, "turn": 8.0, "turn2": 7.0, "loop": 9.4, "loop_w": 5.8, "knot": 5.0, "num": (27.0, 19.0),
         "x": core.LANE_X, "pulse": 46.0}
+# 不加高的版式（卡高到上限）：6u 的绳连它的影要 8u 多——三层行只有默认的几条基线放得下（名字不放大），绳落在短评和
+# 维度条之间；两层行按 core.TIGHT 收一下
+TIGHT = {"three": {"bar_dy": .9, "big": False}, "two": dict(core.TIGHT["two"], bar_dy=1.15)}
+# 搭档那一行：dy = 细绳评分条比评分条槽低多少（和行装饰同一处）；knot = 平结中心离页边绳多远；cord = 细绳的粗
+MATE = {"dy": .6, "knot": 15.5, "cord": 3.4}
 
 
 def partner_row(rows: list, own: dict | None) -> dict | None:
@@ -35,13 +40,7 @@ def partner_row(rows: list, own: dict | None) -> dict | None:
 
 
 def hero(cv, r: dict, q: dict, three: bool, lang: str, compact: bool) -> dict:
-    big = core.name_big(cv, r, q, lang) and not compact
-    if not big and not compact:
-        core.state(cv, "name_sm")
-    if not compact:
-        q.update(GEO["three" if three else "two"])
-    q.update(rank=False, bar=False, sm=q["md"] if big else q["sm"])
-    return q
+    return core.hero_geo(cv, r, q, three, lang, compact, GEO, TIGHT)
 
 
 def under(cv, slot: dict, tok: dict, lose: bool) -> dict:
@@ -52,7 +51,7 @@ def under(cv, slot: dict, tok: dict, lose: bool) -> dict:
     deep = PANEL[lose]
     mt = core.metal(TID, lose)
     box = (x0 - 2, yt - 2, x1 + 4, yb + 5)
-    L = core.layer(cv, box, ss=1)
+    L = core.layer(cv, box, ss=1, surface=True)
     shape = core.rrect(x0, yt, x1, yb, 7.0)
     core.soft_shadow(L, shape, .5, .8)
     L.fill(shape, mt["mid"])
@@ -111,19 +110,21 @@ def _geo(cv, w: float) -> dict | None:
         if g["loop"] is None:
             core.state(cv, "no_loop")
     else:
+        # 搭档那一行是默认版式（短评和维度条之间放不下 6u 的绳）：绳拐进去，在名次底下打一个平结，系在他那根细绳评分条上
         ma, mxe, _mb, mby = ms["bar"]
-        mend = max(mxe - 1.8, ma + 2.0)
-        pts = seam + [(lx, mby - r2)] + core.arc(lx + r2, mby - r2, r2, 180, 90, 12)[1:] + [(mend, mby)]
+        mby += MATE["dy"]
+        kx = lx + MATE["knot"]
+        pts = seam + [(lx, mby - r2)] + core.arc(lx + r2, mby - r2, r2, 180, 90, 12)[1:] + [(kx - 1.0, mby)]
         g["main"] = Path(pts)
-        kx = lx + 15.5
         g["branch"] = Path([(kx + 3, by), (end, by)])
         g["stub"] = Path([(lx + 2.6, by), (kx - 3, by)])
-        g["knots"] = [(kx, by), (lx + r2 + 15.5 - r2, mby)]
-        g["mate"] = {"slot": ms, "a": ma, "xe": mxe, "by": mby}
+        g["knots"] = [(kx, by), (kx, mby)]
+        g["mate"] = {"slot": ms, "a": ma, "xe": kx + 6, "by": mby}
         g["loop"] = None
-    # 弧长上的几个位置：左上角的弯、拐进评分条、评分条的数据起点
+    # 弧长上的几个位置：评分条的数据起点（搭档：平结那里）；whips = 扎线的位置（数据起点、绳头 = 评分）
     P = g["main"]
-    g["s_a"] = P.total - (end - a) if ms is None else P.total - (mend - ma)
+    g["s_a"] = P.total - (end - a) if ms is None else P.total - 2.0
+    g["whips"] = ((g["s_a"] + 1.4,) + ((P.total - 1.2,) if P.total - g["s_a"] > 7 else ())) if ms is None else ()
     return g
 
 
@@ -151,14 +152,12 @@ def _draw(cv, img, origin: tuple, g: dict, cols: dict, tok: dict, pulse: float |
     if "main" in parts:
         art.rope_long(img, k, origin, P, w, cols, only=only, shadow=shade, **kw)
         # 评分条的数据起点和绳头各一道扎线（绳头的位置 = 评分）
-        tgt = g["mate"] or g
-        for s in ((g["s_a"] + 1.4,) + ((P.total - 1.2,) if P.total - g["s_a"] > 7 else ())):
+        for s in g["whips"]:
             if only is None or only[0] - 6 <= s <= only[1] + 6:
                 x, y = P.pt(s)
                 L = Layer(img, k, (x - 5, y - 6, x + 5, y + 6), origin)
                 art.whipping(L, P, s, w, cols["wrap"], cols["wrap_lo"], n=3, gap=1.2)
                 L.commit()
-        del tgt
     if g.get("branch") is not None and "bar" in parts:
         B = g["branch"]
         art.rope_long(img, k, origin, g["stub"], w, cols, shadow=shade)
@@ -217,7 +216,8 @@ def build(cv, w: float, h: float, tok: dict, lose: bool):
     core.mark_over(cv, reg, stages["seam"].origin(), before)
     cv.img.paste(reg, stages["seam"].px[:2])
     core.redraw(cv)
-    cv.text(g["num"][0], g["num"][1], g["rank"], 30, GOLD, "num", 600, "m")
+    with core.own_text():
+        cv.text(g["num"][0], g["num"][1], g["rank"], 30, GOLD, "num", 600, "m")
     core.gif_keep(cv, cols["a"], cols["b"], cols["shade"], cols["wrap"], GOLD)
     cv.rope = g
     total = P.total
@@ -288,6 +288,11 @@ def build(cv, w: float, h: float, tok: dict, lose: bool):
     return patches
 
 
+def owns(cv) -> bool:
+    g = getattr(cv, "ground", None)
+    return bool(g and g["tid"] == TID)
+
+
 def rope_passes(cv, r: dict) -> bool:
     """绳沿左页边经过这一行吗（画布主人到搭档之间的行，含搭档那一行）。行装饰在画的时候绳还没画：按行的先后算。"""
     g = getattr(cv, "ground", None)
@@ -324,9 +329,11 @@ def row_deco(cv, slot: dict, tok: dict, lose: bool, mode: str):
     a, xe, b, sy = slot["bar"]
     core.clear_bar(cv, slot)
     cols = dict(_cols(cv, lose), shade=_mix(tuple(cv.face), DEEP, .6))
-    w = 3.4
+    w = MATE["cord"]
     end = max(xe - 1.0, a + 1.5)
-    P = Path([(a, sy + .4), (end, sy + .4)])
+    rows = getattr(cv, "team_rows", None) or []
+    tied = owns(cv) and partner_row(rows, RS.owner_row(rows)) is slot["row"]       # 这一行是被绳系住的搭档：细绳从平结那里起
+    P = Path([(ROPE["x"] + MATE["knot"] + 4.0 if tied else a, sy + MATE["dy"]), (end, sy + MATE["dy"])])
     art.rope_long(cv.img, cv.k, (0, 0), P, w, cols)
     if P.total > 6:
         L = core.layer(cv, (end - 5, sy - 4, end + 4, sy + 5))

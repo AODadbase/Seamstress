@@ -16,8 +16,9 @@ TID = "hf_couture"
 _mix = RS._mix
 GROUND = {"win": (.288, .118, 263.1), "lose": (.277, .058, 262.0)}
 IVORY = {False: (238, 232, 216), True: (218, 219, 216)}
+APRON = {False: (4, 8, 24), True: (6, 8, 20)}       # 围布：比底色深 ≥ 24 级灰度（遮罩灰度里它仍是一块面，D4）
 # 织标上的字（深色字压浅色标；主角行的 muted ≥ 6.0）：charts.use_tint 的色值
-TINT = {"text": "#131B36", "text2": "#27324F", "muted": "#3D4866", "gold": "#6B4A00", "silver": "#55607C", "chalk": "#3D4866",
+TINT = {"text": "#131B36", "text2": "#27324F", "muted": "#3D4866", "gold": "#624400", "silver": "#55607C", "chalk": "#3D4866",
         "faint": "#8C8FA0", "gwen_hi": "#12558C"}
 # 主角行的版式（u，相对行顶）：名字 21u；row = 织标的下沿；评分条 = 软尺（中线 y_seam）；维度条块在围布上
 GEO = {"three": {"y1": 14.5, "y2": 31.0, "y_mid": 22.5, "y_score": 14.5, "y_field": 31.0, "y_cm": 46.0, "y_seam": 57.5, "row": 62.5,
@@ -26,19 +27,16 @@ GEO = {"three": {"y1": 14.5, "y2": 31.0, "y_mid": 22.5, "y_score": 14.5, "y_fiel
                "dims_dy": 10.5, "dims_pad": 3.5, "gap": 5.0}}
 LABEL = {"x0": core.FW + 4 / 3, "x1": core.PANEL_X[1], "cut": 7.0, "top": .5, "edge": 2 / 3}
 # 奖旗：x0–x1、从页眉底垂到行顶下 drop；notch = 燕尾口深；amp = 瞬间里旗尾摆多远；num / star = 名次和星的中心（相对行顶）
-FLAG = {"x0": 7.6, "x1": 33.4, "top": core.H0 + 3.2, "drop": 57.0, "notch": 7.0, "amp": 3.0, "num": 15.5, "star": 40.0, "star_r": 8.2}
-TAPE = {"h": 2.7, "hook": 1.7}
+FLAG = {"x0": 6.8, "x1": 30.8, "top": core.H0 + 3.2, "drop": 57.0, "notch": 7.0, "amp": 3.0, "num": 15.5, "star": 40.0, "star_r": 7.6}
+TAPE = {"h": 2.7, "hook": 1.7, "tight": (2.2, 1.2)}
 
 
 def hero(cv, r: dict, q: dict, three: bool, lang: str, compact: bool) -> dict:
-    big = core.name_big(cv, r, q, lang) and not compact
-    if not big and not compact:
-        core.state(cv, "name_sm")
-    if not compact:
-        q.update(GEO["three" if three else "two"])
-    else:
-        q["row"] = q["y_seam"] + 3.5
-    q.update(rank=False, bar=False, tint=TINT, sm=q["md"] if big else q["sm"])
+    q = core.hero_geo(cv, r, q, three, lang, compact, GEO)
+    if compact:                                            # 不加高：织标的下沿落在软尺脚下（软尺窄一号）
+        q["bar_dy"] = 1.6 if three else 1.5
+        q["row"] = q["y_seam"] + q["bar_dy"] + TAPE["tight"][0] + .7
+    q["tint"] = TINT
     return q
 
 
@@ -53,11 +51,11 @@ def under(cv, slot: dict, tok: dict, lose: bool) -> dict:
     x0, x1, cut, e = LABEL["x0"], LABEL["x1"], LABEL["cut"], LABEL["edge"]
     yt, yl, yb = y + LABEL["top"], y + q["row"], y + full + 1.5
     base = cv.ground["base"]
-    apron = core.snap(_mix(base, DEEP, .52))
+    apron = APRON[lose]
     ivory = IVORY[lose]
     mt = core.metal(TID, lose)
     box = (x0 - 2, yt - 2, x1 + 4, yb + 5)
-    L = core.layer(cv, box, ss=1)
+    L = core.layer(cv, box, ss=1, surface=True)
     core.soft_shadow(L, _shape(x0, yt, x1, yb, cut), .55, .85)
     L.fill(_shape(x0, yt, x1, yb, cut), mt["mid"])
     L.fill(_shape(x0, yt, x1, yb, cut, e), apron)
@@ -72,14 +70,14 @@ def under(cv, slot: dict, tok: dict, lose: bool) -> dict:
     return {"face": ivory, "dims_face": apron, "box": box, "label": (x0, yt, x1, yl), "ivory": ivory, "apron": apron}
 
 
-def _tape(L: Layer, a: float, xe: float, b: float, sy: float, ivory: tuple, tok: dict, mt: dict, dark: tuple, h: float = TAPE["h"],
-          hook: bool = True) -> None:
-    """软尺：整条 = 评分 3–16 的刻度（每 1 分一格，5 / 10 / 15 长刻度），拉出来的那一段（到评分位置）是称号色的尺面，
-    尽头一枚金属尺钩。底槽那一段只有刻度。"""
-    L.fill(core.rect(a, sy - h, b, sy + h), _mix(ivory, tok["enamel"], .2))
+def _tape(L: Layer, a: float, xe: float, b: float, sy: float, cols: dict, mt: dict, h: float = TAPE["h"], hook: bool = True,
+          k: float = TAPE["hook"]) -> None:
+    """软尺：整条 = 评分 3–16 的刻度（每 1 分一格，5 / 10 / 15 长刻度），拉出来的那一段（到评分位置）是尺面，尽头一枚
+    金属尺钩；底槽那一段只有刻度。cols = {"tape", "edge"（尺面和它上沿的一道亮边）, "tick"（尺面上的刻度）, "track", "faint"}。"""
+    L.fill(core.rect(a, sy - h, b, sy + h), cols["track"])
     if xe > a:
-        L.fill(core.rect(a, sy - h, xe, sy + h), tok["enamel"])
-        L.fill(core.rect(a, sy - h, xe, sy - h + .5), _mix(tok["enamel"], WHITE, .28))
+        L.fill(core.rect(a, sy - h, xe, sy + h), cols["tape"])
+        L.fill(core.rect(a, sy - h, xe, sy - h + .5), cols["edge"])
     for i in range(27):
         s = 3 + i * .5
         x = a + (b - a) * i / 26
@@ -87,20 +85,30 @@ def _tape(L: Layer, a: float, xe: float, b: float, sy: float, ivory: tuple, tok:
             continue
         ln = h * 2 if s % 5 == 0 else (h * 1.15 if s == int(s) else h * .6)
         on = x < xe - .3
-        L.fill(core.rect(x - .25, sy + h - ln, x + .25, sy + h), ivory if on else dark, .95 if on else .6)
+        L.fill(core.rect(x - .25, sy + h - ln, x + .25, sy + h), cols["tick"] if on else cols["faint"], .95 if on else .6)
     if hook and xe > a:
-        k = TAPE["hook"]
         L.fill(core.rect(xe - .4, sy - h - k + .6, xe + 1.6, sy + h + k + .6), DEEP, .3)
         L.fill(core.rect(xe - .9, sy - h - k, xe + .9, sy + h + k), mt["hi"])
         L.fill(core.rect(xe + .2, sy - h - k, xe + .9, sy + h + k), mt["low"])
         L.fill(core.rect(xe - .9, sy + h + k - .9, xe + 2.4, sy + h + k), mt["mid"])
 
 
+def _tape_cols(tok: dict, face: tuple, on_label: bool) -> dict:
+    """软尺的配色。织标上（浅底）：称号色的深尺面、象牙色刻度；直接放在卡的深底上（行装饰）：浅尺面、称号色刻度，底槽压暗。"""
+    if on_label:
+        return {"tape": tok["enamel"], "edge": _mix(tok["enamel"], WHITE, .28), "tick": face, "track": _mix(face, tok["enamel"], .2),
+                "faint": charts._rgb(TINT["text"])}
+    light = _mix(face, tok["ink"], .8)
+    return {"tape": light, "edge": _mix(light, WHITE, .5), "tick": tok["enamel"], "track": _mix(face, tok["ink"], .14),
+            "faint": _mix(face, tok["ink"], .5)}
+
+
 def over(cv, slot: dict, tok: dict, lose: bool) -> None:
     """主角行的字画完以后：软尺评分条（静态；长度 = 评分）。"""
     a, xe, b, sy = slot["bar"]
     L = core.layer(cv, (a - 1, sy - 6, b + 4, sy + 6))
-    _tape(L, a, xe, b, sy, IVORY[lose], tok, core.metal(TID, lose), charts._rgb(TINT["text"]))
+    h, k = TAPE["tight"] if slot["q"].get("tight") else (TAPE["h"], TAPE["hook"])
+    _tape(L, a, xe, b, sy, _tape_cols(tok, IVORY[lose], True), core.metal(TID, lose), h=h, k=k)
     L.commit()
     core.gif_keep(cv, tok["enamel"])
 
@@ -153,7 +161,7 @@ def _flag(L: Layer, g: dict, cols: dict, pose: float = 0.0) -> None:
     right = [sh(x1, yt + (yb - yt) * i / n) for i in range(n + 1)]
     mid = sh((x0 + x1) / 2, yb - notch)
     outer = left + [mid] + right[::-1]
-    core.soft_shadow(L, outer, .7, .9, (.36, .22, .1))
+    core.soft_shadow(L, outer, .45, .8, (.36, .22, .1))
     L.fill(outer, cols["edge"])
     e = .7
     li = [sh(x0 + e, yt + (yb - e * 1.6 - yt) * i / n) for i in range(n + 1)]
@@ -207,7 +215,8 @@ def build(cv, w: float, h: float, tok: dict, lose: bool):
     core.gif_keep(cv, cols["band"], tok["ink"], tok["accent"], GOLD)
     slot = cv.hero_slot
     a, xe, b, sy = slot["bar"]
-    tape = core.Stage(cv, (a, sy - TAPE["h"] - .5, max(xe, a + 1), sy + TAPE["h"] + .5), h) if xe - a > 24 else None
+    th = TAPE["tight"][0] if slot["q"].get("tight") else TAPE["h"]
+    tape = core.Stage(cv, (a, sy - th - .5, max(xe, a + 1), sy + th + .5), h) if xe - a > 24 else None
 
     def patches(kind: str, p: float, scale: int) -> list:
         out = []
@@ -226,7 +235,7 @@ def build(cv, w: float, h: float, tok: dict, lose: bool):
                 c2 = tape.cut((gx - 18, sy - 4, gx + 18, sy + 4))
                 if c2 is not None:
                     L2 = c2.layer()
-                    core.soft_light(L2, gx, sy, 15.0, TAPE["h"] - .3, WHITE, .55 * core.bump(p, .5, .97))
+                    core.soft_light(L2, gx, sy, 15.0, th - .3, WHITE, .55 * core.bump(p, .5, .97))
                     L2.commit()
                     out.append(c2.export(scale))
         else:                                              # 呼应：星张开一下
@@ -247,7 +256,7 @@ def row_under(cv, slot: dict, tok: dict, lose: bool, mode: str) -> None:
 
 def _mini_geo(slot: dict) -> dict:
     y = slot["y"]
-    return {"x0": 6.6, "x1": 18.4, "yt": y + 3.0, "yb": y + min(slot["q"]["row"] - 3, 31.0), "notch": 3.6}
+    return {"x0": 6.2, "x1": 17.4, "yt": y + 3.0, "yb": y + min(slot["q"]["row"] - 3, 31.0), "notch": 3.6}
 
 
 def _mini(L: Layer, g: dict, cols: dict, tok: dict, mt: dict, pose: float = 0.0, glow: float = 0.0) -> None:
@@ -268,7 +277,7 @@ def row_deco(cv, slot: dict, tok: dict, lose: bool, mode: str):
     face = tuple(cv.face)
     mt = core.metal(TID, lose)
     L = core.layer(cv, (a - 1, sy - 5, b + 3, sy + 5))
-    _tape(L, a, xe, b, sy + .4, _mix(face, tok["ink"], .78), tok, mt, face, h=1.7, hook=True)
+    _tape(L, a, xe, b, sy + .4, _tape_cols(tok, face, False), mt, h=1.7, hook=True)
     L.commit()
     core.gif_keep(cv, tok["enamel"], tok["accent"], tok["ink"])
     if mode != "full":
