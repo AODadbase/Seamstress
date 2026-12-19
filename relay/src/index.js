@@ -26,6 +26,7 @@ export default {
     // 2.3.1：国内网络连不上 GitHub 时，软件经中转查最新版本、下载安装包（只认官方仓库的两个安装包，见下面"自动更新"一段）
     if (url.pathname === "/update/latest" && req.method === "GET") return updateLatest(env);
     if (url.pathname.startsWith("/update/dl/") && req.method === "GET") return updateDownload(req, env, url);
+    if (url.pathname === "/dl" && (req.method === "GET" || req.method === "HEAD")) return dlRoute(req, env, url);
     if (url.pathname.startsWith("/discord/")) return discordRoute(req, env, url);
     // 云端机器人：Riot ID 绑定（OAuth / 斜杠命令）与绑定表（见下面"云端机器人"一段）
     if (url.pathname === "/link/start" || url.pathname === "/link/callback" || url.pathname === "/cloud/links" || url.pathname === "/cloud/jobs"
@@ -172,26 +173,120 @@ async function updateLatest(env) {
     {headers: {"content-type": "application/json", "cache-control": "no-store"}});
 }
 
+async function updateLimit(req, env) {        // → null | {scope, retry_after}。自动更新和 /dl 共用这两个计数器
+  const ip = String(req.headers.get("CF-Connecting-IP") || "unknown").slice(0, 64);
+  return linkLimits(env, [["ip", "rl:upd:" + (await sha256Hex(ip)).slice(0, 32), RL_UPDATE_IP], ["all", "rl:upd:all", RL_UPDATE_ALL]]);
+}
+
+async function updateStream(ver, name, extra = {}) {   // → {resp} | {status}   // 流式转发官方 Release 的安装包（ver / name 已经过白名单）
+  const up = await fetch(`https://github.com/${UPDATE_REPO}/releases/download/v${ver}/${name}`, {headers: UPDATE_UA, redirect: "follow"});
+  if (up.status !== 200 || !up.body) {
+    try { if (up.body) await up.body.cancel(); } catch (e) { /* 不要它 */ }
+    return {status: up.status};                   // 失败：调用方按上游状态码处理
+  }
+  const h = {"content-type": "application/octet-stream", "content-disposition": `attachment; filename="${name}"`, "cache-control": "no-store", ...extra};
+  const len = up.headers.get("content-length");
+  if (len && /^\d+$/.test(len)) h["content-length"] = len;
+  return {resp: new Response(up.body, {status: 200, headers: h})};
+}
+
 async function updateDownload(req, env, url) {
   const m = UPDATE_DL_RE.exec(url.pathname);
   if (!m || !Object.values(UPDATE_ASSETS).includes(m[2])) return jres({error: "not_found"}, 404);
   const [, ver, name] = m;
   if (!env.DISCORD) return jres({error: "unavailable"}, 503);          // 没有计数器就不放行（不能不限流）
-  const ip = String(req.headers.get("CF-Connecting-IP") || "unknown").slice(0, 64);
-  const lim = await linkLimits(env, [["ip", "rl:upd:" + (await sha256Hex(ip)).slice(0, 32), RL_UPDATE_IP],
-                                     ["all", "rl:upd:all", RL_UPDATE_ALL]]);
+  const lim = await updateLimit(req, env);
   if (lim) return new Response(JSON.stringify({error: "rate_limited", scope: lim.scope, retry_after: lim.retry_after}),
     {status: 429, headers: {"content-type": "application/json", "retry-after": String(lim.retry_after)}});
-  const up = await fetch(`https://github.com/${UPDATE_REPO}/releases/download/v${ver}/${name}`, {headers: UPDATE_UA, redirect: "follow"});
-  if (up.status !== 200 || !up.body) {
-    try { if (up.body) await up.body.cancel(); } catch (e) { /* 不要它 */ }
-    return jres({error: "upstream", status: up.status}, up.status === 404 ? 404 : 502);
-  }
-  const h = {"content-type": "application/octet-stream", "content-disposition": `attachment; filename="${name}"`, "cache-control": "no-store"};
-  const len = up.headers.get("content-length");
-  if (len && /^\d+$/.test(len)) h["content-length"] = len;
-  return new Response(up.body, {status: 200, headers: h});
+  const r = await updateStream(ver, name);
+  if (r.resp) return r.resp;
+  return jres({error: "upstream", status: r.status}, r.status === 404 ? 404 : 502);
 }
+
+// ---- /dl（2.3.x，Discord /下载 的按钮指向这里）：按设备给最新安装包。
+// 设备看 User-Agent：手机 / 平板 → 小页面（不自动下载）；Windows → .exe；Mac → .dmg；认不出 → 小页面。?os=win|mac 强制，其他值当没传。
+// 地区看 Cloudflare 的 request.cf.country：CN 或判断不了 → 中转代下（GitHub 在国内打不开）；其他国家 → 302 到 GitHub（不占中转流量）。
+// 查不到最新版本 → 302 到 Releases 页面。不接受任何外部地址，不是开放跳转。所有响应 no-store。
+export const DL_RELEASES = `https://github.com/${UPDATE_REPO}/releases/latest`;
+const DL_NOSTORE = {"cache-control": "no-store"};
+export function dlDevice(ua) {
+  ua = String(ua || "");
+  if (/Android|iPhone|iPad|iPod|Mobile|Windows Phone/i.test(ua)) return "mobile";
+  if (/Windows NT/.test(ua)) return "win";
+  if (/Macintosh|Mac OS X/.test(ua)) return "mac";
+  return "";
+}
+export function dlViaRelay(cf) {                // true = 走中转代下
+  const c = String((cf && cf.country) || "").toUpperCase();
+  return !/^[A-Z]{2}$/.test(c) || c === "CN" || c === "XX" || c === "T1";
+}
+const dlZh = req => /^zh\b/i.test(String(req.headers.get("Accept-Language") || "").trim());
+const escHtml = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+
+function dlPage(req, status, title, body, buttons, extraHeaders = {}, foot = null) {
+  const zh = dlZh(req);
+  const btn = buttons.map(([href, label, main]) =>
+    `<a class="b${main ? " m" : ""}" href="${escHtml(href)}">${escHtml(label)}</a>`).join("")
+    + (foot ? `<p class="s">${escHtml(foot[0])}<a href="${escHtml(foot[1])}">${escHtml(foot[2])}</a></p>` : "");
+  const html = `<!DOCTYPE html><html lang="${zh ? "zh-CN" : "en"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>${escHtml(title)}</title><style>
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0d1330;color:#e9eeff;font:16px/1.6 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+main{max-width:360px;padding:32px 24px;text-align:center}h1{font-size:20px;margin:0 0 8px;color:#f0d79a}p{margin:0 0 20px;color:#aab3d6}
+.b{display:block;margin:10px 0;padding:12px;border:1px solid #3a4677;border-radius:8px;color:#e9eeff;text-decoration:none}
+.m{background:#f0d79a;border-color:#f0d79a;color:#141a3a;font-weight:600}.s{font-size:13px;color:#7d88b5;margin-top:18px}.s a{color:#7d88b5}
+</style></head><body><main><h1>${escHtml(title)}</h1><p>${escHtml(body)}</p>${btn}</main></body></html>`;
+  return new Response(html, {status, headers: {"content-type": "text/html; charset=utf-8", ...DL_NOSTORE, ...extraHeaders}});
+}
+
+function dlChooser(req, url, ver) {             // 手机 / 认不出的设备：不自动下载，只给两个明确的链接
+  const zh = dlZh(req), base = url.origin + "/dl?os=";
+  return dlPage(req, 200, zh ? "请在电脑上打开" : "Open this on a computer",
+    zh ? `Seamstress ${ver} 只有 Windows 和 Mac 版。在电脑上打开这个页面，或直接选：` : `Seamstress ${ver} runs on Windows and Mac. Open this page on a computer, or pick one:`,
+    [[base + "win", zh ? "Windows 版" : "Windows", false], [base + "mac", zh ? "Mac 版" : "Mac", false]]);
+}
+
+function dlBusy(req, url, lim) {               // 国内用户打不开 GitHub：主按钮是"稍后重试"，Releases 放在次要位置
+  const zh = dlZh(req), w = waitText(lim.retry_after)[zh ? 0 : 1];
+  const retry = url.origin + url.pathname + url.search;
+  const r = dlPage(req, 429, zh ? "下载的人太多了" : "Too many downloads right now",
+    zh ? `请 ${w}后再试。` : `Please try again in ${w}.`, [[retry, zh ? "稍后重试" : "Try again", true]],
+    {"retry-after": String(lim.retry_after)},
+    [zh ? "能打开 GitHub 的话，也可以去 " : "If GitHub works for you, try ", DL_RELEASES, zh ? "Releases 页面" : "the Releases page"]);
+  return r;
+}
+
+async function dlRoute(req, env, url) {
+  const q = String(url.searchParams.get("os") || "");
+  const dev = q === "win" || q === "mac" ? q : dlDevice(req.headers.get("User-Agent"));
+  const c = await updateCached(env);
+  if (!c.data) return new Response(null, {status: 302, headers: {location: DL_RELEASES, ...DL_NOSTORE}});
+  const ver = c.data.version;
+  if (dev !== "win" && dev !== "mac") return dlChooser(req, url, ver);
+  const name = UPDATE_ASSETS[dev];
+  if (!dlViaRelay(req.cf)) {
+    return new Response(null, {status: 302, headers: {location: `https://github.com/${UPDATE_REPO}/releases/download/v${ver}/${name}`, ...DL_NOSTORE}});
+  }
+  if (!env.DISCORD) return new Response(null, {status: 302, headers: {location: DL_RELEASES, ...DL_NOSTORE}});
+  const lim = await updateLimit(req, env);
+  if (lim) return dlBusy(req, url, lim);
+  const r = await updateStream(ver, name);
+  if (r.resp) return r.resp;
+  return new Response(null, {status: 302, headers: {location: DL_RELEASES, ...DL_NOSTORE}});
+}
+
+// Discord /下载 /download：只有本人可见，三个链接按钮。不发任何网络请求（3 秒内必回）。
+function downloadCommand(d, url) {
+  const zh = zhOf(d), base = url.origin + "/dl";
+  return jres({type: 4, data: {flags: F_EPHEMERAL, allowed_mentions: {parse: []},
+    content: zh ? "点下面的按钮下载 Seamstress 最新版。会按你的设备自动选 Windows 或 Mac 版；认错了就点旁边的按钮。"
+                : "Download the latest Seamstress below. It picks Windows or Mac for your device; if it guesses wrong, use the other buttons.",
+    components: [{type: 1, components: [
+      {type: 2, style: 5, url: base, label: zh ? "下载最新版" : "Download"},
+      {type: 2, style: 5, url: base + "?os=win", label: "Windows"},
+      {type: 2, style: 5, url: base + "?os=mac", label: "Mac"}]}]}});
+}
+
+export const downloadCommandForTest = (d, url) => downloadCommand(d, url);
 
 const MAX_PEERS = 8;
 const MAX_MSG = 8192;                       // 单条消息上限（JS 字符数）
@@ -1979,6 +2074,7 @@ const sayLimited = (d, lim, upd) => {
 
 async function slashCommand(d, env, url) {
   const name = String((d.data || {}).name || "");
+  if (name === "download" || name === "下载") return downloadCommand(d, url);   // 不需要服务器 / 用户信息
   const guild = String(d.guild_id || ""), user = String((((d.member || {}).user) || {}).id || "");
   if (!SNOWFLAKE_RE.test(guild) || !SNOWFLAKE_RE.test(user)) return say(d, "请在服务器里用这个命令。", "Use this command in a server.");
   if (name === "unlink" || name === "解绑") {

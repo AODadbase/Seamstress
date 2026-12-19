@@ -85,6 +85,11 @@ def commands() -> list:
          "description_localizations": {"zh-CN": "最近 10 场排位 / 大乱斗：胜负、KDA、常用英雄、八维评分", "zh-TW": "最近 10 場排位 / 大亂鬥：勝負、KDA、常用英雄、八維評分"},
          "options": _recent_options(False), **GUILD_ONLY},
         {"name": "最近对战", "type": 1, "description": "最近 10 场排位 / 大乱斗：胜负、KDA、常用英雄、八维评分", "options": _recent_options(True), **GUILD_ONLY},
+        # 下载最新版：中转直接回一条只有本人可见的消息，按钮指向中转的 /dl（按设备给安装包，国内经中转代下）
+        {"name": "download", "type": 1, "description": "Get the latest Seamstress for your computer",
+         "description_localizations": {"zh-CN": "下载最新版 Seamstress（自动识别 Windows / Mac）", "zh-TW": "下載最新版 Seamstress（自動識別 Windows / Mac）"},
+         **GUILD_ONLY},
+        {"name": "下载", "type": 1, "description": "下载最新版 Seamstress（自动识别 Windows / Mac）", **GUILD_ONLY},
     ]
 
 
