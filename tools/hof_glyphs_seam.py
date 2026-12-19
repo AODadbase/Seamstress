@@ -497,3 +497,54 @@ R2_KEYS = {
     "ptx_spree_relay": "seam-relay-baton",
     "ptx_greedy_squad": "seam-hook-star", "ptx_ace_6": "seam-broom", "ptx_double_penta_party": "seam-pin-crown-double",
 }
+
+
+# ---------- PR 65（成就扩充 ④a：大乱斗 / 海克斯大乱斗 / 名人堂在等的 8 个）新族的自绘部件 ----------
+# 都是能握在手里的物件（CONCEPTS.md 规则），一个主剪影；A / B 在同一条 -s 管线后比过，B 没有明显更好的才取 A（见设计目录 icons-ach-pr65/PICKS.md）。
+def _mace():
+    """混战之王（aram_ka_40）：带刺的钉头锤，刺只朝外和上方（不刺进锤柄）。"""
+    import math
+    cx, cy, r = 318, 192, 104
+    s = ln("M86 454L262 252", 58) + circ(78, 462, 40)
+    for k in range(8):
+        a = k * 45 + 22.5
+        if 180 < a < 270:
+            continue
+        t = math.radians(a)
+        tip = (cx + (r + 70) * math.cos(t), cy + (r + 70) * math.sin(t))
+        b1 = (cx + (r - 6) * math.cos(t - .38), cy + (r - 6) * math.sin(t - .38))
+        b2 = (cx + (r - 6) * math.cos(t + .38), cy + (r - 6) * math.sin(t + .38))
+        s += fill(f"M{b1[0]:.0f} {b1[1]:.0f}L{tip[0]:.0f} {tip[1]:.0f}L{b2[0]:.0f} {b2[1]:.0f}Z")
+    return s + circ(cx, cy, r)
+
+
+def _chain_links():
+    """连锁反应（kiwi_streak_3）：两枚椭圆链环 + 中间一节侧看的链节（压在环上，纸色晕边分开）。"""
+    ring_ = lambda x, y: (f'<ellipse cx="{x}" cy="{y}" rx="138" ry="98" transform="rotate(-45 {x} {y})" fill="{INK}"/>'
+                          f'<ellipse cx="{x}" cy="{y}" rx="84" ry="42" transform="rotate(-45 {x} {y})" fill="{PAPER}"/>')
+    bar = "M200 312L312 200"
+    return ring_(116, 396) + ring_(396, 116) + ln(bar, 66 + 48, PAPER) + ln(bar, 66)
+
+
+SEAM.update({
+    # 千币一局（coin_round_1k）：抽绳钱袋（袋身 + 收口 + 荷叶边 + 一根带珠的抽绳），配币系列的四孔纽扣标记
+    "seam-coin-purse": fill("M176 214Q60 290 74 384Q90 472 256 472Q422 472 438 384Q452 290 336 214Z")
+    + '<rect x="150" y="160" width="212" height="56" rx="26" fill="#000"/>'
+    + fill("M170 150L120 56Q256 104 392 56L342 150Z") + ln("M330 188Q420 200 452 150", 30) + circ(456, 142, 34),
+    "seam-mace": _mace(),
+    # 全职深渊（aram_roles）：折叠多用刀（刀身 + 一片长刃 + 一把起子），"什么活都能干"
+    "seam-multitool": '<rect x="40" y="300" width="432" height="124" rx="62" fill="#000"/>' + circ(112, 362, 24, PAPER)
+    + fill("M126 300L404 76Q452 52 452 100L190 318Z")
+    + '<g transform="rotate(-62 150 300)"><rect x="150" y="276" width="190" height="52" rx="26" fill="#000"/></g>',
+    # 八面玲珑（aram_eight_90）：两只手抛三颗球（杂耍 = 样样都行）；不画八维雷达图（示意图）
+    "seam-juggle": circ(110, 250, 64) + circ(256, 120, 64) + circ(402, 250, 64)
+    + fill("M40 380Q40 340 92 340H200Q228 340 228 368Q228 396 196 396H150Q120 470 76 470Q40 470 40 430Z")
+    + fill("M472 380Q472 340 420 340H312Q284 340 284 368Q284 396 316 396H362Q392 470 436 470Q472 470 472 430Z"),
+    # 冷桥（hx_aram_cold）：一只连指手套（手掌 + 拇指 + 罗纹袖口，袖口和手掌之间一道缝）
+    "seam-mitten": '<g transform="rotate(-14 256 256)">' + fill("M156 316V176Q156 48 280 48Q404 48 404 176V316Z")
+    + fill("M160 252Q74 250 58 186Q46 134 92 120Q136 108 160 168Z")
+    + '<rect x="138" y="346" width="288" height="124" rx="30" fill="#000"/></g>',
+    # 雪满桥头（hx_aram_snowstorm）：码成三角的一堆雪球（3-2-1），球之间留 ≥ 40 的缝
+    "seam-snowballs": ''.join(circ(x, y, 60) for x, y in ((98, 410), (256, 410), (414, 410), (177, 274), (335, 274), (256, 138))),
+    "seam-chain": _chain_links(),
+})

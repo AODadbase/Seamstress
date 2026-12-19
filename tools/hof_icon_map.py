@@ -176,3 +176,25 @@ M.update({
 # 人数类称号与 pg_* 同义（"双排赢"）
 "duo_win": "seam-heads-2+star", "trio_win": "seam-heads-3+star", "quad_win": "seam-heads-4+star",
 })
+
+# ---------------------------------------------------------------------------------------------------------------
+# PR 65（成就扩充 ④a）的 28 个新族。系列标记：snow = 大乱斗（雪花），bolt = 海克斯大乱斗（闪电），x2 = 一局两次，
+# heart = 好友，coin = 币；gi:/seam: = 角标。基底沿用同一件事的已有字形（四杀针冠、大龙、远古龙、奖杯、王冠……），
+# 新物件是自绘的（tools/hof_glyphs_seam.py 的 PR 65 段）。game-icons 部件的作者（github.com/game-icons/icons 作者目录逐个核对）：
+#   dragon-breath / sea-serpent / trophy / crossed-sabres / checked-shield / crown / jigsaw-piece / heart-drop / moon：Lorc；
+#   peace-dove：Delapouite；flame：Carl Olsen；全部 CC BY 3.0（含它们的合成字形写进 hof_icons.js）。
+M.update({
+# 名人堂在等的
+"sp_double_elder": "dragon-breath+x2", "sp_quadra_deathless": "seam-pin-crown-4+seam:seam-mist-halo",
+"hx_double_quadra": "seam-pin-crown-4+x2", "hx_midnight_quadra": "seam-pin-crown-4+gi:moon", "hx_double_baron": "sea-serpent+x2",
+"coin_round_1k": "seam-coin-purse+coin", "fr_sync": "seam-spools-3+heart",
+# 大乱斗（雪花标记）
+"aram_wins": "trophy+snow", "aram_kills_20": "crossed-sabres+snow", "aram_ka_40": "seam-mace+snow",
+"aram_deathless_w": "seam-mist-halo+snow", "aram_heal_20k": "heart-drop+snow", "aram_tank_top": "checked-shield+snow",
+"aram_mvp": "crown+snow", "aram_champs": "jigsaw-piece+snow", "aram_roles": "seam-multitool+snow", "aram_eight_90": "seam-juggle+snow",
+"aram_quick": "seam-stopwatch+snow", "aram_penta": "seam-pin-crown+snow", "aram_streak_5": "flame+snow",
+"hx_aram_pacifist": "peace-dove+snow", "hx_aram_cold": "seam-mitten+snow", "hx_aram_snowstorm": "seam-snowballs+snow",
+# 海克斯大乱斗（闪电标记）
+"kiwi_wins": "trophy+bolt", "kiwi_mvp": "crown+bolt", "kiwi_streak_3": "seam-chain+bolt", "kiwi_dmg_80k": "seam-burst-seam+bolt",
+"kiwi_penta": "seam-pin-crown+bolt",
+})
