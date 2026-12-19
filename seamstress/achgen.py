@@ -4,7 +4,8 @@
          + titles.ACH_V2（B.1 / B.2 / B.3 / B.4 / B.5 / B.7 / B.8 / B.9 / B.10）
          + 本文件生成：B.12 个人补充、B.13 组队、B.14 英雄
          + ach_hidden（B.12.4 的 65 个 hx_*、B.13.7 的 19 个 tx_*；判定在 ach_hidden.SPECIAL / META，P4b）
-         + 主线 3：新手首档（ach_standard.FIRST_TIERS，src S.1）、④a 新成就（ach_expand，src S.4）。
+         + 主线 3：新手首档（ach_standard.FIRST_TIERS，src S.1）、④a 新成就（ach_expand，src S.4）、
+           ④b 排位 / 战报数据 / 惨剧（ach_expand2，src S.5）。
 英雄数 N 运行时来自 champs.Catalog；`counts(n)` 用 n 个合成英雄算 B.11 计数表。
 
 每个条目是 dict：id family kind cat rarity hidden zh en dzh den counter need cid scope tier tiers glyph src（+ also）。
@@ -21,6 +22,7 @@ from __future__ import annotations
 import math
 
 from . import ach_expand as X
+from . import ach_expand2 as X2
 from . import ach_hidden as H
 from . import ach_standard as S
 from . import champs as C
@@ -386,6 +388,12 @@ def _expand() -> list:
             for aid, fam, cat, rar, hid, zh, en, dz, de, counter, need in X.ROWS]
 
 
+def _expand2() -> list:
+    """主线 3 ④b：排位系列、战报数据、惨剧 / 行为（ach_expand2.ROWS）。判定在 ach_expand2 的 COUNTERS / SPECIAL / META。"""
+    return [_e(aid, fam, cat, rar, zh, en, dz, de, counter, need, hidden=hid, src=X2.SRC)
+            for aid, fam, cat, rar, hid, zh, en, dz, de, counter, need in X2.ROWS]
+
+
 def _legacy() -> list:
     """2.0.1 的 141 个非 per_champ 条目（id / 计数项 / 门槛不变；turrets_* 已改指 turret_kills）。"""
     out = []
@@ -418,7 +426,7 @@ _STATIC: list | None = None
 def _static() -> list:
     global _STATIC
     if _STATIC is None:
-        _STATIC = _legacy() + _v2() + _b12() + _b13() + _b14_static() + _std_first() + _expand()
+        _STATIC = _legacy() + _v2() + _b12() + _b13() + _b14_static() + _std_first() + _expand() + _expand2()
     return _STATIC
 
 
@@ -744,13 +752,13 @@ def counter_sources() -> dict:
         src[k] = "external"
     for k in T.COUNTERS:
         src[k] = "COUNTERS"
-    for k in list(T.COUNTERS_V2) + list(X.COUNTERS):
+    for k in list(T.COUNTERS_V2) + list(X.COUNTERS) + list(X2.COUNTERS):
         src[k] = "COUNTERS_V2"
     for k in PARTY_COUNTERS:
         src[k] = "party_counts"
-    for k in list(T.SPECIAL) + list(SPECIAL) + list(X.SPECIAL):
+    for k in list(T.SPECIAL) + list(SPECIAL) + list(X.SPECIAL) + list(X2.SPECIAL):
         src[k] = "SPECIAL"
-    for k in list(T.META) + list(META) + list(H.META) + list(X.META):
+    for k in list(T.META) + list(META) + list(H.META) + list(X.META) + list(X2.META):
         src[k] = "META"
     for k in H.SPECIAL:
         src[k] = "SPECIAL"
@@ -758,18 +766,18 @@ def counter_sources() -> dict:
 
 
 def per_game(p, g, st) -> dict:
-    """"我"这一局的全部新计数增量（COUNTERS_V2 + 组队 + SPECIAL，含 ach_hidden.SPECIAL、ach_expand 的两张表）。P4c 接进 HallOfFame。"""
+    """"我"这一局的全部新计数增量（COUNTERS_V2 + 组队 + SPECIAL，含 ach_hidden.SPECIAL、ach_expand / ach_expand2 的表）。P4c 接进 HallOfFame。"""
     out: dict = {}
     if not p.me:
         return out
-    for table in (T.COUNTERS_V2, X.COUNTERS):
+    for table in (T.COUNTERS_V2, X.COUNTERS, X2.COUNTERS):
         for k, fn in table.items():
             v = fn(p, g)
             if v:
                 out[k] = out.get(k, 0) + v
     for k, v in party_counts(p, g, st).items():
         out[k] = out.get(k, 0) + v
-    for table in (T.SPECIAL, SPECIAL, H.SPECIAL, X.SPECIAL):
+    for table in (T.SPECIAL, SPECIAL, H.SPECIAL, X.SPECIAL, X2.SPECIAL):
         for k, fn in table.items():
             if fn(p, g, st):
                 out[k] = out.get(k, 0) + 1
@@ -778,7 +786,7 @@ def per_game(p, g, st) -> dict:
 
 def meta(st, ctx) -> dict:
     """全部 META 的当前值（counters[k] = max(old, value) 由调用方做）。"""
-    return {k: int(fn(st, ctx)) for table in (T.META, META, H.META, X.META) for k, fn in table.items()}
+    return {k: int(fn(st, ctx)) for table in (T.META, META, H.META, X.META, X2.META) for k, fn in table.items()}
 
 
 # =====================================================================================================
@@ -826,8 +834,8 @@ SPECIAL_SRC = ("B.7", "B.12.4", "B.13.7", "B.14.2", "B.14.3")     # 一次性的
 
 
 def is_special(e: dict) -> bool:
-    """④a（S.4）里计数项就是自己 id 的单局判定也算名场面；同一批里的阶梯（深渊之星 ×N 等）不算。"""
-    return e.get("src") in SPECIAL_SRC or (e.get("src") == X.SRC and e.get("counter") == e["id"] and e.get("need") == 1)
+    """④a / ④b（S.4 / S.5）里计数项就是自己 id 的单局判定也算名场面；同一批里的阶梯（深渊之星 ×N 等）不算。"""
+    return e.get("src") in SPECIAL_SRC or (e.get("src") in (X.SRC, X2.SRC) and e.get("counter") == e["id"] and e.get("need") == 1)
 
 
 def reward(e: dict) -> int:

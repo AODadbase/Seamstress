@@ -492,7 +492,11 @@ def _fights(gv: GV) -> None:
     for c in cl:
         people = {id(x) for k in c for x in [k["killer"], k["victim"], *k["assists"]] if x}
         if len(c) >= TF_MIN_KILLS or (len(c) >= 2 and len(people) >= TF_MIN_PEOPLE):
-            gv.fights.append({"t0": c[0]["t"] - TF_PAD[0], "t1": c[-1]["t"] + TF_PAD[1], "kills": len(c),
+            first: dict = {}                       # 主线 3 ④b：这场团战里每一队第一个阵亡的人（id(pv)；成就「冲锋号」用）
+            for k in c:
+                if k["victim"] is not None:
+                    first.setdefault(k["victim"].group, id(k["victim"]))
+            gv.fights.append({"t0": c[0]["t"] - TF_PAD[0], "t1": c[-1]["t"] + TF_PAD[1], "kills": len(c), "first_dead": first,
                               "who": {id(x) for k in c for x in [k["killer"], *k["assists"]] if x},
                               "in": {id(x) for k in c for x in [k["killer"], k["victim"], *k["assists"]] if x},
                               "groups": {x.group for k in c for x in [k["killer"], k["victim"], *k["assists"]] if x}})
@@ -1301,6 +1305,7 @@ def _blank(gv: GV | None, rep, why: str) -> dict:
     """不评分（重开 / 彻底算不出来）：八维全 n/a、总分 0、名次 0。"""
     for p in rep.players:
         p.six = {d: 0 for d in DIMS}
+        p.afx = {}
         p.subs, p.total, p.trank, p.grank = {}, 0.0, 0, 0
         p.role = getattr(p, "role", "") or ""
         p.gank_lanes = {}
@@ -1382,8 +1387,65 @@ def rate(rep, match=None, timeline=None, rank=None, baselines: Baselines = DEFAU
     except Exception:                                  # 曲线失败不影响评分本身
         log.warning("领先曲线计算出错，本局不画曲线", exc_info=True)
         meta["curve"] = None
+    try:
+        ach_facts(gv, meta.get("curve"))
+    except Exception:                                  # 成就用的事实算不出来：只是这些成就本局不判
+        log.warning("成就用的时间线事实计算出错", exc_info=True)
+        for pv in gv.pvs:
+            pv.p.afx = {}
     rep.score8 = meta
     return meta
+
+
+def ach_facts(gv: GV, curve_meta: dict | None = None) -> None:
+    """主线 3 ④b：战报数据成就要的时间线事实，写进每人的 `p.afx`（只在内存里，不写盘）。
+    只有峡谷、有时间线、分路齐（gv.tl 不是 None）时才有；没有 → {}（这些成就本局不判，不近似）。
+
+    - lane_solo_by_opp：对线期（战报的 lane_end，开局到第一座塔）里被对位**单杀**（无助攻）的次数；没有对位 → 不写；
+    - lane_cs_diff：对线期结束时补刀（含野怪）比对位多多少（负数 = 落后）；没有对位 → 不写；
+    - lane_total_diff：对线期结束那一分钟的快照总分（领先曲线同一套）比对位高多少（内部分）；没有曲线 / 对位 → 不写；
+    - fight_first：团战（战报的 _fights，TF_GAP_MS 聚类）里自己是本队第一个阵亡的场数；fights：团战场数；
+    - killed_by_max：同一个敌人击杀自己的最多次数（时间线击杀事件）；fb：本局第一个英雄击杀是不是自己；
+    - gold_lead：[(毫秒, 本队总经济 − 对面总经济)]，时间线每分钟一帧（只有两队时）。"""
+    for pv in gv.pvs:
+        pv.p.afx = {}
+    if gv.tl is None or gv.remake:
+        return
+    frames = gv.tl["info"]["frames"]
+    le_ms = (gv.lane_end or LANE_FALLBACK) * 1000.0
+    groups = sorted(gv.groups)
+    lead = {}
+    if len(groups) == 2:
+        for g in groups:
+            other = groups[1] if g == groups[0] else groups[0]
+            lead[g] = [(_num(f.get("timestamp")),
+                        sum(_num(_pf(f, q.pid).get("totalGold")) for q in gv.groups[g])
+                        - sum(_num(_pf(f, q.pid).get("totalGold")) for q in gv.groups[other])) for f in frames]
+    c = curve_meta if isinstance(curve_meta, dict) else None
+    snap = None
+    if c and c.get("t") and c.get("players"):
+        m = int((gv.lane_end or LANE_FALLBACK) // 60)
+        ts = list(c["t"])
+        at = max((i for i, t in enumerate(ts) if t <= m), default=None)
+        if at is not None and at < len(c["players"]) and len(c["players"][at]) == len(gv.pvs):
+            snap = c["players"][at]
+    first_k = gv.kills[0]["killer"] if gv.kills else None
+    for j, pv in enumerate(gv.pvs):
+        fx: dict = {"fights": len(gv.fights),
+                    "fight_first": sum(1 for fi in gv.fights if (fi.get("first_dead") or {}).get(pv.group) == id(pv)),
+                    "fb": first_k is pv}
+        by = Counter(id(k["killer"]) for k in gv.kills if k["victim"] is pv and k["killer"] is not None and k["killer"].group != pv.group)
+        fx["killed_by_max"] = max(by.values(), default=0)
+        if pv.opp is not None:
+            o = pv.opp
+            fx["lane_solo_by_opp"] = sum(1 for k in gv.kills if k["t"] < le_ms and k["victim"] is pv and k["killer"] is o
+                                         and not k["assists"])
+            fx["lane_cs_diff"] = _num(pv.tf.get("lane_cs")) - _num(o.tf.get("lane_cs"))
+            if snap is not None:
+                fx["lane_total_diff"] = float(snap[j]) - float(snap[gv.pvs.index(o)])
+        if pv.group in lead:
+            fx["gold_lead"] = lead[pv.group]
+        pv.p.afx = fx
 
 
 # ---------------------------------------------------------------- 显示

@@ -123,7 +123,7 @@ SETS["hof4"] = dict(SETS["final"], tiers4=True, price=(300, 900, 2400, 4800), du
 SETS["final_new"] = dict(SETS["final"], ach_rarity="new")
 SETS["hof4_new"] = dict(SETS["hof4"], ach_rarity="new")
 # achgen.tier_shares("new") / tier_shares("old")，按条数（tests/test_econ_p5.py 核对和仓库一致）：(黄金, 棱彩)
-RARITY_RATIO = {"personal": (1.0094, 2.3431), "team": (1.0022, 6.0857)}
+RARITY_RATIO = {"personal": (1.0082, 2.1513), "team": (1.0022, 6.0857)}
 
 MARKETS = ("dmg", "tank", "both")
 SRC: dict = {}

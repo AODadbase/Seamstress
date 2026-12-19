@@ -552,6 +552,7 @@ def bundle(rep: P.Report, g: dict, hof_found: int | None = None, with_images: bo
     player_images = False（主消息先发 / 编辑短评时）：不画每人的雷达卡 / 明细图，回执是文字版——之后用 `player_pack()` 补
     （`post_info(players=…)` / `upload_players()`），或者中转里已经有了（编辑不换它们）。"""
     lang = P._lang(g.get("language") or "zh")
+    P.roast_privacy(rep, g)                      # 主线 3 ④b：短评开关关掉的人，成就段不显示惨剧成就
     gg = dict(g, discord_radar=bool(with_images and g.get("discord_radar", True)))
     ok = P.rated(rep) and not (rep.score8 or {}).get("remake")
     pack = P.card_bundle(rep, lang, gg)

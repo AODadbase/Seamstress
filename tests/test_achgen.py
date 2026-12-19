@@ -34,20 +34,20 @@ def by_src(cat, src):
 # ---------------------------------------------------------------- B.11 计数表
 
 def test_counts_table():
-    # 主线 3 ①：+20 新手首档；④a：+34 个人（7 隐藏）+ 1 组队
-    assert A.counts(170) == {"personal": 579, "team": 1168, "champion": 4103, "hidden": 275}
-    assert sum(v for k, v in A.counts(170).items() if k != "hidden") == 5850          # 1770 + 24N
-    assert A.counts(0) == {"personal": 579, "team": 1168, "champion": 23, "hidden": 105}
+    # 主线 3 ①：+20 新手首档；④a：+34 个人（7 隐藏）+ 1 组队；④b：+69 个人（11 隐藏）
+    assert A.counts(170) == {"personal": 648, "team": 1168, "champion": 4103, "hidden": 286}
+    assert sum(v for k, v in A.counts(170).items() if k != "hidden") == 5919          # 1839 + 24N
+    assert A.counts(0) == {"personal": 648, "team": 1168, "champion": 23, "hidden": 116}
     c171 = A.counts(171)
-    assert c171["champion"] == 4103 + 24 and c171["hidden"] == 275 + 1
-    assert c171["personal"] == 579 and c171["team"] == 1168
+    assert c171["champion"] == 4103 + 24 and c171["hidden"] == 286 + 1
+    assert c171["personal"] == 648 and c171["team"] == 1168
     for n in (1, 2, 57):
         assert A.counts(n)["champion"] == 24 * n + 23
 
 
 def test_counts_with_real_champion_fixture(real):
     assert len(real.champs) == 170
-    assert real.counts() == {"personal": 579, "team": 1168, "champion": 4103, "hidden": 275}
+    assert real.counts() == {"personal": 648, "team": 1168, "champion": 4103, "hidden": 286}
 
 
 # (来源, 种类, 数量, 其中隐藏)；B.11 逐行
@@ -62,6 +62,7 @@ ROWS = [
     ("B.14.5", "champion", 23, 0),
     ("S.1", "personal", 20, 0),                       # 主线 3 ①：新手首档
     ("S.4", "personal", 34, 7), ("S.4", "team", 1, 0),  # 主线 3 ④a：大乱斗系列 + 名人堂在等的成就（同步组排是组队）
+    ("S.5", "personal", 69, 11),                      # 主线 3 ④b：排位 18 + 战报数据 31 + 惨剧 / 行为 20
 ]
 
 
@@ -73,7 +74,7 @@ def test_b11_rows(cat170, src, kind, n, hidden):
 
 
 def test_rows_cover_everything(cat170):
-    assert sum(r[2] for r in ROWS) == len(cat170) == 5850
+    assert sum(r[2] for r in ROWS) == len(cat170) == 5919
     assert {(e["src"], e["kind"]) for e in cat170.entries} == {(r[0], r[1]) for r in ROWS}
 
 
@@ -217,10 +218,12 @@ def test_rarity_distribution_within_3pp(cat170):
         for r, pct in dist.items():
             assert abs(100 * got[r] / len(es) - pct) <= 3, (kind, r, got)
     assert {e["rarity0"] for e in cat170.entries} == {"silver", "gold", "prism"}            # 只有三档
-    hid = Counter(e["rarity0"] for e in cat170.entries if e["hidden"] and e["kind"] != "champion" and e["src"] != "S.4")
+    hid = Counter(e["rarity0"] for e in cat170.entries if e["hidden"] and e["kind"] != "champion" and e["src"] not in ("S.4", "S.5"))
     assert hid == {"silver": 37, "gold": 35, "prism": 26}                                   # 隐藏 ≠ 棱彩
     hid4 = Counter(e["rarity0"] for e in by_src(cat170, "S.4") if e["hidden"])
     assert hid4 == {"gold": 2, "prism": 5}                                                  # ④a：桥上和平 / 雪满桥头 + 5 个棱彩
+    hid5 = Counter(e["rarity0"] for e in by_src(cat170, "S.5") if e["hidden"])
+    assert hid5 == {"gold": 8, "prism": 3}                                                  # ④b：定级之夜 / 躺着也赢 ×10 / 他又来了 ×5 棱彩
 
 
 def test_deterministic():

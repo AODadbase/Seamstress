@@ -213,6 +213,7 @@ class PlayerLine:
     sub: int = 0              # 斗魂竞技场的小队 id（playerSubteamId / subteamId），没有为 0
     items: list = field(default_factory=list)        # 7 个物品 id
     spells: list = field(default_factory=list)       # [spell1Id, spell2Id]（闪现 = 4）
+    afx: dict = field(default_factory=dict)          # 主线 3 ④b：成就用的时间线事实（score8.ach_facts；只在内存里，没有时间线 = {}）
 
     @property
     def tracked(self) -> bool:
@@ -256,6 +257,7 @@ class Report:
     comments: dict = field(default_factory=dict)      # R210：{"zh": {玩家 key: 短评}, "en": {...}, "status", "by", "at"}（commentary.assign）
     report_msg: dict = field(default_factory=dict)    # R210 round 2：首发消息（短评晚到时编辑它）{"t0", "bot" | "hook", "id", "attachment", "rev"}
     bound: set = field(default_factory=set)          # 云端机器人：绑定了的玩家 key（puuid）；Discord 成就段只显示"我 / 开黑队友 / 绑定者"（ach_shown）
+    roast_hide: set = field(default_factory=set)     # 主线 3 ④b：公开战报里不显示惨剧成就（roast）的玩家 key（单人短评开关 discord_comments 关掉的人）
 
     @property
     def mine(self) -> list:
@@ -1302,7 +1304,7 @@ class HallOfFame:
                 champ[name] = keep
             st["champ"] = champ
             if not st.get("me"):
-                for k in ("hx", "ax", "hist", "champ_c", "days"):
+                for k in ("hx", "ax", "ax2", "hist", "champ_c", "days"):
                     st.pop(k, None)
                 for name, rec in champ.items():
                     champ[name] = {k: v for k, v in rec.items() if k in MATE_CHAMP or k == "cid"}
@@ -1653,6 +1655,11 @@ class HallOfFame:
             st["ax"] = X.advance(st, p, g)
         except Exception:
             log.warning("ax 状态更新出错", exc_info=True)
+        try:                                          # 主线 3 ④b：排位连胜 / 当天战绩、连续被对线单杀、上一局队内垫底（ach_expand2）
+            from . import ach_expand2 as X2
+            st["ax2"] = X2.advance(st, p, g)
+        except Exception:
+            log.warning("ax2 状态更新出错", exc_info=True)
         # ---- 解锁（本局的 first = {t, game}）
         t = int(time.time())
         new = self._unlock_me(st, t, rep.game_id, cids=[cid])
@@ -2320,6 +2327,22 @@ def ach_explain(s: str, lang: str = "zh") -> str:
     return md_escape(re.sub(r"\s+", " ", s).strip(" ，,"))
 
 
+def roast_privacy(rep: Report, g: dict | None) -> None:
+    """主线 3 ④b：单人短评开关（`discord_comments`）关掉的人，公开战报的成就段不显示惨剧成就（ach_standard.ROAST；本机图鉴照记）。
+    这台电脑只知道自己的开关，所以只管"我"；队友在成就段里只有 2.0.1 的旧成就（名人堂只给"我"跑新成就），不会出现惨剧。
+    g = None（调用方没给设置）→ 不改上一次的结果。"""
+    if g is None:
+        return
+    rep.roast_hide = set() if comments_setting(g) else {p.key for p in rep.players if p.me and p.key}
+
+
+def _roast_hidden(p: PlayerLine, rep: Report, aid: str) -> bool:
+    if not rep.roast_hide or p.key not in rep.roast_hide:
+        return False
+    from .ach_standard import ROAST
+    return aid in ROAST
+
+
 def ach_shown(p: PlayerLine, rep: Report) -> bool:
     """Discord 成就段只给"我 / 开黑队友"（名人堂也只记他们）和云端机器人的绑定者；路人（随机匹配的队友）不显示。"""
     return bool(p.tracked or (p.key and p.key in (rep.bound or ())))
@@ -2381,6 +2404,8 @@ def _ach_items(rep: Report, lang: str) -> dict:
             if ht:
                 add("hid", h, p, ht[1], ht[li], T.rarity(h), ht[4 if lang == "zh" else 5], h in p.new_hidden)
         for a in p.unlocked:
+            if _roast_hidden(p, rep, a):
+                continue
             ad = _ach_info(a, p.champion)
             leg = T.ACH_BY_ID.get(a.partition("@")[0])
             add("unl", a, p, leg[1] if leg else "🔓", ad["zh"] if lang == "zh" else ad["en"], ad["rarity"],
@@ -2616,6 +2641,7 @@ def webhook_v2(rep: Report, lang: str = "zh", g: dict | None = None, pack: dict 
     Container A = 整卡（画不出来 → 文字 + 曲线分图）；Container B = 全场文字列表 + 维度对比图 + 各维最高；
     Container C（最后）= 成就。2026-12-18 起 B / C 不再剧透（George："战报不需要模糊化的防止剧透处理"）。没有按钮 / 下拉（Webhook 发不了）。重开 = 一行。"""
     lang = _lang(lang)
+    roast_privacy(rep, g)
     g = g or {}
     tx = DTEXT[lang]
     text = lambda c: {"type": 10, "content": c}                                     # noqa: E731
@@ -2673,6 +2699,7 @@ def discord_payload(rep: Report, lang: str = "zh", show_enemy: bool = True, hof_
     E3 = 全场文字列表 + 各维最高；E4（最后）= 成就（2026-12-18 起都不剧透）。重开 = 一行。没有页脚、没有署名。
     show_enemy / hof_found / coins / fame 只为兼容旧调用（Webhook 不带这些段落）。"""
     lang = _lang(lang)
+    roast_privacy(rep, g)
     g = g or {}
     tx = DTEXT[lang]
     remake = bool((rep.score8 or {}).get("remake"))
@@ -3262,6 +3289,7 @@ class PostGame:
                 ai_comments.apply(rep, self.cfg.general)
         except Exception:
             log.warning("AI 短评出错，用句子池", exc_info=True)
+        roast_privacy(rep, self.cfg.general or {})   # 主线 3 ④b：短评开关关掉 → 公开战报不显示我的惨剧成就
         try:
             rep.music_sec = float(self.music_sec() or 0)
         except Exception:
