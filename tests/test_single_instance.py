@@ -366,3 +366,72 @@ def test_no_fallback_once_window_is_up():
     a.url = "http://127.0.0.1:1/"
     a._app_browser = lambda: (_ for _ in ()).throw(AssertionError("不该再开浏览器窗口"))
     a.open_app_window()
+
+
+def test_bind_server_waits_for_port_then_takes_it():
+    """更新重启：旧进程还没放端口的那一小段，新进程等它放开再绑固定端口，而不是直接退到随机端口。"""
+    port = _free_port()
+    old = app.bind_server(BaseHTTPRequestHandler, port, wait=0)
+    assert old.server_address[1] == port
+    threading.Timer(0.4, old.server_close).start()
+    new = app.bind_server(BaseHTTPRequestHandler, port, wait=3, poll=0.05)
+    try:
+        assert new.server_address[1] == port
+    finally:
+        new.server_close()
+
+
+def test_bind_server_falls_back_to_random_port():
+    port = _free_port()
+    old = app.bind_server(BaseHTTPRequestHandler, port, wait=0)
+    try:
+        new = app.bind_server(BaseHTTPRequestHandler, port, wait=0.3, poll=0.05)
+        assert new.server_address[1] not in (port, 0)       # 第二个进程绑不上同一个端口（Windows 上靠 SO_EXCLUSIVEADDRUSE）
+        new.server_close()
+    finally:
+        old.server_close()
+
+
+class _Fn:
+    """像 ctypes 函数一样能设 restype / argtypes。"""
+    def __init__(self, ret):
+        self.ret = ret
+
+    def __call__(self, *a):
+        return self.ret
+
+
+class _FakeK32:
+    def __init__(self, err):
+        self.err = err
+        self.CreateMutexW = _Fn(None)                          # NULL：互斥量建不出来
+        self.CloseHandle = _Fn(1)
+
+
+@pytest.mark.parametrize("err,expect", [(5, None), (2, "filelock")])
+def test_mutex_failure_paths(monkeypatch, err, expect):
+    """ACCESS_DENIED（有一个以管理员身份在跑）→ 算已在运行；其他失败 → 退到第二道锁（文件锁），不再只靠端口。"""
+    import ctypes
+    k32 = _FakeK32(err)
+    monkeypatch.setattr(app.sys, "platform", "win32")
+    monkeypatch.setattr(ctypes, "WinDLL", lambda *a, **k: k32, raising=False)
+    monkeypatch.setattr(ctypes, "get_last_error", lambda: err, raising=False)
+    monkeypatch.setattr(app, "_win_file_lock", lambda: "filelock")
+    monkeypatch.setattr(app, "_lock_denied", False)
+    monkeypatch.setattr(app, "_lock_errors", [])
+    if not hasattr(ctypes, "wintypes") and sys.platform != "win32":
+        pytest.importorskip("ctypes.wintypes")
+    assert app._try_instance_lock() == expect
+    assert app._lock_denied is (err == 5)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="msvcrt 文件锁只在 Windows 上有")
+def test_windows_file_lock(monkeypatch, tmp_path):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    f1 = app._win_file_lock()
+    assert f1 not in (None, False)
+    assert app._win_file_lock() is None
+    f1.close()
+    f2 = app._win_file_lock()
+    assert f2 not in (None, False)
+    f2.close()
