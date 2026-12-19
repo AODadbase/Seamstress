@@ -10,9 +10,7 @@ CANVAS（钻石）和 PLATINUM（铂金基座的两个家族件）——加一�
 """
 from __future__ import annotations
 
-import math
-
-from .. import charts, title_visual as V
+from .. import charts
 from .. import report_skin as RS
 from . import art, core
 from .core import (DEEP, FRAME, FW, GOLD, GOLD_NEAR, H0, LANE, LANE_X, METAL, PANEL_X, SIG, WHITE, Layer, Moment, Path,  # noqa: F401

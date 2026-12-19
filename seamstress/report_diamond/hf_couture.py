@@ -50,7 +50,6 @@ def under(cv, slot: dict, tok: dict, lose: bool) -> dict:
     y, full, q = slot["y"], slot["full"], slot["q"]
     x0, x1, cut, e = LABEL["x0"], LABEL["x1"], LABEL["cut"], LABEL["edge"]
     yt, yl, yb = y + LABEL["top"], y + q["row"], y + full + 1.5
-    base = cv.ground["base"]
     apron = APRON[lose]
     ivory = IVORY[lose]
     mt = core.metal(TID, lose)
@@ -201,7 +200,6 @@ def build(cv, w: float, h: float, tok: dict, lose: bool):
         core.state(cv, "no_hero")
         return None
     cols = _flag_cols(tok, lose)
-    k = cv.k
     # 旗和页眉是同一块布：字标脚下那一小段（页眉底到旗顶）先补成页眉布色，不盖字标的墨迹
     jb = core.box_px(cv, (g["x0"], core.H0, g["x1"], g["yt"]))
     reg = cv.img.crop(jb)
