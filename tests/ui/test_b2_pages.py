@@ -1,4 +1,4 @@
-"""R-007 PR B2 第二阶段：配乐页场景卡 4 列 + 高度 clamp、卡片光斑漂移、图鉴 / 成就网格左右对称、
+"""R-007 PR B2 第二阶段：配乐页场景卡 4 列（卡片外观和 main 一样，不 clamp 高度）、卡片光斑漂移、图鉴 / 成就网格左右对称、
 未解锁图标不靠 SVG 滤镜、粉笔字只给子集全覆盖的短批注、墨白 40px 银徽章外缘。
 
 真实 seamstress/ui/index.html，接口用桩（sw_env / codex_env，同 test_shell_b1 / test_aug_codex_page）。
@@ -54,7 +54,7 @@ GRID = """() => { const g = document.querySelector('#groups .cards'), cs = [...d
                                return {h: r.height, w: r.width, bb: b.bottom - r.top, clip: c.scrollHeight - c.clientHeight}; })}; }"""
 
 
-# ================= 1. 场景卡：列数只看网格宽度、最多 4 列；高度 clamp(92, …, 132)，按钮不裁 =================
+# ================= 1. 场景卡：列数只看网格宽度、最多 4 列；卡片外观（含高度和间距）和 main 一样 =================
 def test_scene_columns_follow_grid_width_and_never_bounce(env):
     """1590–1720 每 10px + 960–2560 粗扫：列数 = min(4, ⌊(网格宽 + 14) / 264⌋)，随窗口变宽单调不减（不会 4 → 5 → 4）。"""
     P = music(env, w=960, h=900)
@@ -72,30 +72,51 @@ def test_scene_columns_follow_grid_width_and_never_bounce(env):
     P.close()
 
 
-@pytest.mark.parametrize("w,h,cols", [(1920, 1080, 4), (1600, 900, 4), (1280, 800, 3), (960, 680, 3)])
+# CHECK-1 B-1：卡片外观和 main 一样（George「外观一点不动」、PM 12-19「卡片样式一点不动」）——只改列数，不压间距、不 clamp 卡高。
+# main 66d35ec 实测（同一测试数据）：zh 每张卡 138px（曲目行 y = 52 / 54，试听按钮 y = 88 / 90，按名字一行的字形高低）；en 134px（52 / 88）。
+# 任何视口高度下都是这组整数（同一行的卡按 grid 拉齐到同高，和 main 一样）。
+MAIN_CARD = {"zh": (138, {(52, 88), (54, 90)}), "en": (134, {(52, 88)})}
+
+
+@pytest.mark.parametrize("w,h,cols", [(1920, 1080, 4), (1600, 1300, 4), (1600, 900, 4), (1280, 800, 3), (960, 680, 3)])
 @pytest.mark.parametrize("lang", ["zh", "en"])
-def test_scene_card_height_clamped_and_button_never_clipped(env, w, h, cols, lang):
+def test_scene_card_height_and_spacing_same_as_main(env, w, h, cols, lang):
     P = music(env, w=w, h=h, lang=lang)
     g = P.js(GRID)
     assert g["cols"] == cols
+    r = P.js("""() => [...document.querySelectorAll('#groups .card')].map(c => { const r = c.getBoundingClientRect();
+        const y = s => c.querySelector(s).getBoundingClientRect().top - r.top;
+        return [r.height, y('.track'), y('.actions .btn')]; })""")
+    hh, ys = MAIN_CARD[lang]
+    for ch, ty, by in r:
+        assert ch == hh, (w, h, r[:3])                                    # 和 main 一样高，而且是整数（不是 131.9 / 121.56）
+        assert (ty, by) in ys, (w, h, ty, by)                             # 曲目行、按钮行的位置也和 main 一样
     for c in g["cards"]:
-        assert 92 <= c["h"] <= 132.5, (w, c)
-        assert c["clip"] <= 0, c                                         # 内容没有被裁
-        assert c["bb"] <= c["h"] - 8, c                                  # 试听按钮完整在卡里，底下还有内边距
-    if w == 1920:
-        assert all(abs(c["h"] - 132) < 1 for c in g["cards"])            # 高窗口：上限 132（原来 138）
+        assert c["clip"] <= 0, c
     P.close()
 
 
-def test_scene_card_look_unchanged_except_spacing(env):
-    """卡片样式不动：圆角、左右内边距、名字字号、按钮尺寸、装饰层（glow / lace / seam / 两枚十字绣）都和原来一样。"""
+def test_scene_card_style_same_as_main(env):
+    """卡片样式不动：内边距 16/16/14、曲目行上下 12/14、不是 flex、没有 min-height；圆角、名字字号、按钮尺寸、装饰层也和原来一样。"""
     P = music(env, w=1920, h=1080)
     r = P.js("""() => { const c = document.querySelector('#groups .card'), s = getComputedStyle(c), b = c.querySelector('.actions .btn').getBoundingClientRect();
+      const tk = getComputedStyle(c.querySelector('.track')), ac = getComputedStyle(c.querySelector('.actions'));
       return [s.borderTopLeftRadius, s.paddingLeft, s.paddingRight, getComputedStyle(c.querySelector('.name')).fontSize === getComputedStyle(document.documentElement).getPropertyValue('--fs-2xl').trim(),
-              Math.round(b.height), [...c.children].slice(0, 5).map(e => e.className)]; }""")
+              Math.round(b.height), [...c.children].slice(0, 5).map(e => e.className),
+              [s.paddingTop, s.paddingBottom, s.display, s.minHeight, tk.marginTop, tk.marginBottom, ac.marginTop]]; }""")
     assert r[:3] == ["14px", "16px", "16px"] and r[3] and r[4] == 34, r
     assert r[5] == ["glow", "lace", "seam", "xst a", "xst b"], r
+    assert r[6] == ["16px", "14px", "block", "auto", "12px", "14px", "0px"], r
     P.close()
+
+
+def test_scene_card_css_has_no_height_clamp():
+    """源码守卫：B2 只加列数那一条；#groups .card 不再有 clamp / cqh / min-height / flex（防止有人把 clamp 方案加回来）。"""
+    import re
+    src = open(os.path.join(E.ROOT, "seamstress", "ui", "index.html"), encoding="utf-8").read()
+    rules = re.findall(r"#groups \.card(?![\w-])[^{]*\{[^}]*\}", src)
+    assert rules == [], rules
+    assert "13.9cqh" not in src and "clamp(92px" not in src
 
 
 def test_scene_card_click_preview_and_open_unchanged(env):
