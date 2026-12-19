@@ -157,8 +157,8 @@
    "license": "LicenseRef-Seamstress-Original",
    "modified": false,
    "c2pa": false,
-   "notes": "224 Seamstress-drawn crest glyphs (pins, needles, thread, spools, scissors, ribbon, lace, teacup, lane patches, lane map, relay baton, keycaps, parcel, calendar, dolls, chain, money bag, drum, night alarm clock, electric guitar, fire bowl, hedgehog, igloo, anvil, octopus, starfish, snow globe, ice skate, thermometer, party popper, balloons, plug, compass, anchor, abacus, umbrella, birdcage, lifebuoy, barrel, bugle, tank, flat iron, bowling pin, television, sinking ship...) from tools/hof_glyphs_seam.py / tools/hof_compose.py, run through the same tools/gen_hof_icons.py treatment; gate U1 Improver §1 A/B, gate U4, U4 r2 redraws, U4 r3 (five-lanes map, quadra crown, spree-relay baton), PR 65 achievement families (r2 + r3: 28 self-drawn objects, no series marks), PR 71 achievement families (38 self-drawn objects; r2 swapped 16 objects and redrew 3)",
-   "sha256": "13f7bcacb68bab393ffe558405ae2f2914a71bbf6bbcde0021556ce7affe1040"
+   "notes": "224 Seamstress-drawn crest glyphs (pins, needles, thread, spools, scissors, ribbon, lace, teacup, lane patches, lane map, relay baton, keycaps, parcel, calendar, dolls, chain, money bag, drum, night alarm clock, electric guitar, fire bowl, hedgehog, igloo, anvil, octopus, starfish, snow globe, ice skate, thermometer, party popper, balloons, plug, compass, anchor, abacus, umbrella, birdcage, lifebuoy, barrel, bugle, tank, flat iron, bowling pin, television, sinking ship...) from tools/hof_glyphs_seam.py / tools/hof_compose.py, run through the same tools/gen_hof_icons.py treatment; gate U1 Improver §1 A/B, gate U4, U4 r2 redraws, U4 r3 (five-lanes map, quadra crown, spree-relay baton), PR 65 achievement families (r2 + r3: 28 self-drawn objects, no series marks), PR 71 achievement families (38 self-drawn objects; r2 swapped 16 objects and redrew 3; r4 redrew 6 silhouettes)",
+   "sha256": "677711289cbacd15fd9fc86bb3cc3a15b5f0f49ff3a955e6b5284b15c9b9f278"
   },
   {
    "file": "seamstress/ui/tarot/00.jpg",
