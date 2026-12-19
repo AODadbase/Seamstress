@@ -552,6 +552,92 @@ def test_volume_bridge_does_not_block_buttons(env):
 
 
 VPOP = "() => +getComputedStyle(document.querySelector('.ms-vpop')).opacity"
+VSHOWN = "() => getComputedStyle(document.querySelector('.ms-vpop')).visibility === 'visible'"
+
+
+def _speaker_open(P):
+    m = rect(P, ".ms-mute")
+    x0, y0 = m["x"] + m["w"] / 2, m["y"] + m["h"] / 2
+    P.p.mouse.move(x0, y0)
+    P.p.wait_for_function(VPOP + " > .99")
+    return x0, y0
+
+
+@pytest.mark.parametrize("motion", ["off", "lite", "full"])
+def test_volume_popover_shallow_diagonal_keeps_open(env, motion):
+    """B1 已知限制（PR B2 修）：从喇叭沿很浅的斜线去弹层最左端，路上会走出喇叭那一列的桥；
+    原来只有 full 靠 visibility 晚收撑过去，off / lite 立刻收起、点不到轨道。现在靠指针三角区（离开点 + 弹层的凸包）保持打开，三档一样。
+    每一步都断言弹层可见；最后点最左端，音量到 ≤ 5。"""
+    P = page(env, w=960, h=680, game=True, motion=motion)
+    x0, y0 = _speaker_open(P)
+    t = rect(P, ".ms-vtr")
+    tx, ty = t["x"] + 4, t["y"] + 10
+    left = False
+    for i in range(1, 17):
+        P.p.mouse.move(x0 + (tx - x0) * i / 16, y0 + (ty - y0) * i / 16)
+        left = left or not P.js("() => document.querySelector('.ms-vol').matches(':hover')")
+        assert P.js(VSHOWN), (motion, i)
+    assert left, "路径没有走出桥：这条测试没测到三角区"
+    P.p.mouse.click(tx, ty)
+    assert now(P) <= 5, now(P)
+    P.close()
+
+
+@pytest.mark.parametrize("motion", ["off", "lite", "full"])
+def test_volume_popover_hold_ends_off_course_or_stalled(env, motion):
+    """三角区只认"正朝弹层走"：① 从喇叭水平往左去「本局」= 走出凸包 → 弹层收起，「本局」上沿照常点得到（没有新的热区挡按钮）；
+    ② 在三角区里停住超过 --d-slow → 收起；③ 三角区里按到别处（管理场景）→ 收起，点击照常落到按钮上。"""
+    P = page(env, w=960, h=680, game=True, motion=motion)
+    x0, y0 = _speaker_open(P)
+    g = rect(P, ".ms-gbtn")
+    P.p.mouse.move(g["x"] + g["w"] / 2, y0, steps=6)
+    P.p.wait_for_function("() => !document.querySelector('.ms-vol').classList.contains('vhold')", timeout=500)
+    P.p.wait_for_function("() => getComputedStyle(document.querySelector('.ms-vpop')).visibility === 'hidden'")
+    P.p.mouse.click(g["x"] + g["w"] / 2, g["y"] + 3)
+    assert P.js("() => document.querySelector('#mstrip').classList.contains('gopen')")
+    P.p.keyboard.press("Escape")
+    # ② 停住
+    x0, y0 = _speaker_open(P)
+    t = rect(P, ".ms-vtr")
+    tx, ty = t["x"] + 4, t["y"] + 10
+    P.p.mouse.move(x0 + (tx - x0) * .35, y0 + (ty - y0) * .35, steps=5)
+    assert P.js("() => document.querySelector('.ms-vol').classList.contains('vhold')")
+    slow = P.js("() => MO.D.slow")
+    P.p.wait_for_timeout(slow + 120)
+    assert P.js("() => !document.querySelector('.ms-vol').classList.contains('vhold')")
+    P.p.wait_for_function("() => getComputedStyle(document.querySelector('.ms-vpop')).visibility === 'hidden'")
+    # ③ 三角区里按下别的按钮
+    P.p.mouse.move(5, 300)
+    x0, y0 = _speaker_open(P)
+    P.p.mouse.move(x0 + (tx - x0) * .35, y0 + (ty - y0) * .35, steps=5)
+    assert P.js("() => document.querySelector('.ms-vol').classList.contains('vhold')")
+    got = P.js("""() => { window.__mg = 0; const b = document.querySelector('.ms-mg'); b.addEventListener('click', () => window.__mg++, {once: true, capture: true}); return 1; }""")
+    mg = rect(P, ".ms-mg")
+    P.p.mouse.click(mg["x"] + mg["w"] / 2, mg["y"] + 3)
+    assert got and P.js("() => window.__mg") == 1
+    assert P.js("() => !document.querySelector('.ms-vol').classList.contains('vhold')")
+    P.close()
+
+
+def test_volume_popover_hold_esc_and_focus_case(env):
+    """三角区里按 Esc：弹层收起、hold 结束；点过轨道（焦点在轨道上）再朝外斜着走开：一走出凸包就收起，焦点交给喇叭。"""
+    P = page(env, w=960, h=680, game=True)
+    x0, y0 = _speaker_open(P)
+    t = rect(P, ".ms-vtr")
+    tx, ty = t["x"] + 4, t["y"] + 10
+    P.p.mouse.move(x0 + (tx - x0) * .35, y0 + (ty - y0) * .35, steps=5)
+    assert P.js("() => document.querySelector('.ms-vol').classList.contains('vhold')")
+    P.p.keyboard.press("Escape")
+    assert P.js("() => !document.querySelector('.ms-vol').classList.contains('vhold')")
+    assert not P.js(VSHOWN)
+    P.p.mouse.move(5, 300)
+    x0, y0 = _speaker_open(P)
+    P.p.mouse.click(t["x"] + t["w"] * .5, t["y"] + 10)                # 轨道拿到焦点
+    assert P.js("() => document.activeElement.classList.contains('ms-vtr')")
+    P.p.mouse.move(t["x"] - 60, t["y"] + 10, steps=4)                 # 从弹层左边出去、继续往左 = 离开凸包
+    P.p.wait_for_function("() => getComputedStyle(document.querySelector('.ms-vpop')).visibility === 'hidden'")
+    assert P.js("() => document.activeElement.className") == "ms-mute"
+    P.close()
 
 
 def test_volume_popover_esc_and_leave(env):
