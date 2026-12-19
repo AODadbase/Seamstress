@@ -237,7 +237,7 @@ def test_link_cache_ttl_and_stale_on_error():
 def test_slash_command_definitions():
     cmds = RC.commands()
     names = [c["name"] for c in cmds]
-    assert names == ["link", "绑定", "unlink", "解绑", "connect", "连接软件", "recent", "最近对战"]
+    assert names == ["link", "绑定", "unlink", "解绑", "connect", "连接软件", "recent", "最近对战", "download", "下载"]
     name_re = re.compile(r"^[-_\w]{1,32}$", re.U)
     for c in cmds:
         assert name_re.match(c["name"]) and 1 <= len(c["description"]) <= 100
@@ -273,7 +273,7 @@ def test_register_puts_the_whole_list():
             return types.SimpleNamespace(status_code=200, json=lambda: json, text="")
     s = S()
     RC.register("tok", session=s)
-    assert s.put_url == "https://discord.com/api/v10/applications/500000000000000001/commands" and len(s.body) == 8
+    assert s.put_url == "https://discord.com/api/v10/applications/500000000000000001/commands" and len(s.body) == 10
     RC.register("tok", guild="111111111111111111", session=s)
     assert s.put_url.endswith("/guilds/111111111111111111/commands")
 
