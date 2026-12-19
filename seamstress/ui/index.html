@@ -669,7 +669,7 @@ header{gap:16px}
 /* 滑块 */
 .rng{--c:var(--cat-flow);--p:50%;display:flex;align-items:center;gap:12px;flex:none}
 .rng input{-webkit-appearance:none;appearance:none;width:170px;height:6px;border-radius:3px;cursor:pointer;margin:0;
-  background:linear-gradient(90deg,var(--c) var(--p),rgba(255,255,255,.12) var(--p))}
+  background:linear-gradient(90deg,var(--c) calc(8px + (100% - 16px) * var(--pf, .5)),rgba(255,255,255,.12) calc(8px + (100% - 16px) * var(--pf, .5)))}
 .rng input::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:#fff;border:3px solid var(--c);
   box-shadow:0 0 10px color-mix(in srgb,var(--c) 60%,transparent);transition:transform .15s}
 .rng input::-webkit-slider-thumb:hover{transform:scale(1.15)}
@@ -2098,10 +2098,12 @@ function swCtl(get, set) {
   const l = el('label', 'sw'); const i = el('input'); i.type = 'checkbox'; i.checked = !!get();
   i.onchange = () => set(i.checked); l.append(i, el('span')); return l;
 }
-function rngCtl(val, set, color) {
-  const w = el('div', 'rng'); const r = el('input'); r.type = 'range'; r.min = 0; r.max = 100; r.value = Math.round(val * 100);
+function rngCtl(val, set, color, min = 0) {
+  const w = el('div', 'rng'); const r = el('input'); r.type = 'range'; r.min = min; r.max = 100; r.value = Math.round(val * 100);
   const pill = el('span', 'pill', r.value + '%');
-  const paint = () => { w.style.setProperty('--p', r.value + '%'); pill.textContent = r.value + '%'; };
+  // --p = 滑块圆点在轨道上的比例（按 min..max 算，不是数值本身）；CSS 再按圆点半径把填充终点对到圆点中心
+  const paint = () => { const lo = +r.min, hi = +r.max, f = (r.value - lo) / (hi - lo || 1);
+    w.style.setProperty('--p', (f * 100) + '%'); w.style.setProperty('--pf', f); pill.textContent = r.value + '%'; };
   if (color) w.style.setProperty('--c', color);
   r.oninput = () => { paint(); set(r.value / 100); }; paint();
   w.append(r, pill); return w;
@@ -2177,8 +2179,7 @@ function renderSettings() {
     row(t('ov_on'), sw('overlay'), t('ov_on_d'));
     row(t('ov_close'), selCtl([['30', t('ov_close_30')], ['60', t('ov_close_60')], ['120', t('ov_close_120')]], String(g.overlay_secs || 60),
       v => g.overlay_secs = +v), t('ov_close_d'));
-    const opc = rngCtl(g.overlay_opacity ?? .85, v => g.overlay_opacity = Math.max(.4, v));
-    opc.querySelector('input').min = 40;                  // 小窗最低 40%（再透图就看不清；后端也按 0.4 夹）
+    const opc = rngCtl(g.overlay_opacity ?? .85, v => g.overlay_opacity = Math.max(.4, v), undefined, 40);   // 小窗最低 40%（再透图就看不清；后端也按 0.4 夹）
     row(t('ov_opacity'), opc, t('ov_opacity_d'));
     const pv = el('button', 'btn', t('ov_preview'));
     pv.onclick = async () => { const ok = await api('overlay_preview').catch(() => false); toast(t(ok ? 'ov_preview_ok' : 'ov_preview_bad'), !ok); };
