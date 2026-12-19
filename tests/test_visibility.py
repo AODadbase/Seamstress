@@ -23,6 +23,7 @@ S4_H = ["hx_double_quadra", "hx_midnight_quadra", "hx_double_baron", "loan_comeb
         "hx_aram_pacifist", "hx_aram_cold", "hx_aram_snowstorm"]
 S5_H = ["hx_rk_promo", "rs_lucky_win", "rs_lucky_win_10", "rs_lane_bully", "rs_again_3", "rs_again_5",   # 主线 3 ④b
         "rs_dragon_gone", "rs_first_in_3x", "rs_grey", "rs_fb_then", "rs_no_ult"]
+S6_H = ["hx_kiwi_four_same"]                                            # 主线 3 ④c-1
 TX_H = ["tx_valentine", "tx_copy_paste", "tx_golden_five", "tx_penta_interrupted", "tx_five_supports", "tx_five_marksmen",
         "tx_misery_convoy", "tx_all_nighter", "tx_marathon_session", "tx_avengers"]
 OLD_HIDDEN_LADDERS = ["losses", "lstreak", "bsteal", "dsteal", "thrown", "surrl", "deaths", "fbv", "feeds", "tdeath", "mdeath",
@@ -41,8 +42,8 @@ def hx_ids():
 def test_hidden_list_is_exactly_b0_10():
     hx = hx_ids()
     assert len(B7_H) == 16 and len(hx) == 65 and len(TX_H) == 10
-    want = set(B7_H) | set(OTHER_H) | set(hx) | set(TX_H) | set(S4_H) | set(S5_H)
-    assert len(want) == 98 + 7 + 11 and A.HIDDEN_LIST == want
+    want = set(B7_H) | set(OTHER_H) | set(hx) | set(TX_H) | set(S4_H) | set(S5_H) | set(S6_H)
+    assert len(want) == 98 + 7 + 11 + 1 and A.HIDDEN_LIST == want
     assert all(i.startswith("hx_") for i in hx)
 
 
@@ -65,9 +66,9 @@ def test_untriggered_hidden_never_appear(cat):
     cats: dict = {}
     for e in vis:
         cats[e["cat"]] = cats.get(e["cat"], 0) + 1
-    assert cats.get("a_special", 0) == 40 - 16 + 11                          # 名场面：24 个可见 + ④a 11 个；65 个 hx_* 都不算
-    # 543 / 1157（A.4 m2；主线 3 ① +20 新手首档；④a +34 个人其中 7 个隐藏、+1 组队；④b +69 个人其中 11 个隐藏）
-    assert A.totals(cat, set()) == {"personal": 648 - 105, "team": 1168 - 11, "champion": 23}
+    assert cats.get("a_special", 0) == 40 - 16 + 11 + 1                      # 名场面：24 个可见 + ④a 11 个 + ④c-1 三个就够；65 个 hx_* 都不算
+    # 548 / 1157（A.4 m2；主线 3 ① +20 新手首档；④a +34 个人其中 7 个隐藏、+1 组队；④b +69 个人其中 11 个隐藏；④c-1 +6 个人其中 1 个隐藏）
+    assert A.totals(cat, set()) == {"personal": 654 - 106, "team": 1168 - 11, "champion": 23}
     assert A.hidden_found(set()) == 0
 
 
@@ -75,12 +76,12 @@ def test_triggered_hidden_appear(cat):
     got = {"sp_hexagon", "hx_pi", "tx_avengers"}
     vis = {e["id"] for e in A.visible(cat, got)}
     assert got <= vis
-    assert A.totals(cat, got) == {"personal": 543 + 2, "team": 1157 + 1, "champion": 23}
+    assert A.totals(cat, got) == {"personal": 548 + 2, "team": 1157 + 1, "champion": 23}
     assert A.hidden_found(got | {"games_10"}) == 3                          # 只有数，没有分母
 
 
 def test_champion_denominator_and_sealed(cat):
-    assert A.totals(cat, set(), appeared={1, 2}) == {"personal": 543, "team": 1157, "champion": 23 + 42}
+    assert A.totals(cat, set(), appeared={1, 2}) == {"personal": 548, "team": 1157, "champion": 23 + 42}
     sig, feat, egg = cat.get("cs_sig@1"), cat.get("cs_feat@1"), cat.get("cs_secret@1")
     assert A.status(sig, set()) == "sealed" and A.status(feat, set()) == "sealed" and A.status(egg, set()) == "absent"
     four = {f"{b}@1" for b in C.GENERIC_IDS[:4]}
