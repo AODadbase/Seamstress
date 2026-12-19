@@ -114,7 +114,7 @@ function ensureDefs() {
   for (const [c, body] of Object.entries(PAT)) pats += `<pattern id="bdg-p-${c}" width="6" height="6" patternUnits="userSpaceOnUse" style="fill:var(--lace);stroke:var(--lace)">${body}</pattern>`;
   defs.innerHTML = `<defs>
 <radialGradient id="bdg-m-silver" cx=".35" cy=".3" r=".85">${st(0, '--metal-silver-hi')}${st(.55, '--metal-silver')}${st(1, '--metal-silver-lo')}</radialGradient>
-<radialGradient id="bdg-m-gold" cx=".35" cy=".3" r=".85">${st(0, '--metal-gold-hi')}${st(.55, '--metal-gold')}${st(1, '--metal-gold-lo')}</radialGradient>
+<radialGradient id="bdg-m-gold" cx=".35" cy=".3" r=".85"><stop offset="0" class="bm-hi"/><stop offset=".55" class="bm-mid"/><stop offset="1" class="bm-lo"/></radialGradient>
 <radialGradient id="bdg-m-prism" cx=".35" cy=".3" r=".85">${st(0, '--metal-prism-hi')}${st(.55, '--metal-prism')}${st(1, '--metal-prism-lo')}</radialGradient>
 <linearGradient id="bdg-film" x1="0" y1="0" x2="96" y2="96" gradientUnits="userSpaceOnUse" spreadMethod="reflect">${st(0, '--prism-1')}${st(.3, '--prism-2')}${st(.55, '--prism-3')}${st(.78, '--prism-4')}${st(1, '--prism-5')}</linearGradient>
 <linearGradient id="bdg-film-s" x1="16" y1="16" x2="80" y2="80" gradientUnits="userSpaceOnUse">${st(0, '--prism-1')}${st(.36, '--prism-2')}${st(.66, '--prism-4')}${st(1, '--prism-5')}</linearGradient>
@@ -379,6 +379,14 @@ css.textContent = `
 .bdg[role=button]:active{transform:scale(.97)}
 .bdg:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
 html:not([data-motion=full]) .bdg .bdg-film{transform:none}
+/* 黄金档金属：停点颜色写在这里（不写行内），主题才能换用法。蓝白（N-3，PR B2）：--metal-gold = --gold #865C12 是浅底上的"深金字色"，
+   拿来当金属面读成暗铜 → 面改用 --gold-hi（和蓝白页面上的币面同一个），高光往 --surface-1 提亮、暗部只混一点 --gold；外缘描边仍是 --metal-gold-lo。不新增 token */
+#bdg-m-gold .bm-hi{stop-color:var(--metal-gold-hi)}
+#bdg-m-gold .bm-mid{stop-color:var(--metal-gold)}
+#bdg-m-gold .bm-lo{stop-color:var(--metal-gold-lo)}
+:where(html[data-theme="blue-white"]) #bdg-m-gold .bm-hi{stop-color:color-mix(in srgb,var(--gold-hi) 45%,var(--surface-1))}
+:where(html[data-theme="blue-white"]) #bdg-m-gold .bm-mid{stop-color:var(--gold-hi)}
+:where(html[data-theme="blue-white"]) #bdg-m-gold .bm-lo{stop-color:color-mix(in srgb,var(--gold-hi) 70%,var(--gold))}
 /* R-007 PR A：浅色主题（蓝白）下隐藏布标的线迹字 / 蕾丝 / 描边改用 --muted（--lace 在浅底上读不出"隐"）；不新增 token */
 html[data-theme="blue-white"] .bdg .bdg-tag text{fill:var(--muted)}
 html[data-theme="blue-white"] .bdg .bdg-tag path{stroke:var(--muted)}
