@@ -413,6 +413,10 @@ def test_contrast(tid, lose):
     assert abs(core.grey(base) - core.grey(NAVY)) >= 2                     # D5：底色的明度和默认卡不同
     body = RS._mix(core.DEEP, tok["enamel"], .62)
     assert contrast(tok["ink"], body) >= 4.5                               # 称号名牌
+    if tid == "hf_twin_souls":                                             # 绳的两股对底色、对垫板都 ≥ 3
+        cols = hf_twin_souls._cols(None, lose)
+        for ply in (cols["a"], cols["b"]):
+            assert contrast(ply, base) >= 3.0 and contrast(ply, hf_twin_souls.PANEL[lose]) >= 3.0
 
 
 def test_gold_rule():
