@@ -1,98 +1,56 @@
-// SS币（分镜 C.7 / §3：珍珠四孔纽扣 + 发丝金边；币 = 线）。四个尺寸：14 / 18 / 28 / 64。
-// 线 = 两道平行的 --bow 线 = 线的库存；赚币 = 缝紧一针（≤ 400ms），花币 = 线被抽走再缝回（≤ 620ms，不画剪刀）。
-// U1-fix 几何（gate U1 Improver §2，SKILL §4 币规则）：孔距 r×.28，整组孔和线旋转 −18°（斜着的两针，不再是排版的"="）；
-//   线 = 两股细线：底股 --bow 宽 max(r×.07, .9px)，≥ 28px 叠一股 0.6 的 --gwen-lo 捻纹（dasharray 1.2 .8）+ 0.8 偏移的 --bg-deep .3 投影；
-//   线是孔心到孔心的二次曲线，中段下垂 0.8；先画线、再画孔，线头钻进孔里，孔沿 --silver-lo、孔心露一个 --bow 小点；
-//   珍珠层（≥ 28px）：两道同心生长纹 + 一条静止的斜向虹彩带（--gwen-hi → --lavender → --mist，.18）；金边降到 0.75px 发丝线。
-// 14px 只画四个孔（< 20px 规则）；18px 是胶囊里的币，保留两道 ~0.9px 的线（同样 −18°），抽线 / 缝线动画才有东西可动。
-// 颜色只来自 token；时长只来自 MO.D（:root 的 --d-*）；档位只问 MO.level()。不做翻面、扫光、闪金（I8 / I10–I12）。
+// SS币（R-007 PR B1，DESIGN-V4 §5 / V4.1：四孔纽扣币 coinSVG）。结构：外圈币边 → 平面币面（不再有珍珠渐变）→ 内圈凸起的纽扣唇 → 四个孔。
+// ≥ 28px 再加一圈铣齿边（读起来像货币）和孔之间的一道交叉缝线；14–18px 只留轮廓、内唇和四孔，孔放大一些。
+// 孔是真的镂空（币边、币面都是 evenodd 路径，孔里透出币后面的任何底色），深色 / 浅色底都成立，不需要"孔色"token。
+// 颜色只来自现有 token：币面 --gold、币边 / 内唇 / 缝线 --gold-lo；蓝白主题页面里（浅底）币面改 --gold-hi（= 原型浅底币面 #E2B456），
+// 深蓝骨架（顶栏 / 页脚，蓝白"深蓝岛"把 --gold 指到 --bar-gold）里仍是 --gold。见下面 css 末尾三行。
+// 动效（赚币下沉、花币下压、数字滚动、"+N / −N"、飞币）不变；旧版"币 = 线"的两道线和抽线 / 缝线动画随新币形去掉。
 {
 const NS = 'http://www.w3.org/2000/svg';
 const f2 = n => Math.round(n * 100) / 100;
 const tr = (k, a) => (typeof t === 'function' ? t(k, a) : k);
 
-function ensureDefs() {
-  if (document.getElementById('coin-defs')) return;
-  const d = document.createElementNS(NS, 'svg');
-  d.id = 'coin-defs'; d.setAttribute('width', 0); d.setAttribute('height', 0); d.setAttribute('aria-hidden', 'true');
-  d.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden';
-  // 珍珠：左上 --mist 高光 → --silver → --silver-lo；再叠一层很淡的 --lavender 晕（珍珠的虹彩，静止）
-  d.innerHTML = '<defs>'
-    + '<radialGradient id="coin-pearl" cx=".36" cy=".3" r=".85"><stop offset="0" style="stop-color:var(--mist)"/><stop offset=".55" style="stop-color:var(--silver)"/><stop offset="1" style="stop-color:var(--silver-lo)"/></radialGradient>'
-    + '<linearGradient id="coin-iris" x1="0" y1="0" x2="1" y2="1"><stop offset=".18" style="stop-color:var(--gwen-hi);stop-opacity:0"/>'
-    + '<stop offset=".38" style="stop-color:var(--gwen-hi)"/><stop offset=".52" style="stop-color:var(--lavender)"/><stop offset=".66" style="stop-color:var(--mist)"/>'
-    + '<stop offset=".84" style="stop-color:var(--mist);stop-opacity:0"/></linearGradient>'
-    + '</defs>';
-  document.body.append(d);
-}
-
-// viewBox 0 0 64 64，r = 30。px = 1 个屏幕像素在 viewBox 里的长度
-const TILT = -18 * Math.PI / 180;
-function svg(size = 18, o = {}) {
-  ensureDefs();
-  const px = 64 / size, r = 30, c = 32, h = r * .28;
-  const hr = Math.max(r * (size >= 28 ? .115 : .13), 1.1 * px), rim = Math.max(.75 * px, .6);
-  const lines = size >= 18 && o.lines !== false, pearl = size >= 28;
-  const lw = Math.max(r * .07, .9 * px);
-  const rot = (dx, dy) => [f2(c + dx * Math.cos(TILT) - dy * Math.sin(TILT)), f2(c + dx * Math.sin(TILT) + dy * Math.cos(TILT))];
-  const holes = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([dx, dy]) => rot(dx * h, dy * h));
-  const arcP = (rr, a0, a1) => { const p = x => [c + rr * Math.cos(x * Math.PI / 180), c + rr * Math.sin(x * Math.PI / 180)];
-    const [x0, y0] = p(a0), [x1, y1] = p(a1); return `M${f2(x0)} ${f2(y0)}A${rr} ${rr} 0 0 1 ${f2(x1)} ${f2(y1)}`; };
-  let s = '';
-  if (size >= 64) s += `<ellipse cx="${c + 1.5}" cy="${c + 3}" rx="${r}" ry="${r * .96}" fill="var(--bg-deep)" opacity=".35"/>`;   // 币影（落在布上）
-  s += `<circle cx="${c}" cy="${c}" r="${r}" fill="url(#coin-pearl)" stroke="var(--gold)" stroke-width="${f2(rim)}"/>`;
-  if (pearl) {                                                   // 珍珠层：生长纹 + 静止虹彩带
-    s += `<circle cx="${c}" cy="${c}" r="${r}" fill="url(#coin-iris)" opacity=".18"/>`
-      + `<circle cx="${c}" cy="${c}" r="${f2(r * .55)}" fill="none" stroke="var(--lavender)" stroke-opacity=".12" stroke-width="${f2(Math.max(.8, .5 * px))}"/>`
-      + `<circle cx="${c}" cy="${c}" r="${f2(r * .85)}" fill="none" stroke="var(--mist)" stroke-opacity=".18" stroke-width="${f2(Math.max(.8, .5 * px))}"/>`;
+// viewBox 0 0 64 64，圆心 32。孔心 (32 ± 6.6, 32 ± 6.6)
+const C = 32, HO = 6.6;
+const ring = (r, cx = C, cy = C) => `M${f2(cx - r)} ${cy}a${r} ${r} 0 1 0 ${f2(2 * r)} 0a${r} ${r} 0 1 0 ${f2(-2 * r)} 0Z`;
+function svg(size = 16) {
+  const big = size >= 28, hr = big ? 3.4 : 4.4;
+  const holes = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, y]) => [C + x * HO, C + y * HO]);
+  const cut = holes.map(([x, y]) => ring(hr, x, y)).join('');          // evenodd：孔从币边、币面里镂空
+  let s = `<path class="cr" fill-rule="evenodd" d="${ring(30)}${cut}"/>`;
+  if (big) {                                                          // 铣齿边：60 道短刻线落在币边那一圈上
+    let d = '';
+    for (let i = 0; i < 60; i++) { const a = i * Math.PI / 30, c = Math.cos(a), n = Math.sin(a);
+      d += `M${f2(C + 26.6 * c)} ${f2(C + 26.6 * n)}L${f2(C + 29.4 * c)} ${f2(C + 29.4 * n)}`; }
+    s += `<path class="cd" d="${d}" stroke-width=".9" opacity=".35"/>`;
   }
-  s += `<circle cx="${c}" cy="${c}" r="${f2(r * .74)}" fill="none" stroke="var(--silver-lo)" stroke-width="${f2(Math.max(r * .04, .6 * px))}"/>`;
-  if (size >= 28) s += `<path d="${arcP(r * .7, 200, 340)}" fill="none" stroke="var(--silver-lo)" stroke-opacity=".5" stroke-width="${f2(Math.max(1.2, .7 * px))}" stroke-linecap="round"/>`;   // 凹盘上沿内阴影
-  if (size >= 64) {                                              // 边缘斜面：左上亮弧、右下暗弧（只在 64）
-    s += `<path d="${arcP(r - 2.6, 195, 255)}" fill="none" stroke="var(--mist)" stroke-opacity=".8" stroke-width="1.4" stroke-linecap="round"/>`
-      + `<path d="${arcP(r - 2.6, 15, 75)}" fill="none" stroke="var(--silver-lo)" stroke-opacity=".7" stroke-width="1.4" stroke-linecap="round"/>`;
-  }
-  if (lines) {
-    // 两道平行线（上：孔 0→1，下：孔 2→3），孔心到孔心的二次曲线，中段下垂 0.8（转 −18° 后的"下"）。
-    // 底股 pathLength=1 → 抽线 / 缝线动画只改 stroke-dashoffset（0 = 缝满，1 = 抽空）；.coin-hl 是赚币时走过的一个针脚亮点（静止时不可见）
-    const sag = rot(0, .8), sx = sag[0] - c, sy = sag[1] - c;
-    for (const [k, a, b] of [['a', holes[0], holes[1]], ['b', holes[2], holes[3]]]) {
-      const mx = f2((a[0] + b[0]) / 2 + 2 * sx), my = f2((a[1] + b[1]) / 2 + 2 * sy), d = `M${a[0]} ${a[1]}Q${mx} ${my} ${b[0]} ${b[1]}`;
-      s += `<g class="coin-thg coin-thg${k}">`
-        + (pearl ? `<path class="coin-sh" d="${d}" transform="translate(.8 .8)" fill="none" stroke="var(--bg-deep)" stroke-opacity=".3" stroke-width="${f2(lw)}"/>` : '')
-        + `<path class="coin-th coin-th${k}" d="${d}" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="0" fill="none" stroke="var(--bow)" stroke-width="${f2(lw)}"/>`
-        + (pearl ? `<path class="coin-tw" d="${d}" fill="none" stroke="var(--gwen-lo)" stroke-width=".6" stroke-dasharray="1.2 .8"/>` : '')
-        + `<path class="coin-hl" d="${d}" pathLength="1" stroke-dasharray=".16 1.2" stroke-dashoffset=".16" fill="none" stroke="var(--mist)" stroke-width="${f2(lw * .8)}" stroke-linecap="round" opacity="0"/></g>`;
-    }
-  }
-  // 孔画在线上面：线头钻进孔里（孔沿 --silver-lo 盖住线头，孔心露一个 --bow 小点 = 线从孔里出来）
-  for (const [x, y] of holes) {
-    s += `<circle cx="${x}" cy="${y}" r="${f2(hr)}" fill="var(--bg-deep)"/>`;
-    if (lines && size >= 28) s += `<circle cx="${x}" cy="${y}" r="${f2(hr)}" fill="none" stroke="var(--silver-lo)" stroke-width=".8"/><circle cx="${x}" cy="${y}" r="${f2(hr * .38)}" fill="var(--bow)"/>`;
+  s += `<path class="cf" fill-rule="evenodd" d="${ring(big ? 25.5 : 24.5)}${cut}"/>`;
+  s += `<circle class="cl" cx="${C}" cy="${C}" r="18" fill="none" stroke-width="${big ? 2.4 : 3.4}"/>`;   // 纽扣唇
+  if (big) {                                                          // 交叉缝线：孔沿到孔沿（孔是镂空的，线不进孔）
+    const k = hr / Math.SQRT2, a = C - HO + k, b = C + HO - k;
+    s += `<path class="cx" d="M${f2(a)} ${f2(a)}L${f2(b)} ${f2(b)}M${f2(b)} ${f2(a)}L${f2(a)} ${f2(b)}" stroke-width="2" opacity=".7"/>`;
   }
   return `<svg class="coin-svg" viewBox="0 0 64 64" width="${size}" height="${size}" aria-hidden="true" focusable="false">${s}</svg>`;
 }
-function el(size = 18, o = {}) {
+function el(size = 16, o = {}) {
   const e = document.createElement('span');
-  e.className = 'coin c' + size; e.innerHTML = svg(size, o);
+  e.className = 'coin c' + size; e.innerHTML = svg(size);
   if (o.label) { e.setAttribute('role', 'img'); e.setAttribute('aria-label', o.label); } else e.setAttribute('aria-hidden', 'true');
   return e;
 }
 
-// ---------- 币胶囊：18px 币 + 余额（tabular-nums）+ 余额下 --gwen 平针（我的钱）+ 右端燕尾剪口 + "+N / −N" 文字 ----------
+// ---------- 币胶囊：16px 币（V4.1 顶栏 16px）+ 余额（tabular-nums）+ 余额下 --gwen 平针（我的钱）+ 右端燕尾剪口 + "+N / −N" 文字 ----------
 const fmt = n => Math.round(n).toLocaleString();
 function capsule(balance = 0) {
   const e = document.createElement('span');
   e.className = 'coin-cap';
-  e.innerHTML = `${svg(18)}<span class="coin-num">${fmt(balance)}</span><i class="coin-delta" aria-hidden="true"></i><span class="coin-live" aria-live="polite"></span>`;
+  e.innerHTML = `${svg(16)}<span class="coin-num">${fmt(balance)}</span><i class="coin-delta" aria-hidden="true"></i><span class="coin-live" aria-live="polite"></span>`;
   e._bal = balance;
   e.setAttribute('role', 'group');
   e.setAttribute('aria-label', `${tr('coin_balance')} ${fmt(balance)}`);
   return e;
 }
 const parts = cap => ({coin: cap.querySelector('.coin-svg'), num: cap.querySelector('.coin-num'), delta: cap.querySelector('.coin-delta'),
-  live: cap.querySelector('.coin-live'), a: cap.querySelector('.coin-tha'), b: cap.querySelector('.coin-thb'),
-  ga: cap.querySelector('.coin-thga'), gb: cap.querySelector('.coin-thgb')});
+  live: cap.querySelector('.coin-live')});
 const lvl = () => (window.MO && MO.level ? MO.level() : 'off');
 // 时长 / 缓动只来自 :root（MO.D / MO.EC；没有 MO 时直接读 --d-* / --ease-*）。JS 里不写字面毫秒和 cubic-bezier（Tester 重要 2）
 const css$ = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -141,9 +99,8 @@ function roll(cap, from, to, dur, color) {
   });
 }
 
-// 赚币：缝紧一针。0 币下沉 1px（--d-anticip）→ 60 上线走过一个针脚亮点（--d-fast --ease-sew）→ 120 下线 → 数字滚动（--d-roll）→ "+N"
-// 两道线始终可见（U1-fix，Tester 重要 4：r1 用 fill:backwards 让线在第 0 帧消失，读成"先失去再得到"，和花币的抽线撞形）。
-// --d-coin-merge 内连赚合并：累加到同一个 "+N"，数字从当前显示值接着滚，针脚亮点只走一次。
+// 赚币：0 币下沉 1px（--d-anticip）再弹回（--d-fast）→ 数字滚动（--d-roll）→ "+N"（R-007 B1：新币形没有线，针脚亮点随之去掉）
+// --d-coin-merge 内连赚合并：累加到同一个 "+N"，数字从当前显示值接着滚。
 function earn(cap, amount) {
   const lv = lvl(), d = D(), t0 = now();
   const merge = cap._earnAt != null && t0 - cap._earnAt < d.coinMerge;
@@ -165,20 +122,12 @@ function earn(cap, amount) {
   const sink = d.anticip, an = cap._an, ec = EC();
   an.push(p.coin.animate([{transform: 'none', easing: ec.out}, {transform: 'translateY(1px)', offset: sink / (sink + d.fast), easing: ec.out}, {transform: 'none'}],
     {duration: sink + d.fast, easing: 'linear'}));
-  if (!merge && p.ga) {
-    // 针脚亮点：静止时 opacity 0，动画前后都和静止帧一致（fill:none），第 0 帧不跳
-    [p.ga, p.gb].forEach((g, i) => an.push(g.querySelector('.coin-hl').animate([
-      {strokeDashoffset: .16, opacity: 0, easing: ec.sew}, {opacity: 1, offset: .2}, {opacity: 1, offset: .8}, {strokeDashoffset: -1, opacity: 0}],
-      {duration: d.fast, delay: sink * (i + 1), easing: 'linear', fill: 'none'})));
-  }
   showDelta(cap, txt, 'up', lv);
   return roll(cap, fromShown, cap._bal, d.roll, 'var(--ok)').then(() => { if (!cap._roll) p.num.style.color = ''; });
 }
 
-// 花币 / 下注：线被抽走再缝回。0 两道线依次抽走（--d-fold --ease-exit，第二道晚 --d-anticip）→ 120 币 translateY(2px) + opacity .7（--d-fast）
-// → 数字向下滚（--d-roll，--danger 70%）→ back 两道线重新缝上（--d-base --ease-sew），币回位。
-// back = --d-fold + --d-fast + --stagger = 300（U1-fix，Tester 一般 7：r1 的 360 让数字滚完后有 ~200ms 什么都不动）；总长 300 + 220 = 520 ≤ 620。
-const JUMP = .001;
+// 花币 / 下注：--d-fold 后币 translateY(2px) + opacity .7（--d-fast）→ 数字向下滚（--d-roll，--danger 70%）→ back 起币回位（--d-base --ease-sew）。
+// back = --d-fold + --d-fast + --stagger = 300；总长 300 + 220 = 520 ≤ 620。（R-007 B1：新币形没有线，旧版的抽线 / 缝回随之去掉）
 function spend(cap, amount) {
   const lv = lvl(), d = D(), from = cap._bal;
   settle(cap);
@@ -192,18 +141,7 @@ function spend(cap, amount) {
     cap._an.push(p.num.animate([{color: 'var(--danger)'}, {color: 'var(--danger)', offset: .8}, {color: 'var(--text)'}], {duration: d.lite + d.hold, easing: 'linear'}));
     showDelta(cap, txt, 'down', lv); return Promise.resolve();
   }
-  const an = cap._an, ec = EC(), out = d.fold, back = d.fold + d.fast + d.stagger, tot = back + d.base;
-  if (p.a) for (const [ln, g, dl] of [[p.a, p.ga, 0], [p.b, p.gb, d.anticip]]) {
-    an.push(ln.animate([
-      {strokeDashoffset: 0, easing: ec.exit}, {strokeDashoffset: -1, offset: (dl + out) / tot},
-      // 抽空段停在 −1，到 back 才跳到 +1（同为"抽空"），再缝回 0。dasharray 周期是 2，−1 → +1 直接插值会经过 0（缝满），
-      // 读成线闪回一次（gate U1 复审条件 1）。JUMP 是一帧的偏移量，两帧之间不跨过 0；这一段用 steps(1, end) 精确跳变（Amendment 7 / gate U2 第 9 条）。
-      {strokeDashoffset: -1, offset: back / tot - JUMP, easing: 'steps(1, end)'}, {strokeDashoffset: 1, offset: back / tot, easing: ec.sew},
-      {strokeDashoffset: 0}], {duration: tot, easing: 'linear'}));
-    // 捻纹和投影跟着底股一起被抽走、缝回（只改 opacity）
-    g.querySelectorAll('.coin-tw,.coin-sh').forEach(x => an.push(x.animate([
-      {opacity: 1, easing: ec.exit}, {opacity: 0, offset: (dl + out) / tot}, {opacity: 0, offset: back / tot, easing: ec.sew}, {opacity: 1}], {duration: tot, easing: 'linear'})));
-  }
+  const an = cap._an, ec = EC(), back = d.fold + d.fast + d.stagger, tot = back + d.base;
   an.push(p.coin.animate([
     {transform: 'none', opacity: 1}, {transform: 'none', opacity: 1, offset: d.fold / tot, easing: ec.out},
     {transform: 'translateY(2px)', opacity: .7, offset: (d.fold + d.fast) / tot}, {transform: 'translateY(2px)', opacity: .7, offset: back / tot, easing: ec.sew},
@@ -253,6 +191,14 @@ css.textContent = `
   border-radius:calc(var(--r-sm) - 1px) 0 0 calc(var(--r-sm) - 1px);
   clip-path:polygon(0 0,calc(100% - (var(--cap-k) + var(--cap-notch) / var(--cap-half) - 1) * 1px) 0,calc(100% - (var(--cap-notch) + var(--cap-k) - 1) * 1px) 50%,calc(100% - (var(--cap-k) + var(--cap-notch) / var(--cap-half) - 1) * 1px) 100%,0 100%)}
 .coin-cap .coin-svg{flex:none}
+/* R-007 B1 四孔纽扣币的颜色（只用现有 token）：币面 --gold，币边 / 铣齿 / 内唇 / 缝线 --gold-lo。
+   蓝白页面（浅底）币面换 --gold-hi（蓝白表里 = #E2B456，原型浅底币面）；深蓝骨架（顶栏 / 页脚 / 深色浮层，蓝白"深蓝岛"）里 --gold 已指向 --bar-gold，仍用 --gold */
+.coin-svg .cr{fill:var(--gold-lo)}.coin-svg .cf{fill:var(--gold)}
+.coin-svg .cd{stroke:var(--gold);fill:none}.coin-svg .cl,.coin-svg .cx{stroke:var(--gold-lo);fill:none}
+html[data-theme="blue-white"] .coin-svg .cf,html[data-theme="blue-white"] .coin-svg .cd{fill:var(--gold-hi);stroke:var(--gold-hi)}
+html[data-theme="blue-white"] .coin-svg .cd{fill:none}
+html[data-theme="blue-white"] :is(header,footer,.db-tip,.db-pop) .coin-svg .cf{fill:var(--gold)}
+html[data-theme="blue-white"] :is(header,footer,.db-tip,.db-pop) .coin-svg .cd{stroke:var(--gold)}
 .coin-num{position:relative;min-width:2ch;text-align:right}
 .coin-num::after{content:"";position:absolute;left:0;right:0;bottom:-4px;border-bottom:1.5px dashed var(--gwen);opacity:.9}
 .coin-delta{position:absolute;right:-2px;top:100%;margin-top:3px;font:var(--fw-semibold) var(--fs-xs)/1 var(--sans);font-style:normal;opacity:0;pointer-events:none;white-space:nowrap}
