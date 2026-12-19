@@ -1173,6 +1173,41 @@ def _motion_gif(cv: "_Cv", budget: int = MAX_BYTES):
         pi = nxt
 
 
+def _palette_sheet(rgb, plan, rd, mk, state, emph_of, skey, swept):
+    """GIF 调色板的采样图（reviewer 1219 · 采样去重）：整卡一次 + 雷达每个**不同**状态各一次（原来按计划帧逐帧贴，
+    停留帧 / 扫光帧把同一个状态重复贴十几遍）+ 字标扫光 4 帧 × 3（扫光的颜色要加权，否则金色出色带）。
+    各块的像素首尾相接排成一张和整卡同宽的图，不再按最宽的块补黑（窄的雷达块右边原来补大片黑）；
+    最后一行不满的部分用整卡开头的像素填（这些颜色本来就在里面）。中位切分只看颜色分布，所以这么排是等价的采样。"""
+    from PIL import Image
+    parts = [rgb]
+    if rd:
+        seen = set()
+        for e, _t, _d in plan:
+            if e is not None:
+                em = emph_of(e)
+                k = skey(em)
+                if k not in seen:
+                    seen.add(k)
+                    parts.append(state(em))
+    if mk:
+        ts = [t for _e, t, _d in plan if t is not None]
+        for t in ts[1::max(1, len(ts) // 4)][:4]:
+            parts += [swept(t)] * 3
+    if not rd:                                                 # 只有字标：原样（整卡下面竖着拼扫光块）
+        sheet = Image.new("RGB", (max(p.width for p in parts), sum(p.height for p in parts)))
+        yy = 0
+        for p in parts:
+            sheet.paste(p, (0, yy))
+            yy += p.height
+        return sheet
+    data = b"".join(p.tobytes() for p in parts)
+    w = rgb.width
+    n = len(data) // 3
+    h = -(-n // w)
+    data += rgb.tobytes()[:3 * (w * h - n)]
+    return Image.frombytes("RGB", (w, h), data)
+
+
 def _gif_encode(cv: "_Cv", plan: list, order: list, scale: int, kinds: list | None = None) -> bytes | None:
     """按 plan 出 GIF。kinds（可选）写回实际写出的每一帧换了什么（"head" / "radar" / "mark"），和 _gif_frame_bytes 一一对应。"""
     from PIL import Image
@@ -1228,21 +1263,8 @@ def _gif_encode(cv: "_Cv", plan: list, order: list, scale: int, kinds: list | No
             fr.alpha_composite(_glow(mask, mu, .5 * max(0.0, 1 - abs(t - .5) * 2), gc).crop((0, 0) + fr.size))
         fr.alpha_composite(_streak(mask, mu, max(t, 1e-3), 230).crop((0, 0) + fr.size))
         return fr.convert("RGB")
-    # 调色板：整卡 + 雷达各状态 + 字标扫光的几帧（重复几遍，中位切分才会把颜色分给它们）
-    parts = [rgb]
-    for e, _t, _d in plan:
-        if e is not None and rd:
-            parts.append(state(emph_of(e)))
-    if mk:
-        ts = [t for _e, t, _d in plan if t is not None]
-        for t in ts[1::max(1, len(ts) // 4)][:4]:
-            parts += [swept(t)] * 3
-    sheet = Image.new("RGB", (max(p.width for p in parts), sum(p.height for p in parts)))
-    yy = 0
-    for p in parts:
-        sheet.paste(p, (0, yy))
-        yy += p.height
-    pal = _gif_palette(sheet, rgb)
+    # 调色板：整卡 + 雷达各状态（每个状态只贴一次）+ 字标扫光的几帧（重复几遍，中位切分才会把颜色分给它们）
+    pal = _gif_palette(_palette_sheet(rgb, plan, rd, mk, state, emph_of, skey, swept), rgb)
     q0 = rgb.quantize(palette=pal, dither=Image.Dither.NONE)
     qs: dict = {}
 

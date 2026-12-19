@@ -246,3 +246,26 @@ def test_bundle_same_content_as_serial(reps, monkeypatch):
     monkeypatch.setattr(P.threading, "Thread", Serial)
     b = P.card_bundle(rep, "zh", {}, comments=False)
     assert a["trends"] == b["trends"] and a["card"] == b["card"] and a["motion"] == b["motion"]
+
+
+def test_gif_palette_sheet_dedups_radar_states(reps, monkeypatch):
+    """reviewer 1219 · GIF 调色板采样去重：采样图 = 整卡 + 每个不同的雷达状态各一次 + 扫光 4 × 3，首尾相接、不补黑
+    （原来每个计划帧都把它的状态贴一遍、窄块右边补黑，1650 × 43,000）。第 0 帧误差测试见 test_report_dims。"""
+    rep = reps["win"]
+    got = {}
+    p0 = C._palette_sheet
+
+    def spy(rgb, plan, rd, mk, state, emph_of, skey, swept):
+        sh = p0(rgb, plan, rd, mk, state, emph_of, skey, swept)
+        uniq = {skey(emph_of(e)) for e, _t, _d in plan if e is not None}
+        got.update(sheet=sh.size, w=rgb.width, px=rgb.width * rgb.height, n=len(uniq), plan=len([e for e, *_x in plan if e]),
+                   state=state(emph_of(next(e for e, *_x in plan if e is not None))).size)
+        return sh
+    monkeypatch.setattr(C, "_palette_sheet", spy)
+    C.radar_cache_clear()
+    render = C.render_card(rows_of(rep), C.head_from_report(rep, "zh"), "zh", curve_of(rep), "wide", {}, motion="gif",
+                           dims=True, me_mark=False)
+    assert render and got["plan"] > got["n"] >= 5
+    sw, sh = got["state"]
+    expect = got["px"] + got["n"] * sw * sh                          # 扫光块另算：上限按 12 块整卡宽估
+    assert got["sheet"][0] == got["w"] and got["sheet"][0] * got["sheet"][1] < expect + 12 * got["w"] * 200 + got["w"]
