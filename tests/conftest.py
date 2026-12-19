@@ -131,3 +131,22 @@ def module_threading(monkeypatch):
         monkeypatch.setattr(module, name, shim)
         return shim
     return swap
+
+
+def pytest_addoption(parser):
+    parser.addoption("--runslow", action="store_true", default=False,
+                     help="also run tests marked slow (full GIF sweeps, byte identity with main)")
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "slow: long-running checks; skipped unless --runslow or SEAMSTRESS_SLOW=1")
+
+
+def pytest_collection_modifyitems(config, items):
+    import os
+    if config.getoption("--runslow") or os.environ.get("SEAMSTRESS_SLOW") == "1":
+        return
+    skip = pytest.mark.skip(reason="slow: run with --runslow (the pinned CI job does)")
+    for item in items:
+        if "slow" in item.keywords:
+            item.add_marker(skip)

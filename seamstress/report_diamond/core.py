@@ -28,6 +28,26 @@ def suspended():
         _SUSPEND.reset(tok)
 
 
+# 量「装饰离字多远」用（tests/test_report_diamond.py）：PROBE = "bare" 时所有装饰图层都不落到画布上（只留字底下的面：
+# 铭牌 / 垫板 / 底托），和正常出图一比就是装饰的像素；OWN = 这一段里写的字是构造自己的字（名次组合、称号名牌），不算
+# 「别人的字」。线上永远是 None / False。
+PROBE = contextvars.ContextVar("diamond_probe", default=None)
+OWN = contextvars.ContextVar("diamond_own_text", default=False)
+
+
+def bare() -> bool:
+    return PROBE.get() == "bare"
+
+
+@contextlib.contextmanager
+def own_text():
+    tok = OWN.set(True)
+    try:
+        yield
+    finally:
+        OWN.reset(tok)
+
+
 GOLD = charts._rgb(charts.S["gold"])
 WHITE = (255, 255, 255)
 SS = 2                                              # 小图层再超采样 2 倍（画布本身已是导出的 2 倍）→ 导出后 4 × 4 抗锯齿
@@ -141,7 +161,13 @@ def row_colors(tok: dict) -> dict:
     ink（浅色），accent 只留在端点上。second = 双股线迹的另一股：同色往 enamel 压深。
     这条规则只管数据旁边的线；页眉和页边的构造（绳、下摆）不归它管（REVIEW2 bug 3）。"""
     near = gold_like(tok["accent"])
-    body = tok["ink"] if near else tok["accent"]
+    body = tok["accent"]
+    if near:                                               # 墨色自己也可能贴着金色（暖色的浅墨）：往白里退到 ΔE 过线为止
+        body = tok["ink"]
+        for i in range(1, 11):
+            if delta_e(body, GOLD) >= GOLD_NEAR["de"]:
+                break
+            body = _mix(tok["ink"], WHITE, i / 10)
     return {"body": body, "second": _mix(body, tok["enamel"], .62), "end": tok["accent"], "near_gold": near}
 
 
@@ -175,10 +201,12 @@ def metal(tid: str, lose: bool) -> dict:
 class Layer:
     """在 img（画布分辨率 k，左上角 = 卡上的 origin u）的 box（u）里画：遮罩画在 SS 倍上，BOX 缩回后按色贴到暂存块，commit 一次贴回。"""
 
-    def __init__(self, img, k: float, box: tuple, origin: tuple = (0, 0), ss: int = SS, keep: tuple | None = None):
-        """keep = (挖空遮罩, 它左上角在卡上的画布像素坐标)：之后 paint 默认都乘上它（字形上不透明度 0）。"""
+    def __init__(self, img, k: float, box: tuple, origin: tuple = (0, 0), ss: int = SS, keep: tuple | None = None,
+                 surface: bool = False):
+        """keep = (挖空遮罩, 它左上角在卡上的画布像素坐标)：之后 paint 默认都乘上它（字形上不透明度 0）。
+        surface = 这一层是字底下的面（字可以压在上面）；其余都是装饰（离字 ≥ 1u）。"""
         ox, oy = origin
-        self.img, self.k, self.ss = img, k, ss
+        self.img, self.k, self.ss, self.surface = img, k, ss, surface
         self.px = (max(0, math.floor((box[0] - ox) * k)), max(0, math.floor((box[1] - oy) * k)),
                    min(img.width, math.ceil((box[2] - ox) * k)), min(img.height, math.ceil((box[3] - oy) * k)))
         self.size = (max(1, self.px[2] - self.px[0]), max(1, self.px[3] - self.px[1]))
@@ -196,7 +224,9 @@ class Layer:
         return m, ImageDraw.Draw(m)
 
     def pt(self, x: float, y: float) -> tuple:
-        return (x - self.ux) * self.s, (y - self.uy) * self.s
+        # 取到 1e-4 px：Pillow 画线 / 多边形时把坐标截成整数，同一个点在整卡上画和在动图的小块上画（原点不同）浮点误差
+        # 差 1e-15，正好落在整数上的坐标会一个截成 85、一个截成 86——落定帧和静态图就差半个像素
+        return round((x - self.ux) * self.s, 4), round((y - self.uy) * self.s, 4)
 
     def poly(self, d, pts, fill: int = 255) -> None:
         if len(pts) >= 3:
@@ -250,6 +280,8 @@ class Layer:
         self.paint(m, color, alpha, keep)
 
     def commit(self) -> None:
+        if PROBE.get() == "bare" and not self.surface:
+            return
         self.img.paste(self.region, self.px[:2])
 
 
@@ -283,8 +315,8 @@ def redraw(cv) -> None:
     cv.d = ImageDraw.Draw(cv.img)
 
 
-def layer(cv, box: tuple, keep: tuple | None = None, ss: int = SS) -> Layer:
-    return Layer(cv.img, cv.k, box, keep=keep, ss=ss)
+def layer(cv, box: tuple, keep: tuple | None = None, ss: int = SS, surface: bool = False) -> Layer:
+    return Layer(cv.img, cv.k, box, keep=keep, ss=ss, surface=surface)
 
 
 class Path:
@@ -524,6 +556,28 @@ def exact(im, color: tuple):
 
 
 # ---------------------------------------------------------------- 主角行 / 行装饰共用
+# 卡高到了上限、主角行不能加高时的版式（替代状态 compact）：行高、评分条槽和维度条的位置都和默认行一样，名字仍大一号——
+# 三层行把名字 / 英雄 / 短评往一起收；称号自己画的评分条往下挪 bar_dy（落进短评和维度条之间那段空里，上下各离字 ≥ 1u）
+TIGHT = {"three": {"y1": 13.0, "y_mid": 21.0, "y_score": 13.0, "y2": 29.5, "y_field": 29.5, "y_cm": 43.0, "bar_dy": 2.0},
+         "two": {"y1": 12.5, "y_mid": 20.0, "y_score": 12.5, "y2": 28.5, "y_field": 29.5, "bar_dy": 1.6}}
+
+
+def hero_geo(cv, r: dict, q: dict, three: bool, lang: str, compact: bool, geo: dict, tight: dict | None = None) -> dict:
+    """主角行的版式（各称号的 Title.hero 共用的那一半）：geo = 称号自己的几条基线；compact → tight（默认 TIGHT，不加高；
+    里面 "big": False = 这个称号在不加高时名字放不了大一号）。名字放不下大一号 → 仍用原字号（替代状态 name_sm）。
+    名次和评分条都由称号自己画。"""
+    t = dict((tight or TIGHT)["three" if three else "two"]) if compact else {}
+    big = name_big(cv, r, q, lang) and t.pop("big", True)
+    if not big:
+        state(cv, "name_sm")
+    if compact:
+        q.update(t, tight=True)
+    else:
+        q.update(geo["three" if three else "two"])
+    q.update(rank=False, bar=False, sm=q["md"] if big else q["sm"])
+    return q
+
+
 def name_big(cv, r: dict, q: dict, lang: str) -> bool:
     """主角行的名字放不放得下大一号（md）：不截断才放大；放不下 → 仍用原字号（D9 的替代状态 "name_sm"，调用方记）。"""
     name, _alt = cv.ty.name(r["name"], r["champion"], lang)
@@ -536,7 +590,8 @@ def text_on(im, cv, origin: tuple, x: float, y: float, s: str, u: float, fill: t
             anchor: str = "m") -> None:
     """在一小块图（左上角 = 卡上的 origin u）上写字（动图帧里跟着构造一起动的名次数字）。"""
     from PIL import ImageDraw
-    cv.ty.draw(ImageDraw.Draw(im), x - origin[0], y - origin[1], s, u, fill, font, weight, anchor)
+    with own_text():
+        cv.ty.draw(ImageDraw.Draw(im), x - origin[0], y - origin[1], s, u, fill, font, weight, anchor)
 
 
 def name_chip(cv, slot: dict, tok: dict, kind: str) -> tuple:
@@ -548,7 +603,7 @@ def name_chip(cv, slot: dict, tok: dict, kind: str) -> tuple:
     x0, x1 = q["name_x"] - 3.0, min(q["name_x"] + slot["name_w"] + 6.5, q["name_r"] + 4.0)
     face = tuple(cv.face)
     body = RS._mix(face, DEEP, .42)
-    L = layer(cv, (x0 - 1, y - hh - 1, x1 + 1, y + hh + 1))
+    L = layer(cv, (x0 - 1, y - hh - 1, x1 + 1, y + hh + 1), surface=True)
     from . import art
     shape = art.plaque_shape(kind, x0, y - hh, x1, y + hh)
     if kind in ("swallow", "scallop"):                     # 只收右端：左端是直边（贴着身份色条）
