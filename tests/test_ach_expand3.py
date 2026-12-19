@@ -310,26 +310,24 @@ WANT = {   # id → (档位, 隐藏, 门槛, 计数项)
 
 
 def test_catalog_rows(cat):
-    assert set(X3.IDS) == set(WANT)
-    assert {e["id"] for e in cat.entries if e["src"] == "S.6"} == set(WANT)
+    """本 PR 只上后台计数：6 条成就先放 PENDING_ROWS（等图标），目录里没有 S.6 条目，计数照常攒。"""
+    assert X3.ROWS == [] and X3.IDS == ()
+    assert set(X3.PENDING_IDS) == set(WANT)
+    assert not [e for e in cat.entries if e["src"] == "S.6" or e["id"] in WANT]
+    assert "hx_kiwi_four_same" not in A.HIDDEN_LIST
+    rows = {r[0]: r for r in X3.PENDING_ROWS}
     for aid, (rar, hid, need, counter) in WANT.items():
-        e = cat.get(aid)
-        assert (e["rarity"], e["rarity0"], e["hidden"], e["need"], e["counter"]) == (rar, rar, hid, need, counter), aid
-        assert (e["mode"], e["sub"], e["stateless"], e["beyond"], e["roast"], e["kind"]) == \
-            ("aram", "mayhem", False, False, False, "personal"), aid
-        assert e["zh"] and e["en"] and e["dzh"] and e["den"], aid
-        assert "海克斯大乱斗" in e["dzh"] and "ARAM: Mayhem" in e["den"], aid
-    assert A.HIDDEN_LIST >= {"hx_kiwi_four_same"} and "kiwi_three_win" not in A.HIDDEN_LIST
-    src = A.counter_sources()
-    assert all(cat.get(a)["counter"] in src for a in WANT)
+        _, fam, _c, r_rar, r_hid, zh, en, dz, de, r_counter, r_need = rows[aid]
+        assert (r_rar, r_hid, r_need, r_counter) == (rar, hid, need, counter), aid
+        assert zh and en and "海克斯大乱斗" in dz and "ARAM: Mayhem" in de, aid
+    assert [r[0] for r in X3.PENDING_ROWS if r[1] == "kiwi_aug_collect"] == ["kiwi_aug_collect_10", "kiwi_aug_collect_100"]
     own = set(X3.COUNTERS) | set(X3.SPECIAL) | set(X3.META)
+    assert {w[3] for w in WANT.values()} <= own                                  # 每条待上线成就的计数项都已在跑
     from seamstress import ach_expand as X, ach_expand2 as X2
     old = set(T.COUNTERS) | set(T.COUNTERS_V2) | set(T.SPECIAL) | set(T.META) | set(A.H.SPECIAL) | set(A.H.META) \
         | set(X.COUNTERS) | set(X.SPECIAL) | set(X.META) | set(X2.COUNTERS) | set(X2.SPECIAL) | set(X2.META) \
         | set(A.SPECIAL) | set(A.META)
     assert not own & old
-    fam = [e["id"] for e in sorted((e for e in cat.entries if e["family"] == "kiwi_aug_collect"), key=lambda e: e["tier"])]
-    assert fam == ["kiwi_aug_collect_10", "kiwi_aug_collect_100"]
 
 
 def test_no_per_augment_catalog_entries(cat):
@@ -356,10 +354,10 @@ def test_new_names_do_not_collide(cat):
     for owner, zh, en in _all_names(cat):
         for n in (zh, en):
             taken.setdefault(n.strip().lower(), set()).add(owner)
-    for e in (x for x in cat.entries if x["src"] == "S.6"):
-        for n in (e["zh"], e["en"]):
+    for r in X3.PENDING_ROWS:
+        for n in (r[5], r[6]):
             k = n.strip().lower()
-            assert not taken.get(k), (e["id"], n, taken.get(k))
+            assert not taken.get(k), (r[0], n, taken.get(k))
             assert k not in tiers
 
 
@@ -373,9 +371,9 @@ def test_hall_of_fame_records_kx_and_unlocks(tmp_path):
         hof.record(rep)
     st = hof._me()
     assert len(st["kx"]["s"]["16"]) == 12 and st["kx"]["cur"] == "16"
-    assert "kiwi_aug_collect_10" in st["ach"] and "kiwi_aug_collect_100" not in st["ach"]
-    assert st["counters"]["kiwi_aug_same"] == 3 and st["counters"]["kiwi_aug_collect"] == 12
-    assert not [a for a in st["ach"] if re.match(r"kiwi_aug_\d", a)]
+    assert not [a for a in st["ach"] if a in WANT or re.match(r"kiwi_aug_", a)]       # 条目未上线，不发成就
+    assert st["counters"]["kiwi_aug_same"] == 3                                  # 计数照攒，下个 PR 上线即补发
+    assert A.meta(st, {})["kiwi_aug_collect"] == 12
     mates = [s for s in hof.data["players"].values() if isinstance(s, dict) and not s.get("me")]
     assert all("kx" not in s for s in mates)                                     # 只记"我"
     again = HallOfFame(str(tmp_path / "hall_of_fame.json"))

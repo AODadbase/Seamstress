@@ -49,11 +49,16 @@ ROWS = [
      "海克斯大乱斗只选了 3 个海克斯就赢了", "Win an ARAM: Mayhem game with only 3 augments picked",
      "kiwi_three_win", 1),
 ]
+# 2.3.0 先不进目录（PM 2026-12-19）：5 个新族还没有图标，CI 的图标检查不许放宽。判定和计数照常跑、照常存，
+# 下一个 PR 补图标时把 ROWS 换成 PENDING_ROWS，已攒的计数当场补发。
+PENDING_ROWS = ROWS
+ROWS: list = []
+PENDING_IDS = tuple(r[0] for r in PENDING_ROWS)
+assert len(PENDING_IDS) == len(set(PENDING_IDS)) == 6, len(PENDING_IDS)
 IDS = tuple(r[0] for r in ROWS)
-assert len(IDS) == len(set(IDS)) == 6, len(IDS)
 
 # ---- ach_standard 并进它的集合：全部 mode aram / sub mayhem；只在本机判定（不进 STATELESS）；没有 beyond ----
-ARAM_COUNTERS = frozenset(r[9] for r in ROWS)
+ARAM_COUNTERS = frozenset(r[9] for r in PENDING_ROWS)
 MAYHEM_COUNTERS = ARAM_COUNTERS
 STATELESS: frozenset = frozenset()
 BEYOND: frozenset = frozenset()

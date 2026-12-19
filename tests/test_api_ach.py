@@ -293,7 +293,7 @@ def test_ach_get_first_and_pruned(hof):
 
 # ---------------------------------------------------------------- 性能
 def test_ach_list_p95_under_60ms(hof):
-    assert len(hof.cat) == 5925
+    assert len(hof.cat) == 5919
     rnd = random.Random(1)
     queries = []
     for _ in range(80):
