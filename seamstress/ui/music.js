@@ -681,39 +681,106 @@ function handoff(from, to, scene = true) {          // scene = false：同一场
   if (scene && last && !el.game.hidden) j.anims.push(last.animate(full ? [{opacity: 0, transform: 'translateX(8px)'}, {opacity: 1, transform: 'none'}] : [{opacity: 0}, {opacity: 1}],
     {duration: full ? D.base : D.lite, delay: D.enterTitleDelay, easing: EC.out, fill: 'backwards'}));
   // 收尾：全部走完后把旧歌名节点、连线清掉，任务置空（不留看不见的节点）
-  MO.wait(Math.max(D.enterTitleDelay + D.enterTitle, D.link)).then(() => { if (S.job === j) finishJob(); });
+  MO.wait(Math.max(D.enterTitleDelay + D.enterTitle, D.anticip + D.link)).then(() => { if (S.job === j) finishJob(); });
 }
-// 连线（V4.1 §3）：被点的场景卡右沿中点 → 右栏歌名左侧，三次贝塞尔，--gwen 1.5px 虚线（平针 3 2.4 = 正在生效）+ 两端 6px 方块。
-//   full：--d-link-reveal --ease-link 从左往右揭开（共享时钟上改裁切矩形的宽，逐帧可推进），终点方块在线到达时 --d-fast 淡入（不弹）；
+// 连线（V4.1 §3，PM 裁定 A / B）：当前高亮的场景卡（.card.active，必须就是 to）右沿 → 右栏歌名左侧，--gwen 1.5px 虚线（平针 3 2.4 = 正在生效）+ 两端 6px 方块。
+//   不压字（裁定 A）：线只走"空隙"——先在本卡右边的列间空隙里竖走到行间空隙，沿行间空隙横走到最右一列卡片外的竖廊，在竖廊里上到歌名的高度，再横进右栏。
+//   本卡右边同一行没有卡时直接横走。拐角 6px 圆角。路线由 linkRoute 按当时的卡片 / 分组标题矩形算，tests/ui/test_c_motion.py 逐点核对不碰任何文字 / 按钮。
+//   时序（裁定 B）：高亮先换（轮询里 markActive 在 onState 之前；onState 也会先 markPlaying），晚 --d-anticip 线才出发，歌名晚 --d-enter-title-delay 揭开。
+//   full：--d-link-reveal --ease-link 沿路径揭开（每段一个裁切矩形按走过的长度伸长，挂共享时钟，逐帧可推进），终点方块在线到达时 --d-fast 淡入（不弹）；
 //         整条在 --d-link 的后 40% 淡出。lite：不揭开，整条只做透明度（--d-lite 进、停、--d-lite 出，总长 --d-link）。off：不画。
-//   不画：< 1100（底栏布局：底栏在卡片区下方，线会横穿一屏卡片，指向也不再是"右栏"）、不在配乐页、卡片不在卡片区可视范围里、窗口隐藏。
+//   不画：< 1100（底栏布局）、不在配乐页、卡片不在卡片区可视范围里、窗口隐藏、高亮的卡不是 to。卡片区滚动 / 改窗口大小 = 线立刻拿掉（位置已经不对）。
 let linkSeq = 0;
+const GAP = 14;                                   // 卡片网格的列 / 行间距（index.html .cards gap），读不到时用
+function linkRoute(b, x2, y2) {
+  const g0 = $('#groups'), box = g0.getBoundingClientRect(), rb = b.getBoundingClientRect();
+  const vt = Math.max(rb.top, box.top + 4), vb = Math.min(rb.bottom, box.bottom - 4);
+  if (vb - vt < 24) return null;
+  const obs = [...g0.querySelectorAll('.card, .group > h2')].filter(e => e !== b).map(e => e.getBoundingClientRect()).filter(r => r.width > 0);
+  const right = Math.max(rb.right, ...[...g0.querySelectorAll('.card')].map(e => e.getBoundingClientRect().right));
+  const xc = (right + x2) / 2;                    // 竖廊：最右一列卡片和右栏歌名之间
+  if (x2 - right < 16) return null;
+  const y1 = (vt + vb) / 2, x1 = rb.right;
+  const hits = (xa, xb, ya, yb) => obs.some(r => r.right > xa && r.left < xb && r.bottom > ya && r.top < yb);
+  const pts = [[x1, y1]];
+  if (hits(x1 + 1, xc, y1 - 6, y1 + 6)) {          // 同一行右边还有卡：进列间空隙，竖走到上 / 下的行间空隙
+    const cs = getComputedStyle(b.parentElement), cg = parseFloat(cs.columnGap) || GAP;
+    const xg = x1 + cg / 2;
+    const band = dir => {                         // dir = -1 上方空隙 / +1 下方空隙：[离卡近的一边, 离卡远的一边] 的中线
+      const near = dir < 0 ? rb.top : rb.bottom;
+      let far = near + dir * 40;
+      for (const r of obs) if (r.right > xg && r.left < xc) {
+        if (dir > 0 && r.top >= near - 1) far = Math.min(far, r.top);
+        if (dir < 0 && r.bottom <= near + 1) far = Math.max(far, r.bottom);
+      }
+      const y = (near + far) / 2;
+      return y > box.top + 3 && y < box.bottom - 3 && Math.abs(far - near) >= 6 ? y : null;
+    };
+    const up = band(-1), dn = band(1);
+    const yb = up != null && (dn == null || Math.abs(up - y2) <= Math.abs(dn - y2)) ? up : dn;
+    if (yb == null) return null;
+    pts.push([xg, y1], [xg, yb], [xc, yb]);
+  } else pts.push([xc, y1]);
+  pts.push([xc, y2], [x2, y2]);
+  return pts;
+}
+function roundPath(pts, rad = 6) {                // 折线 → 圆角路径（拐角用二次曲线，半径不超过相邻两段的一半）
+  const f = v => v.toFixed(1);
+  let d = `M${f(pts[0][0])} ${f(pts[0][1])}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [ax, ay] = pts[i - 1], [bx, by] = pts[i], [cx, cy] = pts[i + 1];
+    const l1 = Math.hypot(bx - ax, by - ay), l2 = Math.hypot(cx - bx, cy - by);
+    if (l1 < .5 || l2 < .5) continue;
+    const r = Math.min(rad, l1 / 2, l2 / 2);
+    d += ` L${f(bx - (bx - ax) / l1 * r)} ${f(by - (by - ay) / l1 * r)} Q${f(bx)} ${f(by)} ${f(bx + (cx - bx) / l2 * r)} ${f(by + (cy - by) / l2 * r)}`;
+  }
+  const z = pts[pts.length - 1];
+  return d + ` L${f(z[0])} ${f(z[1])}`;
+}
 function linkThread(j, to, L) {
-  const layer = $('.mo-layer'), b = document.getElementById('card-' + to), g0 = $('#groups');
-  if (!layer || !b || !g0 || NARROW.matches || !el || el.root.hidden) return null;
+  const layer = $('.mo-layer'), b = $('#groups .card.active'), g0 = $('#groups');
+  if (!layer || !b || b.id !== 'card-' + to || !g0 || NARROW.matches || !el || el.root.hidden) return null;
   const rb = b.getBoundingClientRect(), rt = el.title.getBoundingClientRect();
   if (!visibleIn(rb, g0.getBoundingClientRect()) || !(rt.width > 0)) return null;
-  const x1 = rb.right, y1 = rb.top + rb.height / 2, x2 = rt.left - 10, y2 = rt.top + Math.min(rt.height, 40) / 2;
-  if (x2 - x1 < 24) return null;
-  const dx = Math.max(40, (x2 - x1) * .5), id = 'ms-link-clip-' + (++linkSeq);
+  const x2 = rt.left - 10, y2 = rt.top + Math.min(rt.height, 40) / 2;
+  const pts = linkRoute(b, x2, y2);
+  if (!pts) return null;
+  const [x1, y1] = pts[0], d = roundPath(pts), id = 'ms-link-clip-' + (++linkSeq);
   const full = L === 'full';
-  const g = sv('g', {class: 'ms-link', 'aria-hidden': 'true', opacity: full ? 1 : 0}, layer); j.nodes.push(g);
-  const cp = sv('clipPath', {id}, g), cr = sv('rect', {x: x1 - 4, y: Math.min(y1, y2) - 8, width: 0, height: Math.abs(y2 - y1) + 16}, cp);
+  const g = sv('g', {class: 'ms-link', 'aria-hidden': 'true', opacity: 0, 'data-card': b.id}, layer); j.nodes.push(g);
+  // 揭开 = 沿折线走：每一段一个裁切矩形，按已走过的长度伸长（只有水平 / 竖直段，矩形就够；比整窗 <mask> 便宜得多——软件合成下 mask 每帧多一次整层合成）
+  const cp = sv('clipPath', {id}, g), segs = [];
+  let acc = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, ay] = pts[i - 1], [bx, by] = pts[i], l = Math.hypot(bx - ax, by - ay);
+    segs.push({ax, ay, dx: (bx - ax) / (l || 1), dy: (by - ay) / (l || 1), l, at: acc, r: sv('rect', {width: 0, height: 0}, cp)}); acc += l;
+  }
+  const len = acc;
+  const reveal = k => {                           // k = 0..1：已揭开的比例
+    const lr = len * k;
+    for (const q of segs) {
+      const p = Math.max(0, Math.min(q.l, lr - q.at)), ex = p > 0 ? 6 : 0;   // 拐角的圆弧、线端方块都在 6px 的余量里
+      const xa = q.ax, ya = q.ay, xb = q.ax + q.dx * p, yb = q.ay + q.dy * p;
+      q.r.setAttribute('x', (Math.min(xa, xb) - ex).toFixed(1)); q.r.setAttribute('y', (Math.min(ya, yb) - ex).toFixed(1));
+      q.r.setAttribute('width', (p > 0 ? Math.abs(xb - xa) + 2 * ex : 0).toFixed(1)); q.r.setAttribute('height', (p > 0 ? Math.abs(yb - ya) + 2 * ex : 0).toFixed(1));
+    }
+    g.dataset.k = k.toFixed(4);
+  };
   const line = sv('g', {'clip-path': `url(#${id})`}, g);
-  sv('path', {d: `M${x1.toFixed(1)} ${y1.toFixed(1)} C${(x1 + dx).toFixed(1)} ${y1.toFixed(1)} ${(x2 - dx).toFixed(1)} ${y2.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`,
-    fill: 'none', style: 'stroke:var(--gwen)', 'stroke-width': 1.5, 'stroke-dasharray': '3 2.4'}, line);
+  sv('path', {class: 'ms-link-path', d, fill: 'none', style: 'stroke:var(--gwen)', 'stroke-width': 1.5, 'stroke-dasharray': '3 2.4'}, line);
   sv('rect', {x: (x1 - 3).toFixed(1), y: (y1 - 3).toFixed(1), width: 6, height: 6, style: 'fill:var(--gwen)'}, line);
   const end = sv('rect', {x: (x2 - 3).toFixed(1), y: (y2 - 3).toFixed(1), width: 6, height: 6, style: 'fill:var(--gwen)', opacity: 0}, g);
-  const span = x2 - x1 + 8, t0 = MO.now(), T = D.link, R = D.linkReveal, fadeAt = T * .6;
-  if (!full) cr.setAttribute('width', span.toFixed(1));
-  S.link = {g, x1, y1, x2, y2};
+  reveal(full ? 0 : 1);
+  const t0 = MO.now() + D.anticip, T = D.link, R = D.linkReveal, fadeAt = T * .6;
+  S.link = {g, x1, y1, x2, y2, card: b.id, st: g0.scrollTop, w: innerWidth, h: innerHeight};
   MO.run(v => {
     if (j.dead || !g.isConnected) return false;
     const tt = v - t0;
+    if (tt < 0) return;                          // 高亮先换：线晚 --d-anticip 才出发
     if (full) {
-      cr.setAttribute('width', (span * E.link(Math.min(1, tt / R))).toFixed(1));
-      end.setAttribute('opacity', (E.out(Math.max(0, Math.min(1, (tt - R) / D.fast)))).toFixed(3));
       g.setAttribute('opacity', (1 - E.out(Math.max(0, Math.min(1, (tt - fadeAt) / (T - fadeAt))))).toFixed(3));
+      reveal(E.link(Math.min(1, tt / R)));
+      end.setAttribute('opacity', (E.out(Math.max(0, Math.min(1, (tt - R) / D.fast)))).toFixed(3));
     } else {
       end.setAttribute('opacity', 1);
       const op = tt < D.lite ? E.out(tt / D.lite) : tt > T - D.lite ? 1 - E.out((tt - (T - D.lite)) / D.lite) : 1;
@@ -723,6 +790,11 @@ function linkThread(j, to, L) {
   });
   return g;
 }
+// 卡片区滚动 / 改窗口大小：线的位置已经不对，立刻拿掉（歌名照常走完）
+// （滚动 / resize 事件是下一帧才派发的：只看位置真的变了没有，建线之前的那次滚动不算）
+function linkDrop() { const l = S.link, g0 = $('#groups'); if (l && l.g.isConnected && (!g0 || g0.scrollTop !== l.st || innerWidth !== l.w || innerHeight !== l.h)) l.g.remove(); }
+addEventListener('resize', linkDrop);
+document.addEventListener('scroll', e => { if (e.target && e.target.id === 'groups') linkDrop(); }, true);
 
 // ---------- 状态 ----------
 function onState(s) {
@@ -738,6 +810,7 @@ function onState(s) {
   S.dur = dur; S.pos = pos; S.at = now;
   if (changed && S.playing && S.game) S.segs.push({id: S.playing, t: (now - (S.gameAt || now)) / 1000});
   if (changed && prev) { const c = document.getElementById('card-' + prev); if (c) c.style.removeProperty('--glow-x'); S.glow = NaN; }
+  if (changed && S.playing && typeof W.markPlaying === 'function') W.markPlaying(S.playing);   // PM 裁定 B：高亮先换（轮询里已经换好时什么都不做）
   render();
   if (changed && S.playing && prev && S.built && S.seen) handoff(prev, S.playing);        // 从收起态出来不接棒：整条展开本身就是进场
   else if (!changed && S.playing && S.built && S.seen && S.prevTitle && el && S.prevTitle !== el.title.textContent) handoff(prev, S.playing, false);   // R-007 PR C：同场景换歌
@@ -1027,12 +1100,13 @@ html:not([data-motion=full]) .ms-needle{transform:translate(calc(var(--nx,0px) -
 .card .name i{position:relative}
 .card .name i::after{content:"";position:absolute;inset:-7px;border-radius:50%;pointer-events:none;opacity:0;
   background:radial-gradient(circle,color-mix(in srgb,var(--c) 60%,transparent) 0,transparent 70%)}
-html[data-motion=full] .card .glow{transition:transform var(--d-slow) var(--ease-out),opacity var(--d-slow) var(--ease-out)}
+/* PM 裁定 B：离开 .active（换场景时的旧卡）/ 悬停移开 = 退出方向，--d-exit-bar 先退；悬停进入仍是 --d-slow */
+html[data-motion=full] .card .glow{transition:transform var(--d-exit-bar) var(--ease-exit),opacity var(--d-exit-bar) var(--ease-exit)}
 html[data-motion=full] .card .name i{transition:transform var(--d-fast) var(--ease-out)}
 .card .name i::after{transition:opacity var(--d-fast) var(--ease-out)}
 html[data-motion=off] .card .name i::after{transition:none}
 @media (hover:hover) and (pointer:fine){
-  html[data-motion=full] .card:not(.active):not(.off):hover .glow{transform:translate(-14px,10px) scale(1.12)}
+  html[data-motion=full] .card:not(.active):not(.off):hover .glow{transform:translate(-14px,10px) scale(1.12);transition:transform var(--d-slow) var(--ease-out),opacity var(--d-slow) var(--ease-out)}
   html[data-motion=full] .card:not(.active):not(.off):hover .name i{transform:rotate(45deg) scale(1.15)}
   .card:not(.active):not(.off):hover .name i::after{opacity:.55}
 }
@@ -1067,6 +1141,6 @@ NARROW.addEventListener('change', () => {
 });
 build(); render();
 
-W.MUSIC = {onState, onCards, tick, _AMB: AMB, ambPoke, beatEls: () => (el && S.playing ? [el.nd] : []), gsKey, gsLabel, GS, _S: S, _WV: WV,
+W.MUSIC = {onState, onCards, tick, _AMB: AMB, _linkRoute: linkRoute, ambPoke, beatEls: () => (el && S.playing ? [el.nd] : []), gsKey, gsLabel, GS, _S: S, _WV: WV,
   volSync: v => volSet(v, 'settings'), volValue: () => (volFromSet(), V.cur()), volFlush, volTake, volMute, _V: V, gameOpen};
 }
