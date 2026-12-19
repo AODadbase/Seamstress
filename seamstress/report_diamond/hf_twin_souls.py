@@ -74,8 +74,8 @@ def _cols(cv, lose: bool) -> dict:
     """绳的两股：称号色一浅一深。负场不跟着压灰（绳是这张卡的主角，色相要留住），只压暗一点。"""
     tw = RS.tokens(TID, False)
     a, b = tw["accent"], _mix(tw["accent"], tw["enamel"], .58)
-    if lose:
-        a, b = _mix(a, DEEP, .14), _mix(b, DEEP, .14)
+    if lose:                                               # 只压浅的那一股：深的那一股再压就低于图形对比 3（对负场底色）
+        a = _mix(a, DEEP, .14)
     return {"a": a, "b": b, "shade": _mix(DEEP, tw["enamel"], .22), "wrap": _mix(core.METAL["rose_gold"], WHITE, .25),
             "wrap_lo": _mix(core.METAL["rose_gold"], DEEP, .5)}
 
