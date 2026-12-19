@@ -2,7 +2,10 @@ name: Deploy relay
 
 # 官方中转（Cloudflare Worker：relay/）→ seamstress-relay.aodadbase.workers.dev。
 # 只能手动触发（Actions › Deploy relay › Run workflow，或 gh api …/dispatches），不随合并自动上线：上线前由 PM 确认。
-# 回滚 = 用 ref 填上一个线上版本的提交（例如 9a7c858）再跑一次。
+# 回滚 = 用 ref 填上一个线上版本的提交（例如 9a7c858）再跑一次。只部署 main 上的提交（不是 origin/main 的祖先就拒绝）。
+# 迁移：到 2026-12-19 为止 relay/wrangler.toml 的 Durable Object 迁移只有 v1（Room）、v2（DiscordStore），所有可部署的提交都一样，
+#   回滚不涉及迁移。将来新增迁移后，回滚到迁移之前的提交：wrangler 只应用比线上新的迁移，旧配置里少了的 tag 不会被撤销；
+#   但如果新迁移删除 / 改名了类，旧代码会引用不存在的类而部署失败——那时改用 Cloudflare 后台的 Deployments › Rollback（按版本回滚）。
 # 一次性设置：仓库 Settings › Secrets and variables › Actions 里加 CLOUDFLARE_API_TOKEN（Cloudflare 模板 "Edit Cloudflare Workers"）；
 # 账号下有不止一个 Cloudflare 账户时再加 CLOUDFLARE_ACCOUNT_ID。Worker 自己的机密（RIOT_API_KEY 等）不经过这里，还在 Cloudflare 上。
 on:
@@ -27,10 +30,19 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683   # v4.2.2
         with:
           ref: ${{ inputs.ref }}
-      - uses: actions/setup-node@v4
+          fetch-depth: 0
+      - name: Only commits on main
+        run: |
+          git fetch --quiet origin main
+          sha=$(git rev-parse HEAD)
+          if ! git merge-base --is-ancestor "$sha" origin/main; then
+            echo "::error::$sha 不在 main 上，拒绝部署（只能部署已经合进 main 的提交）"; exit 1
+          fi
+          echo "部署 $sha（在 main 上）"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020   # v4.4.0
         with:
           node-version: "20"
       - name: Check token
@@ -42,15 +54,21 @@ jobs:
           fi
       - name: Relay tests
         run: |
+          # 只跑这个提交里有的测试文件（回滚到旧提交时新测试还不存在）
+          ran=0
           for t in tests/relay_cloud_test.mjs tests/relay_discord_test.mjs tests/relay_official_test.mjs tests/relay_recent_test.mjs; do
+            [ -f "$t" ] || { echo "-- 跳过 $t（这个提交里没有）"; continue; }
             echo "== $t"; node "$t" relay/src/index.js > /tmp/out.json || { cat /tmp/out.json; exit 1; }
+            ran=$((ran + 1))
           done
+          echo "跑了 $ran 组中转测试"
+          [ "$ran" -gt 0 ] || { echo "::error::一组中转测试都没有"; exit 1; }
       - name: Deploy
         working-directory: relay
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx --yes wrangler@3 deploy
+        run: npx --yes wrangler@3.114.17 deploy
       - name: Smoke check
         run: |
           sleep 10
