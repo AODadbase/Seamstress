@@ -372,6 +372,8 @@ def test_catalog_rows(cat):
     assert fam == ["kiwi_aug_collect_10", "kiwi_aug_collect_100"]
     fam = [(e["id"], e["tier"], e["tiers"]) for e in cat.entries if e["family"] == "kiwi_tier_prism@k16_24"]
     assert sorted(fam) == [(f"kiwi_tier_k16_24_prism_{i}", i, 3) for i in (1, 2, 3)]                # 一季一族，三级
+    for r in ("silver", "gold", "prism"):                                       # 同一族三级都在同一档（PM：族不跨档）
+        assert {e["rarity"] for e in cat.entries if e["family"] == f"kiwi_tier_{r}@k16_24"} == {r}
     e = cat.get("kiwi_tier_k16_24_gold_2")
     assert (e["zh"], e["en"]) == ("金光常客 II · 16.24", "Gold Regular II · 16.24")
     assert e["dzh"] == "海克斯大乱斗 16.24 期累计选 25 次黄金海克斯"
