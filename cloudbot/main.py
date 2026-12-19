@@ -30,6 +30,20 @@ log = logging.getLogger("cloudbot")
 
 TICK_S = 5.0
 VOICE_DEADLINE_S = 40.0
+VOICE_FRESH_S = 180.0          # 对局结束超过这么久就不念了（云端发现结束可能比客户端晚；人早散了 / 开下一局了）
+POSTED, GUILD_POSTED = "posted", "guild_posted"
+
+
+def match_end_ms(match) -> int:
+    """MatchDto → 对局结束的 epoch 毫秒（gameEndTimestamp；没有就 gameStartTimestamp + gameDuration 秒）；都没有 → 0。"""
+    info = (match or {}).get("info") or {}
+    try:
+        end = int(info.get("gameEndTimestamp") or 0)
+        if not end and info.get("gameStartTimestamp"):
+            end = int(info["gameStartTimestamp"]) + int(info.get("gameDuration") or 0) * 1000
+        return end
+    except (TypeError, ValueError):
+        return 0
 
 
 def act_dict(a) -> dict:
@@ -294,15 +308,19 @@ class CloudBot:
         if rep.mode in ("PRACTICETOOL", "TUTORIAL"):
             return
         remake = bool((getattr(rep, "score8", None) or {}).get("remake"))
+        end_ms = match_end_ms(ready.match)
         for (guild_id, channel_id), users in sorted(ready.channels.items()):
-            ok = await loop.run_in_executor(self.work_pool, self.poster, rep, channel_id, guild_id)
-            if ok and self.cfg.voice and not remake:     # 建议 9：重开局只有一张文字卡，不进语音念
-                await self.speak(rep, guild_id, channel_id)
+            res = await loop.run_in_executor(self.work_pool, self.poster, rep, channel_id, guild_id)
+            # 2026-12-19：客户端（官方机器人模式）已经在这个服务器发过这一局 → 云端不发文字（不会有两份战报），但照样念：
+            # 官方模式的客户端自己进不了语音，以前这里一起让路，结果开着软件反而没人念。重复念靠 voice_claim 去重。
+            if (res is True or res in (POSTED, GUILD_POSTED)) and self.cfg.voice and not remake:   # 建议 9：重开局不念
+                await self.speak(rep, guild_id, channel_id, users=users, end_ms=end_ms)
 
-    def _post(self, rep, channel_id: str, guild_id: str = "") -> bool:
-        """一个语音频道发一份（和客户端同一个 bundle；中转按 match_id + 频道去重）。→ 发出去了（不含 dup）。
+    def _post(self, rep, channel_id: str, guild_id: str = "") -> str:
+        """一个语音频道发一份（和客户端同一个 bundle；中转按 match_id + 频道去重）。→ POSTED（发出去了）/ GUILD_POSTED（这个服务器里
+        客户端已经发过：不发文字，但调用方照样念）/ ""（没发出去、或这个频道已经有人发过，不念）。
         S4：带 guild_id + skip_if_guild_posted：同一服务器里客户端已经发过这一局（中转记了 dg:<服务器>:<局>）→ 中转回
-        {ok, dup: true, reason: "guild_posted"}，云端让路（不发、不念）。客户端结算时立刻发，云端最早结束后 60 秒，时序天然支持。"""
+        {ok, dup: true, reason: "guild_posted"}，云端让路（不发文字；语音照常，见 deliver）。客户端结算时立刻发，云端最早结束后 60 秒，时序天然支持。"""
         from seamstress import discord_bot
         g = self.cfg.report_settings(channel_id)
         data = discord_bot.bundle(rep, g, None, dedup=True, player_images=False)
@@ -312,23 +330,41 @@ class CloudBot:
         ok, err, info = discord_bot.post_info(g, data, players=lambda: discord_bot.player_pack(rep, g))
         if not ok:
             log.warning("对局 %s 的战报没发出去（%s）", rep.game_id, err)
-            return False
+            return ""
         if err == "duplicate":
             if info.get("reason") == "guild_posted":
-                log.info("对局 %s 这个服务器里已经有软件发过了，云端不再发", rep.game_id)
-            else:
-                log.info("对局 %s 已经有人发到这个频道了，不重复发", rep.game_id)
-            return False
+                log.info("对局 %s 这个服务器里已经有软件发过了，云端不再发文字（语音照常）", rep.game_id)
+                return GUILD_POSTED
+            log.info("对局 %s 已经有人发到这个频道了，不重复发", rep.game_id)
+            return ""
         log.info("对局 %s 的战报已发出", rep.game_id)
         if info.get("late"):
             ok2, err2 = discord_bot.upload_players(g, rep, info)
             if not ok2:
                 log.info("每人图片补发失败（%s）", err2)
-        return True
+        return POSTED
 
-    async def speak(self, rep, guild_id, channel_id) -> str:
+    def stale(self, ch, guild_id, users, end_ms) -> str:
+        """念之前的时效检查（PM 条件 2）→ 原因（不念）/ ""（照常念）：
+        对局结束超过 VOICE_FRESH_S → "stale"；这一局的人都不在这个语音频道了 → "left"；他们都已经进了下一局 → "next_game"。
+        users = None（老调用方）→ 只看时间。"""
+        if end_ms and time.time() - end_ms / 1000.0 > VOICE_FRESH_S:
+            return "stale"
+        if users is None:
+            return ""
+        here = {str(getattr(m, "id", "")) for m in getattr(ch, "members", ()) or () if not getattr(m, "bot", False)}
+        still = [str(u) for u in users if str(u) in here]
+        if not still:
+            return "left"
+        recs = [self.machine.members.get((str(guild_id), u)) for u in still]
+        if all(r is not None and r.game is not None for r in recs):
+            return "next_game"
+        return ""
+
+    async def speak(self, rep, guild_id, channel_id, users=None, end_ms=None) -> str:
         """语音播报：用这条常驻网关连接进频道念完离开（voice.play_in）。同一服务器同一时间只播一个。
-        env 里填了 DeepSeek / Azure 密钥 → AI 版（voice.cloud_clip；出错这一局退回经典版），否则经典版（espeak-ng）。"""
+        env 里填了 DeepSeek / Azure 密钥 → AI 版（voice.cloud_clip；出错这一局退回经典版），否则经典版（espeak-ng）。
+        users / end_ms（可选）：这一局在这个频道里的成员、对局结束的 epoch 毫秒 → 合成前和进频道前各查一次 `stale`。"""
         from seamstress import discord_bot, voice
         guild = self.client.get_guild(int(guild_id))
         ch = guild.get_channel(int(channel_id)) if guild else None
@@ -336,9 +372,17 @@ class CloudBot:
             return "no_channel"
         if not any(not getattr(m, "bot", False) for m in getattr(ch, "members", ()) or ()):
             return "empty"                              # 人都走了：不进去对着空频道念
+        why = self.stale(ch, guild_id, users, end_ms)
+        if why:
+            log.info("对局 %s 不念（%s）", rep.game_id, why)
+            return why
         lock = self.voice_lock.setdefault(str(guild_id), asyncio.Lock())
         loop = asyncio.get_running_loop()
         async with lock:
+            why = self.stale(ch, guild_id, users, end_ms)   # 等锁 / 合成期间可能过了时限或人走了
+            if why:
+                log.info("对局 %s 不念（%s）", rep.game_id, why)
+                return why
             g = self.cfg.report_settings(channel_id)
             try:
                 script, clip, settle = await loop.run_in_executor(self.work_pool, voice.cloud_clip, g, rep, self.ai_usage())

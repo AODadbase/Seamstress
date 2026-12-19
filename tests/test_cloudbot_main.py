@@ -156,11 +156,11 @@ def test_post_uses_the_relay_with_the_official_bot_and_dedup(monkeypatch):
     monkeypatch.setattr(D, "post_info", fake_post_info)
     bot = M.CloudBot(cfg(), lib=fake_lib(), riot=FakeRiot(), links=FakeLinks({}))
     rep = adapter.build_report(FIX["match"], FIX["timeline"], [PA])
-    assert bot._post(rep, str(VC)) is True
+    assert bot._post(rep, str(VC)) == M.POSTED
     assert seen["data"]["match_id"] == "5300000001" and seen["data"]["channel_id"] == str(VC)
     assert D.auth_header(seen["g"]) == "Bot " + "t" * 30
     monkeypatch.setattr(D, "post_info", lambda *a, **k: (True, "duplicate", {}))
-    assert bot._post(rep, str(VC)) is False
+    assert bot._post(rep, str(VC)) == ""
 
 
 def test_speak_reuses_the_gateway_connection():
