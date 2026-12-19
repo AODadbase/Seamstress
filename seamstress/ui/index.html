@@ -269,7 +269,7 @@ header::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;ba
 main{flex:1;display:flex;min-height:0}
 .content{flex:1;overflow-y:auto;padding:22px 26px 40px}
 ::-webkit-scrollbar{width:8px}::-webkit-scrollbar-thumb{background:rgba(255,255,255,.1);border-radius:4px}
-.group{margin-bottom:26px;animation:rise .5s both}
+.group{margin-bottom:26px}
 @keyframes rise{from{opacity:0;transform:translateY(12px)}}
 .group h2{display:flex;align-items:center;gap:12px;font-size:var(--fs-md);font-weight:var(--fw-semibold);letter-spacing:.4em;color:var(--g);margin-bottom:12px}
 .group h2 svg{width:60px;height:14px;flex:none}
@@ -282,7 +282,7 @@ main{flex:1;display:flex;min-height:0}
 
 .card{--c:var(--gold);position:relative;padding:16px 16px 14px;border-radius:14px;overflow:hidden;
   background:linear-gradient(150deg,color-mix(in srgb,var(--c) 14%,var(--panel2)),var(--panel) 70%);
-  transition:transform .2s,box-shadow .3s;animation:rise .45s both}
+  transition:transform .2s,box-shadow .3s}   /* 入场不再是每次重画都播的 CSS rise：见 sceneCardsIn（R-007 PR C） */
 /* WS2：卡片上不叠 backdrop-filter（SKILL §2.3）。放歌时 #flow 每帧都变，十几张卡每帧各模糊一次背景 = 全应用掉帧；改成不透明一点的底 */
 .card{background:linear-gradient(150deg,color-mix(in srgb,var(--c) 14%,var(--panel2)),var(--panel) 70%),rgba(10,15,36,.5)}
 .card::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;
@@ -530,9 +530,6 @@ html.boot[data-motion=full] body>:not(#splash){visibility:hidden}
 /* 显形那一刻（.boot → .unboot，启动画面移除时撤掉）：visibility 会继承，带 transition（all / visibility）的后代会各自起一个
    主线程过渡——4× 降速实测约 70 个，幕布分开的 900ms 里每帧重算样式（卡顿的主因）。显形这一次不起过渡 */
 html.unboot *,html.unboot *::before,html.unboot *::after{transition:none!important}
-/* 幕布盖着时渲染出来的分组 / 卡片：入场 rise 立刻到终态（只改时长，不改动画名——显形时不会重播）。4× 降速实测卡片 ~1.3s 才渲染，
-   17 张带 backdrop-filter 的卡片 rise 正好落在幕布分开那 900ms，每帧重算模糊 */
-html.boot[data-motion=full] :is(.group,.card){animation-duration:0s}
 
 /* ================= 裁缝主题：柔蓝 + 白 + 蕾丝 + 缎带 + 布纹（原创） ================= */
 /* 原第二个 :root（柔蓝蕾丝调）已并入文件顶部唯一的 :root（U1） */
@@ -2302,20 +2299,33 @@ async function loadMoments() {
   const groups = await api('moments');
   GROUPS = groups;
   const box = $('#groups'); box.querySelectorAll(':scope > .group').forEach(g => g.remove());   // 2.2：主角条（#mstrip，music.js）留着
-  let delay = 0;
   for (const g of groups) {
     const sec = el('section', 'group'); sec.style.setProperty('--g', GCOLOR[g.group] || '#E8C77A');
     const h = el('h2');
     h.innerHTML = '<svg class="bow" viewBox="0 0 26 20"><path d="M13 10 C6 0 0 2 1 10 C0 18 6 20 13 10Z" fill="#FFB3CF"/><path d="M13 10 C20 0 26 2 25 10 C26 18 20 20 13 10Z" fill="#FFC9DD"/><path d="M13 10 l-4 9 3-1 1 2zM13 10 l4 9 -3-1 -1 2z" fill="#F08DB4"/><circle cx="13" cy="10" r="3" fill="#FFE3EE"/></svg>';
     h.append(el('span', 'rb', t('grp_' + g.group))); sec.append(h);
     const cards = el('div', 'cards');
-    for (const m of g.items) { moments[m.id] = m; const c = card(m); c.style.animationDelay = (delay += 0.03) + 's'; cards.append(c); }
+    for (const m of g.items) { moments[m.id] = m; cards.append(card(m)); }
     sec.append(cards); box.append(sec);
   }
   markActive();
+  if (cardsIntro) sceneCardsIn();
   if (window.MUSIC) MUSIC.onCards();
   if (target) renderDrawer();     // 抽屉开着时（比如刚放了塔罗）同步“当前”那一行
 }
+// R-007 PR C（V4.1 §7）：场景卡入场逐张错开 --stagger-card，最多 10 张（第 11 张起和第 10 张同时），每张 --d-enter-page --ease-out，
+// opacity + 8px 上移。只在"进场"时播：首次载入（启动幕布盖着时不播——幕布分开就是入场）、先退后进切回配乐页（跟页面进场同一起点
+// --d-enter-page-delay）。数据刷新重画（换语言、设场景、塔罗…）不播（原来每次重画都整页 rise 一遍）。只有 full；lite 跟着页面淡入，off 瞬时。
+let cardsIntro = !document.documentElement.classList.contains('boot');
+function sceneCardsIn(base = 0) {
+  cardsIntro = false;
+  if (MO.level() !== 'full') return;
+  [...$('#groups').querySelectorAll('.card')].forEach((c, k) => c.animate([{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}],
+    {duration: MO.D.enterPage, delay: base + Math.min(k, 9) * MO.D.staggerCard, easing: MO.EC.out, fill: 'backwards'}));
+}
+document.addEventListener('nav:change', e => {
+  if (e.detail && e.detail.page === 'music' && window.NAV && ['click', 'fade'].includes(NAV.lastTier)) sceneCardsIn(MO.D.enterPageDelay);
+});
 function card(m) {
   const c = el('div', 'card'); c.id = 'card-' + m.id; c.style.setProperty('--c', COLOR[m.id] || '#E8C77A');
   if (target === m.id) c.classList.add('target');
