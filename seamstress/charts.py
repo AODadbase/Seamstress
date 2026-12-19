@@ -52,6 +52,7 @@ REPORT_THEMES = {
             "mist": "#F0F2F4"},
 }
 _THEME = contextvars.ContextVar("report_theme", default="gwen")
+_TINT = contextvars.ContextVar("report_tint", default=None)       # 一小段里临时换几个色值（钻石主角行的字画在浅色标上，见 use_tint）
 
 
 def theme_name() -> str:
@@ -68,10 +69,24 @@ def use_theme(name: str | None):
         _THEME.reset(tok)
 
 
+@contextlib.contextmanager
+def use_tint(colors: dict | None):
+    """with charts.use_tint({"text": "#…", …}): … —— 这一段里这几个色值临时换掉（不是主题：只给钻石主角行用，
+    report_diamond 的称号自己给色值；None = 不换）。"""
+    tok = _TINT.set(dict(colors) if colors else None)
+    try:
+        yield
+    finally:
+        _TINT.reset(tok)
+
+
 class _Style(dict):
     """REPORT_STYLE：普通 dict，只是顶层色值先看当前主题的覆盖表。"""
 
     def __getitem__(self, k):
+        o = _TINT.get()
+        if o and k in o:
+            return o[k]
         t = REPORT_THEMES.get(_THEME.get())
         if t and k in t:
             return t[k]
@@ -1135,16 +1150,29 @@ def _frame_kind(key: tuple, prev: tuple) -> str:
 
 
 def _sig_key(t) -> tuple | None:
-    """时间线条目的第二项是 ("sig", kind, p) → (kind, p)：钻石画布标志性瞬间的进度（kind "m" = 主瞬间，"e" = 雷达转回
-    第一名时的呼应；③a 期）。否则 None（字标扫光进度 / 没有）。"""
+    """时间线条目的第二项是 ("sig", kind, p[, who]) → (kind, p[, who])：钻石画布标志性瞬间的进度（kind "m" = 主瞬间，
+    "e" = 雷达转回第一名时的呼应，"r" = 雷达轮到 who 这个持有者时他那一行的小动效；③ 期）。否则 None（字标扫光进度 / 没有）。"""
     return t[1:] if isinstance(t, tuple) else None
+
+
+def _sig_events(plan: list) -> dict:
+    """一圈里各种事件各播了几次（连着的同一种算一次）：{"m", "e", "r"}。"""
+    out = {"m": 0, "e": 0, "r": 0}
+    prev = None
+    for _e, t, _d in plan:
+        k = _sig_key(t)
+        tag = (k[0],) + tuple(k[2:]) if k else None
+        if tag and tag != prev:
+            out[tag[0]] += 1
+        prev = tag
+    return out
 
 
 class SigError(Exception):
     """标志性瞬间的某一帧画不出来（_motion_gif：这张卡不播瞬间，雷达轮换和字标扫光照常）。"""
 
 
-def sig_plan(plan: list, cfg: dict | None, sg) -> list:
+def sig_plan(plan: list, cfg: dict | None, sg, order: list | None = None) -> list:
     """把钻石画布的标志性瞬间排进时间线。cfg = 这一档怎么播（{"m", "step", "echo"}，见 report_diamond.SIG）；None → 原样
     （不播，卡停在静态图上的落定状态）。首帧永远是静态图，动的东西都作用在落定状态上、播完回到落定状态：
     - 主瞬间：第一名那一段里字标扫完之后先停 sg.gap ms，再播 m 帧（每帧 step ms，进度 j / (m + 1)）。同一时刻只让一个
@@ -1158,7 +1186,22 @@ def sig_plan(plan: list, cfg: dict | None, sg) -> list:
     own = {0: 1.0}
     out = list(plan)
     m, step = cfg["m"], cfg["step"]
+    rows_ = set(getattr(sg, "rows", ()) or ()) if cfg.get("rows") else set()
+    if rows_ and order:                                        # 行内小动效：雷达落到某个持有者身上之后，他那一行动 sg.row_n 帧
+        rn, j = sg.row_n, 0
+        while j < len(out):
+            e, t, d = out[j]
+            if (t is None and len(e) == 1 and e != own and (j == 0 or out[j - 1][0] != e)
+                    and order[next(iter(e))] in rows_ and d >= 2 * step + rn * step + sg.tail):
+                who = order[next(iter(e))]
+                out[j:j + 1] = ([(e, None, 2 * step)] + [(e, ("sig", "r", q / (rn + 1), who), step) for q in range(1, rn + 1)]
+                                + [(e, None, d - (2 + rn) * step)])
+                j += rn + 1
+            j += 1
+    main = getattr(sg, "main", True)
     i = next((i for i, (e, t, _d) in enumerate(out) if e == own and t is None and (i + 1 == len(out) or out[i + 1][0] != own)), None)
+    if not main:
+        return out
     if i is not None and m > 0:
         d = out[i][2]
         if d >= sg.gap + m * step + sg.tail:
@@ -1237,7 +1280,7 @@ def _motion_gif(cv: "_Cv", budget: int = MAX_BYTES):
             n_sig = len(st) - 1                                # 第 1…n_sig 档只减标志性瞬间（n_sig = 不播），雷达 / 扫光原样
         plans = [spin_plan(len(order), c["tr"], c["sweeps"], c["sweep_n"], bool(mk)) for c in tiers]
         if sg:
-            plans = [sig_plan(p, c.get("sig"), sg) for p, c in zip(plans, tiers)]
+            plans = [sig_plan(p, c.get("sig"), sg, order) for p, c in zip(plans, tiers)]
         return tiers, plans, n_sig
     tiers, plans, n_sig = ladder(sg)
     last = len(tiers) - 1
@@ -1263,7 +1306,8 @@ def _motion_gif(cv: "_Cv", budget: int = MAX_BYTES):
             sc = cfg.get("sig") or {}
             played = {k[0] for k in (_sig_key(t) for _e, t, _d in plan) if k}
             info.update(plan=max(0, pi - n_sig), sig=sc.get("m", 0) if "m" in played else 0,
-                        echo=sc.get("echo") if "e" in played else None, tr=cfg["tr"])
+                        echo=sc.get("echo") if "e" in played else None, tr=cfg["tr"], sig_tier=min(pi, n_sig),
+                        events=_sig_events(plan))
             if sig_error:
                 info["sig_error"] = True
         if data and size <= budget:
@@ -1375,7 +1419,7 @@ def _gif_encode(cv: "_Cv", plan: list, order: list, scale: int, kinds: list | No
 
     def sig_make(key):                                         # 标志性瞬间某一帧改到的几小块：[((x, y) 导出像素, RGB)]
         try:
-            return list(sg.patches(key[0], key[1], scale))
+            return list(sg.patches(key[0], key[1], scale, *key[2:]))
         except Exception as ex:
             raise SigError(f"{sg.tid} {key}") from ex
     if sg and len(sks) > 1 and RADAR_WORKERS > 1:              # 各帧和雷达状态一起放进工作线程画（缩放不占 GIL）
@@ -1633,79 +1677,101 @@ def _rows_rift(cv: _Cv, rows: list, y0: float, g: dict, lang: str, n_all: int = 
     title_r = math.floor(g["score_r"] - rw - 14)
     face0 = cv.face
     # 英雄名优先 + 同列对齐：先量出整张卡里最挤的那一行胶囊要右移多少，所有带胶囊的行一起移，文字起点仍在同一列。
+    # 每一行实际用的版式：有短评 = 三层；钻石画布主人那一行是称号自己的版式（g["hero"]，③ 期第 3 轮；没有 = 原样）
+    qs = {}
+    for r in rows:
+        cm = str(r.get("comment") or "").strip() if g.get("three") and r["scored"] else ""
+        q = dict(g, **g["three"]) if cm else g
+        if g.get("hero") and r["scored"]:
+            q = _row_hero(cv, r, q, bool(cm), g, lang) or q
+        qs[id(r)] = (cm, q)
     cap_x = g.get("title_x")
     if cap_x is not None:
         for r in rows:
             title = r["title"] if r["scored"] else ""
             cap = title and _capsule_layout(cv, g, r, title, xs, title_r - g["title_x"])
             if cap:
-                cap_x = max(cap_x, _left_ink(cv, g, r, lang, scope, title_r)[4] + g.get("cap_gap", CAP_GAP) + cap["left"])
+                cap_x = max(cap_x, _left_ink(cv, qs[id(r)][1], r, lang, scope, title_r)[4] + g.get("cap_gap", CAP_GAP) + cap["left"])
     y = y0
     gap = g["gap"]
     for r in rows:
-        cm = str(r.get("comment") or "").strip() if g.get("three") and r["scored"] else ""
-        q = dict(g, **g["three"]) if cm else g
+        cm, q = qs[id(r)]
         row, gap = q["row"], q["gap"]
+        sm = q["sm"]                                          # 钻石主角行的名字大一号（唯一的字号例外，见 report_diamond）
         face = cv.cloth(g["cloth"][0], y, g["cloth"][1], y + row) if g.get("cloth") else face0
         first = r["scored"] and r["rank"] == 1 and slot is None
         d = g.get("dims")
         has_bars = bool(d and r["mine"] and r["scored"])      # 维度条版：评分缝线下面两列维度条，行随之变高（没计分的行不画、不加高）
-        full = q["y_seam"] + d["dy"] + dims_height(d) + d["pad"] if has_bars else row
+        ddy, dpad = (q.get("dims_dy", d["dy"]), q.get("dims_pad", d["pad"])) if d else (0, 0)
+        full = q["y_seam"] + ddy + dims_height(d) + dpad if has_bars else row
         deco = (g.get("deco") or {}).get(id(r)) if r["scored"] else None
-        if deco:                                              # 钻石画布主人那一行：字底下的构造（铭牌）。之后这一行按它的面色预混
+        dface = None
+        if deco:                                              # 钻石行：字底下的构造（铭牌 / 垫板 / 名字的底托）。之后这一行按它的面色预混
             under = _row_under(cv, {"row": r, "box": (g["rank_cx"] - 12, y, g["score_r"], y + full), "info": (y, y + row),
-                                    "rank_cx": g["rank_cx"], "strip": g.get("strip") or (g["name_x"], g["name_x"])},
+                                    "rank_cx": g["rank_cx"], "strip": g.get("strip") or (g["name_x"], g["name_x"]), "q": q,
+                                    "y": y, "full": full, "three": bool(cm), "lang": lang, "title_r": title_r, "cap_x": cap_x,
+                                    "name_w": cv.ty.width(_left_ink(cv, q, r, lang, scope, title_r)[0], sm,
+                                                          weight=REPORT_FONTS["name_weight"])},
                                deco, g["capsule"]["lose"])
             if under:
-                face = cv.face = under
-        if slot is not None:
-            if r is rows[0]:
-                cv.text(g["rank_cx"], y + q["y1"], str(slot), md, gold if slot == 1 else text, "num", 600, "m")
-        else:
-            rk = str(r["rank"]) if r["scored"] else "–"
-            cv.text(g["rank_cx"], y + q["y_rank"], rk, md, gold if first else (text2 if r["scored"] else muted), "num", 600, "m")
-        if r.get("color") and r["scored"] and g.get("strip"):   # 身份色条：只跨名字 + 英雄两层，不跨短评；整行 / 名字不染色
-            cv.rect(g["strip"][0], y + q["y1"] - sm / 2 - 1, g["strip"][1], y + q["y2"] + xs / 2 + 1, cv.c(r["color"]))
-        foe = scope == "all" and not r["mine"]
-        nx = g["name_x"]
-        name, alt, champ_s, tag_w, _ = _left_ink(cv, g, r, lang, scope, title_r)
-        w = cv.text(nx, y + q["y1"], name, sm, muted if alt else (cv.c("gwen_hi") if r["me"] else (text2 if foe else text)), weight=nwt)
-        if r["me"]:
-            _me_tag(cv, nx + w + 6, y + q["y1"], tx["me"], xs, g["tag_h"], face)
-        cv.text(nx, y + q["y2"], champ_s, xs, muted)
-        title = r["title"] if r["scored"] else tx["unscored"]
-        if title:
-            tx_ = g["title_x"]
-            cap = _capsule_layout(cv, g, r, title, xs, title_r - tx_)
-            if cap and cap_x > tx_:
-                # 整卡统一右移（见循环前）：称号少用一点宽度，重新折行，放不下末尾 …
-                tx_ = cap_x
-                cap = _capsule_layout(cv, g, r, title, xs, title_r - tx_)
-            lines = cap["lines"] if cap else _wrap2(ty, title, xs, title_r - g["title_x"])
-            cys = [y + cy for cy in ([q["y_mid"]] if len(lines) == 1 else [q["y1"], q["y2"]])]
-            clip = (y, y + (q["y_cm"] - q["cm_u"] / 2 if cm else row))      # 胶囊外辉只在本行、短评之上
-            if not (cap and _capsule(cv, cap, tx_, cys, g["capsule"]["lose"], clip)):
-                for ln, cy in zip(lines, cys):
-                    cv.text(g["title_x"], cy, ln, xs, text2 if r["scored"] else muted)
-        cv.text(g["score_r"], y + q["y_score"], _sc(r["total"]) if r["scored"] else "–", md,
-                gold if first else (text if r["scored"] else muted), "num", 600, "r")
-        if r["scored"] and r["trank"]:
-            cv.text(g["score_r"], y + q["y_field"], f"#{r['trank']}/{r.get('n_all') or n_all}", xs, muted, "num", anchor="r")
-        if cm:
-            _comment(cv, nx, y + q["y_cm"], cm, q["cm_u"], g["score_r"] - nx, q["cm_q"])
-        a, b, sy = g["seam_x"], g["score_r"], y + q["y_seam"]
-        track = _mix((255, 255, 255), S["line_strong_a"], face)
-        cv.line(a, sy, b, sy, track, 1)
-        xe = a
-        if r["scored"]:
-            xe = a + (b - a) * (_disp(r["total"]) - 3.0) / 13.0
+                face = cv.face = under["face"]
+                dface = under.get("dims_face")
+        with use_tint(q.get("tint")):
+            text, text2, muted, gold = cv.c("text"), cv.c("text2"), cv.c("muted"), cv.c("gold")
+            if slot is not None:
+                if r is rows[0]:
+                    cv.text(g["rank_cx"], y + q["y1"], str(slot), md, gold if slot == 1 else text, "num", 600, "m")
+            elif q.get("rank", True):                         # 钻石主角行：名次数字由称号自己的组合画（q["rank"] = False）
+                rk = str(r["rank"]) if r["scored"] else "–"
+                cv.text(g["rank_cx"], y + q["y_rank"], rk, md, gold if first else (text2 if r["scored"] else muted), "num", 600, "m")
+            if r.get("color") and r["scored"] and q.get("strip"):   # 身份色条：只跨名字 + 英雄两层，不跨短评；整行 / 名字不染色
+                cv.rect(q["strip"][0], y + q["y1"] - sm / 2 - 1, q["strip"][1], y + q["y2"] + xs / 2 + 1, cv.c(r["color"]))
+            foe = scope == "all" and not r["mine"]
+            nx = g["name_x"]
+            name, alt, champ_s, tag_w, _ = _left_ink(cv, q, r, lang, scope, title_r)
+            w = cv.text(nx, y + q["y1"], name, sm, muted if alt else (cv.c("gwen_hi") if r["me"] else (text2 if foe else text)), weight=nwt)
             if r["me"]:
-                cv.line(a, sy, xe, sy, cv.c("gwen"), 2, dash=(3, 2.4))
-            elif xe > a:
-                cv.line(a, sy, xe, sy, cv.c("silver"), 2)
-        else:
-            cv.line(a, sy, b, sy, cv.c("chalk"), 1, dash=(1.2, 3))
-        bars = _dimbars(cv, r, d, a, sy + d["dy"], face, lang) if has_bars else None
+                _me_tag(cv, nx + w + 6, y + q["y1"], tx["me"], xs, g["tag_h"], face)
+            cv.text(nx, y + q["y2"], champ_s, xs, muted)
+            title = r["title"] if r["scored"] else tx["unscored"]
+            if title:
+                tx_ = g["title_x"]
+                cap = _capsule_layout(cv, g, r, title, xs, title_r - tx_)
+                if cap and cap_x > tx_:
+                    # 整卡统一右移（见循环前）：称号少用一点宽度，重新折行，放不下末尾 …
+                    tx_ = cap_x
+                    cap = _capsule_layout(cv, g, r, title, xs, title_r - tx_)
+                lines = cap["lines"] if cap else _wrap2(ty, title, xs, title_r - g["title_x"])
+                cys = [y + cy for cy in ([q["y_mid"]] if len(lines) == 1 else [q["y1"], q["y2"]])]
+                clip = (y, y + (q["y_cm"] - q["cm_u"] / 2 if cm else row))      # 胶囊外辉只在本行、短评之上
+                if not (cap and _capsule(cv, cap, tx_, cys, g["capsule"]["lose"], clip)):
+                    for ln, cy in zip(lines, cys):
+                        cv.text(g["title_x"], cy, ln, xs, text2 if r["scored"] else muted)
+            cv.text(g["score_r"], y + q["y_score"], _sc(r["total"]) if r["scored"] else "–", md,
+                    gold if first else (text if r["scored"] else muted), "num", 600, "r")
+            if r["scored"] and r["trank"]:
+                cv.text(g["score_r"], y + q["y_field"], f"#{r['trank']}/{r.get('n_all') or n_all}", xs, muted, "num", anchor="r")
+            if cm:
+                _comment(cv, nx, y + q["y_cm"], cm, q["cm_u"], g["score_r"] - nx, q["cm_q"])
+            a, b, sy = g["seam_x"], g["score_r"], y + q["y_seam"]
+            track = _mix((255, 255, 255), S["line_strong_a"], face)
+            xe = a
+            if q.get("bar", True):                            # 钻石主角行：评分条由称号自己画（q["bar"] = False；长度仍 = 评分）
+                cv.line(a, sy, b, sy, track, 1)
+            if r["scored"]:
+                xe = a + (b - a) * (_disp(r["total"]) - 3.0) / 13.0
+                if not q.get("bar", True):
+                    pass
+                elif r["me"]:
+                    cv.line(a, sy, xe, sy, cv.c("gwen"), 2, dash=(3, 2.4))
+                elif xe > a:
+                    cv.line(a, sy, xe, sy, cv.c("silver"), 2)
+            else:
+                cv.line(a, sy, b, sy, cv.c("chalk"), 1, dash=(1.2, 3))
+        text, text2, muted, gold = cv.c("text"), cv.c("text2"), cv.c("muted"), cv.c("gold")
+        if dface is not None:
+            face = cv.face = dface                            # 维度条那一块有自己的面色（峡谷之星：铭牌下半回到深色）
+        bars = _dimbars(cv, r, d, a, sy + ddy, face, lang) if has_bars else None
         if r["me"] and slot is None:                          # 「我」的标记条：跨整行（本机维度条版连维度块一起）
             cv.rect(g["bar"][0], y, g["bar"][1], y + full, cv.c("lavender"))
         # 行装饰位（钻石 / 宗师「自己那一行」③ 期用；这里只量，不画）：整行、信息区（不含维度条）、名字墨迹右缘、维度条块、
@@ -1716,8 +1782,11 @@ def _rows_rift(cv: _Cv, rows: list, y0: float, g: dict, lang: str, n_all: int = 
                                  "spare": bars["spare"] if bars else None,
                                  # ③a 期：名字 / 名次数字的墨迹中线、总评分条（起点, 评分位置, 槽右端, y）和底槽色
                                  "name_cy": y + q["y1"], "rank_cy": y + q["y_rank"], "rank_cx": g["rank_cx"],
-                                 "bar": (a, xe, b, sy), "track": track})
-            if deco:                                          # 钻石行装饰（出错只退这一行）
+                                 "bar": (a, xe, b, sy), "track": track,
+                                 # ③ 期第 3 轮：这一行实际用的版式（钻石主角行是另一套）、行顶 / 行高、有没有短评、名字的字号
+                                 "q": q, "y": y, "full": full, "three": bool(cm), "name_u": sm, "name_x": nx, "first": first,
+                                 "lang": lang})
+            if deco:                                          # 钻石行装饰 / 主角行的名次组合（出错只退这一行）
                 _row_deco(cv, cv.row_slots[-1], deco, g["capsule"]["lose"])
         cv.face = face0
         y += full + gap
@@ -1812,6 +1881,12 @@ def radar_stack(cv: _Cv, rows: list, axes: list, geo: dict, emph: dict, lang: st
         cv.rect(x, ly - 1.5, x + cw - 6, ly + 1.5 + 1.5 * e, _mix(col, 0.7 + 0.3 * e, face))
         cv.text(x, ly + 10, str(r["rank"]) if r["scored"] else "–", xs, _mix(text, 0.5 + 0.5 * e, face) if r["scored"] else muted,
                 "num", 600)
+    rmark = getattr(cv, "radar_mark", None)                   # 钻石画布：主人那一格图例上的称号记号（report_diamond；出错不画）
+    if rmark is not None:
+        try:
+            rmark(cv, rows, lx0, ly, cw)
+        except Exception:
+            log.warning("雷达图例的称号记号出错，不画", exc_info=True)
     for i, r in enumerate(rows[:5]):
         e = emph.get(i, 0.0)
         if e <= 0.5:
@@ -2450,6 +2525,17 @@ def _skin_fallback(skin):
         return None
 
 
+def _row_hero(cv, r: dict, q: dict, three: bool, g: dict, lang: str) -> dict | None:
+    """钻石画布主人那一行的版式（report_diamond.row_hero：这一行是称号自己的模块，名字大一号、名次 / 评分条由称号画）。
+    不是主人的行 / 出错 → None（这一行按默认版式）。"""
+    try:
+        from . import report_diamond
+        return report_diamond.row_hero(cv, r, q, three, g, lang)
+    except Exception:
+        log.warning("钻石主角行的版式出错，这一行按默认版式", exc_info=True)
+        return None
+
+
 def _row_plan(rows: list) -> dict:
     """哪些行带钻石行装饰（report_diamond.row_plan）；出错 → 都不带。"""
     try:
@@ -2537,7 +2623,8 @@ def _capsule(cv: _Cv, cap: dict, x: float, cys: list, lose: bool, clip: tuple | 
         return False
 
 
-def _card_wide(rows, head, lang, curve, skin=None, dims: bool = False, team: bool = False, mark: bool = True):
+def _card_wide(rows, head, lang, curve, skin=None, dims: bool = False, team: bool = False, mark: bool = True,
+               compact: bool = False):
     """横版整卡（v6 版式 B）：页眉横跨全宽 → 左栏排名（有短评的行三层）| 右栏领先曲线。无曲线（大乱斗 / 斗魂 / 没时间线）
     → 排名占满全宽。卡底没有任何评价带。skin = 名人堂整卡皮肤（report_skin.Skin，None = 默认卡）；
     行上带 "fame" 的画名人堂胶囊（和 skin 无关：每枚胶囊跟那名玩家自己的称号走）。
@@ -2554,13 +2641,14 @@ def _card_wide(rows, head, lang, curve, skin=None, dims: bool = False, team: boo
         c_.has_mark = bool(mark)                              # 本机小窗不画结果字标（mark=False）：钻石画布也不画
         c_.row_slots = []
         c_.team_rows = rows                                   # 钻石画布：行底构造 / 行装饰在画某一行时要知道全队（谁是第一名、谁是搭档）
+        c_.compact = compact                                  # 钻石主角行不加高的版式（加高会让这张卡超过高度上限时用）
         return c_
     cv = canvas()
     cv.skin_used = skin                                       # render_card：frame 用的就是这张卡实际铺底的那张皮肤
     if not _skin_call("ground", cv, rows, head, skin=skin):   # 画了一半的底纹整张扔掉（此时画布上还没有别的）
         fb = _skin_fallback(skin)
         if fb is not None:                                    # 钻石画布出错 → 同一称号的铂金画法整卡重来
-            return _card_wide(rows, head, lang, curve, skin=fb, dims=dims, team=team, mark=mark)
+            return _card_wide(rows, head, lang, curve, skin=fb, dims=dims, team=team, mark=mark, compact=compact)
         cv = canvas()
         cv.skin_off = True                                    # 这张卡整张不带皮：render_card 不再调 frame
     cap = None
@@ -2615,6 +2703,8 @@ def _card_wide(rows, head, lang, curve, skin=None, dims: bool = False, team: boo
         extra.update(dims=d, roles=ROLE_ABBR[lang], cap_gap=CAP_GAP_DIMS)
         if cap and team and mark and not arena:               # ③a 期：钻石胶囊母题 + 行装饰，只在 Discord 横版整卡（斗魂、本机小窗除外）
             extra.update(motif=True, deco=_row_plan(rows))
+            if extra["deco"]:
+                extra["hero"] = "compact" if compact else True
             cv.diamond_layers = bool(extra["deco"]) or getattr(cv, "diamond_layers", False)
     mine = [r for r in rows if r["mine"]]
     if arena:
@@ -2647,7 +2737,9 @@ def _card_wide(rows, head, lang, curve, skin=None, dims: bool = False, team: boo
                       "y1": y_them - 17, "y_them": y_them, "y_axis": y_axis, "needle": w["needle"], "end_gap": 6, "tick": 6,
                       "lw": (2.4, 2), "short_ev": lang != "zh", "unit_x": None, "lane_gap": 6, "team": team}, lang)
         if d:
-            ybot = max(ink_y, _team_radar(cv, mine, d["axes"], lang, cl, xr, ybot + d["radar_gap"]))
+            rb = _team_radar(cv, mine, d["axes"], lang, cl, xr, ybot + d["radar_gap"])
+            cv.col_ink = {"left": ink_y, "right": rb}         # 两栏各自的墨迹底（钻石画布的卡底构造挑空的那一栏放）
+            ybot = max(ink_y, rb)
             cv.line(w["seam_x"], y0, w["seam_x"], ybot, cv.a("white", S["line_a"]), 1)
         ink_y = ybot
     elif d:                                                   # 维度条版、没有曲线（大乱斗）：右栏 = 雷达 + 各维本队最高
@@ -2655,14 +2747,19 @@ def _card_wide(rows, head, lang, curve, skin=None, dims: bool = False, team: boo
         ink_y = _rows_rift(cv, rows, y0, dict(_geo_wide(xl, col_r, False), **extra), lang, n_all)
         yy = _team_radar(cv, mine, d["axes"], lang, cl, xr, y0 + 7)
         yy = _best_list(cv, mine, d["axes"], lang, cl, xr, yy + 30)
+        cv.col_ink = {"left": ink_y, "right": yy}
         ink_y = max(ink_y, yy)
         cv.line(w["seam_x"], y0, w["seam_x"], ink_y, cv.a("white", S["line_a"]), 1)
     else:
         ink_y = _rows_rift(cv, rows, y0, dict(_geo_wide(xl, xr, True), **extra), lang, n_all)
     h = math.ceil(ink_y + 12)
+    lim_h = d["max_h"] if d else w["max_h"]
+    if h > lim_h and getattr(cv, "hero_grow", 0) and not compact:
+        # 钻石主角行加高把这张卡顶过了高度上限：主角行改用不加高的版式重排（不能因为称号层丢短评 / 丢整张卡）
+        return _card_wide(rows, head, lang, curve, skin=skin, dims=dims, team=team, mark=mark, compact=True)
     foot = getattr(cv, "foot", 0)                             # 钻石画布要在卡底多留的一截（远古之怒的下摆）：放得下才留
     if foot:
-        if h + foot <= (d["max_h"] if d else w["max_h"]):
+        if h + foot <= lim_h:
             h += math.ceil(foot)
         else:
             cv.foot = 0
@@ -2799,6 +2896,8 @@ def render_card(rows: list, head: dict | None, lang: str = "zh", curve: dict | N
             return None
         if nxt is None:
             break
+    if getattr(cv, "diamond_layers", False):                   # 钻石层：瞬间 / 行内小动效收成 cv.sig，落在哪个状态写回 info
+        _diamond_finish(cv, w, h, info)
     if not (motion and info is not None):
         return _framed(cv, w, h, cut)
     # 有动图：静态 PNG 的编码放在旁边线程，和动图编码同时做（出卡提速；两份结果都和顺序做逐字节相同）
@@ -2829,6 +2928,18 @@ def render_card(rows: list, head: dict | None, lang: str = "zh", curve: dict | N
         if motion == "gif":
             info["gif"] = gi
     return png
+
+
+def _diamond_finish(cv, w: float, h: float, info: dict | None) -> None:
+    try:
+        from . import report_diamond
+        report_diamond.finish(cv, w, h)
+        if info is not None and getattr(cv, "dstate", None):
+            info["diamond_state"] = cv.dstate["state"]
+            info["diamond_notes"] = list(cv.dstate["notes"])
+    except Exception:
+        log.warning("钻石层收尾出错：这张卡不播标志性瞬间", exc_info=True)
+        cv.sig = None
 
 
 def _without_diamond(asked: tuple, lang, curve, layout, comments, skin, dims, me_mark, mark, gif_budget):

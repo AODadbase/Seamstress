@@ -1,0 +1,647 @@
+"""铂金 / 钻石战报基座的公共件（hof-report-skins/phase3/base/BASE.md）：开关、颜色和金色规则、局部超采样的小图层、
+沿路径取点、指名金属的外框、动图里「落定状态上动一截」的切块、瞬间的协议。每个称号自己的东西在同目录的 hf_*.py 里。
+只用 Pillow（CI 不装 numpy）。"""
+from __future__ import annotations
+
+import contextlib
+import contextvars
+import dataclasses
+import math
+from typing import Callable
+
+from .. import charts, title_visual as V
+from .. import report_skin as RS
+
+# ---------------------------------------------------------------- 开关（PM 12-19：钻石画布不得早于宗师上线）
+# 钻石四层（胶囊母题、行装饰、画布、标志性瞬间）和铂金基座的两件新东西（胶囊冲孔、左页边的家族边带）全部读这一个开关。
+# 默认关：关着时任何出图都不进本目录的画法，和 main 逐字节相同（有测试）。开关本身在包的 __init__ 里（ENABLED）。
+_SUSPEND = contextvars.ContextVar("diamond_suspend", default=False)
+
+
+@contextlib.contextmanager
+def suspended():
+    """这一段里按「开关关着」出图（charts.render_card：称号层把动图挤出默认档时，整张卡退回不带这些层的画法）。"""
+    tok = _SUSPEND.set(True)
+    try:
+        yield
+    finally:
+        _SUSPEND.reset(tok)
+
+
+GOLD = charts._rgb(charts.S["gold"])
+WHITE = (255, 255, 255)
+SS = 2                                              # 小图层再超采样 2 倍（画布本身已是导出的 2 倍）→ 导出后 4 × 4 抗锯齿
+_mix = RS._mix
+DEEP = RS.DEEP
+_W = charts.S["wide"]
+H0 = RS.HEAD["h"]
+
+# 外框（u；都落在导出整像素上：1/3u = 1 px）：外暗线 → 3u 金属倒角带 → 暗槽 → 称号色嵌线
+FRAME = {"dark": 2 / 3, "bevel": 3.0, "groove": 1 / 3, "hair": 1 / 3}
+FW = sum(FRAME.values())                            # 外框总宽
+# 版式里和称号构造对齐的几条线：都从 charts 的几何推，不写死（REVIEW2 C6）
+GEO = charts._geo_wide(_W["margin"][0], _W["rank_col"][1], False)
+RANK_CX = GEO["rank_cx"]                            # 名次数字的中线
+STRIP = GEO["strip"]                                # 身份色条 (x0, x1)
+NAME_X = GEO["name_x"]                              # 名字 / 评分条 / 维度条的左缘
+COL_R = _W["rank_col"][1]                           # 左栏右缘（评分右对齐到这里）
+DIV_X = _W["seam_x"]                                # 分栏线
+LANE = (FW, RANK_CX - 7.0)                          # 左页边：外框内沿到名次数字墨迹左边
+LANE_X = (LANE[0] + LANE[1]) / 2 + .5
+PANEL_X = (FW + 1 / 3, COL_R + 6.0)                 # 主角行的面（铭牌 / 垫板）左右缘：外框内沿到分栏线前
+
+# 评分条 / 行装饰的颜色离金色（「本队该维最高」）太近时改用 ink：OKLab ΔE < de，或色相差 < hue°
+GOLD_NEAR = {"de": .15, "hue": 40.0}
+# 标志性瞬间（动图）：gap = 字标扫完之后停多久再播；tail = 播完之后这一段至少还剩多久；echo_n = 呼应几帧；row_n = 雷达轮到
+# 某个持有者时他那一行的小动效几帧（≤ 6）。tiers = 体积超限时依次降到的档：m = 主瞬间几帧、step = 每帧 ms、echo = 呼应
+# （"owner" = 只在雷达转回第一名之前；"every" = 每次换人之前）、rows = 播不播行内小动效；None = 整个不播，卡停在落定状态。
+# rich = 预算 ≥ rich_at 字节时最前面多的一档（24 帧 + 每次换人都呼应 + 行内小动效；一圈 ≥ 4 次事件）。pad = 每帧切块四周多带的 u
+SIG = {"gap": 900, "tail": 400, "echo_n": 6, "row_n": 5,
+       "tiers": ({"m": 12, "step": 80, "echo": "owner", "rows": True}, {"m": 12, "step": 80, "echo": None, "rows": False},
+                 {"m": 8, "step": 120, "echo": None, "rows": False}, None),
+       "rich": {"m": 24, "step": 40, "echo": "every", "rows": True}, "rich_at": 3 * 512 * 1024, "pad": 2}
+
+
+@dataclasses.dataclass(frozen=True)
+class Moment:
+    """标志性瞬间的协议：charts.sig_plan / _motion_gif / _gif_encode 只认这几个字段。
+    patches(kind, p, scale, who=None) → [((x, y) 导出像素, RGB 图)]：kind = "m"（主瞬间）/ "e"（呼应）/ "r"（who 这个人
+    那一行的小动效，who = 雷达里的行序号），p ∈ (0, 1) 是进度；返回这一帧相对落定状态改到的几小块。p → 0 / 1 时必须回到
+    落定状态（帧 0 = 静态图，不擦掉重画）。main = 有没有主瞬间和呼应（只有行内小动效的卡没有）；rows = 哪些行有小动效。"""
+    tid: str
+    patches: Callable
+    tiers: tuple
+    rich: dict
+    rich_at: int
+    gap: int
+    tail: int
+    echo_n: int
+    row_n: int = 5
+    main: bool = True
+    rows: tuple = ()
+    mate: object = None
+
+
+_MOMENT_SIG = ("tiers", "rich", "rich_at", "gap", "tail", "echo_n", "row_n")
+
+
+def moment(tid: str, patches: Callable, **kw) -> Moment:
+    return Moment(tid=tid, patches=patches, **{n: SIG[n] for n in _MOMENT_SIG}, **kw)
+
+
+def ease(t: float) -> float:
+    """缓入缓出（smootherstep）：首尾速度为 0。"""
+    t = max(0.0, min(1.0, t))
+    return t * t * t * (t * (t * 6 - 15) + 10)
+
+
+def span(p: float, a: float, b: float) -> float:
+    """p 落在 [a, b] 里的进度（0–1，线性）。"""
+    return max(0.0, min(1.0, (p - a) / (b - a))) if b > a else float(p >= b)
+
+
+def bump(p: float, a: float, b: float) -> float:
+    """p 在 [a, b] 里从 0 涨到 1 再落回 0（两头速度为 0）。"""
+    return math.sin(math.pi * span(p, a, b)) ** 2
+
+
+def spring(t: float, k: float = 2.5, damp: float = 4.0) -> float:
+    """被拉一下松手：t = 0 时 1，带着衰减来回摆到 0（机械动件的回弹）。"""
+    t = max(0.0, min(1.0, t))
+    return math.cos(2 * math.pi * k * t) * math.exp(-damp * t) * (1 - t)
+
+
+# ---------------------------------------------------------------- 颜色
+def lch(L: float, C: float, h: float) -> tuple:
+    return V.from_oklab(L, C * math.cos(math.radians(h)), C * math.sin(math.radians(h)))
+
+
+def to_lch(c: tuple) -> tuple:
+    L, a, b = V.to_oklab(c)
+    return L, math.hypot(a, b), math.degrees(math.atan2(b, a)) % 360
+
+
+def delta_e(a: tuple, b: tuple) -> float:
+    """OKLab 欧氏色差。"""
+    return math.dist(V.to_oklab(a), V.to_oklab(b))
+
+
+def hue(c: tuple) -> float:
+    return to_lch(c)[2]
+
+
+def gold_like(c: tuple) -> bool:
+    """这个颜色会不会被读成金色维度条：对 S["gold"] 的 OKLab ΔE < .15，或色相差 < 40°。"""
+    dh = abs(hue(c) - hue(GOLD)) % 360
+    return delta_e(c, GOLD) < GOLD_NEAR["de"] or min(dh, 360 - dh) < GOLD_NEAR["hue"]
+
+
+def row_colors(tok: dict) -> dict:
+    """排在金色维度条旁边的线迹（评分条、行里的记号）用的颜色。body = 主体：称号 accent；accent 离金色太近（gold_like）→ 改用
+    ink（浅色），accent 只留在端点上。second = 双股线迹的另一股：同色往 enamel 压深。
+    这条规则只管数据旁边的线；页眉和页边的构造（绳、下摆）不归它管（REVIEW2 bug 3）。"""
+    near = gold_like(tok["accent"])
+    body = tok["ink"] if near else tok["accent"]
+    return {"body": body, "second": _mix(body, tok["enamel"], .62), "end": tok["accent"], "near_gold": near}
+
+
+def snap(c: tuple) -> tuple:
+    """大面积底色的每个通道都落在 4 的倍数上。Pillow 往固定调色板上量化时按每通道 6 位（4 级一格）查最近色：缩小出来的字边
+    会带一圈比底色高 1–3 级的像素，底色在格子底部时它们和底色同格、并成一个色号；否则掉进隔壁格，每个字边多出一圈色号变化
+    （实测整卡 GIF 第 0 帧差 10–20 KB）。"""
+    return tuple(v - v % 4 for v in c)
+
+
+def grey(c: tuple) -> float:
+    """Pillow "L" 的灰度（遮罩灰度验收按它量）。"""
+    return .299 * c[0] + .587 * c[1] + .114 * c[2]
+
+
+# 外框金属：每个称号指名一种（title_visual.DIAMOND[…].metal），不拿金色和称号色取平均
+METAL = {"platinum": (0xE2, 0xE9, 0xF4), "rose_gold": (0xE8, 0xB0, 0xA0), "bronze": (0xC8, 0x8E, 0x56)}
+
+
+def metal(tid: str, lose: bool) -> dict:
+    """外框金属的几档明暗：上 / 左亮、下 / 右暗。负场金属先压灰（保留一点色相）。"""
+    m = METAL[V.DIAMOND[tid]["metal"]]
+    if lose:
+        g = round(.3 * m[0] + .5 * m[1] + .2 * m[2])
+        m = _mix(m, (g, g, g + 6), .62)
+    return {"hi": _mix(m, WHITE, .55), "top": m, "mid": _mix(m, DEEP, .26), "low": _mix(m, DEEP, .48),
+            "lo": _mix(m, DEEP, .64), "dark": _mix(DEEP, m, .10)}
+
+
+# ---------------------------------------------------------------- 小图层（局部超采样）
+class Layer:
+    """在 img（画布分辨率 k，左上角 = 卡上的 origin u）的 box（u）里画：遮罩画在 SS 倍上，BOX 缩回后按色贴到暂存块，commit 一次贴回。"""
+
+    def __init__(self, img, k: float, box: tuple, origin: tuple = (0, 0), ss: int = SS, keep: tuple | None = None):
+        """keep = (挖空遮罩, 它左上角在卡上的画布像素坐标)：之后 paint 默认都乘上它（字形上不透明度 0）。"""
+        ox, oy = origin
+        self.img, self.k, self.ss = img, k, ss
+        self.px = (max(0, math.floor((box[0] - ox) * k)), max(0, math.floor((box[1] - oy) * k)),
+                   min(img.width, math.ceil((box[2] - ox) * k)), min(img.height, math.ceil((box[3] - oy) * k)))
+        self.size = (max(1, self.px[2] - self.px[0]), max(1, self.px[3] - self.px[1]))
+        self.s = k * ss
+        self.ux, self.uy = ox + self.px[0] / k, oy + self.px[1] / k
+        self.region = img.crop((self.px[0], self.px[1], self.px[0] + self.size[0], self.px[1] + self.size[1]))
+        self.keep = None
+        if keep is not None:
+            kx, ky = self.px[0] + round(ox * k) - keep[1][0], self.px[1] + round(oy * k) - keep[1][1]
+            self.keep = keep[0].crop((kx, ky, kx + self.size[0], ky + self.size[1]))      # 出了遮罩范围的部分 = 0（不画）
+
+    def new(self):
+        from PIL import Image, ImageDraw
+        m = Image.new("L", (self.size[0] * self.ss, self.size[1] * self.ss), 0)
+        return m, ImageDraw.Draw(m)
+
+    def pt(self, x: float, y: float) -> tuple:
+        return (x - self.ux) * self.s, (y - self.uy) * self.s
+
+    def poly(self, d, pts, fill: int = 255) -> None:
+        if len(pts) >= 3:
+            d.polygon([self.pt(x, y) for x, y in pts], fill=fill)
+
+    def stroke(self, d, pts, w: float, fill: int = 255, cap: bool = True) -> None:
+        """折线：宽 w（u），圆接头；cap = 两端补圆头。"""
+        q = [self.pt(x, y) for x, y in pts]
+        wd = max(1, round(w * self.s))
+        if len(q) > 1:
+            d.line(q, fill=fill, width=wd, joint="curve")
+        if cap and q:
+            r = wd / 2
+            for x, y in (q[0], q[-1]):
+                d.ellipse([x - r, y - r, x + r, y + r], fill=fill)
+
+    def dot(self, d, x: float, y: float, r: float, fill: int = 255) -> None:
+        cx, cy = self.pt(x, y)
+        d.ellipse([cx - r * self.s, cy - r * self.s, cx + r * self.s, cy + r * self.s], fill=fill)
+
+    def rect(self, d, x0: float, y0: float, x1: float, y1: float, fill: int = 255) -> None:
+        self.poly(d, [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], fill)
+
+    def paint(self, m, color, alpha: float = 1.0, keep=True) -> None:
+        """keep：True = 用图层自带的挖空遮罩（没有就不挖）；False = 不挖；也可以直接给一张遮罩。"""
+        from PIL import Image, ImageChops
+        if m.size != self.size:
+            m = m.resize(self.size, Image.BOX)
+        if alpha < 1:
+            m = m.point(lambda v: round(v * alpha))
+        keep = self.keep if keep is True else (None if keep is False else keep)
+        if keep is not None:
+            m = ImageChops.multiply(m, keep)
+        self.region.paste(tuple(color) + (255,), (0, 0), m)
+
+    def fill(self, pts, color, alpha: float = 1.0, keep=True) -> None:
+        """一个多边形直接上色（最常用的一步）。"""
+        m, d = self.new()
+        self.poly(d, pts)
+        self.paint(m, color, alpha, keep)
+
+    def fills(self, polys, color, alpha: float = 1.0, keep=True) -> None:
+        m, d = self.new()
+        for p in polys:
+            self.poly(d, p)
+        self.paint(m, color, alpha, keep)
+
+    def line(self, pts, w: float, color, alpha: float = 1.0, cap: bool = True, keep=True) -> None:
+        m, d = self.new()
+        self.stroke(d, pts, w, cap=cap)
+        self.paint(m, color, alpha, keep)
+
+    def commit(self) -> None:
+        self.img.paste(self.region, self.px[:2])
+
+
+class Seq:
+    """一个图层里按先后一笔压一笔地画很多小块（鳞、绳股）：直接画在一张超采样的彩色小图上（连同一张覆盖遮罩），
+    最后整张缩一次、贴一次——比每一笔建一张遮罩快一个量级，先后关系（后画的压住先画的）原样保留。"""
+
+    def __init__(self, L: Layer, bg: tuple):
+        from PIL import Image, ImageDraw
+        self.L = L
+        size = (L.size[0] * L.ss, L.size[1] * L.ss)
+        self.rgb, self.cov = Image.new("RGB", size, tuple(bg)), Image.new("L", size, 0)
+        self.d, self.dc = ImageDraw.Draw(self.rgb), ImageDraw.Draw(self.cov)
+
+    def poly(self, pts, color) -> None:
+        q = [self.L.pt(x, y) for x, y in pts]
+        self.d.polygon(q, fill=tuple(color))
+        self.dc.polygon(q, fill=255)
+
+    def commit(self, alpha: float = 1.0) -> None:
+        from PIL import Image
+        L = self.L
+        m = self.cov.resize(L.size, Image.BOX)
+        if alpha < 1:
+            m = m.point(lambda v: round(v * alpha))
+        L.region.paste(self.rgb.resize(L.size, Image.BOX), (0, 0), m)
+
+
+def redraw(cv) -> None:
+    from PIL import ImageDraw
+    cv.d = ImageDraw.Draw(cv.img)
+
+
+def layer(cv, box: tuple, keep: tuple | None = None, ss: int = SS) -> Layer:
+    return Layer(cv.img, cv.k, box, keep=keep, ss=ss)
+
+
+class Path:
+    """一条折线按弧长取点：pt(s, t) = 沿线走 s、再往左法线方向偏 t 的点（s 出了两头按端点的切线延长）。"""
+
+    def __init__(self, pts: list):
+        self.pts = pts
+        self.cum = [0.0]
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+            self.cum.append(self.cum[-1] + math.hypot(x1 - x0, y1 - y0))
+        self.total = self.cum[-1]
+
+    def frame_at(self, s: float) -> tuple:
+        """→ (x, y, 切线 tx, ty)。"""
+        cum, pts = self.cum, self.pts
+        lo, hi = 0, len(cum) - 1
+        if s <= 0:
+            i = 0
+        elif s >= self.total:
+            i = len(pts) - 2
+        else:
+            while hi - lo > 1:
+                mid = (lo + hi) // 2
+                lo, hi = (mid, hi) if cum[mid] <= s else (lo, mid)
+            i = lo
+        (x0, y0), (x1, y1) = pts[i], pts[i + 1]
+        n = (cum[i + 1] - cum[i]) or 1e-9
+        tx, ty = (x1 - x0) / n, (y1 - y0) / n
+        d = s - cum[i]
+        return x0 + tx * d, y0 + ty * d, tx, ty
+
+    def pt(self, s: float, t: float = 0.0) -> tuple:
+        x, y, tx, ty = self.frame_at(s)
+        return x + ty * t, y - tx * t
+
+    def sub(self, s0: float, s1: float, step: float = .5) -> list:
+        n = max(1, math.ceil((s1 - s0) / step))
+        return [self.pt(s0 + (s1 - s0) * i / n) for i in range(n + 1)]
+
+
+def arc(cx: float, cy: float, r: float, a0: float, a1: float, n: int = 12) -> list:
+    """圆弧上的点（角度制，y 朝下：90° 在正下方）。"""
+    return [(cx + r * math.cos(math.radians(a0 + (a1 - a0) * i / n)), cy + r * math.sin(math.radians(a0 + (a1 - a0) * i / n)))
+            for i in range(n + 1)]
+
+
+def inset(w: float, h: float, cut: float, d: float) -> list:
+    """外框剪口轮廓往里收 d（45° 剪口的两个顶点按 d·(√2 − 1) 推）。"""
+    e = d * (math.sqrt(2) - 1)
+    return [(d, d), (w - cut - e, d), (w - d, cut + e), (w - d, h - d), (d, h - d)]
+
+
+# ---------------------------------------------------------------- 底、挖空
+def ground_ref(cv, box_px: tuple):
+    """box（画布像素）里「字底下」的样子：底色平涂 + 行底下已经画的东西（铭牌、垫板；row_under 存在 cv.under_refs）。
+    行装饰和标志性瞬间拿它判断哪些像素是字。"""
+    from PIL import Image
+    ref = Image.new("RGB", (box_px[2] - box_px[0], box_px[3] - box_px[1]), tuple(cv.face))
+    for (bx, by, _bx1, _by1), im in getattr(cv, "under_refs", ()):
+        ref.paste(im, (bx - box_px[0], by - box_px[1]))
+    return ref
+
+
+def keep_mask(cv, box_px: tuple, ref=None, halo: float = 1.0):
+    """挖空遮罩（L，255 = 可以画）：box 里和底（ref，默认 ground_ref）不同的像素算「已经画了东西」，外扩 halo u 后都不许画。
+    外扩在每 u 一格的小图上做（同 report_skin._weave），不在大图上跑大核。"""
+    from PIL import Image, ImageChops, ImageFilter
+    region = cv.img.crop(box_px).convert("RGB")
+    ref = ref if ref is not None else ground_ref(cv, box_px)
+    used = ImageChops.difference(region, ref).convert("L").point(lambda v: 255 if v else 0)
+    n = max(1, round(halo))
+    small = used.resize((max(1, round(used.width / cv.k)), max(1, round(used.height / cv.k))), Image.BOX).point(lambda v: 255 if v else 0)
+    small = small.filter(ImageFilter.MaxFilter(2 * n + 1))
+    keep = ImageChops.invert(small.resize(used.size, Image.BILINEAR)).point(lambda v: 255 if v >= 250 else 0)
+    return ImageChops.multiply(keep, ImageChops.invert(used))
+
+
+def box_px(cv, box: tuple) -> tuple:
+    k = cv.k
+    return (max(0, math.floor(box[0] * k)), max(0, math.floor(box[1] * k)), min(cv.img.width, math.ceil(box[2] * k)),
+            min(cv.img.height, math.ceil(box[3] * k)))
+
+
+def note_under(cv, box: tuple) -> None:
+    """记下行底下刚画好的这一块（之后的挖空拿它当「底」）。"""
+    px = box_px(cv, box)
+    if not hasattr(cv, "under_refs"):
+        cv.under_refs = []
+    cv.under_refs.append((px, cv.img.crop(px).convert("RGB")))
+
+
+def gif_keep(cv, *colors) -> None:
+    """这张卡的动图调色板里要原样留一格的颜色（charts._gif_palette 的 extra）：称号色的细线面积小，不留格会被并成邻近的橙 / 灰。"""
+    have = getattr(cv, "gif_colors", None)
+    if have is None:
+        have = cv.gif_colors = []
+    for c in colors:
+        if tuple(c[:3]) not in have:
+            have.append(tuple(c[:3]))
+
+
+def gif_flat(cv, box: tuple, color: tuple) -> None:
+    """调色板采样时把这一块当成平涂（它的几个颜色已经用 gif_keep 留了格）：大块的暖色会让中位切分往暖色多分格。"""
+    if not hasattr(cv, "gif_flat") or cv.gif_flat is None:
+        cv.gif_flat = []
+    cv.gif_flat.append((tuple(box), tuple(color)))
+
+
+def state(cv, name: str, **more) -> None:
+    """这张卡的构造落在哪个状态（D9：完整 / 设计过的替代状态）。render_card 写进 info["diamond_state"]，替代状态记日志。"""
+    st = getattr(cv, "dstate", None)
+    if st is None:
+        st = cv.dstate = {"state": "full", "notes": []}
+    if name != "full":
+        st["state"] = name
+        st["notes"].append(dict(more, state=name))
+        charts.log.info("钻石画布走替代状态 %s %s", name, more or "")
+
+
+def soft_shadow(L: Layer, pts: list, dx: float = .6, dy: float = .9, steps: tuple = (.42, .26, .12), color: tuple = DEEP,
+                keep=True) -> None:
+    """分档的软影：同一个形往右下错开三次，越远越淡（平涂三档，不用模糊——256 色下模糊会断成色带）。先画最远的。"""
+    for i in range(len(steps), 0, -1):
+        L.fill([(x + dx * i, y + dy * i) for x, y in pts], color, steps[i - 1], keep)
+
+
+def soft_light(L: Layer, cx: float, cy: float, rx: float, ry: float, color: tuple, amt: float, steps: int = 4, keep=True) -> None:
+    """软边的一团光：几个同心椭圆由外到内一档档加亮（≥ 3 档平涂的色阶，没有硬边的亮矩形）。amt = 最里面那一档的不透明度。"""
+    for i in range(steps):
+        f = 1 - i / steps
+        m, d = L.new()
+        x, y = L.pt(cx, cy)
+        d.ellipse([x - rx * f * L.s, y - ry * f * L.s, x + rx * f * L.s, y + ry * f * L.s], fill=255)
+        L.paint(m, color, amt / steps * 1.6 if i else amt / steps, keep)
+
+
+# ---------------------------------------------------------------- 金属外框
+def frame(cv, w: float, h: float, cut: float, tid: str, tok: dict, lose: bool) -> None:
+    """金属外框：外暗线 + 3u 倒角带（每一面三道：棱线 / 带身 / 收边；上、左受光，右、下背光）+ 暗槽 + 一道称号色嵌线。
+    四个角是干净的斜接（相邻两面明暗不同，接缝自然是一条 45° 线），不另贴角饰。只画四条边带，不建整张图大小的遮罩。
+    charts 默认那道 1u 明线不再画（cv.frame_line_off）。"""
+    k = cv.k
+    mt = metal(tid, lose)
+    d0, d1 = FRAME["dark"], FRAME["dark"] + FRAME["bevel"]
+    d2 = d1 + FRAME["groove"]
+    d3 = d2 + FRAME["hair"]
+    P0, P1, P2, P3, P4 = (inset(w, h, cut, d) for d in (0, d0, d1, d2, d3))
+    dr = cv.d
+
+    def ring(a, b, fill):
+        for i in range(5):
+            j = (i + 1) % 5
+            dr.polygon([(x * k, y * k) for x, y in (a[i], a[j], b[j], b[i])], fill=fill)
+    ring(P0, P1, mt["dark"])
+    e1, e2 = d0 + 1 / 3, d1 - 2 / 3
+    Q1, Q2 = inset(w, h, cut, e1), inset(w, h, cut, e2)
+    tones = ((mt["hi"], mt["top"], mt["mid"]), (mt["top"], mt["mid"], mt["low"]), (mt["low"], mt["lo"], mt["low"]),
+             (mt["low"], mt["lo"], mt["mid"]), (mt["hi"], mt["top"], mt["mid"]))        # 上、剪口、右、下、左
+    for i in range(5):
+        j = (i + 1) % 5
+        for (A, B), fill in zip(((P1, Q1), (Q1, Q2), (Q2, P2)), tones[i], strict=True):
+            dr.polygon([(x * k, y * k) for x, y in (A[i], A[j], B[j], B[i])], fill=fill)
+    ring(P2, P3, mt["dark"])
+    inlay = V.DIAMOND[tid].get("inlay") or _mix(tok["accent"], DEEP, .18)
+    if lose and V.DIAMOND[tid].get("inlay"):
+        inlay = _mix(inlay, DEEP, .3)
+    hair = (inlay, inlay, _mix(inlay, DEEP, .35), _mix(inlay, DEEP, .35), inlay)
+    for i in range(5):
+        j = (i + 1) % 5
+        dr.polygon([(x * k, y * k) for x, y in (P3[i], P3[j], P4[j], P4[i])], fill=hair[i])
+    redraw(cv)
+    cv.frame_line_off = True
+    cv.frame_w = d3
+
+
+# ---------------------------------------------------------------- 标志性瞬间：公共部分
+class Stage:
+    """动图里一块会动的区域。settled = 落定状态（静态图）这一块的画布像素；每一帧 = 从里面切一小块（cut）、在副本上改几笔、
+    缩到导出尺寸。切块按整 u 对齐、四周多带 SIG["pad"] u：缩出来和整卡缩完再裁逐像素相同（LANCZOS 的支撑 ≤ 1.5u）。"""
+
+    def __init__(self, cv, box: tuple, h: float | None = None):
+        k, pad = cv.k, SIG["pad"]
+        W, H = math.floor(cv.w), math.floor(h if h is not None else cv.img.height / k)
+        self.k = k
+        self.box = (max(0, math.floor(box[0])), max(0, math.floor(box[1])), min(W, math.ceil(box[2])), min(H, math.ceil(box[3])))
+        self.big = (max(0, self.box[0] - pad), max(0, self.box[1] - pad), min(W, self.box[2] + pad), min(H, self.box[3] + pad))
+        self.px = tuple(round(v * k) for v in self.big)
+        self.settled = cv.img.crop(self.px)
+
+    def origin(self) -> tuple:
+        return self.big[0], self.big[1]
+
+    def cut(self, sub: tuple | None = None) -> "Cut | None":
+        """落定状态里 sub（u；默认整块）这一段的副本（连同四周的 pad）。sub 落在区域外 → None。"""
+        pad = SIG["pad"]
+        bx0, by0, bx1, by1 = self.box
+        if sub:
+            bx0, by0 = max(bx0, math.floor(sub[0])), max(by0, math.floor(sub[1]))
+            bx1, by1 = min(bx1, math.ceil(sub[2])), min(by1, math.ceil(sub[3]))
+        if bx1 <= bx0 or by1 <= by0:
+            return None
+        g = (max(self.big[0], bx0 - pad), max(self.big[1], by0 - pad), min(self.big[2], bx1 + pad), min(self.big[3], by1 + pad))
+        rect = tuple(round((v - self.big[i % 2]) * self.k) for i, v in enumerate(g))
+        return Cut(self.settled.crop(rect), g, (bx0, by0, bx1, by1), rect, self.k)
+
+
+class Cut:
+    """Stage 里切出来的一小块：im = 画布像素（可改），g = 它在卡上的范围（u，含 pad），inner = 要交出去的范围，rect = 它在
+    Stage.settled 里的像素框（从同样大小的「另一个状态」图里取同一块用）。"""
+
+    def __init__(self, im, g: tuple, inner: tuple, rect: tuple, k: float):
+        self.im, self.g, self.inner, self.rect, self.k = im, g, inner, rect, k
+
+    def origin(self) -> tuple:
+        return self.g[0], self.g[1]
+
+    def layer(self, box: tuple | None = None, ss: int = SS) -> Layer:
+        return Layer(self.im, self.k, box or self.g, self.origin(), ss=ss)
+
+    def swap(self, alt) -> None:
+        """整块换成 alt（和 Stage.settled 同大的另一个状态）里的同一块。"""
+        self.im.paste(alt.crop(self.rect), (0, 0))
+
+    def export(self, scale: int) -> tuple:
+        """→ ((x, y) 导出像素, RGB 小块)：inner 那一段。"""
+        from PIL import Image
+        g, b = self.g, self.inner
+        out = self.im.convert("RGB").resize(((g[2] - g[0]) * scale, (g[3] - g[1]) * scale), Image.LANCZOS)
+        cx, cy = (b[0] - g[0]) * scale, (b[1] - g[1]) * scale
+        return (b[0] * scale, b[1] * scale), out.crop((cx, cy, cx + (b[2] - b[0]) * scale, cy + (b[3] - b[1]) * scale))
+
+
+def exact(im, color: tuple):
+    """im 里颜色正好是 color 的像素（L 遮罩）：平涂的面，不含画在上面的字和它们抗锯齿的边。"""
+    from PIL import Image, ImageChops
+    return ImageChops.difference(im.convert("RGB"), Image.new("RGB", im.size, tuple(color))).convert("L").point(lambda v: 0 if v else 255)
+
+
+# ---------------------------------------------------------------- 主角行 / 行装饰共用
+def name_big(cv, r: dict, q: dict, lang: str) -> bool:
+    """主角行的名字放不放得下大一号（md）：不截断才放大；放不下 → 仍用原字号（D9 的替代状态 "name_sm"，调用方记）。"""
+    name, _alt = cv.ty.name(r["name"], r["champion"], lang)
+    if r.get("bot"):
+        name = r["champion"] or name
+    return cv.ty.width(name, q["md"], weight=charts.REPORT_FONTS["name_weight"]) <= q["name_r"] - q["name_x"]
+
+
+def text_on(im, cv, origin: tuple, x: float, y: float, s: str, u: float, fill: tuple, font: str = "num", weight: int = 600,
+            anchor: str = "m") -> None:
+    """在一小块图（左上角 = 卡上的 origin u）上写字（动图帧里跟着构造一起动的名次数字）。"""
+    from PIL import ImageDraw
+    cv.ty.draw(ImageDraw.Draw(im), x - origin[0], y - origin[1], s, u, fill, font, weight, anchor)
+
+
+def name_chip(cv, slot: dict, tok: dict, kind: str) -> tuple:
+    """行装饰（D6）里名字底下的底托：比行底深一档的一枚小牌，右端的收头按家族（art.plaque_shape 的 kind），下沿一道称号色
+    细线。只垫在名字那一层底下（英雄行、胶囊都不碰）。返回它的框。"""
+    q = slot["q"]
+    y = slot["y"] + q["y1"]
+    hh = q["sm"] / 2 + 2.6
+    x0, x1 = q["name_x"] - 3.0, min(q["name_x"] + slot["name_w"] + 6.5, q["name_r"] + 4.0)
+    face = tuple(cv.face)
+    body = RS._mix(face, DEEP, .42)
+    L = layer(cv, (x0 - 1, y - hh - 1, x1 + 1, y + hh + 1))
+    from . import art
+    shape = art.plaque_shape(kind, x0, y - hh, x1, y + hh)
+    if kind in ("swallow", "scallop"):                     # 只收右端：左端是直边（贴着身份色条）
+        shape = [(x0, y - hh)] + [p for p in shape if p[0] > (x0 + x1) / 2] + [(x0, y + hh)]
+    L.fill(shape, body)
+    L.fill(_below(shape, y + hh - .5), RS._mix(body, tok["accent"], .6))
+    L.commit()
+    redraw(cv)
+    return x0, y - hh, x1, y + hh
+
+
+def _below(pts: list, ym: float) -> list:
+    out = []
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:] + pts[:1]):
+        a, b = y0 >= ym, y1 >= ym
+        if a:
+            out.append((x0, y0))
+        if a != b:
+            t = (ym - y0) / (y1 - y0)
+            out.append((x0 + (x1 - x0) * t, ym))
+    return out
+
+
+def clear_bar(cv, slot: dict) -> None:
+    """把这一行默认的评分条填充还原成底槽（行装饰换成本族的评分条之前）。"""
+    a, _xe, b, sy = slot["bar"]
+    k = cv.k
+    bx = (math.floor((a - .5) * k), math.floor((sy - 1.01) * k), math.ceil((b + .5) * k), math.ceil((sy + 1.01) * k))
+    cv.img.paste(ground_ref(cv, bx), bx[:2])
+    redraw(cv)
+    cv.d.line([(a * k, sy * k), (b * k, sy * k)], fill=slot["track"], width=max(1, round(k)))
+
+
+def rrect(x0: float, y0: float, x1: float, y1: float, r: float, n: int = 6) -> list:
+    """圆角矩形。"""
+    return (arc(x1 - r, y0 + r, r, -90, 0, n) + arc(x1 - r, y1 - r, r, 0, 90, n) + arc(x0 + r, y1 - r, r, 90, 180, n)
+            + arc(x0 + r, y0 + r, r, 180, 270, n))
+
+
+def mark_over(cv, im, origin: tuple, before) -> None:
+    """im（左上角 = 卡上的 origin u，和 before 同大）里刚画了压过结果字标的东西：把字标（连外发光）重新盖回去，只盖在
+    刚才改过的像素上（别处的字标已经在底里，不叠第二遍）。"""
+    from PIL import ImageChops
+    mk = getattr(cv, "mark", None)
+    if not mk:
+        return
+    k = cv.k
+    ox, oy = round(origin[0] * k), round(origin[1] * k)
+    px, py = mk["pos"]
+    mw, mh = mk["img"].size
+    if px >= ox + im.width or py >= oy + im.height or px + mw <= ox or py + mh <= oy:
+        return
+    changed = ImageChops.difference(im.convert("RGB"), before.convert("RGB")).convert("L").point(lambda v: 255 if v else 0)
+    top = im.convert("RGBA")
+    top.alpha_composite(mk["img"], (max(0, px - ox), max(0, py - oy)), (max(0, ox - px), max(0, oy - py)))
+    im.paste(top.convert(im.mode), (0, 0), changed)
+
+
+def rect(x0: float, y0: float, x1: float, y1: float) -> list:
+    return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+
+
+# ---------------------------------------------------------------- 每个钻石称号登记的一条（REVIEW2 C6：一处登记，画法各在自己的文件里）
+@dataclasses.dataclass(frozen=True)
+class Title:
+    """一个钻石称号的全部画法。charts / report_skin 只通过包的入口调它们；加一个称号 = 一个 hf_*.py + title_visual.DIAMOND 一行。
+    ground = {"win" / "lose": (L, C, h)} 数据区底色（OKLCH；D5：可以动明度）；
+    hero(cv, row, q, three, lang, compact) → 主角行的版式覆盖（D2；None = 这一行按默认版式；compact = 不许加高）；
+    under(cv, slot, tok, lose) → 主角行字底下的面（返回 {"face", "dims_face", "box"} 或 None）；
+    over(cv, slot, tok, lose) → 主角行的字画完以后画的东西（名次组合、评分条）；
+    header(cv, tok, lose) → 页眉的构造（D1：下沿轮廓、落进数据区的那一处、接缝）；
+    plaque = 称号名牌两端的形状（art.PLAQUE_ENDS 的键）；
+    build(cv, w, h, tok, lose) → 卡定高之后画的构造（贯穿线、卡底），返回瞬间的 patches 或 None；
+    foot(cv) → 卡底要多留的高度；
+    row_under / row_deco(cv, slot, tok, lose, mode) → 不是第一名时自己那一行的装饰（D6），row_deco 可以返回行内小动效；
+    radar_mark(sub, x, y, tok) → 右栏里主人那一格图例上的记号（D5）；
+    motif = 母题的画法（胶囊尖角 / 名牌 / 记号共用）；states = 这张画布可能落在的状态名（D9）。"""
+    tid: str
+    ground: dict
+    hero: Callable
+    under: Callable
+    over: Callable
+    header: Callable
+    build: Callable
+    row_under: Callable
+    row_deco: Callable
+    motif: Callable
+    plaque: str = "plain"
+    foot: Callable | None = None
+    radar_mark: Callable | None = None
+    cap_ends: tuple = ("l", "r")
+    states: tuple = ("full",)
+
+
+def ground_base(spec: Title, lose: bool) -> tuple:
+    return snap(lch(*spec.ground["lose" if lose else "win"]))

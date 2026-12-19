@@ -1,0 +1,349 @@
+"""铂金 / 钻石战报的主视觉零件：路径数据 + 画法（BASE.md D7：主视觉零件用精修过的路径数据画，不在运行时拼矩形）。
+
+路径数据写成 SVG 的 path 语法（M / L / C / Q / Z，绝对坐标），在各自的设计网格上手调过；运行时只做三件事：拍平成多边形、
+摆到卡上（平移 / 缩放 / 旋转）、按色贴。所有零件都是平涂分档（没有渐变：动图是 256 色），光从左上来。
+禁用题材对照（ui-skill §5.12）：这里只有布、线、绳、结、鳞、浪、石、旗、窗；没有眼睛、骷髅、火焰爆炸、放射线圆。"""
+from __future__ import annotations
+
+import functools
+import math
+
+from .core import DEEP, WHITE, Layer, Path, _mix, arc
+
+# ---------------------------------------------------------------- 路径数据 → 多边形
+_ARGS = {"M": 2, "L": 2, "C": 6, "Q": 4, "Z": 0}
+
+
+@functools.lru_cache(maxsize=None)
+def outline(d: str, n: int = 10) -> tuple:
+    """path 数据 → 若干闭合多边形（每条子路径一个）。贝塞尔每段拍平成 n 小段。"""
+    toks = d.replace(",", " ").split()
+    polys, cur, i, cmd = [], [], 0, None
+    x = y = 0.0
+    while i < len(toks):
+        if toks[i] in _ARGS:
+            cmd = toks[i]
+            i += 1
+            if cmd == "Z":
+                if len(cur) >= 3:
+                    polys.append(tuple(cur))
+                cur = []
+                continue
+        a = [float(v) for v in toks[i:i + _ARGS[cmd]]]
+        i += _ARGS[cmd]
+        if cmd == "M":
+            if len(cur) >= 3:
+                polys.append(tuple(cur))
+            cur = [(a[0], a[1])]
+            x, y = a
+            cmd = "L"
+        elif cmd == "L":
+            cur.append((a[0], a[1]))
+            x, y = a
+        elif cmd == "C":
+            for j in range(1, n + 1):
+                t = j / n
+                u = 1 - t
+                cur.append((u ** 3 * x + 3 * u * u * t * a[0] + 3 * u * t * t * a[2] + t ** 3 * a[4],
+                            u ** 3 * y + 3 * u * u * t * a[1] + 3 * u * t * t * a[3] + t ** 3 * a[5]))
+            x, y = a[4], a[5]
+        elif cmd == "Q":
+            for j in range(1, n + 1):
+                t = j / n
+                u = 1 - t
+                cur.append((u * u * x + 2 * u * t * a[0] + t * t * a[2], u * u * y + 2 * u * t * a[1] + t * t * a[3]))
+            x, y = a[2], a[3]
+    if len(cur) >= 3:
+        polys.append(tuple(cur))
+    return tuple(polys)
+
+
+def place(polys, ox: float, oy: float, sx: float = 1.0, sy: float | None = None, rot: float = 0.0, pivot: tuple = (0, 0),
+          shear: float = 0.0) -> list:
+    """把设计网格上的多边形摆到卡上：先绕 pivot 缩放（sx, sy；sx < 0 = 左右翻）、按 y 错切（x += shear·(y − pivot_y)）、
+    旋转 rot（弧度），再把 pivot 放到 (ox, oy)。"""
+    sy = sx if sy is None else sy
+    c, s = math.cos(rot), math.sin(rot)
+    px, py = pivot
+    out = []
+    for p in polys:
+        q = []
+        for x, y in p:
+            x, y = (x - px) * sx, (y - py) * sy
+            x += shear * y
+            q.append((ox + x * c - y * s, oy + x * s + y * c))
+        out.append(q)
+    return out
+
+
+# ---------------------------------------------------------------- 路径数据（设计网格，y 朝下）
+# 卷头浪（海水江崖的浪头）：网格 24 × 16，基线 y = 16。左边一道鼓起来的浪背，浪尖往右卷回来，卷出一个圆的空腔。
+CURL = ("M 0 16 C 2.2 9.4 7.6 2.2 14.6 1.6 C 19.6 1.2 23.6 4.6 23.6 8.8 C 23.6 12.2 20.6 14.4 18 13.4 "
+        "C 16.2 12.7 15.9 10.6 17.4 9.9 C 18.9 9.2 19.4 7.2 17.6 6.2 C 14.4 4.6 11.2 7.6 10.8 11.4 C 10.6 13.6 11.2 15.2 12.4 16 Z")
+# 浪背上的一道水线（比外廓往里 1.6u 的一条细带；同一网格）：浪是一层层卷出来的
+CURL_RIB = ("M 2.6 16 C 4.6 10.6 9 4.6 14.6 3.9 C 18.6 3.5 21.3 6 21.4 8.9 C 21.4 9.8 21 10.7 20.4 11.2 "
+            "C 20.9 9.6 20.9 6.9 18.4 5.4 C 13.6 2.9 9.4 7.2 8.8 11.6 C 8.6 13.4 8.8 14.9 9.6 16 L 8.2 16 "
+            "C 7.4 14.6 7.2 13.2 7.4 11.4 C 7.9 7.8 10.6 4.9 13.6 4.6 C 9.6 5.6 5.6 10.6 4.2 16 Z")
+# 江崖（山石）：网格 30 × 36，基线 y = 36。三座峰，中间最高；每座峰是一根斜顶的石柱（受光面在左、背光面在右，峰尖偏左），
+# 肩上各有一级错落的石阶——轮廓是「山」字形的石头，不是圆顶的碑。
+ROCK_LIT = ("M 10 36 L 10 10.4 L 13.6 1 L 15.4 6.6 L 15.4 36 Z "
+            "M 1.4 36 L 1.4 23.6 L 3 19.8 L 4.4 15.2 L 6.2 20.4 L 6.2 36 Z "
+            "M 20.6 36 L 20.6 19 L 22 15.6 L 23.6 10.4 L 25.2 15.8 L 25.2 36 Z")
+ROCK_DARK = ("M 15.4 36 L 15.4 6.6 L 17.6 8.8 L 19.2 13.4 L 20.6 14.6 L 20.6 36 Z "
+             "M 6.2 36 L 6.2 20.4 L 8.4 22 L 10 26.4 L 10 36 Z "
+             "M 25.2 36 L 25.2 15.8 L 27.2 17.4 L 28.6 22.6 L 28.6 36 Z")
+# 山石上的岩层（斜着压在两个面上的细带，受光面上亮、背光面上暗一档由画法决定）
+ROCK_BAND = ("M 10 17.4 L 15.4 14.8 L 15.4 16.8 L 10 19.4 Z M 15.4 14.8 L 20.6 18.4 L 20.6 20.4 L 15.4 16.8 Z "
+             "M 10 26.6 L 15.4 24 L 15.4 26 L 10 28.6 Z M 15.4 24 L 20.6 27.6 L 20.6 29.6 L 15.4 26 Z "
+             "M 1.4 28.4 L 6.2 26 L 6.2 28 L 1.4 30.4 Z M 20.6 25.4 L 25.2 23 L 25.2 25 L 20.6 27.4 Z "
+             "M 25.2 23 L 28.6 25.6 L 28.6 27.6 L 25.2 25 Z")
+# 一片鳞（上缘平、两肩圆、下端收成钝尖）：网格以鳞心为原点，宽 2、高 2（−1…1）
+SCALE = "M -0.86 -0.78 L 0.86 -0.78 C 0.94 -0.3 0.9 0.26 0.56 0.62 C 0.38 0.82 0.16 0.96 0 1 C -0.16 0.96 -0.38 0.82 -0.56 0.62 C -0.9 0.26 -0.94 -0.3 -0.86 -0.78 Z"
+# 云肩的垂头（页眉下沿落进数据区的那一片）：一片放大的鳞，肩更宽；网格宽 2、上沿 y = 0、尖 y = 1
+LOBE = "M -1 0 L 1 0 C 1 0.34 0.84 0.6 0.56 0.78 C 0.36 0.9 0.14 0.98 0 1 C -0.14 0.98 -0.36 0.9 -0.56 0.78 C -0.84 0.6 -1 0.34 -1 0 Z"
+# 灯窗（烽火的胶囊冲孔）：圆拱窗，网格宽 2（−1…1）、高 3（拱顶 y = −1.5，窗台 y = 1.5）
+LAMP_WINDOW = "M -1 1.5 L -1 -0.5 C -1 -1.06 -0.56 -1.5 0 -1.5 C 0.56 -1.5 1 -1.06 1 -0.5 L 1 1.5 Z"
+# 窗里的一点灯光：一滴水滴形的灯苗（不是圆 + 放射线）
+LAMP_FLAME = "M 0 -0.92 C 0.3 -0.42 0.6 -0.06 0.6 0.36 C 0.6 0.72 0.34 0.96 0 0.96 C -0.34 0.96 -0.6 0.72 -0.6 0.36 C -0.6 -0.06 -0.3 -0.42 0 -0.92 Z"
+
+
+# ---------------------------------------------------------------- 拼布八角星（峡谷之星）
+def star_facets(cx: float, cy: float, r: float, rot: float = 0.0) -> tuple:
+    """拼布的八角星块（sawtooth star）：正中一块方布，四边各缝两片三角，八个尖两两成对、朝同一个方向旋（每边一片受光、
+    一片背光）。块面大、尖是直角——缩到几个像素仍是一朵方正的星块，不是四长四短的闪光，也不是加号。
+    → (受光的四片, 背光的四片, 中心方布, 方布里的小方)；r = 中心到尖的外接方的半边长。"""
+    g = r / 2
+    c, s = math.cos(rot), math.sin(rot)
+
+    def P(x, y):
+        x, y = (x - 2) * g, (y - 2) * g
+        return cx + x * c - y * s, cy + x * s + y * c
+    lit = [[P(1, 0), P(1, 1), P(2, 1)], [P(4, 1), P(3, 1), P(3, 2)], [P(3, 4), P(3, 3), P(2, 3)], [P(0, 3), P(1, 3), P(1, 2)]]
+    dark = [[P(3, 0), P(3, 1), P(2, 1)], [P(4, 3), P(3, 3), P(3, 2)], [P(1, 4), P(1, 3), P(2, 3)], [P(0, 1), P(1, 1), P(1, 2)]]
+    centre = [P(1, 1), P(3, 1), P(3, 3), P(1, 3)]
+    eye = [P(1.45, 1.45), P(2.55, 1.45), P(2.55, 2.55), P(1.45, 2.55)]
+    return lit, dark, centre, eye
+
+
+def star(L: Layer, cx: float, cy: float, r: float, tok: dict, rot: float = 0.0, alpha: float = 1.0, pose: float = 0.0,
+         lit=None, glow: float = 0.0) -> None:
+    """拼布八角星块。pose = 动图里星张开多少（整体放大一点）；lit = 八片三角各自点亮了多少（0–1，顺时针；None = 全亮；
+    没点到的压暗——「暗位点亮」，中间值是两色之间的过渡，不跳变）；glow = 点亮的片再往白提多少。"""
+    r = r * (1 + .1 * pose)
+    lit_, dark, centre, eye = star_facets(cx, cy, r, rot)
+    lv = [1.0] * 8 if lit is None else [max(0.0, min(1.0, v)) for v in lit]
+    hi, lo = _mix(tok["ink"], WHITE, .6 * glow), _mix(tok["accent"], WHITE, .45 * glow)
+    dim_hi, dim_lo = _mix(tok["ink"], tok["enamel"], .62), _mix(tok["accent"], tok["enamel"], .66)
+    order = [(lit_[0], hi, dim_hi), (dark[0], lo, dim_lo), (lit_[1], hi, dim_hi), (dark[1], lo, dim_lo), (lit_[2], hi, dim_hi),
+             (dark[2], lo, dim_lo), (lit_[3], hi, dim_hi), (dark[3], lo, dim_lo)]
+    for (tri, col, dim), v in zip(order, lv):
+        L.fill(tri, _mix(dim, col, v), alpha)
+    allv = sum(lv) / 8
+    L.fill(centre, _mix(_mix(tok["ink"], tok["enamel"], .3), hi, allv), alpha)
+    if r >= 3:
+        L.fill(eye, _mix(dim_lo, lo, allv), alpha)
+
+
+# ---------------------------------------------------------------- 平结（灵魂羁绊）
+def knot(L: Layer, cx: float, cy: float, r: float, tok: dict, rot: float = 0.0, alpha: float = 1.0, pose: float = 0.0,
+         cols: tuple | None = None, shade: tuple | None = None) -> None:
+    """平结（两根线互穿）：每根线对折成一个「细颈、圆头」的弯，一根两条腿朝左、一根朝右，各自的圆头套住对方的两条腿；
+    交点一上一下。r = 半宽（整个结宽 ≈ 2.3r、高 ≈ 1.3r）。pose > 0 = 结还松着（两个头各自往外退）。
+    cols = 两根线的颜色（默认 ink / accent）；shade = 线压在底下那根上的暗边（r ≥ 4u 时画，线才分得出上下）。"""
+    A, B = cols or (tok["ink"], tok["accent"])
+    w = max(.5, r * .24)
+    c, s = math.cos(rot), math.sin(rot)
+    g = .22 * pose * r
+    leg, hx, hr, tail = .27 * r, .3 * r, .58 * r, 1.14 * r
+
+    def P(x, y):
+        return cx + x * c - y * s, cy + x * s + y * c
+
+    def bend(sg, a0, a1, n=16):
+        return [(sg * (hx + g + hr * math.cos(math.radians(a0 + (a1 - a0) * i / n))), hr * math.sin(math.radians(a0 + (a1 - a0) * i / n)))
+                for i in range(n + 1)]
+
+    def rope(sg):
+        return [(-sg * tail, -leg), (-sg * .2 * r, -leg)] + bend(sg, -150, 150) + [(-sg * .2 * r, leg), (-sg * tail, leg)]
+    edge = shade if (shade and r >= 4) else None
+    for line, col in ((rope(-1), A), (rope(1), B)):
+        pts = [P(*p) for p in line]
+        if edge:
+            L.line(pts, w + .7, edge, alpha * .8)
+        L.line(pts, w, col, alpha)
+    over = [[P(.55 * r, leg), P(1.02 * r, leg)]] + [[P(*p) for p in bend(-1, a0 - 180, a1 - 180, 5)] for a0, a1 in ((140, 172), (228, 262))]
+    for seg in over:                                       # 第一根压回第二根上面的三处：下面那条腿、头上的两处（一上一下）
+        if edge:
+            L.line(seg, w + .7, edge, alpha * .8, cap=False)
+        L.line(seg, w, A, alpha, cap=False)
+    if r >= 4:                                             # 每根线上一道高光（线是圆的）
+        for sg, col in ((-1, A), (1, B)):
+            hl = [P(x, y - w * .22) for x, y in bend(sg, -128, -52, 6)]
+            L.line(hl, w * .28, _mix(col, WHITE, .5), alpha * .8, cap=False)
+
+
+# ---------------------------------------------------------------- 搓绳
+def rope(L: Layer, path: Path, w: float, cols: dict, s0: float = 0.0, s1: float | None = None, pitch: float | None = None,
+         phase: float = 0.0, lit=0.0, shadow: tuple | None = None, alpha: float = 1.0, swell=None) -> None:
+    """两股搓绳：沿 path 一节一节排的斜椭圆绳股，两股两色（cols["a"] / cols["b"]，同色相一深一浅）。每一节鼓出绳的外缘
+    （外廓是一节节的扇贝边，不是两条直线）；后一节压着前一节，股与股之间的分界是一道 S 形的弧；每一节在受光一侧有一道高光。
+    w = 绳粗；pitch = 相邻两节沿绳的距离（默认 .56w）；phase 平移绳股（动图里「捻了一下」）；lit = 提亮（数，或 s → 数：
+    张力经过的那一段）；shadow = 绳压在底上的影色；swell(s) → 这一处绳粗的倍数（被拉紧的那一段会变细）。
+    一节压一节地直接画在一张超采样的彩色小图上（连同一张覆盖遮罩），整段只缩一次、贴一次。"""
+    from PIL import Image, ImageDraw
+    s1 = path.total if s1 is None else s1
+    if s1 - s0 <= .2:
+        return
+    pitch = pitch or w * .56
+    th = math.radians(52)                                  # 绳股和绳轴的夹角
+    ct, st = math.cos(th), math.sin(th)
+
+    def cell(si, grow=0.0, k=1.0):
+        A, B = (w * .60 + grow) * k, pitch * .50 + grow    # 椭圆的长短半轴：长轴横过绳，短轴沿绳
+        pts = []
+        for j in range(16):
+            a = 2 * math.pi * j / 16
+            x, y = A * math.cos(a), B * math.sin(a)
+            pts.append(L.pt(*path.pt(si + x * ct - y * st, x * st + y * ct)))
+        return pts
+
+    i0 = math.floor((s0 - phase) / pitch)
+    i1 = math.ceil((s1 - phase) / pitch)
+    idx = [i for i in range(i0, i1 + 1) if s0 - 1e-6 <= phase + i * pitch <= s1 + 1e-6]
+    if not idx:
+        return
+    kk = {i: (swell(phase + i * pitch) if swell else 1.0) for i in idx}
+    if shadow:
+        m, d = L.new()
+        for i in idx:
+            d.polygon([(x + .6 * L.s, y + .85 * L.s) for x, y in cell(phase + i * pitch, .1, kk[i])], fill=255)
+        L.paint(m, shadow, .5 * alpha)
+    groove = cols.get("shade", DEEP)
+    size = (L.size[0] * L.ss, L.size[1] * L.ss)
+    rgb, cov = Image.new("RGB", size, groove), Image.new("L", size, 0)
+    d, dc = ImageDraw.Draw(rgb), ImageDraw.Draw(cov)
+    hw = max(1, round(max(1 / 3, w * .09) * L.s))
+    for i in idx:                                          # 一节一节按顺序画：后一节的暗边压在前一节上
+        si = phase + i * pitch
+        lt = lit(si) if callable(lit) else lit
+        col = _mix(cols["a" if i % 2 == 0 else "b"], WHITE, .5 * lt)
+        outer = cell(si, .42, kk[i])
+        d.polygon(outer, fill=_mix(groove, col, .45 * lt))
+        dc.polygon(outer, fill=255)
+        d.polygon(cell(si, 0, kk[i]), fill=col)
+        A = w * .60 * kk[i]
+        hl = [L.pt(*path.pt(si + (x * ct - (-pitch * .16) * st), x * st + (-pitch * .16) * ct)) for x in (A * .12, A * .34, A * .56)]
+        d.line(hl, fill=_mix(col, WHITE, .42 + .3 * lt), width=hw)
+    m = cov.resize(L.size, Image.BOX)
+    if alpha < 1:
+        m = m.point(lambda v: round(v * alpha))
+    L.region.paste(rgb.resize(L.size, Image.BOX), (0, 0), m)
+
+
+def rope_long(img, k: float, origin: tuple, path: Path, w: float, cols: dict, s0: float = 0.0, s1: float | None = None,
+              chunk: float = 48.0, only: tuple | None = None, **kw) -> None:
+    """长绳分段画（每段一个小图层；相邻两段重叠的那一圈里画的是同一批绳股、同样的先后，接缝处逐像素一致）。
+    only = (sa, sb)：只画和这一段弧长相交的小段（动图里只重画张力经过的那一截）。"""
+    s1 = path.total if s1 is None else s1
+    c = s0
+    while c < s1 - 1e-6:
+        c1 = min(s1, c + chunk)
+        if only is None or (c1 >= only[0] and c <= only[1]):
+            pts = path.sub(c, c1, 2.0)
+            xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+            box = (min(xs) - w, min(ys) - w, max(xs) + w + 1, max(ys) + w + 1.2)
+            L = Layer(img, k, box, origin)
+            rope(L, path, w, cols, max(s0, c - 2 * w), min(s1, c1 + 2 * w), **kw)
+            L.commit()
+        c = c1
+
+
+def whipping(L: Layer, path: Path, s: float, w: float, col: tuple, shade: tuple, n: int = 3, gap: float = 1.25, spread: float = 0.0) -> None:
+    """扎线：细线绕着绳缠 n 圈（绳头不散、两段绳并在一起都靠它）。spread > 0 = 松开一点（各圈往两头散）。"""
+    hw = w / 2 + .55
+    for layer_col, off, a, lw in ((shade, (.4, .5), .6, 1.1), (col, (0, 0), 1.0, .95)):
+        m, d = L.new()
+        for i in range(n):
+            o = (i - (n - 1) / 2) * gap * (1 + .5 * spread)
+            a0, a1 = path.pt(s + o - .3, hw), path.pt(s + o + .3, -hw)
+            L.stroke(d, [(a0[0] + off[0], a0[1] + off[1]), (a1[0] + off[0], a1[1] + off[1])], lw)
+        L.paint(m, layer_col, a)
+
+
+# ---------------------------------------------------------------- 鳞 / 浪 / 石（远古之怒）
+def scale_pts(cx: float, cy: float, r: float, rot: float = 0.0) -> list:
+    return place(outline(SCALE), cx, cy, r, rot=rot)[0]
+
+
+def scales(L: Layer, cx: float, cy: float, r: float, tok: dict, rot: float = 0.0, alpha: float = 1.0, pose: float = 0.0,
+           n: int | None = None) -> None:
+    """鳞。r ≥ 5u：一小块鱼鳞地（三排，3 / 2 / 3 片，上排压着下排，每片下缘一道 ink 亮边）——鳞要成排才读得出，单片读成
+    水滴；更小：退成一片（一道弧形的下缘），仍是同一个形。n 可以指定排数（1 = 单片）。pose = 动图里中间一排掀起多少。"""
+    n = n if n is not None else (3 if r >= 5 else 1)
+    c, s = math.cos(rot), math.sin(rot)
+
+    def at(x, y):
+        return cx + x * c - y * s, cy + x * s + y * c
+    if n == 1:
+        x, y = at(0, -.1 * r)
+        L.fill(scale_pts(x, y, r * .92, rot), tok["ink"], alpha)
+        x2, y2 = at(0, -.34 * r)
+        L.fill(scale_pts(x2, y2, r * .74, rot), tok["accent"], alpha)
+        return
+    rr = r * .4                                            # 一片鳞的半宽
+    deep = _mix(tok["accent"], tok["enamel"], .55)
+    rows = ((.74 * r, (-1, 0, 1), tok["accent"]), (.02 * r - .2 * pose * r, (-.5, .5), deep), (-.7 * r, (-1, 0, 1), tok["accent"]))
+    for oy, xs, body in rows:                              # 从下往上画：上排的鳞尖压在下排的鳞根上
+        for ix in xs:
+            x, y = at(ix * rr * 1.72, oy)
+            L.fill(scale_pts(x, y, rr, rot), tok["ink"], alpha)
+            x2, y2 = at(ix * rr * 1.72, oy - .2 * rr)
+            L.fill(scale_pts(x2, y2, rr * .84, rot), body, alpha)
+
+
+def curl(L: Layer, x: float, yb: float, h: float, cols: dict, flip: bool = False, rise: float = 1.0, keep=True) -> None:
+    """一个卷头浪：左下角在 (x, yb)（基线），高 h（宽 = 1.5h）；flip = 朝左卷。cols = {"body", "rim", "rib"}：
+    浪身、外廓一圈亮边（先画大一圈的亮形再画浪身）、浪背上的水线。rise = 动图里浪头抬起多少（1 = 落定）。"""
+    k = h / 16
+    sx = -k if flip else k
+    ox = x + (24 * k if flip else 0)
+    body = place(outline(CURL), ox, yb, sx, k * rise, pivot=(0, 16))
+    L.fills(body, cols["rim"], 1.0, keep)
+    L.fills(place(outline(CURL), ox + (-.5 if flip else .5) * k, yb, sx * .93, k * rise * .9, pivot=(0, 16)), cols["body"], 1.0, keep)
+    L.fills(place(outline(CURL_RIB), ox, yb, sx, k * rise, pivot=(0, 16)), cols["rib"], 1.0, keep)
+
+
+def rock(L: Layer, cx: float, yb: float, h: float, cols: dict, keep=True, wide: float = 1.0) -> None:
+    """江崖：三座峰的山石，底边中点 (cx, yb)，高 h；wide = 横向放宽的倍数。cols = {"lit", "dark", "band", "rim"}。"""
+    k = h / 36
+    kx = k * wide
+    ox = cx - 15 * kx
+    rim = [p for d in (ROCK_LIT, ROCK_DARK) for p in place(outline(d), ox - .5 * kx, yb, kx * 1.035, k * 1.03, pivot=(0, 36))]
+    L.fills(rim, cols["rim"], 1.0, keep)
+    L.fills(place(outline(ROCK_LIT), ox, yb, kx, k, pivot=(0, 36)), cols["lit"], 1.0, keep)
+    L.fills(place(outline(ROCK_DARK), ox, yb, kx, k, pivot=(0, 36)), cols["dark"], 1.0, keep)
+    L.fills(place(outline(ROCK_BAND), ox, yb, kx, k, pivot=(0, 36)), cols["band"], 1.0, keep)
+
+
+# ---------------------------------------------------------------- 名牌两端的形（页眉里称号名的显示级处理）
+def plaque_shape(kind: str, x0: float, y0: float, x1: float, y1: float, d: float = 0.0) -> list:
+    """称号名牌的轮廓（往里收 d）。每个称号一种收头：swallow = 两端燕尾口（集结的旗）；eyelet = 两端半圆（挂绳的吊牌）；
+    scallop = 两端各三道弧（鳞）；plain = 直角。"""
+    x0, y0, x1, y1 = x0 + d, y0 + d, x1 - d, y1 - d
+    h = y1 - y0
+    ym = (y0 + y1) / 2
+    if kind == "swallow":
+        n = h * .22
+        return [(x0, y0), (x1, y0), (x1 - n, ym), (x1, y1), (x0, y1), (x0 + n, ym)]
+    if kind == "eyelet":
+        r = h / 2
+        return [(x0 + r, y0), (x1 - r, y0)] + arc(x1 - r, ym, r, -90, 90, 14)[1:] + [(x0 + r, y1)] + arc(x0 + r, ym, r, 90, 270, 14)[1:]
+    if kind == "scallop":
+        r = h / 6
+        right = [p for i in range(3) for p in arc(x1 - r * .55, y0 + r * (2 * i + 1), r, -90, 90, 6)]
+        left = [p for i in range(2, -1, -1) for p in arc(x0 + r * .55, y0 + r * (2 * i + 1), r, 90, 270, 6)]
+        return [(x0 + r * .55, y0), (x1 - r * .55, y0)] + right + [(x1 - r * .55, y1), (x0 + r * .55, y1)] + left
+    return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+
+
+PLAQUE_ENDS = ("plain", "swallow", "eyelet", "scallop")
