@@ -44,11 +44,16 @@ const release = (over = {}) => ({
     {name: "Seamstress-Windows-portable.zip", size: 1, digest: "sha256:" + "c".repeat(64)},
   ], ...over});
 
-let calls, gh;      // gh = {status, json} | function
+let calls, gh, lj;  // gh = {status, json} | function；lj = latest.json 的回应 {status, body} | "timeout"
 globalThis.fetch = async (url, init = {}) => {
   const u = String(url);
   calls.push({url: u, init});
+  if (u === "https://github.com/AODadbase/seamstress/releases/latest/download/latest.json") {
+    if (lj === "timeout") throw new DOMException("timed out", "TimeoutError");
+    return new Response(lj.body, {status: lj.status});
+  }
   if (u === "https://api.github.com/repos/AODadbase/seamstress/releases/latest") {
+    if (gh === "timeout") throw new DOMException("timed out", "TimeoutError");
     const g = typeof gh === "function" ? gh() : gh;
     return new Response(JSON.stringify(g.json || {}), {status: g.status});
   }
@@ -67,10 +72,14 @@ function fresh(withStore = true) {
   env = {...SECRETS, ROOMS: makeNs(), ...(withStore ? {DISCORD: makeNs()} : {})};
   calls = [];
   gh = {status: 200, json: release()};
+  lj = {status: 404, body: "Not Found"};       // 默认：Release 里没有 latest.json（v2.3.0 及更早）→ 走 API
   now += 365 * 86400000;            // 跨过模块里的内存缓存（isolate 级）
 }
 const get = (p, headers = {}) => worker.fetch(new Request(ORIGIN + p, {headers}), env);
 const ghCalls = () => calls.filter(c => c.url.startsWith("https://api.github.com/")).length;
+const ljCalls = () => calls.filter(c => c.url.endsWith("/latest.json")).length;
+const manifest = (over = {}) => JSON.stringify({version: "2.3.2", assets: {
+  win: {name: "Seamstress-Setup.exe", size: 36000001, sha256: SHA_W}, mac: {name: "Seamstress.dmg", size: 44000001, sha256: SHA_M}}, ...over});
 
 const pass = [], fail = [];
 async function t(name, fn) {
@@ -161,6 +170,98 @@ await t("gh_token_only_on_api_call", async () => {
   eq(api.init.headers.Authorization, "Bearer " + env.GH_TOKEN);
   ok(!JSON.stringify(dl.init).includes(env.GH_TOKEN), "token sent to download");
   ok(api.init.signal, "api call has a timeout signal");
+});
+
+await t("latest_json_is_preferred_over_api", async () => {
+  lj = {status: 200, body: manifest()};
+  const r = await get("/update/latest");
+  eq(r.status, 200);
+  const j = await r.json();
+  eq(j.version, "2.3.2");
+  eq(j.assets.win, {name: "Seamstress-Setup.exe", size: 36000001, sha256: SHA_W});
+  eq(j.assets.mac, {name: "Seamstress.dmg", size: 44000001, sha256: SHA_M});
+  eq(ghCalls(), 0, "API not used");
+  eq(ljCalls(), 1);
+  const c = calls.find(x => x.url.endsWith("/latest.json"));
+  eq(Object.keys(c.init.headers), ["User-Agent"]);
+  ok(c.init.signal, "timeout signal");
+});
+
+await t("bad_latest_json_falls_back_to_api", async () => {
+  const bad = [
+    "not json", JSON.stringify([1]), manifest({version: "2.3"}), manifest({version: "v2.3.2"}),
+    manifest({assets: {win: {name: "evil.exe", size: 5, sha256: SHA_W}}}),
+    manifest({assets: {win: {name: "Seamstress-Setup.exe", size: 5, sha256: "XYZ"}}}),
+    manifest({assets: {win: {name: "Seamstress-Setup.exe", size: -1, sha256: SHA_W}}}),
+    manifest({assets: {win: {name: "Seamstress-Setup.exe", size: 5, sha256: SHA_W}, mac: {name: "Seamstress.dmg", size: 5, sha256: "0"}}}),
+    manifest({assets: {}}), JSON.stringify({version: "2.3.2", assets: {win: {}}, pad: "x".repeat(20000)}),
+  ];
+  for (const body of bad) {
+    fresh();
+    lj = {status: 200, body};
+    const r = await get("/update/latest");
+    eq(r.status, 200, body.slice(0, 60));
+    eq((await r.json()).version, "2.3.1", "came from API: " + body.slice(0, 60));
+    eq(ghCalls(), 1);
+  }
+});
+
+await t("manifest_with_only_one_platform_is_ok", async () => {
+  lj = {status: 200, body: manifest({assets: {win: {name: "Seamstress-Setup.exe", size: 5, sha256: SHA_W}}})};
+  const j = await (await get("/update/latest")).json();
+  eq(Object.keys(j.assets), ["win"]);
+  eq(ghCalls(), 0);
+});
+
+await t("both_fail_503_has_reason_code", async () => {
+  gh = {status: 403, json: {message: "API rate limit exceeded"}};
+  const r = await get("/update/latest");
+  eq(r.status, 503);
+  eq(await r.json(), {error: "unavailable", reason: "latest_json:no_latest_json,api:github_403"});
+  const r2 = await get("/update/latest");                         // 退避窗口内：不再问，原因照样给
+  eq((await r2.json()).reason, "latest_json:no_latest_json,api:github_403");
+  eq(ghCalls(), 1);
+});
+
+await t("timeouts_are_reported", async () => {
+  lj = "timeout"; gh = "timeout";
+  const j = await (await get("/update/latest")).json();
+  eq(j.reason, "latest_json:timeout,api:timeout");
+});
+
+await t("other_status_and_bad_json_codes", async () => {
+  lj = {status: 502, body: "x"}; gh = {status: 200, json: {tag_name: "nope"}};
+  eq((await (await get("/update/latest")).json()).reason, "latest_json:latest_json_502,api:bad_release");
+  fresh();
+  lj = {status: 200, body: "{"};
+  gh = {status: 500, json: {}};
+  eq((await (await get("/update/latest")).json()).reason, "latest_json:bad_latest_json,api:github_500");
+});
+
+await t("reason_survives_isolate_restart_via_store", async () => {
+  gh = {status: 403, json: {}};
+  await get("/update/latest");
+  const mod2 = await import(pathToFileURL(path.resolve(SRC)).href + "?fresh=" + Math.random());   // 新 isolate：内存缓存为空，DO 还在
+  const r = await mod2.default.fetch(new Request(ORIGIN + "/update/latest"), env);
+  eq(r.status, 503);
+  eq((await r.json()).reason, "latest_json:no_latest_json,api:github_403");
+  eq(ghCalls(), 1, "new isolate respects the stored backoff");
+});
+
+await t("stale_used_when_both_fail_and_reason_has_no_secrets", async () => {
+  lj = {status: 200, body: manifest()};
+  await get("/update/latest");
+  now += 3 * 3600 * 1000;
+  lj = {status: 404, body: ""}; gh = {status: 403, json: {}};
+  env.GH_TOKEN = "ghp_" + "s".repeat(36);
+  const j = await (await get("/update/latest")).json();
+  eq(j.version, "2.3.2");
+  ok(j.age >= 3 * 3600);
+  now += 8 * 86400 * 1000;
+  const r = await get("/update/latest");
+  const body = await r.text();
+  eq(r.status, 503);
+  for (const v of [...Object.values(SECRETS), env.GH_TOKEN]) ok(!body.includes(v), "leaked " + v);
 });
 
 await t("latest_works_without_store", async () => {

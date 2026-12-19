@@ -78,19 +78,67 @@ function updateParse(rel) {                    // GitHub release JSON → {versi
   return {version, notes: String(rel.body || "").slice(0, 4000), url: `https://github.com/${UPDATE_REPO}/releases/tag/v${version}`, assets};
 }
 
-async function updateFetch(env) {
+// 失败原因的简短代码（只给 503 响应和观察用，不含任何机密）：timeout | fetch_error | no_latest_json | latest_json_<状态码> |
+// bad_latest_json | github_<状态码> | bad_release
+const updateWhy = (e, fallback) => (e && (e.name === "TimeoutError" || e.name === "AbortError")) ? "timeout"
+  : (e && e.updCode) || fallback;
+const updErr = code => Object.assign(new Error(code), {updCode: code});
+
+export function updateFromManifest(m) {        // latest.json（tools/release_manifest.py 生成）→ 与 updateParse 同形 | null
+  const version = String((m && m.version) || "");
+  if (!UPDATE_VER_RE.test(version) || !m.assets || typeof m.assets !== "object") return null;
+  const assets = {};
+  for (const [plat, name] of Object.entries(UPDATE_ASSETS)) {
+    const a = m.assets[plat];
+    if (!a) continue;
+    const size = Number(a.size);
+    if (a.name !== name || !HEX64_RE.test(String(a.sha256 || "")) || !Number.isInteger(size) || size <= 0) return null;   // 有一项不对就整份不要
+    assets[plat] = {name, size, sha256: a.sha256};
+  }
+  if (!Object.keys(assets).length) return null;
+  return {version, notes: "", url: `https://github.com/${UPDATE_REPO}/releases/tag/v${version}`, assets};
+}
+
+async function updateFetchManifest() {         // github.com 下载通道（不占 API 额度）。2.3.1 起每个 Release 都带 latest.json
+  const r = await fetch(`https://github.com/${UPDATE_REPO}/releases/latest/download/latest.json`,
+                        {headers: UPDATE_UA, redirect: "follow", signal: AbortSignal.timeout(UPDATE_TIMEOUT_MS)});
+  if (r.status !== 200) {
+    try { if (r.body) await r.body.cancel(); } catch (e) { /* 不要它 */ }
+    throw updErr(r.status === 404 ? "no_latest_json" : "latest_json_" + r.status);
+  }
+  const text = await r.text();
+  if (text.length > 16384) throw updErr("bad_latest_json");
+  let m;
+  try { m = JSON.parse(text); } catch (e) { throw updErr("bad_latest_json"); }
+  const d = updateFromManifest(m);
+  if (!d) throw updErr("bad_latest_json");
+  return d;
+}
+
+async function updateFetchApi(env) {
   // 可选 GH_TOKEN（只读、只用于这个 API 请求；Workers 共用出口 IP，不带 token 容易被 GitHub 限流）。/update/dl 绝不带。
   const auth = /^[A-Za-z0-9_]{20,255}$/.test(String(env.GH_TOKEN || "")) ? {"Authorization": "Bearer " + env.GH_TOKEN} : {};
   const r = await fetch(`https://api.github.com/repos/${UPDATE_REPO}/releases/latest`,
                         {headers: {...UPDATE_UA, "Accept": "application/vnd.github+json", ...auth},
                          signal: AbortSignal.timeout(UPDATE_TIMEOUT_MS)});
-  if (r.status !== 200) throw new Error("github " + r.status);
-  const d = updateParse(await r.json());
-  if (!d) throw new Error("bad release");
+  if (r.status !== 200) {
+    try { if (r.body) await r.body.cancel(); } catch (e) { /* 不要它 */ }
+    throw updErr("github_" + r.status);
+  }
+  const d = updateParse(await r.json().catch(() => null));
+  if (!d) throw updErr("bad_release");
   return d;
 }
 
-async function updateCached(env) {             // → {data, age} | null。内存 → Durable Object（"upd" 实例）→ GitHub
+async function updateFetch(env) {              // 先 latest.json，再 API；都失败 → 抛出，updCode = "latest_json:<原因>,api:<原因>"
+  let why1;
+  try { return await updateFetchManifest(); } catch (e) { why1 = updateWhy(e, "fetch_error"); }
+  try { return await updateFetchApi(env); } catch (e) { throw updErr(`latest_json:${why1},api:${updateWhy(e, "fetch_error")}`); }
+}
+
+let updateWhyLast = "";                         // 本 isolate 内最近一次失败的原因
+
+async function updateCached(env) {             // → {data, age} | {why}。内存 → Durable Object（"upd" 实例）→ GitHub
   const now = Date.now();
   if (updateMem && now - updateMem.t < UPDATE_FRESH_MS) return {data: updateMem.data, age: now - updateMem.t};
   let stored = null;
@@ -98,11 +146,12 @@ async function updateCached(env) {             // → {data, age} | null。内�
     try { const r = await storeCall(env, "upd", "/ucache"); if (r.status === 200) stored = await r.json(); } catch (e) { stored = null; }
     if (stored && stored.data && now - stored.t < UPDATE_FRESH_MS) { updateMem = stored; return {data: stored.data, age: now - stored.t}; }
   }
-  const old = () => [updateMem, stored].filter(x => x && x.data && now - x.t < UPDATE_STALE_MS).sort((a, b) => b.t - a.t)[0];
-  if (now - updateFailT < UPDATE_FAIL_MS || (stored && now - (Number(stored.failT) || 0) < UPDATE_FAIL_MS)) {
-    const o = old();
-    return o ? {data: o.data, age: now - o.t} : null;
-  }
+  const old = why => {
+    const o = [updateMem, stored].filter(x => x && x.data && now - x.t < UPDATE_STALE_MS).sort((a, b) => b.t - a.t)[0];
+    return o ? {data: o.data, age: now - o.t} : {why: why || "unknown"};
+  };
+  if (now - updateFailT < UPDATE_FAIL_MS) return old(updateWhyLast);
+  if (stored && now - (Number(stored.failT) || 0) < UPDATE_FAIL_MS) return old(String(stored.why || ""));
   try {
     const data = await updateFetch(env);
     updateMem = {t: now, data};
@@ -110,15 +159,15 @@ async function updateCached(env) {             // → {data, age} | null。内�
     return {data, age: 0};
   } catch (e) {
     updateFailT = now;
-    if (env.DISCORD) { try { await storeCall(env, "upd", "/ucache", {fail: now}); } catch (e2) { /* 只是缓存 */ } }
-    const o = old();
-    return o ? {data: o.data, age: now - o.t} : null;
+    updateWhyLast = updateWhy(e, "fetch_error");
+    if (env.DISCORD) { try { await storeCall(env, "upd", "/ucache", {fail: now, why: updateWhyLast}); } catch (e2) { /* 只是缓存 */ } }
+    return old(updateWhyLast);
   }
 }
 
 async function updateLatest(env) {
   const c = await updateCached(env);
-  if (!c) return jres({error: "unavailable"}, 503);
+  if (!c.data) return jres({error: "unavailable", reason: String(c.why || "unknown").slice(0, 120)}, 503);
   return new Response(JSON.stringify({...c.data, repo: UPDATE_REPO, age: Math.round(c.age / 1000)}),
     {headers: {"content-type": "application/json", "cache-control": "no-store"}});
 }
@@ -2444,8 +2493,9 @@ export class DiscordStore {
       return jres({ok: true});
     }
     if (p === "/ucache") {                             // 2.3.1 自动更新："upd" 实例：最新版本信息的缓存 {t, data}
-      if (body && body.fail) {                         // 问 GitHub 失败：记下时间（其他 isolate 也先别去问），旧数据留着
+      if (body && body.fail) {                         // 问 GitHub 失败：记下时间和原因代码（其他 isolate 也先别去问），旧数据留着
         await st.put("f", Number(body.fail) || Date.now());
+        await st.put("fw", String(body.why || "").replace(/[^a-z0-9_:,]/g, "").slice(0, 120));
         return jres({ok: true});
       }
       if (body) {
@@ -2453,8 +2503,8 @@ export class DiscordStore {
         await st.put("u", {t: Number(body.t) || Date.now(), data: body.data});
         return jres({ok: true});
       }
-      const u = await st.get("u"), f = await st.get("f");
-      return (u || f) ? jres({...(u || {}), failT: f || 0}) : jres({error: "unknown"}, 404);
+      const u = await st.get("u"), f = await st.get("f"), fw = await st.get("fw");
+      return (u || f) ? jres({...(u || {}), failT: f || 0, why: fw || ""}) : jres({error: "unknown"}, 404);
     }
     if (p === "/drop") { await st.deleteAll(); return jres({ok: true}); }
     if (p === "/stdone") {                             // "st:" 实例被 poll 取走：删掉 key，留一个 used 记号到原有效期结束（同一个码不能再用）
