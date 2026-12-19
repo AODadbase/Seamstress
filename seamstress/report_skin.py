@@ -178,9 +178,14 @@ def layout(cv, tid: str, title: str, u: float, maxw: float, me: bool, motif: boo
 
 
 def _pilot(tid: str) -> bool:
-    """③a 期试点的钻石称号（有自己的胶囊母题 / 行装饰 / 画布）。"""
-    from . import report_diamond
-    return tid in report_diamond.PILOT
+    """这个称号现在画不画钻石层（胶囊母题 / 行装饰 / 画布 / 标志性瞬间）：是 ③a 期的试点称号，并且开关开着
+    （report_diamond.enabled()，默认关）。钻石模块导不进来 → 不画（退回铂金画法）。"""
+    try:
+        from . import report_diamond
+        return report_diamond.enabled() and tid in report_diamond.PILOT
+    except Exception:
+        charts.log.warning("钻石画布模块不可用，按铂金画法出图", exc_info=True)
+        return False
 
 
 def _ink(cv, face, s: str, u: float) -> tuple:
@@ -580,9 +585,10 @@ def _weave(cv, tid: str, lose: bool) -> None:
 class Skin:
     """一次出卡用的皮肤（charts 的 ground / frame 钩子）。本身不存状态：输赢每次按 lost(cv.head) 现算，色带色记在 cv.skin。
 
-    ③a 期：试点的钻石称号（report_diamond.PILOT）在 Discord 横版整卡上多画钻石画布（材质底布、悬挂旗、材质外框和角饰、
-    标志性瞬间）；其余钻石、全部宗师、以及竖版 / 本机小窗 / 斗魂仍是铂金画法。钻石这一层出错 → charts 用 fallback() 换成
-    同一称号的铂金皮肤整卡重画（再错才回默认卡）。plain = True：强制铂金画法。"""
+    ③a 期：试点的钻石称号在 Discord 横版整卡上多画钻石画布（report_diamond：底色、金属外框、页眉旗尾和接缝、称号自己的
+    构造、标志性瞬间）——只在开关开着时（report_diamond.enabled()，每次现读）；其余钻石、全部宗师、以及竖版 / 本机小窗 /
+    斗魂仍是铂金画法。钻石这一层出错 → charts 用 fallback() 换成同一称号的铂金皮肤整卡重画（再错才回默认卡）。
+    plain = True：强制铂金画法。"""
 
     def __init__(self, tid: str, emblem_slot=None, plain: bool = False):
         if V.TITLES[tid].tier not in SKIN_TIERS:
@@ -590,7 +596,11 @@ class Skin:
         self.tid = tid
         self.tier = V.TITLES[tid].tier
         self.emblem_slot = emblem_slot               # 织唛左侧的纹章方垫（callable(cv, x0, y0, x1, y1)）；None = 不留
-        self.diamond = self.tier == "T1" and not plain and _pilot(tid)
+        self.plain = plain
+
+    @property
+    def diamond(self) -> bool:
+        return self.tier == "T1" and not self.plain and _pilot(self.tid)
 
     def fallback(self) -> "Skin | None":
         """这张皮肤画坏了退到哪一张：钻石画布 → 同一称号的铂金画法；铂金 → None（默认卡）。"""
@@ -600,55 +610,57 @@ class Skin:
         """这张卡上画不画钻石画布：只有 Discord 横版整卡（维度条版、带结果字标），斗魂除外。竖版不调皮肤；本机小窗
         （不带维度条 / 不画字标）和斗魂走同一称号的铂金画法。"""
         head = getattr(cv, "head", None) or {}
-        return bool(self.diamond and getattr(cv, "dims", False) and getattr(cv, "team", False) and getattr(cv, "has_mark", False)
-                    and head.get("profile") != "arena")
+        return bool(getattr(cv, "dims", False) and getattr(cv, "team", False) and getattr(cv, "has_mark", False)
+                    and head.get("profile") != "arena" and self.diamond)
 
-    def _slot(self, cv):
-        if self.emblem_slot or not self.is_diamond(cv):
+    def _slot(self, cv, dia: bool):
+        if self.emblem_slot or not dia:
             return self.emblem_slot
         from . import report_diamond
         return report_diamond.tag_slot(self.tid)     # 钻石：织唛方垫里是本称号的母题
 
     def ground(self, cv, rows, head) -> None:
         """页眉布（平涂底色）：画布刚建好、什么都还没画时铺。顺便量好织唛占的宽，charts 让信息条左移（cv.meta_reserve）。
-        钻石画布：页眉以下铺材质底布（之后的线 / 面按底布色预混）。"""
+        钻石画布：页眉以下换成称号的底色（之后的线 / 面按它预混），织唛再往左让出页眉旗尾。"""
         lose = lost(head)
         band = cloth_colors(self.tid, lose)["band"]
         cv.skin = {"lose": lose, "band": band}
-        if self.is_diamond(cv):
+        dia = self.is_diamond(cv)
+        tail = 0
+        if dia:
             from . import report_diamond
             report_diamond.ground(cv, self.tid, lose)
+            tail = report_diamond.TAIL["tag"]
+        cv.skin["diamond"] = dia                     # frame 按铺底时的判断走（两次调用之间开关不会变，但别靠它）
         cv.rect(0, 0, cv.w, HEAD["h"], band)
-        cv.meta_reserve = _tag_size(cv, self.tid, self._slot(cv))[0] + TAG["gap"]
+        cv.meta_reserve = _tag_size(cv, self.tid, self._slot(cv, dia))[0] + TAG["gap"] + tail
 
     def frame(self, cv, w, h, cut) -> None:
         """布纹 + 接缝 + 滚边 + 织唛 + 细边：卡已定高、导出前画。输赢按 head 现算（不依赖 ground 留下的状态）。
-        钻石画布：细边换成材质外框和角饰，字标后加悬挂旗，最后画标志性瞬间的末帧（动图要的东西记在 cv.sig）。"""
+        钻石画布：页眉布右端收成旗尾，接缝换成称号自己的做法，细边换成金属外框，再画称号的构造（动图要的东西记在 cv.sig）。"""
         lose = lost(getattr(cv, "head", None) or {})
         tok = tokens(self.tid, lose)
-        dia = self.is_diamond(cv)
+        dia = bool(getattr(cv, "skin", {}).get("diamond")) and hasattr(cv, "ground")
+        xr = charts.S["wide"]["margin"][1]
         if dia:
             from . import report_diamond
-            report_diamond.head_ink(cv)               # 标志性瞬间按字形挖空：织布纹之前先记下页眉里的字
-            report_diamond.banner(cv, self.tid, tok, lose)
-        _weave(cv, self.tid, lose)
-        _seam(cv, tok, getattr(cv, "banner_box", None))
-        _tag(cv, self.tid, tok, charts.S["wide"]["margin"][1], self._slot(cv))
-        if dia:
-            report_diamond.frame(cv, w, h, cut, self.tid, tok, lose)
-            report_diamond.signature(cv, self.tid, tok, lose)
+            report_diamond.head_tail(cv, self.tid, tok, lose)
+            _weave(cv, self.tid, lose)
+            report_diamond.seam(cv, self.tid, tok, lose)
+            _tag(cv, self.tid, tok, xr - report_diamond.TAIL["tag"], self._slot(cv, True))
+            report_diamond.structure(cv, w, h, cut, self.tid, tok, lose)
         else:
+            _weave(cv, self.tid, lose)
+            _seam(cv, tok)
+            _tag(cv, self.tid, tok, xr, self.emblem_slot)
             _metal(cv, w, h, cut)                     # 细边最后画
         cv.line_blend = HEAD["h"] + HEAD["seam"] + HEAD["piping"]       # charts._framed：页眉这一段的外框明线真半透明
 
 
-def _seam(cv, tok: dict, banner: tuple | None = None) -> None:
-    """页眉底边的 accent 接缝 + 下面一道冷银滚边，都在结果字标下方断开（字标的实际墨迹左右 = cv.mark_span）。
-    banner（钻石画布的悬挂旗框）：接缝在旗的两侧断开（旗盖在接缝上）。"""
+def _seam(cv, tok: dict) -> None:
+    """页眉底边的 accent 接缝 + 下面一道冷银滚边，都在结果字标下方断开（字标的实际墨迹左右 = cv.mark_span）。"""
     H, sw, gap = HEAD["h"], HEAD["seam"], HEAD["gap"]
     a, b = getattr(cv, "mark_span", (0, 0))
-    if banner:
-        a, b, gap = banner[0], banner[2], 0
     for x0, x1 in ((0, a - gap), (b + gap, cv.w)):
         if x1 > x0:
             cv.rect(x0, H, x1, H + sw, tok["accent"])

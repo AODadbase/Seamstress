@@ -1,51 +1,87 @@
-"""名人堂分层战报 ③a 期：钻石档试点（hof-report-skins/PHASE3-PLAN.md；交审图 phase3/pilot/）。
+"""名人堂分层战报 ③a 期：钻石档试点，第 2 轮（hof-report-skins/PHASE3-PLAN.md；交审 phase3/pilot2/PILOT2.md）。
 
-本期只有三个钻石称号走这里（PILOT）：峡谷之星 / 灵魂羁绊 / 远古之怒；其余钻石和全部宗师仍按铂金画（report_skin）。
-只在 **Discord 横版整卡**（维度条版、不带第一人称）生效；竖版、本机小窗、斗魂一律退回铂金画法（report_skin.Skin.is_diamond）。
+三个试点称号各有一个**自己的构造**（不是「铂金 + 外框 + 一根线」），都从称号自己的故事来（title_visual.TITLES[…].story）：
+- 峡谷之星「全场最亮的那个人」：第一名那一行整行做成一块**受光的铭牌**（从外框内沿铺到分栏线，右上剪角，一圈金属边），
+  左端是一面深色的星旗：名次数字在旗上，下面缝一颗大星，旗底剪成燕尾。页眉接缝是一道钉珠线。
+  动图：光顺着星旗流下来，星亮一下，再一道斜光扫过名字那一栏。
+- 灵魂羁绊「我和一个固定搭档」：页眉接缝整条是一根**两股捻绳**，钻到字标后面、从左页边垂下来，把第一名和搭档两个人的
+  评分条系在一起（各用扎线扎一处）。没有搭档 → 绳只走页眉，绳头在字标右边收成一个绳圈。动图：一道张力沿绳传过去。
+- 远古之怒「远古龙」：卡多出一截**下摆**（龙袍的海水江崖：立水斜纹 + 两排鳞形的浪），页眉接缝是盘金的双线。
+  动图：浪后面涌起一道更高的浪，沿下摆推过去。
+四层都挂在一个开关后面（ENABLED，默认关；关着时所有出图和 main 逐字节相同，有测试）：
+1. 胶囊母题（capsule_motif）：两端收尖的胶囊尖角里一枚本称号的小母题（缝出来的星 / 平结 / 两片半叠的鳞）。
+2. 行装饰（row_deco，不是第一名也有）：总评分条换成本族线迹 + 称号端点（长度仍 = 评分）、行左缘一段本族线迹的布边、
+   名字后一枚小记号（名字太长放不下 → 挪到本行左页边）。≥ 3 行带装饰时非画布主人的行只留评分条线迹。
+3. 画布（本队第一名是试点钻石时）：数据区底色（平涂，对默认藏青 OKLab ΔE ≥ .04）、指名金属的外框（斜接角，不贴角饰）、
+   页眉旗尾（形状读 title_visual.HEADER）+ 称号自己的接缝、上面说的构造（row_under / CANVAS[…]["build"]）。
+4. 动图里的「标志性瞬间」（cv.sig）：第 0 帧 = 静态图的落定状态，动的东西作用在落定状态上、播完回到落定状态；
+   雷达转回第一名之前再短短呼应一次。
 
-钻石三层：
-1. 胶囊母题（capsule_motif）：两端收尖的胶囊里，尖角处一枚本称号的小母题（星 / 结 / 鳞），不出胶囊轮廓。
-2. 行装饰（row_deco，不是第一名也有）：总评分条换成家族线迹 + 称号端点；名字后一枚小记号；行底一层很淡的称号色布底。
-   只动 cv.row_slots 给的位置；布底和记号按字形外扩 1u 挖空；一张卡 ≥ 3 行带装饰时，非画布主人的行只留评分条线迹（row_plan）。
-3. 画布（第一名是试点钻石时）：铂金全部 + 数据区材质底布（ground）+ 字标后悬挂旗 + 材质外框和三角角饰（frame）+
-   一个独一份的「标志性瞬间」（SIG；静态图 = 末帧，动图里在一圈开头播一次，见 charts._motion_gif 的 sig 档）。
-
-画法规则（PLAN §13）：全部程序自绘（线、缝、鳞、布的变化），不做粒子贴图；光从左上来（亮边在上 / 左，影在下 / 右）；
-标志性瞬间按字形挖空（字、数字上不透明度为 0）。底布纹理只用「横向连续」的结构（横棱 / 横向粗节 / 稀疏的短竖纱）：
-GIF 按行做 LZW，斜纹、鳞纹这类每行相位都变的纹理第 0 帧要多 110–270 KB，横向结构只多约 20–40 KB（PILOT.md 有实测）。
+只在 **Discord 横版整卡**（维度条版、带结果字标、非斗魂）生效；竖版、本机小窗、斗魂退回铂金画法（report_skin.Skin.is_diamond）。
+画法规则（PLAN §13）：全部程序自绘（布、线、绳、珠、金属边），没有粒子贴图；光从左上来；大面积一律平涂（动图是 256 色，渐变会断成
+色带）；所有装饰离字形可见墨迹 ≥ 1u；动图里会动的区域避开字密的地方（每帧要重写的字节 ∝ 这一帧扫过的字形边数）。
 只用 Pillow（CI 不装 numpy）。"""
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import functools
 import math
-import random
 
 from . import charts, title_visual as V
 from . import report_skin as RS
 
+# ---------------------------------------------------------------- 开关（PM 12-19：钻石画布不得早于宗师上线）
+# 胶囊母题、行装饰、画布、标志性瞬间全部读这一个开关。默认关：关着时任何出图都不进本模块的画法，和 main 逐字节相同（有测试）。
+ENABLED = False
+_SUSPEND = contextvars.ContextVar("diamond_suspend", default=False)
+
+
+def enabled() -> bool:
+    """钻石四层画不画。唯一的读法（report_skin._pilot / charts._row_plan 都经过这里）。"""
+    return bool(ENABLED) and not _SUSPEND.get()
+
+
+@contextlib.contextmanager
+def suspended():
+    """这一段里按「开关关着」出图（charts.render_card：钻石层把动图挤出默认档时，整张卡退回不带钻石层的画法）。"""
+    tok = _SUSPEND.set(True)
+    try:
+        yield
+    finally:
+        _SUSPEND.reset(tok)
+
+
 GOLD = charts._rgb(charts.S["gold"])
 WHITE = (255, 255, 255)
 SS = 2                                              # 小图层再超采样 2 倍（画布本身已是导出的 2 倍）→ 导出后 4 × 4 抗锯齿
+_mix = RS._mix
+_W = charts.S["wide"]
 
-# 底布：tint = 往称号 enamel 偏多少；hi / lo = 纹理亮纱（混 accent）/ 暗纱（混 DEEP）的占比，亮度振幅约 ±5 / 255
-GROUND = {"tint": .10, "keep_c": .96, "hi": .05, "lo": .20, "tex_x": charts.S["wide"]["seam_x"]}
-# 外框（u；都落在导出整像素上：1/3u = 1 px）：外暗线 → 3u 倒角带 → 暗槽 → 内细线
-FRAME = {"dark": 2 / 3, "bevel": 3.0, "groove": 1 / 3, "hair": 1 / 3, "gold": .68, "corner": 11.0}
-# 行装饰：cloth = 行布底最左端的不透明度（向右渐隐到 cloth_to × 行宽处为 0）；bar_h = 评分条线迹的总高；end = 端点半径；
-# mark = 名字后记号的半径 / 离名字的距离；halo = 按字形挖空的外扩
-ROW = {"cloth": .11, "cloth_to": .86, "cloth_d": 40, "bar_h": 3.0, "end": 3.1, "mark": 3.4, "mark_gap": 5.0, "halo": 1.0, "quiet_at": 3}
-# 悬挂旗（字标后面）：左右比字标墨迹多出 pad，垂到 drop（卡上的 y），底边形状按家族
-BANNER = {"pad": 5.0, "drop": 51.0, "notch": 4.5, "edge": .55}
-# 标志性瞬间：一遍 n 帧（含落定）、共 ms；tiers = 体积超限时依次降到的帧数（0 = 只留静态末帧）；pad = 动图小块四周多画的 u
-SIG = {"n": 18, "ms": 1080, "tiers": (18, 10, 6, 0), "pad": 2}
-
-
-def _mix(a, b, t: float) -> tuple:
-    return tuple(round(a[i] * (1 - t) + b[i] * t) for i in range(3))
+# 外框（u；都落在导出整像素上：1/3u = 1 px）：外暗线 → 3u 金属倒角带 → 暗槽 → 称号色嵌线
+FRAME = {"dark": 2 / 3, "bevel": 3.0, "groove": 1 / 3, "hair": 1 / 3}
+FW = sum(FRAME.values())                            # 外框总宽
+LANE_X = (FW + _W["margin"][0] + 3.6) / 2           # 左页边（外框内沿和名次数字之间那条窄道）的中线
+# 行装饰：bar_h = 评分条线迹的总高；bar_dy = 线迹中线比评分缝线低多少（短评的降部在缝线上面 2.3u，线迹整体往下让）；
+# end / end_dy = 端点母题的半径 / 圆心比缝线低多少（挂在评分位置下面）；mark = 名字后记号的半径 / 离名字的距离；
+# edge_w = 行左缘那段线迹布边的宽；halo = 按字形挖空的外扩；quiet_at = 带装饰的行数到这个数，非主人行降为安静版
+ROW = {"bar_h": 3.0, "bar_dy": .5, "end": 2.7, "end_dy": 1.7, "mark": 3.2, "mark_gap": 5.0, "edge_w": 4.4, "edge_x": FW + 3.0,
+       "halo": 1.0, "quiet_at": 3}
+# 页眉旗尾：页眉布不铺到右边，在 cut 处收成本族的旗尾（最远伸到 tip）；织唛整体左移 tag 让出来
+TAIL = {"cut": 532.0, "tip": 543.0, "tag": 12.0}
+# 评分条 / 行装饰的颜色离金色（「本队该维最高」）太近时改用 ink：OKLab ΔE < de，或色相差 < hue°（REVIEW 必改 6）
+GOLD_NEAR = {"de": .15, "hue": 40.0}
+# 标志性瞬间（动图）：gap = 字标扫完之后停多久再播；tail = 播完之后这一段至少还剩多久；echo_n = 呼应几帧（雷达转回第一名的
+# 过渡帧之前紧挨着播）。tiers = 体积超限时依次降到的档：m = 主瞬间几帧、step = 每帧 ms、echo = 要不要呼应（None = 整个不播，
+# 卡停在静态图的落定状态）；rich = 预算放宽（≥ rich_at 字节）时才用的档：更密的帧 + 每次雷达换人都呼应一次（PM 12-19：
+# 只量、不上线，默认预算仍是 1 MB）；pad = 每帧切块四周多带的 u
+SIG = {"gap": 900, "tail": 400, "echo_n": 6,
+       "tiers": ({"m": 14, "step": 70, "echo": "owner"}, {"m": 14, "step": 70, "echo": None}, {"m": 9, "step": 100, "echo": None}, None),
+       "rich": {"m": 24, "step": 40, "echo": "every"}, "rich_at": 2 * 1024 * 1024, "pad": 2}
 
 
 def _ease(t: float) -> float:
-    """缓入缓出（smootherstep）：标志性瞬间里所有位移都走它，首尾速度为 0。"""
+    """缓入缓出（smootherstep）：首尾速度为 0。"""
     t = max(0.0, min(1.0, t))
     return t * t * t * (t * (t * 6 - 15) + 10)
 
@@ -55,12 +91,68 @@ def _span(p: float, a: float, b: float) -> float:
     return max(0.0, min(1.0, (p - a) / (b - a))) if b > a else float(p >= b)
 
 
-def metal(tok: dict, lose: bool) -> dict:
-    """外框金属：金和称号 accent 混合，上 / 左亮、下 / 右暗。负场金先压灰。"""
-    gold = _mix(GOLD, (0xB4, 0xB8, 0xC4), .6) if lose else GOLD
-    m = _mix(tok["accent"], gold, FRAME["gold"])
-    return {"hi": _mix(m, WHITE, .45), "top": _mix(m, RS.DEEP, .12), "mid": _mix(m, RS.DEEP, .32), "low": _mix(m, RS.DEEP, .52),
-            "lo": _mix(m, RS.DEEP, .66), "dark": _mix(RS.DEEP, m, .08)}
+# ---------------------------------------------------------------- 颜色
+def _lch(L: float, C: float, h: float) -> tuple:
+    return V.from_oklab(L, C * math.cos(math.radians(h)), C * math.sin(math.radians(h)))
+
+
+def delta_e(a: tuple, b: tuple) -> float:
+    """OKLab 欧氏色差。"""
+    return math.dist(V.to_oklab(a), V.to_oklab(b))
+
+
+def _hue(c: tuple) -> float:
+    _L, a, b = V.to_oklab(c)
+    return math.degrees(math.atan2(b, a)) % 360
+
+
+def gold_like(c: tuple) -> bool:
+    """这个颜色会不会被读成金色维度条：对 S["gold"] 的 OKLab ΔE < .15，或色相差 < 40°。"""
+    dh = abs(_hue(c) - _hue(GOLD)) % 360
+    return delta_e(c, GOLD) < GOLD_NEAR["de"] or min(dh, 360 - dh) < GOLD_NEAR["hue"]
+
+
+def row_colors(tok: dict) -> dict:
+    """行装饰用的颜色。body = 线迹 / 布边 / 记号的主体：称号 accent；accent 离金色太近（gold_like）→ 改用 ink（浅色），accent 只留在
+    端点上。second = 双股线迹（捻线 / 绳）的另一股：同色往 enamel 压深——粉 / 白相间读成拐杖糖，同色深浅两股才像绳。"""
+    near = gold_like(tok["accent"])
+    body = tok["ink"] if near else tok["accent"]
+    return {"body": body, "second": _mix(body, tok["enamel"], .62), "end": tok["accent"], "near_gold": near}
+
+
+def _snap(c: tuple) -> tuple:
+    """大面积底色的每个通道都落在 4 的倍数上。Pillow 往固定调色板上量化时按每通道 6 位（4 级一格）查最近色：缩小出来的字边
+    会带一圈比底色高 1–3 级的像素，底色在格子底部时它们和底色同格、并成一个色号；否则掉进隔壁格，每个字边多出一圈色号变化
+    （实测整卡 GIF 第 0 帧差 10–20 KB）。"""
+    return tuple(v - v % 4 for v in c)
+
+
+# 数据区底色（平涂）：按底布材质（title_visual.TITLES[…].material）给 OKLCH 目标值（L, C, h），胜 / 负各一组。
+# 默认藏青 = (.248, .076, 270°)。门槛（REVIEW 必改 2）：对默认藏青 ΔE 胜 ≥ .04、负 ≥ .03；不比藏青暗太多（雷达叠图的半透明填充
+# 压在越暗的底上，动图里每帧变化的像素越多、越费字节）；muted 字 ≥ 4.5、曲线和置顶雷达线 ≥ 3（test_contrast_on_diamond_ground）。
+GROUND = {
+    "brocade": {"win": (.262, .118, 263), "lose": (.258, .100, 264)},     # 峡谷之星：织锦的宝蓝——比藏青更饱和、更蓝
+    "linen":   {"win": (.250, .082, 304), "lose": (.250, .066, 296)},     # 灵魂羁绊：染过的亚麻，藏青往绛紫偏
+    "kesi":    {"win": (.228, .040, 262), "lose": (.230, .034, 266)},     # 远古之怒：龙袍的石青——发黑的青，橙铜色压在上面最干净
+}
+
+
+def ground_base(tid: str, lose: bool) -> tuple:
+    return _snap(_lch(*GROUND[V.TITLES[tid].material]["lose" if lose else "win"]))
+
+
+# 外框金属：每个称号指名一种（title_visual.DIAMOND[…].metal），不拿金色和称号色取平均（第 1 轮峡谷之星混出了卡其色）
+METAL = {"platinum": (0xE2, 0xE9, 0xF4), "rose_gold": (0xE8, 0xB0, 0xA0), "bronze": (0xC8, 0x8E, 0x56)}
+
+
+def metal(tid: str, lose: bool) -> dict:
+    """外框金属的几档明暗：上 / 左亮、下 / 右暗。负场金属先压灰（保留一点色相）。"""
+    m = METAL[V.DIAMOND[tid]["metal"]]
+    if lose:
+        g = round(.3 * m[0] + .5 * m[1] + .2 * m[2])
+        m = _mix(m, (g, g, g + 6), .62)
+    return {"hi": _mix(m, WHITE, .55), "top": m, "mid": _mix(m, RS.DEEP, .26), "low": _mix(m, RS.DEEP, .48),
+            "lo": _mix(m, RS.DEEP, .64), "dark": _mix(RS.DEEP, m, .10)}
 
 
 # ---------------------------------------------------------------- 小图层（局部超采样）
@@ -129,95 +221,235 @@ def _redraw(cv) -> None:
     cv.d = ImageDraw.Draw(cv.img)
 
 
-# ---------------------------------------------------------------- 母题（星 / 结 / 鳞）：胶囊、名字后记号、评分条端点、织唛方垫共用
-def _star_pts(cx: float, cy: float, r: float, waist: float = .26, rot: float = 0.0) -> list:
-    """四芒星：四个尖 r，腰 r × waist。"""
-    out = []
-    for i in range(8):
-        a = rot + i * math.pi / 4
-        rr = r if i % 2 == 0 else r * waist
-        out.append((cx + rr * math.sin(a), cy - rr * math.cos(a)))
-    return out
+class _Path:
+    """一条折线按弧长取点：pt(s, t) = 沿线走 s、再往左法线方向偏 t 的点（s 出了两头按端点的切线延长）。"""
+
+    def __init__(self, pts: list):
+        self.pts = pts
+        self.cum = [0.0]
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+            self.cum.append(self.cum[-1] + math.hypot(x1 - x0, y1 - y0))
+        self.total = self.cum[-1]
+
+    def frame_at(self, s: float) -> tuple:
+        """→ (x, y, 切线 tx, ty)。"""
+        cum, pts = self.cum, self.pts
+        lo, hi = 0, len(cum) - 1
+        if s <= 0:
+            i = 0
+        elif s >= self.total:
+            i = len(pts) - 2
+        else:
+            while hi - lo > 1:
+                mid = (lo + hi) // 2
+                lo, hi = (mid, hi) if cum[mid] <= s else (lo, mid)
+            i = lo
+        (x0, y0), (x1, y1) = pts[i], pts[i + 1]
+        n = (cum[i + 1] - cum[i]) or 1e-9
+        tx, ty = (x1 - x0) / n, (y1 - y0) / n
+        d = s - cum[i]
+        return x0 + tx * d, y0 + ty * d, tx, ty
+
+    def pt(self, s: float, t: float = 0.0) -> tuple:
+        x, y, tx, ty = self.frame_at(s)
+        return x + ty * t, y - tx * t
+
+    def sub(self, s0: float, s1: float, step: float = .5) -> list:
+        n = max(1, math.ceil((s1 - s0) / step))
+        return [self.pt(s0 + (s1 - s0) * i / n) for i in range(n + 1)]
 
 
-def _scale_pts(cx: float, cy: float, r: float, rot: float = 0.0) -> list:
-    """一片鳞：上缘圆、下端收成一个钝尖（rot = 0 尖朝下；rot = −90° 尖朝右）。"""
-    pts = []
-    for i in range(13):                                   # 上半圆
-        a = math.pi + i * math.pi / 12
-        pts.append((.86 * r * math.cos(a), -.18 * r + .82 * r * math.sin(a)))
-    pts += [(.80 * r, .22 * r), (.42 * r, .74 * r), (0, r), (-.42 * r, .74 * r), (-.80 * r, .22 * r)]
+# ---------------------------------------------------------------- 线迹（评分条、行左缘的布边、页眉接缝共用；每族一种）
+def _st_chevron(L: _Layer, path: _Path, h: float, col: dict, s0: float = 0.0, s1: float | None = None, alpha: float = 1.0) -> None:
+    """集结 · 人字针：一个个朝前的人字（和页眉人字纹同一个斜度）。"""
+    s1 = path.total if s1 is None else s1
+    m, d = L.new()
+    s = s0 + .4
+    while s + h * .5 <= s1 + 1e-6:
+        L.stroke(d, [path.pt(s, h / 2 - .3), path.pt(s + h * .5, 0), path.pt(s, -h / 2 + .3)], .8)
+        s += 4.2
+    L.paint(m, col["body"], alpha)
+
+
+def _st_lozenge(L: _Layer, path: _Path, h: float, col: dict, s0: float = 0.0, s1: float | None = None, alpha: float = 1.0) -> None:
+    """史诗 · 菱针：一粒粒首尾相接的小菱形（和页眉菱格提花同一个菱）。"""
+    s1 = path.total if s1 is None else s1
+    m, d = L.new()
+    ln, s = 4.6, s0 + .2
+    while s + ln * .84 <= s1 + 1e-6:
+        L.poly(d, [path.pt(s), path.pt(s + ln * .42, h / 2 - .15), path.pt(s + ln * .84), path.pt(s + ln * .42, -h / 2 + .15)])
+        s += ln
+    L.paint(m, col["body"], alpha)
+
+
+def _cord(L: _Layer, path: _Path, w: float, col: dict, s0: float = 0.0, s1: float | None = None, pitch: float | None = None,
+          phase: float = 0.0, lit: float = 0.0, shadow: tuple | None = None, alpha: float = 1.0, flat: bool = False) -> None:
+    """两股捻绳（羁绊族的线迹；灵魂羁绊的绳也用它）：一节节斜着排的两色绳股（col["body"] / col["second"]），股与股之间一道暗槽，
+    受光一侧（左上）一道高光。pitch = 一股沿绳的长度；phase 平移绳股（动图里「捻了半圈」）；lit = 整根提亮（张力经过时）。"""
+    from PIL import ImageChops
+    s1 = path.total if s1 is None else s1
+    if s1 - s0 <= .2:
+        return
+    pitch = pitch or w * 1.25
+    sl = w * .42                                          # 斜度：绳股的分界线沿绳前后各偏 sl
+    ctr = path.sub(s0, s1, .6)
+    if shadow:                                            # 绳压在布上的影（右下）
+        m, d = L.new()
+        L.stroke(d, [(x + .55, y + .7) for x, y in ctr], w + .2, cap=False)
+        L.paint(m, shadow, .5 * alpha)
+    body, db = L.new()
+    L.stroke(db, ctr, w, cap=False)
+    plies = [L.new(), L.new()]
+    groove, dg = L.new()
+    i0 = math.floor((s0 - sl - phase) / pitch) - 1
+    i = i0
+    while phase + i * pitch - sl < s1:
+        a, b = phase + i * pitch, phase + (i + 1) * pitch
+        quad = [path.pt(a - sl, w / 2 + .4), path.pt(a + sl, -w / 2 - .4), path.pt(b + sl, -w / 2 - .4), path.pt(b - sl, w / 2 + .4)]
+        L.poly(plies[i % 2][1], quad)
+        L.stroke(dg, [quad[0], quad[1]], .42, cap=False)
+        i += 1
+    A = _mix(col["body"], WHITE, .55 * lit)
+    B = _mix(col["second"], WHITE, .55 * lit)
+    for (pm, _pd), c in zip(plies, (A, B)):
+        L.paint(ImageChops.multiply(pm, body), c, alpha)
+    L.paint(ImageChops.multiply(groove, body), col.get("shade", RS.DEEP), .55 * alpha * (1 - .6 * lit))
+    if flat:                                              # 细线迹（评分条 / 布边）：不画明暗两道边——3u 粗看不出来，白花字节
+        return
+    o = w * .3 * .7071                                    # 圆的：右下背光一道暗边，左上受光一道细高光
+    lo, dl = L.new()
+    L.stroke(dl, [(x + o, y + o) for x, y in ctr], w * .34, cap=False)
+    L.paint(ImageChops.multiply(lo, body), RS.DEEP, .3 * alpha * (1 - .5 * lit))
+    hl, dh = L.new()
+    L.stroke(dh, [(x - o * .8, y - o * .8) for x, y in ctr], w * .2, cap=False)
+    L.paint(ImageChops.multiply(hl, body), WHITE, (.3 + .3 * lit) * alpha)
+
+
+def _seizing(L: _Layer, cx: float, cy: float, w: float, ax: tuple, offs: tuple, col: tuple, shade: tuple, spread: float = 0.0) -> None:
+    """扎线（两根绳并在一起用细线缠几圈扎住）：沿绳的方向 ax（单位向量）在 offs 这几个位置各缠一圈，比绳宽一点、略斜。
+    spread > 0 = 松开（各圈往两头散）。"""
+    tx, ty = ax
+    nx, ny = -ty, tx
+    hw = w / 2 + .5
+    sh, ds = L.new()
+    m, d = L.new()
+    for o in offs:
+        o *= 1 + .45 * spread
+        px, py = cx + tx * o, cy + ty * o
+        seg = [(px - nx * hw - tx * .35, py - ny * hw - ty * .35), (px + nx * hw + tx * .35, py + ny * hw + ty * .35)]
+        L.stroke(ds, [(x + .45, y + .55) for x, y in seg], 1.4)
+        L.stroke(d, seg, 1.3)
+    L.paint(sh, shade, .6)
+    L.paint(m, col)
+
+
+def _st_cord(L: _Layer, path: _Path, h: float, col: dict, s0: float = 0.0, s1: float | None = None, alpha: float = 1.0) -> None:
+    """羁绊 · 捻线：评分条 / 布边上的一小段两股捻绳。"""
+    _cord(L, path, h * .92, col, s0, s1, pitch=4.2, alpha=alpha, flat=True)
+
+
+STITCH = {"rally": _st_chevron, "bond": _st_cord, "epic": _st_lozenge}
+
+
+# ---------------------------------------------------------------- 母题（缝出来的星 / 平结 / 两片半叠的鳞）
+# 胶囊尖角、名字后记号、评分条端点、织唛方垫共用。画法都接 (L, cx, cy, r, tok, rot, alpha, pose)：pose 是动图里的姿态
+# （星 = 芒伸长多少；结 = 松紧），静态图一律 0。
+def _m_star(L: _Layer, cx: float, cy: float, r: float, tok: dict, rot: float = 0.0, alpha: float = 1.0, pose: float = 0.0) -> None:
+    """缝出来的星（米字针）：八针从中心的针眼往外走——竖、横四针长（ink），斜向四针短（accent）；不是四芒凹星，也不是五角星。"""
+    w = max(.5, r * .22)
+    hole = r * .2
+    for col, arms in ((tok["accent"], ((45, .56), (135, .56))), (tok["ink"], ((0, 1.0 + .45 * pose), (90, .8 + .3 * pose)))):
+        m, d = L.new()
+        for deg, ln in arms:
+            a = rot + math.radians(deg)
+            ux, uy = math.sin(a), -math.cos(a)
+            for sg in (1, -1):
+                L.stroke(d, [(cx + sg * ux * hole, cy + sg * uy * hole), (cx + sg * ux * r * ln, cy + sg * uy * r * ln)], w)
+        L.paint(m, col, alpha)
+
+
+def _m_knot(L: _Layer, cx: float, cy: float, r: float, tok: dict, rot: float = 0.0, alpha: float = 1.0, pose: float = 0.0) -> None:
+    """平结（两根线互穿）：每根线对折成一个「细颈、圆头」的弯，A（accent）两条腿朝左、B（ink）两条腿朝右，各自的圆头套住
+    对方的两条腿；交点一上一下。pose > 0 = 结还松着（两个头各自往外退）。"""
+    w = max(.5, r * .2)
+    c, s = math.cos(rot), math.sin(rot)
+    g = .2 * pose * r
+    leg, hx, hr, tail = .27 * r, .3 * r, .58 * r, 1.12 * r
+
+    def P(x, y):
+        return cx + x * c - y * s, cy + x * s + y * c
+
+    def arc(sg, a0, a1, n=16):
+        return [(sg * (hx + g + hr * math.cos(math.radians(a0 + (a1 - a0) * i / n))), hr * math.sin(math.radians(a0 + (a1 - a0) * i / n)))
+                for i in range(n + 1)]
+
+    def rope(sg):
+        return [(-sg * tail, -leg), (-sg * .2 * r, -leg)] + arc(sg, -150, 150) + [(-sg * .2 * r, leg), (-sg * tail, leg)]
+    for line, col in ((rope(-1), tok["ink"]), (rope(1), tok["accent"])):
+        m, d = L.new()
+        L.stroke(d, [P(*p) for p in line], w)
+        L.paint(m, col, alpha)
+    m, d = L.new()                                        # B 压回 A 上面的三处：下面那条腿、头上的两处（一上一下）
+    L.stroke(d, [P(.55 * r, leg), P(1.02 * r, leg)], w, cap=False)
+    for a0, a1 in ((140, 172), (228, 262)):
+        L.stroke(d, [P(*p) for p in arc(-1, a0 - 180, a1 - 180, 5)], w, cap=False)
+    L.paint(m, tok["ink"], alpha)
+
+
+def _scale_pts(cx: float, cy: float, r: float, rot: float) -> list:
+    """一片鳞：上缘平、两肩圆、下端收成一个钝尖（rot = 0 尖朝下）。"""
+    pts = [(-.8 * r, -.7 * r), (.8 * r, -.7 * r), (.86 * r, .0)]
+    pts += [(.86 * r * math.cos(math.radians(a)), .1 * r + .9 * r * math.sin(math.radians(a))) for a in range(10, 80, 10)]
+    pts += [(0, 1.02 * r)]
+    pts += [(-.86 * r * math.cos(math.radians(a)), .1 * r + .9 * r * math.sin(math.radians(a))) for a in range(70, 0, -10)]
+    pts += [(-.86 * r, .0)]
     c, s = math.cos(rot), math.sin(rot)
     return [(cx + x * c - y * s, cy + x * s + y * c) for x, y in pts]
 
 
-def _ring_pts(cx: float, cy: float, r: float, a0: float = 0.0, a1: float = 2 * math.pi, n: int = 28) -> list:
-    return [(cx + r * math.cos(a0 + (a1 - a0) * i / n), cy + r * math.sin(a0 + (a1 - a0) * i / n)) for i in range(n + 1)]
+def _m_scales(L: _Layer, cx: float, cy: float, r: float, tok: dict, rot: float = 0.0, alpha: float = 1.0, pose: float = 0.0) -> None:
+    """两片半叠的鳞（单片鳞脱离了「一排压一排」读成水滴）：后面一片压暗，前面一片 accent，各自下缘一道 ink 亮边。"""
+    c, s = math.cos(rot), math.sin(rot)
+
+    def at(x, y):
+        return cx + x * c - y * s, cy + x * s + y * c
+    rr = r * .66
+    for (ox, oy), body in (((-.36 * r, -.2 * r), _mix(tok["accent"], tok["enamel"], .5)), ((.36 * r, .2 * r), tok["accent"])):
+        x, y = at(ox, oy)
+        m, d = L.new()
+        L.poly(d, _scale_pts(x, y, rr, rot))
+        L.paint(m, tok["ink"], alpha)
+        m, d = L.new()                                    # 鳞身比外廓往根部缩一点 → 下缘露出亮边
+        x2, y2 = at(ox, oy - .2 * rr)
+        L.poly(d, _scale_pts(x2, y2, rr * .86, rot))
+        L.paint(m, body, alpha)
 
 
-def motif(L: _Layer, kind: str, cx: float, cy: float, r: float, tok: dict, rot: float = 0.0, alpha: float = 1.0,
-          tight: float = 1.0) -> None:
-    """在图层上画一枚母题（半径 r）。光从左上来：亮边 ink，主体 accent，压在下面的一股 / 一侧用 enamel 压暗。
-    tight（只对结）：1 = 打紧；< 1 = 两个环还松着（标志性瞬间里收紧用）。"""
-    acc, ink = tok["accent"], tok["ink"]
-    if kind == "star":
-        m, d = L.new()
-        L.poly(d, _star_pts(cx, cy, r))
-        L.paint(m, acc, alpha)
-        m, d = L.new()                                    # 竖向那一道更亮（十字星的主光）
-        L.poly(d, _star_pts(cx, cy, r, .13))
-        L.paint(m, ink, alpha)
-    elif kind == "knot":                                  # 两个互相套住的环：两股线各一色，交叠处一上一下
-        rr, off, w = r * .60 / tight ** .5, r * .46 * (2 - tight), max(.5, r * .24)
-        a, b = (cx - off, cy), (cx + off, cy)
-        m, d = L.new()
-        L.stroke(d, _ring_pts(*a, rr), w, cap=False)
-        L.paint(m, acc, alpha)
-        m, d = L.new()
-        L.stroke(d, _ring_pts(*b, rr), w, cap=False)
-        L.paint(m, ink, alpha)
-        m, d = L.new()                                    # 左环在下方那个交点压回右环之上
-        L.stroke(d, _ring_pts(*a, rr, .15, 1.05, 8), w, cap=False)
-        L.paint(m, acc, alpha)
-    elif kind == "scale":                                 # 一片鳞：accent 鳞身，根部（被上一片压住的那头）压暗，尖端一道 ink 亮缘
-        c, s = math.cos(rot), math.sin(rot)
+# kind → (画法, 胶囊里放哪几头, 胶囊里的半径系数, 占的半宽系数, 织唛方垫里的半径, 评分条端点的朝向)
+MOTIF = {
+    "star":   {"draw": _m_star,   "cap_ends": ("r",),     "cap_r": 1.2, "half_w": 1.0, "tag_r": 6.4, "end_rot": 0.0},
+    "knot":   {"draw": _m_knot,   "cap_ends": ("l", "r"), "cap_r": 1.0, "half_w": 1.05, "tag_r": 6.4, "end_rot": 0.0},
+    "scales": {"draw": _m_scales, "cap_ends": ("l", "r"), "cap_r": 1.0, "half_w": 1.0, "tag_r": 5.8, "end_rot": 0.0},
+}
 
-        def at(x, y):
-            return cx + x * c - y * s, cy + x * s + y * c
-        m, d = L.new()
-        L.poly(d, _scale_pts(cx, cy, r, rot))
-        L.paint(m, ink, alpha)
-        m, d = L.new()                                    # 鳞身比外廓往根部缩一点 → 尖端露出亮缘
-        L.poly(d, _scale_pts(*at(0, -.16 * r), r * .84, rot))
-        L.paint(m, acc, alpha)
-        m, d = L.new()
-        L.poly(d, _scale_pts(*at(0, -.46 * r), r * .50, rot))
-        L.paint(m, _mix(acc, tok["enamel"], .55), alpha)
+
+def motif_of(tid: str) -> dict:
+    return MOTIF[V.DIAMOND[tid]["motif"]]
 
 
 def capsule_motif(cv, lay: dict, X0: float, Y0: float, X1: float, Y1: float, tok: dict) -> None:
-    """钻石胶囊的母题：画在尖角里（胶囊轮廓之内，不占字的留白）。星只在右尖；结、鳞左右各一。
-    两行的胶囊尖角更深、字离尖角更近：母题不跟着放大，并且整枚退到字的左 / 右缘 1.2u 之外。"""
-    kind = PILOT[lay["tid"]]["motif"]
+    """钻石胶囊的母题：画在尖角里（胶囊轮廓之内，不占字的留白）。两行的胶囊尖角更深、字离尖角更近：母题不跟着放大，
+    并且整枚退到字的左 / 右缘 1.2u 之外。"""
+    mo = motif_of(lay["tid"])
     half = (Y1 - Y0) / 2
     q = half * RS.CAP["point"]
     cy = (Y0 + Y1) / 2
-    r = min(q * .52, half * .34, 3.4)
+    r = min(q * .52, half * .34, 3.4) * mo["cap_r"]
     room = min(lay["left"], lay["right"]) - 1.2           # 尖端到字之间能用的宽
-
-    def at(c: float, ext: float) -> float:                # 母题中心离尖端多远：想放在 c，但右缘（c + ext）不越过 room
-        return min(c, room - ext)
+    c = min(q * .72, room - r * mo["half_w"])             # 母题中心离尖端多远：右缘不越过 room
     L = _Layer(cv.img, cv.k, (X0, Y0, X1, Y1))
-    if kind == "star":
-        motif(L, "star", X1 - at(q * .60, r * 1.25), cy, r * 1.25, tok)
-    elif kind == "knot":
-        c = at(q * .86, r * .92 * 1.32)
-        for x in (X0 + c, X1 - c):
-            motif(L, "knot", x, cy, r * .92, tok)
-    else:
-        c = at(q * .66, r * 1.05)
-        motif(L, "scale", X0 + c, cy, r * 1.05, tok, rot=math.pi / 2)
-        motif(L, "scale", X1 - c, cy, r * 1.05, tok, rot=-math.pi / 2)
+    for end in mo["cap_ends"]:
+        mo["draw"](L, X0 + c if end == "l" else X1 - c, cy, r, tok)
     L.commit()
     _redraw(cv)
 
@@ -228,183 +460,47 @@ def tag_slot(tid: str):
         tok = RS.tokens(tid, RS.lost(getattr(cv, "head", None) or {}))
         cv.rect(x0, y0, x1, y1, _mix(RS.DEEP, tok["enamel"], .46))
         cv.rect(x1 - 1 / 3, y0, x1, y1, _mix(RS.DEEP, tok["enamel"], .85))
-        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        mo = motif_of(tid)
         L = _Layer(cv.img, cv.k, (x0, y0, x1, y1))
-        kind = PILOT[tid]["motif"]
-        motif(L, kind, cx, cy, {"star": 6.6, "knot": 6.2, "scale": 5.6}[kind], tok, rot=math.pi if kind == "scale" else 0)
+        mo["draw"](L, (x0 + x1) / 2, (y0 + y1) / 2, mo["tag_r"], tok)
         L.commit()
         _redraw(cv)
         cv.tag_slot = (x0, y0, x1, y1)
     return draw
 
 
-# ---------------------------------------------------------------- 数据区材质底布
-def _tile_dupioni(hi, lo, W, H, s, rnd):
-    """双宫绸（峡谷之星）：横向粗节——稀疏的、长短不一的梭形亮节，节下一道细影；节与节之间是平的。"""
-    cw, ch = 96, 24                                       # 每格一个粗节（再密 GIF 第 0 帧就要多几十 KB）
-    for j in range(int(H // ch)):
-        for i in range(int(W // cw)):
-            ln, th = rnd.choice((16, 24, 36, 50)), rnd.choice((2 / 3, 1.0, 1.0, 4 / 3))
-            x, y = i * cw + rnd.uniform(0, cw - ln - 2), j * ch + rnd.randrange(1, ch - 3)
-            hi.polygon([(x * s, (y + th / 2) * s), ((x + ln * .3) * s, y * s), ((x + ln * .7) * s, y * s), ((x + ln) * s, (y + th / 2) * s),
-                        ((x + ln * .7) * s, (y + th) * s), ((x + ln * .3) * s, (y + th) * s)], fill=255)
-            if rnd.random() < .4:
-                lo.rectangle([(x + ln * .18) * s, (y + th) * s, (x + ln * .82) * s, (y + th + 1 / 3) * s - 1], fill=255)
-
-
-def _tile_linen(hi, lo, W, H, s, rnd):
-    """亚麻平纹（灵魂羁绊）：间距、粗细、深浅都不匀的纬纱（整行）+ 很稀的短经纱结（竖向短节），像手织布。"""
-    y = 2.0
-    while y < H - 2:
-        th = rnd.choice((1 / 3, 1 / 3, 2 / 3))
-        (hi if rnd.random() < .5 else lo).rectangle([0, y * s, W * s, (y + th) * s - 1], fill=rnd.choice((150, 200, 255)))
-        y += th + rnd.choice((7, 9, 12, 15))
-    for j in range(int(H // 32)):
-        for i in range(int(W // 48)):
-            x, y0 = i * 48 + rnd.randrange(2, 44) + rnd.choice((0, 1 / 3)), j * 32 + rnd.uniform(2, 22)
-            (hi if rnd.random() < .5 else lo).rectangle([x * s, y0 * s, (x + 1 / 3) * s - 1, (y0 + rnd.choice((3, 4, 6))) * s], fill=230)
-
-
-def _tile_kesi(hi, lo, W, H, s, rnd):
-    """缂丝（远古之怒，龙袍的织法）：规则的横棱（12u 一道：一线亮纬、下面一线暗）+ 错位的短「水路」（通经断纬留下的小竖缝）。"""
-    y = 2.0
-    while y < H:
-        hi.rectangle([0, y * s, W * s, (y + 1 / 3) * s - 1], fill=230)
-        lo.rectangle([0, (y + 1 / 3) * s, W * s, (y + 2 / 3) * s - 1], fill=200)
-        y += 12.0
-    for j in range(int(H // 24)):
-        for i in range(int(W // 96)):
-            x, y0 = i * 96 + (48 if j % 2 else 0) + rnd.choice((2, 6, 10)), j * 24 + 4
-            lo.rectangle([x * s, y0 * s, (x + 1 / 3) * s - 1, (y0 + 2.67) * s], fill=255)
-
-
-MATERIAL = {"dupioni": (_tile_dupioni, 192, 96), "linen": (_tile_linen, 96, 96), "kesi": (_tile_kesi, 96, 48)}
-
-
-@functools.lru_cache(maxsize=8)
-def _tile(material: str, k: float) -> tuple:
-    """(hi, lo) 两张 L 平铺遮罩（画布分辨率）。固定种子：同样的输入出同样的像素。"""
-    from PIL import Image, ImageDraw
-    fn, w, h = MATERIAL[material]
-    size = (round(w * k), round(h * k))
-    hi, lo = Image.new("L", size, 0), Image.new("L", size, 0)
-    fn(ImageDraw.Draw(hi), ImageDraw.Draw(lo), w, h, k, random.Random(11))
-    return hi, lo
-
-
-def _oklab(c: tuple) -> tuple:
-    def lin(v):
-        v /= 255
-        return v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4
-    r, g, b = (lin(v) for v in c)
-    l_ = (.4122214708 * r + .5363325363 * g + .0514459929 * b) ** (1 / 3)
-    m_ = (.2119034982 * r + .6806995451 * g + .1073969566 * b) ** (1 / 3)
-    s_ = (.0883024619 * r + .2817188376 * g + .6299787005 * b) ** (1 / 3)
-    return (.2104542553 * l_ + .7936177850 * m_ - .0040720468 * s_, 1.9779984951 * l_ - 2.4285922050 * m_ + .4505937099 * s_,
-            .0259040371 * l_ + .7827717662 * m_ - .8086757660 * s_)
-
-
-def _from_oklab(L: float, a: float, b: float) -> tuple:
-    l_, m_, s_ = L + .3963377774 * a + .2158037573 * b, L - .1055613458 * a - .0638541728 * b, L - .0894841775 * a - 1.2914855480 * b
-    l, m, s = l_ ** 3, m_ ** 3, s_ ** 3
-    lin = (4.0767416621 * l - 3.3077115913 * m + .2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - .3413193965 * s,
-           -.0041960863 * l - .7034186147 * m + 1.7076147010 * s)
-
-    def enc(v):
-        v = min(1.0, max(0.0, v))
-        return round(255 * (12.92 * v if v <= .0031308 else 1.055 * v ** (1 / 2.4) - .055))
-    return tuple(enc(v) for v in lin)
-
-
-def ground_base(enamel: tuple) -> tuple:
-    """底布底色：卡底藏青往称号 enamel 偏 GROUND["tint"]——在 OKLab 里只偏色相（a / b），明度保持卡底的，彩度不低于卡底的
-    keep_c 倍。直接按 RGB 混的话，暖色（远古之怒的橙褐）会把藏青冲成发灰的紫褐，看着脏；这样偏出来仍是一块干净的深色布。"""
-    L0, a0, b0 = _oklab(RS.NAVY)
-    _L1, a1, b1 = _oklab(enamel)
-    t = GROUND["tint"]
-    a, b = a0 + (a1 - a0) * t, b0 + (b1 - b0) * t
-    c0, c = math.hypot(a0, b0), math.hypot(a, b) or 1e-9
-    f = max(c, c0 * GROUND["keep_c"]) / c
-    return _snap(_from_oklab(L0, a * f, b * f))
-
-
-def _snap(c: tuple) -> tuple:
-    """大面积底色的每个通道都落在 4 的倍数上。Pillow 往固定调色板上量化时按每通道 6 位（4 级一格）查最近色：缩小出来的字边
-    会带一圈比底色高 1–3 级的像素，底色在格子底部时它们和底色同格、并成一个色号；底色在格子上半（余 2 / 3）时它们掉进隔壁格，
-    每个字边多出一圈色号变化——实测整卡 GIF 第 0 帧差 20–40 KB（PILOT.md）。"""
-    return tuple(v - v % 4 for v in c)
-
-
-def ground_colors(tid: str, lose: bool) -> dict:
-    tok = RS.tokens(tid, lose)
-    base = ground_base(tok["enamel"])
-    return {"base": base, "hi": _snap(_mix(base, tok["accent"], GROUND["hi"] + .02)), "lo": _snap(_mix(base, RS.DEEP, GROUND["lo"]))}
-
-
-@functools.lru_cache(maxsize=6)
-def _strip(tid: str, lose: bool, k: float, wpx: int):
-    """整卡宽、一个平铺周期高的底布条（RGB，按称号着色）。只读，按称号缓存。"""
-    from PIL import Image
-    col = ground_colors(tid, lose)
-    hi, lo = _tile(PILOT[tid]["material"], k)
-    tile = Image.new("RGBA", hi.size, col["base"] + (255,))
-    tile.paste(col["lo"] + (255,), (0, 0), lo)
-    tile.paste(col["hi"] + (255,), (0, 0), hi)
-    strip = Image.new("RGBA", (wpx, tile.height), col["base"] + (255,))        # RGBA：直接贴进画布，不逐次转换
-    xe = min(wpx, round(GROUND["tex_x"] * k))             # 纹理只织在左栏（排名）；右栏（曲线 / 雷达）是同色平涂：
-    for x in range(0, xe, tile.width):                    # 雷达在动图里逐帧重传，纹理铺在它下面每一帧都要跟着多传
-        strip.paste(tile.crop((0, 0, min(tile.width, xe - x), tile.height)), (x, 0))
-    return strip
-
-
-def cloth_into(img, k: float, tid: str, lose: bool, origin: tuple, wpx: int, top: float = RS.HEAD["h"]) -> None:
-    """把底布铺进 img（左上角 = 卡上的 origin u；卡上 y < top 的部分不铺）。相位按卡的坐标对齐：小画布上铺出来的和整卡逐像素相同。"""
-    ox, oy = round(origin[0] * k), round(origin[1] * k)
-    y = max(0, round(top * k) - oy)                       # img 里开始铺的那一行
-    if ox >= round(GROUND["tex_x"] * k):                  # 整块都在右栏：平涂一次（雷达小画布每个状态都走这里）
-        if y < img.height:
-            img.paste(ground_colors(tid, lose)["base"] + (255,), (0, y, img.width, img.height))
-        return
-    strip = _strip(tid, lose, k, wpx)
-    th = strip.height
-    while y < img.height:
-        sy = (oy + y - round(top * k)) % th
-        n = min(th - sy, img.height - y)
-        img.paste(strip.crop((ox, sy, ox + img.width, sy + n)), (0, y))
-        y += n
-
-
+# ---------------------------------------------------------------- 底色、挖空
 def ground(cv, tid: str, lose: bool) -> None:
-    """数据区底布（页眉以下整张画布）+ 之后所有半透明线 / 面都按底布色预混（cv.face）；记下雷达小画布怎么铺同一块布。"""
-    col = ground_colors(tid, lose)
-    cloth_into(cv.img, cv.k, tid, lose, (0, 0), cv.img.width)
-    cv.face = col["base"]
-    wpx = cv.img.width
+    """数据区底色（页眉以下整张画布平涂）+ 之后所有半透明线 / 面都按它预混（cv.face）；记下雷达小画布怎么铺同一块底、
+    卡底要不要多留一截（下摆）、行底下画什么（row_under 读 cv.ground）。"""
+    base = ground_base(tid, lose)
+    k = cv.k
+    cv.img.paste(base + (255,), (0, round(RS.HEAD["h"] * k), cv.img.width, cv.img.height))
+    cv.face = base
 
-    def patch(sub, x0: float, y0: float) -> None:        # charts._radar_state：动图逐帧重画雷达的小画布
-        cloth_into(sub.img, sub.k, tid, lose, (x0, y0), wpx)
-        sub.face = col["base"]
+    def patch(sub, x0: float, y0: float) -> None:        # charts._radar_state：动图逐帧重画雷达的小画布（整块在数据区，平涂）
+        sub.img.paste(base + (255,), (0, 0, sub.img.width, sub.img.height))
+        sub.face = base
     cv.ground_patch = patch
-    cv.ground_flat_x = GROUND["tex_x"]                    # 这条线往右是平涂：雷达小画布不用多画一圈
-    cv.ground_key = ("diamond", tid, lose)
-    cv.ground = {"tid": tid, "lose": lose, "base": col["base"]}
+    cv.ground_key = ("diamond", tid, lose, base)
+    cv.ground = {"tid": tid, "lose": lose, "base": base}
+    cv.foot = CANVAS[tid].get("foot", 0)
+    cv.diamond_layers = True
 
 
 def _ground_ref(cv, box_px: tuple):
-    """box（画布像素）里「什么都没画时」的底：钻石底布 / 默认卡底平涂。行装饰和标志性瞬间拿它判断哪些像素是字。"""
+    """box（画布像素）里「字底下」的样子：底色平涂 + 行底下已经画的东西（铭牌、燕尾旗；row_under 存在 cv.under_refs）。
+    行装饰和标志性瞬间拿它判断哪些像素是字。"""
     from PIL import Image
-    w, h = box_px[2] - box_px[0], box_px[3] - box_px[1]
-    g = getattr(cv, "ground", None)
-    ref = Image.new("RGBA", (w, h), tuple(cv.face) + (255,))
-    if g:
-        cloth_into(ref, cv.k, g["tid"], g["lose"], (box_px[0] / cv.k, box_px[1] / cv.k), cv.img.width)
-    return ref.convert("RGB")
+    ref = Image.new("RGB", (box_px[2] - box_px[0], box_px[3] - box_px[1]), tuple(cv.face))
+    for (bx, by, _bx1, _by1), im in getattr(cv, "under_refs", ()):
+        ref.paste(im, (bx - box_px[0], by - box_px[1]))
+    return ref
 
 
-def _keep(cv, box_px: tuple, ref=None, halo: float = ROW["halo"], soft: bool = False):
+def _keep(cv, box_px: tuple, ref=None, halo: float = ROW["halo"]):
     """挖空遮罩（L，255 = 可以画）：box 里和底（ref，默认 _ground_ref）不同的像素算「已经画了东西」，外扩 halo u 后都不许画。
-    外扩在每 u 一格的小图上做（同 report_skin._weave），不在大图上跑大核。soft：外扩圈的外沿留 1u 渐变（大面积淡色用，
-    免得挖空的边是一格一格的）；字形本身和外扩圈以内仍是 0。"""
+    外扩在每 u 一格的小图上做（同 report_skin._weave），不在大图上跑大核。"""
     from PIL import Image, ImageChops, ImageFilter
     region = cv.img.crop(box_px).convert("RGB")
     ref = ref if ref is not None else _ground_ref(cv, box_px)
@@ -412,14 +508,12 @@ def _keep(cv, box_px: tuple, ref=None, halo: float = ROW["halo"], soft: bool = F
     n = max(1, round(halo))
     small = used.resize((max(1, round(used.width / cv.k)), max(1, round(used.height / cv.k))), Image.BOX).point(lambda v: 255 if v else 0)
     small = small.filter(ImageFilter.MaxFilter(2 * n + 1))
-    keep = ImageChops.invert(small.resize(used.size, Image.BILINEAR))
-    if not soft:
-        keep = keep.point(lambda v: 255 if v >= 250 else 0)
+    keep = ImageChops.invert(small.resize(used.size, Image.BILINEAR)).point(lambda v: 255 if v >= 250 else 0)
     return ImageChops.multiply(keep, ImageChops.invert(used))
 
 
 def _gif_keep(cv, *colors) -> None:
-    """这张卡的动图调色板里要原样留一格的颜色（charts._gif_palette 的 extra）：称号 accent / ink 的细线。"""
+    """这张卡的动图调色板里要原样留一格的颜色（charts._gif_palette 的 extra）：称号色的细线面积小，不留格会被并成邻近的橙 / 灰。"""
     have = getattr(cv, "gif_colors", None)
     if have is None:
         have = cv.gif_colors = []
@@ -430,214 +524,265 @@ def _gif_keep(cv, *colors) -> None:
 
 # ---------------------------------------------------------------- 行装饰（自己那一行；不是第一名也有）
 def row_plan(rows: list) -> dict:
-    """{id(行): "full" | "quiet"}：本队里装备了试点钻石称号、且计分的行。防杂：≥ ROW["quiet_at"] 行带装饰时，
+    """{id(行): "full" | "quiet"}：本队里装备了试点钻石称号、且计分的行。开关关着 → 空。防杂：≥ ROW["quiet_at"] 行带装饰时，
     非画布主人的行降为安静版（只留评分条线迹）。"""
+    if not enabled():
+        return {}
     own = RS.owner_row(rows)
-    deco = [r for r in rows if r.get("mine", True) and r.get("scored") and r.get("fame") in PILOT]
+    deco = [r for r in rows if r.get("mine", True) and r.get("scored") and r.get("fame") in CANVAS]
     crowded = len(deco) >= ROW["quiet_at"]
     return {id(r): ("quiet" if crowded and r is not own else "full") for r in deco}
 
 
-def _st_chevron(L, d, a: float, b: float, y: float, h: float) -> None:
-    """集结 · 人字针：一个个朝右的人字（和页眉人字纹同一个斜度）。"""
-    p, x = 3.4, a + .4
-    while x + h * .5 <= b:
-        L.stroke(d, [(x, y - h / 2 + .3), (x + h * .5, y), (x, y + h / 2 - .3)], .72)
-        x += p
+def _owns_canvas(cv, r: dict) -> bool:
+    """这一行是不是这张钻石画布的主人（画布跟他的称号走）。"""
+    g = getattr(cv, "ground", None)
+    return bool(g and g["tid"] == r.get("fame") and RS.owner_row(getattr(cv, "team_rows", None) or []) is r)
 
 
-def _st_twist(L, d, a: float, b: float, y: float, h: float, phase: float = 0.0) -> None:
-    """羁绊 · 双股捻线里的一股：正弦走线（另一股相位差半周，由调用方换色再画）。"""
-    lam, amp = 8.0, h / 2 - .45
-    n = max(2, int((b - a) * 3))
-    pts = [(a + (b - a) * i / n, y + amp * math.sin(2 * math.pi * (a + (b - a) * i / n - a) / lam + phase)) for i in range(n + 1)]
-    L.stroke(d, pts, .78)
+def under_box(cv, slot: dict) -> tuple | None:
+    """row_under 会画到的范围（u；charts._row_under 出错回滚用）。这一行没有行底构造 → None。"""
+    r = slot["row"]
+    if not CANVAS.get(r.get("fame"), {}).get("under") or not _owns_canvas(cv, r):
+        return None
+    return 0, RS.HEAD["h"], PLATE["x1"] + 2, slot["box"][3] + 3
 
 
-def _st_lozenge(L, d, a: float, b: float, y: float, h: float) -> None:
-    """史诗 · 菱针：一粒粒首尾相接的小菱形（和页眉菱格提花同一个菱）。"""
-    ln, x = 4.6, a + .2
-    while x + ln * .8 <= b:
-        L.poly(d, [(x, y), (x + ln * .42, y - h / 2 + .15), (x + ln * .84, y), (x + ln * .42, y + h / 2 - .15)])
-        x += ln
+def row_under(cv, slot: dict, mode: str, lose: bool):
+    """行底下的构造（charts._rows_rift 在画这一行的字之前调）。只有画布主人自己那一行、且称号有行底构造（峡谷之星的铭牌）时画。
+    slot = {"row", "box", "info", "rank_cx", "strip"}。返回这一行的底色（之后的半透明线按它预混），不画 → None。"""
+    r = slot["row"]
+    fn = CANVAS.get(r.get("fame"), {}).get("under")
+    if not fn or not _owns_canvas(cv, r):
+        return None
+    tid = r["fame"]
+    face, box = fn(cv, slot, RS.tokens(tid, lose), lose, tid)
+    _redraw(cv)
+    k = cv.k
+    px = (max(0, math.floor(box[0] * k)), max(0, math.floor(box[1] * k)), min(cv.img.width, math.ceil(box[2] * k)),
+          min(cv.img.height, math.ceil(box[3] * k)))
+    if not hasattr(cv, "under_refs"):
+        cv.under_refs = []
+    cv.under_refs.append((px, cv.img.crop(px).convert("RGB")))
+    cv.plate = {"row": r, "box": box, "face": face, "zone": min(slot["info"][1] - 2.0, slot["info"][0] + PLATE["zone"])}
+    return face
 
 
 def row_deco(cv, slot: dict, mode: str, lose: bool) -> None:
-    """一行的装饰（mode = "full" / "quiet"）。只画在 slot 给的位置：行框（布底）、名字墨迹之后（记号）、评分条（线迹 + 端点）。
-    布底 / 记号按字形外扩 1u 挖空；评分条先把默认的银色填充还原成底槽，再走线迹（长度仍 = 评分，端点圆心 = 评分位置）。"""
-    from PIL import Image, ImageChops, ImageDraw
+    """一行的装饰（mode = "full" / "quiet"），画在这一行的字之后，只用 slot 给的位置，不压任何字（离可见墨迹 ≥ 1u）：
+    ① 评分条：默认的银色填充还原成底槽，换成本族线迹 + 称号端点。长度仍 = 评分，端点圆心的 x = 评分位置；评分太低、放不下一针
+       时画一小截实心条，条不会消失。线迹整体比缝线低 ROW["bar_dy"]（短评的降部在缝线上面）。
+    ② 行左缘（外框内沿到名次数字之间）一段竖着的本族线迹：这一行的布边。
+    ③ 名字后面一枚小记号；名字太长、后面放不下 → 挪到左页边（名字那一层的高度）。灵魂羁绊的绳经过的行，页边让给绳。"""
     r = slot["row"]
     tid = r["fame"]
     tok = RS.tokens(tid, lose)
     fam = V.TITLES[tid].family
-    kind = PILOT[tid]["motif"]
+    mo = motif_of(tid)
+    col = row_colors(tok)
+    col["shade"] = _mix(tuple(cv.face), RS.DEEP, .6)
     k = cv.k
-    _gif_keep(cv, tok["accent"])
-    x0, y0, x1, y1 = slot["box"]
+    _gif_keep(cv, col["body"], col["second"], col["end"])
+    _x0, y0, x1, y1 = slot["box"]
     a, xe, b, sy = slot["bar"]
     h, er, mr = ROW["bar_h"], ROW["end"], ROW["mark"]
-    # 先量、先还原，再染布：名字后那一小块是不是空的；默认的 2u 银色评分条还原成底（底槽 1u 线照旧）
-    mx, my = slot["name_end"] + ROW["mark_gap"] + mr, slot["name_cy"]
-    ML = _Layer(cv.img, k, (mx - mr - 1, my - mr - 1, mx + mr + 1, my + mr + 1))
-    mark_ok = mode == "full" and mx + mr + 1 < x1 and _keep(cv, ML.px).getextrema()[0] == 255
-    bx = (math.floor((a - .5) * k), math.floor((sy - 1.01) * k), math.ceil((xe + .5) * k), math.ceil((sy + 1.01) * k))
+    full = mode == "full"
+    plate = getattr(cv, "plate", None)
+    lane_free = full and not _rope_passes(cv, r) and not (plate and plate["row"] is r)
+    # ③ 先量：名字后那一小块是不是空的（还没画别的装饰）
+    mark_at = None
+    if full:
+        mx, my = slot["name_end"] + ROW["mark_gap"] + mr, slot["name_cy"]
+        spot = _Layer(cv.img, k, (mx - mr - 1, my - mr - 1, mx + mr + 1, my + mr + 1)).px
+        if mx + mr + 1 < x1 and _keep(cv, spot).getextrema()[0] == 255:
+            mark_at = (mx, my)
+        elif lane_free:
+            mark_at = (LANE_X + 1.6, my)
+    # ① 评分条
+    bx = (math.floor((a - .5) * k), math.floor((sy - 1.01) * k), math.ceil((b + .5) * k), math.ceil((sy + 1.01) * k))
     cv.img.paste(_ground_ref(cv, bx), bx[:2])
     cv.d.line([(a * k, sy * k), (b * k, sy * k)], fill=slot["track"], width=max(1, round(k)))
-    if mode == "full" and (getattr(cv, "ground", None) or {}).get("tid") != tid:
-        # 画布主人在自己的钻石画布上不叠布底（整张底布已经是他的称号色，再叠一层同色只多体积）
-        # ③ 行布底：称号色很淡的一层，从左往右渐隐、四边羽化。等效于铺在字的下面：每个像素按它离底布色有多远减淡——
-        # 和底布相同的像素染足，字形 / 数字 / 维度条里面（色差 ≥ ROW["cloth_d"]）不染，抗锯齿边缘按比例（不留一圈挖空的硬边）
-        L = _Layer(cv.img, k, (x0, y0 + 1, x1, y1 - 1), ss=1)
-        dr, dg, db = ImageChops.difference(L.region.convert("RGB"), _ground_ref(cv, L.px)).split()
-        far = ImageChops.lighter(ImageChops.lighter(dr, dg), db)
-        keep = far.point([max(0, round(255 * (1 - v / ROW["cloth_d"]))) for v in range(256)])
-        # 不用渐变（256 色下会断成色带）：一块平涂的淡色布，左边是齐的布边，右边是抽了纱的毛边——一根根纬纱长短不一
-        ramp = Image.new("L", L.size, 0)
-        rd_ = ImageDraw.Draw(ramp)
-        rnd = random.Random(1000 + round(y0))
-        th = max(1, round(k * 2))                         # 一束纬纱 2u（再细 GIF 第 0 帧每行要多几 KB）
-        wpx, hpx = L.size
-        solid, fray = wpx * ROW["cloth_to"] * .55, wpx * ROW["cloth_to"] * .45
-        yy = 0
-        while yy < hpx:
-            edge = yy < th or yy + th >= hpx              # 上下两根边纱淡一半
-            rd_.rectangle([0, yy, round(solid + fray * rnd.random() ** 1.6), yy + th - 1], fill=round(255 * ROW["cloth"] * (.5 if edge else 1)))
-            yy += th
-        L.paint(ramp, _mix(tok["enamel"], tok["accent"], .35), 1.0, keep)
-        L.commit()
-    if mark_ok:                                           # ① 名字后的小记号：整枚都落在空处才画（碰到胶囊 / 「我」签就不画）
-        ML = _Layer(cv.img, k, (mx - mr - 1, my - mr - 1, mx + mr + 1, my + mr + 1))
-        motif(ML, kind, mx, my, mr, tok, rot=math.pi if kind == "scale" else 0)
-        ML.commit()
-    # ② 评分条：线迹（家族）+ 端点（称号）。长度仍 = 评分；端点圆心 = 评分位置
-    L = _Layer(cv.img, k, (a - 1, sy - max(h / 2, er) - .5, min(b, xe + er) + 1, sy + max(h / 2, er) + .5))
-    end = xe - er * .55                                   # 线迹收在端点里
-    if end > a + 2:
-        if fam == "bond":
-            for ph, col in ((math.pi, _mix(tok["accent"], tok["enamel"], .45)), (0.0, tok["accent"])):
-                m, d = L.new()
-                _st_twist(L, d, a, end, sy, h, ph)
-                L.paint(m, col)
-        else:
-            m, d = L.new()
-            (_st_lozenge if fam == "epic" else _st_chevron)(L, d, a, end, sy, h)
-            L.paint(m, tok["accent"])
-    if xe - er > a:
-        motif(L, kind, xe, sy, er, tok, rot=-math.pi / 2)
+    yc = sy + ROW["bar_dy"]
+    L = _Layer(cv.img, k, (a - 1, sy - 1.2, max(xe, a) + er + 1.2, sy + ROW["end_dy"] + er + .8))
+    end = xe - er * .5                                    # 线迹收在端点里
+    path = _Path([(a, yc), (max(end, a + .01), yc)])
+    if end - a >= 4.0:
+        STITCH[fam](L, path, h, col)
+    elif xe > a:                                          # 评分很低：放不下一针 → 一小截实心条（数据不能因为装饰消失）
+        m, d = L.new()
+        L.poly(d, [(a, yc - 1), (xe, yc - 1), (xe, yc + 1), (a, yc + 1)])
+        L.paint(m, col["body"])
+    mo["draw"](L, xe, sy + ROW["end_dy"], er, tok, mo["end_rot"])
     L.commit()
+    # ② 行左缘的布边（安静版不画；绳经过的行让给绳）
+    if lane_free:
+        ex = ROW["edge_x"]
+        L = _Layer(cv.img, k, (ex - 2.5, y0, ex + 2.5, y1))
+        STITCH[fam](L, _Path([(ex, y0 + 2.5), (ex, y1 - 2.5)]), ROW["edge_w"], col)
+        L.commit()
+    if mark_at:
+        mx, my = mark_at
+        L = _Layer(cv.img, k, (mx - mr - 1, my - mr - 1, mx + mr + 1, my + mr + 1))
+        mo["draw"](L, mx, my, mr, tok)
+        L.commit()
     _redraw(cv)
+    slot["deco"] = {"mode": mode, "mark": mark_at, "edge": lane_free}
 
 
-# ---------------------------------------------------------------- 画布：悬挂旗、外框、角饰
+def _rope_passes(cv, r: dict) -> bool:
+    """灵魂羁绊的绳沿左页边经过这一行吗（画布主人到搭档之间的行，含两头）。行装饰在画的时候绳还没画：按行的先后算。"""
+    g = getattr(cv, "ground", None)
+    if not g or CANVAS[g["tid"]].get("lane") is None:
+        return False
+    rows = getattr(cv, "team_rows", None) or []
+    own = RS.owner_row(rows)
+    mate = partner_row(rows, own) if own else None
+    if not mate:
+        return False
+    i, j, n = (next((x for x, q in enumerate(rows) if q is t), -1) for t in (own, mate, r))
+    return 0 <= i <= n <= j
+
+
+# ---------------------------------------------------------------- 画布：页眉（旗尾 + 接缝）、外框
 def _inset(w: float, h: float, cut: float, d: float) -> list:
     """外框剪口轮廓往里收 d（45° 剪口的两个顶点按 d·(√2 − 1) 推）。"""
     e = d * (math.sqrt(2) - 1)
     return [(d, d), (w - cut - e, d), (w - d, cut + e), (w - d, h - d), (d, h - d)]
 
 
-def banner(cv, tid: str, tok: dict, lose: bool) -> None:
-    """字标后面的悬挂旗：页眉布在字标那一段垂下来一截旗尾（垂到 BANNER["drop"]），底边按家族剪（集结燕尾 / 羁绊双带 /
-    史诗爪尖），没有流苏。旗身就是页眉布本身（同色、不另起一块色）——字标的外发光底下多一种底色，动图里每帧扫光要多 ~20 KB。
-    旗尾画在字标底下：先画旗尾，再把 charts 记下的字标图层重新叠上去（这块区域里只有页眉布、底布和字标）。"""
-    from PIL import Image
-    mk = getattr(cv, "mark", None)
-    if not mk:
-        return
-    k = cv.k
-    a, b = cv.mark_span
+def _tail_swallow(y0: float, y1: float, x0: float, x1: float) -> list:
+    """燕尾：右端一个 V 形口。"""
+    return [[(x0, y0), (x1, y0), (x0 + (x1 - x0) * .38, (y0 + y1) / 2), (x1, y1), (x0, y1)]]
+
+
+def _tail_ribbons(y0: float, y1: float, x0: float, x1: float) -> list:
+    """双带：上下两条带尾，一长一短，各自斜剪。"""
+    ym, g, n = (y0 + y1) / 2, 1.0, 5.0
+    return [[(x0, y0), (x1, y0), (x1 - n, ym - g), (x0, ym - g)], [(x0, ym + g), (x1 - 3.5 - n, ym + g), (x1 - 3.5, y1), (x0, y1)]]
+
+
+def _tail_claw(y0: float, y1: float, x0: float, x1: float) -> list:
+    """爪：三个朝右的趾，中间最长，每个趾上缘平、下缘往上收成尖。"""
+    t = (y1 - y0) / 3
+    out = []
+    for i, ln in enumerate((.72, 1.0, .72)):
+        ya, yb = y0 + i * t + (.6 if i else 0), y0 + (i + 1) * t - (.6 if i < 2 else 0)
+        xt = x0 + (x1 - x0) * ln
+        out.append([(x0, ya), (xt - 3, ya), (xt, ya + (yb - ya) * .3), (xt - 4.5, yb - (yb - ya) * .1), (x0, yb)])
+    return out
+
+
+HEAD_TAIL = {"swallowtail": _tail_swallow, "ribbons": _tail_ribbons, "claw": _tail_claw}
+
+
+def head_tail(cv, tid: str, tok: dict, lose: bool) -> None:
+    """页眉布的右端收成本族的旗尾（形状读 title_visual.HEADER；铂金的页眉布是一整条铺到头的）。织布纹之前画：旗尾仍是平涂的
+    页眉布色，布纹随后只织在它上面；让出来的那一块是数据区底色。不进字标的外发光框（不花扫光帧的字节）。"""
+    fn = HEAD_TAIL[V.HEADER[V.TITLES[tid].family]]
     H = RS.HEAD["h"]
-    x0, x1 = max(FRAME["dark"] + FRAME["bevel"] + 1, a - BANNER["pad"]), b + BANNER["pad"]
-    yb, n = BANNER["drop"], BANNER["notch"]
-    fam = V.TITLES[tid].family
-    xm = (x0 + x1) / 2
-    if fam == "rally":                                    # 燕尾
-        tail = [(x1, yb), (xm, yb - n), (x0, yb)]
-    elif fam == "bond":                                   # 双带：两条带尾，各自斜剪
-        g = 1.2
-        tail = [(x1, yb - n * .2), (xm + g, yb), (xm + g, yb - n), (xm - g, yb - n), (xm - g, yb), (x0, yb - n * .2)]
-    else:                                                 # 爪尖：三个尖，中间最长
-        q = (x1 - x0) / 6
-        tail = [(x1, yb - n), (x1 - q, yb - n * .35), (x1 - 2 * q, yb - n), (xm, yb), (x0 + 2 * q, yb - n), (x0 + q, yb - n * .35),
-                (x0, yb - n)]
-    shape = [(x0, H), (x1, H)] + tail
-    L = _Layer(cv.img, k, (x0 - 1, H, x1 + 2, yb + 2))
+    x0, x1 = TAIL["cut"], TAIL["tip"]
     band = cv.skin["band"]
-    m, d = L.new()                                        # 旗尾右下的影（压在底布上）
-    L.poly(d, [(x + .8, y + .9) for x, y in shape])
-    L.paint(m, RS.DEEP, .34)
+    cv.rect(x0, 0, cv.w, H, cv.ground["base"])
+    polys = fn(FW, H, x0, x1)
+    L = _Layer(cv.img, cv.k, (x0 - 1, 0, cv.w, H + 2))
+    m, d = L.new()                                        # 旗尾压在底上的影（右下）
+    for p in polys:
+        L.poly(d, [(x + .7, y + .8) for x, y in p])
+    L.paint(m, RS.DEEP, .4)
     m, d = L.new()
-    L.poly(d, shape)
+    for p in polys:
+        L.poly(d, p)
     L.paint(m, band)
-    m, d = L.new()                                        # 两侧和底边的 accent 细边
-    L.stroke(d, [(x0 + .5, H)] + [(min(max(x, x0 + .5), x1 - .5), y - .5) for x, y in reversed(tail)] + [(x1 - .5, H)], 2 / 3, cap=False)
-    L.paint(m, _mix(band, tok["accent"], BANNER["edge"]))
-    lay, pos = mk["img"], mk["pos"]                       # 字标重新叠回去
-    ov = Image.new("RGBA", L.size, (0, 0, 0, 0))
-    ov.paste(lay, (pos[0] - L.px[0], pos[1] - L.px[1]))
-    L.region.alpha_composite(ov)
     L.commit()
     _redraw(cv)
-    cv.banner_box = (x0, H, x1, yb)
+    cv.head_tail = (x0, x1)
 
 
-def _corner_rally(L, x: float, y: float, sx: int, sy: int, c: float, mt: dict) -> None:
-    """集结：燕尾角——沿两条边各伸出一段带燕尾口的角片，转角一粒菱形。"""
-    t = FRAME["dark"] + FRAME["bevel"] + FRAME["groove"] + FRAME["hair"] + .4
-
-    def P(u, v):
-        return x + sx * u, y + sy * v
-    for arm, col in ((lambda u, v: P(u, v), mt["top"]), (lambda u, v: P(v, u), mt["low"])):
-        m, d = L.new()
-        L.poly(d, [arm(0, 0), arm(c, 0), arm(c - 1.8, t / 2), arm(c, t), arm(0, t)])
-        L.paint(m, col)
+def _seam_beads(L: _Layer, x0: float, x1: float, y: float, tok: dict, mt: dict, lit: float = 0.0) -> None:
+    """峡谷之星 · 钉珠线：一根细的白金线上每 8u 钉一粒珠（高定礼服的钉珠边）。珠 = ink 色小圆 + 左上一点高光 + 右下一道影。"""
     m, d = L.new()
-    q = t * .78
-    L.poly(d, [P(t + 1.2, t + 1.2 - q), P(t + 1.2 + q, t + 1.2), P(t + 1.2, t + 1.2 + q), P(t + 1.2 - q, t + 1.2)])
-    L.paint(m, mt["hi"])
+    L.poly(d, [(x0, y - 1 / 3), (x1, y - 1 / 3), (x1, y + 1 / 3), (x0, y + 1 / 3)])
+    L.paint(m, _mix(tok["accent"], WHITE, .35 * lit))
+    sh, ds = L.new()
+    bd, dbd = L.new()
+    hl, dh = L.new()
+    x = x0 + 4.0
+    while x < x1 - 2:
+        L.dot(ds, x + .35, y + .45, 1.55)
+        L.dot(dbd, x, y, 1.45 + .25 * lit)
+        L.dot(dh, x - .42, y - .45, .5)
+        x += 8.0
+    L.paint(sh, RS.DEEP, .5)
+    L.paint(bd, _mix(mt["top"], WHITE, .5 * lit))
+    L.paint(hl, WHITE, .9)
 
 
-def _corner_bond(L, x: float, y: float, sx: int, sy: int, c: float, mt: dict) -> None:
-    """羁绊：绳结角——转角处两个互相套住的方环（一亮一暗）。"""
-    def P(u, v):
-        return x + sx * u, y + sy * v
-    for o, col in ((1.2, mt["low"]), (4.6, mt["hi"])):
+def _seam_couched(L: _Layer, x0: float, x1: float, y: float, tok: dict, mt: dict, lit: float = 0.0) -> None:
+    """远古之怒 · 盘金：两根并排的金属线贴着接缝走，每 9u 一道横着的钉线把它们压住（龙袍上的龙就是这么盘出来的）。"""
+    for dy, c in ((-1.0, mt["top"]), (.85, mt["mid"])):
         m, d = L.new()
-        s = c * .52
-        L.stroke(d, [P(o, o), P(o + s, o), P(o + s, o + s), P(o, o + s), P(o, o)], 1.15, cap=False)
-        L.paint(m, col)
-    m, d = L.new()                                        # 暗环有一段压回亮环之上：套住
-    L.stroke(d, [P(1.2 + c * .52, 4.2), P(1.2 + c * .52, 1.2 + c * .52)], 1.15, cap=False)
-    L.paint(m, mt["low"])
+        L.poly(d, [(x0, y + dy - .6), (x1, y + dy - .6), (x1, y + dy + .6), (x0, y + dy + .6)])
+        L.paint(m, c)
+    m, d = L.new()
+    x = x0 + 4.5
+    while x < x1 - 1:
+        L.poly(d, [(x - .5, y - 2.2), (x + .5, y - 2.2), (x + .5, y + 2.1), (x - .5, y + 2.1)])
+        x += 9.0
+    L.paint(m, tok["ink"])
 
 
-def _corner_epic(L, x: float, y: float, sx: int, sy: int, c: float, mt: dict) -> None:
-    """史诗：鳞甲角——转角包一块三角甲片，斜边是两片并排的尖鳞（尖朝卡里）；上面再叠一块小一号、亮一档的。"""
-    def P(u, v):
-        return x + sx * u, y + sy * v
-
-    def plate(size: float, bulge: float):
-        pts = [P(0, 0), P(size, 0)]
-        A, M, B = (size, 0.0), (size / 2, size / 2), (0.0, size)
-        for (ua, va), (ub, vb) in ((A, M), (M, B)):
-            for i in range(1, 9):
-                f = i / 8
-                lift = bulge * (1 - abs(2 * f - 1)) ** .75 / math.sqrt(2)       # 每一段中间鼓出一个尖
-                pts.append(P(ua + (ub - ua) * f + lift, va + (vb - va) * f + lift))
-        return pts
-    for size, bulge, col in ((c + .6, 3.0, mt["dark"]), (c, 2.6, mt["low"]), (c * .62 + .5, 2.1, mt["dark"]), (c * .62, 1.8, mt["hi"])):
-        m, d = L.new()
-        L.poly(d, plate(size, bulge))
-        L.paint(m, col)
+def _seam_rope(L: _Layer, x0: float, x1: float, y: float, tok: dict, mt: dict | None, lit: float = 0.0, phase: float = 0.0,
+               shadow: bool = True) -> None:
+    """灵魂羁绊 · 捻绳：接缝整条就是那根两股绳（从右往左走：绳头在右，往字标后面去）。"""
+    _cord(L, _Path([(x1, y), (x0, y)]), ROPE["w"], _rope_cols(tok), pitch=ROPE["pitch"], phase=phase, lit=lit,
+          shadow=RS.DEEP if shadow else None)
 
 
-CORNER = {"rally": _corner_rally, "bond": _corner_bond, "epic": _corner_epic}
+# w = 绳粗；pitch = 一股沿绳的长度；seize = 扎线各圈离结点多远；y = 页眉里绳的中线；window = 动图里亮段的长度；
+# eye = 没有搭档时绳头那个绳圈的 (半径, 绳粗, 让出的长度)
+ROPE = {"w": 5.0, "pitch": 6.4, "seize": (-4.3, -2.7, 2.7, 4.3), "y": RS.HEAD["h"] + 1.5, "window": 90.0, "eye": (4.2, 2.8, 15.0)}
+
+
+def _rope_cols(tok: dict) -> dict:
+    """绳的两股（两个人）：同色一深一浅（row_colors：accent 离金色近时主体改用 ink）。wrap = 扎线的颜色（要和绳分得开）。"""
+    rc = row_colors(tok)
+    return {"body": rc["body"], "second": rc["second"], "wrap": tok["accent"] if rc["near_gold"] else tok["ink"],
+            "shade": _mix(tok["enamel"], RS.DEEP, .6)}
+
+
+SEAM = {"hf_couture": _seam_beads, "hf_twin_souls": _seam_rope, "hf_dragon_robe": _seam_couched}
+
+
+def seam(cv, tid: str, tok: dict, lose: bool) -> None:
+    """页眉接缝：每个称号自己的做法（钉珠线 / 捻绳 / 盘金），取代铂金的 2u accent 平接缝 + 冷银滚边。字标下方照旧断开
+    （字标的实际墨迹左右 = cv.mark_span），右端收在旗尾的切口。"""
+    H, gap = RS.HEAD["h"], RS.HEAD["gap"]
+    a, b = getattr(cv, "mark_span", (0, 0))
+    y = ROPE["y"]
+    cv.mark_snap = _mark_snapshot(cv)                     # 从这里往后画的（接缝、外框、构造）在字标扫光时保持静态，见 structure
+    mt = metal(tid, lose)
+    spans = [(FW, a - gap), (b + gap, TAIL["cut"] + 2.5)]
+    if CANVAS[tid].get("lane"):                           # 绳做接缝：字标左边那一小截不画（绳在字标后面，从左页边钻出来）；
+        spans = spans[1:]                                 # 没有搭档 → 绳头在字标右边收成一个绳圈，接缝从绳圈右边起
+        if _rope_geo(cv) is None:
+            spans = [(spans[0][0] + ROPE["eye"][2], spans[0][1])]
+            cv.rope_eye = (b + gap, y)
+    cv.seam_spans = [s for s in spans if s[1] - s[0] > 2]
+    for x0, x1 in cv.seam_spans:
+        cv.rect(x0, H, x1, H + 1 / 3, _mix(cv.skin["band"], RS.DEEP, .5))      # 页眉布的下沿压一道影：布叠在数据区上面
+        L = _Layer(cv.img, cv.k, (x0 - 1, y - 4, x1 + 1, y + 4.5))
+        SEAM[tid](L, x0, x1, y, tok, mt)
+        L.commit()
+    _redraw(cv)
+    _gif_keep(cv, tok["accent"], tok["ink"], *(_rope_cols(tok)[n] for n in ("body", "second") if CANVAS[tid].get("lane")))
 
 
 def frame(cv, w: float, h: float, cut: float, tid: str, tok: dict, lose: bool) -> None:
-    """材质外框：外暗线 + 3u 金属倒角带（上 / 左亮，下 / 右暗，剪口那一面居中）+ 暗槽 + 内细线；左上、左下、右下三个角按家族
-    加角饰（右上是剪口，不加）。只画四条边带和角，不建整张图大小的遮罩。charts 默认那道 1u 明线不再画（cv.frame_line_off）。"""
+    """金属外框：外暗线 + 3u 倒角带（每一面三道：棱线 / 带身 / 收边；上、左受光，右、下背光）+ 暗槽 + 一道称号色嵌线。
+    四个角是干净的斜接（相邻两面明暗不同，接缝自然是一条 45° 线），不另贴角饰。只画四条边带，不建整张图大小的遮罩。
+    charts 默认那道 1u 明线不再画（cv.frame_line_off）。"""
     k = cv.k
-    mt = metal(tok, lose)
+    mt = metal(tid, lose)
     d0, d1 = FRAME["dark"], FRAME["dark"] + FRAME["bevel"]
     d2 = d1 + FRAME["groove"]
     d3 = d2 + FRAME["hair"]
@@ -649,366 +794,606 @@ def frame(cv, w: float, h: float, cut: float, tid: str, tok: dict, lose: bool) -
             j = (i + 1) % 5
             dr.polygon([(x * k, y * k) for x, y in (a[i], a[j], b[j], b[i])], fill=fill)
     ring(P0, P1, mt["dark"])
-    # 倒角带每一面三道：外沿一道棱线、中间带身、里沿一道收边。上 / 左两面受光（棱线最亮），右 / 下两面背光（里沿带一点反光）
     e1, e2 = d0 + 1 / 3, d1 - 2 / 3
     Q1, Q2 = _inset(w, h, cut, e1), _inset(w, h, cut, e2)
     tones = ((mt["hi"], mt["top"], mt["mid"]), (mt["top"], mt["mid"], mt["low"]), (mt["low"], mt["lo"], mt["low"]),
              (mt["low"], mt["lo"], mt["mid"]), (mt["hi"], mt["top"], mt["mid"]))        # 上、剪口、右、下、左
     for i in range(5):
         j = (i + 1) % 5
-        for (A, B), fill in zip(((P1, Q1), (Q1, Q2), (Q2, P2)), tones[i]):
+        for (A, B), fill in zip(((P1, Q1), (Q1, Q2), (Q2, P2)), tones[i], strict=True):
             dr.polygon([(x * k, y * k) for x, y in (A[i], A[j], B[j], B[i])], fill=fill)
     ring(P2, P3, mt["dark"])
-    hair = (mt["mid"], mt["low"], mt["lo"], mt["lo"], mt["mid"])
+    inlay = V.DIAMOND[tid].get("inlay") or _mix(tok["accent"], RS.DEEP, .18)
+    if lose and V.DIAMOND[tid].get("inlay"):
+        inlay = _mix(inlay, RS.DEEP, .3)
+    hair = (inlay, inlay, _mix(inlay, RS.DEEP, .35), _mix(inlay, RS.DEEP, .35), inlay)
     for i in range(5):
         j = (i + 1) % 5
         dr.polygon([(x * k, y * k) for x, y in (P3[i], P3[j], P4[j], P4[i])], fill=hair[i])
-    c = FRAME["corner"]
-    fn = CORNER[V.TITLES[tid].family]
-    for x, y, sx, sy in ((0, 0, 1, 1), (0, h, 1, -1), (w, h, -1, -1)):
-        box = (min(x, x + sx * (c + 2)), min(y, y + sy * (c + 2)), max(x, x + sx * (c + 2)), max(y, y + sy * (c + 2)))
-        L = _Layer(cv.img, k, box)
-        fn(L, x, y, sx, sy, c, mt)
-        L.commit()
     _redraw(cv)
-    _gif_keep(cv, tok["accent"], tok["ink"])
     cv.frame_line_off = True
     cv.frame_w = d3
 
-    def hold(scale: int, box: tuple):
-        """字标框（导出像素 box）里属于外框的像素（L 遮罩）：动图扫光时这些像素保持静态图的样子（外框压在字标的光上面）。"""
+
+# ---------------------------------------------------------------- 标志性瞬间：公共部分
+class _Stage:
+    """动图里一块会动的区域。settled = 落定状态（静态图）这一块的画布像素；每一帧 = 从里面切一小块（cut）、在副本上改几笔、
+    缩到导出尺寸。切块按整 u 对齐、四周多带 SIG["pad"] u：缩出来和整卡缩完再裁逐像素相同（LANCZOS 的支撑 ≤ 1.5u）。"""
+
+    def __init__(self, cv, box: tuple, h: float):
+        k, pad = cv.k, SIG["pad"]
+        W, H = math.floor(cv.w), math.floor(h)
+        self.k = k
+        self.box = (max(0, math.floor(box[0])), max(0, math.floor(box[1])), min(W, math.ceil(box[2])), min(H, math.ceil(box[3])))
+        self.big = (max(0, self.box[0] - pad), max(0, self.box[1] - pad), min(W, self.box[2] + pad), min(H, self.box[3] + pad))
+        self.px = tuple(round(v * k) for v in self.big)
+        self.settled = cv.img.crop(self.px)
+
+    def origin(self) -> tuple:
+        return self.big[0], self.big[1]
+
+    def cut(self, sub: tuple | None = None) -> "_Cut | None":
+        """落定状态里 sub（u；默认整块）这一段的副本（连同四周的 pad）。sub 落在区域外 → None。"""
+        pad = SIG["pad"]
+        bx0, by0, bx1, by1 = self.box
+        if sub:
+            bx0, by0 = max(bx0, math.floor(sub[0])), max(by0, math.floor(sub[1]))
+            bx1, by1 = min(bx1, math.ceil(sub[2])), min(by1, math.ceil(sub[3]))
+        if bx1 <= bx0 or by1 <= by0:
+            return None
+        g = (max(self.big[0], bx0 - pad), max(self.big[1], by0 - pad), min(self.big[2], bx1 + pad), min(self.big[3], by1 + pad))
+        rect = tuple(round((v - self.big[i % 2]) * self.k) for i, v in enumerate(g))
+        return _Cut(self.settled.crop(rect), g, (bx0, by0, bx1, by1), rect, self.k)
+
+
+class _Cut:
+    """_Stage 里切出来的一小块：im = 画布像素（可改），g = 它在卡上的范围（u，含 pad），inner = 要交出去的范围，rect = 它在
+    _Stage.settled 里的像素框（从同样大小的「另一个状态」图里取同一块用）。"""
+
+    def __init__(self, im, g: tuple, inner: tuple, rect: tuple, k: float):
+        self.im, self.g, self.inner, self.rect, self.k = im, g, inner, rect, k
+
+    def origin(self) -> tuple:
+        return self.g[0], self.g[1]
+
+    def rows(self, alt, y0: float, y1: float) -> None:
+        """把 alt（和 _Stage.settled 同大的另一个状态）的 [y0, y1)（u）这几行换进来。"""
+        a, b = max(0, round((y0 - self.g[1]) * self.k)), min(self.im.height, round((y1 - self.g[1]) * self.k))
+        if b > a:
+            self.im.paste(alt.crop((self.rect[0], self.rect[1] + a, self.rect[2], self.rect[1] + b)), (0, a))
+
+    def cols(self, alt, x0: float, x1: float, slant: float = 0.0) -> None:
+        """把 alt 的 [x0, x1)（u）这几列换进来；slant = 上缘比下缘往右偏多少 u（一道斜的光）。"""
         from PIL import Image, ImageDraw
-        m = Image.new("L", (box[2] - box[0], box[3] - box[1]), 0)
-        dd = ImageDraw.Draw(m)
-        dd.polygon([(x * scale - box[0], y * scale - box[1]) for x, y in P0], fill=255)
-        dd.polygon([(x * scale - box[0], y * scale - box[1]) for x, y in _inset(w, h, cut, d3 + 1 / 3)], fill=0)
-        return m if m.getbbox() else None
-    cv.mark_hold = hold
+        k = self.k
+        a, b = (x0 - self.g[0]) * k, (x1 - self.g[0]) * k
+        src = alt.crop(self.rect)
+        if not slant:
+            a, b = max(0, round(a)), min(self.im.width, round(b))
+            if b > a:
+                self.im.paste(src.crop((a, 0, b, src.height)), (a, 0))
+            return
+        m = Image.new("L", self.im.size, 0)
+        top, bot = (self.inner[1] - self.g[1]) * k, (self.inner[3] - self.g[1]) * k      # 斜度按 inner 的上下沿算
+        sl = slant * k
+
+        def xa(v, y):
+            return v + sl * (bot - y) / max(1.0, bot - top)
+        hgt = self.im.height
+        ImageDraw.Draw(m).polygon([(xa(a, 0), 0), (xa(b, 0), 0), (xa(b, hgt), hgt), (xa(a, hgt), hgt)], fill=255)
+        self.im.paste(src, (0, 0), m)
+
+    def export(self, scale: int) -> tuple:
+        """→ ((x, y) 导出像素, RGB 小块)：inner 那一段。"""
+        from PIL import Image
+        g, b = self.g, self.inner
+        out = self.im.convert("RGB").resize(((g[2] - g[0]) * scale, (g[3] - g[1]) * scale), Image.LANCZOS)
+        cx, cy = (b[0] - g[0]) * scale, (b[1] - g[1]) * scale
+        return (b[0] * scale, b[1] * scale), out.crop((cx, cy, cx + (b[2] - b[0]) * scale, cy + (b[3] - b[1]) * scale))
 
 
-# ---------------------------------------------------------------- 标志性瞬间
+# ---------------------------------------------------------------- 峡谷之星：受光的铭牌 + 星旗 + 追光
+# x1 = 铭牌右缘；cut = 右上剪角；top / bottom = 比行框多出多少；lift = 板面比数据区底色亮多少（OKLCH L；上限由板上 muted
+# 字的对比度 ≥ 4.5 定）；edge = 金属边宽；spine_x = 左端那面深色星旗的右缘（名次数字、身份色条在旗上；引号右缘 39u、
+# 名字左缘 42u，各留 ≥ 1u）；notch = 旗底燕尾口的深度；star_r = 旗上那颗星的半径；sheen = 追光把板面再提亮多少；
+# band = 斜光的宽；slant = 斜光的斜度（上缘比下缘靠右多少，× 那一栏的高）；pour / drop = 星旗上那道光把旗面往 accent 提多少 / 有多长；
+# zone = 斜光扫的那一栏的高（名字 + 英雄两层，到短评上面为止）
+PLATE = {"x1": _W["rank_col"][1] + 6.0, "cut": 7.0, "top": -.67, "bottom": .83, "lift": .078, "edge": 4 / 3,
+         "spine_x": 40.5, "notch": 7.0, "star_r": 10.0, "sheen": .22, "band": 40.0, "slant": .6, "pour": .34, "drop": 34.0, "zone": 34.5,
+         "tick": (1.2, 3.4, 5.0)}
+
+
+def plate_face(tid: str, lose: bool) -> tuple:
+    """铭牌的面色：数据区底色提亮一档（同色相）——被追光打亮的那一行。"""
+    L, C, h = GROUND[V.TITLES[tid].material]["lose" if lose else "win"]
+    return _snap(_lch(L + PLATE["lift"], C * .94, h))
+
+
+def _plate_shape(x0: float, y0: float, x1: float, y1: float, d: float = 0.0) -> list:
+    """铭牌的轮廓（右上剪角），往里收 d。"""
+    c = PLATE["cut"]
+    e = d * (math.sqrt(2) - 1)
+    return [(x0 + d, y0 + d), (x1 - c - e, y0 + d), (x1 - d, y0 + c + e), (x1 - d, y1 - d), (x0 + d, y1 - d)]
+
+
+def _couture_under(cv, slot: dict, tok: dict, lose: bool, tid: str) -> tuple:
+    """铭牌：第一名整行垫一块亮一档的板，从外框内沿铺到分栏线前，右上剪角（卡自己的剪口语言），四周一圈金属边（上 / 左
+    受光、下 / 右背光）。板的左端是一面深色的星旗：名次数字和身份色条在旗上，数字下面（维度条左边那块空处）缝一颗大星，
+    旗底剪成燕尾（集结族的旗尾）。"""
+    mt = metal(tid, lose)
+    face = plate_face(tid, lose)
+    y0, y1 = slot["box"][1] + PLATE["top"], slot["box"][3] + PLATE["bottom"]
+    x0, x1, e = FW, PLATE["x1"], PLATE["edge"]
+    out, inn = _plate_shape(x0, y0, x1, y1), _plate_shape(x0, y0, x1, y1, e)
+    cv.rect(x0, y1, x1, y1 + 2 / 3, _mix(tuple(cv.face), RS.DEEP, .55))       # 板压在底上的影（下面）
+    for i, tone in enumerate((mt["hi"], mt["top"], mt["low"], mt["lo"], mt["top"])):      # 上、剪角、右、下、左
+        j = (i + 1) % 5
+        cv.poly([out[i], out[j], inn[j], inn[i]], fill=tone)
+    cv.poly(inn, fill=face)
+    # 星旗
+    sx0, sx1 = x0 + e, PLATE["spine_x"]
+    sy0, sy1 = y0 + e, y1 - e
+    n = PLATE["notch"]
+    pen = _mix(RS.DEEP, tuple(cv.face), .34)
+    cx = slot["rank_cx"]
+    cv.poly([(sx0, sy0), (sx1, sy0), (sx1, sy1), ((sx0 + sx1) / 2, sy1 - n), (sx0, sy1)], fill=pen)
+    cv.rect(sx1, sy0, sx1 + 1 / 3, sy1 - .5, _mix(pen, tok["accent"], .8))    # 旗的右缘一道 accent 细边
+    star = (cx, (slot["info"][1] + 5 + sy1 - n - 2) / 2)
+    L = _Layer(cv.img, cv.k, (sx0, star[1] - PLATE["star_r"] * 1.6, sx1, star[1] + PLATE["star_r"] * 1.6))
+    _m_star(L, star[0], star[1], PLATE["star_r"], tok)
+    L.commit()
+    _gif_keep(cv, tok["accent"], tok["ink"], mt["top"])
+    cv.pennant = {"box": (sx0, sy0, sx1, sy1), "star": star, "face": pen}
+    return face, (x0, y0, x1 + .01, y1 + 2 / 3)
+
+
+def _couture_build(cv, w: float, h: float, tid: str, tok: dict, lose: bool):
+    """峡谷之星的画布（卡定高之后）：铭牌上的评分条加一排刻度（3–16 分每分一格，5 / 10 / 15 分长一点）；
+    标志性瞬间 = 追光扫过铭牌。铭牌没画成（第一名没计分 / 行底构造出错）→ 只有底色和外框，没有瞬间。"""
+    pl = getattr(cv, "plate", None)
+    slot = next((s for s in cv.row_slots if pl and s["row"] is pl["row"]), None)
+    if not slot:
+        return None
+    k = cv.k
+    a, _xe, b, sy = slot["bar"]
+    t0, t1, t2 = PLATE["tick"]
+    L = _Layer(cv.img, k, (a - 1, sy, b + 1, sy + t2 + 1))
+    m, d = L.new()
+    for i in range(14):
+        x = a + (b - a) * i / 13
+        L.poly(d, [(x - 1 / 6, sy + t0), (x + 1 / 6, sy + t0), (x + 1 / 6, sy + (t2 if (i + 3) % 5 == 0 else t1)),
+                   (x - 1 / 6, sy + (t2 if (i + 3) % 5 == 0 else t1))])
+    L.paint(m, _mix(pl["face"], metal(tid, lose)["top"], .6), 1.0, _keep(cv, L.px))
+    L.commit()
+    _redraw(cv)
+    return _couture_moment(cv, h, pl, tok)
+
+
+def _exact(im, color: tuple):
+    """im 里颜色正好是 color 的像素（L 遮罩）：平涂的面，不含画在上面的字和它们抗锯齿的边。"""
+    from PIL import Image, ImageChops
+    return ImageChops.difference(im.convert("RGB"), Image.new("RGB", im.size, tuple(color))).convert("L").point(lambda v: 0 if v else 255)
+
+
+def _couture_moment(cv, h: float, pl: dict, tok: dict):
+    """追光：一道光从页眉的钉珠线顺着星旗流下来，流过那颗星时星亮一下（四针长芒伸出去）；接着一道斜的光从星旗那头扫过
+    铭牌的名字那一栏（板的上半：名字、称号、评分；不进维度条那一块——那里字密，每帧要重写的字节是上半的两倍）。
+    只提亮「正好是旗面色 / 板面色」的像素：字、数字、胶囊和它们抗锯齿的边都不动。落定状态 = 静态图；动的只有光和星。
+    呼应（雷达转回第一名）= 光只沿星旗再流一遍、星再亮一下。"""
+    from PIL import Image, ImageDraw
+    k = cv.k
+    x0, y0, x1, y1 = pl["box"]
+    e = PLATE["edge"]
+    st = _Stage(cv, (x0, y0, x1, y1), h)
+    ox, oy = st.origin()
+    pen = cv.pennant
+    sx, sy = pen["star"]
+    px0, py0, px1, py1 = pen["box"]
+    r = PLATE["star_r"]
+    zy0, zy1 = y0 + e, pl["zone"]                         # 斜光扫的那一栏
+    inside = Image.new("L", st.settled.size, 0)
+    ImageDraw.Draw(inside).polygon([((x - ox) * k, (y - oy) * k) for x, y in
+                                    _plate_shape(PLATE["spine_x"] + 1 / 3, y0, PLATE["x1"], zy1 + e, e)], fill=255)
+    lit = st.settled.copy()
+    lit.paste(_mix(pl["face"], WHITE, PLATE["sheen"]) + (255,), (0, 0), _exact(st.settled, pl["face"]))
+    lit.paste(st.settled, (0, 0), inside.point(lambda v: 255 - v))
+    lit.paste(_mix(pen["face"], tok["accent"], PLATE["pour"]) + (255,), (0, 0), _exact(st.settled, pen["face"]))
+    band, slant = PLATE["band"], (zy1 - zy0) * PLATE["slant"]
+    fx0, fx1 = PLATE["spine_x"] + 1 / 3, x1
+    span = (fx1 - fx0) + band + slant
+    drop, fall = PLATE["drop"], (py1 - py0) + PLATE["drop"]
+
+    def patches(kind: str, p: float, scale: int) -> list:
+        out = []
+        tp = p if kind == "e" else _span(p, 0.0, .5)      # 星旗上的光：前沿从旗顶流到旗尾
+        yh = py0 + fall * tp
+        if 0 < tp < 1:
+            fl = math.sin(math.pi * _span(yh, sy - r, sy + r + drop))          # 光流过星：四针长芒伸出去再收回
+            ya, yb = max(py0, yh - drop), min(py1, yh)
+            if fl > .02:
+                ya, yb = min(ya, sy - r * 1.6), max(yb, sy + r * 1.6)
+            c = st.cut((px0, ya, px1, yb))
+            if c:
+                c.rows(lit, yh - drop, yh)
+                if fl > .02:
+                    L = _Layer(c.im, k, (px0, sy - r * 1.55, px1, sy + r * 1.55), c.origin())
+                    L.paint(Image.new("L", L.size, 255), _mix(pen["face"], tok["accent"], PLATE["pour"]))
+                    _m_star(L, sx, sy, r, {"accent": _mix(tok["accent"], WHITE, .5 * fl), "ink": _mix(tok["ink"], WHITE, fl)}, pose=fl)
+                    L.commit()
+                out.append(c.export(scale))
+        ts = _span(p, .34, 1.0) if kind == "m" else 0.0
+        if 0 < ts < 1:
+            head = fx0 - slant + span * ts                # 斜光前沿（下缘处）
+            c = st.cut((max(fx0, head - band - 1), zy0, min(fx1, head + slant + 1), zy1))
+            if c:
+                c.cols(lit, head - band, head, slant)
+                out.append(c.export(scale))
+        return out
+    return {"patches": patches}
+
+
+# ---------------------------------------------------------------- 灵魂羁绊：一根绳把两个人的评分条系在一起
 def partner_row(rows: list, own: dict) -> dict | None:
-    """灵魂羁绊的搭档（数据里没有「固定搭档」字段，本期约定）：同队里也装备羁绊族称号的人；没有 → 本队下一名计分的人。"""
+    """灵魂羁绊的搭档（PM 12-19）：① 行上带了共享的搭档字段（own["partner"] = 搭档那一行的 key；目前没有任何地方写它，
+    等共享数据加字段）且那个人在本队、计分 → 他；② 否则本队里另一个装备羁绊族称号的人；③ 都没有 → None（绳不牵到别人行上）。"""
     mates = [r for r in rows if r.get("mine", True) and r.get("scored") and r is not own]
+    want = own.get("partner")
+    if want:
+        hit = next((r for r in mates if r.get("key") == want), None)
+        if hit:
+            return hit
     for r in mates:
         t = r.get("fame")
         if t in V.TITLES and V.TITLES[t].family == "bond":
             return r
-    return mates[0] if mates else None
+    return None
 
 
-def _wipe_x(size: tuple, x0: float, x1: float):
-    """横向擦除遮罩（L）：x ≤ x0 处 255，x0 → x1 线性降到 0，之后 0。"""
-    from PIL import Image
-    w, h = size
-    m = Image.new("L", size, 0)
-    a, b = max(0, min(w, round(x0))), max(0, min(w, round(x1)))
-    if a > 0:
-        m.paste(255, (0, 0, a, h))
-    if b > a:
-        m.paste(Image.linear_gradient("L").rotate(90, expand=True).resize((b - a, h)), (a, 0))
-    return m
-
-
-def _sig_star(cv, tid: str, tok: dict, lose: bool):
-    """峡谷之星 · 星落织唛：一颗星从字标右上沿弧线划过页眉上沿、落进织唛的方垫。末帧 = 一条平针绣的星轨（针脚由短到长、
-    由暗到亮，每针下面一道影）+ 方垫里的四芒星亮起四道细芒。动图：针头带着一小段亮尾走弧线，针脚在它身后一针一针落下，
-    落进方垫时星放大弹一下、细芒伸出来。"""
-    slot = getattr(cv, "tag_slot", None)
-    if not slot:
-        return None
-    k = cv.k
-    sx, sy = (slot[0] + slot[2]) / 2, (slot[1] + slot[3]) / 2
-    _a, b = cv.mark_span
-    p0 = (b + 16, 15.5)                                   # 起点：字标右上
-    p1 = ((p0[0] + sx) / 2 + 10, -6.5)                    # 控制点：弧顶贴着页眉上沿（信息条在下面）
-    p2 = (sx - 1.2, sy - 3.2)
-
-    def at(u):
-        return ((1 - u) ** 2 * p0[0] + 2 * (1 - u) * u * p1[0] + u * u * p2[0],
-                (1 - u) ** 2 * p0[1] + 2 * (1 - u) * u * p1[1] + u * u * p2[1])
-    N = 400                                               # 按弧长取针脚
-    acc, prev, lens = 0.0, at(0), [0.0]
-    for i in range(1, N + 1):
-        q = at(i / N)
-        acc += math.hypot(q[0] - prev[0], q[1] - prev[1])
-        lens.append(acc)
-        prev = q
-
-    def u_at(d):
-        lo, hi = 0, N
-        while hi - lo > 1:
-            mid = (lo + hi) // 2
-            lo, hi = (mid, hi) if lens[mid] <= d else (lo, mid)
-        f = (d - lens[lo]) / max(1e-9, lens[hi] - lens[lo])
-        return (lo + f) / N
-    stitches, d = [], 0.0
-    while True:                                           # 针脚越走越长（2.4 → 4.8u），像越落越快
-        st = 2.4 + 2.4 * (d / acc)
-        if d + st > acc - 3.0:
-            break
-        stitches.append((u_at(d), u_at(d + st)))
-        d += st + 2.2
-    box = (math.floor(p0[0] - 4), 2, math.ceil(slot[2] + 4), math.ceil(max(p0[1], slot[3]) + 5))
-    thread, hot, shade = _mix(tok["accent"], tok["ink"], .25), tok["ink"], _mix(cv.skin["band"], RS.DEEP, .55)
-
-    def rays(img, origin, land: float) -> None:
-        """落进方垫：四道细芒伸出来，星弹一下（land 0 → 1；1 = 末帧）。"""
-        pop = 1 + .35 * math.sin(math.pi * min(1.0, land * 1.6)) * (1 - land)
-        ray = _ease(min(1.0, land * 1.5))
-        L = _Layer(img, k, (slot[0], slot[1], slot[2], slot[3]), origin)
-        m, dd = L.new()
-        L.poly(dd, _star_pts(sx, sy, 6.6 * pop * (1 + .32 * ray), .09))
-        L.paint(m, hot, .85 * ray)
-        m, dd = L.new()
-        L.poly(dd, _star_pts(sx, sy, 6.6 * pop * .62, .2, math.pi / 4))
-        L.paint(m, _mix(tok["accent"], hot, .5), .8 * ray)
-        L.commit()
-
-    def final(img, origin, keep) -> None:
-        for i, (u0, u1) in enumerate(stitches):           # 每一针一个小图层（整条弧一张大遮罩太慢）
-            f = i / max(1, len(stitches) - 1)             # 越靠近织唛越亮、越粗
-            pts = [at(u0 + (u1 - u0) * j / 4) for j in range(5)]
-            w = .7 + .7 * f
-            xs_, ys_ = [x for x, _ in pts], [y for _, y in pts]
-            L = _Layer(img, k, (min(xs_) - 2, min(ys_) - 2, max(xs_) + 2.5, max(ys_) + 3), origin, keep=keep)
-            m, dd = L.new()
-            L.stroke(dd, [(x + .35, y + .75) for x, y in pts], w)
-            L.paint(m, shade, .25 + .35 * f)              # 针脚下的影
-            m, dd = L.new()
-            L.stroke(dd, pts, w)
-            L.paint(m, _mix(thread, hot, .05 + .65 * f), .34 + .66 * f)
-            L.commit()
-        rays(img, origin, 1.0)
-
-    def anim(im, fin, origin, p: float, keep) -> None:
-        head = _ease(_span(p, .0, .72))                   # 针头沿弧线的位置（弧长比例）
-        hx, hy = at(u_at(head * acc))
-        px = round((hx - origin[0]) * k)                  # 针头左边已经缝好的那一段 = 末帧的像素
-        if px > 0:
-            im.paste(fin.crop((0, 0, min(px, fin.width), fin.height)), (0, 0))
-        if 0 < p < .78:                                   # 针头：一粒亮点 + 一小段渐细的亮尾
-            L = _Layer(im, k, (hx - 14, hy - 5, hx + 3, hy + 5), origin, keep=keep)
-            for j in range(6):
-                m, dd = L.new()
-                L.dot(dd, *at(u_at(max(0.0, head * acc - 1.9 * j))), 1.5 - .2 * j)
-                L.paint(m, hot, (1 - j / 6) * (1 - _span(p, .70, .78)))
-            L.commit()
-        land = _span(p, .68, 1.0)
-        if land > 0:
-            rays(im, origin, land)
-    return {"box": box, "final": final, "anim": anim, "ref": "band"}
-
-
-def _sig_twin(cv, tid: str, tok: dict, lose: bool):
-    """灵魂羁绊 · 双股线：两股线从第一名那一行沿卡的左边距垂到搭档那一行，一路互相缠绕，两头各打一个结。
-    动图：上面的结先系紧，两股线一边缠一边往下走，到搭档那一行收紧成第二个结。只走左边距（名次数字左边），不碰数据。"""
-    rows = [sl["row"] for sl in cv.row_slots]
+def _rope_geo(cv) -> dict | None:
+    """绳在左栏怎么走：沿左页边从页眉垂下来，在第一名和搭档的评分条那个高度各分一股细绳接到评分条的起点（分叉处用扎线
+    扎住）。没有搭档（或者哪一行没画出来）→ None。"""
+    rows = [s["row"] for s in cv.row_slots]
     own = RS.owner_row(rows)
     mate = partner_row(rows, own) if own else None
-    so = next((sl for sl in cv.row_slots if sl["row"] is own), None)
-    sm = next((sl for sl in cv.row_slots if sl["row"] is mate), None)
+    so = next((s for s in cv.row_slots if s["row"] is own), None)
+    sm = next((s for s in cv.row_slots if s["row"] is mate), None)
     if not (so and sm):
         return None
-    k = cv.k
-    x = (cv.frame_w + so["box"][0] + 3.2) / 2             # 外框内细线和名次数字之间的那条窄道的中线
-    amp = min(2.3, (so["box"][0] + 3.2 - cv.frame_w) / 2 - 1.0)
-    ya, yb = so["rank_cy"], sm["rank_cy"]
-    y0, y1 = ya + 4.5, yb - 4.5
-    n_half = max(2, round((y1 - y0) / 6.5))               # 半周数取整：两头的线正好收进结里
-    lam = (y1 - y0) * 2 / n_half
-    box = (math.floor(x - 6), math.floor(ya - 7), math.ceil(x + 6), math.ceil(yb + 7))
-    c1, c2 = tok["accent"], _mix(tok["ink"], tok["accent"], .15)
-    shade = _mix(cv.face, RS.DEEP, .6)
-
-    def sx_(yy, ph):
-        return x + amp * math.sin(2 * math.pi * (yy - y0) / lam + ph)
-
-    def final(img, origin, keep) -> None:
-        L = _Layer(img, k, box, origin, keep=keep)
-        n = max(2, int((y1 - y0) * 1.5))
-        for ph, col in ((0.0, c1), (math.pi, c2)):
-            pts = [(sx_(y0 + (y1 - y0) * i / n, ph), y0 + (y1 - y0) * i / n) for i in range(n + 1)]
-            m, d = L.new()
-            L.stroke(d, [(px + .5, py + .5) for px, py in pts], 1.25)
-            L.paint(m, shade, .5)
-            m, d = L.new()
-            L.stroke(d, pts, 1.15)
-            L.paint(m, col)
-        for ph, col, odd in ((0.0, c1, 1), (math.pi, c2, 0)):      # 交点上下交替：该压在上面的那一股补一小段
-            m, d = L.new()
-            for j in range(1, n_half):
-                if j % 2 == odd:
-                    yc = y0 + j * lam / 2
-                    L.stroke(d, [(sx_(yy, ph), yy) for yy in (yc - 1.6, yc - .8, yc, yc + .8, yc + 1.6)], 1.15, cap=False)
-            L.paint(m, col)
-        motif(L, "knot", x, ya, 3.6, tok)
-        motif(L, "knot", x, yb, 3.6, tok)
-        L.commit()
-
-    def anim(im, fin, origin, p: float, keep) -> None:
-        k1 = _ease(_span(p, .0, .16))                     # 上结系紧
-        run = _ease(_span(p, .10, .80))                   # 线往下走
-        k2 = _ease(_span(p, .76, 1.0))                    # 下结系紧
-
-        def rows_(ya_, yb_):                              # 这一段直接取末帧的像素
-            a_, b_ = max(0, round((ya_ - origin[1]) * k)), min(fin.height, round((yb_ - origin[1]) * k))
-            if b_ > a_:
-                im.paste(fin.crop((0, a_, fin.width, b_)), (0, a_))
-        if run > 0:
-            rows_(y0, y0 + (y1 - y0) * run)
-        if k1 >= 1:
-            rows_(box[1], y0)
-        elif k1 > 0:
-            L = _Layer(im, k, (box[0], box[1], box[2], y0), origin, keep=keep)
-            motif(L, "knot", x, ya, 3.6, tok, alpha=min(1.0, k1 * 1.6), tight=.5 + .5 * k1)
-            L.commit()
-        if k2 > 0:
-            L = _Layer(im, k, (box[0], y1, box[2], box[3]), origin, keep=keep)
-            motif(L, "knot", x, yb, 3.6, tok, alpha=min(1.0, k2 * 1.6), tight=.5 + .5 * k2)
-            L.commit()
-    return {"box": box, "final": final, "anim": anim, "ref": "ground", "mate": mate}
+    plan = row_plan(rows)
+    two = sorted((so, sm), key=lambda q: q["bar"][3])
+    # 这一行自己的评分条是捻线（带行装饰的羁绊族）→ 细绳直接接上去；否则停在评分条起点前面，再扎两圈
+    cord = [plan.get(id(q["row"])) and V.TITLES[q["row"]["fame"]].family == "bond" for q in two]
+    return {"mate": mate, "x": LANE_X, "top": RS.HEAD["h"], "ya": two[0]["bar"][3] + ROW["bar_dy"], "yb": two[1]["bar"][3] + ROW["bar_dy"],
+            "ends": tuple(q["bar"][0] + (.6 if c else -.4) for q, c in zip(two, cord)), "tied": tuple(not c for c in cord)}
 
 
-def _sig_scales(cv, tid: str, tok: dict, lose: bool):
-    """远古之怒 · 鳞摆：页眉布的下摆翻成三排龙鳞（贴着接缝那一排最实，越往上越淡），鳞缘一道余烬色的绣线。
-    动图：一道余烬从左往右沿下摆烧过去，烧到哪里，哪里的鳞就从布里显出来；锋面上的鳞缘是亮白的，烧过之后冷却成 accent。
-    只在页眉下半截（信息条下面），按字形挖空。"""
-    from PIL import Image, ImageChops
-    k = cv.k
-    H = RS.HEAD["h"]
-    _a, b = cv.mark_span
-    xa = b + BANNER["pad"] + 3
-    xb = cv.w - cv.frame_w - 1
-    sw, sh = 9.0, 4.6                                     # 一片鳞宽 / 一排的高
-    reach = (.62, .40, .22)                               # 三排各铺多远（占下摆宽度）：越往上越短，往右收进布里
-    xb = xa + (xb - xa) * reach[0]
-    box = (math.floor(xa - 2), math.floor(H - sh * 3 - 3), math.ceil(xb + 2), H)
-    band = cv.skin["band"]
-    hot, cool = tok["ink"], tok["accent"]
-    body = _mix(band, RS.DEEP, .30)
-    st: dict = {}
-
-    def arc(cx, yb_):
-        """一片鳞的下缘：朝下鼓的弧。"""
-        return [(cx + sw / 2 * math.cos(math.pi * i / 10), yb_ - sh * .15 - sh * .85 * (1 - math.sin(math.pi * i / 10))) for i in range(11)]
-
-    def final(img, origin, keep) -> None:
-        L = _Layer(img, k, box, origin, keep=keep)
-        edges = Image.new("L", L.size, 0)
-        deep, bright = _mix(cool, tok["enamel"], .42), _mix(cool, GOLD, .55)
-        bins = 4                                          # 鳞缘的颜色从左到右分 4 段：左边已经冷成深铜，越靠右越亮（余烬还没冷透）
-        for j in (2, 1, 0):                               # 先画上排（被下排压住）
-            fade = (1.0, .62, .30)[j]
-            yb_ = H - j * sh
-            mb, db = L.new()
-            mes = [L.new() for _ in range(bins)]
-            cx = xa + (sw / 2 if j % 2 else 0) + sw / 2
-            while cx + sw / 2 <= xa + (xb - xa) * reach[j] / reach[0]:
-                pts = arc(cx, yb_)
-                L.poly(db, pts + [(cx + sw / 2, yb_ + .2), (cx - sw / 2, yb_ + .2)])
-                q = min(bins - 1, int((cx - xa) / (xb - xa) * bins))
-                L.stroke(mes[q][1], pts, .62 + .25 * (1 - j / 3), cap=False)
-                cx += sw
-            L.paint(mb, body, .55 * fade)
-            for q, (me, _de) in enumerate(mes):
-                me = me.resize(L.size, Image.BOX)
-                L.paint(me, _mix(deep, bright, (q / (bins - 1)) ** 1.5), fade)
-                edges = ImageChops.lighter(edges, me.point(lambda v, f=fade: round(v * f)))
-        if L.keep is not None:
-            edges = ImageChops.multiply(edges, L.keep)
-        st["edges"], st["px"] = edges, L.px                # 鳞缘遮罩：动图里锋面上的亮线用
-        L.commit()
-
-    def anim(im, fin, origin, p: float, keep) -> None:
-        span = xb - xa
-        front = xa + span * (-.10 + 1.25 * _ease(_span(p, .0, .90)))      # 余烬锋面
-        w = span * .05
-        fx = (front - origin[0]) * k
-        im.paste(fin, (0, 0), _wipe_x(im.size, fx - w * k, fx))           # 锋面左边 = 末帧；锋面处一段软边
-        ex, ey = st["px"][0] - round(origin[0] * k), st["px"][1] - round(origin[1] * k)
-        e = st["edges"]
-        lx = (front - origin[0]) * k - ex                                 # 鳞缘遮罩坐标里的锋面
-        glow = ImageChops.multiply(_wipe_x(e.size, lx - w * k * .2, lx + w * k * .5),
-                                   ImageChops.invert(_wipe_x(e.size, lx - w * k * 2.2, lx - w * k * .2)))
-        region = im.crop((ex, ey, ex + e.width, ey + e.height))
-        region.paste(hot + (255,), (0, 0), ImageChops.multiply(e, glow))
-        im.paste(region, (ex, ey))
-    return {"box": box, "final": final, "anim": anim, "ref": "band"}
-
-
-PILOT = {
-    "hf_couture":     {"material": "dupioni", "motif": "star",  "sig": _sig_star},      # 峡谷之星（集结）
-    "hf_twin_souls":  {"material": "linen",   "motif": "knot",  "sig": _sig_twin},      # 灵魂羁绊（羁绊）
-    "hf_dragon_robe": {"material": "kesi",    "motif": "scale", "sig": _sig_scales},    # 远古之怒（史诗）
-}
-
-
-def head_ink(cv) -> None:
-    """记下页眉里已经画了字的地方（织布纹之前调用）：标志性瞬间按它挖空。"""
+def _rope_draw(img, k: float, origin: tuple, geo: dict, tok: dict, face: tuple, lit: float = 0.0, phase: float = 0.0,
+               pose: float = 0.0, yr: tuple | None = None) -> None:
+    """画左栏那一段绳（落定：lit = phase = pose = 0）。yr = 只画这一段高度里的（动图里只重画亮段 / 下面那处扎线）。
+    顺序：两股分出去的细绳 → 主绳 → 两处扎线（pose > 0 = 下面那处松开）。"""
     from PIL import Image
-    k = cv.k
-    box = (0, 0, cv.img.width, math.ceil(RS.HEAD["h"] * k))
-    cv.head_keep = _keep(cv, box, Image.new("RGB", (box[2], box[3]), cv.skin["band"]))
-
-
-def signature(cv, tid: str, tok: dict, lose: bool) -> None:
-    """画标志性瞬间的末帧（静态图），并把动图要的东西记在 cv.sig：{"box", "frame"(p, scale) → 导出尺寸的 RGB 小块, "ms", "tiers"}。
-    动图的每一帧 = 「没画瞬间的底」上按进度贴末帧的一部分 + 少量现画的小图层（针头、结、余烬锋面），不重画整条线。
-    小块四周多带 SIG["pad"] u 再裁掉：缩小后的边缘像素和整卡逐像素一致。"""
-    from PIL import Image, ImageChops
-    spec = PILOT[tid]["sig"](cv, tid, tok, lose)
-    if not spec:
+    col = _rope_cols(tok)
+    lx, top, ya, yb = geo["x"], geo["top"], geo["ya"], geo["yb"]
+    w, sz = ROPE["w"], ROPE["seize"][-1] + 1.6
+    y0, y1 = (top, yb + sz) if yr is None else (max(top, yr[0]), min(yb + sz, yr[1]))
+    if y1 <= y0:
         return
-    k, pad = cv.k, SIG["pad"]
-    x0, y0, x1, y1 = spec["box"]
-    x0, y0, x1, y1 = math.floor(x0), math.floor(y0), math.ceil(x1), math.ceil(y1)     # 整 u：缩小比例处处是整数
-    big = (max(0, x0 - pad), max(0, y0 - pad), min(math.floor(cv.w), x1 + pad), min(math.floor(cv.h), y1 + pad))
-    bpx = tuple(round(v * k) for v in big)
-    under = cv.img.crop(bpx)                              # 还没画标志性瞬间的这一块
-    if spec["ref"] == "band":                             # 页眉：织布纹之前记下的字形遮罩（整条页眉）
-        keep = (cv.head_keep, (0, 0))
-    else:                                                 # 数据区：这一块里和底布不同的像素外扩 1u
-        keep = (_keep(cv, bpx), bpx[:2])
-    spec["final"](cv.img, (0, 0), keep)
+    shade = _mix(face, RS.DEEP, .7)
+    bw = ROW["bar_h"] * .92
+    for yy, xe in zip((ya, yb), geo["ends"]):             # 分出去的细绳（和评分条的捻线同粗、同捻距，接得上）
+        if y0 - 3 < yy < y1 + 3:
+            L = _Layer(img, k, (lx, yy - 3, xe + 1.5, yy + 3.2), origin)
+            _cord(L, _Path([(lx, yy), (xe, yy)]), bw, col, pitch=4.2, phase=phase, lit=lit, shadow=shade, flat=True)
+            L.commit()
+    L = _Layer(img, k, (lx - w / 2 - 1, y0, lx + w / 2 + 1.5, y1), origin)
+    _cord(L, _Path([(lx, top - 2), (lx, yb + sz - 1.2)]), w, col, s0=max(0.0, y0 - top + 2), s1=min(yb + sz - 1.2, y1) - top + 2,
+          pitch=ROPE["pitch"], phase=phase, lit=lit, shadow=shade)
+    L.commit()
+    wrap = _mix(col["wrap"], WHITE, .5 * lit)
+    for yy, xe, ps, tied in ((ya, geo["ends"][0], 0.0, geo["tied"][0]), (yb, geo["ends"][1], pose, geo["tied"][1])):
+        if y0 - sz < yy < y1 + sz:                        # 扎线：把分出去的那一股扎在主绳上
+            L = _Layer(img, k, (lx - w / 2 - 2, yy - sz, lx + w / 2 + 2.6, yy + sz), origin)
+            _seizing(L, lx, yy, w, (0, 1), ROPE["seize"], wrap, shade, ps)
+            L.commit()
+            if tied:                                      # 搭档的评分条不是捻线：细绳在条的起点再扎两圈
+                L = _Layer(img, k, (xe - 3.5, yy - 3.2, xe + 1.6, yy + 3.4), origin)
+                _seizing(L, xe - 1.4, yy, bw, (1, 0), (-.9, .9), wrap, shade, ps)
+                L.commit()
+    if y0 <= top + 1:                                     # 绳从页眉布底下钻出来：布的下沿在绳上压一道影
+        L = _Layer(img, k, (lx - w / 2, top, lx + w / 2, top + 2 / 3), origin)
+        L.paint(Image.new("L", L.size, 255), RS.DEEP, .45, keep=False)
+        L.commit()
+
+
+def _twin_build(cv, w: float, h: float, tid: str, tok: dict, lose: bool):
+    """灵魂羁绊的画布：页眉接缝那根绳钻到字标后面，从左页边垂下来，把第一名和搭档两个人的评分条系在一起（各用扎线扎一处）。
+    没有搭档 → 绳只走页眉，绳头在字标右边收成一个绳圈（等着系另一个人）。只走页眉接缝、左页边（名次数字左边）和评分条
+    起点左边那一小段，那里没有字。"""
+    geo = _rope_geo(cv)
+    face = tuple(cv.face)
+    k = cv.k
+    y = ROPE["y"]
+    hx0, hx1 = cv.seam_spans[-1] if cv.seam_spans else (FW, FW)       # 页眉里字标右边那一段绳
+
+    def hst():
+        return _Stage(cv, (hx0, y - ROPE["w"] / 2 - 1.5, hx1 + 1, y + ROPE["w"] / 2 + 2), h)
+    if geo is None:
+        er, ew, _room = ROPE["eye"]
+        ex, ey = hx0 - _room + er + ew / 2 + .6, y - 2.2
+        box = (hx0 - _room - .5, ey - er - ew / 2 - 1, hx0, ey + er + ew / 2 + 1.6)
+        col = _rope_cols(tok)
+        shade = _mix(cv.skin["band"], RS.DEEP, .6)
+
+        def eye(img, origin, lit=0.0, pose=0.0):
+            """绳头收成一个绳圈（等着系另一个人）：细一号的绳绕一圈，圈口用扎线扎在主绳上。pose > 0 = 圈被拉小一点。"""
+            L = _Layer(img, k, box, origin)
+            rr = er * (1 - .2 * pose)
+            cx = ex + (er - rr)
+            ring = _Path([(cx + rr * math.cos(math.radians(a)), ey + rr * math.sin(math.radians(a))) for a in range(20, 381, 12)])
+            _cord(L, ring, ew, col, pitch=3.6, lit=lit, shadow=shade)
+            _seizing(L, ex + er + 2.2, y - .3, ROPE["w"] - .6, (1, 0), (-1.5, 0, 1.5), _mix(col["wrap"], WHITE, .5 * lit), shade, pose * .5)
+            L.commit()
+        st0 = _Stage(cv, box, h)                          # 绳圈画上去之前这一块的样子（动图里重画时垫在底下）
+        eye(cv.img, (0, 0))
+        _redraw(cv)
+        cv.rope = {"mate": None, "knots": [(ex, ey)], "box": box}
+        return _twin_moment(cv, tok, hst(), None, None, {"stage": _Stage(cv, box, h), "under": st0.settled, "draw": eye}, None)
+    sz = ROPE["seize"][-1] + 1.6
+    box = (geo["x"] - ROPE["w"] / 2 - 2, geo["top"], max(geo["ends"]) + 1.6, geo["yb"] + sz)
+    st0 = _Stage(cv, box, h)
+
+    def draw(img, origin, **kw):
+        _rope_draw(img, k, origin, geo, tok, face, **kw)
+    draw(cv.img, (0, 0))
     _redraw(cv)
-    fin = cv.img.crop(bpx)
+    _gif_keep(cv, *(_rope_cols(tok)[n] for n in ("body", "second", "wrap")))
+    cv.rope = {"mate": geo["mate"], "knots": [(geo["x"], geo["ya"]), (geo["x"], geo["yb"])], "box": box, "geo": geo}
+    return _twin_moment(cv, tok, hst(), {"stage": _Stage(cv, box, h), "under": st0.settled, "draw": draw}, geo, None, geo["mate"])
 
-    ukw, ukh = bpx[2] - bpx[0], bpx[3] - bpx[1]
-    refs: dict = {}
 
-    def ref(which: str, scale: int):                      # 底 / 末帧这一整块：k 画布的 RGB + 导出尺寸的 RGB（各缩一次）
-        key = (which, scale)
-        if key not in refs:
-            rgb = (under if which == "under" else fin).convert("RGB")
-            refs[key] = (rgb, rgb.resize((round((big[2] - big[0]) * scale), round((big[3] - big[1]) * scale)), Image.LANCZOS))
-        return refs[key]
+def _twin_moment(cv, tok: dict, hst: _Stage, lane: dict | None, geo: dict | None, tie: dict | None, mate):
+    """张力：一段提亮、捻紧了的绳沿着绳走——从页眉右端往左，钻过字标后面，沿左页边往下，经过第一名那处扎线到搭档那处；
+    到头时搭档那处扎线被拉一下（松开一点再收紧）。没有搭档 → 只沿页眉走到绳圈，绳圈被拉小一下。落定状态 = 静态图；
+    每一帧只换亮段进出的那一截。呼应（雷达转回第一名）= 只在左页边那一段走一遍（没有搭档：绳圈再紧一下）。
+    lane / tie = {"stage", "under"（绳画上去之前这一块的样子）, "draw"}。"""
+    k = cv.k
+    y = ROPE["y"]
+    hx0, hx1 = cv.seam_spans[-1] if cv.seam_spans else (FW, FW)
+    win = ROPE["window"]
+    alt_h: dict = {}
+    alt_v: dict = {}
 
-    def frame_at(p: float, scale: int):
-        """进度 p 的一帧。只缩小和「底」或「末帧」不同的那一小块（四周多带 pad u、按 u 对齐，缩出来和整块缩再裁逐像素相同），
-        贴回事先缩好的底 / 末帧上——整块逐帧 LANCZOS 是这一段最贵的一步。"""
-        im = under.copy()
-        spec["anim"](im, fin, (big[0], big[1]), p, keep)
-        rgb = im.convert("RGB")
-        best = None
-        for which in (("under", "fin") if p < .5 else ("fin", "under")):
-            rk, ro = ref(which, scale)
-            bb = ImageChops.difference(rgb, rk).getbbox()
-            if bb is None:
-                best = (0, None, ro)
-                break
-            a = max(0, bb[0] // k - pad) * k, max(0, bb[1] // k - pad) * k, min(ukw, (-(-bb[2] // k) + pad) * k), min(ukh, (-(-bb[3] // k) + pad) * k)
-            area = (a[2] - a[0]) * (a[3] - a[1])
-            if best is None or area < best[0]:
-                best = (area, a, ro)
-            if area * 3 <= ukw * ukh:                     # 够小了，不用再和另一张比
-                break
-        _area, a, ro = best
-        out = ro.copy()
-        if a is not None:
+    def lit_h(ph: int):
+        """页眉那段绳的亮版（两个相位轮着用：亮段里的绳股每帧挪半股，像在捻）。"""
+        if ph not in alt_h:
+            im = hst.settled.copy()
+            L = _Layer(im, k, (hx0, y - ROPE["w"] / 2 - .2, hx1, y + ROPE["w"] / 2 + .2), hst.origin())
+            _seam_rope(L, hx0, hx1, y, tok, None, lit=1.0, phase=ROPE["pitch"] * (.5 + .5 * ph), shadow=False)
+            L.commit()
+            alt_h[ph] = im
+        return alt_h[ph]
+
+    def lit_v(ph: int):
+        if ph not in alt_v:
+            im = lane["under"].copy()
+            lane["draw"](im, lane["stage"].origin(), lit=1.0, phase=ROPE["pitch"] * (.5 + .5 * ph))
+            alt_v[ph] = im
+        return alt_v[ph]
+    Lh = hx1 - hx0
+    gap = (hx0 - LANE_X) * .5 if lane else 0.0            # 字标后面看不见的那一段，时间上照样走（走快一点）
+    Lv = (geo["yb"] - geo["top"]) if lane else 0.0
+    total = Lh + gap + Lv
+
+    def patches(kind: str, p: float, scale: int) -> list:
+        out = []
+        ph = round(p * 997) % 2
+        if lane and kind == "e":
+            head = Lh + gap + (Lv + win * .7) * p
+        elif kind == "e":
+            head = -1.0
+        else:
+            head = (total + win * .55) * _span(p, 0.0, .9 if lane else .7)
+        tail = head - win
+        if head > 0 and tail < Lh:                        # 页眉段：绳从右往左走，路程 s 对应 x = hx1 − s
+            xa, xb = hx1 - min(head, Lh), hx1 - max(tail, 0.0)
+            c = hst.cut((xa, hst.box[1], xb, hst.box[3]))
+            if c:
+                c.cols(lit_h(ph), xa, xb)
+                out.append(c.export(scale))
+        if lane:
+            stg = lane["stage"]
+            s0, s1 = tail - Lh - gap, head - Lh - gap
+            sq = math.sin(math.pi * _span(p, .78, 1.0)) if kind == "m" else math.sin(math.pi * _span(p, .6, 1.0))
+            kb = geo["yb"] - ROPE["seize"][-1] - 3.0
+            if s1 > 0 and s0 < Lv:
+                ya_, yb_ = geo["top"] + max(0.0, s0), geo["top"] + min(Lv, s1)
+                if sq > .02:
+                    yb_ = min(yb_, kb)
+                if yb_ > ya_:
+                    c = stg.cut((stg.box[0], ya_, stg.box[2], yb_))
+                    if c:
+                        c.rows(lit_v(ph), ya_, yb_)
+                        out.append(c.export(scale))
+            if sq > .02:                                  # 搭档的结被拉一下
+                c = stg.cut((stg.box[0], kb, stg.box[2], stg.box[3]))
+                if c:
+                    c.im.paste(lane["under"].crop(c.rect), (0, 0))
+                    lane["draw"](c.im, c.origin(), lit=.7 * sq, pose=.9 * sq, yr=(c.g[1], c.g[3]))
+                    out.append(c.export(scale))
+        elif tie:
+            sq = math.sin(math.pi * _span(p, .55, 1.0)) if kind == "m" else math.sin(math.pi * p)
+            if sq > .02:
+                stg = tie["stage"]
+                c = stg.cut()
+                c.im.paste(tie["under"].crop(c.rect), (0, 0))
+                tie["draw"](c.im, c.origin(), lit=.7 * sq, pose=.9 * sq)
+                out.append(c.export(scale))
+        return out
+    return {"patches": patches, "mate": mate}
+
+
+# ---------------------------------------------------------------- 远古之怒：下摆（海水江崖）
+# foot = 卡底多留的高度；water = 立水（斜纹）的高；stripe = 每道斜纹的宽；slope = 斜纹每升 1u 往右走多少；scale_r = 平水
+# 每片浪（半圆的鳞）的半径；rise = 后面一排比前面一排高多少；room = 浪上方留给涌浪的高度；swell = 涌浪的 (宽, 高)
+HEM = {"foot": 30.0, "water": 13.0, "stripe": 4.0, "slope": .5, "scale_r": 7.0, "rise": 4.0, "room": 9.0, "swell": (104.0, 8.4)}
+
+
+def hem_colors(tok: dict, lose: bool) -> list:
+    """立水的四道一组（深 → 中 → 浅 → 中）：都从称号的 enamel / accent 来，平涂；最浅的一道也比 accent 深（不和金色维度条抢）。"""
+    e, a = tok["enamel"], tok["accent"]
+    return [_mix(e, RS.DEEP, .58), _mix(e, RS.DEEP, .2), _mix(e, a, .5), _mix(e, RS.DEEP, .2)]
+
+
+def hem_height() -> float:
+    return HEM["water"] + HEM["rise"] + HEM["scale_r"] + HEM["room"]
+
+
+def _hem_draw(img, k: float, origin: tuple, x0: float, x1: float, yb: float, tok: dict, lose: bool, swell: float | None = None) -> None:
+    """下摆（x0–x1，底边 yb）。从下往上：立水斜纹 → 一道压线 → 两排半叠的浪（鳞形的平水）。swell = 涌浪的浪峰在哪（x）：
+    两排浪后面再涌起一道更高的浪（一个平涂的鼓包 + 浪脊一道亮边），画在浪的后面。"""
+    cols = hem_colors(tok, lose)
+    H = hem_height()
+    L = _Layer(img, k, (x0, yb - H, x1, yb), origin, ss=1)
+    yw = yb - HEM["water"]                                # 立水的上沿
+    r = HEM["scale_r"]
+    body, rim, inner = _mix(tok["enamel"], RS.DEEP, .5), tok["ink"], _mix(tok["enamel"], tok["accent"], .45)
+    if swell is not None:
+        sw_, sh_ = HEM["swell"]
+        top = yw - HEM["rise"] - r
+        pts = [(swell - sw_ / 2 + sw_ * i / 24, top + 1.5 - (sh_ + 1.5) * math.sin(math.pi * i / 24) ** 2) for i in range(25)]
+        m, d = L.new()
+        L.poly(d, [(pts[0][0], yw)] + pts + [(pts[-1][0], yw)])
+        L.paint(m, cols[1])
+        m, d = L.new()
+        L.stroke(d, pts[3:-3], 1.1)
+        L.paint(m, rim)
+        m, d = L.new()
+        L.stroke(d, [(x, y + 2.6) for x, y in pts[6:-6]], .8)
+        L.paint(m, inner)
+    sw, sl = HEM["stripe"], HEM["slope"]
+    j0, j1 = math.floor((x0 - HEM["water"] * sl) / sw) - 1, math.ceil(x1 / sw) + 1
+    for ci, c in enumerate(cols):
+        m, d = L.new()
+        for j in range(j0, j1):
+            if j % len(cols) == ci:
+                xa = j * sw
+                L.poly(d, [(xa, yb), (xa + sw, yb), (xa + sw + HEM["water"] * sl, yw), (xa + HEM["water"] * sl, yw)])
+        L.paint(m, c)
+    for cy, off in ((yw - HEM["rise"], .5), (yw + .2, .0)):          # 后面一排先画，前面一排压在上面
+        for col, f in ((rim, 1.0), (body, .86), (inner, .52), (body, .38)):
+            m, d = L.new()
+            x = (math.floor(x0 / (2 * r)) - 1 + off) * 2 * r
+            while x < x1 + 2 * r:
+                L.dot(d, x, cy, r * f)
+                x += 2 * r
+            m.paste(0, (0, max(0, round((cy - L.uy) * k)), m.width, m.height))      # 只要上半圆
+            L.paint(m, col)
+    m, d = L.new()                                        # 立水和浪之间一道压线
+    L.poly(d, [(x0, yw - .1), (x1, yw - .1), (x1, yw + .9), (x0, yw + .9)])
+    L.paint(m, tok["ink"])
+    L.commit()
+
+
+@functools.lru_cache(maxsize=8)
+def _hem_strip(tid: str, lose: bool, wu: int, k: float, base: tuple):
+    """整条下摆的落定状态（RGB，wu × hem_height() u，画布分辨率；只读，按称号缓存——下摆不随对局变）。"""
+    from PIL import Image
+    img = Image.new("RGBA", (round(wu * k), round(hem_height() * k)), tuple(base) + (255,))
+    _hem_draw(img, k, (0, 0), 0, wu, hem_height(), RS.tokens(tid, lose), lose)
+    return img.convert("RGB")
+
+
+def _swell_width() -> float:
+    """涌浪那一段的宽：取浪的周期的整数倍——每帧挪整数个周期，前面两排浪的相位不变，整段是同一张图平移。"""
+    per = 2 * HEM["scale_r"]
+    return math.ceil(HEM["swell"][0] / per) * per
+
+
+@functools.lru_cache(maxsize=8)
+def _hem_swell(tid: str, lose: bool, k: float, base: tuple):
+    """涌浪经过时那一段下摆（RGB，_swell_width() 宽，从下摆顶到压线为止；立水不在里面——它不动）。只读，按称号缓存。"""
+    from PIL import Image
+    W, H = _swell_width(), hem_height()
+    img = Image.new("RGBA", (round(W * k), round(H * k)), tuple(base) + (255,))
+    _hem_draw(img, k, (0, 0), 0, W, H, RS.tokens(tid, lose), lose, swell=W / 2)
+    return img.convert("RGB").crop((0, 0, img.width, round((H - HEM["water"] + .9) * k)))
+
+
+def _dragon_build(cv, w: float, h: float, tid: str, tok: dict, lose: bool):
+    """远古之怒的画布：卡底多出的那一截（cv.foot）铺成下摆。卡太高、没留出下摆（cv.foot = 0）→ 不画，也没有瞬间。"""
+    if not getattr(cv, "foot", 0):
+        return None
+    k = cv.k
+    x0, x1 = math.ceil(FW), math.floor(w - FW)
+    yb = h - FW
+    y0 = yb - hem_height()
+    base = tuple(cv.face)
+    cv.img.paste(_hem_strip(tid, lose, x1 - x0, k, base), (round(x0 * k), round(y0 * k)))
+    _redraw(cv)
+    cv.hem = {"box": (x0, y0, x1, yb), "water": yb - HEM["water"]}
+    _gif_keep(cv, *hem_colors(tok, lose)[1:3], tok["ink"])
+    st = _Stage(cv, (x0, y0, x1, yb - HEM["water"] + 1), h)
+    W, per = _swell_width(), 2 * HEM["scale_r"]
+
+    def patches(kind: str, p: float, scale: int) -> list:
+        """涌浪：两排浪后面涌起一道更高的浪，从左推到右（呼应 = 从右退回左，走得快）。立水和前面两排浪不动，每帧只换
+        浪峰经过的那一段；动的是形（浪涌起来、推过去），不是颜色扫过。"""
+        t = p if kind == "m" else 1 - p
+        left = -W + per * round((x1 - x0 + W) * t / per)   # 这一段的左缘（下摆自己的坐标）：周期的整数倍
+        a, b = max(0, left), min(x1 - x0, left + W)
+        c = st.cut((x0 + a, y0, x0 + b, yb)) if b > a else None
+        if not c:
+            return []
+        tile = _hem_swell(tid, lose, k, base)
+        gx, gy = c.origin()
+        c.im.paste(tile.crop((round((a - left) * k), 0, round((b - left) * k), tile.height)), (round((x0 + a - gx) * k), round((y0 - gy) * k)))
+        return [c.export(scale)]
+    return {"patches": patches}
+
+
+# 每个试点称号的画布：foot = 卡底多留的高度（下摆）；under = 画布主人那一行字底下的构造；build = 卡定高之后画的构造，
+# 返回标志性瞬间（{"patches": (kind, p, scale) → [((x, y), RGB)]}）或 None；lane = 构造占不占左页边（占了，行装饰的布边让开）
+CANVAS = {
+    "hf_couture":     {"under": _couture_under, "build": _couture_build},
+    "hf_twin_souls":  {"build": _twin_build, "lane": True},
+    "hf_dragon_robe": {"build": _dragon_build, "foot": HEM["foot"]},
+}
+PILOT = tuple(CANVAS)
+
+
+def _mark_snapshot(cv):
+    mk = getattr(cv, "mark", None)
+    if not mk:
+        return None
+    x, y = mk["pos"]
+    box = (max(0, x), max(0, y), min(cv.img.width, x + mk["img"].width), min(cv.img.height, y + mk["img"].height))
+    return box, cv.img.crop(box).convert("RGB")
+
+
+def structure(cv, w: float, h: float, cut: float, tid: str, tok: dict, lose: bool) -> None:
+    """外框 + 称号自己的构造 + 标志性瞬间（report_skin.Skin.frame 最后调）。动图要的东西记在 cv.sig；字标框里被接缝 / 外框 /
+    构造压住的像素记在 cv.mark_hold：扫光时这些像素保持静态图的样子（外发光叠在珠子 / 绳股这种细花纹上，每个扫光帧
+    都要把花纹重写一遍，实测最坏卡多 30 KB）。"""
+    from PIL import Image, ImageChops
+    snap = getattr(cv, "mark_snap", None)
+    frame(cv, w, h, cut, tid, tok, lose)
+    spec = CANVAS[tid]["build"](cv, w, h, tid, tok, lose)
+    _redraw(cv)
+    if snap:
+        box, before = snap
+        diff = ImageChops.difference(before, cv.img.crop(box).convert("RGB")).convert("L").point(lambda v: 255 if v else 0)
+        k = cv.k
+
+        def hold(scale: int, mbox: tuple):
+            """字标框（导出像素 mbox）里属于外框 / 构造的像素（L 遮罩）。"""
+            if not diff.getbbox():
+                return None
             f = scale / k
-            part = rgb.crop(a).resize((round((a[2] - a[0]) * f), round((a[3] - a[1]) * f)), Image.LANCZOS)
-            out.paste(part, (round(a[0] * f), round(a[1] * f)))
-        cx, cy = round((x0 - big[0]) * scale), round((y0 - big[1]) * scale)
-        return out.crop((cx, cy, cx + round((x1 - x0) * scale), cy + round((y1 - y0) * scale)))
-    cv.sig = {"box": (x0, y0, x1, y1), "frame": frame_at, "ms": SIG["ms"], "tiers": SIG["tiers"], "tid": tid, "mate": spec.get("mate")}
+            small = diff.resize((max(1, round(diff.width * f)), max(1, round(diff.height * f))), Image.BOX).point(lambda v: 255 if v else 0)
+            m = Image.new("L", (mbox[2] - mbox[0], mbox[3] - mbox[1]), 0)
+            m.paste(small, (round(box[0] * f) - mbox[0], round(box[1] * f) - mbox[1]))
+            return m if m.getbbox() else None
+        cv.mark_hold = hold
+    if spec:
+        cv.sig = dict({n: SIG[n] for n in ("tiers", "rich", "rich_at", "gap", "tail", "echo_n")}, patches=spec["patches"], tid=tid,
+                      mate=spec.get("mate"))

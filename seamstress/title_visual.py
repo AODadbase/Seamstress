@@ -27,6 +27,16 @@ BADGE = {"T3": "cut1", "T2": "cut2", "T1": "point", "T0": "point_prism"}
 HEADER = {"blade": "slant", "ward": "rampart", "arcane": "ring", "rally": "swallowtail", "epic": "claw",
           "bond": "ribbons", "fortune": "stub", "stitch": "running", "hallowed": "arch", "weave": None}
 
+# 钻石战报（③a 期试点，report_diamond）每个称号自己的两样东西：motif = 小母题（胶囊尖角 / 名字后记号 / 评分条端点 / 织唛方垫共用），
+# metal = 外框金属（叫得出名字的一种金属，不拿金色和称号色取平均）。底布看 TITLES[…].material，页眉下沿 / 旗尾看 HEADER[族]。
+# inlay（可选）= 外框内沿那道嵌线的颜色，不写 = 称号 accent。
+# 只登记已经做了钻石画布的称号；画法在 report_diamond 的同名注册表里（有测试：这里登记的每一项那边都查得到）。
+DIAMOND = {
+    "hf_couture":     {"motif": "star",   "metal": "platinum", "inlay": (0xFF, 0xE6, 0xA8)},       # 峡谷之星：冷白金 + 淡金嵌线
+    "hf_twin_souls":  {"motif": "knot",   "metal": "rose_gold"},      # 灵魂羁绊
+    "hf_dragon_robe": {"motif": "scales", "metal": "bronze"},         # 远古之怒
+}
+
 Row = namedtuple("Row", "tier family palette emblem fx material story")
 
 
@@ -98,7 +108,7 @@ TITLES: dict[str, Row] = {
     "hf_red_thread": R("T2", "bond", ["#C8404F", "#F4A0A8", "#7A1F33"], ("knot", {}), fx="bolt", material=None, story=""),  # 誓约
     "hf_convoy": R("T2", "bond", ["#C8B03A", "#E8C77A", "#B4CCFF"], ("pennants", {"n": 3}), fx="bolt", material=None, story=""),  # 战团
     "hf_five_spools": R("T2", "bond", ["#7BA4F0", "#E8C77A", "#7FB685", "#E39A6B", "#C9B8F0"], ("links", {"n": 5}), fx="bolt", material=None, story=""),  # 五人同心
-    "hf_dragon_robe": R("T1", "epic", ["#D9653B", "#E8C77A", "#7A2E1F"], ("dragon", {}), fx=None, material=None, story="远古龙"),  # 远古之怒
+    "hf_dragon_robe": R("T1", "epic", ["#D9653B", "#E8C77A", "#7A2E1F"], ("dragon", {}), fx=None, material="kesi", story="远古龙"),  # 远古之怒
     "hf_baron_mantle": R("T1", "epic", ["#6A3FA0", "#B794E0", "#2A1846"], ("mantle", {}), fx=None, material=None, story="同时压住大龙和远古龙"),  # 双龙之主
     "hf_vanguard": R("T2", "rally", ["#5FA82E", "#E8C77A", "#2E5A2A"], ("chevrons", {"n": 3}), fx="bolt", material=None, story=""),  # 先锋
     "hf_all_rounder": R("T2", "rally", ["#7BA4F0", "#7FB685", "#E8C77A", "#E39A6B", "#C9B8F0"], ("segments5", {}), fx="bolt", material=None, story=""),  # 五路全能
@@ -159,9 +169,8 @@ PANELS = ("#28292B", "#2F2C2A", "#141D45")
 NEED = 4.5
 
 
-def oklch(L: float, C: float, h: float) -> str:
-    """OKLCH → sRGB 十六进制（Björn Ottosson 的 OKLab 矩阵）；超出色域的通道夹到 0–1。"""
-    a, b = C * math.cos(math.radians(h)), C * math.sin(math.radians(h))
+def from_oklab(L: float, a: float, b: float) -> tuple:
+    """OKLab → sRGB (r, g, b)（Björn Ottosson 的矩阵）；超出色域的通道夹到 0–1。"""
     l_, m_, s_ = L + .3963377774 * a + .2158037573 * b, L - .1055613458 * a - .0638541728 * b, L - .0894841775 * a - 1.2914855480 * b
     l, m, s = l_ ** 3, m_ ** 3, s_ ** 3
     lin = (4.0767416621 * l - 3.3077115913 * m + .2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - .3413193965 * s,
@@ -170,7 +179,25 @@ def oklch(L: float, C: float, h: float) -> str:
     def enc(v):
         v = min(1.0, max(0.0, v))
         return round(255 * (12.92 * v if v <= .0031308 else 1.055 * v ** (1 / 2.4) - .055))
-    return "#%02X%02X%02X" % tuple(enc(v) for v in lin)
+    return tuple(enc(v) for v in lin)
+
+
+def to_oklab(c: tuple) -> tuple:
+    """sRGB (r, g, b) → OKLab (L, a, b)。色差一律按它的欧氏距离量（report_skin / report_diamond / 测试共用这一份矩阵）。"""
+    def lin(v):
+        v /= 255
+        return v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4
+    r, g, b = (lin(v) for v in c)
+    l_ = (.4122214708 * r + .5363325363 * g + .0514459929 * b) ** (1 / 3)
+    m_ = (.2119034982 * r + .6806995451 * g + .1073969566 * b) ** (1 / 3)
+    s_ = (.0883024619 * r + .2817188376 * g + .6299787005 * b) ** (1 / 3)
+    return (.2104542553 * l_ + .7936177850 * m_ - .0040720468 * s_, 1.9779984951 * l_ - 2.4285922050 * m_ + .4505937099 * s_,
+            .0259040371 * l_ + .7827717662 * m_ - .8086757660 * s_)
+
+
+def oklch(L: float, C: float, h: float) -> str:
+    """OKLCH → sRGB 十六进制；超出色域的通道夹到 0–1。"""
+    return "#%02X%02X%02X" % from_oklab(L, C * math.cos(math.radians(h)), C * math.sin(math.radians(h)))
 
 
 def _rgb(h: str) -> tuple:
