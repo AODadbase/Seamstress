@@ -405,6 +405,10 @@ html:not([data-motion=full]) .bdg .bdg-film{transform:none}
 html[data-theme="blue-white"] .bdg .bdg-tag text{fill:var(--muted)}
 html[data-theme="blue-white"] .bdg .bdg-tag path{stroke:var(--muted)}
 html:not([data-motion=full]) .bdg .bdg-ring{transition:none}
+/* PR B2（棱彩盲测备注：墨白底 40px 银徽章被说成六边形）：墨白下 --silver-lo = --muted，和银面边缘同一个中灰，圆形外轮廓发虚。
+   ≤ 40px（flatFace：金属外形后面紧跟 .bdg-ring-bed）的银外缘描边改用 --metal-silver-hi（亮边），轮廓清楚地读成圆；金六边形仍是深色 --metal-gold-lo 外缘。
+   只改墨白、只改用法；格温 / 蓝白、≥ 41px 不变。 */
+:where(html[data-theme="ink"]) .bdg-metal:has(+ .bdg-ring-bed) > path[fill="url(#bdg-m-silver)"]{stroke:var(--metal-silver-hi)}
 `;
 document.head.append(css);
 
