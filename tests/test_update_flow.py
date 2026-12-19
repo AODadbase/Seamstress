@@ -618,7 +618,10 @@ def test_relay_asset_rejects_other_version(relay, monkeypatch):
 def test_manual_url(relay, monkeypatch):
     plat(monkeypatch, "win32")
     assert updater.manual_url({"source": "relay", "newer": True, "latest": "2.3.1"}) == RELAY + "/update/dl/v2.3.1/Seamstress-Setup.exe"
-    assert updater.manual_url({"source": "github", "newer": True, "latest": "2.3.1"}, "zh") == updater.SITE + "?lang=zh"
+    assert updater.manual_url({"source": "github", "newer": True, "latest": "2.3.1"}, "zh") == RELAY + "/update/dl/v2.3.1/Seamstress-Setup.exe"
+    assert updater.manual_url({"newer": True, "latest": ""}, "zh") == updater.SITE + "?lang=zh"           # 不知道版本号 → 下载网站
+    monkeypatch.setattr(updater, "RELAY", "")
+    assert updater.manual_url({"source": "relay", "newer": True, "latest": "2.3.1"}, "zh") == updater.SITE + "?lang=zh"   # 没有官方中转
     assert updater.manual_url({}, "en") == updater.SITE + "?lang=en"
     assert updater.manual_url(None, "ja") == updater.SITE + "?lang=en"
 
@@ -631,7 +634,7 @@ def test_install_without_hash_opens_manual_download(monkeypatch, tmp_path):
     monkeypatch.setattr(webbrowser, "open", lambda u: opened.append(u))
     monkeypatch.setattr(a.installer, "start", lambda *x, **k: started.append(x))
     assert a.api("update_install", {}) == {"started": False, "opened": True}
-    assert not started and opened == [updater.SITE + "?lang=zh"]
+    assert not started and opened == [updater.SITE + "?lang=zh"]               # 测试里没有官方中转（conftest）→ 下载网站
 
 
 def test_install_passes_hash_and_relay_fallback(monkeypatch, tmp_path):

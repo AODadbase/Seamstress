@@ -208,6 +208,7 @@ def test_install_error_banner_and_row_offer_manual(env):
     settle(P)
     rel = lambda: P.js("() => document.querySelector('#upd-rel').textContent")
     assert row_banner(P) and rel() == "手动下载"                         # 横幅次按钮换成"手动下载"
+    assert P.js("() => document.querySelector('#upd-go').textContent") == "重试"   # 和设置页一致
     P.p.click("#upd-rel")
     assert ("update_manual", {}) in P.calls and ("open_release", {}) not in P.calls
     open_update(P)
@@ -220,7 +221,7 @@ def test_install_error_banner_and_row_offer_manual(env):
     assert row(P)["msg"] == "安装包校验没通过，已删除。可以重试或手动下载"
     P.live["install"] = {"stage": "idle", "done": 0, "total": 0, "error": ""}
     settle(P)
-    assert rel() == "查看发布页"
+    assert rel() == "查看发布页" and P.js("() => document.querySelector('#upd-go').textContent") == "下载并安装"
 
 
 @pytest.mark.parametrize("lang,w,h", SIZES)
