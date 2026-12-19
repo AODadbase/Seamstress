@@ -441,6 +441,39 @@ def test_gold_rule():
     assert not hasattr(s["cv"], "sig") or s["cv"].sig is None
 
 
+# ---------------------------------------------------------------- 第二轮审稿的两处接缝（REVIEW2 bug 1、bug 2）
+def test_hem_reaches_both_frame_edges():
+    """bug 1：下摆两侧不留缝——立水那一段在左右两头都贴到外框内沿（内沿往里 0.5u 处已经是下摆的颜色，不是底色）。"""
+    s = shot("hf_dragon_robe")
+    cv, im = s["cv"], canvas_rgb(s)
+    g = hf_dragon_robe._hem_geo(cv, cv.w, s["info"]["h"])
+    assert g["x0"] == core.FW and g["x1"] == cv.w - core.FW and not g["low"]
+    base = tuple(cv.ground["base"])
+    k = im.width / cv.w
+    for y in (g["ys"] + 1.5, (g["ys"] + g["yb"]) / 2, g["yb"] - 1.5):
+        for x in (g["x0"] + .5, g["x1"] - .5):
+            px = im.getpixel((round(x * k), round(y * k)))
+            assert sum(abs(a - b) for a, b in zip(px, base)) > 40, (x, y, px)
+
+
+def test_rope_runs_into_the_bar_in_one_piece():
+    """bug 2：垂下来的绳和评分条之间不断开——新做法里它们是同一根绳（没有分股、没有另画的影子）。左页边上的一点和
+    评分条绳头前的一点在垫板上连成一片（名字、名次和绳之间隔着 ≥ 1u，不会把两头搭起来）。"""
+    s = shot("hf_twin_souls")
+    cv, im = s["cv"], canvas_rgb(s)
+    g, k = cv.rope, im.width / cv.w
+    face = tuple(cv.hero["face"])
+    x0, y0 = 6.0, cv.hero_slot["y"] + 10.0                  # 垫板里面：不含外框、垫板的边和页眉
+    crop = im.crop((round(x0 * k), round(y0 * k), round(240 * k), round((g["by"] + 6) * k)))
+    mask = Image.eval(ImageChops.difference(crop, Image.new("RGB", crop.size, face)).convert("L"), lambda v: 255 if v > 30 else 0)
+    mask = mask.filter(ImageFilter.MaxFilter(5))            # 一节节之间的深色勾线（1/3u）算绳；≥ 2/3u 的空当才算断
+    lane = (round((g["lx"] - x0) * k), round((cv.hero_slot["y"] + 30 - y0) * k))
+    bar = (round((g["xe"] - 3 - x0) * k), round((g["by"] - y0) * k))
+    assert mask.getpixel(lane) == 255 and mask.getpixel(bar) == 255
+    ImageDraw.floodfill(mask, lane, 128)
+    assert mask.getpixel(bar) == 128
+
+
 # ---------------------------------------------------------------- 搭档规则、家族的界线
 def test_partner_rule():
     """搭档只认同队另一位灵魂羁绊持有者；别的羁绊家族称号（誓约）不算。没有搭档 = 线上的默认状态。"""
@@ -516,7 +549,7 @@ def test_hero_row_is_its_own_module(tid):
 
 
 # 卡高到上限的替代状态（compact）量到的 D4 下限。远古之怒过 6 %；另外两个不加高时只剩垫板 / 织标和贯穿线，差一截
-# （峡谷之星 5.8 / 6.1 %，灵魂羁绊 4.7 / 4.6 %）。今天的版式下这个状态出不来（最高的默认卡 662u，最多加高 27u，上限 720u），
+# （峡谷之星 5.8 / 6.1 %，灵魂羁绊 4.8 / 4.8 %）。今天的版式下这个状态出不来（最高的默认卡 662u，最多加高 27u，上限 720u），
 # 所以如实记成「这个状态没过 D4」，不把别的状态的门槛跟着降。
 COMPACT_D4 = {"hf_dragon_robe": metric.NEED["share"], "hf_couture": 5.5, "hf_twin_souls": 4.4}
 
