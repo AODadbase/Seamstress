@@ -298,7 +298,8 @@ def test_strip_show_hide_is_smooth_full(env):
     assert abs(P.js(G) - g0) < .5
     st["data"]["playing"] = ""
     P.js("(d) => MUSIC.onState(d)", st["data"])
-    P.p.wait_for_timeout(60)
+    P.p.wait_for_function("() => { const o = +getComputedStyle(document.querySelector('#mstrip .ms-in')).opacity; return o < .97; }",
+                          timeout=1000, polling="raf")    # 等收起真的开始（并行跑满 CPU 时第一帧会晚），再取中途值
     mid = P.js(O)
     assert 0 < mid < 1, mid
     st["data"]["playing"] = "lobby"                    # 收到一半又放：从当前透明度折返，不先跳回 0 / 1
