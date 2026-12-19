@@ -22,9 +22,9 @@ TINT = {"text": "#131B36", "text2": "#27324F", "muted": "#3D4866", "gold": "#624
         "faint": "#8C8FA0", "gwen_hi": "#12558C"}
 # 主角行的版式（u，相对行顶）：名字 21u；row = 织标的下沿；评分条 = 软尺（中线 y_seam）；维度条块在围布上
 GEO = {"three": {"y1": 14.5, "y2": 31.0, "y_mid": 22.5, "y_score": 14.5, "y_field": 31.0, "y_cm": 46.0, "y_seam": 57.5, "row": 62.5,
-                 "dims_dy": 10.5, "dims_pad": 3.5, "gap": 5.0},
+                 "dims_dy": 10.5, "dims_pad": 3.5, "gap": 8.0},
        "two": {"y1": 14.5, "y2": 31.5, "y_mid": 22.5, "y_score": 14.5, "y_field": 31.5, "y_seam": 44.0, "row": 49.0,
-               "dims_dy": 10.5, "dims_pad": 3.5, "gap": 5.0}}
+               "dims_dy": 10.5, "dims_pad": 3.5, "gap": 8.0}}
 LABEL = {"x0": core.FW + 4 / 3, "x1": core.PANEL_X[1], "cut": 7.0, "top": .5, "edge": 2 / 3}
 # 奖旗：x0–x1、从页眉底垂到行顶下 drop；notch = 燕尾口深；amp = 瞬间里旗尾摆多远；num / star = 名次和星的中心（相对行顶）
 FLAG = {"x0": 6.8, "x1": 30.8, "top": core.H0 + 3.2, "drop": 57.0, "notch": 7.0, "amp": 3.0, "num": 15.5, "star": 40.0, "star_r": 7.6}
@@ -66,7 +66,7 @@ def under(cv, slot: dict, tok: dict, lose: bool) -> dict:
     L.commit()
     core.gif_keep(cv, ivory, apron)
     core.gif_flat(cv, (x0, yt, x1, yl), ivory)
-    return {"face": ivory, "dims_face": apron, "box": box, "label": (x0, yt, x1, yl), "ivory": ivory, "apron": apron}
+    return {"face": ivory, "dims_face": apron, "box": box, "label": (x0, yt, x1, yl), "ivory": ivory, "apron": apron, "edge": yb}
 
 
 def _tape(L: Layer, a: float, xe: float, b: float, sy: float, cols: dict, mt: dict, h: float = TAPE["h"], hook: bool = True,

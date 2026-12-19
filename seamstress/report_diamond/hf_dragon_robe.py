@@ -72,7 +72,7 @@ def under(cv, slot: dict, tok: dict, lose: bool) -> dict:
     L.fill(core.rect(x0 + 2 / 3, yt + 2 / 3, x1 - 2 / 3, yt + 1.0), _mix(deep, tok["accent"], .5))
     L.commit()
     core.gif_keep(cv, deep)
-    return {"face": deep, "box": box}
+    return {"face": deep, "box": box, "edge": yb}
 
 
 def _scale_bar(L: Layer, a: float, xe: float, sy: float, tok: dict, face: tuple, r: float = BAR["r"], pitch: float = BAR["pitch"],

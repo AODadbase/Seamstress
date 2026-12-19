@@ -497,6 +497,24 @@ def test_name_size_exception_other_cards(tid):
         assert {x["name_u"] for x in shot(other)["cv"].row_slots} == {sm}
 
 
+@pytest.mark.parametrize("tid", DIAMOND)
+def test_hero_row_is_its_own_module(tid):
+    """D2：主角行是另一个模块——行高最多 +10u；模块的下沿（垫板 / 围布的直边）到下一行 ≥ 6u；维度条块只是整体下移，
+    横向位置、条距、块高都不变；名次不再由默认版式画（称号自己的名次组合）。"""
+    s, d = shot(tid), shot(None)
+    a, b = s["cv"].row_slots[0], d["cv"].row_slots[0]
+    assert 0 < a["full"] - b["full"] <= 10.0
+    assert s["cv"].row_slots[1]["y"] - s["cv"].hero["edge"] >= 6.0
+    (ax0, ay0, ax1, ay1), (bx0, by0, bx1, by1) = a["dims"], b["dims"]
+    assert (ax0, ax1) == (bx0, bx1) and abs((ay1 - ay0) - (by1 - by0)) < 1e-6
+    assert a["q"]["rank"] is False and a["q"]["bar"] is False and "rank" not in b["q"]
+    def geo(q):
+        return {k: v for k, v in q.items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
+    for i in (1, 2, 3, 4):                                                # 其余四行的版式不动，只是整体下移
+        x, y = s["cv"].row_slots[i], d["cv"].row_slots[i]
+        assert x["full"] == y["full"] and geo(x["q"]) == geo(y["q"]) and x["y"] - y["y"] == s["cv"].row_slots[1]["y"] - d["cv"].row_slots[1]["y"]
+
+
 # 卡高到上限的替代状态（compact）量到的 D4 下限。远古之怒过 6 %；另外两个不加高时只剩垫板 / 织标和贯穿线，差一截
 # （峡谷之星 5.8 / 6.1 %，灵魂羁绊 4.7 / 4.6 %）。今天的版式下这个状态出不来（最高的默认卡 662u，最多加高 27u，上限 720u），
 # 所以如实记成「这个状态没过 D4」，不把别的状态的门槛跟着降。

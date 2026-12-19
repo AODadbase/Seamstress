@@ -17,9 +17,9 @@ _mix = RS._mix
 GROUND = {"win": (.281, .084, 303.5), "lose": (.272, .044, 300.0)}
 PANEL = {False: (14, 6, 20), True: (10, 8, 18)}
 GEO = {"three": {"y1": 14.0, "y2": 31.0, "y_mid": 22.0, "y_score": 14.0, "y_field": 31.0, "y_cm": 46.0, "y_seam": 59.5, "row": 65.0,
-                 "dims_dy": 8.5, "dims_pad": 3.0, "gap": 5.0},
+                 "dims_dy": 8.5, "dims_pad": 3.0, "gap": 8.0},
        "two": {"y1": 14.0, "y2": 31.5, "y_mid": 22.5, "y_score": 14.0, "y_field": 31.5, "y_seam": 45.5, "row": 51.0,
-               "dims_dy": 8.5, "dims_pad": 3.0, "gap": 5.0}}
+               "dims_dy": 8.5, "dims_pad": 3.0, "gap": 8.0}}
 # 绳：w = 绳粗；y = 页眉接缝的中线；turn / turn2 = 左上角和拐进评分条的弯的半径；loop = 等人的绳圈（中线半径）；
 # knot = 平结的半宽；num = 名次数字的中心（x, 相对行顶 y）
 ROPE = {"w": 6.4, "y": core.H0 - .6, "turn": 8.0, "turn2": 7.0, "loop": 9.4, "loop_w": 5.8, "knot": 5.0, "num": (27.0, 19.0),
@@ -59,7 +59,7 @@ def under(cv, slot: dict, tok: dict, lose: bool) -> dict:
     L.fill(core.rrect(x0 + 2 / 3, yt + 2 / 3, x1 - 2 / 3, yb - 2 / 3, 6.4), deep)
     L.commit()
     core.gif_keep(cv, deep)
-    return {"face": deep, "box": box}
+    return {"face": deep, "box": box, "edge": yb}
 
 
 def _lower(pts, ym):
