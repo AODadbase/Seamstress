@@ -354,7 +354,7 @@ def test_volume_disabled_for_external_player(env):
     r = P.js("""() => { const v = document.querySelector('.ms-vol'), t = document.querySelector('.ms-vtr'), m = document.querySelector('.ms-mute'), n = document.querySelector('.ms-vnote');
         let op = 1; for (let e = n; e; e = e.parentElement) op *= +getComputedStyle(e).opacity;
         return [v.classList.contains('dis'), t.tabIndex, t.getAttribute('aria-disabled'), m.getAttribute('aria-disabled'), t.getAttribute('aria-describedby'), m.getAttribute('aria-describedby'),
-                n.id, n.hidden, n.getBoundingClientRect().height > 0, n.textContent, op, getComputedStyle(t).pointerEvents]; }""")
+                n.id, n.hidden, n.getBoundingClientRect().height > 0, n.querySelector('.ms-vnote-t').textContent, op, getComputedStyle(t).pointerEvents]; }""")
     assert r == [True, -1, "true", "true", "ms-vnote", "ms-vnote", "ms-vnote", False, True, "外部播放器的音量请在播放器里调", 1, "none"], r
     P.calls.clear()
     t = rect(P, ".ms-vtr")
@@ -385,7 +385,7 @@ def test_volume_disabled_explained_below_1100(env):
     P.js("() => document.querySelector('.ms-mute').focus()")
     P.p.wait_for_function("() => +getComputedStyle(document.querySelector('.ms-vpop')).opacity > .99")
     r = P.js("""() => { const n = document.querySelector('.ms-vnote'), t = document.querySelector('.ms-vtr'), b = n.getBoundingClientRect();
-        return [getComputedStyle(t).display, b.height > 0 && b.top >= 0 && b.right <= innerWidth, n.textContent]; }""")
+        return [getComputedStyle(t).display, b.height > 0 && b.top >= 0 && b.right <= innerWidth, n.querySelector('.ms-vnote-t').textContent]; }""")
     assert r == ["none", True, "外部播放器的音量请在播放器里调"], r
     P.close()
 
@@ -411,6 +411,53 @@ def test_volume_popover_below_1100(env, theme):
     P.p.wait_for_function("() => +getComputedStyle(document.querySelector('.ms-vpop')).opacity < .01")
     P.js("() => document.querySelector('.ms-mute').focus()")                 # 键盘聚焦喇叭也弹出
     P.p.wait_for_function("() => +getComputedStyle(document.querySelector('.ms-vpop')).opacity > .99")
+    P.close()
+
+
+# ---------------- review nit 9（PR B2）：外接播放器时，本地音效音量的指路 ----------------
+SFX_LINK = {"zh": "本地音效的音量在「设置 › 声音」里调", "en": "Local sound effects: set their volume in Settings › Sound",
+            "es": "Efectos de sonido locales: ajusta su volumen en Ajustes › Sonido",
+            "ja": "ローカル効果音の音量は「設定 › サウンド」で調整できます", "ko": "로컬 효과음 볼륨은 「설정 › 사운드」에서 조절할 수 있습니다"}
+
+
+@pytest.mark.parametrize("lang", list(SFX_LINK))
+def test_external_player_sfx_link_copy(env, lang):
+    """外接播放器的说明后面有一句可点的指路：5 种语言，路径名和设置页的导航 / 分区标题逐字一致；不用「缝」比喻；内置播放器时整行不出现。"""
+    P = page(env, w=1440, h=900, ext=True, lang=lang)
+    r = P.js("""() => { const a = document.querySelector('.ms-vlink'), b = a.getBoundingClientRect();
+        return [a.tagName, a.type, a.textContent, b.width > 0, b.height >= 24, t('settings') + ' › ' + t('sec_sound')]; }""")
+    assert r[:5] == ["BUTTON", "button", SFX_LINK[lang], True, True], r
+    assert r[5] in r[2]
+    for w in ("缝", "縫", "stitch", "sew", "cos", "바느질", "꿰매"):
+        assert w not in r[2].lower(), r[2]
+    P.js("() => MUSIC.onState({playing: 'lobby', track: 'X', bpm: 118, pos: 40, dur: 192, game: true, external: false})")
+    assert P.js("() => document.querySelector('.ms-vlink').getClientRects().length") == 0
+    P.close()
+
+
+@pytest.mark.parametrize("w,h", [(1440, 900), (960, 680)])
+def test_external_player_sfx_link_opens_sound_settings(env, w, h):
+    """点指路：打开 设置 › 声音，焦点在「本地音乐音量」滑条上，那一行有 .goto 描边（离开滑条就去掉）；在这里调的值照常走 MUSIC 的唯一保存入口。
+    < 1100 时指路在喇叭的弹层里（悬停喇叭可见、可点），点了弹层收起。"""
+    P = page(env, w=w, h=h, ext=True, vol=.5)
+    if w < 1100:
+        m = rect(P, ".ms-mute")
+        P.p.mouse.move(m["x"] + m["w"] / 2, m["y"] + m["h"] / 2)
+        P.p.wait_for_function(VPOP + " > .99")
+    P.p.click(".ms-vlink")
+    P.p.wait_for_function("() => document.querySelector('#settings').classList.contains('on') && document.activeElement && !!document.activeElement.closest('#set-music-vol')")
+    r = P.js("""() => { const row = document.querySelector('#set-music-vol').closest('.fr'), b = row.getBoundingClientRect(), body = document.querySelector('#setbody').getBoundingClientRect();
+        return [document.querySelector('#setnav button.on span').textContent, row.classList.contains('goto'), getComputedStyle(row).outlineStyle, b.top >= body.top && b.bottom <= body.bottom]; }""")
+    assert r == ["声音", True, "solid", True], r
+    if w < 1100:
+        assert P.js("() => document.querySelector('.ms-vol').classList.contains('vclosed')")
+    P.calls.clear()
+    P.p.keyboard.press("End")
+    P.p.wait_for_function("() => document.querySelector('#set-music-vol .pill').textContent === '100%'")
+    P.p.wait_for_timeout(600)
+    assert [a.get("value") for a in calls(P, "settings_patch") if a.get("path") == "general.music_volume"] == [1], P.calls
+    P.p.keyboard.press("Tab")
+    assert not P.js("() => document.querySelector('#set-music-vol').closest('.fr').classList.contains('goto')")
     P.close()
 
 

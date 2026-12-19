@@ -417,6 +417,11 @@ function buildVol() {
   const fl = h('i', 'ms-vfl'), thw = h('i', 'ms-vthw'), th = h('i', 'ms-vth'), tip = h('span', 'ms-vtip');
   // 外接播放器时的说明：看得见的一行字（≥ 1100 在音量行下面；< 1100 在喇叭的弹层里），喇叭和轨道都用 aria-describedby 指过来
   const note = h('span', 'ms-vnote'); note.id = 'ms-vnote'; note.hidden = true;
+  // review nit 9（PR B2）：外接播放器时，本地音效（audio.py _play_sfx）仍按「本地音乐音量」放，而播放条滑条已禁用 →
+  // 说明后面加一句可点的指路，打开 设置 › 声音 并把焦点放到那条滑条上（路径名用 settings / sec_sound 两个现成的键拼，和设置页永远一致）
+  const noteT = h('span', 'ms-vnote-t'), link = h('button', 'ms-vlink'); link.type = 'button';
+  link.addEventListener('click', () => volGoSettings());
+  note.append(noteT, link);
   thw.append(th, tip); trk.append(h('i', 'ms-vln'), fl, thw); pop.append(trk, note);
   const pct = h('span', 'ms-vpct');
   root.append(mute, pop, pct);
@@ -495,7 +500,7 @@ function buildVol() {
     e.preventDefault(); root.classList.remove('vclosed'); volSet(v, 'key');
   });
   mute.addEventListener('click', () => volMute());
-  return {root, mute, pop, trk, fl, thw, th, tip, pct, note};
+  return {root, mute, pop, trk, fl, thw, th, tip, pct, note, noteT, link};
 }
 V.cur = () => (V.muted ? 0 : V.v);
 const q5 = v => Math.round(Math.max(0, Math.min(1, v)) * 100) / 100;    // 百分之一精度（设置页滑条也是整百分比）
@@ -574,7 +579,7 @@ function volRender() {                           // 每次 state：同步 SET �
   if (dis && document.activeElement === e.trk) e.mute.focus({preventScroll: true});
   e.trk.setAttribute('aria-label', tr('vol_label')); e.trk.setAttribute('aria-disabled', String(dis));
   e.mute.setAttribute('aria-disabled', String(dis));
-  setT(e.note, tr('vol_ext')); e.note.hidden = !dis;
+  setT(e.noteT, tr('vol_ext')); setT(e.link, tr('vol_ext_sfx', {p: tr('settings') + ' › ' + tr('sec_sound')})); e.note.hidden = !dis;
   for (const n of [e.trk, e.mute]) { if (dis) n.setAttribute('aria-describedby', e.note.id); else n.removeAttribute('aria-describedby'); }
   e.root.title = '';
   volPaint();
@@ -589,6 +594,18 @@ function volPaint() {
   // review nit 4：固定名字「静音」+ aria-pressed 表示状态（不再同时换标签）
   const ml = tr('vol_mute');
   e.mute.setAttribute('aria-label', ml); e.mute.title = ml; e.mute.setAttribute('aria-pressed', String(V.muted));
+}
+// 指路：打开 设置 › 声音，焦点放到「本地音乐音量」滑条上，那一行挂 .goto 标一下（静态描边，三档动效一样；离开滑条或 --d-toast 后去掉）
+async function volGoSettings() {
+  if (typeof W.openSettings !== 'function') return;
+  const r0 = el && el.vol.root; if (r0 && r0._popClose && NARROW.matches) r0._popClose();
+  await W.openSettings('sound');
+  const w = document.getElementById('set-music-vol'), inp = w && w.querySelector('input'), row = w && w.closest('.fr');
+  if (!inp) return;
+  row.scrollIntoView({block: 'nearest'}); inp.focus({preventScroll: true});
+  row.classList.add('goto');
+  const off = () => { row.classList.remove('goto'); clearTimeout(tm); inp.removeEventListener('blur', off); };
+  const tm = setTimeout(off, D.toast); inp.addEventListener('blur', off);
 }
 // < 1100 的音量弹层：打开着 = 喇叭被悬停 / 聚焦 / 正在拖，且没被 Esc / 移开收起
 function volPopOpen() {
@@ -784,6 +801,11 @@ html:not([data-motion=full]) .ms-needle{transform:translate(calc(var(--nx,0px) -
 .ms-vol.dis .ms-mute{cursor:default}
 .ms-vol.dis .ms-mute:hover{color:var(--text-2)}
 .ms-vnote{display:block;margin-top:2px;font-size:var(--fs-xs);color:var(--muted)}
+/* 指路（review nit 9）：说明下面单独一行的文字按钮，下划线 = 能点；目标高 ≥ 24px（§7 第 5 条）；折行时左对齐 */
+.ms-vlink{display:block;min-height:24px;margin:0 0 -4px;padding:0;font:inherit;text-align:start;color:var(--text-2);text-decoration:underline;text-decoration-color:var(--line-strong);text-underline-offset:3px;cursor:pointer;
+  transition:color var(--d-fast) var(--ease-out),text-decoration-color var(--d-fast) var(--ease-out)}
+.ms-vlink:hover{color:var(--text);text-decoration-color:currentColor}
+.ms-vlink:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px;border-radius:var(--r-sm)}
 .ms-vnote[hidden]{display:none}
 /* ---- 本局时间轴（竖排；V4.1：节点之间用缝线连起来，当前节点实心） ---- */
 .ms-game{display:flex;flex-direction:column;gap:10px;margin:18px -22px 0;padding:14px 22px 0;border-top:1px solid var(--line);font-size:var(--fs-sm);color:var(--muted);min-width:0}
