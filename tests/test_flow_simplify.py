@@ -586,3 +586,122 @@ def test_settings_patch_has_the_same_side_effects_as_settings_save(appdir, monke
         seen.clear()
         call(a, api, {"path": "overlay", "value": False} if api == "settings_patch" else {"general": {"overlay": False}})
         assert seen == ["hide"], (api, seen)
+
+
+# ================================================================ 2026-12-19：/ping 连不上 ≠ 官方机器人没开
+class _Resp:
+    def __init__(self, j):
+        self._j = j
+
+    def json(self):
+        if isinstance(self._j, Exception):
+            raise self._j
+        return self._j
+
+
+class _Seq:
+    """依次返回 / 抛出 items 里的东西；记下每次的 timeout。"""
+    def __init__(self, *items):
+        self.items, self.timeouts = list(items), []
+
+    def get(self, url, timeout=None):
+        assert url == OFFICIAL + "/ping"
+        self.timeouts.append(timeout)
+        it = self.items.pop(0) if len(self.items) > 1 else self.items[0]
+        if isinstance(it, BaseException):
+            raise it
+        return _Resp(it)
+
+
+class _Clock:
+    def __init__(self):
+        self.t, self.slept = 0.0, []
+
+    def now(self):
+        return self.t
+
+    def sleep(self, s):
+        self.slept.append(s)
+        self.t += s
+
+
+OK_PING = {"app": "seamstress-relay", "official": True}
+
+
+def _status(sess, clk=None, per_call=0.0):
+    clk = clk or _Clock()
+    real_get = sess.get
+
+    def get(url, timeout=None):            # 每次请求花掉 per_call 秒（最坏 = 连接 + 读取两段超时都用满）
+        clk.t += min(per_call, timeout[0] + timeout[1])
+        return real_get(url, timeout=timeout)
+    sess.get = get
+    return D.relay_official_status(OFFICIAL, sess, sleep=clk.sleep, clock=clk.now), clk
+
+
+def test_ping_timeout_is_unreachable_after_three_tries_within_12s():
+    s = _Seq(requests.Timeout("t"))
+    st, clk = _status(s, per_call=3.0)
+    assert st == "unreachable" and len(s.timeouts) == 3
+    assert clk.t <= D.OFFICIAL_PING_DEADLINE and clk.slept == [0.5, 1.5]
+    assert all(c <= 3.0 and r <= 4.0 for c, r in s.timeouts)
+
+
+def test_ping_connection_error_is_unreachable_not_off():
+    s = _Seq(requests.ConnectionError("reset"))
+    st, _ = _status(s)
+    assert st == "unreachable" and len(s.timeouts) == 3
+    s = _Seq(ValueError("not json"))                 # 被拦成网页（不是 JSON）也算连不上
+    assert _status(s)[0] == "unreachable"
+    s = _Seq({"hello": "captive portal"})            # 回了 JSON 但不是中转
+    assert _status(s)[0] == "unreachable"
+
+
+def test_ping_official_false_is_off_without_retry():
+    s = _Seq({"app": "seamstress-relay", "official": False})
+    st, clk = _status(s)
+    assert st == "off" and len(s.timeouts) == 1 and clk.slept == []
+    s = _Seq({"app": "seamstress-relay"})            # 老中转没有 official 字段
+    assert _status(s)[0] == "off"
+
+
+def test_ping_fails_then_succeeds():
+    s = _Seq(requests.ConnectionError("x"), requests.Timeout("y"), OK_PING)
+    st, clk = _status(s)
+    assert st == "ok" and len(s.timeouts) == 3 and clk.slept == [0.5, 1.5]
+    s = _Seq(requests.ConnectionError("x"), OK_PING)
+    assert _status(s)[0] == "ok"
+
+
+def test_ping_slow_tries_shrink_to_fit_the_deadline():
+    s = _Seq(requests.Timeout("t"))
+    st, clk = _status(s, per_call=60.0)              # 每次都把连接 + 读取超时用满：整体仍不超过 12 秒
+    assert st == "unreachable" and clk.t <= D.OFFICIAL_PING_DEADLINE + 0.01
+    assert all(c + r <= 7.0 for c, r in s.timeouts)
+
+
+def test_official_start_says_network_when_the_relay_is_unreachable(appdir, official, monkeypatch):
+    """连不上中转 → relay_unreachable（界面："连不上 Seamstress 服务器"），不是 official_not_enabled。"""
+    a = make_app(appdir)
+    monkeypatch.setattr(D, "relay_official_status", lambda *x, **k: "unreachable")
+    for name in ("discord_official_start", "discord_official_link", "discord_official_code"):
+        assert call(a, name)["data"] == {"ok": False, "error": "relay_unreachable"}
+    monkeypatch.setattr(D, "relay_official_status", lambda *x, **k: "off")
+    assert call(a, "discord_official_start")["data"]["error"] == "official_not_enabled"
+
+
+def test_relay_unreachable_has_plain_words_in_every_language():
+    src = open(os.path.join(ROOT, "seamstress", "ui", "flowset.js"), encoding="utf-8").read()
+    assert "relay_unreachable: () => t('dcx_err_relay_net')" in src
+    assert "network: () => t('dcx_err_net')" in src             # Webhook 直连 Discord / 自建中转的 network 保持原文案
+    i18n = open(os.path.join(ROOT, "seamstress", "ui", "i18n.js"), encoding="utf-8").read()
+    assert i18n.count("dcx_err_relay_net:") == 5 and i18n.count("dcx_relay_connecting:") == 5
+
+
+def test_official_channels_network_error_is_relay_unreachable(appdir, official, monkeypatch):
+    a = make_app(appdir)
+    a.cfg.general["discord_link_key"] = "a" * 64
+    monkeypatch.setattr(D, "official_channels", lambda *x, **k: {"ok": False, "error": "network", "detail": "ConnectTimeout"})
+    assert call(a, "discord_official_channels")["data"]["error"] == "relay_unreachable"
+    monkeypatch.setattr(D, "official_channels", lambda *x, **k: {"ok": False, "error": "bad_link"})
+    assert call(a, "discord_official_channels")["data"]["error"] == "bad_link"
