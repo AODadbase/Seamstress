@@ -435,3 +435,26 @@ def test_windows_file_lock(monkeypatch, tmp_path):
     f2 = app._win_file_lock()
     assert f2 not in (None, False)
     f2.close()
+
+
+def test_window_appears_while_fallback_is_launching(monkeypatch):
+    """竞态：看门狗过了 window_ok 检查，Popen 期间独立窗口出来了 → Popen 之后再查一次，把刚开的小窗关掉。"""
+    import subprocess as sp
+    a = app.App.__new__(app.App)
+    a.window_ok = False
+    a.url = "http://127.0.0.1:1/"
+    a.just_updated = None
+    a.quit_event = threading.Event()
+    a._app_browser = lambda: "edge.exe"
+    proc = _Proc()
+    proc.pid = 0
+
+    def fake_popen(args):
+        a.window_ok = True                       # 窗口恰好在这一刻出现
+        return proc
+    monkeypatch.setattr(sp, "Popen", fake_popen)
+    monkeypatch.setattr(app.os, "makedirs", lambda *x, **k: None)
+    killed = []
+    monkeypatch.setattr(app, "kill_fallback_browser", lambda p: killed.append(p) or 1)
+    a.open_app_window()
+    assert killed == [proc] and a.browser_mode is False

@@ -1705,6 +1705,10 @@ class App:
             log.warning("打开独立窗口失败（%s），改用默认浏览器", e)
             webbrowser.open(self.url)
             return
+        if getattr(self, "window_ok", False):
+            # 竞态：看门狗刚查完 window_ok、独立窗口恰好这时出来（_drop_fallback_window 那时还看不到 app_proc）→ 这里补关
+            self._drop_fallback_window()
+            return
         def _wait():
             # 用户关掉这个窗口 = 退出 Seamstress
             self.app_proc.wait()
