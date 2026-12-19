@@ -38,6 +38,7 @@ log = logging.getLogger("seamstress")
 
 APP_NAME = "Seamstress"
 from .version import APP_VERSION  # noqa: E402,F401  P9：版本号只在 version.py 一处（app.APP_VERSION 照旧可用）
+FALLBACK_AFTER = 30   # 独立窗口多少秒没出来，就用 Edge/Chrome 小窗兜底
 PORT = 47231          # 固定端口：用来防止重复打开，也让 Pengu 插件能检测到程序是否在运行
 
 GROUPS = [   # 组名是界面翻译用的 key
@@ -1357,6 +1358,8 @@ class App:
                                  expect_size=int(info.get("size") or 0))
             return {"started": True}
         if name == "update_seen":
+            if getattr(self, "browser_mode", False) and not self.window_ok:
+                self._fallback_seen = self.just_updated     # 兜底小窗看到的：它可能马上被关掉（见 _drop_fallback_window）
             self.just_updated = None
             return True
         if name == "open_release":
@@ -1677,12 +1680,14 @@ class App:
         连点快捷方式时几个进程同时加载、抢 CPU，窗口很容易超过 15 秒，2.3.0 就会两个窗口都在。"""
         proc = getattr(self, "app_proc", None)
         self.browser_mode = False
-        if proc is not None and proc.poll() is None:
-            log.info("窗口已显示，关掉兜底的浏览器窗口（只留一个）")
-            try:
-                proc.terminate()
-            except Exception:
-                log.debug("关兜底浏览器窗口失败", exc_info=True)
+        if proc is None:
+            return
+        seen = getattr(self, "_fallback_seen", None)
+        if seen and not self.just_updated:
+            self.just_updated = seen    # "已更新到 vX"被兜底小窗看掉了：留给独立窗口再提示一次
+        n = kill_fallback_browser(proc)
+        if n:
+            log.info("窗口已显示，关掉兜底的浏览器窗口（只留一个；%d 个进程）", n)
 
     def open_app_window(self):
         import subprocess, webbrowser
@@ -1692,7 +1697,7 @@ class App:
         if not exe:
             webbrowser.open(self.url)
             return
-        prof = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "Seamstress", "window")
+        prof = fallback_profile_dir()
         os.makedirs(prof, exist_ok=True)
         args = [exe, f"--app={self.url}", f"--user-data-dir={prof}", "--window-size=1180,860",
                 "--no-first-run", "--no-default-browser-check", "--disable-features=Translate"]
@@ -1716,7 +1721,7 @@ class App:
 
     def run(self):
         if _claim_info:
-            log.info("单实例：%s", _claim_info)
+            log.info("单实例：%s；pid %d，版本 %s", _claim_info, os.getpid(), APP_VERSION)
         self.engine.start()
         self.director.start()
         self.watcher.start()
@@ -1745,7 +1750,8 @@ class App:
                     if self.window_ok:
                         return
                     self.window_ok = True
-                    self._drop_fallback_window()
+                    if getattr(self, "app_proc", None) is not None:      # 别在窗口事件线程里等进程退出
+                        threading.Thread(target=self._drop_fallback_window, daemon=True, name="drop-fallback").start()
                 try:
                     self.window.events.shown += _shown
                     self.window.events.loaded += _shown
@@ -1756,9 +1762,11 @@ class App:
                 except Exception:
                     log.debug("窗口没有 closing 事件", exc_info=True)
                 def _watchdog():
-                    # 15 秒内窗口还没出来（WebView2 卡住等情况），先用浏览器顶上
-                    if not self.quit_event.wait(15) and not self.window_ok:
-                        log.warning("窗口 15 秒内没有出现，改用独立浏览器窗口显示界面")
+                    # 窗口迟迟不出来（WebView2 卡住等情况），先用浏览器顶上。
+                    # 2.3.1：15 → 30 秒。连点快捷方式时几个进程同时加载抢 CPU，15 秒常常不够，兜底一开就是两个窗口；
+                    # 真卡住的 WebView2 多等 15 秒代价很小，而且独立窗口后来出来了也会关掉兜底（_drop_fallback_window）。
+                    if not self.quit_event.wait(FALLBACK_AFTER) and not self.window_ok:
+                        log.warning("窗口 %d 秒内没有出现，改用独立浏览器窗口显示界面", FALLBACK_AFTER)
                         self.browser_mode = True
                         self.open_app_window()
                 threading.Thread(target=_watchdog, daemon=True).start()
@@ -1841,6 +1849,51 @@ def harden_winforms_close():
         log.debug("设置 WinForms 异常处理失败：%s", e)
 
 
+def fallback_profile_dir() -> str:
+    """兜底 Edge/Chrome 小窗专用的 --user-data-dir。
+
+    独立的用户目录 = 独立的浏览器进程：用户自己开着的 Edge/Chrome 不会把这个窗口"接过去"，我们才关得掉它。"""
+    return os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "Seamstress", "window")
+
+
+def kill_fallback_browser(proc, profile: str | None = None) -> int:
+    """关掉兜底小窗：我们起的那个进程，加上命令行里带我们专用 --user-data-dir 的所有浏览器进程
+    （浏览器的子进程 / 万一被同目录的旧实例接手的窗口），一个不留。返回结束了几个进程。"""
+    profile = os.path.normcase(os.path.normpath(profile or fallback_profile_dir()))
+    victims = {}
+    try:
+        import psutil
+        try:
+            root = psutil.Process(proc.pid)
+            victims[root.pid] = root
+            for c in root.children(recursive=True):
+                victims[c.pid] = c
+        except Exception:
+            pass
+        for p in psutil.process_iter(["cmdline"]):
+            try:
+                for arg in p.info.get("cmdline") or []:
+                    if arg.startswith("--user-data-dir=") and \
+                            os.path.normcase(os.path.normpath(arg.split("=", 1)[1].strip('"'))) == profile:
+                        victims[p.pid] = p
+                        break
+            except Exception:
+                continue
+        victims.pop(os.getpid(), None)
+        for p in victims.values():
+            try:
+                p.terminate()
+            except Exception:
+                pass
+        psutil.wait_procs(list(victims.values()), timeout=3)
+        return len(victims)
+    except ImportError:
+        if proc.poll() is None:
+            proc.terminate()
+            return 1
+        return 0
+
+
 def _ping_show(timeout: float = 1.0) -> bool:
     """问固定端口上的 Seamstress 要窗口：它确实是 Seamstress 并且把窗口叫出来了才算 True。"""
     import urllib.request
@@ -1862,6 +1915,7 @@ def already_running() -> bool:
     return _ping_show()
 
 
+_lock_denied = False         # 互斥量 ACCESS_DENIED：多半是有一个 Seamstress 以管理员身份在跑
 _claim_info = ""             # 启动日志里记一行：这次是怎么拿到 / 没拿到单实例锁的（排查"又开了两个"用）
 _instance_handle = None      # 单实例锁：进程活着就一直攥着，进程一退出系统自动释放（崩溃也不会留死锁）
 LOCK_NAME = "Local\\Seamstress-SingleInstance"
@@ -1880,7 +1934,11 @@ def _try_instance_lock():
             err = ctypes.get_last_error()
             if not h:
                 # ERROR_ACCESS_DENIED：互斥量已经存在，只是建它的进程权限比我们高（比如以管理员身份开的）→ 也算有人在跑
-                return None if err == 5 else False
+                if err == 5:
+                    global _lock_denied
+                    _lock_denied = True
+                    return None
+                return False
             if err == 183:                      # ERROR_ALREADY_EXISTS：已经有一个在跑
                 k32.CloseHandle(wintypes.HANDLE(h))
                 return None
@@ -1955,6 +2013,13 @@ STUCK_MSG = {   # 老进程攥着锁但叫不应：用户点了没反应，必�
     "ko": ("Seamstress를 열 수 없습니다", "Seamstress가 백그라운드에서 실행 중이지만 응답하지 않습니다.\n\n"
                                        "{tool}에서 'Seamstress'를 종료한 뒤 다시 열어 주세요."),
 }
+STUCK_ADMIN = {   # ACCESS_DENIED 时补一句原因
+    "zh": "（可能之前以管理员身份打开过 Seamstress，普通方式打开的叫不动它。）",
+    "en": "(Seamstress may have been opened as administrator earlier; a normal launch can't reach it.)",
+    "es": "(Puede que Seamstress se haya abierto antes como administrador; al abrirlo de forma normal no se puede acceder a él.)",
+    "ja": "（以前に Seamstress を管理者として開いた可能性があります。通常の起動ではそちらを呼び出せません。）",
+    "ko": "(이전에 Seamstress를 관리자 권한으로 열었을 수 있습니다. 일반 실행으로는 그 창을 불러올 수 없습니다.)",
+}
 STUCK_TOOL = {
     "win32": {"zh": "任务管理器", "en": "Task Manager", "es": "el Administrador de tareas", "ja": "タスク マネージャー",
               "ko": "작업 관리자"},
@@ -1997,7 +2062,10 @@ def _stuck_instance(waited: float):
     lang = _ui_lang()
     title, body = STUCK_MSG[lang]
     tool = STUCK_TOOL.get(sys.platform, STUCK_TOOL["win32"])[lang]
-    _message_box(title, body.format(tool=tool))
+    text = body.format(tool=tool)
+    if _lock_denied:
+        text += "\n\n" + STUCK_ADMIN[lang]
+    _message_box(title, text)
 
 
 def register_url_scheme():

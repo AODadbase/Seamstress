@@ -291,20 +291,73 @@ class _Proc:
         self.terminated, self.alive = True, False
 
 
-def test_window_shows_after_fallback_closes_browser_window():
+def test_window_shows_after_fallback_closes_browser_window(monkeypatch):
     """2.3.0：连点时进程抢 CPU，窗口超过 15 秒 → 兜底开了 Edge 小窗，随后独立窗口也出来 = 两个 Seamstress。
     现在独立窗口一出来就关掉兜底小窗。"""
-    a, _ = _bare_app(window_ok=True, browser_mode=True, app_proc=_Proc())
+    killed = []
+    monkeypatch.setattr(app, "kill_fallback_browser", lambda proc: killed.append(proc) or 3)
+    a, _ = _bare_app(window_ok=True, browser_mode=True, app_proc=_Proc(), just_updated=None)
     a._drop_fallback_window()
-    assert a.app_proc.terminated and a.browser_mode is False
+    assert killed == [a.app_proc] and a.browser_mode is False
 
 
-def test_drop_fallback_without_browser_window_is_noop():
+def test_drop_fallback_without_browser_window_is_noop(monkeypatch):
+    monkeypatch.setattr(app, "kill_fallback_browser", lambda proc: (_ for _ in ()).throw(AssertionError("不该关")))
     a, _ = _bare_app(window_ok=True)
     a._drop_fallback_window()                    # 没开过兜底：什么都不做、不报错
-    a.app_proc = _Proc(alive=False)
+
+
+def test_update_toast_seen_in_fallback_is_shown_again(monkeypatch):
+    """兜底小窗把"已更新到 vX"看掉了、随后被关：独立窗口还要再提示一次，不能丢。"""
+    monkeypatch.setattr(app, "kill_fallback_browser", lambda proc: 1)
+    a, _ = _bare_app(browser_mode=True, window_ok=False, just_updated={"ver": "2.3.1"})
+    assert a.api("update_seen", {}) is True and a.just_updated is None
+    a.app_proc = _Proc()
+    a.window_ok = True
     a._drop_fallback_window()
-    assert not a.app_proc.terminated
+    assert a.just_updated == {"ver": "2.3.1"}
+
+
+@posix_only
+def test_kill_fallback_browser_gets_children_and_handed_off_windows(tmp_path):
+    """真进程：我们起的"浏览器"带一个子进程，另有一个不是我们起的、但用同一个专用 --user-data-dir 的进程
+    （浏览器把窗口交给了同目录的旧实例）→ 全部关掉；用别的目录的（用户自己的浏览器）不碰。"""
+    prof = str(tmp_path / "window")
+    other = str(tmp_path / "user-browser")
+    sleeper = "import time; time.sleep(60)"
+    spawn_child = f"import subprocess,sys,time; subprocess.Popen([sys.executable,'-c',{sleeper!r}]); time.sleep(60)"
+    ours = subprocess.Popen([sys.executable, "-c", spawn_child, f"--user-data-dir={prof}"])
+    handed = subprocess.Popen([sys.executable, "-c", sleeper, f"--user-data-dir={prof}"])
+    users = subprocess.Popen([sys.executable, "-c", sleeper, f"--user-data-dir={other}"])
+    import psutil
+    try:
+        deadline = time.time() + 5
+        while not psutil.Process(ours.pid).children() and time.time() < deadline:
+            time.sleep(0.05)
+        kid = psutil.Process(ours.pid).children()[0]
+        assert app.kill_fallback_browser(ours, prof) == 3
+        for p in (ours, handed):
+            assert p.wait(5) is not None
+        assert not kid.is_running() or kid.status() == psutil.STATUS_ZOMBIE
+        assert users.poll() is None                    # 用户自己的浏览器不碰
+    finally:
+        for p in (ours, handed, users):
+            if p.poll() is None:
+                p.kill()
+
+
+def test_stuck_dialog_mentions_admin_when_access_denied(isolated, monkeypatch):
+    boxes = []
+    monkeypatch.setattr(app, "_message_box", lambda t, m: boxes.append(m))
+    monkeypatch.setattr(app, "_ui_lang", lambda: "zh")
+    monkeypatch.setattr(app, "_lock_denied", True)
+    app._stuck_instance(20)
+    assert "管理员" in boxes[0]
+    monkeypatch.setattr(app, "_lock_denied", False)
+    app._stuck_instance(20)
+    assert "管理员" not in boxes[1]
+    for lang in ("zh", "en", "es", "ja", "ko"):
+        assert app.STUCK_ADMIN[lang]
 
 
 def test_no_fallback_once_window_is_up():
