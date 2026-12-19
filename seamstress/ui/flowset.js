@@ -32,7 +32,7 @@ const tokMs = n => parseFloat(getComputedStyle(document.documentElement).getProp
 // ======================================================================
 // 1. 自动保存：draft 包一层 Proxy，任何 g.x = v（含 discord_hooks 里改一个字段）都排进队列，600ms 无新改动后逐键 settings_patch
 // ======================================================================
-const WATCHED = Symbol('watched');
+const WATCHED = Symbol('watched'), RAW = Symbol('raw');
 const AS = {pend: new Map(), timer: 0, busy: null, failed: [], state: 'idle'};
 const DEBOUNCE = 600;
 const same = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
@@ -47,7 +47,7 @@ FLOW.watch = d => {
   if (!d || d[WATCHED]) return d;
   const gen = d.general || {}, mom = d.moments || {};
   const general = new Proxy(gen, {
-    get(t, k) { const v = t[k]; return v && typeof v === 'object' && typeof k === 'string' ? deep(v, () => queue('general.' + k, () => t[k])) : v; },
+    get(t, k) { if (k === RAW) return t; const v = t[k]; return v && typeof v === 'object' && typeof k === 'string' ? deep(v, () => queue('general.' + k, () => t[k])) : v; },
     set(t, k, v) { t[k] = v; queue('general.' + k, () => t[k]); return true; },
   });
   const moments = new Proxy(mom, {
@@ -65,6 +65,16 @@ function queue(path, value) {
   clearTimeout(AS.timer); AS.timer = setTimeout(flush, DEBOUNCE);
 }
 FLOW.queue = queue;
+// R-007 B1（review B-1）：别的模块自己负责保存的键（配乐音量 = music.js 的 volCommit）落盘后，把值悄悄写回 draft：
+// 不经过 Proxy（不再排一次保存），并丢掉队列里同一个键可能排着的旧值（不让 600ms 后再用旧值覆盖回去）
+FLOW.quiet = (d, path, v) => {
+  AS.pend.delete(path);
+  const p = path.split('.');
+  if (!d || p[0] !== 'general' || p.length !== 2) return;
+  const g = d[WATCHED] ? d.general[RAW] : d.general;
+  if (g) g[p[1]] = v;
+};
+FLOW.drop = path => AS.pend.delete(path);
 function serverVal(path) {
   const p = path.split('.'); let o = S();
   for (const k of p) { if (o == null) return undefined; o = o[k]; }
@@ -127,6 +137,10 @@ function takePending() {
   const items = [...AS.pend].map(([p, v]) => [p, JSON.parse(JSON.stringify((typeof v === 'function' ? v() : v) ?? null))])
     .filter(([p, v]) => !same(v, serverVal(p)));
   AS.pend.clear();
+  // R-007 B1（review S-4）：播放条 / 设置页的配乐音量还没落盘（拖动中、停手 --d-doherty 内）→ 一起交出去
+  let vol = [];
+  try { vol = window.MUSIC && MUSIC.volTake ? MUSIC.volTake() : []; } catch (e) {}
+  for (const it of vol) { const i = items.findIndex(x => x[0] === it[0]); if (i >= 0) items.splice(i, 1); items.push(it); }
   return items;
 }
 FLOW.takePending = takePending;

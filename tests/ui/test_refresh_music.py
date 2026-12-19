@@ -277,35 +277,39 @@ def test_strip_hides_after_stop_and_goes_quiet(env, motion):
 
 
 def test_strip_show_hide_is_smooth_full(env):
-    """R-007 B1：主角条在右栏里，出现 / 收起不推开任何东西，只做透明度：full 进 --d-slow（晚 --stagger）、出 --d-fast（进比出慢），
-    逐 32ms 帧透明度单调；卡片区（#groups）一像素都不动；中途反向从当前透明度折返。（原来是行高 0fr ↔ 1fr，设计改了，测试随之改）"""
+    """R-007 B1：主角条在右栏里，出现 / 收起不推开任何东西，只做透明度：full 进 --d-slow（晚 --d-enter-page-delay）、出 --d-fast（进比出慢），
+    逐 32ms 帧透明度单调；卡片区（#groups）一像素都不动；中途反向从当前透明度折返。（原来是行高 0fr ↔ 1fr，设计改了，测试随之改）
+    review S-3：和旧版一样用手动时钟——状态一变就把全部动画（含 CSS 过渡）暂停，P.adv 逐帧推 currentTime，不等真实时间，结果确定。"""
     st = playing_state()
     st["data"]["playing"] = ""
     P = open_page(env, motion="full", state=st)
     P.js("() => { window.__moManual = true; }")
     O = "() => +getComputedStyle(document.querySelector('#mstrip .ms-in')).opacity"
     G = "() => document.querySelector('#groups .group').getBoundingClientRect().top"
-    P.p.wait_for_timeout(600)                          # 卡片自己的入场先落定
+    PAUSE = "(d) => { MUSIC.onState(d); document.getAnimations().forEach(a => a.pause()); }"
+    P.p.wait_for_function("() => document.getAnimations().every(a => a.playState !== 'running')", timeout=3000)   # 卡片自己的入场先落定
     g0 = P.js(G)
     st["data"]["playing"] = "lobby"
-    P.js("(d) => MUSIC.onState(d)", st["data"])
+    P.js(PAUSE, st["data"])
     os_ = []
     for _ in range(16):
         os_.append(P.js(O))
-        P.p.wait_for_timeout(32)
-    assert os_[0] < .5 and os_[-1] > .99, os_
-    assert all(b >= a - .02 for a, b in zip(os_, os_[1:])), os_
+        P.adv(32, 16)
+    assert os_[0] < .05 and os_[-1] > .99, os_
+    assert all(b >= a - .001 for a, b in zip(os_, os_[1:])), os_
+    assert max(b - a for a, b in zip(os_, os_[1:])) < .6, os_         # 有中间帧，不是一帧跳满
     assert abs(P.js(G) - g0) < .5
     st["data"]["playing"] = ""
-    P.js("(d) => MUSIC.onState(d)", st["data"])
-    P.p.wait_for_function("() => { const o = +getComputedStyle(document.querySelector('#mstrip .ms-in')).opacity; return o < .97; }",
-                          timeout=1000, polling="raf")    # 等收起真的开始（并行跑满 CPU 时第一帧会晚），再取中途值
+    P.js(PAUSE, st["data"])
+    P.adv(48, 16)
     mid = P.js(O)
-    assert 0 < mid < 1, mid
+    assert .05 < mid < .95, mid
     st["data"]["playing"] = "lobby"                    # 收到一半又放：从当前透明度折返，不先跳回 0 / 1
-    P.js("(d) => MUSIC.onState(d)", st["data"])
-    assert abs(P.js(O) - mid) < .2
-    P.p.wait_for_function("() => +getComputedStyle(document.querySelector('#mstrip .ms-in')).opacity > .99", timeout=3000)
+    P.js(PAUSE, st["data"])
+    P.adv(16, 16)
+    assert abs(P.js(O) - mid) < .15
+    P.adv(800, 16)
+    assert P.js(O) > .99
     assert not P.js("() => document.querySelector('#mstrip').hidden")
     assert abs(P.js(G) - g0) < .5
     P.close()

@@ -12,6 +12,7 @@ from __future__ import annotations
 import collections
 import json
 import logging
+import math
 import os
 import re
 import subprocess
@@ -728,14 +729,19 @@ class App:
 
     def _music_volume_live(self, value) -> float:
         """R-007 B1（DESIGN-V4 §4）：配乐音量的实时接口。值夹到 0–1，写进内存里的 general.music_volume（audio.py 每轮循环都读它），
-        不落盘（拖动时每秒十几次，落盘交给松手后的 settings_patch）。不是数字 → ApiError("bad_value")。"""
+        不落盘（拖动时每秒十几次，落盘交给松手后的 settings_patch）。不是有限的数字（含 True / False、"inf"、NaN）→ ApiError("bad_value")。
+        review S-4：值同时记进 cfg.live_music_volume——拖动中别的设置落盘、apply_settings 从盘上重读时不会把音量拉回旧值；
+        关窗口时（_pull_ui_pending）界面没交出来的话由后端补一次落盘。"""
+        if isinstance(value, bool):
+            raise ApiError("bad_value", key="music_volume")
         try:
             v = float(value)
         except (TypeError, ValueError):
             raise ApiError("bad_value", key="music_volume")
-        if v != v:                          # NaN
+        if not math.isfinite(v):            # NaN / ±inf
             raise ApiError("bad_value", key="music_volume")
         v = round(max(0.0, min(1.0, v)), 3)
+        self.cfg.live_music_volume = v
         self.cfg.general["music_volume"] = v
         return v
 
@@ -744,7 +750,7 @@ class App:
         evaluate_js 放在单独的线程里、最多等 timeout 秒：有的平台 closing 回调占着界面线程，取不到就算了（界面自己还有 pagehide 兜底）。"""
         w = getattr(self, "window", None)
         if w is None or not getattr(self, "window_ok", False):
-            return 0
+            return self._flush_live_volume()
         box: dict = {}
 
         def run():
@@ -755,7 +761,20 @@ class App:
         th = threading.Thread(target=run, daemon=True, name="ui-pending")
         th.start()
         th.join(timeout)
-        return self._apply_ui_pending(box.get("v"))
+        n = self._apply_ui_pending(box.get("v"))
+        return n + self._flush_live_volume()
+
+    def _flush_live_volume(self) -> int:
+        """R-007 B1（review S-4）：播放条的实时音量还没落盘（界面没来得及交出来，或 evaluate_js 取不到）→ 补写一次。返回写了几条。"""
+        v = getattr(self.cfg, "live_music_volume", None)
+        if v is None:
+            return 0
+        try:
+            self._settings_patch("general.music_volume", v)
+            return 1
+        except Exception:
+            log.debug("实时配乐音量写不进去", exc_info=True)
+            return 0
 
     def _apply_ui_pending(self, raw) -> int:
         """[[path, value], …]（JSON 字符串或列表）→ 逐条 settings_patch。坏的条目跳过。返回写了几条。"""

@@ -1,8 +1,8 @@
 // SS币（R-007 PR B1，DESIGN-V4 §5 / V4.1：四孔纽扣币 coinSVG）。结构：外圈币边 → 平面币面（不再有珍珠渐变）→ 内圈凸起的纽扣唇 → 四个孔。
 // ≥ 28px 再加一圈铣齿边（读起来像货币）和孔之间的一道交叉缝线；14–18px 只留轮廓、内唇和四孔，孔放大一些。
 // 孔是真的镂空（币边、币面都是 evenodd 路径，孔里透出币后面的任何底色），深色 / 浅色底都成立，不需要"孔色"token。
-// 颜色只来自现有 token：币面 --gold、币边 / 内唇 / 缝线 --gold-lo；蓝白主题页面里（浅底）币面改 --gold-hi（= 原型浅底币面 #E2B456），
-// 深蓝骨架（顶栏 / 页脚，蓝白"深蓝岛"把 --gold 指到 --bar-gold）里仍是 --gold。见下面 css 末尾三行。
+// 颜色只来自现有 token：币面 --gold、铣齿 --gold、币边 / 内唇 / 缝线 --gold-lo；蓝白主题页面里（浅底）币面改 --gold-hi（= 原型浅底币面 #E2B456），
+// 深蓝骨架（顶栏 / 页脚，蓝白"深蓝岛"把 --gold 指到 --bar-gold）里币面仍是 --gold，币边 / 内唇 / 缝线 = --gold-lo 和 --gold 的混色（≥ 3:1）。见下面 css 末尾。
 // 动效（赚币下沉、花币下压、数字滚动、"+N / −N"、飞币）不变；旧版"币 = 线"的两道线和抽线 / 缝线动画随新币形去掉。
 {
 const NS = 'http://www.w3.org/2000/svg';
@@ -58,7 +58,7 @@ const D = () => (window.MO && MO.D) || new Proxy({}, {get: (_, k) => parseFloat(
 const EC = () => (window.MO && MO.EC) || {};
 const now = () => (window.MO && MO.now ? MO.now() : 0);             // 共享时钟（冻结时钟时合并窗口也冻结；Tester 一般 13）
 
-// 打断：上一段动画直接跳到终态（数字、线、位置），再开始新的
+// 打断：上一段动画直接跳到终态（数字、位置），再开始新的
 function settle(cap) {
   (cap._an || []).forEach(a => { try { a.finish(); } catch (_) { a.cancel(); } });
   cap._an = [];
@@ -191,7 +191,7 @@ css.textContent = `
   border-radius:calc(var(--r-sm) - 1px) 0 0 calc(var(--r-sm) - 1px);
   clip-path:polygon(0 0,calc(100% - (var(--cap-k) + var(--cap-notch) / var(--cap-half) - 1) * 1px) 0,calc(100% - (var(--cap-notch) + var(--cap-k) - 1) * 1px) 50%,calc(100% - (var(--cap-k) + var(--cap-notch) / var(--cap-half) - 1) * 1px) 100%,0 100%)}
 .coin-cap .coin-svg{flex:none}
-/* R-007 B1 四孔纽扣币的颜色（只用现有 token）：币面 --gold，币边 / 铣齿 / 内唇 / 缝线 --gold-lo。
+/* R-007 B1 四孔纽扣币的颜色（只用现有 token）：币面 / 铣齿 --gold，币边 / 内唇 / 缝线 --gold-lo。
    蓝白页面（浅底）币面换 --gold-hi（蓝白表里 = #E2B456，原型浅底币面）；深蓝骨架（顶栏 / 页脚 / 深色浮层，蓝白"深蓝岛"）里 --gold 已指向 --bar-gold，仍用 --gold */
 .coin-svg .cr{fill:var(--gold-lo)}.coin-svg .cf{fill:var(--gold)}
 .coin-svg .cd{stroke:var(--gold);fill:none}.coin-svg .cl,.coin-svg .cx{stroke:var(--gold-lo);fill:none}
@@ -199,6 +199,11 @@ html[data-theme="blue-white"] .coin-svg .cf,html[data-theme="blue-white"] .coin-
 html[data-theme="blue-white"] .coin-svg .cd{fill:none}
 html[data-theme="blue-white"] :is(header,footer,.db-tip,.db-pop) .coin-svg .cf{fill:var(--gold)}
 html[data-theme="blue-white"] :is(header,footer,.db-tip,.db-pop) .coin-svg .cd{stroke:var(--gold)}
+/* review S-2：蓝白深蓝岛里 --gold-lo（#7A5310）压在 --bar-surface-1（#1B2A4A）上只有 ≈ 2.1:1。不加 token：币边 / 内唇 / 缝线改用
+   岛里两个现有金色的混色（--gold-lo 55% + --gold，岛里 --gold = --bar-gold #E2B456）≈ #A97F30，接近 DESIGN-V4 §5 的 #9C7430：
+   在 #1B2A4A 上 ≈ 3.9:1、在胶囊底 --bar-surface-3（#263A61）上 ≈ 3.1:1（#9C7430 在胶囊底上只有 2.7:1）。要精确到稿面色值再登记 --bar-gold-lo */
+html[data-theme="blue-white"] :is(header,footer,.db-tip,.db-pop) .coin-svg .cr{fill:color-mix(in srgb,var(--gold-lo) 55%,var(--gold))}
+html[data-theme="blue-white"] :is(header,footer,.db-tip,.db-pop) .coin-svg :is(.cl,.cx){stroke:color-mix(in srgb,var(--gold-lo) 55%,var(--gold))}
 .coin-num{position:relative;min-width:2ch;text-align:right}
 .coin-num::after{content:"";position:absolute;left:0;right:0;bottom:-4px;border-bottom:1.5px dashed var(--gwen);opacity:.9}
 .coin-delta{position:absolute;right:-2px;top:100%;margin-top:3px;font:var(--fw-semibold) var(--fs-xs)/1 var(--sans);font-style:normal;opacity:0;pointer-events:none;white-space:nowrap}

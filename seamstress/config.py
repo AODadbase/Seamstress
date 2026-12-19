@@ -390,6 +390,10 @@ class Config:
     general: dict = field(default_factory=dict)
     moments: dict[str, MomentConfig] = field(default_factory=dict)
     path: str = ""
+    # R-007 B1（review S-4）：播放条拖动中的配乐音量（music_volume_live 只改内存、还没 settings_patch 落盘）。
+    # 别的设置落盘时 apply_settings 会用盘上的值整个覆盖 general——这个值不为 None 时 music_volume 以它为准（拖动中音量不跳回去）；
+    # 一次明确写了 music_volume 的保存（松手后的 settings_patch、预设、恢复出厂）把它清掉。
+    live_music_volume: float | None = None
 
     def resolve_path(self, p: str) -> str:
         if not p:
@@ -641,6 +645,9 @@ def apply_settings(cfg: "Config", data: dict) -> None:
                 m.game_volume = max(0.0, min(1.0, float(v)))
             elif k == "cooldown":
                 m.cooldown = float(v)
+    live = getattr(cfg, "live_music_volume", None)
+    if live is not None:                             # 拖动中的实时音量盖过盘上的旧值（见 Config.live_music_volume）
+        cfg.general["music_volume"] = live
     from .players import apply_to_general
     apply_to_general(cfg.general)
 
@@ -680,6 +687,8 @@ def save_settings(cfg: "Config", general: dict | None = None, moments: dict | No
                 pass
             data = _settings_from_memory(cfg)
         _merge_settings(cfg, data, general, moments)
+        if general and "music_volume" in general and getattr(cfg, "live_music_volume", None) is not None:
+            cfg.live_music_volume = None              # 明确保存了配乐音量：实时值作废，以这次写的为准
         if not atomic.write_text(path, json.dumps(data, ensure_ascii=False, indent=2)):
             raise OSError("settings.json 写不进去")
         # REVIEW-2 建议 3：apply 也在锁里——两个线程同时保存时，后写盘的那个不会先 apply、让内存少掉另一个线程刚写的键

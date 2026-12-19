@@ -69,13 +69,25 @@ def test_rail_width_by_viewport(env, w, want):
     P.close()
 
 
-@pytest.mark.parametrize("w,want", [(1280, 396), (1600, 440), (1920, 440)])
+@pytest.mark.parametrize("w,want", [(1100, 396), (1280, 396), (1600, 440), (1920, 440)])
 def test_party_right_column_matches_rail(env, w, want):
     P = page(env, w=w, h=900, play=False)
     P.js("() => NAV.go('party', 'key')")
     P.p.wait_for_timeout(300)
     side = P.js("() => { const e = document.querySelector('.pt-side'); return e ? e.getBoundingClientRect().width : null; }")
     assert side is not None and abs(side - want) < .5, side
+    P.close()
+
+
+@pytest.mark.parametrize("w,two", [(1099, False), (1100, True)])
+def test_music_and_party_share_breakpoint(env, w, two):
+    """QA L2 / review nit 3：配乐右栏和组排右列在同一个宽度切换（< 1100 单列，正好 1100 已经是两列）。"""
+    P = page(env, w=w, h=900)
+    rail = P.js("() => getComputedStyle(document.querySelector('.ms-bar')).display !== 'none'")      # ≥ 1100：音浪在右栏里
+    P.js("() => NAV.go('party', 'key')")
+    P.p.wait_for_timeout(300)
+    cols = P.js("() => getComputedStyle(document.querySelector('.pt-grid')).gridTemplateColumns.split(' ').length")
+    assert rail is two and (cols == 2) is two, (rail, cols)
     P.close()
 
 
@@ -255,9 +267,12 @@ def test_volume_drag_and_click(env):
     P.p.wait_for_timeout(200)
     assert abs(now(P) - 70) <= 1 and not P.js("() => document.querySelector('.ms-vol').classList.contains('drag')")
     live = calls(P, "music_volume_live")
-    assert 1 <= len(live) < 20 and abs(live[-1]["value"] - .7) <= .011, live
+    assert 1 <= len(live) < 20, live
     saves = calls(P, "settings_patch")
     assert len(saves) == 1 and saves[0]["path"] == "general.music_volume" and abs(saves[0]["value"] - .7) <= .011, saves
+    # 松手 = 落盘（settings_patch 同时改内存）；之后不再补发 live（不会在落盘之后又来一个节流里排着的旧值）
+    order = [n for n, _ in P.calls if n in ("music_volume_live", "settings_patch")]
+    assert order[-1] == "settings_patch", order
     assert P.js("() => SET.general.music_volume") == saves[0]["value"]
     P.close()
 
@@ -292,7 +307,7 @@ def test_volume_mute_remembers_previous(env):
     assert now(P) == 62
     P.p.click(".ms-mute")
     st = "() => [+document.querySelector('.ms-vtr').getAttribute('aria-valuenow'), document.querySelector('.ms-vol').classList.contains('muted'), document.querySelector('.ms-mute').getAttribute('aria-pressed'), document.querySelector('.ms-mute').getAttribute('aria-label')]"
-    assert P.js(st) == [0, True, "true", "取消静音"]
+    assert P.js(st) == [0, True, "true", "静音"]                     # review nit 4：名字固定「静音」，状态只看 aria-pressed
     assert calls(P, "settings_patch")[-1]["value"] == 0
     assert P.js("() => localStorage.getItem('music_vol_premute')") == "0.62"
     P.p.click(".ms-mute")
@@ -333,14 +348,45 @@ def test_volume_syncs_with_settings_both_ways(env):
 
 
 def test_volume_disabled_for_external_player(env):
-    P = page(env, w=1440, h=900, ext=True)
-    r = P.js("() => { const v = document.querySelector('.ms-vol'); return [v.classList.contains('dis'), v.title, getComputedStyle(document.querySelector('.ms-vtr')).pointerEvents, document.querySelector('.ms-vtr').getAttribute('aria-disabled')]; }")
-    assert r == [True, "外部播放器的音量请在播放器里调", "none", "true"], r
+    """review S-1 / QA H1：外接播放器 = 真的禁用。指针 / 滚轮 / 键盘都不改音量、不发接口；轨道不在 Tab 顺序里（tabIndex -1）、aria-disabled；
+    看得见的说明在音量行下面（不只是 title），喇叭和轨道都 aria-describedby 指向它；说明字不跟着变暗。"""
+    P = page(env, w=1440, h=900, ext=True, vol=.5)
+    r = P.js("""() => { const v = document.querySelector('.ms-vol'), t = document.querySelector('.ms-vtr'), m = document.querySelector('.ms-mute'), n = document.querySelector('.ms-vnote');
+        let op = 1; for (let e = n; e; e = e.parentElement) op *= +getComputedStyle(e).opacity;
+        return [v.classList.contains('dis'), t.tabIndex, t.getAttribute('aria-disabled'), m.getAttribute('aria-disabled'), t.getAttribute('aria-describedby'), m.getAttribute('aria-describedby'),
+                n.id, n.hidden, n.getBoundingClientRect().height > 0, n.textContent, op, getComputedStyle(t).pointerEvents]; }""")
+    assert r == [True, -1, "true", "true", "ms-vnote", "ms-vnote", "ms-vnote", False, True, "外部播放器的音量请在播放器里调", 1, "none"], r
     P.calls.clear()
     t = rect(P, ".ms-vtr")
     P.p.mouse.click(t["x"] + t["w"] * .2, t["y"] + 10)
-    P.p.wait_for_timeout(100)
-    assert not calls(P, "music_volume_live") and not calls(P, "settings_patch")
+    P.p.mouse.move(t["x"] + t["w"] / 2, t["y"] + 10)
+    P.p.mouse.wheel(0, -100)
+    # 键盘：从喇叭 Tab 出去不会落到轨道上；就算程序把焦点放到轨道上，按键也不改
+    P.js("() => document.querySelector('.ms-mute').focus()")
+    P.p.keyboard.press("Tab")
+    assert not P.js("() => document.activeElement.classList.contains('ms-vtr')")
+    P.js("() => document.querySelector('.ms-vtr').focus()")
+    for k in ("ArrowRight", "End", "Home", "PageUp"):
+        P.p.keyboard.press(k)
+    P.js("() => document.querySelector('.ms-mute').focus()")
+    P.p.keyboard.press("Enter")
+    P.p.wait_for_timeout(600)
+    assert now(P) == 50
+    assert not calls(P, "music_volume_live") and not calls(P, "settings_patch"), P.calls
+    # 外接播放器停了、换回内置：恢复可用
+    P.js("() => MUSIC.onState({playing: 'lobby', track: 'X', bpm: 118, pos: 40, dur: 192, game: true, external: false})")
+    assert P.js("() => [document.querySelector('.ms-vtr').tabIndex, document.querySelector('.ms-vnote').hidden, document.querySelector('.ms-vtr').hasAttribute('aria-describedby')]") == [0, True, False]
+    P.close()
+
+
+def test_volume_disabled_explained_below_1100(env):
+    """< 1100：外接播放器时喇叭仍能聚焦 / 悬停，弹层里不放轨道、只放那句说明（键盘和触屏用户也看得到）。"""
+    P = page(env, w=1000, h=700, ext=True)
+    P.js("() => document.querySelector('.ms-mute').focus()")
+    P.p.wait_for_function("() => +getComputedStyle(document.querySelector('.ms-vpop')).opacity > .99")
+    r = P.js("""() => { const n = document.querySelector('.ms-vnote'), t = document.querySelector('.ms-vtr'), b = n.getBoundingClientRect();
+        return [getComputedStyle(t).display, b.height > 0 && b.top >= 0 && b.right <= innerWidth, n.textContent]; }""")
+    assert r == ["none", True, "外部播放器的音量请在播放器里调"], r
     P.close()
 
 
@@ -391,4 +437,290 @@ def test_coin_colours_come_from_tokens(env, theme, face_page, face_hdr):
         const hd = document.querySelector('#pt-cap');
         return {page: fill(pg, 'cf'), pageRim: fill(pg, 'cr'), hdr: fill(hd, 'cf'), want: [tok(fp), tok('--gold-lo')], wantHdr: tok(fh)}; }""", [face_page, face_hdr])
     assert r["page"] == r["want"][0] and r["pageRim"] == r["want"][1] and r["hdr"] == r["wantHdr"], r
+    P.close()
+
+
+# ---------------- review B-1：配乐音量只有一个保存入口（设置页滑条 ↔ 播放条） ----------------
+SET_RNG = "(v) => { const r = document.querySelector('#set-music-vol input'); r.value = v; r.dispatchEvent(new Event('input', {bubbles: true})); }"
+SET_VAL = "() => +document.querySelector('#set-music-vol input').value"
+
+
+def _sound(P):
+    P.js("() => openSettings('sound')")
+    P.p.wait_for_selector("#set-music-vol input")
+    P.p.wait_for_timeout(50)
+    P.calls.clear()
+
+
+def test_volume_settings_then_player_last_write_wins(env):
+    """reviewer 复现 1：设置页拉到 30，600ms 内在播放条按 End。原来发出 [1, 0.3]（旧值最后落盘）。现在只发一次，值 = 最后的操作 1。"""
+    P = page(env, w=1440, h=900, vol=.8)
+    _sound(P)
+    P.js(SET_RNG, 30)
+    P.js("() => document.querySelector('.ms-vtr').focus()")
+    P.p.keyboard.press("End")
+    P.p.wait_for_timeout(1500)                                       # 比 FLOW 的 600ms 防抖和 --d-doherty 都长
+    saves = [a["value"] for a in calls(P, "settings_patch") if a["path"] == "general.music_volume"]
+    assert saves == [1], saves
+    assert now(P) == 100 and P.js(SET_VAL) == 100
+    assert P.S["general"]["music_volume"] == 1                       # 桩里的"磁盘"
+    assert P.js("() => draft.general.music_volume") == 1
+    P.close()
+
+
+def test_volume_player_then_settings_last_write_wins(env):
+    """反过来：播放条按 End，400ms 内设置页拉到 30 → 最后落盘的是 30，两边都显示 30。"""
+    P = page(env, w=1440, h=900, vol=.8)
+    _sound(P)
+    P.js("() => document.querySelector('.ms-vtr').focus()")
+    P.p.keyboard.press("End")
+    P.js(SET_RNG, 30)
+    P.p.wait_for_timeout(1500)
+    saves = [a["value"] for a in calls(P, "settings_patch") if a["path"] == "general.music_volume"]
+    assert saves and saves[-1] == .3, saves
+    assert now(P) == 30 and P.js(SET_VAL) == 30 and P.S["general"]["music_volume"] == .3
+    P.close()
+
+
+def test_volume_player_commit_survives_section_switch(env):
+    """reviewer 复现 2：设置页开着时在播放条按 Home，切到别的分区再切回「声音」：滑条仍是 0（原来读没更新的 draft，变回 80）。"""
+    P = page(env, w=1440, h=900, vol=.8)
+    _sound(P)
+    P.js("() => document.querySelector('.ms-vtr').focus()")
+    P.p.keyboard.press("Home")
+    P.p.wait_for_timeout(700)
+    a = P.js(SET_VAL)
+    P.js("() => { curSec = 'general'; renderSettings(); curSec = 'sound'; renderSettings(); }")
+    assert a == 0 and P.js(SET_VAL) == 0
+    P.p.wait_for_timeout(800)                                        # 设置页自己的自动保存也不会再用旧值覆盖
+    saves = [a["value"] for a in calls(P, "settings_patch") if a["path"] == "general.music_volume"]
+    assert saves == [0], saves
+    P.close()
+
+
+# ---------------- review S-4：还没落盘的实时音量在关窗口时交出去 ----------------
+def test_volume_pending_is_taken_on_close(env):
+    """按键后 --d-doherty 内 / 拖动中关窗口：FLOW.takePending()（pywebview closing → app._pull_ui_pending，以及 pagehide 的 beacon）带上当前音量。"""
+    P = page(env, w=1440, h=900, vol=.5)
+    P.js("() => document.querySelector('.ms-vtr').focus()")
+    P.p.keyboard.press("ArrowRight")
+    assert P.js("() => FLOW.takePending()") == [["general.music_volume", .55]]
+    assert P.js("() => FLOW.takePending()") == []                    # 交出去就算存了：不重复
+    P.p.wait_for_timeout(600)
+    assert not calls(P, "settings_patch")                            # 原来排着的那次落盘也撤掉了
+    t = rect(P, ".ms-vtr")
+    P.p.mouse.move(t["x"] + t["w"] * .2, t["y"] + 10)
+    P.p.mouse.down()
+    P.p.mouse.move(t["x"] + t["w"] * .3, t["y"] + 10)
+    taken = P.js("() => FLOW.takePending()")                         # 拖到一半
+    assert len(taken) == 1 and taken[0][0] == "general.music_volume" and abs(taken[0][1] - .3) <= .011, taken
+    P.p.mouse.up()
+    P.close()
+
+
+# ---------------- < 1100 音量弹层：桥不挡按钮、Esc、拖完移开 ----------------
+def test_volume_bridge_does_not_block_buttons(env):
+    """QA M1：弹层开着时，「本局」和管理场景按钮的上半截点得到（桥只在喇叭正上方那一列）；从喇叭往上移到弹层，弹层不关。"""
+    P = page(env, w=960, h=680, game=True)
+    m = rect(P, ".ms-mute")
+    P.p.mouse.move(m["x"] + m["w"] / 2, m["y"] + m["h"] / 2)
+    P.p.wait_for_function("() => +getComputedStyle(document.querySelector('.ms-vpop')).opacity > .99")
+    hit = P.js("""() => ['.ms-gbtn', '.ms-mg'].map(s => { const r = document.querySelector(s).getBoundingClientRect();
+        return [3, 8, 14].map(dy => { const e = document.elementFromPoint(r.left + r.width / 2, r.top + dy); return !!e && !!e.closest(s); }); })""")
+    assert hit == [[True] * 3, [True] * 3], hit
+    t = rect(P, ".ms-vtr")
+    x0, y0 = m["x"] + m["w"] / 2, m["y"] + m["h"] / 2
+    for tx in (t["x"] + t["w"] * .9, t["x"] + t["w"] * .5):          # 喇叭 → 弹层（几乎竖直、斜着到中间）：一路悬停不断
+        P.p.mouse.move(x0, y0)
+        for i in range(1, 13):
+            P.p.mouse.move(x0 + (tx - x0) * i / 12, y0 + (t["y"] + 10 - y0) * i / 12)
+            assert P.js("() => document.querySelector('.ms-vol').matches(':hover')"), (tx, i)
+    P.close()
+    # 斜着去最左端（full 档）：路上会擦过桥外一点点，但弹层收起前有 --d-fast 的余量（visibility 延后），正常速度移过去仍然点得到
+    P = page(env, w=960, h=680, game=True, motion="full")
+    P.p.mouse.move(x0, y0)
+    P.p.wait_for_function("() => +getComputedStyle(document.querySelector('.ms-vpop')).opacity > .99")
+    P.p.mouse.move(t["x"] + 6, t["y"] + 10, steps=6)
+    P.p.mouse.click(t["x"] + 6, t["y"] + 10)
+    assert now(P) <= 5
+    P.p.mouse.move(x0, y0)
+    g = rect(P, ".ms-gbtn")
+    P.p.mouse.move(m["x"] + m["w"] / 2, m["y"] + m["h"] / 2)
+    P.p.mouse.click(g["x"] + g["w"] / 2, g["y"] + 4)                 # 从喇叭直接去点「本局」的上沿
+    assert P.js("() => document.querySelector('#mstrip').classList.contains('gopen')")
+    P.close()
+
+
+VPOP = "() => +getComputedStyle(document.querySelector('.ms-vpop')).opacity"
+
+
+def test_volume_popover_esc_and_leave(env):
+    """QA M4 / review nit 6（WCAG 1.4.13）：Esc 关掉音量弹层（焦点留在喇叭）；离开再 Tab 回来重新弹出；鼠标拖完在外面松开，弹层收起、焦点交给喇叭。"""
+    P = page(env, w=960, h=680)
+    P.js("() => document.querySelector('.ms-mute').focus()")
+    P.p.wait_for_function(VPOP + " > .99")
+    P.p.keyboard.press("Escape")
+    P.p.wait_for_function(VPOP + " < .01")
+    assert P.js("() => document.activeElement.classList.contains('ms-mute')")
+    P.p.keyboard.press("Tab")                                        # 焦点还在音量里：不自己重新弹出来……
+    P.p.keyboard.press("Shift+Tab")
+    P.p.keyboard.press("Shift+Tab")                                  # ……离开再回来（Tab 进来）才重新弹出
+    P.p.keyboard.press("Tab")
+    P.p.wait_for_function(VPOP + " > .99")
+    # 鼠标：悬停喇叭 → 弹层 → 拖动 → 在弹层外松开 → 收起，焦点仍在轨道上
+    P.js("() => document.activeElement.blur()")
+    m = rect(P, ".ms-mute")
+    P.p.mouse.move(m["x"] + m["w"] / 2, m["y"] + m["h"] / 2)
+    P.p.wait_for_function(VPOP + " > .99")
+    t = rect(P, ".ms-vtr")
+    P.p.mouse.move(t["x"] + t["w"] * .5, t["y"] + 10, steps=4)
+    P.p.mouse.down()
+    P.p.mouse.move(t["x"] + t["w"] * .8, t["y"] + 10, steps=2)
+    P.p.mouse.move(t["x"] + t["w"] * .8, 200, steps=3)              # 竖直移出弹层（音量不变）
+    P.p.mouse.up()
+    P.p.wait_for_function(VPOP + " < .01")
+    assert P.js("() => document.activeElement.className") == "ms-mute"     # 焦点交给喇叭（轨道藏起来了），不掉回 <body>
+    assert abs(now(P) - 80) <= 1
+    P.close()
+
+
+def test_volume_popover_click_then_leave_closes(env):
+    """QA M4：点一下轨道（不拖）再把鼠标移走：轨道有焦点，但弹层不该一直挂着。"""
+    P = page(env, w=960, h=680)
+    m = rect(P, ".ms-mute")
+    P.p.mouse.move(m["x"] + m["w"] / 2, m["y"] + m["h"] / 2)
+    P.p.wait_for_function(VPOP + " > .99")
+    t = rect(P, ".ms-vtr")
+    P.p.mouse.move(t["x"] + t["w"] * .4, t["y"] + 10, steps=4)
+    P.p.mouse.down()
+    P.p.mouse.up()
+    P.p.mouse.move(200, 200, steps=3)
+    P.p.wait_for_function(VPOP + " < .01")
+    P.close()
+
+
+def test_esc_not_swallowed_under_modal(env):
+    """review nit 6：模态框盖在上面时，Esc 归模态框——「本局」弹层 / 音量弹层的捕获监听不拦。"""
+    P = page(env, w=960, h=680, game=True)
+    P.p.click(".ms-gbtn")
+    P.js("() => { window.__esc = 0; document.addEventListener('keydown', e => { if (e.key === 'Escape') window.__esc++; }); document.querySelector('#diag').classList.add('on'); }")
+    P.p.keyboard.press("Escape")
+    assert P.js("() => window.__esc") == 1
+    P.js("() => document.querySelector('#diag').classList.remove('on')")
+    P.p.keyboard.press("Escape")                                     # 模态框关了：Esc 关「本局」弹层，不再往下传
+    assert P.js("() => [window.__esc, document.querySelector('#mstrip').classList.contains('gopen')]") == [1, False]
+    P.close()
+
+
+def test_focus_moves_when_control_hidden_on_widen(env):
+    """QA M5：960 时焦点在「本局」，窗口拉到 1280（按钮隐藏）→ 焦点交给右栏里的本局时间轴，不掉回 <body>。音量同理。"""
+    P = page(env, w=960, h=680, game=True)
+    P.js("() => document.querySelector('.ms-gbtn').focus()")
+    P.p.set_viewport_size({"width": 1280, "height": 800})
+    P.p.wait_for_timeout(150)
+    a = P.js("() => [document.activeElement.id, document.activeElement.getClientRects().length > 0]")
+    assert a == ["ms-game", True], a
+    P.close()
+
+
+def test_manage_icon_has_visible_label_below_1100(env):
+    """QA L3：< 1100 管理场景收成图标：名字是 aria-label，悬停 / 键盘聚焦时上方显示同一句名字（不只靠 title）。"""
+    P = page(env, w=960, h=680)
+    assert P.js("() => document.querySelector('.ms-mg').getAttribute('aria-label')") == "管理场景"
+    lab = "() => { const s = document.querySelector('.ms-mg span'), r = s.getBoundingClientRect(); return [+getComputedStyle(s).opacity, s.textContent, r.left >= 0 && r.right <= innerWidth && r.top >= 0]; }"
+    assert P.js(lab)[0] == 0
+    P.p.hover(".ms-mg")
+    P.p.wait_for_function("() => +getComputedStyle(document.querySelector('.ms-mg span')).opacity > .99")
+    assert P.js(lab) == [1, "管理场景", True]
+    P.close()
+
+
+# ---------------- review S-2：蓝白深蓝顶栏里币边对比度 ≥ 3:1（不加 token） ----------------
+def _lum(c):
+    def ch(v):
+        v /= 255
+        return v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4
+    r, g, b = c
+    return .2126 * ch(r) + .7152 * ch(g) + .0722 * ch(b)
+
+
+def _cr(a, b):
+    la, lb = sorted([_lum(a), _lum(b)])
+    return (lb + .05) / (la + .05)
+
+
+def test_header_coin_rim_contrast_blue_white(env):
+    P = page(env, w=1440, h=900, theme="blue-white", play=False)
+    r = P.js("""() => { const rgb = s => { const c = document.createElement('canvas').getContext('2d'); c.fillStyle = s; c.fillRect(0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+        const cap = document.querySelector('#pt-cap');
+        return {rim: rgb(getComputedStyle(cap.querySelector('.cr')).fill), lip: rgb(getComputedStyle(cap.querySelector('.cl')).stroke),
+                hdr: rgb(getComputedStyle(document.querySelector('header')).getPropertyValue('--bar-surface-1').trim()),
+                capbg: rgb(getComputedStyle(document.querySelector('header')).getPropertyValue('--bar-surface-3').trim())}; }""")
+    assert r["rim"] == r["lip"]
+    assert _cr(r["rim"], r["hdr"]) >= 3 and _cr(r["rim"], r["capbg"]) >= 3, (r, _cr(r["rim"], r["hdr"]), _cr(r["rim"], r["capbg"]))
+    P.close()
+
+
+# ---------------- QA M3：页签下划线真的在滑 ----------------
+def test_header_ink_slides_mid_transition(env):
+    """full：切页后下划线是一段 transform 过渡；切页同一两帧里的 ResizeObserver / i18n 回调不能把它 transition:none 掉（原来 30ms 起就已在终点）。
+    暂停过渡、等几帧让那些回调都跑完，过渡仍在；推到一半时位置在两个页签之间。"""
+    P = page(env, w=1440, h=900, play=False, motion="full")
+    x0 = P.js("() => document.querySelector('.hdr-tab[data-to=music]').offsetLeft")
+    x1 = P.js("() => document.querySelector('.hdr-tab[data-to=party]').offsetLeft")
+    P.js("() => { document.querySelector('.hdr-tab[data-to=party]').click(); window.__ink = document.querySelector('.hdr-ink').getAnimations(); window.__ink.forEach(a => a.pause()); }")
+    P.js("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 60)))))")
+    r = P.js("""() => { const ink = document.querySelector('.hdr-ink'), a = ink.getAnimations();
+        if (!a.length) return {n: 0};
+        const d = a[0].effect.getComputedTiming().duration; a[0].currentTime = d / 2;
+        return {n: a.length, same: a[0] === window.__ink[0], x: new DOMMatrix(getComputedStyle(ink).transform).e}; }""")
+    assert r["n"] == 1 and r["same"], r
+    assert min(x0, x1) + 5 < r["x"] < max(x0, x1) - 5, (r, x0, x1)
+    P.close()
+
+
+# ---------------- QA M2：空闲说明和主角条的字不同时看得清 ----------------
+OPS = """() => { const vis = e => { const cs = getComputedStyle(e); return cs.visibility === 'hidden' || cs.display === 'none' ? 0 : +cs.opacity; };
+  const s = document.querySelector('#mstrip'); return [vis(document.querySelector('#rail-idle')), s.hidden ? 0 : vis(s.querySelector('.ms-in'))]; }"""
+
+
+def _frames(P, n=30):
+    out = []
+    for _ in range(n):
+        out.append(P.js(OPS))
+        P.adv(16, 16)
+    return out
+
+
+def test_rail_texts_never_doubled_full(env):
+    """full：开始播放 / 停止 / 再播放，逐 16ms 帧取空闲说明与主角条的透明度：
+    两者从不同时 > .5（不出现两段都看得清的字）；进场的规则是"先退后进"，所以两者之和 ≤ 1.05。首帧（加载后第一次状态）两者都直接跳到终态。"""
+    P = page(env, w=1440, h=900, play=False, motion="full")
+    P.js("() => { window.__moManual = true; }")
+    P.js("() => { MUSIC.onState({playing: 'lobby', track: 'Welcome', bpm: 118, pos: 40, dur: 192, game: true}); document.getAnimations().forEach(a => a.pause()); }")
+    first = P.js(OPS)
+    assert first == [0, 1], first                                    # 首帧：空闲说明不在已出现的主角条下面再淡出
+    seqs = {}
+    P.js("() => { MUSIC.onState({playing: ''}); document.getAnimations().forEach(a => a.pause()); }")
+    seqs["stop"] = _frames(P, 40)
+    assert seqs["stop"][-1] == [1, 0], seqs["stop"][-1]
+    P.js("() => { MUSIC.onState({playing: 'lobby', track: 'Welcome', bpm: 118, pos: 40, dur: 192, game: true}); document.getAnimations().forEach(a => a.pause()); }")
+    seqs["start"] = _frames(P, 40)
+    assert seqs["start"][-1] == [0, 1], seqs["start"][-1]
+    for k, fr in seqs.items():
+        assert not any(a > .5 and b > .5 for a, b in fr), (k, fr)
+        assert all(a + b <= 1.05 for a, b in fr), (k, fr)
+    # 进比出慢、先退后进：主角条第一次 > .05 时，空闲说明已经 < .1
+    st = seqs["start"]
+    i = next(i for i, (a, b) in enumerate(st) if b > .05)
+    assert st[i][0] < .1, st
+    P.close()
+
+
+def test_settings_slider_shows_saved_volume_before_anything_played(env):
+    """设置页的配乐音量显示 MUSIC 的值：从没放过歌时（播放条还没同步过）也要是盘上的值，不是默认 80。"""
+    P = page(env, w=1440, h=900, vol=.3, play=False)
+    P.js("() => openSettings('sound')")
+    P.p.wait_for_selector("#set-music-vol input")
+    assert P.js(SET_VAL) == 30
     P.close()

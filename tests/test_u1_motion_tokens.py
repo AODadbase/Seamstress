@@ -51,10 +51,17 @@ def test_mist_ring_has_no_solid_disc():
     assert grad.startswith("circle closest-side,transparent 0 ") and "var(--bg" not in grad   # 环内完全透明（Improver §4）
 
 
-def test_earn_keeps_threads_visible_on_frame_zero():
+def test_earn_coin_in_place_on_frame_zero():
+    """赚币第 0 帧币就在原位、看得见（原 Tester 重要 4 的意思；旧版断言的两道线 p.a / p.b 随四孔纽扣币删掉了，review nit 8）：
+    full 档只有一段币的 transform 动画，首帧 transform 为 none，不动透明度、不用 fill:'backwards'（那会让第 0 帧取到别的值）。"""
     code = _code(open(os.path.join(UI, "coin.js"), encoding="utf-8").read())
     body = code[code.index("function earn("):code.index("function spend(")]
-    assert "backwards" not in body and "p.a.animate" not in body and "p.b.animate" not in body   # Tester 重要 4
+    anims = re.findall(r"p\.(\w+)\.animate\(\[\{([^}]*)\}", body)
+    coin = [kf for who, kf in anims if who == "coin"]
+    assert len(coin) == 1 and re.search(r"transform:\s*'none'", coin[0]), anims
+    i = body.index("p.coin.animate(")
+    call_src = body[i:body.index("));", i)]
+    assert "opacity" not in call_src and "backwards" not in body
 
 
 def test_spend_has_no_thread_strand():

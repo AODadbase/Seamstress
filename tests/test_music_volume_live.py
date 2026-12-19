@@ -28,7 +28,7 @@ def test_live_volume_clamps(appdir, v, want):  # noqa: F811
     assert a.cfg.general["music_volume"] == want
 
 
-@pytest.mark.parametrize("v", ["abc", None, float("nan"), [1]])
+@pytest.mark.parametrize("v", ["abc", None, float("nan"), [1], True, False, "inf", float("inf"), "-inf"])
 def test_live_volume_bad_value(appdir, v):  # noqa: F811
     a = make_app()
     old = a.cfg.general["music_volume"]
@@ -56,3 +56,31 @@ def test_state_reports_external_player(appdir, ext):  # noqa: F811
     assert r["ok"] and r["data"]["external"] is ext and r["data"]["track"] == "Song"
     a.engine.current_id = None
     assert call(a, "state", {})["data"]["external"] is False
+
+
+def test_live_volume_survives_other_settings_save(appdir):  # noqa: F811
+    """review S-4：拖动中（只发了 live、还没 settings_patch）别的设置落盘 → apply_settings 从盘上重读 general 时，配乐音量不跳回盘上的旧值。
+    之后松手的 settings_patch 明确写了 music_volume → 以它为准，实时值作废。"""
+    a = make_app()
+    call(a, "settings_patch", {"path": "general.music_volume", "value": .8})
+    call(a, "music_volume_live", {"value": .35})
+    assert call(a, "settings_patch", {"path": "general.fade_out_ms", "value": 900})["ok"]
+    assert a.cfg.general["music_volume"] == .35                                         # 内存：仍是拖动中的值
+    assert json.loads((appdir / "settings.json").read_text(encoding="utf-8"))["general"]["music_volume"] == .8   # 盘：还没写
+    call(a, "settings_patch", {"path": "general.music_volume", "value": .4})
+    assert a.cfg.live_music_volume is None and a.cfg.general["music_volume"] == .4
+    call(a, "settings_patch", {"path": "general.fade_out_ms", "value": 800})
+    assert a.cfg.general["music_volume"] == .4
+
+
+def test_live_volume_flushed_on_close(appdir):  # noqa: F811
+    """review S-4：关窗口时（_pull_ui_pending）界面没交出音量（拖动中、evaluate_js 取不到）→ 后端把实时值补写一次；没有实时值就什么都不写。"""
+    a = make_app()
+    call(a, "settings_patch", {"path": "general.music_volume", "value": .8})
+    a.window = None
+    assert a._pull_ui_pending() == 0
+    call(a, "music_volume_live", {"value": .2})
+    assert a._pull_ui_pending() == 1
+    assert json.loads((appdir / "settings.json").read_text(encoding="utf-8"))["general"]["music_volume"] == .2
+    assert a.cfg.live_music_volume is None
+    assert a._pull_ui_pending() == 0

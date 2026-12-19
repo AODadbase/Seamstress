@@ -451,7 +451,7 @@ css.textContent = `
 :lang(zh) .dz h4{letter-spacing:.2em}
 .dz-card{border-color:color-mix(in srgb,var(--danger) 28%,transparent);background:color-mix(in srgb,var(--danger) 3%,rgba(255,255,255,.02))}
 /* 顶栏逐级收起（fitHeader）。先收装饰，再收说明（2.2.x 起顶栏没有"正在播放"了）。芯片整组同档（data-chips = full / short / dot，WS2） */
-header[data-measuring] *{transition:none!important}
+header[data-measuring] *:not(.hdr-ink){transition:none!important}   /* QA M3：页签下划线只动 transform、不影响量宽度——切页时页签 class 变化会触发这里重量，不能把正在滑的下划线掐掉 */
 header[data-fit] .chips{min-width:0}
 header[data-fit]:not([data-fit="0"]){gap:10px}     /* 960 空闲时差 1px 就要藏品牌字：先把间距收 2px */
 /* R203 M3：针织成就入口和三个状态芯片是一组（George 截图：六边形 + 3 个状态），跟芯片同档：full 带字、short 一起截短、dot 一起只留徽章字形 */
