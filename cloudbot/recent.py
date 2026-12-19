@@ -25,6 +25,8 @@ from collections import Counter
 
 import requests
 
+from seamstress import score8
+
 from . import adapter, riot as riot_mod
 
 log = logging.getLogger(__name__)
@@ -48,10 +50,7 @@ MODES = {
     "aram": {"queue": 450, "zh": "大乱斗", "en": "ARAM"},
 }
 DIM_ORDER = ("kda", "dmg", "tank", "farm", "support", "cc", "map", "survive")
-DIM_NAMES = {"zh": {"kda": "KDA", "dmg": "输出", "tank": "承伤", "farm": "发育", "support": "支援", "cc": "控制",
-                    "map": "地图控制", "survive": "存活"},
-             "en": {"kda": "KDA", "dmg": "Damage", "tank": "Tank", "farm": "Economy", "support": "Support", "cc": "Control",
-                    "map": "Map", "survive": "Survival"}}
+DIM_NAMES = score8.NAMES              # 和战报同一套维度名
 ROLE_NAMES = {"zh": {"TOP": "上路", "JUNGLE": "打野", "MIDDLE": "中路", "BOTTOM": "下路", "UTILITY": "辅助"},
               "en": {"TOP": "Top", "JUNGLE": "Jungle", "MIDDLE": "Mid", "BOTTOM": "Bot", "UTILITY": "Support"}}
 
@@ -203,16 +202,16 @@ def render(s: dict, who: str, mode: str, lang: str, missing: int = 0) -> str:
         sep = "，" if zh else ", "
         lines.append(("分路：" if zh else "Roles: ") + sep.join(f"{names.get(r, r)} {n}" for r, n in s["roles"]))
     if s["total"] is not None:
-        lines.append(f"**{'综合评分' if zh else 'Overall'} {s['total']:.0f}**"
+        lines.append(f"**{'综合评分' if zh else 'Overall'} {score8.disp_text(s['total'])}**"
                      + (f"（{s['scored']} 场的平均）" if zh and s["scored"] < s["n"] else
                         f" (avg of {s['scored']})" if s["scored"] < s["n"] else ""))
         dn = DIM_NAMES["zh" if zh else "en"]
-        lines.append(" · ".join(f"{dn[k]} {v:.0f}" for k, v in s["dims"].items()))
+        lines.append(" · ".join(f"{dn[k]} {score8.disp_text(v)}" for k, v in s["dims"].items()))
         if s["best"]:
-            lines.append((f"最佳：{_game(s['best'])}（{s['best']['total']:.0f}）" if zh else
-                          f"Best: {_game(s['best'])} ({s['best']['total']:.0f})")
-                         + ((f" · 最差：{_game(s['worst'])}（{s['worst']['total']:.0f}）" if zh else
-                             f" · Worst: {_game(s['worst'])} ({s['worst']['total']:.0f})") if s["worst"] else ""))
+            lines.append((f"最佳：{_game(s['best'])}（{score8.disp_text(s['best']['total'])}）" if zh else
+                          f"Best: {_game(s['best'])} ({score8.disp_text(s['best']['total'])})")
+                         + ((f" · 最差：{_game(s['worst'])}（{score8.disp_text(s['worst']['total'])}）" if zh else
+                             f" · Worst: {_game(s['worst'])} ({score8.disp_text(s['worst']['total'])})") if s["worst"] else ""))
     foot = "数据来自 Riot · 评分和战报同一套八维" if zh else "Data from Riot · same 8-dimension scoring as match reports"
     if missing:
         foot += f" · {missing} 场拿不到详情" if zh else f" · {missing} game(s) unavailable"
