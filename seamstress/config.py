@@ -200,6 +200,9 @@ UI_THEMES = ("", "ink", "blue-white")
 # 新装默认只写在这一处：George 不同意时把它改回 "" 即可（新装就和老用户一样是格温，提示也不会再对新装出现）。
 UI_THEME_NEW_INSTALL = "ink"
 UI_THEME_ALIASES = {"a": "ink", "inkwhite": "ink", "b": "blue-white", "gwen": ""}
+# 原生窗口底色（app.py create_window）= 各主题的 --bg（index.html :root / html[data-theme=…]；tests/test_theme_switch.py 核对同值）。
+# 页面加载前 WebView 先画这一色，不同主题各给各的，启动时不先闪一帧格温深蓝
+UI_THEME_WINDOW_BG = {"": "#0D1430", "ink": "#0C0D0F", "blue-white": "#EEF1F5"}
 RELAY_MODES = ("official", "custom")
 DISCORD_MODES = ("webhook", "bot", "official")
 
@@ -397,7 +400,7 @@ class Config:
 
 def load(path: str | None = None) -> Config:
     path = path or os.path.join(app_dir(), "config.toml")
-    fresh = not os.path.exists(settings_path())     # 新装：设置页的 settings.json 还没有（老用户第一次启动时 _migrate_rules 就写过它）
+    fresh = _is_fresh_install()
     raw: dict = {}
     if os.path.exists(path):
         with open(path, "rb") as f:
@@ -431,6 +434,20 @@ def load(path: str | None = None) -> Config:
     _migrate_discord_split(cfg)
     _first_run_theme(cfg, fresh)
     return cfg
+
+
+def _is_fresh_install() -> bool:
+    """新装 = 数据目录里还没有任何用户数据：settings.json（老用户第一次启动时 _migrate_rules 就写过它）、
+    links.json（旧版粘贴的网易云链接）、library*.json（歌曲库）都不在。
+    已知边界（PR 里有记录）：用户自己删掉 settings.json 且没有歌曲库 / 链接，会被当成新装（换成墨白、不出提示）；
+    1.0.10 之前的版本只有 config.toml——打包版第一次启动也会从包里复制 config.toml，所以它不能当"老用户"的依据。"""
+    d = os.path.dirname(settings_path())
+    if os.path.exists(settings_path()) or os.path.exists(os.path.join(d, "links.json")):
+        return False
+    try:
+        return not any(f.startswith("library") and f.endswith(".json") for f in os.listdir(d))
+    except OSError:
+        return True
 
 
 def _first_run_theme(cfg: "Config", fresh: bool) -> None:

@@ -25,8 +25,18 @@ MEASURE = """([i, v]) => {
 }"""
 
 
-def test_range_fill_ratio_uses_min_and_max(env):
+THEMES = ["", "ink", "blue-white"]       # R-007 PR A：三套主题各验一遍（蓝白有自己的 .rng input 规则，必须用同样的 --pf 终点）
+
+
+def themed(env, theme):
     P = TS.page(env, motion="off")
+    P.js("(v) => THEME.apply(v, {instant: true})", theme)
+    return P
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_range_fill_ratio_uses_min_and_max(env, theme):
+    P = themed(env, theme)
     checked = 0
     for sec in P.js("() => SECS"):
         TS.open_sec(P, sec)
@@ -47,9 +57,10 @@ def test_range_fill_ratio_uses_min_and_max(env):
     P.close()
 
 
-def test_opacity_slider_fill_ends_at_thumb_center(env):
+@pytest.mark.parametrize("theme", THEMES)
+def test_opacity_slider_fill_ends_at_thumb_center(env, theme):
     """在真实像素上量：截图里填充色结束的位置 ≈ 圆点中心（±2px）。"""
-    P = TS.page(env, motion="off")
+    P = themed(env, theme)
     found = False
     for sec in P.js("() => SECS"):
         TS.open_sec(P, sec)
@@ -67,6 +78,7 @@ def test_opacity_slider_fill_ends_at_thumb_center(env):
             }""", [idx, v])
             # 渐变终点写成 calc(8px + (100% - 16px) * --pf)，浏览器解析后应等于圆点中心
             assert "calc" in res["css"] or "px" in res["css"], res
+            assert "calc(" in res["css"] and "var(--p)" not in res["css"], res        # 每套主题都按 --pf 算终点（不是旧的 --p）
             pf = P.js("(i) => +getComputedStyle(document.querySelectorAll('#setbody .rng input')[i].parentElement).getPropertyValue('--pf')", idx)
             end = 8 + (res["w"] - 16) * pf
             assert abs(end - res["thumb"]) < 2, (v, end, res)

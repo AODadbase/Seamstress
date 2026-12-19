@@ -15,9 +15,12 @@ ALLOW = json.load(open(os.path.join(HERE, "ui_token_allow.json"), encoding="utf-
 BASE_PATH = os.path.join(HERE, "ui_token_baseline.json")
 
 ROOT_BLOCK = re.compile(r":root\s*\{.*?\n\}", re.S)
-# R-007 PR A：主题 token 表 = 选择器以 html[data-theme 开头、规则体里只有自定义属性（和 color-scheme）的规则。它们和 :root 一样是"表"，
-# 里面的色值不算裸色；规则体里只要有一条普通样式声明，就不算表、照常计数（防止借主题选择器写裸值）。
-THEME_TABLE = re.compile(r"(?m)^html\[data-theme[^{]*\{((?:\s*(?:(?:--[\w-]+\s*:[^;{}]*|color-scheme\s*:\s*[\w ]+);|/\*(?:[^*]|\*(?!/))*\*/))*\s*)\}")
+# R-007 PR A：主题 token 表 = 选择器**逐字**是下面三个之一（不许逗号、不许后代选择器）、规则体里只有自定义属性（和 color-scheme）的规则。
+# 它们和 :root 一样是"表"，里面的色值不算裸色；选择器多一个字（html[data-theme="ink"] .card、.x, html[data-theme="ink"] …）或者规则体里
+# 有一条普通样式声明，就不算表、照常计数（防止借主题选择器写裸值，reviewer B1）。
+THEME_SELECTORS = (":root", 'html[data-theme="ink"]', 'html[data-theme="blue-white"]')
+_RULE = re.compile(r"([^{}]*)\{([^{}]*)\}")
+_TABLE_BODY = re.compile(r"\s*(?:(?:--[\w-]+\s*:[^;{}]*|color-scheme\s*:\s*[\w ]+);\s*|/\*(?:[^*]|\*(?!/))*\*/\s*)*")
 CSS_VAL = r"[^;}\"'`]*"
 RULES = {
     # font-size: 12px / font: 600 12px/1.2 … 里的像素字号
@@ -28,7 +31,9 @@ RULES = {
     "shadow": re.compile(r"box-shadow\s*:\s*(" + CSS_VAL + r")"),
     "hex": re.compile(r"#[0-9A-Fa-f]{6}\b|#[0-9A-Fa-f]{3}\b(?![\w-])"),
     "deco_as_text": re.compile(r"(?<![\w-])color\s*:\s*var\(--deco\)"),
-    # R-007 PR A：transition / animation 声明里的字面时长（120ms、.25s、1.5s …；0s / 0ms 不算）。时长只能用具名 token（--d-*）
+    # R-007 PR A：transition / animation 声明里的字面时长（120ms、.25s、1.5s …；0s / 0ms 不算）。时长只能用具名 token（--d-*）。
+    # 范围（N10）：只数 CSS（index.html 和 JS 注入的样式文本）里的 transition / animation(-duration/-delay) 声明；
+    # JS 里的 el.style.transition = '…ms'、WAAPI 的 duration: 数字、setTimeout 的字面等待都不在这一条里（那些走 MO.D / tokMs，代码审查管）
     "motion_ms": re.compile(r"(?<![\w-])(?:transition|animation)(?:-(?:duration|delay))?\s*:\s*(" + CSS_VAL + r")"),
 }
 RADIUS_OK = re.compile(r"^(?:\s*(?:0|var\(--r-[\w-]+\)|calc\(var\(--r-[\w-]+\)\s*-\s*\d+px\)|inherit)\s*)+$")
@@ -47,8 +52,21 @@ def sources():
         yield f, s
 
 
+def _selector(raw):
+    return re.sub(r"/\*.*?\*/", "", raw, flags=re.S).strip()
+
+
+def theme_tables(s):
+    """s 里被当成 token 表的规则（re.Match；group(1) = 选择器连同前面的注释 / 空白，group(2) = 规则体）。"""
+    return [m for m in _RULE.finditer(s) if _selector(m.group(1)) in THEME_SELECTORS and _TABLE_BODY.fullmatch(m.group(2))]
+
+
 def strip_theme_tables(s):
-    return THEME_TABLE.sub("", s)
+    out, last = [], 0
+    for m in theme_tables(s):
+        out.append(s[last:m.start()])
+        last = m.end()
+    return "".join(out) + s[last:]
 
 
 def allowed(src, pos):
@@ -120,12 +138,56 @@ def test_theme_key_sets_match():
 
 
 def test_theme_tables_are_only_tables():
-    """被棘轮当成"表"跳过的主题规则里只能有自定义属性：一条普通样式声明都没有（规则体换成别的写法会被照常计数）。"""
-    src = open(HTML, encoding="utf-8").read()
-    tables = THEME_TABLE.findall(src)
-    assert len(tables) >= 3                         # 墨白、蓝白、蓝白顶栏 / 页脚（深底那一组）
-    assert strip_theme_tables("html[data-theme=\"x\"] .a{color:#123456}") != ""
-    assert strip_theme_tables("html[data-theme=\"x\"]{--a:#123456;}").strip() == ""
+    """被棘轮当成"表"跳过的规则：选择器逐字是 :root / html[data-theme="ink"] / html[data-theme="blue-white"]，规则体里只有自定义属性。
+    index.html 里（主 :root 之外）恰好是墨白、蓝白两块（加上 @supports 里那条 :root 缓动）——多一块、少一块都失败。"""
+    src = ROOT_BLOCK.sub("", open(HTML, encoding="utf-8").read(), count=1)
+    sels = [_selector(m.group(1)) for m in theme_tables(src)]
+    assert sorted(s for s in sels if s != ":root") == sorted(['html[data-theme="blue-white"]', 'html[data-theme="ink"]']), sels
+    assert sels.count(":root") <= 1                                   # @supports (linear()) 里的 --ease-spring
+    assert strip_theme_tables('html[data-theme="x"]{--a:#123456;}') != ""   # 不在三个选择器里
+
+
+def _hex_after_strip(css):
+    return len(RULES["hex"].findall(strip_theme_tables(css)))
+
+
+def test_theme_table_exemption_is_exact():
+    """反例：后代选择器、逗号列表（同一行或换行）、规则体里夹普通声明 → 都照常计数；只有三个选择器本身的纯自定义属性规则豁免。"""
+    assert _hex_after_strip('html[data-theme="ink"]{--a:#123456; --b:rgba(0,0,0,.1);}') == 0
+    assert _hex_after_strip('html[data-theme="blue-white"]{color-scheme:light;\n  /* 注释 */ --a:#123456;\n}') == 0
+    assert _hex_after_strip('html[data-theme="ink"] .card{--card-bg:#FF0000;}') == 1                 # 后代选择器
+    assert _hex_after_strip('html[data-theme] .card{--card-bg:#FF0000;}') == 1
+    assert _hex_after_strip('html[data-theme="ink"] .card, .x{--card-bg:#FF0000;}') == 1             # 逗号列表（.x 连格温也命中）
+    assert _hex_after_strip('.x, html[data-theme="ink"]{--card-bg:#FF0000;}') == 1
+    assert _hex_after_strip('.a{color:red}\n.x,\nhtml[data-theme="ink"]{--card-bg:#FF0000;}') == 1   # 逗号换行：行首匹配也不算
+    assert _hex_after_strip('html[data-theme="ink"]{--a:#123456;color:#FF0000}') == 2               # 夹了普通声明：整块不算表
+    assert _hex_after_strip('html[data-theme="ink"] {--a:#123456;}') == 0                           # 选择器和 { 之间的空白无所谓
+
+
+def test_dark_island_rule_has_no_literals_and_only_root_keys():
+    """蓝白"深蓝岛"（顶栏 / 页脚 / 深色浮层）那条规则不是表：只能用 var()（色值都在 --bar-* 里，受键集合和 token_spec 管），
+    重新声明的每个键都是 :root 里已有的 token。"""
+    body = dark_island_decls()
+    assert body, "index.html 里没有蓝白深蓝岛规则"
+    root = root_tokens()
+    assert not [k for k in body if k not in root], [k for k in body if k not in root]
+    lit = {k: v for k, v in body.items() if re.search(r"#[0-9A-Fa-f]{3,8}\b|rgba?\(", v)}
+    assert not lit, lit
+    assert all(body[k] == "var(--bar-%s)" % k[2:] for k in ("--text", "--text-2", "--muted", "--faint", "--line", "--line-strong",
+                                                          "--surface-1", "--surface-2", "--surface-3", "--gwen", "--gwen-hi", "--ok",
+                                                          "--gold", "--gold-hi", "--danger", "--warn"))
+
+
+ISLAND = re.compile(r'html\[data-theme="blue-white"\] :is\(header,footer,[^{]*\)\{(.*?)\}', re.S)
+
+
+def dark_island_decls(src=None):
+    src = src or open(HTML, encoding="utf-8").read()
+    m = ISLAND.search(src)
+    if not m:
+        return {}
+    body = re.sub(r"/\*.*?\*/", "", m.group(1), flags=re.S)
+    return dict((k, v.strip()) for k, v in re.findall(r"(--[\w-]+)\s*:\s*([^;]+);", body))
 
 
 def test_token_spec_covers_theme_keys_and_new_tokens():
@@ -152,7 +214,10 @@ def test_v41_motion_tokens_frozen():
     want = {"--d-exit-page": "110ms", "--d-exit-bar": "120ms", "--d-exit-title": "130ms", "--d-enter-page": "320ms",
             "--d-enter-page-delay": "90ms", "--d-enter-title": "400ms", "--d-enter-title-delay": "120ms",
             "--d-fast": "140ms", "--d-base": "220ms", "--d-sew": "520ms", "--d-link": "1100ms", "--d-link-reveal": "340ms",
-            "--d-breath": "2400ms", "--ease-sew": "cubic-bezier(.6,.1,.3,1)", "--ease-link": "cubic-bezier(.65,0,.35,1)"}
+            "--d-breath": "2400ms", "--ease-sew": "cubic-bezier(.6,.1,.3,1)", "--ease-link": "cubic-bezier(.65,0,.35,1)",
+            # B2（PM / George 12-19 定）：同名不同值的 4 项保持现值（格温动效不变），V4.1 §7 改成写现值；360 / 32 另起新名
+            "--d-slow": "320ms", "--stagger": "40ms", "--ease-out": "cubic-bezier(.23,1,.32,1)", "--ease-exit": "cubic-bezier(.3,0,.8,.15)",
+            "--d-theme": "360ms", "--stagger-card": "32ms"}
     root = root_tokens()
     assert {k: root.get(k, "").strip() for k in want} == want
     # 退出比进入短；进入的延迟 ≥ 退出的一半（V4.1 §7 规则：任何文字都不能有两份同时清晰）

@@ -502,6 +502,13 @@ class CoinHub:
         return self.coins.state_view(cseq)
 
 
+def window_theme(cfg) -> tuple[str, str]:
+    """R-007 PR A：建窗口时用的 (地址后缀 "?theme=…", 原生窗口底色)，按设置里的 ui_theme。格温也带上 "?theme="（空值），
+    这样首帧不会被 localStorage 里别的旧值带偏。"""
+    t = config_mod._clean_general("ui_theme", (getattr(cfg, "general", None) or {}).get("ui_theme", ""))
+    return "?theme=" + t, config_mod.UI_THEME_WINDOW_BG.get(t, config_mod.UI_THEME_WINDOW_BG[""])
+
+
 def ui_dir() -> str:
     return os.path.join(config_mod.resource_dir(), "seamstress", "ui")
 
@@ -1755,8 +1762,11 @@ class App:
         if webview:
             try:
                 # 无边框窗口：不要系统的白色标题栏，顶栏由界面自己画（可拖动，带最小化 / 最大化 / 关闭按钮）
-                self.window = webview.create_window("Seamstress", url, width=1180, height=860,
-                                                    min_size=(960, 680), background_color="#0D1430",
+                # R-007 PR A：首帧按设置里的主题画（打包版 WebView 不一定保留 localStorage）：窗口底色 = 该主题的 --bg，
+                # 地址带上 ?theme=，index.html <head> 里的脚本在第一帧之前就套上 data-theme
+                url_t, bg = window_theme(self.cfg)
+                self.window = webview.create_window("Seamstress", url + url_t, width=1180, height=860,
+                                                    min_size=(960, 680), background_color=bg,
                                                     frameless=True, easy_drag=False)
                 def _shown(*_):
                     if self.window_ok:
