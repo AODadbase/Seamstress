@@ -25,8 +25,10 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import dataclasses
 import functools
 import math
+from typing import Callable
 
 from . import charts, title_visual as V
 from . import report_skin as RS
@@ -68,7 +70,7 @@ LANE_X = (FW + _W["margin"][0] + 3.6) / 2           # 左页边（外框内沿�
 ROW = {"bar_h": 3.0, "bar_dy": .5, "end": 2.7, "end_dy": 1.7, "mark": 3.2, "mark_gap": 5.0, "edge_w": 4.4, "edge_x": FW + 3.0,
        "halo": 1.0, "quiet_at": 3}
 # 页眉旗尾：页眉布不铺到右边，在 cut 处收成本族的旗尾（最远伸到 tip）；织唛整体左移 tag 让出来
-TAIL = {"cut": 532.0, "tip": 543.0, "tag": 12.0}
+TAIL = {"cut": _W["margin"][1] - 4.0, "tip": _W["w"] - 7.0, "tag": 12.0}
 # 评分条 / 行装饰的颜色离金色（「本队该维最高」）太近时改用 ink：OKLab ΔE < de，或色相差 < hue°（REVIEW 必改 6）
 GOLD_NEAR = {"de": .15, "hue": 40.0}
 # 标志性瞬间（动图）：gap = 字标扫完之后停多久再播；tail = 播完之后这一段至少还剩多久；echo_n = 呼应几帧（雷达转回第一名的
@@ -76,8 +78,27 @@ GOLD_NEAR = {"de": .15, "hue": 40.0}
 # 卡停在静态图的落定状态）；rich = 预算放宽（≥ rich_at 字节）时才用的档：更密的帧 + 每次雷达换人都呼应一次（PM 12-19：
 # 只量、不上线，默认预算仍是 1 MB）；pad = 每帧切块四周多带的 u
 SIG = {"gap": 900, "tail": 400, "echo_n": 6,
-       "tiers": ({"m": 14, "step": 70, "echo": "owner"}, {"m": 14, "step": 70, "echo": None}, {"m": 9, "step": 100, "echo": None}, None),
+       "tiers": ({"m": 12, "step": 80, "echo": "owner"}, {"m": 12, "step": 80, "echo": None}, {"m": 8, "step": 120, "echo": None}, None),
        "rich": {"m": 24, "step": 40, "echo": "every"}, "rich_at": 2 * 1024 * 1024, "pad": 2}
+
+
+@dataclasses.dataclass(frozen=True)
+class Moment:
+    """标志性瞬间的协议：charts.sig_plan / _motion_gif / _gif_encode 只认这几个字段（REVIEW 必改 15）。
+    patches(kind, p, scale) → [((x, y) 导出像素, RGB 图)]：kind = "m"（主瞬间）/ "e"（呼应），p ∈ (0, 1) 是进度；
+    返回这一帧相对落定状态改到的几小块。p → 0 / 1 时必须回到落定状态（帧 0 = 静态图，不擦掉重画）。"""
+    tid: str
+    patches: Callable[[str, float, int], list]
+    tiers: tuple
+    rich: dict
+    rich_at: int
+    gap: int
+    tail: int
+    echo_n: int
+    mate: object = None
+
+
+_MOMENT_SIG = ("tiers", "rich", "rich_at", "gap", "tail", "echo_n")
 
 
 def _ease(t: float) -> float:
@@ -131,7 +152,7 @@ def _snap(c: tuple) -> tuple:
 # 默认藏青 = (.248, .076, 270°)。门槛（REVIEW 必改 2）：对默认藏青 ΔE 胜 ≥ .04、负 ≥ .03；不比藏青暗太多（雷达叠图的半透明填充
 # 压在越暗的底上，动图里每帧变化的像素越多、越费字节）；muted 字 ≥ 4.5、曲线和置顶雷达线 ≥ 3（test_contrast_on_diamond_ground）。
 GROUND = {
-    "brocade": {"win": (.262, .118, 263), "lose": (.258, .100, 264)},     # 峡谷之星：织锦的宝蓝——比藏青更饱和、更蓝
+    "brocade": {"win": (.262, .118, 263), "lose": (.258, .108, 264)},     # 峡谷之星：织锦的宝蓝——比藏青更饱和、更蓝
     "linen":   {"win": (.250, .082, 304), "lose": (.250, .066, 296)},     # 灵魂羁绊：染过的亚麻，藏青往绛紫偏
     "kesi":    {"win": (.228, .040, 262), "lose": (.230, .034, 266)},     # 远古之怒：龙袍的石青——发黑的青，橙铜色压在上面最干净
 }
@@ -1187,14 +1208,14 @@ def _twin_moment(cv, tok: dict, hst: _Stage, lane: dict | None, geo: dict | None
     def patches(kind: str, p: float, scale: int) -> list:
         out = []
         ph = round(p * 997) % 2
-        if lane and kind == "e":
-            head = Lh + gap + (Lv + win * .7) * p
+        if lane and kind == "e":                          # 亮段在 p = 1（没有搭档：.8）时整段走出绳尾：播完就是落定状态，不跳
+            head = Lh + gap + (Lv + win) * p
         elif kind == "e":
             head = -1.0
         else:
-            head = (total + win * .55) * _span(p, 0.0, .9 if lane else .7)
+            head = (total + win) * _span(p, 0.0, 1.0 if lane else .8)
         tail = head - win
-        if head > 0 and tail < Lh:                        # 页眉段：绳从右往左走，路程 s 对应 x = hx1 − s
+        if kind == "m" and head > 0 and tail < Lh:        # 页眉段（只有主瞬间走）：绳从右往左走，路程 s 对应 x = hx1 − s
             xa, xb = hx1 - min(head, Lh), hx1 - max(tail, 0.0)
             c = hst.cut((xa, hst.box[1], xb, hst.box[3]))
             if c:
@@ -1395,5 +1416,4 @@ def structure(cv, w: float, h: float, cut: float, tid: str, tok: dict, lose: boo
             return m if m.getbbox() else None
         cv.mark_hold = hold
     if spec:
-        cv.sig = dict({n: SIG[n] for n in ("tiers", "rich", "rich_at", "gap", "tail", "echo_n")}, patches=spec["patches"], tid=tid,
-                      mate=spec.get("mate"))
+        cv.sig = Moment(tid=tid, patches=spec["patches"], mate=spec.get("mate"), **{n: SIG[n] for n in _MOMENT_SIG})
