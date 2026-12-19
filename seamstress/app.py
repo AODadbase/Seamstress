@@ -131,13 +131,17 @@ def ach_api(hof, name: str, a: dict):
     return out
 
 
-def wire_catalog(postgame, lcu=None, app_dir: str | None = None, watcher=None):
+def wire_catalog(postgame, lcu=None, app_dir: str | None = None, watcher=None, debug: bool = False):
     """英雄目录与 items.json（P4c，Amendment 7 / gate P1 + gate P4b 条件 5）：先问 LCU（成功写缓存），否则用缓存。
     目录 → HallOfFame（成就目录、@名字 → @cid）、ach_hidden.configure（五辅助 / 五射手）、赛后 parse 的英雄名；
-    items → ach_hidden 的鞋表。lcu=None = 启动时只读缓存。"""
+    items → ach_hidden 的鞋表。lcu=None = 启动时只读缓存。
+    主线 3 ④c-1：连上客户端时读客户端版本（海克斯计数的「季」在对局详情没取到时用）；debug（调试模式）开着时
+    把候选的增强符文数据表存到 app_dir/debug/augment_tables.json（只在本机，不上传；失败只记日志）。"""
     from . import ach_hidden
     from . import champs as champs_mod
     d = app_dir or config_mod.app_dir()
+    if lcu is not None:
+        wire_augments(lcu, d, debug)
     cat = champs_mod.load(lcu, os.path.join(d, "champions.json"))
     items = champs_mod.load_items(lcu, os.path.join(d, "items.json"))
     ach_hidden.configure(champs=cat if len(cat) else None, items=items)
@@ -146,6 +150,17 @@ def wire_catalog(postgame, lcu=None, app_dir: str | None = None, watcher=None):
         if watcher is not None:
             watcher.champ_names = {cid: cat.name(cid) for cid in cat.ids()}
     return cat, items
+
+
+def wire_augments(lcu, app_dir: str, debug: bool = False) -> None:
+    """④c-1：客户端版本 + 调试模式下存候选增强符文表。任何出错只记日志，不影响英雄目录。"""
+    from . import augments
+    try:
+        augments.read_client_version(lcu)
+        if debug:
+            augments.dump_tables(lcu, os.path.join(app_dir, "debug", augments.DUMP_NAME))
+    except Exception:
+        log.debug("增强符文表 / 客户端版本读取出错", exc_info=True)
 
 
 COIN_APIS = ("coins", "loan_repay")
@@ -577,7 +592,8 @@ class App:
         self.watcher = Watcher(self.cfg, on_phase, self.director.on_moment,
                                lambda d: self.status.update(d), on_loaded,
                                on_postgame=self.postgame.handle,
-                               on_lcu=lambda lcu: wire_catalog(self.postgame, lcu, watcher=self.watcher))
+                               on_lcu=lambda lcu: wire_catalog(self.postgame, lcu, watcher=self.watcher,
+                                                                  debug=bool(self.cfg.general.get("debug_mode"))))
         self.watcher.on_postgame_early = self.postgame.warm      # R211 fix：OP.GG 取数和等对局详情同时进行
         from .riot import LcuClient
         self.party = party_mod.PartySync(self.cfg, self.lib, self.engine, self.director,
