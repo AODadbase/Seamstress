@@ -726,6 +726,19 @@ class App:
             return self._save_settings(None, {parts[1]: {parts[2]: _check_value(parts[2], value, config_mod.DEFAULT_MOMENT.get(parts[2]))}})
         raise ApiError("bad_path")
 
+    def _music_volume_live(self, value) -> float:
+        """R-007 B1（DESIGN-V4 §4）：配乐音量的实时接口。值夹到 0–1，写进内存里的 general.music_volume（audio.py 每轮循环都读它），
+        不落盘（拖动时每秒十几次，落盘交给松手后的 settings_patch）。不是数字 → ApiError("bad_value")。"""
+        try:
+            v = float(value)
+        except (TypeError, ValueError):
+            raise ApiError("bad_value", key="music_volume")
+        if v != v:                          # NaN
+            raise ApiError("bad_value", key="music_volume")
+        v = round(max(0.0, min(1.0, v)), 3)
+        self.cfg.general["music_volume"] = v
+        return v
+
     def _pull_ui_pending(self, timeout: float = 1.0) -> int:
         """2.2 fix（REVIEW-1 S2 / QA-1 #4）：关窗口 / 退出前，把设置页自动保存还没发出去的改动（600ms 防抖内）从界面取过来直接写。
         evaluate_js 放在单独的线程里、最多等 timeout 秒：有的平台 closing 回调占着界面线程，取不到就算了（界面自己还有 pagehide 兜底）。"""
@@ -1051,6 +1064,7 @@ class App:
             return {**self.status, "playing": cur, "paused": self.engine.paused,
                     "pos": round(pos, 2), "dur": round(dur, 2),            # 2.2 配乐屏缝线进度（秒；dur = 0 → 不知道时长）
                     "track": (cur_pb.label if cur_pb and not cur_pb.stopping else "") if cur else "",
+                    "external": bool(cur and cur_pb and getattr(cur_pb, "external", False)),   # R-007 B1：外接播放器时播放条音量禁用
                     "level": round(self.engine.level, 3) if cur else 0,
                     "bpm": round(60 / info["period"]) if info.get("period") and info.get("confidence", 0) >= 1.6 else 0,
                     "waiting": w[0].id if w else "",
@@ -1336,6 +1350,8 @@ class App:
             return self._save_settings(a.get("general"), a.get("moments"))
         if name == "settings_patch":        # 2.2 flow：设置页自动保存，一次只改一个键
             return self._settings_patch(str(a.get("path") or ""), a.get("value"))
+        if name == "music_volume_live":     # R-007 B1：播放条音量拖动中（≤ 每 60ms 一次）只改内存，内置播放器下一轮循环就用上；松手后界面再 settings_patch 落盘
+            return self._music_volume_live(a.get("value"))
         if name == "player_test":
             pid = a.get("player", "netease")
             if pid not in players.PLAYERS:
