@@ -125,13 +125,13 @@ html:not([data-motion=full]) .sw-tabs .patch{transition:none}
 .sw-card.sk{visibility:hidden}
 .sw-msg{position:absolute;left:24px;right:24px;top:40px;display:none;flex-direction:column;align-items:center;gap:12px;text-align:center;color:var(--text-2);font-size:var(--fs-lg);line-height:1.7}
 .sw-msg.on{display:flex}
-.sw-msg p{font-family:var(--chalk-font);max-width:36em}
+.sw-msg p{max-width:36em}   /* PR B2：整句说明不用 --chalk-font（粉笔字子集 wenkai-subset 只有约 180 个字，句子会一半粉笔字一半黑体）；和图鉴页 .cx-msg 同一规则 */
 .sw-msg svg{width:96px;height:96px}
 .sw-btn{height:32px;padding:0 16px;border-radius:var(--r-md);border:1px solid var(--gwen);color:var(--text);font-size:var(--fs-md);transition:background-color var(--d-fast) var(--ease-out)}
 .sw-btn:hover{background:var(--surface-2)}
 .sw-btn.ghost{border-color:var(--line-strong)}
 .sw-banner{display:flex;align-items:center;gap:16px;margin:4px calc(30px - var(--sb, 0px)) 12px 30px;padding:12px 16px;border-radius:var(--r-lg);border:1.5px dashed var(--chalk);background:var(--surface-1)}
-.sw-banner p{flex:1;font-family:var(--chalk-font);color:var(--text-2);font-size:var(--fs-lg);line-height:1.6}
+.sw-banner p{flex:1;color:var(--text-2);font-size:var(--fs-lg);line-height:1.6}
 .sw-banner svg{width:48px;height:48px;flex:none}
 .sw-plain{padding:0 calc(30px - var(--sb, 0px)) 0 30px}   /* --sb = 滚动条占宽（gridFit 写），右边扣掉它才和左边对称 */
 .sw-plain .sw-card{margin:0}
@@ -188,7 +188,7 @@ html:not([data-motion=full]) .sw-tabs .patch{transition:none}
 .sw-lad div span{font-variant-numeric:tabular-nums;margin-left:auto;color:var(--muted)}
 .sw-lad .bdg{--bdg:40px;width:40px;height:40px;display:block}
 .sw-first{margin-top:12px;padding:12px;border-radius:var(--r-md);background:var(--surface-1);font-size:var(--fs-md);color:var(--text-2);line-height:1.6}
-.sw-first .note{font-family:var(--chalk-font);color:var(--chalk)}
+.sw-first .note{color:var(--chalk)}   /* 粉笔色留着，字体回 --sans（同上）；粉笔字只给子集全覆盖的短批注（.sw-sealtxt「封口 · 再解锁 N 个」，五种语言都在子集里，tests/ui/test_b2_pages.py 核对） */
 .sw-first .sw-btn{margin-top:8px}
 .sw-btn.sw-cxgo{margin-top:12px}
 .sw-slim{display:grid;grid-template-columns:32px 1fr auto;gap:4px 8px;align-items:center;margin-top:8px}
