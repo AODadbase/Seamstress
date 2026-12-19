@@ -60,7 +60,16 @@ const CSS = `
 .sw-x{width:32px;height:32px;border-radius:50%;flex:none;color:var(--muted);font-size:var(--fs-xl);display:grid;place-items:center;transition:color var(--d-fast) var(--ease-out),background-color var(--d-fast) var(--ease-out)}
 .sw-x:hover{color:var(--text);background:var(--surface-1)}
 .swp button:focus-visible,.swp select:focus-visible,.swp input:focus-visible,.swp [tabindex]:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
+.sw-trow{display:flex;align-items:flex-end;gap:16px;flex:none;padding-right:24px;min-width:0}
 .sw-tabs{position:relative;display:flex;gap:4px;padding:0 24px;flex:none}
+.sw-trow .sw-tabs{flex:1 1 auto;min-width:0}
+/* 海克斯图鉴入口（codex.js 的子页面）：页签行右端的一个去处，不是页签——文字 + 晶片字形 + ›，悬停变亮 */
+.sw-cxl{flex:none;display:flex;align-items:center;gap:6px;height:32px;margin-bottom:2px;padding:0 10px;border-radius:var(--r-md);border:1px solid var(--line);
+  font-size:var(--fs-md);color:var(--text-2);white-space:nowrap;transition:color var(--d-fast) var(--ease-out),border-color var(--d-fast) var(--ease-out),background-color var(--d-fast) var(--ease-out)}
+.sw-cxl svg{width:16px;height:16px;flex:none;color:var(--metal-prism-lo)}
+.sw-cxl b{font-weight:var(--fw-regular);color:var(--muted)}
+.sw-cxl:hover{color:var(--text);border-color:var(--line-strong);background:var(--surface-1)}
+:lang(zh) .sw-cxl span{letter-spacing:.08em}
 .sw-tabs button{position:relative;z-index:1;height:36px;padding:0 16px;font-size:var(--fs-lg);color:var(--muted);transition:color var(--d-fast) var(--ease-out)}
 :lang(zh) .sw-tabs button{letter-spacing:.15em}
 .sw-tabs button[aria-selected=true]{color:var(--text)}
@@ -322,7 +331,7 @@ function build() {
   <div class="sw-tiers"></div>
   <button class="sw-x" type="button">✕</button>
 </div>
-<div class="sw-tabs" role="tablist"><i class="patch" aria-hidden="true"></i></div>
+<div class="sw-trow"><div class="sw-tabs" role="tablist"><i class="patch" aria-hidden="true"></i></div><button class="sw-cxl" type="button"><svg viewBox="0 0 512 512" aria-hidden="true"></svg><span></span><b aria-hidden="true">›</b></button></div>
 <div class="sw-lace" aria-hidden="true"></div>
 <div class="sw-bar">
   <label class="sw-q"><input type="search" autocomplete="off" spellcheck="false"></label>
@@ -346,7 +355,7 @@ function build() {
 <div class="sw-game" role="dialog" aria-modal="true"><div class="hd"><button class="sw-back" type="button"></button><b></b></div><div class="bd"></div></div>`;
   const q = s => root.querySelector(s);
   els = {head: q('.sw-head'), counts: q('.sw-counts'), hid: q('.sw-hid'), tiers: q('.sw-tiers'), x: q('.sw-head .sw-x'), tabs: q('.sw-tabs'),
-    patch: q('.sw-tabs .patch'), bar: q('.sw-bar'), qin: q('.sw-q input'), cat: q('.sw-cat'), tb: q('.sw-tb'), st: q('.sw-st'), so: q('.sw-so'),
+    patch: q('.sw-tabs .patch'), cxl: q('.sw-cxl'), bar: q('.sw-bar'), qin: q('.sw-q input'), cat: q('.sw-cat'), tb: q('.sw-tb'), st: q('.sw-st'), so: q('.sw-so'),
     count: q('.sw-count'), live: q('.sw-live'), body: q('.sw-body'), scroll: q('.sw-scroll'), banner: q('.sw-banner'), sizer: q('.sw-sizer'),
     grid: q('.sw-grid'), plain: q('.sw-plain'), msg: q('.sw-msg'), veil: q('.sw-veil'), det: q('.sw-detail'), dbd: q('.sw-dbd'),
     dx: q('.sw-detail .sw-x'), edge: q('.sw-detail .edge'), game: q('.sw-game'), gback: q('.sw-game .sw-back'), gtt: q('.sw-game .hd b'), gbd: q('.sw-game .bd')};
@@ -367,6 +376,7 @@ function build() {
     els.tb.append(b);
   }
   els.x.onclick = () => close();
+  els.cxl.onclick = () => { if (W.CODEX) CODEX.open({from: els.cxl}); };
   els.dx.onclick = () => closeDetail();
   els.veil.onclick = () => closeDetail();
   els.gback.onclick = () => closeGame();
@@ -411,6 +421,9 @@ function labels() {
   els.tb.setAttribute('aria-label', t('sw_tier_filter'));
   els.cat.setAttribute('aria-label', t('sw_cat_all')); els.st.setAttribute('aria-label', t('sw_status_all')); els.so.setAttribute('aria-label', t('sw_sort'));
   els.gback.textContent = '‹ ' + t('sw_back');
+  els.cxl.querySelector('span').textContent = t('cx_title');
+  const gid = W.BADGE && BADGE.glyphId ? BADGE.glyphId('kiwi_aug') : null;      // 图鉴的晶片字形（族 kiwi_aug 的占位字形）
+  if (gid && !els.cxl.querySelector('use')) els.cxl.querySelector('svg').innerHTML = `<use href="#${gid}" style="color:currentColor"/>`;
   els.grid.setAttribute('aria-label', t('sw_title'));
 }
 
@@ -986,6 +999,11 @@ async function openAchDetail(o) {
     const r = h('span', 'sw-sizes'); r.innerHTML = sizesSvg(d.sizes); r.setAttribute('aria-label', sizesText(d.sizes));
     els.dbd.append(kv(t('sw_k_sizes'), r));
   }
+  if (/^kiwi_(?:aug|tier_|codex)/.test(String(d.family || '')) && W.CODEX) {      // 「常客 / 图鉴」类成就：去海克斯图鉴看每个海克斯
+    const b = h('button', 'sw-btn ghost', t('cx_open')); b.type = 'button'; b.style.marginTop = '12px';
+    b.onclick = () => { const from = lastCardFocus; closeDetail(); CODEX.open({from: from && from.isConnected ? from : els.cxl}); };
+    els.dbd.append(b);
+  }
   fameFor(d).then(list => {
     if (detailFor !== my || !list.length) return;
     const s = h('div', 'sw-sec', t('sw_titles_from')), l = h('div', 'sw-titles');
@@ -1119,6 +1137,7 @@ async function open(opts = {}) {
 }
 function close(opts = {}) {
   if (!S.open) return;
+  if (cxLayer()) CODEX.close({instant: true});
   closeGame(); if (els.det.classList.contains('on')) { detOpen = false; els.det.classList.remove('on'); els.veil.classList.remove('on'); detailFor = null; }
   S.open = false; S.gen++;
   cells.forEach(c => { if (c._b._rv) c._b._rv(); });
@@ -1136,10 +1155,11 @@ function close(opts = {}) {
 // 焦点陷阱（gate U4 阻塞 3 / PM 终审 §4）：整页与详情抽屉都是 aria-modal；Tab / Shift+Tab 只在最上层里循环，
 // 焦点被点到 / 程序移到最上层之外（底栏、整页下面的歌单）时拉回来。最上层 = "那一局" > 详情抽屉 > 整页。
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),summary,[tabindex]:not([tabindex="-1"])';
-function topLayer() { return els.game.classList.contains('on') ? els.game : detOpen ? els.det : root; }
+const cxLayer = () => (W.CODEX && CODEX.isOpen() ? CODEX.layer() : null);     // 海克斯图鉴子页面（codex.js）开着 = 它是最上层
+function topLayer() { return cxLayer() || (els.game.classList.contains('on') ? els.game : detOpen ? els.det : root); }
 function tabbables(layer) {
   return [...layer.querySelectorAll(FOCUSABLE)].filter(el => el.getClientRects().length && !el.closest('[inert],[hidden]')
-    && (layer !== root || (!els.det.contains(el) && !els.game.contains(el))));
+    && (layer !== root || (!els.det.contains(el) && !els.game.contains(el) && !el.closest('.cxp'))));
 }
 function trapTab(e, layer = topLayer()) {
   const list = tabbables(layer);
@@ -1183,12 +1203,13 @@ function onKey(e) {
   if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) return trapTab(e);
   if (e.key === 'Escape') {                                          // Esc 只关最上层（T24）
     e.preventDefault(); e.stopImmediatePropagation();
+    if (cxLayer()) return CODEX.close();
     if (closeGame()) return;
     if (detOpen) return closeDetail();
     return close();
   }
   if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target.tagName || ''))
-      && !detOpen && !els.game.classList.contains('on')) {
+      && !detOpen && !els.game.classList.contains('on') && !cxLayer()) {
     e.preventDefault(); els.qin.focus(); els.qin.select();
   }
 }
@@ -1202,6 +1223,6 @@ async function openAch(id) {
   await open();
   try { const d = await callApi('ach_get', {id}); openAchDetail(d); } catch (e) {}
 }
-const SW = W.SW = {open, close, isOpen: () => S.open, openTitle, openAch, state: S, tti: 0, lastReveal: null,
+const SW = W.SW = {open, close, isOpen: () => S.open, openTitle, openAch, state: S, tti: 0, lastReveal: null, root: () => root,
   badgeCount: () => (root ? root.querySelectorAll('.sw-grid .bdg-svg').length : 0)};
 }
