@@ -466,7 +466,11 @@ def ping_body(official: bool = False, discord: bool = True) -> dict:
     """relay/src/index.js 的 GET /ping（字段一一对应）。"""
     return {"app": "seamstress-relay", "ok": True, "proto": PROTO, "discord": discord,
             "discord_v": DISCORD_V if discord else 0, "discord_late": 1 if discord else 0, "discord_voice": 1 if discord else 0,
-            "official": bool(discord and official), "setup_v": SETUP_V if discord else 0}
+            "official": bool(discord and official), "setup_v": SETUP_V if discord else 0,
+            **({"official_app_id": OFFICIAL_APP_ID} if discord and official else {})}
+
+
+OFFICIAL_APP_ID = "500000000000000001"
 
 
 class _Resp:
@@ -494,6 +498,7 @@ class FakeHttpRelay:
         self.posts: list = []           # (guild id | "", channel id)
         self.guild_posts: set = set()   # 云端机器人 S4：(服务器, match_id) = Worker 的 dg:<服务器>:<局>
         self.ach_by: dict = {}          # 每条成功的 /discord/post 的 match_id → ach_by_of(包里的 ach_by)（Worker 存在 DO 的 "achby" 键）
+        self.voice: dict = {}           # 2026-12-19：Discord 用户 id → (服务器, 语音频道)（Worker 问 /guilds/<服务器>/voice-states/<用户>）
         self._n = 0
 
     # ---- 模拟 OAuth 回调
@@ -578,11 +583,18 @@ class FakeHttpRelay:
                 gid = self.links.get(auth[5:])
                 if not gid:
                     return _Resp(401, {"error": "bad_link"})
-                if ch not in {c["id"] for c in self.guilds[gid]["channels"]}:
+                in_voice = False
+                uid = str(body.get("voice_user_id") or "")
+                if body.get("voice_first") is True and SNOWFLAKE_RE.match(uid) and self.voice.get(uid, ("", ""))[0] == gid:
+                    ch, in_voice = self.voice[uid][1], True      # 「我所在的语音频道」：Worker 核对过权限的那一路
+                elif ch not in {c["id"] for c in self.guilds[gid]["channels"]}:
                     return _Resp(403, {"error": "channel_not_linked"})
                 self.posts.append((gid, ch))
                 mark(gid)
-                return _Resp(200, {"ok": True, "key": "a" * 24, "message_id": "345678901234567890", "app_id": "500000000000000001"})
+                out = {"ok": True, "key": "a" * 24, "message_id": "345678901234567890", "app_id": "500000000000000001", "channel_id": ch}
+                if in_voice:
+                    out["voice_channel"] = True
+                return _Resp(200, out)
             if not TOKEN_RE.match(auth):
                 return _Resp(401, {"error": "bad_token"})
             # 自带机器人：guild_id 要核对（频道确实在这个服务器里）；云端带 skip 时只影响自己，不核对。

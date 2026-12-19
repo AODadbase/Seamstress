@@ -62,6 +62,7 @@ function reset() {
     guilds: {[OWN]: [{id: GUILD, name: "Tea"}, {id: GUILD2, name: "Other"}]},
     chanStatus: null, send: {status: 200, body: {id: "345678901234567890"}},
     guildInfo: {}, members: {},      // 有了才算权限（/guilds/<id>、/guilds/<id>/members/<bot>）；没有 → 算不出，频道全保留
+    voice: {},                       // 用户 id → 语音状态（/guilds/<id>/voice-states/<用户>）；没有 → 404（不在语音）
   };
 }
 globalThis.fetch = async (url, init = {}) => {
@@ -84,11 +85,15 @@ globalThis.fetch = async (url, init = {}) => {
   if (m && method === "GET") {
     if (api.chanStatus) return J(api.chanStatus, {});
     // 官方机器人只在 GUILD（和 GUILD2）里；别的频道看不到
-    return CH_GUILD[m[1]] ? J(200, {id: m[1], guild_id: CH_GUILD[m[1]], type: m[1] === CH_VOICE ? 2 : 0}) : J(404, {code: 10003});
+    const full = (CHANNELS[CH_GUILD[m[1]]] || []).find(c => c.id === m[1]) || {};
+    return CH_GUILD[m[1]] ? J(200, Object.assign({}, full, {id: m[1], guild_id: CH_GUILD[m[1]], type: m[1] === CH_VOICE ? 2 : 0}))
+                          : J(404, {code: 10003});
   }
   if (/^\/channels\/\d+\/messages$/.test(p)) return J(api.send.status, api.send.body);
   if (/^\/channels\/\d+\/messages\/\d+$/.test(p) && method === "PATCH") return J(200, {});
   if (p === "/users/@me") return J(200, {id: BOT_USER, bot: true});
+  m = p.match(/^\/guilds\/(\d+)\/voice-states\/(\d+)$/);
+  if (m) return api.voice[m[2]] ? J(200, Object.assign({guild_id: m[1], user_id: m[2]}, api.voice[m[2]])) : J(404, {code: 10065});
   m = p.match(/^\/guilds\/(\d+)$/);
   if (m && api.guildInfo[m[1]]) return J(200, api.guildInfo[m[1]]);
   m = p.match(/^\/guilds\/(\d+)\/members\/(\d+)$/);
@@ -561,6 +566,76 @@ await t("channels_filtered_by_bot_permissions", async () => {
   } finally {
     CHANNELS[GUILD] = JSON.parse(saved);
   }
+});
+
+await t("link_post_to_my_voice_channel", async () => {
+  // George 2026-12-19：「我所在的语音频道」→ 在语音里且机器人能发言 → 发到语音频道的聊天；其余情况一律照发原频道，不报错
+  const env = OFFICIAL();
+  const VIEW = 1 << 10, SEND = 1 << 11, ROLE = "777777777777777777", ME = "123456789012345678";
+  api.guildInfo[GUILD] = {id: GUILD, roles: [{id: GUILD, permissions: String(VIEW | SEND)}, {id: ROLE, permissions: "0"}]};
+  api.members[GUILD] = {roles: [ROLE]};
+  const {key} = await link(env);
+  const sentTo = () => calls.filter(c => c.url.endsWith("/messages")).map(c => c.url.split("/channels/")[1].split("/")[0]);
+  const go = async (extra, mid) => { calls = []; const r = await postJ(env, "/discord/post", bundle(Object.assign({match_id: mid}, extra)), "Link " + key);
+                                     return {r, j: await r.json(), to: sentTo()}; };
+  api.voice[ME] = {channel_id: CH_VOICE};
+  let x = await go({voice_first: true, voice_user_id: ME}, "v1");
+  ok(x.r.status === 200 && x.j.channel_id === CH_VOICE && x.j.voice_channel === true && x.to.join() === CH_VOICE, "in voice: " + JSON.stringify(x));
+  ok(calls.some(c => c.url.endsWith(`/guilds/${GUILD}/voice-states/${ME}`)), "asked only the linked guild");
+  // 同一局再发（队友）→ 同一个语音频道去重
+  x = await go({voice_first: true, voice_user_id: ME}, "v1");
+  ok(x.j.dup === true && !x.to.length, "dedup in the voice channel");
+  // 没开这个选项 → 原频道，不查语音
+  x = await go({voice_user_id: ME}, "v2");
+  ok(x.j.channel_id === CH && !x.j.voice_channel && !calls.some(c => c.url.includes("voice-states")), "option off");
+  // 不在语音（404）→ 原频道
+  delete api.voice[ME];
+  x = await go({voice_first: true, voice_user_id: ME}, "v3");
+  ok(x.r.status === 200 && x.j.channel_id === CH && x.to.join() === CH, "not in voice → fallback");
+  // 用户 id 不是雪花 → 不查，原频道
+  for (const [i, bad] of ["abc", "1".repeat(30), 12, null, "../x"].entries()) {
+    x = await go({voice_first: true, voice_user_id: bad}, "v4" + i);
+    ok(x.r.status === 200 && x.j.channel_id === CH && !calls.some(c => c.url.includes("voice-states")), "bad user id " + bad);
+  }
+  // 在另一个服务器的语音里（Discord 回的频道不在这个服务器）→ 原频道
+  api.voice[ME] = {channel_id: CH_OTHER};
+  x = await go({voice_first: true, voice_user_id: ME}, "v5");
+  ok(x.j.channel_id === CH && x.to.join() === CH, "voice channel outside the linked guild");
+  // 机器人在语音频道里不能发言 → 原频道
+  api.voice[ME] = {channel_id: CH_VOICE};
+  const saved = JSON.stringify(CHANNELS[GUILD]);
+  CHANNELS[GUILD].find(c => c.id === CH_VOICE).permission_overwrites = [{id: GUILD, type: 0, allow: "0", deny: String(SEND)}];
+  try {
+    x = await go({voice_first: true, voice_user_id: ME}, "v6");
+    ok(x.j.channel_id === CH && x.to.join() === CH, "no send permission in voice → fallback");
+  } finally { CHANNELS[GUILD] = JSON.parse(saved); }
+  // 权限算不出来（读不到机器人成员）→ 不冒险，原频道（先过一分钟：Link 每把 key 每分钟 10 条）
+  now += 61000;
+  delete api.members[GUILD];
+  x = await go({voice_first: true, voice_user_id: ME}, "v7");
+  ok(x.j.channel_id === CH && x.to.join() === CH, "unknown permissions → fallback " + JSON.stringify(x.j) + JSON.stringify(calls.map(c => c.url)));
+});
+
+await t("link_voice_target_not_for_channel_locked_keys", async () => {
+  // /连接软件 拿到的 key 绑死在发命令的频道：不改发到语音
+  const env = OFFICIAL();
+  const ME = "123456789012345678";
+  api.guildInfo[GUILD] = {id: GUILD, roles: [{id: GUILD, permissions: String((1 << 10) | (1 << 11))}]};
+  api.members[GUILD] = {roles: []};
+  api.voice[ME] = {channel_id: CH_VOICE};
+  const key = "c".repeat(32);
+  await env.DISCORD.get("link:" + key).fetch(new Request("https://do/link", {method: "POST", body: JSON.stringify({guild_id: GUILD, guild_name: "Tea", channel_id: CH})}));
+  calls = [];
+  const r = await postJ(env, "/discord/post", bundle({voice_first: true, voice_user_id: ME}), "Link " + key);
+  const j = await r.json();
+  ok(r.status === 200 && j.channel_id === CH && !calls.some(c => c.url.includes("voice-states")), JSON.stringify(j));
+});
+
+await t("ping_gives_the_official_app_id", async () => {
+  const p = await (await get(OFFICIAL(), "/ping")).json();
+  ok(p.official_app_id === OFF_APP, JSON.stringify(p));
+  const q = await (await get({DISCORD: makeNs()}, "/ping")).json();
+  ok(!("official_app_id" in q), "self-hosted relay has none");
 });
 
 process.stdout.write(JSON.stringify({pass, fail}));

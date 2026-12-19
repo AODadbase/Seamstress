@@ -83,6 +83,9 @@ DEFAULT_GENERAL = {
     # 云端机器人 S4：所选频道所在服务器的 id（发战报时带给中转，中转记 dg:<服务器>:<局>，同一服务器里云端机器人让路）
     "discord_guild_id": "",       # 自带机器人
     "discord_official_guild_id": "",   # 官方机器人（中转按 Link key 自己也知道，这里只是一并带上）
+    # George 2026-12-19：官方机器人「我所在的语音频道」：True = 发帖时你在这个服务器的语音里 → 发到那个语音频道的聊天；
+    # 不在语音里 / 查不到 → 发到 discord_official_channel_id（这时它是"不在语音时发到"的那个频道）。要知道你的 Discord 用户 ID（voice_user_id）
+    "discord_official_voice_first": False,
     "discord_split_v": 0,         # 1 = 老配置已按上面拆分过（官方模式时的 discord_channel_* 挪到 discord_official_*）
     # 2.2 fix R2-S3：官方中转上线后，对"用自己的中转"的人提示一次"改回官方 / 保留"。记下已经问过的官方地址（换了地址会再问一次）
     "relay_off_asked": "",
@@ -178,7 +181,8 @@ NEW_GENERAL_KEYS_2_2 = ("title_frame", "manage_hint_v",
                         # 2.2 flow：官方中转 / 官方机器人
                         "relay_mode", "discord_link_key", "discord_guild_name", "discord_channel_name",
                         "discord_official_channel_id", "discord_official_channel_name", "discord_official_guild_name",
-                        "discord_split_v", "relay_off_asked", "discord_guild_id", "discord_official_guild_id")
+                        "discord_split_v", "relay_off_asked", "discord_guild_id", "discord_official_guild_id",
+                        "discord_official_voice_first")
 # 2.1.4（R214）：AI 赛后语音（ai_deepseek_model 是隐藏的，不在设置页）
 NEW_GENERAL_KEYS_2_1_4 = ("voice_engine_mode", "ai_deepseek_key", "ai_azure_key", "ai_azure_region", "ai_azure_voice",
                           "ai_daily_cap")
@@ -537,7 +541,7 @@ def _clean_general(k: str, v):
         return v if v in ("auto", "zh", "en") else "auto"
     if k in ("voice_user_id", "voice_name"):
         return str(v or "").strip()[:300]
-    if k in ("voice_enabled", "report_ai_comments"):
+    if k in ("voice_enabled", "report_ai_comments", "discord_official_voice_first"):
         return bool(v)
     if k == "voice_engine_mode":                          # R214
         return v if v in ("classic", "ai") else "classic"

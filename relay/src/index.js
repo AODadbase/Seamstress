@@ -18,7 +18,9 @@ export default {
                                        discord_voice: env.DISCORD ? 1 : 0, discord_gif: env.DISCORD ? 1 : 0,
                                        // 2.2 flow：official = 这个中转配了官方机器人（/discord/official/*、Authorization: Link）；
                                        // setup_v = 有 /discord/setup（自带机器人一步连接）
-                                       official: officialOn(env), setup_v: env.DISCORD ? SETUP_V : 0}),
+                                       official: officialOn(env), setup_v: env.DISCORD ? SETUP_V : 0,
+                                       // 2026-12-19：官方应用 id（公开信息，邀请链接里本来就有）：软件用它向本机 Discord 问"你是谁"
+                                       ...(officialOn(env) && SNOWFLAKE_RE.test(String(env.OFFICIAL_APP_ID || "")) ? {official_app_id: String(env.OFFICIAL_APP_ID)} : {})}),
         {headers: {"content-type": "application/json"}});
     }
     if (url.pathname.startsWith("/discord/")) return discordRoute(req, env, url);
@@ -485,10 +487,15 @@ async function postReport(req, env, url) {
   if (raw.length > POST_MAX) return jres({error: "too_large"}, 413);
   let d;
   try { d = JSON.parse(raw); } catch (e) { return jres({error: "bad_json"}, 400); }
-  const channel = String(d.channel_id || "");
+  let channel = String(d.channel_id || "");
   if (!SNOWFLAKE_RE.test(channel)) return jres({error: "bad_channel"}, 400);
   if (!d.message || typeof d.message !== "object" || !Array.isArray(d.players) || d.players.length > PLAYERS_MAX) return jres({error: "bad_payload"}, 400);
+  let inVoice = false;
   if (link) {                                             // Link：只能发到这个 key 绑定的服务器里的频道
+    // George 2026-12-19：「我所在的语音频道」：发帖人此刻在这个服务器的语音里、机器人在那儿能发言 → 改发到语音频道自带的文字聊天；
+    // 否则（不在语音 / 查不到 / 没权限 / key 绑死在一个频道）照发到原来选的频道，不报错。
+    const vc = await voiceChannelOf(env, auth, link, d);
+    if (vc) { channel = vc; inVoice = true; }
     const bad = await linkChannel(env, auth, link, channel);
     if (bad) return bad;
     // 2.2 fix B2：只放行战报用得到的组件结构、强制不提及、去掉链接；按 key / 服务器限流
@@ -587,7 +594,8 @@ async function postReport(req, env, url) {
   const msg = await r.json().catch(() => ({}));
   if (SNOWFLAKE_RE.test(String(msg.id || ""))) await storeCall(env, "g:" + key, "/msg", {channel, id: String(msg.id)});
   if (guildMark && !skipIfGuild) await storeCall(env, guildMark, "/claim", {hours: DEDUP_HOURS});   // S4：这个服务器里已经有一份了
-  const out = {ok: true, key, message_id: String(msg.id || ""), app_id: appId, edit: true};
+  const out = {ok: true, key, message_id: String(msg.id || ""), app_id: appId, edit: true, channel_id: channel};
+  if (inVoice) out.voice_channel = true;
   if (!endpointSet) out.endpoint_set = false;
   return jres(out);
 }
@@ -613,6 +621,31 @@ async function linkOf(env, key) {
   if (!j || !SNOWFLAKE_RE.test(String(j.guild_id || ""))) return null;
   return {key, guild_id: String(j.guild_id), guild_name: String(j.guild_name || ""),
           channel_id: SNOWFLAKE_RE.test(String(j.channel_id || "")) ? String(j.channel_id) : ""};
+}
+
+// George 2026-12-19：Link 发帖带 voice_first: true + voice_user_id（雪花）→ 这个用户此刻在 key 绑定的服务器里的哪个语音频道
+// （GET /guilds/<服务器>/voice-states/<用户>，只查这一个服务器）→ 语音 / 舞台频道的 id；官方机器人在那儿看得到、能发消息才算。
+// 任何一步不行（不在语音 404、频道不在这个服务器、权限算不出来或不够、key 是 /连接软件 绑死在一个频道的）→ ""（调用方照发原频道）。
+async function voiceChannelOf(env, auth, link, d) {
+  if (d.voice_first !== true || link.channel_id) return "";
+  const uid = String(d.voice_user_id || "");
+  if (!SNOWFLAKE_RE.test(uid)) return "";
+  try {
+    const r = await fetch(`${DISCORD_API}/guilds/${link.guild_id}/voice-states/${uid}`, {headers: {Authorization: auth}});
+    if (!r.ok) return "";
+    const vs = await r.json().catch(() => null);
+    const vc = String((vs || {}).channel_id || "");
+    if (!SNOWFLAKE_RE.test(vc)) return "";
+    if (vs.guild_id != null && String(vs.guild_id) !== link.guild_id) return "";
+    const [c, perms] = await Promise.all([fetch(`${DISCORD_API}/channels/${vc}`, {headers: {Authorization: auth}}),
+                                          botPerms(auth, link.guild_id)]);
+    if (!c.ok) return "";
+    const ch = await c.json().catch(() => null);
+    if (!ch || String(ch.guild_id || "") !== link.guild_id || ![2, 13].includes(Number(ch.type))) return "";
+    if (!perms || perms.base == null || !canSend(perms, link.guild_id, ch)) return "";   // 算不出权限也不冒险：退回原频道
+    await storeCall(env, "chg:" + vc, "/chg", {guild_id: link.guild_id, ms: CHG_TTL_MS});
+    return vc;
+  } catch (e) { return ""; }
 }
 
 // 频道 → 服务器（"chg:<频道>" 缓存 1 天；没缓存 → 用调用者的 token GET /channels/<id>）；不知道 → ""（S4 用，失败不影响发帖）

@@ -516,3 +516,32 @@ def test_import_link_backend_errors_become_plain_words(env):
     assert b["code"] == "sync_busy" and "正在同步" in b["msg"]
     assert P.js("() => typeof PLBasket.importLink === 'function' && PLBasket.importLink === importLink")
     P.close()
+
+
+def test_official_voice_channel_option_and_fallback(env):
+    """George 2026-12-19：下拉多一项「我所在的语音频道」；选了 → 存 discord_official_voice_first，下面多一行"不在语音里时发到"
+    （还是 discord_official_channel_id）；再选回普通频道 → 关掉、那一行消失。"""
+    P = F.page(env)
+    TS.open_sec(P, "report")
+    P.p.click("#setbody .fx-opt[data-m=official]")
+    P.p.click("#setbody .fx-offbox .btn.fill")
+    P.p.wait_for_selector("#setbody .fx-offbox select", timeout=8000)
+    sel = "#setbody .fx-offbox .fx-ch > .inl select"
+    opts = P.js(f"() => [...document.querySelectorAll('{sel} option')].map(o => o.value)")
+    assert opts[1] == "__voice__"                                                    # 紧跟在占位项后面
+    assert P.js("() => document.querySelector('#setbody .fx-offbox .fx-ch-fb')") is None
+    P.p.select_option(sel, "__voice__")
+    assert wait_patch(P, "general.discord_official_voice_first", True)
+    P.p.wait_for_selector("#setbody .fx-offbox .fx-ch-fb select")
+    assert P.js(f"() => document.querySelector('{sel}').value") == "__voice__"
+    fb = P.js("() => [...document.querySelectorAll('#setbody .fx-offbox .fx-ch-fb select option')].map(o => o.value)")
+    assert "__voice__" not in fb and "c1" in fb
+    assert P.js("() => document.querySelector('#setbody .fx-offbox .fx-ch-fb select').value") == "c2"   # 之前自动选的频道当退路
+    P.p.select_option("#setbody .fx-offbox .fx-ch-fb select", "c1")
+    assert wait_patch(P, "general.discord_official_channel_id", "c1")
+    assert "不在语音里时发到" in P.js("() => document.querySelector('#setbody .fx-offbox .fx-ch').innerText")
+    P.p.select_option(sel, "c2")
+    assert wait_patch(P, "general.discord_official_voice_first", False)
+    P.p.wait_for_function("() => !document.querySelector('#setbody .fx-offbox .fx-ch-fb')")
+    assert not P.dialogs and not P.errs
+    P.close()
