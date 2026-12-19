@@ -194,12 +194,16 @@ M.update({
 # 海克斯大乱斗
 "kiwi_wins": "seam-party-popper", "kiwi_mvp": "seam-electric-guitar", "kiwi_penta": "seam-balloons", "kiwi_streak_3": "seam-chain",
 "kiwi_dmg_80k": "seam-plug",
+# ④c-1 海克斯成就（seamstress/ach_expand3.py 的 PENDING_ROWS：图标先进来，条目随后由 ach_expand3 从 PENDING_ROWS 换进 ROWS）
+"kiwi_aug_collect": "seam-postage-stamp", "kiwi_aug_same": "seam-two-tees", "kiwi_aug_loyal": "seam-diamond-ring",
+"hx_kiwi_four_same": "seam-four-tees", "kiwi_three_win": "seam-traffic-light",
 })
 
 # ---------------------------------------------------------------------------------------------------------------
 # PR 71（成就扩充 ④b）的 38 个新族：全部自绘（tools/hof_glyphs_seam.py 的 PR 71 段），没有 game-icons 部件，也不用系列标记。
 # 立意按解锁条件选、一族一件物件（PR 70 盲测第 1 轮的教训：小角标在 40px 读不出来）。第 2 轮按 ④b r2 盲测换了 16 个物件、重画 3 个（火把 / 翻饼锅 / 飞走的钱），等 r3 盲测。
 # 第 6 轮按 ④b r5 盲测换了 7 个物件（翻饼锅→方向盘、龙→龙头、弹簧顶球→篮球、蔫花→电池、双人锯→手锯、空碗→鱼骨、系结剑→炸弹）。
+# ④c 按 ④b r6 盲测：保龄球 / 龙头 / 火炬重画剪影，长翅膀的钱→飞走的鸭子、躺椅→床。
 M.update({
 # 排位
 "rk_games": "seam-compass", "rk_wins": "seam-chequered-flag", "rk_mvp": "seam-foam-finger", "rk_streak": "seam-torch",
@@ -212,7 +216,7 @@ M.update({
 "rep_wire": "seam-paper-plane", "rep_seesaw": "seam-hand-saw", "rep_abyss": "seam-pit-ladder", "rep_rise": "seam-basketball",
 "rep_all_round": "seam-barrel", "rep_score_95": "seam-gem", "rep_crush": "seam-flat-iron",
 # 惨剧 / 行为
-"rs_throw": "seam-winged-coin", "rs_lucky_win": "seam-deck-chair", "rs_lane_bully": "seam-bat", "rs_again": "seam-boomerang",
+"rs_throw": "seam-flying-duck", "rs_lucky_win": "seam-bed", "rs_lane_bully": "seam-bat", "rs_again": "seam-boomerang",
 "rs_dragon_gone": "seam-dragon-head", "rs_first_in": "seam-bugle", "rs_first_in_3x": "seam-bowling", "rs_nemesis": "seam-shark-fin",
 "rs_grey": "seam-tv-set", "rs_fb_then": "seam-low-battery", "rs_loss_mvp": "seam-sinking-ship", "rs_cs_behind": "seam-fishbone",
 "rs_button_mash": "seam-joystick", "rs_no_ult": "seam-bomb",
