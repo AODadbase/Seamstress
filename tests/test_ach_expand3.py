@@ -130,7 +130,8 @@ def test_season_table_override(monkeypatch):
     monkeypatch.setattr(AUG, "SEASONS", (("15.20", "16.3", "2026-winter"),))
     assert AUG.season_of("16.2.7") == "2026-winter" and AUG.season_of("15.24") == "2026-winter"
     p, g, _ = game(me=[1, 2, 3], version="16.2.1")
-    assert X3.advance({}, p, g)["cur"] == "2026-winter"
+    st = {"kx": X3.advance({}, p, g)}
+    assert st["kx"]["cur"] == "16.2" and X3.current_season(st) == "2026-winter"     # 存补丁，季现算
 
 
 def test_game_version_sources(monkeypatch):
@@ -138,8 +139,8 @@ def test_game_version_sources(monkeypatch):
     assert X3.game_version(g) == VER
     p, g, _ = game(me=[1, 2, 3], version=None)
     assert X3.game_version(g) == "" and X3.season_of_game(g, {}) == ""
-    assert X3.advance({}, p, g) == {"cur": "", "s": {}}                          # 季认不出、存档里也没有 → 不记
-    assert X3.season_of_game(g, {"kx": {"cur": "16", "s": {"16": {}}}}) == "16"  # 存档里最近一季
+    assert X3.advance({}, p, g) == {"cur": "", "v": {}}                          # 版本认不出、存档里也没有 → 不记
+    assert X3.season_of_game(g, {"kx": {"cur": "16.3", "v": {"16.3": {"1": {"n": 1}}}}}) == "16"  # 存档里最近一局的补丁
     AUG.set_client_version("17.2.600.1")
     assert X3.game_version(g) == "17.2.600.1" and X3.season_of_game(g, {}) == "17"
 
@@ -159,43 +160,74 @@ def test_advance_counts_picks_and_wins_and_is_pure():
     st["kx"] = X3.advance(st, p, g)
     p, g, _ = game(me=[10, 40, 50, 60], win=False)
     nxt = X3.advance(st, p, g)
-    assert st["kx"] == {"cur": "16", "s": {"16": {"10": {"n": 1, "w": 1}, "20": {"n": 1, "w": 1}, "30": {"n": 1, "w": 1}}}}
-    assert nxt["s"]["16"]["10"] == {"n": 2, "w": 1} and len(nxt["s"]["16"]) == 6
+    assert st["kx"] == {"cur": "16.24", "v": {"16.24": {"10": {"n": 1, "w": 1}, "20": {"n": 1, "w": 1}, "30": {"n": 1, "w": 1}}}}
+    assert nxt["v"]["16.24"]["10"] == {"n": 2, "w": 1} and len(nxt["v"]["16.24"]) == 6
     json.dumps(nxt)                                                              # 能存盘
 
 
 def test_advance_ignores_other_modes_remakes_and_empty():
-    st = {"kx": {"cur": "16", "s": {"16": {"10": {"n": 1, "w": 1}}}}}
+    st = {"kx": {"cur": "16.24", "v": {"16.24": {"10": {"n": 1, "w": 1}}}}}
     for kw in ({"mode": "ARAM"}, {"mode": "CLASSIC"}, {"surrender": True}, {}):
         p, g, _ = game(me=[] if not kw else [10, 11, 12], **kw)
         assert X3.advance(st, p, g) == st["kx"], kw
 
 
 def test_advance_bounds(monkeypatch):
+    monkeypatch.setattr(X3, "PATCHES_KEEP", 3)
     st = {}
-    for i, ver in enumerate(("13.1", "14.1", "15.1", "16.1", "14.2")):
+    for i, ver in enumerate(("13.1", "14.1", "15.1", "16.1", "14.1")):
         p, g, _ = game(me=[100 + i, 200, 300], version=ver)
         st["kx"] = X3.advance(st, p, g)
-    assert list(st["kx"]["s"]) == ["15", "16", "14"] and st["kx"]["cur"] == "14"   # 最多 3 季，最早用过的先丢
-    monkeypatch.setattr(X3, "IDS_PER_SEASON", 5)
+    assert list(st["kx"]["v"]) == ["15.1", "16.1", "14.1"] and st["kx"]["cur"] == "14.1"   # 最多 N 个补丁，最早用过的先丢
+    monkeypatch.setattr(X3, "IDS_PER_PATCH", 5)
     p, g, _ = game(me=[1, 2, 3, 4])
     a = X3.advance({}, p, g)
     p, g, _ = game(me=[1, 5, 6, 7])
     a = X3.advance({"kx": a}, p, g)
-    assert set(a["s"]["16"]) == {"1", "2", "3", "4", "5"} and a["s"]["16"]["1"]["n"] == 2   # 满了：新的不记，老的照加
-    big = {"kx": {"cur": "16", "s": {"16": {str(i): {"n": i, "w": 0} for i in range(1, 20)}}}}
-    assert set(X3._kx(big)["s"]["16"]) == {"15", "16", "17", "18", "19"}         # 坏存档超上限：留选得最多的
-    assert X3._kx({"kx": {"s": {"16": {"9": {"n": 10 ** 12, "w": 10 ** 12}}}}})["s"]["16"]["9"] == {"n": X3.CAP, "w": X3.CAP}
+    assert set(a["v"]["16.24"]) == {"1", "2", "3", "4", "5"} and a["v"]["16.24"]["1"]["n"] == 2   # 满了：新的不记，老的照加
+    big = {"kx": {"cur": "16.24", "v": {"16.24": {str(i): {"n": i, "w": 0} for i in range(1, 20)}}}}
+    assert set(X3._kx(big)["v"]["16.24"]) == {"15", "16", "17", "18", "19"}     # 坏存档超上限：留选得最多的
+    assert X3._kx({"kx": {"v": {"16.24": {"9": {"n": 10 ** 12, "w": 10 ** 12}}}}})["v"]["16.24"]["9"] == {"n": X3.CAP, "w": X3.CAP}
 
 
 def test_corrupt_saves():
-    for bad in (None, [], "x", {"s": [1]}, {"s": {"16": [1]}}, {"s": {"": {}, "x" * 40: {}}}, {"cur": 5, "s": None}):
-        assert X3._kx({"kx": bad}) == {"cur": "", "s": {}}, bad
-    a = X3._kx({"kx": {"cur": "nope", "s": {"16": {"12": {"n": "3", "w": 9}, "-4": {"n": 1}, "abc": {"n": 1}, "0": {"n": 1},
-                                                    "13": {"n": 0, "w": 0}, "14": "x", "15": {"n": float("inf")}}}}})
-    assert a == {"cur": "16", "s": {"16": {"12": {"n": 3, "w": 3}}}}             # w ≤ n；cur 不在存档里 → 最近一季
+    for bad in (None, [], "x", {"v": [1]}, {"v": {"16.24": [1]}}, {"v": {"": {}, "x" * 40: {}, "16.024": {}, "16": {}}},
+                {"cur": 5, "v": None}, {"s": [1]}, {"s": {"": {}, "x" * 40: {}, "abc": {"1": {"n": 1}}}}):
+        assert X3._kx({"kx": bad}) == {"cur": "", "v": {}}, bad
+    a = X3._kx({"kx": {"cur": "nope", "v": {"16.24": {"12": {"n": "3", "w": 9}, "-4": {"n": 1}, "abc": {"n": 1}, "0": {"n": 1},
+                                                       "13": {"n": 0, "w": 0}, "14": "x", "15": {"n": float("inf")}}}}})
+    assert a == {"cur": "16.24", "v": {"16.24": {"12": {"n": 3, "w": 3}}}}       # w ≤ n；cur 不在存档里 → 最近的补丁
     p, g, _ = game(me=[12])
-    assert X3.advance({"kx": "garbage"}, p, g)["s"]["16"] == {"12": {"n": 1, "w": 1}}
+    assert X3.advance({"kx": "garbage"}, p, g)["v"]["16.24"] == {"12": {"n": 1, "w": 1}}
+
+
+def test_legacy_season_format_migrates(monkeypatch):
+    """2.3.0 / 2.3.1 存的是 {"s": {季 key: {...}}}：季表里的 key → 那一行的起始补丁，纯大版本号 → "N.0"；和新格式的同一补丁合并。"""
+    monkeypatch.setattr(AUG, "SEASONS", (("16.24", None, "k16.24"),))
+    old = {"cur": "k16.24", "s": {"16": {"5": {"n": 2, "w": 1}}, "k16.24": {"7": {"n": 3, "w": 2}, "8": {"n": 1, "w": 0}}},
+           "v": {"16.24": {"7": {"n": 1, "w": 1}}}}
+    a = X3._kx({"kx": old})
+    assert a["cur"] == "16.24"
+    assert a["v"]["16.24"] == {"7": {"n": 4, "w": 3}, "8": {"n": 1, "w": 0}} and a["v"]["16.0"] == {"5": {"n": 2, "w": 1}}
+    st = {"kx": old}
+    assert X3.season_counts(st)["7"] == {"n": 4, "w": 3} and X3.current_season(st) == "k16.24"
+    p, g, _ = game(me=[7])
+    nxt = X3.advance(st, p, g)
+    assert "s" not in nxt and nxt["v"]["16.24"]["7"] == {"n": 5, "w": 4}            # 写回就是新格式
+
+
+def test_season_table_change_regroups_recorded_games(monkeypatch):
+    """季按补丁现算：季表补一行，已经记下的局自动归到新的季。"""
+    monkeypatch.setattr(AUG, "SEASONS", ())
+    st = {}
+    for ver, ids in (("16.10.1", [1, 2]), ("16.12.1", [1, 3]), ("16.24.1", [4])):
+        p, g, _ = game(me=ids, version=ver)
+        st["kx"] = X3.advance(st, p, g)
+    assert list(X3.seasons(st)) == ["16"] and X3.season_counts(st, "16")["1"]["n"] == 2
+    monkeypatch.setattr(AUG, "SEASONS", (("16.10", "16.23", "k16.10"), ("16.24", None, "k16.24")))
+    assert list(X3.seasons(st)) == ["k16.10", "k16.24"]
+    assert X3.season_counts(st, "k16.10") == {"1": {"n": 2, "w": 2}, "2": {"n": 1, "w": 1}, "3": {"n": 1, "w": 1}}
+    assert X3.current_season(st) == "k16.24" and meta("kiwi_aug_collect", st) == 1
 
 
 # ---------------------------------------------------------------- 5 条成就
@@ -211,7 +243,7 @@ def test_collect_counts_distinct_in_current_season():
     assert meta("kiwi_aug_collect", st) == 12
     p, g, _ = game(me=[1, 2, 3], version="17.1")                                  # 新的一季从 0 数
     st["kx"] = X3.advance(st, p, g)
-    assert meta("kiwi_aug_collect", st) == 3 and len(X3.season_counts(st, "16")) == 12
+    assert meta("kiwi_aug_collect", st) == 3 and len(X3.season_counts(st, "16")) == 12 and X3.current_season(st) == "17"
     assert meta("kiwi_aug_collect", {}) == 0
 
 
@@ -309,10 +341,18 @@ WANT = {   # id → (档位, 隐藏, 门槛, 计数项)
 }
 
 
+SEASON_WANT = {   # ④c-2：季表 1 行（k16.24）→ 11 条
+    **{f"kiwi_tier_k16_24_{r}_{i + 1}": (r, False, n, f"kiwi_tier_k16_24_{r}")
+       for r in ("silver", "gold", "prism") for i, n in enumerate((5, 25, 100))},
+    "kiwi_codex_k16_24_10": ("gold", False, 10, "kiwi_codex_k16_24"),
+    "kiwi_codex_k16_24_30": ("prism", False, 30, "kiwi_codex_k16_24"),
+}
+
+
 def test_catalog_rows(cat):
-    assert set(X3.IDS) == set(WANT)
-    assert {e["id"] for e in cat.entries if e["src"] == "S.6"} == set(WANT)
-    for aid, (rar, hid, need, counter) in WANT.items():
+    assert set(X3.IDS) == set(WANT) | set(SEASON_WANT) and len(SEASON_WANT) == 11
+    assert {e["id"] for e in cat.entries if e["src"] == "S.6"} == set(WANT) | set(SEASON_WANT)
+    for aid, (rar, hid, need, counter) in {**WANT, **SEASON_WANT}.items():
         e = cat.get(aid)
         assert (e["rarity"], e["rarity0"], e["hidden"], e["need"], e["counter"]) == (rar, rar, hid, need, counter), aid
         assert (e["mode"], e["sub"], e["stateless"], e["beyond"], e["roast"], e["kind"]) == \
@@ -321,7 +361,7 @@ def test_catalog_rows(cat):
         assert "海克斯大乱斗" in e["dzh"] and "ARAM: Mayhem" in e["den"], aid
     assert A.HIDDEN_LIST >= {"hx_kiwi_four_same"} and "kiwi_three_win" not in A.HIDDEN_LIST
     src = A.counter_sources()
-    assert all(cat.get(a)["counter"] in src for a in WANT)
+    assert all(cat.get(a)["counter"] in src for a in {**WANT, **SEASON_WANT})
     own = set(X3.COUNTERS) | set(X3.SPECIAL) | set(X3.META)
     from seamstress import ach_expand as X, ach_expand2 as X2
     old = set(T.COUNTERS) | set(T.COUNTERS_V2) | set(T.SPECIAL) | set(T.META) | set(A.H.SPECIAL) | set(A.H.META) \
@@ -330,12 +370,24 @@ def test_catalog_rows(cat):
     assert not own & old
     fam = [e["id"] for e in sorted((e for e in cat.entries if e["family"] == "kiwi_aug_collect"), key=lambda e: e["tier"])]
     assert fam == ["kiwi_aug_collect_10", "kiwi_aug_collect_100"]
+    fam = [(e["id"], e["tier"], e["tiers"]) for e in cat.entries if e["family"] == "kiwi_tier_prism@k16_24"]
+    assert sorted(fam) == [(f"kiwi_tier_k16_24_prism_{i}", i, 3) for i in (1, 2, 3)]                # 一季一族，三级
+    e = cat.get("kiwi_tier_k16_24_gold_2")
+    assert (e["zh"], e["en"]) == ("金光常客 II · 16.24", "Gold Regular II · 16.24")
+    assert e["dzh"] == "海克斯大乱斗 16.24 期累计选 25 次黄金海克斯"
 
+
+def test_season_rows_follow_season_table():
+    rows = X3.season_rows((("16.24", "17.4", "k16.24"), ("17.5", None, "k17.5"), ("bad",), ("x", None, "z"), ("17.9", None, "")))
+    assert len(rows) == 22 and {r[0] for r in rows} >= {"kiwi_tier_k17_5_silver_1", "kiwi_codex_k17_5_30"}
+    assert all(r[0].startswith(("kiwi_tier_", "kiwi_codex_")) for r in rows)
 
 def test_no_per_augment_catalog_entries(cat):
     """海克斯图鉴本期只记数：目录里没有任何「某个海克斯」的条目（kiwi_aug_{季}_{id}_{级} 之类），一控一杀也没有。"""
     per = re.compile(r"kiwi_aug_\d")
     assert not [e["id"] for e in cat.entries if per.match(e["id"]) or "aug_" in e["id"] and e["id"] not in WANT]
+    assert not [e["id"] for e in cat.entries if e["id"].startswith("kiwi_") and e["id"] not in WANT and e["id"] not in SEASON_WANT
+                and e["src"] == "S.6"]
     assert not [e for e in cat.entries if "immobilize" in e["id"] or e["id"] in ("sp_cc_kill", "rs_cc_kill")]
 
 
@@ -372,7 +424,7 @@ def test_hall_of_fame_records_kx_and_unlocks(tmp_path):
             q.key = q.puuid
         hof.record(rep)
     st = hof._me()
-    assert len(st["kx"]["s"]["16"]) == 12 and st["kx"]["cur"] == "16"
+    assert len(st["kx"]["v"]["16.24"]) == 12 and st["kx"]["cur"] == "16.24"
     assert "kiwi_aug_collect_10" in st["ach"] and "kiwi_aug_collect_100" not in st["ach"]
     assert st["counters"]["kiwi_aug_same"] == 3 and st["counters"]["kiwi_aug_collect"] == 12
     assert not [a for a in st["ach"] if re.match(r"kiwi_aug_\d", a)]
@@ -446,8 +498,8 @@ def test_wire_catalog_dumps_only_in_debug_mode(tmp_path, debug):
         out = tmp_path / "debug" / AUG.DUMP_NAME
         assert out.exists() is debug
         assert AUG.client_version() == VER                                     # 客户端版本两种情况都读
-        if not debug:
-            assert not [c for c in lcu.calls if "augments" in c]
+        if not debug:                                                          # ④c-2：不开调试也读海克斯表，但不读别的候选
+            assert [c for c in lcu.calls if "augments" in c] == [AUG.TABLE_PATH]
         app.wire_catalog(_pg(tmp_path), FakeLcu(fail_all=True), str(tmp_path / "x"), debug=debug)   # LCU 全挂：不抛
         _join_augments()
         app.wire_catalog(_pg(tmp_path), None, str(tmp_path / "y"), debug=debug)                     # 启动时只读缓存：不碰 LCU
@@ -461,4 +513,5 @@ def test_no_rarity_guess_from_id_digits():
     """千位数推测稀有度不进任何判定：源码里没有对海克斯 id 做 // 1000 或取首位数字。"""
     for mod in (AUG, X3):
         src = open(mod.__file__, encoding="utf-8").read()
-        assert "// 1000" not in src and "rarity" not in src.split('"""', 2)[2].lower(), mod.__name__
+        body = src.split('"""', 2)[2]
+        assert "// 1000" not in body and "% 1000" not in body and "[0] in" not in body, mod.__name__

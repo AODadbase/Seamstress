@@ -157,3 +157,114 @@ def dump_tables(lcu, path: str, paths=CANDIDATE_PATHS) -> bool:
     except Exception:
         log.warning("写增强符文调试数据失败", exc_info=True)
         return False
+
+
+# ---------------------------------------------------------------- ④c-2：海克斯表（名字 / 稀有度 / 图标）
+# George 2026-12-19 的导出核实：只有 cherry-augments.json 可用（600 条），斗魂竞技场和海克斯大乱斗混在一张表里、
+# 没有区分模式的字段；kiwi / mayhem / aram / augments 都是 400。所以「本季海克斯池」= 实际选到过的，不按表划分母。
+# 每次连上客户端读一次（不论调试模式），只留 id / 名字 / 稀有度 / 图标路径，缓存到 app_dir/augments_table.json；
+# 下次启动先用缓存。名字跟客户端语言。kEventChoice（多一个槽、属性铁砧之类的选项）不是海克斯，丢掉。
+TABLE_PATH = "/lol-game-data/assets/v1/cherry-augments.json"
+TABLE_CACHE = "augments_table.json"
+RARITY = {"kSilver": "silver", "kGold": "gold", "kPrismatic": "prism"}
+TABLE_MAX = 5000                       # 合理的条数上限（坏数据挡掉）
+_ICON_RE = re.compile(r"^/lol-game-data/assets/[A-Za-z0-9_./-]{1,200}\.png$")
+_table: dict = {}                      # 海克斯 id(int) → {"name", "rarity", "icon"}
+_table_lock = threading.Lock()
+
+
+def parse_table(body) -> dict:
+    """客户端 cherry-augments.json → {id: {"name", "rarity", "icon"}}；坏条目跳过，不抛。"""
+    out = {}
+    if not isinstance(body, list):
+        return out
+    for x in body[:TABLE_MAX]:
+        if not isinstance(x, dict):
+            continue
+        aid, rar = _id(x.get("id")), RARITY.get(x.get("rarity"))
+        name = x.get("nameTRA")
+        if not aid or not rar or not isinstance(name, str) or not name.strip():
+            continue
+        icon = ""
+        for k in ("augmentLargeIconPath", "augmentSmallIconPath"):
+            v = x.get(k)
+            if isinstance(v, str) and _ICON_RE.match(v) and ".." not in v:
+                icon = v
+                break
+        out[aid] = {"name": name.strip()[:80], "rarity": rar, "icon": icon}
+    return out
+
+
+def set_table(t: dict) -> None:
+    global _table
+    with _table_lock:
+        _table = dict(t or {})
+
+
+def table() -> dict:
+    return _table
+
+
+def info(aid) -> dict | None:
+    """某个海克斯的 {"name", "rarity", "icon"}；表里没有（还没读到表 / 新海克斯客户端表还没收录）→ None。"""
+    return _table.get(_id(aid))
+
+
+def rarity_of(aid) -> str:
+    r = info(aid)
+    return r["rarity"] if r else ""
+
+
+def _write_json(path: str, obj) -> None:
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False)
+    os.replace(tmp, path)
+
+
+def load_cached(path: str) -> int:
+    """启动时：读缓存的海克斯表（没有 / 坏 → 不动当前表）。返回条数。"""
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        rows = d.get("rows") if isinstance(d, dict) else None
+        t = parse_table([{"id": int(k) if str(k).isdigit() else k, **v} for k, v in rows.items()
+                         if isinstance(v, dict)] if isinstance(rows, dict) else None)
+    except (OSError, ValueError, TypeError):
+        return 0
+    if t:
+        set_table(t)
+    return len(t)
+
+
+def _cache_rows(t: dict) -> dict:
+    inv = {v: k for k, v in RARITY.items()}
+    return {str(a): {"nameTRA": r["name"], "rarity": inv[r["rarity"]], "augmentLargeIconPath": r["icon"]}
+            for a, r in t.items()}
+
+
+def load_table(lcu, path: str) -> int:
+    """连上客户端时：读 cherry-augments.json；读到了 → 换掉当前表并写缓存；读不到 → 用缓存。返回当前表条数。"""
+    t = {}
+    try:
+        t = parse_table(lcu.get(TABLE_PATH))
+    except Exception as e:
+        log.debug("读海克斯表失败：%s", e)
+    if not t:
+        return load_cached(path) or len(_table)
+    set_table(t)
+    try:
+        _write_json(path, {"note": "Seamstress cache of the local League client's augment table (names follow the "
+                                   "client language). Kept on this machine only.",
+                           "t": int(time.time()), "rows": _cache_rows(t)})
+    except Exception:
+        log.debug("写海克斯表缓存失败", exc_info=True)
+    log.info("海克斯表：%d 条", len(t))
+    return len(t)
+
+
+def patch_of(version) -> str:
+    """版本号 → "大.小"（"16.24.846.9498" → "16.24"；只有大版本 → "16.0"）；认不出 → ""。"""
+    v = _ver(version)
+    return f"{v[0]}.{v[1] or 0}" if v else ""

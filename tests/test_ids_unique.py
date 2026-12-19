@@ -35,7 +35,7 @@ def test_no_collisions_across_namespaces():
     bad = collisions(namespaces())
     assert bad == [], "id collision: " + ", ".join(f"{i} in {w}" for i, w in bad)
     ids = full_ids()
-    assert len(ids) == len(set(ids)) == 5925
+    assert len(ids) == len(set(ids)) == 5936
     others = {t[0] for t in T.TITLES + T.HIDDEN + T.PARTY} | set(T.RESERVED)
     assert not (set(ids) & others)
 
