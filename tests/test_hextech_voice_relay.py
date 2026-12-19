@@ -210,6 +210,20 @@ def _machine_game(queue=2400, vr_queues=frozenset({2400})):
     return m, 1 + PR.FAST_S
 
 
+def _machine_game_off():
+    m = PR.Machine(vr_on=False)
+    link = {"puuid": PA, "region": "na1"}
+    m.voice(G, A, VC, link, 0)
+    m.presence(G, A, [{"name": "League of Legends"}], link, 0)
+    [job] = m.due(0)
+    m.on_spectator(job, spectator_game(), 1)
+    [poll] = m.due(1 + PR.FAST_S)
+    m.on_spectator(poll, None, 1 + PR.FAST_S)
+    g = next(iter(m.games.values()))
+    assert not g.vr
+    return m, 1 + PR.FAST_S
+
+
 def test_hextech_goes_straight_to_the_relay_and_gives_up_quietly():
     m, t = _machine_game()
     g = next(iter(m.games.values()))
@@ -234,8 +248,8 @@ def test_vr_found_gives_a_ready_without_match():
     m, t = _machine_game()
     [job] = m.due(t + PR.VR_FIRST_S)
     vr = VR.parse(_good())
-    ready = m.on_vr(job, {str(G): vr}, t + PR.VR_FIRST_S)
-    assert ready.match is None and ready.vr == {str(G): vr} and ready.channels == {(str(G), str(VC)): [str(A)]}
+    ready = m.on_vr(job, {str(G): {"vr": vr, "t": 1}}, t + PR.VR_FIRST_S)
+    assert ready.match is None and ready.vr == {str(G): {"vr": vr, "t": 1}} and ready.channels == {(str(G), str(VC)): [str(A)]}
     assert ready.puuids == [PA] and m.games == {}
 
 
@@ -393,9 +407,73 @@ def test_stale_vr_is_not_spoken(relay, monkeypatch):
     vr = relay.vr.pop((str(G), str(GAME)))
     g = PR.Game(key=("na1", GAME), platform="na1", game_id=GAME, queue_id=2400, roster=roster())
     g.ended = time.monotonic() - M.VOICE_FRESH_S - 5
-    ready = PR.Ready(g, None, None, {(str(G), str(VC)): [str(A)]}, [PA], vr={str(G): vr})
+    ready = PR.Ready(g, None, None, {(str(G), str(VC)): [str(A)]}, [PA], vr={str(G): {"vr": vr, "t": 0}})
     asyncio.run(bot.deliver(ready))
     assert log == [] and claims == []
+
+
+def test_vr_written_before_the_game_ended_is_not_spoken(relay, monkeypatch, caplog):
+    """审查 S1：同服务器里有 Link key 的人在对局中按 spectator 的公开数据伪造一份、抢在真软件之前写进去 → 写入时刻早于结束 → 不念。"""
+    caplog.set_level(logging.INFO)
+    _client_posts(relay)
+    bot, log, spoken, claims = _cloud(monkeypatch)
+    vr = relay.vr.pop((str(G), str(GAME)))
+    g = PR.Game(key=("na1", GAME), platform="na1", game_id=GAME, queue_id=2400, roster=roster(), mode="poll")
+    g.last_alive = g.ended = time.monotonic() - 20
+    early = int((time.time() - 20 - M.VR_EARLY_S - 60) * 1000)       # 结束前 90 秒写的
+    ready = PR.Ready(g, None, None, {(str(G), str(VC)): [str(A)]}, [PA], vr={str(G): {"vr": vr, "t": early}})
+    asyncio.run(bot.deliver(ready))
+    assert log == [] and claims == [] and "结束前就写进来" in " ".join(r.getMessage() for r in caplog.records)
+    # 结束之后写的（正常情况）→ 念
+    ready.vr[str(G)]["t"] = int((time.time() - 5) * 1000)
+    asyncio.run(bot.deliver(ready))
+    assert [e[0] for e in log] == ["join", "play", "leave"]
+
+
+def test_mvp_in_the_last_two_is_rejected():
+    d = _good()
+    for p in d["p"]:
+        p["m"] = 1 if p["r"] == 4 else 0
+    assert VR.parse(d) is None                                        # 5 人：第 4 名是"倒数第二"，会被点名
+    for p in d["p"]:
+        p["m"] = 1 if p["r"] == 3 else 0
+    assert VR.parse(d) is not None
+    two = dict(_good(), p=[dict(p) for p in _good()["p"][:2]])
+    two["p"][0]["m"], two["p"][1]["m"] = 0, 1
+    assert VR.parse(two) is None
+
+
+def test_two_guilds_second_one_keeps_being_fetched():
+    """审查 S3：两个服务器各有人在语音：一个先取到就先念，另一个接着取，取到再念。"""
+    m = PR.Machine()
+    G2, VC2, B2 = "222222222222222222", "400000000000000002", "300000000000000009"
+    for gid, vc, uid, pu in ((G, VC, A, PA), (G2, VC2, B2, LP(2))):
+        link = {"puuid": pu, "region": "na1"}
+        m.voice(gid, uid, vc, link, 0)
+        m.presence(gid, uid, [{"name": "League of Legends"}], link, 0)
+    jobs = m.due(0)
+    m.on_spectator(jobs[0], spectator_game(), 1)
+    for j in jobs[1:]:
+        m.on_spectator(j, spectator_game(), 1)
+    [poll] = m.due(1 + PR.FAST_S)
+    m.on_spectator(poll, None, 1 + PR.FAST_S)
+    t = 1 + PR.FAST_S + PR.VR_FIRST_S
+    [job] = m.due(t)
+    assert set(job.guilds) == {str(G), G2}
+    r1 = m.on_vr(job, {str(G): {"vr": 1, "t": 0}}, t)
+    assert list(r1.channels) == [(str(G), str(VC))]
+    [job] = m.due(t + PR.VR_RETRY_S)
+    assert job.guilds == (G2,)
+    r2 = m.on_vr(job, {G2: {"vr": 2, "t": 0}}, t + PR.VR_RETRY_S)
+    assert list(r2.channels) == [(G2, VC2)] and m.games == {} and m.gave_up == []
+
+
+def test_voice_off_does_not_consume_the_vr():
+    m, t = _machine_game_off()
+    assert m.due(t + PR.VR_FIRST_S) == []                             # 云端不念：不去中转取（取了就删）
+    [job] = m.due(t + PR.MATCH_DELAYS[0])
+    assert job.kind == "match"
+    assert m.on_match(job, PR.FORBIDDEN, None, t + 60) is None and m.due(t + 61) == []
 
 
 def test_fetch_vr_rejects_bad_payload_from_the_relay(monkeypatch):
@@ -412,5 +490,5 @@ def test_fetch_vr_rejects_bad_payload_from_the_relay(monkeypatch):
     monkeypatch.setattr(requests, "get", lambda url, **kw: seen.append((url, kw["headers"]["Authorization"])) or next(replies))
     job = PR.Job("vr", match_id=str(GAME), guilds=("1" * 18, "2" * 18, "3" * 18))
     got = bot.fetch_vr(job)
-    assert list(got) == ["3" * 18]
+    assert list(got) == ["3" * 18] and got["3" * 18]["vr"]["v"] == 1 and got["3" * 18]["t"] == 0
     assert all(a == "Bearer " + SECRET for _u, a in seen) and "guild=111111111111111111&match=5701314065" in seen[0][0]

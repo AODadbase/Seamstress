@@ -501,6 +501,7 @@ class FakeHttpRelay:
         self.voice: dict = {}           # 2026-12-19：Discord 用户 id → (服务器, 语音频道)（Worker 问 /guilds/<服务器>/voice-states/<用户>）
         self.vr: dict = {}              # 方案甲：(服务器, match_id) → 规整后的 voice_report（Worker 的 vr:<服务器>:<局>，先写为准）
         self.vr_taken: set = set()      # 已被云端取走的 (服务器, match_id)：之后的写入丢弃
+        self.vr_t: dict = {}            # (服务器, match_id) → 写入时刻（毫秒；/cloud/voice_report 的 t）
         self._n = 0
 
     # ---- 模拟 OAuth 回调
@@ -621,7 +622,7 @@ class FakeHttpRelay:
             if got is None:
                 return _Resp(404, {"error": "unknown"})
             self.vr_taken.add(k)
-            return _Resp(200, {"ok": True, "vr": got})
+            return _Resp(200, {"ok": True, "vr": got, "t": self.vr_t.pop(k, 0)})
         return _Resp(404, "not found")
 
     cloud_secret = "c10ud-s3cret"
@@ -636,5 +637,7 @@ class FakeHttpRelay:
         got = voice_relay.parse(v) if mid else None
         if got is None or k in self.vr or k in self.vr_taken:
             return False
+        import time
         self.vr[k] = got
+        self.vr_t[k] = int(time.time() * 1000)
         return True

@@ -567,6 +567,8 @@ async function postReport(req, env, url) {
     const lim = await linkLimit(env, link, channel);
     if (lim) { await unclaim(); return lim; }
   }
+  // 方案甲：认领成功、没超限 → 先存语音素材再发 Discord（客户端画图 / 等短评慢时云端也能早点取到；发帖失败的话素材 15 分钟后自己过期）
+  const vrSaved = vr ? await saveVr() : false;
   // 3) 存本局：每位玩家的名字、详情文字（收起 / 展开）、雷达卡
   const key = randHex(24);
   const ttl = Math.max(1, Math.min(TTL_DAYS_MAX, Number(d.ttl_days) || TTL_DAYS_DEFAULT));
@@ -611,7 +613,7 @@ async function postReport(req, env, url) {
   if (guildMark && !skipIfGuild) await storeCall(env, guildMark, "/claim", {hours: DEDUP_HOURS});   // S4：这个服务器里已经有一份了
   const out = {ok: true, key, message_id: String(msg.id || ""), app_id: appId, edit: true, channel_id: channel};
   if (inVoice) out.voice_channel = true;
-  if (vr && await saveVr()) out.voice_report = true;
+  if (vrSaved) out.voice_report = true;
   if (!endpointSet) out.endpoint_set = false;
   return jres(out);
 }
@@ -846,7 +848,6 @@ function linkTexts(d) {
   }
 }
 
-// 2.2 fix S4：自带机器人的交互端点指向本中转；不是就 PATCH。→ 现在是不是本中转
 // voice_report → 规整后的包；不合规（任何一项）→ null（战报照发，只是不存）
 export function voiceReportOf(v) {
   if (!v || typeof v !== "object" || Array.isArray(v)) return null;
@@ -872,10 +873,14 @@ export function voiceReportOf(v) {
     out.push({u: p.u, r: p.r, m, b, t, c, h});
   }
   if (mvps > 1) return null;
+  // MVP 不能排在最后两名（会同时被夸和被点名垫底）：2 人时只能是第 1，3 人以上不能是倒数一、二
+  const mvp = out.find(p => p.m === 1);
+  if (mvp && n >= 2 && mvp.r > Math.max(1, n - 2)) return null;
   out.sort((a, b) => a.r - b.r);
   return {v: 1, w: v.w, tc, p: out};
 }
 
+// 2.2 fix S4：自带机器人的交互端点指向本中转；不是就 PATCH。→ 现在是不是本中转
 async function ensureEndpoint(auth, app, url) {
   const endpoint = url.origin + "/discord/interactions";
   if (String((app || {}).interactions_endpoint_url || "") === endpoint) return true;
@@ -1804,7 +1809,8 @@ async function cloudVoiceReport(req, env, url) {
   const r = await storeCall(env, `vr:${guild}:${match}`, "/vtake");
   if (!r.ok) return jres({error: "unknown"}, 404);
   const j = await r.json().catch(() => ({}));
-  return j && j.vr ? jres({ok: true, vr: j.vr}) : jres({error: "unknown"}, 404);
+  // t = 写入时刻（毫秒）：云端丢掉对局结束之前就写进来的包（真软件只会在结算后发）
+  return j && j.vr ? jres({ok: true, vr: j.vr, t: Number(j.t || 0)}) : jres({error: "unknown"}, 404);
 }
 
 // ---- 斜杠命令
@@ -2357,7 +2363,7 @@ export class DiscordStore {
       await st.delete("vr");
       await st.put("taken", 1);
       if (Date.now() - Number(x.t || 0) > VR_TTL_MS) return jres({error: "expired"}, 404);   // 闹钟还没来得及清
-      return jres({ok: true, vr: x.vr});
+      return jres({ok: true, vr: x.vr, t: Number(x.t || 0)});
     }
     if (p === "/claimed") {                            // S4（dg:服务器:对局）：只看有没有认领过（200 / 404），不认领
       return (await st.get("claimed")) ? jres({ok: true}) : jres({error: "unknown"}, 404);

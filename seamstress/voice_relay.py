@@ -23,9 +23,9 @@ MAX_BYTES = 2048                      # 和中转的 VR_MAX 一致
 MAX_PLAYERS = 5                       # 我们这一队最多 5 人
 # 客户端只给这些队列带包（云端读不到对局详情的模式）。Riot 哪天开放了，删掉这一项即可
 QUEUES = frozenset({2400})
-PUUID_RE = re.compile(r"^[A-Za-z0-9_-]{40,100}$")
-ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,48}$")
-TRIG_RE = re.compile(r"^[a-z_]{1,32}$")
+PUUID_RE = re.compile(r"[A-Za-z0-9_-]{40,100}\Z")      # 和中转的正则一样整串匹配（re.match + \Z：不放过结尾换行）
+ID_RE = re.compile(r"[A-Za-z0-9_.:-]{1,48}\Z")
+TRIG_RE = re.compile(r"[a-z_]{1,32}\Z")
 BANDS = ("top", "bottom", "")
 
 
@@ -65,7 +65,7 @@ def pack(rep) -> dict | None:
         tc = getattr(rep, "team_comment", None) or {}
         d = {"v": VERSION, "w": 1 if rep.win else 0,
              "tc": _id(tc.get("id")) if not rep.win else "", "p": out}
-        return d if len(json.dumps(d, separators=(",", ":"))) <= MAX_BYTES else None
+        return d if parse(d) == d else None              # 和中转同一套规则：中转会整包丢掉的，这里就不带
     except Exception:
         return None
 
@@ -105,6 +105,10 @@ def parse(d) -> dict | None:
         return None
     if sum(p["m"] for p in out) > 1:
         return None
+    n = len(out)
+    mvp = next((p for p in out if p["m"]), None)
+    if mvp is not None and n >= 2 and mvp["r"] > max(1, n - 2):
+        return None                          # MVP 排在最后两名：会同时被夸和被点名垫底
     return {"v": VERSION, "w": d["w"], "tc": tc or "", "p": sorted(out, key=lambda p: p["r"])}
 
 
