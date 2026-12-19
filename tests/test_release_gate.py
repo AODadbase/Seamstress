@@ -91,7 +91,7 @@ def test_build_yml_release_steps_are_gated():
     gate = rel.index("python3 tools/release_gate.py")
     assert "github.event_name == 'workflow_dispatch' && inputs.force_release" in rel
     steps = re.split(r"\n      - ", rel[gate:])[1:]
-    assert len(steps) == 3, steps
+    assert len(steps) == 4, steps          # 下载产物、写说明、生成 latest.json（2.3.1）、发布
     for st in steps:
         assert "if: steps.gate.outputs.publish == 'true'" in st, st
     assert "force_release:" in y and "default: false" in y[y.index("force_release:"):y.index("force_release:") + 200]

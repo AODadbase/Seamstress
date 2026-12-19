@@ -118,6 +118,10 @@ jobs:
           { if [ -f "$f" ]; then cat "$f"; printf '\n---\n\n'; fi
             echo '下载：Windows 用 Seamstress-Setup.exe，Mac 用 Seamstress.dmg。可选的 Pengu 自动启动插件：Seamstress-Pengu-Plugin.zip（使用前请看 README 里的风险提示）。'
           } > release-notes.md
+      # 2.3.1：发版清单 latest.json（版本号 + 两个安装包的大小和 sha256），官方中转查版本先读它（不占 GitHub API 额度）
+      - name: Release manifest
+        if: steps.gate.outputs.publish == 'true'
+        run: python3 tools/release_manifest.py --version "${{ steps.ver.outputs.v }}" --win out/Seamstress-Windows/Seamstress-Setup.exe --mac out/Seamstress-Mac/Seamstress.dmg --out latest.json
       - uses: softprops/action-gh-release@v2
         if: steps.gate.outputs.publish == 'true'
         with:
@@ -132,3 +136,4 @@ jobs:
             out/Seamstress-Windows/Seamstress-Windows-portable.zip
             out/Seamstress-Windows/Seamstress-Pengu-Plugin.zip
             out/Seamstress-Mac/Seamstress.dmg
+            latest.json

@@ -18,7 +18,10 @@ EXPECTED = {"ping_advertises_update_v", "latest_returns_version_and_hashes", "la
             "download_rejects_other_files_and_versions", "download_upstream_404_passes_through",
             "download_does_not_forward_caller_headers_or_secrets", "download_rate_limited_per_ip", "download_global_cap",
             "download_refused_without_rate_limit_store", "post_is_not_routed", "repo_and_names_are_hardcoded",
-            "github_failure_is_not_retried_for_two_minutes", "gh_token_only_on_api_call"}
+            "github_failure_is_not_retried_for_two_minutes", "gh_token_only_on_api_call",
+            "latest_json_is_preferred_over_api", "bad_latest_json_falls_back_to_api", "manifest_with_only_one_platform_is_ok",
+            "both_fail_503_has_reason_code", "timeouts_are_reported", "other_status_and_bad_json_codes",
+            "reason_survives_isolate_restart_via_store", "stale_used_when_both_fail_and_reason_has_no_secrets"}
 
 
 @pytest.mark.skipif(not NODE, reason="no node")
