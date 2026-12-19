@@ -706,7 +706,7 @@ function onState(s) {
   S.seen = true;
 }
 // 卡片重画之后（loadMoments）：光斑位置补一次
-function onCards() { S.glow = NaN; if (S.playing) paintProgress(true); else render(); }
+function onCards() { S.glow = NaN; if (S.playing) paintProgress(true); else render(); ambWatch(); }
 // index.html 唯一的 rAF：full + 放歌时每帧调；停下 / 暂停 / 换档时 once = true 调一次（补画静态）。不另开时钟。
 function tick(now, a) {
   if (!S.playing || !el) return;
@@ -717,6 +717,61 @@ function tick(now, a) {
     WV.stillKey = ''; waveDraw(WV.last);
   } else waveStill(true);
 }
+
+// ---------- PR B2：场景卡光斑的环境漂移（George 12-19：卡片原样，光点要动） ----------
+// 分镜：有人在看卡片（指针在卡片区移动、滚轮、焦点在卡片区里按键）→ 视口里每张未在播、未停用的卡，右上角光斑（.glow）沿一条很慢的李萨如曲线漂移：
+//   横向 ≤ 2 × AMB_X（14px）、纵向 ≤ 2 × AMB_Y（8px，相对 CSS 原位），周期 4 × / 5 × --d-breath（9.6s / 12s，两轴不同步 → 不像在"转圈"）；每张卡相位错开（黄金角），不会齐步走。
+//   起步 / 收住各用 --d-hero 把速度从 0 推到 1、再从 1 收到 0：最后一次输入后 --idle-after（3s）整好停稳，空闲时零循环（SKILL §3.5、F.3）。
+// 只写光斑自己的 CSS `translate`（单独的变换属性，和悬停 / 正在播放写的 transform 相加；任何 transition 都没列它 → 每帧写不会重起过渡）。
+// 档位：full = 每帧；lite = 12 fps（V4.1 §7 简化档的波形帧率）、振幅减半；off = 不动，并清掉已写的位置（静止在原位）。
+// 什么时候不跑：off；视口里没有卡（IntersectionObserver，滚出视口 / 被 #screens 裁掉都算）；不在配乐页、切屏转场 / 拖动中（NAV.busy、.nav-drag：
+// 同一时刻只有一个主角，SKILL §3.3）、成就页 / 模态盖着（卡的祖先 inert）；窗口隐藏（共享时钟本身不排 rAF）；空闲。
+// 页面载入、换场景不算"在看"：卡片入场 / 接棒动画才是那一刻的主角。跑的时候挂在共享时钟上（MO.run），停的时候退订，不常驻 rAF。
+const AMB = {seen: new Set(), last: -1e9, t: 0, up: 0, sub: null, io: null, wrote: 0, liveAt: 0};
+const AMB_X = 7, AMB_Y = 4, AMB_LITE_FPS = 12, AMB_PHI = 2.39996;            // 振幅（px）；lite 帧率；黄金角（弧度）
+const ambStage = () => (!W.NAV || (NAV.page === 'music' && !(NAV.busy && NAV.busy()))) && !(W.SW && SW.isOpen && SW.isOpen()) && !document.querySelector('#screens.nav-drag');
+const ambOk = () => lvl() !== 'off' && !document.hidden && AMB.seen.size > 0 && ambStage();
+function ambPaint(lite) {
+  const B = D.breath, k = lite ? .5 : 1;
+  for (const c of AMB.seen) {
+    if (!c.isConnected) { AMB.seen.delete(c); continue; }
+    const g = c._glow || (c._glow = c.querySelector('.glow'));
+    if (!g || c.classList.contains('active') || c.classList.contains('off') || c.closest('[inert]')) continue;
+    const ph = (c._ambI ?? (c._ambI = AMB.n = (AMB.n || 0) + 1)) * AMB_PHI;
+    // 减去 t = 0 时的值：第一次动之前光斑就在 CSS 原位，起步不跳
+    const x = (Math.sin(2 * Math.PI * AMB.t / (4 * B) + ph) - Math.sin(ph)) * AMB_X * k, y = (Math.sin(2 * Math.PI * AMB.t / (5 * B) + ph * 1.7) - Math.sin(ph * 1.7)) * AMB_Y * k;
+    g.style.translate = x.toFixed(2) + 'px ' + y.toFixed(2) + 'px';
+  }
+  AMB.wrote++;
+}
+function ambStep(now, dt) {
+  const since = now - AMB.last, lite = lvl() === 'lite';
+  if (!ambOk() || since >= D.idleAfter) { AMB.sub = null; return false; }      // 空闲 / 不可见：停在当前位置（速度已收到 0）
+  AMB.up = Math.min(1, AMB.up + dt / D.hero);
+  const v = Math.min(AMB.up, Math.max(0, (D.idleAfter - since) / D.hero));        // 速度包络：起步 / 收住各 --d-hero
+  AMB.t += dt * v;
+  if (lite) { if (now - AMB.liveAt < 1000 / AMB_LITE_FPS) return; AMB.liveAt = now; }
+  ambPaint(lite);
+}
+function ambPoke(e) {
+  if (lvl() === 'off') { if (AMB.wrote) ambClear(); return; }
+  if (e && e.type) {                     // 只有卡片区里的输入（且不在切屏 / 拖动中）延长"在看"的窗口；IO / 回到前台只是重新判断能不能跑
+    const g = $('#groups'), t = e.type === 'keydown' ? document.activeElement : e.target;
+    if (!g || !t || !t.closest || !g.contains(t) || !ambStage()) return;
+    AMB.last = MO.now();
+  }
+  if (MO.now() - AMB.last < D.idleAfter && !AMB.sub && ambOk()) { AMB.up = 0; AMB.sub = MO.run(ambStep); }
+}
+function ambClear() { document.querySelectorAll('#groups .card .glow').forEach(g => g.style.removeProperty('translate')); AMB.wrote = 0; }
+function ambWatch() {                     // loadMoments 重画卡片之后：重新观察（旧卡离开文档会在下一帧从 seen 里清掉）
+  if (!W.IntersectionObserver) return;
+  if (!AMB.io) AMB.io = new IntersectionObserver(es => { for (const e of es) { if (e.isIntersecting) AMB.seen.add(e.target); else AMB.seen.delete(e.target); } if (MO.now() - AMB.last < D.idleAfter) ambPoke(); });
+  AMB.io.disconnect(); AMB.seen.clear();
+  document.querySelectorAll('#groups .card').forEach(c => AMB.io.observe(c));
+}
+for (const ev of ['pointermove', 'pointerdown', 'wheel', 'keydown']) addEventListener(ev, ambPoke, {passive: true, capture: true});
+document.addEventListener('visibilitychange', () => { if (!document.hidden && MO.now() - AMB.last < D.idleAfter) ambPoke(); });
+new MutationObserver(() => { if (lvl() === 'off') ambClear(); }).observe(document.documentElement, {attributes: true, attributeFilter: ['data-motion']});   // 换到关闭档：光斑回原位
 
 const css = document.createElement('style'); css.id = 'music-css';
 css.textContent = `
@@ -904,6 +959,6 @@ NARROW.addEventListener('change', () => {
 });
 build(); render();
 
-W.MUSIC = {onState, onCards, tick, beatEls: () => (el && S.playing ? [el.nd] : []), gsKey, gsLabel, GS, _S: S, _WV: WV,
+W.MUSIC = {onState, onCards, tick, _AMB: AMB, ambPoke, beatEls: () => (el && S.playing ? [el.nd] : []), gsKey, gsLabel, GS, _S: S, _WV: WV,
   volSync: v => volSet(v, 'settings'), volValue: () => (volFromSet(), V.cur()), volFlush, volTake, volMute, _V: V, gameOpen};
 }
