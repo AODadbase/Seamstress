@@ -256,6 +256,8 @@ def party_api(party, hub, name: str, a: dict):
         return {}
     raise ApiError("unknown")
 FAME_APIS = ("fame_view", "fame_buy", "fame_equip", "fame_rematch")      # A.4 #12–#15（P5）
+AUG_ICON_MISS_S = 600             # ④c-2：海克斯官方图标拿不到时，多久内不再问客户端
+AUG_ICON_MAX = 2_000_000          # 单个图标的大小上限（字节）
 META_ROUNDS = 3                   # META 解锁发币 → 又是币事件 → 再跑 META，最多 3 轮（同 HallOfFame._meta_pass）
 
 
@@ -581,6 +583,7 @@ class App:
         self.postgame.on_recorded = self.coinhub.after_game
         try:
             self.coinhub.start()                  # 开张礼 / 老裁缝礼包（只一次）+ 今日开张
+            self._augments_loaded()               # ④c-2：缓存的海克斯表 / 新季表行 → 启动时就补发（已解锁的不重复）
         except Exception:
             log.warning("SS币启动出错", exc_info=True)
         from .overlay import Overlay
@@ -1491,6 +1494,9 @@ class App:
         inf = augments.info(aid)
         if not inf or not inf["icon"]:
             return None
+        miss = self.__dict__.setdefault("_aug_icon_miss", {})          # 拿不到的记 10 分钟：一页 60 个缺图不反复打客户端
+        if time.time() - miss.get(int(aid), -1e9) < AUG_ICON_MISS_S:
+            return None
         d = os.path.join(config_mod.app_dir(), "cache", "aug")
         path = os.path.join(d, f"{int(aid)}.png")
         try:
@@ -1504,11 +1510,13 @@ class App:
             if lcu.base or lcu.connect():
                 for p in dict.fromkeys((inf["icon"], inf["icon"].lower())):     # 客户端的 game-data 路径有时只认小写
                     r = lcu.s.get(f"{lcu.base}{p}", timeout=3)
-                    if r.ok and r.content[:4] == b"\x89PNG":
+                    if r.ok and r.content[:4] == b"\x89PNG" and len(r.content) <= AUG_ICON_MAX:
                         data = r.content
                         break
         except Exception:
             pass
+        if not data:
+            miss[int(aid)] = time.time()
         if data:
             try:
                 os.makedirs(d, exist_ok=True)
