@@ -196,21 +196,28 @@ def motif(L: _Layer, kind: str, cx: float, cy: float, r: float, tok: dict, rot: 
 
 
 def capsule_motif(cv, lay: dict, X0: float, Y0: float, X1: float, Y1: float, tok: dict) -> None:
-    """钻石胶囊的母题：画在尖角里（胶囊轮廓之内，不占字的留白）。星只在右尖；结、鳞左右各一。"""
+    """钻石胶囊的母题：画在尖角里（胶囊轮廓之内，不占字的留白）。星只在右尖；结、鳞左右各一。
+    两行的胶囊尖角更深、字离尖角更近：母题不跟着放大，并且整枚退到字的左 / 右缘 1.2u 之外。"""
     kind = PILOT[lay["tid"]]["motif"]
     half = (Y1 - Y0) / 2
     q = half * RS.CAP["point"]
     cy = (Y0 + Y1) / 2
-    r = min(q * .52, half * .34)
+    r = min(q * .52, half * .34, 3.4)
+    room = min(lay["left"], lay["right"]) - 1.2           # 尖端到字之间能用的宽
+
+    def at(c: float, ext: float) -> float:                # 母题中心离尖端多远：想放在 c，但右缘（c + ext）不越过 room
+        return min(c, room - ext)
     L = _Layer(cv.img, cv.k, (X0, Y0, X1, Y1))
     if kind == "star":
-        motif(L, "star", X1 - q * .60, cy, r * 1.25, tok)
+        motif(L, "star", X1 - at(q * .60, r * 1.25), cy, r * 1.25, tok)
     elif kind == "knot":
-        for x in (X0 + q * .86, X1 - q * .86):
+        c = at(q * .86, r * .92 * 1.32)
+        for x in (X0 + c, X1 - c):
             motif(L, "knot", x, cy, r * .92, tok)
     else:
-        motif(L, "scale", X0 + q * .66, cy, r * 1.05, tok, rot=math.pi / 2)
-        motif(L, "scale", X1 - q * .66, cy, r * 1.05, tok, rot=-math.pi / 2)
+        c = at(q * .66, r * 1.05)
+        motif(L, "scale", X0 + c, cy, r * 1.05, tok, rot=math.pi / 2)
+        motif(L, "scale", X1 - c, cy, r * 1.05, tok, rot=-math.pi / 2)
     L.commit()
     _redraw(cv)
 
@@ -340,10 +347,10 @@ def _strip(tid: str, lose: bool, k: float, wpx: int):
     from PIL import Image
     col = ground_colors(tid, lose)
     hi, lo = _tile(PILOT[tid]["material"], k)
-    tile = Image.new("RGB", hi.size, col["base"])
-    tile.paste(col["lo"], (0, 0), lo)
-    tile.paste(col["hi"], (0, 0), hi)
-    strip = Image.new("RGB", (wpx, tile.height), col["base"])
+    tile = Image.new("RGBA", hi.size, col["base"] + (255,))
+    tile.paste(col["lo"] + (255,), (0, 0), lo)
+    tile.paste(col["hi"] + (255,), (0, 0), hi)
+    strip = Image.new("RGBA", (wpx, tile.height), col["base"] + (255,))        # RGBA：直接贴进画布，不逐次转换
     xe = min(wpx, round(GROUND["tex_x"] * k))             # 纹理只织在左栏（排名）；右栏（曲线 / 雷达）是同色平涂：
     for x in range(0, xe, tile.width):                    # 雷达在动图里逐帧重传，纹理铺在它下面每一帧都要跟着多传
         strip.paste(tile.crop((0, 0, min(tile.width, xe - x), tile.height)), (x, 0))
@@ -352,9 +359,13 @@ def _strip(tid: str, lose: bool, k: float, wpx: int):
 
 def cloth_into(img, k: float, tid: str, lose: bool, origin: tuple, wpx: int, top: float = RS.HEAD["h"]) -> None:
     """把底布铺进 img（左上角 = 卡上的 origin u；卡上 y < top 的部分不铺）。相位按卡的坐标对齐：小画布上铺出来的和整卡逐像素相同。"""
-    strip = _strip(tid, lose, k, wpx)
     ox, oy = round(origin[0] * k), round(origin[1] * k)
     y = max(0, round(top * k) - oy)                       # img 里开始铺的那一行
+    if ox >= round(GROUND["tex_x"] * k):                  # 整块都在右栏：平涂一次（雷达小画布每个状态都走这里）
+        if y < img.height:
+            img.paste(ground_colors(tid, lose)["base"] + (255,), (0, y, img.width, img.height))
+        return
+    strip = _strip(tid, lose, k, wpx)
     th = strip.height
     while y < img.height:
         sy = (oy + y - round(top * k)) % th
@@ -374,6 +385,7 @@ def ground(cv, tid: str, lose: bool) -> None:
         cloth_into(sub.img, sub.k, tid, lose, (x0, y0), wpx)
         sub.face = col["base"]
     cv.ground_patch = patch
+    cv.ground_flat_x = GROUND["tex_x"]                    # 这条线往右是平涂：雷达小画布不用多画一圈
     cv.ground_key = ("diamond", tid, lose)
     cv.ground = {"tid": tid, "lose": lose, "base": col["base"]}
 
@@ -383,10 +395,10 @@ def _ground_ref(cv, box_px: tuple):
     from PIL import Image
     w, h = box_px[2] - box_px[0], box_px[3] - box_px[1]
     g = getattr(cv, "ground", None)
-    ref = Image.new("RGB", (w, h), cv.face)
+    ref = Image.new("RGBA", (w, h), tuple(cv.face) + (255,))
     if g:
         cloth_into(ref, cv.k, g["tid"], g["lose"], (box_px[0] / cv.k, box_px[1] / cv.k), cv.img.width)
-    return ref
+    return ref.convert("RGB")
 
 
 def _keep(cv, box_px: tuple, ref=None, halo: float = ROW["halo"], soft: bool = False):
@@ -404,6 +416,16 @@ def _keep(cv, box_px: tuple, ref=None, halo: float = ROW["halo"], soft: bool = F
     if not soft:
         keep = keep.point(lambda v: 255 if v >= 250 else 0)
     return ImageChops.multiply(keep, ImageChops.invert(used))
+
+
+def _gif_keep(cv, *colors) -> None:
+    """这张卡的动图调色板里要原样留一格的颜色（charts._gif_palette 的 extra）：称号 accent / ink 的细线。"""
+    have = getattr(cv, "gif_colors", None)
+    if have is None:
+        have = cv.gif_colors = []
+    for c in colors:
+        if tuple(c[:3]) not in have:
+            have.append(tuple(c[:3]))
 
 
 # ---------------------------------------------------------------- 行装饰（自己那一行；不是第一名也有）
@@ -450,6 +472,7 @@ def row_deco(cv, slot: dict, mode: str, lose: bool) -> None:
     fam = V.TITLES[tid].family
     kind = PILOT[tid]["motif"]
     k = cv.k
+    _gif_keep(cv, tok["accent"])
     x0, y0, x1, y1 = slot["box"]
     a, xe, b, sy = slot["bar"]
     h, er, mr = ROW["bar_h"], ROW["end"], ROW["mark"]
@@ -588,19 +611,23 @@ def _corner_bond(L, x: float, y: float, sx: int, sy: int, c: float, mt: dict) ->
 
 
 def _corner_epic(L, x: float, y: float, sx: int, sy: int, c: float, mt: dict) -> None:
-    """史诗：鳞角——从转角往里叠三片鳞（外大里小）。"""
+    """史诗：鳞甲角——转角包一块三角甲片，斜边是两片并排的尖鳞（尖朝卡里）；上面再叠一块小一号、亮一档的。"""
     def P(u, v):
         return x + sx * u, y + sy * v
-    for i, (o, r, col) in enumerate(((7.4, 3.6, mt["low"]), (4.6, 3.2, mt["mid"]), (1.9, 2.7, mt["hi"]))):
-        cx, cy = P(o, o)
-        rot = math.atan2(sy, sx) - math.pi / 2             # 尖朝卡里
+
+    def plate(size: float, bulge: float):
+        pts = [P(0, 0), P(size, 0)]
+        A, M, B = (size, 0.0), (size / 2, size / 2), (0.0, size)
+        for (ua, va), (ub, vb) in ((A, M), (M, B)):
+            for i in range(1, 9):
+                f = i / 8
+                lift = bulge * (1 - abs(2 * f - 1)) ** .75 / math.sqrt(2)       # 每一段中间鼓出一个尖
+                pts.append(P(ua + (ub - ua) * f + lift, va + (vb - va) * f + lift))
+        return pts
+    for size, bulge, col in ((c + .6, 3.0, mt["dark"]), (c, 2.6, mt["low"]), (c * .62 + .5, 2.1, mt["dark"]), (c * .62, 1.8, mt["hi"])):
         m, d = L.new()
-        L.poly(d, _scale_pts(cx, cy, r + .55, rot))
-        L.paint(m, mt["dark"])
-        m, d = L.new()
-        L.poly(d, _scale_pts(cx, cy, r, rot))
+        L.poly(d, plate(size, bulge))
         L.paint(m, col)
-        del i
 
 
 CORNER = {"rally": _corner_rally, "bond": _corner_bond, "epic": _corner_epic}
@@ -644,6 +671,7 @@ def frame(cv, w: float, h: float, cut: float, tid: str, tok: dict, lose: bool) -
         fn(L, x, y, sx, sy, c, mt)
         L.commit()
     _redraw(cv)
+    _gif_keep(cv, tok["accent"], tok["ink"])
     cv.frame_line_off = True
     cv.frame_w = d3
 
@@ -798,7 +826,7 @@ def _sig_twin(cv, tid: str, tok: dict, lose: bool):
 
     def final(img, origin, keep) -> None:
         L = _Layer(img, k, box, origin, keep=keep)
-        n = max(2, int((y1 - y0) * 2.5))
+        n = max(2, int((y1 - y0) * 1.5))
         for ph, col in ((0.0, c1), (math.pi, c2)):
             pts = [(sx_(y0 + (y1 - y0) * i / n, ph), y0 + (y1 - y0) * i / n) for i in range(n + 1)]
             m, d = L.new()
@@ -857,7 +885,7 @@ def _sig_scales(cv, tid: str, tok: dict, lose: bool):
     xb = xa + (xb - xa) * reach[0]
     box = (math.floor(xa - 2), math.floor(H - sh * 3 - 3), math.ceil(xb + 2), H)
     band = cv.skin["band"]
-    hot, ember, cool = tok["ink"], _mix(tok["accent"], GOLD, .35), tok["accent"]
+    hot, cool = tok["ink"], tok["accent"]
     body = _mix(band, RS.DEEP, .30)
     st: dict = {}
 
@@ -868,21 +896,25 @@ def _sig_scales(cv, tid: str, tok: dict, lose: bool):
     def final(img, origin, keep) -> None:
         L = _Layer(img, k, box, origin, keep=keep)
         edges = Image.new("L", L.size, 0)
+        deep, bright = _mix(cool, tok["enamel"], .42), _mix(cool, GOLD, .55)
+        bins = 4                                          # 鳞缘的颜色从左到右分 4 段：左边已经冷成深铜，越靠右越亮（余烬还没冷透）
         for j in (2, 1, 0):                               # 先画上排（被下排压住）
             fade = (1.0, .62, .30)[j]
             yb_ = H - j * sh
             mb, db = L.new()
-            me, de = L.new()
+            mes = [L.new() for _ in range(bins)]
             cx = xa + (sw / 2 if j % 2 else 0) + sw / 2
             while cx + sw / 2 <= xa + (xb - xa) * reach[j] / reach[0]:
                 pts = arc(cx, yb_)
                 L.poly(db, pts + [(cx + sw / 2, yb_ + .2), (cx - sw / 2, yb_ + .2)])
-                L.stroke(de, pts, .62 + .25 * (1 - j / 3), cap=False)
+                q = min(bins - 1, int((cx - xa) / (xb - xa) * bins))
+                L.stroke(mes[q][1], pts, .62 + .25 * (1 - j / 3), cap=False)
                 cx += sw
             L.paint(mb, body, .55 * fade)
-            me = me.resize(L.size, Image.BOX)
-            L.paint(me, _mix(cool, ember, .5 if j == 0 else .2), fade)
-            edges = ImageChops.lighter(edges, me.point(lambda v, f=fade: round(v * f)))
+            for q, (me, _de) in enumerate(mes):
+                me = me.resize(L.size, Image.BOX)
+                L.paint(me, _mix(deep, bright, (q / (bins - 1)) ** 1.5), fade)
+                edges = ImageChops.lighter(edges, me.point(lambda v, f=fade: round(v * f)))
         if L.keep is not None:
             edges = ImageChops.multiply(edges, L.keep)
         st["edges"], st["px"] = edges, L.px                # 鳞缘遮罩：动图里锋面上的亮线用
@@ -924,12 +956,13 @@ def signature(cv, tid: str, tok: dict, lose: bool) -> None:
     """画标志性瞬间的末帧（静态图），并把动图要的东西记在 cv.sig：{"box", "frame"(p, scale) → 导出尺寸的 RGB 小块, "ms", "tiers"}。
     动图的每一帧 = 「没画瞬间的底」上按进度贴末帧的一部分 + 少量现画的小图层（针头、结、余烬锋面），不重画整条线。
     小块四周多带 SIG["pad"] u 再裁掉：缩小后的边缘像素和整卡逐像素一致。"""
-    from PIL import Image
+    from PIL import Image, ImageChops
     spec = PILOT[tid]["sig"](cv, tid, tok, lose)
     if not spec:
         return
     k, pad = cv.k, SIG["pad"]
     x0, y0, x1, y1 = spec["box"]
+    x0, y0, x1, y1 = math.floor(x0), math.floor(y0), math.ceil(x1), math.ceil(y1)     # 整 u：缩小比例处处是整数
     big = (max(0, x0 - pad), max(0, y0 - pad), min(math.floor(cv.w), x1 + pad), min(math.floor(cv.h), y1 + pad))
     bpx = tuple(round(v * k) for v in big)
     under = cv.img.crop(bpx)                              # 还没画标志性瞬间的这一块
@@ -941,10 +974,41 @@ def signature(cv, tid: str, tok: dict, lose: bool) -> None:
     _redraw(cv)
     fin = cv.img.crop(bpx)
 
+    ukw, ukh = bpx[2] - bpx[0], bpx[3] - bpx[1]
+    refs: dict = {}
+
+    def ref(which: str, scale: int):                      # 底 / 末帧这一整块：k 画布的 RGB + 导出尺寸的 RGB（各缩一次）
+        key = (which, scale)
+        if key not in refs:
+            rgb = (under if which == "under" else fin).convert("RGB")
+            refs[key] = (rgb, rgb.resize((round((big[2] - big[0]) * scale), round((big[3] - big[1]) * scale)), Image.LANCZOS))
+        return refs[key]
+
     def frame_at(p: float, scale: int):
+        """进度 p 的一帧。只缩小和「底」或「末帧」不同的那一小块（四周多带 pad u、按 u 对齐，缩出来和整块缩再裁逐像素相同），
+        贴回事先缩好的底 / 末帧上——整块逐帧 LANCZOS 是这一段最贵的一步。"""
         im = under.copy()
         spec["anim"](im, fin, (big[0], big[1]), p, keep)
-        out = im.convert("RGB").resize((round((big[2] - big[0]) * scale), round((big[3] - big[1]) * scale)), Image.LANCZOS)
+        rgb = im.convert("RGB")
+        best = None
+        for which in (("under", "fin") if p < .5 else ("fin", "under")):
+            rk, ro = ref(which, scale)
+            bb = ImageChops.difference(rgb, rk).getbbox()
+            if bb is None:
+                best = (0, None, ro)
+                break
+            a = max(0, bb[0] // k - pad) * k, max(0, bb[1] // k - pad) * k, min(ukw, (-(-bb[2] // k) + pad) * k), min(ukh, (-(-bb[3] // k) + pad) * k)
+            area = (a[2] - a[0]) * (a[3] - a[1])
+            if best is None or area < best[0]:
+                best = (area, a, ro)
+            if area * 3 <= ukw * ukh:                     # 够小了，不用再和另一张比
+                break
+        _area, a, ro = best
+        out = ro.copy()
+        if a is not None:
+            f = scale / k
+            part = rgb.crop(a).resize((round((a[2] - a[0]) * f), round((a[3] - a[1]) * f)), Image.LANCZOS)
+            out.paste(part, (round(a[0] * f), round(a[1] * f)))
         cx, cy = round((x0 - big[0]) * scale), round((y0 - big[1]) * scale)
         return out.crop((cx, cy, cx + round((x1 - x0) * scale), cy + round((y1 - y0) * scale)))
     cv.sig = {"box": (x0, y0, x1, y1), "frame": frame_at, "ms": SIG["ms"], "tiers": SIG["tiers"], "tid": tid, "mate": spec.get("mate")}
