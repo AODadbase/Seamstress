@@ -1512,17 +1512,19 @@ class App:
         except OSError:
             pass
         data = None
+        asked = False                    # 客户端连上了、而且真的问过（PM 2026-12-19：没连上不记缺失，连上后马上能取到）
         try:
             lcu = self.watcher.lcu
             if lcu.base or lcu.connect():
                 for p in dict.fromkeys((inf["icon"], inf["icon"].lower())):     # 客户端的 game-data 路径有时只认小写
                     r = lcu.s.get(f"{lcu.base}{p}", timeout=3)
+                    asked = True
                     if r.ok and r.content[:4] == b"\x89PNG" and len(r.content) <= AUG_ICON_MAX:
                         data = r.content
                         break
         except Exception:
             pass
-        if not data:
+        if not data and asked:
             miss[int(aid)] = time.time()
         if data:
             try:

@@ -387,3 +387,31 @@ def test_regroup_keeps_paid_past_season_and_shows_it_complete(tmp_path, monkeypa
         assert hub.meta_now() == []
     finally:
         A._STATIC = None
+
+
+def test_augment_icon_no_miss_when_client_not_connected(tmp_path, monkeypatch):
+    """PM 2026-12-19：客户端没连上时不记缺失——先开软件后开客户端，图鉴页图标马上能取到。"""
+    from seamstress import app as app_mod
+    from seamstress import config as config_mod
+    monkeypatch.setattr(config_mod, "app_dir", lambda: str(tmp_path))
+    table()
+    state = {"up": False, "calls": 0}
+
+    class Lcu:
+        @property
+        def base(self):
+            return "https://127.0.0.1:1" if state["up"] else ""
+
+        class s:
+            @staticmethod
+            def get(url, timeout=None):
+                state["calls"] += 1
+                return type("R", (), {"ok": True, "content": b"\x89PNG-ok"})()
+
+        def connect(self):
+            return state["up"]
+
+    fake = type("App", (), {"watcher": type("W", (), {"lcu": Lcu()})()})()
+    assert app_mod.App.augment_icon(fake, 1) is None and state["calls"] == 0     # 没连上：不问、不记
+    state["up"] = True
+    assert app_mod.App.augment_icon(fake, 1) == b"\x89PNG-ok"                    # 连上后马上取到
