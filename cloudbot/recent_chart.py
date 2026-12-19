@@ -137,7 +137,7 @@ def _render(series: list, lang: str, partial) -> bytes | None:
             vt = [(score8.disp_text(v) if v is not None else "–", c_) for v, c_ in vals]
             if abs(ca) < .3 and sa < 0:                  # 顶端：分数在上、名字在下
                 cv.text(lx_, ly_ - 2, C.DIM_LABEL[lang].get(d, d), xs, muted, C._dim_font(lang, d), anchor=anc)
-                _vals(cv, lx_, ly_ - 16, vt, xs, anc, -14)
+                _vals(cv, lx_, ly_ - 2 - 14 * len(vt), vt, xs, anc)   # 从上往下：主角、组排的人、轴名（和其他轴同一顺序）
             elif abs(ca) < .3:                           # 底端：名字在上、分数在下
                 cv.text(lx_, ly_ + 2, C.DIM_LABEL[lang].get(d, d), xs, muted, C._dim_font(lang, d), anchor=anc)
                 _vals(cv, lx_, ly_ + 16, vt, xs, anc)

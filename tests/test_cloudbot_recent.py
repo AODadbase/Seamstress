@@ -730,7 +730,7 @@ def test_with_me_enemy_games_do_not_count():
     ms = {f"NA1_{5300000001 + i}": match(i) for i in range(6)}
     s = svc(FakeRiot(ids=list(ms), matches=ms))
     run(s.handle(job(me={"puuid": FOE, "riot_id": "Foe#NA1"})))
-    assert "你们同队只有 0 场" in s.discord.edits[-1][2]
+    assert "你们没有同队过" in s.discord.edits[-1][2]
 
 
 def test_synergy_parts():
@@ -744,3 +744,36 @@ def test_synergy_parts():
                      [])
     assert same["fit"] < 0.05 and same["lift"] == 0.5 and same["few"] and same["score"] < 40
     assert R.synergy_word(85, "zh") == "很合拍" and R.synergy_word(20, "en") == "not a great fit"
+
+
+def test_duo_review_fixes():
+    # 自己查自己（Riot ID 进来，中转没法判断）→ 一句话、不扣冷却
+    riot = FakeRiot(ids=["NA1_5300000001"], matches={"NA1_5300000001": match()},
+                    accounts={"ahri#na1": {"puuid": ME, "gameName": "Ahri", "tagLine": "NA1"}})
+    s = svc(riot)
+    run(s.handle(job(target={"riot_id": "ahri#na1"}, me={"puuid": ME, "riot_id": "Ahri#NA1"})))
+    assert s.discord.edits[-1][2] == R.t("duo_self", "zh") and not s.cool.users
+    # 共同场次都是重开 → 不算契合度
+    ms = {f"NA1_{5300000001 + i}": match(i, remake=True) for i in range(4)}
+    s = svc(FakeRiot(ids=list(ms), matches=ms))
+    run(s.handle(job(me={"puuid": MATE, "riot_id": "Mate#NA1"})))
+    assert "你们没有同队过" in s.discord.edits[-1][2] and "契合度" not in s.discord.edits[-1][2]
+    # 3 场里 2 场重开 → 不够
+    ms = {f"NA1_{5300000001 + i}": match(i, remake=i > 0) for i in range(3)}
+    s = svc(FakeRiot(ids=list(ms), matches=ms))
+    run(s.handle(job(me={"puuid": MATE, "riot_id": "Mate#NA1"}, count=30)))
+    assert "只有 1 场" in s.discord.edits[-1][2] and "调大" not in s.discord.edits[-1][2]      # 只有 3 场可查：调大也没用
+    # 拿不到详情的那局写进脚注
+    ms = {f"NA1_{5300000001 + i}": match(i) for i in range(5)}
+    s = svc(FakeRiot(ids=list(ms), matches=ms, forbid={"NA1_5300000002"}))
+    run(s.handle(job(me={"puuid": MATE, "riot_id": "Mate#NA1"})))
+    assert "组排 4 场" in s.discord.edits[-1][2] and "⬛ 1 场拿不到详情" in s.discord.edits[-1][2]
+    # 没有不同队的对照局：说明按中间值
+    assert "按中间值" in s.discord.edits[-1][2]
+
+
+def test_aram_drops_dims_that_do_not_apply():
+    m = copy.deepcopy(FIX["match"])
+    m["info"]["gameMode"], m["info"]["queueId"] = "ARAM", 450
+    r = R.rows_of(m, copy.deepcopy(FIX["timeline"]), "zh")[ME]
+    assert set(r["six"]) == set(r["subs"]) and "map" not in r["six"]
