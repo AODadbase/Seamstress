@@ -185,6 +185,25 @@ function levelTab(n, size, chalk) {
   return `<g class="bdg-lv">${s}</g>`;
 }
 
+// ---------- 官方图标（o.img：海克斯图鉴；本机 /aug/{id}.png 的地址，可选；没有 = 输出和以前逐字相同） ----------
+// 纹章画在哪，图标就画在哪：替代纹章，放进中心圆（布芯 r27，直径 54），裁成圆形，按中心圆直径的 1.35 倍（72.9）绘制——
+// 官方图标四周留白多，放大后主体正好铺满圆。≤ 24px 本来就没有纹章（一点）= 不画；封口不画（不透露内容）。
+// 未解锁：去饱和 + 粉笔色调（滤镜 bdg-f-chalk：灰度 × --chalk，只用 token）+ opacity .45。图标 404 时由调用方不传 img（族字形占位）。
+const IMG_D = 54 * 1.35, IMG_XY = f2(48 - IMG_D / 2), IMG_WH = f2(IMG_D);
+const esc = v => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+function imgOf(o) { return typeof o.img === 'string' && o.img ? o.img : ''; }
+function imgDefs() {
+  if (document.getElementById('bdg-f-chalk')) return;
+  ensureDefs().querySelector('defs').insertAdjacentHTML('beforeend', '<filter id="bdg-f-chalk" color-interpolation-filters="sRGB">'
+    + '<feColorMatrix type="saturate" values="0" result="g"/><feFlood style="flood-color:var(--chalk)" result="c"/>'
+    + '<feBlend in="g" in2="c" mode="multiply" result="m"/><feComposite in="m" in2="SourceGraphic" operator="in"/></filter>');
+}
+function imgTag(src, chalk) {
+  if (chalk) imgDefs();
+  return `<image href="${esc(src)}" x="${IMG_XY}" y="${IMG_XY}" width="${IMG_WH}" height="${IMG_WH}" preserveAspectRatio="xMidYMid slice" clip-path="url(#bdg-c-core)"`
+    + (chalk ? ' filter="url(#bdg-f-chalk)"' : '') + '/>';
+}
+
 // ---------- 小尺寸（≤ 40px）徽章：PM 终审 U4 r1 §1 ----------
 // 去掉布芯、内圈虚线和金属环：整枚外形 = 本档金属面（档位色），只留一道沿外缘的缝线；纹章框放大到 54 / 96（40px 下 22.5px，≥ 55%），
 // 字形用 --bg-deep 剪影压在金属面上（金属上的深色剪影比深布芯上的浅字形多一倍可读面积）。档位在小尺寸下靠外形 + 金属色一眼分开：
@@ -202,6 +221,8 @@ function flatFace(o, tier, size, px) {
   const rw = small ? 2.4 : Math.max(1.6, .9 * px), st = SM_STITCH[tier];
   s += `<path class="bdg-ring-bed" d="${st}" fill="none" stroke="var(--bg-deep)" stroke-opacity=".9" stroke-width="${f2(rw + Math.max(1.4, 1.2 * px))}"/>`
     + `<path class="bdg-ring${other ? ' other' : ''}" d="${st}" fill="none" stroke="var(${other ? '--silver' : '--gwen'})" stroke-width="${f2(rw)}"${small || other ? '' : ' stroke-dasharray="3 2.4"'}/>`;
+  const img = small ? '' : imgOf(o);
+  if (img) return s + `<circle class="bdg-core" cx="48" cy="48" r="27" fill="var(--surface-3)"/><g class="bdg-glyph bdg-img">${imgTag(img)}</g>`;
   const g = small ? null : glyphId(o.family);
   s += g ? `<g class="bdg-glyph"><use href="#${g}-s" x="${SM_G[0]}" y="${SM_G[0]}" width="${SM_G[1]}" height="${SM_G[1]}" style="color:var(--bg-deep)"/></g>`
     : `<circle class="bdg-glyph" cx="48" cy="48" r="${small ? 11 : 9}" fill="var(--bg-deep)"/>`;
@@ -209,7 +230,8 @@ function flatFace(o, tier, size, px) {
 }
 
 // ---------- 一枚徽章 ----------
-// o = {rarity, state, hidden, isNew, family, cat, cid, size, lang, owner: 'me' | 'other'（默认 'me'）, level: 1 | 2 | 3（图鉴等级小牌，可选）}
+// o = {rarity, state, hidden, isNew, family, cat, cid, size, lang, owner: 'me' | 'other'（默认 'me'）, level: 1 | 2 | 3（图鉴等级小牌，可选）,
+//      img: 官方图标地址（图鉴，可选；替代纹章放进中心圆）}
 function lodOf(size) { return size <= 24 ? 's' : size <= 40 ? 'm' : size < 96 ? 'l' : 'xl'; }
 function svg(o) {
   ensureDefs();
@@ -223,7 +245,8 @@ function svg(o) {
     const shape = state === 'sealed' ? CHALK_SHAPE.gold : CHALK_SHAPE[tier];
     s += `<g class="bdg-chalk"><path d="${shape}" fill="url(#bdg-grid)"/>`
       + `<path d="${shape}" fill="none" stroke="var(--chalk)" stroke-width="${f2(Math.max(1.6, 1.25 * px))}" stroke-dasharray="${small ? `${f2(2 * px)} ${f2(1.5 * px)}` : '6 4'}" stroke-linecap="${small ? 'butt' : 'round'}"/></g>`;   // ≤ 24px：2 / 1.5 屏幕像素的虚线（gate U1 遗留 4：7 5 在 20px 下读成实线）
-    if (state === 'locked' && !small) {
+    if (state === 'locked' && !small && imgOf(o)) s += `<g class="bdg-img lock" opacity=".45">${imgTag(imgOf(o), true)}</g>`;
+    else if (state === 'locked' && !small) {
       const g = glyphId(o.family);
       const [gx, gw] = mid ? SM_G : [33, 30];
       s += g ? `<use href="#${g}${mid ? '-s' : ''}" x="${gx}" y="${gx}" width="${gw}" height="${gw}" style="color:var(--chalk)" opacity=".75"/>` : '';
@@ -278,7 +301,8 @@ function svg(o) {
       //            + 棱彩薄膜 .25（静止）；≤ 40px：简化字形 + 0.8 的 --bg-deep .5 实线晕边；≤ 24px 换成一点。
       const g = small ? null : glyphId(o.family);
       const [hi, lo] = GLYPH_TONE[tier];
-      if (g && mid) {
+      if (imgOf(o)) s += `<g class="bdg-glyph bdg-img">${imgTag(imgOf(o))}</g>`;
+      else if (g && mid) {
         s += `<g class="bdg-glyph"><use href="#${g}-s" x="33" y="33" width="30" height="30" style="color:var(--bg-deep);stroke:var(--bg-deep);stroke-width:27px;stroke-linejoin:round" opacity=".5"/>`
           + `<use href="#${g}-s" x="33" y="33" width="30" height="30" style="color:var(${hi})"/></g>`;
       } else if (g) {
