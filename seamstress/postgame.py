@@ -2609,7 +2609,7 @@ def card_bundle(rep: Report, lang: str = "zh", g: dict | None = None, comments: 
                 out["trend"] = {"options": charts.trend_options(layers["view"], lang), "default": list(layers["view"]["default"]),
                                 "y_range": [layers["view"]["lo"], layers["view"]["hi"]], "layers": layers}
         except Exception as e:
-            log.info("每人走势图生成失败：%s", e)
+            log.warning("每人走势图生成失败：%s", e, exc_info=True)
     # 走势图和整卡互不依赖：走势在旁边一条线程里画（Pillow 的缩放 / 编码不占 GIL），整卡照常在本线程画；返回前等它画完，
     # 返回的内容和顺序画完全一样（出卡提速，第 2 个 PR）
     side = None
@@ -2632,7 +2632,7 @@ def card_bundle(rep: Report, lang: str = "zh", g: dict | None = None, comments: 
             out["alt"] = charts.card_alt([dict(r, me=False) for r in rows], head, lang, curve,
                                          by_ai=(rep.comments or {}).get("by") == "ai", comments=bool(info.get("comment_rows")))
     except Exception as e:                       # 画图失败不能影响战报本身
-        log.info("整卡生成失败：%s", e)
+        log.warning("整卡生成失败：%s", e, exc_info=True)   # 带堆栈：整张卡丢了要查得到（12-19 macOS CI）
     if side is not None:
         side.join()
     if not out["card"] and curve:
