@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 from . import ach_expand as _X
+from . import ach_expand2 as _X2
 
 V = 2                         # 存档里 data["std"]：老存档升级时补记新手首档只做一次（postgame.HallOfFame）；
                               # 2 = ④a 给「打 N 局大乱斗」族加了首档 aram_games_3，老存档再补记一次
@@ -228,7 +229,7 @@ rp_top_jungle_w200 rp_top_middle_w200 rp_top_utility_w200 sp_double_steal sp_mid
 sp_penta_steal streak_15 tcarry_500 tcc_500 tcourier_500 tcrit_500 teyes_200 teyes_500 tfarmer_500 theal_500
 thelper_500 tjungle_500 trich_500 tshield_500 tslayer_500 tspammer_500 tspec_500 tsurvivor_500 ttank_500 tvibes_500
 twrecker_500 tx_copy_paste tx_misery_convoy tx_penta_interrupted tx_two_pentas_night
-""".split()) | _X.BEYOND                # ④a 新增：loan_comeback_3（以借翻盘 ×3，约 6,000 局；名人堂只能放进任一组）
+""".split()) | _X.BEYOND | _X2.BEYOND   # ④a：loan_comeback_3（以借翻盘 ×3，约 6,000 局）；④b：rs_again_5（连续 5 局被对线单杀）。名人堂只能放进任一组
 
 # 英雄成就（每个英雄一份，按基础 id）：标棱彩实际约 200–250 个该英雄的局 → 黄金；首次四杀约 50 局 → 黄金；
 # 招牌技能 cs_sig 的门槛每个英雄不同（300 次大招 … 5,000 次 Q），英雄彩蛋 cs_secret 各英雄差别大：都暂不动，逐个核。
@@ -274,12 +275,15 @@ RIFT_COUNTERS = frozenset({
     "dragon_steals", "csmin8", "invade", "objdmg", "towers3", "ftower", "sp_lighthouse", "sp_cs_machine",
     "sp_double_dragon", "sp_double_steal", "hx_barefoot", "hx_solo_baron", "hx_dragonslayer", "hx_elder_heist",
     "hx_stole_lost", "hx_early_brick", "hx_vision_200", "role_TOP", "role_JUNGLE", "role_MIDDLE", "role_BOTTOM",
-    "role_UTILITY", "role_all"}) | _X.RIFT_COUNTERS
+    "role_UTILITY", "role_all"}) | _X.RIFT_COUNTERS | _X2.RIFT_COUNTERS
 ARENA_COUNTERS = frozenset({"arena"})
+RANKED_COUNTERS = _X2.RANKED_COUNTERS                 # ④b 排位系列（ach_expand2）：queue 420 / 440
+RANKED_SUB = _X2.RANKED_SUB                           # 灵活组排五排 → flex；其余两种排位都算 → ""
+ROAST = _X2.ROAST                                     # ④b 惨剧 / 行为：公开战报受 discord_comments 控制
 
 
 def mode_of(e: dict) -> tuple[str, str]:
-    """→ (mode, sub)。组队成就一律 party（组排是更强的条件）；子标签按计数项。排位成就目前没有（④ 期新增）。"""
+    """→ (mode, sub)。组队成就一律 party（组排是更强的条件）；子标签按计数项。排位成就（④b）按计数项归 ranked。"""
     c = str(e.get("counter") or "")
     if e.get("kind") == "team":
         sub = ""
@@ -287,6 +291,8 @@ def mode_of(e: dict) -> tuple[str, str]:
             mk = c.split(":")[1]
             sub = "mayhem" if mk == "kiwi" else "aram" if mk == "aram" else "arena" if mk == "arena" else ""
         return "party", sub
+    if c in RANKED_COUNTERS:
+        return "ranked", RANKED_SUB.get(c, "")
     if c in ARAM_COUNTERS:
         return "aram", "mayhem" if c in MAYHEM_COUNTERS else ""
     if c in RIFT_COUNTERS:
@@ -308,7 +314,7 @@ hx_crit_3000 hx_shield_50k hx_heal_80k hx_flawless_penta hx_support_penta hx_sto
 hx_dragonslayer hx_solo_baron hx_early_brick hx_auto_only hx_summ_none hx_penta_no_ult hx_blink_blink
 hx_give_take hx_back_from_dead hx_blitzed hx_ninety hx_new_year hx_halloween hx_spring_eve hx_friday13
 hx_sunrise hx_lunch hx_leap_day hx_six_same hx_barefoot
-""".split()) | _X.STATELESS
+""".split()) | _X.STATELESS | _X2.STATELESS
 
 
 _ORDER = {SIL: 0, GLD: 1, PRM: 2}
@@ -331,7 +337,7 @@ def monotone(entries: list) -> None:
 
 
 def apply(e: dict) -> None:
-    """就地给一条目录条目加 rarity0 / mode / sub / stateless / beyond，并按标准改档位标签。"""
+    """就地给一条目录条目加 rarity0 / mode / sub / stateless / beyond / roast，并按标准改档位标签。"""
     aid = e["id"]
     base = aid.partition("@")[0]
     e["rarity0"] = e["rarity"]
@@ -341,3 +347,4 @@ def apply(e: dict) -> None:
     e["mode"], e["sub"] = mode_of(e)
     e["stateless"] = aid in STATELESS
     e["beyond"] = aid in BEYOND
+    e["roast"] = aid in ROAST
