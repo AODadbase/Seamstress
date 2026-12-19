@@ -275,9 +275,9 @@ def test_register_recent_commands():
     for name in ("recent", "最近对战"):
         c = cmds[name]
         opts = {o["name"]: o for o in c["options"]}
-        assert set(opts) == {"mode", "player", "riot_id", "private"} and opts["mode"]["required"]
+        assert set(opts) == {"mode", "player", "riot_id", "public"} and opts["mode"]["required"]
         assert [x["value"] for x in opts["mode"]["choices"]] == list(R.MODES) == ["rank", "aram"]   # 没有海克斯大乱斗
-        assert opts["player"]["type"] == 6 and opts["private"]["type"] == 5 and c["contexts"] == [0]
+        assert opts["player"]["type"] == 6 and opts["public"]["type"] == 5 and c["contexts"] == [0]
         assert all(len(o["description"]) <= 100 for o in c["options"]) and len(c["description"]) <= 100
 
 

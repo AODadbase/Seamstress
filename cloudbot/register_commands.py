@@ -57,8 +57,8 @@ def _recent_options(zh: bool) -> list:
                                                                "查誰（要已經 /綁定）；不填 = 你自己")},
         {"type": 3, "name": "riot_id", "required": False, "max_length": 40, **d("或者直接填 Riot ID：名字#tag", "Or a Riot ID: Name#TAG",
                                                                                   "或者直接填 Riot ID：名字#tag")},
-        {"type": 5, "name": "private", "required": False, **d("只给自己看（默认发到频道里）", "Only you can see the result (default: everyone)",
-                                                                "只給自己看（預設發到頻道裡）")},
+        {"type": 5, "name": "public", "required": False, **d("发到频道让大家看（默认只有你自己看得到）", "Post it for everyone (default: only you can see it)",
+                                                               "發到頻道讓大家看（預設只有你自己看得到）")},
     ]
 
 

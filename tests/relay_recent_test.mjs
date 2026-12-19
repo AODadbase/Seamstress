@@ -77,7 +77,7 @@ async function interact(env, body) {
   return worker.fetch(new Request(ORIGIN + "/discord/interactions", {method: "POST", body: raw,
     headers: {"X-Signature-Ed25519": sig, "X-Signature-Timestamp": ts, "content-type": "application/json"}}), env);
 }
-const TYPES = {mode: 3, player: 6, riot_id: 3, private: 5};
+const TYPES = {mode: 3, player: 6, riot_id: 3, public: 5};
 const recent = (opts = {}, user = USER, locale = "zh-CN", name = "最近对战") => ({type: 2, application_id: OFF_APP, guild_id: GUILD, locale,
   token: ITOKEN, member: {user: {id: user}}, data: {name, options: Object.entries(opts).map(([n, v]) => ({name: n, type: TYPES[n], value: v}))}});
 async function connect(env, auth = "Bearer " + SECRET) {
@@ -127,7 +127,7 @@ await t("self_lookup_defers_and_pushes_the_job", async () => {
   const env = ENV();
   await link(env, USER, {puuid: "p1", region: "na1", riot_id: "Sona#NA1"});
   await connect(env);
-  const j = await (await interact(env, recent({mode: "rank"}))).json();
+  const j = await (await interact(env, recent({mode: "rank", public: true}))).json();
   ok(j.type === 5 && j.data.flags === 0, "public deferred: " + JSON.stringify(j));
   const job = server(env).sent[0];
   ok(job.t === "job" && job.mode === "rank" && job.lang === "zh" && job.token === ITOKEN && job.app === OFF_APP && job.private === false, JSON.stringify(job));
@@ -135,14 +135,16 @@ await t("self_lookup_defers_and_pushes_the_job", async () => {
   ok(/^[0-9a-f]{16}$/.test(job.id) && job.user === USER && job.guild === GUILD, "ids");
 });
 
-await t("private_option_defers_ephemeral", async () => {
+await t("default_is_only_you", async () => {
   const env = ENV();
   await link(env, USER, {puuid: "p1", region: "na1", riot_id: "Sona#NA1"});
   await connect(env);
-  const j = await (await interact(env, recent({mode: "aram", private: true}, USER, "en-US", "recent"))).json();
+  let j = await (await interact(env, recent({mode: "aram"}, USER, "en-US", "recent"))).json();
   ok(j.type === 5 && j.data.flags === 64, JSON.stringify(j));
   const job = server(env).sent[0];
   ok(job.private === true && job.lang === "en" && job.mode === "aram", JSON.stringify(job));
+  j = await (await interact(env, recent({mode: "aram", public: false}))).json();
+  ok(j.type === 5 && j.data.flags === 64 && server(env).sent[1].private === true, "public:false → only you");
 });
 
 await t("member_and_riot_id_targets", async () => {

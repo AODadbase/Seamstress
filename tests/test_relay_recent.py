@@ -13,7 +13,7 @@ SCRIPT = os.path.join(ROOT, "tests", "relay_recent_test.mjs")
 NODE = shutil.which("node")
 
 EXPECTED = {"jobs_socket_needs_the_shared_secret", "new_connection_replaces_the_old_one", "offline_bot_answers_right_away",
-            "self_lookup_defers_and_pushes_the_job", "private_option_defers_ephemeral", "member_and_riot_id_targets",
+            "self_lookup_defers_and_pushes_the_job", "default_is_only_you", "member_and_riot_id_targets",
             "bad_options_are_rejected_without_a_job", "done_clears_the_job_and_timeout_rewrites_the_reply",
             "socket_close_fails_pending_jobs", "ping_gets_pong", "too_many_jobs_in_flight", "jobs_instance_never_touches_storage"}
 

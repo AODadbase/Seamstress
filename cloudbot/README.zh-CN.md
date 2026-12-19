@@ -377,7 +377,7 @@ https://discord.com/oauth2/authorize?client_id=应用ID&scope=bot&permissions=31
 
 ## 修订记录
 
-- 2026-12-19 新增 `/最近对战`（`/recent`）：查某人（自己 / @成员 / Riot ID）最近 10 场排位或大乱斗的汇总，默认发到频道，`private` 选项仅自己可见。
+- 2026-12-19 新增 `/最近对战`（`/recent`）：查某人（自己 / @成员 / Riot ID）最近 10 场排位或大乱斗的汇总，默认只有自己看得到，`public` 选项发到频道（George 12-19 定）。
   **部署步骤的变化**：中转重新 `npx --yes wrangler@3 deploy`（`relay` 目录；没有新的机密、没有新的 Durable Object 迁移）；服务器自动更新拉到新版本后
   会自动重新注册命令（多出 `/recent`、`/最近对战`），日志里出现「/最近对战：已连上中转领任务」就是连上了。
 
