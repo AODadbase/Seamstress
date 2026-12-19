@@ -2335,11 +2335,14 @@ async function loadMoments() {
 // R-007 PR C（V4.1 §7）：场景卡入场逐张错开 --stagger-card，最多 10 张（第 11 张起和第 10 张同时），每张 --d-enter-page --ease-out，
 // opacity + 8px 上移。只在"进场"时播：首次载入（启动幕布盖着时不播——幕布分开就是入场）、先退后进切回配乐页（跟页面进场同一起点
 // --d-enter-page-delay）。数据刷新重画（换语言、设场景、塔罗…）不播（原来每次重画都整页 rise 一遍）。只有 full；lite 跟着页面淡入，off 瞬时。
-let cardsIntro = !document.documentElement.classList.contains('boot');
+// 连按切页时每次切回都会再播：先取消上一批（reviewer 建议 3），每张卡上同一时刻最多一个入场动画。
+let cardsIntro = !document.documentElement.classList.contains('boot'), cardsInAnims = [];
 function sceneCardsIn(base = 0) {
   cardsIntro = false;
+  for (const a of cardsInAnims) a.cancel();
+  cardsInAnims = [];
   if (MO.level() !== 'full') return;
-  [...$('#groups').querySelectorAll('.card')].forEach((c, k) => c.animate([{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}],
+  cardsInAnims = [...$('#groups').querySelectorAll('.card')].map((c, k) => c.animate([{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}],
     {duration: MO.D.enterPage, delay: base + Math.min(k, 9) * MO.D.staggerCard, easing: MO.EC.out, fill: 'backwards'}));
 }
 document.addEventListener('nav:change', e => {
