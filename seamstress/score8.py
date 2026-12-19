@@ -274,7 +274,8 @@ def _find(parts: list, p):
         hit = next((m for m in parts if m.get("puuid") and m.get("puuid") == p.puuid), None)
         if hit:
             return hit
-    hit = [m for m in parts if int(m.get("championId") or 0) == p.champion_id and int(m.get("teamId") or 0) == p.team]
+    from .champs import canonical
+    hit = [m for m in parts if canonical(m.get("championId")) == p.champion_id and int(m.get("teamId") or 0) == p.team]
     return hit[0] if len(hit) == 1 else None
 
 
