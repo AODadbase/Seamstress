@@ -1126,7 +1126,22 @@ document.addEventListener('focusin', e => { if (el) S.lastFocus = el.root.contai
 document.addEventListener('pointerdown', e => { if (el && !el.root.contains(e.target)) S.lastFocus = null; }, true);
 // review nit 2：断点用 matchMedia 的 change，不在每个 resize 事件里重排本局时间轴
 TALL.addEventListener('change', () => fitSegs());
+// PM 裁定 4（B2 QA L6）：拖窗口跨过 1100 时右栏 ⇄ 底栏是瞬时换布局，不做过渡——原来弹层 / 右栏文字的 opacity、transform、visibility 过渡会在
+// 新位置上跑 6 帧左右（画面中间一层半透明残影）。跨断点的那一刻：<html>.bp-snap 让右栏里的过渡不起（index.html），已经起了的直接到终态，两帧后撤掉。
+// resize 里先查一次（别的 resize 监听可能已经强制算过样式），matchMedia 的 change 再兜一次
+let bpWas = NARROW.matches, bpT = 0;
+function bpSnap() {
+  if (NARROW.matches === bpWas) return;
+  bpWas = NARROW.matches;
+  const H = document.documentElement, rail = $('#rail');
+  H.classList.add('bp-snap');
+  if (rail) for (const a of document.getAnimations()) { const tg = a.effect && a.effect.target; if (a.transitionProperty && tg && rail.contains(tg)) try { a.finish(); } catch (_) {} }
+  cancelAnimationFrame(bpT);
+  bpT = requestAnimationFrame(() => { bpT = requestAnimationFrame(() => { bpT = 0; H.classList.remove('bp-snap'); }); });
+}
+addEventListener('resize', bpSnap);
 NARROW.addEventListener('change', () => {
+  bpSnap();
   if (!el) return;
   // 控件变 display:none 时浏览器可能已经把焦点挪回 <body>：那就看主角条里最后一个有焦点的控件（S.lastFocus）
   const act = document.activeElement, a = el.root.contains(act) ? act : (!act || act === document.body) ? S.lastFocus : null;

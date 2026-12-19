@@ -533,6 +533,8 @@ html.boot[data-motion=full] body>:not(#splash){visibility:hidden}
 html.unboot *,html.unboot *::before,html.unboot *::after{transition:none!important}
 /* R-007 PR C（PM 裁定 C）：窗口不可见 / 最小化时不排任何过渡（事件触发的换场景只改状态），回来时直接是终态 */
 html.win-hidden *,html.win-hidden *::before,html.win-hidden *::after{transition:none!important}
+/* PM 裁定 4（B2 QA L6）：拖窗口跨过 1100 的那两帧，右栏 / 底栏里的过渡不跑（不然弹层和右栏文字在新位置淡出一下 = 残影）。music.js bpSnap 加 / 撤 */
+html.bp-snap #rail,html.bp-snap #rail *,html.bp-snap #rail *::before,html.bp-snap #rail *::after{transition:none!important}
 
 /* ================= 裁缝主题：柔蓝 + 白 + 蕾丝 + 缎带 + 布纹（原创） ================= */
 /* 原第二个 :root（柔蓝蕾丝调）已并入文件顶部唯一的 :root（U1） */
