@@ -660,11 +660,12 @@ function visibleIn(r, box) { return r.width > 0 && r.bottom > box.top + 8 && r.t
 //   新歌名开始时旧歌名已走完 120 / 130（< .1），两份从不同时 > .5（tests/ui/test_c_motion.py 逐 16ms 帧量）。
 //   连线：从被点的场景卡右沿中点到右栏歌名左侧一条 --gwen 虚线（"正在生效"），见 linkThread。
 //   原来的"旧卡飞线到新卡 + 新卡缝一圈 + 外发光"去掉：记忆点只留这一条线（staging：同一时刻一个主角）。
-function handoff(from, to) {
+function handoff(from, to, scene = true) {          // scene = false：同一场景里换歌，只有歌名先退后揭开
   finishJob();
   const L = lvl(); if (L === 'off' || !el || (W.NAV && NAV.page !== 'music') || document.hidden) return;
   const j = S.job = {anims: [], nodes: [], dead: false};
   const t = el.title, full = L === 'full';
+  if (scene) linkThread(j, to, L);         // 先量歌名的位置（歌名的揭开带 6px 位移，开始以后再量会偏）
   if (S.prevTitle && S.prevTitle !== t.textContent) {
     const ghost = h('span', 'ms-ghost', S.prevTitle); ghost.setAttribute('aria-hidden', 'true');
     el.tl.append(ghost); j.nodes.push(ghost);
@@ -677,9 +678,8 @@ function handoff(from, to) {
     {duration: full ? D.enterTitle : D.lite, delay: D.enterTitleDelay, easing: EC.out, fill: 'backwards'}));
   // 本局线末尾新的一节：full 跟歌名同一拍进（opacity + translateX 8 → 0），lite 只淡入
   const last = el.segs.lastElementChild;
-  if (last && !el.game.hidden) j.anims.push(last.animate(full ? [{opacity: 0, transform: 'translateX(8px)'}, {opacity: 1, transform: 'none'}] : [{opacity: 0}, {opacity: 1}],
+  if (scene && last && !el.game.hidden) j.anims.push(last.animate(full ? [{opacity: 0, transform: 'translateX(8px)'}, {opacity: 1, transform: 'none'}] : [{opacity: 0}, {opacity: 1}],
     {duration: full ? D.base : D.lite, delay: D.enterTitleDelay, easing: EC.out, fill: 'backwards'}));
-  linkThread(j, to, L);
   // 收尾：全部走完后把旧歌名节点、连线清掉，任务置空（不留看不见的节点）
   MO.wait(Math.max(D.enterTitleDelay + D.enterTitle, D.link)).then(() => { if (S.job === j) finishJob(); });
 }
@@ -696,14 +696,15 @@ function linkThread(j, to, L) {
   const x1 = rb.right, y1 = rb.top + rb.height / 2, x2 = rt.left - 10, y2 = rt.top + Math.min(rt.height, 40) / 2;
   if (x2 - x1 < 24) return null;
   const dx = Math.max(40, (x2 - x1) * .5), id = 'ms-link-clip-' + (++linkSeq);
-  const g = sv('g', {class: 'ms-link', 'aria-hidden': 'true'}, layer); j.nodes.push(g);
+  const full = L === 'full';
+  const g = sv('g', {class: 'ms-link', 'aria-hidden': 'true', opacity: full ? 1 : 0}, layer); j.nodes.push(g);
   const cp = sv('clipPath', {id}, g), cr = sv('rect', {x: x1 - 4, y: Math.min(y1, y2) - 8, width: 0, height: Math.abs(y2 - y1) + 16}, cp);
   const line = sv('g', {'clip-path': `url(#${id})`}, g);
   sv('path', {d: `M${x1.toFixed(1)} ${y1.toFixed(1)} C${(x1 + dx).toFixed(1)} ${y1.toFixed(1)} ${(x2 - dx).toFixed(1)} ${y2.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`,
     fill: 'none', style: 'stroke:var(--gwen)', 'stroke-width': 1.5, 'stroke-dasharray': '3 2.4'}, line);
   sv('rect', {x: (x1 - 3).toFixed(1), y: (y1 - 3).toFixed(1), width: 6, height: 6, style: 'fill:var(--gwen)'}, line);
   const end = sv('rect', {x: (x2 - 3).toFixed(1), y: (y2 - 3).toFixed(1), width: 6, height: 6, style: 'fill:var(--gwen)', opacity: 0}, g);
-  const full = L === 'full', span = x2 - x1 + 8, t0 = MO.now(), T = D.link, R = D.linkReveal, fadeAt = T * .6;
+  const span = x2 - x1 + 8, t0 = MO.now(), T = D.link, R = D.linkReveal, fadeAt = T * .6;
   if (!full) cr.setAttribute('width', span.toFixed(1));
   S.link = {g, x1, y1, x2, y2};
   MO.run(v => {
@@ -739,6 +740,7 @@ function onState(s) {
   if (changed && prev) { const c = document.getElementById('card-' + prev); if (c) c.style.removeProperty('--glow-x'); S.glow = NaN; }
   render();
   if (changed && S.playing && prev && S.built && S.seen) handoff(prev, S.playing);        // 从收起态出来不接棒：整条展开本身就是进场
+  else if (!changed && S.playing && S.built && S.seen && S.prevTitle && el && S.prevTitle !== el.title.textContent) handoff(prev, S.playing, false);   // R-007 PR C：同场景换歌
   S.seen = true;
 }
 // 卡片重画之后（loadMoments）：光斑位置补一次
@@ -979,7 +981,8 @@ html:not([data-motion=full]) .ms-needle{transform:translate(calc(var(--nx,0px) -
 .ms-seg:not(.ms-first)::after{content:"";position:absolute;left:-13px;top:-9px;height:19px;border-left:1px dashed var(--silver-lo);opacity:.8}
 .ms-seg[hidden]{display:none}
 /* R-007 PR C：当前节点的呼吸圈（music.js breathe 只写 transform / opacity；静止时透明） */
-.ms-br{position:absolute;left:-16px;top:10px;width:7px;height:7px;outline:1px solid var(--ms-c,var(--gwen));outline-offset:2px;opacity:0;pointer-events:none;transform-origin:50% 50%}
+.ms-br{position:absolute;left:-16px;top:10px;width:7px;height:7px;outline:1px solid var(--ms-c,var(--gwen));outline-offset:2px;opacity:0;pointer-events:none;transform-origin:50% 50%;
+  transition:none!important}   /* 每帧直接写：lite 的全局 opacity 过渡不许在这里每帧重起一个 */
 .ms-seg:not(:last-child) .ms-br{display:none}
 .ms-fold{flex:none;color:var(--muted);padding:0 0 4px}
 #mstrip[data-state=pause] .ms-title{color:var(--text-2)}

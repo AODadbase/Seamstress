@@ -520,7 +520,7 @@ footer.open .log{height:180px;padding-bottom:10px}
   animation-iteration-count:1!important;transition-duration:min(var(--d-lite),.15s)!important;transition-delay:0s!important;
   transition-property:opacity,color,background-color,border-color,outline-color,fill,stroke!important}   /* U8（gate U7 遗留）：lite 只剩透明度 / 颜色——没写 property 的元素默认 all，原来会把 d / height / transform 也过渡掉。
    选择器包在 :where() 里（特异度 0）：组件自己写的 transition:none!important（轨道、屏、布片）照样生效 */
-html[data-motion=off] *,html[data-motion=off] *::before,html[data-motion=off] *::after{animation-duration:1ms!important;animation-delay:0s!important;
+html[data-motion=off] *,html[data-motion=off] *::before,html[data-motion=off] *::after{animation-duration:0s!important;animation-delay:0s!important;
   animation-iteration-count:1!important;transition:none!important}
 html:not([data-motion=full]) #splash{display:none}
 /* WS1：幕布完全盖住时，下面的界面先不画（visibility，不是 display：布局照常、只省绘制与图层提交）。4× 降速实测：首屏初始化的
