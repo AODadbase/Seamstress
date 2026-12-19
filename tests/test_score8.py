@@ -444,23 +444,26 @@ def test_e2e_report_images_and_order(fx):
     assert v2["flags"] == P.F_V2 and v2["allowed_mentions"] == {"parse": []}
     tr = f"trends-{rep.game_id}.png"                                        # round 3：每人走势 = 第二张图
     # 2.2.x：整卡附件是动图（胜 / 负字标扫光）；其余仍是 PNG
-    assert [n for n, _b in files] == [f"card-{rep.game_id}.gif", tr, "matrix.png"] and all(len(b) < 1024 * 1024 for _n, b in files)
+    assert [n for n, _b in files] == [f"card-{rep.game_id}.gif", tr] and all(len(b) < 1024 * 1024 for _n, b in files)
     assert files[0][1][:6] == b"GIF89a" and all(b[:8] == PNG for _n, b in files[1:])
     card = f"card-{rep.game_id}.gif"
-    assert [(x["id"], x["filename"]) for x in v2["attachments"]] == [(0, card), (1, tr), (2, "matrix.png")]
+    assert [(x["id"], x["filename"]) for x in v2["attachments"]] == [(0, card), (1, tr)]
     a, b, c = v2["components"]
     assert a["accent_color"] == P.accent(rep) and not any("spoiler" in x for x in (a, b, c))   # 2026-12-18：不再剧透
-    assert [x["type"] for x in a["components"]] == [12, 12] and a["components"][0]["items"][0]["media"]["url"] == "attachment://" + card
+    sign = P.sent_line(rep, "zh")                                            # 2026-12-19：走势图下一行小字署名（不画进图里）
+    assert [x["type"] for x in a["components"]] == [12, 12] + ([10] if sign else []) and a["components"][0]["items"][0]["media"]["url"] == "attachment://" + card
+    assert not sign or (a["components"][2]["content"] == sign and sign.startswith("-# 由 ") and sign.endswith(" 的 Seamstress 发出"))
     assert a["components"][1]["items"][0]["media"]["url"] == "attachment://" + tr
     alt = a["components"][0]["items"][0]["description"]
     assert all(f"「{c}」" in alt for c in cms) and len(alt) <= 1000 and all(S.disp_text(p.total) in alt for p in squad)
     assert v2["attachments"][0]["description"] == alt and "AI" not in json.dumps(v2, ensure_ascii=False)
-    assert [x["type"] for x in b["components"]] == [10, 12, 10]
+    assert [x["type"] for x in b["components"]] == [10]                      # 2026-12-19：只剩全场排名（没有对比图 / 各维最高）
     board = b["components"][0]["content"].split("\n")
-    assert board[0] == "**全场 10 人**" and len(board) == 12 and board[-1].startswith("-# 人头 ") and " · 经济 " in board[-1]
+    assert board[0] == "**全场排名**" and board[1].startswith("-# **粗体** = ") and len(board) == 13
+    assert board[-1].startswith("-# 人头 ") and " · 经济 " in board[-1]
     top = sorted(rep.players, key=P.team_order_key)[0]
-    assert board[1].startswith(f"`#1   {S.disp_text(top.total):>4}` ") and all(len(ln.split("`")[1]) == 9 for ln in board[1:11])
-    assert b["components"][2]["content"].startswith("-# 各维最高（自家）：")
+    assert board[2].startswith(f"`#1   {S.disp_text(top.total):>4}` ") and all(len(ln.split("`")[1]) == 9 for ln in board[2:12])
+    assert "各维最高" not in json.dumps(v2, ensure_ascii=False)
     assert c["components"][0]["content"].startswith("**本局成就 · ")
     assert v2["components"][-1] is c                                         # 成就永远最后
     s = json.dumps(v2, ensure_ascii=False)
@@ -475,7 +478,7 @@ def test_e2e_report_images_and_order(fx):
     assert len(lines) == 1 + len(squad)
     for p, ln, cm in zip(squad, lines[1:], cms):                            # 名次顺序；称号、评分、短评都在
         assert ln.startswith(f"`{p.grank}` **{P.name_text(p.name)}**") and ln.endswith(f" · {S.disp_text(p.total)} · 「{P.md_escape(cm)}」")
-    assert pl["embeds"][1]["title"] == "全场 10 人 · 各维最高" and pl["embeds"][1]["description"].startswith("`#1 ")   # 不再剧透
+    assert pl["embeds"][1]["title"] == "全场排名" and pl["embeds"][1]["description"].split("\n")[1].startswith("`#1 ")   # 不再剧透
     assert pl["embeds"][2]["title"].startswith("本局成就 · ") and "||" not in pl["embeds"][2]["description"]
     assert not any("footer" in e or "author" in e for e in pl["embeds"])
     full = P.discord_full(rep, "zh")                                        # 完整分段只给按钮用：成就永远最后
@@ -526,18 +529,22 @@ def test_e2e_bot_message_buttons_gallery_and_old_relay(fx):
     rep = rated(fx)
     rep.mine[0].unlocked = ["games_100"]
     b = D.bundle(rep, {"bot_token": "t", "channel_id": "1", "app_id": "2", "public_key": "a" * 64, "language": "zh"})
-    assert b["v"] == 5 and set(b["images"]) == {"card", "trends", "matrix"} and b["has_ach"] is True
+    assert b["v"] == 5 and set(b["images"]) == {"card", "trends"} and b["has_ach"] is True
     assert all(base64.b64decode(x)[:8] == PNG for x in b["images"].values())
-    assert b["board"].startswith("`#1 ") and b["ach"].startswith("**本局成就 · ") and "games_100" not in b["ach"]
+    assert b["board"].split("\n")[0] == "**全场排名**" and b["board"].split("\n")[2].startswith("`#1 ") and b["ach"].startswith("**本局成就 · ") and "games_100" not in b["ach"]
     assert "###" not in b["board"] + b["ach"] + b["mtext"]
     msg = b["message"]
     comps = msg["components"][0]["components"]
-    # 主消息只有：整卡 → 每人走势（round 3）→ 下拉框 → 按钮（没有文字、没有页脚）
-    assert [c["type"] for c in comps] == [12, 12, 1, 1, 1] and D.text_total(msg) == 0
+    # 主消息只有：整卡 → 每人走势（round 3）→ 选线下拉 → 一行小字署名（2026-12-19）→ 下拉框 → 按钮（没有别的文字、没有页脚）
+    sign = P.sent_line(rep, "zh")
+    assert [c["type"] for c in comps] == [12, 12, 1] + ([10] if sign else []) + [1, 1]
+    assert D.text_total(msg) == len(sign) and (not sign or "我" not in sign)
     assert comps.pop(1)["items"][0]["media"]["url"] == "{IMG}/trends.png"
     line = comps.pop(1)["components"][0]                                       # round 4：走势图下面的选线下拉（12 项，可多选）
     assert line["type"] == 3 and line["custom_id"] == "ss|{K}|0|l" and (line["min_values"], line["max_values"]) == (0, len(line["options"]))
     assert sum(1 for o in line["options"] if o.get("default")) == 7 and not P.EMOJI_RE.search(json.dumps(line, ensure_ascii=False))
+    if sign:
+        assert comps.pop(1)["content"] == sign
     assert comps[0]["items"][0]["media"]["url"] == "{IMG}/card.png" and len(comps[0]["items"]) == 1
     squad = P.squad(rep)
     assert all(str(p.name).split("#")[0] in comps[0]["items"][0]["description"] for p in squad)
@@ -545,8 +552,8 @@ def test_e2e_bot_message_buttons_gallery_and_old_relay(fx):
     assert sel["type"] == 3 and sel["custom_id"] == "ss|{K}|0|s"
     assert [o["label"] for o in sel["options"]] == [f"{p.grank} · {p.name}" for p in squad]
     assert [o["description"].split(" · ")[-1] for o in sel["options"]] == [S.disp_text(p.total) for p in squad]
-    assert [x["custom_id"][-1] for x in comps[2]["components"]] == ["t", "m", "a"]
-    assert [x["label"] for x in comps[2]["components"]][:2] == ["全场 10 人", "八维对比"]
+    assert [x["custom_id"][-1] for x in comps[2]["components"]] == ["t", "a"]           # 2026-12-19：没有八维对比按钮
+    assert [x["label"] for x in comps[2]["components"]][:1] == ["全场排名"]
     assert [p["name"] for p in b["players"]] == [p.name for p in squad]       # 同一个顺序
     s = json.dumps(msg, ensure_ascii=False)
     assert "本局高光" not in s and "敌方" not in s and not P.EMOJI_RE.search(s)

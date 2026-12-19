@@ -257,10 +257,10 @@ def test_aram_and_mayhem_are_lobby_relative_without_lane_or_map(mode, queue):
     head = charts.head_from_report(rep, "zh")
     assert head["axes"] == [k for k in S.DIMS if k != "map"] and ("大乱斗" in head["info"])
     imgs = D.game_pngs(rep, "zh")
-    assert set(imgs) == {"card", "matrix"} and all(b[:8] == PNG for b in imgs.values())
+    assert set(imgs) == {"card"} and all(b[:8] == PNG for b in imgs.values())          # 2.3：对比表不再随主消息出
     msg = D.message(rep, "zh", images=tuple(imgs))
     assert "curve" not in json.dumps(msg) and D.line_count(msg) == 0
-    assert [b["label"] for c in msg["components"][0]["components"] if c["type"] == 1 for b in c["components"] if b["type"] == 2][1] == "七维对比"
+    assert [b["label"] for c in msg["components"][0]["components"] if c["type"] == 1 for b in c["components"] if b["type"] == 2][:1] == ["全场排名"]   # 2.3：没有七维对比按钮
     ok = broadcast.valid_ids("aram", set(m["na"]))
     assert all(p.btitle in ok for p in rep.players)                                    # 称号只发本模式成立的
 
@@ -296,10 +296,10 @@ def test_arena_ranks_by_placement_and_shows_duo_and_lobby():
     head = charts.head_from_report(rep, "zh")
     assert head["result"] == "place" and head["place"] == me.place and len(head["axes"]) == 6
     imgs = D.game_pngs(rep, "zh")
-    assert set(imgs) == {"card", "matrix"}
+    assert set(imgs) == {"card"}                     # 2.3：对比表不再随主消息出
     msg = D.message(rep, "zh", images=tuple(imgs))
     labels = [b["label"] for c in msg["components"][0]["components"] if c["type"] == 1 for b in c["components"] if b["type"] == 2]
-    assert labels[0] == "六维对比" and not any("全场" in x for x in labels)             # 斗魂：整卡已经是全场，没有"全场"按钮
+    assert "六维对比" not in labels and not any("全场" in x for x in labels)            # 斗魂：整卡已经是全场，没有"全场"按钮；2.3 起也没有对比按钮
     assert P.result_title(rep, "zh").split("·")[0].strip().endswith(f"第 {me.place} 名")
     ok = broadcast.valid_ids("arena", set(m["na"]))
     assert all(p.btitle in ok for p in rep.players)

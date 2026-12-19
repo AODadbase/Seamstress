@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ws3_games as G  # noqa: E402
 
 from seamstress import broadcast  # noqa: E402
+from seamstress import charts  # noqa: E402
 from seamstress import discord_bot as D  # noqa: E402
 from seamstress import postgame as P  # noqa: E402
 
@@ -97,19 +98,24 @@ def test_main_message_clean_and_within_limits(lang, seed, mode):
     for o, r in zip(sel[0]["options"], rows):
         assert o["description"].endswith(score8.disp_text(r["total"])) and r["title"] in o["description"] and len(o["description"]) <= 100
     btns = [c for c in walk(msg["components"]) if c.get("type") == 2]
-    # 没有图 → 没有"八维对比"；成就永远最后（2026-12-18：路人的隐藏称号不算，"我"没有成就时不出这个按钮）
+    # 成就永远最后（2026-12-18：路人的隐藏称号不算，"我"没有成就时不出这个按钮）
     assert [b["custom_id"] for b in btns] == ([] if arena else ["ss|{K}|0|t"]) + (["ss|{K}|0|a"] if P.ach_count(rep) else [])
-    n = len(rep.players)
-    if not arena:
-        assert btns[0]["label"] == (f"全场 {n} 人" if lang == "zh" else f"All {n}")
+    if not arena:                                          # 2026-12-19：「全场 N 人」→「全场排名」（不带人数）
+        assert btns[0]["label"] == ("全场排名" if lang == "zh" else "Full ranking")
     for word in ("敌方阵容", "Enemy team", "各维度最高", "SEAMSTRESS", "AI"):           # 其余内容不在主消息里
         assert word not in s
     # 有图：整卡一张图（带替代文字），0 个 Text Display，然后下拉框和按钮
+    # 2026-12-19：即使 images 里还有旧的 matrix，也不再出 [八维对比]（m）按钮；[押注]（x）文案去掉「· 单挑」
     m2 = D.message(rep, lang, images=("card", "matrix"), extra=True, alt="ALT")
     inner = m2["components"][0]["components"]
     assert [c["type"] for c in inner] == [12, 1, 1] and D.text_total(m2) == 0
     assert inner[0]["items"] == [{"media": {"url": "{IMG}/card.png"}, "description": "ALT"}]
-    assert [b["custom_id"][-1] for b in walk(m2["components"]) if b.get("type") == 2] == ([] if arena else ["t"]) + ["m", "x"] + (["a"] if P.ach_count(rep) else [])
+    assert [b["custom_id"][-1] for b in walk(m2["components"]) if b.get("type") == 2] == ([] if arena else ["t"]) + ["x"] + (["a"] if P.ach_count(rep) else [])
+    assert [b["label"] for b in walk(m2["components"]) if b.get("type") == 2 and b["custom_id"][-1] == "x"] == [("押注" if lang == "zh" else "Bets")]
+    # 署名：整卡（和走势）后面一行 -# 小字，在下拉框 / 按钮之前
+    m4 = D.message(rep, lang, images=("card",), sign="-# SIGN")
+    kinds = [(c["type"], c.get("content")) for c in m4["components"][0]["components"]]
+    assert kinds[0][0] == 12 and kinds[1] == (10, "-# SIGN")
     assert D.message(rep, lang, images=("card",), ach=False)["components"][0]["components"][-1]["components"][-1]["custom_id"][-1] != "a"
     # 整卡失败但曲线分图画出来了：文字版 + 曲线
     m3 = D.message(rep, lang, images=("curve",))
@@ -210,9 +216,10 @@ def test_bundle_has_images_and_no_secrets():
     assert w == 1200 and h == 900                       # 单人雷达卡：400u × 300u，导出 ×3
     assert TOKEN not in json.dumps(b)                   # token 只放在请求头里
     assert set(b["labels"]) == {"radar_title", "radar", "expand", "collapse", "expired", "no_image", "matrix_title"}
-    assert set(b["images"]) == {"card", "matrix"} and set(b["alt"]) == {"1", "2", "3", "4"}
+    assert set(b["images"]) == {"card"} and set(b["alt"]) == {"1", "2", "3", "4"}      # 2026-12-19：不再有维度对比图
     cw, ch = Image.open(io.BytesIO(base64.b64decode(b["images"]["card"]))).size
-    assert cw == 1650 and ch <= 1050 and b["card"]["layout"] == "wide" and b["card"]["h"] * 3 == ch      # 横版整卡 550u × ≤ 350u
+    # 横版整卡（方案乙，带维度条）：550u × ≤ dims.max_h
+    assert cw == 1650 and ch <= 3 * charts.S["wide"]["dims"]["max_h"] and b["card"]["layout"] == "wide" and b["card"]["h"] * 3 == ch
     gal = b["message"]["components"][0]["components"][0]
     assert gal["type"] == 12 and gal["items"][0]["media"]["url"] == "{IMG}/card.png" and gal["items"][0]["description"]
     assert gal["items"][0]["description"].count("「") == 5 and "短评：" in gal["items"][0]["description"]
@@ -220,7 +227,7 @@ def test_bundle_has_images_and_no_secrets():
     assert all(p["comment"] and p["comment"] in gal["items"][0]["description"] for p in b["players"])
     assert [p["comment"] for p in b["players"]] == [rep.comments["zh"][p.key] for p in D.members(rep)]   # 语音播报读同一句
     assert "match_id" not in b and D.bundle(rep, dict(BOT), dedup=True)["match_id"] == str(rep.game_id)
-    assert b["mtext"].count("\n") == 1 and b["mtext"].startswith("-# 各维最高（自家）：") and "全场最高：" in b["mtext"]
+    assert b["mtext"] == ""                             # 2026-12-19：各维最高两行不再生成（旧中转的 m 路由收空串）
     nb = D.bundle(rep, {**BOT, "discord_radar": False})
     assert all(p["png"] == "" for p in nb["players"]) and nb["images"] == {}
     assert nb["message"]["components"][0]["components"][0]["type"] == 10          # 关了图 → 文字版
@@ -229,7 +236,7 @@ def test_bundle_has_images_and_no_secrets():
     assert tw == 1200 and th <= 2160 and tall["card"]["layout"] == "tall"
     off = D.bundle(rep, {**BOT, "discord_comments": "off", "discord_achievements": "off"})
     assert off["comments"]["status"] == "off" and off["card"]["comment_rows"] == 0 and off["card"]["rev"] == "base"
-    assert off["card"]["h"] == 284 and b["card"]["h"] == 344 and off["ach"] == "" and off["has_ach"] is False
+    assert off["card"]["h"] < b["card"]["h"] <= charts.REPORT_STYLE["card_wide"]["dims"]["max_h"] and off["ach"] == "" and off["has_ach"] is False
     assert D.bundle(rep, {**BOT, "discord_ai_line": "off"})["card"]["comment_rows"] == 0          # 旧键按同值迁移
     assert all(p["comment"] == "" for p in off["players"]) and "|0|a" not in json.dumps(off["message"])
 

@@ -218,24 +218,25 @@ def test_subdims_pages_fit_the_frame(mode, pages):
 # ================================================================ Discord：主消息、下拉回执、旧中转（§2.2、§2.4）
 def test_main_message_is_card_then_trends_then_select_then_buttons(rep, bundle):
     comps = bundle["message"]["components"][0]["components"]
-    assert [c["type"] for c in comps] == [12, 12, 1, 1, 1]                       # 整卡 → 走势 → 走势下拉（v6.3）→ 下拉 → 按钮
+    assert [c["type"] for c in comps] == [12, 12, 1, 10, 1, 1]                   # 整卡 → 走势 → 走势下拉（v6.3）→ 署名 → 下拉 → 按钮
+    assert comps[3]["content"].startswith("-# 由 ") and comps[3]["content"].endswith(" 的 Seamstress 发出")
     assert comps[0]["items"][0]["media"]["url"] == "{IMG}/card.png" and comps[1]["items"][0]["media"]["url"] == "{IMG}/trends.png"
     assert len(comps[0]["items"]) == len(comps[1]["items"]) == 1                 # 两个独立的单项 Gallery
     assert comps[1]["items"][0]["description"].startswith("每人走势") and len(comps[1]["items"][0]["description"]) <= 1000
     assert comps[2]["components"][0]["custom_id"] == "ss|{K}|0|l"
-    sel = comps[3]["components"][0]
+    sel = comps[4]["components"][0]
     assert sel["type"] == 3 and sel["placeholder"] == "查看某人：雷达 · 8 个维度和各自的小项评分 · 称号"
-    assert bundle["v"] == 5 and set(bundle["images"]) == {"card", "trends", "matrix"}
+    assert bundle["v"] == 5 and set(bundle["images"]) == {"card", "trends"}           # 2.3：对比表不再随主消息出
     assert D.count_components(bundle["message"]) <= 40
     en = D.bundle(rep, dict(BOT, language="en"), player_images=False)["message"]["components"][0]["components"]
-    assert en[3]["components"][0]["placeholder"] == "Pick a player: radar · 8 dimensions with sub-scores · title"
+    assert en[4]["components"][0]["placeholder"] == "Pick a player: radar · 8 dimensions with sub-scores · title"
 
 
 def test_tall_layout_moves_trends_behind_a_button(rep):
     b = D.bundle(rep, dict(BOT, discord_card_layout="tall"), player_images=False)
     comps = b["message"]["components"][0]["components"]
-    assert [c["type"] for c in comps] == [12, 1, 1] and "trends" in b["images"]
-    first = comps[2]["components"][0]
+    assert [c["type"] for c in comps] == [12, 10, 1, 1] and "trends" in b["images"]       # 署名跟在整卡后
+    first = comps[3]["components"][0]
     assert first["custom_id"] == "ss|{K}|0|v" and first["label"] == "每人走势"
     old = b["alt"]["3"]["components"][0]["components"]                           # 旧中转不认识这个按钮
     assert not any(x.get("custom_id", "").endswith("|v") for x in walk(old))
@@ -287,14 +288,14 @@ def test_older_relay_gets_the_previous_reply_and_no_new_fields(rep, bundle):
     assert v3["v"] == 3 and "alt" not in v3 and all("pages" not in pl and "reply" not in pl for pl in v3["players"])
     assert all(pl["short"] and pl["png"] for pl in v3["players"])                # 旧回执：雷达卡 + 逐维文字
     comps = v3["message"]["components"][0]["components"]
-    assert [c["type"] for c in comps] == [12, 12, 1, 1] and "trends" in v3["images"]       # 走势图只是一张图，旧中转照发
-    assert comps[2]["components"][0]["placeholder"] == "查看某人：雷达 · 八维 · 称号条件"
+    assert [c["type"] for c in comps] == [12, 12, 10, 1, 1] and "trends" in v3["images"]   # 走势图只是一张图，旧中转照发
+    assert comps[3]["components"][0]["placeholder"] == "查看某人：雷达 · 八维 · 称号条件"
     v2 = D.downgrade(bundle, 2)
     assert "trends" not in v2["images"] and "trends" not in json.dumps(v2["message"]) and D.count_components(v2["message"]) <= 40
     assert bundle["v"] == 5 and "pages" in bundle["players"][0]                  # 原包不被改动
     v4 = D.downgrade(bundle, 4)                                                  # round 3 的中转：没有走势下拉，其余照旧
     c4 = v4["message"]["components"][0]["components"]
-    assert v4["v"] == 4 and "trend" not in v4 and [c["type"] for c in c4] == [12, 12, 1, 1] and "pages" in v4["players"][0]
+    assert v4["v"] == 4 and "trend" not in v4 and [c["type"] for c in c4] == [12, 12, 10, 1, 1] and "pages" in v4["players"][0]
     assert not any(str(x.get("custom_id", "")).endswith("|l") for x in walk(v4["message"]))
 
 
@@ -302,7 +303,7 @@ def test_webhook_sends_trends_as_the_second_gallery(rep):
     payload, files = P.webhook_v2(rep, "zh", {})
     names = [n for n, _b in files]
     tr = P.trends_name(rep)
-    assert names[0].startswith("card-") and names[1] == tr and "matrix.png" in names
+    assert names[0].startswith("card-") and names[1] == tr and "matrix.png" not in names
     a = payload["components"][0]["components"]
     assert [c["type"] for c in a[:2]] == [12, 12] and a[1]["items"][0]["media"]["url"] == "attachment://" + tr
     assert payload["attachments"][1]["description"].startswith("每人走势")

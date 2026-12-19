@@ -118,7 +118,7 @@ def test_full_bundle_like_the_client(lang):
     g = dict(G, language=lang)
     data = D.bundle(rep, g, None, dedup=True, player_images=False)
     assert data["match_id"] == "5300000001" and data["channel_id"] == "400000000000000001"
-    assert {"card", "matrix"} <= set(data["images"]) and len(data["players"]) == 5
+    assert "card" in data["images"] and "matrix" not in data["images"] and len(data["players"]) == 5   # 2026-12-19：对比表不再发
     assert data["app_id"] == "" and data["public_key"] == ""
     assert D.enforce(data["message"])
 
