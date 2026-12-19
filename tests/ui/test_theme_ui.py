@@ -17,7 +17,7 @@ env = TS.env
 BG = {"": "#0D1430", "ink": "#0C0D0F", "blue-white": "#EEF1F5"}
 
 
-def page(env, motion="off", lang="zh", **general):
+def page(env, motion="off", lang="zh", w=1440, **general):
     b, port = env
     S = {"general": {"language": lang, "player_confirmed": True, "motion_level": motion, "platform": "linux", "nav_page": "music", **general},
          "moments": {}, "groups": [], "players": [], "version": E.APP_VERSION}
@@ -32,7 +32,7 @@ def page(env, motion="off", lang="zh", **general):
         saves.append({"general": {a["path"].split(".", 1)[1]: a["value"]}})
         S["general"][a["path"].split(".", 1)[1]] = a["value"]
         return {"ok": True, "data": S}
-    P = TS.page(env, motion=motion, lang=lang, settings_get=lambda a: {"ok": True, "data": S}, settings_save=save, settings_patch=patch)
+    P = TS.page(env, w=w, motion=motion, lang=lang, settings_get=lambda a: {"ok": True, "data": S}, settings_save=save, settings_patch=patch)
     P.saves, P.S = saves, S
     return P
 
@@ -75,6 +75,7 @@ def test_switch_crossfades_background_unless_motion_off(env, motion, fade):
     P = page(env, motion=motion, ui_theme="", theme_hint_v=1)
     r = P.js("""() => { const v = THEME.apply('ink'); const cs = v && getComputedStyle(v);
         return {veil: !!v, theme: document.documentElement.dataset.theme, bg: v && v.style.backgroundColor,
+                xf: document.documentElement.classList.contains('theme-xf'), vig: getComputedStyle(document.body, '::after').opacity,
                 dur: cs && cs.transitionDuration, prop: cs && cs.transitionProperty, pe: cs && cs.pointerEvents, z: cs && cs.zIndex,
                 top: (() => { const r = document.querySelector('.card').getBoundingClientRect();
                               return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2).classList.contains('theme-veil'); })()}; }""")
@@ -83,6 +84,8 @@ def test_switch_crossfades_background_unless_motion_off(env, motion, fade):
         assert r["dur"] == {"full": "0.36s", "lite": "0.15s"}[motion] and r["prop"].startswith("opacity") and r["pe"] == "none"   # --d-theme；lite 压到 --d-lite（lite 的全局 property 表以 opacity 打头）
         assert r["z"] == "-1" and not r["top"]                                             # 垫在内容下面，不盖卡片
         assert r["bg"] == "rgb(13, 20, 48)"                                                # 旧（格温）底色
+        assert float(r["vig"]) < 0.05                                                      # N-4：新主题的暗角从 0 起和底色层一起淡入（不压在旧底色上）
+    assert not r["xf"]
     P.p.wait_for_timeout(800)
     assert P.js("() => document.querySelectorAll('.theme-veil').length") == 0
     assert theme(P) == ["ink", BG["ink"]]
@@ -227,4 +230,67 @@ def test_blue_white_dark_islands_use_bar_palette(env):
     assert r["hdr"]["--silver"] == "#D3DAE6" and r["hdr"]["--lavender"] == "#B4CCFF" and r["hdr"]["--panel"] == "#1B2A4A"
     assert r["color"] == ["rgb(243, 245, 248)"] * 2
     assert r["tip"] == "#F3F5F8"
+    P.close()
+
+
+def _overlap(P):
+    return P.js("""() => { const a = document.querySelector('.theme-hint .in').getBoundingClientRect(), b = document.querySelector('#toast').getBoundingClientRect();
+        return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom; }""")
+
+
+@pytest.mark.parametrize("w,lang", [(960, "zh"), (960, "ja"), (960, "en"), (1100, "zh"), (1280, "ja")])
+def test_prompt_and_toast_never_overlap(env, w, lang):
+    """N-1：共享 #toast（底部居中）和右下角的提示布片：窄窗下横向相交时布片抬到 toast 上方，toast 收起后落回原位。"""
+    P = page(env, lang=lang, w=w, ui_theme="", theme_hint_v=0)
+    P.p.wait_for_selector(".theme-hint .act")
+    b0 = P.js("() => document.querySelector('.theme-hint').getBoundingClientRect().bottom")
+    P.js("() => toast(t('theme_hint_tried') + ' ' + t('theme_hint_tried'), false, {label: t('theme_hint_ok'), run() {}})")   # 长一点、带按钮的 toast
+    P.p.wait_for_timeout(400)
+    assert P.js("() => document.querySelector('#toast').classList.contains('show')")
+    assert not _overlap(P)
+    P.js("() => toast('短')")                                     # 换成短的：仍然不重叠
+    P.p.wait_for_timeout(300)
+    assert not _overlap(P)
+    P.js("() => { const t = document.querySelector('#toast'); clearTimeout(t._h); t.className = 'toast'; }")   # toast 收起：落回
+    P.p.wait_for_timeout(300)
+    assert P.js("() => document.querySelector('.theme-hint').style.bottom") == ""
+    assert abs(P.js("() => document.querySelector('.theme-hint').getBoundingClientRect().bottom") - b0) < 1
+    P.close()
+
+
+def test_settings_theme_change_dismisses_prompt(env):
+    """N-2：布片在场时用户去设置里换了主题：布片收起并记为看过（不再留着一句过时的「试试墨白」）。"""
+    P = page(env, ui_theme="", theme_hint_v=0)
+    P.p.wait_for_selector(".theme-hint .act")
+    TS.open_sec(P, "general")
+    P.js("() => { [...document.querySelectorAll('#setbody .fr select')].find(s => [...s.options].some(o => o.value === 'blue-white')).id = 'theme-sel'; }")
+    P.p.select_option("#theme-sel", "blue-white")
+    P.p.wait_for_function("() => !document.querySelector('.theme-hint')")
+    assert {"general": {"theme_hint_v": 1}} in P.saves and theme(P)[0] == "blue-white"
+    P.close()
+
+
+def test_prompt_revert_goes_to_theme_before_try(env):
+    """N-2：「换回」回到点「试试墨白」之前的那个主题（不写死格温）；布片自己换主题不会把自己收起。"""
+    P = page(env, ui_theme="", theme_hint_v=0)
+    P.p.wait_for_selector(".theme-hint .act")
+    P.js("() => { THEME._own = true; THEME.apply('blue-white'); THEME._own = false; }")   # 模拟"点之前不是格温"
+    P.p.click(".theme-hint .act")
+    P.p.wait_for_function("() => document.documentElement.dataset.theme === 'ink'")
+    assert P.js("() => !!document.querySelector('.theme-hint .act')")
+    P.p.click(".theme-hint .act")
+    P.p.wait_for_function("() => document.documentElement.dataset.theme === 'blue-white'")
+    assert P.S["general"]["ui_theme"] == "blue-white"
+    P.close()
+
+
+@pytest.mark.parametrize("v", ["", "ink", "blue-white"])
+def test_tarot_new_dot_ring_matches_footer(env, v):
+    """N-5：塔罗按钮"新"红点的外圈 = 它所在的页脚底色（新主题 --bg-deep；格温保持 --bg，像素不变）。"""
+    P = page(env, ui_theme=v, theme_hint_v=1)
+    r = P.js("""() => { const b = document.querySelector('#tarot-btn'); b.classList.add('new');
+        const d = document.createElement('i'); d.style.color = getComputedStyle(document.documentElement).getPropertyValue(%s); document.body.append(d);
+        const want = getComputedStyle(d).color; d.remove();
+        return [getComputedStyle(b, '::after').boxShadow, want]; }""" % ("'--bg'" if not v else "'--bg-deep'"))
+    assert r[0].startswith(r[1]), r
     P.close()

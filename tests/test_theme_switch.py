@@ -298,3 +298,17 @@ def test_window_theme_from_settings():
         assert config_mod.UI_THEME_WINDOW_BG[t] == R.theme_block(t)["--bg"]
     src = open(os.path.join(ROOT, "seamstress", "app.py"), encoding="utf-8").read()
     assert "background_color=bg" in src and "url + url_t" in src and 'background_color="#0D1430"' not in src
+
+
+# ---------------- QA L5：蓝白滚动条滑块对页面底色和面板都 ≥ 3:1（不新增 token）----------------
+def test_blue_white_scrollbar_thumb_contrast():
+    html = open(os.path.join(R.UI, "index.html"), encoding="utf-8").read()
+    m = re.search(r':where\(html\[data-theme="blue-white"\]\) ::-webkit-scrollbar-thumb\{background:([^;}]+)\}', html)
+    assert m, "蓝白滚动条规则不见了"
+    v = m.group(1).strip()
+    assert re.fullmatch(r"var\(--[\w-]+\)", v), v                       # 只用已有 token，不写死颜色、不半透明
+    table = dict(R.root_tokens())
+    table.update(R.theme_block("blue-white"))
+    res = _resolver(table)
+    for b in ("--bg", "--surface-1"):
+        assert _cr(res(v), res(table[b])) >= 3.0, b
