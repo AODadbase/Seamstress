@@ -1,0 +1,179 @@
+"""海克斯大乱斗这类"Riot 不给对局详情"的模式：语音播报的结构化素材（George 2026-12-19，方案甲）。
+
+云端机器人平时靠 match-v5 的对局详情生成战报再念；海克斯大乱斗（队列 2400）的详情 Riot 回 403，云端什么都念不出来。
+这时由客户端（官方机器人模式）在发战报时顺带一小包**结构化**的结果交给中转（`voice_report`，随 `/discord/post` 一起，
+同一鉴权、同一限流），云端在对局结束后去中转取（`/cloud/voice_report`，读一次即删，15 分钟过期），用经典版台词念出来。
+
+包里只有编号，没有任何自由文本（名字、英雄、台词都不在里面）：
+    {"v": 1, "w": 0 | 1, "tc": 全队一句话的 id,
+     "p": [{"u": puuid, "r": 队内名次 1–n, "m": 0 | 1（MVP）, "b": "top" | "bottom" | "", "t": 短评触发词,
+            "c": 短评句子 id, "h": 播报称号 id}, …]}
+- 名字和英雄只用云端自己在开局时从 spectator 记下的参赛名单（`rebuild` 的 roster），名单外的 puuid 整份不念；
+- 句子 id / 称号 id 在云端按同一份句子池、称号表还原成文字；认不出的 id（版本不同）只少念那一句；
+- 念哪种语言按云端自己的设置（和平时一样），包里不带语言；
+- 名次、人数、MVP 做合理性检查，不通过整份不念（`rebuild` 返回原因）。
+"""
+from __future__ import annotations
+
+import json
+import re
+
+VERSION = 1
+MAX_BYTES = 2048                      # 和中转的 VR_MAX 一致
+MAX_PLAYERS = 5                       # 我们这一队最多 5 人
+# 客户端只给这些队列带包（云端读不到对局详情的模式）。Riot 哪天开放了，删掉这一项即可
+QUEUES = frozenset({2400})
+PUUID_RE = re.compile(r"^[A-Za-z0-9_-]{40,100}$")
+ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,48}$")
+TRIG_RE = re.compile(r"^[a-z_]{1,32}$")
+BANDS = ("top", "bottom", "")
+
+
+def _id(v) -> str:
+    s = str(v or "")
+    return s if ID_RE.match(s) else ""
+
+
+# ---------------------------------------------------------------- 客户端：打包
+def pack(rep) -> dict | None:
+    """一局 → 结构化包；这一局不需要（不是 QUEUES 里的模式 / 没评分 / 重开 / 示例）或打不出来 → None。"""
+    from . import broadcast, postgame as P, voice_script as V
+    try:
+        if rep is None or getattr(rep, "sample", False) or int(getattr(rep, "queue_id", 0) or 0) not in QUEUES:
+            return None
+        if V.eligible(rep):
+            return None
+        cs = V.cast(rep)
+        team = [p for p in P.squad(rep) if not getattr(p, "afk", False) and not getattr(p, "bot", False)]
+        if not team or len(team) > MAX_PLAYERS or cs["mvp"] is None:
+            return None
+        cm = getattr(rep, "comments", None) or {}
+        ids = cm.get("ids") or {}
+        meta = cm.get("meta") or {}
+        out = []
+        for i, p in enumerate(team):
+            u = str(getattr(p, "puuid", "") or getattr(p, "key", "") or "")
+            if not PUUID_RE.match(u):
+                return None                      # 没有 puuid 的人：云端对不上名单，整份不发
+            m = meta.get(p.key) or {}
+            band = str(m.get("band") or "")
+            trig = str(m.get("trigger") or "")
+            bt = str(getattr(p, "btitle", "") or "")
+            out.append({"u": u, "r": i + 1, "m": 1 if p is cs["mvp"] else 0,
+                        "b": band if band in BANDS else "", "t": trig if TRIG_RE.match(trig) else "",
+                        "c": _id(ids.get(p.key)), "h": bt if ID_RE.match(bt) and broadcast.lookup(bt) is not None else ""})
+        tc = getattr(rep, "team_comment", None) or {}
+        d = {"v": VERSION, "w": 1 if rep.win else 0,
+             "tc": _id(tc.get("id")) if not rep.win else "", "p": out}
+        return d if len(json.dumps(d, separators=(",", ":"))) <= MAX_BYTES else None
+    except Exception:
+        return None
+
+
+# ---------------------------------------------------------------- 云端：校验
+def parse(d) -> dict | None:
+    """中转给回来的包 → 规整后的包；格式不对 → None（和中转的 voiceReportOf 同一套规则；中转已经校验过，这里再查一遍）。"""
+    if not isinstance(d, dict) or d.get("v") != VERSION or type(d.get("w")) is not int or d.get("w") not in (0, 1):
+        return None
+    try:
+        if len(json.dumps(d, separators=(",", ":"))) > MAX_BYTES:
+            return None
+    except (TypeError, ValueError):
+        return None
+    ps = d.get("p")
+    if not isinstance(ps, list) or not 1 <= len(ps) <= MAX_PLAYERS:
+        return None
+    tc = d.get("tc", "")
+    if tc not in ("", None) and not (isinstance(tc, str) and ID_RE.match(tc)):
+        return None
+    out = []
+    for p in ps:
+        if not isinstance(p, dict):
+            return None
+        u, r, m = p.get("u"), p.get("r"), p.get("m", 0)
+        b, t, c, h = p.get("b", ""), p.get("t", ""), p.get("c", ""), p.get("h", "")
+        if not (isinstance(u, str) and PUUID_RE.match(u)):
+            return None
+        if type(r) is not int or not 1 <= r <= len(ps) or m not in (0, 1) or type(m) is not int:
+            return None
+        if b not in BANDS or not isinstance(t, str) or (t and not TRIG_RE.match(t)):
+            return None
+        if not all(isinstance(x, str) and (x == "" or ID_RE.match(x)) for x in (c, h)):
+            return None
+        out.append({"u": u, "r": r, "m": m, "b": b, "t": t, "c": c, "h": h})
+    if len({p["u"] for p in out}) != len(out) or sorted(p["r"] for p in out) != list(range(1, len(out) + 1)):
+        return None
+    if sum(p["m"] for p in out) > 1:
+        return None
+    return {"v": VERSION, "w": d["w"], "tc": tc or "", "p": sorted(out, key=lambda p: p["r"])}
+
+
+# ---------------------------------------------------------------- 云端：还原成能念的 Report
+def _comment(cid: str) -> dict | None:
+    from . import commentary as C
+    if not cid:
+        return None
+    return next((ln for ln in list(C.load_pool()) + list(C.FALLBACK) if ln["id"] == cid), None)
+
+
+def _team_line(tid: str) -> dict | None:
+    from . import roast
+    if not tid:
+        return None
+    return next((ln for ln in roast.load_team() if ln["id"] == tid), None)
+
+
+def _champ(cid: int) -> str:
+    """英雄 id → 英文名（随包的 champ_classes.json：OP.GG 写法 TWISTED_FATE → "Twisted Fate"）；不认识 → ""。"""
+    from . import adjust
+    try:
+        row = adjust.classes().get(int(cid or 0))
+    except Exception:
+        row = None
+    name = str((row or ("",))[0] or "")
+    return " ".join(w.capitalize() for w in name.split("_")) if name else ""
+
+
+def rebuild(vr: dict, roster: dict, game_id: int, queue_id: int = 0, linked=()) -> tuple:
+    """规整后的包 + 云端自己的参赛名单 → (postgame.Report | None, 原因)。原因非空 = 整份不念：
+    not_in_roster（有名单外的 puuid）、mixed_teams（不是同一队）、too_many（比那一队人还多）、not_ours（这一队里没有绑定的人）。
+    roster = {puuid: {"champ": 英雄 id, "name": "名字#tag", "team": teamId}}（spectator 的 participants，只在内存里）。"""
+    from . import broadcast, commentary as C, postgame as P, score8
+    ps = vr["p"]
+    if any(p["u"] not in roster for p in ps):
+        return None, "not_in_roster"
+    teams = {roster[p["u"]].get("team") for p in ps}
+    if len(teams) != 1:
+        return None, "mixed_teams"
+    team = next(iter(teams))
+    if len(ps) > sum(1 for r in roster.values() if r.get("team") == team):
+        return None, "too_many"
+    if linked and not set(linked) & {p["u"] for p in ps}:
+        return None, "not_ours"
+    win = bool(vr["w"])
+    players, zh, en, meta = [], {}, {}, {}
+    for p in ps:
+        info = roster[p["u"]]
+        cid = int(info.get("champ") or 0)
+        name = str(info.get("name") or "")
+        pl = P.PlayerLine(key=p["u"], name=name, champion=_champ(cid), champion_id=cid,
+                          team=int(team or 0), mine=True, me=False, win=win, puuid=p["u"])
+        pl.total = float(100 - p["r"])                     # squad() 按总分排：名次就是顺序（总分本身不念）
+        pl.mvp = bool(p["m"])
+        pl.six = {"kda": 0}
+        h = p["h"]
+        pl.btitle = h if h and broadcast.lookup(h) is not None else ""
+        ln = _comment(p["c"])
+        if ln is not None:
+            zh[pl.key] = C.clean_comment(ln["zh"], "zh")
+            en[pl.key] = C.clean_comment(ln["en"], "en")
+        meta[pl.key] = {"band": p["b"], "trigger": p["t"]}
+        players.append(pl)
+    profile = score8.profile_of("", queue_id)
+    rep = P.Report(game_id=int(game_id or 0), mode="KIWI" if int(queue_id or 0) == 2400 else ("ARAM" if profile == "aram" else ""),
+                   length=0.0, win=win, players=players, queue_id=int(queue_id or 0))
+    rep.score8 = {"profile": profile, "remake": False, "unrated": "", "na": []}
+    rep.comments = {"zh": zh, "en": en, "meta": meta, "status": "ok", "by": "template"}
+    tl = _team_line(vr["tc"]) if not win else None
+    rep.team_comment = {"zh": tl["zh"], "en": tl["en"], "id": tl["id"]} if tl else {}
+    return rep, ""

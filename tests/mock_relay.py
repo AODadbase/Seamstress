@@ -499,6 +499,8 @@ class FakeHttpRelay:
         self.guild_posts: set = set()   # 云端机器人 S4：(服务器, match_id) = Worker 的 dg:<服务器>:<局>
         self.ach_by: dict = {}          # 每条成功的 /discord/post 的 match_id → ach_by_of(包里的 ach_by)（Worker 存在 DO 的 "achby" 键）
         self.voice: dict = {}           # 2026-12-19：Discord 用户 id → (服务器, 语音频道)（Worker 问 /guilds/<服务器>/voice-states/<用户>）
+        self.vr: dict = {}              # 方案甲：(服务器, match_id) → 规整后的 voice_report（Worker 的 vr:<服务器>:<局>，先写为准）
+        self.vr_taken: set = set()      # 已被云端取走的 (服务器, match_id)：之后的写入丢弃
         self._n = 0
 
     # ---- 模拟 OAuth 回调
@@ -592,6 +594,8 @@ class FakeHttpRelay:
                 self.posts.append((gid, ch))
                 mark(gid)
                 out = {"ok": True, "key": "a" * 24, "message_id": "345678901234567890", "app_id": "500000000000000001", "channel_id": ch}
+                if self.save_vr(gid, mid, body.get("voice_report")):
+                    out["voice_report"] = True
                 if in_voice:
                     out["voice_channel"] = True
                 return _Resp(200, out)
@@ -609,4 +613,28 @@ class FakeHttpRelay:
             self.posts.append((guild, ch))
             mark(guild)
             return _Resp(200, {"ok": True, "key": "b" * 24, "message_id": "345678901234567891", "app_id": "600000000000000001"})
+        if u.path == "/cloud/voice_report" and method == "GET":
+            if auth != "Bearer " + self.cloud_secret:
+                return _Resp(403, {"error": "forbidden"})
+            k = (q.get("guild", ""), q.get("match", ""))
+            got = self.vr.pop(k, None)
+            if got is None:
+                return _Resp(404, {"error": "unknown"})
+            self.vr_taken.add(k)
+            return _Resp(200, {"ok": True, "vr": got})
         return _Resp(404, "not found")
+
+    cloud_secret = "c10ud-s3cret"
+
+    def save_vr(self, guild: str, mid: str, v) -> bool:
+        """Worker 的 voiceReportOf + /vput：合规才存，先写为准，取走以后不再收（过期这里不模拟）。"""
+        import sys
+        import os
+        sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        from seamstress import voice_relay
+        k = (guild, mid)
+        got = voice_relay.parse(v) if mid else None
+        if got is None or k in self.vr or k in self.vr_taken:
+            return False
+        self.vr[k] = got
+        return True
