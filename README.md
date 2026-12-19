@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/latest">Download</a> ·
+  <a href="https://aodadbase.github.io/Seamstress/?lang=en">Download</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#features">Features</a> ·
   <a href="#post-game-report-on-discord">Discord reports</a> ·
@@ -40,7 +40,7 @@ Seamstress follows what happens in your League client and in your game. Lobby, q
 
 ### 1. Download
 
-Open [Releases](../../releases/latest) and download from **Assets**:
+Open the [download page](https://aodadbase.github.io/Seamstress/?lang=en) and press the download button for your computer (all files are also on [Releases](../../releases/latest)):
 
 | Your computer | Download |
 |---|---|
@@ -286,7 +286,7 @@ Each time you open Seamstress it checks for a new version. When there is one:
 - **Windows:** it downloads, installs and reopens by itself.
 - **Mac:** it replaces the old app and reopens (the app must be in Applications). If it can't, it opens the `.dmg`: drag Seamstress into Applications.
 - No prompts and no installs during a game. It waits until you are back in the lobby.
-- If it fails, the button turns into **Retry**. Still failing? Download it from [Releases](https://github.com/AODadbase/Seamstress/releases/latest). Your settings and playlists live in Music/Seamstress and stay.
+- If it fails, the button turns into **Retry**. Still failing? Download it from the [download page](https://aodadbase.github.io/Seamstress/?lang=en). Your settings and playlists live in Music/Seamstress and stay.
 
 Updating from 2.2.5 to 2.2.6 still uses the old way (drag by hand on Mac). The new way starts with the next update. You can turn the check off, or press **Check now**, under **Settings → Updates**.
 

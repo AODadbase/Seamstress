@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/latest">下载最新版</a> ·
+  <a href="https://aodadbase.github.io/Seamstress/?lang=zh">下载最新版</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#功能一览">功能一览</a> ·
   <a href="#discord-赛后战报">Discord 战报</a> ·
@@ -40,7 +40,7 @@ Seamstress 会在你玩英雄联盟时，盯着客户端和对局里发生的事
 
 ### 1. 下载
 
-打开 [Releases](../../releases/latest)，在 **Assets** 里下载：
+打开[下载页](https://aodadbase.github.io/Seamstress/?lang=zh)，点你电脑对应的下载按钮（全部文件也可以在 [Releases](../../releases/latest) 下载）：
 
 | 你的电脑 | 下载 |
 |---|---|
@@ -286,7 +286,7 @@ AI 版设有 **每日上限**（默认 30 局，0 表示不限），设置页会
 - **Windows**：自动下载、安装，装完自己重新打开。
 - **Mac**：自动替换旧版并重新打开（App 要放在“应用程序”里）。替换不了时会打开 `.dmg`，把 Seamstress 拖进“应用程序”就行。
 - 对局中不提示、不安装，回到大厅再说。
-- 更新失败：按钮变成 **重试**，再点一次。还不行就到 [Releases](https://github.com/AODadbase/Seamstress/releases/latest) 手动下载。设置和歌单在“音乐/Seamstress”里，不会丢。
+- 更新失败：按钮变成 **重试**，再点一次。还不行就到[下载页](https://aodadbase.github.io/Seamstress/?lang=zh)手动下载。设置和歌单在“音乐/Seamstress”里，不会丢。
 
 从 2.2.5 升级到 2.2.6 这一次还是旧办法（Mac 要手动拖），从下一次更新起才是上面这样。在 **设置 → 更新** 里能关掉自动检查，或者点 **立即检查**。
 
