@@ -2,7 +2,7 @@
 
 1. 没有 img（或空串 / 非字符串）时输出和以前逐字相同——金样同 test_codex_badge（改 o.img 之前的 badge.js）。
 2. 图标替代纹章，放进中心圆：clip-path = 布芯圆 bdg-c-core（r27，直径 54），按直径 × 1.35 = 72.9 画，居中。
-3. 未解锁：去饱和 + 粉笔色调滤镜（bdg-f-chalk，颜色只来自 token）+ opacity .45；封口和 ≤ 24px 不画图标。
+3. 未解锁：去饱和 + 粉笔色调（PR B2 起用遮罩，不用滤镜；颜色只来自 token）+ opacity .45；封口和 ≤ 24px 不画图标。
 4. 等级小牌照常画在图标上面（右下）；地址里的引号 / 尖括号被转义（不能拼出新属性）。"""
 import hashlib
 import json
@@ -67,24 +67,26 @@ def test_img_in_center_circle_at_135(size, rarity):
 
 @pytest.mark.parametrize("size", (40, 64, 96))
 def test_locked_img_is_chalk_and_faded(size):
+    """PR B2：未解锁不画原图、不用 SVG 滤镜——--bg-deep（遮罩 = 图标 alpha）+ --chalk（遮罩 = 图标亮度），裁进布芯圆，整组 .45。"""
     o = {"rarity": "gold", "state": "locked", "size": size, "family": "kiwi_aug", "img": URL}
     svg = run([("svg", o, None)])[0]
-    m = re.search(r'<g class="bdg-img lock" opacity="([\d.]+)">(.*?)</g>', svg)
+    m = re.search(r'<g class="bdg-img lock" opacity="([\d.]+)">(.*?)</g></g>', svg)
     assert m and float(m.group(1)) == .45, svg
-    tag = _imgs(m.group(2))[0]
-    assert _attr(tag, "filter") == "url(#bdg-f-chalk)" and _attr(tag, "clip-path") == "url(#bdg-c-core)"
+    body = m.group(2)
+    assert not _imgs(body) and "filter" not in body                     # 没有原图、没有滤镜：任何引擎都不可能显示原色
+    assert 'clip-path="url(#bdg-c-core)"' in body
+    rects = re.findall(r"<rect [^>]*>", body)
+    assert [(_attr(r, "fill"), _attr(r, "mask")[-2]) for r in rects] == [("var(--bg-deep)", "a"), ("var(--chalk)", "l")]
     assert "bdg-chalk" in svg and "bdg-metal" not in svg               # 仍是粉笔裁片，没有金属
     assert "<use href=\"#bdg-g-" not in svg
 
 
-def test_chalk_filter_uses_tokens_only():
+def test_locked_img_masks_reference_icon_and_use_tokens_only():
     js = open(os.path.join(ROOT, "seamstress", "ui", "badge.js"), encoding="utf-8").read()
-    m = re.search(r"<filter id=\"bdg-f-chalk\".*?</filter>", js, re.S)
-    assert m
-    f = m.group(0)
-    assert 'type="saturate" values="0"' in f                           # 去饱和
-    assert "flood-color:var(--chalk)" in f                              # 粉笔色调来自 token
-    assert not re.search(r"#[0-9a-fA-F]{3,6}\b|rgba?\(", f)
+    assert "<filter" not in js                                          # 徽章里不再有任何 SVG 滤镜
+    f = js[js.index("function imgMask"):js.index("function imgChalk")]
+    assert "mask-type:alpha" in f and "mask-type:luminance" in f
+    assert not re.search(r"#[0-9a-fA-F]{3,6}\b|rgba?\(", js[js.index("function imgChalk"):js.index("// ---------- 小尺寸")])
 
 
 def test_sealed_and_tiny_draw_no_img():
@@ -100,7 +102,7 @@ def test_level_plate_drawn_over_img():
     svg = run([("svg", o, None)])[0]
     assert svg.index("<image ") < svg.index('class="bdg-lv"')           # 小牌在图标之后（盖在上面）
     lo = run([("svg", {**o, "state": "locked"}, None)])[0]
-    assert lo.index("<image ") < lo.index('class="bdg-lv"') and 'fill="var(--chalk)"' in lo
+    assert lo.index('class="bdg-img lock"') < lo.index('class="bdg-lv"') and 'fill="var(--chalk)"' in lo   # PR B2：锁定图标 = 遮罩色块，小牌仍盖在上面
 
 
 def test_img_url_is_escaped():
