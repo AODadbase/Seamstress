@@ -1115,40 +1115,71 @@ def _gif_frame_bytes(data: bytes) -> list | None:
 
 
 def _plan_kinds(plan: list) -> list:
-    """plan 会写出的帧（按键去掉相邻重复）各换了什么：第 0 帧 "head"，之后 "radar"（雷达换状态）/ "mark"（只有字标变）。
-    逐像素相同、键不同的帧（扫光末尾）这里不去重 → 估算偏大一点（偏保守）。"""
+    """plan 会写出的帧（按键去掉相邻重复）各换了什么：第 0 帧 "head"，之后 "radar"（雷达换状态）/ "sig"（钻石画布的标志性
+    瞬间在动）/ "mark"（只有字标变）。逐像素相同、键不同的帧（扫光末尾）这里不去重 → 估算偏大一点（偏保守）。"""
     out, prev = [], None
     for e, t, _d in plan:
         key = (tuple(sorted((e or {}).items())), t)
         if prev is None:
             out.append("head")
         elif key != prev:
-            out.append("radar" if key[0] != prev[0] else ("sig" if _sig_p(t) is not None or _sig_p(prev[1]) is not None else "mark"))
+            out.append(_frame_kind(key, prev))
         prev = key
     return out
 
 
-def _sig_p(t) -> float | None:
-    """时间线条目的第二项是 ("sig", p) → 标志性瞬间的进度 p（钻石画布，③a 期）；否则 None（字标扫光进度 / 没有）。"""
-    return t[1] if isinstance(t, tuple) else None
+def _frame_kind(key: tuple, prev: tuple) -> str:
+    if key[0] != prev[0]:
+        return "radar"
+    return "sig" if _sig_key(key[1]) is not None or _sig_key(prev[1]) is not None else "mark"
 
 
-def sig_plan(plan: list, n: int, ms: int) -> list:
-    """把钻石画布的「标志性瞬间」插进时间线开头：首帧（= 静态图，瞬间已落定）先停 lead → n − 1 帧中间态（进度 j / n，
-    每帧 ms / n）→ 落回静态帧；然后才轮到字标扫光（同一时刻只让一个东西当主角）。多出来的时长从第一段的停留里扣，一圈时长不变。
-    n ≤ 1 → 原样（只有静态末帧）。"""
-    if n <= 1 or not plan:
+def _sig_key(t) -> tuple | None:
+    """时间线条目的第二项是 ("sig", kind, p) → (kind, p)：钻石画布标志性瞬间的进度（kind "m" = 主瞬间，"e" = 雷达转回
+    第一名时的呼应；③a 期）。否则 None（字标扫光进度 / 没有）。"""
+    return t[1:] if isinstance(t, tuple) else None
+
+
+class SigError(Exception):
+    """标志性瞬间的某一帧画不出来（_motion_gif：这张卡不播瞬间，雷达轮换和字标扫光照常）。"""
+
+
+def sig_plan(plan: list, cfg: dict | None, sg: dict) -> list:
+    """把钻石画布的标志性瞬间排进时间线。cfg = 这一档怎么播（{"m", "step", "echo"}，见 report_diamond.SIG）；None → 原样
+    （不播，卡停在静态图上的落定状态）。首帧永远是静态图，动的东西都作用在落定状态上、播完回到落定状态：
+    - 主瞬间：第一名那一段里字标扫完之后先停 sg["gap"] ms，再播 m 帧（每帧 step ms，进度 j / (m + 1)）。同一时刻只让一个
+      东西当主角：扫光 → 瞬间 → 雷达换人。
+    - 呼应（echo = "owner"）：雷达转回第一名的过渡帧之前紧挨着播 sg["echo_n"] 帧（不和过渡帧叠在同一帧里：两块离得远，
+      叠在一起时一帧要写的矩形横跨整张卡）；"every" = 每次换人之前都呼应（只在放宽预算时量过，默认不用）。
+    时长都从所在那一段的停留里扣，一圈时长不变；停留不够长（< 要用的时长 + sg["tail"]）→ 那一项不排。没有雷达轮换的卡
+    （本队计分的不到两人）不排。"""
+    if not cfg or not plan or any(e is None for e, _t, _d in plan):
         return plan
-    e0, _t0, d0 = plan[0]
-    step = max(20, round(ms / n / 10) * 10)                    # GIF 帧时长只能精确到 10 ms
-    ins = [(e0, ("sig", j / n), step) for j in range(1, n)] + [(e0, None, d0)]
-    add = sum(d for _e, _t, d in ins)
-    out = [plan[0]] + ins + list(plan[1:])
-    for i in range(len(ins) + 1, len(out)):                    # 从后面第一个够长的停留帧里扣回来
-        e, t, d = out[i]
-        if t is None and e == e0 and d > add + 500:
-            out[i] = (e, t, d - add)
-            break
+    own = {0: 1.0}
+    out = list(plan)
+    m, step = cfg["m"], cfg["step"]
+    i = next((i for i, (e, t, _d) in enumerate(out) if e == own and t is None and (i + 1 == len(out) or out[i + 1][0] != own)), None)
+    if i is not None and m > 0:
+        d = out[i][2]
+        if d >= sg["gap"] + m * step + sg["tail"]:
+            out[i:i + 1] = ([(own, None, sg["gap"])] + [(own, ("sig", "m", j / (m + 1)), step) for j in range(1, m + 1)]
+                            + [(own, None, d - sg["gap"] - m * step)])
+    echo, n = cfg.get("echo"), sg["echo_n"]
+    if echo:
+        j = len(out) - 1
+        while j > 0:                                           # 从后往前找每一组过渡帧（改前面的不影响已经找过的下标）
+            if len(out[j][0]) < 2:
+                j -= 1
+                continue
+            i1 = j
+            while j > 0 and len(out[j - 1][0]) > 1:
+                j -= 1
+            i0 = j                                             # out[i0 … i1] = 一次换人的过渡帧；out[i0 − 1] = 换人之前的停留
+            to_owner = i1 == len(out) - 1 or out[i1 + 1][0] == own
+            e, t, d = out[i0 - 1]
+            if (echo == "every" or to_owner) and t is None and d >= n * step + sg["tail"]:
+                out[i0 - 1:i0] = [(e, None, d - n * step)] + [(e, ("sig", "e", q / (n + 1)), step) for q in range(1, n + 1)]
+            j = i0 - 1
     return out
 
 
@@ -1181,8 +1212,10 @@ def _motion_gif(cv: "_Cv", budget: int = MAX_BYTES):
     超过 budget：不一档一档重编码，而是按第 0 档的逐帧字节估出每一档的大小，直接跳到第一个估计放得下的档；
     估错了（仍超）→ 第 3 次编码固定用最省的一档。最坏 3 次编码（第 0 档 → 估算档 → 最省档），
     都超 → None（调用方发静态 PNG）。→ (gif bytes | None, {"frames", "loop_ms", "scale", "plan", "bytes", "encodes"})。
-    钻石画布（cv.sig）：前面多几档「只减标志性瞬间」（全帧 → 关键帧 → 只留末帧），这几档试完才轮到上面的档；
-    最坏多 2 次编码（估算的那一档 + 只留末帧），info 另带 "sig"（瞬间实际播了几帧）、"tr"（雷达过渡帧数）。"""
+    钻石画布（cv.sig）：前面多几档「只减标志性瞬间」（瞬间 + 呼应 → 只有瞬间 → 不播），这几档试完才轮到上面的档；
+    最坏多 2 次编码。info 另带 "sig"（主瞬间播了几帧，0 = 没播）、"echo"、"tr"（雷达过渡帧数）；瞬间的某一帧画不出来 →
+    这张卡不播瞬间，其余照常（"sig_error" = True）。budget ≥ cv.sig["rich_at"] 时最前面再多一档更密的（PM 12-19：只用来量
+    2 MB 能换来什么，线上预算仍是 MAX_BYTES）。"""
     from PIL import Image
     mk, out = getattr(cv, "mark", None), getattr(cv, "out", None)
     rd = getattr(cv, "radar", None)
@@ -1193,28 +1226,46 @@ def _motion_gif(cv: "_Cv", budget: int = MAX_BYTES):
         ok = [i for i, r in enumerate(rd["rows"]) if r["scored"]]
         top = rd["top"] if rd["top"] in ok else (ok[0] if ok else 0)
         order = ok[ok.index(top):] + ok[:ok.index(top)] if top in ok else ok
-    tiers = getattr(cv, "gif_tiers", None) or SPIN["fallback"]
+    base = getattr(cv, "gif_tiers", None) or SPIN["fallback"]
     sg = getattr(cv, "sig", None)
-    if sg:                                                     # 钻石画布：超限先减标志性瞬间（全帧 → 关键帧 → 只留末帧），再走现有的档
-        tiers = tuple(dict(tiers[0], sig=n) for n in sg["tiers"]) + tuple(tiers[1:])
+
+    def ladder(sg):
+        tiers, n_sig = base, 0
+        if sg:                                                 # 钻石画布：超限先减标志性瞬间，再走现有的档
+            st = ((sg["rich"],) if budget >= sg["rich_at"] else ()) + tuple(sg["tiers"])
+            tiers = tuple(dict(base[0], sig=c) for c in st) + tuple(base[1:])
+            n_sig = len(st) - 1                                # 第 1…n_sig 档只减标志性瞬间（n_sig = 不播），雷达 / 扫光原样
+        plans = [spin_plan(len(order), c["tr"], c["sweeps"], c["sweep_n"], bool(mk)) for c in tiers]
+        if sg:
+            plans = [sig_plan(p, c.get("sig"), sg) for p, c in zip(plans, tiers)]
+        return tiers, plans, n_sig
+    tiers, plans, n_sig = ladder(sg)
     last = len(tiers) - 1
-    plans = [spin_plan(len(order), c["tr"], c["sweeps"], c["sweep_n"], bool(mk)) for c in tiers]
-    if sg:
-        plans = [sig_plan(p, c.get("sig", 0), sg["ms"]) for p, c in zip(plans, tiers)]
     info = None
     pi, encodes = 0, 0
-    n_sig = len(sg["tiers"]) - 1 if sg else 0                  # 第 1…n_sig 档只减标志性瞬间（n_sig = 只留末帧），雷达 / 扫光原样
-    ref, jumped = None, False
+    ref, jumped, sig_error = None, False, False
     while True:
         cfg, plan = tiers[pi], plans[pi]
         kinds: list = []
-        data = _gif_encode(cv, plan, order, cfg["scale"], kinds)
+        try:
+            data = _gif_encode(cv, plan, order, cfg["scale"], kinds)
+        except SigError:
+            log.warning("标志性瞬间出错：这张卡的动图不播瞬间（雷达轮换 / 字标扫光照常）", exc_info=True)
+            sg, sig_error = None, True
+            tiers, plans, n_sig = ladder(None)
+            last, pi, ref, jumped = len(tiers) - 1, 0, None, False
+            continue
         encodes += 1
         size = len(data) if data else 0
         info = {"frames": None, "loop_ms": sum(d for _e, _t, d in plan), "scale": cfg["scale"], "plan": pi, "bytes": size,
                 "encodes": encodes}
-        if sg:                                                 # plan 仍按原来的档数（只减标志性瞬间的那几档都算第 0 档）；
-            info.update(plan=max(0, pi - n_sig), sig=cfg.get("sig", 0), tr=cfg["tr"])     # sig = 瞬间实际播了几帧
+        if sg or sig_error:                                    # plan 仍按原来的档数（只减标志性瞬间的那几档都算第 0 档）
+            sc = cfg.get("sig") or {}
+            played = {k[0] for k in (_sig_key(t) for _e, t, _d in plan) if k}
+            info.update(plan=max(0, pi - n_sig), sig=sc.get("m", 0) if "m" in played else 0,
+                        echo=sc.get("echo") if "e" in played else None, tr=cfg["tr"])
+            if sig_error:
+                info["sig_error"] = True
         if data and size <= budget:
             info["frames"] = getattr(Image.open(io.BytesIO(data)), "n_frames", 1)
             return data, info
@@ -1229,7 +1280,7 @@ def _motion_gif(cv: "_Cv", budget: int = MAX_BYTES):
         nxt = None
         if pi < n_sig:
             # 钻石画布：雷达过渡帧是最后才动的东西。先在「只减标志性瞬间」的档里找估计放得下的（其余帧原样，估得准，余量 1 %）；
-            # 第一次找（pi = 0）按估计挑，挑中的那档实际仍超 → 直接试「只留末帧」；估计略超（GIF_SIG_TRY 以内，调色板重算
+            # 第一次找（pi = 0）按估计挑，挑中的那档实际仍超 → 直接试「不播」；估计略超（GIF_SIG_TRY 以内，调色板重算
             # 会让字节上下浮动 1 % 左右）也实际试一次，试过放不下才去减雷达帧
             if pi == 0:
                 nxt = next((k for k in range(1, n_sig + 1) if est(k) <= budget * GIF_SIG_MARGIN), None)
@@ -1262,13 +1313,13 @@ def _palette_sheet(rgb, plan, rd, mk, state, emph_of, skey, swept, sig=None):
                     seen.add(k)
                     parts.append(state(em))
     if mk:
-        ts = [t for _e, t, _d in plan if t is not None and _sig_p(t) is None]
+        ts = [t for _e, t, _d in plan if t is not None and _sig_key(t) is None]
         for t in ts[1::max(1, len(ts) // 4)][:4]:
             parts += [swept(t)] * 3
-    if sig is not None:                                        # 标志性瞬间：取 3 帧中间态，各贴两遍
-        ps = [_sig_p(t) for _e, t, _d in plan if _sig_p(t) is not None]
+    if sig is not None:                                        # 标志性瞬间：取 3 帧中间态，每帧改到的几小块各贴两遍
+        ps = [_sig_key(t) for _e, t, _d in plan if _sig_key(t) is not None]
         for q in ps[len(ps) // 4::max(1, len(ps) // 3)][:3]:
-            parts += [sig(q)] * 2
+            parts += [im for _pos, im in sig(q)] * 2
     if not rd:                                                 # 只有字标：原样（整卡下面竖着拼扫光块）
         sheet = Image.new("RGB", (max(p.width for p in parts), sum(p.height for p in parts)))
         yy = 0
@@ -1317,13 +1368,19 @@ def _gif_encode(cv: "_Cv", plan: list, order: list, scale: int, kinds: list | No
                 states[key] = _radar_state(cv, e, scale)
         return states[key]
     sg = getattr(cv, "sig", None)
-    sps = sorted({_sig_p(t) for _e, t, _d in plan if _sig_p(t) is not None})
-    if not sps:
+    sks = sorted({_sig_key(t) for _e, t, _d in plan if _sig_key(t) is not None})
+    if not sks:
         sg = None
     sims: dict = {}
-    if sg and len(sps) > 1 and RADAR_WORKERS > 1:              # 标志性瞬间的各帧：和雷达状态一起放进工作线程画（缩放不占 GIL）
+
+    def sig_make(key):                                         # 标志性瞬间某一帧改到的几小块：[((x, y) 导出像素, RGB)]
+        try:
+            return list(sg["patches"](key[0], key[1], scale))
+        except Exception as ex:
+            raise SigError(f"{sg.get('tid')} {key}") from ex
+    if sg and len(sks) > 1 and RADAR_WORKERS > 1:              # 各帧和雷达状态一起放进工作线程画（缩放不占 GIL）
         ctx = contextvars.copy_context()
-        sims.update({p: _radar_pool().submit(ctx.copy().run, sg["frame"], p, scale) for p in sps})
+        sims.update({key: _radar_pool().submit(ctx.copy().run, sig_make, key) for key in sks})
     if rd:                                                     # 雷达各状态：先查缓存（首发和短评晚到的编辑之间共用），缺的并行画
         want = {}
         for e, _t, _d in plan:
@@ -1341,7 +1398,7 @@ def _gif_encode(cv: "_Cv", plan: list, order: list, scale: int, kinds: list | No
         under = base.crop(mbox)
         gc: dict = {}
 
-        # 钻石画布：字标框里压在字标上面的静态装饰（材质外框）不参与扫光 / 外发光呼吸，逐帧保持静态图的像素
+        # 钻石画布：字标框里压在字标上面的静态装饰（金属外框、绳）不参与扫光 / 外发光呼吸，逐帧保持静态图的像素
         hold_fn = getattr(cv, "mark_hold", None)
         hold = hold_fn(scale, mbox) if hold_fn else None
 
@@ -1354,17 +1411,15 @@ def _gif_encode(cv: "_Cv", plan: list, order: list, scale: int, kinds: list | No
             fr.paste(under, (0, 0), hold)
         return fr.convert("RGB")
 
-    def sig_im(p):                                             # 标志性瞬间进度 p 时它那一块（导出尺寸 RGB）
-        if p not in sims:
-            sims[p] = sg["frame"](p, scale)
-        elif hasattr(sims[p], "result"):
-            sims[p] = sims[p].result()
-        return sims[p]
-    if sg:
-        sbox = (round(sg["box"][0] * scale), round(sg["box"][1] * scale), round(sg["box"][2] * scale), round(sg["box"][3] * scale))
+    def sig_at(key):
+        if key not in sims:
+            sims[key] = sig_make(key)
+        elif hasattr(sims[key], "result"):
+            sims[key] = sims[key].result()
+        return sims[key]
     # 调色板：整卡 + 雷达各状态（每个状态只贴一次）+ 字标扫光的几帧（重复几遍，中位切分才会把颜色分给它们）
     keepc = getattr(cv, "gif_colors", None)
-    pal = _gif_palette(_palette_sheet(rgb, plan, rd, mk, state, emph_of, skey, swept, **({"sig": sig_im} if sg else {})), rgb,
+    pal = _gif_palette(_palette_sheet(rgb, plan, rd, mk, state, emph_of, skey, swept, **({"sig": sig_at} if sg else {})), rgb,
                        **({"extra": keepc} if keepc else {}))
     q0 = rgb.quantize(palette=pal, dither=Image.Dither.NONE)
     qs: dict = {}
@@ -1375,29 +1430,31 @@ def _gif_encode(cv: "_Cv", plan: list, order: list, scale: int, kinds: list | No
         return qs[key]
     frames, durs = [], []
     prev = None
-    # 会动的区域（雷达框、字标框、标志性瞬间框）：只在这一帧真的重画了的框里做近色沿用（没重画的框和上一帧逐像素相同，
-    # 沿用等于什么都没做——跳过它们，输出字节不变，每帧省几毫秒）
-    rfull = (rbox[0], rbox[1], rbox[0] + round((x1 - x0) * scale), rbox[1] + round((y1 - y0) * scale)) if rd else None
+    boxes = []                                                 # 会动的区域（雷达框、字标框）：只在这里面做近色沿用
+    if rd:
+        boxes.append((rbox[0], rbox[1], rbox[0] + round((x1 - x0) * scale), rbox[1] + round((y1 - y0) * scale)))
+    if mk:
+        boxes.append(mbox)
     for e, t, d in plan:
         fr = q0.copy()
-        sp = _sig_p(t)
+        sk = _sig_key(t)
+        moved = boxes
         if e is not None and rd:
             em = emph_of(e)
             fr.paste(qz(("r",) + tuple(sorted(em.items())), state(em)), rbox)
-        moving = e is not None and sum(1 for v in e.values() if v > 1e-4) > 1
-        boxes = [rfull] if rd and moving else []
-        if sp is not None:
-            if sg:
-                fr.paste(qz(("s", sp), sig_im(sp)), sbox[:2])
-                boxes.append(sbox)
+        if sk is not None:
+            if sg:                                             # 标志性瞬间：这一帧改到的几小块（落定状态上动的那一截）。
+                moved = []                                     # 这种帧里雷达框 / 字标框和上一帧逐像素相同，不用做沿用
+                for n, (pos, im) in enumerate(sig_at(sk)):
+                    fr.paste(qz(("s", sk, n), im), pos)
+                    moved.append((pos[0], pos[1], pos[0] + im.width, pos[1] + im.height))
         elif t is not None and mk:
             fr.paste(qz(("m", t), swept(t)), mbox[:2])
-            boxes.append(mbox)
         if abox:
             fr.paste(255, abox, acut)
-        passing = t is not None or moving
+        passing = t is not None or (e is not None and sum(1 for v in e.values() if v > 1e-4) > 1)
         if frames and GIF_CARRY and passing:                   # 过渡 / 扫光中的帧：和上一帧几乎同色的像素沿用（见 GIF_CARRY）；
-            for box in boxes:                                  # 要停留的帧（落定、扫完复原）逐像素精确
+            for box in moved:                                  # 要停留的帧（落定、扫完复原）逐像素精确
                 _carry(fr, frames[-1], box)
         key = (tuple(sorted((e or {}).items())), t)
         raw = fr.tobytes()
@@ -1405,8 +1462,7 @@ def _gif_encode(cv: "_Cv", plan: list, order: list, scale: int, kinds: list | No
             durs[-1] += d
             continue
         if kinds is not None:                                  # 这一帧换了什么（估算降档用）：第 0 帧 = "head"
-            kinds.append("head" if not frames else ("radar" if key[0] != prev[0][0] else
-                                                    ("sig" if sp is not None or _sig_p(prev[0][1]) is not None else "mark")))
+            kinds.append("head" if not frames else _frame_kind(key, prev[0]))
         prev = (key, raw)
         frames.append(fr)
         durs.append(d)
@@ -1593,6 +1649,16 @@ def _rows_rift(cv: _Cv, rows: list, y0: float, g: dict, lang: str, n_all: int = 
         row, gap = q["row"], q["gap"]
         face = cv.cloth(g["cloth"][0], y, g["cloth"][1], y + row) if g.get("cloth") else face0
         first = r["scored"] and r["rank"] == 1 and slot is None
+        d = g.get("dims")
+        has_bars = bool(d and r["mine"] and r["scored"])      # 维度条版：评分缝线下面两列维度条，行随之变高（没计分的行不画、不加高）
+        full = q["y_seam"] + d["dy"] + dims_height(d) + d["pad"] if has_bars else row
+        deco = (g.get("deco") or {}).get(id(r)) if r["scored"] else None
+        if deco:                                              # 钻石画布主人那一行：字底下的构造（铭牌）。之后这一行按它的面色预混
+            under = _row_under(cv, {"row": r, "box": (g["rank_cx"] - 12, y, g["score_r"], y + full), "info": (y, y + row),
+                                    "rank_cx": g["rank_cx"], "strip": g.get("strip") or (g["name_x"], g["name_x"])},
+                               deco, g["capsule"]["lose"])
+            if under:
+                face = cv.face = under
         if slot is not None:
             if r is rows[0]:
                 cv.text(g["rank_cx"], y + q["y1"], str(slot), md, gold if slot == 1 else text, "num", 600, "m")
@@ -1640,12 +1706,7 @@ def _rows_rift(cv: _Cv, rows: list, y0: float, g: dict, lang: str, n_all: int = 
                 cv.line(a, sy, xe, sy, cv.c("silver"), 2)
         else:
             cv.line(a, sy, b, sy, cv.c("chalk"), 1, dash=(1.2, 3))
-        full = row
-        bars = None
-        d = g.get("dims")
-        if d and r["mine"] and r["scored"]:                   # 维度条版：评分缝线下面两列维度条，行随之变高（没计分的行不画、不加高）
-            bars = _dimbars(cv, r, d, a, sy + d["dy"], face, lang)
-            full = q["y_seam"] + d["dy"] + dims_height(d) + d["pad"]
+        bars = _dimbars(cv, r, d, a, sy + d["dy"], face, lang) if has_bars else None
         if r["me"] and slot is None:                          # 「我」的标记条：跨整行（本机维度条版连维度块一起）
             cv.rect(g["bar"][0], y, g["bar"][1], y + full, cv.c("lavender"))
         # 行装饰位（钻石 / 宗师「自己那一行」③ 期用；这里只量，不画）：整行、信息区（不含维度条）、名字墨迹右缘、维度条块、
@@ -1655,10 +1716,11 @@ def _rows_rift(cv: _Cv, rows: list, y0: float, g: dict, lang: str, n_all: int = 
                                  "name_end": nx + w + (tag_w if r["me"] else 0), "dims": bars["box"] if bars else None,
                                  "spare": bars["spare"] if bars else None,
                                  # ③a 期：名字 / 名次数字的墨迹中线、总评分条（起点, 评分位置, 槽右端, y）和底槽色
-                                 "name_cy": y + q["y1"], "rank_cy": y + q["y_rank"], "bar": (a, xe, b, sy), "track": track})
-            mode = (g.get("deco") or {}).get(id(r))
-            if mode and r["scored"]:                          # 钻石行装饰（出错只退这一行）
-                _row_deco(cv, cv.row_slots[-1], mode, g["capsule"]["lose"])
+                                 "name_cy": y + q["y1"], "rank_cy": y + q["y_rank"], "rank_cx": g["rank_cx"],
+                                 "bar": (a, xe, b, sy), "track": track})
+            if deco:                                          # 钻石行装饰（出错只退这一行）
+                _row_deco(cv, cv.row_slots[-1], deco, g["capsule"]["lose"])
+        cv.face = face0
         y += full + gap
     if slot is not None and rows:   # 斗魂我方块的竖条：本机薰衣草（「我」的颜色）；发到 Discord 改中性银（见 _card_wide）
         cv.rect(g["bar"][0], y0, g["bar"][1], y - gap, cv.c(g.get("slot_bar", "lavender")))
@@ -2017,21 +2079,13 @@ def _radar_state(cv: _Cv, emph: dict, scale: int):
     from PIL import Image
     rd = cv.radar
     x0, y0, x1, y1 = rd["box"]
+    sub = _Cv(x1 - x0, y1 - y0, "surface3")
     patch = getattr(cv, "ground_patch", None)
-    if patch is None:
-        sub = _Cv(x1 - x0, y1 - y0, "surface3")
-        g = _geo_in_box(rd["geo"], x0, y0)
-        radar_stack(sub, rd["rows"], rd["axes"], g, emph, rd["lang"])
-        return sub.img.convert("RGB").resize((round((x1 - x0) * scale), round((y1 - y0) * scale)), Image.LANCZOS)
-    # 钻石画布：小画布先铺同一块材质底布（相位按卡的坐标对齐）。框落在有布纹的那一栏时四周多画 2u 再裁掉——缩小时框边上
-    # 的像素要读到框外的布纹才和整卡逐像素一致；框整个在平涂的那一栏（现在的横版）就不用多画
-    pad = 0 if x0 >= getattr(cv, "ground_flat_x", math.inf) else 2
-    sub = _Cv(x1 - x0 + 2 * pad, y1 - y0 + 2 * pad, "surface3")
-    patch(sub, x0 - pad, y0 - pad)
-    g = _geo_in_box(rd["geo"], x0 - pad, y0 - pad)
+    if patch is not None:                                      # 钻石画布：小画布铺同一块底色（平涂；之后的线 / 面按它预混）
+        patch(sub, x0, y0)
+    g = _geo_in_box(rd["geo"], x0, y0)
     radar_stack(sub, rd["rows"], rd["axes"], g, emph, rd["lang"])
-    out = sub.img.convert("RGB").resize((round(sub.w * scale), round(sub.h * scale)), Image.LANCZOS)
-    return out.crop((pad * scale, pad * scale, pad * scale + round((x1 - x0) * scale), pad * scale + round((y1 - y0) * scale)))
+    return sub.img.convert("RGB").resize((round((x1 - x0) * scale), round((y1 - y0) * scale)), Image.LANCZOS)
 
 
 def arena_segments(teams: list, cut: int) -> list:
@@ -2407,6 +2461,30 @@ def _row_plan(rows: list) -> dict:
         return {}
 
 
+def _row_under(cv, slot: dict, mode: str, lose: bool):
+    """钻石画布主人那一行字底下的构造（report_diamond.row_under；在画这一行的字之前调）。返回这一行的面色，不画 → None；
+    出错 → 把它画过的那一块回滚，这一行照默认画。"""
+    from PIL import ImageDraw
+    try:
+        from . import report_diamond
+        box = report_diamond.under_box(cv, slot)
+    except Exception:
+        log.warning("行底构造出错，这一行按默认画", exc_info=True)
+        return None
+    if box is None:
+        return None
+    k = cv.k
+    px = (max(0, math.floor(box[0] * k)), max(0, math.floor(box[1] * k)), math.ceil(box[2] * k), math.ceil(box[3] * k))
+    keep = cv.img.crop(px)
+    try:
+        return report_diamond.row_under(cv, slot, mode, lose)
+    except Exception:
+        log.warning("行底构造出错，这一行按默认画", exc_info=True)
+        cv.img.paste(keep, px[:2])
+        cv.d = ImageDraw.Draw(cv.img)
+        return None
+
+
 def _row_deco(cv, slot: dict, mode: str, lose: bool) -> bool:
     """画一行的钻石行装饰；出错 → 只把这一行回滚成没有装饰的样子（别的行照常）。"""
     from PIL import ImageDraw
@@ -2476,6 +2554,7 @@ def _card_wide(rows, head, lang, curve, skin=None, dims: bool = False, team: boo
         c_.dims = bool(d)                                     # 皮肤据此判断是不是 Discord 维度条版（钻石画布只在这种卡上画）
         c_.has_mark = bool(mark)                              # 本机小窗不画结果字标（mark=False）：钻石画布也不画
         c_.row_slots = []
+        c_.team_rows = rows                                   # 钻石画布：行底构造 / 行装饰在画某一行时要知道全队（谁是第一名、谁是搭档）
         return c_
     cv = canvas()
     cv.skin_used = skin                                       # render_card：frame 用的就是这张卡实际铺底的那张皮肤
@@ -2537,6 +2616,7 @@ def _card_wide(rows, head, lang, curve, skin=None, dims: bool = False, team: boo
         extra.update(dims=d, roles=ROLE_ABBR[lang], cap_gap=CAP_GAP_DIMS)
         if cap and team and mark and not arena:               # ③a 期：钻石胶囊母题 + 行装饰，只在 Discord 横版整卡（斗魂、本机小窗除外）
             extra.update(motif=True, deco=_row_plan(rows))
+            cv.diamond_layers = bool(extra["deco"]) or getattr(cv, "diamond_layers", False)
     mine = [r for r in rows if r["mine"]]
     if arena:
         ar = w["arena"]
@@ -2580,7 +2660,14 @@ def _card_wide(rows, head, lang, curve, skin=None, dims: bool = False, team: boo
         cv.line(w["seam_x"], y0, w["seam_x"], ink_y, cv.a("white", S["line_a"]), 1)
     else:
         ink_y = _rows_rift(cv, rows, y0, dict(_geo_wide(xl, xr, True), **extra), lang, n_all)
-    return cv, WIDE_W, math.ceil(ink_y + 12), 6
+    h = math.ceil(ink_y + 12)
+    foot = getattr(cv, "foot", 0)                             # 钻石画布要在卡底多留的一截（远古之怒的下摆）：放得下才留
+    if foot:
+        if h + foot <= (d["max_h"] if d else w["max_h"]):
+            h += math.ceil(foot)
+        else:
+            cv.foot = 0
+    return cv, WIDE_W, h, 6
 
 
 def _card_tall(rows, head, lang, curve, team: bool = False, dims: bool = False):
@@ -2642,7 +2729,7 @@ def _no_comments(rows: list) -> list:
 
 def render_card(rows: list, head: dict | None, lang: str = "zh", curve: dict | None = None, layout: str = "wide",
                 info: dict | None = None, comments: bool = True, motion: str = "", skin=None, dims: bool = False,
-                me_mark: bool = True, mark: bool = True, theme: str | None = None) -> bytes | None:
+                me_mark: bool = True, mark: bool = True, theme: str | None = None, gif_budget: int | None = None) -> bytes | None:
     """整卡 card.png。rows = rank_rows_*（峡谷 / 大乱斗：自家；斗魂：全场；每行的 "comment" = 这名玩家的短评，空 = 两层行），
     head = head_from_*，curve = postgame.curve_of（None = 不画）。comments = False → 不画短评（首发的无短评卡 / 设置关）。
     info（可选的字典）里写回 {"w", "h", "layout", "comment_rows", "rev"}（规格 `card.*`；rev = "cm" 画了短评 / "base" 没有）。
@@ -2654,10 +2741,15 @@ def render_card(rows: list, head: dict | None, lang: str = "zh", curve: dict | N
     雷达轮换置顶，整张 ≤ MAX_BYTES（超了先减帧、再 ×2 导出），info["gif"] 写回实际用的帧数 / 一圈时长 / 倍率。
     me_mark = False（发到 Discord）：图里不出现第一人称——不画「我」布标、薰衣草标记条、格温蓝虚线评分条，曲线栏写「本队」。
     第 2 个 PR：dims 竖版也有（S["card"]["dims"]）；mark = False（本机小窗，头条已有胜负）→ 横版不画结果字标、页眉收成一行；
-    theme（"gwen" 默认 / "ink" 墨白，见 REPORT_THEMES）→ 这张卡用该主题的色值画（只给本机小窗用）。"""
+    theme（"gwen" 默认 / "ink" 墨白，见 REPORT_THEMES）→ 这张卡用该主题的色值画（只给本机小窗用）。
+    gif_budget（③a 期）：动图的字节上限，默认 MAX_BYTES。线上不传；只用来量「上限放宽能换来什么」。
+    钻石层的硬线（PM 12-19）：带钻石层的卡如果动图掉出默认档（或出不来），按「开关关着」再出一遍；那一遍的档更好 →
+    整张卡用那一遍（info["diamond"] = "dropped"，记日志），所以一张在 main 上留在默认档的卡不会因为钻石层掉档。"""
     if theme:
         with use_theme(theme):
-            return render_card(rows, head, lang, curve, layout, info, comments, motion, skin, dims, me_mark, mark)
+            return render_card(rows, head, lang, curve, layout, info, comments, motion, skin, dims, me_mark, mark,
+                               gif_budget=gif_budget)
+    asked = (rows, head)
     try:
         import PIL  # noqa: F401
     except ImportError:
@@ -2717,7 +2809,7 @@ def render_card(rows: list, head: dict | None, lang: str = "zh", curve: dict | N
     if getattr(cv, "out", None) is not None:
         try:
             if motion == "gif":
-                mov, gi = _motion_gif(cv)
+                mov, gi = _motion_gif(cv, gif_budget or MAX_BYTES)
             else:
                 mov = _motion(cv, motion)
         except Exception:
@@ -2725,11 +2817,33 @@ def render_card(rows: list, head: dict | None, lang: str = "zh", curve: dict | N
         finally:
             radar_cache_prune()                               # 出卡结束：清掉过期的雷达状态，并排好空闲时的清理
     png = png_of()
+    if png and motion == "gif" and getattr(cv, "diamond_layers", False) and (mov is None or (gi or {}).get("plan", 0) > 0):
+        plain = _without_diamond(asked, lang, curve, layout, comments, skin, dims, me_mark, mark, gif_budget)
+        if plain and plain[1].get("motion") is not None and (mov is None or plain[1]["gif"]["plan"] < gi["plan"]):
+            log.info("钻石层把动图挤出了默认档（第 %s 档），这张卡按不带钻石层出图（第 %d 档）",
+                     gi["plan"] if mov is not None else "∞", plain[1]["gif"]["plan"])
+            info.clear()
+            info.update(plain[1], diamond="dropped")
+            return plain[0]
     if png:                                                    # 静态图出不来（超上限）→ 动图也不要（和原来一样）
         info["motion"] = mov
         if motion == "gif":
             info["gif"] = gi
     return png
+
+
+def _without_diamond(asked: tuple, lang, curve, layout, comments, skin, dims, me_mark, mark, gif_budget):
+    """同一张卡按「钻石层的开关关着」再出一遍（= main 的画法）→ (png, info)；出不来 → None。"""
+    try:
+        from . import report_diamond
+        info: dict = {}
+        with report_diamond.suspended():
+            png = render_card(asked[0], asked[1], lang, curve, layout, info, comments, "gif", skin, dims, me_mark, mark,
+                              gif_budget=gif_budget)
+        return (png, info) if png else None
+    except Exception:
+        log.warning("不带钻石层重出这张卡出错，保留带钻石层的那一张", exc_info=True)
+        return None
 
 
 def _framed(cv: _Cv, w: float, h: float, cut: float = 6, colors: int = 0, defer: bool = False):
