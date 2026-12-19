@@ -149,6 +149,8 @@ DEFAULT_GENERAL = {
     # ---- 2.2 UI 修 bug 轮次 2（BACKLOG-2.2 0-d）----
     "title_frame": "on",          # 设置 › 常规"称号外框"：on（装备时全屏画框演出一次 + 窗口边缘常驻滚边）/ ribbon（只留名字旁的缎带）/ off（画框与成员卡横幅都关）
     # ---- 2.2 UI 刷新（配乐屏 / 场景管理模式）----
+    # ---- 界面主题（reviewer 1219 先登记键名，设置页由界面线做）----
+    "ui_theme": "",               # "" = 格温深蓝（现状）/ "ink" 墨白 / "blue-white" 蓝白（浅色，赛后小窗的图暂出格温深蓝）；旧值 "A" 读成 ink
     "manage_hint_v": 0,           # 看过的"下次可以直接在配乐屏上画个圈"一次性提示版本（0 = 还没看过；第 2 次用按钮进入管理场景时出现一次）
     # ---- 2.1.4（R214）：AI 赛后语音（可切换；key 只存在本机设置里，不进预设、不进日志）----
     "voice_engine_mode": "classic",   # classic（句子池 + 系统声音，免费）/ ai（DeepSeek 写词 + Azure 配音，自备 key）
@@ -189,6 +191,10 @@ NEW_GENERAL_KEYS_2_1_4 = ("voice_engine_mode", "ai_deepseek_key", "ai_azure_key"
 
 # AI 战报短评（设置 › 战报 › 战报内容）
 NEW_GENERAL_KEYS_AI_COMMENTS = ("report_ai_comments",)
+# 界面主题（V4 墨白 / 蓝白；赛后小窗的图跟着换底色，overlay.theme_setting 读）
+NEW_GENERAL_KEYS_UI_THEME = ("ui_theme",)
+UI_THEMES = ("", "ink", "blue-white")
+UI_THEME_ALIASES = {"a": "ink", "inkwhite": "ink", "b": "blue-white", "gwen": ""}
 RELAY_MODES = ("official", "custom")
 DISCORD_MODES = ("webhook", "bot", "official")
 
@@ -247,7 +253,8 @@ SETTINGS_GENERAL_KEYS = ("fade_out_ms", "fade_in_ms", "music_volume", "min_play_
                          "discord_report", "discord_webhook", "discord_enemy", "discord_hooks", "discord_target",
                          "overlay", "overlay_secs", "overlay_clickthrough", "overlay_opacity", "overlay_x", "overlay_y") \
     + NEW_GENERAL_KEYS_2_0_2 + NEW_GENERAL_KEYS_2_0_3 + NEW_GENERAL_KEYS_2_1_0_UI + NEW_GENERAL_KEYS_2_1_0_STATE + NEW_GENERAL_KEYS_2_1_1 \
-    + NEW_GENERAL_KEYS_2_1_2 + NEW_GENERAL_KEYS_2_1_4 + NEW_GENERAL_KEYS_2_2 + NEW_GENERAL_KEYS_AI_COMMENTS
+    + NEW_GENERAL_KEYS_2_1_2 + NEW_GENERAL_KEYS_2_1_4 + NEW_GENERAL_KEYS_2_2 + NEW_GENERAL_KEYS_AI_COMMENTS \
+    + NEW_GENERAL_KEYS_UI_THEME
 SETTINGS_MOMENT_KEYS = ("enabled", "team", "game_volume", "cooldown")
 
 DEFAULT_MOMENT = {
@@ -532,6 +539,10 @@ def _clean_general(k: str, v):
         return v if v in ("both", "win", "loss") else "both"
     if k == "title_frame":
         return v if v in ("on", "ribbon", "off") else "on"
+    if k == "ui_theme":                                   # 语义值；旧的 "A" / "B" 兼容成 ink / blue-white，其余 = 默认
+        t = str(v or "").strip().lower()
+        t = UI_THEME_ALIASES.get(t, t)
+        return t if t in UI_THEMES else ""
     if k == "manage_hint_v":                              # 2.2：一次性提示版本号（非负整数）
         try:
             return max(0, min(99, int(v)))

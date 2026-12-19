@@ -54,7 +54,14 @@ def opacity_setting(g: dict) -> float:
 # 小窗里图的底色跟主题走（第 2 个 PR；界面线 V4 小窗稿 DESIGN-MINIS.md §2）。主题设置还没有落地（V4 只有原型）：
 # 先读设置 `ui_theme`（"A" / "ink" / "inkwhite" = 墨白；其余 / 没有 = 现在的格温深蓝 "gwen"）。界面线落地主题开关时只要写这个键。
 # V4 的 B「蓝白」是浅色主题，图还没有浅色版：B 暂时也出格温深蓝（见 impl2/IMPL2.md）。
-THEME_KEYS = {"a": "ink", "ink": "ink", "inkwhite": "ink", "gwen": "gwen"}
+# 取值（reviewer 1219）：语义值 "ink"（墨白）/ "blue-white"（蓝白）；旧的 "A" 兼容映射到墨白。蓝白是浅色主题，图还没有浅色版，
+# 暂出格温深蓝。没有 / 不认识 → 格温深蓝。
+THEME_KEYS = {"ink": "ink", "a": "ink", "inkwhite": "ink", "blue-white": "gwen", "b": "gwen", "gwen": "gwen"}
+
+# 小窗排名整卡带不带维度条（reviewer 1219）：小窗图格 420 × 264 装不下维度条版整卡（缩到 0.41，13u 字 ≈ 5 css px）。
+# 在界面线把外壳改成「排名页签按宽铺满、竖向滚动」或「排名页签时小窗加高」之前默认不带（只换主题、去字标）；
+# 外壳改好后把这里改成 True，一处打开。
+MINI_DIMS = False
 
 
 def theme_setting(g: dict) -> str:
@@ -118,10 +125,10 @@ def _build_report(rep, lang: str = "zh", comments: bool = True) -> dict | None:
     try:                                                  # 排名整卡（与 Discord 主图同一个渲染器；斗魂 = 全场）
         crows = rows_all if arena else charts.rank_rows_from_report(rep, "mine", lang)
         info: dict = {}
-        # 第 2 个 PR：本机也带维度条 + 本队雷达（保留「我」：本机是给自己看的）；不画结果字标（小窗头条已经写了胜负），
-        # 所以字标扫光的 webp 没有了（card_motion = None，页面用静态图）
+        # 第 2 个 PR：本机保留「我」（本机是给自己看的）、不画结果字标（小窗头条已经写了胜负），所以字标扫光的 webp
+        # 没有了（card_motion = None，页面用静态图）。维度条 + 本队雷达看 MINI_DIMS（默认关，等外壳能放下）
         card = charts.render_card(crows, charts.head_from_report(rep, lang), lang, curve, "wide", info,
-                                  comments=bool(comments and P.comments_ready(rep)), motion="webp", dims=True, mark=False)
+                                  comments=bool(comments and P.comments_ready(rep)), motion="webp", dims=MINI_DIMS, mark=False)
         moving = info.get("motion")
     except Exception:
         log.warning("赛后小窗：排名整卡生成失败", exc_info=True)

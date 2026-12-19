@@ -40,11 +40,14 @@ WIDE_W = 550                   # 横版整卡的逻辑宽（Discord 桌面单图
 # 默认 "gwen" = 格温深蓝（Discord 发出去的图永远是它）。"ink" = R-007 墨白（tokens/PR2-PLAN.md 的 17 个语义色）：只有本机小窗
 # 按主题传进来（overlay.build_report → charts.use_theme()）。主题只覆盖顶层色值，几何 / 字号不变；玩家身份色 p1–p5 是内容色，不换。
 # 用 ContextVar 而不是改全局：桌面端 Discord 出卡和小窗出图可能在两条线程上同时画，云端机器人并发出卡。
+# 墨白主题里领先曲线「本队」那条线的颜色。**不是 R-007 token，待界面线定 token**：brand #609EFA 太亮、比金色数字还抢；
+# brand-lo #2460B7 在卡底 surface-1 #151618 上对比只有 3.0，取两者之间。定了 token 以后只改这里。
+CHART_TEAM_INK = "#4F86D9"
 REPORT_THEMES = {
     "gwen": {},
     "ink": {"bg": "#0C0D0F", "surface3": "#151618", "surface2": "#28292B", "text": "#F0F2F4", "text2": "#C8CBCE",
             "muted": "#8F9297", "faint": "#46484A", "gwen": "#609EFA", "gwen_hi": "#ABCDFE", "lavender": "#ABCDFE",
-            "silver": "#C8CBCE", "silver_lo": "#8F9297", "gold": "#E5BF6D", "team_us": "#4F86D9", "chalk": "#8F9297",
+            "silver": "#C8CBCE", "silver_lo": "#8F9297", "gold": "#E5BF6D", "team_us": CHART_TEAM_INK, "chalk": "#8F9297",
             "mist": "#F0F2F4"},
 }
 _THEME = contextvars.ContextVar("report_theme", default="gwen")
@@ -105,12 +108,13 @@ REPORT_STYLE = _Style({
              "comment": {"size": 17, "row3": 74, "row3_gap": 4, "quote_x": 47, "quote": 21, "line": 20},
              "arena": {"other_h": 46, "gap": 4, "cell_gap": 12, "y1": 13, "y2": 34},
              # 维度条版竖卡（第 2 个 PR，Discord 竖版 = 手机优先）：和横版同样两列（4 + 4 / 4 + 3 / 斗魂 3 + 3），块宽 = 名字栏到
-             # 评分右缘 340u；字大一档（15u，竖版最小字 17u），行距 = DIM_PITCH + 2。雷达在曲线下面（大乱斗：排名下面），
-             # 左雷达 + 右竖排图例。
-             "dims": {"max_h": 1500, "u": 15, "bw": 2.0, "dy": 7, "pad": 4, "w": 340, "colgap": 20, "lab_w": {"zh": 36, "en": 38},
-                      "val_w": 32, "fill_a": 0.72, "radar_gap": 22,
-                      "radar": {"R": 64, "lab_gap": 9, "lab_u": 15, "sub_u": 15, "lab_w": {"zh": 30, "en": 28}, "leg_gap": 16,
-                                "leg_lh": 36}}},
+             # 评分右缘 340u；字 = 竖版最小字 17u（reviewer 1219：原 15u 低于竖版最小字），行距 = DIM_PITCH + 4。
+             # 雷达在曲线下面（大乱斗：排名下面）：左雷达 R 86u + 右栏单行图例（色签 + 名次，同横版；名字只写置顶的那一个——
+             # 五个人上面排名里已经列过，不再竖排重复）+「金色 = 本队该维最高」也收进右栏。
+             "dims": {"max_h": 1500, "u": 17, "bw": 2.0, "dy": 8, "pad": 5, "w": 340, "colgap": 18, "lab_w": {"zh": 40, "en": 45},
+                      "val_w": 36, "fill_a": 0.72, "radar_gap": 22,
+                      "radar": {"R": 86, "lab_gap": 9, "lab_u": 17, "sub_u": 17, "lab_w": {"zh": 34, "en": 32}, "leg_gap": 12,
+                                "chip_w": 22, "line": 21}}},
     # 分图：排名图
     "head_h": 44, "row_h": 52, "row_gap": 3, "row_x": (6, 394), "rank_cx": 23, "name_x": 42, "name_r": 194,
     "title_x": 208, "score_x": 390, "cut": 5,
@@ -149,7 +153,7 @@ S = REPORT_STYLE
 DIM_PITCH = 14
 DIM_GOLD_MIN = 3       # 维度条金条：本队计分人数 ≥ 3 才标「本队该维最高」（reviewer 1219：两人队几乎每维都金）
 S["wide"]["dims"]["pitch"] = DIM_PITCH
-S["card"]["dims"]["pitch"] = DIM_PITCH + 2     # 竖版字大一档（15u），行距跟着同一个常量走
+S["card"]["dims"]["pitch"] = DIM_PITCH + 4     # 竖版字 17u（竖版最小字），行距跟着同一个常量走
 
 # ---------------------------------------------------------------- 字体表（唯一登记处）
 # 角色 → {字重: 文件}（文件在 ui/assets/fonts/，tools/subset_font.py 生成，许可见 ui/assets/licenses/FONTS-NOTICE.txt）。
@@ -307,32 +311,44 @@ class _Type:
         return pc[key]
 
     def font(self, path, u: float):
+        """字体对象（按线程缓存）。载入出错（偶发 I/O 等）→ 这一次退到 Pillow 默认字体，**不写进缓存**：
+        缓存是进程级常驻的，一次偶发异常不能让之后每张卡都用默认字体（reviewer 1219）。"""
         key = (path, round(u * self.k))
-        if key not in self._fonts:
+        f = self._fonts.get(key)
+        if f is None:
             try:
-                self._fonts[key] = self.IF.truetype(path, key[1]) if path else self.IF.load_default(key[1])
+                f = self.IF.truetype(path, key[1]) if path else self.IF.load_default(key[1])
             except Exception:
-                self._fonts[key] = self.IF.load_default()
-        return self._fonts[key]
+                log.warning("战报图字体载入失败：%s %s", path, key[1], exc_info=True)
+                return self.IF.load_default()
+            self._fonts[key] = f
+        return f
 
     def missing(self, path, ch: str) -> bool:
+        """这个字体缺不缺这个字（缺字表全局缓存）。测的时候出错、或者字体对象这次没载成（退到了默认字体）→ 当缺字处理
+        这一次（逐字符回退，图照出），**不写进缓存**，下次重测。"""
         if ch.isspace():
             return False
         key = (path, ch)
-        if key not in self._miss:
-            try:
-                from PIL import Image, ImageDraw
-                f = self.font(path, 24 / self.k)
+        hit = self._miss.get(key)
+        if hit is not None:
+            return hit
+        try:
+            from PIL import Image, ImageDraw
+            f = self.font(path, 24 / self.k)
+            if (path, round(24 / self.k * self.k)) not in self._fonts:       # 字体没载成：结果不可信，不缓存
+                return True
 
-                def g(c):
-                    im = Image.new("L", (48, 48))
-                    ImageDraw.Draw(im).text((4, 4), c, font=f, fill=255)
-                    return im.tobytes()
-                a = g(ch)
-                self._miss[key] = a == g("\U0010FFFD") or not any(a)
-            except Exception:
-                self._miss[key] = True
-        return self._miss[key]
+            def g(c):
+                im = Image.new("L", (48, 48))
+                ImageDraw.Draw(im).text((4, 4), c, font=f, fill=255)
+                return im.tobytes()
+            a = g(ch)
+            res = a == g("\U0010FFFD") or not any(a)
+        except Exception:
+            return True
+        self._miss[key] = res
+        return res
 
     def runs(self, s: str, u: float, font: str = "sans", weight: int = 400) -> list:
         """[(字体对象, 文字, 角色)]。font = sans / num / display。"""
@@ -1625,8 +1641,8 @@ def radar_stack(cv: _Cv, rows: list, axes: list, geo: dict, emph: dict, lang: st
             cv.dot(px, py, R["gold_r"][1], _rgb(S[rows[i].get("color") or "p1"]))
     lx0, ly, lw = geo["lx"], geo["ly"], geo["lw"]
     text = _rgb(S["text"])
-    if geo.get("legend") == "col":
-        _legend_col(cv, rows, emph, geo, lang, xs, sm)
+    if geo.get("legend") == "side":
+        _legend_side(cv, rows, emph, geo, lang, xs)
         return
     cw = lw / 5
     for i, r in enumerate(rows[:5]):
@@ -1649,55 +1665,91 @@ def radar_stack(cv: _Cv, rows: list, axes: list, geo: dict, emph: dict, lang: st
         cv.text(lx0 + w + 8, ly + 30.5, cv.ty.fit(sub, xs, lw - w - 8, keep=2), xs, _mix(_rgb(S["muted"]), a, face))
 
 
-def _legend_col(cv: _Cv, rows: list, emph: dict, geo: dict, lang: str, xs: float, sm: float) -> None:
-    """竖版雷达右边的竖排图例：一人一格（身份色条 · 名次 · 名字 / 英雄 · 分路）。置顶的人全亮、色条加粗，其余压暗到 .5
-    （和雷达上的线一样跟着轮换）。"""
+def _wrap(ty, s: str, u: float, w: float) -> list:
+    """短句按宽度折行：先按空格分词（中文「金色 = 本队该维最高」也在 = 两边断），一个词本身放不下再按字断。只给图例小字用。"""
+    toks = []
+    for wd in s.split(" "):
+        if ty.width(wd, u) <= w:
+            toks.append(wd)
+            continue
+        cur = ""
+        for ch in wd:
+            if cur and ty.width(cur + ch, u) > w:
+                toks.append(cur)
+                cur = ""
+            cur += ch
+        toks.append(cur)
+    out, cur = [], ""
+    for wd in toks:
+        t = f"{cur} {wd}" if cur else wd
+        if cur and ty.width(t, u) > w:
+            out.append(cur)
+            cur = wd
+        else:
+            cur = t
+    return out + ([cur] if cur else [])
+
+
+def _legend_side(cv: _Cv, rows: list, emph: dict, geo: dict, lang: str, u: float) -> None:
+    """竖版雷达右栏（reviewer 1219）：一行色签 + 名次（同横版图例：置顶者色条加粗、名次全亮，其余压暗），下面只写置顶的人
+    「名字 / 英雄 · 分路」（五个人上面排名里都列过，不再竖排重复），底部「金色 = 本队该维最高」（折行，底对齐雷达框）。
+    全部画在雷达框里，所以动图逐帧重画时跟着轮换。字号全是竖版最小字 17u。"""
     face = cv.face
-    lx0, ly, lw, lh = geo["lx"], geo["ly"], geo["lw"], geo["lh"]
+    lx0, ly, lw = geo["lx"], geo["ly"], geo["lw"]
+    cw = geo["chip_w"]
     nwt = REPORT_FONTS["name_weight"]
     text, muted = _rgb(S["text"]), _rgb(S["muted"])
     for i, r in enumerate(rows[:5]):
         e = emph.get(i, 0.0)
         col = _rgb(S[r.get("color") or "p1"])
-        y = ly + i * lh
-        a = 0.5 + 0.5 * e
-        cv.rect(lx0, y + 2, lx0 + S["id_strip"] + 1.5 * e, y + lh - 4, _mix(col, 0.7 + 0.3 * e, face))
-        rk = str(r["rank"]) if r["scored"] else "–"
-        cv.text(lx0 + 16, y + 10, rk, xs, _mix(text, a, face) if r["scored"] else muted, "num", 600, "m")
+        x = lx0 + i * cw
+        cv.rect(x, ly - 1.5, x + cw - 5, ly + 1.5 + 1.5 * e, _mix(col, 0.7 + 0.3 * e, face))
+        cv.text(x, ly + 13, str(r["rank"]) if r["scored"] else "–", u,
+                _mix(text, 0.5 + 0.5 * e, face) if r["scored"] else _rgb(S["muted"]), "num", 600)
+    lh = geo["line"]
+    for i, r in enumerate(rows[:5]):
+        e = emph.get(i, 0.0)
+        if e <= 0.5:
+            continue
+        a = 2 * e - 1
         nm, alt = cv.ty.name(r["name"], r["champion"], lang)
-        x = lx0 + 28
-        nm = cv.ty.fit(nm, xs, lx0 + lw - x, weight=nwt)
-        cv.text(x, y + 10, nm, xs, _mix(_rgb(S["muted" if alt else "text"]), a, face), weight=nwt)
-        sub = " · ".join(v for v in (r["champion"], geo.get("roles", ROLE_SHORT[lang]).get(r["role"], "")) if v)
-        cv.text(x, y + 26, cv.ty.fit(sub, sm, lx0 + lw - x, keep=2), sm, _mix(muted, 0.6 + 0.4 * e, face))
+        cv.text(lx0, ly + 13 + lh + 6, cv.ty.fit(nm, u, lw, weight=nwt), u, _mix(_rgb(S["muted" if alt else "text"]), a, face),
+                weight=nwt)
+        y = ly + 13 + 2 * lh + 6
+        for part in (r["champion"], geo["roles"].get(r["role"], "")):
+            if part:
+                cv.text(lx0, y, cv.ty.fit(part, u, lw), u, _mix(muted, a, face))
+                y += lh
+    note = _wrap(cv.ty, TEXT[lang]["gold_note"], u, lw)
+    for k, line in enumerate(note):
+        cv.text(lx0, geo["note_y"] - (len(note) - 1 - k) * lh, line, u, cv.c("muted"))
 
 
 def _team_radar_tall(cv: _Cv, rows: list, axes: list, lang: str, x0: float, x1: float, y: float) -> float:
-    """竖版整卡底部的本队雷达块（第 2 个 PR）：段首缝线「八维叠图 · 本队」→ 左雷达 + 右竖排图例 → 「金色 = 本队该维最高」。
-    静态图置顶本队第 1 名；记下 cv.radar（动图逐帧重画，框 = 雷达 + 图例）。返回墨迹底 y。"""
+    """竖版整卡底部的本队雷达块（第 2 个 PR；reviewer 1219 改版）：段首缝线「八维叠图 · 本队」→ 左雷达（R 86u）+ 右栏
+    （色签 + 名次一行、置顶者名字 / 英雄 / 分路、「金色 = 本队该维最高」）。静态图置顶本队第 1 名；记下 cv.radar
+    （动图逐帧重画，框 = 雷达 + 右栏，右栏的字全在框里）。返回墨迹底 y。"""
     tx = TEXT[lang]
     D = S["card"]["dims"]
     Rr = D["radar"]
-    xs = S["xs"]
+    u = Rr["lab_u"]
     nd = tx["n_dims"].get(len(axes), str(len(axes)))
-    _seam(cv, x0, x1, y, tx["radar_stack"].format(n=nd), xs)
+    _seam(cv, x0, x1, y, tx["radar_stack"].format(n=nd), S["xs"])
     rad = Rr["R"]
     reach = rad + Rr["lab_gap"] + Rr["lab_w"][lang]            # 轴名最外缘离圆心
     cx = round(x0 + reach)
-    cy = round(y + 22 + Rr["lab_u"] + Rr["lab_gap"] + rad)
+    top_y = y + 22                                             # 顶上轴名的墨迹顶
+    cy = round(top_y + u + Rr["lab_gap"] + rad)
+    bot = cy + rad + Rr["lab_gap"] + u                         # 底下轴名的墨迹底
     lx = round(cx + reach + Rr["leg_gap"])
-    lh = Rr["leg_lh"]
-    ly = round(cy - lh * min(5, len(rows)) / 2)
-    geo = {"cx": cx, "cy": cy, "R": rad, "lx": lx, "ly": ly, "lw": x1 - lx, "lh": lh, "legend": "col", "xs": Rr["lab_u"],
-           "sm": Rr["sub_u"], "lab_gap": Rr["lab_gap"], "roles": ROLE_ABBR[lang]}
+    geo = {"cx": cx, "cy": cy, "R": rad, "lx": lx, "ly": round(top_y + 2), "lw": x1 - lx, "legend": "side", "xs": u, "sm": u,
+           "lab_gap": Rr["lab_gap"], "roles": ROLE_ABBR[lang], "chip_w": min(Rr["chip_w"], (x1 - lx) / 5), "line": Rr["line"],
+           "note_y": bot - u / 2}
     top = radar_top(rows)
     radar_stack(cv, rows, axes, geo, {top: 1.0}, lang)
-    bot = max(cy + rad + Rr["lab_gap"] + Rr["lab_u"], ly + lh * min(5, len(rows)))
     box = (math.floor(x0 - 4), math.floor(y + 9), math.ceil(x1 + 4), math.ceil(bot + 4))
     cv.radar = {"box": box, "rows": rows, "axes": axes, "geo": geo, "lang": lang, "top": top}
-    note_y = bot + 4 + 14
-    cv.text(x0, note_y, tx["gold_note"], Rr["sub_u"], cv.c("muted"))
-    return note_y + Rr["sub_u"] / 2
+    return bot
 
 
 def _team_radar(cv: _Cv, rows: list, axes: list, lang: str, x0: float, x1: float, y: float) -> float:
@@ -1759,11 +1811,19 @@ _RADAR_LOCK = threading.Lock()
 RADAR_STATS = {"hit": 0, "miss": 0}       # 测试 / 量耗时用
 
 
+def _geo_in_box(geo: dict, x0: float, y0: float) -> dict:
+    """雷达几何平移到框内（动图小画布 / 缓存键用）：所有绝对坐标都要在这里平移。"""
+    g = dict(geo, cx=geo["cx"] - x0, cy=geo["cy"] - y0, lx=geo["lx"] - x0, ly=geo["ly"] - y0)
+    if "note_y" in geo:
+        g["note_y"] = geo["note_y"] - y0
+    return g
+
+
 def radar_cache_key(cv: _Cv, scale: int) -> tuple:
     """一张卡的雷达状态缓存键：框大小 + 框内几何（相对框）+ 本队各行画进雷达的字段 + 轴 / 语言 / 主题 / 导出倍率。"""
     rd = cv.radar
     x0, y0, x1, y1 = rd["box"]
-    g = dict(rd["geo"], cx=rd["geo"]["cx"] - x0, cy=rd["geo"]["cy"] - y0, lx=rd["geo"]["lx"] - x0, ly=rd["geo"]["ly"] - y0)
+    g = _geo_in_box(rd["geo"], x0, y0)
     geo = tuple(sorted((k, tuple(sorted(v.items())) if isinstance(v, dict) else v) for k, v in g.items()))
     rows = tuple((r.get("name"), r.get("champion"), r.get("role"), r.get("color"), r.get("rank"), bool(r.get("scored")),
                   tuple(_dim(r, ax) for ax in rd["axes"])) for r in rd["rows"])
@@ -1781,12 +1841,11 @@ def _radar_states(cv: _Cv, emphs: list, scale: int) -> dict:
     def sk(e):
         return tuple(sorted((k, round(v, 4)) for k, v in e.items()))
     with _RADAR_LOCK:
-        for k in [k for k, (t, _v) in _RADAR_CACHE.items() if now - t > RADAR_CACHE_TTL]:
-            del _RADAR_CACHE[k]
+        _prune_locked(now)
         have = dict(_RADAR_CACHE[ck][1]) if ck in _RADAR_CACHE else {}
-    need = [e for e in emphs if sk(e) not in have]
-    RADAR_STATS["hit"] += len(emphs) - len(need)
-    RADAR_STATS["miss"] += len(need)
+        need = [e for e in emphs if sk(e) not in have]
+        RADAR_STATS["hit"] += len(emphs) - len(need)              # 计数也在锁里（云端两条出图线程同时出卡）
+        RADAR_STATS["miss"] += len(need)
     if need:
         ctx = contextvars.copy_context()                       # 主题（ContextVar）带进工作线程
         if len(need) > 1 and RADAR_WORKERS > 1:
@@ -1796,7 +1855,7 @@ def _radar_states(cv: _Cv, emphs: list, scale: int) -> dict:
         have.update({sk(e): im for e, im in zip(need, imgs)})
         with _RADAR_LOCK:
             _RADAR_CACHE.pop(ck, None)
-            _RADAR_CACHE[ck] = (now, have)
+            _RADAR_CACHE[ck] = (_time.monotonic(), have)
             while len(_RADAR_CACHE) > RADAR_CACHE_CARDS:
                 del _RADAR_CACHE[next(iter(_RADAR_CACHE))]
     return {sk(e): have[sk(e)] for e in emphs}
@@ -1819,13 +1878,45 @@ def radar_cache_clear() -> None:
         _RADAR_CACHE.clear()
 
 
+_PRUNE_TIMER: list = []        # 至多一个待触发的清理定时器
+
+
+def _prune_locked(now: float) -> None:
+    for k in [k for k, (t, _v) in _RADAR_CACHE.items() if now - t > RADAR_CACHE_TTL]:
+        del _RADAR_CACHE[k]
+
+
+def radar_cache_prune() -> int:
+    """清掉过期的雷达状态（reviewer 1219：不能只在下一次出卡时才清——最后一张卡之后可能很久都不再出卡，最坏 ~96 MB
+    会一直挂着）。出卡结束时调用；缓存里还有东西就排一个守护定时器，在最早一项到期时再清一次（到期后没人出卡也会释放）。
+    返回清理后剩几张卡。"""
+    import time as _time
+    with _RADAR_LOCK:
+        now = _time.monotonic()
+        _prune_locked(now)
+        left = len(_RADAR_CACHE)
+        if left and not _PRUNE_TIMER:
+            due = min(t for t, _v in _RADAR_CACHE.values()) + RADAR_CACHE_TTL - now
+            tm = threading.Timer(max(0.05, due + 0.05), _prune_fire)
+            tm.daemon = True
+            _PRUNE_TIMER.append(tm)
+            tm.start()
+    return left
+
+
+def _prune_fire() -> None:
+    with _RADAR_LOCK:
+        _PRUNE_TIMER.clear()
+    radar_cache_prune()
+
+
 def _radar_state(cv: _Cv, emph: dict, scale: int):
     """动图的一帧雷达区域：在框大小的小画布上按平移后的几何重画（同一 u 网格、同样超采样），缩到导出尺寸。"""
     from PIL import Image
     rd = cv.radar
     x0, y0, x1, y1 = rd["box"]
     sub = _Cv(x1 - x0, y1 - y0, "surface3")
-    g = dict(rd["geo"], cx=rd["geo"]["cx"] - x0, cy=rd["geo"]["cy"] - y0, lx=rd["geo"]["lx"] - x0, ly=rd["geo"]["ly"] - y0)
+    g = _geo_in_box(rd["geo"], x0, y0)
     radar_stack(sub, rd["rows"], rd["axes"], g, emph, rd["lang"])
     return sub.img.convert("RGB").resize((round((x1 - x0) * scale), round((y1 - y0) * scale)), Image.LANCZOS)
 
@@ -2464,6 +2555,8 @@ def render_card(rows: list, head: dict | None, lang: str = "zh", curve: dict | N
                 mov = _motion(cv, motion)
         except Exception:
             log.warning("整卡动图渲染出错，只发静态图", exc_info=True)
+        finally:
+            radar_cache_prune()                               # 出卡结束：清掉过期的雷达状态，并排好空闲时的清理
     png = png_of()
     if png:                                                    # 静态图出不来（超上限）→ 动图也不要（和原来一样）
         info["motion"] = mov
