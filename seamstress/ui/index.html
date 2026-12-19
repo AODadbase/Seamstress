@@ -315,12 +315,6 @@ main{flex:1;display:flex;min-height:0}
 .mini b{width:3px;height:14px;background:var(--c);border-radius:2px;transform-origin:50% 100%;transform:scaleY(calc((5 + 9 * var(--beat)) / 14))}   /* U8：均衡条只由 --beat 驱动（放歌例外，SKILL §3.5）；不放歌 / lite = 静止 */
 .mini b:nth-child(2){transform:scaleY(calc((9 + 5 * var(--beat)) / 14))}.mini b:nth-child(3){transform:scaleY(calc((4 + 7 * var(--beat)) / 14))}   /* WS2：缩放代替改高度（不触发布局） */
 .track{display:flex;align-items:center;gap:8px;margin:12px 0 14px;min-height:22px;position:relative}
-/* PR B2：卡片高度 clamp(92px, 13.9cqh, 132px)（cqh = 内容区 #screens 的高，container-type:size）；只让段落间距随窗口高度收放，
-   字号、按钮、内容都不变。间距 clamp 的上限加起来正好 132（16 + 26 + 10 + 22 + 10 + 34 + 14）；min-height 只是下限，内容永远撑得开，试听按钮不会被裁
-   （960×680 时内容最小约 112px，92 达不到——要到 92 只能压按钮，不做）。多出来的高度落在按钮行上面（margin-top:auto），同一行的按钮底对齐 */
-#groups .card{display:flex;flex-direction:column;min-height:clamp(92px,13.9cqh,132px);padding-top:clamp(10px,1.6cqh,16px);padding-bottom:clamp(8px,1.45cqh,14px)}
-#groups .card .track{margin:clamp(6px,1.05cqh,10px) 0}
-#groups .card .actions{margin-top:auto}
 .badge{flex:none;font-size:10px;letter-spacing:.1em;padding:2px 7px;border-radius:10px;
   color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent);border:1px solid color-mix(in srgb,var(--c) 40%,transparent)}
 .track .t{font-size:var(--fs-md);color:#D9D3C4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
