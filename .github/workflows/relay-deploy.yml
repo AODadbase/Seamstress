@@ -1,0 +1,98 @@
+name: Deploy relay
+
+# 官方中转（Cloudflare Worker：relay/）→ seamstress-relay.aodadbase.workers.dev。
+# 只能手动触发，不随合并自动上线：PM 确认后，George 在 GitHub 打开 Actions › 左边 Deploy relay › 右边 Run workflow › 绿色 Run workflow
+# （Claude 的运行环境触发不了工作流，也写不了 secret）。
+#
+# 官方中转和自部署中转的区别只有变量 OFFICIAL_APP_ID：wrangler.toml 里是 ""（自部署用户用 deploy_windows.bat / deploy_mac.command，
+# 留空 = 普通中转，不要改那份文件），官方这份**每次部署都必须**带 --var OFFICIAL_APP_ID:<官方应用 id>。
+# 事故 2026-12-19 11:14 UTC：从容器直接 `wrangler deploy` 没带 --var，线上 OFFICIAL_APP_ID 被冲成空，/ping official:false 约 1–2 分钟，
+# 官方机器人的按钮 / 命令 / Link 战报失败；带 --var 重新部署后恢复。所以下面部署前先核对线上的 official_app_id，部署后再核对一次。
+# 回滚 = 用 ref 填上一个线上版本的提交（例如 9a7c858）再跑一次。只部署 main 上的提交（不是 origin/main 的祖先就拒绝）。
+# 迁移：到 2026-12-19 为止 relay/wrangler.toml 的 Durable Object 迁移只有 v1（Room）、v2（DiscordStore），所有可部署的提交都一样，
+#   回滚不涉及迁移。将来新增迁移后，回滚到迁移之前的提交：wrangler 只应用比线上新的迁移，旧配置里少了的 tag 不会被撤销；
+#   但如果新迁移删除 / 改名了类，旧代码会引用不存在的类而部署失败——那时改用 Cloudflare 后台的 Deployments › Rollback（按版本回滚）。
+# 一次性设置：仓库 Settings › Secrets and variables › Actions 里加 CLOUDFLARE_API_TOKEN（Cloudflare 模板 "Edit Cloudflare Workers"）；
+# 账号下有不止一个 Cloudflare 账户时再加 CLOUDFLARE_ACCOUNT_ID。Worker 自己的机密（RIOT_API_KEY 等）不经过这里，还在 Cloudflare 上。
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "要部署的提交 / 分支 / tag（默认 main；回滚就填旧提交）"
+        default: main
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: relay-deploy
+  cancel-in-progress: false
+
+env:
+  RELAY_URL: https://seamstress-relay.aodadbase.workers.dev
+  OFFICIAL_APP_ID: "1582791878905172105"      # 官方 Seamstress 应用 id（/ping 里公开）
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683   # v4.2.2
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+      - name: Only commits on main
+        run: |
+          git fetch --quiet origin main
+          sha=$(git rev-parse HEAD)
+          if ! git merge-base --is-ancestor "$sha" origin/main; then
+            echo "::error::$sha 不在 main 上，拒绝部署（只能部署已经合进 main 的提交）"; exit 1
+          fi
+          echo "部署 $sha（在 main 上）"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020   # v4.4.0
+        with:
+          node-version: "20"
+      - name: Check token
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::仓库还没有 CLOUDFLARE_API_TOKEN（Settings › Secrets and variables › Actions）"; exit 1
+          fi
+      - name: Relay tests
+        run: |
+          # 只跑这个提交里有的测试文件（回滚到旧提交时新测试还不存在）
+          ran=0
+          for t in tests/relay_cloud_test.mjs tests/relay_discord_test.mjs tests/relay_official_test.mjs tests/relay_recent_test.mjs; do
+            [ -f "$t" ] || { echo "-- 跳过 $t（这个提交里没有）"; continue; }
+            echo "== $t"; node "$t" relay/src/index.js > /tmp/out.json || { cat /tmp/out.json; exit 1; }
+            ran=$((ran + 1))
+          done
+          echo "跑了 $ran 组中转测试"
+          [ "$ran" -gt 0 ] || { echo "::error::一组中转测试都没有"; exit 1; }
+      - name: Check official app id
+        run: |
+          # 线上现在报的 id 必须和要带的 --var 一致（线上没报 id = 之前被冲掉了，也照样用这里的 id 补上）
+          live=$(curl -fsS "$RELAY_URL/ping" | python3 -c "import json,sys; print(json.load(sys.stdin).get('official_app_id',''))")
+          echo "线上 official_app_id = ${live:-（空）}，本次 --var = $OFFICIAL_APP_ID"
+          if [ -n "$live" ] && [ "$live" != "$OFFICIAL_APP_ID" ]; then echo "::error::官方应用 id 和线上不一致，停下核对"; exit 1; fi
+          grep -q '^OFFICIAL_APP_ID = ""' relay/wrangler.toml || { echo "::error::wrangler.toml 里的 OFFICIAL_APP_ID 应该保持空（自部署用）"; exit 1; }
+          # 自部署脚本不带 --var（留空 = 普通中转）：确认它们没有被改成带官方 id，两条路径的约定一致
+          if grep -q 'OFFICIAL_APP_ID' relay/deploy_windows.bat relay/deploy_mac.command; then echo "::error::自部署脚本不应该带官方 id"; exit 1; fi
+      - name: Deploy
+        working-directory: relay
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@3.114.17 deploy --var "OFFICIAL_APP_ID:$OFFICIAL_APP_ID"
+      - name: Smoke check
+        run: |
+          sleep 10
+          curl -fsS "$RELAY_URL/ping" | tee /tmp/ping.json
+          grep -q '"official":true' /tmp/ping.json || { echo "::error::/ping 没有 official:true（OFFICIAL_APP_ID 丢了？）"; exit 1; }
+          if grep -q 'official_app_id' relay/src/index.js; then      # 老版本的 /ping 不报 id（回滚时只看 official:true）
+            grep -q "\"official_app_id\":\"$OFFICIAL_APP_ID\"" /tmp/ping.json || { echo "::error::/ping 的 official_app_id 不对"; exit 1; }
+          fi
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$RELAY_URL/cloud/jobs" -H 'Authorization: Bearer wrong' -H 'Upgrade: websocket')
+          echo "/cloud/jobs with a wrong secret → $code"
+          if grep -q 'cloudJobs' relay/src/index.js && [ "$code" != "403" ]; then echo "::error::/cloud/jobs 应该回 403"; exit 1; fi
