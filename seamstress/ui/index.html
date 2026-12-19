@@ -979,7 +979,8 @@ header{gap:16px}
 .tcard svg .fg,.tempty svg .fg,.tback svg .fg{fill:var(--gold)}
 .badge.tarot{color:#1B2550;background:linear-gradient(90deg,var(--gold-hi),var(--gold));border-color:transparent}
 #tarot-btn{position:relative;color:var(--gold-hi)}
-#tarot-btn.new::after{content:"";position:absolute;right:6px;top:6px;width:7px;height:7px;border-radius:50%;background:var(--stitch-pink);box-shadow:0 0 0 1.5px var(--bg)}   /* "新 / 未读" = 静态粉色线结（G.5），不脉冲 */
+#tarot-btn.new::after{content:"";position:absolute;right:6px;top:6px;width:7px;height:7px;border-radius:50%;background:var(--stitch-pink);box-shadow:0 0 0 1.5px var(--dot-ring,var(--bg))}   /* "新 / 未读" = 静态粉色线结（G.5），不脉冲；外圈 = 按钮所在面的底色 */
+:where(html[data-theme]) #tarot-btn{--dot-ring:var(--bg-deep)}   /* N-5：新主题的页脚底是 --bg-deep，外圈跟着页脚走（蓝白下原来是深页脚上一圈浅环）；格温不变 */
 html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([data-motion=full]) .tslot.pick{animation:none}
 .guide .riot-note{color:var(--muted);white-space:pre-line}
 
@@ -1059,11 +1060,16 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
 /* R-007 PR A：「新主题墨白」一次性提示 = 同一种布片，放在内容区右下角（不压左侧的切屏把手和切屏提示） */
 .theme-hint{left:auto;right:24px;top:auto;bottom:24px;transform:none;max-width:min(460px,calc(100% - 48px))}
 .theme-hint .ok.dis{color:var(--muted)}
+.theme-hint{transition:bottom var(--d-base) var(--ease-out)}   /* N-1：共享 #toast 出现且横向和布片相交时，布片抬到 toast 上方（THEME.dodge 写 style.bottom），toast 收起再落回 */
 /* ===== R-007 PR A：换主题时底色的交叉淡化（THEME.apply；--d-theme 360ms，动效关闭时不出这一层）：旧底色一层，只动 opacity =====
    z-index:-1 = 画在页面底色上、所有内容（顶栏、卡片、页脚、弹窗）下面：内容和骨架一起瞬时换色，只有页面底色在淡化（QA M6：
    以前 z-index:0 盖在非定位的内容上，内容发白再淡入、顶栏却是瞬切）。只有一层合成层，帧成本和以前一样 */
 .theme-veil{position:fixed;inset:0;z-index:-1;pointer-events:none;will-change:opacity;transition:opacity var(--d-theme) var(--ease-out)}
 .theme-veil.go{opacity:0}
+/* N-4：旧底色层在 body::before / ::after（z 0）下面，新主题的暗角一开始就压在旧的浅底上（蓝白 → 墨白中下方一块亮斑）。
+   过渡开始时把两个伪元素压到 opacity 0，再和底色层一起用 --d-theme 淡入（动效关闭不走这里） */
+body::before,body::after{transition:opacity var(--d-theme) var(--ease-out)}
+html.theme-xf body::before,html.theme-xf body::after{opacity:0;transition:none!important}   /* !important：lite 档的全局规则也是 !important（特异度 0） */
 /* ===== R-007 PR A：墨白 / 蓝白下，格温时代写死的深蓝底色 / 浅色字换成主题 token（只改颜色，不改布局）=====
    :where(html[data-theme]) = 两个新主题；:where(html[data-theme="blue-white"]) = 只给浅色。:where() 不加权重：每条和它覆盖的原规则同权重、
    写在后面，所以只盖住基础规则，不盖住更具体的状态（.btn.fill、.card.off …）。格温没有 data-theme，一条都不命中（像素不变）。
@@ -1140,7 +1146,7 @@ html[data-theme="blue-white"] :is(header,footer,.db-pop){color:var(--text)}
 :where(html[data-theme="blue-white"]) .sc .ctl{border-color:var(--line)}
 :where(html[data-theme="blue-white"]) .scard{background:var(--surface-1);border-color:var(--line)}
 :where(html[data-theme="blue-white"]) .ghd::after{background:linear-gradient(90deg,var(--line-strong),transparent)}
-:where(html[data-theme="blue-white"]) ::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--muted) 70%,transparent)}   /* L5：≥ 3:1 */
+:where(html[data-theme="blue-white"]) ::-webkit-scrollbar-thumb{background:var(--muted)}   /* L5：实色 --muted，对 --surface-1 和页面底色 --bg 都 ≥ 3:1（70% 半透明在 --bg 上只有 2.84:1） */
 /* 浅色字（格温深底上的亮字）→ 语义 token */
 :where(html[data-theme="blue-white"]) .fr .lb b{color:var(--text)}
 :where(html[data-theme="blue-white"]) .fr label{color:var(--text)}
@@ -1399,8 +1405,10 @@ const THEME = window.THEME = {
       document.body.prepend(veil);
       veil.getBoundingClientRect();                                    // 先按旧主题定住 opacity:1，下面加 .go 才有过渡（lite 档按全局规则压到 --d-lite）
     }
+    if (veil) h.classList.add('theme-xf');                            // N-4：新主题的布纹 / 暗角先藏起来，和底色层一起淡入
     if (v) h.dataset.theme = v; else delete h.dataset.theme;
-    if (veil) veil.classList.add('go');
+    if (veil) { getComputedStyle(document.body, '::after').opacity; h.classList.remove('theme-xf'); veil.classList.add('go'); }
+    if (THEME._hint && !THEME._own) { THEME.seen(); THEME.hideHint(); }   // N-2：提示以外的地方（设置）换了主题：提示过时了，收起并记为看过
     try { localStorage.setItem('ui_theme', v); } catch (_) {}
     try {                                                              // 窗口地址上带了 ?theme=（app.py）：跟着改，页面重载时首帧也对
       if (/[?&]theme=/.test(location.search)) { const u = new URL(location.href); u.searchParams.set('theme', v); history.replaceState(history.state, '', u); }
@@ -1451,12 +1459,13 @@ const THEME = window.THEME = {
     const tx = h.querySelector('.tx'), act = h.querySelector('.act'), dis = h.querySelector('.dis');
     const say = (k, a) => { tx.textContent = t(k); act.textContent = t(a); dis.textContent = t('theme_hint_ok'); };
     say('theme_hint', 'theme_hint_try');                               // 先挂上空的 live region 再写字，读屏才会念
-    let tried = false, prev = null;
+    let tried = false, prev = null, before = '';
+    const own = v => { THEME._own = true; try { THEME.set(v); } finally { THEME._own = false; } };   // 布片自己换的主题不触发上面 apply 里的"收起"
     h.addEventListener('focusin', e => { if (e.relatedTarget && !h.contains(e.relatedTarget)) prev = e.relatedTarget; });
     act.addEventListener('click', () => {
       THEME.seen();
-      if (!tried) { tried = true; THEME.set('ink'); say('theme_hint_tried', 'theme_hint_back'); return; }
-      THEME.set(''); THEME.hideHint(prev); toast(t('theme_hint_backed'));
+      if (!tried) { tried = true; before = THEME.cur(); own('ink'); say('theme_hint_tried', 'theme_hint_back'); return; }
+      own(before); THEME.hideHint(prev); toast(t('theme_hint_backed'));   // 换回点「试试墨白」之前的那个主题（N-2）
     });
     dis.addEventListener('click', () => { THEME.seen(); THEME.hideHint(prev); });
     let shown = 0, last = performance.now();
@@ -1466,12 +1475,31 @@ const THEME = window.THEME = {
       last = n;
       if (shown >= 3 * tokMs('--d-toast-act')) THEME.seen();
     }, tokMs('--d-hold'));
+    h._b0 = parseFloat(getComputedStyle(h).bottom) || 0;
+    const tst = document.getElementById('toast');
+    if (tst) { h._mo = new MutationObserver(THEME.dodge); h._mo.observe(tst, {attributes: true, attributeFilter: ['class'], childList: true, characterData: true, subtree: true}); }
+    addEventListener('resize', THEME.dodge); THEME.dodge();
     const lv = MO.level();
     if (lv !== 'off') h.firstChild.animate([{opacity: 0}, {opacity: 1}], {duration: lv === 'full' ? MO.D.cloth : MO.D.lite, easing: MO.EC.out});
   },
+  // N-1：共享 #toast（底部居中）出现、而且横向和布片（右下角）相交时（窄窗，如 960 宽），布片抬到 toast 落定位置的上沿再往上 8px；toast 收起就落回
+  dodge() {
+    const h = THEME._hint, t = document.getElementById('toast'); if (!h) return;
+    let b = '';
+    if (t && /\bshow\b/.test(t.className)) {
+      const tr = t.getBoundingClientRect(), hr = h.getBoundingClientRect();
+      if (tr.left < hr.right + 8 && hr.left < tr.right + 8) {
+        const top = innerHeight - parseFloat(getComputedStyle(t).bottom) - t.offsetHeight;   // 落定后的上沿（不算入场时的 translateY）
+        const cur = parseFloat(getComputedStyle(h).bottom) || 0;
+        const need = cur + (hr.bottom - (top - 8));
+        if (need > h._b0) b = Math.ceil(need) + 'px';
+      }
+    }
+    if (h.style.bottom !== b) h.style.bottom = b;
+  },
   hideHint(prev) {
     const h = THEME._hint; if (!h) return;
-    THEME._hint = null;
+    THEME._hint = null; if (h._mo) h._mo.disconnect(); removeEventListener('resize', THEME.dodge);
     const back = h.contains(document.activeElement);
     const done = () => { h.remove(); if (back && prev && prev.isConnected) prev.focus({preventScroll: true}); };
     const lv = MO.level();
