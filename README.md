@@ -222,7 +222,7 @@ To stop: type `/unlink` (`/解绑`).
 
 To see how someone has been playing: type `/recent` (`/最近对战`) and pick ranked or ARAM in `mode`.
 Leave the player empty for yourself, pick a linked member in `player`, or type `Name#TAG` in `riot_id`.
-The bot posts the last 10 games: wins and losses, KDA, most played champions and scores. To keep it to yourself, set `private` to True. One lookup per person per minute.
+The bot posts the last 10 games: wins and losses, KDA, most played champions and scores. Only you see the result by default; to post it for everyone, set `public` to True. One lookup per person per minute.
 
 #### Cloud limits
 

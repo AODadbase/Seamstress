@@ -1810,10 +1810,10 @@ async function connectCommand(d, env, guild, user) {
 }
 
 // =====================================================================================================
-// /最近对战（/recent）mode:rank|aram [player:@成员] [riot_id:名字#tag] [private]：某人最近 10 场排位 / 大乱斗的汇总（胜负、KDA、常用英雄、
+// /最近对战（/recent）mode:rank|aram [player:@成员] [riot_id:名字#tag] [public]：某人最近 10 场排位 / 大乱斗的汇总（胜负、KDA、常用英雄、
 // 分路、八维均分 + 总评均分）。George 2026-12-19；PM 评估：不加存储。
 // - 斜杠命令只能由这里收，八维评分在云端机器人（Python，seamstress/score8.py）。中转只做：参数校验 → 找人（@成员 / 自己 = 绑定表，
-//   只读）→ 把任务经 "cloudjobs" 实例上的那条 WebSocket 推给云端机器人 → 回 deferred（type 5，默认公开，private = 仅自己可见）。
+//   只读）→ 把任务经 "cloudjobs" 实例上的那条 WebSocket 推给云端机器人 → 回 deferred（type 5，George 2026-12-19 定：默认仅自己可见，public = 发到频道）。
 //   云端机器人拉数据、算分，用交互 token 改写这条回复（PATCH /webhooks/<app>/<token>/messages/@original）。
 // - 不落库：任务（含交互 token）只在请求体、DO 内存和 WebSocket 里走，"cloudjobs" 实例不调 storage；不写日志。
 // - 云端不在线 → 立刻回一句"机器人暂时离线"（仅自己可见）。推过去 JOB_TIMEOUT_MS 没收到 done → DO 自己把回复改成失败文案
@@ -1851,7 +1851,7 @@ async function recentCommand(d, env, guild, user) {
     }
     target = {puuid: String(rec.puuid), region: String(rec.region || ""), riot_id: String(rec.riot_id || "")};
   }
-  const priv = optOf(d, "private") === "true";
+  const priv = optOf(d, "public") !== "true";
   const job = {t: "job", id: randHex(16), app: String(d.application_id), token: String(d.token || ""), lang: zhOf(d) ? "zh" : "en",
                guild, user, mode, target, private: priv};
   const r = await storeCall(env, "cloudjobs", "/jobs/push", job);
