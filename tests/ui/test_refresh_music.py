@@ -237,12 +237,15 @@ def test_strip_shows_playing(env):
 STRIP = """() => { const r = document.querySelector('#mstrip'), g = document.querySelector('#groups .group');
   return {hidden: r.hidden, inert: r.inert, aria: r.getAttribute('aria-hidden'), h: r.getBoundingClientRect().height,
           top: g.getBoundingClientRect().top, txt: r.innerText.trim()}; }"""
+# 卡片入场（full 下有位移）落定后再量 #groups 的位置：并行满载时入场会拖过首次测量，读到的是中途值
+SETTLED = "() => document.getAnimations().every(a => a.playState !== 'running')"
 
 
 @pytest.mark.parametrize("motion", ["full", "off"])
 def test_strip_hidden_when_idle(env, motion):
     """George 2026-12-17：没进大厅 / 没在试听 = 整条不出现（不再有"还没开始缝"）。首次加载直接收起、不播动画；不占位、不可聚焦。"""
     P = open_page(env, motion=motion)
+    P.p.wait_for_function(SETTLED, timeout=3000)
     r = P.js(STRIP)
     assert r["hidden"] and r["inert"] and r["aria"] == "true" and r["h"] == 0 and r["txt"] == "", r
     assert P.js("() => document.getAnimations().filter(a => a.effect.target && a.effect.target.closest && a.effect.target.closest('#mstrip')).length") == 0
@@ -260,6 +263,7 @@ def test_strip_hides_after_stop_and_goes_quiet(env, motion):
     st = playing_state()
     P = open_page(env, motion=motion, state=st)
     P.p.wait_for_function("() => document.querySelector('#mstrip').classList.contains('on')")
+    P.p.wait_for_function(SETTLED, timeout=3000)
     top_on = P.js(STRIP)["top"]
     st["data"].update(playing="")
     P.p.wait_for_function("() => document.querySelector('#mstrip').hidden", timeout=3000)
