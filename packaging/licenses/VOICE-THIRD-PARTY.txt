@@ -5,7 +5,7 @@ The voice broadcast uses these libraries. They are redistributed unmodified insi
 
   libopus 1.x ............ BSD-3-Clause (Xiph.Org et al.)  - audio codec; the copy that ships with pygame-ce
   discord.py 2.7 ......... MIT (Rapptz)                     - https://github.com/Rapptz/discord.py
-  davey 0.2 .............. MIT (Snazzah)                    - Discord DAVE end-to-end encryption; https://github.com/Snazzah/davey
+  davey 0.1 .............. MIT (Snazzah)                    - Discord DAVE end-to-end encryption; https://github.com/Snazzah/davey
   PyNaCl 1.5 ............. Apache-2.0 (PyCA)                - https://github.com/pyca/pynacl
     libsodium (inside) ... ISC (Frank Denis)
   aiohttp ................ Apache-2.0 AND MIT (aio-libs)    - https://github.com/aio-libs/aiohttp

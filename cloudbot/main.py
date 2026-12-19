@@ -435,6 +435,8 @@ def main() -> int:
         import discord
         if cfg.voice and not voice.load_opus(discord):
             log.warning("找不到 libopus：语音播报会跳过（sudo apt install libopus0）")
+        if cfg.voice and not voice.davey_ok():
+            log.error("davey 版本和 discord.py 不配：机器人会进频道但没有声音。请运行 sudo /opt/seamstress/cloudbot/update.sh 重装依赖")
     except Exception:
         log.warning("语音组件检查失败", exc_info=True)
     CloudBot(cfg).run()

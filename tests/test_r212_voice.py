@@ -857,3 +857,79 @@ def test_specs_ship_voice_files():
             bins = run_spec(own)["binaries"]
             assert any("opus" in os.path.basename(src).lower() and to == "voice" for src, to in bins)
         assert V._opus_candidates()
+
+
+# ================================================================ 2026-12-19：进了频道却没声音（davey 0.2 + discord.py 2.7.1）
+def test_dave_not_ready_does_not_play_plaintext(monkeypatch):
+    """频道要端到端加密、等到时限还没就绪 → 不放（放出去是不加密的声音，客户端直接丢掉），尽快离开，结果 no_e2ee。"""
+    monkeypatch.setattr(V, "DAVE_WAIT_S", 0.3)
+    lib = lib_with()
+    lib.vc._connection = types.SimpleNamespace(dave_protocol_version=1, can_encrypt=False)
+    t0 = time.monotonic()
+    assert run_session(lib) == "no_e2ee"
+    assert time.monotonic() - t0 < 2.0                                      # 不在频道里干坐
+    names = [e[0] for e in lib.log]
+    assert "play" not in names and names[-2:] == ["leave", "close"]
+    assert "no_e2ee" in V.RESULTS
+
+
+def test_dave_ready_late_still_plays(monkeypatch):
+    monkeypatch.setattr(V, "DAVE_WAIT_S", 2.0)
+    lib = lib_with()
+    conn = types.SimpleNamespace(dave_protocol_version=1, can_encrypt=False)
+    lib.vc._connection = conn
+    threading.Timer(0.3, lambda: setattr(conn, "can_encrypt", True)).start()
+    assert run_session(lib) == "ok"
+    assert "play" in [e[0] for e in lib.log]
+
+
+def test_no_dave_channel_plays_without_waiting():
+    lib = lib_with()
+    lib.vc._connection = types.SimpleNamespace(dave_protocol_version=0, can_encrypt=False)
+    assert run_session(lib) == "ok"
+
+
+def _fake_davey(with_transition: bool):
+    cls = type("DaveSession", (), {"process_commit": lambda self, b: None})
+    if with_transition:
+        cls.prepare_transition = lambda self, t: None
+    return types.SimpleNamespace(DaveSession=cls, __version__="0.2.1" if with_transition else "0.1.7")
+
+
+def _fake_discord_mod(calls_prepare: bool):
+    import types as T
+    m = T.ModuleType("fake_voice_state")
+    src = ("class VoiceConnectionState:\n"
+           "    async def _execute_transition(self, tid):\n"
+           + ("        self.dave_session.prepare_transition(tid)\n" if calls_prepare else "        self.x = tid\n"))
+    exec(compile(src, "fake_voice_state", "exec"), m.__dict__)
+    for v in m.__dict__.values():
+        if isinstance(v, type):
+            v.__module__ = m.__name__
+    return m
+
+
+def test_davey_ok_by_capability():
+    """davey 0.1（没有 prepare_transition）→ 能用；davey 0.2 + 不调 prepare_transition 的 discord.py → 不能用；
+    以后 discord.py 调了 → 能用。看字节码，不看版本号。"""
+    assert V.davey_ok(_fake_davey(False), [_fake_discord_mod(False)])
+    assert not V.davey_ok(_fake_davey(True), [_fake_discord_mod(False)])
+    assert V.davey_ok(_fake_davey(True), [_fake_discord_mod(True)])
+
+
+def test_davey_ok_check_error_does_not_block(monkeypatch):
+    """检查本身出错 → 当能用（不把能播的环境误判成缺组件）。"""
+    monkeypatch.setattr(V, "_code_names", lambda m: (_ for _ in ()).throw(RuntimeError("boom")))
+    assert V.davey_ok(_fake_davey(True), [object()])
+
+
+def test_installed_davey_works_with_installed_discord():
+    """CI 的打包环境（和 pyinstaller 同一个）里装的 davey 必须和 discord.py 配：装成 0.2 这里就红，打不出没声音的安装包。"""
+    pytest.importorskip("discord")
+    davey = pytest.importorskip("davey")
+    import discord.gateway
+    import discord.voice_state
+    assert V.davey_ok(davey, [discord.gateway, discord.voice_state]), getattr(davey, "__version__", "?")
+    req = open(os.path.join(ROOT, "requirements.txt"), encoding="utf-8").read()
+    if not V._code_names(discord.voice_state) & {"prepare_transition"}:
+        assert re.search(r"^davey==0\.1\.", req, re.M)
