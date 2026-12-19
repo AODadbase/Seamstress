@@ -1144,14 +1144,14 @@ class SigError(Exception):
     """标志性瞬间的某一帧画不出来（_motion_gif：这张卡不播瞬间，雷达轮换和字标扫光照常）。"""
 
 
-def sig_plan(plan: list, cfg: dict | None, sg: dict) -> list:
+def sig_plan(plan: list, cfg: dict | None, sg) -> list:
     """把钻石画布的标志性瞬间排进时间线。cfg = 这一档怎么播（{"m", "step", "echo"}，见 report_diamond.SIG）；None → 原样
     （不播，卡停在静态图上的落定状态）。首帧永远是静态图，动的东西都作用在落定状态上、播完回到落定状态：
-    - 主瞬间：第一名那一段里字标扫完之后先停 sg["gap"] ms，再播 m 帧（每帧 step ms，进度 j / (m + 1)）。同一时刻只让一个
+    - 主瞬间：第一名那一段里字标扫完之后先停 sg.gap ms，再播 m 帧（每帧 step ms，进度 j / (m + 1)）。同一时刻只让一个
       东西当主角：扫光 → 瞬间 → 雷达换人。
-    - 呼应（echo = "owner"）：雷达转回第一名的过渡帧之前紧挨着播 sg["echo_n"] 帧（不和过渡帧叠在同一帧里：两块离得远，
+    - 呼应（echo = "owner"）：雷达转回第一名的过渡帧之前紧挨着播 sg.echo_n 帧（不和过渡帧叠在同一帧里：两块离得远，
       叠在一起时一帧要写的矩形横跨整张卡）；"every" = 每次换人之前都呼应（只在放宽预算时量过，默认不用）。
-    时长都从所在那一段的停留里扣，一圈时长不变；停留不够长（< 要用的时长 + sg["tail"]）→ 那一项不排。没有雷达轮换的卡
+    时长都从所在那一段的停留里扣，一圈时长不变；停留不够长（< 要用的时长 + sg.tail）→ 那一项不排。没有雷达轮换的卡
     （本队计分的不到两人）不排。"""
     if not cfg or not plan or any(e is None for e, _t, _d in plan):
         return plan
@@ -1161,10 +1161,10 @@ def sig_plan(plan: list, cfg: dict | None, sg: dict) -> list:
     i = next((i for i, (e, t, _d) in enumerate(out) if e == own and t is None and (i + 1 == len(out) or out[i + 1][0] != own)), None)
     if i is not None and m > 0:
         d = out[i][2]
-        if d >= sg["gap"] + m * step + sg["tail"]:
-            out[i:i + 1] = ([(own, None, sg["gap"])] + [(own, ("sig", "m", j / (m + 1)), step) for j in range(1, m + 1)]
-                            + [(own, None, d - sg["gap"] - m * step)])
-    echo, n = cfg.get("echo"), sg["echo_n"]
+        if d >= sg.gap + m * step + sg.tail:
+            out[i:i + 1] = ([(own, None, sg.gap)] + [(own, ("sig", "m", j / (m + 1)), step) for j in range(1, m + 1)]
+                            + [(own, None, d - sg.gap - m * step)])
+    echo, n = cfg.get("echo"), sg.echo_n
     if echo:
         j = len(out) - 1
         while j > 0:                                           # 从后往前找每一组过渡帧（改前面的不影响已经找过的下标）
@@ -1177,7 +1177,7 @@ def sig_plan(plan: list, cfg: dict | None, sg: dict) -> list:
             i0 = j                                             # out[i0 … i1] = 一次换人的过渡帧；out[i0 − 1] = 换人之前的停留
             to_owner = i1 == len(out) - 1 or out[i1 + 1][0] == own
             e, t, d = out[i0 - 1]
-            if (echo == "every" or to_owner) and t is None and d >= n * step + sg["tail"]:
+            if (echo == "every" or to_owner) and t is None and d >= n * step + sg.tail:
                 out[i0 - 1:i0] = [(e, None, d - n * step)] + [(e, ("sig", "e", q / (n + 1)), step) for q in range(1, n + 1)]
             j = i0 - 1
     return out
@@ -1214,7 +1214,7 @@ def _motion_gif(cv: "_Cv", budget: int = MAX_BYTES):
     都超 → None（调用方发静态 PNG）。→ (gif bytes | None, {"frames", "loop_ms", "scale", "plan", "bytes", "encodes"})。
     钻石画布（cv.sig）：前面多几档「只减标志性瞬间」（瞬间 + 呼应 → 只有瞬间 → 不播），这几档试完才轮到上面的档；
     最坏多 2 次编码。info 另带 "sig"（主瞬间播了几帧，0 = 没播）、"echo"、"tr"（雷达过渡帧数）；瞬间的某一帧画不出来 →
-    这张卡不播瞬间，其余照常（"sig_error" = True）。budget ≥ cv.sig["rich_at"] 时最前面再多一档更密的（PM 12-19：只用来量
+    这张卡不播瞬间，其余照常（"sig_error" = True）。budget ≥ cv.sig.rich_at 时最前面再多一档更密的（PM 12-19：只用来量
     2 MB 能换来什么，线上预算仍是 MAX_BYTES）。"""
     from PIL import Image
     mk, out = getattr(cv, "mark", None), getattr(cv, "out", None)
@@ -1232,7 +1232,7 @@ def _motion_gif(cv: "_Cv", budget: int = MAX_BYTES):
     def ladder(sg):
         tiers, n_sig = base, 0
         if sg:                                                 # 钻石画布：超限先减标志性瞬间，再走现有的档
-            st = ((sg["rich"],) if budget >= sg["rich_at"] else ()) + tuple(sg["tiers"])
+            st = ((sg.rich,) if budget >= sg.rich_at else ()) + tuple(sg.tiers)
             tiers = tuple(dict(base[0], sig=c) for c in st) + tuple(base[1:])
             n_sig = len(st) - 1                                # 第 1…n_sig 档只减标志性瞬间（n_sig = 不播），雷达 / 扫光原样
         plans = [spin_plan(len(order), c["tr"], c["sweeps"], c["sweep_n"], bool(mk)) for c in tiers]
@@ -1375,9 +1375,9 @@ def _gif_encode(cv: "_Cv", plan: list, order: list, scale: int, kinds: list | No
 
     def sig_make(key):                                         # 标志性瞬间某一帧改到的几小块：[((x, y) 导出像素, RGB)]
         try:
-            return list(sg["patches"](key[0], key[1], scale))
+            return list(sg.patches(key[0], key[1], scale))
         except Exception as ex:
-            raise SigError(f"{sg.get('tid')} {key}") from ex
+            raise SigError(f"{sg.tid} {key}") from ex
     if sg and len(sks) > 1 and RADAR_WORKERS > 1:              # 各帧和雷达状态一起放进工作线程画（缩放不占 GIL）
         ctx = contextvars.copy_context()
         sims.update({key: _radar_pool().submit(ctx.copy().run, sig_make, key) for key in sks})
