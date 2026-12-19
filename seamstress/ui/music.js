@@ -437,11 +437,50 @@ function buildVol() {
   };
   // 收起弹层：焦点若在轨道上（轨道随弹层 visibility:hidden，浏览器会把焦点丢回 <body>）→ 交给喇叭（看得见、同一个控件组）
   const popClose = () => { root.classList.add('vclosed'); if (document.activeElement === trk) mute.focus({preventScroll: true}); };
-  root._popClose = popClose;
   trk.addEventListener('pointerup', up); trk.addEventListener('pointercancel', up); trk.addEventListener('lostpointercapture', up);
-  // QA M4：鼠标点 / 拖过之后移开：焦点还在轨道上（:focus-within），弹层不该一直挂着
-  root.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !V.drag && NARROW.matches && root.contains(document.activeElement)) popClose(); });
-  root.addEventListener('pointerenter', () => root.classList.remove('vclosed'));
+  // 指针意图（B1 已知限制，PR B2 修）：桥只有喇叭那一列和弹层正下方（不能挡「本局」/ 管理场景），所以从喇叭沿很浅的斜线去弹层最左端，
+  // 指针会先离开 .ms-vol。原来只有 full 档靠 visibility 晚 --d-fast 收起撑过去，off / lite 立刻收起。
+  // 现在：离开时如果弹层开着，记下离开点 = 三角区顶点；之后每次移动只要还落在「离开点 + 弹层矩形」的凸包里（= 正朝弹层走），
+  // 就挂 .vhold 让弹层保持打开；走出凸包、停住超过 --d-slow、或在别处按下 → 立刻收起。三档动效同一套（不靠过渡时长）。
+  // 不加任何 DOM / 热区：「本局」和管理场景的点击照常落到按钮上（按下即结束 hold）。
+  const H = {on: false, ax: 0, ay: 0, t: 0};
+  const inHull = (x, y) => {                                   // 顶点 + 矩形四条边各成一个三角形，并集 = 凸包（顶点在矩形外）
+    const r = pop.getBoundingClientRect(), pad = 4;            // 4px 容差：手抖 / 亚像素
+    const c = [[r.left - pad, r.top - pad], [r.right + pad, r.top - pad], [r.right + pad, r.bottom + pad], [r.left - pad, r.bottom + pad]];
+    if (x >= c[0][0] && x <= c[1][0] && y >= c[0][1] && y <= c[2][1]) return true;
+    const s = (p, q, qx, qy) => (q[0] - p[0]) * (qy - p[1]) - (q[1] - p[1]) * (qx - p[0]);
+    const A = [H.ax, H.ay];
+    for (let i = 0; i < 4; i++) {
+      const B = c[i], C = c[(i + 1) % 4], d1 = s(A, B, x, y), d2 = s(B, C, x, y), d3 = s(C, A, x, y);
+      if (!((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0))) return true;
+    }
+    return false;
+  };
+  const holdEnd = close => {
+    if (!H.on) return;
+    H.on = false; clearTimeout(H.t);
+    document.removeEventListener('pointermove', holdMove, true); document.removeEventListener('pointerdown', holdDown, true);
+    root.classList.remove('vhold');
+    if (close && root.contains(document.activeElement)) popClose();     // 焦点还在里面（点过 / 拖过）：和直接移开一样收起
+  };
+  const holdArm = () => { clearTimeout(H.t); H.t = setTimeout(() => holdEnd(true), D.slow); };   // 停住不走 = 不是要去弹层
+  const holdMove = e => { if (e.pointerType !== 'mouse') return; if (inHull(e.clientX, e.clientY)) holdArm(); else holdEnd(true); };
+  const holdDown = e => { if (!root.contains(e.target)) holdEnd(true); };
+  root._holdOn = () => H.on;
+  root._popClose = () => { holdEnd(false); popClose(); };     // Esc
+  root.addEventListener('pointerleave', e => {
+    if (e.pointerType !== 'mouse' || V.drag || !NARROW.matches) return;
+    // 离开前弹层一定是开着的（悬停 = 打开），除非被 Esc / 移开收起过（.vclosed）。此刻 :hover 已经失效，不能再读计算样式
+    if (!root.classList.contains('vclosed') && el && el.root.classList.contains('on')) {
+      H.on = true; H.ax = e.clientX; H.ay = e.clientY; root.classList.add('vhold');
+      document.addEventListener('pointermove', holdMove, true); document.addEventListener('pointerdown', holdDown, true);
+      holdArm();
+      return;
+    }
+    // QA M4：鼠标点 / 拖过之后移开：焦点还在轨道上（:focus-within），弹层不该一直挂着
+    if (root.contains(document.activeElement)) popClose();
+  });
+  root.addEventListener('pointerenter', () => { holdEnd(false); root.classList.remove('vclosed'); });
   root.addEventListener('focusin', e => { if (!root.contains(e.relatedTarget)) root.classList.remove('vclosed'); });
   root.addEventListener('wheel', e => {
     if (volDis() || !e.deltaY) return;
@@ -555,7 +594,7 @@ function volPaint() {
 function volPopOpen() {
   if (!el || !NARROW.matches || !el.root.classList.contains('on')) return false;
   const r = el.vol.root;
-  return !r.classList.contains('vclosed') && (r.matches(':hover') || r.matches(':focus-within') || r.classList.contains('drag'));
+  return !r.classList.contains('vclosed') && (r.matches(':hover') || r.matches(':focus-within') || r.classList.contains('drag') || r.classList.contains('vhold'));
 }
 // Esc（QA M4 / review nit 6，WCAG 1.4.13）：先关「本局」弹层，再关音量弹层；有模态框盖在上面时不拦（Esc 归模态框）
 document.addEventListener('keydown', e => {
@@ -787,7 +826,7 @@ html:not([data-motion=full]) .ms-needle{transform:translate(calc(var(--nx,0px) -
   .ms-mute{position:relative}
   .ms-mute::before{content:"";position:absolute;left:-16px;right:-8px;bottom:100%;height:48px;display:none}
   .ms-vol:hover:not(.vclosed) .ms-mute::before,.ms-vol:hover:not(.vclosed) .ms-vpop::after,.ms-vol.drag .ms-mute::before,.ms-vol.drag .ms-vpop::after{display:block}
-  .ms-vol:is(:hover,:focus-within):not(.vclosed) .ms-vpop,.ms-vol.drag .ms-vpop{opacity:1;visibility:visible;transform:none;transition:opacity var(--d-fast) var(--ease-out),transform var(--d-fast) var(--ease-out)}
+  .ms-vol:is(:hover,:focus-within,.vhold):not(.vclosed) .ms-vpop,.ms-vol.drag .ms-vpop{opacity:1;visibility:visible;transform:none;transition:opacity var(--d-fast) var(--ease-out),transform var(--d-fast) var(--ease-out)}
   .ms-vol.dis .ms-vtr{display:none}
   .ms-vol.dis .ms-vnote{margin:0;font-size:var(--fs-sm);white-space:normal}
   /* 本局弹层：按钮上方，右对齐 */
