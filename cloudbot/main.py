@@ -34,6 +34,11 @@ VOICE_FRESH_S = 180.0          # 对局结束超过这么久就不念了（云�
 POSTED, GUILD_POSTED = "posted", "guild_posted"
 
 
+def late_s(end_ms) -> str:
+    """对局结束到现在多少秒（日志用：看 VOICE_FRESH_S 设得合不合适）；不知道结束时刻 → "?"。"""
+    return str(int(time.time() - end_ms / 1000.0)) if end_ms else "?"
+
+
 def match_end_ms(match) -> int:
     """MatchDto → 对局结束的 epoch 毫秒（gameEndTimestamp；没有就 gameStartTimestamp + gameDuration 秒）；都没有 → 0。"""
     info = (match or {}).get("info") or {}
@@ -374,14 +379,14 @@ class CloudBot:
             return "empty"                              # 人都走了：不进去对着空频道念
         why = self.stale(ch, guild_id, users, end_ms)
         if why:
-            log.info("对局 %s 不念（%s）", rep.game_id, why)
+            log.info("对局 %s 不念（%s，结束后 %s 秒）", rep.game_id, why, late_s(end_ms))
             return why
         lock = self.voice_lock.setdefault(str(guild_id), asyncio.Lock())
         loop = asyncio.get_running_loop()
         async with lock:
             why = self.stale(ch, guild_id, users, end_ms)   # 等锁 / 合成期间可能过了时限或人走了
             if why:
-                log.info("对局 %s 不念（%s）", rep.game_id, why)
+                log.info("对局 %s 不念（%s，结束后 %s 秒）", rep.game_id, why, late_s(end_ms))
                 return why
             g = self.cfg.report_settings(channel_id)
             try:
@@ -404,7 +409,8 @@ class CloudBot:
             finally:
                 await loop.run_in_executor(self.work_pool, settle, code)     # 写用量文件（可能等文件锁）：不占事件循环
             ai = script.get("ai") or "classic"
-            log.info("语音播报：%s（%s%s）", code, ai, "，" + script["ai_error"] if script.get("ai_error") else "")
+            log.info("语音播报：%s（%s%s，结束后 %s 秒）", code, ai, "，" + script["ai_error"] if script.get("ai_error") else "",
+                     late_s(end_ms))
             return code
 
     def ai_usage(self):

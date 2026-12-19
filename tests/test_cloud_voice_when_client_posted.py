@@ -120,3 +120,12 @@ def test_match_end_ms():
     assert M.match_end_ms({"info": {"gameStartTimestamp": 1000, "gameDuration": 60}}) == 61000
     assert M.match_end_ms({}) == 0 and M.match_end_ms(None) == 0
     assert M.match_end_ms({"info": {"gameEndTimestamp": "x"}}) == 0
+
+
+def test_stale_log_carries_the_delay(monkeypatch, caplog):
+    import logging
+    caplog.set_level(logging.INFO)
+    bot, posted, log, claims = _bot(monkeypatch, M.GUILD_POSTED)
+    _deliver(bot, end_s_ago=M.VOICE_FRESH_S + 30)
+    msg = " ".join(r.getMessage() for r in caplog.records)
+    assert "stale" in msg and f"结束后 {int(M.VOICE_FRESH_S + 30)}" in msg
