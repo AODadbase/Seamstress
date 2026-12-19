@@ -76,6 +76,9 @@ await t("device_detection", async () => {
   eq(mod.dlDevice(UA.discordAndroid), "mobile");
   eq(mod.dlDevice(UA.linux), "");
   eq(mod.dlDevice(""), "");
+  eq(mod.dlDevice("Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)"), "");
+  eq(mod.dlDevice("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36 TelegramBot (like TwitterBot)"), "");
+  eq(mod.dlDevice("Mozilla/5.0 (Windows NT 10.0; ARM64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36"), "win");
 });
 
 await t("windows_in_china_streams_exe_through_relay", async () => {
@@ -196,6 +199,18 @@ await t("no_store_without_counter_redirects", async () => {
   const r = await dl("", {country: "CN"});
   eq(r.status, 302);
   eq(r.headers.get("location"), mod.DL_RELEASES);
+});
+
+await t("head_does_not_count_or_fetch", async () => {
+  const ip = "198.51.100.77";
+  for (let i = 0; i < mod.RL_UPDATE_IP.limit + 5; i++) {
+    const r = await dl("", {ip, method: "HEAD", country: "CN"});
+    eq(r.status, 200);
+    eq(r.headers.get("cache-control"), "no-store");
+    eq(r.headers.get("content-disposition"), 'attachment; filename="Seamstress-Setup.exe"');
+  }
+  ok(!calls.some(u => u.includes("/releases/download/")), "HEAD fetched the installer");
+  eq((await dl("", {ip, country: "CN"})).status, 200, "GET still allowed: HEAD did not use the quota");
 });
 
 await t("post_is_not_routed", async () => {

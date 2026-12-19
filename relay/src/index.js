@@ -211,7 +211,9 @@ export const DL_RELEASES = `https://github.com/${UPDATE_REPO}/releases/latest`;
 const DL_NOSTORE = {"cache-control": "no-store"};
 export function dlDevice(ua) {
   ua = String(ua || "");
+  if (/bot|crawl|spider|preview|facebookexternalhit|embedly|slurp/i.test(ua)) return "";   // 链接预览 / 爬虫：给小页面，不代下整个安装包
   if (/Android|iPhone|iPad|iPod|Mobile|Windows Phone/i.test(ua)) return "mobile";
+  // 已知：iPad 的"桌面版网页"自称 Macintosh，第一次请求分不出来，会拿到 dmg；页面旁边有 Windows / Mac 按钮兜底
   if (/Windows NT/.test(ua)) return "win";
   if (/Macintosh|Mac OS X/.test(ua)) return "mac";
   return "";
@@ -263,6 +265,10 @@ async function dlRoute(req, env, url) {
   const ver = c.data.version;
   if (dev !== "win" && dev !== "mac") return dlChooser(req, url, ver);
   const name = UPDATE_ASSETS[dev];
+  if (req.method === "HEAD") {                  // 下载工具先发 HEAD：不计限流、不去 GitHub 拉文件
+    return new Response(null, {status: 200, headers: {"content-type": "application/octet-stream",
+      "content-disposition": `attachment; filename="${name}"`, ...DL_NOSTORE}});
+  }
   if (!dlViaRelay(req.cf)) {
     return new Response(null, {status: 302, headers: {location: `https://github.com/${UPDATE_REPO}/releases/download/v${ver}/${name}`, ...DL_NOSTORE}});
   }
