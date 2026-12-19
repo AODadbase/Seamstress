@@ -81,6 +81,18 @@ def test_prism_reads_different_from_silver_at_40(env, theme):
     assert c["silver"] < .15, (theme, c)
 
 
+@pytest.mark.parametrize("theme", THEMES)
+def test_gold_reads_gold_not_bronze(env, theme):
+    """N-3：黄金档的面在三个主题下都是"亮金"：色相中位数 30–52°、明度中位数 ≥ .75（蓝白原来 #865C12 为主，明度约 .5，读成暗铜）。"""
+    for size in (40, 96):
+        s, bg = shots(env, theme, size)
+        px = [p for p in face(s["gold"], bg, ring=size > 40) if p[1] >= .3]
+        hs = sorted(h * 360 for h, _, _ in px)
+        hue = hs[len(hs) // 2]                                   # 中位数：缝线圈的蓝针脚不拉偏
+        val = sorted(v for _, _, v in px)[len(px) // 2]
+        assert 30 <= hue <= 52 and val >= .75, (theme, size, round(hue, 1), round(val, 3))
+
+
 def test_small_prism_film_uses_only_tokens():
     """用法改动不引入字面色：≤ 40px 的紧凑色带只引用 --prism-1/2/4/5；黄金停点在 CSS 里只引用 --metal-gold* / --gold*。≤ 24px 和 ≥ 41px 的画法不变。"""
     sys.path.insert(0, os.path.join(E.ROOT, "tests"))
@@ -91,6 +103,8 @@ def test_small_prism_film_uses_only_tokens():
     import re
     film = re.search(r'<linearGradient id="bdg-film-s"[^>]*>(.*?)</linearGradient>', src).group(1)
     assert re.findall(r"'(--[\w-]+)'", film) == ["--prism-1", "--prism-2", "--prism-4", "--prism-5"]
+    for line in re.findall(r"#bdg-m-gold \.bm-\w+\{stop-color:([^}]*)\}", src):
+        assert "#" not in line and re.findall(r"var\((--[\w-]+)\)", line), line
     m, s, l = B.run([("svg", {"rarity": "prism", "size": z, "family": "tank"}, None) for z in (40, 24, 64)])
     assert 'url(#bdg-film-s)' in m and 'var(--metal-prism-lo)' in m
     assert 'url(#bdg-film)"' in s and 'opacity=".38"' in s and 'bdg-film-s' not in s
