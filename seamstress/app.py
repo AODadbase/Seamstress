@@ -1548,10 +1548,7 @@ class App:
                 res = envelope(lambda: app.api(self.path[5:], json.loads(body or b"{}")))
                 self._send(200, json.dumps(res, ensure_ascii=False).encode(), "application/json; charset=utf-8")
 
-        try:
-            return ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
-        except OSError:
-            return ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        return bind_server(Handler)
 
     def _background_sync(self):
         """启动后：同步歌单 / 补全歌曲时长，然后（如果开着）检查更新。"""
@@ -1722,6 +1719,12 @@ class App:
     def run(self):
         if _claim_info:
             log.info("单实例：%s；pid %d，版本 %s", _claim_info, os.getpid(), APP_VERSION)
+        server = self.make_server()
+        if server.server_address[1] != PORT and _ping_show():
+            # 最后一道闸：锁没拦住（锁不可用 / 别的原因），但固定端口上已经有一个 Seamstress 在跑 → 把它叫出来，自己不开
+            log.warning("固定端口已被另一个 Seamstress 占用（锁没拦住）：已叫出它的窗口，本进程退出")
+            server.server_close()
+            return
         self.engine.start()
         self.director.start()
         self.watcher.start()
@@ -1729,7 +1732,6 @@ class App:
         threading.Thread(target=self._coin_ticker, daemon=True, name="coins").start()
         threading.Thread(target=self._background_sync, daemon=True).start()
         self._start_update_check()
-        server = self.make_server()
         threading.Thread(target=server.serve_forever, daemon=True).start()
         url = f"http://127.0.0.1:{server.server_address[1]}/"
         self.url = url
@@ -1849,6 +1851,37 @@ def harden_winforms_close():
         log.debug("设置 WinForms 异常处理失败：%s", e)
 
 
+class _ExclusiveServer(ThreadingHTTPServer):
+    """Windows 上 allow_reuse_address（SO_REUSEADDR）允许好几个进程同时绑同一个端口 → "端口被占 = 已在运行"就失效了。
+    Windows 改用 SO_EXCLUSIVEADDRUSE 独占；其他系统的 SO_REUSEADDR 不会让两个进程同时监听，保持原样（重启时不卡 TIME_WAIT）。"""
+
+    def server_bind(self):
+        import socket
+        if sys.platform == "win32":
+            self.allow_reuse_address = False
+            excl = getattr(socket, "SO_EXCLUSIVEADDRUSE", None)
+            if excl is not None:
+                try:
+                    self.socket.setsockopt(socket.SOL_SOCKET, excl, 1)
+                except OSError:
+                    pass
+        super().server_bind()
+
+
+def bind_server(handler, port: int | None = None, wait: float = 3.0, poll: float = 0.25):
+    """绑固定端口；被占着就多试几秒（更新重启 / 刚关掉的旧进程还没放端口），还不行才退到随机端口。"""
+    port = PORT if port is None else port
+    deadline = time.monotonic() + wait
+    while True:
+        try:
+            return _ExclusiveServer(("127.0.0.1", port), handler)
+        except OSError:
+            if time.monotonic() >= deadline:
+                log.warning("端口 %d 被占用，改用随机端口（Pengu 插件可能检测不到）", port)
+                return _ExclusiveServer(("127.0.0.1", 0), handler)
+            time.sleep(poll)
+
+
 def fallback_profile_dir() -> str:
     """兜底 Edge/Chrome 小窗专用的 --user-data-dir。
 
@@ -1938,14 +1971,15 @@ def _try_instance_lock():
                     global _lock_denied
                     _lock_denied = True
                     return None
-                return False
+                _lock_errors.append(f"CreateMutexW 失败（错误码 {err}）")
+                return _win_file_lock()
             if err == 183:                      # ERROR_ALREADY_EXISTS：已经有一个在跑
                 k32.CloseHandle(wintypes.HANDLE(h))
                 return None
             return h
         except Exception as e:
-            log.debug("单实例锁不可用：%s", e)
-            return False
+            _lock_errors.append(f"互斥量出错：{e!r}")
+            return _win_file_lock()
     try:
         import fcntl
         import tempfile
@@ -1959,6 +1993,28 @@ def _try_instance_lock():
         return f
     except Exception as e:
         log.debug("单实例锁不可用：%s", e)
+        return False
+
+
+_lock_errors: list = []      # 锁出过什么错（写进启动日志）
+
+
+def _win_file_lock():
+    """Windows 第二道锁：互斥量用不了时，独占锁住 %LOCALAPPDATA%\\Seamstress\\instance.lock 的第一个字节。"""
+    try:
+        import msvcrt
+        d = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "Seamstress")
+        os.makedirs(d, exist_ok=True)
+        f = open(os.path.join(d, "instance.lock"), "a+")
+        try:
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            f.close()
+            return None
+        return f
+    except Exception as e:
+        _lock_errors.append(f"文件锁出错：{e!r}")
         return False
 
 
@@ -1988,11 +2044,12 @@ def claim_instance(wait: float = 20.0, poll: float = 0.25) -> bool:
     while True:
         h = _try_instance_lock()
         if h is False:                          # 锁用不了：退回旧办法，只看端口
-            _claim_info = "锁不可用，只按端口判断"
+            _claim_info = "锁不可用，只按端口判断：" + "; ".join(_lock_errors)
             return not already_running()
         if h is not None:
             _instance_handle = h
-            _claim_info = f"拿到锁（等了 {time.monotonic() - t0:.1f} 秒）"
+            _claim_info = f"拿到锁（等了 {time.monotonic() - t0:.1f} 秒）" + \
+                (f"；{'; '.join(_lock_errors)}" if _lock_errors else "")
             return not already_running()        # 兜底：没有这把锁的旧版本占着端口
         if _ping_show():
             return False
