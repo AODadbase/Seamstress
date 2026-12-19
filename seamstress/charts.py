@@ -1407,6 +1407,9 @@ def _card_wide(rows, head, lang, curve, skin=None):
     lim = xl + ww + 20
     ink = REPORT_FONTS["ink"]
     by = hy + lg * ink["display"] - xs * ink["num"]                    # 信息条 / 全队一句话：与字标同基线
+    # 名人堂皮肤：织唛缝在信息条右边（ground 量好它占的宽 + 间距记在 cv.meta_reserve），信息条整体左移让出来；默认卡 = 0
+    xm = xr - getattr(cv, "meta_reserve", 0)
+    cv.meta_cy = by
     parts = list(head.get("l1") or []) + list(head.get("l2") or [])
     roast = str(head.get("roast") or "")
     if roast:
@@ -1416,19 +1419,19 @@ def _card_wide(rows, head, lang, curve, skin=None):
         need = xl + ww + 12 + wr + 16
         keep = 1 if head.get("profile") == "arena" else 2
         ps = list(parts)
-        while len(ps) > keep and xr - ty.width(" · ".join(ps), xs, "num") < need:
+        while len(ps) > keep and xm - ty.width(" · ".join(ps), xs, "num") < need:
             ps.pop(1 if len(ps) > keep + 1 or head.get("profile") == "arena" else 0)
-        if xr - ty.width(" · ".join(ps), xs, "num") >= need:
+        if xm - ty.width(" · ".join(ps), xs, "num") >= need:
             parts = ps
             cv.text(xl + ww + 12, by, roast, xs, cv.c("text2"))
             lim = need
             cv.roast = True
     meta = " · ".join(parts)
-    while len(parts) > 1 and xr - ty.width(meta, xs, "num") < lim:      # 放不下：先去掉段位（第 2 项），再截断
+    while len(parts) > 1 and xm - ty.width(meta, xs, "num") < lim:      # 放不下：先去掉段位（第 2 项），再截断
         parts.pop(1)
         meta = " · ".join(parts)
-    meta = ty.fit(meta, xs, xr - lim, "num", keep=6)
-    cv.text(xr, by, meta, xs, cv.c("muted"), "num", anchor="r")
+    meta = ty.fit(meta, xs, xm - lim, "num", keep=6)
+    cv.text(xm, by, meta, xs, cv.c("muted"), "num", anchor="r")
     y0 = w["body_y"]
     arena = head.get("profile") == "arena"
     n_all = max((r.get("n_all") or 0) for r in rows) or 10

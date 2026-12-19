@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import io
+import math
 import os
 import statistics
 import sys
@@ -125,8 +126,8 @@ def test_tall_layout_has_no_skin(reps):
 
 # ================================================================ 皮肤只在页眉 / 外框，不压任何选手行
 def test_decoration_stays_in_header_and_frame(reps, monkeypatch):
-    """同一份行数据（不带胶囊）：有皮 vs 无皮的全彩导出图（调色板之前），差别只在页眉区（页眉布 + 接缝 + 滚边，y < 48u）、
-    外框 1.5u 细边和右上织唛里。"""
+    """同一份行数据（不带胶囊）：有皮 vs 无皮的全彩导出图（调色板之前），差别只在页眉区（页眉布 + 布纹 + 织唛 + 信息条左移 +
+    接缝 + 滚边，y < 48u）和外框 1.5u 细边里。"""
     rep = reps["win"]
     rows = charts.rank_rows_from_report(rep, "mine", "zh")
     head, curve = charts.head_from_report(rep, "zh"), P.curve_of(rep)
@@ -137,12 +138,12 @@ def test_decoration_stays_in_header_and_frame(reps, monkeypatch):
         cvs.append(cv)
         return mark0(cv, *a)
     monkeypatch.setattr(charts, "_result_mark", mark)
-    for tid in ("hf_thimble", "hf_scissor_dance"):
+    for tid in ("hf_quilt_wall", "hf_scissor_dance", "hf_couture"):
         charts.render_card(rows, head, "zh", curve, skin=None)
         charts.render_card(rows, head, "zh", curve, skin=RS.Skin(tid))
         a, b = cvs[-2].out, cvs[-1].out
         k = charts.SCALE
-        edge = round(3 * k) if TIER_OF[tid] in RS.METAL_TIERS else 0       # 细边 1.5u + 缩放（Lanczos）的拖尾
+        edge = round(3 * k)                                                   # 细边 1.5u + 缩放（Lanczos）的拖尾
         box = (edge, round((RS.HEAD["h"] + RS.HEAD["seam"] + RS.HEAD["piping"] + 1) * k), a.width - edge, a.height - edge)
         assert a.crop(box).tobytes() == b.crop(box).tobytes(), tid
 
@@ -162,8 +163,9 @@ def _mark_edge(png: bytes, cv) -> float:
 
 
 def test_every_title_win_and_lose(reps, monkeypatch, capsys):
-    """105 个称号 × 胜 / 负：都能出卡、PNG ≤ 1MB；5 行全带胶囊（「我」= 这个称号，其他行每档一个）；
-    胶囊字实测 ≥ 4.5、字标右缘 ≥ 4.5、织唛字 ≥ 4.5。记录平均每张比无皮多花的时间。"""
+    """105 个称号 × 胜 / 负：都能出卡、PNG ≤ 1MB；5 行全带胶囊（第一名和「我」= 这个称号，其他行每档一个）；
+    胶囊字实测 ≥ 4.5。铂金及以上：整卡换皮，字标右缘 ≥ 4.5、信息条对页眉布 ≥ 4.5、织唛字 ≥ 4.5；黑铁：不换皮。
+    记录平均每张比无皮多花的时间（只算换皮的卡）。"""
     seen, cvs = [], []
     cap0, mark0 = RS.capsule, charts._result_mark
 
@@ -178,6 +180,7 @@ def test_every_title_win_and_lose(reps, monkeypatch, capsys):
     monkeypatch.setattr(RS, "capsule", cap)
     monkeypatch.setattr(charts, "_result_mark", mark)
     spent, base = [], []
+    muted = charts._rgb(charts.S["muted"])
     for which in ("win", "lose"):
         rep = reps[which]
         me = next(i for i, p in enumerate(P.squad(rep)) if p.me)
@@ -187,29 +190,34 @@ def test_every_title_win_and_lose(reps, monkeypatch, capsys):
         base.append((time.perf_counter() - t0) / 3)
         for i, tid in enumerate(V.TITLES):
             fames = [ONE_OF_EACH[(i + j) % 4] for j in range(5)]
-            fames[me] = tid
+            fames[0] = fames[me] = tid
             seen.clear()
             t0 = time.perf_counter()
-            png, _rows = card(rep, equip(rep, fames))
-            spent.append((which, time.perf_counter() - t0))
+            png, rows = card(rep, equip(rep, fames))
+            dt = time.perf_counter() - t0
             assert png and len(png) <= charts.MAX_BYTES, (tid, which)
             assert len(seen) == 5 and all(c >= RS.NEED for _t, _m, c in seen), (tid, which, seen)
             assert any(m for _t, m, _c in seen) or RS.family_font(tid) is None, tid        # 「我」那一行用族字体
             cv = cvs[-1]
+            if TIER_OF[tid] not in RS.SKIN_TIERS:
+                assert RS.skin_for(rows) is None and not hasattr(cv, "skin"), tid
+                continue
+            spent.append((which, dt))
             assert _mark_edge(png, cv) >= RS.NEED, (tid, which)
+            assert V.contrast(muted, cv.skin["band"]) >= RS.NEED, (tid, which)
             assert V.contrast(cv.skin_tag["ink"], cv.skin_tag["face"]) >= RS.NEED, tid
     avg = {w: statistics.mean(s for x, s in spent if x == w) for w in ("win", "lose")}
     over = statistics.mean((avg[w] - b) / b for w, b in zip(("win", "lose"), base))
     with capsys.disabled():
-        print(f"\n[report_skin] 每张 无皮 {statistics.mean(base) * 1000:.0f} ms，有皮（5 枚胶囊）"
+        print(f"\n[report_skin] 每张 无皮 {statistics.mean(base) * 1000:.0f} ms，有皮（铂金及以上，5 枚胶囊）"
               f"{statistics.mean(avg.values()) * 1000:.0f} ms，多 {over:+.1%}")
 
 
 # ================================================================ 并发：按次传皮肤，互不串皮
 def test_concurrent_renders_do_not_mix_skins(reps):
     rep_a, rep_b = rift(3, True), rift(3, True)
-    fa = equip(rep_a, [None, "hf_thimble", None, None, None])
-    fb = equip(rep_b, [None, "hf_scissor_dance", None, None, None])
+    fa = equip(rep_a, ["hf_quilt_wall", None, None, None, None])
+    fb = equip(rep_b, ["hf_scissor_dance", None, None, None, None])
     want = {"a": card(rep_a, fa)[0], "b": card(rep_b, fb)[0]}
     assert want["a"] != want["b"]
     got: dict = {}
@@ -233,10 +241,10 @@ def test_concurrent_renders_do_not_mix_skins(reps):
 
 # ================================================================ 细节
 def test_metal_edge_only_from_platinum(reps):
-    """铂金细边沿剪口轮廓画在里面：左缘中段是冷银；黑铁没有这条边。"""
+    """铂金细边沿剪口轮廓画在里面：左缘中段是冷银；第一名是黑铁时整卡不换皮，没有这条边。"""
     rep = reps["win"]
     for tid, metal in (("hf_thimble", False), ("hf_scissor_dance", True), ("hf_couture", True)):
-        png, _ = card(rep, equip(rep, [None, tid, None, None, None]))
+        png, _ = card(rep, equip(rep, [tid, None, None, None, None]))
         im = Image.open(io.BytesIO(png)).convert("RGB")
         y = im.height // 2
         px = im.getpixel((1, y))
@@ -317,7 +325,7 @@ def test_frame_error_redraws_without_skin(reps, monkeypatch, which):
     monkeypatch.setattr(RS, "_tag", boom)
     assert charts.render_card(rows, head, "zh", curve, skin=RS.Skin("hf_scissor_dance")) == base
     monkeypatch.setattr(RS.Skin, "frame", boom)
-    assert charts.render_card(rows, head, "zh", curve, skin=RS.Skin("hf_thimble")) == base
+    assert charts.render_card(rows, head, "zh", curve, skin=RS.Skin("hf_brocade")) == base
 
 
 def test_frame_reads_result_from_head():
@@ -341,23 +349,47 @@ def test_capsule_error_falls_back_to_text(reps, monkeypatch):
 
 
 # ================================================================ 看图修正（REVIEW 第 2 轮）
-def test_tag_hangs_from_top_seam(reps):
-    """织唛：15u 字、20u 高，顶边贴卡边（从顶缝垂下来），右缘对齐页眉边距（和信息条同一条右线）。"""
-    rep = reps["win"]
-    cvs = []
-    tag0 = RS._tag
+def _meta_ink(cv) -> tuple:
+    """信息条（含全队一句话）在全彩导出图里的墨迹：织唛左边、页眉里和页眉布不一样的像素的 (右缘, 上缘, 下缘)，u。"""
+    im = cv.out.convert("RGB")
+    k = charts.SCALE
+    band = cv.skin["band"]
+    x0 = cv.skin_tag["box"][0]
+    right, top, bot = 0, 99, 0
+    for x in range(round((cv.mark_span[1] + 4) * k), math.floor(x0 * k)):
+        for y in range(round(4 * k), round((RS.HEAD["h"] - 1) * k)):
+            px = im.getpixel((x, y))
+            # 文字是 muted / text2（比页眉布亮得多）；布纹高光离页眉布很近，不算
+            if V.luminance(px) > V.luminance(band) * 2.2 + .02:
+                right, top, bot = max(right, x + 1), min(top, y), max(bot, y + 1)
+    return right / k, top / k, bot / k
 
-    def tag(cv, *a):
-        tag0(cv, *a)
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_tag_gap_to_info_line(reps, monkeypatch, lang):
+    """织唛缝在信息条右边、同一中线：签左缘到信息条墨迹右缘 ≥ 6u（PM 第 3 轮）；签上下离卡顶 / 接缝都 ≥ 6u，右缘对齐页眉边距。
+    胜 / 负、最长的中英称号名都量。"""
+    cvs = []
+    mark0 = charts._result_mark
+
+    def mark(cv, *a):
         cvs.append(cv)
-    RS._tag = tag
-    try:
-        card(rep, equip(rep, [None, "hf_scissor_dance", None, None, None]))
-    finally:
-        RS._tag = tag0
-    _x0, y0, x1, y1 = cvs[-1].skin_tag["box"]
-    assert (y0, y1 - y0, cvs[-1].skin_tag["u"]) == (0, 20, 15)
-    assert x1 == charts.S["wide"]["margin"][1]
+        return mark0(cv, *a)
+    monkeypatch.setattr(charts, "_result_mark", mark)
+    longest = max((t for t in V.TITLES if TIER_OF[t] in RS.SKIN_TIERS), key=lambda t: len(F.BY_ID[t][lang]))
+    for which in ("win", "lose"):
+        rep = reps[which]
+        for tid in ("hf_brocade", "hf_scissor_dance", longest):
+            card(rep, equip(rep, [tid, None, None, None, None]), lang)
+            cv = cvs[-1]
+            x0, y0, x1, y1 = cv.skin_tag["box"]
+            right, _top, _bot = _meta_ink(cv)
+            assert right > 0, (tid, which)
+            assert x0 - right >= 6, (tid, which, lang, x0, right)
+            assert y0 >= 6 and RS.HEAD["h"] - y1 >= 5, (tid, y0, y1)
+            assert x1 == charts.S["wide"]["margin"][1]
+            assert abs((y0 + y1) / 2 - cv.meta_cy) < .01                     # 和信息条同一中线
+            assert (y1 - y0, cv.skin_tag["u"]) == (RS.TAG["h"], RS.TAG["u"])
 
 
 LONG_CHAMPS = ["Nunu & Willump", "Aurelion Sol", "Miss Fortune", "Renata Glasc", "Twisted Fate"]
@@ -462,3 +494,108 @@ def test_two_line_capsule_clears_comment(reps):
         need = RS._ink(cv, lay["face"], lay["lines"][-1], lay["u"])[1] + RS.CAP["bw_min"]
         assert lay["down"] >= min(need, lay["u"] * RS.CAP["half2_max"])
         assert lay["u"] * RS.CAP["half2"] <= lay["down"] <= lay["u"] * RS.CAP["half2_max"]
+
+
+# ================================================================ 第 3 轮（PM 打回）：档位门槛、家族布纹
+def test_canvas_goes_to_team_first_platinum_and_up():
+    """画布归属：本队第一名（行顺序里第一个计分的自家行），称号 ≥ 铂金才换皮；第一名是黑铁 / 没装备 → None，不往下传。"""
+    def rows(*fames, me=1):
+        return [{"mine": True, "scored": True, "me": i == me, **({"fame": f} if f else {})} for i, f in enumerate(fames)]
+    t3, t2, t1 = (next(t for t in F.IDS if TIER_OF[t] == x) for x in ("T3", "T2", "T1"))
+    assert RS.skin_for(rows(t2, t3)).tid == t2                      # 第一名铂金（不是我）→ 他的皮
+    assert RS.skin_for(rows(t1, None)).tid == t1
+    assert RS.skin_for(rows(t3, t2)) is None                        # 第一名黑铁：不传给第二名（我）
+    assert RS.skin_for(rows(None, t2)) is None                      # 第一名没装备：同上
+    unscored = rows(t2, t3)
+    unscored[0]["scored"] = False
+    assert RS.skin_for(unscored) is None                            # 第一个计分的人才算第一名
+    foe = rows(t2, t2)
+    foe[0]["mine"] = False                                          # 斗魂全场行：别队的人不算
+    assert RS.skin_for(foe).tid == t2
+    with pytest.raises(ValueError):
+        RS.Skin(t3)
+
+
+@pytest.mark.parametrize("which", ["win", "lose"])
+def test_iron_first_is_default_card_plus_capsules(reps, monkeypatch, which):
+    """第一名装备黑铁（第二名 / 我装备铂金）：不换皮。全彩导出图和没人装备称号的卡逐像素比，只有胶囊框里不一样。"""
+    rep = reps[which]
+    me = next(i for i, p in enumerate(P.squad(rep)) if p.me)
+    fames = ["hf_thimble", "hf_scissor_dance", None, None, None]
+    if me > 1:
+        fames[me] = "hf_quilt_wall"
+    cvs, boxes = [], []
+    mark0, cap0 = charts._result_mark, RS.capsule
+
+    def mark(cv, *a):
+        cvs.append(cv)
+        return mark0(cv, *a)
+
+    def cap(cv, lay, x, cys, lose, clip=None):
+        boxes.append(RS.bounds(lay, x, cys))
+        return cap0(cv, lay, x, cys, lose, clip)
+    monkeypatch.setattr(charts, "_result_mark", mark)
+    monkeypatch.setattr(RS, "capsule", cap)
+    _png, rows = card(rep, equip(rep, fames))
+    assert RS.skin_for(rows) is None and not hasattr(cvs[-1], "skin") and len(boxes) >= 2
+    a = cvs[-1].out.convert("RGB")
+    card(rep, None)
+    b = cvs[-1].out.convert("RGB")
+    assert a.size == b.size
+    k = charts.SCALE
+    from PIL import ImageChops, ImageDraw
+    diff = ImageChops.difference(a, b).convert("L")
+    d = ImageDraw.Draw(diff)
+    for x0, y0, x1, y1 in boxes:                                    # 胶囊框（含外辉留边）+ Lanczos 拖尾 1u
+        d.rectangle([(x0 - 1) * k, (y0 - 1) * k, (x1 + 1) * k, (y1 + 1) * k], fill=0)
+    assert diff.getbbox() is None, diff.getbbox()
+
+
+def test_cloth_every_family():
+    """十个家族各有一种布纹：遮罩不空、两两不同、按家族缓存（第二次拿到同一个对象）；高光色对 --muted 仍远离（信息条
+    下面是挖空的平涂底，但布纹高光本身也不能亮到和字抢）。"""
+    seen = {}
+    for fam in V.FAMILIES:
+        assert fam in RS.CLOTH and fam in RS.WEAVES
+        hi, lo = RS.cloth_masks(fam, 120, RS.HEAD["h"], 6)
+        assert RS.cloth_masks(fam, 120, RS.HEAD["h"], 6)[0] is hi
+        assert hi.getbbox() and lo.getbbox(), fam
+        seen[fam] = hi.tobytes() + lo.tobytes()
+    assert len(set(seen.values())) == len(V.FAMILIES)
+    muted = charts._rgb(charts.S["muted"])
+    for tid in V.TITLES:
+        if TIER_OF[tid] in RS.SKIN_TIERS:
+            for lose in (False, True):
+                c = RS.cloth_colors(tid, lose)
+                assert V.contrast(muted, c["hi"]) >= 3.5, (tid, lose)
+
+
+def test_cloth_knocked_out_around_text(reps, monkeypatch):
+    """布纹按字形挖空：信息条的字周围（外扩 CLOTH_HALO 以内）都是平涂页眉布，没有纱线。"""
+    rep = reps["win"]
+    cvs = []
+    mark0 = charts._result_mark
+
+    def mark(cv, *a):
+        cvs.append(cv)
+        return mark0(cv, *a)
+    monkeypatch.setattr(charts, "_result_mark", mark)
+    weave0 = RS._weave
+    before = {}
+
+    def weave(cv, tid, lose):
+        before["img"] = cv.img.copy()
+        weave0(cv, tid, lose)
+        before["after"] = cv.img.copy()
+    monkeypatch.setattr(RS, "_weave", weave)
+    card(rep, equip(rep, ["hf_scissor_dance", None, None, None, None]))
+    cv = cvs[-1]
+    a, b = before["img"].convert("RGB"), before["after"].convert("RGB")
+    band = cv.skin["band"]
+    k = cv.k
+    from PIL import Image, ImageChops
+    used = ImageChops.difference(a, Image.new("RGB", a.size, band)).convert("L").point(lambda v: 255 if v else 0)
+    changed = ImageChops.difference(a, b).convert("L").point(lambda v: 255 if v else 0)
+    head = (0, 0, a.width, round(RS.HEAD["h"] * k))
+    assert ImageChops.multiply(used, changed).crop(head).getbbox() is None       # 字的像素一个都没被织
+    assert changed.crop(head).getbbox() is not None                              # 别处织了
