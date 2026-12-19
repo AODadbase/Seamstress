@@ -31,6 +31,9 @@ def isolated(monkeypatch, tmp_path):
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     monkeypatch.setattr(app, "PORT", _free_port())
     monkeypatch.setattr(app, "_instance_handle", None)
+    # 等满后的"卡死"提示：Mac 上 osascript 的 alert 会一直等人点（CI 上就是永远卡住），日志会写进 ~/Music
+    monkeypatch.setattr(app, "_message_box", lambda *a: None)
+    monkeypatch.setattr(app, "_crash_report", lambda *a, **k: "")
     yield tmp_path
     h = app._instance_handle
     if h not in (None, False) and hasattr(h, "close"):
@@ -138,6 +141,8 @@ def test_rapid_launches_only_one_wins(isolated):
     code = textwrap.dedent("""
         import time
         from seamstress import app
+        app._message_box = lambda *a: None          # 别弹真的提示框（Mac CI 上会一直卡住）
+        app._crash_report = lambda *a, **k: ""
         ok = app.claim_instance(wait=1.5, poll=0.05)
         print("RUN" if ok else "EXIT", flush=True)
         if ok:
