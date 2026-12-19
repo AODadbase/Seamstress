@@ -221,30 +221,35 @@ def test_sw_open_keyboard_closes_then_fade(app):
     a.p.keyboard.press("Control+1")
     s = a.state()
     assert not a.js("() => SW.isOpen()") and s["page"] == "music" and s["tier"] == "fade" and s["cut"] == 0 and s["rots"] == 0
-    a.adv(160)
+    a.adv(SWAP_END + 16)
     assert not a.state()["busy"]
 
 
 # ---------------- 三档（条件 7）：.mo-layer 节点与时长 ----------------
 def test_click_tier_after_first_has_no_scissors(app):
-    """R7 / Improver 淘汰 ② / PM 终审：启动后第一次之后的点击没有剪刀节点；接缝从左往右滑过；--d-slow 结束。"""
+    """R7 / Improver 淘汰 ② / PM 终审：启动后第一次之后的点击没有剪刀节点。R-007 PR C：点击档 = 先退后进——
+    旧屏 --d-exit-page 退，新屏晚 --d-enter-page-delay 再 --d-enter-page 进，两屏从不同时 > .5；SWAP_END 结束。"""
     a = app()
     a.js("() => NAV.go('party', 'click')")
-    a.adv(640)
+    a.adv(CUT_END + 16)
     a.js("() => NAV.go('music', 'click')")
     s = a.state()
     assert s["tier"] == "click" and s["rots"] == 0
-    bxs = []
-    for _ in range(19):
+    fr = []
+    for _ in range(25):                                # 16 … 400ms（SWAP_END = 410）
         a.adv(16)
-        r = a.js("""() => [document.querySelectorAll('.mo-layer .nav-cut .rot, .mo-layer .nav-cut use, .mo-layer [id*=lod], .mo-layer .nav-snap').length, NAV.lastFrame.bx]""")
+        r = a.js("""() => [document.querySelectorAll('.mo-layer .nav-cut, .mo-layer .nav-snap').length,
+            +getComputedStyle(document.querySelector('#scr-party')).opacity, +getComputedStyle(document.querySelector('#scr-music')).opacity, NAV.busy()]""")
         assert r[0] == 0, r
-        bxs.append(r[1])
-    assert all(b1 >= b0 - .01 for b0, b1 in zip(bxs, bxs[1:])) and bxs[0] < 100
-    assert a.state()["busy"]                        # 304ms 仍在走
-    a.adv(32)
+        fr.append(r)
+    assert not any(o > .5 and i > .5 for _, o, i, _b in fr), fr
+    first_in = next(k for k, f in enumerate(fr) if f[2] > .05)
+    assert fr[first_in][1] < .5, fr                    # 进来的第一次 > .05 时，退出的已经 < .5
+    assert all(f[3] for f in fr), fr                   # 400ms 仍在走，SWAP_END 结束
+    a.adv(16)
     s = a.state()
     assert not s["busy"] and s["cut"] == 0 and s["page"] == "music"
+    assert a.js("() => [document.querySelector('#scr-music').style.cssText, document.querySelector('#scr-party').style.cssText]") == ["", ""]
 
 
 def test_keyboard_shortcut_is_fade_no_scissors(app):
@@ -252,13 +257,13 @@ def test_keyboard_shortcut_is_fade_no_scissors(app):
     a.p.keyboard.press("Control+2")
     s = a.state()
     assert s["page"] == "party" and s["tier"] == "fade" and s["cut"] == 0
-    a.adv(128)
+    a.adv(SWAP_END - 32)
     assert a.state()["busy"] and a.state()["cut"] == 0
-    a.adv(32)
+    a.adv(48)
     assert not a.state()["busy"]
     a.p.keyboard.press("Control+ArrowLeft")
     assert a.state()["page"] == "music" and a.state()["tier"] == "fade"
-    a.adv(160)
+    a.adv(SWAP_END + 16)
     a.p.keyboard.press("Control+1")                 # 已在配乐：什么都不做
     assert a.state()["page"] == "music" and not a.state()["busy"]
 
@@ -305,27 +310,31 @@ def test_interrupt_jumps_to_end_state(app):
     a.js("() => NAV.go('music', 'key')")
     s = a.state()
     assert s["page"] == "music" and s["tier"] == "fade" and s["cut"] == 0
-    a.adv(160)
+    a.adv(SWAP_END + 16)
     s = a.state()
     assert not s["busy"] and s["track"] in ("", "none")
     assert a.js("() => document.querySelector('#track').classList.contains('rev')") is False
 
 
 def test_lite_is_fade_out_then_in_150ms(app):
+    """lite：先退后进，只有透明度（R-007 PR C）：旧屏 --d-exit-page 退，新屏晚 --d-enter-page-delay 再 --d-lite 进。
+    轨道一开始就在终态、不滑；两屏都没有位移；任何一帧两屏都不同时 > .5。"""
     a = app(motion="lite")
     a.js("() => NAV.go('party', 'wheel')")
     assert a.state()["tier"] == "lite" and a.state()["cut"] == 0
     seen = []
-    for _ in range(9):
+    for _ in range(14):                                # 16 … 224ms（LITE_END = 240；结束后旧屏回到 opacity 1 但在视口外）
         a.adv(16)
         o = a.js("""() => { const m = document.querySelector('#scr-music'), p = document.querySelector('#scr-party');
-            return [+getComputedStyle(m).opacity, +getComputedStyle(p).opacity, new DOMMatrix(getComputedStyle(document.querySelector('#track')).transform).m41]; }""")
-        # 没有位移（含 lite 全局 transition-duration 带出的 CSS 滑动）：轨道只在 0 和 −一屏宽 之间瞬间换
-        assert o[2] in (0, -960), o
-        # 任何一帧都不叠印：轨道没换时只看得见旧屏（新屏在视口外），换过之后只看得见新屏
+            const dx = e => new DOMMatrix(getComputedStyle(e).transform).m41;
+            return [+getComputedStyle(m).opacity, +getComputedStyle(p).opacity, new DOMMatrix(getComputedStyle(document.querySelector('#track')).transform).m41, dx(m), dx(p)]; }""")
+        assert o[2] == -960, o                         # 轨道不滑
+        assert o[4] == 0 and o[3] in (0, 960), o       # 新屏没有位移；旧屏只有"留在原处"的整屏补偿
         seen.append(o)
-    assert any(o[2] == 0 and o[0] < .9 for o in seen) and any(o[2] == -960 and 0 < o[1] < 1 for o in seen)    # 先出后进
-    a.adv(16)
+    assert not any(o[0] > .5 and o[1] > .5 for o in seen), seen
+    assert any(o[0] < .9 and o[1] == 0 for o in seen) and any(0 < o[1] < 1 for o in seen)    # 先出后进
+    assert a.state()["busy"]
+    a.adv(32)
     assert not a.state()["busy"]
 
 
@@ -338,6 +347,8 @@ def test_off_is_instant(app):
 
 # ---------------- WS1：划线剪开（George 2026-12-08）——起手左半边、从左往右；48px 后剪刀在起手点待命 + 粉笔线；松手才判定 ----------------
 CUT_END = 960                                         # BACKLOG-2.2 0-b：剪 480 + --d-reveal-hold 80 + --d-reveal 400
+SWAP_END = 90 + 320                                   # R-007 PR C 先退后进：--d-enter-page-delay + --d-enter-page（点击档 / 键盘）
+LITE_END = 90 + 150                                   # lite：--d-enter-page-delay + --d-lite
 LAYER_N = "() => document.querySelector('.mo-layer').childElementCount"
 CLIPS = "() => [...document.querySelectorAll('#scr-music, #scr-party, #sw')].map(e => e.style.clipPath + '|' + e.style.zIndex + '|' + e.style.transform).join(';')"
 
@@ -789,7 +800,7 @@ def test_lite_and_off_strokes_have_chalk_only(app):
     m.up()
     s = a.state()
     assert s["page"] == "party" and s["tier"] == "lite"
-    a.adv(160)
+    a.adv(LITE_END + 16)
     assert not a.state()["busy"] and a.js(LAYER_N) == 0
     b = app(motion="off")
     x, y = _mid(b)
@@ -854,22 +865,25 @@ def test_interrupting_a_cut_leaves_nothing(app):
     a.p.keyboard.press("Control+1")
     s = a.state()
     assert s["page"] == "music" and s["tier"] == "fade"
-    a.adv(200)
+    a.adv(SWAP_END + 16)
     _empty(a)
 
 
 def test_reverse_mid_slide_turns_from_current_position(app):
-    """Tester 8（SKILL §3.4）：点击档滑到一半反向，从当前位置滑回，不先跳到终态。"""
+    """Tester 8（SKILL §3.4）/ R-007 PR C：先退后进进行到一半反向——从当时看得见的那屏、当时的透明度接着退，不先跳到终态（不闪回 1）。"""
     a = app()
-    a.p.keyboard.press("Control+2"); a.adv(200)          # 用掉"启动后第一次点击 = 完整一刀"
+    a.p.keyboard.press("Control+2"); a.adv(SWAP_END + 16)    # 用掉"启动后第一次点击 = 完整一刀"
     a.js("() => NAV.go('music', 'click')")
     a.adv(160)
-    p0 = a.js("() => new DOMMatrix(document.querySelector('#track').style.transform).m41")
+    O = "() => [+getComputedStyle(document.querySelector('#scr-music')).opacity, +getComputedStyle(document.querySelector('#scr-party')).opacity]"
+    m0, p0 = a.js(O)
+    assert .3 < m0 < 1 and p0 == 0, (m0, p0)
     a.js("() => NAV.go('party', 'click')")
+    m1, p1 = a.js(O)
+    assert m1 <= m0 + .01 and p1 == 0, (m0, m1, p1)     # 同一帧：配乐屏不跳回 1
     a.adv(16)
-    p1 = a.js("() => new DOMMatrix(document.querySelector('#track').style.transform).m41")
-    assert -910 < p0 < -50 and abs(p1 - p0) < 60, (p0, p1)
-    a.adv(400)
+    assert a.js(O)[0] < m0
+    a.adv(SWAP_END)
     s = a.state()
     assert s["page"] == "party" and not s["busy"] and s["cut"] == 0
 
@@ -1220,7 +1234,7 @@ def test_handle_click_focuses_new_handle(app):
     a = app()
     a.js("() => document.querySelector('#scr-music .seam-handle').focus()")
     a.p.keyboard.press("Enter")
-    a.adv(200)
+    a.adv(SWAP_END + 16)
     assert a.js("() => document.activeElement === document.querySelector('#scr-party .seam-handle')")
 
 

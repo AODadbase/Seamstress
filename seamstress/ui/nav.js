@@ -3,7 +3,7 @@
 // 一条裁缝粉笔线跟着指针画出来；拖动中什么都不切。松手时判定"一整道从左到右的划线"（ACCEPT）：不够 → 粉笔淡出、剪刀收起，什么都不发生；
 // 够 → 剪刀从起手点沿粉笔线一路剪到终点（BACKLOG-2.2 0-b：3 短剪，第 3 剪张开蓄力到 42°，末剪最狠；圣雾光、线头 / 布屑），
 // 停 --d-reveal-hold（缝里露出衬里），布沿剪口分成上下两片退开，露出另一页（cutAlong，剪 480 + 停 80 + 揭示 400 = 960ms）。针织成就整页上同样划：剪开的是整页本身，露出"另一页"（以下层页为基准）。
-// 触控板横扫 / 启动后第一次点把手 = 同一刀，沿一条水平粉笔线（synthPath）；之后的点击 = 布片滑动（clickSwitch）；键盘一律只淡入淡出。
+// 触控板横扫 / 启动后第一次点把手 = 同一刀，沿一条水平粉笔线（synthPath）；之后的点击、键盘、lite = 先退后进（swapSwitch，R-007 PR C）。
 // 只用 token（MO.D / MO.E）；全部动效接 motion.js 的共享时钟（__moAdv 可冻结、逐帧推进）；只动 transform / opacity / 线段端点 / clip-path。
 {
 const MO = window.MO, D = MO.D, E = MO.E;
@@ -266,11 +266,6 @@ function fadeStage(st, dur) {
   });
 }
 
-function lacePath(H, side) {              // 蕾丝（点击档的接缝）：头边直线 + 旧布一侧的扇贝（1x 不打孔；分镜 8.1）
-  let d = 'M0 0', y = 0;
-  while (y < H - .5) { const y2 = Math.min(y + 6, H); d += ` A3 3 0 0 ${side > 0 ? 1 : 0} 0 ${y2.toFixed(1)}`; y = y2; }
-  return d;
-}
 // 剪开（cutTL：剪 480 + 停 --d-reveal-hold + 揭示 --d-reveal = 960ms）：剪刀从起手点沿粉笔线剪到终点，布沿剪口分成上下两片退开，露出另一页。
 // piece = 被剪的那块布：普通情况是旧屏（新屏同一帧垫到它下面），针织成就整页开着时是整页本身（下层轨道同一帧放到目标页）
 function cutAlong(from, to, P, o) {
@@ -453,23 +448,15 @@ function retract(G) {
   }, () => st.remove());
 }
 
-const trackAt = px => { track.style.transform = `translateX(${(-px).toFixed(2)}px)`; };      // px = 轨道已走过的距离（0 = 配乐）
 // 轨道顺序（N1）：静止时配乐在左、组排在右。鼠标转场开始前把旧屏排到右半、新屏排到左半——从配乐出发时反转（#track.rev），
 // 同一帧把轨道放到 −一屏宽，画面不变；之后所有转场都是"接缝从左缘往右走"。结束时 settleTrack 排回静止顺序（画面同样不变）
 let rev = false;
 function setRev(on) { rev = on; track.classList.toggle('rev', on); }
-const posOf = (p, W) => ((p === 'party') !== rev ? W : 0);     // 某一屏在当前顺序里的轨道位移
 const other = p => (p === 'music' ? 'party' : 'music');
-const trackPx = () => { const m = /translateX\((-?[\d.]+)px\)/.exec(track.style.transform);
-  if (m) return -parseFloat(m[1]); return posOf(NAV.page, screens.getBoundingClientRect().width); };
 function settleTrack() {                  // 静止态用百分比，窗口改大小时不用重算
   setRev(false);
   track.style.transform = NAV.page === 'party' ? 'translateX(-50%)' : '';
   track.style.willChange = ''; screens.scrollLeft = 0;
-}
-function startLeft(from) {                // 新屏排到左半，轨道停在旧屏上（同一帧，不闪）
-  const W = screens.getBoundingClientRect().width;
-  setRev(from === 'music'); trackAt(posOf(from, W));
 }
 // 把手的读屏名 / 悬停提示（N1 第 2 条）：怎么用 + 快捷键；配乐屏把手上挂着"组排未读"线结时，一并说明
 let unread = false;
@@ -599,26 +586,19 @@ NAV.go = (to, how = 'click', opts = {}) => {
   // WS1：完整剪刀档的划线 / 横扫剪开的是整页本身——整页留着，剪完再关；其它入口（点击、战报跳转、键盘）先瞬时关页面，转场在看得见的下层上播
   const sw = swOpen() && (how === 'swipe' || how === 'wheel' || how === 'drag') && tier === 'full' && to !== NAV.page;
   if (swOpen() && !sw) { finishJob(); SW.close({instant: true}); if (to === NAV.page) { dropGest(opts); return; } }
-  // Tester 8（SKILL §3.4）：打断一个正在移动轨道的转场时，从当前位置转向，不先跳到终态（r1 会整屏闪一帧）
-  const midPx = job && job.moves ? trackPx() : null, midRev = rev;
+  // Tester 8（SKILL §3.4）/ R-007 PR C：打断一次"先退后进"时，从当时看得见的那一屏、当时的透明度接着退（不先跳到终态再从 1 退）
+  const midSwap = job && job.swap ? job.swap() : null;
   finishJob();
   if (to === NAV.page) { dropGest(opts); return; }
   const from = NAV.page;
-  const W = screens.getBoundingClientRect().width;
-  const mid = midPx != null && Math.abs(midPx - ((from === 'party') !== midRev ? W : 0)) > .5 ? midPx : null;
-  if (mid != null && tier === 'full') tier = 'click';    // 布已经滑开一半：反向时不再剪一刀，按点击档从当前位置滑回
+  if (midSwap && tier === 'full') tier = 'click';    // 转场进行中反向：不再剪一刀，按点击档先退后进
   NAV.lastTier = tier;
   commitPage(to, how);
   const G = opts.gest;
   if (tier !== 'full' && G) fadeStage(G.st, tier === 'off' ? 0 : tier === 'click' ? D.fold : D.lite);   // 不出剪刀的档：粉笔线自己淡掉
   if (tier === 'off' || !layer()) { settleTrack(); handleReset(from); handleReset(to); focusAfter(to, opts); return; }
-  if (tier === 'fade' || tier === 'lite') { if (mid != null) { setRev(midRev); trackAt(mid); } return fadeSwitch(from, to, tier === 'lite' ? D.lite : D.fast, opts); }
-  if (tier === 'click') {
-    // finishJob 刚把轨道放到终态：同一帧放回当前位置（和当时的顺序），不闪；否则新屏排到左半，从左往右滑进来
-    if (mid != null) { setRev(midRev); trackAt(mid); } else startLeft(from);
-    const px0 = mid != null ? mid : posOf(from, W);
-    return clickSwitch(from, to, posOf(to, W) > px0 ? 1 : -1, opts, px0);
-  }
+  // R-007 PR C：点击档（第 2 次起的点击、页签）、键盘、lite 一律"先退后进"（swapSwitch）；剪刀档（拖动 / 横扫 / 启动后第一次点击）不变
+  if (tier === 'fade' || tier === 'lite' || tier === 'click') return swapSwitch(from, to, opts, midSwap ? (midSwap.page === from ? midSwap.op : 0) : 1);
   const g = G && G.g ? G.g : geo();
   return cutAlong(from, to, G && G.st && G.st.path ? G.st.path : synthPath(g, opts.y), {g, st: G && G.st, th: G ? G.th : null, sw, opts});
 };
@@ -631,43 +611,34 @@ function synthPath(g, y) {
   return pathOf(pts, g);
 }
 
-// lite / 快捷键：先出后进（分镜 8.1 lite 行；R5 / N14：任何一帧都不叠印）。总长 = --d-lite（lite）或 --d-fast（快捷键）；
-// 旧屏 --d-anticip --ease-exit 退场，新屏用剩下的时间 --ease-out 进场。没有位移、没有剪刀；布片直接到位。
-// 从半路打断进来时，退场的是当时看得见的画面（轨道停在原处），换场时才放到终态
-function fadeSwitch(from, to, total, opts) {
-  const a = scr[from], b = scr[to], out = D.anticip;
-  a.style.opacity = 1; b.style.opacity = 0;
-  let swapped = false;
-  const swap = () => { if (swapped) return; swapped = true; settleTrack(); };
-  runJob(total, tt => {
-    if (tt < out) a.style.opacity = (1 - E.exit(tt / out)).toFixed(3);
-    else { swap(); a.style.opacity = ''; b.style.opacity = E.out((tt - out) / (total - out)).toFixed(3); }
-  }, () => { swap(); a.style.opacity = ''; b.style.opacity = ''; handleReset(from); handleReset(to); focusAfter(to, opts); });
-}
-
-// 点把手（启动后第一次之后；分镜 r3.1 §8.2）、10 秒内第 3 次起、半路反向：没有剪刀。
-// 轨道 --d-slow --ease-sew；接缝的旧布一侧带蕾丝，最后 --d-fold 淡出；新把手 --d-fold 缝入
-function seamStage(g, dr) {
-  const root = sv('g', {class: 'nav-cut'}, layer()), lace = sv('g', {}, root);
-  sv('path', {d: lacePath(g.H, -dr), style: 'fill:var(--lace);stroke:var(--lace)', 'fill-opacity': .22, 'stroke-opacity': .75, 'stroke-width': .8}, lace);
-  sv('line', {x1: 0, y1: 0, x2: 0, y2: g.H, style: 'stroke:var(--lace)', 'stroke-width': 1}, lace);
-  return {paint(bx, op) { lace.setAttribute('transform', `translate(${(g.L + bx - dr * 1.5).toFixed(2)} ${g.T})`); lace.setAttribute('opacity', op.toFixed(3)); },
-          remove() { root.remove(); }};
-}
-function clickSwitch(from, to, dr, opts, px0) {
-  const g = geo(), dur = D.slow, target = posOf(to, g.W);
-  const st = seamStage(g, dr);
-  track.style.willChange = 'transform';
-  handleSew(to, 0);
-  const h0 = +(handleOf(from).style.opacity || 1);
-  runJob(dur, tt => {
-    const k = E.sew(tt / dur), px = lerp(px0, target, k), bx = g.W - px;
-    trackAt(px);
-    st.paint(bx, 1 - seg(tt, dur - D.fold, dur, E.out));
-    handleOf(from).style.opacity = (h0 * (1 - seg(tt, 0, D.anticip, E.out))).toFixed(3);
-    handleSew(to, seg(tt, dur - D.fold, dur));
-    NAV.lastFrame = {t: tt, bx, track: px / g.W * 100, op: 0, scissors: 0};
-  }, () => { st.remove(); settleTrack(); handleReset(from); handleReset(to); focusAfter(to, opts); }, true);
+// R-007 PR C（V4.1 §7，LANDING-PLAN C 节）：切页先退后进。点击档 / 键盘 / lite 都走这里，剪刀档（cutAlong）不变。
+//   0 → --d-exit-page：旧屏 --ease-exit 退（opacity → 0；full 另向反方向移 10px）
+//   --d-enter-page-delay → +--d-enter-page：新屏 --ease-out 进（opacity 0 → 1；full 另从 16px 外移入）；lite 只有透明度、进场 --d-lite
+//   进场开始时旧屏已走完 90 / 110，透明度 ≈ .49；新屏第一次 > .05 时旧屏 < .45——两屏的字从不同时 > .5（tests/ui/test_c_motion.py 逐 16ms 帧量）。
+// 轨道一开始就放到终态（静止顺序），旧屏用反向的 translateX 留在原处，所以 90–110ms 两屏能同时在视口里；退完 visibility:hidden，收尾清掉行内样式。
+// 只写 opacity / transform（两屏各一个合成层，will-change 只在转场期间）。o0 = 打断时旧屏当时的透明度（从那里接着退）。
+function swapSwitch(from, to, opts, o0 = 1) {
+  const a = scr[from], b = scr[to], lite = lvl() === 'lite';
+  const W = screens.getBoundingClientRect().width, dir = to === 'party' ? 1 : -1;
+  settleTrack();
+  const comp = dir * W, out = D.exitPage, delay = D.enterPageDelay, enter = lite ? D.lite : D.enterPage;
+  const dxOut = lite ? 0 : -10 * dir, dxIn = lite ? 0 : 16 * dir;
+  a.style.willChange = b.style.willChange = 'opacity, transform';
+  const paint = tt => {
+    const ko = E.exit(Math.min(1, tt / out)), ki = E.out(clamp((tt - delay) / enter, 0, 1));
+    if (tt < out) { a.style.visibility = ''; a.style.opacity = (o0 * (1 - ko)).toFixed(3); a.style.transform = `translateX(${(comp + dxOut * ko).toFixed(2)}px)`; }
+    else { a.style.opacity = 0; a.style.visibility = 'hidden'; }
+    b.style.opacity = ki.toFixed(3); b.style.transform = dxIn ? `translateX(${(dxIn * (1 - ki)).toFixed(2)}px)` : '';
+    NAV.lastFrame = {t: tt, out: +a.style.opacity, in: ki, scissors: 0};
+  };
+  paint(0);
+  const j = runJob(delay + enter, paint, () => {
+    for (const s of [a, b]) { s.style.opacity = ''; s.style.transform = ''; s.style.visibility = ''; s.style.willChange = ''; }
+    handleReset(from); handleReset(to); focusAfter(to, opts);
+  });
+  j.swap = () => { const ob = +b.style.opacity, oa = a.style.visibility === 'hidden' ? 0 : +a.style.opacity;
+    return ob >= oa ? {page: to, op: ob} : {page: from, op: oa}; };
+  return j;
 }
 
 // ---------- 划线（鼠标 / 笔 / 触摸） ----------
