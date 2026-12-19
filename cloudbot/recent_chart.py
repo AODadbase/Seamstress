@@ -20,9 +20,9 @@ TICKS = (4, 7, 10, 13, 16)
 PLOT = (40, 338, 46, 230)          # x0, x1, y0, y1（u）
 SEAM_X = 356
 RADAR = (453, 140, 54)             # cx, cy, R
-TX = {"zh": {"trend": "每局评分", "old": "较早", "new": "最近", "win": "胜", "lose": "负",
+TX = {"zh": {"trend": "每局评分", "new": "最新", "win": "胜", "lose": "负",
              "ma": "{k} 局平均", "overall": "综合", "partial": "已算 {a}/{b} 场"},
-      "en": {"trend": "Rating per game", "radar": "Average by dimension", "old": "older", "new": "latest", "win": "W",
+      "en": {"trend": "Rating per game", "radar": "Average by dimension", "new": "latest", "win": "W",
              "lose": "L", "ma": "{k}-game avg", "overall": "Overall", "partial": "{a}/{b} games so far"}}
 
 
@@ -71,8 +71,8 @@ def _render(series: list, lang: str, partial) -> bytes | None:
         cv.text(x0 - 8, y, f"{t}", xs, muted, "num", 500, anchor="r")
     n = max((len(s["games"]) for s in series), default=0)
     step = (x1 - x0) / max(1, n - 1) if n > 1 else 0
-    xat = (lambda i: x0 + i * step) if n > 1 else (lambda i: (x0 + x1) / 2)
-    r = 3.4 if n <= 30 else 2.6
+    xat = (lambda i: x0 + i * step) if n > 1 else (lambda i: x1)          # 只有一局：放在右端（"最新"那头）
+    r = 3.4 if n <= 30 else 2.8
     face = cv.c("bg")
     for s in series:
         col = cv.c(s.get("color") or "gwen_hi")
@@ -83,8 +83,7 @@ def _render(series: list, lang: str, partial) -> bytes | None:
         if len(pts) >= MA_MIN:
             ma = moving_avg([score8.disp(g["total"]) for g in s["games"] if g.get("total") is not None])
             mpts = [(p[0], _y(v)) for p, v in zip(pts, ma)]
-            for a, b in zip(mpts, mpts[1:]):
-                cv.line(a[0], a[1], b[0], b[1], C._mix(col, .9, face), 2.4, dash=(6, 4))
+            C._dash_path(cv, mpts, C._mix(col, .9, face), 2.4, (6, 4))      # 整条线一个虚线节奏（逐段画会每段重新起头，看着断断续续）
         for x, y, win in pts:
             if win:
                 cv.dot(x, y, r, col)

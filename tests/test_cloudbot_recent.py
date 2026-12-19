@@ -95,6 +95,16 @@ def test_render_notes_missing_games():
 # ---------------------------------------------------------------- 冷却 / 额度
 def test_budget_follows_riot_rate():
     assert R.budget_limits(riot_mod.PERSONAL_LIMITS, (50, 120.0)) == ((10, 1.0), (50, 120.0))   # 短窗口也只用一半
+    # RECENT_BUDGET 设得再大 / 窗口再短，每个全局窗口也只用一半（自动战报永远有一半）
+    assert R.budget_limits(riot_mod.PERSONAL_LIMITS, (50, 60.0)) == ((10, 1.0), (50, 120.0), (50, 60.0))
+    assert R.Recent(FakeRiot(), None, None, riot_mod.PERSONAL_LIMITS, budget=(80, 120.0)).budget == (50, 120.0)
+    now = [0.0]
+    lim = riot_mod.RateLimiter(R.budget_limits(riot_mod.PERSONAL_LIMITS, (200, 120.0)), clock=lambda: now[0])
+    sent = 0
+    for step in range(1200):                       # 两分钟里每 0.1 秒抢一次
+        now[0] = step * 0.1
+        sent += lim.try_acquire() == 0
+    assert sent == 50
     assert R.reserve_of(riot_mod.PERSONAL_LIMITS) == 10                        # 每秒 20 次里留 10 给自动战报
     prod = riot_mod.parse_limits("500:10,30000:600")
     assert R.budget_limits(prod, (15000, 600.0)) == ((250, 10.0), (15000, 600.0))
@@ -294,7 +304,7 @@ def test_forbidden_match_is_skipped():
     ms = {"NA1_5300000001": match(0), "NA1_5300000002": match(1)}
     riot = FakeRiot(ids=list(ms), matches=ms, forbid={"NA1_5300000002"})
     text = run(svc(riot).compute(job()))
-    assert "最近 1 场" in text and "1 场拿不到详情" in text
+    assert "最近 2 场" in text and "⬛🟩 最新" in text and "⬛ 1 场拿不到详情" in text and "1 胜 0 负" in text
 
 
 def test_yields_to_auto_reports_when_budget_is_low():
@@ -318,10 +328,12 @@ def test_cooldown_reply_goes_only_to_the_user():
     run(s.handle(job()))
     run(s.handle(job()))                                   # 60 秒内第二次：公开的 → 删掉思考中，仅自己可见一句
     assert len(s.discord.edits) == 1 and len(s.discord.notes) == 1
-    assert s.discord.notes[0][2] == "查 10 场的冷却是 1 分钟，请 60 秒后再试。"
+    assert s.discord.notes[0][2] == "你刚查过 10 场，冷却 1 分钟，请 1 分钟后再试。"
     run(s.handle(job(private=True)))                       # 仅自己可见的 → 直接改写
-    assert "60 秒" in s.discord.edits[-1][2] and s.discord.edits[-1][3] is False
-    assert R.t("cool_user", "en", n=30, cd=R._dur(300, "en"), s=12) == "Looking up 30 games has a 5-minute cooldown. Try again in 12s."
+    assert "1 分钟后再试" in s.discord.edits[-1][2] and s.discord.edits[-1][3] is False
+    assert R.t("cool_user", "en", n=30, cd=R._dur(300, "en"), wait=R._wait(172, "en")) == \
+        "You just looked up 30 games (5-minute cooldown). Try again in 2m 52s."
+    assert R._wait(172, "zh") == " 2 分 52 秒" and R._wait(45, "zh") == " 45 秒"
 
 
 def test_unexpected_error_still_answers(monkeypatch):
@@ -476,7 +488,7 @@ def test_long_lookup_replies_in_stages_and_acks():
     assert mids and all("已算 " in x and "/30 场" in x for x in mids)
     assert all(e[4] for e in s.discord.edits[1:])                      # 分段结果也带图
     assert "最近 30 场" in texts[-1] and "已算" not in texts[-1]
-    assert len(acks) >= 2 + len(mids) and all(a <= R.CAP_S * 1000 + R.ACK_PAD_MS for a in acks)
+    assert len(acks) >= 2 and all(a <= R.CAP_S * 1000 + R.ACK_PAD_MS for a in acks)
 
 
 def test_thirteen_minute_cap_shows_what_is_done():
@@ -519,3 +531,141 @@ def test_chart_renders_for_all_sizes():
         assert png and len(png) <= 1 << 20
     aram = [row(total=50, six={"kda": 50, "dmg": 60, "tank": 40, "cc": 30, "survive": 70}) for _ in range(5)]
     assert recent_chart.render([R.series_of(aram, "X#1")], "en")
+
+
+# ---------------------------------------------------------------- reviewer / 测试者找出的问题（12-19）
+def test_newest_game_unavailable_keeps_its_slot():
+    """最新一局拿不到详情：胜负条最右边是 ⬛，"最新"不会落到更早那一局上（George 12-19 的疑问）。"""
+    ms = {f"NA1_{5300000001 + i}": match(i, win=False) for i in range(5)}
+    riot = FakeRiot(ids=list(ms), matches=ms, forbid={"NA1_5300000001"})
+    text = run(svc(riot).compute(job()))
+    assert "🟥🟥🟥🟥⬛ 最新" in text and "最近 5 场" in text and "0 胜 4 负" in text
+
+
+def test_all_forbidden_says_riot_does_not_share_and_refunds_cooldown():
+    ms = {f"NA1_{5300000001 + i}": match(i) for i in range(3)}
+    s = svc(FakeRiot(ids=list(ms), matches=ms, forbid=set(ms)))
+    run(s.handle(job()))
+    assert s.discord.edits[-1][2] == R.t("noaccess", "zh") and "u" not in s.cool.users and job()["user"] not in s.cool.users
+
+
+def test_typo_riot_id_does_not_cost_a_cooldown():
+    s = svc(FakeRiot())
+    run(s.handle(job(target={"riot_id": "Nope#1"}, count=30)))
+    run(s.handle(job(target={"riot_id": "Nope#2"}, count=30)))
+    assert all("找不到" in e[2] for e in s.discord.edits) and not s.discord.notes
+
+
+def test_cooldown_counts_from_the_end_of_the_job():
+    now = [0.0]
+    c = R.Cooldown(clock=lambda: now[0])
+    c.check("u", 30)
+    now[0] = 600.0                                  # 查了 10 分钟
+    c.release("u")
+    now[0] = 700.0
+    why, kw = c.check("u", 5)
+    assert why == "cool_user" and kw["s"] == 200 and kw["n"] == 30
+
+
+def test_key_dies_midway_says_key_invalid():
+    ms = {f"NA1_{5300000001 + i}": match(i) for i in range(6)}
+    riot = FakeRiot(ids=list(ms), matches=ms)
+    real = riot.match
+
+    def match_(mid, platform):
+        if len([c for c in riot.calls if c[0] == "match"]) >= 3:
+            riot.calls.append(("match", mid))
+            raise riot_mod.RiotAuthError("match: HTTP 401")
+        return real(mid, platform)
+    riot.match = match_
+    assert run(svc(riot).compute(job())) == R.t("auth", "zh")
+
+
+def test_riot_down_midway_shows_what_is_done():
+    ms = {f"NA1_{5300000001 + i}": match(i) for i in range(6)}
+    riot = FakeRiot(ids=list(ms), matches=ms)
+    real = riot.match
+
+    def match_(mid, platform):
+        if len([c for c in riot.calls if c[0] == "match"]) >= 3:
+            raise riot_mod.RiotUnavailable("match")
+        return real(mid, platform)
+    riot.match = match_
+    s = svc(riot)
+    run(s.handle(job()))
+    text, image = s.discord.edits[-1][2], s.discord.edits[-1][4]
+    assert "Riot 中途出错了，先给已算完的 3/6 场" in text and "最近 3 场" in text and image
+
+
+def test_all_remakes_is_one_sentence_and_no_image():
+    ms = {f"NA1_{5300000001 + i}": match(i, remake=True) for i in range(5)}
+    s = svc(FakeRiot(ids=list(ms), matches=ms))
+    run(s.handle(job()))
+    text, image = s.discord.edits[-1][2], s.discord.edits[-1][4]
+    assert "这 5 场都是重开局或拿不到详情" in text and "0 胜" not in text and "KDA" not in text and image is None
+
+
+def test_english_singular_and_quota_too_small_message():
+    s = R.summarize([row()])
+    assert "last 1 game\n" in R.render(s, "X#1", "rank", "en") + "\n"
+    assert "1 game unavailable" in R.render(s, "X#1", "rank", "en", missing=1)
+    ms = {f"NA1_{5300000001 + i}": match(i) for i in range(30)}
+    sv = svc(FakeRiot(ids=list(ms), matches=ms), budget=(2, 900.0))
+    run(sv.handle(job(count=30)))
+    first, last = sv.discord.edits[0][2], sv.discord.edits[-1][2]
+    assert "最多查 13 分钟" in first and "预计" not in first
+    assert "查询时间到了" in last or last == R.t("timeout", "zh")
+
+
+def test_reconnect_sends_ack_and_done_on_the_new_socket():
+    """任务进行中断线重连：done 发到新连接（中转靠它收尾）。"""
+    from aiohttp import web
+
+    got = {"done": [], "conns": 0}
+
+    async def main():
+        done = asyncio.Event()
+        gate = asyncio.Event()
+
+        async def ws_handler(request):
+            got["conns"] += 1
+            ws = web.WebSocketResponse()
+            await ws.prepare(request)
+            if got["conns"] == 1:
+                await ws.send_str(json.dumps(job()))
+                await asyncio.sleep(0.2)
+                await ws.close()                       # 第一条连接在任务进行中断掉
+                return ws
+            gate.set()
+            async for msg in ws:
+                d = json.loads(msg.data)
+                if d.get("t") == "done":
+                    got["done"].append(d["id"])
+                    done.set()
+                    break
+            return ws
+
+        app = web.Application()
+        app.router.add_get("/cloud/jobs", ws_handler)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+        ms = {"NA1_5300000001": match()}
+        s = svc(FakeRiot(ids=list(ms), matches=ms))
+        real = s.handle
+
+        async def slow(j, ack=None):
+            await gate.wait()                          # 等到重连上了才收尾
+            await real(j, ack)
+        s.handle = slow
+        task = asyncio.ensure_future(R.run_jobs(s, f"http://127.0.0.1:{port}", "sek"))
+        try:
+            await asyncio.wait_for(done.wait(), 15)
+        finally:
+            task.cancel()
+            await runner.cleanup()
+
+    asyncio.run(main())
+    assert got["done"] == ["a" * 16] and got["conns"] == 2

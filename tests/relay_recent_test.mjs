@@ -204,9 +204,28 @@ await t("socket_close_fails_pending_jobs", async () => {
   const ws = server(env);
   ws.closed = 1006;
   await jobsObj(env).obj.webSocketClose(ws);
+  ok(!calls.some(c => c.url.includes("/webhooks/")), "no failure right away: the bot may reconnect");
+  ok(timers.size === 1 && [...timers.values()][0].ms === 90000, "90 s reconnect grace");
+  await fireTimers();
   const edit = calls.find(c => c.url.includes("/webhooks/") && c.method === "PATCH");
   ok(edit && JSON.parse(edit.body).content.includes("disconnected"), JSON.stringify(calls));
   ok(timers.size === 0, "timer cleared");
+});
+
+await t("reconnected_bot_can_still_finish_the_job", async () => {
+  const env = ENV();
+  await link(env, USER, {puuid: "p1", region: "na1", riot_id: "Sona#NA1"});
+  await connect(env);
+  await interact(env, recent({mode: "rank", count: 30}));
+  const ws = server(env), id = ws.sent[0].id;
+  ws.closed = 1006;
+  await jobsObj(env).obj.webSocketClose(ws);
+  await connect(env);
+  await jobsObj(env).obj.webSocketMessage(server(env), JSON.stringify({t: "ack", id, ms: 180000}));
+  ok(Math.abs([...timers.values()][0].ms - 180000) < 1000, "ack on the new socket extends again");
+  await jobsObj(env).obj.webSocketMessage(server(env), JSON.stringify({t: "done", id}));
+  await fireTimers();
+  ok(!calls.some(c => c.url.includes("/webhooks/")), "no failure edit");
 });
 
 await t("ping_gets_pong", async () => {
