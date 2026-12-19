@@ -255,9 +255,9 @@ def test_breath_stops_off_screen(env):
 
 
 # ---------------- 5. 场景卡到右栏的连线 ----------------
-LINK = """() => { const g = document.querySelector('.mo-layer .ms-link'); if (!g) return null; const r = g.querySelector('clipPath rect');
-  return {op: +(g.getAttribute('opacity') ?? 1), w: +r.getAttribute('width'), end: +g.querySelector(':scope > rect').getAttribute('opacity'),
-          d: g.querySelector('path').getAttribute('d'), dash: g.querySelector('path').getAttribute('stroke-dasharray')}; }"""
+LINK = """() => { const g = document.querySelector('.mo-layer .ms-link'); if (!g) return null;
+  return {op: +(g.getAttribute('opacity') ?? 1), w: +g.dataset.k, end: +g.querySelector(':scope > rect').getAttribute('opacity'),
+          d: g.querySelector('.ms-link-path').getAttribute('d'), dash: g.querySelector('.ms-link-path').getAttribute('stroke-dasharray'), card: g.dataset.card}; }"""
 
 
 def test_link_from_card_to_rail_full(env):
@@ -266,21 +266,23 @@ def test_link_from_card_to_rail_full(env):
     manual(P); P.js(OWN)
     st["data"].update(playing="dragon", track="Song 1")
     P.js(FEED, st["data"])
-    D = P.js("() => ({link: MO.D.link, rev: MO.D.linkReveal, fast: MO.D.fast})")
-    fr = frames(P, LINK, D["link"] // 16 + 2)
-    assert fr[0] and fr[0]["dash"] == "3 2.4"
+    D = P.js("() => ({link: MO.D.link, rev: MO.D.linkReveal, fast: MO.D.fast, ant: MO.D.anticip})")
+    fr = frames(P, LINK, (D["ant"] + D["link"]) // 16 + 2)
+    assert fr[0] and fr[0]["dash"] == "3 2.4" and fr[0]["card"] == "card-dragon"
     card = P.js("() => document.querySelector('#card-dragon').getBoundingClientRect().toJSON()")
     title = P.js("() => document.querySelector('#mstrip .ms-title').getBoundingClientRect().toJSON()")
-    x1, y1 = [float(v) for v in fr[0]["d"][1:].split(" C")[0].split(" ")]
+    x1, y1 = [float(v) for v in fr[0]["d"][1:].split(" L")[0].split(" ")]
     assert abs(x1 - card["right"]) < 1 and abs(y1 - (card["top"] + card["height"] / 2)) < 1
     assert fr[0]["d"].endswith(f"{title['left'] - 10:.1f} {title['top'] + min(title['height'], 40) / 2:.1f}")
-    live = [f for f in fr if f]
+    a = D["ant"] // 16                                                   # 高亮先换：线晚 --d-anticip 才出发
+    assert all(f["op"] == 0 for f in fr[:a + 1]) and fr[a + 1]["op"] > .99
+    live = [f for f in fr[a + 1:] if f]
     ws = [f["w"] for f in live]
-    assert all(b >= a for a, b in zip(ws, ws[1:])) and ws[0] < 5
+    assert all(y >= x - 1e-6 for x, y in zip(ws, ws[1:])) and ws[0] < .1
     k = D["rev"] // 16
-    assert ws[k + 1] == ws[-1] and ws[k - 2] < ws[-1]                    # --d-link-reveal 揭开
-    assert live[k - 1]["end"] == 0 and live[(D["rev"] + D["fast"]) // 16 + 1]["end"] > .99   # 终点方块线到了才出现（淡入，不弹）
-    assert live[int(D["link"] * .6) // 16]["op"] > .99 and live[-1]["op"] < .1
+    assert ws[k] > .999 and ws[k - 3] < .99                              # --d-link-reveal 沿路径揭开
+    assert live[k - 1]["end"] == 0 and live[(D["rev"] + D["fast"]) // 16]["end"] > .99   # 终点方块线到了才出现（淡入，不弹）
+    assert live[int(D["link"] * .6) // 16 - 1]["op"] > .99 and live[-1]["op"] < .1
     assert fr[-1] is None                                                 # --d-link 后整条拿掉
     P.close()
 
@@ -302,8 +304,8 @@ def test_link_lite_opacity_only_off_none(env):
     manual(P); P.js(OWN)
     st["data"].update(playing="dragon", track="Song 1")
     P.js(FEED, st["data"])
-    fr = [f for f in frames(P, LINK, 72) if f]
-    assert len({f["w"] for f in fr}) == 1                                 # 不揭开
+    fr = [f for f in frames(P, LINK, 76) if f and f["op"] > 0]
+    assert len({f["w"] for f in fr}) == 1 and fr[0]["w"] == 1             # 不揭开
     assert fr[0]["op"] < .2 and max(f["op"] for f in fr) == 1 and fr[-1]["op"] < .2
     P.close()
     P, _ = open_page(env, motion="off", state=st)
@@ -485,4 +487,295 @@ def test_hidden_window_stops_lite_loop(env):
     b = P.js("() => MUSIC._WV.draws")
     P.p.wait_for_timeout(500)
     assert P.js("() => MUSIC._WV.draws") == b
+    P.close()
+
+
+# ================= PM 裁定（RULING-prC）补的用例 =================
+# ---------------- A. 连线不压字：最坏情况（第一列 / 最下面一行 / 被点的卡一半滚出视口）× 1440、1920 ----------------
+# 路径上每 2px 取一个点（线宽 1.5，取半宽 + 1px 余量），不得落进任何文字（Range 量出来的字形框）或按钮的矩形；
+# 文字范围：卡片区全部卡片（含被点的卡自己）、分组标题、右栏主角条。路径也不得跑出卡片区可视范围 / 右栏（不压顶栏、底栏）。
+CROSS = """() => { const path = document.querySelector('.mo-layer .ms-link .ms-link-path'); if (!path) return {none: true};
+  const rects = [], add = (r, what) => { if (r.width > 0 && r.height > 0) rects.push([r.left - 1.75, r.top - 1.75, r.right + 1.75, r.bottom + 1.75, what]); };
+  for (const root of [document.querySelector('#groups'), document.querySelector('#mstrip')]) {
+    const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = tw.nextNode(); n; n = tw.nextNode()) { if (!n.textContent.trim()) continue; const e = n.parentElement;
+      if (!e.getClientRects().length || getComputedStyle(e).visibility === 'hidden' || e.closest('.ms-ghost')) continue;
+      const r = document.createRange(); r.selectNodeContents(n); for (const q of r.getClientRects()) add(q, n.textContent.trim().slice(0, 12)); }
+    for (const b of root.querySelectorAll('button, [role=button], input')) if (b.getClientRects().length) add(b.getBoundingClientRect(), 'btn:' + (b.className || b.tagName)); }
+  const box = document.querySelector('#groups').getBoundingClientRect(), rail = document.querySelector('#rail').getBoundingClientRect();
+  const L = path.getTotalLength(), hit = [], out = [];
+  for (let s = 0; s <= L; s += 2) { const p = path.getPointAtLength(s);
+    for (const [a, b, c, d, w] of rects) if (p.x > a && p.x < c && p.y > b && p.y < d) hit.push([Math.round(p.x), Math.round(p.y), w]);
+    const inBox = p.x >= box.left && p.x <= box.right + 1 && p.y >= box.top && p.y <= box.bottom, inRail = p.x >= rail.left - 1 && p.x <= rail.right && p.y >= rail.top && p.y <= rail.bottom;
+    if (!inBox && !inRail) out.push([Math.round(p.x), Math.round(p.y)]); }
+  return {hit: hit.slice(0, 5), out: out.slice(0, 5), n: rects.length, len: L}; }"""
+# 把卡片区滚到指定样子，返回 [被点的卡, 可见比例]。half_*：按 DOM 顺序找第一张"右边同一行还有卡"、并且滚得到"中线正好压在可视区上 / 下沿"的卡
+SCROLL = """([id, how]) => { const g = document.querySelector('#groups'), max = g.scrollHeight - g.clientHeight, cards = [...g.querySelectorAll('.card')];
+  const vis = c => { const r = c.getBoundingClientRect(), b = g.getBoundingClientRect(); return Math.max(0, Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top)) / r.height; };
+  if (how === 'bottom') g.scrollTop = max;
+  if (how.startsWith('half')) {
+    g.scrollTop = 0; const b = g.getBoundingClientRect();
+    const need = c => { const r = c.getBoundingClientRect(); return how === 'half_bottom' ? r.top + r.height / 2 - b.bottom : r.top + r.height / 2 - b.top; };
+    const right = c => cards.some(d => d !== c && Math.abs(d.getBoundingClientRect().top - c.getBoundingClientRect().top) < 1 && d.getBoundingClientRect().left > c.getBoundingClientRect().left);
+    const c = cards.find(c => c.id !== 'card-lobby' && right(c) && need(c) >= 0 && need(c) <= max);
+    if (!c) return [null, 0];
+    id = c.id.slice(5); g.scrollTop = need(c);
+  }
+  return [id, vis(document.querySelector('#card-' + id))]; }"""
+# 22 张（团战时刻里多 8 张自定义场景）：1920×1080 下 14 张卡只能滚 87px，滚不出"半张卡"，最坏情况用这一份
+MOMENTS22 = copy.deepcopy(MOMENTS14)
+MOMENTS22["data"][2]["items"] += [dict(MOMENTS22["data"][2]["items"][0], id=f"custom_{i}") for i in range(1, 9)]
+WORST = [  # (名字, 被点的卡, 怎么滚, 可见比例范围)
+    ("first_col", "first_blood", "none", (.99, 1.01)),       # 第一列、右边有整行卡
+    ("bottom_row", "victory", "bottom", (.99, 1.01)),          # 最下面一行的第一列（滚到底）
+    ("half_bottom", None, "half_bottom", (.45, .55)),          # 一半滚出下沿
+    ("half_top", None, "half_top", (.45, .55)),                # 一半滚出上沿
+]
+
+
+@pytest.mark.parametrize("wh", [(1440, 900), (1920, 1080)], ids=["1440", "1920"])
+@pytest.mark.parametrize("case", WORST, ids=[c[0] for c in WORST])
+def test_link_never_crosses_text(env, wh, case):
+    name, target, how, vis = case
+    st = playing("lobby", game=True)
+    P, _ = open_page(env, w=wh[0], h=wh[1], motion="full", state=st, moments=MOMENTS22)
+    manual(P); P.js(OWN)
+    target, k = P.js(SCROLL, [target, how])
+    assert target and vis[0] <= k <= vis[1], (name, target, k)
+    st["data"].update(playing=target, track="Song 1")
+    P.js(FEED, st["data"])
+    D = P.js("() => MO.D.anticip + MO.D.linkReveal + MO.D.fast")
+    P.adv(D)
+    r = P.js(CROSS)
+    assert not r.get("none"), (name, "没画线")
+    assert r["n"] > 40 and r["len"] > 100, r
+    assert r["hit"] == [] and r["out"] == [], (name, wh, r)
+    assert P.js(LINK)["card"] == "card-" + target
+    P.close()
+
+
+# ---------------- B. 因果：连线出发的卡 = 当前高亮的卡；旧卡高亮 / 进度线先退，新卡同时亮起，然后连线，最后歌名揭开 ----------------
+CAUSE = """([old, nu]) => { const o = document.querySelector('#card-' + old), n = document.querySelector('#card-' + nu), g = document.querySelector('.mo-layer .ms-link');
+  const t = document.querySelector('#mstrip .ms-title'), act = [...document.querySelectorAll('#groups .card.active')].map(c => c.id);
+  const path = g && g.querySelector('.ms-link-path'), p0 = path ? path.getPointAtLength(0) : null, src = p0 ? [...document.querySelectorAll('#groups .card')].find(c => {
+    const r = c.getBoundingClientRect(); return Math.abs(p0.x - r.right) < 1 && p0.y > r.top && p0.y < r.bottom; }) : null;
+  return {act, linkOp: g ? +g.getAttribute('opacity') : 0, src: src ? src.id : null, data: g ? g.dataset.card : null,
+          oldProg: +getComputedStyle(o.querySelector('.prog')).opacity, oldShadow: getComputedStyle(o).boxShadow, newProg: +getComputedStyle(n.querySelector('.prog')).opacity,
+          title: +getComputedStyle(t).opacity}; }"""
+
+
+@pytest.mark.parametrize("feed", ["poll_order", "music_only"])
+def test_link_source_is_highlighted_card_frame_by_frame(env, feed):
+    """poll_order = 和 index.html 轮询同序（先 markActive 再 MUSIC.onState）；music_only = 只喂 MUSIC.onState（之前截图里的情形）：两种都必须对。"""
+    st = playing("dragon", game=True)
+    P, _ = open_page(env, w=1920, h=1080, motion="full", state=st, moments=MOMENTS14)
+    manual(P); P.js(OWN)
+    P.p.wait_for_function("() => document.querySelector('#card-dragon').classList.contains('active')")
+    st["data"].update(playing="baron", track="Baron Theme")
+    if feed == "poll_order":
+        P.js("(d) => { playing = d.playing; markActive(); window.__os(d); document.getAnimations().forEach(a => a.pause()); }", st["data"])
+    else:
+        P.js(FEED, st["data"])
+    D = P.js("() => ({ant: MO.D.anticip, bar: MO.D.exitBar, td: MO.D.enterTitleDelay, link: MO.D.link})")
+    fr = frames(P, CAUSE, (D["ant"] + D["link"]) // 16, step=16) if False else [P.js(CAUSE, ["dragon", "baron"])]
+    for _ in range((D["ant"] + D["link"]) // 16):
+        P.adv(16, 16)
+        fr.append(P.js(CAUSE, ["dragon", "baron"]))
+    for i, f in enumerate(fr):
+        assert f["act"] == ["card-baron"], (i * 16, f)                       # 第 0 帧起：只有新卡高亮
+        if f["linkOp"] > 0:
+            assert f["src"] == "card-baron" == f["data"], (i * 16, f)       # 每一帧：线从当前高亮的卡出发
+    t_link = next(i for i, f in enumerate(fr) if f["linkOp"] > 0) * 16
+    t_title = next(i for i, f in enumerate(fr) if f["title"] > .05) * 16
+    t_old = next(i for i, f in enumerate(fr) if f["oldProg"] == 0 and f["oldShadow"] == "none") * 16
+    assert fr[0]["oldProg"] > .8 and fr[1]["oldProg"] < fr[0]["oldProg"]     # 旧卡进度线第 0 帧起就在退
+    assert t_old <= D["bar"] + 16, t_old                                     # 旧卡高亮 / 进度线 --d-exit-bar 内退完
+    assert D["ant"] <= t_link < t_title, (t_link, t_title)                   # 高亮先换 → 连线 → 歌名
+    assert t_old <= t_title, (t_old, t_title)
+    assert fr[t_link // 16]["oldProg"] < fr[0]["oldProg"]
+    assert max(f["newProg"] for f in fr) > .8
+    P.close()
+
+
+# ---------------- C. 事件触发 / 窗口不可见 / 1 秒内连换三次 ----------------
+HIDE = "(on) => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => on}); document.dispatchEvent(new Event('visibilitychange')); }"
+
+
+def test_event_scene_change_has_link_and_title_handoff(env):
+    """游戏里的换场景是事件（后端状态变了，index.html 轮询拿到），不是点击：同样有连线和歌名交接。真实轮询，不手动喂。"""
+    st = playing("rift", game=True, track="Rift Song")
+    P, _ = open_page(env, w=1440, h=900, motion="full", state=st, moments=MOMENTS14)
+    P.p.wait_for_timeout(300)
+    st["data"].update(playing="first_blood", track="First Blood Song")
+    P.p.wait_for_function("() => document.querySelector('.mo-layer .ms-link')", timeout=3000)
+    r = P.js("() => ({card: document.querySelector('.mo-layer .ms-link').dataset.card, act: [...document.querySelectorAll('#groups .card.active')].map(c => c.id),"
+             " ghost: (document.querySelector('#mstrip .ms-ghost') || {}).textContent, title: document.querySelector('#mstrip .ms-title').textContent})")
+    assert r == {"card": "card-first_blood", "act": ["card-first_blood"], "ghost": "Rift Song", "title": "First Blood Song"}, r
+    P.p.wait_for_function("() => document.querySelectorAll('.ms-link, .ms-ghost').length === 0 && !MUSIC._S.job", timeout=5000)
+    P.close()
+
+
+def test_hidden_window_queues_nothing_and_returns_to_end_state(env):
+    st = playing("rift", game=True, track="Rift Song")
+    P, _ = open_page(env, w=1440, h=900, motion="full", state=st, moments=MOMENTS14)
+    P.p.wait_for_timeout(300)
+    # ① 换场景进行到一半时窗口藏起来：直接到终态（线、旧歌名拿掉）
+    st["data"].update(playing="dragon", track="Dragon Song")
+    P.p.wait_for_function("() => document.querySelector('.mo-layer .ms-link')", timeout=3000)
+    P.js(HIDE, True)
+    assert P.js("() => [document.querySelectorAll('.ms-link, .ms-ghost').length, MUSIC._S.job]") == [0, None]
+    # ② 藏着的时候连来两次换场景：不排任何动画 / 过渡 / 时钟任务（共享时钟藏着时不走：①留下的两个已作废的订阅回来第一帧就退订，不算新排的）
+    mo0 = P.js("() => MO.activeCount()")
+    st["data"].update(playing="baron", track="Baron Song"); P.p.wait_for_timeout(600)
+    st["data"].update(playing="herald", track="Herald Song"); P.p.wait_for_timeout(600)
+    r = P.js("() => ({anims: document.getAnimations().length, nodes: document.querySelectorAll('.ms-link, .ms-ghost').length, mo: MO.activeCount(), job: MUSIC._S.job,"
+             " title: document.querySelector('#mstrip .ms-title').textContent, act: [...document.querySelectorAll('#groups .card.active')].map(c => c.id)})")
+    assert r == {"anims": 0, "nodes": 0, "mo": mo0, "job": None, "title": "Herald Song", "act": ["card-herald"]}, r
+    # ③ 回来：直接是终态，不补播
+    P.js(HIDE, False)
+    P.p.wait_for_timeout(50)
+    P.p.wait_for_function("() => MO.activeCount() === 0", timeout=3000)
+    r = P.js("() => ({link: document.querySelectorAll('.ms-link, .ms-ghost').length, job: MUSIC._S.job, tr: document.getAnimations().filter(a => a.effect && a.effect.target && a.effect.target.closest && a.effect.target.closest('#groups, #rail')).length,"
+             " op: +getComputedStyle(document.querySelector('#mstrip .ms-title')).opacity, shadow: getComputedStyle(document.querySelector('#card-dragon')).boxShadow})")
+    assert r == {"link": 0, "job": None, "tr": 0, "op": 1, "shadow": "none"}, r
+    P.close()
+
+
+def test_three_scene_changes_within_one_second(env):
+    """击杀接多杀：1 秒内三次换场景。不排队（任何时刻最多一条线、一份旧歌名），每次都从当时高亮的卡出发，最后停在正确的终态、没有残留。"""
+    st = playing("rift", game=True, track="S0")
+    P, _ = open_page(env, w=1920, h=1080, motion="full", state=st, moments=MOMENTS14)
+    manual(P); P.js(OWN)
+    P.p.wait_for_function("() => document.querySelector('#card-rift').classList.contains('active')")
+    seen = []
+    for i, sc in enumerate(["first_blood", "double_kill", "triple_kill"]):
+        st["data"].update(playing=sc, track=f"S{i + 1}")
+        P.js(FEED, st["data"])
+        for _ in range(20):                                          # 320ms 后下一次
+            r = P.js("() => ({links: [...document.querySelectorAll('.mo-layer .ms-link')].map(g => g.dataset.card), ghosts: document.querySelectorAll('#mstrip .ms-ghost').length,"
+                     " act: [...document.querySelectorAll('#groups .card.active')].map(c => c.id)})")
+            assert len(r["links"]) <= 1 and r["ghosts"] <= 1, r
+            assert r["act"] == ["card-" + sc] and all(x == "card-" + sc for x in r["links"]), r
+            seen += r["links"]
+            P.adv(16, 16)
+    assert {"card-first_blood", "card-double_kill", "card-triple_kill"} <= set(seen)
+    P.adv(1500)
+    r = P.js("""() => ({nodes: document.querySelectorAll('.ms-link, .ms-ghost, .ms-thread').length, job: MUSIC._S.job, title: document.querySelector('#mstrip .ms-title').textContent,
+        op: +getComputedStyle(document.querySelector('#mstrip .ms-title')).opacity, act: [...document.querySelectorAll('#groups .card.active')].map(c => c.id),
+        progs: [...document.querySelectorAll('#groups .card .prog')].filter(p => +getComputedStyle(p).opacity > 0).map(p => p.parentElement.id), layer: document.querySelector('.mo-layer').querySelectorAll('.ms-link, clipPath[id^=ms-link]').length})""")
+    assert r == {"nodes": 0, "job": None, "title": "S3", "op": 1, "act": ["card-triple_kill"], "progs": ["card-triple_kill"], "layer": 0}, r
+    P.close()
+
+
+# ---------------- E. 键盘切页 500ms 内连按 5 次：能打断、不堆叠、落在正确的页 ----------------
+@pytest.mark.parametrize("motion", ["full", "lite"])
+def test_keyboard_five_presses_in_500ms(env, motion):
+    P, _ = open_page(env, motion=motion)
+    manual(P)
+    keys = ["Control+ArrowRight", "Control+ArrowLeft", "Control+ArrowRight", "Control+ArrowLeft", "Control+ArrowRight"]
+    for k in keys:
+        P.p.keyboard.press(k)
+        P.js(PAUSE_ALL)
+        f = P.js(VIS)
+        assert not (f["music"] > .5 and f["party"] > .5), (k, f)
+        for _ in range(6):                                           # 每次之间 96ms（5 次共 < 500ms）
+            P.adv(16, 16)
+            f = P.js(VIS)
+            assert not (f["music"] > .5 and f["party"] > .5), (k, f)  # 两屏的字从不同时清晰
+            # 不堆叠：被打断的那次在下一帧就退订，共享时钟上只剩当前这一次切页
+            assert P.js("() => [MO.activeCount(), NAV.busy()]") == [1, True], k
+    assert P.js("() => NAV.page") == "party"
+    P.adv(600)
+    f = P.js(VIS)
+    assert f["party"] == 1 and f["music"] == 0, f
+    r = P.js("() => ({busy: NAV.busy(), mo: MO.activeCount(), st: ['#scr-music', '#scr-party'].map(s => document.querySelector(s).style.cssText.replace(/\\s/g, ''))})")
+    assert r["busy"] is False and r["mo"] == 0, r
+    assert all("opacity" not in s and "translate" not in s for s in r["st"]), r      # 收尾清掉行内样式
+    assert P.errs == []
+    P.close()
+
+
+def test_keyboard_five_presses_realtime(env):
+    """真实时间：500ms 内按 5 次（1、2、1、2、1），最后停在配乐页。"""
+    P, _ = open_page(env, motion="full")
+    for k in ["Control+2", "Control+1", "Control+2", "Control+1", "Control+2", "Control+1"][1:]:
+        P.p.keyboard.press(k)
+        P.p.wait_for_timeout(90)
+    P.p.wait_for_function("() => !NAV.busy()", timeout=2000)
+    P.p.wait_for_timeout(100)
+    assert P.js("() => NAV.page") == "music"
+    assert P.js(VIS) == {"music": 1, "party": 0, "sw": 0}
+    P.close()
+
+
+# ---------------- F. 进度线不和虚线缝、角上十字绣叠在一起 ----------------
+PROG_GEO = """(id) => { const c = document.querySelector('#card-' + id), p = c.querySelector('.prog'), s = c.querySelector('.seam');
+  const keep = p.style.transform; p.style.transform = 'none'; const pr = p.getBoundingClientRect().toJSON(); p.style.transform = keep;
+  const sr = s.getBoundingClientRect().toJSON(), bw = parseFloat(getComputedStyle(s).borderBottomWidth);
+  const xs = [...c.querySelectorAll('.xst')].flatMap(x => ['::before', '::after'].map(ps => { const r = x.getBoundingClientRect(); const cs = getComputedStyle(x, ps);
+    const h = parseFloat(cs.height), w = parseFloat(cs.width), d = (h + w) / Math.SQRT2 / 2, cx = r.left + parseFloat(cs.left) + w / 2, cy = r.top + parseFloat(cs.top) + h / 2;
+    return {left: cx - d, right: cx + d, top: cy - d, bottom: cy + d}; }));
+  return {prog: pr, seam: sr, bw, xst: xs, card: c.getBoundingClientRect().toJSON()}; }"""
+
+
+@pytest.mark.parametrize("wh", [(1440, 900), (1920, 1080)], ids=["1440", "1920"])
+def test_progress_line_clear_of_seam_and_cross_stitch(env, wh):
+    st = playing("dragon")
+    P, _ = open_page(env, w=wh[0], h=wh[1], motion="full", state=st, moments=MOMENTS14)
+    P.p.wait_for_function("() => document.querySelector('#card-dragon').classList.contains('active')")
+    g = P.js(PROG_GEO, "dragon")
+    pr, sr = g["prog"], g["seam"]
+    assert abs(pr["bottom"] - g["card"]["bottom"]) < .5 and pr["height"] == 2
+    assert pr["top"] >= sr["bottom"] + 2, g                          # 虚线缝（内缩 6px 的虚线框）最下面一条在进度线上方，至少隔 2px
+    for x in g["xst"]:                                               # 十字绣两条斜线的外接框（旋转 45° 后）
+        assert x["bottom"] <= pr["top"] - 2, (x, pr)
+    P.close()
+
+
+# ---------------- 裁定 3：系统「减弱动态效果」降到 lite → #flow 静止、音浪 12fps；手动选 lite → 两样都 12fps ----------------
+COUNT = "() => { if (!window.__cl) { window.__cl = {n: 0}; const f = fx.clearRect.bind(fx); fx.clearRect = (...a) => { __cl.n++; return f(...a); }; } return [__cl.n, MUSIC._WV.draws]; }"
+
+
+@pytest.mark.parametrize("src", ["system", "manual"])
+def test_lite_flow_still_when_lite_comes_from_system(env, src):
+    st = playing()
+    P, _ = open_page(env, motion="full" if src == "system" else "lite", state=st)
+    if src == "system":
+        P.p.emulate_media(reduced_motion="reduce")
+        P.js("() => MO.sync()")                                      # headless 的 emulate_media 不派发 change 事件；真机由 mqReduce 的 change 调同一个 MO.sync
+        P.p.wait_for_function("() => document.documentElement.dataset.motion === 'lite'")
+    assert P.js("() => [MO.level(), MO.liteBySystem()]") == ["lite", src == "system"]
+    P.p.wait_for_timeout(300)
+    a = P.js(COUNT)
+    P.p.wait_for_timeout(1000)
+    b = P.js(COUNT)
+    flow, wave = b[0] - a[0], b[1] - a[1]
+    assert 6 <= wave <= 14, (src, wave)                              # 音浪：两种 lite 都是 12fps
+    if src == "system":
+        assert flow == 0, flow                                       # 流线不动（一帧都不重画）
+    else:
+        assert 6 <= flow <= 14, flow
+    P.close()
+
+
+# ---------------- 裁定 4（B2 QA L6）：拖窗口跨过 1100，右栏 / 弹层没有残影 ----------------
+GHOST = """() => { const rail = document.querySelector('#rail'), v = document.querySelector('.ms-vpop'), cs = getComputedStyle(v);
+  return {tr: document.getAnimations().filter(a => a.effect && a.effect.target && rail.contains(a.effect.target) && a.playState === 'running').map(a => a.transitionProperty || a.animationName),
+          vop: +cs.opacity, vvis: cs.visibility, snap: document.documentElement.classList.contains('bp-snap')}; }"""
+
+
+@pytest.mark.parametrize("motion", ["full", "lite"])
+def test_resize_across_1100_no_ghost(env, motion):
+    st = playing(game=True)
+    P, _ = open_page(env, w=1120, h=800, motion=motion, state=st)
+    P.p.wait_for_timeout(300)
+    for w, vop, vvis in ((1080, 0, "hidden"), (1120, 1, "visible"), (1080, 0, "hidden")):
+        P.p.set_viewport_size({"width": w, "height": 800})
+        fr = []
+        for _ in range(8):                                           # 逐帧（rAF）看 8 帧
+            fr.append(P.js(GHOST))
+            P.js("() => new Promise(r => requestAnimationFrame(r))")
+        for i, f in enumerate(fr):
+            assert f["tr"] == [] and f["vop"] == vop and f["vvis"] == vvis, (w, i, f)
+        assert not P.js(GHOST)["snap"]                               # 两帧后撤掉，之后悬停弹层照常有过渡
     P.close()
