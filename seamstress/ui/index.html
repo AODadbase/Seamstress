@@ -1631,8 +1631,7 @@ const LITE_FPS = 12;                             // lite 档的画面帧率（V4
 let beatEls = [];
 function beatVars(b, e) { for (const c of beatEls) { c.style.setProperty('--beat', b); c.style.setProperty('--energy', e); } }
 // gate U3 → U4 条件 11（分镜 0.2）：#flow 只在"配乐屏可见 + 正在放歌 + MO.level() != 'off'"时排 rAF；其余时候一帧也不排，
-// R-007 PR C（LANDING-PLAN C 节 / V4.1 §7）：lite 也排，但只按 12fps 画（流线、缝线音浪、呼吸圈；--beat 不写 = 卡片 / 针不随拍动），
-
+// R-007 PR C（LANDING-PLAN C 节 / V4.1 §7）：lite 也排，但只按 12fps 画（流线、缝线音浪；呼吸圈只在 full；--beat 不写 = 卡片 / 针不随拍动），
 // 画面停在最后一帧（不清空）。主屏转场中（NAV.busy，≤ --d-seam）只跳过绘制、等转场结束；状态变化由 flowKick() 重新排。
 const flowGate = () => {
   if (document.hidden || !playing || PAUSED || MO.level() === 'off' || (window.SW && SW.isOpen())) return 'off';
