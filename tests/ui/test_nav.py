@@ -162,7 +162,9 @@ def test_start_state_no_switcher_regions_inert_and_overscroll(app):
           handles: [...document.querySelectorAll('.seam-handle')].map(h => { const r = h.getBoundingClientRect(), sr = h.closest('.screen').getBoundingClientRect();
             return [h.dataset.to, r.width, r.height, h.closest('.screen').id, r.left - sr.left, h.getAttribute('aria-label'), h.title]; }),
           hdr: [document.querySelector('header').scrollWidth, document.querySelector('header').clientWidth]}; }""")
-    assert not s["sw"], "顶栏切换器应已删除"
+    assert not s["sw"], "N1 删掉的旧切换器（#navsw / role=tab）不回来"
+    # R-007 B1：V4.1 顶栏页签（配乐 / 组排 = 组排入口）是普通导航按钮（aria-current），点击走 NAV.go，和接缝把手同一条路
+    assert a.js("() => [...document.querySelectorAll('#hdr-tabs .hdr-tab')].map(b => [b.dataset.to, b.getAttribute('aria-current')])") == [["music", "page"], ["party", None]]
     assert s["role"] == ["region", "region"] and s["label"] == ["配乐", "组排"]
     assert s["inert"] == [False, True] and s["aria"] == [None, "true"]
     assert s["osx"] == ["none", "none"]

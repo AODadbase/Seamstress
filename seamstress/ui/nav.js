@@ -488,7 +488,35 @@ function setPageAttrs(page) {
     const on = p === page;
     scr[p].inert = !on; on ? scr[p].removeAttribute('aria-hidden') : scr[p].setAttribute('aria-hidden', 'true');
   }
-  labelHandles();
+  labelHandles(); tabsTo(page);
+}
+// ---------- R-007 B1：顶栏页签（配乐 / 组排 = 组排入口，V4.1 顶栏）----------
+// 和接缝把手同一条路：点击 = NAV.go(…, 'click')（启动后第一次 = 完整剪刀，之后 = 点击档），键盘 Enter / Space = 'key'（从不出剪刀）。
+// 选中 = aria-current="page"。下划线 .hdr-ink 一块布条在两个页签之间滑：只动 transform（--d-base --ease-in-out，SKILL §5.5）；
+// lite / off 由全局档位规则去掉位移过渡（瞬时到位）。位置按页签实际宽度量（各语言字宽不同），换语言 / 改窗口 / 字体到位时重量。
+const tabs = document.getElementById('hdr-tabs');
+function tabsTo(page) {
+  if (!tabs) return;
+  tabs.querySelectorAll('.hdr-tab').forEach(b => { const on = b.dataset.to === page; b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
+  inkTo();
+}
+function inkTo(instant) {
+  if (!tabs) return;
+  const ink = tabs.querySelector('.hdr-ink'), b = tabs.querySelector('.hdr-tab.on');
+  if (!ink || !b || !b.offsetWidth) return;
+  const x = b.offsetLeft, w = b.offsetWidth;
+  if (instant || !ink.dataset.x) ink.style.transition = 'none';
+  ink.style.transform = `translateX(${x}px) scaleX(${w})`;
+  ink.dataset.x = x;
+  if (ink.style.transition) { void ink.offsetWidth; ink.style.transition = ''; }
+}
+NAV.tabsInk = inkTo;
+if (tabs) {
+  tabs.addEventListener('click', e => { const b = e.target.closest('.hdr-tab'); if (b) NAV.go(b.dataset.to, e.detail === 0 ? 'key' : 'click', {y: e.clientY}); });
+  addEventListener('resize', () => inkTo(true));
+  document.addEventListener('i18n:applied', () => inkTo(true));
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => inkTo(true));
+  if (window.ResizeObserver) new ResizeObserver(() => inkTo(true)).observe(tabs);
 }
 const isMac = () => (typeof SET !== 'undefined' && SET && SET.platform === 'darwin') || /Mac/.test(navigator.platform || '');
 // 把手：旧屏的淡出、新屏的"针领路从上往下缝入 96px，最后针眼 --d-instant 出现"
