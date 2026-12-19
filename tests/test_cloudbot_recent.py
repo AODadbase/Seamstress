@@ -336,7 +336,7 @@ def test_scores_use_the_report_display_scale():
 
 
 def test_streak_reads_oldest_to_newest():
-    # rows 是新的在前：最新一局赢、之前三局输 → 显示「较早 🟥🟥🟥🟩 最新」
+    # rows 是新的在前：最新一局赢、之前三局输 → 显示「🟥🟥🟥🟩 最新」（最右是最新）
     s = R.summarize([row(win=True), row(win=False), row(win=False), row(win=False)])
-    assert "较早 🟥🟥🟥🟩 最新" in R.render(s, "X#1", "rank", "zh")
+    assert "🟥🟥🟥🟩 最新" in R.render(s, "X#1", "rank", "zh")
     assert "older 🟥🟥🟥🟩 latest" in R.render(s, "X#1", "rank", "en")
