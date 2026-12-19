@@ -102,8 +102,8 @@ ROWS = [
     ("rk_clean", "rk_clean", "a_flow", PRM, False, "十局不倒", "Ten Steady Games",
      "排位连续 10 局每局最多死 4 次（只数排位的局）", "10 ranked games in a row with 4 or fewer deaths each (only ranked games count)",
      "rk_clean", 1),
-    ("hx_rk_promo", "hx_rk_promo", "a_special", PRM, True, "定级之夜", "Perfect Night",
-     "同一天（早上 7 点为界）排位 5 胜 0 负", "Go 5–0 in ranked in one day (days start at 7 AM)", "hx_rk_promo", 1),
+    ("hx_rk_promo", "hx_rk_promo", "a_special", PRM, True, "全胜之夜", "Unbeaten Night",
+     "同一天排位 5 胜 0 负（按本机时间，早上 7 点换日）", "Go 5–0 in ranked in one day (your local time; days start at 7 AM)", "hx_rk_promo", 1),
     # ---- 战报：八维专精 §7.1（24 条）----
     *_dim_rows(),
     # ---- 战报：曲线与名次 §7.2（金色时刻不做，见文件头）----
@@ -177,7 +177,8 @@ IDS = tuple(r[0] for r in ROWS)
 assert len(IDS) == len(set(IDS)) == 69, len(IDS)
 
 # 惨剧 / 行为（§7.4）：公开战报受 discord_comments 控制
-ROAST = frozenset(r[0] for r in ROWS if r[0].startswith("rs_"))
+# 惨剧标记：rs_* 里去掉两条表扬性质的（败方 MVP、手比脑快，PM 2026-12-19）
+ROAST = frozenset(r[0] for r in ROWS if r[0].startswith("rs_") and r[1] not in ("rs_loss_mvp", "rs_button_mash"))
 
 # ---- ach_standard 并进它的集合（mode / sub / stateless / beyond）----
 RANKED_COUNTERS = frozenset({"rk_games", "rk_wins", "rk_mvp", "rk_streak_3", "rk_streak_5", "rk_streak_8", "rk_flex5",

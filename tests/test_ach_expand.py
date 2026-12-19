@@ -125,7 +125,9 @@ def test_beyond_only_on_leveraged_comeback_x3_and_fame_still_passes(cat):
     assert X.BEYOND <= S.BEYOND
     assert F.check() == []
     refs = " ".join(c for t in F.TITLES for c in t[4])
-    assert "loan_comeback_3" not in refs                                 # 名人堂线程接的时候只能放进任一组
+    assert "loan_comeback_3" in refs                                      # 2026-12-19 起赌桌之鲨用到它
+    bare = [c for t in F.TITLES for c in t[4] if not c.startswith("any(")]
+    assert "a:loan_comeback_3" not in bare                               # 只能在任一组里
 
 
 def test_every_counter_has_a_source(cat):

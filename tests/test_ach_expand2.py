@@ -105,10 +105,10 @@ WANT = {
     "rs_nemesis": ("silver", False, "general", "", True, True),
     "rs_grey": ("gold", True, "general", "", True, True),
     "rs_fb_then": ("gold", True, "general", "", True, True),
-    "rs_loss_mvp_1": ("silver", False, "general", "", False, True),
-    "rs_loss_mvp_30": ("gold", False, "general", "", False, True),
+    "rs_loss_mvp_1": ("silver", False, "general", "", False, False),       # 表扬，不算惨剧（PM 2026-12-19）
+    "rs_loss_mvp_30": ("gold", False, "general", "", False, False),
     "rs_cs_behind": ("silver", False, "general", "rift", True, True),
-    "rs_button_mash": ("gold", False, "general", "", True, True),
+    "rs_button_mash": ("gold", False, "general", "", True, False),
     "rs_no_ult": ("gold", True, "general", "", True, True),
 }
 
@@ -123,7 +123,7 @@ def test_catalog_has_every_row_with_spec_fields(cat):
         assert e["beyond"] == (aid == "rs_again_5"), aid
         assert e["zh"] and e["en"] and e["dzh"] and e["den"], aid
         assert e["kind"] == "personal", aid                                  # 五人成军也归排位，不算组队
-    assert X2.ROAST == {i for i in WANT if WANT[i][5]} and len(X2.ROAST) == 20
+    assert X2.ROAST == {i for i in WANT if WANT[i][5]} and len(X2.ROAST) == 17
     assert not [e for e in cat.entries if e["src"] != "S.5" and e["roast"]]  # 只有惨剧 / 行为带 roast
     assert "只算开着软件" in cat.get("rs_dragon_gone")["dzh"] and "app open" in cat.get("rs_dragon_gone")["den"]
 

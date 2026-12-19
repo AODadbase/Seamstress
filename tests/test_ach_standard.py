@@ -126,11 +126,9 @@ def test_fame_catalog_passes_checks():
     assert FC.check() == []
 
 
-def test_allowlist_is_exactly_the_current_violations(monkeypatch):
-    monkeypatch.setattr(FC, "BEYOND_ALLOW", frozenset())
-    bad = FC.check()
-    assert len(bad) == 2 and all("long-term" in b for b in bad)
-    assert {b.split(":")[0] for b in bad} == {"hf_five_spools", "hf_midnight"}
+def test_allowlist_is_empty_after_star_conditions_replaced():
+    """2026-12-19：★ 占位换成真实成就后，五人同心、午夜之刃的 beyond 都进了任一组，白名单清空。"""
+    assert FC.BEYOND_ALLOW == frozenset() and FC.check() == []
 
 
 def with_titles(monkeypatch, conds):
