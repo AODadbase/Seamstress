@@ -597,9 +597,11 @@ class Skin:
         return Skin(self.tid, self.emblem_slot, plain=True) if self.diamond else None
 
     def is_diamond(self, cv) -> bool:
-        """这张卡上画不画钻石画布：只有 Discord 横版整卡（维度条版、不带第一人称），斗魂除外。"""
+        """这张卡上画不画钻石画布：只有 Discord 横版整卡（维度条版、带结果字标），斗魂除外。竖版不调皮肤；本机小窗
+        （不带维度条 / 不画字标）和斗魂走同一称号的铂金画法。"""
         head = getattr(cv, "head", None) or {}
-        return bool(self.diamond and getattr(cv, "dims", False) and getattr(cv, "team", False) and head.get("profile") != "arena")
+        return bool(self.diamond and getattr(cv, "dims", False) and getattr(cv, "team", False) and getattr(cv, "has_mark", False)
+                    and head.get("profile") != "arena")
 
     def _slot(self, cv):
         if self.emblem_slot or not self.is_diamond(cv):
