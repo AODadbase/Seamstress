@@ -154,7 +154,7 @@ def test_ci_installs_the_voice_libraries_on_both_runners_and_the_specs_ship_them
         assert "pip install -r requirements.txt" in inst, job
         assert body.index("Install dependencies") < body.index("- name: Tests") < body.index("pyinstaller --noconfirm")
     req = open(os.path.join(root, "requirements.txt"), encoding="utf-8").read()
-    assert re.search(r"^discord\.py>=2\.7", req, re.M) and re.search(r"^PyNaCl>=1\.5", req, re.M) and re.search(r"^davey>=", req, re.M)
+    assert re.search(r"^discord\.py>=2\.7", req, re.M) and re.search(r"^PyNaCl>=1\.5", req, re.M) and re.search(r"^davey==0\.1\.", req, re.M)
     assert re.search(r"^pygame-ce>=2\.5", req, re.M)
     for name in ("Seamstress_win.spec", "Seamstress_mac.spec"):
         spec = open(os.path.join(root, "packaging", name), encoding="utf-8").read()

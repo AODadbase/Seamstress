@@ -56,7 +56,7 @@ log = logging.getLogger(__name__)
 DEADLINE_S = 40.0            # 一次播报（含合成、连网关、进频道、念完、离开）最多这么久
 READY_S = 10.0               # 登录 + 收到服务器列表
 CONNECT_S = 10.0             # 进语音频道
-DAVE_WAIT_S = 4.0            # 进频道后最多等端到端加密就绪这么久
+DAVE_WAIT_S = 6.0            # 进频道后最多等端到端加密就绪这么久（频道里人多时 MLS 加人要久一点；等不到就不放）
 LEAVE_S = 3.0
 QUIT_LEAVE_S = 0.6           # 退出软件时：离开频道 / 关网关各最多等这么久（整个收尾约 2 秒内，机器人不会留在频道里）
 ABORT_PHASES = ("ChampSelect", "GameStart", "InProgress")   # 新的一局开始了（选英雄 / 载入 / 游戏中）→ 正在播的立刻停
@@ -69,7 +69,7 @@ WHEN = ("both", "win", "loss")
 # 一次播报的结果代码（设置页"上一次："那一行按它取文案；skip:原因 一律显示成 skip）
 RESULTS = ("ok", "not_in_voice", "busy", "no_permission", "bad_token", "timeout", "connect_failed", "play_failed", "gateway_error",
            "no_opus", "no_deps", "no_discord", "no_user", "no_voice", "no_token", "tts_failed", "too_soon", "error", "skip", "running",
-           "not_first", "aborted")
+           "not_first", "aborted", "no_e2ee")
 CLAIM_S = 5.0                # 向中转认领语音频道最多等这么久（等不到 → 照常播）
 LANGS = ("auto", "zh", "en")
 # Discord 权限位：查看频道 1024 + 连接 1048576 + 说话 2097152；加上文字战报原有的 发送消息 2048 + 嵌入链接 16384 + 附加文件 32768
@@ -141,7 +141,7 @@ def deps() -> dict:
         pass
     try:
         import davey                                       # noqa: F401
-        out["davey"] = True
+        out["davey"] = davey_ok(davey)
     except Exception:
         pass
     try:
@@ -150,6 +150,56 @@ def deps() -> dict:
     except Exception:
         pass
     return out
+
+
+def _code_names(obj, seen=None) -> set:
+    """一个模块 / 类 / 函数里（含嵌套函数）用到的所有名字。只看字节码，打包后没有源码也能查。"""
+    seen = seen if seen is not None else set()
+    out: set = set()
+    if id(obj) in seen:
+        return out
+    seen.add(id(obj))
+    code = getattr(obj, "__code__", None) or (obj if hasattr(obj, "co_names") else None)
+    if code is not None:
+        out |= set(code.co_names)
+        for c in code.co_consts:
+            if hasattr(c, "co_names"):
+                out |= _code_names(c, seen)
+        return out
+    for v in list(vars(obj).values()) if hasattr(obj, "__dict__") else ():
+        v = getattr(v, "__func__", None) or getattr(v, "fget", None) or v
+        if callable(v) or hasattr(v, "__code__") or isinstance(v, type):
+            if getattr(v, "__module__", None) == getattr(obj, "__module__", getattr(obj, "__name__", None)) or \
+                    getattr(v, "__module__", None) == getattr(obj, "__name__", None):
+                out |= _code_names(v, seen)
+    return out
+
+
+def davey_ok(davey=None, discord_mods=None) -> bool:
+    """davey 和 discord.py 配不配（2026-12-19 修"进了频道却没声音"）：davey 0.2 起 process_commit / process_welcome 不再自己切换
+    加密密钥，要调用方再调 prepare_transition / execute_transition；discord.py 2.7.1 是照 0.1 写的，从来不调 → DAVE 永远不就绪，
+    机器人发出去的是不加密的声音，Discord 客户端直接丢掉（绿圈亮着但没人听得见，也不报错）。
+    → davey 没有 prepare_transition（0.1.x），或者 discord.py 的语音代码里确实调了它（以后支持 0.2 的版本）才算能用。"""
+    try:
+        if davey is None:
+            import davey
+        if not hasattr(getattr(davey, "DaveSession", None), "prepare_transition"):
+            return True
+        if discord_mods is None:
+            import discord.gateway
+            import discord.voice_state
+            discord_mods = (discord.gateway, discord.voice_state)
+        names: set = set()
+        for m in discord_mods:
+            names |= _code_names(m)
+        ok = "prepare_transition" in names
+        if not ok:
+            log.warning("davey %s 和 discord.py 不配（discord.py 不调用 prepare_transition，机器人会没有声音）：请装 davey==0.1.7",
+                        getattr(davey, "__version__", "?"))
+        return ok
+    except Exception:
+        log.debug("检查 davey 兼容性出错", exc_info=True)   # 查不出来就当能用：不把能播的环境误判成缺组件
+        return True
 
 
 # ---------------------------------------------------------------- 本机 Discord 客户端：当前登录的用户 ID（本地 IPC）
@@ -333,7 +383,7 @@ def _call_claim(claim, ch: str, guild: str):
 
 async def session(lib, token: str, user_id: int, pcm: bytes, seconds: float, deadline: float, claim=None, ctl=None) -> str:
     """连网关 → 找人 → 进频道 → 放 → 离开。返回结果代码（ok / not_in_voice / busy / no_permission / bad_token / timeout /
-    connect_failed / play_failed / gateway_error / no_opus / not_first）。deadline = time.monotonic() 的截止时刻。
+    connect_failed / play_failed / gateway_error / no_opus / not_first / no_e2ee）。deadline = time.monotonic() 的截止时刻。
     claim(语音频道 id) → False = 这一局别人已经在这个频道播了（安静跳过）；在确认有权限之后、进频道之前问（同步函数，放到线程里跑）。
     ctl：`broadcast` 的控制字典；中途被取消（`VoiceCast.abort`）时 finally 照样停播、离开频道、关网关，等待上限是 ctl["leave_s"]。
     云端机器人（cloudbot/，常驻、已经连着网关）不走这里：直接调 `play_in`（进频道 → 放 → 离开那一段，和这里同一份代码）。"""
@@ -422,6 +472,11 @@ async def play_in(lib, guild, ch, bot_id: int, pcm: bytes, seconds: float, deadl
             if not getattr(conn, "dave_protocol_version", 0) or getattr(conn, "can_encrypt", True):
                 break
             await asyncio.sleep(0.1)
+        if conn is not None and getattr(conn, "dave_protocol_version", 0) and not getattr(conn, "can_encrypt", True):
+            # 频道要端到端加密但还没就绪：这时放出去的是不加密的声音，Discord 客户端会直接丢掉（机器人绿圈亮着却没人听得见）
+            # → 不放，离开，记下原因（2026-12-19：davey 0.2 + discord.py 2.7.1 就是这样，机器人在频道里干坐半分钟）
+            log.warning("语音播报：端到端加密（DAVE）%.0f 秒内没有就绪，不放（放了也听不见）", DAVE_WAIT_S)
+            return "no_e2ee"
         loop = asyncio.get_running_loop()
         finished = asyncio.Event()
         err: list = []
