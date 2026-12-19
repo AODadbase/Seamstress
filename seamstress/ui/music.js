@@ -819,21 +819,19 @@ function onState(s) {
 // 卡片重画之后（loadMoments）：光斑位置补一次
 function onCards() { S.glow = NaN; if (S.playing) paintProgress(true); else render(); ambWatch(); }
 // R-007 PR C（V4.1 §2.2）：本局时间轴当前节点（最后一段 = 正在放的场景）呼吸。节点外一圈 1px 线框（.ms-br），每 --d-breath 一次：
-//   full = 从 .5 倍扩到 1.6 倍同时淡出（前 70%，--ease-out），后 30% 不显示；lite = 原地明暗（只有透明度）；off / 暂停 / 停 / 看不见 = 不显示。
+//   full = 从 .5 倍扩到 1.6 倍同时淡出（前 70%，--ease-out），后 30% 不显示；lite / off / 暂停 / 停 / 看不见 = 不显示、静止
+//   （PM 裁定 3 / reviewer 阻断 2：lite 的常驻动态只有放歌时的音浪和 #flow，呼吸不在内；SKILL §3.5 例外清单里只列 full 放歌时的这一个呼吸）。
 //   不是 CSS 循环（放歌时 iterations = Infinity 的动画必须为 0，F.3）：只在 index.html 那一个 rAF 的 tick 里写一个元素的 transform / opacity，
 //   rAF 停（不在配乐页、窗口隐藏、模态框、暂停）它就停；停下那一帧（once）收起。
 function breathe(now, live) {
   const r = el.segs.lastElementChild && el.segs.lastElementChild.querySelector('.ms-br');
   if (!r) return;
   const L = lvl(), seg = S.segs[S.segs.length - 1];
-  const on = live && L !== 'off' && !S.paused && !el.game.hidden && seg && seg.id === S.playing && (!NARROW.matches || el.root.classList.contains('gopen'));
+  const on = live && L === 'full' && !S.paused && !el.game.hidden && seg && seg.id === S.playing && (!NARROW.matches || el.root.classList.contains('gopen'));
   if (!on) { if (r._on) { r._on = false; r.style.opacity = '0'; r.style.transform = ''; } return; }
   r._on = true;
-  const p = (now % D.breath) / D.breath;
-  if (L === 'full') {
-    const k = Math.min(1, p / .7);
-    r.style.transform = `scale(${(.5 + 1.1 * E.out(k)).toFixed(3)})`; r.style.opacity = (.9 * (1 - k)).toFixed(3);
-  } else { r.style.transform = ''; r.style.opacity = (.2 + .6 * (.5 - .5 * Math.cos(p * 2 * Math.PI))).toFixed(3); }
+  const p = (now % D.breath) / D.breath, k = Math.min(1, p / .7);
+  r.style.transform = `scale(${(.5 + 1.1 * E.out(k)).toFixed(3)})`; r.style.opacity = (.9 * (1 - k)).toFixed(3);
 }
 // index.html 唯一的 rAF：full + 放歌时每帧调；停下 / 暂停 / 换档时 once = true 调一次（补画静态）。不另开时钟。
 function tick(now, a) {
