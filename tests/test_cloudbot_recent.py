@@ -68,7 +68,7 @@ def test_summary_under_ten_games_and_ties():
     assert s["streak"] == ["W", "L", "W", "L", "W"]
     text = R.render(s, "Sona#NA1", "rank", "zh")
     assert "Sona#NA1 · 排位 · 最近 5 场" in text and "3 胜 2 负" in text and "胜率 60%" in text
-    assert "Ahri 2 场 1 胜" in text and "综合评分 55" in text and "（4 场的平均）" in text and "中路 4" in text
+    assert "Ahri 2 场 1 胜" in text and "综合评分 " + R.score8.disp_text(55) in text and "（4 场的平均）" in text and "中路 4" in text
 
 
 def test_summary_tie_prefers_more_wins():
@@ -324,3 +324,12 @@ def test_run_jobs_end_to_end_over_websocket():
     s = asyncio.run(main())
     assert got["auth"] == "Bearer sek" and got["done"] == "a" * 16
     assert "Ahri#NA1" in s.discord.edits[0][2]
+
+
+def test_scores_use_the_report_display_scale():
+    s = R.summarize([row(total=60.0, six={"kda": 60.0, "dmg": 40.0}), row(total=20.0, six={"kda": 20.0, "dmg": 80.0})])
+    text = R.render(s, "X#1", "rank", "zh")
+    assert "综合评分 " + R.score8.disp_text(40.0) in text                   # 战报的 3.0–16.0，不是内部 0–100
+    assert "KDA " + R.score8.disp_text(40.0) in text and "输出 " + R.score8.disp_text(60.0) in text
+    assert "（" + R.score8.disp_text(60.0) + "）" in text and " 40" not in text
+    assert R.DIM_NAMES is R.score8.NAMES
