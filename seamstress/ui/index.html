@@ -531,6 +531,8 @@ html.boot[data-motion=full] body>:not(#splash){visibility:hidden}
 /* 显形那一刻（.boot → .unboot，启动画面移除时撤掉）：visibility 会继承，带 transition（all / visibility）的后代会各自起一个
    主线程过渡——4× 降速实测约 70 个，幕布分开的 900ms 里每帧重算样式（卡顿的主因）。显形这一次不起过渡 */
 html.unboot *,html.unboot *::before,html.unboot *::after{transition:none!important}
+/* R-007 PR C（PM 裁定 C）：窗口不可见 / 最小化时不排任何过渡（事件触发的换场景只改状态），回来时直接是终态 */
+html.win-hidden *,html.win-hidden *::before,html.win-hidden *::after{transition:none!important}
 
 /* ================= 裁缝主题：柔蓝 + 白 + 蕾丝 + 缎带 + 布纹（原创） ================= */
 /* 原第二个 :root（柔蓝蕾丝调）已并入文件顶部唯一的 :root（U1） */
@@ -1638,7 +1640,8 @@ function flowKick(settle) {
   else if (settle) frame(performance.now(), true);          // 停下的那一刻补画一帧静态（缝线音浪回到安静的一排短针）
 }
 window.flowKick = flowKick;
-document.addEventListener('visibilitychange', () => flowKick());
+document.addEventListener('visibilitychange', () => { document.documentElement.classList.toggle('win-hidden', document.hidden); flowKick(); });
+document.documentElement.classList.toggle('win-hidden', document.hidden);
 document.addEventListener('nav:change', () => flowKick());
 document.addEventListener('sw:change', () => flowKick());
 function frame(now, once) {

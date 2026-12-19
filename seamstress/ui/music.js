@@ -947,7 +947,7 @@ function ambWatch() {                     // loadMoments 重画卡片之后：�
   }
 }
 for (const ev of ['pointermove', 'pointerdown', 'wheel', 'keydown']) addEventListener(ev, ambPoke, {passive: true, capture: true});
-document.addEventListener('visibilitychange', () => { if (!document.hidden) ambKick(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) ambKick(); else finishJob(); });   // PM 裁定 C：藏起来时进行中的换场景直接到终态
 new MutationObserver(() => { if (lvl() !== 'full') ambClear(); }).observe(document.documentElement, {attributes: true, attributeFilter: ['data-motion']});   // 换到简化 / 关闭档：光斑回原位
 
 const css = document.createElement('style'); css.id = 'music-css';
