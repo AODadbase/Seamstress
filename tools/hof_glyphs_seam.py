@@ -1158,21 +1158,28 @@ def _cloche():
     return fill("M60 380A196 196 0 0 1 452 380Z") + circ(256, 150, 40) + _rr(20, 396, 472, 56, 28)
 
 
-def _gold_ingot():
-    """金光常客（本季累计选 N 次黄金海克斯）：金元宝。船形底两头翘角，中间一个高圆顶，顶和底之间一道弧形纸色缝。
-    试过：翘角高而窄（读成猫头 / 维京头盔）、底做成方框（读成沙发 / 杯托）、圆顶整颗是圆（读成举手的人）。"""
-    base = fill("M6 150Q80 260 256 290Q432 260 506 150Q512 330 420 420Q340 480 256 480Q172 480 92 420Q0 330 6 150Z")
-    dome = "M128 302V262A128 150 0 0 1 384 262V302Z"
-    return base + f'<path d="{dome}" fill="{PAPER}" stroke="{PAPER}" stroke-width="80" stroke-linejoin="round"/>' + fill(dome)
+def _goldfish():
+    """金光常客（本季累计选 N 次黄金海克斯）：金鱼（名字里就有「金」，Goldfish）。文种金鱼：蛋形圆身子、背高头小，
+    高背鳍 + 腹鳍，身后一条又大又飘的双叶尾往右下垂，鳃一道纸色弧，纸色鱼眼；头朝左。
+    r1 的金元宝 0/3（读成碗 / 皇冠）。一锅金币试过：22px 下金币糊成一团，读成饭碗 / 背包。金条 / 金块 / 金币 / 皇冠 / 奖杯 / 奖牌 / 钥匙都已被别的族用了。"""
+    body = '<ellipse cx="196" cy="250" rx="160" ry="140" fill="%s" transform="rotate(-12 196 250)"/>' % INK
+    fin = fill("M120 140Q170 30 290 70Q250 120 250 150Z")
+    tail = fill("M320 230Q380 120 490 70Q460 170 430 230Q500 300 500 440Q420 410 380 330Q350 300 320 290Z")
+    return (fin + tail + body + ln("M280 170Q320 250 290 340", 30, PAPER) + circ(96, 220, 30, PAPER)
+            + fill("M190 380Q200 470 260 470Q260 420 240 380Z"))
 
 
-def _rainbow():
-    """棱彩常客（本季累计选 N 次棱彩海克斯）：彩虹（棱镜分出来的七彩）。三道同心半圆粗带 + 两脚各一朵云；
-    没有云时像 Wi-Fi 信号。三棱镜分光试过，22px 下光束像速度线，读成帆 / 喇叭。"""
-    s = "".join(f'<path d="M{256 - r} 380A{r} {r} 0 0 1 {256 + r} 380" fill="none" stroke="{INK}" stroke-width="56"/>' for r in (208, 112, 16))
-    cl = lambda x: circ(x - 50, 410, 50) + circ(x + 10, 380, 64) + circ(x + 64, 420, 44) + _rr(x - 100, 410, 210, 64, 32)
-    cloud = cl(60) + cl(400)
-    return s + cloud.replace(f'fill="{INK}"', f'fill="{PAPER}" stroke="{PAPER}" stroke-width="56"') + cloud
+def _disco_ball():
+    """棱彩常客（本季累计选 N 次棱彩海克斯）：迪斯科球（镜面球把光打成满场彩光 = 棱彩）。大圆 + 纸色格子（横两道直线、
+    竖两道经线弧，切成 3×3 镜片），吊绳从顶边垂下（不像炸弹引信），左右两颗四角闪光。
+    r1 的彩虹 0/3（22px 下云没了，读成仪表盘）；调色板已被 aram_roles 用了；蜡笔盒读成薯条 / 城堡，扇形蜡笔读成叶子。"""
+    cx, cy, r = 256, 322, 178
+    s = ln(f"M{cx} -40V{cy - r - 10}", 40) + circ(cx, cy, r)
+    for dy in (-62, 62):
+        s += ln(f"M{cx - r - 10} {cy + dy}H{cx + r + 10}", 36, PAPER)
+    for sgn in (-1, 1):
+        s += ln(f"M{cx + sgn * 28} {cy - r - 10}Q{cx + sgn * 100} {cy} {cx + sgn * 28} {cy + r + 10}", 36, PAPER)
+    return s + _star4(84, 108, 86) + _star4(436, 120, 66)
 
 
 def _open_book():
@@ -1184,10 +1191,10 @@ def _open_book():
 SEAM.update({
     # 银光常客：银餐盖（④c-2）
     "seam-cloche": _cloche(),
-    # 金光常客：金元宝（④c-2）
-    "seam-gold-ingot": _gold_ingot(),
-    # 棱彩常客：彩虹（④c-2）
-    "seam-rainbow": _rainbow(),
+    # 金光常客：金鱼（④c-2 r2）
+    "seam-goldfish": _goldfish(),
+    # 棱彩常客：迪斯科球（④c-2 r2）
+    "seam-disco-ball": _disco_ball(),
     # 海克斯小有所成 / 了然于胸：摊开的书（④c-2）
     "seam-open-book": _open_book(),
 })
