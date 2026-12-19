@@ -366,7 +366,8 @@ def parse(eog: dict, champ_names: dict | None = None, pos_hint: dict | None = No
             s = p.get("stats") or {}
             puuid = p.get("puuid") or ""
             gname = p.get("riotIdGameName") or p.get("gameName") or p.get("summonerName") or "?"
-            cid = int(p.get("championId") or 0)
+            from . import champs as _C
+            cid = _C.canonical(p.get("championId"))          # 怀旧服等模式变体 → 正式英雄
             champ = champ_names.get(cid) or p.get("championName") or (f"#{cid}" if cid else "?")
             me = bool((me_puuid and puuid == me_puuid) or (me_sid and p.get("summonerId") == me_sid))
             shield = _stat(s, "TOTAL_DAMAGE_SHIELDED_ON_TEAMMATES", "totalDamageShieldedOnTeammates")
