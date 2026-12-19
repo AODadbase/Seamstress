@@ -1,0 +1,376 @@
+"""R-007 PR B2 第二阶段：配乐页场景卡 4 列 + 高度 clamp、卡片光斑漂移、图鉴 / 成就网格左右对称、
+未解锁图标不靠 SVG 滤镜、粉笔字只给子集全覆盖的短批注、墨白 40px 银徽章外缘。
+
+真实 seamstress/ui/index.html，接口用桩（sw_env / codex_env，同 test_shell_b1 / test_aug_codex_page）。
+"""
+import io
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import codex_env as C  # noqa: E402
+import sw_env as E  # noqa: E402
+import test_idle_f3 as F  # noqa: E402
+import test_shell_b1 as T  # noqa: E402
+
+pw_api = pytest.importorskip("playwright.sync_api")
+
+THEMES = ["", "ink", "blue-white"]
+# 新装默认 15 个场景（app.py GROUPS，单杀~四杀默认隐藏）：分组 3 / 6 / 4 / 2
+GROUPS = [("client", ["lobby", "matchmaking", "champ_select"]),
+          ("rift", ["rift", "first_blood", "dragon", "voidgrubs", "baron", "elder_dragon"]),
+          ("fight", ["pentakill", "last_alive", "ally_wipe", "enemy_wipe"]),
+          ("result", ["victory", "defeat"])]
+SONGS = ["Welcome to Planet Urf", "Rise", "Legends Never Die", "Warriors", "Awaken", "Phoenix", "Take Over", "Burn It All Down",
+         "GODS", "Enemy", "Bones", "Silver Scrapes", "Ignite", "Edge of Infinity", "", ""]
+
+
+def moments():
+    k = iter(range(100))
+    return {"ok": True, "data": [{"group": g, "items": [{"id": i, "enabled": True, "local": False, "phase": "", "type": "playlist", "ref": "x",
+            "label": SONGS[n % len(SONGS)], "count": 12 if SONGS[n % len(SONGS)] else 0, "tarot": None} for i in ids for n in [next(k)]]}
+            for g, ids in GROUPS]}
+
+
+@pytest.fixture(scope="module")
+def env():
+    srv, port = E.serve()
+    with pw_api.sync_playwright() as pw:
+        b = E.launch(pw)
+        yield b, port
+        b.close()
+    srv.terminate()
+
+
+def music(env, w=1920, h=1080, motion="off", play=False, **kw):
+    return T.page(env, w=w, h=h, motion=motion, play=play, moments=moments(), **kw)
+
+
+GRID = """() => { const g = document.querySelector('#groups .cards'), cs = [...document.querySelectorAll('#groups .card')];
+  return {cols: getComputedStyle(g).gridTemplateColumns.split(' ').length, gw: g.getBoundingClientRect().width,
+          cards: cs.map(c => { const r = c.getBoundingClientRect(), b = c.querySelector('.actions .btn').getBoundingClientRect();
+                               return {h: r.height, w: r.width, bb: b.bottom - r.top, clip: c.scrollHeight - c.clientHeight}; })}; }"""
+
+
+# ================= 1. 场景卡：列数只看网格宽度、最多 4 列；高度 clamp(92, …, 132)，按钮不裁 =================
+def test_scene_columns_follow_grid_width_and_never_bounce(env):
+    """1590–1720 每 10px + 960–2560 粗扫：列数 = min(4, ⌊(网格宽 + 14) / 264⌋)，随窗口变宽单调不减（不会 4 → 5 → 4）。"""
+    P = music(env, w=960, h=900)
+    seen = []
+    for w in list(range(960, 1590, 40)) + list(range(1590, 1721, 10)) + list(range(1760, 2561, 80)):
+        P.p.set_viewport_size({"width": w, "height": 900})
+        P.p.wait_for_timeout(30)
+        g = P.js(GRID)
+        assert g["cols"] == min(4, int((g["gw"] + 14) // 264)), (w, g["cols"], g["gw"])
+        seen.append((w, g["cols"]))
+    cols = [c for w, c in seen if w >= 1100]                              # < 1100 是 B1 的底栏布局（右栏收起，网格反而更宽），另一套
+    assert cols == sorted(cols), seen
+    assert all(c == 4 for w, c in seen if 1590 <= w <= 1720), seen
+    assert max(cols) == 4
+    P.close()
+
+
+@pytest.mark.parametrize("w,h,cols", [(1920, 1080, 4), (1600, 900, 4), (1280, 800, 3), (960, 680, 3)])
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_scene_card_height_clamped_and_button_never_clipped(env, w, h, cols, lang):
+    P = music(env, w=w, h=h, lang=lang)
+    g = P.js(GRID)
+    assert g["cols"] == cols
+    for c in g["cards"]:
+        assert 92 <= c["h"] <= 132.5, (w, c)
+        assert c["clip"] <= 0, c                                         # 内容没有被裁
+        assert c["bb"] <= c["h"] - 8, c                                  # 试听按钮完整在卡里，底下还有内边距
+    if w == 1920:
+        assert all(abs(c["h"] - 132) < 1 for c in g["cards"])            # 高窗口：上限 132（原来 138）
+    P.close()
+
+
+def test_scene_card_look_unchanged_except_spacing(env):
+    """卡片样式不动：圆角、左右内边距、名字字号、按钮尺寸、装饰层（glow / lace / seam / 两枚十字绣）都和原来一样。"""
+    P = music(env, w=1920, h=1080)
+    r = P.js("""() => { const c = document.querySelector('#groups .card'), s = getComputedStyle(c), b = c.querySelector('.actions .btn').getBoundingClientRect();
+      return [s.borderTopLeftRadius, s.paddingLeft, s.paddingRight, getComputedStyle(c.querySelector('.name')).fontSize === getComputedStyle(document.documentElement).getPropertyValue('--fs-2xl').trim(),
+              Math.round(b.height), [...c.children].slice(0, 5).map(e => e.className)]; }""")
+    assert r[:3] == ["14px", "16px", "16px"] and r[3] and r[4] == 34, r
+    assert r[5] == ["glow", "lace", "seam", "xst a", "xst b"], r
+    P.close()
+
+
+def test_scene_card_click_preview_and_open_unchanged(env):
+    """单击「试听」= 试听（不打开选歌面板）；单击卡片 = 打开选歌面板（双击在面板里用）。"""
+    P = music(env, w=1600, h=900, test={"ok": True, "data": None})
+    P.p.click("#card-lobby .actions .btn.fill")
+    P.p.wait_for_timeout(100)
+    assert [a for n, a in P.calls if n == "test"] == [{"id": "lobby"}]
+    assert P.js("() => target") is None
+    P.p.click("#card-dragon .track")
+    P.p.wait_for_function("() => target === 'dragon'")
+    P.close()
+
+
+# ================= 2. 光斑漂移：有人在用时慢慢漂，空闲 / 看不见 / off 就停 =================
+POS = "() => [...document.querySelectorAll('#groups .card .glow')].map(g => g.style.translate || '')"
+AMB = "() => [MUSIC._AMB.seen.size, MO.activeCount(), MO.rafLive()]"
+
+
+def _xy(v):
+    if not v:
+        return (0.0, 0.0)
+    p = [float(x[:-2]) for x in v.split()]
+    return (p[0], p[1] if len(p) > 1 else 0.0)
+
+
+def manual(env, motion, **kw):
+    P = music(env, motion=motion, **kw)
+    P.js("() => { window.__moManual = true; }")
+    return P
+
+
+def test_glow_drift_full_starts_at_rest_and_moves_slowly(env):
+    P = manual(env, "full")
+    assert all(abs(x) < .3 and abs(y) < .3 for x, y in map(_xy, P.js(POS)))   # 卡片画出来 = 业务事件，刚开始漂，还在原位
+    P.p.mouse.move(200, 300)
+    P.adv(16)
+    first = [_xy(v) for v in P.js(POS)]
+    assert all(abs(x) < .3 and abs(y) < .3 for x, y in first), first     # 起步不跳
+    P.adv(1000)
+    a = [_xy(v) for v in P.js(POS)]
+    assert sum(1 for p in a if p != (0.0, 0.0)) >= 10                   # 视口里的卡都在动
+    P.p.mouse.move(210, 300)
+    P.adv(1000)
+    b = [_xy(v) for v in P.js(POS)]
+    step = max(((bx - ax) ** 2 + (by - ay) ** 2) ** .5 for (ax, ay), (bx, by) in zip(a, b))
+    assert 0 < step <= 7.5, step                                         # 缓慢：每秒 ≤ 2π·7 / 9.6 ≈ 4.6px（两轴合成）
+    assert all(abs(x) <= 14 and abs(y) <= 8 for x, y in b)
+    P.close()
+
+
+def test_glow_drift_stops_when_idle(env):
+    P = manual(env, "full")
+    P.p.mouse.move(200, 300)
+    P.adv(1000)
+    assert P.js(AMB)[1] == 1
+    P.adv(2100)
+    near_end = P.js(POS)
+    assert P.js(AMB)[1] == 0                                             # 最后一次输入后 --idle-after 退订
+    P.adv(500)
+    assert P.js(POS) == near_end                                         # 停在原处，不跳回
+    P.close()
+
+
+def test_glow_drift_idle_is_quiet_in_real_time(env):
+    """真实时间：full + 动过鼠标，3.2 秒后 F.3 空闲条件全部满足（running 动画 0、MO 任务 0、不排 rAF）。"""
+    P = music(env, motion="full")
+    P.p.mouse.move(400, 400)
+    P.p.wait_for_timeout(400)
+    assert P.js(AMB)[1] == 1
+    assert F.idle(P) == F.QUIET
+    P.close()
+
+
+def test_glow_drift_lite_is_12fps_and_half_amplitude(env):
+    P = manual(env, "lite")
+    P.p.mouse.move(200, 300)
+    P.adv(16)
+    w0 = P.js("() => MUSIC._AMB.wrote")
+    P.adv(1000)
+    n = P.js("() => MUSIC._AMB.wrote") - w0
+    assert 10 <= n <= 13, n                                              # 1 秒 ≈ 12 帧
+    P.p.mouse.move(210, 300)
+    P.adv(2000)
+    assert all(abs(x) <= 7 and abs(y) <= 4 for x, y in map(_xy, P.js(POS)))
+    P.close()
+
+
+def test_glow_drift_off_is_static_and_zero_duration(env):
+    P = manual(env, "off")
+    P.p.mouse.move(200, 300)
+    P.adv(1000)
+    assert set(P.js(POS)) == {""} and P.js(AMB)[1] == 0
+    r = P.js("""() => { const out = []; for (const e of document.querySelectorAll('#groups .card, #groups .card *')) {
+        for (const pe of [null, '::before', '::after']) { const s = getComputedStyle(e, pe);
+          const t = (s.transitionDuration + ',' + s.animationDuration).split(',').map(parseFloat);
+          if (t.some(x => x > 0.0011)) out.push(e.className + (pe || '') + ' ' + s.transitionDuration + ' / ' + s.animationDuration); } } return out; }""")
+    assert not r, r[:5]                                                  # off：没有任何 > 1ms 的过渡 / 动画
+    P.close()
+
+
+def test_glow_drift_off_clears_after_switching_level(env):
+    P = manual(env, "full")
+    P.p.mouse.move(200, 300)
+    P.adv(800)
+    assert any(P.js(POS))
+    P.js("() => { SET.general.motion_level = 'off'; MO.sync(); }")
+    P.p.wait_for_timeout(50)
+    P.adv(100)
+    assert set(P.js(POS)) == {""} and P.js(AMB)[1] == 0
+    P.close()
+
+
+def test_glow_drift_only_cards_in_view(env):
+    """只有视口里的卡漂；滚到看不见的卡不写；切到组排页（配乐屏被 #screens 裁掉）后输入也不起循环。"""
+    P = manual(env, "full", w=1280, h=680)
+    P.p.wait_for_timeout(100)
+    vis = P.js("""() => [...document.querySelectorAll('#groups .card')].map(c => { const r = c.getBoundingClientRect(), g = document.querySelector('#groups').getBoundingClientRect();
+        return r.bottom > g.top && r.top < Math.min(innerHeight, g.bottom); })""")
+    assert not all(vis) and any(vis)
+    P.p.mouse.move(200, 300)
+    P.adv(1000)
+    pos = P.js(POS)
+    assert all(p for p, v in zip(pos, vis) if v) and not any(p for p, v in zip(pos, vis) if not v)
+    P.js("() => NAV.go('party', 'click')")
+    P.js("() => { window.__moManual = false; }")
+    P.p.wait_for_function("() => document.getAnimations().filter(a => a.playState === 'running').length === 0 && MUSIC._AMB.seen.size === 0", timeout=5000)
+    P.js("() => { window.__moManual = true; }")
+    P.p.mouse.move(300, 300)
+    P.adv(200)
+    assert P.js(AMB)[:2] == [0, 0]
+    P.close()
+
+
+def test_glow_drift_stops_when_window_hidden(env):
+    P = manual(env, "full")
+    P.p.mouse.move(200, 300)
+    P.adv(200)
+    assert P.js(AMB)[1] == 1
+    P.js("() => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => true}); document.dispatchEvent(new Event('visibilitychange')); }")
+    P.adv(100)
+    P.p.mouse.move(250, 300)
+    P.adv(100)
+    assert P.js(AMB)[1:] == [0, False]
+    P.js("() => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => false}); document.dispatchEvent(new Event('visibilitychange')); }")
+    P.adv(50)
+    assert P.js(AMB)[1] == 1                                             # 回来时还在"用"的窗口里：接着漂
+    P.close()
+
+
+def test_glow_drift_leaves_active_card_to_beat(env):
+    """正在播放的卡光斑归进度 / --beat 管（music.js 原规则），漂移不写它。"""
+    P = manual(env, "full")
+    P.js("() => { playing = 'lobby'; markActive(); }")
+    v0 = P.js("() => document.querySelector('#card-lobby .glow').style.translate")
+    P.p.mouse.move(200, 300)
+    P.adv(1000)
+    assert P.js("() => document.querySelector('#card-lobby').classList.contains('active')")
+    assert P.js("() => document.querySelector('#card-lobby .glow').style.translate") == v0
+    assert P.js("() => document.querySelector('#card-dragon .glow').style.translate") != v0
+    P.close()
+
+
+# ================= 3. 图鉴 / 成就网格左右对称 =================
+SYM = """(sel) => { const sc = document.querySelector(sel.scroll), pr = sc.getBoundingClientRect();
+  const cs = [...document.querySelectorAll(sel.card)].filter(c => c.getClientRects().length).map(c => c.getBoundingClientRect());
+  return {l: Math.min(...cs.map(r => r.left)) - pr.left, r: pr.right - Math.max(...cs.map(r => r.right)), sb: sc.offsetWidth - sc.clientWidth, pw: pr.width}; }"""
+
+
+@pytest.mark.parametrize("w", [1920, 1280, 960])
+def test_codex_grid_symmetric(env, w):
+    P = C.page(env, C.Codex([("16.24", "16.24", C.make_items(300, no_icon_every=9))]), w=w, h=900 if w > 1000 else 680)
+    C.open_codex(P)
+    m = P.js(SYM, {"scroll": ".cx-scroll", "card": ".cx-card[data-i]"})
+    assert m["sb"] > 0                                                   # 常规滚动条（WebView2 同款）占宽，也要对称
+    cols = P.js("() => CODEX.state.cols")
+    assert 30 <= m["l"] <= 30 + cols / 2 and abs(m["r"] - m["l"]) <= 1, m    # 列宽取整的余数（< 列数）两边平分
+    assert P.js("() => CODEX.state.cols") == int((m["pw"] - 48) // 168)
+    P.close()
+
+
+@pytest.mark.parametrize("w", [1920, 1280, 960])
+def test_achievement_grid_symmetric(env, w):
+    P = C.page(env, C.Codex([]), w=w, h=900 if w > 1000 else 680)
+    P.js("() => SW.open({})")
+    P.p.wait_for_function("() => SW.tti > 0 && document.querySelector('.sw-card[data-i]')")
+    m = P.js(SYM, {"scroll": ".sw-scroll", "card": ".sw-grid .sw-card[data-i]"})
+    n = P.js("() => document.querySelectorAll('.sw-grid .sw-card[data-i]').length")
+    cols = P.js("() => SW.state.cols")
+    assert cols == int((m["pw"] - 48) // 168)
+    if n >= cols:                                                        # 至少满一行才谈右边
+        assert 30 <= m["l"] <= 30 + cols / 2 and abs(m["r"] - m["l"]) <= 1, m
+    P.close()
+
+
+# ================= 4. 未解锁图标：不靠 SVG 滤镜 =================
+def _sat(png, box):
+    from PIL import Image
+    im = Image.open(io.BytesIO(png)).convert("RGB").crop(box)
+    return max(max(p) - min(p) for p in im.getdata())
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_locked_icon_stays_grey_and_faded_without_svg_filters(env, theme):
+    """拿掉页面里所有 <filter>、所有 CSS filter 之后，未解锁图标仍是去色 + .45（等同 WKWebView 滤镜不生效）；像素和拿掉之前一样。"""
+    P = C.page(env, C.Codex([("16.24", "16.24", C.make_items(60))]), w=1280, h=800, theme=theme)
+    C.open_codex(P)
+    P.p.click(".cx-rar .t-silver")
+    P.p.wait_for_function("() => CODEX.state.rarity === 'silver' && !CODEX.state.pend && document.querySelector('.cx-card.lock .bdg-img.lock')")
+    P.p.wait_for_timeout(300)
+    box = P.js("""() => { const c = document.querySelector('.cx-card.lock .bdg-img.lock'), r = c.getBoundingClientRect();
+                         return [r.left + r.width * .3, r.top + r.height * .3, r.left + r.width * .7, r.top + r.height * .7].map(Math.round); }""")
+    assert P.js("() => document.querySelector('.cx-card.lock .bdg-img.lock').getAttribute('opacity')") == ".45"
+    before = P.p.screenshot()
+    P.js("() => { document.querySelectorAll('filter').forEach(f => f.remove()); const s = document.createElement('style'); s.textContent = '*{filter:none!important}'; document.head.append(s); }")
+    P.p.wait_for_timeout(100)
+    after = P.p.screenshot()
+    # 同一张图标原色画出来对照：未解锁的彩度只剩粉笔色调那一点（格温的 --chalk 本身偏蓝）
+    P.js("""() => { const h = document.querySelector('.cx-card.lock .bdg-img.lock rect').getAttribute('mask').slice(5, -1);
+        const src = document.getElementById(h).querySelector('image').getAttribute('href'), i = new Image(); i.src = src; i.id = 'refimg';
+        i.style.cssText = 'position:fixed;left:0;top:0;width:80px;height:80px;z-index:99999'; document.body.append(i); return i.decode(); }""")
+    ref = _sat(P.p.screenshot(), (25, 25, 55, 55))
+    assert ref > 120 and _sat(after, box) < ref * .4, (ref, _sat(after, box))
+    from PIL import Image, ImageChops
+    d = ImageChops.difference(Image.open(io.BytesIO(before)).convert("RGB").crop(box), Image.open(io.BytesIO(after)).convert("RGB").crop(box))
+    assert max(max(px) for px in d.getdata()) == 0                       # 本来就不依赖滤镜
+    P.close()
+
+
+# ================= 5. 粉笔字：只给子集全覆盖的文字 =================
+CHARS = set(open(os.path.join(E.UI, "assets", "fonts", "wenkai-subset.chars.txt"), encoding="utf-8").read())
+CHALKED = """() => [...document.querySelectorAll('#sw *')].filter(e => e.getClientRects().length && /^"?Seamstress Chalk/.test(getComputedStyle(e).fontFamily))
+  .map(e => [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('')).filter(Boolean)"""
+
+
+@pytest.mark.parametrize("lang", ["zh", "en", "es", "ja", "ko"])
+def test_chalk_font_only_on_fully_covered_text(env, lang):
+    P = C.page(env, C.Codex([]), w=1280, h=800, lang=lang)
+    P.js("() => SW.open({})")
+    P.p.wait_for_function("() => SW.tti > 0")
+    P.p.wait_for_timeout(200)
+    texts = P.js(CHALKED)
+    C.open_codex(P)
+    texts += P.js(CHALKED)
+    for s in texts:
+        miss = {c for c in s if c not in CHARS and not c.isspace()}
+        assert not miss, (lang, s, miss)                                 # 不会一句话里一半粉笔字一半黑体
+    P.close()
+
+
+def test_chalk_font_rules_in_source():
+    src = {f: open(os.path.join(E.UI, f), encoding="utf-8").read() for f in ("stitchwork.js", "codex.js")}
+    import re
+    for f, s in src.items():
+        for sel in re.findall(r"\n(\.[\w .-]+)\{[^}]*--chalk-font", s):
+            assert sel.strip() in (".sw-sealtxt",), (f, sel)             # 只剩短批注「封口 · 再解锁 N 个」
+    i18n = open(os.path.join(E.UI, "i18n.js"), encoding="utf-8").read()
+    for m in re.finditer(r"\bchalk_sealed\s*:\s*'([^']*)'", i18n):
+        assert not {c for c in m.group(1).replace("{n}", "") if c not in CHARS and not c.isspace()}, m.group(1)
+
+
+# ================= 6. 墨白 40px：银 = 亮外缘的圆，金 = 深外缘的六边形 =================
+RIM = """(size) => { const d = document.createElement('div'); d.id = 'rimprobe'; document.body.append(d);
+  d.innerHTML = ['silver', 'gold'].map(r => BADGE.svg({rarity: r, state: 'unlocked', size, family: 'kiwi_aug'})).join('');
+  const out = [...d.querySelectorAll('.bdg-metal > path')].map(p => getComputedStyle(p).stroke); d.remove(); return out; }"""
+COL = "(v) => { const e = document.createElement('i'); e.style.color = `var(${v})`; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c; }"
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_ink_small_silver_rim_is_bright(env, theme):
+    P = music(env, w=1280, h=800, theme=theme)
+    small, big = P.js(RIM, 40), P.js(RIM, 64)
+    hi, lo, glo = P.js(COL, "--metal-silver-hi"), P.js(COL, "--silver-lo"), P.js(COL, "--metal-gold-lo")
+    assert small[0] == (hi if theme == "ink" else lo), (theme, small, hi, lo)   # 只改墨白 ≤ 40px
+    assert small[1] == glo and big == [lo, glo]                                  # 金外缘、≥ 41px 不变
+    if theme == "ink":
+        assert hi != glo
+    P.close()
