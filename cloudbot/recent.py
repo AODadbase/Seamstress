@@ -46,7 +46,7 @@ ACK_EVERY_S = 60.0                  # 任务进行中每隔这么久 ack 一次�
 COOLDOWN_TIERS = ((10, 60), (20, 120), (30, 300), (50, 600), (100, 1200))   # 场次 ≤ n → 冷却秒数
 BIG = 20                            # 超过这么多场 = 大任务（全局同时一个）
 MAX_ACTIVE = 4
-CACHE_MAX = 800                     # 每局十个人的行（含小维度，约 50 KB / 局）→ 最多约 40 MB
+CACHE_MAX = 600                     # 每局十个人的行（含小维度，实测约 70 KB / 局）→ 最多约 42 MB
 STREAK_MAX = 20                     # 胜负条最多画几格
 PING_S = 30.0
 SILENT_S = 75.0                     # 这么久没收到任何消息（含 pong）→ 重连
@@ -66,8 +66,11 @@ ROLE_NAMES = {"zh": {"TOP": "上路", "JUNGLE": "打野", "MIDDLE": "中路", "B
 
 DUO_MIN = 3                         # 共同场次少于这么多不出组排对比
 TEXT = {
-    "duo_few": ("在 {who} 最近 {n} 场{mode}里，你们同队只有 {k} 场（{w} 胜），太少了，算不出组排对比。把场次调大再试试。",
-                "In {who}'s last {n} {mode} games you were teammates in only {k} ({w} won). That's too few; try a larger count."),
+    "duo_few": ("在 {who} 最近 {n} 场{mode}里，你们同队只有 {k} 场（{w} 胜），太少了，算不出组排对比。",
+                "In {who}'s last {n} {mode} games you were teammates in only {k} ({w} won). That's too few for a comparison."),
+    "duo_more": ("把场次调大再试试。", " Try a larger count."),
+    "duo_none": ("在 {who} 最近 {n} 场{mode}里，你们没有同队过。", "You weren't on {who}'s team in any of their last {n} {mode} games."),
+    "duo_self": ("查的就是你自己，选另一个人再用「只看和我组排」。", "That's you. Pick another player for \"with me\"."),
     "cool_user": ("你刚查过 {n} 场，冷却{cd}，请{wait}后再试。", "You just looked up {n} games ({cd} cooldown). Try again in {wait}."),
     "inflight": ("你上一次查询还没完成，等它出结果再查。", "Your last lookup is still running. Wait for it to finish."),
     "big_busy": ("现在有人在查大量对局，请稍后再试，或者查 {b} 场以内。", "Someone is running a large lookup. Try later, or ask for {b} games or fewer."),
@@ -232,6 +235,9 @@ def rows_of(match: dict, timeline: dict | None = None, lang: str = "zh") -> dict
             continue
         six = {k: _num(v) for k, v in (getattr(pl, "six", None) or {}).items() if k in DIM_ORDER and _num(v) is not None}
         total = _num(getattr(pl, "total", None))
+        psubs = getattr(pl, "subs", None) or {}
+        if psubs:                                     # 这个模式不适用的维度（大乱斗的地图控制等）six 里是 0，subs 里没有 → 去掉
+            six = {k: v for k, v in six.items() if k in psubs}
         if total and total > 0:
             row["total"], row["six"] = total, six
             # 小维度（维度明细图用）：{维: ((id, 原值, 0–1 分), …)}，元组省内存（缓存里每局十个人都存）
@@ -527,6 +533,8 @@ class Recent:
                 puuid = str(acc["puuid"])
                 rid = f"{acc.get('gameName') or name}#{acc.get('tagLine') or tag}"
                 region = await self._call(until, self.riot.lol_region, puuid)
+            if me and puuid == me:
+                raise Fail(t("duo_self", lang), refund=True)
             platform = riot_mod.platform_of(region)
             who = rid or "?"
             ids = await self._call(until, self.riot.match_ids, puuid, platform, n, spec.get("queue"), spec.get("type", ""))
@@ -568,15 +576,20 @@ class Recent:
                     rows.append(r)
                 if long_job and self.clock() - last >= PROGRESS_S and i + 1 < len(ids) and len(rows) > missing:
                     last = self.clock()
-                    await self._show(edit, rows, who, mode, lang, missing, (i + 1, len(ids)), False, mates, me_name)
+                    await self._show(edit, rows, who, mode, lang, missing, (i + 1, len(ids)), False, mates if me else None, me_name)
             if forbidden == len(ids):
                 raise Fail(t("noaccess", lang), refund=True)
             if len(rows) == missing:
                 raise Fail(t("timeout" if cut == "capped" else "down", lang))
-            if me and sum(1 for m_ in mates if m_ is not None) < DUO_MIN:
-                k = [(a_, b_) for a_, b_ in zip(rows, mates) if b_ is not None]
-                raise Fail(t("duo_few", lang, who=who, n=len(rows), mode=mname, k=len(k), w=sum(1 for a_, _b in k if a_["win"])))
-            await self._show(edit, rows, who, mode, lang, missing, (len(rows), len(ids)) if cut else None, cut or False, mates, me_name)
+            shared = [(a_, b_) for a_, b_ in zip(rows, mates) if b_ is not None and not a_.get("remake")]
+            if me and len(shared) < DUO_MIN:          # 重开局不算（不然 3 场重开也能算出"契合度"）
+                if not shared:
+                    raise Fail(t("duo_none", lang, who=who, n=len(rows), mode=mname))
+                more = "" if (cut or n >= self.max_count or len(ids) < n) else t("duo_more", lang)
+                raise Fail(t("duo_few", lang, who=who, n=len(rows), mode=mname, k=len(shared),
+                             w=sum(1 for a_, _b in shared if a_["win"])) + more)
+            await self._show(edit, rows, who, mode, lang, missing, (len(rows), len(ids)) if cut else None, cut or False,
+                             mates if me else None, me_name)
             log.info("/最近对战：%s %d 场（%d 局缓存命中）用时 %.1f 秒%s", mode, len(ids), hits, self.clock() - t0,
                      {"capped": "（时间到，收尾）", "down_mid": "（Riot 中途出错，收尾）"}.get(cut, ""))
         except Fail as e:
@@ -594,9 +607,11 @@ class Recent:
 
     async def _show(self, edit, rows, who, mode, lang, missing, partial, capped, mates=None, me_name=""):
         loop = asyncio.get_running_loop()
-        if mates and any(m is not None for m in mates):
+        if mates is not None:                         # 组排模式：永远不出单人结果（中途还没找到同队的局 → 这次先不更新）
             pairs = [(a, b) for a, b in zip(rows, mates) if b is not None]
-            text = render_duo(pairs, rows, who, me_name, mode, lang, partial=partial, capped=capped)
+            if not any(not a.get("remake") for a, _b in pairs):
+                return
+            text = render_duo(pairs, rows, who, me_name, mode, lang, partial=partial, capped=capped, missing=missing)
             main = await loop.run_in_executor(self.work_pool, recent_chart.render, duo_series(pairs, who, me_name), lang,
                                               partial if partial and not capped else None)
             await edit(text, [main] if main else None)
@@ -760,7 +775,8 @@ def duo_series(pairs: list, who: str, me_name: str) -> list:
     return [a, b]
 
 
-def render_duo(pairs: list, rows: list, who: str, me_name: str, mode: str, lang: str, partial=None, capped=False) -> str:
+def render_duo(pairs: list, rows: list, who: str, me_name: str, mode: str, lang: str, partial=None, capped=False,
+               missing: int = 0) -> str:
     zh = lang == "zh"
     if capped is True:
         capped = "capped"
@@ -787,10 +803,12 @@ def render_duo(pairs: list, rows: list, who: str, me_name: str, mode: str, lang:
                  + ((" · 样本少，仅供参考" if zh else " · small sample, take it lightly") if syn["few"] else ""))
     parts = [(f"组排胜率 {round(syn['wr'] * 100)}%" if zh else f"win rate together {round(syn['wr'] * 100)}%")]
     if syn["delta"] is not None:
-        dv = score8.disp(50 + syn["delta"]) - score8.disp(50)
+        dv = score8.disp_diff(syn["delta"])
         sign = "+" if dv >= 0 else "−"
         parts.append((f"{who.split('#')[0]} 和你同队时评分 {sign}{abs(dv):.1f}" if zh else
                       f"{who.split('#')[0]} rates {sign}{abs(dv):.1f} with you"))
+    else:
+        parts.append(("没有不同队的局可对比，评分变化按中间值算" if zh else "no games apart to compare, rating change counted as neutral"))
     parts.append((f"分工互补 {round(syn['fit'] * 100)}" if zh else f"role fit {round(syn['fit'] * 100)}"))
     lines.append("-# " + " · ".join(parts))
     dn = DIM_NAMES["zh" if zh else "en"]
@@ -803,8 +821,11 @@ def render_duo(pairs: list, rows: list, who: str, me_name: str, mode: str, lang:
                                     f"overall {score8.disp_text(s['total'])} · KDA {s['k']:.1f}/{s['d']:.1f}/{s['a']:.1f}")
                      + (f" · 强项 " if zh else " · best at ") + ("、" if zh else ", ").join(f"{dn[d]} {score8.disp_text(v)}" for d, v in top)
                      + (f" · {champs}" if champs else ""))
-    lines.append("-# " + ("契合度 = 组排胜率 40% + 同队时的评分变化 30% + 八维分工互补 30%" if zh else
-                          "Synergy = win rate together 40% + rating change with you 30% + 8-dim role fit 30%"))
+    foot = ("契合度 = 组排胜率（往 50% 收 5 场）40% + 同队时的评分变化 30% + 八维分工互补 30%" if zh else
+            "Synergy = win rate together (smoothed toward 50% by 5 games) 40% + rating change with you 30% + 8-dim role fit 30%")
+    if missing:
+        foot += f" · ⬛ {missing} 场拿不到详情" if zh else f" · {_games_en(missing)} unavailable"
+    lines.append("-# " + foot)
     return "\n".join(lines)
 
 
