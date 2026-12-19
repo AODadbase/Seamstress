@@ -1,0 +1,217 @@
+"""连点桌面快捷方式只能留下一个 Seamstress：系统级单实例锁 + 让已在运行的那个把窗口叫出来。"""
+import json
+import os
+import socket
+import subprocess
+import sys
+import textwrap
+import types
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+
+from seamstress import app
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+posix_only = pytest.mark.skipif(sys.platform == "win32", reason="Windows 用命名互斥量，这里测文件锁那一支")
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@pytest.fixture
+def isolated(monkeypatch, tmp_path):
+    """锁文件和端口都换成这个测试自己的，不碰开发机上真在跑的 Seamstress。"""
+    import tempfile
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(app, "PORT", _free_port())
+    monkeypatch.setattr(app, "_instance_handle", None)
+    yield tmp_path
+    h = app._instance_handle
+    if h not in (None, False) and hasattr(h, "close"):
+        h.close()
+
+
+class _FakeSeamstress:
+    """假的"已在运行的 Seamstress"：只实现 /api/ping 和 /api/show。"""
+
+    def __init__(self, port: int, show_result=True):
+        self.shows = 0
+        me = self
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def _json(self, obj):
+                body = json.dumps(obj).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self):
+                self._json({"app": app.APP_NAME})
+
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                me.shows += 1
+                self._json({"ok": True, "data": show_result})
+
+        self.srv = ThreadingHTTPServer(("127.0.0.1", port), H)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+
+
+@posix_only
+def test_first_claims_second_waits_then_gives_up(isolated):
+    assert app.claim_instance(wait=0) is True               # 第一个：抢到锁、端口上没人 → 启动
+    first = app._instance_handle
+    app._instance_handle = None
+    t = time.monotonic()
+    assert app.claim_instance(wait=0.6, poll=0.05) is False  # 第二个：锁被占、也叫不出窗口 → 等一会儿后放弃，不开第二个
+    assert time.monotonic() - t >= 0.5
+    first.close()
+
+
+@posix_only
+def test_second_brings_existing_window_forward(isolated):
+    held = app._try_instance_lock()
+    assert held not in (None, False)
+    fake = _FakeSeamstress(app.PORT)
+    try:
+        t = time.monotonic()
+        assert app.claim_instance(wait=5) is False
+        assert fake.shows == 1                                 # 叫过一次窗口
+        assert time.monotonic() - t < 2                        # 叫出来就立刻退，不干等
+    finally:
+        fake.close()
+        held.close()
+
+
+@posix_only
+def test_takes_over_when_old_instance_exits(isolated):
+    """老的正在退出（比如更新重启）：/api/show 返回 False → 新的继续等，锁一放开就接手启动。"""
+    held = app._try_instance_lock()
+    fake = _FakeSeamstress(app.PORT, show_result=False)
+    threading.Timer(0.4, lambda: (fake.close(), held.close())).start()
+    assert app.claim_instance(wait=5, poll=0.05) is True
+    assert app._instance_handle not in (None, False)
+
+
+@posix_only
+def test_lock_released_when_process_dies(isolated):
+    """锁跟着进程走：上一个进程崩了 / 被杀了，不会留下死锁。"""
+    code = textwrap.dedent("""
+        import sys, time
+        from seamstress import app
+        h = app._try_instance_lock()
+        print("held" if h not in (None, False) else "no", flush=True)
+        time.sleep(30)
+    """)
+    env = dict(os.environ, TMPDIR=str(isolated), PYTHONPATH=ROOT)
+    p = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True, env=env, cwd=ROOT)
+    try:
+        assert p.stdout.readline().strip() == "held"
+        assert app._try_instance_lock() is None
+        p.kill()
+        p.wait(5)
+        h = app._try_instance_lock()
+        assert h not in (None, False)
+        h.close()
+    finally:
+        if p.poll() is None:
+            p.kill()
+
+
+@posix_only
+def test_rapid_launches_only_one_wins(isolated):
+    """模拟连点 6 下快捷方式：6 个进程几乎同时启动，只有一个能往下走。"""
+    code = textwrap.dedent("""
+        import time
+        from seamstress import app
+        ok = app.claim_instance(wait=1.5, poll=0.05)
+        print("RUN" if ok else "EXIT", flush=True)
+        if ok:
+            time.sleep(3)          # 模拟"还在加载、端口没开"的那段时间：一直攥着锁
+    """)
+    env = dict(os.environ, TMPDIR=str(isolated), PYTHONPATH=ROOT)
+    procs = [subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True, env=env, cwd=ROOT)
+             for _ in range(6)]
+    outs = [p.communicate(timeout=30)[0].strip() for p in procs]
+    assert outs.count("RUN") == 1, outs
+    assert outs.count("EXIT") == 5, outs
+
+
+class _Win:
+    def __init__(self):
+        self.calls = []
+        self._top = False
+
+    def restore(self):
+        self.calls.append("restore")
+
+    def show(self):
+        self.calls.append("show")
+
+    @property
+    def on_top(self):
+        return self._top
+
+    @on_top.setter
+    def on_top(self, v):
+        self.calls.append(f"on_top={v}")
+        self._top = v
+
+
+def _bare_app(**kw):
+    a = app.App.__new__(app.App)
+    a.quit_event = threading.Event()
+    a.window_ok = False
+    a.cfg = types.SimpleNamespace(moments={}, general={})
+    pid = app.players.current(a.cfg.general)
+    a.libs = {pid: object()}
+    opened = []
+    a.open_app_window = lambda: opened.append(1)
+    for k, v in kw.items():
+        setattr(a, k, v)
+    return a, opened
+
+
+def test_show_raises_existing_window():
+    w = _Win()
+    a, opened = _bare_app(window=w, window_ok=True)
+    assert a.api("show", {}) is True
+    assert w.calls == ["restore", "show", "on_top=True", "on_top=False"]
+    assert not opened
+
+
+def test_show_while_window_starting_opens_nothing_extra():
+    """以前：窗口还没出来时再点一下，会另开一个 Edge/Chrome 应用窗口 —— 也是"多个 Seamstress"的来源。"""
+    a, opened = _bare_app()                      # run() 还没建好窗口
+    assert a.api("show", {}) is True
+    a.window = _Win()                            # 窗口建了、还没显示
+    assert a.api("show", {}) is True
+    assert not opened
+
+
+def test_show_in_browser_mode_reopens_closed_app_window():
+    a, opened = _bare_app(browser_mode=True, app_proc=None)
+    assert a.api("show", {}) is True
+    assert opened == [1]
+
+
+def test_show_refused_while_quitting():
+    w = _Win()
+    a, opened = _bare_app(window=w, window_ok=True)
+    a.quit_event.set()
+    assert a.api("show", {}) is False
+    assert not w.calls and not opened
