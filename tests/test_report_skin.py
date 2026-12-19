@@ -689,3 +689,34 @@ def test_dims_skin_gif_under_limit(reps):
     d = ImageChops.difference(a, b.convert("RGB")).convert("L")
     d = ImageChops.multiply(d, b.getchannel("A").point(lambda v: 255 if v > 250 else 0))     # 外框剪口（透明）不比
     assert d.getextrema()[1] <= 90                                       # 255 色量化误差（和现网字标 GIF 同量级）
+
+
+@pytest.mark.parametrize("lang", ["en", "zh"])
+def test_dims_capsule_clears_left_info_by_6u(reps, monkeypatch, lang):
+    """维度条版（Discord 横版整卡）：胶囊左缘（含尖头）离同一行名字 / 「英雄 · 分路」墨迹 ≥ 6u（CAP_GAP_DIMS）；
+    reviewer 1219：英文第 1 行「Nunu & Will… · Sup」贴住胶囊。四档混装、最长英雄名、长称号。"""
+    rep = reps["win"]
+    text0, cap0 = charts._Cv.text, RS.capsule
+    drawn, caps = [], []
+
+    def text(self, x, y, s, u, *a, **k):
+        w = text0(self, x, y, s, u, *a, **k)
+        drawn.append((x, y, s, w))
+        return w
+
+    def cap(cv, lay, x, cys, lose, clip=None):
+        caps.append((lay, x, cys))
+        return cap0(cv, lay, x, cys, lose, clip)
+    monkeypatch.setattr(charts._Cv, "text", text)
+    monkeypatch.setattr(RS, "capsule", cap)
+    fams = [next(t for t in F.IDS if TIER_OF[t] == x) for x in ("T2", "T0", "T1", "T3", "T0")]
+    rows0 = charts.rank_rows_from_report(rep, "mine", lang, fame=equip(rep, fams))
+    rows = [dict(r, champion=LONG_CHAMPS[i]) for i, r in enumerate(rows0)]
+    charts.render_card(rows, charts.head_from_report(rep, lang), lang, P.curve_of(rep), "wide", {}, skin=RS.skin_for(rows), **DIMS)
+    nx = charts._geo_wide(*charts.S["wide"]["margin"], False)["name_x"]
+    assert len(caps) == 5 and charts.CAP_GAP_DIMS >= 6
+    for lay, x, cys in caps:
+        mid = (cys[0] + cys[-1]) / 2
+        ink = [tx + w for tx, ty, s, w in drawn if abs(tx - nx) < .01 and abs(ty - mid) < 14]
+        assert len(ink) == 2, (lay["lines"], ink)                            # 名字 + 英雄 · 分路
+        assert x - lay["left"] - max(ink) >= charts.CAP_GAP_DIMS - .01, (lang, lay["lines"], x - lay["left"] - max(ink))

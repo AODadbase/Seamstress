@@ -2262,9 +2262,10 @@ def sent_line(rep: Report, lang: str = "zh") -> str:
     return "-# " + DTEXT[_lang(lang)]["sent_by"].format(name=name_text(p.name))
 
 
-def board_text(rep: Report, lang: str = "zh") -> str:
+def board_text(rep: Report, lang: str = "zh", small: bool = True) -> str:
     """全场文字列表：第一行小字图例「**粗体** = 某某 所在一方」（某某 = 发送者，云端没有发送者时 = 本队第一名，不出现第一人称）→
-    按全场名次一人一行（发送者一方名字加粗）→ 峡谷 / 大乱斗末行小字 = 人头 · 经济。标题由调用方加（tx["board_title"]）。"""
+    按全场名次一人一行（发送者一方名字加粗）→ 峡谷 / 大乱斗末行小字 = 人头 · 经济。标题由调用方加（tx["board_title"]）。
+    small = False（embed 回退路径）：图例 / 末行不用 `-# `（embed 里旧客户端会显示成字面 -#），改成 _斜体_；组件 V2 照旧 -#。"""
     from . import charts
     lang = _lang(lang)
     tx = DTEXT[lang]
@@ -2279,6 +2280,8 @@ def board_text(rep: Report, lang: str = "zh") -> str:
         if gd[0] and gd[1]:
             tail += f" · {tx['gold']} {_k(gd[0])} : {_k(gd[1])}"
         out.append(tail)
+    if not small:
+        out = [f"_{ln[3:]}_" if ln.startswith("-# ") else ln for ln in out]
     return "\n".join(out)
 
 
@@ -2691,7 +2694,7 @@ def discord_payload(rep: Report, lang: str = "zh", show_enemy: bool = True, hof_
         es = [{"color": color, "description": text_fallback(rep, lang, comments)[:4096]}]
         if rated(rep):
             if rep.mode != "CHERRY":                         # 2026-12-19：只剩「全场排名」，不再带各维最高
-                es.append({"color": ACCENT["none"], "title": tx["board_title"], "description": board_text(rep, lang)[:1200]})
+                es.append({"color": ACCENT["none"], "title": tx["board_title"], "description": board_text(rep, lang, small=False)[:1200]})
             if ach_setting(g, False) != "off":
                 # 预算：整条 embed 文字 ≤ EMBED_TEXT、≤ EMBED_LINES 行（with_images 把 E1 换成图 + ≤ 400 字短评，按大的那个算）
                 used = _total(es) + max(0, 400 - len(es[0].get("description", "")))
@@ -2866,7 +2869,7 @@ def discord_full(rep: Report, lang: str = "zh", show_enemy: bool = True, hof_fou
 
     # 7) R210：全场评分排名（10 人）→ 本局高光 / 成就（最后）
     if any(p.trank for p in rep.players):
-        embeds.append({"title": tx["board"], "color": 0x3E5FAE, "description": board_text(rep, lang)[:4096]})
+        embeds.append({"title": tx["board"], "color": 0x3E5FAE, "description": board_text(rep, lang, small=False)[:4096]})
     if hl_embed:
         embeds.append(hl_embed)
 
