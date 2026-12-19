@@ -598,7 +598,7 @@ NAV.go = (to, how = 'click', opts = {}) => {
   if (tier !== 'full' && G) fadeStage(G.st, tier === 'off' ? 0 : tier === 'click' ? D.fold : D.lite);   // 不出剪刀的档：粉笔线自己淡掉
   if (tier === 'off' || !layer()) { settleTrack(); handleReset(from); handleReset(to); focusAfter(to, opts); return; }
   // R-007 PR C：点击档（第 2 次起的点击、页签）、键盘、lite 一律"先退后进"（swapSwitch）；剪刀档（拖动 / 横扫 / 启动后第一次点击）不变
-  if (tier === 'fade' || tier === 'lite' || tier === 'click') return swapSwitch(from, to, opts, midSwap ? (midSwap.page === from ? midSwap.op : 0) : 1);
+  if (tier === 'fade' || tier === 'lite' || tier === 'click') return swapSwitch(from, to, opts, midSwap ? {oa: midSwap.op[from], ob: midSwap.op[to], xa: midSwap.dx[from], xb: midSwap.dx[to]} : null);
   const g = G && G.g ? G.g : geo();
   return cutAlong(from, to, G && G.st && G.st.path ? G.st.path : synthPath(g, opts.y), {g, st: G && G.st, th: G ? G.th : null, sw, opts});
 };
@@ -615,28 +615,36 @@ function synthPath(g, y) {
 //   0 → --d-exit-page：旧屏 --ease-exit 退（opacity → 0；full 另向反方向移 10px）
 //   --d-enter-page-delay → +--d-enter-page：新屏 --ease-out 进（opacity 0 → 1；full 另从 16px 外移入）；lite 只有透明度、进场 --d-lite
 //   进场开始时旧屏已走完 90 / 110，透明度 ≈ .49；新屏第一次 > .05 时旧屏 < .45——两屏的字从不同时 > .5（tests/ui/test_c_motion.py 逐 16ms 帧量）。
-// 轨道一开始就放到终态（静止顺序），旧屏用反向的 translateX 留在原处，所以 90–110ms 两屏能同时在视口里；退完 visibility:hidden，收尾清掉行内样式。
-// 只写 opacity / transform。不加 will-change：1920 宽实测（prC/frames）两整屏提前升层反而更慢（p95 66.7 → 50ms）。o0 = 打断时旧屏当时的透明度（从那里接着退）。
-function swapSwitch(from, to, opts, o0 = 1) {
+// 轨道一开始就放到终态（静止顺序），旧屏用反向的 translateX(±100%) 留在原处，所以 90–110ms 两屏能同时在视口里；退完 visibility:hidden，收尾清掉行内样式。
+//   换位用百分比（= 一屏宽，.screen 是 #track 的 50%）：切页途中改窗口宽度，旧屏跟着轨道一起变，不横移（QA 中-1）。
+// 只写 opacity / transform。不加 will-change：1920 宽实测（prC/frames）两整屏提前升层反而更慢（p95 66.7 → 50ms）。
+// 打断（Tester 8 / SKILL §3.4，reviewer 阻断 1）：st = 被打断那一刻两屏的透明度 oa（from）/ ob（to）和额外位移 xa / xb。
+//   旧屏从 oa 接着退；旧屏当时已不再清晰（oa ≤ .5）时，新屏不归零、不等 delay，从 ob 立刻接着进（两屏仍不会同时 > .5），
+//   剩余时长按 1 − ob 缩短、位移从当时的位置收回——两屏可见度不会掉成 0（之前反向时目标屏先清零，整屏空白约 300ms）。
+function swapSwitch(from, to, opts, st) {
   const a = scr[from], b = scr[to], lite = lvl() === 'lite';
-  const W = screens.getBoundingClientRect().width, dir = to === 'party' ? 1 : -1;
+  const dir = to === 'party' ? 1 : -1;
   settleTrack();
-  const comp = dir * W, out = D.exitPage, delay = D.enterPageDelay, enter = lite ? D.lite : D.enterPage;
-  const dxOut = lite ? 0 : -10 * dir, dxIn = lite ? 0 : 16 * dir;
+  const oa = st ? st.oa : 1, ob = st ? st.ob : 0, xa = st ? st.xa || 0 : 0;
+  const cont = !!st && oa <= .5;                     // 旧屏已不再清晰：新屏不等 delay，从当时的透明度接着进
+  const out = D.exitPage, full = lite ? D.lite : D.enterPage;
+  const delay = cont ? 0 : D.enterPageDelay, b0 = cont ? ob : 0, enter = cont ? Math.max(D.fast, full * (1 - ob)) : full;
+  const dxOut = lite ? 0 : -10 * dir, dxIn = lite ? 0 : 16 * dir, xb0 = cont ? (st.xb || 0) : dxIn;
+  const off = {[from]: 0, [to]: 0};
   const paint = tt => {
-    const ko = E.exit(Math.min(1, tt / out)), ki = E.out(clamp((tt - delay) / enter, 0, 1));
-    if (tt < out) { a.style.visibility = ''; a.style.opacity = (o0 * (1 - ko)).toFixed(3); a.style.transform = `translateX(${(comp + dxOut * ko).toFixed(2)}px)`; }
+    const ko = E.exit(Math.min(1, tt / out)), ki = b0 + (1 - b0) * E.out(clamp((tt - delay) / enter, 0, 1));
+    if (tt < out) { off[from] = xa + dxOut * ko; a.style.visibility = ''; a.style.opacity = (oa * (1 - ko)).toFixed(3); a.style.transform = `translateX(calc(${dir * 100}% + ${off[from].toFixed(2)}px))`; }
     else { a.style.opacity = 0; a.style.visibility = 'hidden'; }
-    b.style.opacity = ki.toFixed(3); b.style.transform = dxIn ? `translateX(${(dxIn * (1 - ki)).toFixed(2)}px)` : '';
-    NAV.lastFrame = {t: tt, out: +a.style.opacity, in: ki, scissors: 0};
+    off[to] = lite ? 0 : xb0 * (1 - E.out(clamp((tt - delay) / enter, 0, 1)));
+    b.style.opacity = ki.toFixed(3); b.style.transform = off[to] ? `translateX(${off[to].toFixed(2)}px)` : '';
+    NAV.lastFrame = {t: tt, out: +a.style.opacity, in: ki, scissors: 0, cont};
   };
   paint(0);
-  const j = runJob(delay + enter, paint, () => {
+  const j = runJob(Math.max(out, delay + enter), paint, () => {
     for (const s of [a, b]) { s.style.opacity = ''; s.style.transform = ''; s.style.visibility = ''; }
     handleReset(from); handleReset(to); focusAfter(to, opts);
   });
-  j.swap = () => { const ob = +b.style.opacity, oa = a.style.visibility === 'hidden' ? 0 : +a.style.opacity;
-    return ob >= oa ? {page: to, op: ob} : {page: from, op: oa}; };
+  j.swap = () => ({op: {[from]: a.style.visibility === 'hidden' ? 0 : +a.style.opacity, [to]: +b.style.opacity}, dx: {...off}});
   return j;
 }
 
