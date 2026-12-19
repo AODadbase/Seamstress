@@ -17,12 +17,13 @@ EXPECTED = {"ping_advertises_update_v", "latest_returns_version_and_hashes", "la
             "bad_tag_or_prerelease_is_rejected", "latest_works_without_store", "download_streams_whitelisted_installer",
             "download_rejects_other_files_and_versions", "download_upstream_404_passes_through",
             "download_does_not_forward_caller_headers_or_secrets", "download_rate_limited_per_ip", "download_global_cap",
-            "download_refused_without_rate_limit_store", "post_is_not_routed", "repo_and_names_are_hardcoded"}
+            "download_refused_without_rate_limit_store", "post_is_not_routed", "repo_and_names_are_hardcoded",
+            "github_failure_is_not_retried_for_two_minutes", "gh_token_only_on_api_call"}
 
 
 @pytest.mark.skipif(not NODE, reason="no node")
 def test_worker_update():
-    r = subprocess.run([NODE, SCRIPT, JS], capture_output=True, text=True, timeout=120)
+    r = subprocess.run([NODE, SCRIPT, JS], capture_output=True, text=True, encoding="utf-8", timeout=120)
     try:
         res = json.loads(r.stdout)
     except ValueError:

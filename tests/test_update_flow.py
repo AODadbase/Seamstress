@@ -667,3 +667,25 @@ def test_check_failed_ui_has_manual_download():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     html = open(os.path.join(root, "seamstress", "ui", "index.html"), encoding="utf-8").read()
     assert "api('update_manual')" in html and "'update_manual' : 'open_release'" in html
+
+
+def test_github_api_without_version_falls_back_to_relay(relay, monkeypatch):
+    plat(monkeypatch, "win32")
+    relay["routes"][("HEAD", updater.PAGE)] = R(200)
+    relay["routes"][("GET", updater.API)] = R(200, js={"message": "weird"})
+    relay["routes"][("GET", RELAY + "/update/latest")] = relay_latest()
+    r = updater.check("2.2.6")
+    assert r["newer"] and r["source"] == "relay" and r["latest"] == "2.3.1"
+
+
+def test_broken_download_leaves_no_partial_file(relay, monkeypatch, tmp_path):
+    url = f"{updater.DOWNLOAD}/v2.3.1/Seamstress-Setup.exe"
+
+    class Broken(R):
+        def iter_content(self, n):
+            yield b"half"
+            raise ConnectionError("reset")
+    relay["routes"][("GET", url)] = lambda: Broken(200, {"Content-Length": "100"})
+    inst, launched, _ = _run_install(relay, monkeypatch, tmp_path, url, GOOD_SHA)
+    assert inst.state["stage"] == "error" and not launched
+    assert not os.path.exists(tmp_path / "seamstress-update.exe")
