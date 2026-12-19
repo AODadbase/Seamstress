@@ -173,8 +173,13 @@ def layout(cv, tid: str, title: str, u: float, maxw: float, me: bool, motif: boo
     half = max(up, down)
     q = _point(tier, half)
     pad = u * CAP["pad"]
+    punch = bool(motif and tier == "T2" and _base(tid))      # 铂金基座：胶囊两端的家族冲孔（两端各多留一点）
+    pl = pr = 0.0
+    if punch:
+        from . import report_diamond
+        pl, pr = report_diamond.punch_pad(tid)
     return {"lines": lines, "w": w, "face": face, "tier": tier, "tid": tid, "u": u, "half": half, "up": up, "down": down,
-            "left": pad + q, "right": pad + q, "motif": bool(motif and tier == "T1" and _pilot(tid))}
+            "left": pad + q + pl, "right": pad + q + pr, "motif": bool(motif and tier == "T1" and _pilot(tid)), "punch": punch}
 
 
 def _pilot(tid: str) -> bool:
@@ -185,6 +190,17 @@ def _pilot(tid: str) -> bool:
         return report_diamond.enabled() and tid in report_diamond.PILOT
     except Exception:
         charts.log.warning("钻石画布模块不可用，按铂金画法出图", exc_info=True)
+        return False
+
+
+def _base(tid: str) -> bool:
+    """这个称号现在画不画铂金基座的两个家族件（胶囊冲孔 / 左页边的家族边带）：登记在 report_diamond.PLATINUM，并且同一个
+    开关开着。模块导不进来 → 不画。"""
+    try:
+        from . import report_diamond
+        return report_diamond.enabled() and tid in report_diamond.PLATINUM
+    except Exception:
+        charts.log.warning("铂金基座模块不可用，按原来的铂金画法出图", exc_info=True)
         return False
 
 
@@ -311,6 +327,9 @@ def capsule(cv, lay: dict, x: float, cys: list, lose: bool, clip: tuple | None =
     if lay.get("motif"):                              # 钻石试点：尖角里的小母题（画在胶囊轮廓之内，出错由 charts._capsule 整枚回滚）
         from . import report_diamond
         report_diamond.capsule_motif(cv, lay, X0, Y0, X1, Y1, tok)
+    if lay.get("punch"):                              # 铂金基座：家族冲孔（孔里露出行底；出错同样整枚回滚）
+        from . import report_diamond
+        report_diamond.capsule_punch(cv, lay, X0, Y0, X1, Y1, tok, lose)
     # 字色：字形正下方的胶囊像素实测（先把字画成遮罩），ink → 正文白 → 深色，取第一个 ≥ 4.5 的（都不够取最好的）
     glyph = Image.new("L", size, 0)
     gd = ImageDraw.Draw(glyph)
@@ -585,10 +604,11 @@ def _weave(cv, tid: str, lose: bool) -> None:
 class Skin:
     """一次出卡用的皮肤（charts 的 ground / frame 钩子）。本身不存状态：输赢每次按 lost(cv.head) 现算，色带色记在 cv.skin。
 
-    ③a 期：试点的钻石称号在 Discord 横版整卡上多画钻石画布（report_diamond：底色、金属外框、页眉旗尾和接缝、称号自己的
-    构造、标志性瞬间）——只在开关开着时（report_diamond.enabled()，每次现读）；其余钻石、全部宗师、以及竖版 / 本机小窗 /
-    斗魂仍是铂金画法。钻石这一层出错 → charts 用 fallback() 换成同一称号的铂金皮肤整卡重画（再错才回默认卡）。
-    plain = True：强制铂金画法。"""
+    ③ 期（基座，BASE.md）：登记了的钻石称号在 Discord 横版整卡上画钻石画布（report_diamond.CANVAS：底色、金属外框、
+    页眉构造和称号名牌、主角行的版式、贯穿线、卡底、标志性瞬间）；登记了的铂金称号多画两个家族件（report_diamond.PLATINUM：
+    胶囊冲孔、左页边的家族边带）——都只在同一个开关开着时（report_diamond.enabled()，每次现读）；其余称号、以及竖版 /
+    本机小窗 / 斗魂仍是原来的铂金画法。新的这一层出错 → charts 用 fallback() 换成同一称号原来的铂金皮肤整卡重画
+    （再错才回默认卡）。plain = True：强制原来的铂金画法。"""
 
     def __init__(self, tid: str, emblem_slot=None, plain: bool = False):
         if V.TITLES[tid].tier not in SKIN_TIERS:
@@ -602,53 +622,65 @@ class Skin:
     def diamond(self) -> bool:
         return self.tier == "T1" and not self.plain and _pilot(self.tid)
 
-    def fallback(self) -> "Skin | None":
-        """这张皮肤画坏了退到哪一张：钻石画布 → 同一称号的铂金画法；铂金 → None（默认卡）。"""
-        return Skin(self.tid, self.emblem_slot, plain=True) if self.diamond else None
+    @property
+    def base(self) -> bool:
+        """铂金基座的家族件（③ 期第 3 轮）：登记了的铂金称号、开关开着、不是强制的原画法。"""
+        return self.tier == "T2" and not self.plain and _base(self.tid)
 
-    def is_diamond(self, cv) -> bool:
-        """这张卡上画不画钻石画布：只有 Discord 横版整卡（维度条版、带结果字标），斗魂除外。竖版不调皮肤；本机小窗
-        （不带维度条 / 不画字标）和斗魂走同一称号的铂金画法。"""
+    def fallback(self) -> "Skin | None":
+        """这张皮肤画坏了退到哪一张：钻石画布 / 铂金基座 → 同一称号原来的铂金画法；原画法 → None（默认卡）。"""
+        return Skin(self.tid, self.emblem_slot, plain=True) if (self.diamond or self.base) else None
+
+    def _scope(self, cv) -> bool:
+        """新东西只画在 Discord 横版整卡上（维度条版、带结果字标），斗魂除外。竖版不调皮肤；本机小窗（不带维度条 /
+        不画字标）和斗魂走原来的铂金画法。"""
         head = getattr(cv, "head", None) or {}
         return bool(getattr(cv, "dims", False) and getattr(cv, "team", False) and getattr(cv, "has_mark", False)
-                    and head.get("profile") != "arena" and self.diamond)
+                    and head.get("profile") != "arena")
 
-    def _slot(self, cv, dia: bool):
-        if self.emblem_slot or not dia:
-            return self.emblem_slot
-        from . import report_diamond
-        return report_diamond.tag_slot(self.tid)     # 钻石：织唛方垫里是本称号的母题
+    def is_diamond(self, cv) -> bool:
+        """这张卡上画不画钻石画布。"""
+        return self._scope(cv) and self.diamond
+
+    def is_base(self, cv) -> bool:
+        """这张卡上画不画铂金基座的家族件。"""
+        return self._scope(cv) and self.base
 
     def ground(self, cv, rows, head) -> None:
         """页眉布（平涂底色）：画布刚建好、什么都还没画时铺。顺便量好织唛占的宽，charts 让信息条左移（cv.meta_reserve）。
-        钻石画布：页眉以下换成称号的底色（之后的线 / 面按它预混），织唛再往左让出页眉旗尾。"""
+        钻石画布：页眉以下换成称号的底色（之后的线 / 面按它预混），织唛换成更大的称号名牌。"""
         lose = lost(head)
         band = cloth_colors(self.tid, lose)["band"]
         cv.skin = {"lose": lose, "band": band}
         dia = self.is_diamond(cv)
-        tail = 0
+        reserve = None
         if dia:
             from . import report_diamond
-            report_diamond.ground(cv, self.tid, lose)
-            tail = report_diamond.TAIL["tag"]
+            reserve = report_diamond.ground(cv, self.tid, lose)
         cv.skin["diamond"] = dia                     # frame 按铺底时的判断走（两次调用之间开关不会变，但别靠它）
+        cv.skin["base"] = (not dia) and self.is_base(cv)
+        if cv.skin["base"]:
+            cv.diamond_layers = True                 # 铂金基座的家族件也算称号层：动图掉档时整张卡退回原画法（charts 的硬线）
         cv.rect(0, 0, cv.w, HEAD["h"], band)
-        cv.meta_reserve = _tag_size(cv, self.tid, self._slot(cv, dia))[0] + TAG["gap"] + tail
+        cv.meta_reserve = reserve if reserve is not None else _tag_size(cv, self.tid, self.emblem_slot)[0] + TAG["gap"]
 
     def frame(self, cv, w, h, cut) -> None:
         """布纹 + 接缝 + 滚边 + 织唛 + 细边：卡已定高、导出前画。输赢按 head 现算（不依赖 ground 留下的状态）。
-        钻石画布：页眉布右端收成旗尾，接缝换成称号自己的做法，细边换成金属外框，再画称号的构造（动图要的东西记在 cv.sig）。"""
+        钻石画布：整套换成 report_diamond.canvas（页眉构造、称号名牌、金属外框、称号的贯穿线和卡底；动图要的东西记在
+        cv.sig_main）。铂金基座：接缝换成家族的做法，左页边多一条家族边带。"""
         lose = lost(getattr(cv, "head", None) or {})
         tok = tokens(self.tid, lose)
-        dia = bool(getattr(cv, "skin", {}).get("diamond")) and hasattr(cv, "ground")
+        sk = getattr(cv, "skin", {})
         xr = charts.S["wide"]["margin"][1]
-        if dia:
+        if sk.get("diamond") and hasattr(cv, "ground"):
             from . import report_diamond
-            report_diamond.head_tail(cv, self.tid, tok, lose)
+            report_diamond.canvas(cv, w, h, cut, self.tid, tok, lose)
+        elif sk.get("base"):
+            from . import report_diamond
             _weave(cv, self.tid, lose)
-            report_diamond.seam(cv, self.tid, tok, lose)
-            _tag(cv, self.tid, tok, xr - report_diamond.TAIL["tag"], self._slot(cv, True))
-            report_diamond.structure(cv, w, h, cut, self.tid, tok, lose)
+            report_diamond.plat_frame(cv, w, h, cut, self.tid, tok, lose)
+            _tag(cv, self.tid, tok, xr, self.emblem_slot)
+            _metal(cv, w, h, cut)
         else:
             _weave(cv, self.tid, lose)
             _seam(cv, tok)

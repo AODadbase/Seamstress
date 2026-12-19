@@ -1,0 +1,331 @@
+"""铂金 / 钻石战报基座（名人堂 ③ 期第 3 轮；规格 seamstress-design/hof-report-skins/phase3/base/BASE.md）。
+
+一张卡分成几个区：页眉（Z1）、称号名牌（Z2）、主角行（Z3）、左页边（Z4）、其余排名行（Z5）、右栏（Z6）、卡底（Z7）、
+外框（Z8）、数据区底色（Z9）。铂金只动 Z1 的接缝、Z2 的胶囊冲孔和 Z4 的一条窄边带；钻石把 Z1–Z4、Z7–Z9 都重裁，
+主角行是称号自己的版式模块。charts / report_skin 只调本文件里的入口；每个称号的画法在同目录各自的文件里，登记在
+CANVAS（钻石）和 PLATINUM（铂金基座的两个家族件）——加一个称号 = 加一个文件 + title_visual 里一行。
+
+开关：ENABLED（默认关）。关着时本包的任何画法都不进出图，和 main 逐字节相同（tests/test_report_diamond.py）。
+范围：只有 Discord 横版整卡（维度条版、带结果字标、非斗魂）；竖版、本机小窗、斗魂仍是原来的画法。
+"""
+from __future__ import annotations
+
+import math
+
+from .. import charts, title_visual as V
+from .. import report_skin as RS
+from . import art, core
+from .core import (DEEP, FRAME, FW, GOLD, GOLD_NEAR, H0, LANE, LANE_X, METAL, PANEL_X, SIG, WHITE, Layer, Moment, Path,  # noqa: F401
+                   delta_e, gold_like, grey, ground_base, metal, moment, row_colors, suspended)
+
+ENABLED = False
+
+
+def enabled() -> bool:
+    """钻石层 / 铂金基座现在画不画：开关开着，并且不在「按开关关着再出一遍」的那一段里（core.suspended）。"""
+    return bool(ENABLED) and not core._SUSPEND.get()
+
+
+from . import hf_couture, hf_dragon_robe, hf_twin_souls, metric, platinum  # noqa: E402, F401
+
+# 钻石画布的注册表：称号 id → core.Title。PILOT = 现在画钻石画布的称号（其余钻石仍按铂金画法）
+CANVAS = {m.TITLE.tid: m.TITLE for m in (hf_couture, hf_twin_souls, hf_dragon_robe)}
+PILOT = tuple(CANVAS)
+# 铂金基座：称号 id → platinum.Base（两个家族件：胶囊冲孔 + 左页边的家族边带）
+PLATINUM = platinum.BASE
+ROW = {"quiet_at": 3}                                # 一张卡上 ≥ 3 行带行装饰（不算主角行）→ 都降成安静版（只留评分条）
+# 称号名牌（页眉里称号名的显示级处理，D1）：h = 牌高；u = 字号（放不下退到第二个）；slot = 左端母题位；gap = 牌左缘到信息条
+PLAQUE = {"h": 30.0, "u": (21, 15), "pad": 9.0, "slot": 27.0, "gap": 12.0, "max_w": 172.0, "edge": 1.0}
+
+
+def owns_canvas(cv, r: dict) -> bool:
+    """这一行是不是这张钻石画布的主人（画布跟他的称号走；主人 = 本队第一名）。"""
+    g = getattr(cv, "ground", None)
+    return bool(g and g["tid"] == r.get("fame") and RS.owner_row(getattr(cv, "team_rows", None) or []) is r)
+
+
+def motif_of(tid: str):
+    return CANVAS[tid].motif
+
+
+# ---------------------------------------------------------------- Z9 底色
+def ground(cv, tid: str, lose: bool) -> float:
+    """数据区底色（页眉以下整张画布平涂；D5：明度和默认卡不同）+ 之后所有半透明线 / 面都按它预混（cv.face）；记下雷达
+    小画布怎么铺同一块底、主人那一格图例上的记号、卡底要不要多留一截。返回页眉里要给称号名牌让出的宽度。"""
+    spec = CANVAS[tid]
+    base = ground_base(spec, lose)
+    k = cv.k
+    cv.img.paste(base + (255,), (0, round(H0 * k), cv.img.width, cv.img.height))
+    cv.face = base
+    tok = RS.tokens(tid, lose)
+
+    def mark(c, rows, lx0: float, ly: float, cw: float) -> None:
+        own = next((i for i, r in enumerate(rows[:5]) if r.get("scored")), None)
+        if own is None or rows[own].get("fame") != tid:
+            return
+        x, y, r_ = lx0 + own * cw + 17.0, ly + 10.0, 4.6
+        L = Layer(c.img, c.k, (x - 7, y - 7, x + 7, y + 7))
+        spec.motif(L, x, y, r_, tok)
+        L.commit()
+        core.redraw(c)
+
+    def patch(sub, x0: float, y0: float) -> None:        # charts._radar_state：动图逐帧重画雷达的小画布（整块在数据区，平涂）
+        sub.img.paste(base + (255,), (0, 0, sub.img.width, sub.img.height))
+        sub.face = base
+        sub.radar_mark = mark
+    cv.radar_mark = mark
+    cv.ground_patch = patch
+    cv.ground_key = ("diamond", tid, lose, base)
+    cv.ground = {"tid": tid, "lose": lose, "base": base, "spec": spec}
+    cv.foot = spec.foot(cv) if spec.foot else 0
+    cv.diamond_layers = True
+    cv.row_fx = []
+    core.state(cv, "full")
+    core.gif_keep(cv, base)
+    return plaque_size(cv, tid)[0] + PLAQUE["gap"]
+
+
+# ---------------------------------------------------------------- Z2 称号名牌
+def plaque_size(cv, tid: str) -> tuple:
+    """(宽, 称号名, 族字体, 字号)：左端母题位 + 字 + 两端留白。字先按 21u 排，整枚超过 max_w（长英文名）→ 15u。"""
+    name = RS._title_name(tid, getattr(cv, "lang", "zh"))
+    face = RS._face_for(cv, tid, name, 1)
+    out = None
+    for u in PLAQUE["u"]:
+        tw = (face or cv.ty).width(name, u)
+        out = (PLAQUE["slot"] + tw + PLAQUE["pad"] * 1.6, name, face, u)
+        if out[0] <= PLAQUE["max_w"]:
+            break
+    return out
+
+
+def plaque_box(cv, tid: str) -> tuple:
+    w = plaque_size(cv, tid)[0]
+    x1 = charts.S["wide"]["margin"][1]
+    cy = H0 / 2
+    return x1 - w, cy - PLAQUE["h"] / 2, x1, cy + PLAQUE["h"] / 2
+
+
+def plaque(cv, tid: str, tok: dict, lose: bool) -> None:
+    """称号名牌：指名金属的边、enamel 压深的牌面、左端一枚 ≥ 9u 的母题、21u 的称号名（族字体）；两端的收头每个称号一种
+    （Title.plaque）。牌下一道分档的软影压在页眉布上。它替代铂金那枚 15u 的织唛。"""
+    spec = CANVAS[tid]
+    w, name, face, u = plaque_size(cv, tid)
+    x0, y0, x1, y1 = plaque_box(cv, tid)
+    mt = metal(tid, lose)
+    body = RS._mix(DEEP, tok["enamel"], .62)
+    L = core.layer(cv, (x0 - 4, y0 - 3, x1 + 5, y1 + 6))
+    shape = art.plaque_shape(spec.plaque, x0, y0, x1, y1)
+    core.soft_shadow(L, shape, .5, .8, (.34, .2, .1))
+    L.fill(shape, mt["hi"])                               # 金属边：上半受光、下半背光
+    L.fill(_lower_half(shape, (y0 + y1) / 2 + 2), mt["low"])
+    L.fill(art.plaque_shape(spec.plaque, x0, y0, x1, y1, PLAQUE["edge"]), body)
+    L.line(_closed(art.plaque_shape(spec.plaque, x0, y0, x1, y1, PLAQUE["edge"] + 1.5)), 1 / 3, RS._mix(body, tok["accent"], .55),
+           cap=False)
+    mx = x0 + PLAQUE["slot"] / 2 + 3.5
+    spec.motif(L, mx, (y0 + y1) / 2, 9.2, tok)
+    L.commit()
+    core.redraw(cv)
+    tx, cy = x0 + PLAQUE["slot"] + 4.5, (y0 + y1) / 2
+    if face:
+        face.draw(tx, cy, name, u, tok["ink"])
+    else:
+        cv.text(tx, cy, name, u, tok["ink"])
+    cv.skin_tag = {"box": (x0, y0, x1, y1), "face": body, "ink": tok["ink"], "u": u}
+    if u != PLAQUE["u"][0]:
+        core.state(cv, "plaque_small", u=u)
+    core.gif_keep(cv, body, tok["ink"])
+
+
+def _closed(pts: list) -> list:
+    return list(pts) + [pts[0]]
+
+
+def _lower_half(pts: list, ym: float) -> list:
+    """多边形在 y ≥ ym 的那一半（Sutherland–Hodgman 裁一刀）。"""
+    out = []
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:] + pts[:1]):
+        a, b = y0 >= ym, y1 >= ym
+        if a:
+            out.append((x0, y0))
+        if a != b:
+            t = (ym - y0) / (y1 - y0)
+            out.append((x0 + (x1 - x0) * t, ym))
+    return out
+
+
+# ---------------------------------------------------------------- 胶囊母题（钻石）/ 冲孔（铂金）
+def capsule_motif(cv, lay: dict, X0: float, Y0: float, X1: float, Y1: float, tok: dict) -> None:
+    """钻石胶囊的母题：画在尖角里（胶囊轮廓之内，不占字的留白）。两行的胶囊尖角更深、字离尖角更近：母题不跟着放大，
+    并且整枚退到字的左 / 右缘 1.2u 之外。"""
+    spec = CANVAS[lay["tid"]]
+    half = (Y1 - Y0) / 2
+    q = half * RS.CAP["point"]
+    cy = (Y0 + Y1) / 2
+    r = min(q * .52, half * .34, 3.4)
+    room = min(lay["left"], lay["right"]) - 1.2           # 尖端到字之间能用的宽
+    c = min(q * .72, room - r)                            # 母题中心离尖端多远：右缘不越过 room
+    L = Layer(cv.img, cv.k, (X0, Y0, X1, Y1))
+    for end in spec.cap_ends:
+        spec.motif(L, X0 + c if end == "l" else X1 - c, cy, r, tok)
+    L.commit()
+    core.redraw(cv)
+
+
+def capsule_punch(cv, lay: dict, X0: float, Y0: float, X1: float, Y1: float, tok: dict, lose: bool) -> None:
+    """铂金基座：胶囊上的家族冲孔（platinum.Base.punch）。"""
+    PLATINUM[lay["tid"]].punch(cv, lay, X0, Y0, X1, Y1, tok, lose)
+    core.redraw(cv)
+
+
+def punch_pad(tid: str) -> tuple:
+    """冲孔的胶囊左 / 右端各多留多少（u）。"""
+    return PLATINUM[tid].pad
+
+
+def plat_frame(cv, w: float, h: float, cut: float, tid: str, tok: dict, lose: bool) -> None:
+    """铂金基座的整卡部分（report_skin.Skin.frame 调，在织布纹之后、织唛和细边之前）：家族的接缝 + 左页边的家族边带。"""
+    PLATINUM[tid].frame(cv, w, h, tok, lose)
+    core.redraw(cv)
+
+
+# ---------------------------------------------------------------- Z3 / Z5 行
+def row_plan(rows: list) -> dict:
+    """{id(行): "hero" | "full" | "quiet"}：本队里装备了钻石画布称号、且计分的行。开关关着 → 空。"hero" = 本队第一名
+    （画布是他的时这一行是称号自己的版式；画布没画成 → 按 "full"）；其余持有者带行装饰，≥ ROW["quiet_at"] 行时都降成安静版。"""
+    if not enabled():
+        return {}
+    own = RS.owner_row(rows)
+    deco = [r for r in rows if r.get("mine", True) and r.get("scored") and r.get("fame") in CANVAS]
+    crowded = sum(1 for r in deco if r is not own) >= ROW["quiet_at"]
+    return {id(r): ("hero" if r is own else ("quiet" if crowded else "full")) for r in deco}
+
+
+def row_hero(cv, r: dict, q: dict, three: bool, g: dict, lang: str) -> dict | None:
+    """主角行的版式（D2）：称号自己给这一行的几条基线、名字的字号、名次和评分条谁来画。不是画布主人 → None。
+    g["hero"] == "compact"：这张卡加高会超过高度上限 → 称号给不加高的版式（记成替代状态）。"""
+    if not owns_canvas(cv, r):
+        return None
+    spec = cv.ground["spec"]
+    compact = g.get("hero") == "compact"
+    q2 = spec.hero(cv, r, dict(q), three, lang, compact)
+    if q2 is None:
+        return None
+    d = g.get("dims")
+
+    def full(qq):
+        if d and r.get("mine") and r.get("scored"):
+            return qq["y_seam"] + qq.get("dims_dy", d["dy"]) + charts.dims_height(d) + qq.get("dims_pad", d["pad"])
+        return qq["row"]
+    cv.hero_grow = max(0.0, full(q2) + q2["gap"] - full(q) - q["gap"])
+    if compact:
+        core.state(cv, "compact")
+    return q2
+
+
+def under_box(cv, slot: dict) -> tuple | None:
+    """row_under 会画到的范围（u；charts._row_under 出错回滚用）。这一行没有行底构造 → None。"""
+    r = slot["row"]
+    if r.get("fame") not in CANVAS:
+        return None
+    x0, y0, x1, y1 = slot["box"]
+    if owns_canvas(cv, r):
+        return 0, H0, core.DIV_X - 1, y1 + 8
+    return x0 - 10, y0 - 2, x1 + 2, y1 + 2
+
+
+def row_under(cv, slot: dict, mode: str, lose: bool) -> dict | None:
+    """行底下的构造（charts._rows_rift 在画这一行的字之前调）。主角行：称号的面（返回 {"face", "dims_face"}，之后这一行的
+    半透明线按它预混）；其余持有者的行：名字底下的底托（D6；安静版不画）。"""
+    r = slot["row"]
+    tid = r.get("fame")
+    spec = CANVAS.get(tid)
+    if spec is None:
+        return None
+    tok = RS.tokens(tid, lose)
+    if owns_canvas(cv, r):
+        out = spec.under(cv, slot, tok, lose)
+        core.redraw(cv)
+        if out:
+            core.note_under(cv, out["box"])
+            cv.hero = dict(out, row=r)
+        return out
+    if mode == "quiet":
+        return None
+    spec.row_under(cv, slot, tok, lose, "full")
+    core.redraw(cv)
+    return None
+
+
+def lane_free(cv, r: dict) -> bool:
+    """这一行的左页边空不空（行装饰的小名次组合放在那里）：远古之怒的画布上立水沿页边涌上去、灵魂羁绊的绳经过的行，
+    页边都让给画布的贯穿线。"""
+    g = getattr(cv, "ground", None)
+    if not g:
+        return True
+    if g["tid"] == hf_dragon_robe.TID:
+        return False
+    return not hf_twin_souls.rope_passes(cv, r)
+
+
+def row_deco(cv, slot: dict, mode: str, lose: bool) -> None:
+    """一行画完字之后：主角行 → 记下这一行的位置（名次组合、评分条等构造在卡定高后由 Title.build 画，它们要进动图）；
+    其余持有者的行 → 行装饰（D6：评分条换成本族的做法 + 左页边一枚小的名次组合；安静版只有评分条），可以带行内小动效。"""
+    r = slot["row"]
+    tid = r["fame"]
+    spec = CANVAS[tid]
+    tok = RS.tokens(tid, lose)
+    if owns_canvas(cv, r):
+        cv.hero_slot = slot
+        spec.over(cv, slot, tok, lose)
+        core.redraw(cv)
+        return
+    m2 = "quiet" if mode == "quiet" else ("full" if lane_free(cv, r) else "nolane")
+    fx = spec.row_deco(cv, slot, tok, lose, m2)
+    core.redraw(cv)
+    slot["deco"] = {"mode": m2}
+    if fx:
+        if not hasattr(cv, "row_fx"):
+            cv.row_fx = []
+        cv.row_fx.append((r, fx))
+
+
+# ---------------------------------------------------------------- 整卡（卡定高之后）
+def canvas(cv, w: float, h: float, cut: float, tid: str, tok: dict, lose: bool) -> None:
+    """钻石画布在卡定高之后画的全部（report_skin.Skin.frame）：页眉布纹 → 称号的页眉构造（D1：下沿轮廓、落进数据区的
+    那一处）→ 称号名牌 → 指名金属的外框 → 称号的贯穿线 / 主角行组合 / 卡底（Title.build，返回瞬间的画法）。"""
+    spec = CANVAS[tid]
+    RS._weave(cv, tid, lose)
+    spec.header(cv, w, h, tok, lose)
+    core.redraw(cv)
+    plaque(cv, tid, tok, lose)
+    core.frame(cv, w, h, cut, tid, tok, lose)
+    cv.sig_main = spec.build(cv, w, h, tok, lose)
+    core.redraw(cv)
+
+
+def finish(cv, w: float, h: float) -> None:
+    """出图前的收尾（charts.render_card）：把画布的瞬间和各行的小动效收成一个 cv.sig（charts 的动图只认 core.Moment）。"""
+    main = getattr(cv, "sig_main", None)
+    fx = getattr(cv, "row_fx", None) or []
+    rd = getattr(cv, "radar", None)
+    rows = {}
+    if rd:
+        for i, r in enumerate(rd["rows"]):
+            for rr, f in fx:
+                if rr is r:
+                    rows[i] = f
+    if not main and not rows:
+        return
+    g = getattr(cv, "ground", None)
+    tid = g["tid"] if g else fx[0][0]["fame"]
+
+    def patches(kind, p, scale, who=None):
+        if kind == "r":
+            return rows[who](p, scale)
+        return main(kind, p, scale)
+    cv.sig = moment(tid, patches, main=bool(main), rows=tuple(sorted(rows)))
+
+
+def partner_row(rows: list, own: dict) -> dict | None:
+    return hf_twin_souls.partner_row(rows, own)
