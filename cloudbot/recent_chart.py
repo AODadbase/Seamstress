@@ -119,10 +119,24 @@ def _render(series: list, lang: str, partial) -> bytes | None:
                     outline=C._mix(C._rgb(C.S["faint"]), .8, face) if ring == 1 else ring_c, w=1)
         for a in ang:
             cv.line(cx, cy, cx + R * math.cos(a), cy + R * math.sin(a), ring_c, 0.6)
-        for a, d in zip(ang, axes):                      # 轴名和战报雷达一样用短名（DIM_LABEL：输出 / 地图 / DMG …）
-            lx_, ly_ = cx + (R + 9) * math.cos(a), cy + (R + 9) * math.sin(a)
-            anc = "m" if abs(math.cos(a)) < .3 else ("l" if math.cos(a) > 0 else "r")
-            cv.text(lx_, ly_, C.DIM_LABEL[lang].get(d, d), xs, muted, C._dim_font(lang, d), anchor=anc)
+        # 轴名和战报雷达一样用短名（DIM_LABEL：输出 / 地图 / DMG …），下面一行是主角这一维的均分（显示量纲；George 12-19：
+        # 每个端点都要看得到分数）。顶端那根轴分数放在名字上面，底端放在下面，都不压到雷达。
+        dims0 = (series[0].get("dims") or {}) if series else {}
+        for a, d in zip(ang, axes):
+            ca, sa = math.cos(a), math.sin(a)
+            lx_, ly_ = cx + (R + 9) * ca, cy + (R + 9) * sa
+            anc = "m" if abs(ca) < .3 else ("l" if ca > 0 else "r")
+            v = dims0.get(d)
+            vt = score8.disp_text(v) if v is not None else "–"
+            if abs(ca) < .3 and sa < 0:                  # 顶端：分数在上、名字在下
+                cv.text(lx_, ly_ - 2, C.DIM_LABEL[lang].get(d, d), xs, muted, C._dim_font(lang, d), anchor=anc)
+                cv.text(lx_, ly_ - 16, vt, xs, text2, "num", 600, anchor=anc)
+            elif abs(ca) < .3:                           # 底端：名字在上、分数在下
+                cv.text(lx_, ly_ + 2, C.DIM_LABEL[lang].get(d, d), xs, muted, C._dim_font(lang, d), anchor=anc)
+                cv.text(lx_, ly_ + 16, vt, xs, text2, "num", 600, anchor=anc)
+            else:                                        # 两侧：名字和分数上下两行，整体以端点为中心
+                cv.text(lx_, ly_ - 7, C.DIM_LABEL[lang].get(d, d), xs, muted, C._dim_font(lang, d), anchor=anc)
+                cv.text(lx_, ly_ + 7, vt, xs, text2, "num", 600, anchor=anc)
         for k, s in enumerate(series):
             col = cv.c(s.get("color") or "gwen_hi")
             dims = s.get("dims") or {}
