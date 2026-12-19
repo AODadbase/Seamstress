@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Seamstress</title>
+<script>try { const t = localStorage.getItem('ui_theme'); if (t === 'ink' || t === 'blue-white') document.documentElement.dataset.theme = t; } catch (e) {}</script>   <!-- R-007 PR A：上次的主题先套上（启动不闪），init() 再按设置对齐 -->
 <style>
 @property --ang { syntax:'<angle>'; inherits:false; initial-value:0deg; }
 :root{
@@ -49,6 +50,9 @@
   --p-1:#9CE1FF; --p-2:#FBA243; --p-3:#369C86; --p-4:#9A55F0; --p-5:#C64A2C; --p-avg:#8C96B4;
   /* 我方 / 敌方队伍色（U2 关口定：不用 --gwen / --gold；我方 = 银（队友 = 银的同一语言），敌方 = --danger；大面积时 70%，填充 18%） */
   --team-us:color-mix(in srgb,var(--gwen) 70%,var(--bg)); --team-them:color-mix(in srgb,var(--danger) 70%,var(--bg));   /* Amendment 7 / gate U2 第 2 条：我方 = 格温蓝 70% 实线（虚线平针只给"我"） */
+  /* R-007 PR A：战报曲线「本队」线（LANDING-PLAN §3，PM 12-19 定值）。格温 = 现在的本队线 --team-us（charts.py 格温 team_us 同值）；
+     墨白 #4F86D9 必须等于 seamstress/charts.py 的 CHART_TEAM_INK（tests/test_theme_switch.py 对比）；蓝白 = acc #2159C7 */
+  --chart-ours:var(--team-us);
   /* 运行时 */
   --accent:var(--gold);                 /* 当前播放场景色，脚本更新 */
   --beat:0; --energy:0;                 /* SKILL §3.6：只有这两个变量每帧写 */
@@ -94,6 +98,15 @@
   --ease-out:cubic-bezier(.23,1,.32,1); --ease-in-out:cubic-bezier(.77,0,.175,1); --ease-drawer:cubic-bezier(.32,.72,0,1);
   --ease-emph:cubic-bezier(.05,.7,.1,1); --ease-exit:cubic-bezier(.3,0,.8,.15); --ease-sew:cubic-bezier(.6,.1,.3,1);
   --ease-pop:cubic-bezier(.3,1.5,.5,1); --ease-spring:var(--ease-pop);
+  /* R-007 PR A：V4.1 §7 动效 token 冻结（区间按 PM 要求拆成具名单值；MO.D 驼峰同名：exitPage / enterPageDelay …）。
+     本 PR 只登记、不接线：现有动画一个都不改；PR C 才用它们。--d-fast / --d-base / --ease-sew 与 V4.1 同值，沿用上面那一份 */
+  --d-exit-page:110ms; --d-exit-bar:120ms; --d-exit-title:130ms;          /* 退出：切页 / 播放条收回 / 歌名（退出比进入短） */
+  --d-enter-page:320ms; --d-enter-page-delay:90ms;                       /* 切页进入（等退出走完一半以上再开始） */
+  --d-enter-title:400ms; --d-enter-title-delay:120ms;                    /* 歌名 clip 揭开 */
+  --d-sew:520ms;                       /* 空卡被缝上（四边各 130ms） */
+  --d-link:1100ms; --d-link-reveal:340ms;   /* 卡片到右栏的连线：总时长 / 揭开 */
+  --d-breath:2400ms;                   /* 时间线当前节点呼吸一次 */
+  --ease-link:cubic-bezier(.65,0,.35,1);   /* 连线揭开（MO.E.link） */
   /* 字阶 · 字重 · 阴影（R-007 v0 草案 2026-12-18；定稿后冻结，改值或新增要 George 同意，见 seamstress-ui-skill 开头冻结规则） */
   --fs-xs:11px; --fs-sm:12px; --fs-md:13px; --fs-lg:14px; --fs-xl:16px; --fs-2xl:19px; --fs-3xl:22px; --fs-4xl:28px;
   --fw-regular:400; --fw-medium:500; --fw-semibold:600;
@@ -112,6 +125,40 @@
 }
 @supports (transition-timing-function:linear(0,1)){
   :root{--ease-spring:linear(0,.067,.228,.428,.63,.807,.945,1.042,1.099,1.124,1.124,1.109,1.085,1.059,1.035,1.015,1,.991,.985,.984,.985,.988,.991,.994,1)}
+}
+/* ===== R-007 PR A：主题色板（LANDING-PLAN §1 PR A；值取 tokens/v4/src/app.css 的 V4.1 原型，A = 墨白 ink、B = 蓝白 blue-white）=====
+   - 格温深蓝 = 上面的 :root，不动；<html> 没有 data-theme。墨白 / 蓝白只覆盖下面这一组键，两块的键集合必须完全一样，
+     而且都是 :root 里已有的键（tests/test_ui_token_ratchet.py::test_theme_key_sets_match）。不在这里的 token（时长、字号、内容色表
+     --cat-* / --tier-* / --p-* / 棱彩金属…）三套主题共用。
+   - 用 var() 写在 :root 里的派生 token（--chalk、--team-us、--metal-silver、--prism-*、--lining …）在 <html> 上按本主题重新求值，不用再写。
+   - 原型名 → 本应用名：bg-deep/bg/surface-1..3/text/text-2/muted 同名；deco → --faint；acc（蓝白）/ brand（墨白，PR2-PLAN）→ --gwen；
+     acc-press / brand-hi → --gwen-hi；brand-lo → --gwen-lo；coin / play → --gold；旧名（silver / mist / lace / lavender …）按 charts.py 墨白表同样的去向。
+   - 每个键的取值范围和用途：tests/ui_token_allow.json 的 "token_spec"。 */
+html[data-theme="ink"]{color-scheme:dark;
+  --bg:#0C0D0F; --bg-deep:#050607; --surface-1:#151618; --surface-2:#1E1F21; --surface-3:#28292B; --surface-1-solid:#151618;
+  --line:rgba(240,242,244,.09); --line-strong:rgba(240,242,244,.18);
+  --text:#F0F2F4; --text-2:#C8CBCE; --muted:#8F9297; --faint:#46484A;
+  --gwen:#609EFA; --gwen-hi:#ABCDFE; --gwen-lo:#2460B7; --bow:color-mix(in srgb,var(--gwen-lo) 55%,var(--bg-deep));
+  --mist:var(--text); --lace:var(--text-2); --lavender:var(--gwen-hi); --silver:var(--text-2); --silver-lo:var(--muted);
+  --stitch-pink:#F4A9C8; --ribbon2:#FFB3CF;
+  --gold:#E5BF6D; --gold-hi:#FFE6A8; --gold-lo:#9C7430;
+  --ok:#5EC386; --warn:#DF9B44; --danger:#F28885; --off:#8E2A35;
+  --metal-silver-hi:var(--text);
+  --team-us:color-mix(in srgb,var(--gwen) 70%,var(--bg)); --team-them:color-mix(in srgb,var(--danger) 70%,var(--bg));
+  --chart-ours:#4F86D9;
+}
+html[data-theme="blue-white"]{color-scheme:light;
+  --bg:#EEF1F5; --bg-deep:#14223F; --surface-1:#F8F9FB; --surface-2:#E7EBF1; --surface-3:#DCE2EA; --surface-1-solid:#F8F9FB;
+  --line:rgba(22,35,61,.10); --line-strong:rgba(22,35,61,.20);
+  --text:#16233D; --text-2:#3B4A64; --muted:#56637A; --faint:#B7C0CE;
+  --gwen:#2159C7; --gwen-hi:#1B4FAE; --gwen-lo:#9FB0CC; --bow:var(--bg-deep);
+  --mist:var(--text); --lace:var(--text-2); --lavender:var(--gwen-hi); --silver:var(--text-2); --silver-lo:var(--muted);
+  --stitch-pink:#B8336A; --ribbon2:#B8336A;
+  --gold:#865C12; --gold-hi:#E2B456; --gold-lo:#7A5310;
+  --ok:#157146; --warn:#92540B; --danger:#B33A35; --off:var(--danger);   /* ok / warn 比原型 #17784A / #95560C 略深：原型只验到 rail，--surface-3 上要 ≥ 4.5 */
+  --metal-silver-hi:#C7CFDF;           /* badge.js：浅色下不再指向 --text（深字色会把银徽章的高光压暗），改指格温的浅银 #C7CFDF */
+  --team-us:var(--gwen); --team-them:var(--danger);   /* 浅底上和底色混 70% 会掉到 3:1 以下（图形门槛）：直接用满色 */
+  --chart-ours:#2159C7;
 }
 @font-face{font-family:"Seamstress Chalk";src:url("assets/fonts/wenkai-subset.ttf") format("truetype");font-display:swap}
 *{box-sizing:border-box;margin:0;padding:0}
@@ -978,6 +1025,89 @@ html:not([data-motion=full]) :is(.tcard,.tcard .tin){transition:none}html:not([d
 .nav-hint .ok{flex:none;padding:4px 10px;font-size:var(--fs-sm);line-height:1.3;color:var(--gwen-hi);border-radius:var(--r-sm);white-space:nowrap;transition:background-color var(--d-fast) var(--ease-out)}
 .nav-hint .ok:hover{background:rgba(255,255,255,.06)}
 .nav-hint .ok:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
+/* ===== R-007 PR A：换主题时底色的交叉淡化（THEME.apply；--d-slow，动效关闭时不出这一层）：旧底色一层，只动 opacity ===== */
+.theme-veil{position:fixed;inset:0;z-index:0;pointer-events:none;will-change:opacity;transition:opacity var(--d-slow) var(--ease-out)}
+.theme-veil.go{opacity:0}
+/* ===== R-007 PR A：墨白 / 蓝白下，格温时代写死的深蓝底色 / 浅色字换成主题 token（只改颜色，不改布局）=====
+   :where(html[data-theme]) = 两个新主题；:where(html[data-theme="blue-white"]) = 只给浅色。:where() 不加权重：每条和它覆盖的原规则同权重、
+   写在后面，所以只盖住基础规则，不盖住更具体的状态（.btn.fill、.card.off …）。格温没有 data-theme，一条都不命中（像素不变）。
+   新主题是平面色板：布纹、渐变底、经纬布贴图不叠。 */
+:where(html[data-theme]) body{background:var(--bg)}
+:where(html[data-theme]) body::after{background:radial-gradient(1100px 700px at 50% 120%,transparent 40%,color-mix(in srgb,var(--bg-deep) 85%,transparent) 100%)}
+:where(html[data-theme]) header{background:var(--bg-deep)}
+:where(html[data-theme]) footer{background:var(--bg-deep)}
+:where(html[data-theme]) .card{background:linear-gradient(150deg,color-mix(in srgb,var(--c) 12%,var(--surface-1)),var(--surface-1) 70%)}
+:where(html[data-theme]) .drawer{background:var(--surface-1)}
+:where(html[data-theme]) .toast{background:var(--surface-1)}
+:where(html[data-theme]) .modal{background:color-mix(in srgb,var(--bg-deep) 72%,transparent)}
+:where(html[data-theme]) .modal .box{background:var(--surface-1);border-color:var(--line-strong)}
+:where(html[data-theme]) #settings .box{background:var(--surface-1)}
+:where(html[data-theme]) .selw option{background:var(--surface-2);color:var(--text)}
+:where(html[data-theme]) select.field option{background:var(--surface-2);color:var(--text)}
+/* ---- 蓝白（浅色）---- */
+:where(html[data-theme="blue-white"]) body::before,:where(html[data-theme="blue-white"]) body::after{background:none}
+:where(html[data-theme="blue-white"]) .modal{background:color-mix(in srgb,var(--bg-deep) 35%,transparent)}
+/* 顶栏 / 页脚是深蓝骨架（原型 --bar = 本主题 --bg-deep）：里面的字、线、面换回深底上的那一组（原型 --bar-text / --bar-muted），弹出的频道菜单、提示同理 */
+html[data-theme="blue-white"] :is(header,footer){color-scheme:dark;
+  --text:#F3F5F8; --text-2:#D3DAE6; --muted:#9FB0CC; --faint:#5B6B88;
+  --line:rgba(243,245,248,.10); --line-strong:rgba(243,245,248,.20);
+  --surface-1:#1B2A4A; --surface-2:#213256; --surface-3:#263A61;
+  --gwen:#7FA8F0; --gwen-hi:#B4CCFF; --ok:#5ED39A; --gold:#E2B456; --gold-hi:#FFE6A8; --danger:#F28885; --warn:#DF9B44;}
+/* 控件边界：格温用白色 8–20% 的描边 / 底，浅底上看不见 → 线 / 面 token */
+:where(html[data-theme="blue-white"]) .btn{border-color:var(--line-strong)}
+:where(html[data-theme="blue-white"]) .field{border-color:var(--line-strong)}
+:where(html[data-theme="blue-white"]) .langs button{border-color:var(--line-strong)}
+:where(html[data-theme="blue-white"]) .numg{border-color:var(--line-strong)}
+:where(html[data-theme="blue-white"]) .vc-seg{border-color:var(--line-strong)}
+:where(html[data-theme="blue-white"]) .pl{border-color:var(--line-strong)}
+:where(html[data-theme="blue-white"]) .row .kb{border-color:var(--line-strong)}
+:where(html[data-theme="blue-white"]) .selw select{border-color:var(--line-strong)}
+:where(html[data-theme="blue-white"]) .sw span{border-color:var(--line-strong)}
+:where(html[data-theme="blue-white"]) .btn{background:var(--surface-1)}
+:where(html[data-theme="blue-white"]) .pl{background:var(--surface-1)}
+:where(html[data-theme="blue-white"]) .testres{background:var(--surface-1)}
+:where(html[data-theme="blue-white"]) .tabs{background:var(--surface-1)}
+:where(html[data-theme="blue-white"]) .seg{background:var(--surface-1)}
+:where(html[data-theme="blue-white"]) .chip{background:var(--surface-1)}
+:where(html[data-theme="blue-white"]) .field{background:var(--surface-1)}
+:where(html[data-theme="blue-white"]) .numg{background:var(--surface-1)}
+:where(html[data-theme="blue-white"]) .vc-seg{background:var(--surface-1)}
+:where(html[data-theme="blue-white"]) .selw select{background:var(--surface-1)}
+:where(html[data-theme="blue-white"]) .seg button.on{background:var(--surface-3)}
+:where(html[data-theme="blue-white"]) .numg span{background:var(--surface-3)}
+:where(html[data-theme="blue-white"]) .set nav button i{background:var(--surface-3)}
+:where(html[data-theme="blue-white"]) .set nav button:hover{background:var(--surface-3)}
+:where(html[data-theme="blue-white"]) .btn.ghost:hover{background:var(--surface-3)}
+:where(html[data-theme="blue-white"]) .sw span{background:var(--surface-3)}
+:where(html[data-theme="blue-white"]) .pbar{background:var(--surface-3)}
+:where(html[data-theme="blue-white"]) .rng input{background:linear-gradient(90deg,var(--c) var(--p),var(--surface-3) var(--p))}
+:where(html[data-theme="blue-white"]) .fr{border-color:var(--line)}
+:where(html[data-theme="blue-white"]) .scard .fr{border-color:var(--line)}
+:where(html[data-theme="blue-white"]) .sc .ctl{border-color:var(--line)}
+:where(html[data-theme="blue-white"]) .scard{background:var(--surface-1);border-color:var(--line)}
+:where(html[data-theme="blue-white"]) .ghd::after{background:linear-gradient(90deg,var(--line-strong),transparent)}
+:where(html[data-theme="blue-white"]) ::-webkit-scrollbar-thumb{background:var(--line-strong)}
+/* 浅色字（格温深底上的亮字）→ 语义 token */
+:where(html[data-theme="blue-white"]) .fr .lb b{color:var(--text)}
+:where(html[data-theme="blue-white"]) .fr label{color:var(--text)}
+:where(html[data-theme="blue-white"]) .track .t{color:var(--text-2)}
+:where(html[data-theme="blue-white"]) .row .vip{color:var(--gold)}
+:where(html[data-theme="blue-white"]) .row .kb.loc{color:var(--gwen)}
+:where(html[data-theme="blue-white"]) .row .kb.loc.sfx{color:var(--stitch-pink)}
+:where(html[data-theme="blue-white"]) .drawer .note{color:var(--warn)}
+:where(html[data-theme="blue-white"]) .chip.party.warn{color:var(--warn)}
+:where(html[data-theme="blue-white"]) .card.off .name{color:var(--danger)}
+:where(html[data-theme="blue-white"]) .tag.off{color:var(--danger)}
+:where(html[data-theme="blue-white"]) .tag.live{color:color-mix(in srgb,var(--c) 40%,var(--text))}   /* 场景色（内容色）在浅卡上太淡：压向正文色 */
+:where(html[data-theme="blue-white"]) .guide h4{color:var(--gold)}
+:where(html[data-theme="blue-white"]) .gl b{color:var(--gold)}
+:where(html[data-theme="blue-white"]) .gl em{color:var(--gold)}
+:where(html[data-theme="blue-white"]) .tflipall{color:var(--gold)}
+:where(html[data-theme="blue-white"]) #tarot-btn{color:var(--gold)}
+/* shell.js 注入的样式在 index.html 之后：这几条带上 html[data-theme] 的权重才盖得住 */
+html[data-theme="blue-white"] .pset-row .lb b{color:var(--text)}
+html[data-theme="blue-white"] :is(.btn.danger,.btn.danger:hover,.ask-err,.pset-menu button.bad,.pset-empty.bad){color:var(--danger)}
+html[data-theme="blue-white"] :is(.pset-row,.pset-empty){border-color:var(--line)}
 </style>
 </head>
 <body>
@@ -1171,6 +1301,58 @@ const tokMs = n => parseFloat(tok(n)) || 0;      // motion.js（MO.D）在页面
 MO.sync = () => { document.documentElement.dataset.motion = MO.level(); if (window.flowReady) flowKick(true); };   // flowReady：#flow 的变量初始化之后才有（函数声明会提前）
 MO.mqReduce.addEventListener ? MO.mqReduce.addEventListener('change', MO.sync) : MO.mqReduce.addListener(MO.sync);
 MO.sync();
+// ---------- R-007 PR A：界面主题（config.py ui_theme：'' = 格温深蓝 / 'ink' 墨白 / 'blue-white' 蓝白）----------
+// <html data-theme> 只有墨白 / 蓝白才有，格温 = 没有这个属性（:root 原样）。启动时按 SET 瞬时套上（<head> 里先按上次的值套一次，免得闪）；
+// 设置里换主题时底色用 --d-slow 交叉淡化：旧底色铺一层 .theme-veil，主题瞬时换好，这层只过渡 opacity 淡出（合成层上走，不逐元素过渡、
+// 不整屏截图——1920 宽实测 View Transitions 和逐元素过渡都掉帧，见 PR A 的帧间隔记录）；动效关闭 = 瞬切。
+const THEMES = ['', 'ink', 'blue-white'];
+const THEME = window.THEME = {
+  cur: () => document.documentElement.dataset.theme || '',
+  apply(v, o = {}) {
+    v = THEMES.includes(v) ? v : '';
+    const h = document.documentElement;
+    if (v === THEME.cur()) return null;
+    let veil = null;
+    if (!o.instant && MO.level() !== 'off' && document.body) {
+      const cs = getComputedStyle(document.body);
+      document.querySelectorAll('.theme-veil').forEach(e => e.remove());
+      veil = el('div', 'theme-veil'); veil.setAttribute('aria-hidden', 'true');
+      veil.style.backgroundColor = cs.backgroundColor; veil.style.backgroundImage = cs.backgroundImage;
+      veil.addEventListener('transitionend', () => veil.remove(), {once: true});
+      setTimeout(() => veil.remove(), 2 * tokMs('--d-slow'));          // 过渡被别的规则停掉时也一定拿走（不然旧底色一直盖着）
+      document.body.prepend(veil);
+      veil.getBoundingClientRect();                                    // 先按旧主题定住 opacity:1，下面加 .go 才有过渡（lite 档按全局规则压到 --d-lite）
+    }
+    if (v) h.dataset.theme = v; else delete h.dataset.theme;
+    if (veil) veil.classList.add('go');
+    try { localStorage.setItem('ui_theme', v); } catch (_) {}
+    document.dispatchEvent(new CustomEvent('theme:change', {detail: v}));
+    return veil;
+  },
+  // 按 SET 对齐（启动、自动保存回来之后）。SET 里没有 ui_theme（老后端）就不动
+  sync(o = {}) { const g = SET && SET.general; if (g && 'ui_theme' in g) THEME.apply(g.ui_theme, o); },
+  // 设置页以外的入口（一次性提示）：套上 + 落盘
+  set(v) { THEME.apply(v); if (SET && SET.general) SET.general.ui_theme = v; return api('settings_save', {general: {ui_theme: v}}).then(j => { if (j && j.general) SET = j; }).catch(() => {}); },
+  // 老用户的一次性提示（theme_hint_v === 0 且还在用格温）：启动画面收起、首次向导 / 整页 / 切屏提示都不在时出一次布片，
+  // 一键试墨白；试了以后同一块布片上一键换回。出现即记为看过（theme_hint_v = 1）。新装在 config.py 里已经是 ink + theme_hint_v = 1，不会出现
+  promptMaybe() {
+    const g = SET && SET.general;
+    if (!g || g.theme_hint_v !== 0 || g.ui_theme || THEME._p) return;
+    THEME._p = true;
+    const blocked = () => !!document.querySelector('.modal.on, .nav-hint, #sw.on, #wizard.on');
+    const show = () => {
+      if (blocked()) { setTimeout(show, tokMs('--d-hold')); return; }
+      if (SET.general.theme_hint_v !== 0 || SET.general.ui_theme) return;
+      SET.general.theme_hint_v = 1;
+      api('settings_save', {general: {theme_hint_v: 1}}).catch(() => {});
+      toast(t('theme_hint'), false, {label: t('theme_hint_try'), run: () => {
+        THEME.set('ink');
+        toast(t('theme_hint_tried'), false, {label: t('theme_hint_back'), run: () => { THEME.set(''); toast(t('theme_hint_backed')); }});
+      }});
+    };
+    setTimeout(show, MO.reduced() ? 0 : tokMs('--d-splash') + 2 * tokMs('--d-hold'));
+  },
+};
 setTimeout(() => { const sp = document.getElementById('splash'); if (sp) sp.remove(); document.documentElement.classList.remove('unboot'); }, MO.reduced() ? 0 : tokMs('--d-splash'));
 // 显形：.boot → .unboot（压住过渡，见 CSS html.unboot）；幕布完全分开、启动画面移除时再撤 .unboot（那一次全量样式计算放到幕布动完之后）
 setTimeout(() => { const h = document.documentElement; if (!h.classList.contains('boot')) return; h.classList.add('unboot'); h.classList.remove('boot'); }, MO.reduced() ? 0 : tokMs('--t-splash-open') - 2 * tokMs('--d-fold'));
@@ -2135,6 +2317,7 @@ function renderSettings() {
   const sw = k => swCtl(() => g[k], v => g[k] = v);
   if (curSec === 'general') {
     row(t('language'), selCtl(Object.entries(LANGS), g.language || LANG, v => g.language = v), t('lang_d'));
+    row(t('ui_theme'), selCtl([['', t('theme_gwen')], ['ink', t('theme_ink')], ['blue-white', t('theme_bw')]], g.ui_theme || '', v => { g.ui_theme = v; THEME.apply(v); }), t('ui_theme_d'));
     row(t('motion_level'), selCtl([['full', t('motion_full')], ['lite', t('motion_lite')], ['off', t('motion_off')]], g.motion_level || 'full', v => g.motion_level = v), t('motion_level_d'));
     row(t('title_frame'), selCtl([['on', t('title_frame_on')], ['ribbon', t('title_frame_ribbon')], ['off', t('title_frame_off')]], g.title_frame || 'on', v => g.title_frame = v), t('title_frame_d'));
     const rw = el('button', 'btn', t('wz_replay_go')); rw.type = 'button';
@@ -2804,8 +2987,9 @@ async function init() {
   try { SET = await api('settings_get'); } catch (e) { SET = null; }
   LANG = (SET && SET.general.language) || 'en';
   try { renderDc(); } catch (e) {}                   // 先定语言再画战报芯片（英文界面里原来是"战报 关"，gate U4 备注）
-  applyI18n(); toggleLog(true); applyDebug(); MO.sync();
-  if (window.NAV) { NAV.restore(SET && SET.general.nav_page); NAV.hintMaybe(); }   // E.13：启动时回到上次的主屏（首次 = 配乐）；N1：一次性提示布片
+  applyI18n(); toggleLog(true); applyDebug(); MO.sync(); THEME.sync({instant: true});
+  if (window.NAV) { NAV.restore(SET && SET.general.nav_page); NAV.hintMaybe(); }
+  THEME.promptMaybe();   // E.13：启动时回到上次的主屏（首次 = 配乐）；N1：一次性提示布片
   if (window.pywebview) setupWindow(); else window.addEventListener('pywebviewready', setupWindow);
   await loadMoments();
   loadTarot();
