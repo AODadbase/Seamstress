@@ -1173,8 +1173,9 @@ def _twin_build(cv, w: float, h: float, tid: str, tok: dict, lose: bool):
 
 def _twin_moment(cv, tok: dict, hst: _Stage, lane: dict | None, geo: dict | None, tie: dict | None, mate):
     """张力：一段提亮、捻紧了的绳沿着绳走——从页眉右端往左，钻过字标后面，沿左页边往下，经过第一名那处扎线到搭档那处；
-    到头时搭档那处扎线被拉一下（松开一点再收紧）。没有搭档 → 只沿页眉走到绳圈，绳圈被拉小一下。落定状态 = 静态图；
-    每一帧只换亮段进出的那一截。呼应（雷达转回第一名）= 只在左页边那一段走一遍（没有搭档：绳圈再紧一下）。
+    到头时搭档那处扎线被拉一下（松开一点再收紧）。没有搭档 → 沿页眉走到绳圈，绳圈被拉小一下，张力再沿页眉弹回去。
+    落定状态 = 静态图；每一帧只换亮段进出的那一截。呼应（雷达转回第一名）= 只在左页边那一段走一遍（没有搭档：从绳圈
+    沿页眉往右走一遍）。
     lane / tie = {"stage", "under"（绳画上去之前这一块的样子）, "draw"}。"""
     k = cv.k
     y = ROPE["y"]
@@ -1207,15 +1208,22 @@ def _twin_moment(cv, tok: dict, hst: _Stage, lane: dict | None, geo: dict | None
     def patches(kind: str, p: float, scale: int) -> list:
         out = []
         ph = round(p * 997) % 2
-        if lane and kind == "e":                          # 亮段在 p = 1（没有搭档：.8）时整段走出绳尾：播完就是落定状态，不跳
+        back = False
+        if lane and kind == "e":                          # 亮段在 p = 1 时整段走出绳尾：播完就是落定状态，不跳
             head = Lh + gap + (Lv + win) * p
-        elif kind == "e":
-            head = -1.0
+        elif kind == "e":                                 # 没有搭档的呼应：亮段沿页眉反着走一遍（从绳圈往右）
+            head, back = (Lh + win) * p, True
+        elif not lane:                                    # 没有搭档的主瞬间：走到绳圈（前半），绳圈被拉一下，再弹回去（后半）
+            back = p >= .5                                # 弹回来的亮段从绳圈里出来时已经露出半截（接在绳圈被拉的那一下后面）
+            head = (Lh + win) * _span(p, .5, 1.0) + win * .5 if back else (Lh + win) * _span(p, 0.0, .5)
         else:
-            head = (total + win) * _span(p, 0.0, 1.0 if lane else .8)
+            head = (total + win) * p
         tail = head - win
-        if kind == "m" and head > 0 and tail < Lh:        # 页眉段（只有主瞬间走）：绳从右往左走，路程 s 对应 x = hx1 − s
-            xa, xb = hx1 - min(head, Lh), hx1 - max(tail, 0.0)
+        if (kind == "m" or not lane) and head > 0 and tail < Lh:
+            if not back:                                  # 页眉段：绳从右往左走，路程 s 对应 x = hx1 − s
+                xa, xb = hx1 - min(head, Lh), hx1 - max(tail, 0.0)
+            else:
+                xa, xb = hx0 + max(tail, 0.0), hx0 + min(head, Lh)
             c = hst.cut((xa, hst.box[1], xb, hst.box[3]))
             if c:
                 c.cols(lit_h(ph), xa, xb)
@@ -1241,7 +1249,7 @@ def _twin_moment(cv, tok: dict, hst: _Stage, lane: dict | None, geo: dict | None
                     lane["draw"](c.im, c.origin(), lit=.7 * sq, pose=.9 * sq, yr=(c.g[1], c.g[3]))
                     out.append(c.export(scale))
         elif tie:
-            sq = math.sin(math.pi * _span(p, .55, 1.0)) if kind == "m" else math.sin(math.pi * p)
+            sq = math.sin(math.pi * _span(p, .34, .66)) if kind == "m" else math.sin(math.pi * _span(p, 0.0, .4))
             if sq > .02:
                 stg = tie["stage"]
                 c = stg.cut()
