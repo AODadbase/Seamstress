@@ -57,13 +57,22 @@ def ground(cv, tid: str, lose: bool) -> float:
     cv.face = base
     tok = RS.tokens(tid, lose)
 
+    marks: dict = {}
+
     def mark(c, rows, lx0: float, ly: float, cw: float) -> None:
         own = next((i for i, r in enumerate(rows[:5]) if r.get("scored")), None)
         if own is None or rows[own].get("fame") != tid:
             return
         x, y, r_ = lx0 + own * cw + 17.0, ly + 10.0, 4.6
         L = Layer(c.img, c.k, (x - 7, y - 7, x + 7, y + 7))
-        spec.motif(L, x, y, r_, tok)
+        # 动图里雷达每个状态都要重画这枚记号，画出来每次都一样：记下「画之前 → 画之后」，底没变就直接贴
+        key = (c.k, L.px, L.region.tobytes())
+        done = marks.get(key)
+        if done is None:
+            spec.motif(L, x, y, r_, tok)
+            done = marks[key] = L.region.copy()
+        else:
+            L.region = done
         L.commit()
         core.redraw(c)
 
