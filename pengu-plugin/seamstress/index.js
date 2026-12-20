@@ -16,34 +16,36 @@ async function isRunning() {
   }
 }
 
-function openScheme() {
-  // seamstress:// 链接由 Seamstress 第一次运行（或安装程序）时注册
-  const f = document.createElement('iframe');
-  f.style.display = 'none';
-  f.src = 'seamstress://launch';
-  document.body.appendChild(f);
-  setTimeout(() => f.remove(), 3000);
-}
-
 function openShortcut() {
-  // 备用方案：让系统打开插件文件夹里的快捷方式（它同样指向 seamstress://）
+  // 让系统打开插件文件夹里的快捷方式（指向 seamstress://launch）。
+  // 不用 iframe 直接打开 seamstress://：客户端里的浏览器不放行外部协议，那一步从来没生效过，只会让用户白等。
+  // 这个 .url 如果带着"来自 Internet"的标记（从网上下载的 zip 解压出来）会弹安全警告；
+  // Seamstress 每次正常打开都会在本机重写它（不带标记），之后就不再弹了。
   try {
     if (typeof window.openPluginsFolder === 'function') {
       window.openPluginsFolder('seamstress/Launch Seamstress.url');
+      return true;
     }
   } catch (e) {}
+  return false;
 }
 
 function toast(msg) {
   try { window.Toast && window.Toast.success && window.Toast.success(msg); } catch (e) {}
 }
 
+const WAIT_MS = 15000;   // 拉起后最多等这么久（每秒问一次），通了就提示
+
+export async function waitRunning(ping = isRunning, sleep = ms => new Promise(r => setTimeout(r, ms)), total = WAIT_MS) {
+  for (let t = 0; t < total; t += 1000) {
+    await sleep(1000);
+    if (await ping()) return true;
+  }
+  return false;
+}
+
 export async function load() {
   if (await isRunning()) return;
-  openScheme();
-  setTimeout(async () => {
-    if (await isRunning()) { toast('Seamstress 已启动'); return; }
-    openShortcut();
-    setTimeout(async () => { if (await isRunning()) toast('Seamstress 已启动'); }, 6000);
-  }, 6000);
+  if (!openShortcut()) return;          // 只走这一条路：不会连着起两个 Seamstress
+  if (await waitRunning()) toast('Seamstress 已启动');
 }

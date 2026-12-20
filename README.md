@@ -413,6 +413,8 @@ The plugin doesn't change the client's interface and doesn't read or touch anyth
 3. Download `Seamstress-Pengu-Plugin.zip` from Releases and unzip it (or use [`pengu-plugin/seamstress`](pengu-plugin/seamstress) from this repo). Copy the whole `seamstress` folder into Pengu Loader's `plugins` folder.
 4. Restart the League client. From now on Seamstress starts with it.
 
+If Windows asks "Do you want to open this file?" (Launch Seamstress.url) every time: open Seamstress normally once (2.4.0 or later). It rewrites that file on your computer, and the warning stops. Already using the plugin? Also replace it with the one from the new zip, so it opens Seamstress right away instead of after 6 seconds.
+
 > ⚠️ **Risk:** Pengu Loader works by injecting code into the League client, which strictly speaking breaks Riot's Terms of Service. Many people use it, but there is no guarantee it will never be detected or penalized. Decide for yourself; if you'd rather not take the risk, skip the plugin and open Seamstress yourself.
 
 ---
