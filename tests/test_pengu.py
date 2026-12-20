@@ -89,3 +89,52 @@ def test_errors_never_escape(monkeypatch):
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(pengu, "find_plugin_dir", lambda *a: (_ for _ in ()).throw(OSError("boom")))
     assert pengu.fix_launch_shortcut() is False
+
+
+def _symlink(src, dst):
+    try:
+        os.symlink(src, dst)
+    except (OSError, NotImplementedError) as e:          # Windows 没开开发者模式时建不了链接
+        import pytest
+        pytest.skip(f"不能建符号链接：{e}")
+
+
+def _no_ifeo():
+    raise FileNotFoundError("no IFEO key")
+
+
+def test_symlink_mode_only(tmp_path):
+    """Pengu 的 symlink 激活：不写 IFEO，客户端目录里 version.dll → core.dll。"""
+    loader, _ = _layout(tmp_path)
+    (loader / "core.dll").write_bytes(b"")
+    league = tmp_path / "Riot Games" / "League of Legends"
+    league.mkdir(parents=True)
+    _symlink(loader / "core.dll", league / "version.dll")
+    assert pengu.find_plugin_dir(_no_ifeo, lambda: [str(tmp_path / "nope"), str(league)]) == \
+        os.path.join(os.path.realpath(loader), "plugins", "seamstress")
+
+
+def test_ifeo_wins_when_both_present(tmp_path):
+    loader, dbg = _layout(tmp_path)
+    other = tmp_path / "other-pengu"
+    (other / "plugins" / "seamstress").mkdir(parents=True)
+    (other / "core.dll").write_bytes(b"")
+    league = tmp_path / "league"
+    league.mkdir()
+    _symlink(other / "core.dll", league / "version.dll")
+    assert pengu.find_plugin_dir(lambda: dbg, lambda: [str(league)]) == str(loader / "plugins" / "seamstress")
+
+
+def test_symlink_to_missing_target(tmp_path):
+    league = tmp_path / "league"
+    league.mkdir()
+    _symlink(tmp_path / "gone" / "core.dll", league / "version.dll")
+    (league / "plugins").mkdir()                        # 别被客户端目录自己的东西骗到
+    assert pengu.find_plugin_dir(_no_ifeo, lambda: [str(league)]) == ""
+
+
+def test_real_version_dll_is_not_a_link(tmp_path):
+    league = tmp_path / "league"
+    league.mkdir()
+    (league / "version.dll").write_bytes(b"MZ")          # 普通文件，不是 Pengu 的链接
+    assert pengu.find_plugin_dir(_no_ifeo, lambda: [str(league)]) == ""
