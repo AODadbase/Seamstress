@@ -16,17 +16,17 @@ TID = "hf_twin_souls"
 _mix = RS._mix
 GROUND = {"win": (.281, .084, 303.5), "lose": (.272, .044, 300.0)}
 PANEL = {False: (14, 6, 20), True: (10, 8, 18)}
-GEO = {"three": {"y1": 14.0, "y2": 31.0, "y_mid": 22.0, "y_score": 14.0, "y_field": 31.0, "y_cm": 46.0, "y_seam": 59.5, "row": 65.0,
-                 "dims_dy": 8.5, "dims_pad": 3.0, "gap": 8.0},
-       "two": {"y1": 14.0, "y2": 31.5, "y_mid": 22.5, "y_score": 14.0, "y_field": 31.5, "y_seam": 45.5, "row": 51.0,
-               "dims_dy": 8.5, "dims_pad": 3.0, "gap": 8.0}}
+# 主角行的版式（几条基线由 core.hero_lines 按 21u 的名字排）：评分条 = 绳，绳连扎线的上沿比中线高 3.75u
+GEO = {"three": core.hero_lines(14.0, True, 3.75, row_dy=5.5, dims_dy=5.0, dims_pad=3.0, gap=8.0),
+       "two": core.hero_lines(14.0, False, 3.75, row_dy=5.5, dims_dy=5.0, dims_pad=3.0, gap=8.0)}
+for _g in GEO.values():
+    _g["row"] = _g["y_seam"] + _g.pop("row_dy")
 # 绳：w = 绳粗；y = 页眉接缝的中线；turn / turn2 = 左上角和拐进评分条的弯的半径；loop = 等人的绳圈（中线半径）；
 # knot = 平结的半宽；num = 名次数字的中心（x, 相对行顶 y）
 ROPE = {"w": 6.4, "y": core.H0 - .6, "turn": 8.0, "turn2": 7.0, "loop": 9.4, "loop_w": 5.8, "knot": 5.0, "num": (27.0, 19.0),
         "x": core.LANE_X, "pulse": 46.0}
-# 不加高的版式（卡高到上限）：6u 的绳连它的影要 8u 多——三层行只有默认的几条基线放得下（名字不放大），绳落在短评和
-# 维度条之间；两层行按 core.TIGHT 收一下
-TIGHT = {"three": {"bar_dy": .9, "big": False}, "two": dict(core.TIGHT["two"], bar_dy=1.15)}
+# 不加高的版式（卡高到上限）：几条基线都和默认行一样、名字不放大（core.TIGHT）；6u 的绳落在短评和维度条之间
+TIGHT = {"three": {"bar_dy": .9}, "two": {"bar_dy": 1.15}}
 # 搭档那一行：dy = 细绳评分条比评分条槽低多少（和行装饰同一处）；knot = 平结中心离页边绳多远；cord = 细绳的粗
 MATE = {"dy": .6, "knot": 15.5, "cord": 3.4}
 
@@ -355,5 +355,5 @@ def row_deco(cv, slot: dict, tok: dict, lose: bool, mode: str):
 
 
 TITLE = core.Title(tid=TID, ground=GROUND, hero=hero, under=under, over=over, header=header, build=build, row_under=row_under,
-                   row_deco=row_deco, motif=art.knot, plaque="eyelet", cap_ends=("l", "r"),
+                   row_deco=row_deco, motif=art.knot, plaque="eyelet", cap_ends=("l", "r"), lane=rope_passes,
                    states=("full", "name_sm", "compact", "plaque_small", "no_loop", "no_hero"))

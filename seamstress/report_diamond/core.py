@@ -600,22 +600,45 @@ def exact(im, color: tuple):
 
 
 # ---------------------------------------------------------------- 主角行 / 行装饰共用
-# 卡高到了上限、主角行不能加高时的版式（替代状态 compact）：行高、评分条槽和维度条的位置都和默认行一样，名字仍大一号——
-# 三层行把名字 / 英雄 / 短评往一起收；称号自己画的评分条往下挪 bar_dy（落进短评和维度条之间那段空里，上下各离字 ≥ 1u）
-TIGHT = {"three": {"y1": 13.0, "y_mid": 21.0, "y_score": 13.0, "y2": 29.5, "y_field": 29.5, "y_cm": 43.0, "bar_dy": 2.0},
-         "two": {"y1": 12.5, "y_mid": 20.0, "y_score": 12.5, "y2": 28.5, "y_field": 29.5, "bar_dy": 1.6}}
+# 主角行的字（D2 的字号例外：名字 md = 21u）之间留多少。量的是墨迹：默认卡上名字（15u）最深的降部（中线下 9.17u）到英雄行
+# （13u）最高的升部（拉丁字母中线上 5.67u，中文 6.17u），三层行 16 − 9.17 − 5.67 = 1.16u（中文英雄名 0.66u）、两层行
+# 17.5 − … = 2.66u；英雄行到短评 16u（2.16u）。21u 的降部到中线下 12.83u，主角行的行距照这个数放大：最坏的字形对齐下
+# 三层行 2.0u（中文英雄名 1.5u）、两层行 3.0u——不小于默认卡上同一对字的最坏情况（tests 里 TEXT 对 TEXT 逐对量）。
+# name = 名字到英雄行的行距（三层 / 两层）；cm = 英雄行到短评；cap = 两行胶囊的行距（和默认卡一样，不跟着名字的行距拉开）；
+# up / down = 名字放大以后墨迹最多能高出 / 低出它的中线多少（放得下常规的升部、降部和中日韩全角字；带下加符的 Ç / ş、
+# 叠了上加符的大写字母放不下 → 这个名字不放大）
+HERO_TEXT = {"name": {True: 20.5, False: 21.5}, "cm": 16.0, "cap": 16.0, "up": 11.2, "down": 13.2}
+# 卡高到了上限、主角行不能加高时的版式（替代状态 compact）：行高、几条基线、评分条槽和维度条的位置都和默认行一样，名字
+# 不放大（默认行的行距放不下 21u 的降部）；只有称号自己画的评分条往下挪 bar_dy（落进短评和维度条之间那段空里）
+TIGHT = {"three": {"bar_dy": 2.0}, "two": {"bar_dy": 1.6}}
+
+
+def hero_lines(y1: float, three: bool, bar_top: float, **more) -> dict:
+    """主角行的几条基线（相对行顶）：名字中线 y1 → 英雄行 → 短评 → 评分条。bar_top = 评分条（含它的扎线 / 尺钩）的上沿
+    比它的中线高多少：评分条上沿离上一行字的降部 ≥ 1u（13u 字的降部到中线下 8.17u）。胶囊 / 评分 / 场内名次以名字和英雄行
+    的中点对齐，两行之间的距离和默认卡一样。"""
+    ht = HERO_TEXT
+    y2 = y1 + ht["name"][three]
+    mid = math.floor(y1 + y2) / 2
+    half = ht["cap"] / 2 if three else 8.75
+    q = {"y1": y1, "y2": y2, "y_mid": mid, "y_cap": (mid - ht["cap"] / 2, mid + ht["cap"] / 2), "y_score": mid - half, "y_field": mid + half}
+    last = y2
+    if three:
+        last = q["y_cm"] = y2 + ht["cm"]
+    q["y_seam"] = math.ceil((last + 8.17 + 1.0 + bar_top) * 2) / 2
+    q.update(more)
+    return q
 
 
 def hero_geo(cv, r: dict, q: dict, three: bool, lang: str, compact: bool, geo: dict, tight: dict | None = None) -> dict:
-    """主角行的版式（各称号的 Title.hero 共用的那一半）：geo = 称号自己的几条基线；compact → tight（默认 TIGHT，不加高；
-    里面 "big": False = 这个称号在不加高时名字放不了大一号）。名字放不下大一号 → 仍用原字号（替代状态 name_sm）。
+    """主角行的版式（各称号的 Title.hero 共用的那一半）：geo = 称号自己的几条基线；compact → tight（默认 TIGHT，不加高、
+    名字不放大）。名字放不下大一号（太宽，或者墨迹高出 / 低出这一行给它留的空）→ 仍用原字号（替代状态 name_sm）。
     名次和评分条都由称号自己画。"""
-    t = dict((tight or TIGHT)["three" if three else "two"]) if compact else {}
-    big = name_big(cv, r, q, lang) and t.pop("big", True)
+    big = not compact and name_big(cv, r, q, lang)
     if not big:
         state(cv, "name_sm")
     if compact:
-        q.update(t, tight=True)
+        q.update((tight or TIGHT)["three" if three else "two"], tight=True)
     else:
         q.update(geo["three" if three else "two"])
     q.update(rank=False, bar=False, sm=q["md"] if big else q["sm"])
@@ -623,11 +646,29 @@ def hero_geo(cv, r: dict, q: dict, three: bool, lang: str, compact: bool, geo: d
 
 
 def name_big(cv, r: dict, q: dict, lang: str) -> bool:
-    """主角行的名字放不放得下大一号（md）：不截断才放大；放不下 → 仍用原字号（D9 的替代状态 "name_sm"，调用方记）。"""
+    """主角行的名字放不放得下大一号（md）：不截断、墨迹不出这一行给它留的空才放大；放不下 → 仍用原字号（D9 的替代状态
+    "name_sm"，调用方记）。"""
     name, _alt = cv.ty.name(r["name"], r["champion"], lang)
     if r.get("bot"):
         name = r["champion"] or name
-    return cv.ty.width(name, q["md"], weight=charts.REPORT_FONTS["name_weight"]) <= q["name_r"] - q["name_x"]
+    wt = charts.REPORT_FONTS["name_weight"]
+    if cv.ty.width(name, q["md"], weight=wt) > q["name_r"] - q["name_x"]:
+        return False
+    up, down = ink_span(cv, name, q["md"], weight=wt)
+    return up <= HERO_TEXT["up"] and down <= HERO_TEXT["down"]
+
+
+def ink_span(cv, s: str, u: float, font: str = "sans", weight: int = 400) -> tuple:
+    """一行字的墨迹比它的中线高出 / 低出多少（u）：按字形的包围盒算（不画）。"""
+    k = cv.k
+    base = u * charts.REPORT_FONTS["ink"]["display" if font == "display" else "num" if font == "num" else "sans"]
+    top, bot = 0.0, 0.0
+    for f, t, _r in cv.ty.runs(s, u, font, weight):
+        if not t.strip():
+            continue
+        _x0, y0, _x1, y1 = f.getbbox(t, anchor="ls")
+        top, bot = min(top, y0), max(bot, y1)
+    return -top / k - base, bot / k + base
 
 
 def text_on(im, cv, origin: tuple, x: float, y: float, s: str, u: float, fill: tuple, font: str = "num", weight: int = 600,
@@ -724,6 +765,7 @@ class Title:
     foot(cv) → 卡底要多留的高度；
     row_under / row_deco(cv, slot, tok, lose, mode) → 不是第一名时自己那一行的装饰（D6），row_deco 可以返回行内小动效；
     radar_mark(sub, x, y, tok) → 右栏里主人那一格图例上的记号（D5）；
+    lane(cv, row) → 这张画布的贯穿线占不占这一行的左页边（占了：那一行的行装饰不在页边放小组合）；None = 不占；
     motif = 母题的画法（胶囊尖角 / 名牌 / 记号共用）；states = 这张画布可能落在的状态名（D9）。"""
     tid: str
     ground: dict
@@ -738,6 +780,7 @@ class Title:
     plaque: str = "plain"
     foot: Callable | None = None
     radar_mark: Callable | None = None
+    lane: Callable | None = None
     cap_ends: tuple = ("l", "r")
     states: tuple = ("full",)
 

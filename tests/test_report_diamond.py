@@ -13,6 +13,7 @@ from __future__ import annotations
 import contextlib
 import gc
 import io
+import math
 import os
 import sys
 import weakref
@@ -34,6 +35,10 @@ DIAMOND = ("hf_couture", "hf_twin_souls", "hf_dragon_robe")
 PLAT = ("hf_red_thread", "hf_lighthouse")
 FIVE = PLAT + DIAMOND
 LONG = ["Thunderlord Malzahar", "xX Shadow Reaper Xx", "Bartholomew the 3rd", "Quintessential Mid", "NoFlashNoProblem77"]
+# 降部多的名字（g j p q y、ç ğ）、16 字符的 Riot ID + 5 位 tag、全角 / 中日韩的名字；一句带降部的短评
+DESCENDERS = ("gjpqy gjpq", "Gumayusi", "Tyler1", "imaqtpie", "Çağlar Öz", "ygjpqy")
+EDGE_NAMES = ("QQQQQQQQgggggggg#12345", "ＡＢＣｇｊｐｑｙ", "一二三四五六七", "格温宝宝", "Ångström", "ミッドレーンの")
+DESC_CM = "A win that actually means something, gjpqy."
 ENTRY = ("ground", "canvas", "plaque", "row_hero", "under_box", "row_under", "row_deco", "capsule_motif", "capsule_punch",
          "plat_frame", "finish")                           # 新画法的全部入口（开关关着：一个都调不到）
 NAVY = charts._rgb(charts.S["surface3"])[:3]
@@ -109,11 +114,34 @@ def switch(on: bool):
         RD.ENABLED = old
 
 
+@contextlib.contextmanager
+def first_comment(text):
+    """这一段里出的卡，本队第一名那一行的短评换成 text（夹具自带的短评没有降部；None = 不换）。"""
+    if text is None:
+        yield
+        return
+    rows_of = H.rows_of
+
+    def patched(*a, **k):
+        rows = rows_of(*a, **k)
+        own = RS.owner_row(rows)
+        if own is not None:
+            own["comment"] = text
+        return rows
+    H.rows_of = patched
+    try:
+        yield
+    finally:
+        H.rows_of = rows_of
+
+
 def shot(tid, rep: str = "win", *, on: bool = True, fames=None, lang: str = "zh", motion: str = "", comments: bool = True,
-         layout: str = "wide", names=None, kw=None, budget=None, probe=None, cache: bool = True) -> dict:
-    """一张卡（缓存）：{"png", "info", "rows", "cv"（出图用的画布）, "img"（画布像素，6 px/u）}。"""
+         layout: str = "wide", names=None, kw=None, budget=None, probe=None, cache: bool = True, comment=None) -> dict:
+    """一张卡（缓存）：{"png", "info", "rows", "cv"（出图用的画布）, "img"（画布像素，6 px/u）}。
+    comment = 第一名那一行的短评换成这一句。"""
     fames = tuple(fames) if fames is not None else (tid, None, H.OTHER["T3"], None, None)
-    key = (fames, rep, on, lang, motion, comments, layout, tuple(names or ()), tuple(sorted((kw or {}).items())), budget, probe)
+    key = (fames, rep, on, lang, motion, comments, layout, tuple(names or ()), tuple(sorted((kw or {}).items())), budget, probe,
+           comment)
     if cache and key in SHOTS:
         SHOTS[key] = SHOTS.pop(key)                         # 最近用过的排到最后
         return SHOTS[key]
@@ -127,7 +155,7 @@ def shot(tid, rep: str = "win", *, on: bool = True, fames=None, lang: str = "zh"
     tok = core.PROBE.set(probe)
     keep = core.KEEP.set(True)                              # 测试要在出图之后再调瞬间的画法
     try:
-        with switch(on):
+        with switch(on), first_comment(comment):
             k2 = dict(H.DIMS if kw is None else kw)
             if budget:
                 k2["gif_budget"] = budget
@@ -391,15 +419,192 @@ def test_ornaments_keep_one_unit_from_text(tid):
     assert _clearance(tid) == {0: 0, .5: 0, 1.0: 0}
 
 
+DESC_KW = {"lang": "en", "comment": DESC_CM, "names": [DESCENDERS[0], "gjpqy", "yyyyy", "pqpqpq", "jjjggg"]}
+
+
+@pytest.mark.parametrize("tid", DIAMOND)
+def test_ornaments_keep_one_unit_from_descenders(tid):
+    """夹具自带的名字和短评都没有降部：换成降部最多的再量一遍（TEST3 缺陷 2：英文短评的降部离软尺 0.67u）。"""
+    assert _clearance(tid, **DESC_KW) == {0: 0, .5: 0, 1.0: 0}
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("tid", FIVE)
-@pytest.mark.parametrize("state", ["lose", "base", "long", "en", "not_alone", "not_alone_base", "row_only"])
+@pytest.mark.parametrize("state", ["lose", "base", "long", "en", "not_alone", "not_alone_base", "row_only", "desc", "desc_base",
+                                   "desc_rows", "aram_long"])
 def test_ornaments_keep_one_unit_from_text_every_state(tid, state):
     kw = {"lose": {"rep": "lose"}, "base": {"comments": False}, "long": {"names": LONG, "lang": "en"}, "en": {"lang": "en"},
+          "desc": dict(DESC_KW, rep="lose"), "desc_base": dict(DESC_KW, comments=False),
+          "desc_rows": dict(DESC_KW, fames=[None, tid, "hf_dragon_robe", "hf_couture", "hf_twin_souls"]),
+          "aram_long": {"rep": "aram", "lang": "en", "names": LONG},
           "not_alone": {"fames": [tid, tid, "hf_twin_souls", "hf_couture", "hf_dragon_robe"]},
           "not_alone_base": {"fames": [tid, None, tid, None, None], "comments": False},
           "row_only": {"fames": [None, tid, "hf_dragon_robe", "hf_couture", "hf_twin_souls"]}}[state]
     assert _clearance(tid, **kw) == {0: 0, .5: 0, 1.0: 0}
+
+
+# ---------------------------------------------------------------- 字离字（主角行的名字大一号以后）
+INK_LIM = 5.0              # 只量到这么远（u）
+
+
+def _row_texts(tid, row: int = 0, **kw) -> tuple:
+    """(这张卡, 第 row 行的槽位, 这一行左栏里每一次写字的墨迹 [{"s", "u", "x", "y"（相对行顶）, "m"（L 遮罩）, "box"}])。
+    墨迹是照着每一次写字在一张空图上重画出来的（画布分辨率），所以量的是字对字，和底下有什么装饰无关。"""
+    rec = []
+    draw0 = charts._Type.draw
+
+    def draw(self, d, x, y, s, u, fill, *a, **k):
+        w = draw0(self, d, x, y, s, u, fill, *a, **k)
+        if getattr(d, "im", None) is not None and d.im.size[0] > 3000 and str(s).strip():
+            rec.append((x, y, str(s), u, a, k))
+        return w
+    charts._Type.draw = draw
+    try:
+        s = shot(tid, cache=False, **kw)
+    finally:
+        charts._Type.draw = draw0
+    cv = s["cv"]
+    slot, k = cv.row_slots[row], cv.k
+    y0, y1 = slot["y"] - 6, slot["y"] + slot["full"] + 6
+    size = (round(core.DIV_X * k), round((y1 - y0) * k))
+    out = []
+    for x, y, t, u, a, kk in rec:
+        if not (y0 <= y <= y1 and x < core.DIV_X):
+            continue
+        m = Image.new("L", size, 0)
+        draw0(cv.ty, ImageDraw.Draw(m), x, y - y0, t, u, 255, *a, **kk)
+        m = m.point(lambda v: 255 if v > 60 else 0)
+        if m.getbbox():
+            out.append({"s": t, "u": u, "x": x, "y": round(y - slot["y"], 3), "m": m, "box": m.getbbox()})
+    return s, slot, out
+
+
+def _ink_gap(a: dict, b: dict, k: float) -> float:
+    """两次写字的墨迹之间的距离（u；按方形邻域一圈圈长出去量，不大于真实的直线距离；> INK_LIM 记成 INK_LIM）。"""
+    lim = round(INK_LIM * k)
+    (ax0, ay0, ax1, ay1), (bx0, by0, bx1, by1) = a["box"], b["box"]
+    if max(bx0 - ax1, ax0 - bx1) >= lim or max(by0 - ay1, ay0 - by1) >= lim:
+        return INK_LIM
+    box = (max(0, min(ax0, bx0) - lim), max(0, min(ay0, by0) - lim), max(ax1, bx1) + lim, max(ay1, by1) + lim)
+    A, B = a["m"].crop(box), b["m"].crop(box)
+    for n in range(lim + 1):
+        if ImageChops.multiply(A, B).getbbox():
+            return n / k
+        A = A.filter(ImageFilter.MaxFilter(3))
+    return INK_LIM
+
+
+def _text_gaps(tid, **kw) -> dict:
+    """第一名那一行里字对字的墨迹距离：{"near"（墨迹相距不到 1u 的每一对写字）, "name_champ", "champ_cm"（u）, "name_u"}。"""
+    s, slot, items = _row_texts(tid, **kw)
+    k, q = s["cv"].k, slot["q"]
+    r = math.ceil(k) - 1                                                  # 长出 r 像素后相交 = 相距不到 1u
+    near = []
+    for i, a in enumerate(items):
+        x0, y0, x1, y1 = a["box"]
+        box = (max(0, x0 - r - 1), max(0, y0 - r - 1), x1 + r + 1, y1 + r + 1)
+        A = None
+        for b in items[i + 1:]:
+            bx0, by0, bx1, by1 = b["box"]
+            if bx0 > box[2] or bx1 < box[0] or by0 > box[3] or by1 < box[1]:
+                continue
+            if A is None:
+                A = a["m"].crop(box).filter(ImageFilter.MaxFilter(2 * r + 1))
+            if ImageChops.multiply(A, b["m"].crop(box)).getbbox():
+                near.append((a["s"], b["s"]))
+
+    def line(y):
+        return next((t for t in items if t["x"] == q["name_x"] and abs(t["y"] - y) < .01), None)
+    name, champ, cm = line(q["y1"]), line(q["y2"]), line(q["y_cm"]) if slot["three"] else None
+    assert name and champ and name["u"] == slot["name_u"]
+    return {"near": near, "name_champ": _ink_gap(name, champ, k), "champ_cm": _ink_gap(champ, cm, k) if cm else None,
+            "name_u": slot["name_u"], "state": s["info"].get("diamond_state")}
+
+
+GAPS: dict = {}
+
+
+def _gap_case(tid, name, state):
+    if (tid, name, state) not in GAPS:                                    # 默认卡的那几张三个称号共用
+        kw = {"cm": {"lang": "en", "comment": DESC_CM}, "base": {"lang": "en", "comments": False},
+              "lose": {"rep": "lose", "comment": DESC_CM}}[state]
+        GAPS[tid, name, state] = _text_gaps(tid, names=[name, None, None, None, None], **kw)
+    return GAPS[tid, name, state]
+
+
+def _assert_text_clear(tid, names, states) -> None:
+    md = charts.S["wide"]["md"]
+    for state in states:
+        got = {n: _gap_case(tid, n, state) for n in names}
+        ref = {n: _gap_case(None, n, state) for n in names}
+        for n, g in got.items():
+            assert not g["near"] and g["name_champ"] >= 1.0, (tid, state, n, g)      # 任意两次写字之间 ≥ 1u（不止名字和英雄行）
+        # 和默认卡比：同一批名字里最坏的那一对，主角行不比默认卡差（默认卡上最坏的是降部压在升部正上方的那几个名字）
+        for pair in ("name_champ", "champ_cm"):
+            if got[names[0]][pair] is None:
+                continue
+            assert min(g[pair] for g in got.values()) >= min(g[pair] for g in ref.values()) - 1e-6, (tid, state, pair)
+        assert any(g["name_u"] == md for g in got.values())               # 量到的确实有放大了的名字
+
+
+@pytest.mark.parametrize("tid", DIAMOND)
+def test_hero_row_text_keeps_clear_of_text(tid):
+    """TEST3 B1：主角行的名字大一号（21u）以后，降部不能碰到下面的英雄行——量的是字对字的墨迹（装饰离字另有测试）。
+    降部最多的名字 × 有 / 没有短评：任意两次写字之间 ≥ 1u，并且名字到英雄行、英雄行到短评最坏的一对不比默认卡差。"""
+    _assert_text_clear(tid, DESCENDERS[:1], ("cm", "base"))
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("tid", DIAMOND)
+def test_hero_row_text_keeps_clear_of_text_every_name(tid):
+    """全量：降部多的名字、ç ğ、16 字符 Riot ID + 5 位 tag、全角拉丁字母、中日韩，胜 / 负、有 / 没有短评。"""
+    _assert_text_clear(tid, DESCENDERS + EDGE_NAMES, ("cm", "base", "lose"))
+    sm, md = charts.S["wide"]["sm"], charts.S["wide"]["md"]
+    size = {n: _gap_case(tid, n, "cm")["name_u"] for n in DESCENDERS + EDGE_NAMES}
+    assert size["Gumayusi"] == md and size["格温宝宝"] == md and size["一二三四五六七"] == sm           # 放得下才放大
+    assert size["Çağlar Öz"] == sm and size["Ångström"] == sm           # 下加符 / 叠上加符的字形出了这一行留的空：不放大
+    assert size["QQQQQQQQgggggggg#12345"] == sm
+    for kw in ({}, {"comments": False}):                                 # 卡高到上限（不加高的版式）也一样
+        with height_limit(tid, lang="en", **kw):
+            for n in DESCENDERS[:2] + EDGE_NAMES[:2]:
+                g = _text_gaps(tid, names=[n, None, None, None, None], lang="en", comment=DESC_CM if not kw else None, **kw)
+                assert not g["near"] and g["name_champ"] >= 1.0, (tid, kw, n, g)
+
+
+def test_hero_line_spacing_follows_the_name_size():
+    """主角行的行距是从字形量出来的数推的，不是凑的：21u 名字最深的降部到 13u 英雄行最高的升部，在最坏的对齐下也 ≥ 1u；
+    每个称号的评分条上沿离上一行字的降部 ≥ 1u。"""
+    cv = charts._Cv(60, 60)
+    wt = charts.REPORT_FONTS["name_weight"]
+    md, xs = charts.S["wide"]["md"], charts.S["wide"]["xs"]
+    down = max(core.ink_span(cv, n, md, weight=wt)[1] for n in ("gjpqy", "Gumayusi", "ｇｊｐｑｙ"))
+    up = max(core.ink_span(cv, c, xs)[0] for c in ("Champ5 · Sup", "阿狸 · 辅助", "Kha'Zix"))
+    low = max(core.ink_span(cv, c, xs)[1] for c in ("gjpqy", DESC_CM))
+    assert down <= core.HERO_TEXT["down"] and core.ink_span(cv, "格温宝宝", md, weight=wt)[0] <= core.HERO_TEXT["up"]
+    assert core.ink_span(cv, "Çağlar", md, weight=wt)[1] > core.HERO_TEXT["down"]
+    for three in (True, False):
+        assert core.HERO_TEXT["name"][three] - down - up >= 1.0
+    for mod, bar_top in ((hf_couture, hf_couture.TAPE["h"]), (hf_twin_souls, hf_twin_souls.ROPE["w"] / 2 + .55), (hf_dragon_robe, hf_dragon_robe.BAR["r"])):
+        for key, g in mod.GEO.items():
+            last = g["y_cm"] if key == "three" else g["y2"]
+            assert g["y2"] - g["y1"] == core.HERO_TEXT["name"][key == "three"]
+            assert g["y_seam"] - bar_top - (last + low) >= 1.0, (mod.TID, key)
+            if key == "three":
+                assert g["y_cm"] - g["y2"] >= 16                         # 英雄行到短评：和默认卡一样
+
+
+@pytest.mark.parametrize("tid", DIAMOND)
+def test_row_marker_gives_way_to_the_platinum_strip(tid):
+    """TEST3 缺陷 1：烽火第一名时左页边整卡高是它的绗缝带——别的行上钻石持有者的小组合不再画在页边（原来被布带盖掉一半）。
+    誓约第一名（线只到第一行）时照常画。"""
+    s = shot(None, fames=["hf_lighthouse", tid, None, None, None])
+    assert s["cv"].row_slots[1]["deco"]["mode"] == "nolane"
+    strip = s["cv"].plat["strip"]
+    plain = shot(None, fames=["hf_lighthouse", None, None, None, None])
+    k = s["cv"].k
+    lane = tuple(round(v * k) for v in (0, s["cv"].row_slots[1]["y"] - 2, strip[2] + 6, s["cv"].row_slots[1]["y"] + 40))
+    assert ImageChops.difference(canvas_rgb(s).crop(lane), canvas_rgb(plain).crop(lane)).getbbox() is None
+    assert shot(None, fames=["hf_red_thread", tid, None, None, None])["cv"].row_slots[1]["deco"]["mode"] == "full"
 
 
 # ---------------------------------------------------------------- 对比度、金色规则

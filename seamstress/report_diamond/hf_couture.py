@@ -21,22 +21,24 @@ APRON = {False: (4, 8, 24), True: (6, 8, 20)}       # 围布：比底色深 ≥ 
 # muted ≥ 6.0——所以字色比「看着舒服」的那一档再深一档，金色压成深赭（tests/test_report_diamond.py 里逐个比）
 TINT = {"text": "#0A1024", "text2": "#1D2742", "muted": "#3D4866", "gold": "#4A3200", "silver": "#1D2742", "chalk": "#3D4866",
         "faint": "#8C8FA0", "gwen_hi": "#12558C"}
-# 主角行的版式（u，相对行顶）：名字 21u；row = 织标的下沿；评分条 = 软尺（中线 y_seam）；维度条块在围布上
-GEO = {"three": {"y1": 14.5, "y2": 31.0, "y_mid": 22.5, "y_score": 14.5, "y_field": 31.0, "y_cm": 46.0, "y_seam": 57.5, "row": 62.5,
-                 "dims_dy": 10.5, "dims_pad": 3.5, "gap": 8.0},
-       "two": {"y1": 14.5, "y2": 31.5, "y_mid": 22.5, "y_score": 14.5, "y_field": 31.5, "y_seam": 44.0, "row": 49.0,
-               "dims_dy": 10.5, "dims_pad": 3.5, "gap": 8.0}}
+# 主角行的版式（u，相对行顶；几条基线由 core.hero_lines 按 21u 的名字排）：row = 织标的下沿；评分条 = 软尺（中线 y_seam）；
+# 维度条块在围布上
+GEO = {"three": core.hero_lines(13.0, True, 2.7, row_dy=4.5, dims_dy=7.0, dims_pad=3.0, gap=8.0),
+       "two": core.hero_lines(13.0, False, 2.7, row_dy=4.5, dims_dy=7.0, dims_pad=3.0, gap=8.0)}
+for _g in GEO.values():
+    _g["row"] = _g["y_seam"] + _g.pop("row_dy")
 LABEL = {"x0": core.FW + 4 / 3, "x1": core.PANEL_X[1], "cut": 7.0, "top": .5, "edge": 2 / 3}
 # 奖旗：x0–x1、从页眉底垂到行顶下 drop；notch = 燕尾口深；amp = 瞬间里旗尾摆多远；num / star = 名次和星的中心（相对行顶）
-FLAG = {"x0": 6.8, "x1": 30.8, "top": core.H0 + 3.2, "drop": 57.0, "notch": 7.0, "amp": 3.0, "num": 15.5, "star": 40.0, "star_r": 7.6}
-TAPE = {"h": 2.7, "hook": 1.7, "tight": (2.2, 1.2)}
+FLAG = {"x0": 6.8, "x1": 30.8, "top": core.H0 + 3.2, "drop": 60.0, "notch": 7.0, "amp": 3.0, "num": 15.5, "star": 41.5, "star_r": 7.6}
+# 软尺：h = 半高；hook = 尺钩比尺面往下多出多少（往上不出头：短评的降部离尺面 ≥ 1u，尺钩不能再往上占）；tight = 不加高时的 (h, hook)
+TAPE = {"h": 2.7, "hook": 1.5, "tight": (2.2, 1.0)}
 
 
 def hero(cv, r: dict, q: dict, three: bool, lang: str, compact: bool) -> dict:
     q = core.hero_geo(cv, r, q, three, lang, compact, GEO)
     if compact:                                            # 不加高：织标的下沿落在软尺脚下（软尺窄一号）
         q["bar_dy"] = 1.6 if three else 1.5
-        q["row"] = q["y_seam"] + q["bar_dy"] + TAPE["tight"][0] + .7
+        q["row"] = q["y_seam"] + q["bar_dy"] + TAPE["tight"][0] + TAPE["tight"][1] + .3
     q["tint"] = TINT
     return q
 
@@ -62,8 +64,6 @@ def under(cv, slot: dict, tok: dict, lose: bool) -> dict:
     L.fill([(x0 + e, yt + e), (x1 - cut - e * .41, yt + e), (x1 - e, yt + cut + e * .41), (x1 - e, yl), (x0 + e, yl)], ivory)
     L.fill(core.rect(x0 + e, yl, x1 - e, yl + 2 / 3), _mix(ivory, DEEP, .5))            # 织标的厚度：下沿一道暗边
     L.fill(core.rect(x0 + e, yl + 2 / 3, x1 - e, yl + 1.6), _mix(apron, DEEP, .45))    # 它压在围布上的影
-    sel = _mix(ivory, tok["enamel"], .5)                                                 # 织边：标的上沿两道细的蓝色经线
-    L.fill(core.rect(FLAG["x1"] + 2, yt + e + .9, x1 - cut - 2, yt + e + .9 + 1 / 3), sel)
     L.commit()
     core.gif_keep(cv, ivory, apron)
     core.gif_flat(cv, (x0, yt, x1, yl), ivory)
@@ -86,10 +86,10 @@ def _tape(L: Layer, a: float, xe: float, b: float, sy: float, cols: dict, mt: di
         ln = h * 2 if s % 5 == 0 else (h * 1.15 if s == int(s) else h * .6)
         on = x < xe - .3
         L.fill(core.rect(x - .25, sy + h - ln, x + .25, sy + h), cols["tick"] if on else cols["faint"], .95 if on else .6)
-    if hook and xe > a:
-        L.fill(core.rect(xe - .4, sy - h - k + .6, xe + 1.6, sy + h + k + .6), DEEP, .3)
-        L.fill(core.rect(xe - .9, sy - h - k, xe + .9, sy + h + k), mt["hi"])
-        L.fill(core.rect(xe + .2, sy - h - k, xe + .9, sy + h + k), mt["low"])
+    if hook and xe > a:                                    # 尺钩：包住尺头的一片金属，下端折出一个钩；上沿和尺面齐平
+        L.fill(core.rect(xe - .4, sy - h + .6, xe + 1.6, sy + h + k + .6), DEEP, .3)
+        L.fill(core.rect(xe - .9, sy - h, xe + .9, sy + h + k), mt["hi"])
+        L.fill(core.rect(xe + .2, sy - h, xe + .9, sy + h + k), mt["low"])
         L.fill(core.rect(xe - .9, sy + h + k - .9, xe + 2.4, sy + h + k), mt["mid"])
 
 
