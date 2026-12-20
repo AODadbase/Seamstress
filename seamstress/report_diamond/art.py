@@ -188,12 +188,16 @@ def knot(L: Layer, cx: float, cy: float, r: float, tok: dict, rot: float = 0.0, 
 
 
 # ---------------------------------------------------------------- 搓绳
+_CIRCLE16 = tuple((math.cos(2 * math.pi * j / 16), math.sin(2 * math.pi * j / 16)) for j in range(16))
+
+
 def rope(L: Layer, path: Path, w: float, cols: dict, s0: float = 0.0, s1: float | None = None, pitch: float | None = None,
-         phase: float = 0.0, lit=0.0, shadow: tuple | None = None, alpha: float = 1.0, swell=None) -> None:
+         phase: float = 0.0, lit=0.0, shadow: tuple | None = None, alpha: float = 1.0, swell=None, cast: tuple | None = None) -> None:
     """两股搓绳：沿 path 一节一节排的斜椭圆绳股，两股两色（cols["a"] / cols["b"]，同色相一深一浅）。每一节鼓出绳的外缘
     （外廓是一节节的扇贝边，不是两条直线）；后一节压着前一节，股与股之间的分界是一道 S 形的弧；每一节在受光一侧有一道高光。
     w = 绳粗；pitch = 相邻两节沿绳的距离（默认 .56w）；phase 平移绳股（动图里「捻了一下」）；lit = 提亮（数，或 s → 数：
-    张力经过的那一段）；shadow = 绳压在底上的影色；swell(s) → 这一处绳粗的倍数（被拉紧的那一段会变细）。
+    张力经过的那一段）；shadow = 绳压在底上的影色，cast = 只有这一段弧长里的绳股投影（长绳分段画时，每一股只在一段里
+    投一次影：重叠的那一圈不把影子叠深）；swell(s) → 这一处绳粗的倍数（被拉紧的那一段会变细）。
     一节压一节地直接画在一张超采样的彩色小图上（连同一张覆盖遮罩），整段只缩一次、贴一次。"""
     from PIL import Image, ImageDraw
     s1 = path.total if s1 is None else s1
@@ -206,9 +210,8 @@ def rope(L: Layer, path: Path, w: float, cols: dict, s0: float = 0.0, s1: float 
     def cell(si, grow=0.0, k=1.0):
         A, B = (w * .60 + grow) * k, pitch * .50 + grow    # 椭圆的长短半轴：长轴横过绳，短轴沿绳
         pts = []
-        for j in range(16):
-            a = 2 * math.pi * j / 16
-            x, y = A * math.cos(a), B * math.sin(a)
+        for ca, sa in _CIRCLE16:
+            x, y = A * ca, B * sa
             pts.append(L.pt(*path.pt(si + x * ct - y * st, x * st + y * ct)))
         return pts
 
@@ -221,7 +224,8 @@ def rope(L: Layer, path: Path, w: float, cols: dict, s0: float = 0.0, s1: float 
     if shadow:
         m, d = L.new()
         for i in idx:
-            d.polygon([(x + .6 * L.s, y + .85 * L.s) for x, y in cell(phase + i * pitch, .1, kk[i])], fill=255)
+            if cast is None or cast[0] <= phase + i * pitch < cast[1]:
+                d.polygon([(x + .6 * L.s, y + .85 * L.s) for x, y in cell(phase + i * pitch, .1, kk[i])], fill=255)
         L.paint(m, shadow, .5 * alpha)
     groove = cols.get("shade", DEEP)
     size = (L.size[0] * L.ss, L.size[1] * L.ss)
@@ -246,19 +250,23 @@ def rope(L: Layer, path: Path, w: float, cols: dict, s0: float = 0.0, s1: float 
 
 
 def rope_long(img, k: float, origin: tuple, path: Path, w: float, cols: dict, s0: float = 0.0, s1: float | None = None,
-              chunk: float = 48.0, only: tuple | None = None, **kw) -> None:
-    """长绳分段画（每段一个小图层；相邻两段重叠的那一圈里画的是同一批绳股、同样的先后，接缝处逐像素一致）。
-    only = (sa, sb)：只画和这一段弧长相交的小段（动图里只重画张力经过的那一截）。"""
+              chunk: float = 96.0, only: tuple | None = None, **kw) -> None:
+    """长绳分段画（每段一个小图层；相邻两段重叠的那一圈里画的是同一批绳股、同样的先后，接缝处逐像素一致；每一股只在
+    自己那一段里投一次影）。only = (sa, sb)：只画这一段弧长（动图里只重画张力经过的那一截；两头各多带 2 个绳粗，
+    截出来的那一段和整根画出来逐像素相同）。"""
     s1 = path.total if s1 is None else s1
     c = s0
     while c < s1 - 1e-6:
         c1 = min(s1, c + chunk)
-        if only is None or (c1 >= only[0] and c <= only[1]):
-            pts = path.sub(c, c1, 2.0)
+        a, b = max(s0, c - 2 * w), min(s1, c1 + 2 * w)
+        if only is not None:
+            a, b = max(a, only[0]), min(b, only[1])
+        if b - a > .2:
+            pts = path.sub(a, b, 2.0)
             xs, ys = [p[0] for p in pts], [p[1] for p in pts]
             box = (min(xs) - w, min(ys) - w, max(xs) + w + 1, max(ys) + w + 1.2)
             L = Layer(img, k, box, origin)
-            rope(L, path, w, cols, max(s0, c - 2 * w), min(s1, c1 + 2 * w), **kw)
+            rope(L, path, w, cols, a, b, cast=(c if c > s0 else -1e9, c1 if c1 < s1 else 1e9), **kw)
             L.commit()
         c = c1
 
