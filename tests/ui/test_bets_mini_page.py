@@ -294,21 +294,26 @@ def test_hover_asks_for_a_preview_only_after_dwelling(env):
     P.close()
 
 
+def acts(P):
+    """只看会改状态的调用：bet_preview 是只读的悬停预览，指针在按钮上停够 --d-fast 时合法出现，不算在「按钮调了哪个接口」里。"""
+    return [c for c in P.calls if c[0] != "bet_preview"]
+
+
 def test_buttons_call_the_right_apis(env):
     P = page(env, "open")
     P.v = E.view("pending")
     P.p.locator('.m[data-id="dmg"] .c').nth(1).click()
     P.p.wait_for_function("() => document.querySelector('.m[data-id=\"dmg\"] .c.on')")
-    assert P.calls[-1] == ("bets_mini_stage", {"market": "dmg", "add": 50})
+    assert acts(P)[-1] == ("bets_mini_stage", {"market": "dmg", "add": 50})
     assert "发送中 +50" in P.p.inner_text(".sr")
     P.v = E.view("open")
     P.p.locator('.m[data-id="dmg"] .c.on').click()
     P.p.wait_for_function("() => !document.querySelector('.c.on')")
-    assert P.calls[-1] == ("bets_mini_undo", {"market": "dmg"})
+    assert acts(P)[-1] == ("bets_mini_undo", {"market": "dmg"})
     P.p.locator(".lk").click()
     P.p.locator(".x").click()
     P.p.wait_for_timeout(100)
-    assert [c[0] for c in P.calls[-2:]] == ["bets_mini_full", "bets_mini_close"]
+    assert [c[0] for c in acts(P)[-2:]] == ["bets_mini_full", "bets_mini_close"]
     P.close()
 
 
@@ -319,7 +324,7 @@ def test_borrow_confirm_goes_straight_to_borrow(env):
     assert P.p.eval_on_selector_all(".m.cmp", "e => e.length") == 2
     P.p.locator(".m.big .go").click()
     P.p.wait_for_function("() => !document.querySelector('.m.big')")
-    assert P.calls[-1] == ("bets_mini_borrow", {"market": "tank", "add": 50})
+    assert acts(P)[-1] == ("bets_mini_borrow", {"market": "tank", "add": 50})
     P.close()
 
 

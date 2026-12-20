@@ -214,7 +214,7 @@ for (const id of MK) {
   mkts.append(m);
   m.querySelectorAll('.c').forEach((c, i) => {
     c.dataset.i = i;
-    c.onclick = () => chip(id, i, c);
+    c.onclick = () => { clearTimeout(hoverT); chip(id, i, c); };   // 点下去就不再问悬停预览（点击本身会给出结果）
     c.onpointerenter = c.onfocus = () => hoverOn(id, i, c);
     c.onpointerleave = c.onblur = () => hoverOff(id);
   });
