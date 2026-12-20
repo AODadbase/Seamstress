@@ -59,7 +59,7 @@ def under(cv, slot: dict, tok: dict, lose: bool) -> dict:
     mt = core.metal(TID, lose)
     box = (x0 - 2, yt - 2, x1 + 4, yb + 5)
     L = core.layer(cv, box, ss=1, surface=True)
-    core.soft_shadow(L, _shape(x0, yt, x1, yb, cut), .55, .85)
+    core.panel_shadow(L, [_shape(x0, yt, x1, yb, cut)], (x1 - cut - 1, yb - 1), .55, .85)
     L.fill(_shape(x0, yt, x1, yb, cut), mt["mid"])
     L.fill(_shape(x0, yt, x1, yb, cut, e), apron)
     L.fill([(x0 + e, yt + e), (x1 - cut - e * .41, yt + e), (x1 - e, yt + cut + e * .41), (x1 - e, yl), (x0 + e, yl)], ivory)

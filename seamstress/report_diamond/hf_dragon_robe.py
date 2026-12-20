@@ -84,9 +84,7 @@ def under(cv, slot: dict, tok: dict, lose: bool) -> dict:
     body = core.rect(x0, yt, x1, yb)
     sc_out = _scallops(x0, x1, yb, 6.0, 4.4)
     sc_in = _scallops(x0, x1, yb, 6.0, 4.4, 2 / 3)
-    for i in (3, 2, 1):
-        L.fills([[(px + .5 * i, py + .8 * i) for px, py in s] for s in sc_out] + [[(px + .5 * i, py + .8 * i) for px, py in body]],
-                DEEP, (.4, .25, .12)[i - 1])
+    core.panel_shadow(L, sc_out + [body], (x1 - 1, yb - 1), .5, .8, (.4, .25, .12))
     L.fill(body, mt["mid"])
     L.fills(sc_out, mt["low"])
     L.fill(core.rect(x0 + 2 / 3, yt + 2 / 3, x1 - 2 / 3, yb + .5), deep)

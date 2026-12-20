@@ -54,7 +54,7 @@ def under(cv, slot: dict, tok: dict, lose: bool) -> dict:
     box = (x0 - 2, yt - 2, x1 + 4, yb + 5)
     L = core.layer(cv, box, ss=1, surface=True)
     shape = core.rrect(x0, yt, x1, yb, 7.0)
-    core.soft_shadow(L, shape, .5, .8)
+    core.panel_shadow(L, [shape], (x1 - 8, yb - 8), .5, .8)
     L.fill(shape, mt["mid"])
     L.fill(_lower(shape, (yt + yb) / 2), mt["lo"])
     L.fill(core.rrect(x0 + 2 / 3, yt + 2 / 3, x1 - 2 / 3, yb - 2 / 3, 6.4), deep)
