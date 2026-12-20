@@ -7,9 +7,9 @@
   底下有影、两头各一个针眼），在主人那一行用一道打结针（bartack）横着钉住——线是缝上去的，不拐进任何一行，不碰评分条。
   同家族的钻石（灵魂羁绊）是 ≥ 6u 的两股搓绳，从页眉接缝拐下来变成主角行的评分条、会系住别人；铂金是一条平的缎带和
   一道针脚，形态上是两种东西（不是缩小的绳）。胶囊两端各一个孔，一针穿过去把它钉在行上。
-- 烽火（hf_lighthouse，守望）：一条绗缝的夹棉带（10u）：菱格（每一格鼓起来，左上受光、右下背光，格与格之间是压下去的
-  缝线），每个交点一颗钉，右边一道包边，包边上压脚的双线；页眉接缝换成同一道双线。靠明暗读（灰度下也是一条有格有钉
-  的带子），不靠色相。胶囊左端冲一个灯窗（拱形的孔），窗里一点灯火——整张卡上唯一的一点暖黄（它紧挨着「本队最高」
+- 烽火（hf_lighthouse，守望）：一条绗缝的夹棉带（10u）：平的带身上压着菱格的缝线（压下去的细沟），每个交点一颗扣
+  （包边的颜色，比带身深——第 6 轮：原来是白钉，小图里读成一串灯珠），右边一道包边，包边正中一道明线；页眉接缝是
+  压脚的双线。靠明暗读（灰度下也是一条有格的带子），不靠色相；带身的饱和度压到 .45。胶囊左端冲一个灯窗（拱形的孔），窗里一点灯火——整张卡上唯一的一点暖黄（它紧挨着「本队最高」
   的金色维度条那一栏，所以只留这一点，负场压灰；绗缝带上没有暖黄）。
 
 两条边带都是「一小块花样往下铺」：一个周期画一次（导出像素的整数倍），整条是它的重复——动图里几乎只多花一遍花样的字节。"""
@@ -29,13 +29,18 @@ _mix = RS._mix
 # 誓约的缎带：x0 / w = 左缘和宽；edge = 两边织边的宽；sheen = 缎面受光的那一道的宽（贴着左织边）；line = 线迹离左缘多远
 # （不在正中：正中一道虚线读成马路）；stitch = 平针（针长, 针距, 线粗），tilt = 手缝的针脚一左一右各歪多少（u）——
 # 一个周期 = 两针，是导出像素的整数倍；tack = 主人那一行的打结针（宽, 高, 针数）；end = 上下两头的小打结针
+# near = 主人那一行的打结针离端头的小打结针不到这么远（u）→ 端头那一道不画（主人在第 1 行时两道只隔 17u，原大看是两道
+# 乱线，REVIEW5）
 RIBBON = {"x0": 5.0, "w": 8.0, "edge": .5, "sheen": 1.4, "line": 5.3, "stitch": (3.6, 2.4, 1.2), "tilt": .13,
-          "tack": (10.5, 3.6, 8), "end": (7.5, 3.0, 6)}
+          "tack": (10.5, 3.6, 8), "end": (7.5, 3.0, 6), "near": 20.0}
 # 烽火的绗缝带：x0 / w = 左缘和宽；bind = 右边包边的宽；cell = 一格菱形的高（一个周期）= 绗缝那一幅的宽（缝线都是 45°：
-# 每一行像素是上一行平移 1 px，动图里花样几乎不多花字节）；stud = 钉的半径；seam = 包边上两道压脚线的中线离带子右缘
-# 多远，thread = 线粗；dash = 针脚（长, 距）——cell 是它一个周期的整数倍。所有竖线都落在导出整像素上（1/3u = 1 px）
-QUILT = {"x0": 4.0, "w": 10.0, "bind": 3.0, "cell": 7.0, "stud": .85, "seam": (2 / 3, 2.0), "dash": (2.0, 1.5), "valley": 2 / 3,
-         "thread": 2 / 3}
+# 每一行像素是上一行平移 1 px，动图里花样几乎不多花字节）；stud = 钉的半径；seam = 包边上的明线（中线）离带子右缘
+# 多远，thread = 线粗；dash = 针脚（长, 距）——cell 是它一个周期的整数倍。所有竖线都落在导出整像素上（1/3u = 1 px）。
+# 第 6 轮降调（REVIEW5：带身饱和度 .77、白钉每 7u 一颗、两道亮虚线——291 px 里是青色条上一串白点，读成灯带 / 胶片齿孔）：
+# sat = 带身 / 包边 / 明线的饱和度上限（HSL；明度不动，灰度里照样读得出）；钉换成包边的颜色（压下去的一颗扣，不是亮点）；
+# 包边上的明线只留一道（在包边正中）
+QUILT = {"x0": 4.0, "w": 10.0, "bind": 3.0, "cell": 7.0, "stud": .85, "seam": (4 / 3,), "dash": (2.0, 1.5), "valley": 2 / 3,
+         "thread": 2 / 3, "sat": {"mid": .45, "bind": .5, "thread": .32}}
 LAMP = {"half": 2.5, "x": 5.4}                                            # 灯窗的半宽、中心离胶囊左缘
 LANE_R = 15.0                                                             # 两条边带（连影子、打结针）都不超过这条线
 
@@ -150,7 +155,8 @@ def _bartack(L: Layer, cx: float, cy: float, c: dict, size: tuple) -> None:
 
 def _thread_frame(cv, w: float, h: float, tok: dict, lose: bool) -> None:
     """接缝照铂金的做法（accent 2u + 冷银滚边，字标下断开，右端一道打结针）；左页边一条缎带从接缝底下出来，一路缝到
-    卡底：正中一道平针，上下两头各一道小的打结针，主人那一行一道宽的打结针横着把它钉住。"""
+    卡底：偏一侧一道平针，上下两头各一道小的打结针（离主人那一行的打结针不到 RIBBON["near"] 的那一头不画），主人那一行
+    一道宽的打结针横着把它钉住。"""
     H, sw, gap = RS.HEAD["h"], RS.HEAD["seam"], RS.HEAD["gap"]
     a, b = getattr(cv, "mark_span", (0, 0))
     x_r = w - RS.METAL["w"] - 9.0
@@ -170,7 +176,8 @@ def _thread_frame(cv, w: float, h: float, tok: dict, lose: bool) -> None:
     before = cv.img.crop(px)
     # 花样的相位：主人那一行的打结针正好落在两针之间
     _lay(cv, _ribbon_tile(cv.k, tuple(sorted(c.items()))), x0, y0, y1, ty - math.ceil((ty - y0) / pitch + 1) * pitch)
-    ends = [(y0 + 2.6, RIBBON["end"]), (y1 - 3.0, RIBBON["end"])]
+    # 上下两头各一道小的打结针；离主人那一行的打结针太近的那一头不画（两道挤在一起像杂痕）
+    ends = [(cy, RIBBON["end"]) for cy in (y0 + 2.6, y1 - 3.0) if abs(cy - ty) >= RIBBON["near"]]
     for cy, size in ends + [(ty, RIBBON["tack"])]:
         L = core.layer(cv, (xc - size[0] / 2 - 1, cy - size[1] / 2 - 1, xc + size[0] / 2 + 1.5, cy + size[1] / 2 + 1.5))
         _bartack(L, xc, cy, c, size)
@@ -186,7 +193,7 @@ def _thread_frame(cv, w: float, h: float, tok: dict, lose: bool) -> None:
     core.gif_keep(cv, c["body"], c["edge"], c["thread"], c["under"], c["tack"], tok["accent"])
     tw = RIBBON["tack"]
     cv.plat = {"strip": (x0, y0, x1, y1), "stitch": (xc, y0, y1), "tack": (xc - tw[0] / 2, ty - tw[1] / 2, xc + tw[0] / 2, ty + tw[1] / 2),
-               "owner": slot["row"] if slot else None}
+               "owner": slot["row"] if slot else None, "ends": tuple(cy for cy, _s in ends)}
 
 
 # ---------------------------------------------------------------- 烽火：绗缝布带 + 灯窗
@@ -211,18 +218,33 @@ def _lamp_punch(cv, lay: dict, X0: float, Y0: float, X1: float, Y1: float, tok: 
     core.gif_keep(cv, flame)
 
 
+def calm(c: tuple, sat: float) -> tuple:
+    """把颜色的饱和度（HSL：(max − min) / (max + min)，暗色）压到 sat 以下，灰度（Pillow "L"）不变：往同灰度的灰里掺，
+    掺到刚好过线。本来就不超过 → 原样。"""
+    g = round(core.grey(c))
+    for i in range(0, 51):
+        m = _mix(c, (g, g, g), i / 50)
+        hi, lo = max(m), min(m)
+        if hi + lo == 0 or (hi - lo) / (hi + lo) <= sat:
+            return m
+    return (g, g, g)
+
+
 def quilt_colors(tok: dict, lose: bool) -> dict:
-    """绗缝带的几档明暗（靠明度读，不靠色相）：带身比卡底亮 50 级灰度以上，缝线的沟和卡底差不多深，钉是全卡最亮的
-    一档（ink），包边比带身深一档。没有暖黄。"""
+    """绗缝带的几档明暗（靠明度读，不靠色相）：带身比卡底亮 50 级灰度以上、饱和度压到 QUILT["sat"]（第 5 轮胜场 .77，
+    比页眉那块布艳得多；负场本来就是 .21，不动）；缝线的沟和卡底差不多深；钉 = 包边的颜色（比带身深一档的一颗扣，
+    不用 ink——白钉在小图里是一串灯珠）；包边比带身深一档；明线压掉一半饱和度。没有暖黄。"""
     e, a = tok["enamel"], tok["accent"]
-    mid = _mix(e, a, .22)
-    return {"mid": mid, "valley": _mix(DEEP, e, .3), "stud": tok["ink"], "bind": _mix(e, DEEP, .22), "thread": _mix(a, WHITE, .2)}
+    st = QUILT["sat"]
+    bind = calm(_mix(e, DEEP, .22), st["bind"])
+    return {"mid": calm(_mix(e, a, .22), st["mid"]), "valley": _mix(DEEP, e, .3), "stud": bind, "bind": bind,
+            "thread": calm(_mix(a, WHITE, .2), st["thread"])}
 
 
 @functools.lru_cache(maxsize=8)
 def _quilt_tile(k: float, cols: tuple):
     """绗缝带的一个周期（一格菱形高）：带身 + 菱格的缝线（压下去的细沟，两道 45° 的之字形）+ 交点的钉 + 右边的包边和
-    压脚双线。带身不再分受光 / 背光两片（那样每一行多两处抗锯齿的边，动图里贵一倍，1 : 1 看也碎）。"""
+    明线。带身不再分受光 / 背光两片（那样每一行多两处抗锯齿的边，动图里贵一倍，1 : 1 看也碎）。"""
     c = dict(cols)
     w, P, bw = QUILT["w"], QUILT["cell"], QUILT["bind"]
     fw = w - bw                                                             # 绗缝的那一幅
@@ -235,13 +257,13 @@ def _quilt_tile(k: float, cols: tuple):
             F.stroke(d, [p0, p1], QUILT["valley"], cap=False)
     F.paint(m, c["valley"])
     r = QUILT["stud"]
-    for cy in (0, P):                                                       # 交点的钉（中线上的那一列）：钉身 + 压在布上的影
-        for col, dx, dy, rr in ((c["valley"], .35, .45, r + .1), (c["stud"], 0, 0, r)):
+    for cy in (0, P):                                                       # 交点的钉（中线上的那一列）：压下去的一颗扣 + 它的窝
+        for col, dx, dy, rr in ((c["valley"], .2, .3, r + .25), (c["stud"], 0, 0, r)):
             m, d = F.new()
             F.dot(d, hw + dx, cy + dy, rr)
             F.paint(m, col)
     F.commit()
-    B = Layer(im, k, (fw, 0, w, P))                                         # 包边（比带身深一档）+ 压脚双线
+    B = Layer(im, k, (fw, 0, w, P))                                         # 包边（比带身深一档）+ 一道明线
     B.fill(core.rect(fw, 0, w, P), c["bind"])
     on, off = QUILT["dash"]
     per = on + off
