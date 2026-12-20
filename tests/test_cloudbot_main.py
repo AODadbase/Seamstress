@@ -173,7 +173,7 @@ def test_speak_reuses_the_gateway_connection():
     guild.id = G
     ch.members = [types.SimpleNamespace(bot=False)]
     guild.get_channel = lambda cid: ch if cid == VC else None
-    bot = M.CloudBot(cfg(VOICE="1"), lib=fake_lib(), riot=FakeRiot(), links=FakeLinks({}))
+    bot = M.CloudBot(cfg(VOICE="1", VOICE_CLEAR_ONLY="0"), lib=fake_lib(), riot=FakeRiot(), links=FakeLinks({}))
     bot.lib = lib
     bot.client.get_guild = lambda gid: guild if gid == G else None
     rep = adapter.build_report(FIX["match"], FIX["timeline"], [PA])

@@ -34,7 +34,7 @@ def _match(end_s_ago: float):
 def _bot(monkeypatch, post_result, members=(A,), claim=True):
     """poster 返回 post_result；语音频道里坐着 members；voice_claim 返回 claim。→ (bot, posted, voice_log, claims)"""
     posted, claims = [], []
-    bot = M.CloudBot(TM.cfg(VOICE="1"), lib=TM.fake_lib(), riot=TM.FakeRiot(), links=TM.FakeLinks({}),
+    bot = M.CloudBot(TM.cfg(VOICE="1", VOICE_CLEAR_ONLY="0"), lib=TM.fake_lib(), riot=TM.FakeRiot(), links=TM.FakeLinks({}),
                      poster=lambda rep, ch, gid="": posted.append(ch) or post_result)
     lib = RV.make_lib()
     ch = RV.FakeChannel(lib, VC)

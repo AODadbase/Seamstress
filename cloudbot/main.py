@@ -30,7 +30,13 @@ log = logging.getLogger("cloudbot")
 
 TICK_S = 5.0
 VOICE_DEADLINE_S = 40.0
-VOICE_FRESH_S = 180.0          # 对局结束超过这么久就不念了（云端发现结束可能比客户端晚；人早散了 / 开下一局了）
+# George 2026-12-20：通用规则是「只要还没开下一局（人也还在频道里），数据一到就照常念」——不念只看 next_game / left。
+# 这里只是兜底上限（服务器停过 / Riot 长时间出错后隔很久突然念）。为什么是 45：斗魂早出局的小队，整场要等其他小队打完，
+# match-v5 的重试尾巴拉到结束后 30 分钟（presence.ARENA_TAIL 最后一次 1800 秒；早出局的人开了下一局时，旧局「结束」≈ 他离开后不久），
+# 再留 15 分钟余量，保证尾巴里拿到的数据还能念。
+# 从「这一局对这位玩家结束」算（player_end_ms：斗魂早出局 = 他离开游戏的时刻）；env VOICE_FRESH_S 可调
+VOICE_FRESH_S = 45 * 60.0
+S4_TEXT_WAIT_S = 60.0          # 云端文字战报最早在结束后这么久才发：给开着软件的客户端先发（S4 让路），语音不等
 POSTED, GUILD_POSTED = "posted", "guild_posted"
 # 方案甲：语音素材的写入时刻早于"对局结束"这么多秒 → 当成伪造（对局中就写好的）不念。结束时刻按最后一次确认还在打算
 # （偏早），富状态有几秒延迟，两台机器的时钟也有差：给 30 秒余量
@@ -52,6 +58,51 @@ def match_end_ms(match) -> int:
         return end
     except (TypeError, ValueError):
         return 0
+
+
+def mono_ms(t: float) -> int:
+    """time.monotonic() 的某一刻 → epoch 毫秒。"""
+    return int((time.time() - max(0.0, time.monotonic() - t)) * 1000)
+
+
+def player_end_ms(g, fallback_ms: int) -> int:
+    """45 分钟兜底（VOICE_FRESH_S）从「这一局对这些玩家结束」算起（PM 2026-12-20）：斗魂早出局的小队 = 离开游戏的时刻
+    （left_at），比整场结束早；其他 = fallback（match-v5 的 gameEndTimestamp / 状态机发现结束的时刻）。"""
+    left = getattr(g, "left_at", None)
+    if left is None:
+        return fallback_ms
+    mine = mono_ms(left)
+    return min(mine, fallback_ms) if fallback_ms else mine
+
+
+def squad_end(g, guild_id, users):
+    """这一局对 users 这些人什么时候结束（time.monotonic）：斗魂里他们都早早离开了游戏（g.left_by）→ 他们中最后离开的那一刻
+    （同一服务器两个小队各算各的，审查：别拿另一队的离开时刻）；否则 = 整场结束（g.ended）。"""
+    left = getattr(g, "left_by", None) or {}
+    ts = [left.get((str(guild_id), str(u))) for u in users or ()]
+    if ts and all(t is not None for t in ts):
+        return min(max(ts), g.ended) if g.ended is not None else max(ts)
+    return g.ended
+
+
+def vr_mismatch(rep, vr) -> str:
+    """快速播报：先念的软件素材和随后到的 match-v5 战报比一比（PM 条件 3：只记日志，不纠正）。→ "" = 一致；否则原因（不带 puuid）。"""
+    from seamstress import postgame as P
+    if not isinstance(vr, dict) or not vr.get("p"):
+        return ""
+    try:
+        order = [str(getattr(p, "puuid", "") or "") for p in P.squad(rep) if not getattr(p, "afk", False) and not getattr(p, "bot", False)]
+        mvp = next((str(getattr(p, "puuid", "") or "") for p in rep.players if getattr(p, "mvp", False)), "")
+    except Exception:
+        return ""
+    mine = [p["u"] for p in sorted(vr["p"], key=lambda p: p["r"])]
+    out = []
+    if [u for u in order if u in set(mine)] != mine:
+        out.append("名次")
+    vm = next((p["u"] for p in vr["p"] if p.get("m")), "")
+    if vm and vm != mvp:
+        out.append("MVP")
+    return "、".join(out)
 
 
 def act_dict(a) -> dict:
@@ -78,7 +129,8 @@ class CloudBot:
         self.riot = riot or riot_mod.RiotClient(cfg.riot_key, limiter=riot_mod.RateLimiter(cfg.riot_limits))
         self.links = links or links_mod.LinkCache(cfg.relay_url, cfg.cloud_secret)
         self.machine = machine or presence.Machine(cfg.default_region, getattr(cfg, "voice_relay_queues", frozenset({2400})),
-                                                   vr_on=bool(cfg.voice))
+                                                   vr_on=bool(cfg.voice), fast=bool(getattr(cfg, "voice_fast", True)),
+                                                   match_delays=getattr(cfg, "match_delays", ()) or None)
         self.riot_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="riot")      # 一条线程：限流好算
         self.work_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="report")
         self.vr_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="vr")      # 方案甲：取素材不和合成抢线程
@@ -88,6 +140,7 @@ class CloudBot:
                                         getattr(getattr(self.riot, "limiter", None), "limits", riot_mod.PERSONAL_LIMITS),
                                         budget=getattr(cfg, "recent_budget", None), max_count=getattr(cfg, "recent_max", 30))
         self.voice_lock: dict = {}
+        self.s4_wait = S4_TEXT_WAIT_S
         self._ai_usage = None
         self.auth_failed = False
         self.spectator_ok = False                # 同一把密钥最近查进行中对局成功过（区分"密钥坏了"和"只有这一局 403"）
@@ -113,7 +166,11 @@ class CloudBot:
             cfg = self.cfg
             if cfg.voice:
                 ai = [n for n, v in (("DeepSeek 写词", cfg.deepseek_key), ("Azure 配音", cfg.azure_key and cfg.azure_region)) if v]
-                log.info("语音播报：%s", ("AI 版（" + " + ".join(ai) + "）") if cfg.ai_on else "经典版（espeak-ng）")
+                if cfg.silent:
+                    log.warning("语音播报：没配 Azure（AZURE_SPEECH_KEY / AZURE_SPEECH_REGION），云端不会念，只发文字"
+                                "（VOICE_CLEAR_ONLY=0 可改回用 espeak-ng 念，但中文基本听不懂）")
+                else:
+                    log.info("语音播报：%s", ("AI 版（" + " + ".join(ai) + "）") if cfg.ai_on else "经典版（espeak-ng）")
             for g in c.guilds:
                 if getattr(g, "unavailable", False) and self.disconnected_at is not None:
                     self.unavailable_at.setdefault(str(g.id), self.disconnected_at)   # 恢复时离开时刻还按断线的时刻算
@@ -122,7 +179,8 @@ class CloudBot:
             if not getattr(self, "_ticker", None):
                 self._ticker = asyncio.ensure_future(self.tick_loop())
             if not getattr(self, "_jobs", None):
-                self._jobs = asyncio.ensure_future(recent_mod.run_jobs(self.recent, cfg.relay_url, cfg.cloud_secret))
+                self._jobs = asyncio.ensure_future(recent_mod.run_jobs(self.recent, cfg.relay_url, cfg.cloud_secret,
+                                                                         on_note=self.on_note))
 
         @c.event
         async def on_disconnect():
@@ -218,6 +276,16 @@ class CloudBot:
         self.unavailable_at.pop(gid, None)
 
     # ---------------------------------------------------------------- 调度
+    def on_note(self, note: dict) -> None:
+        """中转经 /cloud/jobs 推来的通知（快速播报）：{"t": "vr", "guild": 服务器, "match": gameId}——这一局有软件交的素材了。
+        只理会正在跟踪的对局（machine.nudge 判断），别的丢掉；不带 puuid。"""
+        if not isinstance(note, dict) or note.get("t") != "vr":
+            return
+        what = self.machine.nudge(str(note.get("guild") or ""), str(note.get("match") or ""), time.monotonic())
+        if what:
+            log.info("对局 %s：中转说软件交了语音素材（%s）", note.get("match"), {"fetch": "马上去取", "poll": "马上确认对局结束",
+                                                                       "wait": "已经在处理"}.get(what, what))
+
     async def tick_loop(self) -> None:
         while True:
             try:
@@ -232,7 +300,8 @@ class CloudBot:
         now = now if fixed else time.monotonic()
         loop = asyncio.get_running_loop()
         out = []
-        for job in self.machine.due(now):
+        jobs = self.machine.due(now)
+        for job in [j for j in jobs if j.kind == "vr"] + [j for j in jobs if j.kind != "vr"]:   # 取素材不排在 Riot 请求（可能在等限流）后面
             if job.kind == "vr":                   # 方案甲：问中转，不占 Riot 线程
                 got = await loop.run_in_executor(self.vr_pool, self.fetch_vr, job)
                 t = now if fixed else time.monotonic()
@@ -265,8 +334,12 @@ class CloudBot:
             elif g.reason == "no_vr":
                 log.info("对局 %s（队列 %s）：Riot 不给详情，中转里也没有软件交的语音素材（没人开着软件 / 旧版本），这一局不念",
                          g.game_id or "?", g.queue_id)
+            elif any(self.machine.was_voiced(g.platform, g.game_id, c[0]) for c in g.channels):
+                log.warning("对局 %s（队列 %s）对局详情一直没出来，不发文字战报（语音已经用软件交的素材念过）",
+                            g.game_id or "?", g.queue_id)
             else:
-                log.warning("对局 %s（队列 %s）结束 8 分钟了还查不到对局详情，放弃这一局的战报", g.game_id or "?", g.queue_id)
+                log.warning("对局 %s（队列 %s）对局详情一直没出来（查到结束后 %d 分钟），放弃这一局的战报", g.game_id or "?", g.queue_id,
+                            int(self.machine.match_delays[-1] / 60))
         self.machine.gave_up.clear()
 
     def fetch_vr(self, job: presence.Job) -> dict:
@@ -279,7 +352,7 @@ class CloudBot:
         out = {}
         for gid in job.guilds:
             try:
-                q = urlencode({"guild": gid, "match": job.match_id})
+                q = urlencode({"guild": gid, "match": job.match_id, "v": 2})   # 新中转：有第 2 版（带数字）给第 2 版；旧中转忽略 v
                 r = requests.get(self.cfg.relay_url + "/cloud/voice_report?" + q,
                                  headers={"Authorization": "Bearer " + self.cfg.cloud_secret}, timeout=4)
                 if r.status_code == 404:
@@ -371,13 +444,61 @@ class CloudBot:
         if rep.mode in ("PRACTICETOOL", "TUTORIAL"):
             return
         remake = bool((getattr(rep, "score8", None) or {}).get("remake"))
-        end_ms = match_end_ms(ready.match)
+        match_ms = match_end_ms(ready.match)
+        for gid, vr in sorted((ready.vr_seen or {}).items()):
+            why = vr_mismatch(rep, vr)
+            if why:
+                log.info("对局 %s：服务器 %s 先念的软件素材和对局详情不一致（%s），不纠正", rep.game_id, gid, why)
+        g0 = ready.game
+        arena = g0.queue_id in presence.ARENA_QUEUES or getattr(rep, "mode", "") == "CHERRY"
+        if arena and g0.left_at is not None:
+            log.info("竞技场：对局 %s 玩家离开后 %d 秒数据才到", rep.game_id, int(time.monotonic() - g0.left_at))
+        plat = g0.platform
+        talk = self.cfg.voice and not remake                      # 建议 9：重开局不念
+        jobs = []
         for (guild_id, channel_id), users in sorted(ready.channels.items()):
-            res = await loop.run_in_executor(self.work_pool, self.poster, rep, channel_id, guild_id)
+            if arena:
+                users = self.squad_users(rep, guild_id, users)
+            ended = squad_end(g0, guild_id, users)                # 这一频道的人这一局什么时候结束（斗魂早出局 = 他们离开游戏的时刻）
+            end_ms = min(mono_ms(ended), match_ms) if (ended is not None and match_ms) else (
+                mono_ms(ended) if ended is not None else match_ms)
+            jobs.append((guild_id, channel_id, users, ended, end_ms))
+
+        def skip(gid):
+            return lambda: self.machine.was_voiced(plat, rep.game_id, gid)
+
+        async def say(guild_id, channel_id, users, end_ms):
+            try:                                                  # 语音出什么错都不能挡文字战报
+                await self.speak(rep, guild_id, channel_id, users=users, end_ms=end_ms, skip_if=skip(guild_id))
+            except Exception:
+                log.warning("对局 %s 的语音播报出错", rep.game_id, exc_info=True)
+
+        # S4：MATCH_DELAYS 提前到 20 秒后，云端可能比开着软件的客户端还早拿到数据。客户端发过的服务器云端要让路（dg 记号），
+        # 所以云端文字一律不早于结束后 S4_TEXT_WAIT_S 秒（不管念不念）。离结束不到这么久的频道先全部念完，再按各自的时刻发文字；
+        # 其他频道和以前一样先发再念。
+        now = time.monotonic()
+        early = [j for j in jobs if j[3] is not None and 0 <= now - j[3] < self.s4_wait]
+        if talk:
+            for guild_id, channel_id, users, _e, end_ms in early:
+                await say(guild_id, channel_id, users, end_ms)
+        early_keys = {(j[0], j[1]) for j in early}
+        for guild_id, channel_id, users, ended, end_ms in sorted(jobs, key=lambda j: (j[0], j[1]) not in early_keys):
+            if (guild_id, channel_id) in early_keys:
+                wait = self.s4_wait - (time.monotonic() - ended)
+                if wait > 0:
+                    await asyncio.sleep(wait)
+            try:
+                res = await loop.run_in_executor(self.work_pool, self.poster, rep, channel_id, guild_id)
+            except Exception:
+                log.warning("对局 %s 的战报发送出错", rep.game_id, exc_info=True)
+                res = ""
+            if (guild_id, channel_id) in early_keys:
+                continue
             # 2026-12-19：客户端（官方机器人模式）已经在这个服务器发过这一局 → 云端不发文字（不会有两份战报），但照样念：
             # 官方模式的客户端自己进不了语音，以前这里一起让路，结果开着软件反而没人念。重复念靠 voice_claim 去重。
-            if (res is True or res in (POSTED, GUILD_POSTED)) and self.cfg.voice and not remake:   # 建议 9：重开局不念
-                await self.speak(rep, guild_id, channel_id, users=users, end_ms=end_ms)
+            if (res is True or res in (POSTED, GUILD_POSTED)) and talk:
+                # 快速播报：这个服务器已经用软件交的素材念出来了 → 只发文字（在 speak 里拿到锁之后再查一次，防两条路同时到）
+                await say(guild_id, channel_id, users, end_ms)
 
     async def deliver_vr(self, ready: presence.Ready) -> None:
         """方案甲：Riot 不给详情的一局，用软件交的语音素材念（文字战报软件已经发了，云端不发）。
@@ -390,7 +511,7 @@ class CloudBot:
         # 对局结束时刻（epoch 毫秒）：轮询的对局 = 最后一次确认还在打的时刻（真正结束在它之后一个轮询间隔内，按早的算，时效更严）；
         # 富状态 = 富状态说结束的时刻
         base = g.last_alive if (g.mode == "poll" and g.last_alive is not None) else g.ended
-        end_ms = int((time.time() - max(0.0, time.monotonic() - base)) * 1000) if base is not None else 0
+        end_ms = player_end_ms(g, mono_ms(base) if base is not None else 0)
         for (guild_id, channel_id), users in sorted(ready.channels.items()):
             item = (ready.vr or {}).get(str(guild_id)) or {}
             vr = item.get("vr")
@@ -400,11 +521,33 @@ class CloudBot:
             if end_ms and item.get("t") and item["t"] < end_ms - VR_EARLY_S * 1000:
                 log.info("对局 %s 的语音素材在对局结束前就写进来了，不念", g.game_id)
                 continue
+            if not g.vr_only and not voice_relay.has_numbers(vr) and self.cfg.ai_on:
+                # 只有第 1 版（旧中转 / 打不出第 2 版）而云端开着 AI 版：不拿经典版顶替，语音照旧交给 match-v5（AI 版）。
+                # 海克斯大乱斗这类 Riot 不给详情的（vr_only）不在此列：交给 match-v5 等于不念，照今天一样用经典版
+                log.info("对局 %s：只有第 1 版语音素材，云端开着 AI 版，语音交给对局详情", g.game_id)
+                continue
             rep, why = voice_relay.rebuild(vr, g.roster, g.game_id, g.queue_id, linked=ready.puuids)
             if rep is None:
                 log.info("对局 %s 的语音素材没通过检查（%s），不念", g.game_id, why)
                 continue
-            await self.speak(rep, guild_id, channel_id, users=users, end_ms=end_ms, classic=True)
+            # 第 2 版素材带了击杀 / 死亡 / 助攻和八维分数 → 和平时一样可以走 AI 版；第 1 版只有编号 → 经典版
+            code = await self.speak(rep, guild_id, channel_id, users=users, end_ms=end_ms, classic=not voice_relay.has_numbers(vr))
+            if code in ("ok", "not_first") and not g.vr_only:
+                self.machine.mark_voiced(g.platform, g.game_id, guild_id, time.monotonic())
+
+    def squad_users(self, rep, guild_id, users) -> list:
+        """斗魂：「人都走了 / 都开了下一局就不念」只看战报里那个小队的人（同一频道里别的小队开了下一局不影响）。
+        对不上（没有绑定信息）→ 原样返回。"""
+        from seamstress import postgame as P
+        try:
+            squad = {str(getattr(p, "puuid", "") or "") for p in P.squad(rep)}
+        except Exception:
+            return users
+        def puuid_of(u) -> str:
+            m = self.machine.members.get((str(guild_id), str(u)))
+            return m.puuid if m is not None else ""
+        mine = [u for u in users if puuid_of(u) in squad]
+        return mine or users
 
     def _post(self, rep, channel_id: str, guild_id: str = "") -> str:
         """一个语音频道发一份（和客户端同一个 bundle；中转按 match_id + 频道去重）。→ POSTED（发出去了）/ GUILD_POSTED（这个服务器里
@@ -437,8 +580,11 @@ class CloudBot:
     def stale(self, ch, guild_id, users, end_ms) -> str:
         """念之前的时效检查（PM 条件 2）→ 原因（不念）/ ""（照常念）：
         对局结束超过 VOICE_FRESH_S → "stale"；这一局的人都不在这个语音频道了 → "left"；他们都已经进了下一局 → "next_game"。
+        「已开下一局」= 状态机已经在跟踪他的新一局（进了游戏内：富状态「游戏中」或 spectator 问到新的 gameId）。
+        选英雄 / 排队 / 结算页不算，照常念。只用状态机已有的信息，不为这个多问 Riot（没有富状态、只靠轮询的人，
+        新一局最晚一个 SLOW_S 轮询后才知道，这段时间里数据到了仍会念）。
         users = None（老调用方）→ 只看时间。"""
-        if end_ms and time.time() - end_ms / 1000.0 > VOICE_FRESH_S:
+        if end_ms and time.time() - end_ms / 1000.0 > float(getattr(self.cfg, "voice_fresh_s", 0) or VOICE_FRESH_S):
             return "stale"
         if users is None:
             return ""
@@ -451,7 +597,7 @@ class CloudBot:
             return "next_game"
         return ""
 
-    async def speak(self, rep, guild_id, channel_id, users=None, end_ms=None, classic=False) -> str:
+    async def speak(self, rep, guild_id, channel_id, users=None, end_ms=None, classic=False, skip_if=None) -> str:
         """语音播报：用这条常驻网关连接进频道念完离开（voice.play_in）。同一服务器同一时间只播一个。
         env 里填了 DeepSeek / Azure 密钥 → AI 版（voice.cloud_clip；出错这一局退回经典版），否则经典版（espeak-ng）。
         users / end_ms（可选）：这一局在这个频道里的成员、对局结束的 epoch 毫秒 → 合成前和进频道前各查一次 `stale`。
@@ -471,9 +617,16 @@ class CloudBot:
         loop = asyncio.get_running_loop()
         async with lock:
             why = self.stale(ch, guild_id, users, end_ms)   # 等锁 / 合成期间可能过了时限或人走了
+            if not why and skip_if is not None and skip_if():
+                log.info("对局 %s 这个服务器已经用软件交的素材念过了，不再念", rep.game_id)
+                return "voiced"
             if why:
                 log.info("对局 %s 不念（%s，结束后 %s 秒）", rep.game_id, why, late_s(end_ms))
                 return why
+            if getattr(self.cfg, "silent", False):
+                # 只用听得懂的声音而没配 Azure：怎么合成都念不出来 → 合成前就不念（不白让 DeepSeek 写词、不占 AI 每日局数）
+                log.info("对局 %s 不念：没配 Azure，只用听得懂的声音（VOICE_CLEAR_ONLY）", rep.game_id)
+                return "no_voice"
             g = self.cfg.report_settings(channel_id)
             try:
                 if classic:
@@ -484,6 +637,15 @@ class CloudBot:
             except Exception:
                 log.warning("语音合成出错", exc_info=True)
                 return "tts_failed"
+            if (clip is not None and getattr(getattr(clip, "voice", None), "engine", "") == "espeak"
+                    and getattr(self.cfg, "voice_clear_only", True)):
+                # George 2026-12-20「只用能听懂的声音」：espeak-ng（服务器上的系统声音）的中文基本听不懂 → 同一段台词交给 Azure 念；
+                # Azure 没配 / 这次失败 → 这一局不念（文字战报照发）
+                clip = await loop.run_in_executor(self.work_pool, self.azure_clip, g, script)
+                if clip is None:
+                    await loop.run_in_executor(self.work_pool, settle, "skip")
+                    log.info("对局 %s 不念：没有能听懂的声音（只有 espeak-ng，Azure 没配或这次没念成）", rep.game_id)
+                    return "no_voice"
             if clip is None:
                 await loop.run_in_executor(self.work_pool, settle, "skip")
                 log.info("这一局不播（%s）", script.get("skip") or "no_clip")
@@ -503,10 +665,42 @@ class CloudBot:
                      late_s(end_ms))
             return code
 
+    def azure_clip(self, g: dict, script: dict):
+        """经典版 / 退回的台词改用 Azure 念（只花 Azure 字数，不占 DeepSeek 的每日局数）。→ tts.Clip | None。
+        字数记进 AI 用量文件的 chars；这一路每天最多 cfg.azure_daily_chars 字（0 = 不限），到了写日志、不念。"""
+        from seamstress import ai_voice as AI, voice as V
+        text = (script or {}).get("text") or ""
+        if not text:
+            return None
+        s = AI.settings(g)                                   # VOICE_AI=0（只用题库台词）也照样交给 Azure 念：它只关 AI 写词
+        if not AI.tts_ready(s):
+            return None
+        usage = self.usage_file()
+        cap = int(getattr(self.cfg, "azure_daily_chars", 0) or 0)
+        if usage is not None and cap > 0:
+            try:
+                used = int(usage.day().get("chars", 0) or 0)
+            except Exception:
+                used = 0
+            if used + len(text) > cap:
+                log.warning("Azure 今天已经念了 %d 字，到了 AZURE_DAILY_CHARS=%d 的上限：经典台词这一局不念", used, cap)
+                return None
+        spend = (lambda n: usage.add("", chars=n)) if usage is not None else None
+        lang = "zh" if str(g.get("language") or "zh").startswith("zh") else "en"
+        try:
+            return AI.ai_clip(text, lang, s, V.settings(g)["volume"], time.monotonic() + AI.TTS_TIMEOUT_S, on_chars=spend)
+        except Exception as e:
+            log.info("Azure 念经典版台词失败（%s）", e.__class__.__name__)
+            return None
+
     def ai_usage(self):
         """AI 版每日用量：记在服务的数据目录（systemd StateDirectory = /var/lib/seamstress-cloudbot）。经典版 → None。"""
         if not self.cfg.ai_on:
             return None
+        return self.usage_file()
+
+    def usage_file(self):
+        """用量文件本身（ai_usage.json）。经典台词改 Azure 念那一路（azure_clip）不管开没开 AI 都要记字数、查上限（PM：VOICE_AI=0 时也算）。"""
         if self._ai_usage is None:
             from seamstress import ai_voice
             d = os.environ.get("STATE_DIRECTORY") or os.environ.get("HOME") or "/tmp"
