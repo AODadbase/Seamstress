@@ -1130,8 +1130,8 @@ def _gif_frame_bytes(data: bytes) -> list | None:
 
 
 def _plan_kinds(plan: list) -> list:
-    """plan 会写出的帧（按键去掉相邻重复）各换了什么：第 0 帧 "head"，之后 "radar"（雷达换状态）/ "sig"（钻石画布的标志性
-    瞬间在动）/ "mark"（只有字标变）。逐像素相同、键不同的帧（扫光末尾）这里不去重 → 估算偏大一点（偏保守）。"""
+    """plan 会写出的帧（按键去掉相邻重复）各换了什么：第 0 帧 "head"，之后 "radar"（雷达换状态）/ "sigm" "sige" "sigr"（钻石
+    画布的标志性瞬间在动：主瞬间 / 呼应 / 行内小动效）/ "mark"（只有字标变）。逐像素相同、键不同的帧（扫光末尾）这里不去重 → 估算偏大一点（偏保守）。"""
     out, prev = [], None
     for e, t, _d in plan:
         key = (tuple(sorted((e or {}).items())), t)
@@ -1146,7 +1146,10 @@ def _plan_kinds(plan: list) -> list:
 def _frame_kind(key: tuple, prev: tuple) -> str:
     if key[0] != prev[0]:
         return "radar"
-    return "sig" if _sig_key(key[1]) is not None or _sig_key(prev[1]) is not None else "mark"
+    sk = _sig_key(key[1]) or _sig_key(prev[1])
+    # 标志性瞬间的三种帧分开记（"sigm" 主瞬间 / "sige" 呼应 / "sigr" 行内小动效）：主瞬间的帧比另两种大几倍，
+    # 混在一起取平均会把「只留主瞬间」那一档估小，挑中以后实际放不下、瞬间就整个丢了
+    return "sig" + sk[0] if sk is not None else "mark"
 
 
 def _sig_key(t) -> tuple | None:
@@ -1238,6 +1241,9 @@ def gif_estimate(kinds0: list, sizes: list | None, total: int, scale0: int, plan
         avg = {k: sum(v) / len(v) for k, v in by.items()}
         any_avg = sum(sizes[1:]) / max(1, len(sizes) - 1)
         est = sizes[0] + sum(avg.get(k, any_avg) for k in f1[1:])
+        n0, n1 = len(by.get("sigm", ())), f1.count("sigm")
+        if 0 < n1 < n0:                                        # 主瞬间减帧不减时长：每帧走得更远、改到的像素更多，
+            est += avg["sigm"] * n1 * ((n0 / n1) ** GIF_SIG_EXP - 1)        # 总字节 ≈ 帧数的 (1 − GIF_SIG_EXP) 次方（实测）
     else:
         est = total * len(f1) / max(1, len(kinds0))
     return est * ((scale / scale0) ** 2) ** GIF_SCALE_EXP
@@ -1246,6 +1252,8 @@ def gif_estimate(kinds0: list, sizes: list | None, total: int, scale0: int, plan
 GIF_SCALE_EXP = 0.55       # 导出倍率 3 → 2 时 GIF 字节数 ≈ 面积比的 0.55 次方（实测峡谷 0.64×、斗魂 0.66×，面积比 0.44）
 GIF_EST_MARGIN = 0.97      # 估算跳档时留 3 % 余量
 GIF_SIG_MARGIN = 0.99      # 只减钻石「标志性瞬间」帧数的档：其余帧不变，估算误差只来自调色板微调（实测 < 0.5 %）
+GIF_SIG_EXP = 0.4          # 主瞬间 16 帧 → 12 / 8 帧（时长不变）：字节数实测是 16 帧的 0.83 / 0.66 倍 ≈ 帧数比的 0.6 次方
+GIF_SIG_LAST = 1.01        # 主瞬间帧数最少的那一档：估计超出不到 1 % 也实际编一次（放得下就留住了瞬间）
 GIF_SIG_TRY = 1.02         # 「只留末帧」那一档的估计超出不到 2 %：实际编一次再说（放得下就不用减雷达过渡帧）
 
 
@@ -1327,8 +1335,9 @@ def _motion_gif(cv: "_Cv", budget: int = MAX_BYTES):
             # 钻石画布：雷达过渡帧是最后才动的东西。先在「只减标志性瞬间」的档里找估计放得下的（其余帧原样，估得准，余量 1 %）；
             # 第一次找（pi = 0）按估计挑，挑中的那档实际仍超 → 直接试「不播」；估计略超（GIF_SIG_TRY 以内，调色板重算
             # 会让字节上下浮动 1 % 左右）也实际试一次，试过放不下才去减雷达帧
-            if pi == 0:
-                nxt = next((k for k in range(1, n_sig + 1) if est(k) <= budget * GIF_SIG_MARGIN), None)
+            if pi == 0:                                        # 最省的那一档瞬间（n_sig − 1）估计略超也试：试错只多编一次，
+                nxt = next((k for k in range(1, n_sig + 1)     # 不试就是整个瞬间不播（估计对实际 ±2 %：每一档的调色板不同）
+                            if est(k) <= budget * (GIF_SIG_LAST if k == n_sig - 1 else GIF_SIG_MARGIN)), None)
             if nxt is None and est(n_sig) <= budget * GIF_SIG_TRY:
                 nxt = n_sig
         if nxt is None:
