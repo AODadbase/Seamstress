@@ -69,7 +69,9 @@ class BetsMini(MiniWindow):
         self._lost: list = []                  # 开局时作废的注（第 7 态）
         self._void: dict | None = None         # 本局取消时每个盘口退回多少（第 9 态）
         self._mine_last: dict = {}
+        self._round_last = ""                  # 选人中最后一次看到的 round（回大厅时用它认出「本局已取消」，见 _cancel_seen）
         self._left_at = 0.0
+        self._shut = False                     # 退出程序中：不再弹、不再复查
         self.preview_mode = False
         self._preview_until = 0.0
         self._wake = threading.Event()
@@ -100,7 +102,7 @@ class BetsMini(MiniWindow):
     # ---------------------------------------------------------------- 弹出条件
     def want_open(self) -> bool:
         g = self.g
-        if not enabled_setting(g) or not g.get("bets_enabled", True) or not self.available():
+        if self._shut or not enabled_setting(g) or not g.get("bets_enabled", True) or not self.available():
             return False
         if self.phase != "ChampSelect" or self.dismissed == self.session:
             return False
@@ -128,7 +130,7 @@ class BetsMini(MiniWindow):
 
     def _arm_loop(self) -> None:
         while True:
-            if self.phase != "ChampSelect" or self.dismissed == self.session:
+            if self._shut or self.phase != "ChampSelect" or self.dismissed == self.session:
                 return
             try:
                 if self.check():
@@ -156,7 +158,9 @@ class BetsMini(MiniWindow):
                 self.session += 1
                 self.t_phase = self.clock()
                 self.t_open = None
-            self._arm()
+                self._left_at = 0.0
+            if enabled_setting(self.g) and self.g.get("bets_enabled", True):
+                self._arm()                      # 设置关着（默认）就不起复查线程；打开时由 recheck() 再起（review 建议 7）
         elif self.phase in HIDE_PHASES:
             self._leave_for_game()
         elif prev == "ChampSelect":
@@ -187,6 +191,7 @@ class BetsMini(MiniWindow):
             self._gen += 1
             gen = self._gen
             self._pending, self._err, self._lost, self._void = {}, {}, [], None
+            self._round_last = ""
             self.preview_mode = preview
             self._preview_until = self.clock() + PREVIEW_SECS if preview else 0.0
             self._digest = self._key = None
@@ -227,15 +232,22 @@ class BetsMini(MiniWindow):
         self.hide()
 
     def shutdown(self) -> None:
-        """退出程序：没发出的注作废，提示留到下次启动。"""
+        """退出程序：没发出的注作废，提示留到下次启动（bets_mini_note.json）；停复查线程、关小窗。幂等。
+        app 在销毁主窗口**之前**调它（api quit / 主窗口 closing）：pywebview 要所有窗口都关掉才退出事件循环，小窗还开着时
+        进程不会走到 App.shutdown()，撤回期里的注会照常到点发出（review B1）。"""
+        self._shut = True
+        self._arm_kick.set()
         self._void_pending("quit")
         self.hide()
 
     def on_hidden(self, why: str) -> None:
+        was_preview = self.preview_mode
         self._void_pending("closed")             # 被系统关掉（Alt+F4）等：同一条规则
         with self.lock:
             self.preview_mode = False
             self._digest = self._key = None
+        if was_preview and not self._shut and self.phase == "ChampSelect":
+            self._arm()                          # 「预览位置」开着时进了选人：预览收起后再复查一次（QA 低-1）
 
     # ---------------------------------------------------------------- 撤回期
     def _void_pending(self, why: str) -> list:
@@ -244,33 +256,56 @@ class BetsMini(MiniWindow):
             self._pending = {}
             if lost and why == "lock":
                 self._lost = lost
-        if lost:
-            self._note_seq += 1
-            self.note = {"id": self._note_seq, "why": why, "lost": lost}
-            log.info("押注小窗：窗口收起（%s），%s 没发出，已作废、未扣币", why, ", ".join(f"{x['market']} +{x['add']}" for x in lost))
-            if why == "quit":
-                self._save_note()
+            if lost:
+                self._note_add(why, lost)
         return lost
 
+    def _note_add(self, why: str, lost: list) -> None:
+        """主窗口提示（调用方持锁）。同一次收起里又作废了一笔（收起动画中途到点 / stage 撞上收起）→ 并进同一条、换新 id 再提示一次。"""
+        cur = self.note
+        if cur and cur.get("why") == why and cur.get("gen") == self._gen:
+            seen = {x["market"] for x in cur["lost"]}
+            lost = cur["lost"] + [x for x in lost if x["market"] not in seen]
+        self._note_seq += 1
+        self.note = {"id": self._note_seq, "why": why, "lost": lost, "gen": self._gen}
+        log.info("押注小窗：窗口收起（%s），%s 没发出，已作废、未扣币", why, ", ".join(f"{x['market']} +{x['add']}" for x in lost))
+        if why == "quit":
+            self._save_note()
+
+    def _gone_why(self, gen: int | None = None) -> str:
+        """窗口已经不在 / 正在收起（任何退场动画中）/ 换了一代 → 作废原因；还开着 → ""（调用方持锁）。"""
+        if self.closing:
+            return "lock" if self.closing == "lost" else self.closing
+        if self.win is None or (gen is not None and gen != self._gen):
+            return "quit" if self._shut else "closed"
+        return ""
+
     def _fire_due(self, now: float) -> int:
+        """撤回期到点 → bet_place。整段持锁：判断「窗口还开着」和真正发出之间不会插进收起（review B2 / QA 中-3、低-2）。
+        收起期间（closing 有值，任何退场动画中）到点的注一律作废、进主窗口提示，不发。"""
         with self.lock:
+            if not self._pending:
+                return 0
+            why = self._gone_why()
+            if why:
+                self._void_pending(why)
+                return 0
             due = [(m, p) for m, p in self._pending.items() if p["deadline"] <= now]
-            for m, _p in due:
+            for m, p in due:
                 self._pending.pop(m, None)
-        for m, p in due:
-            try:
-                self.party.bet_place(m, int(p["add"]), bool(p["borrow"]))
-                self._err.pop(m, None)
-            except CoinError as e:
-                self._err[m] = {"code": e.code, "extra": dict(e.extra or {}), "until": now + ERR_SECS}
-                log.info("押注小窗：%s +%d 没押上（%s），未扣币", m, p["add"], e.code)
-            except Exception as e:                # noqa: BLE001
-                self._err[m] = {"code": "closed", "extra": {}, "until": now + ERR_SECS}
-                log.warning("押注小窗：下注出错（%s）", e)
-        return len(due)
+                try:
+                    self.party.bet_place(m, int(p["add"]), bool(p["borrow"]))
+                    self._err.pop(m, None)
+                except CoinError as e:
+                    self._err[m] = {"code": e.code, "extra": dict(e.extra or {}), "until": now + ERR_SECS}
+                    log.info("押注小窗：%s +%d 没押上（%s），未扣币", m, p["add"], e.code)
+                except Exception as e:                # noqa: BLE001
+                    self._err[m] = {"code": "closed", "extra": {}, "until": now + ERR_SECS}
+                    log.warning("押注小窗：下注出错（%s）", e)
+            return len(due)
 
     def _require_open(self) -> dict:
-        if self.win is None or self.closing or self.preview_mode:
+        if self.win is None or self.closing or self.preview_mode or self._shut:
             raise CoinError("closed")
         v = self.view()
         if not v["can_bet"]:
@@ -285,14 +320,29 @@ class BetsMini(MiniWindow):
             raise CoinError("bad_amount")
         return market, add
 
+    def _avail(self, but: str = "") -> int:
+        """余额减去撤回期里还没发出的注（跨盘口；but = 不算这个盘口）。借币判断、筹码「借」标都按它（QA 中-2）。"""
+        try:
+            bal = int(self.party.coins.balance)
+        except Exception:
+            bal = 0
+        with self.lock:
+            held = sum(int(p["add"]) for m, p in self._pending.items() if m != but and not p.get("borrow"))
+        return max(0, bal - held)
+
     def stage(self, market, add) -> dict:
-        """点筹码：校验（和 bet_place 同一套）→ 放进撤回期。余额不够且要确认借款 → 不放，返回借币确认的数据（第 5 态）。"""
+        """点筹码：校验（和 bet_place 同一套）→ 放进撤回期。余额不够且要确认借款 → 不放，返回借币确认的数据（第 5 态）。
+        「余额」= 余额减去别的盘口撤回期里还没发出的注，所以跨盘口不够时当场就弹借币确认，而不是 1.5 秒后才报余额不足。
+        校验和写入撤回期在同一把锁里再查一次窗口：校验之后、写入之前窗口开始收起（开局 / ×）→ 不写、作废并进主窗口提示（review B2）。"""
         market, add = self._args(market, add)
+        with self.lock:
+            gen = self._gen
         self._require_open()
-        if market in self._pending:
-            raise CoinError("pending")
+        with self.lock:
+            if market in self._pending:
+                raise CoinError("pending")
         pv = self.party.bet_preview(market, add)          # bad_amount / max_stake 在这里报
-        need = int(pv.get("borrow") or 0)
+        need = max(0, add - self._avail(market))
         borrow = False
         if need > 0:
             if self.g.get("loan_confirm", True):
@@ -310,6 +360,13 @@ class BetsMini(MiniWindow):
                         "view": self.view()}
             borrow = True                                  # 关掉了借款确认：和 bet_place 一样自动借（仍有上限）
         with self.lock:
+            why = self._gone_why(gen)
+            if why or self.preview_mode or self.phase != "ChampSelect":
+                if why and not self.preview_mode:
+                    self._note_add(why, [{"market": market, "add": add}])
+                raise CoinError("closed")
+            if market in self._pending:
+                raise CoinError("pending")
             self._pid += 1
             self._pending[market] = {"add": add, "borrow": borrow, "deadline": self.clock() + UNDO_SECS, "id": self._pid}
             self._err.pop(market, None)
@@ -326,7 +383,14 @@ class BetsMini(MiniWindow):
         market, add = self._args(market, add)
         self._require_open()
         try:
-            self.party.bet_place(market, add, True)
+            with self.lock:
+                if self._gone_why():
+                    raise CoinError("closed")
+                self.party.bet_place(market, add, True)
+                # 借币确认里写的差额 = 把别的盘口撤回期里的注也算上之后的差额（stage 的 _avail）：那几笔到点时也按借款发，
+                # 否则这一笔先把余额用掉，它们 1.5 秒后反而报余额不足（QA 中-2）
+                for p in self._pending.values():
+                    p["borrow"] = True
         finally:
             self._wake.set()
         return {"view": self.view()}
@@ -336,16 +400,16 @@ class BetsMini(MiniWindow):
         """watch 循环每次调一次（测试直接调）。返回下一次最多等几秒（撤回期快到点时醒得早）。"""
         now = self.clock()
         self._fire_due(now)
-        for m in [m for m, e in self._err.items() if e["until"] <= now]:
-            self._err.pop(m, None)
+        with self.lock:
+            for m in [m for m, e in self._err.items() if e["until"] <= now]:
+                self._err.pop(m, None)
         if self.win is not None and not self.closing:
             if self.preview_mode:
                 if now >= self._preview_until:
                     self.close("preview")
                     return PUSH_SECS
-            elif self.phase not in ("ChampSelect",) + HIDE_PHASES and self._left_at:
-                st = self.party.bet_state()[0] if self.party is not None else ""
-                if st == "cancelled":
+            elif self._leaving():
+                if self._cancel_seen():
                     self._void = {m: v for m, v in self._mine_last.items() if v > 0}
                     self.close("cancel")
                     return PUSH_SECS
@@ -360,14 +424,37 @@ class BetsMini(MiniWindow):
             nxt = [p["deadline"] - now for p in self._pending.values()]
         return max(0.0, min(nxt)) if nxt else PUSH_SECS
 
+    def _leaving(self) -> bool:
+        """离开了选人（不是开局）、还在等 PartySync 确认「本局取消」。"""
+        return bool(self._left_at) and self.phase not in ("ChampSelect",) + HIDE_PHASES and not self.preview_mode
+
+    def _cancel_seen(self) -> bool:
+        """PartySync 已经把这一局取消、退回了。两种看法（QA 中-4）：
+        - bet_state() == cancelled（去排队 / 匹配中时会停在这里）；
+        - 回到大厅（Lobby / Home / None）时 PartySync 在同一拍里先 cancel 再把 cancelled 清掉，bet_state() 只会是 closed——
+          这时看 prev_round：选人中那一局（_round_last）成了 prev_round、当前 round 已经不是它、它没有锁定也没有结算 = 已取消退回。"""
+        p = self.party
+        if p is None:
+            return False
+        try:
+            if p.bet_state()[0] == "cancelled":
+                return True
+            r = self._round_last
+            return bool(r) and getattr(p, "prev_round", "") == r and getattr(p, "round", "") != r \
+                and getattr(p, "settled_round", "") != r and r not in (getattr(p, "locked_snaps", None) or {})
+        except Exception:
+            return False
+
     def _cheap_key(self):
         p = self.party
         try:
             st = p.bet_state()
+            with self.lock:
+                pk = tuple(sorted((m, x["id"]) for m, x in self._pending.items()))
+                ek = tuple(sorted((m, e["code"]) for m, e in self._err.items()))
             return (getattr(p, "party_rev", 0), p.ws is not None, p.phase, st, p.round, p.coins.balance, len(p.lobby),
-                    len(p.peers), self.phase, self.closing, self.preview_mode,
-                    tuple(sorted((m, x["id"]) for m, x in self._pending.items())),
-                    tuple(sorted((m, e["code"]) for m, e in self._err.items())), bool(self._lost), self._void is not None,
+                    len(p.peers), self.phase, self.closing, self.preview_mode, getattr(p, "prev_round", ""), self._left_at,
+                    pk, ek, bool(self._lost), self._void is not None,
                     self.g.get("language"), self.g.get("ui_theme"), self.g.get("motion_level"), self.g.get("loan_confirm"))
         except Exception:
             return None
@@ -446,18 +533,28 @@ class BetsMini(MiniWindow):
         in_cs = self.phase == "ChampSelect"
         if in_cs and st in ("open", "locked") and b.get("round"):
             self._mine_last = {m["id"]: m["mine"] for m in out}
+            self._round_last = str(b.get("round") or "")
         if self.phase in HIDE_PHASES or closing in ("lock", "lost"):
             ph = "game"
         elif self._void is not None or closing == "cancel":
             ph = "void"
+        elif self._leaving():
+            # 离开了选人、PartySync 还没确认取消（最多 VOID_WAIT_SECS）：不再画成「选人中 / 还没押」（QA 中-4），
+            # 盘口只显示选人里最后看到的「已押」，筹码收起
+            ph = "leaving"
+            for m in out:
+                m.update(mine=int(self._mine_last.get(m["id"], 0) or 0), pending=None, err=None)
         elif st == "closed" and reason == "offline":
             ph = "offline"
         else:
             ph = "cs"
         team = [{"name": str(x.get("name") or ""), "in": x.get("pid") in pids_in}
                 for x in pv.get("members") or [] if not x.get("me") and x.get("seamstress")]
+        bal = int(pv.get("balance") or 0)
+        held = sum(int(x["add"]) for x in pend.values() if not x.get("borrow"))
         base.update({"phase": ph, "state": st, "reason": reason if st == "closed" else "", "locked": st == "locked",
-                     "round": b.get("round") or "", "balance": int(pv.get("balance") or 0),
+                     "round": b.get("round") or "", "balance": bal,
+                     "avail": max(0, bal - held),          # 余额减去撤回期里还没发出的注：筹码「借」标按它（QA 中-2）
                      "loan_room": int(b.get("loan_room") or 0), "markets": out, "team": team[:4],
                      "staked": sum(1 for x in team if x["in"]),
                      "can_bet": ph == "cs" and st == "open" and bool(b.get("round")) and not closing,

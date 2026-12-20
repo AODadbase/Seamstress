@@ -139,9 +139,8 @@ def test_not_open_yet_rechecks_every_second_in_process(monkeypatch, duo, tmp_pat
 
 def test_arm_loop_stops_when_leaving_champ_select(monkeypatch, duo, tmp_path):
     a, b = duo
-    a.cfg.general["bets_enabled"] = False
     m = make_mini(monkeypatch, a, tmp_path, threads=True)
-    m.on_phase("ChampSelect")
+    m.on_phase("ChampSelect")                             # b 还在大厅：没开盘，复查线程在等
     t = m._arm_thread
     assert t.is_alive()
     m.on_phase("Lobby")
@@ -265,10 +264,9 @@ def test_game_start_says_game_on_not_locked(ann):
     all_phase([a, b], "GameStart")
     m.on_phase("GameStart")
     assert a.p.bet_state()[0] == "open"                                # 中转还没锁（主窗口这时还能下注）
-    code = m.made[0].js and next((j for j in m.made[0].js if "miniClose" in j), None)
     assert F.wait_until(lambda: any("miniClose('lock'" in j for j in m.made[0].js))
     v = json.loads(re.search(r"miniClose\('lock', (.*)\)$", next(j for j in m.made[0].js if "miniClose" in j)).group(1))
-    assert v["phase"] == "game" and v["locked"] is False and v["closing"] == "lock" and code is not None
+    assert v["phase"] == "game" and v["locked"] is False and v["closing"] == "lock"
 
 
 def test_locked_only_when_bet_state_is_locked(ann):
@@ -545,6 +543,268 @@ def test_time_from_champ_select_to_window(monkeypatch, duo, tmp_path):
     m.on_phase("ChampSelect")
     assert F.wait_until(lambda: m.win is not None, 2.0)
     dt = time.monotonic() - t0
-    assert dt < 0.5 and m.t_open is not None
+    assert dt < 1.5 and m.t_open is not None            # 后端部分实测几毫秒；放宽到 1.5 秒给 Windows CI 留余量（review 小问题）
     print(f"\n[perf] 进入选人 → create_window：{dt * 1000:.1f} ms")
     m.hide()
+
+
+# ================================================================ CHECK-1（review B1 / B2、QA 中-2 / 中-3 / 中-4 / 低-1、review 建议 3 / 7）
+class _MainWin:
+    """主窗口替身：destroy 时记下那一刻押注小窗还在不在。"""
+
+    def __init__(self, m):
+        self.m, self.seen = m, None
+
+    def destroy(self):
+        self.seen = {"mini_win": self.m.win, "mini_destroyed": all(w.destroyed for w in self.m.made), "note": self.m.note}
+
+
+def _bare_app(m, cli):
+    from seamstress import app as app_mod
+    a = app_mod.App.__new__(app_mod.App)
+    a.cfg = cli.cfg
+    a.libs = {__import__('seamstress.players', fromlist=['x']).current(cli.cfg.general): None}
+    a.quit_event = threading.Event()
+    a.app_proc = None
+    a.window_ok = True
+    a.bets_mini = m
+    a.overlay = types.SimpleNamespace(hide=lambda: None)
+    a._pull_ui_pending = lambda *x: 0
+    a.window = _MainWin(m)
+    return a
+
+
+@pytest.mark.parametrize("path", ["quit", "closing"])
+def test_real_quit_path_closes_the_mini_before_the_main_window(ann, tmp_path, path):
+    """review B1：走真实的退出路径（App.api('quit') / 主窗口 closing 事件）。主窗口销毁**之前**押注小窗已经作废撤回期里的注、
+    写好下次启动的提示、销毁窗口；之后推进时钟也不扣币；下次启动读到提示（why=quit）。"""
+    from seamstress import app as app_mod
+    m, a, b = ann
+    enter_cs(m, [a, b])
+    m.stage("both", 40)
+    A = _bare_app(m, a)
+    if path == "quit":
+        assert app_mod.App.api(A, "quit", {}) is True
+        seen = A.window.seen
+    else:
+        A._on_main_closing()
+        seen = {"mini_win": m.win, "mini_destroyed": all(w.destroyed for w in m.made), "note": m.note}
+    assert seen is not None and seen["mini_win"] is None and seen["mini_destroyed"], seen
+    assert seen["note"]["why"] == "quit" and seen["note"]["lost"] == [{"market": "both", "add": 40}]
+    assert os.path.exists(tmp_path / BM.NOTE_FILE)
+    fire(m, 5)
+    assert placed(a, "both") == 0 and a.coins.balance == 1200
+    m.check()
+    assert m.win is None                                                # 退出中不会再弹
+    m2 = BM.BetsMini(m.app, a.p, note_dir=str(tmp_path))
+    assert m2.note["why"] == "quit" and m2.note["lost"] == [{"market": "both", "add": 40}]
+
+
+def test_real_quit_with_threads_sends_nothing(monkeypatch, duo, tmp_path):
+    """review B1（真时钟、后台线程开着）：退出后撤回期到点也不发。"""
+    from seamstress import app as app_mod
+    a, b = duo
+    m = make_mini(monkeypatch, a, tmp_path, threads=True)
+    m.clock = time.monotonic
+    open_round([a, b])
+    m.on_phase("ChampSelect")
+    assert F.wait_until(lambda: m.win is not None)
+    m._on_loaded()
+    m.stage("dmg", 50)
+    app_mod.App.api(_bare_app(m, a), "quit", {})
+    time.sleep(BM.UNDO_SECS + 0.6)
+    assert placed(a, "dmg") == 0 and a.coins.balance == 1200 and m.note["why"] == "quit"
+    names = [t.name for t in threading.enumerate() if t.name.startswith("mini-bets_mini") and not t.name.endswith("-js")]
+    assert not names, names
+
+
+def test_stage_racing_game_start_never_sends(ann):
+    """review B2 / QA 中-3：stage 校验通过之后、写进撤回期之前开局 → 不写、不发，进主窗口提示（和同一次收起作废的注并在一条里）。"""
+    m, a, b = ann
+    enter_cs(m, [a, b])
+    m.stage("tank", 10)
+    orig = a.p.bet_preview
+
+    def preview(*x):
+        r = orig(*x)
+        all_phase([a, b], "GameStart")
+        m.on_phase("GameStart")
+        return r
+    a.p.bet_preview = preview
+    with pytest.raises(C.CoinError) as e:
+        m.stage("dmg", 50)
+    a.p.bet_preview = orig
+    assert e.value.code == "closed" and not m._pending
+    fire(m, 5)
+    assert placed(a, "dmg") == 0 and placed(a, "tank") == 0 and a.coins.balance == 1200
+    assert m.note["why"] == "lock" and sorted((x["market"], x["add"]) for x in m.note["lost"]) == [("dmg", 50), ("tank", 10)]
+
+
+def test_due_while_the_window_is_closing_is_void(ann):
+    """QA 中-3：收起期间（任何退场动画中）到点的注一律作废、主窗口提示，不发。"""
+    m, a, b = ann
+    enter_cs(m, [a, b])
+    with m.lock:                                                       # 模拟「已经写进撤回期，随后窗口开始收起」
+        m._pid += 1
+        m._pending["dmg"] = {"add": 50, "borrow": False, "deadline": m.clk() + BM.UNDO_SECS, "id": m._pid}
+    m.close("phase")
+    assert m.closing == "phase"
+    fire(m, 5)
+    assert placed(a, "dmg") == 0 and a.coins.balance == 1200
+    assert m.note["why"] == "phase" and m.note["lost"] == [{"market": "dmg", "add": 50}]
+
+
+def test_stage_racing_game_start_realtime(monkeypatch, duo, tmp_path):
+    """QA 中-3 的原始复现（真时钟、lost 退场 3.32 秒比撤回期长）：撞在开局那一刻点的筹码不会在开局后发出。"""
+    a, b = duo
+    m = make_mini(monkeypatch, a, tmp_path, threads=True)
+    m.clock = time.monotonic
+    open_round([a, b])
+    m.on_phase("ChampSelect")
+    assert F.wait_until(lambda: m.win is not None)
+    m._on_loaded()
+    m.stage("tank", 10)
+    orig = a.p.bet_preview
+
+    def preview(*x):
+        r = orig(*x)
+        m.on_phase("GameStart")
+        return r
+    a.p.bet_preview = preview
+    with pytest.raises(C.CoinError):
+        m.stage("dmg", 50)
+    a.p.bet_preview = orig
+    time.sleep(BM.UNDO_SECS + 0.8)
+    try:
+        assert placed(a, "dmg") == 0 and placed(a, "tank") == 0
+        assert {x["market"] for x in m.note["lost"]} == {"dmg", "tank"}
+    finally:
+        m.hide()
+
+
+class _Guarded(dict):
+    """只许持锁时读写（review 建议 3：_err 在 watch 线程和 HTTP 线程里都会改）。"""
+
+    def __init__(self, lock):
+        super().__init__()
+        self.lk = lock
+
+    def _chk(self):
+        assert self.lk._is_owned(), "没持锁就读写了 _err"
+
+    def items(self):
+        self._chk()
+        return super().items()
+
+    def pop(self, *a):
+        self._chk()
+        return super().pop(*a)
+
+    def __setitem__(self, k, v):
+        self._chk()
+        super().__setitem__(k, v)
+
+    def __iter__(self):
+        self._chk()
+        return super().__iter__()
+
+
+def test_err_is_only_touched_under_the_lock(ann):
+    m, a, b = ann
+    enter_cs(m, [a, b])
+    m._err = _Guarded(m.lock)
+    a.p._connect = lambda url: (_ for _ in ()).throw(OSError("no network"))
+    m.stage("dmg", 50)
+    a.p._close()
+    fire(m)                                                             # 到点发送失败 → 写 _err
+    assert next(x for x in m.view()["markets"] if x["id"] == "dmg")["err"]["code"] == "offline"
+    m.push(force=True)
+    m.clk.adv(BM.ERR_SECS + 0.1)
+    m.step()                                                            # 过期清掉
+    assert "dmg" not in dict.keys(m._err)
+
+
+def test_cross_market_shortfall_asks_to_borrow_right_away(monkeypatch, duo, tmp_path):
+    """QA 中-2：余额 400，伤害 300 在撤回期里，再点承伤 300 → 当场弹借币确认（差 200），不是 1.5 秒后报余额不足。
+    借入并押后，撤回期里那一笔到点也按借款发：两笔都押上，只借差额 200。"""
+    a, b = duo
+    a.coins.data["balance"] = 400
+    a.coins._save()
+    m = make_mini(monkeypatch, a, tmp_path)
+    enter_cs(m, [a, b])
+    m.stage("dmg", 300)
+    v = m.view()
+    assert v["avail"] == 100 and v["balance"] == 400
+    r = m.stage("tank", 300)
+    assert r["borrow"]["need"] == 200 and r["borrow"]["err"] == "" and "tank" not in m._pending
+    m.borrow("tank", 300)
+    assert placed(a, "tank") == 300
+    fire(m)
+    assert placed(a, "dmg") == 300 and a.coins.balance == 0
+    assert all(x["err"] is None for x in m.view()["markets"])
+
+
+def test_cross_market_shortfall_without_confirm_borrows_both(monkeypatch, duo, tmp_path):
+    a, b = duo
+    a.coins.data["balance"] = 400
+    a.coins._save()
+    m = make_mini(monkeypatch, a, tmp_path, loan_confirm=False)
+    enter_cs(m, [a, b])
+    m.stage("dmg", 300)
+    assert "borrow" not in m.stage("tank", 300)                        # 关了借款确认：照旧自动借
+    fire(m)
+    assert placed(a, "dmg") == 300 and placed(a, "tank") == 300
+
+
+def test_back_to_lobby_shows_the_refund_not_champ_select(ann):
+    """QA 中-4：全队回大厅（PartySync 同一拍里 cancel 又清掉 cancelled，bet_state() 只见到 closed）→ 小窗按「本局取消、已退回」收起，
+    等确认的那一两秒也不再画成「选人中 / 还没押」。"""
+    m, a, b = ann
+    enter_cs(m, [a, b])
+    m.stage("dmg", 50)
+    fire(m)
+    m.view()
+    m.stage("tank", 20)
+    all_phase([a, b], "Lobby")
+    m.on_phase("Lobby")
+    assert m.note["why"] == "cancel" and m.note["lost"] == [{"market": "tank", "add": 20}]
+    v = m.view()
+    assert v["phase"] == "leaving" and not v["can_bet"], v["phase"]
+    assert next(x for x in v["markets"] if x["id"] == "dmg")["mine"] == 50
+    assert wait(lambda: a.p.prev_round and not a.p.round and a.coins.balance == 1200)
+    assert a.p.bet_state()[0] != "cancelled"                            # 回大厅：看不到 cancelled（QA 实测只见 closed）
+    m.step()
+    assert m.closing == "cancel" and m._void == {"dmg": 50}
+    assert F.wait_until(lambda: any("miniClose('cancel'" in j for j in m.made[0].js))
+    assert m.view(closing="cancel")["phase"] == "void"
+
+
+def test_preview_open_when_champ_select_starts_still_pops_the_real_one(monkeypatch, duo, tmp_path):
+    """QA 低-1：设置页「预览位置」开着时进入选人：预览收起后，真的押注小窗照样出现。"""
+    a, b = duo
+    m = make_mini(monkeypatch, a, tmp_path, threads=True)
+    m.clock = time.monotonic
+    monkeypatch.setattr(BM, "PREVIEW_SECS", 0.6)
+    assert m.preview()
+    m._on_loaded()
+    open_round([a, b])
+    m.on_phase("ChampSelect")
+    try:
+        assert F.wait_until(lambda: m.win is not None and not m.preview_mode, 5)
+        assert len(m.made) == 2 and m.made[0].destroyed
+    finally:
+        m.hide()
+
+
+def test_setting_off_starts_no_recheck_thread(monkeypatch, duo, tmp_path):
+    """review 建议 7：押注小窗关着（默认）时进选人不起复查线程；打开时由 recheck() 起。"""
+    a, b = duo
+    m = make_mini(monkeypatch, a, tmp_path, threads=True)
+    a.cfg.general["bets_mini"] = False
+    m.on_phase("ChampSelect")
+    assert m._arm_thread is None
+    a.cfg.general["bets_mini"] = True
+    m.recheck()
+    assert m._arm_thread is not None
+    m.on_phase("Lobby")
+    assert F.wait_until(lambda: not m._arm_thread.is_alive(), 3)
