@@ -554,11 +554,14 @@ function slowHint(p) {
     if (shown && n && n.textContent === t('dcx_relay_connecting')) n.classList.remove('on');
   });
 }
-function adminBtn(make, doneMsg) {
+// opts.fallback：make() 既没返回也没报错时用的错误码（官方入口 = relay_unreachable）；不给 = 调用方自己已经提示过（自带机器人的 botLinks）。
+// opts.hint：要连官方中转的入口才显示"正在连接 Seamstress 服务器…"
+function adminBtn(make, doneMsg, opts = {}) {
   const b = btn(t('dcx_admin'), 'ghost');
-  b.onclick = async () => { busy(b, true); let txt = '', err = ''; try { txt = await slowHint(make()); } catch (e) { err = String((e && e.message) || ''); }
+  b.onclick = async () => { busy(b, true); let txt = '', err = '';
+    try { txt = await (opts.hint ? slowHint(make()) : make()); } catch (e) { err = String((e && e.message) || ''); }
     busy(b, false);
-    if (!txt) { note(dcErr(err || 'relay_unreachable'), 'err'); return; }
+    if (!txt) { if (err || opts.fallback) note(dcErr(err || opts.fallback), 'err'); return; }
     await copy(txt); note(doneMsg); };
   return b;
 }
@@ -684,7 +687,7 @@ function paintOfficial(host, g) {
         if (!txt) { note(dcErr(err || 'relay_unreachable'), 'err'); return; }
         copyCode(txt);
       };
-      a.append(cb, adminBtn(adminOfficialMsg, t('dcx_admin_copied')));
+      a.append(cb, adminBtn(adminOfficialMsg, t('dcx_admin_copied'), {fallback: 'relay_unreachable', hint: true}));
     }
     host.append(a);
     if (!pend) host.append(el('p', 'fx-hint', t('dcx_cmd_d')));
@@ -722,14 +725,15 @@ async function unlinkOfficial(b, to) {
   ['discord_link_key', OFF_KEYS.id, OFF_KEYS.name, OFF_KEYS.guild, OFF_KEYS.gid].forEach(k => setG(k, ''));
   await flush(); OFF.paint && OFF.paint();
 }
-// 官方机器人做不了语音播报（语音在本机用自己机器人的 token 连网关）：voice_status 的 official_no_voice = true 时说一声。
+// 官方模式下桌面软件做不了本机语音播报（本机语音用自己机器人的 token 连网关）：voice_status 的 official_no_voice = true 时说一声。
 // 开着语音播报 → 警告色；没开 → 一行灰字。
 function officialVoiceNote(g) {
   const box = el('div', 'fx-vnote');
   const draftG = {discord_mode: 'official', discord_bot_token: g.discord_bot_token || '', voice_enabled: !!g.voice_enabled};
   Promise.resolve().then(() => api('voice_status', {general: draftG})).then(st => {
     if (!st || !st.official_no_voice || !box.isConnected) return;
-    box.replaceChildren(g.voice_enabled ? status('warn', t('dcx_err_no_voice')) : el('small', 'fx-quiet', t('dcx_err_no_voice')));
+    // 2026-12-19（PM）：说清两种语音——本机语音要自己的机器人；云端官方机器人会给 /绑定 过、人在语音频道里的玩家念点评
+    box.replaceChildren(g.voice_enabled ? status('warn', t('dcx_off_voice_note')) : el('small', 'fx-quiet', t('dcx_off_voice_note')));
   }).catch(() => {});
   return box;
 }
