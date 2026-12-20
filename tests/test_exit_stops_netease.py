@@ -4,6 +4,7 @@
 退出卡在让音频线程收尾之前的某一步（恢复网易云窗口要同步等网易云的界面线程），强制结束时网易云还在放。
 """
 import json
+import sys
 import threading
 import time
 import types
@@ -325,3 +326,13 @@ def test_pause_verified_warns_when_media_key_ignored(monkeypatch, caplog):
         b.ext_pause_verified()
     assert p.presses == 1 and b.pause_sent                       # 不补按
     assert any("一直在出声" in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows 没有 fork")
+def test_forked_child_exits_normally_under_os_exit_guard():
+    """conftest 的 os._exit 保护只管 pytest 主进程，fork 子进程正常结束仍是 0。"""
+    import multiprocessing as mp
+    p = mp.get_context("fork").Process(target=int)
+    p.start()
+    p.join(10)
+    assert p.exitcode == 0
