@@ -233,10 +233,16 @@ def test_registries_are_one_place():
     for tid, base in RD.PLATINUM.items():
         assert V.TITLES[tid].tier == "T2" and base.family == V.TITLES[tid].family and callable(base.punch) and callable(base.frame)
     assert len({b.family for b in RD.PLATINUM.values()}) == len(RD.PLATINUM)
-    # 公共文件里不出现称号的名字（REVIEW3 B5）：注册表按 title_visual.DIAMOND 去找同名文件，入口都按注册表上的字段走
+    # 公共文件里不出现称号的名字（REVIEW3 B5）：入口都按注册表上的字段走。唯一的例外是包的 __init__ 里那一条写死的
+    # `from . import <画法模块>`（打包程序要靠它找到这些文件，见 test_every_diamond_module_is_a_static_import）——比的时候把它去掉
+    import ast
     import inspect
     for mod in (RD, core, metric):
         src = inspect.getsource(mod)
+        if mod is RD:
+            drop = {ln for n in ast.walk(ast.parse(src)) if isinstance(n, ast.ImportFrom) and n.level == 1 and not n.module
+                    for ln in range(n.lineno, n.end_lineno + 1)}
+            src = "\n".join(line for i, line in enumerate(src.splitlines(), 1) if i not in drop)
         assert not [tid for tid in V.TITLES if tid in src], mod.__name__
     # 版式对齐的线都从 charts 的几何推，不写死
     g = charts._geo_wide(charts.S["wide"]["margin"][0], charts.S["wide"]["rank_col"][1], False)
@@ -275,7 +281,7 @@ def test_switch_off_never_enters_new_code(monkeypatch, case):
 
 @pytest.mark.slow
 def test_switch_off_is_byte_identical_to_main():
-    """开关关着：43 张卡（默认 / 黑铁 / 铂金 / 钻石 / 宗师 × 胜负 × 有无短评，含 12 张 GIF，竖版 / 本机小窗 / 斗魂 / 大乱斗）
+    """开关关着：43 张卡（默认 / 黑铁 / 铂金 / 钻石 / 宗师 × 胜负 × 有无短评，含 8 张 GIF：峡谷 6 + 斗魂 2，竖版 / 本机小窗 / 斗魂 / 大乱斗）
     的 PNG 和 GIF 与 origin/main 逐字节相同。PNG / GIF 的字节跟 Pillow、FreeType、zlib 的版本走（Pillow 的 Linux 轮子用的是
     系统的 libz，所以 zlib 的版本跟着系统镜像走，不跟着 Pillow 走）：环境和生成参照时不同 → 跳过；设了
     SEAMSTRESS_REQUIRE_IDENTITY=1（CI 的 hof-identity job）→ 不跳过，照样比，保证这条测试真的在 CI 里跑——字节相同就过
@@ -290,6 +296,23 @@ def test_switch_off_is_byte_identical_to_main():
     assert set(got) == set(MAIN_SHA) and len(got) >= 40
     bad = [k for k in MAIN_SHA if got[k] != MAIN_SHA[k]]
     assert not bad, f"{len(bad)} / {len(MAIN_SHA)} 张卡和 main 不同：{bad[:6]}{note}"
+
+
+def test_every_diamond_module_is_a_static_import():
+    """title_visual.DIAMOND 里的每个称号，画法模块都必须在 report_diamond/__init__.py 里用写死的 `from . import <id>` 导入。
+    按 id 算出模块名再 importlib 的写法，PyInstaller 的静态分析看不到，打包后的桌面软件里那个文件不会进包：整个包导不进来，
+    桌面端静默按铂金画法出图、只有云端画钻石，而且没有别的测试会红（PM 审 PR 120）。两个 spec 也没有替它们写 hiddenimports。"""
+    import ast
+    import pathlib
+    src = pathlib.Path(RD.__file__).read_text(encoding="utf-8")
+    tree = ast.parse(src)
+    static = {a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.level == 1 and not n.module for a in n.names}
+    missing = sorted(set(V.DIAMOND) - static)
+    assert not missing, f"这些钻石称号的画法模块没有写死的 import，打包后进不了包：{missing}"
+    dyn = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
+           and getattr(n.func, "attr", getattr(n.func, "id", "")) in ("import_module", "__import__")]
+    assert not dyn, "report_diamond/__init__.py 里不要按名字动态导入画法模块"
+    assert set(RD.CANVAS) == set(V.DIAMOND)
 
 
 # ---------------------------------------------------------------- 每个称号一个冒烟测试
