@@ -469,11 +469,16 @@ def _row_texts(tid, row: int = 0, **kw) -> tuple:
         if getattr(d, "im", None) is not None and d.im.size[0] > 3000 and str(s).strip():
             rec.append((x, y, str(s), u, a, k))
         return w
-    charts._Type.draw = draw
+    card0 = charts._card_wide
+
+    def card(*a, **k):
+        rec.clear()                                                       # 卡高到上限时整张卡换成不加高的版式再排一遍：只量发出去的那一遍
+        return card0(*a, **k)
+    charts._Type.draw, charts._card_wide = draw, card
     try:
         s = shot(tid, cache=False, **kw)
     finally:
-        charts._Type.draw = draw0
+        charts._Type.draw, charts._card_wide = draw0, card0
     cv = s["cv"]
     slot, k = cv.row_slots[row], cv.k
     y0, y1 = slot["y"] - 6, slot["y"] + slot["full"] + 6
