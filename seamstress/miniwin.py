@@ -123,7 +123,7 @@ def place(w: float, h: float, screens, client=None, remembered=None, *, gap: flo
     1. 记住的位置（屏幕绝对坐标）：和它重叠最多的屏 → 夹进那块屏（留 margin）；一块都不重叠（那块屏断开了 / 分辨率变了）→ 丢掉，往下走。
     2. 贴客户端右侧外面：客户端所在的屏（重叠最多）放得下就用；y 和客户端上沿对齐、夹进屏内。
     3. 贴客户端左侧外面：同上。
-    4. 屏幕角（常量 CORNER，默认右上）：客户端所在的屏；拿不到客户端 → 主屏。
+    4. 屏幕角（常量 CORNER，默认右上）：客户端所在的屏（客户端全屏时也是它那块屏）；拿不到客户端 / 最小化 → 主屏。
     不变式：结果矩形完全在某块此刻存在的屏的工作区内（极小屏除外：左上角对齐屏的左上）。"""
     try:
         w, h = float(w), float(h)
@@ -142,7 +142,9 @@ def place(w: float, h: float, screens, client=None, remembered=None, *, gap: flo
                     return int(_clamp(px, s.x + m, s.right - w - m)), int(_clamp(py, s.y + m, s.bottom - h - m))
         cl = _rects([client]) if client is not None else []
         c = client_usable(cl[0] if cl else None, scr)
-        s = _best(scr, c) if c is not None else scr[0]
+        # 客户端全屏（铺满整块屏）时不贴边，但仍落在它所在的那块屏的角上（QA 低-8：原来退到主屏）；拿不到 / 最小化 → 主屏
+        s = _best(scr, c if c is not None else cl[0]) if (c is not None or cl) else None
+        s = s or scr[0]
         if c is not None and s.w >= w + 2 * m and s.h >= h + 2 * m:
             y = _clamp(c.y, s.y + m, s.bottom - h - m)
             x = c.right + gap
@@ -250,6 +252,9 @@ def webview_screens() -> list[Rect]:
     if sys.platform == "darwin" and scr:
         main_h = scr[0].h
         scr = [mac_flip(s.x, s.y, s.w, s.h, main_h) for s in scr]
+    elif sys.platform == "win32" and scr:
+        k = win_scale()                                # Screen.Bounds 是系统 DPI 下的原生像素：换成逻辑坐标（review 建议 5）
+        scr = [from_native(s, k) for s in scr]
     return scr
 
 
@@ -335,6 +340,7 @@ class MiniWindow:
     ON_TOP = True                # 置顶
     TRANSPARENT = True
     OPACITY_SETTING = False      # True = 页面不透明度读 {KEY}_opacity；False = 固定不透明
+    MAC_GLOBAL_XY = True         # Mac：建窗口传 screen=主屏、moved 改读原生 frame（全局坐标）。战报小窗为 False：照 2.3.x 的读法（见 overlay.Overlay）
     LOG_NAME = "小窗"
     CLOSE_JS = "miniClose"       # 页面上的退场函数：window.<CLOSE_JS>(why)
 
@@ -430,7 +436,7 @@ class MiniWindow:
     def _create_kwargs(self, w: int, h: int, x, y) -> dict:
         kw = dict(width=w, height=h, x=x, y=y, resizable=False, frameless=True, easy_drag=True, on_top=self.ON_TOP,
                   focus=False, transparent=self.TRANSPARENT, background_color="#000000", shadow=False)
-        if sys.platform == "darwin" and x is not None:
+        if sys.platform == "darwin" and x is not None and self.MAC_GLOBAL_XY:
             try:                                       # 见模块注释：Mac 上 x / y 相对 screen= 那块屏；传主屏 = 全局坐标
                 import webview
                 if webview.screens:
@@ -547,7 +553,7 @@ class MiniWindow:
 
     def _native_pos(self, x, y):
         """Mac：moved 事件的 y 按窗口所在屏的高度算（副屏上不是全局坐标）→ 改读原生 frame 换算（见模块注释）。"""
-        if sys.platform != "darwin":
+        if sys.platform != "darwin" or not self.MAC_GLOBAL_XY:
             return x, y
         try:
             import AppKit

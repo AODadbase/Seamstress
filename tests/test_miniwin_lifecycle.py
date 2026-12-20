@@ -185,3 +185,68 @@ def test_reset_position_clears_both_keys(mw, saved):
 def test_unavailable_without_a_window_toolkit(mw, made):
     mw.app.browser_mode = True
     assert not mw.open() and not made
+
+
+# ---------------------------------------------------------------- CHECK-1 第 8 项：战报小窗的落点 / Mac 读法和 origin/main 一致（QA 低-6 / 低-7）
+def _overlay(monkeypatch, screens, general, platform="linux"):
+    import types
+    from seamstress import overlay as O
+    made = F.install(monkeypatch, screens=[types.SimpleNamespace(x=x, y=y, width=w, height=h) for x, y, w, h in screens])
+    monkeypatch.setattr(O.config_mod, "save_settings", lambda *a, **k: None)
+    monkeypatch.setattr(M.sys, "platform", platform)
+    ov = O.Overlay(F.fake_app(general))
+    ov.preview()
+    return ov, made
+
+
+@pytest.mark.parametrize("rem,want", [
+    ((100, 200), (100, 200)),            # 记住的位置照用
+    ((1800, 900), (1920 - 436, 1080 - 308)),   # 右下出屏：夹回（整屏、不留边）
+    ((-500, -50), (0, 0)),               # 完全在屏外：夹到 screens[0] 的左上（旧版行为；改动前跳到右上角）
+    ((2500, 300), (1920 - 436, 300)),    # 那块屏断开了：夹进 screens[0]（改动前落到右上角贴边）
+])
+def test_overlay_places_exactly_like_main(monkeypatch, rem, want):
+    ov, made = _overlay(monkeypatch, [(0, 0, 1920, 1080)], {"overlay_x": rem[0], "overlay_y": rem[1]})
+    try:
+        assert (made[0].kw["x"], made[0].kw["y"]) == want
+    finally:
+        ov.hide()
+
+
+def test_overlay_without_screens_keeps_the_remembered_xy(monkeypatch):
+    ov, made = _overlay(monkeypatch, [], {"overlay_x": 2500, "overlay_y": 300})
+    try:
+        assert (made[0].kw["x"], made[0].kw["y"]) == (2500, 300)       # 改动前退回居中（None）
+    finally:
+        ov.hide()
+
+
+def test_overlay_on_mac_reads_positions_like_main(monkeypatch):
+    """Mac：战报小窗不传 screen=、moved 事件的 x / y 原样存（老用户存过的 overlay_x / _y 升级后不跳）。押注小窗照旧用全局坐标。"""
+    import types
+    from seamstress import overlay as O
+    saved = []
+    ov, made = _overlay(monkeypatch, [(0, 0, 1440, 900)], {"overlay_x": 100, "overlay_y": 200}, platform="darwin")
+    monkeypatch.setattr(O.config_mod, "save_settings", lambda cfg, g, m: saved.append(g))
+    monkeypatch.setattr(M, "MOVE_SAVE_SECS", 0.05)
+    try:
+        assert "screen" not in made[0].kw
+        made[0].native = types.SimpleNamespace(frame=lambda: (_ for _ in ()).throw(AssertionError("不该读原生 frame")))
+        made[0].events.moved.fire(300, 400)
+        assert F.wait_until(lambda: saved, 1.0) and saved[-1] == {"overlay_x": 300, "overlay_y": 400}
+    finally:
+        ov.hide()
+    d = Demo(F.fake_app({"demo_x": 10, "demo_y": 20}))
+    d.screens_fn = lambda: [Rect(0, 0, 1440, 900)]
+    d.client_fn = lambda: None
+    assert d.open() and made[-1].kw.get("screen") is not None
+    d.hide()
+
+
+def test_webview_screens_are_logical_on_windows(monkeypatch):
+    """review 建议 5：Windows 上 pywebview 的 Screen 是系统 DPI 下的原生像素，退回整屏时也换成逻辑坐标。"""
+    import types
+    F.install(monkeypatch, screens=[types.SimpleNamespace(x=0, y=0, width=2400, height=1350)])
+    monkeypatch.setattr(M.sys, "platform", "win32")
+    monkeypatch.setattr(M, "win_scale", lambda: 1.25)
+    assert M.webview_screens() == [Rect(0, 0, 1920, 1080)]
