@@ -732,6 +732,47 @@ def test_platinum_strips_are_two_different_things():
     assert a.plat["strip"][3] > a.row_slots[-1]["box"][3]                  # 缎带是整卡高的一条边（不是只到第一行的挂件）
 
 
+def _hsl_sat(c: tuple) -> float:
+    return (max(c) - min(c)) / max(1, max(c) + min(c))
+
+
+def test_quilt_strip_is_calm():
+    """REVIEW5：烽火的绗缝带太艳（带身饱和度 .77）、白钉每 7u 一颗、两道亮虚线——291 px 里是青色条上一串白点，读成灯带 /
+    胶片齿孔。第 6 轮：钉不用 ink（用包边的颜色：比带身深的一颗扣），带身明度不动（灰度 85–100）、饱和度 ≤ .46，包边上
+    的明线只留一道；带子的格子那一幅里没有比带身亮 40 级以上的像素（亮点没有了）。"""
+    assert len(platinum.QUILT["seam"]) == 1
+    for rep in ("win", "lose"):
+        lose = rep == "lose"
+        tok = RS.tokens("hf_lighthouse", lose)
+        c = platinum.quilt_colors(tok, lose)
+        assert c["stud"] != tok["ink"] and core.grey(c["stud"]) < core.grey(c["mid"]) - 15, c
+        assert 85 <= core.grey(c["mid"]) <= 100 and _hsl_sat(c["mid"]) <= .46, (c["mid"], _hsl_sat(c["mid"]))
+        assert _hsl_sat(c["bind"]) <= .52 and _hsl_sat(c["thread"]) <= .34
+        s = shot("hf_lighthouse", rep)
+        x0, y0, x1, y1 = s["cv"].plat["strip"]
+        im = Image.open(io.BytesIO(s["png"])).convert("L")
+        field = im.crop((round((x0 + .5) * 3), round((y0 + 60) * 3), round((x1 - platinum.QUILT["bind"] - .5) * 3), round((y1 - 30) * 3)))
+        assert field.getextrema()[1] <= core.grey(c["mid"]) + 40, field.getextrema()
+    assert platinum.calm((16, 122, 122), .45) != (16, 122, 122) and platinum.calm((72, 111, 111), .45) == (72, 111, 111)
+
+
+def test_ribbon_end_tack_gives_way_to_the_owner_tack(monkeypatch):
+    """REVIEW5：誓约的主人在第 1 行时，带头那道小打结针和主人行的宽打结针只隔 17u，原大看是两道乱线。规则：主人行的
+    打结针离端头的打结针不到 RIBBON["near"]（20u）→ 端头那一道不画。把这条规则关掉（near = 0）才会画出两头两道。"""
+    s = shot("hf_red_thread")
+    pl = s["cv"].plat
+    ty = (pl["tack"][1] + pl["tack"][3]) / 2
+    top = pl["strip"][1] + 2.6
+    assert abs(top - ty) < platinum.RIBBON["near"] == 20.0
+    assert len(pl["ends"]) == 1 and all(abs(e - ty) >= platinum.RIBBON["near"] for e in pl["ends"])
+    monkeypatch.setitem(platinum.RIBBON, "near", 0.0)
+    old = shot("hf_red_thread", cache=False)
+    assert len(old["cv"].plat["ends"]) == 2
+    k = s["cv"].k
+    box = ImageChops.difference(canvas_rgb(s), canvas_rgb(old)).getbbox()
+    assert box and box[1] >= (top - 3) * k and box[3] <= (top + 4) * k and box[2] <= platinum.LANE_R * k      # 只差带头那一道
+
+
 # ---------------------------------------------------------------- 装饰离字 ≥ 1u、零压字
 def _clearance(tid, us: tuple = (0, .5, 1.0), within=None, **kw) -> dict:
     """装饰的像素（正常出图 ≠ 只留字底下的面的那一遍）和别人的字（照着每一次写字再画一遍的遮罩）之间的距离。
