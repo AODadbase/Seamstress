@@ -81,6 +81,7 @@ function build() {
   const game = h('div', 'ms-game'), gk = h('span', 'ms-gk'), segs = h('div', 'ms-segs'); game.append(gk, segs); game.id = 'ms-game'; game.setAttribute('role', 'group');
   inner.append(k, btns, tl, meta, bar, vol.root, game);
   box.append(root);
+  if (W.SKIP && SKIP.watch) SKIP.watch();              // 「跳到播放控制」只观察播放器和它的祖先（index.html SKIP.watch）
   el = {root, inner, k, kk, sc, title, tl, meta, pp, sw, mg, gb, bar, p0, p1, seam, notch, done, nd, wave, wx: wave.getContext('2d'), game, gk, segs, vol};
   if (W.ResizeObserver) new ResizeObserver(() => { S.seamW = seam.clientWidth; S.nx = NaN; layoutNotches(); paintProgress(); fitSegs(); waveFit(); waveStill(true); }).observe(seam);
   S.built = true;

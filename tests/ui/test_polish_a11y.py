@@ -247,3 +247,26 @@ def test_skip_link_text_five_languages(env, lang, want):
     assert s["active"] and s["txt"] == want and "缝" not in s["txt"], s
     assert s["x"] + s["w"] <= 1440 and s["h"] < 60, s             # 一行，不折行
     P.close()
+
+
+def test_skip_link_observer_ignores_unrelated_nodes(env):
+    """PM 留给 D1/D2：「跳到播放控制」的 MutationObserver 不再挂在整个 body 上。放歌时在别处增删节点、改无关元素的 hidden
+    都不触发 SKIP.sync；播放器被层盖住 / 切页仍然会同步（见上面几条）。"""
+    P, _ = M.open_page(env, motion="off", state=M.playing())
+    assert P.js(SKIP_ST)["hidden"] is False
+    P.js("""() => { window.__skipN = 0; const s = SKIP.sync; SKIP.sync = function () { window.__skipN++; return s.apply(this, arguments); }; }""")
+    P.js("""async () => {
+      const raf = () => new Promise(r => requestAnimationFrame(() => r()));
+      for (let i = 0; i < 20; i++) {
+        const d = document.createElement('div'); d.textContent = 'x' + i; document.body.append(d);
+        const l = document.createElement('div'); (document.querySelector('#log') || document.body).append(l);
+        await raf(); d.remove(); l.remove(); d.hidden = true;
+      }
+      const f = document.querySelector('#footer'); if (f) { f.hidden = !f.hidden; await raf(); f.hidden = !f.hidden; }
+      await raf(); await raf();
+    }""")
+    assert P.js("() => window.__skipN") == 0
+    P.js("() => MANAGE.open({how: 'button'})")                    # 盖住播放器的层：照样同步
+    P.p.wait_for_function("() => document.querySelector('#skip-play').hidden")
+    assert P.js("() => window.__skipN") > 0
+    P.close()
