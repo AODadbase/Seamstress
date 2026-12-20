@@ -112,7 +112,8 @@ jobs:
   # 名人堂 ③ 期：钻石层 / 铂金基座的开关关着时，出图必须和 main 逐字节相同（tests/test_report_diamond.py 的
   # test_switch_off_is_byte_identical_to_main）。PNG / GIF 的字节跟 Pillow、FreeType、zlib 的版本走，上面的矩阵
   # （Windows / macOS、Pillow>=10.0）对不上参照，那条测试在那边会跳过——所以单开一个钉死版本的 job 真跑它，
-  # 顺带跑这两个文件里标了 slow 的整套（GIF 预算、硬线、各状态的离字距离）。环境和参照不一致时这个 job 直接失败
+  # 顺带跑这两个文件里标了 slow 的整套（GIF 预算、硬线、各状态的离字距离），以及 tests/test_gif_lean.py 的慢档（动图精简
+  # 写法在钻石 / 2 倍档 / 行模块 B / 最坏组合上的结构和逐帧比对）。环境和参照不一致时这个 job 直接失败
   # （SEAMSTRESS_REQUIRE_IDENTITY=1），不会悄悄跳过：升级 Pillow 时在 main 上重跑 `python tests/hof_identity.py` 更新参照。
   hof-identity:
     runs-on: ubuntu-latest
@@ -131,4 +132,4 @@ jobs:
         env:
           PYTHONUTF8: "1"
           SEAMSTRESS_REQUIRE_IDENTITY: "1"
-        run: python -m pytest -q tests/test_report_diamond.py tests/test_report_skin.py --runslow
+        run: python -m pytest -q tests/test_report_diamond.py tests/test_report_skin.py tests/test_gif_lean.py --runslow
