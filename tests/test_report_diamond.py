@@ -1595,6 +1595,23 @@ def test_moment_ladder_walk(monkeypatch):
     assert tried[0] == 16 and 0 in tried and info["plan"] >= 1 and info["encodes"] <= 6
 
 
+def test_plain_cards_call_the_gif_writer_the_way_main_does(monkeypatch):
+    """不带称号层的卡（开关关着，或者开着但卡上没有铂金 / 钻石的层）调 charts._motion_gif 的样子和 main 一样：两个位置
+    参数，没有别的——tests/test_report_dims.py 里有测试拿只收这两个参数的函数替换它（第五轮全套里红过两条）。带层的卡
+    另用关键字参数 plain 传「不带层出一遍」。"""
+    real, seen = charts._motion_gif, []
+
+    def mg(cv, budget=charts.MAX_BYTES, **kw):
+        seen.append(sorted(kw))
+        return real(cv, budget, **kw)
+    monkeypatch.setattr(charts, "_motion_gif", mg)
+    assert shot(None, motion="gif", comments=False, on=False, cache=False)["info"]["motion"]
+    assert shot(None, motion="gif", comments=False, cache=False)["info"]["motion"]
+    assert seen == [[], []]
+    assert shot("hf_lighthouse", motion="gif", comments=False, cache=False)["info"]["motion"]
+    assert seen[-1] == ["plain"]
+
+
 def test_gif_smoke_and_hard_line_fields():
     s = shot("hf_couture", motion="gif", comments=False)
     g = s["info"]["gif"]

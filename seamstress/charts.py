@@ -3114,7 +3114,10 @@ def render_card(rows: list, head: dict | None, lang: str = "zh", curve: dict | N
     if getattr(cv, "out", None) is not None:
         try:
             if motion == "gif":
-                mov, gi = _motion_gif(cv, gif_budget or MAX_BYTES, plain_of if layered else None)
+                if layered:
+                    mov, gi = _motion_gif(cv, gif_budget or MAX_BYTES, plain=plain_of)
+                else:                                          # 不带称号层的卡：调用的样子和 main 一字不差（别处的测试替换它）
+                    mov, gi = _motion_gif(cv, gif_budget or MAX_BYTES)
             else:
                 mov = _motion(cv, motion)
         except Exception:
