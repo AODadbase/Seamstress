@@ -10,11 +10,11 @@ from __future__ import annotations
 
 import base64
 import logging
-import sys
 import threading
 import time
 
-from . import config as config_mod
+from . import config as config_mod  # noqa: F401（测试替身经 overlay.config_mod 换掉 save_settings）
+from .miniwin import MiniWindow, opacity_from
 
 log = logging.getLogger(__name__)
 
@@ -43,12 +43,8 @@ def secs_setting(g: dict) -> int:
 
 
 def opacity_setting(g: dict) -> float:
-    """小窗不透明度（设置 overlay_opacity，0.4–1，默认 0.85）：整张卡（底布 + 图）一起透。"""
-    try:
-        v = float(g.get("overlay_opacity", 0.85) or 0.85)
-    except (TypeError, ValueError):
-        v = 0.85
-    return round(max(0.4, min(1.0, v)), 2)
+    """小窗不透明度（设置 overlay_opacity，0.4–1，默认 0.85）：整张卡（底布 + 图）一起透。读法在基类（miniwin.opacity_from），键名不变。"""
+    return opacity_from(g, "overlay_opacity")
 
 
 # 小窗里图的底色跟主题走（第 2 个 PR；界面线 V4 小窗稿 DESIGN-MINIS.md §2）。主题设置还没有落地（V4 只有原型）：
@@ -146,28 +142,34 @@ def _sized(rp: dict | None) -> tuple[int, int]:
     return size_for()
 
 
-class Overlay:
+class Overlay(MiniWindow):
+    """赛后战报小窗（R-007 PR D1 起继承 miniwin.MiniWindow：建窗口 / 退场兜底销毁 / 立即隐藏 / evaluate_js / 位置记忆 / 原生属性在基类；
+    这里只留倒计时、悬停暂停、预览和页面状态）。位置键名仍是 overlay_x / overlay_y，不透明度仍是 overlay_opacity（老用户设置照读）。
+    默认位置不变：没记过位置 → pywebview 居中；记住的位置用整屏（不扣任务栏）夹回、不留边——行为和 2.2.4 一样，唯一的改进是
+    记住的位置在已断开的屏上时，改按 miniwin.place 落到现存的屏里（原来夹进 screens[0]）。贴客户端 / 右下默认留给 D2 定。"""
+
+    KEY = "overlay"
+    TITLE = "Seamstress Report"
+    PAGE = "overlay.html"
+    EXIT_MS = EXIT_MS
+    MARGIN = 0
+    ANCHOR_CLIENT = False
+    WORK_AREA = False
+    OPACITY_SETTING = True
+    CLOSE_JS = "ovClose"
+    LOG_NAME = "赛后小窗"
+
     def __init__(self, app):
-        self.app = app
-        self.win = None
-        self.lock = threading.Lock()
+        super().__init__(app)
         self.report: dict | None = None        # 正在显示的内容（None = 预览 / 空状态）
         self.preview_mode = False
         self.deadline = 0.0                    # time.monotonic() 到点关
         self.total = 0
         self.held_at = 0.0                     # 鼠标停在小窗上（暂停计时）的开始时刻；0 = 没停
-        self.closing = ""                      # "" / phase / timeout / user
         self.phase = ""
         self.size = size_for()
         self._timer: threading.Timer | None = None
-        self._move_timer: threading.Timer | None = None
-        self._gen = 0                          # 每次显示 / 关闭 +1：旧的定时器 / 销毁 / 正在建的窗口都作废
-        self._loaded = False                   # 页面加载完才能 evaluate_js（否则 pywebview 会等 loaded 事件，卡住调用线程）
         self.held_seen = 0.0                   # 页面最近一次确认"鼠标还停着"的时刻
-
-    @property
-    def g(self) -> dict:
-        return self.app.cfg.general
 
     def _comments(self) -> bool:
         try:
@@ -181,20 +183,11 @@ class Overlay:
     def in_game(self) -> bool:
         return self.win is not None
 
-    def available(self) -> bool:
-        if getattr(self.app, "browser_mode", False) or not getattr(self.app, "window_ok", False):
-            return False
-        try:
-            import webview  # noqa: F401
-            return True
-        except Exception:
-            return False
-
     # ---- 触发 ----
     def on_phase(self, ph: str) -> None:
         self.phase = ph or ""
         if self.phase in CLOSE_PHASES:
-            self.close("phase")                  # 窗口正在建（win 还是 None）也作废：_create 建好后发现 _gen 变了就销毁
+            self.close("phase")                  # 窗口正在建（win 还是 None）也作废：_open 建好后发现 _gen 变了就销毁
 
     def set_game(self, on: bool) -> None:
         """进入峡谷：赛后小窗如果还开着就关掉（对局中不再显示任何东西）。"""
@@ -262,70 +255,14 @@ class Overlay:
         return self._create(gen)
 
     def _create(self, gen: int) -> bool:
-        if not self.available():
-            log.info("赛后小窗：窗口组件不可用，跳过")
-            return False
-        import webview
-        w, h = self.size
-        x, y = self._place(w, h)
-        try:
-            win = webview.create_window(
-                "Seamstress Report", self.app.url + "overlay.html", width=w, height=h, x=x, y=y,
-                resizable=False, frameless=True, easy_drag=True, on_top=True, focus=False,
-                transparent=True, background_color="#000000", shadow=False)
-        except Exception:
-            log.exception("赛后小窗创建失败")
-            return False
-        with self.lock:
-            if gen != self._gen:                         # 创建期间又被关了 / 换了一次
-                stale = True
-            else:
-                self.win, stale = win, False
-        if stale:
-            self._destroy(win)
-            return False
-        try:
-            win.events.loaded += self._on_loaded
-            win.events.moved += self._on_moved
-            win.events.closed += lambda *a: self._on_closed(win)
-        except Exception:
-            pass
-        log.info("赛后小窗已显示（%d×%d，%d 秒后关闭）", w, h, self.total)
-        return True
-
-    def _place(self, w: int, h: int) -> tuple[int | None, int | None]:
-        """记住的左上角；夹在屏幕里（宽窗口放在右边时，下一次别出屏）。"""
-        x, y = self.g.get("overlay_x"), self.g.get("overlay_y")
-        if not isinstance(x, (int, float)) or not isinstance(y, (int, float)):
-            return None, None
-        x, y = int(x), int(y)
-        try:
-            import webview
-            scr = [s for s in (webview.screens or [])]
-            box = next((s for s in scr if s.x <= x < s.x + s.width and s.y <= y < s.y + s.height), scr[0] if scr else None)
-            if box is not None:
-                x = max(box.x, min(x, box.x + box.width - w))
-                y = max(box.y, min(y, box.y + box.height - h))
-        except Exception:
-            log.debug("读取屏幕大小失败", exc_info=True)
-        return x, y
+        ok = self._open(gen, self.size)
+        if ok:
+            w, h = self.size
+            log.info("赛后小窗已显示（%d×%d，%d 秒后关闭）", w, h, self.total)
+        return ok
 
     def _reload(self) -> None:
         self._js("window.ovReload && window.ovReload()")
-
-    def _js(self, code: str) -> None:
-        """不等结果、不占调用线程（watcher 线程上还有语音、配乐要处理）：evaluate_js 在 WebView2 上会同步等页面返回。
-        页面还没加载完就不发——它加载后第一件事就是问后端，自己会看到 closing / 新的 gen。"""
-        w = self.win
-        if w is None or not self._loaded:
-            return
-
-        def run():
-            try:
-                w.evaluate_js(code)
-            except Exception:
-                log.debug("赛后小窗 evaluate_js 失败", exc_info=True)
-        threading.Thread(target=run, daemon=True, name="overlay-js").start()
 
     def _arm(self, gen: int) -> None:
         if self._timer:
@@ -373,73 +310,17 @@ class Overlay:
         self._arm(gen)
 
     def close(self, why: str = "user") -> None:
-        """页面先播退场（closing 由 state() 告诉它），后端过一会儿兜底销毁。幂等。"""
+        """页面先播退场（closing 由 state() 告诉它），后端过一会儿兜底销毁（基类）。幂等。"""
+        super().close(why)
+        if self.closing and self._timer:
+            self._timer.cancel()
+
+    def on_hidden(self, why: str) -> None:
+        """隐藏时（基类钩子）：停倒计时、放掉这一局的图。"""
         with self.lock:
-            if self.closing:
-                return
-            if self.win is None:                         # 还没建好（或根本没有）：作废正在建的那个
-                self._gen += 1
-                return
-            self.closing = why
-            gen = self._gen
+            self.held_at, self.report = 0.0, None
         if self._timer:
             self._timer.cancel()
-        self._js(f"window.ovClose && window.ovClose({why!r})")
-        t = threading.Timer(EXIT_MS.get(why, 0.22) + 0.3, self._finish, (gen,))
-        t.daemon = True
-        t.start()
-
-    def _finish(self, gen: int) -> None:
-        with self.lock:
-            if gen != self._gen:
-                return
-            w, self.win = self.win, None
-            self.closing, self.held_at, self.report = "", 0.0, None
-        if w is not None:
-            self._destroy(w)
-            log.info("赛后小窗已关闭")
-
-    def hide(self) -> None:
-        """立即关（退出程序 / 关掉设置）。"""
-        with self.lock:
-            self._gen += 1
-            w, self.win = self.win, None
-            self.closing, self.held_at, self.report = "", 0.0, None
-        if self._timer:
-            self._timer.cancel()
-        if w is not None:
-            self._destroy(w)
-
-    @staticmethod
-    def _destroy(w) -> None:
-        try:
-            w.destroy()
-        except Exception:
-            pass
-
-    def _on_closed(self, win) -> None:
-        with self.lock:
-            if self.win is win:
-                self.win = None
-                self.closing, self.held_at, self.report = "", 0.0, None
-
-    def _on_loaded(self, *a):
-        self._loaded = True
-        self.apply_clickthrough()
-
-    def _on_moved(self, x, y, *a):
-        # 拖动时会连续触发：停下来 1 秒后再保存位置
-        if self._move_timer:
-            self._move_timer.cancel()
-
-        def save():
-            try:
-                config_mod.save_settings(self.app.cfg, {"overlay_x": int(x), "overlay_y": int(y)}, None)
-            except Exception:
-                log.debug("保存小窗位置失败", exc_info=True)
-        self._move_timer = threading.Timer(1.0, save)
-        self._move_timer.daemon = True
-        self._move_timer.start()
 
     # ---- 页面接口 ----
     def state(self, full: bool = False, hover: bool = False) -> dict:
@@ -461,27 +342,3 @@ class Overlay:
                 out.update({"head": rp.get("head"), "radar": rp.get("radar"), "trends": rp.get("trends"), "card": rp.get("card"),
                             "card_motion": rp.get("card_motion")})
         return out
-
-    # ---- 鼠标穿透：赛后小窗要能点 × 和悬停暂停，所以一律关掉（旧设置 overlay_clickthrough 不再生效） ----
-    def apply_clickthrough(self) -> None:
-        w = self.win
-        if w is None:
-            return
-        try:
-            native = w.native
-            if sys.platform == "win32":
-                from ctypes import windll
-                hwnd = native.Handle.ToInt32()
-                GWL_EXSTYLE, WS_EX_TRANSPARENT = -20, 0x20
-                ex = windll.user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
-                windll.user32.SetWindowLongW(hwnd, GWL_EXSTYLE, ex & ~WS_EX_TRANSPARENT)
-            elif sys.platform == "darwin":
-                from PyObjCTools import AppHelper
-
-                def apply():
-                    native.setIgnoresMouseEvents_(False)
-                    # 客户端全屏时也能显示在上面（全屏应用有自己的桌面空间）
-                    native.setCollectionBehavior_((1 << 0) | (1 << 8))   # CanJoinAllSpaces | FullScreenAuxiliary
-                AppHelper.callAfter(apply)
-        except Exception:
-            log.warning("设置赛后小窗窗口属性失败", exc_info=True)
