@@ -16,9 +16,12 @@ OS_EXIT_CODE = 86                                       # 被拦下的 os._exit 
 DONE_MARK_ENV = "SEAMSTRESS_PYTEST_DONE"               # tests.yml 设成标记文件路径；本地不设就不写
 _real_os_exit = os._exit
 _config = None
+_owner_pid = None  # 只拦截 pytest 主进程；fork 出来的子进程照常退出
 
 
 def _guarded_os_exit(code=0):
+    if os.getpid() != _owner_pid:
+        _real_os_exit(code)
     cap = _config and _config.pluginmanager.getplugin("capturemanager")
     if cap:                                             # 先停掉 pytest 的输出捕获，否则调用栈写进临时文件就跟着进程一起没了
         try:
@@ -44,8 +47,9 @@ def pytest_unconfigure(config):
 
 
 def pytest_configure(config):
-    global _config
+    global _config, _owner_pid
     _config = config
+    _owner_pid = os.getpid()
     os._exit = _guarded_os_exit
     config.addinivalue_line("markers", "timing: 依赖指针停留时长 / 动画回调先后 / 帧时序的用例；SEAMSTRESS_D1_CI_SUBSET=1 时 skip，只在本地串行跑（PM 裁定 12-20）")
 
