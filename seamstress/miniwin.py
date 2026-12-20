@@ -1,0 +1,640 @@
+"""小窗基类（R-007 PR D1）：赛后战报小窗、押注小窗共用的窗口生命周期 + 默认位置算法。
+
+两部分：
+1. `place()`：纯函数，算小窗左上角放哪（测试直接喂数据）；`work_areas()` / `client_rect()` 读本机的屏幕工作区和英雄联盟客户端矩形，
+   全部换算到 pywebview `create_window(x=, y=)` 用的那套坐标（下面「坐标系」）。
+2. `MiniWindow`：无边框、置顶、不抢焦点的 pywebview 小窗。建 / 作废 / 退场兜底销毁 / 位置记忆 / evaluate_js 合并 / 后台循环（watch）。
+   子类给 KEY（设置键前缀）、PAGE、SIZE、EXIT_MS；「显示时」`on_shown()`、「隐藏时」`on_hidden(why)` 两个钩子，基类自己不碰子类的内容。
+
+坐标系（pywebview ≥ 6；真机风险最大的一块，见 2.4.0 真机清单 W13 / W14 / M13）
+- 统一用「逻辑坐标」：以主屏左上角为原点、y 向下，单位 = pywebview 的逻辑像素。
+- Windows：pywebview 启动时 `SetProcessDPIAware()`（系统 DPI 感知），`create_window` 的 x / y / 宽高乘 `GetDpiForWindow / 96`
+  （系统感知的进程里 = 系统 DPI）再交给 WinForms，`moved` 事件除回去。本进程里 `GetWindowRect` / `GetMonitorInfo` 拿到的都是同一套
+  「系统 DPI 下的物理像素」，所以换算只有一步：逻辑 = 原生 / (系统 DPI / 96)（`from_native`）。混合 DPI 的副屏由系统虚拟化成同一套坐标，
+  不再单独乘副屏的缩放。不用 `DwmGetWindowAttribute(EXTENDED_FRAME_BOUNDS)`：它永远给真物理像素，不受 DPI 虚拟化，和别的值对不上。
+  pywebview < 6 不做缩放（没有 `Screen.physical_x`）→ 系数取 1。
+- Mac：Quartz（`CGWindowListCopyWindowInfo` 的 `kCGWindowBounds`）本来就是「主屏左上原点、y 向下」的点坐标，原样用；
+  `NSScreen.visibleFrame` 是左下原点、y 向上，翻一次：`top = 主屏高 − (y + h)`（`mac_flip`）。pywebview 在 Mac 上把 y 换算成
+  「相对 `window.screen` 那块屏的左上」，所以建窗口时把主屏（NSScreen.screens()[0]，原点 0,0）当 `screen=` 传进去，x / y 就是全局逻辑坐标；
+  `moved` 事件给的 y 是相对窗口当前所在屏的高度算的（副屏上不对），存位置时改读原生窗口 frame 再翻。
+"""
+from __future__ import annotations
+
+import logging
+import sys
+import threading
+import time
+from dataclasses import dataclass
+
+from . import config as config_mod
+
+log = logging.getLogger(__name__)
+
+GAP = 8                        # 小窗和客户端之间的间隙（逻辑 px）
+MARGIN = 8                     # 小窗离屏幕工作区边缘的留白
+CORNERS = ("top-right", "top-left", "bottom-right", "bottom-left")
+# 客户端两侧都放不下时退到屏幕哪个角（PM RULING-prD1 第 2 条：没有真实选人截图对比之前保持右上角，由 George 真机看过再定，见真机清单 W16）
+CORNER = "top-right"
+MOVE_SAVE_SECS = 1.0           # 拖动停下 1 秒后才存位置
+
+
+@dataclass(frozen=True)
+class Rect:
+    x: float
+    y: float
+    w: float
+    h: float
+
+    @property
+    def right(self) -> float:
+        return self.x + self.w
+
+    @property
+    def bottom(self) -> float:
+        return self.y + self.h
+
+    def overlap(self, o: "Rect") -> float:
+        dx = min(self.right, o.right) - max(self.x, o.x)
+        dy = min(self.bottom, o.bottom) - max(self.y, o.y)
+        return dx * dy if dx > 0 and dy > 0 else 0.0
+
+    def contains(self, o: "Rect") -> bool:
+        return o.x >= self.x and o.y >= self.y and o.right <= self.right and o.bottom <= self.bottom
+
+    def ok(self) -> bool:
+        return all(isinstance(v, (int, float)) and v == v and abs(v) < 1e7 for v in (self.x, self.y, self.w, self.h)) \
+            and self.w > 0 and self.h > 0
+
+
+def _rects(items) -> list[Rect]:
+    out = []
+    for s in items or ():
+        try:
+            r = s if isinstance(s, Rect) else Rect(*s) if isinstance(s, (tuple, list)) else \
+                Rect(getattr(s, "x"), getattr(s, "y"), getattr(s, "width"), getattr(s, "height"))
+        except Exception:
+            continue
+        if r.ok():
+            out.append(r)
+    return out
+
+
+def _clamp(v: float, lo: float, hi: float) -> float:
+    return lo if hi < lo else max(lo, min(v, hi))
+
+
+def _best(screens: list[Rect], r: Rect) -> Rect | None:
+    """和 r 重叠面积最大的屏（没有重叠 → None；一样大取先列出的）。"""
+    best, area = None, 0.0
+    for s in screens:
+        a = s.overlap(r)
+        if a > area:
+            best, area = s, a
+    return best
+
+
+def _corner(s: Rect, w: float, h: float, m: float, corner: str) -> tuple[int, int]:
+    if s.w < w + 2 * m or s.h < h + 2 * m:          # 极小屏：放不下留白，左上角对齐屏的左上（不变式的唯一例外）
+        return int(s.x), int(s.y)
+    right, bottom = "right" in corner, "bottom" in corner
+    x = s.right - w - m if right else s.x + m
+    y = s.bottom - h - m if bottom else s.y + m
+    return int(x), int(y)
+
+
+def client_usable(c: Rect | None, screens: list[Rect]) -> Rect | None:
+    """客户端矩形能不能拿来贴边：有效、和某块屏重叠、不是铺满整块屏（全屏 / 最大化到整屏）。"""
+    if c is None or not c.ok():
+        return None
+    s = _best(screens, c)
+    if s is None:
+        return None
+    if c.x <= s.x and c.y <= s.y and c.right >= s.right and c.bottom >= s.bottom:
+        return None
+    return c
+
+
+def place(w: float, h: float, screens, client=None, remembered=None, *, gap: float = GAP, margin: float = MARGIN,
+          corner: str = CORNER) -> tuple[int, int] | None:
+    """小窗左上角（逻辑坐标）；None = 交给 pywebview 居中（取屏失败 / 数据不对）。
+
+    screens：此刻存在的每块屏的**工作区**（去掉任务栏 / 菜单栏 / 程序坞），主屏放第一个；client：客户端矩形或 None；
+    remembered：记住的左上角 (x, y) 或 None。顺序（SCOPE §3 + PM RULING-prD1 第 2 / 3 条）：
+    1. 记住的位置（屏幕绝对坐标）：和它重叠最多的屏 → 夹进那块屏（留 margin）；一块都不重叠（那块屏断开了 / 分辨率变了）→ 丢掉，往下走。
+    2. 贴客户端右侧外面：客户端所在的屏（重叠最多）放得下就用；y 和客户端上沿对齐、夹进屏内。
+    3. 贴客户端左侧外面：同上。
+    4. 屏幕角（常量 CORNER，默认右上）：客户端所在的屏；拿不到客户端 → 主屏。
+    不变式：结果矩形完全在某块此刻存在的屏的工作区内（极小屏除外：左上角对齐屏的左上）。"""
+    try:
+        w, h = float(w), float(h)
+        scr = _rects(screens)
+        if not scr or not (w > 0 and h > 0):
+            return None
+        m = float(margin)
+        if remembered is not None:
+            px, py = remembered
+            if isinstance(px, (int, float)) and isinstance(py, (int, float)) and not isinstance(px, bool) \
+                    and not isinstance(py, bool) and px == px and py == py:
+                s = _best(scr, Rect(px, py, w, h))
+                if s is not None:
+                    if s.w < w + 2 * m or s.h < h + 2 * m:
+                        return _corner(s, w, h, m, "top-left")
+                    return int(_clamp(px, s.x + m, s.right - w - m)), int(_clamp(py, s.y + m, s.bottom - h - m))
+        cl = _rects([client]) if client is not None else []
+        c = client_usable(cl[0] if cl else None, scr)
+        s = _best(scr, c) if c is not None else scr[0]
+        if c is not None and s.w >= w + 2 * m and s.h >= h + 2 * m:
+            y = _clamp(c.y, s.y + m, s.bottom - h - m)
+            x = c.right + gap
+            if x >= s.x + m and x + w <= s.right - m:
+                return int(x), int(y)
+            x = c.x - gap - w
+            if x >= s.x + m and x + w <= s.right - m:
+                return int(x), int(y)
+        return _corner(s, w, h, m, corner if corner in CORNERS else CORNER)
+    except Exception:
+        log.debug("计算小窗位置失败", exc_info=True)
+        return None
+
+
+# ---------------------------------------------------------------- 坐标换算（纯函数，单元测试覆盖）
+def from_native(r: Rect, scale: float) -> Rect:
+    """Windows：本进程原生坐标（系统 DPI 下的像素）→ pywebview 逻辑坐标。"""
+    k = scale if scale and scale > 0 else 1.0
+    return Rect(r.x / k, r.y / k, r.w / k, r.h / k)
+
+
+def mac_flip(x: float, y: float, w: float, h: float, main_h: float) -> Rect:
+    """Mac：Cocoa（主屏左下原点、y 向上）→ 逻辑坐标（主屏左上原点、y 向下）。"""
+    return Rect(x, main_h - (y + h), w, h)
+
+
+def win_scale() -> float:
+    """Windows 上 pywebview 的坐标缩放系数 = 系统 DPI / 96（pywebview < 6 不缩放 → 1）。"""
+    if sys.platform != "win32":
+        return 1.0
+    try:
+        from webview.screen import Screen
+        if not hasattr(Screen, "physical_x"):
+            return 1.0
+    except Exception:
+        return 1.0
+    try:
+        from ctypes import windll
+        try:
+            dpi = windll.user32.GetDpiForSystem()
+        except AttributeError:                      # Windows 10 1607 之前
+            hdc = windll.user32.GetDC(0)
+            dpi = windll.gdi32.GetDeviceCaps(hdc, 88)   # LOGPIXELSX
+            windll.user32.ReleaseDC(0, hdc)
+        return (dpi or 96) / 96.0
+    except Exception:
+        return 1.0
+
+
+def _win_work_areas() -> list[Rect]:
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+
+    class MONITORINFO(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+    out: list[tuple[bool, Rect]] = []
+    proc_t = ctypes.WINFUNCTYPE(ctypes.c_int, wintypes.HMONITOR, wintypes.HDC, ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
+
+    def cb(hmon, _hdc, _rc, _lp):
+        mi = MONITORINFO()
+        mi.cbSize = ctypes.sizeof(MONITORINFO)
+        if user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+            r = mi.rcWork
+            out.append((bool(mi.dwFlags & 1), Rect(r.left, r.top, r.right - r.left, r.bottom - r.top)))
+        return 1
+    user32.EnumDisplayMonitors(None, None, proc_t(cb), 0)
+    k = win_scale()
+    out.sort(key=lambda t: not t[0])                  # MONITORINFOF_PRIMARY 放第一个
+    return [from_native(r, k) for _p, r in out]
+
+
+def _mac_work_areas() -> list[Rect]:
+    import AppKit
+    scr = list(AppKit.NSScreen.screens() or [])
+    if not scr:
+        return []
+    main_h = scr[0].frame().size.height             # screens()[0] = 带菜单栏的主屏，原点 (0, 0)
+    out = []
+    for s in scr:
+        v = s.visibleFrame()
+        out.append(mac_flip(v.origin.x, v.origin.y, v.size.width, v.size.height, main_h))
+    return out
+
+
+def work_areas() -> list[Rect]:
+    """此刻每块屏的工作区（逻辑坐标，主屏第一个）。取不到 → []。"""
+    try:
+        if sys.platform == "win32":
+            return _win_work_areas()
+        if sys.platform == "darwin":
+            return _mac_work_areas()
+    except Exception:
+        log.debug("读取屏幕工作区失败", exc_info=True)
+    return []
+
+
+def webview_screens() -> list[Rect]:
+    """pywebview 给的整屏（不扣任务栏）。Mac 上它是 Cocoa 坐标（左下原点），翻成逻辑坐标。"""
+    try:
+        import webview
+        scr = _rects(list(getattr(webview, "screens", None) or []))
+    except Exception:
+        return []
+    if sys.platform == "darwin" and scr:
+        main_h = scr[0].h
+        scr = [mac_flip(s.x, s.y, s.w, s.h, main_h) for s in scr]
+    return scr
+
+
+WIN_CLIENT_CLASS = "RCLIENT"                       # LeagueClientUx.exe 的渲染窗口类名
+MAC_CLIENT_OWNERS = ("LeagueClientUx", "LeagueClient")
+
+
+def _win_client_rect() -> Rect | None:
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    hwnd = user32.FindWindowW(WIN_CLIENT_CLASS, None)
+    if not hwnd or not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
+        return None
+    rc = wintypes.RECT()
+    if not user32.GetWindowRect(hwnd, ctypes.byref(rc)):
+        return None
+    return from_native(Rect(rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top), win_scale())
+
+
+def mac_pick_client(infos) -> Rect | None:
+    """从 CGWindowListCopyWindowInfo 的结果里挑客户端窗口：属主是客户端进程、layer 0、面积最大。只读 bounds / owner，不读标题
+    （读标题才要「屏幕录制」权限）。纯函数，测试直接喂字典。"""
+    best, area = None, 0.0
+    for d in infos or ():
+        try:
+            owner = str(d.get("kCGWindowOwnerName") or "")
+            if not owner.startswith(MAC_CLIENT_OWNERS) or int(d.get("kCGWindowLayer", 0) or 0) != 0:
+                continue
+            b = d.get("kCGWindowBounds") or {}
+            r = Rect(float(b.get("X", 0)), float(b.get("Y", 0)), float(b.get("Width", 0)), float(b.get("Height", 0)))
+        except Exception:
+            continue
+        if r.ok() and r.w * r.h > area and r.w >= 400 and r.h >= 300:      # 小于 400×300 的是弹出层 / 托盘，不是主窗口
+            best, area = r, r.w * r.h
+    return best
+
+
+def _mac_client_rect() -> Rect | None:
+    import Quartz
+    infos = Quartz.CGWindowListCopyWindowInfo(
+        Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements, Quartz.kCGNullWindowID)
+    return mac_pick_client([dict(d) for d in (infos or [])])
+
+
+def client_rect() -> Rect | None:
+    """英雄联盟客户端窗口（逻辑坐标）；没开 / 最小化 / 取不到 → None。"""
+    try:
+        if sys.platform == "win32":
+            return _win_client_rect()
+        if sys.platform == "darwin":
+            return _mac_client_rect()
+    except Exception:
+        log.debug("读取客户端窗口位置失败", exc_info=True)
+    return None
+
+
+def opacity_from(g: dict, key: str, default: float = 0.85, lo: float = 0.4) -> float:
+    """小窗不透明度设置（{KEY}_opacity，lo–1）。"""
+    try:
+        v = float(g.get(key, default) or default)
+    except (TypeError, ValueError):
+        v = default
+    return round(max(lo, min(1.0, v)), 2)
+
+
+# ---------------------------------------------------------------- 窗口生命周期
+class MiniWindow:
+    """一个小窗。线程规则（2.2.1 review r1 #1、tester r1 P1，照搬战报小窗）：
+    - evaluate_js 一律丢到守护线程、页面 loaded 之前不发（pywebview 会同步等 loaded）；上一次还没返回时只留最新一条（`_js` 合并）。
+    - open / close / hide 都 `_gen += 1`；正在建的窗口建好发现 gen 变了就销毁（BP 开始时窗口正在建，不会挂在 BP 上）。
+    - close(why)：页面先播退场，EXIT_MS[why] + 0.3 秒后兜底销毁；hide()：立即销毁。隐藏 = 销毁窗口（不留隐藏的 WebView 进程，页面的计时器自然停）。
+    - 所有后台工作（推送、计时）只挂在 `watch()` 上：循环条件是窗口还活着（gen 没变）；关掉 / 隐藏时第一件事就让它退出。"""
+
+    KEY = ""                     # 设置键前缀：{KEY}_x / {KEY}_y（位置记忆，屏幕绝对坐标）、{KEY}_opacity（OPACITY_SETTING 时）
+    TITLE = "Seamstress"
+    PAGE = ""                    # ui/ 下的页面
+    SIZE = (304, 368)            # 逻辑像素；固定，不随内容改（pywebview 的 resize 在三个平台上表现不一）
+    EXIT_MS: dict = {}           # why -> 页面退场秒数
+    MARGIN = MARGIN
+    ANCHOR_CLIENT = True         # 没有记住的位置时贴客户端（False = 交给 pywebview 居中）
+    WORK_AREA = True             # True = 用工作区（扣任务栏 / 菜单栏）；False = pywebview 的整屏
+    ON_TOP = True                # 置顶
+    TRANSPARENT = True
+    OPACITY_SETTING = False      # True = 页面不透明度读 {KEY}_opacity；False = 固定不透明
+    LOG_NAME = "小窗"
+    CLOSE_JS = "miniClose"       # 页面上的退场函数：window.<CLOSE_JS>(why)
+
+    def __init__(self, app):
+        self.app = app
+        self.win = None
+        self.lock = threading.RLock()
+        self.closing = ""                      # "" / 退场原因
+        self._gen = 0
+        self._loaded = False
+        self._move_timer: threading.Timer | None = None
+        self._js_busy = False                  # 有一条 evaluate_js 在路上
+        self._js_next: str | None = None       # 路上那条回来之前又来的（只留最新的）
+        self.screens_fn = None                 # 测试 / 平台注入：() -> [Rect]
+        self.client_fn = None                  # () -> Rect | None
+        self.js_count = 0                      # 实际发出去的 evaluate_js 次数（测试 / 性能量）
+
+    # ---- 设置 ----
+    @property
+    def g(self) -> dict:
+        return self.app.cfg.general
+
+    def opacity(self) -> float:
+        return opacity_from(self.g, f"{self.KEY}_opacity") if self.OPACITY_SETTING else 1.0
+
+    def available(self) -> bool:
+        if getattr(self.app, "browser_mode", False) or not getattr(self.app, "window_ok", False):
+            return False
+        try:
+            import webview  # noqa: F401
+            return True
+        except Exception:
+            return False
+
+    @property
+    def visible(self) -> bool:
+        return self.win is not None
+
+    def alive(self, gen: int) -> bool:
+        """gen 这一代窗口还在（没被关 / 隐藏 / 换掉）。watch 循环和计时都只认它。"""
+        return gen == self._gen
+
+    # ---- 钩子（子类覆盖） ----
+    def on_shown(self) -> None:
+        """「显示时」：窗口建好（还没加载完页面）。"""
+
+    def on_loaded(self) -> None:
+        """页面加载完（evaluate_js 从这时起才发）。"""
+
+    def on_hidden(self, why: str) -> None:
+        """「隐藏时」：窗口已经没了（退场完 / 立即隐藏 / 被系统关掉）。基类不碰子类的内容，要清缓存、停动图在这里做。"""
+
+    # ---- 位置 ----
+    def remembered(self) -> tuple | None:
+        x, y = self.g.get(f"{self.KEY}_x"), self.g.get(f"{self.KEY}_y")
+        if isinstance(x, (int, float)) and isinstance(y, (int, float)) and not isinstance(x, bool) and not isinstance(y, bool):
+            return int(x), int(y)
+        return None
+
+    def _screens(self) -> list[Rect]:
+        if self.screens_fn is not None:
+            return list(self.screens_fn() or [])
+        if self.WORK_AREA:
+            return work_areas() or webview_screens()
+        return webview_screens()
+
+    def _client(self):
+        if not self.ANCHOR_CLIENT:
+            return None
+        return (self.client_fn or client_rect)()
+
+    def _place(self, w: int, h: int) -> tuple[int | None, int | None]:
+        p = self.remembered()
+        if p is None and not self.ANCHOR_CLIENT:
+            return None, None
+        try:
+            xy = place(w, h, self._screens(), self._client(), p, margin=self.MARGIN)
+        except Exception:
+            log.debug("读取屏幕大小失败", exc_info=True)
+            xy = None
+        return xy if xy is not None else (None, None)
+
+    def reset_position(self) -> None:
+        try:
+            config_mod.save_settings(self.app.cfg, {f"{self.KEY}_x": None, f"{self.KEY}_y": None}, None)
+        except Exception:
+            log.debug("清除小窗位置失败", exc_info=True)
+
+    # ---- 建 / 关 ----
+    def url(self) -> str:
+        return self.app.url + self.PAGE
+
+    def _create_kwargs(self, w: int, h: int, x, y) -> dict:
+        kw = dict(width=w, height=h, x=x, y=y, resizable=False, frameless=True, easy_drag=True, on_top=self.ON_TOP,
+                  focus=False, transparent=self.TRANSPARENT, background_color="#000000", shadow=False)
+        if sys.platform == "darwin" and x is not None:
+            try:                                       # 见模块注释：Mac 上 x / y 相对 screen= 那块屏；传主屏 = 全局坐标
+                import webview
+                if webview.screens:
+                    kw["screen"] = webview.screens[0]
+            except Exception:
+                pass
+        return kw
+
+    def _open(self, gen: int, size: tuple[int, int] | None = None) -> bool:
+        """建窗口（调用方已经 _gen += 1 并把 gen 传进来）。建好之前 gen 变了 → 销毁。"""
+        if not self.available():
+            log.info("%s：窗口组件不可用，跳过", self.LOG_NAME)
+            return False
+        import webview
+        w, h = size or self.SIZE
+        x, y = self._place(w, h)
+        try:
+            win = webview.create_window(self.TITLE, self.url(), **self._create_kwargs(w, h, x, y))
+        except Exception:
+            log.exception("%s创建失败", self.LOG_NAME)
+            return False
+        with self.lock:
+            stale = gen != self._gen
+            if not stale:
+                self.win, self._loaded, self.closing = win, False, ""
+                self._js_busy, self._js_next = False, None
+        if stale:
+            self._destroy(win)
+            return False
+        try:
+            win.events.loaded += self._on_loaded
+            win.events.moved += self._on_moved
+            win.events.closed += lambda *a: self._on_closed(win)
+        except Exception:
+            pass
+        self.on_shown()
+        return True
+
+    def close(self, why: str = "user") -> None:
+        """页面先播退场，后端过一会儿兜底销毁。幂等；窗口还没建好时作废正在建的那个。"""
+        with self.lock:
+            if self.closing:
+                return
+            if self.win is None:
+                self._gen += 1
+                return
+            self.closing = why
+            gen = self._gen
+        self._js(f"window.{self.CLOSE_JS} && window.{self.CLOSE_JS}({why!r})", force=True)
+        t = threading.Timer(self.EXIT_MS.get(why, 0.22) + 0.3, self._finish, (gen,))
+        t.daemon = True
+        t.start()
+
+    def _finish(self, gen: int) -> None:
+        with self.lock:
+            if gen != self._gen:
+                return
+            self._gen += 1                             # 关掉之后 watch 循环立刻退出
+            w, self.win = self.win, None
+            why, self.closing = self.closing, ""
+        if w is not None:
+            self._destroy(w)
+            log.info("%s已关闭", self.LOG_NAME)
+        self.on_hidden(why or "closed")
+
+    def hide(self) -> None:
+        """立即关（退出程序 / 关掉设置）。"""
+        with self.lock:
+            self._gen += 1
+            w, self.win = self.win, None
+            self.closing = ""
+        if w is not None:
+            self._destroy(w)
+        self.on_hidden("hide")
+
+    @staticmethod
+    def _destroy(w) -> None:
+        try:
+            w.destroy()
+        except Exception:
+            pass
+
+    def _on_closed(self, win) -> None:
+        with self.lock:
+            if self.win is not win:
+                return
+            self._gen += 1
+            self.win, self.closing = None, ""
+        self.on_hidden("closed")
+
+    def _on_loaded(self, *a):
+        self._loaded = True
+        self.apply_native()
+        self.on_loaded()
+
+    def _on_moved(self, x, y, *a):
+        """拖动时会连续触发：停下来 1 秒后再存（屏幕绝对坐标）。"""
+        x, y = self._native_pos(x, y)
+        if self._move_timer:
+            self._move_timer.cancel()
+
+        def save():
+            try:
+                config_mod.save_settings(self.app.cfg, {f"{self.KEY}_x": int(x), f"{self.KEY}_y": int(y)}, None)
+            except Exception:
+                log.debug("保存小窗位置失败", exc_info=True)
+        self._move_timer = threading.Timer(MOVE_SAVE_SECS, save)
+        self._move_timer.daemon = True
+        self._move_timer.start()
+
+    def _native_pos(self, x, y):
+        """Mac：moved 事件的 y 按窗口所在屏的高度算（副屏上不是全局坐标）→ 改读原生 frame 换算（见模块注释）。"""
+        if sys.platform != "darwin":
+            return x, y
+        try:
+            import AppKit
+            f = self.win.native.frame()                # pywebview cocoa：native = NSWindow
+            main_h = AppKit.NSScreen.screens()[0].frame().size.height
+            r = mac_flip(f.origin.x, f.origin.y, f.size.width, f.size.height, main_h)
+            return r.x, r.y
+        except Exception:
+            return x, y
+
+    # ---- 页面调用 ----
+    def _js(self, code: str, force: bool = False) -> bool:
+        """不等结果、不占调用线程（evaluate_js 在 WebView2 上会同步等页面返回）。页面还没加载完就不发（它加载后自己会取一次）。
+        合并：上一条还在路上时只记下最新一条，回来后再发（防止 WebView2 卡住时线程越堆越多）。force = 退场通知，不被合并吃掉。"""
+        with self.lock:
+            w = self.win
+            if w is None or not self._loaded:
+                return False
+            if self._js_busy and not force:
+                self._js_next = code
+                return True
+            if not force:
+                self._js_busy = True
+            gen = self._gen
+
+        def run(c):
+            while True:
+                try:
+                    self.js_count += 1
+                    w.evaluate_js(c)
+                except Exception:
+                    log.debug("%s evaluate_js 失败", self.LOG_NAME, exc_info=True)
+                if force:
+                    return
+                with self.lock:
+                    c, self._js_next = self._js_next, None
+                    if c is None or gen != self._gen or self.win is not w:
+                        self._js_busy = False
+                        return
+        threading.Thread(target=run, args=(code,), daemon=True, name=f"mini-{self.KEY}-js").start()
+        return True
+
+    # ---- 后台循环 ----
+    def watch(self, fn, every: float, gen: int | None = None, name: str = "watch", wake: threading.Event | None = None):
+        """后台循环：每 every 秒（或 wake 被置位时）调一次 fn()；fn 返回数字 = 下一次最多等几秒。gen 变了（窗口关了 / 隐藏了 / 换了）立即退出。"""
+        gen = self._gen if gen is None else gen
+
+        def loop():
+            wait = every
+            while self.alive(gen):
+                if wake is not None:
+                    wake.wait(max(0.0, wait))
+                    wake.clear()
+                else:
+                    time.sleep(max(0.0, wait))
+                if not self.alive(gen):
+                    return
+                try:
+                    r = fn()
+                except Exception:
+                    log.debug("%s 后台循环出错", self.LOG_NAME, exc_info=True)
+                    r = None
+                wait = min(every, r) if isinstance(r, (int, float)) and r >= 0 else every
+        t = threading.Thread(target=loop, daemon=True, name=f"mini-{self.KEY}-{name}")
+        t.start()
+        return t
+
+    # ---- 原生属性 ----
+    def apply_native(self) -> None:
+        """不穿透鼠标（小窗要能点）；Mac：客户端全屏时也显示在上面。"""
+        w = self.win
+        if w is None:
+            return
+        try:
+            native = w.native
+            if sys.platform == "win32":
+                from ctypes import windll
+                hwnd = native.Handle.ToInt32()
+                GWL_EXSTYLE, WS_EX_TRANSPARENT = -20, 0x20
+                ex = windll.user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+                windll.user32.SetWindowLongW(hwnd, GWL_EXSTYLE, ex & ~WS_EX_TRANSPARENT)
+            elif sys.platform == "darwin":
+                from PyObjCTools import AppHelper
+
+                def apply():
+                    native.setIgnoresMouseEvents_(False)
+                    native.setCollectionBehavior_((1 << 0) | (1 << 8))   # CanJoinAllSpaces | FullScreenAuxiliary
+                AppHelper.callAfter(apply)
+        except Exception:
+            log.warning("设置%s窗口属性失败", self.LOG_NAME, exc_info=True)
+
+    # 兼容旧名
+    def apply_clickthrough(self) -> None:
+        self.apply_native()
