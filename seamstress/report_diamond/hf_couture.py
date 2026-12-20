@@ -292,7 +292,7 @@ def build(cv, w: float, h: float, tok: dict, lose: bool):
                         _tape_draw(cv, c2.im, c2.origin(), slot, tok, lose, x)
                         out.append(c2.export(scale))
         else:                                              # 呼应：旗轻轻鼓一下，星张开
-            b_ = core.bump(p, 0, 1)
+            b_ = core.swell(p)
             c = stage.cut()
             Lc = c.layer()
             _flag(Lc, g, cols, .35 * b_)

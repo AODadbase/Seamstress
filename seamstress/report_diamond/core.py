@@ -79,13 +79,17 @@ PANEL_X = (FW + 1 / 3, COL_R + 6.0)                 # 主角行的面（铭牌 /
 GOLD_NEAR = {"de": .15, "hue": 40.0}
 # 标志性瞬间（动图）：gap = 字标扫完之后停多久再播；tail = 播完之后这一段至少还剩多久；echo_n = 呼应几帧；row_n = 雷达轮到
 # 某个持有者时他那一行的小动效几帧（≤ 6）。主瞬间约 2 秒（第四轮：0.96 秒在 291 px 下看不见）——预算花在时长和幅度上，
-# 不花在帧率上：tiers = 体积超限时依次降到的档，m = 主瞬间几帧、step = 每帧 ms（各档 m × step 都 ≈ 2 秒，只是帧越来越疏）、
+# 不花在帧率上：tiers = 体积超限时依次降到的档，m = 主瞬间几帧、step = 每帧 ms（前几档 m × step 都 ≈ 2 秒，只是帧越来越疏）、
 # echo = 呼应（"owner" = 只在雷达转回第一名之前；"every" = 每次换人之前）、rows = 播不播行内小动效；None = 整个不播，卡停在
-# 落定状态。rich = 预算 ≥ rich_at 字节时最前面多的一档（25 帧 × 80 ms + 每次换人都呼应 + 行内小动效；一圈 ≥ 4 次事件）。
+# 落定状态。不播之前的最后一档是同一个动作的 1.2 秒版（6 帧 × 200 ms，第五轮加）：2 秒的版本再减帧，每帧走的距离就比动的
+# 那一段还长、读成几下闪（test_moment_travel_is_continuous），所以这一档减的是时长；帧数比 8 帧那一档再少四分之一，字节约
+# 少 16 %——放不下 8 帧的卡里有一部分放得下它，比整个不播强。
+# rich = 预算 ≥ rich_at 字节时最前面多的一档（25 帧 × 80 ms + 每次换人都呼应 + 行内小动效；一圈 ≥ 4 次事件）。
 # pad = 每帧切块四周多带的 u
 SIG = {"gap": 900, "tail": 400, "echo_n": 6, "row_n": 5,
        "tiers": ({"m": 16, "step": 120, "echo": "owner", "rows": True}, {"m": 16, "step": 120, "echo": None, "rows": False},
-                 {"m": 12, "step": 160, "echo": None, "rows": False}, {"m": 8, "step": 240, "echo": None, "rows": False}, None),
+                 {"m": 12, "step": 160, "echo": None, "rows": False}, {"m": 8, "step": 240, "echo": None, "rows": False},
+                 {"m": 6, "step": 200, "echo": None, "rows": False}, None),
        "rich": {"m": 25, "step": 80, "echo": "every", "rows": True}, "rich_at": 3 * 512 * 1024, "pad": 2}
 
 
@@ -130,6 +134,15 @@ def span(p: float, a: float, b: float) -> float:
 def bump(p: float, a: float, b: float) -> float:
     """p 在 [a, b] 里从 0 涨到 1 再落回 0（两头速度为 0）。"""
     return math.sin(math.pi * span(p, a, b)) ** 2
+
+
+def swell(p: float) -> float:
+    """呼应的幅度：从 0 起、到 0 止，而且起止那两帧贴着 0（sin⁴：两头的速度和加速度都是 0）。呼应只有 SIG["echo_n"] 帧，
+    用 bump（sin²）时第一帧已经是峰值的两成，细的东西（绳、旗边）挪这么多就整条都变了，看上去是「跳」进去的。"""
+    return math.sin(math.pi * max(0.0, min(1.0, p))) ** SWELL_EXP
+
+
+SWELL_EXP = 4
 
 
 def spring(t: float, k: float = 2.5, damp: float = 4.0) -> float:

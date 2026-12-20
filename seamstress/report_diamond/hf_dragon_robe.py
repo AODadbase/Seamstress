@@ -3,7 +3,7 @@
 一套纹样语言贯穿整张卡：鳞 / 弧 / 海水。页眉下沿是一排鳞弧，分栏线顶上垂一枚如意头；主角行左端是一方镶边的补子（名次
 在里面，脚下一小段海水、两个浪头），评分条是一排鳞；卡底是海水江崖的下摆——一条 45° 的立水，上面几组大小不等的卷头浪
 （越靠近山石越密越大），右栏底下一座层叠的山石（古铜的受光面、石青的背光面），浪拍在山脚。
-瞬间（约 2 秒）：补子里的浪先起一下 → 一道涌浪顺着下摆推向山石（水面鼓起一个包、水下一团浅色，骑在上面的浪头一组组
+瞬间（约 2 秒）：一道涌浪从下摆左端起来、顺着下摆推向山石（水面鼓起一个包、水下一团浅色，骑在上面的浪头一组组
 抬起来）→ 拍上山脚，山石两侧的浪立起来再落回去。"""
 from __future__ import annotations
 
@@ -294,7 +294,7 @@ def _waves(cv, img, origin: tuple, g: dict, pal: dict, lift=None, only: tuple | 
         L.commit()
 
 
-def _badge(cv, img, origin: tuple, slot: dict, tok: dict, lose: bool, pal: dict, surge: float = 0.0) -> None:
+def _badge(cv, img, origin: tuple, slot: dict, tok: dict, lose: bool, pal: dict) -> None:
     """补子：一方镶古铜边的缎地，金色的名次，脚下一小段海水——立水（和下摆同一组条纹）上卷起两个浪头，一大一小，朝着
     名次卷。贯穿线从这里起头：补子里的海水 → 卡底的下摆 → 山石。"""
     x0, y0 = BADGE["x0"], slot["y"] + BADGE["top"]
@@ -321,10 +321,14 @@ def _badge(cv, img, origin: tuple, slot: dict, tok: dict, lose: bool, pal: dict,
     cols = {"body": pal["k1"], "rim": pal["c4"], "rib": pal["k2"]}
     Lc = Layer(img, cv.k, (x0 + e, wy - 8, x1 - e, wy + .5), origin)
     for dx, hh, flip in BADGE["curl"]:
-        art.curl(Lc, x0 + e + dx, wy + .3, hh, cols, flip=flip, rise=1 + .3 * surge, keep=False)
+        art.curl(Lc, x0 + e + dx, wy + .3, hh, cols, flip=flip, keep=False)
     Lc.fill(core.rect(x0, wy - 1 / 3, x1, wy + 1 / 3), pal["k2"], 1.0, False)
     Lc.commit()
     core.text_on(img, cv, origin, (x0 + x1) / 2 - .3, y0 + BADGE["num"], str(slot["row"]["rank"]), 21, GOLD)
+
+
+# 主瞬间的进度怎么分：涌浪走完下摆用 swell 这一段；浪头到山脚（涌浪走到 78 %）时开始拍岸（hit），山石另一侧晚一点（late）
+MOMENT = {"swell": (0.0, .66), "hit": .515, "late": .58}
 
 
 def _crash(t: float) -> float:
@@ -342,11 +346,9 @@ def build(cv, w: float, h: float, tok: dict, lose: bool):
         core.state(cv, "hem_low")
     if slot is None:
         core.state(cv, "no_hero")
-    # 先后：补子 → 山石 → 立水 → 浪头。动图里每一块从「还没有浪头」的底上重画（补子整块重画）
-    st_badge = st_sea = None
+    # 先后：补子 → 山石 → 立水 → 浪头。动图里下摆的每一段从「还没有浪头」的底上重画；补子不动（见 patches）
+    st_sea = None
     if slot is not None:
-        bx = (BADGE["x0"], slot["y"] + BADGE["top"], BADGE["x0"] + BADGE["size"], slot["y"] + BADGE["top"] + BADGE["size"])
-        st_badge = core.Stage(cv, bx, h)
         _badge(cv, cv.img, (0, 0), slot, tok, lose, pal)
     _hem(cv, cv.img, (0, 0), g, pal)
     if g["groups"]:
@@ -392,13 +394,13 @@ def build(cv, w: float, h: float, tok: dict, lose: bool):
     def patches(kind: str, p: float, scale: int) -> list:
         out = []
         if kind == "m":
-            # 补子里的浪先起一下 → 一道涌浪顺着下摆推向山石 → 拍上山脚、落回去。补子和下摆一头一尾隔着整张卡：两处不同时动
-            # （同一帧里改到的两块离得远，动图那一帧的矩形就是整张卡，光是中间没变的像素就要几 KB）
-            surge = core.bump(p, 0, .17)
-            t = core.span(p, .14, .68)
+            # 一道涌浪从下摆左端起来、顺着下摆推向山石 → 拍上山脚、落回去。第四轮开头还有 0.4 秒「补子里的浪先起一下」：
+            # 补子在 291 px 宽的缩略图里只有 10 px 见方，里面的浪头抬三成不到 1 px，量出来是峰值的 2 %——看不见，第五轮去掉；
+            # 省下的时间给了涌浪（走得慢一点：每帧走的距离更短，帧最疏的那一档也还连得上）和拍岸落回去的那一段
+            t = core.span(p, *MOMENT["swell"])
             sx = xa + (xb - xa) * t if 0 < t < 1 else None
             amt = core.ease(min(1.0, t / .12, (1 - t) / .1)) if sx is not None else 0.0    # 涌浪缓缓起、缓缓并进拍岸的那一下
-            hit, late = _crash(core.span(p, .56, 1.0)), _crash(core.span(p, .62, 1.0))
+            hit, late = _crash(core.span(p, MOMENT["hit"], 1.0)), _crash(core.span(p, MOMENT["late"], 1.0))
 
             def lift(grp, c):
                 xc = c["x"] + c["h"] * .75
@@ -407,16 +409,12 @@ def build(cv, w: float, h: float, tok: dict, lose: bool):
                     return max(a * .4, hit if xc < cx else late * .85)
                 return a
         else:                                              # 呼应：山脚的浪再拍一下（小一号）
-            surge, sx, amt, hit = 0.0, None, 0.0, .45 * core.bump(p, 0, 1)
+            sx, amt, hit = None, 0.0, .45 * core.swell(p)
 
             def lift(grp, c):
                 return hit if grp["rock"] else 0.0
         if st_sea is not None:
             sea(out, scale, lift, sx, amt, hit)
-        if st_badge is not None and surge > .004:
-            c = st_badge.cut()
-            _badge(cv, c.im, c.origin(), slot, tok, lose, pal, surge)
-            out.append(c.export(scale))
         return out
     return patches
 

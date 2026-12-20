@@ -1309,9 +1309,14 @@ def test_sig_plan_timeline():
     only_rows = core.moment("hf_couture", lambda *a: [], rows=(2,), main=False)
     assert charts._sig_events(charts.sig_plan(plan, core.SIG["rich"], only_rows, [0, 1, 2, 3, 4])) == {"m": 0, "e": 0, "r": 1}
     assert core.SIG["rich_at"] == 3 * 512 * 1024
-    # 第四轮：主瞬间约 2 秒，每一档都是（体积不够时减的是帧数，不是时长）；放宽预算的那一档不比默认档帧率高出一倍去
-    for c in (core.SIG["rich"],) + tuple(c for c in core.SIG["tiers"] if c):
+    # 第四轮：主瞬间约 2 秒（体积不够时先减帧数，不减时长）；放宽预算的那一档不比默认档帧率高出一倍去。
+    # 第五轮：不播之前多一档 1.2 秒的（只有这最后一档短；再往下才是不播）
+    live = tuple(c for c in core.SIG["tiers"] if c)
+    for c in (core.SIG["rich"],) + live[:-1]:
         assert 1800 <= c["m"] * c["step"] <= 2100, c
+    assert live[-1]["m"] * live[-1]["step"] == 1200 and live[-1]["m"] < live[-2]["m"] and not live[-1]["echo"]
+    assert [c["m"] for c in live] == sorted((c["m"] for c in live), reverse=True)
+    for c in (core.SIG["rich"],) + live:
         assert core.SIG["gap"] + c["m"] * c["step"] + core.SIG["tail"] <= 3800
     assert core.SIG["rich"]["step"] >= 80 and core.SIG["tiers"][-1] is None
 
@@ -1333,6 +1338,54 @@ def test_moment_starts_and_ends_on_the_settled_card(tid):
     assert mid >= 300
     assert moved("m", .001) <= mid * .04 and moved("m", .999) <= mid * .04
     assert moved("e", .001) <= 12 and moved("e", .999) <= 12 and moved("e", .5) >= 60
+
+
+@pytest.mark.parametrize("tid", DIAMOND)
+def test_echo_swells_from_zero(tid):
+    """第四轮量出来呼应的第一帧已经是峰值的 29–67 %（TEST3 非阻塞 8）：幅度曲线换成 core.swell（sin⁴），起止那两帧贴着 0。
+    量法：这一帧和落定帧相差的总量（逐像素差的和）÷ 峰值那一帧的。"""
+    s = shot(tid)
+    cv = s["cv"]
+    out = cv.img.convert("RGB").resize((round(cv.w * 3), round(cv.h * 3)), Image.LANCZOS)
+
+    def amount(p):
+        tot = 0
+        for (x, y), im in cv.sig.patches("e", p, 3):
+            h = ImageChops.difference(im.convert("RGB"), out.crop((x, y, x + im.width, y + im.height))).convert("L").histogram()
+            tot += sum(i * c for i, c in enumerate(h))
+        return tot
+    n = core.SIG["echo_n"]
+    got = [amount(q / (n + 1)) for q in range(1, n + 1)]
+    peak = max(got)
+    assert peak > 0 and got[0] <= peak * .25 and got[-1] <= peak * .25, got
+    assert got[0] < got[1] < got[2] and got[-1] < got[-2] < got[-3], got           # 一帧比一帧大地起来、一帧比一帧小地落回去
+    assert core.swell(0) == 0 and core.swell(1) < 1e-12 and abs(core.swell(.5) - 1) < 1e-12
+    assert core.swell(1 / (n + 1)) < .05 < core.bump(1 / (n + 1), 0, 1)
+
+
+def test_dragon_moment_has_no_invisible_opening():
+    """第四轮：远古之怒主瞬间开头 0.4 秒只有补子里的浪抬一下，291 px 宽里看不见（峰值的 2 %）。第五轮去掉：瞬间从涌浪开始，
+    默认档前 4 帧里就有帧在 291 px 宽里改到 ≥ 100 个像素；补子在整个瞬间里不动。"""
+    got = _moved_frames("hf_dragon_robe", core.SIG["tiers"][0]["m"])
+    assert max(b for _a, b in got[:4]) >= 100, got
+    assert got[1][0] >= .2 * max(a for a, _b in got), got
+    s = shot("hf_dragon_robe")
+    cv = s["cv"]
+    b = hf_dragon_robe.BADGE
+    y0 = cv.hero_slot["y"] + b["top"]
+    box = (b["x0"] * 3, y0 * 3, (b["x0"] + b["size"]) * 3, (y0 + b["size"]) * 3)
+    for p in (.05, .1, .5, .9):
+        for (x, y), im in cv.sig.patches("m", p, 3):
+            assert x >= box[2] or x + im.width <= box[0] or y >= box[3] or y + im.height <= box[1], (p, x, y)
+
+
+@pytest.mark.parametrize("tid", DIAMOND)
+def test_short_moment_still_reads(tid):
+    """不播之前的最后一档（1.2 秒、6 帧）：缩到 291 px 宽峰值仍有 ≥ 300 个像素在变，6 帧里 ≥ 3 帧每帧 ≥ 100 个、
+    每一帧都 ≥ 50 个——不是一闪，也没有哪一帧是空的。"""
+    c = [c for c in core.SIG["tiers"] if c][-1]
+    got = _moved_frames(tid, c["m"])
+    assert max(b for _a, b in got) >= 300 and sum(1 for _a, b in got if b >= 100) >= 3 and min(b for _a, b in got) >= 50, got
 
 
 # 字标扫光（默认卡就有的动作）峰值改到的面积：原大约 8,500–9,600 px（REVIEW3 §6 的量法：和落定帧相差 > 24 级的像素数）
@@ -1385,7 +1438,8 @@ def test_moment_travel_is_continuous():
     for c in (core.SIG["rich"],) + tuple(c for c in core.SIG["tiers"] if c):
         m = c["m"]
         assert (total + seg) / (.76 * (m + 1)) < seg, c                      # 张力从页眉右端走到绳头用掉进度的 0–.76
-        assert (g["rock"][0] - 30 - g["x0"] + win) / (.54 * (m + 1)) < win * 1.85, c      # 涌浪：进度的 .14–.68
+        sw = hf_dragon_robe.MOMENT["swell"]
+        assert (g["rock"][0] - 30 - g["x0"] + win) / ((sw[1] - sw[0]) * (m + 1)) < win * 1.85, c      # 涌浪走完下摆用的那段进度
 
 
 def test_small_fixes_are_on_the_card():
@@ -1458,16 +1512,18 @@ def test_estimate_keeps_the_three_kinds_of_moment_frames_apart():
     plan = charts.spin_plan(5, charts.SPIN["fallback"][0]["tr"], charts.SPIN["fallback"][0]["sweeps"],
                             charts.SPIN["fallback"][0]["sweep_n"], True)
     sg = core.moment("hf_couture", lambda *a: [], rows=(2,))
-    t0, t1, t2, t3 = (charts.sig_plan(plan, c, sg, [0, 1, 2, 3, 4]) for c in core.SIG["tiers"][:4])
+    assert len(core.SIG["tiers"]) == 6
+    t0, t1, t2, t3, t4 = (charts.sig_plan(plan, c, sg, [0, 1, 2, 3, 4]) for c in core.SIG["tiers"][:5])
     k0 = charts._plan_kinds(t0)
     cost = {"head": 400000, "radar": 20000, "mark": 4000, "sigm": 6000, "sige": 1000, "sigr": 500}
     sizes = [cost[k] for k in k0]
     plain = sum(cost[k] for k in charts._plan_kinds(plan))
-    est = [charts.gif_estimate(k0, sizes, sum(sizes), 3, p, 3) for p in (t0, t1, t2, t3, plan)]
-    assert est[0] == sum(sizes) and est[4] == plain
-    n = [charts._plan_kinds(p).count("sigm") for p in (t1, t2, t3)]
+    est = [charts.gif_estimate(k0, sizes, sum(sizes), 3, p, 3) for p in (t0, t1, t2, t3, t4, plan)]
+    assert est[0] == sum(sizes) and est[5] == plain
+    n = [charts._plan_kinds(p).count("sigm") for p in (t1, t2, t3, t4)]
     assert est[1] == plain + n[0] * 6000                                               # 同样的 16 帧：一帧不多估、不少估
-    for e, m in zip(est[2:4], n[1:]):                                                  # 减帧：比按帧数比例多（每帧更大），比不减少
+    assert est[1] > est[2] > est[3] > est[4] > plain                                   # 1.2 秒那一档（第五轮）比 8 帧的再小一截
+    for e, m in zip(est[2:5], n[1:]):                                                  # 减帧：比按帧数比例多（每帧更大），比不减少
         assert plain + m * 6000 < e < est[1]
         assert abs((e - plain) / (est[1] - plain) - (m / n[0]) ** (1 - charts.GIF_SIG_EXP)) < 1e-6
     assert charts.GIF_SIG_MARGIN < 1 < charts.GIF_SIG_LAST < charts.GIF_SIG_TRY
