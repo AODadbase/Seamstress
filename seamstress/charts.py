@@ -1264,7 +1264,7 @@ def _motion_gif(cv: "_Cv", budget: int = MAX_BYTES, plain=None):
     估错了（仍超）→ 第 3 次编码固定用最省的一档。最坏 3 次编码（第 0 档 → 估算档 → 最省档），
     都超 → None（调用方发静态 PNG）。→ (gif bytes | None, {"frames", "loop_ms", "scale", "plan", "bytes", "encodes"})。
     钻石画布（cv.sig）：前面多几档「只减标志性瞬间」（report_diamond.core.SIG["tiers"]：瞬间 + 呼应 → 只有瞬间 → 瞬间的帧数
-    再减两次、时长不变 → 不播），这几档试完才轮到上面的档；这几档里最多实际编 2 次（按估计挑一档，仍超就直接试「不播」），
+    再减两次、时长不变 → 同一个动作的 1.2 秒版 → 不播），这几档试完才轮到上面的档；这几档里最多实际编 2 次（按估计挑一档，仍超就直接试「不播」），
     所以带瞬间的卡最坏 5 次编码。info 另带 "sig"（主瞬间播了几帧，0 = 没播）、"echo"、"tr"（雷达过渡帧数）；瞬间的某一帧
     画不出来 → 这张卡不播瞬间，其余照常（"sig_error" = True）。budget ≥ cv.sig.rich_at（1.5 MB）时最前面再多一档更密的
     （SIG["rich"]；只用来量放宽预算能换来什么，线上预算仍是 MAX_BYTES = 1 MB）。

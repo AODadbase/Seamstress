@@ -320,7 +320,7 @@ def build(cv, w: float, h: float, tok: dict, lose: bool):
                         _draw(cv, c.im, c.origin(), g, cols, tok, tight=t, parts=("main", "bar", "knots"), only=(g["s_a"] - 30, g["s_a"] + 6))
                         out.append(c.export(scale))
         else:
-            b_ = core.bump(p, 0, 1)
+            b_ = core.swell(p)
             if g.get("loop"):
                 out.append(loop_frame(.55 * b_, scale))
             elif g.get("knots"):
