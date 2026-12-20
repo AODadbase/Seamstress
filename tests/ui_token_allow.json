@@ -4,7 +4,7 @@
   "selectors": [".wc.mac button", "#splash .word text", ".pt-big"],
   "token_spec": {
     "_doc": "R-007 PR A token 规范（LANDING-PLAN §1 PR A）：每个主题键、每个本 PR 新增的 token 的取值范围和用途。range = 三套主题各自的值 / 允许范围（格温 / 墨白 / 蓝白）；use = 只能用在哪；value = 冻结值（与 :root 逐字一致，测试核对）。对比度门槛由 tests/test_theme_switch.py 实算：text 类对 bg / surface ≥ 4.5，graphic 类 ≥ 3，--faint（原型 deco）与 --gwen-lo（brand-lo）只作装饰 / 底面，不参与。",
-    "_added_in_r007_pr_a": ["--chart-ours", "--d-theme", "--stagger-card", "--bar-text", "--bar-text-2", "--bar-muted", "--bar-faint", "--bar-line", "--bar-line-strong", "--bar-surface-1", "--bar-surface-2", "--bar-surface-3", "--bar-gwen", "--bar-gwen-hi", "--bar-ok", "--bar-gold", "--bar-gold-hi", "--bar-danger", "--bar-warn", "--d-exit-page", "--d-exit-bar", "--d-exit-title", "--d-enter-page", "--d-enter-page-delay", "--d-enter-title", "--d-enter-title-delay", "--d-sew", "--d-link", "--d-link-reveal", "--d-breath", "--ease-link"],
+    "_added_in_r007_pr_a": ["--chart-ours", "--d-theme", "--stagger-card", "--bar-text", "--bar-text-2", "--bar-muted", "--bar-faint", "--bar-line", "--bar-line-strong", "--bar-surface-1", "--bar-surface-2", "--bar-surface-3", "--bar-gwen", "--bar-gwen-hi", "--bar-ok", "--bar-gold", "--bar-gold-hi", "--bar-danger", "--bar-warn", "--d-exit-page", "--d-exit-bar", "--d-exit-title", "--d-enter-page", "--d-enter-page-delay", "--d-enter-title", "--d-enter-title-delay", "--d-link", "--d-link-reveal", "--d-breath", "--ease-link"],
     "--bg": {"range": "格温 #0D1430 / 墨白 #0C0D0F / 蓝白 #EEF1F5", "use": "页面底"},
     "--bg-deep": {"range": "#070B1C / #050607 / #14223F", "use": "顶栏、页脚（蓝白的深蓝骨架）、遮罩底、投影。蓝白下它是深色：拿它当带字的面（提示框、弹层、角标）必须进 index.html 的「深蓝岛」规则（字改走 --bar-*）；拿它当字色压在 --lavender / --gold 上的小色块，蓝白下字改 --surface-1"},
     "--surface-1": {"range": "rgba(26,36,74,.70) / #151618 / #F8F9FB", "use": "卡片、面板、弹窗"},
@@ -72,7 +72,6 @@
     "--d-base": {"value": "220ms", "use": "播放条展开、卡片状态、下拉、行进出"},
     "--d-slow": {"value": "320ms", "use": "抽屉、模态框、页面进入（B2 定：保持 320，格温动效不变；V4.1 §7 的 360 只给主题底色 → --d-theme）"},
     "--d-theme": {"value": "360ms", "use": "换主题时底色交叉淡化（.theme-veil 及其兜底移除 = 2 × --d-theme；MO.D.theme）。只给这一处"},
-    "--d-sew": {"value": "520ms", "use": "空卡被缝上（四边各 130ms）"},
     "--d-link": {"value": "1100ms", "use": "卡片到右栏连线的总时长"},
     "--d-link-reveal": {"value": "340ms", "use": "连线揭开"},
     "--d-breath": {"value": "2400ms", "use": "时间线当前节点呼吸一次"},

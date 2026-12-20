@@ -213,7 +213,7 @@ def test_v41_motion_tokens_frozen():
     """DESIGN-V4.1 §7（PM 12-19 拆成具名单值）。改值要 George 同意（SKILL 冻结规则）。"""
     want = {"--d-exit-page": "110ms", "--d-exit-bar": "120ms", "--d-exit-title": "130ms", "--d-enter-page": "320ms",
             "--d-enter-page-delay": "90ms", "--d-enter-title": "400ms", "--d-enter-title-delay": "120ms",
-            "--d-fast": "140ms", "--d-base": "220ms", "--d-sew": "520ms", "--d-link": "1100ms", "--d-link-reveal": "340ms",
+            "--d-fast": "140ms", "--d-base": "220ms", "--d-link": "1100ms", "--d-link-reveal": "340ms",
             "--d-breath": "2400ms", "--ease-sew": "cubic-bezier(.6,.1,.3,1)", "--ease-link": "cubic-bezier(.65,0,.35,1)",
             # B2（PM / George 12-19 定）：同名不同值的 4 项保持现值（格温动效不变），V4.1 §7 改成写现值；360 / 32 另起新名
             "--d-slow": "320ms", "--stagger": "40ms", "--ease-out": "cubic-bezier(.23,1,.32,1)", "--ease-exit": "cubic-bezier(.3,0,.8,.15)",

@@ -249,7 +249,7 @@ def test_motion_js_tables_mirror_root_tokens():
         names += re.findall(r"'([a-z-]+)'", grp)
     missing = [n for n in names if "--d-" + n not in root]
     assert not missing, missing
-    for n in ("exit-page", "exit-bar", "exit-title", "enter-page", "enter-page-delay", "enter-title", "enter-title-delay", "sew", "link", "link-reveal", "breath"):
+    for n in ("exit-page", "exit-bar", "exit-title", "enter-page", "enter-page-delay", "enter-title", "enter-title-delay", "link", "link-reveal", "breath"):
         assert n in names, n
     ec = re.search(r"for \(const n of \[([^\]]*)\]\)\s*\n?\s*EC\[", js)                 # N9(f)：按 EC 那一行的名单读，不靠固定切片
     assert ec and "'link'" in ec.group(1), "MO.EC 没登记 link"

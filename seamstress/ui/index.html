@@ -70,15 +70,15 @@
   /* 时长（分镜 0.3；motion.js 的 MO.D 与此一一对应） */
   --d-anticip:60ms; --d-snip:60ms; --d-instant:80ms; --d-fold:120ms; --d-fast:140ms; --d-lite:150ms;
   --d-base:220ms; --d-shake:240ms; --d-cut:260ms; --d-pop:260ms; --d-slow:320ms; --d-roll:var(--d-slow);
-  --d-ring-sm:360ms; --d-mist:360ms; --d-track:360ms; --d-cloth:380ms; --d-enter:420ms; --d-flight:var(--d-enter);
-  --d-ring:480ms; --d-seam:600ms; --d-edge:700ms; --d-hero:900ms; --d-tfx-prism:1200ms; --d-tfx-stagger:240ms;
+  --d-ring-sm:360ms; --d-mist:360ms; --d-cloth:380ms; --d-enter:420ms; --d-flight:var(--d-enter);
+  --d-ring:480ms; --d-seam:600ms; --d-edge:700ms; --d-hero:900ms; --d-tfx-prism:1200ms;
   /* BACKLOG-2.2 0-b（ui-skill §4.1）：剪刀切屏的揭示——末剪合拢后停 --d-reveal-hold（两片布只分开 10px，缝里露出衬里），
      再用 --d-reveal 把布上下退开、新屏从 --bg-deep 遮罩里显出。剪 480 + 停 80 + 揭示 400 = 960ms */
   --d-reveal-hold:80ms; --d-reveal:400ms;
   --reveal-gap:10px;                   /* 停顿时两片布之间的缝（6–10px），缝里是 --lining */
   --reveal-scale:1.02; --reveal-veil:.2;   /* 揭示：新屏 scale(1.02 → 1)、--bg-deep 遮罩 opacity .2 → 0（ui-skill §4.1） */
   /* 名人堂换称号（R-004 P1，PLAN §4.8）：黑铁穿上 / 铂金特效段 / 钻石整段 / 宗师信封上限 / 连点窗口 / 钻石布带厚度 */
-  --d-eq-put:200ms; --d-eq-fx:440ms; --d-eq-frame:var(--d-hero); --d-eq-master:var(--d-hold); --d-eq-burst:1200ms; --eq-band:8px;
+  --d-eq-put:200ms; --d-eq-burst:1200ms;
   --stagger:40ms; --d-hold:1600ms; --d-toast:2400ms; --d-toast-act:5000ms; --idle-after:3000ms;
   --weave-veil:82%;                    /* 经纬布叠在卡片 / 顶栏 / 币胶囊上：同色面纱盖住 82%，织纹只透出约 3–4%（Improver §3） */
   --d-coin-merge:1000ms;               /* 1 秒内连赚合并成一个 "+N"（COIN.earn） */
@@ -90,13 +90,12 @@
   --t-splash-cut:400ms; --t-splash-open:1250ms;   /* WS1：启动画面的时间点——剪刀落入；幕布分开（--d-hero） */
   --shears-splash:clamp(120px,20vh,200px);         /* WS1：启动画面剪刀身长（蝴蝶结顶 → 刃尖） */
   /* E.13 手势（U3，nav.js）：横扫累加窗口、提交后吞惯性的冷却、松手速度取样窗口、"10 秒内第 3 次起降档"的窗口（2.2 0-a 起只对点击入口；拖动 / 横扫 / swipe 永远完整剪刀） */
-  --d-wheel-gap:160ms; --d-wheel-cool:700ms; --d-flick:80ms; --d-nav-burst:10000ms;
+  --d-wheel-gap:160ms; --d-wheel-cool:700ms; --d-nav-burst:10000ms;
   --d-hint:1200ms;                     /* N1：一次性提示布片里"把手处短短剪一下"的示意（只播一次） */
   /* 2.2 UI 刷新 A（DESIGN §0.1；配乐屏 / 选歌面板 / 场景管理模式）：全部是现有 token 的语义别名，MO.D 同名驼峰 */
   --d-cutout:var(--d-ring-sm);         /* 剪刀沿粉笔圈剪一圈（进入场景管理） */
   --d-mode-in:var(--d-enter); --d-mode-out:var(--d-base);   /* 管理层从圆里扩开 / 收回 */
-  --d-handoff:var(--d-flight);         /* 换场景时线从旧卡飞到新卡 */
-  --d-circle-max:2000ms;               /* 画圈手势的时间窗（不是动画时长，同 --d-flick 一类） */
+  --d-circle-max:2000ms;               /* 画圈手势的时间窗（不是动画时长） */
   --d-doherty:400ms;                   /* Doherty 阈值（SKILL §5.9）：等待超过它才显示加载；选歌搜索停顿这么久自动查网易云 */
   --d-dblclick:500ms;                  /* 双击窗口（Windows 默认 500ms）：选歌列表按下 / 松开后这么久之内，异步回来的结果不重画列表（不吃掉双击） */
   --paper-grid:color-mix(in srgb,var(--silver) 7%,transparent);   /* 样板纸方格：只表示"场景管理（编辑）模式"，24px 网格，静止 */
@@ -111,7 +110,6 @@
   --d-exit-page:110ms; --d-exit-bar:120ms; --d-exit-title:130ms;          /* 退出：切页 / 播放条收回 / 歌名（退出比进入短） */
   --d-enter-page:320ms; --d-enter-page-delay:90ms;                       /* 切页进入（等退出走完一半以上再开始） */
   --d-enter-title:400ms; --d-enter-title-delay:120ms;                    /* 歌名 clip 揭开 */
-  --d-sew:520ms;                       /* 空卡被缝上（四边各 130ms） */
   --d-link:1100ms; --d-link-reveal:340ms;   /* 卡片到右栏的连线：总时长 / 揭开 */
   --d-breath:2400ms;                   /* 时间线当前节点呼吸一次 */
   --ease-link:cubic-bezier(.65,0,.35,1);   /* 连线揭开（MO.E.link） */
@@ -122,10 +120,10 @@
   /* 字阶 · 字重 · 阴影（R-007 v0 草案 2026-12-18；定稿后冻结，改值或新增要 George 同意，见 seamstress-ui-skill 开头冻结规则） */
   --fs-xs:11px; --fs-sm:12px; --fs-md:13px; --fs-lg:14px; --fs-xl:16px; --fs-2xl:19px; --fs-3xl:22px; --fs-4xl:28px;
   --fw-regular:400; --fw-medium:500; --fw-semibold:600;
-  --sh-1:0 2px 4px rgba(0,0,0,.24); --sh-2:0 8px 24px rgba(0,0,0,.36); --sh-3:0 16px 48px rgba(0,0,0,.45);
-  --ring-1:inset 0 0 0 1px var(--line); --ring-2:inset 0 0 0 1px var(--line-strong); --r-pill:999px;
+  --sh-2:0 8px 24px rgba(0,0,0,.36);
+  --ring-2:inset 0 0 0 1px var(--line-strong); --r-pill:999px;
   /* 间距、圆角 */
-  --r-sm:6px; --r-md:10px; --r-lg:14px; --r-xl:18px; --cut:14px;
+  --r-sm:6px; --r-md:10px; --r-lg:14px; --cut:14px;
   --ov-pad:8px; --ov-head:36px; --ov-img-w:420px; --ov-img-h:264px;   /* 赛后战报小窗 overlay.html（与 overlay.py PAD / HEAD / IMG_W / IMG_H 同一组数；页面里抄一份） */
   /* WS1：划线剪开的剪刀身长（蝴蝶结顶 → 刃尖）= 内容区（#screens，container-type:size）高 × 24%，比 2.0.2 的 15%（72–128）大一圈 */
   --shears-cut:clamp(136px,26cqh,200px); --seam-hit:24px;
