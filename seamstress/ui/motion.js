@@ -67,13 +67,13 @@ const E = {
 E.spring = E.pop;
 // 时长：读 :root 的 --d-* token（分镜 0.3），JS 里不写字面毫秒。MO.D.fast === 140 等。
 const D_NAMES = ['anticip', 'snip', 'instant', 'fold', 'fast', 'lite', 'base', 'shake', 'cut', 'pop', 'slow', 'roll', 'ring-sm', 'mist',
-  'track', 'cloth', 'enter', 'flight', 'ring', 'seam', 'edge', 'hero', 'tfx-prism', 'tfx-stagger', 'hold', 'toast', 'toast-act',
-  'coin-merge', 'splash', 'wizard-at', 'wheel-gap', 'wheel-cool', 'flick', 'nav-burst', 'hint', 'reveal-hold', 'reveal', 'seen'];
-D_NAMES.push('cutout', 'mode-in', 'mode-out', 'handoff', 'circle-max', 'doherty', 'dblclick');   // 2.2 UI 刷新 A：配乐屏换场景飞线、场景管理模式（剪圈 / 扩开 / 收回）、画圈时间窗
-D_NAMES.push('eq-put', 'eq-fx', 'eq-frame', 'eq-master', 'eq-burst');   // R-004 P1 名人堂换称号
+  'cloth', 'enter', 'flight', 'ring', 'seam', 'edge', 'hero', 'tfx-prism', 'hold', 'toast', 'toast-act',
+  'coin-merge', 'splash', 'wizard-at', 'wheel-gap', 'wheel-cool', 'nav-burst', 'hint', 'reveal-hold', 'reveal', 'seen'];
+D_NAMES.push('cutout', 'mode-in', 'mode-out', 'circle-max', 'doherty', 'dblclick');   // 2.2 UI 刷新 A：配乐屏换场景飞线、场景管理模式（剪圈 / 扩开 / 收回）、画圈时间窗
+D_NAMES.push('eq-put', 'eq-burst');   // R-004 P1 名人堂换称号
 // R-007 PR A（V4.1 §7 冻结；区间拆成具名单值）：MO.D.exitPage / exitBar / exitTitle / enterPage / enterPageDelay / enterTitle /
-// enterTitleDelay / sew / link / linkReveal / breath。值只在 :root 的 --d-* 里（这里只登记名字，测试核对两边一一对应）
-D_NAMES.push('exit-page', 'exit-bar', 'exit-title', 'enter-page', 'enter-page-delay', 'enter-title', 'enter-title-delay', 'sew', 'link', 'link-reveal', 'breath');
+// enterTitleDelay / link / linkReveal / breath。值只在 :root 的 --d-* 里（这里只登记名字，测试核对两边一一对应）
+D_NAMES.push('exit-page', 'exit-bar', 'exit-title', 'enter-page', 'enter-page-delay', 'enter-title', 'enter-title-delay', 'link', 'link-reveal', 'breath');
 D_NAMES.push('theme');                    // R-007 PR A（B2）：主题底色交叉淡化 MO.D.theme（--d-theme 360ms；V4.1 的 360 不改 --d-slow）
 const D = {};
 const readD = () => {
