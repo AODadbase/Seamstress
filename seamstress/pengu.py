@@ -90,22 +90,20 @@ def symlink_core(league_dirs) -> str:
 def find_plugin_dir(read_debugger=_read_debugger, league_dirs=_league_dirs) -> str:
     """装了 Pengu、而且装了我们插件 → plugins\\seamstress 的路径；否则 ""。
     先看 IFEO（全局激活），没有再看客户端目录里的 version.dll 链接（symlink 激活）。"""
-    cores = []
+    def plugin_dir(core: str) -> str:
+        d = os.path.join(plugins_dir_for(core), PLUGIN_DIR) if core else ""
+        return d if d and os.path.isdir(d) else ""
+
     try:
-        cores.append(debugger_path(read_debugger()))
+        d = plugin_dir(debugger_path(read_debugger()))
+        if d:
+            return d                    # IFEO 找到了：不再扫进程找客户端目录
     except Exception:
         pass
     try:
-        cores.append(symlink_core(league_dirs() if callable(league_dirs) else league_dirs))
+        return plugin_dir(symlink_core(league_dirs() if callable(league_dirs) else league_dirs))
     except Exception:
-        pass
-    for core in cores:
-        if not core:
-            continue
-        d = os.path.join(plugins_dir_for(core), PLUGIN_DIR)
-        if os.path.isdir(d):
-            return d
-    return ""
+        return ""
 
 
 def _has_zone_mark(path: str) -> bool:
