@@ -428,60 +428,74 @@ def row_under(cv, slot: dict, tok: dict, lose: bool, mode: str) -> None:
     core.name_chip(cv, slot, tok, "scallop")
 
 
-def _mini(cv, img, origin: tuple, slot: dict, tok: dict, lose: bool, pose: float = 0.0) -> None:
-    y = slot["y"] + slot["q"]["y_rank"] + .5
-    cx, s = core.LANE_X - .5, 5.6
+# 行装饰（变体 A）：评分条 = 一排鳞（A_BAR = 半高, 间距, 比评分条中线低多少——鳞的上沿离带降部的短评 ≥ 1u），完整版在
+# 评分条起头压一片古铜的大鳞（HEAD：r = 半宽，dx = 它的中心在评分条起点左边多远，len = 小动效的亮带走多长）。
+# 第 3–5 轮完整版在左页边放一方 11u 的小补子：盲测里 6 人几乎都说它挤在卡的左缘、认不出是什么、像被裁掉——6b 去掉，
+# 页边空着（同上一轮灵魂羁绊的做法）。
+A_BAR = (2.1, 2.8, .8)
+HEAD = {"r": 3.3, "dx": 2.6, "len": 16.0}
+
+
+def _head(L: Layer, a: float, sy: float, tok: dict, lose: bool) -> None:
+    """评分条起头的一片大鳞（鳞尖朝右，压在第一片小鳞上）：古铜的边、称号色的鳞面。"""
     mt = core.metal(TID, lose)
-    L = Layer(img, cv.k, (cx - s - 1.5, y - s - 1.5, cx + s + 2.5, y + s + 3), origin)
-    sq = core.rect(cx - s, y - s, cx + s, y + s)
-    core.soft_shadow(L, sq, .4, .6)
-    L.fill(sq, mt["hi"])
-    L.fill([(cx + s, y - s), (cx + s, y + s), (cx - s, y + s)], mt["low"])
-    L.fill(core.rect(cx - s + 1, y - s + 1, cx + s - 1, y + s - 1), _mix(DEEP, tok["enamel"], .5))
-    art.scales(L, cx, y + .3, 4.5, tok, pose=pose, n=3)
-    L.commit()
+    x = a - HEAD["dx"]
+    L.fill(art.scale_pts(x + .5, sy + .4, HEAD["r"] + .5, -math.pi / 2), DEEP, .35)
+    L.fill(art.scale_pts(x, sy, HEAD["r"], -math.pi / 2), mt["mid"])
+    L.fill(art.scale_pts(x - .45, sy, HEAD["r"] * .74, -math.pi / 2), tok["accent"])
+    L.fill(art.scale_pts(x - .9, sy, HEAD["r"] * .4, -math.pi / 2), _mix(tok["accent"], tok["enamel"], .55))
 
 
 def row_deco(cv, slot: dict, tok: dict, lose: bool, mode: str):
-    """行装饰：评分条换成一排鳞；完整版在左页边放一方小补子（里面一小块鳞地）。"""
+    """行装饰：评分条换成一排鳞；完整版 / 页边被占着的版在评分条起头压一片大鳞。返回行内小动效（一道亮带从大鳞走过
+    起头的几片鳞；只有页边空着的完整版有，和第 3–5 轮页边小补子的条件相同）。"""
     a, xe, b, sy = slot["bar"]
     core.clear_bar(cv, slot)
-    L = core.layer(cv, (a - 1, sy - 3.5, b + 2, sy + 4))
-    _scale_bar(L, a, xe, sy + A_BAR[2], tok, lose, r=A_BAR[0], pitch=A_BAR[1])   # 鳞的上沿离带降部的短评 ≥ 1u
+    r, pitch, dy = A_BAR
+    head = mode != "quiet" and xe - a > HEAD["len"] + 8    # 评分很低：条太短，起头的大鳞和评分位置那一片挤在一起，不画
+    box = (a - HEAD["dx"] - HEAD["r"] - 1.5, sy + dy - HEAD["r"] - 1, a + HEAD["len"] + 1, sy + dy + HEAD["r"] + 1.5)
+    stage = core.row_stage(cv, box) if head and mode == "full" else None
+
+    def draw(L, lit_p=None):
+        _scale_bar(L, a, xe, sy + dy, tok, lose, r=r, pitch=pitch)   # 鳞的上沿离带降部的短评 ≥ 1u
+        if head:
+            _head(L, a, sy + dy, tok, lose)
+            if lit_p is not None:
+                core.glint(L, box[0] + 1, a + HEAD["len"], sy + dy - HEAD["r"], sy + dy + HEAD["r"], lit_p)
+    L = core.layer(cv, (min(a - 1, box[0]), sy - 3.5, b + 2, sy + 5))
+    draw(L)
     L.commit()
     col = bar_colors(tok, lose)
     core.gif_keep(cv, col["body"], col["end"])
     core.redraw(cv)
-    if mode != "full":
+    if stage is None:
         return None
-    y = slot["y"] + slot["q"]["y_rank"] + .5
-    stage = core.row_stage(cv, (core.LANE_X - 9, y - 9, core.LANE_X + 10, y + 10))
-    _mini(cv, cv.img, (0, 0), slot, tok, lose)
-    core.redraw(cv)
 
     def fx(p: float, scale: int) -> list:
         c = stage.cut()
-        _mini(cv, c.im, c.origin(), slot, tok, lose, core.bump(p, 0, 1))
+        Lc = c.layer()
+        draw(Lc, p)
+        Lc.commit()
         return [c.export(scale)]
     return fx
 
 
-# ---------------------------------------------------------------- 行模块（变体 B）：主角行那套构造的缩小版
-# 一块深一点的缎地垫在信息带底下：上沿一道压暗的古铜线，下沿一排垂下来的小鳞弧；左端一方小补子，名次在补子里、脚下一截
-# 立水；评分条 = 一排鳞。第 5 轮的缎地近乎黑、古铜边通圈，盲测里它比没有称号的第一名先被看到——现在缎地只比卡底深一点点
-# （own_face：底色往主角行的缎地色 PANEL 里掺 deep；默认卡上灰度差约 13 级，低于遮罩灰度的 24 级门槛），上沿的线和鳞弧的
-# 边都压到缎地的颜色里（line = 各往古铜里掺多少），左右两条直边不描。
-# foot = 缎地的直边比评分条中线低多少；scallop = 鳞弧的 (半宽, 垂多少)；badge = 补子的 (左缘相对缎地左缘, 宽, 上沿相对
-# 行顶, 高)；edge = 补子的古铜边；num = 名次的中线（相对补子上沿）；water = 立水的高，rise = 行内小动效里水面最多涨多少；
-# bar = 鳞的 (半高, 间距, 比评分条中线低多少——第 5 轮 .8：鳞的上沿离短评的降部只有 1u，盲测：贴着；行装饰仍用 A_BAR)
-OWN = {"deep": .5, "line": (.32, .26), "foot": 3.6, "scallop": (4.4, 2.2),
-       "badge": (-.4, 17.6, 3.6, 27.0), "edge": 1.0, "num": 11.6, "water": 4.2, "rise": 1.6, "bar": (2.0, 2.8, 1.5), "tail": .34}
-A_BAR = (2.1, 2.8, .8)                                  # 行装饰（变体 A）里那排鳞的 (半高, 间距, 比评分条中线低多少)
+# ---------------------------------------------------------------- 行模块（变体 B）
+# 三个称号同一种构成（6b）：一枚名次牌（名次数字坐在里面）+ 名字底下的底托（和行装饰同一枚，不超过名字那一截）+ 本族的
+# 评分条。第 5–6 轮这里是一整条深色缎地（上沿一道线、下沿一排鳞弧）——盲测约 1–2 / 6：所有人点名的是「横贯整行的深色
+# 垫板」和「镶铜框的名次牌」，还有人说铜框的纹理让数字不好认。现在没有缎地：
+#   名次牌 = 一方小补子：一道匀的古铜细边（原来是受光 / 背光两色斜分的 1u 宽框，小图里读成花纹）、平涂的深色地、名次在
+#           里面；地上唯一的底纹是脚下一截立水，离数字的墨迹 ≥ 1.67u（field：补子的地往深色里压多少——名次数字在上面的
+#           对比不低于默认行的名次数字对卡底的对比，测试里钉住）；
+#   评分条 = 一排鳞（比行装饰低一点），槽是一道细线。
+# badge = 补子的 (左缘, 宽, 上沿相对行顶, 高)；edge = 古铜边的宽；num = 名次的中线（相对补子上沿）；water = 立水的高，
+# rise = 行内小动效里水面最多涨多少；bar = 鳞的 (半高, 间距, 比评分条中线低多少)
+OWN = {"badge": (15.8, 17.0, 3.6, 27.0), "edge": .8, "field": .2, "num": 11.2, "water": 3.6, "rise": 1.6, "bar": (2.0, 2.8, 1.5)}
 
 
-def own_face(ground: tuple, lose: bool) -> tuple:
-    """行模块缎地的颜色：跟着它压着的底走（默认卡的藏青、别人的钻石画布的底）。"""
-    return _mix(tuple(ground)[:3], PANEL[lose], OWN["deep"])
+def own_field(tok: dict) -> tuple:
+    """行模块里小补子的地（平涂）。"""
+    return _mix(DEEP, tok["enamel"], OWN["field"])
 
 
 def own_geo(cv, r: dict, q: dict) -> dict:
@@ -489,37 +503,30 @@ def own_geo(cv, r: dict, q: dict) -> dict:
     return q
 
 
+def _badge_box(slot: dict) -> tuple:
+    x0, wd, top, ht = OWN["badge"]
+    y0 = slot["y"] + top
+    return x0, y0, x0 + wd, min(y0 + ht, slot["y"] + slot["q"]["y2"] + 5.5)
+
+
 def own_under(cv, slot: dict, tok: dict, lose: bool) -> dict:
-    x0, yt, x1, yb = core.band_box(cv, slot, OWN["foot"])
-    face, mt = tuple(cv.face), core.metal(TID, lose)
-    deep = own_face(face, lose)
-    r, drop = OWN["scallop"]
-    e = .5
-    rim = _mix(deep, mt["low"], OWN["line"][1])
-    box = (x0 - 1, yt - 1, x1 + 1, yb + drop + 1)
-    L = core.layer(cv, box, surface=True)
-    L.fill(core.rect(x0, yt, x1, yb + .3), deep)
-    L.fills(_scallops(x0, x1, yb, r, drop), rim)           # 只有下沿的鳞弧描一道边（压暗的古铜）；左右两条直边不描
-    L.fills(_scallops(x0, x1, yb, r, drop, e), deep)
-    L.fill(core.rect(x0, yt, x1, yt + 2 / 3), _mix(deep, tok["accent"], OWN["line"][0]))
-    L.commit()
-    core.gif_keep(cv, deep)
-    return {"face": deep, "dims_face": face, "box": box, "band": (x0, yt, x1, yb + drop)}
+    """字底下只有名字的底托（同行装饰）。没有整条的面：这一行的字仍按卡的底色预混。补子连名次在 own_deco 里画（它要进
+    行内小动效）。"""
+    face = tuple(cv.face)
+    chip = core.name_chip(cv, slot, tok, "scallop")
+    return {"face": face, "dims_face": face, "box": (chip[0] - 1, chip[1] - 1, chip[2] + 1, chip[3] + 1), "band": _badge_box(slot)}
 
 
 def _own_badge(cv, img, origin: tuple, slot: dict, tok: dict, lose: bool, pal: dict, ink: tuple, rise: float = 0.0) -> None:
-    """小补子：镶古铜边的一方缎地，名次在里面，脚下一截立水（和下摆同一组条纹）。rise = 水面涨起来多少（u）。"""
-    dx, wd, top, ht = OWN["badge"]
-    x0, y0 = core.BAND["x0"] + dx, slot["y"] + top
-    x1, y1, e = x0 + wd, y0 + ht, OWN["edge"]
+    """小补子：一道古铜细边的一方深色地，名次在里面，脚下一截立水（和下摆同一组条纹）。rise = 水面涨起来多少（u）。"""
+    x0, y0, x1, y1 = _badge_box(slot)
+    e = OWN["edge"]
     mt = core.metal(TID, lose)
-    field = _mix(DEEP, tok["enamel"], .5)
     L = Layer(img, cv.k, (x0 - 1, y0 - 1, x1 + 2, y1 + 3), origin)
     sq = core.rect(x0, y0, x1, y1)
     core.soft_shadow(L, sq, .4, .6)
-    L.fill(sq, mt["hi"])
-    L.fill([(x1, y0), (x1, y1), (x0, y1)], mt["low"])
-    L.fill(core.rect(x0 + e, y0 + e, x1 - e, y1 - e), field)
+    L.fill(sq, mt["mid"])
+    L.fill(core.rect(x0 + e, y0 + e, x1 - e, y1 - e), own_field(tok))
     L.commit()
     wy = y1 - e - OWN["water"] - rise
     Lw = Layer(img, cv.k, (x0 + e, wy, x1 - e, y1 - e), origin, ss=1)
@@ -528,29 +535,28 @@ def _own_badge(cv, img, origin: tuple, slot: dict, tok: dict, lose: bool, pal: d
     Lc = Layer(img, cv.k, (x0 + e, wy - 1, x1 - e, wy + 1), origin)
     Lc.fill(core.rect(x0 + e, wy - 1 / 3, x1 - e, wy + 1 / 3), pal["k2"], 1.0, False)
     Lc.commit()
-    core.text_on(img, cv, origin, (x0 + x1) / 2 - .2, y0 + OWN["num"], str(slot["row"]["rank"]), charts.S["wide"]["md"], ink)
+    core.text_on(img, cv, origin, (x0 + x1) / 2, y0 + OWN["num"], str(slot["row"]["rank"]), charts.S["wide"]["md"], ink)
 
 
 def own_deco(cv, slot: dict, tok: dict, lose: bool, mode: str):
     """行模块里字画完以后的部分：槽 + 一排鳞的评分条 + 左端的小补子和名次。返回行内小动效（补子里的水涨一下）。"""
     a, xe, b, sy = slot["bar"]
-    deep = own_face(tuple(cv.face), lose)
+    face = tuple(cv.face)
     r, pitch, dy = OWN["bar"]
-    cv.line(a, sy + dy, b, sy + dy, _mix(deep, WHITE, .16), 1)
+    cv.line(a, sy + dy, b, sy + dy, _mix(face, WHITE, .16), 1)
     L = core.layer(cv, (a - 1, sy - 3.5, b + 2, sy + 4))
     _scale_bar(L, a, xe, sy + dy, tok, lose, r=r, pitch=pitch)
     L.commit()
     col = bar_colors(tok, lose)
     core.gif_keep(cv, col["body"], col["end"])
     core.redraw(cv)
-    pal = _pal(tok, lose, deep)
+    pal = _pal(tok, lose, face)
     ink = tuple(cv.c("text2"))[:3]                         # 名次数字的颜色和别的行一样（补子是给它垫的底）
-    dx, wd, top, ht = OWN["badge"]
-    x0, y0 = core.BAND["x0"] + dx, slot["y"] + top
-    stage = core.row_stage(cv, (x0 - 1, y0 - 1, x0 + wd + 2, y0 + ht + 3))
+    x0, y0, x1, y1 = _badge_box(slot)
+    stage = core.row_stage(cv, (x0 - 1, y0 - 1, x1 + 2, y1 + 3))
     _own_badge(cv, cv.img, (0, 0), slot, tok, lose, pal, ink)
     core.redraw(cv)
-    core.own_tail(cv, slot, _mix(tuple(cv.face), core.metal(TID, lose)["mid"], OWN["tail"]), core.band_box(cv, slot, OWN["foot"])[3] + OWN["scallop"][1])
+    core.gif_keep(cv, own_field(tok))
 
     def fx(p: float, scale: int) -> list:
         c = stage.cut()

@@ -39,10 +39,14 @@ PLATINUM = platinum.BASE
 LEGEND_MIN = 4.6                                     # 雷达图例上没轮到的名次数字对底色的对比度下限（字 ≥ 4.5，留一点余量）
 ROW = {"quiet_at": 3}                                # 一张卡上 ≥ 3 行带行装饰（不算主角行）→ 都降成安静版（只留评分条）
 # 不是第一名的钻石持有者自己那一行用哪一种做法（一处开关；等 owner 挑）：
-#   "A" = 行装饰：名字底托 + 左页边一枚小的名次组合 + 本族的评分条（第 3–4 轮的做法）；
-#   "B" = 行模块：主角行那套构造的缩小版——信息带底下一块本族的面、名次的小组合、本族的评分条（core.Own；不加高、字号不变）。
+#   "A" = 行装饰：名字底托 + 本族的评分条（起头一个本族的小件；第 3–5 轮左页边那枚小记号盲测里认不出，6b 去掉了）；
+#   "B" = 行模块：A 的基础上名次坐在本族的一枚名次牌里（旗 / 吊牌 / 补子）、评分条粗一档（core.Own；不加高、字号不变）。
+#         第 5–6 轮 B 是「信息带底下一整块面」，盲测里它把第一眼从第一名拉走——6b 起没有整条的面，只剩几件小东西。
 # 两种做法在 ≥ ROW["quiet_at"] 行带装饰时都降成同一个安静版。
+# OWN_ROW = 全局默认；OWN_ROW_BY_TITLE = 按称号各选各的（称号 id → "A" / "B"）：表里有的称号用表里的，没有的用全局默认
+# （盲测的线是「没过的那个称号退回 A」——只挑其中一两个称号用 B 时填这张表，不用改结构）。
 OWN_ROW = "A"
+OWN_ROW_BY_TITLE: dict[str, str] = {}
 # 称号名牌（页眉里称号名的显示级处理，D1）：h = 牌高；u = 字号（放不下退到第二个）；slot = 左端母题位；gap = 牌左缘到信息条
 PLAQUE = {"h": 30.0, "u": (21, 15), "pad": 9.0, "slot": 27.0, "gap": 12.0, "max_w": 172.0, "edge": 1.0}
 
@@ -262,9 +266,14 @@ def row_hero(cv, r: dict, q: dict, three: bool, g: dict, lang: str) -> dict | No
     return q2
 
 
+def own_variant(tid: str | None) -> str:
+    """这个称号的持有者不是第一名时自己那一行用哪一种做法："A" / "B"（OWN_ROW_BY_TITLE 里有就用它的，没有用 OWN_ROW）。"""
+    return OWN_ROW_BY_TITLE.get(tid, OWN_ROW)
+
+
 def _own(spec, mode: str | None) -> bool:
-    """这一行走不走行模块（变体 B）：开关选了 B、这一行是完整版（不是安静版）、称号登记了行模块。"""
-    return OWN_ROW == "B" and mode == "full" and spec is not None and spec.own is not None
+    """这一行走不走行模块（变体 B）：这个称号选了 B、这一行是完整版（不是安静版）、称号登记了行模块。"""
+    return spec is not None and spec.own is not None and mode == "full" and own_variant(spec.tid) == "B"
 
 
 def row_own(cv, r: dict, q: dict, g: dict) -> dict | None:
@@ -333,7 +342,7 @@ def lane_free(cv, r: dict) -> bool:
 
 def row_deco(cv, slot: dict, mode: str, lose: bool) -> None:
     """一行画完字之后：主角行 → 记下这一行的位置（名次组合、评分条等构造在卡定高后由 Title.build 画，它们要进动图）；
-    其余持有者的行 → 行装饰（D6：评分条换成本族的做法 + 左页边一枚小的名次组合；安静版只有评分条），可以带行内小动效。"""
+    其余持有者的行 → 行装饰（D6：评分条换成本族的做法，起头一个本族的小件；安静版只有评分条），可以带行内小动效。"""
     r = slot["row"]
     tid = r["fame"]
     spec = CANVAS[tid]
