@@ -1617,7 +1617,8 @@ class App:
             log.debug("退出前取界面未保存的设置失败", exc_info=True)
         # 兜底：不管哪一步卡住，15 秒后强制结束进程，免得进程残留导致下次打不开
         def _hard_exit():
-            log.warning("退出超时，强制结束进程")
+            log.warning("退出超时，强制结束进程（卡在：%s）", self._exit_step)
+            self._emergency_stop()
             updater.launch_pending()                 # 收尾卡住也照样去装（安装器 /CLOSEAPPLICATIONS 兜底）
             for h in logging.getLogger().handlers:
                 try:
@@ -1628,24 +1629,35 @@ class App:
         t = threading.Timer(15, _hard_exit)
         t.daemon = True
         t.start()
+        # 2.3.3：第一件事就让音频线程收尾（停本地声音、关 / 暂停网易云）。以前它排在恢复窗口、语音、组队之后，
+        # 前面任何一步卡住（比如恢复网易云窗口时网易云没响应），15 秒后被强制结束，网易云就一直响着。
+        self._step("停止播放")
+        self.engine.shutdown()
+        self._step("恢复网易云窗口")
         try:
-            netease.uncloak_all("退出 Seamstress")   # 先恢复网易云窗口：后面万一卡住，网易云也不会一直看不见
+            netease.uncloak_all("退出 Seamstress", timeout=2.0)   # 最多等 2 秒：网易云没响应也不卡住退出
         except Exception:
             pass
+        self._step("中止语音播报")
         try:                                         # R212 fix：正在语音播报 → 停播、离开频道、关网关（约 2 秒内），机器人不留在频道里
             if getattr(self, "voice", None) is not None:
                 self.voice.abort("quit", wait=2.5, quick=True)
         except Exception:
             log.debug("退出时中止语音播报出错", exc_info=True)
         self.director.shutdown()
+        self._step("断开组队中转")
         self.party.stop()
-        # 先让音频线程收尾（暂停 / 关闭网易云），再恢复游戏设置；给足时间，别在关网易云的半路就退出了
-        self.engine.shutdown()
+        self._step("等音频线程收尾")
         self.engine.join(timeout=8)
+        if not getattr(self.engine, "restored", False):
+            log.warning("音频线程 8 秒内没收尾完，直接停网易云")
+            self._emergency_stop()
+        self._step("恢复网易云窗口（第二次）")
         try:
-            netease.uncloak_all("退出 Seamstress")   # 网易云还开着（不是我们打开的）：把它的窗口恢复正常
+            netease.uncloak_all("退出 Seamstress", timeout=2.0)   # 网易云还开着（不是我们打开的）：把它的窗口恢复正常
         except Exception:
             pass
+        self._step("保存与恢复游戏设置")
         try:
             self.coinhub.flush()                  # 听歌秒数落盘（E.6 Amendment 7 / gate P2 第 9 条）
         except Exception:
@@ -1653,7 +1665,41 @@ class App:
         self.watcher.restore_game_music()
         self.watcher.stop()
         self.overlay.hide()
+        self._step("收尾完成")
         updater.launch_pending()                     # R-001：Windows 更新——清理全做完，最后一步起安装器，随后进程结束
+
+    _exit_step = "开始"
+    _exit_t0 = 0.0
+
+    def _step(self, name: str):
+        """退出每一步记一行（带已用时间）：再卡住时日志能看出卡在哪一步。"""
+        now = time.monotonic()
+        if not self._exit_t0:
+            self._exit_t0 = now
+        self._exit_step = name
+        log.info("退出：%s（%.1f 秒）", name, now - self._exit_t0)
+
+    def _emergency_stop(self, wait: float = 3.0):
+        """音频线程没能收尾（卡住 / 超时）时的兜底：不经过音频线程，直接让网易云停声。最多等 wait 秒。
+        是我们打开的 → 关掉；不是但这次指挥过它 → 按一次暂停键（读不到状态时也按，宁可多按一次也不让它一直响）。"""
+        if getattr(self.engine, "restored", False) or getattr(self, "_emergency_done", False):
+            return
+        self._emergency_done = True
+
+        def run():
+            try:
+                if netease.launched_by_us:
+                    log.warning("兜底：直接关闭由 Seamstress 打开的网易云")
+                    netease.quit_player()
+                elif netease.commanded and sys.platform == "win32":
+                    from .volume_win import press_play_pause
+                    log.warning("兜底：直接给网易云按暂停")
+                    press_play_pause()
+            except Exception:
+                log.warning("兜底停网易云失败", exc_info=True)
+        th = threading.Thread(target=run, daemon=True, name="emergency-stop")
+        th.start()
+        th.join(wait)
 
     @staticmethod
     def _raise_window(w):
@@ -2206,6 +2252,7 @@ def main():
         register_url_scheme()
         try:
             netease.restore_stale_cloak()
+            netease.load_owner()               # 上一个 Seamstress 打开的网易云还在跑 → 退出时照样关掉（更新重启 / Pengu 重新拉起）
         except Exception:
             pass
         App().run()

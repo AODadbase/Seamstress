@@ -147,6 +147,17 @@ class WinBackend:
     def ext_pause(self):
         self._press_until(False)
 
+    def ext_pause_verified(self):
+        """退出时用：按暂停，再确认真的没声了。没停下 → 再按一次；还不行就写警告日志（不静默）。
+        不去把它的音量调成 0：Windows 会记住应用音量，用户下次自己开网易云会以为坏了。"""
+        self._press_until(False)
+        if self._ext_sounding(1.2) is not True:      # 网易云暂停会渐弱一小会儿：等 1.2 秒内都没声才算停
+            return
+        log.warning("按了暂停，网易云还在出声：再按一次")
+        press_play_pause()
+        if self._ext_sounding(1.2) is True:
+            log.warning("网易云还是没停下（媒体键可能被别的程序接走了）")
+
     def ext_set_gain(self, gain: float):
         sess = self._ext()
         if self.ext_original is None and sess:

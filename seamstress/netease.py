@@ -252,6 +252,51 @@ def orpheus_url(kind: str, id_: str) -> str:
 
 PLAYER_PROCS = ("cloudmusic.exe", "neteasemusic")
 launched_by_us = None      # None：还没打开过；True：网易云是 Seamstress 打开的；False：本来就开着
+commanded = False          # 这次运行里指挥过网易云放歌（退出时不管是不是我们打开的，都必须让它停声）
+
+
+def _owner_file() -> str:
+    from . import config as config_mod
+    return os.path.join(config_mod.app_dir(), "netease_owner.json")
+
+
+def _player_procs():
+    import psutil
+    return [p for p in psutil.process_iter(["name", "create_time"])
+            if (p.info.get("name") or "").lower().startswith("cloudmusic")]
+
+
+def _save_owner(procs) -> None:
+    """记下"这个网易云是 Seamstress 打开的"（进程号 + 启动时间）：更新重启 / 从 Pengu 重新拉起后还认得。procs=None 清掉。"""
+    import json
+    try:
+        if procs:
+            with open(_owner_file(), "w", encoding="utf-8") as f:
+                json.dump([[p.pid, round(float(p.info.get("create_time") or 0), 3)] for p in procs], f)
+        elif os.path.exists(_owner_file()):
+            os.remove(_owner_file())
+    except Exception as e:
+        log.debug("记录网易云归属失败：%s", e)
+
+
+def load_owner() -> None:
+    """启动时：上一个 Seamstress 打开的网易云还在跑（进程号和启动时间都对得上）→ 仍然算我们打开的，退出时一起关。"""
+    global launched_by_us
+    import json
+    try:
+        with open(_owner_file(), encoding="utf-8") as f:
+            saved = {(int(a), round(float(b), 3)) for a, b in json.load(f)}
+    except Exception:
+        return
+    try:
+        alive = {(p.pid, round(float(p.info.get("create_time") or 0), 3)) for p in _player_procs()}
+    except Exception:
+        return
+    if saved & alive:
+        launched_by_us = True
+        log.info("网易云是上一次 Seamstress 打开的（还在运行）：退出时一起关掉")
+    else:
+        _save_owner(None)
 
 
 def is_running() -> bool:
@@ -268,7 +313,7 @@ def quit_player() -> None:
         if sys.platform == "darwin":
             subprocess.run(["osascript", "-e", 'tell application "NeteaseMusic" to quit'], timeout=5)
             return
-        uncloak_all("退出")
+        forget_cloaked()                    # 马上整个关掉：不去恢复窗口（网易云卡住时那一步会把退出卡死）
         import psutil
 
         def procs():
@@ -293,6 +338,7 @@ def quit_player() -> None:
             log.warning("网易云还有 %d 个进程没关掉（可能权限不够）", len(left))
         else:
             log.info("已关闭由 Seamstress 打开的网易云音乐")
+            _save_owner(None)
     except Exception as e:
         log.warning("关闭网易云失败：%s", e)
 
@@ -302,7 +348,8 @@ _PLAY_LOCK = _threading.Lock()
 
 
 def play(kind: str, id_: str) -> None:
-    global launched_by_us
+    global launched_by_us, commanded
+    commanded = True
     kind, id_ = single(kind, id_)
     running = is_running()
     # Windows 上网易云关掉窗口后常常还留在托盘里（进程还在）：这时它的窗口是 Seamstress 叫出来的，也算我们打开的
@@ -331,6 +378,11 @@ def play(kind: str, id_: str) -> None:
                         _play_windows_background(url, fresh)
                     except Exception as e:
                         log.warning("打开网易云客户端失败（是否已安装？）：%s", e)
+                    if launched_by_us is True:
+                        try:
+                            _save_owner(_player_procs())        # 跨重启记住"是我们打开的"
+                        except Exception:
+                            pass
             threading.Thread(target=_bg, daemon=True, name="netease-play").start()
     except Exception as e:
         log.warning("打开网易云客户端失败（是否已安装？）：%s", e)
@@ -533,15 +585,13 @@ def _cloak(hwnd) -> None:
     try:
         u = _cloak_api()
         key = int(hwnd)
-        with _CLOAK_LOCK:
-            if key not in _CLOAKED:
-                ex = int(u._get_ex(hwnd, GWL_EXSTYLE))
+        ex = int(u._get_ex(hwnd, GWL_EXSTYLE))
+        with _CLOAK_LOCK:                    # 锁里只动字典：改别的进程的窗口会同步等它的界面线程，网易云一卡，拿着锁的人就跟着卡
+            new = key not in _CLOAKED
+            if new:
                 _CLOAKED[key] = ex
-                u._set_ex(hwnd, GWL_EXSTYLE, (ex | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) & ~WS_EX_APPWINDOW)
-                new = True
-            else:
-                new = False
         if new:
+            u._set_ex(hwnd, GWL_EXSTYLE, (ex | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) & ~WS_EX_APPWINDOW)
             _save_cloaked()
         u.SetLayeredWindowAttributes(hwnd, 0, 0, 2)                      # LWA_ALPHA = 0
         u.SetWindowRgn(hwnd, ctypes.windll.gdi32.CreateRectRgn(0, 0, 0, 0), False)
@@ -550,10 +600,33 @@ def _cloak(hwnd) -> None:
     _start_cloak_watch()
 
 
-def uncloak_all(reason: str = "") -> None:
-    """把隐身的窗口恢复原样（你自己点开网易云 / 退出 Seamstress 时）。"""
+def forget_cloaked() -> None:
+    """只清掉隐身记录、不碰窗口（马上要把网易云整个关掉时用：没必要、也不该去等它的窗口）。"""
+    with _CLOAK_LOCK:
+        _CLOAKED.clear()
+    _save_cloaked()
+
+
+def uncloak_all(reason: str = "", timeout: float | None = None) -> bool:
+    """把隐身的窗口恢复原样（你自己点开网易云 / 退出 Seamstress 时）。
+
+    timeout：最多等这么久（退出时用）。恢复窗口要同步等网易云的界面线程，网易云卡住时会一直等；
+    超时就不等了（放在后台线程里继续），返回 False。"""
     if sys.platform != "win32":
-        return
+        return True
+    if timeout is None:
+        _uncloak_now(reason)
+        return True
+    t = _threading.Thread(target=_uncloak_now, args=(reason,), daemon=True, name="uncloak")
+    t.start()
+    t.join(timeout)
+    if t.is_alive():
+        log.warning("恢复网易云窗口超过 %.1f 秒没完成（网易云可能没响应），先不等了", timeout)
+        return False
+    return True
+
+
+def _uncloak_now(reason: str = "") -> None:
     with _CLOAK_LOCK:
         items = list(_CLOAKED.items())
         _CLOAKED.clear()
@@ -569,7 +642,8 @@ def uncloak_all(reason: str = "") -> None:
             if ex & WS_EX_LAYERED:
                 u.SetLayeredWindowAttributes(h, 0, 255, 2)
             u._set_ex(h, GWL_EXSTYLE, ex)
-            u.SetWindowPos(h, None, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020)   # 刷新边框，不移动、不激活
+            # 刷新边框，不移动、不激活；SWP_ASYNCWINDOWPOS：只投递不等待，网易云界面线程忙也不会把我们卡住
+            u.SetWindowPos(h, None, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020 | 0x4000)
         log.info("网易云窗口恢复可见（%s）", reason or "恢复")
     except Exception as e:
         log.debug("恢复网易云窗口失败：%s", e)
