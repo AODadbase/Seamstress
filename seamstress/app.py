@@ -1743,6 +1743,7 @@ class App:
         t = threading.Timer(15, _hard_exit)
         t.daemon = True
         t.start()
+        netease.exiting = True                       # 从现在起不再隐身网易云窗口（否则换歌线程可能在恢复之后又把它藏起来）
         # 2.3.3：第一件事就让音频线程收尾（停本地声音、关 / 暂停网易云）。以前它排在恢复窗口、语音、组队之后，
         # 前面任何一步卡住（比如恢复网易云窗口时网易云没响应），15 秒后被强制结束，网易云就一直响着。
         self._step("停止播放")
@@ -1806,7 +1807,13 @@ class App:
                     log.warning("兜底：直接关闭由 Seamstress 打开的网易云")
                     netease.quit_player()
                 elif netease.commanded and sys.platform == "win32":
-                    from .volume_win import press_play_pause
+                    if getattr(getattr(self.engine, "backend", None), "pause_sent", False):
+                        log.info("兜底：音频线程已经发过暂停键，不再按（再按会切回播放）")
+                        return
+                    from .volume_win import press_play_pause, ext_sounding_now
+                    if ext_sounding_now(self.cfg.general) is False:
+                        log.info("兜底：网易云已经没在出声，不用按暂停")
+                        return
                     log.warning("兜底：直接给网易云按暂停")
                     press_play_pause()
             except Exception:
