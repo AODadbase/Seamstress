@@ -690,6 +690,32 @@ class App:
         from .stream import Streamer
         self.engine.stream = Streamer()
 
+    def _close_minis(self) -> None:
+        """退出前关掉所有小窗（R-007 D1 review B1）。pywebview 要**所有**窗口都关掉才退出事件循环（WinForms on_close 数
+        BrowserView.instances，Cocoa windowWillClose_ 数 instances）：只销毁主窗口时，押注小窗还开着 → 进程不退、App.shutdown()
+        不会被调用，小窗的后台循环照常把撤回期里的注发出去。所以 quit / 主窗口 closing 都先调这里：押注小窗作废没发出的注、
+        写下次启动的提示、停线程、销毁窗口；战报小窗立即收起。都幂等（App.shutdown() 里那次调用留作兜底）。"""
+        bm = getattr(self, "bets_mini", None)
+        if bm is not None:
+            try:
+                bm.shutdown()
+            except Exception:
+                log.debug("退出时关押注小窗出错", exc_info=True)
+        ov = getattr(self, "overlay", None)
+        if ov is not None:
+            try:
+                ov.hide()
+            except Exception:
+                log.debug("退出时关赛后小窗出错", exc_info=True)
+
+    def _on_main_closing(self, *_):
+        """主窗口 closing（系统关窗 / Alt+F4 / 任务栏关闭）：先取设置页没保存的改动，再关小窗（同 quit）。不返回 False = 不拦关窗。"""
+        try:
+            self._pull_ui_pending()
+        except Exception:
+            log.debug("关窗口前取界面未保存的设置失败", exc_info=True)
+        self._close_minis()
+
     def _show_party(self) -> bool:
         """押注小窗「完整押注页 ›」：主窗口到前面、切到组排页（用户点的，可以拿焦点）。"""
         ok = bool(self.api("show", {}))
@@ -1560,6 +1586,7 @@ class App:
             proc = getattr(self, "app_proc", None)
             if proc is not None and proc.poll() is None:
                 threading.Timer(0.5, proc.terminate).start()
+            self._close_minis()                 # R-007 D1 review B1：先关小窗（撤回期里的注作废），再销毁主窗口
             w = getattr(self, "window", None)
             if w and self.window_ok:
                 try:
@@ -2013,7 +2040,7 @@ class App:
                 except Exception:
                     self.window_ok = True
                 try:                                 # 2.2 fix S2：关窗口前把设置页防抖里的改动取过来写下
-                    self.window.events.closing += lambda *a: self._pull_ui_pending()
+                    self.window.events.closing += self._on_main_closing      # D1：顺带先关小窗（review B1）
                 except Exception:
                     log.debug("窗口没有 closing 事件", exc_info=True)
                 def _watchdog():
