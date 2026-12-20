@@ -276,18 +276,20 @@ def test_switch_off_never_enters_new_code(monkeypatch, case):
 @pytest.mark.slow
 def test_switch_off_is_byte_identical_to_main():
     """开关关着：43 张卡（默认 / 黑铁 / 铂金 / 钻石 / 宗师 × 胜负 × 有无短评，含 12 张 GIF，竖版 / 本机小窗 / 斗魂 / 大乱斗）
-    的 PNG 和 GIF 与 origin/main 逐字节相同。PNG / GIF 的字节跟 Pillow、FreeType、zlib 的版本走：环境和生成参照时不同 →
-    跳过；设了 SEAMSTRESS_REQUIRE_IDENTITY=1（CI 的 hof-identity job）→ 环境不同算失败，保证这条测试真的在 CI 里跑。"""
+    的 PNG 和 GIF 与 origin/main 逐字节相同。PNG / GIF 的字节跟 Pillow、FreeType、zlib 的版本走（Pillow 的 Linux 轮子用的是
+    系统的 libz，所以 zlib 的版本跟着系统镜像走，不跟着 Pillow 走）：环境和生成参照时不同 → 跳过；设了
+    SEAMSTRESS_REQUIRE_IDENTITY=1（CI 的 hof-identity job）→ 不跳过，照样比，保证这条测试真的在 CI 里跑——字节相同就过
+    （环境不同但出的字节一样，不算问题），不同就失败并把环境的差别一起报出来。"""
     env = H.environment()
-    if env != MAIN_ENV:
-        if os.environ.get("SEAMSTRESS_REQUIRE_IDENTITY") == "1":
-            pytest.fail(f"字节比对要求环境 {MAIN_ENV}，现在是 {env}：更新 workflow 里钉的版本，或者重新生成 MAIN_SHA")
+    require = os.environ.get("SEAMSTRESS_REQUIRE_IDENTITY") == "1"
+    if env != MAIN_ENV and not require:
         pytest.skip(f"参照是在 {MAIN_ENV} 上生成的，现在是 {env}")
+    note = "" if env == MAIN_ENV else f"（参照的环境 {MAIN_ENV}，现在是 {env}：先把 workflow 里钉的系统镜像 / Pillow 版本对上）"
     with switch(False):
         got = H.digests()
     assert set(got) == set(MAIN_SHA) and len(got) >= 40
     bad = [k for k in MAIN_SHA if got[k] != MAIN_SHA[k]]
-    assert not bad, f"{len(bad)} / {len(MAIN_SHA)} 张卡和 main 不同：{bad[:6]}"
+    assert not bad, f"{len(bad)} / {len(MAIN_SHA)} 张卡和 main 不同：{bad[:6]}{note}"
 
 
 # ---------------------------------------------------------------- 每个称号一个冒烟测试

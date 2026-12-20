@@ -116,7 +116,9 @@ jobs:
   # 写法在钻石 / 2 倍档 / 行模块 B / 最坏组合上的结构和逐帧比对）。环境和参照不一致时这个 job 直接失败
   # （SEAMSTRESS_REQUIRE_IDENTITY=1），不会悄悄跳过：升级 Pillow 时在 main 上重跑 `python tests/hof_identity.py` 更新参照。
   hof-identity:
-    runs-on: ubuntu-latest
+    # 钉死系统镜像：Pillow 的 Linux 轮子用系统的 libz，参照是在 zlib 1.3（Ubuntu 24.04）上生成的；ubuntu-latest 已经是
+    # 26.04（zlib 1.3.1）。换镜像时在新镜像上重跑 `python tests/hof_identity.py` 核对参照。
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
