@@ -165,6 +165,7 @@ def test_header_swap_on_lock_and_exit_shorter_than_enter(env):
         P.adv(16)
     assert never_doubled(seq), seq
     P.finish()
+    P.p.wait_for_function("() => document.querySelectorAll('.ph span').length === 1")   # finish() 后 onfinish 异步删旧字（慢机器上读早了会两段都在）
     assert P.p.inner_text(".ph") == "已开局"                      # 中转没锁：不写「已锁定」（RULING-prD1 追加 C）
     enter = tok(P, "--d-enter-page-delay") + 3 * tok(P, "--stagger-card") + tok(P, "--d-enter-page")
     assert tok(P, "--d-base") < enter and tok(P, "--d-exit-bar") < tok(P, "--d-base")   # 出比进短（收起 220 < 出现 ≈ 506；换字 120 < 220）
@@ -179,6 +180,7 @@ def test_locked_text_only_when_really_locked(env):
     P.freeze()
     P.adv(600)
     P.finish()
+    P.p.wait_for_function("() => document.querySelectorAll('.ph span').length === 1")   # finish() 后 onfinish 异步删旧字（慢机器上读早了会两段都在）
     assert P.p.inner_text(".ph") == "已开局 · 已锁定"
     P.close()
 
@@ -243,6 +245,7 @@ def test_system_reduced_motion_makes_full_lite(env):
 def test_idle_has_no_loops_and_no_requests(env):
     b, port = env
     P = E.Page(b, port, E.view("placed"))
+    P.p.mouse.move(300, 360)                                            # 指针放到没有筹码的角落：悬停停留会合法地发 bet_preview，这条测的是「不碰它时」零请求
     P.p.evaluate("() => { window.__raf = 0; const r = window.requestAnimationFrame; window.requestAnimationFrame = f => { window.__raf++; return r(f); }; }")
     P.settle()
     r0 = P.p.evaluate("() => window.__raf")
