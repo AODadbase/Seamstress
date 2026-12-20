@@ -262,9 +262,11 @@ def test_idle_has_no_loops_and_no_requests(env):
 def test_hover_asks_for_a_preview_only_after_dwelling(env):
     P = page(env, "open")
     c1, c2 = P.p.locator('.m[data-id="dmg"] .c').nth(0), P.p.locator('.m[data-id="tank"] .c').nth(2)
-    c1.hover()
-    c2.hover()                                                          # 扫过去：不问
-    P.p.mouse.move(300, 360)
+    b1, b2 = c1.bounding_box(), c2.bounding_box()                       # 先量好坐标：locator.hover() 自带可操作性等待，慢 CI 上两次 hover 之间会超过 --d-fast
+    m = P.p.mouse
+    m.move(b1["x"] + b1["width"] / 2, b1["y"] + b1["height"] / 2)
+    m.move(b2["x"] + b2["width"] / 2, b2["y"] + b2["height"] / 2)
+    m.move(300, 360)                                                    # 扫过去（三次 move 紧挨着发）：不问
     P.p.wait_for_timeout(400)
     assert [c[0] for c in P.calls] == ["bets_mini_state"]
     c2.hover()
