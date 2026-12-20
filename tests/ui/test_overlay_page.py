@@ -5,10 +5,14 @@ MINI_DIMS 两种尺寸在测试进程里临时切换（overlay.py 不改，见 o
 
 CI 子集：和 D1 押注小窗页面同一套机制、同一个环境变量 SEAMSTRESS_D1_CI_SUBSET=1（只在 .github/workflows/tests.yml 小窗页面那一步设置）。
 - 排版类（不依赖时钟）进 CI：三主题 × zh / en 外框与主题、排名图恰好 420 宽（两种 MINI_DIMS）、切页签回顶、页签 / 隐藏图无障碍、
-  悬停 / 键盘焦点暂停（事件和接口，不等时间）、滚动条槽不拖窗口、五种语言页签和秒数不截断、off 档无动画、只有一张图 / 空状态。
+  悬停 / 键盘焦点暂停（事件和接口，不等时间；接口计数用 _until 等，不立刻断言）、滚动条槽不拖窗口、五种语言页签和秒数不截断
+  （含 meta 里的数字）、off 档无动画、只有一张图 / 空状态。
+  CHECK-1 新增：真实鼠标点页签 / 点排名滚动区 / 在排名图上按下拖出后移开 → 恢复计时并发 {on:false}；真实键盘 Tab 仍暂停；
+  剩余 0 秒线保持空；页面 ?theme= 白名单；渐隐遮罩不盖滚动条槽；图加载失败的占位；lite 下 × 无 transform；八维 / 走势格宽 420。
   CI 上部分矩阵收窄（见 matrix()），参数 id 与本地全矩阵相同。
 - 时序类（@timing，PM 裁定 12-20：CI 只跑不依赖时钟的用例）只在本地串行跑：换图逐 16ms 先退后进、下划线逐帧、倒计时暂停真实时间、
-  退场后 3 秒零请求、空闲只剩倒计时一个动画。
+  退场后 3 秒零请求、空闲只剩倒计时一个动画；CHECK-1 新增：快速「排名 → 八维 → 排名」不在看得见时回顶（逐帧）、
+  鼠标点过后移开真实时间下线接着走且轮询不带 hover、真实时间走到 0 线不再变满。
 """
 import os
 import sys
@@ -110,6 +114,17 @@ def test_rank_card_is_exactly_420_wide_and_scrolls_only_when_taller(env, dims):
         P.close()
 
 
+def test_radar_and_trends_cells_are_420_wide(env):
+    """八维 / 走势格 = 左 7 + 420 + 右 7：contain 的格子宽 420（右边 7px 不算进去），和排名图左右对齐。"""
+    P = page(env, "zh", "ink", motion="off")
+    try:
+        r = P.p.evaluate("() => [...document.querySelectorAll('.pane')].map(p => [p.dataset.k, p.getBoundingClientRect().left, p.getBoundingClientRect().width])")
+        fit = {k: (x, w) for k, x, w in r if k != "card"}
+        assert fit == {"radar": (8, 420), "trends": (8, 420)}, r
+    finally:
+        P.close()
+
+
 def test_switching_back_to_ranking_starts_at_the_top(env):
     """滚到中间 → 八维 → 排名：scrollTop 回到 0；新战报整页重载后也是 0。用 off 档（不依赖动画时序）。"""
     P = page(env, "zh", "ink", True, motion="off")
@@ -156,10 +171,16 @@ def test_tabs_and_hidden_figures_are_accessible(env):
         P.close()
 
 
-def _held(P):
-    return P.p.evaluate("""() => [document.getElementById('card').classList.contains('held'),
-        getComputedStyle(document.querySelector('.thread line')).strokeDasharray,
-        +getComputedStyle(document.querySelector('.left i')).opacity > 0 || getComputedStyle(document.querySelector('.left i')).transitionProperty.includes('opacity')]""")
+def _until(P, f, what="", timeout=3.0):
+    """等条件成立（route 回调和页面事件之间没有先后保证：接口计数要等，不要立刻断言）。"""
+    end = time.monotonic() + timeout
+    while not f():
+        assert time.monotonic() < end, what or "等不到条件"
+        P.p.wait_for_timeout(10)
+
+
+HELD = "() => document.getElementById('card').classList.contains('held')"
+SPOOL = "(() => { const a = document.getElementById('spool').getAnimations()[0]; return a ? [a.playState, a.currentTime] : null; })()"
 
 
 def test_hover_and_keyboard_focus_both_pause_and_leaving_one_keeps_it(env):
@@ -170,19 +191,166 @@ def test_hover_and_keyboard_focus_both_pause_and_leaving_one_keeps_it(env):
         dash = "() => getComputedStyle(document.querySelector('.thread line')).strokeDasharray"
         assert not P.p.evaluate(held) and P.p.evaluate(dash) != "none"
         P.p.mouse.move(200, 150)
-        assert P.p.evaluate(held) and P.p.evaluate(dash) == "none" and P.n("overlay_hold", on=True) == 1
+        assert P.p.evaluate(held) and P.p.evaluate(dash) == "none"
+        _until(P, lambda: P.n("overlay_hold", on=True) == 1, "悬停：overlay_hold {on:true}")
         assert P.p.evaluate("getComputedStyle(document.querySelector('.left i')).opacity") == "1"     # ‖ 出现（off 瞬时）
         P.p.focus(".tab[data-k=card]")
+        P.frame()
         assert P.n("overlay_hold", on=True) == 1                                                       # 已经停着：不重发
         P.p.evaluate("() => document.getElementById('card').dispatchEvent(new MouseEvent('mouseleave'))")
+        P.frame()
         assert P.p.evaluate(held) and P.n("overlay_hold", on=False) == 0                                # 焦点还在：不恢复
         P.p.evaluate("() => document.activeElement.blur()")
-        assert not P.p.evaluate(held) and P.n("overlay_hold", on=False) == 1 and P.p.evaluate(dash) != "none"
+        assert not P.p.evaluate(held) and P.p.evaluate(dash) != "none"
+        _until(P, lambda: P.n("overlay_hold", on=False) == 1, "都离开：overlay_hold {on:false}")
         # 只有键盘焦点
         P.p.focus(".tab[data-k=radar]")
-        assert P.p.evaluate(held) and P.n("overlay_hold", on=True) == 2
+        assert P.p.evaluate(held)
+        _until(P, lambda: P.n("overlay_hold", on=True) == 2, "键盘焦点：overlay_hold {on:true}")
         P.p.focus(".x")                                                                                # 焦点在卡内移动：不恢复
+        P.frame()
         assert P.p.evaluate(held) and P.n("overlay_hold", on=False) == 1
+    finally:
+        P.close()
+
+
+POINTER = {
+    "tab": (False, "click .tab[data-k=radar]"),            # 鼠标点页签：按钮拿到焦点（Chromium / WebView2）
+    "scroll": (True, "click .pane.scroll"),                # MINI_DIMS 开：点排名滚动区（tabindex=0）
+    "drag": (True, "drag .pane.scroll"),                   # MINI_DIMS 开：在排名图上按下（Windows 上 = 拖窗口），拖出窗外再松开
+}
+
+
+@pytest.mark.parametrize("how", list(POINTER))
+def test_pointer_focus_does_not_hold_after_the_pointer_leaves(env, how):
+    """真实鼠标（page.mouse）：点页签 / 点排名滚动区 / 在排名图上按下拖出 → 移出小窗：恢复计时（.held 去掉、线接着播）、
+    发出 overlay_hold {on:false}。鼠标点出来的焦点不是键盘焦点（只认 :focus-visible）。"""
+    dims, _ = POINTER[how]
+    P = page(env, "zh", "ink", dims, motion="full", left=40, total=60)
+    try:
+        if how == "tab":
+            P.p.locator(".tab[data-k=radar]").click()
+        else:
+            r = P.p.evaluate("(() => { const r = document.querySelector('.pane.scroll').getBoundingClientRect(); return [r.left + 200, r.top + 100]; })()")
+            P.p.mouse.move(*r)
+            P.p.mouse.down()
+            if how == "drag":
+                P.p.mouse.move(600, 600, steps=4)
+            P.p.mouse.up()
+        assert P.p.evaluate("document.getElementById('card').contains(document.activeElement)"), how    # 焦点确实进了小窗
+        if how != "drag":
+            assert P.p.evaluate(HELD)                                                                     # 鼠标还在上面：停着
+        _until(P, lambda: P.n("overlay_hold", on=True) == 1, "悬停：overlay_hold {on:true}")
+        P.p.mouse.move(600, 600)
+        _until(P, lambda: not P.p.evaluate(HELD), "移出后应恢复计时（.held 去掉）")
+        _until(P, lambda: P.n("overlay_hold", on=False) == 1, "移出后应发 overlay_hold {on:false}")
+        assert P.p.evaluate(SPOOL)[0] == "running"
+        assert P.p.evaluate("getComputedStyle(document.querySelector('.thread line')).strokeDasharray") != "none"
+    finally:
+        P.close()
+
+
+def test_keyboard_tab_focus_still_holds_after_the_pointer_leaves(env):
+    """真实键盘：Tab 进小窗 = 暂停，鼠标进来再出去也不恢复；鼠标点过页签后再按 ← / →，焦点变成键盘焦点 → 也暂停。"""
+    P = page(env, "zh", "ink", False, motion="full", left=40, total=60)
+    try:
+        P.p.keyboard.press("Tab")
+        assert P.p.evaluate("document.activeElement.matches('.tab:focus-visible')")
+        assert P.p.evaluate(HELD)
+        _until(P, lambda: P.n("overlay_hold", on=True) == 1, "Tab 进来：overlay_hold {on:true}")
+        P.p.mouse.move(200, 150)
+        P.p.mouse.move(600, 600)
+        P.frame()
+        assert P.p.evaluate(HELD) and P.n("overlay_hold", on=False) == 0 and P.p.evaluate(SPOOL)[0] == "paused"
+        P.p.keyboard.press("Tab")                                                                       # 焦点在卡内移动：照样停着
+        P.frame()
+        assert P.p.evaluate(HELD) and P.n("overlay_hold", on=False) == 0
+        P.p.evaluate("() => document.activeElement.blur()")
+        _until(P, lambda: P.n("overlay_hold", on=False) == 1)
+        # 鼠标点页签 → 移出（恢复）→ 按 →：焦点由键盘移到下一个页签 → 暂停
+        P.p.locator(".tab[data-k=card]").click()
+        P.p.mouse.move(600, 600)
+        _until(P, lambda: not P.p.evaluate(HELD) and P.n("overlay_hold", on=False) == 2)
+        P.p.keyboard.press("ArrowRight")
+        assert P.p.evaluate("document.activeElement.dataset.k") == "radar"
+        _until(P, lambda: P.p.evaluate(HELD) and P.n("overlay_hold", on=True) == 3, "键盘切页签后应暂停")
+    finally:
+        P.close()
+
+
+def test_countdown_at_zero_stays_empty(env):
+    """剩余 0 秒（后端还没发 closing）：线停在走完的位置（空），不从头重播；悬停再移开也不重播。"""
+    P = page(env, "zh", "ink", False, motion="full", left=0, total=60)
+    try:
+        st, t = P.p.evaluate(SPOOL)
+        assert st == "finished" and t == 60000, (st, t)
+        P.p.mouse.move(200, 150)
+        P.p.mouse.move(600, 600)
+        _until(P, lambda: P.n("overlay_hold", on=False) == 1)
+        P.frame()
+        st, t = P.p.evaluate(SPOOL)
+        assert t == 60000 and st != "running", (st, t)
+    finally:
+        P.close()
+
+
+@pytest.mark.parametrize("th", ["evil", '"><b>x</b>', "ink%20", "INK", "gwen"], ids=["evil", "markup", "space", "upper", "gwen"])
+def test_page_only_accepts_known_themes(env, th):
+    """页面对 ?theme= 也做白名单：只认 ink / blue-white，其余一律当格温（不写 data-theme）。"""
+    b, port = env
+    P = E.Page(b, port, E.state("zh", "", False, "off"), theme=th)
+    try:
+        assert P.p.evaluate("document.documentElement.dataset.theme") is None
+    finally:
+        P.close()
+
+
+def test_fade_mask_spares_the_scrollbar_gutter(env):
+    """底边渐隐只作用在内容区：遮罩两层，第二层是右边 7px 槽的实心层（滚动条滑块不跟着变淡）。"""
+    P = page(env, "zh", "ink", True, motion="off")
+    try:
+        r = P.p.evaluate("""() => { const p = document.querySelector('.pane.scroll'), cs = getComputedStyle(p);
+          return {more: p.classList.contains('more'), img: cs.webkitMaskImage || cs.maskImage, size: cs.webkitMaskSize || cs.maskSize,
+                  gutter: p.offsetWidth - p.clientWidth}; }""")
+        assert r["more"] and r["img"].count("gradient") == 2, r
+        assert r["size"].replace(" ", "").endswith(f"{r['gutter']}px100%"), r
+    finally:
+        P.close()
+
+
+@pytest.mark.parametrize("bad", [("card",), ("card", "radar", "trends")], ids=["one", "all"])
+def test_broken_image_shows_a_placeholder(env, bad):
+    """图加载失败：不出浏览器的破图图标和 alt 字，pane 画成点线框 + 图名；小窗照常进场。"""
+    b, port = env
+    st = E.state("zh", "ink", False, "off")
+    for k in bad:
+        st[k] = f"/no-such-{k}.png"
+    P = E.Page(b, port, st)
+    try:
+        r = P.p.evaluate("""() => [...document.querySelectorAll('.pane')].map(p => [p.dataset.k, p.classList.contains('bad'),
+            getComputedStyle(p.querySelector('img')).display, getComputedStyle(p, '::after').content])""")
+        for k, is_bad, disp, content in r:
+            if k in bad:
+                assert is_bad and disp == "none" and content.strip('"') == P.p.evaluate(f"document.querySelector('.pane[data-k={k}]').getAttribute('aria-label')"), r
+            else:
+                assert not is_bad and disp != "none", r
+        P.p.click(".tab[data-k=radar]")
+        assert P.p.evaluate("+getComputedStyle(document.querySelector('.pane[data-k=radar]')).opacity") == 1
+    finally:
+        P.close()
+
+
+def test_lite_close_button_has_no_transform(env):
+    """lite 只留透明度 / 颜色：× 没有 transform 过渡，按下也不缩放。"""
+    P = page(env, "zh", "ink", motion="lite")
+    try:
+        assert "transform" not in P.p.evaluate("getComputedStyle(document.getElementById('x')).transitionProperty")
+        box = P.p.evaluate("(() => { const r = document.getElementById('x').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()")
+        P.p.mouse.move(*box)
+        P.p.mouse.down()
+        assert P.p.evaluate("getComputedStyle(document.getElementById('x')).transform") == "none"
+        P.p.mouse.move(200, 200)
+        P.p.mouse.up()
     finally:
         P.close()
 
@@ -215,8 +383,14 @@ TRUNC = """() => {
   const hd = document.querySelector('.hd'), x = document.getElementById('x').getBoundingClientRect(), c = document.getElementById('card').getBoundingClientRect();
   const tabs = document.getElementById('tabs').getBoundingClientRect(), left = document.getElementById('left').getBoundingClientRect();
   const meta = document.getElementById('meta').getBoundingClientRect(), res = document.getElementById('res');
+  // meta 自己溢出时，省略号（约一个「…」宽）会吃掉靠右边那一截：落在这一截里的数字算被截
+  const M = document.getElementById('meta'), ell = (() => { const t = document.createElement('span'); t.textContent = '…'; M.append(t);
+    const w = t.getBoundingClientRect().width; t.remove(); return w; })();
+  const K = M.querySelector('.keep'), clipped = M.scrollWidth > M.clientWidth + 1 || (K && K.scrollWidth > K.clientWidth + 1);
+  const cut = clipped ? Math.min(meta.right, K ? K.getBoundingClientRect().right : meta.right) - ell : meta.right + .5;
+  const nums = [...M.querySelectorAll('.n')].filter(n => n.getBoundingClientRect().right > cut).map(n => n.textContent);
   return {trunc: out, over: hd.scrollWidth - hd.clientWidth, xin: x.right <= c.right, gap: left.left - tabs.right,
-          meta: meta.width, res: res.scrollWidth <= res.clientWidth + 1};
+          meta: meta.width, res: res.scrollWidth <= res.clientWidth + 1, nums};
 }"""
 TRUNC_FULL = [(lang, t) for lang in LANGS for t in E.THEMES]
 TRUNC_CI = [(lang, "ink") for lang in LANGS]
@@ -224,15 +398,16 @@ TRUNC_CI = [(lang, "ink") for lang in LANGS]
 
 @pytest.mark.parametrize("lang,theme", matrix(TRUNC_FULL, TRUNC_CI), ids=_ids)
 def test_tabs_and_seconds_never_truncate(env, lang, theme):
-    """五种语言：页签、秒数（含暂停时的 ‖）、结果词不截断、不和别的挤在一起；只有模式名所在的 meta 允许被省略号截。"""
+    """五种语言 × 三位数秒数：页签、秒数（含暂停时的 ‖）、结果词不截断、不和别的挤在一起；meta 里数字（K/D/A、时长）一个都不截，
+    只有模式名允许被省略号截（§5.19；QA L1：es 曾把时长截掉）。"""
     P = page(env, lang, theme, motion="off", left=120, total=120)
     try:
         r = P.p.evaluate(TRUNC)
-        assert not r["trunc"] and r["over"] <= 0 and r["xin"] and r["gap"] >= 0 and r["res"], r
+        assert not r["trunc"] and r["over"] <= 0 and r["xin"] and r["gap"] >= 0 and r["res"] and not r["nums"], r
         assert r["meta"] >= 48, r                                                                        # 至少露出 K/D/A
         P.p.mouse.move(200, 150)
         r = P.p.evaluate(TRUNC)
-        assert not r["trunc"] and r["over"] <= 0 and r["gap"] >= 0, r
+        assert not r["trunc"] and r["over"] <= 0 and r["gap"] >= 0 and not r["nums"], r
     finally:
         P.close()
 
@@ -351,6 +526,107 @@ def test_swap_interrupted_keeps_one_clear_figure(env, motion):
         drops = [max(frames[i].values()) - max(frames[i + 1].values()) for i in range(len(frames) - 1)]
         assert max(drops) <= .3, drops
         assert frames[-1] == {"card": 1, "radar": 0, "trends": 0}
+    finally:
+        P.close()
+
+
+@timing
+@pytest.mark.parametrize("motion", ["full", "lite"])
+def test_rapid_back_to_ranking_never_jumps_while_visible(env, motion):
+    """排名滚到 150 → 八维 → 40ms 内回排名：排名图还看得见（没退完），不许回顶（看得见的跳）；退完（透明）后再回来才回顶。"""
+    P = page(env, "zh", "ink", True, motion=motion)
+    try:
+        get = "(() => { const p = document.querySelector('.pane.scroll'); return [p.scrollTop, +getComputedStyle(p).opacity]; })()"
+        P.p.evaluate("() => { document.querySelector('.pane.scroll').scrollTop = 150; }")
+        P.freeze()
+        P.p.click(".tab[data-k=radar]")
+        P.adv(32)
+        P.p.click(".tab[data-k=card]")
+        prev = P.p.evaluate(get)
+        assert prev[1] > .5, prev
+        for _ in range(30):
+            P.adv(16)
+            cur = P.p.evaluate(get)
+            assert cur[0] == prev[0] or prev[1] < .01, (prev, cur)                  # 只有透明时才允许变位置
+            prev = cur
+        assert prev == [150, 1], prev
+        # 正常速度：退完了再回来 → 回顶
+        P.p.click(".tab[data-k=radar]")
+        P.adv(400)
+        assert P.p.evaluate(get) == [150, 0]
+        P.p.click(".tab[data-k=card]")
+        assert P.p.evaluate(get)[0] == 0
+    finally:
+        P.close()
+
+
+@timing
+@pytest.mark.parametrize("how", ["tab", "drag"])
+def test_after_pointer_focus_the_countdown_runs_and_polls_drop_hover(env, how):
+    """真实时间：点页签（或 MINI_DIMS 开时在排名图上按下拖出）→ 移出 → 1.5 秒：线接着走、秒数在减、移出后的轮询都不带 hover:true，
+    后端剩余时间在走（HOLD_TTL 能到期）。"""
+    be = Backend(30.0)
+    b, port = env
+    st = E.state("zh", "ink", how == "drag", "full", left=30, total=60)
+
+    def report(a):
+        if a.get("hover"):
+            be.hold({"on": True})
+        s = {k: v for k, v in st.items() if k != "_theme"}
+        s.update(secs_left=round(be.left(), 2), held=bool(be.held_at))
+        if not a.get("full"):
+            for k in ("head", "radar", "trends", "card", "card_motion"):
+                s.pop(k, None)
+        return s
+    P = E.Page(b, port, st, api={"overlay_report": report, "overlay_hold": be.hold})
+    try:
+        P.settle()
+        if how == "tab":
+            P.p.locator(".tab[data-k=radar]").click()
+        else:
+            P.p.mouse.move(200, 150)
+            P.p.mouse.down()
+            P.p.mouse.move(600, 600, steps=4)
+            P.p.mouse.up()
+        P.p.mouse.move(600, 600)
+        P.p.wait_for_timeout(300)
+        n0, t0, left0 = len(P.calls), P.p.evaluate(SPOOL)[1], be.left()
+        P.p.wait_for_timeout(2000)
+        assert not P.p.evaluate(HELD)
+        later = [c for c in P.calls[n0:] if c[0] == "overlay_report"]
+        assert later and not any(c[1].get("hover") for c in later), later
+        assert P.p.evaluate(SPOOL)[1] - t0 >= 1700
+        assert left0 - be.left() >= 1.7 and not be.held_at
+    finally:
+        P.close()
+
+
+@timing
+def test_countdown_reaching_zero_never_refills(env):
+    """真实时间：剩余 1.2 秒打开，走到 0 后后端还没发 closing：线一旦走空就一直空，不在满 / 空之间闪（QA M1）。"""
+    be = Backend(1.2)
+    b, port = env
+    st = E.state("zh", "ink", False, "full", left=1.2, total=60)
+
+    def report(a):
+        s = {k: v for k, v in st.items() if k != "_theme"}
+        s.update(secs_left=round(be.left(), 2))
+        if not a.get("full"):
+            for k in ("head", "radar", "trends", "card", "card_motion"):
+                s.pop(k, None)
+        return s
+    P = E.Page(b, port, st, api={"overlay_report": report})
+    try:
+        seen, done = [], False
+        end = time.monotonic() + 4.0
+        while time.monotonic() < end:
+            t = P.p.evaluate(SPOOL)[1]
+            seen.append(t)
+            if done:
+                assert t >= 59999, seen[-10:]
+            done = done or t >= 59999
+            P.p.wait_for_timeout(50)
+        assert done and P.n("overlay_report") >= 3, seen[-5:]
     finally:
         P.close()
 

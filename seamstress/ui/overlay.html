@@ -24,7 +24,12 @@ html[data-theme="blue-white"] .card{background:var(--bg-deep);border-color:var(-
 html[data-theme="blue-white"] .res{color:var(--bar-text)}
 .res.lose{color:var(--muted)}
 html[data-theme="blue-white"] .res.lose{color:var(--bar-muted)}
-.meta{font-size:var(--fs-sm);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.meta{display:flex;font-size:var(--fs-sm);color:var(--muted);white-space:nowrap;overflow:hidden;min-width:0}
+/* 模式名那一段先收缩（收缩权重大得多），被省略号截（SKILL §5.19）；它收到 0 了前面的数字段才收缩，也带省略号（没有八维图时
+   页头多出英雄名 / 总分 / 名次，两张图的窄页签下放不下，这时和 main 一样从右边截） */
+.meta .keep,.meta .mode{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.meta .keep{flex:0 1 auto}
+.meta .mode{flex:0 100000 auto}
 html[data-theme="blue-white"] .meta{color:var(--bar-muted)}
 .meta .n{font-family:var(--mono);font-variant-numeric:tabular-nums}
 .sp{flex:1}
@@ -43,6 +48,8 @@ html[data-theme="blue-white"] .x{color:var(--bar-text-2)}
 .x:hover{background:var(--surface-2)}
 html[data-theme="blue-white"] .x:hover{background:var(--bar-surface-2)}
 .x:active{transform:scale(.97)}
+html:not([data-motion=full]) .x{transition:background-color var(--d-fast) var(--ease-out)}
+html:not([data-motion=full]) .x:active{transform:none}
 .x:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:1px}
 html[data-theme="blue-white"] .x:focus-visible{outline-color:var(--bar-gwen-hi)}
 .x svg{width:12px;height:12px;stroke:currentColor;stroke-width:1.5;stroke-linecap:round}
@@ -64,7 +71,7 @@ html[data-theme="blue-white"] .thread line{stroke:var(--bar-text-2)}
 .fig.one{width:calc(var(--ov-img-w) + var(--ov-pad) - 1px)}
 .fig.one .pane{position:absolute;inset:0}
 .fig.one .pane[aria-hidden="true"]{pointer-events:none}
-.pane.fit{right:calc(var(--ov-pad) - 1px)}
+.fig.one .pane.fit{right:calc(var(--ov-pad) - 1px)}   /* 要压过上面 .fig.one .pane 的 inset:0（之前写成 .pane.fit 不生效，八维 / 走势格宽 427） */
 .pane.fit img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 /* 排名页签：按宽铺满（图恒为 420 宽，高度随整卡），竖向滚动。比格子矮 → 上下居中（auto 外边距，不会把顶端顶出去）；比格子高 → 从顶开始。
    滚动条在右边 7px 槽里（scrollbar-gutter:stable）：WebView2 常规滚动条 / WKWebView 叠加滚动条下图都是 420 宽 */
@@ -75,7 +82,11 @@ html[data-theme="blue-white"] .thread line{stroke:var(--bar-text-2)}
 .pane.scroll::-webkit-scrollbar-thumb{background:var(--line-strong);border-radius:var(--r-sm)}
 html[data-theme="blue-white"] .pane.scroll::-webkit-scrollbar-thumb{background:var(--bar-line-strong)}
 /* 下面还有内容：底边 24px 渐隐（只用 alpha 遮罩，不写颜色）；滚到底收起 */
-.pane.scroll.more{-webkit-mask-image:linear-gradient(to bottom,black calc(100% - 24px),transparent);mask-image:linear-gradient(to bottom,black calc(100% - 24px),transparent)}
+/* 遮罩分两层：左边内容区（宽 = 100% − 槽宽）渐隐；右边滚动条槽一层实心，滑块底部不跟着变淡 */
+.pane.scroll.more{-webkit-mask-image:linear-gradient(to bottom,black calc(100% - 24px),transparent),linear-gradient(black,black);
+  mask-image:linear-gradient(to bottom,black calc(100% - 24px),transparent),linear-gradient(black,black);
+  -webkit-mask-size:calc(100% - var(--ov-pad) + 1px) 100%,calc(var(--ov-pad) - 1px) 100%;mask-size:calc(100% - var(--ov-pad) + 1px) 100%,calc(var(--ov-pad) - 1px) 100%;
+  -webkit-mask-position:0 0,100% 0;mask-position:0 0,100% 0;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}
 .pane.scroll:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:-2px}
 html[data-theme="blue-white"] .pane.scroll:focus-visible{outline-color:var(--bar-gwen-hi)}
 /* 切换：三个文字页签。选中 = 一根滑动的 --gwen-hi 下划线（SKILL §5.5；和 B1 顶栏 .hdr-ink 同一写法）：
@@ -99,6 +110,12 @@ html[data-theme="blue-white"] .tab:focus-visible{outline-color:var(--bar-gwen-hi
 html[data-theme="blue-white"] .fig.ph{border-color:var(--bar-muted)}
 .fig.ph span{font-size:var(--fs-md);font-family:var(--chalk-font);color:var(--chalk);padding:0 16px;text-align:center}
 html[data-theme="blue-white"] .fig.ph span{color:var(--bar-muted)}
+/* 图加载失败（main 上就有的破图图标）：藏起 img，pane 画成空状态同款点线框，写上这张图的名字（aria-label） */
+.fig.one .pane.bad{display:grid;place-items:center;border:1px dashed var(--chalk);border-radius:var(--r-sm);right:calc(var(--ov-pad) - 1px);overflow:hidden;scrollbar-gutter:auto}
+html[data-theme="blue-white"] .pane.bad{border-color:var(--bar-muted)}
+.pane.bad img{display:none}
+.pane.bad::after{content:attr(aria-label);font-size:var(--fs-md);font-family:var(--chalk-font);color:var(--chalk);padding:0 16px;text-align:center}
+html[data-theme="blue-white"] .pane.bad::after{color:var(--bar-muted)}
 .card>.sr{position:absolute;left:0;top:0;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 /* off：一条全局规则（D1 同一做法），没有任何 > 0ms 的 CSS 过渡 / 动画 */
 html[data-motion="off"] *,html[data-motion="off"] ::before,html[data-motion="off"] ::after{transition:none!important;animation:none!important}
@@ -120,8 +137,8 @@ html[data-motion="off"] *,html[data-motion="off"] ::before,html[data-motion="off
 (() => {
 const $ = s => document.querySelector(s);
 const H = document.documentElement;
-// 主题：首帧就按地址里的 ?theme= 画（"" = 格温；ink / blue-white）
-{ const th = new URLSearchParams(location.search).get('theme'); if (th) H.dataset.theme = th; }
+// 主题：首帧就按地址里的 ?theme= 画（"" = 格温；ink / blue-white）。只认这两个值，其余一律当格温（后端 _clean_general 已收过一遍，这里再守一道）
+{ const th = new URLSearchParams(location.search).get('theme'); if (th === 'ink' || th === 'blue-white') H.dataset.theme = th; }
 const T = {
   zh: {win: '胜利', lose: '失利', place: '第 {n} 名', close: '关闭战报', left: '{n} 秒后关闭', sec: '{n} 秒', preview: '预览 · 拖到想放的位置',
        empty: '下一局结束后，战报会出现在这里', radar: '八维雷达', trends: '每人走势', t_trends: '走势', t_card: '排名', t_radar: '八维', card: '排名整卡', rank: '#{r}/{n}'},
@@ -159,18 +176,22 @@ function head(s) {
   const h = s.head;
   const res = $('#res'), meta = $('#meta');
   meta.textContent = '';
-  if (!h) { res.textContent = ''; res.className = 'res'; meta.textContent = tr('preview'); card.setAttribute('aria-label', tr('preview')); return; }
+  if (!h) { res.textContent = ''; res.className = 'res'; const m = document.createElement('span'); m.className = 'mode'; m.textContent = tr('preview'); meta.append(m);
+    card.setAttribute('aria-label', tr('preview')); return; }
   res.textContent = h.place ? tr('place', {n: h.place}) : tr(h.win ? 'win' : 'lose');
   res.className = 'res' + (h.win ? '' : ' lose');           // 斗魂：前几名 = 赢（后端 rep.win 已按这个算）
   // 数字在前、模式名在后：窄窗口 / 长队列名被省略号截掉的是模式名，不是 K/D/A
+  // 前面一段（.keep）不收缩，模式名单独一段（.mode）收缩：截掉的只会是模式名
   const parts = [['n', `${h.k}/${h.d}/${h.a}`], ['n', clock(h.len)]];
   if (!s.radar && h.total != null) parts.push(h.champion, ['n', String(h.total)], ['n', tr('rank', {r: h.trank, n: h.n_all})]);
-  parts.push(h.mode);
+  const keep = document.createElement('span'); keep.className = 'keep';
   parts.filter(Boolean).forEach((p, i) => {
-    if (i) meta.append(' · ');
-    if (Array.isArray(p)) { const b = document.createElement('span'); b.className = 'n'; b.textContent = p[1]; meta.append(b); }
-    else meta.append(p);
+    if (i) keep.append(' · ');
+    if (Array.isArray(p)) { const b = document.createElement('span'); b.className = 'n'; b.textContent = p[1]; keep.append(b); }
+    else keep.append(p);
   });
+  meta.append(keep);
+  if (h.mode) { const m = document.createElement('span'); m.className = 'mode'; m.textContent = '\u00a0· ' + h.mode; meta.append(m); }
 }
 function figs(s) {
   const body = $('#body'); body.textContent = '';
@@ -183,8 +204,10 @@ function figs(s) {
   }
   // 排名整卡：动效"完整"时用动态 WebP（胜 / 负字标扫光，2.2.x）；简化 / 关 / 系统减少动态效果 → 静态 PNG
   const src = k => (k === 'card' && level === 'full' && s.card_motion) ? s.card_motion : s[k];
-  const pic = (k, f) => { const img = new Image(); img.alt = tr(k); img.decoding = 'async'; img.draggable = false; img.src = src(k); img.dataset.k = k;
+  const pic = (k, f) => { const img = new Image(); img.alt = tr(k); img.decoding = 'async'; img.draggable = false; img.dataset.k = k;
     const pane = document.createElement('div'); pane.className = 'pane ' + (k === 'card' ? 'scroll' : 'fit'); pane.dataset.k = k;
+    img.addEventListener('error', () => { pane.classList.add('bad'); if (k === 'card') more(pane); }, {once: true});   // 先挂 error 再给 src
+    img.src = src(k);
     pane.setAttribute('role', 'tabpanel'); pane.setAttribute('aria-label', tr(k)); pane.append(img); f.append(pane);
     if (k === 'card') scroller(pane); return (img.decode ? img.decode() : Promise.resolve()).catch(() => {}); };
   // 一格三切换：排名 / 八维 / 走势（有几张出几个页签；只有一张 → 没有页签）
@@ -261,7 +284,9 @@ function tabs(keys, fig) {
     Object.values(panes).forEach(p => { const off = p.dataset.k !== k; p.setAttribute('aria-hidden', off); p.inert = off; });
     box.querySelectorAll('.tab').forEach(b => { const on = b.dataset.k === k; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; });
     inkTo(!!instant);
-    if (k === 'card' && panes.card && was !== k) { panes.card.scrollTop = 0; more(panes.card); }   // 切到排名回到顶部：此刻它还是透明的，看不到跳
+    // 切到排名回到顶部——只在它已经完全透明时（真的退下去过）。快速「排名 → 八维 → 排名」时它还没退完（还看得见），
+    // swap 会让它从当时的透明度接着进，没真正离开过：保留原来的位置，不在看得见的时候跳
+    if (k === 'card' && panes.card && was !== k && !instant && +getComputedStyle(panes.card).opacity < .01) { panes.card.scrollTop = 0; more(panes.card); }
     if (instant) Object.values(panes).forEach(p => { p.style.opacity = p.dataset.k === k ? 1 : 0; });
     else if (was !== k) swap(panes, k, keys.indexOf(k) > keys.indexOf(was) ? 1 : -1);
   };
@@ -296,7 +321,7 @@ function threadAt(s) {
   if (pull) {
     const want = total - left;
     if (Math.abs((pull.currentTime || 0) - want) > 400) pull.currentTime = want;
-    if (s.held || held()) pull.pause(); else if (pull.playState !== 'running' && !leaving) pull.play();
+    if (s.held || held()) pull.pause(); else resume();
   } else {
     // lite / off：每秒按剩余比例跳一格
     spool.style.transform = `translateX(${-(1 - left / total) * 100}%)`;
@@ -304,6 +329,11 @@ function threadAt(s) {
   const n = Math.ceil(left / 1000);
   if (!held() || !$('#secs').textContent) $('#secs').textContent = tr('sec', {n});   // 停着时秒数不动（停表前发出的那次轮询可能晚到、少几百毫秒）
   card.classList.toggle('held', !leaving && !!(s.held || held()));
+}
+// 只在「停着、而且还没走到头」时接着播：走完（finished，或停在终点）再 play() 会从 0 重播，线又变满、每次轮询在满 / 空之间闪
+function resume() {
+  if (!pull || leaving || pull.playState !== 'paused') return;
+  if ((pull.currentTime || 0) < pull.effect.getTiming().duration) pull.play();
 }
 function enter(items) {
   entered = true;
@@ -377,6 +407,8 @@ async function boot() {
 }
 $('#x').onclick = () => { window.ovClose('user'); api('overlay_close').catch(() => {}); };
 // ---- 暂停 = 鼠标在小窗上 或 键盘焦点在小窗里（两者取「或」，只离开一个不恢复）。走同一个 overlay_hold，后端不用改。退场开始后不再响应。
+// 「键盘焦点」只认 :focus-visible：鼠标点页签 / 在排名图上按下（拖窗口）也会让元素拿到焦点，但那不是键盘焦点，
+// 鼠标移开就该恢复计时（否则每秒轮询一直带 hover:true，后端 HOLD_TTL 永远到不了期）。点过以后再按键，焦点变成可见 → 照样暂停。
 function held() { return hover || focused; }
 function hold() {
   if (leaving) return;
@@ -384,13 +416,15 @@ function hold() {
   if (h === heldNow) return;
   heldNow = h;
   card.classList.toggle('held', h);
-  if (pull) { if (h) pull.pause(); else pull.play(); }
+  if (pull) { if (h) pull.pause(); else resume(); }
   api('overlay_hold', {on: h}).catch(() => {});
 }
 card.addEventListener('mouseenter', () => { hover = true; hold(); });
 card.addEventListener('mouseleave', () => { hover = false; hold(); });
-card.addEventListener('focusin', () => { focused = true; hold(); });
+const kbFocus = el => !!el && card.contains(el) && el.matches(':focus-visible');
+card.addEventListener('focusin', e => { focused = kbFocus(e.target); hold(); });
 card.addEventListener('focusout', e => { if (!card.contains(e.relatedTarget)) { focused = false; hold(); } });
+card.addEventListener('keyup', () => { focused = kbFocus(document.activeElement); hold(); });   // 鼠标点出来的焦点上再按键：它变成可见焦点
 document.addEventListener('keydown', e => { if (e.key === 'Escape') $('#x').click(); });
 boot();
 })();
