@@ -306,6 +306,17 @@ def canvas(cv, w: float, h: float, cut: float, tid: str, tok: dict, lose: bool) 
     core.redraw(cv)
 
 
+def release(cv) -> None:
+    """出完图（charts.render_card 返回前）：把画布上捕获了 cv 的闭包拆掉，画布不用等循环垃圾回收就能释放。"""
+    if core.KEEP.get():
+        return
+    for name in ("sig", "sig_main", "radar_mark", "ground_patch"):
+        if getattr(cv, name, None) is not None:
+            setattr(cv, name, None)
+    if getattr(cv, "row_fx", None):
+        cv.row_fx = []
+
+
 def finish(cv, w: float, h: float) -> None:
     """出图前的收尾（charts.render_card）：把画布的瞬间和各行的小动效收成一个 cv.sig（charts 的动图只认 core.Moment）。"""
     main = getattr(cv, "sig_main", None)

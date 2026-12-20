@@ -11,9 +11,11 @@
 from __future__ import annotations
 
 import contextlib
+import gc
 import io
 import os
 import sys
+import weakref
 
 import pytest
 
@@ -86,6 +88,8 @@ MAIN_SHA = {
 
 REPS: dict = {}
 SHOTS: dict = {}
+RENDERS = [0]
+SHOTS_MAX = 24             # 一张缓存的卡带着整张画布（3300 × 4000 的 RGBA，约 50 MB）：只留最近用过的这么多张，文件跑完清空
 
 
 def rep_of(name: str):
@@ -111,6 +115,7 @@ def shot(tid, rep: str = "win", *, on: bool = True, fames=None, lang: str = "zh"
     fames = tuple(fames) if fames is not None else (tid, None, H.OTHER["T3"], None, None)
     key = (fames, rep, on, lang, motion, comments, layout, tuple(names or ()), tuple(sorted((kw or {}).items())), budget, probe)
     if cache and key in SHOTS:
+        SHOTS[key] = SHOTS.pop(key)                         # 最近用过的排到最后
         return SHOTS[key]
     got = {}
     framed = charts._framed
@@ -120,6 +125,7 @@ def shot(tid, rep: str = "win", *, on: bool = True, fames=None, lang: str = "zh"
         return framed(cv, *a, **k)
     charts._framed = spy
     tok = core.PROBE.set(probe)
+    keep = core.KEEP.set(True)                              # 测试要在出图之后再调瞬间的画法
     try:
         with switch(on):
             k2 = dict(H.DIMS if kw is None else kw)
@@ -127,11 +133,17 @@ def shot(tid, rep: str = "win", *, on: bool = True, fames=None, lang: str = "zh"
                 k2["gif_budget"] = budget
             png, info, rows = H.render(rep_of(rep), list(fames), lang, motion, comments, layout, names, k2)
     finally:
+        core.KEEP.reset(keep)
         core.PROBE.reset(tok)
         charts._framed = framed
     out = {"png": png, "info": info, "rows": rows, "cv": got.get("cv")}
     if cache:
         SHOTS[key] = out
+        while len(SHOTS) > SHOTS_MAX:
+            SHOTS.pop(next(iter(SHOTS)))
+    RENDERS[0] += 1
+    if RENDERS[0] % 6 == 0:                                # 测试里留着瞬间的闭包（KEEP）→ 画布是循环垃圾，隔几张收一次
+        gc.collect()
     return out
 
 
@@ -142,6 +154,13 @@ def canvas_rgb(s: dict):
 def contrast(a: tuple, b: tuple) -> float:
     la, lb = V.luminance(a), V.luminance(b)
     return (max(la, lb) + .05) / (min(la, lb) + .05)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _shots_released():
+    yield
+    SHOTS.clear()
+    REPS.clear()
 
 
 @pytest.fixture(autouse=True)
@@ -446,6 +465,29 @@ def test_gold_rule():
     assert box and box[0] >= x0 * k and box[2] <= x1 * k and box[1] >= y0 * k and box[3] <= y1 * k      # 只在主人的胶囊里
     assert near.histogram()[255] <= (6 * k) ** 2                                              # 只是一点
     assert not hasattr(s["cv"], "sig") or s["cv"].sig is None
+
+
+# ---------------------------------------------------------------- 出完图画布就释放
+@pytest.mark.parametrize("tid", DIAMOND)
+def test_canvas_is_released_after_render(tid):
+    """钻石画布上的瞬间画法是捕获了画布的闭包（互相引用）。线上出完图要拆开：不等循环垃圾回收，整张画布（约 50 MB）
+    在 render_card 返回时就释放——否则连着出几张钻石卡，内存要等回收器碰巧跑到才降下来。"""
+    seen = []
+    framed = charts._framed
+
+    def spy(cv, *a, **k):
+        seen.append(weakref.ref(cv))
+        return framed(cv, *a, **k)
+    gc.collect()
+    gc.disable()
+    charts._framed = spy
+    try:
+        with switch(True):
+            png = H.render(rep_of("win"), [tid, None, H.OTHER["T3"], None, None], "zh", "", True, "wide", None, dict(H.DIMS))[0]
+        assert png and seen and all(r() is None for r in seen)
+    finally:
+        charts._framed = framed
+        gc.enable()
 
 
 # ---------------------------------------------------------------- 第二轮审稿的两处接缝（REVIEW2 bug 1、bug 2）

@@ -33,6 +33,9 @@ def suspended():
 # 「别人的字」。线上永远是 None / False。
 PROBE = contextvars.ContextVar("diamond_probe", default=None)
 OWN = contextvars.ContextVar("diamond_own_text", default=False)
+# 出完图以后要不要留着画布上的瞬间画法（cv.sig 等）。它们是捕获了 cv 的闭包，和 cv 互相引用：留着的话整张画布
+# （约 50 MB 的 RGBA）要等循环垃圾回收才释放。线上不留（出完图就拆开）；测试要在出图之后再调瞬间，才置 True
+KEEP = contextvars.ContextVar("diamond_keep", default=False)
 
 
 def bare() -> bool:
@@ -262,22 +265,63 @@ class Layer:
             m = ImageChops.multiply(m, keep)
         self.region.paste(tuple(color) + (255,), (0, 0), m)
 
+    def _local(self, groups, pad: float):
+        """只在这几组点（超采样像素坐标）的包围盒上开遮罩：(遮罩, 画笔, 挪过的点, 包围盒在图层里的输出像素框)；包围盒
+        落在图层外 → None。包围盒按输出像素对齐、整数平移，栅格化和缩回的结果与在整层的遮罩上画逐像素相同——只是不再
+        为每一笔开一张整层大的遮罩（钻石卡出图的主要开销之一）。"""
+        from PIL import Image, ImageDraw
+        xs = [x for q in groups for x, _y in q]
+        ys = [y for q in groups for _x, y in q]
+        if not xs:
+            return None
+        ss = self.ss
+        bx0, by0 = max(0, math.floor((min(xs) - pad) / ss)), max(0, math.floor((min(ys) - pad) / ss))
+        bx1, by1 = min(self.size[0], math.ceil((max(xs) + pad) / ss)), min(self.size[1], math.ceil((max(ys) + pad) / ss))
+        if bx1 <= bx0 or by1 <= by0:
+            return None
+        m = Image.new("L", ((bx1 - bx0) * ss, (by1 - by0) * ss), 0)
+        dx, dy = bx0 * ss, by0 * ss
+        moved = [[(x - dx, y - dy) for x, y in q] for q in groups] if dx or dy else groups
+        return m, ImageDraw.Draw(m), moved, (bx0, by0, bx1, by1)
+
+    def _paint_local(self, m, box: tuple, color, alpha: float, keep) -> None:
+        from PIL import Image, ImageChops
+        size = (box[2] - box[0], box[3] - box[1])
+        if m.size != size:
+            m = m.resize(size, Image.BOX)
+        if alpha < 1:
+            m = m.point(lambda v: round(v * alpha))
+        keep = self.keep if keep is True else (None if keep is False else keep)
+        if keep is not None:
+            m = ImageChops.multiply(m, keep.crop(box))
+        self.region.paste(tuple(color) + (255,), box[:2], m)
+
     def fill(self, pts, color, alpha: float = 1.0, keep=True) -> None:
         """一个多边形直接上色（最常用的一步）。"""
-        m, d = self.new()
-        self.poly(d, pts)
-        self.paint(m, color, alpha, keep)
+        self.fills([pts], color, alpha, keep)
 
     def fills(self, polys, color, alpha: float = 1.0, keep=True) -> None:
-        m, d = self.new()
-        for p in polys:
-            self.poly(d, p)
-        self.paint(m, color, alpha, keep)
+        got = self._local([[self.pt(x, y) for x, y in p] for p in polys if len(p) >= 3], 2.0)
+        if got is None:
+            return
+        m, d, groups, box = got
+        for q in groups:
+            d.polygon(q, fill=255)
+        self._paint_local(m, box, color, alpha, keep)
 
     def line(self, pts, w: float, color, alpha: float = 1.0, cap: bool = True, keep=True) -> None:
-        m, d = self.new()
-        self.stroke(d, pts, w, cap=cap)
-        self.paint(m, color, alpha, keep)
+        wd = max(1, round(w * self.s))
+        got = self._local([[self.pt(x, y) for x, y in pts]], wd + 2.0)
+        if got is None:
+            return
+        m, d, (q,), box = got
+        if len(q) > 1:
+            d.line(q, fill=255, width=wd, joint="curve")
+        if cap and q:
+            r = wd / 2
+            for x, y in (q[0], q[-1]):
+                d.ellipse([x - r, y - r, x + r, y + r], fill=255)
+        self._paint_local(m, box, color, alpha, keep)
 
     def commit(self) -> None:
         if PROBE.get() == "bare" and not self.surface:

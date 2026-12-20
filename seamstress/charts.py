@@ -2912,7 +2912,9 @@ def render_card(rows: list, head: dict | None, lang: str = "zh", curve: dict | N
     if getattr(cv, "diamond_layers", False):                   # 钻石层：瞬间 / 行内小动效收成 cv.sig，落在哪个状态写回 info
         _diamond_finish(cv, w, h, info)
     if not (motion and info is not None):
-        return _framed(cv, w, h, cut)
+        out = _framed(cv, w, h, cut)
+        _diamond_release(cv)
+        return out
     # 有动图：静态 PNG 的编码放在旁边线程，和动图编码同时做（出卡提速；两份结果都和顺序做逐字节相同）
     png_of = _framed(cv, w, h, cut, defer=True)
     info["motion"] = None
@@ -2928,7 +2930,9 @@ def render_card(rows: list, head: dict | None, lang: str = "zh", curve: dict | N
         finally:
             radar_cache_prune()                               # 出卡结束：清掉过期的雷达状态，并排好空闲时的清理
     png = png_of()
-    if png and motion == "gif" and getattr(cv, "diamond_layers", False) and (mov is None or (gi or {}).get("plan", 0) > 0):
+    layered = getattr(cv, "diamond_layers", False)
+    _diamond_release(cv)
+    if png and motion == "gif" and layered and (mov is None or (gi or {}).get("plan", 0) > 0):
         plain = _without_diamond(asked, lang, curve, layout, comments, skin, dims, me_mark, mark, gif_budget)
         if plain and plain[1].get("motion") is not None and (mov is None or plain[1]["gif"]["plan"] < gi["plan"]):
             log.info("钻石层把动图挤出了默认档（第 %s 档），这张卡按不带钻石层出图（第 %d 档）",
@@ -2941,6 +2945,16 @@ def render_card(rows: list, head: dict | None, lang: str = "zh", curve: dict | N
         if motion == "gif":
             info["gif"] = gi
     return png
+
+
+def _diamond_release(cv) -> None:
+    """带钻石层 / 铂金基座的画布出完图：拆掉画布上捕获了它自己的闭包（瞬间、行内小动效），不用等循环垃圾回收。"""
+    if getattr(cv, "diamond_layers", False) or getattr(cv, "row_fx", None) or getattr(cv, "sig", None) is not None:
+        try:
+            from . import report_diamond
+            report_diamond.release(cv)
+        except Exception:
+            log.debug("钻石层释放出错", exc_info=True)
 
 
 def _diamond_finish(cv, w: float, h: float, info: dict | None) -> None:
