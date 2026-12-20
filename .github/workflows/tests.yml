@@ -57,10 +57,12 @@ jobs:
           cat "$SEAMSTRESS_PYTEST_DONE"
       # R-007 D1（RULING-prD1 第 8 条）：只加押注小窗页面这一个浏览器测试文件，串行跑，浏览器走缓存，每个平台 ≤ 3 分钟。
       # 放在上面的 Tests 之后才装 Playwright，所以上面那步照旧跳过 tests/ui 其余文件（importorskip）。
-      # 3 分钟预算覆盖全部新增步骤（CHECK-1 第 8 项）：第一步记下起点；恢复缓存 ≤ 1 分钟；装 Playwright、下浏览器（缓存没命中时）、跑测试
-      # 在同一步里按「起点 + 180 秒」的剩余时间逐条限时，超了就失败；缓存没命中时最后存一次缓存，单独限 1 分钟（只有第一次 / 换版本时发生）。
+      # 预算覆盖全部新增步骤（D1 CHECK-1 第 8 项；D2 起 4 分钟）：第一步记下起点；恢复缓存 ≤ 1 分钟；装 Playwright、下浏览器（缓存没命中时）、跑测试
+      # 在同一步里按「起点 + 240 秒」的剩余时间逐条限时，超了就失败；缓存没命中时最后存一次缓存，单独限 1 分钟（只有第一次 / 换版本时发生）。
       # 约定：这几步无原因（重跑即过、和改动无关）连续失败两次，就把这几步整段删掉，不改成 continue-on-error、不加重试。
-      - name: Bets mini page – start the 3-minute budget
+      # R-007 D2（RULING-prD2 第 8 条）：战报小窗页面 tests/ui/test_overlay_page.py 的排版类用例并进同一步（同一个子集变量、时序类同样 skip），
+      # 预算 3 → 4 分钟（每个平台多出的时间 ≤ 1 分钟；本地子集约 23 秒）。两次无故失败就撤的约定同样适用于这个文件。
+      - name: Mini window pages – start the 4-minute budget
         shell: bash
         run: echo "D1_T0=$(date +%s)" >> "$GITHUB_ENV"
       - name: Restore Playwright browser
@@ -70,8 +72,8 @@ jobs:
         with:
           path: ${{ github.workspace }}/.pw-browsers
           key: pw-chromium-1.66.0-${{ runner.os }}
-      - name: Bets mini page test (install + run, within the budget)
-        timeout-minutes: 3
+      - name: Mini window page tests (install + run, within the budget)
+        timeout-minutes: 4
         shell: bash
         env:
           PYTHONUTF8: "1"
@@ -81,19 +83,20 @@ jobs:
         run: |
           python - <<'PY'
           import os, subprocess, sys, time
-          end = int(os.environ["D1_T0"]) + 180
+          end = int(os.environ["D1_T0"]) + 240
           steps = ([sys.executable, "-m", "pip", "install", "-q", "playwright==1.66.0"],
                    [sys.executable, "-m", "playwright", "install", "chromium"],
-                   [sys.executable, "-m", "pytest", "-q", "-p", "no:xdist", "tests/ui/test_bets_mini_page.py"])
+                   [sys.executable, "-m", "pytest", "-q", "-p", "no:xdist", "tests/ui/test_bets_mini_page.py",
+                    "tests/ui/test_overlay_page.py"])
           for cmd in steps:
               left = end - time.time()
               if left <= 0:
-                  sys.exit("押注小窗页面测试超出每平台 3 分钟的预算（停在：%s）" % " ".join(cmd[2:]))
+                  sys.exit("小窗页面测试超出每平台 4 分钟的预算（停在：%s）" % " ".join(cmd[2:]))
               t = time.time()
               try:
                   r = subprocess.run(cmd, timeout=left)
               except subprocess.TimeoutExpired:
-                  sys.exit("押注小窗页面测试超出每平台 3 分钟的预算（卡在：%s）" % " ".join(cmd[2:]))
+                  sys.exit("小窗页面测试超出每平台 4 分钟的预算（卡在：%s）" % " ".join(cmd[2:]))
               print("[D1 预算] %s：%.0f 秒，剩 %.0f 秒" % (" ".join(cmd[2:4]), time.time() - t, end - time.time()), flush=True)
               if r.returncode:
                   sys.exit(r.returncode)

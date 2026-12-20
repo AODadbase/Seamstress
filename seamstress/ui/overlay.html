@@ -302,7 +302,7 @@ function threadAt(s) {
     spool.style.transform = `translateX(${-(1 - left / total) * 100}%)`;
   }
   const n = Math.ceil(left / 1000);
-  $('#secs').textContent = tr('sec', {n});
+  if (!held() || !$('#secs').textContent) $('#secs').textContent = tr('sec', {n});   // 停着时秒数不动（停表前发出的那次轮询可能晚到、少几百毫秒）
   card.classList.toggle('held', !leaving && !!(s.held || held()));
 }
 function enter(items) {

@@ -1,0 +1,477 @@
+"""战报小窗页面（R-007 PR D2，seamstress/ui/overlay.html）的浏览器测试：外壳（主题、直角外框、页签、换图、倒计时暂停、排名滚动）。
+
+/api/** 用桩并计数；/ui-tokens.css 走 app.ui_tokens_css()（和真程序同一份）；图用 overlay.build_report 真出（tests/r210_sim seed 3），
+MINI_DIMS 两种尺寸在测试进程里临时切换（overlay.py 不改，见 overlay_env.py）。逐帧的用例用页面自带的手动时钟（__ov.freeze / adv）。
+
+CI 子集：和 D1 押注小窗页面同一套机制、同一个环境变量 SEAMSTRESS_D1_CI_SUBSET=1（只在 .github/workflows/tests.yml 小窗页面那一步设置）。
+- 排版类（不依赖时钟）进 CI：三主题 × zh / en 外框与主题、排名图恰好 420 宽（两种 MINI_DIMS）、切页签回顶、页签 / 隐藏图无障碍、
+  悬停 / 键盘焦点暂停（事件和接口，不等时间）、滚动条槽不拖窗口、五种语言页签和秒数不截断、off 档无动画、只有一张图 / 空状态。
+  CI 上部分矩阵收窄（见 matrix()），参数 id 与本地全矩阵相同。
+- 时序类（@timing，PM 裁定 12-20：CI 只跑不依赖时钟的用例）只在本地串行跑：换图逐 16ms 先退后进、下划线逐帧、倒计时暂停真实时间、
+  退场后 3 秒零请求、空闲只剩倒计时一个动画。
+"""
+import os
+import sys
+import time
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import overlay_env as E  # noqa: E402
+
+pw_api = pytest.importorskip("playwright.sync_api")
+
+CI_SUBSET = os.environ.get("SEAMSTRESS_D1_CI_SUBSET") == "1"
+TIMING_REASON = "时序类用例只在本地串行跑（PM 裁定 12-20）"
+LANGS = ("zh", "en", "es", "ja", "ko")
+
+
+def matrix(full, ci):
+    """本地跑 full；CI 子集模式只跑 ci（必须是 full 的子集，参数 id 不变）。"""
+    assert set(ci) <= set(full), set(ci) - set(full)
+    return [p for p in full if p in ci] if CI_SUBSET else list(full)
+
+
+def timing(f):
+    return pytest.mark.timing(pytest.mark.skipif(CI_SUBSET, reason=TIMING_REASON)(f))
+
+
+@pytest.fixture(scope="module")
+def env():
+    srv, port = E.serve()
+    with pw_api.sync_playwright() as pw:
+        b = E.launch(pw)
+        yield b, port
+        b.close()
+    srv.shutdown()
+
+
+def page(env, lang="zh", theme="ink", dims=False, motion="full", settle=True, **kw):
+    b, port = env
+    st = E.state(lang, theme, dims, motion, **{k: kw.pop(k) for k in ("left", "total", "keys", "empty") if k in kw})
+    P = E.Page(b, port, st, **kw)
+    if settle:
+        P.settle()
+    return P
+
+
+THEME_IDS = {"ink": "ink", "blue-white": "blue-white", "": "gwen"}
+THEME_LANG = [(t, lang) for t in E.THEMES for lang in ("zh", "en")]
+
+
+def _ids(v):
+    return THEME_IDS.get(v, v) if isinstance(v, str) else None
+
+
+# ---------------------------------------------------------------- 排版类（CI）
+@pytest.mark.parametrize("theme,lang", matrix(THEME_LANG, THEME_LANG), ids=_ids)
+def test_frame_follows_the_theme(env, theme, lang):
+    """data-theme 来自地址；直角外框 + 1px 描边；底 = --surface-1-solid（蓝白 = 深蓝岛 --bg-deep）；没有 clip-path。"""
+    P = page(env, lang, theme)
+    try:
+        r = P.p.evaluate("""() => {
+          const H = document.documentElement, c = document.getElementById('card'), cs = getComputedStyle(c);
+          const probe = v => { const d = document.createElement('div'); d.style.background = `var(${v})`; document.body.append(d);
+            const x = getComputedStyle(d).backgroundColor; d.remove(); return x; };
+          return {theme: H.dataset.theme || '', bg: cs.backgroundColor, solid: probe('--surface-1-solid'), deep: probe('--bg-deep'),
+                  bw: cs.borderTopWidth, bs: cs.borderTopStyle, clip: cs.clipPath, radius: cs.borderTopRightRadius,
+                  w: c.getBoundingClientRect().width, h: c.getBoundingClientRect().height,
+                  tokens: !!getComputedStyle(H).getPropertyValue('--ov-img-w').trim()};
+        }""")
+        assert r["theme"] == theme and r["tokens"]
+        assert r["bg"] == (r["deep"] if theme == "blue-white" else r["solid"]), r
+        assert (r["bw"], r["bs"], r["clip"], r["radius"]) == ("1px", "solid", "none", "0px"), r
+        assert (r["w"], r["h"]) == (E.W, E.H)
+    finally:
+        P.close()
+
+
+@pytest.mark.parametrize("dims", [False, True], ids=["dims-off", "dims-on"])
+def test_rank_card_is_exactly_420_wide_and_scrolls_only_when_taller(env, dims):
+    """排名图恒为 420 宽，不出横向滚动；MINI_DIMS 关 = 不可滚、上下居中；开 = 可滚 ≈ 229px、底边渐隐、滚动区可被 Tab 到。"""
+    P = page(env, "zh", "ink", dims)
+    try:
+        r = P.p.evaluate("""() => {
+          const p = document.querySelector('.pane.scroll'), i = p.querySelector('img'), a = i.getBoundingClientRect(), b = p.getBoundingClientRect();
+          return {w: a.width, x: a.left, top: a.top - b.top, bottom: b.bottom - a.bottom, ch: p.clientHeight, cw: p.clientWidth,
+                  over: p.scrollHeight - p.clientHeight, hover: p.scrollWidth - p.clientWidth, more: p.classList.contains('more'),
+                  tab: p.tabIndex, mask: getComputedStyle(p).webkitMaskImage || getComputedStyle(p).maskImage};
+        }""")
+        assert r["w"] == 420 and r["x"] == 8 and r["hover"] <= 0, r
+        if dims:
+            assert 220 <= r["over"] <= 240 and r["more"] and r["tab"] == 0 and r["top"] == 0 and "gradient" in r["mask"], r
+            P.p.evaluate("() => { const p = document.querySelector('.pane.scroll'); p.scrollTop = p.scrollHeight; }")
+            P.frame()
+            assert not P.p.evaluate("document.querySelector('.pane.scroll').classList.contains('more')")   # 滚到底：渐隐收起
+        else:
+            assert r["over"] <= 1 and not r["more"] and r["tab"] == -1, r
+            assert abs(r["top"] - r["bottom"]) <= 1, r                                                    # 上下居中
+    finally:
+        P.close()
+
+
+def test_switching_back_to_ranking_starts_at_the_top(env):
+    """滚到中间 → 八维 → 排名：scrollTop 回到 0；新战报整页重载后也是 0。用 off 档（不依赖动画时序）。"""
+    P = page(env, "zh", "ink", True, motion="off")
+    try:
+        P.p.evaluate("() => { const p = document.querySelector('.pane.scroll'); p.scrollTop = (p.scrollHeight - p.clientHeight) / 2; }")
+        assert P.p.evaluate("document.querySelector('.pane.scroll').scrollTop") > 50
+        P.p.click(".tab[data-k=radar]")
+        P.p.click(".tab[data-k=card]")
+        assert P.p.evaluate("document.querySelector('.pane.scroll').scrollTop") == 0
+        P.p.evaluate("() => { const p = document.querySelector('.pane.scroll'); p.scrollTop = 100; }")
+        P.p.evaluate("window.ovReload()")
+        P.p.wait_for_function("() => window.__ov && window.__ov.ready()")
+        assert P.p.evaluate("document.querySelector('.pane.scroll').scrollTop") == 0
+    finally:
+        P.close()
+
+
+def test_tabs_and_hidden_figures_are_accessible(env):
+    """只有一个页签 tabindex 0；←/→/Home/End 切换并聚焦；隐藏的图 inert + aria-hidden；滚动区只在显示时能被 Tab 到。"""
+    P = page(env, "zh", "ink", True, motion="off")
+    try:
+        st = "() => [...document.querySelectorAll('.tab')].map(b => [b.dataset.k, b.tabIndex, b.getAttribute('aria-selected')])"
+        assert P.p.evaluate(st) == [["card", 0, "true"], ["radar", -1, "false"], ["trends", -1, "false"]]
+        panes = "() => [...document.querySelectorAll('.pane')].map(p => [p.dataset.k, p.inert, p.getAttribute('aria-hidden'), p.getAttribute('role')])"
+        assert P.p.evaluate(panes) == [["card", False, "false", "tabpanel"], ["radar", True, "true", "tabpanel"],
+                                       ["trends", True, "true", "tabpanel"]]
+        P.p.focus(".tab[data-k=card]")
+        for key, want in (("ArrowRight", "radar"), ("End", "trends"), ("ArrowRight", "card"), ("ArrowLeft", "trends"), ("Home", "card")):
+            P.p.keyboard.press(key)
+            assert P.p.evaluate("document.activeElement.dataset.k") == want, key
+            assert [x[0] for x in P.p.evaluate(st) if x[1] == 0] == [want]
+        # 排名显示时：Tab 依次到 页签 → × → 滚动区
+        P.p.focus(".tab[data-k=card]")
+        P.p.keyboard.press("Tab")
+        P.p.keyboard.press("Tab")
+        assert P.p.evaluate("document.activeElement.classList.contains('scroll')")
+        # 切到八维：滚动区不在 Tab 顺序里
+        P.p.click(".tab[data-k=radar]")
+        P.p.focus(".tab[data-k=radar]")
+        P.p.keyboard.press("Tab")
+        P.p.keyboard.press("Tab")
+        assert not P.p.evaluate("document.activeElement.classList.contains('pane')")
+    finally:
+        P.close()
+
+
+def _held(P):
+    return P.p.evaluate("""() => [document.getElementById('card').classList.contains('held'),
+        getComputedStyle(document.querySelector('.thread line')).strokeDasharray,
+        +getComputedStyle(document.querySelector('.left i')).opacity > 0 || getComputedStyle(document.querySelector('.left i')).transitionProperty.includes('opacity')]""")
+
+
+def test_hover_and_keyboard_focus_both_pause_and_leaving_one_keeps_it(env):
+    """悬停 / 键盘焦点 → .held、实线、overlay_hold {on:true} 一次；两者都在时只离开一个不恢复；都离开 → {on:false}、虚线。"""
+    P = page(env, "zh", "", False, motion="off")
+    try:
+        held = "() => document.getElementById('card').classList.contains('held')"
+        dash = "() => getComputedStyle(document.querySelector('.thread line')).strokeDasharray"
+        assert not P.p.evaluate(held) and P.p.evaluate(dash) != "none"
+        P.p.mouse.move(200, 150)
+        assert P.p.evaluate(held) and P.p.evaluate(dash) == "none" and P.n("overlay_hold", on=True) == 1
+        assert P.p.evaluate("getComputedStyle(document.querySelector('.left i')).opacity") == "1"     # ‖ 出现（off 瞬时）
+        P.p.focus(".tab[data-k=card]")
+        assert P.n("overlay_hold", on=True) == 1                                                       # 已经停着：不重发
+        P.p.evaluate("() => document.getElementById('card').dispatchEvent(new MouseEvent('mouseleave'))")
+        assert P.p.evaluate(held) and P.n("overlay_hold", on=False) == 0                                # 焦点还在：不恢复
+        P.p.evaluate("() => document.activeElement.blur()")
+        assert not P.p.evaluate(held) and P.n("overlay_hold", on=False) == 1 and P.p.evaluate(dash) != "none"
+        # 只有键盘焦点
+        P.p.focus(".tab[data-k=radar]")
+        assert P.p.evaluate(held) and P.n("overlay_hold", on=True) == 2
+        P.p.focus(".x")                                                                                # 焦点在卡内移动：不恢复
+        assert P.p.evaluate(held) and P.n("overlay_hold", on=False) == 1
+    finally:
+        P.close()
+
+
+def test_mousedown_in_the_scrollbar_gutter_does_not_drag_the_window(env):
+    """pywebview easy_drag 在 window 上听 mousedown（冒泡）：按在滚动条槽里不冒上去，按在图上照常冒（拖窗口）。"""
+    P = page(env, "zh", "ink", True, motion="off")
+    try:
+        P.p.evaluate("() => { window.__md = 0; window.addEventListener('mousedown', () => window.__md++); }")
+        box = P.p.evaluate("(() => { const r = document.querySelector('.pane.scroll').getBoundingClientRect(); return [r.right, r.top, r.left]; })()")
+        P.p.mouse.move(box[0] - 3, box[1] + 100)
+        P.p.mouse.down()
+        P.p.mouse.up()
+        assert P.p.evaluate("window.__md") == 0
+        P.p.mouse.move(box[2] + 200, box[1] + 100)
+        P.p.mouse.down()
+        P.p.mouse.up()
+        assert P.p.evaluate("window.__md") == 1
+    finally:
+        P.close()
+
+
+TRUNC = """() => {
+  const out = [];
+  for (const el of document.querySelectorAll('.hd *')) {
+    if (el.closest('.meta') || el.closest('svg') || !el.textContent.trim()) continue;
+    const cs = getComputedStyle(el);
+    if (el.scrollWidth > el.clientWidth + 1 && (cs.textOverflow === 'ellipsis' || cs.overflow === 'hidden')) out.push(el.className || el.id);
+  }
+  const hd = document.querySelector('.hd'), x = document.getElementById('x').getBoundingClientRect(), c = document.getElementById('card').getBoundingClientRect();
+  const tabs = document.getElementById('tabs').getBoundingClientRect(), left = document.getElementById('left').getBoundingClientRect();
+  const meta = document.getElementById('meta').getBoundingClientRect(), res = document.getElementById('res');
+  return {trunc: out, over: hd.scrollWidth - hd.clientWidth, xin: x.right <= c.right, gap: left.left - tabs.right,
+          meta: meta.width, res: res.scrollWidth <= res.clientWidth + 1};
+}"""
+TRUNC_FULL = [(lang, t) for lang in LANGS for t in E.THEMES]
+TRUNC_CI = [(lang, "ink") for lang in LANGS]
+
+
+@pytest.mark.parametrize("lang,theme", matrix(TRUNC_FULL, TRUNC_CI), ids=_ids)
+def test_tabs_and_seconds_never_truncate(env, lang, theme):
+    """五种语言：页签、秒数（含暂停时的 ‖）、结果词不截断、不和别的挤在一起；只有模式名所在的 meta 允许被省略号截。"""
+    P = page(env, lang, theme, motion="off", left=120, total=120)
+    try:
+        r = P.p.evaluate(TRUNC)
+        assert not r["trunc"] and r["over"] <= 0 and r["xin"] and r["gap"] >= 0 and r["res"], r
+        assert r["meta"] >= 48, r                                                                        # 至少露出 K/D/A
+        P.p.mouse.move(200, 150)
+        r = P.p.evaluate(TRUNC)
+        assert not r["trunc"] and r["over"] <= 0 and r["gap"] >= 0, r
+    finally:
+        P.close()
+
+
+def test_off_has_no_animation_or_transition(env):
+    """off：没有任何 > 0ms 的 CSS 过渡 / 动画（全部元素和 ::before / ::after 的计算值），切页签不起 WAAPI，倒计时不跑 WAAPI。"""
+    P = page(env, "zh", "ink", True, motion="off")
+    try:
+        P.p.click(".tab[data-k=radar]")
+        P.p.mouse.move(200, 150)
+        bad = P.p.evaluate("""() => {
+          const out = [], dur = v => v.split(',').some(x => parseFloat(x) > 0);
+          for (const el of document.querySelectorAll('*')) for (const ps of [null, '::before', '::after']) {
+            const cs = getComputedStyle(el, ps);
+            if (dur(cs.transitionDuration) || (cs.animationName !== 'none' && dur(cs.animationDuration))) out.push((el.className || el.tagName) + (ps || ''));
+          }
+          return out.concat(document.getAnimations().map(a => 'anim:' + (a.effect && a.effect.target && a.effect.target.className)));
+        }""")
+        assert bad == []
+    finally:
+        P.close()
+
+
+def test_system_reduced_motion_makes_full_lite(env):
+    P = page(env, "zh", "ink", motion="full", reduce=True)
+    try:
+        assert P.p.evaluate("document.documentElement.dataset.motion") == "lite"
+    finally:
+        P.close()
+
+
+def test_one_figure_has_no_tabs_and_empty_state_still_renders(env):
+    P = page(env, "en", "blue-white", True, keys=("card",))
+    try:
+        assert P.p.evaluate("document.getElementById('tabs').hidden")
+        assert P.p.evaluate("document.querySelector('.pane.scroll').getAttribute('role')") is None
+        assert P.p.evaluate("document.querySelector('.pane.scroll img').getBoundingClientRect().width") == 420
+    finally:
+        P.close()
+    P = page(env, "zh", "ink", empty=True)
+    try:
+        assert P.p.evaluate("!!document.querySelector('.fig.ph') && document.getElementById('tabs').hidden")
+    finally:
+        P.close()
+
+
+# ---------------------------------------------------------------- 时序类（本地）
+OPS = "() => Object.fromEntries([...document.querySelectorAll('.pane')].map(p => [p.dataset.k, +getComputedStyle(p).opacity]))"
+
+
+def _frames(P, n=24):
+    out = []
+    for _ in range(n):
+        out.append(P.p.evaluate(OPS))
+        P.adv(16)
+    return out
+
+
+def _never_doubled(frames, a, b):
+    bad = [i * 16 for i, f in enumerate(frames) if f[a] > .5 and f[b] > .5]
+    drop = max((max(frames[i][a], frames[i][b]) - max(frames[i + 1][a], frames[i + 1][b]) for i in range(len(frames) - 1)), default=0)
+    return bad, drop
+
+
+@timing
+@pytest.mark.parametrize("motion", ["full", "lite"])
+@pytest.mark.parametrize("frm,to", [("card", "radar"), ("radar", "card"), ("card", "trends"), ("trends", "radar")])
+def test_swap_is_exit_then_enter(env, motion, frm, to):
+    """逐 16ms：两张图从不同时 > .5；最清楚的那张逐帧不掉 > .3；退的 --d-exit-page 短于进的；终态只有一张可见；每张图最多一个动画。"""
+    P = page(env, "zh", "ink", True, motion=motion, tab=frm)
+    try:
+        P.freeze()
+        P.p.click(f".tab[data-k={to}]")
+        P.adv(0)
+        anims = P.p.evaluate("() => [...document.querySelectorAll('.pane')].map(p => p.getAnimations().length)")
+        assert max(anims) <= 1, anims
+        durs = P.p.evaluate(f"""() => ['{frm}', '{to}'].map(k => document.querySelector(`.pane[data-k=${{k}}]`).getAnimations()
+            .map(a => [a.effect.getTiming().duration, a.effect.getTiming().delay])[0])""")
+        assert durs[0][0] < durs[1][0] and durs[1][1] > 0, durs                          # 出比进短；新图等一会儿再进
+        f = _frames(P)
+        bad, drop = _never_doubled(f, frm, to)
+        assert not bad and drop <= .3, (bad, drop, f)
+        assert f[-1][to] == 1 and all(v == 0 for k, v in f[-1].items() if k != to), f[-1]
+        if to == "card":
+            assert P.p.evaluate("document.querySelector('.pane.scroll').scrollTop") == 0
+        # 方向感：往右的页签从右边进（full 才有位移）
+        if motion == "full":
+            P.p.click(f".tab[data-k={frm}]")
+            P.adv(100)
+            t = P.p.evaluate(f"getComputedStyle(document.querySelector('.pane[data-k={frm}]')).transform")
+            order = ["card", "radar", "trends"]
+            dx = float(t.split(",")[4]) if t.startswith("matrix") else 0
+            assert (dx > 0) == (order.index(frm) > order.index(to)), t
+    finally:
+        P.close()
+
+
+@timing
+@pytest.mark.parametrize("motion", ["full", "lite"])
+def test_swap_interrupted_keeps_one_clear_figure(env, motion):
+    """连点页签打断：任何时刻两张图不同时 > .5，最清楚的一张逐帧不掉 > .3，终态正确，每张图同一时刻最多一个动画。"""
+    P = page(env, "zh", "ink", True, motion=motion)
+    try:
+        P.freeze()
+        frames = []
+        for to, wait in (("radar", 48), ("trends", 32), ("card", 144), ("radar", 16), ("card", 0)):
+            P.p.click(f".tab[data-k={to}]")
+            P.adv(0)
+            assert max(P.p.evaluate("() => [...document.querySelectorAll('.pane')].map(p => p.getAnimations().length)")) <= 1
+            for _ in range(wait // 16):
+                frames.append(P.p.evaluate(OPS))
+                P.adv(16)
+        frames += _frames(P, 30)
+        for f in frames:
+            assert sorted(f.values())[-2] <= .5, f
+        drops = [max(frames[i].values()) - max(frames[i + 1].values()) for i in range(len(frames) - 1)]
+        assert max(drops) <= .3, drops
+        assert frames[-1] == {"card": 1, "radar": 0, "trends": 0}
+    finally:
+        P.close()
+
+
+@timing
+@pytest.mark.parametrize("motion", ["full", "lite", "off"])
+def test_tab_ink_slides_to_the_selected_tab(env, motion):
+    """下划线终点 = 选中页签的 x + 6 / 宽 − 12（±1px）；full 中途在两者之间；lite / off 第一帧就到终点。"""
+    P = page(env, "en", "ink", motion=motion)
+    try:
+        want = P.p.evaluate("(() => { const b = document.querySelector('.tab[data-k=trends]'); return [b.offsetLeft + 6, b.offsetWidth - 12]; })()")
+        P.freeze()
+        P.p.click(".tab[data-k=trends]")
+        P.adv(0)
+        get = "(() => { const m = new DOMMatrix(getComputedStyle(document.querySelector('.ink')).transform); return [m.e, m.a]; })()"
+        first = P.p.evaluate(get)
+        if motion == "full":
+            assert first[0] < want[0] - 1
+            P.adv(112)
+            mid = P.p.evaluate(get)
+            assert first[0] < mid[0] < want[0]
+            P.adv(200)
+        end = P.p.evaluate(get)
+        assert abs(end[0] - want[0]) <= 1 and abs(end[1] - want[1]) <= 1, (end, want)
+        if motion != "full":
+            assert first == end
+    finally:
+        P.close()
+
+
+class Backend:
+    """像 overlay.Overlay 那样算剩余秒数：悬停（overlay_hold / 轮询里的 hover）时停表，离开后接着走（不重新计时）。"""
+
+    def __init__(self, left=30.0):
+        self.deadline = time.monotonic() + left
+        self.held_at = 0.0
+
+    def hold(self, a):
+        on = a.get("on")
+        now = time.monotonic()
+        if on and not self.held_at:
+            self.held_at = now
+        elif not on and self.held_at:
+            self.deadline += now - self.held_at
+            self.held_at = 0.0
+        return True
+
+    def left(self):
+        return max(0.0, self.deadline - (self.held_at or time.monotonic()))
+
+
+@timing
+@pytest.mark.parametrize("how", ["mouse", "keyboard"])
+def test_hold_stops_the_thread_and_resumes_without_restarting(env, how):
+    """暂停 2 秒：秒数不变、线的 currentTime 不变、轮询带 hover:true；恢复后按剩余时间接着走。"""
+    be = Backend(30.0)
+    b, port = env
+    st = E.state("zh", "ink", False, "full", left=30, total=60)
+
+    def report(a):
+        if a.get("hover"):
+            be.hold({"on": True})
+        s = {k: v for k, v in st.items() if k != "_theme"}
+        s.update(secs_left=round(be.left(), 2), held=bool(be.held_at))
+        if not a.get("full"):
+            for k in ("head", "radar", "trends", "card", "card_motion"):
+                s.pop(k, None)
+        return s
+    P = E.Page(b, port, st, api={"overlay_report": report, "overlay_hold": be.hold})
+    try:
+        P.settle()
+        P.p.wait_for_timeout(300)
+        ct = "document.getElementById('spool').getAnimations()[0].currentTime"
+        if how == "mouse":
+            P.p.mouse.move(200, 150)
+        else:
+            P.p.focus(".tab[data-k=card]")
+        P.frame()                                                        # pause() 在下一帧落定
+        t0, s0 = P.p.evaluate(ct), P.p.evaluate("document.getElementById('secs').textContent")
+        P.p.wait_for_timeout(2200)
+        assert abs(P.p.evaluate(ct) - t0) < 1 and P.p.evaluate("document.getElementById('secs').textContent") == s0
+        assert P.n("overlay_report", hover=True) >= 1
+        if how == "mouse":
+            P.p.mouse.move(600, 600)
+            P.p.evaluate("() => document.getElementById('card').dispatchEvent(new MouseEvent('mouseleave'))")
+        else:
+            P.p.evaluate("() => document.activeElement.blur()")
+        P.p.wait_for_timeout(1500)
+        t1 = P.p.evaluate(ct)
+        assert 1200 <= t1 - t0 <= 1900, (t0, t1)                       # 接着走，没有重新计时、也没有跳回
+        assert abs(be.left() - (60 - t1 / 1000)) < 0.6                  # 和后端的剩余时间一致
+    finally:
+        P.close()
+
+
+@timing
+def test_after_close_no_requests_and_no_hold(env):
+    """ovClose 后 3 秒 /api 请求数 0（每秒轮询随退场停）；退场途中悬停不再发 overlay_hold。"""
+    P = page(env, "zh", "ink")
+    try:
+        P.p.wait_for_timeout(1200)
+        assert P.n("overlay_report") >= 2
+        P.p.evaluate("window.ovClose('timeout')")
+        n = len(P.calls)
+        P.p.mouse.move(200, 150)
+        P.p.wait_for_timeout(3000)
+        assert len(P.calls) == n, P.calls[n:]
+    finally:
+        P.close()
+
+
+@timing
+def test_idle_runs_only_the_countdown(env):
+    """进场落定后，running 的动画只有倒计时那一根线（有限次、表达剩余时间）；暂停时 0 个。"""
+    P = page(env, "zh", "ink", True)
+    try:
+        P.p.wait_for_timeout(600)
+        run = """() => document.getAnimations().filter(a => a.playState === 'running').map(a => [a.effect.target.id, a.effect.getTiming().iterations])"""
+        assert P.p.evaluate(run) == [["spool", 1]]
+        P.p.mouse.move(200, 150)
+        P.p.wait_for_timeout(300)
+        assert P.p.evaluate(run) == []
+    finally:
+        P.close()
