@@ -57,16 +57,55 @@ def _read_debugger() -> str:
         return str(winreg.QueryValueEx(k, "Debugger")[0])
 
 
-def find_plugin_dir(read_debugger=_read_debugger) -> str:
-    """装了 Pengu、而且装了我们插件 → plugins\\seamstress 的路径；否则 ""。"""
+def _league_dirs() -> list:
+    """英雄联盟客户端目录的候选（和找 LCU 凭据用的是同一套：Riot 的安装记录、各盘默认位置；再加上正在运行的客户端）。"""
+    dirs = []
     try:
-        core = debugger_path(read_debugger())
+        import psutil
+        for p in psutil.process_iter(["name", "exe"]):
+            if (p.info.get("name") or "").lower() == "leagueclientux.exe" and p.info.get("exe"):
+                dirs.append(os.path.dirname(p.info["exe"]))
     except Exception:
-        return ""
-    if not core:
-        return ""
-    d = os.path.join(plugins_dir_for(core), PLUGIN_DIR)
-    return d if os.path.isdir(d) else ""
+        pass
+    try:
+        from . import riot
+        dirs += [d for d in riot._candidate_dirs("") if d]
+    except Exception:
+        pass
+    return dirs
+
+
+def symlink_core(league_dirs) -> str:
+    """Pengu 的 symlink 激活方式（1.1.0 起）不写 IFEO，而是在客户端目录放一个 version.dll，链接到 core.dll。"""
+    for d in league_dirs:
+        link = os.path.join(d, "version.dll")
+        try:
+            if os.path.islink(link):
+                return os.path.realpath(link)
+        except OSError:
+            continue
+    return ""
+
+
+def find_plugin_dir(read_debugger=_read_debugger, league_dirs=_league_dirs) -> str:
+    """装了 Pengu、而且装了我们插件 → plugins\\seamstress 的路径；否则 ""。
+    先看 IFEO（全局激活），没有再看客户端目录里的 version.dll 链接（symlink 激活）。"""
+    cores = []
+    try:
+        cores.append(debugger_path(read_debugger()))
+    except Exception:
+        pass
+    try:
+        cores.append(symlink_core(league_dirs() if callable(league_dirs) else league_dirs))
+    except Exception:
+        pass
+    for core in cores:
+        if not core:
+            continue
+        d = os.path.join(plugins_dir_for(core), PLUGIN_DIR)
+        if os.path.isdir(d):
+            return d
+    return ""
 
 
 def _has_zone_mark(path: str) -> bool:
