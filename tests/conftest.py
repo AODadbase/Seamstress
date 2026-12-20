@@ -6,6 +6,10 @@ import pytest
 from seamstress import opgg
 
 
+def pytest_configure(config):
+    config.addinivalue_line("markers", "timing: 依赖指针停留时长 / 动画回调先后 / 帧时序的用例；SEAMSTRESS_D1_CI_SUBSET=1 时 skip，只在本地串行跑（PM 裁定 12-20）")
+
+
 @pytest.fixture(autouse=True)
 def _opgg_offline(monkeypatch):
     def offline(body):
