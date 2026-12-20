@@ -283,11 +283,38 @@ FLOW.party = (sec, g, ctx) => {
   paintRelay(host, g, true);
   // 2.0.2 组排玩法开关（plan 1019；SHELL_KEYS set_*）
   card();
-  row(t('set_bets_enabled'), sw('bets_enabled'), t('set_bets_enabled_d'));
+  const betRow = row(t('set_bets_enabled'), sw('bets_enabled'), t('set_bets_enabled_d'));
+  betsMiniRow(row, sw, g, betRow);
   row(t('set_loan_confirm'), sw('loan_confirm'), t('set_loan_confirm_d'));
   row(t('set_share_balance'), sw('share_balance'), t('set_share_balance_d'));
   row(t('set_debrief_auto'), sw('debrief_auto'), t('set_debrief_auto_d'));
 };
+// R-007 D1：押注小窗（选人时弹出）——「组排时开启押注」的子项：押注关着就置灰（tooltip 说原因）；右边「预览位置」+「恢复默认位置」
+function betsMiniRow(row, sw, g, betRow) {
+  const ctl = sw('bets_mini');
+  const acts = el('div', 'fx-acts');
+  const pv = btn(t('set_bets_mini_preview'), '', async () => {
+    const ok = await api('bets_mini_preview').catch(() => false);
+    note(t(ok ? 'ov_preview_ok' : 'ov_preview_bad'), ok ? 'ok' : 'err');
+  });
+  const rs = btn(t('set_bets_mini_reset'), 'ghost', async () => {
+    const ok = await api('bets_mini_reset_pos').catch(() => false);
+    if (ok) note(t('set_bets_mini_reset_ok'), 'ok');
+  });
+  acts.append(pv, rs, ctl);
+  const r = row(t('set_bets_mini'), acts, t('set_bets_mini_d'));
+  r.classList.add('fx-sub'); r.dataset.id = 'bets_mini';
+  const paint = () => {
+    const off = !g.bets_enabled;
+    r.classList.toggle('dim', off);
+    r.title = off ? t('set_bets_mini_off') : '';
+    for (const i of r.querySelectorAll('input,button')) i.disabled = off;
+  };
+  const bi = betRow && betRow.querySelector('input');
+  if (bi) bi.addEventListener('change', paint);
+  paint();
+  return r;
+}
 // 2.2 fix R2-S3：客户端里有队友、中转房间里只有自己 ≥ 30 秒。可能是队友没装 / 没开 Seamstress，也可能是用了另一个中转——
 // 文案两种都说；设置页和组排页（FLOW.partySplit）用同一块
 function splitNote(g) {
@@ -1337,6 +1364,10 @@ html:not([data-motion=full]) .fx-ld{animation:fx-ld-in var(--d-lite) linear 400m
 .fx-ep .fx-epurl{margin:6px 0 0 15px;font-size:var(--fs-sm);color:var(--text-2);overflow-wrap:anywhere}
 .fx-ep .fx-epurl code{font:var(--fs-sm)/1.5 ui-monospace,Menlo,Consolas,monospace;background:var(--surface-3);border:1px solid var(--line);border-radius:var(--r-sm);padding:1px 6px}
 .fx-ep .fx-acts{margin-top:8px}
+/* R-007 D1：押注小窗一行是「组排时开启押注」的子项：缩进；押注关着整行置灰 */
+.scard .fr.fx-sub{padding-left:16px}
+.fr.fx-sub .fx-acts{margin-top:0;flex-wrap:nowrap;flex:none}
+.fr.fx-sub.dim{opacity:.5}
 /* ---- 首次向导最后一页 ---- */
 .wzx{display:grid;gap:8px;margin-top:18px}
 .wzx-row{display:flex;align-items:center;gap:18px;padding:14px 16px;border-radius:var(--r-md);background:var(--surface-1);border:1px solid var(--line)}

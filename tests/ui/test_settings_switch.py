@@ -31,7 +31,8 @@ CLICK = """async (i) => {
 
 
 def switches(P):
-    return P.js("() => [...document.querySelectorAll('#setbody .sw input')].map(i => !!i.closest('label').offsetParent)")
+    # R-007 D1：父开关关着时子开关（如「选人时弹出押注小窗」）置灰且 disabled，点不动是对的，跳过
+    return P.js("() => [...document.querySelectorAll('#setbody .sw input')].map(i => !!i.closest('label').offsetParent && !i.disabled)")
 
 
 @pytest.mark.parametrize("motion", ["full", "lite", "off"])

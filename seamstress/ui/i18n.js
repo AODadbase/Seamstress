@@ -5083,3 +5083,21 @@ const I18N_D1 = {   // R-007 PR D1：押注小窗（bets_mini.html）+ 主窗口
        mini_void_toast: '베팅 패널이 닫히기 전에 {x}을(를) 보내지 못했습니다. 무효이며 코인은 빠지지 않았습니다.'},
 };
 for (const k in I18N_D1) Object.assign(I18N[k], I18N_D1[k]);
+const I18N_D1S = {  // R-007 PR D1 ④：设置 › 组排同步 里「押注小窗」一行（SCOPE §5 文案表）；按钮做完的提示沿用 ov_preview_ok / ov_preview_bad
+  zh: {set_bets_mini: '选人时弹出押注小窗', set_bets_mini_d: '组排开盘时在客户端旁边弹出小窗，可以直接押注；开局后自动收起。',
+       set_bets_mini_preview: '预览位置', set_bets_mini_reset: '恢复默认位置', set_bets_mini_reset_ok: '已恢复默认位置，下次弹出时生效',
+       set_bets_mini_off: '先打开上面的「组排时开启押注」'},
+  en: {set_bets_mini: 'Bet panel during champ select', set_bets_mini_d: 'When betting opens in a party game, a small panel appears next to the client so you can bet right there. It hides when the game starts.',
+       set_bets_mini_preview: 'Preview position', set_bets_mini_reset: 'Reset position', set_bets_mini_reset_ok: 'Position reset. It applies the next time the panel opens.',
+       set_bets_mini_off: 'Turn on “Bets in party games” above first'},
+  es: {set_bets_mini: 'Panel de apuestas en la selección', set_bets_mini_d: 'Cuando se abren las apuestas en una partida en grupo, aparece un panel pequeño junto al cliente para apostar ahí mismo. Se oculta al empezar la partida.',
+       set_bets_mini_preview: 'Ver posición', set_bets_mini_reset: 'Restablecer posición', set_bets_mini_reset_ok: 'Posición restablecida. Se aplica la próxima vez que se abra el panel.',
+       set_bets_mini_off: 'Activa primero «Apuestas en partidas de grupo»'},
+  ja: {set_bets_mini: 'チャンピオン選択中にベットパネルを表示', set_bets_mini_d: 'パーティー戦でベットが始まると、クライアントの横に小さなパネルが出て、その場でベットできます。試合が始まると自動で隠れます。',
+       set_bets_mini_preview: '位置をプレビュー', set_bets_mini_reset: '位置を元に戻す', set_bets_mini_reset_ok: '位置を元に戻しました。次にパネルが出るときから反映されます。',
+       set_bets_mini_off: '先に上の「パーティー戦でベットを使う」をオンにしてください'},
+  ko: {set_bets_mini: '챔피언 선택 중 베팅 패널 표시', set_bets_mini_d: '파티 게임에서 베팅이 열리면 클라이언트 옆에 작은 패널이 떠서 바로 베팅할 수 있습니다. 게임이 시작되면 자동으로 숨겨집니다.',
+       set_bets_mini_preview: '위치 미리 보기', set_bets_mini_reset: '기본 위치로', set_bets_mini_reset_ok: '기본 위치로 되돌렸습니다. 다음에 패널이 뜰 때 적용됩니다.',
+       set_bets_mini_off: '먼저 위의 「파티 게임에서 베팅 사용」을 켜 주세요'},
+};
+for (const k in I18N_D1S) Object.assign(I18N[k], I18N_D1S[k]);
