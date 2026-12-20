@@ -3,6 +3,11 @@
 /api/** 用桩并计数；/ui-tokens.css 走 app.ui_tokens_css()（和真程序同一份）。逐帧的用例用手动时钟（把动画暂停后统一设 currentTime）。
 覆盖：9 个状态 × 三主题 × zh / en / es 不横向溢出、文字不截断、命中区 ≥ 32；两段文字不同时清晰（先退后进）；出比进短；off 档没有任何
 > 0ms 的动画 / 过渡；空闲零循环；可见空闲 0 请求、收起后 0 请求；悬停停够 --d-fast 才问预览；按钮调对接口；「已锁定」只在 locked 时出现。
+
+CI 子集（PM 对 PR 114 的中期意见：Mac 上这个文件跑了 145 秒，预算不够缓存未命中那一次）：环境变量 SEAMSTRESS_D1_CI_SUBSET=1
+（只在 .github/workflows/tests.yml 押注小窗那一步设置）时，最贵的 test_nine_states_fit（每组约 8 秒）每种语言只跑一个主题，
+主题在语言间轮换、三主题都覆盖（见 NINE_CI）；其余用例照跑全矩阵——test_five_stack_big_pool_fits 五语言 × 三主题每组只要约 0.3 秒，
+en / es 那几组（Mac 字体更宽时离线头条曾被截断）在 CI 上全部保留。本地不设这个变量，默认跑全矩阵。
 """
 import os
 import sys
@@ -13,6 +18,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mini_env as E  # noqa: E402
 
 pw_api = pytest.importorskip("playwright.sync_api")
+
+CI_SUBSET = os.environ.get("SEAMSTRESS_D1_CI_SUBSET") == "1"
+
+
+def matrix(full, ci):
+    """本地跑 full；CI 子集模式只跑 ci（必须是 full 的子集，参数 id 不变，失败时能直接对上本地那一组）。"""
+    assert set(ci) <= set(full), set(ci) - set(full)
+    return [p for p in full if p in ci] if CI_SUBSET else list(full)
 
 
 @pytest.fixture(scope="module")
@@ -83,8 +96,13 @@ def show_state(env, st, lang, theme):
     return P
 
 
-@pytest.mark.parametrize("lang,theme", [("zh", "ink"), ("en", "ink"), ("es", "ink"), ("ko", "ink"), ("ja", "ink"),
-                                        ("zh", "blue-white"), ("en", "blue-white"), ("zh", ""), ("en", "")])
+NINE_FULL = [("zh", "ink"), ("en", "ink"), ("es", "ink"), ("ko", "ink"), ("ja", "ink"),
+             ("zh", "blue-white"), ("en", "blue-white"), ("zh", ""), ("en", "")]
+# CI：每种语言一个主题，主题在语言间轮换（zh 格温、en 蓝白、es / ko / ja 墨白——全矩阵里 es / ko / ja 只有墨白），三主题都覆盖
+NINE_CI = [("zh", ""), ("en", "blue-white"), ("es", "ink"), ("ko", "ink"), ("ja", "ink")]
+
+
+@pytest.mark.parametrize("lang,theme", matrix(NINE_FULL, NINE_CI))
 def test_nine_states_fit(env, lang, theme):
     problems = {}
     for st in E.STATES:
@@ -163,6 +181,39 @@ def test_locked_text_only_when_really_locked(env):
     P.finish()
     assert P.p.inner_text(".ph") == "已开局 · 已锁定"
     P.close()
+
+
+# 三种收起态在中段时刻（实时时钟，不冻结）：卡片完全不透明、关键文案在。
+# 时间点按 PM 实测（lost 0.3–2.6s 完整可见、3.2s 开始淡出；locked 0.6s 可见；void 1.5s 可见），各留余量：
+# locked 在 --d-edge（700ms）后淡出 → 450ms 采样；lost 在 --d-edge + --d-toast（3100ms）后 → 1500ms；void 在 --d-toast（2400ms）后 → 1200ms。
+# 采样用页面内 setTimeout，记下实际经过的毫秒；三个页面同时开始收起，总等待 ≈ 1.5 秒（CI 子集也跑这一条）。
+LIVE = {  # 状态: (采样 ms, 开始淡出 ms, {语言: 必须出现的文案})
+    "locked": (450, 700, {"zh": ["已开局"], "en": ["Game on"]}),
+    "lost": (1500, 3100, {"zh": ["已开局", "开局前没发出，已作废"], "en": ["Game on", "wasn't sent before the game started"]}),
+    "void": (1200, 2400, {"zh": ["本局已取消", "本局押注作废，已全部退回"], "en": ["Round cancelled", "Bets are void and fully refunded"]}),
+}
+LIVE_JS = """a => { const t0 = performance.now(); window.miniClose(a.v.closing, a.v);
+  window.__probe = new Promise(res => setTimeout(() => { const c = document.querySelector('#mini');
+    res({ms: performance.now() - t0, op: parseFloat(getComputedStyle(c).opacity), text: c.innerText}); }, a.at)); }"""
+
+
+@pytest.mark.parametrize("lang", matrix(["zh", "en"], ["zh"]))
+def test_closing_states_fully_visible_mid_way_live_clock(env, lang):
+    pages = {}
+    for st in LIVE:
+        P = page(env, {"void": "open"}.get(st, "placed"), lang, "ink")  # 先完整出现，再收起（「还没出现就被叫关」是另一条分支）
+        pages[st] = P
+    for st, P in pages.items():
+        P.p.evaluate(LIVE_JS, {"v": E.view(st, lang, "ink"), "at": LIVE[st][0]})
+    bad = {}
+    for st, P in pages.items():
+        r = P.p.evaluate("() => window.__probe")
+        at, fade, words = LIVE[st]
+        missing = [w for w in words[lang] if w not in r["text"]]
+        if r["op"] != 1 or missing or r["ms"] >= fade:
+            bad[st] = {"ms": round(r["ms"]), "opacity": r["op"], "missing": missing}
+        P.close()
+    assert not bad, bad
 
 
 def test_off_has_no_animation_or_transition(env):
