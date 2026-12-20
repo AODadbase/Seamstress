@@ -631,7 +631,7 @@ def test_contrast(tid, lose):
         face = (hf_twin_souls.PANEL if tid == "hf_twin_souls" else hf_dragon_robe.PANEL)[lose]
         assert contrast(charts._rgb(S["muted"]), face) >= 6.0 and contrast(core.GOLD, face) >= 4.5
         if tid == "hf_dragon_robe":
-            assert contrast(core.row_colors(tok)["body"], face) >= 3.0
+            assert contrast(hf_dragon_robe.bar_colors(tok, lose)["body"], face) >= 3.0
             assert contrast(core.GOLD, RS._mix(core.DEEP, tok["enamel"], .5)) >= 4.5      # 补子里的名次
     # D2：主角行里每一种字的对比度 ≥ 同一种字在默认卡（藏青底）上的 0.9 倍——名字栏的面和维度条的面都算
     tint = {n: charts._rgb(hf_couture.TINT[n])[:3] for n in hf_couture.TINT} if tid == "hf_couture" else {}
@@ -654,6 +654,10 @@ def test_gold_rule():
     """「本队该维最高」的金色旁边不放会被读成金色的线：远古之怒的评分条条身用浅色；烽火的暖黄只在胶囊的灯窗里一点，负场压灰。"""
     tok = RS.tokens("hf_dragon_robe", False)
     assert core.gold_like(tok["accent"]) and core.delta_e(core.row_colors(tok)["body"], core.GOLD) >= core.GOLD_NEAR["de"] and core.row_colors(tok)["near_gold"]
+    for lose in (False, True):                             # 远古之怒的条身：不贴着界线过（第三轮 ΔE 0.154 对 0.15）——色相、色差都离得开
+        body = hf_dragon_robe.bar_colors(RS.tokens("hf_dragon_robe", lose), lose)["body"]
+        assert not core.gold_like(body) and core.delta_e(body, core.GOLD) >= core.GOLD_NEAR["de"] + .03
+        assert abs((core.hue(body) - core.hue(core.GOLD) + 180) % 360 - 180) >= 90
     for tid in ("hf_couture", "hf_twin_souls", "hf_red_thread", "hf_lighthouse"):
         assert not core.gold_like(RS.tokens(tid, False)["accent"]), tid
     lamp = platinum.lamp_color(False)
@@ -708,6 +712,42 @@ def test_hem_reaches_both_frame_edges():
         for x in (g["x0"] + .5, g["x1"] - .5):
             px = im.getpixel((round(x * k), round(y * k)))
             assert sum(abs(a - b) for a, b in zip(px, base)) > 40, (x, y, px)
+
+
+def test_hem_waves_come_in_groups_and_the_rock_has_no_outline():
+    """第三轮审稿 A2：浪头不是等距的一排花边——分 3–5 组，一组里大小不等、互相压着，越靠近山石越密越大；左页边不再有
+    一股往上爬的水（每一行的页边照常可用）；山石只用卡上自己的古铜和石青，没有浅色的描边；立水每一行像素是上一行平移
+    1 px（缩小不出摩尔纹，动图几乎不为它多花字节）。"""
+    s = shot("hf_dragon_robe")
+    cv, im = s["cv"], canvas_rgb(s)
+    g = hf_dragon_robe._hem_geo(cv, cv.w, s["info"]["h"])
+    groups = g["groups"]
+    assert 3 <= len(groups) <= 5 and groups[-1]["rock"] and g["rock"]
+    gaps = [b["x0"] - a["x1"] for a, b in zip(groups, groups[1:])]         # 两组之间空着的水面
+    assert all(b < a for a, b in zip(gaps, gaps[1:])), gaps                  # 越往山石越密
+    tops = [max(c["h"] for c in a["curls"]) for a in groups]
+    assert all(b > a for a, b in zip(tops, tops[1:])), tops                  # 越往山石越大
+    for a in groups:
+        hs = sorted(c["h"] for c in a["curls"])
+        assert len(hs) >= 2 and hs[-1] >= hs[0] * 1.3                        # 一组里大小不等
+        cs = sorted(a["curls"], key=lambda c: c["x"])
+        assert all(n["x"] < m["x"] + m["h"] * 1.5 for m, n in zip(cs, cs[1:]) if not a["rock"])      # 互相压着
+    assert RD.CANVAS["hf_dragon_robe"].lane is None
+    pal = hf_dragon_robe._pal(RS.tokens("hf_dragon_robe", False), False, cv.ground["base"])
+    cols = hf_dragon_robe._rock_cols(pal)
+    light = max(core.grey(pal["c3"]), core.grey(pal["k2"]))
+    for c in [c for name in ("back", "mid", "fore") for c in cols[name]] + [cols["edge"]]:
+        assert core.grey(c) <= light and c != pal["c4"]                      # 没有比称号色 / 浅石青更亮的颜色（没有白边）
+    cx, rise = g["rock"]
+    k = im.width / cv.w
+    top = im.crop((round((cx - 20) * k), round((g["ys"] - rise - 1) * k), round((cx + 20) * k), round((g["ys"] - rise * .55) * k)))
+    ink = ImageChops.difference(top, Image.new("RGB", top.size, tuple(pal["c4"]))).convert("L").point(lambda v: 255 if v < 40 else 0)
+    assert ink.histogram()[255] == 0                                        # 山石上半截（浪够不着的地方）没有墨色的线
+    png = Image.open(io.BytesIO(s["png"])).convert("RGB")
+    y0, x0, x1 = round((g["ys"] + 2) * 3), round(g["x0"] * 3) + 6, round(g["x1"] * 3) - 6
+    for y in range(y0, y0 + 24):
+        a, b = png.crop((x0, y, x1 - 1, y + 1)), png.crop((x0 + 1, y - 1, x1, y))
+        assert ImageChops.difference(a, b).getbbox() is None, y
 
 
 def test_rope_runs_into_the_bar_in_one_piece():
@@ -802,10 +842,11 @@ def test_hero_row_is_its_own_module(tid):
         assert x["full"] == y["full"] and geo(x["q"]) == geo(y["q"]) and x["y"] - y["y"] == s["cv"].row_slots[1]["y"] - d["cv"].row_slots[1]["y"]
 
 
-# 卡高到上限的替代状态（compact）量到的 D4 下限。远古之怒过 6 %；另外两个不加高时只剩垫板 / 织标和贯穿线，差一截
-# （峡谷之星 5.8 / 6.1 %，灵魂羁绊 4.8 / 4.8 %）。今天的版式下这个状态出不来（最高的默认卡 662u，最多加高 27u，上限 720u），
-# 所以如实记成「这个状态没过 D4」，不把别的状态的门槛跟着降。
-COMPACT_D4 = {"hf_dragon_robe": metric.NEED["share"], "hf_couture": 5.5, "hf_twin_souls": 4.4}
+# 卡高到上限的替代状态（compact）量到的 D4 下限。三个都差一截：不加高时只剩垫板 / 织标 / 补子和贯穿线（峡谷之星 5.8 / 6.1 %，
+# 灵魂羁绊 4.8 / 4.8 %，远古之怒 5.3 %——第四轮删了沿左页边往上爬的那一股水，这个状态下它原先靠那一股水过 6 %）。今天的
+# 版式下这个状态出不来（最高的默认卡 662u，最多加高 30u，上限 720u），所以如实记成「这个状态没过 D4」，不把别的状态的
+# 门槛跟着降。
+COMPACT_D4 = {"hf_dragon_robe": 5.0, "hf_couture": 5.5, "hf_twin_souls": 4.4}
 
 
 @contextlib.contextmanager
