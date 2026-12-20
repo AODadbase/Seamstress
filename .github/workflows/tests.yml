@@ -46,21 +46,49 @@ jobs:
         run: python -m pytest -q tests
       # R-007 D1（RULING-prD1 第 8 条）：只加押注小窗页面这一个浏览器测试文件，串行跑，浏览器走缓存，每个平台 ≤ 3 分钟。
       # 放在上面的 Tests 之后才装 Playwright，所以上面那步照旧跳过 tests/ui 其余文件（importorskip）。
-      # 约定：这一步无原因（重跑即过、和改动无关）连续失败两次，就把这四步整段删掉，不改成 continue-on-error。
-      - name: Cache Playwright browser
-        uses: actions/cache@v4
+      # 3 分钟预算覆盖全部新增步骤（CHECK-1 第 8 项）：第一步记下起点；恢复缓存 ≤ 1 分钟；装 Playwright、下浏览器（缓存没命中时）、跑测试
+      # 在同一步里按「起点 + 180 秒」的剩余时间逐条限时，超了就失败；缓存没命中时最后存一次缓存，单独限 1 分钟（只有第一次 / 换版本时发生）。
+      # 约定：这几步无原因（重跑即过、和改动无关）连续失败两次，就把这几步整段删掉，不改成 continue-on-error、不加重试。
+      - name: Bets mini page – start the 3-minute budget
+        shell: bash
+        run: echo "D1_T0=$(date +%s)" >> "$GITHUB_ENV"
+      - name: Restore Playwright browser
+        id: pwcache
+        uses: actions/cache/restore@v4
+        timeout-minutes: 1
         with:
           path: ${{ github.workspace }}/.pw-browsers
           key: pw-chromium-1.66.0-${{ runner.os }}
-      - name: Install Playwright
-        env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.pw-browsers
-        run: |
-          pip install playwright==1.66.0
-          python -m playwright install chromium
-      - name: Bets mini page test
+      - name: Bets mini page test (install + run, within the budget)
         timeout-minutes: 3
+        shell: bash
         env:
           PYTHONUTF8: "1"
           PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.pw-browsers
-        run: python -m pytest -q -p no:xdist tests/ui/test_bets_mini_page.py
+        run: |
+          python - <<'PY'
+          import os, subprocess, sys, time
+          end = int(os.environ["D1_T0"]) + 180
+          steps = ([sys.executable, "-m", "pip", "install", "-q", "playwright==1.66.0"],
+                   [sys.executable, "-m", "playwright", "install", "chromium"],
+                   [sys.executable, "-m", "pytest", "-q", "-p", "no:xdist", "tests/ui/test_bets_mini_page.py"])
+          for cmd in steps:
+              left = end - time.time()
+              if left <= 0:
+                  sys.exit("押注小窗页面测试超出每平台 3 分钟的预算（停在：%s）" % " ".join(cmd[2:]))
+              t = time.time()
+              try:
+                  r = subprocess.run(cmd, timeout=left)
+              except subprocess.TimeoutExpired:
+                  sys.exit("押注小窗页面测试超出每平台 3 分钟的预算（卡在：%s）" % " ".join(cmd[2:]))
+              print("[D1 预算] %s：%.0f 秒，剩 %.0f 秒" % (" ".join(cmd[2:4]), time.time() - t, end - time.time()), flush=True)
+              if r.returncode:
+                  sys.exit(r.returncode)
+          PY
+      - name: Save Playwright browser
+        if: steps.pwcache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        timeout-minutes: 1
+        with:
+          path: ${{ github.workspace }}/.pw-browsers
+          key: pw-chromium-1.66.0-${{ runner.os }}
