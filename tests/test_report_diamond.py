@@ -44,6 +44,10 @@ ENTRY = ("ground", "canvas", "plaque", "row_hero", "under_box", "row_under", "ro
 NAVY = charts._rgb(charts.S["surface3"])[:3]
 # 字节比对的参照：origin/main 在下面这个环境里对 hof_identity.cases() 的输出（python tests/hof_identity.py 生成；0909de6 上生成，
 # 第四轮变基到 e3a4ec6 后在 main 上重新生成过一遍，43 项一项不差，所以这张表没有动）
+# 合并以后这张表不再是「main 的输出」，而是一张冻结的快照（REVIEW3 9.6）：它只保证「开关关着的输出没有被无意改动」。
+# 以后哪个 PR 正当地改了默认卡 / 原来的铂金画法的卡面，这个 job 会红——那时由改卡面的 PR 作者在钉住的环境里重新生成
+# （python tests/hof_identity.py），在 PR 说明里写明哪几项变了、为什么，由审这个 PR 的人对着前后图确认；不要为了让它变绿
+# 而顺手重生成。
 MAIN_ENV = ('linux', '13.0.0', '2.14.3', '1.3')
 MAIN_SHA = {
     "rift|None|win|cm|zh|gif": "a0e84f53ffec8e85d11e+f0178ec7fadd56d53eec",
@@ -634,6 +638,10 @@ def test_contrast(tid, lose):
         assert contrast(tok["enamel"], face) >= 3.0                        # 软尺拉出来的那一段
         assert contrast(charts._rgb(S["muted"]), apron) >= 6.0
         assert contrast(core.GOLD, RS.cloth_colors(tid, lose)["band"]) >= 4.5             # 旗上的名次
+        case = charts._rgb(hf_couture.STRIP_CASE["color"])[:3]              # 身份色条压在织标上：垫一圈深色的衬
+        assert contrast(case, face) >= 3.0
+        for name in ("p1", "p2", "p3", "p4", "p5"):
+            assert contrast(charts._rgb(S[name])[:3], case) >= 3.0, name
     else:
         face = (hf_twin_souls.PANEL if tid == "hf_twin_souls" else hf_dragon_robe.PANEL)[lose]
         assert contrast(charts._rgb(S["muted"]), face) >= 6.0 and contrast(core.GOLD, face) >= 4.5
@@ -649,6 +657,9 @@ def test_contrast(tid, lose):
             assert contrast(charts._rgb(S[name])[:3], apron) >= need, (name, need)
     assert core.grey(base) - core.grey(face if tid != "hf_couture" else hf_couture.APRON[lose]) >= metric.THRESHOLD + 2
     assert abs(core.grey(base) - core.grey(NAVY)) >= 2                     # D5：底色的明度和默认卡不同
+    # 雷达图例上没轮到的名次数字（正文色压到 legend_dim 成）：对这块底 ≥ 4.5（TEST3：峡谷之星胜场原来 4.42）
+    dim = RD.legend_dim(base)
+    assert contrast(charts._mix(charts._rgb(S["text"])[:3], dim or .5, base)[:3], base) >= 4.5 and (dim or .5) <= .7
     body = RS._mix(core.DEEP, tok["enamel"], .62)
     assert contrast(tok["ink"], body) >= 4.5                               # 称号名牌
     if tid == "hf_twin_souls":                                             # 绳的两股对底色、对垫板都 ≥ 3
@@ -667,6 +678,10 @@ def test_gold_rule():
         assert abs((core.hue(body) - core.hue(core.GOLD) + 180) % 360 - 180) >= 90
     for tid in ("hf_couture", "hf_twin_souls", "hf_red_thread", "hf_lighthouse"):
         assert not core.gold_like(RS.tokens(tid, False)["accent"]), tid
+    for lose in (False, True):                             # 灵魂羁绊绳头的扎线（标评分位置，就在金色维度条上面）：不是玫瑰金了
+        wrap = hf_twin_souls._cols(None, lose)["wrap"]
+        assert not core.gold_like(wrap) and core.delta_e(wrap, core.GOLD) >= .16
+        assert abs((core.hue(wrap) - core.hue(core.GOLD) + 180) % 360 - 180) >= 90
     lamp = platinum.lamp_color(False)
     assert core.gold_like(lamp) and lamp == V._rgb(V.TITLES["hf_lighthouse"].palette[0])
     assert core.delta_e(platinum.lamp_color(True), core.GOLD) > core.delta_e(lamp, core.GOLD)      # 负场离金色更远
@@ -1095,6 +1110,66 @@ def test_moment_travel_is_continuous():
         m = c["m"]
         assert (total + seg) / (.76 * (m + 1)) < seg, c                      # 张力从页眉右端走到绳头用掉进度的 0–.76
         assert (g["rock"][0] - 30 - g["x0"] + win) / (.54 * (m + 1)) < win * 1.85, c      # 涌浪：进度的 .14–.68
+
+
+def test_small_fixes_are_on_the_card():
+    """第四轮的几处小修在画面上：峡谷之星的身份色条四周有深色的衬；灵魂羁绊的评分条从绳头到满分位置有一段槽
+    （没上色的细绳，不是空的），雷达图例的名次数字按 legend_dim 压。"""
+    s = shot("hf_couture")
+    cv, im = s["cv"], canvas_rgb(s)
+    k = cv.k
+    sb = hf_couture.strip_box(cv.hero_slot)
+    case = charts._rgb(hf_couture.STRIP_CASE["color"])[:3]
+    ym = round((sb[1] + sb[3]) / 2 * k)
+    for x in (sb[0] - hf_couture.STRIP_CASE["edge"] / 2, sb[2] + hf_couture.STRIP_CASE["edge"] / 2):
+        assert im.getpixel((round(x * k), ym)) == case
+    assert im.getpixel((round((sb[0] + sb[2]) / 2 * k), ym)) == charts._rgb(charts.S[cv.hero_slot["row"]["color"]])[:3]
+    assert cv.legend_dim == RD.legend_dim(cv.ground["base"]) and cv.legend_dim > .5
+    s = shot("hf_twin_souls")
+    cv, im = s["cv"], canvas_rgb(s)
+    k = cv.k
+    a, xe, b, by = cv.hero_slot["bar"]
+    assert b - xe > 20
+    face = hf_twin_souls.PANEL[False]
+    tc = hf_twin_souls._track_cols(hf_twin_souls._cols(cv, False), False)
+    for t in (.25, .5, .75):                               # 槽上每一处都有绳股（两股的颜色都在）、都压得很暗（不抢评分那一截）
+        x = xe + (b - xe) * t
+        got = {c for _n, c in im.crop((round((x - 3) * k), round((by - 1) * k), round((x + 3) * k), round((by + 1) * k))).getcolors(9999)}
+        assert tc["a"] in got and tc["b"] in got
+        assert all(contrast(c, face) < 3.0 for c in got)
+    beyond = im.crop((round((b + 2) * k), round((by - 1) * k), round((b + 5) * k), round((by + 1) * k))).getcolors(9999)
+    assert len(beyond) == 1 and beyond[0][1] == face       # 槽到满分位置为止
+
+
+def _kept(s: dict, color: tuple, box=None) -> tuple:
+    """静态图上这个颜色（差 ≤ 2 级）的像素，在动图第 0 帧里有多少还是它（差 ≤ 12 级）：→ (像素数, 留住的比例)。"""
+    png = Image.open(io.BytesIO(s["png"])).convert("RGB")
+    gif = Image.open(io.BytesIO(s["info"]["motion"]))
+    gif.seek(0)
+    gif = gif.convert("RGB")
+    if box:
+        png, gif = png.crop(box), gif.crop(box)
+    flat = Image.new("RGB", png.size, tuple(color))
+    is_c = ImageChops.difference(png, flat).convert("L").point(lambda v: 255 if v <= 2 else 0)     # 缩图会差一两级
+    same = ImageChops.difference(gif, flat).convert("L").point(lambda v: 255 if v <= 12 else 0)
+    n = is_c.histogram()[255]
+    return n, (ImageChops.multiply(is_c, same).histogram()[255] / n if n else 0.0)
+
+
+@pytest.mark.slow
+def test_gif_keeps_the_small_title_colours():
+    """面积小的称号色在动图的调色板里留了格（TEST3 B3、非阻塞 4 / 9）：誓约的粉线不变成米色；峡谷之星负场织标上的
+    深赭评分数字不变成藏青，外框那一圈压暗的嵌线不变回亮金；雷达里没轮到的人的身份色不偏。"""
+    s = shot("hf_red_thread", motion="gif")
+    n, kept = _kept(s, RS.tokens("hf_red_thread", False)["accent"])
+    assert n > 3000 and kept > .98
+    s = shot("hf_couture", "lose", motion="gif")
+    n, kept = _kept(s, charts._rgb(hf_couture.TINT["gold"])[:3])
+    assert n > 500 and kept > .98
+    base = s["cv"].ground["base"]
+    for p in ("p1", "p2", "p3", "p4", "p5"):
+        n, kept = _kept(s, charts._mix(charts._rgb(charts.S[p]), .7, base)[:3])
+        assert n == 0 or kept > .85, p                     # 留格以前是 0（整条偏色）；剩下的是抗锯齿边上差一两级的像素
 
 
 def test_gif_smoke_and_hard_line_fields():

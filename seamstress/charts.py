@@ -1882,12 +1882,14 @@ def radar_stack(cv: _Cv, rows: list, axes: list, geo: dict, emph: dict, lang: st
         _legend_side(cv, rows, emph, geo, lang, xs)
         return
     cw = lw / 5
+    dim = getattr(cv, "legend_dim", None)                     # 钻石画布的底比藏青亮：没轮到的名次少压一点（字对底 ≥ 4.5）
     for i, r in enumerate(rows[:5]):
         e = emph.get(i, 0.0)
         col = _rgb(S[r.get("color") or "p1"])
         x = lx0 + i * cw
         cv.rect(x, ly - 1.5, x + cw - 6, ly + 1.5 + 1.5 * e, _mix(col, 0.7 + 0.3 * e, face))
-        cv.text(x, ly + 10, str(r["rank"]) if r["scored"] else "–", xs, _mix(text, 0.5 + 0.5 * e, face) if r["scored"] else muted,
+        on = 0.5 + 0.5 * e if dim is None else dim + (1 - dim) * e
+        cv.text(x, ly + 10, str(r["rank"]) if r["scored"] else "–", xs, _mix(text, on, face) if r["scored"] else muted,
                 "num", 600)
     rmark = getattr(cv, "radar_mark", None)                   # 钻石画布：主人那一格图例上的称号记号（report_diamond；出错不画）
     if rmark is not None:
@@ -2608,7 +2610,7 @@ def _row_under(cv, slot: dict, mode: str, lose: bool):
         return None
 
 
-_ROW_LISTS = ("row_slots", "cap_boxes", "gif_flat", "under_refs", "row_fx")     # 画一行时会往画布上记东西的几张表
+_ROW_LISTS = ("row_slots", "cap_boxes", "gif_flat", "gif_colors", "under_refs", "row_fx")     # 画一行时会往画布上记东西的几张表
 
 
 def _rows_redo(rows: list, again: list):

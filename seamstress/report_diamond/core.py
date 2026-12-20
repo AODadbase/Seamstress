@@ -547,6 +547,7 @@ def frame(cv, w: float, h: float, cut: float, tid: str, tok: dict, lose: bool) -
     if lose and V.DIAMOND[tid].get("inlay"):
         inlay = _mix(inlay, DEEP, .3)
     hair = (inlay, inlay, _mix(inlay, DEEP, .35), _mix(inlay, DEEP, .35), inlay)
+    gif_keep(cv, inlay)                                    # 细细一圈：不留格的话负场压暗的嵌线在动图里会变回亮金
     for i in range(5):
         j = (i + 1) % 5
         dr.polygon([(x * k, y * k) for x, y in (P3[i], P3[j], P4[j], P4[i])], fill=hair[i])
