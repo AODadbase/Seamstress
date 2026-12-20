@@ -78,7 +78,7 @@ def spectator_game():
 
 
 # ======================================================================= 客户端：打包
-def test_pack_only_for_hextech_and_only_ids():
+def test_pack_skips_arena_and_carries_only_ids():
     rep = client_rep()
     assert rep.queue_id == 2400
     d = VR.pack(rep)
@@ -94,9 +94,12 @@ def test_pack_only_for_hextech_and_only_ids():
     assert {k for p in d["p"] for k in p} == {"u", "r", "m", "b", "t", "c", "h"}
     assert [p["r"] for p in d["p"]] == list(range(1, len(d["p"]) + 1)) and sum(p["m"] for p in d["p"]) == 1
     assert VR.parse(d) == d
-    # 别的队列 / 示例局 / 没评分：不带
+    # 2026-12-20：其他队列也带（云端先用它念）；斗魂 / 示例局 / 没评分：不带
     rep.queue_id = 420
+    assert VR.pack(rep) is not None
+    rep.queue_id = 1700
     assert VR.pack(rep) is None
+    rep.queue_id = 2400
     rep.queue_id, rep.sample = 2400, True
     assert VR.pack(rep) is None
     rep.sample = False
@@ -196,8 +199,8 @@ def test_unknown_ids_only_drop_that_line():
 
 
 # ======================================================================= 状态机：时序
-def _machine_game(queue=2400, vr_queues=frozenset({2400})):
-    m = PR.Machine(vr_queues=vr_queues)
+def _machine_game(queue=2400, vr_queues=frozenset({2400}), fast=False):
+    m = PR.Machine(vr_queues=vr_queues, fast=fast)
     link = {"puuid": PA, "region": "na1"}
     m.voice(G, A, VC, link, 0)
     m.presence(G, A, [{"name": "League of Legends"}], link, 0)
@@ -257,14 +260,14 @@ def test_forbidden_on_other_queues_switches_to_the_relay():
     m, t = _machine_game(queue=450, vr_queues=frozenset())          # 不在表里：先查 match-v5
     [job] = m.due(t + PR.MATCH_DELAYS[0])
     assert job.kind == "match"
-    assert m.on_match(job, PR.FORBIDDEN, None, t + 60) is None
-    [job] = m.due(t + 60)
+    assert m.on_match(job, PR.FORBIDDEN, None, t + PR.MATCH_DELAYS[0]) is None
+    [job] = m.due(t + PR.MATCH_DELAYS[0])
     assert job.kind == "vr"                                            # 403 → 马上去中转取
     # 斗魂：403 按 404 的节奏（不走语音素材）
     m, t = _machine_game(queue=1700, vr_queues=frozenset())
     [job] = m.due(t + PR.MATCH_DELAYS[0])
-    m.on_match(job, PR.FORBIDDEN, None, t + 60)
-    assert m.due(t + 61) == [] and next(iter(m.games.values())).attempts == 1
+    m.on_match(job, PR.FORBIDDEN, None, t + PR.MATCH_DELAYS[0])
+    assert m.due(t + PR.MATCH_DELAYS[0] + 1) == [] and next(iter(m.games.values())).attempts == 1
 
 
 def test_voice_relay_queues_env():
@@ -304,7 +307,7 @@ class Riot(TM.FakeRiot):
 def _cloud(monkeypatch, members=(A,), claim=True):
     spoken, claims = [], []
     links = TM.FakeLinks({str(G): {str(A): {"riot_id": "Sona#NA1", "puuid": PA, "region": "na1"}}})
-    bot = M.CloudBot(TM.cfg(VOICE="1", CLOUD_SECRET=SECRET), lib=TM.fake_lib(), riot=Riot(), links=links)
+    bot = M.CloudBot(TM.cfg(VOICE="1", CLOUD_SECRET=SECRET, VOICE_CLEAR_ONLY="0"), lib=TM.fake_lib(), riot=Riot(), links=links)
     lib = RV.make_lib()
     ch = RV.FakeChannel(lib, VC)
     ch.members = [types.SimpleNamespace(id=u, bot=False) for u in members]
@@ -320,7 +323,13 @@ def _cloud(monkeypatch, members=(A,), claim=True):
         spoken.append(s["text"])
         return s, clip
     monkeypatch.setattr(V, "classic_clip", classic)
-    monkeypatch.setattr(V, "cloud_clip", lambda *a, **k: pytest.fail("方案甲只用经典版"))
+
+    def cloud(g, rep, usage=None, engine=None):          # 2026-12-20：第 2 版素材（带数字）走和平时一样的 cloud_clip（可以是 AI 版）
+        bot.paths.append("cloud")
+        s, c = classic(g, rep)
+        return s, c, (lambda code: None)
+    bot.paths = []
+    monkeypatch.setattr(V, "cloud_clip", cloud)
     monkeypatch.setattr(D, "voice_claim", lambda relay, token, ch_id, mid, **kw: claims.append((ch_id, mid)) or claim)
     return bot, lib.log, spoken, claims
 
@@ -355,6 +364,7 @@ def test_full_flow_client_relay_cloud_voice(relay, monkeypatch, caplog):
     t0 = time.monotonic()
     ready = asyncio.run(_run_game(bot, game, t0))
     assert len(ready) == 1 and ready[0].match is None
+    assert bot.paths == ["cloud"]                                      # 第 2 版带数字：和平时一样走 cloud_clip（配了密钥就是 AI 版）
     assert [e[0] for e in log] == ["join", "play", "leave"]
     assert claims == [(str(VC), str(GAME))]                            # 念之前照样认领（和客户端同一个 key）
     assert spoken and "Cloud Gun" in spoken[0] and "Cloud Mid" in spoken[0]
@@ -404,7 +414,8 @@ def test_bad_vr_is_not_spoken(relay, monkeypatch, caplog):
 def test_stale_vr_is_not_spoken(relay, monkeypatch):
     _client_posts(relay)
     bot, log, spoken, claims = _cloud(monkeypatch)
-    vr = relay.vr.pop((str(G), str(GAME)))
+    vr1, vr2 = relay.vr.pop((str(G), str(GAME)))
+    vr = vr2 or vr1
     g = PR.Game(key=("na1", GAME), platform="na1", game_id=GAME, queue_id=2400, roster=roster())
     g.ended = time.monotonic() - M.VOICE_FRESH_S - 5
     ready = PR.Ready(g, None, None, {(str(G), str(VC)): [str(A)]}, [PA], vr={str(G): {"vr": vr, "t": 0}})
@@ -417,7 +428,8 @@ def test_vr_written_before_the_game_ended_is_not_spoken(relay, monkeypatch, capl
     caplog.set_level(logging.INFO)
     _client_posts(relay)
     bot, log, spoken, claims = _cloud(monkeypatch)
-    vr = relay.vr.pop((str(G), str(GAME)))
+    vr1, vr2 = relay.vr.pop((str(G), str(GAME)))
+    vr = vr2 or vr1
     g = PR.Game(key=("na1", GAME), platform="na1", game_id=GAME, queue_id=2400, roster=roster(), mode="poll")
     g.last_alive = g.ended = time.monotonic() - 20
     early = int((time.time() - 20 - M.VR_EARLY_S - 60) * 1000)       # 结束前 90 秒写的
@@ -473,7 +485,7 @@ def test_voice_off_does_not_consume_the_vr():
     assert m.due(t + PR.VR_FIRST_S) == []                             # 云端不念：不去中转取（取了就删）
     [job] = m.due(t + PR.MATCH_DELAYS[0])
     assert job.kind == "match"
-    assert m.on_match(job, PR.FORBIDDEN, None, t + 60) is None and m.due(t + 61) == []
+    assert m.on_match(job, PR.FORBIDDEN, None, t + PR.MATCH_DELAYS[0]) is None and m.due(t + PR.MATCH_DELAYS[0] + 1) == []
 
 
 def test_fetch_vr_rejects_bad_payload_from_the_relay(monkeypatch):

@@ -19,10 +19,15 @@ import json
 import re
 
 VERSION = 1
-MAX_BYTES = 2048                      # 和中转的 VR_MAX 一致
+VERSION2 = 2                          # 第 2 版（2026-12-20 快速播报）：第 1 版 + 每人击杀 / 死亡 / 助攻和八维分数（云端能跑 AI 版）
+MAX_BYTES = 2048                      # 和中转的 VR_MAX 一致（两版一样）
+KDA_MAX = 99                          # 击杀 / 死亡 / 助攻：0–99 的整数
+SCORE_MAX = 100                       # 八维分数：0–100 的整数（score8 的 six）
+PROFILES = ("sr", "aram", "generic")  # 第 2 版带的评分档案（斗魂不走这一路）
 MAX_PLAYERS = 5                       # 我们这一队最多 5 人
-# 客户端只给这些队列带包（云端读不到对局详情的模式）。Riot 哪天开放了，删掉这一项即可
-QUEUES = frozenset({2400})
+# 客户端给除斗魂外的所有队列带包（George 2026-12-20「打完很久才播」）：海克斯大乱斗这类 Riot 不给详情的模式靠它才能念；
+# 其他模式云端先用它念（结算后十几秒），不用再等 match-v5 的 1–3 分钟。斗魂按小队名次另算，不走这一路
+SKIP_QUEUES = frozenset({1700, 1710, 1750})
 PUUID_RE = re.compile(r"[A-Za-z0-9_-]{40,100}\Z")      # 和中转的正则一样整串匹配（re.match + \Z：不放过结尾换行）
 ID_RE = re.compile(r"[A-Za-z0-9_.:-]{1,48}\Z")
 TRIG_RE = re.compile(r"[a-z_]{1,32}\Z")
@@ -35,11 +40,43 @@ def _id(v) -> str:
 
 
 # ---------------------------------------------------------------- 客户端：打包
+def pack2(rep, base: dict | None = None) -> dict | None:
+    """第 2 版：第 1 版的包 + "pf"（评分档案）+ 每人 "k" / "d" / "a"（击杀 / 死亡 / 助攻）和 "s"（{维度名: 分数}，维度名单
+    = 这个档案的维度，一个不多一个不少）。仍然没有任何自由文本。打不出来 / 超过 MAX_BYTES → None（第 1 版照发）。"""
+    from . import score8
+    try:
+        base = base if base is not None else pack(rep)
+        pf = str((getattr(rep, "score8", None) or {}).get("profile") or "")
+        if not base or pf not in PROFILES:
+            return None
+        dims = score8.PROFILES[pf].dims
+        by = {str(getattr(p, "puuid", "") or getattr(p, "key", "") or ""): p for p in rep.players}
+        ps = []
+        for q in base["p"]:
+            p = by.get(q["u"])
+            six = getattr(p, "six", None) or {}
+            if p is None or any(k not in six for k in dims):
+                return None
+            num = {"k": int(getattr(p, "kills", 0) or 0), "d": int(getattr(p, "deaths", 0) or 0), "a": int(getattr(p, "assists", 0) or 0),
+                   "s": {k: max(0, min(SCORE_MAX, int(round(float(six[k] or 0))))) for k in dims}}
+            num.update({x: min(KDA_MAX, max(0, num[x])) for x in ("k", "d", "a")})
+            ps.append(dict(q, **num))
+        d = dict(base, v=VERSION2, pf=pf, p=ps)
+        return d if parse(d) == d else None
+    except Exception:
+        return None
+
+
+def has_numbers(vr) -> bool:
+    """规整后的包是不是第 2 版（带数字：云端可以走 AI 版）。"""
+    return isinstance(vr, dict) and vr.get("v") == VERSION2
+
+
 def pack(rep) -> dict | None:
-    """一局 → 结构化包；这一局不需要（不是 QUEUES 里的模式 / 没评分 / 重开 / 示例）或打不出来 → None。"""
+    """一局 → 结构化包；这一局不需要（斗魂 / 没评分 / 重开 / 示例）或打不出来 → None。"""
     from . import broadcast, postgame as P, voice_script as V
     try:
-        if rep is None or getattr(rep, "sample", False) or int(getattr(rep, "queue_id", 0) or 0) not in QUEUES:
+        if rep is None or getattr(rep, "sample", False) or int(getattr(rep, "queue_id", 0) or 0) in SKIP_QUEUES:
             return None
         if V.eligible(rep):
             return None
@@ -73,7 +110,11 @@ def pack(rep) -> dict | None:
 # ---------------------------------------------------------------- 云端：校验
 def parse(d) -> dict | None:
     """中转给回来的包 → 规整后的包；格式不对 → None（和中转的 voiceReportOf 同一套规则；中转已经校验过，这里再查一遍）。"""
-    if not isinstance(d, dict) or d.get("v") != VERSION or type(d.get("w")) is not int or d.get("w") not in (0, 1):
+    if not isinstance(d, dict) or d.get("v") not in (VERSION, VERSION2) or type(d.get("w")) is not int or d.get("w") not in (0, 1):
+        return None
+    v2 = d["v"] == VERSION2
+    pf = d.get("pf")
+    if v2 and pf not in PROFILES:
         return None
     try:
         if len(json.dumps(d, separators=(",", ":"))) > MAX_BYTES:
@@ -100,7 +141,13 @@ def parse(d) -> dict | None:
             return None
         if not all(isinstance(x, str) and (x == "" or ID_RE.match(x)) for x in (c, h)):
             return None
-        out.append({"u": u, "r": r, "m": m, "b": b, "t": t, "c": c, "h": h})
+        row = {"u": u, "r": r, "m": m, "b": b, "t": t, "c": c, "h": h}
+        if v2:
+            nums = _numbers(p, pf)
+            if nums is None:
+                return None
+            row.update(nums)
+        out.append(row)
     if len({p["u"] for p in out}) != len(out) or sorted(p["r"] for p in out) != list(range(1, len(out) + 1)):
         return None
     if sum(p["m"] for p in out) > 1:
@@ -109,7 +156,24 @@ def parse(d) -> dict | None:
     mvp = next((p for p in out if p["m"]), None)
     if mvp is not None and n >= 2 and mvp["r"] > max(1, n - 2):
         return None                          # MVP 排在最后两名：会同时被夸和被点名垫底
-    return {"v": VERSION, "w": d["w"], "tc": tc or "", "p": sorted(out, key=lambda p: p["r"])}
+    res = {"v": d["v"], "w": d["w"], "tc": tc or "", "p": sorted(out, key=lambda p: p["r"])}
+    if v2:
+        res = {"v": d["v"], "w": d["w"], "tc": tc or "", "pf": pf, "p": res["p"]}
+    return res
+
+
+def _numbers(p: dict, pf: str) -> dict | None:
+    """第 2 版每人的数字：k / d / a 是 0–KDA_MAX 的整数；s 的维度名正好是这个档案的维度（多了少了都不合规），分数 0–SCORE_MAX 的整数。"""
+    from . import score8
+    k, dd, a, sc = p.get("k"), p.get("d"), p.get("a"), p.get("s")
+    if not all(type(x) is int and 0 <= x <= KDA_MAX for x in (k, dd, a)):
+        return None
+    dims = score8.PROFILES[pf].dims
+    if not isinstance(sc, dict) or set(sc) != set(dims):
+        return None
+    if not all(type(sc[x]) is int and 0 <= sc[x] <= SCORE_MAX for x in dims):
+        return None
+    return {"k": k, "d": dd, "a": a, "s": {x: sc[x] for x in dims}}
 
 
 # ---------------------------------------------------------------- 云端：还原成能念的 Report
@@ -165,6 +229,9 @@ def rebuild(vr: dict, roster: dict, game_id: int, queue_id: int = 0, linked=()) 
         pl.total = float(100 - p["r"])                     # squad() 按总分排：名次就是顺序（总分本身不念）
         pl.mvp = bool(p["m"])
         pl.six = {"kda": 0}
+        if "s" in p:                                       # 第 2 版：击杀 / 死亡 / 助攻和八维分数（AI 版的事实用）
+            pl.kills, pl.deaths, pl.assists = p["k"], p["d"], p["a"]
+            pl.six = {k: int(p["s"].get(k, 0)) for k in score8.DIMS}
         h = p["h"]
         pl.btitle = h if h and broadcast.lookup(h) is not None else ""
         ln = _comment(p["c"])
@@ -174,6 +241,12 @@ def rebuild(vr: dict, roster: dict, game_id: int, queue_id: int = 0, linked=()) 
         meta[pl.key] = {"band": p["b"], "trigger": p["t"]}
         players.append(pl)
     profile = score8.profile_of("", queue_id)
+    pf = vr.get("pf")
+    if pf:
+        # 第 2 版：档案以软件算的为准（无限火力这类云端只看队列认不出），但不能和队列明显矛盾（大乱斗队列却说是峡谷）
+        if (profile == "aram") != (pf == "aram"):
+            return None, "profile"
+        profile = pf
     rep = P.Report(game_id=int(game_id or 0), mode="KIWI" if int(queue_id or 0) == 2400 else ("ARAM" if profile == "aram" else ""),
                    length=0.0, win=win, players=players, queue_id=int(queue_id or 0))
     rep.score8 = {"profile": profile, "remake": False, "unrated": "", "na": []}
