@@ -1,12 +1,52 @@
 """Shared test setup. The whole suite runs offline: the OP.GG reference client (R211) must never reach the network,
 so its default transport is replaced with one that fails at once (tests that exercise the client inject their own),
 and the spacing between requests (meant for the real server) is off unless a test turns it on."""
+import os
+import sys
+import traceback
+
 import pytest
 
 from seamstress import opgg
 
+# ---- CI 假绿防护（12-20：PR 110 的退出测试留下 App.shutdown 的 15 秒强制退出定时器，os._exit(0) 在半途以 0 码杀掉整个 pytest，
+# 没有汇总行，CI 却显示绿）。两层：① 测试期间任何地方调 os._exit → 打印调用栈、以非零码结束；② 会话正常结束才写完成标记，
+# tests.yml 在 pytest 之后检查标记存在（和代码无关的保险：不管进程是怎么没的，没走到 sessionfinish 就算失败）。
+OS_EXIT_CODE = 86                                       # 被拦下的 os._exit 统一用这个码结束，CI 日志里一眼能认出
+DONE_MARK_ENV = "SEAMSTRESS_PYTEST_DONE"               # tests.yml 设成标记文件路径；本地不设就不写
+_real_os_exit = os._exit
+_config = None
+
+
+def _guarded_os_exit(code=0):
+    cap = _config and _config.pluginmanager.getplugin("capturemanager")
+    if cap:                                             # 先停掉 pytest 的输出捕获，否则调用栈写进临时文件就跟着进程一起没了
+        try:
+            cap.suspend_global_capture(in_=True)
+        except Exception:
+            pass
+    sys.stderr.write(f"\n[conftest] 测试期间有代码调用了 os._exit({code!r})，这会让 pytest 不出汇总就结束。调用栈：\n")
+    traceback.print_stack(file=sys.stderr)
+    sys.stderr.flush()
+    _real_os_exit(OS_EXIT_CODE)
+
+
+def pytest_sessionfinish(session, exitstatus):
+    path = os.environ.get(DONE_MARK_ENV)
+    if not path or hasattr(session.config, "workerinput"):   # xdist 的 worker 不写，只有总控进程写
+        return
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(f"exitstatus={int(exitstatus)}\n")
+
+
+def pytest_unconfigure(config):
+    os._exit = _real_os_exit
+
 
 def pytest_configure(config):
+    global _config
+    _config = config
+    os._exit = _guarded_os_exit
     config.addinivalue_line("markers", "timing: 依赖指针停留时长 / 动画回调先后 / 帧时序的用例；SEAMSTRESS_D1_CI_SUBSET=1 时 skip，只在本地串行跑（PM 裁定 12-20）")
 
 

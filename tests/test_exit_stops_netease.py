@@ -14,6 +14,35 @@ from seamstress import app, audio, netease
 
 
 @pytest.fixture(autouse=True)
+def _no_live_hard_exit_timer(module_threading):
+    """App.shutdown 会起一个 15 秒后 os._exit(0) 的兜底定时器（app.py _hard_exit）。在测试里它会在别的用例跑到一半时
+    以 0 码杀掉整个 pytest（12-20 CI 假绿）。这里让 app 看到的 Timer 记下自己，用例结束时全部取消并等它退出，
+    再断言没有残留的定时器线程。"""
+    made = []
+
+    class _Timer(threading.Timer):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            made.append(self)
+    module_threading(app, Timer=_Timer)
+    yield made
+    for t in made:
+        t.cancel()
+    for t in made:
+        if t.is_alive():
+            t.join(1)
+    assert not [t for t in made if t.is_alive()], "用例结束后还有 app 的定时器线程活着"
+
+
+def test_shutdown_hard_exit_timer_is_cancelled_after_test(_no_live_hard_exit_timer, monkeypatch):
+    """钉住上面的保护：shutdown 真的起了兜底定时器，而它被本文件的夹具接住了（不是漏到进程里的真定时器）。"""
+    monkeypatch.setattr(netease, "uncloak_all", lambda *a, **k: None)
+    monkeypatch.setattr(app.updater, "launch_pending", lambda: False)
+    _bare_app([]).shutdown()
+    assert [t.interval for t in _no_live_hard_exit_timer] == [15]
+
+
+@pytest.fixture(autouse=True)
 def _fresh_netease(monkeypatch):
     monkeypatch.setattr(netease, "launched_by_us", None)
     monkeypatch.setattr(netease, "commanded", False)
