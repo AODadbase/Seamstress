@@ -3170,7 +3170,7 @@ function miniNote(n) {
   // 按原因给一句（开局 / 收起 / 选人中断 / 关掉设置 / 被系统关掉 / 上次退出时）；en / es 多笔用复数句（QA 低-4）
   const why = {lock: 'lock', lost: 'lock', user: 'user', cancel: 'cancel', phase: 'cancel', off: 'off', quit: 'quit'}[n.why] || 'closed';
   let key = 'mini_void_toast_' + why;
-  if (lost.length > 1 && (I18N[LANG] || {})[key + '_n']) key += '_n';             // 只有 en / es 有复数句（t() 缺键会回退英文，所以直接查本语言）
+  if (lost.length > 1) key += '_n';                       // 多笔：en / es 是复数句，zh / ja / ko 和单数同句
   toast(t(key, {x}));
 }
 async function poll() {

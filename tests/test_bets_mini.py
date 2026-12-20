@@ -604,6 +604,7 @@ def test_real_quit_with_threads_sends_nothing(monkeypatch, duo, tmp_path):
     """review B1（真时钟、后台线程开着）：退出后撤回期到点也不发。"""
     from seamstress import app as app_mod
     a, b = duo
+    before = set(threading.enumerate())                                 # 只看这个小窗起的线程（别的用例留下的不算）
     m = make_mini(monkeypatch, a, tmp_path, threads=True)
     m.clock = time.monotonic
     open_round([a, b])
@@ -614,8 +615,9 @@ def test_real_quit_with_threads_sends_nothing(monkeypatch, duo, tmp_path):
     app_mod.App.api(_bare_app(m, a), "quit", {})
     time.sleep(BM.UNDO_SECS + 0.6)
     assert placed(a, "dmg") == 0 and a.coins.balance == 1200 and m.note["why"] == "quit"
-    names = [t.name for t in threading.enumerate() if t.name.startswith("mini-bets_mini") and not t.name.endswith("-js")]
-    assert not names, names
+    names = lambda: [t.name for t in set(threading.enumerate()) - before   # noqa: E731
+                     if t.name.startswith("mini-bets_mini") and not t.name.endswith("-js")]
+    assert F.wait_until(lambda: not names(), 3.0), names()
 
 
 def test_stage_racing_game_start_never_sends(ann):
