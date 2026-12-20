@@ -625,6 +625,11 @@ def bundle(rep: P.Report, g: dict, hof_found: int | None = None, with_images: bo
             vr = voice_relay.pack(rep)
             if vr:
                 out["voice_report"] = vr
+                # 2026-12-20 快速播报：第 2 版（加击杀 / 死亡 / 助攻和八维分数，云端能走 AI 版）另放一个字段——旧中转只认
+                # voice_report（第 1 版照存，海克斯大乱斗照念），新中转两份都存，按云端要的版本给
+                vr2 = voice_relay.pack2(rep, vr)
+                if vr2:
+                    out["voice_report_v2"] = vr2
     vt = voice_target(g)
     if vt:                                       # George 2026-12-19：官方机器人「我所在的语音频道」（中转查不到就发 channel_id）
         out.update(voice_first=True, voice_user_id=vt)
@@ -718,9 +723,9 @@ def relay_v(relay: str, session=None) -> int | None:
     return relay_caps(relay, session)["v"]
 
 
-V_DROP = {1: ("images", "board", "ach", "ach_by", "has_ach", "extra", "mtext", "match_id", "trend", "voice_report"),
-          2: ("extra", "mtext", "match_id", "trend", "ach_by", "voice_report"), 3: ("trend", "ach_by", "voice_report"),
-          4: ("trend", "ach_by", "voice_report")}
+V_DROP = {1: ("images", "board", "ach", "ach_by", "has_ach", "extra", "mtext", "match_id", "trend", "voice_report", "voice_report_v2"),
+          2: ("extra", "mtext", "match_id", "trend", "ach_by", "voice_report", "voice_report_v2"),
+          3: ("trend", "ach_by", "voice_report", "voice_report_v2"), 4: ("trend", "ach_by", "voice_report", "voice_report_v2")}
 V_OPS = {1: "rdfc", 2: "rdfcta", 3: "rdfctamxs", 4: "rdfctamxsv"}  # 各代中转认识的按钮
 V_IMG_DROP = {2: ("matrix", "trends"), 3: (), 4: ()}     # 各代中转不存 / 主消息里不引用的整局图
 
