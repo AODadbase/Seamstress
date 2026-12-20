@@ -147,7 +147,7 @@ def shot(tid, rep: str = "win", *, on: bool = True, fames=None, lang: str = "zh"
     comment = 第一名那一行的短评换成这一句。"""
     fames = tuple(fames) if fames is not None else (tid, None, H.OTHER["T3"], None, None)
     key = (fames, rep, on, lang, motion, comments, layout, tuple(names or ()), tuple(sorted((kw or {}).items())), budget, probe,
-           comment, RD.OWN_ROW)
+           comment, RD.OWN_ROW, tuple(sorted(RD.OWN_ROW_BY_TITLE.items())))
     if cache and key in SHOTS:
         SHOTS[key] = SHOTS.pop(key)                         # 最近用过的排到最后
         return SHOTS[key]
@@ -199,9 +199,11 @@ def _shots_released():
 
 @pytest.fixture(autouse=True)
 def _switch_restored():
-    old = RD.ENABLED
+    old, table = RD.ENABLED, dict(RD.OWN_ROW_BY_TITLE)
     yield
     RD.ENABLED = old
+    RD.OWN_ROW_BY_TITLE.clear()
+    RD.OWN_ROW_BY_TITLE.update(table)
 
 
 # ---------------------------------------------------------------- 开关、注册表
@@ -320,7 +322,7 @@ def test_out_of_scope_layouts_fall_back_cleanly(layout):
 
 
 def test_holder_not_first_gets_row_decoration_only():
-    """持有者不是第一名：没有画布（卡高、底色、页眉都不变），自己那一行有行装饰（评分条 + 名字底托 + 左页边的小组合），
+    """持有者不是第一名：没有画布（卡高、底色、页眉都不变），自己那一行有行装饰（评分条 + 起头的小件 + 名字底托），
     别的行一个像素不动。铂金不是第一名：只有胶囊（带冲孔）。"""
     d = shot(None, fames=[None] * 5)
     for fames in ([None, "hf_couture", None, "hf_twin_souls", None], [None, None, "hf_dragon_robe", None, None]):
@@ -376,8 +378,8 @@ def _row_share(s: dict, d: dict, i: int, **kw) -> float:
 
 
 def test_own_row_variant_is_one_constant_and_defaults_to_a():
-    """自己那一行用哪一种做法只有一处开关（RD.OWN_ROW），默认是 A（owner 还没挑）；每个钻石称号都登记了行模块（B）。"""
-    assert RD.OWN_ROW == "A"
+    """自己那一行用哪一种做法：全局默认 RD.OWN_ROW 是 A（owner 还没挑），按称号的表是空的；每个钻石称号都登记了行模块（B）。"""
+    assert RD.OWN_ROW == "A" and RD.OWN_ROW_BY_TITLE == {}
     assert all(isinstance(RD.CANVAS[t].own, core.Own) for t in DIAMOND)
     fames = [None, "hf_couture", None, None, None]
     a = shot(None, fames=fames)
@@ -389,17 +391,54 @@ def test_own_row_variant_is_one_constant_and_defaults_to_a():
         assert shot(None, fames=fames, cache=False)["png"] == a["png"]
 
 
-# 行模块的遮罩灰度占比（第 6 轮收过：第 5 轮是整卡的 2.4–3.9 %、主角行模块的 37–53 %，盲测里持有称号的第二名比没有称号
-# 的第一名先被看到）：≤ 主角行模块的四成（under_hero；峡谷之星的象牙织标是其中最重的，PM 给它的上限就是这个数）、仍比 A 重
-# （over_a 倍）、≥ min %（整卡）。两个深色的面只比卡底深一点点，按 24 级的门槛量不进去——tone = 把门槛降到 8 级再量，
-# 它们仍是一块 ≥ 这么多 % 的面（不是没有了）
-OWN_SHARE = {"min": .3, "over_a": 1.4, "under_hero": .4, "tone": 1.5}
+def test_own_row_variant_can_be_picked_per_title():
+    """6b：盲测的线是「没过的那个称号退回 A」——按称号各选各的。RD.OWN_ROW_BY_TITLE 里有的称号用表里的，没有的用全局
+    默认 RD.OWN_ROW；两个方向都行（默认 A、个别 B；默认 B、个别 A）。表只管哪一行走哪一种，别的行一个像素不动。"""
+    one, two = DIAMOND[0], DIAMOND[1]
+    fames = [None, one, two, None, None]
+    all_a = shot(None, fames=fames)
+    with own_row("B"):
+        all_b = shot(None, fames=fames)
+
+    def variants(s):
+        return [s["cv"].row_slots[i]["deco"]["variant"] for i in (1, 2)]
+    assert RD.own_variant(one) == RD.own_variant(None) == "A"
+    RD.OWN_ROW_BY_TITLE[one] = "B"
+    assert (RD.own_variant(one), RD.own_variant(two)) == ("B", "A")
+    mixed = shot(None, fames=fames)
+    assert variants(mixed) == ["B", "A"] and mixed["png"] not in (all_a["png"], all_b["png"])
+    k = mixed["cv"].k
+    rows = [tuple(round(v * k) for v in (0, sl["y"] - 1, core.DIV_X, sl["y"] + sl["full"] - 1)) for sl in mixed["cv"].row_slots]
+    M, A, B = canvas_rgb(mixed), canvas_rgb(all_a), canvas_rgb(all_b)
+    assert ImageChops.difference(M.crop(rows[1]), B.crop(rows[1])).getbbox() is None       # 表里的那一行 = 全 B 的那一行
+    assert ImageChops.difference(M.crop(rows[2]), A.crop(rows[2])).getbbox() is None       # 不在表里的 = 全局默认
+    with own_row("B"):                                                         # 反过来：默认 B，个别称号退回 A
+        RD.OWN_ROW_BY_TITLE.clear()
+        RD.OWN_ROW_BY_TITLE[two] = "A"
+        assert variants(shot(None, fames=fames)) == ["B", "A"]
+        RD.OWN_ROW_BY_TITLE[one] = "A"
+        assert shot(None, fames=fames)["png"] == all_a["png"]
+    RD.OWN_ROW_BY_TITLE.clear()
+    assert shot(None, fames=fames)["png"] == all_a["png"]
+    RD.OWN_ROW_BY_TITLE.update({t: "B" for t in DIAMOND})                         # 安静版不看表：≥ 3 行带装饰照旧都降成同一个
+    crowded = [None, DIAMOND[0], DIAMOND[1], DIAMOND[2], None]
+    q = shot(None, fames=crowded)
+    assert all(sl["deco"] == {"mode": "quiet", "variant": "A"} for sl in q["cv"].row_slots[1:4])
+
+
+# 行模块的遮罩灰度占比。第 5 轮是整卡的 2.4–3.9 %、主角行模块的 37–53 %；第 6 轮两个深色的是「一整条只深 13 级的垫板」
+# （24 级的门槛量不到，8 级的门槛下 3.3 %）。两次盲测里持有称号的第二名都比没有称号的第一名先被看到，点名的是整条垫板和
+# 包边的绳。6b 起三个称号同一种构成：名次牌 + 名字底下的一小件 + 本族的评分条，没有整条的面。
+# min = 至少占整卡这么多 %；over_a = 至少是 A 的几倍；under_hero = 至多是主角行模块的几成；cover = 这一行信息带（名次栏
+# 到评分栏、评分条以上）里和默认卡不同的像素至多占几成（第 5–6 轮是 1.0：整条都垫着）
+OWN_SHARE = {"min": .2, "over_a": 1.2, "under_hero": .25, "cover": .4}
 
 
 @pytest.mark.parametrize("tid", DIAMOND)
 def test_own_row_b_is_a_reduced_hero_module(tid):
-    """变体 B：持有者不是第一名时，自己那一行的信息带垫着本族的一块面、名次有本族的小组合、评分条是本族的做法。
-    不加高、字号和几条基线都不动、别的行一个像素不动；遮罩灰度里明显比 A 重，又明显比第一名的主角行模块轻。"""
+    """变体 B：持有者不是第一名时，自己那一行的名次坐在本族的一枚名次牌里、名字底下一小件、评分条是本族的做法。
+    不加高、字号和几条基线都不动、别的行一个像素不动；没有整条的面，左页边里什么都没有；遮罩灰度里比 A 重、比第一名的
+    主角行模块轻得多。"""
     fames = [None, tid, None, None, None]
     d, a = shot(None, fames=[None] * 5), shot(None, fames=fames)
     with own_row("B"):
@@ -416,44 +455,72 @@ def test_own_row_b_is_a_reduced_hero_module(tid):
     for i, sl in enumerate(cv.row_slots):
         if i != 1:
             assert diff.crop((0, round((sl["box"][1] + 3) * k), diff.width, round((sl["box"][3] - 3) * k))).getbbox() is None, i
-    x0, yt, x1, yb = core.band_box(cv, slot)
-    assert x0 > platinum.LANE_R and yt >= slot["y"] - 2 and yb <= slot["bar"][3] + 5.8     # 面在左页边右边、不压到维度条的字
-    box = diff.crop((0, round((slot["y"] - 4) * k), diff.width, round((slot["y"] + slot["full"]) * k))).getbbox()
-    assert box[2] <= (core.BAND["x1"] + 3) * k                             # 不过分栏线
+    y = slot["y"]
+    box = diff.crop((0, round((y - 4) * k), diff.width, round((y + slot["full"]) * k))).getbbox()
+    assert box[0] >= platinum.LANE_R * k and box[2] <= (core.COL_R + 4) * k      # 左页边空着；不过分栏线
+    assert (box[1] / k - 4) >= -1.0 and (box[3] / k - 4) <= slot["bar"][3] - y + 5.8   # 不碰上一行、不压到维度条的字
+    band = tuple(round(v * k) for v in (core.LANE[1] - 4, y, core.COL_R + 8, slot["bar"][3] - 4))
+    changed = diff.crop(band).convert("L").point(lambda v: 255 if v else 0).histogram()[255]
+    cover = changed / ((band[2] - band[0]) * (band[3] - band[1]))
+    assert cover <= OWN_SHARE["cover"], cover                              # 没有整条的面
     sb, sa = _row_share(s, d, 1), _row_share(a, d, 1)
     hero = _d4(tid)["hero"]
     assert sb >= OWN_SHARE["min"] and sb >= OWN_SHARE["over_a"] * sa and sb <= OWN_SHARE["under_hero"] * hero, (sa, sb, hero)
-    assert _row_share(s, d, 1, threshold=8) >= OWN_SHARE["tone"]
+
+
+# 291 px 宽（Discord 桌面端的缩略图）里和没有称号的同一张卡比，灰度差 ≥ metric.THRESHOLD 的像素数。rank = 名次栏，
+# bar = 评分条那一道；B 两处都要读得出，A 只有评分条（名次栏 / 左页边里要么读得出要么不出现：现在是不出现）
+READS_291 = {"rank": 40, "bar": 120}
+
+
+@pytest.mark.parametrize("tid", DIAMOND)
+def test_own_row_reads_at_291_or_is_absent(tid):
+    """6b：A 在左页边的小记号（峡谷之星的小旗、远古之怒的小补子、更早灵魂羁绊的绳圈）盲测里「挤在卡左缘、认不出、像被
+    裁掉」——去掉了：A 和 B 在名次数字墨迹左边（左页边）都一个像素不画。291 px 宽里：B 的名次牌和评分条两处都读得出
+    （和没有称号的行不一样）；A 只有评分条读得出，名次栏里没有东西。"""
+    fames = [None, tid, None, None, None]
+    d, a = shot(None, fames=[None] * 5), shot(None, fames=fames)
+    with own_row("B"):
+        b = shot(None, fames=fames)
+    slot, kk = a["cv"].row_slots[1], 291 / 550
+    y = slot["y"]
+    small = lambda s: Image.open(io.BytesIO(s["png"])).convert("L").resize((291, round(s["info"]["h"] * kk)), Image.LANCZOS)   # noqa: E731
+    D = small(d)
+    reg = {"rank": (core.LANE[1] - 5, y, core.STRIP[0] - 1, y + 34), "bar": (core.STRIP[0] + 1, y + slot["q"]["y_seam"] - 5,
+                                                                             core.COL_R + 2, y + slot["q"]["y_seam"] + 5.5)}
+    got = {}
+    for name, s in (("A", a), ("B", b)):
+        x = ImageChops.difference(small(s), D).point(lambda v: 255 if v >= metric.THRESHOLD else 0)
+        got[name] = {r: x.crop(tuple(round(v * kk) for v in bx)).histogram()[255] for r, bx in reg.items()}
+        k = s["cv"].k
+        lane = (0, round((y - 3) * k), round(platinum.LANE_R * k), round((y + slot["full"]) * k))
+        assert ImageChops.difference(canvas_rgb(s).crop(lane), canvas_rgb(d).crop(lane)).getbbox() is None, name
+    assert got["B"]["rank"] >= READS_291["rank"] and got["B"]["bar"] >= READS_291["bar"], got
+    assert got["A"]["rank"] == 0 and got["A"]["bar"] >= READS_291["bar"], got
 
 
 @pytest.mark.parametrize("lose", [False, True])
 def test_own_row_b_contrast(lose):
-    """行模块里的对比度和主角行同一套规矩：面上的字 ≥ 默认卡上同一种字的 0.9 倍、muted ≥ 6.0；小组合里的名次 ≥ 4.5；
-    图形（绳的两股、评分条）对面 ≥ 3。深色的两块面只比默认卡的藏青深一点点（8 级以上、不到 metric.THRESHOLD：第 6 轮起它们
-    是衬布，不是整卡里对比最强的一块牌子）；象牙色的织标照旧是亮的，但只垫在名字那一截。名次数字不换色（和别的行一样的
-    text2），对比度靠它底下的旗 / 补子。"""
+    """行模块里的对比度。两个深色的称号没有垫在字底下的面了（字照旧在卡的底色上）；峡谷之星的织标压暗了一档（灰度约
+    187，主角行的是 232）：上面的名字 / 英雄行 ≥ 7 : 1，「我」的名字 ≥ 4.5 : 1。名次数字不换色（和别的行一样的 text2），
+    它底下的名次牌：吊牌 / 补子比卡底深——数字在上面的对比不低于默认行的名次数字对卡底的对比；小旗 ≥ 4.5。
+    图形（绳的两股、鳞、软尺）对卡底 ≥ 3。"""
     S = charts.S
-    faces = {"hf_twin_souls": hf_twin_souls.own_face(NAVY, lose), "hf_dragon_robe": hf_dragon_robe.own_face(NAVY, lose),
-             "hf_couture": hf_couture.IVORY[lose]}
-    assert set(faces) == set(DIAMOND)
-    for tid, face in faces.items():
-        tint = {n: charts._rgb(hf_couture.TINT[n])[:3] for n in hf_couture.TINT} if tid == "hf_couture" else {}
-        for name in ("text", "text2", "muted", "silver"):
-            need = max(.9 * contrast(charts._rgb(S[name])[:3], NAVY), 6.0 if name == "muted" else 4.5)
-            assert contrast(tint.get(name) or charts._rgb(S[name])[:3], face) >= need, (tid, name)
-        gap = core.grey(NAVY) - core.grey(face)
-        assert (gap <= -metric.THRESHOLD) if tid == "hf_couture" else (8 <= gap < metric.THRESHOLD), (tid, gap)
-    cols = hf_twin_souls._cols(None, lose)
-    assert all(contrast(ply, faces["hf_twin_souls"]) >= 3.0 for ply in (cols["a"], cols["b"]))
-    tok = RS.tokens("hf_couture", lose)
     text2 = charts._rgb(S["text2"])[:3]
+    ivory = hf_couture.own_ivory(NAVY, lose)
+    tint = {n: charts._rgb(hf_couture.LABEL_TINT[n])[:3] for n in hf_couture.LABEL_TINT}
+    assert all(contrast(tint[n], ivory) >= 7.0 for n in ("text", "text2", "muted")) and contrast(tint["gwen_hi"], ivory) >= 4.5
+    assert 175 <= core.grey(ivory) <= 195 and core.grey(hf_couture.IVORY[lose]) - core.grey(ivory) >= 35
     assert hf_couture.rank_ink() == text2 and contrast(text2, RS.cloth_colors("hf_couture", lose)["band"]) >= 4.5     # 小旗上的名次
+    tok = RS.tokens("hf_couture", lose)
     assert contrast(RS._mix(NAVY, tok["ink"], .8), NAVY) >= 3.0                                     # 软尺（在卡的底上，配色同行装饰）
-    case = charts._rgb(hf_couture.STRIP_CASE["color"])[:3]
-    assert all(contrast(charts._rgb(S[n])[:3], case) >= 3.0 for n in ("p1", "p2", "p3", "p4", "p5"))
+    plain = contrast(text2, NAVY)
+    assert contrast(text2, hf_twin_souls.own_face(NAVY, lose)) >= plain                             # 吊牌里的名次
+    cols = hf_twin_souls._cols(None, lose)
+    assert all(contrast(ply, NAVY) >= 3.0 and contrast(ply, hf_twin_souls.own_face(NAVY, lose)) >= 3.0 for ply in (cols["a"], cols["b"]))
     tok = RS.tokens("hf_dragon_robe", lose)
-    assert contrast(charts._rgb(S["text2"])[:3], RS._mix(core.DEEP, tok["enamel"], .5)) >= 4.5      # 小补子里的名次
-    assert contrast(hf_dragon_robe.bar_colors(tok, lose)["body"], faces["hf_dragon_robe"]) >= 3.0
+    assert contrast(text2, hf_dragon_robe.own_field(tok)) >= plain                                  # 小补子里的名次
+    assert contrast(hf_dragon_robe.bar_colors(tok, lose)["body"], NAVY) >= 3.0
 
 
 def _own_b_clearance(tid, canvas=None, row: int = 1, **kw) -> dict:
@@ -476,35 +543,78 @@ def _ink_rows(im, box_u: tuple, k: float, ground: tuple) -> tuple | None:
     return None if bb is None else ((px[0] + bb[0]) / k, (px[1] + bb[1]) / k, (px[0] + bb[2]) / k, (px[1] + bb[3]) / k)
 
 
+def _tag_room(tid, cv, slot) -> dict:
+    """名次牌里数字能用的那一块（u）：牌的左右缘、上沿，和牌里数字下面的那样东西（旗的燕尾口 / 牌脚的绳 / 立水）的上沿。"""
+    y = slot["y"]
+    if tid == "hf_couture":
+        g = hf_couture._tab_geo(cv, slot)
+        return {"x0": g["x0"], "x1": g["x1"], "top": g["yt"], "floor": g["yb"] - g["notch"]}
+    if tid == "hf_twin_souls":
+        x0, yt, x1, yb = hf_twin_souls._tag_box(slot)
+        cy, w, _inset = hf_twin_souls.OWN["tie"]
+        return {"x0": x0, "x1": x1, "top": yt, "floor": min(y + cy, yb - w / 2 - 1.6) - w / 2}
+    x0, y0, x1, y1 = hf_dragon_robe._badge_box(slot)
+    return {"x0": x0, "x1": x1, "top": y0, "floor": y1 - hf_dragon_robe.OWN["edge"] - hf_dragon_robe.OWN["water"]}
+
+
 @pytest.mark.parametrize("tid", DIAMOND)
 def test_own_row_b_breathing_room(tid):
-    """盲测（BLIND2 §3）：第 5 轮的行模块没有压字，但五处贴得太近。现在量的是持有者在第 2 行、默认卡、带短评：
-    - 面的上沿离上一行的框 ≥ 2u、离上一行最后一行数据的墨迹 ≥ 6u（行高没有加：只收了面自己）；
-    - 面的右缘离评分 / 场内名次的墨迹 ≥ core.OWN_GAP["score"]（和主角行同一个最小值；峡谷之星的织标只到名字那一截，
-      右缘离胶囊 ≥ 2u、评分那一截没有面）；
-    - 页边里的绳 / 记号、评分条离这一行信息带里的字（名次数字、名字、评分、短评）≥ 1.67u（不带降部的字；带降部的英文
-      仍守 ≥ 1u，在 test_own_row_b_keeps_one_unit_from_text 里）。"""
+    """盲测（BLIND2 §3、6b 的 blind3）说的几处「贴」，量的是持有者在第 2 行、默认卡：
+    - 名次数字的墨迹离名次牌的左右缘、上沿、和牌里它下面的那样东西（燕尾口 / 牌脚的绳 / 立水）都 ≥ core.OWN_GAP["rank"]；
+    - 名次牌的右缘离身份色条 ≥ 2u，上沿不高出行顶 1u（不伸向上一行）；
+    - 评分条离这一行信息带里的字（名次数字、名字、评分、短评）≥ 1.67u（不带降部的字；带降部的英文仍守 ≥ 1u，在
+      test_own_row_b_keeps_one_unit_from_text 里）。"""
     fames = [None, tid, None, None, None]
-    d = shot(None, fames=[None] * 5)
     with own_row("B"):
         s = shot(None, fames=fames)
     cv, k = s["cv"], s["cv"].k
-    slot, prev = cv.row_slots[1], cv.row_slots[0]
-    x0, yt, x1, yb = RD.CANVAS[tid].own.under.__globals__["label_box"](cv, slot) if tid == "hf_couture" else core.band_box(cv, slot)
-    D = canvas_rgb(d)
-    last = _ink_rows(D, (core.NAME_X, prev["dims"][1], core.COL_R, slot["y"] - .1), k, NAVY)
-    assert yt - prev["box"][3] >= 2.0 and yt - last[3] >= 6.0, (yt, prev["box"], last)
-    score = _ink_rows(D, (core.COL_R - 60, slot["y"] + 1, core.DIV_X - 1, slot["y"] + slot["q"]["y_field"] + 8), k, NAVY)
-    if tid == "hf_couture":
-        cap = next(b for b in cv.cap_boxes if slot["y"] <= (b[1] + b[3]) / 2 <= slot["y"] + slot["q"]["row"])
-        assert cap[0] - x1 >= 2.0 and x1 - x0 <= .45 * (core.BAND["x1"] - core.BAND["x0"]), (x1, cap)   # 只垫名字那一截（约四成）
-        assert yb <= slot["y"] + slot["q"]["y_cm"] - 6.17 - 1.0             # 下沿离短评最高的升部 ≥ 1u
-    else:
-        assert x1 - score[2] >= core.OWN_GAP["score"] + 4.0 and core.DIV_X - x1 >= 2.0, (x1, score)
+    slot = cv.row_slots[1]
+    y, room, gap = slot["y"], _tag_room(tid, cv, slot), core.OWN_GAP["rank"]
+    px = tuple(round(v * k) for v in (room["x0"], room["top"], room["x1"], y + 31))
+    bb = core.exact(canvas_rgb(s).crop(px), charts._rgb(charts.S["text2"])[:3]).getbbox()
+    ink = ((px[0] + bb[0]) / k, (px[1] + bb[1]) / k, (px[0] + bb[2]) / k, (px[1] + bb[3]) / k)
+    assert ink[0] - room["x0"] >= gap and room["x1"] - ink[2] >= gap, (ink, room)
+    assert ink[1] - room["top"] >= gap and room["floor"] - ink[3] >= gap, (ink, room)
+    assert core.STRIP[0] - room["x1"] >= 2.0 and room["x0"] >= platinum.LANE_R and room["top"] >= y - 1.0
     band = lambda c: (0, c.row_slots[1]["y"] - 2, core.DIV_X, c.row_slots[1]["bar"][3] - 1.0)    # noqa: E731（信息带：评分条以上）
     with own_row("B"):
-        u = core.OWN_GAP["rank"]
-        assert _clearance(None, us=(u,), within=band, fames=fames) == {u: 0}
+        assert _clearance(None, us=(gap,), within=band, fames=fames) == {gap: 0}
+
+
+# 峡谷之星行模块的织标：名字最宽的几种（TEST6 P1：原来只量了默认名字，16 个宽字符 + tag 时织标离胶囊只有 0.5u）
+WIDE_NAMES = {"default": {}, "long_en": {"names": LONG, "lang": "en"}, "long_zh": {"names": LONG},
+              "id16": {"names": ["QQQQQQQQgggggggg#12345"] * 5}, "id16_en": {"names": ["QQQQQQQQgggggggg#12345"] * 5, "lang": "en"},
+              "full_width": {"names": ["ＡＢＣＤＥＦＧＨＩＪＫＬ", "我是一个很长很长的全角名字啊啊啊", "ＷＷＷＷＷＷＷＷＷＷＷＷ", "测试测试测试测试测试测试", "全角全角全角全角全角"]}}
+LABEL_GAP = {"cap": 2.0, "tape": 2.5, "tab": 2.0, "ink": 1.0, "share": .45}
+
+
+@pytest.mark.parametrize("names", list(WIDE_NAMES))
+def test_couture_label_keeps_its_gaps_for_the_widest_names(names):
+    """峡谷之星的行模块（B）里那枚织标，对默认名字、最长的英文名（中 / 英界面）、16 字符 ID + 5 位 tag（中 / 英界面）、
+    全角名，带短评和不带短评（两层行）都量：右缘离胶囊的框 ≥ 2u；下沿离软尺的上沿 ≥ 2.5u（没有短评的两层行原来只有
+    1.9u）、带短评时离短评最高的升部 ≥ 1u；左缘离小旗 ≥ 2u（旗和标之间隔着身份色条，色条在卡的底色上）；名字 / 英雄
+    两层的墨迹整个在织标里面（右边 ≥ 1u）；织标不超过信息带的 45 %。"""
+    kw = WIDE_NAMES[names]
+    for cm in (True, False):
+        with own_row("B"):
+            s = shot(None, fames=[None, "hf_couture", None, None, None], comments=cm, **kw)
+        cv = s["cv"]
+        slot = cv.row_slots[1]
+        q, y = slot["q"], slot["y"]
+        x0, _yt, x1, yb = hf_couture.label_box(cv, slot)
+        cap = next(b for b in cv.cap_boxes if y <= (b[1] + b[3]) / 2 <= y + q["row"])
+        h, _k, dy = hf_couture.OWN["tape"]
+        assert cap[0] - x1 >= LABEL_GAP["cap"], (names, cm, x1, cap)
+        assert slot["bar"][3] + dy - h - yb >= LABEL_GAP["tape"], (names, cm, yb, slot["bar"])
+        assert x0 - hf_couture.OWN["tab"][1] >= LABEL_GAP["tab"] and x0 >= core.STRIP[1] + 1.0 and x0 <= q["name_x"] - 2.0
+        assert x1 - x0 <= LABEL_GAP["share"] * (core.BAND["x1"] - core.BAND["x0"]), (names, cm, x0, x1)
+        if cm:
+            assert yb <= y + q["y_cm"] - 6.17 - 1.0                          # 下沿离短评最高的升部 ≥ 1u
+        k = cv.k                                                             # 名字 / 英雄两层的深色字整个在织标里
+        dark = charts._rgb(hf_couture.LABEL_TINT["text"])[:3]
+        row = tuple(round(v * k) for v in (q["name_x"] - 1, y, core.COL_R, y + q["y2"] + 9))
+        bb = core.exact(canvas_rgb(s).crop(row), dark).getbbox()
+        assert bb and x1 - (row[0] + bb[2]) / k >= LABEL_GAP["ink"], (names, cm, x1, (row[0] + bb[2]) / k)
 
 
 @pytest.mark.parametrize("tid", DIAMOND)
@@ -547,8 +657,7 @@ def test_own_row_b_keeps_one_unit_from_text_every_state(tid, state):
 
 def _own_b_under(canvas, tid, row: int) -> None:
     """canvas 这张画布（None = 默认卡）上，第 row 行（0 起）的持有者用行模块：画成了（没有走退路）、不加高，并且除了这一行
-    的信息带（和它左边那一段页边）以外，和「这一行没有称号」的同一张卡没有不同——画布主人的构造一个像素不碰。
-    页边被占着的画布（铂金的家族边带）：行模块整个在边带右边。"""
+    的信息带以外，和「这一行没有称号」的同一张卡没有不同——画布主人的构造、左页边一个像素不碰（行模块整个在页边右边）。"""
     fames = [canvas, None, None, None, None]
     fames[row] = tid
     plain = shot(canvas, fames=[canvas, None, None, None, None])
@@ -560,13 +669,10 @@ def _own_b_under(canvas, tid, row: int) -> None:
     assert slot["deco"]["mode"] == ("nolane" if canvas in PLAT else "full")
     x0, yt, x1, yb = core.band_box(cv, slot)
     diff = ImageChops.difference(canvas_rgb(s), canvas_rgb(plain))
-    left = (platinum.LANE_R + .5) if slot["deco"]["mode"] == "nolane" else core.FW
+    left = platinum.LANE_R + .5                                            # 6b 起行模块在左页边里什么都不画（页边空不空都一样）
     keep = (round(left * k), round((yt - 1) * k), round((x1 + 2.5) * k), round((slot["bar"][3] + 5.9) * k))
     diff.paste((0, 0, 0), keep)
-    if slot.get("tail"):                                                   # 引线：面的左缘往下到维度条块的底，一道细的平针
-        tx0, ty0, tx1, ty1 = slot["tail"]
-        assert tx0 >= platinum.LANE_R and tx1 <= core.NAME_X - 10 and ty1 <= slot["box"][3]
-        diff.paste((0, 0, 0), tuple(round(v * k) for v in slot["tail"]))
+    assert "tail" not in slot                                              # 引线（6 轮）去掉了
     for bx in cv.cap_boxes:                                                # 胶囊（带外辉）不在这条的范围里
         diff.paste((0, 0, 0), (round((bx[0] - 8) * k), round((bx[1] - 3) * k), round((bx[2] + 8) * k), round((bx[3] + 3) * k)))
     assert diff.getbbox() is None, (canvas, tid, row, [v / k for v in diff.getbbox()])
@@ -590,7 +696,7 @@ def test_own_row_b_under_every_canvas_every_row(canvas, row):
 
 
 def test_own_row_b_same_title_as_the_canvas():
-    """画布主人和下面一行是同一个称号（灵魂羁绊 = 搭档）：行模块照画，绳从平结那里起，不在页边再挂绳眼。"""
+    """画布主人和下面一行是同一个称号（灵魂羁绊 = 搭档）：行模块照画，绳从平结那里起。"""
     with own_row("B"):
         for tid in DIAMOND:
             s = shot(tid, fames=[tid, tid, None, None, None])
@@ -631,7 +737,7 @@ def test_own_row_b_failure_leaves_no_residue(tid, part, monkeypatch):
 @pytest.mark.parametrize("variant", ["A", "B"])
 def test_row_motion_starts_on_the_settled_card_under_a_canvas(variant):
     """行内小动效的每一帧只动它自己的小组合：进度 0 的那一帧和落定的卡逐像素相同——在别人的钻石画布上也是（外框是画完
-    各行以后才画的，动效那一块不能把外框盖掉）；动起来以后改到的范围不出左页边到小组合的右缘、不碰外框。"""
+    各行以后才画的，动效那一块不能把外框盖掉）；动起来以后改到的范围在左页边右边、不出小件的右缘、不碰外框。"""
     with own_row(variant):
         for canvas, tid in ((None, DIAMOND[0]), (DIAMOND[0], DIAMOND[1]), (DIAMOND[1], DIAMOND[2]), (DIAMOND[2], DIAMOND[0])):
             s = shot(canvas, fames=[canvas, tid, None, None, None])
@@ -644,9 +750,9 @@ def test_row_motion_starts_on_the_settled_card_under_a_canvas(variant):
                     f.paste(im, (x, y))
                 box = ImageChops.difference(f, base).getbbox()
                 assert bool(box) is moved, (canvas, tid, p, box)
-                if box:                                                # 灵魂羁绊的行装饰（A）动的是绳的起头那一截，在名字栏底下
-                    right = hf_twin_souls.HEAD["len"] + core.NAME_X + 5 if (variant, tid) == ("A", "hf_twin_souls") else 36
-                    assert box[0] >= core.FW * 3 and box[2] <= right * 3, (canvas, tid, box)
+                if box:                                                # A 动的是评分条起头那一截（在名字栏底下），B 动的是名次牌
+                    right = core.NAME_X + 16 + 5 if variant == "A" else 36
+                    assert box[0] >= platinum.LANE_R * 3 and box[2] <= right * 3, (canvas, tid, box)
 
 
 # ---------------------------------------------------------------- D4 遮罩灰度结构量

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 
+from .. import charts
 from .. import report_skin as RS
 from . import art, core
 from .core import DEEP, GOLD, WHITE, Layer, Path
@@ -409,108 +410,104 @@ def row_deco(cv, slot: dict, tok: dict, lose: bool, mode: str):
     return fx
 
 
-# ---------------------------------------------------------------- 行模块（变体 B）：主角行那套构造的缩小版
-# 一块深一点的圆角垫板垫在信息带底下；绳从左页边的一个绳眼垂下来、拐进垫板，沿垫板的下沿走，当评分条。
-# 第 5 轮的垫板近乎黑（face）、玫瑰金细边通圈，盲测里它比没有称号的第一名先被看到——现在垫板只比它压着的底深一点点
-# （own_face：底色往 face 里掺 deep；默认卡上灰度差约 13 级，低于遮罩灰度的 24 级门槛：它是一块衬布，不是一块牌子），
-# 边不描金属，只在上沿和右沿缝一道压暗的平针（seam = 往金属色里掺多少、离边多远）；左边和下边是绳。
-# cord = 绳粗（主角行 6.4u），dy = 绳心比评分条中线低多少（第 5 轮 1.1：扎线离短评的降部只有 1u，盲测：贴着；现在绳
-# 贴着垫板的下沿走）；eye = 绳眼的 (中线半径, 绳粗)，eye_y = 它的中心在垫板上沿下面多远（第 5 轮绳眼正对着名次数字，
-# 盲测：贴着；现在挂在垫板的左上角外面，在数字的斜上方），x = 页边里那一段绳的中线；turn = 拐进评分条的弯；
-# r = 垫板的圆角；foot = 垫板下沿比评分条中线低多少；inset = 页边不空时绳头离垫板左缘多远；track = 槽（一道细线）往绳的
-# 颜色里掺多少
-OWN = {"face": {False: (8, 3, 12), True: (6, 5, 11)}, "deep": .5, "cord": 3.8, "dy": 1.9, "eye": (3.3, 2.6), "eye_y": 5.6, "x": 10.4,
-       "turn": 4.6, "r": 4.0, "seam": (.4, 1.3), "foot": 4.2, "inset": 3.0, "track": .34, "tail": .34}
+# ---------------------------------------------------------------- 行模块（变体 B）
+# 三个称号同一种构成（6b）：一枚名次牌（名次数字坐在里面）+ 名字底下的底托（和行装饰同一枚，不超过名字那一截）+ 本族的
+# 评分条。第 5–6 轮这里是一整条深色垫板、绳从左页边的绳眼垂下来沿垫板的左边和下边包住整行——盲测 0 / 6：所有人第一眼
+# 落在这一行而不是第一名，点名的就是垫板和包边的绳。现在没有垫板、没有页边那一竖和绳圈：
+#   名次牌 = 一枚深色的圆角吊牌（玫瑰金细边），名次在里面，牌脚横着一小段两股绳、中间扎一道线；
+#   评分条 = 一段两股绳（长度 = 评分），起头和绳头各扎一道线；槽是一道细线。
+# 评分条的绳和行装饰是同一根（MATE["cord"] 粗、低 MATE["free_dy"]：盲测里没人说行装饰的绳挤；第 5–6 轮行模块的绳粗
+# 3.8u、低 1.9u，「紧贴短评下面、压向下面第一行维度条」）；track = 槽往绳的颜色里掺多少；
+# tag = 吊牌的 (左缘, 右缘, 上沿相对行顶, 下沿相对行顶)，r = 圆角，edge = 细边的 (宽, 往玫瑰金里掺多少)；
+# num = 名次的中线（相对行顶；默认行是 18u，往上让 3u 给牌脚的绳）；tie = 牌脚那段绳的 (中线相对行顶, 绳粗, 离牌的左右缘)；
+# face / deep = 吊牌的底色（底色往 face 里掺 deep：比卡底深，名次数字在上面的对比比默认行高）
+OWN = {"face": {False: (8, 3, 12), True: (6, 5, 11)}, "deep": .7, "track": .34,
+       "tag": (16.2, 32.8, 3.4, 30.4), "r": 3.2, "edge": (.6, .62), "num": 14.2, "tie": (26.6, 2.6, 2.2)}
 
 
 def own_face(ground: tuple, lose: bool) -> tuple:
-    """行模块垫板的颜色：跟着它压着的底走（默认卡的藏青、别人的钻石画布的底）。"""
+    """行模块里名次吊牌的底色：跟着它压着的底走（默认卡的藏青、别人的钻石画布的底）。"""
     return _mix(tuple(ground)[:3], OWN["face"][lose], OWN["deep"])
 
 
 def own_geo(cv, r: dict, q: dict) -> dict:
-    q.update(bar=False)                                    # 评分条是绳；名次数字照默认画（压在垫板上，颜色和别的行一样）
+    q.update(bar=False, rank=False)                        # 评分条是绳；名次在吊牌里（颜色和别的行一样）
     return q
 
 
+def _tag_box(slot: dict) -> tuple:
+    x0, x1, t, b = OWN["tag"]
+    return x0, slot["y"] + t, x1, slot["y"] + min(b, slot["q"]["y2"] + 5.5)
+
+
 def own_under(cv, slot: dict, tok: dict, lose: bool) -> dict:
-    x0, yt, x1, yb = core.band_box(cv, slot, OWN["foot"])
+    """字底下的两件：名字的底托（同行装饰）和名次吊牌的牌面。没有整条的面：这一行的字仍按卡的底色预混。"""
     face = tuple(cv.face)
-    deep, mt, r = own_face(face, lose), core.metal(TID, lose), OWN["r"]
-    mix, d = OWN["seam"]
-    box = (x0 - 1, yt - 1, x1 + 1, yb + 1)
-    slot["own_face"] = deep
-    L = core.layer(cv, box, surface=True)
-    L.fill(core.rrect(x0, yt, x1, yb, r), deep)
-    core.stitches(L, [(x0 + r + 1, yt + d), (x1 - d, yt + d), (x1 - d, yb - r - 1)], _mix(deep, mt["mid"], mix), 2.2, 1.6, .5)
+    chip = core.name_chip(cv, slot, tok, "eyelet")
+    x0, yt, x1, yb = _tag_box(slot)
+    deep, mt = own_face(face, lose), core.metal(TID, lose)
+    e, mix = OWN["edge"]
+    L = core.layer(cv, (x0 - 1, yt - 1, x1 + 1.5, yb + 2), surface=True)
+    shape = core.rrect(x0, yt, x1, yb, OWN["r"])
+    core.soft_shadow(L, shape, .4, .6)
+    L.fill(shape, _mix(deep, mt["mid"], mix))
+    L.fill(core.rrect(x0 + e, yt + e, x1 - e, yb - e, OWN["r"] - e), deep)
     L.commit()
+    core.redraw(cv)
     core.gif_keep(cv, deep)
-    return {"face": deep, "dims_face": face, "box": box, "band": (x0, yt, x1, yb)}
+    box = (min(x0 - 1, chip[0] - 1), min(yt, chip[1]) - 1, max(x1, chip[2]) + 1.5, max(yb, chip[3]) + 2)
+    return {"face": face, "dims_face": face, "box": box, "band": (x0, yt, x1, yb)}
 
 
-def _eye_path(cx: float, cy: float, r: float, pose: float = 0.0) -> Path:
-    """绳眼：绳头折回来扎成的一个圈（扎线在它的下面）。pose > 0 = 被往下扯小（下沿不动）。"""
-    rr = r * (1 - .3 * pose)
-    cy2 = cy + (r - rr)
-    return Path([(cx + rr * math.cos(math.radians(90 + 360 * i / 40)), cy2 + rr * math.sin(math.radians(90 + 360 * i / 40))) for i in range(41)])
-
-
-def _eye(cv, img, origin: tuple, c: tuple, cols: dict, pose: float = 0.0) -> None:
-    cx, cy = c
-    r, lw = OWN["eye"]
-    L = Layer(img, cv.k, (cx - r - lw - 1, cy - r - lw - 1, cx + r + lw + 2, cy + r + lw + 4), origin)
-    art.rope(L, _eye_path(cx, cy, r, pose), lw, cols, lit=.5 * pose)
-    art.whipping(L, Path([(cx, cy + r - 2.0), (cx, cy + r + 4.0)]), 2.9, OWN["cord"], cols["wrap"], cols["wrap_lo"], n=2, gap=1.1)
+def _tie(cv, img, origin: tuple, slot: dict, cols: dict, ink: tuple, pose: float | None = None) -> None:
+    """吊牌上后画的部分：牌脚的一小段两股绳（中间扎一道线）和名次数字。pose 不是 None = 动图的一帧：绳亮一下。"""
+    x0, _yt, x1, yb = _tag_box(slot)
+    cy, w, inset = OWN["tie"]
+    y = min(slot["y"] + cy, yb - w / 2 - 1.6)
+    P = Path([(x0 + inset, y), (x1 - inset, y)])
+    L = Layer(img, cv.k, (x0, y - w, x1, y + w), origin)
+    art.rope(L, P, w, cols, lit=.6 * (pose or 0.0))
+    art.whipping(L, P, P.total / 2, w, cols["wrap"], cols["wrap_lo"], n=2, gap=1.0)
     L.commit()
+    if pose is None:
+        core.text_on(img, cv, origin, (x0 + x1) / 2, slot["y"] + OWN["num"], str(slot["row"]["rank"]), charts.S["wide"]["md"], ink)
 
 
 def own_deco(cv, slot: dict, tok: dict, lose: bool, mode: str):
-    """行模块里字画完以后的部分：槽 + 绳（绳头的扎线 = 评分）+ 引线。页边空着：绳从页边的绳眼垂下来拐进垫板；页边不空
-    （铂金的家族边带、灵魂羁绊画布上绳经过的行）：绳从垫板里起头，搭档那一行仍从平结起。"""
+    """行模块里字画完以后的部分：槽 + 绳（绳头的扎线 = 评分，起头也扎一道）+ 吊牌上的名次和牌脚的绳。搭档那一行的绳仍从
+    平结起。返回行内小动效（牌脚的绳亮一下）——它不在左页边，页边被占着（铂金的家族边带）时照样有。"""
     a, xe, b, sy = slot["bar"]
-    deep = own_face(tuple(cv.face), lose)
-    cols = dict(_cols(cv, lose), shade=_mix(deep, DEEP, .6))
+    face = tuple(cv.face)
+    cols = dict(_cols(cv, lose), shade=_mix(face, DEEP, .6))
     rows = getattr(cv, "team_rows", None) or []
     tied = owns(cv) and partner_row(rows, RS.owner_row(rows)) is slot["row"]
-    # 绳连扎线的上沿离短评的降部 ≥ 1.7u（降部最低到评分条中线上 2.33u，扎线比绳心高 2.45u）；搭档那一行的绳要对着平结
-    w, by, t = OWN["cord"], sy + (MATE["dy"] if tied else OWN["dy"]), OWN["turn"]
+    # 和行装饰同一根绳、同一个位置（扎线离带降部的英文短评 ≥ 1u）；搭档那一行的绳要对着平结
+    w, by = MATE["cord"], sy + (MATE["dy"] if tied else MATE["free_dy"])
     end = max(xe - 1.0, a + 1.5)
-    cv.line(a, by, b, by, _mix(deep, cols["a"], OWN["track"]), 1)
-    lane = mode == "full"
-    lx, ly = OWN["x"], core.band_box(cv, slot, OWN["foot"])[1] + OWN["eye_y"]
-    if tied:
-        pts = [(ROPE["x"] + MATE["knot"] + 4.0, by), (end, by)]
-    elif lane:
-        pts = [(lx, ly + OWN["eye"][0] + 1.0), (lx, by - t)] + core.arc(lx + t, by - t, t, 180, 90, 10)[1:] + [(end, by)]
-    else:
-        pts = [(core.BAND["x0"] + OWN["inset"], by), (end, by)]
-    P = Path(pts)
-    stage = core.row_stage(cv, (lx - 9, ly - 9, lx + 10, ly + 11)) if lane and not tied else None
+    cv.line(a, by, b, by, _mix(face, cols["a"], OWN["track"]), 1)
+    P = Path([(ROPE["x"] + MATE["knot"] + 4.0 if tied else a, by), (end, by)])
     art.rope_long(cv.img, cv.k, (0, 0), P, w, cols)
-    Lw = core.layer(cv, (end - 5, by - 4, end + 4, by + 5))
     if P.total > 6:
+        Lw = core.layer(cv, (end - 5, by - 4, end + 4, by + 5))
         art.whipping(Lw, P, P.total - .9, w, cols["wrap"], cols["wrap_lo"], n=2, gap=1.1)
-    Lw.commit()
-    if not lane and not tied:                              # 绳头从垫板里起：起头也扎一道
-        Lw = core.layer(cv, (pts[0][0] - 3, by - 4, pts[0][0] + 5, by + 5))
-        art.whipping(Lw, P, 1.2, w, cols["wrap"], cols["wrap_lo"], n=2, gap=1.1)
         Lw.commit()
+    if not tied and P.total > HEAD["len"] + 12:            # 绳太短（评分很低）：起头和绳头的扎线挤在一起，不画
+        _head(cv, cv.img, (0, 0), P, w, cols)
     core.redraw(cv)
     core.gif_keep(cv, cols["a"], cols["b"])
-    if not tied:
-        core.own_tail(cv, slot, _mix(tuple(cv.face), cols["b"], OWN["tail"]), by + w / 2)
+    ink = tuple(cv.c("text2"))[:3]                         # 名次数字的颜色和别的行一样（吊牌是给它垫的底）
+    x0, _yt, x1, yb = _tag_box(slot)
+    cy, tw, _inset = OWN["tie"]
+    stage = None if tied else core.row_stage(cv, (x0, min(slot["y"] + cy, yb - tw / 2 - 1.6) - tw, x1, yb))
+    tcols = dict(cols, shade=_mix(own_face(face, lose), DEEP, .6))
+    _tie(cv, cv.img, (0, 0), slot, tcols, ink)
+    core.redraw(cv)
     if stage is None:
         return None
 
-    def settle(img, origin, pose=0.0):
-        art.rope_long(img, cv.k, origin, P, w, cols, only=(0.0, 18.0))
-        _eye(cv, img, origin, (lx, ly), cols, pose)
-    _eye(cv, cv.img, (0, 0), (lx, ly), cols)
-    core.redraw(cv)
-
     def fx(p: float, scale: int) -> list:
         c = stage.cut()
-        settle(c.im, c.origin(), .6 * core.bump(p, 0, 1))
+        _tie(cv, c.im, c.origin(), slot, tcols, ink, core.bump(p, 0, 1))
         return [c.export(scale)]
     return fx
 

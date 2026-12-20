@@ -837,25 +837,21 @@ def rect(x0: float, y0: float, x1: float, y1: float) -> list:
     return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
 
 
-# ---------------------------------------------------------------- 不是第一名时自己那一行的「行模块」（report_diamond.OWN_ROW = "B"）
-# 行模块 = 主角行那套构造的缩小版，放在持有者自己那一行的信息带上（名字 / 英雄 / 胶囊 / 评分 / 短评 / 评分条；维度条不在里面）：
-# 一块面 + 名次的小组合 + 本族的评分条。字号、几条基线、行高都和默认行一样（不加高）。x0 = 面的左缘：在左页边（铂金的家族
-# 边带、钻石的贯穿线，platinum.LANE_R）右边，所以五张画布和默认卡上都是同一个位置；x1 = 面的右缘：评分右对齐在 COL_R，
-# 面比它再出去 8u（第 5 轮是 6u，盲测：贴着分数）；top = 面的上沿比行顶高多少（第 5 轮 1.5u，盲测：贴着上一行最后一行
-# 数据——行高不能加，只收面自己：现在离上一行的框 2.5u、离它最后一行字的墨迹 7u 以上）；
-# foot = 面的下沿比评分条中线低多少（维度条的字从中线下 6.83u 起，面连它的垂边不超过 5.8u）；clear = 离上一行的主角面多远
+# ---------------------------------------------------------------- 不是第一名时自己那一行的「行模块」（变体 B；report_diamond.OWN_ROW / OWN_ROW_BY_TITLE）
+# 行模块（6b 起）= 三件小东西，三个称号同一种构成、各自的材质：一枚名次牌（名次数字坐在里面：旗 / 吊牌 / 补子）+ 名字底下
+# 的一小件（不超过名字那一截）+ 本族的评分条。字号、几条基线、行高都和默认行一样（不加高）。第 5–6 轮它是信息带底下的
+# 一整块面（BAND 那个框），两次盲测里都把第一眼从没有称号的第一名拉走——现在没有整条的面，左页边里也什么都不画。
+# BAND 还留着当尺子：x0 = 名次牌最靠左能到哪（在左页边 platinum.LANE_R 右边，所以五张画布和默认卡上位置相同）；
+# top = 名次牌 / 织标的上沿比行顶高多少；x1 / foot / clear = 信息带的右缘、下沿、离上一行主角面多远（测试里量范围用）
 BAND = {"x0": 16.0, "x1": COL_R + 8.0, "top": .5, "foot": 4.2, "clear": 1.5}
-# 行模块的引线：八条维度条在面的外面（包进去太重）——面的左缘往下接一道稀的平针，缝到这一行维度条块的底，收一道小横针，
-# 把它们系回这个人。很轻：颜色只比卡底亮一点。dx = 离面的左缘；gap = 离面的下沿；on / off = 针长 / 针距；w = 线粗；
-# tack = 收针的横针多长；min = 短于这么多不画
-TAIL = {"dx": .8, "gap": 1.8, "on": 1.6, "off": 2.2, "w": .5, "tack": 3.4, "min": 8.0}
-# 行模块里各样东西之间最少留多少（u；tests 里按像素量）：above = 面的上沿到上一行最后一行字的墨迹；score = 面的边到评分 /
-# 场内名次的墨迹（和主角行同一个最小值）；rank = 页边里的绳 / 记号到名次数字的墨迹；comment = 评分条到短评（不带降部的字）
+# 行模块里各样东西之间最少留多少（u；tests 里按像素量）：rank = 名次数字的墨迹到名次牌的边、到牌里它下面的那样东西
+# （燕尾口 / 牌脚的绳 / 立水），也是评分条到信息带里不带降部的字；above / score / comment = 第 5–6 轮整块面的几个间距（留着备查）
 OWN_GAP = {"above": 1.0, "score": 5 / 3, "rank": 5 / 3, "comment": 5 / 3}
 
 
 def band_box(cv, slot: dict, foot: float | None = None) -> tuple:
-    """行模块那块面的范围（u）。紧跟在主角行下面的那一行：上沿让开主角面的下沿（远古之怒的鳞弧垂下来 4.4u）。"""
+    """这一行信息带的范围（u；名次牌 / 织标的上沿取它的上沿）。紧跟在主角行下面的那一行：上沿让开主角面的下沿（远古之怒
+    的鳞弧垂下来 4.4u）。"""
     q, y = slot["q"], slot["y"]
     yt = y - BAND["top"]
     hero = getattr(cv, "hero", None)
@@ -877,31 +873,23 @@ def stitches(L: Layer, pts: list, color: tuple, on: float = 2.0, off: float = 1.
     L.paint(m, color, alpha)
 
 
-def own_tail(cv, slot: dict, color: tuple, y0: float | None = None) -> tuple | None:
-    """行模块的引线（见 TAIL）：从面的下沿（y0，默认 band_box 的下沿）缝到这一行维度条块的底。返回它的框（没画 → None）。"""
-    dims = slot.get("dims")
-    if not dims:
-        return None
-    x = BAND["x0"] + TAIL["dx"]
-    ya, yb = (band_box(cv, slot)[3] if y0 is None else y0) + TAIL["gap"], dims[3] - 1.0
-    if yb - ya < TAIL["min"]:
-        return None
-    box = (x - 1, ya - 1, x + TAIL["tack"] + 1, yb + 1.5)
-    L = layer(cv, box)
-    stitches(L, [(x, ya), (x, yb - 1.0)], color, TAIL["on"], TAIL["off"], TAIL["w"])
-    L.fill(rect(x - TAIL["w"] / 2, yb - TAIL["w"], x + TAIL["tack"], yb), color)
-    L.commit()
-    redraw(cv)
-    slot["tail"] = box
-    return box
+def glint(L: Layer, x0: float, x1: float, y0: float, y1: float, p: float, amt: float = .5, w: float = 3.2) -> None:
+    """行装饰的小动效：一道窄的亮带从 x0 走到 x1（p = 0–1；两头淡入淡出，p = 0 / 1 时什么都不画）。三档平涂，不是渐变光晕。"""
+    a = amt * bump(p, 0, 1)
+    if a <= .004:
+        return
+    xc = x0 + (x1 - x0) * p
+    for hw, al in ((w / 2, .35), (w / 3, .5), (w / 7, .9)):
+        L.fill(rect(max(x0, xc - hw), y0, min(x1, xc + hw), y1), WHITE, al * a)
 
 
 @dataclasses.dataclass(frozen=True)
 class Own:
     """一个钻石称号的行模块（变体 B）。geo(cv, row, q) → 这一行的版式覆盖（名次 / 评分条谁画、字压在浅色面上时的色值；
-    几条基线和字号不许动）；under(cv, slot, tok, lose) → 字底下的面，返回 {"face", "dims_face", "box"}；
-    deco(cv, slot, tok, lose, mode) → 字画完以后的名次组合和评分条（mode: "full" = 左页边空着；"nolane" = 页边让给别人），
-    可以返回行内小动效。"""
+    几条基线和字号不许动）；under(cv, slot, tok, lose) → 字底下的小件（名字的底托 / 织标、名次牌的牌面），返回
+    {"face"（这一行的字按它预混：没有整条的面时 = 卡的底色）, "dims_face", "box"}；
+    deco(cv, slot, tok, lose, mode) → 字画完以后的名次牌和评分条（mode: "full" = 左页边空着；"nolane" = 页边被别人占着——
+    行模块不在页边里画东西，两种 mode 画出来一样），可以返回行内小动效。"""
     geo: Callable
     under: Callable
     deco: Callable
