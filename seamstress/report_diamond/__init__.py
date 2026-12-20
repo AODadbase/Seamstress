@@ -293,7 +293,7 @@ def row_under(cv, slot: dict, mode: str, lose: bool) -> dict | None:
 
 def lane_free(cv, r: dict) -> bool:
     """这一行的左页边空不空（行装饰的小名次组合放在那里）。钻石画布的贯穿线（Title.lane：远古之怒的水、灵魂羁绊的绳经过
-    的行）和铂金基座的家族边带（platinum.Base.lane：烽火的绗缝带整卡高）占着的行，页边让给它们。"""
+    的行）和铂金基座的家族边带（platinum.Base.lane：烽火的绗缝带、誓约的缎带都是整卡高）占着的行，页边让给它们。"""
     g = getattr(cv, "ground", None)
     if g:
         fn = g["spec"].lane
