@@ -1271,7 +1271,13 @@ def _motion_gif(cv: "_Cv", budget: int = MAX_BYTES, plain=None):
     （SIG["rich"]；只用来量放宽预算能换来什么，线上预算仍是 MAX_BYTES = 1 MB）。
     plain（带称号层的卡，render_card 给）：() → 同一张卡不带称号层出一遍的 (png, info) | None。这张卡第一次要掉出默认档时
     先问它：不带层的那一张留在默认档 → 硬线反正要用那一张，这里不再往下一档一档编（返回 None，info["yield"] = True，
-    省 1–2 次编码）；不带层的也掉档 → 照常往下走，最后由 render_card 比两边的档。"""
+    省 1–2 次编码）；不带层的也掉档 → 照常往下走，最后由 render_card 比两边的档。
+    一张卡最坏编多少次：上面的「6 次」（没有瞬间的卡 3 次）只算这一次调用自己，info["encodes"] 记的也是它。走到硬线时
+    plain() 那一张是另一次 render_card → 另一次 _motion_gif（不带层、没有瞬间），自己最多再编 3 次，不记在这边的
+    info["encodes"] 里。所以单张卡最坏：带瞬间的钻石卡 6 + 3 = 9 次（第 4 轮 5 + 3 = 8 次），铂金基座 / 只有行装饰的卡
+    3 + 3 = 6 次。要凑满 9 次得两边都掉档：不带层的那一张自己也走完「第 0 档 → 估算档 → 最省档」，带层的把瞬间档试完
+    再走同样三步。瞬间的某一帧画不出来（SigError）时那一次编码半途作废、不计数，之后按没有瞬间从第 0 档重走，
+    总数不会超过上面的数。"""
     from PIL import Image
     mk, out = getattr(cv, "mark", None), getattr(cv, "out", None)
     rd = getattr(cv, "radar", None)
