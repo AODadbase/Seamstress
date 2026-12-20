@@ -242,9 +242,11 @@ def build(cv, w: float, h: float, tok: dict, lose: bool):
         if c is None:
             return None
         b0 = c.im.copy()
-        _draw(cv, c.im, c.origin(), g, cols, tok, pulse=pulse, pose=pose, only=(s0 - 8, s1 + 8), parts=("main", "bar", "loop", "knots"),
-              tight=tight)
-        if zone == "seam":
+        # 这一块里只有它自己那一段弧长上的绳。两头多带 26u：切块比这一段的包围盒四周大出约 10u，拐弯处弧长上再往前
+        # 20u 的绳也会落进切块的角里
+        _draw(cv, c.im, c.origin(), g, cols, tok, pulse=pulse, pose=pose, only=(max(za, s0) - 26, min(zb, s1) + 26),
+              parts=("main", "bar", "loop", "knots"), tight=tight)
+        if zone in ("seam", "lane"):                       # 字标的脚压在绳上（左上角的弯也够得着）
             core.mark_over(cv, c.im, c.origin(), b0)
         if c.g[0] < num_box[2] and c.g[2] > num_box[0] and c.g[1] < num_box[3] and c.g[3] > num_box[1]:      # 名次是画在绳之后的
             core.text_on(c.im, cv, c.origin(), g["num"][0], g["num"][1], g["rank"], 30, GOLD)

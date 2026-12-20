@@ -3,6 +3,7 @@
 只用 Pillow（CI 不装 numpy）。"""
 from __future__ import annotations
 
+import bisect
 import contextlib
 import contextvars
 import dataclasses
@@ -371,27 +372,25 @@ class Path:
     def __init__(self, pts: list):
         self.pts = pts
         self.cum = [0.0]
+        self.tan = []                                      # 每一小段的单位切线（frame_at 每个点都要用：先算好）
         for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
-            self.cum.append(self.cum[-1] + math.hypot(x1 - x0, y1 - y0))
+            n = math.hypot(x1 - x0, y1 - y0)
+            self.cum.append(self.cum[-1] + n)
+            n = n or 1e-9
+            self.tan.append(((x1 - x0) / n, (y1 - y0) / n))
         self.total = self.cum[-1]
 
     def frame_at(self, s: float) -> tuple:
         """→ (x, y, 切线 tx, ty)。"""
-        cum, pts = self.cum, self.pts
-        lo, hi = 0, len(cum) - 1
         if s <= 0:
             i = 0
         elif s >= self.total:
-            i = len(pts) - 2
+            i = len(self.pts) - 2
         else:
-            while hi - lo > 1:
-                mid = (lo + hi) // 2
-                lo, hi = (mid, hi) if cum[mid] <= s else (lo, mid)
-            i = lo
-        (x0, y0), (x1, y1) = pts[i], pts[i + 1]
-        n = (cum[i + 1] - cum[i]) or 1e-9
-        tx, ty = (x1 - x0) / n, (y1 - y0) / n
-        d = s - cum[i]
+            i = bisect.bisect_right(self.cum, s) - 1
+        x0, y0 = self.pts[i]
+        tx, ty = self.tan[i]
+        d = s - self.cum[i]
         return x0 + tx * d, y0 + ty * d, tx, ty
 
     def pt(self, s: float, t: float = 0.0) -> tuple:
