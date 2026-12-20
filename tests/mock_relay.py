@@ -595,7 +595,7 @@ class FakeHttpRelay:
                 self.posts.append((gid, ch))
                 mark(gid)
                 out = {"ok": True, "key": "a" * 24, "message_id": "345678901234567890", "app_id": "500000000000000001", "channel_id": ch}
-                if self.save_vr(gid, mid, body.get("voice_report")):
+                if self.save_vr(gid, mid, body.get("voice_report"), body.get("voice_report_v2")):
                     out["voice_report"] = True
                 if in_voice:
                     out["voice_channel"] = True
@@ -622,22 +622,34 @@ class FakeHttpRelay:
             if got is None:
                 return _Resp(404, {"error": "unknown"})
             self.vr_taken.add(k)
-            return _Resp(200, {"ok": True, "vr": got, "t": self.vr_t.pop(k, 0)})
+            v1, v2 = got if isinstance(got, tuple) else (got, None)
+            out = (v2 or v1) if q.get("v") == "2" else v1         # 新云端 ?v=2：有第 2 版给第 2 版；旧云端只拿第 1 版
+            t = self.vr_t.pop(k, 0)
+            if out is None:
+                return _Resp(404, {"error": "unknown"})
+            return _Resp(200, {"ok": True, "vr": out, "t": t})
         return _Resp(404, "not found")
 
     cloud_secret = "c10ud-s3cret"
 
-    def save_vr(self, guild: str, mid: str, v) -> bool:
-        """Worker 的 voiceReportOf + /vput：合规才存，先写为准，取走以后不再收（过期这里不模拟）。"""
+    notes: list = []                    # 快速播报：存成功后推给云端的 {t:"vr"} 通知（Worker 经 cloudjobs 的 WebSocket）
+
+    def save_vr(self, guild: str, mid: str, v, v2=None) -> bool:
+        """Worker 的 voiceReportOf + /vput：合规才存，先写为准，取走以后不再收（过期这里不模拟）。
+        第 1 版（voice_report）和第 2 版（voice_report_v2）一起存；存成功 → notes 里记一条通知。"""
         import sys
         import os
         sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         from seamstress import voice_relay
         k = (guild, mid)
         got = voice_relay.parse(v) if mid else None
-        if got is None or k in self.vr or k in self.vr_taken:
+        got = got if got is not None and got["v"] == 1 else None
+        got2 = voice_relay.parse(v2) if mid else None
+        got2 = got2 if got2 is not None and got2["v"] == 2 else None
+        if (got is None and got2 is None) or k in self.vr or k in self.vr_taken:
             return False
         import time
-        self.vr[k] = got
+        self.vr[k] = (got, got2)
+        self.notes = list(self.notes) + [{"t": "vr", "guild": guild, "match": mid}]
         self.vr_t[k] = int(time.time() * 1000)
         return True

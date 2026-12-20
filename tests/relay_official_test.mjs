@@ -728,5 +728,72 @@ await t("voice_report_rejects_malformed", async () => {
   ok(got.ok && got.t === now && got.vr.p.length === 3, "stored before the Discord post: " + JSON.stringify(got));
 });
 
+// ---- 快速播报（George 2026-12-20「打完很久才播」）：第 2 版素材（带数字）+ 存成功后通知云端
+const DIMS7 = ["kda", "dmg", "tank", "farm", "support", "cc", "survive"];
+const VR2 = (extra = {}) => { const v = VR({v: 2, pf: "aram"}); v.p.forEach((p, i) => Object.assign(p, {k: i, d: 2, a: 9, s: Object.fromEntries(DIMS7.map(k => [k, 50 + i]))})); return Object.assign(v, extra); };
+function jobsSocket(env) {                             // 给 "cloudjobs" 实例装一条假的云端连接，收集推过去的消息
+  env.DISCORD.get("cloudjobs");
+  const sent = [];
+  const o = env.DISCORD.objs.get("cloudjobs");
+  o.state.getWebSockets = () => [{send: m => sent.push(JSON.parse(m))}];
+  return sent;
+}
+
+await t("voice_report_v2_numbers_are_checked", async () => {
+  const f = mod.voiceReportOf;
+  const v = f(VR2());
+  ok(v && v.v === 2 && v.pf === "aram" && v.p[0].k === 0 && v.p[0].s.kda === 50 && Object.keys(v.p[0].s).length === 7, JSON.stringify(v));
+  const P2 = (i, x) => { const w = VR2(); Object.assign(w.p[i], x); return w; };
+  const S = (i, x) => { const w = VR2(); Object.assign(w.p[i].s, x); return w; };
+  const bad = [VR2({pf: "arena"}), VR2({pf: undefined}), P2(0, {k: 100}), P2(0, {d: -1}), P2(0, {a: 1.5}), P2(0, {k: "3"}),
+               P2(0, {s: undefined}), S(0, {map: 50}), (() => { const w = VR2(); delete w.p[0].s.cc; return w; })(),
+               S(0, {kda: 101}), S(0, {kda: 5.5}), VR2({pf: "sr"})];   // 峡谷要 8 个维度：只有 7 个 → 不合规
+  bad.forEach((b, i) => ok(f(b) === null, "should reject v2 #" + i));
+});
+
+await t("post_stores_both_versions_and_notifies_the_cloud", async () => {
+  const env = Object.assign(OFFICIAL(), {CLOUD_SECRET: CLOUD});
+  const sent = jobsSocket(env);
+  const {key} = await link(env);
+  now += 61000;
+  let r = await postJ(env, "/discord/post", bundle({match_id: "5701314070", voice_report: VR(), voice_report_v2: VR2()}), "Link " + key);
+  ok((await r.json()).voice_report === true, "stored");
+  ok(sent.length === 1 && sent[0].t === "vr" && sent[0].guild === GUILD && sent[0].match === "5701314070" && !JSON.stringify(sent[0]).includes(PU(1)),
+     "one note, no puuid: " + JSON.stringify(sent));
+  // 新云端（?v=2）拿第 2 版；只读一次
+  let j = await (await worker.fetch(req(`/cloud/voice_report?guild=${GUILD}&match=5701314070&v=2`, {headers: {Authorization: "Bearer " + CLOUD}}), env)).json();
+  ok(j.vr.v === 2 && j.vr.p[0].s, "v2 for the new cloud: " + JSON.stringify(j).slice(0, 200));
+  // 旧云端（不带 v）只拿第 1 版
+  now += 61000;
+  await postJ(env, "/discord/post", bundle({match_id: "5701314071", voice_report: VR(), voice_report_v2: VR2()}), "Link " + key);
+  j = await (await takeVr(env, GUILD, "5701314071")).json();
+  ok(j.vr.v === 1 && !j.vr.p[0].s, "old cloud gets v1: " + JSON.stringify(j).slice(0, 200));
+  ok(sent.length === 2, "second note");
+  // 先写为准：第二次写不通知
+  now += 61000;
+  await postJ(env, "/discord/post", bundle({match_id: "5701314071", channel_id: CH, voice_report: VR()}), "Link " + key);
+  ok(sent.length === 2, "no note when nothing stored");
+  // 只有第 1 版（旧客户端）：新云端拿到第 1 版
+  now += 61000;
+  await postJ(env, "/discord/post", bundle({match_id: "5701314072", voice_report: VR()}), "Link " + key);
+  j = await (await worker.fetch(req(`/cloud/voice_report?guild=${GUILD}&match=5701314072&v=2`, {headers: {Authorization: "Bearer " + CLOUD}}), env)).json();
+  ok(j.vr.v === 1, "v1 fallback for the new cloud");
+  // 第 2 版不合规：第 1 版照存
+  now += 61000;
+  r = await postJ(env, "/discord/post", bundle({match_id: "5701314073", voice_report: VR(), voice_report_v2: VR2({pf: "x"})}), "Link " + key);
+  ok((await r.json()).voice_report === true, "v1 still stored");
+});
+
+await t("cloud_offline_does_not_block_the_post", async () => {
+  const env = Object.assign(OFFICIAL(), {CLOUD_SECRET: CLOUD});
+  env.DISCORD.get("cloudjobs");
+  env.DISCORD.objs.get("cloudjobs").state.getWebSockets = () => [];
+  const {key} = await link(env);
+  now += 61000;
+  const r = await postJ(env, "/discord/post", bundle({match_id: "5701314080", voice_report: VR(), voice_report_v2: VR2()}), "Link " + key);
+  const j = await r.json();
+  ok(r.status === 200 && j.ok && j.voice_report === true, "post and store fine: " + JSON.stringify(j));
+});
+
 process.stdout.write(JSON.stringify({pass, fail}));
 process.exit(fail.length ? 1 : 0);
