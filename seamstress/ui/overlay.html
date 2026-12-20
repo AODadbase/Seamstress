@@ -54,16 +54,30 @@ html[data-theme="blue-white"] .x:focus-visible{outline-color:var(--bar-gwen-hi)}
 html[data-theme="blue-white"] .thread line{stroke:var(--bar-text-2)}
 /* 暂停 = 虚线变实线停住（离散切换，不做过渡）；恢复时从停住的位置接着收，不重新计时（后端 deadline += 停住时长） */
 .held .thread line{stroke-dasharray:none}
-/* 图格：左 7 + 图 420 + 右 7（描边占掉 --ov-pad 的 1px） */
-.body{display:flex;padding:0 calc(var(--ov-pad) - 1px)}
+/* 图格：左 7 + 图 420 + 右 7（描边占掉 --ov-pad 的 1px）。右边那 7px 在排名页签里是滚动条槽 */
+.body{display:flex;padding:0 0 0 calc(var(--ov-pad) - 1px)}
 .fig{width:var(--ov-img-w);height:var(--ov-img-h);flex:none;opacity:0;position:relative}
 .fig img{display:block;-webkit-user-drag:none}
-/* 一格：排名整卡 / 八维雷达卡 / 走势各在一个 .pane 里叠在一起；三张比例不同 → contain 居中。
+/* 一格：排名整卡 / 八维雷达卡 / 走势各在一个 .pane 里叠在一起。八维 / 走势：contain 居中，不滚。
    换图 = 先退后进（PR C 统一写法，JS swap）：旧的 --d-exit-page --ease-exit 只淡出；新的晚 --d-enter-page-delay 再 --d-base --ease-out
    淡入 + 横向 12px（往右的页签从右边进）；lite 同样的延迟、只透明度 --d-lite；off 瞬时。看不见的那几张 inert + aria-hidden + 不接指针 */
+.fig.one{width:calc(var(--ov-img-w) + var(--ov-pad) - 1px)}
 .fig.one .pane{position:absolute;inset:0}
 .fig.one .pane[aria-hidden="true"]{pointer-events:none}
+.pane.fit{right:calc(var(--ov-pad) - 1px)}
 .pane.fit img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+/* 排名页签：按宽铺满（图恒为 420 宽，高度随整卡），竖向滚动。比格子矮 → 上下居中（auto 外边距，不会把顶端顶出去）；比格子高 → 从顶开始。
+   滚动条在右边 7px 槽里（scrollbar-gutter:stable）：WebView2 常规滚动条 / WKWebView 叠加滚动条下图都是 420 宽 */
+.pane.scroll{overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column;scrollbar-gutter:stable;overscroll-behavior:contain}
+.pane.scroll img{width:var(--ov-img-w);height:auto;flex:none;margin:auto 0}
+.pane.scroll::-webkit-scrollbar{width:calc(var(--ov-pad) - 1px)}
+.pane.scroll::-webkit-scrollbar-track{background:transparent}
+.pane.scroll::-webkit-scrollbar-thumb{background:var(--line-strong);border-radius:var(--r-sm)}
+html[data-theme="blue-white"] .pane.scroll::-webkit-scrollbar-thumb{background:var(--bar-line-strong)}
+/* 下面还有内容：底边 24px 渐隐（只用 alpha 遮罩，不写颜色）；滚到底收起 */
+.pane.scroll.more{-webkit-mask-image:linear-gradient(to bottom,black calc(100% - 24px),transparent);mask-image:linear-gradient(to bottom,black calc(100% - 24px),transparent)}
+.pane.scroll:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:-2px}
+html[data-theme="blue-white"] .pane.scroll:focus-visible{outline-color:var(--bar-gwen-hi)}
 /* 切换：三个文字页签。选中 = 一根滑动的 --gwen-hi 下划线（SKILL §5.5；和 B1 顶栏 .hdr-ink 同一写法）：
    1px 宽的 .ink 用 transform translateX(x) scaleX(w) 跟到选中的页签，--d-base --ease-in-out；首次 / 换字体时瞬移；lite / off 瞬移 */
 .tabs{display:flex;gap:0;flex:none;position:relative}
@@ -170,7 +184,9 @@ function figs(s) {
   // 排名整卡：动效"完整"时用动态 WebP（胜 / 负字标扫光，2.2.x）；简化 / 关 / 系统减少动态效果 → 静态 PNG
   const src = k => (k === 'card' && level === 'full' && s.card_motion) ? s.card_motion : s[k];
   const pic = (k, f) => { const img = new Image(); img.alt = tr(k); img.decoding = 'async'; img.draggable = false; img.src = src(k); img.dataset.k = k;
-    const pane = document.createElement('div'); pane.className = 'pane fit'; pane.dataset.k = k; pane.append(img); f.append(pane); return (img.decode ? img.decode() : Promise.resolve()).catch(() => {}); };
+    const pane = document.createElement('div'); pane.className = 'pane ' + (k === 'card' ? 'scroll' : 'fit'); pane.dataset.k = k;
+    pane.setAttribute('role', 'tabpanel'); pane.setAttribute('aria-label', tr(k)); pane.append(img); f.append(pane);
+    if (k === 'card') scroller(pane); return (img.decode ? img.decode() : Promise.resolve()).catch(() => {}); };
   // 一格三切换：排名 / 八维 / 走势（有几张出几个页签；只有一张 → 没有页签）
   const keys = ['card', 'radar', 'trends'].filter(k => s[k]);
   if (keys.length) {
@@ -179,6 +195,21 @@ function figs(s) {
     tabs(keys, f);
   }
   return out;
+}
+// ---- 排名页签的滚动区：能滚时才进 Tab 顺序（↑↓ PgUp PgDn Home End 是原生的）；下面还有内容时底边渐隐；
+// pywebview 在 Windows 上把整窗 mousedown 当拖窗口（customize.js 的 window 监听，冒泡阶段）：按在滚动条槽里不往上冒，拖滑块不拖窗口
+function more(p) {
+  const can = p.scrollHeight - p.clientHeight > 1;
+  p.classList.toggle('more', can && p.scrollTop + p.clientHeight < p.scrollHeight - 1);
+  if (can) p.tabIndex = 0; else p.removeAttribute('tabindex');
+}
+function scroller(p) {
+  p.addEventListener('scroll', () => more(p), {passive: true});
+  p.addEventListener('mousedown', e => { if (e.offsetX >= p.clientWidth) e.stopPropagation(); });
+  const img = p.querySelector('img');
+  const upd = () => more(p);
+  if (img.complete) requestAnimationFrame(upd); else img.addEventListener('load', upd, {once: true});
+  if (window.ResizeObserver) new ResizeObserver(upd).observe(img);
 }
 // ---- 换图：先退后进（SKILL 修订 2026-12-19 PR C 的统一写法）。两份透明度从不同时 > .5。
 // 打断（连点页签）：正在退的图不动它，照原来的曲线接着退；正在进（或停着可见）的图改成从当时的透明度退（--d-exit-page）。
@@ -230,6 +261,7 @@ function tabs(keys, fig) {
     Object.values(panes).forEach(p => { const off = p.dataset.k !== k; p.setAttribute('aria-hidden', off); p.inert = off; });
     box.querySelectorAll('.tab').forEach(b => { const on = b.dataset.k === k; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; });
     inkTo(!!instant);
+    if (k === 'card' && panes.card && was !== k) { panes.card.scrollTop = 0; more(panes.card); }   // 切到排名回到顶部：此刻它还是透明的，看不到跳
     if (instant) Object.values(panes).forEach(p => { p.style.opacity = p.dataset.k === k ? 1 : 0; });
     else if (was !== k) swap(panes, k, keys.indexOf(k) > keys.indexOf(was) ? 1 : -1);
   };
@@ -249,8 +281,8 @@ function tabs(keys, fig) {
       const b = box.querySelector(`[data-k="${keys[j]}"]`); b.click(); b.focus();
     };
     box.hidden = false;
-    fig.setAttribute('role', 'tabpanel');
   }
+  if (keys.length < 2) Object.values(panes).forEach(p => p.removeAttribute('role'));   // 只有一张：没有页签，也就不是 tabpanel
   show(cur, true);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => inkTo(true));   // 字体到位后宽度会变：瞬移，不播过渡
 }
