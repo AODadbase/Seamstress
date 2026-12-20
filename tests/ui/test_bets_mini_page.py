@@ -8,6 +8,12 @@ CI 子集（PM 对 PR 114 的中期意见：Mac 上这个文件跑了 145 秒，
 （只在 .github/workflows/tests.yml 押注小窗那一步设置）时，最贵的 test_nine_states_fit（每组约 8 秒）每种语言只跑一个主题，
 主题在语言间轮换、三主题都覆盖（见 NINE_CI）；其余用例照跑全矩阵——test_five_stack_big_pool_fits 五语言 × 三主题每组只要约 0.3 秒，
 en / es 那几组（Mac 字体更宽时离线头条曾被截断）在 CI 上全部保留。本地不设这个变量，默认跑全矩阵。
+
+时序类用例（PM 裁定 12-20：CI 只跑不依赖时钟的用例，不加重试、不放宽断言）：依赖指针停留时长、动画回调先后或逐帧时序的用例
+用 @timing 标记（pytest marker `timing`，在 tests/conftest.py 注册），CI 子集模式下 skip，只在本地串行跑；本地不设变量时全部照跑。
+CI 保留：9 态排版、五人组排不截断（五语言 × 三主题）、三种收起态实时可见、空闲零循环零请求（指针不停在筹码上）、接口 / 按钮调用、
+off 档无动画等不依赖时钟的用例。只在本地跑：先退后进逐帧、锁定换字逐帧、「已锁定」（等 onfinish 删旧字）、悬停停够才问预览、
+独押悬停预览不写 +0、lite 档出 / 进时长（读进行中的动画）。
 """
 import os
 import sys
@@ -26,6 +32,14 @@ def matrix(full, ci):
     """本地跑 full；CI 子集模式只跑 ci（必须是 full 的子集，参数 id 不变，失败时能直接对上本地那一组）。"""
     assert set(ci) <= set(full), set(ci) - set(full)
     return [p for p in full if p in ci] if CI_SUBSET else list(full)
+
+
+TIMING_REASON = "时序类用例只在本地串行跑（PM 裁定 12-20）"
+
+
+def timing(f):
+    """时序类用例：打 timing marker；CI 子集模式下 skip（本地不设变量照跑）。"""
+    return pytest.mark.timing(pytest.mark.skipif(CI_SUBSET, reason=TIMING_REASON)(f))
 
 
 @pytest.fixture(scope="module")
@@ -136,6 +150,7 @@ def never_doubled(series):
     return all(not (o > .5 and n > .5) for o, n in series) and first_in is not None and first_in < .5
 
 
+@timing
 @pytest.mark.parametrize("motion", ["full", "lite"])
 def test_status_swap_exit_before_enter(env, motion):
     P = page(env, "open", motion=motion)
@@ -153,6 +168,7 @@ def test_status_swap_exit_before_enter(env, motion):
     P.close()
 
 
+@timing
 def test_header_swap_on_lock_and_exit_shorter_than_enter(env):
     P = page(env, "placed")
     P.p.evaluate("v => window.miniClose('lock', v)", E.view("locked"))
@@ -172,6 +188,7 @@ def test_header_swap_on_lock_and_exit_shorter_than_enter(env):
     P.close()
 
 
+@timing
 def test_locked_text_only_when_really_locked(env):
     P = page(env, "placed")
     v = E.view("locked")
@@ -259,6 +276,7 @@ def test_idle_has_no_loops_and_no_requests(env):
     P.close()
 
 
+@timing
 def test_hover_asks_for_a_preview_only_after_dwelling(env):
     P = page(env, "open")
     c1, c2 = P.p.locator('.m[data-id="dmg"] .c').nth(0), P.p.locator('.m[data-id="tank"] .c').nth(2)
@@ -435,12 +453,24 @@ def test_solo_market_never_says_plus_zero(env):
     P.settle()
     st = P.p.inner_text('.m[data-id="dmg"] .st')
     assert "+0" not in st and "还没人跟注" in st, st
+    P.close()
+
+
+@timing
+def test_solo_market_preview_never_says_plus_zero(env):
+    """QA 低-3（悬停那一半）：悬停停够 --d-fast 后的预览也不写「+0」「−0」。"""
+    P = page(env, "placed", api={"bet_preview": {"win_if_right": 0, "fee_if_right": 0, "borrow": 0, "loan_room": 180}})
+    v = E.view("placed")
+    v["markets"][0]["win"] = 0
+    P.push(v)
+    P.settle()
     P.p.locator('.m[data-id="tank"] .c').nth(1).hover()
     P.p.wait_for_function("() => document.querySelector('.m[data-id=\"tank\"] .st').textContent.includes('还没人跟注')")
     assert "+0" not in P.p.inner_text('.m[data-id="tank"] .st') and "−0" not in P.p.inner_text('.m[data-id="tank"] .st')
     P.close()
 
 
+@timing
 def test_lite_exit_is_shorter_than_enter(env):
     """QA 低-5：lite 档出现 --d-lite、收起 --d-fast（出比进短在 lite 下也成立）。"""
     b, port = env

@@ -65,7 +65,7 @@ jobs:
         env:
           PYTHONUTF8: "1"
           PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.pw-browsers
-          # CI 子集：test_nine_states_fit 每种语言一个主题（主题轮换、三主题都覆盖），其余用例全矩阵；本地不设，跑全矩阵（见测试文件开头）
+          # CI 子集：test_nine_states_fit 每种语言一个主题（主题轮换、三主题都覆盖），时序类用例（@timing）skip、只在本地串行跑，其余全矩阵；本地不设，全部照跑（见测试文件开头）
           SEAMSTRESS_D1_CI_SUBSET: "1"
         run: |
           python - <<'PY'
