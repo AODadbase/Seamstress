@@ -8,7 +8,7 @@ from __future__ import annotations
 import functools
 import math
 
-from .core import DEEP, WHITE, Layer, Path, _mix, arc
+from .core import DEEP, WHITE, Layer, Path, _mix, arc, shrink
 
 # ---------------------------------------------------------------- 路径数据 → 多边形
 _ARGS = {"M": 2, "L": 2, "C": 6, "Q": 4, "Z": 0}
@@ -246,10 +246,10 @@ def rope(L: Layer, path: Path, w: float, cols: dict, s0: float = 0.0, s1: float 
         A = w * .60 * kk[i]
         hl = [L.pt(*path.pt(si + (x * ct - (-pitch * .16) * st), x * st + (-pitch * .16) * ct)) for x in (A * .12, A * .34, A * .56)]
         d.line(hl, fill=_mix(col, WHITE, .42 + .3 * lt), width=hw)
-    m = cov.resize(L.size, Image.BOX)
+    m = shrink(cov, L.size)
     if alpha < 1:
         m = m.point(lambda v: round(v * alpha))
-    L.region.paste(rgb.resize(L.size, Image.BOX), (0, 0), m)
+    L.region.paste(shrink(rgb, L.size), (0, 0), m)
 
 
 def rope_long(img, k: float, origin: tuple, path: Path, w: float, cols: dict, s0: float = 0.0, s1: float | None = None,
