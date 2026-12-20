@@ -73,3 +73,29 @@ def test_row_copy_in_every_language(env, lang):
     # 行内不横向溢出（1440 宽）
     assert P.js(f"() => {{ const r = document.querySelector(\"{ROW}\"); return r.scrollWidth <= r.clientWidth + 1; }}")
     P.close()
+
+
+TOAST_JS = """() => { const seen = []; const o = window.toast; window.toast = m => seen.push(m);
+  try { localStorage.removeItem('mini_note_seen'); } catch (e) {}
+  miniNote({id: 42, why: 'lock', lost: [{market: 'dmg', add: 50}, {market: 'both', add: 10}]});
+  miniNote({id: 42, why: 'lock', lost: [{market: 'dmg', add: 50}]});
+  miniNote({id: 43, why: 'quit', lost: [{market: 'tank', add: 100}]});
+  miniNote({id: 44, why: 'user', lost: [{market: 'tank', add: 10}]});
+  window.toast = o; return seen; }"""
+
+
+@pytest.mark.parametrize("lang", ["zh", "en", "es", "ja", "ko"])
+def test_main_window_void_toast_says_why_and_counts(env, lang):
+    """QA 低-4：主窗口作废提示按原因分（开局 / 上次退出 / 收起……），同一个 id 只提示一次；en / es 多笔用复数句。"""
+    P = F.page(env, lang=lang, general={"language": lang})
+    seen = P.js(TOAST_JS)
+    assert len(seen) == 3 and len(set(seen)) == 3, seen
+    want = P.js("""l => ['mini_void_toast_lock', 'mini_void_toast_quit', 'mini_void_toast_user'].map(k => I18N[l][k])""", lang)
+    assert all(want), want
+    if lang == "en":
+        assert " were sent" in seen[0] and "started" in seen[0] and "quit" in seen[1] and " was sent" in seen[2], seen
+    if lang == "es":
+        assert "anuladas" in seen[0] and "anulada," in seen[2], seen
+    if lang == "zh":
+        assert seen[0].startswith("开局时") and seen[1].startswith("上次退出") and seen[2].startswith("收起押注小窗时"), seen
+    P.close()

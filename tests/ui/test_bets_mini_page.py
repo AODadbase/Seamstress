@@ -266,3 +266,132 @@ def test_preview_has_no_link_and_no_live_chips(env):
     assert P.p.locator(".lk").count() == 0 and P.p.locator(".c:not([disabled])").count() == 0
     assert "预览位置" in P.p.inner_text(".ph")
     P.close()
+
+
+# ================================================================ CHECK-1（QA 中-1 / 中-2 / 中-4 / 中-5、低-3 / 低-5）
+def test_double_click_is_one_bet_and_never_says_closed(env):
+    """QA 中-1：请求还在路上时这个盘口锁住（aria-disabled），第二下直接忽略：只发一次 stage，不出现「当前无法押注」。"""
+    P = page(env, "open")
+    held = []
+    P.p.unroute("**/api/**")
+
+    def hold(route):
+        name = route.request.url.rsplit("/api/", 1)[1].split("?")[0]
+        P.calls.append((name, {}))
+        if name == "bets_mini_stage":
+            held.append(route)
+        else:
+            P._route(route)
+    P.p.route("**/api/**", hold)
+    P.p.locator('.m[data-id="dmg"] .c').nth(1).dblclick()
+    P.p.locator('.m[data-id="dmg"] .c').nth(1).click(force=True)      # 三连击（aria-disabled：Playwright 不肯点，force）
+    P.p.wait_for_timeout(150)
+    assert len(held) == 1, P.calls
+    assert P.p.evaluate("() => [...document.querySelectorAll('.m[data-id=\"dmg\"] .c')].every(c => c.getAttribute('aria-disabled') === 'true')")
+    import json as _j
+    held[0].fulfill(status=200, content_type="application/json", body=_j.dumps({"ok": True, "data": {"view": E.view("pending")}}))
+    P.p.wait_for_function("() => document.querySelector('.m[data-id=\"dmg\"] .c.on')")
+    st = P.p.inner_text('.m[data-id="dmg"] .st')
+    assert "发送中 +50" in st and "无法押注" not in st and "无法押注" not in P.p.inner_text(".sr"), st
+    assert P.p.evaluate("() => document.querySelectorAll('.c[aria-disabled]').length") == 0
+    P.close()
+
+
+def test_pending_from_backend_is_not_shown_as_closed(env):
+    P = page(env, "open", api={"bets_mini_stage": {"__error": "pending", "extra": {}}})
+    P.p.locator('.m[data-id="tank"] .c').nth(0).click()
+    P.p.wait_for_timeout(200)
+    assert "无法押注" not in P.p.inner_text('.m[data-id="tank"] .st') and P.p.locator('.m[data-id="tank"] .st .warn').count() == 0
+    P.close()
+
+
+@pytest.mark.parametrize("lang", ["zh", "en", "es", "ja", "ko"])
+def test_err_pending_has_its_own_copy(env, lang):
+    P = page(env, "open", lang=lang)
+    s = P.p.evaluate("l => { LANG = l; return [t('err_pending'), t('err_closed'), I18N[l].err_pending]; }", lang)
+    assert s[2] and s[0] != "err_pending" and s[0] != s[1], s
+    P.close()
+
+
+def test_borrow_tag_counts_bets_still_in_the_undo_period(env):
+    """QA 中-2：余额 400、伤害 300 在撤回期里 → 承伤的「满 300」「100」要借（按 avail = 100 算），不是按余额 400。"""
+    v = E.view("open")
+    v.update(balance=400, avail=100)
+    v["markets"][0]["pending"] = {"add": 300, "id": 1, "borrow": False}
+    v["left"] = {"dmg": 1200}
+    b, port = env
+    P = E.Page(b, port, v)
+    P.settle()
+    tags = P.p.eval_on_selector_all('.m[data-id="tank"] .c', "cs => cs.map(c => !!c.querySelector('i'))")
+    assert tags == [False, False, False, True] or tags == [False, False, True, True], tags
+    assert tags[3]                                                       # 满 300 > 100：借
+    P.close()
+
+
+def test_leaving_champ_select_is_not_drawn_as_champ_select(env):
+    """QA 中-4：离开选人、等确认退回的那一两秒：头条「选人中断」，已押的照写，筹码收起，底栏不是「进入选人后开盘」。"""
+    v = E.view("placed")
+    v.update(phase="leaving", state="closed", reason="phase", can_bet=False)
+    b, port = env
+    P = E.Page(b, port, v)
+    P.settle()
+    assert P.p.inner_text(".ph") == "选人中断"
+    assert "已押 50" in P.p.inner_text('.m[data-id="dmg"] .st')
+    assert P.p.evaluate("() => getComputedStyle(document.querySelector('.m[data-id=\"dmg\"] .chips')).visibility") == "hidden"
+    assert P.p.locator(".ft.warn").count() == 0 and "正在确认" in P.p.inner_text(".ft")
+    P.close()
+
+
+@pytest.mark.parametrize("theme", ["ink", "blue-white", ""])
+@pytest.mark.parametrize("lang", ["zh", "en", "es", "ja", "ko"])
+def test_five_stack_big_pool_fits(env, lang, theme):
+    """QA 中-5：五人组排（4 个队友）、奖池 1,500、余额 5 位数：双冠旁注、底栏队友数、离线头条都不截断。"""
+    problems = {}
+    b, port = env
+    P = None
+    for st in ("open", "placed", "pending", "offline", "borrow", "void"):
+        v = E.view(st, lang, theme, "off")                              # 版面和动效档无关；off 免等动画（CI 时间）
+        v["balance"] = 12345
+        for m in v["markets"]:
+            m.update(pool=1500, k=5)
+            if m["mine"]:
+                m["win"] = 12345
+        v["team"] = [{"name": n, "in": i < 3} for i, n in enumerate(["Sona", "金克丝", "阿木木", "Zed"])]
+        v["staked"] = 3
+        if P is None:
+            P = E.Page(b, port, v)
+        else:
+            P.push(v)                                                    # 同一页面换状态（省时间：CI 每平台 ≤ 3 分钟）
+        P.settle()
+        bad = P.p.evaluate(FIT_JS) + [f"hit<32:{s}" for s in P.p.evaluate(HIT_JS)]
+        if bad:
+            problems[st] = bad
+    P.close()
+    assert not problems, problems
+
+
+def test_solo_market_never_says_plus_zero(env):
+    """QA 低-3：只有自己押（押中赢 0）时不写「+0（手续费 −0）」。"""
+    P = page(env, "placed", api={"bet_preview": {"win_if_right": 0, "fee_if_right": 0, "borrow": 0, "loan_room": 180}})
+    v = E.view("placed")
+    v["markets"][0]["win"] = 0
+    P.push(v)
+    P.settle()
+    st = P.p.inner_text('.m[data-id="dmg"] .st')
+    assert "+0" not in st and "还没人跟注" in st, st
+    P.p.locator('.m[data-id="tank"] .c').nth(1).hover()
+    P.p.wait_for_function("() => document.querySelector('.m[data-id=\"tank\"] .st').textContent.includes('还没人跟注')")
+    assert "+0" not in P.p.inner_text('.m[data-id="tank"] .st') and "−0" not in P.p.inner_text('.m[data-id="tank"] .st')
+    P.close()
+
+
+def test_lite_exit_is_shorter_than_enter(env):
+    """QA 低-5：lite 档出现 --d-lite、收起 --d-fast（出比进短在 lite 下也成立）。"""
+    b, port = env
+    P = E.Page(b, port, E.view("open", motion="lite"))
+    enter = P.p.evaluate("() => Math.max(...document.getAnimations().map(a => a.effect.getTiming().duration))")
+    P.settle()
+    P.p.evaluate("() => window.miniClose('user')")
+    leave = P.p.evaluate("() => Math.max(...document.getAnimations().filter(a => a.playState === 'running').map(a => a.effect.getTiming().duration))")
+    assert enter == tok(P, "--d-lite") and leave == tok(P, "--d-fast") and leave < enter, (enter, leave)
+    P.close()

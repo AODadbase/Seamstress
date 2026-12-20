@@ -78,7 +78,7 @@ html[data-motion="off"] *,html[data-motion="off"] ::before,html[data-motion="off
 .seal svg{display:block;width:100%;height:6px;overflow:visible}
 .seal line{stroke:var(--silver);stroke-width:1.5}
 .seal circle{fill:var(--silver)}
-.m.void .chips{visibility:hidden}
+.m.void .chips,.m.left .chips{visibility:hidden}
 /* 借币确认展开时：本盘口变高，另外两个压成一行 40 */
 .bq,.cm{display:none}
 .m.cmp{height:40px;padding:0 12px;flex-direction:row;align-items:center;gap:8px}
@@ -100,10 +100,12 @@ html[data-motion="off"] *,html[data-motion="off"] ::before,html[data-motion="off
 html[data-theme="ink"] .btn.fill{color:var(--bg-deep)}
 /* 底栏 40 */
 .ft{height:40px;flex:none;display:flex;align-items:center;gap:8px;padding:0 4px 0 12px;position:relative;border-top:1px solid var(--line)}
-.avs{display:flex;gap:4px}
+.avs{display:flex;gap:4px;flex:none}
+.avs.many{gap:0}.avs.many .av+.av{margin-left:-6px;box-shadow:0 0 0 1.5px var(--surface-1-solid)}   /* 四个队友（五人组排）：头像叠放，给文字和链接让出位置（QA 中-5） */
 .av{width:20px;height:20px;border-radius:var(--r-pill);display:grid;place-items:center;font-size:var(--fs-xs);color:var(--text-2);background:var(--surface-2);overflow:hidden}
 .av.on{border:1.5px solid var(--silver)} .av.off{border:1.5px dashed var(--chalk);color:var(--muted)}
 .ftx{font-size:var(--fs-sm);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.c[aria-disabled="true"]{cursor:progress}
 .lk{margin-left:auto;height:32px;flex:none;padding:0 8px;border:0;border-radius:var(--r-sm);background:transparent;color:var(--text-2);font-family:var(--sans);font-size:var(--fs-sm);white-space:nowrap;cursor:pointer}
 .lk:hover{color:var(--text);background:var(--surface-2)}
 .lk:focus-visible,.x:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:-2px}
@@ -145,6 +147,7 @@ const E = n => css(n) || 'linear';
 const mq = matchMedia('(prefers-reduced-motion: reduce)');
 let V = null, first = true, closing = '', BOR = null, HOVER = null, hoverT = 0;
 const LERR = {};                                           // 点筹码时就被拒（max_stake 等）：页面自己显示一会儿
+const BUSY = new Set();                                    // 请求还在路上的盘口：锁住，重复点击直接忽略（QA 中-1：双击 = 一注，不会「提示无法押注但钱照扣」）
 const level = () => {                                      // 和主窗口 MO.level 同一规则：off 只来自设置；完整 + 系统减弱动态效果 = 简化
   const m = (V && V.motion) || 'full';
   return m === 'off' ? 'off' : (m === 'lite' || mq.matches) ? 'lite' : 'full';
@@ -237,10 +240,12 @@ function press(c) {
             {duration: a + f, easing: 'linear'});
 }
 async function chip(id, i, c) {
+  if (BUSY.has(id) || c.disabled) return;
   const m = mkt(id);
   const [add] = chipDefs(m)[i];
   press(c);
   HOVER = null; delete LERR[id];
+  BUSY.add(id); renderChips(M(id), m);
   try {
     if (m.pending) {
       const r = await api('bets_mini_undo', {market: id});
@@ -253,10 +258,14 @@ async function chip(id, i, c) {
     say(t('mini_send', {n: add}));
     apply(r.view);
   } catch (e) {
+    if (e.code === 'pending') return;                    // 这个盘口已经有一注在撤回期里（上一下已经生效）：不当成错误
     LERR[id] = {code: e.code, extra: e.extra, until: performance.now() + D('--d-toast-act')};
     setTimeout(render, D('--d-toast-act') + 16);
     say(errText(e.code, e.extra));
     render();
+  } finally {
+    BUSY.delete(id);
+    if (V) renderChips(M(id), mkt(id));
   }
 }
 async function borrowGo() {
@@ -288,25 +297,30 @@ function statusOf(m) {
     return [`${esc(t('mini_lost', {n: lost.add}))}${m.mine ? `<span class="keep">${esc(t('mini_lost_keep', {m: fmt(m.mine)}))}</span>` : ''}`, 'warn', true];
   }
   if (V.phase === 'void') { const n = (V.void || {})[m.id] || 0; return [esc(n ? t('mini_void_m', {n: fmt(n)}) : t('mini_none')), n ? 'mine' : '']; }
+  if (V.phase === 'leaving') return [esc(m.mine ? t('mini_cmine', {n: fmt(m.mine)}) : t('mini_none')), m.mine ? 'mine' : ''];   // 离开选人、等确认退回
   const le = LERR[m.id] && LERR[m.id].until > performance.now() ? LERR[m.id] : null;
   const er = m.err || le;
   if (er && V.phase !== 'game') return [esc(errText(er.code, er.extra)), 'warn'];
   if (m.pending) return [esc(t('mini_send', {n: m.pending.add})), 'send'];
-  if (HOVER && HOVER.id === m.id && V.can_bet) return [t('mini_pre', {n: fmt(HOVER.add), w: `<b class="gain">+${fmt(HOVER.w)}</b>`, f: fmt(HOVER.f)}), 'mine'];
-  if (m.mine) return [t('mini_mine', {n: b(m.mine), w: `<b class="gain">+${fmt(m.win)}</b>`}), 'mine'];
+  // 还没人跟注（押中也赢不到币）：不写「+0（手续费 −0）」（QA 低-3）
+  if (HOVER && HOVER.id === m.id && V.can_bet) return [HOVER.w > 0 ? t('mini_pre', {n: fmt(HOVER.add), w: `<b class="gain">+${fmt(HOVER.w)}</b>`, f: fmt(HOVER.f)})
+    : esc(t('mini_pre_solo', {n: fmt(HOVER.add)})), 'mine'];
+  if (m.mine) return [m.win > 0 ? t('mini_mine', {n: b(m.mine), w: `<b class="gain">+${fmt(m.win)}</b>`}) : t('mini_mine_solo', {n: b(m.mine)}), 'mine'];
   return [esc(t('mini_none')), ''];
 }
 function renderChips(el, m) {
-  const defs = chipDefs(m), max = V.max || 300, mine = m.mine || 0;
+  const defs = chipDefs(m), max = V.max || 300, mine = m.mine || 0, busy = BUSY.has(m.id);
+  const avail = V.avail ?? V.balance ?? 0;                 // 余额减去撤回期里还没发出的注（跨盘口，QA 中-2）
   const pIdx = m.pending ? Math.max(0, defs.findIndex(d => d[0] === m.pending.add)) : -1;
   el.querySelectorAll('.c').forEach((c, i) => {
     const [add, lb] = defs[i];
     const on = i === pIdx;
-    const borrow = !on && add > (V.balance || 0) && add > 0;
+    const borrow = !on && add > avail && add > 0;
     const html = on ? `${esc(t('mini_undo'))}<span class="ln"></span>` : (borrow ? `<i>${esc(t('mini_borrow_tag'))}</i>` : '') + esc(lb);
     if (c.dataset.h !== html) { c.innerHTML = html; c.dataset.h = html; c._pid = null; }
     c.classList.toggle('on', on);
     c.disabled = !on && (!V.can_bet || !!m.pending || add <= 0 || mine + add > max || V.phase === 'preview');
+    if (busy) c.setAttribute('aria-disabled', 'true'); else c.removeAttribute('aria-disabled');
     c.setAttribute('aria-label', on ? t('mini_send', {n: m.pending.add}) : (borrow ? t('mini_borrow_tag') + ' ' : '') + lb);
     if (on && c._pid !== m.pending.id) {                 // 撤回线：后端下发的剩余时长，线性走完（是信息不是装饰：lite 也走；off 不画线）
       c._pid = m.pending.id;
@@ -321,7 +335,9 @@ function renderMarket(m) {
   el.classList.toggle('big', !!borrowHere);
   el.classList.toggle('cmp', !!borrowElse);
   el.querySelector('.nm').textContent = t('bet_mkt_' + m.id);
-  el.querySelector('.nt').textContent = m.id === 'both' ? t('mini_both_note') : '';
+  const nt = el.querySelector('.nt');                     // 双冠旁注：304 宽里只放短句，完整说明在悬停提示里（QA 中-5）
+  nt.textContent = m.id === 'both' ? t('mini_both_note') : '';
+  if (m.id === 'both') nt.title = t('mini_both_tip');
   el.querySelector('.pool').innerHTML = t('mini_pool', {n: b(m.pool), k: m.k});
   el.querySelector('.cm').innerHTML = m.mine ? esc(t('mini_cmine', {n: fmt(m.mine)})) + ' · ' + t('mini_pool', {n: b(m.pool), k: m.k}) : t('mini_pool', {n: b(m.pool), k: m.k});
   const [html, cls, two] = statusOf(m);
@@ -338,11 +354,13 @@ function renderMarket(m) {
   }
   el.classList.toggle('mine', mineOn);
   el.classList.toggle('void', V.phase === 'void');
+  el.classList.toggle('left', V.phase === 'leaving');
   if (borrowHere) {
     const q = el.querySelector('.q');
     q.classList.toggle('err', !!BOR.err);
     q.innerHTML = BOR.err ? esc(errText(BOR.err, {loan_room: BOR.room})) : t('loan_borrow_q', {need: b(BOR.need)});
-    el.querySelector('.qi').innerHTML = BOR.err ? '' : t('mini_borrow_info', {w: `<b>+${fmt(BOR.win)}</b>`, f: fmt(BOR.fee), room: fmt(BOR.room)});
+    el.querySelector('.qi').innerHTML = BOR.err ? '' : BOR.win > 0 ? t('mini_borrow_info', {w: `<b>+${fmt(BOR.win)}</b>`, f: fmt(BOR.fee), room: fmt(BOR.room)})
+      : esc(t('mini_borrow_info_solo', {room: fmt(BOR.room)}));
     const go = el.querySelector('.go');
     go.textContent = t('mini_borrow_go', {n: fmt(BOR.add)}); go.hidden = !!BOR.err;
     el.querySelector('.no').textContent = t('cancel');
@@ -351,8 +369,8 @@ function renderMarket(m) {
 function renderHead() {
   const ph = V.phase;
   const mk = $('.mk');
-  mk.className = 'mk' + ({offline: ' warn', game: ' lock', void: ' void'}[ph] || '');
-  const key = {cs: 'mini_ph_cs', offline: 'mini_ph_off', void: 'mini_ph_void', preview: 'mini_ph_preview'}[ph]
+  mk.className = 'mk' + ({offline: ' warn', game: ' lock', void: ' void', leaving: ' void'}[ph] || '');
+  const key = {cs: 'mini_ph_cs', offline: 'mini_ph_off', void: 'mini_ph_void', preview: 'mini_ph_preview', leaving: 'mini_ph_left'}[ph]
     || (V.locked ? 'mini_ph_locked' : 'mini_ph_game');      // 「已锁定」只在 bet_state 真是 locked 时出现（RULING-prD1 追加 C）
   swap($('.ph'), esc(t(key)), ph === 'offline' ? 'warn' : '');
   $('.ttl').textContent = t('mini_title');
@@ -365,9 +383,10 @@ function renderFoot() {
   const ph = V.phase;
   const reason = ph === 'cs' && V.state === 'closed' && V.reason ? V.reason : '';
   let mode = 'team', text = '';
-  if (ph === 'offline') { mode = 'warn'; text = t('bets_reason_offline'); }
+  if (ph === 'offline') { mode = 'warn'; text = t('mini_off_ft'); }   // 小窗专用的短句（主窗口那句在 304 宽里折行，QA 低-10）
   else if (reason) { mode = 'warn'; text = t('bets_reason_' + reason); }
   else if (ph === 'void') { mode = 'note'; text = t('mini_void_ft'); }
+  else if (ph === 'leaving') { mode = 'note'; text = t('mini_left_ft'); }
   const key = mode + '|' + text + '|' + LANG + '|' + JSON.stringify(V.team) + '|' + ph;
   if (ft.dataset.k !== key) {
     ft.dataset.k = key;
@@ -375,7 +394,7 @@ function renderFoot() {
     if (mode !== 'team') ft.innerHTML = `<span class="ftx">${esc(text)}</span>`;
     else {
       const av = (V.team || []).map(x => `<span class="av ${x.in ? 'on' : 'off'}" title="${esc(x.name)}" aria-hidden="true">${esc([...(x.name || '?')][0] || '?')}</span>`).join('');
-      ft.innerHTML = `<span class="avs">${av}</span><span class="ftx">${esc(t('mini_team_in', {n: V.staked || 0}))}</span>`
+      ft.innerHTML = `<span class="avs${(V.team || []).length > 3 ? ' many' : ''}">${av}</span><span class="ftx">${esc(t('mini_team_in', {n: V.staked || 0}))}</span>`
         + (ph === 'preview' ? '' : `<button class="lk" type="button">${esc(t('mini_full'))}</button>`);
       const lk = ft.querySelector('.lk');
       if (lk) lk.onclick = () => api('bets_mini_full').catch(() => {});
@@ -408,6 +427,7 @@ function announce(a, v) {
   }
   if ((v.lost || []).length && !(a.lost || []).length) say(v.lost.map(x => t('mini_lost', {n: x.add})).join(' '));
   if (v.phase === 'void' && a.phase !== 'void') say(t('mini_void_ft'));
+  if (v.phase === 'leaving' && a.phase !== 'leaving') say(t('mini_ph_left') + ' · ' + t('mini_left_ft'));
 }
 
 // ---------------- 出现 / 收起 ----------------
@@ -424,7 +444,8 @@ function appear() {
 function fadeOut(delay) {
   const L = level();
   if (L === 'off') { if (delay) setTimeout(() => { card.style.opacity = '0'; }, delay); else card.style.opacity = '0'; return; }
-  anim(card, [{opacity: 1}, {opacity: 0}], {duration: L === 'full' ? D('--d-base') : D('--d-lite'), delay, easing: E('--ease-exit')});
+  // 出比进短：full 出 --d-base（进约 506ms）；lite 进 --d-lite、出 --d-fast（QA 低-5，和设置页面板 / 歌单托盘同一做法）
+  anim(card, [{opacity: 1}, {opacity: 0}], {duration: L === 'full' ? D('--d-base') : D('--d-fast'), delay, easing: E('--ease-exit')});
 }
 // why：user / phase / preview = 直接淡出；lock = 封口线缝上、停到 --d-edge 再淡出；lost = 同 lock 再多停 --d-toast；cancel = 显示作废、停 --d-toast 再淡出
 window.miniClose = (why, v) => {
