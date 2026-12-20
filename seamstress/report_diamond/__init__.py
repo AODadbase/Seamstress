@@ -36,6 +36,7 @@ CANVAS = {tid: importlib.import_module(f"{__name__}.{tid}").TITLE for tid in V.D
 PILOT = tuple(CANVAS)
 # 铂金基座：称号 id → platinum.Base（两个家族件：胶囊冲孔 + 左页边的家族边带）
 PLATINUM = platinum.BASE
+LEGEND_MIN = 4.6                                     # 雷达图例上没轮到的名次数字对底色的对比度下限（字 ≥ 4.5，留一点余量）
 ROW = {"quiet_at": 3}                                # 一张卡上 ≥ 3 行带行装饰（不算主角行）→ 都降成安静版（只留评分条）
 # 称号名牌（页眉里称号名的显示级处理，D1）：h = 牌高；u = 字号（放不下退到第二个）；slot = 左端母题位；gap = 牌左缘到信息条
 PLAQUE = {"h": 30.0, "u": (21, 15), "pad": 9.0, "slot": 27.0, "gap": 12.0, "max_w": 172.0, "edge": 1.0}
@@ -51,6 +52,13 @@ def motif_of(tid: str):
     return CANVAS[tid].motif
 
 
+def legend_dim(base: tuple) -> float | None:
+    """这块底上，雷达图例里没轮到的名次数字压到几成（默认 .5）。压一半就够 LEGEND_MIN → None（不动）。"""
+    text = charts._rgb(charts.S["text"])[:3]
+    dim = next((t / 100 for t in range(50, 101, 2) if V.contrast(charts._mix(text, t / 100, base)[:3], base) >= LEGEND_MIN), 1.0)
+    return None if dim == .5 else dim
+
+
 # ---------------------------------------------------------------- Z9 底色
 def ground(cv, tid: str, lose: bool) -> float:
     """数据区底色（页眉以下整张画布平涂；D5：明度和默认卡不同）+ 之后所有半透明线 / 面都按它预混（cv.face）；记下雷达
@@ -61,6 +69,11 @@ def ground(cv, tid: str, lose: bool) -> float:
     cv.img.paste(base + (255,), (0, round(H0 * k), cv.img.width, cv.img.height))
     cv.face = base
     tok = RS.tokens(tid, lose)
+
+    # 雷达图例上没轮到的名次数字是「正文色压一半」：底比默认卡亮的画布上会掉到 4.5 以下（TEST3：峡谷之星胜场 4.42）→
+    # 这张画布上少压一点，压到刚好过线（留一点余量）；本来就过线的画布不动（None）
+    dim = legend_dim(base)
+    cv.legend_dim = dim
 
     marks: dict = {}
 
@@ -85,6 +98,7 @@ def ground(cv, tid: str, lose: bool) -> float:
         sub.img.paste(base + (255,), (0, 0, sub.img.width, sub.img.height))
         sub.face = base
         sub.radar_mark = mark
+        sub.legend_dim = dim
     cv.radar_mark = mark
     cv.ground_patch = patch
     cv.ground_key = ("diamond", tid, lose, base)
@@ -94,6 +108,10 @@ def ground(cv, tid: str, lose: bool) -> float:
     cv.row_fx = []
     core.state(cv, "full")
     core.gif_keep(cv, base)
+    # 雷达里没轮到的那几个人的身份色（压到底色上的那一档）：和排名行的色条对应的数据记号，动图的调色板里各留一格
+    # （不留：紫色那一位在两张钻石底上会偏成灰紫 / 灰蓝，TEST3 非阻塞 9）
+    rest = {charts.S["wide"]["dims"]["radar"]["rest_mix"], .7}
+    core.gif_keep(cv, *(charts._mix(charts._rgb(charts.S[p]), t, base)[:3] for p in ("p1", "p2", "p3", "p4", "p5") for t in sorted(rest)))
     return plaque_size(cv, tid)[0] + PLAQUE["gap"]
 
 

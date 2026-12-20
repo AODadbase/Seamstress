@@ -26,6 +26,9 @@ for _g in GEO.values():
 # knot = 平结的半宽；num = 名次数字的中心（x, 相对行顶 y）
 ROPE = {"w": 6.4, "y": core.H0 - .6, "turn": 8.0, "turn2": 7.0, "loop": 9.4, "loop_w": 5.8, "knot": 5.0, "num": (27.0, 19.0),
         "x": core.LANE_X, "pulse": 120.0}
+WRAP = (241, 234, 255)                                 # 扎线的浅藕色（OKLCH .95 / .03 / 300°）
+# 评分条的槽（没上色的细绳）：w = 粗；mix = 两股各往绳的颜色里掺多少（其余是垫板色）；cap = 尽头那道扎线的亮度；min = 短于这么多不画
+TRACK = {"w": 2.6, "mix": (.36, .30), "cap": .5, "min": 7.0}
 # 不加高的版式（卡高到上限）：几条基线都和默认行一样、名字不放大（core.TIGHT）；6u 的绳落在短评和维度条之间
 TIGHT = {"three": {"bar_dy": .9}, "two": {"bar_dy": 1.15}}
 # 搭档那一行：dy = 细绳评分条比评分条槽低多少（和行装饰同一处）；knot = 平结中心离页边绳多远；cord = 细绳的粗
@@ -77,8 +80,32 @@ def _cols(cv, lose: bool) -> dict:
     a, b = tw["accent"], _mix(tw["accent"], tw["enamel"], .58)
     if lose:                                               # 只压浅的那一股：深的那一股再压就低于图形对比 3（对负场底色）
         a = _mix(a, DEEP, .14)
-    return {"a": a, "b": b, "shade": _mix(DEEP, tw["enamel"], .22), "wrap": _mix(core.METAL["rose_gold"], WHITE, .25),
-            "wrap_lo": _mix(core.METAL["rose_gold"], DEEP, .5)}
+    # 扎线：绳头的扎线标的是评分位置，就在金色维度条上面几 u —— 不用玫瑰金（离金色 ΔE .08，TEST3），用一根冷的浅藕色线
+    # （色相离金色 140° 以上、ΔE ≥ .16），暗的一面往称号的深色里压
+    return {"a": a, "b": b, "shade": _mix(DEEP, tw["enamel"], .22), "wrap": WRAP, "wrap_lo": _mix(tw["enamel"], DEEP, .4)}
+
+
+def _track_cols(cols: dict, lose: bool) -> dict:
+    """评分条的槽：一段没上色的细绳（两股都压进垫板的深色里，只比垫板亮一点）。"""
+    face = PANEL[lose]
+    return {"a": _mix(face, cols["a"], TRACK["mix"][0]), "b": _mix(face, cols["b"], TRACK["mix"][1]), "shade": face}
+
+
+def _track(cv, g: dict, cols: dict, lose: bool) -> None:
+    """评分条的槽（REVIEW3 2.2）：从绳头到满分位置接着一段没上色的细绳，尽头一道扎线——看得出这根条满格到哪里。
+    画在绳之前（它是「没有绳的底」的一部分：动图里绳在它上面动，槽不动）。"""
+    _a, _xe, b, by = g["slot"]["bar"]
+    x0 = g["end"] - 1.0
+    if b - x0 < TRACK["min"]:
+        return
+    tc = _track_cols(cols, lose)
+    P = Path([(x0, by), (b, by)])
+    art.rope_long(cv.img, cv.k, (0, 0), P, TRACK["w"], tc)
+    L = core.layer(cv, (b - 5, by - 4, b + 3, by + 4))
+    art.whipping(L, P, P.total - 1.0, TRACK["w"], _mix(PANEL[lose], cols["wrap"], TRACK["cap"]), PANEL[lose], n=2, gap=1.1)
+    L.commit()
+    core.redraw(cv)
+    core.gif_keep(cv, tc["a"], tc["b"])
 
 
 def header(cv, w: float, h: float, tok: dict, lose: bool) -> None:
@@ -100,7 +127,7 @@ def _geo(cv, w: float) -> dict | None:
     mate = partner_row(rows, slot["row"])
     ms = next((s for s in cv.row_slots if s["row"] is mate), None) if mate else None
     end = max(xe - 1.8, a + 2.0)
-    g = {"slot": slot, "a": a, "xe": xe, "by": by, "lx": lx, "mate": None, "rank": str(slot["row"]["rank"]),
+    g = {"slot": slot, "a": a, "xe": xe, "by": by, "lx": lx, "mate": None, "rank": str(slot["row"]["rank"]), "end": end,
          "num": (ROPE["num"][0], slot["y"] + ROPE["num"][1])}
     if ms is None:
         pts = seam + [(lx, by - r2)] + core.arc(lx + r2, by - r2, r2, 180, 90, 12)[1:] + [(end, by)]
@@ -198,6 +225,7 @@ def build(cv, w: float, h: float, tok: dict, lose: bool):
     cols = _cols(cv, lose)
     P = g["main"]
     W = ROPE["w"]
+    _track(cv, g, cols, lose)
     # 没有绳的底：页眉那一条、页边那一条、评分条那一条（和搭档的），动图里每帧从这里切一块重画
     ys = ROPE["y"]
     ybot = (g["mate"] or g)["by"]

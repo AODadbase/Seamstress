@@ -101,6 +101,8 @@ def _thread_frame(cv, w: float, h: float, tok: dict, lose: bool) -> None:
     L = core.layer(cv, (x_r - 6, H - 2, x_r + 6, H + 5))                      # 接缝右端也用一道打结针收住
     _bartack(L, x_r, ys + .2, tok)
     L.commit()
+    # 线和接缝的粉色面积小：动图的调色板里给它留一格，不然整根线被并成米色（TEST3 B3）
+    core.gif_keep(cv, tok["accent"], _mix(tok["accent"], DEEP, .36))
     cv.plat = {"thread": (lx, ys, yb), "owner": slot["row"] if slot else None}
 
 

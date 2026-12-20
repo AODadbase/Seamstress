@@ -28,6 +28,9 @@ GEO = {"three": core.hero_lines(13.0, True, 2.7, row_dy=4.5, dims_dy=7.0, dims_p
        "two": core.hero_lines(13.0, False, 2.7, row_dy=4.5, dims_dy=7.0, dims_pad=3.0, gap=8.0)}
 for _g in GEO.values():
     _g["row"] = _g["y_seam"] + _g.pop("row_dy")
+# 身份色条压在织标上：浅色的身份色（辅助位的淡青）对象牙只有 1.2 : 1，几乎看不见（REVIEW3 2.1）。色条是和雷达图例对应的
+# 数据记号，颜色不能改 → 给它垫一圈深色的衬（字色的藏青，四周各出 edge u）：色条对衬、衬对织标都 ≥ 3
+STRIP_CASE = {"color": "#0A1024", "edge": 2 / 3}
 LABEL = {"x0": core.FW + 4 / 3, "x1": core.PANEL_X[1], "cut": 7.0, "top": .5, "edge": 2 / 3}
 # 奖旗：x0–x1、从页眉底垂到行顶下 drop；notch = 燕尾口深；amp = 瞬间里旗尾摆多远；num / star = 名次和星的中心（相对行顶）
 FLAG = {"x0": 6.8, "x1": 30.8, "top": core.H0 + 3.2, "drop": 60.0, "notch": 7.0, "amp": 3.6, "num": 15.5, "star": 41.5, "star_r": 7.6}
@@ -65,10 +68,24 @@ def under(cv, slot: dict, tok: dict, lose: bool) -> dict:
     L.fill([(x0 + e, yt + e), (x1 - cut - e * .41, yt + e), (x1 - e, yt + cut + e * .41), (x1 - e, yl), (x0 + e, yl)], ivory)
     L.fill(core.rect(x0 + e, yl, x1 - e, yl + 2 / 3), _mix(ivory, DEEP, .5))            # 织标的厚度：下沿一道暗边
     L.fill(core.rect(x0 + e, yl + 2 / 3, x1 - e, yl + 1.6), _mix(apron, DEEP, .45))    # 它压在围布上的影
+    sb = strip_box(slot)
+    if sb:
+        c = STRIP_CASE["edge"]
+        L.fill(core.rect(sb[0] - c, sb[1] - c, sb[2] + c, sb[3] + c), charts._rgb(STRIP_CASE["color"])[:3])
     L.commit()
-    core.gif_keep(cv, ivory, apron)
+    # 织标上的深赭（第一名的评分数字）面积小：不留格的话动图里会被并成旁边的藏青（TEST3 非阻塞 4）
+    core.gif_keep(cv, ivory, apron, charts._rgb(TINT["gold"])[:3])
     core.gif_flat(cv, (x0, yt, x1, yl), ivory)
     return {"face": ivory, "dims_face": apron, "box": box, "label": (x0, yt, x1, yl), "ivory": ivory, "apron": apron, "edge": yb}
+
+
+def strip_box(slot: dict) -> tuple | None:
+    """这一行的身份色条会画在哪（charts._rows_rift 里那一笔的范围）；不画 → None。"""
+    q, r = slot["q"], slot["row"]
+    if not (r.get("color") and r.get("scored") and q.get("strip")):
+        return None
+    y = slot["y"]
+    return q["strip"][0], y + q["y1"] - q["sm"] / 2 - 1, q["strip"][1], y + q["y2"] + q["xs"] / 2 + 1
 
 
 def _tape(L: Layer, a: float, xe: float, b: float, sy: float, cols: dict, mt: dict, h: float = TAPE["h"], hook: bool = True,
