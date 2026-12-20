@@ -138,3 +138,11 @@ def test_real_version_dll_is_not_a_link(tmp_path):
     league.mkdir()
     (league / "version.dll").write_bytes(b"MZ")          # 普通文件，不是 Pengu 的链接
     assert pengu.find_plugin_dir(_no_ifeo, lambda: [str(league)]) == ""
+
+
+def test_symlink_lookup_skipped_when_ifeo_finds_plugin(tmp_path):
+    """IFEO 已经找到插件目录：不去扫进程 / 客户端目录（每次启动都多扫一次没必要）。"""
+    loader, dbg = _layout(tmp_path)
+    def boom():
+        raise AssertionError("不该再找客户端目录")
+    assert pengu.find_plugin_dir(lambda: dbg, boom) == str(loader / "plugins" / "seamstress")
