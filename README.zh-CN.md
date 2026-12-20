@@ -413,6 +413,8 @@ Seamstress 会记住你上次停在哪一屏。切换动画跟随 **设置 → �
 3. 从 Releases 下载 `Seamstress-Pengu-Plugin.zip` 并解压（或直接用仓库里的 [`pengu-plugin/seamstress`](pengu-plugin/seamstress)），把 `seamstress` 整个文件夹复制到 Pengu Loader 的 `plugins` 文件夹中。
 4. 重启英雄联盟客户端。之后每次打开客户端，Seamstress 都会自动启动。
 
+如果每次从客户端启动时 Windows 都弹「你要打开此文件吗？」（Launch Seamstress.url）：用 2.4.0 及以上版本正常打开一次 Seamstress，它会在你电脑上重写这个文件，之后就不再弹了。已经装过插件的，也请换成新 zip 里的插件，这样会立刻打开 Seamstress，不用再等 6 秒。
+
 > ⚠️ **风险提示**：Pengu Loader 的原理是向英雄联盟客户端注入代码，严格来说违反 Riot 的服务条款。虽然很多人在用，但不能保证永远不会被检测或处罚。是否使用请自行判断；如果介意，就不要装插件，手动打开 Seamstress 即可。
 
 ---

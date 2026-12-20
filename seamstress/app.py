@@ -2002,6 +2002,8 @@ class App:
             log.warning("固定端口已被另一个 Seamstress 占用（锁没拦住）：已叫出它的窗口，本进程退出")
             server.server_close()
             return
+        if _pengu_fixed:
+            log.info("已在本机重写 Pengu 插件的启动文件（以后从 Pengu 启动不再弹安全警告）")
         self.engine.start()
         self.director.start()
         self.watcher.start()
@@ -2229,6 +2231,7 @@ def already_running() -> bool:
 
 
 _lock_denied = False         # 互斥量 ACCESS_DENIED：多半是有一个 Seamstress 以管理员身份在跑
+_pengu_fixed = False         # 这次启动是否重写了 Pengu 插件的启动文件（日志此时还没配好，进 run() 再记）
 _claim_info = ""             # 启动日志里记一行：这次是怎么拿到 / 没拿到单实例锁的（排查"又开了两个"用）
 _instance_handle = None      # 单实例锁：进程活着就一直攥着，进程一退出系统自动释放（崩溃也不会留死锁）
 LOCK_NAME = "Local\\Seamstress-SingleInstance"
@@ -2474,6 +2477,9 @@ def main():
         if not claim_instance():
             return
         register_url_scheme()
+        global _pengu_fixed
+        from . import pengu
+        _pengu_fixed = pengu.fix_launch_shortcut()   # 去掉 Pengu 启动时的"文件下载 - 安全警告"（只在 Windows 打包版）
         try:
             netease.restore_stale_cloak()
             netease.load_owner()               # 上一个 Seamstress 打开的网易云还在跑 → 退出时照样关掉（更新重启 / Pengu 重新拉起）
