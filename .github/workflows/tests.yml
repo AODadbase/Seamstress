@@ -44,3 +44,23 @@ jobs:
         env:
           PYTHONUTF8: "1"
         run: python -m pytest -q tests
+      # R-007 D1（RULING-prD1 第 8 条）：只加押注小窗页面这一个浏览器测试文件，串行跑，浏览器走缓存，每个平台 ≤ 3 分钟。
+      # 放在上面的 Tests 之后才装 Playwright，所以上面那步照旧跳过 tests/ui 其余文件（importorskip）。
+      # 约定：这一步无原因（重跑即过、和改动无关）连续失败两次，就把这四步整段删掉，不改成 continue-on-error。
+      - name: Cache Playwright browser
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.pw-browsers
+          key: pw-chromium-1.66.0-${{ runner.os }}
+      - name: Install Playwright
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.pw-browsers
+        run: |
+          pip install playwright==1.66.0
+          python -m playwright install chromium
+      - name: Bets mini page test
+        timeout-minutes: 3
+        env:
+          PYTHONUTF8: "1"
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.pw-browsers
+        run: python -m pytest -q -p no:xdist tests/ui/test_bets_mini_page.py

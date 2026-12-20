@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Seamstress Bets</title>
+<!-- R-007 PR D1 押注小窗。token 只从 /ui-tokens.css 来（运行时从 index.html 原样抽出的 :root + 墨白 + 蓝白三块，单一事实来源）；
+     这里不写任何 token 值，尺寸是布局量（4 的倍数，SCOPE §4.1：304 × 368 = 头条 40 + 3 × 盘口 96 + 底栏 40）。
+     页面不轮询：加载时取一次 bets_mini_state，之后只收后端的 miniPush（进程内摘要比对 + evaluate_js），点按钮 / 悬停预览才请求。 -->
+<link rel="stylesheet" href="/ui-tokens.css">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:transparent;overflow:hidden}
+body{font-family:var(--sans);color:var(--text);-webkit-font-smoothing:antialiased;user-select:none;-webkit-user-select:none}
+.mini{position:relative;width:304px;height:368px;overflow:hidden;background:var(--surface-1-solid);border:1px solid var(--line-strong);
+  display:flex;flex-direction:column;font-variant-numeric:tabular-nums}
+.mini.pre{opacity:0}
+/* 头条 40：状态方块 + 标题 · 阶段 + 余额 + 收起 */
+.hd{height:40px;flex:none;display:flex;align-items:center;gap:8px;padding:0 4px 0 12px;background:var(--surface-2);border-bottom:1px solid var(--line)}
+html[data-theme="blue-white"] .hd{background:var(--bg-deep);color:var(--bar-text);border-bottom-color:var(--bar-line)}
+.mk{width:6px;height:6px;flex:none;background:var(--ok)}
+.mk.warn{background:var(--warn)} .mk.lock{background:var(--silver-lo)} .mk.void{background:var(--muted)}
+html[data-theme="blue-white"] .mk{background:var(--bar-ok)}
+html[data-theme="blue-white"] .mk.warn{background:var(--bar-warn)}
+html[data-theme="blue-white"] .mk.lock,html[data-theme="blue-white"] .mk.void{background:var(--bar-muted)}
+.ttl{font-size:var(--fs-md);font-weight:var(--fw-semibold);flex:none}
+:lang(zh) .ttl{letter-spacing:.08em}
+.swap{position:relative}
+.swap>span{position:absolute;left:0;top:0;white-space:nowrap}
+.ph{font-size:var(--fs-sm);color:var(--muted);flex:1;min-width:0;height:16px;overflow:hidden}
+.ph>span{overflow:hidden;text-overflow:ellipsis;max-width:100%}
+html[data-theme="blue-white"] .ph{color:var(--bar-muted)}
+.ph .warn{color:var(--warn)} html[data-theme="blue-white"] .ph .warn{color:var(--bar-warn)}
+.bal{display:flex;align-items:center;gap:4px;font-size:var(--fs-md);font-weight:var(--fw-semibold);color:var(--text-2)}
+html[data-theme="blue-white"] .bal{color:var(--bar-text-2)}
+.x{width:32px;height:32px;flex:none;border:0;background:transparent;color:var(--text-2);display:grid;place-items:center;border-radius:var(--r-sm);cursor:pointer}
+html[data-theme="blue-white"] .x{color:var(--bar-text-2)}
+.x:hover{background:var(--surface-3)} html[data-theme="blue-white"] .x:hover{background:var(--bar-surface-2)}
+.x svg{width:12px;height:12px;stroke:currentColor;stroke-width:1.5;stroke-linecap:round}
+/* 盘口 96 */
+.mkts{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.m{position:relative;height:96px;flex:none;padding:10px 12px;border-bottom:1px solid var(--line);display:flex;flex-direction:column}
+.m:last-child{border-bottom:0}
+.r1{display:flex;align-items:baseline;gap:6px;height:18px}
+.nm{font-size:var(--fs-lg);font-weight:var(--fw-semibold);color:var(--text);white-space:nowrap}
+.nt{font-size:var(--fs-xs);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.pool{margin-left:auto;font-size:var(--fs-sm);color:var(--muted);white-space:nowrap}
+.pool b,.cm b{font-weight:var(--fw-semibold);color:var(--text-2)}
+.st{height:16px;margin-top:4px;font-size:var(--fs-sm);color:var(--muted)}
+.st>span{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.st .mine{color:var(--text-2)} .st .mine b{color:var(--text);font-weight:var(--fw-semibold)}
+.st .gain{color:var(--ok);font-weight:var(--fw-semibold)}
+.st .send{color:var(--gwen)}
+.st .warn{color:var(--warn)}
+.st .keep{display:block;color:var(--text-2)}
+.st.two{height:34px}
+.st.two>span{white-space:normal}
+.chips{display:flex;gap:6px;margin-top:auto;height:32px}
+.c{position:relative;flex:1;min-width:0;height:32px;border:1px solid var(--line-strong);border-radius:var(--r-sm);background:transparent;color:var(--text-2);
+  font-family:var(--sans);font-size:var(--fs-md);font-weight:var(--fw-medium);font-variant-numeric:tabular-nums;overflow:hidden;white-space:nowrap;cursor:pointer;
+  transition:background-color var(--d-fast) var(--ease-out),color var(--d-fast) var(--ease-out),border-color var(--d-fast) var(--ease-out)}
+.c i{font-style:normal;font-size:var(--fs-xs);color:var(--warn);margin-right:3px}
+.c:hover:not(:disabled){background:var(--surface-2);color:var(--text)}
+.c:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
+.c:disabled{opacity:.4;cursor:default}
+.c.on,.c.on:hover{background:var(--gwen);border-color:var(--gwen);color:var(--surface-1-solid);opacity:1;cursor:pointer}
+html[data-theme="ink"] .c.on{color:var(--bg-deep)}
+.c .ln{position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--surface-1-solid);transform-origin:left center}
+html[data-motion="off"] .c .ln{display:none}
+html[data-motion="off"] *,html[data-motion="off"] ::before,html[data-motion="off"] ::after{transition:none!important;animation:none!important}
+/* 我的注正在生效：左缘 --gwen 平针虚线（一形一义：我的 / 正在生效） */
+.stitch{position:absolute;left:0;top:10px;width:2px;height:76px;transform-origin:center top;visibility:hidden}
+.m.mine .stitch{visibility:visible}
+.stitch line{stroke:var(--gwen);stroke-width:2;stroke-dasharray:3 2.4;shape-rendering:crispEdges}
+/* 开局收口：--silver 横线 + 两端线结（词汇表「封口」） */
+.seal{position:absolute;left:12px;right:12px;bottom:25px;height:6px;transform-origin:left center;visibility:hidden}
+.m.sealed .seal{visibility:visible}
+.m.sealed .chips{visibility:hidden}
+.seal svg{display:block;width:100%;height:6px;overflow:visible}
+.seal line{stroke:var(--silver);stroke-width:1.5}
+.seal circle{fill:var(--silver)}
+.m.void .chips{visibility:hidden}
+/* 借币确认展开时：本盘口变高，另外两个压成一行 40 */
+.bq,.cm{display:none}
+.m.cmp{height:40px;padding:0 12px;flex-direction:row;align-items:center;gap:8px}
+.m.cmp>:not(.r1){display:none}.m.cmp .r1{flex:1;align-items:center;height:auto}.m.cmp .pool,.m.cmp .nt{display:none}.m.cmp .cm{display:block}
+.cm{font-size:var(--fs-sm);color:var(--muted);margin-left:auto;white-space:nowrap}
+.m.big{height:auto;flex:1}
+.m.big>.st,.m.big>.chips,.m.big>.stitch{display:none}
+.m.big .bq{display:flex;flex-direction:column;flex:1}
+.q{margin-top:8px;font-size:var(--fs-sm);color:var(--text-2)}
+.q b{color:var(--warn);font-weight:var(--fw-semibold)}
+.q.err{color:var(--warn)}
+.qi{margin-top:8px;font-size:var(--fs-sm);color:var(--muted)}
+.qi b{color:var(--ok);font-weight:var(--fw-semibold)}
+.qb{display:flex;gap:8px;margin-top:auto}
+.btn{height:32px;padding:0 12px;border-radius:var(--r-sm);border:1px solid var(--line-strong);background:transparent;color:var(--text-2);
+  font-family:var(--sans);font-size:var(--fs-md);font-weight:var(--fw-medium);cursor:pointer;white-space:nowrap}
+.btn:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
+.btn.fill{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;background:var(--gwen);border-color:var(--gwen);color:var(--surface-1-solid)}
+html[data-theme="ink"] .btn.fill{color:var(--bg-deep)}
+/* 底栏 40 */
+.ft{height:40px;flex:none;display:flex;align-items:center;gap:8px;padding:0 4px 0 12px;position:relative;border-top:1px solid var(--line)}
+.avs{display:flex;gap:4px}
+.av{width:20px;height:20px;border-radius:var(--r-pill);display:grid;place-items:center;font-size:var(--fs-xs);color:var(--text-2);background:var(--surface-2);overflow:hidden}
+.av.on{border:1.5px solid var(--silver)} .av.off{border:1.5px dashed var(--chalk);color:var(--muted)}
+.ftx{font-size:var(--fs-sm);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.lk{margin-left:auto;height:32px;flex:none;padding:0 8px;border:0;border-radius:var(--r-sm);background:transparent;color:var(--text-2);font-family:var(--sans);font-size:var(--fs-sm);white-space:nowrap;cursor:pointer}
+.lk:hover{color:var(--text);background:var(--surface-2)}
+.lk:focus-visible,.x:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:-2px}
+.ft.note{padding-right:12px}
+.ft.note .ftx{white-space:normal;color:var(--text-2)}
+.ft.warn{background:color-mix(in srgb,var(--warn) 10%,transparent)}
+.ft.warn::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--warn)}
+.ft.warn .ftx{color:var(--warn)}
+.ft.fade{opacity:.4}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+</style>
+<script src="i18n.js"></script>
+<script src="coin.js"></script>
+</head>
+<body>
+<div class="mini pre" id="mini" role="region">
+  <div class="hd">
+    <i class="mk" aria-hidden="true"></i><span class="ttl" data-k="mini_title"></span>
+    <span class="ph swap"></span>
+    <span class="bal"><span class="coinslot"></span><span class="bn"></span></span>
+    <button class="x" type="button"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg></button>
+  </div>
+  <div class="mkts"></div>
+  <div class="ft"></div>
+  <div class="sr" role="status" aria-live="polite"></div>
+</div>
+<script>
+'use strict';
+{
+const H = document.documentElement;
+const Q = new URLSearchParams(location.search);
+if (Q.get('theme')) H.dataset.theme = Q.get('theme');
+const $ = s => document.querySelector(s);
+const MK = ['dmg', 'tank', 'both'];
+const card = $('#mini'), hd = $('.hd'), mkts = $('.mkts'), ft = $('.ft'), sr = $('.sr');
+const css = n => getComputedStyle(H).getPropertyValue(n).trim();
+const D = n => parseFloat(css(n)) || 0;                    // 时长只读 token（ms）
+const E = n => css(n) || 'linear';
+const mq = matchMedia('(prefers-reduced-motion: reduce)');
+let V = null, first = true, closing = '', BOR = null, HOVER = null, hoverT = 0;
+const LERR = {};                                           // 点筹码时就被拒（max_stake 等）：页面自己显示一会儿
+const level = () => {                                      // 和主窗口 MO.level 同一规则：off 只来自设置；完整 + 系统减弱动态效果 = 简化
+  const m = (V && V.motion) || 'full';
+  return m === 'off' ? 'off' : (m === 'lite' || mq.matches) ? 'lite' : 'full';
+};
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const fmt = n => Number(n || 0).toLocaleString('en-US');
+const b = n => `<b>${fmt(n)}</b>`;
+async function api(name, args = {}) {
+  const r = await fetch('/api/' + name, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(args)});
+  const j = await r.json();
+  if (!j.ok) { const e = new Error(j.error || 'error'); e.code = j.error || 'error'; e.extra = j.extra || {}; throw e; }
+  return j.data;
+}
+function errText(code, extra = {}) {
+  const k = 'err_' + code;
+  const s = t(k, {need: extra.need, room: extra.loan_room ?? extra.room, min: V ? V.min : 10, max: V ? V.max : 300});
+  return s === k ? t('err_closed') : s;
+}
+function say(msg) { if (msg) { sr.textContent = ''; sr.textContent = msg; } }
+
+// ---------------- 动效小工具（只用 WAAPI；时长、缓动只读 token；off 档不起任何动画）----------------
+function anim(el, kf, o) { return el.animate(kf, Object.assign({fill: 'both'}, o)); }
+// 两段文字在同一位置互换：先退后进（旧字 --d-exit-bar --ease-exit 退，新字晚 --d-enter-title-delay 进；lite 同延迟只透明度；off 瞬换）
+function swap(box, html, cls = '', instant = false) {
+  const key = cls + '|' + html;
+  const cur = box.lastElementChild;
+  if (cur && cur.dataset.k === key) return false;
+  for (const a of box.getAnimations({subtree: true})) a.finish();
+  [...box.children].forEach(c => { if (c !== cur) c.remove(); });
+  const nw = document.createElement('span');
+  nw.className = cls; nw.innerHTML = html; nw.dataset.k = key;
+  const L = level();
+  if (!cur || instant || first || L === 'off') { box.replaceChildren(nw); return true; }
+  box.append(nw);
+  const out = anim(cur, [{opacity: 1}, {opacity: 0}], {duration: D('--d-exit-bar'), easing: E('--ease-exit')});
+  out.onfinish = () => cur.remove();
+  anim(nw, [{opacity: 0}, {opacity: 1}], {duration: L === 'full' ? D('--d-base') : D('--d-lite'), delay: D('--d-enter-title-delay'), easing: E('--ease-out')});
+  return true;
+}
+// 数字滚动（--d-roll）：进度读一个 WAAPI 动画的进度（冻结时钟的测试能推进），落定就停，不常驻
+function roll(el, to) {
+  const from = el._v;
+  el._v = to;
+  if (from == null || from === to || level() !== 'full' || first) { el.textContent = fmt(to); return; }
+  const a = anim(el, [{opacity: 1}, {opacity: 1}], {duration: D('--d-roll'), easing: E('--ease-out')});
+  const step = () => {
+    if (el._v !== to) return;
+    const p = a.effect.getComputedTiming().progress;
+    el.textContent = fmt(Math.round(from + (to - from) * (p == null ? 1 : p)));
+    if (a.playState !== 'finished') requestAnimationFrame(step); else el.textContent = fmt(to);
+  };
+  requestAnimationFrame(step);
+}
+
+// ---------------- 骨架（建一次，之后只改文字 / 类名）----------------
+const STITCH = '<svg class="stitch" viewBox="0 0 2 76" preserveAspectRatio="none" aria-hidden="true"><line x1="1" y1="0" x2="1" y2="76"/></svg>';
+const SEAL = '<div class="seal" aria-hidden="true"><svg viewBox="0 0 280 6" preserveAspectRatio="none"><line x1="3" y1="3" x2="277" y2="3"/><circle cx="3" cy="3" r="2.5"/><circle cx="277" cy="3" r="2.5"/></svg></div>';
+for (const id of MK) {
+  const m = document.createElement('div');
+  m.className = 'm'; m.dataset.id = id;
+  m.innerHTML = `${STITCH}<div class="r1"><span class="nm"></span><span class="nt"></span><span class="pool"></span><span class="cm"></span></div>
+    <div class="st swap" aria-hidden="true"></div><div class="chips">${'<button class="c" type="button"></button>'.repeat(4)}</div>${SEAL}
+    <div class="bq"><div class="q"></div><div class="qi"></div><div class="qb"><button class="btn fill go" type="button"></button><button class="btn no" type="button"></button></div></div>`;
+  mkts.append(m);
+  m.querySelectorAll('.c').forEach((c, i) => {
+    c.dataset.i = i;
+    c.onclick = () => chip(id, i, c);
+    c.onpointerenter = c.onfocus = () => hoverOn(id, i, c);
+    c.onpointerleave = c.onblur = () => hoverOff(id);
+  });
+  m.querySelector('.go').onclick = () => borrowGo();
+  m.querySelector('.no').onclick = () => { BOR = null; render(); };
+}
+$('.coinslot').replaceWith(COIN.el(16));
+$('.x').onclick = () => { api('bets_mini_close').catch(() => {}); };
+
+const M = id => mkts.querySelector(`.m[data-id="${id}"]`);
+const mkt = id => (V && V.markets || []).find(x => x.id === id) || {id, pool: 0, k: 0, mine: 0, win: 0, fee: 0};
+function chipDefs(m) {
+  const max = V.max || 300, mine = m.mine || 0;
+  if (!mine) return [[10, '10'], [50, '50'], [100, '100'], [max, t('mini_max', {n: max})]];
+  return [[10, '+10'], [50, '+50'], [100, '+100'], [max - mine, t('mini_fill')]];
+}
+
+// ---------------- 交互 ----------------
+function press(c) {
+  if (level() !== 'full') return;
+  const a = D('--d-instant'), f = D('--d-fast');
+  c.animate([{transform: 'scale(1)', easing: E('--ease-out')}, {transform: 'scale(.97)', offset: a / (a + f), easing: E('--ease-out')}, {transform: 'scale(1)'}],
+            {duration: a + f, easing: 'linear'});
+}
+async function chip(id, i, c) {
+  const m = mkt(id);
+  const [add] = chipDefs(m)[i];
+  press(c);
+  HOVER = null; delete LERR[id];
+  try {
+    if (m.pending) {
+      const r = await api('bets_mini_undo', {market: id});
+      if (r.undone) say(t('mini_undone'));
+      apply(r.view);
+      return;
+    }
+    const r = await api('bets_mini_stage', {market: id, add});
+    if (r.borrow) { BOR = r.borrow; apply(r.view); setTimeout(() => { const g = M(id).querySelector(BOR && !BOR.err ? '.go' : '.no'); if (g) g.focus({preventScroll: true}); }); return; }
+    say(t('mini_send', {n: add}));
+    apply(r.view);
+  } catch (e) {
+    LERR[id] = {code: e.code, extra: e.extra, until: performance.now() + D('--d-toast-act')};
+    setTimeout(render, D('--d-toast-act') + 16);
+    say(errText(e.code, e.extra));
+    render();
+  }
+}
+async function borrowGo() {
+  if (!BOR || BOR.err) return;
+  const {market, add} = BOR;
+  try {
+    const r = await api('bets_mini_borrow', {market, add});
+    BOR = null; say(t('mini_sent', {n: add})); apply(r.view);
+  } catch (e) { BOR = Object.assign({}, BOR, {err: e.code, room: (e.extra || {}).loan_room ?? BOR.room}); say(errText(e.code, e.extra)); render(); }
+}
+function hoverOn(id, i, c) {
+  clearTimeout(hoverT);
+  if (c.disabled || !V || !V.can_bet || mkt(id).pending) return;
+  const [add] = chipDefs(mkt(id))[i];
+  hoverT = setTimeout(async () => {                      // 停 --d-fast 以上才问（扫过去不发请求）
+    try {
+      const p = await api('bet_preview', {market: id, add});
+      if (!c.matches(':hover,:focus-visible')) return;
+      HOVER = {id, add, w: p.win_if_right || 0, f: p.fee_if_right || 0}; render();
+    } catch (e) { /* 预览失败就不显示，点下去时会给出原因 */ }
+  }, D('--d-fast'));
+}
+function hoverOff(id) { clearTimeout(hoverT); if (HOVER && HOVER.id === id) { HOVER = null; render(); } }
+
+// ---------------- 状态 → 画面 ----------------
+function statusOf(m) {
+  const lost = (V.lost || []).find(x => x.market === m.id);
+  if (V.phase === 'game' && lost) {
+    return [`${esc(t('mini_lost', {n: lost.add}))}${m.mine ? `<span class="keep">${esc(t('mini_lost_keep', {m: fmt(m.mine)}))}</span>` : ''}`, 'warn', true];
+  }
+  if (V.phase === 'void') { const n = (V.void || {})[m.id] || 0; return [esc(n ? t('mini_void_m', {n: fmt(n)}) : t('mini_none')), n ? 'mine' : '']; }
+  const le = LERR[m.id] && LERR[m.id].until > performance.now() ? LERR[m.id] : null;
+  const er = m.err || le;
+  if (er && V.phase !== 'game') return [esc(errText(er.code, er.extra)), 'warn'];
+  if (m.pending) return [esc(t('mini_send', {n: m.pending.add})), 'send'];
+  if (HOVER && HOVER.id === m.id && V.can_bet) return [t('mini_pre', {n: fmt(HOVER.add), w: `<b class="gain">+${fmt(HOVER.w)}</b>`, f: fmt(HOVER.f)}), 'mine'];
+  if (m.mine) return [t('mini_mine', {n: b(m.mine), w: `<b class="gain">+${fmt(m.win)}</b>`}), 'mine'];
+  return [esc(t('mini_none')), ''];
+}
+function renderChips(el, m) {
+  const defs = chipDefs(m), max = V.max || 300, mine = m.mine || 0;
+  const pIdx = m.pending ? Math.max(0, defs.findIndex(d => d[0] === m.pending.add)) : -1;
+  el.querySelectorAll('.c').forEach((c, i) => {
+    const [add, lb] = defs[i];
+    const on = i === pIdx;
+    const borrow = !on && add > (V.balance || 0) && add > 0;
+    const html = on ? `${esc(t('mini_undo'))}<span class="ln"></span>` : (borrow ? `<i>${esc(t('mini_borrow_tag'))}</i>` : '') + esc(lb);
+    if (c.dataset.h !== html) { c.innerHTML = html; c.dataset.h = html; c._pid = null; }
+    c.classList.toggle('on', on);
+    c.disabled = !on && (!V.can_bet || !!m.pending || add <= 0 || mine + add > max || V.phase === 'preview');
+    c.setAttribute('aria-label', on ? t('mini_send', {n: m.pending.add}) : (borrow ? t('mini_borrow_tag') + ' ' : '') + lb);
+    if (on && c._pid !== m.pending.id) {                 // 撤回线：后端下发的剩余时长，线性走完（是信息不是装饰：lite 也走；off 不画线）
+      c._pid = m.pending.id;
+      const ln = c.querySelector('.ln'), left = (V.left || {})[m.id] ?? V.undo_ms;
+      if (ln && level() !== 'off') anim(ln, [{transform: `scaleX(${Math.min(1, left / V.undo_ms)})`}, {transform: 'scaleX(0)'}], {duration: left, easing: 'linear'});
+    }
+  });
+}
+function renderMarket(m) {
+  const el = M(m.id), L = level();
+  const borrowHere = BOR && BOR.market === m.id, borrowElse = BOR && !borrowHere;
+  el.classList.toggle('big', !!borrowHere);
+  el.classList.toggle('cmp', !!borrowElse);
+  el.querySelector('.nm').textContent = t('bet_mkt_' + m.id);
+  el.querySelector('.nt').textContent = m.id === 'both' ? t('mini_both_note') : '';
+  el.querySelector('.pool').innerHTML = t('mini_pool', {n: b(m.pool), k: m.k});
+  el.querySelector('.cm').innerHTML = m.mine ? esc(t('mini_cmine', {n: fmt(m.mine)})) + ' · ' + t('mini_pool', {n: b(m.pool), k: m.k}) : t('mini_pool', {n: b(m.pool), k: m.k});
+  const [html, cls, two] = statusOf(m);
+  const st = el.querySelector('.st');
+  st.classList.toggle('two', !!two);
+  swap(st, html, cls);
+  renderChips(el, m);
+  // 我的注正在生效：左缘平针（晚 --d-anticip 从上往下 --d-ring-sm --ease-sew；lite 淡入；off 直接出现）
+  const mineOn = m.mine > 0 && V.phase !== 'void';
+  if (mineOn && !el.classList.contains('mine') && !first && L !== 'off') {
+    const s = el.querySelector('.stitch');
+    if (L === 'full') anim(s, [{transform: 'scaleY(0)'}, {transform: 'scaleY(1)'}], {duration: D('--d-ring-sm'), delay: D('--d-anticip'), easing: E('--ease-sew')});
+    else anim(s, [{opacity: 0}, {opacity: 1}], {duration: D('--d-lite')});
+  }
+  el.classList.toggle('mine', mineOn);
+  el.classList.toggle('void', V.phase === 'void');
+  if (borrowHere) {
+    const q = el.querySelector('.q');
+    q.classList.toggle('err', !!BOR.err);
+    q.innerHTML = BOR.err ? esc(errText(BOR.err, {loan_room: BOR.room})) : t('loan_borrow_q', {need: b(BOR.need)});
+    el.querySelector('.qi').innerHTML = BOR.err ? '' : t('mini_borrow_info', {w: `<b>+${fmt(BOR.win)}</b>`, f: fmt(BOR.fee), room: fmt(BOR.room)});
+    const go = el.querySelector('.go');
+    go.textContent = t('mini_borrow_go', {n: fmt(BOR.add)}); go.hidden = !!BOR.err;
+    el.querySelector('.no').textContent = t('cancel');
+  }
+}
+function renderHead() {
+  const ph = V.phase;
+  const mk = $('.mk');
+  mk.className = 'mk' + ({offline: ' warn', game: ' lock', void: ' void'}[ph] || '');
+  const key = {cs: 'mini_ph_cs', offline: 'mini_ph_off', void: 'mini_ph_void', preview: 'mini_ph_preview'}[ph]
+    || (V.locked ? 'mini_ph_locked' : 'mini_ph_game');      // 「已锁定」只在 bet_state 真是 locked 时出现（RULING-prD1 追加 C）
+  swap($('.ph'), esc(t(key)), ph === 'offline' ? 'warn' : '');
+  $('.ttl').textContent = t('mini_title');
+  roll($('.bn'), V.balance);
+  $('.x').setAttribute('aria-label', t('mini_close'));
+  $('.x').title = t('mini_close');
+  card.setAttribute('aria-label', t('mini_title'));
+}
+function renderFoot() {
+  const ph = V.phase;
+  const reason = ph === 'cs' && V.state === 'closed' && V.reason ? V.reason : '';
+  let mode = 'team', text = '';
+  if (ph === 'offline') { mode = 'warn'; text = t('bets_reason_offline'); }
+  else if (reason) { mode = 'warn'; text = t('bets_reason_' + reason); }
+  else if (ph === 'void') { mode = 'note'; text = t('mini_void_ft'); }
+  const key = mode + '|' + text + '|' + LANG + '|' + JSON.stringify(V.team) + '|' + ph;
+  if (ft.dataset.k !== key) {
+    ft.dataset.k = key;
+    ft.className = 'ft' + (mode !== 'team' ? ' note' : '') + (mode === 'warn' ? ' warn' : '');
+    if (mode !== 'team') ft.innerHTML = `<span class="ftx">${esc(text)}</span>`;
+    else {
+      const av = (V.team || []).map(x => `<span class="av ${x.in ? 'on' : 'off'}" title="${esc(x.name)}" aria-hidden="true">${esc([...(x.name || '?')][0] || '?')}</span>`).join('');
+      ft.innerHTML = `<span class="avs">${av}</span><span class="ftx">${esc(t('mini_team_in', {n: V.staked || 0}))}</span>`
+        + (ph === 'preview' ? '' : `<button class="lk" type="button">${esc(t('mini_full'))}</button>`);
+      const lk = ft.querySelector('.lk');
+      if (lk) lk.onclick = () => api('bets_mini_full').catch(() => {});
+    }
+  }
+}
+function render() {
+  if (!V) return;
+  LANG = V.lang || 'zh';
+  H.lang = LANG === 'zh' ? 'zh-CN' : LANG;
+  H.dataset.motion = level();
+  if (V.theme) H.dataset.theme = V.theme; else delete H.dataset.theme;
+  if (BOR && (!V.can_bet || V.phase !== 'cs')) BOR = null;
+  renderHead();
+  for (const id of MK) renderMarket(mkt(id));
+  renderFoot();
+}
+function apply(v) {
+  if (!v) return;
+  const old = V;
+  V = v;
+  render();
+  if (old) announce(old, v);
+}
+function announce(a, v) {
+  for (const m of v.markets || []) {
+    const o = (a.markets || []).find(x => x.id === m.id) || {};
+    if (m.mine > (o.mine || 0) && o.pending) say(t('mini_sent', {n: m.mine - (o.mine || 0)}));
+    if (m.err && !(o.err)) say(errText(m.err.code, m.err.extra));
+  }
+  if ((v.lost || []).length && !(a.lost || []).length) say(v.lost.map(x => t('mini_lost', {n: x.add})).join(' '));
+  if (v.phase === 'void' && a.phase !== 'void') say(t('mini_void_ft'));
+}
+
+// ---------------- 出现 / 收起 ----------------
+function appear() {
+  card.classList.remove('pre');
+  const L = level();
+  if (L === 'off') return;
+  if (L === 'lite') { anim(card, [{opacity: 0}, {opacity: 1}], {duration: D('--d-lite'), easing: E('--ease-out')}); return; }
+  // 外框淡入 --d-base；三个盘口和底栏晚 --d-enter-page-delay、逐个错开 --stagger-card，上移 6px 淡入 --d-enter-page。窗口和卡一样大：外框不位移
+  anim(card, [{opacity: 0}, {opacity: 1}], {duration: D('--d-base'), easing: E('--ease-out')});
+  [...mkts.children, ft].forEach((el, i) => anim(el, [{opacity: 0, transform: 'translateY(6px)'}, {opacity: 1, transform: 'none'}],
+    {duration: D('--d-enter-page'), delay: D('--d-enter-page-delay') + i * D('--stagger-card'), easing: E('--ease-out')}));
+}
+function fadeOut(delay) {
+  const L = level();
+  if (L === 'off') { if (delay) setTimeout(() => { card.style.opacity = '0'; }, delay); else card.style.opacity = '0'; return; }
+  anim(card, [{opacity: 1}, {opacity: 0}], {duration: L === 'full' ? D('--d-base') : D('--d-lite'), delay, easing: E('--ease-exit')});
+}
+// why：user / phase / preview = 直接淡出；lock = 封口线缝上、停到 --d-edge 再淡出；lost = 同 lock 再多停 --d-toast；cancel = 显示作废、停 --d-toast 再淡出
+window.miniClose = (why, v) => {
+  if (closing) return;
+  closing = why || 'user';
+  clearTimeout(hoverT); HOVER = null; BOR = null;
+  if (v) { V = v; } else if (V) { V = Object.assign({}, V, {closing}); }
+  if (first) { card.style.opacity = '0'; return; }         // 页面还没出现就被叫关：不再出现
+  for (const a of card.getAnimations({subtree: true})) a.finish();
+  card.querySelectorAll('button').forEach(x => { x.disabled = true; });
+  if (V) render();
+  const L = level();
+  if (closing === 'lock' || closing === 'lost') {
+    const ms = [...mkts.children];
+    const lostIds = new Set((V && V.lost || []).map(x => x.market));
+    if (L === 'off') { ms.forEach(m => m.classList.add(lostIds.has(m.dataset.id) ? 'void' : 'sealed')); ft.classList.add('fade'); }
+    else {
+      const full = L === 'full';
+      ms.forEach((m, i) => {
+        const ch = m.querySelector('.chips'), seal = m.querySelector('.seal');
+        if (lostIds.has(m.dataset.id)) {                    // 作废的那个盘口：两行说明占着位置，不画封口线
+          anim(ch, [{opacity: 1}, {opacity: 0}], {duration: full ? D('--d-exit-bar') : D('--d-lite'), easing: E('--ease-exit')})
+            .onfinish = () => m.classList.add('void');
+          return;
+        }
+        anim(ch, [{opacity: 1}, {opacity: 0}], {duration: full ? D('--d-exit-bar') : D('--d-lite'), easing: E('--ease-exit')})
+          .onfinish = () => m.classList.add('sealed');
+        seal.style.visibility = 'visible';
+        if (full) anim(seal, [{transform: 'scaleX(0)'}, {transform: 'scaleX(1)'}], {duration: D('--d-ring-sm'), delay: D('--d-anticip') + i * D('--stagger-card'), easing: E('--ease-sew')});
+        else anim(seal, [{opacity: 0}, {opacity: 1}], {duration: D('--d-lite')});
+      });
+      anim(ft, [{opacity: 1}, {opacity: .4}], {duration: full ? D('--d-exit-bar') : D('--d-lite'), easing: E('--ease-exit')});
+    }
+    const hold = closing === 'lost' ? D('--d-toast') : 0;  // 有注作废：三档都多停 --d-toast，让人看清
+    if (L === 'off' && !hold) card.style.opacity = '0';    // off：没有作废提示就直接收起
+    else fadeOut(L === 'off' ? hold : D('--d-edge') + hold);
+    return;
+  }
+  if (closing === 'cancel') { fadeOut(D('--d-toast')); return; }
+  fadeOut(0);
+};
+window.miniPush = v => { if (closing) return; const was = first; apply(v); if (was) { first = false; appear(); } };
+window.__mini = {state: () => V, level, render, swap};
+
+api('bets_mini_state').then(v => {
+  if (closing) return;
+  apply(v);
+  if (v && v.closing) { first = false; card.classList.remove('pre'); window.miniClose(v.closing, v); return; }
+  if (first) { first = false; appear(); }
+}).catch(() => { /* 后端不在：窗口也会被它关掉 */ });
+}
+</script>
+</body>
+</html>

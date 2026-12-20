@@ -479,10 +479,14 @@ class MiniWindow:
                 return
             self.closing = why
             gen = self._gen
-        self._js(f"window.{self.CLOSE_JS} && window.{self.CLOSE_JS}({why!r})", force=True)
+        self._js(self.close_code(why), force=True)
         t = threading.Timer(self.EXIT_MS.get(why, 0.22) + 0.3, self._finish, (gen,))
         t.daemon = True
         t.start()
+
+    def close_code(self, why: str) -> str:
+        """通知页面播退场的那一句（子类可以把最后一份状态一起带上，免得和推送抢顺序）。"""
+        return f"window.{self.CLOSE_JS} && window.{self.CLOSE_JS}({why!r})"
 
     def _finish(self, gen: int) -> None:
         with self.lock:

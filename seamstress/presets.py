@@ -55,6 +55,7 @@ EXCLUDE = ("language", "player", "player_confirmed", "league_path", "discord_hoo
            "voice_enabled", "voice_user_id", "voice_name", "voice_lang", "voice_volume", "voice_when",
            "title_frame",                # 2.2：称号外框开 / 只缎带 / 关是这台电脑的显示偏好
            "ui_theme",                   # 界面主题（墨白 / 蓝白）也是这台电脑的显示偏好
+           "bets_mini", "bets_mini_x", "bets_mini_y",   # R-007 PR D1：押注小窗开关 / 位置是这台电脑的选择
            "theme_hint_v",               # R-007 PR A：新主题一次性提示看过没有（界面状态）
            "manage_hint_v",              # 2.2：场景管理模式一次性提示看过没有（界面状态）
            # R214：AI 语音（key 是机密，绝不进预设；版本 / 区域 / 声音 / 上限也是这台电脑的选择）
