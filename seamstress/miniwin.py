@@ -431,7 +431,10 @@ class MiniWindow:
 
     # ---- 建 / 关 ----
     def url(self) -> str:
-        return self.app.url + self.PAGE
+        """页面地址带 `?theme=<ui_theme>`（R-007 PR D2）：页面首帧就按主题画（和主窗口、押注小窗同一做法）。
+        值是收过形状的设置（"" = 格温 / "ink" / "blue-white"）；押注小窗有自己同样写法的覆盖。"""
+        theme = config_mod._clean_general("ui_theme", self.g.get("ui_theme", ""))
+        return self.app.url + self.PAGE + "?theme=" + theme
 
     def _create_kwargs(self, w: int, h: int, x, y) -> dict:
         kw = dict(width=w, height=h, x=x, y=y, resizable=False, frameless=True, easy_drag=True, on_top=self.ON_TOP,

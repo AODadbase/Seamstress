@@ -64,7 +64,7 @@ def test_window_never_takes_focus_and_sits_next_to_the_client(mw, made):
     kw = made[0].kw
     assert kw["focus"] is False and kw["on_top"] is True and kw["frameless"] and not kw["resizable"]
     assert (kw["width"], kw["height"]) == (304, 368) and (kw["x"], kw["y"]) == (1608, 180)
-    assert made[0].url.endswith("/demo.html") and mw.events == ["shown"]
+    assert made[0].url.endswith("/demo.html?theme=") and mw.events == ["shown"]
 
 
 def test_remembered_position_wins_over_the_client(mw, made):
@@ -250,3 +250,31 @@ def test_webview_screens_are_logical_on_windows(monkeypatch):
     monkeypatch.setattr(M.sys, "platform", "win32")
     monkeypatch.setattr(M, "win_scale", lambda: 1.25)
     assert M.webview_screens() == [Rect(0, 0, 1920, 1080)]
+
+
+# ---- R-007 PR D2：页面地址带主题（战报小窗 / 押注小窗两边都钉住） ----
+@pytest.mark.parametrize("raw, want", [(None, ""), ("", ""), ("ink", "ink"), ("A", "ink"), ("blue-white", "blue-white"),
+                                       ("B", "blue-white"), ("gwen", ""), ("nonsense", "")])
+def test_both_mini_windows_carry_the_theme_in_their_url(tmp_path, raw, want):
+    from seamstress import bets_mini, overlay
+    g = {} if raw is None else {"ui_theme": raw}
+    ov = overlay.Overlay(F.fake_app(dict(g)))
+    bm = bets_mini.BetsMini(F.fake_app(dict(g)), note_dir=str(tmp_path))
+    bm.threads = False
+    assert ov.url() == "http://127.0.0.1:1/overlay.html?theme=" + want
+    assert bm.url() == "http://127.0.0.1:1/bets_mini.html?theme=" + want
+
+
+def test_overlay_window_is_created_with_the_theme_url(made, saved):
+    from seamstress import overlay
+    ov = overlay.Overlay(F.fake_app({"ui_theme": "blue-white"}))
+    ov.screens_fn = lambda: [Rect(0, 0, 1920, 1040)]
+    ov.client_fn = lambda: None
+    with ov.lock:
+        ov._gen += 1
+        gen = ov._gen
+    try:
+        assert ov._open(gen)
+        assert made[0].url == "http://127.0.0.1:1/overlay.html?theme=blue-white"
+    finally:
+        ov.hide()
