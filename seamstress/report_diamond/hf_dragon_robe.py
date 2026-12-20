@@ -16,10 +16,11 @@ TID = "hf_dragon_robe"
 _mix = RS._mix
 GROUND = {"win": (.266, .042, 240.2), "lose": (.262, .028, 252.0)}
 PANEL = {False: (2, 7, 12), True: (4, 6, 12)}
-GEO = {"three": {"y1": 14.0, "y2": 31.0, "y_mid": 22.0, "y_score": 14.0, "y_field": 31.0, "y_cm": 46.0, "y_seam": 58.0, "row": 63.5,
-                 "dims_dy": 8.0, "dims_pad": 3.0, "gap": 7.0},
-       "two": {"y1": 14.0, "y2": 31.5, "y_mid": 22.5, "y_score": 14.0, "y_field": 31.5, "y_seam": 44.5, "row": 50.0,
-               "dims_dy": 8.0, "dims_pad": 3.0, "gap": 7.0}}
+# 主角行的版式（几条基线由 core.hero_lines 按 21u 的名字排）：评分条 = 一排鳞（半高 2.7u）
+GEO = {"three": core.hero_lines(14.0, True, 2.7, row_dy=5.5, dims_dy=6.0, dims_pad=3.0, gap=7.0),
+       "two": core.hero_lines(14.0, False, 2.7, row_dy=5.5, dims_dy=6.0, dims_pad=3.0, gap=7.0)}
+for _g in GEO.values():
+    _g["row"] = _g["y_seam"] + _g.pop("row_dy")
 BADGE = {"x0": core.FW + .9, "size": 29.0, "top": 3.0, "edge": 1.5, "num": 12.2, "water": 5.6}
 # 下摆：foot = 卡底多留的高；band = 下摆的高（其中立水 stand）；curl = 卷头浪的高（高出下摆上沿 over）；slope = 立水的斜度
 HEM = {"foot": 16.0, "band": 20.0, "stand": 12.0, "curl": (8.0, 5.6), "pitch": 19.0, "slope": 66.0, "low": 4.6, "rock": 52.0,
@@ -434,4 +435,5 @@ def row_deco(cv, slot: dict, tok: dict, lose: bool, mode: str):
 
 TITLE = core.Title(tid=TID, ground=GROUND, hero=hero, under=under, over=over, header=header, build=build, row_under=row_under,
                    row_deco=row_deco, motif=art.scales, plaque="scallop", foot=foot, cap_ends=("l", "r"),
+                   lane=lambda cv, r: True,                # 水沿左页边一路涌上去：每一行的页边都让给它
                    states=("full", "name_sm", "compact", "plaque_small", "hem_low", "rock_small", "no_hero"))

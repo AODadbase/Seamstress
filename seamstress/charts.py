@@ -1742,7 +1742,7 @@ def _rows_rift(cv: _Cv, rows: list, y0: float, g: dict, lang: str, n_all: int = 
                     tx_ = cap_x
                     cap = _capsule_layout(cv, g, r, title, xs, title_r - tx_)
                 lines = cap["lines"] if cap else _wrap2(ty, title, xs, title_r - g["title_x"])
-                cys = [y + cy for cy in ([q["y_mid"]] if len(lines) == 1 else [q["y1"], q["y2"]])]
+                cys = [y + cy for cy in ([q["y_mid"]] if len(lines) == 1 else q.get("y_cap") or [q["y1"], q["y2"]])]
                 clip = (y, y + (q["y_cm"] - q["cm_u"] / 2 if cm else row))      # 胶囊外辉只在本行、短评之上
                 if not (cap and _capsule(cv, cap, tx_, cys, g["capsule"]["lose"], clip)):
                     for ln, cy in zip(lines, cys):

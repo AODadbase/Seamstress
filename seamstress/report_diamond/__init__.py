@@ -260,14 +260,16 @@ def row_under(cv, slot: dict, mode: str, lose: bool) -> dict | None:
 
 
 def lane_free(cv, r: dict) -> bool:
-    """这一行的左页边空不空（行装饰的小名次组合放在那里）：远古之怒的画布上立水沿页边涌上去、灵魂羁绊的绳经过的行，
-    页边都让给画布的贯穿线。"""
+    """这一行的左页边空不空（行装饰的小名次组合放在那里）。钻石画布的贯穿线（Title.lane：远古之怒的水、灵魂羁绊的绳经过
+    的行）和铂金基座的家族边带（platinum.Base.lane：烽火的绗缝带整卡高）占着的行，页边让给它们。"""
     g = getattr(cv, "ground", None)
-    if not g:
-        return True
-    if g["tid"] == hf_dragon_robe.TID:
-        return False
-    return not hf_twin_souls.rope_passes(cv, r)
+    if g:
+        fn = g["spec"].lane
+        return not (fn and fn(cv, r))
+    if (getattr(cv, "skin", None) or {}).get("base"):
+        base = PLATINUM.get(getattr(getattr(cv, "skin_used", None), "tid", None))
+        return not (base and base.lane and base.lane(cv, r))
+    return True
 
 
 def row_deco(cv, slot: dict, mode: str, lose: bool) -> None:

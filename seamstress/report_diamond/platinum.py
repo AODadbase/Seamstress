@@ -27,12 +27,14 @@ LAMP = {"half": 2.5, "x": 5.4}                                            # 灯�
 @dataclasses.dataclass(frozen=True)
 class Base:
     """一个铂金称号的两个家族件。pad = 冲孔的胶囊左 / 右各多留的宽度（u）；punch(cv, lay, X0, Y0, X1, Y1, tok, lose)
-    在胶囊面画好之后、字之前画；frame(cv, w, h, tok, lose) 画接缝和左页边的边带。"""
+    在胶囊面画好之后、字之前画；frame(cv, w, h, tok, lose) 画接缝和左页边的边带；lane(cv, row) → 边带占不占这一行的
+    左页边（占了：这一行上别的称号的行装饰不在页边放小组合，免得被边带盖掉一半）。"""
     tid: str
     family: str
     pad: tuple
     punch: Callable
     frame: Callable
+    lane: Callable | None = None
 
 
 def _owner_slot(cv) -> dict | None:
@@ -163,4 +165,4 @@ def _lamp_frame(cv, w: float, h: float, tok: dict, lose: bool) -> None:
 
 
 BASE = {"hf_red_thread": Base("hf_red_thread", "bond", (3.6, 3.6), _thread_punch, _thread_frame),
-        "hf_lighthouse": Base("hf_lighthouse", "ward", (6.2, 0.0), _lamp_punch, _lamp_frame)}
+        "hf_lighthouse": Base("hf_lighthouse", "ward", (6.2, 0.0), _lamp_punch, _lamp_frame, lane=lambda cv, r: True)}
