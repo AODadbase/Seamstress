@@ -1500,11 +1500,15 @@ def _gif_encode(cv: "_Cv", plan: list, order: list, scale: int, kinds: list | No
         return qs[key]
     frames, durs = [], []
     prev = None
-    # 带称号层的卡（钻石画布 / 行装饰 / 铂金基座）：帧与帧的差只在这一帧和上一帧贴过的几块里找，最后用 _gif_pack 写
-    # （不整帧比对、不给每帧再带一份局部色表）；别的卡（含开关关着）一个字节不变，仍是 Pillow 的写法
+    # 带称号层的卡（钻石画布 / 行装饰 / 铂金基座）：帧与帧的差只在这一帧和上一帧改过的几块里找，最后用 _gif_pack 写
+    # （不整帧比对、不给每帧再带一份局部色表）；别的卡（含开关关着）一个字节不变，仍是 Pillow 的写法。
+    # 「改过的几块」（touch）= 这一帧贴过东西的块 + 近色沿用（_carry）改写过的块：每一帧在 touch 之外逐像素就是 q0（加外框
+    # 剪口），所以两帧的差一定落在两帧的 touch 里——这句话对任何顺序的时间线都成立，不靠 spin_plan / sig_plan 现在怎么排
+    # （第 5 轮审查：只算贴过的块时，「扫光帧 → 雷达过渡帧 → 落定帧」这样的顺序会在字标框里留下沿用来的旧色号；
+    # tests/test_gif_lean.py 里有这个顺序的测试，并逐帧拿整帧相减的包围盒对 bbs）
     lean = bool(getattr(cv, "diamond_layers", False)) and GIF_LEAN
     bbs: list = []                                             # lean：每一帧相对上一帧改到的包围盒（第 0 帧 None）
-    ptouch: list = []                                          # lean：上一张留下的帧贴过的几块（连同它后面被并掉的帧的）
+    ptouch: list = []                                          # lean：上一张留下的帧改过的几块（连同它后面被并掉的帧的）
     boxes = []                                                 # 会动的区域（雷达框、字标框）：只在这里面做近色沿用
     if rd:
         boxes.append((rbox[0], rbox[1], rbox[0] + round((x1 - x0) * scale), rbox[1] + round((y1 - y0) * scale)))
@@ -1535,8 +1539,9 @@ def _gif_encode(cv: "_Cv", plan: list, order: list, scale: int, kinds: list | No
         if frames and GIF_CARRY and passing:                   # 过渡 / 扫光中的帧：和上一帧几乎同色的像素沿用（见 GIF_CARRY）；
             for box in moved:                                  # 要停留的帧（落定、扫完复原）逐像素精确
                 _carry(fr, frames[-1], box)
+            touch += moved                                     # 沿用把上一帧的色号带进来的块，这一帧没贴过的也算改过
         key = (tuple(sorted((e or {}).items())), t)
-        if lean:                                               # 每一帧 = 量化好的整卡 + 贴上去的几块：和上一帧的差出不了两帧贴过的地方
+        if lean:                                               # 每一帧 = 量化好的整卡 + 改过的几块：和上一帧的差出不了两帧改过的地方
             bb = _gif_changed(fr, frames[-1], touch + ptouch) if frames else None
             if frames and bb is None:
                 durs[-1] += d
