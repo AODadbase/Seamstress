@@ -93,7 +93,9 @@ jobs:
     # main 每次构建成功都会跑到这里，但同一个版本号只发布一次（tools/release_gate.py）：
     # v{APP_VERSION} 的 Release 已存在就跳过，资产和正文都不动；要发新版必须先改版本号。
     # 手动运行（workflow_dispatch）勾选 force_release 才会覆盖已存在的 Release。
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    # 补丁版（从发布标签拉的 release/X.Y.Z 分支，见 docs skill 第 6 节）：push 触发器只有 main 和标签，
+    # 所以 release/ 分支只有手动运行 Build 才会走到这里；标签 vX.Y.Z 由下面的发版步骤自己建（代理不让手推标签）。
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/heads/release/')
     needs: [windows, mac]
     runs-on: ubuntu-latest
     steps:
