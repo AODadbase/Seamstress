@@ -1172,6 +1172,31 @@ def test_gif_keeps_the_small_title_colours():
         assert n == 0 or kept > .85, p                     # 留格以前是 0（整条偏色）；剩下的是抗锯齿边上差一两级的像素
 
 
+def test_estimate_keeps_the_three_kinds_of_moment_frames_apart():
+    """掉档前的估算：主瞬间 / 呼应 / 行内小动效三种帧分开取平均（主瞬间的帧大几倍，混着平均会把「只留主瞬间」估小，
+    挑中以后放不下、瞬间整个丢掉）；主瞬间减帧不减时长时每帧更大（总字节 ≈ 帧数比的 0.6 次方），估算要算进去。"""
+    own = ((0, 1.0),)
+    assert [charts._frame_kind((own, ("sig", k, .5)), (own, None)) for k in "mer"] == ["sigm", "sige", "sigr"]
+    assert charts._frame_kind((own, None), (own, ("sig", "m", .9))) == "sigm"          # 播完回到落定状态的那一帧也算它的
+    assert charts._frame_kind((own, .5), (own, None)) == "mark" and charts._frame_kind((((1, 1.0),), None), (own, None)) == "radar"
+    plan = charts.spin_plan(5, charts.SPIN["fallback"][0]["tr"], charts.SPIN["fallback"][0]["sweeps"],
+                            charts.SPIN["fallback"][0]["sweep_n"], True)
+    sg = core.moment("hf_couture", lambda *a: [], rows=(2,))
+    t0, t1, t2, t3 = (charts.sig_plan(plan, c, sg, [0, 1, 2, 3, 4]) for c in core.SIG["tiers"][:4])
+    k0 = charts._plan_kinds(t0)
+    cost = {"head": 400000, "radar": 20000, "mark": 4000, "sigm": 6000, "sige": 1000, "sigr": 500}
+    sizes = [cost[k] for k in k0]
+    plain = sum(cost[k] for k in charts._plan_kinds(plan))
+    est = [charts.gif_estimate(k0, sizes, sum(sizes), 3, p, 3) for p in (t0, t1, t2, t3, plan)]
+    assert est[0] == sum(sizes) and est[4] == plain
+    n = [charts._plan_kinds(p).count("sigm") for p in (t1, t2, t3)]
+    assert est[1] == plain + n[0] * 6000                                               # 同样的 16 帧：一帧不多估、不少估
+    for e, m in zip(est[2:4], n[1:]):                                                  # 减帧：比按帧数比例多（每帧更大），比不减少
+        assert plain + m * 6000 < e < est[1]
+        assert abs((e - plain) / (est[1] - plain) - (m / n[0]) ** (1 - charts.GIF_SIG_EXP)) < 1e-6
+    assert charts.GIF_SIG_MARGIN < 1 < charts.GIF_SIG_LAST < charts.GIF_SIG_TRY
+
+
 def test_gif_smoke_and_hard_line_fields():
     s = shot("hf_couture", motion="gif", comments=False)
     g = s["info"]["gif"]
