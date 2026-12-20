@@ -661,6 +661,13 @@ const VR_PLAYERS = 5;
 const VR_PUUID_RE = /^[A-Za-z0-9_-]{40,100}$/;
 const VR_ID_RE = /^[A-Za-z0-9_.:-]{1,48}$/;
 const VR_TRIG_RE = /^[a-z_]{1,32}$/;
+// 2026-12-20 快速播报：第 2 版（voice_report_v2）= 第 1 版 + "pf"（评分档案）+ 每人 k / d / a（0–99 整数）和 s（{维度名: 0–100 整数}，
+// 维度名单正好是这个档案的维度）。和 seamstress/voice_relay.py 的 parse() / score8.PROFILES 一致。两版存在同一个 vr: 实例里，
+// 云端带 ?v=2 取第 2 版（没有就给第 1 版），旧云端不带 v 只拿第 1 版。存成功后经 cloudjobs 的 WebSocket 推一条 {t:"vr"} 通知。
+const VR_DIMS = {sr: ["kda", "dmg", "tank", "farm", "support", "cc", "map", "survive"],
+                 aram: ["kda", "dmg", "tank", "farm", "support", "cc", "survive"],
+                 generic: ["kda", "dmg", "tank", "farm", "support", "cc", "map", "survive"]};
+const VR_KDA_MAX = 99, VR_SCORE_MAX = 100;
 const LINK_TEXT_MAX = 4000;                   // Link 主消息里文字的总量上限
 const OFFICIAL_PERMS = 3197952;               // 查看频道 1024 + 发送消息 2048 + 嵌入链接 16384 + 附加文件 32768 + 连接 1048576 + 说话 2097152（= voice.INVITE_PERMS；云端机器人要进语音念、在语音频道的聊天里发）
 
@@ -806,8 +813,17 @@ async function postReport(req, env, url) {
     if (seen.ok) return jres({ok: true, dup: true, reason: "guild_posted"});
   }
   // 方案甲：Link 战报带的 voice_report（只有 Link：key 绑定的服务器就是存放的服务器）。发出去了、或者队友先发了（dup）都存；先写为准
-  const vr = link && matchId ? voiceReportOf(d.voice_report) : null;
-  const saveVr = async () => vr ? (await storeCall(env, `vr:${link.guild_id}:${matchId}`, "/vput", {vr})).ok : false;
+  const vr1 = link && matchId ? voiceReportOf(d.voice_report) : null;
+  const vr2 = link && matchId ? voiceReportOf(d.voice_report_v2) : null;
+  const vrBody = {vr: vr1 && vr1.v === 1 ? vr1 : null, vr2: vr2 && vr2.v === 2 ? vr2 : null};
+  const vr = vrBody.vr || vrBody.vr2;
+  const saveVr = async () => {
+    if (!vr) return false;
+    if (!(await storeCall(env, `vr:${link.guild_id}:${matchId}`, "/vput", vrBody)).ok) return false;
+    // 快速播报：告诉云端"这一局有素材了"（只有服务器和局号；云端只理会自己正在跟踪的对局）。推不出去（云端不在线）不影响发帖
+    try { await storeCall(env, "cloudjobs", "/jobs/note", {t: "vr", guild: link.guild_id, match: matchId}); } catch (e) { /* 不影响 */ }
+    return true;
+  };
   const claimName = matchId ? `dd:${channel}:${matchId}` : "";
   if (claimName) {
     const c = await storeCall(env, claimName, "/claim", {hours: DEDUP_HOURS});
@@ -1104,7 +1120,9 @@ export function voiceReportOf(v) {
   if (!v || typeof v !== "object" || Array.isArray(v)) return null;
   let raw;
   try { raw = JSON.stringify(v); } catch (e) { return null; }
-  if (raw.length > VR_MAX || v.v !== 1 || (v.w !== 0 && v.w !== 1)) return null;
+  if (raw.length > VR_MAX || (v.v !== 1 && v.v !== 2) || (v.w !== 0 && v.w !== 1)) return null;
+  const v2 = v.v === 2, pf = v.pf;
+  if (v2 && !Object.prototype.hasOwnProperty.call(VR_DIMS, pf)) return null;
   const tc = v.tc == null ? "" : v.tc;
   if (typeof tc !== "string" || (tc && !VR_ID_RE.test(tc))) return null;
   if (!Array.isArray(v.p) || v.p.length < 1 || v.p.length > VR_PLAYERS) return null;
@@ -1121,14 +1139,27 @@ export function voiceReportOf(v) {
     if (b !== "" && b !== "top" && b !== "bottom") return null;
     if (typeof t !== "string" || (t && !VR_TRIG_RE.test(t)) || !idOk(c) || !idOk(h)) return null;
     us.add(p.u); rs.add(p.r); mvps += m;
-    out.push({u: p.u, r: p.r, m, b, t, c, h});
+    const row = {u: p.u, r: p.r, m, b, t, c, h};
+    if (v2) {
+      const num = x => Number.isInteger(x) && x >= 0 && x <= VR_KDA_MAX;
+      if (!num(p.k) || !num(p.d) || !num(p.a)) return null;
+      const sc = p.s, dims = VR_DIMS[pf];
+      if (!sc || typeof sc !== "object" || Array.isArray(sc) || Object.keys(sc).length !== dims.length) return null;
+      const s2 = {};
+      for (const k of dims) {
+        if (!Number.isInteger(sc[k]) || sc[k] < 0 || sc[k] > VR_SCORE_MAX) return null;
+        s2[k] = sc[k];
+      }
+      Object.assign(row, {k: p.k, d: p.d, a: p.a, s: s2});
+    }
+    out.push(row);
   }
   if (mvps > 1) return null;
   // MVP 不能排在最后两名（会同时被夸和被点名垫底）：2 人时只能是第 1，3 人以上不能是倒数一、二
   const mvp = out.find(p => p.m === 1);
   if (mvp && n >= 2 && mvp.r > Math.max(1, n - 2)) return null;
   out.sort((a, b) => a.r - b.r);
-  return {v: 1, w: v.w, tc, p: out};
+  return v2 ? {v: 2, w: v.w, tc, pf, p: out} : {v: 1, w: v.w, tc, p: out};
 }
 
 // 2.2 fix S4：自带机器人的交互端点指向本中转；不是就 PATCH。→ 现在是不是本中转
@@ -2061,7 +2092,9 @@ async function cloudVoiceReport(req, env, url) {
   if (!r.ok) return jres({error: "unknown"}, 404);
   const j = await r.json().catch(() => ({}));
   // t = 写入时刻（毫秒）：云端丢掉对局结束之前就写进来的包（真软件只会在结算后发）
-  return j && j.vr ? jres({ok: true, vr: j.vr, t: Number(j.t || 0)}) : jres({error: "unknown"}, 404);
+  // ?v=2（新云端）：有第 2 版给第 2 版，没有给第 1 版；不带 v（旧云端）：只给第 1 版
+  const out = url.searchParams.get("v") === "2" ? (j && (j.vr2 || j.vr)) : (j && j.vr);
+  return out ? jres({ok: true, vr: out, t: Number(j.t || 0)}) : jres({error: "unknown"}, 404);
 }
 
 // ---- 斜杠命令
@@ -2311,6 +2344,15 @@ export class DiscordStore {
       try { ws.send(JSON.stringify(job)); } catch (e) { return jres({error: "offline"}, 503); }
       const timer = setTimeout(() => this.jobDone(job.id, "timeout"), JOB_TIMEOUT_MS);
       this.jobs.set(job.id, {app: job.app, token: job.token, lang: job.lang, timer, t0: Date.now()});
+      return jres({ok: true});
+    }
+    if (p === "/jobs/note" && req.method === "POST") {        // 快速播报：素材到了的通知（只有服务器和局号），云端不在线就算了
+      const n = await req.json().catch(() => null);
+      if (!n || n.t !== "vr" || !SNOWFLAKE_RE.test(String(n.guild || "")) || !MATCH_ID_RE.test(String(n.match || ""))) return jres({error: "bad"}, 400);
+      const socks = this.state.getWebSockets();
+      const ws = socks[socks.length - 1];                        // 最新的那条（刚被顶掉的旧连接可能还在列表里）
+      if (!ws) return jres({error: "offline"}, 503);
+      try { ws.send(JSON.stringify({t: "vr", guild: String(n.guild), match: String(n.match)})); } catch (e) { return jres({error: "offline"}, 503); }
       return jres({ok: true});
     }
     return jres({error: "not_found"}, 404);
@@ -2660,9 +2702,9 @@ export class DiscordStore {
     }
     if (p === "/vput" && body) {                        // 方案甲（vr:服务器:对局）：先写为准；取走以后也不再收
       if (await st.get("vr") || await st.get("taken")) return jres({error: "exists"}, 409);
-      const vr = voiceReportOf(body.vr);
-      if (!vr) return jres({error: "bad"}, 400);
-      await st.put("vr", {vr, t: Date.now()});
+      const vr = body.vr ? voiceReportOf(body.vr) : null, vr2 = body.vr2 ? voiceReportOf(body.vr2) : null;
+      if ((vr && vr.v !== 1) || (vr2 && vr2.v !== 2) || (!vr && !vr2)) return jres({error: "bad"}, 400);
+      await st.put("vr", vr2 ? {vr, vr2, t: Date.now()} : {vr, t: Date.now()});
       await st.setAlarm(Date.now() + VR_TTL_MS);
       return jres({ok: true});
     }
@@ -2672,7 +2714,7 @@ export class DiscordStore {
       await st.delete("vr");
       await st.put("taken", 1);
       if (Date.now() - Number(x.t || 0) > VR_TTL_MS) return jres({error: "expired"}, 404);   // 闹钟还没来得及清
-      return jres({ok: true, vr: x.vr, t: Number(x.t || 0)});
+      return jres({ok: true, vr: x.vr || null, vr2: x.vr2 || null, t: Number(x.t || 0)});
     }
     if (p === "/claimed") {                            // S4（dg:服务器:对局）：只看有没有认领过（200 / 404），不认领
       return (await st.get("claimed")) ? jres({ok: true}) : jres({error: "unknown"}, 404);

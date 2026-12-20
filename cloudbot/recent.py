@@ -835,8 +835,9 @@ def jobs_url(relay: str) -> str:
     return ("wss://" + r[len("https://"):] if r.startswith("https://") else r) + "/cloud/jobs"
 
 
-async def run_jobs(recent: Recent, relay: str, secret: str, session_factory=None) -> None:
-    """常驻：连上中转领任务；断线退避重连（1 → 60 秒，带抖动）。心跳：每 PING_S 秒发 ping，SILENT_S 秒没消息就重连。"""
+async def run_jobs(recent: Recent, relay: str, secret: str, session_factory=None, on_note=None) -> None:
+    """常驻：连上中转领任务；断线退避重连（1 → 60 秒，带抖动）。心跳：每 PING_S 秒发 ping，SILENT_S 秒没消息就重连。
+    on_note：中转顺带推的通知（{"t": "vr", ...}，快速播报：软件交了语音素材）交给它；它出错不影响领任务。"""
     import aiohttp
     url, back = jobs_url(relay), 1.0
     tasks: set = set()
@@ -866,6 +867,12 @@ async def run_jobs(recent: Recent, relay: str, secret: str, session_factory=None
                         try:
                             job = json.loads(msg.data)
                         except ValueError:
+                            continue
+                        if isinstance(job, dict) and job.get("t") == "vr" and on_note is not None:
+                            try:
+                                on_note(job)
+                            except Exception:
+                                log.warning("处理中转通知出错", exc_info=True)
                             continue
                         if not isinstance(job, dict) or job.get("t") != "job" or not job.get("id"):
                             continue
