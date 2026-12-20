@@ -1691,10 +1691,10 @@ def _rows_rift(cv: _Cv, rows: list, y0: float, g: dict, lang: str, n_all: int = 
     qs = {}
     for r in rows:
         cm = str(r.get("comment") or "").strip() if g.get("three") and r["scored"] else ""
-        q = dict(g, **g["three"]) if cm else g
+        q0 = q = dict(g, **g["three"]) if cm else g
         if g.get("hero") and r["scored"]:
             q = _row_hero(cv, r, q, bool(cm), g, lang) or q
-        qs[id(r)] = (cm, q)
+        qs[id(r)] = (cm, q, q0)
     cap_x = g.get("title_x")
     if cap_x is not None:
         for r in rows:
@@ -1707,7 +1707,9 @@ def _rows_rift(cv: _Cv, rows: list, y0: float, g: dict, lang: str, n_all: int = 
     again: list = []                                          # 钻石行装饰出错 → 这一行不带装饰重画一遍（_row_deco）
     bare: set = set()
     for r in _rows_redo(rows, again):
-        cm, q = qs[id(r)]
+        cm, q, q0 = qs[id(r)]
+        if id(r) in bare:                                     # 行装饰出错后不带装饰重画：版式也回到默认（行模块会换名次 / 评分条的画法）
+            q = q0
         row, gap = q["row"], q["gap"]
         sm = q["sm"]                                          # 钻石主角行的名字大一号（唯一的字号例外，见 report_diamond）
         face = cv.cloth(g["cloth"][0], y, g["cloth"][1], y + row) if g.get("cloth") else face0
@@ -1729,6 +1731,11 @@ def _rows_rift(cv: _Cv, rows: list, y0: float, g: dict, lang: str, n_all: int = 
             if under:
                 face = cv.face = under["face"]
                 dface = under.get("dims_face")
+            elif q.get("own"):                                # 行模块（变体 B）的面没画成：这一行整个按默认版式、不带装饰重画
+                _row_rewind(cv, mark0)
+                bare.add(id(r))
+                again.append(r)
+                continue
         with use_tint(q.get("tint")):
             text, text2, muted, gold = cv.c("text"), cv.c("text2"), cv.c("muted"), cv.c("gold")
             if slot is not None:

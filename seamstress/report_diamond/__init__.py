@@ -38,6 +38,11 @@ PILOT = tuple(CANVAS)
 PLATINUM = platinum.BASE
 LEGEND_MIN = 4.6                                     # 雷达图例上没轮到的名次数字对底色的对比度下限（字 ≥ 4.5，留一点余量）
 ROW = {"quiet_at": 3}                                # 一张卡上 ≥ 3 行带行装饰（不算主角行）→ 都降成安静版（只留评分条）
+# 不是第一名的钻石持有者自己那一行用哪一种做法（一处开关；等 owner 挑）：
+#   "A" = 行装饰：名字底托 + 左页边一枚小的名次组合 + 本族的评分条（第 3–4 轮的做法）；
+#   "B" = 行模块：主角行那套构造的缩小版——信息带底下一块本族的面、名次的小组合、本族的评分条（core.Own；不加高、字号不变）。
+# 两种做法在 ≥ ROW["quiet_at"] 行带装饰时都降成同一个安静版。
+OWN_ROW = "A"
 # 称号名牌（页眉里称号名的显示级处理，D1）：h = 牌高；u = 字号（放不下退到第二个）；slot = 左端母题位；gap = 牌左缘到信息条
 PLAQUE = {"h": 30.0, "u": (21, 15), "pad": 9.0, "slot": 27.0, "gap": 12.0, "max_w": 172.0, "edge": 1.0}
 
@@ -239,7 +244,7 @@ def row_hero(cv, r: dict, q: dict, three: bool, g: dict, lang: str) -> dict | No
     """主角行的版式（D2）：称号自己给这一行的几条基线、名字的字号、名次和评分条谁来画。不是画布主人 → None。
     g["hero"] == "compact"：这张卡加高会超过高度上限 → 称号给不加高的版式（记成替代状态）。"""
     if not owns_canvas(cv, r):
-        return None
+        return row_own(cv, r, q, g)
     spec = cv.ground["spec"]
     compact = g.get("hero") == "compact"
     q2 = spec.hero(cv, r, dict(q), three, lang, compact)
@@ -257,6 +262,22 @@ def row_hero(cv, r: dict, q: dict, three: bool, g: dict, lang: str) -> dict | No
     return q2
 
 
+def _own(spec, mode: str | None) -> bool:
+    """这一行走不走行模块（变体 B）：开关选了 B、这一行是完整版（不是安静版）、称号登记了行模块。"""
+    return OWN_ROW == "B" and mode == "full" and spec is not None and spec.own is not None
+
+
+def row_own(cv, r: dict, q: dict, g: dict) -> dict | None:
+    """变体 B：不是第一名的持有者那一行的版式覆盖（只换名次 / 评分条谁来画和字的色值；基线、字号、行高不动）。"""
+    spec = CANVAS.get(r.get("fame"))
+    if not _own(spec, (g.get("deco") or {}).get(id(r))):
+        return None
+    q2 = spec.own.geo(cv, r, dict(q))
+    if q2 is not None:
+        q2["own"] = True
+    return q2
+
+
 def under_box(cv, slot: dict) -> tuple | None:
     """row_under 会画到的范围（u；charts._row_under 出错回滚用）。这一行没有行底构造 → None。"""
     r = slot["row"]
@@ -265,12 +286,12 @@ def under_box(cv, slot: dict) -> tuple | None:
     x0, y0, x1, y1 = slot["box"]
     if owns_canvas(cv, r):
         return 0, H0, core.DIV_X - 1, y1 + 8
-    return x0 - 10, y0 - 2, x1 + 2, y1 + 2
+    return x0 - 10, y0 - 3, x1 + 9, y1 + 2
 
 
 def row_under(cv, slot: dict, mode: str, lose: bool) -> dict | None:
     """行底下的构造（charts._rows_rift 在画这一行的字之前调）。主角行：称号的面（返回 {"face", "dims_face"}，之后这一行的
-    半透明线按它预混）；其余持有者的行：名字底下的底托（D6；安静版不画）。"""
+    半透明线按它预混）；其余持有者的行：名字底下的底托（D6；安静版不画），变体 B 是信息带底下的一块面（同样返回面色）。"""
     r = slot["row"]
     tid = r.get("fame")
     spec = CANVAS.get(tid)
@@ -286,6 +307,12 @@ def row_under(cv, slot: dict, mode: str, lose: bool) -> dict | None:
         return out
     if mode == "quiet":
         return None
+    if _own(spec, mode) and slot["q"].get("own"):          # 变体 B：信息带底下一块本族的面（之后这一行的字按它预混）
+        out = spec.own.under(cv, slot, tok, lose)
+        core.redraw(cv)
+        if out:
+            core.note_under(cv, out["box"])
+        return out
     spec.row_under(cv, slot, tok, lose, "full")
     core.redraw(cv)
     return None
@@ -321,9 +348,12 @@ def row_deco(cv, slot: dict, mode: str, lose: bool) -> None:
         core.redraw(cv)
         return
     m2 = "quiet" if mode == "quiet" else ("full" if lane_free(cv, r) else "nolane")
-    fx = spec.row_deco(cv, slot, tok, lose, m2)
+    own = _own(spec, mode) and bool(slot["q"].get("own"))
+    n0 = len(getattr(cv, "row_stages", ()))
+    fx = (spec.own.deco if own else spec.row_deco)(cv, slot, tok, lose, m2)
     core.redraw(cv)
-    slot["deco"] = {"mode": m2}
+    core.row_stages_done(cv, n0)
+    slot["deco"] = {"mode": m2, "variant": "B" if own else "A"}
     if fx:
         if not hasattr(cv, "row_fx"):
             cv.row_fx = []
@@ -353,8 +383,9 @@ def release(cv) -> None:
     for name in ("sig", "sig_main", "radar_mark", "ground_patch"):
         if getattr(cv, name, None) is not None:
             setattr(cv, name, None)
-    if getattr(cv, "row_fx", None):
-        cv.row_fx = []
+    for name in ("row_fx", "row_stages"):
+        if getattr(cv, name, None):
+            setattr(cv, name, [])
 
 
 def finish(cv, w: float, h: float) -> None:
@@ -370,6 +401,7 @@ def finish(cv, w: float, h: float) -> None:
                     rows[i] = f
     if not main and not rows:
         return
+    core.reframe(cv)
     g = getattr(cv, "ground", None)
     tid = g["tid"] if g else fx[0][0]["fame"]
 
