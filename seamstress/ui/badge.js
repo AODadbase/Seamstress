@@ -191,7 +191,7 @@ function levelTab(n, size, chalk) {
 // 官方图标四周留白多，放大后主体正好铺满圆。≤ 24px 本来就没有纹章（一点）= 不画；封口不画（不透露内容）。
 // 未解锁：去饱和 + 粉笔色调 + opacity .45。PR B2（Mac WKWebView 兜底）：不再用 SVG 滤镜（bdg-f-chalk）——滤镜在 WKWebView 上
 // 不生效时图标会原色显示，看起来像已解锁。现在未解锁的图标根本不画原图，只画两块纯色、用图标本身当遮罩：
-//   ① --bg-deep 一块，遮罩 = 图标的 alpha（mask-type:alpha）；② --chalk 一块，遮罩 = 图标的亮度 × alpha（亮度遮罩）。
+//   ① --bg-deep 一块，遮罩 = 图标的 alpha（mask-type:alpha）；② --chalk 一块（蓝白下改 --bg，见文件末 CSS），遮罩 = 图标的亮度 × alpha（亮度遮罩）。
 // 叠起来 = 亮度 × 粉笔色、alpha 不变，和原滤镜（saturate 0 → × --chalk → 按原 alpha 裁）同一个结果；画面上只有两种 token 色，
 // 任何引擎、任何滤镜设置下都不可能出现原色。遮罩只是 <mask>（SVG 1.1，Safari / Chromium 都早已支持），与滤镜无关。
 // 图标 404 时由调用方不传 img（族字形占位）。
@@ -409,6 +409,11 @@ html:not([data-motion=full]) .bdg .bdg-ring{transition:none}
    ≤ 40px（flatFace：金属外形后面紧跟 .bdg-ring-bed）的银外缘描边改用 --metal-silver-hi（亮边），轮廓清楚地读成圆；金六边形仍是深色 --metal-gold-lo 外缘。
    只改墨白、只改用法；格温 / 蓝白、≥ 41px 不变。 */
 :where(html[data-theme="ink"]) .bdg-metal:has(+ .bdg-ring-bed) > path[fill="url(#bdg-m-silver)"]{stroke:var(--metal-silver-hi)}
+/* R-007 收尾（B2 QA L5：蓝白下未解锁的官方图标像一块灰圆盘）：遮罩画法是「图标暗处 = --bg-deep、亮处 = --chalk」，整组 .45。
+   蓝白的 --chalk = --muted 是深灰蓝（浅底上的粉笔字色），和 --bg-deep 同在深的一侧，.45 叠在浅底上两层都成了中灰（图形 / 圆盘约 1.1–1.2 : 1）。
+   --bg-deep 已是蓝白里最深的 token，底层没有更深的可换；改为亮处那层用页面底色 --bg（深蓝岛里不重定义，岛内外都是浅色），
+   亮处读成浅色粉笔、暗处仍是 --bg-deep，整组透明度不变 → 仍是褪色的未解锁样子。只改蓝白、只改用法；格温 / 墨白逐像素不变。不新增 token */
+:where(html[data-theme="blue-white"]) .bdg-img.lock .bdg-tint{fill:var(--bg)}
 `;
 document.head.append(css);
 
