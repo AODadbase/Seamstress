@@ -1257,7 +1257,7 @@ GIF_SIG_LAST = 1.01        # 主瞬间帧数最少的那一档：估计超出不
 GIF_SIG_TRY = 1.02         # 「只留末帧」那一档的估计超出不到 2 %：实际编一次再说（放得下就不用减雷达过渡帧）
 
 
-def _motion_gif(cv: "_Cv", budget: int = MAX_BYTES):
+def _motion_gif(cv: "_Cv", budget: int = MAX_BYTES, plain=None):
     """Discord 整卡 GIF：字标扫光（胜 / 负）+ 雷达叠图轮换置顶（有 cv.radar 时）。所有帧共用一张固定调色板；帧 0 = 静态 PNG。
     每帧只重画雷达框和字标框，其余像素直接用导出图（量化一次）。
     超过 budget：不一档一档重编码，而是按第 0 档的逐帧字节估出每一档的大小，直接跳到第一个估计放得下的档；
@@ -1267,7 +1267,10 @@ def _motion_gif(cv: "_Cv", budget: int = MAX_BYTES):
     再减两次、时长不变 → 不播），这几档试完才轮到上面的档；这几档里最多实际编 2 次（按估计挑一档，仍超就直接试「不播」），
     所以带瞬间的卡最坏 5 次编码。info 另带 "sig"（主瞬间播了几帧，0 = 没播）、"echo"、"tr"（雷达过渡帧数）；瞬间的某一帧
     画不出来 → 这张卡不播瞬间，其余照常（"sig_error" = True）。budget ≥ cv.sig.rich_at（1.5 MB）时最前面再多一档更密的
-    （SIG["rich"]；只用来量放宽预算能换来什么，线上预算仍是 MAX_BYTES = 1 MB）。"""
+    （SIG["rich"]；只用来量放宽预算能换来什么，线上预算仍是 MAX_BYTES = 1 MB）。
+    plain（带称号层的卡，render_card 给）：() → 同一张卡不带称号层出一遍的 (png, info) | None。这张卡第一次要掉出默认档时
+    先问它：不带层的那一张留在默认档 → 硬线反正要用那一张，这里不再往下一档一档编（返回 None，info["yield"] = True，
+    省 1–2 次编码）；不带层的也掉档 → 照常往下走，最后由 render_card 比两边的档。"""
     from PIL import Image
     mk, out = getattr(cv, "mark", None), getattr(cv, "out", None)
     rd = getattr(cv, "radar", None)
@@ -1340,6 +1343,12 @@ def _motion_gif(cv: "_Cv", budget: int = MAX_BYTES):
                             if est(k) <= budget * (GIF_SIG_LAST if k == n_sig - 1 else GIF_SIG_MARGIN)), None)
             if nxt is None and est(n_sig) <= budget * GIF_SIG_TRY:
                 nxt = n_sig
+        if nxt is None and plain is not None:                  # 要掉出默认档了：先看不带称号层的那一张
+            got, plain = plain(), None
+            if got and got[1].get("motion") is not None and got[1]["gif"]["plan"] == 0:
+                log.info("整卡动图 %d B 超过 %d B；不带称号层的那一张留在默认档，这张卡不再降档", size, budget)
+                info["yield"] = True
+                return None, info
         if nxt is None:
             if jumped:                                         # 估算档也超了（估得不准）→ 直接最省一档，不再逐档试
                 nxt = last
@@ -1483,6 +1492,11 @@ def _gif_encode(cv: "_Cv", plan: list, order: list, scale: int, kinds: list | No
         return qs[key]
     frames, durs = [], []
     prev = None
+    # 带称号层的卡（钻石画布 / 行装饰 / 铂金基座）：帧与帧的差只在这一帧和上一帧贴过的几块里找，最后用 _gif_pack 写
+    # （不整帧比对、不给每帧再带一份局部色表）；别的卡（含开关关着）一个字节不变，仍是 Pillow 的写法
+    lean = bool(getattr(cv, "diamond_layers", False)) and GIF_LEAN
+    bbs: list = []                                             # lean：每一帧相对上一帧改到的包围盒（第 0 帧 None）
+    ptouch: list = []                                          # lean：上一张留下的帧贴过的几块（连同它后面被并掉的帧的）
     boxes = []                                                 # 会动的区域（雷达框、字标框）：只在这里面做近色沿用
     if rd:
         boxes.append((rbox[0], rbox[1], rbox[0] + round((x1 - x0) * scale), rbox[1] + round((y1 - y0) * scale)))
@@ -1492,17 +1506,21 @@ def _gif_encode(cv: "_Cv", plan: list, order: list, scale: int, kinds: list | No
         fr = q0.copy()
         sk = _sig_key(t)
         moved = boxes
+        touch = []
         if e is not None and rd:
             em = emph_of(e)
             fr.paste(qz(("r",) + tuple(sorted(em.items())), state(em)), rbox)
+            touch.append(boxes[0])
         if sk is not None:
             if sg:                                             # 标志性瞬间：这一帧改到的几小块（落定状态上动的那一截）。
                 moved = []                                     # 这种帧里雷达框 / 字标框和上一帧逐像素相同，不用做沿用
                 for n, (pos, im) in enumerate(sig_at(sk)):
                     fr.paste(qz(("s", sk, n), im), pos)
                     moved.append((pos[0], pos[1], pos[0] + im.width, pos[1] + im.height))
+                touch += moved
         elif t is not None and mk:
             fr.paste(qz(("m", t), swept(t)), mbox[:2])
+            touch.append(mbox)
         if abox:
             fr.paste(255, abox, acut)
         passing = t is not None or (e is not None and sum(1 for v in e.values() if v > 1e-4) > 1)
@@ -1510,18 +1528,97 @@ def _gif_encode(cv: "_Cv", plan: list, order: list, scale: int, kinds: list | No
             for box in moved:                                  # 要停留的帧（落定、扫完复原）逐像素精确
                 _carry(fr, frames[-1], box)
         key = (tuple(sorted((e or {}).items())), t)
-        raw = fr.tobytes()
-        if frames and raw == prev[1]:                          # 和上一帧逐像素相同（扫光扫出字面后的几帧）→ 并进上一帧的时长
-            durs[-1] += d
-            continue
+        if lean:                                               # 每一帧 = 量化好的整卡 + 贴上去的几块：和上一帧的差出不了两帧贴过的地方
+            bb = _gif_changed(fr, frames[-1], touch + ptouch) if frames else None
+            if frames and bb is None:
+                durs[-1] += d
+                ptouch += touch
+                continue
+            bbs.append(bb)
+            ptouch = touch
+            raw = None
+        else:
+            raw = fr.tobytes()
+            if frames and raw == prev[1]:                      # 和上一帧逐像素相同（扫光扫出字面后的几帧）→ 并进上一帧的时长
+                durs[-1] += d
+                continue
         if kinds is not None:                                  # 这一帧换了什么（估算降档用）：第 0 帧 = "head"
             kinds.append("head" if not frames else _frame_kind(key, prev[0]))
         prev = (key, raw)
         frames.append(fr)
         durs.append(d)
+    if lean:
+        try:
+            return _gif_pack(frames, durs, bbs)
+        except Exception:
+            log.warning("动图的精简写法出错，这张卡按 Pillow 的写法写", exc_info=True)
     buf = io.BytesIO()
     frames[0].save(buf, "GIF", save_all=True, append_images=frames[1:], duration=durs, loop=0, transparency=255, disposal=1)
     return buf.getvalue()
+
+
+GIF_LEAN = True            # 带称号层的卡用 _gif_pack 写动图（False = 一律用 Pillow 的写法；只为对照 / 排查留的开关）
+
+
+def _gif_changed(fr, shown, boxes: list) -> tuple | None:
+    """fr 和 shown（两张同样大的 P 图）在 boxes 这几块里不同的像素的包围盒；都相同 → None。"""
+    from PIL import ImageChops
+    out = None
+    for box in {tuple(b) for b in boxes}:
+        bb = ImageChops.subtract_modulo(fr.crop(box), shown.crop(box)).getbbox()
+        if bb:
+            bb = (box[0] + bb[0], box[1] + bb[1], box[0] + bb[2], box[1] + bb[3])
+            out = bb if out is None else (min(out[0], bb[0]), min(out[1], bb[1]), max(out[2], bb[2]), max(out[3], bb[3]))
+    return out
+
+
+def _gif_image_data(data: bytes) -> bytes:
+    """一张单帧 GIF 里的图像数据（LZW 最小码长 + 子块链 + 结尾的 0）。"""
+    i = 13
+    if data[10] & 0x80:
+        i += 3 * (2 << (data[10] & 7))
+    while data[i] == 0x21:                                     # 扩展块
+        i += 2
+        while data[i]:
+            i += data[i] + 1
+        i += 1
+    if data[i] != 0x2C or data[i + 9] & 0x80:
+        raise ValueError("单帧 GIF 的结构和预期不同")
+    j = i + 11
+    while data[j]:
+        j += data[j] + 1
+    return data[i + 10:j + 1]
+
+
+def _gif_pack(frames: list, durs: list, bbs: list) -> bytes:
+    """多帧 GIF 的精简写法（带称号层的卡用）。画面和 Pillow 的 save_all 逐像素相同、每帧时长相同，只有两处不一样：
+    1. 每一帧相对上一帧改到的范围由调用方给（bbs：只在贴过东西的几块里找出来的）——Pillow 是整帧相减、整帧找包围盒、
+       整帧做透明填充，一张 1650 × 2000 的卡每帧固定 6 ms 左右，一百帧就是半秒；
+    2. 之后的帧不再各带一份局部色表——Pillow 在没有传 palette 时给每一帧都写一份和全局色表一样的 768 B，一百帧 75 KB。
+    做法只用 Pillow 的公开接口：第 0 帧 = Pillow 写的单帧 GIF（文件头、全局色表、循环扩展、图形控制扩展、图像）去掉结尾；
+    之后每一帧 = 自己写的图形控制扩展 + 图像描述 + Pillow 给那一小块编出来的 LZW 数据（没变的像素填成透明色号）。"""
+    from PIL import ImageChops
+    if not frames[0].getpalette() or len(frames) != len(durs) or len(frames) != len(bbs):
+        raise ValueError("帧和时长对不上")
+    buf = io.BytesIO()
+    # interlace=False：单帧存盘默认隔行（多帧不隔行），隔行的 LZW 大 6 %；optimize=False：小块不许重排色号
+    frames[0].save(buf, "GIF", duration=durs[0], loop=0, transparency=255, disposal=1, optimize=False, interlace=False)
+    head = buf.getvalue()
+    if head[-1:] != b";" or not head[10] & 0x80 or head[:6] != b"GIF89a":
+        raise ValueError("第 0 帧的结构和预期不同")
+    out = [head[:-1]]
+    lut = [255] + [0] * 255
+    for fr, shown, d, bb in zip(frames[1:], frames, durs[1:], bbs[1:]):
+        part = fr.crop(bb)
+        same = ImageChops.subtract_modulo(part, shown.crop(bb)).point(lut, "1")
+        part.paste(255, mask=same)                             # 没变的像素 = 透明（上一帧留着）：和 Pillow 的 optimize 同一个做法
+        one = io.BytesIO()
+        part.save(one, "GIF", optimize=False, interlace=False)
+        out.append(b"!\xf9\x04" + bytes((1 << 2 | 1,)) + int(d / 10).to_bytes(2, "little") + b"\xff\x00"
+                   + b"," + b"".join(v.to_bytes(2, "little") for v in (bb[0], bb[1], bb[2] - bb[0], bb[3] - bb[1])) + b"\x00"
+                   + _gif_image_data(one.getvalue()))
+    out.append(b";")
+    return b"".join(out)
 
 
 # GIF 近色沿用：只用于一闪而过的帧（雷达过渡中间帧 60 ms、字标扫光帧 40 ms）——动区里和「当前显示的上一帧」每个通道差
@@ -2999,10 +3096,17 @@ def render_card(rows: list, head: dict | None, lang: str = "zh", curve: dict | N
     png_of = _framed(cv, w, h, cut, defer=True)
     info["motion"] = None
     mov, gi = None, None
+    layered = getattr(cv, "diamond_layers", False)
+    plain_got: list = []
+
+    def plain_of():                                            # 同一张卡不带称号层出一遍（硬线用；最多出一次）
+        if not plain_got:
+            plain_got.append(_without_diamond(asked, lang, curve, layout, comments, skin, dims, me_mark, mark, gif_budget))
+        return plain_got[0]
     if getattr(cv, "out", None) is not None:
         try:
             if motion == "gif":
-                mov, gi = _motion_gif(cv, gif_budget or MAX_BYTES)
+                mov, gi = _motion_gif(cv, gif_budget or MAX_BYTES, plain_of if layered else None)
             else:
                 mov = _motion(cv, motion)
         except Exception:
@@ -3010,10 +3114,9 @@ def render_card(rows: list, head: dict | None, lang: str = "zh", curve: dict | N
         finally:
             radar_cache_prune()                               # 出卡结束：清掉过期的雷达状态，并排好空闲时的清理
     png = png_of()
-    layered = getattr(cv, "diamond_layers", False)
     _diamond_release(cv)
     if png and motion == "gif" and layered and (mov is None or (gi or {}).get("plan", 0) > 0):
-        plain = _without_diamond(asked, lang, curve, layout, comments, skin, dims, me_mark, mark, gif_budget)
+        plain = plain_of()
         if plain and plain[1].get("motion") is not None and (mov is None or plain[1]["gif"]["plan"] < gi["plan"]):
             log.info("钻石层把动图挤出了默认档（第 %s 档），这张卡按不带钻石层出图（第 %d 档）",
                      gi["plan"] if mov is not None else "∞", plain[1]["gif"]["plan"])
