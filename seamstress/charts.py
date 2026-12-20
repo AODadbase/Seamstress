@@ -1253,7 +1253,7 @@ GIF_SCALE_EXP = 0.55       # 导出倍率 3 → 2 时 GIF 字节数 ≈ 面积�
 GIF_EST_MARGIN = 0.97      # 估算跳档时留 3 % 余量
 GIF_SIG_MARGIN = 0.99      # 只减钻石「标志性瞬间」帧数的档：其余帧不变，估算误差只来自调色板微调（实测 < 0.5 %）
 GIF_SIG_EXP = 0.4          # 主瞬间 16 帧 → 12 / 8 帧（时长不变）：字节数实测是 16 帧的 0.83 / 0.66 倍 ≈ 帧数比的 0.6 次方
-GIF_SIG_LAST = 1.01        # 主瞬间帧数最少的那一档：估计超出不到 1 % 也实际编一次（放得下就留住了瞬间）
+GIF_SIG_LAST = 1.01        # 主瞬间帧数最少的两档（8 帧 / 1.2 秒）：估计超出不到 1 % 也实际编一次（放得下就留住了瞬间）
 GIF_SIG_TRY = 1.02         # 「只留末帧」那一档的估计超出不到 2 %：实际编一次再说（放得下就不用减雷达过渡帧）
 
 
@@ -1264,9 +1264,10 @@ def _motion_gif(cv: "_Cv", budget: int = MAX_BYTES, plain=None):
     估错了（仍超）→ 第 3 次编码固定用最省的一档。最坏 3 次编码（第 0 档 → 估算档 → 最省档），
     都超 → None（调用方发静态 PNG）。→ (gif bytes | None, {"frames", "loop_ms", "scale", "plan", "bytes", "encodes"})。
     钻石画布（cv.sig）：前面多几档「只减标志性瞬间」（report_diamond.core.SIG["tiers"]：瞬间 + 呼应 → 只有瞬间 → 瞬间的帧数
-    再减两次、时长不变 → 同一个动作的 1.2 秒版 → 不播），这几档试完才轮到上面的档；这几档里最多实际编 2 次（按估计挑一档，仍超就直接试「不播」），
-    所以带瞬间的卡最坏 5 次编码。info 另带 "sig"（主瞬间播了几帧，0 = 没播）、"echo"、"tr"（雷达过渡帧数）；瞬间的某一帧
-    画不出来 → 这张卡不播瞬间，其余照常（"sig_error" = True）。budget ≥ cv.sig.rich_at（1.5 MB）时最前面再多一档更密的
+    再减两次、时长不变 → 同一个动作的 1.2 秒版 → 不播），这几档试完才轮到上面的档；这几档里最多实际编 3 次（按估计挑一档 →
+    仍超、下面还有更省的瞬间档就试最省的那一档 → 再超试「不播」），所以带瞬间的卡最坏 6 次编码（第五轮多了 1.2 秒那一档以后
+    从 5 次变成 6 次；扫 360 张最坏卡，挑中的档放不下的不到 2 %）。info 另带 "sig"（主瞬间播了几帧，0 = 没播）、"echo"、
+    "tr"（雷达过渡帧数）；瞬间的某一帧画不出来 → 这张卡不播瞬间，其余照常（"sig_error" = True）。budget ≥ cv.sig.rich_at（1.5 MB）时最前面再多一档更密的
     （SIG["rich"]；只用来量放宽预算能换来什么，线上预算仍是 MAX_BYTES = 1 MB）。
     plain（带称号层的卡，render_card 给）：() → 同一张卡不带称号层出一遍的 (png, info) | None。这张卡第一次要掉出默认档时
     先问它：不带层的那一张留在默认档 → 硬线反正要用那一张，这里不再往下一档一档编（返回 None，info["yield"] = True，
@@ -1298,7 +1299,7 @@ def _motion_gif(cv: "_Cv", budget: int = MAX_BYTES, plain=None):
     last = len(tiers) - 1
     info = None
     pi, encodes = 0, 0
-    ref, jumped, sig_error = None, False, False
+    ref, jumped, sig_error, retried = None, False, False, False
     while True:
         cfg, plan = tiers[pi], plans[pi]
         kinds: list = []
@@ -1308,7 +1309,7 @@ def _motion_gif(cv: "_Cv", budget: int = MAX_BYTES, plain=None):
             log.warning("标志性瞬间出错：这张卡的动图不播瞬间（雷达轮换 / 字标扫光照常）", exc_info=True)
             sg, sig_error = None, True
             tiers, plans, n_sig = ladder(None)
-            last, pi, ref, jumped = len(tiers) - 1, 0, None, False
+            last, pi, ref, jumped, retried = len(tiers) - 1, 0, None, False, False
             continue
         encodes += 1
         size = len(data) if data else 0
@@ -1336,11 +1337,18 @@ def _motion_gif(cv: "_Cv", budget: int = MAX_BYTES, plain=None):
         nxt = None
         if pi < n_sig:
             # 钻石画布：雷达过渡帧是最后才动的东西。先在「只减标志性瞬间」的档里找估计放得下的（其余帧原样，估得准，余量 1 %）；
-            # 第一次找（pi = 0）按估计挑，挑中的那档实际仍超 → 直接试「不播」；估计略超（GIF_SIG_TRY 以内，调色板重算
-            # 会让字节上下浮动 1 % 左右）也实际试一次，试过放不下才去减雷达帧
-            if pi == 0:                                        # 最省的那一档瞬间（n_sig − 1）估计略超也试：试错只多编一次，
-                nxt = next((k for k in range(1, n_sig + 1)     # 不试就是整个瞬间不播（估计对实际 ±2 %：每一档的调色板不同）
-                            if est(k) <= budget * (GIF_SIG_LAST if k == n_sig - 1 else GIF_SIG_MARGIN)), None)
+            # 第一次找（pi = 0）按估计挑。挑中的那档实际仍超：下面还有更省的瞬间档 → 按这次的实际字节把估计校一下，校完
+            # 放得下就试最省的那一档（只试这一次），否则 / 再超 → 试「不播」；「不播」的估计略超（GIF_SIG_TRY 以内，调色板
+            # 重算会让字节上下浮动 1 % 左右）也实际试一次，试过放不下才去减雷达帧
+            if pi == 0:                                        # 最省的两档瞬间估计略超也试：试错只多编一次，不试就是少一档
+                nxt = next((k for k in range(1, n_sig + 1)     # 甚至整个不播（估计对实际 ±2 %：每一档的调色板不同）
+                            if est(k) <= budget * (GIF_SIG_LAST if n_sig - 2 <= k < n_sig else GIF_SIG_MARGIN)), None)
+            elif pi < n_sig - 1 and not retried:
+                retried = True
+                none, got = est(n_sig), est(pi)
+                fix = (size - none) / (got - none) if got > none else 1.0       # 这一档的瞬间实际比估计的大多少
+                if none + (est(n_sig - 1) - none) * fix <= budget * GIF_SIG_LAST:
+                    nxt = n_sig - 1
             if nxt is None and est(n_sig) <= budget * GIF_SIG_TRY:
                 nxt = n_sig
         if nxt is None and plain is not None:                  # 要掉出默认档了：先看不带称号层的那一张

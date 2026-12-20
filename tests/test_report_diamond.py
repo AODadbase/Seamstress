@@ -1529,6 +1529,72 @@ def test_estimate_keeps_the_three_kinds_of_moment_frames_apart():
     assert charts.GIF_SIG_MARGIN < 1 < charts.GIF_SIG_LAST < charts.GIF_SIG_TRY
 
 
+def _fake_ladder(monkeypatch, budget: int, actual: dict, moment: int = 6000):
+    """charts._motion_gif 在一张假卡上怎么走档：编码换成假的（字节数 = 各种帧的固定价钱加总；主瞬间减帧的几档再乘上
+    actual[帧数]，模拟估计和实际的出入）。→ (info, 实际编过的几档各播几帧主瞬间)。"""
+    import types
+    cost = {"head": 400000, "radar": 20000, "mark": 4000, "sigm": moment, "sige": 1000, "sigr": 500}
+    buf = io.BytesIO()
+    Image.new("P", (1, 1)).save(buf, "GIF")
+    tiny, sizes, tried = buf.getvalue(), {}, []
+
+    def encode(cv, plan, order, scale, kinds=None):
+        ks = charts._plan_kinds(plan)
+        c = ks.count("sigm")                                   # 主瞬间 m 帧 + 播完回到落定状态的那一帧
+        m = max(0, c - 1)
+        per = [cost[k] for k in ks]
+        if 0 < c < 17:                                         # 减帧：每帧更大（估算里的那条规律），再乘上「实际」的出入
+            per = [b * (17 / c) ** charts.GIF_SIG_EXP * actual.get(m, 1.0) if k == "sigm" else b for b, k in zip(per, ks)]
+        n = round(sum(per))
+        if kinds is not None:
+            kinds[:] = ks
+        data = tiny + bytes(n - len(tiny))
+        sizes[n] = per
+        tried.append(m)
+        return data
+    monkeypatch.setattr(charts, "_gif_encode", encode)
+    monkeypatch.setattr(charts, "_gif_frame_bytes", lambda data: sizes[len(data)])
+    cv = types.SimpleNamespace(mark=True, out=object(), radar={"rows": [{"scored": True}] * 5, "top": 0}, gif_tiers=None,
+                               sig=core.moment("hf_couture", lambda *a: [], rows=(2,)))
+    data, info = charts._motion_gif(cv, budget)
+    assert (data is None) == (info["bytes"] > budget)
+    return info, tried
+
+
+def test_moment_ladder_walk(monkeypatch):
+    """只减瞬间的几档怎么走（第五轮多了 1.2 秒那一档）：按估计挑一档；估计略超（1 % 以内）的 8 帧档也试；挑中的档实际
+    放不下 → 还有更省的瞬间档就试最省的那一档（只试一次），再放不下才不播；不播放得下时雷达的档不动。"""
+    plan = charts.spin_plan(5, charts.SPIN["fallback"][0]["tr"], charts.SPIN["fallback"][0]["sweeps"],
+                            charts.SPIN["fallback"][0]["sweep_n"], True)
+    sg = core.moment("hf_couture", lambda *a: [], rows=(2,))
+    cost = {"head": 400000, "radar": 20000, "mark": 4000}
+    plain = sum(cost[k] for k in charts._plan_kinds(plan))
+    assert [c["m"] for c in sg.tiers if c] == [16, 16, 12, 8, 6]
+
+    def at(m):                                                 # 主瞬间 m 帧那一档的字节数（估计 = 实际时）
+        return plain + round(6000 * (m + 1) * (17 / (m + 1)) ** charts.GIF_SIG_EXP)
+    assert sg.rich_at > at(16) + 50000
+    info, tried = _fake_ladder(monkeypatch, at(16) + 50000, {})
+    assert tried == [16] and info["encodes"] == 1 and info["sig_tier"] == 0 and info["echo"] == "owner"
+    pct = at(16) // 100                                        # 预算的 1 % 上下（估计的余量按预算的百分比算）
+    info, tried = _fake_ladder(monkeypatch, at(12) + 2 * pct, {})                      # 估得准：直接挑中放得下的那一档
+    assert tried == [16, 12] and info["sig"] == 12 and info["plan"] == 0
+    info, tried = _fake_ladder(monkeypatch, at(6) - pct // 2, {6: .9})                 # 1.2 秒那一档估计略超、实际放得下
+    assert tried == [16, 6] and info["sig"] == 6 and info["sig_tier"] == 4 and info["loop_ms"] == sum(d for _e, _t, d in plan)
+    info, tried = _fake_ladder(monkeypatch, at(8) - pct // 2, {8: .9})                 # 8 帧档估计略超、实际放得下：试了、留住 2 秒
+    assert tried == [16, 8] and info["sig"] == 8
+    info, tried = _fake_ladder(monkeypatch, at(8) + pct, {8: 1.3, 6: .9})              # 挑中 8 帧、实际超了 → 试 1.2 秒那一档
+    assert tried == [16, 8, 6] and info["sig"] == 6 and info["encodes"] == 3
+    info, tried = _fake_ladder(monkeypatch, at(12) + 2 * pct, {12: 1.4, 6: 2.0})        # 两次都超 → 不播；雷达的档没有动
+    assert tried == [16, 12, 6, 0] and info["sig"] == 0 and info["plan"] == 0 and info["encodes"] == 4
+    info, tried = _fake_ladder(monkeypatch, at(12) + 2 * pct, {12: 2.4})               # 超得太多：校过的估计说 1.2 秒也放不下 → 不白编
+    assert tried == [16, 12, 0] and info["sig"] == 0
+    info, tried = _fake_ladder(monkeypatch, at(6) - pct // 2, {})                      # 最省的瞬间档也超 → 不播
+    assert tried == [16, 6, 0] and info["sig"] == 0 and info["plan"] == 0
+    info, tried = _fake_ladder(monkeypatch, plain - 3 * pct, {})                       # 不播也放不下 → 才去减雷达 / 扫光的档
+    assert tried[0] == 16 and 0 in tried and info["plan"] >= 1 and info["encodes"] <= 6
+
+
 def test_gif_smoke_and_hard_line_fields():
     s = shot("hf_couture", motion="gif", comments=False)
     g = s["info"]["gif"]
