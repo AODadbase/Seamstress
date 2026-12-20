@@ -150,7 +150,7 @@ def test_report_three_cards_say_what_you_get_and_need(env):
     # 2.2 fix（REVIEW-1 建议 1）：没配过、官方可用 → 默认就是官方机器人
     assert [c["on"] for c in cards] == ["false", "true", "false"]
     assert all("得到" in c["txt"] and "需要" in c["txt"] for c in cards)
-    assert "推荐" in cards[1]["txt"] and "可语音播报" in cards[2]["txt"]
+    assert "推荐" in cards[1]["txt"] and "本机语音播报" in cards[2]["txt"]   # 2026-12-19：官方也有云端语音，自带机器人的卖点是本机语音
     assert P.js("() => document.querySelector('#setbody .fx-opts').getAttribute('role')") == "radiogroup"
     # 方向键切换（单选组）
     P.p.focus("#setbody .fx-opt[data-m=official]")
@@ -469,7 +469,8 @@ def test_official_panel_says_voice_needs_own_bot_and_tests_on_official_relay(env
                voice_status={"ok": True, "data": vs})
     TS.open_sec(P, "report")
     P.p.wait_for_selector("#setbody .fx-offbox .fx-vnote .fx-st[data-k=warn]")
-    assert "语音播报只能用自己的机器人" in P.js("() => document.querySelector('#setbody .fx-vnote').innerText")
+    vn = P.js("() => document.querySelector('#setbody .fx-vnote').innerText")
+    assert "桌面软件的语音播报要用自己的机器人" in vn and "/绑定" in vn       # 2026-12-19：本机语音 vs 云端官方机器人
     assert calls(P, "voice_status")[-1]["general"]["discord_mode"] == "official"
     P.p.click("#setbody .fx-offbox .fx-test .btn")
     P.p.wait_for_function("() => document.querySelector('#setbody .fx-test .fx-msg').textContent")
