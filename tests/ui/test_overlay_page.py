@@ -455,6 +455,20 @@ def test_figure_margin_is_the_same_on_the_bottom_and_sides(env):
         P.close()
 
 
+@pytest.mark.parametrize("lang", LANGS)
+def test_header_keeps_numbers_with_16px_less_room(env, lang):
+    """Mac 字体比 CI 的 Linux / Windows 宽（PR 116 Mac 上 es 曾把时长 31:30 截掉）：把头条可用宽度再压窄 16px，
+    五种语言 × 三位数秒数下页签、秒数、K/D/A、时长仍然一个都不截，给更宽的字体留余量。"""
+    P = page(env, lang, "ink", motion="off", left=120, total=120)
+    try:
+        P.p.add_style_tag(content=".hd{padding-right:20px !important}")     # 原来右内边距 4 → 20，等于少 16px
+        P.frame()
+        r = P.p.evaluate(TRUNC)
+        assert not r["trunc"] and r["over"] <= 0 and r["gap"] >= 0 and r["res"] and not r["nums"], r
+    finally:
+        P.close()
+
+
 def test_off_has_no_animation_or_transition(env):
     """off：没有任何 > 0ms 的 CSS 过渡 / 动画（全部元素和 ::before / ::after 的计算值），切页签不起 WAAPI，倒计时不跑 WAAPI。"""
     P = page(env, "zh", "ink", True, motion="off")
