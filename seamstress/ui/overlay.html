@@ -17,8 +17,8 @@ body{font-family:var(--sans);color:var(--text)}
 .card{position:absolute;inset:0;opacity:0;background:var(--surface-1-solid);border:1px solid var(--line-strong);overflow:hidden}
 /* 蓝白：战报图还是格温深色版 → 整个小窗当「深蓝岛」（底 --bg-deep、字走 --bar-*，PM RULING-prD2 第 2 条）；战报线出浅色图后再改 */
 html[data-theme="blue-white"] .card{background:var(--bg-deep);border-color:var(--bar-line-strong);color:var(--bar-text)}
-/* 头条 = 信息条：主角是那一格图。左边距 15 + 描边 1 = 16 */
-.hd{height:var(--ov-head);display:flex;align-items:center;gap:8px;padding:0 4px 0 15px;position:relative}
+/* 头条 = 信息条：主角是那一格图。左边距 15 + 描边 1 = 16；竖向同理，上描边的 1px 从头条高度里扣，图格下边距和两侧一样是 --ov-pad */
+.hd{height:calc(var(--ov-head) - 1px);display:flex;align-items:center;gap:8px;padding:0 4px 0 15px;position:relative}
 .res{font-size:var(--fs-lg);font-weight:var(--fw-semibold);color:var(--text);flex:none}
 :lang(zh) .res{letter-spacing:.08em}
 html[data-theme="blue-white"] .res{color:var(--bar-text)}
@@ -30,6 +30,8 @@ html[data-theme="blue-white"] .res.lose{color:var(--bar-muted)}
 .meta .keep,.meta .mode{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .meta .keep{flex:0 1 auto}
 .meta .mode{flex:0 100000 auto}
+/* 模式名那段放不下「· 」加 4 个字符时整段藏起来（连同间隔点）：只剩一个字母加省略号不如不显示，排名图右上角本来就有模式名 */
+.meta .mode[hidden]{display:none}
 html[data-theme="blue-white"] .meta{color:var(--bar-muted)}
 .meta .n{font-family:var(--mono);font-variant-numeric:tabular-nums}
 .sp{flex:1}
@@ -191,7 +193,22 @@ function head(s) {
     else keep.append(p);
   });
   meta.append(keep);
-  if (h.mode) { const m = document.createElement('span'); m.className = 'mode'; m.textContent = '\u00a0· ' + h.mode; meta.append(m); }
+  if (h.mode) { const m = document.createElement('span'); m.className = 'mode'; m.textContent = '\u00a0· ' + h.mode; m.dataset.min = '\u00a0· ' + [...h.mode].slice(0, 4).join('') + ([...h.mode].length > 4 ? '…' : ''); meta.append(m); }
+  fitMode();
+}
+// 先放出来量一次（同一帧里同步改回，不会闪），宽度够不上最小那段就藏起来
+const modeProbe = document.createElement('span');
+addEventListener('resize', fitMode);
+if (document.fonts) document.fonts.ready.then(fitMode);
+function fitMode() {
+  const m = document.querySelector('#meta .mode[data-min]');
+  if (!m) return;
+  m.hidden = false;
+  modeProbe.className = 'mode'; modeProbe.style.cssText = 'position:absolute;visibility:hidden;flex:none';
+  modeProbe.textContent = m.dataset.min; m.parentNode.append(modeProbe);
+  const need = modeProbe.getBoundingClientRect().width;
+  modeProbe.remove();
+  m.hidden = m.getBoundingClientRect().width + 0.5 < need;
 }
 function figs(s) {
   const body = $('#body'); body.textContent = '';
@@ -398,10 +415,12 @@ async function boot() {
   A = Math.max(0.4, Math.min(1, +s.opacity || 0.85));
   head(s);
   const items = figs(s);
+  fitMode();                                             // 页签进了头条才知道模式名还剩多宽
   $('#live').textContent = [$('#res').textContent, $('#meta').textContent].filter(Boolean).join(' · ');
   await Promise.all(items.map(i => i.ready));          // 图解码完再进场：第一帧前整张卡是透明的
   if (s.closing || leaving) return;                      // 解码期间已经被叫关了：别再淡入
   threadAt(s);
+  fitMode();                                             // 秒数写进去以后再量一次
   enter(items);
   poller = setInterval(poll, 1000);
 }
