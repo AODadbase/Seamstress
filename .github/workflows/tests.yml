@@ -43,7 +43,18 @@ jobs:
       - name: Tests
         env:
           PYTHONUTF8: "1"
-        run: python -m pytest -q tests
+          SEAMSTRESS_PYTEST_DONE: ${{ runner.temp }}/pytest-finished.txt
+        shell: bash
+        # 12-20 CI 假绿：有测试留下的 os._exit(0) 曾在半途以 0 码杀掉 pytest，没有汇总行却显示绿。
+        # tests/conftest.py 只在会话正常结束时写完成标记；这里 pytest 之后检查标记，没有就失败（和测试代码无关的保险）。
+        run: |
+          rm -f "$SEAMSTRESS_PYTEST_DONE"
+          python -m pytest -q tests
+          if [ ! -f "$SEAMSTRESS_PYTEST_DONE" ]; then
+            echo "::error::pytest 没有正常走完（没有写完成标记），可能被 os._exit 之类提前结束"
+            exit 1
+          fi
+          cat "$SEAMSTRESS_PYTEST_DONE"
       # R-007 D1（RULING-prD1 第 8 条）：只加押注小窗页面这一个浏览器测试文件，串行跑，浏览器走缓存，每个平台 ≤ 3 分钟。
       # 放在上面的 Tests 之后才装 Playwright，所以上面那步照旧跳过 tests/ui 其余文件（importorskip）。
       # 3 分钟预算覆盖全部新增步骤（CHECK-1 第 8 项）：第一步记下起点；恢复缓存 ≤ 1 分钟；装 Playwright、下浏览器（缓存没命中时）、跑测试
