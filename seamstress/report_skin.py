@@ -185,23 +185,15 @@ def layout(cv, tid: str, title: str, u: float, maxw: float, me: bool, motif: boo
 def _pilot(tid: str) -> bool:
     """这个称号现在画不画钻石层（胶囊母题 / 行装饰 / 画布 / 标志性瞬间）：是 ③a 期的试点称号，并且开关开着
     （report_diamond.enabled()，默认关）。钻石模块导不进来 → 不画（退回铂金画法）。"""
-    try:
-        from . import report_diamond
-        return report_diamond.enabled() and tid in report_diamond.PILOT
-    except Exception:
-        charts.log.warning("钻石画布模块不可用，按铂金画法出图", exc_info=True)
-        return False
+    pkg = charts._diamond_pkg()                           # 导不进来：只在第一次记一条 warning（charts._diamond_pkg）
+    return bool(pkg) and pkg.enabled() and tid in pkg.PILOT
 
 
 def _base(tid: str) -> bool:
     """这个称号现在画不画铂金基座的两个家族件（胶囊冲孔 / 左页边的家族边带）：登记在 report_diamond.PLATINUM，并且同一个
     开关开着。模块导不进来 → 不画。"""
-    try:
-        from . import report_diamond
-        return report_diamond.enabled() and tid in report_diamond.PLATINUM
-    except Exception:
-        charts.log.warning("铂金基座模块不可用，按原来的铂金画法出图", exc_info=True)
-        return False
+    pkg = charts._diamond_pkg()
+    return bool(pkg) and pkg.enabled() and tid in pkg.PLATINUM
 
 
 def _ink(cv, face, s: str, u: float) -> tuple:

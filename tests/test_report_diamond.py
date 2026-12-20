@@ -31,8 +31,8 @@ PIL = pytest.importorskip("PIL")
 from PIL import Image, ImageChops, ImageDraw, ImageFilter  # noqa: E402
 
 DEFAULT_SWITCH = RD.ENABLED                                # 模块刚导入时的值
-DIAMOND = ("hf_couture", "hf_twin_souls", "hf_dragon_robe")
-PLAT = ("hf_red_thread", "hf_lighthouse")
+DIAMOND = tuple(RD.CANVAS)                                 # 称号从注册表里来：加一个称号不用改这个文件里的名单和个数
+PLAT = tuple(RD.PLATINUM)
 FIVE = PLAT + DIAMOND
 LONG = ["Thunderlord Malzahar", "xX Shadow Reaper Xx", "Bartholomew the 3rd", "Quintessential Mid", "NoFlashNoProblem77"]
 # 降部多的名字（g j p q y、ç ğ）、16 字符的 Riot ID + 5 位 tag、全角 / 中日韩的名字；一句带降部的短评
@@ -221,10 +221,16 @@ def test_registries_are_one_place():
             assert callable(fn)
         assert spec.plaque in art.PLAQUE_ENDS and "full" in spec.states and set(spec.ground) == {"win", "lose"}
         assert V.DIAMOND[tid]["metal"] in core.METAL
-    assert len({s.plaque for s in RD.CANVAS.values()}) == 3 and len({s.motif for s in RD.CANVAS.values()}) == 3
+    n = len(RD.CANVAS)                                      # 每个称号自己的名牌收头和母题，没有两个撞的（不写死有几个称号）
+    assert n >= 1 and len({s.plaque for s in RD.CANVAS.values()}) == n and len({s.motif for s in RD.CANVAS.values()}) == n
     for tid, base in RD.PLATINUM.items():
         assert V.TITLES[tid].tier == "T2" and base.family == V.TITLES[tid].family and callable(base.punch) and callable(base.frame)
-    assert len({b.family for b in RD.PLATINUM.values()}) == 2
+    assert len({b.family for b in RD.PLATINUM.values()}) == len(RD.PLATINUM)
+    # 公共文件里不出现称号的名字（REVIEW3 B5）：注册表按 title_visual.DIAMOND 去找同名文件，入口都按注册表上的字段走
+    import inspect
+    for mod in (RD, core, metric):
+        src = inspect.getsource(mod)
+        assert not [tid for tid in V.TITLES if tid in src], mod.__name__
     # 版式对齐的线都从 charts 的几何推，不写死
     g = charts._geo_wide(charts.S["wide"]["margin"][0], charts.S["wide"]["rank_col"][1], False)
     assert (core.RANK_CX, core.NAME_X, core.STRIP) == (g["rank_cx"], g["name_x"], g["strip"]) and core.DIV_X == charts.S["wide"]["seam_x"]
@@ -775,10 +781,10 @@ def test_partner_rule():
     T = "hf_twin_souls"
     rows = H.rows_of(rep_of("win"), [T, "hf_red_thread", None, T, None])
     own = RS.owner_row(rows)
-    assert RD.partner_row(rows, own) is rows[3]
+    assert hf_twin_souls.partner_row(rows, own) is rows[3]
     lone = H.rows_of(rep_of("win"), [T, "hf_red_thread", "hf_couture", None, None])
-    assert RD.partner_row(lone, RS.owner_row(lone)) is None
-    assert RD.partner_row(rows, rows[1]) is None                          # 主人不是灵魂羁绊：没有搭档这回事
+    assert hf_twin_souls.partner_row(lone, RS.owner_row(lone)) is None
+    assert hf_twin_souls.partner_row(rows, rows[1]) is None                          # 主人不是灵魂羁绊：没有搭档这回事
     alone, tied = shot(T), shot(T, fames=[T, None, None, T, None])
     ga, gt = alone["cv"].rope, tied["cv"].rope
     assert ga["loop"] and not ga.get("knots") and ga["mate"] is None      # 没有搭档：等人的绳圈，不打结
@@ -903,6 +909,82 @@ def test_fallback_chain(monkeypatch, caplog):
     s = shot(None, fames=[None, "hf_dragon_robe", "hf_twin_souls", None, None], cache=False)
     slots = s["cv"].row_slots
     assert s["png"] and "deco" not in slots[1] and slots[2]["deco"]["mode"] == "full"
+    assert len(slots) == 5 and [x["row"]["name"] for x in slots] == [r["name"] for r in s["rows"][:5]]   # 重画的那一行不记两遍
+
+
+def _late(fn):
+    """画完再出错（REVIEW3 9.5-1：回滚要把已经画上去的都退掉）。"""
+    def boom(*a, **k):
+        fn(*a, **k)
+        raise RuntimeError("boom after painting")
+    return boom
+
+
+@pytest.mark.parametrize("tid", [pytest.param(t, marks=() if t == "hf_dragon_robe" else pytest.mark.slow) for t in DIAMOND])
+def test_row_deco_failure_leaves_no_residue(tid, monkeypatch):
+    """行装饰画完再出错：这一行和从来没排过行装饰一样——左页边的小组合、名字底托、评分条都不留，逐字节相同；
+    别的行、短评行数、行的记账都不受影响。"""
+    fames = [None, tid, None, None, None]
+    with monkeypatch.context() as m:
+        m.setattr(RD, "row_plan", lambda rows: {})
+        ref = shot(None, fames=fames, cache=False)
+    good = shot(None, fames=fames)
+    assert good["png"] != ref["png"] and good["cv"].row_slots[1]["deco"]["mode"] == "full"
+    spec = RD.CANVAS[tid]
+    with monkeypatch.context() as m:
+        m.setitem(RD.CANVAS, tid, __import__("dataclasses").replace(spec, row_deco=_late(spec.row_deco)))
+        s = shot(None, fames=fames, cache=False)
+    assert s["png"] == ref["png"]
+    assert s["info"]["comment_rows"] == ref["info"]["comment_rows"] and len(s["cv"].row_slots) == len(ref["cv"].row_slots) == 5
+    assert "deco" not in s["cv"].row_slots[1] and not getattr(s["cv"], "row_fx", None)
+
+
+def test_hero_row_failure_falls_back_whole_card(monkeypatch):
+    """主角行的组合画到一半出错：这张画布不成立 → 整张卡走退路（同一称号的铂金画法），不留半张主角行。"""
+    fames = ["hf_couture", None, None, None, None]
+    plat = shot("hf_couture", fames=fames, on=False)["png"]
+    spec = RD.CANVAS["hf_couture"]
+    monkeypatch.setitem(RD.CANVAS, "hf_couture", __import__("dataclasses").replace(spec, over=_late(spec.over)))
+    s = shot("hf_couture", fames=fames, cache=False)
+    assert s["png"] == plat and not hasattr(s["cv"], "ground")
+
+
+def test_import_failure_is_logged_once(monkeypatch, caplog):
+    """report_diamond 包导不进来：图照出（和开关关着逐字节相同），整个进程只记一条 warning——不是每枚胶囊一条（REVIEW3 9.4）。"""
+    import seamstress
+    fames = ["hf_couture", "hf_red_thread", "hf_lighthouse", "hf_twin_souls", None]
+    ref = shot("hf_couture", fames=fames, on=False)["png"]
+    monkeypatch.setattr(charts, "_DIAMOND_PKG", [])
+    monkeypatch.delattr(seamstress, "report_diamond")
+    monkeypatch.setitem(sys.modules, "seamstress.report_diamond", None)
+    caplog.set_level("WARNING", logger=charts.log.name)
+    for _ in range(2):
+        png, _info, _rows = H.render(rep_of("win"), list(fames), "zh", "", True, "wide", None, dict(H.DIMS))
+        assert png == ref
+    assert charts._DIAMOND_PKG == [None]
+    assert len([r for r in caplog.records if r.levelname == "WARNING"]) == 1
+
+
+def test_text_on_uses_this_threads_fonts():
+    """动图帧在雷达线程池里画：帧里写字用当前线程自己的字体对象，不碰主线程画布上的那一份（REVIEW3 9.5-2）；字一样。"""
+    import threading
+    s = shot("hf_couture")
+    cv = s["cv"]
+    assert core.type_here(cv.k)._fonts is cv.ty._fonts          # 主线程：同一份缓存
+    got = {}
+
+    def work():
+        ty = core.type_here(cv.k)
+        im = Image.new("RGBA", (120, 120), (0, 0, 0, 255))
+        core.text_on(im, cv, (0, 0), 10, 10, "3", 9, (255, 255, 255))
+        got.update(ty=ty, im=im)
+    t = threading.Thread(target=work)
+    t.start()
+    t.join()
+    assert got["ty"]._fonts is not cv.ty._fonts and got["ty"] is not core.type_here(cv.k)
+    here = Image.new("RGBA", (120, 120), (0, 0, 0, 255))
+    core.text_on(here, cv, (0, 0), 10, 10, "3", 9, (255, 255, 255))
+    assert here.tobytes() == got["im"].tobytes() and here.getbbox() and here.convert("L").getextrema()[1] > 200
 
 
 def test_states_are_declared():

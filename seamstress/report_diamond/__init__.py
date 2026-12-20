@@ -3,15 +3,19 @@
 一张卡分成几个区：页眉（Z1）、称号名牌（Z2）、主角行（Z3）、左页边（Z4）、其余排名行（Z5）、右栏（Z6）、卡底（Z7）、
 外框（Z8）、数据区底色（Z9）。铂金只动 Z1 的接缝、Z2 的胶囊冲孔和 Z4 的一条窄边带；钻石把 Z1–Z4、Z7–Z9 都重裁，
 主角行是称号自己的版式模块。charts / report_skin 只调本文件里的入口；每个称号的画法在同目录各自的文件里，登记在
-CANVAS（钻石）和 PLATINUM（铂金基座的两个家族件）——加一个称号 = 加一个文件 + title_visual 里一行。
+CANVAS（钻石）和 PLATINUM（铂金基座的两个家族件）——加一个钻石称号 = 加一个 <称号 id>.py（里面一个 TITLE）+
+title_visual.DIAMOND 里一行；本文件里不出现任何称号的名字。
 
 开关：ENABLED（默认关）。关着时本包的任何画法都不进出图，和 main 逐字节相同（tests/test_report_diamond.py）。
 范围：只有 Discord 横版整卡（维度条版、带结果字标、非斗魂）；竖版、本机小窗、斗魂仍是原来的画法。
 """
 from __future__ import annotations
 
+import importlib
+
 from .. import charts
 from .. import report_skin as RS
+from .. import title_visual as V
 from . import art, core
 from .core import (DEEP, FRAME, FW, GOLD, GOLD_NEAR, H0, LANE, LANE_X, METAL, PANEL_X, SIG, WHITE, Layer, Moment, Path,  # noqa: F401
                    delta_e, gold_like, grey, ground_base, metal, moment, row_colors, suspended)
@@ -24,10 +28,11 @@ def enabled() -> bool:
     return bool(ENABLED) and not core._SUSPEND.get()
 
 
-from . import hf_couture, hf_dragon_robe, hf_twin_souls, metric, platinum  # noqa: E402, F401
+from . import metric, platinum  # noqa: E402, F401
 
-# 钻石画布的注册表：称号 id → core.Title。PILOT = 现在画钻石画布的称号（其余钻石仍按铂金画法）
-CANVAS = {m.TITLE.tid: m.TITLE for m in (hf_couture, hf_twin_souls, hf_dragon_robe)}
+# 钻石画布的注册表：称号 id → core.Title。登记只有一处：title_visual.DIAMOND 里有一行的称号，画法在同目录的 <称号 id>.py
+# （模块里的 TITLE）；那个文件导不进来 = 整个包导不进来（调用方按铂金画法出图）。PILOT = 现在画钻石画布的称号
+CANVAS = {tid: importlib.import_module(f"{__name__}.{tid}").TITLE for tid in V.DIAMOND}
 PILOT = tuple(CANVAS)
 # 铂金基座：称号 id → platinum.Base（两个家族件：胶囊冲孔 + 左页边的家族边带）
 PLATINUM = platinum.BASE
@@ -290,7 +295,11 @@ def row_deco(cv, slot: dict, mode: str, lose: bool) -> None:
     tok = RS.tokens(tid, lose)
     if owns_canvas(cv, r):
         cv.hero_slot = slot
-        spec.over(cv, slot, tok, lose)
+        try:
+            spec.over(cv, slot, tok, lose)
+        except Exception:
+            cv.canvas_broken = True                  # 主角行没画成 = 这张画布不成立：canvas() 时整张卡走退路
+            raise
         core.redraw(cv)
         return
     m2 = "quiet" if mode == "quiet" else ("full" if lane_free(cv, r) else "nolane")
@@ -308,6 +317,8 @@ def canvas(cv, w: float, h: float, cut: float, tid: str, tok: dict, lose: bool) 
     """钻石画布在卡定高之后画的全部（report_skin.Skin.frame）：页眉布纹 → 称号的页眉构造（D1：下沿轮廓、落进数据区的
     那一处）→ 称号名牌 → 指名金属的外框 → 称号的贯穿线 / 主角行组合 / 卡底（Title.build，返回瞬间的画法）。"""
     spec = CANVAS[tid]
+    if getattr(cv, "canvas_broken", False):
+        raise RuntimeError("钻石画布的主角行没画成，整张卡按退路重画")
     RS._weave(cv, tid, lose)
     spec.header(cv, w, h, tok, lose)
     core.redraw(cv)
@@ -349,7 +360,3 @@ def finish(cv, w: float, h: float) -> None:
             return rows[who](p, scale)
         return main(kind, p, scale)
     cv.sig = moment(tid, patches, main=bool(main), rows=tuple(sorted(rows)))
-
-
-def partner_row(rows: list, own: dict) -> dict | None:
-    return hf_twin_souls.partner_row(rows, own)

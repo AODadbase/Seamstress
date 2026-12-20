@@ -1255,10 +1255,11 @@ def _motion_gif(cv: "_Cv", budget: int = MAX_BYTES):
     超过 budget：不一档一档重编码，而是按第 0 档的逐帧字节估出每一档的大小，直接跳到第一个估计放得下的档；
     估错了（仍超）→ 第 3 次编码固定用最省的一档。最坏 3 次编码（第 0 档 → 估算档 → 最省档），
     都超 → None（调用方发静态 PNG）。→ (gif bytes | None, {"frames", "loop_ms", "scale", "plan", "bytes", "encodes"})。
-    钻石画布（cv.sig）：前面多几档「只减标志性瞬间」（瞬间 + 呼应 → 只有瞬间 → 不播），这几档试完才轮到上面的档；
-    最坏多 2 次编码。info 另带 "sig"（主瞬间播了几帧，0 = 没播）、"echo"、"tr"（雷达过渡帧数）；瞬间的某一帧画不出来 →
-    这张卡不播瞬间，其余照常（"sig_error" = True）。budget ≥ cv.sig.rich_at 时最前面再多一档更密的（PM 12-19：只用来量
-    2 MB 能换来什么，线上预算仍是 MAX_BYTES）。"""
+    钻石画布（cv.sig）：前面多几档「只减标志性瞬间」（report_diamond.core.SIG["tiers"]：瞬间 + 呼应 → 只有瞬间 → 瞬间的帧数
+    再减两次、时长不变 → 不播），这几档试完才轮到上面的档；这几档里最多实际编 2 次（按估计挑一档，仍超就直接试「不播」），
+    所以带瞬间的卡最坏 5 次编码。info 另带 "sig"（主瞬间播了几帧，0 = 没播）、"echo"、"tr"（雷达过渡帧数）；瞬间的某一帧
+    画不出来 → 这张卡不播瞬间，其余照常（"sig_error" = True）。budget ≥ cv.sig.rich_at（1.5 MB）时最前面再多一档更密的
+    （SIG["rich"]；只用来量放宽预算能换来什么，线上预算仍是 MAX_BYTES = 1 MB）。"""
     from PIL import Image
     mk, out = getattr(cv, "mark", None), getattr(cv, "out", None)
     rd = getattr(cv, "radar", None)
@@ -1694,7 +1695,9 @@ def _rows_rift(cv: _Cv, rows: list, y0: float, g: dict, lang: str, n_all: int = 
                 cap_x = max(cap_x, _left_ink(cv, qs[id(r)][1], r, lang, scope, title_r)[4] + g.get("cap_gap", CAP_GAP) + cap["left"])
     y = y0
     gap = g["gap"]
-    for r in rows:
+    again: list = []                                          # 钻石行装饰出错 → 这一行不带装饰重画一遍（_row_deco）
+    bare: set = set()
+    for r in _rows_redo(rows, again):
         cm, q = qs[id(r)]
         row, gap = q["row"], q["gap"]
         sm = q["sm"]                                          # 钻石主角行的名字大一号（唯一的字号例外，见 report_diamond）
@@ -1704,9 +1707,10 @@ def _rows_rift(cv: _Cv, rows: list, y0: float, g: dict, lang: str, n_all: int = 
         has_bars = bool(d and r["mine"] and r["scored"])      # 维度条版：评分缝线下面两列维度条，行随之变高（没计分的行不画、不加高）
         ddy, dpad = (q.get("dims_dy", d["dy"]), q.get("dims_pad", d["pad"])) if d else (0, 0)
         full = q["y_seam"] + ddy + dims_height(d) + dpad if has_bars else row
-        deco = (g.get("deco") or {}).get(id(r)) if r["scored"] else None
+        deco = (g.get("deco") or {}).get(id(r)) if r["scored"] and id(r) not in bare else None
         dface = None
         if deco:                                              # 钻石行：字底下的构造（铭牌 / 垫板 / 名字的底托）。之后这一行按它的面色预混
+            mark0 = _row_mark(cv)
             under = _row_under(cv, {"row": r, "box": (g["rank_cx"] - 12, y, g["score_r"], y + full), "info": (y, y + row),
                                     "rank_cx": g["rank_cx"], "strip": g.get("strip") or (g["name_x"], g["name_x"]), "q": q,
                                     "y": y, "full": full, "three": bool(cm), "lang": lang, "title_r": title_r, "cap_x": cap_x,
@@ -1786,8 +1790,12 @@ def _rows_rift(cv: _Cv, rows: list, y0: float, g: dict, lang: str, n_all: int = 
                                  # ③ 期第 3 轮：这一行实际用的版式（钻石主角行是另一套）、行顶 / 行高、有没有短评、名字的字号
                                  "q": q, "y": y, "full": full, "three": bool(cm), "name_u": sm, "name_x": nx, "first": first,
                                  "lang": lang})
-            if deco:                                          # 钻石行装饰 / 主角行的名次组合（出错只退这一行）
-                _row_deco(cv, cv.row_slots[-1], deco, g["capsule"]["lose"])
+            if deco and not _row_deco(cv, cv.row_slots[-1], deco, g["capsule"]["lose"]):
+                _row_rewind(cv, mark0)                        # 行装饰出错：这一行已经退回到画它之前，不带装饰再画一遍
+                bare.add(id(r))
+                again.append(r)
+                cv.face = face0
+                continue
         cv.face = face0
         y += full + gap
     if slot is not None and rows:   # 斗魂我方块的竖条：本机薰衣草（「我」的颜色）；发到 Discord 改中性银（见 _card_wide）
@@ -2545,11 +2553,29 @@ def _row_hero(cv, r: dict, q: dict, three: bool, g: dict, lang: str) -> dict | N
         return None
 
 
+_DIAMOND_PKG: list = []            # [report_diamond 包 | None]：这个进程里只导入一次
+
+
+def _diamond_pkg():
+    """report_diamond 包。导不进来 → None，并且只记一次 warning：开关关着时每张带名人堂胶囊的横版卡、每枚胶囊都会
+    问到这里（_row_plan、report_skin._pilot / _base），不能每问一次重试一遍导入、刷一条带堆栈的日志（REVIEW3 9.4）。"""
+    if not _DIAMOND_PKG:
+        try:
+            from . import report_diamond
+            _DIAMOND_PKG.append(report_diamond)
+        except Exception:
+            log.warning("钻石 / 铂金基座模块（report_diamond）导不进来，这个进程里的卡都按原来的画法出图", exc_info=True)
+            _DIAMOND_PKG.append(None)
+    return _DIAMOND_PKG[0]
+
+
 def _row_plan(rows: list) -> dict:
-    """哪些行带钻石行装饰（report_diamond.row_plan）；出错 → 都不带。"""
+    """哪些行带钻石行装饰（report_diamond.row_plan）；出错 / 包导不进来 → 都不带。"""
+    pkg = _diamond_pkg()
+    if pkg is None:
+        return {}
     try:
-        from . import report_diamond
-        return report_diamond.row_plan(rows)
+        return pkg.row_plan(rows)
     except Exception:
         log.warning("行装饰排布出错，这张卡不画行装饰", exc_info=True)
         return {}
@@ -2557,8 +2583,10 @@ def _row_plan(rows: list) -> dict:
 
 def _row_under(cv, slot: dict, mode: str, lose: bool):
     """钻石画布主人那一行字底下的构造（report_diamond.row_under；在画这一行的字之前调）。返回这一行的面色，不画 → None；
-    出错 → 把它画过的那一块回滚，这一行照默认画。"""
+    出错 → 把它画过的那一块回滚，这一行照默认画。画之前的那一块留在 cv.row_keep 上：之后这一行的行装饰出错时，
+    _row_deco 用它把整行（带左页边、名字底托）退回到画这一行之前。"""
     from PIL import ImageDraw
+    cv.row_keep = None
     try:
         from . import report_diamond
         box = report_diamond.under_box(cv, slot)
@@ -2570,6 +2598,7 @@ def _row_under(cv, slot: dict, mode: str, lose: bool):
     k = cv.k
     px = (max(0, math.floor(box[0] * k)), max(0, math.floor(box[1] * k)), math.ceil(box[2] * k), math.ceil(box[3] * k))
     keep = cv.img.crop(px)
+    cv.row_keep = (slot["row"], px, keep)
     try:
         return report_diamond.row_under(cv, slot, mode, lose)
     except Exception:
@@ -2579,22 +2608,55 @@ def _row_under(cv, slot: dict, mode: str, lose: bool):
         return None
 
 
+_ROW_LISTS = ("row_slots", "cap_boxes", "gif_flat", "under_refs", "row_fx")     # 画一行时会往画布上记东西的几张表
+
+
+def _rows_redo(rows: list, again: list):
+    """按顺序给出每一行；调用方往 again 里放了东西 → 同一行再给一遍（钻石行装饰出错后，这一行不带装饰重画）。"""
+    for r in rows:
+        yield r
+        while again:
+            again.clear()
+            yield r
+
+
+def _row_mark(cv) -> tuple:
+    """画一行之前记下画布上的账（短评行数、几张表各有多长）；这一行要重画时 _row_rewind 退回到这里。"""
+    return cv.cm_rows, {n: len(getattr(cv, n)) for n in _ROW_LISTS if isinstance(getattr(cv, n, None), list)}
+
+
+def _row_rewind(cv, mark: tuple) -> None:
+    cv.cm_rows = mark[0]
+    for n in _ROW_LISTS:
+        got = getattr(cv, n, None)
+        if isinstance(got, list):
+            del got[mark[1].get(n, 0):]
+
+
 def _row_deco(cv, slot: dict, mode: str, lose: bool) -> bool:
-    """画一行的钻石行装饰；出错 → 只把这一行回滚成没有装饰的样子（别的行照常）。"""
+    """画一行的钻石行装饰。返回 True = 这一行画完了；False = 装饰出错，这一行整个退回到画它之前的样子（_row_under 存下的
+    那一块：带左页边，名字底托也一起退掉），调用方把这一行不带装饰重画一遍（别的行照常）。
+    主角行的组合出错：report_diamond 把这张画布记成画坏了，Skin.frame 时整张卡走退路（铂金画法重画），这里不用回滚。
+    没有行底那一块（under_box 没给出范围，底托也就没画）：只退装饰自己，范围带上左页边。"""
     from PIL import ImageDraw
-    k = cv.k
-    x0, y0, x1, y1 = slot["box"]
-    box = (max(0, math.floor(x0 * k) - 1), max(0, math.floor(y0 * k) - 1), math.ceil(x1 * k) + 1, math.ceil(y1 * k) + 1)
-    keep = cv.img.crop(box)
+    keep = getattr(cv, "row_keep", None)
+    whole = bool(keep and keep[0] is slot["row"])
+    if not whole:
+        k = cv.k
+        x0, y0, x1, y1 = slot["box"]
+        px = (max(0, math.floor((x0 - 14) * k)), max(0, math.floor((y0 - 2) * k)), math.ceil((x1 + 2) * k), math.ceil((y1 + 2) * k))
+        keep = (slot["row"], px, cv.img.crop(px))
     try:
         from . import report_diamond
         report_diamond.row_deco(cv, slot, mode, lose)
         return True
     except Exception:
         log.warning("行装饰出错，这一行按默认画", exc_info=True)
-        cv.img.paste(keep, box[:2])
+        if getattr(cv, "canvas_broken", False):
+            return True
+        cv.img.paste(keep[2], keep[1][:2])
         cv.d = ImageDraw.Draw(cv.img)
-        return False
+        return not whole
 
 
 CAP_GAP = 3            # 名人堂胶囊左缘离名字 / 英雄墨迹的最小距离（u）

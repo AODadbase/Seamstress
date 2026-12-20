@@ -8,6 +8,7 @@ import contextlib
 import contextvars
 import dataclasses
 import math
+import threading
 from typing import Callable
 
 from .. import charts, title_visual as V
@@ -691,10 +692,22 @@ def ink_span(cv, s: str, u: float, font: str = "sans", weight: int = 400) -> tup
 
 def text_on(im, cv, origin: tuple, x: float, y: float, s: str, u: float, fill: tuple, font: str = "num", weight: int = 600,
             anchor: str = "m") -> None:
-    """在一小块图（左上角 = 卡上的 origin u）上写字（动图帧里跟着构造一起动的名次数字）。"""
+    """在一小块图（左上角 = 卡上的 origin u）上写字（动图帧里跟着构造一起动的名次数字）。动图帧是雷达线程池并行画的，
+    所以不用 cv.ty（那是主线程的字体对象）：每个线程用自己的一份（type_here）。"""
     from PIL import ImageDraw
     with own_text():
-        cv.ty.draw(ImageDraw.Draw(im), x - origin[0], y - origin[1], s, u, fill, font, weight, anchor)
+        type_here(cv.k).draw(ImageDraw.Draw(im), x - origin[0], y - origin[1], s, u, fill, font, weight, anchor)
+
+
+_TYPE_TL = threading.local()
+
+
+def type_here(k: float):
+    """当前线程自己的排字对象（charts._Type：字体对象按线程各一份，FreeType 的 face 不保证线程安全）。"""
+    got = _TYPE_TL.__dict__
+    if k not in got:
+        got[k] = charts._Type(k)
+    return got[k]
 
 
 def name_chip(cv, slot: dict, tok: dict, kind: str) -> tuple:
