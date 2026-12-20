@@ -1819,7 +1819,25 @@ const SKIP = {
     if (!m || (window.NAV && NAV.page !== 'music') || m.closest('[hidden],[inert]')) return null;
     return [...m.querySelectorAll(LAYER.FOCUSABLE)].find(x => x.getClientRects().length && !x.closest('[hidden],[inert]')) || null;
   },
-  sync() { const a = document.getElementById('skip-play'), off = !SKIP.target(); if (a && a.hidden !== off) a.hidden = off; },   // 只在变了时写（自己的 hidden 也在观察范围里）
+  sync() { const a = document.getElementById('skip-play'), off = !SKIP.target(); if (a && a.hidden !== off) a.hidden = off; },   // 只在变了时写
+  q: 0,
+  later() { if (!SKIP.q) SKIP.q = requestAnimationFrame(() => { SKIP.q = 0; SKIP.sync(); }); },
+  // 观察范围收窄（PM 留给 D1/D2：原来挂在整个 body 子树上，放歌时页面任何增删都会排一次 sync）：
+  // 只看播放器自己子树里的 hidden / inert，加上它每一层祖先自身的 hidden / inert（场景管理、针织成就等层就是把这些祖先 inert 掉）。
+  // 切页走 nav:change，跨 1100 走 resize；播放器建好时 music.js 调 SKIP.watch()。空闲时什么都不做。
+  mo: null, el: null,
+  watch() {
+    const m = document.getElementById('mstrip');
+    if (!m || m === SKIP.el) return;
+    if (SKIP.mo) SKIP.mo.disconnect();
+    SKIP.el = m;
+    // 只认真变了的：music.js 每次渲染会把已经 hidden 的节点再设一次 hidden（同值也会产生记录），这种不排 sync
+    const mo = SKIP.mo = new MutationObserver(rs => { if (rs.some(r => r.oldValue !== r.target.getAttribute(r.attributeName))) SKIP.later(); });
+    const o = {attributes: true, attributeOldValue: true, attributeFilter: ['hidden', 'inert']};
+    mo.observe(m, Object.assign({subtree: true}, o));
+    for (let e = m.parentElement; e && e !== document.documentElement; e = e.parentElement) mo.observe(e, o);
+    SKIP.later();
+  },
 };
 window.SKIP = SKIP;
 (() => {
@@ -1827,12 +1845,10 @@ window.SKIP = SKIP;
   a.addEventListener('click', e => {
     const t = SKIP.target(); if (t) t.focus(); else SKIP.sync();
   });
-  let q = 0;
-  const later = () => { if (!q) q = requestAnimationFrame(() => { q = 0; SKIP.sync(); }); };
-  new MutationObserver(later).observe(document.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'inert']});
-  document.addEventListener('nav:change', later);
-  addEventListener('resize', later);                      // 跨 1100：右栏 ⇄ 底栏
-  later();
+  document.addEventListener('nav:change', SKIP.later);
+  addEventListener('resize', SKIP.later);                 // 跨 1100：右栏 ⇄ 底栏
+  SKIP.watch();
+  SKIP.later();
 })();
 const tarotUnder = () => [document.querySelector('header'), $('#upd'), $('#screens'), $('#footer')];
 let tFrom = null;
