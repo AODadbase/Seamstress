@@ -145,8 +145,9 @@ def _sized(rp: dict | None) -> tuple[int, int]:
 class Overlay(MiniWindow):
     """赛后战报小窗（R-007 PR D1 起继承 miniwin.MiniWindow：建窗口 / 退场兜底销毁 / 立即隐藏 / evaluate_js / 位置记忆 / 原生属性在基类；
     这里只留倒计时、悬停暂停、预览和页面状态）。位置键名仍是 overlay_x / overlay_y，不透明度仍是 overlay_opacity（老用户设置照读）。
-    默认位置不变：没记过位置 → pywebview 居中；记住的位置用整屏（不扣任务栏）夹回、不留边——行为和 2.2.4 一样，唯一的改进是
-    记住的位置在已断开的屏上时，改按 miniwin.place 落到现存的屏里（原来夹进 screens[0]）。贴客户端 / 右下默认留给 D2 定。"""
+    位置和 origin/main（2.3.x）完全一样（CHECK-1 第 8 项，QA 低-6 / 低-7）：没记过位置 → pywebview 居中；记住的位置 → 找包含左上角的屏，
+    找不到就用 webview.screens[0]，夹进那块屏（整屏、不留边）；取不到屏就照用记住的坐标（_place 覆盖基类）。Mac 上不传 screen=、
+    moved 事件的 x / y 原样存（MAC_GLOBAL_XY = False），老用户存在副屏上的 overlay_x / _y 升级后不会跳。贴客户端 / 右下默认留给 D2 定。"""
 
     KEY = "overlay"
     TITLE = "Seamstress Report"
@@ -156,6 +157,7 @@ class Overlay(MiniWindow):
     ANCHOR_CLIENT = False
     WORK_AREA = False
     OPACITY_SETTING = True
+    MAC_GLOBAL_XY = False
     CLOSE_JS = "ovClose"
     LOG_NAME = "赛后小窗"
 
@@ -260,6 +262,26 @@ class Overlay(MiniWindow):
             w, h = self.size
             log.info("赛后小窗已显示（%d×%d，%d 秒后关闭）", w, h, self.total)
         return ok
+
+    def _place(self, w: int, h: int) -> tuple[int | None, int | None]:
+        """记住的左上角；夹在屏幕里（宽窗口放在右边时，下一次别出屏）。逐字沿用 2.3.x 的算法（屏 = webview.screens 原样）。"""
+        p = self.remembered()
+        if p is None:
+            return None, None
+        x, y = p
+        try:
+            if self.screens_fn is not None:
+                scr = [(s.x, s.y, s.w, s.h) for s in self.screens_fn() or []]
+            else:
+                import webview
+                scr = [(s.x, s.y, s.width, s.height) for s in (webview.screens or [])]
+            box = next((s for s in scr if s[0] <= x < s[0] + s[2] and s[1] <= y < s[1] + s[3]), scr[0] if scr else None)
+            if box is not None:
+                x = max(box[0], min(x, box[0] + box[2] - w))
+                y = max(box[1], min(y, box[1] + box[3] - h))
+        except Exception:
+            log.debug("读取屏幕大小失败", exc_info=True)
+        return x, y
 
     def _reload(self) -> None:
         self._js("window.ovReload && window.ovReload()")

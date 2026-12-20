@@ -202,3 +202,10 @@ def test_platform_smoke():
     assert c is None or (isinstance(c, Rect) and c.ok())
     assert M.win_scale() >= 1.0 or sys.platform != "win32"
     assert isinstance(M.webview_screens(), list)
+
+
+def test_fullscreen_client_on_a_secondary_screen_uses_that_screen():
+    """QA 低-8：客户端全屏在副屏上 → 小窗落在副屏的角上（用户正在看的屏），不是主屏。"""
+    right = Rect(1920, 0, 1920, 1080)
+    assert M.place(W, H, [FHD, right], Rect(1920, 0, 1920, 1080)) == (1920 + 1920 - W - 8, 8)
+    assert M.place(W, H, [FHD, right], Rect(-32000, -32000, 160, 28)) == (1608, 8)   # 最小化：仍是主屏
