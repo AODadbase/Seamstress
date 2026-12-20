@@ -374,17 +374,63 @@ def test_structure_metric_every_state(tid, state):
     assert m["share"] >= metric.NEED["share"] and m["hero_ratio"] >= metric.NEED["hero"], m
 
 
+PLAT_SHARE = (1.0, 3.0)    # 铂金左页边那一条的遮罩灰度占比（%）：第 3 轮是 0.06 / 0.61（盲测里看不见），上限是 PM 定的 3 %
+
+
 def test_structure_metric_platinum_families_separable():
-    """铂金的两个家族：遮住页眉和胶囊之后，各自和默认卡分得开、彼此也分得开（差异像素落在左页边）。"""
-    d, a, b = shot(None), shot("hf_red_thread"), shot("hf_lighthouse")
-    ma = metric.of_canvas(canvas_rgb(a), a["cv"], canvas_rgb(d), d["cv"])
-    mb = metric.of_canvas(canvas_rgb(b), b["cv"], canvas_rgb(d), d["cv"])
-    mab = metric.of_canvas(canvas_rgb(a), a["cv"], canvas_rgb(b), b["cv"])
-    assert ma["pixels"] >= 40 and mb["share"] >= .4 and mab["share"] >= .4, (ma, mb, mab)
-    for m in (ma, mb):
-        box = m["mask"].getbbox()
-        assert box[2] <= 20 * metric.WIDTH / 550                          # 都在左页边（x < 20u）
-    assert mb["share"] < 3.0 < min(_d4(t)["share"] for t in DIAMOND)       # 铂金远在钻石的门槛之下（两档拉得开）
+    """铂金的两个家族：遮住页眉和胶囊之后，各自和默认卡分得开、彼此也分得开（差异像素落在左页边）；胜负都量。"""
+    for rep in ("win", "lose"):
+        d, a, b = shot(None, rep), shot("hf_red_thread", rep), shot("hf_lighthouse", rep)
+        ma = metric.of_canvas(canvas_rgb(a), a["cv"], canvas_rgb(d), d["cv"])
+        mb = metric.of_canvas(canvas_rgb(b), b["cv"], canvas_rgb(d), d["cv"])
+        mab = metric.of_canvas(canvas_rgb(a), a["cv"], canvas_rgb(b), b["cv"])
+        assert PLAT_SHARE[0] <= ma["share"] <= PLAT_SHARE[1] and PLAT_SHARE[0] <= mb["share"] <= PLAT_SHARE[1], (ma, mb)
+        assert mab["share"] >= .8, mab
+        for m in (ma, mb):
+            box = m["mask"].getbbox()
+            assert box[2] <= 20 * metric.WIDTH / 550                      # 都在左页边（x < 20u）
+        if rep == "win":
+            assert max(ma["share"], mb["share"]) < 3.0 < min(_d4(t)["share"] for t in DIAMOND)      # 铂金远在钻石的门槛之下
+
+
+@pytest.mark.parametrize("tid", PLAT)
+@pytest.mark.parametrize("rep", ["win", "lose"])
+def test_platinum_strip_reads_by_value(tid, rep):
+    """左页边那一条靠明度读得出（盲测：三个人在 570 px 的遮罩灰度图里都没看出第 3 轮的绗缝带）：缩到 570 px、转灰度，
+    它那几列的平均灰度比卡底亮 ≥ 30 级、连着 ≥ 5 列；缩到 291 px 仍有 ≥ 2 列亮 ≥ 24 级。并且守着 PM 给它的框：
+    宽 6–10u、整条在左页边（右缘 ≤ platinum.LANE_R）、不加卡高、带子自己有明暗（不是一块平涂）。"""
+    s, d = shot(tid, rep), shot(None, rep)
+    assert s["info"]["h"] == d["info"]["h"]
+    x0, y0, x1, y1 = s["cv"].plat["strip"]
+    assert 6.0 <= x1 - x0 <= 10.0 and x1 <= platinum.LANE_R and x0 >= RS.METAL["w"]
+    im = Image.open(io.BytesIO(s["png"])).convert("RGB")
+    ground = round(core.grey(NAVY))
+    for width, need, cols in ((570, 30, 5), (291, 24, 2)):
+        g = im.resize((width, round(im.height * width / im.width)), Image.LANCZOS).convert("L")
+        k = width / 550
+        band = g.crop((0, round((y0 + 20) * k), round(20 * k), round((y1 - 20) * k)))
+        means = [sum(band.crop((x, 0, x + 1, band.height)).tobytes()) / band.height for x in range(round(4 * k), band.width)]
+        run = best = 0
+        for m in means:
+            run = run + 1 if m - ground >= need else 0
+            best = max(best, run)
+        assert best >= cols, (width, [round(m - ground) for m in means])
+    strip = im.crop((round((x0 + .5) * 3), round((y0 + 30) * 3), round((x1 - .5) * 3), round((y0 + 130) * 3))).convert("L")
+    lo, hi = strip.getextrema()
+    assert hi - lo >= 90                                                   # 带子里有明有暗（线迹 / 缝线 / 钉），不是一块平涂
+
+
+def test_platinum_strips_are_two_different_things():
+    """同是左页边的一条，两个家族形态不同：誓约是一条窄缎带、一道平针、主人那一行一道打结针；烽火是更宽的绗缝带。
+    誓约的线不碰任何一行的字和评分条：打结针整枚在左页边里，离主人那一行的名次数字 ≥ 4u。"""
+    a, b = shot("hf_red_thread")["cv"], shot("hf_lighthouse")["cv"]
+    wa, wb = (c.plat["strip"][2] - c.plat["strip"][0] for c in (a, b))
+    assert wb - wa >= 1.5
+    tx0, ty0, tx1, ty1 = a.plat["tack"]
+    own = a.row_slots[0]
+    assert a.plat["owner"] is own["row"] and own["y"] < ty0 and ty1 < own["y"] + own["q"]["y_seam"] - 6      # 在主人那一行，离评分条远
+    assert tx1 <= platinum.LANE_R and tx1 <= own["rank_cx"] - 4 - 6       # 名次数字（15u 字，半宽 ≈ 4u）左边再留 ≥ 6u
+    assert a.plat["strip"][3] > a.row_slots[-1]["box"][3]                  # 缎带是整卡高的一条边（不是只到第一行的挂件）
 
 
 # ---------------------------------------------------------------- 装饰离字 ≥ 1u、零压字
@@ -611,16 +657,16 @@ def test_hero_line_spacing_follows_the_name_size():
 
 @pytest.mark.parametrize("tid", DIAMOND)
 def test_row_marker_gives_way_to_the_platinum_strip(tid):
-    """TEST3 缺陷 1：烽火第一名时左页边整卡高是它的绗缝带——别的行上钻石持有者的小组合不再画在页边（原来被布带盖掉一半）。
-    誓约第一名（线只到第一行）时照常画。"""
-    s = shot(None, fames=["hf_lighthouse", tid, None, None, None])
-    assert s["cv"].row_slots[1]["deco"]["mode"] == "nolane"
-    strip = s["cv"].plat["strip"]
-    plain = shot(None, fames=["hf_lighthouse", None, None, None, None])
-    k = s["cv"].k
-    lane = tuple(round(v * k) for v in (0, s["cv"].row_slots[1]["y"] - 2, strip[2] + 6, s["cv"].row_slots[1]["y"] + 40))
-    assert ImageChops.difference(canvas_rgb(s).crop(lane), canvas_rgb(plain).crop(lane)).getbbox() is None
-    assert shot(None, fames=["hf_red_thread", tid, None, None, None])["cv"].row_slots[1]["deco"]["mode"] == "full"
+    """TEST3 缺陷 1：铂金第一名时左页边整卡高是它的家族边带（烽火的绗缝带；第 5 轮起誓约的缎带也是整卡高）——别的行上
+    钻石持有者的小组合不再画在页边（原来被布带盖掉一半）。"""
+    for plat in PLAT:
+        s = shot(None, fames=[plat, tid, None, None, None])
+        assert s["cv"].row_slots[1]["deco"]["mode"] == "nolane"
+        strip = s["cv"].plat["strip"]
+        plain = shot(None, fames=[plat, None, None, None, None])
+        k = s["cv"].k
+        lane = tuple(round(v * k) for v in (0, s["cv"].row_slots[1]["y"] - 2, strip[2] + 3, s["cv"].row_slots[1]["y"] + 40))
+        assert ImageChops.difference(canvas_rgb(s).crop(lane), canvas_rgb(plain).crop(lane)).getbbox() is None
 
 
 # ---------------------------------------------------------------- 对比度、金色规则
@@ -814,10 +860,11 @@ def test_partner_rule():
     assert hf_twin_souls.ROPE["w"] >= 6 and hf_twin_souls.ROPE["turn"] >= 6
     other = shot(T, fames=[T, "hf_red_thread", None, None, None])
     assert other["cv"].rope["loop"] and not other["cv"].rope.get("knots")
-    # 同家族的界线：铂金 = 一根 ≤ 2u 的线，只到主人那一行；钻石 = ≥ 6u 的两股绳
+    # 同家族的界线：铂金 = 一道 ≤ 2u 的线迹缝在一条平的缎带上，待在左页边里、不变成评分条；钻石 = ≥ 6u 的两股绳，
+    # 从页眉拐下来变成主角行的评分条
     p = shot("hf_red_thread")["cv"]
-    lx, _ys, yb = p.plat["thread"]
-    assert platinum.THREAD["w"] <= 2.0 and yb <= p.row_slots[0]["box"][3] and yb < p.row_slots[1]["box"][1] - 20
+    assert platinum.RIBBON["stitch"][2] <= 2.0 and p.plat["strip"][2] <= platinum.LANE_R < p.row_slots[0]["bar"][0]
+    assert not hasattr(p, "rope") and not hasattr(p, "hero_slot")
 
 
 # ---------------------------------------------------------------- 字号例外、高度余量、退路
