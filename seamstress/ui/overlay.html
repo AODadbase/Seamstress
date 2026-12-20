@@ -12,33 +12,43 @@
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{background:transparent;overflow:hidden;height:100%;user-select:none;-webkit-user-select:none;cursor:default}
 body{font-family:var(--sans);color:var(--text)}
-/* 外框：一块底布，只剪右上一个角；描边 = 外层 --line-strong + 内层内缩 1px 的 --surface-3（两层 clip，visual-language §2.2） */
-.card{position:absolute;inset:0;opacity:0;
-  clip-path:polygon(0 0,calc(100% - var(--cut)) 0,100% var(--cut),100% 100%,0 100%);background:var(--line-strong)}
-.card::before{content:"";position:absolute;inset:1px;background:var(--surface-3);
-  clip-path:polygon(0 0,calc(100% - var(--cut) + .4px) 0,100% calc(var(--cut) - .4px),100% 100%,0 100%)}
-.card>*{position:relative}
-/* 头条 = 信息条：主角是那一格图 */
-.hd{height:var(--ov-head);display:flex;align-items:center;gap:8px;padding:0 8px 0 16px;position:relative}
-.res{font-size:var(--fs-lg);font-weight:700;letter-spacing:.04em;color:var(--text);flex:none}
+/* 外框（R-007 PR D2）：直角面板 + 1px --line-strong 描边，底 --surface-1-solid（与押注小窗同一做法；V4 小窗稿 §2）。
+   墨白下 --surface-1-solid 和墨白图的卡底同色，图和外框接成一块。透明度设置（0.4–1）照旧作用在整张卡上。 */
+.card{position:absolute;inset:0;opacity:0;background:var(--surface-1-solid);border:1px solid var(--line-strong);overflow:hidden}
+/* 蓝白：战报图还是格温深色版 → 整个小窗当「深蓝岛」（底 --bg-deep、字走 --bar-*，PM RULING-prD2 第 2 条）；战报线出浅色图后再改 */
+html[data-theme="blue-white"] .card{background:var(--bg-deep);border-color:var(--bar-line-strong);color:var(--bar-text)}
+/* 头条 = 信息条：主角是那一格图。左边距 15 + 描边 1 = 16 */
+.hd{height:var(--ov-head);display:flex;align-items:center;gap:8px;padding:0 4px 0 15px;position:relative}
+.res{font-size:var(--fs-lg);font-weight:var(--fw-semibold);color:var(--text);flex:none}
+:lang(zh) .res{letter-spacing:.08em}
+html[data-theme="blue-white"] .res{color:var(--bar-text)}
 .res.lose{color:var(--muted)}
+html[data-theme="blue-white"] .res.lose{color:var(--bar-muted)}
 .meta{font-size:var(--fs-sm);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+html[data-theme="blue-white"] .meta{color:var(--bar-muted)}
 .meta .n{font-family:var(--mono);font-variant-numeric:tabular-nums}
 .sp{flex:1}
-.left{font:var(--fs-sm)/1 var(--mono);font-variant-numeric:tabular-nums;color:var(--muted);flex:none;min-width:3.2em;text-align:right}
+.left{font-size:var(--fs-sm);font-family:var(--mono);font-variant-numeric:tabular-nums;color:var(--muted);flex:none;min-width:3.2em;text-align:right}
+html[data-theme="blue-white"] .left{color:var(--bar-muted)}
 .left.held{color:var(--text-2)}
+html[data-theme="blue-white"] .left.held{color:var(--bar-text-2)}
 .x{width:24px;height:24px;flex:none;display:grid;place-items:center;border:0;border-radius:var(--r-sm);background:transparent;
   color:var(--text-2);cursor:pointer;transition:background-color var(--d-fast) var(--ease-out),transform var(--d-instant) var(--ease-out)}
+html[data-theme="blue-white"] .x{color:var(--bar-text-2)}
 .x:hover{background:var(--surface-2)}
+html[data-theme="blue-white"] .x:hover{background:var(--bar-surface-2)}
 .x:active{transform:scale(.97)}
 .x:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:1px}
+html[data-theme="blue-white"] .x:focus-visible{outline-color:var(--bar-gwen-hi)}
 .x svg{width:12px;height:12px;stroke:currentColor;stroke-width:1.5;stroke-linecap:round}
 /* 倒计时 = 头条底边一根银色平针，整根匀速往左抽走（只动 transform / opacity）。
    针脚用 SVG stroke-dasharray 画（渐变条纹在 DPR 1.25 下会糊成 ||||）；整数像素的针距 3 / 3 */
-.thread{position:absolute;left:16px;right:16px;bottom:0;height:2px;overflow:hidden;opacity:0}
+.thread{position:absolute;left:15px;right:15px;bottom:0;height:2px;overflow:hidden;opacity:0}
 .thread svg{position:absolute;left:0;top:0;width:100%;height:2px;display:block;overflow:visible}
 .thread line{stroke:var(--silver);stroke-width:2;stroke-dasharray:3 3;shape-rendering:crispEdges}
-.body{display:flex;gap:var(--ov-pad);padding:0 var(--ov-pad) var(--ov-pad)}
+html[data-theme="blue-white"] .thread line{stroke:var(--bar-text-2)}
+/* 图格：左 7 + 图 420 + 右 7（描边占掉 --ov-pad 的 1px） */
+.body{display:flex;padding:0 calc(var(--ov-pad) - 1px)}
 .fig{width:var(--ov-img-w);height:var(--ov-img-h);flex:none;opacity:0;position:relative}
 .fig img{display:block;-webkit-user-drag:none}
 /* 一格：排名整卡 / 八维雷达卡 / 走势叠在一起，切换只改 opacity（--d-fast）；三张比例不同 → contain 居中 */
@@ -46,18 +56,27 @@ body{font-family:var(--sans);color:var(--text)}
 .fig.one img.off{opacity:0;pointer-events:none}
 /* 切换：三个文字页签，选中 = --gwen-hi 下划线（skill §2.1 "选中下划线"） */
 .tabs{display:flex;gap:0;flex:none}
-.tab{height:24px;padding:0 6px;border:0;border-radius:var(--r-sm);background:transparent;color:var(--muted);font:var(--fs-sm)/24px var(--sans);
-  cursor:pointer;position:relative;transition:color var(--d-fast) var(--ease-out),background-color var(--d-fast) var(--ease-out)}
+.tab{height:24px;padding:0 6px;border:0;border-radius:var(--r-sm);background:transparent;color:var(--muted);font-family:var(--sans);font-size:var(--fs-sm);
+  white-space:nowrap;cursor:pointer;position:relative;transition:color var(--d-fast) var(--ease-out),background-color var(--d-fast) var(--ease-out)}
+html[data-theme="blue-white"] .tab{color:var(--bar-muted)}
 .tab:hover{color:var(--text-2);background:var(--surface-2)}
+html[data-theme="blue-white"] .tab:hover{color:var(--bar-text-2);background:var(--bar-surface-2)}
 .tab[aria-selected=true]{color:var(--text)}
+html[data-theme="blue-white"] .tab[aria-selected=true]{color:var(--bar-text)}
 .tab::after{content:"";position:absolute;left:6px;right:6px;bottom:1px;height:2px;background:var(--gwen-hi);
   transform:scaleX(0);transition:transform var(--d-fast) var(--ease-out)}
+html[data-theme="blue-white"] .tab::after{background:var(--bar-gwen-hi)}
 .tab[aria-selected=true]::after{transform:none}
 .tab:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:1px}
+html[data-theme="blue-white"] .tab:focus-visible{outline-color:var(--bar-gwen-hi)}
 /* 空状态（设置里"显示小窗"，还没有战报）：粉笔点线框 */
 .fig.ph{border:1px dashed var(--chalk);border-radius:var(--r-sm);display:grid;place-items:center}
-.fig.ph span{font:var(--fs-md)/1.4 var(--chalk-font);color:var(--chalk);padding:0 16px;text-align:center}
+html[data-theme="blue-white"] .fig.ph{border-color:var(--bar-muted)}
+.fig.ph span{font-size:var(--fs-md);font-family:var(--chalk-font);color:var(--chalk);padding:0 16px;text-align:center}
+html[data-theme="blue-white"] .fig.ph span{color:var(--bar-muted)}
 .card>.sr{position:absolute;left:0;top:0;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+/* off：一条全局规则（D1 同一做法），没有任何 > 0ms 的 CSS 过渡 / 动画 */
+html[data-motion="off"] *,html[data-motion="off"] ::before,html[data-motion="off"] ::after{transition:none!important;animation:none!important}
 </style>
 </head>
 <body>
@@ -223,6 +242,8 @@ window.ovClose = why => {
 };
 // 后端换了内容（同样大小的窗口重新显示）：整页重来
 window.ovReload = () => location.reload();
+// 测试钩子（浏览器测试 / 截图用；产品里不调用）
+window.__ov = {ready: () => entered};
 
 async function poll() {
   const s = await api('overlay_report', hover ? {hover: true} : {}).catch(() => null);   // 悬停要每秒续上（后端 3 秒不续就当移开）

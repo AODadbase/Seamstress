@@ -1,8 +1,8 @@
 {
  "_doc": "R-007 棘轮基线：只能降。冻结后全部为 0。 motion_ms（R-007 PR A 起计）= transition / animation 里的字面时长。",
  "font_size": 67,
- "font_weight": 22,
- "line_height": 155,
+ "font_weight": 21,
+ "line_height": 152,
  "radius": 131,
  "shadow": 123,
  "hex": 170,
