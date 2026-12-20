@@ -17,6 +17,7 @@ from seamstress import app, audio, netease
 def _fresh_netease(monkeypatch):
     monkeypatch.setattr(netease, "launched_by_us", None)
     monkeypatch.setattr(netease, "commanded", False)
+    monkeypatch.setattr(netease, "exiting", False)
 
 
 class _Backend:
@@ -129,24 +130,45 @@ def test_emergency_stop_when_audio_thread_did_not_finish(monkeypatch):
     assert quit == [1]
 
 
-def test_emergency_stop_presses_pause_for_commanded_player(monkeypatch):
+def _fake_volume_win(monkeypatch, sounding):
     pressed = []
     fake = types.ModuleType("seamstress.volume_win")
     fake.press_play_pause = lambda: pressed.append(1)
+    fake.ext_sounding_now = lambda general: sounding
     monkeypatch.setitem(__import__("sys").modules, "seamstress.volume_win", fake)
     monkeypatch.setattr(app.sys, "platform", "win32")
-    netease.commanded = True
+    return pressed
+
+
+def _emerg_app(pause_sent=False):
     a = app.App.__new__(app.App)
-    a.engine = types.SimpleNamespace(restored=False)
-    a._emergency_stop()
-    assert pressed == [1]
+    a.cfg = types.SimpleNamespace(general={})
+    a.engine = types.SimpleNamespace(restored=False, backend=types.SimpleNamespace(pause_sent=pause_sent))
+    return a
+
+
+@pytest.mark.parametrize("sounding,expect", [(True, [1]), (None, [1]), (False, [])])
+def test_emergency_pause_only_when_sounding_or_unknown(monkeypatch, sounding, expect):
+    """兜底不盲按：读到没声就不按（按了反而会开始放）；有声或读不到才按。"""
+    pressed = _fake_volume_win(monkeypatch, sounding)
+    netease.commanded = True
+    _emerg_app()._emergency_stop()
+    assert pressed == expect
+
+
+def test_emergency_does_not_press_again_after_audio_thread_paused(monkeypatch):
+    """音频线程已经按过暂停、只是还没来得及置 restored：兜底再按会切回播放。"""
+    pressed = _fake_volume_win(monkeypatch, True)
+    netease.commanded = True
+    _emerg_app(pause_sent=True)._emergency_stop()
+    assert pressed == []
 
 
 def test_no_emergency_when_audio_finished(monkeypatch):
     monkeypatch.setattr(netease, "quit_player", lambda: (_ for _ in ()).throw(AssertionError("不该再关")))
     netease.launched_by_us = True
-    a = app.App.__new__(app.App)
-    a.engine = types.SimpleNamespace(restored=True)
+    a = _emerg_app()
+    a.engine.restored = True
     a._emergency_stop()
 
 
@@ -202,3 +224,75 @@ def test_cloak_does_not_hold_lock_while_touching_window(monkeypatch, tmp_path):
     netease._cloak(12345)
     netease.forget_cloaked()
     assert held == [False, False]
+
+
+def test_no_cloak_after_exit_started(monkeypatch):
+    """退出开始后，换歌线程不能在恢复窗口之后又把网易云藏起来（记录已清空，就会一直看不见）。"""
+    monkeypatch.setattr(netease, "_cloak_api", lambda: (_ for _ in ()).throw(AssertionError("不该再隐身")))
+    monkeypatch.setattr(netease, "_start_cloak_watch", lambda: None)
+    netease.exiting = True
+    netease._cloak(12345)
+
+
+# ---------- 真实的 ext_pause_verified：用假音量表模拟网易云 ----------
+class _Player:
+    """假网易云：playing 时峰值 0.5；按暂停后 fade 秒内线性渐弱再静音；stuck=True 时媒体键不起作用。"""
+    def __init__(self, playing=True, fade=0.5, stuck=False):
+        self.playing, self.fade, self.stuck, self.presses, self.paused_at = playing, fade, stuck, 0, None
+
+    def press(self):
+        self.presses += 1
+        if self.stuck:
+            return
+        if self.playing:
+            self.playing, self.paused_at = False, time.monotonic()
+        else:
+            self.playing, self.paused_at = True, None
+
+    def peak(self):
+        if self.playing:
+            return 0.5
+        if self.paused_at is not None:
+            left = self.fade - (time.monotonic() - self.paused_at)
+            return max(0.0, 0.5 * left / self.fade) if left > 0 else 0.0
+        return 0.0
+
+
+def _real_backend(monkeypatch, player):
+    from seamstress import volume_win as vw
+    b = vw.WinBackend.__new__(vw.WinBackend)
+    b.FADE_SECS = 0.6
+    meter = types.SimpleNamespace(GetPeakValue=player.peak)
+    monkeypatch.setattr(vw, "press_play_pause", player.press)
+    pycaw_pkg = types.ModuleType("pycaw")
+    pycaw_mod = types.ModuleType("pycaw.pycaw")
+    pycaw_mod.IAudioMeterInformation = object
+    pycaw_pkg.pycaw = pycaw_mod
+    monkeypatch.setitem(__import__("sys").modules, "pycaw", pycaw_pkg)
+    monkeypatch.setitem(__import__("sys").modules, "pycaw.pycaw", pycaw_mod)
+    sess = types.SimpleNamespace(_ctl=types.SimpleNamespace(QueryInterface=lambda i: meter))
+    b._ext = lambda: [sess]
+    return b
+
+
+def test_pause_verified_presses_once_through_fade(monkeypatch):
+    """PM 复现的 bug：渐弱中复查读到声音就补按 → 按回播放。现在只按一次，结束时不在播放。"""
+    p = _Player(fade=0.5)
+    _real_backend(monkeypatch, p).ext_pause_verified()
+    assert p.presses == 1 and not p.playing
+
+
+def test_pause_verified_does_not_press_when_already_silent(monkeypatch):
+    p = _Player(playing=False)
+    b = _real_backend(monkeypatch, p)
+    b.ext_pause_verified()
+    assert p.presses == 0 and not p.playing and not b.pause_sent
+
+
+def test_pause_verified_warns_when_media_key_ignored(monkeypatch, caplog):
+    p = _Player(stuck=True)
+    b = _real_backend(monkeypatch, p)
+    with caplog.at_level("WARNING"):
+        b.ext_pause_verified()
+    assert p.presses == 1 and b.pause_sent                       # 不补按
+    assert any("一直在出声" in r.getMessage() for r in caplog.records)

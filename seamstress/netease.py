@@ -252,6 +252,7 @@ def orpheus_url(kind: str, id_: str) -> str:
 
 PLAYER_PROCS = ("cloudmusic.exe", "neteasemusic")
 launched_by_us = None      # None：还没打开过；True：网易云是 Seamstress 打开的；False：本来就开着
+exiting = False            # Seamstress 正在退出：不再隐身网易云窗口
 commanded = False          # 这次运行里指挥过网易云放歌（退出时不管是不是我们打开的，都必须让它停声）
 
 
@@ -581,6 +582,8 @@ def restore_stale_cloak() -> None:
 def _cloak(hwnd) -> None:
     """让这个窗口完全看不见：透明度 0、窗口区域为空、不在任务栏、不接受激活。进程照常运行、照常放歌。"""
     import ctypes
+    if exiting:
+        return
     try:
         u = _cloak_api()
         key = int(hwnd)

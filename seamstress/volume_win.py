@@ -23,6 +23,16 @@ def press_play_pause():
         log.warning("发送媒体键失败：%s", e)
 
 
+def ext_sounding_now(general: dict) -> bool | None:
+    """在当前线程单独读一次网易云有没有在出声（退出兜底用：音频线程可能卡着，不能借用它的 COM 对象）。"""
+    try:
+        import comtypes
+        comtypes.CoInitialize()
+        return WinBackend(general)._ext_sounding(0.4)
+    except Exception:
+        return None
+
+
 class WinBackend:
     def __init__(self, general: dict):
         g = general
@@ -147,16 +157,40 @@ class WinBackend:
     def ext_pause(self):
         self._press_until(False)
 
+    pause_sent = False             # 退出时已经发过暂停键（兜底看到就不再按，免得按回播放）
+    FADE_SECS = 1.5                # 网易云暂停后声音会渐弱一会儿：过了这段再复查
+
     def ext_pause_verified(self):
-        """退出时用：按暂停，再确认真的没声了。没停下 → 再按一次；还不行就写警告日志（不静默）。
-        不去把它的音量调成 0：Windows 会记住应用音量，用户下次自己开网易云会以为坏了。"""
-        self._press_until(False)
-        if self._ext_sounding(1.2) is not True:      # 网易云暂停会渐弱一小会儿：等 1.2 秒内都没声才算停
+        """退出时用：按暂停（先确认它在放才按，只按一次），过了渐弱期再复查；还一直有声就写警告日志。
+
+        不补按：_ext_sounding 一读到声音就返回 True，渐弱中补按会把网易云按回播放（见 _press_until 的注释）。
+        也不把它的音量调成 0：Windows 会记住应用音量，用户下次自己开网易云会以为坏了。"""
+        state = self._ext_sounding()
+        if state is False:
+            log.info("播放器已经没在出声，不用按暂停")
             return
-        log.warning("按了暂停，网易云还在出声：再按一次")
+        self.pause_sent = True
         press_play_pause()
-        if self._ext_sounding(1.2) is True:
-            log.warning("网易云还是没停下（媒体键可能被别的程序接走了）")
+        time.sleep(self.FADE_SECS)
+        if self._ext_steady(0.8):
+            log.warning("按了暂停，过了 %.1f 秒网易云还一直在出声（媒体键可能被别的程序接走了）", self.FADE_SECS)
+
+    def _ext_steady(self, secs: float) -> bool:
+        """secs 秒内每次采样都有声 = 还在放（和 _ext_sounding 相反：要持续有声才算）。读不到算 False。"""
+        try:
+            from pycaw.pycaw import IAudioMeterInformation
+            meters = [s._ctl.QueryInterface(IAudioMeterInformation) for s in self._ext()]
+            if not meters:
+                return False
+            end = time.monotonic() + secs
+            while True:
+                if max(m.GetPeakValue() for m in meters) <= 0.001:
+                    return False
+                if time.monotonic() >= end:
+                    return True
+                time.sleep(0.05)
+        except Exception:
+            return False
 
     def ext_set_gain(self, gain: float):
         sess = self._ext()
