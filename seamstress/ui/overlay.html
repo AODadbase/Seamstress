@@ -54,8 +54,9 @@ html[data-theme="blue-white"] .thread line{stroke:var(--bar-text-2)}
 /* 一格：排名整卡 / 八维雷达卡 / 走势叠在一起，切换只改 opacity（--d-fast）；三张比例不同 → contain 居中 */
 .fig.one img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transition:opacity var(--d-fast) var(--ease-out)}
 .fig.one img.off{opacity:0;pointer-events:none}
-/* 切换：三个文字页签，选中 = --gwen-hi 下划线（skill §2.1 "选中下划线"） */
-.tabs{display:flex;gap:0;flex:none}
+/* 切换：三个文字页签。选中 = 一根滑动的 --gwen-hi 下划线（SKILL §5.5；和 B1 顶栏 .hdr-ink 同一写法）：
+   1px 宽的 .ink 用 transform translateX(x) scaleX(w) 跟到选中的页签，--d-base --ease-in-out；首次 / 换字体时瞬移；lite / off 瞬移 */
+.tabs{display:flex;gap:0;flex:none;position:relative}
 .tab{height:24px;padding:0 6px;border:0;border-radius:var(--r-sm);background:transparent;color:var(--muted);font-family:var(--sans);font-size:var(--fs-sm);
   white-space:nowrap;cursor:pointer;position:relative;transition:color var(--d-fast) var(--ease-out),background-color var(--d-fast) var(--ease-out)}
 html[data-theme="blue-white"] .tab{color:var(--bar-muted)}
@@ -63,10 +64,10 @@ html[data-theme="blue-white"] .tab{color:var(--bar-muted)}
 html[data-theme="blue-white"] .tab:hover{color:var(--bar-text-2);background:var(--bar-surface-2)}
 .tab[aria-selected=true]{color:var(--text)}
 html[data-theme="blue-white"] .tab[aria-selected=true]{color:var(--bar-text)}
-.tab::after{content:"";position:absolute;left:6px;right:6px;bottom:1px;height:2px;background:var(--gwen-hi);
-  transform:scaleX(0);transition:transform var(--d-fast) var(--ease-out)}
-html[data-theme="blue-white"] .tab::after{background:var(--bar-gwen-hi)}
-.tab[aria-selected=true]::after{transform:none}
+.ink{position:absolute;left:0;bottom:1px;width:1px;height:2px;background:var(--gwen-hi);transform-origin:0 50%;pointer-events:none;
+  transition:transform var(--d-base) var(--ease-in-out)}
+html[data-theme="blue-white"] .ink{background:var(--bar-gwen-hi)}
+html:not([data-motion=full]) .ink,.ink.snap{transition:none}
 .tab:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:1px}
 html[data-theme="blue-white"] .tab:focus-visible{outline-color:var(--bar-gwen-hi)}
 /* 空状态（设置里"显示小窗"，还没有战报）：粉笔点线框 */
@@ -165,15 +166,27 @@ function figs(s) {
   }
   return out;
 }
-// ---- 排名 / 八维 / 走势切换（选过哪个记在本机，下一局沿用）
+// ---- 排名 / 八维 / 走势切换（选过哪个记在本机，下一局沿用）。页签 roving tabindex：←/→/Home/End 切换并聚焦
+let ink = null, inkAt = '';
+function inkTo(instant) {
+  const box = $('#tabs'), b = box.querySelector('.tab[aria-selected="true"]');
+  if (!ink || !b || box.hidden) return;
+  const want = `translateX(${b.offsetLeft + 6}px) scaleX(${Math.max(1, b.offsetWidth - 12)})`;
+  if (want === inkAt) return;                            // 目标没变不碰（不重起过渡）
+  inkAt = want;
+  if (instant) ink.classList.add('snap');
+  ink.style.transform = want;
+  if (instant) { void ink.offsetWidth; ink.classList.remove('snap'); }
+}
 function tabs(keys, fig) {
   const box = $('#tabs'); box.textContent = '';
   let cur; try { cur = localStorage.getItem('ov_tab'); } catch (e) { cur = null; }
   if (!keys.includes(cur)) cur = keys[0];
-  const show = k => {
+  const show = (k, instant) => {
     cur = k;
     fig.querySelectorAll('img').forEach(i => { const off = i.dataset.k !== k; i.classList.toggle('off', off); i.toggleAttribute('aria-hidden', off); });
     box.querySelectorAll('.tab').forEach(b => { const on = b.dataset.k === k; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; });
+    inkTo(!!instant);
   };
   if (keys.length > 1) {
     keys.forEach(k => {
@@ -182,15 +195,19 @@ function tabs(keys, fig) {
       b.onclick = () => { show(k); try { localStorage.setItem('ov_tab', k); } catch (e) { /* */ } };
       box.append(b);
     });
+    ink = document.createElement('i'); ink.className = 'ink'; ink.setAttribute('aria-hidden', 'true'); box.append(ink);
     box.onkeydown = e => {
-      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-      const i = (keys.indexOf(cur) + (e.key === 'ArrowRight' ? 1 : keys.length - 1)) % keys.length;
-      box.querySelector(`[data-k="${keys[i]}"]`).click(); box.querySelector(`[data-k="${keys[i]}"]`).focus();
+      const i = keys.indexOf(cur), n = keys.length;
+      const j = {ArrowRight: (i + 1) % n, ArrowLeft: (i + n - 1) % n, Home: 0, End: n - 1}[e.key];
+      if (j === undefined) return;
+      e.preventDefault();
+      const b = box.querySelector(`[data-k="${keys[j]}"]`); b.click(); b.focus();
     };
     box.hidden = false;
     fig.setAttribute('role', 'tabpanel');
   }
-  show(cur);
+  show(cur, true);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => inkTo(true));   // 字体到位后宽度会变：瞬移，不播过渡
 }
 // ---- 倒计时：WAAPI，一根线按剩余秒数匀速抽走；悬停暂停；每秒按后端校准一次
 function threadAt(s) {
