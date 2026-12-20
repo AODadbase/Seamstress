@@ -51,9 +51,12 @@ html[data-theme="blue-white"] .thread line{stroke:var(--bar-text-2)}
 .body{display:flex;padding:0 calc(var(--ov-pad) - 1px)}
 .fig{width:var(--ov-img-w);height:var(--ov-img-h);flex:none;opacity:0;position:relative}
 .fig img{display:block;-webkit-user-drag:none}
-/* 一格：排名整卡 / 八维雷达卡 / 走势叠在一起，切换只改 opacity（--d-fast）；三张比例不同 → contain 居中 */
-.fig.one img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transition:opacity var(--d-fast) var(--ease-out)}
-.fig.one img.off{opacity:0;pointer-events:none}
+/* 一格：排名整卡 / 八维雷达卡 / 走势各在一个 .pane 里叠在一起；三张比例不同 → contain 居中。
+   换图 = 先退后进（PR C 统一写法，JS swap）：旧的 --d-exit-page --ease-exit 只淡出；新的晚 --d-enter-page-delay 再 --d-base --ease-out
+   淡入 + 横向 12px（往右的页签从右边进）；lite 同样的延迟、只透明度 --d-lite；off 瞬时。看不见的那几张 inert + aria-hidden + 不接指针 */
+.fig.one .pane{position:absolute;inset:0}
+.fig.one .pane[aria-hidden="true"]{pointer-events:none}
+.pane.fit img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 /* 切换：三个文字页签。选中 = 一根滑动的 --gwen-hi 下划线（SKILL §5.5；和 B1 顶栏 .hdr-ink 同一写法）：
    1px 宽的 .ink 用 transform translateX(x) scaleX(w) 跟到选中的页签，--d-base --ease-in-out；首次 / 换字体时瞬移；lite / off 瞬移 */
 .tabs{display:flex;gap:0;flex:none;position:relative}
@@ -114,6 +117,10 @@ let L = T.zh;
 const tr = (k, v = {}) => L[k].replace(/\{(\w+)\}/g, (_, x) => v[x] ?? '');
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const ms = n => parseFloat(css(n)) || 0;
+// 手动时钟（测试 / 逐帧截图用，window.__ov.freeze / adv）：冻住后新建的动画也停在 0，按 adv 推进
+const MC = {on: false, T: 0, list: []};
+const track = a => { if (MC.on && a && a.effect && a.effect.target !== document.getElementById('spool')) { a.pause(); a.currentTime = 0; MC.list.push({a, t0: MC.T}); } return a; };
+const anim = (el, kf, opt) => track(el.animate(kf, opt));
 const api = (name, body = {}) => fetch('/api/' + name, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
   .then(r => r.json()).then(j => (j && j.ok ? j.data : null));
 const clock = s => { s = Math.max(0, Math.round(+s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -156,7 +163,7 @@ function figs(s) {
   // 排名整卡：动效"完整"时用动态 WebP（胜 / 负字标扫光，2.2.x）；简化 / 关 / 系统减少动态效果 → 静态 PNG
   const src = k => (k === 'card' && level === 'full' && s.card_motion) ? s.card_motion : s[k];
   const pic = (k, f) => { const img = new Image(); img.alt = tr(k); img.decoding = 'async'; img.draggable = false; img.src = src(k); img.dataset.k = k;
-    f.append(img); return (img.decode ? img.decode() : Promise.resolve()).catch(() => {}); };
+    const pane = document.createElement('div'); pane.className = 'pane fit'; pane.dataset.k = k; pane.append(img); f.append(pane); return (img.decode ? img.decode() : Promise.resolve()).catch(() => {}); };
   // 一格三切换：排名 / 八维 / 走势（有几张出几个页签；只有一张 → 没有页签）
   const keys = ['card', 'radar', 'trends'].filter(k => s[k]);
   if (keys.length) {
@@ -165,6 +172,33 @@ function figs(s) {
     tabs(keys, f);
   }
   return out;
+}
+// ---- 换图：先退后进（SKILL 修订 2026-12-19 PR C 的统一写法）。两份透明度从不同时 > .5。
+// 打断（连点页签）：正在退的图不动它，照原来的曲线接着退；正在进（或停着可见）的图改成从当时的透明度退（--d-exit-page）。
+// 新图：晚到「退得最慢的那张还剩 --d-exit-page − --d-enter-page-delay 就退完」时再进（不打断时 = 晚 90ms）；
+// 新图自己已 > .5、或别的图都已 ≤ .5 时不归零、不等 delay，从当时的透明度立刻接着进。每张图同一时刻最多一个动画。
+function swap(panes, k, dir) {
+  const to = panes[k], cs = el => getComputedStyle(el), all = Object.values(panes);
+  const exitMs = ms('--d-exit-page'), lead = exitMs - ms('--d-enter-page-delay');
+  if (level === 'off') { all.forEach(p => { p.getAnimations().forEach(a => a.cancel()); p.style.opacity = p === to ? 1 : 0; p.style.transform = ''; }); return; }
+  let others = 0, remain = 0;
+  all.forEach(p => {
+    if (p === to) return;
+    const o = +cs(p).opacity; others = Math.max(others, o);
+    const ex = p.getAnimations().find(a => a.id === 'exit' && a.playState !== 'finished');
+    if (ex) { remain = Math.max(remain, exitMs - (ex.currentTime || 0)); return; }      // 正在退：接着退
+    p.getAnimations().forEach(a => a.cancel());
+    p.style.opacity = 0;
+    if (o > 0) { const a = anim(p, [{opacity: o}, {opacity: 0}], {duration: exitMs, easing: css('--ease-exit'), fill: 'backwards'}); a.id = 'exit'; remain = Math.max(remain, exitMs); }
+  });
+  const c = +cs(to).opacity, t = cs(to).transform, full = level === 'full';
+  to.getAnimations().forEach(a => a.cancel());
+  const dur = (full ? ms('--d-base') : ms('--d-lite')) * (1 - c);
+  const delay = (c > .5 || others <= .5) ? 0 : Math.max(0, remain - lead);
+  const from = {opacity: c};
+  if (full) from.transform = c > .01 && t !== 'none' ? t : `translateX(${12 * dir}px)`;
+  to.style.opacity = 1; to.style.transform = '';
+  if (dur > 0) anim(to, [from, full ? {opacity: 1, transform: 'none'} : {opacity: 1}], {duration: dur, delay, easing: css('--ease-out'), fill: 'backwards'});
 }
 // ---- 排名 / 八维 / 走势切换（选过哪个记在本机，下一局沿用）。页签 roving tabindex：←/→/Home/End 切换并聚焦
 let ink = null, inkAt = '';
@@ -182,17 +216,21 @@ function tabs(keys, fig) {
   const box = $('#tabs'); box.textContent = '';
   let cur; try { cur = localStorage.getItem('ov_tab'); } catch (e) { cur = null; }
   if (!keys.includes(cur)) cur = keys[0];
+  const panes = {};
+  fig.querySelectorAll('.pane').forEach(p => { panes[p.dataset.k] = p; });
   const show = (k, instant) => {
-    cur = k;
-    fig.querySelectorAll('img').forEach(i => { const off = i.dataset.k !== k; i.classList.toggle('off', off); i.toggleAttribute('aria-hidden', off); });
+    const was = cur; cur = k;
+    Object.values(panes).forEach(p => { const off = p.dataset.k !== k; p.setAttribute('aria-hidden', off); p.inert = off; });
     box.querySelectorAll('.tab').forEach(b => { const on = b.dataset.k === k; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; });
     inkTo(!!instant);
+    if (instant) Object.values(panes).forEach(p => { p.style.opacity = p.dataset.k === k ? 1 : 0; });
+    else if (was !== k) swap(panes, k, keys.indexOf(k) > keys.indexOf(was) ? 1 : -1);
   };
   if (keys.length > 1) {
     keys.forEach(k => {
       const b = document.createElement('button'); b.type = 'button'; b.className = 'tab'; b.dataset.k = k;
       b.setAttribute('role', 'tab'); b.setAttribute('aria-label', tr(k)); b.textContent = tr('t_' + k);
-      b.onclick = () => { show(k); try { localStorage.setItem('ov_tab', k); } catch (e) { /* */ } };
+      b.onclick = () => { if (k !== cur) show(k); try { localStorage.setItem('ov_tab', k); } catch (e) { /* */ } };
       box.append(b);
     });
     ink = document.createElement('i'); ink.className = 'ink'; ink.setAttribute('aria-hidden', 'true'); box.append(ink);
@@ -260,7 +298,15 @@ window.ovClose = why => {
 // 后端换了内容（同样大小的窗口重新显示）：整页重来
 window.ovReload = () => location.reload();
 // 测试钩子（浏览器测试 / 截图用；产品里不调用）
-window.__ov = {ready: () => entered};
+window.__ov = {
+  ready: () => entered,
+  freeze() { MC.on = true; MC.T = 0; MC.list = []; document.getAnimations().forEach(a => { if (a !== pull) { a.pause(); MC.list.push({a, t0: -(a.currentTime || 0)}); } }); },
+  adv(d) {
+    document.getAnimations().forEach(a => { if (a !== pull && !MC.list.some(x => x.a === a)) { a.pause(); a.currentTime = 0; MC.list.push({a, t0: MC.T}); } });
+    MC.list = MC.list.filter(x => x.a.playState !== 'idle');     // 被 cancel 的不能再设 currentTime（会把它救活）
+    MC.T += d; MC.list.forEach(x => { x.a.currentTime = MC.T - x.t0; });
+  },
+};
 
 async function poll() {
   const s = await api('overlay_report', hover ? {hover: true} : {}).catch(() => null);   // 悬停要每秒续上（后端 3 秒不续就当移开）
