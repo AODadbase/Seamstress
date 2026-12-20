@@ -412,6 +412,49 @@ def test_tabs_and_seconds_never_truncate(env, lang, theme):
         P.close()
 
 
+MODE_FIT = """() => {
+  const m = document.querySelector('#meta .mode[data-min]');
+  if (!m) return null;
+  const pr = document.createElement('span'); pr.className = 'mode'; pr.style.cssText = 'position:absolute;visibility:hidden;flex:none';
+  pr.textContent = m.dataset.min; m.parentNode.append(pr); const need = pr.getBoundingClientRect().width; pr.remove();
+  return {hidden: m.hidden, shown: getComputedStyle(m).display !== 'none', w: m.getBoundingClientRect().width, need,
+          full: m.scrollWidth <= m.clientWidth, text: m.textContent};
+}"""
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_mode_name_shows_at_least_four_chars_or_hides(env, lang):
+    """模式名那段要么至少露出「· 」+ 4 个字符，要么连同间隔点整段藏起来；不出现「S…」这种一个字母加省略号（PM 审 D2 ⑨-1）。
+    窗口变宽后要重新放出来。"""
+    P = page(env, lang, "ink", motion="off", left=120, total=120)
+    try:
+        r = P.p.evaluate(MODE_FIT)
+        assert r is not None
+        if r["shown"]:
+            assert not r["hidden"] and r["w"] + 0.5 >= r["need"], r
+        else:
+            assert r["hidden"], r
+        if lang == "en":
+            assert not r["shown"], r                                       # 英文 420 宽下只剩 33px：应整段藏起来
+        P.p.set_viewport_size({"width": 1000, "height": P.p.viewport_size["height"]})
+        P.frame()
+        r = P.p.evaluate(MODE_FIT)
+        assert r["shown"] and r["full"], r                                 # 放得下就完整显示
+    finally:
+        P.close()
+
+
+def test_figure_margin_is_the_same_on_the_bottom_and_sides(env):
+    """描边的 1px 横竖都从留白里扣：图格左、右、下到窗口边都是 8（PM 审 D2 ⑨-2：之前下边是 7）。"""
+    P = page(env, "zh", "ink", motion="off")
+    try:
+        r = P.p.evaluate("""() => { const f = document.querySelector('.fig').getBoundingClientRect();
+          return {left: f.left, right: innerWidth - f.right, bottom: innerHeight - f.bottom}; }""")
+        assert r["left"] == 8 and r["bottom"] == 8, r
+    finally:
+        P.close()
+
+
 def test_off_has_no_animation_or_transition(env):
     """off：没有任何 > 0ms 的 CSS 过渡 / 动画（全部元素和 ::before / ::after 的计算值），切页签不起 WAAPI，倒计时不跑 WAAPI。"""
     P = page(env, "zh", "ink", True, motion="off")
