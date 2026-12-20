@@ -337,7 +337,7 @@ def row_deco(cv, slot: dict, tok: dict, lose: bool, mode: str):
         return None
     g = _mini_geo(slot)
     cols = _flag_cols(tok, lose)
-    stage = core.Stage(cv, (g["x0"] - 2, g["yt"] - 2, g["x1"] + 4, g["yb"] + 3))
+    stage = core.row_stage(cv, (g["x0"] - 2, g["yt"] - 2, g["x1"] + 4, g["yb"] + 3))
     L = core.layer(cv, (g["x0"] - 2, g["yt"] - 2, g["x1"] + 4, g["yb"] + 3))
     _mini(L, g, cols, tok, mt)
     L.commit()
@@ -352,6 +352,84 @@ def row_deco(cv, slot: dict, tok: dict, lose: bool, mode: str):
     return fx
 
 
+# ---------------------------------------------------------------- 行模块（变体 B）：主角行那套构造的缩小版
+# 一块象牙色的织标垫在信息带底下（字和主角行一样换成深色，TINT）；织标左端缝着一面短的燕尾小旗，名次在旗上；评分条 = 软尺。
+# cut = 织标右上的切角；foot = 织标下沿比评分条中线低多少；thick = 织标的厚度（下沿一道暗边）；tab = 小旗的左右缘，
+# drop = 旗尾在行顶下多远，notch = 燕尾口深，num = 名次的中线（相对行顶），sway = 行内小动效里旗尾最多摆多远；
+# tape = 软尺的 (半高, 尺钩多出多少, 比评分条中线低多少)
+OWN = {"cut": 5.0, "foot": 4.4, "thick": 2 / 3, "tab": (16.2, 32.2), "drop": 32.0, "notch": 4.6, "num": 14.6, "sway": .7,
+       "tape": (1.7, 1.0, .4)}
+
+
+def own_geo(cv, r: dict, q: dict) -> dict:
+    q.update(bar=False, rank=False, tint=TINT)
+    return q
+
+
+def own_under(cv, slot: dict, tok: dict, lose: bool) -> dict:
+    x0, yt, x1, yb = core.band_box(cv, slot, OWN["foot"])
+    ivory, face, th = IVORY[lose], tuple(cv.face), OWN["thick"]
+    box = (x0 - 1, yt - 1, x1 + 2, yb + 2)
+    L = core.layer(cv, box, surface=True)
+    L.fill(_shape(x0 + .5, yt + .9, x1 + .5, yb + .9, OWN["cut"]), _mix(face, DEEP, .55), .7)        # 织标压在卡上的影
+    L.fill(_shape(x0, yt, x1, yb, OWN["cut"]), _mix(ivory, DEEP, .5))                              # 厚度：下沿一道暗边
+    L.fill(_shape(x0, yt, x1, yb - th, OWN["cut"]), ivory)
+    sb = strip_box(slot)
+    if sb:
+        c = STRIP_CASE["edge"]
+        L.fill(core.rect(sb[0] - c, sb[1] - c, sb[2] + c, sb[3] + c), charts._rgb(STRIP_CASE["color"])[:3])
+    L.commit()
+    core.gif_keep(cv, ivory)
+    core.gif_flat(cv, (x0, yt, x1, yb - th), ivory)
+    return {"face": ivory, "dims_face": face, "box": box, "band": (x0, yt, x1, yb)}
+
+
+def _tab_geo(cv, slot: dict) -> dict:
+    y = slot["y"]
+    yt = core.band_box(cv, slot, OWN["foot"])[1]
+    drop = min(OWN["drop"], slot["q"]["y2"] + 6.5)
+    return {"x0": OWN["tab"][0], "x1": OWN["tab"][1], "yt": yt, "yb": y + drop, "notch": OWN["notch"], "num": y + OWN["num"],
+            "rank": str(slot["row"]["rank"])}
+
+
+def _tab(cv, img, origin: tuple, g: dict, cols: dict, ink: tuple, pose: float = 0.0) -> None:
+    """小旗 + 旗上的名次（跟着旗一起摆）。pose = 旗尾摆多少（−1…1，最多 OWN["sway"] u）。"""
+    amp = OWN["sway"] * pose
+    L = Layer(img, cv.k, (g["x0"] - 2, g["yt"] - 1, g["x1"] + 3, g["yb"] + 3), origin)
+    _flag(L, g, cols, amp / FLAG["amp"])
+    L.commit()
+    t = max(0.0, (g["num"] - g["yt"]) / (g["yb"] - g["yt"]))
+    core.text_on(img, cv, origin, (g["x0"] + g["x1"]) / 2 + amp * t ** 1.6, g["num"], g["rank"], slot_u(cv), ink)
+
+
+def slot_u(cv) -> float:
+    return charts.S["wide"]["md"]                           # 名次数字的字号：和默认行一样（21u）
+
+
+def own_deco(cv, slot: dict, tok: dict, lose: bool, mode: str):
+    """行模块里字画完以后的部分：软尺评分条（在织标上，配色同主角行）+ 织标左端的小旗和名次。返回行内小动效（旗尾摆一下）。"""
+    a, xe, b, sy = slot["bar"]
+    ivory = IVORY[lose]
+    mt = core.metal(TID, lose)
+    h, k, dy = OWN["tape"]
+    L = core.layer(cv, (a - 1, sy - 4, b + 4, sy + 5))
+    _tape(L, a, xe, b, sy + dy, _tape_cols(tok, ivory, True), mt, h=h, hook=True, k=k)
+    L.commit()
+    g = _tab_geo(cv, slot)
+    cols = _flag_cols(tok, lose)
+    stage = core.row_stage(cv, (g["x0"] - 2, g["yt"] - 1, g["x1"] + 3, g["yb"] + 3))
+    _tab(cv, cv.img, (0, 0), g, cols, ivory)
+    core.redraw(cv)
+    core.gif_keep(cv, tok["enamel"], cols["band"])
+
+    def fx(p: float, scale: int) -> list:
+        c = stage.cut()
+        _tab(cv, c.im, c.origin(), g, cols, ivory, math.sin(math.pi * 2 * p) * (1 - p))
+        return [c.export(scale)]
+    return fx
+
+
 TITLE = core.Title(tid=TID, ground=GROUND, hero=hero, under=under, over=over, header=header, build=build, row_under=row_under,
                    row_deco=row_deco, motif=art.star, plaque="swallow", cap_ends=("r",),
+                   own=core.Own(geo=own_geo, under=own_under, deco=own_deco),
                    states=("full", "name_sm", "compact", "plaque_small", "no_hero"))

@@ -596,6 +596,38 @@ class Stage:
         return Cut(self.settled.crop(rect), g, (bx0, by0, bx1, by1), rect, self.k)
 
 
+def row_stage(cv, box: tuple) -> Stage:
+    """行内小动效的 Stage（在画小组合之前建：它的底 = 还没有小组合的这一块）。画一行的时候外框还没画（它在卡定高之后
+    才画）：先记下来，出图前 reframe 把之后才画上去的像素补进它的底——否则动效那几帧会拿「还没有外框」的底把那一小段
+    外框盖掉（第 5 轮量出来：别人的钻石画布上，页边小组合的动效擦掉 3–5.3u 那一截外框）。"""
+    st = Stage(cv, box)
+    st.after = None
+    if not hasattr(cv, "row_stages"):
+        cv.row_stages = []
+    cv.row_stages.append(st)
+    return st
+
+
+def row_stages_done(cv, n0: int) -> None:
+    """一行的装饰画完：这一行新建的 Stage 各记下「小组合刚画好」时这一块的样子（reframe 拿它找出之后才画上去的像素）。"""
+    for st in getattr(cv, "row_stages", ())[n0:]:
+        st.after = cv.img.crop(st.px)
+
+
+def reframe(cv) -> None:
+    """出图前：各行小动效的底里，补上这一行画完以后才画上去的东西（外框和它的内影）——这一块现在的像素和「小组合刚
+    画好」时不同的地方，就是之后画的。"""
+    from PIL import ImageChops
+    for st in getattr(cv, "row_stages", ()):
+        if st.after is None:
+            continue
+        now = cv.img.crop(st.px)
+        late = ImageChops.difference(now.convert("RGB"), st.after.convert("RGB")).convert("L").point(lambda v: 255 if v else 0)
+        if late.getbbox():
+            st.settled.paste(now, (0, 0), late)
+        st.after = None
+
+
 class Cut:
     """Stage 里切出来的一小块：im = 画布像素（可改），g = 它在卡上的范围（u，含 pad），inner = 要交出去的范围，rect = 它在
     Stage.settled 里的像素框（从同样大小的「另一个状态」图里取同一块用）。"""
@@ -792,6 +824,37 @@ def rect(x0: float, y0: float, x1: float, y1: float) -> list:
     return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
 
 
+# ---------------------------------------------------------------- 不是第一名时自己那一行的「行模块」（report_diamond.OWN_ROW = "B"）
+# 行模块 = 主角行那套构造的缩小版，放在持有者自己那一行的信息带上（名字 / 英雄 / 胶囊 / 评分 / 短评 / 评分条；维度条不在里面）：
+# 一块面 + 名次的小组合 + 本族的评分条。字号、几条基线、行高都和默认行一样（不加高）。x0 = 面的左缘：在左页边（铂金的家族
+# 边带、钻石的贯穿线，platinum.LANE_R）右边，所以五张画布和默认卡上都是同一个位置；top = 面的上沿比行顶高多少；
+# foot = 面的下沿比评分条中线低多少（维度条的字从中线下 6.83u 起，面连它的垂边不超过 5.8u）；clear = 离上一行的主角面多远
+BAND = {"x0": 16.0, "x1": PANEL_X[1], "top": 1.5, "foot": 4.2, "clear": 1.5}
+
+
+def band_box(cv, slot: dict, foot: float | None = None) -> tuple:
+    """行模块那块面的范围（u）。紧跟在主角行下面的那一行：上沿让开主角面的下沿（远古之怒的鳞弧垂下来 4.4u）。"""
+    q, y = slot["q"], slot["y"]
+    yt = y - BAND["top"]
+    hero = getattr(cv, "hero", None)
+    if hero and hero.get("row") is not slot["row"]:
+        low = hero.get("foot", hero["edge"])
+        if low < y + 4:                                    # 主角面就在这一行的上面
+            yt = max(yt, min(low + BAND["clear"], y))
+    return BAND["x0"], yt, BAND["x1"], y + q["y_seam"] + q.get("bar_dy", 0) + (BAND["foot"] if foot is None else foot)
+
+
+@dataclasses.dataclass(frozen=True)
+class Own:
+    """一个钻石称号的行模块（变体 B）。geo(cv, row, q) → 这一行的版式覆盖（名次 / 评分条谁画、字压在浅色面上时的色值；
+    几条基线和字号不许动）；under(cv, slot, tok, lose) → 字底下的面，返回 {"face", "dims_face", "box"}；
+    deco(cv, slot, tok, lose, mode) → 字画完以后的名次组合和评分条（mode: "full" = 左页边空着；"nolane" = 页边让给别人），
+    可以返回行内小动效。"""
+    geo: Callable
+    under: Callable
+    deco: Callable
+
+
 # ---------------------------------------------------------------- 每个钻石称号登记的一条（REVIEW2 C6：一处登记，画法各在自己的文件里）
 @dataclasses.dataclass(frozen=True)
 class Title:
@@ -807,6 +870,7 @@ class Title:
     row_under / row_deco(cv, slot, tok, lose, mode) → 不是第一名时自己那一行的装饰（D6），row_deco 可以返回行内小动效；
     radar_mark(sub, x, y, tok) → 右栏里主人那一格图例上的记号（D5）；
     lane(cv, row) → 这张画布的贯穿线占不占这一行的左页边（占了：那一行的行装饰不在页边放小组合）；None = 不占；
+    own = 行模块（变体 B：不是第一名时自己那一行的重一档的做法，见 Own）；None = 这个称号只有行装饰；
     motif = 母题的画法（胶囊尖角 / 名牌 / 记号共用）；states = 这张画布可能落在的状态名（D9）。"""
     tid: str
     ground: dict
@@ -824,6 +888,7 @@ class Title:
     lane: Callable | None = None
     cap_ends: tuple = ("l", "r")
     states: tuple = ("full",)
+    own: Own | None = None
 
 
 def ground_base(spec: Title, lose: bool) -> tuple:

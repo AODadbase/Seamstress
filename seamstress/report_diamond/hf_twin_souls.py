@@ -31,8 +31,8 @@ WRAP = (241, 234, 255)                                 # 扎线的浅藕色（OK
 TRACK = {"w": 2.6, "mix": (.36, .30), "cap": .5, "min": 7.0}
 # 不加高的版式（卡高到上限）：几条基线都和默认行一样、名字不放大（core.TIGHT）；6u 的绳落在短评和维度条之间
 TIGHT = {"three": {"bar_dy": .9}, "two": {"bar_dy": 1.15}}
-# 搭档那一行：dy = 细绳评分条比评分条槽低多少（和行装饰同一处）；knot = 平结中心离页边绳多远；cord = 细绳的粗
-MATE = {"dy": .6, "knot": 15.5, "cord": 3.4}
+# 搭档那一行：dy = 细绳评分条比评分条槽低多少；free_dy = 没被系住的行装饰里低多少；knot = 平结中心离页边绳多远；cord = 细绳的粗
+MATE = {"dy": .6, "free_dy": 1.0, "knot": 15.5, "cord": 3.4}
 
 
 def partner_row(rows: list, own: dict | None) -> dict | None:
@@ -379,10 +379,12 @@ def row_deco(cv, slot: dict, tok: dict, lose: bool, mode: str):
     end = max(xe - 1.0, a + 1.5)
     rows = getattr(cv, "team_rows", None) or []
     tied = owns(cv) and partner_row(rows, RS.owner_row(rows)) is slot["row"]       # 这一行是被绳系住的搭档：细绳从平结那里起
-    P = Path([(ROPE["x"] + MATE["knot"] + 4.0 if tied else a, sy + MATE["dy"]), (end, sy + MATE["dy"])])
+    # 没被系住的行：绳再低一点（扎线比绳心高 2.25u，带降部的英文短评离它要 ≥ 1u）；搭档那一行的绳对着平结，不动
+    by = sy + (MATE["dy"] if tied else MATE["free_dy"])
+    P = Path([(ROPE["x"] + MATE["knot"] + 4.0 if tied else a, by), (end, by)])
     art.rope_long(cv.img, cv.k, (0, 0), P, w, cols)
     if P.total > 6:
-        L = core.layer(cv, (end - 5, sy - 4, end + 4, sy + 5))
+        L = core.layer(cv, (end - 5, by - 4, end + 4, by + 5))
         art.whipping(L, P, P.total - .9, w, cols["wrap"], cols["wrap_lo"], n=2, gap=1.1)
         L.commit()
     core.redraw(cv)
@@ -390,7 +392,7 @@ def row_deco(cv, slot: dict, tok: dict, lose: bool, mode: str):
     if mode != "full" or rope_passes(cv, slot["row"]):
         return None
     y = slot["y"] + slot["q"]["y_rank"] + 1.0
-    stage = core.Stage(cv, (ROPE["x"] - 9, y - 13, ROPE["x"] + 10, y + 10))
+    stage = core.row_stage(cv, (ROPE["x"] - 9, y - 13, ROPE["x"] + 10, y + 10))
     _mini(cv, cv.img, (0, 0), slot, cols, tok)
     core.redraw(cv)
 
@@ -401,6 +403,101 @@ def row_deco(cv, slot: dict, tok: dict, lose: bool, mode: str):
     return fx
 
 
+# ---------------------------------------------------------------- 行模块（变体 B）：主角行那套构造的缩小版
+# 一块深色的圆角垫板垫在信息带底下（玫瑰金细边，比主角行的窄一档）；绳从左页边的一个绳眼垂下来、拐进垫板，当评分条。
+# cord = 绳粗（主角行 6.4u），dy = 绳心比评分条中线低多少；eye = 绳眼的 (中线半径, 绳粗)，eye_y = 它的中心相对名次中线，x = 页边里那一段绳的中线；turn = 拐进评分条的弯；r / edge = 垫板的圆角和细边；
+# foot = 垫板下沿比评分条中线低多少；inset = 页边不空时绳头离垫板左缘多远；track = 槽（一道细线）往绳的颜色里掺多少
+# face = 垫板的颜色：比主角行的垫板再深一点——它直接压在默认卡的藏青底上（主角行的垫板压在自己的紫底上），遮罩灰度里
+# 要比藏青深 ≥ 24 级才读得成一块面
+OWN = {"face": {False: (8, 3, 12), True: (6, 5, 11)}, "cord": 3.8, "dy": 1.1, "eye": (3.3, 2.6), "eye_y": -5.0, "x": 10.4, "turn": 4.6, "r": 5.0, "edge": .5, "foot": 4.2, "inset": 3.0, "track": .34}
+
+
+def own_geo(cv, r: dict, q: dict) -> dict:
+    q.update(bar=False)                                    # 评分条是绳；名次数字照默认画（压在垫板上）
+    return q
+
+
+def own_under(cv, slot: dict, tok: dict, lose: bool) -> dict:
+    x0, yt, x1, yb = core.band_box(cv, slot, OWN["foot"])
+    deep, mt, e, r = OWN["face"][lose], core.metal(TID, lose), OWN["edge"], OWN["r"]
+    box = (x0 - 1, yt - 1, x1 + 1, yb + 1)
+    face = tuple(cv.face)
+    L = core.layer(cv, box, surface=True)
+    shape = core.rrect(x0, yt, x1, yb, r)
+    L.fill(shape, mt["mid"])
+    L.fill(_lower(shape, (yt + yb) / 2), mt["lo"])
+    L.fill(core.rrect(x0 + e, yt + e, x1 - e, yb - e, r - e), deep)
+    L.commit()
+    core.gif_keep(cv, deep)
+    return {"face": deep, "dims_face": face, "box": box, "band": (x0, yt, x1, yb)}
+
+
+def _eye_path(cx: float, cy: float, r: float, pose: float = 0.0) -> Path:
+    """绳眼：绳头折回来扎成的一个圈（扎线在它的下面）。pose > 0 = 被往下扯小（下沿不动）。"""
+    rr = r * (1 - .3 * pose)
+    cy2 = cy + (r - rr)
+    return Path([(cx + rr * math.cos(math.radians(90 + 360 * i / 40)), cy2 + rr * math.sin(math.radians(90 + 360 * i / 40))) for i in range(41)])
+
+
+def _eye(cv, img, origin: tuple, c: tuple, cols: dict, pose: float = 0.0) -> None:
+    cx, cy = c
+    r, lw = OWN["eye"]
+    L = Layer(img, cv.k, (cx - r - lw - 1, cy - r - lw - 1, cx + r + lw + 2, cy + r + lw + 4), origin)
+    art.rope(L, _eye_path(cx, cy, r, pose), lw, cols, lit=.5 * pose)
+    art.whipping(L, Path([(cx, cy + r - 2.0), (cx, cy + r + 4.0)]), 2.9, OWN["cord"], cols["wrap"], cols["wrap_lo"], n=2, gap=1.1)
+    L.commit()
+
+
+def own_deco(cv, slot: dict, tok: dict, lose: bool, mode: str):
+    """行模块里字画完以后的部分：槽 + 绳（绳头的扎线 = 评分）。页边空着：绳从页边的绳眼垂下来拐进垫板；页边不空（铂金的
+    家族边带、灵魂羁绊画布上绳经过的行）：绳从垫板里起头，搭档那一行仍从平结起。"""
+    a, xe, b, sy = slot["bar"]
+    deep = OWN["face"][lose]
+    cols = dict(_cols(cv, lose), shade=_mix(deep, DEEP, .6))
+    rows = getattr(cv, "team_rows", None) or []
+    tied = owns(cv) and partner_row(rows, RS.owner_row(rows)) is slot["row"]
+    # 绳连扎线的上沿离短评的降部 ≥ 1u（降部最低到评分条中线上 2.33u，扎线比绳心高 2.45u）；搭档那一行的绳要对着平结
+    w, by, t = OWN["cord"], sy + (MATE["dy"] if tied else OWN["dy"]), OWN["turn"]
+    end = max(xe - 1.0, a + 1.5)
+    cv.line(a, by, b, by, _mix(deep, cols["a"], OWN["track"]), 1)
+    lane = mode == "full"
+    lx, ly = OWN["x"], slot["y"] + slot["q"]["y_rank"] + OWN["eye_y"]
+    if tied:
+        pts = [(ROPE["x"] + MATE["knot"] + 4.0, by), (end, by)]
+    elif lane:
+        pts = [(lx, ly + OWN["eye"][0] + 1.0), (lx, by - t)] + core.arc(lx + t, by - t, t, 180, 90, 10)[1:] + [(end, by)]
+    else:
+        pts = [(core.BAND["x0"] + OWN["inset"], by), (end, by)]
+    P = Path(pts)
+    stage = core.row_stage(cv, (lx - 9, ly - 9, lx + 10, ly + 11)) if lane and not tied else None
+    art.rope_long(cv.img, cv.k, (0, 0), P, w, cols)
+    Lw = core.layer(cv, (end - 5, by - 4, end + 4, by + 5))
+    if P.total > 6:
+        art.whipping(Lw, P, P.total - .9, w, cols["wrap"], cols["wrap_lo"], n=2, gap=1.1)
+    Lw.commit()
+    if not lane and not tied:                              # 绳头从垫板里起：起头也扎一道
+        Lw = core.layer(cv, (pts[0][0] - 3, by - 4, pts[0][0] + 5, by + 5))
+        art.whipping(Lw, P, 1.2, w, cols["wrap"], cols["wrap_lo"], n=2, gap=1.1)
+        Lw.commit()
+    core.redraw(cv)
+    core.gif_keep(cv, cols["a"], cols["b"])
+    if stage is None:
+        return None
+
+    def settle(img, origin, pose=0.0):
+        art.rope_long(img, cv.k, origin, P, w, cols, only=(0.0, 18.0))
+        _eye(cv, img, origin, (lx, ly), cols, pose)
+    _eye(cv, cv.img, (0, 0), (lx, ly), cols)
+    core.redraw(cv)
+
+    def fx(p: float, scale: int) -> list:
+        c = stage.cut()
+        settle(c.im, c.origin(), .6 * core.bump(p, 0, 1))
+        return [c.export(scale)]
+    return fx
+
+
 TITLE = core.Title(tid=TID, ground=GROUND, hero=hero, under=under, over=over, header=header, build=build, row_under=row_under,
                    row_deco=row_deco, motif=art.knot, plaque="eyelet", cap_ends=("l", "r"), lane=rope_passes,
+                   own=core.Own(geo=own_geo, under=own_under, deco=own_deco),
                    states=("full", "name_sm", "compact", "plaque_small", "no_loop", "no_hero"))

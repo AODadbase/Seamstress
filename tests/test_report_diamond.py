@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import gc
 import io
 import math
@@ -146,7 +147,7 @@ def shot(tid, rep: str = "win", *, on: bool = True, fames=None, lang: str = "zh"
     comment = 第一名那一行的短评换成这一句。"""
     fames = tuple(fames) if fames is not None else (tid, None, H.OTHER["T3"], None, None)
     key = (fames, rep, on, lang, motion, comments, layout, tuple(names or ()), tuple(sorted((kw or {}).items())), budget, probe,
-           comment)
+           comment, RD.OWN_ROW)
     if cache and key in SHOTS:
         SHOTS[key] = SHOTS.pop(key)                         # 最近用过的排到最后
         return SHOTS[key]
@@ -350,6 +351,219 @@ def test_crowded_rows_go_quiet():
         assert sorted(RD.row_plan(rows[:3] + [dict(r, fame=None) for r in rows[3:]]).values()) == ["full", "full", "hero"]
 
 
+# ---------------------------------------------------------------- 行模块（变体 B；report_diamond.OWN_ROW）
+@contextlib.contextmanager
+def own_row(v: str):
+    old = RD.OWN_ROW
+    RD.OWN_ROW = v
+    try:
+        yield
+    finally:
+        RD.OWN_ROW = old
+
+
+def _row_share(s: dict, d: dict, i: int) -> float:
+    """第 i 行的遮罩灰度占比（%，占整张卡）：这张卡和同一局的默认卡在这一行的范围里差了多少（量法同 metric）。"""
+    m = metric.of_canvas(canvas_rgb(s), s["cv"], canvas_rgb(d), d["cv"])
+    sl, k = s["cv"].row_slots[i], metric.WIDTH / 550
+    box = (0, round((sl["y"] - 3) * k), round(core.DIV_X * k), round((sl["y"] + sl["full"] + 1) * k))
+    return 100.0 * m["mask"].crop(box).histogram()[255] / (m["size"][0] * m["size"][1])
+
+
+def test_own_row_variant_is_one_constant_and_defaults_to_a():
+    """自己那一行用哪一种做法只有一处开关（RD.OWN_ROW），默认是 A（owner 还没挑）；每个钻石称号都登记了行模块（B）。"""
+    assert RD.OWN_ROW == "A"
+    assert all(isinstance(RD.CANVAS[t].own, core.Own) for t in DIAMOND)
+    fames = [None, "hf_couture", None, None, None]
+    a = shot(None, fames=fames)
+    assert a["cv"].row_slots[1]["deco"] == {"mode": "full", "variant": "A"}
+    with own_row("B"):
+        b = shot(None, fames=fames)
+        assert b["cv"].row_slots[1]["deco"] == {"mode": "full", "variant": "B"} and b["png"] != a["png"]
+    with own_row("A"):
+        assert shot(None, fames=fames, cache=False)["png"] == a["png"]
+
+
+OWN_SHARE = {"min": 2.0, "over_a": 4.0, "under_hero": .6}     # 行模块的遮罩灰度占比：≥ 2 %（整卡）、≥ A 的 4 倍、≤ 主角行模块的六成
+
+
+@pytest.mark.parametrize("tid", DIAMOND)
+def test_own_row_b_is_a_reduced_hero_module(tid):
+    """变体 B：持有者不是第一名时，自己那一行的信息带垫着本族的一块面、名次有本族的小组合、评分条是本族的做法。
+    不加高、字号和几条基线都不动、别的行一个像素不动；遮罩灰度里明显比 A 重，又明显比第一名的主角行模块轻。"""
+    fames = [None, tid, None, None, None]
+    d, a = shot(None, fames=[None] * 5), shot(None, fames=fames)
+    with own_row("B"):
+        s = shot(None, fames=fames)
+    cv, k = s["cv"], s["cv"].k
+    slot, ds = cv.row_slots[1], d["cv"].row_slots[1]
+    assert not hasattr(cv, "ground") and s["info"]["h"] == d["info"]["h"]
+    assert slot["deco"] == {"mode": "full", "variant": "B"} and slot["name_u"] == charts.S["wide"]["sm"]
+    for key in ("row", "gap", "y_rank", "y1", "y2", "y_mid", "y_cm", "y_seam", "y_score", "y_field", "sm", "md", "xs", "cm_u"):
+        assert slot["q"][key] == ds["q"][key], key
+    assert (slot["y"], slot["full"], slot["bar"][:3]) == (ds["y"], ds["full"], ds["bar"][:3])
+    assert cv.sig.main is False and len(cv.sig.rows) == 1                   # 行内小动效还在
+    diff = ImageChops.difference(canvas_rgb(s), canvas_rgb(d))
+    for i, sl in enumerate(cv.row_slots):
+        if i != 1:
+            assert diff.crop((0, round((sl["box"][1] + 3) * k), diff.width, round((sl["box"][3] - 3) * k))).getbbox() is None, i
+    x0, yt, x1, yb = core.band_box(cv, slot)
+    assert x0 > platinum.LANE_R and yt >= slot["y"] - 2 and yb <= slot["bar"][3] + 5.8     # 面在左页边右边、不压到维度条的字
+    box = diff.crop((0, round((slot["y"] - 4) * k), diff.width, round((slot["y"] + slot["full"]) * k))).getbbox()
+    assert box[2] <= (core.BAND["x1"] + 3) * k                             # 不过分栏线
+    sb, sa = _row_share(s, d, 1), _row_share(a, d, 1)
+    hero = _d4(tid)["hero"]
+    assert sb >= OWN_SHARE["min"] and sb >= OWN_SHARE["over_a"] * sa and sb <= OWN_SHARE["under_hero"] * hero, (sa, sb, hero)
+
+
+@pytest.mark.parametrize("lose", [False, True])
+def test_own_row_b_contrast(lose):
+    """行模块里的对比度和主角行同一套规矩：面上的字 ≥ 默认卡上同一种字的 0.9 倍、muted ≥ 6.0；小组合里的名次 ≥ 4.5；
+    图形（绳的两股、评分条）对面 ≥ 3；深色的面比默认卡的藏青深 ≥ metric.THRESHOLD 级灰度（灰度里读得成一块面）。"""
+    S = charts.S
+    faces = {"hf_twin_souls": hf_twin_souls.OWN["face"][lose], "hf_dragon_robe": hf_dragon_robe.PANEL[lose], "hf_couture": hf_couture.IVORY[lose]}
+    assert set(faces) == set(DIAMOND)
+    for tid, face in faces.items():
+        tint = {n: charts._rgb(hf_couture.TINT[n])[:3] for n in hf_couture.TINT} if tid == "hf_couture" else {}
+        for name in ("text", "text2", "muted", "silver"):
+            need = max(.9 * contrast(charts._rgb(S[name])[:3], NAVY), 6.0 if name == "muted" else 4.5)
+            assert contrast(tint.get(name) or charts._rgb(S[name])[:3], face) >= need, (tid, name)
+        assert abs(core.grey(NAVY) - core.grey(face)) >= metric.THRESHOLD, tid
+    cols = hf_twin_souls._cols(None, lose)
+    assert all(contrast(ply, faces["hf_twin_souls"]) >= 3.0 for ply in (cols["a"], cols["b"]))
+    tok = RS.tokens("hf_couture", lose)
+    assert contrast(hf_couture.IVORY[lose], RS.cloth_colors("hf_couture", lose)["band"]) >= 4.5     # 小旗上的名次
+    assert contrast(tok["enamel"], faces["hf_couture"]) >= 3.0                                      # 软尺
+    case = charts._rgb(hf_couture.STRIP_CASE["color"])[:3]
+    assert all(contrast(charts._rgb(S[n])[:3], case) >= 3.0 for n in ("p1", "p2", "p3", "p4", "p5"))
+    tok = RS.tokens("hf_dragon_robe", lose)
+    assert contrast(charts._rgb(S["text2"])[:3], RS._mix(core.DEEP, tok["enamel"], .5)) >= 4.5      # 小补子里的名次
+    assert contrast(hf_dragon_robe.bar_colors(tok, lose)["body"], faces["hf_dragon_robe"]) >= 3.0
+
+
+def _own_b_clearance(tid, canvas=None, row: int = 1, **kw) -> dict:
+    fames = [canvas, None, None, None, None]
+    fames[row] = tid
+    with own_row("B"):
+        return _clearance(canvas, fames=fames, **kw)
+
+
+@pytest.mark.parametrize("tid", DIAMOND)
+def test_own_row_b_keeps_one_unit_from_text(tid):
+    assert _own_b_clearance(tid) == {0: 0, .5: 0, 1.0: 0}
+    assert _own_b_clearance(tid, **DESC_KW) == {0: 0, .5: 0, 1.0: 0}       # 降部最多的英文名和短评
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("tid", DIAMOND)
+@pytest.mark.parametrize("state", ["lose", "base", "long", "desc_base", "row5", "plat", "canvas", "aram_long"])
+def test_own_row_b_keeps_one_unit_from_text_every_state(tid, state):
+    other = next(t for t in DIAMOND if t != tid)
+    kw = {"lose": {"rep": "lose"}, "base": {"comments": False}, "long": {"names": LONG, "lang": "en"},
+          "desc_base": dict(DESC_KW, comments=False), "row5": {"row": 4}, "plat": {"canvas": PLAT[DIAMOND.index(tid) % 2], "row": 2},
+          "canvas": {"canvas": other}, "aram_long": {"rep": "aram", "lang": "en", "names": LONG}}[state]
+    assert _own_b_clearance(tid, **kw) == {0: 0, .5: 0, 1.0: 0}
+
+
+def _own_b_under(canvas, tid, row: int) -> None:
+    """canvas 这张画布（None = 默认卡）上，第 row 行（0 起）的持有者用行模块：画成了（没有走退路）、不加高，并且除了这一行
+    的信息带（和它左边那一段页边）以外，和「这一行没有称号」的同一张卡没有不同——画布主人的构造一个像素不碰。
+    页边被占着的画布（铂金的家族边带）：行模块整个在边带右边。"""
+    fames = [canvas, None, None, None, None]
+    fames[row] = tid
+    plain = shot(canvas, fames=[canvas, None, None, None, None])
+    with own_row("B"):
+        s = shot(canvas, fames=fames, cache=False)
+    cv, k = s["cv"], s["cv"].k
+    slot = cv.row_slots[row]
+    assert slot["deco"]["variant"] == "B" and s["info"]["h"] == plain["info"]["h"], (canvas, tid, row)
+    assert slot["deco"]["mode"] == ("nolane" if canvas in PLAT else "full")
+    x0, yt, x1, yb = core.band_box(cv, slot)
+    diff = ImageChops.difference(canvas_rgb(s), canvas_rgb(plain))
+    left = (platinum.LANE_R + .5) if slot["deco"]["mode"] == "nolane" else core.FW
+    keep = (round(left * k), round((yt - 1) * k), round((x1 + 2.5) * k), round((slot["bar"][3] + 5.9) * k))
+    diff.paste((0, 0, 0), keep)
+    for bx in cv.cap_boxes:                                                # 胶囊（带外辉）不在这条的范围里
+        diff.paste((0, 0, 0), (round((bx[0] - 8) * k), round((bx[1] - 3) * k), round((bx[2] + 8) * k), round((bx[3] + 3) * k)))
+    assert diff.getbbox() is None, (canvas, tid, row, [v / k for v in diff.getbbox()])
+
+
+@pytest.mark.parametrize("canvas", (None,) + FIVE)
+def test_own_row_b_does_not_touch_the_canvas_owner(canvas):
+    """行模块在五张画布和默认卡上都不碰画布主人的构造（每张画布量一个称号、一行；全部组合在慢测试里）。"""
+    i = ((None,) + FIVE).index(canvas)
+    tid = next(t for t in DIAMOND[i % len(DIAMOND):] + DIAMOND if t != canvas)
+    _own_b_under(canvas, tid, 1 + i % 4)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("canvas", (None,) + FIVE)
+@pytest.mark.parametrize("row", [1, 2, 3, 4])
+def test_own_row_b_under_every_canvas_every_row(canvas, row):
+    for tid in DIAMOND:
+        if tid != canvas:                                                  # 同一个称号：那是搭档 / 同称号的状态，主人的构造本来就会变
+            _own_b_under(canvas, tid, row)
+
+
+def test_own_row_b_same_title_as_the_canvas():
+    """画布主人和下面一行是同一个称号（灵魂羁绊 = 搭档）：行模块照画，绳从平结那里起，不在页边再挂绳眼。"""
+    with own_row("B"):
+        for tid in DIAMOND:
+            s = shot(tid, fames=[tid, tid, None, None, None])
+            slot = s["cv"].row_slots[1]
+            assert slot["deco"]["variant"] == "B" and s["info"].get("diamond_state") in RD.CANVAS[tid].states
+            assert slot["deco"]["mode"] == ("nolane" if tid == "hf_twin_souls" else "full")
+    assert _own_b_clearance("hf_twin_souls", canvas="hf_twin_souls") == {0: 0, .5: 0, 1.0: 0}
+
+
+def test_own_row_b_goes_quiet_when_crowded():
+    """≥ 3 行带装饰：A 和 B 都降成同一个安静版（逐字节相同）。"""
+    fames = [None, "hf_couture", "hf_twin_souls", "hf_dragon_robe", None]
+    a = shot(None, fames=fames)
+    with own_row("B"):
+        b = shot(None, fames=fames)
+    assert a["png"] == b["png"] and all(sl["deco"]["mode"] == "quiet" for sl in b["cv"].row_slots[1:4])
+    assert all(sl["deco"]["variant"] == "A" for sl in b["cv"].row_slots[1:4])
+
+
+@pytest.mark.parametrize("tid", DIAMOND)
+@pytest.mark.parametrize("part", ["under", "deco"])
+def test_own_row_b_failure_leaves_no_residue(tid, part, monkeypatch):
+    """行模块画完再出错（面 / 名次组合和评分条）：这一行和从来没排过行装饰一样——名次数字、默认的评分条、字的颜色都回到
+    默认版式，逐字节相同。"""
+    fames = [None, tid, None, None, None]
+    with monkeypatch.context() as m:
+        m.setattr(RD, "row_plan", lambda rows: {})
+        ref = shot(None, fames=fames, cache=False)
+    spec = RD.CANVAS[tid]
+    bad = dataclasses.replace(spec.own, **{part: _late(getattr(spec.own, part))})
+    with monkeypatch.context() as m, own_row("B"):
+        m.setitem(RD.CANVAS, tid, dataclasses.replace(spec, own=bad))
+        s = shot(None, fames=fames, cache=False)
+    assert s["png"] == ref["png"]
+    assert "deco" not in s["cv"].row_slots[1] and not getattr(s["cv"], "row_fx", None)
+
+
+@pytest.mark.parametrize("variant", ["A", "B"])
+def test_row_motion_starts_on_the_settled_card_under_a_canvas(variant):
+    """行内小动效的每一帧只动它自己的小组合：进度 0 的那一帧和落定的卡逐像素相同——在别人的钻石画布上也是（外框是画完
+    各行以后才画的，动效那一块不能把外框盖掉）；动起来以后改到的范围不出左页边到小组合的右缘、不碰外框。"""
+    with own_row(variant):
+        for canvas, tid in ((None, DIAMOND[0]), (DIAMOND[0], DIAMOND[1]), (DIAMOND[1], DIAMOND[2]), (DIAMOND[2], DIAMOND[0])):
+            s = shot(canvas, fames=[canvas, tid, None, None, None])
+            cv = s["cv"]
+            base = cv.img.convert("RGB").resize((round(cv.w * 3), round(cv.img.height / cv.k * 3)), Image.LANCZOS)
+            assert len(cv.sig.rows) == 1, (canvas, tid)
+            for p, moved in ((0.0, False), (.25, True)):
+                f = base.copy()
+                for (x, y), im in cv.sig.patches("r", p, 3, cv.sig.rows[0]):
+                    f.paste(im, (x, y))
+                box = ImageChops.difference(f, base).getbbox()
+                assert bool(box) is moved, (canvas, tid, p, box)
+                if box:
+                    assert box[0] >= core.FW * 3 and box[2] <= 36 * 3, (canvas, tid, box)
+
+
 # ---------------------------------------------------------------- D4 遮罩灰度结构量
 def _d4(tid, rep="win", **kw):
     s = shot(tid, rep, **kw)
@@ -483,6 +697,12 @@ DESC_KW = {"lang": "en", "comment": DESC_CM, "names": [DESCENDERS[0], "gjpqy", "
 def test_ornaments_keep_one_unit_from_descenders(tid):
     """夹具自带的名字和短评都没有降部：换成降部最多的再量一遍（TEST3 缺陷 2：英文短评的降部离软尺 0.67u）。"""
     assert _clearance(tid, **DESC_KW) == {0: 0, .5: 0, 1.0: 0}
+
+
+@pytest.mark.parametrize("tid", DIAMOND)
+def test_row_decoration_keeps_one_unit_from_descenders(tid):
+    """行装饰（变体 A）的评分条离自己那一行短评的降部 ≥ 1u：大乱斗的英文短评里有带降部的（第 5 轮量出来 0.83u）。"""
+    assert _clearance(None, fames=[None, tid, None, None, None], rep="aram", lang="en", names=LONG) == {0: 0, .5: 0, 1.0: 0}
 
 
 @pytest.mark.slow

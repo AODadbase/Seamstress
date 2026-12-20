@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 
+from .. import charts
 from .. import report_skin as RS
 from . import art, core
 from .core import DEEP, GOLD, WHITE, Layer
@@ -92,7 +93,7 @@ def under(cv, slot: dict, tok: dict, lose: bool) -> dict:
     L.fill(core.rect(x0 + 2 / 3, yt + 2 / 3, x1 - 2 / 3, yt + 1.0), _mix(deep, tok["accent"], .5))
     L.commit()
     core.gif_keep(cv, deep)
-    return {"face": deep, "box": box, "edge": yb}
+    return {"face": deep, "box": box, "edge": yb, "foot": yb + 4.4}
 
 
 def _scale_bar(L: Layer, a: float, xe: float, sy: float, tok: dict, lose: bool, r: float = BAR["r"], pitch: float = BAR["pitch"],
@@ -448,7 +449,7 @@ def row_deco(cv, slot: dict, tok: dict, lose: bool, mode: str):
     a, xe, b, sy = slot["bar"]
     core.clear_bar(cv, slot)
     L = core.layer(cv, (a - 1, sy - 3.5, b + 2, sy + 4))
-    _scale_bar(L, a, xe, sy + .4, tok, lose, r=2.1, pitch=2.8)
+    _scale_bar(L, a, xe, sy + OWN["bar"][2], tok, lose, r=2.1, pitch=2.8)        # 鳞的上沿离带降部的短评 ≥ 1u
     L.commit()
     col = bar_colors(tok, lose)
     core.gif_keep(cv, col["body"], col["end"])
@@ -456,7 +457,7 @@ def row_deco(cv, slot: dict, tok: dict, lose: bool, mode: str):
     if mode != "full":
         return None
     y = slot["y"] + slot["q"]["y_rank"] + .5
-    stage = core.Stage(cv, (core.LANE_X - 9, y - 9, core.LANE_X + 10, y + 10))
+    stage = core.row_stage(cv, (core.LANE_X - 9, y - 9, core.LANE_X + 10, y + 10))
     _mini(cv, cv.img, (0, 0), slot, tok, lose)
     core.redraw(cv)
 
@@ -467,6 +468,89 @@ def row_deco(cv, slot: dict, tok: dict, lose: bool, mode: str):
     return fx
 
 
+# ---------------------------------------------------------------- 行模块（变体 B）：主角行那套构造的缩小版
+# 一块深色的缎地垫在信息带底下：上沿一道古铜线，下沿一排垂下来的小鳞弧；左端一方小补子，名次在补子里、脚下一截立水；
+# 评分条 = 一排鳞。foot = 缎地的直边比评分条中线低多少；scallop = 鳞弧的 (半宽, 垂多少)；badge = 补子的 (左缘相对缎地
+# 左缘, 宽, 上沿相对行顶, 高)；edge = 补子的古铜边；num = 名次的中线（相对补子上沿）；water = 立水的高，rise = 行内小动效
+# 里水面最多涨多少；bar = 鳞的 (半高, 间距, 比评分条中线低多少)
+OWN = {"foot": 3.1, "scallop": (4.4, 2.6), "badge": (-.4, 17.6, 3.6, 27.0), "edge": 1.0, "num": 11.6, "water": 4.2, "rise": 1.6,
+       "bar": (2.1, 2.8, .8)}
+
+
+def own_geo(cv, r: dict, q: dict) -> dict:
+    q.update(bar=False, rank=False)
+    return q
+
+
+def own_under(cv, slot: dict, tok: dict, lose: bool) -> dict:
+    x0, yt, x1, yb = core.band_box(cv, slot, OWN["foot"])
+    deep, face, mt = PANEL[lose], tuple(cv.face), core.metal(TID, lose)
+    r, drop = OWN["scallop"]
+    e = .5
+    box = (x0 - 1, yt - 1, x1 + 1, yb + drop + 1)
+    L = core.layer(cv, box, surface=True)
+    L.fill(core.rect(x0, yt, x1, yb), mt["low"])
+    L.fills(_scallops(x0, x1, yb, r, drop), mt["low"])
+    L.fill(core.rect(x0 + e, yt + e, x1 - e, yb + .3), deep)
+    L.fills(_scallops(x0, x1, yb, r, drop, e), deep)
+    L.fill(core.rect(x0, yt, x1, yt + 2 / 3), _mix(deep, tok["accent"], .5))
+    L.commit()
+    core.gif_keep(cv, deep)
+    return {"face": deep, "dims_face": face, "box": box, "band": (x0, yt, x1, yb + drop)}
+
+
+def _own_badge(cv, img, origin: tuple, slot: dict, tok: dict, lose: bool, pal: dict, ink: tuple, rise: float = 0.0) -> None:
+    """小补子：镶古铜边的一方缎地，名次在里面，脚下一截立水（和下摆同一组条纹）。rise = 水面涨起来多少（u）。"""
+    dx, wd, top, ht = OWN["badge"]
+    x0, y0 = core.BAND["x0"] + dx, slot["y"] + top
+    x1, y1, e = x0 + wd, y0 + ht, OWN["edge"]
+    mt = core.metal(TID, lose)
+    field = _mix(DEEP, tok["enamel"], .5)
+    L = Layer(img, cv.k, (x0 - 1, y0 - 1, x1 + 2, y1 + 3), origin)
+    sq = core.rect(x0, y0, x1, y1)
+    core.soft_shadow(L, sq, .4, .6)
+    L.fill(sq, mt["hi"])
+    L.fill([(x1, y0), (x1, y1), (x0, y1)], mt["low"])
+    L.fill(core.rect(x0 + e, y0 + e, x1 - e, y1 - e), field)
+    L.commit()
+    wy = y1 - e - OWN["water"] - rise
+    Lw = Layer(img, cv.k, (x0 + e, wy, x1 - e, y1 - e), origin, ss=1)
+    _stripes(Lw, x0, x1, wy, y1 - e, pal)
+    Lw.commit()
+    Lc = Layer(img, cv.k, (x0 + e, wy - 1, x1 - e, wy + 1), origin)
+    Lc.fill(core.rect(x0 + e, wy - 1 / 3, x1 - e, wy + 1 / 3), pal["k2"], 1.0, False)
+    Lc.commit()
+    core.text_on(img, cv, origin, (x0 + x1) / 2 - .2, y0 + OWN["num"], str(slot["row"]["rank"]), charts.S["wide"]["md"], ink)
+
+
+def own_deco(cv, slot: dict, tok: dict, lose: bool, mode: str):
+    """行模块里字画完以后的部分：槽 + 一排鳞的评分条 + 左端的小补子和名次。返回行内小动效（补子里的水涨一下）。"""
+    a, xe, b, sy = slot["bar"]
+    deep = PANEL[lose]
+    r, pitch, dy = OWN["bar"]
+    cv.line(a, sy + dy, b, sy + dy, _mix(deep, WHITE, .16), 1)
+    L = core.layer(cv, (a - 1, sy - 3.5, b + 2, sy + 4))
+    _scale_bar(L, a, xe, sy + dy, tok, lose, r=r, pitch=pitch)
+    L.commit()
+    col = bar_colors(tok, lose)
+    core.gif_keep(cv, col["body"], col["end"])
+    core.redraw(cv)
+    pal = _pal(tok, lose, deep)
+    ink = tuple(cv.c("text2"))[:3]
+    dx, wd, top, ht = OWN["badge"]
+    x0, y0 = core.BAND["x0"] + dx, slot["y"] + top
+    stage = core.row_stage(cv, (x0 - 1, y0 - 1, x0 + wd + 2, y0 + ht + 3))
+    _own_badge(cv, cv.img, (0, 0), slot, tok, lose, pal, ink)
+    core.redraw(cv)
+
+    def fx(p: float, scale: int) -> list:
+        c = stage.cut()
+        _own_badge(cv, c.im, c.origin(), slot, tok, lose, pal, ink, OWN["rise"] * core.bump(p, 0, 1))
+        return [c.export(scale)]
+    return fx
+
+
 TITLE = core.Title(tid=TID, ground=GROUND, hero=hero, under=under, over=over, header=header, build=build, row_under=row_under,
                    row_deco=row_deco, motif=art.scales, plaque="scallop", foot=foot, cap_ends=("l", "r"),
+                   own=core.Own(geo=own_geo, under=own_under, deco=own_deco),
                    states=("full", "name_sm", "compact", "plaque_small", "hem_low", "rock_small", "no_hero"))
