@@ -3,25 +3,11 @@
 <head>
 <meta charset="utf-8">
 <title>Seamstress Report</title>
+<!-- token 只从 /ui-tokens.css 来（运行时从 index.html 原样抽出的 :root + 墨白 + 蓝白三块，单一事实来源；R-007 PR D2 起不再手抄子集）。
+     --ov-* 四个尺寸登记在 index.html :root，和 overlay.py 的 PAD / HEAD / IMG_W / IMG_H 同一组数。主题 = 地址里的 ?theme=（miniwin.url()）。 -->
+<link rel="stylesheet" href="/ui-tokens.css">
 <style>
-/* 赛后战报小窗（2.2.1；2.2.4 改成一格三切换：排名 / 八维 / 走势，窗口 436×308，整卡按设置半透明）。独立页面，不载入 index.html：下面的 token 是 index.html :root 的子集，值一字不改；
-   --ov-* 四个尺寸先登记在 index.html :root，再抄到这里（与 overlay.py 的 PAD / HEAD / IMG_W / IMG_H 同一组数）。 */
-:root{
-  --bg:#0D1430; --bg-deep:#070B1C; --surface-2:rgba(40,54,104,.72); --surface-3:#141D45;
-  --line:rgba(255,255,255,.08); --line-strong:rgba(255,255,255,.16);
-  --text:#F5F7FF; --text-2:#C9D2EE; --muted:#9AA6CC; --chalk:var(--muted);
-  --gwen-hi:#B4CCFF; --silver:#C7CFDF; --silver-lo:#7D879C;
-  --d-snip:60ms; --d-instant:80ms; --d-fold:120ms; --d-fast:140ms; --d-lite:150ms; --d-base:220ms; --d-slow:320ms; --d-ring-sm:360ms; --stagger:40ms;
-  --ease-out:cubic-bezier(.23,1,.32,1); --ease-exit:cubic-bezier(.3,0,.8,.15); --ease-sew:cubic-bezier(.6,.1,.3,1);
-  /* 字阶 · 字重 · 阴影（R-007 v0 草案 2026-12-18；定稿后冻结，改值或新增要 George 同意，见 seamstress-ui-skill 开头冻结规则） */
-  --fs-xs:11px; --fs-sm:12px; --fs-md:13px; --fs-lg:14px; --fs-xl:16px; --fs-2xl:19px; --fs-3xl:22px; --fs-4xl:28px;
-  --fw-regular:400; --fw-medium:500; --fw-semibold:600;
-  --r-sm:6px; --cut:14px;
-  --ov-pad:8px; --ov-head:36px; --ov-img-w:420px; --ov-img-h:264px;
-  --sans:"PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Noto Sans SC","Noto Sans CJK SC","Hiragino Sans","Malgun Gothic",system-ui,sans-serif;
-  --mono:ui-monospace,"SF Mono",Menlo,"Cascadia Mono",Consolas,monospace;
-  --chalk-font:"Seamstress Chalk",var(--sans);
-}
+/* 赛后战报小窗（2.2.1；2.2.4 改成一格三切换：排名 / 八维 / 走势，窗口 436×308，整卡按设置半透明）。独立页面，不载入 index.html。 */
 @font-face{font-family:"Seamstress Chalk";src:url("assets/fonts/wenkai-subset.ttf") format("truetype");font-display:swap}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{background:transparent;overflow:hidden;height:100%;user-select:none;-webkit-user-select:none;cursor:default}
@@ -89,6 +75,9 @@ body{font-family:var(--sans);color:var(--text)}
 <script>
 (() => {
 const $ = s => document.querySelector(s);
+const H = document.documentElement;
+// 主题：首帧就按地址里的 ?theme= 画（"" = 格温；ink / blue-white）
+{ const th = new URLSearchParams(location.search).get('theme'); if (th) H.dataset.theme = th; }
 const T = {
   zh: {win: '胜利', lose: '失利', place: '第 {n} 名', close: '关闭战报', left: '{n} 秒后关闭', sec: '{n} 秒', preview: '预览 · 拖到想放的位置',
        empty: '下一局结束后，战报会出现在这里', radar: '八维雷达', trends: '每人走势', t_trends: '走势', t_card: '排名', t_radar: '八维', card: '排名整卡', rank: '#{r}/{n}'},
@@ -116,6 +105,7 @@ const card = $('#card'), spool = $('#spool'), thread = $('#thread');
 function motion(m) {
   const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   level = m === 'off' ? 'off' : (m === 'lite' || reduce) ? 'lite' : 'full';
+  H.dataset.motion = level;
 }
 function head(s) {
   const h = s.head;
