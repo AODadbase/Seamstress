@@ -211,7 +211,10 @@ def build(cv, w: float, h: float, tok: dict, lose: bool):
     if g["mate"]:
         stages["hbar"] = core.Stage(cv, (g["lx"] + 2, g["by"] - W - 1, g["xe"] + 4, g["by"] + W + 2), h)
     before = cv.img.crop(stages["seam"].px)
-    _draw(cv, cv.img, (0, 0), g, cols, tok)
+    _draw(cv, cv.img, (0, 0), g, cols, tok, parts=("main", "bar", "knots"))
+    if g.get("loop"):                                      # 有绳、还没有绳圈的底：张力不在跟前时绳圈那几帧只重画绳圈
+        stages["loop0"] = core.Stage(cv, stages["loop"].box, h)
+        _draw(cv, cv.img, (0, 0), g, cols, tok, parts=("loop",))
     reg = cv.img.crop(stages["seam"].px)
     core.mark_over(cv, reg, stages["seam"].origin(), before)
     cv.img.paste(reg, stages["seam"].px[:2])
@@ -253,6 +256,10 @@ def build(cv, w: float, h: float, tok: dict, lose: bool):
         return c.export(scale)
 
     def loop_frame(pose: float, scale: int, pulse=None):
+        if pulse is None or abs(pulse - g["s_a"]) > ROPE["pulse"] + 44:      # 张力没搭到这一块：绳不用重画
+            c = stages["loop0"].cut()
+            _draw(cv, c.im, c.origin(), g, cols, tok, pose=pose, parts=("loop",))
+            return c.export(scale)
         c = stages["loop"].cut()
         _draw(cv, c.im, c.origin(), g, cols, tok, pulse=pulse, pose=pose, parts=("main", "bar", "loop"), only=(g["s_a"] - 40, g["s_a"] + 40))
         return c.export(scale)

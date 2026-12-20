@@ -207,13 +207,16 @@ def rope(L: Layer, path: Path, w: float, cols: dict, s0: float = 0.0, s1: float 
     th = math.radians(52)                                  # 绳股和绳轴的夹角
     ct, st = math.cos(th), math.sin(th)
 
+    memo = path.__dict__.setdefault("_cells", {})          # 同一根绳的同一节在卡上的位置不变（静态图、动图的每一帧都要用）
+
     def cell(si, grow=0.0, k=1.0):
-        A, B = (w * .60 + grow) * k, pitch * .50 + grow    # 椭圆的长短半轴：长轴横过绳，短轴沿绳
-        pts = []
-        for ca, sa in _CIRCLE16:
-            x, y = A * ca, B * sa
-            pts.append(L.pt(*path.pt(si + x * ct - y * st, x * st + y * ct)))
-        return pts
+        key = (w, pitch, si, grow, k)
+        got = memo.get(key)
+        if got is None:
+            A, B = (w * .60 + grow) * k, pitch * .50 + grow    # 椭圆的长短半轴：长轴横过绳，短轴沿绳
+            got = memo[key] = [path.pt(si + A * ca * ct - B * sa * st, A * ca * st + B * sa * ct) for ca, sa in _CIRCLE16]
+        ux, uy, sc = L.ux, L.uy, L.s
+        return [(round((x - ux) * sc, 4), round((y - uy) * sc, 4)) for x, y in got]
 
     i0 = math.floor((s0 - phase) / pitch)
     i1 = math.ceil((s1 - phase) / pitch)
@@ -252,15 +255,22 @@ def rope(L: Layer, path: Path, w: float, cols: dict, s0: float = 0.0, s1: float 
 def rope_long(img, k: float, origin: tuple, path: Path, w: float, cols: dict, s0: float = 0.0, s1: float | None = None,
               chunk: float = 96.0, only: tuple | None = None, **kw) -> None:
     """长绳分段画（每段一个小图层；相邻两段重叠的那一圈里画的是同一批绳股、同样的先后，接缝处逐像素一致；每一股只在
-    自己那一段里投一次影）。only = (sa, sb)：只画这一段弧长（动图里只重画张力经过的那一截；两头各多带 2 个绳粗，
-    截出来的那一段和整根画出来逐像素相同）。"""
+    自己那一段里投一次影）。only = (sa, sb)：只画这一段弧长（动图里只重画张力经过的那一截）；往小图上画时（动图的
+    一小块）每一段还只画落在图里的那一截。分段的位置不变（重叠的那一圈画两遍，边缘的抗锯齿和整根画出来逐像素相同）。"""
     s1 = path.total if s1 is None else s1
+    # 这张图在卡上的范围，四周放宽一圈（一节绳股连影子伸不出 w + 2）：绳心落在这以外的绳股碰不到这张图
+    rect = (origin[0] - w - 2, origin[1] - w - 2, origin[0] + img.width / k + w + 2, origin[1] + img.height / k + w + 2)
+    small = img.width / k < 300
     c = s0
     while c < s1 - 1e-6:
         c1 = min(s1, c + chunk)
         a, b = max(s0, c - 2 * w), min(s1, c1 + 2 * w)
         if only is not None:
             a, b = max(a, only[0]), min(b, only[1])
+        if small and b - a > .2:                           # 动图的小块：这一段里只画落在这张图里的那一截
+            n = max(1, math.ceil((b - a) / 2.0))
+            inside = [a + (b - a) * i / n for i in range(n + 1) if _within(path.pt(a + (b - a) * i / n), rect)]
+            a, b = (max(a, min(inside) - 2.5), min(b, max(inside) + 2.5)) if inside else (0.0, 0.0)
         if b - a > .2:
             pts = path.sub(a, b, 2.0)
             xs, ys = [p[0] for p in pts], [p[1] for p in pts]
@@ -269,6 +279,10 @@ def rope_long(img, k: float, origin: tuple, path: Path, w: float, cols: dict, s0
             rope(L, path, w, cols, a, b, cast=(c if c > s0 else -1e9, c1 if c1 < s1 else 1e9), **kw)
             L.commit()
         c = c1
+
+
+def _within(p: tuple, rect: tuple) -> bool:
+    return rect[0] <= p[0] <= rect[2] and rect[1] <= p[1] <= rect[3]
 
 
 def whipping(L: Layer, path: Path, s: float, w: float, col: tuple, shade: tuple, n: int = 3, gap: float = 1.25, spread: float = 0.0) -> None:
