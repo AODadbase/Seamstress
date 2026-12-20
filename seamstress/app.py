@@ -209,6 +209,7 @@ def voice_api(vc, postgame, name: str, a: dict):
         return v.ai_test(rep)
     return v.test(rep)
 DEBRIEF_APIS = ("debrief_list", "debrief", "debrief_chart")                    # A.4 #24 #25（P8，E.9b）；R210 评分图
+from .bets_mini import BETS_MINI_APIS, bets_mini_api                            # noqa: E402（R-007 PR D1 押注小窗）
 PARTY_APIS = ("party_view", "bet_place", "bet_preview", "coin_board",            # A.4 #2–#4 #23（P6）
               "friends", "friend_profile", "friend_view_log")                   # A.4 #6 #7 #11（P6，gate P1 ④）
 
@@ -529,6 +530,32 @@ def ui_dir() -> str:
     return os.path.join(config_mod.resource_dir(), "seamstress", "ui")
 
 
+_TOKENS_CACHE: dict = {}
+
+
+def ui_tokens_css() -> str:
+    """R-007 PR D1：`/ui-tokens.css` = index.html 的 :root、墨白、蓝白三块 token 表（加上 @supports 里的 linear() 缓动）原样拼起来。
+    小窗页面 <link> 它，不在页面里再抄一份 token（单一事实来源；也不新增 .css 文件进 ui/，棘轮不会漏数）。按 index.html 的修改时间缓存。"""
+    path = os.path.join(ui_dir(), "index.html")
+    try:
+        mt = os.path.getmtime(path)
+    except OSError:
+        return ""
+    if _TOKENS_CACHE.get("mt") == mt:
+        return _TOKENS_CACHE["css"]
+    with open(path, encoding="utf-8") as f:
+        s = f.read()
+    parts = []
+    for rx in (r"(?m)^:root\{.*?\n\}", r"@supports \(transition-timing-function:linear\(0,1\)\)\{.*?\n\}",
+               r'(?m)^html\[data-theme="ink"\]\{.*?\n\}', r'(?m)^html\[data-theme="blue-white"\]\{.*?\n\}'):
+        m = re.search(rx, s, re.S)
+        if m:
+            parts.append(m.group(0))
+    css = "/* 由 index.html 原样抽出（app.ui_tokens_css）；不要在这里改 token */\n" + "\n".join(parts) + "\n"
+    _TOKENS_CACHE.update(mt=mt, css=css)
+    return css
+
+
 def open_path(p: str):
     if sys.platform == "darwin":
         subprocess.run(["open", p])
@@ -603,12 +630,24 @@ class App:
                 self.overlay.set_game(b)
             except Exception:
                 log.exception("对局小窗出错")
+            bm = getattr(self, "bets_mini", None)
+            if bm is not None:
+                try:
+                    bm.set_game(b)                        # 进了峡谷：押注小窗再兜一次收起
+                except Exception:
+                    log.debug("押注小窗出错", exc_info=True)
         def on_phase(ph):
             self.director.on_phase(ph)
             try:
                 self.overlay.on_phase(ph)                 # 进入下一次英雄选择 → 赛后小窗让开
             except Exception:
                 log.debug("赛后小窗出错", exc_info=True)
+            bm = getattr(self, "bets_mini", None)
+            if bm is not None:
+                try:
+                    bm.on_phase(ph)                       # 选人 → 押注小窗（条件满足才弹）；开局 → 收起
+                except Exception:
+                    log.debug("押注小窗出错", exc_info=True)
             v = getattr(self, "voice", None)              # R212 fix：新的一局开始（选英雄 / 载入 / 游戏中）→ 正在播的语音立刻停
             if v is not None:
                 try:
@@ -627,6 +666,8 @@ class App:
                                          lambda: LcuClient(self.cfg.general["league_path"]), APP_VERSION,
                                          coins=self.coinhub.coins, friends=self.friends, hof=self.postgame.hof)
         self.party.hub = self.coinhub
+        from .bets_mini import BetsMini
+        self.bets_mini = BetsMini(self, self.party)     # R-007 PR D1：选人时的押注小窗（撤回期在后端；押注逻辑仍全在 PartySync）
         self.party.loaded = lambda: bool(self.watcher.loaded)
         self.party.live_ok = lambda: bool(self.status.get("game"))
         self.coinhub.party = self.party.fame_party
@@ -648,6 +689,19 @@ class App:
         self.engine.party = self.party
         from .stream import Streamer
         self.engine.stream = Streamer()
+
+    def _show_party(self) -> bool:
+        """押注小窗「完整押注页 ›」：主窗口到前面、切到组排页（用户点的，可以拿焦点）。"""
+        ok = bool(self.api("show", {}))
+        w = getattr(self, "window", None)
+        if w is not None and getattr(self, "window_ok", False):
+            def go():
+                try:
+                    w.evaluate_js("window.NAV && NAV.page !== 'party' && NAV.go('party', 'click')")
+                except Exception:
+                    log.debug("切到组排页失败", exc_info=True)
+            threading.Thread(target=go, daemon=True, name="show-party").start()
+        return ok
 
     def _debrief_state(self) -> dict:
         """A.4 #1′：debrief_rev / debrief_new（还没接上 Debriefs 时为 0 / ""）。"""
@@ -698,6 +752,12 @@ class App:
                 self.overlay.hide()
         except Exception:
             log.debug("更新赛后小窗失败", exc_info=True)
+        bm = getattr(self, "bets_mini", None)
+        if bm is not None:
+            try:
+                bm.recheck()                     # 关掉押注小窗 / 押注 → 立即收起；选人中打开 → 马上复查
+            except Exception:
+                log.debug("更新押注小窗失败", exc_info=True)
 
     def _save_settings(self, general: dict | None, moments: dict | None) -> dict:
         """settings_save / settings_patch 共用：落盘 → 副作用（小窗、换播放器）→ 新的 SET。"""
@@ -1099,6 +1159,7 @@ class App:
                     "sync": self.sync,
                     "party": self.party.state(), "party_rev": getattr(self.party, "party_rev", 0),
                     "report_fail": getattr(getattr(self, "postgame", None), "report_fail", None),     # 2.2 fix R2-S1：赛后战报没发出去
+                    "bets_mini_note": getattr(getattr(self, "bets_mini", None), "note", None),     # D1：押注小窗收起时有注没发出（主窗口提示）
                     "seq": seq, "logs": lines, **self.coinhub.state_view(a.get("cseq")),
                     **self._debrief_state()}
         if name == "relay_open":
@@ -1133,6 +1194,8 @@ class App:
             return self.coinhub.api(name, a)
         if name in PARTY_APIS:
             return party_api(self.party, self.coinhub, name, a)
+        if name in BETS_MINI_APIS:          # R-007 PR D1：押注小窗。和 PARTY_APIS 同一个分发、同一个 do_POST 本机来源校验
+            return bets_mini_api(self.bets_mini, name, a, self._show_party)
         if name in DEBRIEF_APIS:
             return debrief_api(self.debrief, name, a)
         if name == "hof_game":
@@ -1626,6 +1689,8 @@ class App:
                     self.end_headers()
                     self.wfile.write(json.dumps({"app": APP_NAME}).encode())
                     return
+                if self.path.split("?")[0] == "/ui-tokens.css":     # D1：小窗用的 token 表（只读，index.html 原样抽出）
+                    return self._send(200, ui_tokens_css().encode("utf-8"), "text/css; charset=utf-8")
                 m = re.match(r"^/aug/(\d{1,7})\.png$", self.path.split("?")[0])
                 if m:
                     data = app.augment_icon(int(m.group(1)))
@@ -1785,6 +1850,9 @@ class App:
         self.watcher.restore_game_music()
         self.watcher.stop()
         self.overlay.hide()
+        bm = getattr(self, "bets_mini", None)
+        if bm is not None:
+            bm.shutdown()                            # 撤回期里的注作废，提示留到下次启动
         self._step("收尾完成")
         updater.launch_pending()                     # R-001：Windows 更新——清理全做完，最后一步起安装器，随后进程结束
 

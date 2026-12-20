@@ -3143,6 +3143,14 @@ function toggleLog(keep) {
   $('#footer').classList.toggle('open', logOpen);
   $('#logbtn').textContent = (logOpen ? '▼ ' : '▲ ') + t('log');
 }
+// R-007 PR D1（PM RULING-prD1 第 4 / 10 条）：押注小窗以任何方式消失时，撤回期里没发出的注作废，主窗口提示一次（退出程序的留到下次启动）
+function miniNote(n) {
+  const k = 'mini_note_seen', id = String(n.id);
+  try { if (localStorage.getItem(k) === id) return; localStorage.setItem(k, id); } catch (e) { if (miniNote.seen === id) return; }
+  miniNote.seen = id;
+  const x = (n.lost || []).map(l => t('bet_mkt_' + l.market) + ' +' + l.add).join(LANG === 'zh' || LANG === 'ja' ? '、' : ', ');
+  if (x) toast(t('mini_void_toast', {x}));
+}
 async function poll() {
   try {
     const s = await api('state', {since: logSeq, cseq: window.PARTYUI ? PARTYUI.cseq() : undefined});
@@ -3168,6 +3176,7 @@ async function poll() {
     if (window.DEBRIEF) try { DEBRIEF.onState(s); } catch (e) { console.error(e); }   // U7：组队战报（自动展开 / 未读线结 / 选人时收起）
     if (window.MUSIC) try { MUSIC.onState(s); } catch (e) { console.error(e); }       // 2.2：配乐屏主角条 / 缝线进度 / 本局配乐线 / 换场景飞线
     if (window.FLOW && FLOW.onState) try { FLOW.onState(s); } catch (e) { console.error(e); }   // 2.2 flow：战报没发出去 / 组排页中转提示 / 官方中转上线提示
+    if (s.bets_mini_note) miniNote(s.bets_mini_note);                                 // R-007 D1：押注小窗收起时有注没发出 → 作废提示（只提示一次）
     if (s.logs.length) {
       const log = $('#log');
       for (const l of s.logs) log.append(el('div', null, l));

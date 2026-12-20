@@ -38,6 +38,10 @@ MOMENTS: dict[str, dict] = {
     "defeat":        {"name": "战败结算",      "phase": False, "priority": 100},
 }
 
+# 押注小窗（R-007 PR D1）默认开不开：只写在这一处（PM RULING-prD1 追加 B）。2.4.0 发版前由真机检查决定——Windows 上验过
+# 「贴客户端的定位」和「不抢焦点、第一次点击就生效」（真机清单 W13–W17）才改成 True；没验过 / 有问题就保持 False，功能照发、用户自己开。
+BETS_MINI_DEFAULT = False
+
 DEFAULT_GENERAL = {
     "fade_out_ms": 1500,          # 游戏声音渐弱到目标音量的时间
     "fade_in_ms": 2500,           # 音乐结束后游戏声音恢复的时间
@@ -106,6 +110,9 @@ DEFAULT_GENERAL = {
     "bets_enabled": True,         # 组排压注（E.7）
     "discord_coins": True,        # 战报里写 SS币段落（E.8）
     "loan_confirm": True,         # 每次借款弹确认；关掉后余额不够时自动借（仍有上限，E.6b）
+    "bets_mini": BETS_MINI_DEFAULT,   # 选人时弹出押注小窗（R-007 PR D1；默认值见 BETS_MINI_DEFAULT）
+    "bets_mini_x": None,          # 押注小窗记住的左上角（屏幕绝对坐标，PM RULING-prD1 第 3 条）
+    "bets_mini_y": None,
     "share_balance": True,        # 设置 › 组排"向队友公开我的 SS币余额"（E.7b）
     "discord_radar": True,        # 设置 › Discord"战报附六维雷达图"（E.8b）
     "fame_announce": True,        # 战报里写名人堂称号（E.10）
@@ -195,6 +202,8 @@ NEW_GENERAL_KEYS_2_1_4 = ("voice_engine_mode", "ai_deepseek_key", "ai_azure_key"
 NEW_GENERAL_KEYS_AI_COMMENTS = ("report_ai_comments",)
 # 界面主题（V4 墨白 / 蓝白；赛后小窗的图跟着换底色，overlay.theme_setting 读）
 NEW_GENERAL_KEYS_UI_THEME = ("ui_theme", "theme_hint_v")
+# 押注小窗（R-007 PR D1）：开关 + 记住的位置（不进预设：位置是这台电脑的，开关跟着真机检查走）
+NEW_GENERAL_KEYS_BETS_MINI = ("bets_mini", "bets_mini_x", "bets_mini_y")
 UI_THEMES = ("", "ink", "blue-white")
 # R-007 PR A（PM 12-19）：2.4.0 起新装默认墨白；老用户保持 ""（格温深蓝），界面里给一次提示（theme_hint_v）。
 # 新装默认只写在这一处：George 不同意时把它改回 "" 即可（新装就和老用户一样是格温，提示也不会再对新装出现）。
@@ -262,7 +271,7 @@ SETTINGS_GENERAL_KEYS = ("fade_out_ms", "fade_in_ms", "music_volume", "min_play_
                          "overlay", "overlay_secs", "overlay_clickthrough", "overlay_opacity", "overlay_x", "overlay_y") \
     + NEW_GENERAL_KEYS_2_0_2 + NEW_GENERAL_KEYS_2_0_3 + NEW_GENERAL_KEYS_2_1_0_UI + NEW_GENERAL_KEYS_2_1_0_STATE + NEW_GENERAL_KEYS_2_1_1 \
     + NEW_GENERAL_KEYS_2_1_2 + NEW_GENERAL_KEYS_2_1_4 + NEW_GENERAL_KEYS_2_2 + NEW_GENERAL_KEYS_AI_COMMENTS \
-    + NEW_GENERAL_KEYS_UI_THEME
+    + NEW_GENERAL_KEYS_UI_THEME + NEW_GENERAL_KEYS_BETS_MINI
 SETTINGS_MOMENT_KEYS = ("enabled", "team", "game_volume", "cooldown")
 
 DEFAULT_MOMENT = {
@@ -592,6 +601,10 @@ def _clean_general(k: str, v):
         return v if v in ("auto", "zh", "en") else "auto"
     if k in ("voice_user_id", "voice_name"):
         return str(v or "").strip()[:300]
+    if k == "bets_mini":
+        return bool(v)
+    if k in ("bets_mini_x", "bets_mini_y"):              # 位置：整数或 None（手改坏了 → 当没记过）
+        return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and abs(v) < 1e6 else None
     if k in ("voice_enabled", "report_ai_comments", "discord_official_voice_first"):
         return bool(v)
     if k == "voice_engine_mode":                          # R214
