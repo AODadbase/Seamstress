@@ -4978,19 +4978,19 @@ for (const k in I18N_THEME) Object.assign(I18N[k], I18N_THEME[k]);
 const I18N_B1 = {   // R-007 PR B1：外壳（顶栏页签、右栏空闲说明、配乐音量、底栏「本局」按钮）
   zh: {hdr_nav: '页面', rail_idle: '没在播放', rail_idle_d: '进入客户端后，这里显示正在播放的歌。',
        vol_label: '配乐音量', vol_mute: '静音', vol_ext: '外部播放器的音量请在播放器里调',
-       ms_game_tip: '本局时间轴'},
+       ms_game_tip: '本局时间轴', skip_player: '跳到播放控制'},
   en: {hdr_nav: 'Pages', rail_idle: 'Nothing playing', rail_idle_d: 'Once the client is open, the song that’s playing shows up here.',
        vol_label: 'Music volume', vol_mute: 'Mute', vol_ext: 'Set the volume in your external player',
-       ms_game_tip: 'Game timeline'},
+       ms_game_tip: 'Game timeline', skip_player: 'Skip to playback controls'},
   es: {hdr_nav: 'Páginas', rail_idle: 'No suena nada', rail_idle_d: 'Con el cliente abierto, aquí verás la canción que está sonando.',
        vol_label: 'Volumen de la música', vol_mute: 'Silenciar', vol_ext: 'Ajusta el volumen en tu reproductor externo',
-       ms_game_tip: 'Línea de tiempo de la partida'},
+       ms_game_tip: 'Línea de tiempo de la partida', skip_player: 'Ir a los controles de reproducción'},
   ja: {hdr_nav: 'ページ', rail_idle: '再生していません', rail_idle_d: 'クライアントを開くと、再生中の曲がここに表示されます。',
        vol_label: 'BGM の音量', vol_mute: 'ミュート', vol_ext: '外部プレーヤーの音量はプレーヤー側で調整してください',
-       ms_game_tip: '試合のタイムライン'},
+       ms_game_tip: '試合のタイムライン', skip_player: '再生コントロールへ移動'},
   ko: {hdr_nav: '페이지', rail_idle: '재생 중인 곡 없음', rail_idle_d: '클라이언트를 열면 재생 중인 곡이 여기에 표시됩니다.',
        vol_label: '음악 볼륨', vol_mute: '음소거', vol_ext: '외부 플레이어 볼륨은 플레이어에서 조절하세요',
-       ms_game_tip: '이번 게임 타임라인'},
+       ms_game_tip: '이번 게임 타임라인', skip_player: '재생 컨트롤로 건너뛰기'},
 };
 for (const k in I18N_B1) Object.assign(I18N[k], I18N_B1[k]);
 const I18N_CXP = {   // 海克斯图鉴整页（codex.js；后端 aug_codex）。只显示已收集数，不显示总数；不用「缝」之类的比喻
