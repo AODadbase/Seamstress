@@ -205,6 +205,16 @@ def metal(tid: str, lose: bool) -> dict:
 
 
 # ---------------------------------------------------------------- 小图层（局部超采样）
+def shrink(im, size: tuple):
+    """超采样的小图缩回图层大小。整数倍（图层都是）→ Image.reduce：和 BOX 一样是整格取平均，快三倍
+    （四舍五入的做法不同，个别像素差 1 级）；不是整数倍 → BOX。"""
+    from PIL import Image
+    f = im.width // size[0] if size[0] else 0
+    if f >= 1 and im.size == (size[0] * f, size[1] * f):
+        return im.reduce(f) if f > 1 else im
+    return im.resize(size, Image.BOX)
+
+
 class Layer:
     """在 img（画布分辨率 k，左上角 = 卡上的 origin u）的 box（u）里画：遮罩画在 SS 倍上，BOX 缩回后按色贴到暂存块，commit 一次贴回。"""
 
@@ -259,9 +269,9 @@ class Layer:
 
     def paint(self, m, color, alpha: float = 1.0, keep=True) -> None:
         """keep：True = 用图层自带的挖空遮罩（没有就不挖）；False = 不挖；也可以直接给一张遮罩。"""
-        from PIL import Image, ImageChops
+        from PIL import ImageChops
         if m.size != self.size:
-            m = m.resize(self.size, Image.BOX)
+            m = shrink(m, self.size)
         if alpha < 1:
             m = m.point(lambda v: round(v * alpha))
         keep = self.keep if keep is True else (None if keep is False else keep)
@@ -289,10 +299,10 @@ class Layer:
         return m, ImageDraw.Draw(m), moved, (bx0, by0, bx1, by1)
 
     def _paint_local(self, m, box: tuple, color, alpha: float, keep) -> None:
-        from PIL import Image, ImageChops
+        from PIL import ImageChops
         size = (box[2] - box[0], box[3] - box[1])
         if m.size != size:
-            m = m.resize(size, Image.BOX)
+            m = shrink(m, size)
         if alpha < 1:
             m = m.point(lambda v: round(v * alpha))
         keep = self.keep if keep is True else (None if keep is False else keep)
@@ -350,12 +360,11 @@ class Seq:
         self.dc.polygon(q, fill=255)
 
     def commit(self, alpha: float = 1.0) -> None:
-        from PIL import Image
         L = self.L
-        m = self.cov.resize(L.size, Image.BOX)
+        m = shrink(self.cov, L.size)
         if alpha < 1:
             m = m.point(lambda v: round(v * alpha))
-        L.region.paste(self.rgb.resize(L.size, Image.BOX), (0, 0), m)
+        L.region.paste(shrink(self.rgb, L.size), (0, 0), m)
 
 
 def redraw(cv) -> None:
