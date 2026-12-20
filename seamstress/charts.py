@@ -1854,10 +1854,16 @@ def _rows_rift(cv: _Cv, rows: list, y0: float, g: dict, lang: str, n_all: int = 
             foe = scope == "all" and not r["mine"]
             nx = g["name_x"]
             name, alt, champ_s, tag_w, _ = _left_ink(cv, q, r, lang, scope, title_r)
-            w = cv.text(nx, y + q["y1"], name, sm, muted if alt else (cv.c("gwen_hi") if r["me"] else (text2 if foe else text)), weight=nwt)
-            if r["me"]:
-                _me_tag(cv, nx + w + 6, y + q["y1"], tx["me"], xs, g["tag_h"], face)
-            cv.text(nx, y + q["y2"], champ_s, xs, muted)
+            # 钻石行模块（变体 B）：只有名字那一截压在浅色的面上（q["name_tint"] / q["name_face"]，report_diamond 给）——
+            # 名字 / 「我」签 / 英雄行换成它的色值，这一行其余的字不换。没有 → 和外面那一层同一套色值
+            nt = q.get("name_tint")
+            with use_tint(nt or q.get("tint")):
+                n_text, n_muted = (cv.c("text"), cv.c("muted")) if nt else (text, muted)
+                w = cv.text(nx, y + q["y1"], name, sm, n_muted if alt else (cv.c("gwen_hi") if r["me"] else (text2 if foe else n_text)),
+                            weight=nwt)
+                if r["me"]:
+                    _me_tag(cv, nx + w + 6, y + q["y1"], tx["me"], xs, g["tag_h"], q.get("name_face") or face)
+                cv.text(nx, y + q["y2"], champ_s, xs, n_muted)
             title = r["title"] if r["scored"] else tx["unscored"]
             if title:
                 tx_ = g["title_x"]

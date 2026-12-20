@@ -353,25 +353,40 @@ def row_deco(cv, slot: dict, tok: dict, lose: bool, mode: str):
 
 
 # ---------------------------------------------------------------- 行模块（变体 B）：主角行那套构造的缩小版
-# 一块象牙色的织标垫在信息带底下（字和主角行一样换成深色，TINT）；织标左端缝着一面短的燕尾小旗，名次在旗上；评分条 = 软尺。
-# cut = 织标右上的切角；foot = 织标下沿比评分条中线低多少；thick = 织标的厚度（下沿一道暗边）；tab = 小旗的左右缘，
-# drop = 旗尾在行顶下多远，notch = 燕尾口深，num = 名次的中线（相对行顶），sway = 行内小动效里旗尾最多摆多远；
-# tape = 软尺的 (半高, 尺钩多出多少, 比评分条中线低多少)
-OWN = {"cut": 5.0, "foot": 4.4, "thick": 2 / 3, "tab": (16.2, 32.2), "drop": 32.0, "notch": 4.6, "num": 14.6, "sway": .7,
-       "tape": (1.7, 1.0, .4)}
+# 一枚象牙色的织标只垫在名字那一截底下（名字 + 英雄两层；字和主角行一样换成深色，TINT）——第 5 轮它铺满整条信息带，是
+# 整张卡最亮的一块，压过了第一名（REVIEW5 / 盲测）；现在评分、场内名次、胶囊、短评都回到卡的底色上、浅色字。织标左端缝着
+# 一面短的燕尾小旗，名次在旗上（数字的颜色和别的行一样，旗是给它垫的底）；评分条 = 软尺，全宽，直接放在卡的底上。
+# cut = 织标右上的切角；thick = 织标的厚度（下沿一道暗边）；label = 织标的 (最窄占信息带的几成, 右缘比名字 / 英雄的墨迹
+# 多出多少, 下沿比英雄行的中线低多少——13u 字最深的降部到中线下 8.17u，短评最高的升部从它的中线上 6.17u 起：下沿夹在中间)；
+# tab = 小旗的左右缘，drop = 旗尾在行顶下多远，notch = 燕尾口深，num = 名次的中线（相对行顶），sway = 行内小动效里旗尾
+# 最多摆多远；tape = 软尺的 (半高, 尺钩多出多少, 比评分条中线低多少——第 5 轮 .4，尺面的上沿离短评的降部只有 1u，盲测：贴着)
+OWN = {"cut": 4.0, "thick": 2 / 3, "label": (.36, 4.5, 8.3), "tab": (16.2, 32.2), "drop": 31.0, "notch": 4.6, "num": 14.6, "sway": .7,
+       "tape": (1.7, 1.0, 1.4), "tail": .34}
 
 
 def own_geo(cv, r: dict, q: dict) -> dict:
-    q.update(bar=False, rank=False, tint=TINT)
+    q.update(bar=False, rank=False, name_tint=TINT)        # 只有名字 / 英雄那两层换成深色字（charts._rows_rift）
     return q
 
 
+def label_box(cv, slot: dict) -> tuple:
+    """织标的范围（u）：左缘 = 行模块的左缘；右缘 = 名字 / 英雄两层墨迹的右缘再出去一点（胶囊在墨迹右边 ≥ 6u，够不着），
+    最窄占信息带的 OWN["label"][0]；上沿 = 行模块的上沿；下沿在英雄行的降部和短评的升部之间。"""
+    q, y = slot["q"], slot["y"]
+    x0, yt, x1, _yb = core.band_box(cv, slot)
+    share, pad, foot = OWN["label"]
+    if "title_r" in slot:                                  # 画面的时候（字还没画）：按 charts 量墨迹的同一个函数量
+        ink = charts._left_ink(cv, q, slot["row"], slot["lang"], "mine", slot["title_r"])[4]
+        q["label_r"] = max(ink + pad, x0 + share * (x1 - x0))
+    return x0, yt, q["label_r"], y + q["y2"] + foot
+
+
 def own_under(cv, slot: dict, tok: dict, lose: bool) -> dict:
-    x0, yt, x1, yb = core.band_box(cv, slot, OWN["foot"])
+    x0, yt, x1, yb = label_box(cv, slot)
     ivory, face, th = IVORY[lose], tuple(cv.face), OWN["thick"]
-    box = (x0 - 1, yt - 1, x1 + 2, yb + 2)
+    box = (x0 - 1, yt - 1, x1 + 2, yb + 1)
     L = core.layer(cv, box, surface=True)
-    L.fill(_shape(x0 + .5, yt + .9, x1 + .5, yb + .9, OWN["cut"]), _mix(face, DEEP, .55), .7)        # 织标压在卡上的影
+    L.fill(_shape(x0 + .4, yt + .5, x1 + .4, yb + .5, OWN["cut"]), _mix(face, DEEP, .55), .7)        # 织标压在卡上的影
     L.fill(_shape(x0, yt, x1, yb, OWN["cut"]), _mix(ivory, DEEP, .5))                              # 厚度：下沿一道暗边
     L.fill(_shape(x0, yt, x1, yb - th, OWN["cut"]), ivory)
     sb = strip_box(slot)
@@ -379,15 +394,16 @@ def own_under(cv, slot: dict, tok: dict, lose: bool) -> dict:
         c = STRIP_CASE["edge"]
         L.fill(core.rect(sb[0] - c, sb[1] - c, sb[2] + c, sb[3] + c), charts._rgb(STRIP_CASE["color"])[:3])
     L.commit()
+    slot["q"]["name_face"] = ivory                         # 「我」签压在织标上：按象牙色预混
     core.gif_keep(cv, ivory)
     core.gif_flat(cv, (x0, yt, x1, yb - th), ivory)
-    return {"face": ivory, "dims_face": face, "box": box, "band": (x0, yt, x1, yb)}
+    return {"face": face, "dims_face": face, "box": box, "band": (x0, yt, x1, yb)}
 
 
 def _tab_geo(cv, slot: dict) -> dict:
     y = slot["y"]
-    yt = core.band_box(cv, slot, OWN["foot"])[1]
-    drop = min(OWN["drop"], slot["q"]["y2"] + 6.5)
+    yt = core.band_box(cv, slot)[1]
+    drop = min(OWN["drop"], slot["q"]["y2"] + 5.5)
     return {"x0": OWN["tab"][0], "x1": OWN["tab"][1], "yt": yt, "yb": y + drop, "notch": OWN["notch"], "num": y + OWN["num"],
             "rank": str(slot["row"]["rank"])}
 
@@ -406,25 +422,34 @@ def slot_u(cv) -> float:
     return charts.S["wide"]["md"]                           # 名次数字的字号：和默认行一样（21u）
 
 
+def rank_ink() -> tuple:
+    """行模块里名次数字的颜色：和别的行的名次数字同一个色值（不是第一名的行 = text2）。盲测：第 5 轮旗上的数字是象牙白，
+    和别的行、和雷达图例对不上——数字不换色，对比度靠它底下的旗。"""
+    return charts._rgb(charts.S["text2"])[:3]
+
+
 def own_deco(cv, slot: dict, tok: dict, lose: bool, mode: str):
-    """行模块里字画完以后的部分：软尺评分条（在织标上，配色同主角行）+ 织标左端的小旗和名次。返回行内小动效（旗尾摆一下）。"""
+    """行模块里字画完以后的部分：软尺评分条（全宽，直接放在卡的底上，配色同行装饰）+ 织标左端的小旗和名次 + 引线。
+    返回行内小动效（旗尾摆一下）。"""
     a, xe, b, sy = slot["bar"]
-    ivory = IVORY[lose]
+    face = tuple(cv.face)
     mt = core.metal(TID, lose)
     h, k, dy = OWN["tape"]
-    L = core.layer(cv, (a - 1, sy - 4, b + 4, sy + 5))
-    _tape(L, a, xe, b, sy + dy, _tape_cols(tok, ivory, True), mt, h=h, hook=True, k=k)
+    L = core.layer(cv, (a - 1, sy - 4, b + 4, sy + 6))
+    _tape(L, a, xe, b, sy + dy, _tape_cols(tok, face, False), mt, h=h, hook=True, k=k)
     L.commit()
     g = _tab_geo(cv, slot)
     cols = _flag_cols(tok, lose)
+    ink = rank_ink()
     stage = core.row_stage(cv, (g["x0"] - 2, g["yt"] - 1, g["x1"] + 3, g["yb"] + 3))
-    _tab(cv, cv.img, (0, 0), g, cols, ivory)
+    _tab(cv, cv.img, (0, 0), g, cols, ink)
     core.redraw(cv)
-    core.gif_keep(cv, tok["enamel"], cols["band"])
+    core.own_tail(cv, slot, _mix(face, IVORY[lose], OWN["tail"]), label_box(cv, slot)[3])
+    core.gif_keep(cv, tok["enamel"], tok["accent"], tok["ink"], cols["band"])
 
     def fx(p: float, scale: int) -> list:
         c = stage.cut()
-        _tab(cv, c.im, c.origin(), g, cols, ivory, math.sin(math.pi * 2 * p) * (1 - p))
+        _tab(cv, c.im, c.origin(), g, cols, ink, math.sin(math.pi * 2 * p) * (1 - p))
         return [c.export(scale)]
     return fx
 

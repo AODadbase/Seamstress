@@ -359,19 +359,25 @@ def row_under(cv, slot: dict, tok: dict, lose: bool, mode: str) -> None:
     core.name_chip(cv, slot, tok, "eyelet")
 
 
-def _mini(cv, img, origin: tuple, slot: dict, cols: dict, tok: dict, pose: float = 0.0) -> tuple:
-    y = slot["y"] + slot["q"]["y_rank"] + 1.0
-    cx, r, lw = ROPE["x"] - .2, 4.6, 3.0
-    box = (cx - r - lw - 1, y - r - lw - 5, cx + r + lw + 2, y + r + lw + 2)
-    L = Layer(img, cv.k, box, origin)
-    art.rope(L, _loop_path(cx, y, r, pose), lw, cols, lit=.5 * pose)
-    art.whipping(L, Path([(cx - 3, y - r - .1), (cx + 3, y - r - .1)]), 3.0, lw * 1.1, cols["wrap"], cols["wrap_lo"], n=2, gap=1.1)
+HEAD = {"len": 14.0, "lit": .55}                       # 行装饰的小动效：绳头这么长的一截亮一下（最亮处提亮多少）
+
+
+def _head(cv, img, origin: tuple, P: Path, w: float, cols: dict, pose: float | None = None) -> None:
+    """行装饰里绳的起头那一道扎线（静态图和行内小动效共用）。pose 不是 None = 动图的一帧：底里还没有绳，先把起头这一截
+    绳画上（和整根画出来逐像素相同），从绳头起亮一下。"""
+    if pose is not None:
+        n = HEAD["len"]
+        art.rope_long(img, cv.k, origin, P, w, cols, only=(0.0, n + 8.0), lit=lambda s_: HEAD["lit"] * pose * max(0.0, 1 - s_ / n))
+    x, y = P.pt(0.0)
+    L = Layer(img, cv.k, (x - 3, y - 4, x + 5, y + 5), origin)
+    art.whipping(L, P, 1.2, w, cols["wrap"], cols["wrap_lo"], n=2, gap=1.1)
     L.commit()
-    return box
 
 
 def row_deco(cv, slot: dict, tok: dict, lose: bool, mode: str):
-    """行装饰：评分条换成一根细的两股绳（绳头的扎线 = 评分）；完整版在左页边挂一个小绳圈（绳经过的行让给绳）。"""
+    """行装饰：评分条换成一根细的两股绳（绳头的扎线 = 评分），完整版起头也扎一道。第 3–5 轮完整版在左页边还挂一个小绳圈
+    （外径 12u）：盲测里它挤在卡的左缘、291 px 宽里只有 6 px，认不出是什么——去掉了，页边空着；行内小动效改成绳的起头
+    那一截亮一下。"""
     a, xe, b, sy = slot["bar"]
     core.clear_bar(cv, slot)
     cols = dict(_cols(cv, lose), shade=_mix(tuple(cv.face), DEEP, .6))
@@ -382,51 +388,61 @@ def row_deco(cv, slot: dict, tok: dict, lose: bool, mode: str):
     # 没被系住的行：绳再低一点（扎线比绳心高 2.25u，带降部的英文短评离它要 ≥ 1u）；搭档那一行的绳对着平结，不动
     by = sy + (MATE["dy"] if tied else MATE["free_dy"])
     P = Path([(ROPE["x"] + MATE["knot"] + 4.0 if tied else a, by), (end, by)])
+    head = mode != "quiet" and not tied and P.total > HEAD["len"] + 12      # 绳太短（评分很低）：起头和绳头的扎线挤在一起，不画
+    stage = core.row_stage(cv, (a - 3, by - 5, a + HEAD["len"] + 4, by + 6)) if head and mode == "full" and not rope_passes(cv, slot["row"]) else None
     art.rope_long(cv.img, cv.k, (0, 0), P, w, cols)
     if P.total > 6:
         L = core.layer(cv, (end - 5, by - 4, end + 4, by + 5))
         art.whipping(L, P, P.total - .9, w, cols["wrap"], cols["wrap_lo"], n=2, gap=1.1)
         L.commit()
+    if head:
+        _head(cv, cv.img, (0, 0), P, w, cols)
     core.redraw(cv)
     core.gif_keep(cv, cols["a"], cols["b"])
-    if mode != "full" or rope_passes(cv, slot["row"]):
+    if stage is None:
         return None
-    y = slot["y"] + slot["q"]["y_rank"] + 1.0
-    stage = core.row_stage(cv, (ROPE["x"] - 9, y - 13, ROPE["x"] + 10, y + 10))
-    _mini(cv, cv.img, (0, 0), slot, cols, tok)
-    core.redraw(cv)
 
     def fx(p: float, scale: int) -> list:
         c = stage.cut()
-        _mini(cv, c.im, c.origin(), slot, cols, tok, .6 * core.bump(p, 0, 1))
+        _head(cv, c.im, c.origin(), P, w, cols, core.bump(p, 0, 1))
         return [c.export(scale)]
     return fx
 
 
 # ---------------------------------------------------------------- 行模块（变体 B）：主角行那套构造的缩小版
-# 一块深色的圆角垫板垫在信息带底下（玫瑰金细边，比主角行的窄一档）；绳从左页边的一个绳眼垂下来、拐进垫板，当评分条。
-# cord = 绳粗（主角行 6.4u），dy = 绳心比评分条中线低多少；eye = 绳眼的 (中线半径, 绳粗)，eye_y = 它的中心相对名次中线，x = 页边里那一段绳的中线；turn = 拐进评分条的弯；r / edge = 垫板的圆角和细边；
-# foot = 垫板下沿比评分条中线低多少；inset = 页边不空时绳头离垫板左缘多远；track = 槽（一道细线）往绳的颜色里掺多少
-# face = 垫板的颜色：比主角行的垫板再深一点——它直接压在默认卡的藏青底上（主角行的垫板压在自己的紫底上），遮罩灰度里
-# 要比藏青深 ≥ 24 级才读得成一块面
-OWN = {"face": {False: (8, 3, 12), True: (6, 5, 11)}, "cord": 3.8, "dy": 1.1, "eye": (3.3, 2.6), "eye_y": -5.0, "x": 10.4, "turn": 4.6, "r": 5.0, "edge": .5, "foot": 4.2, "inset": 3.0, "track": .34}
+# 一块深一点的圆角垫板垫在信息带底下；绳从左页边的一个绳眼垂下来、拐进垫板，沿垫板的下沿走，当评分条。
+# 第 5 轮的垫板近乎黑（face）、玫瑰金细边通圈，盲测里它比没有称号的第一名先被看到——现在垫板只比它压着的底深一点点
+# （own_face：底色往 face 里掺 deep；默认卡上灰度差约 13 级，低于遮罩灰度的 24 级门槛：它是一块衬布，不是一块牌子），
+# 边不描金属，只在上沿和右沿缝一道压暗的平针（seam = 往金属色里掺多少、离边多远）；左边和下边是绳。
+# cord = 绳粗（主角行 6.4u），dy = 绳心比评分条中线低多少（第 5 轮 1.1：扎线离短评的降部只有 1u，盲测：贴着；现在绳
+# 贴着垫板的下沿走）；eye = 绳眼的 (中线半径, 绳粗)，eye_y = 它的中心在垫板上沿下面多远（第 5 轮绳眼正对着名次数字，
+# 盲测：贴着；现在挂在垫板的左上角外面，在数字的斜上方），x = 页边里那一段绳的中线；turn = 拐进评分条的弯；
+# r = 垫板的圆角；foot = 垫板下沿比评分条中线低多少；inset = 页边不空时绳头离垫板左缘多远；track = 槽（一道细线）往绳的
+# 颜色里掺多少
+OWN = {"face": {False: (8, 3, 12), True: (6, 5, 11)}, "deep": .5, "cord": 3.8, "dy": 1.9, "eye": (3.3, 2.6), "eye_y": 5.6, "x": 10.4,
+       "turn": 4.6, "r": 4.0, "seam": (.4, 1.3), "foot": 4.2, "inset": 3.0, "track": .34, "tail": .34}
+
+
+def own_face(ground: tuple, lose: bool) -> tuple:
+    """行模块垫板的颜色：跟着它压着的底走（默认卡的藏青、别人的钻石画布的底）。"""
+    return _mix(tuple(ground)[:3], OWN["face"][lose], OWN["deep"])
 
 
 def own_geo(cv, r: dict, q: dict) -> dict:
-    q.update(bar=False)                                    # 评分条是绳；名次数字照默认画（压在垫板上）
+    q.update(bar=False)                                    # 评分条是绳；名次数字照默认画（压在垫板上，颜色和别的行一样）
     return q
 
 
 def own_under(cv, slot: dict, tok: dict, lose: bool) -> dict:
     x0, yt, x1, yb = core.band_box(cv, slot, OWN["foot"])
-    deep, mt, e, r = OWN["face"][lose], core.metal(TID, lose), OWN["edge"], OWN["r"]
-    box = (x0 - 1, yt - 1, x1 + 1, yb + 1)
     face = tuple(cv.face)
+    deep, mt, r = own_face(face, lose), core.metal(TID, lose), OWN["r"]
+    mix, d = OWN["seam"]
+    box = (x0 - 1, yt - 1, x1 + 1, yb + 1)
+    slot["own_face"] = deep
     L = core.layer(cv, box, surface=True)
-    shape = core.rrect(x0, yt, x1, yb, r)
-    L.fill(shape, mt["mid"])
-    L.fill(_lower(shape, (yt + yb) / 2), mt["lo"])
-    L.fill(core.rrect(x0 + e, yt + e, x1 - e, yb - e, r - e), deep)
+    L.fill(core.rrect(x0, yt, x1, yb, r), deep)
+    core.stitches(L, [(x0 + r + 1, yt + d), (x1 - d, yt + d), (x1 - d, yb - r - 1)], _mix(deep, mt["mid"], mix), 2.2, 1.6, .5)
     L.commit()
     core.gif_keep(cv, deep)
     return {"face": deep, "dims_face": face, "box": box, "band": (x0, yt, x1, yb)}
@@ -449,19 +465,19 @@ def _eye(cv, img, origin: tuple, c: tuple, cols: dict, pose: float = 0.0) -> Non
 
 
 def own_deco(cv, slot: dict, tok: dict, lose: bool, mode: str):
-    """行模块里字画完以后的部分：槽 + 绳（绳头的扎线 = 评分）。页边空着：绳从页边的绳眼垂下来拐进垫板；页边不空（铂金的
-    家族边带、灵魂羁绊画布上绳经过的行）：绳从垫板里起头，搭档那一行仍从平结起。"""
+    """行模块里字画完以后的部分：槽 + 绳（绳头的扎线 = 评分）+ 引线。页边空着：绳从页边的绳眼垂下来拐进垫板；页边不空
+    （铂金的家族边带、灵魂羁绊画布上绳经过的行）：绳从垫板里起头，搭档那一行仍从平结起。"""
     a, xe, b, sy = slot["bar"]
-    deep = OWN["face"][lose]
+    deep = own_face(tuple(cv.face), lose)
     cols = dict(_cols(cv, lose), shade=_mix(deep, DEEP, .6))
     rows = getattr(cv, "team_rows", None) or []
     tied = owns(cv) and partner_row(rows, RS.owner_row(rows)) is slot["row"]
-    # 绳连扎线的上沿离短评的降部 ≥ 1u（降部最低到评分条中线上 2.33u，扎线比绳心高 2.45u）；搭档那一行的绳要对着平结
+    # 绳连扎线的上沿离短评的降部 ≥ 1.7u（降部最低到评分条中线上 2.33u，扎线比绳心高 2.45u）；搭档那一行的绳要对着平结
     w, by, t = OWN["cord"], sy + (MATE["dy"] if tied else OWN["dy"]), OWN["turn"]
     end = max(xe - 1.0, a + 1.5)
     cv.line(a, by, b, by, _mix(deep, cols["a"], OWN["track"]), 1)
     lane = mode == "full"
-    lx, ly = OWN["x"], slot["y"] + slot["q"]["y_rank"] + OWN["eye_y"]
+    lx, ly = OWN["x"], core.band_box(cv, slot, OWN["foot"])[1] + OWN["eye_y"]
     if tied:
         pts = [(ROPE["x"] + MATE["knot"] + 4.0, by), (end, by)]
     elif lane:
@@ -481,6 +497,8 @@ def own_deco(cv, slot: dict, tok: dict, lose: bool, mode: str):
         Lw.commit()
     core.redraw(cv)
     core.gif_keep(cv, cols["a"], cols["b"])
+    if not tied:
+        core.own_tail(cv, slot, _mix(tuple(cv.face), cols["b"], OWN["tail"]), by + w / 2)
     if stage is None:
         return None
 
