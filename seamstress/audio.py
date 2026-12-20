@@ -151,6 +151,8 @@ class AudioEngine(threading.Thread):
     def paused(self) -> bool:
         return self.paused_at is not None and self.current is not None and not self.current.stopping
 
+    restored = False               # 退出收尾（停本地声音、关 / 暂停网易云）做完了
+
     def shutdown(self):
         self.q.put(("shutdown", None))
 
@@ -868,18 +870,21 @@ class AudioEngine(threading.Thread):
                 self.sfx_chan.stop()
             except Exception:
                 pass
+        # 规则：这次运行里指挥过网易云放歌（或当前就是外部播放），退出时它必须停声 —— 是我们打开的就关掉，不是就暂停
         if netease.launched_by_us:
             log.info("网易云是 Seamstress 打开的，一起关掉")
             netease.quit_player()          # 网易云是我们打开的：一起关掉（没在运行时什么也不做）
-        elif netease.launched_by_us is False or (self.current and self.current.external):
+        elif netease.launched_by_us is False or netease.commanded or (self.current and self.current.external):
             log.info("暂停播放器（它本来就开着，不关掉）")
             # 先把播放器音量还原：压低 / 淡出到 0 时音量表读不到声音，会误以为已经暂停，退出后它又出声
             try:
                 self.backend.ext_restore()
-                time.sleep(0.15)
+                time.sleep(0.3)
             except Exception:
                 pass
-            self.backend.ext_pause()       # 本来就开着：只暂停（会先确认它在放，避免按成播放）
+            pause = getattr(self.backend, "ext_pause_verified", None) or self.backend.ext_pause
+            pause()                        # 本来就开着：只暂停（会先确认它在放，避免按成播放；没停下有兜底）
+        self.restored = True
         self.backend.shutdown()
 
     # ---------- 每帧 ----------
