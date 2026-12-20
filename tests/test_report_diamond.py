@@ -250,7 +250,11 @@ def test_switch_off_never_enters_new_code(monkeypatch, case):
         monkeypatch.setattr(RD, name, boom)
     for t in RD.CANVAS.values():
         monkeypatch.setattr(core.Layer, "commit", boom)
+    monkeypatch.setattr(charts, "_gif_pack", boom)                         # 动图的精简写法也只给带称号层的卡用
+    monkeypatch.setattr(charts, "_gif_changed", boom)
     with switch(False):
+        if case == "five":
+            assert H.render(rep_of("win"), ["hf_couture", "hf_twin_souls", "hf_lighthouse", None, None], motion="gif", kw=H.DIMS)[1]["motion"]
         if case == "five":
             for fames in (["hf_couture", "hf_twin_souls", "hf_lighthouse", "hf_dragon_robe", "hf_red_thread"],
                           ["hf_red_thread", "hf_dragon_robe", "hf_couture", "hf_lighthouse", "hf_twin_souls"]):
@@ -1481,6 +1485,42 @@ def test_gif_smoke_and_hard_line_fields():
     assert d.point(lambda v: 255 if v > 40 else 0).histogram()[255] <= first.width * first.height * .002      # 帧 0 = 静态图
 
 
+@pytest.mark.parametrize("tid", ["hf_twin_souls", "hf_lighthouse"])
+def test_lean_gif_is_the_same_animation_as_pillows(tid, monkeypatch):
+    """带称号层的卡的动图用 charts._gif_pack 写：和 Pillow 的 save_all 帧数相同、每帧时长相同、每帧合成出来逐像素相同、
+    循环次数相同；只少了每帧一份和全局色表相同的局部色表（768 B × 帧数 − 1）。不带称号层的卡（开关开着也一样）不走它。"""
+    lean = shot(tid, motion="gif", comments=False)["info"]["motion"]
+    monkeypatch.setattr(charts, "GIF_LEAN", False)
+    ref = shot(tid, motion="gif", comments=False, cache=False)["info"]["motion"]
+    a, b = Image.open(io.BytesIO(lean)), Image.open(io.BytesIO(ref))
+    assert a.n_frames == b.n_frames >= 40 and a.info.get("loop") == b.info.get("loop") == 0
+    for i in range(a.n_frames):
+        a.seek(i)
+        b.seek(i)
+        assert a.info.get("duration") == b.info.get("duration"), i
+        assert ImageChops.difference(a.convert("RGBA"), b.convert("RGBA")).getbbox() is None, i
+    assert len(ref) - len(lean) == 768 * (a.n_frames - 1)
+    sizes = charts._gif_frame_bytes(lean)
+    assert sizes and len(sizes) == a.n_frames and sum(sizes) + 1 == len(lean)          # 降档估算用的逐帧字节照样解析得出来
+    monkeypatch.setattr(charts, "GIF_LEAN", True)
+    monkeypatch.setattr(charts, "_gif_pack", lambda *a, **k: (_ for _ in ()).throw(AssertionError("不带称号层的卡进了精简写法")))
+    assert shot(None, motion="gif", comments=False, cache=False)["info"]["motion"]
+    assert shot(H.OTHER["T2"], motion="gif", comments=False, cache=False)["info"]["motion"]
+
+
+def test_lean_gif_falls_back_to_pillow(monkeypatch, caplog):
+    """精简写法出错 → 这张卡照 Pillow 的写法写出来（记一条 warning），不丢动图。"""
+    ref = shot("hf_lighthouse", motion="gif", comments=False)["info"]["motion"]
+
+    def boom(*a, **k):
+        raise ValueError("boom")
+    monkeypatch.setattr(charts, "_gif_image_data", boom)
+    with caplog.at_level("WARNING"):
+        got = shot("hf_lighthouse", motion="gif", comments=False, cache=False)["info"]["motion"]
+    assert got and len(got) == len(ref) + 768 * (Image.open(io.BytesIO(ref)).n_frames - 1)
+    assert any("精简写法" in r.getMessage() for r in caplog.records)
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("tid", FIVE)
 def test_gif_budgets(tid):
@@ -1510,3 +1550,22 @@ def test_hard_line_drops_layers_rather_than_a_tier(caplog):
         assert s["png"] == off["png"] and any("不带钻石层" in r.getMessage() for r in caplog.records)
     else:
         assert s["info"]["gif"]["plan"] == 0
+
+
+@pytest.mark.slow
+def test_hard_line_asks_for_the_plain_card_before_walking_down(monkeypatch):
+    """带称号层的卡第一次要掉出默认档时，先出不带层的那一张：它留在默认档 → 带层的不再往下一档一档编。
+    编码次数：带层 1 次（+ 只减瞬间的档最多 2 次）+ 不带层 1 次（原来带层还要再编 1–2 次低档，白编）。"""
+    off = shot("hf_dragon_robe", motion="gif", on=False, comments=False)
+    tight = len(off["info"]["motion"]) + 2000
+    calls = []
+    enc = charts._gif_encode
+
+    def spy(cv, plan, order, scale, kinds=None):
+        calls.append((bool(getattr(cv, "diamond_layers", False)), scale))
+        return enc(cv, plan, order, scale, kinds)
+    monkeypatch.setattr(charts, "_gif_encode", spy)
+    s = shot("hf_dragon_robe", motion="gif", budget=tight, comments=False, cache=False)
+    assert s["info"].get("diamond") == "dropped" and s["info"]["motion"] == off["info"]["motion"]
+    layered = [c for c in calls if c[0]]
+    assert 1 <= len(layered) <= 3 and all(sc == charts.SCALE for _l, sc in layered) and len(calls) - len(layered) == 1, calls
