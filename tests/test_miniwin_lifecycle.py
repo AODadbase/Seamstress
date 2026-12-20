@@ -116,13 +116,13 @@ def test_closed_by_the_system_calls_the_hidden_hook(mw, made):
 
 
 def test_position_is_saved_once_after_dragging_stops(mw, made, saved, monkeypatch):
-    monkeypatch.setattr(M, "MOVE_SAVE_SECS", 0.1)
+    # 连续触发 5 次（中间不 sleep：Mac CI 机器慢，0.02 秒的 sleep 曾经睡过 0.1 秒的防抖窗口，存了两次）
+    monkeypatch.setattr(M, "MOVE_SAVE_SECS", 0.3)
     mw.open()
     for i in range(5):
         made[0].events.moved.fire(100 + i, 200 + i)
-        time.sleep(0.02)
-    assert F.wait_until(lambda: saved, timeout=1.0)
-    time.sleep(0.15)
+    assert F.wait_until(lambda: saved, timeout=2.0)
+    time.sleep(0.4)
     assert saved == [{"demo_x": 104, "demo_y": 204}]
 
 
