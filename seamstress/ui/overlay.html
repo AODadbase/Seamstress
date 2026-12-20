@@ -28,10 +28,15 @@ html[data-theme="blue-white"] .res.lose{color:var(--bar-muted)}
 html[data-theme="blue-white"] .meta{color:var(--bar-muted)}
 .meta .n{font-family:var(--mono);font-variant-numeric:tabular-nums}
 .sp{flex:1}
-.left{font-size:var(--fs-sm);font-family:var(--mono);font-variant-numeric:tabular-nums;color:var(--muted);flex:none;min-width:3.2em;text-align:right}
+/* 剩余秒数。暂停（鼠标在小窗上 或 键盘焦点在小窗里）：前面淡入一个「‖」（两根 2px 竖条，形状，不只靠颜色），数字变亮 */
+.left{display:flex;align-items:center;justify-content:flex-end;gap:4px;flex:none;min-width:3.6em;font-size:var(--fs-sm);font-family:var(--mono);
+  font-variant-numeric:tabular-nums;color:var(--muted);transition:color var(--d-fast) var(--ease-out)}
 html[data-theme="blue-white"] .left{color:var(--bar-muted)}
-.left.held{color:var(--text-2)}
-html[data-theme="blue-white"] .left.held{color:var(--bar-text-2)}
+.left i{display:block;width:6px;height:8px;flex:none;border-left:2px solid currentColor;border-right:2px solid currentColor;opacity:0;
+  transition:opacity var(--d-fast) var(--ease-out)}
+.held .left{color:var(--text-2)}
+html[data-theme="blue-white"] .held .left{color:var(--bar-text-2)}
+.held .left i{opacity:1}
 .x{width:24px;height:24px;flex:none;display:grid;place-items:center;border:0;border-radius:var(--r-sm);background:transparent;
   color:var(--text-2);cursor:pointer;transition:background-color var(--d-fast) var(--ease-out),transform var(--d-instant) var(--ease-out)}
 html[data-theme="blue-white"] .x{color:var(--bar-text-2)}
@@ -47,6 +52,8 @@ html[data-theme="blue-white"] .x:focus-visible{outline-color:var(--bar-gwen-hi)}
 .thread svg{position:absolute;left:0;top:0;width:100%;height:2px;display:block;overflow:visible}
 .thread line{stroke:var(--silver);stroke-width:2;stroke-dasharray:3 3;shape-rendering:crispEdges}
 html[data-theme="blue-white"] .thread line{stroke:var(--bar-text-2)}
+/* 暂停 = 虚线变实线停住（离散切换，不做过渡）；恢复时从停住的位置接着收，不重新计时（后端 deadline += 停住时长） */
+.held .thread line{stroke-dasharray:none}
 /* 图格：左 7 + 图 420 + 右 7（描边占掉 --ov-pad 的 1px） */
 .body{display:flex;padding:0 calc(var(--ov-pad) - 1px)}
 .fig{width:var(--ov-img-w);height:var(--ov-img-h);flex:none;opacity:0;position:relative}
@@ -88,7 +95,7 @@ html[data-motion="off"] *,html[data-motion="off"] ::before,html[data-motion="off
   <div class="hd">
     <span class="res" id="res"></span><span class="meta" id="meta"></span><span class="sp"></span>
     <div class="tabs" id="tabs" role="tablist" hidden></div>
-    <span class="left" id="left" aria-hidden="true"></span>
+    <span class="left" id="left" aria-hidden="true"><i></i><span id="secs"></span></span>
     <button type="button" class="x" id="x" aria-label="关闭战报 / Close report"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg></button>
     <div class="thread" id="thread" aria-hidden="true"><svg id="spool" preserveAspectRatio="none"><line x1="0" y1="1" x2="100%" y2="1"/></svg></div>
   </div>
@@ -126,7 +133,7 @@ const api = (name, body = {}) => fetch('/api/' + name, {method: 'POST', headers:
 const clock = s => { s = Math.max(0, Math.round(+s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
 let A = 0.85;                                             // 整卡的不透明度（设置 overlay_opacity）：进场淡到它为止
-let S = null, level = 'full', gen = -1, pull = null, leaving = false, entered = false, hover = false, poller = 0;
+let S = null, level = 'full', gen = -1, pull = null, leaving = false, entered = false, hover = false, focused = false, heldNow = false, poller = 0;
 const card = $('#card'), spool = $('#spool'), thread = $('#thread');
 
 function motion(m) {
@@ -257,14 +264,14 @@ function threadAt(s) {
   if (pull) {
     const want = total - left;
     if (Math.abs((pull.currentTime || 0) - want) > 400) pull.currentTime = want;
-    if (s.held || hover) pull.pause(); else if (pull.playState !== 'running' && !leaving) pull.play();
+    if (s.held || held()) pull.pause(); else if (pull.playState !== 'running' && !leaving) pull.play();
   } else {
     // lite / off：每秒按剩余比例跳一格
     spool.style.transform = `translateX(${-(1 - left / total) * 100}%)`;
   }
   const n = Math.ceil(left / 1000);
-  $('#left').textContent = tr('sec', {n});
-  $('#left').classList.toggle('held', !!(s.held || hover));
+  $('#secs').textContent = tr('sec', {n});
+  card.classList.toggle('held', !leaving && !!(s.held || held()));
 }
 function enter(items) {
   entered = true;
@@ -309,7 +316,7 @@ window.__ov = {
 };
 
 async function poll() {
-  const s = await api('overlay_report', hover ? {hover: true} : {}).catch(() => null);   // 悬停要每秒续上（后端 3 秒不续就当移开）
+  const s = await api('overlay_report', held() ? {hover: true} : {}).catch(() => null);   // 暂停要每秒续上（后端 HOLD_TTL 3 秒不续就当移开；键盘焦点也算）
   if (!s) return;
   if (s.gen !== gen) { window.ovReload(); return; }
   if (s.closing) { window.ovClose(s.closing); return; }
@@ -337,8 +344,21 @@ async function boot() {
   poller = setInterval(poll, 1000);
 }
 $('#x').onclick = () => { window.ovClose('user'); api('overlay_close').catch(() => {}); };
-card.addEventListener('mouseenter', () => { hover = true; if (pull) pull.pause(); $('#left').classList.add('held'); api('overlay_hold', {on: true}).catch(() => {}); });
-card.addEventListener('mouseleave', () => { hover = false; if (pull && !leaving) pull.play(); $('#left').classList.remove('held'); api('overlay_hold', {on: false}).catch(() => {}); });
+// ---- 暂停 = 鼠标在小窗上 或 键盘焦点在小窗里（两者取「或」，只离开一个不恢复）。走同一个 overlay_hold，后端不用改。退场开始后不再响应。
+function held() { return hover || focused; }
+function hold() {
+  if (leaving) return;
+  const h = held();
+  if (h === heldNow) return;
+  heldNow = h;
+  card.classList.toggle('held', h);
+  if (pull) { if (h) pull.pause(); else pull.play(); }
+  api('overlay_hold', {on: h}).catch(() => {});
+}
+card.addEventListener('mouseenter', () => { hover = true; hold(); });
+card.addEventListener('mouseleave', () => { hover = false; hold(); });
+card.addEventListener('focusin', () => { focused = true; hold(); });
+card.addEventListener('focusout', e => { if (!card.contains(e.relatedTarget)) { focused = false; hold(); } });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') $('#x').click(); });
 boot();
 })();
