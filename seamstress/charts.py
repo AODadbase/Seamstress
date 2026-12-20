@@ -1581,7 +1581,9 @@ def _gif_changed(fr, shown, boxes: list) -> tuple | None:
 
 
 def _gif_image_data(data: bytes) -> bytes:
-    """一张单帧 GIF 里的图像数据（LZW 最小码长 + 子块链 + 结尾的 0）。"""
+    """一张单帧 GIF 里的图像数据（LZW 最小码长 + 子块链 + 结尾的 0）。
+    取出来的数据要接在 _gif_pack 自己写的图像描述后面（标志位写死 0 = 用全局色表、逐行）：这张单帧带局部色表（0x80）
+    或者是隔行存的（0x40）都抛错——隔行的数据按逐行解出来，行序整块错位而且哪个解码器都不报错。"""
     i = 13
     if data[10] & 0x80:
         i += 3 * (2 << (data[10] & 7))
@@ -1592,6 +1594,8 @@ def _gif_image_data(data: bytes) -> bytes:
         i += 1
     if data[i] != 0x2C or data[i + 9] & 0x80:
         raise ValueError("单帧 GIF 的结构和预期不同")
+    if data[i + 9] & 0x40:
+        raise ValueError("单帧 GIF 是隔行存的")
     j = i + 11
     while data[j]:
         j += data[j] + 1
