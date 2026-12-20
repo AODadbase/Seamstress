@@ -1274,10 +1274,12 @@ def _motion_gif(cv: "_Cv", budget: int = MAX_BYTES, plain=None):
     省 1–2 次编码）；不带层的也掉档 → 照常往下走，最后由 render_card 比两边的档。
     一张卡最坏编多少次：上面的「6 次」（没有瞬间的卡 3 次）只算这一次调用自己，info["encodes"] 记的也是它。走到硬线时
     plain() 那一张是另一次 render_card → 另一次 _motion_gif（不带层、没有瞬间），自己最多再编 3 次，不记在这边的
-    info["encodes"] 里。所以单张卡最坏：带瞬间的钻石卡 6 + 3 = 9 次（第 4 轮 5 + 3 = 8 次），铂金基座 / 只有行装饰的卡
-    3 + 3 = 6 次。要凑满 9 次得两边都掉档：不带层的那一张自己也走完「第 0 档 → 估算档 → 最省档」，带层的把瞬间档试完
-    再走同样三步。瞬间的某一帧画不出来（SigError）时那一次编码半途作废、不计数，之后按没有瞬间从第 0 档重走，
-    总数不会超过上面的数。"""
+    info["encodes"] 里。所以单张卡最坏：带瞬间的钻石卡 6 + 3 = 9 次（第 4 轮 5 + 3 = 8 次）；只有行内小动效的卡（第一名
+    没有钻石、别的行的持有者带行装饰：cv.sig.main 是 False）4 + 3 = 7 次——它的瞬间档只有「带行内小动效」和「不播」两档
+    （带小动效 → 不播 → 估算档 → 最省档；6b 之前它照样排 6 个瞬间档，中间几档是同一条时间线，会原样重编最多 3 次，
+    最坏 6 + 3 = 9 次）；铂金基座（没有钻石行，cv.sig 是 None）3 + 3 = 6 次。要凑满得两边都掉档：不带层的那一张自己也走完
+    「第 0 档 → 估算档 → 最省档」，带层的把瞬间档试完再走同样三步。瞬间的某一帧画不出来（SigError）时那一次编码半途作废、
+    不计数，之后按没有瞬间从第 0 档重走，总数不会超过上面的数。"""
     from PIL import Image
     mk, out = getattr(cv, "mark", None), getattr(cv, "out", None)
     rd = getattr(cv, "radar", None)
@@ -1295,6 +1297,8 @@ def _motion_gif(cv: "_Cv", budget: int = MAX_BYTES, plain=None):
         tiers, n_sig = base, 0
         if sg:                                                 # 钻石画布：超限先减标志性瞬间，再走现有的档
             st = ((sg.rich,) if budget >= sg.rich_at else ()) + tuple(sg.tiers)
+            if not getattr(sg, "main", True):                  # 没有主瞬间的卡（只有行内小动效）：中间几档减的是主瞬间的帧，
+                st = (st[0], None)                             # 对它是同一条时间线——只留「带行内小动效」和「不播」两档
             tiers = tuple(dict(base[0], sig=c) for c in st) + tuple(base[1:])
             n_sig = len(st) - 1                                # 第 1…n_sig 档只减标志性瞬间（n_sig = 不播），雷达 / 扫光原样
         plans = [spin_plan(len(order), c["tr"], c["sweeps"], c["sweep_n"], bool(mk)) for c in tiers]

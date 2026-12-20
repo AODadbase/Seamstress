@@ -1656,9 +1656,10 @@ def test_estimate_keeps_the_three_kinds_of_moment_frames_apart():
     assert charts.GIF_SIG_MARGIN < 1 < charts.GIF_SIG_LAST < charts.GIF_SIG_TRY
 
 
-def _fake_ladder(monkeypatch, budget: int, actual: dict, moment: int = 6000):
+def _fake_ladder(monkeypatch, budget: int, actual: dict, moment: int = 6000, main: bool = True, plans: list | None = None):
     """charts._motion_gif 在一张假卡上怎么走档：编码换成假的（字节数 = 各种帧的固定价钱加总；主瞬间减帧的几档再乘上
-    actual[帧数]，模拟估计和实际的出入）。→ (info, 实际编过的几档各播几帧主瞬间)。"""
+    actual[帧数]，模拟估计和实际的出入）。→ (info, 实际编过的几档各播几帧主瞬间)。main = 这张卡有没有主瞬间（False =
+    只有行内小动效）；plans = 一个表：每次编码记一笔 (时间线, 倍数)。"""
     import types
     cost = {"head": 400000, "radar": 20000, "mark": 4000, "sigm": moment, "sige": 1000, "sigr": 500}
     buf = io.BytesIO()
@@ -1678,11 +1679,13 @@ def _fake_ladder(monkeypatch, budget: int, actual: dict, moment: int = 6000):
         data = tiny + bytes(n - len(tiny))
         sizes[n] = per
         tried.append(m)
+        if plans is not None:
+            plans.append((tuple(map(repr, plan)), scale, ks.count("sigr")))
         return data
     monkeypatch.setattr(charts, "_gif_encode", encode)
     monkeypatch.setattr(charts, "_gif_frame_bytes", lambda data: sizes[len(data)])
     cv = types.SimpleNamespace(mark=True, out=object(), radar={"rows": [{"scored": True}] * 5, "top": 0}, gif_tiers=None,
-                               sig=core.moment("hf_couture", lambda *a: [], rows=(2,)))
+                               sig=core.moment("hf_couture", lambda *a: [], rows=(2,), main=main))
     data, info = charts._motion_gif(cv, budget)
     assert (data is None) == (info["bytes"] > budget)
     return info, tried
@@ -1720,6 +1723,34 @@ def test_moment_ladder_walk(monkeypatch):
     assert tried == [16, 6, 0] and info["sig"] == 0 and info["plan"] == 0
     info, tried = _fake_ladder(monkeypatch, plain - 3 * pct, {})                       # 不播也放不下 → 才去减雷达 / 扫光的档
     assert tried[0] == 16 and 0 in tried and info["plan"] >= 1 and info["encodes"] <= 6
+
+
+def test_row_only_ladder_never_encodes_the_same_timeline_twice(monkeypatch):
+    """REVIEW6「PR 之前必须」1：没有主瞬间的卡（第一名没有钻石、别的行的持有者带行内小动效；cv.sig.main 是 False）在
+    「只减瞬间」的几档里只有两条不同的时间线——带行内小动效、不播。6b 之前它照样排 6 档，中间 4 档和「不播」是同一条
+    时间线，不带小动效的那一条略超预算时会原样重编 3 次（这一次调用编 5 次，按代码路径最坏 6 次）。现在：任何预算下
+    同一条时间线 + 同一个倍数只编一次，这一次调用最多 4 次（带小动效 → 不播 → 估算档 → 最省档）。"""
+    plan = charts.spin_plan(5, charts.SPIN["fallback"][0]["tr"], charts.SPIN["fallback"][0]["sweeps"],
+                            charts.SPIN["fallback"][0]["sweep_n"], True)
+    cost = {"head": 400000, "radar": 20000, "mark": 4000}
+    plain = sum(cost[k] for k in charts._plan_kinds(plan))
+    worst = 0
+    for budget in (plain * 2, round(plain / .999), round(plain / 1.005), round(plain / 1.015), round(plain / 1.05), plain // 2, 1):
+        seen: list = []
+        info, tried = _fake_ladder(monkeypatch, budget, {}, main=False, plans=seen)
+        assert len(set(seen)) == len(seen) == info["encodes"], (budget, [(len(p), s, r) for p, s, r in seen])
+        assert seen[0][2] > 0 and all(r == 0 for _p, _s, r in seen[1:])        # 第 0 档带行内小动效，之后的都不带
+        assert tried == [0] * len(seen) and info["sig"] == 0 and info["sig_tier"] <= 1
+        worst = max(worst, info["encodes"])
+    assert 3 <= worst <= 4                                 # 假编码器上估计 = 实际，走不到「估算档也超」的第 4 次
+    info, tried = _fake_ladder(monkeypatch, plain * 2, {}, main=False)
+    assert info["encodes"] == 1 and info["sig_tier"] == 0 and info["plan"] == 0
+    seen = []
+    info, tried = _fake_ladder(monkeypatch, round(plain / 1.005), {}, main=False, plans=seen)   # 不带小动效的那一条略超预算
+    assert info["encodes"] <= 4 and info["plan"] >= 1
+    seen = []
+    info, tried = _fake_ladder(monkeypatch, 1, {}, plans=seen)                                  # 带主瞬间的卡不受影响：最坏仍是 6 次
+    assert info["encodes"] <= 6 and len(set(seen)) == len(seen)
 
 
 def test_plain_cards_call_the_gif_writer_the_way_main_does(monkeypatch):
