@@ -488,6 +488,23 @@ def soft_shadow(L: Layer, pts: list, dx: float = .6, dy: float = .9, steps: tupl
         L.fill([(x + dx * i, y + dy * i) for x, y in pts], color, steps[i - 1], keep)
 
 
+def panel_shadow(L: Layer, polys: list, edge: tuple, dx: float = .6, dy: float = .9, steps: tuple = (.42, .26, .12),
+                 color: tuple = DEEP) -> None:
+    """一大块面（主角行的垫板）的分档软影：和 soft_shadow 画出来逐像素相同，只是不把整块面的遮罩铺三遍——面本身（不透明，
+    紧接着就画）会盖住 edge = (x, y) 左上方的全部，影子只可能露在右边一条（x ≥ edge.x）和下边一条（y ≥ edge.y）里。
+    edge 取整 u（两条互不重叠）。"""
+    xs = [x for p in polys for x, _y in p]
+    ys = [y for p in polys for _x, y in p]
+    n = len(steps)
+    ex, ey = math.floor(edge[0]), math.floor(edge[1])
+    x1, y1 = max(xs) + dx * n + 1, max(ys) + dy * n + 1
+    for box in ((ex, min(ys) - 1, x1, ey), (min(xs) - 1, ey, x1, y1)):
+        S = Layer(L.region, L.k, box, (L.ux, L.uy), ss=L.ss, surface=L.surface)
+        for i in range(n, 0, -1):
+            S.fills([[(x + dx * i, y + dy * i) for x, y in p] for p in polys], color, steps[i - 1], False)
+        S.commit()
+
+
 def soft_light(L: Layer, cx: float, cy: float, rx: float, ry: float, color: tuple, amt: float, steps: int = 4, keep=True) -> None:
     """软边的一团光：几个同心椭圆由外到内一档档加亮（≥ 3 档平涂的色阶，没有硬边的亮矩形）。amt = 最里面那一档的不透明度。"""
     for i in range(steps):
