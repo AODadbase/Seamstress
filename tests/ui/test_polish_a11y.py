@@ -154,3 +154,96 @@ def test_locked_official_icon_blue_white_only(cenv, theme, dpr):
     if theme == "blue-white":
         assert figure_contrast(after[64][101]) >= 1.5                # 三角形图标：和格温（1.6）同一档
     P.close()
+
+
+# ---------------- 3. 「跳到播放控制」跳转链接（B2 QA L4） ----------------
+SKIP_ST = """() => { const a = document.querySelector('#skip-play'), cs = getComputedStyle(a), r = a.getBoundingClientRect();
+  return {hidden: a.hidden, op: +cs.opacity, txt: a.textContent, active: document.activeElement === a, x: r.x, y: r.y, w: r.width, h: r.height,
+          anims: document.getAnimations().filter(x => x.effect && x.effect.target === a).length}; }"""
+FOCUS = """() => { const e = document.activeElement, r = e.getBoundingClientRect(), m = document.querySelector('#mstrip').getBoundingClientRect();
+  return {cls: e.className, inStrip: !!e.closest('#mstrip'), x: r.x, y: r.y, w: r.width, h: r.height, vw: innerWidth, vh: innerHeight,
+          stripY: m.y, fv: e.matches(':focus-visible')}; }"""
+
+
+@pytest.mark.parametrize("w", [1440, 1100, 1099, 960], ids=["rail-1440", "rail-1100", "bar-1099", "bar-960"])
+def test_skip_link_first_tab_then_enter_focuses_player(env, w):
+    P, _ = M.open_page(env, w=w, h=800, motion="full", state=M.playing())
+    s = P.js(SKIP_ST)
+    assert s["hidden"] is False and s["op"] == 0 and not s["active"], s   # 平时不可见
+    P.p.keyboard.press("Tab")                                     # 页面加载后第一次 Tab
+    P.p.wait_for_function("() => getComputedStyle(document.querySelector('#skip-play')).opacity === '1'", timeout=2000)
+    s = P.js(SKIP_ST)
+    assert s["active"] and s["txt"] == "跳到播放控制", s
+    assert s["x"] >= 0 and s["y"] >= 0 and s["x"] + s["w"] <= w and s["y"] + s["h"] <= 800, s   # 整个在视口里
+    P.p.keyboard.press("Enter")
+    f = P.js(FOCUS)
+    assert f["inStrip"] and "ms-pp" in f["cls"], f                 # 播放器第一个可操作控件：暂停 / 继续
+    assert f["fv"], f                                              # 键盘来的，焦点环看得见
+    assert 0 <= f["x"] and f["x"] + f["w"] <= f["vw"] and 0 <= f["y"] and f["y"] + f["h"] <= f["vh"], f
+    if w >= 1100:
+        assert f["x"] > w - 440, f                                # 右栏
+    else:
+        assert f["stripY"] > 800 / 2, f                           # 底栏
+    assert P.js("() => location.hash") == ""                      # 不改地址、不滚走
+    P.js("() => document.activeElement.blur()")
+    P.p.wait_for_function("() => getComputedStyle(document.querySelector('#skip-play')).opacity === '0'", timeout=2000)
+    P.close()
+
+
+def test_skip_link_follows_layout_change(env):
+    """聚焦时跨过 1100：底栏 ⇄ 右栏是同一个播放器，回车照样落在暂停 / 继续上。"""
+    P, _ = M.open_page(env, w=1280, h=800, motion="full", state=M.playing())
+    P.p.set_viewport_size({"width": 1000, "height": 800})
+    P.p.wait_for_function("() => matchMedia('(max-width:1099.98px)').matches")
+    P.p.keyboard.press("Tab")
+    assert P.js(SKIP_ST)["active"]
+    P.p.keyboard.press("Enter")
+    assert "ms-pp" in P.js(FOCUS)["cls"]
+    P.close()
+
+
+@pytest.mark.parametrize("motion", ["off", "lite"])
+def test_skip_link_motion_levels(env, motion):
+    """off：出现 / 消失瞬时（没有任何过渡）；lite：只有透明度、不超过 --d-lite。"""
+    P, _ = M.open_page(env, motion=motion, state=M.playing())
+    P.p.keyboard.press("Tab")
+    s = P.js(SKIP_ST)
+    assert s["active"]
+    if motion == "off":
+        assert s["op"] == 1 and s["anims"] == 0, s
+    else:
+        d = P.js("() => { const cs = getComputedStyle(document.querySelector('#skip-play')); return [cs.transitionProperty, cs.transitionDuration]; }")
+        assert "transform" not in d[0] and all(float(x.rstrip("s")) <= .15 for x in d[1].split(",")), d
+    P.js("() => document.activeElement.blur()")
+    if motion == "off":
+        assert P.js(SKIP_ST)["op"] == 0
+    P.close()
+
+
+def test_skip_link_absent_without_player(env):
+    """没在放歌（< 1100 时也没有底栏）、在组排页、场景管理层挡住播放器时：链接 hidden，不进 Tab 顺序。"""
+    P, _ = M.open_page(env, motion="off")
+    assert P.js(SKIP_ST)["hidden"] is True
+    P.p.keyboard.press("Tab")
+    assert not P.js(SKIP_ST)["active"]
+    P.close()
+    P, _ = M.open_page(env, motion="off", state=M.playing())
+    assert P.js(SKIP_ST)["hidden"] is False
+    P.js("() => NAV.go('party', 'key')")
+    P.p.wait_for_function("() => document.querySelector('#skip-play').hidden")
+    P.js("() => NAV.go('music', 'key')")
+    P.p.wait_for_function("() => !document.querySelector('#skip-play').hidden")
+    P.js("() => MANAGE.open({how: 'button'})")
+    P.p.wait_for_function("() => document.querySelector('#skip-play').hidden")
+    P.close()
+
+
+@pytest.mark.parametrize("lang,want", [("zh", "跳到播放控制"), ("en", "Skip to playback controls"), ("es", "Ir a los controles de reproducción"),
+                                       ("ja", "再生コントロールへ移動"), ("ko", "재생 컨트롤로 건너뛰기")])
+def test_skip_link_text_five_languages(env, lang, want):
+    P, _ = M.open_page(env, motion="off", lang=lang, state=M.playing())
+    P.p.keyboard.press("Tab")
+    s = P.js(SKIP_ST)
+    assert s["active"] and s["txt"] == want and "缝" not in s["txt"], s
+    assert s["x"] + s["w"] <= 1440 and s["h"] < 60, s             # 一行，不折行
+    P.close()

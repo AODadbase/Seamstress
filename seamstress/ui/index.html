@@ -724,6 +724,13 @@ header{gap:16px}
 .hdr-tab:hover{color:var(--text);background:var(--line)}
 .hdr-tab.on{color:var(--text)}
 .hdr-tab:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
+/* R-007 收尾（B2 QA L4）：「跳到播放控制」。挂在顶栏下沿外面（不压品牌和窗口按钮），盖在内容上面；顶栏在蓝白里是深蓝岛，面 / 字跟岛走。
+   键盘操作（SKILL §3.1）：不位移，只有透明度——进 --d-fast、出 --d-exit-bar；lite 由全局规则压到 --d-lite，off 全局 transition:none = 瞬时 */
+.skip-play{position:absolute;left:26px;top:calc(100% + 16px);z-index:6;padding:8px 14px;border-radius:var(--r-sm);font-size:var(--fs-md);font-weight:var(--fw-semibold);
+  color:var(--text);background:var(--surface-3);box-shadow:var(--ring-2),var(--sh-2);white-space:nowrap;
+  opacity:0;pointer-events:none;transition:opacity var(--d-exit-bar) var(--ease-exit)}
+.skip-play:focus-visible{opacity:1;pointer-events:auto;outline:2px solid var(--gwen-hi);outline-offset:2px;transition:opacity var(--d-fast) var(--ease-out)}
+.skip-play[hidden]{display:none}
 .hdr-ink{position:absolute;left:0;bottom:-6px;width:1px;height:2px;background:var(--gwen-hi);transform-origin:0 50%;transform:scaleX(0);pointer-events:none;
   transition:transform var(--d-base) var(--ease-in-out)}
 /* 右栏（≥ 1100）：396px，窗口 ≥ 1600 时 440px。没在放歌时只有一句安静的说明（右栏不收起：卡片网格不跟着跳） */
@@ -1247,6 +1254,10 @@ html[data-theme="blue-white"] :is(.pset-row,.pset-empty){border-color:var(--line
 <script src="shears.js"></script>
 
 <header class="pywebview-drag-region">
+  <!-- R-007 收尾（B2 QA L4）：跳转链接。DOM 里第一个可聚焦的东西（页面加载后第一次 Tab 就到它）；平时透明、键盘聚焦才出现；回车 → 焦点到播放控制
+       （右栏 / 底栏播放器的第一个控件）。只在配乐页正在放歌、播放器没被别的层挡住时存在（SKIP.sync），否则 hidden，不进 Tab 顺序。
+       用 <button> 不用 <a href>：WKWebView 默认 Tab 跳过链接（Safari「按 Tab 键高亮显示网页上的每一项」），按钮和应用里其他控件一样走系统键盘导航 -->
+  <button class="skip-play" id="skip-play" type="button" data-i18n="skip_player" hidden></button>
   <div class="wc mac" id="wc-mac"><button onclick="winCtl('close')" data-i18n-title="win_close">×</button><button onclick="winCtl('min')" data-i18n-title="win_min">–</button><button onclick="winCtl('max')" data-i18n-title="win_max">+</button></div>
   <div class="brand">
     <div class="aura"><svg viewBox="0 0 90 90" aria-hidden="true">
@@ -1799,6 +1810,30 @@ const LAYER = {
   },
 };
 window.LAYER = LAYER;
+// ---- R-007 收尾（B2 QA L4：配乐页的指路按钮要 Tab 约 40 次）：「跳到播放控制」跳转链接（不改 DOM 顺序）----
+// 目标 = 播放器（#mstrip，≥ 1100 在右栏、< 1100 在底栏，同一个元素）里第一个看得见、能操作的控件（暂停 / 继续）。
+// 只在有目标时存在：配乐页、正在放歌（主角条没收起）、播放器没被别的层 inert 掉（场景管理、针织成就）。hidden / inert 一变就重算
+const SKIP = {
+  target() {
+    const m = document.getElementById('mstrip');
+    if (!m || (window.NAV && NAV.page !== 'music') || m.closest('[hidden],[inert]')) return null;
+    return [...m.querySelectorAll(LAYER.FOCUSABLE)].find(x => x.getClientRects().length && !x.closest('[hidden],[inert]')) || null;
+  },
+  sync() { const a = document.getElementById('skip-play'), off = !SKIP.target(); if (a && a.hidden !== off) a.hidden = off; },   // 只在变了时写（自己的 hidden 也在观察范围里）
+};
+window.SKIP = SKIP;
+(() => {
+  const a = document.getElementById('skip-play'); if (!a) return;
+  a.addEventListener('click', e => {
+    const t = SKIP.target(); if (t) t.focus(); else SKIP.sync();
+  });
+  let q = 0;
+  const later = () => { if (!q) q = requestAnimationFrame(() => { q = 0; SKIP.sync(); }); };
+  new MutationObserver(later).observe(document.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'inert']});
+  document.addEventListener('nav:change', later);
+  addEventListener('resize', later);                      // 跨 1100：右栏 ⇄ 底栏
+  later();
+})();
 const tarotUnder = () => [document.querySelector('header'), $('#upd'), $('#screens'), $('#footer')];
 let tFrom = null;
 async function openTarot() {
