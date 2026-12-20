@@ -11,8 +11,6 @@ title_visual.DIAMOND 里一行；本文件里不出现任何称号的名字。
 """
 from __future__ import annotations
 
-import importlib
-
 from .. import charts
 from .. import report_skin as RS
 from .. import title_visual as V
@@ -30,9 +28,14 @@ def enabled() -> bool:
 
 from . import metric, platinum  # noqa: E402, F401
 
-# 钻石画布的注册表：称号 id → core.Title。登记只有一处：title_visual.DIAMOND 里有一行的称号，画法在同目录的 <称号 id>.py
-# （模块里的 TITLE）；那个文件导不进来 = 整个包导不进来（调用方按铂金画法出图）。PILOT = 现在画钻石画布的称号
-CANVAS = {tid: importlib.import_module(f"{__name__}.{tid}").TITLE for tid in V.DIAMOND}
+# 钻石画布的注册表：称号 id → core.Title。登记两处：title_visual.DIAMOND 里一行，画法在同目录的 <称号 id>.py（模块里的 TITLE），
+# 并且**在下面这条 import 里写出名字**。必须是写死的 import，不能按 id 算出模块名再 importlib：PyInstaller 的静态分析看不到
+# 算出来的名字，打包后的桌面软件里那几个文件不会进包，整个包就导不进来（桌面端静默按铂金画法出图，只有云端画钻石）。
+# 有测试钉住：DIAMOND 里的每个 id 都要出现在这条 import 里（test_every_diamond_module_is_a_static_import）。
+# 哪个文件导不进来 = 整个包导不进来（调用方按铂金画法出图）。PILOT = 现在画钻石画布的称号
+from . import hf_couture, hf_dragon_robe, hf_twin_souls  # noqa: E402, F401
+
+CANVAS = {tid: globals()[tid].TITLE for tid in V.DIAMOND}      # 上面那条 import 把模块放进了这个包的名字空间；漏写 → KeyError
 PILOT = tuple(CANVAS)
 # 铂金基座：称号 id → platinum.Base（两个家族件：胶囊冲孔 + 左页边的家族边带）
 PLATINUM = platinum.BASE
