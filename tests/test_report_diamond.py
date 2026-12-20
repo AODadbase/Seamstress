@@ -42,7 +42,8 @@ DESC_CM = "A win that actually means something, gjpqy."
 ENTRY = ("ground", "canvas", "plaque", "row_hero", "under_box", "row_under", "row_deco", "capsule_motif", "capsule_punch",
          "plat_frame", "finish")                           # 新画法的全部入口（开关关着：一个都调不到）
 NAVY = charts._rgb(charts.S["surface3"])[:3]
-# 字节比对的参照：origin/main（0909de6）在下面这个环境里对 hof_identity.cases() 的输出（python tests/hof_identity.py 生成）
+# 字节比对的参照：origin/main 在下面这个环境里对 hof_identity.cases() 的输出（python tests/hof_identity.py 生成；0909de6 上生成，
+# 第四轮变基到 e3a4ec6 后在 main 上重新生成过一遍，43 项一项不差，所以这张表没有动）
 MAIN_ENV = ('linux', '13.0.0', '2.14.3', '1.3')
 MAIN_SHA = {
     "rift|None|win|cm|zh|gif": "a0e84f53ffec8e85d11e+f0178ec7fadd56d53eec",
