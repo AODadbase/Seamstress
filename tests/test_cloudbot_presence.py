@@ -40,8 +40,11 @@ def test_nobody_eligible_means_no_riot_requests():
     assert kinds(m.due(7200)) == ["spectator"]
 
 
+OLD_DELAYS = (60.0, 120.0, 240.0, 480.0)
+
+
 def test_poll_path_slow_then_fast_then_match_arrives_late():
-    m = PR.Machine()
+    m = PR.Machine(match_delays=OLD_DELAYS)        # 按旧节奏写的时间线（新节奏见 test_voice_fast）
     m.voice(G, A, VC1, LA, 0)
     m.presence(G, A, LOL, LA, 0)
     j = m.due(0)
@@ -75,7 +78,7 @@ def test_poll_path_slow_then_fast_then_match_arrives_late():
 
 
 def test_match_never_arrives_gives_up_after_four_tries():
-    m = PR.Machine()
+    m = PR.Machine(match_delays=OLD_DELAYS)        # 按旧节奏写的时间线（新节奏见 test_voice_fast）
     m.voice(G, A, VC1, LA, 0)
     m.presence(G, A, LOL, LA, 0)
     m.on_spectator(m.due(0)[0], cur(), 0)
