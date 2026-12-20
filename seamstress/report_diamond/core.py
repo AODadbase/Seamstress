@@ -76,13 +76,15 @@ PANEL_X = (FW + 1 / 3, COL_R + 6.0)                 # 主角行的面（铭牌 /
 # 评分条 / 行装饰的颜色离金色（「本队该维最高」）太近时改用 ink：OKLab ΔE < de，或色相差 < hue°
 GOLD_NEAR = {"de": .15, "hue": 40.0}
 # 标志性瞬间（动图）：gap = 字标扫完之后停多久再播；tail = 播完之后这一段至少还剩多久；echo_n = 呼应几帧；row_n = 雷达轮到
-# 某个持有者时他那一行的小动效几帧（≤ 6）。tiers = 体积超限时依次降到的档：m = 主瞬间几帧、step = 每帧 ms、echo = 呼应
-# （"owner" = 只在雷达转回第一名之前；"every" = 每次换人之前）、rows = 播不播行内小动效；None = 整个不播，卡停在落定状态。
-# rich = 预算 ≥ rich_at 字节时最前面多的一档（24 帧 + 每次换人都呼应 + 行内小动效；一圈 ≥ 4 次事件）。pad = 每帧切块四周多带的 u
+# 某个持有者时他那一行的小动效几帧（≤ 6）。主瞬间约 2 秒（第四轮：0.96 秒在 291 px 下看不见）——预算花在时长和幅度上，
+# 不花在帧率上：tiers = 体积超限时依次降到的档，m = 主瞬间几帧、step = 每帧 ms（各档 m × step 都 ≈ 2 秒，只是帧越来越疏）、
+# echo = 呼应（"owner" = 只在雷达转回第一名之前；"every" = 每次换人之前）、rows = 播不播行内小动效；None = 整个不播，卡停在
+# 落定状态。rich = 预算 ≥ rich_at 字节时最前面多的一档（25 帧 × 80 ms + 每次换人都呼应 + 行内小动效；一圈 ≥ 4 次事件）。
+# pad = 每帧切块四周多带的 u
 SIG = {"gap": 900, "tail": 400, "echo_n": 6, "row_n": 5,
-       "tiers": ({"m": 12, "step": 80, "echo": "owner", "rows": True}, {"m": 12, "step": 80, "echo": None, "rows": False},
-                 {"m": 8, "step": 120, "echo": None, "rows": False}, None),
-       "rich": {"m": 24, "step": 40, "echo": "every", "rows": True}, "rich_at": 3 * 512 * 1024, "pad": 2}
+       "tiers": ({"m": 16, "step": 120, "echo": "owner", "rows": True}, {"m": 16, "step": 120, "echo": None, "rows": False},
+                 {"m": 12, "step": 160, "echo": None, "rows": False}, {"m": 8, "step": 240, "echo": None, "rows": False}, None),
+       "rich": {"m": 25, "step": 80, "echo": "every", "rows": True}, "rich_at": 3 * 512 * 1024, "pad": 2}
 
 
 @dataclasses.dataclass(frozen=True)

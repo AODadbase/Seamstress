@@ -2,7 +2,8 @@
 
 页眉的布在字标下面垂下一面燕尾旗（旗上是金色的名次和一朵拼布八角星），旗压在主角行上；主角行是一枚象牙色的织标
 （深色字，像缝在成衣里的那枚布标），评分条是一条拉出来的软尺（刻度 = 评分的整数格）。维度条垫在织标下面的深色围布上。
-瞬间：旗被风带了一下（真的在摆），星的八片拼布一片片重新点亮，软尺上滑过一道光。"""
+瞬间（约 2 秒）：软尺收回去再拉出来，拉过头一点弹回评分位置；旗被带得鼓起来两下（一道布褶顺着旗面走下去），
+星的八片拼布一片片重新点亮。"""
 from __future__ import annotations
 
 import math
@@ -29,7 +30,7 @@ for _g in GEO.values():
     _g["row"] = _g["y_seam"] + _g.pop("row_dy")
 LABEL = {"x0": core.FW + 4 / 3, "x1": core.PANEL_X[1], "cut": 7.0, "top": .5, "edge": 2 / 3}
 # 奖旗：x0–x1、从页眉底垂到行顶下 drop；notch = 燕尾口深；amp = 瞬间里旗尾摆多远；num / star = 名次和星的中心（相对行顶）
-FLAG = {"x0": 6.8, "x1": 30.8, "top": core.H0 + 3.2, "drop": 60.0, "notch": 7.0, "amp": 3.0, "num": 15.5, "star": 41.5, "star_r": 7.6}
+FLAG = {"x0": 6.8, "x1": 30.8, "top": core.H0 + 3.2, "drop": 60.0, "notch": 7.0, "amp": 3.6, "num": 15.5, "star": 41.5, "star_r": 7.6}
 # 软尺：h = 半高；hook = 尺钩比尺面往下多出多少（往上不出头：短评的降部离尺面 ≥ 1u，尺钩不能再往上占）；tight = 不加高时的 (h, hook)
 TAPE = {"h": 2.7, "hook": 1.5, "tight": (2.2, 1.0)}
 
@@ -103,13 +104,24 @@ def _tape_cols(tok: dict, face: tuple, on_label: bool) -> dict:
             "faint": _mix(face, tok["ink"], .5)}
 
 
-def over(cv, slot: dict, tok: dict, lose: bool) -> None:
-    """主角行的字画完以后：软尺评分条（静态；长度 = 评分）。"""
-    a, xe, b, sy = slot["bar"]
-    L = core.layer(cv, (a - 1, sy - 6, b + 4, sy + 6))
+def _tape_box(slot: dict) -> tuple:
+    a, _xe, b, sy = slot["bar"]
+    return a - 1, sy - 6, b + 4, sy + 6
+
+
+def _tape_draw(cv, img, origin: tuple, slot: dict, tok: dict, lose: bool, xe: float | None = None) -> None:
+    """主角行的软尺（静态图和动图每一帧共用，画在「还没有软尺」的底上）。xe = 尺头拉到哪（默认 = 评分位置）。"""
+    a, x1, b, sy = slot["bar"]
+    L = Layer(img, cv.k, _tape_box(slot), origin)
     h, k = TAPE["tight"] if slot["q"].get("tight") else (TAPE["h"], TAPE["hook"])
-    _tape(L, a, xe, b, sy, _tape_cols(tok, IVORY[lose], True), core.metal(TID, lose), h=h, k=k)
+    _tape(L, a, x1 if xe is None else xe, b, sy, _tape_cols(tok, IVORY[lose], True), core.metal(TID, lose), h=h, k=k)
     L.commit()
+
+
+def over(cv, slot: dict, tok: dict, lose: bool) -> None:
+    """主角行的字画完以后：软尺评分条（长度 = 评分）。先留一份没有软尺的底：瞬间里尺是真的收回去再拉出来。"""
+    cv.tape_stage = core.Stage(cv, _tape_box(slot))
+    _tape_draw(cv, cv.img, (0, 0), slot, tok, lose)
     core.gif_keep(cv, tok["enamel"])
 
 
@@ -148,8 +160,9 @@ def _flag_geo(cv) -> dict | None:
             "star_r": FLAG["star_r"] * (1 if k >= 1 else .9), "rank": str(slot["row"]["rank"])}
 
 
-def _flag(L: Layer, g: dict, cols: dict, pose: float = 0.0) -> None:
-    """燕尾旗：页眉的布垂下来的一截。pose = 旗尾往右摆多少（−1…1；越往下摆得越多，顶边缝死不动）。"""
+def _flag(L: Layer, g: dict, cols: dict, pose: float = 0.0, fold: tuple | None = None) -> None:
+    """燕尾旗：页眉的布垂下来的一截。pose = 旗尾往右摆多少（−1…1；越往下摆得越多，顶边缝死不动）；fold = (位置 0–1, 强度)：
+    一道布褶顺着旗面往下走（受光的一道亮、背光的一道暗，各三档平涂）。"""
     x0, x1, yt, yb, notch = g["x0"], g["x1"], g["yt"], g["yb"], g["notch"]
     amp = FLAG["amp"] * pose
 
@@ -174,6 +187,18 @@ def _flag(L: Layer, g: dict, cols: dict, pose: float = 0.0) -> None:
         L.stroke(d, [sh(x0 + 2.2, yy + 2.4), sh(xc, yy), sh(x1 - 2.2, yy + 2.4)], .5, cap=False)
         yy += 4.2
     L.paint(m, cols["hi"], .85)
+    if fold and fold[1] > .01:
+        span = yb - notch - e * 1.3 - yt - 1.6                 # 布褶只在燕尾口以上走（那以下旗面不是整幅宽）
+
+        def band(t0: float, t1: float) -> list:
+            ya, yb_ = (yt + 1.6 + span * max(0.0, min(1.0, t)) for t in (t0, t1))
+            q = [sh(x0 + e, ya + (yb_ - ya) * i / 4) for i in range(5)]
+            return q + [sh(x1 - e, ya + (yb_ - ya) * i / 4) for i in range(4, -1, -1)]
+        t, amt = fold
+        for hw, al in ((.13, .22), (.085, .3), (.04, .42)):
+            L.fill(band(t - hw, t + hw), _mix(cols["band"], WHITE, .7), al * amt)
+        for hw, al in ((.11, .16), (.06, .24)):
+            L.fill(band(t + .15 - hw, t + .15 + hw), DEEP, al * amt)
     L.fill([sh(x0 + e, yt), sh(x1 - e, yt), sh(x1 - e, yt + 1.6), sh(x0 + e, yt + 1.6)], cols["lo"], .7)   # 接缝压下来的一道影
 
 
@@ -214,35 +239,47 @@ def build(cv, w: float, h: float, tok: dict, lose: bool):
     core.gif_keep(cv, cols["band"], tok["ink"], tok["accent"], GOLD)
     slot = cv.hero_slot
     a, xe, b, sy = slot["bar"]
-    th = TAPE["tight"][0] if slot["q"].get("tight") else TAPE["h"]
-    tape = core.Stage(cv, (a, sy - th - .5, max(xe, a + 1), sy + th + .5), h) if xe - a > 24 else None
+    tape = getattr(cv, "tape_stage", None) if xe - a > 24 else None
+    x_in = a + max(8.0, .14 * (xe - a))                    # 尺收回去以后露在外面的一小截
+
+    def tape_x(p: float) -> float:
+        """软尺的瞬间（机械动件）：先收回去（0–.16）→ 顿一下 → 拉出来，过头一点再弹回评分位置（.22–.7）。"""
+        if p < .16:
+            return xe + (x_in - xe) * core.ease(p / .16)
+        if p < .22:
+            return x_in
+        t = core.span(p, .22, .7)
+        u = t - 1
+        over_ = 1 + 2.3 * u ** 3 + 1.3 * u ** 2          # 缓出、过头约 4 % 再回来
+        return min(b - 1.5, x_in + (xe - x_in) * over_)
 
     def patches(kind: str, p: float, scale: int) -> list:
         out = []
         if kind == "m":
-            sway = math.sin(2 * math.pi * 1.5 * p) * (1 - p) ** 1.3 * min(1.0, p / .08)
-            dim = core.span(p, 0, .14)
-            lit = [1 - dim + dim * core.ease(core.span(p, .2 + i * .065, .32 + i * .065)) for i in range(8)]
-            glow = core.bump(p, .62, .98)
+            # 旗被带起来两下（往右鼓出去、落回来，一下比一下小；落回来时速度为 0）；星逐片点亮；软尺收回去再拉出来
+            sway = (1 - math.cos(4 * math.pi * p)) / 2 * (1 - p) ** 1.15
+            dim = core.span(p, 0, .1)
+            lit = [1 - dim + dim * core.ease(core.span(p, .3 + i * .05, .42 + i * .05)) for i in range(8)]
+            glow = core.bump(p, .66, .98)
+            gust = (2 * p) % 1.0                              # 每鼓一下，一道布褶从旗顶走到旗尾
             c = stage.cut()
             Lc = c.layer()
-            _flag(Lc, g, cols, sway)
+            _flag(Lc, g, cols, sway, (-.1 + 1.2 * gust, math.sin(math.pi * gust) ** .7 * (1.0 if p < .5 else .6)))
             _lockup(c.im, cv, c.origin(), Lc, g, tok, sway, lit, glow * .7, glow * .5)
             out.append(c.export(scale))
-            if tape is not None and .5 < p < .97:
-                gx = a + (xe - a) * core.ease(core.span(p, .5, .97))
-                c2 = tape.cut((gx - 18, sy - 4, gx + 18, sy + 4))
-                if c2 is not None:
-                    L2 = c2.layer()
-                    core.soft_light(L2, gx, sy, 15.0, th - .3, WHITE, .55 * core.bump(p, .5, .97))
-                    L2.commit()
-                    out.append(c2.export(scale))
-        else:                                              # 呼应：星张开一下
-            c = stage.cut((g["x0"], g["star"] - g["star_r"] - 3, g["x1"], g["star"] + g["star_r"] + 3))
-            Lc = c.layer()
-            _flag(Lc, g, cols, 0.0)
+            if tape is not None and p < .7:
+                x = tape_x(p)
+                if abs(x - xe) > .05:
+                    c2 = tape.cut((min(x, xe) - 3, sy - 6, max(x, xe) + 4, sy + 6))
+                    if c2 is not None:
+                        _tape_draw(cv, c2.im, c2.origin(), slot, tok, lose, x)
+                        out.append(c2.export(scale))
+        else:                                              # 呼应：旗轻轻鼓一下，星张开
             b_ = core.bump(p, 0, 1)
-            _lockup(c.im, cv, c.origin(), Lc, g, tok, 0.0, None, b_ * .8, b_)
+            c = stage.cut()
+            Lc = c.layer()
+            _flag(Lc, g, cols, .35 * b_)
+            _lockup(c.im, cv, c.origin(), Lc, g, tok, .35 * b_, None, b_ * .8, b_)
             out.append(c.export(scale))
         return out
     return patches

@@ -1,9 +1,10 @@
 """远古之怒（hf_dragon_robe，史诗 · 古铜）——一件龙袍的下摆和一方补子。
 
-一套纹样语言贯穿整张卡：鳞 / 弧。页眉下沿是一排鳞弧，分栏线顶上垂一枚如意头；主角行左端是一方镶边的补子（名次在里面，
-脚下是海水和山石），评分条是一排鳞；卡底是海水江崖的下摆——斜的立水条纹占大半，上面一排卷头浪，一处山石——立水沿左边
-一路涌上去，到补子脚下卷起一个浪头。
-瞬间：一道涌浪从右往左推过下摆（浪头真的抬起来），到左边顺着页边往上涌，补子上亮一下。"""
+一套纹样语言贯穿整张卡：鳞 / 弧 / 海水。页眉下沿是一排鳞弧，分栏线顶上垂一枚如意头；主角行左端是一方镶边的补子（名次
+在里面，脚下一小段海水、两个浪头），评分条是一排鳞；卡底是海水江崖的下摆——一条 45° 的立水，上面几组大小不等的卷头浪
+（越靠近山石越密越大），右栏底下一座层叠的山石（古铜的受光面、石青的背光面），浪拍在山脚。
+瞬间（约 2 秒）：补子里的浪先起一下 → 一道涌浪顺着下摆推向山石（水面鼓起一个包、水下一团浅色，骑在上面的浪头一组组
+抬起来）→ 拍上山脚，山石两侧的浪立起来再落回去。"""
 from __future__ import annotations
 
 import math
@@ -24,11 +25,11 @@ for _g in GEO.values():
 BADGE = {"x0": core.FW + .9, "size": 29.0, "top": 3.0, "edge": 1.5, "num": 12.2, "water": 5.0,
          "curl": ((.5, 4.6, False), (19.9, 3.7, True))}     # 补子脚下的两个浪头：(左缘离内框左缘, 高, 朝左卷)
 # 下摆：foot = 卡底多留的高；stand = 立水的高；low = 紧凑状态只留的一道；rock = 山石高出水面最多多少（wide = 横向放宽）；
-# window = 涌浪的半宽。浪头不是等距排的一排：分几组，一组两三个大小不等的浪头叠在一起，越靠近山石越密、越大——
+# window = 涌浪的半宽，hump / deep = 涌浪把水面鼓起多高、水下那一团有多深。浪头不是等距排的一排：分几组，一组两三个大小不等的浪头叠在一起，越靠近山石越密、越大——
 # GROUPS = (组心在山石中线左边多远, ((左缘相对组心, 高), …))，都朝山石卷；ROCK_CURLS = 拍在山脚的几个（左缘相对山石中线,
 # 高, 朝左卷），按先后画（后画的压住先画的）。sea_lift / rock_lift = 动图里浪头最多抬高到几倍
 HEM = {"foot": 16.0, "stand": 12.0, "low": 4.6, "rock": 50.0, "rock_min": 10.0, "wide": 1.24, "window": 64.0,
-       "sea_lift": 1.45, "rock_lift": 2.0}
+       "sea_lift": 1.45, "rock_lift": 2.3, "hump": 5.0, "deep": 6.0}
 GROUPS = ((-410.0, ((-10.0, 5.6), (-3.5, 8.2))),
           (-272.0, ((-15.0, 5.0), (-9.0, 9.4), (3.0, 6.6))),
           (-186.0, ((-12.0, 7.2), (-3.0, 10.0), (9.5, 5.4))),
@@ -194,6 +195,7 @@ def _hem_geo(cv, w: float, h: float) -> dict:
         return g
     col = getattr(cv, "col_ink", None) or {}
     free = {True: ys - col.get("left", yb - 30), False: ys - col.get("right", yb - 30)}
+    g["room"] = max(0.0, min(free.values()) - 1.0)
     cx = (core.DIV_X + g["x1"]) / 2 + 42
     rise = min(HEM["rock"], free[False] - 3.0)
     f = max(.5, min(1.0, rise / HEM["rock"]))
@@ -242,19 +244,54 @@ def _hem(cv, img, origin: tuple, g: dict, pal: dict) -> None:
     L.commit()
 
 
-def _waves(cv, img, origin: tuple, g: dict, pal: dict, lift=None, only: tuple | None = None) -> None:
+def _swell_at(sw: tuple, x: float) -> float:
+    """涌浪的外形（0–1）：sw = (中心, 朝前的半宽, 背后的半宽, …)——朝山石的一面陡、背后拖得长。"""
+    d = (x - sw[0]) / sw[1] if x > sw[0] else (sw[0] - x) / sw[2]
+    return math.cos(math.pi / 2 * min(1.0, d)) ** 2
+
+
+def _waves(cv, img, origin: tuple, g: dict, pal: dict, lift=None, only: tuple | None = None, swells: tuple = (),
+           span: tuple | None = None) -> None:
     """浪头（静态图和动图每一帧共用，画在「有立水、还没有浪头」的底上）。lift(组, 浪头) → 0–1：这个浪头抬起多少
-    （None = 落定）；only = 只画这几组。"""
-    ys = g["ys"]
+    （None = 落定）；only = 只画这几组。swells = 动图里的涌浪，每个 = (中心 x, 朝前的半宽, 背后的半宽, 水面鼓起多高,
+    水下有多深)：一团浅色的水——水面真的鼓起一个包、水下是一片透镜形（三档平涂，由外到内一档档变浅，没有硬边的亮块），
+    浪头骑在包上；span = 画在哪一段 x。"""
+    ys, yb = g["ys"], g["yb"]
     cols = {"body": pal["k1"], "rim": pal["c4"], "rib": pal["k2"]}
+
+    def hump(x):
+        return sum(sw[3] * _swell_at(sw, x) for sw in swells)
+    for sw in swells:
+        cx_, wf, wb, up, down = sw
+        if up + down < .3 or not span:
+            continue
+        xa, xb = max(span[0], cx_ - wb), min(span[1], cx_ + wf)
+        if xb - xa < 2:
+            continue
+        L = Layer(img, cv.k, (xa, ys - up - 1.5, xb, min(yb - .4, ys + down + 1)), origin)
+        for f, col in ((1.0, pal["k1"]), (.72, _mix(pal["k1"], pal["k2"], .5)), (.42, pal["k2"])):
+            n = max(8, int((xb - xa) / 2.5))
+            xs = [xa + (xb - xa) * i / n for i in range(n + 1)]
+
+            def at(x, f=f):                                # 往中心收 f 倍的同一个形
+                return f * _swell_at((cx_, wf * f, wb * f, 0, 0), x)
+            top = [(x, ys - up * at(x)) for x in xs]
+            bot = [(x, min(yb - .6, ys + down * at(x))) for x in reversed(xs)]
+            if f == 1.0 and up > .15:
+                L.fill([(x, y - .45) for x, y in top] + [(xs[-1], ys), (xs[0], ys)], pal["c4"], 1.0, False)     # 浪背上的一道白沫
+            L.fill(top + bot, col, 1.0, False)
+        L.commit()
     for i, grp in enumerate(g["groups"]):
         if only is not None and i not in only:
             continue
         L = Layer(img, cv.k, (grp["x0"], ys - grp["reach"] - 1.5, grp["x1"], ys + .6), origin)
         for c in grp["curls"]:
             a = lift(grp, c) if lift else 0.0
-            art.curl(L, c["x"], ys + .3, c["h"], cols, flip=c["flip"], rise=1 + (c["max"] - 1) * a, keep=False)
-        L.fill(core.rect(grp["x0"], ys - 1 / 3, grp["x1"], ys + 1 / 3), pal["k2"], 1.0, False)      # 浪根压在水面线后面
+            dy = hump(c["x"] + c["h"] * .75)
+            rise = min(1 + (c["max"] - 1) * a, c["max"] - dy / (.9 * c["h"]))       # 骑在鼓包上的浪头：连鼓包一起不超过留给它的高度
+            art.curl(L, c["x"], ys + .3 - dy * .85, c["h"], cols, flip=c["flip"], rise=max(.6, rise), keep=False)
+        if not swells:
+            L.fill(core.rect(grp["x0"], ys - 1 / 3, grp["x1"], ys + 1 / 3), pal["k2"], 1.0, False)      # 浪根压在水面线后面
         L.commit()
 
 
@@ -314,7 +351,7 @@ def build(cv, w: float, h: float, tok: dict, lose: bool):
         _badge(cv, cv.img, (0, 0), slot, tok, lose, pal)
     _hem(cv, cv.img, (0, 0), g, pal)
     if g["groups"]:
-        st_sea = core.Stage(cv, (g["x0"], g["ys"] - g["reach"] - 2, g["x1"], g["ys"] + 1), h)
+        st_sea = core.Stage(cv, (g["x0"], g["ys"] - g["reach"] - 2, g["x1"], g["yb"]), h)      # 有山石和立水、还没有浪头的底
         _waves(cv, cv.img, (0, 0), g, pal)
     core.redraw(cv)
     core.gif_keep(cv, *(pal[n] for n in ("c0", "c1", "c2", "c3", "c4", "k0", "k1", "k2")), GOLD)
@@ -322,38 +359,61 @@ def build(cv, w: float, h: float, tok: dict, lose: bool):
         core.gif_flat(cv, (g["x0"], g["ys"], g["x1"], g["yb"]), pal["k1"])
     win = HEM["window"]
     cx = g["rock"][0] if g["rock"] else (core.DIV_X + g["x1"]) / 2 + 42
-    xa, xb = g["x0"] - win, cx - 24.0
+    xa, xb = g["x0"] - win, cx - 30.0
+    rock_grp = next((grp for grp in g["groups"] if grp["rock"]), None)
 
-    def sea(out: list, scale: int, lift) -> None:
-        for i, grp in enumerate(g["groups"]):
-            if max(lift(grp, c) for c in grp["curls"]) < .004:
+    def sea(out: list, scale: int, lift, sx: float | None, amt: float, hit: float) -> None:
+        """一帧里下摆改到的几段：涌浪所在的一段（水面鼓起、水下一团浅色、骑在上面的浪头抬起）+ 山石那一组（拍上去的浪）。挨着的并成一段；每一段从「没有浪头」的底上整段重画（涌浪 → 浪头）。"""
+        swells, spans = [], []
+        if sx is not None and amt > .004:
+            swells.append((sx, win * .55, win * 1.3, min(HEM["hump"], g["room"] * .45) * amt, HEM["deep"] * amt))
+            spans.append([max(g["x0"], sx - win * 1.3 - 2), min(g["x1"], sx + win * .55 + 2)])
+        if rock_grp is not None and hit > .004:
+            spans.append([rock_grp["x0"], rock_grp["x1"]])
+        for sp in spans:                                   # 把搭到的浪头组整组带上
+            for grp in g["groups"]:
+                if grp["x1"] > sp[0] and grp["x0"] < sp[1]:
+                    sp[0], sp[1] = min(sp[0], grp["x0"]), max(sp[1], grp["x1"])
+        spans.sort()
+        merged = []
+        for sp in spans:
+            if merged and sp[0] <= merged[-1][1] + 4:
+                merged[-1][1] = max(merged[-1][1], sp[1])
+            else:
+                merged.append(sp)
+        for sa, sb in merged:
+            c = st_sea.cut((sa, g["ys"] - g["reach"] - 2, min(sb, g["x1"]), g["yb"]))
+            if c is None:
                 continue
-            c = st_sea.cut((grp["x0"], g["ys"] - grp["reach"] - 2, grp["x1"], g["ys"] + 1))
-            if c is not None:
-                _waves(cv, c.im, c.origin(), g, pal, lift=lift, only=(i,))
-                out.append(c.export(scale))
+            xa_, xb_ = c.g[0], c.g[2]
+            idx = tuple(i for i, grp in enumerate(g["groups"]) if grp["x1"] > xa_ and grp["x0"] < xb_)
+            _waves(cv, c.im, c.origin(), g, pal, lift=lift, only=idx, swells=tuple(swells), span=(max(xa_, g["x0"]), min(xb_, g["x1"])))
+            out.append(c.export(scale))
 
     def patches(kind: str, p: float, scale: int) -> list:
         out = []
-        if kind == "m":                                    # 补子里的浪先起 → 一道涌浪顺着下摆推向山石 → 拍上山脚、落回去
-            surge = core.bump(p, 0, .32)
-            t = core.span(p, .04, .64)
-            sx = xa + (xb - xa) * t
-            hit, late = _crash(core.span(p, .5, 1.0)), _crash(core.span(p, .58, 1.0))
+        if kind == "m":
+            # 补子里的浪先起一下 → 一道涌浪顺着下摆推向山石 → 拍上山脚、落回去。补子和下摆一头一尾隔着整张卡：两处不同时动
+            # （同一帧里改到的两块离得远，动图那一帧的矩形就是整张卡，光是中间没变的像素就要几 KB）
+            surge = core.bump(p, 0, .17)
+            t = core.span(p, .14, .68)
+            sx = xa + (xb - xa) * t if 0 < t < 1 else None
+            amt = core.ease(min(1.0, t / .12, (1 - t) / .1)) if sx is not None else 0.0    # 涌浪缓缓起、缓缓并进拍岸的那一下
+            hit, late = _crash(core.span(p, .56, 1.0)), _crash(core.span(p, .62, 1.0))
 
             def lift(grp, c):
                 xc = c["x"] + c["h"] * .75
-                a = math.cos(math.pi / 2 * min(1.0, abs(xc - sx) / win)) ** 2 if 0 < t < 1 else 0.0
+                a = amt * _swell_at((sx, win * .55, win * 1.3), xc) if sx is not None else 0.0
                 if grp["rock"]:
-                    return max(a * .4, hit if xc < cx else late * .6)
+                    return max(a * .4, hit if xc < cx else late * .85)
                 return a
-        else:
-            surge = .8 * core.bump(p, 0, 1)
+        else:                                              # 呼应：山脚的浪再拍一下（小一号）
+            surge, sx, amt, hit = 0.0, None, 0.0, .45 * core.bump(p, 0, 1)
 
             def lift(grp, c):
-                return .45 * core.bump(p, 0, 1) if grp["rock"] else 0.0
+                return hit if grp["rock"] else 0.0
         if st_sea is not None:
-            sea(out, scale, lift)
+            sea(out, scale, lift, sx, amt, hit)
         if st_badge is not None and surge > .004:
             c = st_badge.cut()
             _badge(cv, c.im, c.origin(), slot, tok, lose, pal, surge)

@@ -3,7 +3,8 @@
 页眉的接缝就是这根绳：从右端走到字标脚下，在左上角拐一个大弯，沿左页边垂到主角行，再拐进去成为这一行的评分条
 （绳头扎线的位置 = 评分）。没有搭档（线上的默认状态）：拐弯处往下挂一个等人的大绳圈。有搭档（同队另一位灵魂羁绊
 持有者）：绳不挂圈，继续沿页边垂到搭档那一行、拐进去成为他的评分条，两处各打一个平结。主角行垫在一块深色的圆角垫板上。
-瞬间：一股张力顺着绳从页眉传下来（经过的那一截被拉细、发亮），绳圈被扯小又弹回（有搭档：两个结先后收紧）。"""
+瞬间（约 2 秒）：一股张力从页眉右端顺着绳一路传到评分条的绳头（经过的那一长截被拉细、发亮，每帧走的比这一截短），
+传到拐弯处绳圈被扯小又弹回（有搭档：两个结先后收紧）。"""
 from __future__ import annotations
 
 import math
@@ -24,7 +25,7 @@ for _g in GEO.values():
 # 绳：w = 绳粗；y = 页眉接缝的中线；turn / turn2 = 左上角和拐进评分条的弯的半径；loop = 等人的绳圈（中线半径）；
 # knot = 平结的半宽；num = 名次数字的中心（x, 相对行顶 y）
 ROPE = {"w": 6.4, "y": core.H0 - .6, "turn": 8.0, "turn2": 7.0, "loop": 9.4, "loop_w": 5.8, "knot": 5.0, "num": (27.0, 19.0),
-        "x": core.LANE_X, "pulse": 46.0}
+        "x": core.LANE_X, "pulse": 120.0}
 # 不加高的版式（卡高到上限）：几条基线都和默认行一样、名字不放大（core.TIGHT）；6u 的绳落在短评和维度条之间
 TIGHT = {"three": {"bar_dy": .9}, "two": {"bar_dy": 1.15}}
 # 搭档那一行：dy = 细绳评分条比评分条槽低多少（和行装饰同一处）；knot = 平结中心离页边绳多远；cord = 细绳的粗
@@ -145,9 +146,9 @@ def _draw(cv, img, origin: tuple, g: dict, cols: dict, tok: dict, pulse: float |
     P = g["main"]
     half = ROPE["pulse"]
 
-    def near(s):
-        return 0.0 if pulse is None else max(0.0, 1 - abs(s - pulse) / half) ** 2
-    kw = {"lit": (lambda s: .85 * near(s)), "swell": (lambda s: 1 - .2 * near(s)), "phase": 0.0} if pulse is not None else {}
+    def near(s):                                           # 张力段：中间一长截是满的，两头各 40 % 缓缓收掉（软边）
+        return 0.0 if pulse is None else core.ease(min(1.0, max(0.0, 1 - abs(s - pulse) / half) / .4))
+    kw = {"lit": (lambda s: .9 * near(s)), "swell": (lambda s: 1 - .22 * near(s)), "phase": 0.0} if pulse is not None else {}
     shade = _mix(tuple(cv.ground["base"]), DEEP, .6)
     if "main" in parts:
         art.rope_long(img, k, origin, P, w, cols, only=only, shadow=shade, **kw)
@@ -220,53 +221,62 @@ def build(cv, w: float, h: float, tok: dict, lose: bool):
     core.gif_keep(cv, cols["a"], cols["b"], cols["shade"], cols["wrap"], GOLD)
     cv.rope = g
     total = P.total
-    lane_s0 = P.cum[1]                                   # 弧长：页眉直段的终点（左上角的弯从这里开始）
+    # 主绳按弧长分给三块底：页眉直段连左上角的弯 / 页边那一段连拐进评分条的弯 / 评分条的直段。一帧里张力段搭到哪几块就
+    # 重画哪几块；每一块只按「落在它自己那一段弧长里的点」定范围（张力段比一块长时，别的块上的点不能把这一块撑大：
+    # 撑大出去的地方没有重画绳，会缺一截）
+    n1 = 15                                              # 路径上的点：0–1 页眉直段，1–15 左上角的弯，16 页边直段的终点，之后是下面的弯
+    zones = {"seam": (0.0, P.cum[n1]), "lane": (P.cum[n1] - 3.0, P.cum[-2]), "bar": (P.cum[-2] - 1.0, total)}
+    num_box = (g["num"][0] - 8, g["num"][1] - 13, g["num"][0] + 8, g["num"][1] + 13)
 
     def zone_of(s0: float, s1: float) -> list:
-        out = []
-        if s0 < lane_s0 + 14:
-            out.append("seam")
-        if s1 > lane_s0 + 6 and s0 < g["s_a"] - 12:
-            out.append("lane")
-        if s1 > g["s_a"] - 16:
-            out.append("bar")
-        return out
+        return [z for z, (za, zb) in zones.items() if s1 > za and s0 < zb]
 
     def frame(zone: str, s0: float, s1: float, pulse, scale: int, pose: float = 0.0, tight: float = 0.0):
         st = stages[zone]
-        pts = P.sub(max(0, s0), min(total, s1), 2.0)
+        za, zb = zones[zone]
+        pts = P.sub(max(za, s0), min(zb, s1), 2.0)
+        if len(pts) < 2:
+            return None
         xs, ys_ = [p[0] for p in pts], [p[1] for p in pts]
         c = st.cut((min(xs) - W, min(ys_) - W, max(xs) + W + 1, max(ys_) + W + 1.5))
         if c is None:
             return None
         b0 = c.im.copy()
-        _draw(cv, c.im, c.origin(), g, cols, tok, pulse=pulse, only=(s0 - 8, s1 + 8), parts=("main", "bar", "knots"), tight=tight)
+        _draw(cv, c.im, c.origin(), g, cols, tok, pulse=pulse, pose=pose, only=(s0 - 8, s1 + 8), parts=("main", "bar", "loop", "knots"),
+              tight=tight)
         if zone == "seam":
             core.mark_over(cv, c.im, c.origin(), b0)
+        if c.g[0] < num_box[2] and c.g[2] > num_box[0] and c.g[1] < num_box[3] and c.g[3] > num_box[1]:      # 名次是画在绳之后的
+            core.text_on(c.im, cv, c.origin(), g["num"][0], g["num"][1], g["rank"], 30, GOLD)
         return c.export(scale)
 
-    def loop_frame(pose: float, scale: int):
+    def loop_frame(pose: float, scale: int, pulse=None):
         c = stages["loop"].cut()
-        _draw(cv, c.im, c.origin(), g, cols, tok, pose=pose, parts=("main", "loop"), only=(g["s_a"] - 40, g["s_a"] + 4))
+        _draw(cv, c.im, c.origin(), g, cols, tok, pulse=pulse, pose=pose, parts=("main", "bar", "loop"), only=(g["s_a"] - 40, g["s_a"] + 40))
         return c.export(scale)
 
     def patches(kind: str, p: float, scale: int) -> list:
         out = []
         if kind == "m":
-            travel = core.span(p, 0.0, .72)
+            # 一股张力从页眉右端顺着绳一路传到评分条的绳头（张力段长 2 × pulse，每帧走的比它短：读成「走」不是「闪」）；
+            # 传到拐弯处，绳圈被扯小、弹回（有搭档：两个结先后收紧）
+            travel = core.span(p, 0.0, .76)
+            pose, pc = 0.0, None
+            if g.get("loop") and p > .5:
+                t = core.span(p, .5, 1.0)
+                pose = core.ease(core.span(t, 0, .3)) * (1 - core.span(t, .3, 1.0)) + .35 * core.spring(core.span(t, .3, 1.0)) * (t > .3)
+                pose = max(-.15, min(1.0, pose))
             if 0 < travel < 1:
                 pc = -ROPE["pulse"] + (total + 2 * ROPE["pulse"]) * travel
                 s0, s1 = pc - ROPE["pulse"], pc + ROPE["pulse"]
                 for z in zone_of(s0, s1):
-                    fr = frame(z, max(0.0, s0), min(total, s1), pc, scale)
+                    fr = frame(z, max(0.0, s0), min(total, s1), pc, scale, pose)
                     if fr:
                         out.append(fr)
-            if g.get("loop") and p > .42:
-                t = core.span(p, .42, 1.0)
-                pose = core.ease(core.span(t, 0, .3)) * (1 - core.span(t, .3, 1.0)) + .35 * core.spring(core.span(t, .3, 1.0)) * (t > .3)
-                out.append(loop_frame(max(-.15, min(1.0, pose)), scale))
-            if g.get("knots") and p > .4:
-                t = core.bump(p, .4, 1.0)
+            if g.get("loop") and p > .5:
+                out.append(loop_frame(pose, scale, pc))
+            if g.get("knots") and p > .46:
+                t = core.bump(p, .46, 1.0)
                 for z, (kx, ky) in zip(("hbar", "bar"), g["knots"]):
                     c = stages[z].cut((kx - 8, ky - 7, kx + 8, ky + 7))
                     if c is not None:
