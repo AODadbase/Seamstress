@@ -25,13 +25,11 @@ html[data-theme="blue-white"] .res{color:var(--bar-text)}
 .res.lose{color:var(--muted)}
 html[data-theme="blue-white"] .res.lose{color:var(--bar-muted)}
 .meta{display:flex;font-size:var(--fs-sm);color:var(--muted);white-space:nowrap;overflow:hidden;min-width:0}
-/* 模式名那一段先收缩（收缩权重大得多），被省略号截（SKILL §5.19）；它收到 0 了前面的数字段才收缩，也带省略号（没有八维图时
-   页头多出英雄名 / 总分 / 名次，两张图的窄页签下放不下，这时和 main 一样从右边截） */
-.meta .keep,.meta .mode{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.meta .keep{flex:0 1 auto}
-.meta .mode{flex:0 100000 auto}
-/* 模式名那段放不下「· 」加 4 个字符时整段藏起来（连同间隔点）：只剩一个字母加省略号不如不显示，排名图右上角本来就有模式名 */
-.meta .mode[hidden]{display:none}
+/* 页头 meta 按段排优先级（R-007 D2 ⑩，SKILL §5.19）：K/D/A 永远完整；放不下时从优先级最低的一段起整段藏（连同它前面的间隔点），
+   依次是模式名 → 名次 → 总分 → 英雄名 → 时长。任何一段都不出省略号：时长、模式名在排名图右上角本来就有 */
+.meta .seg{flex:none}
+.meta .seg[hidden]{display:none}
+.meta .pv{min-width:0;overflow:hidden;text-overflow:ellipsis}   /* 预览提示是一句话，不是数据段，仍按省略号截 */
 html[data-theme="blue-white"] .meta{color:var(--bar-muted)}
 .meta .n{font-family:var(--mono);font-variant-numeric:tabular-nums}
 .sp{flex:1}
@@ -178,37 +176,35 @@ function head(s) {
   const h = s.head;
   const res = $('#res'), meta = $('#meta');
   meta.textContent = '';
-  if (!h) { res.textContent = ''; res.className = 'res'; const m = document.createElement('span'); m.className = 'mode'; m.textContent = tr('preview'); meta.append(m);
+  if (!h) { res.textContent = ''; res.className = 'res'; const m = document.createElement('span'); m.className = 'pv'; m.textContent = tr('preview'); meta.append(m);
     card.setAttribute('aria-label', tr('preview')); return; }
   res.textContent = h.place ? tr('place', {n: h.place}) : tr(h.win ? 'win' : 'lose');
   res.className = 'res' + (h.win ? '' : ' lose');           // 斗魂：前几名 = 赢（后端 rep.win 已按这个算）
-  // 数字在前、模式名在后：窄窗口 / 长队列名被省略号截掉的是模式名，不是 K/D/A
-  // 前面一段（.keep）不收缩，模式名单独一段（.mode）收缩：截掉的只会是模式名
-  const parts = [['n', `${h.k}/${h.d}/${h.a}`], ['n', clock(h.len)]];
-  if (!s.radar && h.total != null) parts.push(h.champion, ['n', String(h.total)], ['n', tr('rank', {r: h.trank, n: h.n_all})]);
-  const keep = document.createElement('span'); keep.className = 'keep';
-  parts.filter(Boolean).forEach((p, i) => {
-    if (i) keep.append(' · ');
-    if (Array.isArray(p)) { const b = document.createElement('span'); b.className = 'n'; b.textContent = p[1]; keep.append(b); }
-    else keep.append(p);
+  // 每段一个 span，data-p 越大越先藏；p=0（K/D/A）不藏。间隔点算在后面那段里，藏的时候一起走
+  const segs = [[0, `${h.k}/${h.d}/${h.a}`, 1], [1, clock(h.len), 1]];
+  if (!s.radar && h.total != null) segs.push([2, h.champion, 0], [3, String(h.total), 1], [4, tr('rank', {r: h.trank, n: h.n_all}), 1]);
+  if (h.mode) segs.push([5, h.mode, 0]);
+  segs.filter(g => g[1]).forEach(([p, text, num], i) => {
+    const g = document.createElement('span'); g.className = 'seg'; g.dataset.p = p;
+    if (i) g.append('\u00a0· ');
+    if (num) { const b = document.createElement('span'); b.className = 'n'; b.textContent = text; g.append(b); } else g.append(text);
+    meta.append(g);
   });
-  meta.append(keep);
-  if (h.mode) { const m = document.createElement('span'); m.className = 'mode'; m.textContent = '\u00a0· ' + h.mode; m.dataset.min = '\u00a0· ' + [...h.mode].slice(0, 4).join('') + ([...h.mode].length > 4 ? '…' : ''); meta.append(m); }
-  fitMode();
+  fitMeta();
 }
-// 先放出来量一次（同一帧里同步改回，不会闪），宽度够不上最小那段就藏起来
-const modeProbe = document.createElement('span');
-addEventListener('resize', fitMode);
-if (document.fonts) document.fonts.ready.then(fitMode);
-function fitMode() {
-  const m = document.querySelector('#meta .mode[data-min]');
-  if (!m) return;
-  m.hidden = false;
-  modeProbe.className = 'mode'; modeProbe.style.cssText = 'position:absolute;visibility:hidden;flex:none';
-  modeProbe.textContent = m.dataset.min; m.parentNode.append(modeProbe);
-  const need = modeProbe.getBoundingClientRect().width;
-  modeProbe.remove();
-  m.hidden = m.getBoundingClientRect().width + 0.5 < need;
+// 先全部放出来，再按优先级从低到高一段一段藏，直到 meta 不溢出（同一帧里同步做完，不会闪）
+addEventListener('resize', fitMeta);
+if (document.fonts) document.fonts.ready.then(fitMeta);
+function fitMeta() {
+  const meta = $('#meta'), segs = [...meta.querySelectorAll('.seg')];
+  segs.forEach(g => { g.hidden = false; });
+  const order = segs.filter(g => +g.dataset.p > 0).sort((a, b) => b.dataset.p - a.dataset.p);
+  // 用小数宽度比，不用 scrollWidth / clientWidth（它们取整，会漏掉不到 1px 的截断）
+  const fits = () => { const last = segs.filter(g => !g.hidden).pop(); return !last || last.getBoundingClientRect().right <= meta.getBoundingClientRect().right + 0.01; };
+  for (const g of order) {
+    if (fits()) break;
+    g.hidden = true;
+  }
 }
 function figs(s) {
   const body = $('#body'); body.textContent = '';
@@ -415,12 +411,12 @@ async function boot() {
   A = Math.max(0.4, Math.min(1, +s.opacity || 0.85));
   head(s);
   const items = figs(s);
-  fitMode();                                             // 页签进了头条才知道模式名还剩多宽
+  fitMeta();                                             // 页签进了头条才知道 meta 还剩多宽
   $('#live').textContent = [$('#res').textContent, $('#meta').textContent].filter(Boolean).join(' · ');
   await Promise.all(items.map(i => i.ready));          // 图解码完再进场：第一帧前整张卡是透明的
   if (s.closing || leaving) return;                      // 解码期间已经被叫关了：别再淡入
   threadAt(s);
-  fitMode();                                             // 秒数写进去以后再量一次
+  fitMeta();                                             // 秒数写进去以后再量一次
   enter(items);
   poller = setInterval(poll, 1000);
 }

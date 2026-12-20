@@ -412,34 +412,63 @@ def test_tabs_and_seconds_never_truncate(env, lang, theme):
         P.close()
 
 
-MODE_FIT = """() => {
-  const m = document.querySelector('#meta .mode[data-min]');
-  if (!m) return null;
-  const pr = document.createElement('span'); pr.className = 'mode'; pr.style.cssText = 'position:absolute;visibility:hidden;flex:none';
-  pr.textContent = m.dataset.min; m.parentNode.append(pr); const need = pr.getBoundingClientRect().width; pr.remove();
-  return {hidden: m.hidden, shown: getComputedStyle(m).display !== 'none', w: m.getBoundingClientRect().width, need,
-          full: m.scrollWidth <= m.clientWidth, text: m.textContent};
+META_FIT = """() => {
+  const M = document.getElementById('meta'), mr = M.getBoundingClientRect().right;
+  const segs = [...M.querySelectorAll('.seg')].map(g => ({p: +g.dataset.p, text: g.textContent, shown: getComputedStyle(g).display !== 'none',
+    cut: g.scrollWidth > g.clientWidth + 1 || g.getBoundingClientRect().right > mr + 0.01}));
+  const shown = segs.filter(g => g.shown), hid = segs.filter(g => !g.shown);
+  return {segs, kda: segs.some(g => g.p === 0 && g.shown && !g.cut), cut: shown.filter(g => g.cut).map(g => g.text),
+          over: M.scrollWidth - M.clientWidth, order: !hid.length || Math.min(...hid.map(g => g.p)) > Math.max(...shown.map(g => g.p)),
+          ell: [...M.querySelectorAll('*')].some(e => getComputedStyle(e).textOverflow === 'ellipsis')};
 }"""
 
 
+def _meta_ok(r):
+    """K/D/A 完整可见；显示的段一段都不截、meta 不溢出；藏掉的段优先级都比显示的低；没有省略号。"""
+    assert r["kda"] and not r["cut"] and r["over"] <= 0.5 and r["order"] and not r["ell"], r
+
+
 @pytest.mark.parametrize("lang", LANGS)
-def test_mode_name_shows_at_least_four_chars_or_hides(env, lang):
-    """模式名那段要么至少露出「· 」+ 4 个字符，要么连同间隔点整段藏起来；不出现「S…」这种一个字母加省略号（PM 审 D2 ⑨-1）。
-    窗口变宽后要重新放出来。"""
+def test_mode_name_is_whole_or_hidden(env, lang):
+    """模式名要么完整显示，要么连同间隔点整段藏起来，不出「S…」（PM 审 D2 ⑨-1 → ⑩ 推广到整条 meta）。窗口变宽后要重新放出来。"""
     P = page(env, lang, "ink", motion="off", left=120, total=120)
     try:
-        r = P.p.evaluate(MODE_FIT)
-        assert r is not None
-        if r["shown"]:
-            assert not r["hidden"] and r["w"] + 0.5 >= r["need"], r
-        else:
-            assert r["hidden"], r
-        if lang == "en":
-            assert not r["shown"], r                                       # 英文 420 宽下只剩 33px：应整段藏起来
+        _meta_ok(P.p.evaluate(META_FIT))
         P.p.set_viewport_size({"width": 1000, "height": P.p.viewport_size["height"]})
         P.frame()
-        r = P.p.evaluate(MODE_FIT)
-        assert r["shown"] and r["full"], r                                 # 放得下就完整显示
+        r = P.p.evaluate(META_FIT)
+        _meta_ok(r)
+        assert all(g["shown"] for g in r["segs"]), r                       # 放得下就全部显示
+    finally:
+        P.close()
+
+
+WIDE_HEAD = {"k": 22, "d": 11, "a": 30, "len": 45 * 60 + 30}
+WIDE_CASES = {"win": ({}, ("card", "radar", "trends")), "place": ({"place": 3}, ("card", "radar", "trends")),
+              "noradar": ({}, ("card", "trends"))}
+
+
+@pytest.mark.parametrize("case", list(WIDE_CASES))
+@pytest.mark.parametrize("lang", LANGS)
+def test_wide_numbers_hide_whole_segments_never_cut(env, lang, case):
+    """宽数据（22/11/30、45:30、三位数秒数）× 胜负词 / 斗魂名次 / 没有八维图（多出英雄、总分、名次）× 五种语言，
+    正常宽度和压窄 16px（模拟 Mac 更宽的字体）两档：meta 里没有被截的段、K/D/A 完整、只按优先级整段藏（PM 审 D2 第三轮）。"""
+    extra, keys = WIDE_CASES[case]
+    b, port = env
+    st = E.state(lang, "ink", False, "off", left=120, total=120, keys=keys)
+    st["head"] = dict(st["head"], **WIDE_HEAD, **extra)
+    P = E.Page(b, port, st)
+    try:
+        P.settle()
+        _meta_ok(P.p.evaluate(META_FIT))
+        r = P.p.evaluate(TRUNC)
+        assert not r["trunc"] and r["over"] <= 0 and r["gap"] >= 0 and r["res"], r
+        P.p.add_style_tag(content=".hd{padding-right:20px !important}")
+        P.p.evaluate("() => dispatchEvent(new Event('resize'))")
+        P.frame()
+        _meta_ok(P.p.evaluate(META_FIT))
+        r = P.p.evaluate(TRUNC)
+        assert not r["trunc"] and r["over"] <= 0 and r["gap"] >= 0 and r["res"], r
     finally:
         P.close()
 
@@ -462,6 +491,7 @@ def test_header_keeps_numbers_with_16px_less_room(env, lang):
     P = page(env, lang, "ink", motion="off", left=120, total=120)
     try:
         P.p.add_style_tag(content=".hd{padding-right:20px !important}")     # 原来右内边距 4 → 20，等于少 16px
+        P.p.evaluate("() => dispatchEvent(new Event('resize'))")             # 页面在 resize 时重新排 meta
         P.frame()
         r = P.p.evaluate(TRUNC)
         assert not r["trunc"] and r["over"] <= 0 and r["gap"] >= 0 and r["res"] and not r["nums"], r
