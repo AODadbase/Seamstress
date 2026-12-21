@@ -120,7 +120,7 @@ def expect_nodes(r):
 def env():
     srv, port = E.serve()
     with pw_api.sync_playwright() as pw:
-        b = E.launch(pw)
+        b = E.launch(pw, gc=True)          # 浸泡测试量堆前要真的 gc()
         yield b, port
         b.close()
     srv.terminate()
@@ -389,6 +389,7 @@ def test_soak_rapid_paging_no_growth_and_debounced(env):
     P.js("() => document.querySelector('.hd-seg [data-tab=report]').click()")
     P.p.wait_for_timeout(800)
     P.js("() => { window.__rest = 0; const r = TFRAME.rest; TFRAME.rest = id => { window.__rest++; return r(id); }; }")
+    P.js("() => { gc(); gc(); }")
     base = P.js("() => ({dom: document.getElementsByTagName('*').length, an: document.getAnimations().length, heap: performance.memory ? performance.memory.usedJSHeapSize : 0})")
     calls0 = len([c for c in P.calls if c[0] == "fame_report_preview"])
     for i in range(SOAK_STEPS):
@@ -398,8 +399,10 @@ def test_soak_rapid_paging_no_growth_and_debounced(env):
     print("soak", SOAK_STEPS, "presses → previews", n_prev, "rest", P.js("() => window.__rest"))
     assert n_prev <= 3, n_prev                                                                                   # 只画最后停下的
     assert P.js("() => window.__rest") <= 3                                                                     # 外框也只换最后那一次
-    P.js("() => window.gc && gc()")
+    assert P.js("() => typeof window.gc === 'function'"), "浏览器没带 --expose-gc，堆的测量不可信"
+    P.js("() => { gc(); gc(); }")
     end = P.js("() => ({dom: document.getElementsByTagName('*').length, an: document.getAnimations().length, heap: performance.memory ? performance.memory.usedJSHeapSize : 0})")
+    print("soak heap", base["heap"], "→", end["heap"], "Δ", end["heap"] - base["heap"])
     assert end["dom"] <= base["dom"] * 1.1 + 50, (base, end)
     assert end["an"] <= base["an"] + 4, (base, end)
     if base["heap"]:
@@ -449,6 +452,34 @@ def test_route_faults_degrade(env, fault):
     P.js("() => document.querySelector('.hd-back').click()")
     P.p.wait_for_function("() => !FDET._S.id")
     assert not save.bad
+    P.close()
+
+
+def test_report_cache_keyed_by_layout(env):
+    """改了战报版式（横 / 竖）再回来：不能命中旧版式的缓存，要重新请求；换回原版式再命中缓存。"""
+    save = Save("medium")
+    P = open_page(env, save, w=1280, h=800,
+                  fame_report_preview=lambda a: {"ok": True, "data": {"png": PNG, "skin": False,
+                                                                       "layout": (globals().get("_LAY") or "wide")}})
+    lay = lambda v: P.js("(v) => { window.SET = window.SET || {}; SET.general = SET.general || {}; SET.general.discord_card_layout = v; }", v)
+    n = lambda: len([c for c in P.calls if c[0] == "fame_report_preview"])
+    lay("wide")
+    show(P, "hf_eternal")
+    P.js("() => document.querySelector('.hd-seg [data-tab=report]').click()")
+    P.p.wait_for_function("() => document.querySelector('.hd-stage img')")
+    a = n()
+    tab = lambda: (P.js("() => document.querySelector('.hd-seg [data-tab=look]').click()"),
+                   P.js("() => document.querySelector('.hd-seg [data-tab=report]').click()"),
+                   P.p.wait_for_function("() => document.querySelector('.hd-stage img')"), P.p.wait_for_timeout(500))
+    tab()
+    assert n() == a                                       # 同版式：命中缓存
+    globals()["_LAY"] = "tall"; lay("tall")
+    tab()
+    assert n() == a + 1                                   # 换成竖版：重新请求
+    assert P.js("() => [...FDET._S.rep.keys()].some(k => k.endsWith('|tall')) && [...FDET._S.rep.keys()].some(k => k.endsWith('|wide'))")
+    globals()["_LAY"] = "wide"; lay("wide")
+    tab()
+    assert n() == a + 1                                   # 换回横版：命中横版缓存
     P.close()
 
 
