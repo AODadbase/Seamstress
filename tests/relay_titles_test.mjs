@@ -24,8 +24,8 @@ const key = () => Array.from({length: 64}, () => "0123456789abcdef"[Math.floor(r
 
 function makeNs(Cls) {
   const objs = new Map();
-  return {
-    objs,
+  const ns = {
+    objs, calls: 0,
     idFromName: n => n,
     get(id) {
       if (!objs.has(id)) {
@@ -45,9 +45,10 @@ function makeNs(Cls) {
         objs.set(id, {state, obj: new Cls(state, {})});
       }
       const o = objs.get(id);
-      return {fetch: req => o.obj.fetch(req)};
+      return {fetch: req => { ns.calls += 1; return o.obj.fetch(req); }};
     },
   };
+  return ns;
 }
 async function runAlarms(env) {                     // 到点的 alarm 全部触发
   for (const [, o] of env.TITLES.objs) if (o.state.alarm !== null && o.state.alarm <= now) { o.state.alarm = null; await o.obj.alarm(); }
@@ -151,6 +152,9 @@ await t("bad_inputs_are_rejected", async () => {
   ok((await post(env, "/titles/put", {pid: P1, key: k, title: "hf_a"}, {ctype: "text/plain"})).status === 400, "content type");
   ok((await post(env, "/titles/put", {pid: P1, key: k, title: "hf_a"}, {ctype: "application/jsonx"})).status === 400, "jsonx");
   ok((await post(env, "/titles/put", {pid: P1, key: k, title: "hf_a"}, {ctype: "application/json; charset=utf-8"})).status === 200, "charset ok");
+  ok((await post(env, "/titles/put", {pid: P1, key: k, title: "hf_a"}, {ctype: "APPLICATION/JSON"})).status === 200, "case-insensitive");
+  ok((await post(env, "/titles/put", {pid: P1, key: k, title: "hf_a"}, {ctype: "text/plain; application/json"})).status === 400, "anchored");
+  ok((await post(env, "/titles/put", null, {raw: JSON.stringify({pid: P1, key: k, title: "hf_a", pad: "汉".repeat(700)})})).status === 400, "bytes, not chars");
   ok((await getT(env, []))[0] === 400);
   ok((await getT(env, Array.from({length: 11}, (_, i) => i.toString(16).padStart(16, "0"))))[0] === 400, "max 10");
   ok((await getT(env, ["nothex!!nothex!!"]))[0] === 400);
@@ -181,20 +185,55 @@ await t("s1_wrong_keys_cannot_burn_the_owners_write_budget", async () => {
   ok((await getT(env, [P1]))[1].titles[P1] === "hf_b");
 });
 
-await t("g1_blocked_ip_touches_no_other_counter", async () => {
+const doCalls = env => env.DISCORD.calls + env.TITLES.calls;
+
+await t("g1_each_request_costs_two_do_calls_and_a_blocked_ip_one", async () => {
   const env = ENV();
-  for (let i = 0; i < 60; i++) await put(env, i.toString(16).padStart(16, "0"), key(), "hf_a", "7.7.7.7");
-  const before = env.DISCORD.objs.size, tb = recs(env).size;
+  let c0 = doCalls(env);
+  ok((await put(env, P1, key(), "hf_a", "7.7.7.7")).status === 200);
+  ok(doCalls(env) - c0 === 2, "put = ip counter + store: " + (doCalls(env) - c0));
+  c0 = doCalls(env);
+  await getT(env, [P1, P2], "7.7.7.8");
+  ok(doCalls(env) - c0 === 2, "get = ip counter + store: " + (doCalls(env) - c0));
+  for (let i = 0; i < 59; i++) await put(env, i.toString(16).padStart(16, "0"), key(), "hf_a", "7.7.7.7");
+  const inst = env.DISCORD.objs.size, tb = recs(env).size;
+  c0 = doCalls(env);
   for (let i = 0; i < 100; i++) ok((await put(env, (1000 + i).toString(16).padStart(16, "0"), key(), "hf_a", "7.7.7.7")).status === 429);
-  ok(env.DISCORD.objs.size === before, "new limiter instances: " + (env.DISCORD.objs.size - before));
-  ok(recs(env).size === tb, "store untouched");
+  ok(doCalls(env) - c0 === 100, "blocked = 1 DO call each: " + (doCalls(env) - c0));
+  ok(env.DISCORD.objs.size === inst && recs(env).size === tb, "nothing new created");
 });
 
-await t("g1_global_write_cap", async () => {
+await t("g1_ip_counter_is_never_refunded", async () => {
+  const env = ENV(), k = key();
+  const st = [];
+  for (let i = 0; i < 80; i++) st.push((await put(env, P1, k, "hf_a", "6.6.6.6")).status);
+  ok(st.slice(0, 20).every(x => x === 200) && st.slice(20, 60).every(x => x === 429) && st.slice(60).every(x => x === 429), st.join(","));
+  ok((await put(env, P2, key(), "hf_a", "6.6.6.6")).status === 429, "the ip budget is spent even though the pid limit blocked first");
+});
+
+await t("ns1_new_record_cap_counts_only_new_records", async () => {
+  const env = ENV(), owner = key();
+  ok((await put(env, P1, owner, "hf_a")).status === 200);
+  for (let i = 0; i < 3000; i++) ok((await put(env, P1, key(), "hf_x")).status === 403, "wrong key " + i);   // 3,000 次错钥匙
+  ok((await put(env, P1, owner, "hf_b")).status === 200, "owner renews after the flood");
+  let n = 1, last = 0;
+  for (let i = 0; i < 400 && last !== 429; i++) { last = (await put(env, (5000 + i).toString(16).padStart(16, "0"), key(), "hf_a")).status; if (last === 200) n++; }
+  ok(n === 300 && last === 429, "new records per hour: " + n + " then " + last);
+  ok((await put(env, P1, owner, "hf_c")).status === 200, "owners keep renewing while new records are capped");
+  now += 3600 * 1000;
+  ok((await put(env, "ffffffffffffff00", key(), "hf_a")).status === 200, "next hour");
+});
+
+await t("ipv6_is_counted_per_64", async () => {
+  const B = mod.ipBucketForTest;
+  ok(B("2001:db8:1:2:aaaa::1") === B("2001:0db8:0001:0002:ffff:ffff:ffff:ffff"), "same /64");
+  ok(B("2001:db8:1:2::") === B("2001:db8:1:2:0:0:0:9"), "compressed");
+  ok(B("2001:db8:1:3::1") !== B("2001:db8:1:2::1"), "other /64");
+  ok(B("::1") === "0:0:0:0::/64" && B("1.2.3.4") === "1.2.3.4" && B("") === "unknown" && B(null) === "unknown", [B("::1"), B("")].join());
   const env = ENV();
-  let last = 0, n = 0;
-  for (let i = 0; i < 3001; i++) { last = (await put(env, i.toString(16).padStart(16, "0"), key(), "hf_a")).status; if (last === 200) n++; }
-  ok(n === 3000 && last === 429, "global cap: " + n + " then " + last);
+  let last = 0;
+  for (let i = 0; i < 61; i++) last = (await put(env, i.toString(16).padStart(16, "0"), key(), "hf_a", "2001:db8:9:9:" + i.toString(16) + "::1")).status;
+  ok(last === 429, "61st write from one /64 → " + last);
 });
 
 await t("get_rate_limit_per_ip", async () => {
@@ -249,9 +288,15 @@ await t("g3_admin_clear_with_owner_key_hash_locks_it_to_the_owner", async () => 
   ok((await put(env, P1, squat, "hf_fake")).status === 403, "squatter cannot re-take it after the clear");
   ok((await put(env, P1, key(), "hf_fake")).status === 403, "nor with a fresh key");
   ok((await put(env, P1, mine, "hf_real")).status === 200, "owner writes");
-  const bad = await worker.fetch(new Request(ORIGIN + "/cloud/titles/clear", {method: "POST", body: JSON.stringify({pid: P1, kh: "nothex"}),
+  for (const kh of ["nothex", 0, false, null, "", "a".repeat(63)]) {
+    const bad = await worker.fetch(new Request(ORIGIN + "/cloud/titles/clear", {method: "POST", body: JSON.stringify({pid: P1, kh}),
+      headers: {"content-type": "application/json", Authorization: "Bearer " + SECRET}}), env);
+    ok(bad.status === 400, "kh " + JSON.stringify(kh) + " → " + bad.status);
+  }
+  ok((await put(env, P1, mine, "hf_real")).status === 200, "bad clears changed nothing");
+  const up = await worker.fetch(new Request(ORIGIN + "/cloud/titles/clear", {method: "POST", body: JSON.stringify({pid: P1, kh: sha("seamstress-eq:" + mine).toUpperCase()}),
     headers: {"content-type": "application/json", Authorization: "Bearer " + SECRET}}), env);
-  ok(bad.status === 400);
+  ok(up.status === 200 && (await put(env, P1, mine, "hf_real")).status === 200, "upper-case kh accepted and normalised");
 });
 
 await t("store_is_not_reachable_from_outside", async () => {
@@ -312,17 +357,19 @@ await t("l4_two_keys_1000_concurrent_puts_one_winner", async () => {
   const bodies = await Promise.all(rs.map(r => r.json()));
   const winKh = recs(env).get("eq:" + P3).kh;
   const okStatus = rs.filter(r => r.status === 200).length, claimed = bodies.filter(b => b.error === "pid_claimed").length;
-  ok(okStatus + claimed === 1000, "other statuses");
+  const limited = rs.filter(r => r.status === 429).length;
+  ok(okStatus + claimed + limited === 1000, "other statuses");
+  ok(okStatus === 20, "owner budget per hour: " + okStatus);
   ok(recs(env).size === 1, "one record");
   ok(winKh === ha || winKh === hb, "winner is one of the keys");
-  ok(rs.every((r, i) => (r.status === 200) === (khs[i] === winKh)), "every 200 is the winner's key, every 403 the loser's");
-  stats.l4_concurrency = {n: 1000, ok: okStatus, claimed, ms: Math.round(ms)};
+  ok(rs.every((r, i) => (r.status === 403) === (khs[i] !== winKh)), "every 403 is the loser's key, every 200 / 429 the winner's");
+  stats.l4_concurrency = {n: 1000, ok: okStatus, claimed, limited, ms: Math.round(ms)};
   // 再经过 Worker（限流在前）：同一 pid 一小时只放 20 次写
   const env2 = ENV();
   const rs2 = await Promise.all(Array.from({length: 1000}, (_, i) => put(env2, P3, i % 2 ? ka : kb, "hf_a")));
   const c = {};
   rs2.forEach(r => { c[r.status] = (c[r.status] || 0) + 1; });
-  ok((c[200] || 0) <= 20 && (c[200] || 0) >= 1 && (c[200] || 0) + (c[403] || 0) <= 40 && recs(env2).size === 1, JSON.stringify(c));
+  ok(c[200] === 20 && c[200] + (c[403] || 0) + (c[429] || 0) === 1000 && recs(env2).size === 1, JSON.stringify(c));
   const w2 = recs(env2).get("eq:" + P3).kh;
   stats.l4_worker = {n: 1000, statuses: c, winner_is_one_key: w2 === ha || w2 === hb};
 });

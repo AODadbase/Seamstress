@@ -15,7 +15,7 @@ name: Deploy relay
 # 2.5.0 起有 v3（TitleStore，离线称号）。v3 上线以后，**不能**再用 ref 部署 v3 之前的提交：那些提交不导出 TitleStore，
 #   Cloudflare 会因为"已有的 Durable Object 类没了"拒绝部署（错误 10064），线上保持原样不坏，只是回滚没生效。
 #   要回滚离线称号：① 部署一个把 /titles/* 和 /cloud/titles* 路由去掉、但保留 `export class TitleStore {}`（可以是空壳）的新提交；
-#   或者 ② Cloudflare 后台 Workers › seamstress-relay › Deployments 里按版本回滚（迁移不会被撤销，类仍然在）。②要先在后台确认可用。
+#   ② Cloudflare 后台按版本回滚：跨 Durable Object 迁移的版本回滚大概率不被允许（未核实），默认走①，事先准备好①的提交。
 # 一次性设置：仓库 Settings › Secrets and variables › Actions 里加 CLOUDFLARE_API_TOKEN（Cloudflare 模板 "Edit Cloudflare Workers"）；
 # 账号下有不止一个 Cloudflare 账户时再加 CLOUDFLARE_ACCOUNT_ID。Worker 自己的机密（RIOT_API_KEY 等）不经过这里，还在 Cloudflare 上。
 on:
