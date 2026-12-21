@@ -802,3 +802,27 @@ def test_round17_team_totals_brute_force():
                                   ("The team got 4 kills in total on that play.", "en")])
 def test_round17_team_line_episodes_pass(t, lg):
     assert N.check(t, lg, T9, whole_team=True) == [], t
+
+
+
+@pytest.mark.parametrize("t,lg", [("金克丝和锤石，他俩一共拿了十六个人头。", "zh"), ("他俩一共拿了九个人头。", "zh"), ("我们这俩一共拿了九个人头。", "zh"),
+                                  ("我们的两个C一共拿了九个人头。", "zh"), ("我们仨一共拿了九个人头。", "zh"), ("我们两位一共拿了九个人头。", "zh"),
+                                  ("上野一共拿了九个人头。", "zh"), ("Jinx and Thresh, you two got 16 kills in total.", "en"),
+                                  ("The pair of us got 9 kills in total.", "en"), ("The trio got 9 kills in total.", "en")])
+def test_round18_few_people_totals_pass(t, lg):
+    """人数词在去掉数本身之后再找（变异：不去掉数、或删掉俩 / 仨 / 两位 / pair / trio，这里要红）。"""
+    assert N.check(t, lg, T9, whole_team=True) == [], t
+
+
+def test_round18_bei_jisha_is_deaths():
+    """「被击杀 N 次」是死亡数（变异：去掉 (?<!被)，这里要红）。"""
+    td = sum(p.d for p in T9)
+    assert N.check(f"全队被击杀{td}次。", "zh", T9, whole_team=True) == []
+    assert N.check("全队总共被击杀99次。", "zh", T9, whole_team=True)
+    assert N.check("亚索被击杀5次。", "zh", T9)
+    assert N.check("亚索被击杀9次。", "zh", T9) == []
+
+
+def test_round18_combined_altogether_tail():
+    assert N.check("Our team racked up 99 assists combined.", "en", T9, whole_team=True)
+    assert N.check("We finished with 99 deaths altogether.", "en", T9, whole_team=True)
