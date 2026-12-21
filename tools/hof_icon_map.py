@@ -255,7 +255,7 @@ TITLE_GLYPHS = {
     "hf_secret_keeper": "secret-book", "hf_collector": "medal", "hf_loom": "seam-chain-lock", "hf_couture": "seam-laurel-star",
     "hf_dragon_robe": "bat-wing+gi:fire", "hf_baron_mantle": "double-dragon", "hf_crowned": "seam-crown-cushion", "hf_seamstress": "seam-final-shears",
     "hf_prism_thread": "seam-prism", "hf_mind_reader": "card-random", "hf_twin_souls": "flame-spin", "hf_round_table": "banging-gavel",
-    "hf_thousand_threads": "vertical-banner", "hf_grandmaster": "seam-face-grid", "hf_pantheon": "locked-chest", "hf_tower_tailor": "tower-fall",
+    "hf_thousand_threads": "vertical-banner", "hf_grandmaster": "seam-face-grid", "hf_pantheon": "locked-chest", "hf_tower_tailor": "seam-tower-topple",
     "hf_eternal": "seam-sun-moon", "hf_quartet": "seam-harp4", "hf_vestments": "seam-cupped-drop", "hf_unbroken": "seam-mirror-shield",
     "hf_spindle": "seam-spinning-wheel", "hf_fleece": "seam-radiant-crown", "hf_hexweave": "seam-octa-radar", "hf_midnight": "seam-moon-blade",
     "hf_dragon_cloak": "dragon-head", "hf_baron_crown": "seam-horn-crown", "hf_sharkskin": "seam-shark-chip", "hf_little_seamstress": "seam-heart-pin",

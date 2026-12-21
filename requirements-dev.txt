@@ -1,0 +1,12 @@
+# 开发 / 本地测试依赖（打包不需要）。pip install -r requirements.txt -r requirements-dev.txt
+# CI 的 tests.yml 按平台另装其中一部分（见那里的注释）；这里是本地跑全量测试要的全集。
+pytest
+websockets
+fonttools
+# 图标管线和纹章像素测试：tools/gen_hof_icons.py、tests/test_hof_icons_check.py、tests/ui/test_title_emblem_theme.py
+cairosvg
+opencv-python-headless
+numpy
+scipy>=1.10
+# 界面测试（tests/ui）；浏览器用 playwright install chromium，或指 PLAYWRIGHT_BROWSERS_PATH
+playwright
