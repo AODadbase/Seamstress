@@ -87,8 +87,14 @@ class FakeHTTP:
         return 200, sine_wav(sec, 24000)
 
     def of(self, kind):
-        key = {"text": "deepseek", "tts": "/cognitiveservices/v1", "voices": "/voices/list"}[kind]
-        return [c for c in self.calls if c["url"].endswith(key) or (kind == "text" and key in c["url"])]
+        """kind = text（写台词）/ judge（语义判定，ai_judge）/ tts / voices。"""
+        from seamstress import ai_judge
+        if kind in ("text", "judge"):
+            ds = [c for c in self.calls if "deepseek" in c["url"]]
+            is_judge = lambda c: json.loads(c["body"].decode("utf-8"))["messages"][0]["content"] in ai_judge.JUDGE_PROMPT.values()  # noqa: E731
+            return [c for c in ds if is_judge(c) == (kind == "judge")]
+        key = {"tts": "/cognitiveservices/v1", "voices": "/voices/list"}[kind]
+        return [c for c in self.calls if c["url"].endswith(key)]
 
 
 @pytest.fixture
@@ -197,7 +203,8 @@ def test_ai_full_path(http, usage, tmp_path):
     assert "zh-CN-YunxiNeural" in az["body"].decode("utf-8") and az["timeout"] <= AV.TTS_TIMEOUT_S
     assert vc.lib.log[-4:][1][0] == "play"
     d = usage.day()
-    assert d == {"games": 1, "preview": 0, "tok_in": 900, "tok_out": 120, "chars": len(ZH_TEXT), "reports": 0}
+    assert len(http.of("judge")) == 1                   # 语义判定也是一次 DeepSeek 请求，用量照算（假 HTTP 两次都回 900 / 120）
+    assert d == {"games": 1, "preview": 0, "tok_in": 1800, "tok_out": 240, "chars": len(ZH_TEXT), "reports": 0}
     st = vc.status()["ai"]
     assert st["used_today"] == 1 and st["est_cny_today"] > 0 and st["text_ready"] and st["tts_ready"]
     assert st["voice"] == "zh-CN-YunxiNeural" and st["last_fallback"] is None
