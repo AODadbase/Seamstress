@@ -142,9 +142,11 @@ SCROLLER = r"""const scroller = (sel) => { let e = document.querySelector(sel); 
 BOXES = SCROLLER + r"""(sel) => { const out = [], sc = scroller(sel), v = sc ? sc.getBoundingClientRect() : {top: 0, bottom: innerHeight};
   document.querySelectorAll(sel).forEach(s => { const r = s.getBoundingClientRect();
     if (r.top < Math.max(0, v.top) || r.bottom > Math.min(innerHeight, v.bottom) || r.left < 0 || r.right > innerWidth || !r.width) return;
-    const host = s.closest('[data-id]'); out.push([host ? host.dataset.id : 'cur', Math.round(r.left), Math.round(r.top), +s.getAttribute('width')]); });
+    const host = s.closest('[data-id]'), cur = s.closest('.fm-curm');
+    out.push([cur ? FAME._F.view.equipped : host ? host.dataset.id : '?', cur ? 'cur' : +s.getAttribute('width'), Math.round(r.left), Math.round(r.top), Math.round(r.width)]); });
   return out; }"""
 SCROLL = SCROLLER + r"""([sel, y]) => { const sc = scroller(sel); if (!sc) return false; const before = sc.scrollTop; sc.scrollTop = y; return sc.scrollTop !== before; }"""
+GLYPH_D = r"""() => Object.fromEntries(Object.keys(HOF_ICON_NAMES).filter(k => k.startsWith('hf_')).map(k => [k, HOF_GLYPHS[HOF_ICON_NAMES[k]][0]]))"""
 
 
 def _lum(c):
@@ -152,38 +154,67 @@ def _lum(c):
     return .2126 * f(c[0]) + .7152 * f(c[1]) + .0722 * f(c[2])
 
 
-def _measure(a, z, x, y, size):
-    """a = 有字形整屏截图，z = 藏字形整屏截图（numpy RGB）。返回 (墨迹占比, 底牌外墨迹像素, 字形核心对底牌的像素对比度)。"""
+_REF = {}
+
+
+def _ref_mask(d, size):
+    """参考字形：按 emblem() 的同一个变换（viewBox 48，translate(7 7) scale(34/512)）在实际显示尺寸下光栅化。"""
+    import io
+    import cairosvg
+    import numpy as np
+    from PIL import Image
+    k = (d, size)
+    if k not in _REF:
+        svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="{size}" height="{size}">'
+               f'<path d="{d}" fill-rule="evenodd" transform="translate(7 7) scale({34 / 512})"/></svg>')
+        _REF[k] = np.asarray(Image.open(io.BytesIO(cairosvg.svg2png(bytestring=svg.encode()))).convert("RGBA"))[..., 3] > 127
+    return _REF[k]
+
+
+def _measure(A, Z, size, d):
+    """A / Z = 同一枚纹章「有字形」「藏字形」的截图（numpy RGB，size×size）。
+    返回 (墨迹占比, 底牌外墨迹像素, 字形核心对底牌的像素对比度, 墨迹和参考字形的 IoU)。"""
+    import itertools
     import numpy as np
     from scipy import ndimage as nd
-    A = a[y:y + size, x:x + size].astype(int); Z = z[y:y + size, x:x + size].astype(int)
-    ink = np.abs(A - Z).max(axis=2) > 40
+    A = A.astype(int); Z = Z.astype(int)
+    diff = np.abs(A - Z).max(axis=2); ink = diff > 40
     m = round(size * 3 / 48)
     inner = np.zeros_like(ink); inner[m:size - m, m:size - m] = True
-    core = nd.binary_erosion(ink, iterations=1) if size >= 40 else ink & (np.abs(A - Z).max(axis=2) > 90)
+    core = nd.binary_erosion(ink, iterations=1) if size >= 40 else ink & (diff > 90)
     plate = inner & ~nd.binary_dilation(ink, iterations=2)
+    ref = _ref_mask(d, size)
+    iou = max(((ink & np.roll(np.roll(ref, dy, 0), dx, 1)).sum() / max(1, (ink | np.roll(np.roll(ref, dy, 0), dx, 1)).sum()))
+              for dy, dx in itertools.product((-1, 0, 1), repeat=2))
     if core.sum() < 4 or plate.sum() < 4:
-        return ink.mean(), int((ink & ~inner).sum()), 0.0
+        return ink.mean(), int((ink & ~inner).sum()), 0.0, iou
     g = np.median(A[core], axis=0); p = np.median(Z[plate], axis=0)
     lo, hi = sorted((_lum(g), _lum(p)))
-    return ink.mean(), int((ink & ~inner).sum()), (hi + .05) / (lo + .05)
+    return ink.mean(), int((ink & ~inner).sum()), (hi + .05) / (lo + .05), iou
 
 
-@pytest.mark.parametrize("theme", ["", "ink", "blue-white"])
-def test_every_emblem_glyph_is_visible_in_pixels(env, theme):
-    """reviewer 12-21 三审 / 四审：computed fill 挡不住「藏 / 透明 / 模糊 / 移出 / 缩小」。按真截图量：
-    同一屏截「有字形」「藏字形」两张，差出来的像素是字形墨迹。侧栏 32px 和衣橱卡 40px 的全部 105 枚、当前称号 64px，
-    每枚：墨迹 ≥ 6% 面积；底牌外 0 墨迹；字形核心像素中位色对底牌像素中位色 ≥ 3 : 1。"""
+def _shot(P, x, y, w):
     import io
     import numpy as np
     from PIL import Image
-    b, port = env
-    ALL = [t[0] for t in FC.TITLES]
-    P = E.Page(b, port, None, w=1440, h=900, stub=TF.stubs(fv=TF.fame_view(owned=ALL, equipped=ALL[40], unlock_all=True)), page="party", motion="off")
+    return np.asarray(Image.open(io.BytesIO(P.p.screenshot(clip={"x": x, "y": y, "width": w, "height": w}))).convert("RGB"))
+
+
+def _scan(P, sel, seen, D):
+    """当前屏里 sel 命中的、整枚可见的纹章，逐枚截「有 / 藏字形」两张量。"""
+    for tid, slot, x, y, w in P.js(BOXES, sel):
+        if (tid, slot) in seen:
+            continue
+        P.js(INK, False); a = _shot(P, x, y, w)
+        P.js(INK, True); z = _shot(P, x, y, w); P.js(INK, False)
+        seen[(tid, slot)] = (w,) + _measure(a, z, w, D[tid])
+
+
+def _pixel_sweep(P, theme, ALL):
     P.p.wait_for_function("() => window.FAME && FAME._F.view")
     P.js(f"() => {{ const H = document.documentElement; if ({theme!r}) H.dataset.theme = {theme!r}; else delete H.dataset.theme;"
          " const st = document.createElement('style'); st.textContent = '.t-hide-gl .fm-emb .gl{visibility:hidden}'; document.head.append(st); }")
-    seen, bad = {}, []
+    D = P.js(GLYPH_D); seen = {}
     for mode, sel in (("side", ".fm-mli .fm-emb, .fm-curm .fm-emb"), ("page", ".fm-card .fm-emb")):
         P.js("() => FAME.openDrawer('owned')"); P.js(f"() => FAME.setMode({mode!r})"); P.p.wait_for_timeout(150)
         if mode == "page":
@@ -193,22 +224,53 @@ def test_every_emblem_glyph_is_visible_in_pixels(env, theme):
         y = 0
         for _ in range(80):
             P.js(SCROLL, [sel.split(',')[0], y]); P.p.wait_for_timeout(60)
-            boxes = [bx for bx in P.js(BOXES, sel) if (bx[0], bx[3]) not in seen]
-            if boxes:
-                P.js(INK, False); a = np.asarray(Image.open(io.BytesIO(P.p.screenshot())).convert("RGB"))
-                P.js(INK, True); z = np.asarray(Image.open(io.BytesIO(P.p.screenshot())).convert("RGB")); P.js(INK, False)
-                for tid, x, yy, size in boxes:
-                    r = _measure(a, z, x, yy, size); seen[(tid, size)] = r
-                    if r[0] < .06 or r[1] > 0 or r[2] < 3:
-                        bad.append((tid, size, round(r[0], 3), r[1], round(r[2], 2)))
+            _scan(P, sel, seen, D)
             y += 300
             if not P.js(SCROLL, [sel.split(',')[0], y]):
                 break
-    got32 = {t for t, s in seen if s == 32}; got40 = {t for t, s in seen if s == 40}
-    assert got32 >= set(ALL), f"侧栏 32px 没量到：{sorted(set(ALL) - got32)[:8]}"
-    assert got40 >= set(ALL), f"衣橱 40px 没量到：{sorted(set(ALL) - got40)[:8]}"
-    assert any(s == 64 for _, s in seen), "当前称号 64px 没量到"
-    assert not bad, f"{theme or 'gwen'}：字形看不清（id, 尺寸, 墨迹占比, 底牌外像素, 像素对比度）：{bad[:10]}"
+    # 当前称号（侧栏顶部的大纹章）：105 个逐个换上，各量一次
+    P.js("() => FAME.setMode('side')"); P.p.wait_for_timeout(100)
+    for tid in ALL:
+        # 折叠钮点两下 = 侧栏按新的当前称号重画一遍（openDrawer 会重新拉数据，把当前称号改回存档里的）
+        P.js(f"() => {{ FAME._F.view.equipped = {tid!r}; for (let i = 0; i < 2; i++) document.querySelector('.fm-sgh[data-fold]').click(); const s = document.querySelector('.fm-sbd'); if (s) s.scrollTop = 0; }}")
+        _scan(P, ".fm-curm .fm-emb", seen, D)
+    return seen
+
+
+def _check(seen, ALL, tag):
+    import os
+    if os.environ.get("EMB_DEBUG"):
+        rs = sorted(seen.items(), key=lambda kv: kv[1][4]); print(tag, "minIoU", [(k, round(v[4], 3), v[0]) for k, v in rs[:5]], "minCR", min(v[3] for v in seen.values()), "minInk", min(v[1] for v in seen.values()))
+    for slot in (32, 40, "cur"):
+        got = {t for t, s in seen if s == slot}
+        assert got >= set(ALL), f"{tag}：{slot} 没量到：{sorted(set(ALL) - got)[:8]}"
+    bad = [(t, s, w, round(r[0], 3), r[1], round(r[2], 2), round(r[3], 2)) for (t, s), (w, *r) in seen.items()
+           if r[0] < .06 or r[1] > 0 or r[2] < 3 or r[3] < IOU_MIN]
+    assert not bad, f"{tag}：字形看不清或形状不对（id, 位置, 实际 px, 墨迹占比, 底牌外像素, 像素对比度, 形状 IoU）：{bad[:10]}"
+
+
+IOU_MIN = .5   # 实测最低 0.646（32px hf_fleece，抗锯齿边）；旋转 / 镜像 / 粗描边会掉到这之下，见变异 X8、S6–S8
+
+
+@pytest.mark.parametrize("theme", ["", "ink", "blue-white"])
+def test_every_emblem_glyph_is_visible_in_pixels(env, theme):
+    """reviewer 12-21 三审 / 四审：computed fill 挡不住「藏 / 透明 / 模糊 / 移出 / 缩小 / 旋转 / 镜像 / 糊成块」。按真截图量：
+    同一枚纹章截「有字形」「藏字形」两张，差出来的像素是字形墨迹。侧栏 32px、衣橱卡 40px、当前称号（64px，逐个换上）各全部 105 枚，
+    尺寸按实际显示的 px（不按 width 属性），每枚：墨迹 ≥ 6% 面积；底牌外 0 墨迹；字形核心像素中位色对底牌像素中位色 ≥ 3 : 1；
+    墨迹和「同变换光栅化的参考字形」IoU ≥ IOU_MIN。"""
+    b, port = env
+    ALL = [t[0] for t in FC.TITLES]
+    P = E.Page(b, port, None, w=1440, h=900, stub=TF.stubs(fv=TF.fame_view(owned=ALL, equipped=ALL[40], unlock_all=True)), page="party", motion="off")
+    _check(_pixel_sweep(P, theme, ALL), ALL, theme or "gwen")
+
+
+def test_every_emblem_glyph_is_visible_in_pixels_short_window(env):
+    """960×680 矮窗：当前称号纹章被媒体查询缩到约 40px（width 属性仍是 64），按实际显示尺寸量。"""
+    b, port = env
+    ALL = [t[0] for t in FC.TITLES]
+    P = E.Page(b, port, None, w=960, h=680, stub=TF.stubs(fv=TF.fame_view(owned=ALL, equipped=ALL[40], unlock_all=True)), page="party", motion="off")
+    seen = _pixel_sweep(P, "", ALL)
+    _check(seen, ALL, "960×680")
 
 
 def test_side_list_and_current_title_draw_own_full_glyph(env):
@@ -230,6 +292,6 @@ def test_side_list_and_current_title_draw_own_full_glyph(env):
         assert not wrong, f"画的不是自己的完整字形：{wrong[:5]}"
         tf = {r[3] for r in rows}
         assert tf == {"translate(7 7) scale(" + repr(34 / 512) + ")"}, tf
-        st = {r[4] for r in rows}
-        assert st == {"1|none|matrix(0.0664062, 0, 0, 0.0664062, 7, 7)|visible|inline"}, st   # 计算后的 transform 就是 emblem() 那一个，没有额外 CSS 变换
+        st = {r[4].split("|", 3)[0] + "|" + r[4].split("|")[1] + "|" + "|".join(r[4].split("|")[3:]) for r in rows}
+        assert st == {"1|none|visible|inline"}, st   # 形状（旋转、镜像、描边）由像素 IoU 那条管
         P.p.close()
