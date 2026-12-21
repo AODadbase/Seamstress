@@ -906,3 +906,19 @@ def test_round22_but_before_name_still_named():
 @pytest.mark.parametrize("t", ["All five of us combined for 99 kills.", "In all, we died 99 times."])
 def test_round22_combined_for_in_all(t):
     assert N.check(t, "en", T9, whole_team=True), t
+
+
+
+@pytest.mark.parametrize("t,lg,own", [("除了亚索死了七次，大家都还行。", "zh", None), ("除了金克丝拿了九个头，其他人都不行。", "zh", None),
+                                      ("除了金克丝九个头，其他人都很拉。", "zh", None), ("撇开亚索死了七次不谈，这局还行。", "zh", None),
+                                      ("除了你死了七次，其他都还好。", "zh", "own"), ("Except Yasuo died 7 times, it was fine.", "en", None)])
+def test_round23_named_after_except_still_blocked(t, lg, own):
+    """「除了 + 名字 + 紧跟的数」照样是点名（变异：_HELPED 里加回除了 / 撇开 / 光秃秃的 except，这里要红）。"""
+    assert N.check(t, lg, T9, own=ME9 if own else None), t
+
+
+@pytest.mark.parametrize("t", ["金克丝外加两个助攻，全队一共九十九个头。", "With Jinx out-farming everyone, we had 99 kills in total.",
+                               "Leaving him behind, we had 99 kills in total."])
+def test_round23_not_exclusions(t):
+    lg = "en" if t[0].isascii() else "zh"
+    assert N.check(t, lg, T9, whole_team=True), t
