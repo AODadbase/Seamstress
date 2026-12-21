@@ -482,7 +482,7 @@ function queueRender() {
   setT(q.note, notes.join(' '));
   q.note.hidden = !notes.length;
   const sig = Q.listV + '|' + Q.remote + '|' + lang;
-  let rebuilt = false;
+  let rebuilt = false, lost = false;
   if (sig !== Q.sig) {               // 内容真的变了才重建（重取到同一份列表不动 DOM，焦点、滚动位置都不丢）
     Q.sig = sig; rebuilt = true; Q.paint = '';
     const fid = q.list.contains(document.activeElement) ? document.activeElement.dataset.id : '';
@@ -502,6 +502,7 @@ function queueRender() {
     q.list.textContent = ''; q.list.append(frag); Q.rove = null;
     const fb = fid && q.list.querySelector(`.ms-qr[data-id="${CSS.escape(fid)}"]`);
     if (fb) { queueRove(fb); fb.focus({preventScroll: true}); }
+    else if (fid) lost = true;       // 聚焦的那首不在新列表里了：下面挑好 Tab 落点（在放的行 / 第一行）后把焦点交给它，不掉回 <body>
   }
   // 高亮 / 读屏名字：只在「哪一行在放 / 在切」变了时才改（轮询每 250ms 一次，长歌单不能每次把每一行都碰一遍）
   const want = Q.busy || Q.cur, paint = want + '|' + !!Q.busy;
@@ -510,7 +511,8 @@ function queueRender() {
     Q.paint = paint;
     const label = b => {
       const nm = b.querySelector('.ms-qt b').textContent, ar = b.querySelector('.ms-qa').textContent, x = ar ? nm + ' · ' + ar : nm;
-      b.setAttribute('aria-label', b.classList.contains('off') ? tr(Q.remote ? 'q_row_remote_l' : 'q_row_off_l', {x}) : b.classList.contains('on') ? tr('q_row_now', {x}) : tr('q_row', {x}));
+      const on = b.classList.contains('on'), off = b.classList.contains('off');   // 在放的行也可能放不了（跟队友 / 播放器点不了）：两样都要读出来
+      b.setAttribute('aria-label', tr(off ? (on ? (Q.remote ? 'q_row_now_remote_l' : 'q_row_now_off_l') : (Q.remote ? 'q_row_remote_l' : 'q_row_off_l')) : on ? 'q_row_now' : 'q_row', {x}));
     };
     const prev = rebuilt ? [...q.list.querySelectorAll('.ms-qr')] : [...q.list.querySelectorAll('.ms-qr.on')];
     for (const b of prev) { b.classList.remove('on', 'busy'); b.removeAttribute('aria-current'); label(b); }
@@ -523,6 +525,7 @@ function queueRender() {
   if (!rv && Q.rove && Q.rove.isConnected) rv = Q.rove;
   if (!rv && Q.roveId) rv = q.list.querySelector(`.ms-qr[data-id="${CSS.escape(Q.roveId)}"]`);
   queueRove(rv || q.list.querySelector('.ms-qr'));
+  if (lost && Q.rove && (!document.activeElement || document.activeElement === document.body)) Q.rove.focus({preventScroll: true});
   const vis = q.list.clientHeight > 0;
   // 只在行重建过 / 在放的行换了时滚（重取到同一份列表、每次轮询都不动）；第一次直接到位，之后平滑滚、用户刚滚过就不动
   if (curEl && vis && curEl !== Q.lastCur) queueReveal(curEl, !Q.lastCur);
@@ -1334,7 +1337,7 @@ html:not([data-motion=full]) .ms-needle{transform:translate(calc(var(--nx,0px) -
 .ms-qt{--q-lh-t:calc(var(--fs-md) * 1.5);--q-lh-a:calc(var(--fs-xs) * 1.5)}
 .ms-qt b{display:block;height:var(--q-lh-t);line-height:var(--q-lh-t);font-weight:var(--fw-medium);font-size:var(--fs-md);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ms-qa{display:block;height:var(--q-lh-a);line-height:var(--q-lh-a);font-size:var(--fs-xs);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}   /* 固定高：中日韩回退字体行高不同，行不能忽高忽低 */
-.ms-qa:empty{display:none}
+.ms-qa:empty{visibility:hidden}   /* 没有歌手：占着这一行的高度（行仍等高），只是不画 */
 .ms-qd{font-family:var(--mono);font-size:var(--fs-xs);font-variant-numeric:tabular-nums;color:var(--muted)}
 /* 正在放：--gwen（"正在生效"）薄纱 + 左边一道针脚；序号换成三根静止的小音柱（不跟 --beat：每帧写会让整张列表重算样式，WS2），暂停时压平 */
 .ms-qr.on{color:var(--text);background:color-mix(in srgb,var(--gwen) 12%,transparent)}

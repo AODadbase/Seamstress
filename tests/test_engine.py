@@ -615,7 +615,8 @@ def test_jump_to_local_song_keeps_fixed_event_end(monkeypatch):
 
 
 def test_jump_while_paused_to_undownloaded_stream_song_stays_silent(monkeypatch):
-    """后台播放、暂停中点了一首还没下载的歌：不取消暂停（旧歌不出声），旧歌停掉；下好了才放新歌。"""
+    """后台播放、暂停中点了一首还没下载的歌：不取消暂停（旧歌不出声），旧歌停掉；游戏声音也先不压；下好了才放新歌、才压。
+    定长事件场景（duration > 0）：暂停的这段时间不算，新歌沿用往后挪过的结束时间。"""
     import sys
     eng, cfg, played = make(monkeypatch)
     pg = FakePygame(); monkeypatch.setitem(sys.modules, "pygame", pg)
@@ -623,23 +624,32 @@ def test_jump_while_paused_to_undownloaded_stream_song_stays_silent(monkeypatch)
     eng.stream = FakeStream()
     cfg.general["netease_bg"] = True
     eng.stream.st["1"] = "ready"
+    eng.library.tracks["baron"] = ["1", "2"]
+    m = cfg.moments["baron"]
+    m.duration, m.game_volume = 30, .3
     monkeypatch.setattr(eng, "_pick", lambda *a, **k: "1")
-    eng._cmd_play(cfg.moments["rift"])
+    eng._cmd_play(m)
     old = eng.current
-    assert old.song == "1" and pg.loaded == ["/cache/1.mp3"]
-    eng._pause()
-    assert pg.pauses == 1
+    assert old.song == "1" and pg.loaded == ["/cache/1.mp3"] and eng.duck.target == .3
     end0 = old.end_at
-    eng.jump("rift", "2")                                               # "2" 不在缓存里
+    assert end0 and end0 > time.monotonic() + 25
+    eng._pause()
+    assert pg.pauses == 1 and eng.duck.target == 1.0
+    eng.paused_at -= 5                                                  # 暂停了 5 秒
+    eng.jump("baron", "2")                                              # "2" 不在缓存里
     eng._cmd_jump(*eng.q.get_nowait()[1])
     pb = eng.current
     assert pb is not old and pb.song == "2" and pb.loading == "2" and not pb.files
     assert pg.unpauses == 0 and not pg.music_busy and pg.stops >= 1     # 旧歌停了，没有被"继续"出来
     assert eng.paused_at is None and not played
-    eng.stream.st["2"] = "ready"                                        # 下好了：放新歌
+    assert eng.duck.target == 1.0                                       # 什么都不响：游戏声音不压
+    assert abs(pb.end_at - (end0 + 5)) < .5                 # 暂停的 5 秒不算
+    eng._tick(0.03, time.monotonic())                                   # 还没下好：仍不压
+    assert eng.duck.target == 1.0 and pb.duck_on_load
+    eng.stream.st["2"] = "ready"                                        # 下好了：放新歌，压游戏声音
     eng._tick(0.03, time.monotonic())
     assert pg.loaded[-1] == "/cache/2.mp3" and pg.music_busy and pb.loading is None
-    assert end0 is None or old.end_at >= end0
+    assert eng.duck.target == .3 and not pb.duck_on_load
 
 
 def test_jump_while_paused_to_cached_stream_song_plays_it(monkeypatch):
@@ -654,6 +664,8 @@ def test_jump_while_paused_to_cached_stream_song_plays_it(monkeypatch):
     monkeypatch.setattr(eng, "_pick", lambda *a, **k: "1")
     eng._cmd_play(cfg.moments["rift"])
     eng._pause()
+    cfg.moments["rift"].game_volume = .3
     eng.jump("rift", "2")
     eng._cmd_jump(*eng.q.get_nowait()[1])
     assert eng.current.song == "2" and pg.loaded[-1] == "/cache/2.mp3" and pg.music_busy and pg.unpauses == 0
+    assert eng.duck.target == .3                                        # 新歌马上响：照"继续"压游戏声音

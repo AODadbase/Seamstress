@@ -26,6 +26,8 @@ def test_queue_random_walk(env):
     qdata = {"songs": songs, "current": "n1", "label": "Mix", "kind": "playlist", "loop": False}
     P, s = R._q_page(env, songs, cur="n1")
     P.stub["scene_queue"] = {"ok": True, "data": qdata}
+    # 窄于 1100 时 music.js 会把焦点从列表行交给暂停键（有意为之）：桩上 pause / resume，免得之后误按到它记一条 'stub' 错
+    P.stub["pause"] = P.stub["resume"] = {"ok": True, "data": True}
     # 每次发 scene_jump 时记下界面当时认为在放的场景（MUSIC._S.playing），和后端桩那一刻的场景
     P.js("""() => { window.__jumps = []; const a0 = window.api;
         window.api = (name, args) => { if (name === 'scene_jump') window.__jumps.push({scene: args.scene, id: args.id, playing: MUSIC._S.playing}); return a0(name, args); }; }""")
@@ -43,8 +45,10 @@ def test_queue_random_walk(env):
             i = rnd.randrange(len(qdata["songs"]))
             P.js(f"() => {{ const b = document.querySelectorAll('.ms-qr')[{i}]; if (b) b.click(); }}")
         elif r < .4:
-            P.js("() => { const b = document.querySelector('.ms-qr'); if (b && !document.querySelector('.ms-ql').contains(document.activeElement)) b.focus(); }")
-            P.p.keyboard.press(rnd.choice(["ArrowDown", "ArrowUp", "Home", "End", "Enter", "PageDown"]))
+            key = rnd.choice(["ArrowDown", "ArrowUp", "Home", "End", "Enter", "PageDown"])
+            # 只在焦点确实落在列表里时按键（窄屏下焦点可能已被交给暂停键等别的控件）
+            if P.js("() => { const l = document.querySelector('.ms-ql'), b = document.querySelector('.ms-qr'); if (b && !l.contains(document.activeElement)) b.focus(); return l.contains(document.activeElement); }"):
+                P.p.keyboard.press(key)
         elif r < .5:
             P.js(f"() => {{ const l = document.querySelector('.ms-ql'); l.dispatchEvent(new WheelEvent('wheel')); l.scrollTop += {rnd.randint(-300, 300)}; }}")
         elif r < .62:
