@@ -849,12 +849,29 @@ def test_round19_team_line_whole_team_subjects_blocked(t, lg):
 @pytest.mark.parametrize("t,lg", [("除了金克丝，全队才十五个头。", "zh"), ("除了金克丝，我们一共死了22次。", "zh"), ("不算金克丝，全队一共四个头。", "zh"),
                                   ("金克丝之外，全队一共四个头。", "zh"), ("Minus Jinx, we had 4 kills total.", "en"),
                                   ("Apart from Jinx, we had 4 kills in total.", "en"), ("Not counting Jinx, the team got 4 kills in total.", "en"),
-                                  ("Jinx aside, we had 4 kills in total.", "en"), ("金克丝拿了十五个，全队一共二十个头。", "zh")])
+                                  ("Jinx aside, we had 4 kills in total.", "en"), ("除了我，全队一共四个头。", "zh"),
+                                  ("全队一共四个头，金克丝不算。", "zh"), ("Except for our jungler, we had 4 kills in total.", "en")])
 def test_round20_team_line_minus_someone_pass(t, lg):
-    """「除了 X / 前一个小句点过我们的人」：不是五个人的合计（变异：去掉 _EXCEPT 或 sent_who，这里要红）。"""
+    """「除了 + 人 / 位置」：不是五个人的合计（变异：去掉 _EXCEPT，这里要红）。"""
     assert N.check(t, lg, T9, whole_team=True) == [], t
 
 
-@pytest.mark.parametrize("t,lg", [("我们队一共拿了九十九个人头。", "zh"), ("In total we died 99 times.", "en")])
+@pytest.mark.parametrize("t,lg", [("我们队一共拿了九十九个人头。", "zh"), ("In total we died 99 times.", "en"),
+                                  ("Everyone died 99 times in total.", "en"), ("The squad had 99 kills in total.", "en")])
 def test_round20_more_team_subjects(t, lg):
     assert N.check(t, lg, T9, whole_team=True), t
+
+
+
+@pytest.mark.parametrize("t,lg", [("除此之外，全队一共拿了二十个人头。", "zh"), ("意料之外，全队一共二十个头。", "zh"), ("不算太亏，全队一共二十个头。", "zh"),
+                                  ("Besides that, we had 20 kills in total.", "en"), ("Without a doubt, we had 20 kills in total.", "en"),
+                                  ("Apart from that, we had 20 kills in total.", "en"), ("金克丝很稳，全队一共二十个头。", "zh"),
+                                  ("Jinx carried hard, and the team had 20 kills in total.", "en"), ("In total, we had 20 kills.", "en")])
+def test_round21_team_totals_still_checked(t, lg):
+    """「除此之外 / Besides that」不是排除某个人，前面点过人也照核全队合计（变异：_EXCEPT 放宽成只看词，这里要红）。"""
+    assert N.check(t, lg, T9, whole_team=True), t
+
+
+@pytest.mark.parametrize("t", ["In all the chaos, Yasuo died 3 times.", "In all those scraps, Jinx died once.", "In all the confusion, Thresh picked up 2 kills."])
+def test_round21_in_all_the_is_partial(t):
+    assert N.check(t, "en", T9) == [], t
