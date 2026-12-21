@@ -152,3 +152,41 @@ def test_app_endpoint_routes_args(fast, tmp_path):
     assert fast[-1]["lang"] == "en" and fast[-1]["layout"] == "tall" and fast[-1]["rows"][0]["me"] is True
     envelope(a.api, "fame_report_preview", {"id": "hf_eternal", "mvp": False, "lang": "zh"})
     assert fast[-1]["lang"] == "zh" and fast[-1]["rows"][1]["me"] is True
+
+
+SWEEP = os.environ.get("PREVIEW_SWEEP") == "1"
+
+
+def test_real_render_sweep():
+    """L3：真画。默认每个档位抽一个称号 × MVP / 非 MVP × 中 / 英 × 宽 / 高；PREVIEW_SWEEP=1 时 105 个称号全画（中英 × MVP 两态，宽版）。
+    每张：能解码、宽 1650（高版 1200）、不是纯色、MVP 且铂金起的称号确实换了整卡（和默认卡的像素不同）、单张 < 6 s。"""
+    import base64
+    import io
+    import time
+    from PIL import Image, ImageChops
+    tiers = {}
+    for tid in FC.IDS:
+        tiers.setdefault(FC.BY_ID[tid].get("tier"), tid)
+    ids = list(FC.IDS) if SWEEP else list(tiers.values())
+    combos = [(m, l, "wide") for m in (True, False) for l in ("zh", "en")] if SWEEP else \
+        [(m, l, lay) for m in (True, False) for l in ("zh", "en") for lay in ("wide", "tall")]
+    base = {}
+    worst = 0.0
+    for tid in ids:
+        for mvp, lang, lay in combos:
+            t0 = time.perf_counter()
+            png = FP.render(tid, mvp, lang, lay)
+            dt = time.perf_counter() - t0
+            worst = max(worst, dt)
+            im = Image.open(io.BytesIO(png)).convert("RGB")
+            assert im.size[0] == (1650 if lay == "wide" else 1200) and dt < 6, (tid, mvp, lang, lay, im.size, dt)
+            assert im.getextrema() != ((im.getpixel((0, 0))[0],) * 2,) * 3, tid                 # 不是一张纯色
+            key = (lang, lay)
+            if key not in base:
+                base[key] = Image.open(io.BytesIO(FP.charts.render_card(
+                    FP.rows_for(tid, False, lang), FP.copy.deepcopy(DATA[lang]["head"]), lang, FP.copy.deepcopy(DATA["curve"]),
+                    lay, {}, skin=False, dims=True, me_mark=False))).convert("RGB")
+            if mvp and lay == "wide" and report_skin.skin_for(FP.rows_for(tid, True, lang)):      # charts 只给横版换皮
+                assert im.size != base[key].size or ImageChops.difference(im, base[key]).getbbox(), (tid, lang, lay)
+    print("sweep", len(ids) * len(combos), "renders, worst", round(worst, 2), "s")
+    assert base64

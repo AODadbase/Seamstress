@@ -213,12 +213,14 @@ def _enter_try(P, tid):
     P.p.wait_for_function("id => TFRAME._S.rest === id", arg=tid, timeout=3000)          # 300ms 防抖后外框换成试穿的
 
 
-@pytest.mark.parametrize("how", ["back", "esc", "nav", "ach", "equip_other", "refresh", "close_drawer", "pager_owned"])
+@pytest.mark.parametrize("how", ["back", "esc", "nav", "ach", "equip_this", "unequip", "refresh", "close_drawer", "pager_owned", "dialog_esc"])
 def test_try_on_reverts_on_every_exit(env, how):
     save = Save("full")
     P = open_page(env, save, w=1280, h=800)
     eq = save.equipped
-    tid = next(t for t in FC.IDS if t != eq and FC.BY_ID[t]["req"])
+    tid = next(t for t in FC.IDS if t != eq and FC.BY_ID[t]["req"] and t in save.owned)
+    if how == "dialog_esc":                        # 买的确认框开着：Esc 先关框（详情还在、试穿还在），再 Esc 才离开
+        tid = next(c["id"] for c in save.view()["catalog"] if c["unlocked"] and not c["owned"] and c["price"] <= save.balance)
     _enter_try(P, tid)
     if how == "back":
         P.js("() => document.querySelector('.hd-back').click()")
@@ -233,16 +235,33 @@ def test_try_on_reverts_on_every_exit(env, how):
         P.js("() => document.querySelector('.sw-ret').click()")
         P.p.wait_for_function("id => !SW.isOpen() && TFRAME._S.rest === id", arg=tid, timeout=3000)
         P.p.keyboard.press("Escape")
-    elif how == "equip_other":                    # 在详情里穿上「这个」：装备变了，外框跟着装备走（不是试穿留下的）
+    elif how == "equip_this":                     # 在详情里穿上「这个」：装备变了，外框跟着装备走（不是试穿留下的）
         save.armed["equip"] = 1
         P.js("() => document.querySelector('.hd-main').click()")
         P.p.wait_for_function("id => FAME._F.view.equipped === id", arg=tid)
         P.js("() => document.querySelector('.hd-back').click()")
         eq = tid
-    elif how == "refresh":
+    elif how == "unequip":                        # 看的是正装备着的那个，点「取下」：装备清空，离开后外框也是空的
+        P.js("() => document.querySelector('.hd-back').click()")
+        P.p.wait_for_function("() => !FDET._S.id")
+        _enter_try(P, eq) if eq else None
+        save.armed["equip"] = 1
+        P.js("() => document.querySelector('.hd-main').click()")
+        P.p.wait_for_function("() => !FAME._F.view.equipped")
+        P.js("() => document.querySelector('.hd-back').click()")
+        eq = ""
+    elif how == "dialog_esc":
+        P.js("() => document.querySelector('.hd-main').click()")
+        P.p.wait_for_function("() => document.querySelector('.fm-dlg')")
+        P.p.keyboard.press("Escape")
+        P.p.wait_for_function("() => !document.querySelector('.fm-dlg')")
+        assert P.js("() => FDET.isOpen() && TFRAME._S.rest") == tid
+        P.p.keyboard.press("Escape")
+    elif how == "refresh":                        # fame_view 刷新：试穿的外框留着（setView 认 tryId），装备没被改
         P.js("() => FAME.load()")
-        P.p.wait_for_timeout(200)
-        assert P.js("() => FDET.isOpen()")
+        P.p.wait_for_function("() => !FAME._F.loading")
+        P.p.wait_for_timeout(100)
+        assert P.js("() => [FDET.isOpen(), TFRAME._S.rest, FAME._F.view.equipped || '']") == [True, tid, eq]
         P.js("() => document.querySelector('.hd-back').click()")
     elif how == "close_drawer":
         P.js("() => FAME.closeDrawer()")
@@ -336,7 +355,7 @@ def test_random_walk_invariants(env):
         P.p.wait_for_timeout(15)
         # ① 详情关着、没有演出：外框 = 装备
         st = P.js("""() => ({open: FDET.isOpen() || !!FDET._S.id, f: [TFRAME._S.job ? TFRAME._S.job.restId : TFRAME._S.rest, (FAME._F.view || {}).equipped || '', FAME._F.tryId || ''],
-                             leak: window.__sealed.filter(id => { const h = (document.querySelector('.fm-dw') || {}).innerHTML || ''; return h.includes('"' + id + '"') || h.includes('>' + id + '<'); })})""")
+                             leak: (() => { const h = (document.querySelector('.fm-dw') || {}).innerHTML || ''; return window.__sealed.filter(id => new RegExp('(^|[^a-z0-9_])' + id + '($|[^a-z0-9_])').test(h)); })()})""")
         if not st["open"]:
             P.p.wait_for_function(f"() => FDET.isOpen() || (() => {{ const f = ({FRAME})(); return f[0] === f[1] && !f[2]; }})()", timeout=3000)
         assert not st["leak"], (step, act, st["leak"])
@@ -377,7 +396,7 @@ def test_soak_rapid_paging_no_growth_and_debounced(env):
     assert end["dom"] <= base["dom"] * 1.1 + 50, (base, end)
     assert end["an"] <= base["an"] + 4, (base, end)
     if base["heap"]:
-        assert end["heap"] <= base["heap"] + 24 * 300_000, (base, end)
+        assert end["heap"] <= base["heap"] + 3_000_000, (base, end)                                            # 1,000 次翻页后堆涨不过 3 MB
     assert P.js("() => FDET._S.rep.size") <= 12
     P.close()
 
@@ -408,8 +427,11 @@ def test_route_faults_degrade(env, fault):
     P.p.wait_for_timeout(600)
     m = P.js("() => ({retry: !!document.querySelector('.hd-tree .btn'), busy: document.querySelector('.hd-tree').getAttribute('aria-busy'), txt: document.querySelector('.hd-tree').innerText, act: !!document.querySelector('.hd-main'), card: !!document.querySelector('.hd-try .pt-mem')})")
     assert m["act"] and m["card"], m                     # 左半边（价格、按钮、试穿）不受影响
-    if fault == "hang":
-        assert not m["retry"] and m["txt"].strip() == "", m   # 等着：只有骨架，不报错
+    if fault == "hang":                                   # 等着：树区是骨架（aria-busy），8 s 还没回来 → 出错态 + 重试
+        assert not m["retry"] and m["txt"].strip() == "" and m["busy"] == "true", m
+        assert P.js("() => document.querySelector('.hd-tree').classList.contains('wait')")
+        P.p.wait_for_function("() => document.querySelector('.hd-tree .btn')", timeout=12000)
+        assert P.js("() => document.querySelector('.hd-tree').getAttribute('aria-busy')") == "false"
     else:
         assert m["retry"] and m["txt"].strip(), m
         P.stub["fame_route"] = save.stubs()["fame_route"]
@@ -445,4 +467,77 @@ def test_report_faults_degrade(env, fault):
     P.p.wait_for_timeout(400)
     P.js("() => document.querySelector('.hd-back').click()")
     P.p.wait_for_function("() => !FDET._S.id")
+    P.close()
+
+
+# ------------------------------------------------------------------------------------------------ 窗口缩放 / 换语言 / 其它语言
+def test_resize_relayouts_tree(env):
+    """1440 打开再缩到 960：树按新宽度重排（审查 r1 必改 1），选中项不变。"""
+    save = Save("full")
+    P = open_page(env, save, w=1440, h=900, lang="en")
+    for tid in ("hf_loom", "hf_eternal", "hf_quartet"):
+        show(P, tid)
+        sel = P.js("() => FDET._S.sel")
+        for w, h in ((960, 680), (1280, 800), (960, 680), (1440, 900)):
+            P.p.set_viewport_size({"width": w, "height": h})
+            P.p.wait_for_function("() => Math.abs(FDET._S.tw - document.querySelector('.hd-tree').clientWidth) <= 1", timeout=3000)
+            P.p.wait_for_timeout(50)
+            m = P.js(INSPECT)
+            assert not m["bad"] and m["n"] == expect_nodes(save.route(tid)), (tid, w, m["bad"])
+            assert P.js("() => FDET._S.sel") == sel
+    P.close()
+
+
+def test_language_switch_rebuilds_whole_page(env):
+    save = Save("medium")
+    P = open_page(env, save, w=1280, h=800, lang="zh")
+    show(P, "hf_eternal")
+    P.js("() => document.querySelector('.hd-seg [data-tab=report]').click()")
+    P.js("() => { LANG = 'en'; applyI18n(); }")
+    P.p.wait_for_function("() => document.querySelector('.hd-name').textContent === 'Eternal'")
+    txt = P.js("() => document.querySelector('.fm-panel > .hd').innerText")
+    assert not re.search(r"[\u4e00-\u9fff]", txt), txt[:300]
+    assert P.js("() => document.querySelector('.hd-seg [aria-pressed=true]').dataset.tab") == "report"     # 页签保留
+    P.p.wait_for_function("() => document.querySelector('.hd-stage img')")
+    assert any(c[0] == "fame_report_preview" and c[1].get("lang") == "en" for c in P.calls)
+    P.close()
+
+
+@pytest.mark.parametrize("lang", ["es", "ja", "ko"])
+def test_other_languages_render(env, lang):
+    save = Save("medium")
+    P = open_page(env, save, w=960, h=680, lang=lang)
+    for tid in ("hf_eternal", "hf_quartet", "hf_shears", "hf_thimble", "hf_crowned", "hf_little_seamstress", "hf_spindle", "hf_sharkskin"):
+        show(P, tid)
+        m = P.js(INSPECT)
+        assert not m["bad"] and not TF.RAW.search(m["text"]), (tid, m["bad"], TF.RAW.findall(m["text"])[:3])
+        labels = P.js("() => [...document.querySelectorAll('.hd-canvas [aria-label]')].map(e => e.getAttribute('aria-label'))")
+        if lang != "ja":
+            assert not [x for x in labels if "，" in x], labels[:4]                  # 读屏分隔跟语言走
+    P.close()
+
+
+def test_focus_never_lost(env):
+    """打开方式 × 离开方式：焦点总落在看得见、没被 inert 的控件上（测试员 r1：showDetail 打开后 Esc 焦点掉到 body）。"""
+    save = Save("full")
+    P = open_page(env, save, w=1280, h=800)
+    FOCUS = "() => { const a = document.activeElement; return !!a && a !== document.body && !a.closest('[inert]') && a.getClientRects().length > 0; }"
+    show(P, "hf_eternal")
+    P.p.keyboard.press("Escape")
+    P.p.wait_for_function("() => !FDET._S.id")
+    assert P.js(FOCUS)
+    show(P, "hf_couture")
+    found = P.js("""() => { for (const n of document.querySelectorAll('.hd-canvas .hd-node, .hd-canvas .hd-ms')) { n.click(); if (document.querySelector('.hd-det .hd-tl')) return true; } return false; }""")
+    assert found                                                                          # 「再往上一档是某称号的条件」的称号名链接
+    P.js("() => document.querySelector('.hd-det .hd-tl').click()")
+    P.p.wait_for_function("() => FDET._S.route && FDET._S.id !== 'hf_couture'")
+    assert P.js(FOCUS) and P.js("() => document.activeElement.classList.contains('hd-back')")
+    assert P.js("() => !document.querySelector('.hd-pager').hidden && FDET._S.ids.length > 1")   # 列表外的称号插进翻页序列，不丢 ←/→
+    P.p.keyboard.press("ArrowRight")
+    P.p.wait_for_timeout(100)
+    cur = P.js("() => FDET._S.id")
+    P.p.keyboard.press("Escape")
+    P.p.wait_for_function("() => !FDET._S.id")
+    assert P.js(FOCUS)
+    assert P.js("id => document.activeElement.closest('.fm-card') ? document.activeElement.closest('.fm-card').dataset.id === id : true", cur)
     P.close()

@@ -10,7 +10,7 @@
 {
 const W = window, X = () => W.FAME && FAME._x;
 const S = {id: '', ids: [], el: null, route: null, tab: 'look', mvp: true, sel: '', items: {}, opener: null, gen: 0, frameTok: null,
-  rep: new Map(), repTok: null, suspended: false, lastNav: 0, navN: 0};
+  rep: new Map(), repTok: null, suspended: false, lastNav: 0, navN: 0, rseq: 0, lang: '', tw: 0, th: 0, rzTok: null};
 const REP_MAX = 12;                     // 前端也只留最近 12 张预览（后端另有 24 张上限）
 const zh = () => typeof LANG !== 'undefined' && LANG === 'zh';
 const nm = x => (x ? (zh() ? x.zh : x.en) || x.en || x.zh || '' : '');
@@ -28,13 +28,14 @@ function open(id, ids, opener) {
   if (!S.ids.includes(id)) S.ids.unshift(id);
   if (!was) { S.opener = opener || document.activeElement; S.tab = 'look'; S.mvp = true; }
   if (!S.el) build(panel);
-  S.el.hidden = false;
+  S.el.hidden = false; S.el.style.pointerEvents = '';
   panel.querySelector('.fm-in').inert = true;
   show(id, was ? 'swap' : 'enter');
 }
 function close(o = {}) {
   if (!isOpen()) return false;
-  S.gen++; S.id = ''; S.route = null; S.items = {}; S.sel = '';
+  const cur = S.id;
+  S.gen++; S.rseq++; S.id = ''; S.route = null; S.items = {}; S.sel = ''; S.suspended = false;
   if (S.frameTok) S.frameTok.dead = true;
   if (S.repTok) S.repTok.dead = true;
   restoreFrame();
@@ -42,12 +43,16 @@ function close(o = {}) {
   if (inn) inn.inert = false;
   const lv = o.instant ? 'off' : X().lvl();
   el.getAnimations().forEach(a => a.cancel());
+  el.style.pointerEvents = 'none';                // 退场那 220ms 里不接点击（底下的卡片已经可以点了）
   const fin = () => { if (!S.id) { el.hidden = true; el.getAnimations().forEach(a => a.cancel()); el.querySelector('.hd-body').replaceChildren(); } };
   if (lv === 'full') { el.animate([{opacity: 1, transform: 'none'}, {opacity: 0, transform: 'translateY(8px)'}], {duration: D().base, easing: EC().exit, fill: 'forwards'}); MO.wait(D().base).then(fin); }
   else if (lv === 'lite') { el.animate([{opacity: 1}, {opacity: 0}], {duration: D().lite, easing: 'linear', fill: 'forwards'}); MO.wait(D().lite).then(fin); }
   else fin();
   if (!o.instant) {
-    const op = S.opener && S.opener.isConnected ? S.opener : panel && panel.querySelector('.fm-seg [aria-selected=true]');
+    // 焦点回到「现在看的这个称号」的卡片（翻过页 / 买下后网格重画过也找得到）；打开它的按钮还在且没被 inert 挡住时回到它；都不行回到分段页签
+    const ok = e => e && e.isConnected && !e.closest('[inert]');
+    const card = panel && panel.querySelector(`.fm-card[data-id="${CSS.escape(cur)}"] .fm-open`);
+    const op = [card, S.opener, panel && panel.querySelector('.fm-seg [aria-selected=true]')].find(ok);
     if (op) op.focus({preventScroll: true});
   }
   S.opener = null;
@@ -100,12 +105,13 @@ function build(panel) {
   });
   panel.append(el);
   S.el = el;
+  if (W.ResizeObserver) new ResizeObserver(() => relayout()).observe(el);
 }
 
 // ---------------------------------------------------------------- 一个称号
 async function show(id, how) {
   const x = X(), c = x.cat(id); if (!c) return;
-  const gen = ++S.gen, swap = how === 'swap' && S.id && S.id !== id;
+  const gen = ++S.gen, swap = (how === 'swap' || how === 'jump') && S.id && S.id !== id;
   S.id = id; S.sel = ''; S.items = {}; S.route = null;
   if (S.frameTok) S.frameTok.dead = true;
   const lv = x.lvl(), d = D();
@@ -118,25 +124,56 @@ async function show(id, how) {
   body.replaceChildren(L, R);
   S.el.setAttribute('aria-label', x.nameOf(id));
   if (how === 'enter') enterAnim(); else if (swap && lv === 'full') [L, R.querySelector('.hd-tree')].forEach(e => e && e.animate([{opacity: 0}, {opacity: 1}], {duration: d.fold, easing: 'linear'}));
-  if (how === 'enter') S.el.querySelector('.hd-back').focus({preventScroll: true});
+  if (how === 'enter' || how === 'jump') S.el.querySelector('.hd-back').focus({preventScroll: true});
+  S.lang = LANG;
+  load(R, id, gen, how === 'enter' || (swap && S.navN < 3));
+}
+// 取路线：后发的请求说了算（翻页 / 刷新交错时，旧回包一律丢掉）；8 s 没回来 → 出错态 + 重试（PM L5：挂起也要有兜底）
+async function load(R, id, gen, draw) {
+  const seq = ++S.rseq, T = R.querySelector('.hd-tree');
+  if (!S.route) { T.classList.add('wait'); T.setAttribute('aria-busy', 'true'); }
+  MO.wait(ROUTE_WAIT).then(() => { if (gen === S.gen && S.id === id && !S.route && R.isConnected) treeErr(R, 'timeout'); });   // 晚到的回包照样能画上
   let route = null;
   try { route = await api('fame_route', {id}); }
-  catch (e) { if (gen === S.gen) treeErr(R, e && e.code); return; }
-  if (gen !== S.gen || S.id !== id) return;
+  catch (e) { if (gen === S.gen && S.id === id && !S.route) treeErr(R, e && e.code); return; }
+  if (seq !== S.rseq || gen !== S.gen || S.id !== id) return;
+  T.classList.remove('wait'); T.setAttribute('aria-busy', 'false');
   S.route = route;
-  tree(R, route, how === 'enter' || (swap && S.navN < 3));
+  tree(R, route, draw);
   actRow();                          // 「还差 N 项条件」以路线为准（任一组算一项）
 }
-function refresh() {                 // fame_view 刷新（买下 / 穿上 / 解锁）：左栏按钮和价格重画，路线图重新取（选中项不变）
+const ROUTE_WAIT = 8000;
+function refresh() {                 // fame_view 刷新（买下 / 穿上 / 解锁）：左栏按钮和价格重画，路线图重新取（选中项不变）；换了语言 = 整页按新语言重搭
   if (!isOpen()) return;
   const x = X(), c = x.cat(S.id); if (!c) { close({instant: true}); return; }
-  head(); actRow();
-  const sel = S.sel, gen = S.gen, id = S.id;
+  head();
+  const R0 = S.el.querySelector('.hd-r');
+  if (S.lang !== LANG || !R0) {
+    S.lang = LANG;
+    const body = S.el.querySelector('.hd-body'), had = body.contains(document.activeElement);
+    body.replaceChildren(left(c), right(c));
+    if (had) S.el.querySelector('.hd-back').focus({preventScroll: true});
+  } else actRow();
+  const R = S.el.querySelector('.hd-r'), sel = S.sel;
+  if (S.route) { tree(R, S.route, false); }
+  S.sel = sel;
+  const gen = S.gen, id = S.id, seq = ++S.rseq;
   api('fame_route', {id}).then(r => {
-    if (gen !== S.gen || S.id !== id) return;
-    S.route = r; S.sel = sel;
-    const R = S.el.querySelector('.hd-r'); if (R) tree(R, r, false);
-  }).catch(() => {});
+    if (seq !== S.rseq || gen !== S.gen || S.id !== id) return;
+    S.route = r;
+    const T = R.querySelector('.hd-tree'); T.classList.remove('wait'); T.setAttribute('aria-busy', 'false');
+    tree(R, r, false); actRow();
+  }).catch(e => { if (seq === S.rseq && gen === S.gen && S.id === id && !S.route) treeErr(R, e && e.code); });
+}
+// 窗口大小变了：树按新宽高重排（节点是按画的那一刻的宽度绝对定位的）；合并到一帧之后再画
+function relayout() {
+  if (!isOpen() || !S.route) return;
+  const R = S.el.querySelector('.hd-r'), T = R && R.querySelector('.hd-tree'); if (!T) return;
+  const w = T.clientWidth, hh = T.clientHeight;
+  if (Math.abs(w - (S.tw || 0)) <= 1 && Math.abs(hh - (S.th || 0)) <= 1) return;
+  if (S.rzTok) S.rzTok.dead = true;
+  const tk = S.rzTok = {};
+  MO.wait(D().fast || 120).then(() => { if (!tk.dead && isOpen() && S.route) { const sel = S.sel; tree(R, S.route, false); if (sel && S.items[sel]) select(sel, false); } });
 }
 function head() {
   const x = X(), c = x.cat(S.id), F = fm();
@@ -304,12 +341,15 @@ function right() {
 }
 function treeErr(R, code) {
   const {h} = X(), T = R.querySelector('.hd-tree');
+  T.classList.remove('wait'); T.setAttribute('aria-busy', 'false');
   const e = h('div', 'hd-terr'); e.setAttribute('role', 'alert');
   e.append(h('p', null, t('hd_route_err')));
-  const b = h('button', 'btn', t('pt_retry')); b.type = 'button'; b.onclick = () => { const id = S.id; S.id = ''; show(id, 'swap'); };
+  const b = h('button', 'btn', t('pt_retry')); b.type = 'button'; b.onclick = () => { const id = S.id; S.id = ''; show(id, 'jump'); };
   e.append(b); T.replaceChildren(e);
   R.querySelector('.hd-det').hidden = true;
 }
+// 读屏用的分隔：中文全角逗号、日文读点、其它语言半角逗号 + 空格
+const comma = () => ({zh: '，', ja: '、'}[LANG] || ', ');
 const MISC = {count: '#', own: '◇', secret: '?', free: '+', pending: '…'};
 const keyOf = (c, i) => (c.kind === 'line' ? c.target.id : c.kind + ':' + i);
 const badge = (a, size) => BADGE.el({rarity: a.rarity, state: a.got ? 'unlocked' : 'locked', family: a.family, cat: a.cat, hidden: !!a.hidden, size});
@@ -328,6 +368,7 @@ function tree(R, route, draw) {
   const x = X(), {h, sv} = x, c0 = x.cat(S.id);
   const T = R.querySelector('.hd-tree'), C = h('div', 'hd-canvas');
   T.replaceChildren(C);
+  S.tw = T.clientWidth; S.th = T.clientHeight;
   C.classList.toggle('short', T.clientHeight < 440);
   R.querySelector('.hd-det').hidden = false;
   // 免费称号：已经发到手里就算达成（以名人堂自己的拥有状态为准）
@@ -378,15 +419,19 @@ function tree(R, route, draw) {
       merges.push([cx, rowY - 10, c.got]);
       const of = c.of || [], g = per[i], rows = Math.ceil(of.length / g), barY = rowY + 16;
       const xs = of.map((o, j) => x0 + sw * ((j % g) + .5));
-      // 折成几排时：各排都有自己的横杠，排与排之间用一根竖线从第 1、2 个选项之间的缝里穿下来（不出画布左边）
-      const gx = g > 1 ? (xs[0] + xs[1]) / 2 : xs[0] - nw / 2 - 8;
+      // 折成几排时：组的左边沿有一根竖脊，每排的横杠都从脊上伸出来；排与排之间（组的正中）放一个「或」——几排是同一组的并列选项
+      const sx = x0 + Math.max(3, (sw - nw) / 4);
       let bar = barY, y = barY + 14, rowBottom = y;
       of.forEach((o, j) => {
         const r = Math.floor(j / g), last = r === rows - 1;
         if (j % g === 0) {
-          if (j) { const nb = rowBottom + 18; P(`M${gx} ${bar}V${nb}`, c.got); bar = nb; y = nb + 14; rowBottom = y; }
+          if (j) {
+            const nb = rowBottom + 30; P(`M${sx} ${bar}V${nb}`, c.got);
+            const orr = h('span', 'hd-or', t('hd_or')); orr.style.left = cx + 'px'; orr.style.top = ((rowBottom + nb) / 2) + 'px'; C.append(orr);
+            bar = nb; y = nb + 14; rowBottom = y;
+          }
           const xe = xs[Math.min(j + g, of.length) - 1];
-          P(`M${Math.min(xs[j], gx)} ${bar}H${Math.max(xe, gx)}`, c.got);
+          P(`M${rows > 1 ? sx : xs[j]} ${bar}H${xe}`, c.got);
         }
         const k = keyOf(o, i + '.' + j); S.items[k] = {c: o, group: c};
         const el = node(C, o, k, xs[j], y, c.got && !o.got ? ' dim' : '');
@@ -426,6 +471,9 @@ function tree(R, route, draw) {
   }
   select(S.sel, false);
   finishTree(T, C, bottom, draw);
+  // 默认选中的那项在树区下面看不到（4 选 1 折排后）：把树区滚到它，底部详情和树上高亮对得上
+  const se = C.querySelector('.sel');
+  if (se && se.offsetTop + se.offsetHeight > T.scrollTop + T.clientHeight) T.scrollTop = Math.max(0, se.offsetTop + se.offsetHeight - T.clientHeight + 12);
 }
 // 同族各档（George：成就 a、b 是成就 c 的前置，就排在 c 前面）。PM 定的画法 C：最底一档（入门成就，如「第一次五杀」）和目标一档写全名、是完整节点；
 // 中间各档是线上的小扣子（22px 徽章 + 门槛数字，热区 ≥ 28px，悬停 / 聚焦显示名字）。读的时候从下往上。
@@ -440,17 +488,17 @@ function chain(C, P, c, cx, y, budget) {
   const wrap = s => ({kind: 'line', target: s, steps: [], up: [], got: s.got});
   mids.forEach(s => {
     const k = s.id; S.items[k] = {c: wrap(s), step: true};
-    const b = h('button', 'hd-ms' + (s.got ? ' got' : '')); b.type = 'button'; b.dataset.key = k; b.dataset.tip = nm(s);
+    const b = h('button', 'hd-ms' + (s.got ? ' got' : '') + (cx > C.clientWidth * .6 ? ' tl' : '')); b.type = 'button'; b.dataset.key = k; b.dataset.tip = nm(s);   // 靠右的列（.tl）：名字提示朝左弹，不被树区右边裁掉
     b.style.left = cx + 'px'; b.style.top = (yy + sp - 28) + 'px';
     b.append(badge(s, 22), h('span', 'n', X().big(s.need)));
-    b.setAttribute('aria-label', t('hd_ms', {a: nm(s), h: X().big(Math.min(s.have || 0, s.need)), n: X().big(s.need)}) + (s.got ? '，' + t('fm_req_done') : ''));
+    b.setAttribute('aria-label', t('hd_ms', {a: nm(s), h: X().big(Math.min(s.have || 0, s.need)), n: X().big(s.need)}) + (s.got ? comma() + t('fm_req_done') : ''));
     b.onclick = () => select(k, true);
     C.append(b);
     P(`M${cx} ${yy}V${yy + sp - 14 - 11}`, prevOk);
     yy = yy + sp; prevOk = s.got;
   });
   const k = first.id; S.items[k] = {c: wrap(first), step: true};
-  const gap = compact ? 8 : 14;
+  const gap = compact ? 8 : mids.length ? 14 : 24;          // 没有中间档：上下两个完整节点之间留出一段看得见的线
   P(`M${cx} ${yy - (mids.length ? 14 - 11 : 0)}V${yy + gap}`, prevOk);
   const el = node(C, wrap(first), k, cx, yy + gap, ' base' + (compact ? ' compact' : ''));
   return yy + gap + el.offsetHeight;
@@ -470,7 +518,7 @@ function node(C, c, k, cx, y, extra) {
   else if ((a.need || 1) > 1) { const p = h('span', 'p'); const hv = Math.min(a.have || 0, a.need); p.append(needle(hv, a.need, 44), h('span', null, x.big(hv) + ' / ' + x.big(a.need))); tx.append(p); st = x.big(hv) + ' / ' + x.big(a.need); }
   else { st = t('hd_todo'); tx.append(h('span', 'd', c.kind === 'line' ? ds(a) || st : st)); }
   b.append(tx);
-  b.setAttribute('aria-label', labOf(c) + '，' + st);
+  b.setAttribute('aria-label', labOf(c) + comma() + st);
   b.onclick = () => select(k, true);
   C.append(b);
   return b;
@@ -540,8 +588,8 @@ function det(box, it) {
     parts.forEach(p => {
       if (p === '\u0001') u.append(h('b', null, nm(up)));
       else if (p === '\u0002') up.titles.forEach((tt, i) => {
-        if (i) u.append(document.createTextNode(zh() ? '、' : ', '));
-        if (x.cat(tt.id)) { const b = h('button', 'hd-tl', nm(tt)); b.type = 'button'; b.onclick = () => { const ids = S.ids.includes(tt.id) ? S.ids : [tt.id]; S.ids = ids; show(tt.id, 'swap'); }; u.append(b); }
+        if (i) u.append(document.createTextNode(LANG === 'zh' || LANG === 'ja' ? '、' : ', '));
+        if (x.cat(tt.id)) { const b = h('button', 'hd-tl', nm(tt)); b.type = 'button'; b.onclick = () => { if (!S.ids.includes(tt.id)) S.ids.splice(S.ids.indexOf(S.id) + 1, 0, tt.id); show(tt.id, 'jump'); }; u.append(b); }
         else u.append(h('b', null, nm(tt)));
       });
       else if (p) u.append(document.createTextNode(p));
@@ -570,7 +618,6 @@ const css = document.createElement('style');
 css.textContent = `
 .fm-panel > .hd{position:absolute;inset:0;z-index:4;display:grid;grid-template-rows:auto minmax(0,1fr);background:var(--bg);color:var(--text);--lw:440px}
 .fm-panel > .hd[hidden]{display:none}
-@container (max-width:1100px){.fm-panel > .hd{--lw:340px}}
 @media (max-width:1100px){.fm-panel > .hd{--lw:340px}}
 .hd-top{display:flex;align-items:center;gap:12px;min-height:52px;padding:8px 20px;border-bottom:1px solid var(--line)}
 .hd-back{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px 0 8px;border-radius:var(--r-md);border:1px solid var(--line-strong);background:var(--surface-1);color:var(--text);font-size:var(--fs-lg);font-weight:var(--fw-semibold);white-space:nowrap;cursor:pointer;transition:background-color var(--d-fast) var(--ease-out)}
@@ -613,6 +660,7 @@ css.textContent = `
 .hd-chip.on{border-color:var(--text-2);color:var(--text);background:var(--surface-3)}
 .hd-stage{position:relative;border-radius:var(--r-lg);overflow:hidden;border:1px solid var(--line);background:var(--surface-1)}
 .hd-stage img{display:block;width:100%;height:auto}
+.hd-tree.wait{background:repeating-linear-gradient(135deg,transparent 0 6px,var(--surface-1) 6px 7px);border-radius:var(--r-lg)}
 .hd-stage.skel{aspect-ratio:1650/1986;background:repeating-linear-gradient(135deg,var(--surface-1) 0 6px,var(--surface-2) 6px 7px)}
 .hd-stage.err{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:16px;font-size:var(--fs-md);color:var(--text-2)}
 .hd-stage.err p{margin:0}
@@ -648,6 +696,7 @@ css.textContent = `
 @media (hover:hover) and (pointer:fine){.hd-node:hover,.hd-ms:hover{background:var(--surface-2)}}
 .hd-node.sel,.hd-ms.sel{background:var(--surface-3);border-color:var(--text-2)}
 .hd-ms{position:absolute;transform:translateX(-14px);display:flex;align-items:center;gap:8px;min-height:28px;padding:3px 8px 3px 3px;border-radius:var(--r-md);border:1px solid transparent;background:transparent;color:inherit;font:inherit;z-index:1;cursor:pointer}
+.hd-ms.tl[data-tip]:is(:hover,:focus-visible)::after{left:auto;right:calc(100% + 6px)}
 .hd-ms > .bdg{flex:none;width:22px;height:22px}
 .hd-ms .n{font-size:var(--fs-xs);font-weight:var(--fw-medium);color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 .hd-ms.got .n{color:var(--text-2)}
@@ -684,7 +733,6 @@ css.textContent = `
 .hd-det .up b{color:var(--text-2);font-weight:var(--fw-medium)}
 .hd-tl{padding:0;border:0;background:none;color:var(--text);font:inherit;font-weight:var(--fw-medium);cursor:pointer;border-bottom:1px dashed var(--line-strong)}
 .hd-det .hd-go{grid-column:3;grid-row:1 / span 2;height:32px;padding:0 14px;white-space:nowrap;font-size:var(--fs-md);letter-spacing:0}
-@container (max-width:1100px){.hd-l{padding:14px 16px 14px 20px;gap:10px}.hd-emb{width:52px;height:52px}.hd-name{font-size:var(--fs-3xl)}.hd-r{padding:12px 16px 10px}}
 @media (max-width:1100px){.hd-l{padding:14px 16px 14px 20px;gap:10px}.hd-emb{width:52px;height:52px}.hd-name{font-size:var(--fs-3xl)}.hd-r{padding:12px 16px 10px}
   .hd-det{padding:8px 10px;gap:2px 10px;min-height:72px}.hd-det .hd-go{height:30px;padding:0 10px}.hd-det .a small{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}.hd-det .up{flex-basis:100%}}
 html[data-motion=lite] .hd *,html[data-motion=off] .hd *{transition:none}
