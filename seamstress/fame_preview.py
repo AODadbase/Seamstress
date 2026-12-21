@@ -48,7 +48,7 @@ def preview(tid: str, mvp: bool, lang: str = "zh", layout: str = "wide") -> dict
         with _lock:
             if key in _cache:
                 _cache.move_to_end(key)
-                return {"png": _cache[key], "skin": layout == "wide" and bool(report_skin.skin_for(rows_for(tid, mvp, lang)))}
+                return {"png": _cache[key], "layout": layout, "skin": layout == "wide" and bool(report_skin.skin_for(rows_for(tid, mvp, lang)))}
             ev = _busy.get(key)
             if ev is None:
                 ev = _busy[key] = threading.Event()
@@ -61,7 +61,7 @@ def preview(tid: str, mvp: bool, lang: str = "zh", layout: str = "wide") -> dict
             _cache[key] = url
             while len(_cache) > CACHE_MAX:
                 _cache.popitem(last=False)
-        return {"png": url, "skin": layout == "wide" and bool(report_skin.skin_for(rows_for(tid, mvp, lang)))}
+        return {"png": url, "layout": layout, "skin": layout == "wide" and bool(report_skin.skin_for(rows_for(tid, mvp, lang)))}
     finally:
         with _lock:
             _busy.pop(key, None)

@@ -148,7 +148,7 @@ def test_app_endpoint_routes_args(fast, tmp_path):
     assert envelope(a.api, "fame_report_preview", {"id": "nope"}) == {"ok": False, "error": "unknown"}
     assert envelope(a.api, "fame_report_preview", {}) == {"ok": False, "error": "unknown"}
     r = envelope(a.api, "fame_report_preview", {"id": "hf_eternal", "lang": "ko"})
-    assert r["ok"] and r["data"]["png"].startswith("data:image/png")
+    assert r["ok"] and r["data"]["png"].startswith("data:image/png") and r["data"]["layout"] == "tall"
     assert fast[-1]["lang"] == "en" and fast[-1]["layout"] == "tall" and fast[-1]["rows"][0]["me"] is True
     envelope(a.api, "fame_report_preview", {"id": "hf_eternal", "mvp": False, "lang": "zh"})
     assert fast[-1]["lang"] == "zh" and fast[-1]["rows"][1]["me"] is True

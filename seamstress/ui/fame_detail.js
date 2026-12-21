@@ -281,8 +281,11 @@ function tryBody() {
   report(stage);
 }
 // 赛后战报预览：先放同尺寸的静态布纹占位（不空白跳一下），停稳 --d-hd-frame 再请求（连按 ←/→ 只出最后那张）
+// 版式（横版 / 竖版，设置 › Discord 战报版式）也进缓存 key：改了版式再回来，不能还显示旧版式的那张
+const layNow = () => { const g = typeof SET !== 'undefined' && SET && SET.general; return g && g.discord_card_layout === 'tall' ? 'tall' : 'wide'; };
+const repKey = (id, mvp, lang, lay) => id + '|' + mvp + '|' + lang + '|' + lay;
 function report(stage) {
-  const x = X(), {h} = x, id = S.id, mvp = S.mvp, lang = zh() ? 'zh' : 'en', key = id + '|' + mvp + '|' + lang;
+  const x = X(), {h} = x, id = S.id, mvp = S.mvp, lang = zh() ? 'zh' : 'en', key = repKey(id, mvp, lang, layNow());
   const tk = S.repTok = {};
   const fail = () => {
     if (tk.dead) return;
@@ -305,7 +308,7 @@ function report(stage) {
     try {
       const r = await api('fame_report_preview', {id, mvp, lang});
       if (!r || typeof r.png !== 'string' || !r.png.startsWith('data:image/')) throw {code: 'bad'};
-      S.rep.set(key, r.png); while (S.rep.size > REP_MAX) S.rep.delete(S.rep.keys().next().value);
+      S.rep.set(r.layout === 'tall' || r.layout === 'wide' ? repKey(id, mvp, lang, r.layout) : key, r.png); while (S.rep.size > REP_MAX) S.rep.delete(S.rep.keys().next().value);
       if (!tk.dead) put(r.png);
     } catch (e) { fail(); }
   });

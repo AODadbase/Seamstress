@@ -45,8 +45,11 @@ def serve():
     return p, port
 
 
-def launch(pw):
+def launch(pw, gc=False):
+    """gc=True：带 --expose-gc 启动，页面里的 gc() 真正做一次完整回收（量堆的测试要用，否则测到的是还没回收的垃圾）。"""
     kw = {"executable_path": CHROME} if os.path.exists(CHROME) else {}
+    if gc:
+        kw["args"] = ["--js-flags=--expose-gc"]
     return pw.chromium.launch(**kw)
 
 
