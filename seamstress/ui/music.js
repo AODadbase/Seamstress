@@ -234,7 +234,7 @@ function waveCols() {
   // 色带：0 金（超低频）→ .2 热粉 → .45 紫（--lavender 往紫拧 8°）→ .7 格温蓝 → 1 青
   C.band = [[0, vivid(C.gold, .9, .6)], [.2, vivid(C.pink, .92, .64)], [.45, vivid(C.lav, .78, .68, 8)], [.7, vivid(C.gwen, .88, .64)], [1, vivid(C.teal, .7, .58)]];
   C.bandMuted = [[0, muted(C.gold)], [.2, muted(C.pink)], [.45, muted(C.lav)], [.7, muted(C.gwen)], [1, muted(C.teal)]];
-  WV.col = C; WV.gk = '';
+  WV.col = C; WV.gk = ''; WV.colTheme = document.documentElement.dataset.theme || ''; WV.pg = null;
 }
 function waveFit() {               // 尺寸 / DPR 变了才重设画布（重设会清空，调用方随后补画）
   if (!el) return false;
@@ -345,7 +345,7 @@ function waveGrad() {              // 渐变缓存：只在尺寸 / 场景色 / 
 // a = null → 静止帧（暂停 = 平静短针；lite / off 没在动 = 定格频谱）；'keep' = 照 WV.h 现在的高度画（暂停落定动画）；否则 {t 秒, energy 0–1, beat 0–1}
 function waveDraw(a) {
   if (!el || !WV.n || el.root.hidden) return;
-  if (!WV.col) waveCols();
+  if (!WV.col || WV.colTheme !== (document.documentElement.dataset.theme || '')) waveCols();
   waveSeed();
   if (a === 'keep') a = null;
   else if (a) waveSim(a); else for (let i = 0; i < WV.n; i++) WV.h[i] = S.paused ? waveCalm(i) : waveRest(i);
@@ -386,7 +386,7 @@ function waveDraw(a) {
 // ---------- 音浪风格（设置 › 常规 general.wave_style；方案 George 12-21 确认）：同一份 WV.h（模拟 / 平静短针 / 落定都不变），四种画法 ----------
 // bars 镜像频谱（上面那段，默认）· line 缝线示波 · cross 十字绣点阵 · matte 素缎。已缝 / 未缝的区分每种都保留（未缝去饱和、42% 左右）。
 const WAVE_STYLES = ['bars', 'line', 'cross', 'matte'];
-const waveStyle = () => { const g = typeof SET !== 'undefined' && SET && SET.general, v = (W.VISPREF && W.VISPREF.wave_style) || (g && g.wave_style); return WAVE_STYLES.includes(v) ? v : 'bars'; };
+const waveStyle = () => { const v = W.visPref ? W.visPref('wave_style') : null; return WAVE_STYLES.includes(v) ? v : 'bars'; };
 function waveStyled(style, c, d, Wd, H, G, cy, pad, span, ind, nx, g0, g1, live) {
   const n = WV.n, pitch = Wd / n, cut = ind ? Wd + 1 : nx;
   if (style === 'line') {
@@ -398,10 +398,13 @@ function waveStyled(style, c, d, Wd, H, G, cy, pad, span, ind, nx, g0, g1, live)
     const env = new Path2D();
     for (const sg of [-1, 1]) for (let i = 0; i < n; i++) { const x = pts[i][0], y = cy + sg * Math.min(1, WV.h[i]) * span; i ? env.lineTo(x, y) : env.moveTo(x, y); }
     const k = ind ? n - 1 : Math.max(0, Math.min(n - 1, Math.floor(nx / pitch)));
+    c.save();
+    if (!ind) { c.beginPath(); c.rect(0, 0, Math.max(0, g0), H); c.rect(g1, 0, Math.max(0, Wd - g1), H); c.clip(); }   // 针身两侧留空，同镜像频谱
     c.lineJoin = 'round'; c.lineCap = 'round';
     c.lineWidth = Math.max(1, Math.round(d)); c.globalAlpha = .22; c.strokeStyle = G.vivid; c.stroke(env);
     c.globalAlpha = 1; c.lineWidth = 2 * d; c.strokeStyle = G.vivid; c.stroke(path(0, k));
     if (k < n - 1) { c.setLineDash([2 * d, 3 * d]); c.globalAlpha = .55; c.strokeStyle = G.muted; c.stroke(path(k, n - 1)); c.setLineDash([]); }
+    c.restore();
   } else if (style === 'cross') {
     // 每两根柱并成一列 × 形十字绣，格子 8px（60px 高里每边 3 格），高度按格子跳；只用降饱和的场景色
     const cell = Math.max(7, Math.round(8 * d)), rows = Math.max(2, Math.floor(span / cell)), arm = cell * .36;
@@ -430,14 +433,20 @@ function waveStyled(style, c, d, Wd, H, G, cy, pad, span, ind, nx, g0, g1, live)
 }
 // 设置页的小预览（index.html 的音浪风格方块）：用一份合成的柱高，按同一套画法画在任意画布上；不碰配乐屏那条音浪的状态
 function wavePreview(cx, w, h, style, t) {
-  if (!WV.col) waveCols();
+  if (!WV.col || WV.colTheme !== (document.documentElement.dataset.theme || '')) waveCols();
   const C = WV.col, sc = (typeof COLOR !== 'undefined' && COLOR[S.playing]) || C.gold, n = 18;
   const hs = new Float32Array(n);
   for (let i = 0; i < n; i++) { const u = i / (n - 1); hs[i] = Math.min(1, .22 + .5 * Math.exp(-(((u - .2) / .2) ** 2)) * (.7 + .3 * Math.sin(t * 5 + i))
     + .3 * Math.exp(-(((u - .62) / .16) ** 2)) * (.6 + .4 * Math.sin(t * 7 + i * 1.7)) + .12 * Math.sin(i * 2.3 + t * 9) ** 2); }
-  const band = stops => { const g = cx.createLinearGradient(0, 0, w, 0); for (const [o, col] of stops) g.addColorStop(o, col); return g; };
-  const [sh, ss] = hsl(hexRgb(sc));
-  const G = {vivid: band(C.band), muted: band(C.bandMuted), soft: band([[0, hslCss(sh - 8, ss * .45, C.light ? .42 : .6)], [1, hslCss(sh + 8, ss * .4, C.light ? .46 : .68)]])};
+  const pk = w + '|' + sc;                                                        // 渐变按 宽度 + 场景色缓存（换主题时 waveCols 清空 WV.pg）
+  WV.pg = WV.pg || new Map();
+  let G = WV.pg.get(pk);
+  if (!G) {
+    const band = stops => { const g = cx.createLinearGradient(0, 0, w, 0); for (const [o, col] of stops) g.addColorStop(o, col); return g; };
+    const [sh, ss] = hsl(hexRgb(sc));
+    G = {vivid: band(C.band), muted: band(C.bandMuted), soft: band([[0, hslCss(sh - 8, ss * .45, C.light ? .42 : .6)], [1, hslCss(sh + 8, ss * .4, C.light ? .46 : .68)]])};
+    WV.pg.set(pk, G);
+  }
   const cy = Math.round(h / 2), pad = 3, span = cy - pad;
   cx.clearRect(0, 0, w, h);
   if (style === 'bars') {

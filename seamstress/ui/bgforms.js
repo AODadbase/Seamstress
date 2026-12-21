@@ -20,23 +20,26 @@ const ms = (k, d) => (W.MO && W.MO.D && W.MO.D[k]) || d;
 const B = {queue: null, fixR: null, form: 'flow', from: null, m0: 0, mDur: .9, cross: false, ring: 0, lastT: NaN, track: null, bar0: 0, rotAt: 0, pick: '', col: null, colKey: ''};
 
 // ---------- 形态：(k 线号, i 点号, W, H, t, E 响度, P 拍子脉冲) → [x, y, 透明度] ----------
+// 形态函数把结果写进 O（x, y, a），不返回数组：每帧 7 × 145 个点（变形时翻倍），不做逐点分配
+const O = {x: 0, y: 0, a: 0};
+const put = (x, y, a) => { O.x = x; O.y = y; O.a = a; };
 const F = {
   flow(k, i, w, h, t, E, P) {        // 2.2 的流线，几何一点不改（PALETTE 换成 token 色是唯一的可见变化）
     const u = i / (NP - 1), base = h * (.55 + .05 * Math.sin(t * .2 + k)), amp = h * (.035 + .06 * E + .03 * P) * (1 - k * .07);
     const y = base + Math.sin(u * 9 + t * (.9 + k * .13) + k * 1.7) * amp + Math.sin(u * 23 - t * (1.7 + k * .2) + k) * amp * .35
       + Math.sin(u * 3.1 + t * .4 + k * 2.3) * amp * .9;
-    return [u * w, y, (k === 0 ? .55 : .22) + .25 * E];
+    put(u * w, y, (k === 0 ? .55 : .22) + .25 * E);
   },
   ripple(k, i, w, h, t, E) {          // 压扁的同心圈：每拍从中心长出一圈（一圈走完 = 7 拍），越往外越淡
     const ph = (B.ring + k / NL) % 1, R = Math.hypot(w, h) * .55 * Math.pow(ph, .8);
     const th = Math.PI + i / (NP - 1) * TAU, wob = 1 + .035 * E * Math.sin(6 * th + t * 2 + k);
     const a = Math.pow(1 - ph, 1.4) * sstep(0, .06, ph) * (.55 + .35 * E);
-    return [w * .5 + Math.cos(th) * R * wob, h * .6 + Math.sin(th) * R * .42 * wob, a];
+    put(w * .5 + Math.cos(th) * R * wob, h * .6 + Math.sin(th) * R * .42 * wob, a);
   },
   wrap(k, i, w, h, t, E, P) {         // 横向缠成一股：7 根线相位错开绕在一根看不见的横杆上；转到"后面"的那段变暗
     const u = i / (NP - 1), ph = u * TAU * 3.2 - t * .9 + k * TAU / NL, taper = sstep(0, .18, u) * sstep(0, .18, 1 - u);
     const amp = h * (.05 + .07 * E + .02 * P) * (.35 + .65 * taper), depth = .5 + .5 * Math.cos(ph);
-    return [u * w, h * (.56 + .03 * Math.sin(u * 2.4 + t * .2)) + Math.sin(ph) * amp, ((k === 0 ? .55 : .22) + .22 * E) * (.35 + .65 * depth)];
+    put(u * w, h * (.56 + .03 * Math.sin(u * 2.4 + t * .2)) + Math.sin(ph) * amp, ((k === 0 ? .55 : .22) + .22 * E) * (.35 + .65 * depth));
   }
 };
 
@@ -47,7 +50,7 @@ function colors() {
   B.colKey = key;
   return (B.col = {silver: g('--silver', '#C7CFDF'), muted: g('--muted', '#9AA6CC'), light: key === 'blue-white'});
 }
-const setting = () => { const g = typeof SET !== 'undefined' && SET && SET.general, v = (W.VISPREF && W.VISPREF.bg_form) || (g && g.bg_form); return FORMS.includes(v) || v === 'auto' ? v : 'auto'; };
+const setting = () => { const v = W.visPref ? W.visPref('bg_form') : null; return FORMS.includes(v) || v === 'auto' ? v : 'auto'; };
 const level = () => (W.MO && W.MO.level ? W.MO.level() : 'full');
 const still = () => level() === 'off' || (level() === 'lite' && W.MO && W.MO.flowStill && W.MO.flowStill());
 
@@ -87,9 +90,15 @@ function decide(t, a) {
 function draw(cx, w, h, t, a, lw) {
   const dt = Number.isFinite(B.lastT) ? Math.max(0, Math.min(.2, t - B.lastT)) : 0; B.lastT = t;
   if (a.live) { decide(t, a); B.ring = (B.ring + dt * (a.bpm || 96) / 60 / NL) % 1; }
+  else if (B.fixR == null) {        // 时间不走（关闭档 / 系统减弱动态 / 停下时补的静态帧）：固定形态直接落定，变到一半的直接到终点，不卡在平线上
+    const want = setting();
+    if (want !== 'auto' && want !== B.form) B.form = want;
+    if (B.queue) { B.form = B.queue; B.queue = null; }
+    B.from = null;
+  }
   const C = colors(), E = a.energy, P = a.pulse, Hc = h * .56;
-  const r = B.from ? (B.fixR != null ? B.fixR : Math.min(1, Math.max(0, (t - B.m0) / B.mDur))) : 1;
-  if (r >= 1) { B.from = null; if (B.queue) { const q = B.queue; B.queue = null; go(q, t); } }
+  let r = B.from ? (B.fixR != null ? B.fixR : Math.min(1, Math.max(0, (t - B.m0) / B.mDur))) : 1;
+  if (r >= 1) { B.from = null; if (B.queue) { const q = B.queue; B.queue = null; go(q, t); if (B.from) r = 0; } }      // 排队的接着变：这一帧就从压平段开头画，不先闪一帧终态
   cx.clearRect(0, 0, w, h);
   cx.globalCompositeOperation = C.light ? 'source-over' : 'lighter';
   // 两侧淡出：和 2.2 一样每根线一条横向渐变（0 → 25% 渐显、75% → 100% 渐隐）；按 宽度 + 颜色缓存，不每帧新建（整幅 destination-in 蒙版在软件光栅下更贵）
@@ -101,9 +110,9 @@ function draw(cx, w, h, t, a, lw) {
     for (let k = 0; k < NL; k++) {
       cx.beginPath(); let sum = 0;
       for (let i = 0; i < NP; i++) {
-        let [x, y, al] = fa(k, i, w, h, t, E, P);
+        fa(k, i, w, h, t, E, P); let x = O.x, y = O.y, al = O.a;
         if (mode === 1) { y += (Hc - y) * q; al += (.3 - al) * q; }                                   // 压平
-        else if (mode === 2) { x += (fb(k, i, w, h, t, E, P)[0] - x) * q; y = Hc; al = .3; }       // 在平线上滑
+        else if (mode === 2) { fb(k, i, w, h, t, E, P); x += (O.x - x) * q; y = Hc; al = .3; }       // 在平线上滑
         else if (mode === 3) { y = Hc + (y - Hc) * q; al = .3 + (al - .3) * q; }                  // 长出来
         sum += al; i ? cx.lineTo(x, y) : cx.moveTo(x, y);
       }
@@ -130,7 +139,7 @@ function preview(cx, w, h, id, t, accent) {
   const f = F[id] || F[B.form];
   for (let k = 0; k < NL; k++) {
     cx.beginPath(); let sum = 0;
-    for (let i = 0; i < NP; i++) { const [x, y, al] = f(k, i, w, h, t, .5, .6); sum += al; i ? cx.lineTo(x, y) : cx.moveTo(x, y); }
+    for (let i = 0; i < NP; i++) { f(k, i, w, h, t, .5, .6); sum += O.a; i ? cx.lineTo(O.x, O.y) : cx.moveTo(O.x, O.y); }
     cx.strokeStyle = k === 0 ? accent : k % 2 ? C.silver : C.muted; cx.lineWidth = k === 0 ? 1.6 : 1;
     cx.globalAlpha = Math.min(1, sum / NP * (C.light ? .8 : 1.3)); cx.stroke();
   }
