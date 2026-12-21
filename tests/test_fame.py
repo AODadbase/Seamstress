@@ -898,3 +898,93 @@ def test_fame_route_api(tmp_path):
     assert r["ok"] and r["data"]["id"] == "hf_quartet" and r["data"]["cols"][0]["kind"] == "any"
     bad = call(hub, "fame_route", {"id": "hf_nope"})
     assert not bad["ok"] and bad["error"] == "unknown"
+
+
+ROUTE_SEED, ROUTE_SAVES = 20261221, int(os.environ.get("ROUTE_SAVES", 2000))
+
+
+def test_route_random_saves_no_leak_and_matches_unlock(tmp_path):
+    """L3 随机暴力：2,000 份随机存档（固定种子）。不变量：
+    ① 没达成的隐藏成就的 id / 中英名 / 描述 / 只含隐藏档的族名都不出现；
+    ② 每列的 got 和 req_rows 同一行一致（任一组逐项一致）；
+    ③ 路线图「全部达成」⇔ 可购买（免费称号 ⇔ 已发到）；
+    ④ 同一存档算两次结果相同。"""
+    hof = HallOfFame(str(tmp_path / "h.json"))
+    hof.set_champs(CH.Catalog([{"id": GWEN, "alias": "Gwen", "name": "格温", "roles": ["fighter"]}]))
+    grant(hof)
+    st = me_st(hof)
+    ents = list(hof.cat.entries)
+    counters = sorted({e["counter"] for e in ents if e.get("counter")})
+    fams = {}
+    for e in ents:
+        fams.setdefault(e.get("family"), []).append(A.is_hidden(e["id"]))
+    only_hidden = {f for f, hs in fams.items() if f and all(hs)}
+    hidden = [e for e in ents if A.is_hidden(e["id"])]
+    rnd = random.Random(ROUTE_SEED)
+    seen = {"sealed": 0, "line": 0, "any": 0, "all_got": 0, "hidden_revealed": 0}
+    for _ in range(ROUTE_SAVES):
+        p = rnd.choice((0.0, 0.05, 0.3, 0.7, 0.95, 1.0))
+        st["ach"] = {e["id"]: {"t": 1, "game": 0} for e in ents if rnd.random() < p}
+        st["counters"] = {c: rnd.choice((0, 1, rnd.randint(0, 50), rnd.randint(0, 5000))) for c in counters if rnd.random() < 0.8}
+        owned = [t for t in FC.IDS if rnd.random() < p]
+        ctx = fame.AchCtx.of(hof)
+        sealed = [e for e in hidden if e["id"] not in ctx.got]
+        # 揭晓过的成就，它的族名可以出现（族名常和该族第一档的 id 同名，如 loan_comeback）
+        shown = {e.get("family") for e in ents if e["id"] in ctx.got or not A.is_hidden(e["id"])}
+        exact = ({e["id"] for e in sealed} | {e["zh"] for e in sealed} | {e["en"] for e in sealed} | only_hidden) - shown
+        open_txt = "\x00".join(x for e in ents if e["id"] in ctx.got or not A.is_hidden(e["id"])
+                               for x in (e.get("dzh"), e.get("den")) if x)
+        long_ = [s for e in sealed for s in (e.get("dzh"), e.get("den")) if s and s not in open_txt]   # 被揭晓档的描述包含的不算
+        blobs = []
+        for tid in FC.IDS:
+            r = fame.route(tid, ctx, owned)
+            assert r == fame.route(tid, ctx, owned)
+            ss = set(_strings(r))
+            assert not (ss & exact), (tid, sorted(ss & exact)[:5])
+            blobs.append("\x00".join(ss))
+            rows = fame.req_rows(tid, ctx, owned)
+            assert [c["got"] for c in r["cols"]] == [x["got"] for x in rows], tid
+            for c, x in zip(r["cols"], rows):
+                seen[c["kind"]] = seen.get(c["kind"], 0) + 1
+                if c["kind"] == "any":
+                    assert [o["got"] for o in c["of"]] == [o["got"] for o in x["of"]], tid
+                for ln in ([c] if c["kind"] == "line" else [o for o in c.get("of", []) if o["kind"] == "line"]):
+                    if ln["target"]["hidden"]:
+                        seen["hidden_revealed"] += 1
+                    t = hof.cat.get(ln["target"]["id"])
+                    gaps = [x["need"] for x in fame._chain(hof.cat, t) if x["need"] > t["need"] and A.is_hidden(x["id"]) and x["id"] not in ctx.got]
+                    assert not gaps or all(u["need"] < min(gaps) for u in ln["up"]), (tid, t["id"])   # 往上走到没揭晓的隐藏档就停
+            all_got = all(c["got"] for c in r["cols"])
+            seen["all_got"] += all_got
+            want = tid in owned if FC.BY_ID[tid]["free"] else fame.is_unlocked(tid, ctx, owned)
+            assert all_got == want, tid
+        blob = "\x01".join(blobs)
+        assert not [s for s in long_ if s in blob]
+    # 随机存档真的覆盖到了各种情形
+    assert min(seen["sealed"], seen["line"], seen["any"], seen["all_got"], seen["hidden_revealed"]) > 100, seen
+
+
+def test_route_line_drops_steps_when_thresholds_not_increasing(tmp_path, monkeypatch):
+    hof = HallOfFame(str(tmp_path / "h.json"))
+    grant(hof)
+    ctx = fame.AchCtx.of(hof)
+    t = hof.cat.get("quadras_20")
+    q1 = hof.cat.get("quadras_1")
+    twin = dict(q1, id="quadras_1b")                   # 同门槛的两档（目录里目前没有，防御用）
+    monkeypatch.setattr(fame, "_chain", lambda cat, e: [q1, twin, t])
+    ln = fame._line(t, ctx, set(), "hf_quartet")
+    assert ln["kind"] == "line" and ln["steps"] == [] and ln["target"]["id"] == "quadras_20"
+    monkeypatch.setattr(fame, "_chain", lambda cat, e: [q1, t])
+    assert [x["id"] for x in fame._line(t, ctx, set(), "hf_quartet")["steps"]] == ["quadras_1"]
+
+
+def test_route_up_stops_at_unrevealed_hidden_tier(tmp_path, monkeypatch):
+    hof = HallOfFame(str(tmp_path / "h.json"))
+    grant(hof)
+    ctx = fame.AchCtx.of(hof)
+    q1, q20 = hof.cat.get("quadras_1"), hof.cat.get("quadras_20")
+    sec = dict(hof.cat.get(sorted(A.HIDDEN_LIST)[0]), need=10)   # 中间插一档没揭晓的隐藏档（目录里目前没有，防御用）
+    monkeypatch.setattr(fame, "_chain", lambda cat, e: [q1, sec, q20])
+    assert fame._line(q1, ctx, set(), "hf_x")["up"] == []
+    monkeypatch.setattr(fame, "_chain", lambda cat, e: [q1, q20])
+    assert [u["id"] for u in fame._line(q1, ctx, set(), "hf_x")["up"]] == ["quadras_20"]

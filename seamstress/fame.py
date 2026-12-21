@@ -197,9 +197,20 @@ def _users_of(cat) -> dict:
 
 
 def _chain(cat, e: dict) -> list:
-    """同族、同计数器、非模板的各档，按门槛升序。"""
-    fam = [x for x in cat.entries if x.get("family") == e.get("family") and x.get("counter") == e.get("counter") and not x.get("template")]
-    return sorted(fam, key=lambda x: (x.get("need", 0), x["id"]))
+    """同族、同计数器、非模板的各档，按门槛升序。按目录对象缓存索引（目录换了英雄表会是新对象）。"""
+    idx = getattr(cat, "_fame_chains", None)
+    if idx is None:
+        idx = {}
+        for x in cat.entries:
+            if not x.get("template"):
+                idx.setdefault((x.get("family"), x.get("counter")), []).append(x)
+        for v in idx.values():
+            v.sort(key=lambda x: (x.get("need", 0), x["id"]))
+        try:
+            cat._fame_chains = idx
+        except AttributeError:
+            pass
+    return idx.get((e.get("family"), e.get("counter")), [])
 
 
 def _line(e: dict, ctx: AchCtx, drawn: set, tid: str) -> dict:
