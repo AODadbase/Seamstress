@@ -53,6 +53,7 @@ function close(o = {}) {
     const ok = e => e && e.isConnected && !e.closest('[inert]');
     const card = panel && panel.querySelector(`.fm-card[data-id="${CSS.escape(cur)}"] .fm-open`);
     const op = [card, S.opener, panel && panel.querySelector('.fm-seg [aria-selected=true]')].find(ok);
+    if (op === card) card.scrollIntoView({block: 'nearest'});        // 翻过很多页：那张卡可能在网格可视区外
     if (op) op.focus({preventScroll: true});
   }
   S.opener = null;
@@ -135,7 +136,7 @@ async function load(R, id, gen, draw) {
   MO.wait(ROUTE_WAIT).then(() => { if (gen === S.gen && S.id === id && !S.route && R.isConnected) treeErr(R, 'timeout'); });   // 晚到的回包照样能画上
   let route = null;
   try { route = await api('fame_route', {id}); }
-  catch (e) { if (gen === S.gen && S.id === id && !S.route) treeErr(R, e && e.code); return; }
+  catch (e) { if (seq === S.rseq && gen === S.gen && S.id === id && !S.route) treeErr(R, e && e.code); return; }
   if (seq !== S.rseq || gen !== S.gen || S.id !== id) return;
   T.classList.remove('wait'); T.setAttribute('aria-busy', 'false');
   S.route = route;
@@ -155,7 +156,8 @@ function refresh() {                 // fame_view 刷新（买下 / 穿上 / 解
     if (had) S.el.querySelector('.hd-back').focus({preventScroll: true});
   } else actRow();
   const R = S.el.querySelector('.hd-r'), sel = S.sel;
-  if (S.route) { tree(R, S.route, false); }
+  if (!S.route) { load(R, S.id, S.gen, false); return; }         // 路线还没回来（比如加载中换了语言）：新树区照样有骨架 + 超时
+  tree(R, S.route, false);
   S.sel = sel;
   const gen = S.gen, id = S.id, seq = ++S.rseq;
   api('fame_route', {id}).then(r => {
@@ -367,6 +369,9 @@ const MIN_SLOT = 136, NW_MAX = 212, NW_MIN = 120;
 function tree(R, route, draw) {
   const x = X(), {h, sv} = x, c0 = x.cat(S.id);
   const T = R.querySelector('.hd-tree'), C = h('div', 'hd-canvas');
+  // 重画（刷新 / 缩放 / 换语言）：焦点和滚动位置都留在原处，不让键盘用户掉到 body、不把用户滚过的树弹回去
+  const again = !!T.querySelector('.hd-node, .hd-hero'), keepTop = T.scrollTop, ae = document.activeElement;
+  const fk = ae && R.contains(ae) ? ((ae.closest('[data-key]') || {}).dataset || {}).key || (ae.closest('.hd-det') ? '\u0000det' : '') : null;
   T.replaceChildren(C);
   S.tw = T.clientWidth; S.th = T.clientHeight;
   C.classList.toggle('short', T.clientHeight < 440);
@@ -473,7 +478,12 @@ function tree(R, route, draw) {
   finishTree(T, C, bottom, draw);
   // 默认选中的那项在树区下面看不到（4 选 1 折排后）：把树区滚到它，底部详情和树上高亮对得上
   const se = C.querySelector('.sel');
-  if (se && se.offsetTop + se.offsetHeight > T.scrollTop + T.clientHeight) T.scrollTop = Math.max(0, se.offsetTop + se.offsetHeight - T.clientHeight + 12);
+  if (again) T.scrollTop = keepTop;
+  else if (se && se.offsetTop + se.offsetHeight > T.scrollTop + T.clientHeight) T.scrollTop = Math.max(0, se.offsetTop + se.offsetHeight - T.clientHeight + 12);
+  if (fk != null) {
+    const to = (fk && fk !== '\u0000det' && C.querySelector(`[data-key="${CSS.escape(fk)}"]`)) || (fk === '\u0000det' && R.querySelector('.hd-det button')) || S.el.querySelector('.hd-back');
+    to.focus({preventScroll: true});
+  }
 }
 // 同族各档（George：成就 a、b 是成就 c 的前置，就排在 c 前面）。PM 定的画法 C：最底一档（入门成就，如「第一次五杀」）和目标一档写全名、是完整节点；
 // 中间各档是线上的小扣子（22px 徽章 + 门槛数字，热区 ≥ 28px，悬停 / 聚焦显示名字）。读的时候从下往上。
