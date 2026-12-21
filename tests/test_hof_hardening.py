@@ -1,0 +1,332 @@
+"""名人堂 ③ 期加固（seamstress-design/hof-report-skins/phase3/hardening/HARDENING.md）：常驻的那一部分。
+
+- 随机逐字节对照（L5）：tests/tools/hof_fuzz.py 的 200 组随机数据，开关关着时的 PNG / 动图摘要和 main 上冻结的参照
+  （tests/fixtures/hof_fuzz_main.json）逐项相同。规则同 test_report_diamond 的字节比对：环境和参照不同就跳过，
+  SEAMSTRESS_REQUIRE_IDENTITY=1（CI 的 hof-identity job）照样比。
+- 随机暴力（L3）：另 200 组随机数据开关打开，过 tests/tools/hof_brute.check 的全部不变量（字不出画布、对比度、
+  称号层离字 ≥ 1u、体积 ≤ IMG_MAX、尺寸、动图结构、档位不比关着差、不走退路）。
+- 量法自检：故意弄坏一处（字压在装饰上 / 字和底同色 / 字出画布 / 超体积），检查器必须报出来（变异检查）。
+- 故障注入（L5）：report_diamond 每个绘制入口抛一次异常、整包 / 单个画法文件导不进来、字体文件缺失：图照出、有日志、
+  画布级的故障整张卡回到开关关着的样子。已知不成立的两条退路标 xfail(strict)（HARDENING.md 第 1 节 F1 / F2）：修好以后
+  这两条会变成 XPASS 而失败，提醒把标记去掉。
+大规模（2,000 组、500 张连续、对抗清单全集）的跑法在 tests/tools/，命令见 HARDENING.md。"""
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+import json
+import os
+import subprocess
+import sys
+
+import pytest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+for _p in (os.path.join(HERE, "tools"), HERE, os.path.join(HERE, "..")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+PIL = pytest.importorskip("PIL")
+
+import hof_brute as B  # noqa: E402
+import hof_faults as FT  # noqa: E402
+import hof_fuzz as F  # noqa: E402
+import hof_identity as H  # noqa: E402
+from seamstress import charts, postgame as P, report_diamond as RD  # noqa: E402
+from seamstress.report_diamond import core  # noqa: E402
+
+FIXTURE = os.path.join(HERE, "fixtures", "hof_fuzz_main.json")
+BRUTE_SEED0, BRUTE_N = 910000, 200
+
+
+@pytest.fixture(autouse=True)
+def _restore():
+    old = (RD.ENABLED, RD.OWN_ROW, dict(RD.OWN_ROW_BY_TITLE))
+    keep = core.KEEP.set(False)
+    yield
+    RD.ENABLED, RD.OWN_ROW = old[0], old[1]
+    RD.OWN_ROW_BY_TITLE.clear()
+    RD.OWN_ROW_BY_TITLE.update(old[2])
+    core.KEEP.reset(keep)
+
+
+def _digest(seed: int) -> str:
+    png, info = F.render(F.build(seed))
+    mov = info.get("motion")
+    sha = lambda b: hashlib.sha256(b).hexdigest()[:24]          # noqa: E731
+    return (sha(png) if png else "-") + ("+" + sha(mov) if mov else "")
+
+
+# ---------------------------------------------------------------- L5：随机逐字节对照（关着 = main）
+def test_fuzz_generator_is_deterministic_and_covers_the_matrix():
+    """同一个种子两次生成同样的输入；200 组里五种版式、四种模式、钻石 / 铂金 / 黑铁 / 宗师 / 已下架 id、中英文都有。"""
+    a, b = F.build(12345), F.build(12345)
+    assert json.dumps(a["desc"], default=str) == json.dumps(b["desc"], default=str)
+    assert [r["name"] for r in a["rows"]] == [r["name"] for r in b["rows"]]
+    seen = {"layout": set(), "mode": set(), "lang": set(), "fame": set(), "result": set()}
+    tiers = F.titles()
+    tier_of = {t: k for k, v in tiers.items() for t in v}
+    for s in range(BRUTE_SEED0, BRUTE_SEED0 + 200):
+        d = F.build(s)["desc"]
+        seen["layout"].add(d["layout"])
+        seen["mode"].add(d["mode"])
+        seen["lang"].add(d["lang"])
+        seen["result"].add(d["result"])
+        seen["fame"].update("canvas" if t in F.CANVAS else tier_of.get(t, "retired" if t else "none") for t in d["fames"])
+    assert seen["layout"] == {"wide", "tall", "local", "arena", "classic"}
+    assert seen["mode"] == {"CLASSIC", "ARAM", "URF", "CHERRY"}
+    assert seen["lang"] == {"zh", "en"} and {"win", "lose"} <= seen["result"]
+    assert {"canvas", "T3", "T2", "T1", "T0", "retired", "none"} <= seen["fame"]
+
+
+@pytest.mark.slow
+def test_fuzz_switch_off_is_byte_identical_to_frozen_main():
+    """200 组随机数据（种子见参照表），开关关着：PNG + 动图摘要和 main 上冻结的参照逐项相同。"""
+    with open(FIXTURE, encoding="utf-8") as f:
+        ref = json.load(f)
+    assert ref["gen"] == F.GEN, "生成器改了：在 main 上重新冻结参照（tests/tools/hof_identity_fuzz.py freeze）"
+    import PIL as _PIL
+    from PIL import features
+    env = [sys.platform, _PIL.__version__, features.version("freetype2"), features.version("zlib")]
+    want = [ref["env"][0]] + ref["env"][2:]
+    require = os.environ.get("SEAMSTRESS_REQUIRE_IDENTITY") == "1"
+    if env != want and not require:
+        pytest.skip(f"参照是在 {want} 上生成的，现在是 {env}")
+    RD.ENABLED = False
+    bad = []
+    for s, sha in ref["sha"].items():
+        got = _digest(int(s))
+        if got != sha:
+            bad.append(int(s))
+    assert not bad, f"{len(bad)} / {len(ref['sha'])} 组和 main 不同（种子 {bad[:10]}；环境 {env}，参照 {want}）"
+
+
+# ---------------------------------------------------------------- L3：随机暴力（开着）
+@pytest.mark.slow
+@pytest.mark.parametrize("chunk", range(10))
+def test_fuzz_switch_on_invariants(chunk):
+    """开关打开，200 组随机数据（种子 910000–910199，分 10 段）：hof_brute.check 的全部不变量。"""
+    step = BRUTE_N // 10
+    fails = {}
+    for s in range(BRUTE_SEED0 + chunk * step, BRUTE_SEED0 + (chunk + 1) * step):
+        r = B.check(s, None, None, clearance=True)
+        if r["fails"]:
+            fails[s] = r["fails"]
+    assert not fails, fails
+
+
+# ---------------------------------------------------------------- 量法自检（变异检查）：故意弄坏，检查器必须报
+def _case():
+    import hof_adversarial as A
+    return A.case(["hf_couture", "hf_dragon_robe", None, None, None])
+
+
+def _kinds(r):
+    return {f.split(":")[0] for f in r["fails"]}
+
+
+def test_checker_catches_ornament_on_text(monkeypatch):
+    """钻石画布画完以后在主角行名字上压一块实心色块：clear 必须报。"""
+    spec = RD.CANVAS["hf_couture"]
+
+    def build(cv, w, h, tok, lose):
+        out = spec.build(cv, w, h, tok, lose)
+        s = cv.hero_slot
+        L = core.layer(cv, (40, s["y"], 140, s["y"] + 24))              # 装饰图层（probe="bare" 时不落到画布上）
+        m, d = L.new()
+        L.rect(d, 60, s["y"] + 4, 120, s["y"] + 16)
+        L.paint(m, (200, 30, 30))
+        L.commit()
+        core.redraw(cv)
+        return out
+    monkeypatch.setitem(RD.CANVAS, "hf_couture", dataclasses.replace(spec, build=build))
+    assert "clear" in _kinds(B.check_case(_case(), "mut-clear"))
+
+
+def test_checker_catches_low_contrast(monkeypatch):
+    """钻石底色换成接近正文白：contrast 必须报。"""
+    monkeypatch.setattr(RD, "ground_base", lambda spec, lose: (236, 238, 242))
+    assert "contrast" in _kinds(B.check_case(_case(), "mut-contrast", clearance=False))
+
+
+def test_checker_catches_text_off_canvas(monkeypatch):
+    """开关打开时把名字那一栏往左挪出画布（_geo_wide 的 name_x − 100u）：text_in 必须报。"""
+    geo0 = charts._geo_wide
+
+    def geo(*a, **k):
+        g = geo0(*a, **k)
+        return dict(g, name_x=g["name_x"] - 100) if RD.ENABLED else g
+    monkeypatch.setattr(charts, "_geo_wide", geo)
+    assert "text_in" in _kinds(B.check_case(_case(), "mut-text", clearance=False))
+
+
+def test_checker_catches_size_and_same(monkeypatch):
+    """体积上限压到 100 KB：size 必须报；开关打开但这张卡没有任何称号层、字节却变了：same 必须报。"""
+    monkeypatch.setattr(P, "IMG_MAX", 100 * 1024)
+    assert "size" in _kinds(B.check_case(_case(), "mut-size", clearance=False))
+    monkeypatch.undo()
+    import hof_adversarial as A
+    plain = A.case([None, None, None, None, None])
+    draw0 = charts._Type.draw
+
+    def draw(self, d, x, y, s, u, fill, *a, **k):              # 开着开关时所有字往右挪 0.5u（没有任何称号层）
+        return draw0(self, d, x + (.5 if RD.ENABLED else 0), y, s, u, fill, *a, **k)
+    monkeypatch.setattr(charts._Type, "draw", draw)
+    assert "same" in _kinds(B.check_case(plain, "mut-same", clearance=False))
+
+
+# ---------------------------------------------------------------- L5：故障注入
+POINTS = FT.points()
+# 画布级：主人那张卡整张回到开关关着的样子（= main 上的铂金画法）
+CANVAS_LEVEL = {"RD.ground", "RD.canvas", "RD.plaque", "RD.legend_dim", "core.frame", "core.state", "core.gif_keep", "core.redraw",
+                "core.Layer.commit"} | {f"{t}.{f}" for t in RD.CANVAS for f in ("header", "header+late", "build", "build+late", "over",
+                                                                                 "over+late", "foot")}
+PLAT_LEVEL = {"RD.plat_frame"} | {f"platinum.{t}.{f}" for t in RD.PLATINUM for f in ("frame", "frame+late")}
+OWNER_CARD = {"hf_couture": "dia_first", "hf_twin_souls": "twin_first", "hf_dragon_robe": "dragon_first",
+              "hf_red_thread": "plat_first", "hf_lighthouse": "lamp_first"}
+# 已知不成立的退路（HARDENING.md F1 / F2）：主角行的版式 / 字底下的面出错时，这一行「按默认画」只退了一半——
+# 画布还在按主角行画（象牙色织标上写白字、字色仍是压在浅色面上用的深色），字读不出来、装饰压字
+BROKEN = {(p, c) for c, pts in {"dia_first": ("RD.row_hero", "hf_couture.hero", "core.hero_geo", "core.name_big",          # F1
+                                                 "RD.under_box", "RD.row_under", "hf_couture.under", "hf_couture.under+late",
+                                                 "core.note_under"),                                                         # F2
+                                   "twin_first": ("RD.row_hero", "hf_twin_souls.hero", "core.hero_geo", "core.name_big"),  # F1
+                                   "dragon_first": ("RD.row_hero", "hf_dragon_robe.hero", "core.hero_geo", "core.name_big")}.items()
+          for p in pts}
+REFS: dict = {}
+
+
+def _ref(c):
+    if c not in REFS:
+        REFS[c] = {k: (lambda p: (p[0], p[1].get("motion")))(FT.card(c, k == "on")) for k in ("off", "on")}
+    return REFS[c]
+
+
+def _pick(name: str, cards: tuple) -> str:
+    owner = next((OWNER_CARD[t] for t in OWNER_CARD if name.startswith(t) or name.startswith(f"platinum.{t}")), None)
+    return owner if owner in cards else cards[0]
+
+
+FAST_POINTS = {"RD.canvas", "hf_dragon_robe.build+late", "RD.row_deco", "platinum.hf_lighthouse.frame", "core.Layer.commit"}
+
+
+@pytest.mark.parametrize("name", [pytest.param(n, marks=() if n in FAST_POINTS else pytest.mark.slow) for n in POINTS])
+def test_fault_injection_still_renders_and_logs(name):
+    """每个绘制入口抛一次异常（先抛 / 画完再抛）：PNG 和动图都照出；结果和没注入不同就必须有一条 warning；
+    画布级的故障（页眉、名牌、外框、贯穿线、主角行组合）整张回到开关关着的样子（= main）。"""
+    apply, cards = POINTS[name]
+    c = _pick(name, cards)
+    ref = _ref(c)
+    got = FT.run_point(name, apply, (c,), {c: ref})[0]
+    assert got["png"] and got["mcat"] != "none", got
+    if got["cat"] != "on" or got["mcat"] != "on":
+        assert got["warn"], f"{name}@{c}：结果变了却没有日志"
+    if name in CANVAS_LEVEL and c in ("dia_first", "twin_first", "dragon_first"):
+        assert got["cat"] == "off", f"{name}@{c}：画布级的故障没有整张退回关着的样子（{got}）"
+    if name in PLAT_LEVEL and c in ("plat_first", "lamp_first"):
+        assert got["cat"] == "off", got
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("point,card", sorted(BROKEN))
+@pytest.mark.xfail(strict=True, reason="HARDENING.md F1 / F2：主角行版式 / 字底面出错时的「这一行按默认画」只退了一半")
+def test_partial_fallback_keeps_text_readable(point, card):
+    """局部退路出来的卡也要过不变量（字的对比度、装饰离字 ≥ 1u）。"""
+    r = FT.audit(point, POINTS[point][0], card)
+    assert not r["fails"], r
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("point,card", [("RD.row_deco", "dia_first"), ("hf_dragon_robe.row_deco+late", "dia_first"),
+                                        ("platinum.hf_red_thread.punch", "plat_first"), ("RD.finish", "dia_first"),
+                                        ("hf_couture.moment_frames", "dia_first"), ("core.reframe", "twin_first")])
+def test_partial_fallback_that_holds(point, card):
+    """这几条局部退路成立：退出来的卡照样过不变量。"""
+    r = FT.audit(point, POINTS[point][0], card)
+    assert not r["fails"], r
+
+
+_IMPORT_PROBE = r"""
+import hashlib, json, logging, sys
+sys.path[:0] = [{tests!r}, {repo!r}]
+broken = {broken!r}
+if broken == "package":
+    sys.modules["seamstress.report_diamond"] = None
+elif broken:
+    sys.modules["seamstress.report_diamond." + broken] = None
+n = []
+class G(logging.Handler):
+    def emit(self, r):
+        n.append(r.getMessage())
+logging.getLogger("seamstress").addHandler(G(logging.WARNING))
+import hof_identity as H
+from seamstress import charts
+on = {on!r}
+if on:
+    try:
+        from seamstress import report_diamond as RD
+        RD.ENABLED = True
+    except ImportError:
+        pass
+out = []
+for fames in (["hf_couture", "hf_red_thread", "hf_dragon_robe", None, None], ["hf_lighthouse", "hf_twin_souls", None, None, None]):
+    png, info, _ = H.render(H.rift(3, True), fames, "zh", "gif")
+    out.append(hashlib.sha256(png).hexdigest()[:16] + "+" + hashlib.sha256(info.get("motion") or b"").hexdigest()[:16])
+print(json.dumps({{"out": out, "warn": n, "pkg": charts._DIAMOND_PKG[0] is not None}}))
+"""
+
+
+def _probe(broken, on):
+    code = _IMPORT_PROBE.format(tests=HERE, repo=os.path.join(HERE, ".."), broken=broken, on=on)
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=600, cwd=HERE)
+    assert r.returncode == 0, r.stderr[-2000:]
+    return json.loads(r.stdout.strip().splitlines()[-1])
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("broken", ["package", "hf_dragon_robe", "platinum", "core"])
+def test_import_failure_with_switch_on_falls_back_to_main(broken):
+    """开关打开，但整个包 / 一个画法文件导不进来（打包漏文件、语法错）：每张卡都和开关关着逐字节相同，整个进程只有一条 warning。"""
+    ref = _probe(None, False)
+    got = _probe(broken, True)
+    assert not got["pkg"] and got["out"] == ref["out"], (got, ref)
+    assert len([w for w in got["warn"] if "导不进来" in w]) == 1 and len(got["warn"]) == 1, got["warn"]
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("missing", ["family", "all"])
+def test_missing_fonts_with_switch_on_still_render(missing, tmp_path, monkeypatch):
+    """字体缺失：族字体（称号名牌 / 胶囊用的 report-serif / report-kai）缺 → 钻石卡照出、仍是钻石画布；
+    整套报告字体都缺 → 退到系统字体，照出（有 warning）。族字体缺失在 main 上和这里都不记日志（HARDENING.md F4）。"""
+    import shutil
+    src = charts.font_dir()
+    if missing == "family":
+        for n in os.listdir(src):
+            if n not in ("report-serif.otf", "report-kai.ttf"):
+                shutil.copy(os.path.join(src, n), tmp_path / n)
+    monkeypatch.setattr(charts, "font_dir", lambda: str(tmp_path))
+    RD.ENABLED = True
+    for fames in (["hf_twin_souls", "hf_red_thread", None, None, None], ["hf_couture", "hf_lighthouse", None, None, None]):
+        with FT.grabbed() as w:
+            png, info, _ = H.render(H.rift(3, True), fames, "en", "gif")
+        assert png and info.get("motion") and len(png) <= P.IMG_MAX and len(info["motion"]) <= P.IMG_MAX
+        assert info.get("diamond_state"), info
+        if missing == "all":
+            assert any("字体子集缺失" in x for x in w)
+
+
+# ---------------------------------------------------------------- 对抗清单（HARDENING.md 第 4 节）
+def _adv_names():
+    import hof_adversarial as A
+    return list(A.scenarios())
+
+
+ADV_KNOWN = {"all_same_diamond_twin_lose": "HARDENING.md F3：灵魂羁绊安静版评分条的绳头扎线贴着英文短评的降部（< 1u）"}
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", [pytest.param(n, marks=pytest.mark.xfail(strict=True, reason=ADV_KNOWN[n]) if n in ADV_KNOWN else ())
+                                  for n in _adv_names()])
+def test_adversarial(name):
+    import hof_adversarial as A
+    r = A.run_one(name)
+    assert r["ok"], r

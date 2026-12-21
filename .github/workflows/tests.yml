@@ -116,6 +116,8 @@ jobs:
   # 写法在钻石 / 2 倍档 / 行模块 B / 最坏组合上的结构和逐帧比对）。这个 job 里那条比对不会悄悄跳过
   # （SEAMSTRESS_REQUIRE_IDENTITY=1）：环境和生成参照时不一致也照样比字节，相同就过，不同才失败并报出环境的差别。
   # 升级 Pillow / 换系统镜像时在 main 上重跑 `python tests/hof_identity.py` 核对参照。
+  # 加固（HARDENING.md）：tests/test_hof_hardening.py 的慢档也在这里跑——200 组随机数据关着和 main 的冻结参照逐字节比
+  # （tests/fixtures/hof_fuzz_main.json，同样的环境规则）、200 组开着过全部不变量、故障注入、对抗清单。
   hof-identity:
     # 钉死系统镜像：Pillow 的 Linux 轮子用系统的 libz，参照是在 zlib 1.3（Ubuntu 24.04）上生成的；ubuntu-latest 已经是
     # 26.04（zlib 1.3.1）。换镜像时在新镜像上重跑 `python tests/hof_identity.py` 核对参照。
@@ -135,4 +137,4 @@ jobs:
         env:
           PYTHONUTF8: "1"
           SEAMSTRESS_REQUIRE_IDENTITY: "1"
-        run: python -m pytest -q tests/test_report_diamond.py tests/test_report_skin.py tests/test_gif_lean.py --runslow
+        run: python -m pytest -q tests/test_report_diamond.py tests/test_report_skin.py tests/test_gif_lean.py tests/test_hof_hardening.py --runslow
