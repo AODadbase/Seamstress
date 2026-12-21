@@ -51,7 +51,7 @@
   /* 我方 / 敌方队伍色（U2 关口定：不用 --gwen / --gold；我方 = 银（队友 = 银的同一语言），敌方 = --danger；大面积时 70%，填充 18%） */
   --team-us:color-mix(in srgb,var(--gwen) 70%,var(--bg)); --team-them:color-mix(in srgb,var(--danger) 70%,var(--bg));   /* Amendment 7 / gate U2 第 2 条：我方 = 格温蓝 70% 实线（虚线平针只给"我"） */
   /* R-007 PR A：战报曲线「本队」线（LANDING-PLAN §3，PM 12-19 定值）。格温 = 现在的本队线 --team-us（charts.py 格温 team_us 同值）；
-     墨白 #4F86D9 必须等于 seamstress/charts.py 的 CHART_TEAM_INK（tests/test_theme_switch.py 对比）；蓝白 = acc #2159C7 */
+     墨白 #D6CAB2（12-21 由 #4F86D9 改白金）必须等于 seamstress/charts.py 的 CHART_TEAM_INK（tests/test_theme_switch.py 对比）；蓝白 = acc #2159C7 */
   --chart-ours:var(--team-us);
   /* R-007 PR A：顶栏 / 页脚（"骨架"）上的字、线、面。格温 / 墨白的骨架和页面同色系，直接等于正文那一组；
      蓝白的骨架是深蓝（= --bg-deep），这一组取原型 --bar-text / --bar-muted（深底上那组）。用法：只在 header / footer 等深色骨架块里
@@ -155,8 +155,9 @@ html[data-theme="ink"]{color-scheme:dark;
   --ok:#5EC386; --warn:#DF9B44; --danger:#F28885; --off:#8E2A35;
   --metal-silver-hi:var(--text);
   --team-us:color-mix(in srgb,var(--gwen) 70%,var(--bg)); --team-them:color-mix(in srgb,var(--danger) 70%,var(--bg));
-  --chart-ours:#4F86D9;
-  --metal-silver:var(--silver); --metal-silver-lo:var(--silver-lo); --prism-2:var(--lavender); --prism-3:var(--mist);   /* 同 :root（墨白深底上本来就亮） */
+  --chart-ours:#D6CAB2;
+  --metal-silver:var(--silver); --metal-silver-lo:var(--silver-lo); --prism-3:var(--mist);   /* 同 :root（墨白深底上本来就亮） */
+  --prism-1:#7BA4F0; --prism-2:#C9B8F0;   /* 棱彩薄膜是材质（内容色），不跟墨白主色走：主色改白金后（George 12-21）钉回格温的蓝 / 薰衣草两段，彩膜色相不减 */
   --p-1:#9CE1FF; --p-2:#FBA243; --p-3:#369C86; --p-avg:#8C96B4;                                                       /* 同 :root（深底） */
   --bar-text:var(--text); --bar-text-2:var(--text-2); --bar-muted:var(--muted); --bar-faint:var(--faint);             /* 墨白骨架 = 页面同色系 */
   --bar-line:var(--line); --bar-line-strong:var(--line-strong);
@@ -177,7 +178,7 @@ html[data-theme="blue-white"]{color-scheme:light;
   --team-us:var(--gwen); --team-them:var(--danger);   /* 浅底上和底色混 70% 会掉到 3:1 以下（图形门槛）：直接用满色 */
   --chart-ours:#2159C7;
   /* 银 / 棱彩徽章（badge.js 的 bdg-m-silver / bdg-film 渐变读这几项）：金属是实物，浅色下也要读成"银"——不能跟着 --silver（= 深字色）走 */
-  --metal-silver:#A9B3C6; --metal-silver-lo:#6E7890; --prism-2:#C9B8F0; --prism-3:#EEF3FF;
+  --metal-silver:#A9B3C6; --metal-silver-lo:#6E7890; --prism-1:var(--gwen); --prism-2:#C9B8F0; --prism-3:#EEF3FF;
   /* 玩家色（内容色）：p-1 / p-2 / p-3 / p-avg 在浅面上不到 3:1，按同色相压暗到 ≥ 3.2（p-4 / p-5 本来就过）*/
   --p-1:#0082BB; --p-2:#BD6404; --p-3:#2F8976; --p-avg:#6F7BA1;
   /* 深蓝骨架（顶栏 / 页脚 / 深色浮层）上那一组：原型 --bar-text / --bar-muted；面 = 骨架上提亮一级 */
@@ -1258,6 +1259,9 @@ html[data-theme="blue-white"] :is(.pset-row,.pset-empty){border-color:var(--line
 :where(html[data-theme="ink"]) .group h2 .rb::before{border-top-color:color-mix(in srgb,var(--bg-deep) 35%,transparent);border-bottom-color:color-mix(in srgb,var(--bg-deep) 35%,transparent)}
 :where(html[data-theme="ink"]) .fr .lb b{color:var(--text)}
 html[data-theme="ink"] .pset-row .lb b{color:var(--text)}
+/* "我的"名字：墨白 --gwen-hi 对正文白只有 1.18:1（reviewer），改用更暖更深的 --gwen（1.45:1）；区分主要靠「你」标 / 左侧条 / 虚线头像环，颜色只是辅助。
+   party.js / fame.js 注入的样式在 index.html 之后：带 html[data-theme] 权重才盖得住 */
+html[data-theme="ink"] :is(.pt-mem.me .pt-mname b,.pt-st.me .nm,.pt-brow.me .tx,.fm-stx .nm.me){color:var(--gwen)}
 :where(html[data-theme="ink"]) .rng{--c:var(--gwen)}
 :where(html[data-theme="ink"]) .fr input[type=range],:where(html[data-theme="ink"]) .fr input[type=checkbox]{accent-color:var(--gwen)}
 :where(html[data-theme="ink"]) .sw input:focus-visible+span{outline-color:var(--gwen)}

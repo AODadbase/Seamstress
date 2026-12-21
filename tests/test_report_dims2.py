@@ -465,9 +465,9 @@ def _lum(h):
 
 
 def test_ink_team_curve_contrast():
-    """墨白「本队」曲线 = --chart-ours #4F86D9，对墨白卡底 ≥ 3:1（图形门槛）；Discord 出图用的格温主题不受影响。"""
+    """墨白「本队」曲线 = --chart-ours #D6CAB2（12-21 白金），对墨白卡底 ≥ 3:1（图形门槛）；Discord 出图用的格温主题不受影响。"""
     ink = C.REPORT_THEMES["ink"]
-    assert ink["team_us"] == C.CHART_TEAM_INK == "#4F86D9"
+    assert ink["team_us"] == C.CHART_TEAM_INK == "#D6CAB2"
     a, b = _lum(ink["team_us"]), _lum(ink["surface3"])                    # 墨白卡底 = surface-1 #151618
     assert ink["surface3"] == "#151618" and (max(a, b) + .05) / (min(a, b) + .05) >= 3.0
     assert C.REPORT_THEMES["gwen"] == {} and C.S["team_us"] == "#5A79B6"    # 格温（Discord 出图）不覆盖、沿用现值

@@ -103,10 +103,10 @@ def test_new_install_default_lives_in_one_place():
 
 # ---------------- --chart-ours 与 charts.py ----------------
 def test_chart_ours_ink_equals_charts_team_ink():
-    """LANDING-PLAN §3：CSS 墨白 --chart-ours 必须和 seamstress/charts.py 的 CHART_TEAM_INK 同值（#4F86D9，PM 12-19 定）。
+    """LANDING-PLAN §3：CSS 墨白 --chart-ours 必须和 seamstress/charts.py 的 CHART_TEAM_INK 同值（#D6CAB2：12-19 PM 定 #4F86D9，12-21 George 要求墨白改白金后跟着改）。
     charts.py 归战报线改；改之前这条会失败（main 上还是旧的 --brand-lo #2460B7）。"""
     css = R.theme_block("ink")["--chart-ours"].upper()
-    assert css == "#4F86D9"
+    assert css == "#D6CAB2"
     assert charts.CHART_TEAM_INK.upper() == css, f"charts.py CHART_TEAM_INK = {charts.CHART_TEAM_INK}，CSS 墨白 --chart-ours = {css}"
 
 

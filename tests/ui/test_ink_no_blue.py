@@ -23,14 +23,16 @@ import test_party_page as T  # noqa: E402
 import test_refresh_music as M  # noqa: E402
 import test_shell as SH  # noqa: E402
 import test_debrief_panel as DB  # noqa: E402
+import test_fame_ui as TF  # noqa: E402
 
 CONTENT_SEL = ", ".join([
     ".fm-tfb[class*=k-T]",           # 名人堂档位筛选：--tier-* 内容色
     ".pt-mkt.m-both",                 # 双冠押注：棱彩（metal-prism-lo）
     ".t-prism",                       # 针织成就棱彩档的色点（档位内容色）
-    "[class*=tfx]", ".tf",            # 称号特效 / 称号框（tfx_map.js）
-    "[class*=discord]", ".dc",        # Discord 品牌色
-    "[class*=p-1]", ".pc-1",          # 玩家身份色
+    ".rc-rib", "[class*=bdg-]",       # 棱彩薄膜：称号缎带 / 徽章（--prism-* 材质色，墨白下钉回彩膜原色）
+    "[class^='tfx-'], [class*=' tfx-']",   # 称号特效图层本身（tfx.js 的 .tfx-edge / .tfx-bg …）；宿主行 .tfx 不豁免
+    ".tf",                            # 称号框（称号自己的染色）
+    "[class*=discord]",               # Discord 品牌色
 ])
 PROBE = """() => {
   const PROPS = ['color','background-color','border-top-color','border-right-color','border-bottom-color','border-left-color','outline-color','text-decoration-color','fill','stroke','accent-color','caret-color','column-rule-color'];
@@ -107,6 +109,10 @@ def _main_page(env, page):
         P.p.wait_for_timeout(300)
         SH.open_sec(P, page[9:])
         return P
+    if page == "party-titled":                  # 四个成员都装备了称号（.pt-mem.tfx 宿主行 + 特效图层）
+        P = TF.open_page(env, w=1280, motion="off")
+        P.p.wait_for_function("() => document.querySelectorAll('#pt .pt-mem.tfx').length >= 4")
+        return P
     if page == "debrief":
         P = E.Page(b, port, None, w=1280, h=800, motion="off", stub=DB.stubs(), page="party", manual=True)
         P.p.wait_for_function("() => window.DEBRIEF && DEBRIEF._S.list && DEBRIEF._S.rev != null")
@@ -121,7 +127,7 @@ def _main_page(env, page):
     raise AssertionError(page)
 
 
-@pytest.mark.parametrize("page", ["music", "party", "fame-side", "fame-page", "settings-general", "settings-party",
+@pytest.mark.parametrize("page", ["music", "party", "party-titled", "fame-side", "fame-page", "settings-general", "settings-party",
                                   "settings-report", "debrief", "stitchwork"])
 def test_ink_main_window_has_no_blue_accent(env, page):
     P = _main_page(env, page)
