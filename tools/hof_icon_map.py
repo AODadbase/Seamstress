@@ -247,7 +247,7 @@ TITLE_GLYPHS = {
     "hf_tarot_pin": "seam-tarot-moon", "hf_brocade": "seam-encircle", "hf_embroider": "seam-abacus", "hf_cape": "candle-holder",
     "hf_runway": "seam-scepter-mid", "hf_tapestry": "seam-tally5", "hf_scissor_dance": "seam-sword-notch5+pips5", "hf_quilt_wall": "defensive-wall",
     "hf_archweaver": "fairy-wand", "hf_steel_needle": "broadsword+star", "hf_lighthouse": "fire-bowl", "hf_harvest": "sickle",
-    "hf_iron_thimble": "seam-cuirass", "hf_red_thread": "linked-rings", "hf_convoy": "seam-three-pennants", "hf_five_spools": "seam-five-strand",
+    "hf_iron_thimble": "seam-cuirass", "hf_red_thread": "linked-rings", "hf_convoy": "seam-three-pennants", "hf_five_spools": "seam-five-linked",
     "hf_vanguard": "seam-pawn-ahead", "hf_all_rounder": "seam-pentagon-full", "hf_one_trick": "chess-knight", "hf_hundred_faces": "drama-masks",
     "hf_sharpshooter": "bullseye", "hf_magister": "pointy-hat", "hf_hidden_sleeve": "seam-shadow-dagger", "hf_war_kilt": "axe-sword",
     "hf_plate_lining": "white-tower", "hf_heartguard": "heart-shield", "hf_bookmaker": "seam-roulette", "hf_iou": "seam-lever",
@@ -257,7 +257,7 @@ TITLE_GLYPHS = {
     "hf_prism_thread": "seam-prism", "hf_mind_reader": "card-random", "hf_twin_souls": "seam-twin-flames", "hf_round_table": "seam-five-crowns",
     "hf_thousand_threads": "vertical-banner", "hf_grandmaster": "seam-chameleon", "hf_pantheon": "locked-chest", "hf_tower_tailor": "seam-tower-topple",
     "hf_eternal": "seam-ouroboros", "hf_quartet": "seam-four-notes", "hf_vestments": "seam-cupped-drop", "hf_unbroken": "seam-belt",
-    "hf_spindle": "seam-spindle-star", "hf_fleece": "seam-radiant-crown", "hf_hexweave": "seam-trophy", "hf_midnight": "seam-moon-blade",
+    "hf_spindle": "seam-spindle-thread", "hf_fleece": "seam-radiant-crown", "hf_hexweave": "seam-trophy", "hf_midnight": "seam-moon-blade",
     "hf_dragon_cloak": "dragon-head", "hf_baron_crown": "seam-fang-crown", "hf_sharkskin": "seam-shark-chip", "hf_little_seamstress": "seam-heart-pin",
     "hf_aram_king": "seam-snow-crown",
 }
