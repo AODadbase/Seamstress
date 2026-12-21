@@ -154,6 +154,9 @@ DEFAULT_GENERAL = {
     "voice_volume": 0.8,          # 0–1
     "voice_when": "both",         # both / win / loss
     # ---- 2.2 UI 修 bug 轮次 2（BACKLOG-2.2 0-d）----
+    # ---- 配乐背景形态 / 音浪风格（设置 › 常规；方案 George 2026-12-21 确认）----
+    "bg_form": "auto",            # auto（换歌按 BPM 挑，放久了 64 小节且 ≥ 90 秒再换）/ flow / ripple / wrap
+    "wave_style": "bars",         # bars 镜像频谱（默认，2.2 的样子）/ line 缝线示波 / cross 十字绣点阵 / matte 素缎
     "title_frame": "on",          # 设置 › 常规"称号外框"：on（装备时全屏画框演出一次 + 窗口边缘常驻滚边）/ ribbon（只留名字旁的缎带）/ off（画框与成员卡横幅都关）
     # ---- 2.2 UI 刷新（配乐屏 / 场景管理模式）----
     # ---- 界面主题（reviewer 1219 先登记键名，设置页由界面线做）----
@@ -208,6 +211,10 @@ NEW_GENERAL_KEYS_UI_THEME = ("ui_theme", "theme_hint_v")
 NEW_GENERAL_KEYS_BETS_MINI = ("bets_mini", "bets_mini_x", "bets_mini_y")
 # 2.5.0 离线称号（设置 › 战报 › 战报内容）
 NEW_GENERAL_KEYS_FAME_CLOUD = ("fame_cloud",)
+# 配乐背景形态 / 音浪风格（显示偏好，不进预设）
+NEW_GENERAL_KEYS_BG_WAVE = ("bg_form", "wave_style")
+BG_FORMS = ("auto", "flow", "ripple", "wrap")
+WAVE_STYLES = ("bars", "line", "cross", "matte")
 UI_THEMES = ("", "ink", "blue-white")
 # R-007 PR A（PM 12-19）：2.4.0 起新装默认墨白；老用户保持 ""（格温深蓝），界面里给一次提示（theme_hint_v）。
 # 新装默认只写在这一处：George 不同意时把它改回 "" 即可（新装就和老用户一样是格温，提示也不会再对新装出现）。
@@ -275,7 +282,7 @@ SETTINGS_GENERAL_KEYS = ("fade_out_ms", "fade_in_ms", "music_volume", "min_play_
                          "overlay", "overlay_secs", "overlay_clickthrough", "overlay_opacity", "overlay_x", "overlay_y") \
     + NEW_GENERAL_KEYS_2_0_2 + NEW_GENERAL_KEYS_2_0_3 + NEW_GENERAL_KEYS_2_1_0_UI + NEW_GENERAL_KEYS_2_1_0_STATE + NEW_GENERAL_KEYS_2_1_1 \
     + NEW_GENERAL_KEYS_2_1_2 + NEW_GENERAL_KEYS_2_1_4 + NEW_GENERAL_KEYS_2_2 + NEW_GENERAL_KEYS_AI_COMMENTS \
-    + NEW_GENERAL_KEYS_UI_THEME + NEW_GENERAL_KEYS_BETS_MINI + NEW_GENERAL_KEYS_FAME_CLOUD
+    + NEW_GENERAL_KEYS_UI_THEME + NEW_GENERAL_KEYS_BETS_MINI + NEW_GENERAL_KEYS_FAME_CLOUD + NEW_GENERAL_KEYS_BG_WAVE
 SETTINGS_MOMENT_KEYS = ("enabled", "team", "game_volume", "cooldown")
 
 DEFAULT_MOMENT = {
@@ -594,6 +601,10 @@ def _clean_general(k: str, v):
         return None if v is None else bool(v)
     if k == "title_frame":
         return v if v in ("on", "ribbon", "off") else "on"
+    if k == "bg_form":
+        return v if v in BG_FORMS else "auto"
+    if k == "wave_style":
+        return v if v in WAVE_STYLES else "bars"
     if k == "ui_theme":                                   # 语义值；旧的 "A" / "B" 兼容成 ink / blue-white，其余 = 默认
         t = str(v or "").strip().lower()
         t = UI_THEME_ALIASES.get(t, t)

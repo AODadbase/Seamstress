@@ -781,6 +781,14 @@ html[data-motion=lite] .rail.playing .rail-idle{transition:opacity var(--d-exit-
 .scard .fr.col{flex-direction:column;align-items:stretch;gap:10px}
 .scard .fr.goto{outline:2px solid var(--gwen-hi);outline-offset:4px;border-radius:var(--r-sm)}   /* 从别处「指路」过来的那一行（music.js volGoSettings）：静态描边，三档动效一样 */
 .fr .lb{flex:1;min-width:0}
+.vtiles{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;flex:none;max-width:372px}
+.vtile{display:flex;flex-direction:column;align-items:stretch;gap:4px;width:88px;padding:5px;border-radius:var(--r-md);border:1px solid var(--line);color:var(--text-2);font-size:var(--fs-sm);cursor:pointer;
+  transition:border-color var(--d-fast) var(--ease-out),color var(--d-fast) var(--ease-out)}
+.vtile canvas{width:76px;height:30px;display:block;border-radius:var(--r-sm);background:var(--bg-deep)}
+.vtile:hover{border-color:var(--line-strong);color:var(--text)}
+.vtile[aria-checked="true"]{border-color:var(--gwen);color:var(--text)}
+.vtile:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
+.vlock{flex-basis:100%;text-align:right;font-size:var(--fs-sm);color:var(--muted)}
 .fr .lb b{display:block;font-size:var(--fs-lg);font-weight:var(--fw-medium);color:#E9EEFF}
 .fr .lb small{display:block;font-size:var(--fs-sm);color:var(--muted);margin-top:4px;line-height:1.55;overflow-wrap:anywhere}
 .fr .upd-ctl{display:flex;align-items:center;gap:8px;flex:none}
@@ -1398,6 +1406,7 @@ html[data-theme="blue-white"] :is(.pset-row,.pset-empty){border-color:var(--line
 <script src="equip_fx.js"></script>
 <script src="fame.js"></script>
 <script src="debrief.js"></script>
+<script src="bgforms.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 let target = null, logSeq = 0, playing = null, waiting = '', logOpen = false;
@@ -1640,11 +1649,10 @@ function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.
 // ---------- 流动的音乐线条背景 ----------
 const flow = $('#flow'), fx = flow.getContext('2d');
 let energy = .25, targetEnergy = .25, accent = '#E8C77A', bpm = 0, beatPhase = 0;
-const PALETTE = ['#5B8CFF', '#B26BFF', '#FF4D8D', '#FFB347', '#3DDC97', '#2FE0D0'];
 // SKILL §8：Canvas 的 DPR 上限 2。WS2：背景线是柔和的光带，按半分辨率画、CSS 拉满窗口——每帧清屏 + 重画的像素少 4 倍，看上去几乎一样
 const flowDpr = () => Math.min(2, devicePixelRatio || 1) * .5;
 function resize() { flow.width = innerWidth * flowDpr(); flow.height = innerHeight * flowDpr(); flowDrawn = false; }
-let flowDrawn = false, flowT = 0, frameModal = false;                // 系统降级的 lite：流线停在 flowT 那一刻（只在画布被清空时按同一时刻补画）
+let flowDrawn = false, flowT = 0, frameModal = false, flowBar = 0;                // 系统降级的 lite：流线停在 flowT 那一刻（只在画布被清空时按同一时刻补画）
 addEventListener('resize', resize); resize();
 let last = performance.now(), flowRaf = 0;
 // WS2：机器跟不上 60 帧（rAF 间隔的滑动均值 > 22ms，如 4× 降速 / 软件渲染）时背景线隔帧画一次——省下一半的清屏 + 重画 + 上传，让交互先走
@@ -1712,29 +1720,10 @@ function frame(now, once) {
   if (!still) flowT = now / 1000;
   const W = flow.width, H = flow.height, t = flowT;
   flowDrawn = true;
-  fx.clearRect(0, 0, W, H);
-  fx.globalCompositeOperation = 'lighter';
-  const lines = 7;
-  for (let k = 0; k < lines; k++) {
-    const col = k === 0 ? accent : PALETTE[k % PALETTE.length];
-    const base = H * (0.55 + 0.05 * Math.sin(t * .2 + k));
-    const amp = H * (0.035 + 0.06 * energy + 0.03 * pulse) * (1 - k * 0.07);
-    const grad = fx.createLinearGradient(0, 0, W, 0);
-    grad.addColorStop(0, 'transparent'); grad.addColorStop(.25, col); grad.addColorStop(.75, col); grad.addColorStop(1, 'transparent');
-    fx.strokeStyle = grad; fx.lineWidth = (k === 0 ? 2.4 : 1.2) * flowDpr();
-    fx.globalAlpha = (k === 0 ? 0.55 : 0.22) + 0.25 * energy;
-    fx.beginPath();
-    for (let x = 0; x <= W; x += 6 * flowDpr()) {
-      const u = x / W;
-      const y = base
-        + Math.sin(u * 9 + t * (0.9 + k * .13) + k * 1.7) * amp
-        + Math.sin(u * 23 - t * (1.7 + k * .2) + k) * amp * 0.35
-        + Math.sin(u * 3.1 + t * 0.4 + k * 2.3) * amp * 0.9;
-      x ? fx.lineTo(x, y) : fx.moveTo(x, y);
-    }
-    fx.stroke();
-  }
-  fx.globalAlpha = 1; fx.globalCompositeOperation = 'source-over';
+  // 背景形态（bgforms.js：流线 / 涟漪 / 缠线 + 换形态的三段式变形；颜色 = 场景色 + --silver / --muted，取代原来写死的六色 PALETTE）
+  const bar = Math.floor(beatPhase / (Math.PI * 8));
+  const downbeat = bar !== flowBar; flowBar = bar;
+  BGF.draw(fx, W, H, t, {energy, pulse, accent, bpm: bpm || 96, bar, downbeat, live: !once && !still}, flowDpr());
   if (!once && flowGate() !== 'off') flowNext(lite);
 }
 // 下一帧：full = 下一个 rAF；lite = 先等到下一个 1/12 秒（setTimeout，中间不空转 rAF），再排一个 rAF 对齐刷新。flowRaf 只当"已经排了"的标记
@@ -2610,6 +2599,26 @@ function rngCtl(val, set, color, min = 0) {
   w._set = v => { r.value = Math.round(v * 100); paint(); };      // R-007 B1：外部（播放条音量）改了值时跟着画，不触发 set
   w.append(r, pill); return w;
 }
+// 带缩略图的单选方块（设置 › 常规：配乐背景 / 音浪风格）。opts = [[值, 文案]…]；paint(ctx, w, h, 值, 秒) 画缩略图；lock() 返回档位锁定时的说明（空 = 没锁）
+function visTiles(opts, cur, set, paint, lock) {
+  const w = el('div', 'vtiles'); w.setAttribute('role', 'radiogroup');
+  const dpr = Math.min(2, devicePixelRatio || 1), CW = 76, CH = 30;
+  const tiles = opts.map(([v, label]) => {
+    const b = el('button', 'vtile'); b.type = 'button'; b.setAttribute('role', 'radio'); b.dataset.v = v;
+    const c = el('canvas'); c.width = CW * dpr; c.height = CH * dpr; c.setAttribute('aria-hidden', 'true');
+    const cx = c.getContext('2d'); cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const still = () => paint(cx, CW, CH, v, 3.7);
+    let task = null;
+    const on = () => { if (task || MO.level() !== 'full') return; task = MO.run(vt => { if (!task) return false; paint(cx, CW, CH, v, vt / 1000); }); };
+    const off = () => { task = null; still(); };
+    b.addEventListener('pointerenter', on); b.addEventListener('pointerleave', off); b.addEventListener('focus', on); b.addEventListener('blur', off);
+    b.onclick = () => { cur = v; set(v); sync(); };
+    b.append(c, el('span', null, label)); still(); return b;
+  });
+  const note = el('small', 'vlock');
+  const sync = () => { tiles.forEach(b => b.setAttribute('aria-checked', String(b.dataset.v === cur))); note.textContent = lock() || ''; note.hidden = !note.textContent; };
+  w.append(...tiles, note); sync(); return w;
+}
 function selCtl(opts, cur, set) {
   const w = el('div', 'selw'); const s = el('select');
   opts.forEach(([v, label]) => { const o = el('option', null, label); o.value = v; o.selected = cur === v; s.append(o); });
@@ -2647,6 +2656,15 @@ function renderSettings() {
     thc.querySelector('select').setAttribute('aria-label', t('ui_theme'));   // N6：行标题是 <b>，没连到控件上
     row(t('ui_theme'), thc, t('ui_theme_d'));
     row(t('motion_level'), selCtl([['full', t('motion_full')], ['lite', t('motion_lite')], ['off', t('motion_off')]], g.motion_level || 'full', v => g.motion_level = v), t('motion_level_d'));
+    // 配乐背景形态 / 音浪风格（方案 George 12-21 确认）：带缩略图的方块。缩略图平时静止，只有悬停 / 聚焦的那一块在完整档里动（在共享时钟上）
+    const setLive = (k, v) => { g[k] = v; (window.VISPREF = window.VISPREF || {})[k] = v; };   // 立刻生效（不等自动保存回来；SET 不能先改，否则自动保存会当成没变）
+    row(t('bg_form'), visTiles([['auto', t('bg_form_auto')], ['flow', t('bg_form_flow')], ['ripple', t('bg_form_ripple')], ['wrap', t('bg_form_wrap')]],
+      g.bg_form || 'auto', v => { setLive('bg_form', v); flowKick(true); },
+      (cx, w, h, id, tt) => BGF.preview(cx, w, h, id === 'auto' ? BGF.form() : id, tt, getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#E8C77A'),
+      () => MO.level() === 'off' ? t('vis_lock_off') : MO.liteBySystem() ? t('vis_lock_sys') : MO.level() === 'lite' ? t('bg_form_lite') : ''), t('bg_form_d'));
+    if (window.MUSIC && MUSIC.wavePreview)
+      row(t('wave_style'), visTiles(MUSIC.WAVE_STYLES.map(k => [k, t('wave_style_' + k)]), g.wave_style || 'bars', v => { setLive('wave_style', v); MUSIC.waveRestyle(); },
+        (cx, w, h, id, tt) => MUSIC.wavePreview(cx, w, h, id, tt), () => MO.level() === 'off' ? t('vis_lock_off') : ''), t('wave_style_d'));
     row(t('title_frame'), selCtl([['on', t('title_frame_on')], ['ribbon', t('title_frame_ribbon')], ['off', t('title_frame_off')]], g.title_frame || 'on', v => g.title_frame = v), t('title_frame_d'));
     const rw = el('button', 'btn', t('wz_replay_go')); rw.type = 'button';
     rw.onclick = () => { closeSettings(); openWizard(true); };

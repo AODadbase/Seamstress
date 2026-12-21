@@ -1,0 +1,232 @@
+"""配乐背景形态（bgforms.js）+ 音浪风格（music.js waveStyled）+ 设置 › 常规两行方块（方案 George 2026-12-21 确认；PM 评估 6 条）。"""
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import test_refresh_music as M  # noqa: E402
+import test_shell as TS  # noqa: E402
+
+pw_api = pytest.importorskip("playwright.sync_api")
+env = M.env
+
+# 在离屏画布上调 BGF.draw，返回 {rows: 有像素的行范围, n: 有像素的点数, morph}
+DRAW = """([w, h, t, a]) => {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d');
+  const m = BGF.draw(x, w, h, t, Object.assign({energy: .5, pulse: .6, accent: '#E8C77A', bpm: 96, bar: 0, downbeat: false, live: false}, a), 1);
+  const d = x.getImageData(0, 0, w, h).data; let lo = h, hi = -1, n = 0;
+  for (let y = 0; y < h; y++) for (let i = 0; i < w; i++) if (d[(y * w + i) * 4 + 3] > 8) { n++; if (y < lo) lo = y; if (y > hi) hi = y; }
+  return {lo, hi, n, morph: m};
+}"""
+
+
+def page(env, **kw):
+    P = M.open_page(env, state=M.playing_state(), **kw)
+    P.js("() => { window.__flowHold = true; }")          # 停掉 index.html 的 rAF，由测试自己调 BGF.draw
+    return P
+
+
+# ---------------- 设置值 ----------------
+def test_config_clean_values():
+    from seamstress import config as C
+    assert C._clean_general("bg_form", "ripple") == "ripple"
+    assert C._clean_general("bg_form", "spool") == "auto" and C._clean_general("bg_form", None) == "auto"
+    assert C._clean_general("wave_style", "cross") == "cross"
+    assert C._clean_general("wave_style", 3) == "bars"
+    assert {"bg_form", "wave_style"} <= set(C.SETTINGS_GENERAL_KEYS)
+
+
+# ---------------- 颜色：不再有写死的六色 PALETTE、不用 --gwen ----------------
+def test_no_hardcoded_palette_and_no_gwen():
+    root = os.path.join(os.path.dirname(__file__), "..", "..", "seamstress", "ui")
+    src = open(os.path.join(root, "index.html"), encoding="utf-8").read()
+    assert "const PALETTE" not in src and "'#B26BFF', '#FF4D8D'" not in src
+    bg = open(os.path.join(root, "bgforms.js"), encoding="utf-8").read()
+    assert "--gwen" not in bg.split("'use strict'")[1]      # 头注释里提到它"不用"，代码里一次都不读
+
+
+# ---------------- 三段式变形：每一帧要么是某个形态，要么都在同一条平线上 ----------------
+@pytest.mark.parametrize("pair", [("ripple", "wrap"), ("wrap", "ripple"), ("flow", "ripple")])
+def test_morph_middle_is_one_flat_line(env, pair):
+    P = page(env)
+    W, H = 600, 300
+    for r in (.45, .5, .55):
+        P.js(f"() => BGF._at('{pair[0]}', '{pair[1]}', {r})")
+        o = P.js(DRAW, [W, H, 5, {}])
+        assert o["n"] > 200 and o["hi"] - o["lo"] <= 6, (r, o)       # 平线：线宽 + 抗锯齿以内
+    # 两端：r=0 就是旧形态、r=1 就是新形态（逐像素和直接画那个形态一样）
+    for r, form in ((0, pair[0]), (1, pair[1])):
+        P.js(f"() => BGF._at('{pair[0]}', '{pair[1]}', {r})")
+        a = P.js("([w, h]) => { const c = document.createElement('canvas'); c.width = w; c.height = h; BGF.draw(c.getContext('2d'), w, h, 5, {energy: .5, pulse: .6, accent: '#E8C77A', bpm: 96, bar: 0, downbeat: false, live: false}, 1); return c.toDataURL(); }", [W, H])
+        P.js(f"() => BGF._at(null, '{form}', null)")
+        b = P.js("([w, h]) => { const c = document.createElement('canvas'); c.width = w; c.height = h; BGF.draw(c.getContext('2d'), w, h, 5, {energy: .5, pulse: .6, accent: '#E8C77A', bpm: 96, bar: 0, downbeat: false, live: false}, 1); return c.toDataURL(); }", [W, H])
+        assert a == b, (r, form)
+    assert not P.errs
+
+
+def test_squash_phase_never_leaves_the_band(env):
+    """压平段（0–40%）：所有点在旧形态的 y 和中线之间，不会飞出画面或打结到别处。"""
+    P = page(env)
+    P.js("() => BGF._at(null, 'ripple', null)")
+    full = P.js(DRAW, [600, 300, 5, {}])
+    for r in (.1, .2, .3):
+        P.js(f"() => BGF._at('ripple', 'wrap', {r})")
+        o = P.js(DRAW, [600, 300, 5, {}])
+        assert o["lo"] >= full["lo"] - 2 and o["hi"] <= full["hi"] + 2, (r, o, full)
+
+
+# ---------------- 轮换规则 ----------------
+ROT = """([t, a]) => { const c = document.createElement('canvas'); c.width = 200; c.height = 100;
+  return BGF.draw(c.getContext('2d'), 200, 100, t, Object.assign({energy: .5, pulse: .5, accent: '#E8C77A', bpm: 96, bar: 0, downbeat: false, live: true}, a), 1); }"""
+
+
+def reset_rot(P, track="Song 0", pos=60, dur=200):
+    P.js(f"""() => {{ SET.general.bg_form = 'auto'; const S = MUSIC._S; S.track = '{track}'; S.pos = {pos}; S.dur = {dur}; S.at = performance.now();
+                     Object.assign(BGF._B, {{from: null, queue: null, fixR: null, pick: '', track: null, lastT: NaN}}); }}""")
+
+
+def test_song_change_morphs_but_bars_need_64_and_90s(env):
+    P = page(env)
+    reset_rot(P)
+    P.js(ROT, [0, {"bar": 0}])                                # 第一首：直接定形，不演变形
+    assert not P.js("() => BGF.morphing()")
+    f0 = P.js("() => BGF.form()")
+    P.js(ROT, [10, {"bar": 63, "downbeat": True}])            # 不到 64 小节
+    P.js(ROT, [95, {"bar": 63, "downbeat": True}])
+    assert P.js("() => BGF.form()") == f0
+    P.js(ROT, [50, {"bar": 64, "downbeat": True}])            # 64 小节但不到 90 秒（时钟倒退被夹住也不该换）
+    assert P.js("() => BGF.form()") == f0
+    P.js(ROT, [100, {"bar": 64, "downbeat": False}])          # 不在小节第一拍
+    assert P.js("() => BGF.form()") == f0
+    P.js(ROT, [101, {"bar": 65, "downbeat": True}])           # 64 小节 + 90 秒 + 第一拍 → 换
+    assert P.js("() => BGF.morphing()") and P.js("() => BGF.form()") != f0
+    P.js(ROT, [103, {"bar": 66}])                             # 900ms 后变完
+    assert not P.js("() => BGF.morphing()")
+    P.js("() => { MUSIC._S.track = 'Song 1'; }")              # 换歌 → 马上变
+    P.js(ROT, [104, {"bar": 66}])
+    assert P.js("() => BGF.morphing()")
+
+
+@pytest.mark.parametrize("pos", [5, 190])
+def test_no_rotation_near_song_edges(env, pos):
+    P = page(env)
+    reset_rot(P, pos=pos)
+    P.js(ROT, [0, {"bar": 0}])
+    f0 = P.js("() => BGF.form()")
+    P.js(ROT, [200, {"bar": 100, "downbeat": True}])
+    assert P.js("() => BGF.form()") == f0 and not P.js("() => BGF.morphing()")
+
+
+@pytest.mark.parametrize("motion", ["lite", "off"])
+def test_no_rotation_outside_full(env, motion):
+    P = page(env, motion=motion)
+    reset_rot(P)
+    P.js(ROT, [0, {"bar": 0}])
+    f0 = P.js("() => BGF.form()")
+    P.js(ROT, [200, {"bar": 100, "downbeat": True}])
+    P.js("() => { MUSIC._S.track = 'Song 9'; }")
+    P.js(ROT, [201, {"bar": 101}])
+    assert P.js("() => BGF.form()") == f0 and not P.js("() => BGF.morphing()")
+
+
+def test_fixed_setting_and_queue_mid_morph(env):
+    P = page(env)
+    reset_rot(P)
+    P.js("() => { SET.general.bg_form = 'flow'; }")
+    P.js(ROT, [0, {}])
+    P.js("() => { BGF._B.form = 'flow'; BGF._B.from = null; BGF._B.queue = null; SET.general.bg_form = 'ripple'; }")
+    P.js(ROT, [1, {}])
+    assert P.js("() => BGF.morphing()") and P.js("() => BGF.form()") == "ripple"
+    P.js("() => { SET.general.bg_form = 'wrap'; }")          # 变形途中又换：排队，不从半路跳
+    P.js(ROT, [1.3, {}])
+    assert P.js("() => BGF._B.from") == "flow" and P.js("() => BGF._B.queue") == "wrap"
+    P.js(ROT, [2.0, {}])                                      # 第一段变完 → 接着变到 wrap
+    assert P.js("() => BGF.form()") == "wrap" and P.js("() => BGF._B.from") == "ripple"
+
+
+def test_bad_setting_falls_back_to_auto(env):
+    P = page(env)
+    reset_rot(P)
+    P.js("() => { SET.general.bg_form = 'nope'; }")
+    P.js(ROT, [0, {}])
+    assert P.js("() => BGF._B.pick") == "auto"
+
+
+# ---------------- 音浪四种风格 ----------------
+def wave_png(P, style, paused=False):
+    return P.js(f"""() => {{ SET.general.wave_style = '{style}'; MUSIC._S.paused = {str(paused).lower()};
+      MUSIC.tick(performance.now(), {{energy: .7, pulse: .8, accent: '#E8C77A', once: {str(paused).lower()}}});
+      MUSIC.waveRestyle(); return document.getElementById('ms-wave').toDataURL(); }}""")
+
+
+def test_four_wave_styles_draw_differently(env):
+    P = page(env)
+    P.p.wait_for_function("() => document.getElementById('ms-wave') && document.getElementById('ms-wave').width > 0")
+    pngs = {s: wave_png(P, s) for s in ("bars", "line", "cross", "matte")}
+    assert len(set(pngs.values())) == 4
+    blank = P.js("() => { const c = document.getElementById('ms-wave'); const b = document.createElement('canvas'); b.width = c.width; b.height = c.height; return b.toDataURL(); }")
+    assert blank not in pngs.values()
+    assert not P.errs
+
+
+@pytest.mark.parametrize("style", ["bars", "line", "cross", "matte"])
+def test_paused_every_style_is_calm(env, style):
+    """暂停 = 一排平静短针（PR A）：每种风格的画都收在中线附近（高度 ≤ 画布的 40%）。"""
+    P = page(env)
+    P.p.wait_for_function("() => document.getElementById('ms-wave') && document.getElementById('ms-wave').width > 0")
+    wave_png(P, style, paused=True)
+    span = P.js("""() => { const c = document.getElementById('ms-wave'), x = c.getContext('2d'), d = x.getImageData(0, 0, c.width, c.height).data;
+      let lo = c.height, hi = -1; const nx = Math.round((MUSIC._S.k || 0) * c.width);
+      for (let y = 0; y < c.height; y++) for (let i = 0; i < c.width; i++) { if (Math.abs(i - nx) < 20) continue; if (d[(y * c.width + i) * 4 + 3] > 20) { lo = Math.min(lo, y); hi = Math.max(hi, y); } }
+      return [lo, hi, c.height]; }""")
+    assert span[1] >= span[0] and (span[1] - span[0]) <= span[2] * .4, span
+
+
+# ---------------- 设置 › 常规 ----------------
+def test_settings_tiles_save_and_lock(env):
+    P = page(env)
+    TS.open_sec(P, "general")
+    assert P.js("() => document.querySelectorAll('#setbody .vtiles').length") == 2
+    assert P.js("() => [...document.querySelectorAll('#setbody .vtiles')[0].querySelectorAll('.vtile')].map(b => b.dataset.v)") == ["auto", "flow", "ripple", "wrap"]
+    assert P.js("() => [...document.querySelectorAll('#setbody .vtiles')[1].querySelectorAll('.vtile')].map(b => b.dataset.v)") == ["bars", "line", "cross", "matte"]
+    assert P.js("() => document.querySelector('#setbody .vtile[data-v=auto]').getAttribute('aria-checked')") == "true"
+    P.p.click("#setbody .vtile[data-v=ripple]")
+    P.p.click("#setbody .vtile[data-v=cross]")
+    deadline = 30
+    while deadline and not {"bg_form", "wave_style"} <= {a.get("path", "").split(".")[-1] for n, a in P.calls if n == "settings_patch"}:
+        P.p.wait_for_timeout(100); deadline -= 1
+    saved = {a["path"].split(".")[-1]: a["value"] for n, a in P.calls if n == "settings_patch"}
+    assert saved.get("bg_form") == "ripple" and saved.get("wave_style") == "cross", saved
+    assert P.js("() => VISPREF.bg_form") == "ripple"            # 立刻生效，不等保存回来
+    assert P.js("() => document.querySelector('#setbody .vtile[data-v=ripple]').getAttribute('aria-checked')") == "true"
+    assert P.js("() => [...document.querySelectorAll('#setbody .vlock')].every(n => n.hidden)")   # 完整档：没有锁定说明
+    assert not P.errs
+
+
+def test_settings_lock_note_when_off(env):
+    P = page(env, motion="off")
+    TS.open_sec(P, "general")
+    notes = P.js("() => [...document.querySelectorAll('#setbody .vlock')].map(n => n.hidden ? '' : n.textContent)")
+    assert all(notes), notes
+
+
+def test_tile_preview_only_runs_while_hovered(env):
+    P = page(env)
+    TS.open_sec(P, "general")
+    P.p.wait_for_timeout(200)
+    n0 = P.js("() => MO.activeCount()")
+    P.p.hover("#setbody .vtile[data-v=wrap]")
+    P.p.wait_for_timeout(150)
+    assert P.js("() => MO.activeCount()") == n0 + 1
+    P.p.mouse.move(5, 5)
+    P.p.wait_for_timeout(150)
+    assert P.js("() => MO.activeCount()") == n0
+
+
+def test_light_theme_uses_normal_blending(env):
+    P = page(env)
+    P.js("() => { document.documentElement.dataset.theme = 'blue-white'; BGF._B.col = null; BGF._at(null, 'flow', null); }")
+    o = P.js(DRAW, [400, 200, 5, {}])
+    assert o["n"] > 100
+    P.js("() => { delete document.documentElement.dataset.theme; BGF._B.col = null; }")
