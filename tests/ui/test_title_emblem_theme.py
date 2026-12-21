@@ -84,6 +84,13 @@ def test_theme_switch_while_hall_open_repaints_emblems(env, to):
     assert len(got) >= 105
     low = {k: round(v, 2) for k, v in got.items() if v < 3}
     assert not low, f"{start or 'gwen'} → {to or 'gwen'} 切换后纹章 < 3 : 1：{low}"
+    # 纹章和档位徽记（.fm-tb）上的行内称号色都要等于「在新主题下重新算」的值
+    stale = P.js("""() => [...document.querySelectorAll('[data-tone]')].filter(el => { const tn = FAME.tone(el.dataset.tone);
+      return el.style.getPropertyValue('--tc') !== tn.main || (el.dataset.toneHi === '1' && el.style.getPropertyValue('--th') !== tn.hi); })
+      .map(el => el.getAttribute('class') + ' ' + el.dataset.tone)""")
+    kinds = P.js("() => [...new Set([...document.querySelectorAll('[data-tone]')].map(el => el.getAttribute('class').split(' ')[0]))]")
+    assert {"fm-emb", "fm-tb"} <= set(kinds), kinds
+    assert not stale, f"换主题后没重算的称号色：{stale[:8]}"
 
 
 def test_wardrobe_cards_draw_each_titles_own_glyph(env):
@@ -127,3 +134,46 @@ def test_unmapped_or_missing_glyph_falls_back_to_family_glyph_and_warns_once(env
     n = P.js("() => { HOF_GLYPHS = undefined; FAME.setMode('side'); FAME.setMode('page'); return [document.querySelectorAll('.fm-card .fm-emb .pl').length, document.querySelectorAll('.fm-card .fm-emb .gl').length]; }")
     assert n[0] >= 105 and n[1] == 0
     assert not errs, errs
+
+
+INK = r"""(hide) => { document.documentElement.classList.toggle('t-hide-gl', hide); }"""
+
+
+@pytest.mark.parametrize("theme", ["", "ink", "blue-white"])
+def test_glyph_ink_is_really_visible_inside_the_plate(env, theme):
+    """reviewer 12-21 三审：只比 d 和 computed fill 挡不住「字形被藏 / 几乎透明 / 移出底牌 / 缩到看不见」。
+    真截图：同一枚纹章分别截「有字形」「藏掉字形」两张，差出来的像素就是字形墨迹；
+    32px 侧栏、40px 衣橱卡、64px 当前称号三种尺寸都要有足够墨迹，而且墨迹全在底牌里（底牌外 0 像素）。"""
+    import io
+    from PIL import Image, ImageChops
+    b, port = env
+    ALL = [t[0] for t in FC.TITLES]
+    P = E.Page(b, port, None, w=1440, h=900, stub=TF.stubs(fv=TF.fame_view(owned=ALL, equipped=ALL[40], unlock_all=True)), page="party", motion="off")
+    P.p.wait_for_function("() => window.FAME && FAME._F.view")
+    P.js(f"() => {{ const H = document.documentElement; if ({theme!r}) H.dataset.theme = {theme!r}; else delete H.dataset.theme;"
+         " const st = document.createElement('style'); st.textContent = '.t-hide-gl .fm-emb .gl{visibility:hidden}'; document.head.append(st); }")
+    shots = []
+    for mode, sel in (("side", ".fm-mli .fm-emb"), ("side", ".fm-curm .fm-emb"), ("page", ".fm-card .fm-emb")):
+        P.js("() => FAME.openDrawer('owned')"); P.js(f"() => FAME.setMode({mode!r})"); P.p.wait_for_timeout(120)
+        if mode == "page":
+            P.js("() => document.querySelector('.fm-seg [data-seg=owned]').click()"); P.p.wait_for_timeout(120)
+        els = P.p.locator(sel)
+        n = min(els.count(), 8)
+        assert n >= 1, sel
+        for i in range(n):
+            e = els.nth(i); e.scroll_into_view_if_needed()
+            size = int(e.get_attribute("width"))
+            P.js(INK, False); a = Image.open(io.BytesIO(e.screenshot())).convert("RGB")
+            P.js(INK, True); z = Image.open(io.BytesIO(e.screenshot())).convert("RGB")
+            P.js(INK, False)
+            d = ImageChops.difference(a, z).convert("L").point(lambda v: 255 if v > 40 else 0)
+            ink = int((__import__("numpy").asarray(d) > 0).sum())
+            m = round(size * 3 / 48)                      # 底牌是 viewBox 2..46，四周 2/48 以外 + 斜角不算底牌；留 1px 抗锯齿余量
+            inner = d.crop((m, m, size - m, size - m)); outside = ink - int((__import__("numpy").asarray(inner) > 0).sum())
+            shots.append((sel, size, ink, outside))
+    sizes = {s for _, s, _, _ in shots}
+    assert {32, 40, 64} <= sizes, sizes
+    thin = [x for x in shots if x[2] < 0.06 * x[1] ** 2]
+    assert not thin, f"{theme or 'gwen'}：字形墨迹太少（藏了 / 透明 / 缩小 / 移出）：{thin}"
+    out = [x for x in shots if x[3] > 0]
+    assert not out, f"{theme or 'gwen'}：字形画到底牌外面了：{out}"
