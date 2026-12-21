@@ -764,3 +764,9 @@ def test_blocklist_round16_guards(ok):
 def test_blocklist_round17_respawn():
     assert BL.hit("亚索刚去投胎，对面就开龙", ["亚索"]) == ""
     assert BL.hit("亚索你去投胎吧", ["亚索"])
+
+
+
+def test_blocklist_round21_diaosi_zai():
+    assert BL.hit("亚索被对面锤石吊死在塔下", ["亚索", "锤石"]) == ""
+    assert BL.hit("你去吊死吧", [])

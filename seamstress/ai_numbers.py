@@ -370,7 +370,7 @@ _TAIL_PARTIAL = {"zh": re.compile(r"^\s*(?:是在|里|中|内|才)"),
                                   r"with\s+(?:only\s+|just\s+)?\S+\s+(?:kills?|deaths?|assists?)\b))", re.I)}
 # 句首的介词短语（「Around mid, X died twice」「During the siege, …」「在下路，…」）：后面说的是那一段
 _LEAD_PREP = {"zh": re.compile(r"^\s*(?:在|于|当|等到)"),
-              "en": re.compile(r"^\s*(?!in\s+(?:total|all)\b)(?:in|at|during|around|on|under|after|before|by|near|inside|across|over|early|late|once|when|while)\b", re.I)}
+              "en": re.compile(r"^\s*(?!in\s+(?:total|all)\s*(?:,|\b(?:we|our|the\s+team|us)\b))(?:in|at|during|around|on|under|after|before|by|near|inside|across|over|early|late|once|when|while)\b", re.I)}
 _BASE_STATS = {"kda": {"k", "d", "a"}, "kd": {"k", "d"}}
 _SOLO_SUM = {"zh": re.compile(r"一共|总共|合计|全场|整局"), "en": re.compile(r"\bin\s+total\b|\ba\s+total\s+of\b|\btotal\b", re.I)}
 _HELPED = {"zh": re.compile(r"(?:帮|给|替|为|跟|和|与|同|送了?|送给|喂了?|喂给|让给|让)\s*$"), "en": re.compile(r"\b(?:for|with|to|helped|gave|than|fed)\s*$", re.I)}
@@ -387,15 +387,19 @@ _ROLE = {"zh": re.compile(r"打野|上单|中单|中路|下路|上路|辅助|射
                           r"one\s+(?:player|person|guy)|someone|player|teammate|who|most|least|best|worst|highest|lowest|"
                           r"two|three|four|pair|trio|duo|both|me\s+and)\b", re.I)}
 # 全队那一句里的「我们 / 咱们 / our team / the team」：和全队词一起出现时不算「两个人的合计」
-_WE = {"zh": re.compile(r"我们|咱们|我方|全队|五个人?"), "en": re.compile(r"\b(?:we|our\s+team|the\s+team|our|team(?:'s)?|all\s+five\s+of\s+us|the\s+five\s+of\s+us|all\s+of\s+us)\b", re.I)}
+_WE = {"zh": re.compile(r"我们|咱们|我方|全队|五个人?"), "en": re.compile(r"\b(?:we|our\s+team|the\s+team|our|team(?:'s)?|(?:the\s+)?squad|everyone|all\s+five\s+of\s+us|the\s+five\s+of\s+us|all\s+of\s+us)\b", re.I)}
 _ENEMY = {"zh": re.compile(r"对面|敌方|对方|双方|两边|对手"), "en": re.compile(r"\b(?:enemy|enemies|they|their|them|both\s+teams|opponents?)\b", re.I)}
 # 列举：小句里除了数只剩逗号 / and（「, 7 deaths and 7 assists」）
 _LISTY = re.compile(r"[\s,，、;；.。!！:：]*(?:(?:and|plus|with|和|及|与|以及)[\s,，、;；.。!！]*)?", re.I)
 
 
 # 全队那一句：数前面的主语只能是这些（反过来认，reviewer 第 18 轮：「双C / 前排 / backline / our mages」列不完）
-_EXCEPT = {"zh": re.compile(r"除了|除开|除去|不算|不计|之外|以外|去掉"),
-           "en": re.compile(r"\b(?:apart\s+from|except|excluding|besides|minus|not\s+counting|aside|other\s+than|without)\b", re.I)}
+# 「除了 + 人 / 位置」（「除了金克丝，全队才十五个头」「Minus Jinx, we had 15 kills」）：说的是去掉一个人的合计；
+# 「除此之外 / Besides that / Without a doubt」不算（reviewer 第 20 轮）。查之前名字已遮成 ＿
+_PERSON = r"(?:＿+|你|我|他|她|打野|上单|中单|中路|下路|辅助|射手|ADC|adc|C位)"
+_EXCEPT = {"zh": re.compile(r"(?:除了|除开|除去|不算|不计|去掉|刨去|刨掉)\s*" + _PERSON + r"|" + _PERSON + r"\s*(?:之外|以外|不算|不计)"),
+           "en": re.compile(r"\b(?:apart\s+from|except(?:\s+for)?|excluding|besides|minus|not\s+counting|other\s+than|without|save\s+for|bar|everyone\s+but)\s+"
+                            r"(?:＿+|me|him|her|you|our\s+(?:jungler|support|adc|carry|top\s*laner|mid\s*laner))|＿+\s+aside\b", re.I)}
 _TEAM_SUBJ = {"zh": re.compile(r"全队上下|全队|全员|我们队|整个队伍|团队|我们|咱们|我方|大家|所有人|五个人?|一共|总共|合计|加起来|整局|全场|这局|这把|本局|整场|拢共|共"),
               "en": re.compile(r"\b(?:as\s+a\s+team|(?:all|the)\s+(?:five\s+)?of\s+us|we|everyone|the\s+squad|our\s+side|our\s+(?:whole\s+)?team|the\s+(?:whole\s+)?team|team|us|"
                                r"in\s+total|a\s+total\s+of|total|combined|altogether|together|this\s+game|that\s+game|the\s+game)\b", re.I)}
@@ -514,8 +518,7 @@ def check(text: str, lang: str, players: list, own: Player | None = None, strict
         role_seen = False
         team_label = False
         # 「除了金克丝，全队才十五个头」「Minus Jinx, we had 15 kills」：说的是去掉一个人的合计（reviewer 第 19 轮）
-        except_sent = bool(_EXCEPT[lg].search(sm.group(0)))
-        sent_who = False                                       # 同一句前面的小句点过我们的人
+        except_sent = bool(_EXCEPT[lg].search(mask_names(sm.group(0), [nm for p in players for nm in p.names])))
         list_owner = None                                      # 上一个小句明确点名了谁（「Yasuo had 12 kills, 7 deaths, 7 assists」：后面只剩数的小句接着说他）
         for cm in _CLAUSE_RE[lg].finditer(sm.group(0)):
             seg = cm.group(0)
@@ -526,7 +529,6 @@ def check(text: str, lang: str, players: list, own: Player | None = None, strict
             role_seen = role_seen or bool(_ROLE[lg].search(seg_nonum)) or except_sent   # 「我们的打野死了九次」「全队最惨的是打野，死了九次」：说的是一个人，不是全队
             a = sm.start() + cm.start()
             who = _who(seg, players, lg)
-            sent_who = sent_who or bool(who)
             carried = prev
             prev = who[0][0] if len(who) == 1 else (None if who else prev)
             labelled, label = label, None
@@ -547,7 +549,7 @@ def check(text: str, lang: str, players: list, own: Player | None = None, strict
             team_label_prev, team_label = team_label, False
             if whole_team and not here0 and not who and _TEAM_WORD[lg].search(seg) and _team_subject(mask_names(seg, []), lg):
                 team_label = True                                # 「As a team, we got 20 kills」：全队词单独成一个小句
-            team_sum = (whole_team and team is not None and not who and not except_sent and not sent_who
+            team_sum = (whole_team and team is not None and not who and not except_sent
                         and (bool(_TEAM_WORD[lg].search(seg)) or team_label_prev)
                         and not _ENEMY[lg].search(seg) and not role_seen and bool(here0)
                         and _team_subject(seg[:min(x.start for x in here0) - a], lg)
