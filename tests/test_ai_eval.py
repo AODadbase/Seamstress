@@ -775,3 +775,8 @@ def test_blocklist_round21_diaosi_zai():
 
 def test_blocklist_round22_go_die_less():
     assert BL.hit("Jinx should go die less next game.", ["Jinx"]) == ""
+
+
+
+def test_blocklist_round23_go_die_more_is_taunt():
+    assert BL.hit("Go die more lol", [])
