@@ -71,7 +71,7 @@ def test_right_numbers_pass_en(t):
 
 @pytest.mark.parametrize("t", [
     "Sett died twice.", "Eight deaths. Healing the other team?", "Zed never died.", "Malphite 1/9/4.", "Nami had fourteen assists.",
-    "Then there's Sett: eight kills, two deaths.",
+    "Sett had eight kills and two deaths.",
 ])
 def test_wrong_numbers_are_caught_en(t):
     assert N.check(t, "en", SQUAD_EN)
@@ -134,25 +134,30 @@ def en_num(n: int, rng) -> str:
 
 ZH_FORMS = {"k": ("{n}个头", "拿了{n}个头", "{n}个人头", "{n}次击杀"), "d": ("死了{n}次", "{n}次白给", "倒了{n}次", "送了{n}个头", "{n}次阵亡"),
             "a": ("{n}个助攻", "{n}次助攻", "助攻{n}个")}
-EN_FORMS = {"k": ("{n} kills", "{n} kills total"), "d": ("{n} deaths", "died {n} times"), "a": ("{n} assists",)}
+EN_FORMS = {"k": ("{n} kills",), "d": ("{n} deaths", "died {n} times"), "a": ("{n} assists",)}
 ZH_ZERO = {"k": ("零杀", "零个头"), "d": ("零死", "一次没死", "一次都没死"), "a": ("零助攻",)}
 EN_ZERO = {"k": ("zero kills", "no kills"), "d": ("zero deaths", "no deaths", "never died"), "a": ("zero assists", "no assists")}
+# direct = 名字在数前面、同一个小句：必须按这个人核对；loose = 名字在别的小句或者数后面：归不准，只要全队有人是这个数就放过
+ZH_FRAMES = (("{w}{b}，", True), ("{w}这局{b}。", True), ("至于{w}，{b}。", False), ("{b}，说的就是{w}。", False))
+EN_FRAMES = (("{w} with {b}. ", True), ("{w} had {b}. ", True), ("{w}: {b}. ", False), ("{b} on {w}. ", False))
 
 
-def sentence(rng, lang: str, who: str, stat: str, n: int) -> str:
+def sentence(rng, lang: str, who: str, stat: str, n: int) -> tuple:
     if lang == "zh":
         if n == 0 and rng.random() < 0.5:
             body = rng.choice(ZH_ZERO[stat])
         else:
             body = rng.choice(ZH_FORMS[stat]).format(n=zh_num(n, rng))
-        return rng.choice(("{w}{b}，", "{w}这局{b}。", "至于{w}，{b}。", "{b}，说的就是{w}。")).format(w=who, b=body)
+        frame, direct = rng.choice(ZH_FRAMES)
+        return frame.format(w=who, b=body), direct
     if n == 0 and rng.random() < 0.5:
         body = rng.choice(EN_ZERO[stat])
     else:
         body = rng.choice(EN_FORMS[stat]).format(n=en_num(n, rng))
-    if body.startswith("died"):
-        return rng.choice(("{w} {b}. ", "And {w}? {w} {b}. ")).format(w=who, b=body)
-    return rng.choice(("{w} with {b}. ", "{w}: {b}. ", "{b} on {w}. ")).format(w=who, b=body)
+    if body.startswith(("died", "never")):
+        return f"{who} {body}. ", True
+    frame, direct = rng.choice(EN_FRAMES)
+    return frame.format(w=who, b=body), direct
 
 
 ZH_NAMES = ("亚索", "盲僧", "锤石", "金克丝", "墨菲特")
@@ -161,7 +166,7 @@ EN_NAMES = ("Yasuo", "Lee Sin", "Thresh", "Jinx", "Malphite")
 
 def test_brute_force_10000_sentences():
     rng = random.Random(SEED)
-    n_ok = n_bad = 0
+    n_ok = n_bad = n_direct = 0
     misses, false = [], []
     for i in range(5200):
         lang = "zh" if i % 2 else "en"
@@ -170,19 +175,21 @@ def test_brute_force_10000_sentences():
         j = rng.randrange(5)
         stat = rng.choice("kda")
         true = squad[j].get(stat)
-        good = sentence(rng, lang, names[j], stat, true)
+        good, _ = sentence(rng, lang, names[j], stat, true)
         if N.check(good, lang, squad):
             false.append(good)
         n_ok += 1
         wrong = true + rng.choice((-3, -2, -1, 1, 2, 3, 5))
         if wrong < 0:
             wrong = true + 4
-        # 只有在这一句点名的那个人身上对不上才算「错」：句子里点了名，就按这个人核对
-        bad = sentence(rng, lang, names[j], stat, wrong)
-        if not N.check(bad, lang, squad):
+        bad, direct = sentence(rng, lang, names[j], stat, wrong)
+        held = any(p.get(stat) == wrong for p in squad) or sum(p.get(stat) for p in squad) == wrong
+        must = direct or not held               # 点名在前：必须拦；归不准：全队没人是这个数也必须拦
+        n_direct += direct
+        if must and not N.check(bad, lang, squad):
             misses.append((bad, squad[j]))
         n_bad += 1
-    assert n_ok + n_bad >= 10000
+    assert n_ok + n_bad >= 10000 and n_direct >= 2000
     assert not false, f"{len(false)} 句数对的被误拦，例：{false[:5]}"
     assert not misses, f"{len(misses)} 句数错的没拦住，例：{misses[:5]}"
 
@@ -197,3 +204,44 @@ def test_extract_is_fast():
     for _ in range(2000):
         assert N.check(t, "zh", squad) == []
     assert time.perf_counter() - t0 < 4.0
+
+
+# reviewer 第 1 轮找出来的误判（成语、比较、等级、否定、位置词、被字句）：都不许拦
+SQ = [P(["亚索"], 3, 9, 4), P(["金克丝"], 12, 2, 8), P(["Uzi"], 12, 3, 5), P(["锤石"], 1, 5, 14)]
+
+
+@pytest.mark.parametrize("t", ["亚索一头扎进人堆，九次白给。", "一头雾水的亚索九次白给。", "金克丝三头六臂，十二个头。",
+                               "被Uzi收了十二个头的对面已经退游了。", "Uzi十二杀，辅助死了五次。", "亚索冲进去死了九次。",
+                               "被对面拿了九个头的亚索。", "金克丝比亚索多九个头。", "金克丝将近十几个头。", "亚索三个头，死了九次。",
+                               "瞎子两次倒地，十四个助攻全送给了锤石。", "亚索和锤石加起来死了十四次。"])
+def test_reviewer_round1_zh_not_flagged(t):
+    assert N.check(t, "zh", SQ) == [], N.extract(t, "zh")
+
+
+SE = [P(["Yasuo"], 4, 9, 4), P(["Jinx"], 0, 2, 8), P(["Lee Sin"], 2, 4, 0)]
+
+
+@pytest.mark.parametrize("t", ["Yasuo was one more kill away from a penta.", "Yasuo had two more kills than Jinx.",
+                               "Yasuo got a level 6 kill.", "Jinx: not a single kill.", "No kill was safe around Yasuo.",
+                               "Jinx with a 5-kill lead.", "Lee died four times, Yasuo nine.", "Jinx and Yasuo combined for eleven deaths.",
+                               "Lee Sin: not a single assist.", "Over twenty kills on the board."])
+def test_reviewer_round1_en_not_flagged(t):
+    assert N.check(t, "en", SE) == [], N.extract(t, "en")
+
+
+def test_forty_and_up_parse():
+    assert N.en_int("forty-eight") == 48 and N.en_int("fifty one") == 51 and N.en_int("ninety") == 90
+    assert [m.value for m in N.extract("forty-eight assists", "en")] == [48]
+
+
+def test_bei_flip_counts_as_deaths():
+    """「亚索被对面拿了九个头」= 亚索死了九次（变异 M8：去掉被字翻转，这里要红）。"""
+    assert N.check("亚索被对面拿了九个头。", "zh", SQ) == []
+    assert N.check("亚索被对面拿了八个头。", "zh", SQ)
+
+
+def test_masking_names_matters():
+    """玩家名「七杀」：不先遮名字会读成 7 杀（变异 M9：mask_names 什么都不做，这里要红）。"""
+    sq = [P(["七杀", "金克丝"], 12, 4, 2), P(["亚索"], 3, 9, 4)]
+    assert N.check("七杀十二个头。", "zh", sq) == []
+    assert N.check("七杀十个头。", "zh", sq)

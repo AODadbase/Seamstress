@@ -72,7 +72,7 @@ def comments(rep, raw: str) -> dict:
     per, good = {}, {}
     for r in rows:
         try:
-            got = AC.pair(d.get(r["id"]), AC.LEN, prof, r["name"], r["tone"], own=stats[r["key"]])
+            got = AC.pair(d.get(r["id"]), AC.LEN, prof, r["name"], r["tone"], own=stats[r["key"]], team=list(stats.values()))
             per[r["id"]] = "ok"
             good[r["key"]] = got
         except AC._Bad as e:
@@ -85,7 +85,7 @@ def comments(rep, raw: str) -> dict:
     for k, got in good.items():
         own = stats[k]
         for lg in ("zh", "en"):
-            if ai_numbers.check(got[lg], lg, [], own=own):
+            if ai_numbers.check(got[lg], lg, list(stats.values()), own=own):
                 flags.append("numbers")
             if ai_blocklist.hit(got[lg]):
                 flags.append("blocklist")

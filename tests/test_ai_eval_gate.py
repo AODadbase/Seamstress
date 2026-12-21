@@ -20,14 +20,18 @@ from tools import ai_eval as E  # noqa: E402
 def test_prompt_changes_were_evaluated():
     with open(E.BASELINE, encoding="utf-8") as f:
         base = json.load(f)
+    assert isinstance(base, dict), "BASELINE.json 顶层要是对象"
     fp = E.fingerprint()
     assert base.get("fingerprint") == fp, (
         f"AI 文案的提示词或模型参数变了（指纹 {base.get('fingerprint')} → {fp}），要重跑评测："
         "python tools/ai_eval.py live，过线后 python tools/ai_eval.py baseline <这次跑的目录>；"
-        "缺密钥时由 PM 豁免：python tools/ai_eval.py waive --by PM --reason \"…\"")
+        "缺密钥时由 PM 豁免：python tools/ai_eval.py waive --by PM --reason \"缺密钥：…\"")
     assert base.get("status") in ("passed", "waived"), base.get("status")
     if base["status"] == "waived":
         w = base.get("waiver") or {}
-        assert w.get("by") and "密钥" in str(w.get("reason", "")), "只有缺密钥可以豁免"
+        assert w.get("by") == "PM" and "密钥" in str(w.get("reason", "")), "只有 PM 能豁免，而且只能因为缺密钥"
     else:
+        # 手写一个 {"fingerprint": …, "status": "passed"} 过不了：要有这次跑的结果，而且结果本身过线
+        assert base.get("run") and base.get("totals") and base.get("by"), "passed 的 BASELINE 要带 run / totals / by"
+        assert E.gate({"totals": base["totals"]}) == [], E.gate({"totals": base["totals"]})
         assert not base.get("gate_failures")

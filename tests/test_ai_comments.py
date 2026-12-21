@@ -906,3 +906,28 @@ def test_numbers_in_player_names_are_not_counted():
     me = N.player(["Uzi777", "卡莎"], 4, 2, 6)
     assert N.check("Uzi777 四个头，稳", "zh", [], own=me) == []
     assert N.check("Uzi777 五个头，稳", "zh", [], own=me)
+
+
+def test_team_line_with_a_wrong_number_falls_back(ds, usage):
+    """全队那一句也核对数字（变异 M7：去掉全队那一句的核对，这里要红）。"""
+    rep = loss_with_team()
+    reply = good_reply(rep, team=True)
+    reply["team"] = {"zh": "死了九十九次，散了吧", "en": "Ninety-nine deaths. Go home."}
+    ds.reply = reply
+    AC.apply(rep, gen(), usage)
+    assert rep.team_comment["zh"] == "全队一起摆烂"
+    reply["team"] = {"zh": "全队集体梦游了", "en": "Whole team sleepwalked."}
+    ds.reply = reply
+    rep = loss_with_team()
+    AC.apply(rep, gen(), usage)
+    assert rep.team_comment["zh"] == "全队集体梦游了"
+
+
+def test_comment_may_quote_a_teammates_number(ds, usage):
+    """一句短评点到别的队友，数字按那个队友核对（「墨菲特五个头都是你喂的」）。"""
+    from seamstress import ai_numbers as N
+    me, mal = N.player(["锤石"], 1, 5, 14), N.player(["墨菲特"], 5, 2, 3)
+    assert N.check("墨菲特五个头都是你喂的", "zh", [me, mal], own=me) == []
+    assert N.check("墨菲特六个头都是你喂的", "zh", [me, mal], own=me)
+    assert N.check("五个头都是你送的", "zh", [me, mal], own=me) == [("五个头", "d", 5, 5)] or \
+        N.check("五个头都是你送的", "zh", [me, mal], own=me)          # 没点到别人 → 对本人：本人 1 杀，五个头对不上
