@@ -454,3 +454,35 @@ def test_dilate_equals_maxfilter():
         for _ in range(rng.randint(0, 12)):
             m.putpixel((rng.choice([0, w - 1, rng.randrange(w)]), rng.choice([0, h - 1, rng.randrange(h)])), rng.choice([255, 255, 41, 128]))
         assert core.dilate(m, r).tobytes() == m.filter(ImageFilter.MaxFilter(2 * r + 1)).tobytes(), (w, h, r)
+
+
+def test_alpha_lut_equals_point_lambda():
+    """core.alpha_lut（图层乘不透明度的查找表）和原来的 m.point(lambda v: round(v * alpha)) 逐字节相同。"""
+    import random
+    from PIL import Image
+    rng = random.Random(121)
+    m = Image.new("L", (256, 1))
+    m.putdata(list(range(256)))
+    for a in [0.0, 1 / 3, .5, .62 * .5, .999] + [rng.random() for _ in range(200)]:
+        assert m.point(core.alpha_lut(a)).tobytes() == m.point(lambda v: round(v * a)).tobytes(), a
+
+
+def test_twin_trial_clip_draws_the_same(monkeypatch):
+    """灵魂羁绊主角行的试画只画落在小块里的那一截长绳（_draw(clip=True)）：和整根画（clip=None）出来的小块逐字节相同。"""
+    import hof_adversarial as A
+    from seamstress.report_diamond import hf_twin_souls as TS
+    RD.ENABLED = True
+    draw0, seen = TS._draw, []
+
+    def draw(cv, img, origin, g, *a, clip=None, **k):
+        if clip:
+            ref = img.copy()
+            draw0(cv, ref, origin, g, *a, clip=None, **k)
+            draw0(cv, img, origin, g, *a, clip=True, **k)
+            seen.append(ref.tobytes() == img.tobytes())
+            return None
+        return draw0(cv, img, origin, g, *a, clip=clip, **k)
+    monkeypatch.setattr(TS, "_draw", draw)
+    c = A.case(["hf_twin_souls", "hf_twin_souls", None, None, None], "win", "en", mutate=_comments(DESC_EN))
+    assert F.render(c)[0]
+    assert seen and all(seen), seen
