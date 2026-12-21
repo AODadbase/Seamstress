@@ -571,7 +571,7 @@ KNOTS = "() => [...document.querySelectorAll('.fm-dw [data-new]')].map(e => e.da
 
 def test_new_markers_survive_opening_and_clear_only_after_seen(env):
     """0-e：openDrawer() 不再清空 NEW；入口线结数字 = 新称号数，进门即消；卡片线结在视口里 ≥ --d-seen 才算已读，关抽屉后才拿掉；
-    "我的称号"和"可购买"两段都有线结，新的排在本段最前；已读记在 localStorage。"""
+    "我的称号"和"可购买"两段都有线结，新的留在原位只挂线结（2.4.x：不再上浮）；已读记在 localStorage。"""
     P = open_page(env)
     settle(P)
     assert P.js("() => document.querySelector('#pt .fm-entry .fm-knot').hidden")          # 第一次加载 = 基线，没有满屏 NEW
@@ -582,8 +582,8 @@ def test_new_markers_survive_opening_and_clear_only_after_seen(env):
     assert P.js("() => document.querySelector('#pt .fm-entry .fm-knot').hidden")          # 进门即消
     got = P.js(KNOTS)
     assert set(got) == {"b:" + x for x in b} | {"o:" + o}, got
-    assert P.js("() => { const li = document.querySelector('.fm-dw .fm-side .fm-mli[data-new]'); return li && li === li.parentElement.firstElementChild && li.dataset.new; }") == "o:" + o   # 侧边栏已有称号：新的排在本档第一
-    assert P.js("() => [...document.querySelectorAll('.fm-dw .fm-grid .fm-card')].slice(0, 2).map(c => c.dataset.new).sort()") == sorted("b:" + x for x in b)
+    assert P.js("() => { const li = document.querySelector('.fm-dw .fm-side .fm-mli[data-new]'); return li && li.dataset.new; }") == "o:" + o   # 侧边栏已有称号：新的有线结，但留在原位（不上浮）
+    assert not P.js("() => document.querySelector('.fm-dw .fm-grid .t-new')")                 # 不再有单独的「新」组
     assert P.js("() => document.querySelector('.fm-dw [data-seg=buy] .fm-segk b').textContent") == "2"
     txt = P.js("() => document.querySelector('.fm-dw').innerText")
     assert not RAW.search(txt), RAW.search(txt).group(0)

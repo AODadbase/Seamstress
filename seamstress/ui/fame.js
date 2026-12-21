@@ -108,9 +108,9 @@ function segKnots(sg) {
 // "任一组"（kind 'any'，of = 2–4 条，满足一条即可）：进度取组内最接近完成的一项
 const frac = x => x.got ? 1 : Math.min(1, (num(x.have) || 0) / (num(x.need) || 1));
 function prog(c) { const r = c.req || []; return r.length ? r.reduce((a, x) => a + (x.kind === 'any' ? Math.max(frac(x), ...(x.of || []).map(frac)) : frac(x)), 0) / r.length : 0; }
+// 排序只看「能不能买 / 差多少」，不看「新」和「已穿上」：穿上、脱下、新解锁都不改变列表顺序（George 2026-12-21：
+// 穿上后别在黑铁那组里换位置，留在原本的排序上；PM：「新」也不上浮，只靠线结角标提示）
 function rank(c, v) {
-  if (showsNew(c)) return 0;
-  if (c.id === v.equipped) return 1;
   if (c.owned) return 2;
   if (c.unlocked) return c.price <= (v.balance || 0) ? 3 : 4;
   return 6 - prog(c);
@@ -802,14 +802,9 @@ function renderPage() {
     const b = h('button', 'btn', t('fm_show_all')); b.type = 'button'; b.onclick = () => { F.tf.clear(); renderDrawer(); const s2 = F.dw.querySelector('.fm-seg [aria-selected=true]'); if (s2) s2.focus({preventScroll: true}); };
     e.append(b); grid.append(e);
   } else {
-    // 新的放在本段最上面一组（跨档位；visual-language §4.3"新"排第一），其余按档分组：宗师 → 钻石 → 铂金 → 黑铁，组内再排序
-    const fresh = list.filter(showsNew);
-    if (fresh.length) {
-      const g = h('section', 'fm-tier t-new'); g.append(h('h5', null, h('span', null, t('fm_new') + ' · ' + fmt(fresh.length))));
-      const cards = h('div', 'fm-cards'); sortCards(fresh, v).forEach(c => cards.append(card(c, v))); g.append(cards); grid.append(g);
-    }
+    // 按档分组：宗师 → 钻石 → 铂金 → 黑铁，组内按 rank；「新」的留在原位，只挂线结角标（不再单独提到最上面一组）
     TIER4.forEach(k => {
-      const xs = list.filter(c => tier4(c) === k && !fresh.includes(c)); if (!xs.length) return;
+      const xs = list.filter(c => tier4(c) === k); if (!xs.length) return;
       const g = h('section', 'fm-tier k-' + k), hd = h('h5');
       hd.append(tierBadge(k), h('span', null, tierName(k)), h('small', null, fmt(tc[k].a) + ' / ' + fmt(tc[k].b)));
       g.append(hd);
@@ -1429,7 +1424,6 @@ button.fm-sgh[aria-expanded=false]::after{transform:rotate(-45deg)}
 .fm-tier > h5::after{content:"";flex:1;height:1px;background:var(--line);margin-left:4px}
 .fm-tier > h5 small{font:var(--fs-sm) var(--mono);color:var(--muted)}
 :lang(zh) .fm-tier > h5 > span{letter-spacing:.12em}
-.fm-tier.t-new > h5{color:var(--stitch-pink)}
 .fm-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(272px,1fr));gap:12px}
 /* 档位徽记：形状一形一义（灰度下靠剪角数 / 色标 / 双线分开），颜色 = 档位色；钻石 / 宗师的色标 = 称号主色 */
 .fm-tb{width:20px;height:14px;flex:none;overflow:visible;--k:var(--tier-iron)}
