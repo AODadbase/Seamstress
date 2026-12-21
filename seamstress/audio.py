@@ -550,21 +550,32 @@ class AudioEngine(threading.Thread):
             ids = [t for t in lib.scene_tracks(scene) if not lib.is_sfx(t)]
         except Exception:
             ids = []
+        pb = self.current
+        cur = pb.song if pb and not pb.stopping and pb.cfg.id == scene and pb.song else ""
+        tarot, hidden = False, 0
+        card = getattr(lib, "tarot_card", None)
+        if card and card(scene) is not None:
+            # 今天的塔罗：没翻开的牌背后的歌不告诉界面（library.tarot_json 同一条规矩）——只列翻开过的和正在放的
+            tarot = True
+            seen = lib.tarot_revealed_songs() if hasattr(lib, "tarot_revealed_songs") else set()
+            shown = [t for t in ids if t in seen or t == cur]
+            hidden, ids = len(ids) - len(shown), shown
         songs = []
         for sid in ids:
             info = (getattr(lib, "songs", None) or {}).get(sid) or {}
             songs.append({"id": sid, "name": lib.name(sid), "artist": str(info.get("artist") or ""), "dur": int(info.get("dur") or 0),
                           "ok": self._playable(sid)})
-        pb = self.current
-        cur = pb.song if pb and not pb.stopping and pb.cfg.id == scene and pb.song else ""
-        return {"songs": songs, "current": cur or "", "loop": len(ids) == 1 or (bool(cur) and cur == self._tarot(scene))}
+        loop = (len(ids) == 1 and not hidden) or (bool(cur) and cur == self._tarot(scene))
+        return {"songs": songs, "current": cur or "", "loop": loop, "tarot": tarot, "hidden": hidden,
+                "remote": bool(pb and pb.remote and pb.cfg.id == scene)}
 
     def _cmd_jump(self, scene: str, sid: str, gen: int | None = None):
         if gen is not None and gen != self._jump_gen:
             return                          # 后面又点了别的行：这一次作废（不让网易云连着换十次歌）
         pb = self.current
-        if not pb or pb.stopping or pb.cfg.id != scene or pb.remote or self.library is None or self.pending:
-            log.info("♫ 播放列表切歌：【%s】现在没在放，忽略", scene)
+        if not pb or pb.stopping or pb.cfg.id != scene or pb.remote or self.library is None or self.pending or self.waiting:
+            # 正在等小节开头切到别的场景（waiting）/ 正在交叉切换（pending）：场景马上要换，不插队、也不把排着的场景切换丢掉
+            log.info("♫ 播放列表切歌：【%s】现在没在放或马上要换场景，忽略", scene)
             return
         if sid == pb.song:
             return
@@ -572,10 +583,17 @@ class AudioEngine(threading.Thread):
             log.info("♫ 播放列表切歌：「%s」不在【%s】里或放不了，忽略", sid, pb.cfg.name)
             return
         if self.paused_at is not None:
-            self._resume()                  # 暂停中点了一首：从这首开始放
-        self.waiting = None
+            # 暂停中点了一首：从这首开始放。外部播放器不按"继续"键——那会先把旧歌放出来一两秒，新歌的指令自己会开始播放
+            self._resume(play_ext=False)
         pb.skips = 0
         self._switch_song(pb, sid)
+        cur = self.current
+        if cur is pb and not pb.stopping:   # 外部播放器原地换歌：计时照新歌重来（_start 新起的 Playback 自己会设）
+            now = time.monotonic()
+            pb.started_at = now
+            pb.guard_at = now + NETEASE_LOAD_SECS + 2
+            if not pb.cfg.phase and pb.cfg.duration <= 0 and pb.track_end:
+                pb.end_at = pb.track_end + 0.5
         log.info("♫ %s：从播放列表切到「%s」", pb.cfg.name, self.library.name(sid))
 
     def has_music(self, m: MomentConfig) -> bool:
@@ -854,7 +872,7 @@ class AudioEngine(threading.Thread):
         self.duck.set(1.0, self.cfg.general["fade_in_ms"])       # 暂停期间游戏声音恢复
         log.info("⏸ 暂停【%s】%s", pb.cfg.name, f"「{pb.label}」" if pb.label else "")
 
-    def _resume(self):
+    def _resume(self, play_ext: bool = True):
         pb = self.current
         if self.paused_at is None or not pb or pb.stopping:
             self.paused_at = None
@@ -867,7 +885,7 @@ class AudioEngine(threading.Thread):
             if v:
                 setattr(pb, f, v + gap)
         if pb.external:
-            if not (self._stream_only() and not pb.client):
+            if play_ext and not (self._stream_only() and not pb.client):
                 self.backend.ext_play()
         else:
             try:

@@ -543,3 +543,52 @@ def test_jump_while_paused_resumes(monkeypatch):
     eng.jump("rift", other)
     eng._cmd_jump(*eng.q.get_nowait()[1])
     assert eng.paused_at is None and eng.current.song == other
+
+
+def test_jump_keeps_waiting_scene_change(monkeypatch):
+    """等小节开头切到别的场景时点了一行：不插队，也不把排着的场景切换丢掉。"""
+    eng, cfg, played = make(monkeypatch)
+    eng._cmd_play(cfg.moments["rift"])
+    eng.waiting = (cfg.moments["baron"], time.monotonic() + 5, False)
+    n0 = len(played)
+    eng.jump("rift", "2" if eng.current.song != "2" else "3")
+    eng._cmd_jump(*eng.q.get_nowait()[1])
+    assert len(played) == n0 and eng.waiting and eng.waiting[0].id == "baron"
+
+
+def test_jump_while_paused_external_does_not_press_play(monkeypatch):
+    """外部播放器暂停中点一首：不按"继续"键（否则旧歌先响一两秒），直接放新歌；计时从新歌重来。"""
+    eng, cfg, played = make(monkeypatch)
+    eng._cmd_play(cfg.moments["rift"])
+    eng._pause()
+    plays = eng.backend.plays
+    other = "2" if eng.current.song != "2" else "3"
+    eng.jump("rift", other)
+    eng._cmd_jump(*eng.q.get_nowait()[1])
+    assert eng.backend.plays == plays and played[-1] == ("song", other) and eng.paused_at is None
+    assert eng.current.guard_at > time.monotonic() and time.monotonic() - eng.current.started_at < 1
+
+
+def test_jump_in_event_scene_rearms_end(monkeypatch):
+    """事件场景（放完这一首就结束）里切歌：结束时间按新歌算。"""
+    eng, cfg, played = make(monkeypatch)
+    eng.library.tracks["baron"] = ["9", "8"]
+    m = cfg.moments["baron"]
+    assert not m.phase and m.duration <= 0
+    eng._cmd_play(m)
+    eng.current.end_at = time.monotonic() + 3                           # 假装旧歌快放完了
+    other = "8" if eng.current.song != "8" else "9"
+    eng.jump("baron", other)
+    eng._cmd_jump(*eng.q.get_nowait()[1])
+    assert eng.current.end_at > time.monotonic() + 100
+
+
+def test_scene_queue_hides_unrevealed_tarot(monkeypatch):
+    """今天的塔罗整组花色：没翻开的牌背后的歌不列出来，只列翻开过的和正在放的。"""
+    eng, cfg, played = make(monkeypatch)
+    lib = eng.library
+    lib.tarot_card = lambda s: 100 if s == "rift" else None
+    lib.tarot_revealed_songs = lambda: {"2"}
+    lib.tarot_song = lambda s: None
+    q = eng.scene_queue("rift")
+    assert [x["id"] for x in q["songs"]] == ["2"] and q["tarot"] and q["hidden"] == 2
