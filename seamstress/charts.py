@@ -42,11 +42,12 @@ WIDE_W = 550                   # 横版整卡的逻辑宽（Discord 桌面单图
 # 用 ContextVar 而不是改全局：桌面端 Discord 出卡和小窗出图可能在两条线程上同时画，云端机器人并发出卡。
 # 墨白主题里领先曲线「本队」那条线的颜色 = R-007 token `--chart-ours`（PM 12-19 定：墨白 #4F86D9，对卡底 surface-1 #151618
 # 4.95:1；蓝白 #2159C7；格温沿用 team_us 现值）。之前用的 `--brand-lo` #2460B7 实测只有 2.96:1，不到图形 3:1。线宽 ≥ 2px（2.4u / 3u）。
-CHART_TEAM_INK = "#4F86D9"
+# George 12-21：墨白主色由蓝改白金 → 本队线跟着改 #D6CAB2（= 墨白 --gwen；对 #151618 11.4:1）。战报线 12-21 同意。
+CHART_TEAM_INK = "#D6CAB2"
 REPORT_THEMES = {
     "gwen": {},
     "ink": {"bg": "#0C0D0F", "surface3": "#151618", "surface2": "#28292B", "text": "#F0F2F4", "text2": "#C8CBCE",
-            "muted": "#8F9297", "faint": "#46484A", "gwen": "#609EFA", "gwen_hi": "#ABCDFE", "lavender": "#ABCDFE",
+            "muted": "#8F9297", "faint": "#46484A", "gwen": "#D6CAB2", "gwen_hi": "#EADFC8", "lavender": "#EADFC8",
             "silver": "#C8CBCE", "silver_lo": "#8F9297", "gold": "#E5BF6D", "team_us": CHART_TEAM_INK, "chalk": "#8F9297",
             "mist": "#F0F2F4"},
 }
