@@ -582,12 +582,16 @@ class AudioEngine(threading.Thread):
         if sid not in self.library.scene_tracks(scene) or self.library.is_sfx(sid) or not self._playable(sid):
             log.info("♫ 播放列表切歌：「%s」不在【%s】里或放不了，忽略", sid, pb.cfg.name)
             return
-        if self.paused_at is not None:
-            # 暂停中点了一首：从这首开始放。外部播放器不按"继续"键——那会先把旧歌放出来一两秒，新歌的指令自己会开始播放
-            self._resume(play_ext=False)
+        was_paused = self.paused_at is not None
+        if was_paused:
+            # 暂停中点了一首：从这首开始放。不按"继续"键、也不取消内置播放器的暂停——那会先把旧歌放出来
+            # （外部播放器一两秒；后台播放的新歌还没下载好时，一直放到下载完）。计时照"继续"往后挪，新歌的指令自己会开始播放
+            self._resume(play_ext=False, play_local=False)
         pb.skips = 0
         self._switch_song(pb, sid)
         cur = self.current
+        if was_paused and cur is not None and not cur.external and not cur.files:
+            self._stop_local()              # 新歌还在下载：先静着，下好了 _loaded → _play_file 开始放（play() 本身会解除暂停）
         if cur is not pb and cur is not None and not pb.cfg.phase and pb.cfg.duration > 0:
             cur.end_at = cur.end_at or pb.end_at   # 定长事件场景：新起的 Playback 沿用原来的结束时间（_start 只给"放完这一首"的事件场景设）
         if cur is pb and not pb.stopping:   # 外部播放器原地换歌：计时照新歌重来（_start 新起的 Playback 自己会设）
@@ -874,7 +878,7 @@ class AudioEngine(threading.Thread):
         self.duck.set(1.0, self.cfg.general["fade_in_ms"])       # 暂停期间游戏声音恢复
         log.info("⏸ 暂停【%s】%s", pb.cfg.name, f"「{pb.label}」" if pb.label else "")
 
-    def _resume(self, play_ext: bool = True):
+    def _resume(self, play_ext: bool = True, play_local: bool = True):
         pb = self.current
         if self.paused_at is None or not pb or pb.stopping:
             self.paused_at = None
@@ -889,7 +893,7 @@ class AudioEngine(threading.Thread):
         if pb.external:
             if play_ext and not (self._stream_only() and not pb.client):
                 self.backend.ext_play()
-        else:
+        elif play_local:
             try:
                 import pygame
                 pygame.mixer.music.unpause()
