@@ -10,6 +10,10 @@ class_name = "Room"
 name = "DISCORD"
 class_name = "DiscordStore"
 
+[[durable_objects.bindings]]
+name = "TITLES"
+class_name = "TitleStore"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Room"]
@@ -18,6 +22,11 @@ new_sqlite_classes = ["Room"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["DiscordStore"]
+
+# 2.5.0 离线称号：没开软件的人也在战报里显示装备的称号（pid → 称号 id，90 天过期）。只新增类，回滚到之前的提交不受影响
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["TitleStore"]
 
 # 2.2 flow：官方中转（只有 George 部署的那一份要填）。OFFICIAL_APP_ID = 官方 Seamstress 机器人的 Application ID；
 # 另外两个是机密，用 wrangler secret put OFFICIAL_BOT_TOKEN / wrangler secret put OFFICIAL_CLIENT_SECRET 设置，不写在这里。

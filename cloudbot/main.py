@@ -121,8 +121,9 @@ def act_dict(a) -> dict:
 
 
 class CloudBot:
-    def __init__(self, cfg: config_mod.Config, lib=None, riot=None, links=None, machine=None, poster=None):
+    def __init__(self, cfg: config_mod.Config, lib=None, riot=None, links=None, machine=None, poster=None, titles_get=None):
         self.cfg = cfg
+        self.titles_get = titles_get or self._titles_get           # 离线称号：(pids) → 中转回的 JSON（测试里换成假的）
         if lib is None:
             import discord as lib
         self.lib = lib
@@ -373,6 +374,35 @@ class CloudBot:
             out[str(gid)] = {"vr": got, "t": t}
         return out
 
+    def fetch_titles(self, rep) -> dict:
+        """离线称号（offline-titles）：本队绑定者装备的名人堂称号 → {pid: 称号}（GET /cloud/titles，一次 ≤ 10 个）。
+        只查绑定者（他们自己 /绑定 过），路人一律不查。中转没有这个接口 / 连不上 / 超时 / 回乱码 → {}（照发默认卡）。
+        日志里不写 pid 和称号。"""
+        from seamstress import fame, fame_catalog as FC
+        from seamstress.friends import pid as pid_of
+        bound = sorted({pid_of(p.key) for p in rep.mine if p.key and p.key in (rep.bound or ())} - {""})[:10]
+        if not bound or not self.cfg.relay_url or not self.cfg.cloud_secret:
+            return {}
+        try:
+            body = self.titles_get(bound)
+            got = body.get("titles") if isinstance(body, dict) else None
+        except Exception as e:
+            log.info("取离线称号失败（%s）", e.__class__.__name__)
+            return {}
+        if not isinstance(got, dict):
+            return {}
+        got = {str(k): str(v) for k, v in got.items() if str(k) in bound and isinstance(v, str) and FC.get(v)}
+        return fame.merge_offline({}, got, {})
+
+    def _titles_get(self, pids: list) -> dict | None:
+        import requests
+        r = requests.get(self.cfg.relay_url + "/cloud/titles", params={"pids": ",".join(pids)},
+                         headers={"Authorization": "Bearer " + self.cfg.cloud_secret}, timeout=2)
+        if r.status_code != 200:                       # 旧中转（404）/ 没开（501）/ 机密不对（403）：当作没有
+            log.info("取离线称号：中转回 %s", r.status_code)
+            return None
+        return r.json()
+
     def run_job(self, job: presence.Job):
         """在 Riot 工作线程里：spectator → CurrentGameInfo | None（404）| UNKNOWN；
         match → (MatchDto | None（404）| UNKNOWN, TimelineDto | None)。
@@ -443,6 +473,10 @@ class CloudBot:
             return
         if rep.mode in ("PRACTICETOOL", "TUTORIAL"):
             return
+        try:                                                      # 离线称号：只加 rep.fame（整卡胶囊 / 皮肤），出错照发默认卡
+            rep.fame = await loop.run_in_executor(self.work_pool, self.fetch_titles, rep)
+        except Exception:
+            log.warning("对局 %s 取离线称号出错", rep.game_id, exc_info=True)
         remake = bool((getattr(rep, "score8", None) or {}).get("remake"))
         match_ms = match_end_ms(ready.match)
         for gid, vr in sorted((ready.vr_seen or {}).items()):

@@ -13,8 +13,9 @@
 斗魂里第一个绑定者 `me = True`（小队划分 `postgame.squad` 靠它）。
 
 **降级（客户端独有、这里拿不到的）**：
-- 名人堂 / 成就 / 本局首次解锁（`unlocked`、`new_hidden`、`hof_found`）、SS币、押注、单挑、名人堂称号（fame）、
+- 名人堂 / 成就 / 本局首次解锁（`unlocked`、`new_hidden`、`hof_found`）、SS币、押注、单挑、
   房间成员（peers）、本局放歌秒数——都在用户自己电脑上，云端没有 → 战报里没有成就按钮内容 / 押注段落。
+- 名人堂称号（fame）：2.5.0 起由 `main.CloudBot.fetch_titles` 从中转取本队绑定者装备的（离线称号），不在这里。
 - 只给"我"的称号（titles 里 `p.me` 才判的那些）：云端没有"我"，不发。
 - 对局平均段位（rep.avg_rank，客户端读 LCU ranked-stats）：要 10 次 league-v4 请求，云端不查 → 整卡上没有段位那一行。
 - 评分期望修正（adjust：OP.GG 缓存 + 本机校准）：不用，按默认基线评分。
