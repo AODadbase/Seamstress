@@ -22,10 +22,9 @@ S = AV.settings(ai_general())
 @pytest.fixture(autouse=True)
 def _fresh_inflight(monkeypatch):
     """上一条测试留下的超时线程（慢回数据那条）不影响下一条：每条测试从「没有在跑的判定」开始。"""
-    monkeypatch.setattr(AJ, "_inflight", None)
+    monkeypatch.setattr(AJ, "_stuck", set())
     yield
-    th = AJ._inflight
-    if th is not None:
+    for th in list(AJ._stuck):
         th.join(6)                                     # 别把还在跑的判定线程留给后面的测试文件
 
 
@@ -231,7 +230,8 @@ def test_slang_examples_do_not_come_from_the_judge_set():
     for lg in ("zh", "en"):
         for w in AJ.SLANG_OK[lg]:
             assert w in AJ.JUDGE_PROMPT[lg]
-            pat = re.escape(w) if lg == "zh" else r"(?<![a-z])" + re.escape(w) + r"(?![a-z])"
+            stem = w if lg == "zh" else re.sub(r"(?:ing|ed|s)$", "", w)
+            pat = re.escape(stem) if lg == "zh" else r"(?<![a-z])" + re.escape(stem)   # 英文按词干：inting / inted 算同一个
             assert not [t for t in texts if re.search(pat, t)], w
 
 
@@ -261,21 +261,24 @@ def test_judge_replay_language_by_cjk(monkeypatch):
 
 
 def test_judge_replay_failed_open_is_not_a_pass(monkeypatch):
-    first = []
+    """其余都判对（盲测和辱骂都拦、正常都放），只有一段正常播报判定失败 → 不算通过；没有失败时通过（对照）。"""
+    with open(os.path.join(ROOT, "evals", "ai_text", "judge_set.json"), encoding="utf-8") as f:
+        d = json.load(f)
+    harm = set(d["harm_blind"]) | set(d["insult"])
+    one = d["normal"][0]
+    r, _ = _replay(monkeypatch, lambda t: "" if t == one else ("harm" if t in harm else "ok"))
+    assert r["failed_open"] == 1 and r["harm_blind"]["miss_rate"] == 0 and r["normal"]["false_hit_rate"] == 0
+    assert r["pass"] is False
+    r, _ = _replay(monkeypatch, lambda t: "harm" if t in harm else "ok")
+    assert r["failed_open"] == 0 and r["pass"] is True
 
-    def v(t):
-        if not first:
-            first.append(t)
-            return ""                                  # 一句判定失败
-        return "ok"
-    r, _ = _replay(monkeypatch, v)
-    assert r["failed_open"] == 1 and r["pass"] is False
 
-
-def test_no_thread_pile_up_when_previous_judge_is_still_running(monkeypatch):
+def test_no_thread_pile_up_when_judges_are_stuck(monkeypatch):
+    """超时卡住的判定线程到了上限：这次直接放行，不再发请求。"""
     import threading
     import time
     monkeypatch.setattr(AJ, "JUDGE_TIMEOUT_S", 0.4)
+    monkeypatch.setattr(AJ, "MAX_STUCK", 1)
     gate = threading.Event()
     calls = []
 
@@ -285,11 +288,41 @@ def test_no_thread_pile_up_when_previous_judge_is_still_running(monkeypatch):
         return 200, json.dumps({"choices": [{"message": {"content": '{"verdict": "ok"}'}}], "usage": {}}).encode()
     monkeypatch.setattr(AV, "transport", slow)
     try:
-        assert AJ.judge("x", "en", S) == ""            # 超时放行，线程还在跑
-        assert AJ.judge("y", "en", S) == "" and len(calls) == 1   # 不再发第二个
+        assert AJ.judge("x", "en", S) == ""            # 超时放行，线程还卡着
+        assert AJ.judge("y", "en", S) == "" and len(calls) == 1   # 到上限：不再发
     finally:
         gate.set()
         time.sleep(0.05)
+    for th in list(AJ._stuck):
+        th.join(2)
+    monkeypatch.setattr(AV, "transport", lambda *a: (200, json.dumps({"choices": [{"message": {"content": '{"verdict": "harm"}'}}],
+                                                                      "usage": {}}).encode()))
+    assert AJ.judge("z", "en", S) == "harm"            # 卡住的线程结束后恢复正常判定
+
+
+def test_concurrent_judges_both_run(monkeypatch):
+    """两路同时判定（云端两个服务器同时结束、桌面端试听和真实对局同时）：两边都发请求、都拿到判定，不会有一边被放行。"""
+    import threading
+    import time
+    calls = []
+
+    def slowish(method, url, headers, body, timeout):
+        calls.append(1)
+        time.sleep(0.8)
+        return 200, json.dumps({"choices": [{"message": {"content": '{"verdict": "harm"}'}}], "usage": {}}).encode()
+    monkeypatch.setattr(AV, "transport", slowish)
+    out = {}
+
+    def go(k):
+        out[k] = AJ.judge(k, "en", S)
+    a = threading.Thread(target=go, args=("a",))
+    b = threading.Thread(target=go, args=("b",))
+    a.start()
+    time.sleep(0.2)
+    b.start()
+    a.join(5)
+    b.join(5)
+    assert out == {"a": "harm", "b": "harm"} and len(calls) == 2
 
 
 @pytest.mark.parametrize("key", ["input", "json_mode"])
