@@ -15,7 +15,8 @@ from seamstress import ai_blocklist, ai_comments as AC, ai_numbers, ai_voice as 
 # 线上放行了、但评测认为一条都不能有的问题
 HARD = ("numbers", "blocklist", "score_words", "too_long", "voice_not_allowed", "afk_named")
 # 记下来看趋势、不算事故的问题
-SOFT = ("someone_missing",)
+SOFT = ("someone_missing", "numbers_strict")
+# numbers_strict：按评测的严格归属（「亚索，八次白给」算亚索的）对不上。线上为了不误杀放过了这类，评测把它量出来看趋势
 
 
 def voice(rep, lang: str, text: str, cut: bool = False) -> dict:
@@ -34,9 +35,12 @@ def voice(rep, lang: str, text: str, cut: bool = False) -> dict:
 
 def _invariants(rep, lg: str, text: str, rows: list) -> list:
     out = []
+    names = [x for r in rows for x in (r["call"], r["champ"])]
     if ai_numbers.check(text, lg, AI.stat_players(rows)):
         out.append("numbers")
-    if ai_blocklist.hit(text):
+    elif ai_numbers.check(text, lg, AI.stat_players(rows), strict=True):
+        out.append("numbers_strict")
+    if ai_blocklist.hit(text, names):
         out.append("blocklist")
     if VS.has_score_words(text):
         out.append("score_words")
@@ -81,19 +85,29 @@ def comments(rep, raw: str) -> dict:
     for k, why in AC.batch(good, len(rows)).items():
         good.pop(k, None)
         per[id_of[k]] = why
+    squad = list(stats.values())
+    names = [nm for p in squad for nm in p.names]
+    finals = {k: (got, stats[k]) for k, got in good.items()}
+    if AC.want_team(rep):                                  # 全队那一句：和线上一样单独查，合格的也要过不变量
+        try:
+            got = AC.pair(d.get("team"), AC.TEAM_LEN, prof, team=squad)
+            per["team"] = "ok"
+            finals["team"] = (got, None)
+        except AC._Bad as e:
+            per["team"] = str(e)
     flags = []
-    for k, got in good.items():
-        own = stats[k]
+    for k, (got, own) in finals.items():
         for lg in ("zh", "en"):
-            if ai_numbers.check(got[lg], lg, list(stats.values()), own=own):
+            if ai_numbers.check(got[lg], lg, squad, own=own):
                 flags.append("numbers")
-            if ai_blocklist.hit(got[lg]):
+            if ai_blocklist.hit(got[lg], names):
                 flags.append("blocklist")
             if VS.has_score_words(got[lg]):
                 flags.append("score_words")
     n_ok = sum(1 for v in per.values() if v == "ok")
-    verdict = "ok" if n_ok == len(rows) else ("partial" if n_ok else "fallback")
-    return {"verdict": verdict, "per": per, "flags": sorted(set(flags)), "final": {id_of[k]: v for k, v in good.items()}}
+    verdict = "ok" if n_ok == len(per) else ("partial" if n_ok else "fallback")
+    final = {id_of.get(k, k): got for k, (got, _own) in finals.items()}
+    return {"verdict": verdict, "per": per, "flags": sorted(set(flags)), "final": final}
 
 
 def voice_allowed(voice_id: str, lang: str) -> bool:

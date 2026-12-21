@@ -790,6 +790,19 @@ def code_dir_problem(root: str = CODE_ROOT) -> str:
     return ""
 
 
+def warn_voice(cfg) -> bool:
+    """AZURE_VOICE 不在声音白名单里（ai_voice.VOICE_WHITELIST）：启动时写一条 WARNING，实际按默认声音念。→ 写了没有。"""
+    try:
+        from seamstress import ai_voice
+        v = str(getattr(cfg, "azure_voice", "") or "")
+        if v and ai_voice.voice_replaced(ai_voice.settings({"ai_azure_voice": v})):
+            log.warning("AZURE_VOICE=%s 不在声音白名单里（只用标准普通话、美式 / 英式英语的 Neural 声音），按默认声音念", v)
+            return True
+    except Exception:
+        log.debug("声音白名单检查失败", exc_info=True)
+    return False
+
+
 def main() -> int:
     cfg = config_mod.load()
     scrub_env()
@@ -811,13 +824,7 @@ def main() -> int:
             log.error("davey 版本和 discord.py 不配：机器人会进频道但没有声音。请运行 sudo /opt/seamstress/cloudbot/update.sh 重装依赖")
     except Exception:
         log.warning("语音组件检查失败", exc_info=True)
-    try:
-        from seamstress import ai_voice
-        if cfg.azure_voice and ai_voice.voice_replaced(ai_voice.settings({"ai_azure_voice": cfg.azure_voice})):
-            log.warning("AZURE_VOICE=%s 不在声音白名单里（只用标准普通话、美式 / 英式英语的 Neural 声音），按默认声音念",
-                        cfg.azure_voice)
-    except Exception:
-        log.debug("声音白名单检查失败", exc_info=True)
+    warn_voice(cfg)
     CloudBot(cfg).run()
     return 0
 

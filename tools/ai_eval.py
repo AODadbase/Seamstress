@@ -69,8 +69,17 @@ def rendered_prompts() -> dict:
 def fingerprint() -> str:
     """模型看到的东西 + 怎么调用：题库每一题实际拼出来的提示词，加模型和参数。
     改提示词模板、示范、拼法、称号 / 短评的写法 → 提示词变 → 指纹变；只改注释、日志、检查器 → 不变（reviewer 第 1 轮）。
-    门禁（tests/test_ai_eval_gate.py）要求 BASELINE 记的指纹和它一样。"""
-    blob = json.dumps({"prompts": rendered_prompts(), "params": MODEL_PARAMS()}, ensure_ascii=False, sort_keys=True, default=str)
+    门禁（tests/test_ai_eval_gate.py）要求 BASELINE 记的指纹和它一样。
+    算的时候不用英雄目录（同一进程里别的代码装过目录，英文英雄名的念法会变；reviewer 第 2 轮），算完恢复。"""
+    from seamstress import ach_hidden
+    saved = ach_hidden._CFG.get("champs")
+    ach_hidden._CFG["champs"] = None
+    _REPS.clear()
+    try:
+        blob = json.dumps({"prompts": rendered_prompts(), "params": MODEL_PARAMS()}, ensure_ascii=False, sort_keys=True, default=str)
+    finally:
+        ach_hidden._CFG["champs"] = saved
+        _REPS.clear()
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:12]
 
 

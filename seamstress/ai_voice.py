@@ -135,16 +135,24 @@ def tts_ready(s: dict) -> bool:
     return bool(s.get("az_key") and s.get("region"))
 
 
+_WL_CANON = {v.lower(): v for vs in VOICE_WHITELIST.values() for v in vs}
+
+
+def canon_voice(voice_id: str) -> str:
+    """白名单里的写法（大小写不敏感：en-us-andrewneural → en-US-AndrewNeural）；不在白名单 → ""。"""
+    return _WL_CANON.get(str(voice_id or "").strip().lower(), "")
+
+
 def allowed_voice(voice_id: str) -> bool:
-    """在不在声音白名单里（哪门语言都算）。"""
-    return any(voice_id in vs for vs in VOICE_WHITELIST.values())
+    """在不在声音白名单里（哪门语言都算，大小写不敏感）。"""
+    return bool(canon_voice(voice_id))
 
 
 def voice_for(s: dict, lang: str) -> str:
     """Azure 声音：设置里选的（和台词同一语言、而且在白名单里）→ 否则这门语言的默认声音。"""
     lg = "zh" if str(lang).startswith("zh") else "en"
-    v = s.get("voice") or ""
-    if v and tts.lang_group(v[:5]) == lg and v in VOICE_WHITELIST[lg]:
+    v = canon_voice(s.get("voice") or "")
+    if v and v in VOICE_WHITELIST[lg]:
         return v
     return DEFAULT_VOICES[lg]
 
@@ -293,7 +301,7 @@ def azure_voices(s: dict, deadline: float | None = None) -> list:
         out = []
         for r in rows if isinstance(rows, list) else []:
             sid, loc = str(r.get("ShortName") or ""), str(r.get("Locale") or "")
-            if not VOICE_RE.match(sid) or tts.lang_group(loc) not in ("zh", "en") or not allowed_voice(sid):
+            if not VOICE_RE.match(sid) or tts.lang_group(loc) not in ("zh", "en") or canon_voice(sid) != sid:
                 continue
             out.append({"id": sid, "name": str(r.get("LocalName") or r.get("DisplayName") or sid), "lang": loc,
                         "gender": str(r.get("Gender") or "")})

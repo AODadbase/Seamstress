@@ -378,3 +378,71 @@ def test_fingerprint_is_stable_and_sensitive(monkeypatch):
     monkeypatch.undo()
     monkeypatch.setitem(AI.PERSONA, "zh", AI.PERSONA["zh"] + "。")
     assert E.fingerprint() != a
+
+
+# ---------------------------------------------------------------- 第 2 轮 reviewer：变异保护
+def test_blocklist_masks_names_that_would_hit():
+    assert BL.hit("Dick Grayson拿了五杀") == "Dick"
+    assert BL.hit("Dick Grayson拿了五杀", ["Dick Grayson"]) == ""
+    assert BL.hit("傻B玩家躺赢", ["傻B玩家"]) == ""
+
+
+def test_clean_masks_player_names_for_the_blocklist():
+    text = "这局赢得很轻松。Dick Grayson的金克丝打满全场，盲僧满地图跑，亚索在后面收人头，锤石扛着。"
+    assert AI.clean(text, "zh", names=["Dick Grayson", "金克丝", "盲僧", "亚索", "锤石"])
+
+
+@pytest.mark.parametrize("t", ["今日你拿了五杀", "吉他妈的弦断了", "冲进去死了三次", "Asbestos", "sbagliato"])
+def test_blocklist_round2_spares(t):
+    assert BL.hit(t) == ""
+
+
+@pytest.mark.parametrize("t", ["去死了算了", "你死去吧", "日你妈", "TMD", "nmsl", "你是低能", "asshat", "他妈的"])
+def test_blocklist_round2_hits(t):
+    assert BL.hit(t)
+
+
+def test_eval_checks_the_team_line_of_comments():
+    rep = E.rep_of("stomped_loss", "zh")
+    assert __import__("seamstress.ai_comments", fromlist=["x"]).want_team(rep)
+    ps = C.eligible(rep)
+    base = {f"p{i + 1}": {"zh": "这局打得挺累", "en": "Long game."} for i in range(len(ps))}
+    bad = dict(base, team={"zh": "死了九十九次，散了吧", "en": "Ninety-nine deaths. Go home."})
+    assert CK.comments(rep, json.dumps(bad, ensure_ascii=False))["per"]["team"] == "numbers"
+
+
+def test_eval_flags_strict_number_misattribution():
+    rep = E.rep_of("blowout_win", "zh")
+    # 墨菲特 5/1/9，亚索 6/1/14：「墨菲特，十四个助攻」线上放过（亚索有 14），评测记 numbers_strict
+    text = "这局赢得没悬念。墨菲特，十四个助攻，到处都是他；亚索跟着收人头。盲僧满地图跑，金克丝躺着也赢了，锤石一次没死。"
+    r = CK.voice(rep, "zh", text)
+    assert r["verdict"] == "ok" and "numbers_strict" in r["flags"]
+
+
+def test_live_over_the_cap_creates_no_directory(tmp_path, monkeypatch):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-" + "x" * 30)
+    monkeypatch.setattr(E, "RUNS_DIR", str(tmp_path / "runs"))
+    with pytest.raises(SystemExit):
+        E.live(50, "", 10, False, 0)
+    assert not (tmp_path / "runs").exists()
+
+
+def test_whitelist_is_case_insensitive():
+    assert AI.voice_for(AI.settings({"ai_azure_voice": "zh-CN-YunjianNeural".lower()}), "zh") == "zh-CN-YunjianNeural"
+    assert not AI.voice_replaced(AI.settings({"ai_azure_voice": "en-us-andrewneural"}))
+
+
+def test_cloudbot_warns_about_a_voice_outside_the_whitelist(caplog):
+    import types
+    from cloudbot import main as CB
+    assert CB.warn_voice(types.SimpleNamespace(azure_voice="zh-CN-XiaoxiaoMultilingualNeural"))
+    assert "不在声音白名单" in caplog.text
+    assert not CB.warn_voice(types.SimpleNamespace(azure_voice="zh-CN-XiaoxiaoNeural"))
+    assert not CB.warn_voice(types.SimpleNamespace(azure_voice=""))
+
+
+def test_fingerprint_does_not_depend_on_the_champion_catalog(monkeypatch):
+    from seamstress import ach_hidden
+    a = E.fingerprint()
+    monkeypatch.setitem(ach_hidden._CFG, "champs", object())
+    assert E.fingerprint() == a

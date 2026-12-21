@@ -245,3 +245,67 @@ def test_masking_names_matters():
     sq = [P(["七杀", "金克丝"], 12, 4, 2), P(["亚索"], 3, 9, 4)]
     assert N.check("七杀十二个头。", "zh", sq) == []
     assert N.check("七杀十个头。", "zh", sq)
+
+
+# ---------------------------------------------------------------- 第 2 轮 reviewer / 盲测：每条保护配一个反例（阵容里没人有那个数）
+LINE = [P(["金克丝"], 12, 2, 8), P(["亚索"], 3, 9, 4), P(["锤石"], 1, 5, 13), P(["盲僧"], 6, 4, 2)]
+
+
+def test_nickname_between_name_and_number_is_not_attributed():
+    """「金克丝旁边的托儿索九次白给」：九次是亚索（托儿索）的，不能按金克丝核对（变异：vague 恒为 False，这里要红）。"""
+    assert N.check("金克丝旁边的托儿索九次白给。", "zh", LINE) == []
+    assert N.check("金克丝旁边的托儿索十次白给。", "zh", LINE)          # 全队没人死十次：照拦
+    assert N.check("Jinx's buddy Yas died nine times.", "en", [P(["Jinx"], 12, 2, 8), P(["Yasuo"], 3, 9, 4)]) == []
+
+
+def test_name_after_the_number_is_not_attributed():
+    """「十三个助攻全送给了亚索」：亚索在数后面，是收礼的人（变异：去掉 not after，这里要红）。"""
+    assert N.check("十三个助攻全送给了亚索。", "zh", LINE) == []
+
+
+def test_team_total_is_accepted_when_unattributed():
+    """没点到人的小句：全队合计也算对（全队死 9+2+5+4=20；变异：去掉按合计核对，这里要红）。"""
+    assert N.check("这把死了二十次。", "zh", LINE) == []
+    assert N.check("这把死了二十一次。", "zh", LINE)
+
+
+def test_no_kill_was_safe_is_not_zero_kills():
+    sq = [P(["Jinx"], 12, 2, 8), P(["Yasuo"], 3, 9, 4)]
+    assert N.check("No kill was safe around Yasuo.", "en", sq) == []
+    assert N.check("Yasuo had no kills.", "en", sq)
+
+
+@pytest.mark.parametrize("t", ["Lee Sin died four times without a single assist.", "Lee Sin died four times without one assist.",
+                               "Lee Sin didn't get a single kill.", "Twelve deaths, not one kill. That's Lee Sin.",
+                               "Lee Sin didn't touch a single kill."])
+def test_english_negated_single_is_zero(t):
+    sq = [P(["Lee Sin"], 0, 4, 0), P(["Yasuo"], 2, 12, 1)]
+    assert N.check(t, "en", sq) == [], N.extract(t, "en")
+
+
+def test_bei_only_flips_with_a_take_verb():
+    sq = [P(["金克丝"], 12, 2, 8), P(["盲僧"], 6, 4, 2), P(["亚索"], 3, 9, 4)]
+    assert N.check("被金克丝保着的盲僧六个头。", "zh", sq) == []
+    assert N.check("盲僧被对面拿了四个头。", "zh", sq) == []
+    assert N.check("盲僧被对面拿了五个头。", "zh", sq)
+    assert N.check("全队三十一个头，对面就拿了十五个。", "zh", sq) == []      # 对面拿了 = 我们全队死了 2+4+9
+
+
+def test_upper_bound_phrases_are_skipped():
+    assert N.check("盲僧二十杀都不到。", "zh", LINE) == []
+    assert N.check("金克丝十个头以上。", "zh", LINE) == []
+
+
+def test_went_k_and_d():
+    sq = [P(["Malphite"], 0, 13, 2), P(["Jinx"], 3, 6, 9)]
+    assert N.check("Malphite went 0 and 13.", "en", sq) == []
+    assert N.check("Jinx went 3-6.", "en", sq) == []
+    assert N.check("Malphite went 0 and 12.", "en", sq)
+
+
+def test_strict_mode_carries_the_name_across_a_comma():
+    """评测用的严格归属：「亚索，八次白给」按亚索核对；线上（不 strict）放过（盲僧死了 8 次）。"""
+    sq = [P(["亚索"], 3, 3, 4), P(["盲僧"], 6, 8, 2)]
+    assert N.check("亚索，八次白给，这把有点难。", "zh", sq) == []
+    assert N.check("亚索，八次白给，这把有点难。", "zh", sq, strict=True)
+    assert N.check("亚索，三次白给，这把有点难。", "zh", sq, strict=True) == []
