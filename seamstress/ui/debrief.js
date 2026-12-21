@@ -1127,7 +1127,7 @@ function buildMate(b, M, m) {
     }
   }
   for (const id of (m.titles || {}).hidden || []) { const hb = R().hiddenBadge(id, {me: m.me}, 20); const l = h('div', 'ln'); l.append(hb.el, h('span', 'tn', hb.lab), h('small', 'muted', t('db_hidden'))); tbox.append(l); }
-  for (const id of (m.titles || {}).party || []) { const nm = R().names.party(id); if (!nm) continue; const l = h('div', 'ln'); l.append(R().ribbon(nm, {h: 20, mine: true}), h('small', 'muted', t('db_party_title'))); tbox.append(l); }
+  for (const id of (m.titles || {}).party || []) { const nm = R().names.party(id); if (!nm) continue; const l = h('div', 'ln'); l.append(R().tag(nm, {h: 20}), h('small', 'muted', t('db_party_title'))); tbox.append(l); }
   if (!tbox.firstChild) tbox.append(h('span', 'db-note', t('db_no_title')));
   sec('db_sec_title', tbox);
   // SS币：余额前后（未公开时只写本局 delta）

@@ -3,7 +3,7 @@
 // TFX.mount(host, id, opt) 按 ui/tfx_map.js 的一条参数建特效层（底布渐变 + 名字区遮罩、边、家族演员、光、粒子、针），
 //   几何按宿主的实际尺寸参数化（参考实现是固定 520 × 80）。mount 永远先 finish 旧动画、去掉 .tfx-play（T10：播放中换称号直接到新静态）。
 // TFX.play(host, trigger) 只播一次：加 .tfx-play，全部动画结束后去掉 → 回到静态标志样式（= 最后一帧）。没有任何 infinite、rAF 循环。
-//   trigger = 'equip'：由缎带那一端起针、走向名字（gate U0 r3.2 Improver 改进 1），并在缎带蝴蝶结上亮一次雾环；
+//   trigger = 'equip'：由缎带那一端起针、走向名字（gate U0 r3.2 Improver 改进 1），并在缎带「我的」竖线（.rc-mk）上亮一次雾环；
 //   'first'：首次出现，从名字区边缘往外展开，不出雾环（雾环 = 生效）；'hover'：悬停重播（T11：fine pointer、full、300ms 意图、每次进页最多 1 次）。
 // 档位只问 MO.level()：lite = 静态标志样式 opacity 0→1 --d-lite；off = 直接静态。时长全部来自 token（--d-seam / --d-hero / --d-tfx-prism）。
 // 一形一义（G.5）：特效里不画 --gwen 平针虚线、粉笔虚线、--silver 缝圈、锁定横线、蕾丝外缘、纽扣孔、粉色线结、十字绣、别针。
@@ -518,7 +518,7 @@ function play(host, trigger = 'first') {
   if (trigger === 'fade') host.classList.add('tfx-fadeonly');
   const anims = host.getAnimations({subtree: true}).filter(an => an.animationName && /^tfx-/.test(an.animationName));
   if (trigger === 'equip' && lv === 'full' && W.MO && MO.mistRing && host._tfx.opt.bow) {
-    // 雾环 = 生效：只在装备那一刻，套在缎带左端的蝴蝶结上（三档都有，§6a.1 第 6 条），在主动作 62% 处
+    // 雾环 = 生效：只在装备那一刻，套在缎带左侧的「我的」竖线（.rc-mk）上（三档都有，§6a.1 第 6 条），在主动作 62% 处
     const bow = host._tfx.opt.bow(); const d = durOf(host);
     if (bow) MO.wait(d * .62).then(() => { if (host._tfxPlaying && bow.isConnected) MO.mistRing(bow); });
   }

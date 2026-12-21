@@ -151,7 +151,7 @@ function preview(id, opener) {
 }
 
 // ---------------------------------------------------------------- 缎带（成员卡 / 抽屉 / 单挑卡共用；回顾页的 RECAP.ribbon 是同一块布）
-// state：active / contested / challenging / lost；mine = 我的（左端蝴蝶结）；chalk = 未解锁（粉笔缎带）
+// state：active / contested / challenging / lost；mine = 我的（缎带面左侧 --gwen-hi 竖线 .rc-mk）；chalk = 未解锁（粉笔缎带）
 const RO = W.ResizeObserver ? new ResizeObserver(es => es.forEach(e => drawFrame(e.target))) : null;
 function ribbon(id, o = {}) {
   const c = cat(id), name = o.name || nameOf(id), st = o.state || 'active';
@@ -233,7 +233,7 @@ function onMembers(mems, v) {
     if (ACTIVE.has(fm.state) && W.TFX) hang.push([row, m, fm]); else if (row._tfx) TFX.mount(row, null);
   });
   hang.forEach(([row, m, fm]) => {
-    const opt = {bow: () => row.querySelector('.pt-rb .rc-bow')};
+    const opt = {bow: () => row.querySelector('.pt-rb .rc-mk')};
     if ((!row._tfx || row._tfx.id !== fm.id) && !row._tfxPlaying) { TFX.mount(row, fm.id, opt); TFX.bindHover(row); }
     const key = (m.pid || row.dataset.key) + ':' + fm.id;
     if (visible() && !F.played.has(key)) {
@@ -383,7 +383,7 @@ function appear(c) {
 }
 // 单挑结算（分镜 §5.2，≤ 1200ms；plan C.7 单挑赢币）：
 // 0 结果行缝上（--d-cloth）→ 200 圣洁剪 24px 剪断输家缎带的线（--d-ring-sm），缎带断开、删除线从左画到右 → 480 剪下来的那段线由针领路沿弧线
-// 缝向赢家缎带（threadTo，--d-flight --ease-sew）→ 840 赢家缎带缝一圈（#3 --d-ring-sm）+ 雾环套在赢家蝴蝶结上（次要，--d-mist）
+// 缝向赢家缎带（threadTo，--d-flight --ease-sew）→ 840 赢家缎带缝一圈（#3 --d-ring-sm）+ 雾环套在赢家缎带的「我的」竖线上（次要，--d-mist）
 // → 1200 奖池那枚 28px 币沿弧线飞到赢家头像（--d-flight）→ 赢家头像圈被线缝一圈（--d-ring-sm）。最后一帧 = 静态。
 function playDuelSettle(c, d, v) {
   const lv = lvl(), dd = D(), ec = EC();
@@ -403,7 +403,7 @@ function playDuelSettle(c, d, v) {
     MO.wait(T0).then(() => snip(lrb));
   }
   if (lrb && wrb) MO.wait(T0 + dd.ringSm + 0).then(() => thread(lrb, wrb, dd.flight - 60));
-  if (wrb) MO.wait(T0 + dd.ringSm + dd.flight - 60 + 0).then(() => { sewRing(wrb.querySelector('.rc-rib'), {dur: dd.ringSm, color: wrb.classList.contains('mine') ? 'var(--gwen)' : 'var(--silver)', keep: false}); const bow = wrb.querySelector('.rc-bow'); if (bow) MO.mistRing(bow); });
+  if (wrb) MO.wait(T0 + dd.ringSm + dd.flight - 60 + 0).then(() => { sewRing(wrb.querySelector('.rc-rib'), {dur: dd.ringSm, color: wrb.classList.contains('mine') ? 'var(--gwen)' : 'var(--silver)', keep: false}); const bow = wrb.querySelector('.rc-mk'); if (bow) MO.mistRing(bow); });
   const potEl = c.querySelector('.fm-pot .coin'), av = win && win.querySelector('.pt-av');
   // "已发放"等币飞到赢家之后再淡进来（gate U6 小瑕疵 ③：0ms 就写着"已发放"，飞币要到 ~1.2s）
   const paid = c.querySelector('.fm-pot.paid small');
@@ -1360,10 +1360,9 @@ css.textContent = `
 .fm-frame.chalk rect{stroke:var(--chalk);stroke-width:1.3;stroke-dasharray:.1 3;stroke-linecap:round}
 .fm-tag{flex:none;font-size:var(--fs-xs);line-height:1;padding:3px 6px;border-radius:var(--r-sm);color:var(--muted);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--chalk) 70%,transparent);background:var(--surface-3)}
 .fm-rb.s-lost .rc-rib .f{opacity:.62}
-.fm-rb.s-lost .rc-rib .rc-bow{opacity:.62}
 .fm-strike{position:absolute;left:6px;right:14px;top:calc((var(--rh) - 3px) / 2 - .5px);height:1.2px;background:var(--text-2);transform-origin:0 50%;z-index:2;pointer-events:none}
-.fm-rb.mine .fm-strike{left:14px}
-.fm-rb.chalk .rc-rib .f{background:transparent;box-shadow:none;color:var(--muted);background-image:none}
+.fm-rb.mine .fm-strike{left:10px}
+.fm-rb.chalk .rc-rib .f{background:transparent;border-color:transparent;color:var(--muted);background-image:none}
 .fm-rb.chalk .rc-rib::before{background:transparent;box-shadow:none}
 .fm-rb.chalk .rc-rib::after{display:none}
 /* ---- 单挑卡（E.11；分镜 §5.2） ---- */

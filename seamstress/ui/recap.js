@@ -221,17 +221,26 @@ function bow(s = .5) {
   sv('rect', {x: -2.6, y: -3, width: 5.2, height: 5.6, rx: 1.8, class: 'f'}, e);
   return e;
 }
-// 称号缎带（G.5；Amendment 7 / gate U2 第 3 条第 6 项）：阳面 --gwen-lo，折回的阴面 --bow，燕尾剪口，--silver-lo 描边，
-// 靠里一道 --mist 60% 缝线（页脚 22px 版；表格里 16px 版不缝，1x 下会压字）；我的那条左端打蝴蝶结；静态家族样式（金档金描边、棱彩档静止薄膜）。回顾页不播启动特效。
-// U7（gate U2 N2）：蝴蝶结整体挂在缎带面左侧外面、留 2px 缝，不再压字；.mine 的左内距 = 蝴蝶结宽 + 2。o.h = 自定高度（组队战报 20px 小缎带）。
-const BOW_S = rh => +(rh * .0345).toFixed(3);                     // 22px → .76，20px → .69，16px → .55
+// 两种称号两种形状（George 2026-12-21「蝴蝶结蓝色不好看，改掉」+ PM 组合方案）：
+//   对局称号（每局按队内排名发、组排称号）= 平签 tag()：中性底 + 细描边，不分「我的」——组排称号属于整队，记分板上的已有「你」；
+//   名人堂称号（能买能穿）= 燕尾缎带 ribbon()：--gwen 色系的面、燕尾剪口；档位靠描边（白银 --line-strong / 黄金 --gold / 棱彩底边一道棱彩膜）。
+//   「我的」= 缎带面左侧一道 2px --gwen-hi 竖线（.rc-mk）；不再打蝴蝶结，不再缝平针虚线。o.h = 自定高度（组队战报 20px 小缎带）。
+//   颜色全部走 token：墨白下 --gwen 是白金，格温 / 蓝白各随主题。
 function ribbon(text, o = {}) {
   const rh = o.h || (o.small ? 16 : 22);
   const e = h(o.button ? 'button' : 'span', 'rc-rib' + (o.small ? ' sm' : '') + (o.mine ? ' mine' : '') + (o.rarity ? ' r-' + o.rarity : ''));
+  if (o.h) e.style.setProperty('--rh', rh + 'px');
+  if (o.button) e.type = 'button';
+  const f = h('span', 'f', text);
+  if (o.mine) f.prepend(h('i', 'rc-mk'));
+  e.append(f);
+  e.title = text;
+  return e;
+}
+function tag(text, o = {}) {
+  const e = h(o.button ? 'button' : 'span', 'rc-tag' + (o.small ? ' sm' : ''), text);
   if (o.h) e.style.setProperty('--rh', o.h + 'px');
   if (o.button) e.type = 'button';
-  if (o.mine) { const b = bow(BOW_S(rh)); e.style.setProperty('--bw', b.getAttribute('width') + 'px'); e.append(b); }
-  e.append(h('span', 'f', text));
   e.title = text;
   return e;
 }
@@ -726,7 +735,7 @@ function scoreboard(el, game, o = {}) {
           const sub = h('span', 'sub');
           const tn = names.title(p.title);
           sub.append(h('span', 'ch', names.champ(p)));
-          if (tn) sub.append(ribbon(tn, {small: true, mine: !!p.me}));                             // 称号 = 缎带（G.5），我的打蝴蝶结
+          if (tn) sub.append(tag(tn, {small: true}));                                              // 对局称号 = 平签（「你」已在名字旁）
           if ((p.hidden || []).length) sub.append(hiddenBadges(p));
           x.append(top, sub); r.append(x);
         } else if (c === 'kda') {
@@ -802,9 +811,9 @@ function footer(game) {
   if (pt.length) {
     const d = h('div', 'rc-fs'); d.append(h('span', 'k', tr('rc_party_titles')));
     const v = h('span', 'v');
-    pt.forEach(([id, n]) => {                                                                // 组队称号属于整队（含我）→ 缎带 + 蝴蝶结
-      if (typeof RECAP.onTitle === 'function') { const b = ribbon(n, {mine: true, button: true}); b.onclick = () => RECAP.onTitle(id); v.append(b); }
-      else v.append(ribbon(n, {mine: true}));
+    pt.forEach(([id, n]) => {                                                                // 组排称号属于整队 → 平签，不标「我的」
+      if (typeof RECAP.onTitle === 'function') { const b = tag(n, {button: true}); b.onclick = () => RECAP.onTitle(id); v.append(b); }
+      else v.append(tag(n));
     });
     d.append(v); parts.push(d); sum.push(tr('rc_sum_party', {n: pt.length}));
   }
@@ -1006,7 +1015,7 @@ function ensureCss() {
 .rc-fold .fh .t{font-size:var(--fs-lg);font-weight:var(--fw-semibold);flex:none}
 .rc-fold .fh .s{color:var(--muted);font-size:var(--fs-md);margin-left:auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
   text-decoration:underline transparent;text-underline-offset:3px;transition:text-decoration-color var(--d-fast) var(--ease-out)}
-.rc-fold .fh .tg{flex:none;display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 6px 0 8px;border:1px solid var(--line-strong);border-radius:var(--r-sm);
+.rc-fold .fh .tg{flex:none;display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 6px 0 8px;border:1px solid var(--line-strong);border-radius:calc(var(--r-sm) - 3px);
   font-size:var(--fs-xs);color:var(--text-2);transition:border-color var(--d-fast) var(--ease-out),color var(--d-fast) var(--ease-out)}
 :lang(en) .rc-fold .fh .tg,:lang(es) .rc-fold .fh .tg{text-transform:uppercase;letter-spacing:.06em}
 .rc-fold .fh .chev{display:block;transition:transform var(--d-fast) var(--ease-out)}
@@ -1092,7 +1101,7 @@ function ensureCss() {
 .rc-crown.lose .cr{fill:none;stroke:var(--silver)}
 .rc-sb .sub{display:flex;align-items:center;gap:8px;min-width:0;font-size:var(--fs-xs);color:var(--muted)}
 .rc-sb .sub .ch{flex:none;max-width:40%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.rc-sb .sub .rc-rib{min-width:0;flex:0 1 auto}
+.rc-sb .sub .rc-rib,.rc-sb .sub .rc-tag{min-width:0;flex:0 1 auto}
 .rc-sb .hids{display:inline-flex;align-items:center;gap:2px;flex:none}
 .rc-sb .hids .more{font-size:var(--fs-xs);color:var(--muted);margin-left:2px;cursor:help}
 .rc-sb .c-dmg{display:grid;grid-template-columns:40px 64px 28px;column-gap:4px;align-items:center;text-align:right}
@@ -1110,38 +1119,39 @@ function ensureCss() {
 .rc-six .c.r8{background:color-mix(in srgb,var(--off) 40%,transparent);color:var(--text-2)}
 .rc-six .c.na{background:none;color:var(--muted)}
 /* 称号缎带（G.5）：阳面 --gwen-lo + --silver-lo 描边；折回的阴面 --bow 带燕尾剪口；≥ 20px 靠里一道 --mist 60% 缝线；我的左端蝴蝶结 */
-.rc-rib{--rh:22px;position:relative;isolation:isolate;display:inline-flex;align-items:flex-start;height:var(--rh);padding:0 12px 0 0;margin:0;border:0;background:none;
+/* 名人堂称号 = 燕尾缎带（George 2026-12-21 改版：去蝴蝶结、去平针虚线、去蓝面）。面 = --gwen 20% 混进实底，字 --text；
+   燕尾 = --gwen 40% 混进 --bg-deep；档位只靠描边：白银 --line-strong / 黄金 --gold / 棱彩 = 底边一道 2px 棱彩膜（材料色，不跟主题）。
+   「我的」= 面左侧一道 2px --gwen-hi 竖线（.rc-mk）。 */
+.rc-rib{--rh:22px;position:relative;isolation:isolate;display:inline-flex;align-items:flex-start;height:var(--rh);padding:0 10px 0 0;margin:0;border:0;background:none;
   font:var(--fs-xs)/1 var(--sans);color:var(--text);vertical-align:middle;flex:none;max-width:100%;box-sizing:border-box;letter-spacing:0;text-transform:none}
-.rc-rib::before{content:"";position:absolute;z-index:-1;right:0;top:3px;bottom:0;width:20px;background:var(--bow);
-  clip-path:polygon(0 0,100% 0,calc(100% - 6px) 50%,100% 100%,0 100%)}
-.rc-rib .f{display:block;min-width:0;height:calc(var(--rh) - 3px);line-height:calc(var(--rh) - 3px);padding:0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
-  background-color:var(--gwen-lo);box-shadow:inset 0 0 0 1px var(--silver-lo),inset -2px 0 0 color-mix(in srgb,var(--gwen) 40%,transparent);
-  background-image:repeating-linear-gradient(90deg,color-mix(in srgb,var(--mist) 60%,transparent) 0 2px,transparent 2px 4px);
-  background-size:calc(100% - 8px) 1px;background-position:4px 2px;background-repeat:no-repeat}
-.rc-rib.sm{--rh:16px;padding-right:9px}.rc-rib.sm::before{width:15px;clip-path:polygon(0 0,100% 0,calc(100% - 5px) 50%,100% 100%,0 100%)}
-.rc-rib.sm .f{padding:0 6px;background-image:none}
-.rc-rib.mine{padding-left:calc(var(--bw) + 2px)}
-.rc-rib .rc-bow{position:absolute;z-index:1;left:0;top:calc((var(--rh) - 3px) / 2);transform:translateY(-42%);overflow:visible}
-.rc-fs .v .rc-rib.mine{margin-left:calc(-2px - var(--bw))}  /* 页脚：缎带面对齐左线，蝴蝶结挂在线外（gate U2 N2） */
-/* U6（plan 594 / gate U0 O5：George 的缎带蝴蝶结配色）：结环 --gwen-hi、折回的里子 --gwen、外轮廓 --bow —— 压在 --gwen-lo 缎带上 ≥ 3.5 : 1，1x 下一眼认出"左端打结 = 我的" */
-.rc-bow .f{fill:var(--gwen-hi);stroke:var(--bow);stroke-width:.7}.rc-bow .b{fill:var(--gwen)}.rc-bow .b.o{stroke:var(--bow);stroke-width:.7}
-/* 档位靠形状（gate U0 r3.2 Improver 改进 2）：白银 = 单轨 --silver-lo 细边；黄金 = 双轨（--gold 外边 + 一道 --gold-hi 40% 内线）；
-   棱彩 = 不透明 --gwen-lo + 上下两道 1px 棱彩膜线 + 燕尾膜线（r3.3 T8：不再是渐变缎带压在渐变横幅上） */
-.rc-rib.r-gold .f{box-shadow:inset 0 0 0 1px var(--gold),inset 0 0 0 2px var(--gwen-lo),inset 0 0 0 3px color-mix(in srgb,var(--gold-hi) 40%,transparent)}
-.rc-rib.r-prism .f{box-shadow:inset 1px 0 0 var(--silver-lo),inset -2px 0 0 color-mix(in srgb,var(--gwen) 40%,transparent);
-  background-image:repeating-linear-gradient(90deg,color-mix(in srgb,var(--mist) 60%,transparent) 0 2px,transparent 2px 4px),
-  linear-gradient(90deg,var(--prism-1),var(--prism-2),var(--prism-3),var(--prism-4),var(--prism-5)),linear-gradient(90deg,var(--prism-1),var(--prism-2),var(--prism-3),var(--prism-4),var(--prism-5));
-  background-size:calc(100% - 8px) 1px,100% 1px,100% 1px;background-position:4px 3px,0 0,0 100%;background-repeat:no-repeat}
-.rc-rib.r-prism.sm .f{background-image:linear-gradient(90deg,var(--prism-1),var(--prism-2),var(--prism-3),var(--prism-4),var(--prism-5)),linear-gradient(90deg,var(--prism-1),var(--prism-2),var(--prism-3),var(--prism-4),var(--prism-5));
-  background-size:100% 1px,100% 1px;background-position:0 0,0 100%}
-.rc-rib.r-prism::before{background:linear-gradient(180deg,var(--prism-1),var(--prism-2),var(--prism-3),var(--prism-4),var(--prism-5))}
-.rc-rib.r-prism::after{content:"";position:absolute;z-index:-1;right:1.4px;top:4px;bottom:1px;width:18px;background:var(--bow);clip-path:polygon(0 0,100% 0,calc(100% - 5.4px) 50%,100% 100%,0 100%)}
-.rc-rib.r-prism.sm::after{width:13px;right:1.2px;clip-path:polygon(0 0,100% 0,calc(100% - 4.5px) 50%,100% 100%,0 100%)}
+.rc-rib::before{content:"";position:absolute;z-index:-1;right:0;top:3px;bottom:0;width:18px;background:color-mix(in srgb,var(--gwen) 40%,var(--bg-deep));
+  clip-path:polygon(0 0,100% 0,calc(100% - 5px) 50%,100% 100%,0 100%)}
+.rc-rib .f{position:relative;display:block;min-width:0;height:calc(var(--rh) - 3px);line-height:calc(var(--rh) - 5px);padding:0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  box-sizing:border-box;background:color-mix(in srgb,var(--gwen) 20%,var(--surface-1-solid));border:1px solid var(--line-strong);color:var(--text)}
+.rc-rib.sm{--rh:16px;padding-right:8px}.rc-rib.sm::before{width:14px;clip-path:polygon(0 0,100% 0,calc(100% - 4px) 50%,100% 100%,0 100%)}
+.rc-rib.sm .f{padding:0 6px}
+.rc-rib.mine .f{padding-left:12px}.rc-rib.sm.mine .f{padding-left:10px}
+.rc-rib .rc-mk{position:absolute;left:4px;top:3px;bottom:3px;width:2px;background:var(--gwen-hi)}
+.rc-rib.sm .rc-mk{left:3px;top:2px;bottom:2px}
+.rc-bow .f{fill:var(--gwen-hi);stroke:var(--bow);stroke-width:.7}.rc-bow .b{fill:var(--gwen)}.rc-bow .b.o{stroke:var(--bow);stroke-width:.7}   /* 只剩名人堂入口图标在用 */
+.rc-rib.r-gold .f{border-color:color-mix(in srgb,var(--gold) 80%,transparent)}
+.rc-rib.r-prism .f{background-image:linear-gradient(90deg,var(--prism-1),var(--prism-2),var(--prism-3),var(--prism-4),var(--prism-5));
+  background-size:100% 2px;background-position:0 100%;background-repeat:no-repeat}
+.rc-rib.sm.r-prism .f{background-size:100% 1px}
 button.rc-rib{cursor:pointer}
-button.rc-rib .f{transition:box-shadow var(--d-fast) var(--ease-out)}
-@media (hover:hover) and (pointer:fine){button.rc-rib:hover .f{box-shadow:inset 0 0 0 1px var(--gwen-hi),inset -2px 0 0 color-mix(in srgb,var(--gwen) 40%,transparent)}}
+button.rc-rib .f{transition:border-color var(--d-fast) var(--ease-out)}
+@media (hover:hover) and (pointer:fine){button.rc-rib:hover .f{border-color:var(--gwen-hi)}}
 button.rc-rib:active{transform:scale(.97)}
 button.rc-rib:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
+/* 对局称号 / 组排称号 = 平签：中性底 + 细描边，不分「我的」 */
+.rc-tag{--rh:22px;display:inline-flex;align-items:center;height:var(--rh);padding:0 9px;margin:0;box-sizing:border-box;max-width:100%;min-width:0;flex:none;vertical-align:middle;
+  font-size:var(--fs-xs);font-family:var(--sans);color:var(--text);background:var(--surface-2);border:1px solid var(--line-strong);border-radius:calc(var(--r-sm) - 3px);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:0;text-transform:none}
+.rc-tag.sm{--rh:16px;padding:0 6px}
+button.rc-tag{cursor:pointer;transition:border-color var(--d-fast) var(--ease-out)}
+@media (hover:hover) and (pointer:fine){button.rc-tag:hover{border-color:var(--gwen-hi)}}
+button.rc-tag:active{transform:scale(.97)}
+button.rc-tag:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
 /* 5 展开行：直接占位（不做高度动画），底纹样板纸 */
 .rc-xw{border-bottom:1px solid var(--line);background:var(--surface-1)}
 .rc-x{display:grid;grid-template-columns:184px 1fr;gap:16px;padding:12px 16px 16px;
@@ -1200,11 +1210,11 @@ button.rc-rib:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
 @container rc (min-width:1000px){ .rc-x .kv.narrow-only{display:none} }
 /* lite：只有 opacity，≤ --d-lite；off：瞬时（gate U1 条件 5：逐组件写） */
 html[data-motion=lite] .rc-fold .fh,html[data-motion=lite] .rc-fold .fh .tg,html[data-motion=lite] .rc-fold .fh .s,html[data-motion=lite] .rc-sb .rc-r,
-html[data-motion=lite] .rc-tsvg .ev,html[data-motion=lite] button.rc-rib .f{transition-duration:var(--d-lite)}
+html[data-motion=lite] .rc-tsvg .ev,html[data-motion=lite] button.rc-rib .f,html[data-motion=lite] button.rc-tag{transition-duration:var(--d-lite)}
 html[data-motion=lite] .rc-fold .fh .chev{transition:none}
 html[data-motion=off] .rc-fold .fh,html[data-motion=off] .rc-fold .fh .tg,html[data-motion=off] .rc-fold .fh .s,html[data-motion=off] .rc-fold .fh .chev,
 html[data-motion=off] .rc-fold .fh .chev path,html[data-motion=off] .rc-sb .rc-r,html[data-motion=off] .rc-tsvg .ev,
-html[data-motion=off] .rc-radar .sr,html[data-motion=off] button.rc-rib .f{transition:none}
+html[data-motion=off] .rc-radar .sr,html[data-motion=off] button.rc-rib .f,html[data-motion=off] button.rc-tag{transition:none}
 `;
   document.head.append(css);
 }
@@ -1212,7 +1222,7 @@ html[data-motion=off] .rc-radar .sr,html[data-motion=off] button.rc-rib .f{trans
 // 公开 API（D.7；Amendment 7 / gate U2 第 6 条：names / onTitle 两个钩子登记为公开 API；
 // miniTrend / needleHead / ribbon / lace 供组队战报（E.9b，U7）复用同一个针头、缎带和蕾丝）
 const RECAP = {fmt, disp, DISP, resultBar, teamCompare, trend, miniTrend, sixCells, posIcon, radar, scoreboard,
-  needleHead, ribbon, duelGlyph, bow, lace: laceEdge, hiddenBadge, ensureCss, RADAR_STYLE, SIX, AXES8, axesOf, norm, sixTop, sixValue, names, onTitle: null, renderRecap,
+  needleHead, ribbon, tag, duelGlyph, bow, lace: laceEdge, hiddenBadge, ensureCss, RADAR_STYLE, SIX, AXES8, axesOf, norm, sixTop, sixValue, names, onTitle: null, renderRecap,
   // U7（E.9b §2）：组队战报复用的构件——折页、王冠、轴字形、事件字形、原值文字、轴名、带币的金额、头像；不在 debrief.js 里另写一份
   fold, fadeIn, pcolors, pvar, crown, axisGlyph: (k, nv) => glyph(AXIS_GLYPH[k === 'vision' && nv ? 'survive' : k]), evGlyph: k => (EV_GLYPH[k] ? glyph(EV_GLYPH[k][0], EV_GLYPH[k][1]) : null),
   rawValue, axisName, coinAmt, avatar, isArena, players, MKT};
