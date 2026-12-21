@@ -714,8 +714,22 @@ def test_round12_team_line_team_words():
     assert N.check("全队拿下四十个人头。", "zh", T9, whole_team=True)
     assert N.check(f"全队拿下{total_k}个人头。", "zh", T9, whole_team=True) == []
     assert N.check("We took 42 kills as a team.", "en", T9, whole_team=True)
-    assert N.check("We died 99 times.", "en", T9, whole_team=True)
+    assert N.check("We died 99 times in total.", "en", T9, whole_team=True)
+    assert N.check("We got 2 kills, then Baron.", "en", T9, whole_team=True) == []      # 光说 We：可能是某一段
+    assert N.check("全队死了三次，都在下路。", "zh", T9, whole_team=True) == []
+    assert N.check("全队死了五次，全是被对面打野抓的。", "zh", T9, whole_team=True) == []
     assert N.check("一共死了九十九次。", "zh", T9, whole_team=True)
     assert N.check("我们和对面一共死了九十九次。", "zh", T9, whole_team=True) == []     # 双方合计：不核对
     assert N.check("我们下路两个人一共死了九十九次。", "zh", T9, whole_team=True) == []  # 部分人的合计
     assert N.check("全队拿下四十个人头。", "zh", T9) == []                               # 只在全队那一句
+
+
+
+# ---------------------------------------------------------------- 第 13 轮：reviewer 12
+@pytest.mark.parametrize("t,lg", [("我们的打野死了九次。", "zh"), ("我们上单只死了五次。", "zh"), ("我们的辅助有二十次助攻。", "zh"),
+                                  ("全队最惨的是打野，死了九次。", "zh"), ("全队只有一个人拿了十五个头。", "zh"),
+                                  ("The team's jungler died 9 times.", "en"), ("Our ADC carried the team with 15 kills.", "en"),
+                                  ("We had one player with 15 kills.", "en")])
+def test_round13_team_line_roles_not_team_total(t, lg):
+    """全队那一句说到位置 / 某一个人：数不是全队合计（变异：去掉 _ROLE 判断，这里要红）。"""
+    assert N.check(t, lg, T9, whole_team=True) == [], t
