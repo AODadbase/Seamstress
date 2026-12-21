@@ -843,3 +843,18 @@ def test_round19_team_line_other_subjects_pass(t, lg):
                                   ("All five of us got 9 kills in total.", "en"), ("The five of us got 9 kills in total.", "en")])
 def test_round19_team_line_whole_team_subjects_blocked(t, lg):
     assert N.check(t, lg, T9, whole_team=True), t
+
+
+
+@pytest.mark.parametrize("t,lg", [("除了金克丝，全队才十五个头。", "zh"), ("除了金克丝，我们一共死了22次。", "zh"), ("不算金克丝，全队一共四个头。", "zh"),
+                                  ("金克丝之外，全队一共四个头。", "zh"), ("Minus Jinx, we had 4 kills total.", "en"),
+                                  ("Apart from Jinx, we had 4 kills in total.", "en"), ("Not counting Jinx, the team got 4 kills in total.", "en"),
+                                  ("Jinx aside, we had 4 kills in total.", "en"), ("金克丝拿了十五个，全队一共二十个头。", "zh")])
+def test_round20_team_line_minus_someone_pass(t, lg):
+    """「除了 X / 前一个小句点过我们的人」：不是五个人的合计（变异：去掉 _EXCEPT 或 sent_who，这里要红）。"""
+    assert N.check(t, lg, T9, whole_team=True) == [], t
+
+
+@pytest.mark.parametrize("t,lg", [("我们队一共拿了九十九个人头。", "zh"), ("In total we died 99 times.", "en")])
+def test_round20_more_team_subjects(t, lg):
+    assert N.check(t, lg, T9, whole_team=True), t
