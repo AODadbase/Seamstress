@@ -74,8 +74,8 @@ D_NAMES.push('eq-put', 'eq-burst');   // R-004 P1 名人堂换称号
 // R-007 PR A（V4.1 §7 冻结；区间拆成具名单值）：MO.D.exitPage / exitBar / exitTitle / enterPage / enterPageDelay / enterTitle /
 // enterTitleDelay / link / linkReveal / breath。值只在 :root 的 --d-* 里（这里只登记名字，测试核对两边一一对应）
 D_NAMES.push('exit-page', 'exit-bar', 'exit-title', 'enter-page', 'enter-page-delay', 'enter-title', 'enter-title-delay', 'link', 'link-reveal', 'breath');
-D_NAMES.push('theme');
-D_NAMES.push('hd-frame');                 // 名人堂称号详情页：换外框 / 出预览前的停稳时间（MO.D.hdFrame）                    // R-007 PR A（B2）：主题底色交叉淡化 MO.D.theme（--d-theme 360ms；V4.1 的 360 不改 --d-slow）
+D_NAMES.push('theme');                    // R-007 PR A（B2）：主题底色交叉淡化 MO.D.theme（--d-theme 360ms；V4.1 的 360 不改 --d-slow）
+D_NAMES.push('hd-frame');                 // 名人堂称号详情页：换外框 / 出预览前的停稳时间（MO.D.hdFrame）
 const D = {};
 const readD = () => {
   const cs = getComputedStyle(document.documentElement);
