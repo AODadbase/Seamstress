@@ -1411,6 +1411,10 @@ html[data-theme="blue-white"] :is(.pset-row,.pset-empty){border-color:var(--line
 const $ = s => document.querySelector(s);
 let target = null, logSeq = 0, playing = null, waiting = '', logOpen = false;
 let SET = null, LIB = {songs:{}, playlists:{}, scenes:{}}, moments = {}, GROUPS = [];
+// 设置页刚点的显示偏好（bg_form / wave_style）先放在 VISPREF 里立刻生效；自动保存回来 SET 里是同一个值时就收掉，之后只认 SET
+window.visPref = k => { const P = window.VISPREF, g = SET && SET.general;
+  if (P && k in P) { if (g && g[k] === P[k]) delete P[k]; else return P[k]; }
+  return g ? g[k] : undefined; };
 const sel = new Set();
 // 每个场景一种颜色
 const COLOR = {lobby:'#E8C77A', matchmaking:'#2FE0D0', champ_select:'#5B9DFF', rift:'#3DDC97',
@@ -1702,6 +1706,7 @@ function frame(now, once) {
   const dt = Math.min(lite ? 1.5 / LITE_FPS : .05, (now - last) / 1000); last = now;     // lite 一帧 ≈ 83ms：别把拍子相位压慢
   energy += (targetEnergy - energy) * Math.min(1, dt * 6);
   const beatHz = (bpm || 96) / 60; beatPhase += dt * beatHz * Math.PI * 2;
+  const bar = Math.floor(beatPhase / (Math.PI * 8)), downbeat = bar !== flowBar; flowBar = bar;   // 小节号（拍相位近似，不是歌曲真正的第一拍）；模态框跳过绘制的帧也要更新，关掉后不多出假的第一拍
   const pulse = playing ? (0.5 + 0.5 * Math.pow(Math.max(0, Math.cos(beatPhase)), 8)) : 0;
   // SKILL §3.6：--beat / --energy 只在这里写（每帧两次 setProperty）。BPM > 150 每两拍一次（§3.5）
   // WS2：只写在读它们的元素（正在播放的卡）上。写在 :root 上，继承的自定义属性会让整棵树每帧重算样式（放歌时全应用掉帧的主因）
@@ -1721,8 +1726,6 @@ function frame(now, once) {
   const W = flow.width, H = flow.height, t = flowT;
   flowDrawn = true;
   // 背景形态（bgforms.js：流线 / 涟漪 / 缠线 + 换形态的三段式变形；颜色 = 场景色 + --silver / --muted，取代原来写死的六色 PALETTE）
-  const bar = Math.floor(beatPhase / (Math.PI * 8));
-  const downbeat = bar !== flowBar; flowBar = bar;
   BGF.draw(fx, W, H, t, {energy, pulse, accent, bpm: bpm || 96, bar, downbeat, live: !once && !still}, flowDpr());
   if (!once && flowGate() !== 'off') flowNext(lite);
 }
@@ -2616,7 +2619,12 @@ function visTiles(opts, cur, set, paint, lock) {
     b.append(c, el('span', null, label)); still(); return b;
   });
   const note = el('small', 'vlock');
-  const sync = () => { tiles.forEach(b => b.setAttribute('aria-checked', String(b.dataset.v === cur))); note.textContent = lock() || ''; note.hidden = !note.textContent; };
+  const sync = () => { tiles.forEach(b => { const on = b.dataset.v === cur; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; });
+    note.textContent = lock() || ''; note.hidden = !note.textContent; };
+  w.addEventListener('keydown', e => {             // 单选组：Tab 只停在选中项，方向键换选（WAI-ARIA radiogroup）
+    const d = {ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1}[e.key]; if (!d) return;
+    e.preventDefault(); const i = tiles.findIndex(b => b.dataset.v === cur), b = tiles[(i + d + tiles.length) % tiles.length];
+    b.click(); b.focus(); });
   w.append(...tiles, note); sync(); return w;
 }
 function selCtl(opts, cur, set) {
@@ -2657,9 +2665,9 @@ function renderSettings() {
     row(t('ui_theme'), thc, t('ui_theme_d'));
     row(t('motion_level'), selCtl([['full', t('motion_full')], ['lite', t('motion_lite')], ['off', t('motion_off')]], g.motion_level || 'full', v => g.motion_level = v), t('motion_level_d'));
     // 配乐背景形态 / 音浪风格（方案 George 12-21 确认）：带缩略图的方块。缩略图平时静止，只有悬停 / 聚焦的那一块在完整档里动（在共享时钟上）
-    const setLive = (k, v) => { g[k] = v; (window.VISPREF = window.VISPREF || {})[k] = v; };   // 立刻生效（不等自动保存回来；SET 不能先改，否则自动保存会当成没变）
+    const setLive = (k, v) => { g[k] = v; (window.VISPREF = window.VISPREF || {})[k] = v; };   // 立刻生效（不等自动保存回来；SET 不能先改，否则自动保存会当成没变）。见 visPref
     row(t('bg_form'), visTiles([['auto', t('bg_form_auto')], ['flow', t('bg_form_flow')], ['ripple', t('bg_form_ripple')], ['wrap', t('bg_form_wrap')]],
-      g.bg_form || 'auto', v => { setLive('bg_form', v); flowKick(true); },
+      g.bg_form || 'auto', v => { setLive('bg_form', v); flowDrawn = false; flowKick(true); },
       (cx, w, h, id, tt) => BGF.preview(cx, w, h, id === 'auto' ? BGF.form() : id, tt, getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#E8C77A'),
       () => MO.level() === 'off' ? t('vis_lock_off') : MO.liteBySystem() ? t('vis_lock_sys') : MO.level() === 'lite' ? t('bg_form_lite') : ''), t('bg_form_d'));
     if (window.MUSIC && MUSIC.wavePreview)

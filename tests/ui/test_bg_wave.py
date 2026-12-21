@@ -68,10 +68,11 @@ def test_morph_middle_is_one_flat_line(env, pair):
 def test_squash_phase_never_leaves_the_band(env):
     """压平段（0–40%）：所有点在旧形态的 y 和中线之间，不会飞出画面或打结到别处。"""
     P = page(env)
-    P.js("() => BGF._at(null, 'ripple', null)")
+    P.js("() => BGF._at(null, 'wrap', null)")
     full = P.js(DRAW, [600, 300, 5, {}])
+    assert full["lo"] > 10 and full["hi"] < 290, full          # 缠线在画面中间：上下边界有意义
     for r in (.1, .2, .3):
-        P.js(f"() => BGF._at('ripple', 'wrap', {r})")
+        P.js(f"() => BGF._at('wrap', 'flow', {r})")
         o = P.js(DRAW, [600, 300, 5, {}])
         assert o["lo"] >= full["lo"] - 2 and o["hi"] <= full["hi"] + 2, (r, o, full)
 
@@ -198,7 +199,7 @@ def test_settings_tiles_save_and_lock(env):
         P.p.wait_for_timeout(100); deadline -= 1
     saved = {a["path"].split(".")[-1]: a["value"] for n, a in P.calls if n == "settings_patch"}
     assert saved.get("bg_form") == "ripple" and saved.get("wave_style") == "cross", saved
-    assert P.js("() => VISPREF.bg_form") == "ripple"            # 立刻生效，不等保存回来
+    assert P.js("() => visPref('bg_form')") == "ripple"      # 立刻生效，不等保存回来
     assert P.js("() => document.querySelector('#setbody .vtile[data-v=ripple]').getAttribute('aria-checked')") == "true"
     assert P.js("() => [...document.querySelectorAll('#setbody .vlock')].every(n => n.hidden)")   # 完整档：没有锁定说明
     assert not P.errs
@@ -226,7 +227,43 @@ def test_tile_preview_only_runs_while_hovered(env):
 
 def test_light_theme_uses_normal_blending(env):
     P = page(env)
-    P.js("() => { document.documentElement.dataset.theme = 'blue-white'; BGF._B.col = null; BGF._at(null, 'flow', null); }")
+    P.js("() => { THEME.apply('ink'); BGF._at(null, 'flow', null); }")
+    P.js(DRAW, [400, 200, 5, {}])
+    assert P.js("() => BGF._B.col.light") is False
+    P.js("() => THEME.apply('blue-white')")                    # 不手动清缓存：按主题自动失效
     o = P.js(DRAW, [400, 200, 5, {}])
-    assert o["n"] > 100
-    P.js("() => { delete document.documentElement.dataset.theme; BGF._B.col = null; }")
+    assert o["n"] > 100 and P.js("() => BGF._B.col.light") is True
+
+
+def test_wave_colors_follow_theme(env):
+    P = page(env)
+    P.p.wait_for_function("() => document.getElementById('ms-wave') && document.getElementById('ms-wave').width > 0")
+    P.js("() => THEME.apply('ink')"); wave_png(P, "matte")
+    a = P.js("() => [MUSIC._WV.col.light, MUSIC._WV.col.silver]")
+    P.js("() => THEME.apply('blue-white')"); wave_png(P, "matte")
+    b = P.js("() => [MUSIC._WV.col.light, MUSIC._WV.col.silver]")
+    assert a[0] is False and b[0] is True and a[1] != b[1], (a, b)
+
+
+def test_fixed_form_applies_when_time_is_frozen(env):
+    """关闭档 / 系统减弱动态：时间不走，固定形态也要直接生效（reviewer #1），变到一半的直接落到终点（#5）。"""
+    P = page(env, motion="off")
+    P.js("() => { SET.general.bg_form = 'ripple'; Object.assign(BGF._B, {form: 'flow', from: null, queue: null, fixR: null}); }")
+    P.js(DRAW, [300, 150, 5, {"live": False}])
+    assert P.js("() => [BGF.form(), BGF.morphing()]") == ["ripple", False]
+    P.js("() => { Object.assign(BGF._B, {form: 'wrap', from: 'flow', m0: 0, mDur: .9, queue: null, fixR: null}); SET.general.bg_form = 'wrap'; }")
+    P.js(DRAW, [300, 150, .3, {"live": False}])
+    assert P.js("() => [BGF.form(), BGF.morphing()]") == ["wrap", False]
+
+
+def test_queued_change_starts_from_squash_without_flash(env):
+    """排队的变形接上的那一帧 = 压平段开头（新旧形态里的"旧"），不先画一帧排队目标的终态（reviewer #2）。"""
+    P = page(env)
+    reset_rot(P)
+    P.js("() => { SET.general.bg_form = 'ripple'; Object.assign(BGF._B, {form: 'ripple', from: 'flow', m0: 0, mDur: .9, queue: 'wrap', fixR: null, lastT: 0}); }")
+    got = P.js("""() => { SET.general.bg_form = 'wrap'; const c = document.createElement('canvas'); c.width = 300; c.height = 150;
+      BGF.draw(c.getContext('2d'), 300, 150, 1.0, {energy: .5, pulse: .6, accent: '#E8C77A', bpm: 96, bar: 0, downbeat: false, live: true}, 1); return c.toDataURL(); }""")
+    assert P.js("() => [BGF._B.from, BGF.form()]") == ["ripple", "wrap"]
+    want = P.js("""() => { SET.general.bg_form = 'auto'; Object.assign(BGF._B, {form: 'ripple', from: null, queue: null, fixR: null}); const c = document.createElement('canvas'); c.width = 300; c.height = 150;
+      BGF.draw(c.getContext('2d'), 300, 150, 1.0, {energy: .5, pulse: .6, accent: '#E8C77A', bpm: 96, bar: 0, downbeat: false, live: false}, 1); return c.toDataURL(); }""")
+    assert got == want
