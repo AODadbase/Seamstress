@@ -82,6 +82,7 @@ def page(env, w=1440, h=900, lang="zh", official=True, general=None, clip=None, 
                         {"type": "song", "id": "n2", "name": "Take Over", "sub": "Jeremy McKinnon, MAX, Henry", "artist": "Jeremy McKinnon", "duration": 194}]),
           "voice_status": ok({"on": False, "ready": False, "missing": ["token"], "deps": {}, "voices": [], "voice": None, "lang": "zh",
                               "invite_perms": 3197952, "last": {}, "running": False}),
+          "fame_cloud_view": ok({"enabled": True, "status": "ok", "code": ""}),
           "state": ok({"seq": 0, "logs": []})}
     st.update(stub)
     P = TS.page(env, w=w, h=h, lang=lang, **st)

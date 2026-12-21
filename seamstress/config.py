@@ -171,6 +171,8 @@ DEFAULT_GENERAL = {
     "ai_deepseek_model": "",          # 隐藏：只在 config.toml 里改；空 = ai_voice.DEEPSEEK_MODEL
     # ---- AI 战报短评（ai_comments.py）：DeepSeek 写每人一句（和 AI 语音共用 ai_deepseek_key 和每日上限）；没有密钥 = 句子池 ----
     "report_ai_comments": False,
+    # ---- 2.5.0 离线称号（title_cloud.py）：我装备的称号同步到官方中转，我没开软件时队友的战报里也显示 ----
+    "fame_cloud": None,           # None = 默认（官方中转开、自部署中转关，PM）；True / False = 用户在设置里选过
 }
 
 # WS3：默认隐藏的团战时刻（show_<id> 开关）
@@ -204,6 +206,8 @@ NEW_GENERAL_KEYS_AI_COMMENTS = ("report_ai_comments",)
 NEW_GENERAL_KEYS_UI_THEME = ("ui_theme", "theme_hint_v")
 # 押注小窗（R-007 PR D1）：开关 + 记住的位置（不进预设：位置是这台电脑的，开关跟着真机检查走）
 NEW_GENERAL_KEYS_BETS_MINI = ("bets_mini", "bets_mini_x", "bets_mini_y")
+# 2.5.0 离线称号（设置 › 战报 › 战报内容）
+NEW_GENERAL_KEYS_FAME_CLOUD = ("fame_cloud",)
 UI_THEMES = ("", "ink", "blue-white")
 # R-007 PR A（PM 12-19）：2.4.0 起新装默认墨白；老用户保持 ""（格温深蓝），界面里给一次提示（theme_hint_v）。
 # 新装默认只写在这一处：George 不同意时把它改回 "" 即可（新装就和老用户一样是格温，提示也不会再对新装出现）。
@@ -271,7 +275,7 @@ SETTINGS_GENERAL_KEYS = ("fade_out_ms", "fade_in_ms", "music_volume", "min_play_
                          "overlay", "overlay_secs", "overlay_clickthrough", "overlay_opacity", "overlay_x", "overlay_y") \
     + NEW_GENERAL_KEYS_2_0_2 + NEW_GENERAL_KEYS_2_0_3 + NEW_GENERAL_KEYS_2_1_0_UI + NEW_GENERAL_KEYS_2_1_0_STATE + NEW_GENERAL_KEYS_2_1_1 \
     + NEW_GENERAL_KEYS_2_1_2 + NEW_GENERAL_KEYS_2_1_4 + NEW_GENERAL_KEYS_2_2 + NEW_GENERAL_KEYS_AI_COMMENTS \
-    + NEW_GENERAL_KEYS_UI_THEME + NEW_GENERAL_KEYS_BETS_MINI
+    + NEW_GENERAL_KEYS_UI_THEME + NEW_GENERAL_KEYS_BETS_MINI + NEW_GENERAL_KEYS_FAME_CLOUD
 SETTINGS_MOMENT_KEYS = ("enabled", "team", "game_volume", "cooldown")
 
 DEFAULT_MOMENT = {
@@ -586,6 +590,8 @@ def _clean_general(k: str, v):
             return 0.8
     if k == "voice_when":
         return v if v in ("both", "win", "loss") else "both"
+    if k == "fame_cloud":                                 # 2.5.0：None = 没选过（按中转模式取默认）
+        return None if v is None else bool(v)
     if k == "title_frame":
         return v if v in ("on", "ribbon", "off") else "on"
     if k == "ui_theme":                                   # 语义值；旧的 "A" / "B" 兼容成 ink / blue-white，其余 = 默认
