@@ -162,6 +162,99 @@ def is_unlocked(tid: str, ctx: AchCtx, owned=()) -> bool:
     return all(r["got"] for r in req_rows(tid, ctx, owned))
 
 
+# ---------------------------------------------------------------- 称号详情页「解锁路线」（fame_route，按需：点进一个称号才算）
+# 设计：seamstress-design/hof-title-detail/DESIGN.md r2；PM 审稿 pm-review/REVIEW-hof-title-detail-r1/r2.md。
+# 每个条件一列：line = 指向一条成就时，目标档 + 同族门槛更低的各档（里程碑）+ 再往上各档是哪些称号的条件；
+# any = 任一组；sealed = 没达成的隐藏成就（不带 id / 族 / 门槛 / 图标，前端拿不到就泄不了）；count / own / secret / free / pending = 没有线。
+def _node(e: dict, ctx: AchCtx) -> dict:
+    r = _ach_row(e, ctx)
+    return {"id": r["id"], "zh": r["zh"], "en": r["en"], "dzh": e.get("dzh", ""), "den": e.get("den", ""),
+            "need": r["need"], "have": r["have"], "got": r["got"], "rarity": e.get("rarity", ""),
+            "family": e.get("family", ""), "cat": e.get("cat", ""), "hidden": bool(e.get("hidden"))}
+
+
+def _sealed(ctx: AchCtx, aid: str) -> bool:
+    return A.is_hidden(aid) and aid not in ctx.got
+
+
+def _users_of(cat) -> dict:
+    """成就 id → 以它为条件的称号 id（a: 和 f: 都算；f: 用 FC.target 取它指向的那一条）。按目录对象缓存。"""
+    idx = getattr(cat, "_fame_users", None)
+    if idx is None:
+        idx = {}
+        for tid, _zh, _en, _t, conds in FC.TITLES:
+            for c in conds:
+                q = FC.parse(c)
+                for sub in (q["items"] if q["kind"] == "any" else [q]):
+                    e = FC.target(cat, sub)
+                    if e and tid not in idx.setdefault(e["id"], []):
+                        idx[e["id"]].append(tid)
+        try:
+            cat._fame_users = idx
+        except AttributeError:
+            pass
+    return idx
+
+
+def _chain(cat, e: dict) -> list:
+    """同族、同计数器、非模板的各档，按门槛升序。"""
+    fam = [x for x in cat.entries if x.get("family") == e.get("family") and x.get("counter") == e.get("counter") and not x.get("template")]
+    return sorted(fam, key=lambda x: (x.get("need", 0), x["id"]))
+
+
+def _line(e: dict, ctx: AchCtx, drawn: set, tid: str) -> dict:
+    if _sealed(ctx, e["id"]):
+        return {"kind": "sealed", "got": False}
+    fam = _chain(ctx.cat, e)
+    steps = []
+    if e.get("family") not in drawn:                   # 同一称号里两条件同族：线只画一次
+        steps = [_node(x, ctx) for x in fam if x.get("need", 0) < e["need"] and not _sealed(ctx, x["id"])]
+        needs = [x["need"] for x in steps] + [e["need"]]
+        if any(b <= a for a, b in zip(needs, needs[1:])):
+            steps = []                                 # 门槛不严格递增 → 只给目标
+    drawn.add(e.get("family"))
+    users, up = _users_of(ctx.cat), []
+    for x in fam:
+        if x.get("need", 0) <= e["need"]:
+            continue
+        if _sealed(ctx, x["id"]):
+            break                                      # 再往上一档还没揭晓：不提
+        ts = [u for u in users.get(x["id"], []) if u != tid]
+        if ts:
+            up.append({"id": x["id"], "zh": x["zh"], "en": x["en"], "need": x["need"],
+                       "titles": [{"id": u, "zh": FC.BY_ID[u]["zh"], "en": FC.BY_ID[u]["en"]} for u in ts]})
+    t = _node(e, ctx)
+    return {"kind": "line", "target": t, "steps": steps, "up": up, "got": t["got"]}
+
+
+def _col(cond: str, q: dict, ctx: AchCtx, owned, drawn: set, tid: str) -> dict:
+    e = FC.target(ctx.cat, q)
+    if e is not None:
+        return _line(e, ctx, drawn, tid)
+    r = req_row(cond, ctx, owned)
+    if r["kind"] == "hidden":                          # 目录里找不到的 a:（不会发生）按封缄处理
+        return {"kind": "sealed", "got": bool(r.get("got"))}
+    return r
+
+
+def route(tid: str, ctx: AchCtx, owned=()) -> dict:
+    """`fame_route`：一个称号的解锁路线（见上）。不认识的 id → KeyError。"""
+    t = FC.BY_ID[str(tid or "")]
+    if t["free"]:
+        return {"id": t["id"], "cols": req_rows(t["id"], ctx, owned)}
+    cols, drawn = [], set()
+    for c in t["req"]:
+        q = FC.parse(c)
+        if q["kind"] == "any":
+            of = [_col(raw, sub, ctx, owned, set(drawn), t["id"]) for raw, sub in zip(q["conds"], q["items"])]
+            cols.append({"kind": "any", "of": of, "got": any(o["got"] for o in of)})
+        else:
+            cols.append(_col(c, q, ctx, owned, drawn, t["id"]))
+    if t["pending"]:
+        cols.append({"kind": "pending", "zh": "条件待开放", "en": "Requirements coming soon", "got": False, "have": 0, "need": 1})
+    return {"id": t["id"], "cols": cols}
+
+
 # ---------------------------------------------------------------- 商店（A.4 #12–#14）
 def view(fame: dict, balance: int, debt: int, day: str, ctx: AchCtx, status: dict | None = None) -> dict:
     """`fame_view`。fame = coins.json.fame；status = 组排页的当前单挑状态（P6 由锁定快照给出，没有时 null）。"""

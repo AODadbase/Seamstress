@@ -257,7 +257,7 @@ def party_api(party, hub, name: str, a: dict):
             hub.settle()                  # "串门"类 META（friend_views）
         return {}
     raise ApiError("unknown")
-FAME_APIS = ("fame_view", "fame_buy", "fame_equip", "fame_rematch")      # A.4 #12–#15（P5）
+FAME_APIS = ("fame_view", "fame_buy", "fame_equip", "fame_rematch", "fame_route")      # A.4 #12–#15（P5）；fame_route = 称号详情页
 AUG_ICON_MISS_S = 600             # ④c-2：海克斯官方图标拿不到时，多久内不再问客户端
 AUG_ICON_MAX = 2_000_000          # 单个图标的大小上限（字节）
 META_ROUNDS = 3                   # META 解锁发币 → 又是币事件 → 再跑 META，最多 3 轮（同 HallOfFame._meta_pass）
@@ -456,6 +456,11 @@ class CoinHub:
         from . import fame_catalog as FC
         if name == "fame_view":
             return self.fame_view()
+        if name == "fame_route":                       # 称号详情页：点进去才算这一个称号的解锁路线
+            tid = str(a.get("id") or "")
+            if FC.get(tid) is None:
+                raise ApiError("unknown")
+            return fame.route(tid, fame.AchCtx.of(self.hof), self.coins.fame_state().get("owned") or ())
         if name == "fame_buy":
             with self.lock:
                 fame.buy(self.coins, fame.AchCtx.of(self.hof), str(a.get("id") or ""))
