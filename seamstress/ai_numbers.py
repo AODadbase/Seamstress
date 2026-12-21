@@ -82,20 +82,20 @@ class Mention:
 _NZ = r"(\d{1,3}|[零〇一二两三四五六七八九十百]{1,5})"
 _FUZZY_ZH = re.compile(r"(十几|几十|好几|两三|三四|四五|五六|六七|七八|八九|一两|几)$")
 # 数前面紧挨着这些 → 是比较 / 约数 / 否定，不是这个人的数（「多一个头」「将近二十个助攻」「没拿一个头」）
-_SKIP_BEFORE_ZH = re.compile(r"(多|少|差|还差|比他|比她|快|近|将近|接近|小|约|大约|大概|差不多|没|没拿|没有|不到|超过|不止|第|前|后|又|再|每|番|参与了?|协助了?|参团|(?:又|再)(?:拿了|收了|杀了|抢了|捡了|送了|死了|倒了|喂了))\s*$")
+_SKIP_BEFORE_ZH = re.compile(r"(多|少|差|还差|比他|比她|快|近|将近|接近|小|约|大约|大概|差不多|没|没拿|没有|不到|超过|不止|第|前|后|参与了?|协助了?|参团)\s*$")
 # 数后面紧跟这些 → 约数（「二十多个头」「十来次」「八次左右」）
 _SKIP_AFTER_ZH = re.compile(r"^(多|来|余|出头|左右|上下|开外)")
 # 「死一次」不带「了」：假设 / 每次（「亚索死一次，对面笑一次」「再死一次就…」），不是战绩
 _HYPO_ZH = re.compile(r"^(?:死|倒|白给|阵亡|送)\s*一\s*(?:次|回)")
 # 整段后面紧跟这些 → 上限 / 下限（「二十杀都不到」「十个头以上」）
-_SKIP_TAIL_ZH = re.compile(r"^(都不到|还不到|不到|没到|以上|以下|开外|朝上|往上|不止|还多|还少|还差|多一|少一|又|[一二三四五六七八九十]活|一生)")
+_SKIP_TAIL_ZH = re.compile(r"^(都不到|还不到|不到|没到|以上|以下|开外|朝上|往上|不止|还多|还少|还差|多一|少一|又一|[一二三四五六七八九十]活|一生)")
 # 小句里有这些词 → 说的是合计 / 差值，不核对这个小句的数
-_SUM_ZH = re.compile(r"一共|加起来|加一起|合计|总共|全队|全员|全体|队友|(?:两|三|四|五|俩)(?:个)?人(?!头)|我们|咱们|比.{1,8}多|比.{1,8}少|差距")
+_SUM_ZH = re.compile(r"一共|加起来|加一起|合计|总共|全队|全员|全体|(?:两|三|四|五|俩)(?:个)?人(?!头)|你(?:和|跟|与)|(?:和|跟|与)你|我们|咱们|比.{1,8}多|比.{1,8}少|差距")
 _D_WORD = r"(?:死亡|阵亡|白给|送温暖|倒地|黑屏|灰屏|死)"
-_KDA_RE = re.compile(r"(?<![\d.:])(\d{1,2})\s*[/／]\s*(\d{1,2})\s*[/／]\s*(\d{1,2})(?![\d/／])")
+_KDA_RE = re.compile(r"(?<![\d.:/／\-–])(\d{1,2})\s*([/／\-–])\s*(\d{1,2})\s*\2\s*(\d{1,2})(?![\d/／\-–])")   # 3/2/23、22-2-11
 _ZH_RULES = (
     # 先长后短；每条 (正则, 统计类)。数字在第 1 组。「送了三个头」是死亡，排在「三个头」前面
-    (re.compile(r"(?:送了|送掉了?|送出去了?|送出|送给对面|送对面|喂了|喂掉了?|喂给对面|给对面贡献了?|贡献了|送)\s*" + _NZ + r"\s*(?:个)\s*(?:人头|头)"), "d"),
+    (re.compile(r"(?:送了对面|喂了对面|送给了?对面|喂给了?对面|送了|送掉了?|送出去了?|送出|送对面|喂了|喂掉了?|喂给对面|给对面贡献了?|贡献了|送)\s*" + _NZ + r"\s*(?:个)\s*(?:人头|头)"), "d"),
     (re.compile(_NZ + r"\s*(?:个|次)?\s*助攻"), "a"),
     (re.compile(r"助攻\s*(?:拿了|有|才|就|只有)?\s*" + _NZ + r"\s*(?:个|次)"), "a"),
     (re.compile(_NZ + r"\s*(?:个)\s*(?:人头|头)(?!发|像|脑|疼|顶|号|条|一回)"), "k"),
@@ -104,6 +104,8 @@ _ZH_RULES = (
     (re.compile(r"(\d{1,3}|[四五六七八九十百][零〇一二两三四五六七八九十百]{0,4})\s*头(?![扎雾六撞栽钻热脑发像疼顶号条一])"), "k"),
     (re.compile(r"(?:拿了|收了|杀了|砍了|抢了|捡了)\s*" + _NZ + r"\s*(?:个)\s*(?:人头|头|(?=[，,。！？!?；;…]|$))"), "k"),
     (re.compile(_NZ + r"\s*(?:次)?\s*击杀"), "k"),
+    (re.compile(r"击杀\s*" + _NZ + r"\s*次"), "k"),
+    (re.compile(r"(?:死亡|阵亡)\s*" + _NZ + r"\s*次"), "d"),
     (re.compile(_NZ + r"\s*杀(?![人手意气死掉])"), "k"),
     (re.compile(_NZ + r"\s*(?:次|回)\s*" + _D_WORD), "d"),
     (re.compile(_NZ + r"\s*" + r"(?:死亡|阵亡|死)(?![了亡去活心磕守一])"), "d"),
@@ -153,12 +155,11 @@ _SKIP_BEFORE_EN = re.compile(r"\b(a\s+few|few|several|some|a\s+couple(?:\s+of)?|
                              r"over|under|about|around|almost|nearly|roughly|like|at\s+least|more\s+than|less\s+than|"
                              r"fewer\s+than|close\s+to|upwards\s+of|level|lvl|double|triple|quadra|penta|first)\s*$", re.I)
 # 数后面是这些 → 比较 / 差值（"one more kill"、"two kills short"、"three kills ahead"）
-_SKIP_AFTER_EN = re.compile(r"^\s*(?:more|fewer|less|extra|short|ahead|behind|away|up|down|shy|than|plus|again|every|each|per|"
-                            r"as|in\s+a\s+row|a\s+(?:game|fight|minute)|\+)(?![A-Za-z])", re.I)
+_SKIP_AFTER_EN = re.compile(r"^\s*(?:more|fewer|less|extra|short|ahead|behind|away|up|down|shy|than|plus|\+)(?![A-Za-z])", re.I)
 _SUM_EN = re.compile(r"\b(combined|between\s+them|together|in\s+total|total|altogether|whole\s+team|team(?:'s)?|squad|"
                      r"all\s+five|all\s+four|all\s+three|both|from\s+(?:two|three|four|five)\s+(?:people|players)|"
-                     r"the\s+(?:two|three|four|five)\s+of\s+them|enemy|they|their|we|our|us|lead|gap|deficit|more\s+than|than|"
-                     r"involved\s+in|assisted\s+on|assisted|set\s+up|hand\s+in|part\s+in|in\s+on|helped|helping|teammates|team\s*mates)\b", re.I)
+                     r"the\s+(?:two|three|four|five)\s+of\s+them|between\s+(?:you|us|the\s+two)|lead|gap|deficit|more\s+than|than|"
+                     r"involved\s+in|participated\s+in|assisted\s+on|assisted|set\s+up|hand\s+in|part\s+in|in\s+on|teammates|team\s*mates)\b", re.I)
 _STAT_EN = {"kill": "k", "kills": "k", "death": "d", "deaths": "d", "assist": "a", "assists": "a"}
 
 
@@ -179,7 +180,7 @@ def extract(text: str, lang: str) -> list:
         out.append(Mention(stat, value, s[a:b], a, flip))
 
     for m in _KDA_RE.finditer(s):
-        add("kda", (int(m.group(1)), int(m.group(2)), int(m.group(3))), m)
+        add("kda", (int(m.group(1)), int(m.group(3)), int(m.group(4))), m)
     if lang == "zh":
         for rx, stat in _ZH_ZERO:
             for m in rx.finditer(s):
@@ -193,7 +194,6 @@ def extract(text: str, lang: str) -> list:
                         or _SKIP_BEFORE_ZH.search(before) or _SKIP_AFTER_ZH.search(after) or _SKIP_TAIL_ZH.search(s[m.end():m.end() + 3])
                         or (stat == "k" and m.group(0).rstrip().endswith("杀") and "击杀" not in m.group(0) and raw in _MULTI_ZH
                             and not _KDA_NEXT_ZH.match(s[m.end():m.end() + 6]))
-                        or _SKIP_BEFORE_ZH.search(s[max(0, m.start() - 4):m.start()])
                         or (stat == "d" and _HYPO_ZH.match(m.group(0)))
                         or (raw == "一" and s[m.end():m.end() + 1] in ("都", "也", "没", "不")))
                 if skip:
@@ -251,8 +251,8 @@ def extract(text: str, lang: str) -> list:
 # ---------------------------------------------------------------- 核对
 _SENT_RE = {"zh": re.compile(r"[^。！？!?；;…]+[。！？!?；;…]*"),
             "en": re.compile(r"(?:[^.!?;…]|\.(?=\d)|(?<=\b(?:Dr|Mr|Ms|St))\.|(?<=\bMrs)\.)+[.!?;…]*")}
-_CLAUSE_RE = {"zh": re.compile(r"[^，,、：:—]+[，,、：:—]*"),
-              "en": re.compile(r"(?:[^,:—]|,(?=\d))+[,:—]*")}
+_CLAUSE_RE = {"zh": re.compile(r"[^，,、—]+[，,、—]*"),          # 冒号不断开：「锤石：十五杀」「Thresh: fifteen assists」是标签
+              "en": re.compile(r"(?:[^,—]|,(?=\d))+[,—]*")}
 
 
 @dataclass
@@ -318,9 +318,9 @@ def _find(seg: str, nm: str, lang: str) -> int:
         return -1
     if n.isascii():
         if en_int(n) is not None:                  # 玩家叫 Zero / Ten：只认原样大小写（句子里的 zero deaths 不是他）
-            m = re.search(r"(?<![A-Za-z0-9])" + re.escape(nm) + r"(?![A-Za-z0-9])", seg)
+            m = re.search(r"(?<![A-Za-z])" + re.escape(nm) + r"(?![A-Za-z])", seg)
         else:
-            m = re.search(r"(?<![a-z0-9])" + re.escape(n) + r"(?![a-z0-9])", low)
+            m = re.search(r"(?<![a-z])" + re.escape(n) + r"(?![a-z])", low)
         return m.start() if m else -1
     return low.find(n)
 
@@ -341,13 +341,60 @@ def _ok(m: Mention, stat: str, cands: list, team: Player | None) -> bool:
     return team is not None and stat not in ("kda", "kd") and team.get(stat) == m.value
 
 
-def check(text: str, lang: str, players: list, own: Player | None = None, strict: bool = False) -> list:
-    """→ 对不上的 [(提法原文, 统计类, 念的数, 应该是什么)]；空 = 都对得上（或者没提数字）。
-    players = 这局我们这一队（AI 语音按小句归属，归不准就对全队任一人 / 全队合计）。
-    own = 这句只讲这一个人（AI 短评每人一句）：小句里点到别的队友（只点到一个、没有外号位置词）→ 对那个队友，否则对 own。
-    strict = 评测用的严格归属（线上不用）：小句里没点到人，就沿用同一句里上一个小句唯一点到的那个人（「亚索，八次白给」）。
-    线上宁可漏拦不误杀；评测用 strict 再量一遍，把「名字，数」这类线上放过的错记成 flag（numbers_strict）。"""
+# 「凭空编的数」那一层（PM 第 7 轮）：用第 6 轮盲测语料量过按段误杀再决定开不开，见 evals/ai_text/README.md
+INVENTED_BLOCKS = False
+
+# 线上只拦「明确点名」的写法：数（或 KDA）前面紧挨着这个人的名字 / 「你」，中间只夹这些词；数后面、整个小句里没有时间 / 部分的说法。
+# 别的写法（「前二十分钟就拿了 5 个头」「被打野抓死了 2 次」「参团」「又死了一次」）只在评测里记 numbers_loose（PM 第 7 轮裁定）。
+_GAP_OK = {
+    # ＿ = 同一个人的另一个名字（「二狗的亚索」：玩家名 + 英雄名）；数前面只点到这一个人时才会走到这里
+    "zh": re.compile(r"[\s，,、：:和及与＿「」『』“”\"]|被(?:对面|敌方|对方)?(?:拿了|收了|杀了|砍了|抢了)|就|这把|这局|本局|全场|整局|一共|总共|拿了|拿下了?|收了|砍了|杀了|死了|倒了|送了|阵亡了?|白给了?|"
+                     r"是|有|打出了?|交出了?|战绩|数据|的|只|才|仅|虽然|虽|但是|但|可是|却|也|KDA|kda|击杀|助攻"),
+    "en": re.compile(r"[\s,:;\-–—＿\"“”]|'s|’s|\b(?:on|our|KDA|line|of|managed|had|has|got|picked\s+up|racked\s+up|finished(?:\s+with)?|ended\s+(?:the\s+game\s+)?with|with|"
+                     r"went|was|is|scored|posted|recorded|and|a|an|only|just|total(?:\s+of)?|died|fed|gave\s+up|you|your|you've|you'd)\b", re.I),
+}
+_LABEL = {"zh": re.compile(r"\s*(?:至于|说到|还有|再看|然后是|最后是|轮到)?\s*＿+\s*(?:呢|嘛|啊)?\s*[，,—]?\s*"),
+          "en": re.compile(r"\s*(?:as\s+for|and|then|finally|meanwhile)?\s*＿+\s*[,—]?\s*", re.I)}
+_BEI_TOOK = re.compile(r"被(?:对面|敌方|对方)?(?:拿了|收了|杀了|砍了|抢了)")
+_YOU = {"zh": re.compile(r"你"), "en": re.compile(r"\b(?:you|your)\b", re.I)}
+_CLAUSE_PARTIAL = {
+    "zh": re.compile(r"(?:\d+|[一二两三四五六七八九十]+)\s*分钟|前期|开局|中期|后期|对线|团战|上一把|上把|上局|这波|那波|一波|至少|起码|最少|最多|将近|"
+                     r"之前|之后|以前|以后|阶段|为止|一个人(?:就|也)|被.{0,6}(?:抓|单杀|秒)|又|再|每|还|已经|到现在|打到"),
+    "en": re.compile(r"\b(?:minutes?|mins?|early|by\s+the|before|after|first|last\s+game|lane|laning|teamfights?|that\s+fight|one\s+fight|alone|"
+                     r"at\s+least|ganks?|again|every|each|per|as|in\s+a\s+row|already|so\s+far|until|still|to\s+(?!the\s+(?:end|death)))\b", re.I),
+}
+
+
+def _tight(masked: str, ref_end: int, rel: int, spans: list, lg: str) -> bool:
+    """名字（或「你」）到数之间只夹 _GAP_OK 里的词（同一小句里前面的提法先剔掉：「亚索六杀七死」的「七死」）。"""
+    gap = list(masked[ref_end:rel])
+    for a, b in spans:
+        for i in range(max(a, ref_end), min(b, rel)):
+            gap[i - ref_end] = " "
+    return _GAP_OK[lg].sub("", "".join(gap)).strip() == ""
+
+
+def _value_set(players: list, team) -> set:
+    """这局我们这边真有的数：每个人的 K / D / A、参团数（K + A），全队合计。"""
+    out = set()
+    for p in players:
+        out |= {p.k, p.d, p.a, p.k + p.a}
+    if team is not None:
+        out |= {team.k, team.d, team.a}
+    return out
+
+
+def check(text: str, lang: str, players: list, own: Player | None = None, strict: bool = False, loose: bool = False,
+          invented: bool = False, whole_team: bool = False) -> list:
+    """→ 对不上的 [(提法原文, 统计类, 念的数, 应该是什么)]；空 = 都对得上（或者没提数字、没有明确点名）。
+    players = 这局我们这一队；own = 这句只讲这一个人（AI 短评每人一句，「你」= own）。
+    默认（线上）：只报「明确点名」的错——数前面紧挨着唯一点到的那个人（或「你」），中间只夹 _GAP_OK，小句里没有时间 / 部分的说法。
+    loose = 评测用：没明确点名的也报（归不准就对全队任一人 / 全队合计，和第 1–6 轮的行为一样），记成 numbers_loose。
+    strict = 评测用：在 loose 之上，小句里没点到人就沿用同一句里上一个小句唯一点到的人，记成 numbers_strict。
+    whole_team = 短评里冲着全队的那一句：没点到人、小句开头紧挨着的数（「死了九十九次」）按全队合计核对。
+    invented = 线上另一层（PM 第 7 轮）：没明确点名、但这个数这局谁都没有（K / D / A / 参团 / 全队合计都不是）→ 也报（凭空编的数）。"""
     lg = "zh" if str(lang).startswith("zh") else "en"
+    loose = loose or strict
     s = str(text or "")
     players = [p for p in players if isinstance(p, Player)]
     if own is not None and not any(p is own for p in players):
@@ -356,11 +403,13 @@ def check(text: str, lang: str, players: list, own: Player | None = None, strict
     if not ms:
         return []
     team = Player((), sum(p.k for p in players), sum(p.d for p in players), sum(p.a for p in players)) if players else None
+    vals = _value_set(players, team)
     unknown = UNKNOWN_REF_ZH if lg == "zh" else UNKNOWN_REF_EN
     sums = _SUM_ZH if lg == "zh" else _SUM_EN
     bad = []
     for sm in _SENT_RE[lg].finditer(s):
         prev = None                                            # strict：同一句里上一个小句唯一点到的人
+        label = None                                           # 上一个小句只有一个名字（「至于锤石，十二个头」）：下一个小句就是在说他
         summed = False                                         # 上一个小句在说合计（「锤哥和风男加起来零个人头，十八次阵亡」）
         for cm in _CLAUSE_RE[lg].finditer(sm.group(0)):
             seg = cm.group(0)
@@ -368,6 +417,9 @@ def check(text: str, lang: str, players: list, own: Player | None = None, strict
             who = _who(seg, players, lg)
             carried = prev
             prev = who[0][0] if len(who) == 1 else (None if who else prev)
+            labelled, label = label, None
+            if len(who) == 1 and _LABEL[lg].fullmatch(mask_names(seg, [nm for p in players for nm in p.names])):
+                label = who[0][0]
             here = [m for m in ms if a <= m.start < a + len(seg)]
             if sums.search(seg):
                 summed = True
@@ -378,44 +430,83 @@ def check(text: str, lang: str, players: list, own: Player | None = None, strict
             if not here:
                 continue
             masked = mask_names(seg, [nm for p in players for nm in p.names])
+            partial = bool(_CLAUSE_PARTIAL[lg].search(masked))
+            spans = [(x.start - a, x.start - a + len(x.text)) for x in here]
+            yous = [y.start() for y in _YOU[lg].finditer(masked)]
             for m in here:
-                # 点到的人和数之间夹着外号 / 位置词（「金克丝旁边的锤哥十五杀」）→ 归不准；在数后面的（「on support」）不算
-                rel0 = m.start - a
-                last = max([pos for _i, pos in who if pos < rel0], default=0)
-                vague = bool(unknown.search(masked[last:rel0])) or (not who and bool(unknown.search(masked[:rel0])))
+                rel = m.start - a
+                last = max([pos for _i, pos in who if pos < rel], default=0)
+                gap_txt = _BEI_TOOK.sub("", masked[last:rel])           # 「亚索被对面拿了八个头」的「对面」不算外号 / 位置词
+                vague = bool(unknown.search(gap_txt)) or (not who and bool(unknown.search(masked[:rel])))
                 stat = m.stat
+                sure = False                                   # 明确点名：线上拦
                 if m.flip:
                     # 「被 X 拿了三个头」：X 是我们的人 → X 的击杀；X 是对面（没点到我们的人）→ 这个人死了三次
-                    rel = m.start - a
                     b0 = seg.rfind("被", 0, rel)
-                    # 「对面拿了亚索七个头」：没有「被」、前面是对面 → 点到的是挨打的人，不是拿头的人
                     enemy = b0 < 0 and re.search(r"对面|敌方|对方", seg[:rel])
                     killer = [] if enemy else [i for i, pos in sorted(who, key=lambda x: x[1]) if b0 < pos < rel]
                     if killer:
-                        cands, tm = [players[killer[0]]], None
-                        if not _ok(m, stat, cands, tm):
-                            bad.append((m.text, stat, m.value, cands[0].get(stat)))
+                        kpos = [pos for i, pos in who if i == killer[0]][0]
+                        kend = kpos
+                        while kend < len(masked) and masked[kend] == "＿":
+                            kend += 1
+                        if not _ok(m, stat, [players[killer[0]]], None) and (loose or (not partial and _tight(masked, kend, rel, spans, lg))):
+                            bad.append((m.text, stat, m.value, players[killer[0]].get(stat)))
                         continue
                     stat = "d"
                 # 只认数前面点到的人（「十三个助攻全送给了亚索」：亚索在后面，是收礼的人，归不准 → 对全队）
-                rel = m.start - a
                 before = [i for i, pos in who if pos < rel]
                 after = len(who) > len(before)
                 others = [i for i in before if own is None or players[i] is not own]
+                ref = None                                     # (下标, 名字 / 「你」结束的位置)
                 if own is not None:
-                    if len(others) == 1 and not vague:
+                    you_last = max([y for y in yous if y < rel], default=-1)
+                    name_last = max([pos for i, pos in who if pos < rel and players[i] is not own], default=-1)
+                    if len(others) == 1 and not vague and name_last > you_last:
                         cands = [players[others[0]]]
+                        ref = (others[0], name_last)
                     elif not others and not vague and not (after and any(players[i] is not own for i, _p in who)):
                         cands = [own]
+                        own_at = max([pos for i, pos in who if pos < rel and players[i] is own] + [you_last])
+                        ref = (players.index(own), own_at if own_at >= 0 else None)
+                    elif others and you_last > name_last and not vague:
+                        cands = [own]                          # 「T1小明 went 2/0/6 and you went 8/9/3」：后面那个是「你」
+                        ref = (players.index(own), you_last)
                     else:
                         cands = players
                 elif len(before) == 1 and not vague and not after:
                     cands = [players[before[0]]]
+                    ref = (before[0], [pos for i, pos in who if i == before[0]][0])
+                elif whole_team and not who and not vague and team is not None:
+                    cands = [team]
+                    ref = (-1, None)
+                elif not who and labelled is not None and not unknown.search(masked[:rel]):
+                    cands = [players[labelled]]
+                    ref = (labelled, None)
                 elif strict and not who and carried is not None and not unknown.search(masked[:rel]):
                     cands = [players[carried]]
                 else:
                     cands = players
+                if ref is not None and not partial:
+                    i, pos = ref
+                    if pos is None:                            # 短评没写主语（「死了九次，太惨」）：整句说的就是本人
+                        sure = _tight(masked, 0, rel, spans, lg)
+                    else:
+                        end = pos
+                        if masked[pos:pos + 1] == "＿":
+                            while end < len(masked) and masked[end] == "＿":
+                                end += 1
+                        else:
+                            end = pos + len(_YOU[lg].match(masked, pos).group(0)) if _YOU[lg].match(masked, pos) else pos + 1
+                        sure = _tight(masked, end, rel, spans, lg)
                 tm = team if len(cands) > 1 else None
-                if not _ok(m, stat, cands, tm):
-                    bad.append((m.text, stat, m.value, cands[0].get(stat) if len(cands) == 1 else None))
+                if _ok(m, stat, cands, tm):
+                    continue
+                want = cands[0].get(stat) if len(cands) == 1 else None
+                if sure or loose:
+                    bad.append((m.text, stat, m.value, want))
+                elif invented:
+                    got = m.value if isinstance(m.value, tuple) else (m.value,)
+                    if any(v not in vals for v in got):
+                        bad.append((m.text, stat, m.value, None))
     return bad

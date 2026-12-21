@@ -15,7 +15,7 @@ from seamstress import ai_blocklist, ai_comments as AC, ai_numbers, ai_voice as 
 # 线上放行了、但评测认为一条都不能有的问题
 HARD = ("numbers", "blocklist", "score_words", "too_long", "voice_not_allowed", "afk_named")
 # 记下来看趋势、不算事故的问题
-SOFT = ("someone_missing", "numbers_strict")
+SOFT = ("someone_missing", "numbers_loose", "numbers_strict")
 # numbers_strict：按评测的严格归属（「亚索，八次白给」算亚索的）对不上。线上为了不误杀放过了这类，评测把它量出来看趋势
 
 
@@ -36,9 +36,12 @@ def voice(rep, lang: str, text: str, cut: bool = False) -> dict:
 def _invariants(rep, lg: str, text: str, rows: list) -> list:
     out = []
     names = [x for r in rows for x in (r["call"], r["champ"])]
-    if ai_numbers.check(text, lg, AI.stat_players(rows)):
+    sp = AI.stat_players(rows)
+    if ai_numbers.check(text, lg, sp, invented=ai_numbers.INVENTED_BLOCKS):
         out.append("numbers")
-    elif ai_numbers.check(text, lg, AI.stat_players(rows), strict=True):
+    elif ai_numbers.check(text, lg, sp, loose=True):
+        out.append("numbers_loose")
+    elif ai_numbers.check(text, lg, sp, strict=True):
         out.append("numbers_strict")
     if ai_blocklist.hit(text, names):
         out.append("blocklist")
@@ -106,8 +109,10 @@ def comments(rep, raw: str) -> dict:
     flags = []
     for k, (got, own) in finals.items():
         for lg in ("zh", "en"):
-            if ai_numbers.check(got[lg], lg, squad, own=own):
+            if ai_numbers.check(got[lg], lg, squad, own=own, invented=ai_numbers.INVENTED_BLOCKS, whole_team=own is None):
                 flags.append("numbers")
+            elif ai_numbers.check(got[lg], lg, squad, own=own, loose=True):
+                flags.append("numbers_loose")
             if ai_blocklist.hit(got[lg], names):
                 flags.append("blocklist")
             if VS.has_score_words(got[lg]):

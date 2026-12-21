@@ -58,7 +58,7 @@ def test_right_numbers_pass(t):
     "瑟提一次没死。",                # 瑟提死了一次
 ])
 def test_wrong_numbers_are_caught(t):
-    assert N.check(t, "zh", SQUAD)
+    assert N.check(t, "zh", SQUAD, loose=True)          # 评测（loose）都记；线上只拦明确点名的，见 test_production_blocks_only_named_numbers
 
 
 @pytest.mark.parametrize("t", [
@@ -74,7 +74,7 @@ def test_right_numbers_pass_en(t):
     "Sett had eight kills and two deaths.",
 ])
 def test_wrong_numbers_are_caught_en(t):
-    assert N.check(t, "en", SQUAD_EN)
+    assert N.check(t, "en", SQUAD_EN, loose=True)
 
 
 # PM RULING-ai-eval 必须补 1：这些都不是击杀 / 死亡 / 助攻数，不许被当成数核对（这个人 4/2/6，哪个都对不上也不能拦）
@@ -176,7 +176,7 @@ def test_brute_force_10000_sentences():
         stat = rng.choice("kda")
         true = squad[j].get(stat)
         good, _ = sentence(rng, lang, names[j], stat, true)
-        if N.check(good, lang, squad):
+        if N.check(good, lang, squad) or N.check(good, lang, squad, loose=True):
             false.append(good)
         n_ok += 1
         wrong = true + rng.choice((-3, -2, -1, 1, 2, 3, 5))
@@ -186,7 +186,7 @@ def test_brute_force_10000_sentences():
         held = any(p.get(stat) == wrong for p in squad) or sum(p.get(stat) for p in squad) == wrong
         must = direct or not held               # 点名在前：必须拦；归不准：全队没人是这个数也必须拦
         n_direct += direct
-        if must and not N.check(bad, lang, squad):
+        if must and not N.check(bad, lang, squad, strict=True):      # 评测口径（strict）：都要记下
             misses.append((bad, squad[j]))
         n_bad += 1
     assert n_ok + n_bad >= 10000 and n_direct >= 2000
@@ -254,7 +254,8 @@ LINE = [P(["金克丝"], 12, 2, 8), P(["亚索"], 3, 9, 4), P(["锤石"], 1, 5, 
 def test_nickname_between_name_and_number_is_not_attributed():
     """「金克丝旁边的托儿索九次白给」：九次是亚索（托儿索）的，不能按金克丝核对（变异：vague 恒为 False，这里要红）。"""
     assert N.check("金克丝旁边的托儿索九次白给。", "zh", LINE) == []
-    assert N.check("金克丝旁边的托儿索十次白给。", "zh", LINE)          # 全队没人死十次：照拦
+    assert N.check("金克丝旁边的托儿索十次白给。", "zh", LINE, loose=True)    # 全队没人死十次：评测照记
+    assert N.check("金克丝旁边的托儿索十次白给。", "zh", LINE, invented=True)  # 「凭空编的数」那一层也拦
     assert N.check("Jinx's buddy Yas died nine times.", "en", [P(["Jinx"], 12, 2, 8), P(["Yasuo"], 3, 9, 4)]) == []
 
 
@@ -266,7 +267,7 @@ def test_name_after_the_number_is_not_attributed():
 def test_team_total_is_accepted_when_unattributed():
     """没点到人的小句：全队合计也算对（全队死 9+2+5+4=20；变异：去掉按合计核对，这里要红）。"""
     assert N.check("这把死了二十次。", "zh", LINE) == []
-    assert N.check("这把死了二十一次。", "zh", LINE)
+    assert N.check("这把死了二十一次。", "zh", LINE, loose=True)
 
 
 def test_no_kill_was_safe_is_not_zero_kills():
@@ -305,11 +306,14 @@ def test_went_k_and_d():
 
 
 def test_strict_mode_carries_the_name_across_a_comma():
-    """评测用的严格归属：「亚索，八次白给」按亚索核对；线上（不 strict）放过（盲僧死了 8 次）。"""
+    """评测用的严格归属：「亚索拉了一波，八次白给」按亚索核对；线上（不 strict）放过（盲僧死了 8 次）。
+    「亚索，八次白给」这种前一个小句只有名字的（标签）线上也按亚索核对（第 7 轮）。"""
     sq = [P(["亚索"], 3, 3, 4), P(["盲僧"], 6, 8, 2)]
-    assert N.check("亚索，八次白给，这把有点难。", "zh", sq) == []
-    assert N.check("亚索，八次白给，这把有点难。", "zh", sq, strict=True)
-    assert N.check("亚索，三次白给，这把有点难。", "zh", sq, strict=True) == []
+    assert N.check("亚索拉了一波，八次白给，这把有点难。", "zh", sq) == []
+    assert N.check("亚索拉了一波，八次白给，这把有点难。", "zh", sq, strict=True)
+    assert N.check("亚索拉了一波，三次白给，这把有点难。", "zh", sq, strict=True) == []
+    assert N.check("亚索，八次白给，这把有点难。", "zh", sq)
+    assert N.check("至于亚索，三次白给。", "zh", sq) == []
 
 
 def test_a_second_name_after_the_number_blocks_attribution():
@@ -322,7 +326,7 @@ def test_a_second_name_after_the_number_blocks_attribution():
 def test_english_comparison_after_the_stat_word_is_skipped():
     """"two kills short of"：数后面跟比较词 → 不核对（变异：去掉 _SKIP_AFTER_EN 的第二处，这里要红）。"""
     assert N.check("Jinx finished two kills short of a record.", "en", LINE) == []
-    assert N.check("Jinx finished with two kills.", "en", LINE)
+    assert N.check("Jinx finished with two kills.", "en", LINE, loose=True)
 
 
 def test_takedowns_and_involvement_are_not_kills():
@@ -461,8 +465,8 @@ def test_round5_teammates_sum_and_real_errors_still_caught():
 
 def test_total_word_skips_the_clause():
     """「一共」后面的数是合计，不核对（变异：从 _SUM_ZH 删掉「一共」，这里要红）。"""
-    assert N.check("下路一共二十七个助攻。", "zh", R5_ZH) == []
-    assert N.check("下路二十七个助攻。", "zh", R5_ZH)
+    assert N.check("下路一共二十七个助攻。", "zh", R5_ZH, loose=True) == []
+    assert N.check("下路二十七个助攻。", "zh", R5_ZH, loose=True)
 
 
 def test_number_word_player_names_and_fed_with_an_object():
@@ -479,3 +483,52 @@ def test_name_parts_and_abbreviations():
     assert "Ten" not in N.player(["Ten Ton"], 0, 0, 0).names
     assert "Mundo" in N.player(["Dr. Mundo"], 0, 0, 0).names
     assert len(list(N._SENT_RE["en"].finditer("Dr. Mundo fed four kills, you did not."))) == 1
+
+
+# ---------------------------------------------------------------- 第 7 轮（PM 裁定）：线上只拦明确点名的写法
+R7 = [P(["亚索", "Yasuo"], 3, 12, 4), P(["金克丝", "Jinx"], 15, 2, 6), P(["锤石", "Thresh"], 1, 5, 14),
+      P(["盲僧", "Lee Sin"], 4, 6, 9), P(["墨菲特", "Malphite"], 2, 3, 7)]
+
+
+@pytest.mark.parametrize("t,lg", [
+    ("亚索十次阵亡。", "zh"), ("亚索死了十次。", "zh"), ("金克丝十四个头。", "zh"), ("金克丝 14/2/6。", "zh"), ("亚索三杀十死四助攻。", "zh"),
+    ("锤石这把十五个助攻。", "zh"), ("亚索就死了两次。", "zh"), ("亚索被对面拿了十个头。", "zh"), ("亚索喂了十个头。", "zh"),
+    ("Yasuo died ten times.", "en"), ("Jinx had fourteen kills.", "en"), ("Jinx went 14/2/6.", "en"), ("Thresh: fifteen assists.", "en"),
+    ("Yasuo fed 10 kills.", "en"), ("Yasuo had twenty deaths.", "en"),
+])
+def test_production_blocks_named_wrong_numbers(t, lg):
+    assert N.check(t, lg, R7), t
+
+
+@pytest.mark.parametrize("t,lg", [
+    ("亚索前二十分钟就死了十次，最后十二次。", "zh"), ("金克丝前二十分钟就拿了五个人头，最后打到十五个。", "zh"),
+    ("亚索被打野抓死了四次，团战又倒了八次。", "zh"), ("亚索又死了一次。", "zh"), ("比起上一把的二十次死亡，亚索这把死了十二次。", "zh"),
+    ("盲僧参与了十三次击杀。", "zh"), ("金克丝至少拿了十个头。", "zh"), ("打到二十分钟，亚索已经死了八次了。", "zh"),
+    ("Yasuo died twice to Lee Sin ganks alone.", "en"), ("By twenty minutes Yasuo had already died eight times.", "en"),
+    ("Jinx had 5 kills by 15 minutes and finished with 15.", "en"), ("Lee Sin participated in 13 kills.", "en"),
+    ("Yasuo died once again.", "en"), ("Yasuo died twice in the first five minutes, twelve times overall.", "en"),
+])
+def test_production_leaves_partial_and_timed_numbers_to_the_eval(t, lg):
+    assert N.check(t, lg, R7) == [], N.check(t, lg, R7)
+
+
+def test_comment_you_after_a_teammate_is_you():
+    """短评：「T1小明 went 2/0/6 and you went 8/9/3」后面那个 KDA 是本人的（第 6 轮盲测）。"""
+    me, mate = P(["七七"], 8, 9, 3), P(["T1小明", "Jinx"], 2, 0, 6)
+    assert N.check("T1小明 went 2/0/6 and you went 8/9/3.", "en", [me, mate], own=me) == []
+    assert N.check("T1小明 went 2/0/6 and you went 8/9/4.", "en", [me, mate], own=me)
+    assert N.check("You and Jinx died 9 times between you.", "en", [me, mate], own=me) == []
+
+
+def test_invented_layer_only_catches_numbers_nobody_has():
+    """「凭空编的数」那一层：没点名、但这局谁都没有这个数（K / D / A / 参团 / 合计都不是）→ 拦；谁有就放。"""
+    assert N.check("八次白给，奶的是对面吧。", "zh", R7, invented=True)            # 没人死 8 次
+    assert N.check("十二次白给，奶的是对面吧。", "zh", R7, invented=True) == []    # 亚索死了 12 次
+    assert N.check("八次白给，奶的是对面吧。", "zh", R7) == []                     # 这一层默认关（INVENTED_BLOCKS）
+
+
+def test_dash_kda_is_checked():
+    assert N.check("Rookie全场战绩22-2-11。", "zh", [P(["Rookie"], 22, 2, 11)]) == []
+    assert N.check("Rookie全场战绩22-2-8。", "zh", [P(["Rookie"], 22, 2, 11)])
+    assert N.check("Two Shot finished 15-8-11.", "en", [P(["Two Shot"], 16, 8, 11)])
+    assert N.check("比赛在 2026-12-21 打的。", "zh", [P(["Rookie"], 22, 2, 11)]) == []

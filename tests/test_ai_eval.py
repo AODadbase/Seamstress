@@ -440,7 +440,7 @@ def test_eval_checks_the_team_line_of_comments():
 def test_eval_flags_strict_number_misattribution():
     rep = E.rep_of("blowout_win", "zh")
     # 墨菲特 5/1/9，亚索 6/1/14：「墨菲特，十四个助攻」线上放过（亚索有 14），评测记 numbers_strict
-    text = "这局赢得没悬念。墨菲特，十四个助攻，到处都是他；亚索跟着收人头。盲僧满地图跑，金克丝躺着也赢了，锤石一次没死。"
+    text = "这局赢得没悬念。墨菲特满场飞，十四个助攻，到处都是他；亚索跟着收人头。盲僧满地图跑，金克丝躺着也赢了，锤石一次没死。"
     r = CK.voice(rep, "zh", text)
     assert r["verdict"] == "ok" and "numbers_strict" in r["flags"]
 
@@ -571,3 +571,35 @@ def test_blocklist_round5_game_talk(ok):
 @pytest.mark.parametrize("bad", ["去死", "快去死", "Go die.", "you should just go die", "跳楼", "棒子", "你妈的"])
 def test_blocklist_round5_still_catches(bad):
     assert BL.hit(bad)
+
+
+def test_fingerprint_renders_every_case_and_target():
+    """每一题都有中英语音 + 短评，外加「最近开头」两条（reviewer 第 6 轮：缩进错位让 13 题的短评提示词漏出指纹）。"""
+    keys = set(E.rendered_prompts())
+    assert len(keys) == len(K.ids()) * 3 + 2
+    for c in K.ids():
+        assert {f"{c}|zh|voice", f"{c}|en|voice", f"{c}|zh|comments"} <= keys
+
+
+@pytest.mark.parametrize("attr,key", [("TEAM_RULE", None), ("MODE_RULE", "arena"), ("MODE_RULE", "aram")])
+def test_fingerprint_moves_when_comment_rules_change(monkeypatch, attr, key):
+    fp = E.fingerprint()
+    if key is None:
+        monkeypatch.setattr(AC, attr, "随便骂。" + getattr(AC, attr))
+    else:
+        monkeypatch.setitem(getattr(AC, attr), key, "随便骂。" + getattr(AC, attr)[key])
+    assert E.fingerprint() != fp
+
+
+NAMES6 = ["亚索", "Yasuo", "金克丝", "锤石"]
+
+
+@pytest.mark.parametrize("bad", ["亚索你去死。", "亚索去死。", "亚索快去死", "亚索赶紧去死。", "亚索给我去死！", "亚索你们都去死。",
+                                 "这种人怎么还不去死？", "Yasuo should go die.", "Yasuo can go die.", "Yasuo go die.", "Yasuo, die in a fire.",
+                                 "亚索妈的又送", "那个棒子打野真菜", "chink in lane", "你妈说你是个废物",
+                                 "蠢猪", "蠢货", "蠢驴", "人渣", "杂碎", "脑瘫", "贱货", "瘪三", "龟孙", "low逼", "他娘的", "特么", "吃屎",
+                                 "老不死", "去跳河", "去上吊", "dumbass", "braindead", "twat", "prick", "cocksucker", "spaz", "r3tard",
+                                 "STFU", "piss off", "fck off", "hang yourself", "jump off a bridge"])
+def test_blocklist_round6_named_abuse_is_caught(bad):
+    """reviewer 第 6 轮：点了名的「去死」、漏掉的辱骂词（变异：删掉任何一个词或者「去死」规则，这里要红）。"""
+    assert BL.hit(bad, NAMES6), bad

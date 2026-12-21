@@ -1006,7 +1006,7 @@ def clean(text, lang: str, budget_s: float = VS.MAX_S, profile: str = "", cut: b
         raise AIError("bad_output", "text_score_words")
     if ai_blocklist.hit(s, names):
         raise AIError("bad_output", "text_tone")
-    if stats is not None and ai_numbers.check(s, lg, stats):
+    if stats is not None and ai_numbers.check(s, lg, stats, invented=ai_numbers.INVENTED_BLOCKS):
         raise AIError("bad_output", "text_numbers")
     if ai_ese(s):
         raise AIError("bad_output", "text_ai_ese")

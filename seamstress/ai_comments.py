@@ -199,7 +199,8 @@ def check(s, lang: str, limit: int, name: str = "", own=None, team=None) -> str:
         raise _Bad("score_words")
     if ai_blocklist.hit(out, [p for nm in (own, *(team or ())) if nm is not None for p in nm.names] + [name]):
         raise _Bad("tone")
-    if (own is not None or team is not None) and ai_numbers.check(out, lang, team or [], own=own):
+    if (own is not None or team is not None) and ai_numbers.check(out, lang, team or [], own=own, invented=ai_numbers.INVENTED_BLOCKS,
+                                                                  whole_team=own is None):
         raise _Bad("numbers")
     if AI.ai_ese(out):
         raise _Bad("ai_ese")
