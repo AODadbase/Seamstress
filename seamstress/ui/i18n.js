@@ -3599,6 +3599,35 @@ const I18N_UIFIX2 = {
        title_frame_d: '칭호를 장착하면 창 전체에 프레임이 한 번 지나가고, 이후 창 가장자리에 얇은 테두리가 남습니다. “리본만”은 이름 옆에만 칭호를 표시합니다.'},
 };
 for (const k in I18N_UIFIX2) Object.assign(I18N[k], I18N_UIFIX2[k]);
+// 配乐背景形态 / 音浪风格（设置 › 常规；方案 George 2026-12-21 确认）
+const I18N_BGWAVE = {
+  zh: {bg_form: '配乐背景', bg_form_d: '背景那几根线的样子。随歌换：换歌时按歌的速度挑一种，同一首放久了再换一次',
+       bg_form_auto: '随歌换', bg_form_flow: '流线', bg_form_ripple: '涟漪', bg_form_wrap: '缠线', bg_form_lite: '简化档：背景 12 帧，不自动换形态',
+       wave_style: '音浪风格', wave_style_d: '播放条上音浪的画法',
+       wave_style_bars: '镜像频谱', wave_style_line: '缝线示波', wave_style_cross: '十字绣', wave_style_matte: '素缎',
+       vis_lock_off: '动效已关闭：保持静止画面', vis_lock_sys: '系统开了「减弱动态效果」：背景线静止，不换形态'},
+  en: {bg_form: 'Music background', bg_form_d: 'How the background threads look. Follow songs picks one by tempo when the song changes, and again if a song plays for a long time.',
+       bg_form_auto: 'Follow songs', bg_form_flow: 'Flow', bg_form_ripple: 'Ripple', bg_form_wrap: 'Wrap', bg_form_lite: 'Reduced: background at 12 fps, no automatic changes',
+       wave_style: 'Waveform style', wave_style_d: 'How the waveform on the player bar is drawn',
+       wave_style_bars: 'Mirror bars', wave_style_line: 'Stitch line', wave_style_cross: 'Cross-stitch', wave_style_matte: 'Plain satin',
+       vis_lock_off: 'Animations are off: the picture stays still', vis_lock_sys: 'Your system has Reduce Motion on: the background stays still and does not change'},
+  es: {bg_form: 'Fondo de la música', bg_form_d: 'El aspecto de los hilos del fondo. Según la canción elige uno por el tempo al cambiar de canción, y otra vez si suena mucho rato.',
+       bg_form_auto: 'Según la canción', bg_form_flow: 'Flujo', bg_form_ripple: 'Ondas', bg_form_wrap: 'Trenzado', bg_form_lite: 'Reducido: fondo a 12 fps, sin cambios automáticos',
+       wave_style: 'Estilo de la onda', wave_style_d: 'Cómo se dibuja la onda en la barra de reproducción',
+       wave_style_bars: 'Barras espejo', wave_style_line: 'Línea cosida', wave_style_cross: 'Punto de cruz', wave_style_matte: 'Satén liso',
+       vis_lock_off: 'Animaciones desactivadas: la imagen queda fija', vis_lock_sys: 'Tu sistema tiene activado reducir movimiento: el fondo queda fijo y no cambia'},
+  ja: {bg_form: '音楽画面の背景', bg_form_d: '背景の糸の見た目。曲に合わせる：曲が変わるとテンポで選び、同じ曲が長く続くともう一度変わります',
+       bg_form_auto: '曲に合わせる', bg_form_flow: '流線', bg_form_ripple: '波紋', bg_form_wrap: '撚り糸', bg_form_lite: '簡易：背景は 12 fps、自動では変わりません',
+       wave_style: '波形のスタイル', wave_style_d: '再生バーの波形の描き方',
+       wave_style_bars: 'ミラーバー', wave_style_line: 'ステッチ線', wave_style_cross: 'クロスステッチ', wave_style_matte: '無地サテン',
+       vis_lock_off: 'アニメーションはオフ：静止表示です', vis_lock_sys: 'システムの「視差効果を減らす」がオン：背景は静止し、変わりません'},
+  ko: {bg_form: '음악 화면 배경', bg_form_d: '배경 실의 모양. 곡에 맞춤: 곡이 바뀌면 템포에 맞춰 고르고, 한 곡이 오래 이어지면 한 번 더 바뀝니다',
+       bg_form_auto: '곡에 맞춤', bg_form_flow: '흐름', bg_form_ripple: '물결', bg_form_wrap: '꼰 실', bg_form_lite: '간소화: 배경 12fps, 자동으로 바뀌지 않음',
+       wave_style: '파형 스타일', wave_style_d: '재생 바의 파형을 그리는 방식',
+       wave_style_bars: '미러 막대', wave_style_line: '스티치 선', wave_style_cross: '십자수', wave_style_matte: '무지 새틴',
+       vis_lock_off: '애니메이션 꺼짐: 화면이 멈춰 있습니다', vis_lock_sys: '시스템의 동작 줄이기가 켜짐: 배경이 멈춰 있고 바뀌지 않습니다'}
+};
+for (const k in I18N_BGWAVE) Object.assign(I18N[k], I18N_BGWAVE[k]);
 
 // ---------------------------------------------------------------- R214（2.1.4）：设置 › 战报 › 语音播报 › 播报版本（经典 / AI 版）
 const I18N_R214 = {
