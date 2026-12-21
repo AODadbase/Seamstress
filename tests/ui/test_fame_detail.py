@@ -565,3 +565,61 @@ def test_language_switch_while_route_hangs(env):
     assert P.js("() => document.querySelector('.hd-tree').getAttribute('aria-busy')") == "true"
     P.p.wait_for_function("() => document.querySelector('.hd-tree .btn')", timeout=12000)
     P.close()
+
+
+# ------------------------------------------------------------------------------------------------ 列表顺序（George 2026-12-21）
+SIDE_ORDER = """() => { document.querySelectorAll('.fm-dw .fm-side .fm-sgh[data-fold]').forEach(b => FAME._F.sideOpen.add(b.dataset.fold));
+  FAME._F.sideShut.clear(); FAME.load && null; return null; }"""
+SIDE_IDS = "() => [...document.querySelectorAll('.fm-dw .fm-side .fm-mli')].map(li => li.dataset.id)"
+GRID_ORDER = "() => [...document.querySelectorAll('.fm-dw .fm-grid .fm-card')].map(c => c.dataset.id)"
+
+
+def test_list_order_stable_across_equip_unequip_and_unlock(env):
+    """穿上、脱下、解锁新称号前后，「我的称号」和衣橱各分段的顺序完全一致（新解锁的那个按目录位置插进去，别的不动）。"""
+    save = Save("medium")
+    P = open_page(env, save, w=1440, h=900)
+    P.js("() => FAME.openDrawer('buy')")
+    P.p.wait_for_function("() => document.querySelectorAll('.fm-dw .fm-side .fm-mli').length")
+
+    def side():                                   # 折叠的档全部展开后再读（折叠开合跟着装备走，不算顺序变化）
+        P.js(SIDE_ORDER)
+        P.js("() => FAME.load()")
+        P.p.wait_for_function("() => !FAME._F.loading")
+        P.p.wait_for_timeout(80)
+        return P.js(SIDE_IDS)
+    side0 = side()
+    pos = {t: i for i, t in enumerate(FC.IDS)}
+    assert len(side0) > 5
+    for g in P.js("() => [...document.querySelectorAll('.fm-dw .fm-side .fm-mrow')].map(u => [...u.children].map(li => li.dataset.id))"):
+        assert g == sorted(g, key=pos.get), g                                                # 档内 = 目录顺序
+    for tid in (side0[-1], side0[len(side0) // 2], ""):
+        save.armed["equip"] = 1
+        if tid:
+            P.js("id => document.querySelector(`.fm-side .fm-mli[data-id=${id}] .fm-eqb`).click()", tid)
+        else:
+            P.js("() => document.querySelector('.fm-side .fm-mli.eq .fm-eqb').click()")       # 脱下
+        P.p.wait_for_function("id => (FAME._F.view.equipped || '') === id", arg=tid)
+        assert side() == side0, tid
+    grid0 = {}
+    for seg in ("buy", "locked"):
+        P.js("s => { FAME.setMode('page', {instant: true}); FAME._x.setSeg(s); }", seg)
+        grid0[seg] = P.js(GRID_ORDER)
+    # 解锁一个新称号（后端多给一份成就 → fame_view 刷新）：它带线结，但别的卡顺序不变
+    newly = next(c["id"] for c in save.view()["catalog"] if not c["owned"] and not c["unlocked"]
+                 and all(FC.parse(x)["kind"] in ("ach", "any") for x in FC.BY_ID[c["id"]]["req"]))
+    for cond in FC.BY_ID[newly]["req"]:
+        q = FC.parse(cond)
+        for it in (q["items"] if q["kind"] == "any" else [q]):
+            if it.get("kind") == "ach":
+                save.ctx.st["ach"][it["id"]] = {"t": 2, "game": 1}
+    save.ctx.got = A.got_of(save.ctx.st)
+    save.ctx._counts = None
+    P.js("() => FAME.load()")
+    P.p.wait_for_function("() => !FAME._F.loading")
+    P.p.wait_for_timeout(100)
+    assert P.js("id => FAME._x.cat(id).unlocked", newly)
+    for seg in ("buy", "locked"):
+        P.js("s => FAME._x.setSeg(s)", seg)
+        now = P.js(GRID_ORDER)
+        assert [x for x in now if x != newly] == [x for x in grid0[seg] if x != newly], seg
+    P.close()
