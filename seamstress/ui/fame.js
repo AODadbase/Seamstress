@@ -667,7 +667,7 @@ const hexRgb = x => { const n = parseInt(String(x).slice(1), 16); return [n >> 1
 const cr = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => p - q); return (y + .05) / (x + .05); };
 const PANEL = () => getComputedStyle(document.documentElement).getPropertyValue('--surface-1-solid').trim() || '#161F42';
 // 浅色面板（蓝白主题）往黑混：原来一律往白混，蓝白下纹章字形成了浅底白字（穷举渲染量到 1.2 : 1，12-21）。
-const isLight = bg => lum(bg) > .4;
+const isLight = bg => /^#[0-9a-f]{6}$/i.test(bg) ? lum(bg) > .4 : document.documentElement.dataset.theme === 'blue-white';   // 面板色不是 6 位 hex 时按主题名判
 function readable(hex, bg) {
   if (!/^#[0-9a-f]{6}$/i.test(String(hex))) return hex;
   const c = hexRgb(hex), to = isLight(bg) ? 0 : 255;
@@ -683,11 +683,22 @@ function tone(id) {
   const main = /^#/.test(a) ? readable(a, bg) : a;
   return {main, hi: isLight(bg) ? `color-mix(in srgb, ${main} 45%, var(--text))` : `color-mix(in srgb, ${main} 55%, var(--metal-prism-hi))`};
 }
+// 称号色是按当前面板算出来写在行内的，换主题时要重算（reviewer 12-21：名人堂开着时切到蓝白，纹章掉到 1.03 : 1）。
+// paint() 记下称号 id，<html data-theme> 一变就把名人堂里所有上过色的元素重算一遍。
+function paint(el, id, hi) {
+  const tn = tone(id); el.dataset.tone = id; el.dataset.toneHi = hi ? '1' : '';
+  el.style.setProperty('--tc', tn.main); if (hi) el.style.setProperty('--th', tn.hi);
+  return el;
+}
+function repaint(root) {
+  (root || document).querySelectorAll('[data-tone]').forEach(el => paint(el, el.dataset.tone, el.dataset.toneHi === '1'));
+}
+if (W.MutationObserver) new MutationObserver(() => repaint()).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
 // 档位徽记（PLAN §3.3）：黑铁 = 右上一个剪角；铂金 = 右上 + 左下；钻石 = 两个剪角 + 左侧色标；宗师 = 钻石 + 双线边（宗师接口提供前的默认）
 const TB = {T3: 'M1.5 1.5H14.5L18.5 5.5V12.5H1.5Z', T2: 'M1.5 1.5H14.5L18.5 5.5V12.5H5.5L1.5 8.5Z'};
-function tierBadge(k, color) {
+function tierBadge(k, id) {   // id：按这个称号上色；空 = 不上色（未解锁）
   const s = sv('svg', {viewBox: '0 0 20 14', class: 'fm-tb k-' + k, 'aria-hidden': 'true'});
-  if (color) s.style.setProperty('--tc', color);
+  if (id) paint(s, id, false);
   sv('path', {d: TB[k === 'T3' ? 'T3' : 'T2'], class: 'o'}, s);
   if (k === 'T1' || k === 'T0') sv('path', {d: 'M4 3.5V9', class: 'st'}, s);
   if (k === 'T0') sv('path', {d: 'M3.6 3.6H13.6L16.4 6.4V10.4H6.4L3.6 7.6Z', class: 'in'}, s);
@@ -709,7 +720,7 @@ function titleGlyph(id) {
 function emblem(id, size, chalk) {
   const g = titleGlyph(id);
   const s = sv('svg', {viewBox: '0 0 48 48', width: size, height: size, class: 'fm-emb' + (chalk ? ' chalk' : ''), 'aria-hidden': 'true'});
-  if (!chalk) { const tn = tone(id); s.style.setProperty('--tc', tn.main); s.style.setProperty('--th', tn.hi); }
+  if (!chalk) paint(s, id, true);
   sv('path', {d: 'M6 2H42L46 6V42L42 46H6L2 42V6Z', class: 'pl'}, s);
   if (g) sv('path', {d: g[size < 32 ? 1 : 0], class: 'gl', transform: 'translate(7 7) scale(' + (34 / 512) + ')', 'fill-rule': 'evenodd'}, s);
   return s;
@@ -882,7 +893,7 @@ function renderStage(v) {
     // 大号缎带 = 成员卡上的同一条（--gwen 平针框 = 我的 / 生效中，全页只有这一圈和已穿上那张卡）
     const rb = h('div', 'fm-mb on fm-curb'); rb.dataset.id = eq.id; rb.append(ribbon(eq.id, {mine: true, state}));
     const meta = h('div', 'fm-curm'), tx = h('div', 'fm-curt');
-    const tl = h('p', 'fm-ctier'); tl.append(tierBadge(k, tone(eq.id).main), h('span', null, tierName(k)));
+    const tl = h('p', 'fm-ctier'); tl.append(tierBadge(k, eq.id), h('span', null, tierName(k)));
     tx.append(tl, h('h5', 'fm-curn', nameOf(eq.id)), srcLine(Object.assign({}, eq, {owned: true})));
     meta.append(emblem(eq.id, 64), tx);
     const acts = h('div', 'fm-acts');
@@ -977,7 +988,7 @@ function card(c, v) {
   const s = segOf(c), owned = c.owned, eq = c.id === v.equipped, bal = v.balance || 0, k = tier4(c);
   const el = h('article', 'fm-card s-' + s + ' t-' + c.rarity + ' k-' + k + (eq ? ' eq' : '')); el.dataset.id = c.id;
   el.setAttribute('aria-label', nameOf(c.id) + '，' + tierName(k) + (eq ? '，' + t('fm_equipped') : ''));
-  const ct = h('div', 'fm-ct'); ct.append(tierBadge(k, s === 'locked' ? '' : tone(c.id).main), h('span', 'fm-tn', tierName(k)));
+  const ct = h('div', 'fm-ct'); ct.append(tierBadge(k, s === 'locked' ? '' : c.id), h('span', 'fm-tn', tierName(k)));
   el.append(ct);
   if (showsNew(c)) { F.sess.add(newKey(c)); el.dataset.new = newKey(c); el.append(knot()); el.setAttribute('aria-label', el.getAttribute('aria-label') + '，' + t('fm_new')); }
   const cm = h('div', 'fm-cm');
