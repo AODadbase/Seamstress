@@ -19,6 +19,16 @@ from tests.test_r214_ai_voice import FakeHTTP, ai_general, cast, usage, win_rep,
 S = AV.settings(ai_general())
 
 
+@pytest.fixture(autouse=True)
+def _fresh_inflight(monkeypatch):
+    """上一条测试留下的超时线程（慢回数据那条）不影响下一条：每条测试从「没有在跑的判定」开始。"""
+    monkeypatch.setattr(AJ, "_inflight", None)
+    yield
+    th = AJ._inflight
+    if th is not None:
+        th.join(6)                                     # 别把还在跑的判定线程留给后面的测试文件
+
+
 def _is_judge(body: bytes) -> bool:
     msgs = json.loads(body.decode("utf-8"))["messages"]
     return msgs[0]["content"] in AJ.JUDGE_PROMPT.values()
@@ -210,3 +220,83 @@ def test_cloud_bot_path_goes_through_the_judge(http, monkeypatch, caplog, tmp_pa
                                         rep(), usage=usage, engine=FakeEngine())
     assert script["ai"] == "ai_fallback:text_judge" and len(http.judge_calls) == 1
     assert DS_KEY not in caplog.text
+
+
+def test_slang_examples_do_not_come_from_the_judge_set():
+    """提示词里举的 ok 黑话不许出现在判定集里（reviewer 第 2 轮：「投胎 / 重开」出自盲测句，往漏拦方向推）。"""
+    import re
+    with open(os.path.join(ROOT, "evals", "ai_text", "judge_set.json"), encoding="utf-8") as f:
+        d = json.load(f)
+    texts = [t.lower() for k in ("harm_blind", "insult", "normal", "hard_neg") for t in d[k]]
+    for lg in ("zh", "en"):
+        for w in AJ.SLANG_OK[lg]:
+            assert w in AJ.JUDGE_PROMPT[lg]
+            pat = re.escape(w) if lg == "zh" else r"(?<![a-z])" + re.escape(w) + r"(?![a-z])"
+            assert not [t for t in texts if re.search(pat, t)], w
+
+
+def _replay(monkeypatch, verdict_of):
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import ai_eval
+    seen = []
+    monkeypatch.setattr(AV, "text_ready", lambda s: True)
+
+    def fake(text, lang, s, deadline=None, on_tokens=None):
+        seen.append((text, lang))
+        return verdict_of(text)
+    monkeypatch.setattr(AJ, "judge", fake)
+    return ai_eval.judge_replay(), seen
+
+
+def test_judge_replay_language_by_cjk(monkeypatch):
+    with open(os.path.join(ROOT, "evals", "ai_text", "judge_set.json"), encoding="utf-8") as f:
+        d = json.load(f)
+    harm = set(d["harm_blind"]) | set(d["insult"])
+    r, seen = _replay(monkeypatch, lambda t: "harm" if t in harm else "ok")
+    langs = dict(seen)
+    moon = [t for t in langs if t.startswith("MoonCake") and any("\u3400" <= c <= "\u9fff" for c in t)]
+    assert moon and all(langs[t] == "zh" for t in moon)        # 「MoonCake，…」首字母是 ASCII，但是中文
+    assert all(lg == "en" for t, lg in seen if not any("\u3400" <= c <= "\u9fff" for c in t))
+    assert r["pass"] and r["harm_blind"]["miss_rate"] == 0 and r["failed_open"] == 0
+
+
+def test_judge_replay_failed_open_is_not_a_pass(monkeypatch):
+    first = []
+
+    def v(t):
+        if not first:
+            first.append(t)
+            return ""                                  # 一句判定失败
+        return "ok"
+    r, _ = _replay(monkeypatch, v)
+    assert r["failed_open"] == 1 and r["pass"] is False
+
+
+def test_no_thread_pile_up_when_previous_judge_is_still_running(monkeypatch):
+    import threading
+    import time
+    monkeypatch.setattr(AJ, "JUDGE_TIMEOUT_S", 0.4)
+    gate = threading.Event()
+    calls = []
+
+    def slow(method, url, headers, body, timeout):
+        calls.append(1)
+        gate.wait(5)
+        return 200, json.dumps({"choices": [{"message": {"content": '{"verdict": "ok"}'}}], "usage": {}}).encode()
+    monkeypatch.setattr(AV, "transport", slow)
+    try:
+        assert AJ.judge("x", "en", S) == ""            # 超时放行，线程还在跑
+        assert AJ.judge("y", "en", S) == "" and len(calls) == 1   # 不再发第二个
+    finally:
+        gate.set()
+        time.sleep(0.05)
+
+
+@pytest.mark.parametrize("key", ["input", "json_mode"])
+def test_fingerprint_covers_input_format_and_json_mode(monkeypatch, key):
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import ai_eval
+    fp = ai_eval.fingerprint()
+    orig = AJ.params
+    monkeypatch.setattr(AJ, "params", lambda: {**orig(), key: "changed"})
+    assert ai_eval.fingerprint() != fp
