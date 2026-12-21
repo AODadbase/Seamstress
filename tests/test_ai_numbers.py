@@ -973,3 +973,25 @@ def test_round25_thanks_to_due_to_save_for_still_named(t):
 
 def test_round25_leaving_out_is_exclusion():
     assert N.check("Leaving out Jinx, we had 4 kills in total.", "en", T9, whole_team=True) == []
+
+
+@pytest.mark.parametrize("t", ["So everyone but Jinx had 12 kills in total.", "Then all of us but Jinx had 12 kills in total.",
+                               "Honestly everyone but Jinx had 12 kills in total.", "Basically all but Jinx had 12 kills in total.",
+                               '"Everyone but Jinx had 12 kills in total."', "(everyone but Jinx had 12 kills in total)",
+                               "We lost, but everyone but Jinx had 12 kills in total.", "Overall everyone but Jinx had 12 kills in total.",
+                               "We fought hard and everyone but Jinx had 12 kills in total.", "Sadly the others but Jinx had 12 kills in total."])
+def test_round26_lead_word_group_but_is_exclusion(t):
+    """一群人前面是副词 / 连词 / 引号括号：but 是「除了」，合计不算点名（第 25 轮误杀 352/675）。"""
+    assert N.check(t, "en", T9) == [], t
+    assert N.check(t, "en", T9, whole_team=True) == [], t
+
+
+@pytest.mark.parametrize("t", ["Thresh shielded Jinx and the others but Yasuo died 7 times.",
+                               "Thresh shielded Jinx and everyone else but Yasuo died 7 times.", "Thresh shielded us all but Yasuo died 7 times."])
+def test_round26_group_as_object_but_is_conjunction(t):
+    """「Jinx and the others」整个是宾语：but 是「但是」，后面照样点名（变异：and 一律当小句开头，这里要红）。"""
+    assert N.check(t, "en", T9), t
+
+
+def test_round26_leaving_name_out_is_exclusion():
+    assert N.check("Leaving Jinx out, we had 4 kills in total.", "en", T9, whole_team=True) == []
