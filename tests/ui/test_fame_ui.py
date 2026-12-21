@@ -85,15 +85,15 @@ def settle(P, ms=4000):
 @pytest.mark.parametrize("lang", ["zh", "en"])
 @pytest.mark.parametrize("w", [1440, 960])
 def test_ribbon_states_render_clean(env, w, lang):
-    """缎带 4 状态：active（我的 = --gwen 平针框 + 蝴蝶结）/ contested / challenging（粉笔框 + 布标）/ lost（删除线，无横幅）。"""
+    """缎带 4 状态：active（我的 = 左侧竖线）/ contested / challenging（粉笔框 + 布标）/ lost（删除线，无横幅）。"""
     mf = [{"id": "hf_shears", "state": "challenging"}, {"id": "hf_shears", "state": "lost"}, {"id": "hf_crowned", "state": "active"},
           {"id": "hf_couture", "state": "contested"}, None]
     P = open_page(env, stubs(party(mf)), w=w, lang=lang)
     settle(P)
     got = P.js("""() => [...document.querySelectorAll('#pt .pt-mem[data-key]')].map(r => { const rb = r.querySelector('.fm-rb');
         return rb ? [rb.className.match(/s-(\\w+)/)[1], !!rb.querySelector('.fm-frame.chalk'), !!rb.querySelector('.fm-strike'),
-                     !!rb.querySelector('.fm-tag'), r.classList.contains('tfx'), !!rb.querySelector('.rc-bow')] : null; })""")
-    assert got[0] == ["challenging", True, False, True, False, True]          # 我的：蝴蝶结在左端
+                     !!rb.querySelector('.fm-tag'), r.classList.contains('tfx'), !!rb.querySelector('.rc-mk')] : null; })""")
+    assert got[0] == ["challenging", True, False, True, False, True]          # 我的：缎带左侧竖线
     assert got[1] == ["lost", False, True, False, False, False]
     assert got[2] == ["active", False, False, False, True, False]             # 只有生效中的称号挂横幅
     assert got[3] == ["contested", True, False, True, False, False]
@@ -245,7 +245,7 @@ def test_every_title_mounts_a_banner(env):
     """104 个称号都能在真实成员卡上建出横幅：档位 = 稀有度，名字区遮罩宽度在卡片里，没有脚本错误。"""
     P = open_page(env, motion="off")
     res = P.js("""(ids) => { const row = document.querySelector('#pt .pt-mem.me'); const out = {};
-        for (const id of ids) { const e = TFX.mount(row, id, {bow: () => row.querySelector('.rc-bow')});
+        for (const id of ids) { const e = TFX.mount(row, id, {bow: () => row.querySelector('.rc-mk')});
           const nz = parseFloat(row.style.getPropertyValue('--tfx-nz'));
           out[id] = [e && e.tier, e && e.fam, !!row.querySelector(':scope > .tfx-svg'), nz > 40 && nz < row.clientWidth]; }
         return out; }""", list(FC.IDS))

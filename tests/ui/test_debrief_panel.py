@@ -234,3 +234,37 @@ def test_degraded_states_render_clean(env, fx, lang):
     assert not RAW.search(txt), (fx, RAW.search(txt).group(0))
     assert not P.js("() => { const d = document.querySelector('#db'); return d.scrollWidth > d.clientWidth + 1; }")
     P.close()
+
+
+@pytest.mark.parametrize("theme", ["", "ink", "blue-white"])
+def test_title_shapes_no_bows(env, theme):
+    """George 2026-12-21 称号改版：组排 / 对局称号 = 平签（.rc-tag，不标「我的」）；名人堂称号 = 燕尾缎带，「我的」= .rc-mk 竖线；任何称号里都没有蝴蝶结。"""
+    P = open_page(env)
+    if theme:
+        P.js("(t) => { document.documentElement.dataset.theme = t; }", theme)
+    P.js("() => { RECAP.names.party = id => id === 'comeback' ? '大翻盘' : ''; }")   # 夹具没有组排称号目录
+    show(P)
+    P.js("() => document.querySelector('#db .db-all').click()"); P.adv(600, 40)
+    got = P.js("""() => { const db = document.querySelector('#db');
+        return {tags: db.querySelectorAll('.rc-tag').length, tagMk: db.querySelectorAll('.rc-tag .rc-mk').length,
+                bows: db.querySelectorAll('.rc-rib .rc-bow, .rc-tag .rc-bow').length,
+                partyRib: [...db.querySelectorAll('.ln')].filter(l => l.querySelector('.rc-rib') && /组排称号|Party title/.test(l.textContent)).length,
+                mkNotMine: [...db.querySelectorAll('.rc-rib .rc-mk')].filter(m => !m.closest('.rc-rib').classList.contains('mine')).length}; }""")
+    assert got["tags"] > 0, got
+    assert got["tagMk"] == 0 and got["bows"] == 0 and got["mkNotMine"] == 0, got
+    # 平签不被截断、可读：字色与底色不同
+    ok = P.js("""() => [...document.querySelectorAll('#db .rc-tag')].every(e => { const s = getComputedStyle(e);
+        return s.color !== s.backgroundColor && e.offsetHeight >= 15; })""")
+    assert ok
+    P.close()
+
+
+def test_ribbon_api_mine_marker(env):
+    P = open_page(env)
+    got = P.js("""() => { const a = RECAP.ribbon('X', {mine: true, rarity: 'gold'}), b = RECAP.ribbon('Y', {}), c = RECAP.tag('Z', {button: true});
+        document.body.append(a, b, c);
+        const r = [!!a.querySelector('.rc-mk'), !!b.querySelector('.rc-mk'), c.tagName, c.type, !!a.querySelector('.rc-bow'),
+                   getComputedStyle(a.querySelector('.rc-mk')).width, a.querySelector('.f').textContent];
+        a.remove(); b.remove(); c.remove(); return r; }""")
+    assert got == [True, False, "BUTTON", "button", False, "2px", "X"], got
+    P.close()
