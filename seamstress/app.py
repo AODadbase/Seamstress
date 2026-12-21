@@ -1185,6 +1185,7 @@ class App:
                     "pos": round(pos, 2), "dur": round(dur, 2),            # 2.2 配乐屏缝线进度（秒；dur = 0 → 不知道时长）
                     "track": (cur_pb.label if cur_pb and not cur_pb.stopping else "") if cur else "",
                     "song": (getattr(cur_pb, "song", None) or "") if cur and cur_pb and not cur_pb.stopping else "",   # 2.4.1 播放列表高亮哪一行
+                    "remote": bool(cur and cur_pb and getattr(cur_pb, "remote", False)),   # 2.4.1 播放列表：跟着队友放时不能点歌
                     "external": bool(cur and cur_pb and getattr(cur_pb, "external", False)),   # R-007 B1：外接播放器时播放条音量禁用
                     "level": round(self.engine.level, 3) if cur else 0,
                     "bpm": round(60 / info["period"]) if info.get("period") and info.get("confidence", 0) >= 1.6 else 0,

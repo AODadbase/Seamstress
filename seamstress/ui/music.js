@@ -517,7 +517,7 @@ function queueReset() {
 }
 async function queueFetch() {
   const miss = Q.list.length && Q.cur && !Q.list.some(x => x.id === Q.cur) ? Q.cur : '';
-  const key = [S.playing, miss || Q.miss || ''].join('|');   // 换场景 / 在放的歌不在列表里（歌单刚同步、塔罗刚翻开）才重取；歌曲库变了由 onCards 清 key
+  const key = [S.playing, miss || Q.miss || '', S.remote ? 'r' : ''].join('|');   // 跟队友放 / 不跟了也重取   // 换场景 / 在放的歌不在列表里（歌单刚同步、塔罗刚翻开）才重取；歌曲库变了由 onCards 清 key
   if (!S.playing || key === Q.key || typeof api !== 'function') return;
   Q.key = key; const seq = ++Q.seq;
   let d = null;
@@ -548,6 +548,7 @@ function queueRender(fresh) {
   setT(q.hc, Q.list.length ? (Q.loop ? tr('q_loop') : tr('q_count', {n: Q.list.length})) : '');
   const playable = !Q.remote && Q.list.some(sg => sg.ok !== false);
   const notes = [];
+  if (!Q.list.length && !Q.hidden && Q.kind !== 'playlist') { q.root.hidden = true; return; }   // 本地文件夹 / 只有音效 / 没设歌：不出这一段
   if (!Q.list.length && !Q.hidden) notes.push(tr('q_unsynced'));
   else if (Q.remote) notes.push(tr('q_remote'));
   else if (Q.list.length && !playable) notes.push(tr('q_cant_pick'));
@@ -591,7 +592,7 @@ function queueRender(fresh) {
     if (curEl) { curEl.classList.add('on'); curEl.classList.toggle('busy', !!Q.busy); curEl.setAttribute('aria-current', 'true'); label(curEl); }
   }
   const vis = q.list.clientHeight > 0;
-  if (curEl && vis && (fresh || curEl !== Q.lastCur)) queueReveal(curEl, !!fresh || !Q.lastCur);
+  if (curEl && vis && (fresh || curEl !== Q.lastCur)) queueReveal(curEl, !Q.lastCur);   // 第一次直接到位；之后（含重取）平滑滚、用户刚滚过就不动
   if (vis) Q.lastCur = curEl;          // 藏着（< 1100）时不记：拉宽回来再把在放的行滚进视野
   queueFade();
 }
@@ -1104,7 +1105,7 @@ function onState(s) {
   const changed = (s.playing || '') !== prev, wasPaused = S.paused;
   S.prevTitle = el ? el.title.textContent : '';
   S.playing = s.playing || ''; S.paused = !!s.paused; S.waiting = s.waiting || ''; S.track = s.track || '';
-  S.bpm = s.bpm || 0; S.ext = !!s.external;
+  S.bpm = s.bpm || 0; S.ext = !!s.external; S.remote = !!s.remote;
   if (changed) queueReset();                                         // 2.4.1 播放列表：换场景 = 旧列表、排着的点击全作废
   queueSong(s.song);                                                 // 哪一行在放以后端为准（网易云自己换歌也跟着走）
   const dur = +s.dur || 0, pos = +s.pos || 0;

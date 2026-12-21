@@ -757,8 +757,19 @@ def test_queue_unsynced_note_stays_and_scene_change_drops_pending_click(env):
     assert P.js("() => !document.querySelector('#ms-queue').hidden && !document.querySelector('.ms-qnote').hidden")
     P.close()
     P, s = _q_page(env, _q_songs(6))
-    P.js("() => document.querySelector('.ms-qr[data-id=n4]').click()")
     s["data"].update(playing="champ_select", song="")
+    # 点完立刻换场景（直接喂 onState，不等 250ms 轮询：确定性地落在 --d-fast 防抖之内）
+    P.js("""() => { document.querySelector('.ms-qr[data-id=n4]').click();
+        MUSIC.onState({playing: 'champ_select', paused: false, song: '', track: 'Other', bpm: 0, pos: 0, dur: 0}); }""")
     P.p.wait_for_timeout(700)
     assert not [a for n, a in P.calls if n == "scene_jump"]
+    P.close()
+
+
+def test_queue_hidden_for_non_playlist_empty_scene(env):
+    """本地文件夹 / 只有音效 / 没设歌的场景（列表空、不是歌单）：不出播放列表，也不说「歌单没同步」。"""
+    s = playing_state()
+    P = open_page(env, state=s, scene_queue={"ok": True, "data": {"songs": [], "current": "", "label": "", "kind": "", "loop": False}})
+    P.p.wait_for_timeout(900)
+    assert P.js("() => document.querySelector('#ms-queue').hidden")
     P.close()

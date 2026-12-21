@@ -588,6 +588,8 @@ class AudioEngine(threading.Thread):
         pb.skips = 0
         self._switch_song(pb, sid)
         cur = self.current
+        if cur is not pb and cur is not None and not pb.cfg.phase and pb.cfg.duration > 0:
+            cur.end_at = cur.end_at or pb.end_at   # 定长事件场景：新起的 Playback 沿用原来的结束时间（_start 只给"放完这一首"的事件场景设）
         if cur is pb and not pb.stopping:   # 外部播放器原地换歌：计时照新歌重来（_start 新起的 Playback 自己会设）
             now = time.monotonic()
             pb.started_at = now
