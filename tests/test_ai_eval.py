@@ -820,7 +820,7 @@ def test_live_runs_the_semantic_judge_like_production(tmp_path, monkeypatch, ver
     assert s["totals"]["voice"]["ok"] == voice_ok
     com = [r for r in recs if r["target"] == "comments"][0]
     assert ("judge_flag" in com["result"].get("flags", [])) is comment_flag
-    assert all(r["judge"]["verdict"] == (verdict or "failed_open") for r in recs if "judge" in r)
+    assert all(r["judge"]["verdict"] == (verdict or "skipped") for r in recs if "judge" in r)
 
 
 def test_live_request_cap_counts_the_judge(monkeypatch, tmp_path):
