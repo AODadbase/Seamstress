@@ -740,3 +740,26 @@ def test_voice_copy_check_ignores_phrases_that_only_name_the_same_champion():
     from seamstress import ai_voice as A
     assert A.flow_copied("赢了。石头人死了三次，星妈奶了一整局，瞎子一直在野区转。", "zh") == 0
     assert A.flow_copied("Malphite took ten deaths and Soraka healed all game; we still won.", "en") <= 1
+
+
+def test_ai_script_checks_the_numbers_against_this_game(http, usage):
+    """线上那条路（ai_script）要把这局的 K/D/A 交给 clean 核对：评测自己调 clean，接线断了评测看不出来。"""
+    rep = rift(5, win=False)
+    rows = AV.facts(rep, "zh")
+    r = next((x for x in rows if x.get("call")), None)
+    if r is None:
+        pytest.skip("no named player")
+    tail = "这局输得不冤，大家回去练练团战。散会。"
+    http.text = f"输了。{r['call']}拿了{int(r['k']) + 7}个人头，还是没救回来。" + tail
+    vc = cast(ai_general(), usage)
+    assert vc.run(rep) == "ok" and vc.last["ai"] == "ai_fallback:text_numbers"
+    http.text = f"输了。{r['call']}拿了{int(r['k']) + 7 - 7}个人头，还是没救回来。" + tail
+    vc = cast(ai_general(), usage)
+    vc.run(rep)
+    assert vc.last["ai"] != "ai_fallback:text_numbers"
+
+
+def test_settings_status_says_when_the_saved_voice_was_replaced(usage):
+    """存档里是白名单外的声音 → 设置页状态带 voice_replaced（设置页靠它显示「已换成默认声音」）。"""
+    assert cast(ai_general(ai_azure_voice="zh-CN-XiaoshuangNeural"), usage).ai_status()["voice_replaced"] is True
+    assert cast(ai_general(ai_azure_voice="zh-CN-YunjianNeural"), usage).ai_status()["voice_replaced"] is False

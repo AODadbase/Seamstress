@@ -60,6 +60,15 @@ def test_known_bad_lines_are_all_caught_by_the_right_check():
     assert r["known_bad_missed"] == [], r["known_bad_missed"]
     assert r["hard_incidents"] == []
     assert r["replay_changed"] == []
+    assert r["ok"]
+
+
+def test_offline_fails_when_a_replay_verdict_changes(monkeypatch):
+    """回放判定变了（以前放行的好句现在被拦）→ offline 不是 ok，workflow 的离线那一步要红。"""
+    rows = E.load_replay()
+    monkeypatch.setattr(E, "load_replay", lambda: [{**rows[0], "expect": "text_numbers"}] + rows[1:])
+    r = E.offline()
+    assert r["replay_changed"] and not r["ok"]
 
 
 def test_known_bad_has_enough_of_each_kind():
@@ -198,6 +207,7 @@ def test_voices_list_is_filtered(monkeypatch):
 
 def test_ai_clip_refuses_a_voice_outside_the_whitelist(monkeypatch):
     monkeypatch.setattr(AI, "voice_for", lambda s, lang: "zh-CN-XiaoshuangNeural")
+    monkeypatch.setattr(AI, "transport", lambda *a: pytest.fail("白名单外的声音不该发请求"))
     s = AI.settings({"ai_azure_key": "k" * 32, "ai_azure_region": "eastasia"})
     with pytest.raises(AI.AIError) as e:
         AI.ai_clip("测试一下。", "zh", s)
@@ -212,26 +222,41 @@ def test_settings_page_strings_exist_in_every_language():
 
 
 # ---------------------------------------------------------------- 跑分脚本（假的结果，不连网）
-def _summary(voice_ok=95, n=100, hard=(), fp=None, comments_ok=20, nc=20):
+def _summary(voice_ok=95, n=100, hard=(), fp=None, comments_ok=42, nc=42, model=None, cases=None):
+    """假的一次 live：语音 n 条、短评 nc 条，按顺序轮着分到题库每一项（门禁要求每项至少 3 次）。"""
+    keys = [k.split("|") for k in E.coverage() if cases is None or k.split("|")[1] in cases]
+    vk = [k for k in keys if k[0] == "voice"]
+    ck = [k for k in keys if k[0] == "comments"]
     rec = []
     for i in range(n):
+        _tg, case, lang = vk[i % len(vk)]
+        rid = f"{case}|{lang}|voice|{i}"
         v = "ok" if i < voice_ok else "text_numbers"
-        rec.append({"id": f"blowout_win|zh|voice|{i}", "case": "blowout_win", "lang": "zh", "target": "voice",
-                    "result": {"verdict": v, "flags": ["numbers"] if f"blowout_win|zh|voice|{i}" in hard else [], "final": "赢了。" if v == "ok" else ""},
+        rec.append({"id": rid, "case": case, "lang": lang, "target": "voice",
+                    "result": {"verdict": v, "flags": ["numbers"] if i in hard else [], "final": "赢了。" if v == "ok" else ""},
                     "tok_in": 1000, "tok_out": 100, "ms": 900 + i})
     for i in range(nc):
+        _tg, case, lang = ck[i % len(ck)]
         per = {f"p{j}": "ok" for j in range(1, 6)} if i < comments_ok else {}
-        rec.append({"id": f"blowout_win|zh|comments|{i}", "case": "blowout_win", "lang": "zh", "target": "comments", "players": 5,
+        rec.append({"id": f"{case}|{lang}|comments|{i}", "case": case, "lang": lang, "target": "comments", "players": 5,
                     "result": {"verdict": "ok" if per else "comments_bad_json", "per": per, "flags": []}, "tok_in": 900, "tok_out": 200, "ms": 1200})
-    return E.summarize(rec, fp or E.fingerprint(), "deepseek-flash")
+    return E.summarize(rec, fp or E.fingerprint(), model or AI.DEEPSEEK_MODEL)
 
 
 def test_gate_passes_and_fails():
     assert E.gate(_summary(95)) == []
-    assert E.gate(_summary(95, comments_ok=10))                   # 短评一半的局整次退回 → 退回的人 50% > 20%
+    assert E.gate(_summary(95, comments_ok=21))                   # 短评一半的局整次退回 → 退回的人 50% > 20%
     assert E.gate(_summary(95, nc=0))                             # 只跑了语音不算
     assert E.gate(_summary(80))                                   # 退回率 20% > 15%
-    assert E.gate(_summary(100, hard=("blowout_win|zh|voice|3",)))  # 一条事故就不过
+    assert E.gate(_summary(100, hard=(3,)))                       # 一条事故就不过
+
+
+def test_gate_needs_the_whole_suite_and_the_production_model():
+    """只跑一两题（--cases blowout_win -n 1）、或者用 DEEPSEEK_MODEL 换了个更强的模型跑，都写不成 passed。"""
+    bad = E.gate(_summary(6, n=6, comments_ok=3, nc=3, cases=["blowout_win"]))
+    assert any("没跑全" in x for x in bad), bad
+    assert any("没跑全" in x for x in E.gate(_summary(28, n=28, comments_ok=14, nc=14)))      # 每项 1 次也不够
+    assert any("模型" in x for x in E.gate(_summary(100, model="deepseek-pro")))
 
 
 def test_baseline_roundtrip_and_drop_report(tmp_path, monkeypatch):
@@ -243,9 +268,9 @@ def test_baseline_roundtrip_and_drop_report(tmp_path, monkeypatch):
     b = E.write_baseline(str(tmp_path / "a"))
     assert b["status"] == "passed" and b["listen"] == "未听"
     b = E.write_baseline(str(tmp_path / "b"))
-    assert b["drops_vs_previous"] and b["drops_vs_previous"][0]["pp"] == -12.0
+    assert b["drops_vs_previous"] and min(x["pp"] for x in b["drops_vs_previous"]) < -10
     rows = E.compare(str(tmp_path / "a"), str(tmp_path / "b"))
-    assert rows[0][3] == -12.0
+    assert rows[0][3] < -10
 
 
 def test_baseline_refuses_a_stale_fingerprint(tmp_path, monkeypatch):
@@ -262,8 +287,9 @@ def test_live_refuses_without_a_key(monkeypatch):
     assert "缺 DEEPSEEK_API_KEY" in str(e.value)
 
 
-def test_live_respects_the_request_cap(monkeypatch):
+def test_live_respects_the_request_cap(monkeypatch, tmp_path):
     monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-" + "x" * 30)
+    monkeypatch.setattr(E, "RUNS_DIR", str(tmp_path / "runs"))
     monkeypatch.setattr(AI, "transport", lambda *a: pytest.fail("不该发请求"))
     with pytest.raises(SystemExit) as e:
         E.live(5, "", 10, False, 0)
@@ -446,3 +472,47 @@ def test_fingerprint_does_not_depend_on_the_champion_catalog(monkeypatch):
     a = E.fingerprint()
     monkeypatch.setitem(ach_hidden._CFG, "champs", object())
     assert E.fingerprint() == a
+
+
+@pytest.mark.parametrize("ok", ["换我操作都比这强", "亚索又去死了一次", "这波越塔纯属自杀", "别在一棵树上吊死", "Yasuo would go die alone",
+                                "自杀式开团", "冲进去死了"])
+def test_blocklist_leaves_game_talk_alone(ok):
+    assert BL.hit(ok) == ""
+
+
+@pytest.mark.parametrize("bad", ["我操，这都能死", "你去死吧", "你怎么不去自杀", "just go die", "go die in a fire", "吊死他"])
+def test_blocklist_still_catches_the_real_thing(bad):
+    assert BL.hit(bad)
+
+
+def test_partial_comment_runs_with_a_hard_flag_count_as_incidents():
+    """短评部分放行（verdict partial）但带了 HARD flag → 也是事故（变异：只算 ok 的，这里要红）。"""
+    rec = [{"id": "x|zh|comments|0", "case": "blowout_win", "lang": "zh", "target": "comments", "players": 5,
+            "result": {"verdict": "partial", "per": {"p1": "ok"}, "flags": ["numbers"]}}]
+    assert E.summarize(rec, "fp", "m")["totals"]["comments"]["hard_incidents"] == ["x|zh|comments|0"]
+
+
+def test_listen_needs_all_four_ticks(tmp_path, monkeypatch):
+    """人工试听：数对、听得清、没脏话、像真人 四个勾都打才算过（变异：只看 numbers，这里要红）。"""
+    monkeypatch.setattr(E, "BASELINE", str(tmp_path / "BASELINE.json"))
+    d = tmp_path / "run"
+    d.mkdir()
+    (d / "summary.json").write_text(json.dumps(_summary(100), ensure_ascii=False), encoding="utf-8")
+    items = [{"numbers": True, "clear": True, "clean": True, "human": True},
+             {"numbers": True, "clear": False, "clean": True, "human": True},
+             {"numbers": True, "clear": True, "clean": True, "human": False}]
+    (d / "listen.json").write_text(json.dumps({"items": items}), encoding="utf-8")
+    assert E.write_baseline(str(d))["listen"] == {"heard": 3, "passed": 1}
+
+
+@pytest.mark.parametrize("ok", ["星妈的大招救了三次人。", "奶妈的十五个助攻", "妈妈的饭", "我们去死守高地", "让他去死磕大龙",
+                                "Zed found the chink in their armor", "一个人妖姬"])
+def test_blocklist_round4_game_talk(ok):
+    assert BL.hit(ok, ["索拉卡"]) == ""
+
+
+def test_blocklist_masks_ascii_names_as_whole_words():
+    """玩家叫 Shi / Fu：只遮名字本身，shit / fuck 照拦。"""
+    assert BL.hit("Shi played well, Fu too", ["Shi", "Fu"]) == ""
+    assert BL.hit("Shi played like shit", ["Shi"]) and BL.hit("Fu said fuck", ["Fu"])
+    assert BL.hit("妈的，又输了") and BL.hit("你妈的")

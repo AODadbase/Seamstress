@@ -929,5 +929,14 @@ def test_comment_may_quote_a_teammates_number(ds, usage):
     me, mal = N.player(["锤石"], 1, 5, 14), N.player(["墨菲特"], 5, 2, 3)
     assert N.check("墨菲特五个头都是你喂的", "zh", [me, mal], own=me) == []
     assert N.check("墨菲特六个头都是你喂的", "zh", [me, mal], own=me)
-    assert N.check("五个头都是你送的", "zh", [me, mal], own=me) == [("五个头", "d", 5, 5)] or \
-        N.check("五个头都是你送的", "zh", [me, mal], own=me)          # 没点到别人 → 对本人：本人 1 杀，五个头对不上
+    assert N.check("五个头都是你送的", "zh", [me, mal], own=me) == []      # 「送的」是死亡：本人死了 5 次
+    assert N.check("六个头都是你送的", "zh", [me, mal], own=me)
+
+
+def test_comment_tone_check_masks_player_names():
+    """玩家叫 Sb2：短评点他的名字不算脏话；真脏话照拦（变异：ai_comments.check 里不遮名字，这里要红）。"""
+    from seamstress import ai_numbers as N
+    own = N.player(["Sb2", "Jinx"], 12, 2, 8)
+    assert AC.check("Sb2 carried the whole game.", "en", 80, "Sb2", own=own, team=[own])
+    with pytest.raises(AC._Bad):
+        AC.check("Sb2 played like a dick.", "en", 80, "Sb2", own=own, team=[own])

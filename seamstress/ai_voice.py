@@ -61,7 +61,7 @@ ALT_VOICES = {"zh": "zh-CN-XiaoxiaoNeural", "en": "en-US-AvaNeural"}
 # 不要方言（辽宁、陕西、四川……）、童声（Xiaoshuang、Xiaoyou、Yunxia）、角色扮演、Multilingual / HD / Dragon。
 # 设置页只列这些（`azure_voices` 和 Azure 区域里实际有的取交集）；存档里选了别的 → 按这门语言的默认声音念（`voice_for`）。
 VOICE_WHITELIST = {
-    "zh": ("zh-CN-YunxiNeural", "zh-CN-XiaoxiaoNeural", "zh-CN-YunjianNeural", "zh-CN-YunyangNeural", "zh-CN-XiaoyiNeural",
+    "zh": ("zh-CN-YunxiNeural", "zh-CN-XiaoxiaoNeural", "zh-CN-YunjianNeural", "zh-CN-YunyangNeural",
            "zh-CN-XiaochenNeural", "zh-CN-YunfengNeural", "zh-CN-XiaohanNeural"),
     "en": ("en-US-AndrewNeural", "en-US-AvaNeural", "en-US-BrianNeural", "en-US-EmmaNeural", "en-US-GuyNeural",
            "en-US-JennyNeural", "en-US-AriaNeural", "en-US-DavisNeural", "en-GB-RyanNeural", "en-GB-SoniaNeural"),
