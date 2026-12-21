@@ -741,3 +741,12 @@ def test_round13_team_line_roles_not_team_total(t, lg):
 def test_round14_team_line_guards(t, lg):
     """光说「我们 / We」、前面说到位置：不按全队合计（变异：_TEAM_WORD 加回我们 / we，或去掉 role_seen，这里要红）。"""
     assert N.check(t, lg, T9, whole_team=True) == [], t
+
+
+
+@pytest.mark.parametrize("t,lg", [("全队拿下二十一个人头。", "zh"), ("全队一共拿了四十一个人头。", "zh"), ("我们一共死了九十九次。", "zh"),
+                                  ("我们全队一共死了九十九次。", "zh"), ("The team got 40 kills in total.", "en"),
+                                  ("Our team died 99 times in total.", "en"), ("Team total: 99 deaths.", "en")])
+def test_round15_team_line_named_totals_blocked(t, lg):
+    """reviewer 第 14 轮：「X十一个人头」不是「一个人」，「我们 / the team + 一共 / in total」是全队合计（变异：去掉 (?!头) 或 _WE，这里要红）。"""
+    assert N.check(t, lg, T9, whole_team=True), t

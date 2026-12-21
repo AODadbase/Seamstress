@@ -738,3 +738,11 @@ def test_blocklist_round14_directed(bad):
 def test_blocklist_round14_game_phrases(ok):
     """reviewer 第 13 轮：情态词后面紧跟动作才算；「车撞死 / 雷劈死」后面带「在 / 了」是游戏说法（变异：放宽任一条，这里要红）。"""
     assert BL.hit(ok, ["亚索", "金克丝", "塞恩", "Yasuo"]) == "", ok
+
+
+
+@pytest.mark.parametrize("ok", ["亚索最好别被车撞，躲开塞恩的大招", "你最好别跳河", "他被车撞死在塔下", "亚索去投胎了", "你最好投胎回来再打龙",
+                                "趁亚索去投胎的时候，我们拿下了大龙", "亚索赶紧投胎回来，我们要打龙"])
+def test_blocklist_round15_rule_guards(ok):
+    """reviewer 第 14 轮：每句只走一条放行条件（变异：情态词放回间隔、去掉「撞死(?!在|了)」「去投胎(?!了…)」「投胎(?=…)」，这里要红）。"""
+    assert BL.hit(ok, ["亚索", "塞恩"]) == "", ok
