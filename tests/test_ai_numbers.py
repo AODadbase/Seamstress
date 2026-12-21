@@ -671,7 +671,7 @@ def test_round11_en_tail_partials_pass(t):
 
 
 @pytest.mark.parametrize("t,lg,own", [("Jinx died a total of five times.", "en", None), ("你一共十二个人头。", "zh", ME9),
-                                      ("你总共死了五次。", "zh", ME9), ("Thresh had eleven kills holding the line.", "en", None)])
+                                      ("你总共死了五次。", "zh", ME9), ("Thresh had eleven kills, holding the line.", "en", None)])
 def test_round11_named_totals_blocked(t, lg, own):
     players = T9 if own is not None else PL11
     assert N.check(t, lg, players, own=own), t
@@ -680,3 +680,42 @@ def test_round11_named_totals_blocked(t, lg, own):
 def test_round11_you_and_teammate_total_still_skipped():
     assert N.check("你和金克丝一共十八个人头。", "zh", T9, own=ME9) == []
     assert N.check("你一共三个人头。", "zh", T9, own=ME9) == []
+
+
+
+# ---------------------------------------------------------------- 第 12 轮：盲测 11 + reviewer 11
+@pytest.mark.parametrize("t,lg", [("龙魂团里金克丝拿了两个人头。", "zh"), ("二塔团金克丝拿了两个人头。", "zh"), ("守塔的时候金克丝拿了两个人头。", "zh"),
+                                  ("残局金克丝拿了两个人头。", "zh"), ("亚索死了两次才回城。", "zh"), ("Mid game, Jinx took two kills.", "en"),
+                                  ("Down bot, Jinx took two kills.", "en"), ("Yasuo died four times while split pushing.", "en"),
+                                  ("Jinx got six kills toward the end.", "en"), ("Yasuo died twice through mid.", "en"),
+                                  ("Yasuo died three times this way.", "en"), ("Malphite died four times blind.", "en"),
+                                  ("Yasuo died three times trying to dive.", "en")])
+def test_round12_partials_pass(t, lg):
+    """团战 / 时段限定、英文数后面接别的内容：只记录（变异：删掉龙魂 / 才 / 英文反向尾巴规则，这里要红）。"""
+    assert N.check(t, lg, PL11) == [], t
+
+
+@pytest.mark.parametrize("t", ["Yasuo: 3 kills, 7 deaths, 5 assists.", "Yasuo had 3 kills, 7 deaths and 5 assists.",
+                               "Lee Sin ended at 5/9/14.", "Lee Sin collected 20 assists.", "Yasuo led the game with 16 kills.",
+                               "Jinx, 15/3/6 is a great game.", "Yasuo went 3/4/5 while Jinx went 15/2/6.", "Jinx posted a 15/4/6 line.",
+                               "Yasuo died 7 times so Jinx had to carry."])
+def test_round12_en_named_blocked(t):
+    assert N.check(t, "en", PL11), t
+
+
+@pytest.mark.parametrize("t", ["Yasuo: 3 kills, 9 deaths, 5 assists.", "Jinx had 15 kills, 2 deaths and 6 assists.", "Jinx had 15 kills, 4 deaths in lane.",
+                               "Jinx had 15 kills with 2 deaths."])
+def test_round12_en_lists_correct_pass(t):
+    assert N.check(t, "en", PL11) == [], t
+
+
+def test_round12_team_line_team_words():
+    total_k = sum(p.k for p in T9)
+    assert N.check("全队拿下四十个人头。", "zh", T9, whole_team=True)
+    assert N.check(f"全队拿下{total_k}个人头。", "zh", T9, whole_team=True) == []
+    assert N.check("We took 42 kills as a team.", "en", T9, whole_team=True)
+    assert N.check("We died 99 times.", "en", T9, whole_team=True)
+    assert N.check("一共死了九十九次。", "zh", T9, whole_team=True)
+    assert N.check("我们和对面一共死了九十九次。", "zh", T9, whole_team=True) == []     # 双方合计：不核对
+    assert N.check("我们下路两个人一共死了九十九次。", "zh", T9, whole_team=True) == []  # 部分人的合计
+    assert N.check("全队拿下四十个人头。", "zh", T9) == []                               # 只在全队那一句
