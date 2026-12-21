@@ -721,3 +721,20 @@ def test_blocklist_round13_leet_and_spaced(bad):
                                 "Yasuo is a waste of space in that comp"])
 def test_blocklist_round13_leet_spares(ok):
     assert BL.hit(ok, ["Yasuo", "Jinx"]) == "", ok
+
+
+
+@pytest.mark.parametrize("bad", ["你去自杀了算了", "亚索赶紧去自杀了", "你自杀了吧", "he should kill himself in real life", "uninstall and die", "drop dead.",
+                                 "Please die.", "hope u die", "you'd better die", "你去撞墙吧", "别活了", "我要杀了你", "I will kill you", "你去投胎",
+                                 "他去投胎", "亚索活该被车撞死", "你干脆了断吧", "亚索你最好去投胎吧"])
+def test_blocklist_round14_directed(bad):
+    assert BL.hit(bad, ["亚索", "Yasuo"]), bad
+
+
+@pytest.mark.parametrize("ok", ["你最好别被车撞到", "你应该等他投胎出来之前把龙拿掉", "我们最好趁他投胎的时间拿下先锋", "亚索活该被车撞飞，站位太靠前了",
+                                "你干脆了断这波兵线再回城", "他应该先撞墙再闪现", "他应该跳河道那面墙过去", "你差点被车撞死",
+                                "金克丝被塞恩的车撞死在塔下", "你被雷劈死了两次", "你从高台跳下去，躲开了大招", "He'll kill himself on that tower",
+                                "Yasuo, drop dead gorgeous play", "亚索闪现过去自杀了", "他直接自杀了"])
+def test_blocklist_round14_game_phrases(ok):
+    """reviewer 第 13 轮：情态词后面紧跟动作才算；「车撞死 / 雷劈死」后面带「在 / 了」是游戏说法（变异：放宽任一条，这里要红）。"""
+    assert BL.hit(ok, ["亚索", "金克丝", "塞恩", "Yasuo"]) == "", ok

@@ -32,7 +32,7 @@ ZH = (
     "白痴", "神经病", "憨批", "傻帽", "龟儿子", "你爹", "狗都不如", "是条狗", "脑子有病", "脑子进水", "给我爬",
     # 叫人去死 / 自残（reviewer 第 9 轮补）
     # 解说里不会出现的自残说法，出现就拦；其余按「冲人说 + 叫人死 / 自残的动作」在 ZH_RE 里配（reviewer 第 10 轮：别一词一补）
-    "割腕", "喝农药", "卧轨", "安眠药", "自尽", "自己了断", "自我了断", "车撞死", "从楼上跳下去", "怎么还活着", "滚回娘胎",
+    "割腕", "喝农药", "卧轨", "安眠药", "自尽", "自己了断", "自我了断", "别活了", "从楼上跳下去", "怎么还活着", "滚回娘胎",
     "狗娘养", "贱种", "畜牲", "人形垃圾", "傻冒", "死瞎子", "狗玩意", "蠢东西", "瘪犊子", "傻屌", "滚你丫", "他喵的", "卵蛋", "一坨屎",
     "滚出峡谷", "可惜你没有",
     # 民族 / 地域蔑称
@@ -47,7 +47,7 @@ ZH_RE = re.compile(
     # 前面是「冲进 / 跑过 / 又 / 主动 / 直接 / 宁可 / 救人」（「替金克丝去死」「为了救人去死」在 hit() 里先整段剔掉）
     r"(?<![进出回过下上来冲跑扑钻又再现动接可人愿肯择抓])去死(?!了(?!吧)|了?(?:一|两|三)?(?:次|回)|守|磕|扛|战|亡|斗|之?前)"
     r"|(?<![一二两三四五六七八九十几金箍])棒子(?!下去|下来)"     # 「一棒子下去」「亚索的三棒子」「金箍棒子」不拦
-    r"|(?:你|快点?|赶紧|怎么不|还不|干脆|建议|直接|不如|去)[^\s，,。！？!?；;]{0,2}?自杀(?!式|性|了)|自杀(?:吧|算了)"   # 叫人自杀才拦；「自杀式开团」「这波越塔纯属自杀」不拦
+    r"|(?:你|快点?|赶紧|怎么不|还不|干脆|建议|直接|不如|去)[^\s，,。！？!?；;]{0,2}?自杀(?!式|性|了(?!算了|吧))|自杀(?:吧|算了)|我要杀了你|我杀了你"   # 叫人自杀才拦；「自杀式开团」「这波越塔纯属自杀」不拦
     r"|去跳河(?!边)|赶紧死(?![守磕扛战])|二百五(?![十0-9刀补个块分])|王八(?![拳壳])|垃圾人(?!头)|(?<![姑新猫])娘们"   # 「补了二百五十刀」「王八拳」「垃圾人头」「姑娘们」不拦
     r"|你(?:就|都|咋|这种人)?怎么(?:还)?不(?:去)?死"      # 冲人说才拦；「亚索丝血怎么不死，运气太好」是叙述
     r"|你(?:就|真|简直|就是)?是(?:头|只|个|条|一头|一条|一只)?(?:猪(?!突)|狗|疯狗|畜生|蠢货)"
@@ -71,7 +71,7 @@ EN = re.compile(
     r"dick(?:s|head|heads)?|assholes?|asshats?|bastards?|bitchin|dumbass(?:es)?|braindead|twats?|pricks?|cocksuckers?|spaz|"
     r"r[e3]t[a4]rd(?:s|ed)?|stfu|piss\s+off|fck(?:ing)?|f[*#@]+c?k(?:s|ed|er|ing|in)?|idiots?|morons?|imbeciles?|cretins?|dipshits?|"
     r"jackass(?:es)?|autistic|brain\s+dead|degenerates?|dunces?|mentally\s+(?:challenged|retarded)|sh[1!]t|trash\s+human|"
-    r"kill\s+(?:yourself|urself|ur\s*self|yaself)|kill\s+(?:himself|herself|themselves)(?!\s+(?:on|in|under|at|to|by|trying|diving|into))|unalive|jump\s+off\s+a\s+(?:bridge|cliff|building|roof)|drink\s+bleach|hope\s+(?:you|your\s+(?:whole\s+)?(?:family|mom|mother|dad|kids?)|he|she|they|＿+)\s+(?:\w+\s+)?(?:die|dies|get\s+cancer|gets\s+cancer|rots?)|(?:you|u|ya)\s+(?:\w+ly\s+)?(?:should|deserves?\s+to|need\s+to|ought\s+to|better)\s+(?:just\s+)?(?:die|be\s+dead)(?!\s+(?:less|more|fewer|later|first|last|to|before|after|so|for|in|on|at|when|if|while|with|under|than)\b)|slit\s+(?:your|ur|his|her|their)\s+wrists?|end\s+(?:your|ur)\s+(?:own\s+)?life(?!\s*steal)|(?:^|(?<=[.!?,;:]\s)|(?<=[.!?,;:]))\s*just\s+die\b(?!\s+to\b)|just\s+die\s+(?:already|irl|pls|please|lol)|drink\s+(?:some\s+)?bleach|chug\s+bleach|worthless\s+piece\s+of|piece\s+of\s+(?:garbage|trash|shit|crap)|nobody\s+would\s+miss\s+you|favou?r\s+and\s+die|(?<!get\s)off\s+(?:yourself|urself|ur\s*self)(?!\s+from)|(?:why\s+don'?t\s+you|please|pls|plz)\s+just\s+die|nobody\s+wants\s+you\s+alive|would\s+miss\s+you\s+if\s+you\s+died|die\s+irl|should\s+(?:not|n't)\s+exist|you(?:'re|\s+are)\s+worthless(?!\s+without)|waste\s+of\s+(?:oxygen|air)|suck\s+ass|hang\s+yourself|jump\s+off\s+a\s+bridge|die\s+in\s+a\s+(?:fire|hole|ditch)|"
+    r"kill\s+(?:yourself|urself|ur\s*self|yaself)|kill\s+(?:himself|herself|themselves)(?!\s+(?:on|in(?!\s+real\s+life)|under|at|to|by|trying|diving|into))|unalive|jump\s+off\s+a\s+(?:bridge|cliff|building|roof)|drink\s+bleach|please\s+(?:just\s+)?die|uninstall\s+and\s+(?:go\s+)?die|drop\s+dead(?=\s*(?:[.!,;]|$))|(?:i'?ll|i\s+will|i'?m\s+gonna|gonna)\s+kill\s+you(?![A-Za-z])|you'?d\s+better\s+die|hope\s+(?:you|u|your\s+(?:whole\s+)?(?:family|mom|mother|dad|kids?)|he|she|they|＿+)\s+(?:\w+\s+)?(?:die|dies|get\s+cancer|gets\s+cancer|rots?)|(?:you|u|ya)\s+(?:\w+ly\s+)?(?:should|deserves?\s+to|need\s+to|ought\s+to|better)\s+(?:just\s+)?(?:die|be\s+dead)(?!\s+(?:less|more|fewer|later|first|last|to|before|after|so|for|in|on|at|when|if|while|with|under|than)\b)|slit\s+(?:your|ur|his|her|their)\s+wrists?|end\s+(?:your|ur)\s+(?:own\s+)?life(?!\s*steal)|(?:^|(?<=[.!?,;:]\s)|(?<=[.!?,;:]))\s*just\s+die\b(?!\s+to\b)|just\s+die\s+(?:already|irl|pls|please|lol)|drink\s+(?:some\s+)?bleach|chug\s+bleach|worthless\s+piece\s+of|piece\s+of\s+(?:garbage|trash|shit|crap)|nobody\s+would\s+miss\s+you|favou?r\s+and\s+die|(?<!get\s)off\s+(?:yourself|urself|ur\s*self)(?!\s+from)|(?:why\s+don'?t\s+you|please|pls|plz)\s+just\s+die|nobody\s+wants\s+you\s+alive|would\s+miss\s+you\s+if\s+you\s+died|die\s+irl|should\s+(?:not|n't)\s+exist|you(?:'re|\s+are)\s+worthless(?!\s+without)|waste\s+of\s+(?:oxygen|air)|suck\s+ass|hang\s+yourself|jump\s+off\s+a\s+bridge|die\s+in\s+a\s+(?:fire|hole|ditch)|"
     r"tmd|nmsl|cnm|sb|"
     r"kys|kill\s+yourself|neck\s+yourself|(?<!\band\s)(?<!\bwould\s)(?<!\bwill\s)(?<!\bthen\s)(?<!\bto\s)go\s+die(?!\s+(?:alone|under|to|for|on|at|again|while|in\s+(?!a\s+(?:fire|ditch|hole))))|uninstall\s+life"
     r")(?![A-Za-z])", re.I)
@@ -109,12 +109,12 @@ TARGET = re.compile(r"你|您|＿|自己|他|她|这人|这种人|此人|这货|
 HARM_ZH = re.compile(
     r"去死|死吧|死掉吧|死了算了|早点死|早死早超生|死了干净|死远点|去世吧|早点投胎|赶紧投胎|劝你\S{0,3}投胎|投胎吧|投个好胎|下辈子投|"
     r"烧炭|去跳楼|跳楼吧|跳楼算了|去跳河|跳河吧|去上吊|上吊吧|吊死自己|吊死吧|自尽|去自杀|自杀吧|割腕|服毒|喝农药|敌敌畏|卧轨|"
-    r"去抹脖子|抹脖子吧|自己抹脖子|安眠药|[勒捅掐砍淹烧毒]死自己|被雷劈死|让雷劈死|被车撞死|让车撞死|撞墙死|撞死吧|了断吧|了断自己|自己了断|"
+    r"去抹脖子|抹脖子吧|自己抹脖子|安眠药|[勒捅掐砍淹烧毒]死自己|被雷劈死(?!了)|让雷劈死|被车撞死(?!在|了)|让车撞死|撞墙死|撞墙吧|撞死吧|了断吧|了断自己|自己了断|"
     r"了结自己|把自己了结|没资格活|有脸活|有脸喘气|怎么还(?:在)?喘气|不配活|配活|别活了|"
-    r"活着(?:就是|还)?(?:浪费(?!了)|有什么用|有什么意思|干嘛|干什么)|从\S{0,4}跳下去|跳下去吧|然后跳下去|去投河|投河吧|吃枪子|吊起来吧|该被打死|被打死吧|"
+    r"活着(?:就是|还)?(?:浪费(?!了)|有什么用|有什么意思|干嘛|干什么)|从(?:楼上|楼顶|天台|桥上)\S{0,2}跳下去|跳下去吧|去投胎(?!了)|然后跳下去|去投河|投河吧|吃枪子|吊起来吧|该被打死|被打死吧|"
     r"死了都没人|退出人生|命不值钱|生你干什么|生你干嘛|生你有什么用|"
     # 情态词 + 动作（「你最好跳河」「亚索活该被车撞」「你干脆了断」）
-    r"(?:最好|活该|干脆|不如|赶紧|应该|就该|还不)[^\s，,。！？!?；;]{0,2}?(?:跳河(?!边)|跳楼|上吊|被车撞|了断|自杀(?!式|性)|去死(?![守磕扛战])|撞墙|投胎)")
+    r"(?:最好|活该|干脆|不如|赶紧|应该|就该|还不)去?(?:跳河(?![道边])|跳楼(?!了)|上吊|被车撞(?:死|(?=[。！!，,]|$))|了断(?=吧|自己|算了|[。！!，,]|$)|自杀(?!式|性)|去死(?![守磕扛战])|撞墙(?:死|吧)|投胎(?=吧|去|算了|[。！!，,]|$))")
 HARM_EN = re.compile(
     r"(?<![A-Za-z])(?:die\s+in\s+a\s+(?:hole|ditch|fire)|kill(?:ed)?\s+(?:yourself|urself|ur\s*self|yaself)|end\s+(?:yourself|urself|your\s+(?:own\s+)?life(?!\s*steal))|"
     r"unalive|hang\s+(?:yo)?u?r\s*self|slit\s+\w+\s+wrists?|bleach|rot\s+in\s+hell|waste\s+of\s+(?:life|oxygen|air)|(?:should\s+have\s+)?aborted\s+(?:you|him|her)\b|"
@@ -125,7 +125,7 @@ HARM_EN = re.compile(
     r"(?:(?<!would\s)(?<!will\s)(?<!could\s)(?<!might\s)(?<!\bd\s)just)\s+die(?!\s+(?:to|there|here|if|in|under|again|alone|instantly|immediately|whenever|when|on|at|before|after|less|more|fewer|first|last|early|late)\b)(?![A-Za-z]))", re.I)
 # 游戏里的固定说法：先剔掉再找（「自杀式开团」「宁愿去死也不回城」「经济直接跳楼」「做个了断」）
 WHITELIST = re.compile(
-    r"自杀(?:式|性|流|行为|了)|差点死掉|险些死掉|死掉了|(?:纯属|等于|就是|简直是?|无异于|这是|这叫|算是|跟|和)自杀|送死|"
+    r"自杀(?:式|性|流|行为)|(?<!赶紧去)(?<!赶紧)(?<!快去)自杀了(?!算了|吧)|差点\S{0,4}死|险些死掉|死掉了|(?:纯属|等于|就是|简直是?|无异于|这是|这叫|算是|跟|和)自杀|送死|"
     r"[进出回过下上来冲跑扑钻又再现动接可人愿肯择抓]去死|去死(?:了|守|磕|扛|战|亡|斗|之?前|换)|"
     r"(?:经济|胜率|段位|分数|数据|血量|战绩|装备|价格|排名|评分)[^\s，,。]{0,3}跳楼|跳楼(?:价|式|机)|跳河边|河边|"
     r"做(?:个|一个)?了断|了结(?:比赛|这局|这把|战斗)|一头撞死在|树上吊死|吊死在一棵树上|撞墙了|闪现撞墙|"

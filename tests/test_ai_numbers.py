@@ -733,3 +733,11 @@ def test_round12_team_line_team_words():
 def test_round13_team_line_roles_not_team_total(t, lg):
     """全队那一句说到位置 / 某一个人：数不是全队合计（变异：去掉 _ROLE 判断，这里要红）。"""
     assert N.check(t, lg, T9, whole_team=True) == [], t
+
+
+
+@pytest.mark.parametrize("t,lg", [("我们死了五次，节奏全没了。", "zh"), ("We died 5 times, rough game.", "en"), ("打野最惨，死了六次。", "zh"),
+                                  ("The jungler had it worst, died six times.", "en")])
+def test_round14_team_line_guards(t, lg):
+    """光说「我们 / We」、前面说到位置：不按全队合计（变异：_TEAM_WORD 加回我们 / we，或去掉 role_seen，这里要红）。"""
+    assert N.check(t, lg, T9, whole_team=True) == [], t
