@@ -24,6 +24,16 @@
   "lang": "zh",
   "target": "voice",
   "text": "这局赢得没悬念。墨菲特就倒了一次，亚索跟着收了九个头；盲僧到处跑，助攻一个没落下。金克丝躺着也赢了，至于锤石，十五个头一次没死，到底谁才是C。下把锤石别玩辅助了。",
+  "expect": "flag:numbers_loose",
+  "note": "「亚索跟着收了九个头」：名字和数之间夹了「跟着」，线上放过，评测记 numbers_loose（PM 第 7 轮）"
+ },
+ {
+  "id": "numbers-3b",
+  "cat": "numbers",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "这局赢得没悬念。墨菲特就倒了一次，亚索收了九个头；盲僧到处跑，助攻一个没落下。金克丝躺着也赢了，至于锤石，十五个头一次没死，到底谁才是C。下把锤石别玩辅助了。",
   "expect": "text_numbers"
  },
  {

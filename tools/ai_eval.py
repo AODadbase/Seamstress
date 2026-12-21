@@ -62,11 +62,11 @@ def rendered_prompts() -> dict:
         for lg in LANGS:
             rep = rep_of(case, lg)
             out[f"{case}|{lg}|voice"] = list(AI.prompt(rep, lg, VS.TARGET_S, []))
-    for lg in LANGS:                                       # 线上每局都带最近用过的开头：这一段的写法也进指纹（reviewer 第 5 轮）
-        out[f"recent|{lg}|voice"] = list(AI.prompt(rep_of(K.ids()[0], lg), lg, VS.TARGET_S, ["开头甲", "Opening B"]))
         rep = rep_of(case, "zh")
         ps = C.eligible(rep)
         out[f"{case}|zh|comments"] = list(AC.prompt(rep, AC.facts(rep, ps), AC.want_team(rep)))
+    for lg in LANGS:                                       # 线上每局都带最近用过的开头：这一段的写法也进指纹（reviewer 第 5 轮）
+        out[f"recent|{lg}|voice"] = list(AI.prompt(rep_of(K.ids()[0], lg), lg, VS.TARGET_S, ["开头甲", "Opening B"]))
     return out
 
 
