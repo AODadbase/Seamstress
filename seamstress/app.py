@@ -1232,6 +1232,13 @@ class App:
             return self.postgame.hof.to_json()
         if name in ACH_APIS:
             return ach_api(self.postgame.hof, name, a)
+        if name == "fame_report_preview":      # 称号详情页「试穿 · 赛后战报」：和真实发送同一条出图路（fame_preview.py）
+            from . import fame_catalog as FC, fame_preview
+            tid = str(a.get("id") or "")
+            if FC.get(tid) is None:
+                raise ApiError("unknown")
+            lay = "tall" if str(self.cfg.general.get("discord_card_layout") or "wide") == "tall" else "wide"
+            return fame_preview.preview(tid, a.get("mvp", True) is not False, "zh" if a.get("lang") == "zh" else "en", lay)
         if name in COIN_APIS or name in FAME_APIS:
             return self.coinhub.api(name, a)
         if name in PARTY_APIS:

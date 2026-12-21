@@ -1,0 +1,448 @@
+"""名人堂称号详情页（fame_detail.js）的浏览器测试：PM 六层标准（seamstress-review-skill）里前端那几层。
+
+L1 穷举：105 个称号 × 960×680 / 1440×900 × 中 / 英 × 新存档 / 中等存档 / 满存档；每个称号断言
+    无报错、树上节点数 = 后端 fame_route 给的、名字不被截断、不横向溢出、没有原始键、没达成的隐藏成就不进 DOM。
+L3 随机：固定种子 2,000 步（点称号卡、←/→、试穿两页、MVP 切换、穿上 / 取下、购买、去针织成就再回来、Esc、
+    改窗口大小、换主题、换语言、顶栏切页、关抽屉）。不变量：
+    ① 详情关着时整窗外框 = 当前装备的称号（试穿从不落成装备）；
+    ② 装备只在点了「穿上 / 取下」那一步变；
+    ③ 币只在买成功时少，且每个称号只扣一次（后端夹具拒绝重复）；
+    ④ 没达成的隐藏成就的 id / 名字从不出现在 DOM 里。
+L4 浸泡：1,000 次快速 ←/→：DOM 节点数、挂着的动画、JS 堆不涨；战报预览只画最后停下的那一个；前端预览缓存有上限。
+L5 故障：fame_route 报错 / 挂起 / 不认识的 id；战报预览报错 / 挂起 / 返回坏图 → 都有兜底，页面照常可用。
+另：试穿的每一种离开方式都把外框还原（返回、Esc、顶栏切页、去针织成就、穿上别的、fame_view 刷新、关抽屉）。
+"""
+import os
+import random
+import re
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sw_env as E  # noqa: E402
+import test_fame_ui as TF  # noqa: E402
+
+from seamstress import achgen as A  # noqa: E402
+from seamstress import fame as FM  # noqa: E402
+from seamstress import fame_catalog as FC  # noqa: E402
+
+pw_api = pytest.importorskip("playwright.sync_api")
+
+PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+CAT = A.build()
+ENTS = list(CAT.entries)
+COUNTERS = sorted({e["counter"] for e in ENTS if e.get("counter")})
+RANDOM_STEPS = int(os.environ.get("FDET_STEPS", "2000"))
+SOAK_STEPS = int(os.environ.get("FDET_SOAK", "1000"))
+
+
+class Save:
+    """一份存档：成就上下文 + 名人堂状态（拥有 / 装备 / 余额）。fame_view / fame_route / fame_buy / fame_equip 都按它现算。"""
+
+    def __init__(self, kind, seed=20261221):
+        rnd = random.Random(seed)
+        p = {"fresh": 0.0, "medium": 0.3, "full": 1.0}[kind]
+        st = {"ach": {e["id"]: {"t": 1, "game": 0} for e in ENTS if rnd.random() < p},
+              "counters": {c: (10 ** 6 if p == 1 else rnd.choice((0, 1, rnd.randint(0, 50), rnd.randint(0, 5000)))) for c in COUNTERS if p}}
+        self.ctx = FM.AchCtx(CAT, st)
+        ids = list(FC.IDS)
+        self.owned = [t for t in ids if FC.BY_ID[t]["free"] or (p == 1 and ids.index(t) % 9) or (0 < p < 1 and rnd.random() < p)]
+        self.equipped = self.owned[0] if self.owned else ""
+        self.balance = {"fresh": 300, "medium": 6000, "full": 99999}[kind]
+        self.armed = {"buy": 0, "equip": 0}
+        self.bad = []                               # 夹具发现的不变量违例（买了两次、没点就装备……）
+        self.buys = self.equips = 0
+        sealed = [e for e in ENTS if A.is_hidden(e["id"]) and e["id"] not in self.ctx.got]
+        shown = {n for e in ENTS if e not in sealed for n in (e["zh"], e["en"])}
+        self.sealed_ids = sorted({e["id"] for e in sealed})
+        self.sealed_names = sorted({n for e in sealed for n in (e["zh"], e["en"])} - shown)
+
+    def view(self):
+        return FM.view({"owned": list(self.owned), "equipped": self.equipped}, self.balance, 0, "2026-12-07", self.ctx, None)
+
+    def route(self, tid):
+        return FM.route(tid, self.ctx, self.owned)
+
+    def stubs(self, **kw):
+        def fv(a):
+            return {"ok": True, "data": self.view()}
+
+        def fr(a):
+            try:
+                return {"ok": True, "data": self.route(str(a.get("id") or ""))}
+            except KeyError:
+                return {"ok": False, "error": "unknown"}
+
+        def buy(a):
+            tid = a.get("id")
+            if not self.armed["buy"]:
+                self.bad.append(("buy_unarmed", tid))
+            self.armed["buy"] = 0
+            c = next((c for c in self.view()["catalog"] if c["id"] == tid), None)
+            if c is None or tid in self.owned:
+                self.bad.append(("buy_twice", tid))
+                return {"ok": False, "error": "owned"}
+            if not c["unlocked"] or c["price"] > self.balance:
+                return {"ok": False, "error": "locked" if not c["unlocked"] else "insufficient"}
+            self.balance -= c["price"]
+            self.owned.append(tid)
+            self.buys += 1
+            return {"ok": True, "data": {"balance": self.balance, "view": self.view()}}
+
+        def equip(a):
+            tid = a.get("id") or ""
+            if not self.armed["equip"]:
+                self.bad.append(("equip_unarmed", tid))
+            self.armed["equip"] = 0
+            if tid and tid not in self.owned:
+                return {"ok": False, "error": "not_owned"}
+            self.equipped = tid
+            self.equips += 1
+            return {"ok": True, "data": {"view": self.view()}}
+
+        d = dict(fame_route=fr, fame_buy=buy, fame_equip=equip,
+                 fame_report_preview=lambda a: {"ok": True, "data": {"png": PNG, "skin": False}})
+        d.update(kw)
+        return TF.stubs(fv=fv, **d)
+
+
+def expect_nodes(r):
+    """树上应有的可点项数：单条件 = 主卡 + 同族各档；否则每列 1 个（任一组按选项数），成长线再加它的低档数。"""
+    cols = r["cols"]
+    line = lambda c: 1 + (len(c.get("steps") or []) if c["kind"] == "line" else 0)
+    if len(cols) == 1 and cols[0]["kind"] != "any":
+        return line(cols[0])
+    return sum(sum(line(o) for o in c["of"]) if c["kind"] == "any" else line(c) for c in cols)
+
+
+@pytest.fixture(scope="module")
+def env():
+    srv, port = E.serve()
+    with pw_api.sync_playwright() as pw:
+        b = E.launch(pw)
+        yield b, port
+        b.close()
+    srv.terminate()
+
+
+_HOF = []
+
+
+def hof():
+    """针织成就那边要一份名人堂（跳去看成就时用）；整个模块共用一份。"""
+    if not _HOF:
+        _HOF.append(E.big_hof(games=40))
+    return _HOF[0]
+
+
+def open_page(env, save, w=1440, h=900, lang="zh", motion="off", **kw):
+    b, port = env
+    P = E.Page(b, port, hof(), w=w, h=h, lang=lang, stub=save.stubs(**kw), page="party", motion=motion)
+    P.p.wait_for_function("() => document.querySelector('#pt .pt-mem') && window.FAME && FAME._F.view && window.FDET")
+    P.js("() => { localStorage.setItem('fm_pull_hint_side', '1'); localStorage.setItem('fm_pull_hint_page', '1'); }")
+    P.js("([ids, names]) => { window.__sealed = ids; window.__sealedNames = new Set(names); }", [save.sealed_ids, save.sealed_names])
+    return P
+
+
+def show(P, tid):
+    P.js("id => FAME.showDetail(id)", tid)
+    P.p.wait_for_function("id => FDET.isOpen() && FDET._S.id === id && FDET._S.route && FDET._S.route.id === id && document.querySelector('.hd-canvas')", arg=tid)
+
+
+INSPECT = r"""() => {
+  const hd = document.querySelector('.fm-panel > .hd'), T = hd.querySelector('.hd-tree'), tr = T.getBoundingClientRect(), bad = [];
+  hd.querySelectorAll('.hd-node .n, .hd-hero b, .hd-name').forEach(n => {
+    if (n.scrollHeight > n.clientHeight + 1 || n.scrollWidth > n.clientWidth + 1) bad.push('clip:' + n.textContent); });
+  T.querySelectorAll('.hd-node, .hd-ms, .hd-hero, .hd-knot').forEach(n => { const r = n.getBoundingClientRect();
+    if (r.right > tr.right + 1 || r.left < tr.left - 1) bad.push('xover:' + n.textContent.slice(0, 24)); });
+  if (hd.scrollWidth > hd.clientWidth + 1) bad.push('hd-xscroll');
+  const html = hd.innerHTML, leak = window.__sealed.filter(id => new RegExp('(^|[^a-z0-9_])' + id + '($|[^a-z0-9_])').test(html));
+  hd.querySelectorAll('*').forEach(e => { if (!e.children.length && window.__sealedNames.has(e.textContent.trim())) leak.push('name:' + e.textContent); });
+  return {n: T.querySelectorAll('.hd-node, .hd-ms, .hd-hero').length, bad, leak, text: hd.innerText,
+          sel: T.querySelectorAll('.sel').length, over: T.scrollHeight - T.clientHeight};
+}"""
+
+
+# ------------------------------------------------------------------------------------------------ L1 穷举
+@pytest.mark.parametrize("kind", ["fresh", "medium", "full"])
+@pytest.mark.parametrize("w,h", [(960, 680), (1440, 900)])
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_every_title_renders_clean(env, kind, w, h, lang):
+    save = Save(kind)
+    P = open_page(env, save, w=w, h=h, lang=lang)
+    probs = []
+    for tid in FC.IDS:
+        show(P, tid)
+        m = P.js(INSPECT)
+        want = expect_nodes(save.route(tid))
+        if m["n"] != want:
+            probs.append((tid, "nodes", m["n"], want))
+        if m["bad"]:
+            probs.append((tid, m["bad"]))
+        if m["leak"]:
+            probs.append((tid, "leak", m["leak"]))
+        if TF.RAW.search(m["text"]):
+            probs.append((tid, "raw", TF.RAW.findall(m["text"])[:3]))
+        if m["sel"] > 1:
+            probs.append((tid, "sel", m["sel"]))
+        assert not P.errs, (tid, P.errs)
+    assert not probs, probs[:12]
+    P.close()
+
+
+def test_long_chain_fits_at_960_en(env):
+    """PM：画法 C 的英文 960 截图按「永恒」那条 7 档链；最底一档写全名、整条链在树区里放得下（不靠滚动）。"""
+    save = Save("medium")
+    P = open_page(env, save, w=960, h=680, lang="en")
+    show(P, "hf_eternal")
+    m = P.js(INSPECT)
+    assert m["over"] <= 2 and not m["bad"], m
+    base = P.js("() => [...document.querySelectorAll('.hd-node.base .n')].map(e => e.textContent)")
+    assert "Warm-Up" in base
+    assert P.js("() => [...document.querySelectorAll('.hd-ms')].every(b => b.getBoundingClientRect().height >= 28 && b.dataset.tip)")
+    P.close()
+
+
+# ------------------------------------------------------------------------------------------------ 试穿的每种离开方式
+FRAME = "() => [TFRAME._S.job ? TFRAME._S.job.restId : TFRAME._S.rest, FAME._F.view.equipped || '', FAME._F.tryId || '']"
+
+
+def _enter_try(P, tid):
+    show(P, tid)
+    P.p.wait_for_function("id => TFRAME._S.rest === id", arg=tid, timeout=3000)          # 300ms 防抖后外框换成试穿的
+
+
+@pytest.mark.parametrize("how", ["back", "esc", "nav", "ach", "equip_other", "refresh", "close_drawer", "pager_owned"])
+def test_try_on_reverts_on_every_exit(env, how):
+    save = Save("full")
+    P = open_page(env, save, w=1280, h=800)
+    eq = save.equipped
+    tid = next(t for t in FC.IDS if t != eq and FC.BY_ID[t]["req"])
+    _enter_try(P, tid)
+    if how == "back":
+        P.js("() => document.querySelector('.hd-back').click()")
+    elif how == "esc":
+        P.p.keyboard.press("Escape")
+    elif how == "nav":
+        P.js("() => NAV.go('music')")
+    elif how == "ach":                             # 去针织成就：详情留着（好回来），外框先还原；回来再换上试穿的
+        P.js("() => document.querySelector('.hd-det .hd-go, .hd-hero .hd-go').click()")
+        P.p.wait_for_function("() => window.SW && SW.isOpen()")
+        P.p.wait_for_function(f"() => {{ const f = ({FRAME})(); return f[0] === f[1] && !f[2]; }}", timeout=3000)
+        P.js("() => document.querySelector('.sw-ret').click()")
+        P.p.wait_for_function("id => !SW.isOpen() && TFRAME._S.rest === id", arg=tid, timeout=3000)
+        P.p.keyboard.press("Escape")
+    elif how == "equip_other":                    # 在详情里穿上「这个」：装备变了，外框跟着装备走（不是试穿留下的）
+        save.armed["equip"] = 1
+        P.js("() => document.querySelector('.hd-main').click()")
+        P.p.wait_for_function("id => FAME._F.view.equipped === id", arg=tid)
+        P.js("() => document.querySelector('.hd-back').click()")
+        eq = tid
+    elif how == "refresh":
+        P.js("() => FAME.load()")
+        P.p.wait_for_timeout(200)
+        assert P.js("() => FDET.isOpen()")
+        P.js("() => document.querySelector('.hd-back').click()")
+    elif how == "close_drawer":
+        P.js("() => FAME.closeDrawer()")
+    elif how == "pager_owned":                     # 翻到下一个称号再返回：也是试穿，不落成装备
+        P.p.keyboard.press("ArrowRight")
+        P.p.wait_for_timeout(500)
+        P.js("() => document.querySelector('.hd-back').click()")
+    P.p.wait_for_function("() => !FDET._S.id", timeout=3000)
+    P.p.wait_for_function(f"() => {{ const f = ({FRAME})(); return f[0] === f[1] && !f[2]; }}", timeout=3000)
+    assert P.js(FRAME)[1] == eq and save.equipped == eq
+    assert not save.bad, save.bad
+    P.close()
+
+
+# ------------------------------------------------------------------------------------------------ L3 随机
+ACTIONS = [("open_card", 8), ("open_any", 6), ("next", 14), ("prev", 8), ("tab", 8), ("mvp", 4), ("main", 9), ("node", 8),
+           ("ach", 5), ("tl", 2), ("esc", 6), ("back", 5), ("resize", 3), ("theme", 2), ("lang", 2), ("nav", 2), ("close", 3), ("refresh", 2)]
+
+
+def test_random_walk_invariants(env):
+    rnd = random.Random(20261221)
+    save = Save("medium")
+    start = save.balance
+    P = open_page(env, save, w=1280, h=800)
+    names, weights = zip(*ACTIONS)
+    log = []
+    for step in range(RANDOM_STEPS):
+        act = rnd.choices(names, weights)[0]
+        log.append(act)
+        is_open = P.js("() => FDET.isOpen()")
+        if act == "open_card":
+            n = P.js("() => document.querySelectorAll('.fm-dw:not([hidden]) .fm-panel .fm-card .fm-open').length")
+            if n and not is_open:
+                P.js("i => document.querySelectorAll('.fm-panel .fm-card .fm-open')[i].click()", rnd.randrange(n))
+            else:
+                P.js("id => FAME.showDetail(id)", rnd.choice(FC.IDS))
+        elif act == "open_any":
+            P.js("id => FAME.showDetail(id)", rnd.choice(FC.IDS))
+        elif act in ("next", "prev") and is_open:
+            P.p.keyboard.press("ArrowRight" if act == "next" else "ArrowLeft")
+        elif act == "tab" and is_open:
+            P.js("t => { const b = document.querySelector(`.hd-seg [data-tab=${t}]`); b && b.click(); }", rnd.choice(["look", "report"]))
+        elif act == "mvp" and is_open:
+            P.js("() => { const b = document.querySelector('.hd-chip:not(.on)'); b && b.click(); }")
+        elif act == "main" and is_open:
+            kind = P.js("""() => { const b = document.querySelector('.hd-main'); if (!b || b.getAttribute('aria-disabled') === 'true') return '';
+                                    const c = FAME._x.cat(FDET._S.id); return c.owned ? 'equip' : 'buy'; }""")
+            if kind == "equip":
+                save.armed["equip"] = 1
+                P.js("() => document.querySelector('.hd-main').click()")
+            elif kind == "buy":
+                P.js("() => document.querySelector('.hd-main').click()")
+                P.p.wait_for_timeout(30)
+                if rnd.random() < 0.8:
+                    save.armed["buy"] = 1
+                    P.js("() => { const g = document.querySelector('.fm-dlg .btn.fill, .fm-dlg [data-go]'); g && g.click(); }")
+                    P.p.wait_for_timeout(60)
+                    save.armed["buy"] = 0
+                else:
+                    P.p.keyboard.press("Escape")
+        elif act == "node" and is_open:
+            P.js("r => { const b = [...document.querySelectorAll('.hd-canvas .hd-node, .hd-canvas .hd-ms')]; if (b.length) b[Math.floor(r * b.length)].click(); }", rnd.random())
+        elif act == "ach" and is_open:
+            if P.js("() => { const b = document.querySelector('.hd-det:not([hidden]) .hd-go, .hd-hero .hd-go'); if (!b) return false; b.click(); return true; }"):
+                P.p.wait_for_timeout(60)
+                if rnd.random() < 0.6:
+                    P.js("() => { const b = document.querySelector('.sw-ret'); b && b.click(); }")
+                else:
+                    P.p.keyboard.press("Escape")
+        elif act == "tl" and is_open:
+            P.js("() => { const b = document.querySelector('.hd-det .hd-tl'); b && b.click(); }")
+        elif act == "esc":
+            P.p.keyboard.press("Escape")
+        elif act == "back" and is_open:
+            P.js("() => document.querySelector('.hd-back').click()")
+        elif act == "resize":
+            w, h = rnd.choice([(960, 680), (1280, 800), (1440, 900)])
+            P.p.set_viewport_size({"width": w, "height": h})
+        elif act == "theme":
+            P.js("t => { if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; }", rnd.choice(["", "ink", "blue-white"]))
+        elif act == "lang":
+            P.js("l => { LANG = l; applyI18n(); }", rnd.choice(["zh", "en"]))
+        elif act == "nav":
+            P.js("() => NAV.go(NAV.page === 'party' ? 'music' : 'party')")
+            if rnd.random() < 0.7:
+                P.js("() => NAV.go('party')")
+        elif act == "close":
+            P.js("() => FAME.closeDrawer()")
+        elif act == "refresh":
+            P.js("() => FAME.load()")
+        P.p.wait_for_timeout(15)
+        # ① 详情关着、没有演出：外框 = 装备
+        st = P.js("""() => ({open: FDET.isOpen() || !!FDET._S.id, f: [TFRAME._S.job ? TFRAME._S.job.restId : TFRAME._S.rest, (FAME._F.view || {}).equipped || '', FAME._F.tryId || ''],
+                             leak: window.__sealed.filter(id => { const h = (document.querySelector('.fm-dw') || {}).innerHTML || ''; return h.includes('"' + id + '"') || h.includes('>' + id + '<'); })})""")
+        if not st["open"]:
+            P.p.wait_for_function(f"() => FDET.isOpen() || (() => {{ const f = ({FRAME})(); return f[0] === f[1] && !f[2]; }})()", timeout=3000)
+        assert not st["leak"], (step, act, st["leak"])
+        assert not save.bad, (step, act, save.bad, log[-8:])
+        assert not P.errs, (step, act, P.errs, log[-8:])
+    P.p.wait_for_timeout(400)
+    # ② ③：界面上的余额 = 起始 − 买成功的价钱；装备 = 后端的
+    v = P.js("() => [FAME._F.view.balance, FAME._F.view.equipped || '', FAME._F.view.catalog.filter(c => c.owned).length]")
+    assert v[0] == save.balance and v[1] == save.equipped and v[2] == len(save.owned), (v, save.balance, save.equipped)
+    assert save.buys == 0 or save.balance < start
+    body = P.js("() => document.body.innerHTML")
+    assert not [i for i in save.sealed_ids if re.search(r"(^|[^a-z0-9_])" + re.escape(i) + r"($|[^a-z0-9_])", body)]
+    kinds = {a for a in log}
+    assert {"next", "main", "ach", "resize", "lang"} <= kinds
+    assert save.buys >= 1 and save.equips >= 1, (save.buys, save.equips)        # 真的走到了买和穿
+    P.close()
+
+
+# ------------------------------------------------------------------------------------------------ L4 浸泡 + 防抖
+def test_soak_rapid_paging_no_growth_and_debounced(env):
+    save = Save("medium")
+    P = open_page(env, save, w=1280, h=800, motion="full")
+    show(P, FC.IDS[0])
+    P.js("() => document.querySelector('.hd-seg [data-tab=report]').click()")
+    P.p.wait_for_timeout(800)
+    P.js("() => { window.__rest = 0; const r = TFRAME.rest; TFRAME.rest = id => { window.__rest++; return r(id); }; }")
+    base = P.js("() => ({dom: document.getElementsByTagName('*').length, an: document.getAnimations().length, heap: performance.memory ? performance.memory.usedJSHeapSize : 0})")
+    calls0 = len([c for c in P.calls if c[0] == "fame_report_preview"])
+    for i in range(SOAK_STEPS):
+        P.p.keyboard.press("ArrowRight" if (i // 37) % 2 == 0 else "ArrowLeft")
+    P.p.wait_for_timeout(1500)
+    n_prev = len([c for c in P.calls if c[0] == "fame_report_preview"]) - calls0
+    print("soak", SOAK_STEPS, "presses → previews", n_prev, "rest", P.js("() => window.__rest"))
+    assert n_prev <= 3, n_prev                                                                                   # 只画最后停下的
+    assert P.js("() => window.__rest") <= 3                                                                     # 外框也只换最后那一次
+    P.js("() => window.gc && gc()")
+    end = P.js("() => ({dom: document.getElementsByTagName('*').length, an: document.getAnimations().length, heap: performance.memory ? performance.memory.usedJSHeapSize : 0})")
+    assert end["dom"] <= base["dom"] * 1.1 + 50, (base, end)
+    assert end["an"] <= base["an"] + 4, (base, end)
+    if base["heap"]:
+        assert end["heap"] <= base["heap"] + 24 * 300_000, (base, end)
+    assert P.js("() => FDET._S.rep.size") <= 12
+    P.close()
+
+
+def test_report_cache_capped_frontend(env):
+    save = Save("full")
+    P = open_page(env, save, w=1280, h=800)
+    show(P, FC.IDS[0])
+    P.js("() => document.querySelector('.hd-seg [data-tab=report]').click()")
+    for i in range(30):
+        P.p.keyboard.press("ArrowRight")
+        P.p.wait_for_timeout(380)
+    P.p.wait_for_timeout(400)
+    assert P.js("() => FDET._S.rep.size") == 12
+    P.close()
+
+
+# ------------------------------------------------------------------------------------------------ L5 故障
+@pytest.mark.parametrize("fault", ["error", "hang", "unknown"])
+def test_route_faults_degrade(env, fault):
+    save = Save("medium")
+    tid = "hf_eternal"
+    stub = {"error": lambda a: {"ok": False, "error": "net"}, "hang": lambda a: None,
+            "unknown": lambda a: {"ok": False, "error": "unknown"}}[fault]
+    P = open_page(env, save, w=1280, h=800, fame_route=stub)
+    P.js("id => FAME.showDetail(id)", tid)
+    P.p.wait_for_function("id => FDET.isOpen() && FDET._S.id === id", arg=tid)
+    P.p.wait_for_timeout(600)
+    m = P.js("() => ({retry: !!document.querySelector('.hd-tree .btn'), busy: document.querySelector('.hd-tree').getAttribute('aria-busy'), txt: document.querySelector('.hd-tree').innerText, act: !!document.querySelector('.hd-main'), card: !!document.querySelector('.hd-try .pt-mem')})")
+    assert m["act"] and m["card"], m                     # 左半边（价格、按钮、试穿）不受影响
+    if fault == "hang":
+        assert not m["retry"] and m["txt"].strip() == "", m   # 等着：只有骨架，不报错
+    else:
+        assert m["retry"] and m["txt"].strip(), m
+        P.stub["fame_route"] = save.stubs()["fame_route"]
+        P.js("() => document.querySelector('.hd-tree .btn').click()")
+        P.p.wait_for_function("() => document.querySelector('.hd-canvas .hd-node')")
+    P.p.keyboard.press("ArrowRight")                       # 翻页、返回照常
+    P.p.wait_for_timeout(400)
+    P.js("() => document.querySelector('.hd-back').click()")
+    P.p.wait_for_function("() => !FDET._S.id")
+    assert not save.bad
+    P.close()
+
+
+@pytest.mark.parametrize("fault", ["error", "hang", "badpng"])
+def test_report_faults_degrade(env, fault):
+    save = Save("medium")
+    stub = {"error": lambda a: {"ok": False, "error": "render"}, "hang": lambda a: None,
+            "badpng": lambda a: {"ok": True, "data": {"png": "data:image/png;base64,AAAA", "skin": False}}}[fault]
+    P = open_page(env, save, w=1280, h=800, fame_report_preview=stub)
+    show(P, "hf_eternal")
+    P.js("() => document.querySelector('.hd-seg [data-tab=report]').click()")
+    P.p.wait_for_timeout(1200)
+    m = P.js("() => { const s = document.querySelector('.hd-stage'); return {skel: s.classList.contains('skel'), err: s.classList.contains('err'), busy: s.getAttribute('aria-busy'), retry: !!s.querySelector('.btn')}; }")
+    if fault == "hang":
+        assert m["skel"] and m["busy"] == "true" and not m["retry"], m
+    else:
+        assert m["err"] and m["retry"] and not m["skel"] and m["busy"] == "false", m
+        P.stub["fame_report_preview"] = lambda a: {"ok": True, "data": {"png": PNG, "skin": False}}
+        P.js("() => document.querySelector('.hd-stage .btn').click()")
+        P.p.wait_for_function("() => document.querySelector('.hd-stage img')")
+    P.js("() => document.querySelector('.hd-seg [data-tab=look]').click()")      # 切回外观 / 翻页不受影响
+    P.p.keyboard.press("ArrowRight")
+    P.p.wait_for_timeout(400)
+    P.js("() => document.querySelector('.hd-back').click()")
+    P.p.wait_for_function("() => !FDET._S.id")
+    P.close()

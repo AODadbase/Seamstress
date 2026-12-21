@@ -22,7 +22,8 @@ const ACTIVE = new Set(['active', 'none']);          // 'none' = 有称号但没
 
 const F = {view: null, by: {}, loading: null, err: '', seg: 'buy', dw: null, dlg: null, played: new Set(), prevUnlocked: null,
   pendingEquip: '', duelPrev: new Map(), timer: null, swIO: null, condOpen: new Set(), stayOwned: new Set(), under: false,
-  seen: null, sess: new Set(), rdIO: null, tf: new Set(), mode: 'side', drag: null, sideOpen: new Set(), sideShut: new Set()};
+  seen: null, sess: new Set(), rdIO: null, tf: new Set(), mode: 'side', drag: null, sideOpen: new Set(), sideShut: new Set(),
+  tryId: ''};                                          // tryId：称号详情页正在真窗口试穿的称号（fame_detail.js 写；只是外观，从不存成装备）
 const cat = id => F.by[id] || (typeof FAME_CAT !== 'undefined' && FAME_CAT && FAME_CAT[id]) || null;
 const nameOf = id => { const c = cat(id); return c ? (zh() ? c.zh : c.en) || c.en || c.zh : ''; };
 const memName = (v, pid) => { const m = ((v && v.members) || []).find(x => x.pid === pid); return m ? m.name : ''; };
@@ -52,7 +53,7 @@ function setView(v) {
   F.prevUnlocked = un;
   // NEW（visual-language §4.3）：已读记录存在本机（localStorage），第一次加载只记基线（老用户不会满屏 NEW）
   if (!F.seen) F.seen = seenLoad() || seenBase(v);
-  if (W.TFRAME) TFRAME.rest(v.equipped || '');     // 常驻滚边跟着当前装备走（没装备 = 不挂）
+  if (W.TFRAME) TFRAME.rest(F.tryId || v.equipped || '');     // 常驻滚边跟着当前装备走（没装备 = 不挂）；详情页试穿中 = 留着试穿的那个
 }
 
 // ---------------------------------------------------------------- NEW / 未读（BACKLOG-2.2 0-e；visual-language §4.3）
@@ -551,6 +552,7 @@ function focusFirst() {
 }
 function closeDrawer() {
   if (W.EQUIP) EQUIP.finish();
+  if (W.FDET) FDET.close({instant: true});           // 详情页开着：一起关，外框换回当前装备
   const dw = F.dw; if (!dw || dw.hidden || !dw.classList.contains('on')) return false;
   const side = dw.querySelector('.fm-side'), panel = dw.querySelector('.fm-panel'), scrim = dw.querySelector('.fm-scrim'), lv = lvl(), d = D();
   dw.classList.remove('on'); inertTrack(false); F.drag = null;
@@ -578,6 +580,7 @@ const sideX = () => { const s = F.dw.querySelector('.fm-side'), r = s.getBoundin
 const pageAt = (x, sx) => ({transform: `translateX(${Math.round(x)}px)`, opacity: String(Math.min(1, Math.max(0, (sx - x) / Math.max(1, sx * .12))))});
 function setMode(to, o = {}) {
   if (W.EQUIP) EQUIP.finish();                 // 切层时正在演的换称号直接跳终态（§4.7 第 4 条）
+  if (to !== 'page' && W.FDET) FDET.close({instant: true});
   const dw = ensureDrawer(), panel = dw.querySelector('.fm-panel'), side = dw.querySelector('.fm-side'), from = F.mode;
   const lv = o.instant ? 'off' : lvl(), d = D();
   panel.getAnimations().forEach(a => a.cancel());
@@ -731,7 +734,7 @@ function tierCounts(v) {
   return o;
 }
 
-function renderDrawer() { renderSide(); if (F.mode === 'page') renderPage(); }
+function renderDrawer() { renderSide(); if (F.mode === 'page') renderPage(); if (W.FDET && FDET.isOpen()) FDET.refresh(); }
 function renderPage() {
   const dw = ensureDrawer(), main = dw.querySelector('.fm-main'), v = F.view;
   dw.querySelector('#fm-dw-h').textContent = t('fame_shop_title');
@@ -992,12 +995,12 @@ function card(c, v) {
   el.append(ct);
   if (showsNew(c)) { F.sess.add(newKey(c)); el.dataset.new = newKey(c); el.append(knot()); el.setAttribute('aria-label', el.getAttribute('aria-label') + '，' + t('fm_new')); }
   const cm = h('div', 'fm-cm');
-  // 纹章 = 试穿按钮（已拥有 / 可购买）：点一下在整个窗口上预览这个称号的外框（不装备）；未解锁 = 粉笔纹章，不能试穿
-  let em;
-  if (s !== 'locked') {
-    em = h('button', 'fm-em pv'); em.type = 'button'; em.setAttribute('aria-label', t('fm_preview', {t: nameOf(c.id)})); em.title = t('fm_try') + ' · ' + t('fm_preview', {t: nameOf(c.id)});
-    em.onclick = () => preview(c.id, em);
-  } else em = h('span', 'fm-em');
+  // 整张卡可点（已拥有 / 可购买 / 进行中都行）→ 称号详情页（fame_detail.js：左试穿、右解锁路线）。试穿从纹章挪进了详情页。
+  // 卡上的按钮（买下 / 穿上 / 展开条件）照旧各管各的，叠在这层上面
+  const op = h('button', 'fm-open'); op.type = 'button'; op.setAttribute('aria-label', t('hd_open', {t: nameOf(c.id)}));
+  op.onclick = () => openDetail(c.id, op);
+  el.prepend(op);
+  const em = h('span', 'fm-em');
   em.append(emblem(c.id, 40, s === 'locked'));
   const cx = h('div', 'fm-cx'); cx.append(h('h5', 'fm-nm', nameOf(c.id)));
   cm.append(em, cx); el.append(cm);
@@ -1058,14 +1061,38 @@ function reqRow(r) {
   return li;
 }
 // 点条件行 → 针织成就详情叠在上面（最多两层）：抽屉先收到下面（不可见、不可聚焦），针织成就关掉后回来，焦点回到被点的条件行（T24）
-function openAch(id, btn) {
+function openAch(id, btn, back) {
   if (!W.SW) return;
   F.under = true; F.dw.classList.add('under'); F.underFrom = btn;
-  SW.openAch(id);
+  if (W.FDET) FDET.suspend();                         // 去针织成就：外框先换回当前装备，回来再换上（PM r2 第 7 条）
+  SW.openAch(id, back ? {back} : undefined);
+}
+function openSW(o, btn, back) {                       // 详情区「去针织成就看」的非成就类（计数 / 彩蛋）：打开针织成就首页 / 对应分类
+  if (!W.SW) return;
+  F.under = true; F.dw.classList.add('under'); F.underFrom = btn;
+  if (W.FDET) FDET.suspend();
+  SW.open(Object.assign({}, o, back ? {back} : {}));
+}
+// 从别处（针织成就「这枚徽章能解锁的名人堂称号」）直接打开某个称号的详情页
+async function showDetail(id) {
+  if (!F.view) await load();
+  const c = cat(id); if (!c) return;
+  if (W.SW && SW.isOpen && SW.isOpen()) SW.close();
+  const seg = segOf(c);
+  if (!F.dw || F.dw.hidden || !F.dw.classList.contains('on')) openDrawer(seg === 'owned' ? 'buy' : seg, ensureEntry());
+  else if (F.mode !== 'page') setMode('page', {instant: true});
+  if (F.seg !== seg) { F.seg = seg; F.tf.clear(); renderDrawer(); }
+  openDetail(id, ensureEntry());
+}
+function openDetail(id, opener) {
+  if (!W.FDET) return;
+  const ids = F.dw ? [...F.dw.querySelectorAll('.fm-panel .fm-grid .fm-card[data-id]')].map(e => e.dataset.id) : [];
+  FDET.open(id, [...new Set(ids)], opener);
 }
 document.addEventListener('sw:change', e => {
   if (e.detail && e.detail.open === false && F.under && F.dw) {
     F.under = false; F.dw.classList.remove('under');
+    if (W.FDET) FDET.resume();
     if (F.dw.classList.contains('on')) inertTrack(true);        // 针织成就关掉时会放开 #track：整页还开着就再锁上
     const b = F.underFrom; F.underFrom = null; if (b && b.isConnected) b.focus({preventScroll: true});
   }
@@ -1113,7 +1140,12 @@ async function buy(c, btn) {
     // 线迁移（plan C.7"购买名人堂称号"）：花币之后一枚 28px 币从顶栏胶囊沿弧线飞向商品卡，落点卡片缝一圈（我的 = --gwen）
     F.stayOwned.add(c.id);                     // 卡片原地保留，价格位换成"已拥有 · 装备"（T20）；离开这个分段才归档到"已拥有"
     setView(r.view); renderDrawer();
-    const nc = F.dw.querySelector(`.fm-card[data-id="${CSS.escape(c.id)}"]`);
+    const det = W.FDET && FDET.isOpen() ? FDET.buyTarget() : null;
+    const nc = det ? null : F.dw.querySelector(`.fm-card[data-id="${CSS.escape(c.id)}"]`);
+    if (det) {
+      if (lvl() === 'full' && flyFrom && det.price) COIN.fly(flyFrom, det.price, {size: 28}).then(() => { if (det.box.isConnected) sewRing(det.box, {dur: D().ringSm, color: 'var(--gwen)'}); });
+      if (det.btn) det.btn.focus({preventScroll: true});
+    }
     if (lvl() === 'full' && flyFrom && nc) {
       COIN.fly(flyFrom, nc.querySelector('.fm-price') || nc, {size: 28}).then(() => sewRing(nc, {dur: D().ringSm, color: 'var(--gwen)'}));
       const eqb = nc.querySelector('.fm-buy .btn'); if (eqb) eqb.animate([{opacity: 0}, {opacity: 0, offset: .6}, {opacity: 1}], {duration: D().flight + D().ringSm, easing: 'linear'});
@@ -1164,8 +1196,8 @@ async function equip(id, btn) {
     // 窗口：穿上任何档位都演一次整窗画框收拢，和「试穿」一致（George 2026-12-21：试穿有收拢、直接穿上没有，很奇怪）。
     // 卸下、连点窗口内（§4.7 第 2 条）只换常驻滚边
     if (W.TFRAME) {
-      if (id && cat(id) && !burst) TFRAME.show(id, {name: nameOf(id), info: plateInfo(cat(id)), rest: id, trigger: 'equip', say: t('tf_say_equip', {t: nameOf(id)})});
-      else TFRAME.rest(id || '');
+      if (id && cat(id) && !burst) TFRAME.show(id, {name: nameOf(id), info: plateInfo(cat(id)), rest: F.tryId || id, trigger: 'equip', say: t('tf_say_equip', {t: nameOf(id)})});
+      else TFRAME.rest(F.tryId || id || '');
     }
     PARTYUI.load();                              // 成员卡上的缎带 / 横幅随后更新
   } catch (e) {
@@ -1187,7 +1219,7 @@ function higher() {
 function layer() { if (F.dlg) return F.dlg.el; if (!F.dw || F.dw.hidden || !F.dw.classList.contains('on') || F.under || higher()) return null; return surf(); }
 document.addEventListener('keydown', e => {
   const L = layer(); if (!L) return;
-  if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); if (F.dlg) F.dlg.close(false); else if (F.mode === 'page') setMode('side'); else closeDrawer(); return; }
+  if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); if (F.dlg) F.dlg.close(false); else if (W.FDET && FDET.isOpen()) FDET.close(); else if (F.mode === 'page') setMode('side'); else closeDrawer(); return; }
   if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
     const list = [...L.querySelectorAll(FOCUSABLE)].filter(x => x.getClientRects().length && !x.closest('[hidden],[inert]'));
     if (!list.length) { e.preventDefault(); return; }
@@ -1201,7 +1233,7 @@ document.addEventListener('focusin', e => {
 });
 
 // ---------------------------------------------------------------- 接线
-document.addEventListener('nav:change', e => { if (!e.detail) return; if (e.detail.page === 'party') { load(); MO.wait(0).then(replay); } else leave(); });
+document.addEventListener('nav:change', e => { if (!e.detail) return; if (e.detail.page === 'party') { load(); MO.wait(0).then(replay); } else { leave(); if (W.FDET) FDET.close({instant: true}); } });
 document.addEventListener('i18n:applied', () => { renderEntry(); if (F.dw && !F.dw.hidden) renderDrawer(); if (!F.view && !F.loading) load(); });
 if (W.PARTYUI) PARTYUI.onMembers = onMembers;
 
@@ -1412,6 +1444,12 @@ button.fm-sgh[aria-expanded=false]::after{transform:rotate(-45deg)}
 .fm-card.eq{box-shadow:inset 0 0 0 1px var(--line)}
 .fm-card.eq::after{content:"";position:absolute;inset:3px;border-radius:calc(var(--r-lg) - 3px);border:1.2px dashed var(--gwen);pointer-events:none}
 .fm-card:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
+/* 整张卡 = 打开详情页的按钮（.fm-open 铺满卡片垫在最下层）；卡上的文字让点击穿下去，卡里自己的按钮照旧能点 */
+.fm-open{position:absolute;inset:0;z-index:0;padding:0;border:0;background:transparent;border-radius:inherit;cursor:pointer}
+.fm-open:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
+.fm-card > :not(.fm-open):not(.fm-new){position:relative;z-index:1;pointer-events:none}
+.fm-card :is(button,a,[tabindex]):not(.fm-open){pointer-events:auto}
+@media (hover:hover) and (pointer:fine){.fm-card.s-locked:hover{background:color-mix(in srgb,var(--surface-1) 60%,transparent)}}
 .fm-ct{display:flex;align-items:center;gap:6px;min-height:16px;font-size:var(--fs-xs);line-height:1;color:var(--text-2)}
 :lang(zh) .fm-tn{letter-spacing:.1em}
 .fm-card.s-locked .fm-ct{color:var(--muted)}
@@ -1495,5 +1533,8 @@ html[data-motion=lite] .fm-entry:active{transform:none}
 `;
 document.head.append(css);
 
-W.FAME = {ribbon, load, openDrawer, closeDrawer, setMode, tone, onMembers, replay, fit, preview, source, _F: F};
+W.FAME = {ribbon, load, openDrawer, closeDrawer, setMode, tone, onMembers, replay, fit, preview, source, showDetail, _F: F,
+  // 称号详情页（fame_detail.js）用的内部件：同一套纹章 / 档位徽记 / 价格 / 条件进度 / 购买 / 装备，不复制一份
+  _x: {cat, setSeg, nameOf, emblem, tierBadge, tierName, tier4, tone, segOf, price, equip, confirmBuy, openAch, openSW, plateInfo, big, fmt, lvl, h, sv, surf,
+    ensureEntry, viewOwned}};
 }

@@ -82,6 +82,7 @@
   --stagger:40ms; --d-hold:1600ms; --d-toast:2400ms; --d-toast-act:5000ms; --idle-after:3000ms;
   --weave-veil:82%;                    /* 经纬布叠在卡片 / 顶栏 / 币胶囊上：同色面纱盖住 82%，织纹只透出约 3–4%（Improver §3） */
   --d-coin-merge:1000ms;               /* 1 秒内连赚合并成一个 "+N"（COIN.earn） */
+  --d-hd-frame:300ms;                  /* 名人堂称号详情页：进场落定 / 连按 ←→ 停下这么久才换外框、出战报预览（PM r2 第 8 条） */
   --d-seen:1000ms;                     /* 名人堂 NEW 已读判定：卡片在视口里连续停够这么久才算看过（visual-language §4.3） */
   /* UI 刷新 2.2 §2（塔罗）：花色展开 / 收起（MO.D.fan / fanOut）；牌宽按弹窗可用高度、宽度算，封顶 84px（"桌上一手牌"的尺度） */
   --d-fan:var(--d-slow); --d-fan-out:var(--d-base);
@@ -1397,6 +1398,7 @@ html[data-theme="blue-white"] :is(.pset-row,.pset-empty){border-color:var(--line
 <script src="tframe.js"></script>
 <script src="equip_fx.js"></script>
 <script src="fame.js"></script>
+<script src="fame_detail.js"></script>
 <script src="debrief.js"></script>
 <script>
 const $ = s => document.querySelector(s);
