@@ -586,3 +586,64 @@ def test_switching_screens_closes_manage_and_picker(env, what):
     P.p.wait_for_timeout(500)
     assert P.js("() => [NAV.page, MANAGE.isOpen(), document.querySelector('#drawer').classList.contains('open')]") == ["party", False, False]
     P.close()
+
+
+# ---------- 2.4.1：按下暂停 / 继续（stopMusic 乐观生效，音浪在共享时钟上落定）----------
+def _btn_page(env, motion="full"):
+    s = playing_state()
+    P = open_page(env, motion=motion, state=s, resume={"ok": True, "data": {}})
+    P.p.wait_for_function("() => document.querySelector('#mstrip').classList.contains('on')")
+    P.p.wait_for_timeout(500)
+    return P, s
+
+
+def test_pause_button_settles_on_frozen_clock(env):
+    """按 ❚❚：不等轮询，音浪从当前高度在 --d-seam 内落定成平静短针（冻结时钟逐段检查）；后端还没确认前，在路上的旧轮询（paused:false）不能把暂停撤回。"""
+    P, s = _btn_page(env)
+    P.js("() => { window.__flowHold = true; window.__moManual = true; }")
+    P.js(DRIVE, [30, .9])                                                    # 先跳得高
+    h0 = P.js("() => Array.from(MUSIC._WV.h)")
+    assert max(h0) > .5
+    P.js("() => stopMusic({clientX: 0, clientY: 0})")                        # 状态桩一直是 paused:false = 旧轮询
+    assert P.js("() => MUSIC._S.paused && MUSIC._WV.settling")
+    half = P.js("() => MO.D.seam / 2")
+    P.js(f"() => __moAdv({half}, 20)")
+    mid = P.js("() => Array.from(MUSIC._WV.h)")
+    calm = P.js("() => Array.from(MUSIC._WV.h, (_, i) => MUSIC._WV.base[i] * (.05 + .045 * MUSIC._WV.hv[i]))")
+    k = P.js("() => MO.E.out(.5)")                                           # 半程按 --ease-out 已落下大半，但还没到底
+    err = max(abs(m - (a + (c - a) * k)) for a, m, c in zip(h0, mid, calm))
+    assert err < .03 and k < .99 and max(mid) > max(calm) + .01, (err, k, max(mid), max(calm))
+    P.p.wait_for_timeout(600)                                                # 期间有两三次 paused:false 的轮询
+    assert P.js("() => MUSIC._S.paused && MUSIC._WV.settling"), "旧轮询撤回了暂停"
+    P.js(f"() => __moAdv({half + 100}, 20)")
+    hs = P.js("() => Array.from(MUSIC._WV.h)")
+    assert max(hs) <= .1 and not P.js("() => MUSIC._WV.settling"), max(hs)
+    s["data"].update(paused=True)
+    P.close()
+
+
+def test_resume_mid_settle_is_live_next_tick(env):
+    """落定途中按 ▶：落定作废，下一次 tick 音浪就从当前高度接着跳（不等轮询，也不再往下落）。"""
+    P, s = _btn_page(env)
+    P.js("() => { window.__flowHold = true; window.__moManual = true; }")
+    P.js(DRIVE, [30, .9])
+    P.js("() => stopMusic({clientX: 0, clientY: 0})")
+    P.js("() => __moAdv(200, 20)")
+    P.js("() => stopMusic({clientX: 0, clientY: 0})")                        # 继续
+    assert P.js("() => !MUSIC._S.paused && !MUSIC._WV.settling")
+    P.js("() => { MUSIC._WV.h.fill(.5); }")                                 # 作废的落定不能再往下写
+    P.js("() => __moAdv(400, 20)")
+    assert min(P.js("() => Array.from(MUSIC._WV.h)")) > .3
+    fr = P.js(DRIVE, [20, .9])
+    assert max(fr[-1]) > .5
+    P.close()
+
+
+def test_pause_button_lite_jumps_to_calm(env):
+    """lite：不做位移动画，按下暂停直接画平静帧。"""
+    P, s = _btn_page(env, motion="lite")
+    P.js("() => stopMusic({clientX: 0, clientY: 0})")
+    assert P.js("() => MUSIC._S.paused && !MUSIC._WV.settling")
+    assert max(P.js("() => Array.from(MUSIC._WV.h)")) <= .1
+    s["data"].update(paused=True)
+    P.close()
