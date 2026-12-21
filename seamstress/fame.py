@@ -83,8 +83,10 @@ def owned_at_least(owned, tier: str) -> int:
 
 
 def _ach_row(e: dict, ctx: AchCtx, **head) -> dict:
-    got = e["id"] in ctx.got
     have = A.have_of(e, ctx.st) if not e.get("template") else 0
+    # 计数器已经到门槛 = 条件已满足（postgame 发成就也只看 counter >= need）。计数器在对局外涨的（连续打开天数等）
+    # 要等下一局结算才发成就；这段时间不能出现「30 / 30 · 还没达成」。隐藏成就仍只认已触发，不提前揭晓。
+    got = e["id"] in ctx.got or bool(not e.get("template") and not e.get("hidden") and e.get("counter") and have >= e["need"] > 0)
     return {**head, "id": e["id"], "zh": e["zh"], "en": e["en"], "got": got,
             "have": max(have, e["need"]) if got else min(have, e["need"]), "need": e["need"]}
 
@@ -235,6 +237,12 @@ def _line(e: dict, ctx: AchCtx, drawn: set, tid: str) -> dict:
             up.append({"id": x["id"], "zh": x["zh"], "en": x["en"], "need": x["need"],
                        "titles": [{"id": u, "zh": FC.BY_ID[u]["zh"], "en": FC.BY_ID[u]["en"]} for u in ts]})
     t = _node(e, ctx)
+    # 同族各档单调：上一档已达成，下面各档一律显示已达成（计数器会回落的连续类、或者目录后来才加的低档，都不能出现「上层达成、下层没达成」）
+    done = t["got"]
+    for x in reversed(steps):
+        if done and not x["got"]:
+            x["got"], x["have"] = True, max(x["have"], x["need"])
+        done = done or x["got"]
     return {"kind": "line", "target": t, "steps": steps, "up": up, "got": t["got"]}
 
 
