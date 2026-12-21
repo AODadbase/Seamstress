@@ -1604,12 +1604,12 @@ const PAUSE_HOLD_MS = 1200;
 // 2.2.x：顶栏"正在播放"胶囊（和它的暂停按钮）已删，配乐屏主角条 #mstrip 是唯一的播放控件，暂停态由它按轮询画
 function stopMusic(ev) {
   if (PAUSED) {
-    PAUSED = false; PAUSE_HOLD = {want: false, until: performance.now() + PAUSE_HOLD_MS};
+    PAUSED = false; PAUSE_HOLD = {want: false, until: performance.now() + PAUSE_HOLD_MS, scene: playing};
     if (window.MUSIC && MUSIC.resumeNow) MUSIC.resumeNow();       // 音浪立刻接着跳（不等轮询）
     flowKick(); api('resume'); return;
   }
   if (!playing) return;
-  PAUSED = true; PAUSE_HOLD = {want: true, until: performance.now() + PAUSE_HOLD_MS};
+  PAUSED = true; PAUSE_HOLD = {want: true, until: performance.now() + PAUSE_HOLD_MS, scene: playing};
   if (window.MUSIC && MUSIC.pauseNow) MUSIC.pauseNow();          // 2.4.1：音浪从当前高度落定成一排短针（不是冻在最后一帧）
   flowKick(true);
   snipAt(ev, getComputedStyle(document.documentElement).getPropertyValue('--accent'));
@@ -1706,7 +1706,7 @@ function frame(now, once) {
   // 模态框开着（只有完整档会走到这里）：背景流线在 .82 的遮罩后面几乎看不见，却是整窗重画（4× 降速下弹窗里滚动会掉帧）——停在最后一帧，
   // 音浪 / 拍子照 30fps（实测见 PR A 描述）
   const modal = !once && !lite && frameModal;
-  if (modal) { if (flowGate() !== 'off') flowNext(lite); return; }
+  if (modal && flowDrawn) { if (flowGate() !== 'off') flowNext(lite); return; }   // 画布被清空（弹窗开着时改了窗口大小）就补画一帧
   const still = lite && MO.flowStill();
   if (still && flowDrawn) { if (!once && flowGate() !== 'off') flowNext(lite); return; }
   if (!still) flowT = now / 1000;
@@ -3202,7 +3202,8 @@ async function poll() {
     $('#c-phase').classList.toggle('game', !!s.game);
     lastPhase = s.phase; lastLcu = !!s.lcu; lastGame = !!s.game; setText($('#phase'), phaseText());
     if (PAUSE_HOLD) {                                   // 刚按过暂停 / 继续：后端确认了（或过了时限）才放开
-      if (!!s.paused === PAUSE_HOLD.want || performance.now() > PAUSE_HOLD.until || !s.playing) PAUSE_HOLD = null;
+      // 换了场景（新音乐开始时后端会取消暂停）也放开：不能让新场景顶着「暂停」进场
+      if (!!s.paused === PAUSE_HOLD.want || performance.now() > PAUSE_HOLD.until || !s.playing || s.playing !== PAUSE_HOLD.scene) PAUSE_HOLD = null;
       else s.paused = PAUSE_HOLD.want;                  // 在路上的旧轮询：照本地的算（MUSIC.onState 也读这个值）
     }
     if (!!s.paused !== PAUSED) { PAUSED = !!s.paused; flowKick(true); }

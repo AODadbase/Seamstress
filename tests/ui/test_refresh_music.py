@@ -647,3 +647,15 @@ def test_pause_button_lite_jumps_to_calm(env):
     assert max(P.js("() => Array.from(MUSIC._WV.h)")) <= .1
     s["data"].update(paused=True)
     P.close()
+
+
+def test_pause_hold_released_on_scene_change(env):
+    """按下暂停后 1.2 秒内换了场景（后端开始新音乐时会取消暂停）：新场景不能顶着「暂停」进场。"""
+    P, s = _btn_page(env)
+    P.js("() => stopMusic({clientX: 0, clientY: 0})")
+    assert P.js("() => MUSIC._S.paused")
+    assert P.js("() => document.querySelector('#mstrip .ms-pp').textContent") == "▶"     # 按钮也乐观地换
+    s["data"].update(playing="champ_select", paused=False, track="Other")
+    P.p.wait_for_function("() => MUSIC._S.playing === 'champ_select' && !MUSIC._S.paused", timeout=900)
+    assert P.js("() => PAUSED") is False
+    P.close()
