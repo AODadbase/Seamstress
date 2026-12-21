@@ -364,3 +364,93 @@ KNOWN_SEEDS = {1617: "F3：灵魂羁绊绳尾扎线贴着英文短评 “…last
 def test_known_random_findings(seed):
     r = B.check(seed, None, None)
     assert not r["fails"], (KNOWN_SEEDS[seed], r["fails"])
+
+
+# ---------------------------------------------------------------- 审查 PR 120 加固以后补的（REVIEW-hardening.md 第 3 / 4 / 5 条）
+DESC_EN = ["Jumpy, gappy, gloppy, yuppy guy.", "gg jg pq yy jj gg qq pp yy", "jjjjjjjjjjjjjjjjjjjjjjjjjjjjjj",
+           "Quietly carrying, quietly happy."]
+
+
+def _comments(texts):
+    def m(rows):
+        for i, r in enumerate(rows):
+            if r.get("comment") is not None:
+                r["comment"] = texts[i % len(texts)]
+    return m
+
+
+def test_twin_knot_follows_partner_cord_drop(monkeypatch):
+    """灵魂羁绊：搭档那一行的细绳为了让开短评的降部往下让过（cord_dy > 0）时，主角行的平结跟着它——平结的 y 等于那根细绳
+    的 y（审查第 3 条，变异 M6：删掉 _geo 里的 + cord_dy，平结和细绳差 1–6 px，原来没有测试变红）。"""
+    import hof_adversarial as A
+    from seamstress.report_diamond import hf_twin_souls as TS
+    RD.ENABLED = True
+    cords, geos = [], []
+    drop0, geo0 = TS._cord_drop, TS._geo
+
+    def drop(cv, slot, x0, end, by, *a, **k):
+        dy = drop0(cv, slot, x0, end, by, *a, **k)
+        cords.append((slot["row"], by + dy, dy))
+        return dy
+
+    def geo(*a, **k):
+        g = geo0(*a, **k)
+        geos.append(g)
+        return g
+    monkeypatch.setattr(TS, "_cord_drop", drop)
+    monkeypatch.setattr(TS, "_geo", geo)
+    c = A.case(["hf_twin_souls", "hf_twin_souls", None, None, None], "win", "en", mutate=_comments(DESC_EN[2:] + DESC_EN[:2]))
+    png, _info = F.render(c)
+    assert png and geos and geos[-1] and geos[-1]["mate"], "这组数据必须是灵魂羁绊主角行 + 被绳系住的搭档"
+    g = geos[-1]
+    mate = g["mate"]["slot"]["row"]
+    got = [(y, dy) for r, y, dy in cords if r is mate]
+    assert got and got[-1][1] > 0, f"这组数据里搭档那一行的细绳必须让过位，测试才有意义（{cords}）"
+    assert g["knots"][1][1] == pytest.approx(got[-1][0], abs=1e-9), (g["knots"], got)
+    assert g["mate"]["by"] == pytest.approx(got[-1][0], abs=1e-9)
+
+
+def test_hero_row_check_error_counts_as_hero(monkeypatch):
+    """主角行的版式出错、而「这一行是不是主角行」的判断本身也出错（owns_canvas 抛）：按主角行算，整张卡按同一称号原来的
+    铂金画法重画（= 开关关着），日志写明（审查建议第 5 条，变异 M7：按「否」算时只退这一行，原来没有测试变红）。"""
+    ref = _ref("dia_first")
+    mp = pytest.MonkeyPatch()
+    try:
+        mp.setattr(RD, "owns_canvas", FT.boom)
+        got = FT.run_point("owns+row_hero", lambda m: m.setattr(RD, "row_hero", FT.boom), ("dia_first",), {"dia_first": ref})[0]
+    finally:
+        mp.undo()
+    assert got["png"] and got["mcat"] != "none", got
+    assert got["cat"] == "off" and got["mcat"] == "off", got
+    assert any("钻石主角行的版式出错" in w and WHOLE in w for w in got["warn"]), got["warn"]
+
+
+ZALGO = "g\u0316\u0317\u0318\u0319\u031c\u031d\u031e\u031f\u0320\u0324\u0325\u0326\u0329\u032a\u032b"
+
+
+def test_cm_drop_gives_up_logs_once_per_card(caplog):
+    """行装饰让到 2u 还碰字（短评是一串下加符：字在它下面）：原地不动，图照出，记一条 info——每张卡只记一次，不刷屏
+    （审查建议第 4 条）。"""
+    import logging
+    import hof_adversarial as A
+    RD.ENABLED = True
+    c = A.case(["hf_twin_souls"] * 5, "win", "en", mutate=_comments([ZALGO * 6]))
+    with caplog.at_level(logging.INFO, logger="seamstress.report_diamond.core"):
+        png, _info = F.render(c)
+    assert png
+    gave_up = [r for r in caplog.records if "仍离这一行的字不到" in r.getMessage()]
+    assert len(gave_up) == 1, [r.getMessage() for r in gave_up]
+
+
+def test_dilate_equals_maxfilter():
+    """core.dilate（cm_drop 用来代替 13×13 MaxFilter 的先横后竖两遍取最大值）逐像素等于 MaxFilter：随机遮罩，含贴着图边的
+    像素、1 px 宽 / 高的图、灰度不只 0 / 255（审查第 1 条：换成更便宜的做法，结果必须逐字节相同）。"""
+    import random
+    from PIL import Image, ImageFilter
+    rng = random.Random(120)
+    for _ in range(600):
+        w, h, r = rng.randint(1, 90), rng.randint(1, 40), rng.randint(1, 7)
+        m = Image.new("L", (w, h), 0)
+        for _ in range(rng.randint(0, 12)):
+            m.putpixel((rng.choice([0, w - 1, rng.randrange(w)]), rng.choice([0, h - 1, rng.randrange(h)])), rng.choice([255, 255, 41, 128]))
+        assert core.dilate(m, r).tobytes() == m.filter(ImageFilter.MaxFilter(2 * r + 1)).tobytes(), (w, h, r)
