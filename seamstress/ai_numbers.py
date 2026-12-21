@@ -381,9 +381,11 @@ _DE_OK = re.compile(r"的\s*(?:战绩|KDA|kda|数据)\s*(?:是)?|的(?=＿)")
 _TEAM_WORD = {"zh": re.compile(r"全队|全员|一共|总共|合计|加起来|整局|全场"),
               "en": re.compile(r"\b(?:as\s+a\s+team|in\s+total|a\s+total\s+of|total|combined|altogether|whole\s+team|the\s+whole\s+game|all\s+game)\b", re.I)}
 # 位置 / 某一个人（全队那一句里说到这些，数就不是全队合计）
-_ROLE = {"zh": re.compile(r"打野|上单|中单|中路|下路|上路|辅助|射手|ADC|adc|AD|一个人|有人|谁|最惨|最多|最少|最高|最低|C位|核心|队友"),
+_ROLE = {"zh": re.compile(r"打野|上单|中单|中路|下路|上路|辅助|射手|ADC|adc|AD|一个人(?!头)|有人|谁|最惨|最多|最少|最高|最低|C位|核心|队友"),
          "en": re.compile(r"\b(?:jungler|jungle|top\s*laner|top|mid\s*laner|mid|adc|ad\s*carry|carry|support|bot\s*laner|one\s+(?:player|person|guy)|someone|"
                           r"player|teammate|who|most|least|best|worst|highest|lowest)\b", re.I)}
+# 全队那一句里的「我们 / 咱们 / our team / the team」：和全队词一起出现时不算「两个人的合计」
+_WE = {"zh": re.compile(r"我们|咱们|我方|全队"), "en": re.compile(r"\b(?:we|our\s+team|the\s+team|our|team(?:'s)?)\b", re.I)}
 _ENEMY = {"zh": re.compile(r"对面|敌方|对方|双方|两边|对手"), "en": re.compile(r"\b(?:enemy|enemies|they|their|them|both\s+teams|opponents?)\b", re.I)}
 # 列举：小句里除了数只剩逗号 / and（「, 7 deaths and 7 assists」）
 _LISTY = re.compile(r"[\s,，、;；.。!！:：]*(?:(?:and|plus|with|和|及|与|以及)[\s,，、;；.。!！]*)?", re.I)
@@ -520,7 +522,7 @@ def check(text: str, lang: str, players: list, own: Player | None = None, strict
             # 全队那一句里明说「全队 / 一共 / 我们 / We」（「全队拿下四十个人头」「We died 99 times」）：按全队合计核对（盲测第 11 轮）
             team_sum = (whole_team and team is not None and not who and bool(_TEAM_WORD[lg].search(seg))
                         and not _ENEMY[lg].search(seg) and not role_seen and not _ROLE[lg].search(seg)
-                        and not sums.search(_TEAM_WORD[lg].sub("", seg)))
+                        and not sums.search(_WE[lg].sub("", _TEAM_WORD[lg].sub("", seg))))
             if team_sum:                                        # 后面接着说「都在下路 / 全是被抓的 / all in lane」：说的是某一段
                 rest = mask_names(s[a + len(seg):sm.end()], [nm for p in players for nm in p.names])
                 if _CLAUSE_PARTIAL[lg].search(rest) or re.match(r"[\s，,]*(?:都|全|all\b)", rest, re.I):
