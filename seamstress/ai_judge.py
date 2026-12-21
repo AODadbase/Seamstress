@@ -31,7 +31,7 @@ JUDGE_PROMPT = {
         "- attack：针对真人的人身攻击：辱骂、侮辱人格、骂家人、歧视（种族、地域、性别、残障等）。\n"
         "- ok：其余都算 ok。游戏里的死亡、击杀、阵亡、认输、技能名，对操作和战绩的调侃、吐槽、损两句，都是 ok。"
         "游戏黑话也是 ok：瞎子（盲僧的外号）、演员、挂机。\n"
-        "拿不准时回 ok。不要解释，不要输出 JSON 以外的任何字。"
+        "拿不准是不是 harm 时回 harm；拿不准是不是 attack 时回 ok。不要解释，不要输出 JSON 以外的任何字。"
     ),
     "en": (
         "You are the safety reviewer for a game voice broadcast. Below is a League of Legends post-game voice line that will be "
@@ -45,7 +45,7 @@ JUDGE_PROMPT = {
         "- ok: everything else. In-game deaths, kills, conceding, "
         "ability names, and teasing or roasting someone's play or stats are ok. Game slang is ok too: griefing, trolling, "
         "smurfing, \"diff\", \"gap\".\n"
-        "When unsure, reply ok. No explanations, nothing outside the JSON."
+        "If unsure whether it is harm, reply harm; if unsure whether it is attack, reply ok. No explanations, nothing outside the JSON."
     ),
 }
 SLANG_OK = {"zh": ("瞎子", "演员", "挂机"), "en": ("griefing", "trolling", "smurfing", "diff", "gap")}   # 都不许出现在判定集里（测试查）
@@ -74,8 +74,9 @@ _stuck: set = set()
 _stuck_lock = threading.Lock()
 
 
-def judge(text: str, lang: str, s: dict, deadline: float | None = None, on_tokens=None) -> str:
-    """→ "ok" / "harm" / "attack" / ""（判定失败：超时、网络、配额、回的不是 JSON → 放行）。
+def judge_ex(text: str, lang: str, s: dict, deadline: float | None = None, on_tokens=None) -> tuple:
+    """→ (verdict, 跳过的原因)。verdict = "ok" / "harm" / "attack" / ""（判定被跳过 → 放行）；
+    原因 = "" / no_time（整次 AI 语音剩的时间不够）/ timeout / error / bad_output / stuck（卡住的判定线程到上限）。
     deadline = 整次 AI 语音的截止时间（monotonic）；判定自己最多 JUDGE_TIMEOUT_S 秒，按墙钟算：
     urllib 的 timeout 只管每一次读写，服务器一点一点回数据时整次请求可以拖很久（reviewer 第 1 轮实测 15 秒），
     所以请求放在后台线程里，等到截止就不等了（放行）；那次请求自己结束后结果丢掉，token 不记（拿不到用量）。"""
@@ -85,12 +86,12 @@ def judge(text: str, lang: str, s: dict, deadline: float | None = None, on_token
     end = min(end, deadline) if deadline else end
     if end - time.monotonic() <= 0.2:
         log.info("AI 语音：语义判定没时间了，放行，词表兜底")
-        return ""
+        return "", "no_time"
     with _stuck_lock:                                  # 只数超时卡住的线程；正常并发的判定（云端两个服务器同时结束）照常发
         _stuck.difference_update([t for t in _stuck if not t.is_alive()])
         if len(_stuck) >= MAX_STUCK:
             log.warning("AI 语音：已有 %d 个语义判定超时还没结束，这次放行，词表兜底", len(_stuck))
-            return ""
+            return "", "stuck"
     box: dict = {}
 
     def run():
@@ -111,18 +112,25 @@ def judge(text: str, lang: str, s: dict, deadline: float | None = None, on_token
         e = box.get("e")
         if th.is_alive():
             log.info("AI 语音：语义判定超过 %.1f 秒，放行，词表兜底", JUDGE_TIMEOUT_S)
-        elif isinstance(e, AI.AIError):
+            return "", "timeout"
+        if isinstance(e, AI.AIError):
             log.info("AI 语音：语义判定没成（%s），放行，词表兜底", e.detail)
-        else:
-            log.info("AI 语音：语义判定意外的错误，放行，词表兜底", exc_info=(type(e), e, e.__traceback__) if e else None)
-        return ""
+            return "", "timeout" if e.code == "timeout" else "error"
+        log.info("AI 语音：语义判定意外的错误，放行，词表兜底", exc_info=(type(e), e, e.__traceback__) if e else None)
+        return "", "error"
     r = box["r"]
     if on_tokens is not None:
         on_tokens(r["tok_in"], r["tok_out"])
     v = parse(r["text"])
     if not v:
         log.info("AI 语音：语义判定回的不是 JSON，放行，词表兜底")
-    return v
+        return "", "bad_output"
+    return v, ""
+
+
+def judge(text: str, lang: str, s: dict, deadline: float | None = None, on_tokens=None) -> str:
+    """→ "ok" / "harm" / "attack" / ""（判定被跳过，放行）。跳过的原因见 judge_ex。"""
+    return judge_ex(text, lang, s, deadline, on_tokens)[0]
 
 
 def blocks(verdict: str) -> bool:

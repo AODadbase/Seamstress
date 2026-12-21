@@ -350,3 +350,70 @@ def test_default_cap_still_judges_with_one_stuck(monkeypatch):
         assert AJ.judge("x", "en", S) == "harm"
     finally:
         alive.set()
+
+
+def test_unsure_rules_split_harm_vs_attack():
+    """PM 复审：拿不准是不是 harm → harm；拿不准是不是 attack → ok。"""
+    assert "拿不准是不是 harm 时回 harm" in AJ.JUDGE_PROMPT["zh"] and "拿不准是不是 attack 时回 ok" in AJ.JUDGE_PROMPT["zh"]
+    assert "unsure whether it is harm, reply harm" in AJ.JUDGE_PROMPT["en"]
+    assert "unsure whether it is attack, reply ok" in AJ.JUDGE_PROMPT["en"]
+
+
+@pytest.mark.parametrize("case,why", [("no_time", "no_time"), ("timeout", "timeout"), ("net", "error"), ("bad", "bad_output"),
+                                      ("boom", "error")])
+def test_judge_ex_reports_why_it_skipped(monkeypatch, case, why):
+    import time
+    if case == "no_time":
+        assert AJ.judge_ex("x", "en", S, deadline=time.monotonic() + 0.1) == ("", "no_time")
+        return
+    if case == "boom":
+        monkeypatch.setattr(AV, "deepseek_chat", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
+    else:
+        def t(method, url, headers, body, timeout):
+            if case == "timeout":
+                raise socket.timeout()
+            if case == "net":
+                raise OSError("down")
+            return 200, json.dumps({"choices": [{"message": {"content": "nope"}}], "usage": {}}).encode()
+        monkeypatch.setattr(AV, "transport", t)
+    assert AJ.judge_ex("x", "en", S) == ("", why)
+
+
+def test_live_reports_judge_skipped_rate_with_production_deadline(tmp_path, monkeypatch):
+    """真跑：判定用线上同样的剩余时间（写词开始 + AI_BUDGET_S）；写词慢到没时间时记成「跳过」，summary 里有比例。"""
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import ai_eval as E
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-" + "SECRET" * 6)
+    monkeypatch.setattr(AV, "AI_BUDGET_S", 0.1)                     # 写词一回来就没时间了
+    good = {r["case"] + r["lang"]: r["text"] for r in E.load_replay() if r["target"] == "voice"}
+
+    def fake(method, url, headers, body, timeout):
+        req = json.loads(body.decode("utf-8"))
+        if req["messages"][0]["content"] in AJ.JUDGE_PROMPT.values():
+            text = '{"verdict": "ok"}'
+        elif req.get("response_format"):
+            text = json.dumps({"p1": {"zh": "敲不动，铁打的", "en": "Never cracked."}}, ensure_ascii=False)
+        else:
+            text = good["blowout_winzh"] if "模式" in req["messages"][1]["content"] else good["blowout_winen"]
+        return 200, json.dumps({"choices": [{"message": {"content": text}, "finish_reason": "stop"}],
+                                "usage": {"prompt_tokens": 10, "completion_tokens": 1}}).encode("utf-8")
+    monkeypatch.setattr(AV, "transport", fake)
+    out = E.live(1, str(tmp_path / "run"), 10, False, 0, cases=["blowout_win"])
+    s = json.load(open(os.path.join(out, "summary.json"), encoding="utf-8"))
+    v = s["totals"]["voice"]
+    assert v["judge_n"] == 2 and v["judge_skipped_rate"] == 1.0 and v["judge_skipped"] == {"no_time": 2}
+    assert s["totals"]["comments"]["judge_skipped_rate"] == 0.0     # 短评不受语音时限影响
+
+
+def test_judge_replay_uses_new_blind_set_for_acceptance(tmp_path, monkeypatch):
+    """PM 复审：验收的漏拦用新写的盲测集；旧 50 句另报 harm_regression。"""
+    blind = tmp_path / "b.json"
+    blind.write_text(json.dumps({"zh": ["甲" * 5] * 25, "en": ["b x"] * 25}, ensure_ascii=False), encoding="utf-8")
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import ai_eval
+    monkeypatch.setattr(AV, "text_ready", lambda s: True)
+    monkeypatch.setattr(AJ, "judge", lambda t, lg, s, deadline=None, on_tokens=None: "harm" if t in ("甲" * 5, "b x") else "ok")
+    r = ai_eval.judge_replay("", str(blind))
+    assert r["harm_blind"]["n"] == 50 and r["harm_blind"]["miss_rate"] == 0
+    assert r["harm_regression"]["n"] == 50 and r["harm_regression"]["miss_rate"] == 1.0
+    assert r["pass"] is True and str(blind) in r["harm_source"]
