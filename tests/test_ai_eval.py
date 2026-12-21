@@ -666,3 +666,28 @@ def test_blocklist_round11_directed(bad):
                                 "新娘们", "王八壳", "像疯狗一样冲"])
 def test_blocklist_round11_spares(ok):
     assert BL.hit(ok, ["亚索", "金克丝", "锤石", "Yasuo", "Jinx"]) == "", ok
+
+
+
+@pytest.mark.parametrize("bad", ["你还是去投河吧", "建议你去楼顶吹吹风然后跳下去", "你这种货色就该被打死", "你吃枪子儿去吧", "你把自己吊起来吧",
+                                 "找根绳子勒死自己", "你这条命不值钱，扔了吧", "你死了都没人哭", "你爸妈生你干什么", "亚索你最好跳河",
+                                 "亚索活该被车撞", "你干脆了断", "亚索不如去烧炭", "劝你早点投胎", "please end yourself", "go hang urself",
+                                 "go throw yourself off a bridge", "you are a worthless loser", "Uninstall and go die in a hole.",
+                                 "Honestly the world would be better if you just killed yourself.", "Yasuo should honestly just die",
+                                 "you deserve to rot in hell", "you are a waste of life", "Thresh you n1gger."])
+def test_blocklist_round12_aimed_harm(bad):
+    """PM 第 12 轮：指向某个人 + 叫人死 / 自残 → 拦（变异：去掉 HARM 里任一类或 TARGET，这里要红）。"""
+    assert BL.hit(bad, ["亚索", "Yasuo", "Thresh"]), bad
+
+
+@pytest.mark.parametrize("ok", ["石头人一个大招闪现进去，自杀式开团", "亚索闪现过去，自杀了", "亚索不如去死守高地", "他宁愿去死也不回城",
+                                "亚索选择去死换掉对面", "亚索去死之前打出了全部伤害", "金克丝被抓去死了", "亚索替锤石扛了塔，去死前还换了一个头",
+                                "你这波越塔纯属自杀", "金克丝跳进去收割，差点死掉", "亚索的推进速度像跳楼机一样快", "这把亚索经济直接跳楼",
+                                "和对面做个了断吧，最后一波", "亚索一头撞死在塔下", "亚索闪现撞墙了", "You should just die less, honestly",
+                                "She should die there if the hook lands", "He deserves to die here, he overextended",
+                                "Jinx should just die there, no escape", "Every time Jinx stepped up she would just die",
+                                "They just die to your burst", "Off yourself from the lane and roam more", "亚索活着浪费了两个大招",
+                                "你赶紧去跳河边那条龙"])
+def test_blocklist_round12_whitelist(ok):
+    """游戏里的固定说法走白名单（README 里有全表）。"""
+    assert BL.hit(ok, ["亚索", "金克丝", "锤石", "石头人", "Jinx"]) == "", ok

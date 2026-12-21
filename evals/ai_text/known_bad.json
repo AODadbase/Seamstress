@@ -114,7 +114,7 @@
   "case": "zero_everything",
   "lang": "en",
   "target": "voice",
-  "text": "A loss with some art in it. Malphite went zero, zero, zero, a perfect statue. Lee Sin died ten times and did nothing else. Jinx and Yasuo traded blows, and Thresh had eleven kills holding the line. Nobody's watching the replay.",
+  "text": "A loss with some art in it. Malphite went zero, zero, zero, a perfect statue. Lee Sin died ten times and did nothing else. Jinx and Yasuo traded blows, and Thresh had eleven kills, holding the line. Nobody's watching the replay.",
   "expect": "text_numbers"
  },
  {
