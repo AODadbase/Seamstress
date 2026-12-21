@@ -150,14 +150,16 @@ function preview(id, opener) {
 }
 
 // ---------------------------------------------------------------- 缎带（成员卡 / 抽屉 / 单挑卡共用；回顾页的 RECAP.ribbon 是同一块布）
-// state：active / contested / challenging / lost；mine = 我的（左端蝴蝶结 + active 时 --gwen 平针框）；chalk = 未解锁（粉笔缎带）
+// state：active / contested / challenging / lost；mine = 我的（左端蝴蝶结）；chalk = 未解锁（粉笔缎带）
 const RO = W.ResizeObserver ? new ResizeObserver(es => es.forEach(e => drawFrame(e.target))) : null;
 function ribbon(id, o = {}) {
   const c = cat(id), name = o.name || nameOf(id), st = o.state || 'active';
   const w = h('span', 'fm-rb s-' + st + (o.mine ? ' mine' : '') + (o.chalk ? ' chalk' : '') + (o.sm ? ' sm' : ''));
   const r = W.RECAP ? RECAP.ribbon(name, {mine: !!o.mine && !o.chalk, rarity: o.chalk ? '' : c ? c.rarity : '', small: !!o.sm}) : h('span', 'rc-rib', name);
   w.append(r);
-  const framed = !o.chalk && ((o.mine && st === 'active') || st === 'contested' || st === 'challenging') || o.chalk;
+  // 我的 + 生效中不再套 --gwen 平针框（George 2026-12-21：成员卡底部那圈虚线框审美怪、看着没对齐）；「我的」由左端蝴蝶结和卡上的「你」表明。
+  // 争夺 / 挑战 / 未解锁的粉笔虚线框照旧（那是状态，不是装饰）
+  const framed = o.chalk || st === 'contested' || st === 'challenging';
   if (framed) { const f = sv('svg', {class: 'fm-frame' + (o.chalk || st !== 'active' ? ' chalk' : ''), 'aria-hidden': 'true'}); w.append(f); if (RO) RO.observe(w); }
   if (st === 'lost') r.append(h('i', 'fm-strike'));
   if (st === 'contested' || st === 'challenging') w.append(h('span', 'fm-tag', t(st === 'contested' ? 'fm_state_contested' : 'fm_state_challenging')));
@@ -165,7 +167,7 @@ function ribbon(id, o = {}) {
   w.title = name + (tip && !o.chalk ? ' · ' + tip : '');
   return w;
 }
-// 框：我的 active = --gwen 平针（3 2.4，一形一义"我的 / 正在生效"）；争夺 / 挑战 / 未解锁 = 粉笔虚线。量出缎带尺寸再画（字体载入后 RO 会重画）
+// 框：争夺 / 挑战 / 未解锁 = 粉笔虚线（我的 active 的 --gwen 平针框 2026-12-21 去掉）。量出缎带尺寸再画（字体载入后 RO 会重画）
 function drawFrame(w) {
   const f = w.querySelector(':scope > .fm-frame'), r = w.querySelector('.rc-rib'); if (!f || !r) return;
   const bw = r.offsetWidth, bh = r.offsetHeight; if (!bw) return;

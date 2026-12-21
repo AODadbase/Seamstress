@@ -132,11 +132,13 @@ def test_ribbon_size_follows_window_immediately(env):
     P.close()
 
 
-def test_mine_active_frame_is_gwen_running_stitch(env):
+def test_mine_active_ribbon_has_no_frame(env):
+    """George 2026-12-21：成员卡底部我的缎带外那圈虚线框去掉，缎带直接贴卡底；争夺 / 挑战的粉笔框还在（见 test_ribbon_states）。"""
     P = open_page(env)
     settle(P)
-    dash = P.js("() => getComputedStyle(document.querySelector('#pt .pt-mem.me .fm-frame rect')).strokeDasharray")
-    assert dash.replace("px", "").replace(",", " ").split() == ["3", "2.4"]
+    assert P.js("() => !!document.querySelector('#pt .pt-mem.me .fm-rb.mine')")
+    assert not P.js("() => document.querySelector('#pt .pt-mem.me .fm-rb .fm-frame')")
+    assert not P.js("() => document.querySelector('.fm-rb.mine.s-active .fm-frame')")
     P.close()
 
 
