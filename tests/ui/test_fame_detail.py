@@ -623,3 +623,92 @@ def test_list_order_stable_across_equip_unequip_and_unlock(env):
         now = P.js(GRID_ORDER)
         assert [x for x in now if x != newly] == [x for x in grid0[seg] if x != newly], seg
     P.close()
+
+
+# ------------------------------------------------------------------------------------------------ 搜索框（George 2026-12-21）
+COUNT = "() => [...document.querySelectorAll('.fm-dw .fm-seg [data-seg] small')].reduce((a, s) => a + +s.textContent.replace(/\\D/g, ''), 0)"
+
+
+def _page(P, seg="buy"):
+    P.js("s => { FAME.openDrawer(s); FAME.setMode('page', {instant: true}); }", seg)
+    P.p.wait_for_function("() => document.querySelector('.fm-dw .fm-panel:not([hidden]) .fm-grid')")
+
+
+def test_search_filters_debounced_ime_safe_and_esc_clears(env):
+    save = Save("medium")
+    P = open_page(env, save, w=1280, h=800, lang="zh")
+    _page(P)
+    q = P.p.locator(".fm-qs[data-q=page] input")
+    assert P.js(COUNT) == len(FC.IDS)                                                    # 空搜索 = 105 个全在
+    # 输入法拼字中：不过滤
+    q.focus()
+    P.js("() => { const i = document.querySelector('.fm-qs[data-q=page] input'); i.dispatchEvent(new CompositionEvent('compositionstart')); i.value = 'yong'; i.dispatchEvent(new InputEvent('input', {isComposing: true})); }")
+    P.p.wait_for_timeout(300)
+    assert P.js("() => FAME._F.q") == "" and P.js(COUNT) == len(FC.IDS)
+    P.js("() => { const i = document.querySelector('.fm-qs[data-q=page] input'); i.value = '永恒'; i.dispatchEvent(new CompositionEvent('compositionend', {data: '永恒'})); }")
+    P.p.wait_for_function("() => FAME._F.q === '永恒'")
+    assert P.js(COUNT) >= 1 and P.js("() => document.activeElement.dataset.q") == "page"       # 列表重画不打断输入框
+    # 防抖：连打几个字只过滤一次
+    q.fill("")
+    P.p.wait_for_function("() => FAME._F.q === ''")
+    n0 = len([c for c in P.calls if c[0] == "fame_view"])
+    P.js("() => { window.__n = 0; const g = () => { window.__n++; }; new MutationObserver(g).observe(document.querySelector('.fm-main'), {childList: true}); }")
+    q.press_sequentially("Eternal", delay=20)
+    P.p.wait_for_function("() => FAME._F.q === 'eternal'")
+    P.p.wait_for_timeout(200)
+    assert P.js("() => window.__n") <= 2                                                     # 7 个键只重画 1 次（childList 一次替换）
+    assert len([c for c in P.calls if c[0] == "fame_view"]) == n0                           # 过滤不请求后端
+    # 英文名在中文界面也能搜到；来源成就名也能搜
+    assert P.js(COUNT) >= 1
+    seg = P.js("() => FAME._x.segOf(FAME._x.cat('hf_eternal'))")
+    P.js("s => FAME._x.setSeg(s)", seg)
+    assert "hf_eternal" in P.js("() => [...document.querySelectorAll('.fm-grid .fm-card')].map(c => c.dataset.id)")
+    # 0 条：给一句话 + 清除
+    q.fill("zzzz不存在")
+    P.p.wait_for_function("() => (document.querySelector('.fm-grid .fm-qnone') || {}).innerText?.includes('zzzz不存在')")
+    assert P.js(COUNT) == 0 and P.js("() => document.querySelectorAll('.fm-grid .fm-qnone .btn').length") == 1
+    # Esc：先清空，抽屉还开着；再 Esc 才退整页
+    q.press("Escape")
+    P.p.wait_for_function("() => FAME._F.q === ''")
+    assert P.js("() => FAME._F.mode") == "page" and P.js(COUNT) == len(FC.IDS) and q.input_value() == ""
+    P.p.keyboard.press("Escape")
+    P.p.wait_for_function("() => FAME._F.mode === 'side'")
+    assert not P.errs
+    P.close()
+
+
+def test_search_side_lang_longest_and_detail_pager(env):
+    save = Save("full")
+    P = open_page(env, save, w=960, h=680, lang="en")
+    P.js("() => { FAME.openDrawer('buy'); FAME.setMode('side', {instant: true}); }")
+    P.p.wait_for_function("() => document.querySelector('.fm-dw .fm-qs[data-q=side] input').getClientRects().length")
+    # 侧栏：按「我的称号」过滤，搜索时折叠的档全展开
+    side = P.p.locator(".fm-qs[data-q=side] input")
+    side.fill("streak")
+    P.p.wait_for_function("() => FAME._F.q === 'streak'")
+    ids = P.js("() => [...document.querySelectorAll('.fm-side .fm-mli')].map(li => li.dataset.id)")
+    assert ids and all(i in save.owned for i in ids)
+    # 最长的称号名：搜得到、输入框和结果都不溢出
+    longest = max(FC.IDS, key=lambda t: len(FC.BY_ID[t]["en"]))
+    side.fill(FC.BY_ID[longest]["en"])
+    P.p.wait_for_function("n => FAME._F.q === n.toLowerCase()", arg=FC.BY_ID[longest]["en"])
+    assert P.js("() => { const q = document.querySelector('.fm-qs[data-q=side] .fm-q'); return q.scrollWidth <= q.clientWidth + 1; }")
+    # 中英切换：搜索词保留，文案换语言
+    P.js("() => { LANG = 'zh'; applyI18n(); }")
+    assert P.js("() => document.querySelector('.fm-qs[data-q=side] input').placeholder") == "搜索称号或成就"
+    assert P.js("() => document.querySelector('.fm-qs[data-q=page] input').value") == FC.BY_ID[longest]["en"]   # 两个框同一个词
+    # 整页里搜索后打开详情：←/→ 只在搜索结果里翻
+    side.fill("")
+    P.p.wait_for_function("() => FAME._F.q === ''")
+    P.js("() => FAME.setMode('page', {instant: true})")
+    P.p.locator(".fm-qs[data-q=page] input").fill("五杀")
+    P.p.wait_for_function("() => FAME._F.q === '五杀'")
+    if P.js("() => !document.querySelector('.fm-grid .fm-card')"):                    # 这一栏没有：空结果里的「去某栏看」
+        P.js("() => document.querySelector('.fm-qnone .btn').click()")
+    first = P.js("() => document.querySelector('.fm-grid .fm-card').dataset.id")
+    P.js("() => document.querySelector('.fm-grid .fm-card .fm-open').click()")
+    P.p.wait_for_function("id => FDET._S.id === id && FDET._S.route", arg=first)
+    hits, cards = P.js("() => [FDET._S.ids, [...document.querySelectorAll('.fm-grid .fm-card')].map(c => c.dataset.id)]")
+    assert hits and hits == cards and len(hits) < len(FC.IDS)                             # 翻页序列 = 搜索结果
+    assert not P.errs
+    P.close()
