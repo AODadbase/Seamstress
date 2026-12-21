@@ -1484,6 +1484,10 @@ const THEME = window.THEME = {
     }
     if (veil) h.classList.add('theme-xf');                            // N-4：新主题的布纹 / 暗角先藏起来，和底色层一起淡入
     if (v) h.dataset.theme = v; else delete h.dataset.theme;
+    // 背景线 / 音浪的颜色按主题缓存：静止时（暂停、关闭档）没有下一帧来重画，这里补画一次；设置里的缩略图方块也重画
+    try { flowDrawn = false; flowKick(true); } catch (_) {}
+    if (window.MUSIC && MUSIC.waveRestyle) MUSIC.waveRestyle();
+    document.querySelectorAll('.vtiles').forEach(w => w._repaint && w._repaint());
     if (veil) { getComputedStyle(document.body, '::after').opacity; h.classList.remove('theme-xf'); veil.classList.add('go'); }
     if (THEME._hint && !THEME._own) { THEME.seen(); THEME.hideHint(); }   // N-2：提示以外的地方（设置）换了主题：提示过时了，收起并记为看过
     try { localStorage.setItem('ui_theme', v); } catch (_) {}
@@ -2616,7 +2620,7 @@ function visTiles(opts, cur, set, paint, lock) {
     const off = () => { task = null; still(); };
     b.addEventListener('pointerenter', on); b.addEventListener('pointerleave', off); b.addEventListener('focus', on); b.addEventListener('blur', off);
     b.onclick = () => { cur = v; set(v); sync(); };
-    b.append(c, el('span', null, label)); still(); return b;
+    b._still = still; b.append(c, el('span', null, label)); still(); return b;
   });
   const note = el('small', 'vlock');
   const sync = () => { tiles.forEach(b => { const on = b.dataset.v === cur; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; });
@@ -2625,6 +2629,7 @@ function visTiles(opts, cur, set, paint, lock) {
     const d = {ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1}[e.key]; if (!d) return;
     e.preventDefault(); const i = tiles.findIndex(b => b.dataset.v === cur), b = tiles[(i + d + tiles.length) % tiles.length];
     b.click(); b.focus(); });
+  w._repaint = () => tiles.forEach(b => b._still());
   w.append(...tiles, note); sync(); return w;
 }
 function selCtl(opts, cur, set) {
