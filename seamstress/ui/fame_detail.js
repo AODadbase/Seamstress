@@ -478,11 +478,12 @@ function tree(R, route, draw) {
   });
   P(`M${cx} ${busY}V${rootB + 2}`, all);
   sv('circle', {cx, cy: busY, r: 3.2, class: all ? 'kn on' : 'kn'}, wires);
-  // 默认选中：离完成最近的一项（没完成的里 have / need 最大的）；都完成了 = 第一项
+  // 默认选中：目标称号还缺的条件里离完成最近的一项（have / need 最大的）；同族的前置各档（step）不算「下一步」。
+  // 条件都满足了 = 第一项，底部详情另起一行「可以买下了」（det）
   if (!S.sel || !S.items[S.sel]) {
     let best = null, bf = -1;
     Object.entries(S.items).forEach(([k, it]) => {
-      const a = it.c.kind === 'line' ? it.c.target : it.c; if (it.c.got || it.c.kind === 'sealed') return;
+      const a = it.c.kind === 'line' ? it.c.target : it.c; if (it.step || it.c.got || it.c.kind === 'sealed') return;
       const f = (a.have || 0) / Math.max(1, a.need || 1); if (f > bf) { bf = f; best = k; }
     });
     S.sel = best || Object.keys(S.items)[0] || '';
@@ -513,7 +514,7 @@ function chain(C, P, c, cx, y, budget) {
     const k = s.id; S.items[k] = {c: wrap(s), step: true};
     const b = h('button', 'hd-ms' + (s.got ? ' got' : '') + (cx > C.clientWidth * .6 ? ' tl' : '')); b.type = 'button'; b.dataset.key = k; b.dataset.tip = nm(s);   // 靠右的列（.tl）：名字提示朝左弹，不被树区右边裁掉
     b.style.left = cx + 'px'; b.style.top = (yy + sp - 28) + 'px';
-    b.append(badge(s, 22), h('span', 'n', X().big(s.need)));
+    b.append(badge(s, 22), h('span', 'n', (s.got ? '✓ ' : '') + X().big(s.need)));   // 扣子的颜色是成就档位（银 / 金 / 棱彩），达成与否另用 ✓ 标
     b.setAttribute('aria-label', t('hd_ms', {a: nm(s), h: X().big(Math.min(s.have || 0, s.need)), n: X().big(s.need)}) + (s.got ? comma() + t('fm_req_done') : ''));
     b.onclick = () => select(k, true);
     C.append(b);
@@ -546,6 +547,11 @@ function node(C, c, k, cx, y, extra) {
   C.append(b);
   return b;
 }
+// 条件全满足、还没买（免费称号不卖，不算）
+function readyNow() {
+  const cols = (S.route && S.route.cols) || [];
+  return !S.owned && cols.length > 0 && cols.every(q => q.got) && !cols.some(q => q.kind === 'free');
+}
 function heroCard(c) {
   const x = X(), {h} = x, a = c.kind === 'line' ? c.target : c;
   const hero = h('div', 'hd-hero' + (c.got ? ' got' : ''));
@@ -557,6 +563,7 @@ function heroCard(c) {
   if (c.got) st.append(h('span', null, c.kind === 'free' ? t('hd_in_wardrobe') : a.hidden ? t('hd_revealed') : t('hd_done1')));
   else if ((a.need || 1) > 1) { const hv = Math.min(a.have || 0, a.need); st.append(needle(hv, a.need, 160), h('span', null, x.big(hv) + ' / ' + x.big(a.need))); }
   else st.append(h('span', null, t('hd_todo')));
+  if (c.got && readyNow()) st.append(h('span', 'hd-ready', t('hd_ready')));
   tx.append(st);
   const go = goBtn(c); if (go) { const ac = h('div', 'acts'); ac.append(go); tx.append(ac); }
   hero.append(tx);
@@ -603,6 +610,8 @@ function det(box, it) {
     if (!c.got && (a.need || 1) > 1) { const hv = Math.min(a.have || 0, a.need), p = h('span', 'pg'); p.append(needle(hv, a.need, 120), h('span', null, x.big(hv) + ' / ' + x.big(a.need))); r2.append(p); }
     else r2.append(h('span', 'pg' + (c.got ? ' ok' : ''), c.got ? (a.hidden ? t('hd_revealed') : t('hd_done1')) : t('hd_todo')));
   }
+  // 条件全满足、还没买：底部不再指向某个「下一步」，直接说可以买了
+  if (readyNow()) r2.append(h('span', 'pg ok hd-ready', t('hd_ready')));
   // 再往上一档是哪些称号的条件（反查，同族；名字能点 → 那个称号的详情页）
   const up = c.kind === 'line' && !it.step ? (c.up || [])[0] : null;
   if (up) {
@@ -741,8 +750,9 @@ css.textContent = `
 .hd-hero .tx{min-width:0;display:flex;flex-direction:column;gap:4px}
 .hd-hero b{font-size:var(--fs-2xl);font-weight:var(--fw-semibold);overflow-wrap:anywhere}
 .hd-hero p{margin:0;font-size:var(--fs-md);color:var(--text-2);text-wrap:pretty}
-.hd-hero .st{margin-top:6px;display:flex;align-items:center;gap:10px;font-size:var(--fs-md);font-weight:var(--fw-semibold);font-variant-numeric:tabular-nums;color:var(--gwen-hi)}
+.hd-hero .st{margin-top:6px;display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;font-size:var(--fs-md);font-weight:var(--fw-semibold);font-variant-numeric:tabular-nums;color:var(--gwen-hi)}
 .hd-hero .st.todo{color:var(--text-2)}
+.hd-hero .st .hd-ready{font-weight:var(--fw-medium);color:var(--text-2)}
 .hd-hero .acts{margin-top:8px;display:flex;gap:8px}
 .hd-det{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 14px;align-items:center;min-height:76px;padding:12px 14px;border-radius:var(--r-lg);border:1px solid var(--line-strong);background:var(--surface-3)}
 .hd-det[hidden]{display:none}

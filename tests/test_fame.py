@@ -1007,3 +1007,43 @@ def test_route_up_stops_at_unrevealed_hidden_tier(tmp_path, monkeypatch):
     assert fame._line(q1, ctx, set(), "hf_x")["up"] == []
     monkeypatch.setattr(fame, "_chain", lambda cat, e: [q1, q20])
     assert [u["id"] for u in fame._line(q1, ctx, set(), "hf_x")["up"]] == ["quadras_20"]
+
+
+# ---------------- 详情页解锁路线的不变量（PM 复审 r2：截图里出现「上层达成、下层没达成」「7 / 7 还没达成」）
+def _walk(cols):
+    for c in cols:
+        if c["kind"] == "any":
+            yield from _walk(c["of"])
+        else:
+            yield c
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_route_invariants_on_inconsistent_saves(seed):
+    """故意造不自洽的存档（成就随机发、计数器随机给，互不相干），路线图仍然：同族上层达成 ⇒ 下层全达成；
+    计数类（非隐藏）have >= need ⇒ 已达成；已达成 ⇒ have >= need；条件全满足 ⇔ 可以买。"""
+    cat = A.build()
+    ents = [e for e in cat.entries if not e.get("template")]
+    rnd = random.Random(seed)
+    counters = sorted({e["counter"] for e in ents if e.get("counter")})
+    st = {"ach": {e["id"]: {"t": 1, "game": 0} for e in ents if rnd.random() < .3},
+          "counters": {c: rnd.choice((0, 1, rnd.randint(0, 60), rnd.randint(0, 6000))) for c in counters}}
+    ctx = fame.AchCtx(cat, st)
+    bad = []
+    for tid in FC.IDS:
+        r = fame.route(tid, ctx)
+        for c in _walk(r["cols"]):
+            if c["kind"] != "line":
+                continue
+            seq = c["steps"] + [c["target"]]
+            for lo, hi in zip(seq, seq[1:]):
+                if hi["got"] and not lo["got"]:
+                    bad.append((tid, "上层达成下层没有", lo["id"], hi["id"]))
+            for n in seq:
+                if n["got"] and n["have"] < n["need"]:
+                    bad.append((tid, "达成但进度没满", n["id"]))
+                if not n["got"] and n["have"] >= n["need"] and not n["hidden"]:
+                    bad.append((tid, "进度满了却没达成", n["id"]))
+        if not FC.BY_ID[tid]["free"]:
+            assert fame.is_unlocked(tid, ctx) == all(c["got"] for c in r["cols"]), tid
+    assert not bad, bad[:8]

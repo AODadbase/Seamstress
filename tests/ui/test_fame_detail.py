@@ -43,8 +43,17 @@ class Save:
     def __init__(self, kind, seed=20261221):
         rnd = random.Random(seed)
         p = {"fresh": 0.0, "medium": 0.3, "full": 1.0}[kind]
-        st = {"ach": {e["id"]: {"t": 1, "game": 0} for e in ENTS if rnd.random() < p},
-              "counters": {c: (10 ** 6 if p == 1 else rnd.choice((0, 1, rnd.randint(0, 50), rnd.randint(0, 5000)))) for c in COUNTERS if p}}
+        # 自洽的存档（PM 复审 r2）：先定计数器，再按真实发法（postgame：counter >= need 就发）把计数类成就发齐；
+        # 只有不走计数器的成就（一次性、英雄专属……）才随机。这样同族各档、n / n 和「已达成」不会互相矛盾。
+        counters = {c: (10 ** 6 if p == 1 else rnd.choice((0, 1, rnd.randint(0, 50), rnd.randint(0, 5000)))) for c in COUNTERS if p}
+        ach = {}
+        for e in ENTS:
+            if e.get("counter") and e.get("scope") != "champ" and not e.get("template"):
+                if counters.get(e["counter"], 0) >= e["need"]:
+                    ach[e["id"]] = {"t": 1, "game": 0}
+            elif rnd.random() < p:
+                ach[e["id"]] = {"t": 1, "game": 0}
+        st = {"ach": ach, "counters": counters}
         self.ctx = FM.AchCtx(CAT, st)
         ids = list(FC.IDS)
         self.owned = [t for t in ids if FC.BY_ID[t]["free"] or (p == 1 and ids.index(t) % 9) or (0 < p < 1 and rnd.random() < p)]
@@ -452,6 +461,36 @@ def test_route_faults_degrade(env, fault):
     P.js("() => document.querySelector('.hd-back').click()")
     P.p.wait_for_function("() => !FDET._S.id")
     assert not save.bad
+    P.close()
+
+
+def test_route_display_invariants(env):
+    """PM 复审 r2：扣子 / 节点上「已达成」和进度自洽；默认的底部详情只指向目标称号还缺的条件（不指向前置各档）；
+    条件全满足、没买时底部写「可以买下了」。遍历中等存档的全部称号。"""
+    save = Save("medium")
+    P = open_page(env, save, w=1280, h=800)
+    bad, ready_seen, todo_seen = [], 0, 0
+    for tid in FC.IDS:
+        show(P, tid)
+        P.p.wait_for_timeout(60)
+        r = P.js("""() => { const S = FDET._S, it = S.items[S.sel] || {}, cols = (S.route && S.route.cols) || [];
+            const all = cols.length && cols.every(c => c.got), det = document.querySelector('.hd-det');
+            const ms = [...document.querySelectorAll('.hd-canvas .hd-ms')].map(b => [b.classList.contains('got'), b.querySelector('.n').textContent.startsWith('✓')]);
+            return {step: !!it.step, selGot: !!(it.c && it.c.got), all, owned: S.owned, ready: !!document.querySelector('.hd-r .hd-ready'), free: cols.some(c => c.kind === 'free'),
+                    ms, nn: [...document.querySelectorAll('.hd-canvas .hd-node .pg, .hd-canvas .hd-node .prog')].map(e => e.textContent)}; }""")
+        if r["step"]:
+            bad.append((tid, "默认指向了前置档"))
+        if not r["all"] and r["selGot"]:
+            bad.append((tid, "还有缺的条件，默认却指向已达成的"))
+        if r["ready"] != (r["all"] and not r["owned"] and not r["free"]):
+            bad.append((tid, "「可以买下了」提示不对", r["all"], r["owned"], r["ready"]))
+        for got, mark in r["ms"]:
+            if got != mark:
+                bad.append((tid, "扣子达成标记不一致"))
+        ready_seen += r["ready"]
+        todo_seen += not r["all"]
+    assert not bad, bad[:8]
+    assert ready_seen and todo_seen, (ready_seen, todo_seen)         # 两种情况都真的覆盖到了
     P.close()
 
 
@@ -874,7 +913,8 @@ def test_owned_preview_never_tries_on_after_achievements_round_trip(env):
     P = open_page(env, save, w=1280, h=800)
     own = next(t for t in save.owned if t != save.equipped and FC.BY_ID[t]["req"])
     show(P, own)
-    P.js("() => document.querySelector('.hd-det .hd-go, .hd-hero .hd-go').click()")
+    P.p.wait_for_selector(".hd-det .hd-go, .hd-hero .hd-go")             # 树区可能刚被重排（ResizeObserver → relayout）重画，等按钮在
+    P.p.locator(".hd-det .hd-go, .hd-hero .hd-go").first.click()
     P.p.wait_for_function("() => window.SW && SW.isOpen()")
     P.js("() => document.querySelector('.sw-ret').click()")
     P.p.wait_for_function("() => !SW.isOpen()")
