@@ -268,7 +268,7 @@ def test_static_tarot_cards_are_flat_and_unblurred(env):
     P.close()
 
 
-def test_beat_is_scoped_and_flow_pauses_under_a_modal(env):
+def test_beat_is_scoped_and_flow_halves_under_a_modal(env):
     st = stubs()
     st["state"] = copy.deepcopy(st["state"])
     st["state"]["data"].update(playing="lobby", paused=False, bpm=120)
@@ -282,9 +282,26 @@ def test_beat_is_scoped_and_flow_pauses_under_a_modal(env):
     assert P.js("() => document.getAnimations().filter(a => a instanceof CSSTransition && a.playState === 'running').length") == 0
     P.js("() => openSettings('general')")
     P.p.wait_for_timeout(300)
-    assert P.js(sample) == 1                                                  # 模态框盖住背景：不再每帧画
+    # 2.4.1（George 12-21："进入设置后所有别的动画全都暂停了"）：模态框盖住背景时背景照常动，只隔帧画（40 帧里最多约 21 个不同值）
+    n = P.js(sample)
+    assert 3 < n <= 22, n
     P.js("() => closeSettings()")
     P.p.wait_for_function("() => !document.querySelector('.modal.on')")
     P.p.wait_for_timeout(800)                                                 # 下一次轮询接着画（慢机上背景线隔帧画，所以采 40 帧）
     assert P.js(sample) > 3
+    P.close()
+
+
+def test_flow_stops_under_a_modal_when_lite(env):
+    """2.4.1（PM 评估）：简化档（含系统「减弱动态效果」）模态框开着时背景照旧整个停（只有完整档隔帧继续画）。"""
+    st = stubs()
+    st["state"] = copy.deepcopy(st["state"])
+    st["state"]["data"].update(playing="lobby", paused=False, bpm=120)
+    P = open_screen(env, "music", 1180, 860, motion="lite", st=st)
+    P.p.wait_for_function("() => document.querySelector('.card.active')")
+    P.js("() => openSettings('general')")
+    P.p.wait_for_timeout(400)
+    d0 = P.js("() => MUSIC._WV.draws")
+    P.p.wait_for_timeout(600)
+    assert P.js("() => MUSIC._WV.draws") == d0
     P.close()

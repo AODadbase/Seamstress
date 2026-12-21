@@ -490,11 +490,20 @@ function tabsTo(page) {
   tabs.querySelectorAll('.hdr-tab').forEach(b => { const on = b.dataset.to === page; b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
   inkTo();
 }
+function inkSpan(b) {
+  const r = document.createRange(); r.selectNodeContents(b);
+  const g = r.getBoundingClientRect(), br = b.getBoundingClientRect();
+  if (!(g.width > 0)) return [b.offsetLeft, b.offsetWidth];
+  const ls = parseFloat(getComputedStyle(b).letterSpacing) || 0;     // 字距加在每个字后面：最后一个字后面那截不算
+  const w = Math.max(1, Math.round(g.width - Math.max(0, ls)));
+  return [Math.round(b.offsetLeft + (g.left - br.left)), w];
+}
 function inkTo(instant) {
   if (!tabs) return;
   const ink = tabs.querySelector('.hdr-ink'), b = tabs.querySelector('.hdr-tab.on');
   if (!ink || !b || !b.offsetWidth) return;
-  const x = b.offsetLeft, w = b.offsetWidth, key = x + ',' + w;
+  // 2.4.1（George 12-21："配乐组排那条线太长"）：下划线只跟字走，不含按钮左右内边距和末字后面的字距（zh 的 letter-spacing .15em）
+  const [x, w] = inkSpan(b), key = x + ',' + w;
   if (ink.dataset.at === key) return;                   // 目标没变：别碰（正在滑的过渡照常走完）
   const first = !ink.dataset.at;
   ink.dataset.at = key;

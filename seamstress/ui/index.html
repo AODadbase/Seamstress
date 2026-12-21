@@ -1601,7 +1601,9 @@ let PAUSED = false;
 function stopMusic(ev) {
   if (PAUSED) { PAUSED = false; flowKick(); api('resume'); return; }
   if (!playing) return;
-  PAUSED = true; flowKick(true);
+  PAUSED = true;
+  if (window.MUSIC && MUSIC.pauseNow) MUSIC.pauseNow();          // 2.4.1：音浪从当前高度落定成一排短针（不是冻在最后一帧）
+  flowKick(true);
   snipAt(ev, getComputedStyle(document.documentElement).getPropertyValue('--accent'));
   api('pause');
 }
@@ -1634,7 +1636,7 @@ const PALETTE = ['#5B8CFF', '#B26BFF', '#FF4D8D', '#FFB347', '#3DDC97', '#2FE0D0
 // SKILL §8：Canvas 的 DPR 上限 2。WS2：背景线是柔和的光带，按半分辨率画、CSS 拉满窗口——每帧清屏 + 重画的像素少 4 倍，看上去几乎一样
 const flowDpr = () => Math.min(2, devicePixelRatio || 1) * .5;
 function resize() { flow.width = innerWidth * flowDpr(); flow.height = innerHeight * flowDpr(); flowDrawn = false; }
-let flowDrawn = false, flowT = 0;                // 系统降级的 lite：流线停在 flowT 那一刻（只在画布被清空时按同一时刻补画）
+let flowDrawn = false, flowT = 0, flowModalN = 0;                // 系统降级的 lite：流线停在 flowT 那一刻（只在画布被清空时按同一时刻补画）
 addEventListener('resize', resize); resize();
 let last = performance.now(), flowRaf = 0;
 // WS2：机器跟不上 60 帧（rAF 间隔的滑动均值 > 22ms，如 4× 降速 / 软件渲染）时背景线隔帧画一次——省下一半的清屏 + 重画 + 上传，让交互先走
@@ -1647,7 +1649,8 @@ function beatVars(b, e) { for (const c of beatEls) { c.style.setProperty('--beat
 // 画面停在最后一帧（不清空）。主屏转场中（NAV.busy，≤ --d-seam）只跳过绘制、等转场结束；状态变化由 flowKick() 重新排。
 const flowGate = () => {
   if (document.hidden || !playing || PAUSED || MO.level() === 'off' || (window.SW && SW.isOpen())) return 'off';
-  if (document.querySelector('.modal.on')) return 'off';        // WS2：模态框（塔罗、设置…）盖住了背景，背景线不画
+  if (window.__flowHold) return 'off';
+  if (MO.level() !== 'full' && document.querySelector('.modal.on')) return 'off';   // 简化档（含系统「减弱动态效果」）：模态框开着照旧停（PM 2.4.1 评估）                          // 测试钩子：停掉这个 rAF，由测试自己喂 MUSIC.tick（原来借 .modal.on 停，2.4.1 起模态框不再停背景）
   if (window.NAV && NAV.page !== 'music') return 'off';
   return window.NAV && NAV.busy() ? 'wait' : 'on';
 };
@@ -1674,7 +1677,9 @@ function frame(now, once) {
   if (!once && !lite) {
     if (tickAt) tickEma += (Math.min(100, now - tickAt) - tickEma) * .1;
     tickAt = now;
-    if (tickEma > 22 && (tickSkip = !tickSkip)) { flowRaf = requestAnimationFrame(frame); return; }
+    // 2.4.1（George 12-21："进入设置后所有别的动画全都暂停了"）：模态框（塔罗、设置…）开着时背景不再停，只隔帧画（≈ 30fps）。
+    // WS2 原来直接停：遮罩后面每帧重画 + 弹窗里滚动会掉帧；隔帧画省一半，遮罩 .82 不透明，看不出帧率差
+    if ((tickEma > 22 || document.querySelector('.modal.on')) && (tickSkip = !tickSkip)) { flowRaf = requestAnimationFrame(frame); return; }
   }
   const dt = Math.min(lite ? 1.5 / LITE_FPS : .05, (now - last) / 1000); last = now;     // lite 一帧 ≈ 83ms：别把拍子相位压慢
   energy += (targetEnergy - energy) * Math.min(1, dt * 6);
@@ -1688,6 +1693,9 @@ function frame(now, once) {
   if (window.MUSIC) MUSIC.tick(now, {energy, pulse, accent, once: !!once});
   // PM 裁定 3 + 追加第 2 条：系统开着「减弱动态效果」时 #flow 不动（不管设置是完整还是简化；音浪照常 12fps，上面 MUSIC.tick 已经画了）；
   // 画布被清空（改窗口大小）时按停住的那一刻补一帧
+  // 模态框开着（只有完整档会走到这里）：背景流线在 .82 的遮罩后面几乎看不见，却是整窗重画——在隔帧的基础上再隔一次（≈ 15fps），音浪 / 拍子照 30fps
+  const modal = !once && document.querySelector('.modal.on');
+  if (modal && (flowModalN = (flowModalN + 1) & 1)) { if (flowGate() !== 'off') flowNext(lite); return; }
   const still = lite && MO.flowStill();
   if (still && flowDrawn) { if (!once && flowGate() !== 'off') flowNext(lite); return; }
   if (!still) flowT = now / 1000;

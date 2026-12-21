@@ -162,7 +162,11 @@ def test_header_tabs_switch_pages(env):
     assert b["cur"] == [None, "page"] and b["ink"] != a["ink"]
     tab = rect(P, ".hdr-tab[data-to=party]")
     ink = P.js("() => { const r = document.querySelector('.hdr-ink').getBoundingClientRect(); return [r.left, r.width]; }")
-    assert abs(ink[0] - tab["x"]) < 1 and abs(ink[1] - tab["w"]) < 1, (ink, tab)
+    # 2.4.1（George 12-21："配乐组排那条线太长"）：下划线只跟字走（不含按钮内边距、末字后面的字距）
+    txt = P.js("""() => { const b = document.querySelector('.hdr-tab[data-to=party]'), r = document.createRange(); r.selectNodeContents(b);
+        const g = r.getBoundingClientRect(); return [g.left, g.width - (parseFloat(getComputedStyle(b).letterSpacing) || 0)]; }""")
+    assert abs(ink[0] - txt[0]) < 1 and abs(ink[1] - txt[1]) < 1, (ink, txt)
+    assert ink[0] > tab["x"] + 6 and ink[0] + ink[1] < tab["x"] + tab["w"] - 6, (ink, tab)
     P.js("() => document.querySelector('.hdr-tab[data-to=music]').focus()")
     P.p.keyboard.press("Enter")
     P.p.wait_for_function("() => NAV.page === 'music' && !NAV.busy()")

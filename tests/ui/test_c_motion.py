@@ -191,7 +191,7 @@ def test_card_progress_line_transform_only(env, motion):
 
 
 # ---------------- 4. 本局时间轴当前节点呼吸 ----------------
-HOLD = "() => { const m = document.createElement('div'); m.className = 'modal on'; m.style.display = 'none'; m.id = 'hold'; document.body.append(m); }"
+HOLD = "() => { window.__flowHold = true; }"
 BR = """(t) => { MUSIC.tick(t, {energy: .5, pulse: .5, accent: '#E8C77A'}); const b = document.querySelector('#mstrip .ms-seg:last-child .ms-br');
   return {op: +b.style.opacity || 0, tf: b.style.transform, n: document.querySelectorAll('#mstrip .ms-br').length,
           shown: [...document.querySelectorAll('#mstrip .ms-seg:not(:last-child) .ms-br')].map(x => getComputedStyle(x).display)}; }"""

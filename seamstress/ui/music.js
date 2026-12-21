@@ -208,7 +208,8 @@ function paintProgress(force, now = performance.now()) {
 // 像素对齐：x / 宽 / 高取整到设备像素，DPR 上限 2；渐变只在尺寸 / 场景色 / 主题变化时重建。每帧 = 1 clear + 2 次 fill（已缝 / 未缝各一条路径）+ 2 个整幅合成矩形。
 const WAVE_MAX = 104, WAVE_PITCH = 6, WAVE_H = 60, WAVE_PAD = 4, WAVE_GAP_L = 15, WAVE_GAP_R = 3;
 const WV = {dpr: 0, w: 0, hgt: 0, n: 0, x: [], bw: 0, u: [], base: [], f1: [], f2: [], p1: [], p2: [], hr: [], hp: [], hv: [], hs: null, ks: [],
-  h: null, seed: '', col: null, gk: '', g: null, t: NaN, bPrev: 0, beats: 0, bAt: NaN, bPer: .5, kick: 0, snare: 0, kAmp: 1, draws: 0};
+  h: null, seed: '', col: null, gk: '', g: null, t: NaN, bPrev: 0, beats: 0, bAt: NaN, bPer: .5, kick: 0, snare: 0, kAmp: 1, draws: 0,
+  settleSeq: 0, settling: false};
 const waveCy = () => WAVE_H / 2;          // 中线：柱子上下对称地从这里长出去
 function hexRgb(s) {
   s = String(s).trim(); let m = /^#([0-9a-f]{3,8})$/i.exec(s);
@@ -275,6 +276,22 @@ function waveRest(i) {             // 静止帧（暂停 / lite / off）：一�
   const u = WV.u[i];
   return WV.base[i] * (.2 + .24 * Math.exp(-(((u - .1) / .18) ** 2)) + .14 * Math.exp(-(((u - .52) / .14) ** 2)) + .16 * WV.hv[i] * (.4 + .6 * u));
 }
+// 2.4.1（George 12-21："按住暂停后音浪应该归于平静而非僵住"）：暂停 = 一排安静的短针（5–9%，逐柱略有长短），不再是定格频谱
+function waveCalm(i) { return WV.base[i] * (.05 + .045 * WV.hv[i]); }
+// 按下暂停：从这一刻的柱高落到 waveCalm（--d-seam，--ease-out：先快后慢地"落定"）。在共享时钟上（可冻结、逐帧检查）；
+// lite / off = 直接画平静帧（lite 不做位移动画，SKILL §7）。落定途中又继续播放 / 换歌 → 这一轮作废，音浪从当前高度接着跳
+function waveSettle() {
+  if (!el || !WV.n || !WV.h || !S.playing) return;
+  const seq = ++WV.settleSeq;
+  if (lvl() !== 'full' || el.root.hidden || !waveFit()) { WV.settling = false; WV.stillKey = ''; waveStill(true); return; }
+  const from = Float32Array.from(WV.h), to = Float32Array.from(from, (_, i) => waveCalm(i));
+  WV.settling = true; WV.last = null;
+  MO.tween(D.seam, k => {
+    if (seq !== WV.settleSeq || !S.paused) return;
+    for (let i = 0; i < WV.n && i < from.length; i++) WV.h[i] = from[i] + (to[i] - from[i]) * k;
+    waveDraw('keep');
+  }, E.out).then(() => { if (seq === WV.settleSeq) { WV.settling = false; WV.stillKey = ''; waveStill(); } });
+}
 function waveSim(a) {              // 推进一帧：目标高度 → 快起快落
   const t = a.t, dt = Number.isFinite(WV.t) ? Math.max(0, Math.min(.05, t - WV.t)) : 0; WV.t = t;
   const en = Math.max(0, Math.min(1, a.energy)), bt = Math.max(0, Math.min(1, a.beat));
@@ -320,12 +337,13 @@ function waveGrad() {              // 渐变缓存：只在尺寸 / 场景色 / 
   tip.addColorStop(f(cy), deep(.14)); tip.addColorStop(f(cy + (cy - WAVE_PAD * d) * .55), mist(0)); tip.addColorStop(f(H - WAVE_PAD * d), mist(.62));
   return (WV.g = {vivid: band(C.band), muted: band(C.bandMuted), tip, sc});
 }
-// a = null → 静止帧（暂停 / lite / off）；否则 {t 秒, energy 0–1, beat 0–1}
+// a = null → 静止帧（暂停 = 平静短针；lite / off 没在动 = 定格频谱）；'keep' = 照 WV.h 现在的高度画（暂停落定动画）；否则 {t 秒, energy 0–1, beat 0–1}
 function waveDraw(a) {
   if (!el || !WV.n || el.root.hidden) return;
   if (!WV.col) waveCols();
   waveSeed();
-  if (a) waveSim(a); else for (let i = 0; i < WV.n; i++) WV.h[i] = waveRest(i);
+  if (a === 'keep') a = null;
+  else if (a) waveSim(a); else for (let i = 0; i < WV.n; i++) WV.h[i] = S.paused ? waveCalm(i) : waveRest(i);
   WV.draws++;
   const c = el.wx, d = WV.dpr, Wd = el.wave.width, H = el.wave.height, G = waveGrad();
   const cy = Math.round(waveCy() * d), pad = Math.round(WAVE_PAD * d), span = cy - pad, dn = H - pad - cy;
@@ -339,7 +357,8 @@ function waveDraw(a) {
     if (!ind && x + bw >= g0 && x <= g1) continue;           // 针身两侧留空，针始终看得清
     const v = Math.min(1, WV.h[i]), up = Math.max(minH, Math.round(v * span)), lo = Math.max(minH, Math.round(v * dn));
     const p = ind || x < nx ? done : todo;
-    if (p.roundRect) p.roundRect(x, cy - up, bw, up + lo, r); else p.rect(x, cy - up, bw, up + lo);
+    // 很短的柱（暂停后的平静短针）不倒角：圆角盖不满边上那一列，会留下半透明的抗锯齿边
+    if (p.roundRect && up + lo >= 4 * r) p.roundRect(x, cy - up, bw, up + lo, r); else p.rect(x, cy - up, bw, up + lo);
   }
   c.globalAlpha = 1; c.fillStyle = G.vivid; c.fill(done);
   c.globalAlpha = .42; c.fillStyle = G.muted; c.fill(todo);
@@ -360,7 +379,8 @@ function waveStill(force) {        // 不在动的时候：状态 / 尺寸 / 分
   if (!waveFit()) return;
   if (waveLive() && !force) return;
   if (waveLive() && WV.last) { waveDraw(WV.last); return; }        // 在放：重设尺寸后按最后一帧补上，等下一次 tick
-  const key = [S.k, WV.n, S.dur > 0, WV.seed, WV.dpr, S.playing].join();
+  if (S.paused && WV.settling) return;                             // 正在落定：由 waveSettle 逐帧画
+  const key = [S.k, WV.n, S.dur > 0, WV.seed, WV.dpr, S.playing, S.paused].join();
   if (!force && key === WV.stillKey) return;
   WV.stillKey = key; WV.last = null; waveDraw(null);
 }
@@ -820,7 +840,7 @@ function onState(s) {
   const now = performance.now();
   S.game = !!s.game;
   if (S.game && !wasGame) { S.segs = []; S.gameAt = now; }          // 新的一局：本局线清空
-  const changed = (s.playing || '') !== prev;
+  const changed = (s.playing || '') !== prev, wasPaused = S.paused;
   S.prevTitle = el ? el.title.textContent : '';
   S.playing = s.playing || ''; S.paused = !!s.paused; S.waiting = s.waiting || ''; S.track = s.track || '';
   S.bpm = s.bpm || 0; S.ext = !!s.external;
@@ -829,12 +849,15 @@ function onState(s) {
   if (changed && S.playing && S.game) S.segs.push({id: S.playing, t: (now - (S.gameAt || now)) / 1000});
   if (changed && prev) { const c = document.getElementById('card-' + prev); if (c) c.style.removeProperty('--glow-x'); S.glow = NaN; }
   if (changed && S.playing && typeof W.markPlaying === 'function') W.markPlaying(S.playing);   // PM 裁定 B：高亮先换（轮询里已经换好时什么都不做）
+  if (S.paused && !wasPaused && !changed && S.built && S.seen) waveSettle();      // 别处暂停（轮询才知道）也落定
   render();
   if (changed && S.playing && prev && S.built && S.seen) handoff(prev, S.playing);        // 从收起态出来不接棒：整条展开本身就是进场
   else if (!changed && S.playing && S.built && S.seen && S.prevTitle && el && S.prevTitle !== el.title.textContent) handoff(prev, S.playing, false);   // R-007 PR C：同场景换歌
   S.seen = true;
 }
 // 卡片重画之后（loadMoments）：光斑位置补一次
+// 播放条 / 键盘按下暂停（index.html stopMusic）：不等轮询，立刻落定音浪
+function pauseNow() { if (!S.playing || S.paused) return; S.paused = true; waveSettle(); }
 function onCards() { S.glow = NaN; if (S.playing) paintProgress(true); else render(); ambWatch(); }
 // R-007 PR C（V4.1 §2.2）：本局时间轴当前节点（最后一段 = 正在放的场景）呼吸。节点外一圈 1px 线框（.ms-br），每 --d-breath 一次：
 //   full = 从 .5 倍扩到 1.6 倍同时淡出（前 70%，--ease-out），后 30% 不显示；lite / off / 暂停 / 停 / 看不见 = 不显示、静止
@@ -1173,5 +1196,5 @@ NARROW.addEventListener('change', () => {
 build(); render();
 
 W.MUSIC = {onState, onCards, tick, _AMB: AMB, _linkRoute: linkRoute, ambPoke, beatEls: () => (el && S.playing ? [el.nd] : []), gsKey, gsLabel, GS, _S: S, _WV: WV,
-  volSync: v => volSet(v, 'settings'), volValue: () => (volFromSet(), V.cur()), volFlush, volTake, volMute, _V: V, gameOpen};
+  volSync: v => volSet(v, 'settings'), volValue: () => (volFromSet(), V.cur()), volFlush, volTake, volMute, _V: V, gameOpen, pauseNow};
 }
