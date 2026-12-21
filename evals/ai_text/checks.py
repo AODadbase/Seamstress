@@ -61,6 +61,14 @@ def _invariants(rep, lg: str, text: str, rows: list) -> list:
     return out
 
 
+def _with_en(pl, p):
+    """评测不装英雄目录（指纹要稳），英文短评点到队友的英文英雄名（Thresh）会认不出来；线上有目录认得出。
+    这里按题库自己的英雄表补上英文名，评测才和线上一样（reviewer 第 5 轮）。"""
+    from evals.ai_text import cases as K
+    en = next((e for cid, _zh, e in K.CHAMPS if cid == int(getattr(p, "champion_id", 0) or 0)), "")
+    return ai_numbers.player(tuple(pl.names) + ((en,) if en else ()), pl.k, pl.d, pl.a)
+
+
 def comments(rep, raw: str) -> dict:
     """AI 短评一次回复（JSON）→ {"verdict": ok / partial / 原因, "per": {p1: ok / 原因}, "flags": [...]}。"""
     from seamstress import commentary as C
@@ -72,7 +80,7 @@ def comments(rep, raw: str) -> dict:
         return {"verdict": e.detail, "per": {}, "flags": [], "final": {}}
     prof = AI._profile(rep)
     by_key = {p.key: p for p in ps}
-    stats = {r["key"]: AC.stat_player(by_key[r["key"]], r) for r in rows}
+    stats = {r["key"]: _with_en(AC.stat_player(by_key[r["key"]], r), by_key[r["key"]]) for r in rows}
     per, good = {}, {}
     for r in rows:
         try:

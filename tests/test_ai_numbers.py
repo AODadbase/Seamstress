@@ -426,3 +426,56 @@ def test_natural_sentence_fuzz_false_kill_rate():
             bad += 1
             ex.append(t)
     assert bad / n_all <= 0.005, (bad, ex[:10])
+
+
+# ---------------------------------------------------------------- 第 5 轮 reviewer：自然说法
+R5_ZH = [P(["格温宝宝", "墨菲特"], 5, 1, 9), P(["Sona酱", "亚索"], 6, 7, 14), P(["缝纫机", "盲僧"], 2, 3, 12),
+         P(["下路炮台", "金克丝"], 3, 2, 19), P(["Lux", "锤石"], 15, 0, 8)]
+R5_EN = [P(["Malphite"], 5, 1, 9), P(["Yasuo"], 6, 7, 14), P(["Lee Sin"], 2, 3, 12), P(["Jinx"], 3, 2, 19),
+         P(["Lux", "Thresh"], 15, 0, 8), P(["Dr. Mundo"], 4, 4, 4), P(["Ten Ton", "Garen"], 21, 10, 9)]
+
+
+@pytest.mark.parametrize("t", ["亚索又死了一次，这已经是第七次了。", "亚索每死一次，对面打野就多一件装备。", "盲僧参与了十四次击杀。",
+                               "亚索又送了一个头。", "锤石又拿了一个头。", "亚索死一次，对面笑一次。", "再死一次就要被骂了。",
+                               "亚索喂了七个头。", "亚索送掉了七个头。", "亚索给对面贡献了七个人头。", "亚索送出去七个人头。",
+                               "金克丝被锤石保着拿了三个头。", "亚索三番五次白给。", "亚索又白给了一次。", "盲僧协助了十四次击杀。"])
+def test_round5_zh_phrasings(t):
+    assert N.check(t, "zh", R5_ZH) == [], N.check(t, "zh", R5_ZH)
+
+
+@pytest.mark.parametrize("t", ["Yasuo died once again.", "Yasuo died once every four minutes.", "Yasuo died once per fight.",
+                               "Yasuo died twice as often as Jinx.", "Lee Sin had a hand in 14 kills.", "Lee Sin took part in 14 kills.",
+                               "Lee Sin was in on 14 kills.", "Lee Sin helped secure 14 kills.", "Lee Sin assisted 14 kills.",
+                               "Garen had twenty-one kills, ten deaths and 9 assists.", "Dr. Mundo fed four kills, you did not."])
+def test_round5_en_phrasings(t):
+    assert N.check(t, "en", R5_EN) == [], N.check(t, "en", R5_EN)
+
+
+def test_round5_teammates_sum_and_real_errors_still_caught():
+    me = R5_ZH[1]
+    assert N.check("队友送了二十五个头。", "zh", R5_ZH, own=me) == []
+    assert N.check("Your teammates fed 26 kills.", "en", R5_EN, own=R5_EN[1]) == []
+    assert N.check("亚索死了九次。", "zh", R5_ZH) and N.check("Yasuo died nine times.", "en", R5_EN)
+    assert N.check("亚索喂了九个头。", "zh", R5_ZH)
+
+
+def test_total_word_skips_the_clause():
+    """「一共」后面的数是合计，不核对（变异：从 _SUM_ZH 删掉「一共」，这里要红）。"""
+    assert N.check("下路一共二十七个助攻。", "zh", R5_ZH) == []
+    assert N.check("下路二十七个助攻。", "zh", R5_ZH)
+
+
+def test_number_word_player_names_and_fed_with_an_object():
+    """玩家叫 Zero：句子里的 zero deaths 不是他；「fed his lane opponent seven kills」给谁说不准，不核对；「coughed up N kills」是死亡。"""
+    sq = [P(["Zero", "Twisted Fate"], 7, 14, 17), P(["Lucky7", "Kai'Sa"], 6, 0, 3), P(["Yasuo"], 6, 7, 14)]
+    assert N.check("Kai'Sa finished with 6 kills, zero deaths and three assists.", "en", sq) == []
+    assert N.check("Zero had seventeen assists.", "en", sq) == [] and N.check("Zero had three assists.", "en", sq)
+    assert N.check("Yasuo fed his lane opponent seven kills.", "en", sq) == []
+    assert N.check("Yasuo coughed up seven kills.", "en", sq) == [] and N.check("Yasuo coughed up nine kills.", "en", sq)
+
+
+def test_name_parts_and_abbreviations():
+    """多词名字：第一个词是数词（Ten Ton）不单独当名字；Dr. Mundo 的「Dr.」不是句号，Mundo 单独也认得。"""
+    assert "Ten" not in N.player(["Ten Ton"], 0, 0, 0).names
+    assert "Mundo" in N.player(["Dr. Mundo"], 0, 0, 0).names
+    assert len(list(N._SENT_RE["en"].finditer("Dr. Mundo fed four kills, you did not."))) == 1
