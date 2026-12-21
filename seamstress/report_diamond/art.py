@@ -8,7 +8,7 @@ from __future__ import annotations
 import functools
 import math
 
-from .core import DEEP, WHITE, Layer, Path, _mix, arc, shrink
+from .core import DEEP, WHITE, Layer, Path, _mix, alpha_lut, arc, shrink
 
 # ---------------------------------------------------------------- 路径数据 → 多边形
 _ARGS = {"M": 2, "L": 2, "C": 6, "Q": 4, "Z": 0}
@@ -248,19 +248,21 @@ def rope(L: Layer, path: Path, w: float, cols: dict, s0: float = 0.0, s1: float 
         d.line(hl, fill=_mix(col, WHITE, .42 + .3 * lt), width=hw)
     m = shrink(cov, L.size)
     if alpha < 1:
-        m = m.point(lambda v: round(v * alpha))
+        m = m.point(alpha_lut(alpha)) if m.mode == "L" else m.point(lambda v: round(v * alpha))
     L.region.paste(shrink(rgb, L.size), (0, 0), m)
 
 
 def rope_long(img, k: float, origin: tuple, path: Path, w: float, cols: dict, s0: float = 0.0, s1: float | None = None,
-              chunk: float = 96.0, only: tuple | None = None, **kw) -> None:
+              chunk: float = 96.0, only: tuple | None = None, clip: bool | None = None, **kw) -> None:
     """长绳分段画（每段一个小图层；相邻两段重叠的那一圈里画的是同一批绳股、同样的先后，接缝处逐像素一致；每一股只在
     自己那一段里投一次影）。only = (sa, sb)：只画这一段弧长（动图里只重画张力经过的那一截）；往小图上画时（动图的
-    一小块）每一段还只画落在图里的那一截。分段的位置不变（重叠的那一圈画两遍，边缘的抗锯齿和整根画出来逐像素相同）。"""
+    一小块）每一段还只画落在图里的那一截。分段的位置不变（重叠的那一圈画两遍，边缘的抗锯齿和整根画出来逐像素相同）。
+    clip = 是否只画落在图里的那一截；None = 按图的宽度定（窄于 300u 的小图才裁）。试画（core.cm_drop 的小块，宽 300u 出头）
+    给 True：主绳有 800u 长，整根画一遍约 20 ms，每张灵魂羁绊主角卡要试画 1–4 次（审查 PR 120 加固第 1 条）。"""
     s1 = path.total if s1 is None else s1
     # 这张图在卡上的范围，四周放宽一圈（一节绳股连影子伸不出 w + 2）：绳心落在这以外的绳股碰不到这张图
     rect = (origin[0] - w - 2, origin[1] - w - 2, origin[0] + img.width / k + w + 2, origin[1] + img.height / k + w + 2)
-    small = img.width / k < 300
+    small = img.width / k < 300 if clip is None else clip
     c = s0
     while c < s1 - 1e-6:
         c1 = min(s1, c + chunk)

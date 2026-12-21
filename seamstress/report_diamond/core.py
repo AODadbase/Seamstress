@@ -7,6 +7,7 @@ import bisect
 import contextlib
 import contextvars
 import dataclasses
+import functools
 import logging
 import math
 import threading
@@ -221,6 +222,13 @@ def metal(tid: str, lose: bool) -> dict:
 
 
 # ---------------------------------------------------------------- 小图层（局部超采样）
+@functools.lru_cache(maxsize=512)
+def alpha_lut(alpha: float) -> tuple:
+    """遮罩乘不透明度的查找表：和 m.point(lambda v: round(v * alpha)) 逐字节相同（Pillow 对 L 图给 lambda 时也是先按 0–255
+    算出这张表）。一张钻石卡要乘几百次，每次现算 256 次 lambda 占出图时间约 0.5 %（审查 PR 120 加固第 1 条）。"""
+    return tuple(round(v * alpha) for v in range(256))
+
+
 def shrink(im, size: tuple):
     """超采样的小图缩回图层大小。整数倍（图层都是）→ Image.reduce：和 BOX 一样是整格取平均，快三倍
     （四舍五入的做法不同，个别像素差 1 级）；不是整数倍 → BOX。"""
@@ -289,7 +297,7 @@ class Layer:
         if m.size != self.size:
             m = shrink(m, self.size)
         if alpha < 1:
-            m = m.point(lambda v: round(v * alpha))
+            m = m.point(alpha_lut(alpha)) if m.mode == "L" else m.point(lambda v: round(v * alpha))
         keep = self.keep if keep is True else (None if keep is False else keep)
         if keep is not None:
             m = ImageChops.multiply(m, keep)
@@ -320,7 +328,7 @@ class Layer:
         if m.size != size:
             m = shrink(m, size)
         if alpha < 1:
-            m = m.point(lambda v: round(v * alpha))
+            m = m.point(alpha_lut(alpha)) if m.mode == "L" else m.point(lambda v: round(v * alpha))
         keep = self.keep if keep is True else (None if keep is False else keep)
         if keep is not None:
             m = ImageChops.multiply(m, keep.crop(box))
@@ -379,7 +387,7 @@ class Seq:
         L = self.L
         m = shrink(self.cov, L.size)
         if alpha < 1:
-            m = m.point(lambda v: round(v * alpha))
+            m = m.point(alpha_lut(alpha)) if m.mode == "L" else m.point(lambda v: round(v * alpha))
         L.region.paste(shrink(self.rgb, L.size), (0, 0), m)
 
 

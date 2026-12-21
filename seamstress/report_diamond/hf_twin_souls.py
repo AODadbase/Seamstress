@@ -169,9 +169,9 @@ def _loop_path(cx: float, cy: float, r: float, pose: float = 0.0) -> Path:
 
 
 def _draw(cv, img, origin: tuple, g: dict, cols: dict, tok: dict, pulse: float | None = None, pose: float = 0.0, tight: float = 0.0,
-          only: tuple | None = None, parts: tuple = ("main", "bar", "loop", "knots")) -> None:
+          only: tuple | None = None, parts: tuple = ("main", "bar", "loop", "knots"), clip: bool | None = None) -> None:
     """整根绳（静态图和动图的每一帧共用）。pulse = 张力走到主绳弧长的哪里（经过的一段被拉细、发亮）；pose = 绳圈被扯小
-    多少；tight = 平结松开多少；only = 只重画主绳的这一段弧长。"""
+    多少；tight = 平结松开多少；only = 只重画主绳的这一段弧长；clip = 长绳只画落在 img 里的那一截（art.rope_long；试画用）。"""
     k = cv.k
     w = ROPE["w"]
     P = g["main"]
@@ -182,7 +182,7 @@ def _draw(cv, img, origin: tuple, g: dict, cols: dict, tok: dict, pulse: float |
     kw = {"lit": (lambda s: .9 * near(s)), "swell": (lambda s: 1 - .22 * near(s)), "phase": 0.0} if pulse is not None else {}
     shade = _mix(tuple(cv.ground["base"]), DEEP, .6)
     if "main" in parts:
-        art.rope_long(img, k, origin, P, w, cols, only=only, shadow=shade, **kw)
+        art.rope_long(img, k, origin, P, w, cols, only=only, shadow=shade, clip=clip, **kw)
         # 评分条的数据起点和绳头各一道扎线（绳头的位置 = 评分）
         for s in g["whips"]:
             if only is None or only[0] - 6 <= s <= only[1] + 6:
@@ -192,8 +192,8 @@ def _draw(cv, img, origin: tuple, g: dict, cols: dict, tok: dict, pulse: float |
                 L.commit()
     if g.get("branch") is not None and "bar" in parts:
         B = g["branch"]
-        art.rope_long(img, k, origin, g["stub"], w, cols, shadow=shade)
-        art.rope_long(img, k, origin, B, w, cols, shadow=shade)
+        art.rope_long(img, k, origin, g["stub"], w, cols, shadow=shade, clip=clip)
+        art.rope_long(img, k, origin, B, w, cols, shadow=shade, clip=clip)
         if B.total > 7:
             x, y = B.pt(B.total - 1.2)
             L = Layer(img, k, (x - 5, y - 6, x + 5, y + 6), origin)
@@ -233,7 +233,7 @@ def build(cv, w: float, h: float, tok: dict, lose: bool):
     def trial(img, origin, dy):
         g2 = _geo(cv, w, dy, note=False)
         _track(cv, g2, cols, lose, img, origin)
-        _draw(cv, img, origin, g2, cols, tok, parts=("main", "bar", "knots"))
+        _draw(cv, img, origin, g2, cols, tok, parts=("main", "bar", "knots"), clip=True)
     g = _geo(cv, w, core.cm_drop(cv, g["slot"], (g["lx"] - 6, by - 9, b + 6, by + 8 + core.CM_MOST), trial))
     P = g["main"]
     W = ROPE["w"]
