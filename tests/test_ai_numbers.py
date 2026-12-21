@@ -309,3 +309,9 @@ def test_strict_mode_carries_the_name_across_a_comma():
     assert N.check("亚索，八次白给，这把有点难。", "zh", sq) == []
     assert N.check("亚索，八次白给，这把有点难。", "zh", sq, strict=True)
     assert N.check("亚索，三次白给，这把有点难。", "zh", sq, strict=True) == []
+
+
+def test_a_second_name_after_the_number_blocks_attribution():
+    """「盲僧把十三个助攻让给锤石」：前后都点了人，归不准 → 对全队（锤石 13 助攻）（变异：去掉 not after，这里要红）。"""
+    assert N.check("盲僧把十三个助攻让给锤石。", "zh", LINE) == []
+    assert N.check("盲僧拿了十三个助攻。", "zh", LINE)
