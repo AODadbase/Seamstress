@@ -486,3 +486,26 @@ def test_twin_trial_clip_draws_the_same(monkeypatch):
     c = A.case(["hf_twin_souls", "hf_twin_souls", None, None, None], "win", "en", mutate=_comments(DESC_EN))
     assert F.render(c)[0]
     assert seen and all(seen), seen
+
+
+@pytest.mark.parametrize("dx,dy,want", [(0, 6, 1), (6, 0, 0), (6, 6, 1), (0, 7, 0), (7, 3, 0), (-6, -6, 0)])
+def test_cm_drop_reach_counts_the_full_1u(monkeypatch, dx, dy, want):
+    """cm_drop 的预判（装饰的墨迹框和「字的墨迹框往外长 1u」不相交就不量）不能比量法本身更松：装饰离字的切比雪夫距离
+    正好 1u（6 px）时也算碰，要往下让；7 px 不算。合成的一小块：字是一个像素，装饰是一个像素，每往下让一步挪 1 px。
+    want = 要让几步（1 = 让 1 px；0 = 不让；装饰在字的上方时往下让只会更近，让满也不够 → 原地不动、记日志）。"""
+    import types
+    from PIL import Image
+    k = 6
+    cv = types.SimpleNamespace(img=Image.new("RGB", (60, 60), (20, 20, 40)), k=k)
+    tx, ty = 20, 20
+
+    def ink(_cv, _slot, px):
+        m = Image.new("L", (px[2] - px[0], px[3] - px[1]), 0)
+        m.putpixel((tx - px[0], ty - px[1]), 255)
+        return m
+
+    def paint(img, origin, d):
+        img.putpixel((tx + dx - round(origin[0] * k), ty + dy + round(d * k) - round(origin[1] * k)), (250, 250, 250))
+    monkeypatch.setattr(core, "row_ink", ink)
+    got = core.cm_drop(cv, {"row": {"rank": 1}}, (0, 0, 10, 10), paint, most=1.0)
+    assert round(got * k) == want, (dx, dy, got)
