@@ -233,6 +233,8 @@ def _pixel_sweep(P, theme, ALL):
     for tid in ALL:
         # 折叠钮点两下 = 侧栏按新的当前称号重画一遍（openDrawer 会重新拉数据，把当前称号改回存档里的）
         P.js(f"() => {{ FAME._F.view.equipped = {tid!r}; for (let i = 0; i < 2; i++) document.querySelector('.fm-sgh[data-fold]').click(); const s = document.querySelector('.fm-sbd'); if (s) s.scrollTop = 0; }}")
+        cur = P.js("() => [...document.querySelectorAll('.fm-curm .fm-emb .gl')].map(g => g.getAttribute('d'))")
+        assert cur == [D[tid]], f"当前称号 {tid} 画的不是自己的完整字形"   # 身份按 d 逐个比；像素 IoU 只防整体变换
         _scan(P, ".fm-curm .fm-emb", seen, D)
     return seen
 
@@ -249,14 +251,15 @@ def _check(seen, ALL, tag):
     assert not bad, f"{tag}：字形看不清或形状不对（id, 位置, 实际 px, 墨迹占比, 底牌外像素, 像素对比度, 形状 IoU）：{bad[:10]}"
 
 
-IOU_MIN = .5   # 实测最低 0.646（32px hf_fleece，抗锯齿边）；旋转 / 镜像 / 粗描边会掉到这之下，见变异 X8、S6–S8
+IOU_MIN = .5   # 实测最低 0.646（32px hf_fleece，抗锯齿边）。只防「整体」改坏（整体旋转 / 镜像 / 粗描边 / 平移，变异 X8、S6–S8）；
+#                单枚对称字形转 180°、相似字形互换仍可能 ≥ 0.5，单枚身份靠 d 比对
 
 
 @pytest.mark.parametrize("theme", ["", "ink", "blue-white"])
 def test_every_emblem_glyph_is_visible_in_pixels(env, theme):
     """reviewer 12-21 三审 / 四审：computed fill 挡不住「藏 / 透明 / 模糊 / 移出 / 缩小 / 旋转 / 镜像 / 糊成块」。按真截图量：
     同一枚纹章截「有字形」「藏字形」两张，差出来的像素是字形墨迹。侧栏 32px、衣橱卡 40px、当前称号（64px，逐个换上）各全部 105 枚，
-    尺寸按实际显示的 px（不按 width 属性），每枚：墨迹 ≥ 6% 面积；底牌外 0 墨迹；字形核心像素中位色对底牌像素中位色 ≥ 3 : 1；
+    当前称号是「逐个设为当前并重画」，不走 equip 流程（真实「穿上」见 test_real_equip_updates_current_emblem）；尺寸按实际显示的 px（不按 width 属性），每枚：墨迹 ≥ 6% 面积；底牌外 0 墨迹；字形核心像素中位色对底牌像素中位色 ≥ 3 : 1；
     墨迹和「同变换光栅化的参考字形」IoU ≥ IOU_MIN。"""
     b, port = env
     ALL = [t[0] for t in FC.TITLES]
@@ -294,4 +297,18 @@ def test_side_list_and_current_title_draw_own_full_glyph(env):
         assert tf == {"translate(7 7) scale(" + repr(34 / 512) + ")"}, tf
         st = {r[4].split("|", 3)[0] + "|" + r[4].split("|")[1] + "|" + "|".join(r[4].split("|")[3:]) for r in rows}
         assert st == {"1|none|visible|inline"}, st   # 形状（旋转、镜像、描边）由像素 IoU 那条管
+        P.p.close()
+
+
+def test_real_equip_updates_current_emblem(env):
+    """reviewer 五审：点真实「穿上」按钮（动效关 / 开），当前称号纹章要换成新称号自己的完整字形。"""
+    import test_hof_equip as HE
+    for motion in ("off", "full"):
+        P = HE.page(env, motion=motion)
+        for tid in ("hf_thimble", "hf_crowned", "hf_basting"):
+            HE.click_put(P, tid)
+            P.adv(3000)
+            got = P.js("() => [...document.querySelectorAll('.fm-side .fm-curm .fm-emb .gl')].map(g => g.getAttribute('d'))")
+            want = P.js(f"() => HOF_GLYPHS[HOF_ICON_NAMES['{tid}']][0]")
+            assert got == [want], (motion, tid, len(got))
         P.p.close()
