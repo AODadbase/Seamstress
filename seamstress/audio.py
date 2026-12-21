@@ -592,10 +592,11 @@ class AudioEngine(threading.Thread):
         pb.skips = 0
         self._switch_song(pb, sid)
         cur = self.current
-        if was_paused and cur is not None and not cur.external and not cur.files:
-            self._stop_local()              # 新歌还在下载：先静着，下好了 _loaded → _play_file 开始放（play() 本身会解除暂停）
-        # 暂停中切到已缓存的本地文件：不 unpause 旧歌，靠 _play_file 里的 mixer.music.play() 清掉暂停态——pygame-ce ≥ 2.x（SDL_mixer 2.x）
-        # 的 Mix_PlayMusic 会重置暂停标志；换到不清暂停的 mixer 版本时这里要先 unpause 再 load/play
+        if was_paused and cur is not None and not cur.external:
+            if not cur.files:
+                self._stop_local()          # 新歌还在下载：先静着，下好了 _loaded → _play_file 开始放（play() 本身会解除暂停）
+            # else 已缓存的本地文件（_switch_song → _start 已经 _play_file）：不 unpause 旧歌，靠 _play_file 里的 mixer.music.play() 清掉暂停态——
+            # pygame-ce ≥ 2.x（SDL_mixer 2.x）的 Mix_PlayMusic 会重置暂停标志；换到不清暂停的 mixer 版本时这里要先 unpause 再 load/play
         if cur is not pb and cur is not None and not pb.cfg.phase and pb.cfg.duration > 0:
             cur.end_at = cur.end_at or pb.end_at   # 定长事件场景：新起的 Playback 沿用原来的结束时间（_start 只给"放完这一首"的事件场景设）
         if cur is pb and not pb.stopping:   # 外部播放器原地换歌：计时照新歌重来（_start 新起的 Playback 自己会设）
