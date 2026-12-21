@@ -1,0 +1,92 @@
+name: AI eval
+
+# AI 文案评测的真跑（真调 DeepSeek，可选 Azure 配音）。说明：evals/ai_text/README.md；规矩：PM RULING-ai-eval。
+# - PR 只在改到 AI 文案相关的文件时自动跑；也可以手动跑（Actions › AI eval › Run workflow）。
+# - 密钥只从仓库 Settings › Secrets and variables › Actions 读：DEEPSEEK_API_KEY（必须）、AZURE_TTS_KEY / AZURE_TTS_REGION（配音，可选）。
+#   没有 DEEPSEEK_API_KEY：这一步写「未跑：缺密钥」然后正常结束，不会假装跑过（门禁照样要 BASELINE 对得上）。
+# - 每次最多发 MAX_REQUESTS 个请求（约 ¥0.3；带配音约 ¥1）。同一个 PR 新推送会取消旧的那次。
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "seamstress/ai_voice.py"
+      - "seamstress/ai_comments.py"
+      - "seamstress/ai_numbers.py"
+      - "seamstress/ai_blocklist.py"
+      - "evals/**"
+      - "tools/ai_eval.py"
+  workflow_dispatch:
+    inputs:
+      samples:
+        description: "每题采样几次"
+        default: "5"
+      tts:
+        description: "也用 Azure 念出来并挑 8 条给人听（要 Azure 密钥）"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-eval-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  MAX_REQUESTS: "400"
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest
+      - name: Offline checks
+        env:
+          PYTHONUTF8: "1"
+        run: python tools/ai_eval.py offline
+      - name: Live run
+        id: live
+        env:
+          PYTHONUTF8: "1"
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          AZURE_TTS_KEY: ${{ secrets.AZURE_TTS_KEY }}
+          AZURE_TTS_REGION: ${{ secrets.AZURE_TTS_REGION }}
+          SAMPLES: ${{ github.event.inputs.samples || '5' }}
+          TTS: ${{ github.event.inputs.tts || 'false' }}
+        shell: bash
+        run: |
+          if [ -z "$DEEPSEEK_API_KEY" ]; then
+            echo "::warning::未跑：仓库没有 DEEPSEEK_API_KEY（只有这种情况可以由 PM 豁免，见 RULING-ai-eval §6.4）"
+            echo "ran=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          extra=""
+          if [ "$TTS" = "true" ]; then extra="--tts --listen 8"; fi
+          set +e
+          python tools/ai_eval.py live -n "$SAMPLES" --max-requests "$MAX_REQUESTS" --out "$RUNNER_TEMP/ai-eval-run" $extra
+          code=$?
+          set -e
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          # 过线 → 顺手生成 BASELINE.json 放进构件（下载后提交到 evals/ai_text/BASELINE.json；带 listen.json 时先放回目录再生成）
+          if [ $code -eq 0 ]; then
+            cp evals/ai_text/BASELINE.json "$RUNNER_TEMP/BASELINE.before.json" || true
+            python tools/ai_eval.py baseline "$RUNNER_TEMP/ai-eval-run"
+            cp evals/ai_text/BASELINE.json "$RUNNER_TEMP/ai-eval-run/BASELINE.json"
+          fi
+          exit $code
+      - name: Upload run
+        if: always() && steps.live.outputs.ran == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-eval-run
+          path: ${{ runner.temp }}/ai-eval-run
+          retention-days: 30

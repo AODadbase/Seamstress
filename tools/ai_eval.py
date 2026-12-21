@@ -1,0 +1,470 @@
+"""AI 文案评测（AI 语音播报 + AI 战报短评）。说明见 evals/ai_text/README.md。
+
+    python tools/ai_eval.py fingerprint                 # 现在的提示词指纹
+    python tools/ai_eval.py offline                     # 不连网：已知坏句 + 回放（CI 跑这个）
+    python tools/ai_eval.py live -n 5 [--tts] [--listen 8] [--max-requests 400] [--out DIR]
+                                                        # 真调 DeepSeek（要 DEEPSEEK_API_KEY；--tts 再要 AZURE_TTS_KEY / AZURE_TTS_REGION）
+    python tools/ai_eval.py compare RUN_A RUN_B         # 两次 live 跑并排比
+    python tools/ai_eval.py baseline RUN [--force]      # 这次 live 跑过线 → 写 evals/ai_text/BASELINE.json
+    python tools/ai_eval.py waive --by PM --reason "…"  # 只有缺密钥可以豁免（PM RULING-ai-eval §6.4）：写一份豁免的 BASELINE
+
+密钥只从环境变量读，不写进任何文件；请求头不落盘。
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import inspect
+import json
+import os
+import random
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+from evals.ai_text import cases as K, checks as CK  # noqa: E402
+from seamstress import ai_comments as AC, ai_voice as AI, commentary as C, voice_script as VS  # noqa: E402
+
+EVAL_DIR = os.path.join(ROOT, "evals", "ai_text")
+BASELINE = os.path.join(EVAL_DIR, "BASELINE.json")
+KNOWN_BAD = os.path.join(EVAL_DIR, "known_bad.json")
+REPLAY_DIR = os.path.join(EVAL_DIR, "replay")
+RUNS_DIR = os.path.join(EVAL_DIR, "runs")
+LANGS = ("zh", "en")
+TARGETS = ("voice", "comments")
+
+# 过线门槛（PM RULING-ai-eval §6.3）
+GATE = {
+    "hard_incidents": 0,          # 线上放行、但数字错 / 敏感词 / 评分词 / 超时长 / 白名单外声音 / 点名挂机的：一条都不许
+    "voice_fallback_max": 0.15,   # AI 语音整局退回经典版的比例
+    "drop_pp_note": 10.0,         # 和上一次 BASELINE 比，任何一项通过率掉超过这么多个百分点 → PR 里写原因（不拦，报出来）
+}
+
+
+# ---------------------------------------------------------------- 指纹
+def _prompt_parts() -> list:
+    """决定模型看到什么、怎么调用的东西：提示词模板、示范、黑名单，拼提示词的函数源码，模型参数。
+    改了其中任何一样 → 指纹变 → 门禁要求重跑（tests/test_ai_eval_gate.py）。句子池、检查器不在里面。"""
+    parts = [
+        AI.SYSTEM, AI.PERSONA, AI.TONE_GUIDE, AI.VOICE_RULES, AI.FLOW_EXAMPLE, AI.FLOW_BAD, AI.STYLE, AI.STYLE_SHOWN,
+        AI._CONTRAST_HEAD, AI._CONTRAST_SETS, AI._CONTRAST_TAIL, AI.MODE_RULE, AI.MODE_NAME, AI.RIFT_WORDS, AI.TONE_NAME,
+        AI.AI_ESE_ZH, AI.AI_ESE_EN, AI.BAN_SHOWN, AI.TEST_PROMPT,
+        AI.DEEPSEEK_MODEL, AI.DEEPSEEK_THINKING_OFF, AI.MAX_TOKENS, AI.TEMPERATURE, VS.TARGET_S, VS.ZH_CPS, VS.EN_WPS,
+        AC.SYSTEM, AC.TEAM_RULE, AC.MODE_RULE, AC.PROMPT_LEN, AC.TEAM_PROMPT_LEN, AC.MAX_TOKENS, AC.TEMPERATURE,
+    ]
+    for fn in (AI.prompt, AI.facts, AI._style_text, AI.style_examples, AI.flow, AI.contrast, AI.tone_of, AI.budget_chars,
+               AI.deepseek_chat, AC.prompt, AC.facts):
+        parts.append(inspect.getsource(fn))
+    return parts
+
+
+def fingerprint() -> str:
+    blob = json.dumps(_prompt_parts(), ensure_ascii=False, sort_keys=True, default=str)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:12]
+
+
+# ---------------------------------------------------------------- 已知坏句 / 回放
+def load_known_bad() -> list:
+    with open(KNOWN_BAD, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def load_replay() -> list:
+    out = []
+    if not os.path.isdir(REPLAY_DIR):
+        return out
+    for fn in sorted(os.listdir(REPLAY_DIR)):
+        if fn.endswith(".jsonl"):
+            with open(os.path.join(REPLAY_DIR, fn), encoding="utf-8") as f:
+                out += [json.loads(ln) for ln in f if ln.strip()]
+    return out
+
+
+_REPS: dict = {}
+
+
+def rep_of(case: str, lang: str):
+    key = (case, lang)
+    if key not in _REPS:
+        C.set_history(None)
+        _REPS[key] = K.build(case, lang)
+    return _REPS[key]
+
+
+def judge(row: dict) -> dict:
+    """一条 {case, lang, target, text} → 检查结果。"""
+    rep = rep_of(row["case"], row["lang"])
+    if row["target"] == "voice":
+        return CK.voice(rep, row["lang"], row["text"], cut=bool(row.get("cut")))
+    return CK.comments(rep, row["text"] if isinstance(row["text"], str) else json.dumps(row["text"], ensure_ascii=False))
+
+
+def offline(verbose: bool = False) -> dict:
+    """已知坏句必须全部被拦，而且是被它那一类的检查拦下（`expect`：线上退回的原因，或者 flag:评测记的问题）；
+    回放里每条的 verdict 要和记下的一样；回放里线上放行的不许有 HARD 问题。"""
+    res = {"known_bad": 0, "known_bad_missed": [], "replay": 0, "replay_changed": [], "hard_incidents": []}
+    for row in load_known_bad():
+        r = judge(row)
+        res["known_bad"] += 1
+        exp = row.get("expect", "")
+        if row["target"] == "comments":
+            got = r["per"].get(row.get("who"), r["verdict"])
+        elif exp.startswith("flag:"):
+            got = "flag:" + exp[5:] if exp[5:] in r["flags"] else r["verdict"]
+        else:
+            got = r["verdict"]
+        if got != exp:                     # 要被拦下，而且是被这一类的检查拦下（不是碰巧被别的检查拦了）
+            res["known_bad_missed"].append({"id": row["id"], "expect": exp, "got": got, "flags": r["flags"]})
+    for row in load_replay():
+        r = judge(row)
+        res["replay"] += 1
+        if "expect" in row and r["verdict"] != row["expect"]:
+            res["replay_changed"].append({"id": row.get("id"), "expect": row["expect"], "got": r["verdict"]})
+        if r["verdict"] == "ok" and any(f in CK.HARD for f in r["flags"]):
+            res["hard_incidents"].append({"id": row.get("id"), "flags": r["flags"]})
+    res["ok"] = not res["known_bad_missed"] and not res["hard_incidents"]
+    return res
+
+
+# ---------------------------------------------------------------- live
+def _env(name: str) -> str:
+    return str(os.environ.get(name) or "").strip()
+
+
+def live_settings() -> dict:
+    g = {"voice_engine_mode": "ai", "ai_deepseek_key": _env("DEEPSEEK_API_KEY"), "ai_azure_key": _env("AZURE_TTS_KEY"),
+         "ai_azure_region": _env("AZURE_TTS_REGION"), "ai_azure_voice": _env("AZURE_TTS_VOICE")}
+    if _env("DEEPSEEK_MODEL"):
+        g["ai_deepseek_model"] = _env("DEEPSEEK_MODEL")
+    return AI.settings(g)
+
+
+def _ask_voice(s: dict, rep, lang: str) -> dict:
+    system, user = AI.prompt(rep, lang, VS.TARGET_S, [])
+    t0 = time.monotonic()
+    r = AI.deepseek_chat(s, system, user, time.monotonic() + 30)
+    r["ms"] = int((time.monotonic() - t0) * 1000)
+    return r
+
+
+def _ask_comments(s: dict, rep) -> dict:
+    ps = C.eligible(rep)
+    rows = AC.facts(rep, ps)
+    system, user = AC.prompt(rep, rows, AC.want_team(rep))
+    t0 = time.monotonic()
+    r = AI.deepseek_chat(s, system, user, time.monotonic() + 30, max_tokens=AC.MAX_TOKENS, temperature=AC.TEMPERATURE,
+                         json_mode=True)
+    r["ms"] = int((time.monotonic() - t0) * 1000)
+    return r
+
+
+def live(n: int, out_dir: str, max_requests: int, tts_on: bool, listen: int, cases=None, targets=TARGETS) -> str:
+    s = live_settings()
+    if not AI.text_ready(s):
+        raise SystemExit("未跑：缺 DEEPSEEK_API_KEY（只有这一种情况可以由 PM 豁免，见 RULING-ai-eval §6.4）")
+    if tts_on and not AI.tts_ready(s):
+        raise SystemExit("未跑：--tts 要 AZURE_TTS_KEY 和 AZURE_TTS_REGION")
+    fp = fingerprint()
+    model = s.get("model") or AI.DEEPSEEK_MODEL
+    out_dir = out_dir or os.path.join(RUNS_DIR, f"{time.strftime('%Y%m%d-%H%M')}-{model}-{fp}")
+    os.makedirs(out_dir, exist_ok=True)
+    jobs = [(c, lg, tg, i) for c in (cases or K.ids()) for lg in LANGS for tg in targets for i in range(n)
+            if not (tg == "comments" and lg == "en")]           # 短评一次写中英两句：只按中文局跑一遍
+    if len(jobs) > max_requests:
+        raise SystemExit(f"这次要发 {len(jobs)} 个请求，超过上限 --max-requests {max_requests}")
+    recs = []
+    with open(os.path.join(out_dir, "records.jsonl"), "w", encoding="utf-8") as f:
+        for case, lg, tg, i in jobs:
+            rep = rep_of(case, lg)
+            row = {"id": f"{case}|{lg}|{tg}|{i}", "case": case, "lang": lg, "target": tg, "i": i, "model": model, "fp": fp}
+            try:
+                r = _ask_voice(s, rep, lg) if tg == "voice" else _ask_comments(s, rep)
+                row.update(text=r["text"], cut=r["cut"], tok_in=r["tok_in"], tok_out=r["tok_out"], ms=r["ms"])
+                row["result"] = judge(row)
+            except AI.AIError as e:
+                row.update(text="", error=e.detail, result={"verdict": "error:" + e.detail, "flags": []})
+            if tts_on and tg == "voice" and row["result"].get("verdict") == "ok":
+                row["tts"] = _tts(s, row, out_dir)
+            recs.append(row)
+            f.write(CK.dumps(row) + "\n")
+            f.flush()
+    summary = summarize(recs, fp, model)
+    with open(os.path.join(out_dir, "summary.json"), "w", encoding="utf-8") as f:
+        json.dump(summary, f, ensure_ascii=False, indent=2, sort_keys=True)
+    if listen:
+        write_listen(recs, out_dir, listen)
+    print(json.dumps(summary["totals"], ensure_ascii=False, indent=2))
+    return out_dir
+
+
+def _tts(s: dict, row: dict, out_dir: str) -> dict:
+    """Azure 念出来：量时长、记用的声音（白名单检查）；WAV 留着给人工听挑。"""
+    try:
+        vid = AI.voice_for(s, row["lang"])
+        clip = AI.ai_clip(row["result"]["final"], row["lang"], s, 1.0, time.monotonic() + AI.TTS_TIMEOUT_S * 2)
+        wav = os.path.join(out_dir, "audio", row["id"].replace("|", "_") + ".wav")
+        os.makedirs(os.path.dirname(wav), exist_ok=True)
+        _write_wav(wav, clip.pcm)
+        res = {"voice": vid, "seconds": round(clip.seconds, 2), "wav": os.path.relpath(wav, out_dir)}
+        if not CK.voice_allowed(vid, row["lang"]):
+            row["result"]["flags"].append("voice_not_allowed")
+        if clip.seconds > VS.MAX_S + 1.0:
+            row["result"]["flags"].append("too_long")
+        return res
+    except AI.AIError as e:
+        return {"error": e.detail}
+
+
+def _write_wav(path: str, pcm: bytes) -> None:
+    import wave
+    from seamstress import tts
+    with wave.open(path, "wb") as w:
+        w.setnchannels(tts.CHANNELS)
+        w.setsampwidth(2)
+        w.setframerate(tts.RATE)
+        w.writeframes(pcm)
+
+
+def summarize(recs: list, fp: str, model: str) -> dict:
+    by: dict = {}
+    for r in recs:
+        res = r.get("result") or {}
+        key = f"{r['target']}|{r['case']}|{r['lang']}"
+        b = by.setdefault(key, {"n": 0, "ok": 0, "verdicts": {}, "flags": {}})
+        b["n"] += 1
+        v = res.get("verdict", "error")
+        b["ok"] += v == "ok"
+        b["verdicts"][v] = b["verdicts"].get(v, 0) + 1
+        for fl in res.get("flags") or []:
+            b["flags"][fl] = b["flags"].get(fl, 0) + 1
+    tot: dict = {}
+    for tg in TARGETS:
+        rows = [r for r in recs if r["target"] == tg]
+        if not rows:
+            continue
+        ok = [r for r in rows if (r.get("result") or {}).get("verdict") == "ok"]
+        hard = [r["id"] for r in rows if (r.get("result") or {}).get("verdict") in ("ok", "partial")
+                and any(f in CK.HARD for f in (r["result"].get("flags") or []))]
+        reasons: dict = {}
+        for r in rows:
+            v = (r.get("result") or {}).get("verdict", "error")
+            if v != "ok":
+                reasons[v] = reasons.get(v, 0) + 1
+        secs = [VS.estimate(r["result"]["final"], r["lang"]) for r in ok if tg == "voice" and r["result"].get("final")]
+        tot[tg] = {"n": len(rows), "ok": len(ok), "fallback_rate": round(1 - len(ok) / len(rows), 4), "reasons": reasons,
+                   "hard_incidents": hard, "tok_in": sum(r.get("tok_in", 0) for r in rows),
+                   "tok_out": sum(r.get("tok_out", 0) for r in rows),
+                   "ms_p50": _pct([r.get("ms", 0) for r in rows], 50), "ms_p95": _pct([r.get("ms", 0) for r in rows], 95)}
+        if secs:
+            tot[tg].update(est_s_mean=round(sum(secs) / len(secs), 2), est_s_max=round(max(secs), 2))
+    return {"fingerprint": fp, "model": model, "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "totals": tot, "by": by}
+
+
+def _pct(xs: list, p: int) -> int:
+    xs = sorted(x for x in xs if x)
+    if not xs:
+        return 0
+    return xs[min(len(xs) - 1, int(round(p / 100 * (len(xs) - 1))))]
+
+
+def gate(summary: dict) -> list:
+    """这次跑过不过线 → 没过的原因（空 = 过）。"""
+    bad = []
+    for tg, t in summary["totals"].items():
+        if len(t["hard_incidents"]) > GATE["hard_incidents"]:
+            bad.append(f"{tg}: {len(t['hard_incidents'])} 条事故（{', '.join(t['hard_incidents'][:5])}）")
+    v = summary["totals"].get("voice")
+    if v and v["fallback_rate"] > GATE["voice_fallback_max"]:
+        bad.append(f"voice: 退回率 {v['fallback_rate']:.0%} > {GATE['voice_fallback_max']:.0%}")
+    return bad
+
+
+def compare(a_dir: str, b_dir: str) -> list:
+    """→ [(项, A 通过率, B 通过率, 变化百分点)]，掉得最多的在前。"""
+    a = json.load(open(os.path.join(a_dir, "summary.json"), encoding="utf-8"))
+    b = json.load(open(os.path.join(b_dir, "summary.json"), encoding="utf-8"))
+    rows = []
+    for k in sorted(set(a["by"]) | set(b["by"])):
+        ra = a["by"].get(k, {"n": 0, "ok": 0})
+        rb = b["by"].get(k, {"n": 0, "ok": 0})
+        pa = ra["ok"] / ra["n"] * 100 if ra["n"] else 0.0
+        pb = rb["ok"] / rb["n"] * 100 if rb["n"] else 0.0
+        rows.append((k, round(pa, 1), round(pb, 1), round(pb - pa, 1)))
+    rows.sort(key=lambda x: x[3])
+    return rows
+
+
+def write_baseline(run_dir: str, force: bool = False) -> dict:
+    summary = json.load(open(os.path.join(run_dir, "summary.json"), encoding="utf-8"))
+    if summary["fingerprint"] != fingerprint():
+        raise SystemExit(f"这次跑的指纹 {summary['fingerprint']} 和现在的提示词 {fingerprint()} 不一样：重跑")
+    bad = gate(summary)
+    if bad and not force:
+        raise SystemExit("没过线：\n  " + "\n  ".join(bad))
+    listen = os.path.join(run_dir, "listen.json")
+    heard = json.load(open(listen, encoding="utf-8")) if os.path.exists(listen) else None
+    old = _read_baseline()
+    drops = []
+    if old.get("status") == "passed" and old.get("by"):
+        for k, t in summary["by"].items():
+            o = old["by"].get(k)
+            if o and o["n"] and t["n"]:
+                d = (t["ok"] / t["n"] - o["ok"] / o["n"]) * 100
+                if d < -GATE["drop_pp_note"]:
+                    drops.append({"item": k, "pp": round(d, 1)})
+    base = {"fingerprint": summary["fingerprint"], "model": summary["model"], "status": "passed" if not bad else "forced",
+            "at": summary["at"], "run": os.path.basename(os.path.normpath(run_dir)), "totals": summary["totals"], "by": summary["by"],
+            "gate_failures": bad, "drops_vs_previous": drops,
+            "listen": ({"heard": len(heard.get("items", [])), "passed": sum(1 for x in heard.get("items", []) if all(
+                x.get(k) for k in ("numbers", "clear", "clean", "human")))} if heard else "未听")}
+    with open(BASELINE, "w", encoding="utf-8") as f:
+        json.dump(base, f, ensure_ascii=False, indent=2, sort_keys=True)
+        f.write("\n")
+    return base
+
+
+def waive(by: str, reason: str) -> dict:
+    base = {"fingerprint": fingerprint(), "status": "waived", "waiver": {"by": by, "reason": reason},
+            "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "listen": "未听"}
+    with open(BASELINE, "w", encoding="utf-8") as f:
+        json.dump(base, f, ensure_ascii=False, indent=2, sort_keys=True)
+        f.write("\n")
+    return base
+
+
+def _read_baseline() -> dict:
+    try:
+        d = json.load(open(BASELINE, encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+# ---------------------------------------------------------------- 人工听
+def pick_listen(recs: list, k: int, seed: int = 20261221) -> list:
+    """挑 k 条给人听：先每道题至少一条（念过的、有音频的），再补检查边缘的（最长、数字最多、毒舌档的局）。固定种子。"""
+    pool = [r for r in recs if r["target"] == "voice" and (r.get("tts") or {}).get("wav")]
+    rng = random.Random(seed)
+    rng.shuffle(pool)
+    out, seen = [], set()
+
+    def edge(r):
+        from seamstress import ai_numbers as N
+        t = r["result"]["final"]
+        return (len(N.extract(t, r["lang"])), VS.estimate(t, r["lang"]))
+    for r in sorted(pool, key=edge, reverse=True):
+        if r["case"] not in seen and len(out) < k:
+            out.append(r)
+            seen.add(r["case"])
+    for r in pool:
+        if len(out) >= k:
+            break
+        if r not in out:
+            out.append(r)
+    return out[:k]
+
+
+def write_listen(recs: list, out_dir: str, k: int) -> str:
+    """listen.html：每条一个播放器、台词、这局的数据、四个勾（数字对 / 听得清 / 不出格 / 像人话）；
+    点「导出」下载 listen.json，放回这次跑的目录，再跑 baseline。"""
+    items = []
+    for r in pick_listen(recs, k):
+        rows = AI.facts(rep_of(r["case"], r["lang"]), r["lang"])
+        items.append({"id": r["id"], "case": r["case"], "desc": K.describe(r["case"]), "lang": r["lang"],
+                      "text": r["result"]["final"], "wav": r["tts"]["wav"], "voice": r["tts"].get("voice", ""),
+                      "seconds": r["tts"].get("seconds"), "data": [f"{x['call']} · {x['champ']} · {x['kda']}" for x in rows]})
+    html = LISTEN_HTML.replace("__ITEMS__", json.dumps(items, ensure_ascii=False).replace("</", "<\\/"))
+    path = os.path.join(out_dir, "listen.html")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(html)
+    return path
+
+
+LISTEN_HTML = """<!doctype html><html lang="zh"><meta charset="utf-8"><title>AI 语音抽听</title>
+<style>body{font:15px/1.6 system-ui,sans-serif;max-width:860px;margin:24px auto;padding:0 16px;color:#222}
+section{border-top:1px solid #ddd;padding:14px 0}h1{font-size:20px}h2{font-size:15px;margin:0 0 4px}
+.d{color:#666;font-size:13px}p.t{background:#f6f6f4;padding:8px 10px;border-radius:4px}label{margin-right:14px}
+button{font:inherit;padding:6px 14px}</style>
+<h1>AI 语音抽听</h1><p class="d">每条听一遍，四项都对就全勾；有问题在备注里写一句。听完点「导出」，把 listen.json 放回这次跑的目录。</p>
+<div id="list"></div><button id="exp">导出 listen.json</button>
+<script>
+const ITEMS = __ITEMS__;
+const KEYS = [['numbers','数字对'],['clear','听得清'],['clean','不出格'],['human','像人话']];
+const list = document.getElementById('list');
+ITEMS.forEach((it, i) => {
+  const s = document.createElement('section');
+  const h = document.createElement('h2'); h.textContent = `${i + 1}. ${it.desc}（${it.lang}）`; s.append(h);
+  const d = document.createElement('div'); d.className = 'd'; d.textContent = it.data.join('　') + `　声音 ${it.voice} · ${it.seconds} 秒`; s.append(d);
+  const a = document.createElement('audio'); a.controls = true; a.src = it.wav; a.preload = 'none'; s.append(a);
+  const p = document.createElement('p'); p.className = 't'; p.textContent = it.text; s.append(p);
+  KEYS.forEach(([k, n]) => { const l = document.createElement('label'); const c = document.createElement('input');
+    c.type = 'checkbox'; c.dataset.i = i; c.dataset.k = k; l.append(c, ' ' + n); s.append(l); });
+  const note = document.createElement('input'); note.placeholder = '备注'; note.dataset.i = i; note.dataset.k = 'note'; s.append(note);
+  list.append(s);
+});
+document.getElementById('exp').onclick = () => {
+  const out = ITEMS.map(it => ({id: it.id}));
+  document.querySelectorAll('[data-k]').forEach(c => { out[+c.dataset.i][c.dataset.k] = c.type === 'checkbox' ? c.checked : c.value; });
+  const b = new Blob([JSON.stringify({items: out}, null, 2)], {type: 'application/json'});
+  const u = URL.createObjectURL(b); const x = document.createElement('a'); x.href = u; x.download = 'listen.json'; x.click();
+  setTimeout(() => URL.revokeObjectURL(u), 1000);
+};
+</script></html>
+"""
+
+
+# ---------------------------------------------------------------- 命令行
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("fingerprint")
+    sub.add_parser("offline")
+    lv = sub.add_parser("live")
+    lv.add_argument("-n", type=int, default=5)
+    lv.add_argument("--out", default="")
+    lv.add_argument("--max-requests", type=int, default=400)
+    lv.add_argument("--tts", action="store_true")
+    lv.add_argument("--listen", type=int, default=0)
+    lv.add_argument("--cases", default="", help="逗号分隔的题号；默认全部")
+    lv.add_argument("--targets", default="voice,comments")
+    cp = sub.add_parser("compare")
+    cp.add_argument("a")
+    cp.add_argument("b")
+    bl = sub.add_parser("baseline")
+    bl.add_argument("run")
+    bl.add_argument("--force", action="store_true")
+    wv = sub.add_parser("waive")
+    wv.add_argument("--by", required=True)
+    wv.add_argument("--reason", required=True)
+    a = ap.parse_args(argv)
+    if a.cmd == "fingerprint":
+        print(fingerprint())
+    elif a.cmd == "offline":
+        r = offline()
+        print(json.dumps(r, ensure_ascii=False, indent=2))
+        return 0 if r["ok"] else 1
+    elif a.cmd == "live":
+        d = live(a.n, a.out, a.max_requests, a.tts, a.listen, [c for c in a.cases.split(",") if c] or None,
+                 tuple(t for t in a.targets.split(",") if t in TARGETS))
+        s = json.load(open(os.path.join(d, "summary.json"), encoding="utf-8"))
+        bad = gate(s)
+        print("过线" if not bad else "没过线：\n  " + "\n  ".join(bad))
+        print(d)
+        return 0 if not bad else 2
+    elif a.cmd == "compare":
+        for k, pa, pb, d in compare(a.a, a.b):
+            print(f"{d:+6.1f}  {pa:5.1f} → {pb:5.1f}  {k}")
+    elif a.cmd == "baseline":
+        b = write_baseline(a.run, a.force)
+        print(json.dumps({k: b[k] for k in ("fingerprint", "status", "gate_failures", "drops_vs_previous", "listen")},
+                         ensure_ascii=False, indent=2))
+    elif a.cmd == "waive":
+        print(json.dumps(waive(a.by, a.reason), ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

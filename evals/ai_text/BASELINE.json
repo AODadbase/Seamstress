@@ -1,0 +1,10 @@
+{
+  "at": "2026-12-21T03:13:39+0000",
+  "fingerprint": "dd5019af7afc",
+  "listen": "未听",
+  "status": "waived",
+  "waiver": {
+    "by": "PM",
+    "reason": "缺密钥：仓库还没有 DEEPSEEK_API_KEY，第一次真跑等 George 加好密钥后补（RULING-ai-eval §6.4）"
+  }
+}

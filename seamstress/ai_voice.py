@@ -32,7 +32,7 @@ import urllib.request
 import wave
 import zlib
 
-from . import atomic, tts, voice_script as VS
+from . import ai_blocklist, ai_numbers, atomic, tts, voice_script as VS
 from .version import APP_VERSION
 
 log = logging.getLogger(__name__)
@@ -57,6 +57,15 @@ AZURE_VOICES_URL = "https://{region}.tts.speech.microsoft.com/cognitiveservices/
 AZURE_FORMAT = "riff-24khz-16bit-mono-pcm"
 DEFAULT_VOICES = {"zh": "zh-CN-YunxiNeural", "en": "en-US-AndrewNeural"}
 ALT_VOICES = {"zh": "zh-CN-XiaoxiaoNeural", "en": "en-US-AvaNeural"}
+# 声音白名单（George 12-20：只用听得懂的声音；PM RULING-ai-eval §6.2）：标准普通话、美式 / 英式英语的 Neural 真人声。
+# 不要方言（辽宁、陕西、四川……）、童声（Xiaoshuang、Xiaoyou、Yunxia）、角色扮演、Multilingual / HD / Dragon。
+# 设置页只列这些（`azure_voices` 和 Azure 区域里实际有的取交集）；存档里选了别的 → 按这门语言的默认声音念（`voice_for`）。
+VOICE_WHITELIST = {
+    "zh": ("zh-CN-YunxiNeural", "zh-CN-XiaoxiaoNeural", "zh-CN-YunjianNeural", "zh-CN-YunyangNeural", "zh-CN-XiaoyiNeural",
+           "zh-CN-XiaochenNeural", "zh-CN-YunfengNeural", "zh-CN-XiaohanNeural"),
+    "en": ("en-US-AndrewNeural", "en-US-AvaNeural", "en-US-BrianNeural", "en-US-EmmaNeural", "en-US-GuyNeural",
+           "en-US-JennyNeural", "en-US-AriaNeural", "en-US-DavisNeural", "en-GB-RyanNeural", "en-GB-SoniaNeural"),
+}
 
 # ---- 时限（秒）：AI 写词 + 配音最多 AI_BUDGET_S（各自 8 s / 10 s 封顶），超了就退回经典版。
 # 这段时间不占播报的 voice.DEADLINE_S：台词和声音都好了以后，播报（错峰、连网关、进频道、念完）才开始计 DEADLINE_S（QA M2）。
@@ -126,13 +135,24 @@ def tts_ready(s: dict) -> bool:
     return bool(s.get("az_key") and s.get("region"))
 
 
+def allowed_voice(voice_id: str) -> bool:
+    """在不在声音白名单里（哪门语言都算）。"""
+    return any(voice_id in vs for vs in VOICE_WHITELIST.values())
+
+
 def voice_for(s: dict, lang: str) -> str:
-    """Azure 声音：设置里选的（和台词同一语言）→ 否则这门语言的默认声音。"""
+    """Azure 声音：设置里选的（和台词同一语言、而且在白名单里）→ 否则这门语言的默认声音。"""
     lg = "zh" if str(lang).startswith("zh") else "en"
     v = s.get("voice") or ""
-    if v and tts.lang_group(v[:5]) == lg:
+    if v and tts.lang_group(v[:5]) == lg and v in VOICE_WHITELIST[lg]:
         return v
     return DEFAULT_VOICES[lg]
+
+
+def voice_replaced(s: dict) -> bool:
+    """存档里选了白名单外的声音（会按默认声音念）：设置页那一行提示一句。"""
+    v = s.get("voice") or ""
+    return bool(v) and not allowed_voice(v)
 
 
 # ---------------------------------------------------------------- HTTP（标准库；测试替换 `transport`）
@@ -273,14 +293,14 @@ def azure_voices(s: dict, deadline: float | None = None) -> list:
         out = []
         for r in rows if isinstance(rows, list) else []:
             sid, loc = str(r.get("ShortName") or ""), str(r.get("Locale") or "")
-            if not VOICE_RE.match(sid) or tts.lang_group(loc) not in ("zh", "en"):
+            if not VOICE_RE.match(sid) or tts.lang_group(loc) not in ("zh", "en") or not allowed_voice(sid):
                 continue
             out.append({"id": sid, "name": str(r.get("LocalName") or r.get("DisplayName") or sid), "lang": loc,
                         "gender": str(r.get("Gender") or "")})
     except (ValueError, AttributeError):
         raise AIError("bad_output", "voices_bad_json") from None
-    order = {DEFAULT_VOICES["zh"]: 0, ALT_VOICES["zh"]: 1, DEFAULT_VOICES["en"]: 2, ALT_VOICES["en"]: 3}
-    out.sort(key=lambda v: (order.get(v["id"], 9), tts.lang_group(v["lang"]) != "zh", v["lang"], v["id"]))
+    order = {v: i for i, v in enumerate(VOICE_WHITELIST["zh"] + VOICE_WHITELIST["en"])}       # 白名单里的先后：默认、备选在前
+    out.sort(key=lambda v: (order.get(v["id"], 99), v["id"]))
     return out
 
 
@@ -834,6 +854,7 @@ def facts(rep, lang: str) -> list:
         c = str(((rep.comments or {}).get(lg) or {}).get(p.key) or "").strip()
         call = VS.speakable(getattr(p, "name", ""), champ, lg) or champ or ("这位队友" if lg == "zh" else "a teammate")
         out.append({"call": call, "champ": champ, "kda": f"{p.kills}/{p.deaths}/{p.assists}", "tone": tone_of(rep, p),
+                    "k": int(p.kills or 0), "d": int(p.deaths or 0), "a": int(p.assists or 0),
                     "title": "" if VS.has_score_words(t) else t, "good": good, "weak": weak,
                     "line": "" if VS.has_score_words(c) else c, "mvp": bool(getattr(p, "mvp", False))})
     return out
@@ -915,9 +936,9 @@ TEST_PROMPT = {"zh": ("你是英雄联盟赛后语音解说。只输出一句不
 _MD_RE = re.compile(r"(^#|\n#|^\s*[-*•]\s|\n\s*[-*•]\s|^\s*\d+[.)、]\s|\n\s*\d+[.)、]\s|\[[^\]]*\]\(|<[^>]+>|\|)")
 _EMPH_RE = re.compile(r"\*\*|__|`")                  # 加粗 / 代码标记：去掉就能念（QA m6）；列表、标题、链接才整段不要
 _CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")   # 控制字符会让 SSML 不合法（QA m3）
-# 兜底的极少数侮辱性词（提示词里已经不许；模型还是写了 → 这段不要，QA m5）
-_BLOCK_ZH = ("支那", "黑鬼", "尼哥", "傻逼", "煞笔", "死妈")
-_BLOCK_EN = re.compile(r"\b(nigg(?:er|a)s?|faggots?|fags?|retards?|chinks?|trann(?:y|ies))\b", re.I)
+# 兜底的敏感词（提示词里已经不许；模型还是写了 → 这段不要，QA m5）：和 AI 短评共用 `ai_blocklist`
+_BLOCK_ZH = ai_blocklist.ZH
+_BLOCK_EN = ai_blocklist.EN
 _CJK_RE = re.compile(r"[㐀-鿿豈-﫿]")
 _SENT_RE = {"zh": re.compile(r"[^。！？!?…]+[。！？!?…]+[”’]?"), "en": re.compile(r"[^.!?]+[.!?]+[\"']?")}
 
@@ -947,12 +968,19 @@ def rollcall(text, lang: str, names=()) -> bool:
     return hit >= ROLLCALL_SHARE * len(sents)
 
 
-def clean(text, lang: str, budget_s: float = VS.MAX_S, profile: str = "", cut: bool = False, card=(), names=()) -> str:
+def stat_players(rows: list) -> list:
+    """`facts()` 的每一行 → 数字核对用的 `ai_numbers.Player`（名字 + 英雄 + 击杀 / 死亡 / 助攻）。"""
+    return [ai_numbers.player((r.get("call"), r.get("champ")), r.get("k"), r.get("d"), r.get("a")) for r in rows]
+
+
+def clean(text, lang: str, budget_s: float = VS.MAX_S, profile: str = "", cut: bool = False, card=(), names=(),
+          stats=None) -> str:
     """模型的输出 → 能念的台词；不合格抛 AIError("bad_output")：
     纯文本（不许列表 / 标题 / 链接 / 标签；加粗记号去掉）、去掉 emoji 和控制字符、语言对得上、不碰评分类的词、没有 AI 腔（`ai_ese`）、
     合这个模式的规矩（profile = sr / aram / arena，和句子池同一套 `mode_ok`）、念得完（超了在句末截，截不出来就不要）。
     card = 卡片上每个人那句短评：原样念了两句以上 → 不要（text_parrot）；names = 每个人的名字 / 英雄：点名册 → 不要（text_rollcall）。
-    cut = 模型写到一半被截断：只留完整的句子。"""
+    cut = 模型写到一半被截断：只留完整的句子。
+    stats = 这局每个人的 `ai_numbers.Player`：念到的击杀 / 死亡 / 助攻对不上数据 → 不要（text_numbers）；None = 不核对（测试接通那一句）。"""
     from . import commentary as C
     lg = "zh" if lang == "zh" else "en"
     s = _CTRL_RE.sub("", str(text or "")).strip()
@@ -968,8 +996,10 @@ def clean(text, lang: str, budget_s: float = VS.MAX_S, profile: str = "", cut: b
         raise AIError("bad_output", "text_empty")
     if VS.has_score_words(s):
         raise AIError("bad_output", "text_score_words")
-    if any(w in s for w in _BLOCK_ZH) or _BLOCK_EN.search(s):
+    if ai_blocklist.hit(s):
         raise AIError("bad_output", "text_tone")
+    if stats is not None and ai_numbers.check(s, lg, stats):
+        raise AIError("bad_output", "text_numbers")
     if ai_ese(s):
         raise AIError("bad_output", "text_ai_ese")
     if parrot(s, card) >= 2:
@@ -1024,7 +1054,7 @@ def ai_script(rep, lang: str, s: dict, budget_s: float = VS.TARGET_S, deadline: 
         on_tokens(r["tok_in"], r["tok_out"])
     rows = facts(rep, lg)
     text = clean(r["text"], lg, VS.MAX_S, profile=_profile(rep), cut=r.get("cut", False), card=[x["line"] for x in rows],
-                 names=[x["call"] for x in rows] + [x["champ"] for x in rows])
+                 names=[x["call"] for x in rows] + [x["champ"] for x in rows], stats=stat_players(rows))
     return {"lang": lg, "text": text, "parts": [("ai", text)], "est": round(VS.estimate(text, lg), 2),
             "ids": {HIST_KEY: opener(text)}, "skip": "", "ai": True}
 
@@ -1041,6 +1071,8 @@ def ai_test_text(lang: str, s: dict, deadline: float | None = None, on_tokens=No
 def ai_clip(text: str, lang: str, s: dict, volume: float = 1.0, deadline: float | None = None, on_chars=None):
     """Azure 念 → tts.Clip（48 kHz 双声道）。念出来超过 MAX_S → 语速加快再合成一次；还超 → AIError。"""
     vid = voice_for(s, lang)
+    if not allowed_voice(vid):                      # voice_for 保证不会走到；改坏了宁可不念也不用白名单外的声音
+        raise AIError("bad_output", "tts_voice_not_allowed")
     voice = tts.Voice(vid, vid, "-".join(vid.split("-")[:2]), "azure")
     wav = azure_tts(s, text, vid, deadline)
     if on_chars is not None:

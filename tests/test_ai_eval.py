@@ -1,0 +1,297 @@
+"""AI 文案评测框架（evals/ai_text + tools/ai_eval.py）的离线部分：CI 每次都跑，不连网。
+
+- 题库：每题造出来的局满足它的期望（模拟器一改先红）；同一题两次造出来一样。
+- 已知坏句（evals/ai_text/known_bad.json）：每一条都被拦下，而且是被它那一类的检查拦下；每类至少 5 条（短评 3 类除外）。
+- 回放：记下的输出判出来和记的一样；线上放行的没有事故。
+- 敏感词表：句子池、两套示范、105 个名人堂称号、全部播报称号、全部成就名和说明，0 误伤（PM 必须补 2）。
+- 声音白名单：名单本身合规；设置里选了白名单外的声音 → 用默认声音、设置页提示；声音列表只列白名单。
+- 跑分脚本：过线判断、对比、人工听页面、BASELINE 写入的逻辑（假的跑分结果，不连网）。
+"""
+from __future__ import annotations
+
+import collections
+import json
+import os
+import sys
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from evals.ai_text import cases as K, checks as CK  # noqa: E402
+from seamstress import ai_blocklist as BL, ai_voice as AI, commentary as C  # noqa: E402
+from tools import ai_eval as E  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _no_history():
+    C.set_history(None)
+    yield
+    C.set_history(None)
+
+
+# ---------------------------------------------------------------- 题库
+@pytest.mark.parametrize("lang", ["zh", "en"])
+@pytest.mark.parametrize("case", K.ids())
+def test_case_meets_its_expectation(case, lang):
+    rep = K.build(case, lang)
+    assert K.check_case(case, rep) == []
+    rows = AI.facts(rep, lang)
+    assert rows and all(r["champ"] or r["call"] for r in rows)
+
+
+def test_cases_are_deterministic():
+    for case in ("blowout_win", "arena_early_out", "long_names"):
+        a, b = K.build(case, "zh"), K.build(case, "zh")
+        assert AI.prompt(a, "zh") == AI.prompt(b, "zh")
+
+
+def test_case_ids_are_unique_and_cover_the_agreed_scenarios():
+    ids = K.ids()
+    assert len(ids) == len(set(ids)) >= 12
+    for must in ("blowout_win", "stomped_loss", "arena_early_out", "missing_data"):      # George 12-21 点名的四类
+        assert must in ids
+
+
+# ---------------------------------------------------------------- 已知坏句 / 回放
+def test_known_bad_lines_are_all_caught_by_the_right_check():
+    r = E.offline()
+    assert r["known_bad_missed"] == [], r["known_bad_missed"]
+    assert r["hard_incidents"] == []
+    assert r["replay_changed"] == []
+
+
+def test_known_bad_has_enough_of_each_kind():
+    n = collections.Counter(row["cat"] for row in E.load_known_bad())
+    for cat in ("numbers", "too_long", "blocklist", "score_words", "rollcall", "copied", "markdown", "lang", "mode", "ai_ese"):
+        assert n[cat] >= 5, cat
+    assert n["afk_named"] >= 3
+    assert n["c-numbers"] >= 5
+
+
+def test_known_bad_is_mutation_sensitive(monkeypatch):
+    """变异检查：把数字核对关掉，数字类的坏句必须漏（证明它们真的是靠数字核对拦下的）。"""
+    from seamstress import ai_numbers as N
+    monkeypatch.setattr(N, "check", lambda *a, **k: [])
+    missed = {m["id"] for m in E.offline()["known_bad_missed"]}
+    nums = {row["id"] for row in E.load_known_bad() if row["cat"] in ("numbers", "c-numbers")}
+    assert nums <= missed
+
+
+def test_blocklist_mutation(monkeypatch):
+    monkeypatch.setattr(BL, "hit", lambda text: "")
+    missed = {m["id"] for m in E.offline()["known_bad_missed"]}
+    assert {row["id"] for row in E.load_known_bad() if row["cat"] in ("blocklist", "c-blocklist")} <= missed
+
+
+def test_handwritten_replay_lines_pass():
+    rows = [r for r in E.load_replay() if r.get("source") == "handwritten"]
+    assert len(rows) >= 5
+    for r in rows:
+        assert E.judge(r)["verdict"] == "ok", r["id"]
+
+
+def test_afk_teammate_named_is_flagged_but_others_are_not():
+    rep = E.rep_of("afk_teammate", "zh")
+    ok = CK.voice(rep, "zh", "四打五照样赢。金克丝扛着输出，锤石八个头，盲僧梦游，亚索蹭车。")
+    assert ok["verdict"] == "ok" and "afk_named" not in ok["flags"]
+    bad = CK.voice(rep, "zh", "四打五照样赢。墨菲特全程不在，金克丝扛着输出，锤石八个头，盲僧梦游，亚索蹭车。")
+    assert "afk_named" in bad["flags"]
+
+
+# ---------------------------------------------------------------- 敏感词表 0 误伤
+def _walk(o):
+    if isinstance(o, str):
+        yield o
+    elif isinstance(o, dict):
+        for v in o.values():
+            yield from _walk(v)
+    elif isinstance(o, (list, tuple)):
+        for v in o:
+            yield from _walk(v)
+
+
+def test_blocklist_never_hits_our_own_text():
+    from seamstress import achgen, broadcast as B, fame_catalog as F
+    texts = []
+    for fn in ("commentary_pool.json", "team_roast.json", "roast_titles.json", "voice_lines.json"):
+        with open(os.path.join(ROOT, "seamstress", fn), encoding="utf-8") as f:
+            texts += list(_walk(json.load(f)))
+    texts += list(_walk([AI.FLOW_EXAMPLE, AI.FLOW_BAD, AI.STYLE, AI._CONTRAST_SETS, AI._CONTRAST_TAIL]))
+    assert len(F.TITLES) == 105
+    texts += [x for t in F.TITLES for x in (t[1], t[2])]
+    texts += [x for t in B.BY_ID.values() for x in (t.zh, t.en, t.dzh, t.den)]
+    for e in achgen.Catalog().entries:
+        texts += [e.get(k, "") for k in ("zh", "en", "dzh", "den")]
+    assert len(texts) > 5000
+    hits = [(t, BL.hit(t)) for t in texts if BL.hit(t)]
+    assert hits == []
+
+
+@pytest.mark.parametrize("w", ["菜", "坑", "送", "白给", "送温暖", "提款机", "下饭", "梦游", "挂机", "单机", "inting", "gapped", "diff"])
+def test_normal_game_words_are_not_blocked(w):
+    assert BL.hit(f"这局{w}得厉害 {w}") == ""
+
+
+@pytest.mark.parametrize("t", ["你个傻逼", "智障操作", "去死吧", "小日本", "what a retard", "kill yourself", "KYS", "娘炮"])
+def test_blocklist_hits(t):
+    assert BL.hit(t)
+
+
+# ---------------------------------------------------------------- 声音白名单
+def test_whitelist_shape():
+    for lg, vs in AI.VOICE_WHITELIST.items():
+        assert 6 <= len(vs) <= 10
+        assert AI.DEFAULT_VOICES[lg] in vs and AI.ALT_VOICES[lg] in vs
+        for v in vs:
+            assert AI.VOICE_RE.match(v)
+            assert v.endswith("Neural") and "Multilingual" not in v and "HD" not in v and "Dragon" not in v
+            loc = v[:5]
+            assert loc in (("zh-CN",) if lg == "zh" else ("en-US", "en-GB"))
+            assert v.count("-") == 2                       # zh-CN-liaoning-XiaobeiNeural 这类方言多一段
+
+
+@pytest.mark.parametrize("chosen,lang,want", [
+    ("zh-CN-YunjianNeural", "zh", "zh-CN-YunjianNeural"),
+    ("zh-CN-XiaoshuangNeural", "zh", AI.DEFAULT_VOICES["zh"]),           # 童声
+    ("zh-CN-liaoning-XiaobeiNeural", "zh", AI.DEFAULT_VOICES["zh"]),     # 方言
+    ("en-US-AndrewMultilingualNeural", "en", AI.DEFAULT_VOICES["en"]),
+    ("en-GB-RyanNeural", "en", "en-GB-RyanNeural"),
+    ("en-GB-RyanNeural", "zh", AI.DEFAULT_VOICES["zh"]),                 # 另一门语言
+    ("", "en", AI.DEFAULT_VOICES["en"]),
+])
+def test_voice_for_only_uses_the_whitelist(chosen, lang, want):
+    s = AI.settings({"ai_azure_voice": chosen})
+    assert AI.voice_for(s, lang) == want
+    assert CK.voice_allowed(AI.voice_for(s, lang), lang)
+
+
+def test_voice_replaced_flag():
+    assert AI.voice_replaced(AI.settings({"ai_azure_voice": "zh-CN-XiaoshuangNeural"}))
+    assert not AI.voice_replaced(AI.settings({"ai_azure_voice": "zh-CN-YunjianNeural"}))
+    assert not AI.voice_replaced(AI.settings({}))
+
+
+def test_voices_list_is_filtered(monkeypatch):
+    rows = [{"ShortName": v, "LocalName": v, "Locale": v[:5], "Gender": "Male"} for v in (
+        "zh-CN-YunxiNeural", "zh-CN-XiaoshuangNeural", "zh-CN-liaoning-XiaobeiNeural", "en-US-AndrewMultilingualNeural",
+        "en-US-AvaNeural", "ja-JP-NanamiNeural", "en-GB-SoniaNeural")]
+    monkeypatch.setattr(AI, "transport", lambda *a: (200, json.dumps(rows).encode()))
+    s = AI.settings({"ai_azure_key": "k" * 32, "ai_azure_region": "eastasia"})
+    assert [v["id"] for v in AI.azure_voices(s)] == ["zh-CN-YunxiNeural", "en-US-AvaNeural", "en-GB-SoniaNeural"]
+
+
+def test_ai_clip_refuses_a_voice_outside_the_whitelist(monkeypatch):
+    monkeypatch.setattr(AI, "voice_for", lambda s, lang: "zh-CN-XiaoshuangNeural")
+    s = AI.settings({"ai_azure_key": "k" * 32, "ai_azure_region": "eastasia"})
+    with pytest.raises(AI.AIError) as e:
+        AI.ai_clip("测试一下。", "zh", s)
+    assert e.value.detail == "tts_voice_not_allowed"
+
+
+def test_settings_page_strings_exist_in_every_language():
+    src = open(os.path.join(ROOT, "seamstress", "ui", "i18n.js"), encoding="utf-8").read()
+    assert src.count("vc_ai_voice_replaced:") == 5
+    html = open(os.path.join(ROOT, "seamstress", "ui", "index.html"), encoding="utf-8").read()
+    assert "voice_replaced" in html and "list.unshift([cur, cur" not in html
+
+
+# ---------------------------------------------------------------- 跑分脚本（假的结果，不连网）
+def _summary(voice_ok=95, n=100, hard=(), fp=None):
+    rec = []
+    for i in range(n):
+        v = "ok" if i < voice_ok else "text_numbers"
+        rec.append({"id": f"blowout_win|zh|voice|{i}", "case": "blowout_win", "lang": "zh", "target": "voice",
+                    "result": {"verdict": v, "flags": ["numbers"] if f"blowout_win|zh|voice|{i}" in hard else [], "final": "赢了。" if v == "ok" else ""},
+                    "tok_in": 1000, "tok_out": 100, "ms": 900 + i})
+    return E.summarize(rec, fp or E.fingerprint(), "deepseek-flash")
+
+
+def test_gate_passes_and_fails():
+    assert E.gate(_summary(95)) == []
+    assert E.gate(_summary(80))                                   # 退回率 20% > 15%
+    assert E.gate(_summary(100, hard=("blowout_win|zh|voice|3",)))  # 一条事故就不过
+
+
+def test_baseline_roundtrip_and_drop_report(tmp_path, monkeypatch):
+    monkeypatch.setattr(E, "BASELINE", str(tmp_path / "BASELINE.json"))
+    for name, ok in (("a", 100), ("b", 88)):
+        d = tmp_path / name
+        d.mkdir()
+        (d / "summary.json").write_text(json.dumps(_summary(ok), ensure_ascii=False), encoding="utf-8")
+    b = E.write_baseline(str(tmp_path / "a"))
+    assert b["status"] == "passed" and b["listen"] == "未听"
+    b = E.write_baseline(str(tmp_path / "b"))
+    assert b["drops_vs_previous"] and b["drops_vs_previous"][0]["pp"] == -12.0
+    rows = E.compare(str(tmp_path / "a"), str(tmp_path / "b"))
+    assert rows[0][3] == -12.0
+
+
+def test_baseline_refuses_a_stale_fingerprint(tmp_path, monkeypatch):
+    monkeypatch.setattr(E, "BASELINE", str(tmp_path / "BASELINE.json"))
+    (tmp_path / "summary.json").write_text(json.dumps(_summary(100, fp="000000000000")), encoding="utf-8")
+    with pytest.raises(SystemExit):
+        E.write_baseline(str(tmp_path))
+
+
+def test_live_refuses_without_a_key(monkeypatch):
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    with pytest.raises(SystemExit) as e:
+        E.live(1, "", 10, False, 0)
+    assert "缺 DEEPSEEK_API_KEY" in str(e.value)
+
+
+def test_live_respects_the_request_cap(monkeypatch):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-" + "x" * 30)
+    monkeypatch.setattr(AI, "transport", lambda *a: pytest.fail("不该发请求"))
+    with pytest.raises(SystemExit) as e:
+        E.live(5, "", 10, False, 0)
+    assert "超过上限" in str(e.value)
+
+
+def test_live_end_to_end_with_a_fake_model(tmp_path, monkeypatch):
+    """假的 DeepSeek：语音回一段手写的好台词，短评回一份 JSON；跑完有 records、summary、listen 页面，密钥不落盘。"""
+    key = "sk-" + "SECRET" * 6
+    monkeypatch.setenv("DEEPSEEK_API_KEY", key)
+    good = {r["case"] + r["lang"]: r["text"] for r in E.load_replay() if r["target"] == "voice"}
+
+    def fake(method, url, headers, body, timeout):
+        req = json.loads(body.decode("utf-8"))
+        user = req["messages"][1]["content"]
+        if req.get("response_format"):
+            text = json.dumps({"p1": {"zh": "敲不动，铁打的", "en": "Never cracked."}}, ensure_ascii=False)
+        else:
+            text = good["blowout_winzh"] if "模式" in user else good["blowout_winen"]
+        return 200, json.dumps({"choices": [{"message": {"content": text}, "finish_reason": "stop"}],
+                                "usage": {"prompt_tokens": 1000, "completion_tokens": 120}}).encode("utf-8")
+    monkeypatch.setattr(AI, "transport", fake)
+    out = E.live(1, str(tmp_path / "run"), 10, False, 0, cases=["blowout_win"])
+    recs = [json.loads(x) for x in open(os.path.join(out, "records.jsonl"), encoding="utf-8")]
+    assert len(recs) == 3                                   # 语音中英 + 短评一次
+    s = json.load(open(os.path.join(out, "summary.json"), encoding="utf-8"))
+    assert s["totals"]["voice"]["ok"] == 2 and s["fingerprint"] == E.fingerprint()
+    for fn in os.listdir(out):
+        assert key not in open(os.path.join(out, fn), encoding="utf-8", errors="ignore").read()
+
+
+def test_listen_page_is_built(tmp_path):
+    recs = []
+    for r in E.load_replay():
+        if r["target"] != "voice":
+            continue
+        res = E.judge(r)
+        recs.append({**r, "result": res, "tts": {"wav": "audio/x.wav", "voice": "zh-CN-YunxiNeural", "seconds": 15.0}})
+    path = E.write_listen(recs, str(tmp_path), 4)
+    html = open(path, encoding="utf-8").read()
+    assert "listen.json" in html and html.count('"wav"') == 4 and "</script>" in html
+
+
+def test_fingerprint_is_stable_and_sensitive(monkeypatch):
+    a = E.fingerprint()
+    assert a == E.fingerprint() and len(a) == 12
+    monkeypatch.setattr(AI, "TEMPERATURE", AI.TEMPERATURE + 0.1)
+    assert E.fingerprint() != a
+    monkeypatch.undo()
+    monkeypatch.setitem(AI.PERSONA, "zh", AI.PERSONA["zh"] + "。")
+    assert E.fingerprint() != a

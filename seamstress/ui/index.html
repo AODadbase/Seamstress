@@ -2867,11 +2867,13 @@ function voiceCard(g, card, row, sec) {
     const lang = st && st.lang === 'en' ? 'en' : (st ? 'zh' : (LANG === 'zh' ? 'zh' : 'en'));
     let list = (aiVoices || []).filter(v => String(v.lang || '').toLowerCase().startsWith(lang)).map(v => [v.id, v.name || v.id, v.gender, v.lang]);
     if (!list.length) list = AI_VOICE_DEFAULTS[lang].map(([id, n, gd]) => [id, n, gd, id.slice(0, 5)]);
-    const cur = g.ai_azure_voice || (a && a.voice) || list[0][0];
-    if (!list.some(v => v[0] === cur)) list.unshift([cur, cur, '', '']);
+    // 声音白名单（ai_voice.VOICE_WHITELIST）：存档里的声音不在列表里（白名单外 / 另一门语言）就不列它，显示实际会用的那个
+    const saved = g.ai_azure_voice || '';
+    let cur = list.some(v => v[0] === saved) ? saved : ((a && a.voice) || list[0][0]);
+    if (!list.some(v => v[0] === cur)) cur = list[0][0];
     av.innerHTML = '';
     list.forEach(([id, n, gd, l]) => { const o = el('option', null, [n, gName(gd), l].filter(Boolean).join(' · ')); o.value = id; o.selected = id === cur; av.append(o); });
-    avNote.textContent = aiVoicesErr ? t('vc_ai_voices_bad', {x: aiErr(aiVoicesErr)}) : '';
+    avNote.textContent = aiVoicesErr ? t('vc_ai_voices_bad', {x: aiErr(aiVoicesErr)}) : (a && a.voice_replaced ? t('vc_ai_voice_replaced') : '');
   }
   [['classic', t('vc_mode_classic')], ['ai', t('vc_mode_ai')]].forEach(([m, label]) => {
     const b = el('button', null, label); b.type = 'button'; b.dataset.m = m; b.setAttribute('role', 'radio');
