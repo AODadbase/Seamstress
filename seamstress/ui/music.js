@@ -284,10 +284,10 @@ function waveSettle() {
   if (!el || !WV.n || !WV.h || !S.playing) return;
   const seq = ++WV.settleSeq;
   if (lvl() !== 'full' || el.root.hidden || !waveFit()) { WV.settling = false; WV.stillKey = ''; waveStill(true); return; }
-  const from = Float32Array.from(WV.h), to = Float32Array.from(from, (_, i) => waveCalm(i));
+  const hs = WV.h, from = Float32Array.from(hs), to = Float32Array.from(from, (_, i) => waveCalm(i));
   WV.settling = true; WV.last = null;
   MO.tween(D.seam, k => {
-    if (seq !== WV.settleSeq || !S.paused) return;
+    if (seq !== WV.settleSeq || !S.paused || WV.h !== hs) return;      // 作废 / 继续了 / 换歌重新播种了：不再写
     for (let i = 0; i < WV.n && i < from.length; i++) WV.h[i] = from[i] + (to[i] - from[i]) * k;
     waveDraw('keep');
   }, E.out).then(() => { if (seq === WV.settleSeq) { WV.settling = false; WV.stillKey = ''; waveStill(); } });
@@ -850,6 +850,7 @@ function onState(s) {
   if (changed && prev) { const c = document.getElementById('card-' + prev); if (c) c.style.removeProperty('--glow-x'); S.glow = NaN; }
   if (changed && S.playing && typeof W.markPlaying === 'function') W.markPlaying(S.playing);   // PM 裁定 B：高亮先换（轮询里已经换好时什么都不做）
   if (S.paused && !wasPaused && !changed && S.built && S.seen) waveSettle();      // 别处暂停（轮询才知道）也落定
+  else if (WV.settling && (changed || !S.paused)) settleCancel();                // 换场景 / 别处继续：这一轮落定作废
   render();
   if (changed && S.playing && prev && S.built && S.seen) handoff(prev, S.playing);        // 从收起态出来不接棒：整条展开本身就是进场
   else if (!changed && S.playing && S.built && S.seen && S.prevTitle && el && S.prevTitle !== el.title.textContent) handoff(prev, S.playing, false);   // R-007 PR C：同场景换歌
@@ -858,6 +859,14 @@ function onState(s) {
 // 卡片重画之后（loadMoments）：光斑位置补一次
 // 播放条 / 键盘按下暂停（index.html stopMusic）：不等轮询，立刻落定音浪
 function pauseNow() { if (!S.playing || S.paused) return; S.paused = true; waveSettle(); }
+// 按下继续：落定作废，音浪从当前高度立刻接着跳（不等轮询；下一帧 tick 就是活的）
+function settleCancel() { WV.settleSeq++; WV.settling = false; WV.stillKey = ''; }
+function resumeNow() {
+  if (!S.playing || !S.paused) return;
+  S.paused = false; settleCancel();
+  // rAF 第一帧来之前，轮询的 render() 会补一帧：给它一个"活的"起点（从当前高度推一步），别先跳回定格频谱
+  WV.last = {t: performance.now() / 1000, energy: 0, beat: 0}; WV.t = NaN;
+}
 function onCards() { S.glow = NaN; if (S.playing) paintProgress(true); else render(); ambWatch(); }
 // R-007 PR C（V4.1 §2.2）：本局时间轴当前节点（最后一段 = 正在放的场景）呼吸。节点外一圈 1px 线框（.ms-br），每 --d-breath 一次：
 //   full = 从 .5 倍扩到 1.6 倍同时淡出（前 70%，--ease-out），后 30% 不显示；lite / off / 暂停 / 停 / 看不见 = 不显示、静止
@@ -1196,5 +1205,5 @@ NARROW.addEventListener('change', () => {
 build(); render();
 
 W.MUSIC = {onState, onCards, tick, _AMB: AMB, _linkRoute: linkRoute, ambPoke, beatEls: () => (el && S.playing ? [el.nd] : []), gsKey, gsLabel, GS, _S: S, _WV: WV,
-  volSync: v => volSet(v, 'settings'), volValue: () => (volFromSet(), V.cur()), volFlush, volTake, volMute, _V: V, gameOpen, pauseNow};
+  volSync: v => volSet(v, 'settings'), volValue: () => (volFromSet(), V.cur()), volFlush, volTake, volMute, _V: V, gameOpen, pauseNow, resumeNow};
 }
