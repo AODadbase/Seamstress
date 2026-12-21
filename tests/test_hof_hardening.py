@@ -43,6 +43,9 @@ def _restore():
     old = (RD.ENABLED, RD.OWN_ROW, dict(RD.OWN_ROW_BY_TITLE))
     keep = core.KEEP.set(False)
     yield
+    # 雷达状态帧缓存（charts._RADAR_CACHE，180 s）：量法自检里换掉了 _Type.draw 出的卡会把「字挪过」的雷达帧留在缓存里，
+    # 之后 180 s 内同一队同一组数据的卡直接拿它——故障注入那几条比动图字节时，参照和结果一张命中一张没命中就对不上
+    charts._RADAR_CACHE.clear()
     RD.ENABLED, RD.OWN_ROW = old[0], old[1]
     RD.OWN_ROW_BY_TITLE.clear()
     RD.OWN_ROW_BY_TITLE.update(old[2])
