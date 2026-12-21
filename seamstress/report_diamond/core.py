@@ -7,12 +7,15 @@ import bisect
 import contextlib
 import contextvars
 import dataclasses
+import logging
 import math
 import threading
 from typing import Callable
 
 from .. import charts, title_visual as V
 from .. import report_skin as RS
+
+log = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------- 开关（PM 12-19：钻石画布不得早于宗师上线）
 # 钻石四层（胶囊母题、行装饰、画布、标志性瞬间）和铂金基座的两件新东西（胶囊冲孔、左页边的家族边带）全部读这一个开关。
@@ -839,35 +842,63 @@ def row_ink(cv, slot: dict, px: tuple):
     return m
 
 
+def dilate(m, r: int):
+    """L 遮罩按切比雪夫距离往外长 r 像素：逐像素等于 m.filter(ImageFilter.MaxFilter(2 * r + 1))（那个滤波在图边按边上的
+    像素补齐，等于只在图里取窗口里的最大值；这里先横后竖各取一次窗口最大值，窗口出图的部分补 0，不改变最大值）。
+    13×13 的 MaxFilter 在约 900×60 px 的一块上要 13 ms，这样不到 1 ms（审查 PR 120 加固第 1 条：cm_drop 不用让位时也要约 50 ms）。"""
+    from PIL import Image, ImageChops
+    w, h = m.size
+    for horiz in (True, False):
+        out = m
+        for d in range(1, r + 1):
+            for s in (d, -d):
+                sh = Image.new("L", (w, h), 0)
+                sh.paste(m, (s, 0) if horiz else (0, s))
+                out = ImageChops.lighter(out, sh)
+        m = out
+    return m
+
+
 def cm_drop(cv, slot: dict, box: tuple, paint: Callable, most: float = CM_MOST) -> float:
     """评分条一带的一件东西要往下让多少（u），才离这一行的字 ≥ CM_CLEAR。paint(img, origin, dy) = 把它往下挪 dy 画到 img 上
     （img 的左上角在卡上的 origin，u）；box（u）要包住它和它上面那一截字。先在 box 这一小块的拷贝上试画（画布不动）：
     够远 → 0.0（调用方照原位置画，和原来逐字节相同）；不够 → 按整像素往下让到够为止；让到 most 也不够（挨着的字在它
     下面）→ 0.0，不挪。"""
-    from PIL import ImageChops, ImageFilter
+    from PIL import ImageChops
     px = box_px(cv, box)
     ink = row_ink(cv, slot, px)
     if ink is None:
         return 0.0
     text = ink.point(lambda v: 255 if v > 40 else 0)
-    if not text.getbbox():
+    tb = text.getbbox()
+    if not tb:
         return 0.0
     k = cv.k
     r = max(1, round(CM_CLEAR * k))
-    near = text.filter(ImageFilter.MaxFilter(2 * r + 1))
+    reach = (tb[0] - r, tb[1] - r, tb[2] + r, tb[3] + r)      # 字的墨迹往外长 r 以后最多到哪（外面「离字 < 1u」一定是空的）
+    near = []                                                   # 「离字 < 1u」的遮罩：真碰到可能相交时才算一次
     base = cv.img.crop(px)
+    base_rgb = base.convert("RGB")
     origin = (px[0] / k, px[1] / k)
 
     def hit(dy: float) -> bool:
         im = base.copy()
         paint(im, origin, dy)
-        orn = ImageChops.difference(im.convert("RGB"), base.convert("RGB")).convert("L").point(lambda v: 255 if v > 2 else 0)
-        return ImageChops.multiply(orn, near).getbbox() is not None
+        orn = ImageChops.difference(im.convert("RGB"), base_rgb).convert("L").point(lambda v: 255 if v > 2 else 0)
+        ob = orn.getbbox()
+        if not ob or ob[0] >= reach[2] or ob[2] <= reach[0] or ob[1] >= reach[3] or ob[3] <= reach[1]:
+            return False                                        # 装饰和字隔得比 1u 远：不用量
+        if not near:
+            near.append(dilate(text, r))
+        return ImageChops.multiply(orn, near[0]).getbbox() is not None
     if not hit(0.0):
         return 0.0
     for n in range(1, math.floor(most * k) + 1):
         if not hit(n / k):
             return n / k
+    if not getattr(cv, "cm_gave_up", False):                  # 让到底还碰：挨着的字在它下面（短评池里没有这种字），原地不动。
+        cv.cm_gave_up = True                                    # 每张卡记一次，以后池子里加了文案出问题看得出来（审查建议第 4 条）
+        log.info("行装饰让到 %.1fu 仍离这一行的字不到 %.0fu（第 %s 名那一行），原地不动", most, CM_CLEAR, slot["row"].get("rank"))
     return 0.0
 
 
