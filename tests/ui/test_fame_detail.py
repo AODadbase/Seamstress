@@ -611,8 +611,13 @@ def test_list_order_stable_across_equip_unequip_and_unlock(env):
         P.js("s => { FAME.setMode('page', {instant: true}); FAME._x.setSeg(s); }", seg)
         grid0[seg] = P.js(GRID_ORDER)
     # 解锁一个新称号（后端多给一份成就 → fame_view 刷新）：它带线结，但别的卡顺序不变
-    newly = next(c["id"] for c in save.view()["catalog"] if not c["owned"] and not c["unlocked"]
-                 and all(FC.parse(x)["kind"] in ("ach", "any") for x in FC.BY_ID[c["id"]]["req"]))
+    cat0 = save.view()["catalog"]
+    buyable = [c["id"] for c in cat0 if c["unlocked"] and not c["owned"]]
+    tier = lambda i: FC.BY_ID[i].get("tier")
+    # 挑一个解锁后会落进「可购买」、而且同档前面已经有可购买的称号的：「新」要是上浮，一定看得出来
+    newly = next(c["id"] for c in reversed(cat0) if not c["owned"] and not c["unlocked"]
+                 and all(FC.parse(x)["kind"] in ("ach", "any") for x in FC.BY_ID[c["id"]]["req"])
+                 and any(tier(b) == tier(c["id"]) and FC.IDS.index(b) < FC.IDS.index(c["id"]) for b in buyable))
     for cond in FC.BY_ID[newly]["req"]:
         q = FC.parse(cond)
         for it in (q["items"] if q["kind"] == "any" else [q]):
@@ -628,6 +633,12 @@ def test_list_order_stable_across_equip_unequip_and_unlock(env):
         P.js("s => FAME._x.setSeg(s)", seg)
         now = P.js(GRID_ORDER)
         assert [x for x in now if x != newly] == [x for x in grid0[seg] if x != newly], seg
+        if newly in now:                          # 新解锁的不上浮：在本档里和同 rank 的邻居按目录顺序排
+            grp = P.js("id => [...document.querySelector(`.fm-grid .fm-card[data-id=${id}]`).closest('.fm-cards').children].map(c => c.dataset.id)", newly)
+            rk = P.js("ids => ids.map(i => { const x = FAME._x.cat(i), v = FAME._F.view; return x.owned ? 2 : x.price <= v.balance ? 3 : 4; })", grp)
+            want = [i for _, _, i in sorted(zip(rk, [list(FC.IDS).index(i) for i in grp], grp))]
+            assert grp == want, (seg, grp, want)                              # 「新」不上浮：本档 = (能否买得起, 目录顺序)
+            assert P.js("id => !!document.querySelector(`.fm-grid .fm-card[data-id=${id}] .fm-knot, .fm-grid .fm-card[data-id=${id}][data-new]`)", newly)   # 但有线结
     P.close()
 
 
@@ -746,4 +757,96 @@ def test_owned_titles_have_no_try_on(env):
     P.p.wait_for_function("() => document.querySelector('.hd-tryh h3').textContent === '预览'")
     assert P.js("() => [TFRAME._S.job ? TFRAME._S.job.restId : TFRAME._S.rest, FAME._F.tryId]") == [save.equipped, ""]
     assert not save.bad and not P.errs
+    P.close()
+
+
+def test_buying_does_not_reorder_the_buy_list(env):
+    save = Save("full")
+    P = open_page(env, save, w=1440, h=900)
+    _page(P, "buy")
+    before = P.js(GRID_ORDER)
+    tid = next(i for i in reversed(before) if P.js("id => FAME._x.cat(id).price <= FAME._F.view.balance", i))
+    save.armed["buy"] = 1
+    P.js("id => document.querySelector(`.fm-grid .fm-card[data-id=${id}] .fm-open`).click()", tid)
+    P.p.wait_for_function("id => FDET._S.id === id && FDET._S.route", arg=tid)
+    P.js("() => document.querySelector('.hd-main').click()")
+    P.p.wait_for_function("() => document.querySelector('.fm-dlg')")
+    P.js("() => document.querySelector('.fm-dlg .btn.fill, .fm-dlg [data-go]').click()")
+    P.p.wait_for_function("id => FAME._x.cat(id).owned", arg=tid)
+    P.p.wait_for_timeout(150)
+    assert P.js(GRID_ORDER) == before                                  # 买下的那张留在原位（stayOwned）
+    P.close()
+
+
+def test_search_clears_on_close_esc_anywhere_and_ime_esc(env):
+    save = Save("medium")
+    P = open_page(env, save, w=1280, h=800, lang="zh")
+    _page(P)
+    q = P.p.locator(".fm-qs[data-q=page] input")
+    q.fill("zzzz")
+    P.p.wait_for_function("() => FAME._F.q === 'zzzz'")
+    # 拼字中的 Esc 归输入法：不清空
+    P.js("() => { FAME._F.qComp = true; }")
+    q.press("Escape")
+    assert P.js("() => FAME._F.q") == "zzzz"
+    P.js("() => { FAME._F.qComp = false; }")
+    # 焦点不在搜索框也一样：第一下 Esc 清搜索，不退整页
+    P.js("() => document.querySelector('.fm-seg [aria-selected=true]').focus()")
+    P.p.keyboard.press("Escape")
+    P.p.wait_for_function("() => FAME._F.q === ''")
+    assert P.js("() => FAME._F.mode") == "page" and q.input_value() == ""
+    # 关抽屉 → 再开：搜索词不残留；从别处跳进一个称号详情：翻页序列不被旧搜索词卡住
+    q.fill("zzzz")
+    P.p.wait_for_function("() => FAME._F.q === 'zzzz'")
+    P.js("() => FAME.closeDrawer()")
+    P.js("() => FAME.openDrawer('owned')")
+    P.p.wait_for_timeout(100)
+    assert P.js("() => [FAME._F.q, document.querySelector('.fm-qs[data-q=side] input').value]") == ["", ""]
+    q2 = P.p.locator(".fm-qs[data-q=side] input")
+    q2.fill("zzzz")
+    P.p.wait_for_function("() => FAME._F.q === 'zzzz'")
+    show(P, "hf_eternal")
+    assert P.js("() => [FAME._F.q, FDET._S.ids.length > 1]") == ["", True]
+    # 读屏：结果数写进常驻的 live 区；过滤不重播入场动画
+    P.p.keyboard.press("Escape")
+    P.p.wait_for_function("() => !FDET._S.id")
+    P.js("() => FAME.setMode('page', {instant: true})")
+    P.p.locator(".fm-qs[data-q=page] input").fill("永恒")
+    P.p.wait_for_function("() => FAME._F.q === '永恒'")
+    assert P.js("() => document.querySelector('.fm-qs[data-q=page] .fm-qlive').textContent").startswith("找到")
+    assert P.js("() => document.getAnimations().filter(a => a.effect && a.effect.target && a.effect.target.closest && a.effect.target.closest('.fm-main')).length") == 0
+    assert not P.errs
+    P.close()
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_search_longest_name_result_not_clipped(env, lang):
+    save = Save("full")
+    P = open_page(env, save, w=960, h=680, lang=lang)
+    _page(P)
+    key = "zh" if lang == "zh" else "en"
+    longest = max(FC.IDS, key=lambda t: len(FC.BY_ID[t][key]))
+    P.p.locator(".fm-qs[data-q=page] input").fill(FC.BY_ID[longest][key])
+    P.p.wait_for_function("() => FAME._F.q")
+    if P.js("() => !document.querySelector('.fm-grid .fm-card')"):
+        P.js("() => document.querySelector('.fm-qnone .btn').click()")
+    P.p.wait_for_function("id => document.querySelector(`.fm-grid .fm-card[data-id=${id}]`)", arg=longest)
+    clip = P.js("""id => { const c = document.querySelector(`.fm-grid .fm-card[data-id=${id}]`), out = [];
+      c.querySelectorAll('h4, .fm-nm, .fm-name, b').forEach(n => { if (n.scrollWidth > n.clientWidth + 1 && getComputedStyle(n).textOverflow !== 'ellipsis') out.push(n.textContent); });
+      const r = c.getBoundingClientRect(), g = document.querySelector('.fm-grid').getBoundingClientRect(); if (r.right > g.right + 1) out.push('xover'); return out; }""", longest)
+    assert not clip, clip
+    P.close()
+
+
+def test_owned_preview_never_tries_on_after_achievements_round_trip(env):
+    save = Save("full")
+    P = open_page(env, save, w=1280, h=800)
+    own = next(t for t in save.owned if t != save.equipped and FC.BY_ID[t]["req"])
+    show(P, own)
+    P.js("() => document.querySelector('.hd-det .hd-go, .hd-hero .hd-go').click()")
+    P.p.wait_for_function("() => window.SW && SW.isOpen()")
+    P.js("() => document.querySelector('.sw-ret').click()")
+    P.p.wait_for_function("() => !SW.isOpen()")
+    P.p.wait_for_timeout(500)                                           # 比 --d-hd-frame 长：试穿若要发生此时已发生
+    assert P.js("() => [TFRAME._S.rest, FAME._F.tryId]") == [save.equipped, ""]
     P.close()

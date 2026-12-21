@@ -23,7 +23,7 @@ const ACTIVE = new Set(['active', 'none']);          // 'none' = 有称号但没
 const F = {view: null, by: {}, loading: null, err: '', seg: 'buy', dw: null, dlg: null, played: new Set(), prevUnlocked: null,
   pendingEquip: '', duelPrev: new Map(), timer: null, swIO: null, condOpen: new Set(), stayOwned: new Set(), under: false,
   seen: null, sess: new Set(), rdIO: null, tf: new Set(), mode: 'side', drag: null, sideOpen: new Set(), sideShut: new Set(),
-  tryId: '', q: '', qComp: false, qTok: null};                                          // tryId：称号详情页正在真窗口试穿的称号（fame_detail.js 写；只是外观，从不存成装备）
+  tryId: '', q: '', qRaw: '', qComp: false, qTok: null};                                          // tryId：称号详情页正在真窗口试穿的称号（fame_detail.js 写；只是外观，从不存成装备）
 const cat = id => F.by[id] || (typeof FAME_CAT !== 'undefined' && FAME_CAT && FAME_CAT[id]) || null;
 const nameOf = id => { const c = cat(id); return c ? (zh() ? c.zh : c.en) || c.en || c.zh : ''; };
 const memName = (v, pid) => { const m = ((v && v.members) || []).find(x => x.pid === pid); return m ? m.name : ''; };
@@ -111,6 +111,7 @@ function prog(c) { const r = c.req || []; return r.length ? r.reduce((a, x) => a
 // 排序只看「能不能买 / 差多少」，不看「新」和「已穿上」：穿上、脱下、新解锁都不改变列表顺序（George 2026-12-21：
 // 穿上后别在黑铁那组里换位置，留在原本的排序上；PM：「新」也不上浮，只靠线结角标提示）
 function rank(c, v) {
+  if (F.stayOwned.has(c.id)) return 3;                 // 刚买下、还留在「可购买」里的：位置不跳（它买之前就是 3）
   if (c.owned) return 2;
   if (c.unlocked) return c.price <= (v.balance || 0) ? 3 : 4;
   return 6 - prog(c);
@@ -518,7 +519,8 @@ function qBox(slot) {
   inp.addEventListener('compositionstart', () => { F.qComp = true; });
   inp.addEventListener('compositionend', () => { F.qComp = false; qSoon(inp.value); });
   inp.addEventListener('input', e => { if (F.qComp || e.isComposing) return; qSoon(inp.value); });
-  lab.append(ic, inp, x); slot.replaceChildren(lab);
+  const live = h('span', 'fm-qlive sr-only'); live.setAttribute('role', 'status'); live.setAttribute('aria-live', 'polite');
+  lab.append(ic, inp, x); slot.replaceChildren(lab, live);
   qText(slot);
 }
 function qText(slot) {
@@ -531,30 +533,45 @@ function qSoon(v) {
   const tk = F.qTok = {};
   MO.wait(D().fold).then(() => { if (!tk.dead) setQ(v); });
 }
+const qNorm = v => String(v || '').normalize('NFKC').trim().toLowerCase();       // 全角字母（中 / 日输入法）也认
 function setQ(v) {
   if (F.qTok) F.qTok.dead = true;
-  const q = String(v || '');
-  if (F.dw) F.dw.querySelectorAll('.fm-qs').forEach(sl => { const i = sl.querySelector('input'); if (i.value !== q && document.activeElement !== i) i.value = q; if (!q) i.value = ''; sl.querySelector('.fm-qx').hidden = !q; });
-  const k = q.trim().toLowerCase();
+  const q = String(v || ''), k = qNorm(q);
+  if (F.dw) F.dw.querySelectorAll('.fm-qs').forEach(sl => { const i = sl.querySelector('input'); if (i.value !== q && document.activeElement !== i) i.value = q; if (!q) i.value = ''; sl.querySelector('.fm-qx').hidden = !k; });
   if (k === F.q) return;
-  F.q = k;
+  F.q = k; F.qRaw = q.trim();
   if (F.dw && !F.dw.hidden) renderDrawer();
 }
-const qHay = c => [c.zh, c.en, nameOf(c.id), source(c).text].filter(Boolean).join('\u0000').toLowerCase();
+function clearQ() {
+  if (F.qTok) F.qTok.dead = true;
+  F.qComp = false; F.q = ''; F.qRaw = '';
+  if (F.dw) F.dw.querySelectorAll('.fm-qs').forEach(sl => { sl.querySelector('input').value = ''; sl.querySelector('.fm-qx').hidden = true; sl.querySelector('.fm-qlive').textContent = ''; });
+}
+// 读屏：每个搜索框带一个常驻的 live 区，过滤后写「N 个结果」（新建的节点自带文字往往不会被读出来）
+function qAnnounce(where, n) {
+  const lv = F.dw && F.dw.querySelector(`.fm-qs[data-q=${where}] .fm-qlive`); if (!lv) return;
+  const s = F.q ? t('fm_q_n', {n: fmt(n)}) : '';
+  if (lv.textContent !== s) lv.textContent = s;
+}
+const qHay = c => qNorm([c.zh, c.en, nameOf(c.id), source(c).text].filter(Boolean).join('\u0000'));
 const qHit = c => !F.q || qHay(c).includes(F.q);
 // segs：整页时给出各分段的命中，这一栏没有、别的栏有 → 说在哪一栏，给一个「去看」按钮
 function qEmpty(segs) {
-  const e = h('div', 'fm-empty fm-qnone'); e.setAttribute('role', 'status');
-  const other = segs && ['owned', 'buy', 'locked'].find(k => k !== F.seg && segs[k].length);
+  const e = h('div', 'fm-empty fm-qnone'), Q = F.qRaw || F.q;
+  const ill = sv('svg', {viewBox: '0 0 120 44', class: 'fm-ill', 'aria-hidden': 'true'});   // 同一张样板纸插画（UI skill §5.9：插画 + 一句话 + 下一步）
+  sv('path', {d: 'M8 12H96L88 22 96 32H8Z', class: 'ch'}, ill); sv('path', {d: 'M14 22H70', class: 'ch2'}, ill);
+  e.append(ill);
+  const inTf = c => !F.tf.size || F.tf.has(tier4(c));
+  const other = segs && ['owned', 'buy', 'locked'].find(k => k !== F.seg && segs[k].some(inTf));
   if (other) {
     const nm = t({buy: 'fm_seg_buy', locked: 'fm_seg_locked', owned: 'fm_seg_owned'}[other]);
-    e.append(h('p', null, t('fm_q_other', {q: F.q, s: nm, n: fmt(segs[other].length)})));
+    e.append(h('p', null, t('fm_q_other', {q: Q, s: nm, n: fmt(segs[other].filter(inTf).length)})));
     const g = h('button', 'btn', t('fm_q_go', {s: nm})); g.type = 'button';
     g.onclick = () => { setSeg(other); const sb = F.dw.querySelector(`.fm-seg [data-seg=${other}]`); if (sb) sb.focus({preventScroll: true}); };
     e.append(g);
     return e;
   }
-  e.append(h('p', null, t('fm_q_none', {q: F.q})));
+  e.append(h('p', null, t('fm_q_none', {q: Q})));
   const b = h('button', 'btn', t('fm_q_clear')); b.type = 'button';
   b.onclick = () => { setQ(''); const i = F.dw.querySelector(`.fm-qs[data-q=${F.mode === 'page' ? 'page' : 'side'}] input`); if (i) i.focus({preventScroll: true}); };
   e.append(b);
@@ -583,6 +600,7 @@ function openDrawer(seg, opener) {
   const dw = ensureDrawer(), side = dw.querySelector('.fm-side'), was = !dw.hidden && dw.classList.contains('on');
   const to = seg && seg !== 'owned' ? 'page' : 'side';
   F.opener = opener || document.activeElement; if (seg && seg !== 'owned') F.seg = seg;
+  if (!was) clearQ();                                  // 搜索词只活在这一次打开里
   F.stayOwned.clear(); F.condOpen.clear();
   [side, dw.querySelector('.fm-scrim')].forEach(e => e.getAnimations().forEach(a => a.cancel()));   // 收起途中又打开：直接回到打开状态
   dw.hidden = false; dw.classList.add('on'); F.under = false; dw.classList.remove('under');
@@ -610,6 +628,7 @@ function focusFirst() {
 function closeDrawer() {
   if (W.EQUIP) EQUIP.finish();
   if (W.FDET) FDET.close({instant: true});           // 详情页开着：一起关，外框换回当前装备
+  clearQ();
   const dw = F.dw; if (!dw || dw.hidden || !dw.classList.contains('on')) return false;
   const side = dw.querySelector('.fm-side'), panel = dw.querySelector('.fm-panel'), scrim = dw.querySelector('.fm-scrim'), lv = lvl(), d = D();
   dw.classList.remove('on'); inertTrack(false); F.drag = null;
@@ -853,6 +872,7 @@ function renderPage() {
 
   const grid = h('div', 'fm-grid'); grid.id = 'fm-grid'; grid.setAttribute('role', 'tabpanel'); grid.setAttribute('aria-labelledby', 'fm-tab-' + F.seg);
   const all = segs[F.seg], list = F.tf.size ? all.filter(c => F.tf.has(tier4(c))) : all;
+  qAnnounce('page', list.length);
   if (!all.length && F.q) grid.append(qEmpty(segs));
   else if (!all.length) grid.append(emptyState(F.seg, segs));
   else if (!list.length) {
@@ -912,6 +932,7 @@ function renderSide() {
     } else if (fold) hd.setAttribute('aria-expanded', 'false');
     sec.append(g);
   });
+  qAnnounce('side', mine.length);
   out.push(sec);
   bd.replaceChildren(...out);
   bd.scrollTop = top;
@@ -947,7 +968,7 @@ function renderStage(v) {
   if (eq) {
     const k = tier4(eq), state = st && st.title === eq.id ? st.state || 'active' : 'active';
     slot.classList.add('k-' + k);
-    // 大号缎带 = 成员卡上的同一条（--gwen 平针框 = 我的 / 生效中，全页只有这一圈和已穿上那张卡）
+    // 大号缎带 = 成员卡上的同一条
     const rb = h('div', 'fm-mb on fm-curb'); rb.dataset.id = eq.id; rb.append(ribbon(eq.id, {mine: true, state}));
     const meta = h('div', 'fm-curm'), tx = h('div', 'fm-curt');
     const tl = h('p', 'fm-ctier'); tl.append(tierBadge(k, eq.id), h('span', null, tierName(k)));
@@ -1131,6 +1152,7 @@ function openSW(o, btn, back) {                       // 详情区「去针织�
 async function showDetail(id) {
   if (!F.view) await load();
   const c = cat(id); if (!c) return;
+  if (F.q && !qHit(c)) { clearQ(); if (F.dw && !F.dw.hidden) renderDrawer(); }   // 从别处跳来的称号不在搜索结果里：先清掉搜索
   if (W.SW && SW.isOpen && SW.isOpen()) SW.close();
   const seg = segOf(c);
   if (!F.dw || F.dw.hidden || !F.dw.classList.contains('on')) openDrawer(seg === 'owned' ? 'buy' : seg, ensureEntry());
@@ -1275,7 +1297,8 @@ document.addEventListener('keydown', e => {
   const L = layer(); if (!L) return;
   const qi = document.activeElement && document.activeElement.closest && document.activeElement.closest('.fm-qs') ? document.activeElement : null;
   if (e.key === 'Escape' && qi && !F.dlg && (e.isComposing || F.qComp)) return;                     // 输入法拼字中的 Esc 归输入法
-  if (e.key === 'Escape' && qi && !F.dlg && (qi.value || F.q)) { e.preventDefault(); e.stopImmediatePropagation(); setQ(''); return; }   // 先清空搜索，再关
+  // Esc 顺序（UI skill §5.14）：确认框 → 详情页 → 清空搜索（焦点在哪都算）→ 退整页 / 关抽屉
+  if (e.key === 'Escape' && !F.dlg && !(W.FDET && FDET.isOpen()) && (F.q || (qi && qi.value))) { e.preventDefault(); e.stopImmediatePropagation(); clearQ(); renderDrawer(); if (qi) qi.focus({preventScroll: true}); return; }
   if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); if (F.dlg) F.dlg.close(false); else if (W.FDET && FDET.isOpen()) FDET.close(); else if (F.mode === 'page') setMode('side'); else closeDrawer(); return; }
   if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
     const list = [...L.querySelectorAll(FOCUSABLE)].filter(x => x.getClientRects().length && !x.closest('[hidden],[inert]'));
@@ -1333,7 +1356,7 @@ css.textContent = `
 .fm-rb{position:relative;display:inline-flex;align-items:center;gap:6px;max-width:100%;min-width:0;vertical-align:middle}
 .fm-rb .rc-rib{min-width:0;max-width:100%}
 .fm-frame{position:absolute;pointer-events:none;overflow:visible}
-.fm-frame rect{fill:none;stroke:var(--gwen);stroke-width:1.2;stroke-dasharray:3 2.4}
+.fm-frame rect{fill:none}
 .fm-frame.chalk rect{stroke:var(--chalk);stroke-width:1.3;stroke-dasharray:.1 3;stroke-linecap:round}
 .fm-tag{flex:none;font-size:var(--fs-xs);line-height:1;padding:3px 6px;border-radius:var(--r-sm);color:var(--muted);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--chalk) 70%,transparent);background:var(--surface-3)}
 .fm-rb.s-lost .rc-rib .f{opacity:.62}

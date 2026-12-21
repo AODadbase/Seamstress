@@ -119,7 +119,7 @@ async function show(id, how) {
   // 连按 ←/→：停下 --d-hd-frame 后才换外框；进场：等进场走完再换（不和进场、走线同时动）
   const now = MO.now(); S.navN = now - S.lastNav < (d.hdFrame || 300) * 2 ? S.navN + 1 : 0; S.lastNav = now;
   S.owned = !!c.owned;
-  if (c.owned) restoreFrame();                       // 已拥有的不试穿：外框 = 装备着的那个
+  if (c.owned) { if (fm().tryId) restoreFrame(); else if (S.frameTok) S.frameTok.dead = true; }   // 已拥有的不试穿：外框 = 装备着的那个（本来就是就不重设，连按 ←/→ 不抖）
   else frameSoon(id, how === 'enter' && lv !== 'off' ? d.enter + (d.hdFrame || 300) : (d.hdFrame || 300));
   head();
   const body = S.el.querySelector('.hd-body');
@@ -153,7 +153,7 @@ function refresh() {                 // fame_view 刷新（买下 / 穿上 / 解
   const R0 = S.el.querySelector('.hd-r');
   if (!!c.owned !== S.owned) {                          // 刚买下：左栏标题「试穿」→「预览」，外框还原成装备着的
     S.owned = !!c.owned;
-    if (S.owned) restoreFrame();
+    if (S.owned) restoreFrame(); else frameSoon(S.id, D().hdFrame || 300);   // 反过来（回滚 / 买失败）：重新试穿
     const L0 = S.el.querySelector('.hd-l');
     if (L0) { const had = L0.contains(document.activeElement); L0.replaceWith(left(c)); if (had) { const mb = S.el.querySelector('.hd-main'); (mb || S.el.querySelector('.hd-back')).focus({preventScroll: true}); } }
   }
