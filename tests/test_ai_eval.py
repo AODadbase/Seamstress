@@ -20,7 +20,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from evals.ai_text import cases as K, checks as CK  # noqa: E402
-from seamstress import ai_blocklist as BL, ai_voice as AI, commentary as C  # noqa: E402
+from seamstress import ai_blocklist as BL, ai_comments as AC, ai_numbers, ai_voice as AI, commentary as C  # noqa: E402
 from tools import ai_eval as E  # noqa: E402
 
 
@@ -516,3 +516,58 @@ def test_blocklist_masks_ascii_names_as_whole_words():
     assert BL.hit("Shi played well, Fu too", ["Shi", "Fu"]) == ""
     assert BL.hit("Shi played like shit", ["Shi"]) and BL.hit("Fu said fuck", ["Fu"])
     assert BL.hit("妈的，又输了") and BL.hit("你妈的")
+
+
+def test_forced_baseline_is_never_passed(tmp_path, monkeypatch):
+    """baseline --force：没过线也写，但状态是 forced，门禁测试不认（变异：force 时写 passed，这里要红）。"""
+    import importlib
+    gate_mod = importlib.import_module("tests.test_ai_eval_gate")
+    monkeypatch.setattr(E, "BASELINE", str(tmp_path / "BASELINE.json"))
+    d = tmp_path / "run"
+    d.mkdir()
+    (d / "summary.json").write_text(json.dumps(_summary(60), ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(SystemExit):
+        E.write_baseline(str(d))
+    b = E.write_baseline(str(d), force=True)
+    assert b["status"] == "forced" and b["gate_failures"]
+    with pytest.raises(AssertionError):
+        gate_mod.test_prompt_changes_were_evaluated()
+
+
+def test_fingerprint_covers_the_recent_openings_line(monkeypatch):
+    """线上每局都带「最近用过的开头」那一行：改它的写法指纹要变（reviewer 第 5 轮）。"""
+    fp = E.fingerprint()
+    orig = AI.prompt
+
+    def patched(rep, lang, budget_s=0, recent=None):
+        s, u = orig(rep, lang, budget_s, recent)
+        return s, u.replace("别重复", "随便重复").replace("do not repeat", "repeat freely")
+    monkeypatch.setattr(AI, "prompt", patched)
+    assert E.fingerprint() != fp
+
+
+def test_eval_comments_know_english_champion_names():
+    """评测没装英雄目录：英文短评点到队友的英文英雄名（Thresh）也要认得，按那个队友核对（reviewer 第 5 轮）。"""
+    rep = E.rep_of("blowout_win", "zh")
+    rows = AC.facts(rep, C.eligible(rep))
+    by = {p.key: p for p in C.eligible(rep)}
+    thresh = next((p for p in C.eligible(rep) if int(p.champion_id or 0) == 412), None)
+    if thresh is None:
+        pytest.skip("no Thresh in this case")
+    other = next(r for r in rows if r["key"] != thresh.key)
+    pl = CK._with_en(AC.stat_player(by[other["key"]], other), by[other["key"]])
+    team = [CK._with_en(AC.stat_player(by[r["key"]], r), by[r["key"]]) for r in rows]
+    t = f"Thresh had {thresh.kills} kills."
+    assert ai_numbers.check(t, "en", team, own=pl) == []
+
+
+@pytest.mark.parametrize("ok", ["锤石替金克丝去死", "辅助主动去死", "三号位直接去死了", "宁可去死也不回城", "flash in and go die",
+                                "would just go die under tower", "a chink in Malphite's armor", "装备跳楼价", "段位跳楼式下滑",
+                                "蔚一记女拳", "别一棒子打死", "你妈喊你回家吃饭", "我操纵全场"])
+def test_blocklist_round5_game_talk(ok):
+    assert BL.hit(ok) == ""
+
+
+@pytest.mark.parametrize("bad", ["去死", "快去死", "Go die.", "you should just go die", "跳楼", "棒子", "你妈的"])
+def test_blocklist_round5_still_catches(bad):
+    assert BL.hit(bad)

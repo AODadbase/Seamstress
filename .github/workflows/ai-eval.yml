@@ -41,7 +41,7 @@ env:
 jobs:
   live:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 120     # 210 个请求串行，最坏每个 30 s；平常 15～25 分钟
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

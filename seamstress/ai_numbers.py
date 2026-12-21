@@ -82,18 +82,20 @@ class Mention:
 _NZ = r"(\d{1,3}|[零〇一二两三四五六七八九十百]{1,5})"
 _FUZZY_ZH = re.compile(r"(十几|几十|好几|两三|三四|四五|五六|六七|七八|八九|一两|几)$")
 # 数前面紧挨着这些 → 是比较 / 约数 / 否定，不是这个人的数（「多一个头」「将近二十个助攻」「没拿一个头」）
-_SKIP_BEFORE_ZH = re.compile(r"(多|少|差|还差|比他|比她|快|近|将近|接近|小|约|大约|大概|差不多|没|没拿|没有|不到|超过|不止|第|前|后)\s*$")
+_SKIP_BEFORE_ZH = re.compile(r"(多|少|差|还差|比他|比她|快|近|将近|接近|小|约|大约|大概|差不多|没|没拿|没有|不到|超过|不止|第|前|后|又|再|每|番|参与了?|协助了?|参团|(?:又|再)(?:拿了|收了|杀了|抢了|捡了|送了|死了|倒了|喂了))\s*$")
 # 数后面紧跟这些 → 约数（「二十多个头」「十来次」「八次左右」）
 _SKIP_AFTER_ZH = re.compile(r"^(多|来|余|出头|左右|上下|开外)")
+# 「死一次」不带「了」：假设 / 每次（「亚索死一次，对面笑一次」「再死一次就…」），不是战绩
+_HYPO_ZH = re.compile(r"^(?:死|倒|白给|阵亡|送)\s*一\s*(?:次|回)")
 # 整段后面紧跟这些 → 上限 / 下限（「二十杀都不到」「十个头以上」）
 _SKIP_TAIL_ZH = re.compile(r"^(都不到|还不到|不到|没到|以上|以下|开外|朝上|往上|不止|还多|还少|还差|多一|少一|又|[一二三四五六七八九十]活|一生)")
 # 小句里有这些词 → 说的是合计 / 差值，不核对这个小句的数
-_SUM_ZH = re.compile(r"一共|加起来|加一起|合计|总共|全队|全员|全体|(?:两|三|四|五|俩)(?:个)?人(?!头)|我们|咱们|比.{1,8}多|比.{1,8}少|差距")
+_SUM_ZH = re.compile(r"一共|加起来|加一起|合计|总共|全队|全员|全体|队友|(?:两|三|四|五|俩)(?:个)?人(?!头)|我们|咱们|比.{1,8}多|比.{1,8}少|差距")
 _D_WORD = r"(?:死亡|阵亡|白给|送温暖|倒地|黑屏|灰屏|死)"
 _KDA_RE = re.compile(r"(?<![\d.:])(\d{1,2})\s*[/／]\s*(\d{1,2})\s*[/／]\s*(\d{1,2})(?![\d/／])")
 _ZH_RULES = (
     # 先长后短；每条 (正则, 统计类)。数字在第 1 组。「送了三个头」是死亡，排在「三个头」前面
-    (re.compile(r"(?:送了|送出|送)\s*" + _NZ + r"\s*(?:个)\s*(?:人头|头)"), "d"),
+    (re.compile(r"(?:送了|送掉了?|送出去了?|送出|送给对面|送对面|喂了|喂掉了?|喂给对面|给对面贡献了?|贡献了|送)\s*" + _NZ + r"\s*(?:个)\s*(?:人头|头)"), "d"),
     (re.compile(_NZ + r"\s*(?:个|次)?\s*助攻"), "a"),
     (re.compile(r"助攻\s*(?:拿了|有|才|就|只有)?\s*" + _NZ + r"\s*(?:个|次)"), "a"),
     (re.compile(_NZ + r"\s*(?:个)\s*(?:人头|头)(?!发|像|脑|疼|顶|号|条|一回)"), "k"),
@@ -116,7 +118,7 @@ _ZH_ZERO = (
     (re.compile(r"一个助攻(?:都|也)(?:没|没有)(?:拿|有|捞|摸)?|没(?:拿|有)(?:过|到)?一个助攻"), "a"),
 )
 _TAKE_RE = re.compile(r"(?:拿了|收了|杀了|砍了|抢了|捡了)")
-_TOOK_LEAD = re.compile(r"(?:被|对面|敌方|对方)[^，,。！？]{0,6}?(?:拿|收|杀|砍|抢|捡)了?(?:＿+|你|他|她|我们|我)?\s*$")
+_TOOK_LEAD = re.compile(r"(?:被|对面|敌方|对方)[^，,。！？保护带养着]{0,6}?(?:拿|收|杀|砍|抢|捡)了?(?:＿+|你|他|她|我们|我)?\s*$")
 _FED_TAIL = re.compile(r"^[^，,。！？；;]{0,5}?(?:送的|送给|送掉|喂的|喂给|白送)")
 _MULTI_ZH = {"一", "二", "两", "三", "四", "五"}     # 一杀 / 三杀 / 五杀：连杀名或口头说法（「一杀一个准」）
 # 「一杀两死」「五杀零死」：紧跟着 N 死 / N 助攻 → 是战绩写法，按击杀数核对（不是连杀名）
@@ -128,6 +130,9 @@ _NE = (r"(\d{1,3}|zero|no|none|a\s+single|one|two|three|four|five|six|seven|eigh
 _EN_RULES = (
     (re.compile(r"\b(?:fed|feeding|feeds|gave\s+(?:up|away)|giving\s+(?:up|away)|donated|handed(?:\s+(?:out|over))?|served\s+up)\s+"
                 r"(?:the\s+enemy\s+|the\s+enemies\s+|them\s+|the\s+other\s+team\s+|away\s+)?" + _NE + r"\s+kills?\b", re.I), "d"),
+    (re.compile(r"\b(?:coughed\s+up|gifted|gave)\s+(?:the\s+enemy\s+|them\s+|away\s+)?" + _NE + r"\s+kills?\b", re.I), "d"),
+    # 「fed his lane opponent seven kills」「gave Jinx seven kills」：中间夹了宾语 → 给谁的说不准，不核对
+    (re.compile(r"\b(?:fed|gave|coughed\s+up|donated|handed|served\s+up|gifted)\s+(?:[A-Za-z'’]+\s+){1,3}?" + _NE + r"\s+kills?\b", re.I), "skip"),
     (re.compile(r"\b" + _NE + r"[\s-]+(kills|deaths|assists|takedowns|kill|death|assist|takedown)\b", re.I), None),
     (re.compile(r"\b(?:died|dying|dies|fell|went\s+down|got\s+(?:killed|deleted|caught))\s+(?:only\s+|just\s+)?" + _NE + r"\s+times\b", re.I), "d"),
     (re.compile(r"\b(?:died|dying|dies|fell|went\s+down)\s+(?:only\s+|just\s+)?(once|twice|thrice)\b", re.I), "d"),
@@ -148,11 +153,12 @@ _SKIP_BEFORE_EN = re.compile(r"\b(a\s+few|few|several|some|a\s+couple(?:\s+of)?|
                              r"over|under|about|around|almost|nearly|roughly|like|at\s+least|more\s+than|less\s+than|"
                              r"fewer\s+than|close\s+to|upwards\s+of|level|lvl|double|triple|quadra|penta|first)\s*$", re.I)
 # 数后面是这些 → 比较 / 差值（"one more kill"、"two kills short"、"three kills ahead"）
-_SKIP_AFTER_EN = re.compile(r"^\s*(?:more|fewer|less|extra|short|ahead|behind|away|up|down|shy|than|plus|\+)\b", re.I)
+_SKIP_AFTER_EN = re.compile(r"^\s*(?:more|fewer|less|extra|short|ahead|behind|away|up|down|shy|than|plus|again|every|each|per|"
+                            r"as|in\s+a\s+row|a\s+(?:game|fight|minute)|\+)(?![A-Za-z])", re.I)
 _SUM_EN = re.compile(r"\b(combined|between\s+them|together|in\s+total|total|altogether|whole\s+team|team(?:'s)?|squad|"
                      r"all\s+five|all\s+four|all\s+three|both|from\s+(?:two|three|four|five)\s+(?:people|players)|"
                      r"the\s+(?:two|three|four|five)\s+of\s+them|enemy|they|their|we|our|us|lead|gap|deficit|more\s+than|than|"
-                     r"involved\s+in|assisted\s+on|set\s+up)\b", re.I)
+                     r"involved\s+in|assisted\s+on|assisted|set\s+up|hand\s+in|part\s+in|in\s+on|helped|helping|teammates|team\s*mates)\b", re.I)
 _STAT_EN = {"kill": "k", "kills": "k", "death": "d", "deaths": "d", "assist": "a", "assists": "a"}
 
 
@@ -187,7 +193,8 @@ def extract(text: str, lang: str) -> list:
                         or _SKIP_BEFORE_ZH.search(before) or _SKIP_AFTER_ZH.search(after) or _SKIP_TAIL_ZH.search(s[m.end():m.end() + 3])
                         or (stat == "k" and m.group(0).rstrip().endswith("杀") and "击杀" not in m.group(0) and raw in _MULTI_ZH
                             and not _KDA_NEXT_ZH.match(s[m.end():m.end() + 6]))
-                        or (stat == "d" and _SKIP_BEFORE_ZH.search(s[max(0, m.start() - 4):m.start()]))
+                        or _SKIP_BEFORE_ZH.search(s[max(0, m.start() - 4):m.start()])
+                        or (stat == "d" and _HYPO_ZH.match(m.group(0)))
                         or (raw == "一" and s[m.end():m.end() + 1] in ("都", "也", "没", "不")))
                 if skip:
                     taken.append((m.start(), m.end()))         # 认出来了但不核对：占位，别让更短的规则再认一遍
@@ -219,6 +226,9 @@ def extract(text: str, lang: str) -> list:
                         or _SKIP_AFTER_EN.search(s[m.end():m.end() + 10])):
                     taken.append((m.start(), m.end()))
                     continue
+                if stat == "skip":
+                    taken.append((m.start(), m.end()))
+                    continue
                 low = re.sub(r"\s+", " ", raw.lower())
                 st = stat or _STAT_EN.get(m.group(2).lower())
                 if st is None:
@@ -240,7 +250,7 @@ def extract(text: str, lang: str) -> list:
 
 # ---------------------------------------------------------------- 核对
 _SENT_RE = {"zh": re.compile(r"[^。！？!?；;…]+[。！？!?；;…]*"),
-            "en": re.compile(r"(?:[^.!?;…]|\.(?=\d))+[.!?;…]*")}
+            "en": re.compile(r"(?:[^.!?;…]|\.(?=\d)|(?<=\b(?:Dr|Mr|Ms|St))\.|(?<=\bMrs)\.)+[.!?;…]*")}
 _CLAUSE_RE = {"zh": re.compile(r"[^，,、：:—]+[，,、：:—]*"),
               "en": re.compile(r"(?:[^,:—]|,(?=\d))+[,:—]*")}
 
@@ -265,17 +275,21 @@ def player(names, k, d, a) -> Player:
     ns = {str(x).strip() for x in names if str(x or "").strip()}
     for x in list(ns):
         parts = x.split()
-        if len(parts) > 1 and x.isascii() and len(parts[0]) >= 3 and parts[0].lower() not in _COMMON_EN:
-            ns.add(parts[0])
+        if len(parts) > 1 and x.isascii():
+            first, last = parts[0].strip("."), parts[-1].strip(".")
+            if len(first) >= 3 and first.lower() not in _COMMON_EN and en_int(first.lower()) is None:
+                ns.add(first)
+            if len(last) >= 4 and last.lower() not in _COMMON_EN and en_int(last.lower()) is None:
+                ns.add(last)                       # Dr. Mundo → Mundo；Twisted Fate → Fate
     return Player(tuple(sorted(ns, key=len, reverse=True)), int(k or 0), int(d or 0), int(a or 0))
 
 
-_COMMON_EN = {"the", "miss", "master", "twisted", "aurelion", "dr", "jarvan", "tahm", "xin", "the"}
+_COMMON_EN = {"the", "miss", "master", "twisted", "aurelion", "dr", "jarvan", "tahm", "xin", "fate", "fortune", "king", "sol"}
 # 认不出是谁的称呼：外号、位置。小句里有它 → 不按小句里的真名归属（「金克丝助攻十九，锤哥十五杀」在一个小句里时）
 UNKNOWN_REF_ZH = re.compile(r"锤哥|瞎子|瞎哥|李青|石头人|快乐风男|风男|托儿索|孤儿索|德玛|钩子哥|金克斯|狗头|小炮|女警|日女|男枪|女枪|EZ|ez|大嘴|琴女|光辉|"
                             r"的|和|跟|与|同|帮|给|替|旁边|身边|后面|前面|"
                             r"辅助|打野|上单|中单|中路|下路|上路|射手|AD|ADC|adc|C位|法师|坦克|刺客|队友|对面|那位|这位|他|她|俩")
-UNKNOWN_REF_EN = re.compile(r"\b(support|jungler|jungle|mid(?:dle)?|top(?:laner)?|bot(?:\s+lane)?|adc|carry|laner|teammate|buddy|"
+UNKNOWN_REF_EN = re.compile(r"\b(support|jungler|jungle|mid(?:dle)?|top(?:laner)?|bot(?:\s+lane)?|adc|carry|laner|teammates?|buddy|"
                             r"yas|monk|blind\s+monk|rock|"
                             r"he|she|him|her|his|they|them|their|the\s+other|enemy|enemies)\b", re.I)
 
@@ -291,7 +305,9 @@ def mask_names(text: str, names) -> str:
     """把名字 / 英雄名换成等长的占位符再抽数字（名字里的数：Uzi777、2B、T1 Faker）。长度不变，位置照旧对得上。"""
     s = str(text or "")
     for nm in sorted({str(n) for n in names if str(n or "").strip()}, key=len, reverse=True):
-        s = re.sub(name_re(nm), lambda m: "＿" * len(m.group(0)), s, flags=re.I)
+        # 名字本身是个数词（玩家叫 Zero / Ten）：只按原样大小写遮，别把句子里的 zero deaths 一起遮掉
+        fl = 0 if (nm.isascii() and en_int(nm.lower()) is not None) else re.I
+        s = re.sub(name_re(nm), lambda m: "＿" * len(m.group(0)), s, flags=fl)
     return s
 
 
@@ -301,7 +317,10 @@ def _find(seg: str, nm: str, lang: str) -> int:
     if lang != "zh" and len(n) < 2:
         return -1
     if n.isascii():
-        m = re.search(r"(?<![a-z0-9])" + re.escape(n) + r"(?![a-z0-9])", low)
+        if en_int(n) is not None:                  # 玩家叫 Zero / Ten：只认原样大小写（句子里的 zero deaths 不是他）
+            m = re.search(r"(?<![A-Za-z0-9])" + re.escape(nm) + r"(?![A-Za-z0-9])", seg)
+        else:
+            m = re.search(r"(?<![a-z0-9])" + re.escape(n) + r"(?![a-z0-9])", low)
         return m.start() if m else -1
     return low.find(n)
 
