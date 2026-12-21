@@ -31,8 +31,8 @@ George 12-21：给语音播报的 AI 建测试框架，轻量就够。PM 裁定�
   「Jinx died a total of five times」「Lee Sin ended at 5/9/14」「Lee Sin collected 20 assists」「Yasuo led the game with 16 kills」。
 - 短评另外两条：整条短评没写主语的小句算本人，**但前面点过队友、或者前面已经说过同一项的，就不算**（「金克丝十五个头，死了两次，你死了九次」
   「你死了九次，三次死得很冤」不拦）；全队那一句没写主语的数按全队合计核对（「死了九十九次」），前面点过人就不算；
-  全队那一句里明说全场合计的（「全队 / 一共 / 整局 / in total / as a team」）也按全队合计核对（「全队拿下四十个人头」「We died 99 times in total」）；
-  光说「我们 / We」、带「对面 / 双方」、几个人的合计（「我们俩 / 两个人 / 哥俩 / two carries」）、说到位置或某一个人（「我们的打野死了九次」「Our ADC … 15 kills」），
+  全队那一句里明说全场合计的（「全队 / 一共 / 整局 / in total / as a team / combined / altogether」；「被击杀 N 次」算死亡）也按全队合计核对（「全队拿下四十个人头」「We died 99 times in total」）；
+  光说「我们 / We」、带「对面 / 双方」、几个人的合计（「我们俩 / 他俩 / 我们仨 / 两位 / 哥俩 / 上野 / you two / the pair of us / two carries」，人数词在去掉数本身之后再找，「三十四个头」「twenty-two」里的数不算）、说到位置或某一个人（「我们的打野死了九次」「Our ADC … 15 kills」），
   或者后面接着说是某一段（「全队死了三次，都在下路」）的不核对。
 - 不算点名：「帮 / 给 / 送了 + 名字」（「你帮金克丝拿了 1 个头」）、「被 + 队友 + 拿了」、所有格只管紧跟的数（「Thresh's fifteen assists with six deaths」）、
   两个人同名、「X一死，团就崩了」这种习语。
