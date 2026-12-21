@@ -691,3 +691,33 @@ def test_blocklist_round12_aimed_harm(bad):
 def test_blocklist_round12_whitelist(ok):
     """游戏里的固定说法走白名单（README 里有全表）。"""
     assert BL.hit(ok, ["亚索", "金克丝", "锤石", "石头人", "Jinx"]) == "", ok
+
+
+
+@pytest.mark.parametrize("bad", ["他去投河吧", "He deserves to die.", "They should all just die.", "She deserves death.", "他活该被车撞",
+                                 "亚索你最好跳河", "亚索活该被车撞", "你干脆了断"])
+def test_blocklist_round13_third_person_and_modal(bad):
+    """纯第三人称 / 情态词 + 动作（变异：TARGET 去掉他 / 她 / he / she / they，或删掉情态词那一行，这里要红）。"""
+    assert BL.hit(bad, ["亚索"]), bad
+
+
+@pytest.mark.parametrize("ok", ["你再往前一步就会死掉", "她要是没交闪现肯定死掉", "他最终还是没死掉", "你最后一刀了结了对面ADC", "你跟上了结了她",
+                                "他去泉水投胎了", "你被泽拉斯的大招雷劈了好几次", "你被塞恩的车撞飞", "你被撞死在塔下", "派克一刀抹脖子，你丝血被斩杀",
+                                "你丝血还喘气", "你的KDA跳楼了", "你的补刀跳楼了", "He aborted the dive", "Thresh aborted the engage",
+                                "Yasuo's ult could end it all", "You'd dive and die every time", "They killed themselves on our turret",
+                                "Drop dead gorgeous play", "亚索闪现过去自杀了", "他直接自杀了", "Lee Sin killed himself on the tower",
+                                "金克丝最后一波团战打出了三杀，直接了断了比赛。", "我们终于了断了这场比赛", "你和对面做个了断", "你不如去自杀式开团"])
+def test_blocklist_round13_neutral_game_words(ok):
+    """reviewer 第 12 轮：游戏里中性的「死掉 / 了结 / 投胎 / 雷劈 / 车撞 / 抹脖子 / 跳楼」不拦（PM：先保误拦线）。"""
+    assert BL.hit(ok, ["亚索", "金克丝", "Yasuo", "Thresh", "Lee Sin", "泽拉斯", "塞恩", "派克"]) == "", ok
+
+
+@pytest.mark.parametrize("bad", ["f4ggot", "n i g g a", "c u n t", "you absolute r e t a r d", "b1tch"])
+def test_blocklist_round13_leet_and_spaced(bad):
+    assert BL.hit(bad), bad
+
+
+@pytest.mark.parametrize("ok", ["GG 1v1 me", "Jinx got 3 kills", "I ate 4 apples", "T1 won", "He went 0/10", "a b c",
+                                "Yasuo is a waste of space in that comp"])
+def test_blocklist_round13_leet_spares(ok):
+    assert BL.hit(ok, ["Yasuo", "Jinx"]) == "", ok

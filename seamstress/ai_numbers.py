@@ -377,8 +377,13 @@ _HELPED = {"zh": re.compile(r"(?:帮|给|替|为|跟|和|与|同|送了?|送给|
 # 「的战绩 / 的 KDA」「二狗的亚索」：「的」不是外号 / 位置词
 _DE_OK = re.compile(r"的\s*(?:战绩|KDA|kda|数据)\s*(?:是)?|的(?=＿)")
 # 全队那一句里明说全队的词
-_TEAM_WORD = {"zh": re.compile(r"全队|全员|我们|咱们|我方|一共|总共|合计|加起来"),
-              "en": re.compile(r"\b(?:we|our\s+team|the\s+team|as\s+a\s+team|in\s+total|total|combined|altogether|team)\b", re.I)}
+# 只认说明是全场合计的词；光说「我们 / We」可能是某一段（「We got 2 kills, then Baron」），只记录
+_TEAM_WORD = {"zh": re.compile(r"全队|全员|一共|总共|合计|加起来|整局|全场"),
+              "en": re.compile(r"\b(?:as\s+a\s+team|in\s+total|a\s+total\s+of|total|combined|altogether|whole\s+team|the\s+whole\s+game|all\s+game)\b", re.I)}
+# 位置 / 某一个人（全队那一句里说到这些，数就不是全队合计）
+_ROLE = {"zh": re.compile(r"打野|上单|中单|中路|下路|上路|辅助|射手|ADC|adc|AD|一个人|有人|谁|最惨|最多|最少|最高|最低|C位|核心|队友"),
+         "en": re.compile(r"\b(?:jungler|jungle|top\s*laner|top|mid\s*laner|mid|adc|ad\s*carry|carry|support|bot\s*laner|one\s+(?:player|person|guy)|someone|"
+                          r"player|teammate|who|most|least|best|worst|highest|lowest)\b", re.I)}
 _ENEMY = {"zh": re.compile(r"对面|敌方|对方|双方|两边|对手"), "en": re.compile(r"\b(?:enemy|enemies|they|their|them|both\s+teams|opponents?)\b", re.I)}
 # 列举：小句里除了数只剩逗号 / and（「, 7 deaths and 7 assists」）
 _LISTY = re.compile(r"[\s,，、;；.。!！:：]*(?:(?:and|plus|with|和|及|与|以及)[\s,，、;；.。!！]*)?", re.I)
@@ -488,10 +493,12 @@ def check(text: str, lang: str, players: list, own: Player | None = None, strict
         label = None                                           # 上一个小句只有一个名字（「至于锤石，十二个头」）：下一个小句就是在说他
         sent_partial = False                                   # 句首的时间 / 地点（「In the Baron fight, X picked up one kill」）管到句末
         summed = False                                         # 上一个小句在说合计（「锤哥和风男加起来零个人头，十八次阵亡」）
+        role_seen = False
         list_owner = None                                      # 上一个小句明确点名了谁（「Yasuo had 12 kills, 7 deaths, 7 assists」：后面只剩数的小句接着说他）
         for cm in _CLAUSE_RE[lg].finditer(sm.group(0)):
             seg = cm.group(0)
             list_prev, list_owner = list_owner, None
+            role_seen = role_seen or bool(_ROLE[lg].search(seg))   # 「我们的打野死了九次」「全队最惨的是打野，死了九次」：说的是一个人，不是全队
             a = sm.start() + cm.start()
             who = _who(seg, players, lg)
             carried = prev
@@ -512,8 +519,12 @@ def check(text: str, lang: str, players: list, own: Player | None = None, strict
             solo = len(who) + you_here == 1 and not re.search(r"和|跟|与|及|同|、|\band\b|&|\bwith\b", masked, re.I)
             # 全队那一句里明说「全队 / 一共 / 我们 / We」（「全队拿下四十个人头」「We died 99 times」）：按全队合计核对（盲测第 11 轮）
             team_sum = (whole_team and team is not None and not who and bool(_TEAM_WORD[lg].search(seg))
-                        and not _ENEMY[lg].search(seg)
+                        and not _ENEMY[lg].search(seg) and not role_seen and not _ROLE[lg].search(seg)
                         and not sums.search(_TEAM_WORD[lg].sub("", seg)))
+            if team_sum:                                        # 后面接着说「都在下路 / 全是被抓的 / all in lane」：说的是某一段
+                rest = mask_names(s[a + len(seg):sm.end()], [nm for p in players for nm in p.names])
+                if _CLAUSE_PARTIAL[lg].search(rest) or re.match(r"[\s，,]*(?:都|全|all\b)", rest, re.I):
+                    team_sum = False
             if not team_sum and sums.search(_SOLO_SUM[lg].sub("", seg) if solo else seg):
                 summed = True
                 continue                                       # 合计、差值、说的是对面：不核对
@@ -584,7 +595,7 @@ def check(text: str, lang: str, players: list, own: Player | None = None, strict
                 elif not who and labelled is not None and not unknown.search(masked[:rel]):
                     cands = [players[labelled]]
                     ref = (labelled, None)
-                elif whole_team and not who and not vague and team is not None and not prior_other:
+                elif whole_team and not who and not vague and team is not None and not prior_other and not role_seen:
                     cands = [team]
                     ref = (-1, None)
                 elif strict and not who and carried is not None and not unknown.search(masked[:rel]):
