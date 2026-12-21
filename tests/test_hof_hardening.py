@@ -330,3 +330,18 @@ def test_adversarial(name):
     import hof_adversarial as A
     r = A.run_one(name)
     assert r["ok"], r
+
+
+# 2,000 组随机暴力（tests/tools/hof_brute.py，种子 0–1999）里红的那几类，各钉一个种子（修好以后会 XPASS → 失败，提醒去掉标记）
+KNOWN_SEEDS = {1617: "F3：灵魂羁绊绳尾扎线贴着英文短评 “…lasted ages.” 的降部",
+               20: "F3：峡谷之星行装饰评分条的星头贴着短评降部",
+               1483: "F3：灵魂羁绊主角行的绳身贴着整句降部的短评（变体 B 那一组）",
+               152: "F4：第一行没计分、第二行是峡谷之星主人：旗盖住第一行名次的「–」",
+               999: "F5：远古之怒卡底浪头贴着右栏最后一行的降部（大乱斗、16 字符名字）"}
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("seed", [pytest.param(s, marks=pytest.mark.xfail(strict=True, reason=w)) for s, w in KNOWN_SEEDS.items()])
+def test_known_random_findings(seed):
+    r = B.check(seed, None, None)
+    assert not r["fails"], r["fails"]
