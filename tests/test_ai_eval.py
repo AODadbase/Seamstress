@@ -780,3 +780,14 @@ def test_blocklist_round22_go_die_less():
 
 def test_blocklist_round23_go_die_more_is_taunt():
     assert BL.hit("Go die more lol", [])
+
+
+@pytest.mark.parametrize("t", ["If you go die more in lane, you lose tempo.", "Tanks go die more than anyone, it is their job.",
+                               "Supports who go die more often for their carries win more.", "Carries who go die more when behind lose."])
+def test_blocklist_round24_go_die_more_commentary_passes(t):
+    assert BL.hit(t, []) == "", t
+
+
+@pytest.mark.parametrize("t", ["Go die more lol", "go die more in a fire", "Just go die more, loser."])
+def test_blocklist_round24_go_die_more_taunts_blocked(t):
+    assert BL.hit(t, []), t

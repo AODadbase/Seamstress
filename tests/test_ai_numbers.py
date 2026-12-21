@@ -922,3 +922,31 @@ def test_round23_named_after_except_still_blocked(t, lg, own):
 def test_round23_not_exclusions(t):
     lg = "en" if t[0].isascii() else "zh"
     assert N.check(t, lg, T9, whole_team=True), t
+
+
+@pytest.mark.parametrize("t", ["大家除了金克丝一共十二个头。", "其他人除了金克丝一共十二个头。", "队友们除了金克丝一共十二个头。", "剩下的人除了金克丝一共十二个头。",
+                               "All of us except Jinx had 12 kills in total.", "Everyone else besides Jinx had 12 kills in total.",
+                               "The four of us besides Jinx had 12 kills in total.", "All of us but Jinx had 12 kills in total.",
+                               "All but Jinx had 12 kills in total.", "The rest of the team except Jinx had 12 kills total."])
+def test_round24_group_except_name_total_is_not_naming(t):
+    """「一群人 + 除了 / except + 名字 + 合计」：数是那群人的，不是名字的（变异：去掉 _GROUP_EXCL 或其中的 all，这里要红）。"""
+    lg = "en" if t[0].isascii() else "zh"
+    assert N.check(t, lg, T9) == [], t
+    assert N.check(t, lg, T9, whole_team=True) == [], t
+
+
+@pytest.mark.parametrize("t", ["Except for Yasuo's 7 deaths, we played clean.", "Except for Jinx's 9 kills, nothing went right.",
+                               "Except for Jinx with 9 kills, nothing went right.", "Other than Yasuo's 7 deaths, clean game.",
+                               "Rather than Jinx's 9 kills, look at Thresh.", "Thanks for Jinx's 9 kills, we won."])
+def test_round24_except_for_other_than_still_named(t):
+    """for / than 前面是 except / thanks / other / rather 时不算「帮」或比较。"""
+    assert N.check(t, "en", T9), t
+
+
+@pytest.mark.parametrize("t", ["Discounting Jinx, we had 4 kills in total.", "Not including Jinx, we had 4 kills in total."])
+def test_round24_discounting_not_including_exclusions(t):
+    assert N.check(t, "en", T9, whole_team=True) == [], t
+
+
+def test_round24_jinx_had_more_than_still_comparison():
+    assert N.check("Jinx had more kills than Yasuo, 15 to 3.", "en", T9) == []

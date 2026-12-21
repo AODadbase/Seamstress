@@ -32,7 +32,7 @@ George 12-21：给语音播报的 AI 建测试框架，轻量就够。PM 裁定�
 - 短评另外两条：整条短评没写主语的小句算本人，**但前面点过队友、或者前面已经说过同一项的，就不算**（「金克丝十五个头，死了两次，你死了九次」
   「你死了九次，三次死得很冤」不拦）；全队那一句没写主语的数按全队合计核对（「死了九十九次」），前面点过人就不算；
   全队那一句里，数前面的主语**只有**全队的说法（空着、全队 / 我们 / 我们队 / 团队 / 咱们 / 五个人 / we / our team / all of us / everyone / the squad / 单独一个小句的「As a team,」「In total,」），并且明说全场合计的（「全队 / 一共 / 整局 / in total / as a team / combined / altogether」；「被击杀 N 次」算死亡）也按全队合计核对（「全队拿下四十个人头」「We died 99 times in total」）；
-  光说「我们 / We」、带「对面 / 双方」、「除了 / 除…外 / …除外 / 不算 / 撇开 / 扣掉 / minus / apart from / aside from / except / outside of + 我们的人或位置」（「除了金克丝，全队才十五个头」；「除此之外」「Besides that」「Other than that」不算）；「Everyone except Jinx had 16 kills」也不算点名 Jinx、几个人的合计（「我们俩 / 他俩 / 我们仨 / 两位 / 哥俩 / 上野 / you two / the pair of us / two carries」，人数词在去掉数本身之后再找，「三十四个头」「twenty-two」里的数不算）、说到位置或某一个人（「我们的打野死了九次」「Our ADC … 15 kills」），
+  光说「我们 / We」、带「对面 / 双方」、「除了 / 除…外 / …除外 / 不算 / 撇开 / 扣掉 / minus / apart from / aside from / except / outside of / discounting / not including + 我们的人或位置」（「除了金克丝，全队才十五个头」；「除此之外」「Besides that」「Other than that」不算）；「Everyone except Jinx had 16 kills」「大家除了金克丝一共十二个头」「All of us but Jinx …」这种「一群人 + 除了 / except + 名字 + 数」也不算点名 Jinx（数是那群人的合计；没有一群人在前面的「除了亚索死了七次」「Except for Yasuo's 7 deaths」「Other than Yasuo's 7 deaths」照样是点名）、几个人的合计（「我们俩 / 他俩 / 我们仨 / 两位 / 哥俩 / 上野 / you two / the pair of us / two carries」，人数词在去掉数本身之后再找，「三十四个头」「twenty-two」里的数不算）、说到位置或某一个人（「我们的打野死了九次」「Our ADC … 15 kills」），
   或者后面接着说是某一段（「全队死了三次，都在下路」）的不核对。
 - 不算点名：「帮 / 给 / 送了 + 名字」（「你帮金克丝拿了 1 个头」）、「被 + 队友 + 拿了」、所有格只管紧跟的数（「Thresh's fifteen assists with six deaths」）、
   两个人同名、「X一死，团就崩了」这种习语。
