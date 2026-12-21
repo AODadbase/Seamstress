@@ -42,3 +42,27 @@ def test_fame_reads_title_glyph_not_family():
     src = open(os.path.join(UI, "fame.js"), encoding="utf-8").read()
     body = src[src.index("function emblem("):src.index("function tierCounts(")]
     assert "titleGlyph(id)" in body and "FAM_GLYPH[" not in body
+
+
+# 钻石 / 宗师的字形只能和自己解锁条件那一族的成就徽章共用（PM 12-21）：同一枚图同时是不相干成就的徽章，高档称号就不值钱了。
+# 键 = 称号，值 = 允许共用的成就族（和解锁条件同义，PM 审过）。
+SYNONYM_OK = {
+    "hf_baron_mantle": {"sp_double_dragon"},                                                       # 双龙之主 ← 一局两条元素龙
+    "hf_tower_tailor": {"tower_10k", "turrets"},                                                   # 塔陨 ← 推塔
+}
+
+
+def test_high_tier_glyph_not_shared_with_unrelated_achievements():
+    names, _ = _js_names_and_glyphs()
+    users = {}
+    for k, g in names.items():
+        if not k.startswith("hf_"):
+            users.setdefault(g, set()).add(k)
+    bad = {}
+    for t, r in V.TITLES.items():
+        if r.tier not in ("T0", "T1"):
+            continue
+        extra = users.get(names[t], set()) - SYNONYM_OK.get(t, set())
+        if extra:
+            bad[t] = (names[t], sorted(extra))
+    assert not bad, f"钻石 / 宗师字形和不相干成就共用：{bad}"

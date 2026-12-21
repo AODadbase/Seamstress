@@ -666,20 +666,22 @@ const lum = hex => { const n = parseInt(String(hex).slice(1), 16); if (!Number.i
 const hexRgb = x => { const n = parseInt(String(x).slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
 const cr = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => p - q); return (y + .05) / (x + .05); };
 const PANEL = () => getComputedStyle(document.documentElement).getPropertyValue('--surface-1-solid').trim() || '#161F42';
+// 浅色面板（蓝白主题）往黑混：原来一律往白混，蓝白下纹章字形成了浅底白字（穷举渲染量到 1.2 : 1，12-21）。
+const isLight = bg => lum(bg) > .4;
 function readable(hex, bg) {
   if (!/^#[0-9a-f]{6}$/i.test(String(hex))) return hex;
-  const c = hexRgb(hex);
+  const c = hexRgb(hex), to = isLight(bg) ? 0 : 255;
   for (let k = 0; k <= 1.0001; k += .05) {
-    const m = '#' + c.map(v => Math.round(v + (255 - v) * k).toString(16).padStart(2, '0')).join('');
+    const m = '#' + c.map(v => Math.round(v + (to - v) * k).toString(16).padStart(2, '0')).join('');
     if (cr(m, bg) >= 3) return m;
   }
-  return '#FFFFFF';
+  return to ? '#FFFFFF' : '#000000';
 }
 function tone(id) {
   const m = W.TFX_MAP && TFX_MAP.T[id], p = (m && m[2]) || [];
-  const a = p[0] || 'var(--silver-lo)', b = p[1] || 'var(--silver)';
-  const main = /^#/.test(a) ? readable(a, PANEL()) : a;
-  return {main, hi: `color-mix(in srgb, ${main} 55%, var(--metal-prism-hi))`};
+  const a = p[0] || 'var(--silver-lo)', b = p[1] || 'var(--silver)', bg = PANEL();
+  const main = /^#/.test(a) ? readable(a, bg) : a;
+  return {main, hi: isLight(bg) ? `color-mix(in srgb, ${main} 45%, var(--text))` : `color-mix(in srgb, ${main} 55%, var(--metal-prism-hi))`};
 }
 // 档位徽记（PLAN §3.3）：黑铁 = 右上一个剪角；铂金 = 右上 + 左下；钻石 = 两个剪角 + 左侧色标；宗师 = 钻石 + 双线边（宗师接口提供前的默认）
 const TB = {T3: 'M1.5 1.5H14.5L18.5 5.5V12.5H1.5Z', T2: 'M1.5 1.5H14.5L18.5 5.5V12.5H5.5L1.5 8.5Z'};
