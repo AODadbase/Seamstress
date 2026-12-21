@@ -28,6 +28,11 @@ export default {
     if (url.pathname.startsWith("/update/dl/") && req.method === "GET") return updateDownload(req, env, url);
     if (url.pathname === "/dl" && (req.method === "GET" || req.method === "HEAD")) return dlRoute(req, env, url);
     if (url.pathname.startsWith("/discord/")) return discordRoute(req, env, url);
+    // 离线称号（2026-12-21）：没开软件的人也在战报里显示装备的称号（见下面"离线称号"一段）
+    if (url.pathname.startsWith("/titles/") || url.pathname.startsWith("/cloud/titles")) {
+      if (!env.DISCORD || !env.TITLES) return jres({error: "titles_not_enabled"}, 501);
+      return titlesRoute(req, env, url);
+    }
     // 云端机器人：Riot ID 绑定（OAuth / 斜杠命令）与绑定表（见下面"云端机器人"一段）
     if (url.pathname === "/link/start" || url.pathname === "/link/callback" || url.pathname === "/cloud/links" || url.pathname === "/cloud/jobs"
         || url.pathname === "/cloud/voice_report") {
@@ -2312,6 +2317,157 @@ async function linkButton(d, env) {
   return upd(`已绑定 ${p.riot_id}（${String(p.region).toUpperCase()}）。在这个服务器的语音频道里打英雄联盟，结束后战报会自动发到语音频道的聊天里。`,
              `Linked ${p.riot_id} (${String(p.region).toUpperCase()}). Play League while in a voice channel ` +
              "here and the report will be posted in that channel's chat after the game.");
+}
+
+// =====================================================================================================
+// 离线称号（2026-12-21，seamstress-design/offline-titles/PLAN.md v2 + pm-review/RULING-offline-titles.md）：
+// 没开软件的玩家，队友的战报 / 云端战报里也显示他装备的名人堂称号。
+// - 一个 TitleStore 实例（"titles"），每个 pid 一条 "eq:<pid>" → {title, kh, at}：称号 id、设备密钥的 sha256、最后写入时间。
+//   pid = sha256("seamstress-pid:" + puuid)[:16]（和房间里同一个）；puuid、名字、对局都不存。90 天没续期 → 读时当作没有，每天清一次。
+// - 防冒用：第一次写入锁定设备密钥（kh），之后只认这把钥匙；卸下 / 关开关只清称号，锁留到过期（不让别人趁机占）。
+//   被占用了：等过期，或者 George 用 /cloud/titles/clear（CLOUD_SECRET）清掉这一条（PM 裁定；第一版没有自助找回）。
+// - 只有按 pid 查（一次 ≤ EQ_GET_MAX 个），没有列表、没有按称号反查。云端机器人走 /cloud/titles（CLOUD_SECRET，不限 IP）。
+// - 中转只认称号 id 的格式（TITLE_RE），不维护称号表：软件和云端画图时本来就只认自己目录里有的 id。
+// - 已知、接受的泄露面（PM）：拿到某人 puuid 的人能算出 pid，查到他用不用 Seamstress、装备了什么（称号本来就印在公开战报上）。
+export const EQ_TTL_MS = 90 * 24 * 3600 * 1000;
+export const EQ_GET_MAX = 10;
+const EQ_SWEEP_MS = 24 * 3600 * 1000;
+const RL_EQ_PUT = {limit: 20, ms: 60 * 60 * 1000};          // 每个 pid 每小时写 20 次
+const RL_EQ_PUT_IP = {limit: 60, ms: 60 * 60 * 1000};       // 每个 IP 每小时写 60 次
+const RL_EQ_GET_IP = {limit: 30, ms: 60 * 1000};            // 每个 IP 每分钟查 30 次
+const eqKh = key => sha256Hex("seamstress-eq:" + key);
+const eqIp = async req => "rl:eqip:" + (await sha256Hex(String(req.headers.get("CF-Connecting-IP") || "unknown").slice(0, 64))).slice(0, 32);
+// 分片的接口：现在全部在一个实例里（PM：100 个活跃用户远没到上限）；以后要分就只改这里（按 pid 首位等）
+const titleStub = (env, pid) => env.TITLES.get(env.TITLES.idFromName("titles"));
+async function titleCall(env, pid, path, body) {
+  const r = await titleStub(env, pid).fetch(new Request("https://titles" + path, {method: "POST", headers: {"content-type": "application/json"},
+                                                                                  body: JSON.stringify(body || {})}));
+  return r;
+}
+
+async function titlesRoute(req, env, url) {
+  const p = url.pathname;
+  if (p === "/cloud/titles" && req.method === "GET") return cloudTitles(req, env, url);
+  if (p === "/cloud/titles/clear" && req.method === "POST") return cloudTitlesClear(req, env);
+  if (req.method !== "POST" || (p !== "/titles/get" && p !== "/titles/put")) return jres({error: "not_found"}, 404);
+  const ctype = String(req.headers.get("content-type") || "");
+  if (!ctype.startsWith("application/json")) return jres({error: "bad"}, 400);
+  const raw = await req.text().catch(() => "");
+  if (raw.length > 2048) return jres({error: "bad"}, 400);
+  let d = null;
+  try { d = JSON.parse(raw); } catch (e) { d = null; }
+  if (!d || typeof d !== "object" || Array.isArray(d)) return jres({error: "bad"}, 400);
+  const ip = await eqIp(req);
+  if (p === "/titles/get") {
+    const pids = Array.isArray(d.pids) ? [...new Set(d.pids.map(String))] : null;
+    if (!pids || !pids.length || pids.length > EQ_GET_MAX || !pids.every(x => PID_RE.test(x))) return jres({error: "bad"}, 400);
+    const lim = await linkLimits(env, [["ip", ip + ":g", RL_EQ_GET_IP]]);
+    if (lim) return jres({error: "rate_limited", retry_after: lim.retry_after}, 429);
+    return jres({ok: true, titles: await eqRead(env, pids)});
+  }
+  const pid = String(d.pid || ""), key = String(d.key || "");
+  const title = String(d.title == null ? "" : d.title);
+  if (!PID_RE.test(pid) || !HEX64_RE.test(key) || (title && !TITLE_RE.test(title))) return jres({error: "bad"}, 400);
+  const lim = await linkLimits(env, [["pid", "rl:eqp:" + pid, RL_EQ_PUT], ["ip", ip + ":p", RL_EQ_PUT_IP]]);
+  if (lim) return jres({error: "rate_limited", retry_after: lim.retry_after}, 429);
+  const r = await titleCall(env, pid, "/put", {pid, kh: await eqKh(key), title});
+  return jres(await r.json().catch(() => ({error: "store"})), r.status);
+}
+
+async function eqRead(env, pids) {                   // → {pid: title}（只回有的）
+  const r = await titleCall(env, pids[0], "/get", {pids});
+  const t = r.ok ? ((await r.json().catch(() => ({}))).titles || {}) : {};
+  return Object.fromEntries(Object.entries(t).filter(([k, v]) => pids.includes(k) && TITLE_RE.test(String(v))));
+}
+
+async function cloudAuth(req, env) {
+  if (!env.CLOUD_SECRET) return jres({error: "cloud_not_enabled"}, 501);
+  const h = req.headers.get("Authorization") || "";
+  const [a, b] = await Promise.all([sha256Hex(h), sha256Hex("Bearer " + env.CLOUD_SECRET)]);   // 比哈希：不按字符提前返回
+  return a === b ? null : jres({error: "forbidden"}, 403);
+}
+
+// GET /cloud/titles?pids=a,b,…（云端机器人，CLOUD_SECRET）→ {ok, titles: {pid: title}}
+async function cloudTitles(req, env, url) {
+  const no = await cloudAuth(req, env);
+  if (no) return no;
+  const pids = [...new Set(String(url.searchParams.get("pids") || "").split(",").filter(Boolean))];
+  if (!pids.length || pids.length > EQ_GET_MAX || !pids.every(x => PID_RE.test(x))) return jres({error: "bad"}, 400);
+  return jres({ok: true, titles: await eqRead(env, pids)});
+}
+
+// POST /cloud/titles/clear {pid}（George 手动，CLOUD_SECRET）：清掉一条（称号和钥匙锁），用于「被别人占用」的申诉。不做界面。
+async function cloudTitlesClear(req, env) {
+  const no = await cloudAuth(req, env);
+  if (no) return no;
+  const d = await req.json().catch(() => null);
+  const pid = String((d || {}).pid || "");
+  if (!PID_RE.test(pid)) return jres({error: "bad"}, 400);
+  const r = await titleCall(env, pid, "/clear", {pid});
+  return jres(await r.json().catch(() => ({error: "store"})), r.status);
+}
+
+// 离线称号的存储（SQLite 后端的 Durable Object，用 KV 接口）。只由上面几个函数调用，外部请求进不来（没有路由到它）。
+export class TitleStore {
+  constructor(state, env) {
+    this.state = state;
+    this.chain = Promise.resolve();
+  }
+
+  serial(fn) {                                       // 读-判断-写一整段串行（同一 pid 并发写只能一把钥匙赢）
+    const run = this.chain.then(fn, fn);
+    this.chain = run.catch(() => {});
+    return run;
+  }
+
+  async sweepSoon() {
+    const st = this.state.storage;
+    if (!(await st.getAlarm())) await st.setAlarm(Date.now() + EQ_SWEEP_MS);
+  }
+
+  async fetch(req) {
+    const p = new URL(req.url).pathname, st = this.state.storage;
+    const body = await req.json().catch(() => ({})) || {};
+    const pid = String(body.pid || "");
+    if (p === "/get") {
+      const pids = Array.isArray(body.pids) ? body.pids.map(String).filter(x => PID_RE.test(x)).slice(0, EQ_GET_MAX) : [];
+      const got = pids.length ? await st.get(pids.map(x => "eq:" + x)) : new Map();
+      const now = Date.now(), titles = {};
+      for (const x of pids) {
+        const rec = got.get("eq:" + x);
+        if (rec && now - Number(rec.at || 0) < EQ_TTL_MS && rec.title) titles[x] = String(rec.title);
+      }
+      return jres({titles});
+    }
+    if (!PID_RE.test(pid)) return jres({error: "bad"}, 400);
+    if (p === "/put") {
+      return this.serial(async () => {
+        const kh = String(body.kh || ""), title = String(body.title || "");
+        if (!HEX64_RE.test(kh) || (title && !TITLE_RE.test(title))) return jres({error: "bad"}, 400);
+        const rec = await st.get("eq:" + pid);
+        const now = Date.now();
+        if (rec && rec.kh !== kh && now - Number(rec.at || 0) < EQ_TTL_MS) return jres({error: "pid_claimed"}, 403);
+        await st.put("eq:" + pid, {title, kh, at: now});
+        await this.sweepSoon();
+        return jres({ok: true});
+      });
+    }
+    if (p === "/clear") {
+      return this.serial(async () => {
+        const had = await st.delete("eq:" + pid);
+        return jres({ok: true, had: !!had});
+      });
+    }
+    return jres({error: "not_found"}, 404);
+  }
+
+  async alarm() {                                    // 每天清一次过期的（读的时候本来就当作没有）
+    const st = this.state.storage, now = Date.now();
+    const all = await st.list({prefix: "eq:"});
+    const dead = [...all].filter(([, v]) => !v || now - Number(v.at || 0) >= EQ_TTL_MS).map(([k]) => k);
+    for (let i = 0; i < dead.length; i += 128) await st.delete(dead.slice(i, i + 128));
+    if (all.size > dead.length) await st.setAlarm(now + EQ_SWEEP_MS);
+  }
 }
 
 export class DiscordStore {

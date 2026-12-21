@@ -63,6 +63,19 @@ def _opgg_offline(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _titles_offline(monkeypatch):
+    """离线称号：云端机器人查 /cloud/titles 的默认实现在测试里一律立刻失败（不出网）；要测它的用例自己注入 titles_get。"""
+    try:
+        from cloudbot import main as cloud_main
+    except Exception:                                   # 没装 discord.py 等云端依赖时 cloudbot 导入不了，那些用例本来也 skip
+        return
+
+    def offline(self, pids):
+        raise RuntimeError("tests run offline")
+    monkeypatch.setattr(cloud_main.CloudBot, "_titles_get", offline)
+
+
+@pytest.fixture(autouse=True)
 def _no_official_relay(monkeypatch):
     """The shipped build points OFFICIAL_RELAY at George's relay; tests start without one (a real request must never
     leave the suite). Tests about the official relay set their own fake address with monkeypatch."""

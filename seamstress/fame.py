@@ -292,6 +292,32 @@ def resolve(equip: dict, holds_day: dict, duels_round: dict | None = None) -> di
     return out
 
 
+def merge_offline(active: dict, offline: dict, holds_day: dict | None = None) -> dict:
+    """离线称号（offline-titles/PLAN.md §3.3，PM 裁定同意）：没开软件的开黑队友 / 云端绑定者，从中转取来的称号**只用来显示**。
+    active = 本局已生效的 `{pid: 称号}`（rep.fame，在线的人）；offline = `{pid: 称号}`（不在房间里的人，已排除在线者）；
+    holds_day = 今天的 `{称号: {pid…}}`。返回要**加进** rep.fame 的 `{pid: 称号}`（不改入参）：
+      1. 这个称号本局已经有人 active → 离线的不显示（在线的优先）；
+      2. 离线的只有 1 人装 → 显示；
+      3. ≥ 2 个离线的人撞同一称号 → 今天的占有者在其中就只显示他，否则都不显示。
+    不进 resolve / 单挑 / 占有记录 / 币：纯函数，所有客户端（和云端）结果一致。"""
+    taken = {str(t) for t in (active or {}).values() if t}
+    groups: dict = {}
+    for pid, t in (offline or {}).items():
+        t = str(t or "")
+        if not pid or not t or t in taken or pid in (active or {}):
+            continue
+        groups.setdefault(t, []).append(pid)
+    out = {}
+    for t, pids in groups.items():
+        if len(pids) == 1:
+            out[pids[0]] = t
+            continue
+        h = ((holds_day or {}).get(t) or {}).get("pid")
+        if h in pids:
+            out[h] = t
+    return out
+
+
 def duelists(states: dict, equip: dict) -> dict:
     """本局要打的单挑：`{称号: [pid…]}`（contested + challenging，≥ 2 人才算）。"""
     out: dict = {}
