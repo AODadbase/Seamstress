@@ -323,8 +323,8 @@ WAVE = """() => { const c = document.querySelector('#ms-wave'); if (!c || !c.wid
   const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, W = c.width, H = c.height;
   const col = []; for (let x = 0; x < W; x++) { let n = 0; for (let y = 0; y < H; y++) if (d[(y * W + x) * 4 + 3]) n++; col.push(n); }
   return {w: W, h: H, cw: c.clientWidth, ch: c.clientHeight, cols: col, draws: MUSIC._WV.draws}; }"""
-# 停掉 index.html 的 rAF（flowGate 见到 .modal.on 就不再排帧），由测试自己按 16.7ms 喂 MUSIC.tick：确定性的"1 秒音乐"
-HOLD = "() => { const m = document.createElement('div'); m.className = 'modal on'; m.style.display = 'none'; document.body.append(m); }"
+# 停掉 index.html 的 rAF（flowGate 见到 window.__flowHold 就不再排帧），由测试自己按 16.7ms 喂 MUSIC.tick：确定性的"1 秒音乐"
+HOLD = "() => { window.__flowHold = true; }"
 DRIVE = """([n, en]) => { const fr = []; window.__t = Math.max(window.__t || 0, performance.now() - n * 16.7);
   for (let i = 0; i < n; i++) { const t = (window.__t += 16.7), ph = t / 1000 * 2 * Math.PI * 2;      // 120 BPM
     MUSIC.tick(t, {energy: en, pulse: .5 + .5 * Math.pow(Math.max(0, Math.cos(ph)), 8), accent: '#E8C77A'}); fr.push(Array.from(MUSIC._WV.h)); }
@@ -349,7 +349,7 @@ def wave_page(env, motion="full", **st):
 
 
 def test_wave_on_seam_follows_music(env):
-    """DJ 音浪（George 2026-12-17）：缝线 60px（镜像柱，中线 30px），放歌（full）时每帧在变（index.html 那一个 rAF 驱动）；暂停 = 一张定格频谱（中等高度，不是低平针脚），不再重画。"""
+    """DJ 音浪（George 2026-12-17）：缝线 60px（镜像柱，中线 30px），放歌（full）时每帧在变（index.html 那一个 rAF 驱动）；暂停 = 落定成一排平静短针（2.4.1 George），落定后不再重画。"""
     P, st = wave_page(env)
     a = P.js(WAVE)
     assert a and a["w"] == round(a["cw"]) and a["h"] == a["ch"] == 60, {k: a[k] for k in "w h cw ch".split()}
@@ -359,15 +359,21 @@ def test_wave_on_seam_follows_music(env):
     P.p.wait_for_timeout(300)
     b = P.js(WAVE)
     assert a["cols"] != b["cols"] and b["draws"] > a["draws"]
+    h0 = max(P.js("() => Array.from(MUSIC._WV.h)"))
     st["data"].update(paused=True)
     P.p.wait_for_function("() => MUSIC._S.paused")
-    P.p.wait_for_timeout(200)
+    # 2.4.1（George 12-21："按住暂停后音浪应该归于平静而非僵住"）：暂停后 --d-seam 内从当前高度落定成一排短针，之后不再重画
+    P.p.wait_for_timeout(150)
+    mid = P.js("() => Array.from(MUSIC._WV.h)")
+    assert P.js("() => MUSIC._WV.settling"), "暂停后在落定（不是一帧跳到终态）"
+    P.p.wait_for_timeout(800)
     c = P.js(WAVE)
     P.p.wait_for_timeout(400)
     d = P.js(WAVE)
-    assert c["cols"] == d["cols"] and c["draws"] == d["draws"], "暂停后不再重画"
+    assert c["cols"] == d["cols"] and c["draws"] == d["draws"], "落定后不再重画"
     hs = P.js("() => Array.from(MUSIC._WV.h)")
-    assert .15 <= max(hs) <= .62 and min(hs) >= .1, (min(hs), max(hs))    # 定格频谱：中等高度、不是平的
+    assert max(hs) <= .1 and min(hs) >= .04, (min(hs), max(hs))          # 平静：一排 4–10% 的短针
+    assert max(mid) > max(hs) or h0 <= .1, (max(mid), max(hs), h0)      # 中间帧还没落到底
     P.close()
 
 
