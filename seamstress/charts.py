@@ -289,6 +289,7 @@ def fonts_ok() -> bool:
 
 _FONT_TL = threading.local()
 _MISSING: dict = {}
+_FONTS_WARNED: set = set()                 # 已经记过「字体子集缺失」的字体目录
 
 
 @functools.lru_cache(maxsize=4)
@@ -303,6 +304,10 @@ def _system_fonts() -> list:
 class _Type:
     """文字排版：按字段切字体（数字 → num，其余 → sans），逐字符回退，按实测像素宽截断。所有尺寸传 u；y = 墨迹垂直中心。"""
 
+    # 记下往某一张图上写的每一串字（rec = (那张图, 列表)；None = 不记）。只有带钻石行装饰的那一行写字时开着（_rows_rift）：
+    # 行装饰据此量「离这一行的字 ≥ 1u」（report_diamond.core.cm_drop）。开关关着时永远是 None，画法不变
+    rec = None
+
     def __init__(self, k: float):
         from PIL import ImageFont
         self.IF, self.k = ImageFont, k
@@ -313,7 +318,10 @@ class _Type:
         self._fonts: dict = tl.setdefault("fonts", {})
         self._miss: dict = _MISSING
         if not fonts_ok():                                   # 包坏了（不该发生）：全部退到系统字体，图照出
-            log.warning("战报图字体子集缺失，改用系统字体")
+            where = font_dir()
+            if where not in _FONTS_WARNED:                   # 每个字体目录只记一次：一张卡要建 20 多张小画布，每张都记会刷屏
+                _FONTS_WARNED.add(where)
+                log.warning("战报图字体子集缺失（%s），改用系统字体", where)
             if not self.system:
                 from . import radar
                 f = radar.system_font() or radar.bundled_font()[0]
@@ -420,6 +428,8 @@ class _Type:
              ls: float = 0) -> float:
         """在 (x, y) 画一行字，y = 墨迹的垂直中心（u）；anchor l / r / m。同一行所有字段共用一条基线。返回宽度（u）。"""
         s = str(s or "")
+        if self.rec is not None and getattr(d, "im", None) is self.rec[0]:
+            self.rec[1].append((x, y, s, u, font, weight, anchor, ls))
         w = self.width(s, u, font, weight, ls)
         px = (x - (w if anchor == "r" else w / 2 if anchor == "m" else 0)) * self.k
         base = (y + u * REPORT_FONTS["ink"]["display" if font == "display" else "num" if font == "num" else "sans"]) * self.k
@@ -1842,7 +1852,7 @@ def _rows_rift(cv: _Cv, rows: list, y0: float, g: dict, lang: str, n_all: int = 
         has_bars = bool(d and r["mine"] and r["scored"])      # 维度条版：评分缝线下面两列维度条，行随之变高（没计分的行不画、不加高）
         ddy, dpad = (q.get("dims_dy", d["dy"]), q.get("dims_pad", d["pad"])) if d else (0, 0)
         full = q["y_seam"] + ddy + dims_height(d) + dpad if has_bars else row
-        deco = (g.get("deco") or {}).get(id(r)) if r["scored"] and id(r) not in bare else None
+        deco = (g.get("deco") or {}).get(id(r)) if r["scored"] and id(r) not in bare and not getattr(cv, "canvas_broken", False) else None
         dface = None
         if deco:                                              # 钻石行：字底下的构造（铭牌 / 垫板 / 名字的底托）。之后这一行按它的面色预混
             mark0 = _row_mark(cv)
@@ -1860,6 +1870,10 @@ def _rows_rift(cv: _Cv, rows: list, y0: float, g: dict, lang: str, n_all: int = 
                 bare.add(id(r))
                 again.append(r)
                 continue
+        ink = None
+        if deco:                                              # 钻石行：记下这一行写的字（行装饰量离字 ≥ 1u 用）
+            ink = []
+            cv.ty.rec = (cv.img.im, ink)
         with use_tint(q.get("tint")):
             text, text2, muted, gold = cv.c("text"), cv.c("text2"), cv.c("muted"), cv.c("gold")
             if slot is not None:
@@ -1926,6 +1940,8 @@ def _rows_rift(cv: _Cv, rows: list, y0: float, g: dict, lang: str, n_all: int = 
             cv.rect(g["bar"][0], y, g["bar"][1], y + full, cv.c("lavender"))
         # 行装饰位（钻石 / 宗师「自己那一行」③ 期用；这里只量，不画）：整行、信息区（不含维度条）、名字墨迹右缘、维度条块、
         # 7 维时右列空出的那一格。装饰不能压字和数据（维度条块只许加底纹，不许改填充色）。
+        if ink is not None:
+            cv.ty.rec = None
         if hasattr(cv, "row_slots"):
             cv.row_slots.append({"row": r, "box": (g["rank_cx"] - 12, y, g["score_r"], y + full), "info": (y, y + row),
                                  "name_end": nx + w + (tag_w if r["me"] else 0), "dims": bars["box"] if bars else None,
@@ -1936,6 +1952,8 @@ def _rows_rift(cv: _Cv, rows: list, y0: float, g: dict, lang: str, n_all: int = 
                                  # ③ 期第 3 轮：这一行实际用的版式（钻石主角行是另一套）、行顶 / 行高、有没有短评、名字的字号
                                  "q": q, "y": y, "full": full, "three": bool(cm), "name_u": sm, "name_x": nx, "first": first,
                                  "lang": lang})
+            if ink is not None:
+                cv.row_slots[-1]["ink"] = ink
             if deco and not _row_deco(cv, cv.row_slots[-1], deco, g["capsule"]["lose"]):
                 _row_rewind(cv, mark0)                        # 行装饰出错：这一行已经退回到画它之前，不带装饰再画一遍
                 bare.add(id(r))
@@ -2648,15 +2666,16 @@ def _geo_split() -> dict:
 # 战报皮肤钩子（名人堂分层战报；None = 不改任何东西，输出逐字节不变）。
 # skin.ground(cv, rows, head)：横版画布刚建好、还没画任何内容时调用（底纹 / 材质）。
 # skin.frame(cv, w, h, cut)：横版已定高、导出前调用（外框装饰 / 表头特效）；画布上有 cv.head（这张卡的 head）和
-# cv.mark_span（结果字标墨迹的左右，u）。钩子出错只记日志，这张卡整张按默认卡出：ground 出错 → frame 也不调；
-# frame 出错 → 不带皮重画。
+# cv.mark_span（结果字标墨迹的左右，u）。钩子出错只记日志，这张卡整张退一级（钻石画布 / 铂金基座 → 同一称号原来的铂金画法，
+# 其余 → 默认卡）：ground 出错 → frame 也不调；frame 出错 → 按退的那一级重画。
 # 皮肤按次传入（render_card(..., skin=report_skin.skin_for(rows))）：云端机器人会并发出卡，不能靠改全局；
 # 模块级 SKIN 只是没传 skin（None）时的默认值（测试 / 调试用）；skin=False = 这一张强制不换皮。
 SKIN = None
 
 
 def _skin_call(name: str, cv, *args, skin=None) -> bool:
-    """调钩子；出错只记日志、返回 False，由调用方退回默认卡（ground → 换一张新画布；frame → 不带皮重画这张卡）。
+    """调钩子；出错只记日志、返回 False，由调用方退一级（_skin_fallback：钻石画布 / 铂金基座 → 同一称号原来的铂金画法，
+    其余 → 默认卡；ground → 换一张新画布；frame → 重画这张卡）。
     不预先拷贝整张画布：出错才付重画的代价（名人堂 ② 期：整图拷贝占了有皮卡多出时间的三分之一）。竖版不调钩子。"""
     hook = SKIN if skin is None else skin
     fn = getattr(hook, name, None) if hook else None
@@ -2666,8 +2685,17 @@ def _skin_call(name: str, cv, *args, skin=None) -> bool:
         fn(cv, *args)
         return True
     except Exception:
-        log.warning("战报皮肤 %s 出错，按默认卡出图", name, exc_info=True)
+        log.warning("战报皮肤 %s 出错，%s", name, _fallback_note(hook), exc_info=True)
         return False
+
+
+def _fallback_note(hook) -> str:
+    """日志里写这张卡实际退到哪（_skin_fallback 的那一级）：钻石画布 / 铂金基座 → 同一称号原来的铂金画法；其余 → 默认卡。"""
+    try:
+        lower = getattr(hook, "fallback", None) is not None and bool(getattr(hook, "diamond", False) or getattr(hook, "base", False))
+    except Exception:
+        lower = False
+    return "整张卡按同一称号原来的铂金画法重画" if lower else "按默认卡出图"
 
 
 def _layers_off(cv):
@@ -2690,14 +2718,37 @@ def _skin_fallback(skin):
         return None
 
 
+def _hero_row(cv, r: dict) -> bool:
+    """这一行是不是钻石画布主人那一行（主角行）。判断本身出错 → 按是算：宁可整张卡走退路，也不留半张主角行。"""
+    if getattr(cv, "ground", None) is None:
+        return False
+    try:
+        from . import report_diamond
+        return bool(report_diamond.owns_canvas(cv, r))
+    except Exception:
+        return True
+
+
+def _hero_broken(cv, what: str) -> None:
+    """主角行的某一件（版式 / 字底下的面 / 名次组合）出错：这张钻石画布不成立。置 cv.canvas_broken，render_card 不再调
+    frame，整张卡按同一称号原来的铂金画法重画（= 开关关着的样子）。只退这一行做不到：字色、行高、画布上的其余构造都是按
+    主角行排的（HARDENING F1 / F2：象牙色织标上写白字、深字落在藏青底上）。"""
+    cv.canvas_broken = True
+    log.warning("钻石主角行的%s出错：整张卡按同一称号原来的铂金画法重画", what, exc_info=True)
+
+
 def _row_hero(cv, r: dict, q: dict, three: bool, g: dict, lang: str) -> dict | None:
-    """钻石画布主人那一行的版式（report_diamond.row_hero：这一行是称号自己的模块，名字大一号、名次 / 评分条由称号画）。
-    不是主人的行 / 出错 → None（这一行按默认版式）。"""
+    """钻石画布主人那一行的版式（report_diamond.row_hero：这一行是称号自己的模块，名字大一号、名次 / 评分条由称号画）；
+    不是主人、变体 B 的行模块（report_diamond.row_own）：只换名次 / 评分条谁来画。不是这两种 → None（这一行按默认版式）。
+    出错：主角行 → 整张卡走退路（_hero_broken）；别的行 → 这一行按默认版式（带行装饰的行照画变体 A 的行装饰）。"""
     try:
         from . import report_diamond
         return report_diamond.row_hero(cv, r, q, three, g, lang)
     except Exception:
-        log.warning("钻石主角行的版式出错，这一行按默认版式", exc_info=True)
+        if _hero_row(cv, r):
+            _hero_broken(cv, "版式")
+        else:
+            log.warning("钻石行模块的版式出错，这一行不用行模块（变体 B）的版式", exc_info=True)
         return None
 
 
@@ -2739,7 +2790,10 @@ def _row_under(cv, slot: dict, mode: str, lose: bool):
         from . import report_diamond
         box = report_diamond.under_box(cv, slot)
     except Exception:
-        log.warning("行底构造出错，这一行按默认画", exc_info=True)
+        if _hero_row(cv, slot["row"]):
+            _hero_broken(cv, "字底下的面")
+        else:
+            log.warning("行底构造出错，这一行按默认画", exc_info=True)
         return None
     if box is None:
         return None
@@ -2750,7 +2804,10 @@ def _row_under(cv, slot: dict, mode: str, lose: bool):
     try:
         return report_diamond.row_under(cv, slot, mode, lose)
     except Exception:
-        log.warning("行底构造出错，这一行按默认画", exc_info=True)
+        if _hero_row(cv, slot["row"]):
+            _hero_broken(cv, "字底下的面")
+        else:
+            log.warning("行底构造出错，这一行按默认画", exc_info=True)
         cv.img.paste(keep, px[:2])
         cv.d = ImageDraw.Draw(cv.img)
         return None
@@ -2799,9 +2856,10 @@ def _row_deco(cv, slot: dict, mode: str, lose: bool) -> bool:
         report_diamond.row_deco(cv, slot, mode, lose)
         return True
     except Exception:
-        log.warning("行装饰出错，这一行按默认画", exc_info=True)
-        if getattr(cv, "canvas_broken", False):
+        if getattr(cv, "canvas_broken", False):              # 主角行的名次组合出错（report_diamond 已置上）：整张卡走退路
+            log.warning("钻石主角行的名次组合出错：整张卡按同一称号原来的铂金画法重画", exc_info=True)
             return True
+        log.warning("行装饰出错，这一行按默认画", exc_info=True)
         cv.img.paste(keep[2], keep[1][:2])
         cv.d = ImageDraw.Draw(cv.img)
         return not whole
@@ -2969,7 +3027,7 @@ def _card_wide(rows, head, lang, curve, skin=None, dims: bool = False, team: boo
         ink_y = _rows_rift(cv, rows, y0, dict(_geo_wide(xl, col_r, False), **extra), lang, n_all)
         yy = _team_radar(cv, mine, d["axes"], lang, cl, xr, y0 + 7)
         yy = _best_list(cv, mine, d["axes"], lang, cl, xr, yy + 30)
-        cv.col_ink = {"left": ink_y, "right": yy}
+        cv.col_ink = {"left": ink_y, "right": yy, "right_est": True}     # right_est：右栏底是最后一行名单的中线 + 半个字号，不含降部
         ink_y = max(ink_y, yy)
         cv.line(w["seam_x"], y0, w["seam_x"], ink_y, cv.a("white", S["line_a"]), 1)
     else:
@@ -3107,7 +3165,8 @@ def render_card(rows: list, head: dict | None, lang: str = "zh", curve: dict | N
                      "rev": "cm" if cv.cm_rows else "base", "roast": bool(getattr(cv, "roast", False))})
     while wide and not getattr(cv, "skin_off", False):
         used = getattr(cv, "skin_used", skin)
-        if _skin_call("frame", cv, w, h, cut, skin=used):
+        # 主角行没画成（cv.canvas_broken，出错的那一处已记日志）：不再调 frame（它只会再抛一次），直接退一级重画
+        if not getattr(cv, "canvas_broken", False) and _skin_call("frame", cv, w, h, cut, skin=used):
             break
         nxt = _skin_fallback(used)                             # 钻石画布出错 → 铂金画法重画；铂金也出错 → 不带皮重画
         try:

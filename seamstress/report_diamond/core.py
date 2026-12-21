@@ -808,6 +808,69 @@ def clear_bar(cv, slot: dict) -> None:
     cv.d.line([(a * k, sy * k), (b * k, sy * k)], fill=slot["track"], width=max(1, round(k)))
 
 
+# 评分条一带的件（绳头 / 起头的扎线、尺头的星）离这一行的字至少多远（u）。量法和 tests 的 _clearance 一样：装饰 = 画之前 /
+# 画之后有差别的像素（灰度差 > 2），字 = 墨迹灰度 > 40，往外长 CM_CLEAR 个 u（切比雪夫距离）。版式按「最深的降部 8.17u」排好了
+# 评分条的位置，但扎线 / 星比条本身往上多出一截，正好在它上面的 g / j / p / q / y（短评、两层行的英雄行）会贴上去（HARDENING F3）
+CM_CLEAR = 1.0
+CM_MOST = 2.0                                       # 最多往下让这么多（u）：再往下就挨到维度条 / 下一行了，不再让
+
+
+class _At:
+    """把 charts._Type.draw 的画布像素坐标整数平移到一张小遮罩上（小数部分不动：字形的栅格化和画在整张画布上一样）。"""
+
+    def __init__(self, d, ox: int, oy: int):
+        self.d, self.ox, self.oy = d, ox, oy
+
+    def text(self, xy, *a, **kw):
+        return self.d.text((xy[0] - self.ox, xy[1] - self.oy), *a, **kw)
+
+
+def row_ink(cv, slot: dict, px: tuple):
+    """这一行写过的字（charts._rows_rift 记在 slot["ink"]：名字、英雄行、称号、评分、短评、维度条的字）在画布像素框 px 里的
+    墨迹（L 遮罩），按原来的位置、字号、字体照画一遍。没记 → None。"""
+    from PIL import Image, ImageDraw
+    got = slot.get("ink")
+    if not got:
+        return None
+    m = Image.new("L", (max(1, px[2] - px[0]), max(1, px[3] - px[1])), 0)
+    d = _At(ImageDraw.Draw(m), px[0], px[1])
+    for x, y, s, u, font, weight, anchor, ls in got:
+        cv.ty.draw(d, x, y, s, u, 255, font, weight, anchor, ls)
+    return m
+
+
+def cm_drop(cv, slot: dict, box: tuple, paint: Callable, most: float = CM_MOST) -> float:
+    """评分条一带的一件东西要往下让多少（u），才离这一行的字 ≥ CM_CLEAR。paint(img, origin, dy) = 把它往下挪 dy 画到 img 上
+    （img 的左上角在卡上的 origin，u）；box（u）要包住它和它上面那一截字。先在 box 这一小块的拷贝上试画（画布不动）：
+    够远 → 0.0（调用方照原位置画，和原来逐字节相同）；不够 → 按整像素往下让到够为止；让到 most 也不够（挨着的字在它
+    下面）→ 0.0，不挪。"""
+    from PIL import ImageChops, ImageFilter
+    px = box_px(cv, box)
+    ink = row_ink(cv, slot, px)
+    if ink is None:
+        return 0.0
+    text = ink.point(lambda v: 255 if v > 40 else 0)
+    if not text.getbbox():
+        return 0.0
+    k = cv.k
+    r = max(1, round(CM_CLEAR * k))
+    near = text.filter(ImageFilter.MaxFilter(2 * r + 1))
+    base = cv.img.crop(px)
+    origin = (px[0] / k, px[1] / k)
+
+    def hit(dy: float) -> bool:
+        im = base.copy()
+        paint(im, origin, dy)
+        orn = ImageChops.difference(im.convert("RGB"), base.convert("RGB")).convert("L").point(lambda v: 255 if v > 2 else 0)
+        return ImageChops.multiply(orn, near).getbbox() is not None
+    if not hit(0.0):
+        return 0.0
+    for n in range(1, math.floor(most * k) + 1):
+        if not hit(n / k):
+            return n / k
+    return 0.0
+
+
 def rrect(x0: float, y0: float, x1: float, y1: float, r: float, n: int = 6) -> list:
     """圆角矩形。"""
     return (arc(x1 - r, y0 + r, r, -90, 0, n) + arc(x1 - r, y1 - r, r, 0, 90, n) + arc(x0 + r, y1 - r, r, 90, 180, n)
@@ -911,7 +974,8 @@ class Title:
     radar_mark(sub, x, y, tok) → 右栏里主人那一格图例上的记号（D5）；
     lane(cv, row) → 这张画布的贯穿线占不占这一行的左页边（占了：那一行的行装饰不在页边放小组合）；None = 不占；
     own = 行模块（变体 B：不是第一名时自己那一行的重一档的做法，见 Own）；None = 这个称号只有行装饰；
-    motif = 母题的画法（胶囊尖角 / 名牌 / 记号共用）；states = 这张画布可能落在的状态名（D9）。"""
+    motif = 母题的画法（胶囊尖角 / 名牌 / 记号共用）；states = 这张画布可能落在的状态名（D9）；
+    top = 页眉的构造一直垂到主角行（峡谷之星的奖旗）：主角行不是本队第一行时不画这张画布（中间那一行会被盖住）。"""
     tid: str
     ground: dict
     hero: Callable
@@ -929,6 +993,7 @@ class Title:
     cap_ends: tuple = ("l", "r")
     states: tuple = ("full",)
     own: Own | None = None
+    top: bool = False
 
 
 def ground_base(spec: Title, lose: bool) -> tuple:

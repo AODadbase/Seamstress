@@ -92,21 +92,22 @@ def _track_cols(cols: dict, lose: bool) -> dict:
     return {"a": _mix(face, cols["a"], TRACK["mix"][0]), "b": _mix(face, cols["b"], TRACK["mix"][1]), "shade": face}
 
 
-def _track(cv, g: dict, cols: dict, lose: bool) -> None:
+def _track(cv, g: dict, cols: dict, lose: bool, img=None, origin: tuple = (0, 0)) -> None:
     """评分条的槽（REVIEW3 2.2）：从绳头到满分位置接着一段没上色的细绳，尽头一道扎线——看得出这根条满格到哪里。
-    画在绳之前（它是「没有绳的底」的一部分：动图里绳在它上面动，槽不动）。"""
-    _a, _xe, b, by = g["slot"]["bar"]
+    画在绳之前（它是「没有绳的底」的一部分：动图里绳在它上面动，槽不动）。img = 画到别的小图上（试画，见 build）。"""
+    b, by = g["slot"]["bar"][2], g["by"]
     x0 = g["end"] - 1.0
     if b - x0 < TRACK["min"]:
         return
     tc = _track_cols(cols, lose)
     P = Path([(x0, by), (b, by)])
-    art.rope_long(cv.img, cv.k, (0, 0), P, TRACK["w"], tc)
-    L = core.layer(cv, (b - 5, by - 4, b + 3, by + 4))
+    art.rope_long(cv.img if img is None else img, cv.k, origin, P, TRACK["w"], tc)
+    L = Layer(cv.img if img is None else img, cv.k, (b - 5, by - 4, b + 3, by + 4), origin)
     art.whipping(L, P, P.total - 1.0, TRACK["w"], _mix(PANEL[lose], cols["wrap"], TRACK["cap"]), PANEL[lose], n=2, gap=1.1)
     L.commit()
-    core.redraw(cv)
-    core.gif_keep(cv, tc["a"], tc["b"])
+    if img is None:
+        core.redraw(cv)
+        core.gif_keep(cv, tc["a"], tc["b"])
 
 
 def header(cv, w: float, h: float, tok: dict, lose: bool) -> None:
@@ -116,11 +117,13 @@ def header(cv, w: float, h: float, tok: dict, lose: bool) -> None:
     L.commit()
 
 
-def _geo(cv, w: float) -> dict | None:
+def _geo(cv, w: float, drop: float = 0.0, note: bool = True) -> dict | None:
+    """主角行这根绳的几何。drop = 评分条那一截往下让多少（离短评的降部不够 1u 时，见 build）；note = 记替代状态。"""
     slot = getattr(cv, "hero_slot", None)
     if not slot:
         return None
     a, xe, b, by = slot["bar"]
+    by += drop
     lx, ys, R, r2 = ROPE["x"], ROPE["y"], ROPE["turn"], ROPE["turn2"]
     xr = w - core.FW - .2
     seam = [(xr, ys), (lx + R, ys)] + core.arc(lx + R, ys + R, R, -90, -180, 14)[1:]
@@ -136,12 +139,12 @@ def _geo(cv, w: float) -> dict | None:
         cx, cy = lx + 6.4, by + ROPE["w"] / 2 + 1.6 + ROPE["loop"] + ROPE["loop_w"] / 2
         room = slot["y"] + slot["full"] - 2.5 - (cy + ROPE["loop"] + ROPE["loop_w"] / 2)
         g["loop"] = (cx, cy, ROPE["loop"]) if room >= 0 else None
-        if g["loop"] is None:
+        if g["loop"] is None and note:
             core.state(cv, "no_loop")
     else:
         # 搭档那一行是默认版式（短评和维度条之间放不下 6u 的绳）：绳拐进去，在名次底下打一个平结，系在他那根细绳评分条上
         ma, mxe, _mb, mby = ms["bar"]
-        mby += MATE["dy"]
+        mby += MATE["dy"] + ms.get("cord_dy", 0.0)       # 搭档那一行的细绳为了让开短评往下让过（_cord_drop）：平结跟着它
         kx = lx + MATE["knot"]
         pts = seam + [(lx, mby - r2)] + core.arc(lx + r2, mby - r2, r2, 180, 90, 12)[1:] + [(kx - 1.0, mby)]
         g["main"] = Path(pts)
@@ -219,11 +222,19 @@ def _draw(cv, img, origin: tuple, g: dict, cols: dict, tok: dict, pulse: float |
 
 
 def build(cv, w: float, h: float, tok: dict, lose: bool):
-    g = _geo(cv, w)
+    cols = _cols(cv, lose)
+    g = _geo(cv, w, note=False)
     if g is None:
         core.state(cv, "no_hero")
         return None
-    cols = _cols(cv, lose)
+    # 评分条那一截（数据起点 / 绳头的扎线、槽）离这一行短评的降部 ≥ 1u：先在一小块拷贝上试画，不够才往下让（绝大多数卡 0）
+    b, by = g["slot"]["bar"][2], g["by"]
+
+    def trial(img, origin, dy):
+        g2 = _geo(cv, w, dy, note=False)
+        _track(cv, g2, cols, lose, img, origin)
+        _draw(cv, img, origin, g2, cols, tok, parts=("main", "bar", "knots"))
+    g = _geo(cv, w, core.cm_drop(cv, g["slot"], (g["lx"] - 6, by - 9, b + 6, by + 8 + core.CM_MOST), trial))
     P = g["main"]
     W = ROPE["w"]
     _track(cv, g, cols, lose)
@@ -375,6 +386,28 @@ def _head(cv, img, origin: tuple, P: Path, w: float, cols: dict, pose: float | N
     L.commit()
 
 
+def _cord(cv, img, origin: tuple, P: Path, w: float, cols: dict, head: bool) -> None:
+    """行装饰 / 行模块的细绳评分条：绳、绳头一道扎线（= 评分），head = 起头也扎一道。"""
+    art.rope_long(img, cv.k, origin, P, w, cols)
+    if P.total > 6:
+        end, by = P.pts[-1]
+        L = Layer(img, cv.k, (end - 5, by - 4, end + 4, by + 5), origin)
+        art.whipping(L, P, P.total - .9, w, cols["wrap"], cols["wrap_lo"], n=2, gap=1.1)
+        L.commit()
+    if head:
+        _head(cv, img, origin, P, w, cols)
+
+
+def _cord_drop(cv, slot: dict, x0: float, end: float, by: float, w: float, cols: dict, head: bool) -> float:
+    """细绳评分条要往下让多少才离这一行短评的降部 ≥ 1u（core.cm_drop；绝大多数行 0）。让了的记在 slot["cord_dy"]：
+    搭档那一行的绳要对着主角行的平结（_geo 按它找平结的位置）。"""
+    def paint(img, origin, dy):
+        _cord(cv, img, origin, Path([(x0, by + dy), (end, by + dy)]), w, cols, head)
+    dy = core.cm_drop(cv, slot, (min(x0, slot["bar"][0]) - 6, by - 9, max(end, slot["bar"][2]) + 6, by + 6 + core.CM_MOST), paint)
+    slot["cord_dy"] = dy
+    return dy
+
+
 def row_deco(cv, slot: dict, tok: dict, lose: bool, mode: str):
     """行装饰：评分条换成一根细的两股绳（绳头的扎线 = 评分），完整版起头也扎一道。第 3–5 轮完整版在左页边还挂一个小绳圈
     （外径 12u）：盲测里它挤在卡的左缘、291 px 宽里只有 6 px，认不出是什么——去掉了，页边空着；行内小动效改成绳的起头
@@ -388,16 +421,12 @@ def row_deco(cv, slot: dict, tok: dict, lose: bool, mode: str):
     tied = owns(cv) and partner_row(rows, RS.owner_row(rows)) is slot["row"]       # 这一行是被绳系住的搭档：细绳从平结那里起
     # 没被系住的行：绳再低一点（扎线比绳心高 2.25u，带降部的英文短评离它要 ≥ 1u）；搭档那一行的绳对着平结，不动
     by = sy + (MATE["dy"] if tied else MATE["free_dy"])
-    P = Path([(ROPE["x"] + MATE["knot"] + 4.0 if tied else a, by), (end, by)])
-    head = mode != "quiet" and not tied and P.total > HEAD["len"] + 12      # 绳太短（评分很低）：起头和绳头的扎线挤在一起，不画
+    x0 = ROPE["x"] + MATE["knot"] + 4.0 if tied else a
+    head = mode != "quiet" and not tied and Path([(x0, by), (end, by)]).total > HEAD["len"] + 12   # 绳太短（评分很低）：起头和绳头的扎线挤在一起，不画
+    by += _cord_drop(cv, slot, x0, end, by, w, cols, head)
+    P = Path([(x0, by), (end, by)])
     stage = core.row_stage(cv, (a - 3, by - 5, a + HEAD["len"] + 4, by + 6)) if head and mode == "full" and not rope_passes(cv, slot["row"]) else None
-    art.rope_long(cv.img, cv.k, (0, 0), P, w, cols)
-    if P.total > 6:
-        L = core.layer(cv, (end - 5, by - 4, end + 4, by + 5))
-        art.whipping(L, P, P.total - .9, w, cols["wrap"], cols["wrap_lo"], n=2, gap=1.1)
-        L.commit()
-    if head:
-        _head(cv, cv.img, (0, 0), P, w, cols)
+    _cord(cv, cv.img, (0, 0), P, w, cols, head)
     core.redraw(cv)
     core.gif_keep(cv, cols["a"], cols["b"])
     if stage is None:
@@ -484,15 +513,12 @@ def own_deco(cv, slot: dict, tok: dict, lose: bool, mode: str):
     # 和行装饰同一根绳、同一个位置（扎线离带降部的英文短评 ≥ 1u）；搭档那一行的绳要对着平结
     w, by = MATE["cord"], sy + (MATE["dy"] if tied else MATE["free_dy"])
     end = max(xe - 1.0, a + 1.5)
+    x0 = ROPE["x"] + MATE["knot"] + 4.0 if tied else a
+    head = not tied and Path([(x0, by), (end, by)]).total > HEAD["len"] + 12     # 绳太短（评分很低）：起头和绳头的扎线挤在一起，不画
+    by += _cord_drop(cv, slot, x0, end, by, w, cols, head)
     cv.line(a, by, b, by, _mix(face, cols["a"], OWN["track"]), 1)
-    P = Path([(ROPE["x"] + MATE["knot"] + 4.0 if tied else a, by), (end, by)])
-    art.rope_long(cv.img, cv.k, (0, 0), P, w, cols)
-    if P.total > 6:
-        Lw = core.layer(cv, (end - 5, by - 4, end + 4, by + 5))
-        art.whipping(Lw, P, P.total - .9, w, cols["wrap"], cols["wrap_lo"], n=2, gap=1.1)
-        Lw.commit()
-    if not tied and P.total > HEAD["len"] + 12:            # 绳太短（评分很低）：起头和绳头的扎线挤在一起，不画
-        _head(cv, cv.img, (0, 0), P, w, cols)
+    P = Path([(x0, by), (end, by)])
+    _cord(cv, cv.img, (0, 0), P, w, cols, head)
     core.redraw(cv)
     core.gif_keep(cv, cols["a"], cols["b"])
     ink = tuple(cv.c("text2"))[:3]                         # 名次数字的颜色和别的行一样（吊牌是给它垫的底）
