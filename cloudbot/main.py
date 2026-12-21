@@ -380,7 +380,7 @@ class CloudBot:
         日志里不写 pid 和称号。"""
         from seamstress import fame, fame_catalog as FC
         from seamstress.friends import pid as pid_of
-        bound = sorted({pid_of(p.key) for p in rep.mine if p.key and p.key in (rep.bound or ())} - {""})[:10]
+        bound = list(dict.fromkeys(pid_of(p.key) for p in rep.mine if p.key and p.key in (rep.bound or ())))[:10]   # 本队显示顺序，≤ 10
         if not bound or not self.cfg.relay_url or not self.cfg.cloud_secret:
             return {}
         try:

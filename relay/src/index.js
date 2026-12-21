@@ -2332,9 +2332,13 @@ async function linkButton(d, env) {
 export const EQ_TTL_MS = 90 * 24 * 3600 * 1000;
 export const EQ_GET_MAX = 10;
 const EQ_SWEEP_MS = 24 * 3600 * 1000;
-const RL_EQ_PUT = {limit: 20, ms: 60 * 60 * 1000};          // 每个 pid 每小时写 20 次
+// 限流顺序：IP → 全局 → 每把钥匙（先挡最便宜的，被挡住的请求不再碰别的计数器）。
+// 每 pid 的写入额度按「pid + 钥匙」分开记（review S1）：拿错钥匙乱写只会用掉攻击者自己那把钥匙的额度，主人照常续期。
+const RL_EQ_PUT = {limit: 20, ms: 60 * 60 * 1000};          // 同一 pid、同一把钥匙每小时写 20 次
 const RL_EQ_PUT_IP = {limit: 60, ms: 60 * 60 * 1000};       // 每个 IP 每小时写 60 次
+const RL_EQ_PUT_ALL = {limit: 3000, ms: 60 * 60 * 1000};    // 所有人合计每小时写 3,000 次（保护免费额度）
 const RL_EQ_GET_IP = {limit: 30, ms: 60 * 1000};            // 每个 IP 每分钟查 30 次
+const RL_EQ_GET_ALL = {limit: 20000, ms: 60 * 60 * 1000};   // 所有人合计每小时查 20,000 次
 const eqKh = key => sha256Hex("seamstress-eq:" + key);
 const eqIp = async req => "rl:eqip:" + (await sha256Hex(String(req.headers.get("CF-Connecting-IP") || "unknown").slice(0, 64))).slice(0, 32);
 // 分片的接口：现在全部在一个实例里（PM：100 个活跃用户远没到上限）；以后要分就只改这里（按 pid 首位等）
@@ -2350,8 +2354,7 @@ async function titlesRoute(req, env, url) {
   if (p === "/cloud/titles" && req.method === "GET") return cloudTitles(req, env, url);
   if (p === "/cloud/titles/clear" && req.method === "POST") return cloudTitlesClear(req, env);
   if (req.method !== "POST" || (p !== "/titles/get" && p !== "/titles/put")) return jres({error: "not_found"}, 404);
-  const ctype = String(req.headers.get("content-type") || "");
-  if (!ctype.startsWith("application/json")) return jres({error: "bad"}, 400);
+  if (!/^application\/json\s*(;|$)/i.test(String(req.headers.get("content-type") || ""))) return jres({error: "bad"}, 400);
   const raw = await req.text().catch(() => "");
   if (raw.length > 2048) return jres({error: "bad"}, 400);
   let d = null;
@@ -2361,16 +2364,18 @@ async function titlesRoute(req, env, url) {
   if (p === "/titles/get") {
     const pids = Array.isArray(d.pids) ? [...new Set(d.pids.map(String))] : null;
     if (!pids || !pids.length || pids.length > EQ_GET_MAX || !pids.every(x => PID_RE.test(x))) return jres({error: "bad"}, 400);
-    const lim = await linkLimits(env, [["ip", ip + ":g", RL_EQ_GET_IP]]);
+    const lim = await linkLimits(env, [["ip", ip + ":g", RL_EQ_GET_IP], ["all", "rl:eqg:all", RL_EQ_GET_ALL]]);
     if (lim) return jres({error: "rate_limited", retry_after: lim.retry_after}, 429);
     return jres({ok: true, titles: await eqRead(env, pids)});
   }
   const pid = String(d.pid || ""), key = String(d.key || "");
   const title = String(d.title == null ? "" : d.title);
   if (!PID_RE.test(pid) || !HEX64_RE.test(key) || (title && !TITLE_RE.test(title))) return jres({error: "bad"}, 400);
-  const lim = await linkLimits(env, [["pid", "rl:eqp:" + pid, RL_EQ_PUT], ["ip", ip + ":p", RL_EQ_PUT_IP]]);
+  const kh = await eqKh(key);
+  const lim = await linkLimits(env, [["ip", ip + ":p", RL_EQ_PUT_IP], ["all", "rl:eqp:all", RL_EQ_PUT_ALL],
+                                     ["pid", "rl:eqp:" + pid + ":" + kh.slice(0, 16), RL_EQ_PUT]]);
   if (lim) return jres({error: "rate_limited", retry_after: lim.retry_after}, 429);
-  const r = await titleCall(env, pid, "/put", {pid, kh: await eqKh(key), title});
+  const r = await titleCall(env, pid, "/put", {pid, kh, title});
   return jres(await r.json().catch(() => ({error: "store"})), r.status);
 }
 
@@ -2396,18 +2401,21 @@ async function cloudTitles(req, env, url) {
   return jres({ok: true, titles: await eqRead(env, pids)});
 }
 
-// POST /cloud/titles/clear {pid}（George 手动，CLOUD_SECRET）：清掉一条（称号和钥匙锁），用于「被别人占用」的申诉。不做界面。
+// POST /cloud/titles/clear {pid, kh?}（George 手动，CLOUD_SECRET）：「被别人占用」的申诉。不做界面。
+// 只给 pid → 整条删掉；带上 kh（软件诊断码里本人钥匙的 sha256，不是钥匙本身）→ 锁直接改成本人的，抢占者清完也抢不回去（review G3）。
 async function cloudTitlesClear(req, env) {
   const no = await cloudAuth(req, env);
   if (no) return no;
   const d = await req.json().catch(() => null);
-  const pid = String((d || {}).pid || "");
-  if (!PID_RE.test(pid)) return jres({error: "bad"}, 400);
-  const r = await titleCall(env, pid, "/clear", {pid});
+  const pid = String((d || {}).pid || ""), kh = String((d || {}).kh || "");
+  if (!PID_RE.test(pid) || (kh && !HEX64_RE.test(kh))) return jres({error: "bad"}, 400);
+  const r = await titleCall(env, pid, "/clear", {pid, kh});
   return jres(await r.json().catch(() => ({error: "store"})), r.status);
 }
 
 // 离线称号的存储（SQLite 后端的 Durable Object，用 KV 接口）。只由上面几个函数调用，外部请求进不来（没有路由到它）。
+// 注意：限流计数器仍在 DiscordStore（"rl:" 实例）里，所以 /titles/* 要求 DISCORD 和 TITLES 两个绑定都在。
+// 规模：alarm 一次 list 全部记录；几千条以内没问题，上万条时改成带 limit / startAfter 的分页。
 export class TitleStore {
   constructor(state, env) {
     this.state = state;
@@ -2454,8 +2462,14 @@ export class TitleStore {
     }
     if (p === "/clear") {
       return this.serial(async () => {
+        const kh = String(body.kh || "");
+        if (kh && !HEX64_RE.test(kh)) return jres({error: "bad"}, 400);
         const had = await st.delete("eq:" + pid);
-        return jres({ok: true, had: !!had});
+        if (kh) {
+          await st.put("eq:" + pid, {title: "", kh, at: Date.now()});
+          await this.sweepSoon();
+        }
+        return jres({ok: true, had: !!had, locked: !!kh});
       });
     }
     return jres({error: "not_found"}, 404);

@@ -23,7 +23,9 @@ new_sqlite_classes = ["Room"]
 tag = "v2"
 new_sqlite_classes = ["DiscordStore"]
 
-# 2.5.0 离线称号：没开软件的人也在战报里显示装备的称号（pid → 称号 id，90 天过期）。只新增类，回滚到之前的提交不受影响
+# 2.5.0 离线称号：没开软件的人也在战报里显示装备的称号（pid → 称号 id，90 天过期）。
+# 回滚注意：v3 上线后线上就有 TitleStore 类，部署一个不导出 TitleStore 的旧提交会被 Cloudflare 拒绝（10064）。
+# 回滚做法见 .github/workflows/relay-deploy.yml 顶部「迁移」一段（保留空壳类，或后台按版本回滚）。
 [[migrations]]
 tag = "v3"
 new_sqlite_classes = ["TitleStore"]
