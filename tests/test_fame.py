@@ -1009,7 +1009,7 @@ def test_route_up_stops_at_unrevealed_hidden_tier(tmp_path, monkeypatch):
     assert [u["id"] for u in fame._line(q1, ctx, set(), "hf_x")["up"]] == ["quadras_20"]
 
 
-# ---------------- 详情页解锁路线的不变量（PM 复审 r2：截图里出现「上层达成、下层没达成」「7 / 7 还没达成」）
+# ---------------- 详情页解锁路线的不变量（PM 复审 r2 / r3：截图里出现「上层达成、下层没达成」「7 / 7 还没达成」）
 def _walk(cols):
     for c in cols:
         if c["kind"] == "any":
@@ -1018,18 +1018,23 @@ def _walk(cols):
             yield c
 
 
-@pytest.mark.parametrize("seed", range(6))
-def test_route_invariants_on_inconsistent_saves(seed):
-    """故意造不自洽的存档（成就随机发、计数器随机给，互不相干），路线图仍然：同族上层达成 ⇒ 下层全达成；
-    计数类（非隐藏）have >= need ⇒ 已达成；已达成 ⇒ have >= need；条件全满足 ⇔ 可以买。"""
+def _messy_ctx(seed):
+    """故意不自洽的存档：成就随机发、计数器随机给，互不相干。"""
     cat = A.build()
     ents = [e for e in cat.entries if not e.get("template")]
     rnd = random.Random(seed)
     counters = sorted({e["counter"] for e in ents if e.get("counter")})
     st = {"ach": {e["id"]: {"t": 1, "game": 0} for e in ents if rnd.random() < .3},
           "counters": {c: rnd.choice((0, 1, rnd.randint(0, 60), rnd.randint(0, 6000))) for c in counters}}
-    ctx = fame.AchCtx(cat, st)
-    bad = []
+    return fame.AchCtx(cat, st)
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_route_invariants_on_inconsistent_saves(seed):
+    """不自洽的存档上路线图仍然：同族上层达成 ⇒ 下层全达成；已达成 ⇒ 进度满；进度满（非隐藏计数类）⇒ 已达成或待结算；
+    待结算 ⇒ 没达成；条件全满足（只按已发成就）⇔ 可以买。"""
+    ctx = _messy_ctx(seed)
+    bad, settles = [], 0
     for tid in FC.IDS:
         r = fame.route(tid, ctx)
         for c in _walk(r["cols"]):
@@ -1040,10 +1045,41 @@ def test_route_invariants_on_inconsistent_saves(seed):
                 if hi["got"] and not lo["got"]:
                     bad.append((tid, "上层达成下层没有", lo["id"], hi["id"]))
             for n in seq:
+                settles += n["settle"]
                 if n["got"] and n["have"] < n["need"]:
                     bad.append((tid, "达成但进度没满", n["id"]))
-                if not n["got"] and n["have"] >= n["need"] and not n["hidden"]:
-                    bad.append((tid, "进度满了却没达成", n["id"]))
+                if n["got"] and n["settle"]:
+                    bad.append((tid, "达成又待结算", n["id"]))
+                if not n["got"] and not n["settle"] and n["have"] >= n["need"] and not n["hidden"]:
+                    bad.append((tid, "进度满了却既没达成也没待结算", n["id"]))
         if not FC.BY_ID[tid]["free"]:
             assert fame.is_unlocked(tid, ctx) == all(c["got"] for c in r["cols"]), tid
     assert not bad, bad[:8]
+    assert settles, "这份存档里没有待结算的节点，测试没覆盖到"
+
+
+def test_is_unlocked_identical_to_main():
+    """PM 复审 r3：购买判据不动。把 main 上的 fame.py 原样载入，和本分支在 6 份不自洽存档 × 全部称号上逐个比 is_unlocked。"""
+    import importlib.util
+    import subprocess
+    import tempfile
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    try:
+        src = subprocess.run(["git", "show", "origin/main:seamstress/fame.py"], cwd=root, capture_output=True, text=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        pytest.skip("拿不到 origin/main（不在 git 仓库里）")
+    with tempfile.TemporaryDirectory() as d:
+        f = os.path.join(d, "fame_main.py")
+        open(f, "w", encoding="utf-8").write(src)
+        spec = importlib.util.spec_from_file_location("seamstress.fame_main", f)
+        M = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(M)
+    diff = []
+    for seed in range(6):
+        ctx = _messy_ctx(seed)
+        mctx = M.AchCtx(ctx.cat, ctx.st)
+        for tid in FC.IDS:
+            for owned in ((), tuple(FC.IDS[:20])):
+                if fame.is_unlocked(tid, ctx, owned) != M.is_unlocked(tid, mctx, owned):
+                    diff.append((seed, tid, bool(owned)))
+    assert not diff, diff[:8]

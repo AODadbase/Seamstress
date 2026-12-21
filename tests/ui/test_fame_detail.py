@@ -494,6 +494,36 @@ def test_route_display_invariants(env):
     P.close()
 
 
+def test_settle_state_display_only(env):
+    """PM 复审 r3：计数器到门槛、成就还没发 = 「待结算」。显示「已满 · …」，不打 ✓、不算进已完成，也不能买（购买判据不变）。"""
+    save = Save("medium")
+    pick = None
+    for tid in FC.IDS:
+        if tid in save.owned or FC.BY_ID[tid]["free"]:
+            continue
+        r = FM.route(tid, save.ctx, save.owned)
+        c = next((c for c in r["cols"] if c["kind"] == "line" and not c["got"] and not c["target"]["hidden"]), None)
+        e = c and next((x for x in ENTS if x["id"] == c["target"]["id"]), None)
+        if e and e.get("counter") and e.get("scope") != "champ" and len(r["cols"]) == 1:
+            pick = (tid, e)
+            break
+    assert pick, "中等存档里找不到单条件、计数类、没达成的称号"
+    tid, e = pick
+    save.ctx.st["counters"][e["counter"]] = e["need"]                        # 计数器到门槛，但成就不发
+    save.ctx = FM.AchCtx(CAT, save.ctx.st)
+    assert not FM.is_unlocked(tid, save.ctx)
+    P = open_page(env, save, w=1280, h=800, lang="zh")
+    show(P, tid)
+    P.p.wait_for_timeout(200)
+    got = P.js("""() => ({hero: (document.querySelector('.hd-hero .st') || {}).textContent || '',
+        head: document.querySelector('.hd-r .hd-rh, .hd-r h3, .hd-r header') ? document.querySelector('.hd-r .hd-rh, .hd-r h3, .hd-r header').textContent : '',
+        buy: !!document.querySelector('.hd-act .hd-main:not([disabled])'), ready: !!document.querySelector('.hd-r .hd-ready')})""")
+    assert "已满" in got["hero"] and "✓" not in got["hero"], got
+    assert not got["ready"], got
+    assert P.js("() => document.querySelector('.hd-act').textContent").find("还差") >= 0
+    P.close()
+
+
 def test_report_cache_keyed_by_layout(env):
     """改了战报版式（横 / 竖）再回来：不能命中旧版式的缓存，要重新请求；换回原版式再命中缓存。"""
     save = Save("medium")

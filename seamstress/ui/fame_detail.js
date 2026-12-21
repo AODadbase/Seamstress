@@ -515,7 +515,7 @@ function chain(C, P, c, cx, y, budget) {
     const b = h('button', 'hd-ms' + (s.got ? ' got' : '') + (cx > C.clientWidth * .6 ? ' tl' : '')); b.type = 'button'; b.dataset.key = k; b.dataset.tip = nm(s);   // 靠右的列（.tl）：名字提示朝左弹，不被树区右边裁掉
     b.style.left = cx + 'px'; b.style.top = (yy + sp - 28) + 'px';
     b.append(badge(s, 22), h('span', 'n', (s.got ? '✓ ' : '') + X().big(s.need)));   // 扣子的颜色是成就档位（银 / 金 / 棱彩），达成与否另用 ✓ 标
-    b.setAttribute('aria-label', t('hd_ms', {a: nm(s), h: X().big(Math.min(s.have || 0, s.need)), n: X().big(s.need)}) + (s.got ? comma() + t('fm_req_done') : ''));
+    b.setAttribute('aria-label', t('hd_ms', {a: nm(s), h: X().big(Math.min(s.have || 0, s.need)), n: X().big(s.need)}) + (s.got ? comma() + t('fm_req_done') : s.settle ? comma() + t('hd_settle') : ''));
     b.onclick = () => select(k, true);
     C.append(b);
     P(`M${cx} ${yy}V${yy + sp - 14 - 11}`, prevOk);
@@ -539,6 +539,7 @@ function node(C, c, k, cx, y, extra) {
   let st = '';
   if (c.kind === 'sealed') { tx.append(h('span', 'd', t('hd_hidden_d'))); st = t('hd_hidden_d'); }
   else if (got) { st = a.hidden ? t('hd_revealed') : t('hd_done1'); tx.append(h('span', 'p', st)); }
+  else if (a.settle) { st = t('hd_settle'); tx.append(h('span', 'p settle', t('hd_settle_s'))); }   // 待结算：进度满了、成就下一局才发；不打 ✓，不算已完成
   else if ((a.need || 1) > 1) { const p = h('span', 'p'); const hv = Math.min(a.have || 0, a.need); p.append(needle(hv, a.need, 44), h('span', null, x.big(hv) + ' / ' + x.big(a.need))); tx.append(p); st = x.big(hv) + ' / ' + x.big(a.need); }
   else { st = t('hd_todo'); tx.append(h('span', 'd', c.kind === 'line' ? ds(a) || st : st)); }
   b.append(tx);
@@ -561,6 +562,7 @@ function heroCard(c) {
   if (desc) tx.append(h('p', null, desc));
   const st = h('div', 'st' + (c.got ? '' : ' todo'));
   if (c.got) st.append(h('span', null, c.kind === 'free' ? t('hd_in_wardrobe') : a.hidden ? t('hd_revealed') : t('hd_done1')));
+  else if (a.settle) st.append(h('span', 'settle', t('hd_settle')));
   else if ((a.need || 1) > 1) { const hv = Math.min(a.have || 0, a.need); st.append(needle(hv, a.need, 160), h('span', null, x.big(hv) + ' / ' + x.big(a.need))); }
   else st.append(h('span', null, t('hd_todo')));
   if (c.got && readyNow()) st.append(h('span', 'hd-ready', t('hd_ready')));
@@ -607,7 +609,8 @@ function det(box, it) {
   const go = goBtn(c); out.push(go || h('span'));
   const r2 = h('div', 'z');
   if (c.kind !== 'sealed') {
-    if (!c.got && (a.need || 1) > 1) { const hv = Math.min(a.have || 0, a.need), p = h('span', 'pg'); p.append(needle(hv, a.need, 120), h('span', null, x.big(hv) + ' / ' + x.big(a.need))); r2.append(p); }
+    if (!c.got && a.settle) r2.append(h('span', 'pg settle', t('hd_settle')));
+    else if (!c.got && (a.need || 1) > 1) { const hv = Math.min(a.have || 0, a.need), p = h('span', 'pg'); p.append(needle(hv, a.need, 120), h('span', null, x.big(hv) + ' / ' + x.big(a.need))); r2.append(p); }
     else r2.append(h('span', 'pg' + (c.got ? ' ok' : ''), c.got ? (a.hidden ? t('hd_revealed') : t('hd_done1')) : t('hd_todo')));
   }
   // 条件全满足、还没买：底部不再指向某个「下一步」，直接说可以买了
