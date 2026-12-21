@@ -36,7 +36,7 @@ George 12-21：给语音播报的 AI 建测试框架，轻量就够。PM 裁定�
   或者后面接着说是某一段（「全队死了三次，都在下路」）的不核对。
 - 不算点名：「帮 / 给 / 送了 + 名字」（「你帮金克丝拿了 1 个头」）、「被 + 队友 + 拿了」、所有格只管紧跟的数（「Thresh's fifteen assists with six deaths」）、
   两个人同名、「X一死，团就崩了」这种习语。
-- 一群人 + but + 名字：默认 but 是「除了」（「Today everyone but Jinx had 12 kills in total」「We all but Jinx …」不算点名）；只有一群人前面紧挨着动词 / 介词 / 所有格（是宾语）时 but 才是「但是」（「Thresh shielded the others but Jinx died 9 times」「Thresh carried us all but …」照样点名）。宁可少拦，不误杀合计；「shielded the carries and the others but …」这种宾语前面是普通名词的会漏。
+- 一群人 + but + 名字（英文）：光看词分不清 but 是「除了」还是「但是」，按数据判断。后面的数正好等于「全队减去这个人」（everyone else 再减本人）就是「除了」，不算点名（「Looks like everyone but Jinx had 12 kills in total」，12 = 27 − 15）；对不上就当「但是」，后面照样点名（「Thresh fought everyone but Yasuo died 7 times」）。所以写错的「everyone but Jinx had 13 kills」会按 Jinx 的数拦下（本来就是错数，不算误杀）；错数碰巧等于其余人合计时会漏。
 - 已知缺口：同一个小句里有「team」时整句当全队合计不核对（「Jinx carried our team but Yasuo died 7 times」「Yasuo died 7 times and the team lost」），加逗号分开的照样核对；「Thanks to Thresh's 9 assists we won」不加逗号时不核对。
 - 只记录（评测里 `numbers_loose` 软标记，线上放行）：没点名、点了外号、隔了别的词、带时间 / 部分的说法
   （「龙魂团」「二塔团」「守塔的时候」「残局」「死了两次才回城」「Mid game,」「Down bot,」也算部分）。
