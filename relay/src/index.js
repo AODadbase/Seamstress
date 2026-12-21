@@ -30,8 +30,8 @@ export default {
     if (url.pathname.startsWith("/discord/")) return discordRoute(req, env, url);
     // 离线称号（2026-12-21）：没开软件的人也在战报里显示装备的称号（见下面"离线称号"一段）
     if (url.pathname.startsWith("/titles/") || url.pathname.startsWith("/cloud/titles")) {
-      if (!env.DISCORD || !env.TITLES) return jres({error: "titles_not_enabled"}, 501);
-      return titlesRoute(req, env, url);
+      // 回滚（offline-titles）：功能关掉，路由一律 501；软件端按「旧中转」处理（1 小时后再试），云 bot 不带称号
+      return jres({error: "titles_not_enabled"}, 501);
     }
     // 云端机器人：Riot ID 绑定（OAuth / 斜杠命令）与绑定表（见下面"云端机器人"一段）
     if (url.pathname === "/link/start" || url.pathname === "/link/callback" || url.pathname === "/cloud/links" || url.pathname === "/cloud/jobs"
@@ -2437,85 +2437,10 @@ async function cloudTitlesClear(req, env) {
 // 计数只在内存（this.win）：实例被回收 / 重新部署后清零，同一小时里上限可能放宽几倍；持续刷的时候实例不会被回收，上限有效，
 // IP 计数在持久存储里兜底。固定窗口，跨整点时两小时的额度可以连着用。
 export class TitleStore {
-  constructor(state, env) {
-    this.state = state;
-    this.chain = Promise.resolve();
-    this.win = {t: 0, perPid: new Map(), fresh: 0};   // 本小时的写入计数（只在内存：实例被回收 = 计数清零，可以接受）
-  }
-
-  window(now) {
-    if (now - this.win.t >= 3600 * 1000) this.win = {t: now, perPid: new Map(), fresh: 0};
-    return this.win;
-  }
-
-  serial(fn) {                                       // 读-判断-写一整段串行（同一 pid 并发写只能一把钥匙赢）
-    const run = this.chain.then(fn, fn);
-    this.chain = run.catch(() => {});
-    return run;
-  }
-
-  async sweepSoon() {
-    const st = this.state.storage;
-    if (!(await st.getAlarm())) await st.setAlarm(Date.now() + EQ_SWEEP_MS);
-  }
-
-  async fetch(req) {
-    const p = new URL(req.url).pathname, st = this.state.storage;
-    const body = await req.json().catch(() => ({})) || {};
-    const pid = String(body.pid || "");
-    if (p === "/get") {
-      const pids = Array.isArray(body.pids) ? body.pids.map(String).filter(x => PID_RE.test(x)).slice(0, EQ_GET_MAX) : [];
-      const got = pids.length ? await st.get(pids.map(x => "eq:" + x)) : new Map();
-      const now = Date.now(), titles = {};
-      for (const x of pids) {
-        const rec = got.get("eq:" + x);
-        if (rec && now - Number(rec.at || 0) < EQ_TTL_MS && rec.title) titles[x] = String(rec.title);
-      }
-      return jres({titles});
-    }
-    if (!PID_RE.test(pid)) return jres({error: "bad"}, 400);
-    if (p === "/put") {
-      return this.serial(async () => {
-        const kh = String(body.kh || ""), title = String(body.title || "");
-        if (!HEX64_RE.test(kh) || (title && !TITLE_RE.test(title))) return jres({error: "bad"}, 400);
-        const rec = await st.get("eq:" + pid);
-        const now = Date.now(), live = rec && now - Number(rec.at || 0) < EQ_TTL_MS;
-        if (live && rec.kh !== kh) return jres({error: "pid_claimed"}, 403);
-        const w = this.window(now), retry = Math.max(1, Math.ceil((w.t + 3600 * 1000 - now) / 1000));
-        const n = w.perPid.get(pid) || 0;
-        if (n >= EQ_PUT_PER_PID) return jres({error: "rate_limited", retry_after: retry}, 429);
-        if (!live && w.fresh >= EQ_NEW_PER_HOUR) return jres({error: "rate_limited", retry_after: retry}, 429);
-        w.perPid.set(pid, n + 1);
-        if (!live) w.fresh += 1;
-        await st.put("eq:" + pid, {title, kh, at: now});
-        await this.sweepSoon();
-        return jres({ok: true});
-      });
-    }
-    if (p === "/clear") {
-      return this.serial(async () => {
-        const kh = String(body.kh || "");
-        if (kh && !HEX64_RE.test(kh)) return jres({error: "bad"}, 400);
-        const old = await st.get("eq:" + pid);
-        const had = !!old && Date.now() - Number(old.at || 0) < EQ_TTL_MS;
-        this.window(Date.now()).perPid.delete(pid);   // 锁给本人后他马上就能写（不受抢占者用掉的额度影响）
-        if (kh) {
-          await st.put("eq:" + pid, {title: "", kh, at: Date.now()});
-          await this.sweepSoon();
-        } else await st.delete("eq:" + pid);
-        return jres({ok: true, had: !!had, locked: !!kh});
-      });
-    }
-    return jres({error: "not_found"}, 404);
-  }
-
-  async alarm() {                                    // 每天清一次过期的（读的时候本来就当作没有）
-    const st = this.state.storage, now = Date.now();
-    const all = await st.list({prefix: "eq:"});
-    const dead = [...all].filter(([, v]) => !v || now - Number(v.at || 0) >= EQ_TTL_MS).map(([k]) => k);
-    for (let i = 0; i < dead.length; i += 128) await st.delete(dead.slice(i, i + 128));
-    if (all.size > dead.length) await st.setAlarm(now + EQ_SWEEP_MS);
-  }
+  // 回滚：迁移 v3 已经建了这个 Durable Object 类，不能删（Cloudflare 10064），只留一个空壳。存储原样不动，重新上线时数据还在。
+  constructor(state, env) { this.state = state; }
+  async fetch() { return new Response(JSON.stringify({error: "titles_not_enabled"}), {status: 501, headers: {"content-type": "application/json"}}); }
+  async alarm() {}
 }
 
 export class DiscordStore {
