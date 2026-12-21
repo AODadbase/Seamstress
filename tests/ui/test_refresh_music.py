@@ -686,9 +686,12 @@ def _q_page(env, songs, cur="n1", w=1440, h=900, **st):
 
 def test_queue_rows_current_and_fixed_row_height(env):
     """200 首、超长中日韩混排歌名：每行等高（单行省略），悬停有全名；正在放的行高亮、在视野里；底部渐隐，滚到底去掉。"""
-    P, s = _q_page(env, _q_songs(200), cur="n150")
+    songs = _q_songs(200)
+    songs[7]["artist"] = ""                                                   # 没有歌手的行：不能变矮
+    P, s = _q_page(env, songs, cur="n150")
     hs = P.js("() => [...document.querySelectorAll('.ms-qr')].map(b => b.getBoundingClientRect().height)")
     assert len(hs) == 200 and max(hs) - min(hs) < .5, (min(hs), max(hs))
+    assert P.js("() => document.querySelector('.ms-qr[data-id=n7] .ms-qa').textContent") == ""
     assert P.js("() => document.querySelector('.ms-qr[data-id=n2]').title").startswith(QNAMES[2][0])
     on = P.js("""() => { const b = document.querySelector('.ms-qr.on'), l = document.querySelector('.ms-ql'), r = b.getBoundingClientRect(), lr = l.getBoundingClientRect();
         return [b.dataset.id, b.getAttribute('aria-current'), r.top >= lr.top - 1 && r.bottom <= lr.bottom + 1]; }""")
@@ -872,6 +875,8 @@ def test_queue_remote_disables_all_rows(env):
         labels: [...document.querySelectorAll('.ms-qr:not(.on)')].map(b => b.getAttribute('aria-label'))})""")
     assert st["note"] == "正在跟着队友放，这里不能点歌", st
     assert st["labels"] and all(l.endswith("正在跟着队友放，不能点歌") for l in st["labels"]), st
+    on = P.js("() => [document.querySelector('.ms-qr.on').dataset.id, document.querySelector('.ms-qr.on').getAttribute('aria-label')]")
+    assert on[0] == "n1" and "正在播放" in on[1] and on[1].endswith("跟着队友放），不能点歌"), on   # 在放的行：「正在播放」和不能点都要读出来
     P.js("() => document.querySelector('.ms-qr[data-id=n3]').click()")
     P.p.wait_for_timeout(400)
     assert not [a for n, a in P.calls if n == "scene_jump"]
@@ -906,4 +911,21 @@ def test_queue_refetch_same_list_does_not_scroll(env):
     assert P.js("() => document.querySelector('.ms-ql').scrollTop") == 0
     s["data"].update(song="n70")                                             # 在放的行换了：滚过去
     P.p.wait_for_function("() => { const b = document.querySelector('.ms-qr.on'), l = document.querySelector('.ms-ql'); return b && b.dataset.id === 'n70' && l.scrollTop > 0; }")
+    P.close()
+
+
+def test_queue_disabled_current_row_label_and_removed_focus_row(env):
+    """在放的行放不了：读屏名字既说正在播放又说不能点播；重建时聚焦的那一行没了：焦点交给在放的行，不掉回 <body>。"""
+    songs = _q_songs(6)
+    songs[1]["ok"] = False
+    P, s = _q_page(env, songs, cur="n1")
+    assert P.js("() => document.querySelector('.ms-qr.on').getAttribute('aria-label')") == f"{songs[1]['name']} · {songs[1]['artist']}，正在播放，现在的播放器不能点播"
+    P.close()
+    songs = _q_songs(10)
+    P, s = _q_page(env, songs, cur="n2")
+    P.p.focus(".ms-qr[data-id=n8]")
+    P.stub["scene_queue"]["data"]["songs"] = songs[:5]                       # 歌单同步少了后半截：聚焦的 n8 没了
+    P.js("() => MUSIC.onCards()")
+    P.p.wait_for_function("() => document.querySelectorAll('.ms-qr').length === 5")
+    assert P.js("() => [document.activeElement.dataset.id, document.activeElement.tabIndex]") == ["n2", 0]
     P.close()
