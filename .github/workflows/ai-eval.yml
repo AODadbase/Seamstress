@@ -4,7 +4,7 @@ name: AI eval
 # - PR 只在改到 AI 文案相关的文件时自动跑；也可以手动跑（Actions › AI eval › Run workflow）。
 # - 密钥只从仓库 Settings › Secrets and variables › Actions 读：DEEPSEEK_API_KEY（必须）、AZURE_TTS_KEY / AZURE_TTS_REGION（配音，可选）。
 #   没有 DEEPSEEK_API_KEY：这一步写「未跑：缺密钥」然后正常结束，不会假装跑过（门禁照样要 BASELINE 对得上）。
-# - 每次最多发 MAX_REQUESTS 个请求（约 ¥0.3；带配音约 ¥1）。同一个 PR 新推送会取消旧的那次。
+# - 每次最多发 MAX_REQUESTS 个请求（含语义判定，约 ¥0.4；带配音约 ¥1.1）。同一个 PR 新推送会取消旧的那次。
 on:
   pull_request:
     branches: [main]
@@ -36,12 +36,12 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  MAX_REQUESTS: "400"
+  MAX_REQUESTS: "500"
 
 jobs:
   live:
     runs-on: ubuntu-latest
-    timeout-minutes: 120     # 210 个请求串行，最坏每个 30 s；平常 15～25 分钟
+    timeout-minutes: 150     # 约 420 个请求串行（一半是 3 秒封顶的语义判定），最坏约 2 小时；平常 20～35 分钟
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

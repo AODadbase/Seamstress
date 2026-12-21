@@ -1,10 +1,10 @@
 {
-  "at": "2026-12-21T06:13:18+0000",
-  "fingerprint": "e2993557c9d2",
+  "at": "2026-12-21T17:12:01+0000",
+  "fingerprint": "b35d9d1aaadf",
   "listen": "未听",
   "status": "waived",
   "waiver": {
     "by": "PM",
-    "reason": "缺密钥：仓库还没有 DEEPSEEK_API_KEY，第一次真跑等 George 加好密钥后补（RULING-ai-eval §6.4）"
+    "reason": "缺密钥：仓库还没有 DEEPSEEK_API_KEY，第一次真跑等 George 加好密钥后补（RULING-ai-eval §6.4；第二个 PR 加了语义判定，指纹变了，按同一条豁免重写）"
   }
 }

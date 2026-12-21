@@ -225,7 +225,7 @@ def _http_error(side: str, status: int) -> AIError:
 
 # ---------------------------------------------------------------- DeepSeek
 def deepseek_chat(s: dict, system: str, user: str, deadline: float | None = None, max_tokens: int = MAX_TOKENS,
-                  temperature: float = TEMPERATURE, json_mode: bool = False) -> dict:
+                  temperature: float = TEMPERATURE, json_mode: bool = False, timeout_cap: float = TEXT_TIMEOUT_S) -> dict:
     """一次对话补全 → {"text", "tok_in", "tok_out", "cut"}；cut = 写到 max_tokens 被截断了（finish_reason == "length"）。
     max_tokens / temperature：赛后短评（`ai_comments`）一次写全队，用自己的值。
     json_mode = DeepSeek 的 JSON 输出（response_format json_object；提示词里要有"JSON"字样和格式示例）。偶尔会回空内容，调用方自己兜底。"""
@@ -239,7 +239,7 @@ def deepseek_chat(s: dict, system: str, user: str, deadline: float | None = None
     headers = {"Authorization": "Bearer " + s["ds_key"], "Content-Type": "application/json", "Accept": "application/json",
                "User-Agent": UA}
     status, data = _call("text", "POST", DEEPSEEK_URL, headers, json.dumps(body, ensure_ascii=False).encode("utf-8"),
-                         _left(deadline, TEXT_TIMEOUT_S))
+                         _left(deadline, timeout_cap))
     if status != 200:
         log.info("AI 语音：DeepSeek 返回 %s（key %s）", status, mask(s["ds_key"]))
         raise _http_error("text", status)
@@ -1063,6 +1063,9 @@ def ai_script(rep, lang: str, s: dict, budget_s: float = VS.TARGET_S, deadline: 
     rows = facts(rep, lg)
     text = clean(r["text"], lg, VS.MAX_S, profile=_profile(rep), cut=r.get("cut", False), card=[x["line"] for x in rows],
                  names=[x["call"] for x in rows] + [x["champ"] for x in rows], stats=stat_players(rows))
+    from . import ai_judge                             # 词表拦不住委婉说法：再请 DeepSeek 判一次（失败 / 超时放行，词表兜底）
+    if ai_judge.blocks(ai_judge.judge(text, lg, s, deadline, on_tokens=on_tokens)):
+        raise AIError("bad_output", "text_judge")
     return {"lang": lg, "text": text, "parts": [("ai", text)], "est": round(VS.estimate(text, lg), 2),
             "ids": {HIST_KEY: opener(text)}, "skip": "", "ai": True}
 

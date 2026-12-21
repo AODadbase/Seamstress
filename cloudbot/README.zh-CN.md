@@ -331,6 +331,7 @@ https://discord.com/oauth2/authorize?client_id=应用ID&scope=bot&permissions=31
 
 - 只填 DeepSeek → AI 台词，没有 Azure 念 → 不念（见下）；只填 Azure → 题库台词、Azure 念。
 - 任何一边出错（密钥错、余额不够、超时）→ 这一局用经典版台词，同样交给 Azure 念，日志里 `语音播报：ok（ai_fallback:原因，错误码）`。
+- AI 台词念之前会再请 DeepSeek 判一次（和软件里同一套）：判成叫人死 / 自残或人身攻击 → 这一局退回经典版，日志里是 `ai_fallback:text_judge`。判定最多等 3 秒，失败或超时就放行（敏感词表兜底）。每局多一次很小的请求，约多 ¥0.001。更新代码后要跑一次 `update.sh` 才生效。
 
 #### 只用听得懂的声音（2026-12-20 起，`VOICE_CLEAR_ONLY`，默认开）
 

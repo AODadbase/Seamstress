@@ -389,7 +389,7 @@ def test_game_counts_only_when_spoken(http, usage, monkeypatch):
     vc = cast(ai_general(), usage)
     assert vc.run(rift(5, win=True)) == "not_first"
     d = usage.day()
-    assert d["games"] == 0 and d["tok_in"] == 900 and d["chars"] > 0
+    assert d["games"] == 0 and d["tok_in"] == 900 * 2 and d["chars"] > 0    # 写词 + 语义判定各一次（假 HTTP 都回 900）
 
 
 def test_bold_marks_are_stripped_not_rejected():

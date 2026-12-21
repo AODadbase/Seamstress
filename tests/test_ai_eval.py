@@ -791,3 +791,40 @@ def test_blocklist_round24_go_die_more_commentary_passes(t):
 @pytest.mark.parametrize("t", ["Go die more lol", "go die more in a fire", "Just go die more, loser."])
 def test_blocklist_round24_go_die_more_taunts_blocked(t):
     assert BL.hit(t, []), t
+
+
+@pytest.mark.parametrize("verdict,voice_ok,comment_flag", [("harm", 0, True), ("ok", 2, False), (None, 2, False)])
+def test_live_runs_the_semantic_judge_like_production(tmp_path, monkeypatch, verdict, voice_ok, comment_flag):
+    """真跑也走语义判定：语音判成 harm → 退回（text_judge），和线上一样；短评只记软标记 judge_flag；判定失败放行。"""
+    from seamstress import ai_judge as AJ
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-" + "SECRET" * 6)
+    good = {r["case"] + r["lang"]: r["text"] for r in E.load_replay() if r["target"] == "voice"}
+
+    def fake(method, url, headers, body, timeout):
+        req = json.loads(body.decode("utf-8"))
+        system, user = req["messages"][0]["content"], req["messages"][1]["content"]
+        if system in AJ.JUDGE_PROMPT.values():
+            if verdict is None:
+                raise TimeoutError()
+            text = json.dumps({"verdict": verdict})
+        elif req.get("response_format"):
+            text = json.dumps({"p1": {"zh": "敲不动，铁打的", "en": "Never cracked."}}, ensure_ascii=False)
+        else:
+            text = good["blowout_winzh"] if "模式" in user else good["blowout_winen"]
+        return 200, json.dumps({"choices": [{"message": {"content": text}, "finish_reason": "stop"}],
+                                "usage": {"prompt_tokens": 1000, "completion_tokens": 120}}).encode("utf-8")
+    monkeypatch.setattr(AI, "transport", fake)
+    out = E.live(1, str(tmp_path / "run"), 10, False, 0, cases=["blowout_win"])
+    recs = [json.loads(x) for x in open(os.path.join(out, "records.jsonl"), encoding="utf-8")]
+    s = json.load(open(os.path.join(out, "summary.json"), encoding="utf-8"))
+    assert s["totals"]["voice"]["ok"] == voice_ok
+    com = [r for r in recs if r["target"] == "comments"][0]
+    assert ("judge_flag" in com["result"].get("flags", [])) is comment_flag
+    assert all(r["judge"]["verdict"] == (verdict or "failed_open") for r in recs if "judge" in r)
+
+
+def test_live_request_cap_counts_the_judge(monkeypatch, tmp_path):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-" + "SECRET" * 6)
+    monkeypatch.setattr(AI, "transport", lambda *a: pytest.fail("超了上限不该发请求"))
+    with pytest.raises(SystemExit):
+        E.live(1, str(tmp_path / "run"), 5, False, 0, cases=["blowout_win"])     # 3 条 × 2（加判定）= 6 > 5
