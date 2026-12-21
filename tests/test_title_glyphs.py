@@ -48,7 +48,6 @@ def test_fame_reads_title_glyph_not_family():
 # 键 = 称号，值 = 允许共用的成就族（和解锁条件同义，PM 审过）。
 SYNONYM_OK = {
     "hf_baron_mantle": {"sp_double_dragon"},                                                       # 双龙之主 ← 一局两条元素龙
-    "hf_tower_tailor": {"tower_10k", "turrets"},                                                   # 塔陨 ← 推塔
 }
 
 
