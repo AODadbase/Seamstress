@@ -91,7 +91,7 @@ PREVIEW = {"win_if_right": 47, "fee_if_right": 2, "borrow": 0, "loan_room": 180}
 class Page:
     """一个押注小窗页面。api = {名字: 返回的 data 或 callable(args)}；calls 记下每次请求（名字, 参数）。"""
 
-    def __init__(self, browser, port, v, dpr=1, api=None, reduce=False):
+    def __init__(self, browser, port, v, dpr=1, api=None, reduce=False, init=None):
         self.v = v
         self.calls: list = []
         self.api = {"bets_mini_state": lambda a: self.v, "bets_mini_stage": lambda a: {"view": self.v},
@@ -102,6 +102,8 @@ class Page:
                                        reduced_motion="reduce" if reduce else "no-preference")
         self.p = self.ctx.new_page()
         self.p.route("**/api/**", self._route)
+        if init:                                            # 页面脚本之前注入（例：把某个接口的回包扣住，模拟后端慢）
+            self.p.add_init_script(init)
         th = v.get("theme") or ""
         self.p.goto(f"http://127.0.0.1:{port}/bets_mini.html?theme={th}")
         self.p.wait_for_function("() => window.__mini && window.__mini.state()")
