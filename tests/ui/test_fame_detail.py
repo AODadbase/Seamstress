@@ -850,3 +850,69 @@ def test_owned_preview_never_tries_on_after_achievements_round_trip(env):
     P.p.wait_for_timeout(500)                                           # 比 --d-hd-frame 长：试穿若要发生此时已发生
     assert P.js("() => [TFRAME._S.rest, FAME._F.tryId]") == [save.equipped, ""]
     P.close()
+
+
+
+def test_search_filter_replays_no_animation_full_motion(env):
+    """motion=full：换分段会播淡入（正对照），过滤不播（审查 r4）。"""
+    save = Save("medium")
+    P = open_page(env, save, w=1280, h=800, motion="full")
+    _page(P)
+    P.p.wait_for_timeout(1200)
+    MAIN = "() => document.getAnimations().filter(a => a.playState === 'running' && a.effect && a.effect.target && a.effect.target.closest && a.effect.target.closest('.fm-main')).length"
+    P.p.locator(".fm-qs[data-q=page] input").fill("ＥＴＥＲＮＡＬ")                    # 全角也认（NFKC）
+    P.p.wait_for_function("() => FAME._F.q === 'eternal'")
+    assert P.js(MAIN) == 0
+    assert P.js(COUNT) >= 1
+    P.js("() => FAME._x.setSeg(FAME._F.seg === 'locked' ? 'buy' : 'locked')")
+    assert P.js(MAIN) >= 1                                                                  # 正对照：换分段确实会播
+    P.close()
+
+
+def test_esc_with_detail_open_keeps_search(env):
+    save = Save("medium")
+    P = open_page(env, save, w=1280, h=800)
+    _page(P)
+    P.p.locator(".fm-qs[data-q=page] input").fill("五杀")
+    P.p.wait_for_function("() => FAME._F.q === '五杀'")
+    if P.js("() => !document.querySelector('.fm-grid .fm-card')"):
+        P.js("() => document.querySelector('.fm-qnone .btn').click()")
+    P.js("() => document.querySelector('.fm-grid .fm-card .fm-open').click()")
+    P.p.wait_for_function("() => FDET.isOpen() && FDET._S.route")
+    P.p.keyboard.press("Escape")
+    P.p.wait_for_function("() => !FDET._S.id")
+    assert P.js("() => [FAME._F.q, FAME._F.mode]") == ["五杀", "page"]                    # 先关详情，搜索还在
+    P.close()
+
+
+def test_paging_owned_titles_does_not_touch_frame(env):
+    save = Save("full")
+    P = open_page(env, save, w=1280, h=800)
+    _page(P, "owned")
+    P.js("() => FAME._x.setSeg('owned')")
+    P.js("() => document.querySelector('.fm-grid .fm-card .fm-open').click()")
+    P.p.wait_for_function("() => FDET.isOpen() && FDET._S.route")
+    P.js("() => { window.__rest = 0; const r = TFRAME.rest; TFRAME.rest = id => { window.__rest++; return r(id); }; }")
+    for _ in range(20):
+        P.p.keyboard.press("ArrowRight")
+    P.p.wait_for_timeout(500)
+    assert P.js("() => window.__rest") == 0                                                 # 已拥有的连翻：外框一次都不重设
+    P.close()
+
+
+def test_search_go_to_other_tab_respects_tier_filter(env):
+    save = Save("medium")
+    P = open_page(env, save, w=1280, h=800, lang="zh")
+    _page(P, "buy")
+    P.p.locator(".fm-qs[data-q=page] input").fill("永恒")
+    P.p.wait_for_function("() => FAME._F.q === '永恒'")
+    seg = P.js("() => FAME._x.segOf(FAME._x.cat('hf_eternal'))")
+    other = "buy" if seg != "buy" else "owned"
+    P.js("s => FAME._x.setSeg(s)", other)
+    k = P.js("() => FAME._x.tier4(FAME._x.cat('hf_eternal'))")
+    wrong = P.js("k => [...document.querySelectorAll('.fm-tf [data-tf]')].map(b => b.dataset.tf).find(x => x !== k)", k)
+    P.js("w => document.querySelector(`.fm-tf [data-tf=${w}]`).click()", wrong)              # 筛掉永恒所在档：别的栏也不该说「有 1 个」
+    P.p.wait_for_function("() => document.querySelector('.fm-grid .fm-qnone')")
+    assert P.js("() => document.querySelectorAll('.fm-grid .fm-qnone .btn').length") == 1
+    assert "去「" not in P.js("() => document.querySelector('.fm-grid .fm-qnone').innerText")
+    P.close()
