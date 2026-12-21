@@ -3,7 +3,7 @@
 - 随机逐字节对照（L5）：tests/tools/hof_fuzz.py 的 200 组随机数据，开关关着时的 PNG / 动图摘要和 main 上冻结的参照
   （tests/fixtures/hof_fuzz_main.json）逐项相同。规则同 test_report_diamond 的字节比对：环境和参照不同就跳过，
   SEAMSTRESS_REQUIRE_IDENTITY=1（CI 的 hof-identity job）照样比。
-- 随机暴力（L3）：另 200 组随机数据开关打开，过 tests/tools/hof_brute.check 的全部不变量（字不出画布、对比度、
+- 随机暴力（L3）：另 100 组随机数据开关打开（手动触发 Tests 勾 full_brute 跑 200 组），过 tests/tools/hof_brute.check 的全部不变量（字不出画布、对比度、
   称号层离字 ≥ 1u、体积 ≤ IMG_MAX、尺寸、动图结构、档位不比关着差、不走退路）。
 - 量法自检：故意弄坏一处（字压在装饰上 / 字和底同色 / 字出画布 / 超体积），检查器必须报出来（变异检查）。
 - 故障注入（L5）：report_diamond 每个绘制入口抛一次异常、整包 / 单个画法文件导不进来、字体文件缺失：图照出、有日志、
@@ -35,7 +35,11 @@ from seamstress import charts, postgame as P, report_diamond as RD  # noqa: E402
 from seamstress.report_diamond import core  # noqa: E402
 
 FIXTURE = os.path.join(HERE, "fixtures", "hof_fuzz_main.json")
-BRUTE_SEED0, BRUTE_N = 910000, 200
+# PR 上跑 100 组（PM 12-21：CI 时间减半）；打开开关之前手动触发 Tests 工作流、勾 full_brute 跑完整 200 组
+# （SEAMSTRESS_HOF_BRUTE_N=200）。必须是 10 的倍数（分 10 段跑）。
+BRUTE_SEED0 = 910000
+BRUTE_N = int(os.environ.get("SEAMSTRESS_HOF_BRUTE_N") or 100)
+assert BRUTE_N > 0 and BRUTE_N % 10 == 0, BRUTE_N
 
 
 @pytest.fixture(autouse=True)
@@ -107,7 +111,7 @@ def test_fuzz_switch_off_is_byte_identical_to_frozen_main():
 @pytest.mark.slow
 @pytest.mark.parametrize("chunk", range(10))
 def test_fuzz_switch_on_invariants(chunk):
-    """开关打开，200 组随机数据（种子 910000–910199，分 10 段）：hof_brute.check 的全部不变量。"""
+    """开关打开，BRUTE_N 组随机数据（种子从 910000 起，PR 上 100 组、手动完整跑 200 组，分 10 段）：hof_brute.check 的全部不变量。"""
     step = BRUTE_N // 10
     fails = {}
     for s in range(BRUTE_SEED0 + chunk * step, BRUTE_SEED0 + (chunk + 1) * step):
