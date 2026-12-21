@@ -4998,6 +4998,19 @@ const I18N_B1 = {   // R-007 PR B1：外壳（顶栏页签、右栏空闲说明�
        ms_game_tip: '이번 게임 타임라인', skip_player: '재생 컨트롤로 건너뛰기'},
 };
 for (const k in I18N_B1) Object.assign(I18N[k], I18N_B1[k]);
+const I18N_Q = {   // 2.4.1 播放器下方的播放列表（music.js buildQueue；后端 scene_queue / scene_jump）
+  zh: {q_row_off: '现在的播放器不能点播这首', q_row_off_l: '{x}，现在的播放器不能点播', q_cant_pick: '现在的播放器只能放它自己的队列，不能从这里点歌。', q_title: '播放列表', q_count: '{n} 首', q_loop: '单曲循环', q_unsynced: '这个歌单还没同步到歌曲库，整张交给播放器在放，这里暂时列不出歌。',
+       q_row: '{x}，点一下切到这首', q_row_now: '{x}，正在播放', q_jump_fail: '没切过去，稍后再试。'},
+  en: {q_row_off: 'Your current player can’t play this song on request', q_row_off_l: '{x}, can’t be played on request', q_cant_pick: 'Your current player only plays its own queue, so you can’t pick songs here.', q_title: 'Queue', q_count: '{n} songs', q_loop: 'On repeat', q_unsynced: 'This playlist isn’t synced to your library yet. Your player is playing it as a whole, so songs can’t be listed here.',
+       q_row: '{x}, select to play', q_row_now: '{x}, now playing', q_jump_fail: 'Couldn’t switch songs. Try again in a moment.'},
+  es: {q_row_off: 'Tu reproductor actual no puede reproducir esta canción a petición', q_row_off_l: '{x}, no se puede reproducir a petición', q_cant_pick: 'Tu reproductor actual solo reproduce su propia cola, así que aquí no puedes elegir canciones.', q_title: 'Cola', q_count: '{n} canciones', q_loop: 'En bucle', q_unsynced: 'Esta lista aún no está sincronizada con tu biblioteca. Tu reproductor la está reproduciendo entera, así que aquí no se pueden listar las canciones.',
+       q_row: '{x}, selecciona para reproducir', q_row_now: '{x}, sonando ahora', q_jump_fail: 'No se pudo cambiar de canción. Inténtalo de nuevo en un momento.'},
+  ja: {q_row_off: '今のプレーヤーではこの曲を指定して再生できません', q_row_off_l: '{x}、指定して再生できません', q_cant_pick: '今のプレーヤーは自分のキューしか再生できないため、ここから曲を選べません。', q_title: '再生リスト', q_count: '{n} 曲', q_loop: '1 曲リピート', q_unsynced: 'このプレイリストはまだライブラリに同期されていません。プレーヤーがまとめて再生しているため、ここには曲を表示できません。',
+       q_row: '{x}、選ぶとこの曲に切り替え', q_row_now: '{x}、再生中', q_jump_fail: '曲を切り替えられませんでした。少し待ってからもう一度お試しください。'},
+  ko: {q_row_off: '지금 플레이어로는 이 곡을 골라 재생할 수 없어요', q_row_off_l: '{x}, 골라 재생할 수 없음', q_cant_pick: '지금 플레이어는 자체 대기열만 재생해서 여기서 곡을 고를 수 없어요.', q_title: '재생 목록', q_count: '{n}곡', q_loop: '한 곡 반복', q_unsynced: '이 플레이리스트는 아직 라이브러리에 동기화되지 않았어요. 플레이어가 통째로 재생 중이라 여기에는 곡을 표시할 수 없어요.',
+       q_row: '{x}, 선택하면 이 곡으로 전환', q_row_now: '{x}, 재생 중', q_jump_fail: '곡을 바꾸지 못했어요. 잠시 후 다시 시도해 주세요.'},
+};
+for (const k in I18N_Q) Object.assign(I18N[k], I18N_Q[k]);
 const I18N_CXP = {   // 海克斯图鉴整页（codex.js；后端 aug_codex）。只显示已收集数，不显示总数；不用「缝」之类的比喻
   zh: {cx_title: '海克斯图鉴', cx_sub: '海克斯大乱斗里选过的海克斯。同一个海克斯选满 {a} 次、{b} 次、{c} 次，分别升到 I、II、III 级。', cx_back: '返回针织成就',
        cx_got: '已收集 {n}', cx_season: '赛季', cx_season_n: '{s} 期', cx_rar_label: '稀有度', cx_rar_all: '全部',

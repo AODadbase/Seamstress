@@ -126,6 +126,8 @@ class AudioEngine(threading.Thread):
         self.stream = None                  # 由 App 设置：后台播放网易云的歌（Streamer）
         self.prefetched: dict[str, str] = {}   # 场景 -> 提前下载好的下一首
         self.paused_at: float | None = None    # 用户按了“停止”（暂停）：这首停在原处，按“继续”从这里接着放
+        self._jump_gen = 0                     # 2.4.1 播放列表：连点几行只放最后点的那首（排队里更早的 jump 作废）
+        self._jump_lock = threading.Lock()
 
     # ---------- 对外接口（任意线程） ----------
     def play(self, m: MomentConfig, at_cut: bool = False, deadline: float | None = None,
@@ -137,6 +139,13 @@ class AudioEngine(threading.Thread):
     def play_remote(self, scene: str, kind: str, nid: str, label: str = ""):
         """组队同步：跟着领队放这首（只在用网易云时有效）。"""
         self.q.put(("remote", (scene, kind, nid, label)))
+
+    def jump(self, scene: str, sid: str):
+        """2.4.1 播放列表：在正在放的场景里切到这首，之后照场景规则接着放（不是试听）。"""
+        with self._jump_lock:
+            self._jump_gen += 1
+            gen = self._jump_gen
+        self.q.put(("jump", (scene, sid, gen)))
 
     def stop_music(self, notify: bool = False):
         self.q.put(("stop", notify))
@@ -225,6 +234,8 @@ class AudioEngine(threading.Thread):
                             log.info("♪ 取消等待【%s】（停止播放）", self.waiting[0].name)
                         self.waiting = None
                         self._begin_stop(notify=arg)
+                    elif cmd == "jump":
+                        self._cmd_jump(*arg)
                     elif cmd == "pause":
                         self._pause()
                     elif cmd == "resume":
@@ -516,16 +527,56 @@ class AudioEngine(threading.Thread):
             if not pb.external:
                 pb.song = None              # 本地这首放完了也没别的：从头再放
             return
+        self._switch_song(pb, sid)
+        log.info("♫ %s：下一首「%s」", pb.cfg.name, self.library.name(sid))
+
+    def _switch_song(self, pb: Playback, sid: str):
+        """同一个场景里换到 sid：外部播放器 → 外部播放器原地换歌；其余（本地 / 后台播放）新起一个 Playback。"""
         nxt = Playback(cfg=pb.cfg)
         self._set_song(nxt, sid)
         if nxt.external and pb.external:
-            # 外部播放器 → 外部播放器：原地换歌
             self._set_song(pb, sid)
             self._ext_play(pb)
         else:
             nxt.started_external = pb.started_external
             self._start(nxt)
-        log.info("♫ %s：下一首「%s」", pb.cfg.name, self.library.name(sid))
+
+    def scene_queue(self, scene: str) -> dict:
+        """2.4.1 播放列表：场景能放的歌（不含音效，按歌单顺序）、正在放的那首、是否单曲循环。任意线程只读。"""
+        lib = self.library
+        if lib is None:
+            return {"songs": [], "current": "", "loop": False}
+        try:
+            ids = [t for t in lib.scene_tracks(scene) if not lib.is_sfx(t)]
+        except Exception:
+            ids = []
+        songs = []
+        for sid in ids:
+            info = (getattr(lib, "songs", None) or {}).get(sid) or {}
+            songs.append({"id": sid, "name": lib.name(sid), "artist": str(info.get("artist") or ""), "dur": int(info.get("dur") or 0),
+                          "ok": self._playable(sid)})
+        pb = self.current
+        cur = pb.song if pb and not pb.stopping and pb.cfg.id == scene and pb.song else ""
+        return {"songs": songs, "current": cur or "", "loop": len(ids) == 1 or (bool(cur) and cur == self._tarot(scene))}
+
+    def _cmd_jump(self, scene: str, sid: str, gen: int | None = None):
+        if gen is not None and gen != self._jump_gen:
+            return                          # 后面又点了别的行：这一次作废（不让网易云连着换十次歌）
+        pb = self.current
+        if not pb or pb.stopping or pb.cfg.id != scene or pb.remote or self.library is None or self.pending:
+            log.info("♫ 播放列表切歌：【%s】现在没在放，忽略", scene)
+            return
+        if sid == pb.song:
+            return
+        if sid not in self.library.scene_tracks(scene) or self.library.is_sfx(sid) or not self._playable(sid):
+            log.info("♫ 播放列表切歌：「%s」不在【%s】里或放不了，忽略", sid, pb.cfg.name)
+            return
+        if self.paused_at is not None:
+            self._resume()                  # 暂停中点了一首：从这首开始放
+        self.waiting = None
+        pb.skips = 0
+        self._switch_song(pb, sid)
+        log.info("♫ %s：从播放列表切到「%s」", pb.cfg.name, self.library.name(sid))
 
     def has_music(self, m: MomentConfig) -> bool:
         """这个场景有没有能放的东西（本地文件 / 歌曲库里的歌或歌单 / QQ音乐、酷狗当前的队列）。"""
