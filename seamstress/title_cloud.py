@@ -147,6 +147,7 @@ class TitleCloud(threading.Thread):
                 self.next_put, self.hard, self.hold, self.backoff = 0.0, False, "", BACKOFF_MIN   # 换了账号：上一个账号的等待不算数
                 self.status = "idle"
                 self.gen += 1
+                self.last_try = -1e18
             self.wake.set()
 
     def want(self, pids):
@@ -274,6 +275,8 @@ class TitleCloud(threading.Thread):
                 return
             cur = (me if me in self.up else sorted(self.up)[0], "")
             due = True
+        if on and cur != self.attempted and now < self.last_try + POKE_MIN_SECS:
+            due = False                            # 连着换装：最快 1 分钟写一次，到点只写最新的（不刷爆 per-pid / per-IP 限流）
         if not due or (now < self.next_put and (self.hard or cur == self.attempted)):
             if on and self.status in ("idle", "off"):  # 退避中想写的值变了 → 不等；中转叫等 → 照等
                 self.status = "ok" if self.synced == cur else "pending"
@@ -290,44 +293,45 @@ class TitleCloud(threading.Thread):
         try:
             code, j = self.http(base + "/titles/put", {"pid": pid, "key": key, "title": want}, HTTP_TIMEOUT)
         except Exception as e:
-            if self._stale(gen):
+            code, j = None, e.__class__.__name__
+        with self.lock:                            # 判「账号换没换」和写结果在同一把锁里：set_me 插不进中间
+            if gen != self.gen:                    # 等回应时换了账号：这条结果不算数
                 return
-            log.info("离线称号：连不上中转（%s），稍后重试", e.__class__.__name__)
-            return self._retry(now)
-        if self._stale(gen):                       # 等回应时换了账号：这条结果不算数
-            return
+            unmark = self._apply(code, j, cur, on, now)
+        if unmark:
+            self._mark_up(pid, False)
+
+    def _apply(self, code, j, cur, on: bool, now: float) -> bool:
+        """（锁内）按中转的回应改排期 / 状态；返回 True = 这个 pid 中转上已经没有我的称号了（从 titles_up 去掉）。"""
+        if code is None:
+            log.info("离线称号：连不上中转（%s），稍后重试", j)
+            self._retry(now)
+            return False
         if code == 200 and isinstance(j, dict) and j.get("ok") is True:
             self.backoff, self.next_put = BACKOFF_MIN, 0.0
             if on:
                 self.synced, self.synced_t, self.status = cur, now, "ok"
-            else:
-                self._mark_up(pid, False)
-            return
+                return False
+            return True
         err = j.get("error") if isinstance(j, dict) else None
         if code == 403 and err == "pid_claimed":
             log.info("离线称号：这个账号在中转上被另一把钥匙占用了")
-            self.next_put, self.hard, self.hold = now + CLAIMED_RETRY_SECS, True, "claimed"
-            if on:
-                self.status = "claimed"
-            else:                                  # 关着、清不了（锁不是这台电脑的）：不再试
-                self._mark_up(pid, False)
-                self.next_put, self.hard, self.hold = 0.0, False, ""
-            return
+            if not on:                             # 关着、清不了（锁不是这台电脑的）：不再试
+                return True
+            self.next_put, self.hard, self.hold, self.status = now + CLAIMED_RETRY_SECS, True, "claimed", "claimed"
+            return False
         if code == 429:
             self.status = "pending" if on else "off"
             self.next_put, self.hard, self.hold = now + _retry_after(j, self.backoff), True, "429"
-            return
+            return False
         if code in (400, 404, 501):              # 400 = 我们发错了（等到第二天）；404 / 501 = 中转还是旧版
             log.info("离线称号：中转回 %s，先不同步", code)
             self.status = "pending" if on else "off"
             self.next_put, self.hard, self.hold = now + (BACKOFF_MAX if code != 400 else RENEW_SECS), True, "old"
-            return
+            return False
         log.info("离线称号：中转回 %s，稍后重试", code)
         self._retry(now)
-
-    def _stale(self, gen: int) -> bool:
-        with self.lock:
-            return gen != self.gen
+        return False
 
     def _retry(self, now: float):
         if enabled(self.cfg.general):

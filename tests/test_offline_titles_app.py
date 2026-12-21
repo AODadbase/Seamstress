@@ -108,9 +108,14 @@ def test_no_repeat_then_daily_renew_and_change(tmp_path):
     clk.t += TC.RENEW_SECS
     tc.step()
     assert len(http.puts()) == 2                  # 一天续期一次
+    clk.t += 1
     tc.coins.equipped = "hf_hem"
     tc.step()
-    assert http.puts()[-1]["title"] == "hf_hem"   # 换装立刻写
+    assert len(http.puts()) == 2                  # 离上次写不到 1 分钟：先攒着
+    clk.t += TC.POKE_MIN_SECS
+    tc.step()
+    assert http.puts()[-1]["title"] == "hf_hem"   # 到点写最新的
+    clk.t += TC.POKE_MIN_SECS
     tc.coins.equipped = ""
     tc.step()
     assert http.puts()[-1]["title"] == ""         # 卸下也写
@@ -368,7 +373,7 @@ def test_toggle_off_on_off_request_count(tmp_path):
     tc.set_me(ME)
     for on in (True, False, True, False, False, True, True):
         tc.cfg.general["fame_cloud"] = on
-        clk.t += 1
+        clk.t += TC.POKE_MIN_SECS
         tc.step()
         tc.step()
     assert [b["title"] for b in http.puts()] == ["hf_pin", "", "hf_pin", "", "hf_pin"]
@@ -887,3 +892,19 @@ def test_prefetch_skips_mates_already_in_room(tmp_path):
     a.p.peers = [{"pid": PID["Bob"], "proto": P.PROTO, "name": "Bob"}]
     a.p._set_lobby([{"puuid": PU[n], "gameName": n} for n in ("Ann", "Bob", "Cat")])
     assert a.p.titles.wanted == [PID["Cat"]]          # Bob 在房间里，自己会报称号
+
+
+def test_rapid_equip_changes_one_put_per_minute(tmp_path):
+    tc, http, clk = mk(tmp_path)
+    tc.set_me(ME)
+    tc.step()
+    titles = ["hf_hem", "hf_tape", "hf_button", "hf_pin"] * 30
+    for i, t in enumerate(titles):                 # 在名人堂面板里连着换 120 次，每秒一次
+        clk.t += 1
+        tc.coins.equipped = t
+        tc.poke()
+        tc.step()
+    assert len(http.puts()) <= 1 + len(titles) // 60 + 1
+    clk.t += TC.POKE_MIN_SECS
+    tc.step()
+    assert http.puts()[-1]["title"] == titles[-1]
