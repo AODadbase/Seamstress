@@ -926,8 +926,8 @@ def test_round23_not_exclusions(t):
 
 @pytest.mark.parametrize("t", ["大家除了金克丝一共十二个头。", "其他人除了金克丝一共十二个头。", "队友们除了金克丝一共十二个头。", "剩下的人除了金克丝一共十二个头。",
                                "All of us except Jinx had 12 kills in total.", "Everyone else besides Jinx had 12 kills in total.",
-                               "The four of us besides Jinx had 12 kills in total.", "All of us but Jinx had 12 kills in total.",
-                               "All but Jinx had 12 kills in total.", "The rest of the team except Jinx had 12 kills total."])
+                               "The four of us besides Jinx had 12 kills in total.", "All of us but Jinx had 4 kills in total.",
+                               "All but Jinx had 4 kills in total.", "The rest of the team except Jinx had 12 kills total."])
 def test_round24_group_except_name_total_is_not_naming(t):
     """「一群人 + 除了 / except + 名字 + 合计」：数是那群人的，不是名字的（变异：去掉 _GROUP_EXCL 或其中的 all，这里要红）。"""
     lg = "en" if t[0].isascii() else "zh"
@@ -960,7 +960,7 @@ def test_round25_group_then_conjunction_but_still_named(t):
     assert N.check(t, "en", T9), t
 
 
-@pytest.mark.parametrize("t", ["Honestly, all of us but Jinx had 12 kills in total.", "We fought hard and everyone but Jinx had 12 kills in total."])
+@pytest.mark.parametrize("t", ["Honestly, all of us but Jinx had 4 kills in total.", "We fought hard and everyone but Jinx had 4 kills in total."])
 def test_round25_group_but_at_clause_start_is_exclusion(t):
     assert N.check(t, "en", T9) == [], t
 
@@ -975,11 +975,11 @@ def test_round25_leaving_out_is_exclusion():
     assert N.check("Leaving out Jinx, we had 4 kills in total.", "en", T9, whole_team=True) == []
 
 
-@pytest.mark.parametrize("t", ["So everyone but Jinx had 12 kills in total.", "Then all of us but Jinx had 12 kills in total.",
-                               "Honestly everyone but Jinx had 12 kills in total.", "Basically all but Jinx had 12 kills in total.",
-                               '"Everyone but Jinx had 12 kills in total."', "(everyone but Jinx had 12 kills in total)",
-                               "We lost, but everyone but Jinx had 12 kills in total.", "Overall everyone but Jinx had 12 kills in total.",
-                               "We fought hard and everyone but Jinx had 12 kills in total.", "Sadly the others but Jinx had 12 kills in total."])
+@pytest.mark.parametrize("t", ["So everyone but Jinx had 4 kills in total.", "Then all of us but Jinx had 4 kills in total.",
+                               "Honestly everyone but Jinx had 4 kills in total.", "Basically all but Jinx had 4 kills in total.",
+                               '"Everyone but Jinx had 4 kills in total."', "(everyone but Jinx had 4 kills in total)",
+                               "We lost, but everyone but Jinx had 4 kills in total.", "Overall everyone but Jinx had 4 kills in total.",
+                               "We fought hard and everyone but Jinx had 4 kills in total.", "Sadly the others but Jinx had 4 kills in total."])
 def test_round26_lead_word_group_but_is_exclusion(t):
     """一群人前面是副词 / 连词 / 引号括号：but 是「除了」，合计不算点名（第 25 轮误杀 352/675）。"""
     assert N.check(t, "en", T9) == [], t
@@ -1002,7 +1002,7 @@ def test_round26_leaving_name_out_is_exclusion():
                                   "Jinx carried as", "Like", "Fun fact:", "We"])
 def test_round27_group_but_default_is_exclusion(lead):
     """一群人 + but 默认是「除了」，不靠句首词表（第 26 轮 910 句模板误杀 305）。"""
-    t = f"{lead} {'all' if lead == 'We' else 'everyone'} but Jinx had 12 kills in total."
+    t = f"{lead} {'all' if lead == 'We' else 'everyone'} but Jinx had 4 kills in total."
     assert N.check(t, "en", T9) == [], t
 
 
@@ -1010,4 +1010,21 @@ def test_round27_group_but_default_is_exclusion(lead):
                                "Thresh protected Jinx plus everyone else but Yasuo died 7 times.", "Thresh peeled for everyone but Yasuo died 7 times.",
                                "Thresh carried us all but Yasuo died 7 times.", "Thresh gave it everything but Yasuo died 7 times."])
 def test_round27_group_as_object_still_named(t):
+    assert N.check(t, "en", T9), t
+
+
+
+@pytest.mark.parametrize("t", ["Looks like everyone but Jinx had 4 kills in total.", "I'm surprised everyone but Jinx had 4 kills in total.",
+                               "So indeed everyone but Jinx had 4 kills in total.", "I noticed everyone but Jinx had 4 kills in total.",
+                               "Wow, like everyone but Jinx had 4 kills in total.", "Everyone else but Jinx had 1 kill in total."])
+def test_round28_group_but_rest_total_is_exclusion(t):
+    """一群人 + but + 名字：数正好是「全队减去这个人」（或再减本人）就是「除了」，跟前面用什么词无关。"""
+    assert N.check(t, "en", T9, own=ME9 if "else" in t else None) == [], t
+
+
+@pytest.mark.parametrize("t", ["Thresh fought everyone but Yasuo died 7 times.", "Thresh outshone everyone but Yasuo died 7 times.",
+                               "Thresh dove on everyone but Yasuo died 7 times.", "Thresh took down everyone but Yasuo died 7 times.",
+                               "Thresh beat everyone but Yasuo died 7 times.", "Thresh carries everyone but Yasuo died 7 times."])
+def test_round28_group_but_mismatch_is_named(t):
+    """数对不上其余人的合计：but 是「但是」，后面照样点名（变异：_rest_fits 恒为 True，这里要红）。"""
     assert N.check(t, "en", T9), t

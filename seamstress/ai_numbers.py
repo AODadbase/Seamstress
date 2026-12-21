@@ -377,43 +377,27 @@ _SOLO_SUM = {"zh": re.compile(r"一共|总共|合计|全场|整局"), "en": re.c
 _GROUP_EXCL = {"zh": r"(?:大家|其他人|其余人|其他几个人?|别人|队友们?|剩下的人|剩下几个人?|我们几个|我们四个人?|咱们几个|所有人)\s*(?:除了|除开|除去|除|不算|不计|去掉|刨去|刨掉|扣掉|扣除|撇开|抛开)",
                "en": r"(?:everyone(?:\s+else)?|everybody(?:\s+else)?|all(?:\s+of\s+us)?|anyone|the\s+rest\s+of\s+(?:us|the\s+team)|the\s+(?:two|three|four|\d)\s+of\s+us|the\s+others|our\s+(?:team|side))\s+"
                      r"(?:except(?:\s+for)?|besides|minus|excluding|apart\s+from|aside\s+from|other\s+than|not\s+counting|discounting|not\s+including)"}
-# but 也可能是「但是」（「Thresh shielded the others but Jinx died 9 times」）。默认当「除了」（宁可少拦，不误杀合计）；
-# 只有一群人前面紧挨着动词 / 介词 / 所有格（一群人是宾语：「shielded the others but」「gave it our all but」）时 but 才是「但是」
+# but 也可能是「但是」（「Thresh shielded the others but Jinx died 9 times」），也可能是「除了」（「Looks like everyone but Jinx had 12 kills in total」）。
+# 光看词分不清，按数据判断：后面的数正好是「全队减去这个人」（或再减去本人）就是「除了」，不算点名；对不上就当「但是」，后面照样点名。
 _GROUP_BUT_EN = re.compile(r"(?:everyone(?:\s+else)?|everybody(?:\s+else)?|all(?:\s+of\s+us)?|anyone|the\s+rest\s+of\s+(?:us|the\s+team)|"
                            r"the\s+(?:two|three|four|\d)\s+of\s+us|the\s+others|our\s+(?:team|side))\s+but\s*$", re.I)
-_OBJ_WORD_EN = re.compile(r"[a-z]+ed|"                                            # shielded / carried / outfarmed / trusted
-                          r"for|with|to|from|over|past|than|of|behind|around|beside|like|into|onto|at|"
-                          r"our|your|their|his|her|its|us|them|me|him|it|"
-                          r"beat|fed|led|held|kept|left|won|saw|hit|caught|took|got|made|let|put|sent|brought|taught|found|met|ran|"
-                          r"outran|outfought|outdid|outscaled|outplayed|outfarmed|outtraded|"
-                          r"carry|carries|protect|protects|shield|shields|save|saves|peel|peels|cover|covers|help|helps|feed|feeds|"
-                          r"outscale|outscales|outfarm|outfarms|outplay|outplays|beats|gank|ganks|trust|trusts|leave|leaves|tank|tanks", re.I)
-_OBJ_BEFORE_AND = re.compile(r"(?:＿+|\b(?:me|him|her|them|us|you))\s*$", re.I)
 
 
-def _helped(pre: str, lg: str) -> bool:
-    """名字前面的说法让数不归这个名字：帮 / 给 / for / with，一群人 + 除了 / except，句首一群人 + but。"""
+def _helped(pre: str, lg: str, fits_rest=None) -> bool:
+    """名字前面的说法让数不归这个名字：帮 / 给 / for / with，一群人 + 除了 / except；一群人 + but 且数正好是其余人的合计。"""
     if _HELPED[lg].search(pre):
         return True
-    if lg != "en":
+    if lg != "en" or not _GROUP_BUT_EN.search(pre):
         return False
-    m = _GROUP_BUT_EN.search(pre)
-    if not m:
+    return bool(fits_rest and fits_rest())
+
+
+def _rest_fits(m, stat: str, who, team, own) -> bool:
+    """数正好是「全队减去 who」或「全队减去 who 和本人」（everyone else but …）。"""
+    if team is None or who is None or isinstance(m.value, tuple) or stat in ("kda", "kd"):
         return False
-    before = pre[:m.start()].rstrip()
-    w = re.search(r"[A-Za-z]+$", before)
-    lead = w and not before[:w.start()].strip(" \"'“‘(（") or w and before[:w.start()].rstrip()[-1:] in ",.;:!?"
-    if w and not lead and _OBJ_WORD_EN.fullmatch(w.group(0)):
-        return False                                   # 「shielded the others but」：一群人是宾语，but 是「但是」
-    if w and w.group(0).lower() in ("and", "or", "plus") and _OBJ_BEFORE_AND.search(before[:w.start()]):
-        return False                                   # 「shielded Jinx and the others but」
-    return True
-    w = re.search(r"(?:in\s+the\s+end|by\s+the\s+end|in\s+fact|[A-Za-z]+)$", before, re.I)
-    if not w or not _LEAD_WORD_EN.fullmatch(w.group(0)):
-        return False                                   # 「shielded the others but」：一群人是宾语，but 是「但是」
-    if w.group(0).lower() == "and" and _OBJ_BEFORE_AND.search(before[:w.start()]):
-        return False                                   # 「shielded Jinx and the others but」
-    return True
+    rest = team.get(stat) - who.get(stat)
+    return m.value in {rest, rest - own.get(stat)} if own is not None and own is not who else m.value == rest
 
 
 _HELPED = {"zh": re.compile(r"(?:(?:帮|给|替|为|跟|和|与|同|送了?|送给|喂了?|喂给|让给|让)|" + _GROUP_EXCL["zh"] + r")\s*$"),
@@ -697,7 +681,7 @@ def check(text: str, lang: str, players: list, own: Player | None = None, strict
                                 end += 1
                         else:
                             end = pos + len(_YOU[lg].match(masked, pos).group(0)) if _YOU[lg].match(masked, pos) else pos + 1
-                        sure = _tight(masked, end, rel, spans, lg) and not _helped(masked[:pos], lg)
+                        sure = _tight(masked, end, rel, spans, lg) and not _helped(masked[:pos], lg, lambda: _rest_fits(m, stat, players[i] if i >= 0 else None, team, own))
                 if not sure and not partial and not m.flip:
                     near = _nearest(refs, yous, masked, rel, own, players, lg)
                     if near is not None:
@@ -707,7 +691,7 @@ def check(text: str, lang: str, players: list, own: Player | None = None, strict
                         # 「Thresh's fifteen assists with six deaths」：所有格只管紧跟着的那个数，后面的数不是他的
                         poss = re.match(r"\s*(?:'s|’s|的)\s*", masked[en0:])
                         owned = poss and any(x0 == en0 + poss.end() and x0 != rel for x0, _x1 in spans)
-                        if (not _helped(masked[:st0], lg) and not unknown.search(gap) and not after_de and not owned
+                        if (not _helped(masked[:st0], lg, lambda: _rest_fits(m, stat, players[i], team, own)) and not unknown.search(gap) and not after_de and not owned
                                 and _tight(masked, en0, rel, spans, lg)):
                             cands, sure = [players[i]], True
                 if sure and (re.match(r"的(?!数据|战绩)", masked[rel + len(m.text):rel + len(m.text) + 3])
