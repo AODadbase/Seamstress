@@ -703,8 +703,7 @@ def test_queue_rows_current_and_fixed_row_height(env):
 def test_queue_rapid_clicks_send_only_last(env):
     """快速连点 10 行：高亮跟手，只发一次 scene_jump（最后点的那首）。"""
     P, s = _q_page(env, _q_songs(12))
-    for i in [3, 4, 5, 6, 7, 8, 9, 10, 11, 2]:
-        P.p.click(f".ms-qr[data-id=n{i}]")
+    P.js("() => { for (const i of [3, 4, 5, 6, 7, 8, 9, 10, 11, 2]) document.querySelector(`.ms-qr[data-id=n${i}]`).click(); }")
     assert P.js("() => document.querySelector('.ms-qr.on').dataset.id") == "n2"
     P.p.wait_for_timeout(500)
     jumps = [a for n, a in P.calls if n == "scene_jump"]
@@ -720,13 +719,16 @@ def test_queue_keyboard_and_disabled_rows(env):
     P.p.focus(".ms-qr[data-id=n1]")
     P.p.keyboard.press("ArrowDown")
     assert P.js("() => document.activeElement.dataset.id") == "n2"
-    P.p.keyboard.press("ArrowDown")                                          # n3 放不了：跳过
-    assert P.js("() => document.activeElement.dataset.id") == "n4"
+    P.p.keyboard.press("ArrowDown")                                          # n3 放不了：焦点能到（读屏能听到原因），按 Enter 不发
+    assert P.js("() => [document.activeElement.dataset.id, document.activeElement.getAttribute('aria-disabled')]") == ["n3", "true"]
+    P.p.keyboard.press("Enter")
+    P.p.wait_for_timeout(300)
+    assert not [a for n, a in P.calls if n == "scene_jump"]
+    P.p.keyboard.press("ArrowDown")
     P.p.keyboard.press("Enter")
     P.p.wait_for_timeout(400)
     assert [a["id"] for n, a in P.calls if n == "scene_jump"] == ["n4"]
-    assert P.js("() => document.querySelector('.ms-qr[data-id=n3]').disabled")
-    P.p.click(".ms-qr[data-id=n3]", force=True)
+    P.js("() => document.querySelector('.ms-qr[data-id=n3]').click()")
     P.p.wait_for_timeout(400)
     assert [a["id"] for n, a in P.calls if n == "scene_jump"] == ["n4"]
     P.close()
@@ -743,4 +745,20 @@ def test_queue_follows_backend_song_and_hidden_when_narrow(env):
     P.close()
     P, s = _q_page(env, _q_songs(8), w=1000, h=720)
     assert P.js("() => getComputedStyle(document.querySelector('#ms-queue')).display") == "none"
+    P.close()
+
+
+def test_queue_unsynced_note_stays_and_scene_change_drops_pending_click(env):
+    """歌单还没同步（空列表）：说明一直在，不是只闪一次；点了一行还没发出去就换了场景：这次点击作废，不发给新场景。"""
+    s = playing_state()
+    P = open_page(env, state=s, scene_queue={"ok": True, "data": {"songs": [], "current": "", "label": "Mix", "kind": "playlist", "loop": False}})
+    P.p.wait_for_function("() => !document.querySelector('#ms-queue').hidden")
+    P.p.wait_for_timeout(800)                                                # 三次轮询之后
+    assert P.js("() => !document.querySelector('#ms-queue').hidden && !document.querySelector('.ms-qnote').hidden")
+    P.close()
+    P, s = _q_page(env, _q_songs(6))
+    P.js("() => document.querySelector('.ms-qr[data-id=n4]').click()")
+    s["data"].update(playing="champ_select", song="")
+    P.p.wait_for_timeout(700)
+    assert not [a for n, a in P.calls if n == "scene_jump"]
     P.close()

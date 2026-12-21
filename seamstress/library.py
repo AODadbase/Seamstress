@@ -621,6 +621,11 @@ class Library:
                 rev.append(c)
                 self.save()
 
+    def tarot_revealed_songs(self) -> set:
+        """今天已经翻开的牌背后的歌（播放列表只列这些，没翻开的不告诉界面）。"""
+        rev = set(self.tarot.get("revealed") or [])
+        return {e["song"] for e in self.tarot.get("draw") or [] if e.get("card") in rev and e.get("song")}
+
     def tarot_json(self) -> dict:
         """给界面：只给牌号和已经翻开的歌，没翻开的歌不告诉界面。"""
         t = self.tarot_today()

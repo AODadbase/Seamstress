@@ -396,37 +396,57 @@ function waveStill(force) {        // 不在动的时候：状态 / 尺寸 / 分
 // PM 设计评审（12-21）：底部 24px 渐隐（滚到底去掉）；换歌时当前行平滑滚进视野（共享时钟 --d-slow --ease-out），用户 --idle-after 内手动滚过就不抢；
 // 歌名 / 歌手单行省略、悬停看全名；放不了的歌（播放器不支持点歌 / 地区版权）整行不可点 + 说明；连点只发最后一次（停手 --d-fast 才发，后端也只认最后一次）；
 // ↑↓ / Home / End 在行间移焦点，Enter / 空格播放。正在放的行用 --gwen（"正在生效"，主题换主色时跟着走）。
-const Q = {key: '', list: [], cur: '', loop: false, label: '', kind: '', seq: 0, busy: '', sendT: 0, userAt: -1e9, ownScroll: 0, scrollSeq: 0};
+const Q = {key: '', loaded: '', list: [], cur: '', loop: false, label: '', kind: '', tarot: false, hidden: 0, remote: false, seq: 0, busy: '', sendT: 0,
+  expect: null, userAt: -1e9, scrollSeq: 0, sig: '', paint: '', lastCur: null, miss: '', retryT: 0};
 function buildQueue() {
   const root = h('section', 'ms-q'); root.id = 'ms-queue'; root.hidden = true;
   const hd = h('div', 'ms-qh'), hk = h('span', 'ms-qk'), hn = h('span', 'ms-qn'), hc = h('span', 'ms-qc');
   hd.append(hk, hn, hc);
   const list = h('ol', 'ms-ql'), note = h('p', 'ms-qnote');
   root.append(hd, list, note);
-  list.addEventListener('click', e => { const b = e.target.closest('.ms-qr'); if (b && !b.disabled) queueJump(b.dataset.id); });
+  // 放不了的行用 aria-disabled（不是 disabled）：键盘 / 读屏还能走到它、听到原因；点了不发
+  list.addEventListener('click', e => { const b = e.target.closest('.ms-qr'); if (b && b.getAttribute('aria-disabled') !== 'true') queueJump(b.dataset.id); });
   list.addEventListener('keydown', e => {
-    const rows = [...list.querySelectorAll('.ms-qr:not(:disabled)')], i = rows.indexOf(document.activeElement);   // 放不了的行跳过（disabled 也拿不到焦点）
+    const rows = [...list.querySelectorAll('.ms-qr')], i = rows.indexOf(document.activeElement);
     if (i < 0) return;
     const j = {ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: rows.length - 1}[e.key];
-    if (j === undefined) return;
+    if (j === undefined) { if (e.key === 'PageUp' || e.key === 'PageDown') queueUserScroll(); return; }
     e.preventDefault(); const b = rows[Math.max(0, Math.min(rows.length - 1, j))];
-    b.focus({preventScroll: true}); b.scrollIntoView({block: 'nearest'}); Q.userAt = performance.now();
+    b.focus({preventScroll: true}); queueKeep(b); queueUserScroll();
   });
-  const userScroll = () => { Q.userAt = performance.now(); Q.scrollSeq++; };   // 手动滚过：--idle-after 内不抢滚动（也打断正在走的自动滚动）
-  list.addEventListener('wheel', userScroll, {passive: true}); list.addEventListener('pointerdown', userScroll); list.addEventListener('touchmove', userScroll, {passive: true});
+  list.addEventListener('wheel', queueUserScroll, {passive: true}); list.addEventListener('pointerdown', queueUserScroll); list.addEventListener('touchmove', queueUserScroll, {passive: true});
   list.addEventListener('scroll', () => queueFade());
   return {root, hk, hn, hc, list, note};
 }
+function queueUserScroll() { Q.userAt = performance.now(); Q.scrollSeq++; }   // 手动滚过：--idle-after 内不抢滚动（也打断正在走的自动滚动）
+function queueKeep(b) {             // 键盘移到的行露出来：只滚列表自己（scrollIntoView 会连右栏一起滚）
+  const box = el.qu.list, r = b.getBoundingClientRect(), br = box.getBoundingClientRect();
+  if (r.top < br.top) box.scrollTop -= br.top - r.top; else if (r.bottom > br.bottom) box.scrollTop += r.bottom - br.bottom;
+}
+// 换场景：上一个场景的列表、高亮、排着的点击全部作废（不能把旧行的点击发给新场景）
+function queueReset() {
+  clearTimeout(Q.sendT); clearTimeout(Q.retryT);
+  Object.assign(Q, {key: '', loaded: '', list: [], cur: '', label: '', kind: '', tarot: false, hidden: 0, remote: false, busy: '', sendT: 0, retryT: 0,
+    expect: null, sig: '', paint: '', lastCur: null, miss: ''});
+  Q.seq++;
+}
 async function queueFetch() {
   const miss = Q.list.length && Q.cur && !Q.list.some(x => x.id === Q.cur) ? Q.cur : '';
-  const key = [S.playing, miss || Q.miss || '', W.LIB_REV || 0].join('|');   // 换场景 / 在放的歌不在列表里（歌单刚同步）/ 歌曲库变了才重取
+  const key = [S.playing, miss || Q.miss || ''].join('|');   // 换场景 / 在放的歌不在列表里（歌单刚同步、塔罗刚翻开）才重取；歌曲库变了由 onCards 清 key
   if (!S.playing || key === Q.key || typeof api !== 'function') return;
   Q.key = key; const seq = ++Q.seq;
   let d = null;
-  try { d = await api('scene_queue', {scene: S.playing}); } catch (_) { d = null; }
+  try { d = await api('scene_queue', {scene: S.playing}); }
+  catch (_) {                        // 取失败：过一会儿再试（不让一次失败把整段藏到换场景）
+    if (seq === Q.seq) { clearTimeout(Q.retryT); Q.retryT = setTimeout(() => { if (Q.key === key) { Q.key = ''; queueRender(); } }, D.toast); }
+    return;
+  }
   if (seq !== Q.seq) return;
-  Q.miss = miss;                     // 在放的歌不在列表里：同一首只重取一次（重取后还不在 = 不在这个场景里，不再追）
-  Q.list = (d && d.songs) || []; if (!Q.busy) Q.cur = (d && d.current) || Q.cur; Q.loop = !!(d && d.loop); Q.label = (d && d.label) || ''; Q.kind = (d && d.kind) || '';
+  Q.miss = miss;                     // 同一首只重取一次（重取后还不在 = 不在这个场景里，不再追）
+  Q.loaded = key;
+  Q.list = (d && d.songs) || []; if (!Q.busy && !Q.expect) Q.cur = (d && d.current) || Q.cur;
+  Q.loop = !!(d && d.loop); Q.kind = (d && d.kind) || ''; Q.tarot = !!(d && d.tarot); Q.hidden = +(d && d.hidden) || 0; Q.remote = !!(d && d.remote);
+  Q.label = Q.tarot ? tr('q_tarot') : (d && d.label) || '';
   queueRender(true);
 }
 function queueRender(fresh) {
@@ -434,44 +454,60 @@ function queueRender(fresh) {
   const q = el.qu;
   if (!S.playing) { q.root.hidden = true; return; }
   queueFetch();
-  if (!fresh && !q.list.childElementCount && !Q.list.length) { q.root.hidden = true; return; }
-  q.root.hidden = !Q.list.length && !Q.label;
+  if (Q.loaded !== Q.key && !Q.list.length) { q.root.hidden = true; return; }      // 这个场景的列表还没取到：先不出现
+  q.root.hidden = false;
+  const lang = document.documentElement.lang || '';
   q.root.setAttribute('aria-label', tr('q_title'));
   setT(q.hk, tr('q_title'));
   setT(q.hn, Q.label);
   setT(q.hc, Q.list.length ? (Q.loop ? tr('q_loop') : tr('q_count', {n: Q.list.length})) : '');
-  const playable = Q.list.some(sg => sg.ok !== false);
-  setT(q.note, !Q.list.length ? tr('q_unsynced') : playable ? '' : tr('q_cant_pick'));
-  q.note.hidden = Q.list.length > 0 && playable;
-  const sig = Q.list.map(sg => [sg.id, sg.name, sg.artist, sg.dur, sg.ok !== false].join('\u0001')).join('\u0002');
+  const playable = !Q.remote && Q.list.some(sg => sg.ok !== false);
+  const notes = [];
+  if (!Q.list.length && !Q.hidden) notes.push(tr('q_unsynced'));
+  else if (Q.remote) notes.push(tr('q_remote'));
+  else if (Q.list.length && !playable) notes.push(tr('q_cant_pick'));
+  if (Q.hidden) notes.push(tr('q_hidden', {n: Q.hidden}));
+  setT(q.note, notes.join(' '));
+  q.note.hidden = !notes.length;
+  const sig = Q.list.map(sg => [sg.id, sg.name, sg.artist, sg.dur, sg.ok !== false].join('\u0001')).join('\u0002') + '|' + Q.remote + '|' + lang;
+  let rebuilt = false;
   if (sig !== Q.sig) {               // 内容真的变了才重建（重取到同一份列表不动 DOM，焦点、滚动位置都不丢）
-    Q.sig = sig;
+    Q.sig = sig; rebuilt = true; Q.paint = '';
     const fid = q.list.contains(document.activeElement) ? document.activeElement.dataset.id : '';
-    q.list.textContent = '';
+    const frag = document.createDocumentFragment();
     Q.list.forEach((sg, i) => {
       const li = h('li'), b = h('button', 'ms-qr'); b.type = 'button'; b.dataset.id = sg.id;
       const ix = h('span', 'ms-qi'), num = h('span', 'ms-qnum', String(i + 1)), eq = h('i', 'ms-qeq'); eq.setAttribute('aria-hidden', 'true');
-      eq.append(h('i'), h('i'), h('i')); ix.append(num, eq);
+      eq.append(h('i'), h('i'), h('i')); ix.append(num, eq); num.setAttribute('aria-hidden', 'true');
       const tt = h('span', 'ms-qt'), nm = h('b', '', sg.name || sg.id), ar = h('span', 'ms-qa', sg.artist || '');
       tt.append(nm, ar);
       const du = h('span', 'ms-qd', sg.dur > 0 ? mmss(sg.dur) : '');
-      b.append(ix, tt, du); li.append(b); q.list.append(li);
-      b.title = [sg.name || sg.id, sg.artist].filter(Boolean).join(' · ') + (sg.ok === false ? '\n' + tr('q_row_off') : '');
-      if (sg.ok === false) { b.disabled = true; b.classList.add('off'); }
+      b.append(ix, tt, du); li.append(b); frag.append(li);
+      const off = Q.remote || sg.ok === false;
+      b.title = [sg.name || sg.id, sg.artist].filter(Boolean).join(' · ') + (off ? '\n' + tr(Q.remote ? 'q_remote' : 'q_row_off') : '');
+      if (off) { b.setAttribute('aria-disabled', 'true'); b.classList.add('off'); }
     });
+    q.list.textContent = ''; q.list.append(frag);
     const fb = fid && q.list.querySelector(`.ms-qr[data-id="${CSS.escape(fid)}"]`);
     if (fb) fb.focus({preventScroll: true});
   }
-  let curEl = null;
-  for (const b of q.list.querySelectorAll('.ms-qr')) {
-    const on = b.dataset.id === (Q.busy || Q.cur);
-    b.classList.toggle('on', on); b.classList.toggle('busy', !!Q.busy && on);
-    if (on) { b.setAttribute('aria-current', 'true'); curEl = b; } else b.removeAttribute('aria-current');
-    const nm = b.querySelector('.ms-qt b').textContent;
-    b.setAttribute('aria-label', b.disabled ? tr('q_row_off_l', {x: nm}) : on ? tr('q_row_now', {x: nm}) : tr('q_row', {x: nm}));
+  // 高亮 / 读屏名字：只在「哪一行在放 / 在切」变了时才改（轮询每 250ms 一次，长歌单不能每次把每一行都碰一遍）
+  const want = Q.busy || Q.cur, paint = want + '|' + !!Q.busy;
+  let curEl = q.list.querySelector('.ms-qr.on');
+  if (paint !== Q.paint) {
+    Q.paint = paint;
+    const label = b => {
+      const nm = b.querySelector('.ms-qt b').textContent, ar = b.querySelector('.ms-qa').textContent, x = ar ? nm + ' · ' + ar : nm;
+      b.setAttribute('aria-label', b.classList.contains('off') ? tr('q_row_off_l', {x}) : b.classList.contains('on') ? tr('q_row_now', {x}) : tr('q_row', {x}));
+    };
+    const prev = rebuilt ? [...q.list.querySelectorAll('.ms-qr')] : [...q.list.querySelectorAll('.ms-qr.on')];
+    for (const b of prev) { b.classList.remove('on', 'busy'); b.removeAttribute('aria-current'); label(b); }
+    curEl = want ? q.list.querySelector(`.ms-qr[data-id="${CSS.escape(want)}"]`) : null;
+    if (curEl) { curEl.classList.add('on'); curEl.classList.toggle('busy', !!Q.busy); curEl.setAttribute('aria-current', 'true'); label(curEl); }
   }
-  if (curEl && (fresh || curEl !== Q.lastCur)) queueReveal(curEl, !!fresh);
-  Q.lastCur = curEl;
+  const vis = q.list.clientHeight > 0;
+  if (curEl && vis && (fresh || curEl !== Q.lastCur)) queueReveal(curEl, !!fresh || !Q.lastCur);
+  if (vis) Q.lastCur = curEl;          // 藏着（< 1100）时不记：拉宽回来再把在放的行滚进视野
   queueFade();
 }
 function queueFade() {              // 底部渐隐：还有内容在下面才挂；滚到底 / 不够一屏 = 去掉
@@ -479,7 +515,7 @@ function queueFade() {              // 底部渐隐：还有内容在下面才�
   const l = el.qu.list, more = l.scrollHeight - l.clientHeight - l.scrollTop > 1;
   if (l.classList.contains('more') !== more) l.classList.toggle('more', more);
 }
-// 正在放的那行滚进视野：只滚列表自己（不动右栏、页面，不抢焦点）。首次（fresh）= 直接到位；之后换歌 = 共享时钟上 --d-slow --ease-out 平滑滚；
+// 正在放的那行滚进视野：只滚列表自己（不动右栏、页面，不抢焦点）。首次 = 直接到位；之后换歌 = 共享时钟上 --d-slow --ease-out 平滑滚；
 // 用户 --idle-after 内手动滚过就不动；lite / off 直接到位
 function queueReveal(b, instant) {
   const box = el && el.qu.list; if (!box || !b.isConnected) return;
@@ -491,19 +527,38 @@ function queueReveal(b, instant) {
   const from = box.scrollTop, seq = ++Q.scrollSeq;
   MO.tween(D.slow, k => { if (seq === Q.scrollSeq) box.scrollTop = from + (to - from) * k; }, E.out);
 }
-// 点行：高亮立刻跟手（busy），停手 --d-fast 才发 scene_jump——连点十次只发最后一次（后端也只认最后一次，见 audio.py jump）
+// 点行：高亮立刻跟手（busy），停手 --d-fast 才发 scene_jump——连点十次只发最后一次（后端也只认最后一次，见 audio.py jump）。
+// 场景在点的那一刻记下（换场景时 queueReset 会作废排着的这一次）。发出去以后 --idle-after 内以「期望」为准：轮询里还是旧歌不算数；
+// 到时还没换过去（后端忽略了：场景正要切换等）= 提示一句，回到真实状态
 function queueJump(id) {
-  if (!id || !S.playing) return;
+  if (!id || !S.playing || Q.remote) return;
   if (id === Q.cur && !Q.busy) return;
   Q.busy = id; queueRender();
   clearTimeout(Q.sendT);
+  const scene = S.playing;
   Q.sendT = setTimeout(async () => {
-    const want = Q.busy, scene = S.playing; Q.sendT = 0;
+    Q.sendT = 0;
+    const want = Q.busy;
+    if (scene !== S.playing) return;
     if (!want || want === Q.cur) { Q.busy = ''; queueRender(); return; }
-    try { await api('scene_jump', {scene, id: want}); if (Q.busy === want) Q.cur = want; }
-    catch (e) { if (W.toast) W.toast(e.message || tr('q_jump_fail'), true); }
-    if (Q.busy === want && !Q.sendT) { Q.busy = ''; queueRender(); }
+    let ok = true;
+    try { await api('scene_jump', {scene, id: want}); } catch (e) { ok = false; if (W.toast) W.toast(e.message || tr('q_jump_fail'), true); }
+    if (scene !== S.playing || Q.busy !== want || Q.sendT) return;    // 期间又点了别的 / 换了场景：交给后来的
+    Q.busy = '';
+    if (ok) { Q.expect = {id: want, until: performance.now() + D.idleAfter}; Q.cur = want; }
+    queueRender();
   }, D.fast);
+}
+// onState 调：后端报告的「在放哪首」（网易云自己换歌也跟着走）。刚点过一行时，期望内的旧值不算数
+function queueSong(song) {
+  if (song == null || Q.busy) return;
+  const x = Q.expect;
+  if (x) {
+    if (song === x.id) Q.expect = null;
+    else if (performance.now() < x.until) return;
+    else { Q.expect = null; if (W.toast) W.toast(tr('q_jump_fail'), true); }
+  }
+  Q.cur = song;
 }
 
 // ---------- 本局配乐线 ----------
@@ -965,7 +1020,8 @@ function onState(s) {
   S.prevTitle = el ? el.title.textContent : '';
   S.playing = s.playing || ''; S.paused = !!s.paused; S.waiting = s.waiting || ''; S.track = s.track || '';
   S.bpm = s.bpm || 0; S.ext = !!s.external;
-  if (s.song != null && s.song !== Q.cur && !Q.busy) Q.cur = s.song;     // 2.4.1 播放列表：哪一行在放以后端为准（网易云自己换歌也跟着走）
+  if (changed) queueReset();                                         // 2.4.1 播放列表：换场景 = 旧列表、排着的点击全作废
+  queueSong(s.song);                                                 // 哪一行在放以后端为准（网易云自己换歌也跟着走）
   const dur = +s.dur || 0, pos = +s.pos || 0;
   S.dur = dur; S.pos = pos; S.at = now;
   if (changed && S.playing && S.game) S.segs.push({id: S.playing, t: (now - (S.gameAt || now)) / 1000});
@@ -990,7 +1046,7 @@ function resumeNow() {
   WV.last = {t: performance.now() / 1000, energy: 0, beat: 0}; WV.t = NaN;
   render();
 }
-function onCards() { S.glow = NaN; if (S.playing) paintProgress(true); else render(); ambWatch(); }
+function onCards() { Q.key = ''; S.glow = NaN; if (S.playing) paintProgress(true); else render(); ambWatch(); }
 // R-007 PR C（V4.1 §2.2）：本局时间轴当前节点（最后一段 = 正在放的场景）呼吸。节点外一圈 1px 线框（.ms-br），每 --d-breath 一次：
 //   full = 从 .5 倍扩到 1.6 倍同时淡出（前 70%，--ease-out），后 30% 不显示；lite / off / 暂停 / 停 / 看不见 = 不显示、静止
 //   （PM 裁定 3 / reviewer 阻断 2：lite 的常驻动态只有放歌时的音浪和 #flow，呼吸不在内；SKILL §3.5 例外清单里只列 full 放歌时的这一个呼吸）。
@@ -1260,7 +1316,7 @@ html:not([data-motion=full]) .ms-needle{transform:translate(calc(var(--nx,0px) -
 /* 正在放：--gwen（"正在生效"）薄纱 + 左边一道针脚；序号换成三根静止的小音柱（不跟 --beat：每帧写会让整张列表重算样式，WS2），暂停时压平 */
 .ms-qr.on{color:var(--text);background:color-mix(in srgb,var(--gwen) 12%,transparent)}
 .ms-qr.on::before{content:"";position:absolute;left:0;top:7px;bottom:7px;width:2px;background:var(--gwen)}
-.ms-qr.off{opacity:.45;cursor:default}
+.ms-qr.off{opacity:.4;cursor:not-allowed}
 .ms-qr.off:hover{background:none;color:var(--text-2)}
 .ms-qr.on .ms-qnum{visibility:hidden}
 .ms-qeq{position:absolute;inset:0;display:none;align-items:flex-end;justify-content:center;gap:2px;padding-bottom:2px}
