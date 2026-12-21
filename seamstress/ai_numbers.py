@@ -387,10 +387,22 @@ _ROLE = {"zh": re.compile(r"打野|上单|中单|中路|下路|上路|辅助|射
                           r"one\s+(?:player|person|guy)|someone|player|teammate|who|most|least|best|worst|highest|lowest|"
                           r"two|three|four|pair|trio|duo|both|me\s+and)\b", re.I)}
 # 全队那一句里的「我们 / 咱们 / our team / the team」：和全队词一起出现时不算「两个人的合计」
-_WE = {"zh": re.compile(r"我们|咱们|我方|全队"), "en": re.compile(r"\b(?:we|our\s+team|the\s+team|our|team(?:'s)?)\b", re.I)}
+_WE = {"zh": re.compile(r"我们|咱们|我方|全队|五个人?"), "en": re.compile(r"\b(?:we|our\s+team|the\s+team|our|team(?:'s)?|all\s+five\s+of\s+us|the\s+five\s+of\s+us|all\s+of\s+us)\b", re.I)}
 _ENEMY = {"zh": re.compile(r"对面|敌方|对方|双方|两边|对手"), "en": re.compile(r"\b(?:enemy|enemies|they|their|them|both\s+teams|opponents?)\b", re.I)}
 # 列举：小句里除了数只剩逗号 / and（「, 7 deaths and 7 assists」）
 _LISTY = re.compile(r"[\s,，、;；.。!！:：]*(?:(?:and|plus|with|和|及|与|以及)[\s,，、;；.。!！]*)?", re.I)
+
+
+# 全队那一句：数前面的主语只能是这些（反过来认，reviewer 第 18 轮：「双C / 前排 / backline / our mages」列不完）
+_TEAM_SUBJ = {"zh": re.compile(r"全队|全员|我们|咱们|我方|大家|所有人|五个人?|一共|总共|合计|加起来|整局|全场|这局|这把|本局|整场|拢共|共"),
+              "en": re.compile(r"\b(?:as\s+a\s+team|(?:all|the)\s+(?:five\s+)?of\s+us|we|our\s+(?:whole\s+)?team|the\s+(?:whole\s+)?team|team|us|"
+                               r"in\s+total|a\s+total\s+of|total|combined|altogether|together|this\s+game|that\s+game|the\s+game)\b", re.I)}
+
+
+def _team_subject(pre: str, lg: str) -> bool:
+    """数前面除了全队的说法和 _GAP_OK 里的动词 / 虚词，没有别的主语。"""
+    t = _GAP_OK[lg].sub("", _TEAM_SUBJ[lg].sub("", pre))
+    return not re.sub(r"[\s,，、:：;；.。]", "", t)
 
 
 def _strip_spans(masked: str, spans: list) -> str:
@@ -498,13 +510,14 @@ def check(text: str, lang: str, players: list, own: Player | None = None, strict
         sent_partial = False                                   # 句首的时间 / 地点（「In the Baron fight, X picked up one kill」）管到句末
         summed = False                                         # 上一个小句在说合计（「锤哥和风男加起来零个人头，十八次阵亡」）
         role_seen = False
+        team_label = False
         list_owner = None                                      # 上一个小句明确点名了谁（「Yasuo had 12 kills, 7 deaths, 7 assists」：后面只剩数的小句接着说他）
         for cm in _CLAUSE_RE[lg].finditer(sm.group(0)):
             seg = cm.group(0)
             list_prev, list_owner = list_owner, None
             a = sm.start() + cm.start()
             here0 = [m for m in ms if a <= m.start < a + len(seg)]
-            seg_nonum = _strip_spans(mask_names(seg, [nm for p in players for nm in p.names]), [(x.start - a, x.start - a + len(x.text)) for x in here0])   # 先去掉数本身（「三十四个头」里的「三个」不是人数）
+            seg_nonum = _strip_spans(seg, [(x.start - a, x.start - a + len(x.text)) for x in here0])   # 先去掉数本身（「三十四个头」里的「三个」不是人数）
             role_seen = role_seen or bool(_ROLE[lg].search(seg_nonum))   # 「我们的打野死了九次」「全队最惨的是打野，死了九次」：说的是一个人，不是全队
             a = sm.start() + cm.start()
             who = _who(seg, players, lg)
@@ -525,14 +538,18 @@ def check(text: str, lang: str, players: list, own: Player | None = None, strict
             you_here = own is not None and bool(_YOU[lg].search(masked)) and not any(players[i] is own for i, _p in who)
             solo = len(who) + you_here == 1 and not re.search(r"和|跟|与|及|同|、|\band\b|&|\bwith\b", masked, re.I)
             # 全队那一句里明说「全队 / 一共 / 我们 / We」（「全队拿下四十个人头」「We died 99 times」）：按全队合计核对（盲测第 11 轮）
-            team_sum = (whole_team and team is not None and not who and bool(_TEAM_WORD[lg].search(seg))
-                        and not _ENEMY[lg].search(seg) and not role_seen
+            team_label_prev, team_label = team_label, False
+            if whole_team and not here0 and not who and _TEAM_WORD[lg].search(seg) and _team_subject(mask_names(seg, []), lg):
+                team_label = True                                # 「As a team, we got 20 kills」：全队词单独成一个小句
+            team_sum = (whole_team and team is not None and not who and (bool(_TEAM_WORD[lg].search(seg)) or team_label_prev)
+                        and not _ENEMY[lg].search(seg) and not role_seen and bool(here0)
+                        and _team_subject(seg[:min(x.start for x in here0) - a], lg)
                         and not sums.search(_WE[lg].sub("", _TEAM_WORD[lg].sub("", seg))))
             if team_sum:                                        # 后面接着说「都在下路 / 全是被抓的 / all in lane」：说的是某一段
                 rest = mask_names(s[a + len(seg):sm.end()], [nm for p in players for nm in p.names])
                 if _CLAUSE_PARTIAL[lg].search(rest) or re.match(r"[\s，,]*(?:都|全|all\b)", rest, re.I):
                     team_sum = False
-            if not team_sum and sums.search(_SOLO_SUM[lg].sub("", seg) if solo else seg):
+            if not team_sum and not team_label and sums.search(_SOLO_SUM[lg].sub("", seg) if solo else seg):
                 summed = True
                 continue                                       # 合计、差值、说的是对面：不核对
             if summed and not who:

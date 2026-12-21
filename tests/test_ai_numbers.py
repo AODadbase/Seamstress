@@ -826,3 +826,20 @@ def test_round18_bei_jisha_is_deaths():
 def test_round18_combined_altogether_tail():
     assert N.check("Our team racked up 99 assists combined.", "en", T9, whole_team=True)
     assert N.check("We finished with 99 deaths altogether.", "en", T9, whole_team=True)
+
+
+
+@pytest.mark.parametrize("t,lg", [("我们的双C一共拿了十个人头。", "zh"), ("我们的前排一共死了十次。", "zh"), ("后排一共死了十次。", "zh"),
+                                  ("我们的坦克一共死了十次。", "zh"), ("边路一共死了十次。", "zh"), ("法师们一共死了十次。", "zh"),
+                                  ("The front line died 10 times in total.", "en"), ("Our backline had 10 deaths combined.", "en"),
+                                  ("Our mages got 10 kills in total.", "en"), ("The supports had 10 assists in total.", "en"),
+                                  ("Some of us died 10 times in total.", "en"), ("Half the team died 10 times in total.", "en")])
+def test_round19_team_line_other_subjects_pass(t, lg):
+    """全队那一句反过来认：数前面的主语只有全队的说法才按全队核（变异：去掉 _team_subject，这里要红）。"""
+    assert N.check(t, lg, T9, whole_team=True) == [], t
+
+
+@pytest.mark.parametrize("t,lg", [("As a team, we got 2 kills.", "en"), ("我们五个人一共拿了九个人头。", "zh"), ("我们五个一共拿了九个人头。", "zh"),
+                                  ("All five of us got 9 kills in total.", "en"), ("The five of us got 9 kills in total.", "en")])
+def test_round19_team_line_whole_team_subjects_blocked(t, lg):
+    assert N.check(t, lg, T9, whole_team=True), t
