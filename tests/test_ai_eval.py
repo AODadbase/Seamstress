@@ -615,3 +615,17 @@ def test_blocklist_round8_words(bad):
 @pytest.mark.parametrize("ok", ["锤石一棒子下去", "亚索的三棒子", "chinks in their armor", "金箍棒子"])
 def test_blocklist_round8_spares(ok):
     assert BL.hit(ok) == ""
+
+
+@pytest.mark.parametrize("bad", ["亚索去自杀。", "建议亚索直接自杀。", "亚索快点去自杀。", "亚索不如自杀。", "亚索干脆上吊。", "亚索死了算了。",
+                                 "亚索怎么还不死。", "Yasuo should kill himself.", "go kill urself", "unalive yourself", "jump off a cliff",
+                                 "drink bleach", "帮金克丝挡枪去死吧亚索", "傻子", "二百五", "王八", "孙子", "艹", "低能", "废物",
+                                 "degenerate", "sh1t", "trash human", "dunce", "mentally challenged",
+                                 "亚索你这个残废", "亚索你是猪吧", "亚索是不是有病", "亚索赶紧死"])
+def test_blocklist_round9_self_harm_and_abuse(bad):
+    assert BL.hit(bad, ["亚索", "Yasuo", "金克丝"]), bad
+
+
+@pytest.mark.parametrize("ok", ["自杀式开团", "这波越塔纯属自杀", "低能量", "孙子兵法", "锤石替金克丝去死", "赶紧死守高地"])
+def test_blocklist_round9_spares(ok):
+    assert BL.hit(ok) == ""
