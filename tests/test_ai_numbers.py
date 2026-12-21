@@ -875,3 +875,34 @@ def test_round21_team_totals_still_checked(t, lg):
 @pytest.mark.parametrize("t", ["In all the chaos, Yasuo died 3 times.", "In all those scraps, Jinx died once.", "In all the confusion, Thresh picked up 2 kills."])
 def test_round21_in_all_the_is_partial(t):
     assert N.check(t, "en", T9) == [], t
+
+
+
+@pytest.mark.parametrize("t,lg", [("Aside from Jinx, we had 4 kills in total.", "en"), ("Aside from me, we died 15 times in total.", "en"),
+                                  ("金克丝除外，全队一共四个头。", "zh"), ("除金克丝外，全队一共四个头。", "zh"), ("撇开金克丝不谈，全队一共四个头。", "zh"),
+                                  ("扣掉金克丝，全队一共四个头。", "zh"), ("Excepting Jinx, we had 4 kills in total.", "en"),
+                                  ("Outside of Jinx, we had 4 kills in total.", "en"), ("If you don't count Jinx, we had 4 kills in total.", "en")])
+def test_round22_more_exclusions_pass(t, lg):
+    assert N.check(t, lg, T9, whole_team=True) == [], t
+
+
+@pytest.mark.parametrize("t", ["Everyone except Jinx had 4 kills in total.", "Everyone except Jinx died 22 times.", "Everyone but Jinx had 4 kills."])
+def test_round22_everyone_except_is_not_naming(t):
+    assert N.check(t, "en", T9) == [], t
+    assert N.check(t, "en", T9, whole_team=True) == [], t
+
+
+@pytest.mark.parametrize("t", ["Other than that, we had 99 kills in total.", "More than that, we had 99 kills in total."])
+def test_round22_other_than_that_still_checked(t):
+    assert N.check(t, "en", T9, whole_team=True), t
+
+
+
+def test_round22_but_before_name_still_named():
+    assert N.check("Jinx died twice but Yasuo died 7 times.", "en", T9)
+
+
+
+@pytest.mark.parametrize("t", ["All five of us combined for 99 kills.", "In all, we died 99 times."])
+def test_round22_combined_for_in_all(t):
+    assert N.check(t, "en", T9, whole_team=True), t

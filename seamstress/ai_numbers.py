@@ -373,13 +373,13 @@ _LEAD_PREP = {"zh": re.compile(r"^\s*(?:在|于|当|等到)"),
               "en": re.compile(r"^\s*(?!in\s+(?:total|all)\s*(?:,|\b(?:we|our|the\s+team|us)\b))(?:in|at|during|around|on|under|after|before|by|near|inside|across|over|early|late|once|when|while)\b", re.I)}
 _BASE_STATS = {"kda": {"k", "d", "a"}, "kd": {"k", "d"}}
 _SOLO_SUM = {"zh": re.compile(r"一共|总共|合计|全场|整局"), "en": re.compile(r"\bin\s+total\b|\ba\s+total\s+of\b|\btotal\b", re.I)}
-_HELPED = {"zh": re.compile(r"(?:帮|给|替|为|跟|和|与|同|送了?|送给|喂了?|喂给|让给|让)\s*$"), "en": re.compile(r"\b(?:for|with|to|helped|gave|than|fed)\s*$", re.I)}
+_HELPED = {"zh": re.compile(r"(?:帮|给|替|为|跟|和|与|同|送了?|送给|喂了?|喂给|让给|让|除了|除开|除|不算|撇开|扣掉)\s*$"), "en": re.compile(r"\b(?:for|with|to|helped|gave|than|fed|except(?:\s+for)?|(?:everyone|everybody|all|anyone)\s+but|besides|minus|excluding|apart\s+from|aside\s+from|other\s+than)\s*$", re.I)}
 # 「的战绩 / 的 KDA」「二狗的亚索」：「的」不是外号 / 位置词
 _DE_OK = re.compile(r"的\s*(?:战绩|KDA|kda|数据)\s*(?:是)?|的(?=＿)")
 # 全队那一句里明说全队的词
 # 只认说明是全场合计的词；光说「我们 / We」可能是某一段（「We got 2 kills, then Baron」），只记录
 _TEAM_WORD = {"zh": re.compile(r"全队|全员|一共|总共|合计|加起来|整局|全场"),
-              "en": re.compile(r"\b(?:as\s+a\s+team|in\s+total|a\s+total\s+of|total|combined|altogether|whole\s+team|the\s+whole\s+game|all\s+game)\b", re.I)}
+              "en": re.compile(r"\b(?:as\s+a\s+team|in\s+total|in\s+all|a\s+total\s+of|total|combined|altogether|whole\s+team|the\s+whole\s+game|all\s+game)\b", re.I)}
 # 位置 / 某一个人（全队那一句里说到这些，数就不是全队合计）
 _ROLE = {"zh": re.compile(r"打野|上单|中单|中路|下路|上路|辅助|射手|ADC|adc|AD|上野|中野|野辅|C位|核心|队友|有人|谁|最惨|最多|最少|最高|最低|"
                          r"一个人|俩|仨|[两二三四几][个位人]|二位|哥俩|哥仨|双人|双排|组合"),   # 查之前先去掉数本身
@@ -397,12 +397,14 @@ _LISTY = re.compile(r"[\s,，、;；.。!！:：]*(?:(?:and|plus|with|和|及|�
 # 「除了 + 人 / 位置」（「除了金克丝，全队才十五个头」「Minus Jinx, we had 15 kills」）：说的是去掉一个人的合计；
 # 「除此之外 / Besides that / Without a doubt」不算（reviewer 第 20 轮）。查之前名字已遮成 ＿
 _PERSON = r"(?:＿+|你|我|他|她|打野|上单|中单|中路|下路|辅助|射手|ADC|adc|C位)"
-_EXCEPT = {"zh": re.compile(r"(?:除了|除开|除去|不算|不计|去掉|刨去|刨掉)\s*" + _PERSON + r"|" + _PERSON + r"\s*(?:之外|以外|不算|不计)"),
-           "en": re.compile(r"\b(?:apart\s+from|except(?:\s+for)?|excluding|besides|minus|not\s+counting|other\s+than|without|save\s+for|bar|everyone\s+but)\s+"
-                            r"(?:＿+|me|him|her|you|our\s+(?:jungler|support|adc|carry|top\s*laner|mid\s*laner))|＿+\s+aside\b", re.I)}
+_EXCEPT = {"zh": re.compile(r"(?:除了|除开|除去|除|不算|不计|不看|去掉|刨去|刨掉|扣掉|扣除|撇开|抛开)\s*" + _PERSON + r"|" + _PERSON + r"\s*(?:之外|以外|不算|不计|除外|外)"),
+           "en": re.compile(r"\b(?:apart\s+from|aside\s+from|except(?:\s+for)?|excepting|excluding|besides|minus|not\s+counting|(?:if\s+you\s+)?don'?t\s+count|other\s+than|outside\s+of|"
+                            r"without|save\s+for|bar|leaving|everyone\s+but)\s+"
+                            r"(?:＿+|me|him|her|you|our\s+(?:jungler|support|adc|carry|top\s*laner|mid\s*laner))|＿+\s+(?:aside|excluded|out)\b", re.I)}
+_NOT_SUM = {"zh": re.compile(r"除此之外|除此以外"), "en": re.compile(r"\b(?:other|more|rather|less)\s+than\s+(?:that|this)\b|\bbesides\s+(?:that|this)\b", re.I)}
 _TEAM_SUBJ = {"zh": re.compile(r"全队上下|全队|全员|我们队|整个队伍|团队|我们|咱们|我方|大家|所有人|五个人?|一共|总共|合计|加起来|整局|全场|这局|这把|本局|整场|拢共|共"),
               "en": re.compile(r"\b(?:as\s+a\s+team|(?:all|the)\s+(?:five\s+)?of\s+us|we|everyone|the\s+squad|our\s+side|our\s+(?:whole\s+)?team|the\s+(?:whole\s+)?team|team|us|"
-                               r"in\s+total|a\s+total\s+of|total|combined|altogether|together|this\s+game|that\s+game|the\s+game)\b", re.I)}
+                               r"in\s+total|in\s+all|a\s+total\s+of|total|combined\s+for|combined|altogether|together|this\s+game|that\s+game|the\s+game)\b", re.I)}
 
 
 def _team_subject(pre: str, lg: str) -> bool:
@@ -558,7 +560,8 @@ def check(text: str, lang: str, players: list, own: Player | None = None, strict
                 rest = mask_names(s[a + len(seg):sm.end()], [nm for p in players for nm in p.names])
                 if _CLAUSE_PARTIAL[lg].search(rest) or re.match(r"[\s，,]*(?:都|全|all\b)", rest, re.I):
                     team_sum = False
-            if not team_sum and not team_label and sums.search(_SOLO_SUM[lg].sub("", seg) if solo else seg):
+            seg_s = _NOT_SUM[lg].sub("", seg)                  # 「Other than that, …」不是差值
+            if not team_sum and not team_label and sums.search(_SOLO_SUM[lg].sub("", seg_s) if solo else seg_s):
                 summed = True
                 continue                                       # 合计、差值、说的是对面：不核对
             if summed and not who:

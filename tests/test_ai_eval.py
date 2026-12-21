@@ -770,3 +770,8 @@ def test_blocklist_round17_respawn():
 def test_blocklist_round21_diaosi_zai():
     assert BL.hit("亚索被对面锤石吊死在塔下", ["亚索", "锤石"]) == ""
     assert BL.hit("你去吊死吧", [])
+
+
+
+def test_blocklist_round22_go_die_less():
+    assert BL.hit("Jinx should go die less next game.", ["Jinx"]) == ""
