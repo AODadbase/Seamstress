@@ -267,3 +267,13 @@ def test_queued_change_starts_from_squash_without_flash(env):
     want = P.js("""() => { SET.general.bg_form = 'auto'; Object.assign(BGF._B, {form: 'ripple', from: null, queue: null, fixR: null}); const c = document.createElement('canvas'); c.width = 300; c.height = 150;
       BGF.draw(c.getContext('2d'), 300, 150, 1.0, {energy: .5, pulse: .6, accent: '#E8C77A', bpm: 96, bar: 0, downbeat: false, live: false}, 1); return c.toDataURL(); }""")
     assert got == want
+
+
+def test_theme_change_repaints_while_still(env):
+    """暂停 / 静止时换主题：没有下一帧，THEME.apply 自己补画音浪（reviewer 第二轮 #3）。"""
+    P = page(env)
+    P.p.wait_for_function("() => document.getElementById('ms-wave') && document.getElementById('ms-wave').width > 0")
+    P.js("() => THEME.apply('ink', {instant: true})")
+    a = wave_png(P, "matte", paused=True)
+    b = P.js("() => { THEME.apply('blue-white', {instant: true}); return document.getElementById('ms-wave').toDataURL(); }")
+    assert a != b

@@ -391,12 +391,14 @@ function waveStyled(style, c, d, Wd, H, G, cy, pad, span, ind, nx, g0, g1, live)
   const n = WV.n, pitch = Wd / n, cut = ind ? Wd + 1 : nx;
   if (style === 'line') {
     // 一根连续的线在缝线上抖，包络 = 频谱高度：已缝实线（色带）、未缝点线（去饱和），和进度缝线"已缝实线 / 未缝粉笔点线"同一个说法
-    const ph = live ? (Number.isFinite(WV.t) ? WV.t : 0) * 9 : 0, pts = [];
-    for (let i = 0; i < n; i++) pts.push([i * pitch + pitch / 2, cy - Math.sin(i * 1.15 + ph) * Math.min(1, WV.h[i]) * span]);
-    const path = (a, b) => { const p = new Path2D(); for (let i = a; i <= b; i++) { const [x, y] = pts[i];
-      if (i === a) p.moveTo(x, y); else { const [px, py] = pts[i - 1]; p.quadraticCurveTo(px, py, (px + x) / 2, (py + y) / 2); } } return p; };
+    const ph = live ? (Number.isFinite(WV.t) ? WV.t : 0) * 9 : 0;
+    if (!WV.ly || WV.ly.length < n) WV.ly = new Float32Array(n);                 // 复用缓冲，不逐帧分配
+    const ly = WV.ly, X = i => i * pitch + pitch / 2;
+    for (let i = 0; i < n; i++) ly[i] = cy - Math.sin(i * 1.15 + ph) * Math.min(1, WV.h[i]) * span;
+    const path = (a, b) => { const p = new Path2D(); for (let i = a; i <= b; i++) {
+      if (i === a) p.moveTo(X(i), ly[i]); else p.quadraticCurveTo(X(i - 1), ly[i - 1], (X(i - 1) + X(i)) / 2, (ly[i - 1] + ly[i]) / 2); } return p; };
     const env = new Path2D();
-    for (const sg of [-1, 1]) for (let i = 0; i < n; i++) { const x = pts[i][0], y = cy + sg * Math.min(1, WV.h[i]) * span; i ? env.lineTo(x, y) : env.moveTo(x, y); }
+    for (const sg of [-1, 1]) for (let i = 0; i < n; i++) { const x = X(i), y = cy + sg * Math.min(1, WV.h[i]) * span; i ? env.lineTo(x, y) : env.moveTo(x, y); }
     const k = ind ? n - 1 : Math.max(0, Math.min(n - 1, Math.floor(nx / pitch)));
     c.save();
     if (!ind) { c.beginPath(); c.rect(0, 0, Math.max(0, g0), H); c.rect(g1, 0, Math.max(0, Wd - g1), H); c.clip(); }   // 针身两侧留空，同镜像频谱
@@ -407,7 +409,7 @@ function waveStyled(style, c, d, Wd, H, G, cy, pad, span, ind, nx, g0, g1, live)
     c.restore();
   } else if (style === 'cross') {
     // 每两根柱并成一列 × 形十字绣，格子 8px（60px 高里每边 3 格），高度按格子跳；只用降饱和的场景色
-    const cell = Math.max(7, Math.round(8 * d)), rows = Math.max(2, Math.floor(span / cell)), arm = cell * .36;
+    const cell = Math.max(7, Math.round(8 * d)), rows = Math.max(2, Math.floor(span / cell)), arm = cell * .25;   // X 约 4px，上下留 ≈ 2.7px 缝，不连成链
     const done = new Path2D(), todo = new Path2D();
     for (let i = 0; i + 1 < n; i += 2) {
       const x = Math.round((i + 1) * pitch);
@@ -416,11 +418,12 @@ function waveStyled(style, c, d, Wd, H, G, cy, pad, span, ind, nx, g0, g1, live)
       for (let r = 0; r < cnt; r++) for (const sg of [-1, 1]) { const y = cy + sg * (r + .5) * cell;
         p.moveTo(x - arm, y - arm); p.lineTo(x + arm, y + arm); p.moveTo(x + arm, y - arm); p.lineTo(x - arm, y + arm); }
     }
-    c.lineWidth = Math.max(1, 1.5 * d); c.lineCap = 'round';
+    c.lineWidth = Math.max(1, 1.25 * d); c.lineCap = 'round';
     c.strokeStyle = G.soft; c.stroke(done); c.globalAlpha = .5; c.strokeStyle = WV.col.muted; c.stroke(todo);   // 未缝：主题的灰，不再带彩带色
   } else {
     // 素缎：柱顶连成平滑轮廓、上下镜像填成一条哑光单色布带（--silver），没有渐变、没有高光
-    const sm = new Float32Array(n);
+    if (!WV.sm || WV.sm.length < n) WV.sm = new Float32Array(n);
+    const sm = WV.sm;
     for (let i = 0; i < n; i++) { let s2 = 0, w2 = 0; for (let j = -1; j <= 1; j++) { const k = i + j; if (k < 0 || k >= n) continue; const ww = 2 - Math.abs(j); s2 += WV.h[k] * ww; w2 += ww; } sm[i] = Math.min(1, s2 / w2); }
     const sh = new Path2D(), X = i => i * pitch + pitch / 2, mh = 1.5 * d;
     sh.moveTo(0, cy); for (let i = 0; i < n; i++) sh.lineTo(X(i), cy - Math.max(mh, sm[i] * span));
@@ -464,7 +467,7 @@ function waveStill(force) {        // 不在动的时候：状态 / 尺寸 / 分
   if (waveLive() && !force) return;
   if (waveLive() && WV.last) { waveDraw(WV.last); return; }        // 在放：重设尺寸后按最后一帧补上，等下一次 tick
   if (S.paused && WV.settling) return;                             // 正在落定：由 waveSettle 逐帧画
-  const key = [S.k, WV.n, S.dur > 0, WV.seed, WV.dpr, S.playing, S.paused, waveStyle()].join();
+  const key = [S.k, WV.n, S.dur > 0, WV.seed, WV.dpr, S.playing, S.paused, waveStyle(), document.documentElement.dataset.theme || ''].join();
   if (!force && key === WV.stillKey) return;
   WV.stillKey = key; WV.last = null; waveDraw(null);
 }
