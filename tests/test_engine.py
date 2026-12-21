@@ -483,3 +483,63 @@ def test_guard_ignores_the_seconds_around_track_end(monkeypatch):
     monkeypatch.setattr(netease, "now_playing_title", lambda: "Outside - X")
     eng._tarot_guard(pb, pb.track_end + 1)
     assert pb.label == label
+
+
+# ---------- 2.4.1 播放列表：scene_queue / jump ----------
+def test_scene_queue_lists_tracks_and_current(monkeypatch):
+    eng, cfg, played = make(monkeypatch)
+    eng._cmd_play(cfg.moments["rift"])
+    q = eng.scene_queue("rift")
+    assert [s["id"] for s in q["songs"]] == ["1", "2", "3"] and q["current"] == eng.current.song and not q["loop"]
+    assert all(s["ok"] for s in q["songs"]) and q["songs"][0]["name"] == "song1"
+    assert eng.scene_queue("baron")["loop"] and eng.scene_queue("baron")["current"] == ""
+
+
+def test_jump_switches_in_scene_and_keeps_scene_rules(monkeypatch):
+    eng, cfg, played = make(monkeypatch)
+    eng._cmd_play(cfg.moments["rift"])
+    other = next(t for t in ["1", "2", "3"] if t != eng.current.song)
+    eng.jump("rift", other)
+    cmd, arg = eng.q.get_nowait()
+    eng._cmd_jump(*arg)
+    assert eng.current.song == other and played[-1] == ("song", other) and not eng.current.remote
+    assert eng.current.track_end                                       # 照常按时长接下一首
+
+
+def test_jump_rapid_clicks_play_only_last(monkeypatch):
+    eng, cfg, played = make(monkeypatch)
+    eng._cmd_play(cfg.moments["rift"])
+    n0 = len(played)
+    seq = ["1", "2", "3"] * 3 + ["2"]
+    if eng.current.song == "2":
+        seq[-1] = "3"
+    for sid in seq:                                                    # 快速连点 10 次
+        eng.jump("rift", sid)
+    while not eng.q.empty():
+        cmd, arg = eng.q.get_nowait()
+        eng._cmd_jump(*arg)
+    assert len(played) == n0 + 1 and played[-1] == ("song", seq[-1]) and eng.current.song == seq[-1]
+
+
+def test_jump_ignored_when_scene_changed_or_song_not_in_scene(monkeypatch):
+    eng, cfg, played = make(monkeypatch)
+    eng._cmd_play(cfg.moments["rift"])
+    eng.jump("rift", "2" if eng.current.song != "2" else "3")
+    eng._cmd_play(cfg.moments["baron"])                                 # 点行的同时场景切走了
+    n0 = len(played)
+    cmd, arg = eng.q.get_nowait()
+    eng._cmd_jump(*arg)
+    assert len(played) == n0 and eng.current.cfg.id == "baron"
+    eng.jump("baron", "1")                                              # 不在这个场景里（例如歌单同步途中被删）
+    eng._cmd_jump(*eng.q.get_nowait()[1])
+    assert len(played) == n0
+
+
+def test_jump_while_paused_resumes(monkeypatch):
+    eng, cfg, played = make(monkeypatch)
+    eng._cmd_play(cfg.moments["rift"])
+    eng._pause()
+    other = "2" if eng.current.song != "2" else "3"
+    eng.jump("rift", other)
+    eng._cmd_jump(*eng.q.get_nowait()[1])
+    assert eng.paused_at is None and eng.current.song == other

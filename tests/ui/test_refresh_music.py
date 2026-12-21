@@ -659,3 +659,88 @@ def test_pause_hold_released_on_scene_change(env):
     P.p.wait_for_function("() => MUSIC._S.playing === 'champ_select' && !MUSIC._S.paused", timeout=900)
     assert P.js("() => PAUSED") is False
     P.close()
+
+
+# ---------- 2.4.1 播放列表（PR C；PM 设计评审 12-21）----------
+QNAMES = [("Awaken", "Valerie Broussard"), ("Legends Never Die", "Against The Current"),
+          ("一首非常非常非常长的歌名用来测试省略号会不会把行撑高以及悬停时能不能看到全名 ・ 日本語のとても長いタイトル 한국어 제목도 길게", "很长很长的歌手名 / Another Artist / 第三位歌手 / 四人目")]
+
+
+def _q_songs(n, ok=True):
+    out = []
+    for i in range(n):
+        nm, ar = QNAMES[i % len(QNAMES)]
+        out.append({"id": f"n{i}", "name": f"{nm} {i}", "artist": ar, "dur": 180 + i, "ok": ok})
+    return out
+
+
+def _q_page(env, songs, cur="n1", w=1440, h=900, **st):
+    s = playing_state()
+    s["data"].update(song=cur, **st)
+    P = open_page(env, w=w, h=h, state=s, scene_queue={"ok": True, "data": {"songs": songs, "current": cur, "label": "Mix", "kind": "playlist", "loop": len(songs) == 1}},
+                  scene_jump={"ok": True, "data": True})
+    P.p.wait_for_function("() => document.querySelectorAll('.ms-qr').length > 0")
+    P.p.wait_for_timeout(300)
+    return P, s
+
+
+def test_queue_rows_current_and_fixed_row_height(env):
+    """200 首、超长中日韩混排歌名：每行等高（单行省略），悬停有全名；正在放的行高亮、在视野里；底部渐隐，滚到底去掉。"""
+    P, s = _q_page(env, _q_songs(200), cur="n150")
+    hs = P.js("() => [...document.querySelectorAll('.ms-qr')].map(b => b.getBoundingClientRect().height)")
+    assert len(hs) == 200 and max(hs) - min(hs) < .5, (min(hs), max(hs))
+    assert P.js("() => document.querySelector('.ms-qr[data-id=n2]').title").startswith(QNAMES[2][0])
+    on = P.js("""() => { const b = document.querySelector('.ms-qr.on'), l = document.querySelector('.ms-ql'), r = b.getBoundingClientRect(), lr = l.getBoundingClientRect();
+        return [b.dataset.id, b.getAttribute('aria-current'), r.top >= lr.top - 1 && r.bottom <= lr.bottom + 1]; }""")
+    assert on == ["n150", "true", True], on
+    assert P.js("() => document.querySelector('.ms-ql').classList.contains('more')")
+    P.js("() => { const l = document.querySelector('.ms-ql'); l.scrollTop = l.scrollHeight; }")
+    P.p.wait_for_timeout(100)
+    assert not P.js("() => document.querySelector('.ms-ql').classList.contains('more')")
+    P.close()
+
+
+def test_queue_rapid_clicks_send_only_last(env):
+    """快速连点 10 行：高亮跟手，只发一次 scene_jump（最后点的那首）。"""
+    P, s = _q_page(env, _q_songs(12))
+    for i in [3, 4, 5, 6, 7, 8, 9, 10, 11, 2]:
+        P.p.click(f".ms-qr[data-id=n{i}]")
+    assert P.js("() => document.querySelector('.ms-qr.on').dataset.id") == "n2"
+    P.p.wait_for_timeout(500)
+    jumps = [a for n, a in P.calls if n == "scene_jump"]
+    assert jumps == [{"scene": "lobby", "id": "n2"}], jumps
+    P.close()
+
+
+def test_queue_keyboard_and_disabled_rows(env):
+    """↑↓ 在行间移焦点、Enter 播放；放不了的行不可点、有说明；全部放不了 = 一句说明。"""
+    songs = _q_songs(6)
+    songs[3]["ok"] = False
+    P, s = _q_page(env, songs)
+    P.p.focus(".ms-qr[data-id=n1]")
+    P.p.keyboard.press("ArrowDown")
+    assert P.js("() => document.activeElement.dataset.id") == "n2"
+    P.p.keyboard.press("ArrowDown")                                          # n3 放不了：跳过
+    assert P.js("() => document.activeElement.dataset.id") == "n4"
+    P.p.keyboard.press("Enter")
+    P.p.wait_for_timeout(400)
+    assert [a["id"] for n, a in P.calls if n == "scene_jump"] == ["n4"]
+    assert P.js("() => document.querySelector('.ms-qr[data-id=n3]').disabled")
+    P.p.click(".ms-qr[data-id=n3]", force=True)
+    P.p.wait_for_timeout(400)
+    assert [a["id"] for n, a in P.calls if n == "scene_jump"] == ["n4"]
+    P.close()
+    P, s = _q_page(env, _q_songs(3, ok=False))
+    assert P.js("() => !document.querySelector('.ms-qnote').hidden && document.querySelector('.ms-qnote').textContent.length > 5")
+    P.close()
+
+
+def test_queue_follows_backend_song_and_hidden_when_narrow(env):
+    """网易云自己换了歌：高亮跟着 state.song 走；窄于 1100（底栏）不显示播放列表。"""
+    P, s = _q_page(env, _q_songs(8), cur="n1")
+    s["data"].update(song="n5")
+    P.p.wait_for_function("() => document.querySelector('.ms-qr.on') && document.querySelector('.ms-qr.on').dataset.id === 'n5'")
+    P.close()
+    P, s = _q_page(env, _q_songs(8), w=1000, h=720)
+    assert P.js("() => getComputedStyle(document.querySelector('#ms-queue')).display") == "none"
+    P.close()

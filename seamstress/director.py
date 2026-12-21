@@ -254,6 +254,12 @@ class Director:
             self.manual_stop = True
             self.engine.play_remote(mid, "song", sid, label)
 
+    def jump(self, mid: str, sid: str):
+        """2.4.1 播放列表：在正在放的场景里切到这首（不改场景设置，不停自动切歌）。"""
+        if not sid or mid not in self.cfg.moments:
+            return
+        self.engine.jump(mid, sid)
+
     def stop(self):
         with self.lock:
             self.manual_stop = True
