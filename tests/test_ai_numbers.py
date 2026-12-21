@@ -750,3 +750,15 @@ def test_round14_team_line_guards(t, lg):
 def test_round15_team_line_named_totals_blocked(t, lg):
     """reviewer 第 14 轮：「X十一个人头」不是「一个人」，「我们 / the team + 一共 / in total」是全队合计（变异：去掉 (?!头) 或 _WE，这里要红）。"""
     assert N.check(t, lg, T9, whole_team=True), t
+
+
+
+@pytest.mark.parametrize("t,lg", [("我们俩一共拿了十个人头。", "zh"), ("咱们俩加起来十个人头。", "zh"), ("我们两个一共拿了十个人头。", "zh"),
+                                  ("我们三个一共拿了十个人头。", "zh"), ("我们几个一共拿了十个人头。", "zh"), ("我们二人一共拿了十个人头。", "zh"),
+                                  ("我们哥俩一共拿了十个人头。", "zh"), ("我们俩一共死了十次。", "zh"), ("我们开团一共拿了四个人头。", "zh"),
+                                  ("Our team's two carries had 10 kills in total.", "en"), ("The two of us got 10 kills in total.", "en"),
+                                  ("Our bot duo had 10 kills in total.", "en"), ("我们双人组一共十个人头。", "zh"),
+                                  ("We got 4 kills in total on that dive.", "en")])
+def test_round16_team_line_few_people_totals_pass(t, lg):
+    """reviewer 第 15 轮：「我们俩 / two carries」是几个人的合计，不是全队（变异：_ROLE 去掉人数词，这里要红）。"""
+    assert N.check(t, lg, T9, whole_team=True) == [], t

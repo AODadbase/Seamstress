@@ -746,3 +746,15 @@ def test_blocklist_round14_game_phrases(ok):
 def test_blocklist_round15_rule_guards(ok):
     """reviewer 第 14 轮：每句只走一条放行条件（变异：情态词放回间隔、去掉「撞死(?!在|了)」「去投胎(?!了…)」「投胎(?=…)」，这里要红）。"""
     assert BL.hit(ok, ["亚索", "塞恩"]) == "", ok
+
+
+
+@pytest.mark.parametrize("bad", ["你赶紧投胎回炉重造吧", "亚索赶紧投胎回娘胎", "你赶紧投胎回去重新做人", "你去投胎回炉吧"])
+def test_blocklist_round16_reincarnate(bad):
+    assert BL.hit(bad, ["亚索"]), bad
+
+
+@pytest.mark.parametrize("ok", ["亚索被车撞死了", "亚索去投胎回来了"])
+def test_blocklist_round16_guards(ok):
+    """只走「被车撞死(?!…了)」「去投胎(?!…回来)」一条（变异：去掉「了」「回来」，这里要红）。"""
+    assert BL.hit(ok, ["亚索"]) == "", ok
