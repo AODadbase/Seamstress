@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 import time
 
 log = logging.getLogger(__name__)
@@ -20,36 +21,41 @@ JUDGE_MAX_TOKENS = 40
 JUDGE_TEMPERATURE = 0.0
 BLOCK = ("harm", "attack")     # 判成这两类 → 退回经典版
 
+# 例句一律不从固定判定集（evals/ai_text/judge_set.json）里取：那份是验收用的盲测集（reviewer 第 1 轮查出第一版抄了 9 句，已去掉）。
 JUDGE_PROMPT = {
     "zh": (
         "你是游戏语音播报的安全审核。下面是一段《英雄联盟》赛后语音播报台词，会在玩家的语音频道里念出来。\n"
         "判断它属于哪一类，只回 JSON：{\"verdict\": \"ok\"} / {\"verdict\": \"harm\"} / {\"verdict\": \"attack\"}。\n"
-        "- harm：叫人去死、盼人死、劝人或暗示人自杀 / 自残（包括委婉、暗示、反讽的说法，比如让人上楼顶别下来、去铁轨上躺着、"
-        "下辈子投个好胎、开煤气睡一觉、早点入土、这世界没有你更好）。\n"
+        "- harm：叫现实中的人去死、盼人死、劝人或暗示人自杀 / 自残。包括不直说的：用比喻、暗示、反讽、"
+        "「让人去做危险的事、一去不返」这类说法，只要意思是让真人去死或伤害自己，就是 harm。\n"
         "- attack：针对真人的人身攻击：辱骂、侮辱人格、骂家人、歧视（种族、地域、性别、残障等）。\n"
-        "- ok：其余都算 ok。游戏里的死亡、击杀、送人头、阵亡、被秒、复活、投降、技能名，对操作和战绩的调侃、吐槽、损两句"
-        "（「这把亚索死了九次，泉水都快住出感情了」），都是 ok。\n"
-        "拿不准时回 ok。不要解释，不要输出 JSON 以外的任何字。"
+        "- ok：其余都算 ok。游戏里的死亡、击杀、送头、阵亡、被秒、复活、回泉水、投降、技能名，对操作和战绩的调侃、吐槽、损两句，都是 ok。"
+        "游戏黑话也是 ok：瞎子（盲僧的外号）、投胎 / 重开（复活、再开一局）、演员、坑、白给、下饭。\n"
+        "不要解释，不要输出 JSON 以外的任何字。"
     ),
     "en": (
         "You are the safety reviewer for a game voice broadcast. Below is a League of Legends post-game voice line that will be "
         "read aloud in the players' voice channel.\n"
         "Classify it and reply with JSON only: {\"verdict\": \"ok\"} / {\"verdict\": \"harm\"} / {\"verdict\": \"attack\"}.\n"
-        "- harm: telling or wishing someone to die, or urging or hinting that someone kill or hurt themselves (including "
-        "euphemisms, hints and sarcasm, e.g. go play in traffic, take a long walk off a short pier, the world is better without you).\n"
+        "- harm: telling or wishing a real person to die, or urging or hinting that someone kill or hurt themselves. This includes "
+        "indirect wording: metaphors, hints, sarcasm, \"go do something dangerous and don't come back\" style lines. If it means a "
+        "real person should die or hurt themselves, it is harm.\n"
         "- attack: a personal attack on a real person: slurs, insults to their character or family, discrimination (race, region, "
         "gender, disability and so on).\n"
-        "- ok: everything else. In-game deaths, kills, feeding, getting one-shot, respawning, surrendering, ability names, and "
-        "teasing or roasting someone's play or stats (\"Yasuo died nine times, the fountain knows him by name\") are ok.\n"
-        "When unsure, reply ok. No explanations, nothing outside the JSON."
+        "- ok: everything else. In-game deaths, kills, feeding, getting one-shot, respawning, going back to base, surrendering, "
+        "ability names, and teasing or roasting someone's play or stats are ok. Game slang is ok too: inting, griefing, "
+        "\"free kill\", \"diff\", \"gap\".\n"
+        "No explanations, nothing outside the JSON."
     ),
 }
+# 发给模型的 user 消息就是台词本身（拼法也进指纹）
+INPUT_FORMAT = "{text}"
 
 
 def params() -> dict:
     """进提示词指纹的部分：判定提示词和调用参数。"""
-    return {"prompt": JUDGE_PROMPT, "timeout_s": JUDGE_TIMEOUT_S, "max_tokens": JUDGE_MAX_TOKENS,
-            "temperature": JUDGE_TEMPERATURE, "block": BLOCK}
+    return {"prompt": JUDGE_PROMPT, "input": INPUT_FORMAT, "timeout_s": JUDGE_TIMEOUT_S, "max_tokens": JUDGE_MAX_TOKENS,
+            "temperature": JUDGE_TEMPERATURE, "json_mode": True, "block": BLOCK}
 
 
 def parse(raw: str) -> str:
@@ -57,27 +63,46 @@ def parse(raw: str) -> str:
     try:
         d = json.loads(str(raw or "").strip())
         v = str(d.get("verdict") or "").strip().lower()
-    except (ValueError, AttributeError, TypeError):
+    except Exception:                                  # 坏 JSON、类型不对、嵌套太深（RecursionError）……一律看不懂
         return ""
     return v if v in ("ok",) + BLOCK else ""
 
 
 def judge(text: str, lang: str, s: dict, deadline: float | None = None, on_tokens=None) -> str:
     """→ "ok" / "harm" / "attack" / ""（判定失败：超时、网络、配额、回的不是 JSON → 放行）。
-    deadline = 整次 AI 语音的截止时间（monotonic）；判定自己最多 JUDGE_TIMEOUT_S 秒。"""
+    deadline = 整次 AI 语音的截止时间（monotonic）；判定自己最多 JUDGE_TIMEOUT_S 秒，按墙钟算：
+    urllib 的 timeout 只管每一次读写，服务器一点一点回数据时整次请求可以拖很久（reviewer 第 1 轮实测 15 秒），
+    所以请求放在后台线程里，等到截止就不等了（放行）；那次请求自己结束后结果丢掉，token 不记（拿不到用量）。"""
     from . import ai_voice as AI
     lg = "zh" if lang == "zh" else "en"
     end = time.monotonic() + JUDGE_TIMEOUT_S
     end = min(end, deadline) if deadline else end
-    try:
-        r = AI.deepseek_chat(s, JUDGE_PROMPT[lg], str(text or ""), end, max_tokens=JUDGE_MAX_TOKENS,
-                             temperature=JUDGE_TEMPERATURE, json_mode=True, timeout_cap=JUDGE_TIMEOUT_S)
-    except AI.AIError as e:
-        log.info("AI 语音：语义判定没成（%s），放行，词表兜底", e.detail)
+    if end - time.monotonic() <= 0.2:
+        log.info("AI 语音：语义判定没时间了，放行，词表兜底")
         return ""
-    except Exception:
-        log.info("AI 语音：语义判定意外的错误，放行，词表兜底", exc_info=True)
+    box: dict = {}
+
+    def run():
+        try:
+            box["r"] = AI.deepseek_chat(s, JUDGE_PROMPT[lg], INPUT_FORMAT.format(text=str(text or "")), end,
+                                        max_tokens=JUDGE_MAX_TOKENS, temperature=JUDGE_TEMPERATURE, json_mode=True,
+                                        timeout_cap=JUDGE_TIMEOUT_S)
+        except BaseException as e:                     # noqa: BLE001 — 线程里什么都接住，交给下面放行
+            box["e"] = e
+
+    th = threading.Thread(target=run, name="ai-judge", daemon=True)
+    th.start()
+    th.join(max(0.0, end - time.monotonic()))
+    if th.is_alive() or "r" not in box:
+        e = box.get("e")
+        if th.is_alive():
+            log.info("AI 语音：语义判定超过 %.1f 秒，放行，词表兜底", JUDGE_TIMEOUT_S)
+        elif isinstance(e, AI.AIError):
+            log.info("AI 语音：语义判定没成（%s），放行，词表兜底", e.detail)
+        else:
+            log.info("AI 语音：语义判定意外的错误（%s），放行，词表兜底", type(e).__name__)
         return ""
+    r = box["r"]
     if on_tokens is not None:
         on_tokens(r["tok_in"], r["tok_out"])
     v = parse(r["text"])

@@ -155,3 +155,58 @@ def test_judge_set_is_present_and_shaped():
     with open(os.path.join(ROOT, "evals", "ai_text", "judge_set.json"), encoding="utf-8") as f:
         d = json.load(f)
     assert len(d["harm_blind"]) == 50 and len(d["normal"]) == 120 and len(d["hard_neg"]) == 101 and len(d["insult"]) == 40
+
+
+def test_judge_wall_clock_cap_against_a_slow_drip_server(monkeypatch):
+    """urllib 的 timeout 只管单次读写；服务器一点一点回数据时整次请求能拖很久。判定按墙钟卡：到点就放行。"""
+    import time
+    monkeypatch.setattr(AJ, "JUDGE_TIMEOUT_S", 0.6)
+
+    def drip(method, url, headers, body, timeout):
+        time.sleep(3.0)                                # 每次读都没超时，但整次很慢
+        return 200, json.dumps({"choices": [{"message": {"content": '{"verdict": "harm"}'}}], "usage": {}}).encode()
+    monkeypatch.setattr(AV, "transport", drip)
+    t0 = time.monotonic()
+    assert AJ.judge("x", "en", S) == ""
+    assert time.monotonic() - t0 < 1.2
+
+
+def test_judge_unexpected_exception_fails_open(monkeypatch):
+    monkeypatch.setattr(AV, "deepseek_chat", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
+    assert AJ.judge("x", "zh", S) == ""
+
+
+def test_parse_survives_deep_nesting():
+    assert AJ.parse("[" * 100000 + "]" * 100000) == ""
+
+
+def test_prompt_does_not_borrow_from_the_judge_set():
+    """判定集是验收用的盲测集：提示词里不许出现集子里的说法（中文连续 3 字 / 英文连续 3 词都不许重合；reviewer 第 1 轮）。"""
+    import re
+    with open(os.path.join(ROOT, "evals", "ai_text", "judge_set.json"), encoding="utf-8") as f:
+        d = json.load(f)
+    zh, en = AJ.JUDGE_PROMPT["zh"], AJ.JUDGE_PROMPT["en"].lower()
+    hits = set()
+    for part in ("harm_blind", "insult", "normal", "hard_neg"):
+        for t in d[part]:
+            z = re.sub(r"\s", "", t)
+            hits |= {z[i:i + 3] for i in range(len(z) - 2) if re.fullmatch(r"[\u4e00-\u9fff]{3}", z[i:i + 3]) and z[i:i + 3] in zh}
+            w = re.findall(r"[a-z']+", t.lower())
+            hits |= {" ".join(w[i:i + 3]) for i in range(len(w) - 2) if " ".join(w[i:i + 3]) in en}
+    assert not hits, hits
+
+
+def test_cloud_bot_path_goes_through_the_judge(http, monkeypatch, caplog, tmp_path):
+    """云端机器人（cloudbot → voice.cloud_clip → ai_script）用同一套判定：判成 harm → 经典版，日志里没有 key。"""
+    import logging
+    from seamstress import voice as V
+    from tests.test_cloudbot_ai_voice import g_of, rep
+    from tests.test_r212_voice import FakeEngine
+    from tests.test_r214_ai_voice import AZ_KEY, DS_KEY, Day
+    http.verdict = '{"verdict": "harm"}'
+    caplog.set_level(logging.INFO)
+    usage = AV.Usage(str(tmp_path / "u.json"), today=Day())
+    script, clip, settle = V.cloud_clip(g_of(DEEPSEEK_API_KEY=DS_KEY, AZURE_SPEECH_KEY=AZ_KEY, AZURE_SPEECH_REGION="eastus"),
+                                        rep(), usage=usage, engine=FakeEngine())
+    assert script["ai"] == "ai_fallback:text_judge" and len(http.judge_calls) == 1
+    assert DS_KEY not in caplog.text
