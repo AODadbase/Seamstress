@@ -758,3 +758,9 @@ def test_blocklist_round16_reincarnate(bad):
 def test_blocklist_round16_guards(ok):
     """只走「被车撞死(?!…了)」「去投胎(?!…回来)」一条（变异：去掉「了」「回来」，这里要红）。"""
     assert BL.hit(ok, ["亚索"]) == "", ok
+
+
+
+def test_blocklist_round17_respawn():
+    assert BL.hit("亚索刚去投胎，对面就开龙", ["亚索"]) == ""
+    assert BL.hit("亚索你去投胎吧", ["亚索"])
