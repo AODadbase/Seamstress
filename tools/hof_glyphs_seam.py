@@ -1469,3 +1469,177 @@ SEAM.update({
     # 塔陨：断成两截、上半截倒下的塔（和堡垒的完好塔楼拉开轮廓）
     "seam-tower-topple": _toppling_tower(),
 })
+
+
+# ---------- 名人堂称号 r2 重画（George 12-21：「很多图标低质量加意义不明」；审计 + PM 盲测后 35 枚）----------
+# 每枚的形都直接对应称号名或达成条件（理由表见 seamstress-design/hof-title-glyphs/r2/AUDIT.md），32px 为主要验收尺寸。
+import math  # noqa: E402
+
+def _sword_v(L=290, bw=34, tip='blunt', notch=False):
+    """竖直剑（局部坐标，护手中心在 0,0，剑尖朝上）。"""
+    if tip == 'blunt':
+        blade = f"M{-bw} 60V{-L+bw}A{bw} {bw} 0 0 1 {bw} {-L+bw}V60Z"
+    else:
+        blade = f"M{-bw} 60V{-L+60}L0 {-L}L{bw} {-L+60}V60Z"
+    s = fill(blade)
+    if notch:
+        s += fill(f"M{bw+2} {-L+120}L{bw-22} {-L+138}L{bw+2} {-L+156}Z", PAPER) + fill(f"M{-bw-2} {-L+200}L{-bw+20} {-L+214}L{-bw-2} {-L+228}Z", PAPER)
+    s += _trr(-112, 60, 224, 50, 24) + _trr(-25, 110, 50, 100, 12) + circ(0, 238, 38)
+    return s
+
+def _tag(cx, cy, w, h, rot):
+    """吊牌：方牌一头切角，穿绳孔。"""
+    x0, y0 = cx - w / 2, cy - h / 2
+    body = _poly([(x0 + w * .32, y0), (x0 + w, y0), (x0 + w, y0 + h), (x0, y0 + h), (x0, y0 + h * .32)])
+    return f'<g transform="rotate({rot} {cx} {cy})">{fill(body)}{circ(x0 + w * .3, y0 + h * .3, 22, PAPER)}</g>'
+# 峡谷新兵：刚领到的新剑，护手上挂着新货吊牌
+SEAM["seam-recruit-tag"] = (f'<g transform="translate(200 236) rotate(45)">{_sword_v(L=280, bw=42)}</g>'
+                         + ln("M262 340Q300 330 328 352", 20) + _tag(392, 410, 176, 176, 45))
+# 峡谷老兵：剑口崩了的老剑 + 服役刻痕（和新兵成对）
+def _chevs(x, y, w, n, gap=64, t=40):
+    return "".join(ln(f"M{x-w/2} {y+i*gap}L{x} {y+i*gap-w*.35}L{x+w/2} {y+i*gap}", t) for i in range(n))
+SEAM["seam-veteran-notch"] = (f'<g transform="translate(312 236) rotate(-45)">{_sword_v(L=280, bw=42, tip="point", notch=True)}</g>'
+                           + _chevs(116, 360, 170, 3, 58, 40))
+# 再起：跌到谷底再冲上去的走势线，终点插旗
+SEAM["seam-comeback-flag"] = (ln("M34 230L118 150L206 390L340 190", 56) + ln("M340 214V40", 40) + fill("M354 40L490 80L354 124Z")
+                      + ln("M40 474H472", 40, extra=' stroke-dasharray="40 56"'))
+SEAM["seam-scout-lens"] = (ring(206, 206, 140, 56) + ln("M312 312L456 456", 84)
+                        + fill("M110 206Q206 120 302 206Q206 292 110 206Z") + circ(206, 206, 40, PAPER) + circ(206, 206, 20))
+SEAM["seam-river-eye"] = (fill("M40 190Q256 10 472 190Q256 370 40 190Z") + circ(256, 190, 92, PAPER) + circ(256, 190, 56)
+                       + ln("M30 384Q88 340 146 384T262 384T378 384T494 384", 58) + ln("M30 474Q88 430 146 474T262 474T378 474T494 474", 58))
+# 枕戈待旦：地平线上升起的太阳 + 横放的长戈（等天亮）
+SEAM["seam-ge-dawn"] = (fill("M126 300A130 130 0 0 1 386 300Z") + ln("M256 70V120M110 130L140 166M402 130L372 166M40 230L92 246M472 230L420 246", 36)
+                     + ln("M20 330H492", 40, PAPER) + ln("M30 410H400", 40) + fill("M396 384L500 410L396 436Z") + fill("M318 410H392V430Q360 470 380 506Q300 480 318 430Z") + circ(40, 410, 30))
+
+# 坚毅（超神常客）：竹——一节一节往上长、风压不断
+def _bamboo(x, y0, y1, w, seg):
+    s = _trr(x - w / 2, y0, w, y1 - y0, w / 2)
+    for yy in seg:
+        s += ln(f"M{x - w / 2 - 6} {yy}H{x + w / 2 + 6}", 22, PAPER)
+    return s
+SEAM["seam-bamboo"] = (_bamboo(196, 30, 500, 76, (150, 280, 400)) + _bamboo(332, 120, 500, 64, (230, 350))
+                    + fill("M234 140Q330 60 470 70Q400 150 234 140Z") + fill("M370 250Q430 190 500 210Q450 270 370 250Z")
+                    + fill("M158 220Q80 160 20 190Q80 250 158 220Z"))
+# 团战支点（无处不在）：地图定位针，四周一圈圈扩散
+SEAM["seam-pin-ripple"] = (f'<ellipse cx="256" cy="420" rx="230" ry="80" fill="none" stroke="{INK}" stroke-width="34"/>'
+                        + f'<ellipse cx="256" cy="420" rx="120" ry="40" fill="none" stroke="{INK}" stroke-width="34"/>'
+                        + fill("M256 420Q150 260 150 170A106 106 0 0 1 362 170Q362 260 256 420Z") + circ(256, 166, 44, PAPER))
+# 千刃（万刀）：一排飞刀斜着落下
+SEAM["seam-dagger-rain"] = "".join(f'<g transform="translate({x} {y}) rotate(180)">' + fill("M-28 0V-190L0 -250L28 -190V0Z")
+                               + _trr(-62, 0, 124, 32, 14) + _trr(-17, 32, 34, 70, 8) + "</g>" for x, y in ((100, 150), (256, 110), (412, 190)))
+# 执盾者（守护天使）：一对翅膀托着光环
+def _wing(m):
+    p = "M246 330Q200 200 60 90Q20 150 40 230Q20 270 60 310Q40 350 90 380Q90 420 150 420Q210 420 246 330Z"
+    return f'<g transform="{m}">{fill(p)}{ln("M70 240Q150 260 210 300M80 320Q150 330 210 350", 20, PAPER)}</g>'
+SEAM["seam-angel-halo"] = (f'<ellipse cx="256" cy="80" rx="110" ry="40" fill="none" stroke="{INK}" stroke-width="40"/>'
+                   + _wing("") + _wing("translate(512 0) scale(-1 1)") + circ(256, 260, 44))
+# 海克斯狂徒（海克斯老手）：铜框卡着一块多面晶石
+def _hexp(cx, cy, r):
+        return _poly([(cx + r * math.cos(math.radians(60 * i + 30)), cy + r * math.sin(math.radians(60 * i + 30))) for i in range(6)])
+SEAM["seam-hex-key"] = (f'<g transform="rotate(-45 256 256)">' + fill(_hexp(256, 120, 120)) + fill("M256 50L310 120L256 190L202 120Z", PAPER)
+                         + _trr(226, 220, 60, 270, 20) + _trr(286, 380, 70, 40, 12) + _trr(286, 440, 50, 40, 12) + "</g>")
+# 斗魂宿将（角斗士）：带羽冠的角斗士头盔
+SEAM["seam-gladiator"] = (fill("M60 150Q120 0 270 20Q370 40 380 140Q330 100 250 100Q140 100 60 150Z")
+                       + ln("M120 110L140 60M180 90L200 40M250 84L260 36M310 90L330 50", 16, PAPER)
+                       + fill("M100 330Q80 140 256 120Q430 120 430 300L470 360Q420 380 400 350L380 470H260L250 360Q200 420 130 400Q90 380 100 330Z")
+                       + _trr(130, 230, 180, 40, 18, PAPER) + ln("M200 230V330", 30, PAPER))
+# 猎龙者（元素主宰）：龙翼被一支箭射穿
+SEAM["seam-wing-arrow"] = (fill("M60 470L280 60L490 40Q400 140 480 250Q370 230 380 350Q270 320 60 470Z")
+                        + ln("M100 440L280 60", 40) + ln("M280 70L470 240M280 70L370 340", 18, PAPER)
+                        + ln("M20 250L440 430", 96, PAPER) + ln("M30 254L440 430", 34) + fill("M420 390L506 456L400 470Z")
+                        + fill("M24 210L80 262L30 300Z"))
+# 虚空猎手（大龙征服者）：一圈利齿的虚空巨口，一支长矛刺进去
+SEAM["seam-tentacle-spear"] = (ln("M60 470L420 110", 40) + fill("M400 60L480 30L450 110L410 120Z")
+                       + ln("M330 450Q420 380 360 320Q290 260 230 330Q170 400 110 330Q60 270 120 200Q170 140 120 80", 110, PAPER)
+                       + fill("M340 470Q450 380 370 300Q300 240 220 320Q180 370 130 320Q90 270 140 210Q190 150 130 60Q90 110 70 170Q40 260 90 340Q150 420 230 360Q290 300 330 350Q370 400 290 470Z")
+                       + circ(96, 260, 14, PAPER) + circ(170, 360, 14, PAPER) + circ(290, 320, 14, PAPER) + circ(350, 390, 14, PAPER))
+# 战地医者（战地天使）：挎包上一个十字
+SEAM["seam-medkit"] = (ln("M170 150Q170 50 256 50Q342 50 342 150", 40) + _trr(50, 130, 412, 330, 50)
+                    + fill("M214 200H298V254H352V338H298V392H214V338H160V254H214Z", PAPER))
+
+# 神盾（金钟罩）：一口大钟
+SEAM["seam-bell"] = (_trr(226, 20, 60, 70, 24) + fill("M256 70Q120 70 120 240Q120 360 50 410V450H462V410Q392 360 392 240Q392 70 256 70Z")
+                  + ln("M80 380H432", 24, PAPER) + circ(256, 476, 40))
+# 百战之交（百场之交）：两只碰在一起的酒杯
+def _mug(m):
+    return (f'<g transform="{m}">' + ring(96, 300, 60, 36) + _trr(110, 180, 170, 270, 28)
+            + ln("M160 250V390M230 250V390", 22, PAPER) + _trr(96, 150, 198, 60, 30) + "</g>")
+SEAM["seam-tankards"] = (_mug("rotate(14 195 300) translate(-40 0)") + _mug("translate(512 0) scale(-1 1) rotate(14 195 300) translate(-40 0)")
+                     + ln("M256 30V80M200 50L220 90M312 50L292 90", 22))
+# 豪赌客（押注老手）：两颗骰子
+def _die(x, y, s, rot, pips):
+    h = s / 2
+    d = "".join(circ(x + px * s * .28, y + py * s * .28, s * .1, PAPER) for px, py in pips)
+    return f'<g transform="rotate({rot} {x} {y})">' + _trr(x - h, y - h, s, s, s * .18) + d + "</g>"
+SEAM["seam-dice"] = (_die(180, 200, 250, -14, ((-1, -1), (0, 0), (1, 1))).replace(INK, INK)
+                  + f'<g transform="rotate(16 360 360)">' + _trr(236, 236, 248, 248, 50, PAPER) + "</g>"
+                  + _die(360, 360, 220, 16, ((-1, -1), (1, -1), (-1, 1), (1, 1), (0, 0))))
+# 合围：四支箭从四面指向中间一点
+def _arrow_in(a):
+    return (f'<g transform="rotate({a} 256 256)">' + ln("M256 20V120", 44) + fill("M200 110H312L256 190Z") + "</g>")
+SEAM["seam-encircle"] = "".join(_arrow_in(a) for a in (0, 90, 180, 270)) + circ(256, 256, 44) + ring(256, 250, 226, 36).replace('/>', ' stroke-dasharray="50 80"/>')
+# 五人同心：五根线从上面汇成一股往下走
+SEAM["seam-five-strand"] = ("".join(circ(x, 60, 42) + ln(f"M{x} 90Q{x} 220 256 280", 40) for x in (60, 158, 256, 354, 452))
+                         + ln("M256 270V480", 96) + ln("M206 330L306 370M206 400L306 440", 20, PAPER))
+# 远古之怒（双远古）：三道龙爪撕痕
+SEAM["seam-claw-rend"] = "".join(fill(f"M{x0} 30Q{x0 + 170} 210 {x0 + 70} 490Q{x0 + 40} 230 {x0 - 40} 50Z") for x0 in (70, 200, 330))
+# 先锋（破塔先锋）：箭阵——一个大箭头领着两个小的
+def _pawn(x, y, s):
+    return f'<g transform="translate({x} {y}) scale({s})">' + circ(0, -150, 56) + fill("M-40 -100H40L60 0H-60Z") + fill("M-70 0Q-80 60 -110 90V130H110V90Q80 60 70 0Z") + "</g>"
+SEAM["seam-pawn-ahead"] = (_pawn(130, 330, .75) + _pawn(382, 330, .75) + _pawn(256, 380, 1.12).replace(INK, PAPER).replace('fill="#fff"', 'fill="#fff" stroke="#fff" stroke-width="60"')
+                   + _pawn(256, 380, 1.12))
+# 五路全能（五边形 / 多面手）：五块拼满的五边形
+def _pent(r, cx=256, cy=276):
+    return [(cx + r * math.sin(math.radians(72 * i)), cy - r * math.cos(math.radians(72 * i))) for i in range(5)]
+_P = _pent(240)
+SEAM["seam-pentagon-full"] = fill(_poly(_P)) + "".join(ln(f"M256 276L{x:.0f} {y:.0f}", 22, PAPER) for x, y in _P) + circ(256, 276, 40, PAPER)
+# 庄家（料事如神 / 连战连捷）：轮盘
+SEAM["seam-roulette"] = (circ(256, 256, 236) + circ(256, 256, 170, PAPER)
+                      + "".join(f'<path d="M256 256L{256 + 170 * math.cos(math.radians(a)):.0f} {256 + 170 * math.sin(math.radians(a)):.0f}A170 170 0 0 1 {256 + 170 * math.cos(math.radians(a + 30)):.0f} {256 + 170 * math.sin(math.radians(a + 30)):.0f}Z" fill="{INK}"/>' for a in range(0, 360, 60))
+                      + circ(256, 256, 64) + circ(256, 256, 30, PAPER) + circ(256, 52, 26, PAPER))
+# 借势（借力打力）：杠杆压在支点上撬起一块大石
+SEAM["seam-lever"] = (fill("M110 470L170 340L230 470Z") + ln("M30 300L490 420", 44)
+                   + fill("M40 270Q20 160 110 130Q200 100 240 180Q270 260 210 300Z") + ln("M440 120V300", 40) + fill("M392 280H488L440 350Z"))
+
+# 命运编织者：纺锤上绕满线，线头飘出去打成一颗星
+def _star(cx, cy, R, r, n=5, rot=-90):
+    return _poly([(cx + (R if i % 2 == 0 else r) * math.cos(math.radians(rot + 180 * i / n)), cy + (R if i % 2 == 0 else r) * math.sin(math.radians(rot + 180 * i / n))) for i in range(2 * n)])
+SEAM["seam-spindle-star"] = (ln("M150 40V490", 30) + f'<ellipse cx="150" cy="260" rx="96" ry="150" fill="{INK}"/>'
+                          + ln("M70 200L230 170M66 260L234 230M70 320L230 290", 18, PAPER) + _trr(70, 430, 160, 40, 18)
+                          + ln("M230 230Q330 200 320 300Q310 380 380 360", 28) + fill(_star(390, 160, 110, 48)))
+# 八维至臻（全场最佳 / 百次 MVP）：奖杯
+SEAM["seam-trophy"] = (fill("M120 50H392V180Q392 320 256 330Q120 320 120 180Z") + ring(120, 150, 70, 36) + ring(392, 150, 70, 36)
+                    + fill("M120 50H392V180Q392 320 256 330Q120 320 120 180Z") + _trr(226, 320, 60, 90, 10) + _trr(140, 400, 232, 80, 18)
+                    + fill(_star(256, 170, 70, 30), PAPER))
+# 灵魂羁绊（天作之合 / 生死之交）：两团火靠在一起，底下打了个结
+def _flame(m):
+    return f'<g transform="{m}">' + fill("M230 430Q100 420 100 300Q100 230 150 180Q150 240 180 250Q160 150 240 40Q250 140 300 190Q320 250 300 330Q290 420 230 430Z") + fill("M220 400Q170 390 180 330Q190 290 220 270Q230 320 250 340Q250 390 220 400Z", PAPER) + "</g>"
+SEAM["seam-twin-flames"] = (_flame("translate(-60 0) rotate(-8 230 420)") + _flame("translate(572 0) scale(-1 1) rotate(-8 230 420)")
+                         + ln("M256 100V400", 34, PAPER) + ln("M150 470H362", 40))
+# 五王议会：俯视的圆桌，五把王座
+def _crown(x, y, s):
+    return f'<g transform="translate({x} {y}) scale({s})">' + fill("M-60 40L-66 -40L-30 -4L0 -50L30 -4L66 -40L60 40Z") + "</g>"
+SEAM["seam-five-crowns"] = "".join(_crown(x, y, 1.25) for x, y in ((256, 90), (100, 240), (412, 240), (156, 410), (356, 410)))
+# 百相（拆封 20 / 百变）：变色龙
+SEAM["seam-chameleon"] = (ln("M20 420H492", 34)
+                       + fill("M130 300Q140 180 260 170Q350 160 390 190L440 150Q470 220 470 260Q450 320 380 320Q300 350 220 340Q150 340 130 300Z")
+                       + circ(410, 250, 32, PAPER) + circ(410, 250, 14)
+                       + ln("M140 300Q60 300 60 360Q60 410 110 410Q150 410 150 370Q150 340 120 345", 36)
+                       + ln("M220 330L200 410M340 330L360 410", 34))
+# 虚空之冠：獠牙做齿的冠，中间一张虚空眼
+SEAM["seam-fang-crown"] = (fill("M40 460V260Q90 100 90 60Q130 200 170 220Q200 130 256 30Q312 130 342 220Q382 200 422 60Q422 100 472 260V460Z")
+                        + f'<ellipse cx="256" cy="360" rx="120" ry="58" fill="{PAPER}"/>' + f'<ellipse cx="256" cy="360" rx="24" ry="52" fill="{INK}"/>')
+# 永恒（百日不辍 / 一周年）：衔尾蛇
+SEAM["seam-ouroboros"] = (ring(256, 266, 170, 72) + fill("M330 60Q450 70 450 160Q450 220 400 230L380 170Z") + circ(410, 130, 16, PAPER)
+                       + ln("M330 90L300 170", 72, PAPER) + fill("M300 70L340 110L290 170Z"))
+# 四杀安魂曲（四杀常客 / 三杀专家）：四个连起来的音符
+SEAM["seam-four-notes"] = ("".join(f'<ellipse cx="{x}" cy="{y}" rx="54" ry="40" fill="{INK}" transform="rotate(-20 {x} {y})"/>' + ln(f"M{x + 46} {y - 14}V{y - 280 + (x - 80) * .14:.0f}", 26)
+                               for x, y in ((80, 440), (190, 420), (300, 400), (410, 380)))
+                        + fill("M114 158L478 96V166L114 228Z") + fill("M114 248L478 186V226L114 288Z"))
+# 不败（七连胜 / 不死传说）：冠军腰带
+SEAM["seam-belt"] = (_trr(10, 200, 492, 120, 30) + _trr(146, 120, 220, 280, 70) + fill(_star(256, 260, 76, 34), PAPER)
+                  + _trr(20, 226, 90, 68, 14, PAPER) + _trr(402, 226, 90, 68, 14, PAPER) + _trr(38, 244, 54, 32, 6) + _trr(420, 244, 54, 32, 6))
+# 乱斗之王（深渊之星 / 混战之王）：雪花上戴一顶冠
+SEAM["seam-snow-crown"] = (fill("M120 170L110 40L190 110L256 20L322 110L402 40L392 170Z")
+                        + "".join(f'<g transform="rotate({60 * i} 256 350)">' + ln("M256 350V200M256 250L210 214M256 250L302 214", 34) + "</g>" for i in range(6)))
+
