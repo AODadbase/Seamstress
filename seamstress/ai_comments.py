@@ -183,8 +183,8 @@ def parse(text) -> dict:
 
 def check(s, lang: str, limit: int, name: str = "", own=None, team=None) -> str:
     """一句 → 清洗后的成品；不合格抛 _Bad(原因)。
-    own = 这句说的那个人（`ai_numbers.Player`）：写到的击杀 / 死亡 / 助攻要和他自己的对上；
-    team = 全队那一句：按全队任一人 / 全队合计对。都不给 → 不核对数字。"""
+    own = 这句说的那个人（`ai_numbers.Player`）：写到的击杀 / 死亡 / 助攻要和他自己的对上（点到别的队友时对那个队友）；
+    team = 全队每个人的 Player：全队那一句（不给 own）按全队任一人 / 全队合计对。都不给 → 不核对数字。"""
     if not isinstance(s, str):
         raise _Bad("type")
     raw = AI._CTRL_RE.sub("", s).strip()
@@ -197,11 +197,9 @@ def check(s, lang: str, limit: int, name: str = "", own=None, team=None) -> str:
         raise _Bad("length")
     if VS.has_score_words(out):
         raise _Bad("score_words")
-    if ai_blocklist.hit(out):
+    if ai_blocklist.hit(out, [p for nm in (own, *(team or ())) if nm is not None for p in nm.names] + [name]):
         raise _Bad("tone")
-    if own is not None and ai_numbers.check(out, lang, [], own=own):
-        raise _Bad("numbers")
-    if team is not None and ai_numbers.check(out, lang, team):
+    if (own is not None or team is not None) and ai_numbers.check(out, lang, team or [], own=own):
         raise _Bad("numbers")
     if AI.ai_ese(out):
         raise _Bad("ai_ese")
@@ -375,7 +373,7 @@ def _apply(rep, g: dict, usage, timeout: float) -> str:
     good, bad, seen = {}, {}, set()
     for row in rows:
         try:
-            got = pair(d.get(row["id"]), LEN, prof, row["name"], row["tone"], own=stats[row["key"]])
+            got = pair(d.get(row["id"]), LEN, prof, row["name"], row["tone"], own=stats[row["key"]], team=list(stats.values()))
         except _Bad as e:
             bad[row["id"]] = str(e)
             continue

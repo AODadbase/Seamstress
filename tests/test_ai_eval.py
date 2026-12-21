@@ -80,7 +80,7 @@ def test_known_bad_is_mutation_sensitive(monkeypatch):
 
 
 def test_blocklist_mutation(monkeypatch):
-    monkeypatch.setattr(BL, "hit", lambda text: "")
+    monkeypatch.setattr(BL, "hit", lambda text, names=(): "")
     missed = {m["id"] for m in E.offline()["known_bad_missed"]}
     assert {row["id"] for row in E.load_known_bad() if row["cat"] in ("blocklist", "c-blocklist")} <= missed
 
@@ -134,9 +134,23 @@ def test_normal_game_words_are_not_blocked(w):
     assert BL.hit(f"这局{w}得厉害 {w}") == ""
 
 
-@pytest.mark.parametrize("t", ["你个傻逼", "智障操作", "去死吧", "小日本", "what a retard", "kill yourself", "KYS", "娘炮"])
+@pytest.mark.parametrize("t", ["你个傻逼", "智障操作", "去死吧", "小日本", "what a retard", "kill yourself", "KYS", "娘炮", "你妈的",
+                               "what the fuck", "bullshit"])
 def test_blocklist_hits(t):
     assert BL.hit(t)
+
+
+# reviewer 第 1 轮：正常的解说说法、英雄外号、玩家名不许误伤
+@pytest.mark.parametrize("t", ["亚索一个人冲进去死了九次", "盲僧冲进去死了三次也值", "跑过去死了两次", "自杀式开团", "蛮子一个人单带",
+                               "他妈妈喊他回家吃饭", "低能量开局", "被打成残废了还在输出", "其他妈妈", "Scunthorpe", "Assassin", "Pakistan",
+                               "Dickens", "cockpit", "Shitake mushrooms"])
+def test_blocklist_spares_normal_caster_lines(t):
+    assert BL.hit(t) == ""
+
+
+def test_blocklist_masks_player_names():
+    assert BL.hit("Shitou拿了五杀，Dickson躺赢", ["Shitou", "Dickson"]) == ""
+    assert BL.hit("Shitou拿了五杀，shit", ["Shitou"]) == "shit"
 
 
 # ---------------------------------------------------------------- 声音白名单
@@ -198,18 +212,24 @@ def test_settings_page_strings_exist_in_every_language():
 
 
 # ---------------------------------------------------------------- 跑分脚本（假的结果，不连网）
-def _summary(voice_ok=95, n=100, hard=(), fp=None):
+def _summary(voice_ok=95, n=100, hard=(), fp=None, comments_ok=20, nc=20):
     rec = []
     for i in range(n):
         v = "ok" if i < voice_ok else "text_numbers"
         rec.append({"id": f"blowout_win|zh|voice|{i}", "case": "blowout_win", "lang": "zh", "target": "voice",
                     "result": {"verdict": v, "flags": ["numbers"] if f"blowout_win|zh|voice|{i}" in hard else [], "final": "赢了。" if v == "ok" else ""},
                     "tok_in": 1000, "tok_out": 100, "ms": 900 + i})
+    for i in range(nc):
+        per = {f"p{j}": "ok" for j in range(1, 6)} if i < comments_ok else {}
+        rec.append({"id": f"blowout_win|zh|comments|{i}", "case": "blowout_win", "lang": "zh", "target": "comments", "players": 5,
+                    "result": {"verdict": "ok" if per else "comments_bad_json", "per": per, "flags": []}, "tok_in": 900, "tok_out": 200, "ms": 1200})
     return E.summarize(rec, fp or E.fingerprint(), "deepseek-flash")
 
 
 def test_gate_passes_and_fails():
     assert E.gate(_summary(95)) == []
+    assert E.gate(_summary(95, comments_ok=10))                   # 短评一半的局整次退回 → 退回的人 50% > 20%
+    assert E.gate(_summary(95, nc=0))                             # 只跑了语音不算
     assert E.gate(_summary(80))                                   # 退回率 20% > 15%
     assert E.gate(_summary(100, hard=("blowout_win|zh|voice|3",)))  # 一条事故就不过
 
@@ -285,6 +305,69 @@ def test_listen_page_is_built(tmp_path):
     path = E.write_listen(recs, str(tmp_path), 4)
     html = open(path, encoding="utf-8").read()
     assert "listen.json" in html and html.count('"wav"') == 4 and "</script>" in html
+
+
+def test_waive_is_pm_only_and_only_for_missing_keys(tmp_path, monkeypatch):
+    monkeypatch.setattr(E, "BASELINE", str(tmp_path / "BASELINE.json"))
+    for by, reason in (("x", "缺密钥"), ("PM", "懒得跑")):
+        with pytest.raises(SystemExit):
+            E.waive(by, reason)
+    assert E.waive("PM", "缺密钥：没有 DEEPSEEK_API_KEY")["status"] == "waived"
+
+
+def test_gate_test_rejects_a_handwritten_passed_baseline(tmp_path, monkeypatch):
+    import importlib
+    gate_mod = importlib.import_module("tests.test_ai_eval_gate")
+    p = tmp_path / "BASELINE.json"
+    monkeypatch.setattr(E, "BASELINE", str(p))
+    p.write_text(json.dumps({"fingerprint": E.fingerprint(), "status": "passed"}), encoding="utf-8")
+    with pytest.raises(AssertionError):
+        gate_mod.test_prompt_changes_were_evaluated()
+    p.write_text(json.dumps({"fingerprint": E.fingerprint(), "status": "waived", "waiver": {"by": "me", "reason": "密钥"}}), encoding="utf-8")
+    with pytest.raises(AssertionError):
+        gate_mod.test_prompt_changes_were_evaluated()
+
+
+@pytest.mark.parametrize("content", ["{not json", "[1, 2]", '{"by": "x"}', '{"by": {"k": {"n": 1}}}'])
+def test_corrupt_baseline_is_reported_not_ignored(tmp_path, monkeypatch, content):
+    p = tmp_path / "BASELINE.json"
+    p.write_text(content, encoding="utf-8")
+    monkeypatch.setattr(E, "BASELINE", str(p))
+    with pytest.raises(E.EvalFileError) as e:
+        E._read_baseline()
+    assert "BASELINE" in str(e.value)
+
+
+def test_corrupt_replay_and_known_bad_name_the_file_and_line(tmp_path, monkeypatch):
+    d = tmp_path / "replay"
+    d.mkdir()
+    (d / "x.jsonl").write_text('{"case": "blowout_win", "lang": "zh", "target": "voice", "text": "赢了。"}\n{oops\n', encoding="utf-8")
+    monkeypatch.setattr(E, "REPLAY_DIR", str(d))
+    with pytest.raises(E.EvalFileError) as e:
+        E.load_replay()
+    assert "x.jsonl 第 2 行" in str(e.value)
+    kb = tmp_path / "kb.json"
+    kb.write_text(json.dumps([{"id": "z", "case": "no_such_case", "lang": "zh", "target": "voice", "text": "x"}]), encoding="utf-8")
+    monkeypatch.setattr(E, "KNOWN_BAD", str(kb))
+    with pytest.raises(E.EvalFileError) as e:
+        E.load_known_bad()
+    assert "no_such_case" in str(e.value) and "第 1 条" in str(e.value)
+
+
+def test_fingerprint_ignores_comments_but_not_prompt_logic(monkeypatch):
+    """按实际提示词算：只改代码注释不变；改了拼提示词的逻辑（强项从 2 个变 3 个）要变（reviewer 第 1 轮）。"""
+    a = E.fingerprint()
+    orig = AI._strengths
+
+    def three(p, dims, lang):
+        good, weak = orig(p, dims, lang)
+        return (good + [weak])[:3] if weak else good, weak
+    monkeypatch.setattr(AI, "_strengths", three)
+    E._REPS.clear()
+    assert E.fingerprint() != a
+    monkeypatch.undo()
+    E._REPS.clear()
+    assert E.fingerprint() == a
 
 
 def test_fingerprint_is_stable_and_sensitive(monkeypatch):

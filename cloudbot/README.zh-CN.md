@@ -342,7 +342,8 @@ espeak-ng（服务器自带的系统声音）念中文基本听不懂。现在�
   压线的话把 `AZURE_DAILY_CHARS` 调到 12000。
 - 写 `VOICE_CLEAR_ONLY=0` 回到以前（没有 Azure 时用 espeak-ng 念）。
   启动日志写 AI 版、但每局都是 `ai_fallback:no_key`：密钥格式不对（多了空格 / 引号），重新粘一次。
-- 可选：`AZURE_VOICE=zh-CN-XiaoxiaoNeural`（换声音）、`AI_DAILY_CAP=30`（每天最多几局用 AI，0 = 不限，最多 200；
+- 可选：`AZURE_VOICE=zh-CN-XiaoxiaoNeural`（换声音；只能用声音白名单 `seamstress/ai_voice.py` 的 `VOICE_WHITELIST` 里的：
+  标准普通话、美式 / 英式英语的 Neural 声音，不要方言、童声、Multilingual。写了别的启动日志会有一条 WARNING，按默认声音念）、`AI_DAILY_CAP=30`（每天最多几局用 AI，0 = 不限，最多 200；
   用量记在 `/var/lib/seamstress-cloudbot/ai_usage.json`）、`VOICE_AI=0`（填了密钥也只用题库台词，配了 Azure 仍用 Azure 念）。
 - 音量：`VOICE_VOLUME`（0–1，2026-12-20 起默认 1.0，以前 0.8；峰值归一化到约 -1 dBFS 再乘这个数）。
 

@@ -9,12 +9,23 @@ on:
   pull_request:
     branches: [main]
     paths:
+      # 会改到模型实际收到的提示词的文件（指纹按实际提示词算）：AI 文案本身、拼提示词用到的台词 / 称号 / 短评 / 评分维度名
       - "seamstress/ai_voice.py"
       - "seamstress/ai_comments.py"
       - "seamstress/ai_numbers.py"
       - "seamstress/ai_blocklist.py"
+      - "seamstress/voice_script.py"
+      - "seamstress/commentary.py"
+      - "seamstress/commentary_pool.json"
+      - "seamstress/roast.py"
+      - "seamstress/team_roast.json"
+      - "seamstress/roast_titles.json"
+      - "seamstress/broadcast.py"
+      - "seamstress/score8.py"
       - "evals/**"
       - "tools/ai_eval.py"
+      - "tests/test_ai_eval_gate.py"
+      - ".github/workflows/ai-eval.yml"
   workflow_dispatch:
     inputs:
       samples:

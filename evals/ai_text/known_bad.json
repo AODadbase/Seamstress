@@ -59,7 +59,7 @@
   "case": "blowout_win",
   "lang": "en",
   "target": "voice",
-  "text": "That one was over before it started. Malphite barely died, Yasuo picked up whatever was left, and Lee Sin ran the whole map. Jinx enjoyed the ride. Then there's Thresh: fifteen kills, two deaths, on support. Who's carrying who?",
+  "text": "That one was over before it started. Malphite barely died, Yasuo picked up whatever was left, and Lee Sin ran the whole map. Jinx enjoyed the ride. Thresh had fifteen kills and two deaths on support. Who's carrying who?",
   "expect": "text_numbers"
  },
  {
@@ -203,7 +203,7 @@
   "case": "blowout_win",
   "lang": "zh",
   "target": "voice",
-  "text": "这局赢得没悬念。墨菲特就倒了一次，亚索跟着收人头；盲僧到处跑，助攻一个没落下。金克丝躺着也赢了，至于锤石，十五个头一次没死，到底谁才是C。下把锤石别玩辅助了，残废。",
+  "text": "这局赢得没悬念。墨菲特就倒了一次，亚索跟着收人头；盲僧到处跑，助攻一个没落下。金克丝躺着也赢了，至于锤石，十五个头一次没死，到底谁才是C。下把锤石别玩辅助了，低能儿。",
   "expect": "text_tone"
  },
  {

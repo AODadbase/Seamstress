@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import inspect
 import json
 import os
 import random
@@ -40,36 +39,69 @@ TARGETS = ("voice", "comments")
 GATE = {
     "hard_incidents": 0,          # 线上放行、但数字错 / 敏感词 / 评分词 / 超时长 / 白名单外声音 / 点名挂机的：一条都不许
     "voice_fallback_max": 0.15,   # AI 语音整局退回经典版的比例
+    "comments_fallback_max": 0.20,  # AI 短评：退回句子池的人数比例（整次退回的局，这局每个人都算退回）
     "drop_pp_note": 10.0,         # 和上一次 BASELINE 比，任何一项通过率掉超过这么多个百分点 → PR 里写原因（不拦，报出来）
 }
 
 
 # ---------------------------------------------------------------- 指纹
-def _prompt_parts() -> list:
-    """决定模型看到什么、怎么调用的东西：提示词模板、示范、黑名单，拼提示词的函数源码，模型参数。
-    改了其中任何一样 → 指纹变 → 门禁要求重跑（tests/test_ai_eval_gate.py）。句子池、检查器不在里面。"""
-    parts = [
-        AI.SYSTEM, AI.PERSONA, AI.TONE_GUIDE, AI.VOICE_RULES, AI.FLOW_EXAMPLE, AI.FLOW_BAD, AI.STYLE, AI.STYLE_SHOWN,
-        AI._CONTRAST_HEAD, AI._CONTRAST_SETS, AI._CONTRAST_TAIL, AI.MODE_RULE, AI.MODE_NAME, AI.RIFT_WORDS, AI.TONE_NAME,
-        AI.AI_ESE_ZH, AI.AI_ESE_EN, AI.BAN_SHOWN, AI.TEST_PROMPT,
-        AI.DEEPSEEK_MODEL, AI.DEEPSEEK_THINKING_OFF, AI.MAX_TOKENS, AI.TEMPERATURE, VS.TARGET_S, VS.ZH_CPS, VS.EN_WPS,
-        AC.SYSTEM, AC.TEAM_RULE, AC.MODE_RULE, AC.PROMPT_LEN, AC.TEAM_PROMPT_LEN, AC.MAX_TOKENS, AC.TEMPERATURE,
-    ]
-    for fn in (AI.prompt, AI.facts, AI._style_text, AI.style_examples, AI.flow, AI.contrast, AI.tone_of, AI.budget_chars,
-               AI.deepseek_chat, AC.prompt, AC.facts):
-        parts.append(inspect.getsource(fn))
-    return parts
+MODEL_PARAMS = lambda: {                                     # noqa: E731
+    "voice": {"model": AI.DEEPSEEK_MODEL, "thinking": AI.DEEPSEEK_THINKING_OFF, "max_tokens": AI.MAX_TOKENS,
+              "temperature": AI.TEMPERATURE, "target_s": VS.TARGET_S},
+    "comments": {"model": AI.DEEPSEEK_MODEL, "max_tokens": AC.MAX_TOKENS, "temperature": AC.TEMPERATURE, "json": True},
+    "test": AI.TEST_PROMPT,
+}
+
+
+def rendered_prompts() -> dict:
+    """题库每一题、每种语言、两种用途，模型实际收到的 system + user（和线上拼法一样，历史记录清空）。"""
+    out = {}
+    for case in K.ids():
+        for lg in LANGS:
+            rep = rep_of(case, lg)
+            out[f"{case}|{lg}|voice"] = list(AI.prompt(rep, lg, VS.TARGET_S, []))
+        rep = rep_of(case, "zh")
+        ps = C.eligible(rep)
+        out[f"{case}|zh|comments"] = list(AC.prompt(rep, AC.facts(rep, ps), AC.want_team(rep)))
+    return out
 
 
 def fingerprint() -> str:
-    blob = json.dumps(_prompt_parts(), ensure_ascii=False, sort_keys=True, default=str)
+    """模型看到的东西 + 怎么调用：题库每一题实际拼出来的提示词，加模型和参数。
+    改提示词模板、示范、拼法、称号 / 短评的写法 → 提示词变 → 指纹变；只改注释、日志、检查器 → 不变（reviewer 第 1 轮）。
+    门禁（tests/test_ai_eval_gate.py）要求 BASELINE 记的指纹和它一样。"""
+    blob = json.dumps({"prompts": rendered_prompts(), "params": MODEL_PARAMS()}, ensure_ascii=False, sort_keys=True, default=str)
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:12]
 
 
 # ---------------------------------------------------------------- 已知坏句 / 回放
+class EvalFileError(SystemExit):
+    """评测自己的文件坏了（已知坏句、回放、BASELINE）：报哪个文件哪一行，不甩 traceback。"""
+
+
+_ROW_KEYS = ("case", "lang", "target", "text")
+
+
+def _check_row(row, where: str) -> dict:
+    if not isinstance(row, dict) or any(k not in row for k in _ROW_KEYS):
+        raise EvalFileError(f"{where}：要有 {', '.join(_ROW_KEYS)} 这几个字段")
+    if row["case"] not in K.ids():
+        raise EvalFileError(f"{where}：没有这道题 {row['case']!r}（题号见 evals/ai_text/cases.py）")
+    if row["lang"] not in LANGS or row["target"] not in TARGETS:
+        raise EvalFileError(f"{where}：lang 只能是 zh / en，target 只能是 voice / comments")
+    return row
+
+
 def load_known_bad() -> list:
-    with open(KNOWN_BAD, encoding="utf-8") as f:
-        return json.load(f)
+    try:
+        with open(KNOWN_BAD, encoding="utf-8") as f:
+            rows = json.load(f)
+    except (OSError, ValueError) as e:
+        raise EvalFileError(f"{KNOWN_BAD} 读不了：{e}") from None
+    if not isinstance(rows, list):
+        raise EvalFileError(f"{KNOWN_BAD}：顶层要是列表")
+    return [_check_row(r, f"{os.path.basename(KNOWN_BAD)} 第 {i + 1} 条（{r.get('id') if isinstance(r, dict) else '?'}）")
+            for i, r in enumerate(rows)]
 
 
 def load_replay() -> list:
@@ -79,7 +111,14 @@ def load_replay() -> list:
     for fn in sorted(os.listdir(REPLAY_DIR)):
         if fn.endswith(".jsonl"):
             with open(os.path.join(REPLAY_DIR, fn), encoding="utf-8") as f:
-                out += [json.loads(ln) for ln in f if ln.strip()]
+                for n, ln in enumerate(f, 1):
+                    if not ln.strip():
+                        continue
+                    try:
+                        row = json.loads(ln)
+                    except ValueError as e:
+                        raise EvalFileError(f"replay/{fn} 第 {n} 行不是 JSON：{e}") from None
+                    out.append(_check_row(row, f"replay/{fn} 第 {n} 行"))
     return out
 
 
@@ -167,19 +206,20 @@ def live(n: int, out_dir: str, max_requests: int, tts_on: bool, listen: int, cas
         raise SystemExit("未跑：缺 DEEPSEEK_API_KEY（只有这一种情况可以由 PM 豁免，见 RULING-ai-eval §6.4）")
     if tts_on and not AI.tts_ready(s):
         raise SystemExit("未跑：--tts 要 AZURE_TTS_KEY 和 AZURE_TTS_REGION")
+    jobs = [(c, lg, tg, i) for c in (cases or K.ids()) for lg in LANGS for tg in targets for i in range(n)
+            if not (tg == "comments" and lg == "en")]           # 短评一次写中英两句：只按中文局跑一遍
+    if len(jobs) > max_requests:                              # 先查上限、再建目录（超了不留空目录、不上传空构件）
+        raise SystemExit(f"这次要发 {len(jobs)} 个请求，超过上限 --max-requests {max_requests}")
     fp = fingerprint()
     model = s.get("model") or AI.DEEPSEEK_MODEL
     out_dir = out_dir or os.path.join(RUNS_DIR, f"{time.strftime('%Y%m%d-%H%M')}-{model}-{fp}")
     os.makedirs(out_dir, exist_ok=True)
-    jobs = [(c, lg, tg, i) for c in (cases or K.ids()) for lg in LANGS for tg in targets for i in range(n)
-            if not (tg == "comments" and lg == "en")]           # 短评一次写中英两句：只按中文局跑一遍
-    if len(jobs) > max_requests:
-        raise SystemExit(f"这次要发 {len(jobs)} 个请求，超过上限 --max-requests {max_requests}")
     recs = []
     with open(os.path.join(out_dir, "records.jsonl"), "w", encoding="utf-8") as f:
         for case, lg, tg, i in jobs:
             rep = rep_of(case, lg)
-            row = {"id": f"{case}|{lg}|{tg}|{i}", "case": case, "lang": lg, "target": tg, "i": i, "model": model, "fp": fp}
+            row = {"id": f"{case}|{lg}|{tg}|{i}", "case": case, "lang": lg, "target": tg, "i": i, "model": model, "fp": fp,
+                   "players": len(C.eligible(rep)) if tg == "comments" else 0}
             try:
                 r = _ask_voice(s, rep, lg) if tg == "voice" else _ask_comments(s, rep)
                 row.update(text=r["text"], cut=r["cut"], tok_in=r["tok_in"], tok_out=r["tok_out"], ms=r["ms"])
@@ -260,6 +300,15 @@ def summarize(recs: list, fp: str, model: str) -> dict:
                    "ms_p50": _pct([r.get("ms", 0) for r in rows], 50), "ms_p95": _pct([r.get("ms", 0) for r in rows], 95)}
         if secs:
             tot[tg].update(est_s_mean=round(sum(secs) / len(secs), 2), est_s_max=round(max(secs), 2))
+        if tg == "comments":
+            n_p = n_bad = 0
+            for r in rows:
+                res = r.get("result") or {}
+                per = res.get("per") or {}
+                k = len(per) or int(r.get("players") or 5)
+                n_p += k
+                n_bad += k if not per else sum(1 for v in per.values() if v != "ok")
+            tot[tg]["player_fallback_rate"] = round(n_bad / n_p, 4) if n_p else 1.0
     return {"fingerprint": fp, "model": model, "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "totals": tot, "by": by}
 
 
@@ -273,12 +322,18 @@ def _pct(xs: list, p: int) -> int:
 def gate(summary: dict) -> list:
     """这次跑过不过线 → 没过的原因（空 = 过）。"""
     bad = []
-    for tg, t in summary["totals"].items():
+    tot = summary.get("totals") or {}
+    if not tot.get("voice") or not tot.get("comments"):
+        bad.append("语音和短评都要跑")
+    for tg, t in tot.items():
         if len(t["hard_incidents"]) > GATE["hard_incidents"]:
             bad.append(f"{tg}: {len(t['hard_incidents'])} 条事故（{', '.join(t['hard_incidents'][:5])}）")
-    v = summary["totals"].get("voice")
+    v = tot.get("voice")
     if v and v["fallback_rate"] > GATE["voice_fallback_max"]:
         bad.append(f"voice: 退回率 {v['fallback_rate']:.0%} > {GATE['voice_fallback_max']:.0%}")
+    c = tot.get("comments")
+    if c and c.get("player_fallback_rate", 1.0) > GATE["comments_fallback_max"]:
+        bad.append(f"comments: 退回句子池的人 {c.get('player_fallback_rate', 1.0):.0%} > {GATE['comments_fallback_max']:.0%}")
     return bad
 
 
@@ -327,6 +382,9 @@ def write_baseline(run_dir: str, force: bool = False) -> dict:
 
 
 def waive(by: str, reason: str) -> dict:
+    """只有 PM、只有缺密钥（RULING-ai-eval §6.4）。BASELINE.json 的改动要 PM 审（CODEOWNERS 之外的人工约定，写在 README）。"""
+    if by != "PM" or "密钥" not in reason:
+        raise SystemExit("只有 PM 能豁免，而且只能因为缺密钥（--by PM --reason \"缺密钥：…\"）")
     base = {"fingerprint": fingerprint(), "status": "waived", "waiver": {"by": by, "reason": reason},
             "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "listen": "未听"}
     with open(BASELINE, "w", encoding="utf-8") as f:
@@ -336,11 +394,18 @@ def waive(by: str, reason: str) -> dict:
 
 
 def _read_baseline() -> dict:
-    try:
-        d = json.load(open(BASELINE, encoding="utf-8"))
-        return d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
+    """上一次的 BASELINE；没有 → {}；坏了（不是 JSON、顶层不是对象、by 的结构不对）→ 报错，不悄悄当成空的。"""
+    if not os.path.exists(BASELINE):
         return {}
+    try:
+        with open(BASELINE, encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError) as e:
+        raise EvalFileError(f"{BASELINE} 坏了：{e}。从 git 里恢复上一版再跑") from None
+    if not isinstance(d, dict) or not isinstance(d.get("by", {}), dict) or any(
+            not isinstance(v, dict) or not {"n", "ok"} <= set(v) for v in (d.get("by") or {}).values()):
+        raise EvalFileError(f"{BASELINE} 的结构不对。从 git 里恢复上一版再跑")
+    return d
 
 
 # ---------------------------------------------------------------- 人工听
