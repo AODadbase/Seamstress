@@ -210,6 +210,10 @@ FRAME = "() => [TFRAME._S.job ? TFRAME._S.job.restId : TFRAME._S.rest, FAME._F.v
 
 def _enter_try(P, tid):
     show(P, tid)
+    if P.js("id => FAME._x.cat(id).owned", tid):                                          # 已拥有：不试穿，外框一直是装备着的
+        P.p.wait_for_timeout(450)
+        assert P.js("() => [TFRAME._S.rest, FAME._F.view.equipped || '', FAME._F.tryId]") == [P.js("() => FAME._F.view.equipped || ''")] * 2 + [""]
+        return
     P.p.wait_for_function("id => TFRAME._S.rest === id", arg=tid, timeout=3000)          # 300ms 防抖后外框换成试穿的
 
 
@@ -218,7 +222,9 @@ def test_try_on_reverts_on_every_exit(env, how):
     save = Save("full")
     P = open_page(env, save, w=1280, h=800)
     eq = save.equipped
-    tid = next(t for t in FC.IDS if t != eq and FC.BY_ID[t]["req"] and t in save.owned)
+    tid = next(t for t in FC.IDS if t != eq and FC.BY_ID[t]["req"] and t not in save.owned)   # 试穿只给没买的
+    if how == "equip_this":
+        tid = next(t for t in FC.IDS if t != eq and t in save.owned)
     if how == "dialog_esc":                        # 买的确认框开着：Esc 先关框（详情还在、试穿还在），再 Esc 才离开
         tid = next(c["id"] for c in save.view()["catalog"] if c["unlocked"] and not c["owned"] and c["price"] <= save.balance)
     _enter_try(P, tid)
@@ -711,4 +717,33 @@ def test_search_side_lang_longest_and_detail_pager(env):
     hits, cards = P.js("() => [FDET._S.ids, [...document.querySelectorAll('.fm-grid .fm-card')].map(c => c.dataset.id)]")
     assert hits and hits == cards and len(hits) < len(FC.IDS)                             # 翻页序列 = 搜索结果
     assert not P.errs
+    P.close()
+
+
+def test_owned_titles_have_no_try_on(env):
+    """已拥有（含已穿上）的称号：侧栏没有「试穿」，徽记打开详情；详情左栏叫「预览」，不换整窗外框；买下那一刻「试穿」→「预览」、外框还原。"""
+    save = Save("full")
+    P = open_page(env, save, w=1280, h=800, lang="zh")
+    P.js("() => { FAME.openDrawer('buy'); FAME.setMode('side', {instant: true}); }")
+    P.p.wait_for_function("() => document.querySelector('.fm-side .fm-cur')")
+    assert not P.js("() => document.querySelector('.fm-dw [data-act=try]')")
+    assert "试穿" not in P.js("() => document.querySelector('.fm-side').innerText")
+    own = next(t for t in save.owned if t != save.equipped and FC.BY_ID[t]["req"])
+    P.js("id => document.querySelector(`.fm-side .fm-mli[data-id=${id}] .fm-em`).click()", own)
+    P.p.wait_for_function("id => FDET._S.id === id && FDET._S.route", arg=own)
+    assert P.js("() => document.querySelector('.hd-tryh h3').textContent") == "预览"
+    P.p.wait_for_timeout(500)
+    assert P.js("() => [TFRAME._S.rest, FAME._F.tryId]") == [save.equipped, ""]
+    # 没买的：叫「试穿」，外框换；买下：变「预览」，外框回到装备着的
+    buy = next(c["id"] for c in save.view()["catalog"] if c["unlocked"] and not c["owned"] and c["price"] <= save.balance)
+    _enter_try(P, buy)
+    assert P.js("() => document.querySelector('.hd-tryh h3').textContent") == "试穿"
+    save.armed["buy"] = 1
+    P.js("() => document.querySelector('.hd-main').click()")
+    P.p.wait_for_function("() => document.querySelector('.fm-dlg')")
+    P.js("() => document.querySelector('.fm-dlg .btn.fill, .fm-dlg [data-go]').click()")
+    P.p.wait_for_function("id => FAME._x.cat(id).owned", arg=buy)
+    P.p.wait_for_function("() => document.querySelector('.hd-tryh h3').textContent === '预览'")
+    assert P.js("() => [TFRAME._S.job ? TFRAME._S.job.restId : TFRAME._S.rest, FAME._F.tryId]") == [save.equipped, ""]
+    assert not save.bad and not P.errs
     P.close()
