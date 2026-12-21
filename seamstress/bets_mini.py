@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import secrets
 import threading
 import time
 
@@ -65,6 +66,9 @@ class BetsMini(MiniWindow):
         self.dismissed = -1
         self._pending: dict = {}               # market -> {"add", "borrow", "deadline", "id"}
         self._pid = 0
+        # 借币确认（stage 弹出、等用户点「借入并押」）：market -> {"tok", "add", "gen"}。borrow() 认领后立刻删掉 = 一次性确认号，
+        # 同一次确认第二次提交（双击 / 连按回车 / 两个请求并发）一律拒绝（2.4.0 压测 B1）
+        self._confirm: dict = {}
         self._err: dict = {}                   # market -> {"code", "extra", "until"}
         self._lost: list = []                  # 开局时作废的注（第 7 态）
         self._void: dict | None = None         # 本局取消时每个盘口退回多少（第 9 态）
@@ -254,6 +258,7 @@ class BetsMini(MiniWindow):
         with self.lock:
             lost = [{"market": m, "add": p["add"]} for m, p in self._pending.items()]
             self._pending = {}
+            self._confirm = {}
             if lost and why == "lock":
                 self._lost = lost
             if lost:
@@ -355,7 +360,10 @@ class BetsMini(MiniWindow):
                     pass
                 if not err and need > room:
                     err = "loan_limit"
-                return {"borrow": {"market": market, "add": add, "need": need, "room": room, "err": err,
+                tok = secrets.token_urlsafe(12)            # 新的一次确认：发新号，同盘口旧号作废（带 err 的也发：照常走 bet_place 报真实原因）
+                with self.lock:
+                    self._confirm[market] = {"tok": tok, "add": add, "gen": gen}
+                return {"borrow": {"market": market, "add": add, "need": need, "room": room, "err": err, "tok": tok,
                                    "win": int(pv.get("win_if_right") or 0), "fee": int(pv.get("fee_if_right") or 0)},
                         "view": self.view()}
             borrow = True                                  # 关掉了借款确认：和 bet_place 一样自动借（仍有上限）
@@ -368,6 +376,7 @@ class BetsMini(MiniWindow):
             if market in self._pending:
                 raise CoinError("pending")
             self._pid += 1
+            self._confirm.pop(market, None)                # 这个盘口改成直接下注了：之前没点的借币确认作废
             self._pending[market] = {"add": add, "borrow": borrow, "deadline": self.clock() + UNDO_SECS, "id": self._pid}
             self._err.pop(market, None)
         self._wake.set()
@@ -378,14 +387,22 @@ class BetsMini(MiniWindow):
             p = self._pending.pop(market, None)
         return {"undone": p is not None, "view": self.view()}
 
-    def borrow(self, market, add) -> dict:
-        """借币确认里点「借入并押」：已经确认过一次，直接发（不走撤回期）。"""
+    def borrow(self, market, add, tok=None) -> dict:
+        """借币确认里点「借入并押」：已经确认过一次，直接发（不走撤回期）。
+        幂等（2.4.0 压测 B1）：只认 stage 刚发出的那一次确认，认领和下注在同一把锁里，认领即作废；没有确认、确认已用过、
+        盘口 / 金额对不上、窗口已经换过一轮（gen）、页面带来的确认号对不上 → borrow_used，不下注、不借。
+        tok 由页面带回；不带时（旧调用方、测试）只按盘口认领，同样只认一次。"""
         market, add = self._args(market, add)
         self._require_open()
         try:
             with self.lock:
                 if self._gone_why():
                     raise CoinError("closed")
+                c = self._confirm.pop(market, None)
+                if (c is None or c["add"] != add or c["gen"] != self._gen
+                        or (tok is not None and not secrets.compare_digest(str(tok), c["tok"]))):
+                    log.info("押注小窗：借币确认重复或过期，已拒绝（%s）", market)
+                    raise CoinError("borrow_used")
                 self.party.bet_place(market, add, True)
                 # 借币确认里写的差额 = 把别的盘口撤回期里的注也算上之后的差额（stage 的 _avail）：那几笔到点时也按借款发，
                 # 否则这一笔先把余额用掉，它们 1.5 秒后反而报余额不足（QA 中-2）
@@ -602,7 +619,7 @@ def bets_mini_api(mini: BetsMini, name: str, a: dict, show_party=None):
     if name == "bets_mini_undo":
         return mini.undo(a.get("market"))
     if name == "bets_mini_borrow":
-        return mini.borrow(a.get("market"), a.get("add"))
+        return mini.borrow(a.get("market"), a.get("add"), a.get("tok"))
     if name == "bets_mini_close":
         return mini.user_close()
     if name == "bets_mini_full":                 # 「完整押注页 ›」：主窗口到前面、切到组排页

@@ -328,6 +328,59 @@ def test_borrow_confirm_goes_straight_to_borrow(env):
     P.close()
 
 
+# 把 bets_mini_borrow 的回包扣住，直到测试调 window.__release()：确定性地模拟「后端比第二下慢」（2.4.0 压测 B1）
+HOLD_BORROW = """(() => {
+  const real = window.fetch; let open, gate = new Promise(r => { open = r; });
+  window.__borrowSent = 0; window.__release = () => open();
+  window.fetch = async (u, o) => {
+    if (String(u).includes('/api/bets_mini_borrow')) { window.__borrowSent++; const r = await real(u, o); await gate; return r; }
+    return real(u, o);
+  };
+})()"""
+
+
+@pytest.mark.parametrize("how", ["dblclick", "click_click", "enter_enter", "click_enter"])
+def test_borrow_confirm_sends_once_while_the_backend_is_slow(env, how):
+    """「借入并押」第一下的请求还在路上时，第二下（双击 / 再点 / 连按回车）不再发请求：一次确认 = 一次 bets_mini_borrow。"""
+    P = page(env, "borrow", init=HOLD_BORROW,
+             api={"bets_mini_stage": lambda a: {"borrow": dict(E.BORROW, tok="t1"), "view": E.view("borrow")}})
+    try:
+        P.p.locator('.m[data-id="tank"] .c').nth(1).click()
+        P.p.wait_for_function("() => document.activeElement && document.activeElement.matches('.m.big .go')")
+        go = P.p.locator(".m.big .go")
+        if how == "dblclick":
+            go.dblclick()
+        elif how == "click_click":
+            go.click(); go.click()
+        elif how == "enter_enter":
+            P.p.keyboard.press("Enter"); P.p.keyboard.press("Enter")
+        else:
+            go.click(); P.p.keyboard.press("Enter")
+        P.p.wait_for_timeout(150)
+        assert P.p.evaluate("window.__borrowSent") == 1
+        P.p.evaluate("window.__release()")
+        P.p.wait_for_function("() => !document.querySelector('.m.big')")
+        sent = [c for c in acts(P) if c[0] == "bets_mini_borrow"]
+        assert sent == [("bets_mini_borrow", {"market": "tank", "add": 50, "tok": "t1"})], acts(P)
+        assert [c for c in acts(P) if c[0] == "bets_mini_stage"] == [("bets_mini_stage", {"market": "tank", "add": 50})]
+    finally:
+        P.close()
+
+
+def test_borrow_used_closes_the_confirm_quietly(env):
+    """后端回 borrow_used（这次确认已经用过）：收起确认框，不显示错误（第一下已经生效）。"""
+    P = page(env, "borrow", api={"bets_mini_stage": lambda a: {"borrow": dict(E.BORROW, tok="t1"), "view": E.view("borrow")},
+                                 "bets_mini_borrow": {"__error": "borrow_used", "extra": {}}})
+    try:
+        P.p.locator('.m[data-id="tank"] .c').nth(1).click()
+        P.p.wait_for_selector(".m.big .go")
+        P.p.locator(".m.big .go").click()
+        P.p.wait_for_function("() => !document.querySelector('.m.big')")
+        assert P.p.locator(".m .st .warn, .m .q.err").count() == 0
+    finally:
+        P.close()
+
+
 def test_rejected_click_shows_the_reason(env):
     P = page(env, "open", api={"bets_mini_stage": {"__error": "max_stake", "extra": {}}})
     P.p.locator('.m[data-id="both"] .c').nth(0).click()

@@ -229,6 +229,94 @@ def test_borrow_confirm_skips_the_undo_period(monkeypatch, duo, tmp_path):
     m.hide()
 
 
+# ---------------------------------------------------------------- 借币确认幂等（2.4.0 压测 B1）
+def _borrow_setup(monkeypatch, duo, tmp_path, bal=30):
+    a, b = duo
+    a.coins.data["balance"] = bal
+    a.coins._save()
+    m = make_mini(monkeypatch, a, tmp_path)
+    enter_cs(m, [a, b])
+    calls = []
+    orig = a.p.bet_place
+    a.p.bet_place = lambda *x: (calls.append(x), orig(*x))[1]
+    return a, m, calls
+
+
+def test_borrow_confirm_twice_places_once(monkeypatch, duo, tmp_path):
+    """同一次确认提交两次（双击 / 连按回车）：第二次 borrow_used，只下一注、只借一次。"""
+    a, m, calls = _borrow_setup(monkeypatch, duo, tmp_path)
+    tok = m.stage("tank", 50)["borrow"]["tok"]
+    assert tok
+    m.borrow("tank", 50, tok)
+    with pytest.raises(C.CoinError) as e:
+        m.borrow("tank", 50, tok)
+    assert e.value.code == "borrow_used"
+    assert len(calls) == 1 and placed(a, "tank") == 50 and a.coins.view()["loan"]["pending"]["amount"] == 20
+    m.hide()
+
+
+@pytest.mark.parametrize("n", [2, 8])
+def test_borrow_confirm_concurrent_submits_place_once(monkeypatch, duo, tmp_path, n):
+    """n 个请求同时带着同一次确认到达（后端慢）：恰好一个成功，其余 borrow_used；币和借款只动一次。"""
+    a, m, calls = _borrow_setup(monkeypatch, duo, tmp_path)
+    tok = m.stage("tank", 50)["borrow"]["tok"]
+    orig = a.p.bet_place
+    a.p.bet_place = lambda *x: (time.sleep(0.05), orig(*x))[1]          # 下注慢：并发请求一定在第一笔落账前到达
+    ok, errs, go = [], [], threading.Event()
+
+    def one():
+        go.wait()
+        try:
+            m.borrow("tank", 50, tok)
+            ok.append(1)
+        except C.CoinError as e:
+            errs.append(e.code)
+    ts = [threading.Thread(target=one) for _ in range(n)]
+    [t.start() for t in ts]
+    go.set()
+    [t.join(5) for t in ts]
+    assert len(ok) == 1 and errs == ["borrow_used"] * (n - 1), (ok, errs)
+    assert len(calls) == 1 and placed(a, "tank") == 50 and a.coins.view()["loan"]["pending"]["amount"] == 20
+    m.hide()
+
+
+def test_borrow_confirm_rejects_wrong_or_stale_tokens(monkeypatch, duo, tmp_path):
+    """确认号对不上、金额对不上、同盘口新确认把旧号作废、窗口换过一轮（gen）：都 borrow_used，一注不下。"""
+    a, m, calls = _borrow_setup(monkeypatch, duo, tmp_path)
+    t1 = m.stage("tank", 50)["borrow"]["tok"]
+    with pytest.raises(C.CoinError) as e:
+        m.borrow("tank", 50, "forged")
+    assert e.value.code == "borrow_used"
+    t2 = m.stage("tank", 50)["borrow"]["tok"]                          # 号在上一下被认领作废了：重新确认才有新号
+    assert t2 != t1
+    t3 = m.stage("tank", 100)["borrow"]["tok"]                         # 同盘口又弹了一次确认：t2 作废
+    for tok, add in ((t2, 50), (t3, 50)):
+        with pytest.raises(C.CoinError) as e:
+            m.borrow("tank", add, tok)
+        assert e.value.code == "borrow_used"
+    t4 = m.stage("tank", 50)["borrow"]["tok"]
+    with m.lock:
+        m._gen += 1                                                    # 窗口收起又打开（open / close / hide 都会 +1）
+    with pytest.raises(C.CoinError) as e:
+        m.borrow("tank", 50, t4)
+    assert e.value.code == "borrow_used"
+    assert calls == [] and placed(a, "tank") == 0 and a.coins.balance == 30
+    m.hide()
+
+
+def test_borrow_without_token_still_only_once(monkeypatch, duo, tmp_path):
+    """不带确认号的旧调用方式（测试 / 脚本）：仍只按这次确认认领一次。"""
+    a, m, calls = _borrow_setup(monkeypatch, duo, tmp_path)
+    m.stage("tank", 50)
+    m.borrow("tank", 50)
+    with pytest.raises(C.CoinError):
+        m.borrow("tank", 50)
+    with pytest.raises(C.CoinError):
+        m.borrow("dmg", 50)                                            # 这个盘口没有弹过确认
+    assert len(calls) == 1 and placed(a, "tank") == 50
+    m.hide()
+
+
 def test_borrow_over_the_limit_says_so(monkeypatch, duo, tmp_path):
     a, b = duo
     a.coins.data["balance"] = 0

@@ -268,13 +268,21 @@ async function chip(id, i, c) {
     if (V) renderChips(M(id), mkt(id));
   }
 }
+// 一次确认只发一次（2.4.0 压测 B1）：请求在路上时这个盘口锁住（和筹码共用 BUSY），双击 / 连按回车的第二下直接忽略；
+// 后端另外按一次性确认号 tok 认领，第二次提交回 borrow_used（第一下已经生效）：收起确认框，不当成错误
 async function borrowGo() {
-  if (!BOR || BOR.err) return;
-  const {market, add} = BOR;
+  if (!BOR || BOR.err || BUSY.has(BOR.market)) return;
+  const {market, add, tok} = BOR;
+  BUSY.add(market);
   try {
-    const r = await api('bets_mini_borrow', {market, add});
+    const r = await api('bets_mini_borrow', {market, add, tok});
     BOR = null; say(t('mini_sent', {n: add})); apply(r.view);
-  } catch (e) { BOR = Object.assign({}, BOR, {err: e.code, room: (e.extra || {}).loan_room ?? BOR.room}); say(errText(e.code, e.extra)); render(); }
+  } catch (e) {
+    if (e.code === 'borrow_used') { BOR = null; render(); return; }
+    BOR = Object.assign({}, BOR, {err: e.code, room: (e.extra || {}).loan_room ?? BOR.room}); say(errText(e.code, e.extra)); render();
+  } finally {
+    BUSY.delete(market);
+  }
 }
 function hoverOn(id, i, c) {
   clearTimeout(hoverT);
