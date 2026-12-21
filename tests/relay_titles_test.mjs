@@ -154,6 +154,13 @@ await t("bad_inputs_are_rejected", async () => {
   ok((await post(env, "/titles/put", {pid: P1, key: k, title: "hf_a"}, {ctype: "application/json; charset=utf-8"})).status === 200, "charset ok");
   ok((await post(env, "/titles/put", {pid: P1, key: k, title: "hf_a"}, {ctype: "APPLICATION/JSON"})).status === 200, "case-insensitive");
   ok((await post(env, "/titles/put", {pid: P1, key: k, title: "hf_a"}, {ctype: "text/plain; application/json"})).status === 400, "anchored");
+  ok((await post(env, "/titles/put", {pid: P1, key: k, title: "hf_a"}, {ctype: "application/json ; charset=utf-8"})).status === 200, "space before ;");
+  for (const body of [{pid: P1, key: {toString: 1}, title: "hf_a"}, {pid: {toString: 1}, key: k}, {pid: P1, key: k, title: {toString: 1}},
+                      {pid: [P1], key: k}, {pid: P1, key: [k]}, {pid: P1, key: k, title: 5}]) {
+    const r = await post(env, "/titles/put", body);
+    ok(r.status === 400, "non-string field → " + r.status + " " + JSON.stringify(body));
+  }
+  ok((await post(env, "/titles/get", {pids: [{toString: 1}]})).status === 400 && (await post(env, "/titles/get", {pids: [[P1]]})).status === 400, "non-string pids");
   ok((await post(env, "/titles/put", null, {raw: JSON.stringify({pid: P1, key: k, title: "hf_a", pad: "汉".repeat(700)})})).status === 400, "bytes, not chars");
   ok((await getT(env, []))[0] === 400);
   ok((await getT(env, Array.from({length: 11}, (_, i) => i.toString(16).padStart(16, "0"))))[0] === 400, "max 10");
@@ -203,6 +210,16 @@ await t("g1_each_request_costs_two_do_calls_and_a_blocked_ip_one", async () => {
   ok(env.DISCORD.objs.size === inst && recs(env).size === tb, "nothing new created");
 });
 
+await t("put_and_get_ip_budgets_are_separate", async () => {
+  const env = ENV();
+  for (let i = 0; i < 60; i++) await put(env, i.toString(16).padStart(16, "0"), key(), "hf_a", "5.5.5.5");
+  ok((await put(env, P1, key(), "hf_a", "5.5.5.5")).status === 429, "writes spent");
+  ok((await getT(env, [P1], "5.5.5.5"))[0] === 200, "reads unaffected");
+  for (let i = 0; i < 6; i++) await getT(env, [P1], "5.5.5.6");
+  ok((await getT(env, [P1], "5.5.5.6"))[0] === 429, "7th read in a minute");
+  ok((await put(env, P2, key(), "hf_a", "5.5.5.6")).status === 200, "writes unaffected by reads");
+});
+
 await t("g1_ip_counter_is_never_refunded", async () => {
   const env = ENV(), k = key();
   const st = [];
@@ -230,6 +247,9 @@ await t("ipv6_is_counted_per_64", async () => {
   ok(B("2001:db8:1:2::") === B("2001:db8:1:2:0:0:0:9"), "compressed");
   ok(B("2001:db8:1:3::1") !== B("2001:db8:1:2::1"), "other /64");
   ok(B("::1") === "0:0:0:0::/64" && B("1.2.3.4") === "1.2.3.4" && B("") === "unknown" && B(null) === "unknown", [B("::1"), B("")].join());
+  ok(B("2001:db8::1:2:3:4:5") === "2001:db8:0:1::/64", "'::' inside the first 64 bits: " + B("2001:db8::1:2:3:4:5"));
+  ok(B("::ffff:1.2.3.4") === "1.2.3.4" && B("0:0:0:0:0:ffff:5.6.7.8") === "5.6.7.8", "ipv4-mapped: " + B("::ffff:1.2.3.4"));
+  ok(B("fe80::1%eth0") === B("fe80::2"), "zone dropped");
   const env = ENV();
   let last = 0;
   for (let i = 0; i < 61; i++) last = (await put(env, i.toString(16).padStart(16, "0"), key(), "hf_a", "2001:db8:9:9:" + i.toString(16) + "::1")).status;
@@ -239,8 +259,11 @@ await t("ipv6_is_counted_per_64", async () => {
 await t("get_rate_limit_per_ip", async () => {
   const env = ENV();
   let s = 0;
-  for (let i = 0; i < 31; i++) s = (await getT(env, [P1], "8.8.8.8"))[0];
-  ok(s === 429, "31st get " + s);
+  const got = [];
+  for (let i = 0; i < 7; i++) got.push((await getT(env, [P1], "8.8.8.8"))[0]);
+  ok(got.slice(0, 6).every(x => x === 200) && got[6] === 429, "6 per minute: " + got.join(","));
+  now += 61 * 1000;
+  ok((await getT(env, [P1], "8.8.8.8"))[0] === 200, "next minute");
   ok((await getT(env, [P1], "8.8.4.4"))[0] === 200, "other ip fine");
 });
 
@@ -273,6 +296,10 @@ await t("admin_clear_frees_a_claimed_pid", async () => {
   ok((await clear(env, "zz")).status === 400);
   const r = await clear(env, P1);
   ok(r.status === 200 && (await r.json()).had === true);
+  ok((await (await clear(env, P2)).json()).had === false, "nothing to clear");
+  await put(env, P2, key(), "hf_q");
+  now += EQ_TTL_MS + 1;
+  ok((await (await clear(env, P2)).json()).had === false, "an expired record does not count as had");
   ok(!(P1 in (await getT(env, [P1]))[1].titles));
   ok((await put(env, P1, mine, "hf_real")).status === 200, "owner takes it after the clear");
   ok((await put(env, P1, squat, "hf_fake")).status === 403, "squatter locked out");
@@ -281,19 +308,24 @@ await t("admin_clear_frees_a_claimed_pid", async () => {
 
 await t("g3_admin_clear_with_owner_key_hash_locks_it_to_the_owner", async () => {
   const env = ENV(), squat = key(), mine = key();
-  await put(env, P1, squat, "hf_fake");
+  for (let i = 0; i < 20; i++) await put(env, P1, squat, "hf_fake");      // 抢占者先把这个 pid 本小时的写入额度用完
   const r = await worker.fetch(new Request(ORIGIN + "/cloud/titles/clear", {method: "POST", body: JSON.stringify({pid: P1, kh: sha("seamstress-eq:" + mine)}),
     headers: {"content-type": "application/json", Authorization: "Bearer " + SECRET}}), env);
   ok(r.status === 200 && (await r.json()).locked === true);
   ok((await put(env, P1, squat, "hf_fake")).status === 403, "squatter cannot re-take it after the clear");
   ok((await put(env, P1, key(), "hf_fake")).status === 403, "nor with a fresh key");
-  ok((await put(env, P1, mine, "hf_real")).status === 200, "owner writes");
+  ok((await put(env, P1, mine, "hf_real")).status === 200, "owner writes right away (squatter's budget was reset)");
   for (const kh of ["nothex", 0, false, null, "", "a".repeat(63)]) {
     const bad = await worker.fetch(new Request(ORIGIN + "/cloud/titles/clear", {method: "POST", body: JSON.stringify({pid: P1, kh}),
       headers: {"content-type": "application/json", Authorization: "Bearer " + SECRET}}), env);
     ok(bad.status === 400, "kh " + JSON.stringify(kh) + " → " + bad.status);
   }
   ok((await put(env, P1, mine, "hf_real")).status === 200, "bad clears changed nothing");
+  for (const kh of [{toString: 1}, [sha("x")]]) {
+    const bad = await worker.fetch(new Request(ORIGIN + "/cloud/titles/clear", {method: "POST", body: JSON.stringify({pid: P1, kh}),
+      headers: {"content-type": "application/json", Authorization: "Bearer " + SECRET}}), env);
+    ok(bad.status === 400, "non-string kh");
+  }
   const up = await worker.fetch(new Request(ORIGIN + "/cloud/titles/clear", {method: "POST", body: JSON.stringify({pid: P1, kh: sha("seamstress-eq:" + mine).toUpperCase()}),
     headers: {"content-type": "application/json", Authorization: "Bearer " + SECRET}}), env);
   ok(up.status === 200 && (await put(env, P1, mine, "hf_real")).status === 200, "upper-case kh accepted and normalised");

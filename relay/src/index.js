@@ -2336,16 +2336,19 @@ const EQ_SWEEP_MS = 24 * 3600 * 1000;
 // - 每个 IP（IPv6 按 /64）一个计数器，单独记、不退回：被它挡住的请求只花 1 次 DO 调用，之后什么都不碰。
 // - 其余的在 TitleStore 里、核对钥匙之后才算（不多花 DO 调用，也不能被错钥匙刷掉）：
 //   同一 pid 的主人每小时最多写 EQ_PUT_PER_PID 次；**新建**记录全站每小时最多 EQ_NEW_PER_HOUR 条（主人续期、错钥匙的 403 都不算）。
-// 免费额度（每天 10 万次 DO 请求）：正常用量按 PLAN §7 每天 < 3,000 次。每次写 = 2 次 DO（IP 计数 + 存储），每次查 = 2 次。
-// 单个 IP 最多每天 60×24×2 + 30×60×24×2 ≈ 9 万次（主要是查询）；大量 IP 的分布式刷量和中转的其他接口一样挡不住，靠 Cloudflare 自己的防护。
+// 免费额度（每天 10 万次 DO 请求，整个中转共用）：正常用量按 PLAN §7 每天 < 3,000 次。每次写 / 查 = 2 次 DO（IP 计数 + 存储），
+// 被 IP 挡住的请求也要花 1 次（计数器本身在 DO 里）。允许的速率下单个 IP 每天最多 60×24×2 + 6×1440×2 ≈ 2 万次；
+// 超出允许速率的大量刷请求（单个或很多 IP）和中转的其他接口一样挡不住，靠 Cloudflare 自己的防护。
 const EQ_PUT_PER_PID = 20;
 const EQ_NEW_PER_HOUR = 300;
 const RL_EQ_PUT_IP = {limit: 60, ms: 60 * 60 * 1000};       // 每个 IP 每小时写 60 次
-const RL_EQ_GET_IP = {limit: 30, ms: 60 * 1000};            // 每个 IP 每分钟查 30 次
+const RL_EQ_GET_IP = {limit: 6, ms: 60 * 1000};             // 每个 IP 每分钟查 6 次（软件只在组队大厅成员变化时查）
 const eqKh = key => sha256Hex("seamstress-eq:" + key);
 function ipBucket(ip) {                              // IPv4 原样；IPv6 取前 64 位（同一个 /64 往往是同一台机器 / 同一户）
-  ip = String(ip || "unknown").slice(0, 64).toLowerCase();
-  if (!ip.includes(":")) return ip;
+  ip = String(ip || "unknown").slice(0, 64).toLowerCase().replace(/%.*$/, "");
+  const v4 = ip.match(/^(?:0{0,4}:){0,5}(?:0{0,4}:)?ffff:(\d{1,3}(?:\.\d{1,3}){3})$|^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/);
+  if (v4) return v4[1] || v4[2];                     // IPv4 映射地址按里面的 IPv4 算
+  if (!ip.includes(":")) return ip || "unknown";
   const [a, b = ""] = ip.split("::");
   const head = a ? a.split(":") : [], tail = b ? b.split(":") : [];
   const full = ip.includes("::") ? [...head, ...Array(Math.max(0, 8 - head.length - tail.length)).fill("0"), ...tail] : head;
@@ -2374,14 +2377,14 @@ async function titlesRoute(req, env, url) {
   if (!d || typeof d !== "object" || Array.isArray(d)) return jres({error: "bad"}, 400);
   const ip = await eqIp(req);
   if (p === "/titles/get") {
-    const pids = Array.isArray(d.pids) ? [...new Set(d.pids.map(String))] : null;
+    const pids = Array.isArray(d.pids) && d.pids.every(x => typeof x === "string") ? [...new Set(d.pids)] : null;
     if (!pids || !pids.length || pids.length > EQ_GET_MAX || !pids.every(x => PID_RE.test(x))) return jres({error: "bad"}, 400);
     const lim = await linkLimits(env, [["ip", ip + ":g", RL_EQ_GET_IP]]);
     if (lim) return jres({error: "rate_limited", retry_after: lim.retry_after}, 429);
     return jres({ok: true, titles: await eqRead(env, pids)});
   }
-  const pid = String(d.pid || ""), key = String(d.key || "");
-  const title = String(d.title == null ? "" : d.title);
+  if (typeof d.pid !== "string" || typeof d.key !== "string" || (d.title != null && typeof d.title !== "string")) return jres({error: "bad"}, 400);
+  const pid = d.pid, key = d.key, title = d.title == null ? "" : d.title;
   if (!PID_RE.test(pid) || !HEX64_RE.test(key) || (title && !TITLE_RE.test(title))) return jres({error: "bad"}, 400);
   const lim = await linkLimits(env, [["ip", ip + ":p", RL_EQ_PUT_IP]]);      // 只有一级：不会退回
   if (lim) return jres({error: "rate_limited", retry_after: lim.retry_after}, 429);
@@ -2419,8 +2422,9 @@ async function cloudTitlesClear(req, env) {
   if (no) return no;
   const d = await req.json().catch(() => null);
   if (!d || typeof d !== "object" || Array.isArray(d)) return jres({error: "bad"}, 400);
-  const pid = String(d.pid || ""), hasKh = Object.prototype.hasOwnProperty.call(d, "kh");
-  const kh = hasKh ? String(d.kh == null ? "" : d.kh).toLowerCase() : "";
+  const hasKh = Object.prototype.hasOwnProperty.call(d, "kh");
+  if (typeof d.pid !== "string" || (hasKh && typeof d.kh !== "string")) return jres({error: "bad"}, 400);
+  const pid = d.pid, kh = hasKh ? d.kh.toLowerCase() : "";
   if (!PID_RE.test(pid) || (hasKh && !HEX64_RE.test(kh))) return jres({error: "bad"}, 400);   // 写了 kh 就必须是对的，不悄悄变成「不锁的清除」
   const r = await titleCall(env, pid, "/clear", {pid, kh});
   return jres(await r.json().catch(() => ({error: "store"})), r.status);
@@ -2428,7 +2432,10 @@ async function cloudTitlesClear(req, env) {
 
 // 离线称号的存储（SQLite 后端的 Durable Object，用 KV 接口）。只由上面几个函数调用，外部请求进不来（没有路由到它）。
 // 注意：限流计数器仍在 DiscordStore（"rl:" 实例）里，所以 /titles/* 要求 DISCORD 和 TITLES 两个绑定都在。
-// 规模：alarm 一次 list 全部记录；几千条以内没问题，上万条时改成带 limit / startAfter 的分页。
+// 规模：alarm 一次 list 全部记录；几万条以内没问题。新建上限 300 条 / 小时被刷满时 90 天最多约 65 万条，真到那一步前要改成
+// 带 limit / startAfter 的分页（看 Cloudflare 后台这个 DO 的存储量）。
+// 计数只在内存（this.win）：实例被回收 / 重新部署后清零，同一小时里上限可能放宽几倍；持续刷的时候实例不会被回收，上限有效，
+// IP 计数在持久存储里兜底。固定窗口，跨整点时两小时的额度可以连着用。
 export class TitleStore {
   constructor(state, env) {
     this.state = state;
@@ -2489,7 +2496,9 @@ export class TitleStore {
       return this.serial(async () => {
         const kh = String(body.kh || "");
         if (kh && !HEX64_RE.test(kh)) return jres({error: "bad"}, 400);
-        const had = !!(await st.get("eq:" + pid));
+        const old = await st.get("eq:" + pid);
+        const had = !!old && Date.now() - Number(old.at || 0) < EQ_TTL_MS;
+        this.window(Date.now()).perPid.delete(pid);   // 锁给本人后他马上就能写（不受抢占者用掉的额度影响）
         if (kh) {
           await st.put("eq:" + pid, {title: "", kh, at: Date.now()});
           await this.sweepSoon();
