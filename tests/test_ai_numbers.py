@@ -950,3 +950,26 @@ def test_round24_discounting_not_including_exclusions(t):
 
 def test_round24_jinx_had_more_than_still_comparison():
     assert N.check("Jinx had more kills than Yasuo, 15 to 3.", "en", T9) == []
+
+
+@pytest.mark.parametrize("t", ["Thresh shielded the others but Jinx died 9 times.", "We gave it our all but Yasuo died 7 times.",
+                               "Jinx outscaled everyone but Yasuo died 7 times.", "We trusted our side but Yasuo died 7 times.",
+                               "Thresh warded for the two of us but Jinx died 9 times.", "Jinx outfarmed everyone else but Yasuo died 7 times."])
+def test_round25_group_then_conjunction_but_still_named(t):
+    """but 前面的一群人不在小句开头时，but 是「但是」，后面照样点名（变异：but 回到 _GROUP_EXCL，这里要红）。"""
+    assert N.check(t, "en", T9), t
+
+
+@pytest.mark.parametrize("t", ["Honestly, all of us but Jinx had 12 kills in total.", "We fought hard and everyone but Jinx had 12 kills in total."])
+def test_round25_group_but_at_clause_start_is_exclusion(t):
+    assert N.check(t, "en", T9) == [], t
+
+
+@pytest.mark.parametrize("t", ["Thanks to Jinx's 9 kills, we won.", "Due to Yasuo's 7 deaths, we lost.", "Shoutout to Jinx with 9 kills.",
+                               "Save for Jinx's 9 kills, nothing went right."])
+def test_round25_thanks_to_due_to_save_for_still_named(t):
+    assert N.check(t, "en", T9), t
+
+
+def test_round25_leaving_out_is_exclusion():
+    assert N.check("Leaving out Jinx, we had 4 kills in total.", "en", T9, whole_team=True) == []

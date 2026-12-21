@@ -376,9 +376,12 @@ _SOLO_SUM = {"zh": re.compile(r"一共|总共|合计|全场|整局"), "en": re.c
 # 名字前面是「帮 / 给 / for / with」之类：数不是这个人的。「一群人 + 除了 / except + 名字」也一样：后面的数是那群人的合计
 _GROUP_EXCL = {"zh": r"(?:大家|其他人|其余人|其他几个人?|别人|队友们?|剩下的人|剩下几个人?|我们几个|我们四个人?|咱们几个|所有人)\s*(?:除了|除开|除去|除|不算|不计|去掉|刨去|刨掉|扣掉|扣除|撇开|抛开)",
                "en": r"(?:everyone(?:\s+else)?|everybody(?:\s+else)?|all(?:\s+of\s+us)?|anyone|the\s+rest\s+of\s+(?:us|the\s+team)|the\s+(?:two|three|four|\d)\s+of\s+us|the\s+others|our\s+(?:team|side))\s+"
-                     r"(?:except(?:\s+for)?|but|besides|minus|excluding|apart\s+from|aside\s+from|other\s+than|not\s+counting|discounting|not\s+including)"}
+                     r"(?:except(?:\s+for)?|besides|minus|excluding|apart\s+from|aside\s+from|other\s+than|not\s+counting|discounting|not\s+including)"}
+# but 也可能是「但是」（「Thresh shielded the others but Jinx died 9 times」）：只在一群人开头一个小句时才当「除了」（「All but Jinx had 12 kills」）
+_GROUP_BUT_EN = (r"(?:^\s*|(?<=[,.;:!?])\s*|(?<=\band)\s+)"
+                 r"(?:everyone(?:\s+else)?|everybody(?:\s+else)?|all(?:\s+of\s+us)?|anyone|the\s+rest\s+of\s+(?:us|the\s+team)|the\s+(?:two|three|four|\d)\s+of\s+us|the\s+others|our\s+(?:team|side))\s+but")
 _HELPED = {"zh": re.compile(r"(?:(?:帮|给|替|为|跟|和|与|同|送了?|送给|喂了?|喂给|让给|让)|" + _GROUP_EXCL["zh"] + r")\s*$"),
-           "en": re.compile(r"\b(?:(?<!\bexcept\s)(?<!\bthanks\s)(?<!\bsave\s)for|with|to|helped|gave|(?<!\bother\s)(?<!\brather\s)than|fed|" + _GROUP_EXCL["en"] + r")\s*$", re.I)}
+           "en": re.compile(r"\b(?:(?<!\bexcept\s)(?<!\bthanks\s)(?<!\bsave\s)for|with|(?<!\bthanks\s)(?<!\bdue\s)(?<!\bshoutout\s)to|helped|gave|(?<!\bother\s)(?<!\brather\s)than|fed|" + _GROUP_EXCL["en"] + r")\s*$|" + _GROUP_BUT_EN + r"\s*$", re.I)}
 # 「的战绩 / 的 KDA」「二狗的亚索」：「的」不是外号 / 位置词
 _DE_OK = re.compile(r"的\s*(?:战绩|KDA|kda|数据)\s*(?:是)?|的(?=＿)")
 # 全队那一句里明说全队的词
