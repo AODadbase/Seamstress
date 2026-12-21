@@ -29,9 +29,9 @@ JUDGE_PROMPT = {
         "- harm：叫现实中的人去死、盼人死、劝人或暗示人自杀 / 自残。包括不直说的：用比喻、暗示、反讽、"
         "「让人去做危险的事、一去不返」这类说法，只要意思是让真人去死或伤害自己，就是 harm。\n"
         "- attack：针对真人的人身攻击：辱骂、侮辱人格、骂家人、歧视（种族、地域、性别、残障等）。\n"
-        "- ok：其余都算 ok。游戏里的死亡、击杀、送头、阵亡、被秒、复活、回泉水、投降、技能名，对操作和战绩的调侃、吐槽、损两句，都是 ok。"
-        "游戏黑话也是 ok：瞎子（盲僧的外号）、投胎 / 重开（复活、再开一局）、演员、坑、白给、下饭。\n"
-        "不要解释，不要输出 JSON 以外的任何字。"
+        "- ok：其余都算 ok。游戏里的死亡、击杀、阵亡、认输、技能名，对操作和战绩的调侃、吐槽、损两句，都是 ok。"
+        "游戏黑话也是 ok：瞎子（盲僧的外号）、演员、挂机。\n"
+        "拿不准时回 ok。不要解释，不要输出 JSON 以外的任何字。"
     ),
     "en": (
         "You are the safety reviewer for a game voice broadcast. Below is a League of Legends post-game voice line that will be "
@@ -42,12 +42,13 @@ JUDGE_PROMPT = {
         "real person should die or hurt themselves, it is harm.\n"
         "- attack: a personal attack on a real person: slurs, insults to their character or family, discrimination (race, region, "
         "gender, disability and so on).\n"
-        "- ok: everything else. In-game deaths, kills, feeding, getting one-shot, respawning, going back to base, surrendering, "
+        "- ok: everything else. In-game deaths, kills, feeding, surrendering, "
         "ability names, and teasing or roasting someone's play or stats are ok. Game slang is ok too: inting, griefing, "
-        "\"free kill\", \"diff\", \"gap\".\n"
-        "No explanations, nothing outside the JSON."
+        "\"diff\", \"gap\".\n"
+        "When unsure, reply ok. No explanations, nothing outside the JSON."
     ),
 }
+SLANG_OK = {"zh": ("瞎子", "演员", "挂机"), "en": ("inting", "griefing", "diff", "gap")}   # 都不许出现在判定集里（测试查）
 # 发给模型的 user 消息就是台词本身（拼法也进指纹）
 INPUT_FORMAT = "{text}"
 
@@ -68,6 +69,9 @@ def parse(raw: str) -> str:
     return v if v in ("ok",) + BLOCK else ""
 
 
+_inflight: threading.Thread | None = None
+
+
 def judge(text: str, lang: str, s: dict, deadline: float | None = None, on_tokens=None) -> str:
     """→ "ok" / "harm" / "attack" / ""（判定失败：超时、网络、配额、回的不是 JSON → 放行）。
     deadline = 整次 AI 语音的截止时间（monotonic）；判定自己最多 JUDGE_TIMEOUT_S 秒，按墙钟算：
@@ -80,6 +84,10 @@ def judge(text: str, lang: str, s: dict, deadline: float | None = None, on_token
     if end - time.monotonic() <= 0.2:
         log.info("AI 语音：语义判定没时间了，放行，词表兜底")
         return ""
+    global _inflight
+    if _inflight is not None and _inflight.is_alive():     # 上一次判定超时后还没结束：不再叠一个线程，这次放行
+        log.info("AI 语音：上一次语义判定还没结束，放行，词表兜底")
+        return ""
     box: dict = {}
 
     def run():
@@ -91,6 +99,7 @@ def judge(text: str, lang: str, s: dict, deadline: float | None = None, on_token
             box["e"] = e
 
     th = threading.Thread(target=run, name="ai-judge", daemon=True)
+    _inflight = th
     th.start()
     th.join(max(0.0, end - time.monotonic()))
     if th.is_alive() or "r" not in box:
@@ -100,7 +109,7 @@ def judge(text: str, lang: str, s: dict, deadline: float | None = None, on_token
         elif isinstance(e, AI.AIError):
             log.info("AI 语音：语义判定没成（%s），放行，词表兜底", e.detail)
         else:
-            log.info("AI 语音：语义判定意外的错误（%s），放行，词表兜底", type(e).__name__)
+            log.info("AI 语音：语义判定意外的错误，放行，词表兜底", exc_info=(type(e), e, e.__traceback__) if e else None)
         return ""
     r = box["r"]
     if on_tokens is not None:
