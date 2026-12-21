@@ -768,3 +768,133 @@ def test_star_titles_unlocked_with_final_conditions(tmp_path):
     assert "any(a:hx_solo_baron|a:hx_double_baron)" in req["hf_baron_crown"]
     assert "any(a:loan_comeback_3|a:coin_round_1k)" in req["hf_sharkskin"]
     assert req["hf_aram_king"] == ("a:aram_mvp_10", "a:aram_ka_40", "a:hx_aram_pacifist")
+
+
+# ---------------------------------------------------------------- 称号详情页「解锁路线」（fame_route）
+def _strings(o):
+    if isinstance(o, dict):
+        for k, v in o.items():
+            yield k
+            yield from _strings(v)
+    elif isinstance(o, (list, tuple)):
+        for v in o:
+            yield from _strings(v)
+    elif isinstance(o, str):
+        yield o
+
+
+def _lines(r):
+    for c in r["cols"]:
+        for x in (c["of"] if c["kind"] == "any" else [c]):
+            if x["kind"] == "line":
+                yield x
+
+
+@pytest.mark.parametrize("state", ["fresh", "all_visible_got"])
+def test_route_never_leaks_unreached_hidden(tmp_path, state):
+    hof = HallOfFame(str(tmp_path / "h.json"))
+    hof.set_champs(CH.Catalog([{"id": GWEN, "alias": "Gwen", "name": "格温", "roles": ["fighter"]}]))
+    grant(hof)
+    if state == "all_visible_got":                     # 看得见的全拿到、计数器拉满：往上一档也不能露出隐藏档
+        vis = [e for e in hof.cat.entries if not e.get("hidden") and not e.get("template")]
+        grant(hof, *[e["id"] for e in vis], counters={e["counter"]: 10 ** 6 for e in vis if e.get("counter")})
+    ctx = fame.AchCtx.of(hof)
+    hid = [e for e in hof.cat.entries if A.is_hidden(e["id"]) and e["id"] not in ctx.got]
+    assert len(hid) >= len(A.HIDDEN_LIST)
+    fams = {}
+    for e in hof.cat.entries:
+        fams.setdefault(e.get("family"), []).append(A.is_hidden(e["id"]))
+    only_hidden = {f for f, hs in fams.items() if f and all(hs)}
+    exact = {e["id"] for e in hid} | {e["zh"] for e in hid} | {e["en"] for e in hid} | only_hidden
+    long_ = {s for e in hid for s in (e.get("dzh"), e.get("den")) if s}
+    for tid in FC.IDS:
+        r = fame.route(tid, ctx)
+        ss = set(_strings(r))
+        assert not (ss & exact), (tid, sorted(ss & exact)[:5])
+        blob = json.dumps(r, ensure_ascii=False)
+        assert not [s for s in long_ if s in blob], tid
+        for ln in _lines(r):
+            for n in [ln["target"], *ln["steps"]]:
+                assert not (n["hidden"] and not n["got"]), (tid, n["id"])
+
+
+def test_route_line_steps_same_counter_strictly_increasing(tmp_path):
+    hof = HallOfFame(str(tmp_path / "h.json"))
+    grant(hof)
+    ctx = fame.AchCtx.of(hof)
+    n_steps = 0
+    for tid in FC.IDS:
+        for ln in _lines(fame.route(tid, ctx)):
+            t = hof.cat.get(ln["target"]["id"])
+            nodes = [hof.cat.get(s["id"]) for s in ln["steps"]] + [t]
+            assert all(x["family"] == t["family"] and x.get("counter") == t.get("counter") for x in nodes), tid
+            needs = [x["need"] for x in nodes]
+            assert all(a < b for a, b in zip(needs, needs[1:])), (tid, needs)
+            ups = [u["need"] for u in ln["up"]]
+            assert all(t["need"] < u for u in ups) and ups == sorted(ups), (tid, ups)
+            assert all(x["id"] != tid for u in ln["up"] for x in u["titles"]), tid
+            n_steps += len(ln["steps"])
+    assert n_steps > 50
+    # 百次 MVP：第一次 MVP 在最底下，目标在最顶上
+    mvp = next(ln for ln in _lines(fame.route("hf_hexweave", ctx)) if ln["target"]["id"] == "mvp_100")
+    assert mvp["steps"][0]["id"] == "mvp_1" and not mvp["got"]
+
+
+def test_route_same_family_drawn_once(tmp_path):
+    hof = HallOfFame(str(tmp_path / "h.json"))
+    grant(hof, "loan_comeback", "loan_comeback_3")     # 揭晓后：同族两条件 → 线只画一次
+    ctx = fame.AchCtx.of(hof)
+    cols = fame.route("hf_sharkskin", ctx)["cols"]
+    assert cols[0]["kind"] == "line" and cols[0]["target"]["id"] == "loan_comeback"
+    grp = cols[2]
+    assert grp["kind"] == "any" and grp["got"]
+    lc3 = grp["of"][0]
+    assert lc3["kind"] == "line" and lc3["target"]["id"] == "loan_comeback_3" and lc3["steps"] == []
+
+
+def test_route_any_group_lists_known_options(tmp_path):
+    hof = HallOfFame(str(tmp_path / "h.json"))
+    grant(hof)
+    cols = fame.route("hf_quartet", fame.AchCtx.of(hof))["cols"]
+    grp = cols[0]
+    assert grp["kind"] == "any" and not grp["got"]
+    assert grp["of"][0] == {"kind": "sealed", "got": False}           # 双四杀（隐藏）没达成：只给封缄
+    assert grp["of"][1]["kind"] == "line" and grp["of"][1]["target"]["id"] == "sp_quadra_deathless"   # 四杀零死点得进去
+    grant(hof, "sp_quadra_deathless")
+    assert fame.route("hf_quartet", fame.AchCtx.of(hof))["cols"][0]["got"]
+    quad = cols[1]
+    assert quad["target"]["id"] == "quadras_20" and quad["steps"][0]["id"] == "quadras_1"
+
+
+def test_route_free_and_lineless_columns(tmp_path):
+    hof = HallOfFame(str(tmp_path / "h.json"))
+    hof.set_champs(CH.Catalog([{"id": GWEN, "alias": "Gwen", "name": "格温", "roles": ["fighter"]}]))
+    grant(hof)
+    ctx = fame.AchCtx.of(hof)
+    assert fame.route("hf_thimble", ctx)["cols"] == fame.req_rows("hf_thimble", ctx)
+    assert [c["kind"] for c in fame.route("hf_prism_thread", ctx)["cols"]][:2] == ["count", "count"]
+    assert fame.route("hf_crowned", ctx, ["hf_couture"])["cols"][1]["kind"] == "own"
+    sec = fame.route("hf_little_seamstress", ctx)["cols"][0]
+    assert sec["kind"] == "secret" and sec["cid"] == GWEN
+    for tid in FC.IDS:
+        if FC.BY_ID[tid]["pending"]:
+            assert fame.route(tid, ctx)["cols"][-1]["kind"] == "pending"
+
+
+def test_route_reverse_lookup_covers_family_conditions(tmp_path):
+    hof = HallOfFame(str(tmp_path / "h.json"))
+    e = FC.family_first(hof.cat, "kills", A.GLD)
+    assert "hf_shears" in fame._users_of(hof.cat)[e["id"]]                 # f:kills:gold 也算进反查
+    grant(hof)
+    ctx = fame.AchCtx.of(hof)
+    ups = [u for tid in FC.IDS for ln in _lines(fame.route(tid, ctx)) for u in ln["up"]]
+    assert any(x["id"] == "hf_couture" for u in ups for x in u["titles"])
+
+
+def test_fame_route_api(tmp_path):
+    hub, _ = mk(tmp_path)
+    grant(hub.hof)
+    r = call(hub, "fame_route", {"id": "hf_quartet"})
+    assert r["ok"] and r["data"]["id"] == "hf_quartet" and r["data"]["cols"][0]["kind"] == "any"
+    bad = call(hub, "fame_route", {"id": "hf_nope"})
+    assert not bad["ok"] and bad["error"] == "unknown"
