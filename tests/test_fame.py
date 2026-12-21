@@ -850,6 +850,20 @@ def test_route_same_family_drawn_once(tmp_path):
     assert grp["kind"] == "any" and grp["got"]
     lc3 = grp["of"][0]
     assert lc3["kind"] == "line" and lc3["target"]["id"] == "loan_comeback_3" and lc3["steps"] == []
+    assert all(x["id"] != "hf_sharkskin" for u in cols[0]["up"] for x in u["titles"])   # 往上一档是自己的条件：不列自己
+    assert fame._users_of(hof.cat)["loan_comeback_3"] == ["hf_sharkskin"] and cols[0]["up"] == []
+
+
+def test_route_champion_family_chain_stays_per_champion(tmp_path):
+    hof = HallOfFame(str(tmp_path / "h.json"))
+    hof.set_champs(CH.Catalog([{"id": i, "alias": f"C{i}", "name": f"英雄{i}", "roles": ["fighter"]} for i in (1, 2, 3)]))
+    grant(hof)
+    ctx = fame.AchCtx.of(hof)
+    e = hof.cat.get("champ_games@2")
+    ln = fame._line(e, ctx, set(), "hf_x")
+    ids = [x["id"] for x in ln["steps"]] + [ln["target"]["id"]] + [u["id"] for u in ln["up"]]
+    assert ids and all(i.endswith("@2") for i in ids), ids
+    assert [x["id"] for x in ln["steps"]] == ["champ_games_10@2"]
 
 
 def test_route_any_group_lists_known_options(tmp_path):
@@ -866,7 +880,7 @@ def test_route_any_group_lists_known_options(tmp_path):
     assert quad["target"]["id"] == "quadras_20" and quad["steps"][0]["id"] == "quadras_1"
 
 
-def test_route_free_and_lineless_columns(tmp_path):
+def test_route_free_and_lineless_columns(tmp_path, monkeypatch):
     hof = HallOfFame(str(tmp_path / "h.json"))
     hof.set_champs(CH.Catalog([{"id": GWEN, "alias": "Gwen", "name": "格温", "roles": ["fighter"]}]))
     grant(hof)
@@ -876,9 +890,14 @@ def test_route_free_and_lineless_columns(tmp_path):
     assert fame.route("hf_crowned", ctx, ["hf_couture"])["cols"][1]["kind"] == "own"
     sec = fame.route("hf_little_seamstress", ctx)["cols"][0]
     assert sec["kind"] == "secret" and sec["cid"] == GWEN
-    for tid in FC.IDS:
-        if FC.BY_ID[tid]["pending"]:
-            assert fame.route(tid, ctx)["cols"][-1]["kind"] == "pending"
+    grant(hof, "quadras_20", "triples_50", "sp_quadra_deathless")      # 条件全满足的称号临时设成「条件待开放」
+    ctx = fame.AchCtx.of(hof)
+    assert fame.is_unlocked("hf_quartet", ctx)
+    t = FC.BY_ID["hf_quartet"]
+    monkeypatch.setitem(FC.BY_ID, "hf_quartet", dict(t, pending=True))
+    cols = fame.route("hf_quartet", ctx)["cols"]
+    assert cols[-1]["kind"] == "pending" and not cols[-1]["got"] and len(cols) == len(t["req"]) + 1
+    assert not fame.is_unlocked("hf_quartet", ctx) and [c["got"] for c in cols] == [r["got"] for r in fame.req_rows("hf_quartet", ctx)]
 
 
 def test_route_reverse_lookup_covers_family_conditions(tmp_path):
