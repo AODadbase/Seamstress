@@ -397,7 +397,7 @@ function waveStill(force) {        // 不在动的时候：状态 / 尺寸 / 分
 // 歌名 / 歌手单行省略、悬停看全名；放不了的歌（播放器不支持点歌 / 地区版权）整行不可点 + 说明；连点只发最后一次（停手 --d-fast 才发，后端也只认最后一次）；
 // ↑↓ / Home / End 在行间移焦点，Enter / 空格播放。正在放的行用 --gwen（"正在生效"，主题换主色时跟着走）。
 const Q = {key: '', loaded: '', list: [], cur: '', loop: false, label: '', kind: '', tarot: false, hidden: 0, remote: false, seq: 0, busy: '', sendT: 0,
-  expect: null, userAt: -1e9, scrollSeq: 0, sig: '', paint: '', lastCur: null, miss: '', retryT: 0};
+  expect: null, userAt: -1e9, scrollSeq: 0, sig: '', paint: '', lastCur: null, miss: '', retryT: 0, listSig: '', listV: 0, rove: null, roveId: ''};
 function buildQueue() {
   const root = h('section', 'ms-q'); root.id = 'ms-queue'; root.hidden = true;
   const hd = h('div', 'ms-qh'), hk = h('span', 'ms-qk'), hn = h('span', 'ms-qn'), hc = h('span', 'ms-qc');
@@ -412,11 +412,19 @@ function buildQueue() {
     const j = {ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: rows.length - 1}[e.key];
     if (j === undefined) { if (e.key === 'PageUp' || e.key === 'PageDown') queueUserScroll(); return; }
     e.preventDefault(); const b = rows[Math.max(0, Math.min(rows.length - 1, j))];
-    b.focus({preventScroll: true}); queueKeep(b); queueUserScroll();
+    queueRove(b); b.focus({preventScroll: true}); queueKeep(b); queueUserScroll();
   });
+  // 整张列表只占一个 Tab 位（roving tabindex）：焦点进来的那行 / 正在放的行 tabindex=0，其余 -1；行间用 ↑↓ Home End
+  list.addEventListener('focusin', e => { const b = e.target.closest('.ms-qr'); if (b) { Q.roveId = b.dataset.id; queueRove(b); } });
   list.addEventListener('wheel', queueUserScroll, {passive: true}); list.addEventListener('pointerdown', queueUserScroll); list.addEventListener('touchmove', queueUserScroll, {passive: true});
   list.addEventListener('scroll', () => queueFade());
   return {root, hk, hn, hc, list, note};
+}
+function queueRove(b) {
+  if (b === Q.rove && (!b || b.tabIndex === 0)) return;
+  if (Q.rove && Q.rove.isConnected) Q.rove.tabIndex = -1;
+  if (b) b.tabIndex = 0;
+  Q.rove = b || null;
 }
 function queueUserScroll() { Q.userAt = performance.now(); Q.scrollSeq++; }   // 手动滚过：--idle-after 内不抢滚动（也打断正在走的自动滚动）
 function queueKeep(b) {             // 键盘移到的行露出来：只滚列表自己（scrollIntoView 会连右栏一起滚）
@@ -427,7 +435,7 @@ function queueKeep(b) {             // 键盘移到的行露出来：只滚列�
 function queueReset() {
   clearTimeout(Q.sendT); clearTimeout(Q.retryT);
   Object.assign(Q, {key: '', loaded: '', list: [], cur: '', label: '', kind: '', tarot: false, hidden: 0, remote: false, busy: '', sendT: 0, retryT: 0,
-    expect: null, sig: '', paint: '', lastCur: null, miss: ''});
+    expect: null, sig: '', paint: '', lastCur: null, miss: '', listSig: '', rove: null, roveId: ''});
   Q.seq++;
 }
 async function queueFetch() {
@@ -445,11 +453,14 @@ async function queueFetch() {
   Q.miss = miss;                     // 同一首只重取一次（重取后还不在 = 不在这个场景里，不再追）
   Q.loaded = key;
   Q.list = (d && d.songs) || []; if (!Q.busy && !Q.expect) Q.cur = (d && d.current) || Q.cur;
+  // 列表内容的签名只在取到新列表时算一次（不在每 250ms 的重画里拼整张表）；内容没变 = 版本号不变，重画不动 DOM
+  const ls = Q.list.map(sg => [sg.id, sg.name, sg.artist, sg.dur, sg.ok !== false].join('\u0001')).join('\u0002');
+  if (ls !== Q.listSig) { Q.listSig = ls; Q.listV++; }
   Q.loop = !!(d && d.loop); Q.kind = (d && d.kind) || ''; Q.tarot = !!(d && d.tarot); Q.hidden = +(d && d.hidden) || 0; Q.remote = !!(d && d.remote);
   Q.label = Q.tarot ? tr('q_tarot') : (d && d.label) || '';
-  queueRender(true);
+  queueRender();
 }
-function queueRender(fresh) {
+function queueRender() {
   if (!el) return;
   const q = el.qu;
   if (!S.playing) { q.root.hidden = true; return; }
@@ -460,24 +471,24 @@ function queueRender(fresh) {
   q.root.setAttribute('aria-label', tr('q_title'));
   setT(q.hk, tr('q_title'));
   setT(q.hn, Q.label);
-  setT(q.hc, Q.list.length ? (Q.loop ? tr('q_loop') : tr('q_count', {n: Q.list.length})) : '');
+  setT(q.hc, Q.list.length ? (Q.loop ? tr('q_loop') : tr(Q.list.length === 1 ? 'q_count_1' : 'q_count', {n: Q.list.length})) : '');
   const playable = !Q.remote && Q.list.some(sg => sg.ok !== false);
   const notes = [];
   if (!Q.list.length && !Q.hidden && Q.kind !== 'playlist') { q.root.hidden = true; return; }   // 本地文件夹 / 只有音效 / 没设歌：不出这一段
   if (!Q.list.length && !Q.hidden) notes.push(tr('q_unsynced'));
   else if (Q.remote) notes.push(tr('q_remote'));
   else if (Q.list.length && !playable) notes.push(tr('q_cant_pick'));
-  if (Q.hidden) notes.push(tr('q_hidden', {n: Q.hidden}));
+  if (Q.hidden) notes.push(tr(Q.hidden === 1 ? 'q_hidden_1' : 'q_hidden', {n: Q.hidden}));
   setT(q.note, notes.join(' '));
   q.note.hidden = !notes.length;
-  const sig = Q.list.map(sg => [sg.id, sg.name, sg.artist, sg.dur, sg.ok !== false].join('\u0001')).join('\u0002') + '|' + Q.remote + '|' + lang;
+  const sig = Q.listV + '|' + Q.remote + '|' + lang;
   let rebuilt = false;
   if (sig !== Q.sig) {               // 内容真的变了才重建（重取到同一份列表不动 DOM，焦点、滚动位置都不丢）
     Q.sig = sig; rebuilt = true; Q.paint = '';
     const fid = q.list.contains(document.activeElement) ? document.activeElement.dataset.id : '';
     const frag = document.createDocumentFragment();
     Q.list.forEach((sg, i) => {
-      const li = h('li'), b = h('button', 'ms-qr'); b.type = 'button'; b.dataset.id = sg.id;
+      const li = h('li'), b = h('button', 'ms-qr'); b.type = 'button'; b.dataset.id = sg.id; b.tabIndex = -1;
       const ix = h('span', 'ms-qi'), num = h('span', 'ms-qnum', String(i + 1)), eq = h('i', 'ms-qeq'); eq.setAttribute('aria-hidden', 'true');
       eq.append(h('i'), h('i'), h('i')); ix.append(num, eq); num.setAttribute('aria-hidden', 'true');
       const tt = h('span', 'ms-qt'), nm = h('b', '', sg.name || sg.id), ar = h('span', 'ms-qa', sg.artist || '');
@@ -488,9 +499,9 @@ function queueRender(fresh) {
       b.title = [sg.name || sg.id, sg.artist].filter(Boolean).join(' · ') + (off ? '\n' + tr(Q.remote ? 'q_remote' : 'q_row_off') : '');
       if (off) { b.setAttribute('aria-disabled', 'true'); b.classList.add('off'); }
     });
-    q.list.textContent = ''; q.list.append(frag);
+    q.list.textContent = ''; q.list.append(frag); Q.rove = null;
     const fb = fid && q.list.querySelector(`.ms-qr[data-id="${CSS.escape(fid)}"]`);
-    if (fb) fb.focus({preventScroll: true});
+    if (fb) { queueRove(fb); fb.focus({preventScroll: true}); }
   }
   // 高亮 / 读屏名字：只在「哪一行在放 / 在切」变了时才改（轮询每 250ms 一次，长歌单不能每次把每一行都碰一遍）
   const want = Q.busy || Q.cur, paint = want + '|' + !!Q.busy;
@@ -499,15 +510,22 @@ function queueRender(fresh) {
     Q.paint = paint;
     const label = b => {
       const nm = b.querySelector('.ms-qt b').textContent, ar = b.querySelector('.ms-qa').textContent, x = ar ? nm + ' · ' + ar : nm;
-      b.setAttribute('aria-label', b.classList.contains('off') ? tr('q_row_off_l', {x}) : b.classList.contains('on') ? tr('q_row_now', {x}) : tr('q_row', {x}));
+      b.setAttribute('aria-label', b.classList.contains('off') ? tr(Q.remote ? 'q_row_remote_l' : 'q_row_off_l', {x}) : b.classList.contains('on') ? tr('q_row_now', {x}) : tr('q_row', {x}));
     };
     const prev = rebuilt ? [...q.list.querySelectorAll('.ms-qr')] : [...q.list.querySelectorAll('.ms-qr.on')];
     for (const b of prev) { b.classList.remove('on', 'busy'); b.removeAttribute('aria-current'); label(b); }
     curEl = want ? q.list.querySelector(`.ms-qr[data-id="${CSS.escape(want)}"]`) : null;
     if (curEl) { curEl.classList.add('on'); curEl.classList.toggle('busy', !!Q.busy); curEl.setAttribute('aria-current', 'true'); label(curEl); }
   }
+  // Tab 落点：焦点在列表里 = 那一行；否则正在放的行；都没有 = 上次聚焦的行 / 第一行
+  const fo = document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('ms-qr') && q.list.contains(document.activeElement) ? document.activeElement : null;
+  let rv = fo || curEl;
+  if (!rv && Q.rove && Q.rove.isConnected) rv = Q.rove;
+  if (!rv && Q.roveId) rv = q.list.querySelector(`.ms-qr[data-id="${CSS.escape(Q.roveId)}"]`);
+  queueRove(rv || q.list.querySelector('.ms-qr'));
   const vis = q.list.clientHeight > 0;
-  if (curEl && vis && (fresh || curEl !== Q.lastCur)) queueReveal(curEl, !Q.lastCur);   // 第一次直接到位；之后（含重取）平滑滚、用户刚滚过就不动
+  // 只在行重建过 / 在放的行换了时滚（重取到同一份列表、每次轮询都不动）；第一次直接到位，之后平滑滚、用户刚滚过就不动
+  if (curEl && vis && curEl !== Q.lastCur) queueReveal(curEl, !Q.lastCur);
   if (vis) Q.lastCur = curEl;          // 藏着（< 1100）时不记：拉宽回来再把在放的行滚进视野
   queueFade();
 }
@@ -543,7 +561,7 @@ function queueJump(id) {
     if (scene !== S.playing) return;
     if (!want || want === Q.cur) { Q.busy = ''; queueRender(); return; }
     let ok = true;
-    try { await api('scene_jump', {scene, id: want}); } catch (e) { ok = false; if (W.toast) W.toast(e.message || tr('q_jump_fail'), true); }
+    try { await api('scene_jump', {scene, id: want}); } catch (e) { ok = false; console.warn('scene_jump failed', e); if (W.toast) W.toast(tr('q_jump_fail'), true); }
     if (scene !== S.playing || Q.busy !== want || Q.sendT) return;    // 期间又点了别的 / 换了场景：交给后来的
     Q.busy = '';
     if (ok) { Q.expect = {id: want, until: performance.now() + D.idleAfter}; Q.cur = want; }
@@ -1185,7 +1203,7 @@ css.textContent = `
    主角条晚 --d-enter-page-delay 再进（= 退出已走完 3/4，透明度已 < .1）。frame-stepped 测试：两者透明度从不同时 > .5、和 ≤ 1.05。 */
 #mstrip{--ms-c:var(--gold);position:relative;z-index:1}
 #mstrip[hidden]{display:none}
-.ms-in{position:relative;display:flex;flex-direction:column;padding:20px 22px 18px;opacity:0;transition:opacity var(--d-fast) var(--ease-out)}
+.ms-in{--rail-pad-x:22px;position:relative;display:flex;flex-direction:column;padding:20px var(--rail-pad-x) 18px;opacity:0;transition:opacity var(--d-fast) var(--ease-out)}
 #mstrip.on .ms-in{opacity:1;transition:opacity var(--d-slow) var(--ease-out) var(--d-enter-page-delay)}
 html[data-motion=lite] .ms-in{transition:opacity var(--d-lite) var(--ease-out)}
 html[data-motion=lite] #mstrip.on .ms-in{transition:opacity var(--d-lite) var(--ease-out) var(--d-enter-page-delay)}
@@ -1268,7 +1286,7 @@ html:not([data-motion=full]) .ms-needle{transform:translate(calc(var(--nx,0px) -
 .ms-vlink:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px;border-radius:var(--r-sm)}
 .ms-vnote[hidden]{display:none}
 /* ---- 本局时间轴（竖排；V4.1：节点之间用缝线连起来，当前节点实心） ---- */
-.ms-game{display:flex;flex-direction:column;gap:10px;margin:18px -22px 0;padding:14px 22px 0;border-top:1px solid var(--line);font-size:var(--fs-sm);color:var(--muted);min-width:0}
+.ms-game{display:flex;flex-direction:column;gap:10px;margin:18px calc(-1 * var(--rail-pad-x)) 0;padding:14px var(--rail-pad-x) 0;border-top:1px solid var(--line);font-size:var(--fs-sm);color:var(--muted);min-width:0}
 .ms-game[hidden]{display:none}
 .ms-gk{flex:none;color:var(--text-2);font-weight:var(--fw-medium)}
 :lang(zh) .ms-gk{letter-spacing:.14em}
@@ -1293,9 +1311,9 @@ html:not([data-motion=full]) .ms-needle{transform:translate(calc(var(--nx,0px) -
   #rail.playing .ms-in{flex:1 1 auto;min-height:0}
   #rail.playing .ms-in>:not(.ms-q){flex-shrink:0}   /* 只有播放列表让出高度；矮窗口里其余内容不被压扁（右栏自己滚） */
 }
-.ms-q{display:flex;flex-direction:column;flex:1 1 auto;min-height:168px;margin:18px -22px 0;padding:14px 0 0;border-top:1px solid var(--line);font-size:var(--fs-sm);color:var(--muted)}
+.ms-q{--q-hover:var(--surface-2);display:flex;flex-direction:column;flex:1 1 auto;min-height:168px;margin:18px calc(-1 * var(--rail-pad-x)) 0;padding:14px 0 0;border-top:1px solid var(--line);font-size:var(--fs-sm);color:var(--muted)}
 .ms-q[hidden]{display:none}
-.ms-qh{display:flex;align-items:baseline;gap:8px;padding:0 22px 8px;min-width:0}
+.ms-qh{display:flex;align-items:baseline;gap:8px;padding:0 var(--rail-pad-x) 8px;min-width:0}
 .ms-qk{flex:none;color:var(--text-2);font-weight:var(--fw-medium)}
 :lang(zh) .ms-qk{letter-spacing:.14em}
 .ms-qn{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
@@ -1305,13 +1323,17 @@ html:not([data-motion=full]) .ms-needle{transform:translate(calc(var(--nx,0px) -
 .ms-ql.more{-webkit-mask-image:linear-gradient(to bottom,black calc(100% - 24px),transparent);mask-image:linear-gradient(to bottom,black calc(100% - 24px),transparent)}
 .ms-qr{position:relative;display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:center;column-gap:10px;width:100%;padding:7px 12px;border-radius:var(--r-sm);
   text-align:left;color:var(--text-2);transition:background-color var(--d-fast) var(--ease-out),color var(--d-fast) var(--ease-out)}
-.ms-qr:hover{background:var(--line);color:var(--text)}
+.ms-qr:hover{background:var(--q-hover);color:var(--text)}   /* 比右栏底（--surface-1）抬一级；蓝白右栏本身是 --surface-2，hover 再抬到 --surface-3 */
+:where(html[data-theme="blue-white"]) .ms-q{--q-hover:var(--surface-3)}
 .ms-qr:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:-2px}
 .ms-qi{position:relative;display:grid;place-items:center;height:16px}
 .ms-qnum{font-family:var(--mono);font-size:var(--fs-xs);font-variant-numeric:tabular-nums;color:var(--muted)}
 .ms-qt{display:flex;flex-direction:column;min-width:0}
-.ms-qt b{display:block;height:19px;font-weight:var(--fw-medium);font-size:var(--fs-md);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ms-qa{display:block;height:16px;font-size:var(--fs-xs);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}   /* 固定高：中日韩回退字体行高不同，行不能忽高忽低 */
+/* 歌名 / 歌手各一行：行框高 = 字号 token × 1.5（中日韩回退字体的 ascent + descent ≈ 1.45em，放得下 gjpy 的下伸部）；height 与 line-height 同值，
+   行高固定、换字体也不变（行必须等高），字形按行框居中、不会被 overflow 裁掉下伸部 */
+.ms-qt{--q-lh-t:calc(var(--fs-md) * 1.5);--q-lh-a:calc(var(--fs-xs) * 1.5)}
+.ms-qt b{display:block;height:var(--q-lh-t);line-height:var(--q-lh-t);font-weight:var(--fw-medium);font-size:var(--fs-md);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ms-qa{display:block;height:var(--q-lh-a);line-height:var(--q-lh-a);font-size:var(--fs-xs);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}   /* 固定高：中日韩回退字体行高不同，行不能忽高忽低 */
 .ms-qa:empty{display:none}
 .ms-qd{font-family:var(--mono);font-size:var(--fs-xs);font-variant-numeric:tabular-nums;color:var(--muted)}
 /* 正在放：--gwen（"正在生效"）薄纱 + 左边一道针脚；序号换成三根静止的小音柱（不跟 --beat：每帧写会让整张列表重算样式，WS2），暂停时压平 */
@@ -1326,7 +1348,7 @@ html:not([data-motion=full]) .ms-needle{transform:translate(calc(var(--nx,0px) -
 .ms-qeq i:nth-child(2){transform:scaleY(.85)}.ms-qeq i:nth-child(3){transform:scaleY(.6)}
 #mstrip[data-state=pause] .ms-qeq i{transform:scaleY(.2)}
 .ms-qr.busy{opacity:.7}
-.ms-qnote{margin:0;padding:0 22px 8px}
+.ms-qnote{margin:0;padding:0 var(--rail-pad-x) 8px}
 .ms-qnote[hidden]{display:none}
 #mstrip[data-state=pause] .ms-title{color:var(--text-2)}
 /* ---- < 1100：底栏（V4.1 §6）。一行：标签 / 歌名（22px 单行）/ 元信息 · 按钮 · 音量图标；音浪隐藏；本局进「本局」按钮弹层 ---- */

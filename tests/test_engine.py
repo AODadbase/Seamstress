@@ -110,13 +110,16 @@ class FakePygame:
     """只模拟用到的 pygame.mixer 部分。"""
     def __init__(self):
         self.loaded, self.music_busy, self.sounds = [], True, []
+        self.stops = self.pauses = self.unpauses = 0
         pg = self
 
         class Music:
             def load(self, f): pg.loaded.append(f)
             def set_volume(self, v): pg.music_vol = v
             def play(self): pg.music_busy = True
-            def stop(self): pg.music_busy = False
+            def stop(self): pg.music_busy = False; pg.stops += 1
+            def pause(self): pg.pauses += 1
+            def unpause(self): pg.unpauses += 1
             def get_busy(self): return pg.music_busy
 
         class Chan:
@@ -609,3 +612,48 @@ def test_jump_to_local_song_keeps_fixed_event_end(monkeypatch):
     eng.jump("baron", "local:bgm1")
     eng._cmd_jump(*eng.q.get_nowait()[1])
     assert eng.current.song == "local:bgm1" and eng.current.end_at == end
+
+
+def test_jump_while_paused_to_undownloaded_stream_song_stays_silent(monkeypatch):
+    """后台播放、暂停中点了一首还没下载的歌：不取消暂停（旧歌不出声），旧歌停掉；下好了才放新歌。"""
+    import sys
+    eng, cfg, played = make(monkeypatch)
+    pg = FakePygame(); monkeypatch.setitem(sys.modules, "pygame", pg)
+    eng.mixer_ok = True
+    eng.stream = FakeStream()
+    cfg.general["netease_bg"] = True
+    eng.stream.st["1"] = "ready"
+    monkeypatch.setattr(eng, "_pick", lambda *a, **k: "1")
+    eng._cmd_play(cfg.moments["rift"])
+    old = eng.current
+    assert old.song == "1" and pg.loaded == ["/cache/1.mp3"]
+    eng._pause()
+    assert pg.pauses == 1
+    end0 = old.end_at
+    eng.jump("rift", "2")                                               # "2" 不在缓存里
+    eng._cmd_jump(*eng.q.get_nowait()[1])
+    pb = eng.current
+    assert pb is not old and pb.song == "2" and pb.loading == "2" and not pb.files
+    assert pg.unpauses == 0 and not pg.music_busy and pg.stops >= 1     # 旧歌停了，没有被"继续"出来
+    assert eng.paused_at is None and not played
+    eng.stream.st["2"] = "ready"                                        # 下好了：放新歌
+    eng._tick(0.03, time.monotonic())
+    assert pg.loaded[-1] == "/cache/2.mp3" and pg.music_busy and pb.loading is None
+    assert end0 is None or old.end_at >= end0
+
+
+def test_jump_while_paused_to_cached_stream_song_plays_it(monkeypatch):
+    """后台播放、暂停中点了一首已经缓存的歌：直接放新歌（play() 自己解除暂停），不先 unpause 旧歌。"""
+    import sys
+    eng, cfg, played = make(monkeypatch)
+    pg = FakePygame(); monkeypatch.setitem(sys.modules, "pygame", pg)
+    eng.mixer_ok = True
+    eng.stream = FakeStream()
+    cfg.general["netease_bg"] = True
+    eng.stream.st["1"] = eng.stream.st["2"] = "ready"
+    monkeypatch.setattr(eng, "_pick", lambda *a, **k: "1")
+    eng._cmd_play(cfg.moments["rift"])
+    eng._pause()
+    eng.jump("rift", "2")
+    eng._cmd_jump(*eng.q.get_nowait()[1])
+    assert eng.current.song == "2" and pg.loaded[-1] == "/cache/2.mp3" and pg.music_busy and pg.unpauses == 0

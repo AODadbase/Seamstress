@@ -773,3 +773,137 @@ def test_queue_hidden_for_non_playlist_empty_scene(env):
     P.p.wait_for_timeout(900)
     assert P.js("() => document.querySelector('#ms-queue').hidden")
     P.close()
+
+
+def _toasts(P):
+    P.js("() => { window.__toasts = []; const t = window.toast; window.toast = (m, e, a) => { window.__toasts.push([String(m), !!e]); return t(m, e, a); }; }")
+
+
+def test_queue_roving_tabindex_one_tab_stop(env):
+    """整张列表只占一个 Tab 位：正在放的行 tabindex=0、其余 -1；↑↓ 后落点跟着焦点走；从行里按一次 Tab 就离开列表。"""
+    P, s = _q_page(env, _q_songs(30), cur="n4")
+    tabs = P.js("() => [...document.querySelectorAll('.ms-qr')].filter(b => b.tabIndex === 0).map(b => b.dataset.id)")
+    assert tabs == ["n4"], tabs
+    P.p.focus(".ms-qr[data-id=n4]")
+    P.p.keyboard.press("ArrowDown")
+    P.p.keyboard.press("ArrowDown")
+    assert P.js("() => [document.activeElement.dataset.id, [...document.querySelectorAll('.ms-qr')].filter(b => b.tabIndex === 0).map(b => b.dataset.id)]") == ["n6", ["n6"]]
+    P.p.wait_for_timeout(600)                                                # 几次轮询重画：焦点行仍是唯一的 Tab 落点
+    assert P.js("() => [...document.querySelectorAll('.ms-qr')].filter(b => b.tabIndex === 0).map(b => b.dataset.id)") == ["n6"]
+    P.p.keyboard.press("Tab")
+    assert P.js("() => !document.querySelector('.ms-ql').contains(document.activeElement)")
+    P.p.wait_for_timeout(400)                                                # 焦点离开：落点回到正在放的行
+    assert P.js("() => [...document.querySelectorAll('.ms-qr')].filter(b => b.tabIndex === 0).map(b => b.dataset.id)") == ["n4"]
+    P.p.keyboard.press("Shift+Tab")
+    assert P.js("() => document.activeElement.dataset.id") == "n4"
+    P.p.keyboard.press("Shift+Tab")
+    assert P.js("() => !document.querySelector('.ms-ql').contains(document.activeElement)")
+    P.close()
+
+
+def test_queue_expected_song_timeout_toasts_and_returns(env):
+    """点了一行、后端没换过去（忽略了这次切歌）：--idle-after 后提示一句，高亮回到真正在放的歌。"""
+    P, s = _q_page(env, _q_songs(8), cur="n1")
+    _toasts(P)
+    P.js("() => document.querySelector('.ms-qr[data-id=n4]').click()")
+    P.p.wait_for_timeout(600)
+    assert [a["id"] for n, a in P.calls if n == "scene_jump"] == ["n4"]
+    assert P.js("() => document.querySelector('.ms-qr.on').dataset.id") == "n4"      # 期望内：轮询里的旧歌不算数
+    assert P.js("() => window.__toasts") == []
+    P.p.wait_for_function("() => window.__toasts.length > 0", timeout=6000)
+    assert P.js("() => window.__toasts") == [["没切过去，稍后再试。", True]]
+    P.p.wait_for_function("() => document.querySelector('.ms-qr.on').dataset.id === 'n1'")
+    P.close()
+
+
+def test_queue_jump_failure_shows_fixed_message(env):
+    """scene_jump 报错：提示固定一句（不把后端原文给用户看），高亮回到在放的歌。"""
+    P, s = _q_page(env, _q_songs(8), cur="n1")
+    P.stub["scene_jump"] = {"ok": False, "error": "Traceback: KeyError 'n4'"}
+    _toasts(P)
+    P.js("() => document.querySelector('.ms-qr[data-id=n4]').click()")
+    P.p.wait_for_function("() => window.__toasts.length > 0")
+    assert P.js("() => window.__toasts") == [["没切过去，稍后再试。", True]]
+    P.p.wait_for_function("() => document.querySelector('.ms-qr.on').dataset.id === 'n1'")
+    P.close()
+
+
+def test_queue_failed_fetch_retries(env):
+    """scene_queue 第一次取失败：不把整段藏到换场景，过一会儿自己重取，取到就出来。"""
+    n = {"c": 0}
+    songs = _q_songs(5)
+
+    def sq(a):
+        n["c"] += 1
+        return {"ok": False, "error": "boom"} if n["c"] == 1 else {"ok": True, "data": {"songs": songs, "current": "n1", "label": "Mix", "kind": "playlist", "loop": False}}
+    s = playing_state()
+    s["data"].update(song="n1")
+    P = open_page(env, state=s, scene_queue=sq)
+    P.p.wait_for_timeout(600)
+    assert n["c"] == 1 and P.js("() => document.querySelector('#ms-queue').hidden")   # 失败后不连着重试（不是每次轮询都打）
+    P.p.wait_for_function("() => document.querySelectorAll('.ms-qr').length === 5", timeout=6000)
+    assert n["c"] == 2 and not P.js("() => document.querySelector('#ms-queue').hidden")
+    P.close()
+
+
+def test_queue_focus_survives_oncards_refetch(env):
+    """歌曲库变了（onCards）重取：同一份列表不动 DOM；列表真的变了重建，焦点都留在原来那一行。"""
+    songs = _q_songs(10)
+    P, s = _q_page(env, songs, cur="n1")
+    P.p.focus(".ms-qr[data-id=n6]")
+    P.js("() => { window.__row6 = document.querySelector('.ms-qr[data-id=n6]'); MUSIC.onCards(); }")
+    P.p.wait_for_timeout(500)
+    assert P.js("() => document.activeElement === window.__row6 && window.__row6.isConnected")
+    P.stub["scene_queue"]["data"]["songs"] = songs + _q_songs(12)[10:]       # 歌单同步多了两首
+    P.js("() => MUSIC.onCards()")
+    P.p.wait_for_function("() => document.querySelectorAll('.ms-qr').length === 12")
+    assert P.js("() => [document.activeElement.dataset.id, document.activeElement !== window.__row6, document.activeElement.tabIndex]") == ["n6", True, 0]
+    P.close()
+
+
+def test_queue_remote_disables_all_rows(env):
+    """跟着队友放：每一行都不可点、读屏名字说明原因（跟队友），列表下有说明；点了不发。"""
+    songs = _q_songs(5)
+    P, s = _q_page(env, songs, cur="n1", remote=True)
+    P.stub["scene_queue"]["data"]["remote"] = True
+    P.js("() => MUSIC.onCards()")
+    P.p.wait_for_function("() => [...document.querySelectorAll('.ms-qr')].every(b => b.getAttribute('aria-disabled') === 'true')")
+    st = P.js("""() => ({note: document.querySelector('.ms-qnote').hidden ? '' : document.querySelector('.ms-qnote').textContent,
+        labels: [...document.querySelectorAll('.ms-qr:not(.on)')].map(b => b.getAttribute('aria-label'))})""")
+    assert st["note"] == "正在跟着队友放，这里不能点歌", st
+    assert st["labels"] and all(l.endswith("正在跟着队友放，不能点歌") for l in st["labels"]), st
+    P.js("() => document.querySelector('.ms-qr[data-id=n3]').click()")
+    P.p.wait_for_timeout(400)
+    assert not [a for n, a in P.calls if n == "scene_jump"]
+    P.close()
+
+
+def test_queue_singular_count_en(env):
+    """英文只有一首 / 藏了一首：不说「1 songs」「1 more songs」。"""
+    s = playing_state()
+    s["data"].update(song="n0")
+    P = open_page(env, state=s, lang="en", scene_queue={"ok": True, "data": {"songs": _q_songs(2), "current": "n0", "label": "Mix", "kind": "playlist",
+                                                                              "loop": False, "tarot": True, "hidden": 1}})
+    P.p.wait_for_function("() => document.querySelectorAll('.ms-qr').length === 2")
+    assert P.js("() => document.querySelector('.ms-qc').textContent") == "2 songs"
+    assert P.js("() => document.querySelector('.ms-qnote').textContent").startswith("1 more song is ")
+    P.stub["scene_queue"]["data"].update(songs=_q_songs(3)[2:], current="n2", hidden=2, loop=False)
+    s["data"].update(song="n2")
+    P.js("() => MUSIC.onCards()")
+    P.p.wait_for_function("() => document.querySelectorAll('.ms-qr').length === 1")
+    assert P.js("() => document.querySelector('.ms-qc').textContent") == "1 song"
+    assert P.js("() => document.querySelector('.ms-qnote').textContent").startswith("2 more songs ")
+    P.close()
+
+
+def test_queue_refetch_same_list_does_not_scroll(env):
+    """重取到同一份列表（onCards）：不把列表滚回正在放的那行；行重建 / 在放的行换了才滚。"""
+    P, s = _q_page(env, _q_songs(80), cur="n60")
+    P.js("() => { document.querySelector('.ms-ql').scrollTop = 0; }")          # 不经过滚轮（不算"用户刚滚过"）
+    P.p.wait_for_timeout(300)
+    P.js("() => MUSIC.onCards()")
+    P.p.wait_for_timeout(800)
+    assert P.js("() => document.querySelector('.ms-ql').scrollTop") == 0
+    s["data"].update(song="n70")                                             # 在放的行换了：滚过去
+    P.p.wait_for_function("() => { const b = document.querySelector('.ms-qr.on'), l = document.querySelector('.ms-ql'); return b && b.dataset.id === 'n70' && l.scrollTop > 0; }")
+    P.close()
