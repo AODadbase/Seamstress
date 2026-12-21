@@ -762,3 +762,43 @@ def test_round15_team_line_named_totals_blocked(t, lg):
 def test_round16_team_line_few_people_totals_pass(t, lg):
     """reviewer 第 15 轮：「我们俩 / two carries」是几个人的合计，不是全队（变异：_ROLE 去掉人数词，这里要红）。"""
     assert N.check(t, lg, T9, whole_team=True) == [], t
+
+
+
+_ZH10 = "零一二三四五六七八九"
+_EN1 = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
+_EN10 = "_ _ twenty thirty forty fifty".split()
+
+
+def _zh_full(n):
+    if n < 10:
+        return _ZH10[n]
+    return ("" if n < 20 else _ZH10[n // 10]) + "十" + (_ZH10[n % 10] if n % 10 else "")
+
+
+def _en_full(n, sep):
+    return _EN1[n] if n < 20 else _EN10[n // 10] + (sep + _EN1[n % 10] if n % 10 else "")
+
+
+def test_round17_team_totals_brute_force():
+    """reviewer 第 16 轮：全队合计 1–59 的中英文写法，错的全拦、对的全放（「三十四个头」里的「三个」、twenty-two 里的 two 不是人数）。"""
+    tk, td, ta = (sum(p.k for p in T9), sum(p.d for p in T9), sum(p.a for p in T9))
+    zh = [("全队一共拿了{}个人头。", tk), ("全队一共拿下{}个头。", tk), ("我们一共拿了{}个击杀。", tk), ("全队一共{}个助攻。", ta),
+          ("全队一共死了{}次。", td), ("我们全队一共{}个头。", tk)]
+    en = [("We got {} kills in total.", tk), ("The team died {} times in total.", td), ("We had {} assists in total.", ta)]
+    bad = []
+    for n in range(1, 60):
+        cases = [(t.format(w), "zh", want) for t, want in zh for w in (_zh_full(n), str(n))]
+        cases += [(t.format(w), "en", want) for t, want in en for w in (_en_full(n, "-"), _en_full(n, " "), str(n))]
+        for text, lg, want in cases:
+            got = N.check(text, lg, T9, whole_team=True)
+            if bool(got) != (n != want):
+                bad.append((text, got))
+    assert bad == [], bad[:10]
+
+
+
+@pytest.mark.parametrize("t,lg", [("全队这一套一共拿了四个人头。", "zh"), ("全队下半场一共死了三次。", "zh"), ("We got 3 kills in total on that last push.", "en"),
+                                  ("The team got 4 kills in total on that play.", "en")])
+def test_round17_team_line_episodes_pass(t, lg):
+    assert N.check(t, lg, T9, whole_team=True) == [], t

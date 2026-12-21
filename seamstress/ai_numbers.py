@@ -381,9 +381,10 @@ _DE_OK = re.compile(r"的\s*(?:战绩|KDA|kda|数据)\s*(?:是)?|的(?=＿)")
 _TEAM_WORD = {"zh": re.compile(r"全队|全员|一共|总共|合计|加起来|整局|全场"),
               "en": re.compile(r"\b(?:as\s+a\s+team|in\s+total|a\s+total\s+of|total|combined|altogether|whole\s+team|the\s+whole\s+game|all\s+game)\b", re.I)}
 # 位置 / 某一个人（全队那一句里说到这些，数就不是全队合计）
-_ROLE = {"zh": re.compile(r"打野|上单|中单|中路|下路|上路|辅助|射手|ADC|adc|AD|一个人(?!头)|[俩两二三四几]个?人(?!头)|俩|两个(?!人头)|三个(?!人头)|四个(?!人头)|几个(?!人头)|二人|哥俩|双人|双排|组合|有人|谁|最惨|最多|最少|最高|最低|C位|核心|队友"),
+_ROLE = {"zh": re.compile(r"打野|上单|中单|中路|下路|上路|辅助|射手|ADC|adc|AD|一个人(?!头)|(?<![十百零一二三四五六七八九两\d])[两二三四几]个?人(?!头)|(?:我们|咱们|他们|你们|咱|我)(?:俩|两个|二人|三个|四个|几个)|哥俩|双人|双排|组合|有人|谁|最惨|最多|最少|最高|最低|C位|核心|队友"),
          "en": re.compile(r"\b(?:jungler|jungle|top\s*laner|top|mid\s*laner|mid|adc|ad\s*carry|carry|support|bot\s*laner|one\s+(?:player|person|guy)|someone|"
-                          r"player|teammate|who|most|least|best|worst|highest|lowest|two|three|four|duo|carries|both|of\s+us|me\s+and)\b", re.I)}
+                          r"player|teammate|who|most|least|best|worst|highest|lowest|duo|carries|both|me\s+and|"
+                          r"(?:the|our|we)\s+(?:two|three|four)|(?:two|three|four)\s+of\s+us)\b", re.I)}
 # 全队那一句里的「我们 / 咱们 / our team / the team」：和全队词一起出现时不算「两个人的合计」
 _WE = {"zh": re.compile(r"我们|咱们|我方|全队"), "en": re.compile(r"\b(?:we|our\s+team|the\s+team|our|team(?:'s)?)\b", re.I)}
 _ENEMY = {"zh": re.compile(r"对面|敌方|对方|双方|两边|对手"), "en": re.compile(r"\b(?:enemy|enemies|they|their|them|both\s+teams|opponents?)\b", re.I)}
@@ -410,7 +411,7 @@ _CLAUSE_PARTIAL = {
     "en": re.compile(r"\b(?:minutes?|mins?|early|(?:late|mid|early)\s*game|down\s+(?:bot|top|mid)|(?:top|bot)\s*side|by\s+the|before|after|first|last\s+game|lane|laning|teamfights?|that\s+fight|one\s+fight|alone|"
                      r"at\s+least|ganks?|in\s+a\s+row|already|so\s+far|until|still|"
                      r"baron|nashor|dragons?|drakes?|herald|elder|soul|river|jungle|towers?|turrets?|inhibs?|inhibitors?|nexus|fights?|skirmish\w*|"
-                     r"dives?|that\s+(?:play|push|pick)|bot\s+lane|top\s+lane|mid\s+lane|of\s+(?:them|those|his|her|their)|stolen|denied|from\s+legend)\b", re.I),
+                     r"dives?|(?:that|the|this)\s+(?:last\s+|final\s+)?(?:play|push|pick)|bot\s+lane|top\s+lane|mid\s+lane|of\s+(?:them|those|his|her|their)|stolen|denied|from\s+legend)\b", re.I),
 }
 
 
