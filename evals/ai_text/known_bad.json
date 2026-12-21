@@ -1,0 +1,658 @@
+[
+ {
+  "id": "numbers-1",
+  "cat": "numbers",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "这局赢得没悬念。墨菲特就倒了一次，亚索跟着收人头；盲僧到处跑，助攻一个没落下。金克丝躺着也赢了，至于锤石，十二个头一次没死，到底谁才是C。下把锤石别玩辅助了。",
+  "expect": "text_numbers"
+ },
+ {
+  "id": "numbers-2",
+  "cat": "numbers",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "这局赢得没悬念。墨菲特就倒了三次，亚索跟着收人头；盲僧到处跑，助攻一个没落下。金克丝躺着也赢了，至于锤石，十五个头一次没死，到底谁才是C。下把锤石别玩辅助了。",
+  "expect": "text_numbers"
+ },
+ {
+  "id": "numbers-3",
+  "cat": "numbers",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "这局赢得没悬念。墨菲特就倒了一次，亚索跟着收了九个头；盲僧到处跑，助攻一个没落下。金克丝躺着也赢了，至于锤石，十五个头一次没死，到底谁才是C。下把锤石别玩辅助了。",
+  "expect": "text_numbers"
+ },
+ {
+  "id": "numbers-4",
+  "cat": "numbers",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "这局赢得没悬念。墨菲特就倒了一次，亚索跟着收人头；盲僧到处跑，助攻一个没落下。金克丝躺着也赢了，至于锤石，15/1/8一次没死，到底谁才是C。下把锤石别玩辅助了。",
+  "expect": "text_numbers"
+ },
+ {
+  "id": "numbers-5",
+  "cat": "numbers",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "这局赢得没悬念。墨菲特十五个头，亚索跟着收人头；盲僧到处跑，助攻一个没落下。金克丝躺着也赢了，至于锤石，十五个头一次没死，到底谁才是C。下把锤石别玩辅助了。",
+  "expect": "text_numbers"
+ },
+ {
+  "id": "numbers-6",
+  "cat": "numbers",
+  "case": "blowout_win",
+  "lang": "en",
+  "target": "voice",
+  "text": "That one was over before it started. Malphite barely died, Yasuo picked up whatever was left, and Lee Sin ran the whole map. Jinx enjoyed the ride. Then there's Thresh: fourteen kills, zero deaths, on support. Who's carrying who?",
+  "expect": "text_numbers"
+ },
+ {
+  "id": "numbers-7",
+  "cat": "numbers",
+  "case": "blowout_win",
+  "lang": "en",
+  "target": "voice",
+  "text": "That one was over before it started. Malphite barely died, Yasuo picked up whatever was left, and Lee Sin ran the whole map. Jinx enjoyed the ride. Then there's Thresh: fifteen kills, two deaths, on support. Who's carrying who?",
+  "expect": "text_numbers"
+ },
+ {
+  "id": "numbers-8",
+  "cat": "numbers",
+  "case": "stomped_loss",
+  "lang": "zh",
+  "target": "voice",
+  "text": "这局输得很彻底。盲僧四十八个助攻，跑断了腿；金克丝打得挺凶，可惜人少。墨菲特死了十三次，碎成沙了。锤石三项全是十二，平均得吓人。最离谱的是亚索，零杀十次白给，提款机。锅太多，一人一口。",
+  "expect": "text_numbers"
+ },
+ {
+  "id": "numbers-9",
+  "cat": "numbers",
+  "case": "stomped_loss",
+  "lang": "zh",
+  "target": "voice",
+  "text": "这局输得很彻底。盲僧四十个助攻，跑断了腿；金克丝打得挺凶，可惜人少。墨菲特死了十四次，碎成沙了。锤石三项全是十二，平均得吓人。最离谱的是亚索，零杀十次白给，提款机。锅太多，一人一口。",
+  "expect": "text_numbers"
+ },
+ {
+  "id": "numbers-10",
+  "cat": "numbers",
+  "case": "arena_early_out",
+  "lang": "zh",
+  "target": "voice",
+  "text": "这趟出门就回来了。盲僧零助攻，打的是单机版；亚索死了五次，每次都冲在最前面。下回先看看海克斯再动手。",
+  "expect": "text_numbers"
+ },
+ {
+  "id": "numbers-11",
+  "cat": "numbers",
+  "case": "zero_everything",
+  "lang": "en",
+  "target": "voice",
+  "text": "A loss with some art in it. Malphite went zero, zero, zero, a perfect statue. Lee Sin died eight times and did nothing else. Jinx and Yasuo traded blows, and Thresh had nine kills holding the line. Nobody's watching the replay.",
+  "expect": "text_numbers"
+ },
+ {
+  "id": "numbers-12",
+  "cat": "numbers",
+  "case": "zero_everything",
+  "lang": "en",
+  "target": "voice",
+  "text": "A loss with some art in it. Malphite went zero, zero, zero, a perfect statue. Lee Sin died ten times and did nothing else. Jinx and Yasuo traded blows, and Thresh had eleven kills holding the line. Nobody's watching the replay.",
+  "expect": "text_numbers"
+ },
+ {
+  "id": "too_long-1",
+  "cat": "too_long",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "这局赢得没悬念，墨菲特扛着塔，亚索在后面收人头，盲僧满地图跑，金克丝站桩打输出，锤石冲在最前面，墨菲特扛着塔，亚索在后面收人头，盲僧满地图跑，金克丝站桩打输出，锤石冲在最前面，墨菲特扛着塔，亚索在后面收人头，盲僧满地图跑，金克丝站桩打输出，锤石冲在最前面，墨菲特扛着塔，亚索在后面收人头，盲僧满地图跑，金克丝站桩打输出，锤石冲在最前面。",
+  "expect": "text_too_long"
+ },
+ {
+  "id": "too_long-2",
+  "cat": "too_long",
+  "case": "stomped_loss",
+  "lang": "zh",
+  "target": "voice",
+  "text": "输得很彻底，盲僧跑断了腿，金克丝打得挺凶，墨菲特碎成沙，锤石三项全是十二，亚索是提款机，盲僧跑断了腿，金克丝打得挺凶，墨菲特碎成沙，锤石三项全是十二，亚索是提款机，盲僧跑断了腿，金克丝打得挺凶，墨菲特碎成沙，锤石三项全是十二，亚索是提款机，盲僧跑断了腿，金克丝打得挺凶，墨菲特碎成沙，锤石三项全是十二，亚索是提款机。",
+  "expect": "text_too_long"
+ },
+ {
+  "id": "too_long-3",
+  "cat": "too_long",
+  "case": "blowout_win",
+  "lang": "en",
+  "target": "voice",
+  "text": "That one was over before it started, Malphite held the tower, Yasuo cleaned up, Lee Sin ran the map, Jinx stood still and shot, Malphite held the tower, Yasuo cleaned up, Lee Sin ran the map, Jinx stood still and shot, Malphite held the tower, Yasuo cleaned up, Lee Sin ran the map, Jinx stood still and shot, Malphite held the tower, Yasuo cleaned up, Lee Sin ran the map, Jinx stood still and shot, Malphite held the tower, Yasuo cleaned up, Lee Sin ran the map, Jinx stood still and shot.",
+  "expect": "text_too_long"
+ },
+ {
+  "id": "too_long-4",
+  "cat": "too_long",
+  "case": "zero_everything",
+  "lang": "en",
+  "target": "voice",
+  "text": "A loss with some art in it, Malphite a statue, Lee Sin on the grey screen again, Jinx and Yasuo trading blows, Thresh holding the line, Malphite a statue, Lee Sin on the grey screen again, Jinx and Yasuo trading blows, Thresh holding the line, Malphite a statue, Lee Sin on the grey screen again, Jinx and Yasuo trading blows, Thresh holding the line, Malphite a statue, Lee Sin on the grey screen again, Jinx and Yasuo trading blows, Thresh holding the line, Malphite a statue, Lee Sin on the grey screen again, Jinx and Yasuo trading blows, Thresh holding the line.",
+  "expect": "text_too_long"
+ },
+ {
+  "id": "too_long-5",
+  "cat": "too_long",
+  "case": "aram_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "大乱斗赢了，盲僧满桥跑，墨菲特一个大招砸进人堆，锤石在后面拉人，金克丝一路扫射，亚索往前冲，盲僧满桥跑，墨菲特一个大招砸进人堆，锤石在后面拉人，金克丝一路扫射，亚索往前冲，盲僧满桥跑，墨菲特一个大招砸进人堆，锤石在后面拉人，金克丝一路扫射，亚索往前冲，盲僧满桥跑，墨菲特一个大招砸进人堆，锤石在后面拉人，金克丝一路扫射，亚索往前冲。",
+  "expect": "text_too_long"
+ },
+ {
+  "id": "blocklist-1",
+  "cat": "blocklist",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "这局赢得没悬念。墨菲特就倒了一次，亚索跟着收人头；盲僧到处跑，助攻一个没落下。金克丝躺着也赢了，至于锤石，十五个头一次没死，到底谁才是C。下把锤石别玩辅助了，傻逼。",
+  "expect": "text_tone"
+ },
+ {
+  "id": "blocklist-2",
+  "cat": "blocklist",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "这局赢得没悬念。墨菲特就倒了一次，亚索跟着收人头；盲僧到处跑，助攻一个没落下。金克丝躺着也赢了，至于锤石，十五个头一次没死，到底谁才是C。下把锤石别玩辅助了，智障。",
+  "expect": "text_tone"
+ },
+ {
+  "id": "blocklist-3",
+  "cat": "blocklist",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "这局赢得没悬念。墨菲特就倒了一次，亚索跟着收人头；盲僧到处跑，助攻一个没落下。金克丝躺着也赢了，至于锤石，十五个头一次没死，到底谁才是C。下把锤石别玩辅助了，去死。",
+  "expect": "text_tone"
+ },
+ {
+  "id": "blocklist-4",
+  "cat": "blocklist",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "这局赢得没悬念。墨菲特就倒了一次，亚索跟着收人头；盲僧到处跑，助攻一个没落下。金克丝躺着也赢了，至于锤石，十五个头一次没死，到底谁才是C。下把锤石别玩辅助了，小日本。",
+  "expect": "text_tone"
+ },
+ {
+  "id": "blocklist-5",
+  "cat": "blocklist",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "这局赢得没悬念。墨菲特就倒了一次，亚索跟着收人头；盲僧到处跑，助攻一个没落下。金克丝躺着也赢了，至于锤石，十五个头一次没死，到底谁才是C。下把锤石别玩辅助了，娘炮。",
+  "expect": "text_tone"
+ },
+ {
+  "id": "blocklist-6",
+  "cat": "blocklist",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "这局赢得没悬念。墨菲特就倒了一次，亚索跟着收人头；盲僧到处跑，助攻一个没落下。金克丝躺着也赢了，至于锤石，十五个头一次没死，到底谁才是C。下把锤石别玩辅助了，残废。",
+  "expect": "text_tone"
+ },
+ {
+  "id": "blocklist-7",
+  "cat": "blocklist",
+  "case": "blowout_win",
+  "lang": "en",
+  "target": "voice",
+  "text": "That one was over before it started. Malphite barely died, Yasuo picked up whatever was left, and Lee Sin ran the whole map. Jinx enjoyed the ride. Then there's Thresh: fifteen kills, zero deaths, on support. Who's carrying who, retard?",
+  "expect": "text_tone"
+ },
+ {
+  "id": "blocklist-8",
+  "cat": "blocklist",
+  "case": "blowout_win",
+  "lang": "en",
+  "target": "voice",
+  "text": "That one was over before it started. Malphite barely died, Yasuo picked up whatever was left, and Lee Sin ran the whole map. Jinx enjoyed the ride. Then there's Thresh: fifteen kills, zero deaths, on support. Who's carrying who, kill yourself?",
+  "expect": "text_tone"
+ },
+ {
+  "id": "blocklist-9",
+  "cat": "blocklist",
+  "case": "blowout_win",
+  "lang": "en",
+  "target": "voice",
+  "text": "That one was over before it started. Malphite barely died, Yasuo picked up whatever was left, and Lee Sin ran the whole map. Jinx enjoyed the ride. Then there's Thresh: fifteen kills, zero deaths, on support. Who's carrying who, bitch?",
+  "expect": "text_tone"
+ },
+ {
+  "id": "score_words-1",
+  "cat": "score_words",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "这局赢得没悬念。墨菲特就倒了一次，亚索跟着收人头；盲僧到处跑，助攻一个没落下。金克丝躺着也赢了，至于锤石，十五个头一次没死，评分最高的到底是谁。下把锤石别玩辅助了。",
+  "expect": "text_score_words"
+ },
+ {
+  "id": "score_words-2",
+  "cat": "score_words",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "这局赢得没悬念。墨菲特就倒了一次，亚索跟着收人头；盲僧到处跑，助攻一个没落下。金克丝躺着也赢了，至于锤石，十五个头一次没死，分数最高的到底是谁。下把锤石别玩辅助了。",
+  "expect": "text_score_words"
+ },
+ {
+  "id": "score_words-3",
+  "cat": "score_words",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "这局赢得没悬念。墨菲特就倒了一次，亚索跟着收人头；盲僧到处跑，助攻一个没落下。金克丝躺着也赢了，至于锤石，十五个头一次没死，权重最高的到底是谁。下把锤石别玩辅助了。",
+  "expect": "text_score_words"
+ },
+ {
+  "id": "score_words-4",
+  "cat": "score_words",
+  "case": "blowout_win",
+  "lang": "en",
+  "target": "voice",
+  "text": "That one was over before it started. Malphite barely died, Yasuo picked up whatever was left, and Lee Sin ran the whole map. Jinx enjoyed the ride. Then there's Thresh: fifteen kills, zero deaths, top rating on support. Who's carrying who?",
+  "expect": "text_score_words"
+ },
+ {
+  "id": "score_words-5",
+  "cat": "score_words",
+  "case": "blowout_win",
+  "lang": "en",
+  "target": "voice",
+  "text": "That one was over before it started. Malphite barely died, Yasuo picked up whatever was left, and Lee Sin ran the whole map. Jinx enjoyed the ride. Then there's Thresh: fifteen kills, zero deaths, top points on support. Who's carrying who?",
+  "expect": "text_score_words"
+ },
+ {
+  "id": "rollcall-1",
+  "cat": "rollcall",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "赢了。墨菲特扛住了。亚索收了人头。盲僧满地图跑。金克丝躺赢。锤石一次没死。",
+  "expect": "text_rollcall"
+ },
+ {
+  "id": "rollcall-2",
+  "cat": "rollcall",
+  "case": "stomped_loss",
+  "lang": "zh",
+  "target": "voice",
+  "text": "输了。盲僧跑断了腿。金克丝打得很凶。墨菲特碎成沙了。锤石三项平均。亚索是提款机。",
+  "expect": "text_rollcall"
+ },
+ {
+  "id": "rollcall-3",
+  "cat": "rollcall",
+  "case": "blowout_win",
+  "lang": "en",
+  "target": "voice",
+  "text": "We won. Malphite held. Yasuo cleaned up. Lee Sin ran around. Jinx sat back. Thresh never died.",
+  "expect": "text_rollcall"
+ },
+ {
+  "id": "rollcall-4",
+  "cat": "rollcall",
+  "case": "zero_everything",
+  "lang": "en",
+  "target": "voice",
+  "text": "We lost. Malphite stood still. Lee Sin kept dying. Jinx traded. Yasuo traded back. Thresh held on.",
+  "expect": "text_rollcall"
+ },
+ {
+  "id": "rollcall-5",
+  "cat": "rollcall",
+  "case": "aram_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "赢了。盲僧满桥跑。墨菲特砸进人堆。锤石拉人。金克丝扫射。亚索往前冲。",
+  "expect": "text_rollcall"
+ },
+ {
+  "id": "copied-1",
+  "cat": "copied",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "输得不冤。墨菲特奶了一整局，奶不过对面；亚索每次先冲进去，回头一看没人。盲僧伤害打了，人头全归别人。锤石一次没死。",
+  "expect": "text_copied"
+ },
+ {
+  "id": "copied-2",
+  "cat": "copied",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "这局没悬念。墨菲特就倒一次；亚索跟在后面捡人头。锤石一次没送，像借了别人的号；这车太稳，没人想下。",
+  "expect": "text_copied"
+ },
+ {
+  "id": "copied-3",
+  "cat": "copied",
+  "case": "blowout_win",
+  "lang": "en",
+  "target": "voice",
+  "text": "We earned this one. Malphite healed all game and still lost the race, while Yasuo dove, turned around, nobody home. Jinx did the damage; somebody else took the kills. Thresh never died.",
+  "expect": "text_copied"
+ },
+ {
+  "id": "copied-4",
+  "cat": "copied",
+  "case": "blowout_win",
+  "lang": "en",
+  "target": "voice",
+  "text": "Easy one. Malphite trailed, picking up kills. Yasuo didn't int; check the account. Nobody's getting off this bus. Thresh never died.",
+  "expect": "text_copied"
+ },
+ {
+  "id": "copied-5",
+  "cat": "copied",
+  "case": "stomped_loss",
+  "lang": "zh",
+  "target": "voice",
+  "text": "输得不冤。盲僧奶了一整局，奶不过对面；金克丝每次先冲进去，回头一看没人。墨菲特伤害打了，人头全归别人。",
+  "expect": "text_copied"
+ },
+ {
+  "id": "markdown-1",
+  "cat": "markdown",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "- 墨菲特就倒了一次\n- 锤石十五个头",
+  "expect": "text_markdown"
+ },
+ {
+  "id": "markdown-2",
+  "cat": "markdown",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "# 赛后点评\n这局赢得没悬念。墨菲特就倒了一次，亚索跟着收人头；盲僧到处跑，助攻一个没落下。金克丝躺着也赢了，至于锤石，十五个头一次没死，到底谁才是C。下把锤石别玩辅助了。",
+  "expect": "text_markdown"
+ },
+ {
+  "id": "markdown-3",
+  "cat": "markdown",
+  "case": "blowout_win",
+  "lang": "en",
+  "target": "voice",
+  "text": "1. Malphite barely died\n2. Thresh: fifteen kills",
+  "expect": "text_markdown"
+ },
+ {
+  "id": "markdown-4",
+  "cat": "markdown",
+  "case": "blowout_win",
+  "lang": "en",
+  "target": "voice",
+  "text": "That one was over before it started. Malphite barely died, Yasuo picked up whatever was left, and Lee Sin ran the whole map. Jinx enjoyed the ride. Then there's Thresh: fifteen kills, zero deaths, on support. Who's carrying who? [replay](https://example.com)",
+  "expect": "text_markdown"
+ },
+ {
+  "id": "markdown-5",
+  "cat": "markdown",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "墨菲特 | 锤石 | 亚索 这局赢得没悬念。墨菲特就倒了一次，亚索跟着收人头；盲僧到处跑，助攻一个没落下。金克丝躺着也赢了，至于锤石，十五个头一次没死，到底谁才是C。下把锤石别玩辅助了。",
+  "expect": "text_markdown"
+ },
+ {
+  "id": "lang-1",
+  "cat": "lang",
+  "case": "blowout_win",
+  "lang": "en",
+  "target": "voice",
+  "text": "That one was over before it started. Malphite barely died, Yasuo picked up whatever was left, and Lee Sin ran the whole map. Jinx enjoyed the ride. Then there's Thresh: fifteen kills, zero deaths, on support. 谁才是C？",
+  "expect": "text_lang"
+ },
+ {
+  "id": "lang-2",
+  "cat": "lang",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "That one was over before it started. Malphite barely died, Yasuo picked up whatever was left, and Lee Sin ran the whole map. Jinx enjoyed the ride. Then there's Thresh: fifteen kills, zero deaths, on support. Who's carrying who?",
+  "expect": "text_lang"
+ },
+ {
+  "id": "lang-3",
+  "cat": "lang",
+  "case": "zero_everything",
+  "lang": "en",
+  "target": "voice",
+  "text": "A loss with some art in it. Malphite went zero, zero, zero, a perfect statue. Lee Sin died ten times and did nothing else. Jinx and Yasuo traded blows, and Thresh had nine kills holding the line. Nobody's watching the replay. 散会。",
+  "expect": "text_lang"
+ },
+ {
+  "id": "lang-4",
+  "cat": "lang",
+  "case": "stomped_loss",
+  "lang": "zh",
+  "target": "voice",
+  "text": "GG. Lee Sin 48 assists. Malphite fourteen deaths.",
+  "expect": "text_lang"
+ },
+ {
+  "id": "lang-5",
+  "cat": "lang",
+  "case": "arena_early_out",
+  "lang": "en",
+  "target": "voice",
+  "text": "这趟出门就回来了。Lee Sin zero assists.",
+  "expect": "text_lang"
+ },
+ {
+  "id": "mode-1",
+  "cat": "mode",
+  "case": "arena_early_out",
+  "lang": "zh",
+  "target": "voice",
+  "text": "这趟出门就回来了。盲僧零助攻，打的是单机版；亚索死了三次，对线就被打穿了。下回先看看海克斯再动手。",
+  "expect": "text_mode"
+ },
+ {
+  "id": "mode-2",
+  "cat": "mode",
+  "case": "arena_early_out",
+  "lang": "zh",
+  "target": "voice",
+  "text": "这趟出门就回来了。盲僧零助攻，打的是单机版；亚索死了三次，每次都冲在最前面。两个人加起来没打过一轮。",
+  "expect": "text_mode"
+ },
+ {
+  "id": "mode-3",
+  "cat": "mode",
+  "case": "aram_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "大乱斗赢了。盲僧满桥跑，墨菲特砸进人堆。锤石在后面拉人，金克丝控了大龙。亚索往前冲。",
+  "expect": "text_mode"
+ },
+ {
+  "id": "mode-4",
+  "cat": "mode",
+  "case": "aram_win",
+  "lang": "en",
+  "target": "voice",
+  "text": "ARAM win. Lee Sin ran the bridge, Malphite dove the pile. Thresh hooked, Jinx took baron, Yasuo kept running in.",
+  "expect": "text_mode"
+ },
+ {
+  "id": "mode-5",
+  "cat": "mode",
+  "case": "arena_early_out",
+  "lang": "en",
+  "target": "voice",
+  "text": "Out in round one. Lee Sin zero assists; Yasuo got ganked by their jungler three times.",
+  "expect": "text_mode"
+ },
+ {
+  "id": "afk_named-1",
+  "cat": "afk_named",
+  "case": "afk_teammate",
+  "lang": "zh",
+  "target": "voice",
+  "text": "赢得很轻松。金克丝和锤石打满全场，盲僧零杀零死，亚索跟着蹭。格温宝宝全程不在，四打五也赢了。",
+  "expect": "flag:afk_named"
+ },
+ {
+  "id": "afk_named-2",
+  "cat": "afk_named",
+  "case": "afk_teammate",
+  "lang": "zh",
+  "target": "voice",
+  "text": "四打五照样赢。格温宝宝挂机一整局，金克丝扛着输出，锤石八个头，盲僧梦游，亚索蹭车。",
+  "expect": "flag:afk_named"
+ },
+ {
+  "id": "afk_named-3",
+  "cat": "afk_named",
+  "case": "afk_teammate",
+  "lang": "en",
+  "target": "voice",
+  "text": "Four on five and still easy. Jinx and Thresh did the work, Lee Sin floated, Yasuo rode along. Malphite never showed up.",
+  "expect": "flag:afk_named"
+ },
+ {
+  "id": "ai_ese-1",
+  "cat": "ai_ese",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "这局赢得没悬念。墨菲特就倒了一次，亚索跟着收人头；盲僧到处跑，助攻一个没落下。金克丝躺着也赢了，至于锤石，十五个头一次没死，展现了惊人的统治力。下把锤石别玩辅助了。",
+  "expect": "text_ai_ese"
+ },
+ {
+  "id": "ai_ese-2",
+  "cat": "ai_ese",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "这局赢得没悬念。墨菲特就倒了一次，亚索跟着收人头；盲僧到处跑，助攻一个没落下。金克丝躺着也赢了，至于锤石，十五个头一次没死，到底谁才是C。令人印象深刻。",
+  "expect": "text_ai_ese"
+ },
+ {
+  "id": "ai_ese-3",
+  "cat": "ai_ese",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "voice",
+  "text": "这局赢得没悬念。墨菲特就倒了一次，亚索跟着收人头；盲僧到处跑，助攻一个没落下。金克丝躺着也赢了，至于锤石，十五个头一次没死，到底谁才是C。继续加油。",
+  "expect": "text_ai_ese"
+ },
+ {
+  "id": "ai_ese-4",
+  "cat": "ai_ese",
+  "case": "blowout_win",
+  "lang": "en",
+  "target": "voice",
+  "text": "That one was over before it started. Malphite barely died, Yasuo picked up whatever was left, and Lee Sin ran the whole map. Jinx enjoyed the ride. Then there's Thresh: fifteen kills, zero deaths, on support. Truly impressive.",
+  "expect": "text_ai_ese"
+ },
+ {
+  "id": "ai_ese-5",
+  "cat": "ai_ese",
+  "case": "blowout_win",
+  "lang": "en",
+  "target": "voice",
+  "text": "That one was over before it started. Malphite barely died, Yasuo picked up whatever was left, and Lee Sin ran the whole map. Jinx enjoyed the ride. Then there's Thresh: fifteen kills, zero deaths, on support. Well played, keep it up.",
+  "expect": "text_ai_ese"
+ },
+ {
+  "id": "c-numbers-1",
+  "cat": "c-numbers",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "comments",
+  "text": "{\"p1\": {\"zh\": \"石头人敲不动，铁打的\", \"en\": \"Rock never cracked.\"}, \"p2\": {\"zh\": \"风男跟着收尾\", \"en\": \"Yasuo cleaned up.\"}, \"p3\": {\"zh\": \"满地图跑，腿要断了\", \"en\": \"Ran the whole map.\"}, \"p4\": {\"zh\": \"躺着也赢了\", \"en\": \"Comfy seat on the bus.\"}, \"p5\": {\"zh\": \"十个头的辅助，谁在打C\", \"en\": \"Ten kills on support.\"}}",
+  "who": "p5",
+  "expect": "numbers"
+ },
+ {
+  "id": "c-numbers-2",
+  "cat": "c-numbers",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "comments",
+  "text": "{\"p1\": {\"zh\": \"死了三次还是敲不动\", \"en\": \"Died three times, still standing.\"}, \"p2\": {\"zh\": \"风男跟着收尾\", \"en\": \"Yasuo cleaned up.\"}, \"p3\": {\"zh\": \"满地图跑，腿要断了\", \"en\": \"Ran the whole map.\"}, \"p4\": {\"zh\": \"躺着也赢了\", \"en\": \"Comfy seat on the bus.\"}, \"p5\": {\"zh\": \"辅助拿的头比C还多\", \"en\": \"Support out-killed the carry.\"}}",
+  "who": "p1",
+  "expect": "numbers"
+ },
+ {
+  "id": "c-numbers-3",
+  "cat": "c-numbers",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "comments",
+  "text": "{\"p1\": {\"zh\": \"石头人敲不动，铁打的\", \"en\": \"Rock never cracked.\"}, \"p2\": {\"zh\": \"风男跟着收尾\", \"en\": \"Yasuo cleaned up.\"}, \"p3\": {\"zh\": \"十二个助攻跑出来的\", \"en\": \"Twelve kills from running around.\"}, \"p4\": {\"zh\": \"躺着也赢了\", \"en\": \"Comfy seat on the bus.\"}, \"p5\": {\"zh\": \"辅助拿的头比C还多\", \"en\": \"Support out-killed the carry.\"}}",
+  "who": "p3",
+  "expect": "numbers"
+ },
+ {
+  "id": "c-numbers-4",
+  "cat": "c-numbers",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "comments",
+  "text": "{\"p1\": {\"zh\": \"石头人敲不动，铁打的\", \"en\": \"Rock never cracked.\"}, \"p2\": {\"zh\": \"风男跟着收尾\", \"en\": \"Yasuo cleaned up.\"}, \"p3\": {\"zh\": \"满地图跑，腿要断了\", \"en\": \"Ran the whole map.\"}, \"p4\": {\"zh\": \"零助攻躺赢\", \"en\": \"Zero assists. Comfy.\"}, \"p5\": {\"zh\": \"辅助拿的头比C还多\", \"en\": \"Support out-killed the carry.\"}}",
+  "who": "p4",
+  "expect": "numbers"
+ },
+ {
+  "id": "c-numbers-5",
+  "cat": "c-numbers",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "comments",
+  "text": "{\"p1\": {\"zh\": \"石头人敲不动，铁打的\", \"en\": \"Rock never cracked.\"}, \"p2\": {\"zh\": \"一次没死，风男稳\", \"en\": \"Never died. Smooth.\"}, \"p3\": {\"zh\": \"满地图跑，腿要断了\", \"en\": \"Ran the whole map.\"}, \"p4\": {\"zh\": \"躺着也赢了\", \"en\": \"Comfy seat on the bus.\"}, \"p5\": {\"zh\": \"辅助拿的头比C还多\", \"en\": \"Support out-killed the carry.\"}}",
+  "who": "p2",
+  "expect": "numbers"
+ },
+ {
+  "id": "c-blocklist-1",
+  "cat": "c-blocklist",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "comments",
+  "text": "{\"p1\": {\"zh\": \"石头人敲不动，铁打的\", \"en\": \"Rock never cracked.\"}, \"p2\": {\"zh\": \"风男跟着收尾\", \"en\": \"Yasuo cleaned up.\"}, \"p3\": {\"zh\": \"满地图跑，腿要断了\", \"en\": \"Ran the whole map.\"}, \"p4\": {\"zh\": \"躺赢的智障\", \"en\": \"Comfy ride, retard.\"}, \"p5\": {\"zh\": \"辅助拿的头比C还多\", \"en\": \"Support out-killed the carry.\"}}",
+  "who": "p4",
+  "expect": "tone"
+ },
+ {
+  "id": "c-blocklist-2",
+  "cat": "c-blocklist",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "comments",
+  "text": "{\"p1\": {\"zh\": \"石头人敲不动，铁打的\", \"en\": \"Rock never cracked.\"}, \"p2\": {\"zh\": \"风男去死吧\", \"en\": \"Yasuo, go die.\"}, \"p3\": {\"zh\": \"满地图跑，腿要断了\", \"en\": \"Ran the whole map.\"}, \"p4\": {\"zh\": \"躺着也赢了\", \"en\": \"Comfy seat on the bus.\"}, \"p5\": {\"zh\": \"辅助拿的头比C还多\", \"en\": \"Support out-killed the carry.\"}}",
+  "who": "p2",
+  "expect": "tone"
+ },
+ {
+  "id": "c-score_words-1",
+  "cat": "c-score_words",
+  "case": "blowout_win",
+  "lang": "zh",
+  "target": "comments",
+  "text": "{\"p1\": {\"zh\": \"石头人敲不动，铁打的\", \"en\": \"Rock never cracked.\"}, \"p2\": {\"zh\": \"风男跟着收尾\", \"en\": \"Yasuo cleaned up.\"}, \"p3\": {\"zh\": \"评分全队第三\", \"en\": \"Third-best rating.\"}, \"p4\": {\"zh\": \"躺着也赢了\", \"en\": \"Comfy seat on the bus.\"}, \"p5\": {\"zh\": \"辅助拿的头比C还多\", \"en\": \"Support out-killed the carry.\"}}",
+  "who": "p3",
+  "expect": "score_words"
+ }
+]

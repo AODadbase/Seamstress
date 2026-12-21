@@ -27,7 +27,7 @@ import re
 import threading
 import time
 
-from . import ai_voice as AI, commentary as C, voice_script as VS
+from . import ai_blocklist, ai_numbers, ai_voice as AI, commentary as C, voice_script as VS
 
 log = logging.getLogger(__name__)
 
@@ -41,9 +41,7 @@ LEN = C.MAX_LEN                    # 每句的可见字符上限：和句子池�
 PROMPT_LEN = C.PROMPT_LEN          # 提示词里写的上限（留余量）
 TEAM_LEN = {"zh": 16, "en": 34}    # 全队那一句（roast.TEAM_MAX）
 TEAM_PROMPT_LEN = {"zh": 14, "en": 30}
-# 句子池那份屏蔽词之外再兜一层脏话（提示词里已经不许）
-_BLOCK_ZH_EXTRA = ("他妈", "妈的", "操你", "草你", "尼玛", "你妈", "狗日", "滚蛋", "废物东西")
-_BLOCK_EN_EXTRA = re.compile(r"\b(fuck\w*|shit\w*|bitch\w*|cunt\w*|dick\w*|asshole\w*|bastard\w*)\b", re.I)
+# 敏感词：和 AI 语音共用 `ai_blocklist`（原来这里的补充表已经并进去了）
 _CJK_RE = re.compile(r"[㐀-鿿豈-﫿]")
 _FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.S | re.I)
 
@@ -118,6 +116,13 @@ def facts(rep, ps: list) -> list:
     return out
 
 
+def stat_player(p, row: dict):
+    """数字核对用：这个人的名字、英雄（中英）和击杀 / 死亡 / 助攻。短评不写名字，但名字里的数（Uzi777）要先剔掉。"""
+    names = (row.get("name"), str(getattr(p, "champion", "") or ""),
+             VS.champ_spoken(getattr(p, "champion", ""), "en", getattr(p, "champion_id", 0) or 0))
+    return ai_numbers.player(names, getattr(p, "kills", 0), getattr(p, "deaths", 0), getattr(p, "assists", 0))
+
+
 def want_team(rep) -> bool:
     """全队那一句只在句子池也给了的时候写（输了而且全队都打得差，`roast.assign_team`）。"""
     tc = getattr(rep, "team_comment", None) or {}
@@ -176,8 +181,10 @@ def parse(text) -> dict:
     return d
 
 
-def check(s, lang: str, limit: int, name: str = "") -> str:
-    """一句 → 清洗后的成品；不合格抛 _Bad(原因)。"""
+def check(s, lang: str, limit: int, name: str = "", own=None, team=None) -> str:
+    """一句 → 清洗后的成品；不合格抛 _Bad(原因)。
+    own = 这句说的那个人（`ai_numbers.Player`）：写到的击杀 / 死亡 / 助攻要和他自己的对上；
+    team = 全队那一句：按全队任一人 / 全队合计对。都不给 → 不核对数字。"""
     if not isinstance(s, str):
         raise _Bad("type")
     raw = AI._CTRL_RE.sub("", s).strip()
@@ -190,8 +197,12 @@ def check(s, lang: str, limit: int, name: str = "") -> str:
         raise _Bad("length")
     if VS.has_score_words(out):
         raise _Bad("score_words")
-    if any(w in out for w in AI._BLOCK_ZH + _BLOCK_ZH_EXTRA) or AI._BLOCK_EN.search(out) or _BLOCK_EN_EXTRA.search(out):
+    if ai_blocklist.hit(out):
         raise _Bad("tone")
+    if own is not None and ai_numbers.check(out, lang, [], own=own):
+        raise _Bad("numbers")
+    if team is not None and ai_numbers.check(out, lang, team):
+        raise _Bad("numbers")
     if AI.ai_ese(out):
         raise _Bad("ai_ese")
     cjk = len(_CJK_RE.findall(out))
@@ -200,13 +211,13 @@ def check(s, lang: str, limit: int, name: str = "") -> str:
     return out
 
 
-def pair(obj, limit: dict, profile: str, name: str = "", tone: str = "") -> dict:
+def pair(obj, limit: dict, profile: str, name: str = "", tone: str = "", own=None, team=None) -> dict:
     """{"zh", "en"} 两句都合格才要（两种语言说的是同一句）；模式规矩按两句一起查（和句子池同一套 `mode_ok`）。
     tone = 这个人的语气：夸 / 毒舌不许转折（三明治）；英文不许句尾补一个单词评语（`ai_voice.bad_shape`）；
     不许搬提示词里写法对照的好句（两组都查，搬半句也算：`ai_voice.copied`）。"""
     if not isinstance(obj, dict):
         raise _Bad("shape")
-    got = {lg: check(obj.get(lg), lg, limit[lg], name) for lg in ("zh", "en")}
+    got = {lg: check(obj.get(lg), lg, limit[lg], name, own=own, team=team) for lg in ("zh", "en")}
     for lg in ("zh", "en"):
         why = AI.bad_shape(got[lg], lg, tone)
         if why:
@@ -360,10 +371,11 @@ def _apply(rep, g: dict, usage, timeout: float) -> str:
         _note(rep, "fallback:" + e.detail, 0)
         return "fallback:" + e.detail
     by_key = {p.key: p for p in ps}
+    stats = {row["key"]: stat_player(by_key[row["key"]], row) for row in rows}
     good, bad, seen = {}, {}, set()
     for row in rows:
         try:
-            got = pair(d.get(row["id"]), LEN, prof, row["name"], row["tone"])
+            got = pair(d.get(row["id"]), LEN, prof, row["name"], row["tone"], own=stats[row["key"]])
         except _Bad as e:
             bad[row["id"]] = str(e)
             continue
@@ -386,7 +398,7 @@ def _apply(rep, g: dict, usage, timeout: float) -> str:
     team_ok = False
     if team:
         try:
-            got = pair(d.get("team"), TEAM_LEN, prof)
+            got = pair(d.get("team"), TEAM_LEN, prof, team=list(stats.values()))
             tc = rep.team_comment
             old = tc.get("id")
             tc.update(zh=got["zh"], en=got["en"], id="", by="ai")

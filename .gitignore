@@ -38,3 +38,6 @@ relay/.wrangler/
 node_modules/
 .DS_Store
 /update_pending.json
+
+# AI 文案评测：真跑的音频不进仓库（records / summary 可以挑着提交成回放）
+evals/ai_text/runs/*/audio/

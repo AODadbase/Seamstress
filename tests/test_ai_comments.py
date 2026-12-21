@@ -735,8 +735,9 @@ def test_sandwich_falls_back_for_that_player(ds, usage):
 
 
 # 都不搬写法对照里的好句（ai_voice.copied 连半句都查）
-VARIED = [("对面砍了一整局，没砍动", "They kept swinging. Nothing broke."), ("十个头的辅助，谁在打C", "Ten kills. On support."),
-          ("睡得挺香，全程没醒", "Slept through the whole thing."), ("八次倒地，在给对面加血吧", "Eight deaths. Healing them?"),
+# 没有数字：数字要和这局的数据对得上（ai_numbers），固定的句子写不了数
+VARIED = [("对面砍了一整局，没砍动", "They kept swinging. Nothing broke."), ("辅助的头比C还多，谁在打C", "Support out-killed the carry."),
+          ("睡得挺香，全程没醒", "Slept through the whole thing."), ("倒地倒到对面心疼，在给对面加血吧", "Kept dying. Healing them?"),
           ("单机模式开得挺久", "Single-player mode, apparently.")]
 
 
@@ -755,7 +756,7 @@ def test_batch_second_question_falls_back(ds, usage):
     ps = C.eligible(rep)
     before = pool_of(rep)
     lines = list(VARIED)
-    lines[1] = ("十个头的辅助，谁才是C？", "Ten kills on support. Who's C?")
+    lines[1] = ("辅助的头比C还多，谁才是C？", "More kills than the carry. Who's C?")
     ds.reply = _reply(rep, lines)                                                  # p2 和 p4 都是问句（「吧」结尾也算）
     assert AC.apply(rep, gen(), usage) == "partial"
     assert rep.comments["zh"][ps[1].key] == lines[1][0]
@@ -779,7 +780,7 @@ def test_batch_same_start_more_than_half_falls_back(ds, usage):
     rep = rift(3)
     ps = C.eligible(rep)
     before = pool_of(rep)
-    lines = [("石头人零死，敲不动", "Rock never cracked."), ("石头人十个助攻", "Ten assists on the rock."),
+    lines = [("石头人敲不动，铁打的", "Rock never cracked."), ("石头人哪都有助攻", "Assists everywhere on the rock."),
              ("石头人哪都有", "Rock was everywhere."), ("单机模式开得挺久", "Single-player mode."), ("零个头，八次灰屏", "Grey screen all game.")]
     ds.reply = _reply(rep, lines)
     assert AC.apply(rep, gen(), usage) == "partial"
@@ -883,3 +884,25 @@ def test_same_slang_in_more_than_two_lines_falls_back():
     assert AC.batch(en3, 3) == {"c": "batch_slang"}
     two = {"a": {"zh": "女警白给。", "en": "x"}, "b": {"zh": "球女白给。", "en": "y"}, "c": {"zh": "瞎子送温暖。", "en": "z"}}
     assert AC.batch(two, 3) == {}                                                  # 两句以内照用
+
+
+# ================================================================ 数字核对（ai_numbers）
+def test_wrong_numbers_fall_back_and_right_numbers_pass(ds, usage):
+    rep = rift(3)
+    ps = C.eligible(rep)
+    before = pool_of(rep)
+    lines = list(VARIED)
+    p0 = ps[0]
+    lines[0] = (f"{p0.deaths + 3}次倒地，对面都记住你了", f"{p0.deaths + 3} deaths. They know you now.")   # 死亡数写错
+    lines[2] = (f"拿了{ps[2].kills}个头，睡醒了", f"{ps[2].kills} kills. Woke up.")                      # 写对了
+    ds.reply = _reply(rep, lines)
+    assert AC.apply(rep, gen(), usage) == "partial"
+    assert rep.comments["zh"][p0.key] == before["zh"][p0.key]
+    assert rep.comments["zh"][ps[2].key] == lines[2][0]
+
+
+def test_numbers_in_player_names_are_not_counted():
+    from seamstress import ai_numbers as N
+    me = N.player(["Uzi777", "卡莎"], 4, 2, 6)
+    assert N.check("Uzi777 四个头，稳", "zh", [], own=me) == []
+    assert N.check("Uzi777 五个头，稳", "zh", [], own=me)

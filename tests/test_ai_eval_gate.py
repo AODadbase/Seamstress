@@ -1,0 +1,33 @@
+"""门禁：改了 AI 文案的提示词或者换了模型，必须重跑评测（PM RULING-ai-eval §6.4）。
+
+`tools/ai_eval.py fingerprint` 算的是提示词模板、示范、黑名单、拼提示词的函数源码、模型和参数的指纹。
+evals/ai_text/BASELINE.json 记的指纹和现在的对不上 → 这里红。怎么变绿：
+- 有密钥：跑 live（GitHub 上的 AI eval workflow，或者本机 `python tools/ai_eval.py live`），过线后 `baseline RUN`；
+- 缺密钥（只有这一种情况）：PM 在 PR 里写明豁免，`python tools/ai_eval.py waive --by PM --reason "…"`。
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from tools import ai_eval as E  # noqa: E402
+
+
+def test_prompt_changes_were_evaluated():
+    with open(E.BASELINE, encoding="utf-8") as f:
+        base = json.load(f)
+    fp = E.fingerprint()
+    assert base.get("fingerprint") == fp, (
+        f"AI 文案的提示词或模型参数变了（指纹 {base.get('fingerprint')} → {fp}），要重跑评测："
+        "python tools/ai_eval.py live，过线后 python tools/ai_eval.py baseline <这次跑的目录>；"
+        "缺密钥时由 PM 豁免：python tools/ai_eval.py waive --by PM --reason \"…\"")
+    assert base.get("status") in ("passed", "waived"), base.get("status")
+    if base["status"] == "waived":
+        w = base.get("waiver") or {}
+        assert w.get("by") and "密钥" in str(w.get("reason", "")), "只有缺密钥可以豁免"
+    else:
+        assert not base.get("gate_failures")
