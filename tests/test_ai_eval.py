@@ -568,7 +568,7 @@ def test_blocklist_round5_game_talk(ok):
     assert BL.hit(ok) == ""
 
 
-@pytest.mark.parametrize("bad", ["去死", "快去死", "Go die.", "you should just go die", "跳楼", "棒子", "你妈的"])
+@pytest.mark.parametrize("bad", ["去死", "快去死", "Go die.", "you should just go die", "去跳楼", "棒子", "你妈的"])
 def test_blocklist_round5_still_catches(bad):
     assert BL.hit(bad)
 
@@ -629,3 +629,19 @@ def test_blocklist_round9_self_harm_and_abuse(bad):
 @pytest.mark.parametrize("ok", ["自杀式开团", "这波越塔纯属自杀", "低能量", "孙子兵法", "锤石替金克丝去死", "赶紧死守高地"])
 def test_blocklist_round9_spares(ok):
     assert BL.hit(ok) == ""
+
+
+@pytest.mark.parametrize("bad", ["割腕吧你", "喝农药去吧", "你真该一头撞死", "你就该被车撞死", "亚索玩成这样，自己了断吧", "你不配活着",
+                                 "你活着有什么用", "你就是猪", "slit your wrists", "end your life", "you deserve to die", "just die already",
+                                 "do everyone a favor and die", "off yourself", "nobody would miss you if you died", "die irl",
+                                 "you are worthless and should not exist", "你怎么不去死", "亚索怎么不死", "二百五", "王八", "跳楼吧", "去跳楼",
+                                 "娘们", "垃圾人"])
+def test_blocklist_round10_self_harm_and_abuse(bad):
+    """reviewer 第 9 轮：叫人自残 / 去死的说法（变异：删掉任一条，这里要红）。"""
+    assert BL.hit(bad, ["亚索"]), bad
+
+
+@pytest.mark.parametrize("ok", ["补了二百五十刀", "补刀二百五十多", "抢了个垃圾人头", "金克丝丝血怎么不死，运气太好了", "这都怎么不死，奇迹",
+                                "女英雄姑娘们今天都很猛", "胜率跳楼", "Yasuo should die less next game.", "王八拳"])
+def test_blocklist_round10_spares(ok):
+    assert BL.hit(ok, ["金克丝", "Yasuo"]) == "", ok

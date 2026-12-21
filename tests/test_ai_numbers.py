@@ -636,3 +636,21 @@ def test_round9_voice_partial_and_nearest(t, lg):
 
 def test_round9_more_direct_forms():
     assert N.check("亚索死了整整十次。", "zh", T9) and N.check("亚索打出了3-10-5的数据。", "zh", T9)
+
+
+# ---------------------------------------------------------------- 第 10 轮：reviewer 9
+PL10 = [P(["盲僧", "Lee Sin"], 4, 6, 15), P(["金克丝", "Jinx"], 15, 2, 6), P(["亚索", "Yasuo"], 3, 9, 5)]
+
+
+@pytest.mark.parametrize("t,lg", [("盲僧的 KDA 是 6/5/10。", "zh"), ("盲僧的KDA是6/5/10。", "zh"), ("Jinx finished the game 14/2/6.", "en"),
+                                  ("Jinx finished the game with 14 kills.", "en"), ("Yasuo died five times.", "en"),
+                                  ("Jinx ended the game 14/2/6.", "en"), ("Lee Sin ended up with 7 kills.", "en")])
+def test_round10_named_forms_blocked(t, lg):
+    assert N.check(t, lg, PL10), t
+
+
+@pytest.mark.parametrize("t,lg", [("盲僧的 KDA 是 4/6/15。", "zh"), ("Jinx finished the game with 15 kills.", "en"),
+                                  ("Yasuo died five times to Lee Sin.", "en"), ("Yasuo died twice to Jinx.", "en")])
+def test_round10_correct_or_partial_pass(t, lg):
+    """「died N times to X」是死在某人手上的那一部分（变异：删掉 _TAIL_PARTIAL 英文的 to，这里要红）。"""
+    assert N.check(t, lg, PL10) == [], t
