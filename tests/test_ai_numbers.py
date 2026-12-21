@@ -1041,3 +1041,9 @@ def test_round29_rest_total_kda_and_else(t):
 def test_round29_rest_mismatch_still_named(t):
     """没有 else 时不再多减一个人：对不上就按 Jinx 核对。"""
     assert N.check(t, "en", T9), t
+
+
+@pytest.mark.parametrize("t", ["Everyone else but Jinx had 3 kills.", "Everyone else but Jinx died 11 times."])
+def test_round29_else_only_subtracts_people_seen(t):
+    """else 只能再减本人或前面说到的人，不能是没出现过的队友，也不能把 Jinx 减两次（变异：seen 改成所有队友 / 去掉 p is not who，这里要红）。"""
+    assert N.check(t, "en", T9), t
