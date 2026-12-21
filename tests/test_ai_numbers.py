@@ -289,6 +289,7 @@ def test_bei_only_flips_with_a_take_verb():
     assert N.check("盲僧被对面拿了四个头。", "zh", sq) == []
     assert N.check("盲僧被对面拿了五个头。", "zh", sq)
     assert N.check("全队三十一个头，对面就拿了十五个。", "zh", sq) == []      # 对面拿了 = 我们全队死了 2+4+9
+    assert N.check("对面就拿了十五个。", "zh", sq) == []                      # 没有「全队」也翻（变异：翻转去掉「对面」，这里要红）
 
 
 def test_upper_bound_phrases_are_skipped():
@@ -315,3 +316,113 @@ def test_a_second_name_after_the_number_blocks_attribution():
     """「盲僧把十三个助攻让给锤石」：前后都点了人，归不准 → 对全队（锤石 13 助攻）（变异：去掉 not after，这里要红）。"""
     assert N.check("盲僧把十三个助攻让给锤石。", "zh", LINE) == []
     assert N.check("盲僧拿了十三个助攻。", "zh", LINE)
+
+
+# ---------------------------------------------------------------- 第 3 轮 reviewer / 盲测
+def test_english_comparison_after_the_stat_word_is_skipped():
+    """"two kills short of"：数后面跟比较词 → 不核对（变异：去掉 _SKIP_AFTER_EN 的第二处，这里要红）。"""
+    assert N.check("Jinx finished two kills short of a record.", "en", LINE) == []
+    assert N.check("Jinx finished with two kills.", "en", LINE)
+
+
+def test_takedowns_and_involvement_are_not_kills():
+    """takedowns = 击杀 + 助攻；"involved in / assisted on / set up N kills" 是参与数；"our N kills" 是全队。"""
+    for t in ("Jinx had 12 kills and 8 assists for 20 takedowns.", "Lee Sin was involved in 8 kills.",
+              "Thresh assisted on 13 kills.", "Thresh set up 14 kills.", "Thresh had one of our 22 kills."):
+        assert N.check(t.replace("Lee Sin", "盲僧").replace("Thresh", "锤石").replace("Jinx", "金克丝"), "en", LINE) == [], t
+    assert N.check("金克丝 had 20 kills.", "en", LINE)
+
+
+def test_zh_multikill_word_in_a_kda_line_is_checked():
+    """「一杀两死」「五杀零死」：后面紧跟 N 死 / N 助攻 → 是战绩，按击杀核对；单独的「五杀」还是连杀名，不核对。"""
+    assert N.check("盲僧六杀四死，金克丝十二杀两死。", "zh", LINE) == []
+    assert N.check("盲僧五杀四死。", "zh", LINE)
+    assert N.check("亚索三杀九死四助攻。", "zh", LINE) == []
+    assert N.check("亚索一杀九死。", "zh", LINE)
+    assert N.check("亚索五杀了。", "zh", LINE) == [] and N.check("金克丝拿了五杀。", "zh", LINE) == []
+
+
+def test_zh_differences_and_carried_sums_are_not_checked():
+    """「多死一次」是差值；「加起来……，N 次阵亡」后一个小句接着说合计；「二十个头还多一个」是凑数说法。"""
+    assert N.check("金克丝两次阵亡，锤石多死三次。", "zh", LINE) == []
+    assert N.check("锤石和亚索加起来四个人头，十四次阵亡。", "zh", LINE) == []
+    assert N.check("锤石和亚索加起来四个人头，盲僧十四次阵亡。", "zh", LINE)      # 换了人：照常核对
+    assert N.check("金克丝拿了十个头还多两个。", "zh", LINE) == []
+
+
+# ---------------------------------------------------------------- 第 4 轮 reviewer：自然写法的误杀
+def test_round4_natural_phrasings_are_not_false_kills():
+    sq = [P(["亚索", "Yasuo"], 7, 10, 3), P(["盲僧", "Lee Sin"], 2, 4, 9), P(["锤石", "Thresh"], 1, 5, 14),
+          P(["金克丝", "Jinx"], 12, 2, 8), P(["墨菲特", "Malphite"], 5, 2, 3)]
+    for t in ("亚索死了一次又一次，一共十次。", "盲僧倒了一次又一次。", "对面拿了亚索十个头。", "对面拿了你四个头。",
+              "下路拿了三个塔。", "锤石拿了两个大龙。", "金克丝捡了两个兵线。", "十个头全送给对面了。", "七死八活的亚索。"):
+        assert N.check(t, "zh", sq) == [], t
+    for t in ("Yasuo fed 10 kills.", "Yasuo gave up ten kills.", "Yasuo handed the enemy 10 kills.", "Yasuo donated ten kills.",
+              "Jinx went 2 for 2 on flashes."):
+        assert N.check(t, "en", sq) == [], t
+    # 照样拦：数对不上
+    assert N.check("对面拿了亚索七个头。", "zh", sq) and N.check("Yasuo fed 7 kills.", "en", sq)
+    assert N.check("金克丝拿了十三个人头。", "zh", sq)
+
+
+def test_short_ascii_names_are_masked_as_whole_words_only():
+    """玩家叫 Al / Ab / Nearly：遮名字不能把 almost / about / nearly 一起遮掉；名字后面紧跟数字照样遮（Uzi7779个头）。"""
+    sq = [P(["Al", "Sett"], 9, 3, 4), P(["Ab", "Jinx"], 12, 2, 8), P(["Uzi777", "Vayne"], 9, 1, 1)]
+    for t in ("Sett had almost twenty kills.", "Jinx had about twenty kills.", "Al had almost no deaths, just three."):
+        assert N.check(t, "en", sq) == [], t
+    assert N.check("Uzi7779个头，最后还是输了。", "zh", sq) == []
+    assert N.check("Uzi7778个头，最后还是输了。", "zh", sq)
+
+
+def test_natural_sentence_fuzz_false_kill_rate():
+    """自然句式随机造句（句子里的数都对）：误杀 ≤ 0.5%（PM 硬线 2%）。句式来自第 4 轮 reviewer 的生成器。"""
+    import random
+    rng = random.Random(4242)
+    dg = "零一二三四五六七八九"
+
+    def zn(n):
+        if rng.random() < 0.25:
+            return str(n)
+        if n < 10:
+            return "两" if n == 2 and rng.random() < .5 else dg[n]
+        t, u = divmod(n, 10)
+        return ("" if t == 1 else dg[t]) + "十" + ("" if u == 0 else dg[u])
+    ew = ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
+          "seventeen eighteen nineteen twenty").split()
+
+    def en(n):
+        return ew[n] if n <= 20 and rng.random() < .7 else str(n)
+    zhn = ["亚索", "盲僧", "锤石", "金克丝", "墨菲特", "瑟提", "娜美", "劫", "薇恩", "阿利斯塔", "牛头", "星妈", "伊泽瑞尔", "卡莎", "烬", "洛", "霞"]
+    enn = ["Yasuo", "Lee Sin", "Thresh", "Jinx", "Malphite", "Sett", "Nami", "Zed", "Vayne", "Alistar", "Ezreal", "Kai'Sa", "Jhin",
+           "Rakan", "Xayah", "Miss Fortune", "Twisted Fate"]
+    handles = ["Uzi777", "Faker", "Al", "Ov3r", "Bo", "Kim", "Doinb", "TheShy", "Rookie", "小明", "阿杰", "Ab", "Nearly", "Ar", "Fu", "Shi"]
+    zt = ["{n}这把{k}个头，{d}次阵亡。", "{n}{k}杀{d}死{a}助攻。", "{n}送了{d}个头。", "{n}死了{d}次。", "{n}一个人拿了{k}个头。",
+          "{n}被对面拿了{d}个头。", "{n} {k}/{d}/{a}。", "{n}，{k}个头，{a}个助攻。", "{n}{a}个助攻，全队最多。", "{n}拿了{k}个人头，死了{d}次。",
+          "{d}次白给的{n}。", "{n}{d}次阵亡，人都麻了。", "{n}的{k}个头全是抢的。", "{n}倒了{d}次。", "{n}助攻{a}个。", "{n}只死了{d}次。",
+          "{n}被杀了{d}次。", "{n}死了一次又一次，一共{d}次。", "{n}{k}个头，最后还是输了。", "{n}助攻拿了{a}个，跑断腿。", "对面拿了{n}{d}个头。",
+          "{n}{k}个头，{n2}{d2}次阵亡。", "{n}的十个手指头都在操作，{k}个头。", "{n}的大招救了三次人，{a}个助攻。",
+          "开局{n}就送了一血，最后{d}次阵亡。", "{n}拿了三个塔，{k}个头。", "{n}{d}个头都是送的。"]
+    et = ["{n} finished {k} and {d}.", "{n} fed {d} kills.", "{n} with {k} kills and {d} deaths.", "{n}'s {d} deaths hurt.",
+          "{d} deaths from {n}.", "{n} died {d} times.", "{n} racked up {a} assists.", "{n} picked up {k} kills.",
+          "{n}: {k} kills, {d} deaths.", "{n} went {k} and {d}.", "{n} had {a} assists and {k} kills.", "{n} gave up {d} kills.",
+          "{n} handed the enemy {d} kills.", "{n} {k}/{d}/{a}.", "Shoutout to {n}: {a} assists.", "{n} ended the game with {k} kills.",
+          "{n} had almost no deaths, just {d}.", "{n} got {k} kills, {n2} got {k2}.", "{n} died again and again, {d} times total.",
+          "{n} was everywhere: {a} assists.", "{n} carried with {k} kills.", "{n} had about as many deaths as kills: {d}."]
+    n_all = bad = 0
+    ex = []
+    for i in range(6000):
+        lg = "zh" if i % 2 else "en"
+        names = rng.sample(zhn if lg == "zh" else enn, 5)
+        calls = [rng.choice(handles) if rng.random() < .3 else nm for nm in names]
+        st = [(rng.randint(0, 20), rng.randint(1, 15), rng.randint(0, 20)) for _ in range(5)]
+        sq = [N.player((c, nm), *x) for c, nm, x in zip(calls, names, st)]
+        j, j2 = rng.sample(range(5), 2)
+        f = zn if lg == "zh" else en
+        k, d, a = st[j]
+        t = rng.choice(zt if lg == "zh" else et).format(n=rng.choice([calls[j], names[j]]), n2=names[j2], k=f(k), d=f(d), a=f(a),
+                                                       k2=f(st[j2][0]), d2=f(st[j2][1]))
+        n_all += 1
+        if N.check(t, lg, sq):
+            bad += 1
+            ex.append(t)
+    assert bad / n_all <= 0.005, (bad, ex[:10])

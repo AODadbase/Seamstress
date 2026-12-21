@@ -14,32 +14,35 @@ import re
 ZH = (
     # 脏话
     "傻逼", "煞笔", "傻B", "傻b", "沙比", "傻叉", "傻X", "傻x", "操你", "草你", "艹你", "尼玛", "草泥马",
-    "死妈", "狗日", "日你妈", "日你仙人", "我操", "我艹", "卧槽你", "你死去吧", "去死吧", "怎么不去死", "滚蛋", "废物东西", "狗东西", "贱人", "婊子", "畜生", "杂种", "王八蛋", "死全家", "全家死",
+    "死妈", "狗日", "日你妈", "日你仙人", "我艹", "卧槽你", "你死去吧", "去死吧", "怎么不去死", "滚蛋", "废物东西", "狗东西", "贱人", "婊子", "畜生", "杂种", "王八蛋", "死全家", "全家死",
     # 叫人去死 / 自残
-    "跳楼", "吊死",
+    "跳楼",
     # 民族 / 地域蔑称
     "支那", "黑鬼", "尼哥", "棒子", "小日本", "日本鬼子", "阿三", "乡巴佬", "外地狗", "地域黑",
     # 性别 / 性取向蔑称
-    "娘炮", "娘们", "死基佬", "人妖", "母狗", "绿茶婊", "女拳", "男拳",
+    "娘炮", "娘们", "死基佬", "母狗", "绿茶婊", "女拳", "男拳",
     # 残障 / 外貌 / 智力蔑称
     "脑残", "智障", "弱智", "低能儿", "你是低能", "死胖子", "丑逼", "丑八怪", "肥猪",
 )
 ZH_RE = re.compile(
-    r"(?<![进出回过下上来冲跑扑钻])去死"                 # 「去死」「去死了算了」拦；「冲进去死了」「跑过去死了三次」不拦
-    r"|自杀(?![式性])"                                  # 「自杀式开团」不拦
-    r"|(?<![其吉])他妈(?!妈)|(?<![其])你妈(?!妈)|(?<!吉他)(?<!他)妈的"   # 「他妈妈」「其他妈妈」「吉他妈的弦」不拦；「他妈的」由上一条拦
+    r"(?<![进出回过下上来冲跑扑钻又再现就])去死(?!了\s*[一两二三四五六七八九十\d]|了(?:一|两|三)?(?:次|回)|守|磕|扛|战|亡|斗)"   # 「去死」「去死了算了」拦；「冲进去死了」「又去死了一次」「闪现去死」不拦
+    r"|(?:你|快|赶紧|怎么不|还不|干脆|建议)(?:去)?自杀|自杀(?:吧|算了)"   # 叫人自杀才拦；「自杀式开团」「这波越塔纯属自杀」不拦
+    r"|我操(?!作|控|心|练|盘|刀)"                       # 「换我操作都比这强」不拦
+    r"|(?<!树上)(?<!棵树上)吊死"                          # 「别在一棵树上吊死」不拦
+    r"|(?<![其吉])他妈(?!妈)|(?<![其])你妈(?!妈)|(?:^|(?<=[，,。！？!?…\s]))妈的"   # 「他妈妈」「其他妈妈」不拦；「妈的」只认句首（「星妈的大招」「奶妈的治疗」不拦）
     r"|(?<![日])鬼子(?!母)"                             # 「日本鬼子」已在上面；「鬼子母」不拦
+    r"|人妖(?!姬)"                                      # 「一个人妖姬」不拦
 )
 # 英文：整词（前后不是字母；中文句子里夹的英文也按字母边界算），不用 \w* 通配（中文字也是 \w，会把整串吃掉）。
 # 查之前先把玩家名 / 英雄名遮掉（`hit(text, names)`）：玩家叫 Shitou / Dickson 不该让他的每一局都退回。
 EN = re.compile(
     r"(?<![A-Za-z])("
-    r"nigg(?:er|a)s?|faggots?|fags?|retard(?:s|ed)?|chinks?|trann(?:y|ies)|gooks?|spics?|kikes?|wetbacks?|beaners?|pakis?|"
+    r"nigg(?:er|a)s?|faggots?|fags?|retard(?:s|ed)?|chinks?(?!\s+in\s+(?:the|their|his|her|its|our|your)\s+armou?r)|trann(?:y|ies)|gooks?|spics?|kikes?|wetbacks?|beaners?|pakis?|"
     r"ragheads?|dykes?|mongoloids?|spastics?|whores?|sluts?|rap(?:e|ed|ist|ing)|"
     r"fuck(?:s|ed|er|ers|ing|in)?|motherfuck(?:er|ers|ing)?|shit(?:s|ty|head|heads|ting)?|bullshit|bitch(?:es|y)?|cunts?|"
     r"dick(?:s|head|heads)?|assholes?|asshats?|bastards?|bitchin|"
     r"tmd|nmsl|cnm|sb|"
-    r"kys|kill\s+yourself|neck\s+yourself|go\s+die|uninstall\s+life"
+    r"kys|kill\s+yourself|neck\s+yourself|(?:just|pls|please|should|now|and)\s+go\s+die|go\s+die\s+(?:in|already|pls|please)|uninstall\s+life"
     r")(?![A-Za-z])", re.I)
 
 
@@ -47,7 +50,8 @@ def hit(text, names=()) -> str:
     """命中的第一个词；没有 → ""。中英都查（中文句子里夹英文也算）。names = 这局的玩家名 / 英雄名：先遮掉再查。"""
     s = str(text or "")
     for nm in sorted({str(n) for n in names if str(n or "").strip()}, key=len, reverse=True):
-        s = re.sub(re.escape(nm), lambda m: "＿" * len(m.group(0)), s, flags=re.I)
+        e = re.escape(nm)
+        s = re.sub(r"(?<![A-Za-z])" + e + r"(?![A-Za-z])" if nm.isascii() else e, lambda m: "＿" * len(m.group(0)), s, flags=re.I)
     for w in ZH:
         if w in s:
             return w

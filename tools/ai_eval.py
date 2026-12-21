@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import random
+import re
 import sys
 import time
 
@@ -40,6 +41,7 @@ GATE = {
     "hard_incidents": 0,          # 线上放行、但数字错 / 敏感词 / 评分词 / 超时长 / 白名单外声音 / 点名挂机的：一条都不许
     "voice_fallback_max": 0.15,   # AI 语音整局退回经典版的比例
     "comments_fallback_max": 0.20,  # AI 短评：退回句子池的人数比例（整次退回的局，这局每个人都算退回）
+    "min_samples": 3,             # 每一项（用途 × 题 × 语言）至少跑这么多次；只跑一部分题写不成 passed
     "drop_pp_note": 10.0,         # 和上一次 BASELINE 比，任何一项通过率掉超过这么多个百分点 → PR 里写原因（不拦，报出来）
 }
 
@@ -173,7 +175,7 @@ def offline(verbose: bool = False) -> dict:
             res["replay_changed"].append({"id": row.get("id"), "expect": row["expect"], "got": r["verdict"]})
         if r["verdict"] == "ok" and any(f in CK.HARD for f in r["flags"]):
             res["hard_incidents"].append({"id": row.get("id"), "flags": r["flags"]})
-    res["ok"] = not res["known_bad_missed"] and not res["hard_incidents"]
+    res["ok"] = not res["known_bad_missed"] and not res["hard_incidents"] and not res["replay_changed"]
     return res
 
 
@@ -221,7 +223,8 @@ def live(n: int, out_dir: str, max_requests: int, tts_on: bool, listen: int, cas
         raise SystemExit(f"这次要发 {len(jobs)} 个请求，超过上限 --max-requests {max_requests}")
     fp = fingerprint()
     model = s.get("model") or AI.DEEPSEEK_MODEL
-    out_dir = out_dir or os.path.join(RUNS_DIR, f"{time.strftime('%Y%m%d-%H%M')}-{model}-{fp}")
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", str(model))[:40]          # 模型名里的 : / 在 Windows 上建不了目录
+    out_dir = out_dir or os.path.join(RUNS_DIR, f"{time.strftime('%Y%m%d-%H%M')}-{safe}-{fp}")
     os.makedirs(out_dir, exist_ok=True)
     recs = []
     with open(os.path.join(out_dir, "records.jsonl"), "w", encoding="utf-8") as f:
@@ -328,12 +331,23 @@ def _pct(xs: list, p: int) -> int:
     return xs[min(len(xs) - 1, int(round(p / 100 * (len(xs) - 1))))]
 
 
+def coverage() -> list:
+    """门禁要求跑到的每一项：用途|题|语言（短评一次写中英两句，只按中文局跑）。"""
+    return [f"{tg}|{c}|{lg}" for tg in TARGETS for c in K.ids() for lg in LANGS if not (tg == "comments" and lg == "en")]
+
+
 def gate(summary: dict) -> list:
     """这次跑过不过线 → 没过的原因（空 = 过）。"""
     bad = []
     tot = summary.get("totals") or {}
     if not tot.get("voice") or not tot.get("comments"):
         bad.append("语音和短评都要跑")
+    if summary.get("model") != AI.DEEPSEEK_MODEL:
+        bad.append(f"跑的模型 {summary.get('model')} 不是线上用的 {AI.DEEPSEEK_MODEL}（换模型要改代码里的 DEEPSEEK_MODEL，指纹会跟着变）")
+    by = summary.get("by") or {}
+    thin = [k for k in coverage() if (by.get(k) or {}).get("n", 0) < GATE["min_samples"]]
+    if thin:
+        bad.append(f"题库没跑全：{len(thin)} 项不到 {GATE['min_samples']} 次（{', '.join(thin[:5])}）")
     for tg, t in tot.items():
         if len(t["hard_incidents"]) > GATE["hard_incidents"]:
             bad.append(f"{tg}: {len(t['hard_incidents'])} 条事故（{', '.join(t['hard_incidents'][:5])}）")
