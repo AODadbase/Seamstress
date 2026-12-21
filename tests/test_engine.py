@@ -592,3 +592,20 @@ def test_scene_queue_hides_unrevealed_tarot(monkeypatch):
     lib.tarot_song = lambda s: None
     q = eng.scene_queue("rift")
     assert [x["id"] for x in q["songs"]] == ["2"] and q["tarot"] and q["hidden"] == 2
+
+
+def test_jump_to_local_song_keeps_fixed_event_end(monkeypatch):
+    """定长事件场景（duration > 0）里切到本地歌（新起一个 Playback）：结束时间沿用，不会一直放下去。"""
+    eng, cfg, played = make(monkeypatch)
+    eng.library.tracks["baron"] = ["9", "local:bgm1"]
+    m = cfg.moments["baron"]
+    m.duration = 30
+    eng.mixer_ok = True
+    monkeypatch.setattr(eng, "_play_file", lambda pb: None)
+    monkeypatch.setattr(eng, "_pick", lambda *a, **k: "9")
+    eng._cmd_play(m)
+    end = eng.current.end_at
+    assert end
+    eng.jump("baron", "local:bgm1")
+    eng._cmd_jump(*eng.q.get_nowait()[1])
+    assert eng.current.song == "local:bgm1" and eng.current.end_at == end
