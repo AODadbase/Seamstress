@@ -432,16 +432,27 @@ def test_hero_row_check_error_counts_as_hero(monkeypatch):
 ZALGO = "g\u0316\u0317\u0318\u0319\u031c\u031d\u031e\u031f\u0320\u0324\u0325\u0326\u0329\u032a\u032b"
 
 
-def test_cm_drop_gives_up_logs_once_per_card(caplog):
-    """行装饰让到 2u 还碰字（短评是一串下加符：字在它下面）：原地不动，图照出，记一条 info——每张卡只记一次，不刷屏
-    （审查建议第 4 条）。"""
+def test_cm_drop_gives_up_logs_once_per_card(caplog, monkeypatch):
+    """行装饰让到 2u 还碰字：原地不动，图照出，记一条 info——每张卡只记一次，不刷屏（审查建议第 4 条）。
+    「让到底还碰」靠把这一行的字墨迹换成整块（哪里都是字）造出来，不靠某种字体画下加符的样子：下加符在 macOS / Windows
+    的系统字体里画得不一样，原来用 ZALGO 短评造的这条在那两个平台上一次都没让到底（PR 120 CI）。"""
     import logging
+    from PIL import Image
     import hof_adversarial as A
     RD.ENABLED = True
-    c = A.case(["hf_twin_souls"] * 5, "win", "en", mutate=_comments([ZALGO * 6]))
+    calls = []
+    real = core.cm_drop
+
+    def spy(*a, **k):
+        calls.append(1)
+        return real(*a, **k)
+    monkeypatch.setattr(core, "cm_drop", spy)                  # 三个钻石都按 core.cm_drop 调
+    monkeypatch.setattr(core, "row_ink", lambda cv, slot, px: Image.new("L", (px[2] - px[0], px[3] - px[1]), 255))
+    c = A.case(["hf_twin_souls"] * 5, "win", "en", mutate=_comments(["x"]))
     with caplog.at_level(logging.INFO, logger="seamstress.report_diamond.core"):
         png, _info = F.render(c)
     assert png
+    assert len(calls) >= 2, calls                               # 一张卡里不止一处会让：「只记一次」才有意义
     gave_up = [r for r in caplog.records if "仍离这一行的字不到" in r.getMessage()]
     assert len(gave_up) == 1, [r.getMessage() for r in gave_up]
 
