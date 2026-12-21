@@ -377,13 +377,17 @@ _SOLO_SUM = {"zh": re.compile(r"一共|总共|合计|全场|整局"), "en": re.c
 _GROUP_EXCL = {"zh": r"(?:大家|其他人|其余人|其他几个人?|别人|队友们?|剩下的人|剩下几个人?|我们几个|我们四个人?|咱们几个|所有人)\s*(?:除了|除开|除去|除|不算|不计|去掉|刨去|刨掉|扣掉|扣除|撇开|抛开)",
                "en": r"(?:everyone(?:\s+else)?|everybody(?:\s+else)?|all(?:\s+of\s+us)?|anyone|the\s+rest\s+of\s+(?:us|the\s+team)|the\s+(?:two|three|four|\d)\s+of\s+us|the\s+others|our\s+(?:team|side))\s+"
                      r"(?:except(?:\s+for)?|besides|minus|excluding|apart\s+from|aside\s+from|other\s+than|not\s+counting|discounting|not\s+including)"}
-# but 也可能是「但是」（「Thresh shielded the others but Jinx died 9 times」）。反过来判断：一群人前面紧挨着动词 / 介词
-# （一群人是宾语）时 but 是「但是」；一群人前面是句首、标点、引号括号、副词 / 连词（「So everyone but Jinx had 12 kills」）时 but 是「除了」
+# but 也可能是「但是」（「Thresh shielded the others but Jinx died 9 times」）。默认当「除了」（宁可少拦，不误杀合计）；
+# 只有一群人前面紧挨着动词 / 介词 / 所有格（一群人是宾语：「shielded the others but」「gave it our all but」）时 but 才是「但是」
 _GROUP_BUT_EN = re.compile(r"(?:everyone(?:\s+else)?|everybody(?:\s+else)?|all(?:\s+of\s+us)?|anyone|the\s+rest\s+of\s+(?:us|the\s+team)|"
                            r"the\s+(?:two|three|four|\d)\s+of\s+us|the\s+others|our\s+(?:team|side))\s+but\s*$", re.I)
-_LEAD_WORD_EN = re.compile(r"(?:so|then|honestly|basically|overall|sadly|yet|still|well|now|and|but|or|really|actually|literally|though|plus|"
-                           r"because|since|while|when|if|although|okay|ok|look|also|meanwhile|again|still|somehow|luckily|unfortunately|"
-                           r"thankfully|frankly|clearly|obviously|eventually|finally|ultimately|surprisingly|in\s+the\s+end|by\s+the\s+end|in\s+fact)$", re.I)
+_OBJ_WORD_EN = re.compile(r"[a-z]+ed|"                                            # shielded / carried / outfarmed / trusted
+                          r"for|with|to|from|over|past|than|of|behind|around|beside|like|into|onto|at|"
+                          r"our|your|their|his|her|its|us|them|me|him|it|"
+                          r"beat|fed|led|held|kept|left|won|saw|hit|caught|took|got|made|let|put|sent|brought|taught|found|met|ran|"
+                          r"outran|outfought|outdid|outscaled|outplayed|outfarmed|outtraded|"
+                          r"carry|carries|protect|protects|shield|shields|save|saves|peel|peels|cover|covers|help|helps|feed|feeds|"
+                          r"outscale|outscales|outfarm|outfarms|outplay|outplays|beats|gank|ganks|trust|trusts|leave|leaves|tank|tanks", re.I)
 _OBJ_BEFORE_AND = re.compile(r"(?:＿+|\b(?:me|him|her|them|us|you))\s*$", re.I)
 
 
@@ -397,8 +401,13 @@ def _helped(pre: str, lg: str) -> bool:
     if not m:
         return False
     before = pre[:m.start()].rstrip()
-    if not before or before[-1] in ",.;:!?\"'“”‘’(（[—-":
-        return True
+    w = re.search(r"[A-Za-z]+$", before)
+    lead = w and not before[:w.start()].strip(" \"'“‘(（") or w and before[:w.start()].rstrip()[-1:] in ",.;:!?"
+    if w and not lead and _OBJ_WORD_EN.fullmatch(w.group(0)):
+        return False                                   # 「shielded the others but」：一群人是宾语，but 是「但是」
+    if w and w.group(0).lower() in ("and", "or", "plus") and _OBJ_BEFORE_AND.search(before[:w.start()]):
+        return False                                   # 「shielded Jinx and the others but」
+    return True
     w = re.search(r"(?:in\s+the\s+end|by\s+the\s+end|in\s+fact|[A-Za-z]+)$", before, re.I)
     if not w or not _LEAD_WORD_EN.fullmatch(w.group(0)):
         return False                                   # 「shielded the others but」：一群人是宾语，but 是「但是」

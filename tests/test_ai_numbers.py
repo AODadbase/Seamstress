@@ -995,3 +995,19 @@ def test_round26_group_as_object_but_is_conjunction(t):
 
 def test_round26_leaving_name_out_is_exclusion():
     assert N.check("Leaving Jinx out, we had 4 kills in total.", "en", T9, whole_team=True) == []
+
+
+@pytest.mark.parametrize("lead", ["Today", "This game", "Of course", "Yeah", "Wow", "Interestingly", "Apparently", "All in all", "Anyway",
+                                  "Pretty much", "GG", "It's crazy that", "Notice how", "I think", "The stats show", "Remember",
+                                  "Jinx carried as", "Like", "Fun fact:", "We"])
+def test_round27_group_but_default_is_exclusion(lead):
+    """一群人 + but 默认是「除了」，不靠句首词表（第 26 轮 910 句模板误杀 305）。"""
+    t = f"{lead} {'all' if lead == 'We' else 'everyone'} but Jinx had 12 kills in total."
+    assert N.check(t, "en", T9) == [], t
+
+
+@pytest.mark.parametrize("t", ["Thresh shielded him and the others but Yasuo died 7 times.", "Thresh never shielded Jinx or the others but Yasuo died 7 times.",
+                               "Thresh protected Jinx plus everyone else but Yasuo died 7 times.", "Thresh peeled for everyone but Yasuo died 7 times.",
+                               "Thresh carried us all but Yasuo died 7 times.", "Thresh gave it everything but Yasuo died 7 times."])
+def test_round27_group_as_object_still_named(t):
+    assert N.check(t, "en", T9), t
