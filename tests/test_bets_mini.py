@@ -304,6 +304,31 @@ def test_borrow_confirm_rejects_wrong_or_stale_tokens(monkeypatch, duo, tmp_path
     m.hide()
 
 
+def test_borrow_confirm_rejects_a_different_amount(monkeypatch, duo, tmp_path):
+    """确认的是 50，拿同一个确认号提交 80：borrow_used，一注不下（PM 审 #127 变异 1）。"""
+    a, m, calls = _borrow_setup(monkeypatch, duo, tmp_path)
+    tok = m.stage("tank", 50)["borrow"]["tok"]
+    with pytest.raises(C.CoinError) as e:
+        m.borrow("tank", 80, tok)
+    assert e.value.code == "borrow_used"
+    assert calls == [] and placed(a, "tank") == 0 and a.coins.balance == 30
+    m.hide()
+
+
+def test_direct_stage_voids_the_open_borrow_confirm(monkeypatch, duo, tmp_path):
+    """弹出借币确认后，同一盘口改成直接下注（余额够的小额）：旧确认号作废（PM 审 #127 变异 2）。"""
+    a, m, calls = _borrow_setup(monkeypatch, duo, tmp_path)
+    tok = m.stage("tank", 50)["borrow"]["tok"]
+    r = m.stage("tank", 10)                                            # 余额 30 够：直接进撤回期
+    assert "borrow" not in r
+    m.undo("tank")                                                     # 撤回这笔，盘口空出来：只剩旧确认号能不能用的问题
+    with pytest.raises(C.CoinError) as e:
+        m.borrow("tank", 50, tok)
+    assert e.value.code == "borrow_used"
+    assert calls == [] and placed(a, "tank") == 0 and a.coins.balance == 30
+    m.hide()
+
+
 def test_borrow_without_token_still_only_once(monkeypatch, duo, tmp_path):
     """不带确认号的旧调用方式（测试 / 脚本）：仍只按这次确认认领一次。"""
     a, m, calls = _borrow_setup(monkeypatch, duo, tmp_path)
