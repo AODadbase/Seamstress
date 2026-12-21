@@ -434,7 +434,8 @@ class PartySync(threading.Thread):
         with self._plock:
             self.lobby = rows
         if self.titles is not None:                  # 离线称号：大厅阶段就把队友的称号取好（结算时不联网）
-            self.titles.want([r["pid"] for r in rows if r["pid"] and r["pid"] != self.me_pid])
+            room = self.online_pids()                # 在房间里的人自己会报称号，不用去中转查
+            self.titles.want([r["pid"] for r in rows if r["pid"] and r["pid"] != self.me_pid and r["pid"] not in room])
         self._remember_tags("lobby", {r["pid"]: r["tag"] for r in rows if r["pid"] and r["tag"]})
 
     def _peer_tags(self) -> dict:
@@ -1229,6 +1230,8 @@ class PartySync(threading.Thread):
             rnd = self._match_round(gid)
             snap = self.locked_snaps.get(rnd) if rnd else None
             online = self.online_pids()
+        # 离线称号撞车时按「锁定那一刻」的占有者判（本局单挑结算之前；所有客户端一致）
+        holds_off = self._holds_at_lock(rnd, gid) if self.titles is not None else {}
         # ---- 房间 peers = 锁定快照里的人 ∪ 赛后在线者（E.1）；好友 ----
         peers = set(online)
         if snap:
@@ -1309,7 +1312,7 @@ class PartySync(threading.Thread):
                 log.warning("好友两两净额出错", exc_info=True)
         rep.duels = duels_out or None
         rep.fame = {p: equip[p] for p, st in states.items() if st == "active" and equip.get(p)}
-        self._offline_titles(rep, peers, mate_pids, equip)
+        self._offline_titles(rep, peers, mate_pids, equip, holds_off)
         self._keep_ctx(gid, me, snap, online, res, mine_duel, equip, states, mate_pids, duo_before, duo_seen)
         # ---- 本机记录 / 广播 ----
         with self._plock:
@@ -1331,7 +1334,7 @@ class PartySync(threading.Thread):
         out.update(round=gid, bets=res, duels=duels_out)
         return out
 
-    def _offline_titles(self, rep, peers: set, mate_pids: list, equip: dict | None = None):
+    def _offline_titles(self, rep, peers: set, mate_pids: list, equip: dict | None = None, holds: dict | None = None):
         """离线称号（PR 2）：没进房间的开黑队友，用大厅阶段预取的 / 房间里见过的称号，只加进 rep.fame（显示）。
         **不联网**（titles.lookup 只读内存）；不进 states / duels / holds / 币。出错只记日志。"""
         if self.titles is None:
@@ -1344,7 +1347,7 @@ class PartySync(threading.Thread):
             from . import fame_catalog as FC
             got = {p: t for p, t in self.titles.lookup(off).items() if FC.get(t)}
             online = {p: t for p, t in (equip or {}).items() if t}       # 在线的人装着的（含正在单挑 / 被挑战的）也算占用
-            add = fame.merge_offline({**online, **rep.fame}, got, self._holds_today())
+            add = fame.merge_offline({**online, **rep.fame}, got, holds or {})
             if add:
                 rep.fame = {**rep.fame, **add}
         except Exception:

@@ -174,18 +174,19 @@ def test_claimed_shows_code_retries_after_6h_and_poke(tmp_path):
     clk.t += TC.CLAIMED_RETRY_SECS
     tc.step()
     assert len(http.puts()) == 2
-    clk.t += 600
-    tc.step()
-    assert len(http.puts()) == 2                  # 没 poke 就照常等 6 小时
+    clk.t += 300
     tc.poke()
     tc.step()
-    assert len(http.puts()) == 3                  # 打开设置页 / 换装 = 再试（离上次尝试已过 1 分钟）
+    assert len(http.puts()) == 2                  # 被占用时 poke 最快 10 分钟一次
+    clk.t += TC.POKE_CLAIMED_SECS
+    tc.step()
+    assert len(http.puts()) == 3                  # 那次 poke 到点了：再试
+    clk.t += 2 * TC.POKE_CLAIMED_SECS
+    tc.step()
+    assert len(http.puts()) == 3                  # 没 poke 就照常等 6 小时
     tc.poke()
     tc.step()
-    assert len(http.puts()) == 3                  # 连着 poke：最快 1 分钟一次
-    clk.t += TC.POKE_MIN_SECS
-    tc.step()
-    assert len(http.puts()) == 4
+    assert len(http.puts()) == 4                  # 打开设置页 / 换装 = 再试
 
 
 @pytest.mark.parametrize("ra, wait", [(30, 30), (True, 5), (-1, 5), (10 ** 9, 5), ("30", 5), (None, 5)])
@@ -297,7 +298,7 @@ def test_key_never_logged(tmp_path, caplog):
     for _ in range(5):
         tc.poke()
         tc.step()
-        clk.t += TC.POKE_MIN_SECS
+        clk.t += TC.CLAIMED_RETRY_SECS
     key = (tmp_path / TC.KEY_FILE).read_text().strip()
     assert len(http.puts()) == 5
     assert key not in caplog.text and key[:16] not in caplog.text
@@ -390,6 +391,8 @@ def test_seen_future_timestamp_not_used(tmp_path):
     tc.seen([{"pid": BOB, "hof": "hf_pin"}])
     clk.t -= 2 * 86400                             # 时钟往回拨两天
     assert tc.lookup([BOB]) == {}
+    tc.seen([{"pid": BOB, "hof": "hf_pin"}])       # 再见到 → 按现在重记
+    assert tc.lookup([BOB]) == {BOB: "hf_pin"}
 
 
 def test_key_file_created_private(tmp_path, monkeypatch):
@@ -438,6 +441,75 @@ def test_stop_without_start_and_stop_during_blocked_call(tmp_path):
     gate.set()
     tc2.join(3)
     assert not tc2.is_alive()
+
+
+def test_poke_cannot_bypass_429(tmp_path):
+    http = Http(put=lambda b: (429, {"error": "rate_limited", "retry_after": 3600}))
+    tc, _, clk = mk(tmp_path, http=http)
+    tc.set_me(ME)
+    tc.step()
+    for _ in range(30):                            # 一直点开设置页 / 换装
+        clk.t += 100
+        tc.coins.equipped = "hf_hem" if tc.coins.equipped == "hf_pin" else "hf_pin"
+        tc.poke()
+        tc.step()
+    assert len(http.puts()) == 1
+    clk.t += 600
+    tc.step()
+    assert len(http.puts()) == 2
+
+
+def test_late_reply_for_old_account_is_dropped(tmp_path):
+    box = {}
+
+    def put(b):
+        if b["pid"] == ME:
+            box["tc"].set_me(BOB)                  # 等回应期间换了账号
+            return (403, {"error": "pid_claimed"})
+        return (200, {"ok": True})
+    tc, http, _ = mk(tmp_path, http=Http(put=put))
+    box["tc"] = tc
+    tc.set_me(ME)
+    tc.step()
+    assert tc.view()["status"] != "claimed" and tc.next_put == 0.0
+    tc.step()
+    assert [b["pid"] for b in tc.http.puts()] == [ME, BOB] and tc.view()["status"] == "ok"
+
+
+def test_off_clears_every_uploaded_account(tmp_path):
+    tc, http, _ = mk(tmp_path)
+    tc.set_me(ME)
+    tc.step()
+    tc.set_me(BOB)
+    tc.step()
+    tc.cfg.general["fame_cloud"] = False
+    for _ in range(4):
+        tc.step()
+    assert sorted((b["pid"], b["title"]) for b in http.puts()[2:]) == [(ME, ""), (BOB, "")]
+    assert tc.up == set() and json.loads((tmp_path / TC.UP_FILE).read_text()) == []
+
+
+def test_timeout_after_send_still_cleared_when_off(tmp_path):
+    tc, _, _ = mk(tmp_path, http=Http(put=lambda b: TimeoutError()))
+    tc.set_me(ME)
+    tc.step()                                      # 发出去了、没收到回应（中转可能已经记下）
+    tc2, http2, _ = mk(tmp_path, fame_cloud=False)
+    tc2.set_me(ME)
+    tc2.step()
+    assert [(b["pid"], b["title"]) for b in http2.puts()] == [(ME, "")]
+
+
+def test_up_file_write_failure_retried(tmp_path, monkeypatch):
+    real = TC.atomic.write_text
+    fail = {"on": True}
+    monkeypatch.setattr(TC.atomic, "write_text", lambda p, t: False if fail["on"] and p.endswith(TC.UP_FILE) else real(p, t))
+    tc, _, _ = mk(tmp_path)
+    tc.set_me(ME)
+    tc.step()
+    assert not (tmp_path / TC.UP_FILE).exists() and tc._up_dirty
+    fail["on"] = False
+    tc.step()
+    assert json.loads((tmp_path / TC.UP_FILE).read_text()) == [ME]
 
 
 # ================================================================ 开关关掉
@@ -807,3 +879,11 @@ def test_app_api_fame_cloud_view(tmp_path):
     stub.titles = types.SimpleNamespace(poke=lambda: pokes.append(1), view=lambda: {"enabled": True, "status": "claimed", "code": "x"})
     app_mod.App.api(stub, "fame_cloud_view", {})
     assert pokes == [1]                            # 打开设置页 = 尽快再试一次（被占用后作者锁回，不用等 6 小时）
+
+
+def test_prefetch_skips_mates_already_in_room(tmp_path):
+    from seamstress import party as P
+    a, _ = party_cli(tmp_path, {})
+    a.p.peers = [{"pid": PID["Bob"], "proto": P.PROTO, "name": "Bob"}]
+    a.p._set_lobby([{"puuid": PU[n], "gameName": n} for n in ("Ann", "Bob", "Cat")])
+    assert a.p.titles.wanted == [PID["Cat"]]          # Bob 在房间里，自己会报称号
