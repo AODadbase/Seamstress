@@ -19,7 +19,8 @@ EXPECTED = {"put_then_get_roundtrip", "first_writer_locks_the_pid", "clear_keeps
             "admin_clear_frees_a_claimed_pid", "store_is_not_reachable_from_outside", "sweep_keeps_live_records_and_reschedules",
             "clock_two_years_ahead", "concurrent_first_writes_only_one_wins", "l4_two_keys_1000_concurrent_puts_one_winner",
             "fuzz_malformed_and_forged_requests", "s1_wrong_keys_cannot_burn_the_owners_write_budget",
-            "g1_blocked_ip_touches_no_other_counter", "g1_global_write_cap",
+            "g1_each_request_costs_two_do_calls_and_a_blocked_ip_one", "g1_ip_counter_is_never_refunded",
+            "ns1_new_record_cap_counts_only_new_records", "ipv6_is_counted_per_64",
             "g3_admin_clear_with_owner_key_hash_locks_it_to_the_owner"}
 
 
@@ -32,5 +33,6 @@ def test_worker_titles():
         pytest.fail(f"harness crashed: {r.stdout[-2000:]} {r.stderr[-2000:]}")
     assert not res["fail"], "\n\n".join(f"{n}: {e}" for n, e in res["fail"])
     assert set(res["pass"]) == EXPECTED
-    assert res["stats"]["l4_concurrency"]["ok"] + res["stats"]["l4_concurrency"]["claimed"] == 1000
+    c = res["stats"]["l4_concurrency"]
+    assert c["ok"] + c["claimed"] + c["limited"] == 1000 and c["ok"] == 20
     assert res["stats"]["fuzz"]["n"] == 12000

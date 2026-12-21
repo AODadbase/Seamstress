@@ -2332,15 +2332,27 @@ async function linkButton(d, env) {
 export const EQ_TTL_MS = 90 * 24 * 3600 * 1000;
 export const EQ_GET_MAX = 10;
 const EQ_SWEEP_MS = 24 * 3600 * 1000;
-// 限流顺序：IP → 全局 → 每把钥匙（先挡最便宜的，被挡住的请求不再碰别的计数器）。
-// 每 pid 的写入额度按「pid + 钥匙」分开记（review S1）：拿错钥匙乱写只会用掉攻击者自己那把钥匙的额度，主人照常续期。
-const RL_EQ_PUT = {limit: 20, ms: 60 * 60 * 1000};          // 同一 pid、同一把钥匙每小时写 20 次
+// 限流（review 1 S1 / G1，review 2 N-S1 / G1'）：
+// - 每个 IP（IPv6 按 /64）一个计数器，单独记、不退回：被它挡住的请求只花 1 次 DO 调用，之后什么都不碰。
+// - 其余的在 TitleStore 里、核对钥匙之后才算（不多花 DO 调用，也不能被错钥匙刷掉）：
+//   同一 pid 的主人每小时最多写 EQ_PUT_PER_PID 次；**新建**记录全站每小时最多 EQ_NEW_PER_HOUR 条（主人续期、错钥匙的 403 都不算）。
+// 免费额度（每天 10 万次 DO 请求）：正常用量按 PLAN §7 每天 < 3,000 次。每次写 = 2 次 DO（IP 计数 + 存储），每次查 = 2 次。
+// 单个 IP 最多每天 60×24×2 + 30×60×24×2 ≈ 9 万次（主要是查询）；大量 IP 的分布式刷量和中转的其他接口一样挡不住，靠 Cloudflare 自己的防护。
+const EQ_PUT_PER_PID = 20;
+const EQ_NEW_PER_HOUR = 300;
 const RL_EQ_PUT_IP = {limit: 60, ms: 60 * 60 * 1000};       // 每个 IP 每小时写 60 次
-const RL_EQ_PUT_ALL = {limit: 3000, ms: 60 * 60 * 1000};    // 所有人合计每小时写 3,000 次（保护免费额度）
 const RL_EQ_GET_IP = {limit: 30, ms: 60 * 1000};            // 每个 IP 每分钟查 30 次
-const RL_EQ_GET_ALL = {limit: 20000, ms: 60 * 60 * 1000};   // 所有人合计每小时查 20,000 次
 const eqKh = key => sha256Hex("seamstress-eq:" + key);
-const eqIp = async req => "rl:eqip:" + (await sha256Hex(String(req.headers.get("CF-Connecting-IP") || "unknown").slice(0, 64))).slice(0, 32);
+function ipBucket(ip) {                              // IPv4 原样；IPv6 取前 64 位（同一个 /64 往往是同一台机器 / 同一户）
+  ip = String(ip || "unknown").slice(0, 64).toLowerCase();
+  if (!ip.includes(":")) return ip;
+  const [a, b = ""] = ip.split("::");
+  const head = a ? a.split(":") : [], tail = b ? b.split(":") : [];
+  const full = ip.includes("::") ? [...head, ...Array(Math.max(0, 8 - head.length - tail.length)).fill("0"), ...tail] : head;
+  return full.slice(0, 4).map(x => (x || "0").replace(/^0+(?=.)/, "")).join(":") + "::/64";
+}
+const eqIp = async req => "rl:eqip:" + (await sha256Hex(ipBucket(req.headers.get("CF-Connecting-IP")))).slice(0, 32);
+export const ipBucketForTest = ipBucket;
 // 分片的接口：现在全部在一个实例里（PM：100 个活跃用户远没到上限）；以后要分就只改这里（按 pid 首位等）
 const titleStub = (env, pid) => env.TITLES.get(env.TITLES.idFromName("titles"));
 async function titleCall(env, pid, path, body) {
@@ -2356,7 +2368,7 @@ async function titlesRoute(req, env, url) {
   if (req.method !== "POST" || (p !== "/titles/get" && p !== "/titles/put")) return jres({error: "not_found"}, 404);
   if (!/^application\/json\s*(;|$)/i.test(String(req.headers.get("content-type") || ""))) return jres({error: "bad"}, 400);
   const raw = await req.text().catch(() => "");
-  if (raw.length > 2048) return jres({error: "bad"}, 400);
+  if (raw.length > 2048 || new TextEncoder().encode(raw).length > 2048) return jres({error: "bad"}, 400);   // 按字节
   let d = null;
   try { d = JSON.parse(raw); } catch (e) { d = null; }
   if (!d || typeof d !== "object" || Array.isArray(d)) return jres({error: "bad"}, 400);
@@ -2364,17 +2376,16 @@ async function titlesRoute(req, env, url) {
   if (p === "/titles/get") {
     const pids = Array.isArray(d.pids) ? [...new Set(d.pids.map(String))] : null;
     if (!pids || !pids.length || pids.length > EQ_GET_MAX || !pids.every(x => PID_RE.test(x))) return jres({error: "bad"}, 400);
-    const lim = await linkLimits(env, [["ip", ip + ":g", RL_EQ_GET_IP], ["all", "rl:eqg:all", RL_EQ_GET_ALL]]);
+    const lim = await linkLimits(env, [["ip", ip + ":g", RL_EQ_GET_IP]]);
     if (lim) return jres({error: "rate_limited", retry_after: lim.retry_after}, 429);
     return jres({ok: true, titles: await eqRead(env, pids)});
   }
   const pid = String(d.pid || ""), key = String(d.key || "");
   const title = String(d.title == null ? "" : d.title);
   if (!PID_RE.test(pid) || !HEX64_RE.test(key) || (title && !TITLE_RE.test(title))) return jres({error: "bad"}, 400);
-  const kh = await eqKh(key);
-  const lim = await linkLimits(env, [["ip", ip + ":p", RL_EQ_PUT_IP], ["all", "rl:eqp:all", RL_EQ_PUT_ALL],
-                                     ["pid", "rl:eqp:" + pid + ":" + kh.slice(0, 16), RL_EQ_PUT]]);
+  const lim = await linkLimits(env, [["ip", ip + ":p", RL_EQ_PUT_IP]]);      // 只有一级：不会退回
   if (lim) return jres({error: "rate_limited", retry_after: lim.retry_after}, 429);
+  const kh = await eqKh(key);
   const r = await titleCall(env, pid, "/put", {pid, kh, title});
   return jres(await r.json().catch(() => ({error: "store"})), r.status);
 }
@@ -2407,8 +2418,10 @@ async function cloudTitlesClear(req, env) {
   const no = await cloudAuth(req, env);
   if (no) return no;
   const d = await req.json().catch(() => null);
-  const pid = String((d || {}).pid || ""), kh = String((d || {}).kh || "");
-  if (!PID_RE.test(pid) || (kh && !HEX64_RE.test(kh))) return jres({error: "bad"}, 400);
+  if (!d || typeof d !== "object" || Array.isArray(d)) return jres({error: "bad"}, 400);
+  const pid = String(d.pid || ""), hasKh = Object.prototype.hasOwnProperty.call(d, "kh");
+  const kh = hasKh ? String(d.kh == null ? "" : d.kh).toLowerCase() : "";
+  if (!PID_RE.test(pid) || (hasKh && !HEX64_RE.test(kh))) return jres({error: "bad"}, 400);   // 写了 kh 就必须是对的，不悄悄变成「不锁的清除」
   const r = await titleCall(env, pid, "/clear", {pid, kh});
   return jres(await r.json().catch(() => ({error: "store"})), r.status);
 }
@@ -2420,6 +2433,12 @@ export class TitleStore {
   constructor(state, env) {
     this.state = state;
     this.chain = Promise.resolve();
+    this.win = {t: 0, perPid: new Map(), fresh: 0};   // 本小时的写入计数（只在内存：实例被回收 = 计数清零，可以接受）
+  }
+
+  window(now) {
+    if (now - this.win.t >= 3600 * 1000) this.win = {t: now, perPid: new Map(), fresh: 0};
+    return this.win;
   }
 
   serial(fn) {                                       // 读-判断-写一整段串行（同一 pid 并发写只能一把钥匙赢）
@@ -2453,8 +2472,14 @@ export class TitleStore {
         const kh = String(body.kh || ""), title = String(body.title || "");
         if (!HEX64_RE.test(kh) || (title && !TITLE_RE.test(title))) return jres({error: "bad"}, 400);
         const rec = await st.get("eq:" + pid);
-        const now = Date.now();
-        if (rec && rec.kh !== kh && now - Number(rec.at || 0) < EQ_TTL_MS) return jres({error: "pid_claimed"}, 403);
+        const now = Date.now(), live = rec && now - Number(rec.at || 0) < EQ_TTL_MS;
+        if (live && rec.kh !== kh) return jres({error: "pid_claimed"}, 403);
+        const w = this.window(now), retry = Math.max(1, Math.ceil((w.t + 3600 * 1000 - now) / 1000));
+        const n = w.perPid.get(pid) || 0;
+        if (n >= EQ_PUT_PER_PID) return jres({error: "rate_limited", retry_after: retry}, 429);
+        if (!live && w.fresh >= EQ_NEW_PER_HOUR) return jres({error: "rate_limited", retry_after: retry}, 429);
+        w.perPid.set(pid, n + 1);
+        if (!live) w.fresh += 1;
         await st.put("eq:" + pid, {title, kh, at: now});
         await this.sweepSoon();
         return jres({ok: true});
@@ -2464,11 +2489,11 @@ export class TitleStore {
       return this.serial(async () => {
         const kh = String(body.kh || "");
         if (kh && !HEX64_RE.test(kh)) return jres({error: "bad"}, 400);
-        const had = await st.delete("eq:" + pid);
+        const had = !!(await st.get("eq:" + pid));
         if (kh) {
           await st.put("eq:" + pid, {title: "", kh, at: Date.now()});
           await this.sweepSoon();
-        }
+        } else await st.delete("eq:" + pid);
         return jres({ok: true, had: !!had, locked: !!kh});
       });
     }
