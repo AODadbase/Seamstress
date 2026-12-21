@@ -1576,9 +1576,15 @@ SEAM["seam-dice"] = (_die(180, 200, 250, -14, ((-1, -1), (0, 0), (1, 1))).replac
 def _arrow_in(a):
     return (f'<g transform="rotate({a} 256 256)">' + ln("M256 20V120", 44) + fill("M200 110H312L256 190Z") + "</g>")
 SEAM["seam-encircle"] = "".join(_arrow_in(a) for a in (0, 90, 180, 270)) + circ(256, 256, 44) + ring(256, 250, 226, 36).replace('/>', ' stroke-dasharray="50 80"/>')
-# 五人同心：五个人并排站、臂膀搭成一条（同心 = 连成一体）
-SEAM["seam-five-linked"] = ("".join(circ(x, 180, 40) + fill(f"M{x - 44} 400V300Q{x - 44} 240 {x} 240Q{x + 44} 240 {x + 44} 300V400Z") for x in (56, 155, 256, 357, 456))
-                            + _trr(20, 300, 472, 50, 25))
+# 五人同心：五股线编成一条辫子
+def _braid():
+    s = "".join(ln(f"M{x} 20Q{x} 100 256 170", 40) for x in (110, 183, 256, 329, 402))
+    for i in range(5):
+        y = 170 + i * 52
+        cx, rot = (220, 36) if i % 2 == 0 else (292, -36)
+        s += f'<ellipse cx="{cx}" cy="{y + 30}" rx="92" ry="44" fill="{INK}" stroke="{PAPER}" stroke-width="32" transform="rotate({rot} {cx} {y + 30})"/>'
+    return s + _trr(196, 440, 120, 34, 12) + fill("M216 474H296L330 512H182Z")
+SEAM["seam-five-braid"] = _braid()
 # 远古之怒（双远古）：三道龙爪撕痕
 SEAM["seam-claw-rend"] = "".join(fill(f"M{x0} 30Q{x0 + 170} 210 {x0 + 70} 490Q{x0 + 40} 230 {x0 - 40} 50Z") for x0 in (70, 200, 330))
 # 先锋（破塔先锋）：箭阵——一个大箭头领着两个小的
@@ -1598,12 +1604,14 @@ SEAM["seam-roulette"] = (circ(256, 256, 236) + circ(256, 256, 170, PAPER)
 # 借势（借力打力）：杠杆压在支点上撬起一块大石
 SEAM["seam-lever"] = (fill("M110 470L170 340L230 470Z") + ln("M30 300L490 420", 44)
                    + fill("M40 270Q20 160 110 130Q200 100 240 180Q270 260 210 300Z") + ln("M440 120V300", 40) + fill("M392 280H488L440 350Z"))
-# 命运编织者：纺锤牵出一根长线，线头打成一颗星
+# 命运编织者：针穿着线，线从针尾绕出一颗星（r4：纺锤轮廓玩家多不认识）
 def _star(cx, cy, R, r, n=5, rot=-90):
     return _poly([(cx + (R if i % 2 == 0 else r) * math.cos(math.radians(rot + 180 * i / n)), cy + (R if i % 2 == 0 else r) * math.sin(math.radians(rot + 180 * i / n))) for i in range(2 * n)])
-SEAM["seam-spindle-thread"] = (ln("M110 60V470", 30) + f'<ellipse cx="110" cy="300" rx="78" ry="120" fill="{INK}"/>' + _trr(40, 430, 140, 40, 18)
-                            + ln("M150 250Q300 210 280 340Q260 460 400 440Q470 420 430 330", 40)
-                            + fill(_star(370, 140, 130, 56)))
+def _pentagram(cx, cy, R):
+    p = [(cx + R * math.cos(math.radians(-90 + 144 * i)), cy + R * math.sin(math.radians(-90 + 144 * i))) for i in range(6)]
+    return "M" + "L".join(f"{x:.0f} {y:.0f}" for x, y in p)
+SEAM["seam-needle-star"] = (needle(30, 490, 256, 264, head=80)
+                         + ln("M236 286Q270 260 262 250", 40) + ln(_pentagram(318, 196, 180), 40))
 # 八维至臻（全场最佳 / 百次 MVP）：奖杯
 SEAM["seam-trophy"] = (fill("M120 50H392V180Q392 320 256 330Q120 320 120 180Z") + ring(120, 150, 70, 36) + ring(392, 150, 70, 36)
                     + fill("M120 50H392V180Q392 320 256 330Q120 320 120 180Z") + _trr(226, 320, 60, 90, 10) + _trr(140, 400, 232, 80, 18)
