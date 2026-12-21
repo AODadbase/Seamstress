@@ -1173,12 +1173,12 @@ css.textContent = `
 .pt-flag.chalk{color:var(--muted);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--chalk) 60%,transparent)}
 .pt-flag.warn{padding:0;color:var(--muted)}
 /* 称号只上名字下的缎带（BL 2-1）；同排 · 默契在最下 */
-#pt .pt-mem .pt-mright{margin-top:auto;padding-top:10px;display:flex;flex-direction:column;align-items:flex-start;gap:8px;max-width:100%;min-width:0;flex:none}
-#pt .pt-mem.fm-has .pt-mtx{min-width:0}
-#pt .pt-mem.fm-has .pt-rb{order:0;justify-content:flex-start;max-width:100%}
-#pt .pt-mem .pt-rb .fm-rb{align-items:flex-start}
-#pt .pt-mem.fm-has.rb-wrap{flex-wrap:nowrap}
-#pt .pt-mem.fm-has.rb-wrap .pt-mright{display:flex}
+:is(#pt,.hd-card) .pt-mem .pt-mright{margin-top:auto;padding-top:10px;display:flex;flex-direction:column;align-items:flex-start;gap:8px;max-width:100%;min-width:0;flex:none}
+:is(#pt,.hd-card) .pt-mem.fm-has .pt-mtx{min-width:0}
+:is(#pt,.hd-card) .pt-mem.fm-has .pt-rb{order:0;justify-content:flex-start;max-width:100%}
+:is(#pt,.hd-card) .pt-mem .pt-rb .fm-rb{align-items:flex-start}
+:is(#pt,.hd-card) .pt-mem.fm-has.rb-wrap{flex-wrap:nowrap}
+:is(#pt,.hd-card) .pt-mem.fm-has.rb-wrap .pt-mright{display:flex}
 .pt-aff{font-size:var(--fs-sm);color:var(--muted);font-variant-numeric:tabular-nums}
 .pt-aff b{color:var(--text-2);font-weight:var(--fw-semibold)}
 .pt-rb:empty{display:none}

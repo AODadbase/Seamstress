@@ -165,6 +165,17 @@ html:not([data-motion=full]) .sw-tabs .patch{transition:none}
 .sw-detail.on{display:flex}
 .sw-detail .edge{position:absolute;left:-1px;top:0;width:6px;height:100%;pointer-events:none;overflow:visible}
 .sw-dhd{display:flex;align-items:center;justify-content:flex-end;padding:12px 12px 0}
+/* 从名人堂称号详情页跳过来：左上角一颗看得见的返回（PM r2 第 11 条：和关闭同一行，左上角） */
+.sw-ret{display:inline-flex;align-items:center;gap:6px;height:32px;max-width:calc(100% - 48px);padding:0 12px 0 8px;margin-right:auto;border-radius:var(--r-md);
+  border:1px solid var(--line-strong);background:var(--surface-2);color:var(--text);font-size:var(--fs-md);font-weight:var(--fw-semibold);white-space:nowrap;cursor:pointer;
+  transition:background-color var(--d-fast) var(--ease-out)}
+.sw-ret span{overflow:hidden;text-overflow:ellipsis}
+.sw-ret svg{flex:none;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+@media (hover:hover) and (pointer:fine){.sw-ret:hover{background:var(--surface-3)}}
+.sw-ret:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
+.sw-head > .sw-ret{order:-1;margin-right:12px}
+.sw-titles button{display:block;padding:0;border:0;background:none;color:var(--text);font:inherit;text-align:left;cursor:pointer;border-bottom:1px dashed var(--line-strong)}
+@media (hover:hover) and (pointer:fine){.sw-titles button:hover{color:var(--gwen-hi)}}
 .sw-dbd{flex:1;overflow-y:auto;padding:0 24px 24px;user-select:text}
 .sw-dtop{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;padding-bottom:16px}
 .sw-dtop .bdg{--bdg:160px;width:160px;height:160px;display:block;position:relative}
@@ -1021,14 +1032,19 @@ async function openAchDetail(o) {
   fameFor(d).then(list => {
     if (detailFor !== my || !list.length) return;
     const s = h('div', 'sw-sec', t('sw_titles_from')), l = h('div', 'sw-titles');
-    list.forEach(x => l.append(h('div', null, nm(x))));
+    list.forEach(x => {                              // 点名字 = 打开这个称号的名人堂详情页（PM r2 第 11 条，来回就通了）
+      if (!W.FAME || !FAME.showDetail) { l.append(h('div', null, nm(x))); return; }
+      const b = h('button', null, nm(x)); b.type = 'button'; b.title = t('hd_open', {t: nm(x)}); b.onclick = () => FAME.showDetail(x.id);
+      const d = h('div'); d.append(b); l.append(d);
+    });
     els.dbd.append(s, l);
   });
 }
 // "这枚徽章能解锁的名人堂称号"：反查 fame_view 的解锁条件（family 或 ach id）
 async function fameFor(d) {
   if (!S.fame) { try { S.fame = await callApi('fame_view'); } catch (e) { S.fame = {catalog: []}; } }
-  return (S.fame.catalog || []).filter(c => (c.req || []).some(r => (r.kind === 'family' && r.family === d.family) || (r.kind === 'ach' && r.id === d.id)));
+  const hit = r => (r.kind === 'family' && r.family === d.family) || (r.kind === 'ach' && r.id === d.id);
+  return (S.fame.catalog || []).filter(c => (c.req || []).some(r => hit(r) || (r.kind === 'any' && (r.of || []).some(hit))));   // 「任一」组里的也算
 }
 // 第一次解锁的那一局：非对局解锁（game == 0）/ 记录已清理（pruned）/ 瘦身局（slim：不画伤害、经济、出装）/ 完整局（回顾页）
 function firstBlock(f, got) {
@@ -1141,6 +1157,7 @@ function cardsIn() {
 }
 async function open(opts = {}) {
   if (!root) build();
+  if (opts.back) { backTo = opts.back; placeBack(); }
   if (S.open) { if (opts.kind && opts.kind !== S.kind) setKind(opts.kind); return; }
   firstOpenAt = performance.now();
   opener = document.activeElement;
@@ -1159,6 +1176,7 @@ async function open(opts = {}) {
 }
 function close(opts = {}) {
   if (!S.open) return;
+  backTo = null; if (root) root.querySelectorAll('.sw-ret').forEach(e => e.remove());
   if (cxLayer()) CODEX.close({instant: true});
   closeGame(); if (els.det.classList.contains('on')) { detOpen = false; els.det.classList.remove('on'); els.veil.classList.remove('on'); detailFor = null; }
   S.open = false; S.gen++;
@@ -1249,8 +1267,26 @@ async function openTitle(id) {
   const o = titleItems().find(x => x.id === id);
   if (o && o.got) openTitleDetail(o);
 }
-async function openAch(id) {
+// o.back = {label, run?}：从别处（名人堂称号详情页）跳来时，左上角放一颗「‹ 回到…」，点了关掉针织成就回去
+let backTo = null;
+function retBtn() {
+  const b = h('button', 'sw-ret'); b.type = 'button';
+  b.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg>';
+  b.append(h('span', null, backTo.label)); b.title = backTo.label;
+  b.onclick = () => close();
+  return b;
+}
+function placeBack() {
+  root.querySelectorAll('.sw-ret').forEach(e => e.remove());
+  if (!backTo) return;
+  const dh = root.querySelector('.sw-dhd'), hd = root.querySelector('.sw-head');
+  if (dh) dh.prepend(retBtn());
+  if (hd) hd.prepend(retBtn());
+}
+async function openAch(id, o) {
+  backTo = o && o.back ? o.back : null;
   await open();
+  placeBack();
   try { const d = await callApi('ach_get', {id}); openAchDetail(d); } catch (e) {}
 }
 const SW = W.SW = {open, close, isOpen: () => S.open, openTitle, openAch, state: S, gridFit, tti: 0, lastReveal: null, root: () => root,
