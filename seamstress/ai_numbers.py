@@ -387,17 +387,32 @@ def _helped(pre: str, lg: str, fits_rest=None) -> bool:
     """名字前面的说法让数不归这个名字：帮 / 给 / for / with，一群人 + 除了 / except；一群人 + but 且数正好是其余人的合计。"""
     if _HELPED[lg].search(pre):
         return True
-    if lg != "en" or not _GROUP_BUT_EN.search(pre):
+    if lg != "en":
         return False
-    return bool(fits_rest and fits_rest())
+    g = _GROUP_BUT_EN.search(pre)
+    return bool(g and fits_rest and fits_rest(g.group(0)))
 
 
-def _rest_fits(m, stat: str, who, team, own) -> bool:
-    """数正好是「全队减去 who」或「全队减去 who 和本人」（everyone else but …）。"""
-    if team is None or who is None or isinstance(m.value, tuple) or stat in ("kda", "kd"):
+def _vals(x) -> tuple:
+    return x if isinstance(x, tuple) else (x,)
+
+
+def _rest_fits(m, stat: str, who, team, seen):
+    """一群人 + but + who 时，数是不是「全队减去 who」；everyone else / the others / the rest 还可以再减一名
+    本人或前面说到的人（seen）。KDA / KD 逐项比。"""
+    def fits(group: str) -> bool:
+        if team is None or who is None:
+            return False
+        got = _vals(m.value)
+        base = tuple(r - x for r, x in zip(_vals(team.get(stat)), _vals(who.get(stat))))
+        if len(got) != len(base):
+            return False
+        if got == base:
+            return True
+        if re.search(r"\b(?:else|others|rest)\b", group, re.I):
+            return any(got == tuple(r - x for r, x in zip(base, _vals(p.get(stat)))) for p in seen if p is not who)
         return False
-    rest = team.get(stat) - who.get(stat)
-    return m.value in {rest, rest - own.get(stat)} if own is not None and own is not who else m.value == rest
+    return fits
 
 
 _HELPED = {"zh": re.compile(r"(?:(?:帮|给|替|为|跟|和|与|同|送了?|送给|喂了?|喂给|让给|让)|" + _GROUP_EXCL["zh"] + r")\s*$"),
@@ -540,6 +555,7 @@ def check(text: str, lang: str, players: list, own: Player | None = None, strict
     # 整条文字里前面已经点过别人 / 说过同一项 → 后面没写主语的小句不再默认是本人 / 全队
     # （「金克丝十五个头，死了两次，你死了九次」「你死了九次，三次死得很冤」；reviewer 第 8 轮）
     seen_other, seen_stats = False, set()
+    seen_who = [own] if own is not None else []          # 说到过的人（everyone else but X 的 else 可能指他们）
     for sm in _SENT_RE[lg].finditer(s):
         prev = None                                            # strict：同一句里上一个小句唯一点到的人
         label = None                                           # 上一个小句只有一个名字（「至于锤石，十二个头」）：下一个小句就是在说他
@@ -567,6 +583,7 @@ def check(text: str, lang: str, players: list, own: Player | None = None, strict
             here = [m for m in ms if a <= m.start < a + len(seg)]
             prior_other, prior_stats = seen_other, set(seen_stats)
             seen_other = seen_other or any(players[i] is not own for i, _p in who)
+            seen_who += [players[i] for i, _p in who if not any(players[i] is q for q in seen_who)]
             for x in here:
                 seen_stats |= _BASE_STATS.get(x.stat, {x.stat})
             masked = mask_names(seg, [nm for p in players for nm in p.names])
@@ -681,7 +698,7 @@ def check(text: str, lang: str, players: list, own: Player | None = None, strict
                                 end += 1
                         else:
                             end = pos + len(_YOU[lg].match(masked, pos).group(0)) if _YOU[lg].match(masked, pos) else pos + 1
-                        sure = _tight(masked, end, rel, spans, lg) and not _helped(masked[:pos], lg, lambda: _rest_fits(m, stat, players[i] if i >= 0 else None, team, own))
+                        sure = _tight(masked, end, rel, spans, lg) and not _helped(masked[:pos], lg, _rest_fits(m, stat, players[i] if i >= 0 else None, team, seen_who))
                 if not sure and not partial and not m.flip:
                     near = _nearest(refs, yous, masked, rel, own, players, lg)
                     if near is not None:
@@ -691,7 +708,7 @@ def check(text: str, lang: str, players: list, own: Player | None = None, strict
                         # 「Thresh's fifteen assists with six deaths」：所有格只管紧跟着的那个数，后面的数不是他的
                         poss = re.match(r"\s*(?:'s|’s|的)\s*", masked[en0:])
                         owned = poss and any(x0 == en0 + poss.end() and x0 != rel for x0, _x1 in spans)
-                        if (not _helped(masked[:st0], lg, lambda: _rest_fits(m, stat, players[i], team, own)) and not unknown.search(gap) and not after_de and not owned
+                        if (not _helped(masked[:st0], lg, _rest_fits(m, stat, players[i], team, seen_who)) and not unknown.search(gap) and not after_de and not owned
                                 and _tight(masked, en0, rel, spans, lg)):
                             cands, sure = [players[i]], True
                 if sure and (re.match(r"的(?!数据|战绩)", masked[rel + len(m.text):rel + len(m.text) + 3])

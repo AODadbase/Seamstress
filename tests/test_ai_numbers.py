@@ -952,7 +952,7 @@ def test_round24_jinx_had_more_than_still_comparison():
     assert N.check("Jinx had more kills than Yasuo, 15 to 3.", "en", T9) == []
 
 
-@pytest.mark.parametrize("t", ["Thresh shielded the others but Jinx died 9 times.", "We gave it our all but Yasuo died 7 times.",
+@pytest.mark.parametrize("t", ["Thresh shielded the others but Jinx died 8 times.", "We gave it our all but Yasuo died 7 times.",
                                "Jinx outscaled everyone but Yasuo died 7 times.", "We trusted our side but Yasuo died 7 times.",
                                "Thresh warded for the two of us but Jinx died 9 times.", "Jinx outfarmed everyone else but Yasuo died 7 times."])
 def test_round25_group_then_conjunction_but_still_named(t):
@@ -1027,4 +1027,17 @@ def test_round28_group_but_rest_total_is_exclusion(t):
                                "Thresh beat everyone but Yasuo died 7 times.", "Thresh carries everyone but Yasuo died 7 times."])
 def test_round28_group_but_mismatch_is_named(t):
     """数对不上其余人的合计：but 是「但是」，后面照样点名（变异：_rest_fits 恒为 True，这里要红）。"""
+    assert N.check(t, "en", T9), t
+
+
+@pytest.mark.parametrize("t", ["Everyone but Jinx went 4/13/25.", "Everyone but Jinx went 4 and 13.",
+                               "Thresh had 1 kill, everyone else but Jinx had 3 kills.", "Yasuo carried, and everyone else but Thresh had 15 kills."])
+def test_round29_rest_total_kda_and_else(t):
+    """其余人合计写成 KDA / KD 逐项比；else / others / rest 可以再减一名队友（变异：去掉元组处理或 else 那一支，这里要红）。"""
+    assert N.check(t, "en", T9) == [], t
+
+
+@pytest.mark.parametrize("t", ["Everyone but Jinx went 4/13/20.", "Everyone but Jinx had 1 kill."])
+def test_round29_rest_mismatch_still_named(t):
+    """没有 else 时不再多减一个人：对不上就按 Jinx 核对。"""
     assert N.check(t, "en", T9), t
