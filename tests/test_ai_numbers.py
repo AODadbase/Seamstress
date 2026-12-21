@@ -654,3 +654,29 @@ def test_round10_named_forms_blocked(t, lg):
 def test_round10_correct_or_partial_pass(t, lg):
     """「died N times to X」是死在某人手上的那一部分（变异：删掉 _TAIL_PARTIAL 英文的 to，这里要红）。"""
     assert N.check(t, lg, PL10) == [], t
+
+
+# ---------------------------------------------------------------- 第 11 轮：reviewer 10
+PL11 = PL10 + [P(["锤石", "Thresh"], 1, 4, 20), P(["石头人", "Malphite"], 2, 7, 8)]
+
+
+@pytest.mark.parametrize("t", ["Yasuo died twice top side.", "Yasuo died twice topside.", "Yasuo died twice mid.", "Yasuo died twice pre-six.",
+                               "Yasuo died twice mid game.", "Jinx got six kills late.", "Yasuo picked up five kills post-twenty.",
+                               "Thresh died five times engaging.", "Lee Sin died four times invading.", "Jinx picked up three kills cleaning up.",
+                               "Thresh died three times solo.", "Yasuo died twice there.", "Malphite died three times diving.",
+                               "Yasuo died twice bot and twice top.", "Jinx got six kills in the late game."])
+def test_round11_en_tail_partials_pass(t):
+    """数后面不带介词的部分说法（位置、时段、在做什么）：只记录（变异：删掉 _TAIL_PARTIAL 英文的任一类，这里要红）。"""
+    assert N.check(t, "en", PL11) == [], t
+
+
+@pytest.mark.parametrize("t,lg,own", [("Jinx died a total of five times.", "en", None), ("你一共十二个人头。", "zh", ME9),
+                                      ("你总共死了五次。", "zh", ME9), ("Thresh had eleven kills holding the line.", "en", None)])
+def test_round11_named_totals_blocked(t, lg, own):
+    players = T9 if own is not None else PL11
+    assert N.check(t, lg, players, own=own), t
+
+
+def test_round11_you_and_teammate_total_still_skipped():
+    assert N.check("你和金克丝一共十八个人头。", "zh", T9, own=ME9) == []
+    assert N.check("你一共三个人头。", "zh", T9, own=ME9) == []

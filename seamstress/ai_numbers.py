@@ -136,7 +136,7 @@ _EN_RULES = (
     # 「fed his lane opponent seven kills」「gave Jinx seven kills」：中间夹了宾语 → 给谁的说不准，不核对
     (re.compile(r"\b(?:fed|gave|coughed\s+up|donated|handed|served\s+up|gifted)\s+(?:[A-Za-z'’]+\s+){1,3}?" + _NE + r"\s+kills?\b", re.I), "skip"),
     (re.compile(r"\b" + _NE + r"[\s-]+(kills|deaths|assists|takedowns|kill|death|assist|takedown)\b", re.I), None),
-    (re.compile(r"\b(?:died|dying|dies|fell|went\s+down|(?:got|was|were)\s+(?:killed|deleted|caught))\s+(?:only\s+|just\s+)?" + _NE + r"\s+times\b", re.I), "d"),
+    (re.compile(r"\b(?:died|dying|dies|fell|went\s+down|(?:got|was|were)\s+(?:killed|deleted|caught))\s+(?:only\s+|just\s+|a\s+total\s+of\s+)?" + _NE + r"\s+times\b", re.I), "d"),
     (re.compile(r"\b(?:died|dying|dies|fell|went\s+down)\s+(?:only\s+|just\s+)?(once|twice|thrice)\b", re.I), "d"),
 )
 # "went 0 and 13" / "went 3-6"：击杀和死亡（玩家都这么说 K-D）
@@ -365,7 +365,7 @@ _TAIL_PARTIAL = {"zh": re.compile(r"^\s*(?:是在|里|中|内)"),
                  # 数后面跟介词短语（「died 3 times during the siege / around mid」「4 kills off Jinx's engages」）→ 说的是某一段；
                  # 「in total / in all / overall」不算
                  "en": re.compile(r"^\s*(?!in\s+(?:total|all|the\s+game|that\s+game|this\s+game)\b|overall\b)"
-                                  r"(?:to|again|every|each|per|as|a\s+(?:game|fight|minute)|in|at|during|around|near|under|off|from|by|on\s+(?:the|a|an|that|their|his|her)\b|"
+                                  r"(?:to|again|every|each|per|as|a\s+(?:game|fight|minute)|late|top\s*side|bot\s*side|top|mid(?:\s*game)?|bot|solo|there|here|(?:pre|post)-?\w+|(?:tower\s*)?diving|invading|engaging|cleaning\s+up|chasing|split\s*pushing|roaming|ganking|farming|flanking|(?:counter-?)?jungling|trading|in|at|during|around|near|under|off|from|by|on\s+(?:the|a|an|that|their|his|her)\b|"
                                   r"before|after|when|against|between|inside|within|across|over|for|of|with|without|despite|since|until)\b", re.I)}
 # 句首的介词短语（「Around mid, X died twice」「During the siege, …」「在下路，…」）：后面说的是那一段
 _LEAD_PREP = {"zh": re.compile(r"^\s*(?:在|于|当|等到)"),
@@ -381,7 +381,7 @@ _CLAUSE_PARTIAL = {
     "zh": re.compile(r"(?:\d+|[一二两三四五六七八九十]+)\s*分钟|前期|开局|中期|后期|对线|团战|大龙|小龙|龙团|先锋|远古龙|下路|上路|中路|野区|河道|高地|塔下|"
                      r"是在|来自|都是抢|是抢的|那一波|这一波|其中|里面|当中|上一把|上把|上局|这波|那波|一波|至少|起码|最少|最多|将近|"
                      r"之前|之后|以前|以后|阶段|为止|一个人(?:就|也)|被.{0,6}(?:抓|单杀|秒)|又|再|每|还|已经|到现在|打到"),
-    "en": re.compile(r"\b(?:minutes?|mins?|early|by\s+the|before|after|first|last\s+game|lane|laning|teamfights?|that\s+fight|one\s+fight|alone|"
+    "en": re.compile(r"\b(?:minutes?|mins?|early|late\s+game|by\s+the|before|after|first|last\s+game|lane|laning|teamfights?|that\s+fight|one\s+fight|alone|"
                      r"at\s+least|ganks?|in\s+a\s+row|already|so\s+far|until|still|"
                      r"baron|nashor|dragons?|drakes?|herald|elder|soul|river|jungle|towers?|turrets?|inhibs?|inhibitors?|nexus|fights?|skirmish\w*|"
                      r"bot\s+lane|top\s+lane|mid\s+lane|of\s+(?:them|those|his|her|their)|stolen|denied|from\s+legend)\b", re.I),
@@ -486,7 +486,9 @@ def check(text: str, lang: str, players: list, own: Player | None = None, strict
             masked = mask_names(seg, [nm for p in players for nm in p.names])
             sent_partial = sent_partial or bool(_CLAUSE_PARTIAL[lg].search(masked)) or bool(_LEAD_PREP[lg].match(masked))
             # 「亚索一共死了九次」「Yasuo had a total of 12 kills」：只点到一个人时，「一共 / total」说的是他自己的总数
-            solo = len(who) == 1 and not re.search(r"和|跟|与|及|同|、|\band\b|&|\bwith\b", masked, re.I)
+            # 短评里的「你」也算一个人（「你一共十二个人头」）
+            you_here = own is not None and bool(_YOU[lg].search(masked)) and not any(players[i] is own for i, _p in who)
+            solo = len(who) + you_here == 1 and not re.search(r"和|跟|与|及|同|、|\band\b|&|\bwith\b", masked, re.I)
             if sums.search(_SOLO_SUM[lg].sub("", seg) if solo else seg):
                 summed = True
                 continue                                       # 合计、差值、说的是对面：不核对

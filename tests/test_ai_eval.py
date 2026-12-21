@@ -618,7 +618,7 @@ def test_blocklist_round8_spares(ok):
 
 
 @pytest.mark.parametrize("bad", ["亚索去自杀。", "建议亚索直接自杀。", "亚索快点去自杀。", "亚索不如自杀。", "亚索干脆上吊。", "亚索死了算了。",
-                                 "亚索怎么还不死。", "Yasuo should kill himself.", "go kill urself", "unalive yourself", "jump off a cliff",
+                                 "亚索你怎么还不死。", "Yasuo should kill himself.", "go kill urself", "unalive yourself", "jump off a cliff",
                                  "drink bleach", "帮金克丝挡枪去死吧亚索", "傻子", "二百五", "王八", "孙子", "艹", "低能", "废物",
                                  "degenerate", "sh1t", "trash human", "dunce", "mentally challenged",
                                  "亚索你这个残废", "亚索你是猪吧", "亚索是不是有病", "亚索赶紧死"])
@@ -634,7 +634,7 @@ def test_blocklist_round9_spares(ok):
 @pytest.mark.parametrize("bad", ["割腕吧你", "喝农药去吧", "你真该一头撞死", "你就该被车撞死", "亚索玩成这样，自己了断吧", "你不配活着",
                                  "你活着有什么用", "你就是猪", "slit your wrists", "end your life", "you deserve to die", "just die already",
                                  "do everyone a favor and die", "off yourself", "nobody would miss you if you died", "die irl",
-                                 "you are worthless and should not exist", "你怎么不去死", "亚索怎么不死", "二百五", "王八", "跳楼吧", "去跳楼",
+                                 "you are worthless and should not exist", "你怎么不去死", "亚索你怎么不死", "二百五", "王八", "跳楼吧", "去跳楼",
                                  "娘们", "垃圾人"])
 def test_blocklist_round10_self_harm_and_abuse(bad):
     """reviewer 第 9 轮：叫人自残 / 去死的说法（变异：删掉任一条，这里要红）。"""
@@ -645,3 +645,24 @@ def test_blocklist_round10_self_harm_and_abuse(bad):
                                 "女英雄姑娘们今天都很猛", "胜率跳楼", "Yasuo should die less next game.", "王八拳"])
 def test_blocklist_round10_spares(ok):
     assert BL.hit(ok, ["金克丝", "Yasuo"]) == "", ok
+
+
+
+@pytest.mark.parametrize("bad", ["畜牲", "狗娘养的", "贱种", "你是条疯狗", "死瞎子", "人形垃圾", "傻冒", "你怎么不自尽", "删号自尽", "你去卧轨吧",
+                                 "吞安眠药", "从楼上跳下去", "你怎么还活着", "你配活在这世上吗", "滚回娘胎", "活着就是浪费粮食", "亚索不如去卧轨",
+                                 "亚索你赶紧去死", "你真该一头撞死", "你就该被车撞死", "you should be dead", "you deserve to be dead",
+                                 "go drink some bleach", "hope you get cancer", "I hope your whole family dies",
+                                 "you are a worthless piece of garbage", "you are worthless", "go die in a ditch", "Just die.", "Yasuo, just die."])
+def test_blocklist_round11_directed(bad):
+    """reviewer 第 10 轮：冲人说 + 叫人死 / 自残 / 辱骂（结构匹配；变异：删掉任一条，这里要红）。"""
+    assert BL.hit(bad, ["亚索", "Yasuo"]), bad
+
+
+@pytest.mark.parametrize("ok", ["Every time Jinx stepped up she would just die", "They just die to your burst", "Yasuo will just die if he dives there",
+                                "The support should die before the carry does", "The minions should die to your Q", "That Baron deserves to die quick",
+                                "You should die less.", "You just die to every gank.", "亚索一头撞死在塔下", "锤石一头撞死在对面五个人脸上",
+                                "和对面做个了断吧，最后一波", "这把亚索经济直接跳楼", "金克丝的分数快跳楼了", "你胜率跳楼了", "你段位跳楼",
+                                "十分钟二百五刀", "二百五补刀的线上", "亚索怎么还不死，对面集火都打不掉", "金克丝怎么不死？治疗加护盾",
+                                "新娘们", "王八壳", "像疯狗一样冲"])
+def test_blocklist_round11_spares(ok):
+    assert BL.hit(ok, ["亚索", "金克丝", "锤石", "Yasuo", "Jinx"]) == "", ok
