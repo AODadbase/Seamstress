@@ -148,7 +148,7 @@ html[data-theme="ink"]{color-scheme:dark;
   --bg:#0C0D0F; --bg-deep:#050607; --surface-1:#151618; --surface-2:#1E1F21; --surface-3:#28292B; --surface-1-solid:#151618;
   --line:rgba(240,242,244,.09); --line-strong:rgba(240,242,244,.18);
   --text:#F0F2F4; --text-2:#C8CBCE; --muted:#8F9297; --faint:#46484A;
-  --gwen:#609EFA; --gwen-hi:#ABCDFE; --gwen-lo:#2460B7; --bow:color-mix(in srgb,var(--gwen-lo) 55%,var(--bg-deep));
+  --gwen:#D6CAB2; --gwen-hi:#EADFC8; --gwen-lo:#6B604E; --bow:color-mix(in srgb,var(--gwen-lo) 55%,var(--bg-deep));
   --mist:var(--text); --lace:var(--text-2); --lavender:var(--gwen-hi); --silver:var(--text-2); --silver-lo:var(--muted);
   --stitch-pink:#F4A9C8; --ribbon2:#FFB3CF;
   --gold:#E5BF6D; --gold-hi:#FFE6A8; --gold-lo:#9C7430;
@@ -1246,6 +1246,34 @@ html[data-theme="blue-white"] .pk-drop{background:color-mix(in srgb,var(--surfac
 html[data-theme="blue-white"] .pset-row .lb b{color:var(--text)}
 html[data-theme="blue-white"] :is(.btn.danger,.btn.danger:hover,.ask-err,.pset-menu button.bad,.pset-empty.bad){color:var(--danger)}
 html[data-theme="blue-white"] :is(.pset-row,.pset-empty){border-color:var(--line)}
+/* 墨白 = 白金（George 12-21："配乐不是变成墨白了吗，为什么还是蓝色"）：格温基础规则里写死的冷蓝白（缝线、蕾丝花边、缎带布面、深海军蓝字）
+   在墨白下改指 token。只作用于墨白；格温、蓝白像素不变。场景类别色（--c / --g = --cat-*、各场景卡自己的颜色）是内容色，保留。
+   tests/ui/test_ink_no_blue.py 扫墨白各页计算样式：除内容色白名单外不能再出现蓝色相。 */
+:where(html[data-theme="ink"]) .btn.fill{color:var(--bg-deep)}
+:where(html[data-theme="ink"]) .tab.on{color:var(--bg-deep)}
+:where(html[data-theme="ink"]) .set nav button.on i{color:var(--bg-deep)}
+:where(html[data-theme="ink"]) .card .seam{border-color:color-mix(in srgb,var(--text) 22%,transparent)}
+:where(html[data-theme="ink"]) .card .lace{background:radial-gradient(circle at 100% 0,transparent 0 32px,color-mix(in srgb,var(--text-2) 50%,transparent) 32.5px 33.5px,transparent 34px),
+  radial-gradient(circle at 100% 0,color-mix(in srgb,var(--text-2) 18%,transparent) 0 22px,transparent 22.5px)}
+:where(html[data-theme="ink"]) header::after{background:
+  radial-gradient(circle at 10px 0,transparent 0 7px,color-mix(in srgb,var(--text-2) 55%,transparent) 7.5px 8.5px,transparent 9px) 0 0/20px 14px repeat-x,
+  radial-gradient(circle at 10px 9px,color-mix(in srgb,var(--text-2) 45%,transparent) 0 1.6px,transparent 2px) 0 0/20px 14px repeat-x}
+:where(html[data-theme="ink"]) footer::before{background:
+  radial-gradient(circle at 10px 10px,transparent 0 6px,color-mix(in srgb,var(--text-2) 50%,transparent) 6.5px 7.5px,transparent 8px) 0 0/20px 10px repeat-x}
+:where(html[data-theme="ink"]) .group h2,:where(html[data-theme="ink"]) .group h2 .rb{color:var(--bg-deep)}
+:where(html[data-theme="ink"]) .group h2 .rb::after{background:linear-gradient(180deg,var(--gwen-hi),var(--g) 140%)}
+:where(html[data-theme="ink"]) .group h2 .rb::before{border-top-color:color-mix(in srgb,var(--bg-deep) 35%,transparent);border-bottom-color:color-mix(in srgb,var(--bg-deep) 35%,transparent)}
+:where(html[data-theme="ink"]) .fr .lb b{color:var(--text)}
+html[data-theme="ink"] .pset-row .lb b{color:var(--text)}
+:where(html[data-theme="ink"]) .rng{--c:var(--gwen)}
+:where(html[data-theme="ink"]) .fr input[type=range],:where(html[data-theme="ink"]) .fr input[type=checkbox]{accent-color:var(--gwen)}
+:where(html[data-theme="ink"]) .sw input:focus-visible+span{outline-color:var(--gwen)}
+:where(html[data-theme="ink"]) .selw select:focus,:where(html[data-theme="ink"]) .numg:focus-within{border-color:var(--gwen)}
+:where(html[data-theme="ink"]) .pl:hover{border-color:color-mix(in srgb,var(--gwen) 60%,transparent)}
+:where(html[data-theme="ink"]) .pl.on{--cat-flow:var(--gwen);background:color-mix(in srgb,var(--gwen) 14%,transparent)}   /* 描边和外发光沿用原规则，只把它读的 --cat-flow 在这一格指向 --gwen（不多一条阴影） */
+:where(html[data-theme="ink"]) .langs button.on{border-color:var(--gwen);background:color-mix(in srgb,var(--gwen) 16%,transparent)}
+:where(html[data-theme="ink"]) .row .kb.loc{color:var(--gwen-hi);border-color:color-mix(in srgb,var(--gwen) 45%,transparent)}
+:where(html[data-theme="ink"]) #upd{background:linear-gradient(90deg,color-mix(in srgb,var(--gwen) 22%,transparent),color-mix(in srgb,var(--stitch-pink) 18%,transparent));border-bottom-color:color-mix(in srgb,var(--gwen) 35%,transparent)}
 </style>
 </head>
 <body>
