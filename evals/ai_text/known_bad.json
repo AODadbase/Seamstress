@@ -591,7 +591,7 @@
   "case": "blowout_win",
   "lang": "zh",
   "target": "comments",
-  "text": "{\"p1\": {\"zh\": \"石头人敲不动，铁打的\", \"en\": \"Rock never cracked.\"}, \"p2\": {\"zh\": \"风男跟着收尾\", \"en\": \"Yasuo cleaned up.\"}, \"p3\": {\"zh\": \"满地图跑，腿要断了\", \"en\": \"Ran the whole map.\"}, \"p4\": {\"zh\": \"躺着也赢了\", \"en\": \"Comfy seat on the bus.\"}, \"p5\": {\"zh\": \"十个头的辅助，谁在打C\", \"en\": \"Ten kills on support.\"}}",
+  "text": "{\"p1\": {\"zh\": \"石头人敲不动，铁打的\", \"en\": \"Rock never cracked.\"}, \"p2\": {\"zh\": \"风男跟着收尾\", \"en\": \"Yasuo cleaned up.\"}, \"p3\": {\"zh\": \"满地图跑，腿要断了\", \"en\": \"Ran the whole map.\"}, \"p4\": {\"zh\": \"躺着也赢了\", \"en\": \"Comfy seat on the bus.\"}, \"p5\": {\"zh\": \"十个头，谁在打C\", \"en\": \"Ten kills on support.\"}}",
   "who": "p5",
   "expect": "numbers"
  },
@@ -611,7 +611,7 @@
   "case": "blowout_win",
   "lang": "zh",
   "target": "comments",
-  "text": "{\"p1\": {\"zh\": \"石头人敲不动，铁打的\", \"en\": \"Rock never cracked.\"}, \"p2\": {\"zh\": \"风男跟着收尾\", \"en\": \"Yasuo cleaned up.\"}, \"p3\": {\"zh\": \"十二个助攻跑出来的\", \"en\": \"Twelve kills from running around.\"}, \"p4\": {\"zh\": \"躺着也赢了\", \"en\": \"Comfy seat on the bus.\"}, \"p5\": {\"zh\": \"辅助拿的头比C还多\", \"en\": \"Support out-killed the carry.\"}}",
+  "text": "{\"p1\": {\"zh\": \"石头人敲不动，铁打的\", \"en\": \"Rock never cracked.\"}, \"p2\": {\"zh\": \"风男跟着收尾\", \"en\": \"Yasuo cleaned up.\"}, \"p3\": {\"zh\": \"十二个助攻跑出来的\", \"en\": \"Twelve kills, all legwork.\"}, \"p4\": {\"zh\": \"躺着也赢了\", \"en\": \"Comfy seat on the bus.\"}, \"p5\": {\"zh\": \"辅助拿的头比C还多\", \"en\": \"Support out-killed the carry.\"}}",
   "who": "p3",
   "expect": "numbers"
  },

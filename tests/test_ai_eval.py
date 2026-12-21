@@ -603,3 +603,15 @@ NAMES6 = ["亚索", "Yasuo", "金克丝", "锤石"]
 def test_blocklist_round6_named_abuse_is_caught(bad):
     """reviewer 第 6 轮：点了名的「去死」、漏掉的辱骂词（变异：删掉任何一个词或者「去死」规则，这里要红）。"""
     assert BL.hit(bad, NAMES6), bad
+
+
+@pytest.mark.parametrize("bad", ["白痴", "神经病", "憨批", "傻帽", "龟儿子", "你爹", "狗都不如", "是条狗", "脑子有病", "脑子进水", "给我爬",
+                                 "idiot", "moron", "imbecile", "cretin", "dipshit", "jackass", "autistic", "brain dead", "hope you die",
+                                 "you should die", "waste of oxygen", "suck ass", "f*cking", "棒子国", "高丽棒子"])
+def test_blocklist_round8_words(bad):
+    assert BL.hit(bad), bad
+
+
+@pytest.mark.parametrize("ok", ["锤石一棒子下去", "亚索的三棒子", "chinks in their armor", "金箍棒子"])
+def test_blocklist_round8_spares(ok):
+    assert BL.hit(ok) == ""
