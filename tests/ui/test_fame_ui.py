@@ -744,6 +744,26 @@ def test_equip_plays_title_frame(env):
     P.close()
 
 
+def test_equip_plays_title_frame_for_every_tier(env):
+    """直接穿上（不先试穿）也要演整窗画框收拢，黑铁 / 铂金也一样（George 2026-12-21）。"""
+    box = {}
+
+    def equip(a):
+        box["P"].stub["party_view"] = party([{"id": a["id"], "state": "active"}] + MF[1:])
+        return {"ok": True, "data": {"view": fame_view(equipped=a["id"])["data"]}}
+    P = box["P"] = open_page(env, stubs(fv=fame_view(equipped="hf_couture"), fame_equip=equip))
+    settle(P)
+    P.js("() => FAME.openDrawer('owned')")
+    P.adv(800)
+    assert P.js("() => FAME._F.view.catalog.find(c => c.id === 'hf_shears').tier") == "T3"
+    P.js("() => document.querySelector('.fm-dw .fm-mli[data-id=hf_shears] .fm-eqb').click()")
+    P.p.wait_for_function("() => document.querySelector('#tframe').classList.contains('show')")
+    assert P.js("() => document.querySelector('#tframe .tf-name').textContent") == "行刑者"
+    settle(P)
+    assert P.js("() => document.querySelector('#tframe').dataset.id") == "hf_shears" and P.js(FRAME_RUNNING) == 0
+    P.close()
+
+
 def test_clip_path_outlines_drawn_inside_the_shape(env):
     """400b4f5 列出的三处 clip-path + 描边 / 阴影冲突：描边 / 投影不再挂在被裁切的元素自己身上。"""
     P = open_page(env)

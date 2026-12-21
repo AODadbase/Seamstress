@@ -1138,10 +1138,10 @@ async function equip(id, btn) {
     if (cb) cb.focus({preventScroll: true});
     else if (!id) focusFirst();
     if (W.toast && lvl() !== 'off') toast(msg);
-    // 窗口：黑铁 / 铂金只换常驻滚边；钻石 / 宗师照旧演整窗画框（P2 改成从槽发起）。连点窗口内一律只换滚边（§4.7 第 2 条）
+    // 窗口：穿上任何档位都演一次整窗画框收拢，和「试穿」一致（George 2026-12-21：试穿有收拢、直接穿上没有，很奇怪）。
+    // 卸下、连点窗口内（§4.7 第 2 条）只换常驻滚边
     if (W.TFRAME) {
-      const k = id && cat(id) ? tier4(cat(id)) : '';
-      if (id && (k === 'T0' || k === 'T1') && !burst) TFRAME.show(id, {name: nameOf(id), info: plateInfo(cat(id)), rest: id, trigger: 'equip', say: t('tf_say_equip', {t: nameOf(id)})});
+      if (id && cat(id) && !burst) TFRAME.show(id, {name: nameOf(id), info: plateInfo(cat(id)), rest: id, trigger: 'equip', say: t('tf_say_equip', {t: nameOf(id)})});
       else TFRAME.rest(id || '');
     }
     PARTYUI.load();                              // 成员卡上的缎带 / 横幅随后更新
