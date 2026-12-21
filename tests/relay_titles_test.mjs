@@ -149,6 +149,8 @@ await t("bad_inputs_are_rejected", async () => {
   ok((await post(env, "/titles/put", null, {raw: "[1,2]"})).status === 400);
   ok((await post(env, "/titles/put", null, {raw: JSON.stringify({pid: P1, key: k, title: "hf_a", pad: "x".repeat(3000)})})).status === 400, "too big");
   ok((await post(env, "/titles/put", {pid: P1, key: k, title: "hf_a"}, {ctype: "text/plain"})).status === 400, "content type");
+  ok((await post(env, "/titles/put", {pid: P1, key: k, title: "hf_a"}, {ctype: "application/jsonx"})).status === 400, "jsonx");
+  ok((await post(env, "/titles/put", {pid: P1, key: k, title: "hf_a"}, {ctype: "application/json; charset=utf-8"})).status === 200, "charset ok");
   ok((await getT(env, []))[0] === 400);
   ok((await getT(env, Array.from({length: 11}, (_, i) => i.toString(16).padStart(16, "0"))))[0] === 400, "max 10");
   ok((await getT(env, ["nothex!!nothex!!"]))[0] === 400);
@@ -166,6 +168,33 @@ await t("put_rate_limits_per_pid_and_per_ip", async () => {
   let last = 0;
   for (let i = 0; i < 61; i++) last = (await put(env2, i.toString(16).padStart(16, "0"), key(), "hf_a", "9.9.9.9")).status;
   ok(last === 429, "61st put from one ip → " + last);
+});
+
+await t("s1_wrong_keys_cannot_burn_the_owners_write_budget", async () => {
+  const env = ENV(), k = key();
+  ok((await put(env, P1, k, "hf_a")).status === 200);
+  for (let i = 0; i < 40; i++) {                    // 攻击者换 IP、换钥匙乱写（同一把错钥匙也写满）
+    const r = await put(env, P1, i < 20 ? key() : "f".repeat(64), "hf_x");
+    ok(r.status === 403 || r.status === 429, "attacker " + r.status);
+  }
+  for (let i = 0; i < 5; i++) ok((await put(env, P1, k, "hf_b")).status === 200, "owner still writes " + i);
+  ok((await getT(env, [P1]))[1].titles[P1] === "hf_b");
+});
+
+await t("g1_blocked_ip_touches_no_other_counter", async () => {
+  const env = ENV();
+  for (let i = 0; i < 60; i++) await put(env, i.toString(16).padStart(16, "0"), key(), "hf_a", "7.7.7.7");
+  const before = env.DISCORD.objs.size, tb = recs(env).size;
+  for (let i = 0; i < 100; i++) ok((await put(env, (1000 + i).toString(16).padStart(16, "0"), key(), "hf_a", "7.7.7.7")).status === 429);
+  ok(env.DISCORD.objs.size === before, "new limiter instances: " + (env.DISCORD.objs.size - before));
+  ok(recs(env).size === tb, "store untouched");
+});
+
+await t("g1_global_write_cap", async () => {
+  const env = ENV();
+  let last = 0, n = 0;
+  for (let i = 0; i < 3001; i++) { last = (await put(env, i.toString(16).padStart(16, "0"), key(), "hf_a")).status; if (last === 200) n++; }
+  ok(n === 3000 && last === 429, "global cap: " + n + " then " + last);
 });
 
 await t("get_rate_limit_per_ip", async () => {
@@ -209,6 +238,20 @@ await t("admin_clear_frees_a_claimed_pid", async () => {
   ok((await put(env, P1, mine, "hf_real")).status === 200, "owner takes it after the clear");
   ok((await put(env, P1, squat, "hf_fake")).status === 403, "squatter locked out");
   ok((await clear(ENV({CLOUD_SECRET: ""}), P1)).status === 501);
+});
+
+await t("g3_admin_clear_with_owner_key_hash_locks_it_to_the_owner", async () => {
+  const env = ENV(), squat = key(), mine = key();
+  await put(env, P1, squat, "hf_fake");
+  const r = await worker.fetch(new Request(ORIGIN + "/cloud/titles/clear", {method: "POST", body: JSON.stringify({pid: P1, kh: sha("seamstress-eq:" + mine)}),
+    headers: {"content-type": "application/json", Authorization: "Bearer " + SECRET}}), env);
+  ok(r.status === 200 && (await r.json()).locked === true);
+  ok((await put(env, P1, squat, "hf_fake")).status === 403, "squatter cannot re-take it after the clear");
+  ok((await put(env, P1, key(), "hf_fake")).status === 403, "nor with a fresh key");
+  ok((await put(env, P1, mine, "hf_real")).status === 200, "owner writes");
+  const bad = await worker.fetch(new Request(ORIGIN + "/cloud/titles/clear", {method: "POST", body: JSON.stringify({pid: P1, kh: "nothex"}),
+    headers: {"content-type": "application/json", Authorization: "Bearer " + SECRET}}), env);
+  ok(bad.status === 400);
 });
 
 await t("store_is_not_reachable_from_outside", async () => {
@@ -279,7 +322,7 @@ await t("l4_two_keys_1000_concurrent_puts_one_winner", async () => {
   const rs2 = await Promise.all(Array.from({length: 1000}, (_, i) => put(env2, P3, i % 2 ? ka : kb, "hf_a")));
   const c = {};
   rs2.forEach(r => { c[r.status] = (c[r.status] || 0) + 1; });
-  ok((c[200] || 0) + (c[403] || 0) <= 20 && (c[200] || 0) >= 1 && recs(env2).size === 1, JSON.stringify(c));
+  ok((c[200] || 0) <= 20 && (c[200] || 0) >= 1 && (c[200] || 0) + (c[403] || 0) <= 40 && recs(env2).size === 1, JSON.stringify(c));
   const w2 = recs(env2).get("eq:" + P3).kh;
   stats.l4_worker = {n: 1000, statuses: c, winner_is_one_key: w2 === ha || w2 === hb};
 });

@@ -18,7 +18,9 @@ EXPECTED = {"put_then_get_roundtrip", "first_writer_locks_the_pid", "clear_keeps
             "get_rate_limit_per_ip", "cloud_titles_requires_the_shared_secret", "not_enabled_without_store",
             "admin_clear_frees_a_claimed_pid", "store_is_not_reachable_from_outside", "sweep_keeps_live_records_and_reschedules",
             "clock_two_years_ahead", "concurrent_first_writes_only_one_wins", "l4_two_keys_1000_concurrent_puts_one_winner",
-            "fuzz_malformed_and_forged_requests"}
+            "fuzz_malformed_and_forged_requests", "s1_wrong_keys_cannot_burn_the_owners_write_budget",
+            "g1_blocked_ip_touches_no_other_counter", "g1_global_write_cap",
+            "g3_admin_clear_with_owner_key_hash_locks_it_to_the_owner"}
 
 
 @pytest.mark.skipif(not NODE, reason="no node")

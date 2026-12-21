@@ -91,7 +91,7 @@ def test_fetch_titles_only_asks_for_linked_teammates():
         asked.append(list(pids))
         return {"ok": True, "titles": {pid_of(linked[0]): SKIN[0], pid_of(linked[1]): PLAIN[0]}}
     out = bot(get).fetch_titles(rep)
-    assert asked == [sorted(pid_of(x) for x in linked)]
+    assert sorted(asked[0]) == sorted(pid_of(x) for x in linked) and len(asked) == 1
     assert out == {pid_of(linked[0]): SKIN[0], pid_of(linked[1]): PLAIN[0]}
     assert all(len(x) == 16 for x in asked[0]) and not any(p in json.dumps(asked) for p in linked)   # puuid 不出去
 
@@ -205,3 +205,28 @@ def test_deliver_sets_fame_before_posting_and_survives_errors(mode):
     ready = PR.Ready(PR.Game(key=("na1", 1), platform="na1"), TM.FIX["match"], TM.FIX["timeline"], {(TM.G, TM.VC): [TM.A]}, [TM.PA])
     asyncio.run(b.deliver(ready))
     assert seen == [{pid_of(TM.PA): SKIN[0]} if mode == "ok" else {}]
+
+
+def test_fetch_titles_caps_at_ten_in_team_order():
+    fake = [types.SimpleNamespace(key=f"puuid-x-{i}") for i in range(14)]
+    rep = types.SimpleNamespace(mine=fake, bound={p.key for p in fake})
+    asked = []
+    bot(lambda pids: asked.append(list(pids)) or {}).fetch_titles(rep)
+    assert asked == [[pid_of(p.key) for p in fake[:10]]]
+
+
+def test_deliver_posts_even_if_title_lookup_explodes_outside_fetch(monkeypatch):
+    import sys
+    sys.path.insert(0, os.path.join(ROOT, "tests"))
+    import test_cloudbot_main as TM
+    from cloudbot import presence as PR
+    seen = []
+    b = M.CloudBot(TM.cfg(), lib=TM.fake_lib(), riot=TM.FakeRiot(), links=TM.FakeLinks({}),
+                   poster=lambda rep, ch, gid="": seen.append(dict(rep.fame)) or True)
+
+    def explode(rep):
+        raise RuntimeError("bug outside the lookup")
+    monkeypatch.setattr(b, "fetch_titles", explode)
+    ready = PR.Ready(PR.Game(key=("na1", 1), platform="na1"), TM.FIX["match"], TM.FIX["timeline"], {(TM.G, TM.VC): [TM.A]}, [TM.PA])
+    asyncio.run(b.deliver(ready))
+    assert seen == [{}]

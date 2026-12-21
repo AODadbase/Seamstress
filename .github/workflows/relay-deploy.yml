@@ -12,6 +12,10 @@ name: Deploy relay
 # 迁移：到 2026-12-19 为止 relay/wrangler.toml 的 Durable Object 迁移只有 v1（Room）、v2（DiscordStore），所有可部署的提交都一样，
 #   回滚不涉及迁移。将来新增迁移后，回滚到迁移之前的提交：wrangler 只应用比线上新的迁移，旧配置里少了的 tag 不会被撤销；
 #   但如果新迁移删除 / 改名了类，旧代码会引用不存在的类而部署失败——那时改用 Cloudflare 后台的 Deployments › Rollback（按版本回滚）。
+# 2.5.0 起有 v3（TitleStore，离线称号）。v3 上线以后，**不能**再用 ref 部署 v3 之前的提交：那些提交不导出 TitleStore，
+#   Cloudflare 会因为"已有的 Durable Object 类没了"拒绝部署（错误 10064），线上保持原样不坏，只是回滚没生效。
+#   要回滚离线称号：① 部署一个把 /titles/* 和 /cloud/titles* 路由去掉、但保留 `export class TitleStore {}`（可以是空壳）的新提交；
+#   或者 ② Cloudflare 后台 Workers › seamstress-relay › Deployments 里按版本回滚（迁移不会被撤销，类仍然在）。②要先在后台确认可用。
 # 一次性设置：仓库 Settings › Secrets and variables › Actions 里加 CLOUDFLARE_API_TOKEN（Cloudflare 模板 "Edit Cloudflare Workers"）；
 # 账号下有不止一个 Cloudflare 账户时再加 CLOUDFLARE_ACCOUNT_ID。Worker 自己的机密（RIOT_API_KEY 等）不经过这里，还在 Cloudflare 上。
 on:
@@ -96,3 +100,9 @@ jobs:
           code=$(curl -s -o /dev/null -w '%{http_code}' "$RELAY_URL/cloud/jobs" -H 'Authorization: Bearer wrong' -H 'Upgrade: websocket')
           echo "/cloud/jobs with a wrong secret → $code"
           if grep -q 'cloudJobs' relay/src/index.js && [ "$code" != "403" ]; then echo "::error::/cloud/jobs 应该回 403"; exit 1; fi
+          if grep -q 'cloudTitles' relay/src/index.js; then          # 2.5.0 离线称号：机密不对必须 403，没有 pid 的查询必须 400
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$RELAY_URL/cloud/titles?pids=0123456789abcdef" -H 'Authorization: Bearer wrong')
+            echo "/cloud/titles with a wrong secret → $code"; [ "$code" = "403" ] || { echo "::error::/cloud/titles 应该回 403"; exit 1; }
+            code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$RELAY_URL/titles/get" -H 'content-type: application/json' -d '{"pids":[]}')
+            echo "/titles/get with no pids → $code"; [ "$code" = "400" ] || { echo "::error::/titles/get 应该回 400"; exit 1; }
+          fi
