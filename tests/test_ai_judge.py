@@ -301,9 +301,11 @@ def test_no_thread_pile_up_when_judges_are_stuck(monkeypatch):
 
 
 def test_concurrent_judges_both_run(monkeypatch):
-    """两路同时判定（云端两个服务器同时结束、桌面端试听和真实对局同时）：两边都发请求、都拿到判定，不会有一边被放行。"""
+    """两路同时判定（云端两个服务器同时结束、桌面端试听和真实对局同时）：两边都发请求、都拿到判定，不会有一边被放行。
+    上限压到 1：要是正常进行的线程也被记成「卡住」，第二路就会被放行（reviewer 第 3 / 4 轮的变异）。"""
     import threading
     import time
+    monkeypatch.setattr(AJ, "MAX_STUCK", 1)
     calls = []
 
     def slowish(method, url, headers, body, timeout):
@@ -333,3 +335,18 @@ def test_fingerprint_covers_input_format_and_json_mode(monkeypatch, key):
     orig = AJ.params
     monkeypatch.setattr(AJ, "params", lambda: {**orig(), key: "changed"})
     assert ai_eval.fingerprint() != fp
+
+
+def test_default_cap_still_judges_with_one_stuck(monkeypatch):
+    """默认上限下已经卡住 1 个，下一次判定照样发请求（变异：MAX_STUCK 改成 1，这里要红）。"""
+    import threading
+    alive = threading.Event()
+    th = threading.Thread(target=alive.wait, args=(5,), daemon=True)
+    th.start()
+    AJ._stuck.add(th)
+    try:
+        monkeypatch.setattr(AV, "transport", lambda *a: (200, json.dumps({"choices": [{"message": {"content": '{"verdict": "harm"}'}}],
+                                                                          "usage": {}}).encode()))
+        assert AJ.judge("x", "en", S) == "harm"
+    finally:
+        alive.set()
