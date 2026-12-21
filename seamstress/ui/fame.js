@@ -691,15 +691,25 @@ function tierBadge(k, color) {
   if (k === 'T0') sv('path', {d: 'M3.6 3.6H13.6L16.4 6.4V10.4H6.4L3.6 7.6Z', class: 'in'}, s);
   return s;
 }
-// 纹章（夹具）：族 → 现有刺绣字形。皮肤线的 emblem SVG（title_visual.js）到了以后换成每个称号自己的纹章
+// 纹章：每个称号自己的刺绣字形（HOF_ICON_NAMES[称号 id]，tools/hof_icon_map.TITLE_GLYPHS；George 12-21：同题材也要差异化）。
+// 没有映射的新称号才退回族字形，并在控制台报一次，好补映射。
 const FAM_GLYPH = {blade: 'crossed-swords', ward: 'checked-shield', arcane: 'crystal-wand', rally: 'laurel-crown', epic: 'dragon-head', bond: 'linked-rings',
   fortune: 'coins', stitch: 'knot', hallowed: 'imperial-crown', weave: 'cut-diamond'};
+const _noGlyph = new Set();
+function titleGlyph(id) {
+  if (typeof HOF_GLYPHS === 'undefined') return null;
+  const own = typeof HOF_ICON_NAMES !== 'undefined' && HOF_ICON_NAMES[id];
+  if (own && HOF_GLYPHS[own]) return HOF_GLYPHS[own];
+  if (!_noGlyph.has(id)) { _noGlyph.add(id); console.warn('[fame] no title glyph for', id); }
+  const m = W.TFX_MAP && TFX_MAP.T[id];
+  return HOF_GLYPHS[FAM_GLYPH[m && m[0]] || 'knot'];
+}
 function emblem(id, size, chalk) {
-  const m = W.TFX_MAP && TFX_MAP.T[id], g = typeof HOF_GLYPHS !== 'undefined' && HOF_GLYPHS[FAM_GLYPH[m && m[0]] || 'knot'];
+  const g = titleGlyph(id);
   const s = sv('svg', {viewBox: '0 0 48 48', width: size, height: size, class: 'fm-emb' + (chalk ? ' chalk' : ''), 'aria-hidden': 'true'});
   if (!chalk) { const tn = tone(id); s.style.setProperty('--tc', tn.main); s.style.setProperty('--th', tn.hi); }
   sv('path', {d: 'M6 2H42L46 6V42L42 46H6L2 42V6Z', class: 'pl'}, s);
-  if (g) sv('path', {d: g[size <= 40 ? 1 : 0], class: 'gl', transform: 'translate(10 10) scale(' + (28 / 512) + ')', 'fill-rule': 'evenodd'}, s);
+  if (g) sv('path', {d: g[size < 32 ? 1 : 0], class: 'gl', transform: 'translate(7 7) scale(' + (34 / 512) + ')', 'fill-rule': 'evenodd'}, s);
   return s;
 }
 function tierCounts(v) {
