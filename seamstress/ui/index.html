@@ -1261,7 +1261,8 @@ html[data-theme="blue-white"] :is(.pset-row,.pset-empty){border-color:var(--line
 :where(html[data-theme="ink"]) footer::before{background:
   radial-gradient(circle at 10px 10px,transparent 0 6px,color-mix(in srgb,var(--text-2) 50%,transparent) 6.5px 7.5px,transparent 8px) 0 0/20px 10px repeat-x}
 :where(html[data-theme="ink"]) .group h2,:where(html[data-theme="ink"]) .group h2 .rb{color:var(--bg-deep)}
-:where(html[data-theme="ink"]) .group h2 .rb::after{background:linear-gradient(180deg,var(--gwen-hi),var(--g) 140%)}
+:where(html[data-theme="ink"]) .group h2 .rb::after{background:linear-gradient(180deg,var(--gwen-hi),var(--gwen) 140%)}   /* 分组缎带是版式（标题），不是场景身份：墨白下统一白金；类别色只留在场景卡上 */
+:where(html[data-theme="ink"]) .group h2::after{background:linear-gradient(90deg,color-mix(in srgb,var(--gwen) 70%,var(--text)),transparent)}
 :where(html[data-theme="ink"]) .group h2 .rb::before{border-top-color:color-mix(in srgb,var(--bg-deep) 35%,transparent);border-bottom-color:color-mix(in srgb,var(--bg-deep) 35%,transparent)}
 :where(html[data-theme="ink"]) .fr .lb b{color:var(--text)}
 html[data-theme="ink"] .pset-row .lb b{color:var(--text)}
