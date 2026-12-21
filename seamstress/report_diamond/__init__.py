@@ -60,6 +60,16 @@ def owns_canvas(cv, r: dict) -> bool:
     return bool(g and g["tid"] == r.get("fame") and RS.owner_row(getattr(cv, "team_rows", None) or []) is r)
 
 
+def owner_on_top(cv, tid: str) -> bool:
+    """这张钻石画布能不能画：页眉的构造一直垂到主角行的称号（Title.top：峡谷之星的奖旗），主角行必须是本队的第一行。
+    第一行没计分、第二行才是主人时（线上的行序 team_order_key 把没计分的排在最后，碰不到）旗会盖住第一行名次位置的「–」
+    （HARDENING F4）→ 不画，按原来的铂金画法。别的称号不受影响。"""
+    if not CANVAS[tid].top:
+        return True
+    mine = [r for r in (getattr(cv, "team_rows", None) or []) if r.get("mine", True)]
+    return bool(mine) and RS.owner_row(mine) is mine[0]
+
+
 def motif_of(tid: str):
     return CANVAS[tid].motif
 

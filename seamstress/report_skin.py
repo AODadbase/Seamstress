@@ -22,10 +22,13 @@ from __future__ import annotations
 
 import functools
 import itertools
+import logging
 import math
 import os
 
 from . import charts, title_visual as V
+
+log = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------- 颜色
 NAVY = charts._rgb(charts.S["surface3"])           # 卡底
@@ -105,9 +108,18 @@ def skin_for(rows: list) -> "Skin | None":
     return Skin(tid) if tid in V.TITLES and V.TITLES[tid].tier in SKIN_TIERS else None
 
 
+_FAMILY_WARNED: set = set()                        # 已经记过缺失的族字体文件
+
+
 def family_font(tid: str) -> str | None:
+    """这个称号族的字体文件；文件不在（打包漏了）→ None，调用方退回正文字体，每个文件记一次 warning（HARDENING F6）。"""
     p = os.path.join(charts.font_dir(), FAMILY_FONT[V.FONT[V.TITLES[tid].family]])
-    return p if os.path.exists(p) else None
+    if os.path.exists(p):
+        return p
+    if p not in _FAMILY_WARNED:
+        _FAMILY_WARNED.add(p)
+        log.warning("称号族字体缺失（%s），这一族的称号名 / 胶囊按正文字体画", p)
+    return None
 
 
 # ---------------------------------------------------------------- 族字体排字（缺字 / 缺文件 → None，调用方退回正文字体）
@@ -631,8 +643,11 @@ class Skin:
                     and head.get("profile") != "arena")
 
     def is_diamond(self, cv) -> bool:
-        """这张卡上画不画钻石画布。"""
-        return self._scope(cv) and self.diamond
+        """这张卡上画不画钻石画布（页眉构造垂到主角行的称号，主角行还得是本队第一行：report_diamond.owner_on_top）。"""
+        if not (self._scope(cv) and self.diamond):
+            return False
+        from . import report_diamond
+        return report_diamond.owner_on_top(cv, self.tid)
 
     def is_base(self, cv) -> bool:
         """这张卡上画不画铂金基座的家族件。"""

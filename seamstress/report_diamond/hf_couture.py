@@ -331,17 +331,25 @@ def row_deco(cv, slot: dict, tok: dict, lose: bool, mode: str):
     mt = core.metal(TID, lose)
     h, y = 1.7, sy + .4
     head = mode != "quiet" and xe - a > HEAD["len"] + 8    # 评分很低：尺面太短，尺头和尺钩挤在一起，不画
-    box = (a - HEAD["w"] - 2 * HEAD["star"] - 1.5, y - HEAD["star"] - 1.5, a + HEAD["len"] + 1, y + HEAD["star"] + 1.5)
-    stage = core.row_stage(cv, box) if head and mode == "full" else None
+    x_l = min(a - 1, a - HEAD["w"] - 2 * HEAD["star"] - 1.5)
 
-    def draw(L, lit_p=None):
+    def draw(L, lit_p=None, y=y):
         _tape(L, a, xe, b, y, _tape_cols(tok, face, False), mt, h=h, hook=True)
         if head:
             _head(L, a, y, h, tok, mt, 0.0 if lit_p is None else .6 * core.bump(lit_p, 0, 1))
             if lit_p is not None:
                 core.glint(L, a - HEAD["w"], a + HEAD["len"], y - h, y + h, lit_p)
-    L = core.layer(cv, (min(a - 1, box[0]), sy - 5, b + 3, sy + 5))
-    draw(L)
+
+    def trial(img, origin, dy):                            # 尺头的包片 / 星离这一行短评的降部 ≥ 1u（core.cm_drop；绝大多数行 0）
+        Lt = Layer(img, cv.k, (x_l, sy - 5 + dy, b + 3, sy + 5 + dy), origin)
+        draw(Lt, y=y + dy)
+        Lt.commit()
+    dy = core.cm_drop(cv, slot, (x_l - 6, sy - 9, b + 6, sy + 6 + core.CM_MOST), trial)
+    y += dy
+    box = (a - HEAD["w"] - 2 * HEAD["star"] - 1.5, y - HEAD["star"] - 1.5, a + HEAD["len"] + 1, y + HEAD["star"] + 1.5)
+    stage = core.row_stage(cv, box) if head and mode == "full" else None
+    L = core.layer(cv, (min(a - 1, box[0]), sy - 5 + dy, b + 3, sy + 5 + dy))
+    draw(L, y=y)
     L.commit()
     core.redraw(cv)
     core.gif_keep(cv, tok["enamel"], tok["accent"], tok["ink"])
@@ -351,7 +359,7 @@ def row_deco(cv, slot: dict, tok: dict, lose: bool, mode: str):
     def fx(p: float, scale: int) -> list:
         c = stage.cut()
         Lc = c.layer()
-        draw(Lc, p)
+        draw(Lc, p, y=y)
         Lc.commit()
         return [c.export(scale)]
     return fx
@@ -492,4 +500,4 @@ def own_deco(cv, slot: dict, tok: dict, lose: bool, mode: str):
 TITLE = core.Title(tid=TID, ground=GROUND, hero=hero, under=under, over=over, header=header, build=build, row_under=row_under,
                    row_deco=row_deco, motif=art.star, plaque="swallow", cap_ends=("r",),
                    own=core.Own(geo=own_geo, under=own_under, deco=own_deco),
-                   states=("full", "name_sm", "compact", "plaque_small", "no_hero"))
+                   states=("full", "name_sm", "compact", "plaque_small", "no_hero"), top=True)

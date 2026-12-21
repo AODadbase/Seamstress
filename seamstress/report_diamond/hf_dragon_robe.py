@@ -338,9 +338,29 @@ def _crash(t: float) -> float:
     return math.sin(math.pi / 2 * t / .35) ** 2 if t < .35 else math.cos(math.pi / 2 * (t - .35) / .65) ** 2
 
 
+def _right_floor(cv, w: float, h: float) -> None:
+    """右栏是「各维本队最高」名单（大乱斗，charts 标了 right_est）时，它的墨迹底按画布上实际画了的像素再量一遍，比 charts
+    给的低就用量到的（cv.col_ink["right"]）。charts 给的是最后一行的中线 + 半个字号（_best_list），名字带降部（g / j / p / q / y）
+    时字比它低 1–2u，浪头按它让位会贴到字上（HARDENING F5）。只往低里改：没有降部的卡浪头的大小和原来一样；右栏是雷达的卡
+    （峡谷）charts 给的就是雷达的底，不量。"""
+    from PIL import Image, ImageChops
+    col = getattr(cv, "col_ink", None)
+    if not col or col.get("right") is None or not col.get("right_est"):
+        return
+    k = cv.k
+    px = core.box_px(cv, (core.DIV_X + 2, col["right"] - 14, w - core.FW - 2, h - core.FW - HEM["stand"] - 1))
+    if px[2] <= px[0] or px[3] <= px[1]:
+        return
+    got = ImageChops.difference(cv.img.crop(px).convert("RGB"), Image.new("RGB", (px[2] - px[0], px[3] - px[1]), tuple(cv.ground["base"])))
+    bb = got.convert("L").point(lambda v: 255 if v > 2 else 0).getbbox()
+    if bb and (px[1] + bb[3]) / k > col["right"]:
+        cv.col_ink = dict(col, right=(px[1] + bb[3]) / k)
+
+
 def build(cv, w: float, h: float, tok: dict, lose: bool):
     slot = getattr(cv, "hero_slot", None)
     pal = _pal(tok, lose, cv.ground["base"])
+    _right_floor(cv, w, h)
     g = _hem_geo(cv, w, h)
     if g["low"]:
         core.state(cv, "hem_low")

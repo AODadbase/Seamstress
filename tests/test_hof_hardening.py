@@ -7,8 +7,7 @@
   称号层离字 ≥ 1u、体积 ≤ IMG_MAX、尺寸、动图结构、档位不比关着差、不走退路）。
 - 量法自检：故意弄坏一处（字压在装饰上 / 字和底同色 / 字出画布 / 超体积），检查器必须报出来（变异检查）。
 - 故障注入（L5）：report_diamond 每个绘制入口抛一次异常、整包 / 单个画法文件导不进来、字体文件缺失：图照出、有日志、
-  画布级的故障整张卡回到开关关着的样子。已知不成立的两条退路标 xfail(strict)（HARDENING.md 第 1 节 F1 / F2）：修好以后
-  这两条会变成 XPASS 而失败，提醒把标记去掉。
+  画布级的故障、以及主角行的版式 / 字底下的面 / 名次组合出错（HARDENING.md F1 / F2，已修），整张卡回到开关关着的样子。
 大规模（2,000 组、500 张连续、对抗清单全集）的跑法在 tests/tools/，命令见 HARDENING.md。"""
 from __future__ import annotations
 
@@ -184,14 +183,20 @@ CANVAS_LEVEL = {"RD.ground", "RD.canvas", "RD.plaque", "RD.legend_dim", "core.fr
 PLAT_LEVEL = {"RD.plat_frame"} | {f"platinum.{t}.{f}" for t in RD.PLATINUM for f in ("frame", "frame+late")}
 OWNER_CARD = {"hf_couture": "dia_first", "hf_twin_souls": "twin_first", "hf_dragon_robe": "dragon_first",
               "hf_red_thread": "plat_first", "hf_lighthouse": "lamp_first"}
-# 已知不成立的退路（HARDENING.md F1 / F2）：主角行的版式 / 字底下的面出错时，这一行「按默认画」只退了一半——
-# 画布还在按主角行画（象牙色织标上写白字、字色仍是压在浅色面上用的深色），字读不出来、装饰压字
+# 主角行级：主角行的版式（F1）/ 字底下的面（F2）/ 名次组合出错 → 这张钻石画布不成立，整张卡回到开关关着的样子（= 同一
+# 称号原来的铂金画法），日志写明退到了哪。修之前「这一行按默认画」只退了一半：画布还在按主角行画（象牙色织标上写白字、
+# 字色仍是压在浅色面上用的深色），字读不出来、装饰压字
+HERO_LEVEL = {"RD.row_hero", "RD.under_box", "RD.row_under", "core.hero_geo", "core.name_big", "core.note_under"} | {
+    f"{t}.{f}" for t in RD.CANVAS for f in ("hero", "under", "under+late")}
 BROKEN = {(p, c) for c, pts in {"dia_first": ("RD.row_hero", "hf_couture.hero", "core.hero_geo", "core.name_big",          # F1
                                                  "RD.under_box", "RD.row_under", "hf_couture.under", "hf_couture.under+late",
                                                  "core.note_under"),                                                         # F2
-                                   "twin_first": ("RD.row_hero", "hf_twin_souls.hero", "core.hero_geo", "core.name_big"),  # F1
-                                   "dragon_first": ("RD.row_hero", "hf_dragon_robe.hero", "core.hero_geo", "core.name_big")}.items()
+                                   "twin_first": ("RD.row_hero", "hf_twin_souls.hero", "core.hero_geo", "core.name_big",   # F1
+                                                  "RD.under_box", "hf_twin_souls.under", "hf_twin_souls.under+late"),
+                                   "dragon_first": ("RD.row_hero", "hf_dragon_robe.hero", "core.hero_geo", "core.name_big",
+                                                    "RD.under_box", "hf_dragon_robe.under", "hf_dragon_robe.under+late")}.items()
           for p in pts}
+WHOLE = "整张卡按同一称号原来的铂金画法重画"
 REFS: dict = {}
 
 
@@ -206,7 +211,8 @@ def _pick(name: str, cards: tuple) -> str:
     return owner if owner in cards else cards[0]
 
 
-FAST_POINTS = {"RD.canvas", "hf_dragon_robe.build+late", "RD.row_deco", "platinum.hf_lighthouse.frame", "core.Layer.commit"}
+FAST_POINTS = {"RD.canvas", "hf_dragon_robe.build+late", "RD.row_deco", "platinum.hf_lighthouse.frame", "core.Layer.commit",
+               "hf_couture.under+late", "core.hero_geo"}
 
 
 @pytest.mark.parametrize("name", [pytest.param(n, marks=() if n in FAST_POINTS else pytest.mark.slow) for n in POINTS])
@@ -220,17 +226,19 @@ def test_fault_injection_still_renders_and_logs(name):
     assert got["png"] and got["mcat"] != "none", got
     if got["cat"] != "on" or got["mcat"] != "on":
         assert got["warn"], f"{name}@{c}：结果变了却没有日志"
-    if name in CANVAS_LEVEL and c in ("dia_first", "twin_first", "dragon_first"):
-        assert got["cat"] == "off", f"{name}@{c}：画布级的故障没有整张退回关着的样子（{got}）"
+    if name in (CANVAS_LEVEL | HERO_LEVEL) and c in ("dia_first", "twin_first", "dragon_first"):
+        assert got["cat"] == "off" and got["mcat"] == "off", f"{name}@{c}：画布级 / 主角行的故障没有整张退回关着的样子（{got}）"
+        assert any(WHOLE in w for w in got["warn"]), f"{name}@{c}：日志没写退到了铂金画法（{got['warn']}）"   # F7：不再写「按默认卡出图」
+        assert not any("按默认卡出图" in w for w in got["warn"]), got["warn"]
     if name in PLAT_LEVEL and c in ("plat_first", "lamp_first"):
         assert got["cat"] == "off", got
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("point,card", sorted(BROKEN))
-@pytest.mark.xfail(strict=True, reason="HARDENING.md F1 / F2：主角行版式 / 字底面出错时的「这一行按默认画」只退了一半")
-def test_partial_fallback_keeps_text_readable(point, card):
-    """局部退路出来的卡也要过不变量（字的对比度、装饰离字 ≥ 1u）。"""
+def test_hero_fallback_keeps_text_readable(point, card):
+    """主角行的版式 / 字底下的面出错（F1 / F2）以后出来的卡也要过不变量（字的对比度、装饰离字 ≥ 1u）：现在它整张就是
+    开关关着的样子。"""
     r = FT.audit(point, POINTS[point][0], card)
     assert not r["fails"], r
 
@@ -296,7 +304,8 @@ def test_import_failure_with_switch_on_falls_back_to_main(broken):
 @pytest.mark.parametrize("missing", ["family", "all"])
 def test_missing_fonts_with_switch_on_still_render(missing, tmp_path, monkeypatch):
     """字体缺失：族字体（称号名牌 / 胶囊用的 report-serif / report-kai）缺 → 钻石卡照出、仍是钻石画布；
-    整套报告字体都缺 → 退到系统字体，照出（有 warning）。族字体缺失在 main 上和这里都不记日志（HARDENING.md F4）。"""
+    整套报告字体都缺 → 退到系统字体，照出。都要有日志，同一个缺的文件 / 目录只记一次（HARDENING.md F6 / F7：族字体缺失
+    原来一条日志都没有；字体子集缺失原来每张小画布记一次，一张卡 20 多条）。"""
     import shutil
     src = charts.font_dir()
     if missing == "family":
@@ -305,13 +314,17 @@ def test_missing_fonts_with_switch_on_still_render(missing, tmp_path, monkeypatc
                 shutil.copy(os.path.join(src, n), tmp_path / n)
     monkeypatch.setattr(charts, "font_dir", lambda: str(tmp_path))
     RD.ENABLED = True
+    seen = []
     for fames in (["hf_twin_souls", "hf_red_thread", None, None, None], ["hf_couture", "hf_lighthouse", None, None, None]):
         with FT.grabbed() as w:
             png, info, _ = H.render(H.rift(3, True), fames, "en", "gif")
         assert png and info.get("motion") and len(png) <= P.IMG_MAX and len(info["motion"]) <= P.IMG_MAX
         assert info.get("diamond_state"), info
-        if missing == "all":
-            assert any("字体子集缺失" in x for x in w)
+        seen += w
+    fam = [x for x in seen if "称号族字体缺失" in x]
+    assert fam and len(fam) == len(set(fam)), seen                     # 有日志，每个缺的文件一条
+    if missing == "all":
+        assert len([x for x in seen if "字体子集缺失" in x]) == 1, seen
 
 
 # ---------------------------------------------------------------- 对抗清单（HARDENING.md 第 4 节）
@@ -320,7 +333,7 @@ def _adv_names():
     return list(A.scenarios())
 
 
-ADV_KNOWN = {"all_same_diamond_twin_lose": "HARDENING.md F3：灵魂羁绊安静版评分条的绳头扎线贴着英文短评的降部（< 1u）"}
+ADV_KNOWN: dict = {}            # 原来有一条（all_same_diamond_twin_lose，F3：绳头扎线贴着英文短评的降部），已修
 
 
 @pytest.mark.slow
@@ -332,16 +345,19 @@ def test_adversarial(name):
     assert r["ok"], r
 
 
-# 2,000 组随机暴力（tests/tools/hof_brute.py，种子 0–1999）里红的那几类，各钉一个种子（修好以后会 XPASS → 失败，提醒去掉标记）
+# 2,000 组随机暴力（tests/tools/hof_brute.py，种子 0–1999）里红过的那几类（HARDENING.md F3–F5，已修），各钉几个种子
 KNOWN_SEEDS = {1617: "F3：灵魂羁绊绳尾扎线贴着英文短评 “…lasted ages.” 的降部",
                20: "F3：峡谷之星行装饰评分条的星头贴着短评降部",
-               1483: "F3：灵魂羁绊主角行的绳身贴着整句降部的短评（变体 B 那一组）",
+               1483: "F3：灵魂羁绊主角行起头的扎线贴着整句降部的短评（变体 B 那一组）",
+               1145: "F3：两层行（没有短评）里灵魂羁绊绳尾扎线贴着上面那一行字",
+               1851: "F3：灵魂羁绊行模块（变体 B）的绳",
                152: "F4：第一行没计分、第二行是峡谷之星主人：旗盖住第一行名次的「–」",
+               625: "F4：同上，第二行是远古之怒主人",
                999: "F5：远古之怒卡底浪头贴着右栏最后一行的降部（大乱斗、16 字符名字）"}
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("seed", [pytest.param(s, marks=pytest.mark.xfail(strict=True, reason=w)) for s, w in KNOWN_SEEDS.items()])
+@pytest.mark.parametrize("seed", list(KNOWN_SEEDS))
 def test_known_random_findings(seed):
     r = B.check(seed, None, None)
-    assert not r["fails"], r["fails"]
+    assert not r["fails"], (KNOWN_SEEDS[seed], r["fails"])
