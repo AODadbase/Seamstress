@@ -5,7 +5,7 @@
 色相 200°–255°、饱和度 ≥ 0.30、不透明度 ≥ 0.06 的都算"蓝"。
 
 内容色不算（三套主题共用，蓝是它们自己的身份）：
-- 元素或祖先在 style 上带 --c / --g / --dc：场景卡颜色、分组缎带、类别色（JS 按内容写上去的）。
+- 元素或祖先在 style 上带 --c / --dc：场景卡颜色、类别色（JS 按内容写上去的）。分组缎带（--g）墨白下统一白金，不豁免。
 - CONTENT_SEL：段位徽记（钻石蓝）、双冠押注的棱彩、称号特效、Discord 品牌色、玩家身份色。
 
 本地跑（同 tests/ui 其余文件：CI 的 Tests 步不装 Playwright，importorskip 跳过）。
@@ -43,7 +43,7 @@ PROBE = """() => {
   const blue = c => { if (c[3] < 0.06) return false; const [h,s,l] = hsl(c); return h >= 200 && h <= 255 && s >= 0.30 && l > 0.06; };
   const path = e => { const p = []; for (let n = e; n && n.nodeType === 1 && p.length < 4; n = n.parentElement) p.unshift(n.tagName.toLowerCase() + (n.id ? '#' + n.id : '') + (typeof n.className === 'string' && n.className ? '.' + n.className.trim().split(/\\s+/).slice(0,2).join('.') : '')); return p.join('>'); };
   const vis = e => { const r = e.getBoundingClientRect(); if (!r.width || !r.height) return false; const cs = getComputedStyle(e); return cs.visibility !== 'hidden' && cs.display !== 'none' && +cs.opacity > 0; };
-  const CONTENT = ['--c', '--g', '--dc'];   // 场景 / 分组 / 类别色：JS 按内容写在元素 style 上
+  const CONTENT = ['--c', '--dc'];   // 场景 / 类别色：JS 按内容写在元素 style 上（分组 --g 不豁免：墨白缎带统一白金）
   const content = e => { for (let n = e; n && n.nodeType === 1; n = n.parentElement) if (n.style && CONTENT.some(k => n.style.getPropertyValue(k))) return true; return false; };
   const ALLOW = ALLOW_SEL;
   const hits = [];
