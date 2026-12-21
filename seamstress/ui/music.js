@@ -587,7 +587,7 @@ function queueRender() {
     q.list.textContent = ''; q.list.append(frag); Q.rove = null;
     const fb = fid && q.list.querySelector(`.ms-qr[data-id="${CSS.escape(fid)}"]`);
     if (fb) { queueRove(fb); fb.focus({preventScroll: true}); }
-    else if (fid) lost = true;       // 聚焦的那首不在新列表里了：下面挑好 Tab 落点（在放的行 / 第一行）后把焦点交给它，不掉回 <body>
+    else if (fid) lost = true;       // 聚焦的那首不在新列表里了：下面挑好 Tab 落点（在放的行 / 第一行；一行都没了就是暂停键）后把焦点交给它，不掉回 <body>
   }
   // 高亮 / 读屏名字：只在「哪一行在放 / 在切」变了时才改（轮询每 250ms 一次，长歌单不能每次把每一行都碰一遍）
   const want = Q.busy || Q.cur, paint = want + '|' + !!Q.busy;
@@ -610,7 +610,7 @@ function queueRender() {
   if (!rv && Q.rove && Q.rove.isConnected) rv = Q.rove;
   if (!rv && Q.roveId) rv = q.list.querySelector(`.ms-qr[data-id="${CSS.escape(Q.roveId)}"]`);
   queueRove(rv || q.list.querySelector('.ms-qr'));
-  if (lost && Q.rove && (!document.activeElement || document.activeElement === document.body)) Q.rove.focus({preventScroll: true});
+  if (lost && (!document.activeElement || document.activeElement === document.body)) (Q.rove || el.pp).focus({preventScroll: true});   // 列表空了（没有行可交）：交给暂停键
   const vis = q.list.clientHeight > 0;
   // 只在行重建过 / 在放的行换了时滚（重取到同一份列表、每次轮询都不动）；第一次直接到位，之后平滑滚、用户刚滚过就不动
   if (curEl && vis && curEl !== Q.lastCur) queueReveal(curEl, !Q.lastCur);

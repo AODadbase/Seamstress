@@ -94,7 +94,6 @@ class Playback:
     guard_at: float = 0.0                    # 塔罗单曲循环：下次检查网易云是不是自己跳到别的歌的时间
     reloop_at: float = 0.0                   # 单曲循环（macOS 读不到网易云窗口标题）：放完后再补发一次同一首的时间
     guard_miss: int = 0                      # 单曲循环：连续几次拉回后标题仍对不上（曲名和窗口标题写法不同）→ 不再拉回
-    duck_on_load: bool = False               # 暂停中从播放列表点了还没下载的歌：游戏声音先不压，下好开始放时（_loaded）再压
 
 
 class AudioEngine(threading.Thread):
@@ -455,10 +454,6 @@ class AudioEngine(threading.Thread):
     def _loaded(self, pb: Playback, now: float):
         """后台播放的歌下载好了就开始放；拿不到（会员 / 版权）就改用网易云客户端。"""
         st = self.stream.status(pb.loading)
-        if pb.duck_on_load and (st in ("ready", "failed") or now - pb.loading_since > 30):
-            pb.duck_on_load = False         # 要出声了（新歌 / 换的歌 / 改用客户端）：这时才压游戏声音
-            if self.paused_at is None:
-                self.duck.set(pb.cfg.game_volume, self.cfg.general["fade_out_ms"])
         if st == "ready":
             pb.files, pb.loading = [self.stream.get(pb.song)], None
             self._play_file(pb)
@@ -591,19 +586,16 @@ class AudioEngine(threading.Thread):
         if was_paused:
             # 暂停中点了一首：从这首开始放。不按"继续"键、也不取消内置播放器的暂停——那会先把旧歌放出来
             # （外部播放器一两秒；后台播放的新歌还没下载好时，一直放到下载完）。计时照"继续"往后挪，新歌的指令自己会开始播放
-            # 游戏声音这里先不压（duck=False）：新歌还没下载好时什么都不响，压下去只会让游戏变小声；下面按情况再压
-            self._resume(play_ext=False, play_local=False, duck=False)
+            # 游戏声音照"继续"马上压：新歌还在下载时，游戏声音会比新歌早一会儿变小——这是有意的。
+            # 把"压"推迟到下好开始放时，要在连点别的歌 / 换场景 / 再暂停继续 / 下载失败改用客户端各条路上都跟着，试过太容易漏
+            self._resume(play_ext=False, play_local=False)
         pb.skips = 0
         self._switch_song(pb, sid)
         cur = self.current
         if was_paused and cur is not None and not cur.external and not cur.files:
             self._stop_local()              # 新歌还在下载：先静着，下好了 _loaded → _play_file 开始放（play() 本身会解除暂停）
-            cur.duck_on_load = True         # 游戏声音也等到那时再压
-        elif was_paused:
-            # 外部播放器 / 已缓存的歌：新歌马上响，照"继续"压游戏声音。
-            # 已缓存的本地文件不 unpause 旧歌，靠 _play_file 里的 mixer.music.play() 清掉暂停态——pygame-ce ≥ 2.x（SDL_mixer 2.x）
-            # 的 Mix_PlayMusic 会重置暂停标志；换到不清暂停的 mixer 版本时这里要先 unpause 再 load/play
-            self.duck.set(pb.cfg.game_volume, self.cfg.general["fade_out_ms"])
+        # 暂停中切到已缓存的本地文件：不 unpause 旧歌，靠 _play_file 里的 mixer.music.play() 清掉暂停态——pygame-ce ≥ 2.x（SDL_mixer 2.x）
+        # 的 Mix_PlayMusic 会重置暂停标志；换到不清暂停的 mixer 版本时这里要先 unpause 再 load/play
         if cur is not pb and cur is not None and not pb.cfg.phase and pb.cfg.duration > 0:
             cur.end_at = cur.end_at or pb.end_at   # 定长事件场景：新起的 Playback 沿用原来的结束时间（_start 只给"放完这一首"的事件场景设）
         if cur is pb and not pb.stopping:   # 外部播放器原地换歌：计时照新歌重来（_start 新起的 Playback 自己会设）
@@ -890,7 +882,7 @@ class AudioEngine(threading.Thread):
         self.duck.set(1.0, self.cfg.general["fade_in_ms"])       # 暂停期间游戏声音恢复
         log.info("⏸ 暂停【%s】%s", pb.cfg.name, f"「{pb.label}」" if pb.label else "")
 
-    def _resume(self, play_ext: bool = True, play_local: bool = True, duck: bool = True):
+    def _resume(self, play_ext: bool = True, play_local: bool = True):
         pb = self.current
         if self.paused_at is None or not pb or pb.stopping:
             self.paused_at = None
@@ -911,8 +903,7 @@ class AudioEngine(threading.Thread):
                 pygame.mixer.music.unpause()
             except Exception:
                 pass
-        if duck:
-            self.duck.set(pb.cfg.game_volume, self.cfg.general["fade_out_ms"])
+        self.duck.set(pb.cfg.game_volume, self.cfg.general["fade_out_ms"])
         log.info("▶ 继续【%s】%s", pb.cfg.name, f"「{pb.label}」" if pb.label else "")
 
     def _begin_stop(self, notify: bool):

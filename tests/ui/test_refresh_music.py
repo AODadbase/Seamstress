@@ -929,3 +929,15 @@ def test_queue_disabled_current_row_label_and_removed_focus_row(env):
     P.p.wait_for_function("() => document.querySelectorAll('.ms-qr').length === 5")
     assert P.js("() => [document.activeElement.dataset.id, document.activeElement.tabIndex]") == ["n2", 0]
     P.close()
+
+
+def test_queue_rebuilt_empty_moves_focus_to_pause_button(env):
+    """重建后列表一首都不剩、聚焦的那一行也没了：焦点交给暂停键，不掉回 <body>。"""
+    songs = _q_songs(6)
+    P, s = _q_page(env, songs, cur="n2")
+    P.p.focus(".ms-qr[data-id=n4]")
+    P.stub["scene_queue"]["data"]["songs"] = []                              # 歌单同步后空了
+    P.js("() => MUSIC.onCards()")
+    P.p.wait_for_function("() => !document.querySelector('.ms-qr')")
+    assert P.js("() => document.activeElement.classList.contains('ms-pp')"), P.js("() => document.activeElement.outerHTML.slice(0, 120)")
+    P.close()
