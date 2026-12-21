@@ -141,6 +141,7 @@ class PartySync(threading.Thread):
         self.friends = friends
         self.hof = hof
         self.hub = None
+        self.titles = None                    # 2.5.0 离线称号：title_cloud.TitleCloud（App 接上；None = 不做）
         self.clock = clock
         self.loaded = lambda: False
         self.live_ok = lambda: False
@@ -386,6 +387,8 @@ class PartySync(threading.Thread):
             # 回到主页 / 关了客户端：party 没了（对局中读不到 lobby 是正常的，保留）
             self.party_id, self.party_size = "", 0
             self.lobby = []
+            if self.titles is not None:              # 离线称号：散队了就别再预取
+                self.titles.want([])
         if not self.name or not self._puuid:
             try:
                 me = lcu.get("/lol-summoner/v1/current-summoner")
@@ -407,6 +410,8 @@ class PartySync(threading.Thread):
         self._puuid = puuid
         self._puuids.add(puuid)
         self.me_pid = _pid(puuid)
+        if self.titles is not None:
+            self.titles.set_me(self.me_pid)
         if self.friends is not None:
             try:
                 self.friends.set_me(puuid)
@@ -428,6 +433,8 @@ class PartySync(threading.Thread):
                          "level": int(lv) if isinstance(lv, int) and not isinstance(lv, bool) else 0, "role": role})
         with self._plock:
             self.lobby = rows
+        if self.titles is not None:                  # 离线称号：大厅阶段就把队友的称号取好（结算时不联网）
+            self.titles.want([r["pid"] for r in rows if r["pid"] and r["pid"] != self.me_pid])
         self._remember_tags("lobby", {r["pid"]: r["tag"] for r in rows if r["pid"] and r["tag"]})
 
     def _peer_tags(self) -> dict:
@@ -622,6 +629,8 @@ class PartySync(threading.Thread):
                 self.board_rev += 1
             self.party_rev += 1
         self._remember_tags("hello", {p["pid"]: p["tag"] for p in self.proto2_peers() if p.get("tag")})
+        if self.titles is not None:                  # 离线称号的兜底：房间里见过的称号（7 天）
+            self.titles.seen([{"pid": p["pid"], "hof": p.get("hof") or ""} for p in self.proto2_peers() if p["pid"] != self.me_pid])
         names = "、".join(p.get("name") or "?" for p in self.peers)
         log.info("组队同步：房间里 %d 人（%s）", len(self.peers), names)
         self._after_change(new_peer=new_peer)
@@ -1300,6 +1309,7 @@ class PartySync(threading.Thread):
                 log.warning("好友两两净额出错", exc_info=True)
         rep.duels = duels_out or None
         rep.fame = {p: equip[p] for p, st in states.items() if st == "active" and equip.get(p)}
+        self._offline_titles(rep, peers, mate_pids, equip)
         self._keep_ctx(gid, me, snap, online, res, mine_duel, equip, states, mate_pids, duo_before, duo_seen)
         # ---- 本机记录 / 广播 ----
         with self._plock:
@@ -1320,6 +1330,25 @@ class PartySync(threading.Thread):
         self._send_bal(force=True)
         out.update(round=gid, bets=res, duels=duels_out)
         return out
+
+    def _offline_titles(self, rep, peers: set, mate_pids: list, equip: dict | None = None):
+        """离线称号（PR 2）：没进房间的开黑队友，用大厅阶段预取的 / 房间里见过的称号，只加进 rep.fame（显示）。
+        **不联网**（titles.lookup 只读内存）；不进 states / duels / holds / 币。出错只记日志。"""
+        if self.titles is None:
+            return
+        try:
+            from . import fame
+            off = [p for p in mate_pids if p and p not in peers and p not in rep.fame]
+            if not off:
+                return
+            from . import fame_catalog as FC
+            got = {p: t for p, t in self.titles.lookup(off).items() if FC.get(t)}
+            online = {p: t for p, t in (equip or {}).items() if t}       # 在线的人装着的（含正在单挑 / 被挑战的）也算占用
+            add = fame.merge_offline({**online, **rep.fame}, got, self._holds_today())
+            if add:
+                rep.fame = {**rep.fame, **add}
+        except Exception:
+            log.warning("离线称号合进战报出错", exc_info=True)
 
     def _keep_ctx(self, gid, me, snap, online, res, mine_duel, equip, states, mate_pids, duo_before, duo_seen):
         """给组队战报（debrief.py）留的结算上下文：房间里谁装了 / 什么版本、币榜 before、双人统计前后、我的称号前后。

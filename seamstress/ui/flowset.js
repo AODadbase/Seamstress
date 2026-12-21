@@ -542,6 +542,7 @@ FLOW.report = (sec, g, ctx) => {
   row(t('set_discord_radar'), sw('discord_radar'), t('set_discord_radar_d'));
   row(t('set_discord_coins'), sw('discord_coins'), t('set_discord_coins_d'));
   row(t('set_fame_announce'), sw('fame_announce'), t('set_fame_announce_d'));
+  fameCloudRow(g, row);
   row(t('set_dc_ai'), swCtl(() => g.discord_comments !== 'off', v => g.discord_comments = v ? 'on' : 'off'), t('set_dc_ai_d'));
   // AI 战报短评：DeepSeek 写每人一句（和 AI 语音共用密钥 / 每日上限）。开着才显示密钥框；没有密钥 = 句子池
   const aiKey = el('input', 'field ds-key'); aiKey.type = 'password'; aiKey.autocomplete = 'off'; aiKey.spellcheck = false;
@@ -559,6 +560,30 @@ FLOW.report = (sec, g, ctx) => {
   row(t('set_dc_ach'), swCtl(() => g.discord_achievements !== 'off', v => g.discord_achievements = v ? 'button' : 'off'), t('set_dc_ach_d'));
   row(t('set_dc_layout'), selCtl([['wide', t('dc_layout_wide')], ['tall', t('dc_layout_tall')]], g.discord_card_layout || 'wide', v => g.discord_card_layout = v), t('set_dc_layout_d'));
 };
+// 2.5.0 离线称号：开关（没选过 = 官方中转开、自部署关）+ 一行状态：关掉后「已停止显示」；被占用时给诊断码和复制按钮。
+// 关掉只是停止显示（中转上留一把钥匙的哈希到过期，防别人抢占），文案不说"已删除"（PM 12-21）。
+// 和后端 config.relay_mode_of 同一口径：relay_mode 没选过 → 填了 party_relay 就当自部署
+const relayModeOf = g => ['official', 'custom'].includes(g.relay_mode) ? g.relay_mode : (String(g.party_relay || '').trim() ? 'custom' : 'official');
+const fameCloudOn = g => g.fame_cloud == null ? relayModeOf(g) !== 'custom' : !!g.fame_cloud;
+function fameCloudRow(g, row) {
+  const st = el('small', 'vc-ai-st fc-st'); st.setAttribute('aria-live', 'polite');
+  const cp = el('button', 'fx-link fc-copy', t('fc_copy')); cp.type = 'button'; cp.hidden = true;
+  let code = '', touched = false, seq = 0;
+  cp.onclick = async () => { if (code && await copy(code)) note(t('fc_copied')); else note(t('dcx_cmd_copy_fail'), 'err'); };
+  const paint = v => {
+    const on = fameCloudOn(g);
+    code = on && v && v.status === 'claimed' ? String(v.code || '') : '';
+    st.classList.toggle('warn', !!code);
+    st.textContent = code ? t('fc_claimed') : (!on && touched ? t('fc_off') : '');
+    cp.hidden = !code;
+  };
+  const refresh = async () => { const my = ++seq; let v = null; try { v = await api('fame_cloud_view'); } catch (e) { v = null; } if (my === seq) paint(v); };
+  const r = row(t('set_fame_cloud'), swCtl(() => fameCloudOn(g), v => { g.fame_cloud = v; touched = true; paint(null); setTimeout(refresh, 3000); }), t('set_fame_cloud_d'));
+  r.classList.add('fc-row');
+  r.querySelector('.lb').append(st, cp);
+  refresh();
+  return r;
+}
 // 面板里自己的 card / row（voiceCard 用同样的签名）
 function rowsIn(host) {
   let box = null;
@@ -1221,6 +1246,8 @@ const css = `
 .fx-link{background:none;border:0;padding:2px 4px;font:var(--fw-semibold) 12.5px/1.2 var(--sans);color:var(--gwen-hi);cursor:pointer;border-radius:var(--r-sm)}
 .fx-link:hover{text-decoration:underline;text-underline-offset:2px}
 .fx-link:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:2px}
+.fc-row .fc-copy{margin:4px 0 0 -4px}
+.fc-row .fc-copy[hidden]{display:none}
 /* 穿针加载：一段缝线匀速走（只在等待时存在；> 400ms 才显现） */
 .fx-ld{flex:none;width:18px;height:2px;border-radius:1px;opacity:0;
   background:repeating-linear-gradient(90deg,var(--silver) 0 3px,transparent 3px 5.4px);background-size:5.4px 2px;

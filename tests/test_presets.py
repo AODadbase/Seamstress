@@ -38,7 +38,8 @@ H1_EXCLUDE = ("language player player_confirmed league_path discord_hooks discor
               "relay_mode discord_link_key discord_guild_name discord_channel_name "
               "discord_official_channel_id discord_official_channel_name discord_official_guild_name discord_split_v relay_off_asked "
               "discord_guild_id discord_official_guild_id discord_official_voice_first "
-              "bets_mini bets_mini_x bets_mini_y").split()  # R-007 D1：押注小窗开关 / 位置（本机）  # 2.2 flow：中转模式（本机）/ Link key（机密）  # R212：语音播报（本机选择）；round 4：面板走势开关（界面状态）；R211：联网查询 / 本机数据开关；R210 round 2：跟频道走；WS3：机器人（机密）
+              "bets_mini bets_mini_x bets_mini_y "
+              "fame_cloud").split()  # 2.5.0 离线称号：上不上传是本机 / 本人的隐私选择  # R-007 D1：押注小窗开关 / 位置（本机）  # 2.2 flow：中转模式（本机）/ Link key（机密）  # R212：语音播报（本机选择）；round 4：面板走势开关（界面状态）；R211：联网查询 / 本机数据开关；R210 round 2：跟频道走；WS3：机器人（机密）
 SECRET_HOOK = "https://discord.com/api/webhooks/123/SECRET-TOKEN"
 SECRET_RELAY = "https://relay-secret.example.workers.dev"
 

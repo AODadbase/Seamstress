@@ -76,6 +76,16 @@ def _titles_offline(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _title_cloud_offline(monkeypatch):
+    """离线称号（软件端）：默认的 HTTP 在测试里一律立刻失败；要测它的用例自己注入 http。"""
+    from seamstress import title_cloud
+
+    def offline(url, body, timeout):
+        raise RuntimeError("tests run offline")
+    monkeypatch.setattr(title_cloud, "_http_post", offline)
+
+
+@pytest.fixture(autouse=True)
 def _no_official_relay(monkeypatch):
     """The shipped build points OFFICIAL_RELAY at George's relay; tests start without one (a real request must never
     leave the suite). Tests about the official relay set their own fake address with monkeypatch."""

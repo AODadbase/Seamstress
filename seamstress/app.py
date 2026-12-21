@@ -468,6 +468,8 @@ class CoinHub:
                 return {"balance": self.coins.balance, "view": self.fame_view()}
         if name == "fame_equip":
             fame.equip(self.coins, str(a.get("id") or ""))
+            if getattr(self, "titles", None) is not None:      # 离线称号：换装尽快同步
+                self.titles.poke()
             return {"view": self.fame_view()}
         if name == "fame_rematch":
             title = str(a.get("title") or "")
@@ -671,6 +673,9 @@ class App:
                                          lambda: LcuClient(self.cfg.general["league_path"]), APP_VERSION,
                                          coins=self.coinhub.coins, friends=self.friends, hof=self.postgame.hof)
         self.party.hub = self.coinhub
+        from . import title_cloud                  # 2.5.0 离线称号：我装备的称号同步到官方中转 + 大厅阶段预取队友的
+        self.titles = title_cloud.TitleCloud(self.cfg, self.coinhub.coins, config_mod.app_dir())
+        self.party.titles = self.titles
         from .bets_mini import BetsMini
         self.bets_mini = BetsMini(self, self.party)     # R-007 PR D1：选人时的押注小窗（撤回期在后端；押注逻辑仍全在 PartySync）
         self.party.loaded = lambda: bool(self.watcher.loaded)
@@ -1209,6 +1214,12 @@ class App:
                 job["message"] = relay_deploy.explain(job["error"], job.get("detail", ""), self.cfg.general.get("language") or "zh")
                 job["reason"] = relay_deploy.reason(job["error"], job.get("detail", ""))   # 2.2 fix S6：界面按它换主按钮
             return job
+        if name == "fame_cloud_view":        # 2.5.0 离线称号：设置页的开关状态 / 被占用时的诊断码
+            tc = getattr(self, "titles", None)
+            if tc is None:
+                return {"enabled": False, "status": "off", "code": ""}
+            tc.poke()                         # 设置页打开 / 刚切开关：尽快同步一次（被占用后作者锁回给本人，不用等 6 小时；最快 1 分钟一次）
+            return tc.view()
         if name == "relay_check":
             from . import relay_deploy
             return relay_deploy.check(str(a.get("url") or config_mod.relay_url(self.cfg.general)))
@@ -1864,6 +1875,8 @@ class App:
         self.director.shutdown()
         self._step("断开组队中转")
         self.party.stop()
+        if getattr(self, "titles", None) is not None:
+            self.titles.stop()
         self._step("等音频线程收尾")
         self.engine.join(timeout=8)
         if not getattr(self.engine, "restored", False):
@@ -2013,6 +2026,7 @@ class App:
         self.director.start()
         self.watcher.start()
         self.party.start()
+        self.titles.start()
         threading.Thread(target=self._coin_ticker, daemon=True, name="coins").start()
         threading.Thread(target=self._background_sync, daemon=True).start()
         self._start_update_check()
