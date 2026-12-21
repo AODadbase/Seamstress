@@ -124,6 +124,10 @@ function render() {
   layoutNotches(); paintProgress(true);
   if (!waveLive()) waveStill(); else if (!WV.last) waveStill(true);     // 在放但 rAF 还没来（别的屏 / 模态框挡着）：先垫一帧静态，不留空白缝线
 }
+function focusCards() {            // 第一张场景卡的按钮（没有就是 #groups）
+  const g = $('#groups'), c = g && g.querySelector('.card button:not([disabled])');
+  const to = c || g; if (to) { if (!c && !to.hasAttribute('tabindex')) to.setAttribute('tabindex', '-1'); to.focus({preventScroll: true}); }
+}
 // 显示 / 收起（SKILL §3.2 进比出慢）。R-007 B1：主角条在右栏 / 底栏里，出现不推开任何东西，只做透明度：
 // full = 进 --d-slow（晚 --stagger）、出 --d-base（内容 --d-fast 先淡）；lite = --d-lite；off = 瞬时。收起一开始就 inert + aria-hidden，收完 hidden。
 // 右栏 .playing：≥ 1100 时右栏的空闲说明淡出 / 淡入；< 1100 时没在放歌整条底栏不出现。中途反向 = CSS 过渡从当前值折返。
@@ -148,10 +152,7 @@ function setVis(on) {
     const hadFocus = r.contains(document.activeElement);
     r.inert = true; r.setAttribute('aria-hidden', 'true');
     gameOpen(false);
-    if (hadFocus) {                 // 焦点在主角条里（如刚按了暂停）：别掉回 <body>，交给第一张场景卡（没有就是 #groups）
-      const g = $('#groups'), c = g && g.querySelector('.card button:not([disabled])');
-      const to = c || g; if (to) { if (!c && !to.hasAttribute('tabindex')) to.setAttribute('tabindex', '-1'); to.focus({preventScroll: true}); }
-    }
+    if (hadFocus) focusCards();     // 焦点在主角条里（如刚按了暂停）：别掉回 <body>，交给第一张场景卡
     finishJob();
     const done = () => { if (seq === S.visSeq) { r.hidden = true; if (rail) rail.classList.remove('playing'); } };
     if (L === 'off' || !S.seen) snap(r, rail, () => { r.classList.remove('on'); done(); });
@@ -395,7 +396,7 @@ function waveStill(force) {        // 不在动的时候：状态 / 尺寸 / 分
 // 只有一首 = 一行 + 「单曲循环」；还没同步下来的歌单（整张交给网易云）= 一句说明，不列。动效：当前行换了只换颜色（--d-fast），不做位移。
 // PM 设计评审（12-21）：底部 24px 渐隐（滚到底去掉）；换歌时当前行平滑滚进视野（共享时钟 --d-slow --ease-out），用户 --idle-after 内手动滚过就不抢；
 // 歌名 / 歌手单行省略、悬停看全名；放不了的歌（播放器不支持点歌 / 地区版权）整行不可点 + 说明；连点只发最后一次（停手 --d-fast 才发，后端也只认最后一次）；
-// ↑↓ / Home / End 在行间移焦点，Enter / 空格播放。正在放的行用 --gwen（"正在生效"，主题换主色时跟着走）。
+// ↑↓ / Home / End 在行间移焦点，Enter / 空格播放。正在放的行用当前场景色 --ms-c（和右栏「正在播放」菱形同一个变量；PM 12-21 第六轮）。
 const Q = {key: '', loaded: '', list: [], cur: '', loop: false, label: '', kind: '', tarot: false, hidden: 0, remote: false, seq: 0, busy: '', sendT: 0,
   expect: null, userAt: -1e9, scrollSeq: 0, sig: '', paint: '', lastCur: null, miss: '', retryT: 0, listSig: '', listV: 0, rove: null, roveId: ''};
 function buildQueue() {
@@ -463,9 +464,9 @@ async function queueFetch() {
 function queueRender() {
   if (!el) return;
   const q = el.qu;
-  if (!S.playing) { q.root.hidden = true; return; }
+  if (!S.playing) { queueHide(); return; }
   queueFetch();
-  if (Q.loaded !== Q.key && !Q.list.length) { q.root.hidden = true; return; }      // 这个场景的列表还没取到：先不出现
+  if (Q.loaded !== Q.key && !Q.list.length) { queueHide(); return; }      // 这个场景的列表还没取到：先不出现
   q.root.hidden = false;
   const lang = document.documentElement.lang || '';
   q.root.setAttribute('aria-label', tr('q_title'));
@@ -474,7 +475,7 @@ function queueRender() {
   setT(q.hc, Q.list.length ? (Q.loop ? tr('q_loop') : tr(Q.list.length === 1 ? 'q_count_1' : 'q_count', {n: Q.list.length})) : '');
   const playable = !Q.remote && Q.list.some(sg => sg.ok !== false);
   const notes = [];
-  if (!Q.list.length && !Q.hidden && Q.kind !== 'playlist') { q.root.hidden = true; return; }   // 本地文件夹 / 只有音效 / 没设歌：不出这一段
+  if (!Q.list.length && !Q.hidden && Q.kind !== 'playlist') { queueHide(); return; }   // 本地文件夹 / 只有音效 / 没设歌：不出这一段
   if (!Q.list.length && !Q.hidden) notes.push(tr('q_unsynced'));
   else if (Q.remote) notes.push(tr('q_remote'));
   else if (Q.list.length && !playable) notes.push(tr('q_cant_pick'));
@@ -531,6 +532,14 @@ function queueRender() {
   if (curEl && vis && curEl !== Q.lastCur) queueReveal(curEl, !Q.lastCur);
   if (vis) Q.lastCur = curEl;          // 藏着（< 1100）时不记：拉宽回来再把在放的行滚进视野
   queueFade();
+}
+// 藏起播放列表之前：焦点在列表里就先交给暂停键（主角条正在收起 = 交给第一张场景卡，同 setVis），不随 hidden 掉回 <body>
+function queueHide() {
+  const q = el.qu;
+  if (q.root.contains(document.activeElement)) {
+    if (!el.root.inert && el.pp.getClientRects().length) el.pp.focus({preventScroll: true}); else focusCards();
+  }
+  q.root.hidden = true;
 }
 function queueFade() {              // 底部渐隐：还有内容在下面才挂；滚到底 / 不够一屏 = 去掉
   if (!el) return;
@@ -1221,6 +1230,7 @@ html[data-motion=off] .ms-in,html[data-motion=off] #mstrip.on .ms-in,#mstrip.ms-
 .ms-sc{color:var(--text-2);min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ms-sc:not(:empty)::before{content:"·";margin-right:8px;color:var(--faint)}
 .ms-t{position:relative;margin:12px 0 4px;min-width:0}
+/* 歌名最多两行（line-clamp + 省略号，悬停 title 看全名；旧歌名 ghost 同样两行）：超长歌名不把播放列表挤到 168px 以下（test_long_title_clamped_two_lines_queue_keeps_room）；< 1100 底栏单行见下 */
 .ms-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:var(--fs-4xl);font-weight:800;line-height:1.2;overflow-wrap:anywhere}
 .ms-ghost{position:absolute;left:0;right:0;top:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:var(--fs-4xl);font-weight:800;line-height:1.2;overflow-wrap:anywhere;pointer-events:none}
 .ms-m{font-size:var(--fs-md);line-height:1.4;color:var(--text-2);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1314,7 +1324,7 @@ html:not([data-motion=full]) .ms-needle{transform:translate(calc(var(--nx,0px) -
   #rail.playing .ms-in{flex:1 1 auto;min-height:0}
   #rail.playing .ms-in>:not(.ms-q){flex-shrink:0}   /* 只有播放列表让出高度；矮窗口里其余内容不被压扁（右栏自己滚） */
 }
-.ms-q{--q-hover:var(--surface-2);display:flex;flex-direction:column;flex:1 1 auto;min-height:168px;margin:18px calc(-1 * var(--rail-pad-x)) 0;padding:14px 0 0;border-top:1px solid var(--line);font-size:var(--fs-sm);color:var(--muted)}
+.ms-q{--q-hover:var(--surface-2);--q-on:var(--ms-c,var(--gwen));display:flex;flex-direction:column;flex:1 1 auto;min-height:168px;margin:18px calc(-1 * var(--rail-pad-x)) 0;padding:14px 0 0;border-top:1px solid var(--line);font-size:var(--fs-sm);color:var(--muted)}
 .ms-q[hidden]{display:none}
 .ms-qh{display:flex;align-items:baseline;gap:8px;padding:0 var(--rail-pad-x) 8px;min-width:0}
 .ms-qk{flex:none;color:var(--text-2);font-weight:var(--fw-medium)}
@@ -1327,7 +1337,7 @@ html:not([data-motion=full]) .ms-needle{transform:translate(calc(var(--nx,0px) -
 .ms-qr{position:relative;display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:center;column-gap:10px;width:100%;padding:7px 12px;border-radius:var(--r-sm);
   text-align:left;color:var(--text-2);transition:background-color var(--d-fast) var(--ease-out),color var(--d-fast) var(--ease-out)}
 .ms-qr:hover{background:var(--q-hover);color:var(--text)}   /* 比右栏底（--surface-1）抬一级；蓝白右栏本身是 --surface-2，hover 再抬到 --surface-3 */
-:where(html[data-theme="blue-white"]) .ms-q{--q-hover:var(--surface-3)}
+:where(html[data-theme="blue-white"]) .ms-q{--q-hover:var(--surface-3);--q-on:color-mix(in srgb,var(--ms-c,var(--gwen)) 45%,var(--text))}   /* 浅底：场景色本身太浅（大厅金对浅底约 1.5:1），往深字色压，针脚 / 音柱过 3:1 */
 .ms-qr:focus-visible{outline:2px solid var(--gwen-hi);outline-offset:-2px}
 .ms-qi{position:relative;display:grid;place-items:center;height:16px}
 .ms-qnum{font-family:var(--mono);font-size:var(--fs-xs);font-variant-numeric:tabular-nums;color:var(--muted)}
@@ -1339,15 +1349,15 @@ html:not([data-motion=full]) .ms-needle{transform:translate(calc(var(--nx,0px) -
 .ms-qa{display:block;height:var(--q-lh-a);line-height:var(--q-lh-a);font-size:var(--fs-xs);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}   /* 固定高：中日韩回退字体行高不同，行不能忽高忽低 */
 .ms-qa:empty{visibility:hidden}   /* 没有歌手：占着这一行的高度（行仍等高），只是不画 */
 .ms-qd{font-family:var(--mono);font-size:var(--fs-xs);font-variant-numeric:tabular-nums;color:var(--muted)}
-/* 正在放：--gwen（"正在生效"）薄纱 + 左边一道针脚；序号换成三根静止的小音柱（不跟 --beat：每帧写会让整张列表重算样式，WS2），暂停时压平 */
-.ms-qr.on{color:var(--text);background:color-mix(in srgb,var(--gwen) 12%,transparent)}
-.ms-qr.on::before{content:"";position:absolute;left:0;top:7px;bottom:7px;width:2px;background:var(--gwen)}
+/* 正在放：场景色 --q-on 薄纱 + 左边一道针脚；序号换成三根静止的小音柱（不跟 --beat：每帧写会让整张列表重算样式，WS2），暂停时压平 */
+.ms-qr.on{color:var(--text);background:color-mix(in srgb,var(--q-on) 12%,transparent)}
+.ms-qr.on::before{content:"";position:absolute;left:0;top:7px;bottom:7px;width:2px;background:var(--q-on)}
 .ms-qr.off{opacity:.4;cursor:not-allowed}
 .ms-qr.off:hover{background:none;color:var(--text-2)}
 .ms-qr.on .ms-qnum{visibility:hidden}
 .ms-qeq{position:absolute;inset:0;display:none;align-items:flex-end;justify-content:center;gap:2px;padding-bottom:2px}
 .ms-qr.on .ms-qeq{display:flex}
-.ms-qeq i{width:3px;height:100%;background:var(--gwen);transform-origin:50% 100%;transform:scaleY(.45)}
+.ms-qeq i{width:3px;height:100%;background:var(--q-on);transform-origin:50% 100%;transform:scaleY(.45)}
 .ms-qeq i:nth-child(2){transform:scaleY(.85)}.ms-qeq i:nth-child(3){transform:scaleY(.6)}
 #mstrip[data-state=pause] .ms-qeq i{transform:scaleY(.2)}
 .ms-qr.busy{opacity:.7}

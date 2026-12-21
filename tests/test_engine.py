@@ -706,3 +706,47 @@ def test_jump_while_paused_to_cached_stream_song_plays_it(monkeypatch):
     eng._cmd_jump(*eng.q.get_nowait()[1])
     assert eng.current.song == "2" and pg.loaded[-1] == "/cache/2.mp3" and pg.music_busy and pg.unpauses == 0
     assert eng.duck.target == .3                                        # 新歌马上响：照"继续"压游戏声音
+
+
+def _jumped_loading(monkeypatch):
+    """_paused_stream → 暂停中点了还没下载的 "2"：新歌在下载、静着，游戏声音已照"继续"压到 .3。"""
+    eng, pg = _paused_stream(monkeypatch)
+    eng.jump("baron", "2")
+    eng._cmd_jump(*eng.q.get_nowait()[1])
+    assert eng.current.loading == "2" and not pg.music_busy and eng.duck.target == .3
+    return eng, pg
+
+
+def test_jump_while_paused_then_pause_again_waits_for_resume(monkeypatch):
+    """点歌后（还在下载）又暂停：下好了也不放、游戏声音不压；继续以后才放，游戏声音回到场景音量。"""
+    eng, pg = _jumped_loading(monkeypatch)
+    eng._pause()
+    assert eng.duck.target == 1.0
+    eng.stream.st["2"] = "ready"
+    eng._tick(0.03, time.monotonic())
+    assert "/cache/2.mp3" not in pg.loaded and not pg.music_busy and eng.current.loading == "2"
+    assert eng.duck.target == 1.0
+    eng._resume()
+    eng._tick(0.03, time.monotonic())
+    assert pg.loaded[-1] == "/cache/2.mp3" and pg.music_busy and eng.current.loading is None
+    assert eng.duck.target == .3
+
+
+def test_jump_while_paused_download_failed_falls_back_and_keeps_duck(monkeypatch):
+    """点歌后新歌下载失败：换一首能放的接着放，游戏声音仍是场景音量。"""
+    eng, pg = _jumped_loading(monkeypatch)
+    eng.stream.st["2"] = "failed"
+    eng._tick(0.03, time.monotonic())
+    assert eng.current.song == "1" and pg.loaded[-1] == "/cache/1.mp3" and pg.music_busy
+    assert eng.duck.target == .3
+
+
+def test_jump_while_paused_then_other_scene_uses_its_volume(monkeypatch):
+    """点歌后（还在下载）换了场景：游戏声音跟新场景的音量走，不留在旧场景的 .3。"""
+    eng, pg = _jumped_loading(monkeypatch)
+    rift = eng.cfg.moments["rift"]
+    rift.game_volume = .6
+    eng._cmd_play(rift)
+    for _ in range(3):
+        eng._tick(0.03, time.monotonic())
+    assert eng.duck.target == .6

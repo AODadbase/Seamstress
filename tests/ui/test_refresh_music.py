@@ -941,3 +941,71 @@ def test_queue_rebuilt_empty_moves_focus_to_pause_button(env):
     P.p.wait_for_function("() => !document.querySelector('.ms-qr')")
     assert P.js("() => document.activeElement.classList.contains('ms-pp')"), P.js("() => document.activeElement.outerHTML.slice(0, 120)")
     P.close()
+
+
+def test_queue_hidden_with_focus_inside_moves_focus_to_pause(env):
+    """第六轮 nit：焦点在列表里时整段播放列表藏起来（场景变成不出列表的那种 / 停了）：焦点交给暂停键（停了 = 场景卡），不掉回 <body>。"""
+    P, s = _q_page(env, _q_songs(6), cur="n2")
+    P.p.focus(".ms-qr[data-id=n4]")
+    P.stub["scene_queue"] = {"ok": True, "data": {"songs": [], "current": "", "label": "", "kind": "", "loop": False}}
+    P.js("() => MUSIC.onCards()")
+    P.p.wait_for_function("() => document.querySelector('#ms-queue').hidden")
+    assert P.js("() => document.activeElement.classList.contains('ms-pp')"), P.js("() => document.activeElement.outerHTML.slice(0, 120)")
+    P.close()
+    P, s = _q_page(env, _q_songs(6), cur="n2")
+    P.p.focus(".ms-qr[data-id=n4]")
+    s["data"].update(playing="", song="", track="")                         # 停了：主角条收起（inert），焦点交给场景卡
+    P.p.wait_for_function("() => document.querySelector('#mstrip').inert")
+    assert P.js("() => document.activeElement && document.activeElement !== document.body && !document.querySelector('#mstrip').contains(document.activeElement)")
+    P.close()
+
+
+LONG_JA = "夜に駆ける・群青・アイドル・祝福・怪物・ハルジオン・たぶん・もう少しだけ・三原色・ツバメ・優しい彗星・セブンティーン・あの夢をなぞって"
+LONG_JA2 = "残響散歌・紅蓮華・炎・朝が来る・明け星・白銀・逆光・新時代・ウタカタララバイ・私は最強・風のゆくえ・世界のつづき・トットムジカ"
+
+
+def _title_lines(P, sel):
+    return P.js("""s => { const t = document.querySelector(s); if (!t) return null; const lh = parseFloat(getComputedStyle(t).lineHeight);
+        return Math.round(t.getBoundingClientRect().height / lh * 100) / 100; }""", sel)
+
+
+@pytest.mark.parametrize("w, h", [(1280, 800), (1100, 720)])
+def test_long_title_clamped_two_lines_queue_keeps_room(env, w, h):
+    """PM 第六轮：超长日文歌名最多两行（省略号），播放列表的可见高度仍 ≥ 168px；同场景换歌的歌名交接（旧歌名 ghost 退、新歌名揭开）期间也不超过两行。"""
+    assert len(LONG_JA) >= 60
+    P, s = _q_page(env, _q_songs(20), cur="n3", w=w, h=h, track=LONG_JA, dur=261)
+    st = P.js("""() => { const t = document.querySelector('.ms-title'), l = document.querySelector('.ms-ql');
+        return {txt: t.textContent, full: t.title, clipped: t.scrollHeight > t.clientHeight + 1, ql: l.clientHeight}; }""")
+    assert st["txt"] == LONG_JA and st["full"] == LONG_JA and st["clipped"], st
+    assert _title_lines(P, ".ms-title") <= 2.01
+    assert st["ql"] >= 168, st
+    s["data"].update(track=LONG_JA2)                                          # 同一场景换歌：歌名交接
+    P.p.wait_for_function("() => document.querySelector('.ms-ghost')")
+    P.p.wait_for_timeout(100)
+    assert P.js("() => document.querySelector('.ms-title').textContent") == LONG_JA2
+    assert _title_lines(P, ".ms-ghost") <= 2.01 and _title_lines(P, ".ms-title") <= 2.01
+    assert P.js("() => document.querySelector('.ms-ql').clientHeight") >= 168
+    P.p.wait_for_function("() => !document.querySelector('.ms-ghost')")       # 交接走完：ghost 清掉，揭开的裁切归零
+    assert P.js("() => getComputedStyle(document.querySelector('.ms-title')).clipPath") in ("none", "inset(0px)")
+    assert _title_lines(P, ".ms-title") <= 2.01 and P.js("() => document.querySelector('.ms-ql').clientHeight") >= 168
+    P.close()
+
+
+@pytest.mark.parametrize("scene", ["lobby", "rift"])
+def test_queue_current_row_uses_scene_colour(env, scene):
+    """PM 第六轮：正在放的行（左边针脚 / 音柱 / 薄纱）用当前场景色——和右栏「正在播放」菱形同一个颜色，不是 --gwen；蓝白浅底往深字色压（≥ 3:1）。"""
+    s = playing_state(scene=scene)
+    s["data"].update(song="n1")
+    P = open_page(env, state=s, scene_queue={"ok": True, "data": {"songs": _q_songs(6), "current": "n1", "label": "Mix", "kind": "playlist", "loop": False}})
+    P.p.wait_for_function("() => document.querySelector('.ms-qr.on')")
+    col = """() => { const on = document.querySelector('.ms-qr.on'), cs = getComputedStyle(on);
+        return {bar: getComputedStyle(on, '::before').backgroundColor, eq: getComputedStyle(on.querySelector('.ms-qeq i')).backgroundColor,
+                dia: getComputedStyle(document.querySelector('.ms-dia')).backgroundColor, bg: cs.backgroundColor,
+                gwen: getComputedStyle(document.documentElement).getPropertyValue('--gwen').trim()}; }"""
+    c = P.js(col)
+    assert c["bar"] == c["eq"] == c["dia"], c
+    assert c["bg"] not in ("rgba(0, 0, 0, 0)", "transparent"), c
+    P.js("() => document.documentElement.setAttribute('data-theme', 'blue-white')")
+    c2 = P.js(col)
+    assert c2["bar"] == c2["eq"] and c2["bar"] != c2["dia"], c2                # 浅底：压深过的场景色
+    P.close()
