@@ -270,7 +270,7 @@ def test_queued_change_starts_from_squash_without_flash(env):
 
 
 def test_theme_change_repaints_while_still(env):
-    """暂停 / 静止时换主题：没有下一帧，THEME.apply 自己补画音浪（reviewer 第二轮 #3）。"""
+    """暂停 / 静止时换主题：没有下一帧，THEME.apply 自己补画音浪（reviewer 第二轮 #1）。"""
     P = page(env)
     P.p.wait_for_function("() => document.getElementById('ms-wave') && document.getElementById('ms-wave').width > 0")
     P.js("() => THEME.apply('ink', {instant: true})")
