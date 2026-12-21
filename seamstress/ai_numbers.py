@@ -158,7 +158,7 @@ _SKIP_BEFORE_EN = re.compile(r"\b(a\s+few|few|several|some|a\s+couple(?:\s+of)?|
 _SKIP_AFTER_EN = re.compile(r"^\s*(?:more|fewer|less|extra|short|ahead|behind|away|up|down|shy|than|plus|\+)(?![A-Za-z])", re.I)
 _SUM_EN = re.compile(r"\b(combined|between\s+them|together|in\s+total|total|altogether|whole\s+team|team(?:'s)?|squad|"
                      r"all\s+five|all\s+four|all\s+three|both|from\s+(?:two|three|four|five)\s+(?:people|players)|"
-                     r"the\s+(?:two|three|four|five)\s+of\s+them|between\s+(?:you|us|the\s+two)|lead|gap|deficit|more\s+than|than|"
+                     r"the\s+(?:two|three|four|five)\s+of\s+them|between\s+(?:you|us|the\s+two)|lead|gap|deficit|more\s+than|(?<!\bother\s)(?<!\brather\s)than|"
                      r"involved\s+in|participated\s+in|assisted\s+on|assisted|set\s+up|hand\s+in|part\s+in|in\s+on|teammates|team\s*mates)\b", re.I)
 _STAT_EN = {"kill": "k", "kills": "k", "death": "d", "deaths": "d", "assist": "a", "assists": "a"}
 
@@ -373,7 +373,12 @@ _LEAD_PREP = {"zh": re.compile(r"^\s*(?:在|于|当|等到)"),
               "en": re.compile(r"^\s*(?!in\s+(?:total|all)\s*(?:,|\b(?:we|our|the\s+team|us)\b))(?:in|at|during|around|on|under|after|before|by|near|inside|across|over|early|late|once|when|while)\b", re.I)}
 _BASE_STATS = {"kda": {"k", "d", "a"}, "kd": {"k", "d"}}
 _SOLO_SUM = {"zh": re.compile(r"一共|总共|合计|全场|整局"), "en": re.compile(r"\bin\s+total\b|\ba\s+total\s+of\b|\btotal\b", re.I)}
-_HELPED = {"zh": re.compile(r"(?:帮|给|替|为|跟|和|与|同|送了?|送给|喂了?|喂给|让给|让)\s*$"), "en": re.compile(r"\b(?:for|with|to|helped|gave|than|fed|(?:everyone|everybody|all|anyone|the\s+rest\s+of\s+us)\s+(?:except(?:\s+for)?|but|besides|minus|excluding|apart\s+from|aside\s+from|other\s+than))\s*$", re.I)}
+# 名字前面是「帮 / 给 / for / with」之类：数不是这个人的。「一群人 + 除了 / except + 名字」也一样：后面的数是那群人的合计
+_GROUP_EXCL = {"zh": r"(?:大家|其他人|其余人|其他几个人?|别人|队友们?|剩下的人|剩下几个人?|我们几个|我们四个人?|咱们几个|所有人)\s*(?:除了|除开|除去|除|不算|不计|去掉|刨去|刨掉|扣掉|扣除|撇开|抛开)",
+               "en": r"(?:everyone(?:\s+else)?|everybody(?:\s+else)?|all(?:\s+of\s+us)?|anyone|the\s+rest\s+of\s+(?:us|the\s+team)|the\s+(?:two|three|four|\d)\s+of\s+us|the\s+others|our\s+(?:team|side))\s+"
+                     r"(?:except(?:\s+for)?|but|besides|minus|excluding|apart\s+from|aside\s+from|other\s+than|not\s+counting|discounting|not\s+including)"}
+_HELPED = {"zh": re.compile(r"(?:(?:帮|给|替|为|跟|和|与|同|送了?|送给|喂了?|喂给|让给|让)|" + _GROUP_EXCL["zh"] + r")\s*$"),
+           "en": re.compile(r"\b(?:(?<!\bexcept\s)(?<!\bthanks\s)(?<!\bsave\s)for|with|to|helped|gave|(?<!\bother\s)(?<!\brather\s)than|fed|" + _GROUP_EXCL["en"] + r")\s*$", re.I)}
 # 「的战绩 / 的 KDA」「二狗的亚索」：「的」不是外号 / 位置词
 _DE_OK = re.compile(r"的\s*(?:战绩|KDA|kda|数据)\s*(?:是)?|的(?=＿)")
 # 全队那一句里明说全队的词
@@ -399,7 +404,7 @@ _LISTY = re.compile(r"[\s,，、;；.。!！:：]*(?:(?:and|plus|with|和|及|�
 _PERSON = r"(?:＿+|你|我|他|她|打野|上单|中单|中路|下路|辅助|射手|ADC|adc|C位)"
 _EXCEPT = {"zh": re.compile(r"(?:除了|除开|除去|除|不算|不计|不看|去掉|刨去|刨掉|扣掉|扣除|撇开|抛开)\s*" + _PERSON + r"|" + _PERSON + r"\s*(?:之外|以外|不算|不计|除外)"),
            "en": re.compile(r"\b(?:apart\s+from|aside\s+from|except(?:\s+for)?|excepting|excluding|besides|minus|not\s+counting|(?:if\s+you\s+)?don'?t\s+count|other\s+than|outside\s+of|"
-                            r"without|save\s+for|bar|everyone\s+but)\s+"
+                            r"without|save\s+for|bar|everyone\s+but|discounting|not\s+including|leaving\s+out)\s+"
                             r"(?:＿+|me|him|her|you|our\s+(?:jungler|support|adc|carry|top\s*laner|mid\s*laner))|＿+\s+(?:aside|excluded|out)(?=\s*[,，.;])|leaving\s+(?:＿+|me|him|her|you)\s+(?:aside|out)\b", re.I)}
 _NOT_SUM = {"zh": re.compile(r"除此之外|除此以外"), "en": re.compile(r"\b(?:other|more|rather|less)\s+than\s+(?:that|this)\b|\bbesides\s+(?:that|this)\b", re.I)}
 _TEAM_SUBJ = {"zh": re.compile(r"全队上下|全队|全员|我们队|整个队伍|团队|我们|咱们|我方|大家|所有人|五个人?|一共|总共|合计|加起来|整局|全场|这局|这把|本局|整场|拢共|共"),
