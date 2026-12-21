@@ -353,7 +353,7 @@ _GAP_OK = {
     "zh": re.compile(r"[\s，,、：:和及与＿「」『』“”\"]|被(?:对面|敌方|对方)?(?:拿了|收了|杀了|砍了|抢了)|就|这把|这局|本局|全场|整局|一共|总共|拿了|拿下了?|收了|砍了|杀了|死了|倒了|送了|阵亡了?|白给了?|"
                      r"是|有|打出了?|交出了?|战绩|数据|的|只|才|仅|虽然|虽|但是|但|可是|却|也|KDA|kda|击杀|助攻|整整|足足|居然|竟然|（|）|\(|\)|—|"
                      r"收下了?|斩获了?|砍下了?|拿到了?|贡献了?|送出了?|挂了|"),
-    "en": re.compile(r"[\s,:;\-–—＿\"“”]|'s|’s|'ve|’ve|\b(?:on|our|KDA|line|of|managed|had|has|got|picked\s+up|racked\s+up|finished(?:\s+with)?|ended\s+(?:the\s+game\s+)?with|with|"
+    "en": re.compile(r"[\s,:;\-–—＿\"“”]|'s|’s|'ve|’ve|\b(?:on|our|KDA|line|of|managed|had|has|got|picked\s+up|racked\s+up|finished(?:\s+the\s+game)?(?:\s+with)?|ended(?:\s+up)?(?:\s+the\s+game)?(?:\s+with)?|with|"
                      r"went|was|is|scored|posted|recorded|and|a|an|only|just|total(?:\s+of)?|died|fed|gave\s+up|you|your|you've|you'd|you're|’ve|'ve|actually|literally|"
                      r"whopping|somehow|took|secured|notched|dished\s+out|chipped\s+in(?:\s+with)?|killed|were|got)\b|[()]", re.I),
 }
@@ -374,7 +374,7 @@ _BASE_STATS = {"kda": {"k", "d", "a"}, "kd": {"k", "d"}}
 _SOLO_SUM = {"zh": re.compile(r"一共|总共|合计|全场|整局"), "en": re.compile(r"\bin\s+total\b|\ba\s+total\s+of\b|\btotal\b", re.I)}
 _HELPED = {"zh": re.compile(r"(?:帮|给|替|为|跟|和|与|同|送了?|送给|喂了?|喂给|让给|让)\s*$"), "en": re.compile(r"\b(?:for|with|to|helped|gave|than|fed)\s*$", re.I)}
 # 「的战绩 / 的 KDA」「二狗的亚索」：「的」不是外号 / 位置词
-_DE_OK = re.compile(r"的(?:战绩|KDA|kda|数据)(?:是)?|的(?=＿)")
+_DE_OK = re.compile(r"的\s*(?:战绩|KDA|kda|数据)\s*(?:是)?|的(?=＿)")
 _BEI_TOOK = re.compile(r"被(?:对面|敌方|对方)?(?:拿了|收了|杀了|砍了|抢了)")
 _YOU = {"zh": re.compile(r"你"), "en": re.compile(r"\b(?:you|your)\b", re.I)}
 _CLAUSE_PARTIAL = {
