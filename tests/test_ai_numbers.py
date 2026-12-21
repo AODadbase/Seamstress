@@ -588,3 +588,51 @@ def test_round8_mutation_guards():
     assert N.check("对线亚索死了四次。", "zh", R7) == []                     # 「对线」是部分说法
     sp = [P(["Thresh"], 2, 2, 15), P(["Lee Sin"], 4, 6, 15)]
     assert N.check("Lee Sin matched Thresh's fifteen assists with six deaths.", "en", sp) == []   # 所有格只管紧跟的数
+
+
+# ---------------------------------------------------------------- 第 9 轮：reviewer 8
+ME9, JX9, TH9 = P(["亚索", "Yasuo"], 3, 9, 5), P(["金克丝", "Jinx"], 15, 2, 6), P(["锤石", "Thresh"], 1, 4, 20)
+T9 = [ME9, JX9, TH9]
+
+
+@pytest.mark.parametrize("t,lg", [
+    ("金克丝拿了十五个头，死了两次，你死了九次。", "zh"), ("锤石二十个助攻，死了四次。", "zh"), ("你看金克丝，十五个头，两次阵亡。", "zh"),
+    ("你死了九次，三次死得很冤。", "zh"), ("你死了九次。三次死亡纯属白送。", "zh"), ("你拿了三个头，两个头是抢来的。", "zh"),
+    ("你被金克丝拿了两个头。", "zh"), ("Jinx: 15 kills, 2 deaths. You: 9 deaths.", "en"),
+    ("Jinx had 15 kills, died twice, and you died 9 times.", "en"), ("You got 3 kills, 2 kills were steals.", "en"),
+    ("You died 9 times; 3 deaths were pure throws.", "en"), ("Thresh played for Jinx with 5 kills.", "en"),
+    ("Jinx 15 kills Yasuo 3 kills.", "en"),
+])
+def test_round9_comment_comparisons_and_parts_pass(t, lg):
+    assert N.check(t, lg, T9, own=ME9) == [], N.check(t, lg, T9, own=ME9)
+
+
+@pytest.mark.parametrize("t,lg", [("你死了十次。", "zh"), ("死了十次，太惨。", "zh"), ("You died 10 times.", "en"),
+                                  ("You've died 10 times.", "en"), ("Jinx 15 kills Yasuo 4 kills.", "en")])
+def test_round9_comment_self_numbers_still_blocked(t, lg):
+    assert N.check(t, lg, T9, own=ME9), t
+
+
+def test_round9_team_line_yields_to_labels_and_earlier_names():
+    for t in ("至于亚索，死了九次。", "亚索死了九次，三次死得很冤。", "亚索拿了三个头，两个头是抢来的。"):
+        assert N.check(t, "zh", T9, whole_team=True) == [], t
+    assert N.check("死了九十九次，散了吧。", "zh", T9, whole_team=True)
+    # 前面点过别人，后面没主语的小句不再按全队核对（变异：去掉 not prior_other，评测里的 loose 会红）
+    assert N.check("金克丝拿了十五个头。死了两次。", "zh", T9, whole_team=True, loose=True) == []
+
+
+@pytest.mark.parametrize("t,lg", [("你让金克丝拿了五个头。", "zh"), ("你帮金克丝拿了五个头。", "zh"),
+                                  ("You fed Jinx 5 kills.", "en"), ("你喂了金克丝五个头。", "zh")])
+def test_round9_helped_words_are_not_refs(t, lg):
+    """「让 / 帮 / fed / than + 名字」：名字不是数的主人（变异：删掉 _HELPED 里任一个词，这里要红）。"""
+    assert N.check(t, lg, T9, own=ME9) == [], t
+
+
+@pytest.mark.parametrize("t,lg", [("亚索被金克丝拿了两个头。", "zh"), ("亚索送了金克丝两个头。", "zh"), ("团战亚索拿了两个头。", "zh"),
+                                  ("Jinx 15 kills Yasuo 3 kills.", "en")])
+def test_round9_voice_partial_and_nearest(t, lg):
+    assert N.check(t, lg, T9) == [], t
+
+
+def test_round9_more_direct_forms():
+    assert N.check("亚索死了整整十次。", "zh", T9) and N.check("亚索打出了3-10-5的数据。", "zh", T9)

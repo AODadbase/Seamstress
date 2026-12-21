@@ -109,7 +109,7 @@ _ZH_RULES = (
     (re.compile(_NZ + r"\s*杀(?![人手意气死掉])"), "k"),
     (re.compile(_NZ + r"\s*(?:次|回)\s*" + _D_WORD), "d"),
     (re.compile(_NZ + r"\s*" + r"(?:死亡|阵亡|死)(?![了亡去活心磕守一])"), "d"),
-    (re.compile(r"(?:死了|倒了|阵亡了|白给了|跪了|躺了|倒下|倒|死|白给|阵亡)\s*" + _NZ + r"\s*(?:次|回)"), "d"),
+    (re.compile(r"(?:死了|倒了|阵亡了|白给了|跪了|躺了|倒下|倒|死|白给|阵亡)\s*(?:整整|足足)?\s*" + _NZ + r"\s*(?:次|回)"), "d"),
     (re.compile(r"被(?:杀|击杀|单杀|秒)了?\s*" + _NZ + r"\s*(?:次|回)"), "d"),
     (re.compile(_NZ + r"\s*个\s*击杀"), "k"),
 )
@@ -353,8 +353,8 @@ _GAP_OK = {
     "zh": re.compile(r"[\s，,、：:和及与＿「」『』“”\"]|被(?:对面|敌方|对方)?(?:拿了|收了|杀了|砍了|抢了)|就|这把|这局|本局|全场|整局|一共|总共|拿了|拿下了?|收了|砍了|杀了|死了|倒了|送了|阵亡了?|白给了?|"
                      r"是|有|打出了?|交出了?|战绩|数据|的|只|才|仅|虽然|虽|但是|但|可是|却|也|KDA|kda|击杀|助攻|整整|足足|居然|竟然|（|）|\(|\)|—|"
                      r"收下了?|斩获了?|砍下了?|拿到了?|贡献了?|送出了?|挂了|"),
-    "en": re.compile(r"[\s,:;\-–—＿\"“”]|'s|’s|\b(?:on|our|KDA|line|of|managed|had|has|got|picked\s+up|racked\s+up|finished(?:\s+with)?|ended\s+(?:the\s+game\s+)?with|with|"
-                     r"went|was|is|scored|posted|recorded|and|a|an|only|just|total(?:\s+of)?|died|fed|gave\s+up|you|your|you've|you'd|actually|literally|"
+    "en": re.compile(r"[\s,:;\-–—＿\"“”]|'s|’s|'ve|’ve|\b(?:on|our|KDA|line|of|managed|had|has|got|picked\s+up|racked\s+up|finished(?:\s+with)?|ended\s+(?:the\s+game\s+)?with|with|"
+                     r"went|was|is|scored|posted|recorded|and|a|an|only|just|total(?:\s+of)?|died|fed|gave\s+up|you|your|you've|you'd|you're|’ve|'ve|actually|literally|"
                      r"whopping|somehow|took|secured|notched|dished\s+out|chipped\s+in(?:\s+with)?|killed|were|got)\b|[()]", re.I),
 }
 _LABEL = {"zh": re.compile(r"\s*(?:至于|说到|还有|再看|然后是|最后是|轮到|(?:全场|本场)?MVP\s*[：:]?)?\s*＿+\s*(?:呢|嘛|啊)?\s*[，,—]*\s*"),
@@ -370,8 +370,9 @@ _TAIL_PARTIAL = {"zh": re.compile(r"^\s*(?:是在|里|中|内)"),
 # 句首的介词短语（「Around mid, X died twice」「During the siege, …」「在下路，…」）：后面说的是那一段
 _LEAD_PREP = {"zh": re.compile(r"^\s*(?:在|于|当|等到)"),
               "en": re.compile(r"^\s*(?:in|at|during|around|on|under|after|before|by|near|inside|across|over|early|late|once|when|while)\b", re.I)}
+_BASE_STATS = {"kda": {"k", "d", "a"}, "kd": {"k", "d"}}
 _SOLO_SUM = {"zh": re.compile(r"一共|总共|合计|全场|整局"), "en": re.compile(r"\bin\s+total\b|\ba\s+total\s+of\b|\btotal\b", re.I)}
-_HELPED = {"zh": re.compile(r"(?:帮|给|替|为|跟|和|与|同)\s*$"), "en": re.compile(r"\b(?:for|with|to|helped|gave|than)\s*$", re.I)}
+_HELPED = {"zh": re.compile(r"(?:帮|给|替|为|跟|和|与|同|送了?|送给|喂了?|喂给|让给|让)\s*$"), "en": re.compile(r"\b(?:for|with|to|helped|gave|than|fed)\s*$", re.I)}
 # 「的战绩 / 的 KDA」「二狗的亚索」：「的」不是外号 / 位置词
 _DE_OK = re.compile(r"的(?:战绩|KDA|kda|数据)(?:是)?|的(?=＿)")
 _BEI_TOOK = re.compile(r"被(?:对面|敌方|对方)?(?:拿了|收了|杀了|砍了|抢了)")
@@ -460,6 +461,9 @@ def check(text: str, lang: str, players: list, own: Player | None = None, strict
     unknown = UNKNOWN_REF_ZH if lg == "zh" else UNKNOWN_REF_EN
     sums = _SUM_ZH if lg == "zh" else _SUM_EN
     bad = []
+    # 整条文字里前面已经点过别人 / 说过同一项 → 后面没写主语的小句不再默认是本人 / 全队
+    # （「金克丝十五个头，死了两次，你死了九次」「你死了九次，三次死得很冤」；reviewer 第 8 轮）
+    seen_other, seen_stats = False, set()
     for sm in _SENT_RE[lg].finditer(s):
         prev = None                                            # strict：同一句里上一个小句唯一点到的人
         label = None                                           # 上一个小句只有一个名字（「至于锤石，十二个头」）：下一个小句就是在说他
@@ -475,6 +479,10 @@ def check(text: str, lang: str, players: list, own: Player | None = None, strict
             if len(who) == 1 and _LABEL[lg].fullmatch(mask_names(seg, [nm for p in players for nm in p.names])):
                 label = who[0][0]
             here = [m for m in ms if a <= m.start < a + len(seg)]
+            prior_other, prior_stats = seen_other, set(seen_stats)
+            seen_other = seen_other or any(players[i] is not own for i, _p in who)
+            for x in here:
+                seen_stats |= _BASE_STATS.get(x.stat, {x.stat})
             masked = mask_names(seg, [nm for p in players for nm in p.names])
             sent_partial = sent_partial or bool(_CLAUSE_PARTIAL[lg].search(masked)) or bool(_LEAD_PREP[lg].match(masked))
             # 「亚索一共死了九次」「Yasuo had a total of 12 kills」：只点到一个人时，「一共 / total」说的是他自己的总数
@@ -508,7 +516,9 @@ def check(text: str, lang: str, players: list, own: Player | None = None, strict
                         kend = kpos
                         while kend < len(masked) and masked[kend] == "＿":
                             kend += 1
-                        if not _ok(m, stat, [players[killer[0]]], None) and (loose or (not partial and _tight(masked, kend, rel, spans, lg))):
+                        # 「亚索被金克丝拿了两个头」是局部的数（队友抢了几个）→ 只记录；「墨菲特五个头都是你喂的」照常
+                        named = b0 < 0 and not partial and _tight(masked, kend, rel, spans, lg)
+                        if not _ok(m, stat, [players[killer[0]]], None) and (loose or named):
                             bad.append((m.text, stat, m.value, players[killer[0]].get(stat)))
                         continue
                     stat = "d"
@@ -518,8 +528,9 @@ def check(text: str, lang: str, players: list, own: Player | None = None, strict
                 others = [i for i in before if own is None or players[i] is not own]
                 ref = None                                     # (下标, 名字 / 「你」结束的位置)
                 if own is not None:
-                    you_last = max([y for y in yous if y < rel], default=-1)
-                    name_last = max([pos for i, pos in who if pos < rel and players[i] is not own], default=-1)
+                    own_refs = [b0 for i, b0, _e in refs if b0 < rel and players[i] is own]
+                    you_last = max([y for y in yous if y < rel] + own_refs, default=-1)     # 「你」或本人的名字
+                    name_last = max([b0 for i, b0, _e in refs if b0 < rel and players[i] is not own], default=-1)
                     if len(others) == 1 and not vague and name_last > you_last:
                         cands = [players[others[0]]]
                         ref = (others[0], name_last)
@@ -535,12 +546,12 @@ def check(text: str, lang: str, players: list, own: Player | None = None, strict
                 elif len(before) == 1 and not vague and not after:
                     cands = [players[before[0]]]
                     ref = (before[0], [pos for i, pos in who if i == before[0]][0])
-                elif whole_team and not who and not vague and team is not None:
-                    cands = [team]
-                    ref = (-1, None)
                 elif not who and labelled is not None and not unknown.search(masked[:rel]):
                     cands = [players[labelled]]
                     ref = (labelled, None)
+                elif whole_team and not who and not vague and team is not None and not prior_other:
+                    cands = [team]
+                    ref = (-1, None)
                 elif strict and not who and carried is not None and not unknown.search(masked[:rel]):
                     cands = [players[carried]]
                 else:
@@ -548,7 +559,8 @@ def check(text: str, lang: str, players: list, own: Player | None = None, strict
                 if ref is not None and not partial:
                     i, pos = ref
                     if pos is None:                            # 短评没写主语（「死了九次，太惨」）：整句说的就是本人
-                        sure = _tight(masked, 0, rel, spans, lg)
+                        fresh = not (_BASE_STATS.get(stat, {stat}) & prior_stats) and not prior_other
+                        sure = (fresh or labelled is not None and cands == [players[labelled]]) and _tight(masked, 0, rel, spans, lg)
                     else:
                         end = pos
                         if masked[pos:pos + 1] == "＿":
@@ -569,7 +581,7 @@ def check(text: str, lang: str, players: list, own: Player | None = None, strict
                         if (not _HELPED[lg].search(masked[:st0]) and not unknown.search(gap) and not after_de and not owned
                                 and _tight(masked, en0, rel, spans, lg)):
                             cands, sure = [players[i]], True
-                if sure and (masked[rel + len(m.text):rel + len(m.text) + 1] == "的"
+                if sure and (re.match(r"的(?!数据|战绩)", masked[rel + len(m.text):rel + len(m.text) + 3])
                              or _TAIL_PARTIAL[lg].match(masked[rel + len(m.text):])):
                     sure = False                               # 「12 杀的劫」：数在形容后面那个人
                 tm = team if len(cands) > 1 else None

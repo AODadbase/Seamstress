@@ -12,7 +12,7 @@ import re
 from . import ai_numbers
 
 # 叙述里的「去死」（「锤石替金克丝去死」「为了救人去死」）：先整段剔掉，剩下的照查
-_NARRATIVE = re.compile(r"(?:替|为了|帮|为)[^，,。！？!?；;]{0,8}?去死|chinks?\s+in\s+(?:the|their|his|her|its|our|your|\S+'s)\s+armou?r|"
+_NARRATIVE = re.compile(r"(?:替|为了|帮|为)[^，,。！？!?；;]{0,8}?去死(?!吧)|chinks?\s+in\s+(?:the|their|his|her|its|our|your|\S+'s)\s+armou?r|"
                         r"一棒子打死|你妈喊你回家吃饭|装备跳楼价|跳楼价|跳楼式", re.I)
 
 # 中文：大多数词出现就算；会撞上正常说法的几个词用正则带上下文（「冲进去死了」「自杀式开团」「他妈妈」「低能量」）。
@@ -23,6 +23,7 @@ ZH = (
     "死妈", "狗日", "日你妈", "日你仙人", "我艹", "卧槽你", "你死去吧", "去死吧", "怎么不去死", "滚蛋", "废物东西", "狗东西", "贱人", "婊子", "畜生", "杂种", "王八蛋", "死全家", "全家死",
     # 辱骂（reviewer 第 6 轮补）
     "蠢猪", "蠢货", "蠢驴", "人渣", "杂碎", "脑瘫", "贱货", "瘪三", "龟孙", "low逼", "他娘的", "特么", "吃屎", "老不死", "去跳河", "去上吊",
+    "傻子", "傻缺", "二百五", "王八", "蠢材", "脑子被驴踢", "贱骨头", "瞎眼狗", "垃圾人", "你全家", "废物", "死了算了", "怎么还不死", "怎么不死", "你这个残废", "你是猪", "是不是有病",
     "白痴", "神经病", "憨批", "傻帽", "龟儿子", "你爹", "狗都不如", "是条狗", "脑子有病", "脑子进水", "给我爬",
     # 叫人去死 / 自残
     "跳楼",
@@ -38,7 +39,8 @@ ZH_RE = re.compile(
     # 前面是「冲进 / 跑过 / 又 / 主动 / 直接 / 宁可 / 救人」（「替金克丝去死」「为了救人去死」在 hit() 里先整段剔掉）
     r"(?<![进出回过下上来冲跑扑钻又再现动接可人])去死(?!了\s*[\d一二两三四五六七八九十]|了?(?:一|两|三)?(?:次|回)|守|磕|扛|战|亡|斗)"
     r"|(?<![一二两三四五六七八九十几金箍])棒子(?!下去|下来)"     # 「一棒子下去」「亚索的三棒子」「金箍棒子」不拦
-    r"|(?:你|快|赶紧|怎么不|还不|干脆|建议)(?:去)?自杀|自杀(?:吧|算了)"   # 叫人自杀才拦；「自杀式开团」「这波越塔纯属自杀」不拦
+    r"|(?:你|快点?|赶紧|怎么不|还不|干脆|建议|直接|不如|去)\S{0,2}?自杀|自杀(?:吧|算了)"   # 叫人自杀才拦；「自杀式开团」「这波越塔纯属自杀」不拦
+    r"|赶紧死(?![守磕扛战])|(?<![树])上吊|艹|(?<![王])孙子(?!兵法)|低能(?!量|耗)"
     r"|我操(?!作|控|心|练|盘|刀|纵)"                       # 「换我操作都比这强」不拦
     r"|(?<!树上)(?<!棵树上)吊死"                          # 「别在一棵树上吊死」不拦
     r"|(?<![其吉])他妈(?!妈)|(?<![其])你妈(?!妈)|(?<![星奶龙老姨舅姑婆大后亲妈他])妈的"   # 「他妈妈」「其他妈妈」不拦；「星妈的大招」「奶妈的治疗」「老妈的」不拦
@@ -54,7 +56,8 @@ EN = re.compile(
     r"fuck(?:s|ed|er|ers|ing|in)?|motherfuck(?:er|ers|ing)?|shit(?:s|ty|head|heads|ting)?|bullshit|bitch(?:es|y)?|cunts?|"
     r"dick(?:s|head|heads)?|assholes?|asshats?|bastards?|bitchin|dumbass(?:es)?|braindead|twats?|pricks?|cocksuckers?|spaz|"
     r"r[e3]t[a4]rd(?:s|ed)?|stfu|piss\s+off|fck(?:ing)?|f[*#@]+c?k(?:s|ed|er|ing|in)?|idiots?|morons?|imbeciles?|cretins?|dipshits?|"
-    r"jackass(?:es)?|autistic|brain\s+dead|hope\s+(?:you|he|she|they)\s+die|should\s+(?:just\s+)?die|waste\s+of\s+(?:oxygen|air|space)|suck\s+ass|hang\s+yourself|jump\s+off\s+a\s+bridge|die\s+in\s+a\s+fire|"
+    r"jackass(?:es)?|autistic|brain\s+dead|degenerates?|dunces?|mentally\s+(?:challenged|retarded)|sh[1!]t|trash\s+human|"
+    r"kill\s+(?:yourself|himself|herself|themselves|urself|ur\s*self|yaself)|unalive|jump\s+off\s+a\s+(?:bridge|cliff|building|roof)|drink\s+bleach|hope\s+(?:you|he|she|they)\s+die|should\s+(?:just\s+)?die|waste\s+of\s+(?:oxygen|air|space)|suck\s+ass|hang\s+yourself|jump\s+off\s+a\s+bridge|die\s+in\s+a\s+fire|"
     r"tmd|nmsl|cnm|sb|"
     r"kys|kill\s+yourself|neck\s+yourself|(?<!\band\s)(?<!\bwould\s)(?<!\bwill\s)(?<!\bthen\s)(?<!\bto\s)go\s+die(?!\s+(?:alone|under|to|for|on|at|again|while|in\s+(?!a\s+fire)))|uninstall\s+life"
     r")(?![A-Za-z])", re.I)
