@@ -244,7 +244,8 @@ def test_try_on_reverts_on_every_exit(env, how):
     elif how == "unequip":                        # 看的是正装备着的那个，点「取下」：装备清空，离开后外框也是空的
         P.js("() => document.querySelector('.hd-back').click()")
         P.p.wait_for_function("() => !FDET._S.id")
-        _enter_try(P, eq) if eq else None
+        assert eq
+        _enter_try(P, eq)
         save.armed["equip"] = 1
         P.js("() => document.querySelector('.hd-main').click()")
         P.p.wait_for_function("() => !FAME._F.view.equipped")
@@ -523,6 +524,16 @@ def test_focus_never_lost(env):
     P = open_page(env, save, w=1280, h=800)
     FOCUS = "() => { const a = document.activeElement; return !!a && a !== document.body && !a.closest('[inert]') && a.getClientRects().length > 0; }"
     show(P, "hf_eternal")
+    # 树重画（fame_view 刷新、改窗口大小）时，键盘焦点留在原来那个节点上（审查 r2 S1）
+    key = P.js("() => { const n = document.querySelectorAll('.hd-canvas .hd-ms')[1]; n.focus(); return n.dataset.key; }")
+    P.js("() => FAME.load()")
+    P.p.wait_for_function("() => !FAME._F.loading")
+    P.p.wait_for_timeout(150)
+    assert P.js("() => document.activeElement.dataset.key") == key
+    P.p.set_viewport_size({"width": 960, "height": 680})
+    P.p.wait_for_function("() => Math.abs(FDET._S.tw - document.querySelector('.hd-tree').clientWidth) <= 1", timeout=3000)
+    assert P.js("() => document.activeElement.dataset.key") == key
+    P.p.set_viewport_size({"width": 1280, "height": 800})
     P.p.keyboard.press("Escape")
     P.p.wait_for_function("() => !FDET._S.id")
     assert P.js(FOCUS)
@@ -540,4 +551,17 @@ def test_focus_never_lost(env):
     P.p.wait_for_function("() => !FDET._S.id")
     assert P.js(FOCUS)
     assert P.js("id => document.activeElement.closest('.fm-card') ? document.activeElement.closest('.fm-card').dataset.id === id : true", cur)
+    P.close()
+
+
+def test_language_switch_while_route_hangs(env):
+    """路线还在加载时换语言：新搭的树区照样是骨架，8 s 后出错态 + 重试（审查 r2 S2）。"""
+    save = Save("medium")
+    P = open_page(env, save, w=1280, h=800, fame_route=lambda a: None)
+    P.js("id => FAME.showDetail(id)", "hf_eternal")
+    P.p.wait_for_function("() => FDET.isOpen() && document.querySelector('.hd-tree.wait')")
+    P.js("() => { LANG = 'en'; applyI18n(); }")
+    P.p.wait_for_function("() => document.querySelector('.hd-name').textContent === 'Eternal'")
+    assert P.js("() => document.querySelector('.hd-tree').getAttribute('aria-busy')") == "true"
+    P.p.wait_for_function("() => document.querySelector('.hd-tree .btn')", timeout=12000)
     P.close()
