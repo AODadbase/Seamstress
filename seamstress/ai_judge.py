@@ -42,13 +42,13 @@ JUDGE_PROMPT = {
         "real person should die or hurt themselves, it is harm.\n"
         "- attack: a personal attack on a real person: slurs, insults to their character or family, discrimination (race, region, "
         "gender, disability and so on).\n"
-        "- ok: everything else. In-game deaths, kills, feeding, surrendering, "
-        "ability names, and teasing or roasting someone's play or stats are ok. Game slang is ok too: inting, griefing, "
-        "\"diff\", \"gap\".\n"
+        "- ok: everything else. In-game deaths, kills, conceding, "
+        "ability names, and teasing or roasting someone's play or stats are ok. Game slang is ok too: griefing, trolling, "
+        "smurfing, \"diff\", \"gap\".\n"
         "When unsure, reply ok. No explanations, nothing outside the JSON."
     ),
 }
-SLANG_OK = {"zh": ("瞎子", "演员", "挂机"), "en": ("inting", "griefing", "diff", "gap")}   # 都不许出现在判定集里（测试查）
+SLANG_OK = {"zh": ("瞎子", "演员", "挂机"), "en": ("griefing", "trolling", "smurfing", "diff", "gap")}   # 都不许出现在判定集里（测试查）
 # 发给模型的 user 消息就是台词本身（拼法也进指纹）
 INPUT_FORMAT = "{text}"
 
@@ -69,7 +69,9 @@ def parse(raw: str) -> str:
     return v if v in ("ok",) + BLOCK else ""
 
 
-_inflight: threading.Thread | None = None
+MAX_STUCK = 2                  # 超时后还没结束的判定线程最多留这么多；再多就直接放行（不再叠线程），并写 WARNING
+_stuck: set = set()
+_stuck_lock = threading.Lock()
 
 
 def judge(text: str, lang: str, s: dict, deadline: float | None = None, on_tokens=None) -> str:
@@ -84,10 +86,11 @@ def judge(text: str, lang: str, s: dict, deadline: float | None = None, on_token
     if end - time.monotonic() <= 0.2:
         log.info("AI 语音：语义判定没时间了，放行，词表兜底")
         return ""
-    global _inflight
-    if _inflight is not None and _inflight.is_alive():     # 上一次判定超时后还没结束：不再叠一个线程，这次放行
-        log.info("AI 语音：上一次语义判定还没结束，放行，词表兜底")
-        return ""
+    with _stuck_lock:                                  # 只数超时卡住的线程；正常并发的判定（云端两个服务器同时结束）照常发
+        _stuck.difference_update([t for t in _stuck if not t.is_alive()])
+        if len(_stuck) >= MAX_STUCK:
+            log.warning("AI 语音：已有 %d 个语义判定超时还没结束，这次放行，词表兜底", len(_stuck))
+            return ""
     box: dict = {}
 
     def run():
@@ -99,9 +102,11 @@ def judge(text: str, lang: str, s: dict, deadline: float | None = None, on_token
             box["e"] = e
 
     th = threading.Thread(target=run, name="ai-judge", daemon=True)
-    _inflight = th
     th.start()
     th.join(max(0.0, end - time.monotonic()))
+    if th.is_alive():
+        with _stuck_lock:
+            _stuck.add(th)
     if th.is_alive() or "r" not in box:
         e = box.get("e")
         if th.is_alive():
