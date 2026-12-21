@@ -724,6 +724,7 @@ def test_with_me_keeps_only_same_team_games_and_scores_synergy():
     text, image = s.discord.edits[-1][2], s.discord.edits[-1][4]
     assert "Ahri#NA1 × Mate#NA1" in text and "组排 8 场" in text and "契合度 " in text and "4 胜 4 负" in text
     assert isinstance(image, list) and len(image) == 1                     # 组排只发对比图
+    assert "40%" not in text and "契合度 =" not in text                    # 不公布计算公式（George 12-21）
 
 
 def test_with_me_enemy_games_do_not_count():

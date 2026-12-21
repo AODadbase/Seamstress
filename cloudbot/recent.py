@@ -821,11 +821,9 @@ def render_duo(pairs: list, rows: list, who: str, me_name: str, mode: str, lang:
                                     f"overall {score8.disp_text(s['total'])} · KDA {s['k']:.1f}/{s['d']:.1f}/{s['a']:.1f}")
                      + (f" · 强项 " if zh else " · best at ") + ("、" if zh else ", ").join(f"{dn[d]} {score8.disp_text(v)}" for d, v in top)
                      + (f" · {champs}" if champs else ""))
-    foot = ("契合度 = 组排胜率（往 50% 收 5 场）40% + 同队时的评分变化 30% + 八维分工互补 30%" if zh else
-            "Synergy = win rate together (smoothed toward 50% by 5 games) 40% + rating change with you 30% + 8-dim role fit 30%")
+    # 契合度的计算公式不对外写（George 12-21：不需要公布；算法见 synergy() 的说明）
     if missing:
-        foot += f" · ⬛ {missing} 场拿不到详情" if zh else f" · {_games_en(missing)} unavailable"
-    lines.append("-# " + foot)
+        lines.append("-# " + (f"⬛ {missing} 场拿不到详情" if zh else f"{_games_en(missing).capitalize()} unavailable"))
     return "\n".join(lines)
 
 
