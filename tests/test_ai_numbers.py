@@ -103,7 +103,7 @@ def test_names_with_digits_are_masked_before_extracting():
     assert N.check("Uzi777 四个头", "zh", [], own=ME) == []
     assert N.check("Uzi777 五个头", "zh", [], own=ME)
     assert N.check("2B kills: four kills for 2B", "en", [], own=ME) == []
-    assert N.check("Two kills for 2B", "en", [], own=ME)
+    assert N.check("Two kills for 2B", "en", [], own=ME, loose=True)
 
 
 # ---------------------------------------------------------------- L3 暴力：≥ 10,000 句
@@ -532,3 +532,59 @@ def test_dash_kda_is_checked():
     assert N.check("Rookie全场战绩22-2-8。", "zh", [P(["Rookie"], 22, 2, 11)])
     assert N.check("Two Shot finished 15-8-11.", "en", [P(["Two Shot"], 16, 8, 11)])
     assert N.check("比赛在 2026-12-21 打的。", "zh", [P(["Rookie"], 22, 2, 11)]) == []
+
+
+# ---------------------------------------------------------------- 第 8 轮：reviewer 7 / 盲测 7
+@pytest.mark.parametrize("t,lg", [
+    ("Yasuo had 10 kills and Thresh had 14 assists.", "en"), ("Yasuo went 12/4/5 while Jinx went 15/2/6.", "en"),
+    ("Yasuo died 9 times and Jinx died twice.", "en"), ("Yasuo died 9 times so Jinx had to carry.", "en"),
+    ("亚索死了九次而金克丝只死了两次。", "zh"), ("亚索九次阵亡让金克丝很无奈。", "zh"),
+    ("亚索的战绩是9/4/5。", "zh"), ("亚索的KDA是9/4/5。", "zh"), ("二狗的墨菲特九次阵亡。", "zh"),
+    ("亚索一共死了九次。", "zh"), ("Yasuo had a total of 12 kills.", "en"), ("Yasuo died 9 times in total.", "en"),
+    ("亚索（12/4/5）。", "zh"), ("Yasuo (12/4/5).", "en"), ("亚索——12/4/5。", "zh"), ("Yasuo was killed 9 times.", "en"),
+    ("亚索足足死了九次。", "zh"), ("Yasuo actually died 9 times.", "en"), ("亚索收下了九个人头。", "zh"),
+    ("亚索击杀9次。", "zh"), ("全场MVP：亚索，12/4/5。", "zh"), ("我们的中单亚索拿了九个人头。", "zh"),
+])
+def test_round8_named_wrong_numbers_are_blocked(t, lg):
+    sq = R7 + [P(["二狗", "墨菲特", "Malphite"], 2, 3, 7)]
+    sq = [x for x in sq if "墨菲特" not in x.names or "二狗" in x.names]
+    assert N.check(t, lg, sq), t
+
+
+@pytest.mark.parametrize("t,lg", [
+    ("说到亚索，12杀的劫把他打崩了。", "zh"), ("亚索，12杀的劫面前毫无办法。", "zh"), ("下路亚索死了 4 次。", "zh"),
+    ("In the Baron fight, Yasuo picked up one kill.", "en"), ("At dragon, Yasuo died once.", "en"),
+    ("Around mid, Yasuo died twice.", "en"), ("Yasuo died 3 times during the siege.", "en"), ("Jinx got 4 kills off Thresh's engages.", "en"),
+    ("亚索有两个人头是在小龙团拿的。", "zh"), ("大龙团亚索收了两个头。", "zh"), ("Yasuo died nine times at the Herald fight.", "en"),
+    ("亚索一死，团就崩了。", "zh"), ("金克丝帮亚索拿了1个人头。", "zh"), ("亚索的对手12杀。", "zh"),
+    ("Yasuo died twice to Lee Sin ganks alone.", "en"), ("亚索对线期就死了四次。", "zh"), ("盲僧和金克丝一共拿下19个人头。", "zh"),
+])
+def test_round8_partial_and_other_people_numbers_pass(t, lg):
+    assert N.check(t, lg, R7) == [], N.check(t, lg, R7)
+
+
+def test_round8_comments_you():
+    me = R7[0]
+    for t, lg in (("You died 9 times and Jinx carried.", "en"), ("你死了九次让金克丝很无奈。", "zh"), ("你的战绩 9/4/5。", "zh"),
+                  ("你的KDA是9/4/5。", "zh")):
+        assert N.check(t, lg, R7, own=me), t
+    for t in ("你帮金克丝拿了1个人头，自己却一个没捞着。", "你一死，团就崩了。", "你和金克丝一共死了14次。"):
+        assert N.check(t, "zh", R7, own=me) == [], t
+
+
+def test_invented_layer_is_off_by_default():
+    """PM 第 7 轮：「凭空编的数」那一层量过按段误杀超 2%，默认关（变异：打开它，这里要红）。"""
+    assert N.INVENTED_BLOCKS is False
+
+
+def test_same_name_on_two_players_is_not_attributed():
+    sq = [P(["Shi", "Jinx"], 7, 14, 18), P(["Shi", "Thresh"], 1, 2, 5)]
+    assert N.check("Shi had eighteen assists.", "en", sq) == []
+
+
+def test_round8_mutation_guards():
+    sq = [P(["Shi", "Jinx"], 7, 14, 18), P(["Shi", "Thresh"], 1, 2, 5)]
+    assert N.check("Shi had five assists.", "en", sq) == []               # 两个人同名：不归给第一个
+    assert N.check("对线亚索死了四次。", "zh", R7) == []                     # 「对线」是部分说法
+    sp = [P(["Thresh"], 2, 2, 15), P(["Lee Sin"], 4, 6, 15)]
+    assert N.check("Lee Sin matched Thresh's fifteen assists with six deaths.", "en", sp) == []   # 所有格只管紧跟的数
