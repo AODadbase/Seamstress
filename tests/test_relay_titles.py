@@ -20,7 +20,7 @@ EXPECTED = {"put_then_get_roundtrip", "first_writer_locks_the_pid", "clear_keeps
             "clock_two_years_ahead", "concurrent_first_writes_only_one_wins", "l4_two_keys_1000_concurrent_puts_one_winner",
             "fuzz_malformed_and_forged_requests", "s1_wrong_keys_cannot_burn_the_owners_write_budget",
             "g1_each_request_costs_two_do_calls_and_a_blocked_ip_one", "g1_ip_counter_is_never_refunded",
-            "ns1_new_record_cap_counts_only_new_records", "ipv6_is_counted_per_64",
+            "ns1_new_record_cap_counts_only_new_records", "ipv6_is_counted_per_64", "put_and_get_ip_budgets_are_separate",
             "g3_admin_clear_with_owner_key_hash_locks_it_to_the_owner"}
 
 
