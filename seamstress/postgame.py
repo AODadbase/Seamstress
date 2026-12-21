@@ -1173,14 +1173,23 @@ class HallOfFame:
         self.backfill: list = []            # 2.0.1 迁移时补解锁的条目（coins.welcome 的格式，P4d）
         self.upgraded = False               # 这次加载是不是 2.0.1 存档升级（且至少 1 局）
         self._set_cat(champs if champs is not None else C.Catalog(()))
+        self._frozen = False                # 读不懂的原文件没能挪开：这次运行不写盘，绝不覆盖它
         exists = os.path.exists(path)
         try:
             with open(path, encoding="utf-8") as f:
                 self.data = json.load(f)
             if not isinstance(self.data, dict):
                 raise ValueError("bad hall_of_fame.json")
+        except FileNotFoundError:
+            self.data = {}
+        except OSError:                     # 打不开（被占用、没权限）：内容可能是好的，不挪也不写，这次运行按空记录
+            self.data = {}
+            self._frozen = True
+            log.error("针织成就记录打不开：这次运行不保存针织成就，原文件保持不动", exc_info=True)
         except Exception:
             self.data = {}
+            if exists:
+                self._set_aside_corrupt()
         for k in ("games", "hidden", "party", "players", "titles", "detail"):
             self.data.setdefault(k, [] if k == "games" else {})
         dirty = False
@@ -1272,6 +1281,31 @@ class HallOfFame:
         return moved
 
     # ---------------------------------------------------------------- 2.0.1 → v2 迁移（只在首次加载时）
+    def _set_aside_corrupt(self) -> None:
+        """hall_of_fame.json 读不懂（截断、非 UTF-8、顶层不是对象……）：先把原文件改名成 hall_of_fame.json.corrupt-<时间>，
+        再按空存档继续（2.4.0 压测 P-HOF：以前直接用空存档覆盖、不留备份）。改名失败就复制一份；复制也失败 → 这次运行不写盘，
+        原文件原样留着。同一秒里出现多次时在名字后面加 -1、-2。"""
+        base = f"{self.path}.corrupt-{time.strftime('%Y%m%d-%H%M%S')}"
+        dst, n = base, 0
+        while os.path.exists(dst):
+            n += 1
+            dst = f"{base}-{n}"
+        try:
+            os.replace(self.path, dst)
+            log.warning("针织成就记录读不懂：原文件已改名备份为 %s，按空记录继续", os.path.basename(dst))
+            return
+        except OSError:
+            pass
+        try:
+            import shutil
+            shutil.copy2(self.path, dst)
+            log.warning("针织成就记录读不懂：改名失败，已复制备份为 %s，按空记录继续", os.path.basename(dst))
+            return
+        except OSError:
+            pass
+        self._frozen = True
+        log.error("针织成就记录读不懂，且无法备份：这次运行不保存针织成就，原文件保持不动")
+
     def _backup(self) -> None:
         dst = os.path.join(os.path.dirname(os.path.abspath(self.path)), BAK_NAME)
         if os.path.exists(dst):
@@ -1744,6 +1778,8 @@ class HallOfFame:
         return g if isinstance(g, dict) else None
 
     def _save(self):
+        if self._frozen:
+            return
         tmp = self.path + ".tmp"
         try:
             text = json.dumps(self.data, ensure_ascii=False, separators=(",", ":"))     # 去缩进（B.0.13）；dumps 走 C 编码器
