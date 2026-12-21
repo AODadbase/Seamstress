@@ -8,20 +8,12 @@ name: AI eval
 on:
   pull_request:
     branches: [main]
+    # 模型实际收到的提示词由很多文件一起决定（模板、句子池、称号、对局解析、题库用的模拟器）：范围放宽，
+    # 但下面的 Live run 先比指纹，提示词没变就不真跑（不花钱）。
     paths:
-      # 会改到模型实际收到的提示词的文件（指纹按实际提示词算）：AI 文案本身、拼提示词用到的台词 / 称号 / 短评 / 评分维度名
-      - "seamstress/ai_voice.py"
-      - "seamstress/ai_comments.py"
-      - "seamstress/ai_numbers.py"
-      - "seamstress/ai_blocklist.py"
-      - "seamstress/voice_script.py"
-      - "seamstress/commentary.py"
-      - "seamstress/commentary_pool.json"
-      - "seamstress/roast.py"
-      - "seamstress/team_roast.json"
-      - "seamstress/roast_titles.json"
-      - "seamstress/broadcast.py"
-      - "seamstress/score8.py"
+      - "seamstress/**"
+      - "tests/r210_sim.py"
+      - "tests/ws3_games.py"
       - "evals/**"
       - "tools/ai_eval.py"
       - "tests/test_ai_eval_gate.py"
@@ -75,6 +67,13 @@ jobs:
           TTS: ${{ github.event.inputs.tts || 'false' }}
         shell: bash
         run: |
+          now=$(python tools/ai_eval.py fingerprint)
+          was=$(python -c "import json; d=json.load(open('evals/ai_text/BASELINE.json', encoding='utf-8')); print(d.get('fingerprint','') if d.get('status')=='passed' else '')" || true)
+          if [ "${{ github.event_name }}" != "workflow_dispatch" ] && [ "$now" = "$was" ]; then
+            echo "提示词指纹 $now 和已过线的 BASELINE 一样：这次 PR 没改模型看到的东西，不真跑"
+            echo "ran=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [ -z "$DEEPSEEK_API_KEY" ]; then
             echo "::warning::未跑：仓库没有 DEEPSEEK_API_KEY（只有这种情况可以由 PM 豁免，见 RULING-ai-eval §6.4）"
             echo "ran=false" >> "$GITHUB_OUTPUT"
