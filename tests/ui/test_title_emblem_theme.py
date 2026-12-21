@@ -137,43 +137,99 @@ def test_unmapped_or_missing_glyph_falls_back_to_family_glyph_and_warns_once(env
 
 
 INK = r"""(hide) => { document.documentElement.classList.toggle('t-hide-gl', hide); }"""
+SCROLLER = r"""const scroller = (sel) => { let e = document.querySelector(sel); while (e && e !== document.body) { const o = getComputedStyle(e).overflowY;
+  if (/(auto|scroll)/.test(o) && e.scrollHeight > e.clientHeight + 2) return e; e = e.parentElement; } return null; };"""
+BOXES = SCROLLER + r"""(sel) => { const out = [], sc = scroller(sel), v = sc ? sc.getBoundingClientRect() : {top: 0, bottom: innerHeight};
+  document.querySelectorAll(sel).forEach(s => { const r = s.getBoundingClientRect();
+    if (r.top < Math.max(0, v.top) || r.bottom > Math.min(innerHeight, v.bottom) || r.left < 0 || r.right > innerWidth || !r.width) return;
+    const host = s.closest('[data-id]'); out.push([host ? host.dataset.id : 'cur', Math.round(r.left), Math.round(r.top), +s.getAttribute('width')]); });
+  return out; }"""
+SCROLL = SCROLLER + r"""([sel, y]) => { const sc = scroller(sel); if (!sc) return false; const before = sc.scrollTop; sc.scrollTop = y; return sc.scrollTop !== before; }"""
+
+
+def _lum(c):
+    f = lambda v: (v / 255 / 12.92) if v / 255 <= .03928 else ((v / 255 + .055) / 1.055) ** 2.4
+    return .2126 * f(c[0]) + .7152 * f(c[1]) + .0722 * f(c[2])
+
+
+def _measure(a, z, x, y, size):
+    """a = 有字形整屏截图，z = 藏字形整屏截图（numpy RGB）。返回 (墨迹占比, 底牌外墨迹像素, 字形核心对底牌的像素对比度)。"""
+    import numpy as np
+    from scipy import ndimage as nd
+    A = a[y:y + size, x:x + size].astype(int); Z = z[y:y + size, x:x + size].astype(int)
+    ink = np.abs(A - Z).max(axis=2) > 40
+    m = round(size * 3 / 48)
+    inner = np.zeros_like(ink); inner[m:size - m, m:size - m] = True
+    core = nd.binary_erosion(ink, iterations=1) if size >= 40 else ink & (np.abs(A - Z).max(axis=2) > 90)
+    plate = inner & ~nd.binary_dilation(ink, iterations=2)
+    if core.sum() < 4 or plate.sum() < 4:
+        return ink.mean(), int((ink & ~inner).sum()), 0.0
+    g = np.median(A[core], axis=0); p = np.median(Z[plate], axis=0)
+    lo, hi = sorted((_lum(g), _lum(p)))
+    return ink.mean(), int((ink & ~inner).sum()), (hi + .05) / (lo + .05)
 
 
 @pytest.mark.parametrize("theme", ["", "ink", "blue-white"])
-def test_glyph_ink_is_really_visible_inside_the_plate(env, theme):
-    """reviewer 12-21 三审：只比 d 和 computed fill 挡不住「字形被藏 / 几乎透明 / 移出底牌 / 缩到看不见」。
-    真截图：同一枚纹章分别截「有字形」「藏掉字形」两张，差出来的像素就是字形墨迹；
-    32px 侧栏、40px 衣橱卡、64px 当前称号三种尺寸都要有足够墨迹，而且墨迹全在底牌里（底牌外 0 像素）。"""
+def test_every_emblem_glyph_is_visible_in_pixels(env, theme):
+    """reviewer 12-21 三审 / 四审：computed fill 挡不住「藏 / 透明 / 模糊 / 移出 / 缩小」。按真截图量：
+    同一屏截「有字形」「藏字形」两张，差出来的像素是字形墨迹。侧栏 32px 和衣橱卡 40px 的全部 105 枚、当前称号 64px，
+    每枚：墨迹 ≥ 6% 面积；底牌外 0 墨迹；字形核心像素中位色对底牌像素中位色 ≥ 3 : 1。"""
     import io
-    from PIL import Image, ImageChops
+    import numpy as np
+    from PIL import Image
     b, port = env
     ALL = [t[0] for t in FC.TITLES]
     P = E.Page(b, port, None, w=1440, h=900, stub=TF.stubs(fv=TF.fame_view(owned=ALL, equipped=ALL[40], unlock_all=True)), page="party", motion="off")
     P.p.wait_for_function("() => window.FAME && FAME._F.view")
     P.js(f"() => {{ const H = document.documentElement; if ({theme!r}) H.dataset.theme = {theme!r}; else delete H.dataset.theme;"
          " const st = document.createElement('style'); st.textContent = '.t-hide-gl .fm-emb .gl{visibility:hidden}'; document.head.append(st); }")
-    shots = []
-    for mode, sel in (("side", ".fm-mli .fm-emb"), ("side", ".fm-curm .fm-emb"), ("page", ".fm-card .fm-emb")):
-        P.js("() => FAME.openDrawer('owned')"); P.js(f"() => FAME.setMode({mode!r})"); P.p.wait_for_timeout(120)
+    seen, bad = {}, []
+    for mode, sel in (("side", ".fm-mli .fm-emb, .fm-curm .fm-emb"), ("page", ".fm-card .fm-emb")):
+        P.js("() => FAME.openDrawer('owned')"); P.js(f"() => FAME.setMode({mode!r})"); P.p.wait_for_timeout(150)
         if mode == "page":
-            P.js("() => document.querySelector('.fm-seg [data-seg=owned]').click()"); P.p.wait_for_timeout(120)
-        els = P.p.locator(sel)
-        n = min(els.count(), 8)
-        assert n >= 1, sel
-        for i in range(n):
-            e = els.nth(i); e.scroll_into_view_if_needed()
-            size = int(e.get_attribute("width"))
-            P.js(INK, False); a = Image.open(io.BytesIO(e.screenshot())).convert("RGB")
-            P.js(INK, True); z = Image.open(io.BytesIO(e.screenshot())).convert("RGB")
-            P.js(INK, False)
-            d = ImageChops.difference(a, z).convert("L").point(lambda v: 255 if v > 40 else 0)
-            ink = int((__import__("numpy").asarray(d) > 0).sum())
-            m = round(size * 3 / 48)                      # 底牌是 viewBox 2..46，四周 2/48 以外 + 斜角不算底牌；留 1px 抗锯齿余量
-            inner = d.crop((m, m, size - m, size - m)); outside = ink - int((__import__("numpy").asarray(inner) > 0).sum())
-            shots.append((sel, size, ink, outside))
-    sizes = {s for _, s, _, _ in shots}
-    assert {32, 40, 64} <= sizes, sizes
-    thin = [x for x in shots if x[2] < 0.06 * x[1] ** 2]
-    assert not thin, f"{theme or 'gwen'}：字形墨迹太少（藏了 / 透明 / 缩小 / 移出）：{thin}"
-    out = [x for x in shots if x[3] > 0]
-    assert not out, f"{theme or 'gwen'}：字形画到底牌外面了：{out}"
+            P.js("() => document.querySelector('.fm-seg [data-seg=owned]').click()"); P.p.wait_for_timeout(150)
+        else:
+            P.js("() => { for (let i = 0; i < 4; i++) { const b = document.querySelector('.fm-sgh[aria-expanded=false]'); if (!b) break; b.click(); } }"); P.p.wait_for_timeout(100)   # 已拥有很多时侧栏按档位折叠，全部展开
+        y = 0
+        for _ in range(80):
+            P.js(SCROLL, [sel.split(',')[0], y]); P.p.wait_for_timeout(60)
+            boxes = [bx for bx in P.js(BOXES, sel) if (bx[0], bx[3]) not in seen]
+            if boxes:
+                P.js(INK, False); a = np.asarray(Image.open(io.BytesIO(P.p.screenshot())).convert("RGB"))
+                P.js(INK, True); z = np.asarray(Image.open(io.BytesIO(P.p.screenshot())).convert("RGB")); P.js(INK, False)
+                for tid, x, yy, size in boxes:
+                    r = _measure(a, z, x, yy, size); seen[(tid, size)] = r
+                    if r[0] < .06 or r[1] > 0 or r[2] < 3:
+                        bad.append((tid, size, round(r[0], 3), r[1], round(r[2], 2)))
+            y += 300
+            if not P.js(SCROLL, [sel.split(',')[0], y]):
+                break
+    got32 = {t for t, s in seen if s == 32}; got40 = {t for t, s in seen if s == 40}
+    assert got32 >= set(ALL), f"侧栏 32px 没量到：{sorted(set(ALL) - got32)[:8]}"
+    assert got40 >= set(ALL), f"衣橱 40px 没量到：{sorted(set(ALL) - got40)[:8]}"
+    assert any(s == 64 for _, s in seen), "当前称号 64px 没量到"
+    assert not bad, f"{theme or 'gwen'}：字形看不清（id, 尺寸, 墨迹占比, 底牌外像素, 像素对比度）：{bad[:10]}"
+
+
+def test_side_list_and_current_title_draw_own_full_glyph(env):
+    """reviewer 三审：侧栏 32px 和当前称号 64px 也要画自己那枚完整字形，变换就是 emblem() 的那一个，不许被 CSS 旋转、滤镜、半透明。"""
+    b, port = env
+    ALL = [t[0] for t in FC.TITLES]
+    for eq in (ALL[0], ALL[57], ALL[-1]):
+        P = E.Page(b, port, None, w=1440, h=900, stub=TF.stubs(fv=TF.fame_view(owned=ALL, equipped=eq, unlock_all=True)), page="party", motion="off")
+        P.p.wait_for_function("() => window.FAME && FAME._F.view")
+        P.js("() => FAME.openDrawer('owned')"); P.js("() => FAME.setMode('side')"); P.p.wait_for_timeout(150)
+        P.js("() => { for (let i = 0; i < 4; i++) { const b = document.querySelector('.fm-sgh[aria-expanded=false]'); if (!b) break; b.click(); } }"); P.p.wait_for_timeout(100)
+        rows = P.js("""(eq) => [...document.querySelectorAll('.fm-mli[data-id] .fm-emb, .fm-curm .fm-emb')].map(s => {
+          const li = s.closest('.fm-mli'), id = li ? li.dataset.id : eq, g = s.querySelector('.gl'), cs = g && getComputedStyle(g), n = HOF_ICON_NAMES[id];
+          return [id, +s.getAttribute('width'), g && g.getAttribute('d') === HOF_GLYPHS[n][0], g && g.getAttribute('transform'),
+                  cs && [cs.opacity, cs.filter, cs.transform, cs.visibility, cs.display].join('|')]; })""", eq)
+        assert {r[0] for r in rows if r[1] == 32} == set(ALL)
+        assert [r for r in rows if r[1] == 64] and all(r[0] == eq for r in rows if r[1] == 64)
+        wrong = [r for r in rows if not r[2]]
+        assert not wrong, f"画的不是自己的完整字形：{wrong[:5]}"
+        tf = {r[3] for r in rows}
+        assert tf == {"translate(7 7) scale(" + repr(34 / 512) + ")"}, tf
+        st = {r[4] for r in rows}
+        assert st == {"1|none|matrix(0.0664062, 0, 0, 0.0664062, 7, 7)|visible|inline"}, st   # 计算后的 transform 就是 emblem() 那一个，没有额外 CSS 变换
+        P.p.close()
