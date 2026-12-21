@@ -925,8 +925,9 @@ function renderSide() {
 function mineRow(c, v) {
   const eq = c.id === v.equipped, k = tier4(c);
   const li = h('li', 'fm-mli' + (eq ? ' eq' : '')); li.dataset.id = c.id;
-  const em = h('button', 'fm-em pv'); em.type = 'button'; em.title = t('fm_try') + ' · ' + t('fm_preview', {t: nameOf(c.id)}); em.setAttribute('aria-label', t('fm_preview', {t: nameOf(c.id)}));
-  em.onclick = () => preview(c.id, em); em.append(emblem(c.id, 32));
+  // 已拥有的不试穿（George 2026-12-21）：徽记 = 打开这个称号的详情（解锁路线 + 预览）
+  const em = h('button', 'fm-em pv'); em.type = 'button'; em.title = t('hd_open_own', {t: nameOf(c.id)}); em.setAttribute('aria-label', em.title);
+  em.onclick = () => showDetail(c.id); em.append(emblem(c.id, 32));
   const tx = h('div', 'fm-mtx'); tx.append(h('span', 'fm-mnm', nameOf(c.id)), srcLine(c));
   const b = h('button', 'btn fm-eqb' + (eq ? ' on' : ' fill'), eq ? t('fm_equipped') : t('fm_owned_equip')); b.type = 'button';
   b.setAttribute('aria-label', nameOf(c.id) + '，' + tierName(k) + '，' + (eq ? t('fm_equipped') + '，' + t('fm_unequip_tip') : t('fm_owned_equip')));
@@ -951,9 +952,9 @@ function renderStage(v) {
     tx.append(tl, h('h5', 'fm-curn', nameOf(eq.id)), srcLine(Object.assign({}, eq, {owned: true})));
     meta.append(emblem(eq.id, 64), tx);
     const acts = h('div', 'fm-acts');
-    const tr = h('button', 'btn', t('fm_try')); tr.type = 'button'; tr.dataset.act = 'try'; tr.title = t('fm_preview', {t: nameOf(eq.id)}); tr.onclick = () => preview(eq.id, tr);
+    // 已穿上的不再有「试穿」（George 2026-12-21：试穿是给没买的称号用的）
     const off = h('button', 'btn', t('fm_take_off')); off.type = 'button'; off.dataset.act = 'off'; off.onclick = () => equip('', off);
-    acts.append(tr, off);
+    acts.append(off);
     slot.append(rb, meta, acts);
     if (st && st.title && st.state && st.state !== 'active' && st.state !== 'none') {
       const nm = nameOf(st.title), hn = st.holder ? st.holder.name : '';
@@ -1048,7 +1049,7 @@ function card(c, v) {
   const cm = h('div', 'fm-cm');
   // 整张卡可点（已拥有 / 可购买 / 进行中都行）→ 称号详情页（fame_detail.js：左试穿、右解锁路线）。试穿从纹章挪进了详情页。
   // 卡上的按钮（买下 / 穿上 / 展开条件）照旧各管各的，叠在这层上面
-  const op = h('button', 'fm-open'); op.type = 'button'; op.setAttribute('aria-label', t('hd_open', {t: nameOf(c.id)}));
+  const op = h('button', 'fm-open'); op.type = 'button'; op.setAttribute('aria-label', t(c.owned ? 'hd_open_own' : 'hd_open', {t: nameOf(c.id)}));
   op.onclick = () => openDetail(c.id, op);
   el.prepend(op);
   const em = h('span', 'fm-em');

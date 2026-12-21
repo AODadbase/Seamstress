@@ -10,7 +10,7 @@
 {
 const W = window, X = () => W.FAME && FAME._x;
 const S = {id: '', ids: [], el: null, route: null, tab: 'look', mvp: true, sel: '', items: {}, opener: null, gen: 0, frameTok: null,
-  rep: new Map(), repTok: null, suspended: false, lastNav: 0, navN: 0, rseq: 0, lang: '', tw: 0, th: 0, rzTok: null};
+  rep: new Map(), repTok: null, suspended: false, lastNav: 0, navN: 0, rseq: 0, lang: '', owned: false, tw: 0, th: 0, rzTok: null};
 const REP_MAX = 12;                     // 前端也只留最近 12 张预览（后端另有 24 张上限）
 const zh = () => typeof LANG !== 'undefined' && LANG === 'zh';
 const nm = x => (x ? (zh() ? x.zh : x.en) || x.en || x.zh || '' : '');
@@ -73,7 +73,7 @@ function frameSoon(id, delay) {
   if (S.frameTok) S.frameTok.dead = true;
   const tk = S.frameTok = {};
   MO.wait(delay).then(() => {
-    if (tk.dead || S.id !== id || S.suspended || !W.TFRAME) return;
+    if (tk.dead || S.id !== id || S.suspended || S.owned || !W.TFRAME) return;
     fm().tryId = id; TFRAME.rest(id);
   });
 }
@@ -118,7 +118,9 @@ async function show(id, how) {
   const lv = x.lvl(), d = D();
   // 连按 ←/→：停下 --d-hd-frame 后才换外框；进场：等进场走完再换（不和进场、走线同时动）
   const now = MO.now(); S.navN = now - S.lastNav < (d.hdFrame || 300) * 2 ? S.navN + 1 : 0; S.lastNav = now;
-  frameSoon(id, how === 'enter' && lv !== 'off' ? d.enter + (d.hdFrame || 300) : (d.hdFrame || 300));
+  S.owned = !!c.owned;
+  if (c.owned) restoreFrame();                       // 已拥有的不试穿：外框 = 装备着的那个
+  else frameSoon(id, how === 'enter' && lv !== 'off' ? d.enter + (d.hdFrame || 300) : (d.hdFrame || 300));
   head();
   const body = S.el.querySelector('.hd-body');
   const L = left(c), R = right(c);
@@ -149,6 +151,12 @@ function refresh() {                 // fame_view 刷新（买下 / 穿上 / 解
   const x = X(), c = x.cat(S.id); if (!c) { close({instant: true}); return; }
   head();
   const R0 = S.el.querySelector('.hd-r');
+  if (!!c.owned !== S.owned) {                          // 刚买下：左栏标题「试穿」→「预览」，外框还原成装备着的
+    S.owned = !!c.owned;
+    if (S.owned) restoreFrame();
+    const L0 = S.el.querySelector('.hd-l');
+    if (L0) { const had = L0.contains(document.activeElement); L0.replaceWith(left(c)); if (had) { const mb = S.el.querySelector('.hd-main'); (mb || S.el.querySelector('.hd-back')).focus({preventScroll: true}); } }
+  }
   if (S.lang !== LANG || !R0) {
     S.lang = LANG;
     const body = S.el.querySelector('.hd-body'), had = body.contains(document.activeElement);
@@ -209,8 +217,10 @@ function left(c) {
   const nmEl = h('h2', 'hd-name', x.nameOf(c.id)); nmEl.id = 'hd-name';
   it.append(tr, nmEl); idb.append(it); L.append(idb);
   L.append(h('div', 'hd-act'));
-  const th = h('div', 'hd-tryh'); th.append(h('h3', null, t('fm_try')));
-  const sg = h('div', 'hd-seg'); sg.setAttribute('role', 'group'); sg.setAttribute('aria-label', t('fm_try'));
+  // 已拥有：穿上就是一键，不需要「试穿」（George 2026-12-21）——只给「预览」组排卡和战报，不换整窗外框
+  const hl = c.owned ? t('hd_preview') : t('fm_try');
+  const th = h('div', 'hd-tryh'); th.append(h('h3', null, hl));
+  const sg = h('div', 'hd-seg'); sg.setAttribute('role', 'group'); sg.setAttribute('aria-label', hl);
   [['look', t('hd_look')], ['report', t('hd_report')]].forEach(([kk, l]) => {
     const b = h('button', kk === S.tab ? 'on' : '', l); b.type = 'button'; b.dataset.tab = kk; b.setAttribute('aria-pressed', String(kk === S.tab));
     b.onclick = () => { if (S.tab === kk) return; S.tab = kk; sg.querySelectorAll('button').forEach(o => { o.classList.toggle('on', o.dataset.tab === kk); o.setAttribute('aria-pressed', String(o.dataset.tab === kk)); }); tryBody(); };
