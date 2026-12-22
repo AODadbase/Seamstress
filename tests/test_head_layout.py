@@ -8,8 +8,10 @@
 - 本机小窗（不画字标）不加高。
 - grow_back：撤回加高时退到这一档（宗师刊头本身就高一截），不是整个撤掉；写反（比 grow 大）= 写错。
 - 雷达垫底钩子（cv.radar_under）：不挂 / 挂了什么都不做 = 逐字节不变；挂了 → 雷达块垫在皮肤的面上，雷达里的半透明线
-  按面色预混、色值按 tint 换（动图逐帧重画同样换）；钩子出错 → 这张卡退一级（假皮肤没有下一级 = 默认卡），不丢卡。
-- 两条变异：撤回时忘了 grow_back、雷达垫底忘了换面色，上面的检查都抓得到。
+  按面色预混；钩子出错 → 这张卡退一级（假皮肤没有下一级 = 默认卡），不丢卡。
+- 分段换色（cv.seg_tint）：不声明 / 空表 = 逐字节不变；每个段名换了色只动那一段（雷达的动图逐帧重画同样换）；
+  写错（段名、色名、色值）→ 退一级、记日志。
+- 变异：撤回时忘了 grow_back、雷达垫底忘了换面色、每个段名漏套换色，上面的检查都抓得到。
 """
 from __future__ import annotations
 
@@ -270,6 +272,8 @@ class Under(Stub):
     def ground(self, cv, rows, head):
         super().ground(cv, rows, head)
         cv.radar_under = self.under
+        if self.mode == "panel":
+            cv.seg_tint = {"radar": {"faint": WARM}}
 
     def under(self, cv, spec):
         self.specs.append(spec)
@@ -281,7 +285,7 @@ class Under(Stub):
             raise RuntimeError("测试：垫底出错")
         x0, y0, x1, y1 = spec["box"]
         cv.rect(x0, spec["title"][0] - 10, x1, spec["note"][0] + 10, PANEL)
-        return {"face": PANEL, "tint": {"faint": WARM}}
+        return {"face": PANEL}
 
 
 def test_radar_under_noop_is_byte_identical(rep):
@@ -329,6 +333,87 @@ def test_radar_under_error_falls_back(rep, caplog):
         got = card(rep, Under("boom"))
     assert got == plain
     assert any("雷达垫底出错" in r.getMessage() for r in caplog.records)
+
+
+class Extra(Under):
+    """radar_under 返回了 face 以外的键（旧写法的 tint）：写错，退一级。"""
+
+    def under(self, cv, spec):
+        return {"face": PANEL, "tint": {"faint": WARM}}
+
+
+def test_radar_under_rejects_unknown_keys(rep, caplog):
+    with caplog.at_level(logging.WARNING, logger=C.log.name):
+        assert card(rep, Extra("panel")) == card(rep)
+    assert any("雷达垫底出错" in r.getMessage() for r in caplog.records)
+
+
+# ---------------------------------------------------------------- 分段换色
+class Seg(Stub):
+    """假皮肤：ground 里声明 cv.seg_tint。"""
+
+    def __init__(self, tint):
+        super().__init__({})
+        self.tint = tint
+
+    def ground(self, cv, rows, head):
+        super().ground(cv, rows, head)
+        cv.seg_tint = self.tint
+
+
+def _seg_box(seg, cv, k, size):
+    """这一段在画布上的范围（px）：radar = 雷达动图框；curve = 右栏、雷达框以上。"""
+    x0, y0, x1, y1 = cv.radar["box"]
+    if seg == "radar":
+        return (round(x0 * k), round(y0 * k), round(x1 * k), round(y1 * k))
+    return (round(C.S["wide"]["seam_x"] * k) + 1, 0, size[0], round(y0 * k))
+
+
+SEG_CASES = {"radar": {"faint": WARM}, "curve": {"faint": WARM}}
+
+
+def test_every_segment_has_a_case():
+    assert set(C.SEG_TINT) == set(SEG_CASES)
+
+
+@pytest.mark.parametrize("tint", [None, {}, {"radar": None}, {"curve": {}}, {"radar": {}, "curve": None}])
+def test_seg_tint_empty_is_byte_identical(rep, tint):
+    assert card(rep, Seg(tint)) == card(rep)
+
+
+@pytest.mark.parametrize("seg", sorted(SEG_CASES))
+def test_seg_tint_changes_only_its_segment(rep, seg):
+    a, _h, k, _cva = canvas_of(rep, Stub({}))
+    b, _h, _k, cvb = canvas_of(rep, Seg({seg: SEG_CASES[seg]}))
+    diff = ImageChops.difference(a, b).getbbox()
+    assert diff is not None, seg                                 # 这一段真的换了色
+    bx = _seg_box(seg, cvb, k, a.size)
+    assert bx[0] <= diff[0] and bx[1] <= diff[1] and diff[2] <= bx[2] and diff[3] <= bx[3], (seg, diff, bx)
+    if seg == "radar":
+        assert cvb.radar["tint"] == SEG_CASES[seg]
+        sub = C._radar_state(cvb, {cvb.radar["top"]: 1.0}, 2 * C.SCALE)
+        plain = C._radar_state(_cva, {_cva.radar["top"]: 1.0}, 2 * C.SCALE)
+        assert ImageChops.difference(sub, plain).getbbox() is not None      # 动图逐帧重画同样换
+        assert C.radar_cache_key(cvb, 3) != C.radar_cache_key(_cva, 3)
+
+
+@pytest.mark.parametrize("seg", sorted(SEG_CASES))
+def test_mutation_segment_not_tinted_is_caught(rep, seg, monkeypatch):
+    """变异：某一段漏套换色（seg_tint 对这一段返回 None）。上面那条"这一段真的换了色"必须失败。"""
+    real = C.seg_tint
+    monkeypatch.setattr(C, "seg_tint", lambda cv, s: None if s == seg else real(cv, s))
+    a, _h, _k, _cv = canvas_of(rep, Stub({}))
+    b, _h, _k, _cv = canvas_of(rep, Seg({seg: SEG_CASES[seg]}))
+    assert ImageChops.difference(a, b).getbbox() is None
+
+
+@pytest.mark.parametrize("bad", [{"chart": {"faint": WARM}}, {"radar": {"nope": WARM}}, {"curve": {"faint": "5E5658"}},
+                                 {"curve": {"faint": "#5E565"}}, {"radar": {"faint": (94, 86, 88)}}, {"radar": "faint"},
+                                 ["radar"], {"radar": {"wide": "#5E5658"}}])
+def test_seg_tint_bad_falls_back(rep, bad, caplog):
+    with caplog.at_level(logging.WARNING, logger=C.log.name):
+        assert card(rep, Seg(bad)) == card(rep)
+    assert any("分段换色写错" in r.getMessage() for r in caplog.records)
 
 
 def test_mutation_radar_under_without_face_is_caught(rep, monkeypatch):
