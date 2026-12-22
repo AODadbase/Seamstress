@@ -53,6 +53,7 @@ def test_errors_and_timeouts_return_none(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _not_busy():
+    mw._last_ok.clear()
     yield
     for _ in range(500):                                   # 这个测试留下的读取线程收尾（不影响下一个测试）
         if not mw._busy:
@@ -211,3 +212,86 @@ def test_main_prewarms_before_app_starts():
     from seamstress import app
     src = inspect.getsource(app.main)
     assert src.index("_prewarm_media()") < src.index("App().run()")
+
+
+def _hold_busy(monkeypatch, props_seen=None):
+    """起一个卡住的读取（占着 _busy），返回放开它的 Event。"""
+    gate = threading.Event()
+
+    async def stuck(player, props=True):
+        if props_seen is not None:
+            props_seen.append(props)
+        gate.wait(10)
+        return mw.MediaState(playing=True)
+    monkeypatch.setattr(mw, "_read", stuck)
+    return gate
+
+
+def test_busy_returns_fresh_cached_state_without_stuck_log(monkeypatch, caplog):
+    """PR D 复审 5：识别线程正在读（占着 _busy）时，PR B 的暂停判断拿 0.5 秒内读成功过的那份，不返回 None、也不记「读取卡住」。"""
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(mw, "TIMEOUT", .3)
+    monkeypatch.setattr(mw, "_stuck_noted", False)
+
+    async def ok(player, props=True):
+        return mw.MediaState(title="song", playing=False)
+    monkeypatch.setattr(mw, "_read", ok)
+    st = mw.read("cloudmusic.exe")
+    assert st.playing is False
+    gate = _hold_busy(monkeypatch)
+    th = threading.Thread(target=mw.read, args=("cloudmusic.exe",), daemon=True)   # 另一个线程（识别线程）的读取卡着
+    th.start()
+    for _ in range(100):
+        if mw._busy:
+            break
+        time.sleep(.005)
+    with caplog.at_level(logging.DEBUG, logger="seamstress.media_win"):
+        assert mw.playing("cloudmusic.exe") is False                 # 快路径也可以用带曲目信息的那份
+        assert mw.read("cloudmusic.exe") is st
+        assert mw.read("Spotify.exe") is None                        # 别的播放器：没有缓存
+    assert not [r for r in caplog.records if r.getMessage() == mw.STUCK_MSG]
+    gate.set()
+    th.join(2)
+
+
+def test_busy_stale_cache_none_and_stuck_only_after_timeout(monkeypatch, caplog):
+    """缓存超过 0.5 秒不用；另一个读取还没超过 TIMEOUT 时不算卡住（不记日志），超过了才记「读取卡住」。"""
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(mw, "TIMEOUT", .3)
+    monkeypatch.setattr(mw, "_stuck_noted", False)
+    mw._last_ok[("cloudmusic.exe", True)] = (mw.MediaState(playing=True), time.monotonic() - 1.0)
+    seen = []
+    gate = _hold_busy(monkeypatch, seen)
+    th = threading.Thread(target=mw.read, args=("cloudmusic.exe",), daemon=True)
+    th.start()
+    for _ in range(100):
+        if mw._busy:
+            break
+        time.sleep(.005)
+    with caplog.at_level(logging.INFO, logger="seamstress.media_win"):
+        assert mw.read("cloudmusic.exe") is None                     # 缓存太旧
+        assert not [r for r in caplog.records if r.getMessage() == mw.STUCK_MSG]
+        time.sleep(.35)
+        assert mw.read("cloudmusic.exe") is None                     # 那次读已经超过 TIMEOUT：真的卡住
+        assert len([r for r in caplog.records if r.getMessage() == mw.STUCK_MSG]) == 1
+    assert len(seen) == 1                                            # 没有叠读取线程
+    gate.set()
+    th.join(2)
+
+
+def test_props_request_does_not_get_fast_path_cache(monkeypatch):
+    """要曲目信息的读取（识别线程）不拿快路径（没有歌名 / 进度）的缓存。"""
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(mw, "TIMEOUT", .3)
+    mw._last_ok[("cloudmusic.exe", False)] = (mw.MediaState(playing=True), time.monotonic())
+    gate = _hold_busy(monkeypatch)
+    th = threading.Thread(target=mw.read, args=("cloudmusic.exe", False), daemon=True)
+    th.start()
+    for _ in range(100):
+        if mw._busy:
+            break
+        time.sleep(.005)
+    assert mw.read("cloudmusic.exe", props=True) is None
+    assert mw.read("cloudmusic.exe", props=False).playing is True
+    gate.set()
+    th.join(2)

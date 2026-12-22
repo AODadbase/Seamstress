@@ -32,7 +32,7 @@ def test_split_version_tags():
     (("AWAKEN", "valerie broussard / League of Legends", 211), ("Awaken", "Valerie Broussard", 210)),
     (("後來", "劉若英", 340), ("后来", "刘若英", 341)),
     (("Ｌｅｇｅｎｄｓ Never Die", "Against The Current", None), ("Legends Never Die", "Against the Current", 234)),
-    (("Awaken (Live)", "Valerie", 250), ("Awaken（Live）", "", 0)),
+    (("Awaken (Live)", "Valerie", 250), ("Awaken（Live）", "", 250)),
 ])
 def test_same_song_true(got, want):
     assert sm.same_song(*got, *want) is True
@@ -74,7 +74,8 @@ def test_never_true_on_any_mismatch():
 
 def test_window_title_tries_every_split():
     """窗口标题「歌名 - 歌手」：歌名、歌手里也可能带「 - 」，每个切分位置都试。"""
-    assert sm.window_title_match("song2 - 歌手", "song2") is True
+    assert sm.window_title_match("song2 - 歌手", "song2", "歌手") is True
+    assert sm.window_title_match("song2 - 歌手", "song2", "", 200) is True
     assert sm.window_title_match("Song - Live - 歌手", "Song (Live)", "歌手") is True     # 歌名里带「 - 」
     assert sm.window_title_match("Song - A - B", "Song", "A - B") is True                 # 歌手里带「 - 」
     assert sm.window_title_match("Song - Live - 歌手", "Song", "歌手") is False            # 是 Live 版
@@ -90,3 +91,40 @@ def test_traditional_fallback_table_is_consistent():
     for k, v in sm.T2S.items():
         assert k != v
         assert v not in sm.T2S or sm.T2S[v] == v, (k, v)
+
+
+
+# ---------- 第一轮复审 9 ----------
+def test_want_without_artist_and_duration_is_unknown():
+    """要的那首既不知道歌手也不知道时长（预设歌刚加进来，library 里 artist="" / dur=0）：只凭歌名不确认 → None。"""
+    assert sm.same_song("Awaken", "Valerie Broussard", 210, "Awaken", "", 0) is None
+    assert sm.same_song("Awaken (Live)", "Valerie", 250, "Awaken（Live）", "", 0) is None
+    assert sm.window_title_match("Awaken - Valerie Broussard", "Awaken") is None
+    assert sm.same_song("Awaken", "Valerie Broussard", 210, "Awaken", "", 210) is True     # 有时长就行
+    assert sm.same_song("Awaken", "", None, "Awaken", "Valerie Broussard", 0) is True      # 有歌手就行
+    assert sm.same_song("Legends Never Die", "", None, "Awaken", "", 0) is False           # 明确不是照样 False
+
+
+def test_version_suffix_after_feat_is_kept():
+    """feat. 后面的版本后缀（「- Remix」「- Live」）不能跟着 feat. 一起切掉：原版和 Remix 不能认成同一首。"""
+    assert sm.split_version("Song feat. X - Remix") == ("song", frozenset({"feat", "remix"}))
+    assert sm.split_version("Song ft. X - Live") == ("song", frozenset({"feat", "live"}))
+    assert sm.split_version("Song feat. X") == ("song", frozenset({"feat"}))
+    assert sm.same_song("Song feat. X - Remix", "A", 200, "Song feat. X", "A", 200) is False
+    assert sm.same_song("Song feat. X - Remix", "A", 200, "Song (feat. X) - Remix", "A", 200) is True
+    assert sm.window_title_match("Song feat. X - Live - A", "Song feat. X", "A") is not True
+
+
+def test_meaningful_symbols_not_merged():
+    """# + 这类符号留在主名里比：「C#」≠「C」、「C++」≠「C」；只差 ! ? 这类标点：分不出 → None（不确认）。"""
+    assert sm.split_version("C#")[0] != sm.split_version("C")[0]
+    assert sm.same_song("C#", "A", 200, "C", "A", 200) is False
+    assert sm.same_song("C++", "A", 200, "C", "A", 200) is False
+    assert sm.same_song("C#", "A", 200, "C♯", "A", 200) is False          # 写法不同：对不上（不会误判）
+    assert sm.same_song("C#", "A", 200, "C＃", "A", 200) is True          # 全角 ＃ 经 NFKC 是同一个
+    assert sm.same_song("Lemon!", "A", 200, "Lemon?", "A", 200) is None
+    assert sm.same_song("Lemon!", "A", 200, "Lemon", "A", 200) is None
+    assert sm.same_song("Lemon!", "A", 200, "Lemon！", "A", 200) is True
+    assert sm.same_song("Lemon (Live)", "A", 200, "Lemon（Live）", "A", 200) is True   # 括号写法不同不算
+    assert sm.same_song("Don't Stop", "A", 200, "Don’t Stop", "A", 200) is True       # 引号 / 撇号写法不同不算
+    assert sm.window_title_match("Lemon? - A", "Lemon!", "A") is None

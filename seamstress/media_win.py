@@ -42,6 +42,9 @@ class MediaState:
 _warned = False
 _lock = threading.Lock()
 _busy = False                            # 有一个读取线程还没结束（可能卡在 WinRT 里）：不再起新的
+_busy_since = 0.0                        # 这个读取线程是什么时候起的（time.monotonic）
+_last_ok: dict[tuple[str, bool], tuple[MediaState, float]] = {}   # (播放器, 带曲目信息) → (最近一次读成功的状态, 读完的时刻)
+FRESH = 0.5                              # PR D 复审 5：正在读（另一个线程，比如识别线程）时，0.5 秒内读成功过的状态直接拿来用
 _seen_aumids: set[str] = set()           # 日志里记过的会话 AUMID（每个只记一次：真机上核对网易云的 AUMID）
 _stuck_noted = False                     # 「读取卡住」已经记过一次（读成功一次后清掉，下次再卡住再记）
 _seek_noted: dict[str, bool | None] = {}  # 每个会话记过的 can_seek（变了再记）
@@ -164,15 +167,22 @@ def _worker(player: str, props: bool, box: dict) -> None:
 
 def read(player: str, props: bool = True) -> MediaState | None:
     """读一次，最多等 TIMEOUT 秒。拿不到返回 None（不抛异常）。"""
-    global _busy, _warned, _stuck_noted
+    global _busy, _busy_since, _warned, _stuck_noted
     if sys.platform != "win32":
         return None
+    now = time.monotonic()
     with _lock:
         if _busy:
-            log.debug("上一次读系统媒体控制还没结束，这次不读")
-            _note_stuck()
+            # PR D 复审 5：识别线程（np_probe）和 PR B 的暂停判断会同时读。另一个读取还没结束时：0.5 秒内读成功过的状态直接用
+            # （要曲目信息的只用带曲目信息的那份）；真的卡住（那次读已经超过 TIMEOUT）才记「读取卡住」
+            hit = _last_ok.get(((player or "").lower(), props)) or (None if props else _last_ok.get(((player or "").lower(), True)))
+            if hit is not None and now - hit[1] <= FRESH:
+                return hit[0]
+            if now - _busy_since > TIMEOUT:
+                log.debug("上一次读系统媒体控制还没结束，这次不读")
+                _note_stuck()
             return None
-        _busy = True
+        _busy, _busy_since = True, now
     box: dict = {}
     t = threading.Thread(target=_worker, args=(player, props, box), daemon=True, name="media-win")
     try:
@@ -197,7 +207,10 @@ def read(player: str, props: bool = True) -> MediaState | None:
     if e is not None:
         log.debug("读系统媒体控制失败：%s", e)
         return None
-    return box.get("v")
+    v = box.get("v")
+    if v is not None:
+        _last_ok[((player or "").lower(), props)] = (v, time.monotonic())
+    return v
 
 
 def playing(player: str) -> bool | None:

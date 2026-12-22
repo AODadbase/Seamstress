@@ -26,6 +26,9 @@ def helper_path() -> str:
     return os.path.join(resource_dir(), "mac", "lolduck")
 
 
+SPAWN_EVERY = 0.25      # tap 没了时补起的最短间隔（秒）
+
+
 def find_pids(prefixes: list[str]) -> list[int]:
     pre = [p.lower() for p in prefixes]
     out = []
@@ -115,6 +118,7 @@ class MacBackend:
         self.lol_tap: Tap | None = None
         self.ext_tap: Tap | None = None
         self.ext_gain = 0.0
+        self._spawn_at = 0.0       # PR D 复审 10：tap 没了时最早什么时候再试着起（静音过渡每轮都设增益，不能每轮都找进程、起 lolduck）
         self._warned = False
         self._keep_muted = False   # 暂停没成功：先让 tap 一直静音，保证“停止”真的听不到
         self._paused_at: float | None = None   # 我们最后一次按暂停的时间（发了播放清掉）：退出时网易云可能还在渐弱（第八轮审查 1）
@@ -286,7 +290,12 @@ class MacBackend:
         self.ext_gain = gain
         self.ext_tap = self._check(self.ext_tap)
         if not self.ext_tap:
-            # 播放器刚开始出声时才有音频进程，这里补建 tap（节拍分析也需要它）
+            # 播放器刚开始出声时才有音频进程，这里补建 tap（节拍分析也需要它）。PR D 复审 10：静音过渡的淡出 / 淡入每轮（0.03 秒）
+            # 都会设增益——tap 没了时最多每 SPAWN_EVERY 秒试着起一次（和 PR B 冷启动补设同一个节奏），增益记下来，起好时用最新的
+            now = time.monotonic()
+            if now < self._spawn_at:
+                return
+            self._spawn_at = now + SPAWN_EVERY
             self.ext_tap = self._start_tap(find_pids([self.player]), gain)
         if self.ext_tap:
             self.ext_tap.set(gain)

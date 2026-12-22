@@ -4,7 +4,8 @@
 - 统一写法：NFKC（全半角）→ casefold → 繁体转简体 → 统一括号 → 去掉空白和标点；
 - split_version 把歌名拆成「主名」和「版本标签」（Live / 伴奏 / Inst / feat. / Remix / 翻唱 / 纯音乐）；
 - same_song 只有同时满足这几条才返回 True：主名相同；版本标签相同；两边都有歌手时，歌手有交集；两边都有时长时，相差 ≤ 3 秒。
-  明确对不上返回 False；同一场景里有同名歌、又缺歌手（分不出是哪首）返回 None；
+  明确对不上返回 False；同一场景里有同名歌、又缺歌手（分不出是哪首）返回 None；要的那首既没有歌手也没有时长返回 None；
+  主名只差标点 / 符号（「Lemon!」/「Lemon?」）返回 None；# + ♯ ♭ 留在主名里比（「C#」≠「C」）；
 - 窗口标题（「歌名 - 歌手」）按「 - 」试所有切分位置：有一种切法是 True 就 True，全部 False 才 False，其余 None。
 
 调用方（audio）只把 True 当确认；False 和 None 都算「没读到」。
@@ -97,9 +98,20 @@ def _prep(s: str) -> str:
     return to_simplified(s).translate(_BRACKETS)
 
 
+# 复审 9：有意义的符号留在主名里（「C#」≠「C」、「C++」≠「C」）
+_KEEP = "#+♯♭"
+# 排版用的标点（括号、引号、连字符、句读、斜杠……）：两边写法常常不一样，比较时不看
+_IGNORE = set("()[]{}<>'\"‘’“”‚„«»‹›-‐‑‒–—―_.,，。、·・•/\\:：;；~～…|｜")
+
+
 def _strip(s: str) -> str:
-    """去掉空白和标点 / 符号：只留字母、数字（中文算字母）。"""
-    return "".join(c for c in s if unicodedata.category(c)[0] in "LNM")
+    """去掉空白和标点 / 符号：只留字母、数字（中文算字母）和有意义的符号（# + ♯ ♭）。"""
+    return "".join(c for c in s if unicodedata.category(c)[0] in "LNM" or c in _KEEP)
+
+
+def _marks(s: str) -> str:
+    """主名里除了排版用的以外的标点 / 符号（如 ! ? & * @），排好序：两边不一样时分不出是不是同一首（「Lemon!」/「Lemon?」）。"""
+    return "".join(sorted(c for c in s if unicodedata.category(c)[0] in "PS" and c not in _IGNORE and c not in _KEEP))
 
 
 def norm(s: str) -> str:
@@ -138,7 +150,9 @@ def split_version(title: str) -> tuple[str, frozenset]:
     main = re.sub(r"\(([^()]*)\)", _drop, main)
     m = re.search(r"(?<![a-z])(feat\.?|ft\.|featuring)(?![a-z])", main)
     if m:
+        # 复审 9：feat. 后面的「- Remix」「Live」这类版本后缀也要算上（先看后缀再切掉 feat. 之后的部分）
         tags.add("feat")
+        tags.update(_tags_in(main[m.end():]))
         main = main[:m.start()]
     # 「歌名 - Live」「歌名 - 伴奏」这类后缀
     parts = re.split(r"\s+-\s+", main)
@@ -150,6 +164,16 @@ def split_version(title: str) -> tuple[str, frozenset]:
         parts.pop()
     main = " - ".join(parts)
     return _strip(main), frozenset(tags)
+
+
+def _main_marks(title: str) -> str:
+    """split_version 的主名部分里的符号（_marks）。"""
+    s = _prep(title)
+    s = re.sub(r"\(([^()]*)\)", lambda m: " " if _tags_in(m.group(1)) else m.group(0), s)
+    m = re.search(r"(?<![a-z])(feat\.?|ft\.|featuring)(?![a-z])", s)
+    if m:
+        s = s[:m.start()]
+    return _marks(s)
 
 
 _ARTIST_SPLIT = re.compile(r"\s*(?:/|,|，|、|&|;|；|\bfeat\.?\b|\bft\.|\bx\b|×)\s*")
@@ -177,6 +201,8 @@ def same_song(title: str, artist: str | None, dur: float | None,
         return None
     if m1 != m2 or t1 != t2:
         return False
+    if _main_marks(title) != _main_marks(want_title):
+        return None                         # 复审 9：只差标点 / 符号（「Lemon!」/「Lemon?」）：分不出，不确认
     a1, a2 = artists(artist or ""), artists(want_artist or "")
     if a1 and a2 and not (a1 & a2):
         return False
@@ -188,6 +214,8 @@ def same_song(title: str, artist: str | None, dur: float | None,
         return False
     if ambiguous and not (a1 and a2):
         return None
+    if not a2 and d2 <= 0:
+        return None                         # 复审 9：要的那首不知道歌手也不知道时长（预设歌刚加进来）：只凭歌名不确认
     return True
 
 
