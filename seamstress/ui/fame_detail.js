@@ -342,7 +342,7 @@ function mountCard(box) {
   MO.wait(0).then(() => {
     if (!card.isConnected) return;
     FAME.fit(card);
-    if (W.TFX) TFX.mount(card, S.id, {bow: () => card.querySelector('.pt-rb .rc-bow')});
+    if (W.TFX) TFX.mount(card, S.id, {bow: () => card.querySelector('.pt-rb .rc-mk')});
   });
 }
 
