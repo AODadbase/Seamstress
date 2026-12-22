@@ -46,6 +46,16 @@ def imported_dir() -> str:
 DEFAULTS_V = 2          # 2.0.3：大厅 / 五杀新默认（_migrate_defaults）
 
 
+def _dur(v) -> float | int:
+    """歌曲时长（秒）。PR D 复审：网易云的时长按毫秒存（float，保留 3 位小数），整数秒的老数据照旧是 int。
+    显示的地方（界面 fmt / mmss）自己向下取整。"""
+    try:
+        f = round(max(0.0, float(v or 0)), 3)
+    except (TypeError, ValueError):
+        return 0
+    return int(f) if f == int(f) else f
+
+
 def preset_pid(nid: str) -> str:
     """预设歌单的 id：preset-<网易云 id>；多专辑合集（逗号分隔）用 - 连起来。"""
     return "preset-" + str(nid).replace(",", "-")
@@ -145,7 +155,7 @@ class Library:
                 continue
             kind, nid, name = e.get("type"), str(e["id"]), e.get("name", "")
             if kind == "song":
-                self.songs.setdefault(nid, {"id": nid, "name": name, "artist": "", "dur": int(e.get("dur") or 0)})
+                self.songs.setdefault(nid, {"id": nid, "name": name, "artist": "", "dur": _dur(e.get("dur"))})
                 self.scenes[scene] = {"type": "song", "ref": nid}
             elif kind in ("playlist", "album"):
                 pid = f"synced-{nid}" if kind == "playlist" else f"album-{nid}"
@@ -156,11 +166,11 @@ class Library:
         return changed
 
     # ---------- 歌曲 ----------
-    def add_song(self, sid: str, name: str, artist: str = "", dur: int = 0) -> dict:
+    def add_song(self, sid: str, name: str, artist: str = "", dur: float = 0) -> dict:
         with _lock:
             s = self.songs.get(sid) or {"id": sid}
             s.update({"name": name or s.get("name", sid), "artist": artist or s.get("artist", ""),
-                      "dur": int(dur or s.get("dur") or 0)})
+                      "dur": _dur(dur or s.get("dur"))})
             s.pop("preset", None) if s.get("preset") and artist else None
             self.songs[sid] = s
             self.save()
@@ -261,7 +271,7 @@ class Library:
                 if sid.startswith("local:"):          # 本地文件只能经 import_local 进库
                     continue
                 try:
-                    dur = int(it.get("dur") or 0)
+                    dur = _dur(it.get("dur"))
                 except (TypeError, ValueError):
                     dur = 0
                 self.add_song(sid, str(it.get("name") or "")[:200], str(it.get("artist") or "")[:200], dur)
@@ -333,7 +343,7 @@ class Library:
             for sid, name, artists, dur in tracks:
                 s = self.songs.get(sid) or {"id": sid}
                 s.update(name=name or s.get("name") or "", artist=" / ".join(a for a in artists if a) or s.get("artist", ""),
-                         dur=int(dur or s.get("dur") or 0))
+                         dur=_dur(dur or s.get("dur")))
                 s.setdefault("from_playlist", True)
                 self.songs[sid] = s
                 p["songs"].append(sid)
@@ -366,7 +376,7 @@ class Library:
                     if sid in self.songs:
                         old = self.songs[sid]
                         old.update(name=name or old.get("name", ""), artist=artist or old.get("artist", ""),
-                                   dur=dur or old.get("dur", 0))
+                                   dur=_dur(dur or old.get("dur", 0)))
                 self.save()
 
     # ---------- 场景 ----------
@@ -431,8 +441,9 @@ class Library:
         self.tarot_reveal(scene, sid)
         return sid
 
-    def dur(self, sid: str) -> int:
-        return int((self.songs.get(sid) or {}).get("dur") or 0)
+    def dur(self, sid: str) -> float:
+        """时长（秒，网易云的歌精确到毫秒；不知道 = 0）。"""
+        return _dur((self.songs.get(sid) or {}).get("dur"))
 
     def name(self, sid: str) -> str:
         s = self.songs.get(sid) or {}

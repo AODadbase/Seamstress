@@ -14,7 +14,7 @@ try { const o = JSON.parse(sessionStorage.getItem(KEY) || 'null'); if (o && Arra
 const persist = () => { try { sessionStorage.setItem(KEY, JSON.stringify({items: S.items, name: S.name, named: S.named})); } catch (e) {} };
 const lib = () => (typeof LIB !== 'undefined' && LIB) || {songs: {}, playlists: {}, scenes: {}};
 const lvl = () => (window.MO && MO.level) ? MO.level() : 'full';
-const mmss = s => (typeof fmt === 'function' ? fmt(s) : (s ? Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0') : ''));
+const mmss = s => (typeof fmt === 'function' ? fmt(s) : (s ? Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0') : ''));
 const scName = id => (id && typeof sceneName === 'function' ? sceneName(id) : '');
 let D = null;            // 托盘 DOM
 

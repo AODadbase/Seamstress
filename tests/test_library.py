@@ -77,3 +77,38 @@ def test_import_local(lib, tmp_path, monkeypatch):
     lib.remove_song(s["id"])
     import os
     assert not os.path.exists(path)
+
+
+# ---------- PR D 复审 1(c)：时长按毫秒记 ----------
+def test_netease_secs_keeps_milliseconds():
+    assert netease._secs(215893) == 215.893
+    assert netease._secs(None) == 0.0 and netease._secs("x") == 0.0 and netease._secs(-5) == 0.0
+
+
+def test_tracks_of_and_search_keep_ms(monkeypatch):
+    class R:
+        def __init__(self, d): self.d = d
+        def json(self): return self.d
+    songs = {"songs": [{"id": 1, "name": "A", "ar": [{"name": "X"}], "dt": 215893}]}
+    import requests
+    monkeypatch.setattr(requests, "get", lambda *a, **k: R(songs))
+    netease._TRACKS.clear()
+    assert netease.tracks_of("song", "1")[0][3] == 215.893
+    assert netease.songs_info(["1"])["1"][2] == 215.893
+    monkeypatch.setattr(requests, "get", lambda *a, **k: R({"result": {"songs": [
+        {"id": 1, "name": "A", "ar": [{"name": "X"}], "al": {}, "dt": 215893}]}}))
+    assert netease.search("A")[0]["duration"] == 215.893
+
+
+def test_library_stores_ms_duration_and_keeps_old_ints(lib, monkeypatch):
+    monkeypatch.setattr(netease, "tracks_of", lambda kind, id_, force=False, progress=None:
+                        [("21", "Song C", ["Z"], 215.893)])
+    lib.add_synced("777", "Exact")
+    assert lib.songs["21"]["dur"] == 215.893 and lib.dur("21") == 215.893
+    s = lib.add_song("22", "Old", "Me", 200)                     # 老数据 / 整秒：照样是 int
+    assert s["dur"] == 200 and isinstance(s["dur"], int) and lib.dur("22") == 200
+    assert lib.add_song("23", "Ms", "Me", "180.25")["dur"] == 180.25
+    assert lib.add_song("24", "Bad", "Me", "x")["dur"] == 0
+    assert lib.add_items([{"id": "25", "name": "T", "dur": 99.5}]) == ["25"] and lib.dur("25") == 99.5
+    lib2 = library_mod.Library()                                 # 存盘再读回来：还是毫秒
+    assert lib2.dur("21") == 215.893

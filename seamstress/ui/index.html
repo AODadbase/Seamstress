@@ -1776,7 +1776,7 @@ frame(performance.now(), true);                 // 启动时画一帧静态背�
 window.flowReady = true;
 
 
-function fmt(s) { return s ? Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') : ''; }
+function fmt(s) { return s ? Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0') : ''; }   // 时长可能带毫秒（PR D）：向下取整显示
 
 // ================= 每日塔罗：专属歌单里每天抽最多 22 首，藏在大阿卡纳牌背后 =================
 // 牌面：Rider–Waite–Smith（1909，Pamela Colman Smith 绘，公有领域），见 ui/tarot/README.txt

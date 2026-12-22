@@ -101,6 +101,15 @@ def lookup_name(kind: str, id_: str) -> str:
     return ""
 
 
+def _secs(ms) -> float:
+    """网易云的时长（毫秒）→ 秒，保留到毫秒（PR D 复审：原来 int(dt/1000) 向下取整，静音过渡的结束时间估计会早最多 1 秒）。
+    显示的地方自己取整。"""
+    try:
+        return round(max(0.0, float(ms or 0)) / 1000, 3)
+    except (TypeError, ValueError):
+        return 0.0
+
+
 # ---------- “当前这首在不在新歌单里” ----------
 _TRACKS: dict = {}          # (kind, id) -> (取到的时间, [(song_id, 歌名, [歌手])])
 _TRACKS_TTL = 1800
@@ -136,7 +145,7 @@ def tracks_of(kind: str, id_: str, force: bool = False, progress=None) -> list:
             for i in ids:
                 t = names.get(i) or {}
                 out.append((str(i), t.get("name", ""), [a.get("name", "") for a in (t.get("ar") or t.get("artists") or [])],
-                            int((t.get("dt") or t.get("duration") or 0) / 1000)))
+                            _secs(t.get("dt") or t.get("duration"))))
         elif kind == "albums":          # 多张专辑（逗号分隔，按顺序拼起来）：五杀默认的 Pentakill 专辑合集
             for aid in [x for x in str(id_).split(",") if x.strip()]:
                 out.extend(tracks_of("album", aid.strip(), force=force))
@@ -146,13 +155,13 @@ def tracks_of(kind: str, id_: str, force: bool = False, progress=None) -> list:
             d = requests.get(f"https://music.163.com/api/album/{id_}", headers=_H, timeout=6).json()
             for t in (d.get("album") or {}).get("songs") or d.get("songs") or []:
                 out.append((str(t["id"]), t.get("name", ""), [a.get("name", "") for a in t.get("artists") or t.get("ar") or []],
-                            int((t.get("dt") or t.get("duration") or 0) / 1000)))
+                            _secs(t.get("dt") or t.get("duration"))))
         else:
             d = requests.get("https://music.163.com/api/song/detail",
                              params={"ids": f"[{id_}]"}, headers=_H, timeout=6).json()
             for t in d.get("songs") or []:
                 out.append((str(t["id"]), t.get("name", ""), [a.get("name", "") for a in t.get("artists") or t.get("ar") or []],
-                            int((t.get("dt") or t.get("duration") or 0) / 1000)))
+                            _secs(t.get("dt") or t.get("duration"))))
     except Exception as e:
         log.debug("读取歌单曲目失败：%s", e)
         return hit[1] if hit else []
@@ -174,7 +183,7 @@ def songs_info(ids: list) -> dict:
             for t in d.get("songs") or []:
                 out[str(t["id"])] = (t.get("name", ""),
                                      " / ".join(a.get("name", "") for a in t.get("artists") or t.get("ar") or []),
-                                     int((t.get("duration") or t.get("dt") or 0) / 1000))
+                                     _secs(t.get("duration") or t.get("dt")))
     except Exception as e:
         log.debug("查询歌曲信息失败：%s", e)
     return out
@@ -910,7 +919,7 @@ def search(q: str, kind: str = "song", limit: int = 20) -> list[dict]:
                         "artist": " / ".join(a.get("name", "") for a in s.get("ar") or []),
                         "sub": " / ".join(a.get("name", "") for a in s.get("ar") or []) + (f" · {al.get('name')}" if al.get("name") else ""),
                         "cover": _cover(al.get("picUrl")), "vip": s.get("fee") == 1,
-                        "duration": int((s.get("dt") or 0) / 1000)})
+                        "duration": _secs(s.get("dt"))})
     else:
         for p in r.get("playlists") or []:
             out.append({"type": "playlist", "id": str(p["id"]), "name": p.get("name", ""),

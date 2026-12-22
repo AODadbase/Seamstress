@@ -1382,7 +1382,7 @@ class App:
                 return {"type": "song", "item": s}
             return {"type": "playlist", "job": self._sync_playlist_job(nid, "", a.get("scene", ""))}
         if name == "lib_add_song":
-            s = lib.add_song(str(a["id"]), a.get("name", ""), a.get("artist", ""), int(a.get("dur") or 0))
+            s = lib.add_song(str(a["id"]), a.get("name", ""), a.get("artist", ""), a.get("dur") or 0)
             log.info("歌曲库：加入「%s」", s["name"])
             self._precheck(s["id"])
             return s
