@@ -118,7 +118,7 @@ def test_save_only_whitelisted_keys(env):
         assert bad not in raw, bad
     data = json.loads(raw)
     p = data["presets"][0]
-    assert data["v"] == 1 and set(p) == {"id", "name", "t", "ver", "general", "moments", "scenes"}
+    assert data["v"] == 1 and set(p) == {"id", "name", "t", "ver", "rules_v", "general", "moments", "scenes"}
     assert set(p["general"]) == set(H1_GENERAL)
     assert set(p["moments"]) == set(env.cfg.moments) and all(set(m) == set(PR.MOMENT) for m in p["moments"].values())
     assert list(p["scenes"]) == ["netease"] and set(p["scenes"]["netease"]) <= set(env.cfg.moments)

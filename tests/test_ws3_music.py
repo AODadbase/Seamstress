@@ -127,14 +127,19 @@ def test_result_song_survives_lobby_and_queue(result, path):
 
 
 @pytest.mark.parametrize("wait", [1, 30, 300])
-def test_result_song_cut_at_champ_select(wait):
+def test_result_song_waits_in_champ_select(wait):
+    """2.4.2：进入选人也不立刻切胜负歌——放完（resume_moment 接 BP），最多等 phase_cut_max_wait 后在小节开头切。"""
     d, eng, cfg, t = _director()
     d.phase, d.loaded = "InProgress", True
     d.on_moment(Moment("victory")); d.tick()
     d.on_phase("EndOfGame"); d.on_phase("Lobby"); d.tick()
-    t[0] += wait
+    t[0] += wait                                     # 在大厅待多久都不算（胜负歌回大厅不限时）
     d.on_phase("ChampSelect"); d.tick()
-    assert eng.played[-1] == "champ_select"          # 进入选人：马上切（不论胜负歌放了多久）
+    assert eng.current_id == "victory"
+    t[0] += cfg.general["phase_cut_max_wait"] - 1; d.tick()
+    assert eng.current_id == "victory"
+    t[0] += 2; d.tick()
+    assert eng.played[-1] == "champ_select"          # 选人里等满上限：切
 
 
 # ---------------------------------------------------------------- 团战时刻默认隐藏

@@ -116,6 +116,7 @@ class AudioEngine(threading.Thread):
         self.bad_songs: set[str] = set()    # 这次运行中发现放不了的歌
         self.levels_ok = False              # 能读到播放器的音量表（读不到就不做“没声音”检测）
         self.resume_target = None           # 由 App 设置：事件歌放完后要回到的场景（返回 MomentConfig 或 None）
+        self.handoff_target = None          # 由 App 设置：阶段歌一首放完时要不要换场景（参数：当前场景 id；返回 MomentConfig 或 None）
         self.waiting: tuple | None = None   # (moment, deadline, drop_on_timeout)：等小节开头再切
         self.last_cut_info = ""
         self.level = 0.0
@@ -282,6 +283,41 @@ class AudioEngine(threading.Thread):
 
     def _would_continue(self, m: MomentConfig) -> bool:
         return bool(self._continue_song(m))
+
+    def continues(self, m: MomentConfig) -> bool:
+        """任意线程：换到场景 m 时正在放的这首能不能接着放（导演用来决定阶段变化要不要等这首放完）。"""
+        try:
+            return self._would_continue(m)
+        except Exception:
+            return False
+
+    def end_known(self) -> bool:
+        """任意线程：正在放的这首放完时引擎会不会问 handoff_target（知道它什么时候结束）。
+        不知道的：网易云整张歌单、Spotify / Apple Music 自己的队列、没有时长的歌、跟着领队放的。"""
+        pb = self.current
+        if not pb or pb.stopping or self.pending or not pb.cfg.phase:
+            return True                     # 没在放 / 事件歌（按 end_at 结束，会问 resume_target）
+        if pb.remote:
+            return False
+        if not pb.external:
+            return True                     # 本地 / 后台下载的文件：内置播放器放完就会问
+        return bool(pb.song and pb.track_end)
+
+    def _handoff(self, pb: Playback) -> bool:
+        """阶段歌这一首放完了：导演说要换场景（阶段已经变了 / 有排队的事件）就换过去，返回 True；否则 False 接同场景下一首。"""
+        if pb.remote or self.handoff_target is None:
+            return False
+        try:
+            nxt = self.handoff_target(pb.cfg.id)
+        except Exception:
+            log.exception("handoff_target 出错")
+            return False
+        if nxt is None or nxt.id == pb.cfg.id:
+            return False
+        log.info("■ %s 这首放完，换到【%s】", pb.cfg.name, nxt.name)
+        self.waiting = None
+        self._cmd_play(nxt, force=True)     # 新场景从新歌开始，不沿用刚放完的这首
+        return True
 
     def _fade(self) -> bool:
         """换歌时要不要对播放器音量淡入淡出（默认关：直接切）。"""
@@ -1031,6 +1067,8 @@ class AudioEngine(threading.Thread):
             if not busy and not pb.stopping and not self.pending and not pb.loading and pb.files \
                     and now - pb.started_at > 1.0:
                 if pb.song and pb.cfg.phase and not pb.remote:
+                    if self._handoff(pb):
+                        return
                     self._next_song(pb)
                     if self.current is pb and not pb.song:
                         self._play_file(pb)
@@ -1038,6 +1076,8 @@ class AudioEngine(threading.Thread):
                 if pb.until_track_end:
                     self._begin_stop(notify=True)
                 else:
+                    if pb.cfg.phase and not pb.remote and self._handoff(pb):
+                        return                  # 本地文件夹的阶段歌这首放完：阶段变了就换场景
                     pb.idx += 1
                     self._play_file(pb)
 
@@ -1054,6 +1094,8 @@ class AudioEngine(threading.Thread):
             if now >= pb.track_end - 0.3:
                 loop = bool(pb.netease) and self._loops(pb)
                 if now >= pb.track_end + (0.5 if loop else -0.3):
+                    if self._handoff(pb):
+                        return
                     self._next_song(pb)
                     if loop and sys.platform != "win32" and self.current is pb and pb.netease:
                         pb.reloop_at = now + 5    # macOS 没法读网易云在放什么：5 秒后再补发一次（还在放这首时会被忽略，无害）
