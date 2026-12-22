@@ -139,9 +139,19 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pytest websockets fonttools
           pip install "Pillow==13.0.0.*"
+      # 随机逐字节对照的 main 参照在这台机器上现场冻结：随机名字里的生僻字回退到系统字体，参照必须和被测的出图用同一套系统字体
+      # （tests/test_hof_hardening.py 的 FIXTURE 注释）。PR 上取 PR 的基准提交，手动触发时取 main。
+      - name: Freeze main's reference for the random byte-identity check (same machine)
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          git fetch --no-tags --depth=1 origin "${{ github.event.pull_request.base.sha || 'main' }}"
+          git worktree add --detach "$RUNNER_TEMP/hof-main" FETCH_HEAD
+          python tests/tools/hof_identity_fuzz.py freeze --repo "$RUNNER_TEMP/hof-main" --n 200 --seed0 900000 --out "$RUNNER_TEMP/hof_fuzz_main.json"
       - name: Byte identity with main + slow report-skin tests
         env:
           PYTHONUTF8: "1"
           SEAMSTRESS_REQUIRE_IDENTITY: "1"
+          SEAMSTRESS_HOF_FUZZ_REF: ${{ runner.temp }}/hof_fuzz_main.json
           SEAMSTRESS_HOF_BRUTE_N: ${{ inputs.full_brute && '200' || '100' }}
         run: python -m pytest -q tests/test_report_diamond.py tests/test_report_skin.py tests/test_gif_lean.py tests/test_hof_hardening.py --runslow
