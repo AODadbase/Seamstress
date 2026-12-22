@@ -93,6 +93,8 @@ DYNAMIC = {
     "vc_how_": lambda: {"win", "mac"},
     "vc_lang_": lambda: {"zh", "en", "auto"},
     "vc_guide_s": lambda: {"1", "2", "3", "4", "5"},
+    # 设置 › 常规「音浪风格」方块（index.html t('wave_style_' + k)，k = music.js WAVE_STYLES = config.WAVE_STYLES）
+    "wave_style_": lambda: set(__import__("seamstress.config", fromlist=["WAVE_STYLES"]).WAVE_STYLES),
 }
 
 
