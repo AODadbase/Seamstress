@@ -42,6 +42,16 @@ GENERAL = ("fade_out_ms", "fade_in_ms", "music_volume", "music_fade", "min_play_
            "bets_enabled", "discord_coins", "fame_announce", "motion_level", "discord_radar", "loan_confirm", "debrief_auto",
            "overlay_secs")                       # 2.2.1：赛后小窗自动关闭秒数
 MOMENT = tuple(config_mod.SETTINGS_MOMENT_KEYS)          # enabled team game_volume cooldown
+RULES_V = 3     # 预设里切歌规则的版本：2.4.2「歌尽量放完」起为 3（phase_cut_max_wait 默认 4 → 180）
+
+
+def _legacy_phase_wait(v) -> bool:
+    try:
+        return float(v) == 4
+    except (TypeError, ValueError):
+        return False
+
+
 INCLUDE = {"general": GENERAL, "moments": MOMENT, "scenes": ("type", "ref")}
 # 设置页能改、但不进预设的键（H.1 "不包含"列；理由见那张表）
 EXCLUDE = ("language", "player", "player_confirmed", "league_path", "discord_hooks", "discord_webhook", "party_relay",
@@ -235,7 +245,7 @@ class Presets:
             scenes = dict((old or {}).get("scenes") or {})
             scenes.update(snap.get("scenes") or {})
             rec = {"id": old["id"] if old else self._new_id(), "name": nm, "t": int(self.clock()), "ver": self.version,
-                   "general": snap["general"], "moments": snap["moments"], "scenes": scenes}
+                   "rules_v": RULES_V, "general": snap["general"], "moments": snap["moments"], "scenes": scenes}
             if old is not None:
                 self.data["presets"][self.data["presets"].index(old)] = rec
             else:
@@ -270,6 +280,8 @@ class Presets:
             p = copy.deepcopy(self._get(pid))
             token = self._remember(snapshot(cfg, lib))
         gen = {k: v for k, v in (p.get("general") or {}).items() if k in GENERAL}
+        if int(p.get("rules_v") or 0) < RULES_V and _legacy_phase_wait(gen.get("phase_cut_max_wait")):
+            gen["phase_cut_max_wait"] = 180     # 2.4.2 之前存的预设还带着旧默认 4：别把"歌尽量放完"关回去
         mom = {mid: {f: v for f, v in d.items() if f in MOMENT}
                for mid, d in (p.get("moments") or {}).items() if mid in cfg.moments}
         config_mod.save_settings(cfg, gen, mom)

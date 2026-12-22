@@ -123,19 +123,24 @@ def make_director():
     return Director(cfg, eng, clock=clk), eng, cfg, clk
 
 
-def test_phase_changes_switch_quickly():
+def test_phase_changes_wait_for_song_end():
+    """2.4.2：阶段变化不再马上切——当前这首放完（这里用 current_id=None 模拟）或等满上限才换。"""
     d, eng, cfg, clk = make_director()
     d.on_phase("Lobby"); d.tick()
     assert eng.played == ["lobby"]
     clk.t += 5; d.on_phase("Matchmaking"); d.tick()
-    assert eng.played[-1] == "matchmaking" and eng.modes[-1] == "cut"   # 阶段变化不受“至少播放”限制
+    assert eng.played == ["lobby"]                     # 匹配：大厅这首接着放
     clk.t += 5; d.on_phase("ChampSelect"); d.tick()
-    assert eng.played[-1] == "champ_select"
+    assert eng.played == ["lobby"]
+    eng.current_id = None; d.tick()                    # 放完了：直接接 BP（匹配那首跳过）
+    assert eng.played == ["lobby", "champ_select"]
     # 加载界面仍是 BP
     clk.t += 70; d.on_phase("GameStart"); d.tick(); d.on_phase("InProgress"); d.tick()
     assert eng.played[-1] == "champ_select"
     d.on_loaded(True); d.tick()
-    assert eng.played[-1] == "rift"
+    assert eng.played[-1] == "champ_select"            # 进峡谷：BP 这首放完再换
+    clk.t += cfg.general["phase_cut_max_wait"]; d.tick()
+    assert eng.played[-1] == "rift" and eng.modes[-1] == "cut"   # 等满上限：小节开头切
 
 
 def test_event_priorities():
@@ -144,15 +149,11 @@ def test_event_priorities():
     assert eng.played == ["rift"]
     clk.t += 3
     d.on_moment(Moment("dragon", "ally")); d.tick()
-    assert eng.played[-1] == "dragon"       # 底色音乐时，事件马上切
-    clk.t += 5
-    d.on_moment(Moment("voidgrubs", "ally")); d.tick()
-    assert eng.played[-1] == "dragon"       # 同级事件：小龙至少放 20 秒
-    clk.t += 9; d.tick()
-    assert d.event is None                  # 排队超过 8 秒，作废
-    clk.t += 2
+    assert eng.played[-1] == "rift"         # 2.4.2：小事件不打断底色，排队等这首放完
+    clk.t += 61; d.tick()
+    assert d.event is None                  # 排队超过 60 秒，作废
     d.on_moment(Moment("enemy_wipe", "ally")); d.tick()
-    assert eng.played[-1] == "enemy_wipe"   # 更重要的事件立刻打断
+    assert eng.played[-1] == "enemy_wipe"   # 大事件立刻打断
     clk.t += 1
     d.on_moment(Moment("baron", "ally")); d.tick()
     assert eng.played[-1] == "enemy_wipe"   # 不如团灭重要：等它放完
@@ -160,7 +161,7 @@ def test_event_priorities():
     assert eng.played[-1] == "pentakill"    # 五杀更重要：立刻打断
     clk.t += 30; d.tick()
     assert eng.played[-1] == "pentakill"    # 事件歌放着，底色没变，不切回 rift
-    eng.current_id = None; d.tick()         # 事件歌放完，回到峡谷常态
+    eng.current_id = None; d.tick()         # 事件歌放完：排队的大龙已被五杀顶掉（只留最新一个），回到峡谷常态
     assert eng.played[-1] == "rift"
 
 

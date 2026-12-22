@@ -610,6 +610,7 @@ class App:
         self.sync = {"active": False, "seq": 0, "name": "", "done": 0, "total": 0, "error": "", "result": None}
         self.director = Director(self.cfg, self.engine)
         self.engine.resume_target = self.director.resume_moment
+        self.engine.handoff_target = self.director.handoff_moment
         self.postgame = postgame_mod.PostGame(self.cfg, os.path.join(config_mod.app_dir(), "hall_of_fame.json"))
         try:
             wire_catalog(self.postgame)           # 启动时用缓存的 champions.json / items.json

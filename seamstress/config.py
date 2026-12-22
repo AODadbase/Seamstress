@@ -56,9 +56,9 @@ DEFAULT_GENERAL = {
     "mac_game_processes": ["League of Legends", "LeagueClient"],
     "poll_interval": 0.5,
     # ---- 切歌规则 ----
-    "min_play_seconds": 20,       # 同级事件接连发生时，当前这首至少放这么久才换；胜负歌放完整首（进入选人才提前切）
-    "event_max_delay": 8,         # 事件被更重要的歌挡住时，最多排队这么多秒，过了就作废
-    "phase_cut_max_wait": 4,      # 阶段变化时最多等这么久找小节开头，找不到也照样切
+    "min_play_seconds": 20,       # 同级事件接连发生时，当前这首至少放这么久才换；胜负歌放完整首
+    "event_max_delay": 8,         # 大事件被更重要的歌挡住时，最多排队这么多秒，过了就作废（小事件排到当前歌放完，最多 60 秒）
+    "phase_cut_max_wait": 180,    # 阶段变化时最多等当前这首放这么久（2.4.2 起：歌尽量放完），过了就在小节开头切
     "debug_mode": False,          # 调试模式：界面底栏显示日志和诊断（日志文件始终会写）
     "netease_bg": False,          # 网易云的歌由 Seamstress 自己下载播放（会员 / 版权歌放不了）；默认关：用网易云客户端放，窗口不弹出
     "stream_only": True,          # 后台放不了的歌（会员 / 版权）直接换一首，不改用网易云客户端
@@ -490,12 +490,22 @@ def _first_run_theme(cfg: "Config", fresh: bool) -> None:
 _OLD_RULES = {"min_play_seconds": (60, 20), "event_max_delay": (10, 8), "phase_cut_max_wait": (20, 4)}
 
 
+# 2.4.2「歌尽量放完」：阶段变化不再 4 秒内就切，改成最多等当前这首 180 秒。还是旧默认 4 的才换，自己改过的保留
+_OLD_RULES_3 = {"phase_cut_max_wait": (4, 180)}
+
+
 def _migrate_rules(cfg: "Config") -> None:
-    if int(cfg.general.get("rules_v") or 0) >= 2:
+    v = int(cfg.general.get("rules_v") or 0)
+    if v >= 3:
         return
-    new = {"rules_v": 2}
-    for k, (old, val) in _OLD_RULES.items():
-        if float(cfg.general.get(k, old)) == old:
+    new = {"rules_v": 3}
+    vals = dict(cfg.general)
+    if v < 2:
+        for k, (old, val) in _OLD_RULES.items():
+            if float(vals.get(k, old)) == old:
+                new[k] = vals[k] = val
+    for k, (old, val) in _OLD_RULES_3.items():
+        if float(vals.get(k, old)) == old:
             new[k] = val
     try:
         save_settings(cfg, new)
