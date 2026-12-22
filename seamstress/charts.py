@@ -51,6 +51,10 @@ REPORT_THEMES = {
             "silver": "#C8CBCE", "silver_lo": "#8F9297", "gold": "#E5BF6D", "team_us": CHART_TEAM_INK, "chalk": "#8F9297",
             "mist": "#F0F2F4"},
 }
+# 领先曲线「本队 / 敌方」两块填充的透明度（按主题；主题表只放色值，透明度放这里）。PM 12-22：墨白原来 0.26 / 0.22，
+# 两块填充亮度比只有 1.35:1 → 本队 0.50、敌方不动 0.22：公式 2.64:1（≥ 2:1），敌方那块对卡底不比原来更淡。
+# 格温不动（默认主题，要 George 看图）。
+CURVE_FILL_A = {"gwen": (0.26, 0.22), "ink": (0.50, 0.22)}
 _THEME = contextvars.ContextVar("report_theme", default="gwen")
 _TINT = contextvars.ContextVar("report_tint", default=None)       # 一小段里临时换几个色值（钻石主角行的字画在浅色标上，见 use_tint）
 
@@ -2589,8 +2593,9 @@ def _plot(cv: _Cv, c: dict, g: dict, lang: str) -> None:
             segs += [(xa, ya, xm, zero, va), (xm, zero, xb, yb, vb)]
         else:
             segs.append((xa, ya, xb, yb, va if va != 0 else vb))
-    cv.glaze([[(xa, zero), (xa, ya), (xb, yb), (xb, zero)] for xa, ya, xb, yb, s in segs if s > 0], us, 0.26)
-    cv.glaze([[(xa, zero), (xa, ya), (xb, yb), (xb, zero)] for xa, ya, xb, yb, s in segs if s < 0], them, 0.22)
+    a_us, a_them = CURVE_FILL_A.get(_THEME.get(), CURVE_FILL_A["gwen"])
+    cv.glaze([[(xa, zero), (xa, ya), (xb, yb), (xb, zero)] for xa, ya, xb, yb, s in segs if s > 0], us, a_us)
+    cv.glaze([[(xa, zero), (xa, ya), (xb, yb), (xb, zero)] for xa, ya, xb, yb, s in segs if s < 0], them, a_them)
     for xa, ya, xb, yb, s in segs:
         col, wd = (us, g["lw"][0]) if s > 0 else (them, g["lw"][1])
         cv.line(xa, ya, xb, yb, col, wd)
