@@ -2186,38 +2186,74 @@ def _team_radar(cv: _Cv, rows: list, axes: list, lang: str, x0: float, x1: float
     under = _radar_under(cv, {"x0": x0, "x1": x1, "title": (y, title), "note": (ly + 50, tx["gold_note"]), "u": xs, "box": box})
     if under.get("face") is not None:
         cv.face = tuple(under["face"])
+    tint = seg_tint(cv, "radar")
     try:
-        with use_tint(under.get("tint")):
+        with use_tint(tint):
             cv.text(x0, y, title, xs, cv.c("muted"))
             top = radar_top(rows)
             radar_stack(cv, rows, axes, geo, {top: 1.0}, lang)
             cv.radar = {"box": box, "rows": rows, "axes": axes, "geo": geo, "lang": lang, "top": top}
-            if under.get("tint"):
-                cv.radar["tint"] = dict(under["tint"])
+            if tint:
+                cv.radar["tint"] = dict(tint)
             cv.text(x0, ly + 50, tx["gold_note"], xs, cv.c("muted"))
     finally:
         cv.face = face0
     return ly + 50 + xs / 2
 
 
+# 分段换色（皮肤在 ground 里声明 cv.seg_tint = {段名: {色名: "#RRGGBB", …}}；不声明 = 默认卡，逐字节不变）。整卡的主题不动，
+# 只在某一段里临时换几个色值（use_tint 的写法）。以后的皮肤要在别的段换色：在这里加段名、在那一段套 with use_tint(seg_tint(cv, 段名))，
+# 不再一段一个钩子（PM 12-22）。段名写错 / 色名不是 REPORT_STYLE 的顶层色 / 色值不是 #RRGGBB = 这层皮肤不成立（cv.canvas_broken，
+# render_card 退一级整卡重画），这一段照默认色画完。
+#   radar：右栏雷达块（标题、叠图、图例、金色说明；动图逐帧重画照用）
+#   curve：右栏领先曲线（栏标题、网格、事件竖线、刻度）
+SEG_TINT = ("radar", "curve")
+
+
+def seg_tint(cv, seg: str) -> dict | None:
+    if seg not in SEG_TINT:
+        raise KeyError(f"seg_tint 没有这一段：{seg}")                # 调用方（charts 自己）写错，直接报
+    got = getattr(cv, "seg_tint", None)
+    if not got:
+        return None
+    try:
+        if not isinstance(got, dict) or set(got) - set(SEG_TINT):
+            raise KeyError(f"seg_tint 不认识的段：{sorted(set(got) - set(SEG_TINT)) if isinstance(got, dict) else got!r}")
+        t = got.get(seg)
+        if t is None:
+            return None
+        if not isinstance(t, dict):
+            raise TypeError(f"seg_tint[{seg}] 要是 dict：{t!r}")
+        for k, v in t.items():
+            base = dict.get(REPORT_STYLE, k)
+            if not (isinstance(base, str) and base.startswith("#")):
+                raise KeyError(f"seg_tint[{seg}] 的 {k} 不是 REPORT_STYLE 的顶层色")
+            if not (isinstance(v, str) and len(v) == 7 and v[0] == "#" and all(ch in "0123456789abcdefABCDEF" for ch in v[1:])):
+                raise ValueError(f"seg_tint[{seg}][{k}] 不是 #RRGGBB：{v!r}")
+        return dict(t) or None
+    except Exception:
+        log.warning("皮肤的分段换色写错了，这张画布按退路重画", exc_info=True)
+        cv.canvas_broken = True
+        return None
+
+
 # 雷达块的垫底钩子（皮肤在 ground 里挂 cv.radar_under = fn；不挂 = 默认卡，逐字节不变）。宗师画布用：雷达块（标题 → 雷达 →
 # 图例 → 金色说明）整块垫在皮肤自己的一块面上，雷达里的半透明线 / 面按那块面的颜色预混。fn(cv, spec) 在画雷达之前调，
 # spec = {"x0", "x1", "title": (中线 y, 字), "note": (中线 y, 字), "u": 字号, "box": 动图重画的框}；先把面画在 cv 上，返回
-# {"face": 面色（之后这一块按它预混；None = 不换）, "tint": 这一块里临时换的几个色值（use_tint 的写法；None = 不换）}
-# 或 None。动图逐帧重画雷达时同一套 tint 照用（小画布的底由 cv.ground_patch 铺）。钩子出错 = 这张画布不成立
-# （cv.canvas_broken，render_card 退一级整卡重画），雷达照默认画完，不让整张卡出不来。
+# {"face": 面色（之后这一块按它预混；None = 不换）} 或 None。这一块里要换的色值走分段换色（cv.seg_tint["radar"]，见下）。
+# 钩子出错 = 这张画布不成立（cv.canvas_broken，render_card 退一级整卡重画），雷达照默认画完，不让整张卡出不来。
 def _radar_under(cv, spec: dict) -> dict:
     fn = getattr(cv, "radar_under", None)
     if fn is None:
         return {}
     try:
         got = fn(cv, spec) or {}
-        face, tint = got.get("face"), got.get("tint")
+        face = got.get("face")
+        if set(got) - {"face"}:
+            raise KeyError(f"radar_under 只返回 face（换色走 seg_tint）：{sorted(set(got) - {'face'})}")
         if face is not None and (len(face) < 3 or not all(isinstance(v, int) and 0 <= v <= 255 for v in face[:3])):
             raise ValueError(f"radar_under 的面色不对：{face!r}")
-        if tint is not None and not isinstance(tint, dict):
-            raise TypeError(f"radar_under 的 tint 要是 dict：{tint!r}")
-        return {"face": tuple(face[:3]) if face is not None else None, "tint": tint}
+        return {"face": tuple(face[:3]) if face is not None else None}
     except Exception:
         log.warning("皮肤的雷达垫底出错，这张画布按退路重画", exc_info=True)
         cv.canvas_broken = True
@@ -3110,13 +3146,14 @@ def _card_wide(rows, head, lang, curve, skin=None, dims: bool = False, team: boo
         else:
             ybot = max(ink_y, y0 + 3 * (w["row"] + w["row_gap"]) - w["row_gap"])       # 人数少时曲线栏也至少三行高
             cv.line(w["seam_x"], y0, w["seam_x"], ybot, cv.a("white", S["line_a"]), 1)
-        cv.text(cl, y0 + 7, tx["curve_seam"], xs, cv.c("muted"), "num")
         y_us = y0 + 27
         y_axis = ybot - 7
         y_them = y_axis - 19
-        _plot(cv, c, {"xs": xs, "sm": sm, "x_gut": cl + 26, "x0": cl + 32, "x_right": xr, "y_us": y_us, "y0": y_us + 17,
-                      "y1": y_them - 17, "y_them": y_them, "y_axis": y_axis, "needle": w["needle"], "end_gap": 6, "tick": 6,
-                      "lw": (2.4, 2), "short_ev": lang != "zh", "unit_x": None, "lane_gap": 6, "team": team}, lang)
+        with use_tint(seg_tint(cv, "curve")):
+            cv.text(cl, y0 + 7, tx["curve_seam"], xs, cv.c("muted"), "num")
+            _plot(cv, c, {"xs": xs, "sm": sm, "x_gut": cl + 26, "x0": cl + 32, "x_right": xr, "y_us": y_us, "y0": y_us + 17,
+                          "y1": y_them - 17, "y_them": y_them, "y_axis": y_axis, "needle": w["needle"], "end_gap": 6, "tick": 6,
+                          "lw": (2.4, 2), "short_ev": lang != "zh", "unit_x": None, "lane_gap": 6, "team": team}, lang)
         if d:
             rb = _team_radar(cv, mine, d["axes"], lang, cl, xr, ybot + d["radar_gap"])
             cv.col_ink = {"left": ink_y, "right": rb}         # 两栏各自的墨迹底（钻石画布的卡底构造挑空的那一栏放）
