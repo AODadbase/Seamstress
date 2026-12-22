@@ -624,7 +624,7 @@ class Skin:
 
     @property
     def diamond(self) -> bool:
-        return self.tier == "T1" and not self.plain and _pilot(self.tid)
+        return self.tier in ("T1", "T0") and not self.plain and _pilot(self.tid)       # 宗师画布同一个注册表（report_diamond.CANVAS）
 
     @property
     def base(self) -> bool:
@@ -668,6 +668,9 @@ class Skin:
         cv.skin["base"] = (not dia) and self.is_base(cv)
         if cv.skin["base"]:
             cv.diamond_layers = True                 # 铂金基座的家族件也算称号层：动图掉档时整张卡退回原画法（charts 的硬线）
+        if dia and report_diamond.whole_card(self.tid):
+            cv.meta_reserve = reserve                # 宗师画布：页眉也是它自己铺的，不盖页眉布
+            return
         cv.rect(0, 0, cv.w, HEAD["h"], band)
         cv.meta_reserve = reserve if reserve is not None else _tag_size(cv, self.tid, self.emblem_slot)[0] + TAG["gap"]
 

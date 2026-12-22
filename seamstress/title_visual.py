@@ -37,6 +37,13 @@ DIAMOND = {
     "hf_dragon_robe": {"motif": "scales", "metal": "bronze"},         # 远古之怒
 }
 
+# 宗师画布（③ 期第 4 轮起，report_diamond 同一个注册表 CANVAS 里登记）：每个宗师称号整张卡各自一套画法（卡底、刊头、外框都是
+# 它自己的，不走钻石的页眉布 / 名牌 / 金属框）。只登记已经做了画布的称号；画法在 report_diamond/<称号 id>.py。
+# 五杀之王：锻铁王座（R5f，George 12-22 定）
+GRANDMASTER = {
+    "hf_fleece": {"look": "forged_throne"},
+}
+
 Row = namedtuple("Row", "tier family palette emblem fx material story")
 
 
