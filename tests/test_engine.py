@@ -410,7 +410,7 @@ def test_single_song_scene_loops_after_track_end(monkeypatch):
     est = pb.track_end - audio.NETEASE_LOAD_SECS
     t = step_until(eng, est - 5, est)                 # 还没放完：不重发，但已经静音
     assert len(played) == n and eng.xf.value == 0.0
-    t = step_until(eng, t, est + audio.XF_LOOP_RESEND[0] + 0.1)   # 放完了：重发同一首
+    t = step_until(eng, t, est + audio.XF_LOOP_RESEND + 0.1)   # 放完了：重发同一首
     assert played[-1] == ("song", "5") and len(played) == n + 1 and eng.current.netease == ("song", "5")
 
 
@@ -423,7 +423,7 @@ def test_single_song_still_loops_when_marked_bad(monkeypatch):
     eng.bad_songs.add("5")
     n = len(played)
     est = pb.track_end - audio.NETEASE_LOAD_SECS
-    step_until(eng, est - 3, est + audio.XF_LOOP_RESEND[0] + 0.1)
+    step_until(eng, est - 3, est + audio.XF_LOOP_RESEND + 0.1)
     assert played[-1] == ("song", "5") and len(played) == n + 1
 
 
@@ -477,8 +477,8 @@ def test_single_song_pullback_gives_up_on_title_mismatch(monkeypatch):
 
 
 def test_single_song_mac_resends_again(monkeypatch):
-    """Mac 读不到网易云在放什么：单曲循环在静音窗口里按时间重发两次（估计结束后 0.3 秒、1.5 秒；第二次如果已经换好会被网易云忽略），
-    原来放完 5 秒后的补发（reloop_at）并进了静音窗口，静音 4 秒以内一定恢复。"""
+    """Mac 读不到网易云在放什么：单曲循环在静音窗口里按时间重发——估计结束后 0.3 秒一次，之后 0.6–2.4 秒每 0.3 秒一次
+    （已经换好 / 还在放时网易云会忽略；复审 1(b)），静音 4 秒以内一定恢复；恢复后 1 秒再补发一次（复审 1(a)，原来 reloop_at 的补发）。"""
     eng, cfg, played = make(monkeypatch)
     fake_clock(monkeypatch)
     monkeypatch.setattr(audio.sys, "platform", "darwin")
@@ -487,16 +487,21 @@ def test_single_song_mac_resends_again(monkeypatch):
     pb = eng.current
     n = len(played)
     est = pb.track_end - audio.NETEASE_LOAD_SECS
-    t = step_until(eng, est - 3, est + audio.XF_LOOP_RESEND[0] - 0.05)
+    lo, hi, every = audio.XF_LOOP_TRAIN
+    k = int(round((hi - lo) / every)) + 1
+    t = step_until(eng, est - 3, est + audio.XF_LOOP_RESEND - 0.05)
     assert len(played) == n and eng.xf.value == 0.0
-    t = step_until(eng, t, est + audio.XF_LOOP_RESEND[0] + 0.1)
+    t = step_until(eng, t, est + audio.XF_LOOP_RESEND + 0.1)
     assert len(played) == n + 1 and played[-1] == ("song", "5")
-    t = step_until(eng, t, est + audio.XF_LOOP_RESEND[1] + 0.1)
-    assert len(played) == n + 2 and played[-1] == ("song", "5") and not pb.reloop_at
+    t = step_until(eng, t, est + hi + 0.1)
+    assert len(played) == n + 1 + k and set(played[n:]) == {("song", "5")} and eng.xf.value == 0.0
     t = step_until(eng, t, est + 6, until=lambda _t: eng.xf_state == "idle" and eng.xf.value == 1.0)
-    assert eng.xf_state == "idle" and eng.xf.value == 1.0 and len(played) == n + 2
+    assert eng.xf_state == "idle" and eng.xf.value == 1.0 and len(played) == n + 1 + k
     unmute = [e for e in eng.xf_log if e[0] == "unmute"][-1]
     assert unmute[2]["why"] == "time" and unmute[2]["muted"] <= audio.XF_CAP
+    assert pb.reloop_at == pytest.approx(unmute[1] + audio.XF_RELOOP_AFTER)
+    step_until(eng, t, unmute[1] + audio.XF_RELOOP_AFTER + 0.1)
+    assert len(played) == n + 2 + k and played[-1] == ("song", "5") and not pb.reloop_at
 
 
 def test_spotify_single_song_keeps_early_restart(monkeypatch):

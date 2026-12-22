@@ -2,17 +2,23 @@
 
 模拟网易云（SimNetEase）：
 - 收到「放 X」：X 就是它现在在放的这首（还没放完、或放完了还没跳走）→ 忽略；正在加载 X → 忽略；否则加载 0.2–3 秒后开始放 X；
+  cut=True：接受新的一首时马上断声（加载期间没声，「网易云换歌加载时先断声」）；cut=False：加载期间旧的照样响；
 - 一首放完后 0–0.3 秒：自己跳到队列里别的歌（「外面的歌」= 别的歌）/ 停下 / 自己从头再放这首（网易云自己的单曲循环）。
+- 歌库时长 = 真正时长（复审 1(c)：网易云的 dt 按毫秒存，不再 int() 向下取整）。
 模拟识别（SimProbe，代替 np_probe）：每次读延迟 0.05–0.7 秒（> 0.6 秒 = media_win 超时，读不到），失败率 0 / 0.3 / 1.0 三档；
 一次只读一个（不叠）；进度按读的那一刻给出（± 0.05 秒抖动，模拟 timeline 不精确），pos_at = 读的那一刻。
-模拟 Windows：音量表读的是增益之后的值（静音时读不到声音）。
+frozen：timeline 卡住（位置停在某个旧值、last_updated_time 不更新）。title_only：只有窗口标题（停下时读不到）。
+模拟 Windows：音量表读的是增益之后的值（静音时读不到声音）。模拟 Mac：音量表读 tap 增益之前的值，读不到识别。
 
-每档 1000 个固定种子，每个种子一次过渡（随机：歌单换下一首 / 单曲循环）。断言：
-- 不在 4 秒上限强制恢复的那些：别的歌的可闻时长 = 0（失败率 1.0 = 完全读不到识别时，只断言歌单；单曲循环是已知限制，只打印）；
-- 静音时长 ≤ 4 秒（+ 一轮的量化），打印 p95 / 最大；
-- 有进度读数时，淡出最早在真正结束前 0.6 + 0.15 秒开始（0.15 = 0.1 秒安全余量 XF_MARGIN_POS + 0.05 秒进度抖动）；
+单次过渡档（每档 800 个固定种子，每个种子一次过渡：歌单换下一首 / 单曲循环）断言：
+- 不在 4 秒上限强制恢复的那些：别的歌的可闻时长 = 0（失败率 1.0 = 完全读不到识别时，只断言歌单）；
+- 静音时长 ≤ 4 秒（+ 一轮的量化），打印 p50 / p95 / 最大；
+- PM 要求 3：有可信的进度读数（两次对得上）时，淡出最早在真正结束前 0.6 秒开始，容差 POS_JITTER = 0.05 秒
+  （= 模拟的进度抖动；0.5 秒淡出 + 0.1 秒余量 XF_MARGIN_POS，真正结束前 0.1 秒增益已经是 0）；
 - 加载 > ~3 秒的「超时档」单列：打印触发 4 秒上限的次数，不参加「别的歌 = 0」的断言。
-另有一条确定性用例：加载 > 4 秒时别的歌会被放出来（规格允许，记「加载超时」日志）。
+连续多首档（Mac 两种 × 歌单 / 循环、Windows 只有窗口标题）：每个种子连放 LOOPS 首，按整段听歌时间算别的歌的占比，
+断言占比 ≤ 阈值（实测值 + 小余量，见 MAC_FOREIGN_MAX 等），结束时网易云在放要的那首（final_ok）。
+另有确定性用例：加载 > 4 秒时别的歌会被放出来（规格允许，记「加载超时」日志）。
 """
 import logging
 import random
@@ -22,17 +28,20 @@ import pytest
 from seamstress import audio, netease
 from tests.test_engine import FakeLib, fake_clock, make
 
-DUR = 30                 # 歌曲库里的时长（整数秒；真实时长 = DUR + [0, 1) 秒，模拟 int() 向下取整）
+DUR = 30.0               # 歌库里的时长（秒，毫秒精度 = 真正时长）
 DT = audio.TICK
-TOL = 0.15               # 有进度读数时淡出开始时间的容差：XF_MARGIN_POS（0.1）+ 进度抖动（0.05）
-SEEDS = 1000
+POS_JITTER = 0.05        # PM 要求 3 的容差：模拟的进度抖动（± 0.05 秒）
+TOL = POS_JITTER
+SEEDS = 800
 
 
 class SimNetEase:
-    def __init__(self, rng, load=(0.2, 3.0), first_load=None, exact_dur=False, kinds=("foreign", "foreign", "stop", "selfloop")):
+    def __init__(self, rng, load=(0.2, 3.0), first_load=None, exact_dur=True, kinds=("foreign", "foreign", "stop", "selfloop"),
+                 cut=False, frozen=False, title_only=False):
         self.rng, self.load, self.kinds = rng, load, kinds
         self.first_load = first_load
         self.exact_dur = exact_dur
+        self.cut, self.frozen, self.title_only = cut, frozen, title_only
         self.cur, self.playing, self.start = None, False, 0.0
         self.pending = None                     # (sid, ready_at)
         self.adv = None                         # (at, kind)
@@ -40,6 +49,7 @@ class SimNetEase:
         self.n_foreign = 0
         self.cmds = []
         self.starts = []                        # (sid, 开始出声的时刻)
+        self.freeze = None                      # frozen：(位置, pos_at) 卡在这里
 
     def dur(self, sid):
         if sid not in self.real:
@@ -57,6 +67,8 @@ class SimNetEase:
         else:
             ld = self.rng.uniform(*self.load)
         self.pending = (sid, t + ld)
+        if self.cut:
+            self.playing = False                # 接受了新的一首：先断声再加载
 
     def step(self, t):
         if self.pending and t >= self.pending[1]:
@@ -81,15 +93,28 @@ class SimNetEase:
         return bool(self.playing and self.cur and self.start <= t < self.start + self.dur(self.cur))
 
     def snapshot(self, t, lib):
-        """系统媒体控制在 t 这一刻看到的状态。"""
+        """系统媒体控制（或窗口标题）在 t 这一刻看到的状态。"""
         if not self.cur:
             return None
         from seamstress.np_probe import Reading
         name = lib.name(self.cur) if not self.cur.startswith("F") else "外面的歌" + self.cur
+        if self.title_only:
+            if not self.playing:
+                return None                     # 停下时窗口标题读不到有用的东西
+            w = "%s - 歌手" % name
+            return Reading("title", title=w, window=w, at=t)
         d = self.dur(self.cur)
-        pos = min(max(0.0, t - self.start), d) + self.rng.uniform(-0.05, 0.05)
+        pos = min(max(0.0, t - self.start), d) + self.rng.uniform(-POS_JITTER, POS_JITTER)
+        pos_at = t
+        if self.frozen:
+            # timeline 卡住：位置停在一个旧值（随机：歌开头 / 读到过的某处），last_updated_time 不更新或者每次都是「现在」
+            if self.freeze is None:
+                self.freeze = (self.rng.choice([0.0, 0.5, max(0.0, pos - 20)]), t - self.rng.uniform(0, 30),
+                               self.rng.random() < 0.5)
+            fpos, fat, now_stamp = self.freeze
+            pos, pos_at = fpos, (t if now_stamp else fat)
         return Reading("gsmtc", title=name, artist="歌手", playing=self.playing, position=max(0.0, pos),
-                       duration=d, pos_at=t, at=t)
+                       duration=d, pos_at=pos_at, at=t)
 
 
 class SimProbe:
@@ -120,7 +145,9 @@ class SimProbe:
             deliver_at, r, started = self.inflight
             self.inflight = None
             if r is not None:
-                self._last = self._last_g = r
+                self._last = r
+                if r.source == "gsmtc":
+                    self._last_g = r
                 self.ok_at = max(self.ok_at, r.at)
                 self.deliveries.append((t, r))
             self.next_at = started + (0.25 if self.fast else 1.0)
@@ -161,6 +188,22 @@ class GainBackend:
     def shutdown(self): pass
 
 
+class MacBackend(GainBackend):
+    """Mac：音量表读 tap 增益之前的值（静音中也听得到网易云有没有声）。粗步时把这段时间按 0.03 秒补齐（真的 tap 也是一串采样）。"""
+    METERS_PRE_GAIN = True
+
+    def __init__(self, sim, clk):
+        super().__init__(sim, clk)
+        self.last = None
+
+    def music_levels(self, external, now):
+        t0 = now if self.last is None else self.last
+        self.last = now
+        n = max(1, int(round((now - t0) / DT)))
+        ts = [now - DT * k for k in range(n - 1, -1, -1)]
+        return [(t, 0.2 if self.sim.audible(t) else 0.0) for t in ts]
+
+
 class Lib(FakeLib):
     def __init__(self):
         super().__init__()
@@ -171,24 +214,44 @@ class Lib(FakeLib):
         return DUR
 
 
-def run_one(monkeypatch, seed, fail, load=(0.2, 3.0), mode=None, first_load=None, exact_dur=False, probe=True, kinds=None):
-    rng = random.Random(seed)
-    mode = mode or rng.choice(["playlist", "loop"])
+def _setup(monkeypatch, rng, sim_kw, probe_fail=None, mac=False):
     eng, cfg, _ = make(monkeypatch)
     clk = fake_clock(monkeypatch, 1000.0)
-    sim = SimNetEase(rng, load=load, first_load=first_load, exact_dur=exact_dur,
-                     **({"kinds": kinds} if kinds else {}))
+    sim = SimNetEase(rng, **sim_kw)
     monkeypatch.setattr(netease, "play", lambda kind, id_: sim.cmd(clk.t, id_))
     lib = Lib()
     eng.library = lib
-    eng.backend = GainBackend(sim, clk)
-    sp = SimProbe(sim, lib, rng, fail, clk) if probe else None
-    eng._probe = sp if probe else False
+    if mac:
+        monkeypatch.setattr(audio.sys, "platform", "darwin")
+    eng.backend = (MacBackend if mac else GainBackend)(sim, clk)
+    sp = SimProbe(sim, lib, rng, probe_fail, clk) if probe_fail is not None else None
+    eng._probe = sp if sp else False
+    return eng, cfg, clk, sim, lib, sp
+
+
+def _trusted_pos(sp, lib, sid, after, upto):
+    """识别线程在 upto 之前交上来过两个对得上的这首的进度读数（引擎的 _pos_trusted 同一个条件）。"""
+    rs = [r for d, r in sp.deliveries if d <= upto and r.source == "gsmtc" and r.title == lib.name(sid) and r.playing
+          and r.at >= after and r.position is not None]
+    for i, a in enumerate(rs):
+        for b in rs[i + 1:]:
+            if b.at > a.at + 0.05 and b.position - a.position >= 0.1 \
+                    and abs((b.pos_at - b.position) - (a.pos_at - a.position)) <= audio.XF_POS_AGREE:
+                return True
+    return False
+
+
+def run_one(monkeypatch, seed, fail, load=(0.2, 3.0), mode=None, first_load=None, exact_dur=True, probe=True, kinds=None,
+            cut=False, frozen=False):
+    rng = random.Random(seed)
+    mode = mode or rng.choice(["playlist", "loop"])
+    sim_kw = dict(load=load, first_load=first_load, exact_dur=exact_dur, cut=cut, frozen=frozen, **({"kinds": kinds} if kinds else {}))
+    eng, cfg, clk, sim, lib, sp = _setup(monkeypatch, rng, sim_kw, fail if probe else None)
     scene = "lobby" if mode == "playlist" else "rift"
     eng._cmd_play(cfg.moments[scene])
     pb = eng.current
     S = pb.song
-    est = pb.track_end - audio.NETEASE_LOAD_SECS
+    sent0 = pb.sent_at
     t = clk.t
     out = {"mode": mode, "foreign": 0.0, "mute": 0.0, "timeout": False, "fade_at": None, "real_end": None,
            "pos_before_fade": False, "final": None, "max_zero": 0.0, "max_gain": 0.0}
@@ -201,11 +264,15 @@ def run_one(monkeypatch, seed, fail, load=(0.2, 3.0), mode=None, first_load=None
             sp.step(t)
         eng._tick(dt, t)
 
-    # 远离结尾：粗步（识别线程每秒读一次，0.5 秒一轮够）
-    coarse_end = est - 1.3
-    while t < coarse_end:
+    # 开头几秒细步（出声时刻要按真正的音频线程节奏看），中间粗步（识别线程每秒读一次，0.5 秒一轮够），结尾前细步
+    t_first = t + 5.0
+    while t < t_first:
+        tick(t, DT)
+        t += DT
+    while t < pb.track_end - audio.NETEASE_LOAD_SECS - 1.3:
         tick(t, 0.5)
         t += 0.5
+    est = pb.track_end - audio.NETEASE_LOAD_SECS
     done_at = None
     while t < est + 20:
         tick(t, DT)
@@ -214,8 +281,7 @@ def run_one(monkeypatch, seed, fail, load=(0.2, 3.0), mode=None, first_load=None
         if out["fade_at"] is None and eng.xf.value < 1.0:
             out["fade_at"] = t                      # 决定开始淡出的这一轮 xf 就已经往下走了
             if sp:
-                out["pos_before_fade"] = any(r.title == lib.name(S) and r.playing and r.at >= pb.sent_at + 0.1
-                                             for d, r in sp.deliveries if d <= t)
+                out["pos_before_fade"] = _trusted_pos(sp, lib, S, sent0 + 0.1, t)
         if g <= 0.0:
             zero_since = t if zero_since is None else zero_since
             out["max_zero"] = max(out["max_zero"], t - zero_since)
@@ -239,6 +305,55 @@ def run_one(monkeypatch, seed, fail, load=(0.2, 3.0), mode=None, first_load=None
     out["final_ok"] = sim.cur == out["want"] and sim.playing
     out["eng"] = eng
     return out
+
+
+def run_long(monkeypatch, seed, mode, loops, mac=True, cut=False, title_only=False):
+    """连放 loops 首（每首都经过一次过渡）。返回别的歌可闻秒数 / 听歌总时长 / 上限次数 / 每次静音时长 / 每次切掉的歌尾 / final_ok。
+    歌尾切掉 = 淡出开始比「真正结束 - 淡出时长」早了多少（只算淡出开始时网易云在放要的那首的那些过渡）。"""
+    rng = random.Random(seed)
+    sim_kw = dict(cut=cut, title_only=title_only)
+    eng, cfg, clk, sim, lib, sp = _setup(monkeypatch, rng, sim_kw, None if mac else 0.0, mac=mac)
+    eng._cmd_play(cfg.moments["rift" if mode == "loop" else "lobby"])
+    t0 = t = clk.t
+    T = t + loops * (DUR + 1.5)
+    foreign = 0.0
+    cuts, mutes = [], []
+    n_begin = 0
+    prev_state = "idle"
+    last_cmd = 0
+    fine_until = t + 6.0
+    while True:
+        pb = eng.current
+        if len(sim.cmds) != last_cmd:
+            last_cmd = len(sim.cmds)
+            fine_until = max(fine_until, t + 6.0)
+        near_end = pb is not None and pb.track_end and t >= pb.track_end - audio.NETEASE_LOAD_SECS - 3.0
+        fine = eng.xf_state != "idle" or near_end or t < fine_until or (pb is not None and pb.reloop_at) or sim.pending
+        dt = DT if fine else 0.5
+        clk.t = t
+        sim.step(t)
+        if sp:
+            sp.step(t)
+        eng._tick(dt, t)
+        st = eng.xf_state
+        if st != prev_state:                    # 过渡记录（xf_log 只留最近 50 条，这里自己数）
+            if prev_state == "idle" and st != "idle":
+                n_begin += 1
+                if sim.audible(t) and not sim.cur.startswith("F"):
+                    cuts.append(sim.start + sim.dur(sim.cur) - t - audio.XF_OUT_MS / 1000)
+            if st == "fade_in" and eng._xf_mute_at is not None:
+                mutes.append(t - eng._xf_mute_at)
+            prev_state = st
+        if sim.audible(t) and sim.cur.startswith("F") and eng.backend.g > 0:
+            foreign += dt
+        t += dt
+        um = [e for e in eng.xf_log if e[0] == "unmute"]
+        if t >= T and eng.xf_state == "idle" and (not um or t - um[-1][1] >= 8.0) and not sim.pending \
+                and not (eng.current and eng.current.reloop_at):
+            break
+    want = sim.cmds[-1][1]
+    return dict(foreign=foreign, total=t - t0, timeouts=eng.xf_timeouts, mutes=mutes, cuts=cuts,
+                final_ok=sim.cur == want and sim.playing, n=n_begin)
 
 
 @pytest.fixture
@@ -277,30 +392,42 @@ def _report(name, res):
 TIERS = [
     ("识别失败率 0", dict(fail=0.0)),
     ("识别失败率 0.3", dict(fail=0.3)),
-    ("识别失败率 1.0（完全读不到，只靠时间）", dict(fail=1.0)),
-    ("估计结束比真正结束早 1 秒", dict(fail=0.3, first_load=1.0, exact_dur=True)),
+    ("识别失败率 1.0（Windows 完全读不到，只靠时间；音量表读增益之后的值）", dict(fail=1.0)),
+    ("估计结束比真正结束早 1 秒", dict(fail=0.3, first_load=1.0)),
+    ("timeline 卡住（进度不动 / last_updated_time 不对）", dict(fail=0.0, frozen=True)),
     ("超时档：加载 3–5 秒", dict(fail=0.0, load=(3.0, 5.0))),
 ]
 
 
-@pytest.mark.parametrize("name,kw", TIERS, ids=["fail0", "fail0.3", "fail1", "est_1s_early", "timeout"])
+@pytest.mark.parametrize("name,kw", TIERS, ids=["fail0", "fail0.3", "fail1", "est_1s_early", "frozen", "timeout"])
 def test_fuzz_tier(monkeypatch, quiet_logs, name, kw):
     kw = dict(kw)
     fail = kw.pop("fail")
     res = _tier(monkeypatch, fail, range(SEEDS), **kw)
     mutes, to, fl = _report(name, res)
     pos = [r for r in res if r["pos_before_fade"]]
-    print("    有进度读数决定淡出时间的：%d / %d；其中淡出最早比真正结束早 %.3f 秒（容差下限 %.2f）"
-          % (len(pos), len(res), max([r["real_end"] - r["fade_at"] for r in pos] or [0]), 0.6 + TOL))
+    print("    有可信进度读数（两次对得上）的：%d / %d；其中淡出最早比真正结束早 %.3f 秒（下限 0.6 + %.2f）"
+          % (len(pos), len(res), max([r["real_end"] - r["fade_at"] for r in pos] or [0]), TOL))
+    srcs = {}
     for r in res:
+        b = next((e for e in r["eng"].xf_log if e[0] == "begin"), None)
+        if b:
+            srcs[b[2]["src"]] = srcs.get(b[2]["src"], 0) + 1
         r.pop("eng")
+    print("    淡出时间的来源：%s" % srcs)
     # 静音最长 4 秒（+ 两轮的量化）；增益从不超过基础增益
     assert max(r["max_zero"] for r in res) <= audio.XF_CAP + 2 * DT
     assert max(mutes) <= audio.XF_CAP + 2 * DT
     assert max(r["max_gain"] for r in res) <= 1.0
-    # 有进度读数：淡出不早于 真正结束 - 0.6 - TOL（不会把正常的歌尾提前淡掉）
+    # PM 要求 3：有可信进度读数时淡出不早于 真正结束 - 0.6 - 0.05（不会把正常的歌尾提前淡掉）
     early = [(r["fade_at"] - r["real_end"]) for r in pos if r["fade_at"] < r["real_end"] - 0.6 - TOL]
     assert not early, early[:5]
+    if kw.get("frozen"):
+        # timeline 卡住：进度一次都不信（不会因为卡住的进度晚淡出 / 误判网易云自己循环），别的歌 = 0
+        assert not pos and "pos" not in srcs
+        assert not fl, [(r["mode"], r["foreign"]) for r in fl[:5]]
+        assert not [r for r in res if not r["timeout"] and not r["final_ok"]]
+        return
     if fail < 1.0:
         assert len(pos) >= 0.9 * len(res)       # 绝大多数由进度读数决定（失败率 0.3 时偶尔整段都没读到）
     if "load" in kw:
@@ -309,13 +436,67 @@ def test_fuzz_tier(monkeypatch, quiet_logs, name, kw):
         print("    超时档触发 4 秒上限：%d 次" % to)
         return
     if fail >= 1.0:
-        # 完全读不到识别（= Mac）：歌单换下一首仍然听不到别的歌；单曲循环是已知限制（只打印）
+        # 完全读不到识别、音量表读增益之后的值（Windows 读不到时）：歌单换下一首仍然听不到别的歌；单曲循环见连续多首档
         assert not [r for r in fl if r["mode"] == "playlist"]
         assert to == 0
         return
     assert not fl, [(r["mode"], r["foreign"]) for r in fl[:5]]
     bad = [r for r in res if not r["timeout"] and not r["final_ok"]]
     assert not bad, [(r["mode"], r["final"], r["want"]) for r in bad[:5]]
+
+
+# ---------- 连续多首（复审 1 / 2 / 3） ----------
+LOOPS = 6
+LONG_SEEDS = 80
+# 实测（80 个种子 × 6 首，见 PR 描述）：Mac 单曲循环 不断声 0.53%、断声 0.02%，歌单两种都是 0；
+# Windows 只有窗口标题：单曲循环 0.41%（4 秒上限 244 / 449 次），歌单 0（上限 8 / 480 次）。阈值 = 实测 + 小余量
+MAC_FOREIGN_MAX = {("loop", False): 0.007, ("loop", True): 0.001, ("playlist", False): 0.0, ("playlist", True): 0.0}
+TITLE_FOREIGN_MAX = {"loop": 0.006, "playlist": 0.0}
+TITLE_CAP_MAX = {"loop": 0.6, "playlist": 0.03}       # 4 秒上限次数 / 过渡次数（第一轮：单曲循环 95%）
+
+
+def _long_report(name, rs):
+    tot = sum(r["total"] for r in rs)
+    fr = sum(r["foreign"] for r in rs)
+    mutes = [m for r in rs for m in r["mutes"]]
+    cuts = [c for r in rs for c in r["cuts"]]
+    to = sum(r["timeouts"] for r in rs)
+    print("\n[%s] %d 个种子 × ~%d 首，过渡 %d 次：别的歌 %.0f 秒 = 听歌时间的 %.2f%%（有别的歌的种子 %d），4 秒上限 %d 次，"
+          "静音 p50=%.2f p95=%.2f max=%.2f 秒，歌尾切掉 p50=%.2f p95=%.2f 秒，final_ok %d/%d"
+          % (name, len(rs), LOOPS, sum(r["n"] for r in rs), fr, 100 * fr / tot, sum(r["foreign"] > 0 for r in rs), to,
+             _pctl(mutes, .5), _pctl(mutes, .95), max(mutes or [0]), _pctl(cuts, .5), _pctl(cuts, .95),
+             sum(r["final_ok"] for r in rs), len(rs)))
+    return fr / tot, to, mutes
+
+
+@pytest.mark.parametrize("cut", [False, True], ids=["noncut", "cut"])
+@pytest.mark.parametrize("mode", ["loop", "playlist"])
+def test_mac_multi_song(monkeypatch, quiet_logs, mode, cut):
+    """Mac（读不到识别，音量表读 tap 增益之前的值）：连放 6 首、整段听歌时间里别的歌的占比。
+    网易云「换歌加载时先断声」（cut）和「不断声」两种都测（George 真机确认是哪一种）。"""
+    rs = []
+    for seed in range(LONG_SEEDS):
+        with monkeypatch.context() as mp:
+            rs.append(run_long(mp, seed, mode, LOOPS, mac=True, cut=cut))
+    share, to, mutes = _long_report("Mac %s %s" % (mode, "断声" if cut else "不断声"), rs)
+    assert share <= MAC_FOREIGN_MAX[(mode, cut)]
+    assert to == 0 and max(mutes) <= audio.XF_CAP + 2 * DT
+    assert all(r["final_ok"] for r in rs)
+
+
+@pytest.mark.parametrize("mode", ["loop", "playlist"])
+def test_windows_title_only_multi_song(monkeypatch, quiet_logs, mode):
+    """Windows 只有窗口标题（系统媒体控制读不到）：连放 6 首。复审 3：单曲循环不再每次都撞 4 秒上限。"""
+    rs = []
+    for seed in range(LONG_SEEDS):
+        with monkeypatch.context() as mp:
+            rs.append(run_long(mp, seed, mode, LOOPS, mac=False, title_only=True))
+    share, to, mutes = _long_report("Windows 只有窗口标题 %s" % mode, rs)
+    n = sum(r["n"] for r in rs)
+    assert share <= TITLE_FOREIGN_MAX[mode]
+    assert to <= TITLE_CAP_MAX[mode] * n and max(mutes) <= audio.XF_CAP + 2 * DT
+    assert all(r["final_ok"] for r in rs)
+
 
 
 def test_load_over_cap_lets_foreign_song_through(monkeypatch, caplog):
